@@ -113,6 +113,8 @@ for it:
    reused, with none allocated during play. Direct3D 12 takes its shaders from the DXIL bank only
    (no HLSL, no compiler at run time), and its device core is C89. After touching a renderer run
    its host: `libretro/test/run.sh` covers OpenGL and Vulkan, `sh Tools/d3d12/check.sh` Direct3D 12.
+   Both draw the pictures of `Tools/MakeTestDumps.py`, whose pixels are known: a change to how some
+   render state, texture function or light is drawn gets a cell there.
 
 ## Build and validation
 

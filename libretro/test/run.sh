@@ -231,18 +231,21 @@ out=$(VKN_FRAMES=60 VKN_DIR="$sys" timeout -k 5 600 "$here/vk_negotiate" \
 	|| { echo "FAIL: Vulkan frames without a resolution option"; exit 1; }
 echo "vulkan no resolution option: $(echo "$out" | grep 'frames=')"
 case "$out" in *"frames=60 shown=60 "*) ;; *) echo "FAIL: Vulkan frames without a resolution option"; exit 1;; esac
-# Flat shaded triangles, a colour a vertex, through the hardware transform: each in the colour
-# of its last vertex, as a list, a strip, a fan and indexed (Tools/MakeFlatShadeDump.py).
-python3 "$root/Tools/MakeFlatShadeDump.py" --check || { echo "FAIL: the flat shading dump is stale"; exit 1; }
-pixels=$(cat "$here/data/flatshade.pixels")
-save=$(mktemp -d)
-out=$(LRGL_PIXELS=$pixels LRGL_PLAIN=1 LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 "$here/lrgltest" \
-	"$root/libretro/ppsspp_libretro.so" "$here/data/flatshade.ppdmp" 120) || { echo "$out" | tail -n 3; echo "FAIL: flat shading on OpenGL"; exit 1; }
-rm -rf "$save"
-echo "gl flat shading: $(echo "$out" | grep '^@@')"
-out=$(VKN_PIXELS=$pixels VKN_FRAMES=60 VKN_DIR="$sys" timeout -k 5 600 "$here/vk_negotiate" \
-	"$root/libretro/ppsspp_libretro.so" "$here/data/flatshade.ppdmp" ppsspp_backend=vulkan ppsspp_cropto16x9=disabled) \
-	|| { echo "$out" | tail -n 3; echo "FAIL: flat shading on Vulkan"; exit 1; }
-echo "vulkan flat shading: $(echo "$out" | grep 'frames=')"
+# Pictures whose pixels are known (Tools/MakeTestDumps.py): flat shaded triangles in the colour
+# of their last vertex, a cell for each piece of render state, and textures, lights and fog as
+# the software renderer shows them.
+python3 "$root/Tools/MakeTestDumps.py" --check || { echo "FAIL: the test dumps are stale"; exit 1; }
+for scene in flatshade renderstate shading; do
+	pixels=$(cat "$here/data/$scene.pixels")
+	save=$(mktemp -d)
+	out=$(LRGL_PIXELS=$pixels LRGL_PLAIN=1 LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 "$here/lrgltest" \
+		"$root/libretro/ppsspp_libretro.so" "$here/data/$scene.ppdmp" 120) || { echo "$out" | tail -n 3; echo "FAIL: $scene on OpenGL"; exit 1; }
+	rm -rf "$save"
+	echo "gl $scene: $(echo "$out" | grep '^@@')"
+	out=$(VKN_PIXELS=$pixels VKN_FRAMES=60 VKN_DIR="$sys" timeout -k 5 600 "$here/vk_negotiate" \
+		"$root/libretro/ppsspp_libretro.so" "$here/data/$scene.ppdmp" ppsspp_backend=vulkan ppsspp_cropto16x9=disabled) \
+		|| { echo "$out" | tail -n 3; echo "FAIL: $scene on Vulkan"; exit 1; }
+	echo "vulkan $scene: $(echo "$out" | grep 'frames=')"
+done
 
 echo "All image and codec checks passed."

@@ -50,8 +50,11 @@ run upscaler D3D12HOST_VARS="$hardware" D3D12HOST_UPSCALER="960,544,480,272,4800
 grep -q 'frame 20: 960x544 texture' "$data/upscaler.log" || { echo "FAIL: the upscaler's frame size"; exit 1; }
 inputs=$(sed -n 's/.*frames with inputs \([0-9]*\);.*/\1/p' "$data/upscaler.log")
 [ "${inputs:-0}" -ge 15 ] || { echo "FAIL: upscaler inputs on $inputs of 20 frames"; exit 1; }
-# Flat shaded triangles in the colour of their last vertex (Tools/MakeFlatShadeDump.py).
-dump="$root/libretro/test/data/flatshade.ppdmp"
-run flat-shading D3D12HOST_VARS="$hardware;ppsspp_cropto16x9=disabled" D3D12HOST_MIN_LIT=30 \
-   D3D12HOST_PIXELS="$(cat "$root/libretro/test/data/flatshade.pixels")"
+# Pictures whose pixels are known (Tools/MakeTestDumps.py): flat shading, render state, and
+# textures, lights and fog as the software renderer shows them.
+for scene in flatshade renderstate shading; do
+   dump="$root/libretro/test/data/$scene.ppdmp"
+   run $scene D3D12HOST_VARS="$hardware;ppsspp_cropto16x9=disabled" D3D12HOST_MIN_LIT=30 \
+      D3D12HOST_PIXELS="$(cat "$root/libretro/test/data/$scene.pixels")"
+done
 echo "All Direct3D 12 checks passed."

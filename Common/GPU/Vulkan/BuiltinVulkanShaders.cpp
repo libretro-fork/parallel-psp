@@ -4,6 +4,7 @@
 #include <string>
 #include <limits>
 #include <utility>
+#include <encodings/crc32.h>
 #include <encodings/deflate.h>
 #include "Common/GPU/Vulkan/BuiltinVulkanShaders.h"
 
@@ -132,4 +133,20 @@ bool LookupBuiltinVulkanShader(uint32_t stage, const char *source, std::vector<u
 		return true;
 	}
 	return false;
+}
+
+size_t BuiltinVulkanShaderCount() {
+	return sizeof(builtinShaders) / sizeof(builtinShaders[0]);
+}
+
+uint32_t BuiltinVulkanShaderStage(size_t index) {
+	return index < BuiltinVulkanShaderCount() ? builtinShaders[index].stage : 0;
+}
+
+uint32_t BuiltinVulkanShaderBankCrc() {
+	uint32_t crc = 0;
+	for (const auto &shader : builtinShaders) {
+		crc = encoding_crc32(crc, shader.compressed, shader.compressedSize);
+	}
+	return crc;
 }

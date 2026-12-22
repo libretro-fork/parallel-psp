@@ -599,6 +599,8 @@ if(UNITTEST)
 		unittest/TestBuiltinVulkanShaders.cpp
 		unittest/TestGPUReadback.cpp
 		unittest/TestTemporalUpscaler.cpp
+		unittest/TestD3D12ShaderBank.cpp
+		Common/GPU/D3D12/D3D12ShaderBank.c
 		unittest/TestVideoMemoryHost.cpp
 		unittest/TestVideoMemory.cpp
 		unittest/TestVideoDecode.cpp

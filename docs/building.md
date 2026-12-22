@@ -28,6 +28,18 @@ The temporal upscaler's motion vector pass (`GPU/Vulkan/shaders/motion.vert`, `m
 checked in as `GPU/Vulkan/MotionPassShaders.h`; after changing those shaders run
 `python3 Tools/BuildMotionShaders.py` (glslc and spirv-val; `--check` verifies the header).
 
+## Direct3D 12 shader bank
+
+`Common/GPU/D3D12/D3D12ShaderBank.inl` holds every module of the Vulkan bank as signed DXIL: no HLSL,
+and nothing is translated at run time. After regenerating the Vulkan bank run
+`python3 Tools/BuildD3D12ShaderBank.py`, which inlines each module (spirv-opt), turns its specialization
+constants into words of a constant block (`Tools/d3d12/spv_lower.c`) and translates it with Mesa's
+spirv2dxil (`Tools/d3d12/build_mesa.sh` builds it; `SPIRV2DXIL=<path>` uses one already built). It also
+needs spirv-val and the zstd tool. `PPSSPPUnitTest D3D12ShaderBank` fails when the checked-in file was
+not made from the checked-in Vulkan bank, when a container is not signed, or when a pixel shader's
+inputs are not where its family's vertex shaders leave them. `sh Tools/d3d12/bank_test.sh` makes a
+pipeline state of every container on a Direct3D 12 device under wine and vkd3d-proton.
+
 Custom texture scalers need a `.spv` sidecar beside each compute source. Run
 `python3 Tools/CompileTextureShader.py path/to/scaler.glsl` for a single-pass
 scaler, or add `--multipass` for each complete compute stage of a multipass

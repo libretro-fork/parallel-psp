@@ -2994,6 +2994,7 @@ bool TestAvcFrontend() {
 
 bool TestTextureReplacer();
 bool TestTemporalUpscaler();
+bool TestD3D12ShaderBank();
 
 TestItem availableTests[] = {
 	TEST_ITEM(AvcFrontend),
@@ -3025,6 +3026,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(Hashmaps),
 	TEST_ITEM(Breakpoints),
 	TEST_ITEM(TempBreakpoints),
+	TEST_ITEM(D3D12ShaderBank),
 	TEST_ITEM(TemporalUpscaler),
 	TEST_ITEM(Utf8),
 	TEST_ITEM(IRPassSimplify),

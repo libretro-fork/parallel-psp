@@ -599,6 +599,7 @@ if(UNITTEST)
 		unittest/TestBuiltinVulkanShaders.cpp
 		unittest/TestGPUReadback.cpp
 		unittest/TestTemporalUpscaler.cpp
+		unittest/TestIndexGenerator.cpp
 		unittest/TestD3D12ShaderBank.cpp
 		Common/GPU/D3D12/D3D12ShaderBank.c
 		unittest/TestVideoMemoryHost.cpp

@@ -508,7 +508,9 @@ void DumpExecute::Registers(u32 ptr, u32 sz) {
 		SyncStall();
 	}
 
-	Memory::MemcpyUnchecked(execListPos, execListQueue.data(), pendingSize);
+	// (an empty queue has no data to copy from)
+	if (pendingSize != 0)
+		Memory::MemcpyUnchecked(execListPos, execListQueue.data(), pendingSize);
 	execListPos += pendingSize;
 	u32 writePos = execListPos;
 	void *srcData = (void *)(pushbuf_.data() + ptr);

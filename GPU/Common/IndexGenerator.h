@@ -31,6 +31,12 @@ public:
 	void Reset() {
 		inds_ = indsBase_;
 	}
+	// Flat shading takes a triangle's colour from the PSP's last vertex of it: while this is
+	// on, that one is every triangle's last index. Otherwise the order within a triangle
+	// stays as it always was, which draws of several passes over one mesh depend on.
+	void SetFlatShaded(bool flat) {
+		flatShaded_ = flat;
+	}
 
 	static bool PrimCompatible(int prim1, int prim2) {
 		if (prim1 == GE_PRIM_INVALID || prim2 == GE_PRIM_KEEP_PREVIOUS)
@@ -87,6 +93,10 @@ private:
 	template <class ITypeLE>
 	inline void TranslateRectangles(int numVerts, const ITypeLE *inds, int indexOffset);
 
+	template <class ITypeLE>
+	void KeepLastVertexLast(int prim, u16 *start, const ITypeLE *inds, int indexOffset);
+
+	bool flatShaded_ = false;
 	u16 *indsBase_ = nullptr;
 	u16 *inds_ = nullptr;
 

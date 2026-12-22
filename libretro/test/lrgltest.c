@@ -18,6 +18,7 @@
 #include <GL/gl.h>
 #include <GL/glext.h>
 #include "libretro.h"
+#include "expect.h"
 
 static struct retro_hw_render_callback hw;
 static bool hw_set;
@@ -26,6 +27,7 @@ static bool shutdown_requested;
 static const char *system_dir;
 static const char *save_dir;
 static unsigned fb_w = 480, fb_h = 272;
+static int expect_wrong;
 static GLuint fbo, color_rb, depth_rb;
 static uint64_t video_digest = 1469598103934665603ULL;
 static unsigned long frames_video, frames_dupe;
@@ -70,6 +72,9 @@ static const char *option_value(const char *key)
       return getenv("LRGL_BACKEND") ? getenv("LRGL_BACKEND") : "opengl";
    if (!strcmp(key, "ppsspp_internal_resolution"))
       return "480x272";
+   /* (the pixels expected are a whole picture's) */
+   if (!strcmp(key, "ppsspp_cropto16x9") && getenv("LRGL_PIXELS"))
+      return "disabled";
    return NULL;
 }
 
@@ -179,6 +184,9 @@ static void video_cb(const void *data, unsigned width, unsigned height, size_t p
       }
    }
    fnv(&video_digest, pixels, (size_t)width * height * 4);
+   /* LRGL_PIXELS: pixels the frame shown last must have (expect.h); rows come bottom first. */
+   if (getenv("LRGL_PIXELS"))
+      expect_wrong = expect_pixels(getenv("LRGL_PIXELS"), pixels, width, height, (size_t)width * 4, 0, 1, 0);
    if (getenv("LRGL_FRAMES") && lit)
    {
       /* Each lit picture's own hash, for what was shown regardless of timing. */
@@ -408,5 +416,7 @@ int main(int argc, char **argv)
          ran, frames_video, audio_frames, (unsigned long long)video_digest, lit_frames, gl_errors,
          __atomic_load_n(&debug_groups, __ATOMIC_RELAXED));
    dlclose(h);
-   return ran == frames && gl_errors == 0 ? 0 : 1;
+   if (expect_wrong)
+      printf("FAIL: %d of the expected pixels are not in the last frame\n", expect_wrong);
+   return ran == frames && gl_errors == 0 && expect_wrong == 0 ? 0 : 1;
 }

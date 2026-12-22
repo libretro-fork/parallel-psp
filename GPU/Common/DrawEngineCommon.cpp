@@ -1003,6 +1003,8 @@ void DrawEngineCommon::DecodeVerts(const VertexDecoder *dec, u8 *dest) {
 int DrawEngineCommon::DecodeInds() {
 	// Note that this should be able to continue a partial decode - we don't necessarily start from zero here (although we do most of the time).
 
+	// (the shade mode cannot change within what is collected: its command flushes)
+	indexGen.SetFlatShaded(gstate.getShadeMode() == GE_SHADE_FLAT);
 	int i = decodeIndsCounter_;
 	for (; i < numDrawInds_; i++) {
 		const DeferredInds &di = drawInds_[i];

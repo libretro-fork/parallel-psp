@@ -42,6 +42,7 @@
 
 #include <libretro.h>
 #include <libretro_d3d12.h>
+#include "../../libretro/test/expect.h"
 
 #define MAX_VARS 512
 static char *var_keys[MAX_VARS], *var_vals[MAX_VARS];
@@ -76,6 +77,7 @@ static int waited_this_frame;
 static long n_frames, n_dupes, n_no_texture, n_no_wait, n_fence_timeout, n_resets, n_wrong_version;
 /* Of the frame dumped last: how many of its pixels are not black. */
 static unsigned long lit_pixels, lit_of;
+static int expect_wrong;
 
 /* The temporal upscaler offered */
 static struct retro_hw_render_upscaler_interface up_iface;
@@ -655,6 +657,10 @@ static int dump_frame(const char *outdir, long number)
       if (f)
       {
          unsigned x;
+         /* D3D12HOST_PIXELS: pixels the frame dumped last must have (libretro/test/expect.h) */
+         if (getenv("D3D12HOST_PIXELS"))
+            expect_wrong = expect_pixels(getenv("D3D12HOST_PIXELS"), map + fp.Offset, (unsigned)desc.Width,
+                  (unsigned)desc.Height, fp.Footprint.RowPitch, bgr, 0, 1);
          lit_pixels = 0;
          lit_of = (unsigned long)desc.Width * desc.Height;
          fprintf(f, "P6\n%u %u\n255\n", (unsigned)desc.Width, (unsigned)desc.Height);
@@ -856,6 +862,11 @@ int main(int argc, char **argv)
       if (min_lit && lit_pixels * 100 < (unsigned long)atoi(min_lit) * lit_of)
       {
          fprintf(stderr, "[d3d12host] FAIL: less than %s%% of the picture is lit\n", min_lit);
+         return 1;
+      }
+      if (expect_wrong)
+      {
+         fprintf(stderr, "[d3d12host] FAIL: %d of the expected pixels are not in the last frame dumped\n", expect_wrong);
          return 1;
       }
    }

@@ -39,6 +39,7 @@
 #include <vulkan/vulkan.h>
 #include "libretro.h"
 #include "libretro_vulkan.h"
+#include "expect.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -97,6 +98,7 @@ static VkBuffer vk_buf;
 static VkDeviceMemory vk_mem;
 static VkDeviceSize vk_buf_size;
 static void *vk_map;
+static int expect_wrong;
 static VkFence vk_fence;
 static VkPhysicalDeviceMemoryProperties vk_mem_props;
 static unsigned long frames_shown;
@@ -341,6 +343,11 @@ static void vk_picture(unsigned w, unsigned h)
    fnv(&frames_digest, &vk_image.create_info.format, sizeof(vk_image.create_info.format));
    for (y = 0; y < h; y++)
       fnv(&frames_digest, (const unsigned char *)vk_map + (size_t)y * w * 4, (size_t)w * 4);
+   /* VKN_PIXELS: pixels the frame shown last must have (expect.h). */
+   if (getenv("VKN_PIXELS"))
+      expect_wrong = expect_pixels(getenv("VKN_PIXELS"), (const unsigned char *)vk_map, w, h, (size_t)w * 4,
+            vk_image.create_info.format == VK_FORMAT_B8G8R8A8_UNORM || vk_image.create_info.format == VK_FORMAT_B8G8R8A8_SRGB,
+            0, 0);
    frames_shown++;
 }
 
@@ -741,6 +748,11 @@ int main(int argc, char **argv)
          run();
       if (validation_errors)
          return finish(1);
+      if (expect_wrong)
+      {
+         printf("vk_negotiate: %d of the expected pixels are not in the last frame\n", expect_wrong);
+         return finish(1);
+      }
       printf("vk_negotiate: frames=%d shown=%lu digest=%016llx\n", frames, frames_shown,
             (unsigned long long)frames_digest);
    }

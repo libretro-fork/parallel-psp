@@ -33,7 +33,30 @@ const u8 IndexGenerator::indexedPrimitiveType[7] = {
 	GE_PRIM_RECTANGLES,
 };
 
+// The triangles written since start, each turned round until the PSP's last vertex of it is
+// its last index: the winding stays. inds is the draw's own indices, or null without.
+template <class ITypeLE>
+void IndexGenerator::KeepLastVertexLast(int prim, u16 *start, const ITypeLE *inds, int indexOffset) {
+	if (prim != GE_PRIM_TRIANGLES && prim != GE_PRIM_TRIANGLE_STRIP && prim != GE_PRIM_TRIANGLE_FAN)
+		return;
+	const int numTris = (int)(inds_ - start) / 3;
+	for (int t = 0; t < numTris; t++) {
+		const int last = prim == GE_PRIM_TRIANGLES ? t * 3 + 2 : t + 2;
+		const u16 want = (u16)(indexOffset + (inds ? (int)inds[last] : last));
+		u16 *tri = start + t * 3;
+		if (tri[2] == want)
+			continue;
+		const u16 a = tri[0], b = tri[1], c = tri[2];
+		if (b == want) {
+			tri[0] = c; tri[1] = a; tri[2] = b;
+		} else if (a == want) {
+			tri[0] = b; tri[1] = c; tri[2] = a;
+		}
+	}
+}
+
 void IndexGenerator::AddPrim(int prim, int vertexCount, int indexOffset, bool clockwise) {
+	u16 *start = inds_;
 	switch (prim) {
 	case GE_PRIM_POINTS: AddPoints(vertexCount, indexOffset); break;
 	case GE_PRIM_LINES: AddLineList(vertexCount, indexOffset); break;
@@ -43,6 +66,8 @@ void IndexGenerator::AddPrim(int prim, int vertexCount, int indexOffset, bool cl
 	case GE_PRIM_TRIANGLE_FAN: AddFan(vertexCount, indexOffset, clockwise); break;
 	case GE_PRIM_RECTANGLES: AddRectangles(vertexCount, indexOffset); break;  // Same
 	}
+	if (flatShaded_)
+		KeepLastVertexLast<u16_le>(prim, start, nullptr, indexOffset);
 }
 
 void IndexGenerator::AddPoints(int numVerts, int indexOffset) {
@@ -319,6 +344,7 @@ inline void IndexGenerator::TranslateRectangles(int numInds, const ITypeLE *inds
 
 // Could template this too, but would have to define in header.
 void IndexGenerator::TranslatePrim(int prim, int numInds, const u8 *inds, int indexOffset, bool clockwise) {
+	u16 *start = inds_;
 	switch (prim) {
 	case GE_PRIM_POINTS: TranslatePoints<u8>(numInds, inds, indexOffset); break;
 	case GE_PRIM_LINES: TranslateLineList<u8>(numInds, inds, indexOffset); break;
@@ -328,9 +354,12 @@ void IndexGenerator::TranslatePrim(int prim, int numInds, const u8 *inds, int in
 	case GE_PRIM_TRIANGLE_FAN: TranslateFan<u8>(numInds, inds, indexOffset, clockwise); break;
 	case GE_PRIM_RECTANGLES: TranslateRectangles<u8>(numInds, inds, indexOffset); break;  // Same
 	}
+	if (flatShaded_)
+		KeepLastVertexLast(prim, start, inds, indexOffset);
 }
 
 void IndexGenerator::TranslatePrim(int prim, int numInds, const u16_le *inds, int indexOffset, bool clockwise) {
+	u16 *start = inds_;
 	switch (prim) {
 	case GE_PRIM_POINTS: TranslatePoints<u16_le>(numInds, inds, indexOffset); break;
 	case GE_PRIM_LINES: TranslateLineList<u16_le>(numInds, inds, indexOffset); break;
@@ -340,10 +369,13 @@ void IndexGenerator::TranslatePrim(int prim, int numInds, const u16_le *inds, in
 	case GE_PRIM_TRIANGLE_FAN: TranslateFan<u16_le>(numInds, inds, indexOffset, clockwise); break;
 	case GE_PRIM_RECTANGLES: TranslateRectangles<u16_le>(numInds, inds, indexOffset); break;  // Same
 	}
+	if (flatShaded_)
+		KeepLastVertexLast(prim, start, inds, indexOffset);
 }
 
 // The PSP ignores the upper 16 bits of 32-bit indices. The u16 output drops them the same way.
 void IndexGenerator::TranslatePrim(int prim, int numInds, const u32_le *inds, int indexOffset, bool clockwise) {
+	u16 *start = inds_;
 	switch (prim) {
 	case GE_PRIM_POINTS: TranslatePoints<u32_le>(numInds, inds, indexOffset); break;
 	case GE_PRIM_LINES: TranslateLineList<u32_le>(numInds, inds, indexOffset); break;
@@ -353,4 +385,6 @@ void IndexGenerator::TranslatePrim(int prim, int numInds, const u32_le *inds, in
 	case GE_PRIM_TRIANGLE_FAN: TranslateFan<u32_le>(numInds, inds, indexOffset, clockwise); break;
 	case GE_PRIM_RECTANGLES: TranslateRectangles<u32_le>(numInds, inds, indexOffset); break;  // Same
 	}
+	if (flatShaded_)
+		KeepLastVertexLast(prim, start, inds, indexOffset);
 }

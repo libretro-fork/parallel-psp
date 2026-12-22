@@ -463,9 +463,10 @@ void DrawEngineD3D12::Flush() {
 	// Kept for the temporal upscaler's motion vectors: read back from memory of our own.
 	const bool recordMotion = motionPass_ && tu_recording() && !gstate.isModeClear();
 
-	// Direct3D's flat colour is the first vertex's and the PSP's the last: flat
-	// shading goes through the software transform, which turns the indices round.
-	bool useHWTransform = CanUseHardwareTransform(prim) && gstate.getShadeMode() != GE_SHADE_FLAT;
+	// Direct3D's flat colour is the first vertex's and the PSP's the last: a flat
+	// shaded draw is always indexed, and its indices are turned round.
+	const bool flatShaded = gstate.getShadeMode() == GE_SHADE_FLAT;
+	bool useHWTransform = CanUseHardwareTransform(prim);
 	if ((clipInfoFlags_ & ClipInfoFlags::Valid) && (clipInfoFlags_ & ClipInfoFlags::SoftClipCull))
 		useHWTransform = false;
 	if (clipInfoFlags_ != lastClipInfoFlags_) {
@@ -511,12 +512,15 @@ void DrawEngineD3D12::Flush() {
 		// here (the motion vectors, the depth raster).
 		uint64_t ibAddress = 0;
 		u16 *indsDest = nullptr;
-		if (!recordMotion && !useDepthRaster_ && !CollectedPureDraw())
+		if (!recordMotion && !useDepthRaster_ && !flatShaded && !CollectedPureDraw())
 			indsDest = (u16 *)pd3d12_push(device_, sizeof(uint16_t) * IndexBound(), 16, &ibAddress);
-		if (indsDest)
+		if (indsDest) {
 			DecodeIndsAndGetDataTo(indsDest, &prim, &vertexCount, &maxIndex, &useElements);
-		else
-			DecodeIndsAndGetData(&prim, &vertexCount, &maxIndex, &useElements, false);
+		} else {
+			DecodeIndsAndGetData(&prim, &vertexCount, &maxIndex, &useElements, flatShaded);
+			if (flatShaded)
+				IndexBufferProvokingLastToFirst(prim, decIndex_, vertexCount);
+		}
 		gpuStats.perFrame.numVertsDrawn += vertexCount;
 
 		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;

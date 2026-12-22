@@ -211,24 +211,20 @@ static void motion_draws(pd3d12_t *d, pd3d12_motion_t *m, const tu_frame_t *fram
 	const size_t vertex_bytes = (size_t)frame->num_vertices * MOTION_VERTEX;
 	const size_t index_bytes = (size_t)frame->num_indices * sizeof(uint16_t);
 	uint64_t vertices_at = 0, indices_at = 0, constants_at = 0;
-	float *vertices = (float *)pd3d12_push(d, vertex_bytes, 16, &vertices_at);
+	uint8_t *vertices = (uint8_t *)pd3d12_push(d, vertex_bytes, 16, &vertices_at);
 	uint8_t *constants = (uint8_t *)pd3d12_push(d, (size_t)frame->num_draws * MOTION_CONSTANTS, MOTION_CONSTANTS, &constants_at);
 	uint32_t i;
 	if (vertices == NULL || constants == NULL)
 		return;
-	/* one stream: where a vertex is, then where it was */
-	for (i = 0; i < frame->num_vertices; i++)
-	{
-		memcpy(&vertices[(size_t)i * 8], &frame->positions[(size_t)i * 4], 4 * sizeof(float));
-		memcpy(&vertices[(size_t)i * 8 + 4], &frame->prev_positions[(size_t)i * 4], 4 * sizeof(float));
-	}
+	/* one stream: where a vertex is, then where it was, written into the list's memory */
+	tu_frame_vertices(vertices, MOTION_VERTEX, vertices + 4 * sizeof(float), MOTION_VERTEX);
 	pd3d12_bind_vertices(d, vertices_at, vertex_bytes);
 	if (index_bytes != 0)
 	{
-		void *indices = pd3d12_push(d, index_bytes, 16, &indices_at);
+		uint16_t *indices = (uint16_t *)pd3d12_push(d, index_bytes, 16, &indices_at);
 		if (indices == NULL)
 			return;
-		memcpy(indices, frame->indices, index_bytes);
+		tu_frame_indices(indices);
 		pd3d12_bind_indices(d, indices_at, index_bytes);
 	}
 	for (i = 0; i < frame->num_draws; i++)

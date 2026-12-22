@@ -142,11 +142,15 @@ bool TestTemporalUpscaler() {
 	EXPECT_TRUE(tu_resolve(fb, 2, 0, 0, 960, 544, &frame));
 	EXPECT_EQ_INT(frame.num_draws, 2);
 	EXPECT_FALSE(frame.reset);
-	ToPixels(frame.draws[0].cur, frame.positions, &x, &y);
-	ToPixels(frame.draws[0].prev, frame.prev_positions, &px, &py);
+	EXPECT_EQ_INT(frame.num_vertices, 6);
+	// Where a vertex is and where it was, written side by side as a renderer takes them.
+	float written[6 * 8];
+	tu_frame_vertices(written, 8 * sizeof(float), written + 4, 8 * sizeof(float));
+	ToPixels(frame.draws[0].cur, written, &x, &y);
+	ToPixels(frame.draws[0].prev, written + 4, &px, &py);
 	EXPECT_TRUE(fabsf((px - x) + 6.0f) < 0.01f && fabsf((py - y) + 20.0f) < 0.01f);
-	ToPixels(frame.draws[1].cur, frame.positions + 12, &x, &y);
-	ToPixels(frame.draws[1].prev, frame.prev_positions + 12, &px, &py);
+	ToPixels(frame.draws[1].cur, written + 3 * 8, &x, &y);
+	ToPixels(frame.draws[1].prev, written + 3 * 8 + 4, &px, &py);
 	EXPECT_TRUE(fabsf(px - x) < 0.001f && fabsf(py - y) < 0.001f);
 
 	// Shown again with nothing drawn: the same jitter, no motion.

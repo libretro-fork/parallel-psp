@@ -75,7 +75,12 @@ static float tu_jitter_now[2];
 static tu_target_t *tu_target;
 static tu_target_t tu_targets[TU_MAX_TARGETS];
 static tu_buf_t tu_draws;           /* tu_draw_t */
-static tu_buf_t tu_prev_positions;  /* float */
+static tu_buf_t tu_prev_first;      /* uint32_t a draw: where its vertices were the frame before */
+/* What tu_frame_vertices() and tu_frame_indices() write from. */
+static const float *tu_out_cur, *tu_out_old;
+static const uint16_t *tu_out_indices;
+static uint32_t tu_out_draws, tu_out_num_indices;
+#define TU_NO_PREV 0xffffffffu
 
 /* Room for count elements of size bytes each, what is there kept. False when out
  * of memory, with what room there was. */
@@ -377,7 +382,7 @@ bool tu_resolve(uint32_t fb_address, int scale, int src_x, int src_y, int width,
 	tu_kept_t *kept_list;
 	const tu_rec_t *recs;
 	tu_draw_t *draws;
-	float *prev_positions;
+	uint32_t *prev_first;
 	float jitter_x, jitter_y, jitter_psp_x, jitter_psp_y;
 	float viewport_w = 0.0f, viewport_h = 0.0f;
 	uint32_t table_size = 64, mask, num_draws = 0, n;
@@ -406,6 +411,8 @@ bool tu_resolve(uint32_t fb_address, int scale, int src_x, int src_y, int width,
 	}
 
 	memset(out, 0, sizeof(*out));
+	tu_out_draws = 0;
+	tu_out_num_indices = 0;
 	tu_jitter_of(t->jitter_index, &jitter_x, &jitter_y);
 	out->jitter_x = jitter_x;
 	out->jitter_y = jitter_y;
@@ -442,7 +449,7 @@ bool tu_resolve(uint32_t fb_address, int scale, int src_x, int src_y, int width,
 		t->generation = 0;
 	}
 	if (!t->table.data || !tu_buf_reserve(&tu_draws, t->recs.count ? t->recs.count : 1, sizeof(tu_draw_t))
-		|| !tu_buf_reserve(&tu_prev_positions, t->positions.count ? t->positions.count : 1, sizeof(float))
+		|| !tu_buf_reserve(&tu_prev_first, t->recs.count ? t->recs.count : 1, sizeof(uint32_t))
 		|| !tu_buf_reserve(&t->kept, t->recs.count ? t->recs.count : 1, sizeof(tu_kept_t)))
 	{
 		/* Out of memory: this frame brings no vectors and the next starts over. */
@@ -470,9 +477,7 @@ bool tu_resolve(uint32_t fb_address, int scale, int src_x, int src_y, int width,
 	}
 
 	num_vertices = t->positions.count / 4;
-	prev_positions = (float *)tu_prev_positions.data;
-	if (t->positions.count)
-		memcpy(prev_positions, t->positions.data, t->positions.count * sizeof(float));
+	prev_first = (uint32_t *)tu_prev_first.data;
 	draws = (tu_draw_t *)tu_draws.data;
 	recs = (const tu_rec_t *)t->recs.data;
 	jitter_psp_x = jitter_x / (float)scale;
@@ -515,14 +520,11 @@ bool tu_resolve(uint32_t fb_address, int scale, int src_x, int src_y, int width,
 		y1 = y1 > height ? height : y1;
 		if (x1 <= x0 || y1 <= y0)
 			continue;
+		prev_first[num_draws] = kept ? kept->first_vertex : TU_NO_PREV;
 		draw = &draws[num_draws++];
 		bias = d->depth == TU_DEPTH_LEQUAL ? -TU_DEPTH_SLACK : d->depth == TU_DEPTH_GEQUAL ? TU_DEPTH_SLACK : 0.0f;
 		tu_to_clip(draw->cur, d->to_screen, d, jitter_psp_x, jitter_psp_y, bias);
 		tu_to_clip(draw->prev, kept ? kept->to_screen : d->to_screen, d, jitter_psp_x, jitter_psp_y, 0.0f);
-		if (kept)
-			memcpy(&prev_positions[(size_t)rec->first_vertex * 4],
-				(const float *)t->kept_positions.data + (size_t)kept->first_vertex * 4,
-				(size_t)d->vertex_count * 4 * sizeof(float));
 		draw->first_vertex = rec->first_vertex;
 		draw->vertex_count = d->vertex_count;
 		draw->first_index = rec->first_index;
@@ -565,16 +567,52 @@ bool tu_resolve(uint32_t fb_address, int scale, int src_x, int src_y, int width,
 
 	out->draws = draws;
 	out->num_draws = num_draws;
-	out->positions = (const float *)t->kept_positions.data;
-	out->prev_positions = prev_positions;
 	out->num_vertices = (uint32_t)num_vertices;
-	out->indices = (const uint16_t *)t->indices.data;
 	out->num_indices = n;
+	/* (after the swap: this frame's in kept_positions, the one before's in positions) */
+	tu_out_cur = (const float *)t->kept_positions.data;
+	tu_out_old = (const float *)t->positions.data;
+	tu_out_indices = (const uint16_t *)t->indices.data;
+	tu_out_draws = num_draws;
+	tu_out_num_indices = n;
 	if (viewport_w > 0.0f)
 		out->scale_x = 0.5f * viewport_w;
 	if (viewport_h > 0.0f)
 		out->scale_y = 0.5f * viewport_h;
 	return true;
+}
+
+static void tu_copy_vertices(uint8_t *dest, uint32_t stride, const float *src, uint32_t count)
+{
+	uint32_t i;
+	if (stride == 4 * sizeof(float))
+	{
+		memcpy(dest, src, (size_t)count * 4 * sizeof(float));
+		return;
+	}
+	for (i = 0; i < count; i++)
+		memcpy(dest + (size_t)i * stride, src + (size_t)i * 4, 4 * sizeof(float));
+}
+
+void tu_frame_vertices(void *cur, uint32_t cur_stride, void *prev, uint32_t prev_stride)
+{
+	const tu_draw_t *draws = (const tu_draw_t *)tu_draws.data;
+	const uint32_t *prev_first = (const uint32_t *)tu_prev_first.data;
+	uint32_t i;
+	for (i = 0; i < tu_out_draws; i++)
+	{
+		const tu_draw_t *draw = &draws[i];
+		const float *now = tu_out_cur + (size_t)draw->first_vertex * 4;
+		tu_copy_vertices((uint8_t *)cur + (size_t)draw->first_vertex * cur_stride, cur_stride, now, draw->vertex_count);
+		tu_copy_vertices((uint8_t *)prev + (size_t)draw->first_vertex * prev_stride, prev_stride,
+			prev_first[i] != TU_NO_PREV ? tu_out_old + (size_t)prev_first[i] * 4 : now, draw->vertex_count);
+	}
+}
+
+void tu_frame_indices(uint16_t *dest)
+{
+	if (tu_out_num_indices)
+		memcpy(dest, tu_out_indices, (size_t)tu_out_num_indices * sizeof(uint16_t));
 }
 
 void tu_submit(const struct retro_hw_upscaler_image *motion, const struct retro_hw_upscaler_image *depth, const tu_frame_t *frame)

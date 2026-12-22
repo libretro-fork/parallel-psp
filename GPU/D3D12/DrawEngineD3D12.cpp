@@ -507,7 +507,16 @@ void DrawEngineD3D12::Flush() {
 		int vertexCount;
 		int maxIndex;
 		bool useElements;
-		DecodeIndsAndGetData(&prim, &vertexCount, &maxIndex, &useElements, false);
+		// The indices are generated into the list's memory too, unless they are read again
+		// here (the motion vectors, the depth raster).
+		uint64_t ibAddress = 0;
+		u16 *indsDest = nullptr;
+		if (!recordMotion && !useDepthRaster_ && !CollectedPureDraw())
+			indsDest = (u16 *)pd3d12_push(device_, sizeof(uint16_t) * IndexBound(), 16, &ibAddress);
+		if (indsDest)
+			DecodeIndsAndGetDataTo(indsDest, &prim, &vertexCount, &maxIndex, &useElements);
+		else
+			DecodeIndsAndGetData(&prim, &vertexCount, &maxIndex, &useElements, false);
 		gpuStats.perFrame.numVertsDrawn += vertexCount;
 
 		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
@@ -542,13 +551,23 @@ void DrawEngineD3D12::Flush() {
 				return;
 			}
 			memcpy(again, dest, vbSize);
+			// (and the indices, from where they were generated)
+			if (indsDest) {
+				const u16 *first = indsDest;
+				indsDest = (u16 *)pd3d12_push(device_, sizeof(uint16_t) * vertexCount, 16, &ibAddress);
+				if (!indsDest) {
+					ResetAfterSkippedDraw();
+					return;
+				}
+				memcpy(indsDest, first, sizeof(uint16_t) * vertexCount);
+			}
 		}
 		pd3d12_bind_vertices(device_, vbAddress, vbSize);
 		if (useElements) {
-			uint64_t ibAddress = 0;
-			void *indices = pd3d12_push(device_, sizeof(uint16_t) * vertexCount, 16, &ibAddress);
+			void *indices = indsDest ? indsDest : pd3d12_push(device_, sizeof(uint16_t) * vertexCount, 16, &ibAddress);
 			if (indices) {
-				memcpy(indices, decIndex_, sizeof(uint16_t) * vertexCount);
+				if (!indsDest)
+					memcpy(indices, decIndex_, sizeof(uint16_t) * vertexCount);
 				pd3d12_bind_indices(device_, ibAddress, sizeof(uint16_t) * vertexCount);
 				pd3d12_draw_indexed(device_, vertexCount, 0, 0);
 			}

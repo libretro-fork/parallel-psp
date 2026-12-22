@@ -337,20 +337,20 @@ void MotionPassVulkan::Queue(VulkanRenderManager *renderManager, VKRFramebuffer 
 	task.frame = frame;
 	task.draws.assign(frame.draws, frame.draws + frame.num_draws);
 	task.frame.draws = nullptr;
-	task.frame.positions = task.frame.prev_positions = nullptr;
-	task.frame.indices = nullptr;
 	task.set = sets_[nextSet_];
 	nextSet_ = (nextSet_ + 1) % setCount_;
 	task.positions = task.prevPositions = task.indices = VK_NULL_HANDLE;
 	task.positionsOffset = task.prevPositionsOffset = task.indicesOffset = 0;
 	if (frame.num_vertices) {
 		const size_t bytes = (size_t)frame.num_vertices * 4 * sizeof(float);
-		memcpy(pushVertex->Allocate(bytes, 4, &task.positions, &task.positionsOffset), frame.positions, bytes);
-		memcpy(pushVertex->Allocate(bytes, 4, &task.prevPositions, &task.prevPositionsOffset), frame.prev_positions, bytes);
+		// Written where they are drawn from: no copy of the frame's vertices in between.
+		u8 *cur = pushVertex->Allocate(bytes, 4, &task.positions, &task.positionsOffset);
+		u8 *prev = pushVertex->Allocate(bytes, 4, &task.prevPositions, &task.prevPositionsOffset);
+		tu_frame_vertices(cur, 4 * sizeof(float), prev, 4 * sizeof(float));
 	}
 	if (frame.num_indices) {
 		const size_t bytes = (size_t)frame.num_indices * sizeof(uint16_t);
-		memcpy(pushIndex->Allocate(bytes, 4, &task.indices, &task.indicesOffset), frame.indices, bytes);
+		tu_frame_indices((uint16_t *)pushIndex->Allocate(bytes, 4, &task.indices, &task.indicesOffset));
 	}
 	renderManager->QueueGpuCallback(&MotionPassVulkan::Record, nullptr, &task);
 }

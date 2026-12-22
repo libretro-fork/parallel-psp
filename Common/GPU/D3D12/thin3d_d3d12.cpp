@@ -330,7 +330,6 @@ private:
 	D3D12Pipeline *pipeline_ = nullptr;
 	uint8_t stencilWriteMask_ = 0xff;
 	uint8_t stencilCompareMask_ = 0xff;
-	std::vector<uint8_t> readback_;
 	int backbufferWidth_ = 0;
 	int backbufferHeight_ = 0;
 	int frameCount_ = 0;
@@ -693,26 +692,31 @@ bool D3D12Context::CopyFramebufferToMemory(Framebuffer *srcfb, Aspect aspect, in
 	if (aspect == Aspect::COLOR_BIT) {
 		if (format == DataFormat::R8G8B8A8_UNORM)
 			return pd3d12_texture_read(device_, src ? src->color : nullptr, 0, x, y, w, h, pixels, pixelStride * 4);
-		readback_.resize((size_t)w * h * 4);
-		if (!pd3d12_texture_read(device_, src ? src->color : nullptr, 0, x, y, w, h, readback_.data(), w * 4))
+		// Converted from where the queue left the rows: no copy of the picture in between.
+		unsigned pitch = 0;
+		const uint8_t *rows = (const uint8_t *)pd3d12_texture_read_lend(device_, src ? src->color : nullptr, 0, x, y, w, h, &pitch, nullptr);
+		if (!rows)
 			return false;
-		ConvertFromRGBA8888((uint8_t *)pixels, readback_.data(), pixelStride, w, w, h, format);
+		ConvertFromRGBA8888((uint8_t *)pixels, rows, pixelStride, pitch / 4, w, h, format);
 		return true;
 	}
 	if (!src || !src->depth)
 		return false;
 	if (aspect == Aspect::DEPTH_BIT) {
 		// 24 bits of depth in the low bits of a word: D24_S8's own layout.
-		readback_.resize((size_t)w * h * 4);
-		if (!pd3d12_texture_read(device_, src->depth, 0, x, y, w, h, readback_.data(), w * 4))
+		if (format != DataFormat::D32F && format != DataFormat::D16 && format != DataFormat::D24_S8)
+			return false;
+		unsigned pitch = 0;
+		const uint8_t *rows = (const uint8_t *)pd3d12_texture_read_lend(device_, src->depth, 0, x, y, w, h, &pitch, nullptr);
+		if (!rows)
 			return false;
 		if (format == DataFormat::D32F) {
-			ConvertToD32F((uint8_t *)pixels, readback_.data(), pixelStride, w, w, h, DataFormat::D24_S8);
+			ConvertToD32F((uint8_t *)pixels, rows, pixelStride, pitch / 4, w, h, DataFormat::D24_S8);
 		} else if (format == DataFormat::D16) {
-			ConvertToD16((uint8_t *)pixels, readback_.data(), pixelStride, w, w, h, DataFormat::D24_S8);
+			ConvertToD16((uint8_t *)pixels, rows, pixelStride, pitch / 4, w, h, DataFormat::D24_S8);
 		} else if (format == DataFormat::D24_S8) {
 			for (int row = 0; row < h; row++)
-				memcpy((uint8_t *)pixels + (size_t)row * pixelStride * 4, readback_.data() + (size_t)row * w * 4, (size_t)w * 4);
+				memcpy((uint8_t *)pixels + (size_t)row * pixelStride * 4, rows + (size_t)row * pitch, (size_t)w * 4);
 		} else {
 			return false;
 		}

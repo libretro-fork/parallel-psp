@@ -209,6 +209,7 @@ struct pd3d12
 
 	ID3D12Resource *readback;
 	UINT64 readback_size;
+	bool readback_mapped;   /* lent by pd3d12_texture_read_lend() until the next read */
 
 	pd3d12_texture_t *backbuffers[PD3D12_BACKBUFFERS_MAX];
 	pd3d12_texture_t *bb_depth;
@@ -992,8 +993,19 @@ bool pd3d12_texture_copy(pd3d12_t *d, pd3d12_texture_t *dst, unsigned dx, unsign
 	return true;
 }
 
-bool pd3d12_texture_read(pd3d12_t *d, pd3d12_texture_t *t, unsigned plane, unsigned x, unsigned y,
-		unsigned w, unsigned h, void *pixels, unsigned pitch)
+static void readback_unmap(pd3d12_t *d)
+{
+	D3D12_RANGE none;
+	if (!d->readback_mapped)
+		return;
+	none.Begin = 0;
+	none.End = 0;
+	ID3D12Resource_Unmap(d->readback, 0, &none);
+	d->readback_mapped = false;
+}
+
+const void *pd3d12_texture_read_lend(pd3d12_t *d, pd3d12_texture_t *t, unsigned plane, unsigned x, unsigned y,
+		unsigned w, unsigned h, unsigned *pitch, unsigned *texel_bytes)
 {
 	D3D12_RESOURCE_DESC rd;
 	D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;
@@ -1003,22 +1015,23 @@ bool pd3d12_texture_read(pd3d12_t *d, pd3d12_texture_t *t, unsigned plane, unsig
 	D3D12_BOX box;
 	UINT rows = 0;
 	UINT64 row_size = 0, total = 0;
-	unsigned bytes, sub, i;
+	unsigned bytes, sub;
 	bool whole;
 	void *map = NULL;
 	if (t == NULL)
 		t = d->backbuffers[d->bb_index];
 	if (t == NULL || w == 0 || h == 0 || x + w > t->desc.width || y + h > t->desc.height)
-		return false;
+		return NULL;
 	whole = (t->desc.flags & PD3D12_TEX_DEPTH) != 0;
 	if (plane != 0 && !whole)
-		return false;
+		return NULL;
+	readback_unmap(d);
 	sub = plane * t->desc.mips;
 	texture_resource_desc(&t->desc, &rd);
 	ID3D12Device_GetCopyableFootprints(d->device, &rd, sub, 1, 0, &fp, &rows, &row_size, &total);
 	bytes = (unsigned)(row_size / t->desc.width);
 	if (bytes == 0)
-		return false;
+		return NULL;
 	fp.Offset = 0;
 	if (!whole)
 	{
@@ -1035,7 +1048,7 @@ bool pd3d12_texture_read(pd3d12_t *d, pd3d12_texture_t *t, unsigned plane, unsig
 		d->readback = NULL;
 		d->readback_size = 0;
 		if (!buffer_resource(d, D3D12_HEAP_TYPE_READBACK, total, D3D12_RESOURCE_STATE_COPY_DEST, &d->readback))
-			return false;
+			return NULL;
 		d->readback_size = total;
 	}
 	state = t->state;
@@ -1063,16 +1076,23 @@ bool pd3d12_texture_read(pd3d12_t *d, pd3d12_texture_t *t, unsigned plane, unsig
 	range.Begin = 0;
 	range.End = (SIZE_T)total;
 	if (FAILED(ID3D12Resource_Map(d->readback, 0, &range, &map)) || map == NULL)
+		return NULL;
+	d->readback_mapped = true;
+	*pitch = fp.Footprint.RowPitch;
+	if (texel_bytes != NULL)
+		*texel_bytes = bytes;
+	return (const uint8_t *)map + (whole ? (size_t)y * fp.Footprint.RowPitch + (size_t)x * bytes : 0);
+}
+
+bool pd3d12_texture_read(pd3d12_t *d, pd3d12_texture_t *t, unsigned plane, unsigned x, unsigned y,
+		unsigned w, unsigned h, void *pixels, unsigned pitch)
+{
+	unsigned from_pitch = 0, bytes = 0, i;
+	const uint8_t *rows = (const uint8_t *)pd3d12_texture_read_lend(d, t, plane, x, y, w, h, &from_pitch, &bytes);
+	if (rows == NULL)
 		return false;
 	for (i = 0; i < h; i++)
-	{
-		const uint8_t *row = (const uint8_t *)map + (whole
-				? (size_t)(y + i) * fp.Footprint.RowPitch + (size_t)x * bytes
-				: (size_t)i * fp.Footprint.RowPitch);
-		memcpy((uint8_t *)pixels + (size_t)i * pitch, row, (size_t)w * bytes);
-	}
-	range.End = 0;
-	ID3D12Resource_Unmap(d->readback, 0, &range);
+		memcpy((uint8_t *)pixels + (size_t)i * pitch, rows + (size_t)i * from_pitch, (size_t)w * bytes);
 	return true;
 }
 
@@ -2228,6 +2248,7 @@ void pd3d12_destroy(pd3d12_t *d)
 		ID3D12GraphicsCommandList_Release(d->list);
 	for (i = 0; i < PD3D12_SLOTS_MAX; i++)
 		slot_close(&d->slots[i]);
+	readback_unmap(d);
 	if (d->readback != NULL)
 		ID3D12Resource_Release(d->readback);
 	if (d->spec != NULL)

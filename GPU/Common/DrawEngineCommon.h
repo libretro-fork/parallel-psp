@@ -279,6 +279,18 @@ protected:
 		}
 	}
 
+	// How many indices DecodeInds() writes at most for what is collected, with the room the
+	// generator's wide stores take past the last one.
+	int IndexBound() const;
+	// DecodeIndsAndGetData() with the indices generated straight into dest, memory they are
+	// drawn from with room for IndexBound() of them, instead of decIndex_ and a copy from it.
+	// Nothing is read back from dest. Not for a caller that reads decIndex_ afterwards.
+	inline void DecodeIndsAndGetDataTo(u16 *dest, GEPrimitiveType *prim, int *numVerts, int *maxIndex, bool *useElements) {
+		indexGen.Setup(dest);
+		DecodeIndsAndGetData(prim, numVerts, maxIndex, useElements, false);
+		indexGen.Setup(decIndex_);
+	}
+
 	inline int RemainingIndices(const uint16_t *inds) const {
 		return DECODED_INDEX_BUFFER_SIZE / sizeof(uint16_t) - (inds - decIndex_);
 	}

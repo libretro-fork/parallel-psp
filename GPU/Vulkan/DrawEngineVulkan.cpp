@@ -290,7 +290,17 @@ void DrawEngineVulkan::Flush() {
 		int vertexCount;
 		int maxIndex;
 		bool useElements;
-		DecodeIndsAndGetData(&prim, &vertexCount, &maxIndex, &useElements, false);
+		VkBuffer ibuf = VK_NULL_HANDLE;
+		u32 ibOffset = 0;
+		// The indices are generated into the memory they are drawn from, unless they are
+		// read again here (the motion vectors, the depth raster).
+		const bool indsInPlace = !recordMotion && !useDepthRaster_ && !CollectedPureDraw();
+		if (indsInPlace) {
+			u16 *dest = (u16 *)pushIndex_->Allocate(sizeof(uint16_t) * IndexBound(), 4, &ibuf, &ibOffset);
+			DecodeIndsAndGetDataTo(dest, &prim, &vertexCount, &maxIndex, &useElements);
+		} else {
+			DecodeIndsAndGetData(&prim, &vertexCount, &maxIndex, &useElements, false);
+		}
 		gpuStats.perFrame.numVertsDrawn += vertexCount;
 
 		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
@@ -381,8 +391,8 @@ void DrawEngineVulkan::Flush() {
 			baseUBOOffset, lightUBOOffset,
 		};
 		if (useElements) {
-			VkBuffer ibuf;
-			u32 ibOffset = (uint32_t)pushIndex_->Push(decIndex_, sizeof(uint16_t) * vertexCount, 4, &ibuf);
+			if (!indsInPlace)
+				ibOffset = (uint32_t)pushIndex_->Push(decIndex_, sizeof(uint16_t) * vertexCount, 4, &ibuf);
 			renderManager->DrawIndexed(descSetIndex, ARRAY_SIZE(dynamicUBOOffsets), dynamicUBOOffsets, vbuf, vbOffset, ibuf, ibOffset, vertexCount, 1);
 		} else {
 			renderManager->Draw(descSetIndex, ARRAY_SIZE(dynamicUBOOffsets), dynamicUBOOffsets, vbuf, vbOffset, vertexCount);

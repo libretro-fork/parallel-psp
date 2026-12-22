@@ -296,16 +296,19 @@ void DrawEngineGLES::Flush() {
 		int vertexCount;
 		int maxIndex;
 		bool useElements;
-		DecodeIndsAndGetData(&prim, &vertexCount, &maxIndex, &useElements, false);
-		gpuStats.perFrame.numVertsDrawn += vertexCount;
-
-		if (useElements) {
-			uint32_t esz = sizeof(uint16_t) * vertexCount;
-			void *dest = frameData.pushIndex->Allocate(esz, 2, &indexBuffer, &indexBufferOffset);
-			// TODO: When we need to apply an index offset, we can apply it directly when copying the indices here.
-			// Of course, minding the maximum value of 65535...
-			memcpy(dest, decIndex_, esz);
+		if (!useDepthRaster_ && !CollectedPureDraw()) {
+			// Generated into the memory they are drawn from; the depth raster reads decIndex_.
+			u16 *dest = (u16 *)frameData.pushIndex->Allocate(sizeof(uint16_t) * IndexBound(), 2, &indexBuffer, &indexBufferOffset);
+			DecodeIndsAndGetDataTo(dest, &prim, &vertexCount, &maxIndex, &useElements);
+		} else {
+			DecodeIndsAndGetData(&prim, &vertexCount, &maxIndex, &useElements, false);
+			if (useElements) {
+				uint32_t esz = sizeof(uint16_t) * vertexCount;
+				void *dest = frameData.pushIndex->Allocate(esz, 2, &indexBuffer, &indexBufferOffset);
+				memcpy(dest, decIndex_, esz);
+			}
 		}
+		gpuStats.perFrame.numVertsDrawn += vertexCount;
 
 		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
 		if (gstate.isModeThrough()) {

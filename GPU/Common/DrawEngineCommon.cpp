@@ -1031,6 +1031,26 @@ int DrawEngineCommon::DecodeInds() {
 	return indexGen.VertexCount();
 }
 
+int DrawEngineCommon::IndexBound() const {
+	int bound = 32;
+	for (int i = 0; i < numDrawInds_; i++) {
+		const int count = drawInds_[i].vertexCount;
+		switch (drawInds_[i].prim) {
+		case GE_PRIM_TRIANGLE_STRIP:
+		case GE_PRIM_TRIANGLE_FAN:
+			bound += count > 2 ? (count - 2) * 3 : 0;
+			break;
+		case GE_PRIM_LINE_STRIP:
+			bound += count > 1 ? (count - 1) * 2 : 0;
+			break;
+		default:
+			bound += count;
+			break;
+		}
+	}
+	return bound;
+}
+
 bool DrawEngineCommon::CanUseHardwareTransform(int prim) const {
 	if (!useHWTransform_)
 		return false;

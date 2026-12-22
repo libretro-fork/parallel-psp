@@ -348,9 +348,12 @@ bool __GeTriggerWait(GPUSyncType type, SceUID waitId) {
 	// We check for the old type for old savestate compatibility.
 	if (type == GPU_SYNC_DRAW || (WaitType)type == WAITTYPE_GEDRAWSYNC)
 		return __GeTriggerWait(WAITTYPE_GEDRAWSYNC, waitId, drawWaitingThreads);
-	else if (type == GPU_SYNC_LIST || (WaitType)type == WAITTYPE_GELISTSYNC)
-		return __GeTriggerWait(WAITTYPE_GELISTSYNC, waitId, listWaitingThreads[waitId]);
-	else
+	else if (type == GPU_SYNC_LIST || (WaitType)type == WAITTYPE_GELISTSYNC) {
+		// A list no thread waits for gets no entry: one was allocated for every list finished.
+		auto waiting = listWaitingThreads.find(waitId);
+		WaitingThreadList none;
+		return __GeTriggerWait(WAITTYPE_GELISTSYNC, waitId, waiting != listWaitingThreads.end() ? waiting->second : none);
+	} else
 		ERROR_LOG(Log::sceGe, "__GeTriggerWait: bad wait type");
 	return false;
 }

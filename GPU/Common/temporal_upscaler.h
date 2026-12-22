@@ -71,13 +71,12 @@ typedef struct tu_draw_desc
 	uint8_t topology, cull, depth, clamp;
 } tu_draw_desc_t;
 
-/* The motion vector pass of a displayed frame, valid until the next tu_resolve(). */
+/* The motion vector pass of a displayed frame, valid until the next tu_resolve().
+ * Its vertices and indices are written where they are drawn from: tu_frame_vertices(),
+ * tu_frame_indices(). */
 typedef struct tu_frame
 {
 	const tu_draw_t *draws;
-	const float *positions;       /* four floats a vertex */
-	const float *prev_positions;
-	const uint16_t *indices;
 	uint32_t num_draws;
 	uint32_t num_vertices;
 	uint32_t num_indices;
@@ -122,6 +121,13 @@ void tu_record(const tu_draw_desc_t *desc);
 /* The framebuffer at fb_address is displayed, from (src_x, src_y), in render pixels.
  * False when it brings no motion vectors. */
 bool tu_resolve(uint32_t fb_address, int scale, int src_x, int src_y, int width, int height, tu_frame_t *out);
+/* The resolved frame's vertices, four floats each, straight into the memory they are
+ * drawn from: num_vertices of them at cur and at prev, stride bytes apart. Only the
+ * frame's draws are written, and nothing is read back from either. Before the next
+ * tu_record() or tu_resolve(). */
+void tu_frame_vertices(void *cur, uint32_t cur_stride, void *prev, uint32_t prev_stride);
+/* Its num_indices indices. */
+void tu_frame_indices(uint16_t *dest);
 
 /* The frame's inputs, before its picture is handed over. Any thread. */
 void tu_submit(const struct retro_hw_upscaler_image *motion, const struct retro_hw_upscaler_image *depth, const tu_frame_t *frame);

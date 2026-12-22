@@ -126,6 +126,11 @@ bool pd3d12_texture_copy(pd3d12_t *d, pd3d12_texture_t *dst, unsigned dx, unsign
  * bits of 4 bytes), plane 1 stencil (a byte). Rows go pitch bytes apart. */
 bool pd3d12_texture_read(pd3d12_t *d, pd3d12_texture_t *t, unsigned plane, unsigned x, unsigned y,
 		unsigned w, unsigned h, void *pixels, unsigned pitch);
+/* The same read, lent: the rows where the queue left them, *pitch bytes apart and
+ * *texel_bytes a texel (may be NULL), to convert from without a copy in between.
+ * Valid until the next read; NULL when there is none. */
+const void *pd3d12_texture_read_lend(pd3d12_t *d, pd3d12_texture_t *t, unsigned plane, unsigned x, unsigned y,
+		unsigned w, unsigned h, unsigned *pitch, unsigned *texel_bytes);
 
 /* ---- Buffers ---- */
 

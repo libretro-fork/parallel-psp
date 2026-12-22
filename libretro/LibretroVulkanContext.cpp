@@ -9,6 +9,7 @@
 #include "Core/ConfigValues.h"
 #include "Core/System.h"
 #include "GPU/GPUCommon.h"
+#include "GPU/Common/TemporalUpscaler.h"
 #include "Common/Data/Text/Parsers.h"
 
 #include "libretro/LibretroVulkanContext.h"
@@ -145,6 +146,10 @@ bool LibretroVulkanContext::InitAPI(void *wnd, std::string *deviceName, std::str
 	if (!LibretroHWRenderContext::InitHW(true)) {
 		return false;
 	}
+	// Beside SET_HW_RENDER this only tells the frontend to make the context for its
+	// temporal upscaler; the interface itself is asked for once the context is up.
+	const retro_hw_render_upscaler_interface *upscaler = nullptr;
+	Libretro::environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_UPSCALER_INTERFACE, (void *)&upscaler);
 
 	static const struct retro_hw_render_context_negotiation_interface_vulkan iface = {
 		RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN,
@@ -187,6 +192,13 @@ void LibretroVulkanContext::ContextReset() {
    }
    hwRenderInterface = (retro_hw_render_interface_vulkan *)iface;
 
+   const retro_hw_render_upscaler_interface *upscaler = nullptr;
+   if (!Libretro::environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_UPSCALER_INTERFACE, (void *)&upscaler) ||
+      !upscaler || upscaler->interface_version != RETRO_HW_RENDER_UPSCALER_INTERFACE_VERSION) {
+      upscaler = nullptr;
+   }
+   g_temporalUpscaler.SetInterface(upscaler);
+
    LibretroHWRenderContext::ContextReset();
 }
 
@@ -195,6 +207,14 @@ void LibretroVulkanContext::ContextDestroy() {
    if (vk) {
       vk->WaitUntilQueueIdle();
       LibretroHWRenderContext::ContextDestroy();
+   }
+   // The interface goes with the context.
+   g_temporalUpscaler.SetInterface(nullptr);
+}
+
+void LibretroVulkanContext::SetOutputSize(int width, int height) {
+   if (presentation) {
+      presentation->SetExtent(VkExtent2D{ (uint32_t)width, (uint32_t)height });
    }
 }
 

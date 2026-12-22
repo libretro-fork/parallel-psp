@@ -35,6 +35,7 @@
 #include "Core/Debugger/MemBlockInfo.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
+#include "GPU/Common/TemporalUpscaler.h"
 #include "GPU/Common/PresentationCommon.h"
 #include "GPU/Common/TextureCacheCommon.h"
 #include "GPU/Common/ReinterpretFramebuffer.h"
@@ -1812,6 +1813,16 @@ void FramebufferManagerCommon::PrepareCopyDisplayToOutput(const DisplayLayoutCon
 
 		presentation_->SourceFramebuffer(vfb->fbo, actualWidth, actualHeight);
 		presentation_->PrepareOutput(config, flags, uvRotation, u0, v0, u1, v1);
+
+		if (g_temporalUpscaler.Active() && drawEngine_) {
+			// The picture goes out pixel for pixel: the vectors and the depth are of the same pixels.
+			const int scale = vfb->renderScaleFactor;
+			MotionFrame motion;
+			if (uvRotation == ROTATION_LOCKED_HORIZONTAL && pixelWidth_ == 480 * scale && pixelHeight_ == 272 * scale &&
+				g_temporalUpscaler.Resolve(vfb->fb_address, scale, offsetX * scale, offsetY * scale, 480 * scale, 272 * scale, &motion)) {
+				drawEngine_->DrawMotionVectors(vfb->fbo, motion);
+			}
+		}
 	}
 }
 

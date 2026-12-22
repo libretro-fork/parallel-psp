@@ -24,6 +24,10 @@ clip/cull distance, flat interpolation and stereo. Hardware vertex inputs absent
 from a decoded format receive bounded placeholder fetches; specialized programs
 never consume them. Lighting uses constant UBO indices.
 
+The temporal upscaler's motion vector pass (`GPU/Vulkan/shaders/motion.vert`, `motion.frag`) is
+checked in as `GPU/Vulkan/MotionPassShaders.h`; after changing those shaders run
+`python3 Tools/BuildMotionShaders.py` (glslc and spirv-val; `--check` verifies the header).
+
 Custom texture scalers need a `.spv` sidecar beside each compute source. Run
 `python3 Tools/CompileTextureShader.py path/to/scaler.glsl` for a single-pass
 scaler, or add `--multipass` for each complete compute stage of a multipass

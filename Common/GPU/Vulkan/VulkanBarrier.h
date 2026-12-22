@@ -58,6 +58,17 @@ public:
 	
 	void Flush(VkCommandBuffer cmd);
 
+	// Drops what is pending for an image that is going away before the batch is flushed.
+	void Forget(VkImage image) {
+		size_t kept = 0;
+		for (size_t i = 0; i < imageBarriers_.size(); i++) {
+			if (imageBarriers_[i].image != image) {
+				imageBarriers_[kept++] = imageBarriers_[i];
+			}
+		}
+		imageBarriers_.resize(kept);
+	}
+
 private:
 	FastVec<VkImageMemoryBarrier> imageBarriers_;
 	FastVec<VkBufferMemoryBarrier> bufferBarriers_;

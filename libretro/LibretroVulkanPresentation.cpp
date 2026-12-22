@@ -6,7 +6,7 @@
 using namespace PPSSPP_VK;
 
 LibretroVulkanPresentation::LibretroVulkanPresentation(retro_hw_render_interface_vulkan *vulkan, VkFormat format, VkExtent2D extent)
-	: vulkan_(vulkan), format_(format), extent_(extent) {
+	: vulkan_(vulkan), format_(format), extent_(extent), wantedExtent_(extent) {
 }
 
 uint32_t LibretroVulkanPresentation::ImageCountFromMask(uint32_t mask) {
@@ -94,17 +94,10 @@ bool LibretroVulkanPresentation::Create(VulkanContext *context) {
 void LibretroVulkanPresentation::Destroy(VulkanContext *context) {
 	VkDevice device = context->GetDevice();
 	for (Image &img : images_) {
-		if (img.retroImage.image_view) {
-			vkDestroyImageView(device, img.retroImage.image_view, nullptr);
-		}
-		if (img.image) {
-			vkDestroyImage(device, img.image, nullptr);
-		}
-		if (img.memory) {
-			vkFreeMemory(device, img.memory, nullptr);
-		}
+		DestroyImage(device, img);
 	}
 	images_.clear();
+	AgeRetired(context, true);
 	syncIndexMask_ = 0;
 	SetPresentPending(false);
 }
@@ -117,12 +110,44 @@ void LibretroVulkanPresentation::SetPresentPending(bool pending) {
 }
 
 bool LibretroVulkanPresentation::NeedsRecreate() const {
-	return vulkan_->get_sync_index_mask(vulkan_->handle) != syncIndexMask_;
+	return vulkan_->get_sync_index_mask(vulkan_->handle) != syncIndexMask_ ||
+		wantedExtent_.width != extent_.width || wantedExtent_.height != extent_.height;
 }
 
 bool LibretroVulkanPresentation::Recreate(VulkanContext *context) {
-	Destroy(context);
+	// The frontend may still be reading the frame handed over last, and commands recorded
+	// for these images may not have run: they go some frames from now, with no wait.
+	for (Image &img : images_) {
+		retired_.push_back(Retired{ img, 2 * (int)VulkanContext::MAX_INFLIGHT_FRAMES });
+	}
+	images_.clear();
+	extent_ = wantedExtent_;
 	return Create(context);
+}
+
+void LibretroVulkanPresentation::DestroyImage(VkDevice device, Image &img) {
+	if (img.retroImage.image_view) {
+		vkDestroyImageView(device, img.retroImage.image_view, nullptr);
+	}
+	if (img.image) {
+		vkDestroyImage(device, img.image, nullptr);
+	}
+	if (img.memory) {
+		vkFreeMemory(device, img.memory, nullptr);
+	}
+	img = Image{};
+}
+
+void LibretroVulkanPresentation::AgeRetired(VulkanContext *context, bool all) {
+	size_t kept = 0;
+	for (size_t i = 0; i < retired_.size(); i++) {
+		if (all || --retired_[i].frames <= 0) {
+			DestroyImage(context->GetDevice(), retired_[i].image);
+		} else {
+			retired_[kept++] = retired_[i];
+		}
+	}
+	retired_.resize(kept);
 }
 
 VkResult LibretroVulkanPresentation::AcquireNextImage(VulkanContext *vulkan, VkSemaphore signalSemaphore, uint32_t *imageIndex) {
@@ -132,6 +157,9 @@ VkResult LibretroVulkanPresentation::AcquireNextImage(VulkanContext *vulkan, VkS
 		return VK_ERROR_OUT_OF_DATE_KHR;
 	}
 	vulkan_->wait_sync_index(vulkan_->handle);
+	if (!retired_.empty()) {
+		AgeRetired(vulkan, false);
+	}
 	*imageIndex = vulkan_->get_sync_index(vulkan_->handle);
 	if (!IsValidImageIndex(*imageIndex)) {
 		return VK_ERROR_OUT_OF_DATE_KHR;

@@ -9,6 +9,7 @@ public:
 	bool InitAPI(void *wnd, std::string *deviceName, std::string *error_message) override;
 	void ShutdownAPI() override;
 	void SwapBuffers() override;
+	void SetOutputSize(int width, int height) override;
 
 	void *GetAPIContext() override;
 	void CreateDrawContext() override;

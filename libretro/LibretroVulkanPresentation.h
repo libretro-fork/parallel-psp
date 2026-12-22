@@ -36,6 +36,8 @@ public:
 	uint32_t GetImageCount() const override { return (uint32_t)images_.size(); }
 	VkImage GetImage(uint32_t index) const override { return images_[index].image; }
 	VkExtent2D GetExtent() const override { return extent_; }
+	// The images are made anew at this size before the next frame is drawn.
+	void SetExtent(VkExtent2D extent) { wantedExtent_ = extent; }
 	VkFormat GetFormat() const override { return format_; }
 
 	VkImageLayout GetPresentLayout() const override { return VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; }
@@ -60,10 +62,20 @@ private:
 	retro_hw_render_interface_vulkan *vulkan_;
 	VkFormat format_;
 	VkExtent2D extent_;
+	VkExtent2D wantedExtent_;
 	bool dedicatedAllocation_ = false;
 	uint32_t syncIndexMask_ = 0;
 
 	std::vector<Image> images_;
+	// Images of a size given up, kept until the frames that may still read them
+	// (the frontend's last one, and what was recorded for them) have gone by.
+	struct Retired {
+		Image image;
+		int frames;
+	};
+	std::vector<Retired> retired_;
+	void DestroyImage(VkDevice device, Image &img);
+	void AgeRetired(VulkanContext *context, bool all);
 
 	// Set by BeginPresent on the emu thread, cleared by EndPresent on the render thread once
 	// set_image has been called. WaitForPresentation parks on it.

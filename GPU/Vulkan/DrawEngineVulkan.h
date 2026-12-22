@@ -49,6 +49,7 @@ struct UVScale;
 class ShaderManagerVulkan;
 class PipelineManagerVulkan;
 class TextureCacheVulkan;
+class MotionPassVulkan;
 class FramebufferManagerVulkan;
 
 class VulkanContext;
@@ -180,6 +181,11 @@ private:
 
 	VulkanPushPool *pushVertex_ = nullptr;
 	VulkanPushPool *pushIndex_ = nullptr;
+
+	// The temporal upscaler's pass: made with the device when the frontend has an upscaler.
+	MotionPassVulkan *motionPass_ = nullptr;
+	void DrawMotionVectors(Draw::Framebuffer *fbo, const MotionFrame &frame) override;
+	void RecordMotion(bool hardware, const void *positions, u32 stride, u32 vertexCount, const u16 *inds, u32 indexCount);
 
 	// Other
 	ShaderManagerVulkan *shaderManager_ = nullptr;

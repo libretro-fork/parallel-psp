@@ -565,6 +565,10 @@ void VulkanRenderManager::DestroyBackbuffers() {
 	frameDataShared_.swapchainImages_.clear();
 	frameDataShared_.swapchainImageCount_ = 0;
 
+	// Recreated before a frame ran, the depth buffer's first transition is still pending.
+	if (queueRunner_.BackbufferDepthImage()) {
+		postInitBarrier_.Forget(queueRunner_.BackbufferDepthImage());
+	}
 	queueRunner_.DestroyBackBuffers();
 }
 

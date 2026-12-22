@@ -50,6 +50,7 @@
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/TextureScalerCommon.h"
 #include "GPU/Common/PresentationCommon.h"
+#include "GPU/Common/TemporalUpscaler.h"
 
 
 #include <libretro.h>
@@ -93,6 +94,11 @@ static void ApplyCheatSet(unsigned index, bool enabled, const char *code);
 
 static bool libretro_supports_bitmasks = false;
 static bool show_ip_address_options = true;
+// While the frontend's temporal upscaler is fed, the render scale it asks for stands in
+// for the Internal Resolution option, and the output is not cropped.
+static int upscalerFactor = 0;
+static int optionInternalResolution = 1;
+static bool optionCropTo16x9 = true;
 static std::string changeProAdhocServer;
 
 void* unserialize_data = NULL;
@@ -867,6 +873,14 @@ static void check_variables(CoreParameter &coreParam)
    g_Config.sLanguageIni = map_psp_language_to_i18n_locale(g_Config.iLanguage);
    g_i18nrepo.LoadIni(g_Config.sLanguageIni);
 
+   optionInternalResolution = g_Config.iInternalResolution;
+   optionCropTo16x9 = g_Config.bDisplayCropTo16x9;
+   if (upscalerFactor != 0)
+   {
+      g_Config.iInternalResolution = upscalerFactor;
+      g_Config.bDisplayCropTo16x9 = false;
+   }
+
    bool updateGeometry = false;
    bool resetHWContext = false;
 
@@ -917,6 +931,48 @@ static void check_variables(CoreParameter &coreParam)
       ((LibretroHWRenderContext *)ctx)->ContextReset();
 
    set_variable_visibility();
+}
+
+// Once a frame: what the frontend's temporal upscaler asks for, applied when it changes.
+// The frames only change size, so the frontend's video driver stays as it is.
+static void upscaler_poll(CoreParameter &coreParam)
+{
+   if (!ctx || !gpu || ctx->GetGPUCore() != GPUCORE_VULKAN)
+      return;
+
+   g_temporalUpscaler.FrameShown(60000.0 / 1001.0);
+   const int factor = g_temporalUpscaler.PollFactor(10);
+   if (factor == upscalerFactor)
+      return;
+   upscalerFactor = factor;
+
+   const int resolution = factor != 0 ? factor : optionInternalResolution;
+   const bool crop = factor != 0 ? false : optionCropTo16x9;
+   const bool cropChanged = crop != g_Config.bDisplayCropTo16x9;
+   if (resolution != g_Config.iInternalResolution || cropChanged)
+   {
+      g_Config.iInternalResolution = resolution;
+      g_Config.bDisplayCropTo16x9 = crop;
+      coreParam.pixelWidth = coreParam.renderWidth = resolution * NATIVEWIDTH;
+      coreParam.pixelHeight = coreParam.renderHeight = resolution * NATIVEHEIGHT - (crop ? resolution * 2 : 0);
+      ctx->SetOutputSize(coreParam.pixelWidth, coreParam.pixelHeight);
+      gpu->NotifyDisplayResized();
+      gpu->NotifyRenderResized(g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation()));
+      if (cropChanged)
+      {
+         retro_system_av_info avInfo;
+         retro_get_system_av_info(&avInfo);
+         environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &avInfo);
+      }
+   }
+
+   // Neither option does anything while the upscaler picks the size.
+   struct retro_core_option_display option_display;
+   option_display.visible = factor == 0;
+   option_display.key = "ppsspp_internal_resolution";
+   environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+   option_display.key = "ppsspp_cropto16x9";
+   environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 }
 
 void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch_cb = cb; }
@@ -1387,6 +1443,7 @@ void retro_reset(void) {
 
    ctx->LockGPU();
    PSP_Shutdown(true);
+   g_temporalUpscaler.Reset();
    System_AudioClear();
    g_pendingBoot = false;
    free(unserialize_data);
@@ -1550,6 +1607,8 @@ void retro_run(void) {
       check_variables(PSP_CoreParameter());
    }
 
+   upscaler_poll(PSP_CoreParameter());
+
    // Process input.
    retro_input();
 
@@ -1660,6 +1719,8 @@ bool retro_unserialize(const void *data, size_t size) {
    bool retVal = CChunkFileReader::LoadPtr((u8 *)data, size, state, &errorString)
       == CChunkFileReader::ERROR_NONE;
    ctx->UnlockGPU();
+   // What is drawn next does not follow what was shown last.
+   g_temporalUpscaler.Reset();
 
    if (useEmuThread)
       EmuThreadStart();

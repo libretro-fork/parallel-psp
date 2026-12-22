@@ -1134,6 +1134,10 @@ Mat4F32 ComputeFinalProjMatrix() {
 	return m;
 }
 
+void DrawEngineCommon::ScreenMatrix(float out[16]) {
+	ComputeFinalProjMatrix().Store(out);
+}
+
 // numDecoded is how many vertices this draw will write to depthTransformed_, which is not the
 // same thing as vertexCount (the number of indices) - an indexed draw can decode far more
 // vertices than it has indices, or far fewer.

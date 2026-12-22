@@ -258,6 +258,7 @@ public:
 
 	// Swapchain
 	void DestroyBackBuffers();
+	VkImage BackbufferDepthImage() const { return depth_.image; }
 	bool CreateSwapchain(VkCommandBuffer cmdInit, VulkanBarrierBatch *barriers);
 
 	bool HasBackbuffers() const {

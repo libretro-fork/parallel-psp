@@ -2042,6 +2042,8 @@ uint64_t VKContext::GetNativeObject(NativeObject obj, void *srcObject) {
 		return (uint64_t)curFramebuffer_->GetFB()->GetRTView();
 	case NativeObject::THIN3D_PIPELINE_LAYOUT:
 		return (uint64_t)pipelineLayout_;
+	case NativeObject::FRAMEBUFFER_NATIVE:
+		return srcObject ? (uint64_t)((VKFramebuffer *)srcObject)->GetFB() : 0;
 	case NativeObject::PUSH_POOL:
 		return (uint64_t)push_;
 	default:

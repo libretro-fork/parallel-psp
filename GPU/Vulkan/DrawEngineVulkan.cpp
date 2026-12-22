@@ -37,6 +37,8 @@
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/ShaderUniforms.h"
 #include "GPU/Vulkan/DrawEngineVulkan.h"
+#include "GPU/Vulkan/MotionPassVulkan.h"
+#include "GPU/Common/TemporalUpscaler.h"
 #include "GPU/Vulkan/TextureCacheVulkan.h"
 #include "GPU/Vulkan/ShaderManagerVulkan.h"
 #include "GPU/Vulkan/PipelineManagerVulkan.h"
@@ -74,6 +76,14 @@ void DrawEngineVulkan::InitDeviceObjects() {
 	pushVertex_ = new VulkanPushPool(vulkan, "pushVertex", 4 * 1024 * 1024, 256, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
 	pushIndex_ = new VulkanPushPool(vulkan, "pushIndex", 512 * 1024, 64, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
 
+	if (g_temporalUpscaler.HasInterface()) {
+		motionPass_ = new MotionPassVulkan(vulkan);
+		if (!motionPass_->Init()) {
+			WARN_LOG(Log::G3D, "The temporal upscaler's motion vectors cannot be drawn on this device");
+		}
+		g_temporalUpscaler.SetSupported(motionPass_->Ready());
+	}
+
 	VkSamplerCreateInfo samp{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
 	samp.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
 	samp.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
@@ -108,6 +118,10 @@ void DrawEngineVulkan::DestroyDeviceObjects() {
 	invalidationCallbackInstalled_ = false;
 
 	pushUBO_ = nullptr;
+
+	g_temporalUpscaler.SetSupported(false);
+	delete motionPass_;
+	motionPass_ = nullptr;
 
 	if (pushVertex_) {
 		pushVertex_->Destroy();
@@ -210,6 +224,15 @@ void DrawEngineVulkan::Flush() {
 	PROFILE_THIS_SCOPE("Flush");
 	GEPrimitiveType prim = prevPrim_;
 
+	if (motionPass_) {
+		const VirtualFramebuffer *vfb = framebufferManager_->GetCurrentRenderVFB();
+		if (g_temporalUpscaler.BeginDraw(vfb ? vfb->fb_address : 0, vfb && (vfb->usageFlags & FB_USAGE_DISPLAYED_FRAMEBUFFER) != 0, vfb ? vfb->renderScaleFactor : 0)) {
+			gstate_c.Dirty(DIRTY_FRAMEBUFFER_DIM);
+		}
+	}
+	// Kept for the temporal upscaler's motion vectors: read back from memory of our own.
+	const bool recordMotion = motionPass_ && g_temporalUpscaler.Recording() && !gstate.isModeClear();
+
 	// Always use software for flat shading to fix the provoking index
 	// if the provoking vertex extension is not available.
 	bool provokingVertexOk = gstate.getShadeMode() != GE_SHADE_FLAT;
@@ -250,7 +273,7 @@ void DrawEngineVulkan::Flush() {
 		uint32_t vbOffset;
 
 		VkBuffer vbuf = VK_NULL_HANDLE;
-		if (lastVType_ & GE_VTYPE_WEIGHT_MASK) {
+		if ((lastVType_ & GE_VTYPE_WEIGHT_MASK) || recordMotion) {
 			// If skinning, we're predecoding into "decoded". So make sure we're done, then push that content.
 			DecodeVerts(dec_, decoded_);
 			VkDeviceSize size = numDecodedVerts_ * dec_->GetDecVtxFmt().stride;
@@ -363,6 +386,10 @@ void DrawEngineVulkan::Flush() {
 			renderManager->DrawIndexed(descSetIndex, ARRAY_SIZE(dynamicUBOOffsets), dynamicUBOOffsets, vbuf, vbOffset, ibuf, ibOffset, vertexCount, 1);
 		} else {
 			renderManager->Draw(descSetIndex, ARRAY_SIZE(dynamicUBOOffsets), dynamicUBOOffsets, vbuf, vbOffset, vertexCount);
+		}
+		if (recordMotion) {
+			const DecVtxFormat &fmt = dec_->GetDecVtxFmt();
+			RecordMotion(true, decoded_ + fmt.posoff, fmt.stride, useElements ? numDecodedVerts_ : vertexCount, useElements ? decIndex_ : nullptr, useElements ? vertexCount : 0);
 		}
 		if (useDepthRaster_) {
 			DepthRasterSubmitRaw(prim, dec_, dec_->VertexType(), vertexCount);
@@ -517,6 +544,9 @@ void DrawEngineVulkan::Flush() {
 			u32 vbOffset = (uint32_t)pushVertex_->Push(result.drawBuffer, result.drawVertexCount * sizeof(TransformedVertex), 4, &vbuf);
 			u32 ibOffset = (uint32_t)pushIndex_->Push(inds, sizeof(short) * result.drawIndexCount, 4, &ibuf);
 			renderManager->DrawIndexed(descSetIndex, ARRAY_SIZE(dynamicUBOOffsets), dynamicUBOOffsets, vbuf, vbOffset, ibuf, ibOffset, result.drawIndexCount, 1);
+			if (recordMotion) {
+				RecordMotion(false, result.drawBuffer, sizeof(TransformedVertex), result.drawVertexCount, inds, result.drawIndexCount);
+			}
 		} else if (action == SW_CLEAR) {
 			// Note: we won't get here if the clear is alpha but not color, or color but not alpha.
 			bool clearColor = gstate.isClearModeColorMask();
@@ -570,4 +600,81 @@ void DrawEngineVulkan::UpdateUBOs() {
 		lightUBOOffset = shaderManager_->PushLightBuffer(pushUBO_, &lightBuf);
 		dirtyUniforms_ &= ~DIRTY_LIGHT_UNIFORMS;
 	}
+}
+
+// What the motion vector pass draws this draw with: its place among the frame's, the
+// state that decides which of its pixels are seen, and what takes it to the screen.
+void DrawEngineVulkan::RecordMotion(bool hardware, const void *positions, u32 stride, u32 vertexCount, const u16 *inds, u32 indexCount) {
+	const VulkanPipelineRasterStateKey &key = pipelineKey_;
+	// A draw that writes depth is a surface, blended or not (games leave blending on).
+	// Without depth, blended over what is behind it or leaving nothing, it has none.
+	if (!key.depthWriteEnable && (key.blendEnable || key.colorWriteMask == 0)) {
+		return;
+	}
+	MotionDrawDesc desc{};
+	switch ((VkPrimitiveTopology)key.topology) {
+	case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST: desc.topology = MOTION_TRIANGLE_LIST; break;
+	case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP: desc.topology = MOTION_TRIANGLE_STRIP; break;
+	case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN: desc.topology = MOTION_TRIANGLE_FAN; break;
+	default: return;
+	}
+	if (!key.depthTestEnable) {
+		desc.depth = MOTION_DEPTH_ALWAYS;
+	} else {
+		switch ((VkCompareOp)key.depthCompareOp) {
+		case VK_COMPARE_OP_ALWAYS: desc.depth = MOTION_DEPTH_ALWAYS; break;
+		case VK_COMPARE_OP_LESS:
+		case VK_COMPARE_OP_LESS_OR_EQUAL: desc.depth = MOTION_DEPTH_LEQUAL; break;
+		case VK_COMPARE_OP_GREATER:
+		case VK_COMPARE_OP_GREATER_OR_EQUAL: desc.depth = MOTION_DEPTH_GEQUAL; break;
+		// A second pass over what is there, or nothing at all.
+		default: return;
+		}
+	}
+	desc.cull = key.cullMode == VK_CULL_MODE_FRONT_BIT ? MOTION_CULL_FRONT : key.cullMode == VK_CULL_MODE_BACK_BIT ? MOTION_CULL_BACK : MOTION_CULL_NONE;
+	desc.clamp = key.depthClampEnable;
+	desc.positions = positions;
+	desc.stride = stride;
+	desc.vertexCount = vertexCount;
+	desc.hasW = !hardware;
+	desc.indices = inds;
+	desc.indexCount = indexCount;
+	if (hardware) {
+		ScreenMatrix(desc.toScreen);
+	} else {
+		desc.toScreen[0] = desc.toScreen[5] = desc.toScreen[10] = desc.toScreen[15] = 1.0f;
+		if (!gstate.isModeThrough()) {
+			desc.toScreen[12] = -(float)gstate.getOffsetX();
+			desc.toScreen[13] = -(float)gstate.getOffsetY();
+		}
+	}
+	desc.offsetX = (float)gstate_c.curRTOffsetX;
+	desc.offsetY = (float)gstate_c.curRTOffsetY;
+	desc.scaleX = (float)(2.0 / gstate_c.curRTWidth);
+	desc.scaleY = (float)(2.0 / gstate_c.curRTHeight);
+	desc.viewport[0] = dynState_.viewport.x;
+	desc.viewport[1] = dynState_.viewport.y;
+	desc.viewport[2] = dynState_.viewport.width;
+	desc.viewport[3] = dynState_.viewport.height;
+	desc.scissor[0] = dynState_.scissor.x;
+	desc.scissor[1] = dynState_.scissor.y;
+	desc.scissor[2] = dynState_.scissor.width;
+	desc.scissor[3] = dynState_.scissor.height;
+	uint64_t signature = TemporalUpscaler::HashInit();
+	signature = TemporalUpscaler::Hash(signature, dec_->VertexType());
+	signature = TemporalUpscaler::Hash(signature, (u32)key.topology | (hardware ? 0x100 : 0) | (gstate.isModeThrough() ? 0x200 : 0));
+	signature = TemporalUpscaler::Hash(signature, vertexCount);
+	signature = TemporalUpscaler::Hash(signature, indexCount);
+	signature = TemporalUpscaler::Hash(signature, gstate.isTextureMapEnabled() ? gstate.getTextureAddress(0) : 0);
+	desc.signature = signature;
+	g_temporalUpscaler.Record(desc);
+}
+
+void DrawEngineVulkan::DrawMotionVectors(Draw::Framebuffer *fbo, const MotionFrame &frame) {
+	if (!motionPass_ || !fbo) {
+		return;
+	}
+	VulkanRenderManager *renderManager = (VulkanRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+	VKRFramebuffer *source = (VKRFramebuffer *)draw_->GetNativeObject(Draw::NativeObject::FRAMEBUFFER_NATIVE, fbo);
+	motionPass_->Queue(renderManager, source, frame, pushVertex_, pushIndex_);
 }

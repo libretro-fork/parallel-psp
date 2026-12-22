@@ -2993,6 +2993,7 @@ bool TestAvcFrontend() {
 }
 
 bool TestTextureReplacer();
+bool TestTemporalUpscaler();
 
 TestItem availableTests[] = {
 	TEST_ITEM(AvcFrontend),
@@ -3024,6 +3025,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(Hashmaps),
 	TEST_ITEM(Breakpoints),
 	TEST_ITEM(TempBreakpoints),
+	TEST_ITEM(TemporalUpscaler),
 	TEST_ITEM(Utf8),
 	TEST_ITEM(IRPassSimplify),
 	TEST_ITEM(Jit),

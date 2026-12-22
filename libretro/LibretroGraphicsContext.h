@@ -57,6 +57,9 @@ public:
 
 	static LibretroGraphicsContext *CreateGraphicsContext();
 
+	// The frames handed over from now on are this size.
+	virtual void SetOutputSize(int width, int height) {}
+
 	static retro_video_refresh_t video_cb;
 
 protected:

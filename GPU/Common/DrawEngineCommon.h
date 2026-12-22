@@ -33,6 +33,10 @@
 
 class VertexDecoder;
 struct DepthDraw;
+struct MotionFrame;
+namespace Draw {
+class Framebuffer;
+}
 
 enum {
 	VERTEX_BUFFER_MAX = 65536,
@@ -132,6 +136,11 @@ public:
 	std::string DebugGetVertexLoaderString(std::string_view id, DebugShaderStringType stringType);
 
 	virtual void NotifyConfigChanged();
+
+	// The temporal upscaler's motion vector pass, for the frame displayed from fbo.
+	virtual void DrawMotionVectors(Draw::Framebuffer *fbo, const MotionFrame &frame) {}
+	// A position to the PSP's screen, the drawing offset taken off, as 16 floats.
+	static void ScreenMatrix(float out[16]);
 
 	bool DescribeCodePtr(const u8 *ptr, std::string &name) const;
 	int GetNumDrawCalls() const {

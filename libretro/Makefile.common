@@ -225,6 +225,7 @@ SOURCES_CXX += \
 	$(GPUCOMMONDIR)/ShaderId.cpp \
 	$(GPUCOMMONDIR)/ShaderCommon.cpp \
 	$(GPUCOMMONDIR)/ShaderUniforms.cpp \
+	$(GPUCOMMONDIR)/TemporalUpscaler.cpp \
 	$(GPUCOMMONDIR)/GPUDebugInterface.cpp \
 	$(GPUCOMMONDIR)/TextureShaderInfo.cpp \
 	$(GPUCOMMONDIR)/TextureShaderCommon.cpp \
@@ -618,6 +619,7 @@ SOURCES_C += $(EXTDIR)/udis86/decode.c \
 
 SOURCES_CXX += \
 	$(GPUDIR)/Vulkan/DrawEngineVulkan.cpp \
+	$(GPUDIR)/Vulkan/MotionPassVulkan.cpp \
 	$(GPUDIR)/Vulkan/FramebufferManagerVulkan.cpp \
 	$(GPUDIR)/Vulkan/GPU_Vulkan.cpp \
 	$(GPUDIR)/Vulkan/PipelineManagerVulkan.cpp \

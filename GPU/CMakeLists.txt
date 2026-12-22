@@ -30,6 +30,9 @@ set(GPU_GLES
 set(GPU_VULKAN
 	Vulkan/DrawEngineVulkan.cpp
 	Vulkan/DrawEngineVulkan.h
+	Vulkan/MotionPassShaders.h
+	Vulkan/MotionPassVulkan.cpp
+	Vulkan/MotionPassVulkan.h
 	Vulkan/FramebufferManagerVulkan.cpp
 	Vulkan/FramebufferManagerVulkan.h
 	Vulkan/GPU_Vulkan.cpp
@@ -110,6 +113,8 @@ set(GPU_SOURCES
 	Common/ShaderId.h
 	Common/ShaderUniforms.cpp
 	Common/ShaderUniforms.h
+	Common/TemporalUpscaler.cpp
+	Common/TemporalUpscaler.h
 	Common/ShaderCommon.cpp
 	Common/ShaderCommon.h
 	Common/SplineCommon.cpp

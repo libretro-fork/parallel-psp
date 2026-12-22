@@ -8,6 +8,11 @@ if(WIN32)
 		GPU/D3D11/thin3d_d3d11.cpp
 		GPU/D3D11/D3D11Loader.cpp
 		GPU/D3D11/D3D11Loader.h
+		GPU/D3D12/D3D12ShaderBank.c
+		GPU/D3D12/D3D12ShaderBank.h
+		GPU/D3D12/psp_d3d12.c
+		GPU/D3D12/psp_d3d12.h
+		GPU/D3D12/thin3d_d3d12.cpp
 	)
 endif()
 

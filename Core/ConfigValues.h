@@ -133,6 +133,7 @@ enum class GPUBackend {
 	DIRECT3D9 = 1,
 	DIRECT3D11 = 2,
 	VULKAN = 3,
+	DIRECT3D12 = 4,
 };
 
 enum class DepthRasterMode {

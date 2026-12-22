@@ -1,0 +1,1869 @@
+/* Copyright (c) 2026- PPSSPP Project. SPDX-License-Identifier: GPL-2.0-or-later */
+
+/* The Direct3D 12 device core: see psp_d3d12.h. C89. */
+
+#define COBJMACROS
+#define WIN32_LEAN_AND_MEAN
+/* (the interface identifiers are defined here: no import library is needed) */
+#define INITGUID
+#include <windows.h>
+#include <d3d12.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <libretro.h>
+#include <libretro_d3d12.h>
+
+#include "Common/GPU/D3D12/psp_d3d12.h"
+
+#define PD3D12_SLOTS_MIN       3
+#define PD3D12_SLOTS_MAX       16
+#define PD3D12_CHUNKS_MAX      64
+#define PD3D12_CHUNK_BYTES     (2u * 1024u * 1024u)
+#define PD3D12_BACKBUFFERS_MAX 32
+#define PD3D12_BARRIERS_MAX    16
+#define PD3D12_RECYCLE_MAX     4
+#define PD3D12_SRV_MAX         32768
+#define PD3D12_RTV_MAX         2048
+#define PD3D12_DSV_MAX         2048
+#define PD3D12_SAMPLERS_MAX    256
+#define PD3D12_SPEC_BLOCKS     1024
+#define PD3D12_SPEC_BYTES      256
+#define PD3D12_SPEC_WORDS      16
+
+#define PD3D12_FORMAT_R24G8_TYPELESS        44
+#define PD3D12_FORMAT_D24_UNORM_S8_UINT     45
+#define PD3D12_FORMAT_R24_UNORM_X8_TYPELESS 46
+
+#define PD3D12_STATE_SHADER (D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)
+#define PD3D12_STATE_BUFFER (D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER)
+
+#define DIRTY_TARGET   1u
+#define DIRTY_VIEWPORT 2u
+#define DIRTY_SCISSOR  4u
+#define DIRTY_BLEND    8u
+#define DIRTY_STENCIL  16u
+#define DIRTY_VB       32u
+#define DIRTY_IB       64u
+#define DIRTY_ALL      127u
+
+#define DEAD_TEXTURE  0
+#define DEAD_BUFFER   1
+#define DEAD_PIPELINE 2
+#define DEAD_LAYOUT   3
+
+/* What is released once the queue has run the list that may use it. */
+typedef struct pd3d12_dead
+{
+	struct pd3d12_dead *next;
+	UINT64 fence;
+	int kind;
+} pd3d12_dead_t;
+
+typedef struct pd3d12_heap
+{
+	ID3D12DescriptorHeap *heap;
+	SIZE_T cpu;
+	UINT64 gpu;
+	unsigned stride;
+	unsigned capacity;
+	unsigned next;
+	unsigned free_count;
+	uint16_t *free;
+} pd3d12_heap_t;
+
+struct pd3d12_texture
+{
+	pd3d12_dead_t dead;
+	ID3D12Resource *resource;
+	pd3d12_texture_desc_t desc;
+	D3D12_RESOURCE_STATES state;
+	int srv;
+	int rtv;
+	int dsv;
+};
+
+struct pd3d12_buffer
+{
+	pd3d12_dead_t dead;
+	ID3D12Resource *resource; /* not dynamic */
+	uint8_t *shadow;          /* dynamic */
+	size_t size;
+	unsigned flags;
+	D3D12_RESOURCE_STATES state;
+	unsigned state_serial;    /* a buffer is back in the common state with each list */
+	UINT64 address;           /* dynamic: where this list's copy is */
+	unsigned address_serial;
+};
+
+struct pd3d12_layout
+{
+	pd3d12_dead_t dead;
+	ID3D12RootSignature *root;
+	unsigned count;
+	uint8_t kind[PD3D12_PARAMS_MAX];
+};
+
+struct pd3d12_pipeline
+{
+	pd3d12_dead_t dead;
+	ID3D12PipelineState *pso[2]; /* without and with depth */
+	pd3d12_layout_t *layout;
+	unsigned topology;
+	unsigned stride;
+	unsigned spec_param;
+	UINT64 spec_address;
+};
+
+typedef struct pd3d12_chunk
+{
+	ID3D12Resource *resource;
+	uint8_t *map;
+	UINT64 address;
+	size_t size;
+} pd3d12_chunk_t;
+
+typedef struct pd3d12_slot
+{
+	ID3D12CommandAllocator *allocator;
+	UINT64 fence;
+	pd3d12_chunk_t chunks[PD3D12_CHUNKS_MAX];
+	unsigned chunk_count;
+	unsigned chunk;
+	size_t used;
+} pd3d12_slot_t;
+
+/* What a root parameter is given: the layout says which of the three it reads. */
+typedef struct pd3d12_param
+{
+	pd3d12_texture_t *texture;
+	UINT64 address;
+	unsigned sampler;
+} pd3d12_param_t;
+
+typedef HRESULT (WINAPI *pd3d12_serialize_t)(const D3D12_ROOT_SIGNATURE_DESC *, D3D_ROOT_SIGNATURE_VERSION, ID3DBlob **, ID3DBlob **);
+
+struct pd3d12
+{
+	pd3d12_log_t log;
+	void *user;
+	struct retro_hw_render_interface_d3d12 iface;
+	bool v2;
+	bool in_frame;
+	bool target_backbuffer;
+	bool warned_room;
+
+	ID3D12Device *device;
+	ID3D12CommandQueue *queue;
+	ID3D12GraphicsCommandList *list;
+	ID3D12Fence *fence;
+	HANDLE event;
+	UINT64 submitted;
+	pd3d12_serialize_t serialize;
+
+	pd3d12_slot_t slots[PD3D12_SLOTS_MAX];
+	unsigned slot_count;
+	unsigned slot;
+	unsigned serial;
+
+	pd3d12_heap_t srv;
+	pd3d12_heap_t samp;
+	pd3d12_heap_t rtv;
+	pd3d12_heap_t dsv;
+
+	pd3d12_sampler_desc_t samplers[PD3D12_SAMPLERS_MAX];
+	unsigned sampler_count;
+
+	pd3d12_dead_t *dead_head;
+	pd3d12_dead_t *dead_tail;
+	pd3d12_texture_t *recycle[PD3D12_RECYCLE_MAX];
+	unsigned recycle_next;
+
+	ID3D12Resource *spec;
+	uint8_t *spec_map;
+	UINT64 spec_address;
+	unsigned spec_count;
+
+	ID3D12Resource *readback;
+	UINT64 readback_size;
+
+	pd3d12_texture_t *backbuffers[PD3D12_BACKBUFFERS_MAX];
+	pd3d12_texture_t *bb_depth;
+	unsigned bb_width, bb_height, bb_format, bb_flags;
+	unsigned bb_index;
+
+	D3D12_RESOURCE_BARRIER barriers[PD3D12_BARRIERS_MAX];
+	unsigned barrier_count;
+
+	/* what is wanted */
+	pd3d12_texture_t *target_color;
+	pd3d12_texture_t *target_depth;
+	pd3d12_pipeline_t *pipeline;
+	pd3d12_param_t params[PD3D12_PARAMS_MAX];
+	pd3d12_buffer_t *vb, *ib;
+	UINT64 vb_address, ib_address;
+	size_t vb_size, ib_size, vb_offset, ib_offset;
+	D3D12_VIEWPORT viewport;
+	D3D12_RECT scissor;
+	float blend_factor[4];
+	unsigned stencil_ref;
+	/* what the list has */
+	ID3D12PipelineState *bound_pso;
+	ID3D12RootSignature *bound_root;
+	unsigned bound_topology;
+	unsigned bound_stride;
+	unsigned dirty;
+	unsigned param_dirty;
+
+	pd3d12_stats_t stats;
+};
+
+static void pd3d12_logf(pd3d12_t *d, int level, const char *format, ...)
+{
+	/* (short formats with numbers only: C89 has no bounded vsprintf) */
+	char text[512];
+	va_list ap;
+	if (d->log == NULL)
+		return;
+	va_start(ap, format);
+	vsprintf(text, format, ap);
+	va_end(ap);
+	d->log(d->user, level, text);
+}
+
+/* ---- Descriptor heaps ---- */
+
+static bool heap_open(pd3d12_t *d, pd3d12_heap_t *h, D3D12_DESCRIPTOR_HEAP_TYPE type, unsigned capacity, bool shader)
+{
+	D3D12_DESCRIPTOR_HEAP_DESC desc;
+	D3D12_CPU_DESCRIPTOR_HANDLE cpu;
+	D3D12_GPU_DESCRIPTOR_HANDLE gpu;
+	memset(&desc, 0, sizeof(desc));
+	desc.Type = type;
+	desc.NumDescriptors = capacity;
+	desc.Flags = shader ? D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE : D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+	if (FAILED(ID3D12Device_CreateDescriptorHeap(d->device, &desc, &IID_ID3D12DescriptorHeap, (void **)&h->heap)))
+		return false;
+	h->free = (uint16_t *)malloc(capacity * sizeof(uint16_t));
+	if (h->free == NULL)
+		return false;
+	/* (the methods return their structure through a pointer, whatever the header says) */
+	((void (STDMETHODCALLTYPE *)(ID3D12DescriptorHeap *, D3D12_CPU_DESCRIPTOR_HANDLE *))
+			h->heap->lpVtbl->GetCPUDescriptorHandleForHeapStart)(h->heap, &cpu);
+	h->cpu = cpu.ptr;
+	h->gpu = 0;
+	if (shader)
+	{
+		((void (STDMETHODCALLTYPE *)(ID3D12DescriptorHeap *, D3D12_GPU_DESCRIPTOR_HANDLE *))
+				h->heap->lpVtbl->GetGPUDescriptorHandleForHeapStart)(h->heap, &gpu);
+		h->gpu = gpu.ptr;
+	}
+	h->stride = ID3D12Device_GetDescriptorHandleIncrementSize(d->device, type);
+	h->capacity = capacity;
+	h->next = 0;
+	h->free_count = 0;
+	return true;
+}
+
+static void heap_close(pd3d12_heap_t *h)
+{
+	if (h->heap != NULL)
+		ID3D12DescriptorHeap_Release(h->heap);
+	free(h->free);
+	memset(h, 0, sizeof(*h));
+}
+
+static int heap_take(pd3d12_heap_t *h)
+{
+	if (h->free_count != 0)
+		return h->free[--h->free_count];
+	if (h->next < h->capacity)
+		return (int)h->next++;
+	return -1;
+}
+
+static void heap_give(pd3d12_heap_t *h, int index)
+{
+	if (index >= 0 && h->free_count < h->capacity)
+		h->free[h->free_count++] = (uint16_t)index;
+}
+
+static D3D12_CPU_DESCRIPTOR_HANDLE heap_cpu(const pd3d12_heap_t *h, int index)
+{
+	D3D12_CPU_DESCRIPTOR_HANDLE handle;
+	handle.ptr = h->cpu + (SIZE_T)index * h->stride;
+	return handle;
+}
+
+static D3D12_GPU_DESCRIPTOR_HANDLE heap_gpu(const pd3d12_heap_t *h, int index)
+{
+	D3D12_GPU_DESCRIPTOR_HANDLE handle;
+	handle.ptr = h->gpu + (UINT64)index * h->stride;
+	return handle;
+}
+
+/* ---- Release, once the queue is past ---- */
+
+static void dead_free(pd3d12_t *d, pd3d12_dead_t *dead)
+{
+	switch (dead->kind)
+	{
+		case DEAD_TEXTURE:
+		{
+			pd3d12_texture_t *t = (pd3d12_texture_t *)dead;
+			if (t->resource != NULL)
+				ID3D12Resource_Release(t->resource);
+			heap_give(&d->srv, t->srv);
+			heap_give(&d->rtv, t->rtv);
+			heap_give(&d->dsv, t->dsv);
+			break;
+		}
+		case DEAD_BUFFER:
+		{
+			pd3d12_buffer_t *b = (pd3d12_buffer_t *)dead;
+			if (b->resource != NULL)
+				ID3D12Resource_Release(b->resource);
+			free(b->shadow);
+			break;
+		}
+		case DEAD_PIPELINE:
+		{
+			pd3d12_pipeline_t *p = (pd3d12_pipeline_t *)dead;
+			if (p->pso[0] != NULL)
+				ID3D12PipelineState_Release(p->pso[0]);
+			if (p->pso[1] != NULL)
+				ID3D12PipelineState_Release(p->pso[1]);
+			break;
+		}
+		default:
+		{
+			pd3d12_layout_t *l = (pd3d12_layout_t *)dead;
+			if (l->root != NULL)
+				ID3D12RootSignature_Release(l->root);
+			break;
+		}
+	}
+	free(dead);
+}
+
+static void dead_add(pd3d12_t *d, pd3d12_dead_t *dead, int kind)
+{
+	dead->next = NULL;
+	dead->kind = kind;
+	/* the list being recorded may use it */
+	dead->fence = d->submitted + 1;
+	if (d->dead_tail != NULL)
+		d->dead_tail->next = dead;
+	else
+		d->dead_head = dead;
+	d->dead_tail = dead;
+}
+
+static void dead_reap(pd3d12_t *d, UINT64 done)
+{
+	while (d->dead_head != NULL && d->dead_head->fence <= done)
+	{
+		pd3d12_dead_t *dead = d->dead_head;
+		d->dead_head = dead->next;
+		if (d->dead_head == NULL)
+			d->dead_tail = NULL;
+		dead_free(d, dead);
+	}
+}
+
+/* ---- The list, its allocators and their upload memory ---- */
+
+static void wait_fence(pd3d12_t *d, UINT64 value)
+{
+	if (ID3D12Fence_GetCompletedValue(d->fence) >= value)
+		return;
+	d->stats.fence_waits++;
+	if (SUCCEEDED(ID3D12Fence_SetEventOnCompletion(d->fence, value, d->event)))
+		WaitForSingleObject(d->event, INFINITE);
+}
+
+static bool buffer_resource(pd3d12_t *d, D3D12_HEAP_TYPE type, UINT64 size, D3D12_RESOURCE_STATES state, ID3D12Resource **out)
+{
+	D3D12_HEAP_PROPERTIES heap;
+	D3D12_RESOURCE_DESC desc;
+	memset(&heap, 0, sizeof(heap));
+	heap.Type = type;
+	memset(&desc, 0, sizeof(desc));
+	desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+	desc.Width = size;
+	desc.Height = 1;
+	desc.DepthOrArraySize = 1;
+	desc.MipLevels = 1;
+	desc.SampleDesc.Count = 1;
+	desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+	return SUCCEEDED(ID3D12Device_CreateCommittedResource(d->device, &heap, D3D12_HEAP_FLAG_NONE, &desc, state, NULL,
+			&IID_ID3D12Resource, (void **)out));
+}
+
+static bool chunk_open(pd3d12_t *d, pd3d12_chunk_t *c, size_t size)
+{
+	D3D12_RANGE none;
+	void *map = NULL;
+	none.Begin = 0;
+	none.End = 0;
+	if (!buffer_resource(d, D3D12_HEAP_TYPE_UPLOAD, size, D3D12_RESOURCE_STATE_GENERIC_READ, &c->resource))
+		return false;
+	if (FAILED(ID3D12Resource_Map(c->resource, 0, &none, &map)) || map == NULL)
+	{
+		ID3D12Resource_Release(c->resource);
+		c->resource = NULL;
+		return false;
+	}
+	c->map = (uint8_t *)map;
+	c->address = ID3D12Resource_GetGPUVirtualAddress(c->resource);
+	c->size = size;
+	d->stats.chunks++;
+	return true;
+}
+
+static bool slot_open(pd3d12_t *d, pd3d12_slot_t *s)
+{
+	memset(s, 0, sizeof(*s));
+	if (FAILED(ID3D12Device_CreateCommandAllocator(d->device, D3D12_COMMAND_LIST_TYPE_DIRECT,
+			&IID_ID3D12CommandAllocator, (void **)&s->allocator)))
+		return false;
+	if (!chunk_open(d, &s->chunks[0], PD3D12_CHUNK_BYTES))
+		return false;
+	s->chunk_count = 1;
+	d->stats.slots++;
+	return true;
+}
+
+static void slot_close(pd3d12_slot_t *s)
+{
+	unsigned i;
+	for (i = 0; i < s->chunk_count; i++)
+		if (s->chunks[i].resource != NULL)
+			ID3D12Resource_Release(s->chunks[i].resource);
+	if (s->allocator != NULL)
+		ID3D12CommandAllocator_Release(s->allocator);
+	memset(s, 0, sizeof(*s));
+}
+
+static void list_start(pd3d12_t *d)
+{
+	ID3D12DescriptorHeap *heaps[2];
+	heaps[0] = d->srv.heap;
+	heaps[1] = d->samp.heap;
+	ID3D12GraphicsCommandList_SetDescriptorHeaps(d->list, 2, heaps);
+	d->bound_pso = NULL;
+	d->bound_root = NULL;
+	d->bound_topology = 0;
+	d->bound_stride = 0;
+	d->dirty = DIRTY_ALL;
+	d->param_dirty = ~0u;
+	d->serial++;
+}
+
+/* An allocator whose list the queue has run; a new one while there may be more;
+ * else the wait for the oldest. */
+static void slot_acquire(pd3d12_t *d)
+{
+	UINT64 done = ID3D12Fence_GetCompletedValue(d->fence);
+	unsigned i, pick = PD3D12_SLOTS_MAX, oldest = 0;
+	pd3d12_slot_t *s;
+	dead_reap(d, done);
+	for (i = 0; i < d->slot_count; i++)
+	{
+		if (d->slots[i].fence <= done)
+		{
+			pick = i;
+			break;
+		}
+		if (d->slots[i].fence < d->slots[oldest].fence)
+			oldest = i;
+	}
+	if (pick == PD3D12_SLOTS_MAX && d->slot_count < PD3D12_SLOTS_MAX && slot_open(d, &d->slots[d->slot_count]))
+		pick = d->slot_count++;
+	if (pick == PD3D12_SLOTS_MAX)
+	{
+		pick = oldest;
+		wait_fence(d, d->slots[pick].fence);
+		dead_reap(d, ID3D12Fence_GetCompletedValue(d->fence));
+	}
+	s = &d->slots[pick];
+	d->slot = pick;
+	s->chunk = 0;
+	s->used = 0;
+	ID3D12CommandAllocator_Reset(s->allocator);
+	ID3D12GraphicsCommandList_Reset(d->list, s->allocator, NULL);
+	list_start(d);
+}
+
+static void barriers_flush(pd3d12_t *d)
+{
+	if (d->barrier_count != 0)
+	{
+		ID3D12GraphicsCommandList_ResourceBarrier(d->list, d->barrier_count, d->barriers);
+		d->barrier_count = 0;
+	}
+}
+
+static void barrier(pd3d12_t *d, ID3D12Resource *resource, D3D12_RESOURCE_STATES *state, D3D12_RESOURCE_STATES to)
+{
+	D3D12_RESOURCE_BARRIER *b;
+	if (*state == to)
+		return;
+	if (d->barrier_count == PD3D12_BARRIERS_MAX)
+		barriers_flush(d);
+	b = &d->barriers[d->barrier_count++];
+	memset(b, 0, sizeof(*b));
+	b->Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+	b->Transition.pResource = resource;
+	b->Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+	b->Transition.StateBefore = *state;
+	b->Transition.StateAfter = to;
+	*state = to;
+}
+
+static void submit(pd3d12_t *d)
+{
+	ID3D12CommandList *lists[1];
+	barriers_flush(d);
+	ID3D12GraphicsCommandList_Close(d->list);
+	lists[0] = (ID3D12CommandList *)d->list;
+	ID3D12CommandQueue_ExecuteCommandLists(d->queue, 1, lists);
+	d->submitted++;
+	ID3D12CommandQueue_Signal(d->queue, d->fence, d->submitted);
+	d->slots[d->slot].fence = d->submitted;
+}
+
+void pd3d12_flush(pd3d12_t *d)
+{
+	submit(d);
+	slot_acquire(d);
+}
+
+/* Room in the allocator's upload memory. */
+static void *ring(pd3d12_t *d, size_t size, size_t align, pd3d12_chunk_t **chunk, size_t *offset)
+{
+	pd3d12_slot_t *s = &d->slots[d->slot];
+	for (;;)
+	{
+		pd3d12_chunk_t *c = &s->chunks[s->chunk];
+		size_t at = (s->used + align - 1) & ~(align - 1);
+		if (at + size <= c->size)
+		{
+			s->used = at + size;
+			*chunk = c;
+			*offset = at;
+			return c->map + at;
+		}
+		if (s->chunk + 1 == s->chunk_count)
+		{
+			if (s->chunk_count == PD3D12_CHUNKS_MAX
+					|| !chunk_open(d, &s->chunks[s->chunk_count], size > PD3D12_CHUNK_BYTES ? size : PD3D12_CHUNK_BYTES))
+			{
+				if (!d->warned_room)
+					pd3d12_logf(d, PD3D12_LOG_ERROR, "D3D12: no upload memory for %u bytes", (unsigned)size);
+				d->warned_room = true;
+				return NULL;
+			}
+			s->chunk_count++;
+		}
+		s->chunk++;
+		s->used = 0;
+	}
+}
+
+void *pd3d12_push(pd3d12_t *d, size_t size, size_t align, uint64_t *address)
+{
+	pd3d12_chunk_t *c;
+	size_t offset;
+	void *memory = ring(d, size, align, &c, &offset);
+	if (memory != NULL && address != NULL)
+		*address = c->address + offset;
+	return memory;
+}
+
+/* ---- Formats ---- */
+
+unsigned pd3d12_format_bytes(unsigned format)
+{
+	switch (format)
+	{
+		case DXGI_FORMAT_R32G32B32A32_FLOAT:
+			return 16;
+		case DXGI_FORMAT_R32G32B32_FLOAT:
+			return 12;
+		case DXGI_FORMAT_R16G16B16A16_FLOAT:
+		case DXGI_FORMAT_R16G16B16A16_UNORM:
+		case DXGI_FORMAT_R32G32_FLOAT:
+			return 8;
+		case DXGI_FORMAT_R8G8B8A8_UNORM:
+		case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+		case DXGI_FORMAT_B8G8R8A8_UNORM:
+		case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+		case DXGI_FORMAT_R10G10B10A2_UNORM:
+		case DXGI_FORMAT_R32_FLOAT:
+		case DXGI_FORMAT_R32_UINT:
+		case DXGI_FORMAT_R16G16_FLOAT:
+		case DXGI_FORMAT_R16G16_UNORM:
+		case DXGI_FORMAT_D32_FLOAT:
+		case PD3D12_FORMAT_R24G8_TYPELESS:
+		case PD3D12_FORMAT_D24_UNORM_S8_UINT:
+		case PD3D12_FORMAT_R24_UNORM_X8_TYPELESS:
+			return 4;
+		case DXGI_FORMAT_R16_UNORM:
+		case DXGI_FORMAT_R16_FLOAT:
+		case DXGI_FORMAT_R16_UINT:
+		case DXGI_FORMAT_R8G8_UNORM:
+		case DXGI_FORMAT_D16_UNORM:
+		case DXGI_FORMAT_B5G6R5_UNORM:
+		case DXGI_FORMAT_B5G5R5A1_UNORM:
+		case DXGI_FORMAT_B4G4R4A4_UNORM:
+			return 2;
+		case DXGI_FORMAT_R8_UNORM:
+		case DXGI_FORMAT_R8_UINT:
+		case DXGI_FORMAT_A8_UNORM:
+			return 1;
+		default:
+			return 0;
+	}
+}
+
+/* Bytes of a 4x4 block of a compressed format. */
+static unsigned format_block_bytes(unsigned format)
+{
+	switch (format)
+	{
+		case DXGI_FORMAT_BC1_UNORM:
+		case DXGI_FORMAT_BC1_UNORM_SRGB:
+		case DXGI_FORMAT_BC4_UNORM:
+			return 8;
+		case DXGI_FORMAT_BC2_UNORM:
+		case DXGI_FORMAT_BC3_UNORM:
+		case DXGI_FORMAT_BC5_UNORM:
+		case DXGI_FORMAT_BC7_UNORM:
+			return 16;
+		default:
+			return 0;
+	}
+}
+
+unsigned pd3d12_format_support(pd3d12_t *d, unsigned format)
+{
+	D3D12_FEATURE_DATA_FORMAT_SUPPORT support;
+	unsigned bits = 0;
+	memset(&support, 0, sizeof(support));
+	support.Format = (DXGI_FORMAT)format;
+	if (FAILED(ID3D12Device_CheckFeatureSupport(d->device, D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))))
+		return 0;
+	if (support.Support1 & D3D12_FORMAT_SUPPORT1_TEXTURE2D)
+		bits |= PD3D12_FMT_TEXTURE;
+	if (support.Support1 & D3D12_FORMAT_SUPPORT1_RENDER_TARGET)
+		bits |= PD3D12_FMT_RENDER_TARGET;
+	if (support.Support1 & D3D12_FORMAT_SUPPORT1_DEPTH_STENCIL)
+		bits |= PD3D12_FMT_DEPTH;
+	if (support.Support1 & D3D12_FORMAT_SUPPORT1_IA_VERTEX_BUFFER)
+		bits |= PD3D12_FMT_VERTEX;
+	return bits;
+}
+
+/* ---- Textures ---- */
+
+static void texture_resource_desc(const pd3d12_texture_desc_t *desc, D3D12_RESOURCE_DESC *rd)
+{
+	memset(rd, 0, sizeof(*rd));
+	rd->Dimension = (desc->flags & PD3D12_TEX_3D) ? D3D12_RESOURCE_DIMENSION_TEXTURE3D : D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+	rd->Width = desc->width;
+	rd->Height = desc->height;
+	rd->DepthOrArraySize = (UINT16)((desc->flags & PD3D12_TEX_3D) ? desc->depth : 1);
+	rd->MipLevels = (UINT16)desc->mips;
+	rd->Format = (desc->flags & PD3D12_TEX_DEPTH) ? (DXGI_FORMAT)PD3D12_FORMAT_R24G8_TYPELESS : (DXGI_FORMAT)desc->format;
+	rd->SampleDesc.Count = 1;
+	if (desc->flags & PD3D12_TEX_RENDER_TARGET)
+		rd->Flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+	if (desc->flags & PD3D12_TEX_DEPTH)
+		rd->Flags |= D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+}
+
+static pd3d12_texture_t *texture_new(pd3d12_t *d, const pd3d12_texture_desc_t *desc, D3D12_RESOURCE_STATES state)
+{
+	pd3d12_texture_t *t = (pd3d12_texture_t *)calloc(1, sizeof(*t));
+	D3D12_HEAP_PROPERTIES heap;
+	D3D12_RESOURCE_DESC rd;
+	D3D12_CLEAR_VALUE clear;
+	D3D12_SHADER_RESOURCE_VIEW_DESC view;
+	bool cleared = (desc->flags & (PD3D12_TEX_RENDER_TARGET | PD3D12_TEX_DEPTH)) != 0;
+	if (t == NULL)
+		return NULL;
+	t->desc = *desc;
+	if (t->desc.mips == 0)
+		t->desc.mips = 1;
+	if (t->desc.depth == 0)
+		t->desc.depth = 1;
+	t->state = state;
+	t->srv = heap_take(&d->srv);
+	t->rtv = (desc->flags & PD3D12_TEX_RENDER_TARGET) ? heap_take(&d->rtv) : -1;
+	t->dsv = (desc->flags & PD3D12_TEX_DEPTH) ? heap_take(&d->dsv) : -1;
+	memset(&heap, 0, sizeof(heap));
+	heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+	texture_resource_desc(&t->desc, &rd);
+	memset(&clear, 0, sizeof(clear));
+	clear.Format = (desc->flags & PD3D12_TEX_DEPTH) ? (DXGI_FORMAT)PD3D12_FORMAT_D24_UNORM_S8_UINT : (DXGI_FORMAT)desc->format;
+	if (t->srv < 0 || ((desc->flags & PD3D12_TEX_RENDER_TARGET) && t->rtv < 0) || ((desc->flags & PD3D12_TEX_DEPTH) && t->dsv < 0)
+			|| FAILED(ID3D12Device_CreateCommittedResource(d->device, &heap, D3D12_HEAP_FLAG_NONE, &rd, state,
+					cleared ? &clear : NULL, &IID_ID3D12Resource, (void **)&t->resource)))
+	{
+		pd3d12_logf(d, PD3D12_LOG_ERROR, "D3D12: no %ux%u texture of format %u", desc->width, desc->height, desc->format);
+		t->resource = NULL;
+		dead_free(d, &t->dead);
+		return NULL;
+	}
+	memset(&view, 0, sizeof(view));
+	view.Format = (desc->flags & PD3D12_TEX_DEPTH) ? (DXGI_FORMAT)PD3D12_FORMAT_R24_UNORM_X8_TYPELESS : (DXGI_FORMAT)desc->format;
+	view.Shader4ComponentMapping = desc->mapping ? desc->mapping : D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+	if (desc->flags & PD3D12_TEX_3D)
+	{
+		view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
+		view.Texture3D.MipLevels = t->desc.mips;
+	}
+	else
+	{
+		view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+		view.Texture2D.MipLevels = t->desc.mips;
+	}
+	ID3D12Device_CreateShaderResourceView(d->device, t->resource, &view, heap_cpu(&d->srv, t->srv));
+	if (t->rtv >= 0)
+		ID3D12Device_CreateRenderTargetView(d->device, t->resource, NULL, heap_cpu(&d->rtv, t->rtv));
+	if (t->dsv >= 0)
+	{
+		D3D12_DEPTH_STENCIL_VIEW_DESC dv;
+		memset(&dv, 0, sizeof(dv));
+		dv.Format = (DXGI_FORMAT)PD3D12_FORMAT_D24_UNORM_S8_UINT;
+		dv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+		ID3D12Device_CreateDepthStencilView(d->device, t->resource, &dv, heap_cpu(&d->dsv, t->dsv));
+	}
+	return t;
+}
+
+pd3d12_texture_t *pd3d12_texture_create(pd3d12_t *d, const pd3d12_texture_desc_t *desc)
+{
+	D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COPY_DEST;
+	if (desc->flags & PD3D12_TEX_RECYCLE)
+	{
+		unsigned i;
+		for (i = 0; i < PD3D12_RECYCLE_MAX; i++)
+		{
+			pd3d12_texture_t *t = d->recycle[i];
+			if (t != NULL && t->desc.width == desc->width && t->desc.height == desc->height && t->desc.format == desc->format
+					&& t->desc.flags == desc->flags && t->desc.mapping == desc->mapping
+					&& t->desc.mips == (desc->mips ? desc->mips : 1) && t->desc.depth == (desc->depth ? desc->depth : 1))
+			{
+				d->recycle[i] = NULL;
+				return t;
+			}
+		}
+	}
+	if (desc->flags & PD3D12_TEX_DEPTH)
+		state = D3D12_RESOURCE_STATE_DEPTH_WRITE;
+	else if (desc->flags & PD3D12_TEX_RENDER_TARGET)
+		state = D3D12_RESOURCE_STATE_RENDER_TARGET;
+	return texture_new(d, desc, state);
+}
+
+static void texture_unbind(pd3d12_t *d, pd3d12_texture_t *t)
+{
+	unsigned i;
+	for (i = 0; i < PD3D12_PARAMS_MAX; i++)
+		if (d->params[i].texture == t)
+		{
+			d->params[i].texture = NULL;
+			d->param_dirty |= 1u << i;
+		}
+	if (d->target_color == t || d->target_depth == t)
+	{
+		d->target_color = NULL;
+		d->target_depth = NULL;
+		d->target_backbuffer = true;
+		d->dirty |= DIRTY_TARGET;
+	}
+}
+
+void pd3d12_texture_release(pd3d12_t *d, pd3d12_texture_t *t)
+{
+	if (t == NULL)
+		return;
+	texture_unbind(d, t);
+	if (t->desc.flags & PD3D12_TEX_RECYCLE)
+	{
+		pd3d12_texture_t *old = d->recycle[d->recycle_next];
+		d->recycle[d->recycle_next] = t;
+		d->recycle_next = (d->recycle_next + 1) % PD3D12_RECYCLE_MAX;
+		t = old;
+		if (t == NULL)
+			return;
+	}
+	dead_add(d, &t->dead, DEAD_TEXTURE);
+}
+
+void *pd3d12_texture_write(pd3d12_t *d, pd3d12_texture_t *t, unsigned level, unsigned x, unsigned y, unsigned z,
+		unsigned w, unsigned h, unsigned depth, unsigned *row_pitch, unsigned *slice_pitch)
+{
+	D3D12_TEXTURE_COPY_LOCATION dst, src;
+	pd3d12_chunk_t *chunk;
+	size_t offset;
+	unsigned bytes = pd3d12_format_bytes(t->desc.format);
+	unsigned block = format_block_bytes(t->desc.format);
+	unsigned rows = h, row, pitch;
+	void *memory;
+	if (block != 0)
+	{
+		rows = (h + 3) / 4;
+		row = ((w + 3) / 4) * block;
+	}
+	else
+		row = w * bytes;
+	if (row == 0 || rows == 0 || depth == 0)
+		return NULL;
+	pitch = (row + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) & ~(unsigned)(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
+	memory = ring(d, (size_t)pitch * rows * depth, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, &chunk, &offset);
+	if (memory == NULL)
+		return NULL;
+	barrier(d, t->resource, &t->state, D3D12_RESOURCE_STATE_COPY_DEST);
+	barriers_flush(d);
+	memset(&dst, 0, sizeof(dst));
+	memset(&src, 0, sizeof(src));
+	dst.pResource = t->resource;
+	dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	dst.SubresourceIndex = level;
+	src.pResource = chunk->resource;
+	src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+	src.PlacedFootprint.Offset = offset;
+	src.PlacedFootprint.Footprint.Format = (DXGI_FORMAT)t->desc.format;
+	src.PlacedFootprint.Footprint.Width = block ? (w + 3) & ~3u : w;
+	src.PlacedFootprint.Footprint.Height = block ? (h + 3) & ~3u : h;
+	src.PlacedFootprint.Footprint.Depth = depth;
+	src.PlacedFootprint.Footprint.RowPitch = pitch;
+	ID3D12GraphicsCommandList_CopyTextureRegion(d->list, &dst, x, y, z, &src, NULL);
+	*row_pitch = pitch;
+	if (slice_pitch != NULL)
+		*slice_pitch = pitch * rows;
+	return memory;
+}
+
+bool pd3d12_texture_upload(pd3d12_t *d, pd3d12_texture_t *t, unsigned level, unsigned x, unsigned y,
+		unsigned w, unsigned h, const void *data, unsigned stride)
+{
+	unsigned pitch, row, rows = h, i;
+	unsigned block = format_block_bytes(t->desc.format);
+	const uint8_t *from = (const uint8_t *)data;
+	uint8_t *to = (uint8_t *)pd3d12_texture_write(d, t, level, x, y, 0, w, h, 1, &pitch, NULL);
+	if (to == NULL)
+		return false;
+	if (block != 0)
+	{
+		rows = (h + 3) / 4;
+		row = ((w + 3) / 4) * block;
+	}
+	else
+		row = w * pd3d12_format_bytes(t->desc.format);
+	if (stride == pitch)
+		memcpy(to, from, (size_t)pitch * (rows - 1) + row);
+	else
+		for (i = 0; i < rows; i++)
+			memcpy(to + (size_t)i * pitch, from + (size_t)i * stride, row);
+	return true;
+}
+
+bool pd3d12_texture_copy(pd3d12_t *d, pd3d12_texture_t *dst, unsigned dx, unsigned dy,
+		pd3d12_texture_t *src, unsigned sx, unsigned sy, unsigned w, unsigned h)
+{
+	D3D12_TEXTURE_COPY_LOCATION to, from;
+	D3D12_RESOURCE_STATES dst_state, src_state;
+	D3D12_BOX box;
+	bool whole = w == 0 || (sx == 0 && sy == 0 && dx == 0 && dy == 0 && w == src->desc.width && h == src->desc.height
+			&& w == dst->desc.width && h == dst->desc.height);
+	if (dst == src || (((src->desc.flags | dst->desc.flags) & PD3D12_TEX_DEPTH) && !whole)
+			|| ((src->desc.flags ^ dst->desc.flags) & PD3D12_TEX_DEPTH))
+		return false;
+	dst_state = dst->state;
+	src_state = src->state;
+	barrier(d, src->resource, &src->state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+	barrier(d, dst->resource, &dst->state, D3D12_RESOURCE_STATE_COPY_DEST);
+	barriers_flush(d);
+	if (whole && (src->desc.flags & PD3D12_TEX_DEPTH))
+		ID3D12GraphicsCommandList_CopyResource(d->list, dst->resource, src->resource);
+	else
+	{
+		memset(&to, 0, sizeof(to));
+		memset(&from, 0, sizeof(from));
+		to.pResource = dst->resource;
+		to.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+		from.pResource = src->resource;
+		from.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+		box.left = sx;
+		box.top = sy;
+		box.front = 0;
+		box.right = sx + (w ? w : src->desc.width);
+		box.bottom = sy + (w ? h : src->desc.height);
+		box.back = 1;
+		ID3D12GraphicsCommandList_CopyTextureRegion(d->list, &to, dx, dy, 0, &from, &box);
+	}
+	/* (as they were: a target stays a target) */
+	barrier(d, src->resource, &src->state, src_state);
+	barrier(d, dst->resource, &dst->state, dst_state);
+	return true;
+}
+
+bool pd3d12_texture_read(pd3d12_t *d, pd3d12_texture_t *t, unsigned plane, unsigned x, unsigned y,
+		unsigned w, unsigned h, void *pixels, unsigned pitch)
+{
+	D3D12_RESOURCE_DESC rd;
+	D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;
+	D3D12_TEXTURE_COPY_LOCATION to, from;
+	D3D12_RESOURCE_STATES state;
+	D3D12_RANGE range;
+	D3D12_BOX box;
+	UINT rows = 0;
+	UINT64 row_size = 0, total = 0;
+	unsigned bytes, sub, i;
+	bool whole;
+	void *map = NULL;
+	if (t == NULL)
+		t = d->backbuffers[d->bb_index];
+	if (t == NULL || w == 0 || h == 0 || x + w > t->desc.width || y + h > t->desc.height)
+		return false;
+	whole = (t->desc.flags & PD3D12_TEX_DEPTH) != 0;
+	if (plane != 0 && !whole)
+		return false;
+	sub = plane * t->desc.mips;
+	texture_resource_desc(&t->desc, &rd);
+	ID3D12Device_GetCopyableFootprints(d->device, &rd, sub, 1, 0, &fp, &rows, &row_size, &total);
+	bytes = (unsigned)(row_size / t->desc.width);
+	if (bytes == 0)
+		return false;
+	fp.Offset = 0;
+	if (!whole)
+	{
+		fp.Footprint.Width = w;
+		fp.Footprint.Height = h;
+		fp.Footprint.RowPitch = (w * bytes + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) & ~(unsigned)(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
+		total = (UINT64)fp.Footprint.RowPitch * h;
+	}
+	if (d->readback_size < total)
+	{
+		/* (no list still uses the old one: each read has waited for the queue) */
+		if (d->readback != NULL)
+			ID3D12Resource_Release(d->readback);
+		d->readback = NULL;
+		d->readback_size = 0;
+		if (!buffer_resource(d, D3D12_HEAP_TYPE_READBACK, total, D3D12_RESOURCE_STATE_COPY_DEST, &d->readback))
+			return false;
+		d->readback_size = total;
+	}
+	state = t->state;
+	barrier(d, t->resource, &t->state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+	barriers_flush(d);
+	memset(&to, 0, sizeof(to));
+	memset(&from, 0, sizeof(from));
+	to.pResource = d->readback;
+	to.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+	to.PlacedFootprint = fp;
+	from.pResource = t->resource;
+	from.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	from.SubresourceIndex = sub;
+	box.left = x;
+	box.top = y;
+	box.front = 0;
+	box.right = x + w;
+	box.bottom = y + h;
+	box.back = 1;
+	ID3D12GraphicsCommandList_CopyTextureRegion(d->list, &to, 0, 0, 0, &from, whole ? NULL : &box);
+	barrier(d, t->resource, &t->state, state);
+	pd3d12_flush(d);
+	/* the one wait a synchronous read cannot do without */
+	wait_fence(d, d->submitted);
+	range.Begin = 0;
+	range.End = (SIZE_T)total;
+	if (FAILED(ID3D12Resource_Map(d->readback, 0, &range, &map)) || map == NULL)
+		return false;
+	for (i = 0; i < h; i++)
+	{
+		const uint8_t *row = (const uint8_t *)map + (whole
+				? (size_t)(y + i) * fp.Footprint.RowPitch + (size_t)x * bytes
+				: (size_t)i * fp.Footprint.RowPitch);
+		memcpy((uint8_t *)pixels + (size_t)i * pitch, row, (size_t)w * bytes);
+	}
+	range.End = 0;
+	ID3D12Resource_Unmap(d->readback, 0, &range);
+	return true;
+}
+
+/* ---- Buffers ---- */
+
+pd3d12_buffer_t *pd3d12_buffer_create(pd3d12_t *d, size_t size, unsigned flags)
+{
+	pd3d12_buffer_t *b = (pd3d12_buffer_t *)calloc(1, sizeof(*b));
+	if (b == NULL || size == 0)
+	{
+		free(b);
+		return NULL;
+	}
+	b->size = size;
+	b->flags = flags;
+	if (flags & PD3D12_BUF_DYNAMIC)
+		b->shadow = (uint8_t *)calloc(1, size);
+	else
+		buffer_resource(d, D3D12_HEAP_TYPE_DEFAULT, size, D3D12_RESOURCE_STATE_COMMON, &b->resource);
+	if (b->shadow == NULL && b->resource == NULL)
+	{
+		free(b);
+		return NULL;
+	}
+	return b;
+}
+
+void pd3d12_buffer_release(pd3d12_t *d, pd3d12_buffer_t *b)
+{
+	if (b == NULL)
+		return;
+	if (d->vb == b)
+		d->vb = NULL;
+	if (d->ib == b)
+		d->ib = NULL;
+	dead_add(d, &b->dead, DEAD_BUFFER);
+}
+
+static void buffer_state(pd3d12_t *d, pd3d12_buffer_t *b, D3D12_RESOURCE_STATES to)
+{
+	if (b->state_serial != d->serial)
+	{
+		b->state = D3D12_RESOURCE_STATE_COMMON;
+		b->state_serial = d->serial;
+	}
+	barrier(d, b->resource, &b->state, to);
+}
+
+void pd3d12_buffer_update(pd3d12_t *d, pd3d12_buffer_t *b, size_t offset, const void *data, size_t size)
+{
+	if (offset > b->size || size > b->size - offset || size == 0)
+		return;
+	if (b->flags & PD3D12_BUF_DYNAMIC)
+	{
+		memcpy(b->shadow + offset, data, size);
+		b->address_serial = 0;
+	}
+	else
+	{
+		pd3d12_chunk_t *chunk;
+		size_t at;
+		void *memory = ring(d, size, 16, &chunk, &at);
+		if (memory == NULL)
+			return;
+		memcpy(memory, data, size);
+		buffer_state(d, b, D3D12_RESOURCE_STATE_COPY_DEST);
+		barriers_flush(d);
+		ID3D12GraphicsCommandList_CopyBufferRegion(d->list, b->resource, offset, chunk->resource, at, size);
+	}
+	if (d->vb == b)
+		d->dirty |= DIRTY_VB;
+	if (d->ib == b)
+		d->dirty |= DIRTY_IB;
+}
+
+/* Where the device reads the buffer in the list being recorded. */
+static UINT64 buffer_address(pd3d12_t *d, pd3d12_buffer_t *b)
+{
+	if (!(b->flags & PD3D12_BUF_DYNAMIC))
+	{
+		buffer_state(d, b, PD3D12_STATE_BUFFER);
+		return ID3D12Resource_GetGPUVirtualAddress(b->resource);
+	}
+	if (b->address_serial != d->serial)
+	{
+		uint64_t address = 0;
+		void *memory = pd3d12_push(d, b->size, 16, &address);
+		if (memory == NULL)
+			return 0;
+		memcpy(memory, b->shadow, b->size);
+		b->address = address;
+		b->address_serial = d->serial;
+	}
+	return b->address;
+}
+
+/* ---- Samplers ---- */
+
+unsigned pd3d12_sampler(pd3d12_t *d, const pd3d12_sampler_desc_t *desc)
+{
+	static const float borders[3][4] = { { 0, 0, 0, 0 }, { 0, 0, 0, 1 }, { 1, 1, 1, 1 } };
+	pd3d12_sampler_desc_t key;
+	D3D12_SAMPLER_DESC sd;
+	unsigned i;
+	/* (the padding too: descriptions are compared as bytes) */
+	memset(&key, 0, sizeof(key));
+	key.filter = desc->filter;
+	key.address[0] = desc->address[0];
+	key.address[1] = desc->address[1];
+	key.address[2] = desc->address[2];
+	key.compare = desc->compare;
+	key.border = (uint8_t)(desc->border < 3 ? desc->border : 0);
+	key.aniso = desc->aniso;
+	key.max_lod = desc->max_lod;
+	for (i = 0; i < d->sampler_count; i++)
+		if (!memcmp(&d->samplers[i], &key, sizeof(key)))
+			return i;
+	if (d->sampler_count == PD3D12_SAMPLERS_MAX)
+		return 0;
+	memset(&sd, 0, sizeof(sd));
+	sd.Filter = (D3D12_FILTER)key.filter;
+	sd.AddressU = (D3D12_TEXTURE_ADDRESS_MODE)key.address[0];
+	sd.AddressV = (D3D12_TEXTURE_ADDRESS_MODE)key.address[1];
+	sd.AddressW = (D3D12_TEXTURE_ADDRESS_MODE)key.address[2];
+	sd.MaxAnisotropy = key.aniso ? key.aniso : 1;
+	sd.ComparisonFunc = key.compare ? (D3D12_COMPARISON_FUNC)key.compare : D3D12_COMPARISON_FUNC_NEVER;
+	memcpy(sd.BorderColor, borders[key.border], sizeof(sd.BorderColor));
+	sd.MaxLOD = key.max_lod;
+	ID3D12Device_CreateSampler(d->device, &sd, heap_cpu(&d->samp, (int)i));
+	d->samplers[i] = key;
+	d->sampler_count++;
+	return i;
+}
+
+/* ---- Layouts and pipelines ---- */
+
+pd3d12_layout_t *pd3d12_layout_create(pd3d12_t *d, const pd3d12_binding_t *bindings, unsigned count)
+{
+	D3D12_DESCRIPTOR_RANGE ranges[PD3D12_PARAMS_MAX];
+	D3D12_ROOT_PARAMETER params[PD3D12_PARAMS_MAX];
+	D3D12_ROOT_SIGNATURE_DESC desc;
+	ID3DBlob *blob = NULL, *error = NULL;
+	pd3d12_layout_t *l;
+	unsigned i;
+	HRESULT hr;
+	if (count > PD3D12_PARAMS_MAX || d->serialize == NULL)
+		return NULL;
+	l = (pd3d12_layout_t *)calloc(1, sizeof(*l));
+	if (l == NULL)
+		return NULL;
+	memset(ranges, 0, sizeof(ranges));
+	memset(params, 0, sizeof(params));
+	for (i = 0; i < count; i++)
+	{
+		const pd3d12_binding_t *b = &bindings[i];
+		l->kind[i] = b->kind;
+		params[i].ShaderVisibility = b->stages == PD3D12_STAGE_VERTEX ? D3D12_SHADER_VISIBILITY_VERTEX
+				: b->stages == PD3D12_STAGE_PIXEL ? D3D12_SHADER_VISIBILITY_PIXEL : D3D12_SHADER_VISIBILITY_ALL;
+		if (b->kind == PD3D12_BIND_CONSTANTS)
+		{
+			params[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+			params[i].Descriptor.ShaderRegister = b->reg;
+			params[i].Descriptor.RegisterSpace = b->space;
+		}
+		else
+		{
+			ranges[i].RangeType = b->kind == PD3D12_BIND_SAMPLER ? D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER : D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+			ranges[i].NumDescriptors = 1;
+			ranges[i].BaseShaderRegister = b->reg;
+			ranges[i].RegisterSpace = b->space;
+			params[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+			params[i].DescriptorTable.NumDescriptorRanges = 1;
+			params[i].DescriptorTable.pDescriptorRanges = &ranges[i];
+		}
+	}
+	l->count = count;
+	memset(&desc, 0, sizeof(desc));
+	desc.NumParameters = count;
+	desc.pParameters = params;
+	desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+	hr = d->serialize(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error);
+	if (error != NULL)
+		ID3D10Blob_Release(error);
+	if (SUCCEEDED(hr) && blob != NULL)
+	{
+		hr = ID3D12Device_CreateRootSignature(d->device, 0, ID3D10Blob_GetBufferPointer(blob), ID3D10Blob_GetBufferSize(blob),
+				&IID_ID3D12RootSignature, (void **)&l->root);
+		ID3D10Blob_Release(blob);
+	}
+	if (FAILED(hr) || l->root == NULL)
+	{
+		pd3d12_logf(d, PD3D12_LOG_ERROR, "D3D12: no root signature (%08lx)", (unsigned long)hr);
+		free(l);
+		return NULL;
+	}
+	return l;
+}
+
+void pd3d12_layout_release(pd3d12_t *d, pd3d12_layout_t *layout)
+{
+	if (layout != NULL)
+		dead_add(d, &layout->dead, DEAD_LAYOUT);
+}
+
+/* The block of specialization words, shared by the pipelines with the same ones. */
+static UINT64 spec_block(pd3d12_t *d, const uint32_t *words)
+{
+	unsigned i;
+	if (words == NULL)
+		return d->spec_address;
+	for (i = 0; i < d->spec_count; i++)
+		if (!memcmp(d->spec_map + (size_t)i * PD3D12_SPEC_BYTES, words, PD3D12_SPEC_WORDS * sizeof(uint32_t)))
+			return d->spec_address + (UINT64)i * PD3D12_SPEC_BYTES;
+	if (d->spec_count == PD3D12_SPEC_BLOCKS)
+	{
+		pd3d12_logf(d, PD3D12_LOG_ERROR, "D3D12: more than %u sets of specialization words", (unsigned)PD3D12_SPEC_BLOCKS);
+		return d->spec_address;
+	}
+	memcpy(d->spec_map + (size_t)i * PD3D12_SPEC_BYTES, words, PD3D12_SPEC_WORDS * sizeof(uint32_t));
+	d->spec_count++;
+	return d->spec_address + (UINT64)i * PD3D12_SPEC_BYTES;
+}
+
+pd3d12_pipeline_t *pd3d12_pipeline_create(pd3d12_t *d, const pd3d12_pipeline_desc_t *desc)
+{
+	D3D12_GRAPHICS_PIPELINE_STATE_DESC pd;
+	D3D12_INPUT_ELEMENT_DESC elements[16];
+	D3D12_DEPTH_STENCILOP_DESC face;
+	pd3d12_pipeline_t *p;
+	unsigned i, variant;
+	if (desc->layout == NULL || desc->vs == NULL || desc->ps == NULL || desc->attribute_count > 16)
+		return NULL;
+	p = (pd3d12_pipeline_t *)calloc(1, sizeof(*p));
+	if (p == NULL)
+		return NULL;
+	p->dead.kind = DEAD_PIPELINE;
+	p->layout = desc->layout;
+	p->topology = desc->topology;
+	p->stride = desc->stride;
+	p->spec_param = desc->spec_param;
+	p->spec_address = spec_block(d, desc->spec);
+	memset(&pd, 0, sizeof(pd));
+	memset(elements, 0, sizeof(elements));
+	for (i = 0; i < desc->attribute_count; i++)
+	{
+		elements[i].SemanticName = "TEXCOORD";
+		elements[i].SemanticIndex = desc->attributes[i].location;
+		elements[i].Format = (DXGI_FORMAT)desc->attributes[i].format;
+		elements[i].AlignedByteOffset = desc->attributes[i].offset;
+		elements[i].InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
+	}
+	pd.pRootSignature = desc->layout->root;
+	pd.VS.pShaderBytecode = desc->vs;
+	pd.VS.BytecodeLength = desc->vs_size;
+	pd.PS.pShaderBytecode = desc->ps;
+	pd.PS.BytecodeLength = desc->ps_size;
+	pd.BlendState.RenderTarget[0].BlendEnable = desc->blend_enable && !desc->logic_enable;
+	pd.BlendState.RenderTarget[0].LogicOpEnable = desc->logic_enable;
+	pd.BlendState.RenderTarget[0].SrcBlend = (D3D12_BLEND)(desc->blend_src ? desc->blend_src : D3D12_BLEND_ONE);
+	pd.BlendState.RenderTarget[0].DestBlend = (D3D12_BLEND)(desc->blend_dst ? desc->blend_dst : D3D12_BLEND_ZERO);
+	pd.BlendState.RenderTarget[0].BlendOp = (D3D12_BLEND_OP)(desc->blend_op ? desc->blend_op : D3D12_BLEND_OP_ADD);
+	pd.BlendState.RenderTarget[0].SrcBlendAlpha = (D3D12_BLEND)(desc->blend_src_alpha ? desc->blend_src_alpha : D3D12_BLEND_ONE);
+	pd.BlendState.RenderTarget[0].DestBlendAlpha = (D3D12_BLEND)(desc->blend_dst_alpha ? desc->blend_dst_alpha : D3D12_BLEND_ZERO);
+	pd.BlendState.RenderTarget[0].BlendOpAlpha = (D3D12_BLEND_OP)(desc->blend_op_alpha ? desc->blend_op_alpha : D3D12_BLEND_OP_ADD);
+	pd.BlendState.RenderTarget[0].LogicOp = (D3D12_LOGIC_OP)desc->logic_op;
+	pd.BlendState.RenderTarget[0].RenderTargetWriteMask = desc->write_mask;
+	pd.SampleMask = 0xffffffffu;
+	pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+	pd.RasterizerState.CullMode = (D3D12_CULL_MODE)(desc->cull ? desc->cull : D3D12_CULL_MODE_NONE);
+	pd.RasterizerState.FrontCounterClockwise = desc->front_ccw;
+	pd.RasterizerState.DepthClipEnable = desc->depth_clip;
+	face.StencilFailOp = (D3D12_STENCIL_OP)(desc->stencil_fail ? desc->stencil_fail : D3D12_STENCIL_OP_KEEP);
+	face.StencilDepthFailOp = (D3D12_STENCIL_OP)(desc->stencil_depth_fail ? desc->stencil_depth_fail : D3D12_STENCIL_OP_KEEP);
+	face.StencilPassOp = (D3D12_STENCIL_OP)(desc->stencil_pass ? desc->stencil_pass : D3D12_STENCIL_OP_KEEP);
+	face.StencilFunc = (D3D12_COMPARISON_FUNC)(desc->stencil_func ? desc->stencil_func : D3D12_COMPARISON_FUNC_ALWAYS);
+	pd.DepthStencilState.DepthFunc = (D3D12_COMPARISON_FUNC)(desc->depth_func ? desc->depth_func : D3D12_COMPARISON_FUNC_ALWAYS);
+	pd.DepthStencilState.StencilReadMask = desc->stencil_read_mask;
+	pd.DepthStencilState.StencilWriteMask = desc->stencil_write_mask;
+	pd.DepthStencilState.FrontFace = face;
+	pd.DepthStencilState.BackFace = face;
+	pd.InputLayout.pInputElementDescs = elements;
+	pd.InputLayout.NumElements = desc->attribute_count;
+	pd.PrimitiveTopologyType = desc->topology == D3D_PRIMITIVE_TOPOLOGY_POINTLIST ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT
+			: (desc->topology == D3D_PRIMITIVE_TOPOLOGY_LINELIST || desc->topology == D3D_PRIMITIVE_TOPOLOGY_LINESTRIP)
+			? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+	pd.NumRenderTargets = 1;
+	pd.RTVFormats[0] = (DXGI_FORMAT)desc->color_format;
+	pd.SampleDesc.Count = 1;
+	for (variant = 0; variant < 2; variant++)
+	{
+		HRESULT hr;
+		if (!(desc->targets & (1u << variant)))
+			continue;
+		pd.DSVFormat = variant ? (DXGI_FORMAT)PD3D12_FORMAT_D24_UNORM_S8_UINT : DXGI_FORMAT_UNKNOWN;
+		pd.DepthStencilState.DepthEnable = variant && (desc->depth_test || desc->depth_write);
+		if (pd.DepthStencilState.DepthEnable && !desc->depth_test)
+			pd.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+		pd.DepthStencilState.DepthWriteMask = (variant && desc->depth_write) ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
+		pd.DepthStencilState.StencilEnable = variant && desc->stencil_enable;
+		hr = ID3D12Device_CreateGraphicsPipelineState(d->device, &pd, &IID_ID3D12PipelineState, (void **)&p->pso[variant]);
+		d->stats.pipelines++;
+		if (d->in_frame && d->stats.frames != 0)
+			d->stats.pipelines_in_frame++;
+		if (FAILED(hr) || p->pso[variant] == NULL)
+		{
+			pd3d12_logf(d, PD3D12_LOG_ERROR, "D3D12: no pipeline state (%08lx)", (unsigned long)hr);
+			p->pso[variant] = NULL;
+			dead_free(d, &p->dead);
+			return NULL;
+		}
+	}
+	return p;
+}
+
+void pd3d12_pipeline_release(pd3d12_t *d, pd3d12_pipeline_t *p)
+{
+	if (p == NULL)
+		return;
+	if (d->pipeline == p)
+		d->pipeline = NULL;
+	dead_add(d, &p->dead, DEAD_PIPELINE);
+}
+
+/* ---- Drawing ---- */
+
+static pd3d12_texture_t *target_color(const pd3d12_t *d)
+{
+	return d->target_backbuffer ? d->backbuffers[d->bb_index] : d->target_color;
+}
+
+static pd3d12_texture_t *target_depth(const pd3d12_t *d)
+{
+	return d->target_backbuffer ? d->bb_depth : d->target_depth;
+}
+
+static bool target_apply(pd3d12_t *d)
+{
+	pd3d12_texture_t *c = target_color(d);
+	pd3d12_texture_t *z = target_depth(d);
+	D3D12_CPU_DESCRIPTOR_HANDLE rtv, dsv;
+	if (c == NULL)
+		return false;
+	barrier(d, c->resource, &c->state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+	rtv = heap_cpu(&d->rtv, c->rtv);
+	dsv.ptr = 0;
+	if (z != NULL)
+	{
+		barrier(d, z->resource, &z->state, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+		dsv = heap_cpu(&d->dsv, z->dsv);
+	}
+	barriers_flush(d);
+	ID3D12GraphicsCommandList_OMSetRenderTargets(d->list, 1, &rtv, FALSE, z != NULL ? &dsv : NULL);
+	d->dirty &= ~DIRTY_TARGET;
+	return true;
+}
+
+void pd3d12_target_size(const pd3d12_t *d, unsigned *w, unsigned *h)
+{
+	const pd3d12_texture_t *c = target_color(d);
+	*w = c != NULL ? c->desc.width : d->bb_width;
+	*h = c != NULL ? c->desc.height : d->bb_height;
+}
+
+void pd3d12_clear(pd3d12_t *d, unsigned clear, const float *rgba, float z, unsigned stencil)
+{
+	pd3d12_texture_t *c, *zt;
+	if (clear == 0 || !target_apply(d))
+		return;
+	c = target_color(d);
+	zt = target_depth(d);
+	if (clear & PD3D12_CLEAR_COLOR)
+		ID3D12GraphicsCommandList_ClearRenderTargetView(d->list, heap_cpu(&d->rtv, c->rtv), rgba, 0, NULL);
+	if (zt != NULL && (clear & (PD3D12_CLEAR_DEPTH | PD3D12_CLEAR_STENCIL)))
+		ID3D12GraphicsCommandList_ClearDepthStencilView(d->list, heap_cpu(&d->dsv, zt->dsv),
+				(D3D12_CLEAR_FLAGS)(((clear & PD3D12_CLEAR_DEPTH) ? D3D12_CLEAR_FLAG_DEPTH : 0)
+				| ((clear & PD3D12_CLEAR_STENCIL) ? D3D12_CLEAR_FLAG_STENCIL : 0)), z, (UINT8)stencil, 0, NULL);
+}
+
+void pd3d12_bind_target(pd3d12_t *d, pd3d12_texture_t *color, pd3d12_texture_t *depth,
+		unsigned clear, const float *rgba, float z, unsigned stencil)
+{
+	unsigned w, h;
+	d->target_backbuffer = color == NULL;
+	d->target_color = color;
+	d->target_depth = color != NULL ? depth : NULL;
+	d->dirty |= DIRTY_TARGET;
+	pd3d12_target_size(d, &w, &h);
+	pd3d12_set_viewport(d, 0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f);
+	pd3d12_set_scissor(d, 0, 0, (int)w, (int)h);
+	if (clear != 0)
+		pd3d12_clear(d, clear, rgba, z, stencil);
+}
+
+void pd3d12_bind_pipeline(pd3d12_t *d, pd3d12_pipeline_t *p)
+{
+	d->pipeline = p;
+	if (p != NULL && p->spec_param < PD3D12_PARAMS_MAX && d->params[p->spec_param].address != p->spec_address)
+	{
+		d->params[p->spec_param].address = p->spec_address;
+		d->param_dirty |= 1u << p->spec_param;
+	}
+}
+
+void pd3d12_bind_texture(pd3d12_t *d, unsigned param, pd3d12_texture_t *t)
+{
+	if (param < PD3D12_PARAMS_MAX && d->params[param].texture != t)
+	{
+		d->params[param].texture = t;
+		d->param_dirty |= 1u << param;
+	}
+}
+
+void pd3d12_bind_sampler(pd3d12_t *d, unsigned param, unsigned sampler)
+{
+	if (param < PD3D12_PARAMS_MAX && d->params[param].sampler != sampler)
+	{
+		d->params[param].sampler = sampler;
+		d->param_dirty |= 1u << param;
+	}
+}
+
+void pd3d12_bind_constants(pd3d12_t *d, unsigned param, uint64_t address)
+{
+	if (param < PD3D12_PARAMS_MAX && d->params[param].address != address)
+	{
+		d->params[param].address = address;
+		d->param_dirty |= 1u << param;
+	}
+}
+
+void pd3d12_bind_vertex_buffer(pd3d12_t *d, pd3d12_buffer_t *b, size_t offset)
+{
+	d->vb = b;
+	d->vb_offset = offset;
+	d->dirty |= DIRTY_VB;
+}
+
+void pd3d12_bind_index_buffer(pd3d12_t *d, pd3d12_buffer_t *b, size_t offset)
+{
+	d->ib = b;
+	d->ib_offset = offset;
+	d->dirty |= DIRTY_IB;
+}
+
+void pd3d12_bind_vertices(pd3d12_t *d, uint64_t address, size_t size)
+{
+	d->vb = NULL;
+	d->vb_address = address;
+	d->vb_size = size;
+	d->dirty |= DIRTY_VB;
+}
+
+void pd3d12_bind_indices(pd3d12_t *d, uint64_t address, size_t size)
+{
+	d->ib = NULL;
+	d->ib_address = address;
+	d->ib_size = size;
+	d->dirty |= DIRTY_IB;
+}
+
+void pd3d12_set_viewport(pd3d12_t *d, float x, float y, float w, float h, float min_z, float max_z)
+{
+	d->viewport.TopLeftX = x;
+	d->viewport.TopLeftY = y;
+	d->viewport.Width = w;
+	d->viewport.Height = h;
+	d->viewport.MinDepth = min_z;
+	d->viewport.MaxDepth = max_z;
+	d->dirty |= DIRTY_VIEWPORT;
+}
+
+void pd3d12_set_scissor(pd3d12_t *d, int x, int y, int w, int h)
+{
+	d->scissor.left = x < 0 ? 0 : x;
+	d->scissor.top = y < 0 ? 0 : y;
+	d->scissor.right = x + w;
+	d->scissor.bottom = y + h;
+	d->dirty |= DIRTY_SCISSOR;
+}
+
+void pd3d12_set_blend_factor(pd3d12_t *d, const float *rgba)
+{
+	memcpy(d->blend_factor, rgba, sizeof(d->blend_factor));
+	d->dirty |= DIRTY_BLEND;
+}
+
+void pd3d12_set_stencil_ref(pd3d12_t *d, unsigned ref)
+{
+	if (d->stencil_ref != ref)
+	{
+		d->stencil_ref = ref;
+		d->dirty |= DIRTY_STENCIL;
+	}
+}
+
+/* What changed since the last draw, to the list. */
+static bool apply(pd3d12_t *d, bool indexed)
+{
+	pd3d12_pipeline_t *p = d->pipeline;
+	const pd3d12_layout_t *l;
+	const pd3d12_texture_t *color, *depth;
+	ID3D12PipelineState *pso;
+	unsigned i, mask;
+	if (p == NULL)
+		return false;
+	if ((d->dirty & DIRTY_TARGET) && !target_apply(d))
+		return false;
+	l = p->layout;
+	color = target_color(d);
+	depth = target_depth(d);
+	pso = p->pso[depth != NULL ? 1 : 0];
+	if (pso == NULL)
+		return false;
+	/* a texture that was drawn into or written since it was bound */
+	for (i = 0; i < l->count; i++)
+	{
+		pd3d12_texture_t *t = d->params[i].texture;
+		if (l->kind[i] == PD3D12_BIND_TEXTURE && t != NULL && t != color && t != depth
+				&& (t->state & D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) == 0)
+			barrier(d, t->resource, &t->state, PD3D12_STATE_SHADER);
+	}
+	if (d->dirty & DIRTY_VB)
+	{
+		D3D12_VERTEX_BUFFER_VIEW view;
+		if (d->vb != NULL)
+		{
+			view.BufferLocation = buffer_address(d, d->vb) + d->vb_offset;
+			view.SizeInBytes = (UINT)(d->vb->size - d->vb_offset);
+		}
+		else
+		{
+			view.BufferLocation = d->vb_address;
+			view.SizeInBytes = (UINT)d->vb_size;
+		}
+		view.StrideInBytes = p->stride;
+		d->bound_stride = p->stride;
+		ID3D12GraphicsCommandList_IASetVertexBuffers(d->list, 0, 1, &view);
+		d->vb_address = view.BufferLocation;
+		d->vb_size = view.SizeInBytes;
+	}
+	else if (d->bound_stride != p->stride)
+	{
+		D3D12_VERTEX_BUFFER_VIEW view;
+		view.BufferLocation = d->vb_address;
+		view.SizeInBytes = (UINT)d->vb_size;
+		view.StrideInBytes = p->stride;
+		d->bound_stride = p->stride;
+		ID3D12GraphicsCommandList_IASetVertexBuffers(d->list, 0, 1, &view);
+	}
+	if (indexed && (d->dirty & DIRTY_IB))
+	{
+		D3D12_INDEX_BUFFER_VIEW view;
+		if (d->ib != NULL)
+		{
+			view.BufferLocation = buffer_address(d, d->ib) + d->ib_offset;
+			view.SizeInBytes = (UINT)(d->ib->size - d->ib_offset);
+		}
+		else
+		{
+			view.BufferLocation = d->ib_address;
+			view.SizeInBytes = (UINT)d->ib_size;
+		}
+		view.Format = DXGI_FORMAT_R16_UINT;
+		ID3D12GraphicsCommandList_IASetIndexBuffer(d->list, &view);
+		d->dirty &= ~DIRTY_IB;
+	}
+	barriers_flush(d);
+	if (d->bound_pso != pso)
+	{
+		ID3D12GraphicsCommandList_SetPipelineState(d->list, pso);
+		d->bound_pso = pso;
+	}
+	if (d->bound_root != l->root)
+	{
+		ID3D12GraphicsCommandList_SetGraphicsRootSignature(d->list, l->root);
+		d->bound_root = l->root;
+		d->param_dirty = ~0u;
+	}
+	if (d->bound_topology != p->topology)
+	{
+		ID3D12GraphicsCommandList_IASetPrimitiveTopology(d->list, (D3D12_PRIMITIVE_TOPOLOGY)p->topology);
+		d->bound_topology = p->topology;
+	}
+	mask = d->param_dirty;
+	for (i = 0; i < l->count && mask != 0; i++, mask >>= 1)
+	{
+		if (!(mask & 1))
+			continue;
+		if (l->kind[i] == PD3D12_BIND_CONSTANTS)
+		{
+			if (d->params[i].address != 0)
+				ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(d->list, i, d->params[i].address);
+		}
+		else if (l->kind[i] == PD3D12_BIND_TEXTURE)
+			ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(d->list, i,
+					heap_gpu(&d->srv, d->params[i].texture != NULL ? d->params[i].texture->srv : 0));
+		else
+			ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(d->list, i,
+					heap_gpu(&d->samp, d->params[i].sampler < d->sampler_count ? (int)d->params[i].sampler : 0));
+	}
+	d->param_dirty = 0;
+	if (d->dirty & DIRTY_VIEWPORT)
+		ID3D12GraphicsCommandList_RSSetViewports(d->list, 1, &d->viewport);
+	if (d->dirty & DIRTY_SCISSOR)
+		ID3D12GraphicsCommandList_RSSetScissorRects(d->list, 1, &d->scissor);
+	if (d->dirty & DIRTY_BLEND)
+		ID3D12GraphicsCommandList_OMSetBlendFactor(d->list, d->blend_factor);
+	if (d->dirty & DIRTY_STENCIL)
+		ID3D12GraphicsCommandList_OMSetStencilRef(d->list, d->stencil_ref);
+	d->dirty &= DIRTY_IB;
+	return true;
+}
+
+void pd3d12_draw(pd3d12_t *d, unsigned count, unsigned first)
+{
+	if (apply(d, false))
+		ID3D12GraphicsCommandList_DrawInstanced(d->list, count, 1, first, 0);
+}
+
+void pd3d12_draw_indexed(pd3d12_t *d, unsigned count, unsigned first, int base_vertex)
+{
+	if (apply(d, true))
+		ID3D12GraphicsCommandList_DrawIndexedInstanced(d->list, count, 1, first, base_vertex, 0);
+}
+
+/* ---- The frame ---- */
+
+static void backbuffers_release(pd3d12_t *d)
+{
+	unsigned i;
+	for (i = 0; i < PD3D12_BACKBUFFERS_MAX; i++)
+		if (d->backbuffers[i] != NULL)
+		{
+			pd3d12_texture_release(d, d->backbuffers[i]);
+			d->backbuffers[i] = NULL;
+		}
+	if (d->bb_depth != NULL)
+		pd3d12_texture_release(d, d->bb_depth);
+	d->bb_depth = NULL;
+}
+
+static pd3d12_texture_t *backbuffer_new(pd3d12_t *d)
+{
+	pd3d12_texture_desc_t desc;
+	memset(&desc, 0, sizeof(desc));
+	desc.width = d->bb_width;
+	desc.height = d->bb_height;
+	desc.format = d->bb_format;
+	desc.flags = PD3D12_TEX_RENDER_TARGET;
+	return texture_new(d, &desc, d->iface.required_state);
+}
+
+bool pd3d12_backbuffer_size(pd3d12_t *d, unsigned width, unsigned height, unsigned format, unsigned flags)
+{
+	unsigned mask = d->v2 ? d->iface.get_sync_index_mask(d->iface.handle) : 1, i;
+	bool ok = true;
+	if (width == 0 || height == 0)
+	{
+		backbuffers_release(d);
+		d->bb_width = d->bb_height = 0;
+		return true;
+	}
+	if (width != d->bb_width || height != d->bb_height || format != d->bb_format || flags != d->bb_flags)
+	{
+		backbuffers_release(d);
+		d->bb_width = width;
+		d->bb_height = height;
+		d->bb_format = format;
+		d->bb_flags = flags;
+		if (d->target_backbuffer)
+			d->dirty |= DIRTY_TARGET;
+	}
+	for (i = 0; i < PD3D12_BACKBUFFERS_MAX; i++)
+		if ((mask & (1u << i)) && d->backbuffers[i] == NULL)
+		{
+			d->backbuffers[i] = backbuffer_new(d);
+			ok = ok && d->backbuffers[i] != NULL;
+		}
+	if ((flags & PD3D12_BACKBUFFER_DEPTH) && d->bb_depth == NULL)
+	{
+		pd3d12_texture_desc_t desc;
+		memset(&desc, 0, sizeof(desc));
+		desc.width = width;
+		desc.height = height;
+		desc.format = PD3D12_FORMAT_D24_UNORM_S8_UINT;
+		desc.flags = PD3D12_TEX_DEPTH;
+		d->bb_depth = texture_new(d, &desc, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+		ok = ok && d->bb_depth != NULL;
+	}
+	return ok;
+}
+
+void pd3d12_frame_begin(pd3d12_t *d)
+{
+	unsigned index = 0;
+	if (d->v2)
+	{
+		index = d->iface.get_sync_index(d->iface.handle);
+		if (index >= PD3D12_BACKBUFFERS_MAX)
+			index = 0;
+		/* the frontend's wait: until it is done with this index's texture */
+		d->iface.wait_sync_index(d->iface.handle);
+	}
+	if (index != d->bb_index)
+	{
+		d->bb_index = index;
+		if (d->target_backbuffer)
+			d->dirty |= DIRTY_TARGET;
+	}
+	/* (an index the mask did not announce) */
+	if (d->backbuffers[index] == NULL && d->bb_width != 0)
+		d->backbuffers[index] = backbuffer_new(d);
+	d->in_frame = true;
+}
+
+bool pd3d12_frame_end(pd3d12_t *d)
+{
+	pd3d12_texture_t *bb = d->backbuffers[d->bb_index];
+	d->in_frame = false;
+	if (bb == NULL)
+	{
+		pd3d12_flush(d);
+		return false;
+	}
+	barrier(d, bb->resource, &bb->state, d->iface.required_state);
+	submit(d);
+	if (d->v2)
+		d->iface.set_texture_fenced(d->iface.handle, bb->resource, (DXGI_FORMAT)d->bb_format, d->fence, d->submitted);
+	else
+		/* the frontend copies it in video_refresh, on this queue, after the list */
+		d->iface.set_texture(d->iface.handle, bb->resource, (DXGI_FORMAT)d->bb_format);
+	d->stats.frames++;
+	slot_acquire(d);
+	return true;
+}
+
+/* ---- The device ---- */
+
+const pd3d12_stats_t *pd3d12_stats(const pd3d12_t *d)
+{
+	return &d->stats;
+}
+
+unsigned pd3d12_interface_version(const pd3d12_t *d)
+{
+	return d->v2 ? 2 : 1;
+}
+
+pd3d12_t *pd3d12_create(const struct retro_hw_render_interface_d3d12 *iface, pd3d12_log_t log, void *user)
+{
+	pd3d12_t *d;
+	D3D12_SHADER_RESOURCE_VIEW_DESC view;
+	pd3d12_sampler_desc_t sampler;
+	D3D12_RANGE none;
+	HMODULE module;
+	void *map = NULL;
+	unsigned i;
+	if (iface == NULL || iface->device == NULL || iface->queue == NULL)
+		return NULL;
+	d = (pd3d12_t *)calloc(1, sizeof(*d));
+	if (d == NULL)
+		return NULL;
+	d->log = log;
+	d->user = user;
+	/* a version 1 frontend's structure ends where version 2 begins */
+	memcpy(&d->iface, iface, iface->interface_version >= RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2
+			? sizeof(d->iface) : offsetof(struct retro_hw_render_interface_d3d12, get_sync_index));
+	d->v2 = iface->interface_version >= RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2
+			&& iface->get_sync_index != NULL && iface->get_sync_index_mask != NULL
+			&& iface->wait_sync_index != NULL && iface->set_texture_fenced != NULL;
+	d->device = iface->device;
+	d->queue = iface->queue;
+	d->target_backbuffer = true;
+	ID3D12Device_AddRef(d->device);
+	ID3D12CommandQueue_AddRef(d->queue);
+	/* (the frontend made its device with it: it is loaded) */
+	module = GetModuleHandleA("d3d12.dll");
+	if (module != NULL)
+		d->serialize = (pd3d12_serialize_t)GetProcAddress(module, "D3D12SerializeRootSignature");
+	d->event = CreateEventA(NULL, FALSE, FALSE, NULL);
+	none.Begin = 0;
+	none.End = 0;
+	if ((!d->v2 && iface->set_texture == NULL) || d->serialize == NULL || d->event == NULL
+			|| FAILED(ID3D12Device_CreateFence(d->device, 0, D3D12_FENCE_FLAG_NONE, &IID_ID3D12Fence, (void **)&d->fence))
+			|| !heap_open(d, &d->srv, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, PD3D12_SRV_MAX, true)
+			|| !heap_open(d, &d->samp, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, PD3D12_SAMPLERS_MAX, true)
+			|| !heap_open(d, &d->rtv, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, PD3D12_RTV_MAX, false)
+			|| !heap_open(d, &d->dsv, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, PD3D12_DSV_MAX, false)
+			|| !buffer_resource(d, D3D12_HEAP_TYPE_UPLOAD, PD3D12_SPEC_BLOCKS * PD3D12_SPEC_BYTES,
+					D3D12_RESOURCE_STATE_GENERIC_READ, &d->spec)
+			|| FAILED(ID3D12Resource_Map(d->spec, 0, &none, &map)) || map == NULL)
+	{
+		pd3d12_logf(d, PD3D12_LOG_ERROR, "D3D12: the device core could not be set up");
+		pd3d12_destroy(d);
+		return NULL;
+	}
+	d->spec_map = (uint8_t *)map;
+	d->spec_address = ID3D12Resource_GetGPUVirtualAddress(d->spec);
+	/* block 0: every word zero */
+	memset(d->spec_map, 0, PD3D12_SPEC_BYTES);
+	d->spec_count = 1;
+	for (i = 0; i < PD3D12_SLOTS_MIN; i++)
+	{
+		if (!slot_open(d, &d->slots[i]))
+		{
+			pd3d12_destroy(d);
+			return NULL;
+		}
+		d->slot_count++;
+	}
+	if (FAILED(ID3D12Device_CreateCommandList(d->device, 0, D3D12_COMMAND_LIST_TYPE_DIRECT, d->slots[0].allocator, NULL,
+			&IID_ID3D12GraphicsCommandList, (void **)&d->list)))
+	{
+		pd3d12_destroy(d);
+		return NULL;
+	}
+	/* descriptor 0: the texture of a parameter nothing is bound to */
+	heap_take(&d->srv);
+	memset(&view, 0, sizeof(view));
+	view.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+	view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+	view.Texture2D.MipLevels = 1;
+	ID3D12Device_CreateShaderResourceView(d->device, NULL, &view, heap_cpu(&d->srv, 0));
+	/* sampler 0: nearest, clamped */
+	memset(&sampler, 0, sizeof(sampler));
+	sampler.filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
+	sampler.address[0] = sampler.address[1] = sampler.address[2] = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+	pd3d12_sampler(d, &sampler);
+	list_start(d);
+	pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: interface version %u, frontend state %u", d->v2 ? 2u : 1u, (unsigned)iface->required_state);
+	return d;
+}
+
+void pd3d12_destroy(pd3d12_t *d)
+{
+	unsigned i;
+	if (d == NULL)
+		return;
+	if (d->list != NULL && d->fence != NULL)
+	{
+		/* what was recorded and never sent still holds its resources */
+		submit(d);
+		wait_fence(d, d->submitted);
+	}
+	pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: %u frames, %u pipeline states made, %u of them inside a frame after the first, %u waits",
+			d->stats.frames, d->stats.pipelines, d->stats.pipelines_in_frame, d->stats.fence_waits);
+	backbuffers_release(d);
+	for (i = 0; i < PD3D12_RECYCLE_MAX; i++)
+		if (d->recycle[i] != NULL)
+			dead_add(d, &d->recycle[i]->dead, DEAD_TEXTURE);
+	dead_reap(d, ~(UINT64)0);
+	if (d->list != NULL)
+		ID3D12GraphicsCommandList_Release(d->list);
+	for (i = 0; i < PD3D12_SLOTS_MAX; i++)
+		slot_close(&d->slots[i]);
+	if (d->readback != NULL)
+		ID3D12Resource_Release(d->readback);
+	if (d->spec != NULL)
+		ID3D12Resource_Release(d->spec);
+	heap_close(&d->srv);
+	heap_close(&d->samp);
+	heap_close(&d->rtv);
+	heap_close(&d->dsv);
+	if (d->fence != NULL)
+		ID3D12Fence_Release(d->fence);
+	if (d->event != NULL)
+		CloseHandle(d->event);
+	ID3D12CommandQueue_Release(d->queue);
+	ID3D12Device_Release(d->device);
+	free(d);
+}

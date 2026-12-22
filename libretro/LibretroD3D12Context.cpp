@@ -1,0 +1,109 @@
+#include "Common/Log.h"
+#include "Core/Config.h"
+#include "Core/ConfigValues.h"
+#include "GPU/GPUCommon.h"
+#include "libretro/LibretroD3D12Context.h"
+#include "Common/GPU/D3D12/psp_d3d12.h"
+
+#include <libretro_d3d12.h>
+
+/* Alive until retro_deinit, as the frontend keeps the pointer. */
+static const struct retro_hw_render_context_negotiation_interface_d3d12 d3d12_negotiation = {
+   RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12,
+   RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12_VERSION,
+   RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2,
+};
+
+bool LibretroD3D12Context::InitAPI(void *wnd, std::string *deviceName, std::string *error_message) {
+   retro_hw_render_context_negotiation_interface probe;
+   if (!LibretroHWRenderContext::InitHW(false)) {
+      return false;
+   }
+   /* Ask for version 2 (the frame handed over with its fence); a frontend
+    * that does not know the type answers 0 and hands out version 1. */
+   probe.interface_type    = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12;
+   probe.interface_version = 0;
+   if (Libretro::environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT, &probe)
+         && probe.interface_version >= 1) {
+      Libretro::environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void *)&d3d12_negotiation);
+   }
+   g_Config.iGPUBackend = (int)GPUBackend::DIRECT3D12;
+   return true;
+}
+
+/* The interface is fetched at every context reset: a frontend that rebuilt
+ * its driver hands out another device, queue or version. */
+void LibretroD3D12Context::CreateDrawContext() {
+   const retro_hw_render_interface_d3d12 *iface = nullptr;
+   if (!Libretro::environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void **)&iface) || !iface) {
+      ERROR_LOG(Log::G3D, "Failed to get HW rendering interface!\n");
+      return;
+   }
+   if (iface->interface_type != RETRO_HW_RENDER_INTERFACE_D3D12
+         || iface->interface_version < RETRO_HW_RENDER_INTERFACE_D3D12_VERSION) {
+      ERROR_LOG(Log::G3D, "HW render interface is not D3D12 (type %d, version %u)!\n", (int)iface->interface_type, iface->interface_version);
+      return;
+   }
+   draw_ = Draw::T3DCreateD3D12Context(iface);
+   framesShown_ = 0;
+}
+
+void LibretroD3D12Context::ContextReset() {
+   INFO_LOG(Log::G3D, "Context reset");
+   if (gpu && lostGpu_ != gpu) {
+      gpu->DeviceLost();
+      lostGpu_ = gpu;
+   }
+   /* Nothing made on the device of before is kept. */
+   if (draw_) {
+      DestroyDrawContext();
+   }
+   CreateDrawContext();
+   if (!draw_ || !draw_->CreatePresets()) {
+      ERROR_LOG(Log::G3D, "The Direct3D 12 draw context could not be made\n");
+      DestroyDrawContext();
+      return;
+   }
+   width_  = PSP_CoreParameter().pixelWidth;
+   height_ = PSP_CoreParameter().pixelHeight;
+   GotBackbuffer();
+   if (gpu && lostGpu_ == gpu) {
+      gpu->DeviceRestore(draw_);
+   }
+   lostGpu_ = nullptr;
+}
+
+void LibretroD3D12Context::ContextDestroy() {
+   INFO_LOG(Log::G3D, "Context destroy");
+   if (gpu && lostGpu_ != gpu) {
+      gpu->DeviceLost();
+      lostGpu_ = gpu;
+   }
+   /* The frontend is done with the device: everything made on it goes now. */
+   DestroyDrawContext();
+}
+
+void LibretroD3D12Context::FrameBegin() {
+   int w = PSP_CoreParameter().pixelWidth;
+   int h = PSP_CoreParameter().pixelHeight;
+   if (draw_ && (w != width_ || h != height_)) {
+      width_  = w;
+      height_ = h;
+      draw_->HandleEvent(Draw::Event::RESIZED, w, h);
+   }
+}
+
+void LibretroD3D12Context::SwapBuffers() {
+   unsigned frames = framesShown_;
+   if (draw_) {
+      pd3d12_t *device = (pd3d12_t *)(uintptr_t)draw_->GetNativeObject(Draw::NativeObject::DEVICE_EX);
+      frames = pd3d12_stats(device)->frames;
+   }
+   if (frames == framesShown_) {
+      /* No frame was handed over: the frontend shows the last one again. */
+      video_cb(nullptr, PSP_CoreParameter().pixelWidth, PSP_CoreParameter().pixelHeight, 0);
+      return;
+   }
+   framesShown_ = frames;
+   LibretroHWRenderContext::SwapBuffers();
+}

@@ -135,6 +135,39 @@ bool LookupBuiltinVulkanShader(uint32_t stage, const char *source, std::vector<u
 	return false;
 }
 
+bool LookupBuiltinVulkanShaderIndex(uint32_t stage, const char *source, size_t *index, std::vector<std::pair<uint32_t, uint32_t>> &specializations) {
+	if (!source) {
+		return false;
+	}
+	std::string canonical;
+	std::vector<SpecializationValue> values;
+	if (strstr(source, "psp_spec_") != nullptr) {
+		if (!CanonicalSpecializations(source, canonical, values)) return false;
+		source = canonical.c_str();
+	}
+	size_t i = 0;
+	for (const auto &shader : builtinShaders) {
+		if (shader.stage == stage && SameSource(shader.source, source)) {
+			specializations.clear();
+			for (size_t k = 0; k < shader.specializationCount; ++k) {
+				bool found = false;
+				for (const auto &param : values) {
+					if (param.id == shader.specializations[k].id) {
+						specializations.emplace_back(param.id, param.value);
+						found = true;
+						break;
+					}
+				}
+				if (!found) return false;
+			}
+			*index = i;
+			return true;
+		}
+		++i;
+	}
+	return false;
+}
+
 size_t BuiltinVulkanShaderCount() {
 	return sizeof(builtinShaders) / sizeof(builtinShaders[0]);
 }

@@ -29,6 +29,7 @@ enum GPUCore : int {
 	GPUCORE_DIRECTX9,
 	GPUCORE_DIRECTX11,
 	GPUCORE_VULKAN,
+	GPUCORE_DIRECTX12,
 };
 
 class FileLoader;

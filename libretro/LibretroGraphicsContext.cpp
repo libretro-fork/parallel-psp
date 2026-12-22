@@ -5,6 +5,7 @@
 #include "libretro/LibretroVulkanContext.h"
 #ifdef _WIN32
 #include "libretro/LibretroD3D11Context.h"
+#include "libretro/LibretroD3D12Context.h"
 #include "libretro/LibretroD3D9Context.h"
 #endif
 
@@ -143,6 +144,12 @@ LibretroGraphicsContext *LibretroGraphicsContext::CreateGraphicsContext() {
 #ifdef _WIN32
 	if (preferred == RETRO_HW_CONTEXT_D3D9) {
 		ctx = new LibretroD3D9Context();
+		if (ctx->InitAPI(nullptr, nullptr, &errorMessage))
+			return ctx;
+		delete ctx;
+	}
+	if (preferred == RETRO_HW_CONTEXT_D3D12) {
+		ctx = new LibretroD3D12Context();
 		if (ctx->InitAPI(nullptr, nullptr, &errorMessage))
 			return ctx;
 		delete ctx;

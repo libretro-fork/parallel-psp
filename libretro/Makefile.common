@@ -656,6 +656,13 @@ SOURCES_CXX += \
 SOURCES_CXX += \
 	$(COMMONDIR)/GPU/D3D11/D3D11Loader.cpp \
 	$(COMMONDIR)/GPU/D3D11/thin3d_d3d11.cpp
+
+SOURCES_CXX += \
+	$(COMMONDIR)/GPU/D3D12/thin3d_d3d12.cpp \
+	$(LIBRETRODIR)/LibretroD3D12Context.cpp
+SOURCES_C += \
+	$(COMMONDIR)/GPU/D3D12/D3D12ShaderBank.c \
+	$(COMMONDIR)/GPU/D3D12/psp_d3d12.c
 endif
 
 SOURCES_CXX += \

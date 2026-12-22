@@ -76,6 +76,8 @@ std::string GPUBackendToString(GPUBackend backend) {
 		return "DIRECT3D11";
 	case GPUBackend::VULKAN:
 		return "VULKAN";
+	case GPUBackend::DIRECT3D12:
+		return "DIRECT3D12";
 	}
 	// Intentionally not a default so we get a warning.
 	return "INVALID";
@@ -88,6 +90,8 @@ GPUBackend GPUBackendFromString(std::string_view backend) {
 		return GPUBackend::DIRECT3D11;
 	if (equalsNoCase(backend, "VULKAN") || backend == "3")
 		return GPUBackend::VULKAN;
+	if (equalsNoCase(backend, "DIRECT3D12") || backend == "4")
+		return GPUBackend::DIRECT3D12;
 	return GPUBackend::OPENGL;
 }
 

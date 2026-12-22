@@ -1,0 +1,243 @@
+/* Copyright (c) 2026- PPSSPP Project. SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef COMMON_GPU_D3D12_PSP_D3D12_H
+#define COMMON_GPU_D3D12_PSP_D3D12_H
+
+/* The Direct3D 12 device core: one command list recording on the frontend's
+ * device and queue, an upload ring per command allocator, descriptor heaps,
+ * resource states, pipeline states made ahead, readback and the hand-over of
+ * the frame through the libretro Direct3D 12 interface (both versions).
+ *
+ * One thread. Nothing here takes a lock or sleeps; the only waits are the ones a
+ * synchronous readback and the teardown need, and the frontend's own
+ * wait_sync_index. A list is always recording: textures and buffers can be made
+ * and filled outside a frame.
+ *
+ * Formats, comparison functions, blend factors and the like are Direct3D 12's
+ * own values (DXGI_FORMAT, D3D12_BLEND, ...) as plain integers, so this header
+ * needs no Windows header. C89. */
+
+#include <stddef.h>
+#include <stdint.h>
+#include <boolean.h>
+#include <retro_common_api.h>
+
+RETRO_BEGIN_DECLS
+
+struct retro_hw_render_interface_d3d12;
+
+typedef struct pd3d12 pd3d12_t;
+typedef struct pd3d12_texture pd3d12_texture_t;
+typedef struct pd3d12_buffer pd3d12_buffer_t;
+typedef struct pd3d12_layout pd3d12_layout_t;
+typedef struct pd3d12_pipeline pd3d12_pipeline_t;
+
+#define PD3D12_LOG_INFO  0
+#define PD3D12_LOG_WARN  1
+#define PD3D12_LOG_ERROR 2
+typedef void (*pd3d12_log_t)(void *user, int level, const char *text);
+
+typedef struct pd3d12_stats
+{
+	unsigned frames;             /* handed over */
+	unsigned pipelines;          /* pipeline states made */
+	unsigned pipelines_in_frame; /* ...of them inside a frame after the first */
+	unsigned fence_waits;        /* blocking waits: readbacks, and a queue that fell behind */
+	unsigned slots;              /* command allocators */
+	unsigned chunks;             /* upload buffers */
+} pd3d12_stats_t;
+
+/* On the frontend's device and queue. NULL when something cannot be made. */
+pd3d12_t *pd3d12_create(const struct retro_hw_render_interface_d3d12 *iface, pd3d12_log_t log, void *user);
+/* Waits for the queue, then releases everything, whatever is still held. */
+void pd3d12_destroy(pd3d12_t *d);
+const pd3d12_stats_t *pd3d12_stats(const pd3d12_t *d);
+/* 2 when the frame is handed over with its fence (interface version 2), else 1. */
+unsigned pd3d12_interface_version(const pd3d12_t *d);
+
+#define PD3D12_FMT_TEXTURE       1
+#define PD3D12_FMT_RENDER_TARGET 2
+#define PD3D12_FMT_DEPTH         4
+#define PD3D12_FMT_VERTEX        8
+unsigned pd3d12_format_support(pd3d12_t *d, unsigned format);
+
+/* ---- Layouts: a root signature, a root parameter per binding ---- */
+
+#define PD3D12_BIND_CONSTANTS 0 /* a constant buffer view at the root */
+#define PD3D12_BIND_TEXTURE   1 /* a table of one texture */
+#define PD3D12_BIND_SAMPLER   2 /* a table of one sampler */
+#define PD3D12_STAGE_VERTEX   1
+#define PD3D12_STAGE_PIXEL    2
+#define PD3D12_PARAMS_MAX     24
+
+typedef struct pd3d12_binding
+{
+	uint8_t kind;
+	uint8_t reg;    /* register: Vulkan's binding */
+	uint8_t space;  /* register space: Vulkan's set */
+	uint8_t stages;
+} pd3d12_binding_t;
+
+pd3d12_layout_t *pd3d12_layout_create(pd3d12_t *d, const pd3d12_binding_t *bindings, unsigned count);
+void pd3d12_layout_release(pd3d12_t *d, pd3d12_layout_t *layout);
+
+/* ---- Textures ---- */
+
+#define PD3D12_TEX_RENDER_TARGET 1
+#define PD3D12_TEX_DEPTH         2 /* D24S8, sampled as its depth */
+#define PD3D12_TEX_3D            4
+#define PD3D12_TEX_RECYCLE       8 /* kept on release for the next texture of the same shape */
+
+typedef struct pd3d12_texture_desc
+{
+	unsigned width;
+	unsigned height;
+	unsigned depth;   /* of a 3D texture, else 1 */
+	unsigned mips;
+	unsigned format;
+	unsigned flags;
+	unsigned mapping; /* a D3D12 shader component mapping; 0 for the default */
+} pd3d12_texture_desc_t;
+
+pd3d12_texture_t *pd3d12_texture_create(pd3d12_t *d, const pd3d12_texture_desc_t *desc);
+void pd3d12_texture_release(pd3d12_t *d, pd3d12_texture_t *t);
+/* Memory to write a box of a level's texels into, now: rows row_pitch apart,
+ * slices slice_pitch apart. The copy to the texture is recorded. NULL when
+ * there is no room. */
+void *pd3d12_texture_write(pd3d12_t *d, pd3d12_texture_t *t, unsigned level, unsigned x, unsigned y, unsigned z,
+		unsigned w, unsigned h, unsigned depth, unsigned *row_pitch, unsigned *slice_pitch);
+/* The same from rows stride bytes apart. */
+bool pd3d12_texture_upload(pd3d12_t *d, pd3d12_texture_t *t, unsigned level, unsigned x, unsigned y,
+		unsigned w, unsigned h, const void *data, unsigned stride);
+/* Bytes of a texel of an uncompressed format; 0 for the others. */
+unsigned pd3d12_format_bytes(unsigned format);
+/* w of 0: the whole of level 0. Depth copies whole or not at all. */
+bool pd3d12_texture_copy(pd3d12_t *d, pd3d12_texture_t *dst, unsigned dx, unsigned dy,
+		pd3d12_texture_t *src, unsigned sx, unsigned sy, unsigned w, unsigned h);
+/* Submits and waits for the queue: the texels of a box of level 0, of the
+ * backbuffer when t is NULL. Plane 0 is colour or depth (24 bits, in the low
+ * bits of 4 bytes), plane 1 stencil (a byte). Rows go pitch bytes apart. */
+bool pd3d12_texture_read(pd3d12_t *d, pd3d12_texture_t *t, unsigned plane, unsigned x, unsigned y,
+		unsigned w, unsigned h, void *pixels, unsigned pitch);
+
+/* ---- Buffers ---- */
+
+#define PD3D12_BUF_DYNAMIC 1 /* rewritten often: kept in memory and sent with the frames that use it */
+
+pd3d12_buffer_t *pd3d12_buffer_create(pd3d12_t *d, size_t size, unsigned flags);
+void pd3d12_buffer_release(pd3d12_t *d, pd3d12_buffer_t *b);
+void pd3d12_buffer_update(pd3d12_t *d, pd3d12_buffer_t *b, size_t offset, const void *data, size_t size);
+
+/* Memory that lives until the list being recorded has run, and where the device
+ * reads it. NULL when there is no room. */
+void *pd3d12_push(pd3d12_t *d, size_t size, size_t align, uint64_t *address);
+
+/* ---- Samplers: made once per description, named by a number ---- */
+
+typedef struct pd3d12_sampler_desc
+{
+	uint8_t filter;     /* D3D12_FILTER */
+	uint8_t address[3]; /* D3D12_TEXTURE_ADDRESS_MODE */
+	uint8_t compare;    /* D3D12_COMPARISON_FUNC */
+	uint8_t border;     /* 0 transparent, 1 opaque black, 2 opaque white */
+	uint8_t aniso;
+	uint8_t pad;
+	float max_lod;
+} pd3d12_sampler_desc_t;
+
+unsigned pd3d12_sampler(pd3d12_t *d, const pd3d12_sampler_desc_t *desc);
+
+/* ---- Pipelines: the pipeline state is made here, never at a draw ---- */
+
+#define PD3D12_TARGET_COLOR       1 /* a state for targets without depth */
+#define PD3D12_TARGET_COLOR_DEPTH 2 /* ...and one for targets with it */
+
+typedef struct pd3d12_attribute
+{
+	uint16_t offset;
+	uint8_t location; /* semantic TEXCOORD location */
+	uint8_t pad;
+	unsigned format;
+} pd3d12_attribute_t;
+
+typedef struct pd3d12_pipeline_desc
+{
+	pd3d12_layout_t *layout;
+	const void *vs;
+	size_t vs_size;
+	const void *ps;
+	size_t ps_size;
+	const pd3d12_attribute_t *attributes;
+	unsigned attribute_count;
+	unsigned stride;
+	unsigned topology;      /* D3D_PRIMITIVE_TOPOLOGY */
+	unsigned color_format;
+	unsigned targets;       /* PD3D12_TARGET_* */
+	/* the shaders' specialization words (D3D12ShaderBank.h), or NULL, and the
+	 * layout's parameter for them */
+	const uint32_t *spec;
+	unsigned spec_param;
+	uint8_t blend_enable;
+	uint8_t blend_src, blend_dst, blend_op;
+	uint8_t blend_src_alpha, blend_dst_alpha, blend_op_alpha;
+	uint8_t write_mask;
+	uint8_t logic_enable, logic_op;
+	uint8_t depth_test, depth_write, depth_func;
+	uint8_t stencil_enable, stencil_fail, stencil_depth_fail, stencil_pass, stencil_func;
+	uint8_t stencil_read_mask, stencil_write_mask;
+	uint8_t cull;           /* D3D12_CULL_MODE */
+	uint8_t front_ccw;
+	uint8_t depth_clip;
+} pd3d12_pipeline_desc_t;
+
+pd3d12_pipeline_t *pd3d12_pipeline_create(pd3d12_t *d, const pd3d12_pipeline_desc_t *desc);
+void pd3d12_pipeline_release(pd3d12_t *d, pd3d12_pipeline_t *p);
+
+/* ---- Drawing. What is bound stays bound until it is changed. ---- */
+
+#define PD3D12_CLEAR_COLOR   1
+#define PD3D12_CLEAR_DEPTH   2
+#define PD3D12_CLEAR_STENCIL 4
+
+/* color of NULL is the backbuffer, with its own depth. Viewport and scissor
+ * become the whole target. */
+void pd3d12_bind_target(pd3d12_t *d, pd3d12_texture_t *color, pd3d12_texture_t *depth,
+		unsigned clear, const float *rgba, float z, unsigned stencil);
+void pd3d12_clear(pd3d12_t *d, unsigned clear, const float *rgba, float z, unsigned stencil);
+void pd3d12_target_size(const pd3d12_t *d, unsigned *w, unsigned *h);
+
+void pd3d12_bind_pipeline(pd3d12_t *d, pd3d12_pipeline_t *p);
+void pd3d12_bind_texture(pd3d12_t *d, unsigned param, pd3d12_texture_t *t);
+void pd3d12_bind_sampler(pd3d12_t *d, unsigned param, unsigned sampler);
+void pd3d12_bind_constants(pd3d12_t *d, unsigned param, uint64_t address);
+void pd3d12_bind_vertex_buffer(pd3d12_t *d, pd3d12_buffer_t *b, size_t offset);
+void pd3d12_bind_index_buffer(pd3d12_t *d, pd3d12_buffer_t *b, size_t offset);
+/* Vertices and 16-bit indices pushed with pd3d12_push(). */
+void pd3d12_bind_vertices(pd3d12_t *d, uint64_t address, size_t size);
+void pd3d12_bind_indices(pd3d12_t *d, uint64_t address, size_t size);
+void pd3d12_set_viewport(pd3d12_t *d, float x, float y, float w, float h, float min_z, float max_z);
+void pd3d12_set_scissor(pd3d12_t *d, int x, int y, int w, int h);
+void pd3d12_set_blend_factor(pd3d12_t *d, const float *rgba);
+void pd3d12_set_stencil_ref(pd3d12_t *d, unsigned ref);
+void pd3d12_draw(pd3d12_t *d, unsigned count, unsigned first);
+void pd3d12_draw_indexed(pd3d12_t *d, unsigned count, unsigned first, int base_vertex);
+
+/* ---- The frame ---- */
+
+#define PD3D12_BACKBUFFER_DEPTH 1
+
+/* The textures handed to the frontend, one per sync index: made here, and made
+ * again only when the size changes. */
+bool pd3d12_backbuffer_size(pd3d12_t *d, unsigned width, unsigned height, unsigned format, unsigned flags);
+/* Takes the frontend's sync index and waits, as its interface says, until the
+ * frontend is done with that index's texture. */
+void pd3d12_frame_begin(pd3d12_t *d);
+/* Leaves the backbuffer in the frontend's state, submits and hands it over:
+ * video_refresh(RETRO_HW_FRAME_BUFFER_VALID) is the caller's. False when there
+ * is no backbuffer to hand over. */
+bool pd3d12_frame_end(pd3d12_t *d);
+/* Submits what is recorded and goes on recording. */
+void pd3d12_flush(pd3d12_t *d);
+
+RETRO_END_DECLS
+
+#endif

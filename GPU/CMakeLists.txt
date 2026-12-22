@@ -113,8 +113,8 @@ set(GPU_SOURCES
 	Common/ShaderId.h
 	Common/ShaderUniforms.cpp
 	Common/ShaderUniforms.h
-	Common/TemporalUpscaler.cpp
-	Common/TemporalUpscaler.h
+	Common/temporal_upscaler.c
+	Common/temporal_upscaler.h
 	Common/ShaderCommon.cpp
 	Common/ShaderCommon.h
 	Common/SplineCommon.cpp

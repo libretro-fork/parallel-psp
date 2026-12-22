@@ -38,7 +38,7 @@
 #include "GPU/Common/ShaderUniforms.h"
 #include "GPU/Vulkan/DrawEngineVulkan.h"
 #include "GPU/Vulkan/MotionPassVulkan.h"
-#include "GPU/Common/TemporalUpscaler.h"
+#include "GPU/Common/temporal_upscaler.h"
 #include "GPU/Vulkan/TextureCacheVulkan.h"
 #include "GPU/Vulkan/ShaderManagerVulkan.h"
 #include "GPU/Vulkan/PipelineManagerVulkan.h"
@@ -76,12 +76,12 @@ void DrawEngineVulkan::InitDeviceObjects() {
 	pushVertex_ = new VulkanPushPool(vulkan, "pushVertex", 4 * 1024 * 1024, 256, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
 	pushIndex_ = new VulkanPushPool(vulkan, "pushIndex", 512 * 1024, 64, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
 
-	if (g_temporalUpscaler.HasInterface()) {
+	if (tu_has_interface()) {
 		motionPass_ = new MotionPassVulkan(vulkan);
 		if (!motionPass_->Init()) {
 			WARN_LOG(Log::G3D, "The temporal upscaler's motion vectors cannot be drawn on this device");
 		}
-		g_temporalUpscaler.SetSupported(motionPass_->Ready());
+		tu_set_supported(motionPass_->Ready());
 	}
 
 	VkSamplerCreateInfo samp{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
@@ -119,7 +119,7 @@ void DrawEngineVulkan::DestroyDeviceObjects() {
 
 	pushUBO_ = nullptr;
 
-	g_temporalUpscaler.SetSupported(false);
+	tu_set_supported(false);
 	delete motionPass_;
 	motionPass_ = nullptr;
 
@@ -226,12 +226,12 @@ void DrawEngineVulkan::Flush() {
 
 	if (motionPass_) {
 		const VirtualFramebuffer *vfb = framebufferManager_->GetCurrentRenderVFB();
-		if (g_temporalUpscaler.BeginDraw(vfb ? vfb->fb_address : 0, vfb && (vfb->usageFlags & FB_USAGE_DISPLAYED_FRAMEBUFFER) != 0, vfb ? vfb->renderScaleFactor : 0)) {
+		if (tu_begin_draw(vfb ? vfb->fb_address : 0, vfb && (vfb->usageFlags & FB_USAGE_DISPLAYED_FRAMEBUFFER) != 0, vfb ? vfb->renderScaleFactor : 0)) {
 			gstate_c.Dirty(DIRTY_FRAMEBUFFER_DIM);
 		}
 	}
 	// Kept for the temporal upscaler's motion vectors: read back from memory of our own.
-	const bool recordMotion = motionPass_ && g_temporalUpscaler.Recording() && !gstate.isModeClear();
+	const bool recordMotion = motionPass_ && tu_recording() && !gstate.isModeClear();
 
 	// Always use software for flat shading to fix the provoking index
 	// if the provoking vertex extension is not available.
@@ -611,47 +611,47 @@ void DrawEngineVulkan::RecordMotion(bool hardware, const void *positions, u32 st
 	if (!key.depthWriteEnable && (key.blendEnable || key.colorWriteMask == 0)) {
 		return;
 	}
-	MotionDrawDesc desc{};
+	tu_draw_desc_t desc{};
 	switch ((VkPrimitiveTopology)key.topology) {
-	case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST: desc.topology = MOTION_TRIANGLE_LIST; break;
-	case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP: desc.topology = MOTION_TRIANGLE_STRIP; break;
-	case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN: desc.topology = MOTION_TRIANGLE_FAN; break;
+	case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST: desc.topology = TU_TRIANGLE_LIST; break;
+	case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP: desc.topology = TU_TRIANGLE_STRIP; break;
+	case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN: desc.topology = TU_TRIANGLE_FAN; break;
 	default: return;
 	}
 	if (!key.depthTestEnable) {
-		desc.depth = MOTION_DEPTH_ALWAYS;
+		desc.depth = TU_DEPTH_ALWAYS;
 	} else {
 		switch ((VkCompareOp)key.depthCompareOp) {
-		case VK_COMPARE_OP_ALWAYS: desc.depth = MOTION_DEPTH_ALWAYS; break;
+		case VK_COMPARE_OP_ALWAYS: desc.depth = TU_DEPTH_ALWAYS; break;
 		case VK_COMPARE_OP_LESS:
-		case VK_COMPARE_OP_LESS_OR_EQUAL: desc.depth = MOTION_DEPTH_LEQUAL; break;
+		case VK_COMPARE_OP_LESS_OR_EQUAL: desc.depth = TU_DEPTH_LEQUAL; break;
 		case VK_COMPARE_OP_GREATER:
-		case VK_COMPARE_OP_GREATER_OR_EQUAL: desc.depth = MOTION_DEPTH_GEQUAL; break;
+		case VK_COMPARE_OP_GREATER_OR_EQUAL: desc.depth = TU_DEPTH_GEQUAL; break;
 		// A second pass over what is there, or nothing at all.
 		default: return;
 		}
 	}
-	desc.cull = key.cullMode == VK_CULL_MODE_FRONT_BIT ? MOTION_CULL_FRONT : key.cullMode == VK_CULL_MODE_BACK_BIT ? MOTION_CULL_BACK : MOTION_CULL_NONE;
+	desc.cull = key.cullMode == VK_CULL_MODE_FRONT_BIT ? TU_CULL_FRONT : key.cullMode == VK_CULL_MODE_BACK_BIT ? TU_CULL_BACK : TU_CULL_NONE;
 	desc.clamp = key.depthClampEnable;
 	desc.positions = positions;
 	desc.stride = stride;
-	desc.vertexCount = vertexCount;
-	desc.hasW = !hardware;
+	desc.vertex_count = vertexCount;
+	desc.has_w = !hardware;
 	desc.indices = inds;
-	desc.indexCount = indexCount;
+	desc.index_count = indexCount;
 	if (hardware) {
-		ScreenMatrix(desc.toScreen);
+		ScreenMatrix(desc.to_screen);
 	} else {
-		desc.toScreen[0] = desc.toScreen[5] = desc.toScreen[10] = desc.toScreen[15] = 1.0f;
+		desc.to_screen[0] = desc.to_screen[5] = desc.to_screen[10] = desc.to_screen[15] = 1.0f;
 		if (!gstate.isModeThrough()) {
-			desc.toScreen[12] = -(float)gstate.getOffsetX();
-			desc.toScreen[13] = -(float)gstate.getOffsetY();
+			desc.to_screen[12] = -(float)gstate.getOffsetX();
+			desc.to_screen[13] = -(float)gstate.getOffsetY();
 		}
 	}
-	desc.offsetX = (float)gstate_c.curRTOffsetX;
-	desc.offsetY = (float)gstate_c.curRTOffsetY;
-	desc.scaleX = (float)(2.0 / gstate_c.curRTWidth);
-	desc.scaleY = (float)(2.0 / gstate_c.curRTHeight);
+	desc.offset_x = (float)gstate_c.curRTOffsetX;
+	desc.offset_y = (float)gstate_c.curRTOffsetY;
+	desc.scale_x = (float)(2.0 / gstate_c.curRTWidth);
+	desc.scale_y = (float)(2.0 / gstate_c.curRTHeight);
 	desc.viewport[0] = dynState_.viewport.x;
 	desc.viewport[1] = dynState_.viewport.y;
 	desc.viewport[2] = dynState_.viewport.width;
@@ -660,17 +660,17 @@ void DrawEngineVulkan::RecordMotion(bool hardware, const void *positions, u32 st
 	desc.scissor[1] = dynState_.scissor.y;
 	desc.scissor[2] = dynState_.scissor.width;
 	desc.scissor[3] = dynState_.scissor.height;
-	uint64_t signature = TemporalUpscaler::HashInit();
-	signature = TemporalUpscaler::Hash(signature, dec_->VertexType());
-	signature = TemporalUpscaler::Hash(signature, (u32)key.topology | (hardware ? 0x100 : 0) | (gstate.isModeThrough() ? 0x200 : 0));
-	signature = TemporalUpscaler::Hash(signature, vertexCount);
-	signature = TemporalUpscaler::Hash(signature, indexCount);
-	signature = TemporalUpscaler::Hash(signature, gstate.isTextureMapEnabled() ? gstate.getTextureAddress(0) : 0);
+	uint64_t signature = tu_hash_init();
+	signature = tu_hash(signature, dec_->VertexType());
+	signature = tu_hash(signature, (u32)key.topology | (hardware ? 0x100 : 0) | (gstate.isModeThrough() ? 0x200 : 0));
+	signature = tu_hash(signature, vertexCount);
+	signature = tu_hash(signature, indexCount);
+	signature = tu_hash(signature, gstate.isTextureMapEnabled() ? gstate.getTextureAddress(0) : 0);
 	desc.signature = signature;
-	g_temporalUpscaler.Record(desc);
+	tu_record(&desc);
 }
 
-void DrawEngineVulkan::DrawMotionVectors(Draw::Framebuffer *fbo, const MotionFrame &frame) {
+void DrawEngineVulkan::DrawMotionVectors(Draw::Framebuffer *fbo, const tu_frame_t &frame) {
 	if (!motionPass_ || !fbo) {
 		return;
 	}

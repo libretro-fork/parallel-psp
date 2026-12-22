@@ -30,6 +30,7 @@ INCFLAGS += \
 	-I$(EXTDIR)/glew
 
 SOURCES_C += $(LIBRETRODIR)/ext/glew/glew.c
+SOURCES_C += $(GPUCOMMONDIR)/temporal_upscaler.c
 
 SOURCES_C += \
 	$(EXTDIR)/libkirk/AES.c \
@@ -225,7 +226,6 @@ SOURCES_CXX += \
 	$(GPUCOMMONDIR)/ShaderId.cpp \
 	$(GPUCOMMONDIR)/ShaderCommon.cpp \
 	$(GPUCOMMONDIR)/ShaderUniforms.cpp \
-	$(GPUCOMMONDIR)/TemporalUpscaler.cpp \
 	$(GPUCOMMONDIR)/GPUDebugInterface.cpp \
 	$(GPUCOMMONDIR)/TextureShaderInfo.cpp \
 	$(GPUCOMMONDIR)/TextureShaderCommon.cpp \

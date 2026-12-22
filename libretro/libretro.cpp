@@ -50,7 +50,7 @@
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/TextureScalerCommon.h"
 #include "GPU/Common/PresentationCommon.h"
-#include "GPU/Common/TemporalUpscaler.h"
+#include "GPU/Common/temporal_upscaler.h"
 
 
 #include <libretro.h>
@@ -940,8 +940,8 @@ static void upscaler_poll(CoreParameter &coreParam)
    if (!ctx || !gpu || ctx->GetGPUCore() != GPUCORE_VULKAN)
       return;
 
-   g_temporalUpscaler.FrameShown(60000.0 / 1001.0);
-   const int factor = g_temporalUpscaler.PollFactor(10);
+   tu_frame_shown(60000.0 / 1001.0);
+   const int factor = tu_poll_factor(10);
    if (factor == upscalerFactor)
       return;
    upscalerFactor = factor;
@@ -1443,7 +1443,7 @@ void retro_reset(void) {
 
    ctx->LockGPU();
    PSP_Shutdown(true);
-   g_temporalUpscaler.Reset();
+   tu_reset();
    System_AudioClear();
    g_pendingBoot = false;
    free(unserialize_data);
@@ -1720,7 +1720,7 @@ bool retro_unserialize(const void *data, size_t size) {
       == CChunkFileReader::ERROR_NONE;
    ctx->UnlockGPU();
    // What is drawn next does not follow what was shown last.
-   g_temporalUpscaler.Reset();
+   tu_reset();
 
    if (useEmuThread)
       EmuThreadStart();

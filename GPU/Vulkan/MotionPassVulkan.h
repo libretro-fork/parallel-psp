@@ -1,7 +1,7 @@
 // Copyright (c) 2026- PPSSPP Project. SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-// The temporal upscaler's motion vector pass (GPU/Common/TemporalUpscaler.h) on
+// The temporal upscaler's motion vector pass (GPU/Common/temporal_upscaler.h) on
 // Vulkan: a render pass of its own once the displayed frame is drawn, into the
 // vectors' image, tested against a copy of the depth the frame left. That copy and
 // the vectors are what the frontend's upscaler reads beside the picture.
@@ -10,7 +10,7 @@
 // a size, one set per image the frame is presented in, and follow the same rotation.
 
 #include "Common/GPU/Vulkan/VulkanLoader.h"
-#include "GPU/Common/TemporalUpscaler.h"
+#include "GPU/Common/temporal_upscaler.h"
 
 class VulkanContext;
 class VulkanPushPool;
@@ -31,7 +31,7 @@ public:
 
 	// At display: uploads the frame's geometry and queues the pass after what was drawn
 	// so far. source is the displayed framebuffer.
-	void Queue(VulkanRenderManager *renderManager, VKRFramebuffer *source, const MotionFrame &frame,
+	void Queue(VulkanRenderManager *renderManager, VKRFramebuffer *source, const tu_frame_t &frame,
 		VulkanPushPool *pushVertex, VulkanPushPool *pushIndex);
 
 private:
@@ -49,8 +49,8 @@ private:
 	struct Task {
 		MotionPassVulkan *self;
 		VKRFramebuffer *source;
-		MotionFrame frame;
-		std::vector<MotionDraw> draws;
+		tu_frame_t frame;
+		std::vector<tu_draw_t> draws;
 		ImageSet set;
 		VkBuffer positions, prevPositions, indices;
 		uint32_t positionsOffset, prevPositionsOffset, indicesOffset;
@@ -70,7 +70,7 @@ private:
 	VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
 	VkShaderModule vertexShader_ = VK_NULL_HANDLE;
 	VkShaderModule fragmentShader_ = VK_NULL_HANDLE;
-	VkPipeline pipelines_[2][MOTION_DEPTH_COUNT][MOTION_CULL_COUNT][MOTION_TOPOLOGY_COUNT]{};
+	VkPipeline pipelines_[2][TU_DEPTH_COUNT][TU_CULL_COUNT][TU_TOPOLOGY_COUNT]{};
 	ImageSet sets_[MAX_SETS];
 	uint32_t setCount_ = 0;
 	uint32_t nextSet_ = 0;

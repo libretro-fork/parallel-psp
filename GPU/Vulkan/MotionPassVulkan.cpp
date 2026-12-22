@@ -129,11 +129,11 @@ bool MotionPassVulkan::Init() {
 }
 
 bool MotionPassVulkan::CreatePipelines() {
-	static const VkPrimitiveTopology topologies[MOTION_TOPOLOGY_COUNT] = {
+	static const VkPrimitiveTopology topologies[TU_TOPOLOGY_COUNT] = {
 		VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN,
 	};
-	static const VkCullModeFlags culls[MOTION_CULL_COUNT] = { VK_CULL_MODE_NONE, VK_CULL_MODE_FRONT_BIT, VK_CULL_MODE_BACK_BIT };
-	static const VkCompareOp compares[MOTION_DEPTH_COUNT] = { VK_COMPARE_OP_ALWAYS, VK_COMPARE_OP_LESS_OR_EQUAL, VK_COMPARE_OP_GREATER_OR_EQUAL };
+	static const VkCullModeFlags culls[TU_CULL_COUNT] = { VK_CULL_MODE_NONE, VK_CULL_MODE_FRONT_BIT, VK_CULL_MODE_BACK_BIT };
+	static const VkCompareOp compares[TU_DEPTH_COUNT] = { VK_COMPARE_OP_ALWAYS, VK_COMPARE_OP_LESS_OR_EQUAL, VK_COMPARE_OP_GREATER_OR_EQUAL };
 
 	VkPipelineShaderStageCreateInfo stages[2]{};
 	stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -200,13 +200,13 @@ bool MotionPassVulkan::CreatePipelines() {
 
 	const VkDevice device = vulkan_->GetDevice();
 	for (int clamp = 0; clamp < (clamp_ ? 2 : 1); clamp++) {
-		for (int depth = 0; depth < MOTION_DEPTH_COUNT; depth++) {
-			for (int cull = 0; cull < MOTION_CULL_COUNT; cull++) {
-				for (int topology = 0; topology < MOTION_TOPOLOGY_COUNT; topology++) {
+		for (int depth = 0; depth < TU_DEPTH_COUNT; depth++) {
+			for (int cull = 0; cull < TU_CULL_COUNT; cull++) {
+				for (int topology = 0; topology < TU_TOPOLOGY_COUNT; topology++) {
 					inputAssembly.topology = topologies[topology];
 					raster.cullMode = culls[cull];
 					raster.depthClampEnable = clamp ? VK_TRUE : VK_FALSE;
-					depthStencil.depthTestEnable = depth != MOTION_DEPTH_ALWAYS ? VK_TRUE : VK_FALSE;
+					depthStencil.depthTestEnable = depth != TU_DEPTH_ALWAYS ? VK_TRUE : VK_FALSE;
 					depthStencil.depthCompareOp = compares[depth];
 					if (vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &pipelines_[clamp][depth][cull][topology]) != VK_SUCCESS)
 						return false;
@@ -314,12 +314,12 @@ void MotionPassVulkan::DestroyImages() {
 	width_ = height_ = 0;
 }
 
-void MotionPassVulkan::Queue(VulkanRenderManager *renderManager, VKRFramebuffer *source, const MotionFrame &frame,
+void MotionPassVulkan::Queue(VulkanRenderManager *renderManager, VKRFramebuffer *source, const tu_frame_t &frame,
 		VulkanPushPool *pushVertex, VulkanPushPool *pushIndex) {
 	if (!ready_ || !source || !source->HasDepth() || source->sampleCount != VK_SAMPLE_COUNT_1_BIT || source->numLayers != 1)
 		return;
-	if (source->depth.format != renderPassDepthFormat_ || frame.srcX < 0 || frame.srcY < 0 ||
-		frame.srcX + frame.width > source->width || frame.srcY + frame.height > source->height)
+	if (source->depth.format != renderPassDepthFormat_ || frame.src_x < 0 || frame.src_y < 0 ||
+		frame.src_x + frame.width > source->width || frame.src_y + frame.height > source->height)
 		return;
 	VulkanPresentation *presentation = vulkan_->GetPresentation();
 	uint32_t count = presentation ? presentation->GetImageCount() : (uint32_t)VulkanContext::MAX_INFLIGHT_FRAMES;
@@ -335,21 +335,21 @@ void MotionPassVulkan::Queue(VulkanRenderManager *renderManager, VKRFramebuffer 
 	task.self = this;
 	task.source = source;
 	task.frame = frame;
-	task.draws.assign(frame.draws, frame.draws + frame.numDraws);
+	task.draws.assign(frame.draws, frame.draws + frame.num_draws);
 	task.frame.draws = nullptr;
-	task.frame.positions = task.frame.prevPositions = nullptr;
+	task.frame.positions = task.frame.prev_positions = nullptr;
 	task.frame.indices = nullptr;
 	task.set = sets_[nextSet_];
 	nextSet_ = (nextSet_ + 1) % setCount_;
 	task.positions = task.prevPositions = task.indices = VK_NULL_HANDLE;
 	task.positionsOffset = task.prevPositionsOffset = task.indicesOffset = 0;
-	if (frame.numVertices) {
-		const size_t bytes = (size_t)frame.numVertices * 4 * sizeof(float);
+	if (frame.num_vertices) {
+		const size_t bytes = (size_t)frame.num_vertices * 4 * sizeof(float);
 		memcpy(pushVertex->Allocate(bytes, 4, &task.positions, &task.positionsOffset), frame.positions, bytes);
-		memcpy(pushVertex->Allocate(bytes, 4, &task.prevPositions, &task.prevPositionsOffset), frame.prevPositions, bytes);
+		memcpy(pushVertex->Allocate(bytes, 4, &task.prevPositions, &task.prevPositionsOffset), frame.prev_positions, bytes);
 	}
-	if (frame.numIndices) {
-		const size_t bytes = (size_t)frame.numIndices * sizeof(uint16_t);
+	if (frame.num_indices) {
+		const size_t bytes = (size_t)frame.num_indices * sizeof(uint16_t);
 		memcpy(pushIndex->Allocate(bytes, 4, &task.indices, &task.indicesOffset), frame.indices, bytes);
 	}
 	renderManager->QueueGpuCallback(&MotionPassVulkan::Record, nullptr, &task);
@@ -374,7 +374,7 @@ static void LayoutBarrier(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags
 void MotionPassVulkan::Record(void *context, VkCommandBuffer cmd, FrameData &frameData) {
 	Task &task = *(Task *)context;
 	MotionPassVulkan *self = task.self;
-	const MotionFrame &frame = task.frame;
+	const tu_frame_t &frame = task.frame;
 	const ImageSet &set = task.set;
 	VKRImage &sourceDepth = task.source->depth;
 	const VkImageAspectFlags aspects = DepthAspects(sourceDepth.format);
@@ -388,7 +388,7 @@ void MotionPassVulkan::Record(void *context, VkCommandBuffer cmd, FrameData &fra
 	VkImageCopy copy{};
 	copy.srcSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
 	copy.srcSubresource.layerCount = 1;
-	copy.srcOffset = { frame.srcX, frame.srcY, 0 };
+	copy.srcOffset = { frame.src_x, frame.src_y, 0 };
 	copy.dstSubresource = copy.srcSubresource;
 	copy.extent = { (uint32_t)frame.width, (uint32_t)frame.height, 1 };
 	vkCmdCopyImage(cmd, sourceDepth.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, set.depth, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
@@ -409,7 +409,7 @@ void MotionPassVulkan::Record(void *context, VkCommandBuffer cmd, FrameData &fra
 		if (task.indices)
 			vkCmdBindIndexBuffer(cmd, task.indices, task.indicesOffset, VK_INDEX_TYPE_UINT16);
 		VkPipeline bound = VK_NULL_HANDLE;
-		for (const MotionDraw &draw : task.draws) {
+		for (const tu_draw_t &draw : task.draws) {
 			const VkPipeline pipeline = self->pipelines_[draw.clamp ? 1 : 0][draw.depth][draw.cull][draw.topology];
 			if (pipeline != bound) {
 				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -420,10 +420,10 @@ void MotionPassVulkan::Record(void *context, VkCommandBuffer cmd, FrameData &fra
 			vkCmdSetViewport(cmd, 0, 1, &viewport);
 			vkCmdSetScissor(cmd, 0, 1, &scissor);
 			vkCmdPushConstants(cmd, self->pipelineLayout_, VK_SHADER_STAGE_VERTEX_BIT, 0, 32 * sizeof(float), draw.cur);
-			if (draw.indexCount)
-				vkCmdDrawIndexed(cmd, draw.indexCount, 1, draw.firstIndex, (int32_t)draw.firstVertex, 0);
+			if (draw.index_count)
+				vkCmdDrawIndexed(cmd, draw.index_count, 1, draw.first_index, (int32_t)draw.first_vertex, 0);
 			else
-				vkCmdDraw(cmd, draw.vertexCount, 1, draw.firstVertex, 0);
+				vkCmdDraw(cmd, draw.vertex_count, 1, draw.first_vertex, 0);
 		}
 	}
 	vkCmdEndRenderPass(cmd);
@@ -442,5 +442,5 @@ void MotionPassVulkan::Record(void *context, VkCommandBuffer cmd, FrameData &fra
 	depth.state = (unsigned)VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 	depth.width = (unsigned)frame.width;
 	depth.height = (unsigned)frame.height;
-	g_temporalUpscaler.Submit(motion, depth, frame);
+	tu_submit(&motion, &depth, &frame);
 }

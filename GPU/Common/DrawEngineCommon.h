@@ -33,7 +33,7 @@
 
 class VertexDecoder;
 struct DepthDraw;
-struct MotionFrame;
+struct tu_frame;
 namespace Draw {
 class Framebuffer;
 }
@@ -138,7 +138,7 @@ public:
 	virtual void NotifyConfigChanged();
 
 	// The temporal upscaler's motion vector pass, for the frame displayed from fbo.
-	virtual void DrawMotionVectors(Draw::Framebuffer *fbo, const MotionFrame &frame) {}
+	virtual void DrawMotionVectors(Draw::Framebuffer *fbo, const struct tu_frame &frame) {}
 	// A position to the PSP's screen, the drawing offset taken off, as 16 floats.
 	static void ScreenMatrix(float out[16]);
 

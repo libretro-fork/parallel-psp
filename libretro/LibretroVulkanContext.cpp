@@ -9,7 +9,7 @@
 #include "Core/ConfigValues.h"
 #include "Core/System.h"
 #include "GPU/GPUCommon.h"
-#include "GPU/Common/TemporalUpscaler.h"
+#include "GPU/Common/temporal_upscaler.h"
 #include "Common/Data/Text/Parsers.h"
 
 #include "libretro/LibretroVulkanContext.h"
@@ -197,7 +197,7 @@ void LibretroVulkanContext::ContextReset() {
       !upscaler || upscaler->interface_version != RETRO_HW_RENDER_UPSCALER_INTERFACE_VERSION) {
       upscaler = nullptr;
    }
-   g_temporalUpscaler.SetInterface(upscaler);
+   tu_set_interface(upscaler);
 
    LibretroHWRenderContext::ContextReset();
 }
@@ -209,7 +209,7 @@ void LibretroVulkanContext::ContextDestroy() {
       LibretroHWRenderContext::ContextDestroy();
    }
    // The interface goes with the context.
-   g_temporalUpscaler.SetInterface(nullptr);
+   tu_set_interface(nullptr);
 }
 
 void LibretroVulkanContext::SetOutputSize(int width, int height) {

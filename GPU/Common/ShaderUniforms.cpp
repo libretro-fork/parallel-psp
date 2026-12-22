@@ -11,7 +11,7 @@
 #include "Common/TimeUtil.h"
 #include "GPU/GPUState.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
-#include "GPU/Common/TemporalUpscaler.h"
+#include "GPU/Common/temporal_upscaler.h"
 #include "GPU/Common/GPUStateUtils.h"
 #include "GPU/Common/TransformCommon.h"
 #include "GPU/Math3D.h"
@@ -88,7 +88,7 @@ void BaseUpdateUniforms(UB_VS_FS_Base *ub, uint64_t dirtyUniforms, bool useBuffe
 	if (dirtyUniforms & DIRTY_FRAMEBUFFER_DIM) {
 		// The temporal upscaler's jitter moves where everything lands by less than a pixel.
 		float jitterX, jitterY;
-		g_temporalUpscaler.Jitter(&jitterX, &jitterY);
+		tu_jitter(&jitterX, &jitterY);
 		ub->xywh[0] = (float)gstate_c.curRTOffsetX + jitterX;
 		ub->xywh[1] = (float)gstate_c.curRTOffsetY + jitterY;
 		ub->xywh[2] = (float)(2.0 / gstate_c.curRTWidth);  // intentionally do double precision here.

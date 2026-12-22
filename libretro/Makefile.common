@@ -678,12 +678,14 @@ SOURCES_C += $(LIBRETROCOMMONDIR)/compat/compat_posix_string.c \
 # HAVE_RCHD_LZMA enables the CHD consumer; rlzma needs no separate define.
 COREFLAGS += -DHAVE_THREADS -DHAVE_RZSTD -DHAVE_RFLAC -DHAVE_RCHD_DEFLATE -DHAVE_RCHD_LZMA -DHAVE_RCHD_FLAC -DHAVE_RCHD_ZSTD
 SOURCES_C += $(LIBRETROCOMMONDIR)/encodings/encoding_crc32.c \
+             $(LIBRETROCOMMONDIR)/encodings/encoding_xxh64.c \
              $(LIBRETROCOMMONDIR)/encodings/encoding_deflate.c \
              $(LIBRETROCOMMONDIR)/encodings/encoding_huffman.c \
              $(LIBRETROCOMMONDIR)/encodings/encoding_rzstd.c \
              $(LIBRETROCOMMONDIR)/formats/7z/r7z_lzma.c \
              $(LIBRETROCOMMONDIR)/formats/chd/rchd.c \
              $(LIBRETROCOMMONDIR)/formats/flac/rflac.c \
+             $(LIBRETROCOMMONDIR)/formats/image/image_cms.c \
              $(LIBRETROCOMMONDIR)/formats/png/rpng.c \
              $(LIBRETROCOMMONDIR)/formats/png/rpng_encode.c \
              $(LIBRETROCOMMONDIR)/formats/zip/rzip_archive.c \

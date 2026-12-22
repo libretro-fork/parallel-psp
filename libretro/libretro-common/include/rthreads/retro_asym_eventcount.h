@@ -88,10 +88,19 @@ typedef struct retro_asym_eventcount
     * where the operations punctuate real work. */
    retro_atomic_int_t  epoch;      /* bumped once per notify              */
    retro_atomic_int_t  waiters;    /* threads inside a prepare/commit     */
+   /* 1 from a waiter about to sleep until a notify takes it back: the
+    * one notify that takes it wakes, the ones after it that find the
+    * waiter still registered (still waking, retaking the lock) do not */
+   retro_atomic_int_t  armed;
    int                 asymmetric; /* 1: barrier-backed; 0: seq_cst pair  */
 } retro_asym_eventcount_t;
 
 bool retro_asym_eventcount_init(retro_asym_eventcount_t *ec);
+/* The symmetric protocol whatever the platform offers: for a consumer
+ * that parks often, where the barrier a park pays outweighs what the
+ * producer saves, and for one whose producer is not the thread the
+ * asymmetric cost was taken off. */
+bool retro_asym_eventcount_init_symmetric(retro_asym_eventcount_t *ec);
 void retro_asym_eventcount_free(retro_asym_eventcount_t *ec);
 
 /* Producer side. A release store and a relaxed load when asymmetric.

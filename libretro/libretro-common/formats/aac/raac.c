@@ -29,25 +29,31 @@
  * MDCT filterbank (via an FFT) with KBD/sine windowing and 50 percent
  * overlap-add. Spec-defined constant tables (Huffman codebooks,
  * scalefactor band offsets, TNS band limits) are transcribed from
- * ISO/IEC 14496-3; windows, twiddles and TNS coefficient maps are
- * computed at open from their defining formulas.
+ * ISO/IEC 14496-3. Windows and twiddles are generated offline.
  *
  * What it implements: AAC-LC (audio object type 2) raw access units,
  * channel configurations 1 through 7 and configuration 0 with an
- * embedded PCE (up to eight output channels, interleaved in element
- * transmission order), explicit as well as indexed sampling
+ * ASC or initial ADTS PCE (up to eight output channels, interleaved in element
+ * transmission order or WAVE order), HE-AAC SBR and parametric
+ * stereo, ADTS header parsing, multi-block header CRC verification and
+ * syntax-selective payload CRC computation for protected ADTS decoding,
+ * SBR extension CRC validation,
+ * single-stream LOAS/LATM framing (versions 0/1, up to 64 subframes)
+ * with configuration CRC validation,
+ * explicit as well as indexed sampling
  * frequencies, M/S and intensity stereo, PNS, TNS, coupling channel
  * elements (dependently and independently switched, up to four
  * concurrent tags), in-stream PCE and DSE elements (skipped), and
  * both the s16 and f32 output paths from a shared float synthesis
  * pipeline.
  *
- * What it does not implement: other object types (Main, SSR, LTP,
- * HE-AAC's SBR/PS - configurations other than plain LC are refused
- * at open, as is the 960-sample frame variant), downmixing,
- * ADTS/LATM/LOAS framing (the caller supplies the
- * AudioSpecificConfig and raw access units, as rmp4 does), and
- * encoding. */
+ * What it does not implement: other object types (Main, SSR, LTP -
+ * refused at open) or downmixing. LATM refuses version A, multiple or
+ * asynchronous programs/layers, frameLengthType other than 0, and audio
+ * configuration changes. Raw LATM without LOAS sync framing is not a
+ * standalone input format here.
+ * Standalone ADTS and LOAS playback lives in formats/audio_transfer.c,
+ * alongside MP4/Matroska playback. AAC-LC encoding lives in raac_encode.c. */
 
 #include <stdlib.h>
 #include <string.h>
@@ -55,7 +61,18 @@
 #include <stdint.h>
 
 #include <retro_inline.h>
+#include <stddef.h>
 #include <formats/raac.h>
+
+/* Keep decode and upsampling stack frames separate under sanitizers. */
+#if defined(__clang__) || (defined(__GNUC__) && \
+      (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 3)))
+#define RAAC_NOINLINE __attribute__((noinline))
+#elif defined(_MSC_VER)
+#define RAAC_NOINLINE __declspec(noinline)
+#else
+#define RAAC_NOINLINE
+#endif
 
 /* Four-float vectors for the FFT: SSE2 or NEON where the target has
  * them, chosen at compile time, plain C otherwise or with
@@ -187,6 +204,20 @@ static INLINE raac_v raac_v_set4(float a, float b, float c, float e)
 
 #define RAAC_FRAME     1024
 #define RAAC_MAX_CH    8
+
+/* WAVE speaker positions, in the order WAVEFORMATEXTENSIBLE lists its
+ * channel mask bits */
+#define RAAC_WAVE_FL   0
+#define RAAC_WAVE_FR   1
+#define RAAC_WAVE_FC   2
+#define RAAC_WAVE_LFE  3
+#define RAAC_WAVE_BL   4
+#define RAAC_WAVE_BR   5
+#define RAAC_WAVE_FLC  6
+#define RAAC_WAVE_FRC  7
+#define RAAC_WAVE_BC   8
+#define RAAC_WAVE_SL   9
+#define RAAC_WAVE_SR   10
 #define RAAC_MAX_SFB   51
 #define RAAC_MAX_WIN   8
 #define RAAC_MAX_CCE   4   /* concurrently active coupling tags      */
@@ -202,384 +233,9 @@ static INLINE raac_v raac_v_set4(float a, float b, float c, float e)
 #define RAAC_CB_INTENSITY  15
 #define RAAC_CB_NOISE      13
 
-static const uint16_t raac_hcb1_code[81] = {
-   0x07f8, 0x01f1, 0x07fd, 0x03f5, 0x0068, 0x03f0, 0x07f7, 0x01ec,
-   0x07f5, 0x03f1, 0x0072, 0x03f4, 0x0074, 0x0011, 0x0076, 0x01eb,
-   0x006c, 0x03f6, 0x07fc, 0x01e1, 0x07f1, 0x01f0, 0x0061, 0x01f6,
-   0x07f2, 0x01ea, 0x07fb, 0x01f2, 0x0069, 0x01ed, 0x0077, 0x0017,
-   0x006f, 0x01e6, 0x0064, 0x01e5, 0x0067, 0x0015, 0x0062, 0x0012,
-   0x0000, 0x0014, 0x0065, 0x0016, 0x006d, 0x01e9, 0x0063, 0x01e4,
-   0x006b, 0x0013, 0x0071, 0x01e3, 0x0070, 0x01f3, 0x07fe, 0x01e7,
-   0x07f3, 0x01ef, 0x0060, 0x01ee, 0x07f0, 0x01e2, 0x07fa, 0x03f3,
-   0x006a, 0x01e8, 0x0075, 0x0010, 0x0073, 0x01f4, 0x006e, 0x03f7,
-   0x07f6, 0x01e0, 0x07f9, 0x03f2, 0x0066, 0x01f5, 0x07ff, 0x01f7,
-   0x07f4
-};
-static const uint8_t raac_hcb1_bits[81] = {
-   11, 9, 11, 10, 7, 10, 11, 9, 11, 10, 7, 10, 7, 5, 7, 9,
-   7, 10, 11, 9, 11, 9, 7, 9, 11, 9, 11, 9, 7, 9, 7, 5,
-   7, 9, 7, 9, 7, 5, 7, 5, 1, 5, 7, 5, 7, 9, 7, 9,
-   7, 5, 7, 9, 7, 9, 11, 9, 11, 9, 7, 9, 11, 9, 11, 10,
-   7, 9, 7, 5, 7, 9, 7, 10, 11, 9, 11, 10, 7, 9, 11, 9,
-   11
-};
-static const uint16_t raac_hcb2_code[81] = {
-   0x01f3, 0x006f, 0x01fd, 0x00eb, 0x0023, 0x00ea, 0x01f7, 0x00e8,
-   0x01fa, 0x00f2, 0x002d, 0x0070, 0x0020, 0x0006, 0x002b, 0x006e,
-   0x0028, 0x00e9, 0x01f9, 0x0066, 0x00f8, 0x00e7, 0x001b, 0x00f1,
-   0x01f4, 0x006b, 0x01f5, 0x00ec, 0x002a, 0x006c, 0x002c, 0x000a,
-   0x0027, 0x0067, 0x001a, 0x00f5, 0x0024, 0x0008, 0x001f, 0x0009,
-   0x0000, 0x0007, 0x001d, 0x000b, 0x0030, 0x00ef, 0x001c, 0x0064,
-   0x001e, 0x000c, 0x0029, 0x00f3, 0x002f, 0x00f0, 0x01fc, 0x0071,
-   0x01f2, 0x00f4, 0x0021, 0x00e6, 0x00f7, 0x0068, 0x01f8, 0x00ee,
-   0x0022, 0x0065, 0x0031, 0x0002, 0x0026, 0x00ed, 0x0025, 0x006a,
-   0x01fb, 0x0072, 0x01fe, 0x0069, 0x002e, 0x00f6, 0x01ff, 0x006d,
-   0x01f6
-};
-static const uint8_t raac_hcb2_bits[81] = {
-   9, 7, 9, 8, 6, 8, 9, 8, 9, 8, 6, 7, 6, 5, 6, 7,
-   6, 8, 9, 7, 8, 8, 6, 8, 9, 7, 9, 8, 6, 7, 6, 5,
-   6, 7, 6, 8, 6, 5, 6, 5, 3, 5, 6, 5, 6, 8, 6, 7,
-   6, 5, 6, 8, 6, 8, 9, 7, 9, 8, 6, 8, 8, 7, 9, 8,
-   6, 7, 6, 4, 6, 8, 6, 7, 9, 7, 9, 7, 6, 8, 9, 7,
-   9
-};
-static const uint16_t raac_hcb3_code[81] = {
-   0x0000, 0x0009, 0x00ef, 0x000b, 0x0019, 0x00f0, 0x01eb, 0x01e6,
-   0x03f2, 0x000a, 0x0035, 0x01ef, 0x0034, 0x0037, 0x01e9, 0x01ed,
-   0x01e7, 0x03f3, 0x01ee, 0x03ed, 0x1ffa, 0x01ec, 0x01f2, 0x07f9,
-   0x07f8, 0x03f8, 0x0ff8, 0x0008, 0x0038, 0x03f6, 0x0036, 0x0075,
-   0x03f1, 0x03eb, 0x03ec, 0x0ff4, 0x0018, 0x0076, 0x07f4, 0x0039,
-   0x0074, 0x03ef, 0x01f3, 0x01f4, 0x07f6, 0x01e8, 0x03ea, 0x1ffc,
-   0x00f2, 0x01f1, 0x0ffb, 0x03f5, 0x07f3, 0x0ffc, 0x00ee, 0x03f7,
-   0x7ffe, 0x01f0, 0x07f5, 0x7ffd, 0x1ffb, 0x3ffa, 0xffff, 0x00f1,
-   0x03f0, 0x3ffc, 0x01ea, 0x03ee, 0x3ffb, 0x0ff6, 0x0ffa, 0x7ffc,
-   0x07f2, 0x0ff5, 0xfffe, 0x03f4, 0x07f7, 0x7ffb, 0x0ff7, 0x0ff9,
-   0x7ffa
-};
-static const uint8_t raac_hcb3_bits[81] = {
-   1, 4, 8, 4, 5, 8, 9, 9, 10, 4, 6, 9, 6, 6, 9, 9,
-   9, 10, 9, 10, 13, 9, 9, 11, 11, 10, 12, 4, 6, 10, 6, 7,
-   10, 10, 10, 12, 5, 7, 11, 6, 7, 10, 9, 9, 11, 9, 10, 13,
-   8, 9, 12, 10, 11, 12, 8, 10, 15, 9, 11, 15, 13, 14, 16, 8,
-   10, 14, 9, 10, 14, 12, 12, 15, 11, 12, 16, 10, 11, 15, 12, 12,
-   15
-};
-static const uint16_t raac_hcb4_code[81] = {
-   0x0007, 0x0016, 0x00f6, 0x0018, 0x0008, 0x00ef, 0x01ef, 0x00f3,
-   0x07f8, 0x0019, 0x0017, 0x00ed, 0x0015, 0x0001, 0x00e2, 0x00f0,
-   0x0070, 0x03f0, 0x01ee, 0x00f1, 0x07fa, 0x00ee, 0x00e4, 0x03f2,
-   0x07f6, 0x03ef, 0x07fd, 0x0005, 0x0014, 0x00f2, 0x0009, 0x0004,
-   0x00e5, 0x00f4, 0x00e8, 0x03f4, 0x0006, 0x0002, 0x00e7, 0x0003,
-   0x0000, 0x006b, 0x00e3, 0x0069, 0x01f3, 0x00eb, 0x00e6, 0x03f6,
-   0x006e, 0x006a, 0x01f4, 0x03ec, 0x01f0, 0x03f9, 0x00f5, 0x00ec,
-   0x07fb, 0x00ea, 0x006f, 0x03f7, 0x07f9, 0x03f3, 0x0fff, 0x00e9,
-   0x006d, 0x03f8, 0x006c, 0x0068, 0x01f5, 0x03ee, 0x01f2, 0x07f4,
-   0x07f7, 0x03f1, 0x0ffe, 0x03ed, 0x01f1, 0x07f5, 0x07fe, 0x03f5,
-   0x07fc
-};
-static const uint8_t raac_hcb4_bits[81] = {
-   4, 5, 8, 5, 4, 8, 9, 8, 11, 5, 5, 8, 5, 4, 8, 8,
-   7, 10, 9, 8, 11, 8, 8, 10, 11, 10, 11, 4, 5, 8, 4, 4,
-   8, 8, 8, 10, 4, 4, 8, 4, 4, 7, 8, 7, 9, 8, 8, 10,
-   7, 7, 9, 10, 9, 10, 8, 8, 11, 8, 7, 10, 11, 10, 12, 8,
-   7, 10, 7, 7, 9, 10, 9, 11, 11, 10, 12, 10, 9, 11, 11, 10,
-   11
-};
-static const uint16_t raac_hcb5_code[81] = {
-   0x1fff, 0x0ff7, 0x07f4, 0x07e8, 0x03f1, 0x07ee, 0x07f9, 0x0ff8,
-   0x1ffd, 0x0ffd, 0x07f1, 0x03e8, 0x01e8, 0x00f0, 0x01ec, 0x03ee,
-   0x07f2, 0x0ffa, 0x0ff4, 0x03ef, 0x01f2, 0x00e8, 0x0070, 0x00ec,
-   0x01f0, 0x03ea, 0x07f3, 0x07eb, 0x01eb, 0x00ea, 0x001a, 0x0008,
-   0x0019, 0x00ee, 0x01ef, 0x07ed, 0x03f0, 0x00f2, 0x0073, 0x000b,
-   0x0000, 0x000a, 0x0071, 0x00f3, 0x07e9, 0x07ef, 0x01ee, 0x00ef,
-   0x0018, 0x0009, 0x001b, 0x00eb, 0x01e9, 0x07ec, 0x07f6, 0x03eb,
-   0x01f3, 0x00ed, 0x0072, 0x00e9, 0x01f1, 0x03ed, 0x07f7, 0x0ff6,
-   0x07f0, 0x03e9, 0x01ed, 0x00f1, 0x01ea, 0x03ec, 0x07f8, 0x0ff9,
-   0x1ffc, 0x0ffc, 0x0ff5, 0x07ea, 0x03f3, 0x03f2, 0x07f5, 0x0ffb,
-   0x1ffe
-};
-static const uint8_t raac_hcb5_bits[81] = {
-   13, 12, 11, 11, 10, 11, 11, 12, 13, 12, 11, 10, 9, 8, 9, 10,
-   11, 12, 12, 10, 9, 8, 7, 8, 9, 10, 11, 11, 9, 8, 5, 4,
-   5, 8, 9, 11, 10, 8, 7, 4, 1, 4, 7, 8, 11, 11, 9, 8,
-   5, 4, 5, 8, 9, 11, 11, 10, 9, 8, 7, 8, 9, 10, 11, 12,
-   11, 10, 9, 8, 9, 10, 11, 12, 13, 12, 12, 11, 10, 10, 11, 12,
-   13
-};
-static const uint16_t raac_hcb6_code[81] = {
-   0x07fe, 0x03fd, 0x01f1, 0x01eb, 0x01f4, 0x01ea, 0x01f0, 0x03fc,
-   0x07fd, 0x03f6, 0x01e5, 0x00ea, 0x006c, 0x0071, 0x0068, 0x00f0,
-   0x01e6, 0x03f7, 0x01f3, 0x00ef, 0x0032, 0x0027, 0x0028, 0x0026,
-   0x0031, 0x00eb, 0x01f7, 0x01e8, 0x006f, 0x002e, 0x0008, 0x0004,
-   0x0006, 0x0029, 0x006b, 0x01ee, 0x01ef, 0x0072, 0x002d, 0x0002,
-   0x0000, 0x0003, 0x002f, 0x0073, 0x01fa, 0x01e7, 0x006e, 0x002b,
-   0x0007, 0x0001, 0x0005, 0x002c, 0x006d, 0x01ec, 0x01f9, 0x00ee,
-   0x0030, 0x0024, 0x002a, 0x0025, 0x0033, 0x00ec, 0x01f2, 0x03f8,
-   0x01e4, 0x00ed, 0x006a, 0x0070, 0x0069, 0x0074, 0x00f1, 0x03fa,
-   0x07ff, 0x03f9, 0x01f6, 0x01ed, 0x01f8, 0x01e9, 0x01f5, 0x03fb,
-   0x07fc
-};
-static const uint8_t raac_hcb6_bits[81] = {
-   11, 10, 9, 9, 9, 9, 9, 10, 11, 10, 9, 8, 7, 7, 7, 8,
-   9, 10, 9, 8, 6, 6, 6, 6, 6, 8, 9, 9, 7, 6, 4, 4,
-   4, 6, 7, 9, 9, 7, 6, 4, 4, 4, 6, 7, 9, 9, 7, 6,
-   4, 4, 4, 6, 7, 9, 9, 8, 6, 6, 6, 6, 6, 8, 9, 10,
-   9, 8, 7, 7, 7, 7, 8, 10, 11, 10, 9, 9, 9, 9, 9, 10,
-   11
-};
-static const uint16_t raac_hcb7_code[64] = {
-   0x0000, 0x0005, 0x0037, 0x0074, 0x00f2, 0x01eb, 0x03ed, 0x07f7,
-   0x0004, 0x000c, 0x0035, 0x0071, 0x00ec, 0x00ee, 0x01ee, 0x01f5,
-   0x0036, 0x0034, 0x0072, 0x00ea, 0x00f1, 0x01e9, 0x01f3, 0x03f5,
-   0x0073, 0x0070, 0x00eb, 0x00f0, 0x01f1, 0x01f0, 0x03ec, 0x03fa,
-   0x00f3, 0x00ed, 0x01e8, 0x01ef, 0x03ef, 0x03f1, 0x03f9, 0x07fb,
-   0x01ed, 0x00ef, 0x01ea, 0x01f2, 0x03f3, 0x03f8, 0x07f9, 0x07fc,
-   0x03ee, 0x01ec, 0x01f4, 0x03f4, 0x03f7, 0x07f8, 0x0ffd, 0x0ffe,
-   0x07f6, 0x03f0, 0x03f2, 0x03f6, 0x07fa, 0x07fd, 0x0ffc, 0x0fff
-};
-static const uint8_t raac_hcb7_bits[64] = {
-   1, 3, 6, 7, 8, 9, 10, 11, 3, 4, 6, 7, 8, 8, 9, 9,
-   6, 6, 7, 8, 8, 9, 9, 10, 7, 7, 8, 8, 9, 9, 10, 10,
-   8, 8, 9, 9, 10, 10, 10, 11, 9, 8, 9, 9, 10, 10, 11, 11,
-   10, 9, 9, 10, 10, 11, 12, 12, 11, 10, 10, 10, 11, 11, 12, 12
-};
-static const uint16_t raac_hcb8_code[64] = {
-   0x000e, 0x0005, 0x0010, 0x0030, 0x006f, 0x00f1, 0x01fa, 0x03fe,
-   0x0003, 0x0000, 0x0004, 0x0012, 0x002c, 0x006a, 0x0075, 0x00f8,
-   0x000f, 0x0002, 0x0006, 0x0014, 0x002e, 0x0069, 0x0072, 0x00f5,
-   0x002f, 0x0011, 0x0013, 0x002a, 0x0032, 0x006c, 0x00ec, 0x00fa,
-   0x0071, 0x002b, 0x002d, 0x0031, 0x006d, 0x0070, 0x00f2, 0x01f9,
-   0x00ef, 0x0068, 0x0033, 0x006b, 0x006e, 0x00ee, 0x00f9, 0x03fc,
-   0x01f8, 0x0074, 0x0073, 0x00ed, 0x00f0, 0x00f6, 0x01f6, 0x01fd,
-   0x03fd, 0x00f3, 0x00f4, 0x00f7, 0x01f7, 0x01fb, 0x01fc, 0x03ff
-};
-static const uint8_t raac_hcb8_bits[64] = {
-   5, 4, 5, 6, 7, 8, 9, 10, 4, 3, 4, 5, 6, 7, 7, 8,
-   5, 4, 4, 5, 6, 7, 7, 8, 6, 5, 5, 6, 6, 7, 8, 8,
-   7, 6, 6, 6, 7, 7, 8, 9, 8, 7, 6, 7, 7, 8, 8, 10,
-   9, 7, 7, 8, 8, 8, 9, 9, 10, 8, 8, 8, 9, 9, 9, 10
-};
-static const uint16_t raac_hcb9_code[169] = {
-   0x0000, 0x0005, 0x0037, 0x00e7, 0x01de, 0x03ce, 0x03d9, 0x07c8,
-   0x07cd, 0x0fc8, 0x0fdd, 0x1fe4, 0x1fec, 0x0004, 0x000c, 0x0035,
-   0x0072, 0x00ea, 0x00ed, 0x01e2, 0x03d1, 0x03d3, 0x03e0, 0x07d8,
-   0x0fcf, 0x0fd5, 0x0036, 0x0034, 0x0071, 0x00e8, 0x00ec, 0x01e1,
-   0x03cf, 0x03dd, 0x03db, 0x07d0, 0x0fc7, 0x0fd4, 0x0fe4, 0x00e6,
-   0x0070, 0x00e9, 0x01dd, 0x01e3, 0x03d2, 0x03dc, 0x07cc, 0x07ca,
-   0x07de, 0x0fd8, 0x0fea, 0x1fdb, 0x01df, 0x00eb, 0x01dc, 0x01e6,
-   0x03d5, 0x03de, 0x07cb, 0x07dd, 0x07dc, 0x0fcd, 0x0fe2, 0x0fe7,
-   0x1fe1, 0x03d0, 0x01e0, 0x01e4, 0x03d6, 0x07c5, 0x07d1, 0x07db,
-   0x0fd2, 0x07e0, 0x0fd9, 0x0feb, 0x1fe3, 0x1fe9, 0x07c4, 0x01e5,
-   0x03d7, 0x07c6, 0x07cf, 0x07da, 0x0fcb, 0x0fda, 0x0fe3, 0x0fe9,
-   0x1fe6, 0x1ff3, 0x1ff7, 0x07d3, 0x03d8, 0x03e1, 0x07d4, 0x07d9,
-   0x0fd3, 0x0fde, 0x1fdd, 0x1fd9, 0x1fe2, 0x1fea, 0x1ff1, 0x1ff6,
-   0x07d2, 0x03d4, 0x03da, 0x07c7, 0x07d7, 0x07e2, 0x0fce, 0x0fdb,
-   0x1fd8, 0x1fee, 0x3ff0, 0x1ff4, 0x3ff2, 0x07e1, 0x03df, 0x07c9,
-   0x07d6, 0x0fca, 0x0fd0, 0x0fe5, 0x0fe6, 0x1feb, 0x1fef, 0x3ff3,
-   0x3ff4, 0x3ff5, 0x0fe0, 0x07ce, 0x07d5, 0x0fc6, 0x0fd1, 0x0fe1,
-   0x1fe0, 0x1fe8, 0x1ff0, 0x3ff1, 0x3ff8, 0x3ff6, 0x7ffc, 0x0fe8,
-   0x07df, 0x0fc9, 0x0fd7, 0x0fdc, 0x1fdc, 0x1fdf, 0x1fed, 0x1ff5,
-   0x3ff9, 0x3ffb, 0x7ffd, 0x7ffe, 0x1fe7, 0x0fcc, 0x0fd6, 0x0fdf,
-   0x1fde, 0x1fda, 0x1fe5, 0x1ff2, 0x3ffa, 0x3ff7, 0x3ffc, 0x3ffd,
-   0x7fff
-};
-static const uint8_t raac_hcb9_bits[169] = {
-   1, 3, 6, 8, 9, 10, 10, 11, 11, 12, 12, 13, 13, 3, 4, 6,
-   7, 8, 8, 9, 10, 10, 10, 11, 12, 12, 6, 6, 7, 8, 8, 9,
-   10, 10, 10, 11, 12, 12, 12, 8, 7, 8, 9, 9, 10, 10, 11, 11,
-   11, 12, 12, 13, 9, 8, 9, 9, 10, 10, 11, 11, 11, 12, 12, 12,
-   13, 10, 9, 9, 10, 11, 11, 11, 12, 11, 12, 12, 13, 13, 11, 9,
-   10, 11, 11, 11, 12, 12, 12, 12, 13, 13, 13, 11, 10, 10, 11, 11,
-   12, 12, 13, 13, 13, 13, 13, 13, 11, 10, 10, 11, 11, 11, 12, 12,
-   13, 13, 14, 13, 14, 11, 10, 11, 11, 12, 12, 12, 12, 13, 13, 14,
-   14, 14, 12, 11, 11, 12, 12, 12, 13, 13, 13, 14, 14, 14, 15, 12,
-   11, 12, 12, 12, 13, 13, 13, 13, 14, 14, 15, 15, 13, 12, 12, 12,
-   13, 13, 13, 13, 14, 14, 14, 14, 15
-};
-static const uint16_t raac_hcb10_code[169] = {
-   0x0022, 0x0008, 0x001d, 0x0026, 0x005f, 0x00d3, 0x01cf, 0x03d0,
-   0x03d7, 0x03ed, 0x07f0, 0x07f6, 0x0ffd, 0x0007, 0x0000, 0x0001,
-   0x0009, 0x0020, 0x0054, 0x0060, 0x00d5, 0x00dc, 0x01d4, 0x03cd,
-   0x03de, 0x07e7, 0x001c, 0x0002, 0x0006, 0x000c, 0x001e, 0x0028,
-   0x005b, 0x00cd, 0x00d9, 0x01ce, 0x01dc, 0x03d9, 0x03f1, 0x0025,
-   0x000b, 0x000a, 0x000d, 0x0024, 0x0057, 0x0061, 0x00cc, 0x00dd,
-   0x01cc, 0x01de, 0x03d3, 0x03e7, 0x005d, 0x0021, 0x001f, 0x0023,
-   0x0027, 0x0059, 0x0064, 0x00d8, 0x00df, 0x01d2, 0x01e2, 0x03dd,
-   0x03ee, 0x00d1, 0x0055, 0x0029, 0x0056, 0x0058, 0x0062, 0x00ce,
-   0x00e0, 0x00e2, 0x01da, 0x03d4, 0x03e3, 0x07eb, 0x01c9, 0x005e,
-   0x005a, 0x005c, 0x0063, 0x00ca, 0x00da, 0x01c7, 0x01ca, 0x01e0,
-   0x03db, 0x03e8, 0x07ec, 0x01e3, 0x00d2, 0x00cb, 0x00d0, 0x00d7,
-   0x00db, 0x01c6, 0x01d5, 0x01d8, 0x03ca, 0x03da, 0x07ea, 0x07f1,
-   0x01e1, 0x00d4, 0x00cf, 0x00d6, 0x00de, 0x00e1, 0x01d0, 0x01d6,
-   0x03d1, 0x03d5, 0x03f2, 0x07ee, 0x07fb, 0x03e9, 0x01cd, 0x01c8,
-   0x01cb, 0x01d1, 0x01d7, 0x01df, 0x03cf, 0x03e0, 0x03ef, 0x07e6,
-   0x07f8, 0x0ffa, 0x03eb, 0x01dd, 0x01d3, 0x01d9, 0x01db, 0x03d2,
-   0x03cc, 0x03dc, 0x03ea, 0x07ed, 0x07f3, 0x07f9, 0x0ff9, 0x07f2,
-   0x03ce, 0x01e4, 0x03cb, 0x03d8, 0x03d6, 0x03e2, 0x03e5, 0x07e8,
-   0x07f4, 0x07f5, 0x07f7, 0x0ffb, 0x07fa, 0x03ec, 0x03df, 0x03e1,
-   0x03e4, 0x03e6, 0x03f0, 0x07e9, 0x07ef, 0x0ff8, 0x0ffe, 0x0ffc,
-   0x0fff
-};
-static const uint8_t raac_hcb10_bits[169] = {
-   6, 5, 6, 6, 7, 8, 9, 10, 10, 10, 11, 11, 12, 5, 4, 4,
-   5, 6, 7, 7, 8, 8, 9, 10, 10, 11, 6, 4, 5, 5, 6, 6,
-   7, 8, 8, 9, 9, 10, 10, 6, 5, 5, 5, 6, 7, 7, 8, 8,
-   9, 9, 10, 10, 7, 6, 6, 6, 6, 7, 7, 8, 8, 9, 9, 10,
-   10, 8, 7, 6, 7, 7, 7, 8, 8, 8, 9, 10, 10, 11, 9, 7,
-   7, 7, 7, 8, 8, 9, 9, 9, 10, 10, 11, 9, 8, 8, 8, 8,
-   8, 9, 9, 9, 10, 10, 11, 11, 9, 8, 8, 8, 8, 8, 9, 9,
-   10, 10, 10, 11, 11, 10, 9, 9, 9, 9, 9, 9, 10, 10, 10, 11,
-   11, 12, 10, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 12, 11,
-   10, 9, 10, 10, 10, 10, 10, 11, 11, 11, 11, 12, 11, 10, 10, 10,
-   10, 10, 10, 11, 11, 12, 12, 12, 12
-};
-static const uint16_t raac_hcb11_code[289] = {
-   0x0000, 0x0006, 0x0019, 0x003d, 0x009c, 0x00c6, 0x01a7, 0x0390,
-   0x03c2, 0x03df, 0x07e6, 0x07f3, 0x0ffb, 0x07ec, 0x0ffa, 0x0ffe,
-   0x038e, 0x0005, 0x0001, 0x0008, 0x0014, 0x0037, 0x0042, 0x0092,
-   0x00af, 0x0191, 0x01a5, 0x01b5, 0x039e, 0x03c0, 0x03a2, 0x03cd,
-   0x07d6, 0x00ae, 0x0017, 0x0007, 0x0009, 0x0018, 0x0039, 0x0040,
-   0x008e, 0x00a3, 0x00b8, 0x0199, 0x01ac, 0x01c1, 0x03b1, 0x0396,
-   0x03be, 0x03ca, 0x009d, 0x003c, 0x0015, 0x0016, 0x001a, 0x003b,
-   0x0044, 0x0091, 0x00a5, 0x00be, 0x0196, 0x01ae, 0x01b9, 0x03a1,
-   0x0391, 0x03a5, 0x03d5, 0x0094, 0x009a, 0x0036, 0x0038, 0x003a,
-   0x0041, 0x008c, 0x009b, 0x00b0, 0x00c3, 0x019e, 0x01ab, 0x01bc,
-   0x039f, 0x038f, 0x03a9, 0x03cf, 0x0093, 0x00bf, 0x003e, 0x003f,
-   0x0043, 0x0045, 0x009e, 0x00a7, 0x00b9, 0x0194, 0x01a2, 0x01ba,
-   0x01c3, 0x03a6, 0x03a7, 0x03bb, 0x03d4, 0x009f, 0x01a0, 0x008f,
-   0x008d, 0x0090, 0x0098, 0x00a6, 0x00b6, 0x00c4, 0x019f, 0x01af,
-   0x01bf, 0x0399, 0x03bf, 0x03b4, 0x03c9, 0x03e7, 0x00a8, 0x01b6,
-   0x00ab, 0x00a4, 0x00aa, 0x00b2, 0x00c2, 0x00c5, 0x0198, 0x01a4,
-   0x01b8, 0x038c, 0x03a4, 0x03c4, 0x03c6, 0x03dd, 0x03e8, 0x00ad,
-   0x03af, 0x0192, 0x00bd, 0x00bc, 0x018e, 0x0197, 0x019a, 0x01a3,
-   0x01b1, 0x038d, 0x0398, 0x03b7, 0x03d3, 0x03d1, 0x03db, 0x07dd,
-   0x00b4, 0x03de, 0x01a9, 0x019b, 0x019c, 0x01a1, 0x01aa, 0x01ad,
-   0x01b3, 0x038b, 0x03b2, 0x03b8, 0x03ce, 0x03e1, 0x03e0, 0x07d2,
-   0x07e5, 0x00b7, 0x07e3, 0x01bb, 0x01a8, 0x01a6, 0x01b0, 0x01b2,
-   0x01b7, 0x039b, 0x039a, 0x03ba, 0x03b5, 0x03d6, 0x07d7, 0x03e4,
-   0x07d8, 0x07ea, 0x00ba, 0x07e8, 0x03a0, 0x01bd, 0x01b4, 0x038a,
-   0x01c4, 0x0392, 0x03aa, 0x03b0, 0x03bc, 0x03d7, 0x07d4, 0x07dc,
-   0x07db, 0x07d5, 0x07f0, 0x00c1, 0x07fb, 0x03c8, 0x03a3, 0x0395,
-   0x039d, 0x03ac, 0x03ae, 0x03c5, 0x03d8, 0x03e2, 0x03e6, 0x07e4,
-   0x07e7, 0x07e0, 0x07e9, 0x07f7, 0x0190, 0x07f2, 0x0393, 0x01be,
-   0x01c0, 0x0394, 0x0397, 0x03ad, 0x03c3, 0x03c1, 0x03d2, 0x07da,
-   0x07d9, 0x07df, 0x07eb, 0x07f4, 0x07fa, 0x0195, 0x07f8, 0x03bd,
-   0x039c, 0x03ab, 0x03a8, 0x03b3, 0x03b9, 0x03d0, 0x03e3, 0x03e5,
-   0x07e2, 0x07de, 0x07ed, 0x07f1, 0x07f9, 0x07fc, 0x0193, 0x0ffd,
-   0x03dc, 0x03b6, 0x03c7, 0x03cc, 0x03cb, 0x03d9, 0x03da, 0x07d3,
-   0x07e1, 0x07ee, 0x07ef, 0x07f5, 0x07f6, 0x0ffc, 0x0fff, 0x019d,
-   0x01c2, 0x00b5, 0x00a1, 0x0096, 0x0097, 0x0095, 0x0099, 0x00a0,
-   0x00a2, 0x00ac, 0x00a9, 0x00b1, 0x00b3, 0x00bb, 0x00c0, 0x018f,
-   0x0004
-};
-static const uint8_t raac_hcb11_bits[289] = {
-   4, 5, 6, 7, 8, 8, 9, 10, 10, 10, 11, 11, 12, 11, 12, 12,
-   10, 5, 4, 5, 6, 7, 7, 8, 8, 9, 9, 9, 10, 10, 10, 10,
-   11, 8, 6, 5, 5, 6, 7, 7, 8, 8, 8, 9, 9, 9, 10, 10,
-   10, 10, 8, 7, 6, 6, 6, 7, 7, 8, 8, 8, 9, 9, 9, 10,
-   10, 10, 10, 8, 8, 7, 7, 7, 7, 8, 8, 8, 8, 9, 9, 9,
-   10, 10, 10, 10, 8, 8, 7, 7, 7, 7, 8, 8, 8, 9, 9, 9,
-   9, 10, 10, 10, 10, 8, 9, 8, 8, 8, 8, 8, 8, 8, 9, 9,
-   9, 10, 10, 10, 10, 10, 8, 9, 8, 8, 8, 8, 8, 8, 9, 9,
-   9, 10, 10, 10, 10, 10, 10, 8, 10, 9, 8, 8, 9, 9, 9, 9,
-   9, 10, 10, 10, 10, 10, 10, 11, 8, 10, 9, 9, 9, 9, 9, 9,
-   9, 10, 10, 10, 10, 10, 10, 11, 11, 8, 11, 9, 9, 9, 9, 9,
-   9, 10, 10, 10, 10, 10, 11, 10, 11, 11, 8, 11, 10, 9, 9, 10,
-   9, 10, 10, 10, 10, 10, 11, 11, 11, 11, 11, 8, 11, 10, 10, 10,
-   10, 10, 10, 10, 10, 10, 10, 11, 11, 11, 11, 11, 9, 11, 10, 9,
-   9, 10, 10, 10, 10, 10, 10, 11, 11, 11, 11, 11, 11, 9, 11, 10,
-   10, 10, 10, 10, 10, 10, 10, 10, 11, 11, 11, 11, 11, 11, 9, 12,
-   10, 10, 10, 10, 10, 10, 10, 11, 11, 11, 11, 11, 11, 12, 12, 9,
-   9, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 9,
-   5
-};
-static const uint16_t raac_hcb_size[11] = {81,81,81,81,81,81,64,64,169,169,289};
-static const uint16_t *const raac_hcb_code[11] = {
-   raac_hcb1_code, raac_hcb2_code, raac_hcb3_code, raac_hcb4_code, raac_hcb5_code, raac_hcb6_code, raac_hcb7_code, raac_hcb8_code, raac_hcb9_code, raac_hcb10_code, raac_hcb11_code
-};
-static const uint8_t *const raac_hcb_bits[11] = {
-   raac_hcb1_bits, raac_hcb2_bits, raac_hcb3_bits, raac_hcb4_bits, raac_hcb5_bits, raac_hcb6_bits, raac_hcb7_bits, raac_hcb8_bits, raac_hcb9_bits, raac_hcb10_bits, raac_hcb11_bits
-};
-static const uint32_t raac_sf_code[121] = {
-   0x3ffe8, 0x3ffe6, 0x3ffe7, 0x3ffe5, 0x7fff5, 0x7fff1, 0x7ffed, 0x7fff6,
-   0x7ffee, 0x7ffef, 0x7fff0, 0x7fffc, 0x7fffd, 0x7ffff, 0x7fffe, 0x7fff7,
-   0x7fff8, 0x7fffb, 0x7fff9, 0x3ffe4, 0x7fffa, 0x3ffe3, 0x1ffef, 0x1fff0,
-   0x0fff5, 0x1ffee, 0x0fff2, 0x0fff3, 0x0fff4, 0x0fff1, 0x07ff6, 0x07ff7,
-   0x03ff9, 0x03ff5, 0x03ff7, 0x03ff3, 0x03ff6, 0x03ff2, 0x01ff7, 0x01ff5,
-   0x00ff9, 0x00ff7, 0x00ff6, 0x007f9, 0x00ff4, 0x007f8, 0x003f9, 0x003f7,
-   0x003f5, 0x001f8, 0x001f7, 0x000fa, 0x000f8, 0x000f6, 0x00079, 0x0003a,
-   0x00038, 0x0001a, 0x0000b, 0x00004, 0x00000, 0x0000a, 0x0000c, 0x0001b,
-   0x00039, 0x0003b, 0x00078, 0x0007a, 0x000f7, 0x000f9, 0x001f6, 0x001f9,
-   0x003f4, 0x003f6, 0x003f8, 0x007f5, 0x007f4, 0x007f6, 0x007f7, 0x00ff5,
-   0x00ff8, 0x01ff4, 0x01ff6, 0x01ff8, 0x03ff8, 0x03ff4, 0x0fff0, 0x07ff4,
-   0x0fff6, 0x07ff5, 0x3ffe2, 0x7ffd9, 0x7ffda, 0x7ffdb, 0x7ffdc, 0x7ffdd,
-   0x7ffde, 0x7ffd8, 0x7ffd2, 0x7ffd3, 0x7ffd4, 0x7ffd5, 0x7ffd6, 0x7fff2,
-   0x7ffdf, 0x7ffe7, 0x7ffe8, 0x7ffe9, 0x7ffea, 0x7ffeb, 0x7ffe6, 0x7ffe0,
-   0x7ffe1, 0x7ffe2, 0x7ffe3, 0x7ffe4, 0x7ffe5, 0x7ffd7, 0x7ffec, 0x7fff4,
-   0x7fff3
-};
-static const uint8_t raac_sf_bits[121] = {
-   18, 18, 18, 18, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19,
-   19, 19, 19, 18, 19, 18, 17, 17, 16, 17, 16, 16, 16, 16, 15, 15,
-   14, 14, 14, 14, 14, 14, 13, 13, 12, 12, 12, 11, 12, 11, 10, 10,
-   10, 9, 9, 8, 8, 8, 7, 6, 6, 5, 4, 3, 1, 4, 4, 5,
-   6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 10, 11, 11, 11, 11, 12,
-   12, 13, 13, 13, 14, 14, 16, 15, 16, 15, 18, 19, 19, 19, 19, 19,
-   19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19,
-   19, 19, 19, 19, 19, 19, 19, 19, 19
-};
-static const uint16_t raac_swb_offset_1024_16[44] = {
-   0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88,
-   100, 112, 124, 136, 148, 160, 172, 184, 196, 212, 228, 244,
-   260, 280, 300, 320, 344, 368, 396, 424, 456, 492, 532, 572,
-   616, 664, 716, 772, 832, 896, 960, 1024
-};
-static const uint16_t raac_swb_offset_1024_24[48] = {
-   0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44,
-   52, 60, 68, 76, 84, 92, 100, 108, 116, 124, 136, 148,
-   160, 172, 188, 204, 220, 240, 260, 284, 308, 336, 364, 396,
-   432, 468, 508, 552, 600, 652, 704, 768, 832, 896, 960, 1024
-};
-static const uint16_t raac_swb_offset_1024_32[52] = {
-   0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 48,
-   56, 64, 72, 80, 88, 96, 108, 120, 132, 144, 160, 176,
-   196, 216, 240, 264, 292, 320, 352, 384, 416, 448, 480, 512,
-   544, 576, 608, 640, 672, 704, 736, 768, 800, 832, 864, 896,
-   928, 960, 992, 1024
-};
-static const uint16_t raac_swb_offset_1024_48[50] = {
-   0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 48,
-   56, 64, 72, 80, 88, 96, 108, 120, 132, 144, 160, 176,
-   196, 216, 240, 264, 292, 320, 352, 384, 416, 448, 480, 512,
-   544, 576, 608, 640, 672, 704, 736, 768, 800, 832, 864, 896,
-   928, 1024
-};
-static const uint16_t raac_swb_offset_1024_64[48] = {
-   0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44,
-   48, 52, 56, 64, 72, 80, 88, 100, 112, 124, 140, 156,
-   172, 192, 216, 240, 268, 304, 344, 384, 424, 464, 504, 544,
-   584, 624, 664, 704, 744, 784, 824, 864, 904, 944, 984, 1024
-};
-static const uint16_t raac_swb_offset_1024_8[41] = {
-   0, 12, 24, 36, 48, 60, 72, 84, 96, 108, 120, 132,
-   144, 156, 172, 188, 204, 220, 236, 252, 268, 288, 308, 328,
-   348, 372, 396, 420, 448, 476, 508, 544, 580, 620, 664, 712,
-   764, 820, 880, 944, 1024
-};
-static const uint16_t raac_swb_offset_1024_96[42] = {
-   0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44,
-   48, 52, 56, 64, 72, 80, 88, 96, 108, 120, 132, 144,
-   156, 172, 188, 212, 240, 276, 320, 384, 448, 512, 576, 640,
-   704, 768, 832, 896, 960, 1024
-};
-static const uint16_t *const raac_swb_offset_1024[13] = {
-   raac_swb_offset_1024_96, raac_swb_offset_1024_96, raac_swb_offset_1024_64,
-   raac_swb_offset_1024_48, raac_swb_offset_1024_48, raac_swb_offset_1024_32,
-   raac_swb_offset_1024_24, raac_swb_offset_1024_24, raac_swb_offset_1024_16,
-   raac_swb_offset_1024_16, raac_swb_offset_1024_16, raac_swb_offset_1024_8,
-   raac_swb_offset_1024_8
-};
+#include "raac_tables.h"
+#include "raac_iq43.h"
+
 static const uint16_t raac_swb_offset_128_16[16] = {
    0, 4, 8, 12, 16, 20, 24, 28, 32, 40, 48, 60,
    72, 88, 108, 128
@@ -679,9 +335,6 @@ static const uint16_t *const raac_swb_offset_128[13] = {
    raac_swb_offset_128_16, raac_swb_offset_128_16, raac_swb_offset_128_8,
    raac_swb_offset_128_8
 };
-static const uint8_t raac_num_swb_1024[13] = {
-   41, 41, 47, 49, 49, 51, 47, 47, 43, 43, 43, 40, 40
-};
 static const uint8_t raac_num_swb_128[13] = {
    12, 12, 12, 14, 14, 14, 15, 15, 15, 15, 15, 15, 15
 };
@@ -695,10 +348,6 @@ static const uint8_t raac_tns_max_bands_128[13] = {
    9, 9, 10, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14
 };
 
-static const unsigned raac_sample_rates[13] = {
-   96000, 88200, 64000, 48000, 44100, 32000,
-   24000, 22050, 16000, 12000, 11025, 8000, 7350
-};
 
 /* ===== bit reader (MSB first) ===== */
 
@@ -706,7 +355,9 @@ typedef struct
 {
    const uint8_t *buf;
    size_t         size;
-   size_t         pos;      /* bit position    */
+   size_t         pos;      /* relative bit position */
+   size_t         offset;   /* physical starting bit in borrowed buf */
+   size_t         bits;     /* exact logical length */
    int            err;      /* ran off the end */
 } raac_bits;
 
@@ -715,14 +366,17 @@ static void raac_bits_init(raac_bits *b, const uint8_t *buf, size_t size)
    b->buf  = buf;
    b->size = size;
    b->pos  = 0;
+   b->offset = 0;
+   b->bits = size * 8;
    b->err  = 0;
 }
 
 /* Up to 32 bits from the read position, MSB first, zeroes past the end */
 static INLINE uint32_t raac_peek32(const raac_bits *b)
 {
-   size_t   byte = b->pos >> 3;
-   unsigned sh   = (unsigned)(b->pos & 7);
+   size_t   at = b->offset + b->pos;
+   size_t   byte = at >> 3;
+   unsigned sh   = (unsigned)(at & 7);
    if (byte + 8 <= b->size)
    {
       /* eight bytes big-endian: compilers make it one load and a swap */
@@ -747,7 +401,8 @@ static INLINE uint32_t raac_peek32(const raac_bits *b)
  * of them are from the stream while it lasts */
 static INLINE uint64_t raac_peek64(const raac_bits *b, size_t pos)
 {
-   size_t   byte = pos >> 3;
+   size_t   at = b->offset + pos;
+   size_t   byte = at >> 3;
    uint64_t v;
    if (byte + 8 <= b->size)
    {
@@ -764,7 +419,7 @@ static INLINE uint64_t raac_peek64(const raac_bits *b, size_t pos)
       for (k = 0; k < 8; k++)
          v = (v << 8) | (byte + k < b->size ? b->buf[byte + k] : 0u);
    }
-   return v << (pos & 7);
+   return v << (at & 7);
 }
 
 static INLINE uint32_t raac_getbits(raac_bits *b, int n)
@@ -772,10 +427,10 @@ static INLINE uint32_t raac_getbits(raac_bits *b, int n)
    uint32_t v;
    if (n <= 0)
       return 0;
-   if (b->pos + (size_t)n > b->size * 8)
+   if (b->pos + (size_t)n > b->bits)
    {
       /* as far as the data goes, then the error */
-      b->pos = b->size * 8;
+      b->pos = b->bits;
       b->err = 1;
       return 0;
    }
@@ -791,132 +446,19 @@ static INLINE uint32_t raac_getbits(raac_bits *b, int n)
  * prefixes that start longer codes, a subtable indexed by the bits
  * after them. Entries: a symbol as (symbol << 8) | length; a subtable
  * as RAAC_HUFF_SUB | (offset << 5) | bits; 0 for a code that does not
- * exist. Built once at open. */
+ * exist. Book zero holds scalefactors. */
+#include "raac_huff.h"
 
-#define RAAC_HUFF_ROOT     9
-#define RAAC_HUFF_SUB      0x80000000u
-#define RAAC_HUFF_SPEC_CAP ((1 << RAAC_HUFF_ROOT) + 256)
-#define RAAC_HUFF_SF_CAP   ((1 << RAAC_HUFF_ROOT) + 1088)
-
-typedef struct
-{
-   uint32_t *lut;
-} raac_huff;
-
-/* What a spectral codebook's symbol stands for, unpacked at build time
- * so the decode loop reads it straight from the table: quadruple books
- * (1..4) four 4-bit two's complement values from bit 12 down and the
- * count of nonzero ones at bit 16; pair books (5..11) two 6-bit values
- * at bits 6 and 0 and the count at bit 12. cb 0 (scalefactors) keeps
- * the symbol. */
-static uint32_t raac_huff_payload(int cb, int i)
-{
-   int      q[4], j, n, nz = 0;
-   uint32_t p = 0;
-   if (cb == 0)
-      return (uint32_t)i;
-   if (cb <= 4)
-   {
-      int off = cb <= 2 ? 1 : 0;
-      q[0] = i / 27 % 3 - off;
-      q[1] = i / 9  % 3 - off;
-      q[2] = i / 3  % 3 - off;
-      q[3] = i      % 3 - off;
-      n    = 4;
-   }
-   else if (cb <= 6)
-   {
-      q[0] = i / 9 - 4;
-      q[1] = i % 9 - 4;
-      n    = 2;
-   }
-   else
-   {
-      int lav = (cb <= 8) ? 8 : (cb <= 10 ? 13 : 17);
-      q[0] = i / lav;
-      q[1] = i % lav;
-      n    = 2;
-   }
-   for (j = 0; j < n; j++)
-      if (q[j])
-         nz++;
-   if (n == 4)
-   {
-      for (j = 0; j < 4; j++)
-         p |= ((uint32_t)q[j] & 15u) << (12 - 4 * j);
-      return p | ((uint32_t)nz << 16);
-   }
-   return (((uint32_t)q[0] & 63u) << 6) | ((uint32_t)q[1] & 63u)
-      | ((uint32_t)nz << 12);
-}
-
-/* code[] as 16- or 32-bit codes, one of the two given; cb as for
- * raac_huff_payload */
-static int raac_huff_build(raac_huff *h, uint32_t *lut, size_t cap,
-      const uint16_t *code16, const uint32_t *code32,
-      const uint8_t *bits, int n, int cb)
-{
-   size_t   used = (size_t)1 << RAAC_HUFF_ROOT;
-   uint8_t  sub[1 << RAAC_HUFF_ROOT];
-   int      i;
-   h->lut = lut;
-   memset(lut, 0, cap * sizeof(*lut));
-   memset(sub, 0, sizeof(sub));
-   /* the subtable each long-code prefix needs: its longest code */
-   for (i = 0; i < n; i++)
-      if (bits[i] > RAAC_HUFF_ROOT)
-      {
-         uint32_t c   = code16 ? code16[i] : code32[i];
-         unsigned pre = (unsigned)(c >> (bits[i] - RAAC_HUFF_ROOT));
-         unsigned sb  = bits[i] - RAAC_HUFF_ROOT;
-         if (sb > sub[pre])
-            sub[pre] = sb;
-      }
-   for (i = 0; i < (1 << RAAC_HUFF_ROOT); i++)
-      if (sub[i])
-      {
-         if (used + ((size_t)1 << sub[i]) > cap)
-            return -1;
-         lut[i] = RAAC_HUFF_SUB | ((uint32_t)used << 5) | sub[i];
-         used  += (size_t)1 << sub[i];
-      }
-   for (i = 0; i < n; i++)
-   {
-      uint32_t c = code16 ? code16[i] : code32[i];
-      uint32_t e = (raac_huff_payload(cb, i) << 8) | bits[i];
-      uint32_t k, fill;
-      if (bits[i] <= RAAC_HUFF_ROOT)
-      {
-         uint32_t pre = c << (RAAC_HUFF_ROOT - bits[i]);
-         fill = 1u << (RAAC_HUFF_ROOT - bits[i]);
-         for (k = 0; k < fill; k++)
-            lut[pre + k] = e;
-      }
-      else
-      {
-         uint32_t root = lut[c >> (bits[i] - RAAC_HUFF_ROOT)];
-         uint32_t sb   = root & 31;
-         uint32_t off  = (root >> 5) & 0x3FFFFFF;
-         uint32_t rest = bits[i] - RAAC_HUFF_ROOT;
-         uint32_t low  = c & ((1u << rest) - 1);
-         fill = 1u << (sb - rest);
-         for (k = 0; k < fill; k++)
-            lut[off + (low << (sb - rest)) + k] = e;
-      }
-   }
-   return 0;
-}
-
-static INLINE int raac_huff_decode(raac_bits *b, const raac_huff *h)
+static INLINE int raac_huff_decode_sf(raac_bits *b)
 {
    uint32_t peek = raac_peek32(b);
-   uint32_t e    = h->lut[peek >> (32 - RAAC_HUFF_ROOT)];
+   uint32_t e    = raac_book0[peek >> (32 - RAAC_HUFF_ROOT)];
    uint32_t len;
    if (e & RAAC_HUFF_SUB)
-      e = h->lut[((e >> 5) & 0x3FFFFFF)
+      e = raac_book0[((e >> 5) & 0x3FFFFFF)
          + ((peek << RAAC_HUFF_ROOT) >> (32 - (e & 31)))];
    len = e & 0xFF;
-   if (!len || b->pos + len > b->size * 8)
+   if (!len || b->pos + len > b->bits)
    {
       b->err = 1;
       return -1;
@@ -925,13 +467,11 @@ static INLINE int raac_huff_decode(raac_bits *b, const raac_huff *h)
    return (int)(e >> 8);
 }
 
-#define raac_huff_decode_sf(b, h) raac_huff_decode((b), (h))
-
 /* The entry for the code at the top of the 64-bit cc */
 #define RAAC_HUFF_LOOKUP(e, h, cc) do { \
-   (e) = (h)->lut[(cc) >> (64 - RAAC_HUFF_ROOT)]; \
+   (e) = (h)[(cc) >> (64 - RAAC_HUFF_ROOT)]; \
    if ((e) & RAAC_HUFF_SUB) \
-      (e) = (h)->lut[(((e) >> 5) & 0x3FFFFFF) \
+      (e) = (h)[(((e) >> 5) & 0x3FFFFFF) \
          + (uint32_t)(((cc) << RAAC_HUFF_ROOT) >> (64 - ((e) & 31)))]; \
 } while (0)
 
@@ -1701,22 +1241,31 @@ typedef struct
    float x[320 + 32 * (RAAC_QMF_RING - 1)];
    float v[1280 + 128 * (RAAC_QMF_RING - 1)];
    int   xring, vring;        /* slots since the last move           */
-   float W[2][32][32][2];     /* analysis output, previous and
-                               * current frame (slot, band, re/im) */
-   float Y[2][38][64][2];     /* adjusted high band, previous and
-                               * current frame                      */
-   float g_temp[42][48];      /* gain and noise-level histories for
-                               * the four-slot smoothing filter     */
-   float q_temp[42][48];
+   float history[8][32][2];  /* final eight analysis slots (band, re/im) */
+   float Y[38][64][2];        /* adjusted high band, including six tail slots */
+   /* Four smoothing taps following any trailing border at 32..38. */
+   float g_temp[10][48];
+   float q_temp[10][48];
    float out[2 * RAAC_FRAME];
 } raac_qmf_ch;
+
+#define RAAC_PS_MAX_SSB   91
+typedef float raac_ps_hybrid[RAAC_PS_MAX_SSB][32][2];
 
 /* frame-local SBR scratch shared across channels (one channel is
  * processed at a time), allocated with the QMF state */
 typedef struct
 {
-   float X_low[32][40][2];    /* 8 history + 32 current slots */
-   float X_high[64][40][2];
+   /* PS starts only after both bands have been assembled into X. */
+   union
+   {
+      struct
+      {
+         float X_low[32][40][2];    /* 8 history + 32 current slots */
+         float X_high[64][40][2];
+      } bands;
+      raac_ps_hybrid right;
+   } work;
    float alpha0[32][2];
    float alpha1[32][2];
    float envf[2][6][48];      /* dequantised envelope and noise     */
@@ -1774,125 +1323,91 @@ typedef struct
    raac_sbr_ch d[2];
 } raac_sbr;
 
+typedef struct
+{
+   unsigned aot, sfi, chcfg, freq, channels, frame_960;
+   unsigned sbr_explicit, ext_freq;
+   uint8_t pos[RAAC_MAX_CH], ids[RAAC_MAX_CH];
+} raac_config;
+
+#include "raac_transform.h"
+
+/* The falling window halves mirror the stored rising halves. */
+typedef struct
+{
+   const float *kbd_long, *kbd_short, *sine_long, *sine_short;
+   const float *long_re, *long_im, *short_re, *short_im;
+} raac_transform;
+
+static const raac_transform raac_transform_1024 = {
+   raac_kbd1024, raac_kbd128, raac_sine1024, raac_sine128,
+   raac_tw_re1024, raac_tw_im1024, raac_tw_re128, raac_tw_im128
+};
+static const raac_transform raac_transform_960 = {
+   raac_kbd960, raac_kbd120, raac_sine960, raac_sine120,
+   raac_tw_re960, raac_tw_im960, raac_tw_re120, raac_tw_im120
+};
+
 struct raac
 {
+   raac_config config;
+   unsigned latm_ready, latm_subframes;
+   uint32_t latm_other_bits;
+
    unsigned sample_rate;
    unsigned channels;
    int      sfi;                  /* sampling frequency index            */
    size_t   used;                 /* bytes the last unit took            */
-   raac_ch  ch[RAAC_MAX_CH];
-   raac_cce cce[RAAC_MAX_CCE];
-   raac_sbr sbr[RAAC_MAX_SBR];
-   raac_huff     spec[11];
-   raac_huff     sfh;
-   uint32_t      huff_lut[11 * RAAC_HUFF_SPEC_CAP + RAAC_HUFF_SF_CAP];
-   float         iq43[8192];                   /* |q|^(4/3)              */
-   float         iq43s[33];                    /* the same, signed, for
-                                                * q in -16..16          */
+   raac_ch *ch;                  /* core channels following the decoder */
+   /* Allocate each bank on first use and reuse it across resets. */
+   raac_cce *cce;
+   raac_sbr *sbr;
    float         sf_gain[256];                 /* 2^((sf - 100) / 4)     */
-   /* windows */
-   float    kbd_long[2048];
-   float    kbd_short[256];
-   float    sine_long[2048];
-   float    sine_short[256];
-   /* FFT twiddles for the two IMDCT sizes (N/4-point complex FFT) */
-   float    tw512_re[1024], tw512_im[1024];    /* pre+post twiddles 2048 */
-   float    tw64_re[128],  tw64_im[128];       /* pre+post twiddles 256  */
-   float    fft_re[512], fft_im[512];          /* scratch                */
-   float    fft2_re[512], fft2_im[512];        /* FFT output             */
-   uint16_t fft_rev[512];                      /* 9-bit reversal         */
-   float    fft_twr[512], fft_twi[512];        /* per-pass twiddle runs  */
+   const raac_transform *transform;
+   float    fft_input[RAAC_FRAME];            /* real then imaginary, reused for scatter */
    unsigned frame_len;                          /* 1024, or 960 when the
                                                 * short frame length is
                                                 * signalled at open     */
-   float    mr_re[1280], mr_im[1280];          /* mixed-radix FFT output
-                                                * and recursion scratch  */
-   float    w480_re[480], w480_im[480];        /* roots of unity for the
-                                                * 960-mode transforms    */
-   float    w60_re[60], w60_im[60];
-   float    tw32_re[64], tw32_im[64];        /* SBR QMF transforms   */
    int      sbr_mode;         /* doubled output rate active (fixed at
                                * open: explicit SBR signaling, or the
                                * implicit 16-24 kHz window) */
    unsigned out_rate;         /* rate reported to the caller */
    raac_qmf_ch *qmf;          /* one per output channel when sbr_mode */
    raac_sbr_scratch *sbx;     /* shared HF scratch, same lifetime    */
+   unsigned out_channels;     /* channels, or 2 for mono SBR, which
+                               * may carry parametric stereo        */
+   struct raac_ps_state   *ps;      /* PS state and tables,  */
+   struct raac_ps_tables  *pst;     /* allocated for mono SBR only    */
+   uint8_t  out_map[RAAC_MAX_CH];    /* output channel -> element
+                                      * channel, by the chosen order */
+   uint8_t  wave_map[RAAC_MAX_CH];   /* that map for WAVE order      */
+   int      has_wave_map;            /* the layout has a WAVE order  */
+   int      pce_layout;
+   enum raac_channel_order channel_order;
+   uint8_t  pce_ids[RAAC_MAX_CH]; /* kind, tag and CPE channel per PCE slot */
+   uint8_t  stream_map[RAAC_MAX_CH]; /* transmission order -> PCE slot */
    int8_t   sbr_map[RAAC_MAX_CH];    /* this frame: SBR slot per
                                       * output channel, -1 if none  */
    int8_t   sbr_map_ch[RAAC_MAX_CH]; /* 0/1: which element channel  */
-   float    pcm[RAAC_MAX_CH][RAAC_FRAME];      /* per-frame synthesis
-                                                * scratch: too large for
-                                                * the stack at 8 ch     */
-   /* transform scratch, for the same reason: one channel is processed
-    * at a time and none of these outlive their call, but as locals
-    * they put multiple KiB on the stack, and the threads that run a
-    * decoder on PSP and GX get 8 KiB in total                        */
-   float    imdct_v[RAAC_FRAME];               /* IMDCT quarter scatter */
-   float    fb_win[2 * RAAC_FRAME];            /* filterbank: transform
-                                                * output, then windowed
-                                                * in place              */
-   float    fb_short[256];                     /* one short transform   */
-   float    qmf_z[320];                        /* QMF analysis fold     */
-   float    qmf_z64[64], qmf_m[64];            /* analysis transform    */
-   float    qmf_xim[64];                       /* synthesis transform   */
-   float    qmf_m0[64], qmf_m1[64];
-   int      quant[RAAC_FRAME];                 /* quantised spectrum    */
+   float (*pcm)[RAAC_FRAME];     /* follows the channel histories */
+   /* Spectral decoding finishes before the filterbank runs. QMF
+    * analysis and synthesis follow it and never run concurrently.
+    * Keep these per-call arrays off the stack on small-stack targets. */
+   union
+   {
+      int quant[RAAC_FRAME];
+      float win[RAAC_FRAME];
+      struct
+      {
+         float z[64], z64[64], m[64];
+      } analysis;
+      struct
+      {
+         float xim[64], m0[64], m1[64];
+      } synthesis;
+   } stage;
    uint32_t noise_state;                        /* PNS LCG               */
 };
-
-/* ===== windows and twiddles ===== */
-
-static double raac_bessel_i0(double x)
-{
-   double sum = 1.0, term = 1.0;
-   int    k;
-   for (k = 1; k < 64; k++)
-   {
-      term *= (x / (2.0 * k)) * (x / (2.0 * k));
-      sum  += term;
-      if (term < 1e-21 * sum)
-         break;
-   }
-   return sum;
-}
-
-/* Kaiser-Bessel derived window (14496-3 4.6.11.3.2): alpha 4 for the
- * long window, 6 for the short. */
-static void raac_kbd_window(float *w, int n, double alpha)
-{
-   double *kern = (double*)malloc(sizeof(double) * (size_t)(n / 2 + 1));
-   double  sum = 0.0, acc = 0.0;
-   int     i;
-   if (!kern)
-   {
-      for (i = 0; i < n; i++)
-         w[i] = 1.0f;   /* degraded but functional on OOM */
-      return;
-   }
-   for (i = 0; i <= n / 2; i++)
-   {
-      /* the kernel is a Kaiser window over the half length: its own
-       * argument spans -1..1 across n/2 points, so 4i/n - 1 */
-      double t = 4.0 * i / n - 1.0;
-      kern[i]  = raac_bessel_i0(M_PI * alpha * sqrt(1.0 - t * t));
-      sum     += kern[i];
-   }
-   for (i = 0; i < n / 2; i++)
-   {
-      acc += kern[i];
-      w[i] = (float)sqrt(acc / (sum));
-   }
-   free(kern);
-   for (i = n / 2; i < n; i++)
-      w[i] = w[n - 1 - i];
-}
-
-static void raac_sine_window(float *w, int n)
-{
-   int i;
-   for (i = 0; i < n; i++)
-      w[i] = (float)sin(M_PI / n * (i + 0.5));
-}
 
 /* ===== IMDCT via N/4-point complex FFT =====
  *
@@ -1907,10 +1422,10 @@ static void raac_sine_window(float *w, int n)
  * together (their twiddles are 1 and -i); the rest go two at a time as
  * radix-2^2 butterflies, four of them at once, and a last single pass
  * when the count is odd. The radix-2 pass of length len has its
- * twiddles at a->fft_tw*[len / 2 - 4 ..]. */
+ * twiddles at raac_fft_{re,im}512[len / 2 - 4 ..]. */
 #define RAAC_FFT_MAX   512
-#define RAAC_FFT_BITS  9
-static void raac_fft(const raac_t *a, const float *in_re, const float *in_im,
+#define RAAC_MR_ROOT   480
+static void raac_fft(const float *in_re, const float *in_im,
       float *re, float *im, int n)
 {
    int i, len, shift = 0;
@@ -1918,8 +1433,9 @@ static void raac_fft(const raac_t *a, const float *in_re, const float *in_im,
       shift++;
    for (i = 0; i < n; i += 4)
    {
-      int   j0 = a->fft_rev[i] >> shift,     j1 = a->fft_rev[i + 1] >> shift;
-      int   j2 = a->fft_rev[i + 2] >> shift, j3 = a->fft_rev[i + 3] >> shift;
+      /* Reversing the low two bits gives fixed quarter offsets. */
+      int   j0 = raac_fft_rev[i >> 2] >> shift, j1 = j0 + n / 2;
+      int   j2 = j0 + n / 4, j3 = j1 + n / 4;
       float b0r = in_re[j0] + in_re[j1], b0i = in_im[j0] + in_im[j1];
       float b1r = in_re[j0] - in_re[j1], b1i = in_im[j0] - in_im[j1];
       float b2r = in_re[j2] + in_re[j3], b2i = in_im[j2] + in_im[j3];
@@ -1936,8 +1452,8 @@ static void raac_fft(const raac_t *a, const float *in_re, const float *in_im,
          /* passes len and 2 * len: with q = len / 2, points k, k + q,
           * k + 2q, k + 3q of each run of 4q */
          int          q   = len >> 1, s, k;
-         const float *w1r = a->fft_twr + q - 4, *w1i = a->fft_twi + q - 4;
-         const float *w2r = a->fft_twr + len - 4, *w2i = a->fft_twi + len - 4;
+         const float *w1r = raac_fft_re512 + q - 4, *w1i = raac_fft_im512 + q - 4;
+         const float *w2r = raac_fft_re512 + len - 4, *w2i = raac_fft_im512 + len - 4;
          for (s = 0; s < n; s += 4 * q)
          {
             float *r0 = re + s, *i0 = im + s;
@@ -1979,8 +1495,8 @@ static void raac_fft(const raac_t *a, const float *in_re, const float *in_im,
       else
       {
          int          half = len >> 1, s, k;
-         const float *wr   = a->fft_twr + half - 4;
-         const float *wi   = a->fft_twi + half - 4;
+         const float *wr   = raac_fft_re512 + half - 4;
+         const float *wi   = raac_fft_im512 + half - 4;
          for (s = 0; s < n; s += len)
          {
             float *ar = re + s, *ai = im + s;
@@ -2002,32 +1518,9 @@ static void raac_fft(const raac_t *a, const float *in_re, const float *in_im,
    }
 }
 
-static void raac_fft_tables(raac_t *a)
-{
-   int i, len;
-   for (i = 0; i < RAAC_FFT_MAX; i++)
-   {
-      int r = 0, k;
-      for (k = 0; k < RAAC_FFT_BITS; k++)
-         if (i & (1 << k))
-            r |= 1 << (RAAC_FFT_BITS - 1 - k);
-      a->fft_rev[i] = (uint16_t)r;
-   }
-   for (len = 8; len <= RAAC_FFT_MAX; len <<= 1)
-   {
-      int half = len >> 1, k;
-      for (k = 0; k < half; k++)
-      {
-         double ang = -2.0 * M_PI * k / len;
-         a->fft_twr[half - 4 + k] = (float)cos(ang);
-         a->fft_twi[half - 4 + k] = (float)sin(ang);
-      }
-   }
-}
-
 /* Mixed-radix complex FFT for the 960-frame transforms, whose cores
  * are 480 = 2^5*3*5 and 60 = 2^2*3*5 points. Recursive decimation in
- * time over radices 5/3/2, out-of-place per level into caller scratch,
+ * time over radices 5/3/2, alternating two buffers at each level,
  * with a shared full-size root-of-unity table (every sub-length
  * divides the root length, so twiddle indices stay integral). The
  * radix-2 transform above keeps the 1024-frame path unchanged. */
@@ -2045,10 +1538,12 @@ static void raac_fft_mr(const float *in_re, const float *in_im,
    }
    r = (n % 5 == 0) ? 5 : ((n % 3 == 0) ? 3 : 2);
    m = n / r;
+   /* Each child writes its own m-point slice of scratch. The parent
+    * output is still unused, so lend it to each child in turn. */
    for (q = 0; q < r; q++)
       raac_fft_mr(in_re + q * stride, in_im + q * stride,
             sc_re + q * m, sc_im + q * m, m, stride * r,
-            w_re, w_im, root, sc_re + n, sc_im + n);
+            w_re, w_im, root, out_re, out_im);
    for (j = 0; j < r; j++)
       for (k = 0; k < m; k++)
       {
@@ -2068,24 +1563,26 @@ static void raac_fft_mr(const float *in_re, const float *in_im,
       }
 }
 
-/* in: N/2 spectral coefficients X, out: N time samples (2/N folded in).
+/* N/2 spectral coefficients X produce two disjoint N/2-sample
+ * destinations, out and tail, with 2/N folded in.
  * Derivation: y is a signed/mirrored rearrangement of the length-N/2
  * DCT-IV of X, and the DCT-IV runs on an N/4-point complex FFT with
  * exp(-j*pi*(4k+1)/(4M)) pre- and exp(-j*pi*k/M) post-twiddles; both
  * identities were verified numerically to machine precision against
  * the defining cosine sum before this implementation. */
-static void raac_imdct(raac_t *a, const float *x, float *out, int n)
+static void raac_imdct(raac_t *a, const float *x, float *out,
+      float *tail, int n)
 {
    int    n4 = n / 4, n2 = n / 2;
-   float *fre = a->fft_re, *fim = a->fft_im;
+   float *fre = a->fft_input, *fim = fre + RAAC_FRAME / 2;
    /* the twiddle arrays hold this instance's frame-length variant:
     * 512/64-point tables in 1024 mode, 480/60-point in 960 mode */
    int    lng = (n >= 1920);
-   const float *pr  = lng ? a->tw512_re : a->tw64_re;
-   const float *pi_ = lng ? a->tw512_im : a->tw64_im;
-   const float *qr  = lng ? a->tw512_re + n4 : a->tw64_re + n4;
-   const float *qi  = lng ? a->tw512_im + n4 : a->tw64_im + n4;
-   float *v   = a->imdct_v;
+   const raac_transform *t = a->transform;
+   const float *pr  = lng ? t->long_re : t->short_re;
+   const float *pi_ = lng ? t->long_im : t->short_im;
+   const float *qr  = pr + n4;
+   const float *qi  = pi_ + n4;
    int    k;
 
    if (!(n4 & 3))
@@ -2108,88 +1605,61 @@ static void raac_imdct(raac_t *a, const float *x, float *out, int n)
          fre[k] = xr * pr[k] - xi * pi_[k];
          fim[k] = xr * pi_[k] + xi * pr[k];
       }
+   /* Both destinations hold n2 floats. Use their first halves for
+    * the FFT and their second halves for mixed-radix scratch. The
+    * post-twiddle returns its results to the consumed FFT input. */
    if ((n4 & (n4 - 1)) == 0)
-   {
-      raac_fft(a, fre, fim, a->fft2_re, a->fft2_im, n4);
-      fre = a->fft2_re;
-      fim = a->fft2_im;
-   }
+      raac_fft(fre, fim, out, tail, n4);
    else
+      raac_fft_mr(fre, fim, out, tail, n4, 1, raac_fft_re480,
+            raac_fft_im480, RAAC_MR_ROOT, out + n4, tail + n4);
+   /* All four FFT lengths (512, 480, 64, 60) are multiples of four. */
+   for (k = 0; k < n4; k += 4)
    {
-      const float *wr = (n4 == 480) ? a->w480_re : a->w60_re;
-      const float *wi = (n4 == 480) ? a->w480_im : a->w60_im;
-      raac_fft_mr(fre, fim, a->mr_re, a->mr_im, n4, 1, wr, wi, n4,
-            a->mr_re + n4, a->mr_im + n4);
-      memcpy(fre, a->mr_re, sizeof(float) * (size_t)n4);
-      memcpy(fim, a->mr_im, sizeof(float) * (size_t)n4);
+      raac_v fr = RAAC_LD(out + k), fi = RAAC_LD(tail + k);
+      raac_v wr = RAAC_LD(qr + k),  wi = RAAC_LD(qi + k);
+      RAAC_ST(fre + k, RAAC_SUB(RAAC_MUL(fr, wr), RAAC_MUL(fi, wi)));
+      RAAC_ST(fim + k, RAAC_ADD(RAAC_MUL(fr, wi), RAAC_MUL(fi, wr)));
    }
-   if (!(n4 & 3))
+   /* Interleave real and reversed negative imaginary values directly
+    * into the two mirrored halves. The low end feeds tail and the
+    * high end feeds out. No intermediate DCT-IV array is needed. */
    {
-      /* post-twiddle in place, then v[2k] = yr[k] and
-       * v[2k + 1] = -yi[n4 - 1 - k] */
-      for (k = 0; k < n4; k += 4)
-      {
-         raac_v fr = RAAC_LD(fre + k), fi = RAAC_LD(fim + k);
-         raac_v wr = RAAC_LD(qr + k),  wi = RAAC_LD(qi + k);
-         RAAC_ST(fre + k, RAAC_SUB(RAAC_MUL(fr, wr), RAAC_MUL(fi, wi)));
-         RAAC_ST(fim + k, RAAC_ADD(RAAC_MUL(fr, wi), RAAC_MUL(fi, wr)));
-      }
-      for (k = 0; k < n4; k += 4)
-      {
-         raac_v yr = RAAC_LD(fre + k);
-         raac_v yi = RAAC_REV(RAAC_LD(fim + n4 - 4 - k));
-         yi = RAAC_SUB(RAAC_SET1(0.0f), yi);
-         RAAC_ST(v + 2 * k,     RAAC_ZIPLO(yr, yi));
-         RAAC_ST(v + 2 * k + 4, RAAC_ZIPHI(yr, yi));
-      }
-   }
-   else
-      for (k = 0; k < n4; k++)
-      {
-         float yr = fre[k] * qr[k] - fim[k] * qi[k];
-         float yi = fre[k] * qi[k] + fim[k] * qr[k];
-         v[2 * k]           =  yr;
-         v[n2 - 1 - 2 * k]  = -yi;
-      }
-   if (!(n4 & 3))
-   {
-      /* the same scatter four at a time; reversed runs load the four
-       * below and turn them around */
       raac_v s  = RAAC_SET1(2.0f / n);
       raac_v ns = RAAC_SET1(-2.0f / n);
-      for (k = 0; k < n4; k += 4)
+      raac_v z  = RAAC_SET1(0.0f);
+      for (k = 0; k + 4 <= n4 / 2; k += 4)
       {
-         RAAC_ST(out + k,           RAAC_MUL(RAAC_LD(v + n4 + k), s));
-         RAAC_ST(out + n4 + k,      RAAC_MUL(RAAC_REV(RAAC_LD(v + n2 - 4 - k)), ns));
-         RAAC_ST(out + n2 + k,      RAAC_MUL(RAAC_REV(RAAC_LD(v + n4 - 4 - k)), ns));
-         RAAC_ST(out + n2 + n4 + k, RAAC_MUL(RAAC_LD(v + k), ns));
+         int h = n4 - 4 - k;
+         raac_v tr = RAAC_LD(fre + k);
+         raac_v ti = RAAC_SUB(z, RAAC_REV(RAAC_LD(fim + h)));
+         raac_v or_ = RAAC_LD(fre + h);
+         raac_v oi = RAAC_SUB(z, RAAC_REV(RAAC_LD(fim + k)));
+         raac_v t0 = RAAC_MUL(RAAC_ZIPLO(tr, ti), ns);
+         raac_v t1 = RAAC_MUL(RAAC_ZIPHI(tr, ti), ns);
+         raac_v o0 = RAAC_ZIPLO(or_, oi);
+         raac_v o1 = RAAC_ZIPHI(or_, oi);
+         RAAC_ST(tail + n4 + 2 * k, t0);
+         RAAC_ST(tail + n4 + 2 * k + 4, t1);
+         RAAC_ST(tail + n4 - 2 * k - 4, RAAC_REV(t0));
+         RAAC_ST(tail + n4 - 2 * k - 8, RAAC_REV(t1));
+         RAAC_ST(out + n4 - 2 * k - 8, RAAC_MUL(o0, s));
+         RAAC_ST(out + n4 - 2 * k - 4, RAAC_MUL(o1, s));
+         RAAC_ST(out + n4 + 2 * k, RAAC_MUL(RAAC_REV(o1), ns));
+         RAAC_ST(out + n4 + 2 * k + 4, RAAC_MUL(RAAC_REV(o0), ns));
       }
-      return;
-   }
-   for (k = 0; k < n4; k++)
-   {
-      float s = 2.0f / n;
-      out[k]           =  v[n4 + k] * s;
-      out[n4 + k]      = -v[n2 - 1 - k] * s;
-      out[n2 + k]      = -v[n4 - 1 - k] * s;
-      out[n2 + n4 + k] = -v[k] * s;
-   }
-}
-
-/* twr/twi hold the pre-twiddles in [0..n4) and the post-twiddles in
- * [n4..n2): pre exp(-j*pi*(4k+1)/(4M)), post exp(-j*pi*k/M), M = n/2. */
-static void raac_make_twiddles(float *twr, float *twi, int n4, int n)
-{
-   int    m = n / 2;
-   int    k;
-   for (k = 0; k < n4; k++)
-   {
-      double pre  = -M_PI * (4.0 * k + 1.0) / (4.0 * m);
-      double post = -M_PI * k / m;
-      twr[k]      = (float)cos(pre);
-      twi[k]      = (float)sin(pre);
-      twr[n4 + k] = (float)cos(post);
-      twi[n4 + k] = (float)sin(post);
+      /* The 60-point FFT has one central group shared by both halves. */
+      if (k < n4 / 2)
+      {
+         raac_v r = RAAC_LD(fre + k);
+         raac_v i = RAAC_SUB(z, RAAC_REV(RAAC_LD(fim + k)));
+         raac_v t0 = RAAC_MUL(RAAC_ZIPLO(r, i), ns);
+         raac_v o0 = RAAC_ZIPHI(r, i);
+         RAAC_ST(tail + n2 - 4, t0);
+         RAAC_ST(tail, RAAC_REV(t0));
+         RAAC_ST(out, RAAC_MUL(o0, s));
+         RAAC_ST(out + n2 - 4, RAAC_MUL(RAAC_REV(o0), ns));
+      }
    }
 }
 
@@ -2284,7 +1754,7 @@ static int raac_section_data(raac_t *a, raac_bits *b, raac_ch *c)
    return 0;
 }
 
-static int raac_scale_factor_data(raac_t *a, raac_bits *b, raac_ch *c,
+static int raac_scale_factor_data(raac_bits *b, raac_ch *c,
       int global_gain)
 {
    int sf = global_gain;
@@ -2303,7 +1773,7 @@ static int raac_scale_factor_data(raac_t *a, raac_bits *b, raac_ch *c,
          }
          if (cb == RAAC_CB_INTENSITY || cb == RAAC_CB_INTENSITY2)
          {
-            int d = raac_huff_decode_sf(b, &a->sfh);
+            int d = raac_huff_decode_sf(b);
             if (d < 0)
                return -1;
             is_pos     += d - 60;
@@ -2319,7 +1789,7 @@ static int raac_scale_factor_data(raac_t *a, raac_bits *b, raac_ch *c,
             }
             else
             {
-               int d = raac_huff_decode_sf(b, &a->sfh);
+               int d = raac_huff_decode_sf(b);
                if (d < 0)
                   return -1;
                noise += d - 60;
@@ -2330,7 +1800,7 @@ static int raac_scale_factor_data(raac_t *a, raac_bits *b, raac_ch *c,
             continue;
          }
          {
-            int d = raac_huff_decode_sf(b, &a->sfh);
+            int d = raac_huff_decode_sf(b);
             if (d < 0)
                return -1;
             sf += d - 60;
@@ -2422,10 +1892,10 @@ static float raac_sf_gain(const raac_t *a, int sf)
 }
 
 /* |q|^(4/3) * gain with q's sign */
-static INLINE float raac_dq(const raac_t *a, int q, float gain)
+static INLINE float raac_dq(int q, float gain)
 {
    int   m = q < 0 ? -q : q;
-   float v = m < RAAC_IQ_TAB ? a->iq43[m] : (float)pow((double)m, 4.0 / 3.0);
+   float v = m < RAAC_IQ_TAB ? raac_iq43[m] : (float)pow((double)m, 4.0 / 3.0);
    return (q < 0 ? -v : v) * gain;
 }
 
@@ -2456,13 +1926,13 @@ static int raac_spectral_data(raac_t *a, raac_bits *b, raac_ch *c,
             int lo = swb[k], hi = swb[k + 1];
             int base = win_base + w * 128;
             int i;
-            const raac_huff *h  = &a->spec[cb - 1];
+            const uint32_t  *h  = raac_spectral_books[cb - 1];
             int             *qo = quant + base;
             float           *co = coef ? coef + base : NULL;
             float            gn = coef ? raac_sf_gain(a, c->sf[g][k]) : 0.0f;
             /* |q|^(4/3) with q's sign for the values a codeword itself
              * carries, -16..16 */
-            const float     *sq = a->iq43s + 16;
+            const float     *sq = raac_iq43s + 16;
             /* the bits ahead in a register: bp is the position of cc's
              * top bit, avail how many of cc's bits are the stream's */
             size_t           bp    = b->pos;
@@ -2589,8 +2059,8 @@ static int raac_spectral_data(raac_t *a, raac_bits *b, raac_ch *c,
                      avail = 57;
                      if (co)
                      {
-                        co[i]     = raac_dq(a, q0, gn);
-                        co[i + 1] = raac_dq(a, q1, gn);
+                        co[i]     = raac_dq(q0, gn);
+                        co[i + 1] = raac_dq(q1, gn);
                      }
                      else
                      {
@@ -2611,9 +2081,9 @@ static int raac_spectral_data(raac_t *a, raac_bits *b, raac_ch *c,
                   }
                }
             }
-            if (bp > b->size * 8)
+            if (bp > b->bits)
             {
-               b->pos = b->size * 8;
+               b->pos = b->bits;
                b->err = 1;
                return -1;
             }
@@ -2651,13 +2121,7 @@ static void raac_dequant(raac_t *a, raac_ch *c, const int quant[RAAC_FRAME])
             int base = win_base + w * 128;
             int i;
             for (i = swb[k]; i < swb[k + 1]; i++)
-            {
-               int   q = quant[base + i];
-               int   m = q < 0 ? -q : q;
-               float v = m < RAAC_IQ_TAB ? a->iq43[m]
-                                         : (float)pow((double)m, 4.0 / 3.0);
-               c->coef[base + i] = (q < 0 ? -v : v) * gain;
-            }
+               c->coef[base + i] = raac_dq(quant[base + i], gain);
          }
       }
       win_base += glen * ((c->window_sequence == 2) ? 128 : 1024);
@@ -2847,12 +2311,29 @@ static void raac_tns_apply(raac_t *a, raac_ch *c)
 
 /* ===== filterbank: IMDCT + windowing + overlap-add (4.6.11) ===== */
 
+/* Both rises span a multiple of four samples. Preserve the float
+ * rounding of the old window store before adding the overlap. */
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 5
+__attribute__((optimize("fp-contract=off")))
+#endif
+static void raac_window_add(float *out, const float *window,
+      const float *overlap, int count)
+{
+   int i;
+   for (i = 0; i < count; i += 4)
+   {
+      raac_v x = RAAC_MUL(RAAC_LD(out + i), RAAC_LD(window + i));
+      RAAC_ST(out + i, RAAC_ADD(x, RAAC_LD(overlap + i)));
+   }
+}
+
 static void raac_filterbank(raac_t *a, raac_ch *c, float out[RAAC_FRAME])
 {
-   const float *long_cur  = c->window_shape ? a->kbd_long  : a->sine_long;
-   const float *shrt_cur  = c->window_shape ? a->kbd_short : a->sine_short;
-   const float *long_prev = c->prev_window_shape ? a->kbd_long  : a->sine_long;
-   const float *shrt_prev = c->prev_window_shape ? a->kbd_short : a->sine_short;
+   const raac_transform *t = a->transform;
+   const float *long_cur  = c->window_shape ? t->kbd_long  : t->sine_long;
+   const float *shrt_cur  = c->window_shape ? t->kbd_short : t->sine_short;
+   const float *long_prev = c->prev_window_shape ? t->kbd_long  : t->sine_long;
+   const float *shrt_prev = c->prev_window_shape ? t->kbd_short : t->sine_short;
    /* frame geometry: everything below derives from the frame length
     * (1024: 2048/256-point transforms, flat run 448, short hop 128;
     * 960: 1920/240, flat run 420, hop 120) */
@@ -2861,78 +2342,78 @@ static void raac_filterbank(raac_t *a, raac_ch *c, float out[RAAC_FRAME])
    int   nl   = L * 2;
    int   ns   = Ls * 2;
    int   flat = (L - Ls) / 2;
-   /* the transform output is windowed in place: every window store
-    * below reads the same index it writes                          */
-   float *buf = a->fb_win;
+   float *buf = a->stage.win;
    int   i;
 
    if (c->window_sequence != 2)
    {
-      raac_imdct(a, c->coef, buf, nl);
-      /* first half: window with the previous frame's trailing shape */
-      switch (c->window_sequence)
+      /* Keep the old overlap live until the leading half has been
+       * windowed in the PCM destination. Only the tail needs scratch. */
+      raac_imdct(a, c->coef, out, buf, nl);
+      if (c->window_sequence == 3)
       {
-         case 0:  /* only long  */
-         case 1:  /* long start */
-            for (i = 0; i + 4 <= L; i += 4)
-               RAAC_ST(buf + i, RAAC_MUL(RAAC_LD(buf + i),
-                        RAAC_LD(long_prev + i)));
-            for (; i < L; i++)
-               buf[i] = buf[i] * long_prev[i];
-            break;
-         default: /* long stop: zero head, short rise, then a flat
-                   * run that the in-place windowing leaves alone   */
-            for (i = 0; i < flat; i++)
-               buf[i] = 0.0f;
-            for (i = 0; i < Ls; i++)
-               buf[flat + i] = buf[flat + i] * shrt_prev[i];
-            break;
+         /* Long stop: zero head, short rise, then unity gain. */
+         for (i = 0; i < flat; i++)
+            out[i] = 0.0f + c->overlap[i];
+         raac_window_add(out + flat, shrt_prev, c->overlap + flat, Ls);
+         for (i = flat + Ls; i < L; i += 4)
+            RAAC_ST(out + i, RAAC_ADD(RAAC_LD(out + i),
+                     RAAC_LD(c->overlap + i)));
       }
-      /* second half: this frame's trailing shape */
-      switch (c->window_sequence)
-      {
-         case 0:  /* long tail */
-         case 3:
-            for (i = 0; i + 4 <= L; i += 4)
-               RAAC_ST(buf + L + i, RAAC_MUL(RAAC_LD(buf + L + i),
-                        RAAC_LD(long_cur + L + i)));
-            for (; i < L; i++)
-               buf[L + i] = buf[L + i] * long_cur[L + i];
-            break;
-         default: /* long start: a flat run kept as it stands, then
-                   * a short fall and a zero tail                   */
-            for (i = 0; i < Ls; i++)
-               buf[L + flat + i] = buf[L + flat + i] * shrt_cur[Ls + i];
-            for (i = L + flat + Ls; i < nl; i++)
-               buf[i] = 0.0f;
-            break;
-      }
+      else
+         raac_window_add(out, long_prev, c->overlap, L);
    }
    else
    {
-      /* eight short windows, hop Ls, starting at the flat offset. The
-       * spectral hop stays 128 for both frame lengths (960-frame short
-       * windows carry 120 coefficients in 128-wide slots). */
-      float *sbuf = a->fb_short;
-      int    w;
-      memset(buf, 0, sizeof(a->fb_win));
+      /* Each short block completes one hop and leaves one for the
+       * next block. Only the fifth completed hop straddles the frame
+       * boundary. By then the start of the old overlap is consumed. */
+      float *tail = buf + ns;
+      int w;
+      for (i = 0; i < flat; i++)
+         out[i] = 0.0f + c->overlap[i];
+      memset(tail, 0, (size_t)Ls * sizeof(float));
       for (w = 0; w < 8; w++)
       {
-         raac_imdct(a, c->coef + w * 128, sbuf, ns);
-         for (i = 0; i < ns; i++)
-         {
-            const float *head = (w == 0) ? shrt_prev : shrt_cur;
-            float win = (i < Ls) ? head[i] : shrt_cur[i];
-            buf[flat + w * Ls + i] += sbuf[i] * win;
-         }
+         const float *head = w ? shrt_cur : shrt_prev;
+         int start = flat + w * Ls;
+         int count = L - start;
+         if (count < 0) count = 0;
+         if (count > Ls) count = Ls;
+         /* The 960-frame mode also uses 128-wide spectral slots. */
+         raac_imdct(a, c->coef + w * 128, buf, buf + Ls, ns);
+         for (i = 0; i < count; i++)
+            out[start + i] = (tail[i] + buf[i] * head[i])
+                  + c->overlap[start + i];
+         for (; i < Ls; i++)
+            c->overlap[start + i - L] = tail[i] + buf[i] * head[i];
+         if (w == 7)
+            tail = c->overlap + flat;
+         for (i = 0; i < Ls; i++)
+            tail[i] = 0.0f + buf[Ls + i] * shrt_cur[Ls - 1 - i];
       }
+      memset(c->overlap + flat + Ls, 0, (size_t)flat * sizeof(float));
+      c->prev_window_shape = c->window_shape;
+      return;
    }
 
-   for (i = 0; i + 4 <= L; i += 4)
-      RAAC_ST(out + i, RAAC_ADD(RAAC_LD(buf + i), RAAC_LD(c->overlap + i)));
-   for (; i < L; i++)
-      out[i] = buf[i] + c->overlap[i];
-   memcpy(c->overlap, buf + L, sizeof(float) * (size_t)L);
+   /* The old overlap has been consumed. Window the trailing half
+    * directly into the next frame's history. */
+   if (c->window_sequence == 1)
+   {
+      memcpy(c->overlap, buf, (size_t)flat * sizeof(float));
+      for (i = 0; i < Ls; i++)
+         c->overlap[flat + i] = buf[flat + i] * shrt_cur[Ls - 1 - i];
+      memset(c->overlap + flat + Ls, 0, (size_t)flat * sizeof(float));
+   }
+   else
+   {
+      for (i = 0; i + 4 <= L; i += 4)
+         RAAC_ST(c->overlap + i, RAAC_MUL(RAAC_LD(buf + i),
+                  RAAC_REV(RAAC_LD(long_cur + L - 4 - i))));
+      for (; i < L; i++)
+         c->overlap[i] = buf[i] * long_cur[L - 1 - i];
+   }
    c->prev_window_shape = c->window_shape;
 }
 
@@ -2941,7 +2422,7 @@ static void raac_filterbank(raac_t *a, raac_ch *c, float out[RAAC_FRAME])
 static int raac_decode_ics(raac_t *a, raac_bits *b, raac_ch *c,
       int common_window)
 {
-   int       *quant = a->quant;
+   int       *quant = a->stage.quant;
    raac_pulse pulse;
    int global_gain = (int)raac_getbits(b, 8);
    pulse.pulse_present = 0;
@@ -2951,7 +2432,7 @@ static int raac_decode_ics(raac_t *a, raac_bits *b, raac_ch *c,
          return -1;
    if (raac_section_data(a, b, c) < 0)
       return -1;
-   if (raac_scale_factor_data(a, b, c, global_gain) < 0)
+   if (raac_scale_factor_data(b, c, global_gain) < 0)
       return -1;
    if (raac_getbits(b, 1)) /* pulse_data_present */
    {
@@ -3009,7 +2490,8 @@ static int raac_decode_sce(raac_t *a, raac_bits *b, raac_ch *c)
    return 0;
 }
 
-static int raac_decode_cpe(raac_t *a, raac_bits *b, raac_ch *l, raac_ch *r)
+static int raac_decode_cpe(raac_t *a, raac_bits *b, raac_ch *l, raac_ch *r,
+      size_t *right_start)
 {
    uint8_t  ms_used[RAAC_MAX_WIN][RAAC_MAX_SFB];
    int      ms_mask = 0;
@@ -3035,6 +2517,7 @@ static int raac_decode_cpe(raac_t *a, raac_bits *b, raac_ch *l, raac_ch *r)
    }
    if (raac_decode_ics(a, b, l, common) < 0)
       return -1;
+   if (right_start) *right_start = b->pos;
    if (raac_decode_ics(a, b, r, common) < 0)
       return -1;
    raac_pns(a, l);
@@ -3105,7 +2588,7 @@ static int raac_decode_cce(raac_t *a, raac_bits *b, raac_cce *cc)
          cge = (cc->point == 3) ? 1 : (int)raac_getbits(b, 1);
          if (cge)
          {
-            gain = raac_huff_decode_sf(b, &a->sfh);
+            gain = raac_huff_decode_sf(b);
             if (gain < 0)
                return -1;
             gain -= 60;
@@ -3123,7 +2606,7 @@ static int raac_decode_cce(raac_t *a, raac_bits *b, raac_cce *cc)
                   continue;
                if (!cge)
                {
-                  int t = raac_huff_decode_sf(b, &a->sfh);
+                  int t = raac_huff_decode_sf(b);
                   if (t < 0)
                      return -1;
                   t -= 60;
@@ -3823,36 +3306,35 @@ static int raac_sbr_make_f_derived(raac_sbr *s)
 static void raac_imdct_half128(raac_t *a, const float in[64],
       float out[64], float scale)
 {
-   float *fre = a->fft_re, *fim = a->fft_im;
-   float  v[64], full[128];
+   /* The 32-point QMF FFT fits both complex buffers in fft_input. */
+   float *fre = a->fft_input, *fim = fre + 32;
    int    k;
    for (k = 0; k < 32; k++)
    {
       float xr = in[2 * k], xi = in[63 - 2 * k];
-      float pr = a->tw32_re[k], pi_ = a->tw32_im[k];
+      float pr = raac_tw_re64[k], pi_ = raac_tw_im64[k];
       fre[k] = xr * pr - xi * pi_;
       fim[k] = xr * pi_ + xi * pr;
    }
-   raac_fft(a, fre, fim, a->fft2_re, a->fft2_im, 32);
-   fre = a->fft2_re;
-   fim = a->fft2_im;
+   raac_fft(fre, fim, fre + 64, fim + 64, 32);
+   fre += 64;
+   fim += 64;
    for (k = 0; k < 32; k++)
    {
-      float qr = a->tw32_re[32 + k], qi = a->tw32_im[32 + k];
+      float qr = raac_tw_re64[32 + k], qi = raac_tw_im64[32 + k];
       float yr = fre[k] * qr - fim[k] * qi;
       float yi = fre[k] * qi + fim[k] * qr;
-      v[2 * k]      =  yr;
-      v[63 - 2 * k] = -yi;
+      /* The middle half is the negated, reversed DCT-IV result. */
+      out[2 * k]      =  yi * scale;
+      out[63 - 2 * k] = -yr * scale;
    }
-   for (k = 0; k < 32; k++)
-   {
-      full[k]      =  v[32 + k];
-      full[32 + k] = -v[63 - k];
-      full[64 + k] = -v[31 - k];
-      full[96 + k] = -v[k];
-   }
-   for (k = 0; k < 64; k++)
-      out[k] = full[32 + k] * scale;
+}
+
+static INLINE raac_v raac_qmf_window4(const float *x, int i)
+{
+   raac_v w = RAAC_EVEN(RAAC_LD(raac_qmf_window + 2 * i),
+         RAAC_LD(raac_qmf_window + 2 * i + 4));
+   return RAAC_MUL(w, RAAC_REV(RAAC_LD(x + 316 - i)));
 }
 
 /* one slot of the 32-band analysis QMF over the core signal
@@ -3861,10 +3343,10 @@ static void raac_imdct_half128(raac_t *a, const float in[64],
 static void raac_qmf_analysis_slot(raac_t *a, raac_qmf_ch *c,
       const float *in32, float Wr[32], float Wi[32])
 {
-   float *z   = a->qmf_z;
-   float *z64 = a->qmf_z64;
-   float *m   = a->qmf_m;
-   int    i, k;
+   float *z   = a->stage.analysis.z;
+   float *z64 = a->stage.analysis.z64;
+   float *m   = a->stage.analysis.m;
+   int    k;
    float *x;
    if (c->xring == RAAC_QMF_RING)
    {
@@ -3873,17 +3355,14 @@ static void raac_qmf_analysis_slot(raac_t *a, raac_qmf_ch *c,
    }
    x = c->x + 32 * c->xring++;
    memcpy(x + 288, in32, sizeof(float) * 32);
-   /* z[i] = window[2i] * x[319 - i], then the five 64-sample folds */
-   for (i = 0; i < 320; i += 4)
-   {
-      raac_v w = RAAC_EVEN(RAAC_LD(raac_qmf_window + 2 * i),
-            RAAC_LD(raac_qmf_window + 2 * i + 4));
-      RAAC_ST(z + i, RAAC_MUL(w, RAAC_REV(RAAC_LD(x + 316 - i))));
-   }
+   /* Fold the five windowed vectors directly, keeping the original
+    * addition order without materialising all 320 products. */
    for (k = 0; k < 64; k += 4)
-      RAAC_ST(z + k, RAAC_ADD(RAAC_ADD(RAAC_ADD(RAAC_LD(z + k),
-                  RAAC_LD(z + k + 64)), RAAC_ADD(RAAC_LD(z + k + 128),
-                  RAAC_LD(z + k + 192))), RAAC_LD(z + k + 256)));
+   {
+      raac_v lo = RAAC_ADD(raac_qmf_window4(x, k), raac_qmf_window4(x, k + 64));
+      raac_v hi = RAAC_ADD(raac_qmf_window4(x, k + 128), raac_qmf_window4(x, k + 192));
+      RAAC_ST(z + k, RAAC_ADD(RAAC_ADD(lo, hi), raac_qmf_window4(x, k + 256)));
+   }
    z64[0] = z[0];
    for (k = 1; k < 32; k++)
    {
@@ -3906,9 +3385,9 @@ static void raac_qmf_synthesis_slot(raac_t *a, raac_qmf_ch *c,
 {
    static const uint16_t vo[10] =
       { 0, 192, 256, 448, 512, 704, 768, 960, 1024, 1216 };
-   float *xim = a->qmf_xim;
-   float *m0  = a->qmf_m0;
-   float *m1  = a->qmf_m1;
+   float *xim = a->stage.synthesis.xim;
+   float *m0  = a->stage.synthesis.m0;
+   float *m1  = a->stage.synthesis.m1;
    int    n, j;
    float *v;
    if (c->vring == RAAC_QMF_RING)
@@ -3938,28 +3417,6 @@ static void raac_qmf_synthesis_slot(raac_t *a, raac_qmf_ch *c,
    }
 }
 
-
-/* assemble the low-band QMF matrix for one channel: eight slots of
- * history from the previous frame's analysis, then the current
- * frame (14496-3 4.6.18.5) */
-static void raac_sbr_lf_gen(raac_qmf_ch *q, float X_low[32][40][2],
-      int kx_prev, int kx_cur)
-{
-   int i, k;
-   memset(X_low, 0, sizeof(float) * 32 * 40 * 2);
-   for (k = 0; k < kx_cur; k++)
-      for (i = 8; i < 40; i++)
-      {
-         X_low[k][i][0] = q->W[1][i - 8][k][0];
-         X_low[k][i][1] = q->W[1][i - 8][k][1];
-      }
-   for (k = 0; k < kx_prev; k++)
-      for (i = 0; i < 8; i++)
-      {
-         X_low[k][i][0] = q->W[0][i + 24][k][0];
-         X_low[k][i][1] = q->W[0][i + 24][k][1];
-      }
-}
 
 /* three-lag complex autocovariance over one band's slots, packed the
  * way the covariance solution below consumes it */
@@ -4385,35 +3842,31 @@ static void raac_sbr_hf_assemble(raac_qmf_ch *q, raac_sbr *s,
    int e, i, j, m;
    int indexnoise = c->f_indexnoise;
    int indexsine  = c->f_indexsine;
-   memcpy(q->Y[0], q->Y[1], sizeof(q->Y[0]));
 
-   if (s->reset)
+   const float *gain[42], *noise[42];
+
+   /* Borrow envelope rows instead of expanding both matrices per slot.
+    * Keep the previous tail untouched until the filter has consumed it. */
+   for (i = 0; i < h_SL; i++)
    {
-      for (i = 0; i < h_SL; i++)
+      int slot = i + 2 * c->t_env[0];
+      int prev = 2 * c->t_env_num_env_old - 32;
+      if (s->reset || prev < 0 || prev > 6)
       {
-         memcpy(q->g_temp[i + 2 * c->t_env[0]], s->gain[0],
-               (size_t)m_max * sizeof(float));
-         memcpy(q->q_temp[i + 2 * c->t_env[0]], s->q_m[0],
-               (size_t)m_max * sizeof(float));
+         gain[slot]  = s->gain[0];
+         noise[slot] = s->q_m[0];
+      }
+      else
+      {
+         gain[slot]  = q->g_temp[prev + i];
+         noise[slot] = q->q_temp[prev + i];
       }
    }
-   else if (h_SL)
-   {
-      memcpy(q->g_temp[2 * c->t_env[0]],
-            q->g_temp[2 * c->t_env_num_env_old],
-            4 * sizeof(q->g_temp[0]));
-      memcpy(q->q_temp[2 * c->t_env[0]],
-            q->q_temp[2 * c->t_env_num_env_old],
-            4 * sizeof(q->q_temp[0]));
-   }
-
    for (e = 0; e < (int)c->bs_num_env; e++)
       for (i = 2 * c->t_env[e]; i < 2 * c->t_env[e + 1]; i++)
       {
-         memcpy(q->g_temp[h_SL + i], s->gain[e],
-               (size_t)m_max * sizeof(float));
-         memcpy(q->q_temp[h_SL + i], s->q_m[e],
-               (size_t)m_max * sizeof(float));
+         gain[h_SL + i]  = s->gain[e];
+         noise[h_SL + i] = s->q_m[e];
       }
 
    for (e = 0; e < (int)c->bs_num_env; e++)
@@ -4426,20 +3879,20 @@ static void raac_sbr_hf_assemble(raac_qmf_ch *q, raac_sbr *s,
                const int idx1 = i + h_SL;
                float g_filt   = 0.0f;
                for (j = 0; j <= h_SL; j++)
-                  g_filt += q->g_temp[idx1 - j][m] * h_smooth[j];
-               q->Y[1][i][m + kx][0] =
-                     sx->X_high[m + kx][i + 2][0] * g_filt;
-               q->Y[1][i][m + kx][1] =
-                       sx->X_high[m + kx][i + 2][1] * g_filt;
+                  g_filt += gain[idx1 - j][m] * h_smooth[j];
+               q->Y[i][m + kx][0] =
+                     sx->work.bands.X_high[m + kx][i + 2][0] * g_filt;
+               q->Y[i][m + kx][1] =
+                       sx->work.bands.X_high[m + kx][i + 2][1] * g_filt;
             }
          else
             for (m = 0; m < m_max; m++)
             {
-               const float g_filt = q->g_temp[i + h_SL][m];
-               q->Y[1][i][m + kx][0] =
-                     sx->X_high[m + kx][i + 2][0] * g_filt;
-               q->Y[1][i][m + kx][1] =
-                     sx->X_high[m + kx][i + 2][1] * g_filt;
+               const float g_filt = s->gain[e][m];
+               q->Y[i][m + kx][0] =
+                     sx->work.bands.X_high[m + kx][i + 2][0] * g_filt;
+               q->Y[i][m + kx][1] =
+                     sx->work.bands.X_high[m + kx][i + 2][1] * g_filt;
             }
          if (e != c->e_a[0] && e != c->e_a[1])
             for (m = 0; m < m_max; m++)
@@ -4447,9 +3900,9 @@ static void raac_sbr_hf_assemble(raac_qmf_ch *q, raac_sbr *s,
                indexnoise = (indexnoise + 1) & 0x1ff;
                if (s->s_m[e][m] != 0.0f)
                {
-                  q->Y[1][i][m + kx][0] +=
+                  q->Y[i][m + kx][0] +=
                         s->s_m[e][m] * phi_r[indexsine];
-                  q->Y[1][i][m + kx][1] +=
+                  q->Y[i][m + kx][1] +=
                         s->s_m[e][m] * (phi_i[indexsine] * phi_sign);
                }
                else
@@ -4460,17 +3913,17 @@ static void raac_sbr_hf_assemble(raac_qmf_ch *q, raac_sbr *s,
                      const int idx1 = i + h_SL;
                      q_filt = 0.0f;
                      for (j = 0; j <= h_SL; j++)
-                        q_filt += q->q_temp[idx1 - j][m] * h_smooth[j];
+                        q_filt += noise[idx1 - j][m] * h_smooth[j];
                   }
                   else
-                     q_filt = q->q_temp[i][m];
+                     q_filt = s->q_m[e][m];
 /* the additive components enter negated: this decoder's QMF
                    * convention carries a global sign relative to the
                    * reference's internal planes, invisible to energies
                    * and linear filtering but not to injected terms */
-                  q->Y[1][i][m + kx][0] -=
+                  q->Y[i][m + kx][0] -=
                         q_filt * raac_sbr_noise[indexnoise][0];
-                  q->Y[1][i][m + kx][1] -=
+                  q->Y[i][m + kx][1] -=
                         q_filt * raac_sbr_noise[indexnoise][1];
                }
                phi_sign = -phi_sign;
@@ -4480,15 +3933,22 @@ static void raac_sbr_hf_assemble(raac_qmf_ch *q, raac_sbr *s,
             indexnoise = (indexnoise + m_max) & 0x1ff;
             for (m = 0; m < m_max; m++)
             {
-               q->Y[1][i][m + kx][0] +=
+               q->Y[i][m + kx][0] +=
                      s->s_m[e][m] * phi_r[indexsine];
-               q->Y[1][i][m + kx][1] +=
+               q->Y[i][m + kx][1] +=
                      s->s_m[e][m] * (phi_i[indexsine] * phi_sign);
                phi_sign = -phi_sign;
             }
          }
          indexsine = (indexsine + 1) & 3;
       }
+   /* Save only slots that can be referenced by the following frame.
+    * Preserve their positions even when smoothing changes between frames. */
+   for (i = 32; i < 2 * c->t_env[c->bs_num_env] + h_SL; i++)
+   {
+      memcpy(q->g_temp[i - 32], gain[i], (size_t)m_max * sizeof(float));
+      memcpy(q->q_temp[i - 32], noise[i], (size_t)m_max * sizeof(float));
+   }
    c->f_indexnoise = indexnoise;
    c->f_indexsine  = indexsine;
 }
@@ -4511,32 +3971,35 @@ static void raac_sbr_x_gen(raac_sbr *s, raac_sbr_ch *c,
    int hi1 = s->kx[1] + s->m[1] < 64 ? s->kx[1] + s->m[1] : 64;
    if (i_temp < 0)
       i_temp = 0;
-   if (i_temp > 38)
-      i_temp = 38;
+   if (i_temp > 38 - i_f)
+      i_temp = 38 - i_f;
    memset(sx->X, 0, sizeof(sx->X));
    for (k = 0; k < lo0; k++)
       for (i = 0; i < i_temp; i++)
       {
-         sx->X[0][i][k] = sx->X_low[k][i + 2][0];
-         sx->X[1][i][k] = sx->X_low[k][i + 2][1];
+         sx->X[0][i][k] = sx->work.bands.X_low[k][i + 2][0];
+         sx->X[1][i][k] = sx->work.bands.X_low[k][i + 2][1];
       }
    for (k = lo0; k < hi0; k++)
       for (i = 0; i < i_temp; i++)
       {
-         sx->X[0][i][k] = q->Y[0][i + i_f][k][0];
-         sx->X[1][i][k] = q->Y[0][i + i_f][k][1];
+         sx->X[0][i][k] = q->Y[i + i_f][k][0];
+         sx->X[1][i][k] = q->Y[i + i_f][k][1];
       }
+   /* The previous envelope's tail is now in X. Reuse Y for the
+    * current frame without copying all 38 slots to a second bank. */
+   raac_sbr_hf_assemble(q, s, c, sx);
    for (k = 0; k < lo1; k++)
       for (i = i_temp; i < 38; i++)
       {
-         sx->X[0][i][k] = sx->X_low[k][i + 2][0];
-         sx->X[1][i][k] = sx->X_low[k][i + 2][1];
+         sx->X[0][i][k] = sx->work.bands.X_low[k][i + 2][0];
+         sx->X[1][i][k] = sx->work.bands.X_low[k][i + 2][1];
       }
    for (k = lo1 > s->kx[1] ? lo1 : s->kx[1]; k < hi1; k++)
       for (i = i_temp; i < i_f; i++)
       {
-         sx->X[0][i][k] = q->Y[1][i][k][0];
-         sx->X[1][i][k] = q->Y[1][i][k][1];
+         sx->X[0][i][k] = q->Y[i][k][0];
+         sx->X[1][i][k] = q->Y[i][k][1];
       }
 }
 
@@ -4984,6 +4447,1150 @@ static int raac_sbr_read_cpe(raac_t *a, raac_sbr *s, raac_bits *b)
  * turns SBR off for the element rather than failing the frame, as
  * reference decoders do. Synthesis is not yet wired up: this stage
  * carries the complete bitstream layer and band tables. */
+/* PS Huffman books (14496-3 Table 8.B), code and length per symbol */
+static const uint32_t raac_ps_iid_df1_code[61] =
+{
+   0x1feb4, 0x1feb5, 0x1fd76, 0x1fd77, 0x1fd74, 0x1fd75,
+   0x1fe8a, 0x1fe8b, 0x1fe88, 0x0fe80, 0x1feb6, 0x0fe82,
+   0x0feb8, 0x07f42, 0x07fae, 0x03faf, 0x01fd1, 0x01fe9,
+   0x00fe9, 0x007ea, 0x007fb, 0x003fb, 0x001fb, 0x001ff,
+   0x0007c, 0x0003c, 0x0001c, 0x0000c, 0x00000, 0x00001,
+   0x00001, 0x00002, 0x00001, 0x0000d, 0x0001d, 0x0003d,
+   0x0007d, 0x000fc, 0x001fc, 0x003fc, 0x003f4, 0x007eb,
+   0x00fea, 0x01fea, 0x01fd6, 0x03fd0, 0x07faf, 0x07f43,
+   0x0feb9, 0x0fe83, 0x1feb7, 0x0fe81, 0x1fe89, 0x1fe8e,
+   0x1fe8f, 0x1fe8c, 0x1fe8d, 0x1feb2, 0x1feb3, 0x1feb0,
+   0x1feb1
+};
+static const uint8_t raac_ps_iid_df1_bits[61] =
+{
+   18, 18, 18, 18, 18, 18, 18, 18, 18, 17, 18, 17,
+   17, 16, 16, 15, 14, 14, 13, 12, 12, 11, 10, 10,
+    8,  7,  6,  5,  4,  3,  1,  3,  4,  5,  6,  7,
+    8,  9, 10, 11, 11, 12, 13, 14, 14, 15, 16, 16,
+   17, 17, 18, 17, 18, 18, 18, 18, 18, 18, 18, 18,
+   18
+};
+static const uint32_t raac_ps_iid_dt1_code[61] =
+{
+   0x04ed4, 0x04ed5, 0x04ece, 0x04ecf, 0x04ecc, 0x04ed6,
+   0x04ed8, 0x04f46, 0x04f60, 0x02718, 0x02719, 0x02764,
+   0x02765, 0x0276d, 0x027b1, 0x013b7, 0x013d6, 0x009c7,
+   0x009e9, 0x009ed, 0x004ee, 0x004f7, 0x00278, 0x00139,
+   0x0009a, 0x0009f, 0x00020, 0x00011, 0x0000a, 0x00003,
+   0x00001, 0x00000, 0x0000b, 0x00012, 0x00021, 0x0004c,
+   0x0009b, 0x0013a, 0x00279, 0x00270, 0x004ef, 0x004e2,
+   0x009ea, 0x009d8, 0x013d7, 0x013d0, 0x027b2, 0x027a2,
+   0x0271a, 0x0271b, 0x04f66, 0x04f67, 0x04f61, 0x04f47,
+   0x04ed9, 0x04ed7, 0x04ecd, 0x04ed2, 0x04ed3, 0x04ed0,
+   0x04ed1
+};
+static const uint8_t raac_ps_iid_dt1_bits[61] =
+{
+   16, 16, 16, 16, 16, 16, 16, 16, 16, 15, 15, 15,
+   15, 15, 15, 14, 14, 13, 13, 13, 12, 12, 11, 10,
+    9,  9,  7,  6,  5,  3,  1,  2,  5,  6,  7,  8,
+    9, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15,
+   15, 15, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16,
+   16
+};
+static const uint32_t raac_ps_iid_df0_code[29] =
+{
+   0x1fffb, 0x1fffc, 0x1fffd, 0x1fffa, 0x0fffc, 0x07ffc,
+   0x01ffd, 0x003fe, 0x001fe, 0x0007e, 0x0003c, 0x0001d,
+   0x0000d, 0x00005, 0x00000, 0x00004, 0x0000c, 0x0001c,
+   0x0003d, 0x0003e, 0x000fe, 0x007fe, 0x01ffc, 0x03ffc,
+   0x03ffd, 0x07ffd, 0x1fffe, 0x3fffe, 0x3ffff
+};
+static const uint8_t raac_ps_iid_df0_bits[29] =
+{
+   17, 17, 17, 17, 16, 15, 13, 10,  9,  7,  6,  5,
+    4,  3,  1,  3,  4,  5,  6,  6,  8, 11, 13, 14,
+   14, 15, 17, 18, 18
+};
+static const uint32_t raac_ps_iid_dt0_code[29] =
+{
+   0x7fff9, 0x7fffa, 0x7fffb, 0xffff8, 0xffff9, 0xffffa,
+   0x1fffd, 0x07ffe, 0x00ffe, 0x003fe, 0x000fe, 0x0003e,
+   0x0000e, 0x00002, 0x00000, 0x00006, 0x0001e, 0x0007e,
+   0x001fe, 0x007fe, 0x01ffe, 0x03ffe, 0x1fffc, 0x7fff8,
+   0xffffb, 0xffffc, 0xffffd, 0xffffe, 0xfffff
+};
+static const uint8_t raac_ps_iid_dt0_bits[29] =
+{
+   19, 19, 19, 20, 20, 20, 17, 15, 12, 10,  8,  6,
+    4,  2,  1,  3,  5,  7,  9, 11, 13, 14, 17, 19,
+   20, 20, 20, 20, 20
+};
+static const uint32_t raac_ps_icc_df_code[15] =
+{
+   0x03fff, 0x03ffe, 0x00ffe, 0x003fe, 0x0007e, 0x0001e,
+   0x00006, 0x00000, 0x00002, 0x0000e, 0x0003e, 0x000fe,
+   0x001fe, 0x007fe, 0x01ffe
+};
+static const uint8_t raac_ps_icc_df_bits[15] =
+{
+   14, 14, 12, 10,  7,  5,  3,  1,  2,  4,  6,  8,
+    9, 11, 13
+};
+static const uint32_t raac_ps_icc_dt_code[15] =
+{
+   0x03ffe, 0x01ffe, 0x007fe, 0x001fe, 0x0007e, 0x0001e,
+   0x00006, 0x00000, 0x00002, 0x0000e, 0x0003e, 0x000fe,
+   0x003fe, 0x00ffe, 0x03fff
+};
+static const uint8_t raac_ps_icc_dt_bits[15] =
+{
+   14, 13, 11,  9,  7,  5,  3,  1,  2,  4,  6,  8,
+   10, 12, 14
+};
+static const uint32_t raac_ps_ipd_df_code[8] =
+{
+   0x00001, 0x00000, 0x00006, 0x00004, 0x00002, 0x00003,
+   0x00005, 0x00007
+};
+static const uint8_t raac_ps_ipd_df_bits[8] =
+{
+    1,  3,  4,  4,  4,  4,  4,  4
+};
+static const uint32_t raac_ps_ipd_dt_code[8] =
+{
+   0x00001, 0x00002, 0x00002, 0x00003, 0x00002, 0x00000,
+   0x00003, 0x00003
+};
+static const uint8_t raac_ps_ipd_dt_bits[8] =
+{
+    1,  3,  4,  5,  5,  4,  4,  3
+};
+static const uint32_t raac_ps_opd_df_code[8] =
+{
+   0x00001, 0x00001, 0x00006, 0x00004, 0x0000f, 0x0000e,
+   0x00005, 0x00000
+};
+static const uint8_t raac_ps_opd_df_bits[8] =
+{
+    1,  3,  4,  4,  5,  5,  4,  3
+};
+static const uint32_t raac_ps_opd_dt_code[8] =
+{
+   0x00001, 0x00002, 0x00001, 0x00007, 0x00006, 0x00000,
+   0x00002, 0x00003
+};
+static const uint8_t raac_ps_opd_dt_bits[8] =
+{
+    1,  3,  4,  5,  5,  4,  4,  3
+};
+
+/* ===== HE-AAC v2 parametric stereo (ISO/IEC 14496-3 8.6.4) =====
+ *
+ * The mono SBR signal is split further into hybrid subbands (QMF bands
+ * 0-2, or 0-4 in 34-band mode, through 13-tap filters), decorrelated
+ * by fractional-delay all-pass chains, then mixed into left and right
+ * by per-band 2x2 matrices built from the transmitted intensity,
+ * coherence and phase differences, interpolated across envelopes. */
+
+#define RAAC_PS_MAX_ENV   5
+#define RAAC_PS_MAX_PAR   34
+#define RAAC_PS_MAX_PD    17
+#define RAAC_PS_MAX_AP    50
+#define RAAC_PS_LINKS     3
+#define RAAC_PS_MAX_DELAY 14
+#define RAAC_PS_AP_DELAY  5
+
+static const raac_sbr_book raac_ps_books[10] =
+{
+   { raac_ps_iid_df1_code, raac_ps_iid_df1_bits, 61 },
+   { raac_ps_iid_dt1_code, raac_ps_iid_dt1_bits, 61 },
+   { raac_ps_iid_df0_code, raac_ps_iid_df0_bits, 29 },
+   { raac_ps_iid_dt0_code, raac_ps_iid_dt0_bits, 29 },
+   { raac_ps_icc_df_code,  raac_ps_icc_df_bits,  15 },
+   { raac_ps_icc_dt_code,  raac_ps_icc_dt_bits,  15 },
+   { raac_ps_ipd_df_code,  raac_ps_ipd_df_bits,   8 },
+   { raac_ps_ipd_dt_code,  raac_ps_ipd_dt_bits,   8 },
+   { raac_ps_opd_df_code,  raac_ps_opd_df_bits,   8 },
+   { raac_ps_opd_dt_code,  raac_ps_opd_dt_bits,   8 }
+};
+
+/* parameter count per iid/icc mode, and the ipd/opd count beside it */
+static const int8_t raac_ps_nr_par[6] = { 10, 20, 34, 10, 20, 34 };
+static const int8_t raac_ps_nr_pd[6]  = {  5, 11, 17,  5, 11, 17 };
+
+/* parameter band of each hybrid band (Tables 8.48 and 8.49) */
+static const int8_t raac_ps_k_to_i_20[71] =
+{
+    1,  0,  0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 14,
+   15, 15, 15, 16, 16, 16, 16, 17, 17, 17, 17, 17, 18, 18, 18, 18, 18, 18,
+   18, 18, 18, 18, 18, 18, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19,
+   19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19
+};
+static const int8_t raac_ps_k_to_i_34[91] =
+{
+    0,  1,  2,  3,  4,  5,  6,  6,  7,  2,  1,  0, 10, 10,  4,  5,  6,  7,
+    8,  9, 10, 11, 12,  9, 14, 11, 12, 13, 14, 15, 16, 13, 16, 17, 18, 19,
+   20, 21, 22, 22, 23, 23, 24, 24, 25, 25, 26, 26, 27, 27, 27, 28, 28, 28,
+   29, 29, 29, 30, 30, 30, 31, 31, 31, 31, 32, 32, 32, 32, 33, 33, 33, 33,
+   33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33, 33,
+   33
+};
+
+/* by 34-band mode: parameter bands, ipd/opd bands, hybrid bands, first
+ * band of the all-pass decay slope, all-pass bands, first band with the
+ * one-slot delay */
+static const int raac_ps_nr_par_bands[2]  = { 20, 34 };
+static const int raac_ps_nr_pd_bands[2]   = { 11, 17 };
+static const int raac_ps_nr_bands[2]      = { 71, 91 };
+static const int raac_ps_decay_cutoff[2]  = { 10, 32 };
+static const int raac_ps_nr_ap_bands[2]   = { 30, 50 };
+static const int raac_ps_short_delay[2]   = { 42, 62 };
+
+/* constant tables, built at open */
+typedef struct raac_ps_tables
+{
+   float pd_re[512], pd_im[512];       /* smoothed phase, by the last
+                                         * three phase indices          */
+   float HA[46][8][4], HB[46][8][4];   /* mixing matrices, by iid, icc */
+   float f20_0_8[8][13][2];
+   float f34_0_12[12][13][2];
+   float f34_1_8[8][13][2];
+   float f34_2_4[4][13][2];
+   float q_fract[2][50][3][2];         /* all-pass link phases          */
+   float phi_fract[2][50][2];
+} raac_ps_tables;
+
+typedef struct raac_ps_state
+{
+   /* bitstream state */
+   int    start;
+   int    enable_iid, iid_quant, nr_iid_par, nr_ipdopd_par;
+   int    enable_icc, icc_mode, nr_icc_par;
+   int    enable_ext, enable_ipdopd;
+   int    num_env, num_env_old;
+   int    border[RAAC_PS_MAX_ENV + 1];
+   int8_t iid_par[RAAC_PS_MAX_ENV][RAAC_PS_MAX_PAR];
+   int8_t icc_par[RAAC_PS_MAX_ENV][RAAC_PS_MAX_PAR];
+   int8_t ipd_par[RAAC_PS_MAX_ENV][RAAC_PS_MAX_PAR];
+   int8_t opd_par[RAAC_PS_MAX_ENV][RAAC_PS_MAX_PAR];
+   int    is34, is34_old;
+   /* processing state */
+   float  in_buf[5][44][2];
+   float  delay[RAAC_PS_MAX_SSB][RAAC_PS_MAX_DELAY][2];
+   float  ap_delay[RAAC_PS_MAX_AP][RAAC_PS_LINKS][RAAC_PS_AP_DELAY][2];
+   unsigned ap_head; /* oldest slot, shared by all bands and links */
+   float  peak_decay_nrg[RAAC_PS_MAX_PAR];
+   float  power_smooth[RAAC_PS_MAX_PAR];
+   float  peak_decay_diff_smooth[RAAC_PS_MAX_PAR];
+   float  H[4][2][RAAC_PS_MAX_ENV + 1][RAAC_PS_MAX_PAR];
+   int8_t opd_hist[RAAC_PS_MAX_PAR];
+   int8_t ipd_hist[RAAC_PS_MAX_PAR];
+} raac_ps;
+
+static void raac_ps_make_filter(float (*f)[13][2], const float *proto,
+      int bands)
+{
+   int q, n;
+   for (q = 0; q < bands; q++)
+      for (n = 0; n < 13; n++)
+      {
+         double theta = 2.0 * M_PI * (q + 0.5) * (n - 6) / bands;
+         float  g     = proto[n < 7 ? n : 12 - n];
+         f[q][n][0]   = g * (float)cos(theta);
+         f[q][n][1]   = g * (float)-sin(theta);
+      }
+}
+
+static void raac_ps_tables_init(raac_ps_tables *t)
+{
+   /* hybrid filter prototypes, first half (they are symmetric) */
+   static const float g0_8[7]  = {
+      0.00746082949812f, 0.02270420949825f, 0.04546865930473f,
+      0.07266113929591f, 0.09885108575264f, 0.11793710567217f, 0.125f };
+   static const float g0_12[7] = {
+      0.04081179924692f, 0.03812810994926f, 0.05144908135699f,
+      0.06399831151592f, 0.07428313801106f, 0.08100347892914f,
+      0.08333333333333f };
+   static const float g1_8[7]  = {
+      0.01565675600122f, 0.03752716391991f, 0.05417891378782f,
+      0.08417044116767f, 0.10307344158036f, 0.12222452249753f, 0.125f };
+   static const float g2_4[7]  = {
+      -0.05908211155639f, -0.04871498374946f, 0.0f, 0.07778723915851f,
+      0.16486303567403f, 0.23279856662996f, 0.25f };
+   /* iid dequantised, default steps then fine steps (Table 8.25) */
+   static const double iid_dq[46] = {
+      0.05623413251903, 0.12589254117942, 0.19952623149689,
+      0.31622776601684, 0.44668359215096, 0.63095734448019,
+      0.79432823472428, 1, 1.25892541179417, 1.58489319246111,
+      2.23872113856834, 3.16227766016838, 5.01187233627272,
+      7.94328234724282, 17.7827941003892,
+      0.00316227766017, 0.00562341325190, 0.01, 0.01778279410039,
+      0.03162277660168, 0.05623413251903, 0.07943282347243,
+      0.11220184543020, 0.15848931924611, 0.22387211385683,
+      0.31622776601684, 0.39810717055350, 0.50118723362727,
+      0.63095734448019, 0.79432823472428, 1, 1.25892541179417,
+      1.58489319246111, 1.99526231496888, 2.51188643150958,
+      3.16227766016838, 4.46683592150963, 6.30957344480193,
+      8.91250938133745, 12.5892541179417, 17.7827941003892,
+      31.6227766016838, 56.2341325190349, 100, 177.827941003892,
+      316.227766016837 };
+   static const float icc_dq[8] = {
+      1, 0.937f, 0.84118f, 0.60092f, 0.36764f, 0, -0.589f, -1 };
+   static const float acos_icc_dq[8] = {
+      0, 0.35685527f, 0.57133466f, 0.92614472f, 1.1943263f,
+      (float)(M_PI / 2), 2.2006171f, (float)M_PI };
+   static const int8_t f_center_20[10] = {
+      -3, -1, 1, 3, 5, 7, 10, 14, 18, 22 };
+   static const int8_t f_center_34[32] = {
+        2,  6, 10, 14,  18, 22, 26, 30, 34, -10, -6, -2, 51, 57, 15, 21,
+       27, 33, 39, 45,  54, 66, 78, 42, 102, 66, 78, 90, 102, 114, 126, 90 };
+   static const float frac_links[3] = { 0.43f, 0.75f, 0.347f };
+   static const float pd_cos[8] = {
+      1, 0.70710678f, 0, -0.70710678f, -1, -0.70710678f, 0, 0.70710678f };
+   static const float pd_sin[8] = {
+      0, 0.70710678f, 1, 0.70710678f, 0, -0.70710678f, -1, -0.70710678f };
+   int i, j, k, m;
+
+   for (i = 0; i < 8; i++)
+      for (j = 0; j < 8; j++)
+         for (k = 0; k < 8; k++)
+         {
+            float re  = 0.25f * pd_cos[i] + 0.5f * pd_cos[j] + pd_cos[k];
+            float im  = 0.25f * pd_sin[i] + 0.5f * pd_sin[j] + pd_sin[k];
+            float mag = (float)(1.0 / sqrt((double)re * re + (double)im * im));
+            t->pd_re[i * 64 + j * 8 + k] = re * mag;
+            t->pd_im[i * 64 + j * 8 + k] = im * mag;
+         }
+
+   for (i = 0; i < 46; i++)
+   {
+      float c  = (float)iid_dq[i];
+      float c1 = (float)sqrt(2.0) / (float)sqrt(1.0f + c * c);
+      float c2 = c * c1;
+      for (j = 0; j < 8; j++)
+      {
+         /* mixing procedure R_a (icc modes 0-2) */
+         float alpha = 0.5f * acos_icc_dq[j];
+         float beta  = alpha * (c1 - c2) * 0.70710678f;
+         float rho, gamma, mu;
+         t->HA[i][j][0] = c2 * (float)cos(beta + alpha);
+         t->HA[i][j][1] = c1 * (float)cos(beta - alpha);
+         t->HA[i][j][2] = c2 * (float)sin(beta + alpha);
+         t->HA[i][j][3] = c1 * (float)sin(beta - alpha);
+         /* and R_b (icc modes 3-5) */
+         rho   = icc_dq[j] > 0.05f ? icc_dq[j] : 0.05f;
+         alpha = 0.5f * (float)atan2(2.0f * c * rho, c * c - 1.0f);
+         mu    = c + 1.0f / c;
+         mu    = (float)sqrt(1 + (4 * rho * rho - 4) / (mu * mu));
+         gamma = (float)atan(sqrt((1.0f - mu) / (1.0f + mu)));
+         if (alpha < 0)
+            alpha += (float)(M_PI / 2);
+         t->HB[i][j][0] =  1.41421356f * (float)cos(alpha) * (float)cos(gamma);
+         t->HB[i][j][1] =  1.41421356f * (float)sin(alpha) * (float)cos(gamma);
+         t->HB[i][j][2] = -1.41421356f * (float)sin(alpha) * (float)sin(gamma);
+         t->HB[i][j][3] =  1.41421356f * (float)cos(alpha) * (float)sin(gamma);
+      }
+   }
+
+   for (j = 0; j < 2; j++)
+      for (k = 0; k < raac_ps_nr_ap_bands[j]; k++)
+      {
+         double fc, theta;
+         if (!j)
+            fc = k < 10 ? f_center_20[k] * 0.125 : k - 6.5;
+         else
+            fc = k < 32 ? f_center_34[k] / 24.0 : k - 26.5;
+         for (m = 0; m < RAAC_PS_LINKS; m++)
+         {
+            theta = -M_PI * frac_links[m] * fc;
+            t->q_fract[j][k][m][0] = (float)cos(theta);
+            t->q_fract[j][k][m][1] = (float)sin(theta);
+         }
+         theta = -M_PI * 0.39 * fc;
+         t->phi_fract[j][k][0] = (float)cos(theta);
+         t->phi_fract[j][k][1] = (float)sin(theta);
+      }
+
+   raac_ps_make_filter(t->f20_0_8,  g0_8,   8);
+   raac_ps_make_filter(t->f34_0_12, g0_12, 12);
+   raac_ps_make_filter(t->f34_1_8,  g1_8,   8);
+   raac_ps_make_filter(t->f34_2_4,  g2_4,   4);
+}
+
+/* One envelope of parameters, delta coded across frequency or, with
+ * dt, against the envelope before. Returns -1 on a value out of range. */
+static int raac_ps_read_par(raac_bits *b, raac_ps *ps,
+      int8_t (*par)[RAAC_PS_MAX_PAR], int num, int book, int offset,
+      int e, int dt, int mask, int max_abs)
+{
+   int i, v = 0;
+   int e_prev = e ? e - 1 : ps->num_env_old - 1;
+   if (e_prev < 0)
+      e_prev = 0;
+   for (i = 0; i < num; i++)
+   {
+      int sym = raac_sbr_huff(b, &raac_ps_books[book]);
+      if (sym < 0)
+         return -1;
+      if (dt)
+         v = par[e_prev][i] + sym + offset;
+      else
+         v += sym + offset;
+      if (mask)
+         v &= mask;
+      par[e][i] = (int8_t)v;
+      if (!mask && (v < -max_abs || v > max_abs))
+         return -1;
+   }
+   return 0;
+}
+
+static void raac_ps_clear_par(raac_ps *ps)
+{
+   memset(ps->iid_par, 0, sizeof(ps->iid_par));
+   memset(ps->icc_par, 0, sizeof(ps->icc_par));
+   memset(ps->ipd_par, 0, sizeof(ps->ipd_par));
+   memset(ps->opd_par, 0, sizeof(ps->opd_par));
+}
+
+/* ps_data (14496-3 Table 8.1). Returns the bits it took, never more
+ * than bits_left; on an error it takes them all and stops PS until the
+ * next header. */
+static int raac_ps_read(raac_ps *ps, raac_bits *b, int bits_left)
+{
+   static const int8_t num_env_tab[2][4] = { { 0, 1, 2, 4 },
+                                              { 1, 2, 3, 4 } };
+   size_t start_pos = b->pos;
+   int    e, header, used;
+
+   header = (int)raac_getbits(b, 1);
+   if (header)
+   {
+      ps->enable_iid = (int)raac_getbits(b, 1);
+      if (ps->enable_iid)
+      {
+         int mode = (int)raac_getbits(b, 3);
+         if (mode > 5)
+            goto err;
+         ps->nr_iid_par    = raac_ps_nr_par[mode];
+         ps->iid_quant     = mode > 2;
+         ps->nr_ipdopd_par = raac_ps_nr_pd[mode];
+      }
+      ps->enable_icc = (int)raac_getbits(b, 1);
+      if (ps->enable_icc)
+      {
+         ps->icc_mode = (int)raac_getbits(b, 3);
+         if (ps->icc_mode > 5)
+            goto err;
+         ps->nr_icc_par = raac_ps_nr_par[ps->icc_mode];
+      }
+      ps->enable_ext = (int)raac_getbits(b, 1);
+   }
+
+   {
+      int frame_class = (int)raac_getbits(b, 1);
+      ps->num_env_old = ps->num_env;
+      ps->num_env     = num_env_tab[frame_class][raac_getbits(b, 2)];
+      ps->border[0]   = -1;
+      if (frame_class)
+      {
+         for (e = 1; e <= ps->num_env; e++)
+         {
+            ps->border[e] = (int)raac_getbits(b, 5);
+            if (ps->border[e] < ps->border[e - 1])
+               goto err;
+         }
+      }
+      else
+      {
+         int sh = ps->num_env == 4 ? 2 : ps->num_env == 2 ? 1 : 0;
+         for (e = 1; e <= ps->num_env; e++)
+            ps->border[e] = (e * 32 >> sh) - 1;
+      }
+   }
+
+   if (ps->enable_iid)
+   {
+      for (e = 0; e < ps->num_env; e++)
+      {
+         int dt = (int)raac_getbits(b, 1);
+         if (raac_ps_read_par(b, ps, ps->iid_par, ps->nr_iid_par,
+               ps->iid_quant ? dt : 2 + dt, ps->iid_quant ? -30 : -14,
+               e, dt, 0, 7 + 8 * ps->iid_quant) < 0)
+            goto err;
+      }
+   }
+   else
+      memset(ps->iid_par, 0, sizeof(ps->iid_par));
+
+   if (ps->enable_icc)
+   {
+      for (e = 0; e < ps->num_env; e++)
+      {
+         int dt = (int)raac_getbits(b, 1);
+         if (raac_ps_read_par(b, ps, ps->icc_par, ps->nr_icc_par, 4 + dt,
+               -7, e, dt, 0, 7) < 0)
+            goto err;
+         for (used = 0; used < ps->nr_icc_par; used++)
+            if (ps->icc_par[e][used] < 0)
+               goto err;
+      }
+   }
+   else
+      memset(ps->icc_par, 0, sizeof(ps->icc_par));
+
+   if (ps->enable_ext)
+   {
+      int cnt = (int)raac_getbits(b, 4);
+      if (cnt == 15)
+         cnt += (int)raac_getbits(b, 8);
+      cnt *= 8;
+      while (cnt > 7)
+      {
+         int    id = (int)raac_getbits(b, 2);
+         size_t at = b->pos;
+         if (id == 0)
+         {
+            /* ps_extension: ipd/opd */
+            ps->enable_ipdopd = (int)raac_getbits(b, 1);
+            if (ps->enable_ipdopd)
+               for (e = 0; e < ps->num_env; e++)
+               {
+                  int dt = (int)raac_getbits(b, 1);
+                  if (raac_ps_read_par(b, ps, ps->ipd_par, ps->nr_ipdopd_par,
+                        6 + dt, 0, e, dt, 7, 0) < 0)
+                     goto err;
+                  dt = (int)raac_getbits(b, 1);
+                  if (raac_ps_read_par(b, ps, ps->opd_par, ps->nr_ipdopd_par,
+                        8 + dt, 0, e, dt, 7, 0) < 0)
+                     goto err;
+               }
+            raac_getbits(b, 1);   /* reserved_ps */
+         }
+         cnt -= 2 + (int)(b->pos - at);
+      }
+      if (cnt < 0)
+         goto err;
+      b->pos += (size_t)cnt;
+   }
+
+   /* the last envelope ends at the frame end; when it does not, one
+    * more envelope repeats the last parameters up to it */
+   if (!ps->num_env || ps->border[ps->num_env] < 31)
+   {
+      int src = ps->num_env ? ps->num_env - 1 : ps->num_env_old - 1;
+      if (src >= 0 && src != ps->num_env)
+      {
+         memcpy(ps->iid_par[ps->num_env], ps->iid_par[src],
+               sizeof(ps->iid_par[0]));
+         memcpy(ps->icc_par[ps->num_env], ps->icc_par[src],
+               sizeof(ps->icc_par[0]));
+         memcpy(ps->ipd_par[ps->num_env], ps->ipd_par[src],
+               sizeof(ps->ipd_par[0]));
+         memcpy(ps->opd_par[ps->num_env], ps->opd_par[src],
+               sizeof(ps->opd_par[0]));
+      }
+      /* a previous frame's envelope may be of the other iid resolution */
+      for (e = 0; e < ps->nr_iid_par; e++)
+      {
+         int v = ps->iid_par[ps->num_env][e];
+         if (ps->enable_iid && (v < -7 - 8 * ps->iid_quant
+                  || v > 7 + 8 * ps->iid_quant))
+            goto err;
+      }
+      ps->num_env++;
+      ps->border[ps->num_env] = 31;
+   }
+
+   ps->is34_old = ps->is34;
+   if (ps->enable_iid || ps->enable_icc)
+      ps->is34 = (ps->enable_iid && ps->nr_iid_par == 34)
+              || (ps->enable_icc && ps->nr_icc_par == 34);
+
+   if (!ps->enable_ipdopd)
+   {
+      memset(ps->ipd_par, 0, sizeof(ps->ipd_par));
+      memset(ps->opd_par, 0, sizeof(ps->opd_par));
+   }
+   if (header)
+      ps->start = 1;
+
+   if (b->err)
+      goto err;
+   used = (int)(b->pos - start_pos);
+   if (used <= bits_left)
+      return used;
+err:
+   ps->start = 0;
+   b->err    = 0;
+   b->pos    = start_pos + (size_t)bits_left;
+   raac_ps_clear_par(ps);
+   return bits_left;
+}
+
+/* out[i] = sum over the 13 taps of filter * in, for each of n bands
+ * of filter, stored stride bands apart */
+static void raac_ps_hybrid_cx(float (*out)[2], const float (*in)[2],
+      const float (*f)[13][2], int stride, int n)
+{
+   int q, j;
+   for (q = 0; q < n; q++)
+   {
+      float re = 0.0f, im = 0.0f;
+      for (j = 0; j < 13; j++)
+      {
+         re += f[q][j][0] * in[j][0] - f[q][j][1] * in[j][1];
+         im += f[q][j][0] * in[j][1] + f[q][j][1] * in[j][0];
+      }
+      out[q * stride][0] = re;
+      out[q * stride][1] = im;
+   }
+}
+
+/* two real-filtered halves of a band, the upper first when reverse */
+static void raac_ps_hybrid2(const float (*in)[2], float (*out)[32][2],
+      int reverse)
+{
+   static const float g1[7] = { 0.0f, 0.01899487526049f, 0.0f,
+      -0.07293139167538f, 0.0f, 0.30596630545168f, 0.5f };
+   int i, j;
+   for (i = 0; i < 32; i++, in++)
+   {
+      float re_in = g1[6] * in[6][0], im_in = g1[6] * in[6][1];
+      float re_op = 0.0f, im_op = 0.0f;
+      for (j = 1; j < 6; j += 2)
+      {
+         re_op += g1[j] * (in[j][0] + in[12 - j][0]);
+         im_op += g1[j] * (in[j][1] + in[12 - j][1]);
+      }
+      out[ reverse][i][0] = re_in + re_op;
+      out[ reverse][i][1] = im_in + im_op;
+      out[!reverse][i][0] = re_in - re_op;
+      out[!reverse][i][1] = im_in - im_op;
+   }
+}
+
+static void raac_ps_hybrid_analysis(raac_ps *ps, const raac_ps_tables *t,
+      float (*out)[32][2], float X[2][38][64])
+{
+   int i, j, k;
+   for (i = 0; i < 5; i++)
+      for (j = 0; j < 38; j++)
+      {
+         ps->in_buf[i][j + 6][0] = X[0][j][i];
+         ps->in_buf[i][j + 6][1] = X[1][j][i];
+      }
+   if (ps->is34)
+   {
+      for (i = 0; i < 32; i++)
+      {
+         raac_ps_hybrid_cx(&out[ 0][i], (const float (*)[2])ps->in_buf[0] + i,
+               t->f34_0_12, 32, 12);
+         raac_ps_hybrid_cx(&out[12][i], (const float (*)[2])ps->in_buf[1] + i,
+               t->f34_1_8, 32, 8);
+         raac_ps_hybrid_cx(&out[20][i], (const float (*)[2])ps->in_buf[2] + i,
+               t->f34_2_4, 32, 4);
+         raac_ps_hybrid_cx(&out[24][i], (const float (*)[2])ps->in_buf[3] + i,
+               t->f34_2_4, 32, 4);
+         raac_ps_hybrid_cx(&out[28][i], (const float (*)[2])ps->in_buf[4] + i,
+               t->f34_2_4, 32, 4);
+      }
+      k = 27;
+   }
+   else
+   {
+      for (i = 0; i < 32; i++)
+      {
+         float tmp[8][2];
+         raac_ps_hybrid_cx(tmp, (const float (*)[2])ps->in_buf[0] + i,
+               t->f20_0_8, 1, 8);
+         out[0][i][0] = tmp[6][0];
+         out[0][i][1] = tmp[6][1];
+         out[1][i][0] = tmp[7][0];
+         out[1][i][1] = tmp[7][1];
+         out[2][i][0] = tmp[0][0];
+         out[2][i][1] = tmp[0][1];
+         out[3][i][0] = tmp[1][0];
+         out[3][i][1] = tmp[1][1];
+         out[4][i][0] = tmp[2][0] + tmp[5][0];
+         out[4][i][1] = tmp[2][1] + tmp[5][1];
+         out[5][i][0] = tmp[3][0] + tmp[4][0];
+         out[5][i][1] = tmp[3][1] + tmp[4][1];
+      }
+      raac_ps_hybrid2((const float (*)[2])ps->in_buf[1], out + 6, 1);
+      raac_ps_hybrid2((const float (*)[2])ps->in_buf[2], out + 8, 0);
+      k = 7;
+   }
+   /* the remaining QMF bands pass through */
+   for (i = ps->is34 ? 5 : 3; i < 64; i++)
+      for (j = 0; j < 32; j++)
+      {
+         out[k + i][j][0] = X[0][j][i];
+         out[k + i][j][1] = X[1][j][i];
+      }
+   for (i = 0; i < 5; i++)
+      memcpy(ps->in_buf[i], ps->in_buf[i] + 32, 6 * sizeof(ps->in_buf[i][0]));
+}
+
+static void raac_ps_hybrid_synthesis(float X[2][38][64], float (*in)[32][2],
+      int is34)
+{
+   int i, n, k;
+   for (n = 0; n < 32; n++)
+   {
+      for (k = 0; k < 5; k++)
+      {
+         X[0][n][k] = 0.0f;
+         X[1][n][k] = 0.0f;
+      }
+      if (is34)
+      {
+         static const int8_t first[6] = { 0, 12, 20, 24, 28, 32 };
+         for (k = 0; k < 5; k++)
+            for (i = first[k]; i < first[k + 1]; i++)
+            {
+               X[0][n][k] += in[i][n][0];
+               X[1][n][k] += in[i][n][1];
+            }
+      }
+      else
+      {
+         static const int8_t first[4] = { 0, 6, 8, 10 };
+         for (k = 0; k < 3; k++)
+            for (i = first[k]; i < first[k + 1]; i++)
+            {
+               X[0][n][k] += in[i][n][0];
+               X[1][n][k] += in[i][n][1];
+            }
+      }
+   }
+   for (k = is34 ? 5 : 3; k < 64; k++)
+      for (n = 0; n < 32; n++)
+      {
+         X[0][n][k] = in[k + (is34 ? 27 : 7)][n][0];
+         X[1][n][k] = in[k + (is34 ? 27 : 7)][n][1];
+      }
+}
+
+/* the decorrelated signal d from s: transient-attenuated all-pass
+ * chains in the low bands, plain delays above (8.6.4.5) */
+static void raac_ps_decorrelate(raac_ps *ps, const raac_ps_tables *t,
+      float work[38][64], float (*out)[32][2], float (*s)[32][2])
+{
+   static const float a[RAAC_PS_LINKS] = {
+      0.65143905753106f, 0.56471812200776f, 0.48954165955695f };
+   const int     is34   = ps->is34;
+   const int8_t *k_to_i = is34 ? raac_ps_k_to_i_34 : raac_ps_k_to_i_20;
+   int i, k, m, n;
+
+   /* Hybrid analysis has consumed the mono matrix. Its real plane
+    * holds one row per parameter band until synthesis replaces it. */
+   for (i = 0; i < raac_ps_nr_par_bands[is34]; i++)
+      memset(work[i], 0, 32 * sizeof(float));
+   if (is34 != ps->is34_old)
+   {
+      memset(ps->peak_decay_nrg,         0, sizeof(ps->peak_decay_nrg));
+      memset(ps->power_smooth,           0, sizeof(ps->power_smooth));
+      memset(ps->peak_decay_diff_smooth, 0, sizeof(ps->peak_decay_diff_smooth));
+      memset(ps->delay,                  0, sizeof(ps->delay));
+      memset(ps->ap_delay,               0, sizeof(ps->ap_delay));
+   }
+
+   for (k = 0; k < raac_ps_nr_bands[is34]; k++)
+   {
+      float *p = work[k_to_i[k]];
+      for (n = 0; n < 32; n++)
+         p[n] += s[k][n][0] * s[k][n][0] + s[k][n][1] * s[k][n][1];
+   }
+
+   /* Each power value becomes its gain after its last use. */
+   for (i = 0; i < raac_ps_nr_par_bands[is34]; i++)
+      for (n = 0; n < 32; n++)
+      {
+         float decayed = 0.76592833836465f * ps->peak_decay_nrg[i];
+         float denom;
+         ps->peak_decay_nrg[i] = decayed > work[i][n]
+                               ? decayed : work[i][n];
+         ps->power_smooth[i] += 0.25f * (work[i][n]
+               - ps->power_smooth[i]);
+         ps->peak_decay_diff_smooth[i] += 0.25f * (ps->peak_decay_nrg[i]
+               - work[i][n] - ps->peak_decay_diff_smooth[i]);
+         denom = 1.5f * ps->peak_decay_diff_smooth[i];
+         work[i][n] = denom > ps->power_smooth[i]
+                        ? ps->power_smooth[i] / denom : 1.0f;
+      }
+
+   /* Read the current frame directly from the hybrid analysis.
+    * Only the first lag samples come from the previous frame. */
+   for (k = 0; k < raac_ps_nr_ap_bands[is34]; k++)
+   {
+      const float *gain = work[k_to_i[k]];
+      const float *phi  = t->phi_fract[is34][k];
+      const float (*q)[2] = (const float (*)[2])t->q_fract[is34][k];
+      unsigned head = ps->ap_head % RAAC_PS_AP_DELAY;
+      float slope = 1.0f - 0.05f * (float)(k - raac_ps_decay_cutoff[is34]);
+      float ag[RAAC_PS_LINKS];
+      if (slope < 0.0f)
+         slope = 0.0f;
+      if (slope > 1.0f)
+         slope = 1.0f;
+      for (m = 0; m < RAAC_PS_LINKS; m++)
+         ag[m] = a[m] * slope;
+      for (n = 0; n < 32; n++)
+      {
+         const float *d = n < 2 ? ps->delay[k][n] : s[k][n - 2];
+         float in_re = d[0] * phi[0] - d[1] * phi[1];
+         float in_im = d[0] * phi[1] + d[1] * phi[0];
+         for (m = 0; m < RAAC_PS_LINKS; m++)
+         {
+            float (*ap)[2] = ps->ap_delay[k][m];
+            /* The three links read three, four and five slots back. */
+            unsigned tap = (head + 2 - m) % RAAC_PS_AP_DELAY;
+            float lre = ap[tap][0], lim = ap[tap][1];
+            float apd_re = in_re, apd_im = in_im;
+            float a_re = ag[m] * in_re, a_im = ag[m] * in_im;
+            in_re = lre * q[m][0] - lim * q[m][1] - a_re;
+            in_im = lre * q[m][1] + lim * q[m][0] - a_im;
+            ap[head][0] = apd_re + ag[m] * in_re;
+            ap[head][1] = apd_im + ag[m] * in_im;
+         }
+         if (++head == RAAC_PS_AP_DELAY)
+            head = 0;
+         out[k][n][0] = gain[n] * in_re;
+         out[k][n][1] = gain[n] * in_im;
+      }
+      memcpy(ps->delay[k], s[k] + 30, 2 * sizeof(s[k][0]));
+   }
+   ps->ap_head = (ps->ap_head + 32) % RAAC_PS_AP_DELAY;
+   for (; k < raac_ps_nr_bands[is34]; k++)
+   {
+      const float *gain = work[k_to_i[k]];
+      int          lag  = k < raac_ps_short_delay[is34] ? 14 : 1;
+      for (n = 0; n < 32; n++)
+      {
+         const float *d = n < lag ? ps->delay[k][n] : s[k][n - lag];
+         out[k][n][0] = gain[n] * d[0];
+         out[k][n][1] = gain[n] * d[1];
+      }
+      memcpy(ps->delay[k], s[k] + 32 - lag, lag * sizeof(s[k][0]));
+   }
+}
+
+/* parameters to the 20 or 34 band resolution (Tables 8.46 and 8.47) */
+static void raac_ps_map_34_to_20(int8_t *o, const int8_t *p, int full)
+{
+   o[ 0] = (int8_t)((2 * p[ 0] + p[ 1]) / 3);
+   o[ 1] = (int8_t)((p[ 1] + 2 * p[ 2]) / 3);
+   o[ 2] = (int8_t)((2 * p[ 3] + p[ 4]) / 3);
+   o[ 3] = (int8_t)((p[ 4] + 2 * p[ 5]) / 3);
+   o[ 4] = (int8_t)((p[ 6] + p[ 7]) / 2);
+   o[ 5] = (int8_t)((p[ 8] + p[ 9]) / 2);
+   o[ 6] = p[10];
+   o[ 7] = p[11];
+   o[ 8] = (int8_t)((p[12] + p[13]) / 2);
+   o[ 9] = (int8_t)((p[14] + p[15]) / 2);
+   o[10] = p[16];
+   if (full)
+   {
+      o[11] = p[17];
+      o[12] = p[18];
+      o[13] = p[19];
+      o[14] = (int8_t)((p[20] + p[21]) / 2);
+      o[15] = (int8_t)((p[22] + p[23]) / 2);
+      o[16] = (int8_t)((p[24] + p[25]) / 2);
+      o[17] = (int8_t)((p[26] + p[27]) / 2);
+      o[18] = (int8_t)((p[28] + p[29] + p[30] + p[31]) / 4);
+      o[19] = (int8_t)((p[32] + p[33]) / 2);
+   }
+}
+
+static void raac_ps_map_10_to_20(int8_t *o, const int8_t *p, int full)
+{
+   int b = full ? 9 : 4;
+   if (!full)
+      o[10] = 0;
+   for (; b >= 0; b--)
+      o[2 * b + 1] = o[2 * b] = p[b];
+}
+
+/* 34-band position of each 20-band parameter, and of each 10-band one */
+static const int8_t raac_ps_20_of_34[34] = {
+    0, -1,  1,  2, -2,  3,  4,  4,  5,  5,  6,  7,  8,  8,  9,  9, 10,
+   11, 12, 13, 14, 14, 15, 15, 16, 16, 17, 17, 18, 18, 18, 18, 19, 19 };
+static const int8_t raac_ps_10_of_34[34] = {
+    0,  0,  0,  1,  1,  1,  2,  2,  2,  2,  3,  3,  4,  4,  4,  4,  5,
+    5,  6,  6,  7,  7,  7,  7,  8,  8,  8,  8,  9,  9,  9,  9,  9,  9 };
+
+static void raac_ps_map_to_34(int8_t *o, const int8_t *p, int from20,
+      int full)
+{
+   int b, n = full ? 34 : 17;
+   for (b = 0; b < n; b++)
+   {
+      if (!from20)
+         o[b] = p[raac_ps_10_of_34[b]];
+      else if (raac_ps_20_of_34[b] == -1)
+         o[b] = (int8_t)((p[0] + p[1]) / 2);
+      else if (raac_ps_20_of_34[b] == -2)
+         o[b] = (int8_t)((p[2] + p[3]) / 2);
+      else
+         o[b] = p[raac_ps_20_of_34[b]];
+   }
+   if (!full)
+      o[16] = from20 ? p[10] : 0;
+}
+
+/* a mixing value carried from 20 to 34 bands and back, in place */
+static void raac_ps_val_20_to_34(float *p)
+{
+   float v[20];
+   int   b;
+   memcpy(v, p, sizeof(v));
+   for (b = 0; b < 34; b++)
+   {
+      int s = raac_ps_20_of_34[b];
+      p[b] = s == -1 ? 0.5f * (v[0] + v[1])
+           : s == -2 ? 0.5f * (v[2] + v[3]) : v[s];
+   }
+}
+
+static void raac_ps_val_34_to_20(float *p)
+{
+   p[ 0] = (2 * p[ 0] + p[ 1]) * 0.33333333f;
+   p[ 1] = (p[ 1] + 2 * p[ 2]) * 0.33333333f;
+   p[ 2] = (2 * p[ 3] + p[ 4]) * 0.33333333f;
+   p[ 3] = (p[ 4] + 2 * p[ 5]) * 0.33333333f;
+   p[ 4] = 0.5f * (p[ 6] + p[ 7]);
+   p[ 5] = 0.5f * (p[ 8] + p[ 9]);
+   p[ 6] = p[10];
+   p[ 7] = p[11];
+   p[ 8] = 0.5f * (p[12] + p[13]);
+   p[ 9] = 0.5f * (p[14] + p[15]);
+   p[10] = p[16];
+   p[11] = p[17];
+   p[12] = p[18];
+   p[13] = p[19];
+   p[14] = 0.5f * (p[20] + p[21]);
+   p[15] = 0.5f * (p[22] + p[23]);
+   p[16] = 0.5f * (p[24] + p[25]);
+   p[17] = 0.5f * (p[26] + p[27]);
+   p[18] = (p[28] + p[29] + p[30] + p[31]) * 0.25f;
+   p[19] = 0.5f * (p[32] + p[33]);
+}
+
+/* the envelopes' parameters at the processing resolution: mapped into
+ * buf, or used as they are when they already match */
+static int8_t (*raac_ps_remap(int8_t (*buf)[RAAC_PS_MAX_PAR],
+      int8_t (*par)[RAAC_PS_MAX_PAR], int num_par, int num_env, int is34,
+      int full))[RAAC_PS_MAX_PAR]
+{
+   int e;
+   if (is34)
+   {
+      if (num_par == 34 || num_par == 17)
+         return par;
+      for (e = 0; e < num_env; e++)
+         raac_ps_map_to_34(buf[e], par[e], num_par == 20 || num_par == 11,
+               full);
+   }
+   else
+   {
+      if (num_par == 20 || num_par == 11)
+         return par;
+      for (e = 0; e < num_env; e++)
+      {
+         if (num_par == 34 || num_par == 17)
+            raac_ps_map_34_to_20(buf[e], par[e], full);
+         else
+            raac_ps_map_10_to_20(buf[e], par[e], full);
+      }
+   }
+   return buf;
+}
+
+/* mix s (in l) and the decorrelated d (in r) into left and right
+ * (8.6.4.6), the matrices interpolated linearly across each envelope */
+static void raac_ps_stereo(raac_ps *ps, const raac_ps_tables *t,
+      float (*l)[32][2], float (*r)[32][2])
+{
+   int8_t iid_buf[RAAC_PS_MAX_ENV][RAAC_PS_MAX_PAR];
+   int8_t icc_buf[RAAC_PS_MAX_ENV][RAAC_PS_MAX_PAR];
+   int8_t ipd_buf[RAAC_PS_MAX_ENV][RAAC_PS_MAX_PAR];
+   int8_t opd_buf[RAAC_PS_MAX_ENV][RAAC_PS_MAX_PAR];
+   int8_t (*iid)[RAAC_PS_MAX_PAR], (*icc)[RAAC_PS_MAX_PAR];
+   int8_t (*ipd)[RAAC_PS_MAX_PAR] = ps->ipd_par;
+   int8_t (*opd)[RAAC_PS_MAX_PAR] = ps->opd_par;
+   const int     is34   = ps->is34;
+   const int8_t *k_to_i = is34 ? raac_ps_k_to_i_34 : raac_ps_k_to_i_20;
+   const float (*lut)[8][4] = (const float (*)[8][4])
+         (ps->icc_mode < 3 ? t->HA : t->HB);
+   int e, b, k, j, h;
+
+   /* the previous frame's last matrices start this one */
+   if (ps->num_env_old)
+      for (h = 0; h < 4; h++)
+         for (j = 0; j < 2; j++)
+            memcpy(ps->H[h][j][0], ps->H[h][j][ps->num_env_old],
+                  sizeof(ps->H[h][j][0]));
+
+   iid = raac_ps_remap(iid_buf, ps->iid_par, ps->nr_iid_par, ps->num_env,
+         is34, 1);
+   icc = raac_ps_remap(icc_buf, ps->icc_par, ps->nr_icc_par, ps->num_env,
+         is34, 1);
+   if (ps->enable_ipdopd)
+   {
+      ipd = raac_ps_remap(ipd_buf, ps->ipd_par, ps->nr_ipdopd_par,
+            ps->num_env, is34, 0);
+      opd = raac_ps_remap(opd_buf, ps->opd_par, ps->nr_ipdopd_par,
+            ps->num_env, is34, 0);
+   }
+   if (is34 != ps->is34_old)
+   {
+      for (h = 0; h < 4; h++)
+         for (j = 0; j < 2; j++)
+         {
+            if (is34)
+               raac_ps_val_20_to_34(ps->H[h][j][0]);
+            else
+               raac_ps_val_34_to_20(ps->H[h][j][0]);
+         }
+      memset(ps->ipd_hist, 0, sizeof(ps->ipd_hist));
+      memset(ps->opd_hist, 0, sizeof(ps->opd_hist));
+   }
+
+   for (e = 0; e < ps->num_env; e++)
+   {
+      int   start = ps->border[e], stop = ps->border[e + 1];
+      float width = 1.0f / (float)(stop - start ? stop - start : 1);
+
+      for (b = 0; b < raac_ps_nr_par_bands[is34]; b++)
+      {
+         const float *m = lut[iid[e][b] + 7 + 23 * ps->iid_quant][icc[e][b]];
+         float hr[4];
+         hr[0] = m[0];
+         hr[1] = m[1];
+         hr[2] = m[2];
+         hr[3] = m[3];
+         if (ps->enable_ipdopd && b < raac_ps_nr_pd_bands[is34])
+         {
+            int   oi = ps->opd_hist[b] * 8 + opd[e][b];
+            int   ii = ps->ipd_hist[b] * 8 + ipd[e][b];
+            float ore = t->pd_re[oi], oim = t->pd_im[oi];
+            float ire = t->pd_re[ii], iim = t->pd_im[ii];
+            float adj_re = ore * ire + oim * iim;
+            float adj_im = oim * ire - ore * iim;
+            ps->opd_hist[b] = (int8_t)(oi & 0x3F);
+            ps->ipd_hist[b] = (int8_t)(ii & 0x3F);
+            ps->H[0][1][e + 1][b] = hr[0] * oim;
+            ps->H[1][1][e + 1][b] = hr[1] * adj_im;
+            ps->H[2][1][e + 1][b] = hr[2] * oim;
+            ps->H[3][1][e + 1][b] = hr[3] * adj_im;
+            hr[0] *= ore;
+            hr[1] *= adj_re;
+            hr[2] *= ore;
+            hr[3] *= adj_re;
+         }
+         for (h = 0; h < 4; h++)
+            ps->H[h][0][e + 1][b] = hr[h];
+      }
+
+      if (stop == start)
+         continue;
+      for (k = 0; k < raac_ps_nr_bands[is34]; k++)
+      {
+         float hc[2][4], hs[2][4];
+         float (*lk)[2] = l[k] + 1 + start;
+         float (*rk)[2] = r[k] + 1 + start;
+         int   n;
+         b = k_to_i[k];
+         for (h = 0; h < 4; h++)
+         {
+            hc[0][h] = ps->H[h][0][e][b];
+            hs[0][h] = (ps->H[h][0][e + 1][b] - hc[0][h]) * width;
+         }
+         if (ps->enable_ipdopd)
+         {
+            /* the bands the hybrid filters mirror take the phase
+             * the other way round */
+            float sign = ((is34 && k >= 9 && k <= 13) || (!is34 && k <= 1))
+                       ? -1.0f : 1.0f;
+            for (h = 0; h < 4; h++)
+            {
+               hc[1][h] = sign * ps->H[h][1][e][b];
+               hs[1][h] = (ps->H[h][1][e + 1][b] - hc[1][h]) * width;
+            }
+            for (n = 0; n < stop - start; n++)
+            {
+               float lre = lk[n][0], lim = lk[n][1];
+               float rre = rk[n][0], rim = rk[n][1];
+               for (h = 0; h < 4; h++)
+               {
+                  hc[0][h] += hs[0][h];
+                  hc[1][h] += hs[1][h];
+               }
+               lk[n][0] = hc[0][0] * lre + hc[0][2] * rre
+                        - hc[1][0] * lim - hc[1][2] * rim;
+               lk[n][1] = hc[0][0] * lim + hc[0][2] * rim
+                        + hc[1][0] * lre + hc[1][2] * rre;
+               rk[n][0] = hc[0][1] * lre + hc[0][3] * rre
+                        - hc[1][1] * lim - hc[1][3] * rim;
+               rk[n][1] = hc[0][1] * lim + hc[0][3] * rim
+                        + hc[1][1] * lre + hc[1][3] * rre;
+            }
+         }
+         else
+            for (n = 0; n < stop - start; n++)
+            {
+               float lre = lk[n][0], lim = lk[n][1];
+               float rre = rk[n][0], rim = rk[n][1];
+               for (h = 0; h < 4; h++)
+                  hc[0][h] += hs[0][h];
+               lk[n][0] = hc[0][0] * lre + hc[0][2] * rre;
+               lk[n][1] = hc[0][0] * lim + hc[0][2] * rim;
+               rk[n][0] = hc[0][1] * lre + hc[0][3] * rre;
+               rk[n][1] = hc[0][1] * lim + hc[0][3] * rim;
+            }
+      }
+   }
+}
+
+/* Produce both hybrid channels before reusing X for synthesis.
+ * top is the first QMF band above the signal. */
+static void raac_ps_apply(raac_ps *ps, const raac_ps_tables *t,
+      raac_ps_hybrid left, raac_ps_hybrid right, float X[2][38][64], int top)
+{
+   const int is34 = ps->is34;
+   top += raac_ps_nr_bands[is34] - 64;
+   if (top < 0)
+      top = 0;
+   if (top < raac_ps_nr_bands[is34])
+      memset(ps->delay + top, 0,
+            (size_t)(raac_ps_nr_bands[is34] - top) * sizeof(ps->delay[0]));
+   if (top < raac_ps_nr_ap_bands[is34])
+      memset(ps->ap_delay + top, 0,
+            (size_t)(raac_ps_nr_ap_bands[is34] - top) * sizeof(ps->ap_delay[0]));
+
+   raac_ps_hybrid_analysis(ps, t, left, X);
+   raac_ps_decorrelate(ps, t, X[0], right, left);
+   raac_ps_stereo(ps, t, left, right);
+}
+
+/* CRC-10 covers the payload after the checksum, including fill bits. */
+static int raac_sbr_crc_check(const raac_bits *b, size_t count)
+{
+   size_t at, end;
+   unsigned crc = 0;
+   unsigned expected;
+   if (count < 2) return -1;
+   expected = (raac_peek32(b) >> 18) & 0x3ff;
+   at = b->offset + b->pos + 14; /* extension_type + bs_sbr_crc_bits */
+   end = b->offset + b->pos + count * 8;
+   for (; at < end; at++)
+   {
+      unsigned input = (b->buf[at >> 3] >> (7 - (at & 7))) & 1;
+      unsigned high = (crc >> 9) ^ input;
+      crc = ((crc << 1) ^ (high ? 0x233u : 0)) & 0x3ff;
+   }
+   return crc == expected ? 0 : -1;
+}
+
 static void raac_sbr_extension(raac_t *a, raac_sbr *s, raac_bits *b,
       int crc, size_t cnt)
 {
@@ -5036,14 +5643,38 @@ static void raac_sbr_extension(raac_t *a, raac_sbr *s, raac_bits *b,
 #endif
       if (raac_getbits(b, 1))  /* bs_extended_data                  */
       {
-         unsigned left = raac_getbits(b, 4);
-         if (left == 15)
-            left += raac_getbits(b, 8);
-         b->pos += (size_t)left * 8;   /* PS and fill: skipped       */
+         int    bits = (int)raac_getbits(b, 4);
+         size_t end;
+         if (bits == 15)
+            bits += (int)raac_getbits(b, 8);
+         bits *= 8;
+         end   = b->pos + (size_t)bits;
+         while (bits > 7)
+         {
+            int id = (int)raac_getbits(b, 2);
+            bits  -= 2;
+            if (id == 2 && a->ps && !s->is_cpe)  /* EXTENSION_ID_PS */
+               bits -= raac_ps_read(a->ps, b, bits);
+            else
+               break;              /* fill */
+         }
+         b->pos = end;
       }
       if (b->err || b->pos > limit)
          raac_sbr_turnoff(s);
    }
+}
+
+static int raac_alloc_cce(raac_t *a)
+{
+   a->cce = (raac_cce*)calloc(RAAC_MAX_CCE, sizeof(raac_cce));
+   return a->cce != NULL;
+}
+
+static int raac_alloc_sbr(raac_t *a)
+{
+   a->sbr = (raac_sbr*)calloc(RAAC_MAX_SBR, sizeof(raac_sbr));
+   return a->sbr != NULL;
 }
 
 /* Apply every active CCE at one coupling point to one element, in
@@ -5052,11 +5683,28 @@ static void raac_couple_all(raac_t *a, int point, int is_cpe, int tag,
       unsigned ch0, float *pcm0, float *pcm1)
 {
    int t, s;
+   if (!a->cce)
+      return;
    for (t = 0; t < 16; t++)
       for (s = 0; s < RAAC_MAX_CCE; s++)
          if (a->cce[s].in_use && a->cce[s].tag == t)
             raac_cce_couple(a, &a->cce[s], point, is_cpe, tag,
                   ch0, pcm0, pcm1);
+}
+
+/* Alignment is relative to the enclosing raw_data_block. */
+static int raac_skip_dse(raac_bits *b)
+{
+   unsigned align, count;
+   raac_getbits(b, 4);
+   align = raac_getbits(b, 1);
+   count = raac_getbits(b, 8);
+   if (count == 255) count += raac_getbits(b, 8);
+   if (align) b->pos = (b->pos + 7) & ~(size_t)7;
+   if (b->err || b->pos > b->bits
+         || count > (b->bits - b->pos) / 8) return -1;
+   b->pos += (size_t)count * 8;
+   return 0;
 }
 
 /* program_config_element (14496-3 4.4.1.1). Parses one PCE, leaving
@@ -5067,11 +5715,13 @@ static void raac_couple_all(raac_t *a, int point, int is_cpe, int tag,
  * truncated. byte_alignment() inside a PCE is
  * relative to the start of the enclosing structure - the ASC or the
  * raw_data_block - and the bit reader's buffer begins there in both
- * callers, so aligning the raw position is correct. */
-static int raac_pce(raac_bits *b, int *elems, int *channels)
+ * forms, so aligning the raw position is correct. */
+static int raac_pce(raac_bits *b, int *elems, int *channels,
+      uint8_t *pos, uint8_t *ids)
 {
    int nfront, nside, nback, nlfe, nassoc, ncc;
    int i, n_elems, n_ch;
+   int fsce = 0, fcpe = 0, bcpe = 0, bsce = 0, scpe = 0;
    raac_getbits(b, 4);           /* element_instance_tag       */
    raac_getbits(b, 2);           /* object_type                */
    raac_getbits(b, 4);           /* sampling_frequency_index   */
@@ -5088,15 +5738,67 @@ static int raac_pce(raac_bits *b, int *elems, int *channels)
    if (raac_getbits(b, 1))       /* matrix_mixdown_idx_present */
       raac_getbits(b, 3);        /* idx + pseudo_surround      */
    n_elems = nfront + nside + nback + nlfe;
-   n_ch    = nlfe;
+   n_ch = 0;
    for (i = 0; i < nfront + nside + nback; i++)
    {
-      /* element_is_cpe + element_tag_select */
-      n_ch += raac_getbits(b, 1) ? 2 : 1;
-      raac_getbits(b, 4);
+      /* element_is_cpe + element_tag_select; the speaker each channel
+       * stands for follows from the group and the element's place in
+       * it, as WAVE positions (raac_wave_pos), 0xFF where none fits */
+      int     cpe = (int)raac_getbits(b, 1);
+      uint8_t p0  = 0xFF, p1 = 0xFF;
+      unsigned tag = raac_getbits(b, 4);
+      if (ids && n_ch < RAAC_MAX_CH)
+         ids[n_ch] = (uint8_t)((cpe ? 32 : 0) | (tag << 1));
+      if (ids && cpe && n_ch + 1 < RAAC_MAX_CH)
+         ids[n_ch + 1] = (uint8_t)(32 | (tag << 1) | 1);
+      if (i < nfront)
+      {
+         if (!cpe)
+            p0 = fsce++ ? 0xFF : RAAC_WAVE_FC;
+         else if (fcpe++ == 0)
+         {
+            p0 = RAAC_WAVE_FL;
+            p1 = RAAC_WAVE_FR;
+         }
+         else if (fcpe == 2)
+         {
+            p0 = RAAC_WAVE_FLC;
+            p1 = RAAC_WAVE_FRC;
+         }
+      }
+      else if (i < nfront + nside)
+      {
+         if (cpe && scpe++ == 0)
+         {
+            p0 = RAAC_WAVE_SL;
+            p1 = RAAC_WAVE_SR;
+         }
+      }
+      else if (!cpe)
+         p0 = bsce++ ? 0xFF : RAAC_WAVE_BC;
+      else if (bcpe++ == 0)
+      {
+         p0 = RAAC_WAVE_BL;
+         p1 = RAAC_WAVE_BR;
+      }
+      if (pos && n_ch < RAAC_MAX_CH)
+         pos[n_ch] = p0;
+      if (pos && cpe && n_ch + 1 < RAAC_MAX_CH)
+         pos[n_ch + 1] = p1;
+      n_ch += cpe ? 2 : 1;
    }
    for (i = 0; i < nlfe; i++)
-      raac_getbits(b, 4);        /* lfe_element_tag_select     */
+   {
+      if (pos && n_ch + i < RAAC_MAX_CH)
+         pos[n_ch + i] = i ? 0xFF : RAAC_WAVE_LFE;
+   }
+   n_ch += nlfe;
+   for (i = 0; i < nlfe; i++)
+   {
+      unsigned tag = raac_getbits(b, 4);
+      if (ids && n_ch - nlfe + i < RAAC_MAX_CH)
+         ids[n_ch - nlfe + i] = (uint8_t)(96 | (tag << 1));
+   }
    for (i = 0; i < nassoc; i++)
       raac_getbits(b, 4);        /* assoc_data_element_tag     */
    for (i = 0; i < ncc; i++)
@@ -5109,7 +5811,7 @@ static int raac_pce(raac_bits *b, int *elems, int *channels)
       size_t cf = (size_t)raac_getbits(b, 8);
       b->pos += cf * 8;
    }
-   if (b->pos > b->size * 8 || b->err)
+   if (b->pos > b->bits || b->err)
       return -1;
    if (elems)
       *elems    = n_elems;
@@ -5122,6 +5824,44 @@ static int raac_pce(raac_bits *b, int *elems, int *channels)
  * 1 mono, 2 stereo, 3 SCE+CPE, 4 SCE+CPE+SCE, 5 SCE+2CPE,
  * 6 adds an LFE (5.1), 7 is SCE+3CPE+LFE (7.1, eight channels) */
 static const uint8_t raac_chcfg_channels[8] = { 0, 1, 2, 3, 4, 5, 6, 8 };
+
+/* WAVE speaker positions per channelConfiguration, in element
+ * transmission order. 7 follows the common reading of its second
+ * and third CPE as the side and back pairs. */
+static const uint8_t raac_chcfg_pos[8][RAAC_MAX_CH] = {
+   { 0 },
+   { RAAC_WAVE_FC },
+   { RAAC_WAVE_FL, RAAC_WAVE_FR },
+   { RAAC_WAVE_FC, RAAC_WAVE_FL, RAAC_WAVE_FR },
+   { RAAC_WAVE_FC, RAAC_WAVE_FL, RAAC_WAVE_FR, RAAC_WAVE_BC },
+   { RAAC_WAVE_FC, RAAC_WAVE_FL, RAAC_WAVE_FR, RAAC_WAVE_BL,
+     RAAC_WAVE_BR },
+   { RAAC_WAVE_FC, RAAC_WAVE_FL, RAAC_WAVE_FR, RAAC_WAVE_BL,
+     RAAC_WAVE_BR, RAAC_WAVE_LFE },
+   { RAAC_WAVE_FC, RAAC_WAVE_FL, RAAC_WAVE_FR, RAAC_WAVE_SL,
+     RAAC_WAVE_SR, RAAC_WAVE_BL, RAAC_WAVE_BR, RAAC_WAVE_LFE }
+};
+
+/* The WAVE order of channels at speaker positions pos: by position,
+ * the order WAVEFORMATEXTENSIBLE lists its speaker bits. Returns 0,
+ * or -1 when a channel has no position or two share one. */
+static int raac_make_wave_map(uint8_t *map, const uint8_t *pos,
+      unsigned channels)
+{
+   unsigned i, j, n = 0;
+   unsigned used = 0;
+   for (i = 0; i < channels; i++)
+   {
+      if (pos[i] > RAAC_WAVE_SR || (used & (1u << pos[i])))
+         return -1;
+      used |= 1u << pos[i];
+   }
+   for (j = 0; j <= RAAC_WAVE_SR; j++)
+      for (i = 0; i < channels; i++)
+         if (pos[i] == j)
+            map[n++] = (uint8_t)i;
+   return 0;
+}
 
 /* Map an explicitly coded sampling frequency onto the sampling
  * frequency index whose scalefactor band tables apply, per the
@@ -5141,17 +5881,17 @@ static int raac_freq_to_sfi(unsigned freq)
 
 /* ===== public API ===== */
 
-raac_t *raac_open(const uint8_t *asc, size_t asc_size)
+static int raac_parse_config(raac_bits *source, raac_bits *pce,
+      int sync_extension, raac_config *config)
 {
-   raac_t   *a;
-   raac_bits b;
-   unsigned  aot, sfi, chcfg, freq, channels, frame_960;
-   unsigned  sbr_explicit, ext_freq;
-   int       i;
-
-   if (!asc || asc_size < 2)
-      return NULL;
-   raac_bits_init(&b, asc, asc_size);
+   raac_bits b = *source;
+   unsigned aot, sfi, chcfg, freq, channels, frame_960;
+   unsigned sbr_explicit, ext_freq;
+   uint8_t *pos = config->pos, *ids = config->ids;
+   int i;
+   memset(config, 0, sizeof(*config));
+   memset(pos, 0xFF, sizeof(config->pos));
+   memset(ids, 0xFF, sizeof(config->ids));
    aot = raac_getbits(&b, 5);
    if (aot == 31)
       aot = 32 + raac_getbits(&b, 6);
@@ -5165,14 +5905,12 @@ raac_t *raac_open(const uint8_t *asc, size_t asc_size)
    if (aot == 5 || aot == 29)
    {
       /* hierarchical HE-AAC signaling: the first rate is the core
-       * codec's, the extension rate is the SBR output. An AOT-29
-       * (HE-AAC v2) stream opens as v1: the parametric-stereo
-       * payload is skipped and the SBR mono output is decoded. */
+       * codec's, the extension rate is the SBR output */
       unsigned ext_sfi = raac_getbits(&b, 4);
       if (ext_sfi == 15)
          ext_freq = raac_getbits(&b, 24);
       else if (ext_sfi > 12)
-         return NULL;
+         return -1;
       else
          ext_freq = raac_sample_rates[ext_sfi];
       sbr_explicit = 1;
@@ -5181,46 +5919,52 @@ raac_t *raac_open(const uint8_t *asc, size_t asc_size)
          aot = 32 + raac_getbits(&b, 6);
    }
    if (aot != 2) /* AAC-LC core only */
-      return NULL;
+      return -1;
    if (sfi == 15)
    {
       if (!freq)
-         return NULL;
+         return -1;
       sfi = (unsigned)raac_freq_to_sfi(freq);
    }
    else if (sfi > 12)
-      return NULL;
+      return -1;
    else
       freq = raac_sample_rates[sfi];
    if (chcfg > 7)
-      return NULL;
+      return -1;
    frame_960 = raac_getbits(&b, 1); /* frameLengthFlag: 960 frames */
    if (raac_getbits(&b, 1)) /* dependsOnCoreCoder */
-      return NULL;
+      return -1;
    if (raac_getbits(&b, 1)) /* extensionFlag */
-      return NULL;
+      return -1;
    if (chcfg == 0)
    {
-      /* the channel layout is deferred to a PCE embedded in the
-       * GASpecificConfig; the frame parser assigns elements to output
-       * channels sequentially, so any coupling-free layout that fits
-       * is decodable */
+      /* PCE slots keep each element's overlap history at a fixed index. */
       int elems = 0, nch = 0;
-      if (raac_pce(&b, &elems, &nch) < 0)
-         return NULL;
+      if (raac_pce(pce ? pce : &b, &elems, &nch, pos, ids) < 0)
+         return -1;
       if (nch < 1 || nch > RAAC_MAX_CH)
-         return NULL;
+         return -1;
       channels = (unsigned)nch;
+      for (i = 0; i < nch; i++)
+      {
+         int j;
+         for (j = 0; j < i; j++)
+            if (ids[i] == ids[j]) return -1;
+      }
    }
    else
+   {
       channels = raac_chcfg_channels[chcfg];
+      memcpy(pos, raac_chcfg_pos[chcfg], sizeof(config->pos));
+   }
    if (b.err)
-      return NULL;
+      return -1;
 
    /* backward-compatible signaling: a syncExtension after the
     * GASpecificConfig carries sbrPresentFlag for players that parse
     * it; older decoders stop reading at the config end */
-   if (!sbr_explicit && b.size * 8 - b.pos >= 16)
+   if (sync_extension && !sbr_explicit && b.bits - b.pos >= 16)
    {
       if (raac_getbits(&b, 11) == 0x2b7)
       {
@@ -5234,21 +5978,37 @@ raac_t *raac_open(const uint8_t *asc, size_t asc_size)
                ext_freq = raac_getbits(&b, 24);
             else if (ext_sfi <= 12)
                ext_freq = raac_sample_rates[ext_sfi];
+            if (sync_extension > 1 && (!ext_freq || b.err)) return -1;
             if (!b.err && ext_freq)
                sbr_explicit = 1;
          }
       }
       /* trailing garbage after the config is not an open failure */
+      if (sync_extension > 1 && b.err) return -1;
       b.err = 0;
    }
 
-   if (!(a = (raac_t*)calloc(1, sizeof(*a))))
-      return NULL;
-   a->sfi         = (int)sfi;
-   a->sample_rate = freq;
-   a->channels    = channels;
-   a->frame_len   = frame_960 ? 960 : 1024;
-   a->noise_state = 0x1f2e3d4cu;
+   config->aot = aot;
+   config->sfi = sfi;
+   config->chcfg = chcfg;
+   config->freq = freq;
+   config->channels = channels;
+   config->frame_960 = frame_960;
+   config->sbr_explicit = sbr_explicit;
+   config->ext_freq = ext_freq;
+   *source = b;
+   return 0;
+}
+
+static raac_t *raac_open_parsed(const raac_config *config)
+{
+   raac_t *a;
+   unsigned sfi = config->sfi, chcfg = config->chcfg, freq = config->freq;
+   unsigned channels = config->channels, frame_960 = config->frame_960;
+   unsigned sbr_explicit = config->sbr_explicit, ext_freq = config->ext_freq;
+   const uint8_t *pos = config->pos, *ids = config->ids;
+   int i, sbr_mode = 0;
+   size_t pcm_bytes = channels * sizeof(*a->pcm);
 
    /* output-rate contract, fixed for the life of the instance:
     * - explicit SBR signaling at twice the core rate turns the
@@ -5260,82 +6020,254 @@ raac_t *raac_open(const uint8_t *asc, size_t asc_size)
     *   the first frame, so streams revealing SBR data mid-stream
     *   never switch rates; genuinely plain LC in that window costs
     *   one QMF pair per frame and reports the doubled rate */
-   a->sbr_mode = 0;
-   a->out_rate = freq;
    if (sbr_explicit)
    {
       if (frame_960 || (ext_freq != freq && ext_freq != freq * 2))
-      {
-         free(a);
          return NULL;
-      }
       if (ext_freq == freq * 2)
-         a->sbr_mode = 1;
+         sbr_mode = 1;
    }
    else if (!frame_960 && freq >= 16000 && freq <= 24000)
-      a->sbr_mode = 1;
+      sbr_mode = 1;
+
+   /* Mono SBR consumes the whole core frame before PS reuses its
+    * storage for the left hybrid bands. Output then lives in qmf. */
+   if (sbr_mode && channels == 1 && pcm_bytes < sizeof(raac_ps_hybrid))
+      pcm_bytes = sizeof(raac_ps_hybrid);
+   if (!(a = (raac_t*)calloc(1, sizeof(*a) + channels * sizeof(raac_ch)
+               + pcm_bytes)))
+      return NULL;
+   a->ch = (raac_ch*)(a + 1);
+   a->pcm = (float (*)[RAAC_FRAME])(a->ch + channels);
+   a->config = *config;
+   a->sfi         = (int)sfi;
+   a->sample_rate = freq;
+   a->channels    = channels;
+   a->frame_len   = frame_960 ? 960 : 1024;
+   a->noise_state = 0x1f2e3d4cu;
+   a->pce_layout = chcfg == 0;
+   memcpy(a->pce_ids, ids, sizeof(a->pce_ids));
+   for (i = 0; i < RAAC_MAX_CH; i++)
+   {
+      a->out_map[i] = (uint8_t)i;
+      a->stream_map[i] = (uint8_t)i;
+   }
+   a->has_wave_map = raac_make_wave_map(a->wave_map, pos, channels) == 0;
+
+   a->sbr_mode = sbr_mode;
+   a->out_rate = freq;
+   a->out_channels = channels;
    if (a->sbr_mode)
    {
-      a->out_rate = freq * 2;
-      a->qmf = (raac_qmf_ch*)calloc(channels, sizeof(raac_qmf_ch));
-      a->sbx = (raac_sbr_scratch*)calloc(1, sizeof(raac_sbr_scratch));
-      if (!a->qmf || !a->sbx)
+      /* mono SBR may carry parametric stereo, so it is decoded to two
+       * channels throughout, the same signal in both without it */
+      if (channels == 1)
       {
-         free(a->qmf);
-         free(a->sbx);
-         free(a);
+         a->out_channels = 2;
+         a->ps  = (raac_ps*)calloc(1, sizeof(raac_ps));
+         a->pst = (raac_ps_tables*)malloc(sizeof(raac_ps_tables));
+         if (a->pst)
+            raac_ps_tables_init(a->pst);
+         a->wave_map[0]  = 0;
+         a->wave_map[1]  = 1;
+         a->has_wave_map = 1;
+      }
+      a->out_rate = freq * 2;
+      a->qmf = (raac_qmf_ch*)calloc(a->out_channels, sizeof(raac_qmf_ch));
+      a->sbx = (raac_sbr_scratch*)calloc(1, sizeof(raac_sbr_scratch));
+      if (!a->qmf || !a->sbx
+            || (channels == 1 && (!a->ps || !a->pst)))
+      {
+         raac_close(a);
          return NULL;
       }
    }
 
-   for (i = 0; i < 11; i++)
-      raac_huff_build(&a->spec[i], a->huff_lut + i * RAAC_HUFF_SPEC_CAP,
-            RAAC_HUFF_SPEC_CAP, raac_hcb_code[i], NULL, raac_hcb_bits[i],
-            raac_hcb_size[i], i + 1);
-   raac_huff_build(&a->sfh, a->huff_lut + 11 * RAAC_HUFF_SPEC_CAP,
-         RAAC_HUFF_SF_CAP, NULL, raac_sf_code, raac_sf_bits, 121, 0);
-   raac_fft_tables(a);
-   for (i = 0; i < 8192; i++)
-      a->iq43[i] = (float)pow((double)i, 4.0 / 3.0);
-   for (i = 0; i <= 16; i++)
-   {
-      a->iq43s[16 + i] =  a->iq43[i];
-      a->iq43s[16 - i] = -a->iq43[i];
-   }
+   a->transform = frame_960 ? &raac_transform_960 : &raac_transform_1024;
    for (i = 0; i < 256; i++)
       a->sf_gain[i] = (float)pow(2.0, 0.25 * (i - 100));
-
-   {
-      int nl = (int)a->frame_len * 2;   /* 2048 or 1920 */
-      int ns = nl / 8;                  /*  256 or  240 */
-      raac_kbd_window(a->kbd_long, nl, 4.0);
-      raac_kbd_window(a->kbd_short, ns, 6.0);
-      raac_sine_window(a->sine_long, nl);
-      raac_sine_window(a->sine_short, ns);
-      raac_make_twiddles(a->tw512_re, a->tw512_im, nl / 4, nl);
-      raac_make_twiddles(a->tw64_re, a->tw64_im, ns / 4, ns);
-      raac_make_twiddles(a->tw32_re, a->tw32_im, 32, 128);
-      if (a->frame_len == 960)
-      {
-         int k;
-         for (k = 0; k < 480; k++)
-         {
-            double ang    = -2.0 * M_PI * k / 480.0;
-            a->w480_re[k] = (float)cos(ang);
-            a->w480_im[k] = (float)sin(ang);
-         }
-         for (k = 0; k < 60; k++)
-         {
-            double ang   = -2.0 * M_PI * k / 60.0;
-            a->w60_re[k] = (float)cos(ang);
-            a->w60_im[k] = (float)sin(ang);
-         }
-      }
-   }
    return a;
 }
 
-unsigned raac_channels(const raac_t *a)    { return a ? a->channels : 0; }
+static raac_t *raac_open_config(const uint8_t *asc, size_t asc_size,
+      raac_bits *pce)
+{
+   raac_bits bits;
+   raac_config config;
+   if (!asc || asc_size < 2 || asc_size > ((size_t)-1) / 8) return NULL;
+   raac_bits_init(&bits, asc, asc_size);
+   if (raac_parse_config(&bits, pce, 1, &config) < 0) return NULL;
+   return raac_open_parsed(&config);
+}
+
+raac_t *raac_open(const uint8_t *asc, size_t asc_size)
+{
+   return raac_open_config(asc, asc_size, NULL);
+}
+
+/* ISO/IEC 14496-3, 1.7.3: AudioSyncStream / AudioMuxElement. Parsing
+ * walks only the current LOAS frame, never following length fields into
+ * the next one. ASC and payload readers borrow that same immutable input. */
+static uint32_t raac_latm_value(raac_bits *b)
+{
+   unsigned n = raac_getbits(b, 2) + 1;
+   uint32_t value = 0;
+   while (n--) value = (value << 8) | raac_getbits(b, 8);
+   return value;
+}
+
+/* ISO/IEC 14496-3 1.8.4.5: CRC8, zero initial state, inverted remainder.
+ * StreamMuxConfig ends before crcCheckPresent (1.7.3.1). */
+static unsigned raac_latm_crc(const raac_bits *b, size_t start, size_t end)
+{
+   unsigned crc = 0;
+   size_t at;
+   for (at = b->offset + start; at < b->offset + end; at++)
+   {
+      unsigned input = (b->buf[at >> 3] >> (7 - (at & 7))) & 1;
+      unsigned high = (crc >> 7) ^ input;
+      crc = ((crc << 1) ^ (high ? 0x07u : 0)) & 0xff;
+   }
+   return crc ^ 0xff;
+}
+
+static int raac_loas_read(const raac_t *a, const uint8_t *frame, size_t size,
+      raac_config *config, unsigned *subframes, uint32_t *other_bits,
+      raac_loas_t *out)
+{
+   raac_bits b;
+   size_t length;
+   unsigned i;
+   if (!frame || size < 3 || frame[0] != 0x56 || (frame[1] & 0xE0) != 0xE0)
+      return -1;
+   length = 3 + (((unsigned)frame[1] & 31) << 8) + frame[2];
+   if (length <= 3 || length > size) return -1;
+   raac_bits_init(&b, frame, length);
+   b.pos = 24;
+   if (raac_getbits(&b, 1))
+   {
+      if (!a || !a->latm_ready) return -1;
+      *config = a->config;
+      *subframes = a->latm_subframes;
+      *other_bits = a->latm_other_bits;
+   }
+   else
+   {
+      raac_bits asc;
+      size_t crc_start = b.pos, crc_end;
+      unsigned version = raac_getbits(&b, 1);
+      uint32_t asc_bits = 0;
+      if (version)
+      {
+         if (raac_getbits(&b, 1)) return -1; /* audioMuxVersionA */
+         raac_latm_value(&b);              /* taraBufferFullness */
+      }
+      if (!raac_getbits(&b, 1)) return -1; /* allStreamsSameTimeFraming */
+      *subframes = raac_getbits(&b, 6) + 1;
+      if (raac_getbits(&b, 4) || raac_getbits(&b, 3)) return -1;
+      if (version) asc_bits = raac_latm_value(&b);
+      if (b.err || b.pos > b.bits || (version &&
+            (!asc_bits || asc_bits > b.bits - b.pos))) return -1;
+      asc = b;
+      asc.offset = b.pos;
+      asc.pos = 0;
+      asc.bits = version ? asc_bits : b.bits - b.pos;
+      if (raac_parse_config(&asc, NULL, version ? 2 : 0, config) < 0) return -1;
+      b.pos += version ? asc_bits : asc.pos;
+      if (raac_getbits(&b, 3)) return -1; /* AAC variable-length framing only */
+      raac_getbits(&b, 8);               /* latmBufferFullness */
+      *other_bits = 0;
+      if (raac_getbits(&b, 1))
+      {
+         if (version)
+            *other_bits = raac_latm_value(&b);
+         else
+         {
+            unsigned escape;
+            do
+            {
+               unsigned value;
+               escape = raac_getbits(&b, 1);
+               value = raac_getbits(&b, 8);
+               if (b.err || *other_bits > 65535 / 256) return -1;
+               *other_bits = (*other_bits << 8) | value;
+            } while (escape);
+         }
+      }
+      crc_end = b.pos;
+      if (raac_getbits(&b, 1)) /* crcCheckPresent */
+      {
+         unsigned expected = raac_getbits(&b, 8);
+         if (b.err || raac_latm_crc(&b, crc_start, crc_end) != expected)
+            return -1;
+      }
+   }
+   if (a && memcmp(config, &a->config, sizeof(*config))) return -1;
+   if (out)
+   {
+      out->frame_size = (unsigned)length;
+      out->subframes = *subframes;
+   }
+   for (i = 0; i < *subframes; i++)
+   {
+      unsigned bytes = 0, value;
+      do
+      {
+         value = raac_getbits(&b, 8);
+         bytes += value;
+         if (b.err || bytes > length) return -1;
+      } while (value == 255);
+      if (!bytes || b.pos > b.bits || bytes > (b.bits - b.pos) / 8) return -1;
+      if (out)
+      {
+         out->bit_offset[i] = (uint32_t)b.pos;
+         out->bit_count[i] = bytes * 8;
+      }
+      b.pos += bytes * 8;
+   }
+   if (b.err || b.pos > b.bits || *other_bits > b.bits - b.pos) return -1;
+   b.pos += *other_bits;
+   /* Only byte alignment padding may follow the declared payloads. */
+   if (b.bits - b.pos > 7) return -1;
+   return 0;
+}
+
+raac_t *raac_open_loas(const uint8_t *frame, size_t size)
+{
+   raac_config config;
+   unsigned subframes;
+   uint32_t other_bits;
+   raac_t *a;
+   if (raac_loas_read(NULL, frame, size, &config, &subframes,
+            &other_bits, NULL) < 0) return NULL;
+   a = raac_open_parsed(&config);
+   if (!a) return NULL;
+   a->latm_ready = 1;
+   a->latm_subframes = subframes;
+   a->latm_other_bits = other_bits;
+   return a;
+}
+
+int raac_loas_parse(raac_t *a, const uint8_t *frame, size_t size,
+      raac_loas_t *out)
+{
+   raac_config config;
+   unsigned subframes;
+   uint32_t other_bits;
+   if (out) memset(out, 0, sizeof(*out));
+   if (!a || !a->latm_ready || !out) return -1;
+   if (raac_loas_read(a, frame, size, &config, &subframes,
+          &other_bits, out) < 0)
+   {
+      memset(out, 0, sizeof(*out));
+      return -1;
+   }
+   a->latm_subframes = subframes;
+   a->latm_other_bits = other_bits;
+   return 0;
+}
+
+unsigned raac_channels(const raac_t *a)    { return a ? a->out_channels : 0; }
 unsigned raac_frame_len(const raac_t *a)
 {
    return a ? (a->frame_len << (a->sbr_mode ? 1 : 0)) : 0;
@@ -5343,12 +6275,175 @@ unsigned raac_frame_len(const raac_t *a)
 unsigned raac_sample_rate(const raac_t *a) { return a ? a->out_rate : 0; }
 size_t raac_last_size(const raac_t *a) { return a ? a->used : 0; }
 
+int raac_set_channel_order(raac_t *a, enum raac_channel_order order)
+{
+   unsigned i;
+   if (!a)
+      return -1;
+   if (order == RAAC_ORDER_WAVE)
+   {
+      if (!a->has_wave_map)
+         return -1;
+      memcpy(a->out_map, a->wave_map, sizeof(a->out_map));
+      a->channel_order = order;
+      return 0;
+   }
+   for (i = 0; i < RAAC_MAX_CH; i++)
+      a->out_map[i] = a->stream_map[i];
+   a->channel_order = RAAC_ORDER_STREAM;
+   return 0;
+}
+
+int raac_adts_parse(const uint8_t *buf, size_t size, raac_adts_t *h)
+{
+   unsigned profile, sfi, chcfg;
+   if (!buf || !h || size < 7)
+      return -1;
+   /* syncword 0xFFF, MPEG-4 or -2 id, layer 0 */
+   if (buf[0] != 0xFF || (buf[1] & 0xF6) != 0xF0)
+      return -1;
+   profile = (buf[2] >> 6) & 3;   /* audio object type - 1 */
+   sfi     = (buf[2] >> 2) & 15;
+   chcfg   = ((unsigned)(buf[2] & 1) << 2) | (buf[3] >> 6);
+   if (sfi > 12)
+      return -1;
+   h->frame_size  = ((unsigned)(buf[3] & 3) << 11)
+                  | ((unsigned)buf[4] << 3)
+                  | ((unsigned)buf[5] >> 5);
+   h->raw_blocks  = (unsigned)(buf[6] & 3) + 1;
+   h->header_size = (buf[1] & 1) ? 7 : 7 + 2 * h->raw_blocks;
+   if (h->frame_size < h->header_size + h->raw_blocks
+         + ((buf[1] & 1) || h->raw_blocks == 1 ? 0 : 2 * h->raw_blocks))
+      return -1;
+   h->asc[0] = (uint8_t)(((profile + 1) << 3) | (sfi >> 1));
+   h->asc[1] = (uint8_t)(((sfi & 1) << 7) | (chcfg << 3));
+   return 0;
+}
+
+/* ADTS CRC-16 (8005, initial FFFF). Channel regions are limited to
+ * 192/128 bits and padded with zero bits when the element is shorter.
+ * DSE and PCE regions have their full syntax length. Element id bits,
+ * fill elements, END and raw-block alignment are outside the checksum. */
+static uint16_t raac_crc_region(uint16_t crc, const raac_bits *b,
+      size_t start, size_t end, unsigned limit)
+{
+   size_t count = limit ? limit : end - start;
+   size_t i;
+   for (i = 0; i < count; i++)
+   {
+      unsigned input = 0, high;
+      if (i < end - start)
+      {
+         size_t at = b->offset + start + i;
+         input = (b->buf[at >> 3] >> (7 - (at & 7))) & 1;
+      }
+      high = (crc >> 15) ^ input;
+      crc = (uint16_t)((crc << 1) ^ (high ? 0x8005u : 0));
+   }
+   return crc;
+}
+
+static int raac_adts_crc(const uint8_t *frame, size_t size, const raac_adts_t *header)
+{
+   uint16_t crc = 0xffff;
+   unsigned i, bit, end;
+   if (header->header_size <= 9) return 0;
+   if (size < header->header_size) return -1;
+   end = header->header_size - 2;
+   /* The complete fixed/variable header and block-position words. */
+   for (i = 0; i < end; i++)
+   {
+      crc ^= (uint16_t)frame[i] << 8;
+      for (bit = 0; bit < 8; bit++)
+         crc = (crc & 0x8000u) ? (uint16_t)((crc << 1) ^ 0x8005u)
+            : (uint16_t)(crc << 1);
+   }
+   return crc == ((unsigned)frame[end] << 8 | frame[end + 1]) ? 1 : -1;
+}
+
+int raac_adts_header_crc(const uint8_t *frame, size_t size)
+{
+   raac_adts_t header;
+   if (raac_adts_parse(frame, size, &header) < 0) return -1;
+   return raac_adts_crc(frame, size, &header);
+}
+
+static unsigned raac_pce_channel(const raac_t *a, unsigned id, unsigned tag)
+{
+   unsigned i;
+   if (!a->pce_layout) return a->channels;
+   for (i = 0; i < a->channels; i++)
+      if (a->pce_ids[i] == (id << 5 | tag << 1)) return i;
+   return a->channels;
+}
+
+raac_t *raac_open_adts(const uint8_t *frame, size_t size)
+{
+   raac_adts_t header;
+   raac_bits bits;
+   size_t payload;
+   if (raac_adts_parse(frame, size, &header) < 0) return NULL;
+   if (raac_adts_crc(frame, size, &header) < 0) return NULL;
+   if ((header.asc[1] >> 3) & 15)
+      return raac_open(header.asc, sizeof(header.asc));
+   if (size > header.frame_size) size = header.frame_size;
+   if (size <= header.header_size) return NULL;
+   payload = size - header.header_size;
+   if (header.header_size > 9)
+   {
+      unsigned distance = (unsigned)frame[7] << 8 | frame[8];
+      if (distance <= 2 || distance > header.frame_size - header.header_size)
+         return NULL;
+      if (payload > distance - 2) payload = distance - 2;
+   }
+   raac_bits_init(&bits, frame + header.header_size, payload);
+   while (!bits.err)
+   {
+      unsigned id = raac_getbits(&bits, 3);
+      if (bits.err) return NULL;
+      if (id == 5)
+      {
+         raac_bits check = bits;
+         raac_t *decoder;
+         unsigned object_type, sfi;
+         raac_getbits(&check, 4);
+         object_type = raac_getbits(&check, 2) + 1;
+         sfi = raac_getbits(&check, 4);
+         if (check.err || object_type != (unsigned)(frame[2] >> 6) + 1
+               || sfi != ((frame[2] >> 2) & 15)) return NULL;
+         decoder = raac_open_config(header.asc, sizeof(header.asc), &bits);
+         if (decoder && !decoder->has_wave_map)
+         {
+            raac_close(decoder);
+            return NULL;
+         }
+         return decoder;
+      }
+      if (id == 4)
+      {
+         if (raac_skip_dse(&bits) < 0) return NULL;
+      }
+      else if (id == 6)
+      {
+         unsigned count = raac_getbits(&bits, 4);
+         if (count == 15) count = 14 + raac_getbits(&bits, 8);
+         if (bits.err || bits.pos > bits.size * 8
+               || count > (bits.size * 8 - bits.pos) / 8) return NULL;
+         bits.pos += (size_t)count * 8;
+      }
+      else return NULL; /* layout must precede the first audio element */
+   }
+   return NULL;
+}
+
 /* Shared worker: parse and synthesise one access unit into per-channel
  * float PCM in full-scale (+-32768) units. Both public entry points
  * convert from here at the edge, so the pipeline stays float
  * throughout with no intermediate quantisation. */
 static int raac_decode_frame(raac_t *a, const uint8_t *pkt, size_t size,
-      float pcm[RAAC_MAX_CH][RAAC_FRAME])
+      size_t bit_offset, size_t bit_count,
+      uint16_t *crc,
+      float pcm[][RAAC_FRAME])
 {
    raac_bits b;
    int       got[RAAC_MAX_CH];
@@ -5365,14 +6460,18 @@ static int raac_decode_frame(raac_t *a, const uint8_t *pkt, size_t size,
    if (!pkt || !size)
       return -1;
    raac_bits_init(&b, pkt, size);
+   b.offset = bit_offset;
+   b.bits = bit_count;
    memset(got, 0, sizeof(got));
    memset(a->sbr_map, -1, sizeof(a->sbr_map));
-   for (s = 0; s < RAAC_MAX_CCE; s++)
-      a->cce[s].present = 0;
+   if (a->cce)
+      for (s = 0; s < RAAC_MAX_CCE; s++)
+         a->cce[s].present = 0;
 
    while (!done)
    {
       unsigned id = raac_getbits(&b, 3);
+      size_t start = b.pos, second = 0;
       if (b.err)
          return -1;
       switch (id)
@@ -5384,30 +6483,37 @@ static int raac_decode_frame(raac_t *a, const uint8_t *pkt, size_t size,
              * order, which for the standard configurations is the ISO
              * order (e.g. 5.1: SCE C, CPE L/R, CPE Ls/Rs, LFE) */
             unsigned tag = raac_getbits(&b, 4);
-            if (next + 1 > a->channels)
+            unsigned index = a->pce_layout ? raac_pce_channel(a, id, tag) : next;
+            if (next + 1 > a->channels || index >= a->channels || got[index])
                return -1;
-            if (raac_decode_sce(a, &b, &a->ch[next]) < 0)
+            if (raac_decode_sce(a, &b, &a->ch[index]) < 0)
                return -1;
             etab[n_elems].kind = (uint8_t)id;
             etab[n_elems].tag  = (uint8_t)tag;
-            etab[n_elems].ch   = (uint8_t)next;
+            etab[n_elems].ch   = (uint8_t)index;
             n_elems++;
-            got[next] = 1;
+            got[index] = 1;
+            a->stream_map[next] = (uint8_t)index;
             next++;
             break;
          }
          case 1:  /* CPE */
          {
             unsigned tag = raac_getbits(&b, 4);
-            if (next + 2 > a->channels)
+            unsigned index = a->pce_layout ? raac_pce_channel(a, 1, tag) : next;
+            if (next + 2 > a->channels || index + 2 > a->channels
+                  || got[index] || got[index + 1])
                return -1;
-            if (raac_decode_cpe(a, &b, &a->ch[next], &a->ch[next + 1]) < 0)
+            if (raac_decode_cpe(a, &b, &a->ch[index], &a->ch[index + 1],
+                     crc ? &second : NULL) < 0)
                return -1;
             etab[n_elems].kind = 1;
             etab[n_elems].tag  = (uint8_t)tag;
-            etab[n_elems].ch   = (uint8_t)next;
+            etab[n_elems].ch   = (uint8_t)index;
             n_elems++;
-            got[next] = got[next + 1] = 1;
+            got[index] = got[index + 1] = 1;
+            a->stream_map[next] = (uint8_t)index;
+            a->stream_map[next + 1] = (uint8_t)(index + 1);
             next += 2;
             break;
          }
@@ -5415,6 +6521,8 @@ static int raac_decode_frame(raac_t *a, const uint8_t *pkt, size_t size,
          {
             unsigned  tag = raac_getbits(&b, 4);
             raac_cce *cc  = NULL;
+            if (!a->cce && !raac_alloc_cce(a))
+               return -1;
             for (s = 0; s < RAAC_MAX_CCE; s++)
                if (a->cce[s].in_use && a->cce[s].tag == (int)tag)
                {
@@ -5439,25 +6547,10 @@ static int raac_decode_frame(raac_t *a, const uint8_t *pkt, size_t size,
             break;
          }
          case 4:  /* DSE */
-         {
-            unsigned cnt;
-            unsigned align;
-            raac_getbits(&b, 4);          /* element_instance_tag  */
-            align = raac_getbits(&b, 1);  /* data_byte_align_flag  */
-            cnt   = raac_getbits(&b, 8);
-            if (cnt == 255)
-               cnt += raac_getbits(&b, 8);
-            /* byte_alignment() comes after the count fields and only
-             * when the flag asks for it (14496-3 data_stream_element);
-             * it is relative to the start of the raw_data_block, which
-             * is where this bit reader's buffer begins */
-            if (align)
-               b.pos = (b.pos + 7) & ~(size_t)7;
-            b.pos += (size_t)cnt * 8;
+            if (raac_skip_dse(&b) < 0) return -1;
             break;
-         }
          case 5:  /* PCE: parse to keep bit position, contents unused */
-            if (raac_pce(&b, NULL, NULL) < 0)
+            if (raac_pce(&b, NULL, NULL, NULL, NULL) < 0)
                return -1;
             break;
          case 6:  /* FIL: SBR extension payloads route to the SBR
@@ -5469,6 +6562,11 @@ static int raac_decode_frame(raac_t *a, const uint8_t *pkt, size_t size,
             if (cnt == 15)
                cnt += raac_getbits(&b, 8) - 1;
             payload = b.pos;
+            if (b.err || b.pos > b.bits || cnt > (b.bits - b.pos) / 8)
+               return -1;
+            if (cnt && (raac_peek32(&b) >> 28) == 14 &&
+                  raac_sbr_crc_check(&b, cnt) < 0)
+               return -1;
             if (cnt > 0 && a->frame_len == 1024 && n_elems > 0 &&
                   etab[n_elems - 1].kind <= 1)
             {
@@ -5478,6 +6576,8 @@ static int raac_decode_frame(raac_t *a, const uint8_t *pkt, size_t size,
                   raac_sbr *sb = NULL;
                   int       is_cpe = (etab[n_elems - 1].kind == 1);
                   int       tag    = (int)etab[n_elems - 1].tag;
+                  if (!a->sbr && !raac_alloc_sbr(a))
+                     return -1;
                   for (s = 0; s < RAAC_MAX_SBR; s++)
                      if (a->sbr[s].in_use &&
                            a->sbr[s].is_cpe == is_cpe &&
@@ -5523,14 +6623,25 @@ static int raac_decode_frame(raac_t *a, const uint8_t *pkt, size_t size,
          default:
             return -1;
       }
-      if (b.pos > b.size * 8)
+      if (b.err || b.pos > b.bits)
          return -1;
+      if (crc)
+      {
+         if (id <= 3)
+         {
+            *crc = raac_crc_region(*crc, &b, start, b.pos, 192);
+            if (id == 1)
+               *crc = raac_crc_region(*crc, &b, second, b.pos, 128);
+         }
+         else if (id == 4 || id == 5)
+            *crc = raac_crc_region(*crc, &b, start, b.pos, 0);
+      }
    }
    a->used = (b.pos + 7) >> 3;
 
    /* the coupling channels first: their own TNS, and the synthesis
     * feeding time-domain coupling, so targets can consume them */
-   for (t = 0; t < 16; t++)
+   for (t = 0; a->cce && t < 16; t++)
       for (s = 0; s < RAAC_MAX_CCE; s++)
       {
          raac_cce *cc = &a->cce[s];
@@ -5584,26 +6695,77 @@ static int raac_decode_frame(raac_t *a, const uint8_t *pkt, size_t size,
  * output slot i synthesises X_low slot i+2 against the eight-slot
  * history, a six-slot latency, so frames decoded before and after
  * SBR data first appears in a stream splice without a seam. */
-static int raac_upsample_frame(raac_t *a)
+/* Mono SBR to two channels: the whole synthesis matrix, through
+ * parametric stereo when active, else shared by both synthesis banks. */
+static void raac_upsample_ps(raac_t *a, int full)
+{
+   raac_sbr_scratch *sx = a->sbx;
+   float (*left)[32][2] = (float (*)[32][2])a->pcm;
+   int ch, s, k, top = 32;
+   if (!full)
+   {
+      memset(sx->X, 0, sizeof(sx->X));
+      for (k = 0; k < 32; k++)
+         for (s = 0; s < 38; s++)
+         {
+            sx->X[0][s][k] = sx->work.bands.X_low[k][s + 2][0];
+            sx->X[1][s][k] = sx->work.bands.X_low[k][s + 2][1];
+         }
+   }
+   else if (a->sbr_map[0] >= 0)
+   {
+      const raac_sbr *sb = &a->sbr[a->sbr_map[0]];
+      top = sb->kx[1] + sb->m[1];
+   }
+   if (a->ps->start)
+      raac_ps_apply(a->ps, a->pst, left, sx->work.right, sx->X, top);
+   /* Each bank consumes all 32 slots before the other channel
+    * overwrites X. Without PS both banks read the same mono input. */
+   for (ch = 0; ch < 2; ch++)
+   {
+      raac_qmf_ch *q = &a->qmf[ch];
+      if (a->ps->start)
+         raac_ps_hybrid_synthesis(sx->X, ch ? sx->work.right : left,
+               a->ps->is34);
+      for (s = 0; s < 32; s++)
+         raac_qmf_synthesis_slot(a, q, sx->X[0][s], sx->X[1][s],
+               q->out + s * 64);
+   }
+}
+
+static RAAC_NOINLINE int raac_upsample_frame(raac_t *a)
 {
    unsigned ch;
    int      s, k, full;
    for (ch = 0; ch < a->channels; ch++)
    {
       raac_qmf_ch *q = &a->qmf[ch];
-      float (*X_low)[40][2] = a->sbx->X_low;
-      memcpy(q->W[0], q->W[1], sizeof(q->W[0]));
+      float (*X_low)[40][2] = a->sbx->work.bands.X_low;
+      /* Write analysis directly into the low-band matrix. Only slots
+       * 24..31 survive as the next frame's eight-slot prefix. */
+      for (s = 0; s < 8; s++)
+         for (k = 0; k < 32; k++)
+         {
+            X_low[k][s][0] = q->history[s][k][0];
+            X_low[k][s][1] = q->history[s][k][1];
+         }
       for (s = 0; s < 32; s++)
       {
-         float Wr[32], Wi[32];
+         /* X is scratch until LF/HF generation replaces it below. */
+         float *Wr = a->sbx->X[0][0], *Wi = a->sbx->X[1][0];
          raac_qmf_analysis_slot(a, q, a->pcm[ch] + s * 32, Wr, Wi);
          for (k = 0; k < 32; k++)
          {
-            q->W[1][s][k][0] = Wr[k];
-            q->W[1][s][k][1] = Wi[k];
+            X_low[k][s + 8][0] = Wr[k];
+            X_low[k][s + 8][1] = Wi[k];
          }
       }
-      raac_sbr_lf_gen(q, X_low, 32, 32);
+      for (s = 0; s < 8; s++)
+         for (k = 0; k < 32; k++)
+         {
+            q->history[s][k][0] = X_low[k][s + 32][0];
+            q->history[s][k][1] = X_low[k][s + 32][1];
+         }
       full = 0;
       if (a->sbr_map[ch] >= 0)
       {
@@ -5616,31 +6778,29 @@ static int raac_upsample_frame(raac_t *a)
             raac_sbr_invfilter(a->sbx->alpha0, a->sbx->alpha1,
                   X_low, sb->k0);
             raac_sbr_chirp(sb, c);
-            if (raac_sbr_hf_gen(sb, c, a->sbx->X_high, X_low,
+            if (raac_sbr_hf_gen(sb, c, a->sbx->work.bands.X_high, X_low,
                   a->sbx->alpha0, a->sbx->alpha1) == 0)
             {
                raac_sbr_mapping(sb, c,
                      a->sbx->envf[a->sbr_map_ch[ch]],
                      a->sbx->noisef[a->sbr_map_ch[ch]], a->sbx);
                raac_sbr_env_estimate(sb, c, a->sbx->e_curr,
-                     a->sbx->X_high);
+                     a->sbx->work.bands.X_high);
                raac_sbr_gain_calc(sb, c, a->sbx);
-               raac_sbr_hf_assemble(q, sb, c, a->sbx);
                raac_sbr_x_gen(sb, c, q, a->sbx);
                full = 1;
             }
          }
       }
+      if (a->ps && ch == 0)
+      {
+         raac_upsample_ps(a, full);
+         continue;
+      }
       for (s = 0; s < 32; s++)
       {
-         float Xr[64], Xi[64];
-         if (full)
-            for (k = 0; k < 64; k++)
-            {
-               Xr[k] = a->sbx->X[0][s][k];
-               Xi[k] = a->sbx->X[1][s][k];
-            }
-         else
+         float *Xr = a->sbx->X[0][s], *Xi = a->sbx->X[1][s];
+         if (!full)
             for (k = 0; k < 32; k++)
             {
                Xr[k]      = X_low[k][s + 2][0];
@@ -5654,43 +6814,102 @@ static int raac_upsample_frame(raac_t *a)
    return (int)(a->frame_len * 2);
 }
 
-int raac_decode_s16(raac_t *a, const uint8_t *pkt, size_t size,
-      int16_t *out)
+static int raac_decode_bits_crc(raac_t *a, const uint8_t *pkt, size_t size,
+      size_t bit_offset, size_t bit_count, uint16_t *crc)
 {
-   int      ret;
-   int      i;
-   unsigned ch;
-   if (!a)
+   int ret;
+   if (!a || size > ((size_t)-1) / 8 || bit_offset > size * 8 ||
+       bit_count > size * 8 - bit_offset)
+   {
+      if (a) a->used = 0;
       return -1;
-   if ((ret = raac_decode_frame(a, pkt, size, a->pcm)) < 0)
+   }
+   if ((ret = raac_decode_frame(a, pkt, size, bit_offset, bit_count, crc, a->pcm)) < 0)
       return ret;
+   if (a->pce_layout && a->channel_order == RAAC_ORDER_STREAM)
+      memcpy(a->out_map, a->stream_map, sizeof(a->out_map));
    if (a->sbr_mode)
       ret = raac_upsample_frame(a);
-#ifdef RAAC_HAVE_S16
-   if (a->channels == 2 && !(ret & 7))
+   return ret;
+}
+
+int raac_decode_bits(raac_t *a, const uint8_t *pkt, size_t size,
+      size_t bit_offset, size_t bit_count)
+{
+   return raac_decode_bits_crc(a, pkt, size, bit_offset, bit_count, NULL);
+}
+
+int raac_decode_adts_crc(raac_t *a, const uint8_t *pkt, size_t size,
+      const uint8_t header[7], uint16_t *crc)
+{
+   if (!crc || size > ((size_t)-1) / 8)
    {
-      const float *l = a->sbr_mode ? a->qmf[0].out : a->pcm[0];
-      const float *r = a->sbr_mode ? a->qmf[1].out : a->pcm[1];
-      for (i = 0; i < ret; i += 4)
+      if (a) a->used = 0;
+      return -1;
+   }
+   *crc = 0xffff;
+   if (header)
+   {
+      raac_bits bits;
+      raac_bits_init(&bits, header, 7);
+      *crc = raac_crc_region(*crc, &bits, 0, 56, 0);
+   }
+   return raac_decode_bits_crc(a, pkt, size, 0, size * 8, crc);
+}
+
+int raac_decode(raac_t *a, const uint8_t *pkt, size_t size)
+{
+   if (size > ((size_t)-1) / 8)
+   {
+      if (a) a->used = 0;
+      return -1;
+   }
+   return raac_decode_bits(a, pkt, size, 0, size * 8);
+}
+
+/* The decoded frame stays where synthesis left it, one plane per
+ * channel at s16 scale, so each copy below is the single interleaving
+ * pass, from any offset into it straight into the caller's buffer. */
+void raac_copy_s16(const raac_t *a, size_t first, size_t count,
+      int16_t *out)
+{
+   size_t   i;
+   unsigned ch;
+   if (!a)
+      return;
+#ifdef RAAC_HAVE_S16
+   if (a->out_channels == 2 && a->out_map[0] == 0 && a->out_map[1] == 1)
+   {
+      const float *l = (a->sbr_mode ? a->qmf[0].out : a->pcm[0]) + first;
+      const float *r = (a->sbr_mode ? a->qmf[1].out : a->pcm[1]) + first;
+      size_t       n = count & ~(size_t)3;
+      for (i = 0; i < n; i += 4)
       {
          raac_v x = RAAC_LD(l + i), y = RAAC_LD(r + i);
          raac_v_st_s16x8(out + 2 * i, RAAC_ZIPLO(x, y), RAAC_ZIPHI(x, y));
       }
-      return ret;
+      out   += 2 * n;
+      first += n;
+      count -= n;
    }
-   if (a->channels == 1 && !(ret & 7))
+   else if (a->out_channels == 1)
    {
-      const float *p = a->sbr_mode ? a->qmf[0].out : a->pcm[0];
-      for (i = 0; i < ret; i += 8)
+      const float *p = (a->sbr_mode ? a->qmf[0].out : a->pcm[0]) + first;
+      size_t       n = count & ~(size_t)7;
+      for (i = 0; i < n; i += 8)
          raac_v_st_s16x8(out + i, RAAC_LD(p + i), RAAC_LD(p + i + 4));
-      return ret;
+      out   += n;
+      first += n;
+      count -= n;
    }
 #endif
-   for (ch = 0; ch < a->channels; ch++)
+   for (ch = 0; ch < a->out_channels; ch++)
    {
-      const float *p = a->sbr_mode ? a->qmf[ch].out : a->pcm[ch];
+      unsigned     src = a->out_map[ch];
+      const float *p = (a->sbr_mode ? a->qmf[src].out : a->pcm[src])
+                     + first;
       int16_t     *o = out + ch;
-      for (i = 0; i < ret; i++, o += a->channels)
+      for (i = 0; i < count; i++, o += a->out_channels)
       {
          /* one rounding, clamped in the float domain: casting an
           * out-of-range or non-finite float to int is undefined, and
@@ -5705,59 +6924,94 @@ int raac_decode_s16(raac_t *a, const uint8_t *pkt, size_t size,
          *o = (int16_t)(int)v;
       }
    }
-   return ret;
 }
 
-int raac_decode_f32(raac_t *a, const uint8_t *pkt, size_t size,
+void raac_copy_f32(const raac_t *a, size_t first, size_t count,
       float *out)
 {
-   int      ret;
-   int      i;
+   size_t   i;
    unsigned ch;
    if (!a)
-      return -1;
-   if ((ret = raac_decode_frame(a, pkt, size, a->pcm)) < 0)
-      return ret;
-   if (a->sbr_mode)
-      ret = raac_upsample_frame(a);
-   if (a->channels == 2 && !(ret & 3))
+      return;
+   if (a->out_channels == 2 && a->out_map[0] == 0 && a->out_map[1] == 1)
    {
-      const float *l = a->sbr_mode ? a->qmf[0].out : a->pcm[0];
-      const float *r = a->sbr_mode ? a->qmf[1].out : a->pcm[1];
+      const float *l = (a->sbr_mode ? a->qmf[0].out : a->pcm[0]) + first;
+      const float *r = (a->sbr_mode ? a->qmf[1].out : a->pcm[1]) + first;
       raac_v       k = RAAC_SET1(1.0f / 32768.0f);
-      for (i = 0; i < ret; i += 4)
+      size_t       n = count & ~(size_t)3;
+      for (i = 0; i < n; i += 4)
       {
          raac_v x = RAAC_MUL(RAAC_LD(l + i), k);
          raac_v y = RAAC_MUL(RAAC_LD(r + i), k);
          RAAC_ST(out + 2 * i,     RAAC_ZIPLO(x, y));
          RAAC_ST(out + 2 * i + 4, RAAC_ZIPHI(x, y));
       }
-      return ret;
+      out   += 2 * n;
+      first += n;
+      count -= n;
    }
-   for (ch = 0; ch < a->channels; ch++)
+   else if (a->out_channels == 1)
    {
-      const float *p = a->sbr_mode ? a->qmf[ch].out : a->pcm[ch];
-      for (i = 0; i < ret; i++)
-         out[i * a->channels + ch] = p[i] * (1.0f / 32768.0f);
+      const float *p = (a->sbr_mode ? a->qmf[0].out : a->pcm[0]) + first;
+      raac_v       k = RAAC_SET1(1.0f / 32768.0f);
+      size_t       n = count & ~(size_t)3;
+      for (i = 0; i < n; i += 4)
+         RAAC_ST(out + i, RAAC_MUL(RAAC_LD(p + i), k));
+      out   += n;
+      first += n;
+      count -= n;
    }
+   for (ch = 0; ch < a->out_channels; ch++)
+   {
+      unsigned     src = a->out_map[ch];
+      const float *p = (a->sbr_mode ? a->qmf[src].out : a->pcm[src])
+                     + first;
+      for (i = 0; i < count; i++)
+         out[i * a->out_channels + ch] = p[i] * (1.0f / 32768.0f);
+   }
+}
+
+int raac_decode_s16(raac_t *a, const uint8_t *pkt, size_t size,
+      int16_t *out)
+{
+   int ret = raac_decode(a, pkt, size);
+   if (ret > 0)
+      raac_copy_s16(a, 0, (size_t)ret, out);
    return ret;
 }
+
+int raac_decode_f32(raac_t *a, const uint8_t *pkt, size_t size,
+      float *out)
+{
+   int ret = raac_decode(a, pkt, size);
+   if (ret > 0)
+      raac_copy_f32(a, 0, (size_t)ret, out);
+   return ret;
+}
+
+/* The serialized banks have fixed sizes even when absent at runtime. */
+#define RAAC_CCE_BYTES (RAAC_MAX_CCE * sizeof(raac_cce))
+#define RAAC_SBR_BYTES (RAAC_MAX_SBR * sizeof(raac_sbr))
 
 void raac_reset(raac_t *a)
 {
    unsigned ch;
    if (!a)
       return;
-   for (ch = 0; ch < RAAC_MAX_CH; ch++)
+   for (ch = 0; ch < a->channels; ch++)
    {
       memset(a->ch[ch].overlap, 0, sizeof(a->ch[ch].overlap));
       memset(a->ch[ch].coef,    0, sizeof(a->ch[ch].coef));
       a->ch[ch].prev_window_shape = 0;
    }
-   memset(a->cce, 0, sizeof(a->cce));
-   memset(a->sbr, 0, sizeof(a->sbr));
+   if (a->cce)
+      memset(a->cce, 0, RAAC_CCE_BYTES);
+   if (a->sbr)
+      memset(a->sbr, 0, RAAC_SBR_BYTES);
    if (a->qmf)
-      memset(a->qmf, 0, sizeof(raac_qmf_ch) * a->channels);
+      memset(a->qmf, 0, sizeof(raac_qmf_ch) * a->out_channels);
+   if (a->ps)
+      memset(a->ps, 0, sizeof(*a->ps));
    /* reseed the PNS generator so a rewound stream decodes exactly as a
     * fresh one */
    a->noise_state = 0x1f2e3d4cu;
@@ -5770,8 +7024,9 @@ void raac_reset(raac_t *a)
 
 static size_t raac_state_body(const raac_t *a)
 {
-   return sizeof(raac_ch) * a->channels + sizeof(a->cce) + sizeof(a->sbr)
-        + (a->qmf ? sizeof(raac_qmf_ch) * a->channels : 0)
+   return sizeof(raac_ch) * a->channels + RAAC_CCE_BYTES + RAAC_SBR_BYTES
+        + (a->qmf ? sizeof(raac_qmf_ch) * a->out_channels : 0)
+        + (a->ps ? sizeof(*a->ps) : 0)
         + sizeof(a->noise_state);
 }
 
@@ -5781,10 +7036,16 @@ static void raac_state_hdr(const raac_t *a, uint32_t *h)
 {
    h[0] = 0x53414152u;   /* "RAAS" */
    h[1] = (uint32_t)raac_state_body(a);
-   h[2] = a->channels;
+   h[2] = a->channels | ((uint32_t)a->out_channels << 8);
    h[3] = a->sample_rate;
    h[4] = a->frame_len | ((uint32_t)a->sbr_mode << 16);
    h[5] = (uint32_t)(sizeof(raac_ch) ^ (sizeof(raac_sbr) << 16));
+   if (a->pce_layout)
+   {
+      unsigned i;
+      for (i = 0; i < a->channels; i++)
+         h[5] = (h[5] ^ a->pce_ids[i] ^ ((uint32_t)a->wave_map[i] << 8)) * 16777619u;
+   }
 }
 
 size_t raac_state_size(const raac_t *a)
@@ -5805,38 +7066,165 @@ void raac_save_state(const raac_t *a, void *data)
    p += sizeof(h);
    memcpy(p, a->ch, sizeof(raac_ch) * a->channels);
    p += sizeof(raac_ch) * a->channels;
-   memcpy(p, a->cce, sizeof(a->cce));
-   p += sizeof(a->cce);
-   memcpy(p, a->sbr, sizeof(a->sbr));
-   p += sizeof(a->sbr);
+   if (a->cce)
+      memcpy(p, a->cce, RAAC_CCE_BYTES);
+   else
+      memset(p, 0, RAAC_CCE_BYTES);
+   p += RAAC_CCE_BYTES;
+   if (a->sbr)
+      memcpy(p, a->sbr, RAAC_SBR_BYTES);
+   else
+      memset(p, 0, RAAC_SBR_BYTES);
+   p += RAAC_SBR_BYTES;
    if (a->qmf)
    {
-      memcpy(p, a->qmf, sizeof(raac_qmf_ch) * a->channels);
-      p += sizeof(raac_qmf_ch) * a->channels;
+      memcpy(p, a->qmf, sizeof(raac_qmf_ch) * a->out_channels);
+      p += sizeof(raac_qmf_ch) * a->out_channels;
+   }
+   if (a->ps)
+   {
+      memcpy(p, a->ps, sizeof(*a->ps));
+      p += sizeof(*a->ps);
    }
    memcpy(p, &a->noise_state, sizeof(a->noise_state));
+}
+
+/* Read slot flags without assuming alignment of the state buffer. */
+static int raac_bank_used(const uint8_t *p, size_t stride, unsigned count)
+{
+   while (count--)
+   {
+      int in_use;
+      memcpy(&in_use, p, sizeof(in_use));
+      if (in_use)
+         return 1;
+      p += stride;
+   }
+   return 0;
 }
 
 int raac_load_state(raac_t *a, const void *data, size_t size)
 {
    uint32_t h[RAAC_STATE_HDR];
    const uint8_t *p = (const uint8_t*)data;
-   if (!a || !p || size != raac_state_size(a))
+   size_t skip_analysis = 0, skip_high = 0, skip_filter = 0;
+   size_t expected;
+   const uint8_t *banks;
+   int old_ps = 0;
+   if (!a || !p)
       return -1;
    raac_state_hdr(a, h);
+   expected = raac_state_size(a);
+   if (a->ps && size != expected)
+   {
+      /* Older delay lines each included the full 32-slot input. */
+      old_ps = 1;
+      expected += (RAAC_PS_MAX_SSB + RAAC_PS_MAX_AP * RAAC_PS_LINKS)
+            * 32 * sizeof(a->ps->delay[0][0]) - sizeof(a->ps->ap_head);
+   }
+   if (size != expected)
+   {
+      /* Older layouts stored all 42 rows for both filters. Earlier
+       * versions also retained extra high-band and analysis slots. */
+      if (!a->qmf)
+         return -1;
+      skip_filter = 32 * sizeof(a->qmf[0].g_temp[0]);
+      expected += 2 * skip_filter * a->out_channels;
+      if (size != expected)
+      {
+         skip_high = sizeof(a->qmf[0].Y);
+         expected += skip_high * a->out_channels;
+         if (size != expected)
+         {
+            skip_analysis = 56 * sizeof(a->qmf[0].history[0]);
+            expected += skip_analysis * a->out_channels;
+            if (size != expected)
+               return -1;
+         }
+      }
+   }
+   h[1] += (uint32_t)(size - raac_state_size(a));
    if (memcmp(p, h, sizeof(h)))
       return -1;
    p += sizeof(h);
+   /* Reserve storage before replacing any live history. */
+   banks = p + sizeof(raac_ch) * a->channels;
+   if (!a->cce && raac_bank_used(banks
+            + offsetof(raac_cce, in_use), sizeof(raac_cce), RAAC_MAX_CCE)
+         && !raac_alloc_cce(a))
+      return -1;
+   if (!a->sbr && raac_bank_used(banks + RAAC_CCE_BYTES
+            + offsetof(raac_sbr, in_use), sizeof(raac_sbr), RAAC_MAX_SBR)
+         && !raac_alloc_sbr(a))
+      return -1;
    memcpy(a->ch, p, sizeof(raac_ch) * a->channels);
    p += sizeof(raac_ch) * a->channels;
-   memcpy(a->cce, p, sizeof(a->cce));
-   p += sizeof(a->cce);
-   memcpy(a->sbr, p, sizeof(a->sbr));
-   p += sizeof(a->sbr);
-   if (a->qmf)
+   if (a->cce)
+      memcpy(a->cce, p, RAAC_CCE_BYTES);
+   p += RAAC_CCE_BYTES;
+   if (a->sbr)
+      memcpy(a->sbr, p, RAAC_SBR_BYTES);
+   p += RAAC_SBR_BYTES;
+   if (a->qmf && skip_filter)
    {
-      memcpy(a->qmf, p, sizeof(raac_qmf_ch) * a->channels);
-      p += sizeof(raac_qmf_ch) * a->channels;
+      unsigned ch;
+      size_t prefix = offsetof(raac_qmf_ch, history);
+      size_t high = offsetof(raac_qmf_ch, Y);
+      size_t gain = offsetof(raac_qmf_ch, g_temp);
+      size_t noise = offsetof(raac_qmf_ch, q_temp);
+      for (ch = 0; ch < a->out_channels; ch++)
+      {
+         uint8_t *dst = (uint8_t*)&a->qmf[ch];
+         memcpy(dst, p, prefix);
+         p += skip_analysis;
+         memcpy(dst + prefix, p + prefix, high - prefix);
+         p += skip_high;
+         memcpy(dst + high, p + high, gain - high);
+         p += skip_filter;
+         memcpy(dst + gain, p + gain, noise - gain);
+         p += skip_filter;
+         memcpy(dst + noise, p + noise, sizeof(raac_qmf_ch) - noise);
+         p += sizeof(raac_qmf_ch);
+      }
+   }
+   else if (a->qmf)
+   {
+      memcpy(a->qmf, p, sizeof(raac_qmf_ch) * a->out_channels);
+      p += sizeof(raac_qmf_ch) * a->out_channels;
+   }
+   if (old_ps)
+   {
+      raac_ps *ps = a->ps;
+      size_t prefix = offsetof(raac_ps, delay);
+      size_t tail = offsetof(raac_ps, peak_decay_nrg);
+      int k, m;
+      memcpy(ps, p, prefix);
+      p += prefix;
+      memset(ps->delay, 0, sizeof(ps->delay));
+      for (k = 0; k < RAAC_PS_MAX_SSB; k++)
+      {
+         unsigned mode = ps->is34 != 0;
+         unsigned lag = k < raac_ps_nr_ap_bands[mode] ? 2 :
+               (k < raac_ps_short_delay[mode] ? 14 : 1);
+         p += (32 + RAAC_PS_MAX_DELAY) * sizeof(ps->delay[k][0]);
+         memcpy(ps->delay[k], p - lag * sizeof(ps->delay[k][0]),
+               lag * sizeof(ps->delay[k][0]));
+      }
+      for (k = 0; k < RAAC_PS_MAX_AP; k++)
+         for (m = 0; m < RAAC_PS_LINKS; m++)
+         {
+            p += 32 * sizeof(ps->ap_delay[k][m][0]);
+            memcpy(ps->ap_delay[k][m], p, sizeof(ps->ap_delay[k][m]));
+            p += sizeof(ps->ap_delay[k][m]);
+         }
+      ps->ap_head = 0;
+      memcpy((uint8_t*)ps + tail, p, sizeof(*ps) - tail);
+      p += sizeof(*ps) - tail;
+   }
+   else if (a->ps)
+   {
+      memcpy(a->ps, p, sizeof(*a->ps));
+      p += sizeof(*a->ps);
    }
    memcpy(&a->noise_state, p, sizeof(a->noise_state));
    return 0;
@@ -5844,8 +7232,14 @@ int raac_load_state(raac_t *a, const void *data, size_t size)
 
 void raac_close(raac_t *a)
 {
+   if (!a)
+      return;
+   free(a->cce);
+   free(a->sbr);
    free(a->qmf);
    free(a->sbx);
+   free(a->ps);
+   free(a->pst);
    free(a);
 }
 

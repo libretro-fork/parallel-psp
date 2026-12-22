@@ -139,6 +139,124 @@ static void rd_adler_blocks(uint32_t *pa, uint32_t *pb,
    *pa = a + rd_adler_hsum(vs1);
 }
 
+/* Wider blocks, chosen at runtime: AVX2's 32 octets and AVX-512's 64, the
+ * weighted sum by pmaddubsw - each pair of octets times weights of 64 at
+ * most is under 32767 - and pmaddwd. The sums that make b only part it
+ * up differently, so NMAX holds as it is. AVX-512 on x86-64 only, as the
+ * other AVX-512 paths are; clang for PlayStation and clang-cl declare
+ * the intrinsics only where the whole build has them. */
+#  if defined(__clang__) && (defined(__SCE__) || defined(_MSC_VER))
+#    if defined(__AVX2__)
+#      define RD_ADLER_AVX2 1
+#    endif
+#    if defined(__AVX512BW__) && (defined(__x86_64__) || defined(_M_X64))
+#      define RD_ADLER_AVX512 1
+#    endif
+#    define RD_TARGET(t)
+#  elif defined(_MSC_VER)
+#    if _MSC_VER >= 1700
+#      define RD_ADLER_AVX2 1
+#    endif
+#    if _MSC_VER >= 1911 && defined(_M_X64)
+#      define RD_ADLER_AVX512 1
+#    endif
+#    define RD_TARGET(t)
+#  elif (defined(__clang__) && __clang_major__ >= 4) \
+     || (!defined(__clang__) && defined(__GNUC__) && __GNUC__ >= 5)
+#    define RD_ADLER_AVX2 1
+#    if defined(__x86_64__)
+#      define RD_ADLER_AVX512 1
+#    endif
+#    define RD_TARGET(t) __attribute__((target(t)))
+#  endif
+
+#  if defined(RD_ADLER_AVX2)
+#  include <immintrin.h>
+#  include <features/features_cpu.h>
+
+RD_TARGET("avx2")
+static void rd_adler_blocks32(uint32_t *pa, uint32_t *pb,
+      const uint8_t *buf, size_t blocks)
+{
+   const __m256i zero = _mm256_setzero_si256();
+   const __m256i w    = _mm256_setr_epi8(32, 31, 30, 29, 28, 27, 26, 25,
+         24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9,
+         8, 7, 6, 5, 4, 3, 2, 1);
+   const __m256i ones = _mm256_set1_epi16(1);
+   __m256i vs1        = zero;
+   __m256i vps        = zero;
+   __m256i vs2        = zero;
+   uint32_t a         = *pa;
+   uint32_t b         = *pb;
+   size_t n           = blocks;
+
+   while (n--)
+   {
+      __m256i v = _mm256_loadu_si256((const __m256i*)buf);
+      vps = _mm256_add_epi32(vps, vs1);
+      vs1 = _mm256_add_epi32(vs1, _mm256_sad_epu8(v, zero));
+      vs2 = _mm256_add_epi32(vs2,
+            _mm256_madd_epi16(_mm256_maddubs_epi16(v, w), ones));
+      buf += 32;
+   }
+
+   *pb = b + (uint32_t)(blocks << 5) * a
+           + (rd_adler_hsum(_mm_add_epi32(_mm256_castsi256_si128(vps),
+                 _mm256_extracti128_si256(vps, 1))) << 5)
+           +  rd_adler_hsum(_mm_add_epi32(_mm256_castsi256_si128(vs2),
+                 _mm256_extracti128_si256(vs2, 1)));
+   *pa = a + rd_adler_hsum(_mm_add_epi32(_mm256_castsi256_si128(vs1),
+                 _mm256_extracti128_si256(vs1, 1)));
+}
+
+#  if defined(RD_ADLER_AVX512)
+RD_TARGET("avx512f,avx512bw")
+static void rd_adler_blocks64(uint32_t *pa, uint32_t *pb,
+      const uint8_t *buf, size_t blocks)
+{
+   const __m512i zero = _mm512_setzero_si512();
+   const __m512i w    = _mm512_set_epi8(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+         12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
+         28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43,
+         44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
+         60, 61, 62, 63, 64);
+   const __m512i ones = _mm512_set1_epi16(1);
+   __m512i vs1        = zero;
+   __m512i vps        = zero;
+   __m512i vs2        = zero;
+   uint32_t a         = *pa;
+   uint32_t b         = *pb;
+   size_t n           = blocks;
+
+   while (n--)
+   {
+      __m512i v = _mm512_loadu_si512((const void*)buf);
+      vps = _mm512_add_epi32(vps, vs1);
+      vs1 = _mm512_add_epi32(vs1, _mm512_sad_epu8(v, zero));
+      vs2 = _mm512_add_epi32(vs2,
+            _mm512_madd_epi16(_mm512_maddubs_epi16(v, w), ones));
+      buf += 64;
+   }
+
+   *pb = b + (uint32_t)(blocks << 6) * a
+           + ((uint32_t)_mm512_reduce_add_epi32(vps) << 6)
+           +  (uint32_t)_mm512_reduce_add_epi32(vs2);
+   *pa = a + (uint32_t)_mm512_reduce_add_epi32(vs1);
+}
+#  endif
+
+/* The widest blocks this CPU and its OS take: 64, 32 or 16 */
+static unsigned rd_adler_widest(void)
+{
+   uint64_t simd = cpu_features_get();
+#    if defined(RD_ADLER_AVX512)
+   if (simd & RETRO_SIMD_AVX512)
+      return 64;
+#    endif
+   return (simd & RETRO_SIMD_AVX2) ? 32 : 16;
+}
+#  endif
+
 #elif defined(__ARM_NEON) || defined(__ARM_NEON__) || defined(HAVE_NEON)
 #include <arm_neon.h>
 #define RD_ADLER_SIMD 1
@@ -221,12 +339,29 @@ static void rd_adler_blocks(uint32_t *pa, uint32_t *pb,
 #define RD_ADLER_BLOCK 16
 #endif
 
-/* Fold up to RD_ADLER_NMAX bytes into (a, b) with no reduction inside. */
+/* Fold up to RD_ADLER_NMAX bytes into (a, b) with no reduction inside:
+ * the widest blocks first, then 16 at a time, then a byte at a time. */
 static void rd_adler_run(uint32_t *pa, uint32_t *pb,
-      const uint8_t *buf, size_t n)
+      const uint8_t *buf, size_t n, unsigned wide)
 {
    uint32_t a = *pa;
    uint32_t b = *pb;
+#if defined(RD_ADLER_AVX2)
+   if (wide > 16 && n >= wide)
+   {
+      size_t blocks = n / wide;
+#  if defined(RD_ADLER_AVX512)
+      if (wide == 64)
+         rd_adler_blocks64(&a, &b, buf, blocks);
+      else
+#  endif
+         rd_adler_blocks32(&a, &b, buf, blocks);
+      buf += blocks * wide;
+      n   -= blocks * wide;
+   }
+#else
+   (void)wide;
+#endif
    if (n >= RD_ADLER_BLOCK)
    {
       size_t blocks = n / RD_ADLER_BLOCK;
@@ -244,8 +379,8 @@ static void rd_adler_run(uint32_t *pa, uint32_t *pb,
    *pb = b;
 }
 
-static uint32_t rd_adler32_update(uint32_t adler,
-      const uint8_t *buf, size_t len)
+static uint32_t rd_adler32_on(uint32_t adler, const uint8_t *buf,
+      size_t len, unsigned wide)
 {
    uint32_t a = adler & 0xffff;
    uint32_t b = (adler >> 16) & 0xffff;
@@ -253,12 +388,28 @@ static uint32_t rd_adler32_update(uint32_t adler,
    {
       size_t n = len > RD_ADLER_NMAX ? RD_ADLER_NMAX : len;
       len -= n;
-      rd_adler_run(&a, &b, buf, n);
+      rd_adler_run(&a, &b, buf, n, wide);
       buf += n;
       a %= RD_ADLER_MODULUS;
       b %= RD_ADLER_MODULUS;
    }
    return (b << 16) | a;
+}
+
+static uint32_t rd_adler32_update(uint32_t adler,
+      const uint8_t *buf, size_t len)
+{
+#if defined(RD_ADLER_AVX2)
+   /* below two of the wide blocks the 16-octet ones do as well */
+   if (len >= 128)
+      return rd_adler32_on(adler, buf, len, rd_adler_widest());
+#endif
+   return rd_adler32_on(adler, buf, len, 16);
+}
+
+uint32_t encoding_adler32(uint32_t adler, const uint8_t *buf, size_t len)
+{
+   return rd_adler32_update(adler, buf, len);
 }
 
 /* Test entry point for tools/encodings/adler32_test.c: the kernel above is
@@ -269,6 +420,23 @@ static uint32_t rd_adler32_update(uint32_t adler,
 uint32_t rd_probe_adler32(uint32_t adler, const uint8_t *buf, size_t len)
 {
    return rd_adler32_update(adler, buf, len);
+}
+
+/* The widest blocks this CPU takes, and the same as rd_probe_adler32()
+ * through blocks of @wide octets, 16, 32 or 64, no wider than that */
+unsigned rd_probe_adler32_widest(void)
+{
+#if defined(RD_ADLER_AVX2)
+   return rd_adler_widest();
+#else
+   return 16;
+#endif
+}
+
+uint32_t rd_probe_adler32_on(uint32_t adler, const uint8_t *buf, size_t len,
+      unsigned wide)
+{
+   return rd_adler32_on(adler, buf, len, wide);
 }
 
 /* ===================== inflate (RFC 1951 / RFC 1950) ===================== */
@@ -343,37 +511,18 @@ static int rinf_start_phase(int wrap)
  * small linear/step search via the canonical first-code arrays. */
 /* 11 bits: the dynamic litlen tables photographic PNG streams build
  * put most of their code mass at 8-11 bits, which a 9-bit table sent
- * to the canonical slow path.  The tables are per-stream heap state,
- * so the growth (4 KB -> 16 KB of packed entries per table) costs
- * nothing per decode; the splat loop in rinf_build touches each
- * table entry once per dynamic block, which is noise. */
+ * to the canonical slow path. Distance codes have a smaller alphabet
+ * and rarely need the full literal lookup width. */
 #define RINF_FAST_BITS 11
+#define RINF_DIST_BITS  9
+#define RINF_CL_BITS    7
 #define RINF_MAX_BITS  15
 
 struct rinf_huff
 {
-   /* fast[b] packs: (symbol<<4)|len for codes whose first FAST_BITS bits
-    * (bit-reversed reading order) equal b and len<=FAST_BITS; len==0 means
-    * "not a complete code, use the slow path". */
-   uint16_t fast[1 << RINF_FAST_BITS];
-   /* Packed fast entries for the litlen/dist tables, consumed only by
-    * the fast inner loop.  One lookup yields everything a symbol needs:
-    * bits 0-3 code length (0 = long code, take the fast[]/slow path),
-    * bits 4-8 extra-bit count, bit 9 literal, bit 10 end-of-block, bit
-    * 11 invalid symbol (litlen 286/287, dist 30/31 - real codes a
-    * hostile dynamic header can define, which must fail exactly as the
-    * scalar lane fails them), bits 16-31 base value (the literal byte,
-    * the length base or the distance base).  Code length and extra
-    * bits are consumed with one fused shift.  Left all-zero for the
-    * code-length table, which the fast loop never touches. */
-   uint32_t pfast[1 << RINF_FAST_BITS];
    /* Canonical decode for the slow path. */
-   uint16_t firstcode[RINF_MAX_BITS + 1];  /* first canonical code of len  */
-   int      firstsym[RINF_MAX_BITS + 1];   /* symbol index of that code    */
-   uint16_t maxcode[RINF_MAX_BITS + 2];    /* first code >= this is too big */
-   uint8_t  size[288];                     /* code length per symbol       */
-   uint16_t value[288];                    /* symbols in canonical order   */
-   int      num_symbols;
+   uint16_t offset[RINF_MAX_BITS + 1];  /* code minus canonical symbol index */
+   uint16_t maxcode[RINF_MAX_BITS + 1]; /* exclusive upper bound for length */
 };
 
 struct rinflate
@@ -394,10 +543,11 @@ struct rinflate
    uint64_t       bitbuf;   /* 64-bit: one refill covers a whole
                              * length/distance symbol group           */
    int            bitcnt;
+   uint32_t       output_ring; /* borrowed output capacity, or zero      */
 
    /* 32KB sliding window for back-references: the last bytes produced,
     * ending with out[0..wcur) of the current output buffer */
-   uint8_t        window[32768];
+   uint8_t       *window;  /* allocated only when history is needed     */
    uint32_t       whave;   /* how many bytes are valid in the ring       */
    uint32_t       wnext;   /* next write position in the ring            */
    uint32_t       wprior;  /* of those, how many precede out[0]          */
@@ -419,21 +569,27 @@ struct rinflate
    uint32_t       stored_len;
 
    /* huffman tables for the current dynamic/fixed block */
+   /* Both decoders use the same lookup. Bits 0-3 hold the code
+    * length (zero selects canonical decoding), 4-8 the total bits,
+    * 9 and 10 the literal and end flags, 11-15 the length or distance
+    * index, and 16-31 the literal or base value. */
+   uint32_t len_fast[1 << RINF_FAST_BITS];
+   uint32_t dist_fast[1 << RINF_DIST_BITS];
    struct rinf_huff lencode;
    struct rinf_huff distcode;
+   /* Canonical symbol order, sized for each alphabet. The code-length
+    * alphabet borrows len_value while reading a dynamic header. */
+   uint16_t len_value[288];
+   uint16_t dist_value[32];
    /* lencode/distcode currently hold the RFC 1951 fixed tables. */
    int              fixed_loaded;
    int              have_tables;
 
    /* dynamic-table construction scratch, persisted across suspends */
    int            hlit, hdist, hclen;
-   struct rinf_huff clcode;
-   uint8_t        cl_lengths[19];   /* code-length-code lengths            */
    uint8_t        lengths[288 + 32];
    int            lengths_have;
-   int            clcodes_read;
    int            clcode_built;
-   int            cl_pending_sym;  /* clcode sym awaiting its extra bits (-1 none) */
 
    /* symbol decode scratch (persist a pending copy across suspends) */
    uint32_t       copy_len;
@@ -484,133 +640,17 @@ static uint32_t rinf_getbits(struct rinflate *s, int n)
    return v;
 }
 
-/* Build a huffman decode table from an array of code lengths. */
-static int rinf_build(struct rinf_huff *h, const uint8_t *lengths, int num)
+/* The code-length alphabet has its own compact lookup. */
+enum
 {
-   int i, k;
-   int code, next_code[RINF_MAX_BITS + 1];
-   int sizes[RINF_MAX_BITS + 1];
+   RINF_TABLE_CL = 0,
+   RINF_TABLE_LEN,
+   RINF_TABLE_DIST
+};
 
-   memset(h->fast, 0, sizeof(h->fast));
-   for (i = 0; i <= RINF_MAX_BITS; i++)
-      sizes[i] = 0;
-   for (i = 0; i < num; i++)
-   {
-      if (lengths[i] > RINF_MAX_BITS)
-         return 0;
-      sizes[lengths[i]]++;
-   }
-   sizes[0] = 0;
-
-   /* over-subscribed / incomplete check per RFC (allow single-symbol) */
-   {
-      int left = 1;
-      for (i = 1; i <= RINF_MAX_BITS; i++)
-      {
-         left <<= 1;
-         left -= sizes[i];
-         if (left < 0)
-            return 0;
-      }
-      /* left > 0 means incomplete; permitted only in degenerate cases,
-       * zlib accepts them for the distance table, so we allow it. */
-   }
-
-   code = 0;
-   k    = 0;
-   for (i = 1; i <= RINF_MAX_BITS; i++)
-   {
-      next_code[i]     = code;
-      h->firstcode[i]  = (uint16_t)code;
-      h->firstsym[i]   = k;
-      code            += sizes[i];
-      /* maxcode[i]: codes of length i are in [firstcode, firstcode+sizes) */
-      h->maxcode[i]    = (uint16_t)code;
-      code           <<= 1;
-      k               += sizes[i];
-   }
-   h->maxcode[RINF_MAX_BITS + 1] = 0xffff;
-   h->num_symbols = num;
-
-   /* assign symbols in canonical order and populate the fast table */
-   for (i = 0; i < num; i++)
-   {
-      int len = lengths[i];
-      if (!len)
-         continue;
-      {
-         int c         = next_code[len]++;
-         int sym       = h->firstsym[len] + (c - h->firstcode[len]);
-         h->size[sym]  = (uint8_t)len;
-         h->value[sym] = (uint16_t)i;
-
-         if (len <= RINF_FAST_BITS)
-         {
-            /* reverse the 'len' bits of c into reading order and splat
-             * across all high-bit combinations */
-            int j, rev = 0;
-            for (j = 0; j < len; j++)
-               rev |= ((c >> j) & 1) << (len - 1 - j);
-            for (j = rev; j < (1 << RINF_FAST_BITS); j += (1 << len))
-               h->fast[j] = (uint16_t)((i << 4) | len);
-         }
-      }
-   }
-   return 1;
-}
-
-/* Decode one symbol; returns -1 if not enough bits are buffered yet
- * (caller should suspend), otherwise the symbol. */
-static int rinf_decode(struct rinflate *s, struct rinf_huff *h)
-{
-   int len, sym;
-   uint32_t rev, cur;
-   uint16_t f;
-
-   /* Refill the bit buffer as full as it will go in a single pass, so
-    * the common case needs no further input reads. */
-   while (s->bitcnt <= 56 && s->in_pos < s->in_size)
-   {
-      s->bitbuf |= (uint64_t)s->in[s->in_pos++] << s->bitcnt;
-      s->bitcnt += 8;
-   }
-
-   f = h->fast[s->bitbuf & ((1 << RINF_FAST_BITS) - 1)];
-   if (f)
-   {
-      len = f & 15;
-      if (len <= s->bitcnt)
-      {
-         s->bitbuf >>= len;
-         s->bitcnt  -= len;
-         return f >> 4;
-      }
-      return -1; /* short code but not enough bits buffered yet */
-   }
-
-   /* slow path: codes longer than RINF_FAST_BITS */
-   rev = 0;
-   for (len = 1; len <= RINF_MAX_BITS; len++)
-   {
-      if (s->bitcnt < len)
-      {
-         if (!rinf_need(s, len))
-            return -1;
-      }
-      rev = (rev << 1) | ((s->bitbuf >> (len - 1)) & 1);
-      cur = rev;
-      if (cur < h->maxcode[len])
-      {
-         sym = h->firstsym[len] + (cur - h->firstcode[len]);
-         s->bitbuf >>= len;
-         s->bitcnt  -= len;
-         return h->value[sym];
-      }
-   }
-   s->error = 1;
-   return -2;
-}
-
+/* Packed fast entries: layout in the struct note. */
+#define RINF_PF_LIT  (1u << 9)
+#define RINF_PF_EOB  (1u << 10)
 
 /* length/distance base + extra-bit tables */
 static const uint16_t rinf_len_base[29] = {
@@ -624,68 +664,271 @@ static const uint16_t rinf_dist_base[30] = {
 static const uint8_t rinf_dist_extra[30] = {
    0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13 };
 
+/* The bits of a byte in the other order */
+static const uint8_t rinf_rev8[256] = {
+   0x00,0x80,0x40,0xc0,0x20,0xa0,0x60,0xe0,0x10,0x90,0x50,0xd0,0x30,0xb0,0x70,0xf0,
+   0x08,0x88,0x48,0xc8,0x28,0xa8,0x68,0xe8,0x18,0x98,0x58,0xd8,0x38,0xb8,0x78,0xf8,
+   0x04,0x84,0x44,0xc4,0x24,0xa4,0x64,0xe4,0x14,0x94,0x54,0xd4,0x34,0xb4,0x74,0xf4,
+   0x0c,0x8c,0x4c,0xcc,0x2c,0xac,0x6c,0xec,0x1c,0x9c,0x5c,0xdc,0x3c,0xbc,0x7c,0xfc,
+   0x02,0x82,0x42,0xc2,0x22,0xa2,0x62,0xe2,0x12,0x92,0x52,0xd2,0x32,0xb2,0x72,0xf2,
+   0x0a,0x8a,0x4a,0xca,0x2a,0xaa,0x6a,0xea,0x1a,0x9a,0x5a,0xda,0x3a,0xba,0x7a,0xfa,
+   0x06,0x86,0x46,0xc6,0x26,0xa6,0x66,0xe6,0x16,0x96,0x56,0xd6,0x36,0xb6,0x76,0xf6,
+   0x0e,0x8e,0x4e,0xce,0x2e,0xae,0x6e,0xee,0x1e,0x9e,0x5e,0xde,0x3e,0xbe,0x7e,0xfe,
+   0x01,0x81,0x41,0xc1,0x21,0xa1,0x61,0xe1,0x11,0x91,0x51,0xd1,0x31,0xb1,0x71,0xf1,
+   0x09,0x89,0x49,0xc9,0x29,0xa9,0x69,0xe9,0x19,0x99,0x59,0xd9,0x39,0xb9,0x79,0xf9,
+   0x05,0x85,0x45,0xc5,0x25,0xa5,0x65,0xe5,0x15,0x95,0x55,0xd5,0x35,0xb5,0x75,0xf5,
+   0x0d,0x8d,0x4d,0xcd,0x2d,0xad,0x6d,0xed,0x1d,0x9d,0x5d,0xdd,0x3d,0xbd,0x7d,0xfd,
+   0x03,0x83,0x43,0xc3,0x23,0xa3,0x63,0xe3,0x13,0x93,0x53,0xd3,0x33,0xb3,0x73,0xf3,
+   0x0b,0x8b,0x4b,0xcb,0x2b,0xab,0x6b,0xeb,0x1b,0x9b,0x5b,0xdb,0x3b,0xbb,0x7b,0xfb,
+   0x07,0x87,0x47,0xc7,0x27,0xa7,0x67,0xe7,0x17,0x97,0x57,0xd7,0x37,0xb7,0x77,0xf7,
+   0x0f,0x8f,0x4f,0xcf,0x2f,0xaf,0x6f,0xef,0x1f,0x9f,0x5f,0xdf,0x3f,0xbf,0x7f,0xff
+};
+
+/* Builds a table from its code lengths: the canonical arrays for the
+ * slow path and a shared packed lookup. A short code writes
+ * every index it covers, and a long code writes the one index its
+ * first FAST_BITS bits name (0, the slow-path mark), so between them
+ * every index a complete code set can reach is written; what a stale
+ * entry at an index no code reaches would decode never arrives, as
+ * the bits there are not a code. An incomplete set (one code, the
+ * degenerate distance tables zlib accepts) leaves indexes a hostile
+ * stream could reach, so those are cleared. */
+/* The packed fast entry for symbol i, coded in len <= RINF_FAST_BITS
+ * bits; see rinflate.len_fast. */
+static INLINE uint32_t rinf_pfast_entry(int table, int i, int len)
+{
+   if (table == RINF_TABLE_LEN)
+   {
+      if (i < 256)
+         return (uint32_t)len | RINF_PF_LIT | ((uint32_t)i << 16);
+      if (i == 256)
+         return (uint32_t)len | RINF_PF_EOB;
+      if (i - 257 < 29)
+         /* Bits [4:8] hold the code-plus-extra TOTAL, not the
+          * extra count: the critical-path shift that advances
+          * to the next code then uses the field directly, and
+          * the extra count for the value mask falls off the
+          * path as total - len. */
+         return (uint32_t)len
+              | ((uint32_t)(i - 257) << 11)
+              | ((uint32_t)(len + rinf_len_extra[i - 257]) << 4)
+              | ((uint32_t)rinf_len_base[i - 257] << 16);
+   }
+   if (table == RINF_TABLE_DIST)
+   {
+      if (i < 30)
+         return (uint32_t)len
+              | ((uint32_t)i << 11)
+              | ((uint32_t)(len + rinf_dist_extra[i]) << 4)
+              | ((uint32_t)rinf_dist_base[i] << 16);
+   }
+   /* Reserved symbols take the canonical path. Both callers reject
+    * lengths 286-287 and distances 30-31 before indexing the bases. */
+   return 0;
+}
+
+static int rinf_build(struct rinflate *s, const uint8_t *lengths, int num,
+      int table)
+{
+   struct rinf_huff *h = table == RINF_TABLE_DIST
+         ? &s->distcode : &s->lencode;
+   uint16_t *value = table == RINF_TABLE_DIST
+         ? s->dist_value : s->len_value;
+   uint32_t *pfast = table == RINF_TABLE_DIST
+         ? s->dist_fast : s->len_fast;
+   const int fast_bits = table == RINF_TABLE_DIST
+         ? RINF_DIST_BITS : (table == RINF_TABLE_CL ? RINF_CL_BITS : RINF_FAST_BITS);
+   const int max_bits = table == RINF_TABLE_CL ? RINF_CL_BITS : RINF_MAX_BITS;
+   const uint32_t limit = 1u << (max_bits + 1);
+   int i, k;
+   uint32_t code;
+   int next_sym[RINF_MAX_BITS + 1];
+   int sizes[RINF_MAX_BITS + 1];
+
+   for (i = 0; i <= max_bits; i++)
+      sizes[i] = 0;
+   for (i = 0; i < num; i++)
+   {
+      if (lengths[i] > max_bits)
+         return 0;
+      sizes[lengths[i]]++;
+   }
+
+   code = 0;
+   k    = 0;
+   for (i = 1; i <= max_bits; i++)
+   {
+      /* Within a length, code and symbol index advance together. */
+      next_sym[i]   = k;
+      h->offset[i]  = (uint16_t)(code - k);
+      code         += sizes[i];
+      h->maxcode[i] = (uint16_t)code;
+      code        <<= 1;
+      k            += sizes[i];
+   }
+
+   /* Each level doubles the preceding code count, so an oversubscribed
+    * level stays oversubscribed. Check the full-width count after the
+    * final shift, before using any of the narrowed table entries. */
+   if (code > limit)
+      return 0;
+   if (code < limit)
+   {
+      /* Incomplete trees need zero entries for unused prefixes. */
+      memset(pfast, 0, ((size_t)1 << fast_bits) * sizeof(pfast[0]));
+   }
+
+   /* After sorting, next_sym[len] is the exclusive end of this
+    * length's range and the start of the next one. */
+   for (i = 0; i < num; i++)
+   {
+      int len = lengths[i];
+      if (len)
+         value[next_sym[len]++] = (uint16_t)i;
+   }
+
+   /* Code-length codes fit in seven bits. Pack the total bit count
+    * alongside the code length so a repeat can be consumed at once. */
+   if (table == RINF_TABLE_CL)
+   {
+      static const uint8_t extra[19] = {
+         0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,3,7
+      };
+      for (i = 0; i < k; i++)
+      {
+         int len = lengths[value[i]];
+         int c   = h->offset[len] + i;
+         int rev = rinf_rev8[c] >> (8 - len);
+         uint32_t sym = value[i];
+         uint32_t entry = (sym << 16) | ((len + extra[sym]) << 4) | len;
+         for (; rev < (1 << RINF_CL_BITS); rev += 1 << len)
+            pfast[rev] = entry;
+      }
+      return 1;
+   }
+
+   /* Populate the fast tables by doubling, as libdeflate does.  A code
+    * of length len owns every entry whose low len bits are its bits in
+    * reading order - one entry in a table of 2^len, then a repeat
+    * every 2^len.  So the codes are placed length by length, each into
+    * a table exactly 2^len entries long, and the table is doubled by
+    * copying its lower half up before moving to the next length: the
+    * copy lays down every repeat of every shorter code at once.  This
+    * used to be a strided store loop over the whole 2^fast_bits
+    * table for every code, which on smooth image data - many short
+    * blocks, three tables each - was a tenth of a PNG decode.
+    *
+    * The result is entry for entry what the strided fill produced.  In
+    * a complete code each entry at the final size belongs to exactly
+    * one code: a short one, placed at its own level and then only ever
+    * copied, or a long one, whose prefix entry is zeroed below; so
+    * whatever a slot held from the previous block before its code
+    * reached it is always overwritten.  An incomplete code was zeroed
+    * whole above and the copies keep its gaps zero. */
+   {
+      int cur = 1;   /* entries the table currently spans */
+      int len, pos = 0;
+      for (len = 1; len <= fast_bits; len++)
+      {
+         /* Only shorter codes need to be replicated. */
+         if (pos)
+            memcpy(pfast + cur, pfast, (size_t)cur * sizeof(pfast[0]));
+         cur <<= 1;
+         for (; pos < next_sym[len]; pos++)
+         {
+            int sym = value[pos];
+            int c   = h->offset[len] + pos;
+            /* the 'len' bits of c in reading order */
+            int rev = ((rinf_rev8[c & 0xff] << 8) | rinf_rev8[(c >> 8) & 0xff])
+                    >> (16 - len);
+            pfast[rev] = rinf_pfast_entry(table, sym, len);
+         }
+      }
+      /* All k symbols fit if none remain after the last fast level. */
+      if (pos == k)
+         return 1;
+      /* Codes longer than the table: their prefix entry says "slow
+       * path". */
+      for (len = fast_bits + 1; len <= RINF_MAX_BITS; len++)
+      {
+         for (; pos < next_sym[len]; pos++)
+         {
+            int c   = h->offset[len] + pos;
+            int rev = (((rinf_rev8[c & 0xff] << 8) | rinf_rev8[(c >> 8) & 0xff])
+                    >> (16 - len)) & ((1 << fast_bits) - 1);
+            pfast[rev] = 0;
+         }
+      }
+   }
+   return 1;
+}
+
+static INLINE void rinf_refill(struct rinflate *s)
+{
+   /* Refill the bit buffer as full as it will go in a single pass, so
+    * the common case needs no further input reads. */
+   while (s->bitcnt <= 56 && s->in_pos < s->in_size)
+   {
+      s->bitbuf |= (uint64_t)s->in[s->in_pos++] << s->bitcnt;
+      s->bitcnt += 8;
+   }
+}
+
+/* Decode one symbol; returns -1 if not enough bits are buffered yet
+ * (caller should suspend), otherwise the symbol. */
+static int rinf_decode(struct rinflate *s, struct rinf_huff *h)
+{
+   int len, sym;
+   uint32_t rev, cur, f;
+
+   rinf_refill(s);
+   f = h == &s->distcode
+         ? s->dist_fast[s->bitbuf & ((1u << RINF_DIST_BITS) - 1)]
+         : s->len_fast[s->bitbuf & ((1u << RINF_FAST_BITS) - 1)];
+   if (f)
+   {
+      len = f & 15;
+      if (len <= s->bitcnt)
+      {
+         s->bitbuf >>= len;
+         s->bitcnt  -= len;
+         if (f & RINF_PF_LIT)
+            return f >> 16;
+         if (f & RINF_PF_EOB)
+            return 256;
+         sym = (f >> 11) & 31;
+         return h == &s->distcode ? sym : 257 + sym;
+      }
+      return -1; /* short code but not enough bits buffered yet */
+   }
+
+   /* slow path: codes longer than the lookup width */
+   rev = 0;
+   for (len = 1; len <= RINF_MAX_BITS; len++)
+   {
+      if (s->bitcnt < len)
+      {
+         if (!rinf_need(s, len))
+            return -1;
+      }
+      rev = (rev << 1) | ((s->bitbuf >> (len - 1)) & 1);
+      cur = rev;
+      if (cur < h->maxcode[len])
+      {
+         sym = cur - h->offset[len];
+         s->bitbuf >>= len;
+         s->bitcnt  -= len;
+         return h == &s->distcode ? s->dist_value[sym] : s->len_value[sym];
+      }
+   }
+   s->error = 1;
+   return -2;
+}
+
+
 /* order of code-length code lengths (RFC 1951 3.2.7) */
 static const uint8_t rinf_clc_order[19] = {
    16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15 };
-
-/* Populate pfast[] from a freshly built fast[]; layout in the struct
- * note.  Two variants because the litlen and distance base tables
- * differ. */
-#define RINF_PF_LIT  (1u << 9)
-#define RINF_PF_EOB  (1u << 10)
-#define RINF_PF_BAD  (1u << 11)
-
-static void rinf_pack_len(struct rinf_huff *h)
-{
-   int j;
-   for (j = 0; j < (1 << RINF_FAST_BITS); j++)
-   {
-      uint16_t f = h->fast[j];
-      uint32_t e = 0;
-      if (f)
-      {
-         int sym = f >> 4;
-         int len = f & 15;
-         if (sym < 256)
-            e = (uint32_t)len | RINF_PF_LIT | ((uint32_t)sym << 16);
-         else if (sym == 256)
-            e = (uint32_t)len | RINF_PF_EOB;
-         else if (sym - 257 < 29)
-            /* Bits [4:8] hold the code-plus-extra TOTAL, not the extra
-             * count: the critical-path shift that advances to the next
-             * code then uses the field directly, and the extra count
-             * for the value mask falls off the path as total - len. */
-            e = (uint32_t)len
-              | ((uint32_t)(len + rinf_len_extra[sym - 257]) << 4)
-              | ((uint32_t)rinf_len_base[sym - 257] << 16);
-         else
-            e = (uint32_t)len | RINF_PF_BAD;
-      }
-      h->pfast[j] = e;
-   }
-}
-
-static void rinf_pack_dist(struct rinf_huff *h)
-{
-   int j;
-   for (j = 0; j < (1 << RINF_FAST_BITS); j++)
-   {
-      uint16_t f = h->fast[j];
-      uint32_t e = 0;
-      if (f)
-      {
-         int sym = f >> 4;
-         int len = f & 15;
-         if (sym < 30)
-            e = (uint32_t)len
-              | ((uint32_t)(len + rinf_dist_extra[sym]) << 4)
-              | ((uint32_t)rinf_dist_base[sym] << 16);
-         else
-            e = (uint32_t)len | RINF_PF_BAD;
-      }
-      h->pfast[j] = e;
-   }
-}
 
 /* fixed huffman tables (RFC 1951 3.2.6) */
 /* The fixed tables are the same two tables every time - RFC 1951 states
@@ -715,10 +958,8 @@ static void rinf_fixed_tables(struct rinflate *s)
       ll[i] = 8;
    for (i = 0;   i < 30;  i++)
       dd[i] = 5;
-   rinf_build(&s->lencode, ll, 288);
-   rinf_build(&s->distcode, dd, 30);
-   rinf_pack_len(&s->lencode);
-   rinf_pack_dist(&s->distcode);
+   rinf_build(s, ll, 288, RINF_TABLE_LEN);
+   rinf_build(s, dd, 30, RINF_TABLE_DIST);
    s->have_tables  = 1;
    s->fixed_loaded = 1;
 }
@@ -741,23 +982,38 @@ static uint8_t rinf_back(struct rinflate *s, uint32_t dist)
    {
       uint32_t back = dist - (uint32_t)s->out_pos + s->wcur;
       uint32_t idx  = (s->wnext + 32768 - back) & 32767;
+      if (s->output_ring)
+         return s->out[s->output_ring - back];
       return s->window[idx];
    }
    return s->out[s->out_pos - dist];
 }
 
 
+/* A one-shot decode resolves every match in the bound output.
+ * Allocate history only for a dictionary or a suspended stream,
+ * and keep it across resets for callers that reuse the inflater. */
+static int rinf_window_reserve(struct rinflate *s)
+{
+   if (!s->window)
+      s->window = (uint8_t*)malloc(32768);
+   return s->window != NULL;
+}
+
 /* Append the output produced since the last commit, out[wcur..out_pos),
  * to the ring window, so back-references into it still resolve once the
  * caller binds another output buffer.  Called once per process()
  * invocation rather than per byte; a caller may keep one buffer bound
  * across many calls, so only the new bytes go in. */
-static void rinf_window_commit(struct rinflate *s)
+static int rinf_window_commit(struct rinflate *s)
 {
    size_t n = s->out_pos - s->wcur;
-   const uint8_t *src = s->out + s->wcur;
+   const uint8_t *src;
    if (n == 0)
-      return;
+      return 1;
+   if (!rinf_window_reserve(s))
+      return 0;
+   src = s->out + s->wcur;
    if (n > 32768)
    {
       src += n - 32768;
@@ -786,22 +1042,37 @@ static void rinf_window_commit(struct rinflate *s)
    if (s->whave > 32768) s->whave = 32768;
    s->wcur   = (uint32_t)s->out_pos;
    s->wprior = (s->whave > s->wcur) ? s->whave - s->wcur : 0;
+   return 1;
+}
+
+void *rinflate_alloc_with_tail(size_t bytes, void **tail)
+{
+   struct rinflate *s;
+   if (bytes > (size_t)-1 - sizeof(*s))
+      return NULL;
+   s = (struct rinflate*)malloc(sizeof(*s) + bytes);
+   if (!s)
+      return NULL;
+   s->window = NULL;
+   if (tail)
+      *tail = s + 1;
+   return s;
 }
 
 void *rinflate_new(int window_bits)
 {
-   struct rinflate *s = (struct rinflate*)calloc(1, sizeof(*s));
-   if (!s)
-      return NULL;
-   s->wrap    = rinf_wrap_from_bits(window_bits);
-   s->wrapped = (s->wrap != RINF_WRAP_RAW);
-   s->crc     = encoding_crc32(0, NULL, 0);
-   s->phase   = rinf_start_phase(s->wrap);
-   s->adler   = 1;
+   void *s = rinflate_alloc_with_tail(0, NULL);
+   rinflate_reset(s, window_bits);
    return s;
 }
 
-void rinflate_free(void *data) { free(data); }
+void rinflate_free(void *data)
+{
+   struct rinflate *s = (struct rinflate*)data;
+   if (s)
+      free(s->window);
+   free(s);
+}
 
 void rinflate_reset(void *data, int window_bits)
 {
@@ -809,8 +1080,8 @@ void rinflate_reset(void *data, int window_bits)
    if (!s)
       return;
 
-   /* Restore the state rinflate_new hands back, without re-zeroing the
-    * 32 KiB back-reference window or the ~9 KiB of huffman tables.
+   /* Initialize new and reused streams alike, without clearing the
+    * 32 KiB back-reference window or the Huffman tables.
     *
     * The window is safe to leave dirty because wprior is cleared here:
     * a back-reference is only resolved out of the ring after a bounds
@@ -818,8 +1089,9 @@ void rinflate_reset(void *data, int window_bits)
     * reachable, exactly as for a fresh instance whose window happens
     * to be zeroed. The tables are safe because have_tables and
     * fixed_loaded are cleared, so any stream must rebuild them before
-    * a symbol is decoded, and rinf_build clears each table's fast
-    * lookup as it goes.
+    * a symbol is decoded, and rinf_build writes every entry a code of
+    * its own can reach. Dynamic headers initialize the used
+    * prefix of lengths before building each table.
     *
     * Everything else is set to the same value calloc would have
     * produced. Fields are listed rather than memset in bulk so that
@@ -846,11 +1118,14 @@ void rinflate_reset(void *data, int window_bits)
 
    s->whave            = 0;
    s->wnext            = 0;
+   s->output_ring      = 0;
    s->wprior           = 0;
    s->wcur             = 0;
 
    s->bfinal           = 0;
    s->btype            = 0;
+   s->stop_at_block    = 0;
+   s->first_block_reported = 0;
    s->block_ready      = 0;
    s->skip_bits        = 0;
    s->stored_len       = 0;
@@ -861,12 +1136,8 @@ void rinflate_reset(void *data, int window_bits)
    s->hlit             = 0;
    s->hdist            = 0;
    s->hclen            = 0;
-   memset(s->cl_lengths, 0, sizeof(s->cl_lengths));
-   memset(s->lengths,    0, sizeof(s->lengths));
    s->lengths_have     = 0;
-   s->clcodes_read     = 0;
    s->clcode_built     = 0;
-   s->cl_pending_sym   = 0;
 
    s->copy_len         = 0;
    s->copy_dist        = 0;
@@ -891,9 +1162,32 @@ void rinflate_set_in(void *data, const uint8_t *in, size_t size)
    struct rinflate *s = (struct rinflate*)data;
    s->in = in; s->in_size = size; s->in_pos = 0;
 }
+
+int rinflate_use_output_ring(void *data, uint32_t size)
+{
+   struct rinflate *s = (struct rinflate*)data;
+   /* Keep the old 32 KiB tail out of reach of speculative stores
+    * until even a maximum-distance match uses only new output. */
+   if (!s || !s->out || s->out_pos || s->whave || size < 65536
+         || size != s->out_size)
+      return 0;
+   s->output_ring = size;
+   return 1;
+}
+
 void rinflate_set_out(void *data, uint8_t *out, size_t size)
 {
    struct rinflate *s = (struct rinflate*)data;
+   if (s->output_ring)
+   {
+      if (out != s->out || s->out_pos != s->output_ring
+            || size > s->output_ring)
+      {
+         s->error = 1;
+         return;
+      }
+      s->whave = 32768;
+   }
    s->out = out; s->out_size = size; s->out_pos = 0;
    /* Everything produced so far is in the ring and precedes out[0] */
    s->wcur   = 0;
@@ -903,7 +1197,9 @@ void rinflate_set_out(void *data, uint8_t *out, size_t size)
 void rinflate_extend_out(void *data, size_t size)
 {
    struct rinflate *s = (struct rinflate*)data;
-   if (size >= s->out_pos)
+   if (s->output_ring && size > s->output_ring)
+      s->error = 1;
+   else if (size >= s->out_pos)
       s->out_size = size;
 }
 
@@ -918,12 +1214,26 @@ void rinflate_set_dictionary(void *data, const uint8_t *dict, size_t len)
    struct rinflate *s = (struct rinflate *)data;
    if (!s || !dict)
       return;
+   if (s->output_ring)
+   {
+      s->error = 1;
+      return;
+   }
    if (len > 32768)
    {
       dict += len - 32768;
       len   = 32768;
    }
-   memcpy(s->window, dict, len);
+   if (len)
+   {
+      if (!rinf_window_reserve(s))
+      {
+         /* This void API reports failure on the next process call. */
+         s->error = 1;
+         return;
+      }
+      memcpy(s->window, dict, len);
+   }
    s->whave  = (uint32_t)len;
    s->wnext  = (uint32_t)(len & 32767);
    s->wcur   = 0;
@@ -965,6 +1275,8 @@ int rinflate_process(void *data, size_t *read, size_t *wrote)
    size_t fold_start = s->out_pos;   /* adler fold cursor (wrapped mode)   */
    int status = RDEFLATE_PROCESS_NEXT;
 
+   if (s->error)
+      goto error;
    if (s->skip_bits)
    {
       if (!rinf_need(s, s->skip_bits))
@@ -988,31 +1300,30 @@ int rinflate_process(void *data, size_t *read, size_t *wrote)
             break;
 
          case RINF_GZHEADER:
-            /* ID1 ID2 CM FLG MTIME[4] XFL OS */
-            if (!rinf_need(s, 16)) goto suspend;
+            /* ID1 ID2 CM FLG MTIME[4] XFL OS, in two steps so that
+             * input ending inside the header resumes where it was */
+            if (s->gz_step == 0)
             {
-               uint32_t id1 = rinf_getbits(s, 8);
-               uint32_t id2 = rinf_getbits(s, 8);
-               if (id1 != 0x1f || id2 != 0x8b) { s->error = 1; goto error; }
-            }
-            if (!rinf_need(s, 16)) goto suspend;
-            {
-               uint32_t cm = rinf_getbits(s, 8);
+               uint32_t id1, id2, cm;
+               if (!rinf_need(s, 32)) goto suspend;
+               id1         = rinf_getbits(s, 8);
+               id2         = rinf_getbits(s, 8);
+               cm          = rinf_getbits(s, 8);
                s->gz_flg   = rinf_getbits(s, 8);
+               if (id1 != 0x1f || id2 != 0x8b) { s->error = 1; goto error; }
                if (cm != 8)              { s->error = 1; goto error; }
                /* bits 5-7 are reserved and must be zero */
                if (s->gz_flg & 0xe0)     { s->error = 1; goto error; }
+               s->gz_step  = 1;
+               s->gz_count = 6;
             }
+            while (s->gz_count)   /* MTIME[4], XFL, OS */
             {
-               int i;
-               for (i = 0; i < 6; i++)   /* MTIME[4], XFL, OS */
-               {
-                  if (!rinf_need(s, 8)) goto suspend;
-                  rinf_getbits(s, 8);
-               }
+               if (!rinf_need(s, 8)) goto suspend;
+               rinf_getbits(s, 8);
+               s->gz_count--;
             }
             s->gz_step  = 0;
-            s->gz_count = 0;
             s->phase    = RINF_GZ_EXTRA;
             break;
 
@@ -1140,7 +1451,6 @@ int rinflate_process(void *data, size_t *read, size_t *wrote)
             else if (s->btype == 2)
             {
                s->lengths_have = 0;
-               s->clcodes_read = 0;
                s->hlit = s->hdist = s->hclen = -1;
                s->phase = RINF_DYN_TABLE;
             }
@@ -1165,19 +1475,33 @@ int rinflate_process(void *data, size_t *read, size_t *wrote)
                s->have_pending_lit = 0;
                s->stored_len--;
             }
-            /* Bulk copy: a stored block is byte-aligned by
-             * construction, and the LEN/NLEN read that precedes this
-             * phase consumes whole bytes from an aligned start, so
-             * the bit buffer is empty on arrival and the payload can
-             * go straight from input to output.  The bitcnt test is
-             * an invariant check rather than a live branch - if a
-             * future change leaves bits buffered, the byte-at-a-time
-             * loop below still produces correct output, just slowly. */
-            if (s->stored_len > 0 && s->bitcnt == 0)
+            /* The whole bytes the bit buffer holds come first (the
+             * block is byte-aligned, so it holds nothing else): after
+             * a Huffman block the fast loop leaves up to seven of
+             * them. Then the payload goes straight from input to
+             * output. */
+            while (s->stored_len > 0 && s->bitcnt >= 8)
+            {
+               uint8_t b = (uint8_t)rinf_getbits(s, 8);
+               if (!rinf_emit(s, b))
+               {
+                  /* output full: stash the already-decoded byte so we do
+                   * not re-read it, and resume here next call */
+                  s->pending_lit = b;
+                  s->have_pending_lit = 1;
+                  goto suspend;
+               }
+               s->stored_len--;
+            }
+            if (s->stored_len > 0)
             {
                size_t avail_in  = s->in_size  - s->in_pos;
                size_t avail_out = s->out_size - s->out_pos;
                size_t n         = s->stored_len;
+               /* The fast loop's refill leaves the next input bytes
+                * above bitcnt too; the input cursor passes them here
+                * without the buffer, so they go. */
+               s->bitbuf = 0;
                if (n > avail_in)  n = avail_in;
                if (n > avail_out) n = avail_out;
                if (n)
@@ -1189,21 +1513,6 @@ int rinflate_process(void *data, size_t *read, size_t *wrote)
                }
                if (s->stored_len > 0)
                   goto suspend;   /* input or output exhausted */
-            }
-            while (s->stored_len > 0)
-            {
-               uint8_t b;
-               if (!rinf_need(s, 8)) goto suspend;
-               b = (uint8_t)rinf_getbits(s, 8);
-               if (!rinf_emit(s, b))
-               {
-                  /* output full: stash the already-decoded byte so we do
-                   * not re-read it, and resume here next call */
-                  s->pending_lit = b;
-                  s->have_pending_lit = 1;
-                  goto suspend;
-               }
-               s->stored_len--;
             }
             s->phase = s->bfinal ? rinf_end_phase(s->wrap)
                                  : RINF_BLOCK_HDR;
@@ -1218,82 +1527,78 @@ int rinflate_process(void *data, size_t *read, size_t *wrote)
                s->hlit  = rinf_getbits(s, 5) + 257;
                s->hdist = rinf_getbits(s, 5) + 1;
                s->hclen = rinf_getbits(s, 4) + 4;
-               s->clcodes_read = 0;
                s->clcode_built = 0;
-               s->cl_pending_sym = -1;
-               memset(s->lengths, 0, sizeof(s->lengths));
-               memset(s->cl_lengths, 0, sizeof(s->cl_lengths));
             }
-            /* read hclen code-length-code lengths */
+            if (!s->clcode_built)
             {
-               while (s->clcodes_read < s->hclen)
+               uint64_t bits;
+               int i, count = 3 * s->hclen;
+               /* At most 19 three-bit lengths fit in the bit buffer,
+                * even with seven bits left over from the last byte.
+                * Reuse lengths until the lookup is ready. */
+               if (!rinf_need(s, count)) goto suspend;
+               bits = s->bitbuf;
+               s->bitbuf >>= count;
+               s->bitcnt  -= count;
+               memset(s->lengths, 0, 19);
+               for (i = 0; i < s->hclen; i++)
                {
-                  if (!rinf_need(s, 3)) goto suspend;
-                  s->cl_lengths[rinf_clc_order[s->clcodes_read]] =
-                     (uint8_t)rinf_getbits(s, 3);
-                  s->clcodes_read++;
+                  s->lengths[rinf_clc_order[i]] = (uint8_t)(bits & 7);
+                  bits >>= 3;
                }
-               if (!s->clcode_built)
-               {
-                  if (!rinf_build(&s->clcode, s->cl_lengths, 19))
-                     { s->error = 1; goto error; }
-                  s->clcode_built = 1;
-               }
+               if (!rinf_build(s, s->lengths, 19, RINF_TABLE_CL))
+                  { s->error = 1; goto error; }
+               s->clcode_built = 1;
             }
-            /* read hlit+hdist code lengths using clcode */
+            /* Code-length codes fit entirely in the seven-bit lookup.
+             * Leave a repeat and its extra bits in the bit buffer until
+             * both are available, even across input slices. */
             while (s->lengths_have < s->hlit + s->hdist)
             {
-               int sym = s->cl_pending_sym;
-               if (sym < 0)
+               uint32_t entry;
+               int total, sym;
+               if (s->bitcnt < RINF_CL_BITS + 7)
+                  rinf_refill(s);
+               entry = s->len_fast[s->bitbuf & ((1u << RINF_CL_BITS) - 1)];
+               total = (entry >> 4) & 31;
+               if (total > s->bitcnt)
+                  goto suspend;
+               if (!total)
                {
-                  sym = rinf_decode(s, &s->clcode);
-                  if (sym == -1) goto suspend;
-                  if (sym < 0) { goto error; }
+                  if (s->bitcnt < RINF_CL_BITS) goto suspend;
+                  s->error = 1;
+                  goto error;
                }
+               sym = entry >> 16;
                if (sym < 16)
-               {
-                  s->cl_pending_sym = -1;
                   s->lengths[s->lengths_have++] = (uint8_t)sym;
-               }
                else
                {
-                  int repeat, val = 0;
-                  /* Remember the symbol so that, if we suspend waiting for
-                   * its extra bits, we do not re-decode (and re-consume)
-                   * on resume. */
-                  s->cl_pending_sym = sym;
+                  int bits = entry & 15;
+                  int repeat = (sym == 18 ? 11 : 3)
+                        + ((s->bitbuf >> bits) & ((1u << (total - bits)) - 1));
+                  int val = 0;
                   if (sym == 16)
                   {
-                     if (s->lengths_have == 0) { s->error = 1; goto error; }
-                     if (!rinf_need(s, 2)) goto suspend;
-                     repeat = 3 + rinf_getbits(s, 2);
+                     if (!s->lengths_have) { s->error = 1; goto error; }
                      val = s->lengths[s->lengths_have - 1];
                   }
-                  else if (sym == 17)
-                  {
-                     if (!rinf_need(s, 3)) goto suspend;
-                     repeat = 3 + rinf_getbits(s, 3);
-                  }
-                  else /* 18 */
-                  {
-                     if (!rinf_need(s, 7)) goto suspend;
-                     repeat = 11 + rinf_getbits(s, 7);
-                  }
-                  s->cl_pending_sym = -1;
                   if (s->lengths_have + repeat > s->hlit + s->hdist)
                      { s->error = 1; goto error; }
-                  while (repeat--)
-                     s->lengths[s->lengths_have++] = (uint8_t)val;
+                  memset(s->lengths + s->lengths_have, val, repeat);
+                  s->lengths_have += repeat;
                }
+               s->bitbuf >>= total;
+               s->bitcnt  -= total;
             }
             /* build lit/len and dist tables */
             s->fixed_loaded = 0;
-            if (!rinf_build(&s->lencode, s->lengths, s->hlit))
+            if (!rinf_build(s, s->lengths, s->hlit,
+                     RINF_TABLE_LEN))
                { s->error = 1; goto error; }
-            if (!rinf_build(&s->distcode, s->lengths + s->hlit, s->hdist))
+            if (!rinf_build(s, s->lengths + s->hlit, s->hdist,
+                     RINF_TABLE_DIST))
                { s->error = 1; goto error; }
-            rinf_pack_len(&s->lencode);
-            rinf_pack_dist(&s->distcode);
             s->have_tables = 1;
             s->copy_active = 0;
             s->phase = RINF_BLOCK_DATA;
@@ -1330,9 +1635,16 @@ fast_again:
                size_t   out_pos      = s->out_pos;
                const uint8_t *in     = s->in;
                uint8_t       *out    = s->out;
-               const uint32_t *plen  = s->lencode.pfast;
-               const uint32_t *pdist = s->distcode.pfast;
+               const uint32_t *plen  = s->len_fast;
+               const uint32_t *pdist = s->dist_fast;
                int      done_fast    = 0;
+               /* The guards' limits and the window's reach, read once:
+                * through s-> they would be reloaded after every store
+                * to out[], which the compiler cannot tell from a store
+                * to the struct. */
+               size_t   in_size      = s->in_size;
+               size_t   out_size     = s->out_size;
+               size_t   reach        = s->wprior;
 
                /* The output guard reserves the longest match plus the
                 * copy over-run pad: the inlined copies below write in
@@ -1355,8 +1667,8 @@ fast_again:
                 * mirrors the literal chain's own reuse condition. */
                uint32_t e_pre    = 0;
                int      have_pre = 0;
-               while (in_pos + 8 <= s->in_size
-                     && out_pos + 258 + 16 <= s->out_size)
+               while (in_pos + 8 <= in_size
+                     && out_pos + 258 + 16 <= out_size)
                {
                   uint32_t e;
                   /* Refill only when the buffer cannot already cover a
@@ -1375,31 +1687,25 @@ fast_again:
                    * half of them, and worth 30-40%.  It costs nothing
                    * on match-dominated input, where a group empties the
                    * buffer far enough to refill anyway. */
-                  if (bitcnt < 48)
                   {
-                     /* Exactly what the byte loop did, in one load: take
-                      * the whole bytes that fit above bitcnt, mask off
-                      * the rest so nothing lands above the new count,
-                      * and advance by that many.  Keeping the mask means
-                      * the invariant every other path relies on - bits
-                      * at or above bitcnt are zero - still holds, which
-                      * the maskless form used elsewhere would break for
-                      * the byte-aligning stored-block path. */
-                     static const uint64_t keep[8] = {
-                        0x0000000000000000ull, 0x00000000000000ffull,
-                        0x000000000000ffffull, 0x0000000000ffffffull,
-                        0x00000000ffffffffull, 0x000000ffffffffffull,
-                        0x0000ffffffffffffull, 0x00ffffffffffffffull
-                     };
-                     int      nb_ = (63 - bitcnt) >> 3;
+                     /* Eight bytes shifted in above bitcnt, of which
+                      * the whole ones that fit are counted: the rest,
+                      * the first bits of the byte at the new in_pos,
+                      * stay above the count. They are the bits the
+                      * next refill puts there again, so ORing is
+                      * idempotent and no mask is needed; what
+                      * consumes bits shifts them down with the count.
+                      * The one path that passes input bytes by
+                      * without the buffer, the stored block's copy,
+                      * clears the buffer first. */
                      uint64_t chunk_;
                      memcpy(&chunk_, in + in_pos, sizeof(chunk_));
 #if RETRO_IS_BIG_ENDIAN
                      chunk_ = SWAP64(chunk_);
 #endif
-                     bitbuf |= (chunk_ & keep[nb_]) << bitcnt;
-                     in_pos += (size_t)nb_;
-                     bitcnt += nb_ * 8;
+                     bitbuf |= chunk_ << bitcnt;
+                     in_pos += (size_t)((63 - bitcnt) >> 3);
+                     bitcnt |= 56;
                   }
                   if (have_pre)
                   {
@@ -1502,12 +1808,6 @@ fast_again:
                      done_fast = 1;
                      break;
                   }
-                  if (e & RINF_PF_BAD)
-                  {
-                     s->error   = 1;
-                     s->out_pos = out_pos;
-                     goto error;
-                  }
                   {
                      int dsym, ei;
                      uint32_t length, dist;
@@ -1522,13 +1822,7 @@ fast_again:
                      }
                      {
                         uint32_t d = pdist[bitbuf
-                           & ((1 << RINF_FAST_BITS) - 1)];
-                        if (d & RINF_PF_BAD)
-                        {
-                           s->error   = 1;
-                           s->out_pos = out_pos;
-                           goto error;
-                        }
+                           & ((1 << RINF_DIST_BITS) - 1)];
                         if (d)
                         {
                            /* Length consumed at most 20 bits of the 48
@@ -1588,7 +1882,7 @@ fast_again:
                            }
                         }
                      }
-                     if (dist > out_pos + s->wprior)
+                     if (dist > out_pos + reach)
                      {
                         s->error   = 1;
                         s->out_pos = out_pos;
@@ -1686,7 +1980,32 @@ fast_again:
                      }
                      else
                      {
-                        /* rare: reaches into prior-call output */
+                        /* A match entirely in contiguous history can stay
+                         * in the fast loop. Split and overlapping matches
+                         * still go through the careful path below. */
+                        uint32_t back = dist - (uint32_t)out_pos;
+                        /* As for matches in current output, the guard
+                         * allows a final 16-byte store. Keep every read
+                         * inside contiguous, initialized history. */
+                        uint32_t span = (length + 15) & ~15u;
+                        if (span <= back)
+                        {
+                           uint32_t idx = (s->wnext - back - s->wcur) & 32767;
+                           if (s->output_ring || idx + span <= 32768)
+                           {
+                              const uint8_t *src = s->output_ring
+                                 ? out + (s->output_ring - back)
+                                 : s->window + idx;
+                              uint32_t offset = 0;
+                              do
+                              {
+                                 memcpy(out + out_pos + offset, src + offset, 16);
+                                 offset += 16;
+                              } while (offset < length);
+                              out_pos += length;
+                              continue;
+                           }
+                        }
                         s->copy_len    = length;
                         s->copy_dist   = dist;
                         s->copy_active = 1;
@@ -1763,6 +2082,15 @@ fast_again:
                   }
                   s->copy_active = 0;
                   s->ld_step = 0;
+                  /* Back to the hand-back check above before decoding
+                   * the next symbol here.  Falling through instead kept
+                   * a run of back-to-back matches on this path for as
+                   * long as it lasted: only a literal ever reached the
+                   * check again, and smooth image data - long runs of
+                   * matches with no literal between them - spent most
+                   * of its decode in the per-byte copy above after a
+                   * single match had straddled a slice edge. */
+                  continue;
                }
                if (s->ld_step == 0)
                {
@@ -1857,7 +2185,19 @@ block_done:
 suspend:
    status = RDEFLATE_PROCESS_NEXT;
 done:
-   rinf_window_commit(s);
+   /* The window only resolves back-references once the caller binds
+    * another output buffer; a stream that has ended decodes nothing
+    * more until a reset, so its last slice need not go in.  A one-shot
+    * inflate - every CHD zlib hunk, a whole zip or 7z member - no
+    * longer copies its last 32 KB into a window nothing will read.
+    * The commit cannot move to rinflate_set_out instead: callers such
+    * as rpng unfilter the output in place before they rebind. */
+   if (status != RDEFLATE_PROCESS_END && !s->output_ring
+         && !rinf_window_commit(s))
+   {
+      s->error = 1;
+      goto error;
+   }
    if (s->out_pos > fold_start)
    {
       if (s->wrap == RINF_WRAP_ZLIB)
@@ -1905,6 +2245,11 @@ error:
 #define RD_MIN_MATCH   3
 #define RD_MAX_MATCH   258
 #define RD_HASH_BITS   15
+/* hoff is rebased past this; stored links stay below it plus twice the
+ * window, well inside int32 */
+#ifndef RD_HOFF_REBASE
+#define RD_HOFF_REBASE 0x40000000
+#endif
 #define RD_HASH_SIZE   (1 << RD_HASH_BITS)
 #define RD_HASH_MASK   (RD_HASH_SIZE - 1)
 /* symbols accumulated per block before we flush */
@@ -1926,6 +2271,8 @@ struct rdeflate
    int      wrapped;   /* wrap != RINF_WRAP_RAW                         */
    int      use_crc_hash; /* settled once at construction; see rd_hash */
    int      good, lazy, nice, chain;  /* match-finder tuning per level     */
+   uint32_t max_dist;  /* the window window_bits asked for, <= RD_WINDOW */
+   uint8_t  cmf;       /* zlib header: CM=8 with CINFO for max_dist     */
 
    /* input history: a linear buffer holding the sliding window + lookahead.
     * We keep it simple: accumulate into `win`, slide when it fills. */
@@ -1938,6 +2285,8 @@ struct rdeflate
    /* hash chains */
    int32_t  head[RD_HASH_SIZE];
    int32_t  prev[RD_WINDOW];
+   /* head[] and prev[] hold pos + hoff; see rd_insert() */
+   int32_t  hoff;
    uint32_t hash;
 
    /* deferred symbol buffer for the current block */
@@ -1971,6 +2320,7 @@ struct rdeflate
    uint32_t crc;       /* gzip: running crc32 of the input              */
    uint32_t total_in;  /* gzip: mod 2^32, for ISIZE                     */
    int      final_in;    /* caller signalled end of input                  */
+   int      flush_req;   /* sync flush asked for: 1 pending, 2 marker out */
    int      done;
    int      error;
 
@@ -1989,7 +2339,7 @@ struct rdeflate
    int      use_stored;
    int      use_dynamic;
    int      emitting;
-   int      header_done;
+   int      header_done;  /* container header bytes written */
 
    /* dynamic Huffman tables for the current block */
    uint8_t  dyn_lit_len[288];
@@ -2261,13 +2611,34 @@ static void rd_fixed_lit_lengths(uint8_t *ll)
 #  endif
 #endif
 
+#if defined(RD_CRC32_HASH_DIRECT) || defined(RD_CRC32_HASH_RUNTIME)
+/* The three bytes at p as the CRC hash key, p[0] lowest.  On a
+ * little-endian target that is one 32-bit load with the top byte
+ * dropped, in place of three byte loads, two shifts and two ors - the
+ * key is built at every position inserted, which on the content
+ * screenshots hold is nearly every position.  The fourth byte read
+ * always lies inside win[]: a key is only taken where three bytes
+ * remain before win_len, and win[] carries an 8-byte margin past its
+ * largest win_len for the word compares in rd_longest_match(). */
+static INLINE uint32_t rd_key3(const uint8_t *p)
+{
+#if RETRO_IS_BIG_ENDIAN
+   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16);
+#else
+   uint32_t k;
+   memcpy(&k, p, 4);
+   return k & 0x00FFFFFFu;
+#endif
+}
+#endif
+
 #if defined(RD_CRC32_HASH_RUNTIME)
 #include <features/features_cpu.h>
 #if defined(_MSC_VER)
 #include <nmmintrin.h>
 static uint32_t rd_hash_crc(const uint8_t *p)
 {
-   uint32_t k = (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16);
+   uint32_t k = rd_key3(p);
    return _mm_crc32_u32(0, k) & RD_HASH_MASK;
 }
 #else
@@ -2279,7 +2650,7 @@ static uint32_t rd_hash_crc(const uint8_t *p)
  * selects this path when cpu_features_get() reports SSE4.2. */
 static uint32_t rd_hash_crc(const uint8_t *p)
 {
-   uint32_t k = (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16);
+   uint32_t k = rd_key3(p);
    uint32_t r = 0;
    __asm__("crc32l %1, %0" : "+r"(r) : "rm"(k));
    return r & RD_HASH_MASK;
@@ -2299,11 +2670,11 @@ static uint32_t rd_hash_soft(const uint8_t *p)
 static uint32_t rd_hash(struct rdeflate *s, const uint8_t *p)
 {
 #if defined(__SSE4_2__)
-   uint32_t k = (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16);
+   uint32_t k = rd_key3(p);
    (void)s;
    return _mm_crc32_u32(0, k) & RD_HASH_MASK;
 #elif defined(__ARM_FEATURE_CRC32)
-   uint32_t k = (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16);
+   uint32_t k = rd_key3(p);
    (void)s;
    return __crc32w(0, k) & RD_HASH_MASK;
 #elif defined(RD_CRC32_HASH_RUNTIME)
@@ -2319,24 +2690,93 @@ static uint32_t rd_hash(struct rdeflate *s, const uint8_t *p)
 /* Insert position `pos` into its hash chain; return the previous head
  * as a position, or -1 if the chain was empty.
  *
- * head[] and prev[] hold pos+1, so that 0 - what calloc already put
- * there - means "empty".  The tables are 128 KB together; filling
- * them with a -1 sentinel at construction cost more than compressing
- * a small payload does, and made stream setup 7x slower than zlib's.
- * With a zero sentinel the fill disappears and the pages are faulted
- * in on demand, so a short input only ever touches the buckets it
- * uses. */
-static int32_t rd_insert(struct rdeflate *s, uint32_t pos)
+ * head[] and prev[] hold pos + hoff, hoff starting at 1, so that 0 -
+ * what calloc already put there - reads back as position -1, "empty".
+ * The tables are 128 KB together; filling them with a -1 sentinel at
+ * construction cost more than compressing a small payload does, and
+ * made stream setup 7x slower than zlib's.  With a zero sentinel the
+ * fill disappears and the pages are faulted in on demand, so a short
+ * input only ever touches the buckets it uses.
+ *
+ * The offset is what lets the window slide without touching the
+ * tables: every stored position drops by the slide when hoff rises by
+ * it, and an entry that slid out of the window reads back negative,
+ * which ends a chain walk exactly where the zero it used to be
+ * rewritten to did (see the slide in rdeflate_process). */
+static INLINE int32_t rd_insert(struct rdeflate *s, uint32_t pos)
 {
    uint32_t h    = rd_hash(s, s->win + pos);
    int32_t  prev = s->head[h];
    s->prev[pos & RD_WMASK] = prev;
-   s->head[h] = (int32_t)pos + 1;
-   return prev - 1;
+   s->head[h] = (int32_t)pos + s->hoff;
+   return prev - s->hoff;
 }
 
+/* Insert every position in [q, stop) - the interior of a match just
+ * taken, which is where nearly all insertions happen on the repetitive
+ * content screenshots are made of.  The same chains rd_insert would
+ * build one call at a time, but with the hash chosen once for the run
+ * rather than per position, the tables held in registers, and the
+ * shift-xor hash rolled from one position to the next instead of
+ * recomputed from three loads: ((h << SHIFT) ^ next) & MASK is exactly
+ * rd_hash_soft of the next position, since what the mask drops from h
+ * would be shifted out past it anyway.  The caller has already bounded
+ * stop so every position has its three bytes. */
+static void rd_insert_range(struct rdeflate *s, uint32_t q, uint32_t stop)
+{
+   const uint8_t *w    = s->win;
+   int32_t       *head = s->head;
+   int32_t       *prev = s->prev;
+   int32_t        off  = s->hoff;
+   if (q >= stop)
+      return;
+#if defined(RD_CRC32_HASH_DIRECT)
+   for (; q < stop; q++)
+   {
+      uint32_t h = rd_hash(s, w + q);
+      prev[q & RD_WMASK] = head[h];
+      head[h]            = (int32_t)q + off;
+   }
+#else
+#if defined(RD_CRC32_HASH_RUNTIME)
+   if (s->use_crc_hash)
+   {
+      for (; q < stop; q++)
+      {
+         uint32_t h = rd_hash_crc(w + q);
+         prev[q & RD_WMASK] = head[h];
+         head[h]            = (int32_t)q + off;
+      }
+      return;
+   }
+#endif
+   {
+      uint32_t h = ((uint32_t)w[q] << RD_HASH_SHIFT) ^ w[q + 1];
+      for (; q < stop; q++)
+      {
+         h = ((h << RD_HASH_SHIFT) ^ w[q + 2]) & RD_HASH_MASK;
+         prev[q & RD_WMASK] = head[h];
+         head[h]            = (int32_t)q + off;
+      }
+   }
+#endif
+}
+
+/* Last position in a parse window [.., end) whose three hash bytes are
+ * all inside it, plus one: the bound the interior loops used to test
+ * position by position (q + RD_MIN_MATCH <= end). */
+static INLINE uint32_t rd_insert_end(uint32_t stop, uint32_t end)
+{
+   uint32_t lim = (end >= RD_MIN_MATCH) ? end - RD_MIN_MATCH + 1 : 0;
+   return stop < lim ? stop : lim;
+}
+
+/* `first` is the chain head rd_insert() returned for `pos` - the
+ * previous occurrence, zero-based - which the caller has already found
+ * to exist; an empty chain never gets here. */
 static INLINE uint32_t rd_longest_match(struct rdeflate *s, uint32_t pos,
-      uint32_t max_len, uint32_t best_start, uint32_t *dist_out)
+      int32_t first, uint32_t max_len, uint32_t best_start,
+      uint32_t *dist_out)
 {
    int      chain;
    uint32_t limit;
@@ -2345,13 +2785,11 @@ static INLINE uint32_t rd_longest_match(struct rdeflate *s, uint32_t pos,
    const uint8_t *scan = win + pos;
    uint32_t best_len   = best_start;   /* only a longer match is interesting */
    uint32_t best_dist  = 0;
-   /* The caller has already inserted `pos`; begin at the previous
-    * occurrence recorded in prev[].  Chain links are stored as
-    * position+1 with 0 for "empty" (see rd_insert), so `cur` is
-    * one-based throughout this walk and `cpos` is the position. */
-   int32_t cur         = s->prev[pos & RD_WMASK];
-   if (cur == 0)
-      return 0;
+   /* Chain links are stored as position + hoff (see rd_insert); an
+    * empty link or one that slid out of the window reads back as a
+    * negative position, below any limit, and ends the walk. */
+   int32_t cpos        = first;
+   int32_t hoff        = s->hoff;
 
    {
       const int32_t *prev = s->prev;   /* hoisted: avoids repeated struct load */
@@ -2361,16 +2799,15 @@ static INLINE uint32_t rd_longest_match(struct rdeflate *s, uint32_t pos,
        * Evaluated once here, never in the inner loop. */
       if (best_len >= (uint32_t)s->good)
          chain >>= 2;
-      limit = pos > RD_WINDOW ? pos - RD_WINDOW : 0;
+      limit = pos > s->max_dist ? pos - s->max_dist : 0;
       /* Load the two bytes bracketing the current best as a single 16-bit value
        * so the per-candidate quick reject is one 16-bit load + compare instead
        * of two byte loads + compares.  Endianness does not matter: we only test
        * equality of the same two bytes on both sides. */
       memcpy(&scan_end, scan + best_len - 1, 2);
 
-      while (cur != 0 && (uint32_t)(cur - 1) >= limit && chain-- > 0)
+      while (cpos >= (int32_t)limit && chain-- > 0)
       {
-         uint32_t cpos    = (uint32_t)(cur - 1);
          const uint8_t *m = win + cpos;
          uint16_t m_end;
          /* Quick reject: a candidate can only beat best_len if the two bytes
@@ -2379,7 +2816,7 @@ static INLINE uint32_t rd_longest_match(struct rdeflate *s, uint32_t pos,
          memcpy(&m_end, m + best_len - 1, 2);
          if (m_end != scan_end)
          {
-            cur = prev[cpos & RD_WMASK];
+            cpos = prev[cpos & RD_WMASK] - hoff;
             continue;
          }
          {
@@ -2422,13 +2859,13 @@ have_len:
             if (l > best_len)
             {
                best_len  = l;
-               best_dist = pos - cpos;
+               best_dist = pos - (uint32_t)cpos;
                if (l >= max_len || l >= (uint32_t)s->nice)
                   break;
                memcpy(&scan_end, scan + best_len - 1, 2);
             }
          }
-         cur = prev[cpos & RD_WMASK];
+         cpos = prev[cpos & RD_WMASK] - hoff;
       }
    }
    /* best_dist stays 0 until an actual candidate beats best_len; when the
@@ -2608,6 +3045,14 @@ void rdeflate_finish(void *data)
    s->final_in = 1;
 }
 
+/* write out everything taken so far, ending on a byte boundary */
+void rdeflate_flush(void *data)
+{
+   struct rdeflate *s = (struct rdeflate*)data;
+   if (!s->flush_req)
+      s->flush_req = 1;
+}
+
 /* ------- the parser: consume win[block_start..win_len) into symbols ------- */
 /* Fills the symbol buffer using greedy/lazy matching.  Leaves s->pos at the
  * first unprocessed byte.  Stops early if the symbol buffer is near full.
@@ -2640,8 +3085,9 @@ static void rd_parse(struct rdeflate *s)
          {
             /* insert returns the previous head of this hash chain; only
              * bother searching when the chain is non-empty. */
-            if (rd_insert(s, s->pos) >= 0)
-               mlen = rd_longest_match(s, s->pos, max_len,
+            int32_t first = rd_insert(s, s->pos);
+            if (first >= 0)
+               mlen = rd_longest_match(s, s->pos, first, max_len,
                      (uint32_t)(RD_MIN_MATCH - 1), &mdist);
          }
          if (mlen >= RD_MIN_MATCH)
@@ -2652,18 +3098,12 @@ static void rd_parse(struct rdeflate *s)
              * but for long matches skip most interiors to save time (a small
              * ratio cost that pays off in speed at fast levels). */
             if (mlen <= 32)
-            {
-               for (q = s->pos + 1; q < stop; q++)
-                  if (q + RD_MIN_MATCH <= end)
-                     rd_insert(s, q);
-            }
+               rd_insert_range(s, s->pos + 1, rd_insert_end(stop, end));
             else
             {
                /* hash only a few positions near the start of the match */
-               uint32_t lim = s->pos + 8;
-               for (q = s->pos + 1; q < lim && q < stop; q++)
-                  if (q + RD_MIN_MATCH <= end)
-                     rd_insert(s, q);
+               q = s->pos + 8 < stop ? s->pos + 8 : stop;
+               rd_insert_range(s, s->pos + 1, rd_insert_end(q, end));
             }
             s->pos = stop;
          }
@@ -2678,92 +3118,142 @@ static void rd_parse(struct rdeflate *s)
 
    /* Lazy matching, modeled on the classic zlib deflate_slow structure.
     * match_available means we have a pending literal (prev byte) whose fate
-    * depends on whether the next position yields a longer match. */
-   while (s->pos < end)
+    * depends on whether the next position yields a longer match.
+    *
+    * The parse state lives in locals for the loop and goes back to the
+    * struct when it ends.  Held in the struct, every store into the
+    * symbol buffer or the frequency table could - as far as the
+    * compiler can tell - have changed pos, nsyms or the pending match,
+    * so each was reloaded after every symbol: on noisy input, where
+    * nearly every position is a literal, that was a good part of the
+    * per-byte cost.  Nothing called from the loop reads them: the match
+    * finder takes the position as an argument and the insert paths
+    * only touch win, head and prev. */
    {
-      uint32_t max_len;
-      uint32_t mlen = 0, mdist = 0;
+      uint32_t       pos       = s->pos;
+      uint32_t       nsyms     = s->nsyms;
+      uint32_t       fbits     = s->fixed_bits_acc;
+      int            have_prev = s->have_prev;
+      uint32_t       prev_len  = s->prev_len;
+      uint32_t       prev_dist = s->prev_dist;
+      uint32_t       prev_lit  = s->prev_lit;
+      const uint32_t nice      = (uint32_t)s->nice;
+      const uint32_t lazy      = (uint32_t)s->lazy;
+      const uint8_t *win       = s->win;
+      struct rd_sym *syms      = s->syms;
+      uint32_t      *freq_lit  = s->freq_lit;
 
-      if (s->nsyms >= RD_BLOCK_SYMS - 2)
-         break;
+/* rd_record_lit() against the locals */
+#define RD_PARSE_LIT(c) do { \
+      uint8_t        c_ = (uint8_t)(c); \
+      struct rd_sym *y_ = &syms[nsyms++]; \
+      y_->lit = c_; y_->dist = 0; y_->len = 0; \
+      freq_lit[c_]++; \
+      fbits += (c_ < 144) ? 8u : 9u; \
+   } while (0)
+/* rd_record_match() reads and updates nsyms and the bit count in the
+ * struct; hand them over and take them back */
+#define RD_PARSE_MATCH(l, d) do { \
+      s->nsyms = nsyms; s->fixed_bits_acc = fbits; \
+      rd_record_match(s, (l), (d)); \
+      nsyms = s->nsyms; fbits = s->fixed_bits_acc; \
+   } while (0)
 
-      max_len = end - s->pos;
-      if (max_len > RD_MAX_MATCH) max_len = RD_MAX_MATCH;
-
-      /* insert the current position into the hash chain and find a match */
-      if (max_len >= RD_MIN_MATCH)
+      while (pos < end)
       {
-         rd_insert(s, s->pos);
-         /* When a match is pending from the previous byte, only a strictly
-          * longer match here matters -- start the search bar at prev_len. */
-         mlen = rd_longest_match(s, s->pos, max_len,
-               s->have_prev ? s->prev_len : (uint32_t)(RD_MIN_MATCH - 1),
-               &mdist);
-      }
+         uint32_t max_len;
+         uint32_t mlen = 0, mdist = 0;
 
-      if (s->have_prev)
-      {
-         /* a match (prev_len/prev_dist) was found at pos-1 and deferred */
-         if (mlen > s->prev_len)
+         if (nsyms >= RD_BLOCK_SYMS - 2)
+            break;
+
+         max_len = end - pos;
+         if (max_len > RD_MAX_MATCH) max_len = RD_MAX_MATCH;
+
+         /* insert the current position into the hash chain and find a match */
+         if (max_len >= RD_MIN_MATCH)
          {
-            /* longer match here: emit pos-1 as literal, defer this one */
-            rd_record_lit(s, (uint8_t)s->prev_lit);
-            s->prev_len  = mlen;
-            s->prev_dist = mdist;
-            s->prev_lit  = s->win[s->pos];
-            s->pos++;
+            /* An empty chain - about half of all positions on noisy
+             * input - has nothing to search, so the match finder is not
+             * entered for it; it would only have returned 0. */
+            int32_t first = rd_insert(s, pos);
+            /* When a match is pending from the previous byte, only a strictly
+             * longer match here matters -- start the search bar at prev_len. */
+            if (first >= 0)
+               mlen = rd_longest_match(s, pos, first, max_len,
+                     have_prev ? prev_len : (uint32_t)(RD_MIN_MATCH - 1),
+                     &mdist);
+         }
+
+         if (have_prev)
+         {
+            /* a match (prev_len/prev_dist) was found at pos-1 and deferred */
+            if (mlen > prev_len)
+            {
+               /* longer match here: emit pos-1 as literal, defer this one */
+               RD_PARSE_LIT(prev_lit);
+               prev_len  = mlen;
+               prev_dist = mdist;
+               prev_lit  = win[pos];
+               pos++;
+            }
+            else
+            {
+               /* take the deferred match at pos-1 */
+               uint32_t stop;
+               have_prev = 0;
+               RD_PARSE_MATCH(prev_len, prev_dist);
+               /* insert the interior positions the match covers.  pos-1 is
+                * already inserted; pos is already inserted (this iteration).
+                * Insert pos+1 .. (pos-1)+plen-1. */
+               stop = (pos - 1) + prev_len;
+               rd_insert_range(s, pos + 1, rd_insert_end(stop, end));
+               pos = stop;
+            }
+         }
+         else if (mlen >= RD_MIN_MATCH)
+         {
+            if (mlen >= nice || lazy == 0 || mlen > lazy)
+            {
+               /* strong enough: take immediately */
+               uint32_t stop;
+               RD_PARSE_MATCH(mlen, mdist);
+               stop = pos + mlen;
+               rd_insert_range(s, pos + 1, rd_insert_end(stop, end));
+               pos = stop;
+            }
+            else
+            {
+               /* defer one byte for lazy evaluation */
+               have_prev = 1;
+               prev_len  = mlen;
+               prev_dist = mdist;
+               prev_lit  = win[pos];
+               pos++;
+            }
          }
          else
          {
-            /* take the deferred match at pos-1 */
-            uint32_t plen = s->prev_len;
-            uint32_t pdist = s->prev_dist;
-            uint32_t stop, q;
-            s->have_prev = 0;
-            rd_record_match(s, plen, pdist);
-            /* insert the interior positions the match covers.  pos-1 is
-             * already inserted; pos is already inserted (this iteration).
-             * Insert pos+1 .. (pos-1)+plen-1. */
-            stop = (s->pos - 1) + plen;
-            for (q = s->pos + 1; q < stop; q++)
-               if (q + RD_MIN_MATCH <= end)
-                  rd_insert(s, q);
-            s->pos = stop;
+            RD_PARSE_LIT(win[pos]);
+            pos++;
          }
       }
-      else if (mlen >= RD_MIN_MATCH)
-      {
-         if (mlen >= (uint32_t)s->nice || (uint32_t)s->lazy == 0
-             || mlen > (uint32_t)s->lazy)
-         {
-            /* strong enough: take immediately */
-            uint32_t stop, q;
-            rd_record_match(s, mlen, mdist);
-            stop = s->pos + mlen;
-            for (q = s->pos + 1; q < stop; q++)
-               if (q + RD_MIN_MATCH <= end)
-                  rd_insert(s, q);
-            s->pos = stop;
-         }
-         else
-         {
-            /* defer one byte for lazy evaluation */
-            s->have_prev = 1;
-            s->prev_len  = mlen;
-            s->prev_dist = mdist;
-            s->prev_lit  = s->win[s->pos];
-            s->pos++;
-         }
-      }
-      else
-      {
-         rd_record_lit(s, s->win[s->pos]);
-         s->pos++;
-      }
+#undef RD_PARSE_LIT
+#undef RD_PARSE_MATCH
+
+      s->pos            = pos;
+      s->nsyms          = nsyms;
+      s->fixed_bits_acc = fbits;
+      s->have_prev      = have_prev;
+      s->prev_len       = prev_len;
+      s->prev_dist      = prev_dist;
+      s->prev_lit       = prev_lit;
    }
 
-   /* flush a deferred match/literal at true end of input */
-   if (s->final_in && s->pos >= end && s->have_prev
+   /* flush a deferred match/literal at true end of input, or at a sync
+    * flush once all the input given so far is in */
+   if ((s->final_in || (s->flush_req && s->in_pos >= s->in_size))
+       && s->pos >= end && s->have_prev
        && s->nsyms < RD_BLOCK_SYMS - 2)
    {
       s->have_prev = 0;
@@ -2803,12 +3293,22 @@ static int rd_emit_block_stored(struct rdeflate *s)
    }
    if (s->emit_phase == 2)
    {
+      /* The raw bytes go out in runs as long as the output has room
+       * for, not a byte at a time: incompressible data - noise, video
+       * frames, already-compressed members - is stored, and every byte
+       * of it passed through here. */
       while (s->trailer_cursor > 0)
       {
+         size_t n;
          if (s->out_pos >= s->out_size)
             return 0;
-         s->out[s->out_pos++] = s->win[s->sym_cursor++];
-         s->trailer_cursor--;
+         n = s->out_size - s->out_pos;
+         if (n > (size_t)s->trailer_cursor)
+            n = (size_t)s->trailer_cursor;
+         memcpy(s->out + s->out_pos, s->win + s->sym_cursor, n);
+         s->out_pos        += n;
+         s->sym_cursor     += (uint32_t)n;
+         s->trailer_cursor -= (int)n;
       }
       s->emit_phase = 3;
    }
@@ -2843,20 +3343,72 @@ static void rd_gen_lengths(struct rdeflate *s,
       return;
    }
 
-   /* sort symbols by frequency ascending (insertion sort; m <= 288) */
-   for (i = 1; i < m; i++)
+   /* Sort symbols by frequency ascending, ties in symbol order.  The
+    * symbols arrive in symbol order, so any stable sort gives that.
+    * A few symbols sort fastest by insertion; a full alphabet - every
+    * literal of a noisy block - took ~m*m/4 moves that way, so it goes
+    * by a stable byte-wise radix sort instead, one pass per byte the
+    * largest frequency uses (one or two, as a block holds at most
+    * RD_BLOCK_SYMS symbols).  gl_wt and gl_left are free until the
+    * tree build below and serve as the other half of the ping-pong. */
+   if (m <= 48)
    {
-      int      ti = idx[i];
-      uint32_t tf = fr[i];
-      int      j  = i - 1;
-      while (j >= 0 && fr[j] > tf)
+      for (i = 1; i < m; i++)
       {
-         fr[j + 1]  = fr[j];
-         idx[j + 1] = idx[j];
-         j--;
+         int      ti = idx[i];
+         uint32_t tf = fr[i];
+         int      j  = i - 1;
+         while (j >= 0 && fr[j] > tf)
+         {
+            fr[j + 1]  = fr[j];
+            idx[j + 1] = idx[j];
+            j--;
+         }
+         fr[j + 1]  = tf;
+         idx[j + 1] = ti;
       }
-      fr[j + 1]  = tf;
-      idx[j + 1] = ti;
+   }
+   else
+   {
+      uint32_t *sf   = fr;
+      int      *si   = idx;
+      uint32_t *df   = s->gl_wt;
+      int      *di   = s->gl_left;
+      uint32_t all   = 0;
+      unsigned shift = 0;
+      for (i = 0; i < m; i++)
+         all |= fr[i];
+      do
+      {
+         unsigned cnt[256];
+         unsigned sum = 0;
+         uint32_t *tf;
+         int      *ti;
+         for (i = 0; i < 256; i++)
+            cnt[i] = 0;
+         for (i = 0; i < m; i++)
+            cnt[(sf[i] >> shift) & 0xFF]++;
+         for (i = 0; i < 256; i++)
+         {
+            unsigned c = cnt[i];
+            cnt[i]     = sum;
+            sum       += c;
+         }
+         for (i = 0; i < m; i++)
+         {
+            unsigned d = cnt[(sf[i] >> shift) & 0xFF]++;
+            df[d]      = sf[i];
+            di[d]      = si[i];
+         }
+         tf = sf; sf = df; df = tf;
+         ti = si; si = di; di = ti;
+         shift += 8;
+      } while (shift < 32 && (all >> shift));
+      if (sf != fr)
+      {
+         memcpy(fr,  sf, (size_t)m * sizeof(*fr));
+         memcpy(idx, si, (size_t)m * sizeof(*idx));
+      }
    }
 
    /* Build the Huffman tree with the two-queue method.  The previous
@@ -3205,11 +3757,8 @@ static int rd_emit_block_dynamic(struct rdeflate *s)
 }
 
 /* placeholder: implemented incrementally */
-void *rdeflate_new(int level, int window_bits)
+static void rd_configure(struct rdeflate *s, int level, int window_bits)
 {
-   struct rdeflate *s = (struct rdeflate*)calloc(1, sizeof(*s));
-   if (!s)
-      return NULL;
    s->level   = level;
    /* Same window_bits convention as the decoder: >= 16 selects gzip.
     * Auto-detect has no meaning when writing, so it is treated as gzip -
@@ -3218,16 +3767,74 @@ void *rdeflate_new(int level, int window_bits)
    if (s->wrap == RINF_WRAP_AUTO)
       s->wrap = RINF_WRAP_GZIP;
    s->wrapped = (s->wrap != RINF_WRAP_RAW);
+   /* The window's size is in window_bits as zlib reads it: |bits| for
+    * raw and zlib, bits - 16 for gzip, 8..15; 0 and 32..47 mean the
+    * whole window. A match never reaches further back than that, so
+    * the stream decodes with a window that small (qcow2 clusters are
+    * written with 4K, -12). */
+   {
+      int bits = window_bits < 0 ? -window_bits : window_bits;
+      if (bits >= 32)
+         bits = 15;
+      else if (bits >= 16)
+         bits -= 16;
+      if (bits == 0)
+         bits = 15;
+      if (bits < 8)
+         bits = 8;
+      if (bits > 15)
+         bits = 15;
+      s->max_dist = 1u << bits;
+      s->cmf      = (uint8_t)(0x08 | ((bits - 8) << 4));
+   }
    s->crc     = encoding_crc32(0, NULL, 0);
    s->total_in = 0;
    s->adler   = 1;
    rd_set_level(s);
+}
+
+void *rdeflate_new(int level, int window_bits)
+{
+   struct rdeflate *s = (struct rdeflate*)calloc(1, sizeof(*s));
+   if (!s)
+      return NULL;
+   rd_configure(s, level, window_bits);
 #if defined(RD_CRC32_HASH_RUNTIME)
    s->use_crc_hash = (cpu_features_get() & RETRO_SIMD_SSE42) ? 1 : 0;
 #endif
    /* head[]/prev[] need no initialisation: calloc's zeroes already
     * mean "empty chain" (see rd_insert). */
+   s->hoff = 1;
    return s;
+}
+
+void rdeflate_reset(void *data, int level, int window_bits)
+{
+   struct rdeflate *s = (struct rdeflate*)data;
+   if (!s)
+      return;
+
+   /* Every stored link is at most hoff plus a position in win.
+    * Advance beyond all of them so old chains terminate immediately.
+    * Clear both tables only when the offset needs rebasing. */
+   if (s->hoff + (int32_t)sizeof(s->win) > RD_HOFF_REBASE)
+   {
+      memset(s->head, 0, sizeof(s->head));
+      memset(s->prev, 0, sizeof(s->prev));
+      s->hoff = 1;
+   }
+   else
+      s->hoff += (int32_t)sizeof(s->win);
+
+   s->win_len = s->pos = s->block_start = s->strstart = 0;
+   s->hash = 0;
+   /* Clear the per-stream counters, frequencies, bit writer and
+    * buffer bindings. Keep the immutable fixed codes and CPU choice.
+    * Symbols and dynamic tables are rebuilt before use. */
+   memset((uint8_t*)s + offsetof(struct rdeflate, nsyms), 0,
+         offsetof(struct rdeflate, fix_lit_code) - offsetof(struct rdeflate, nsyms));
+   s->use_stored = s->use_dynamic = s->emitting = s->header_done = 0;
+   rd_configure(s, level, window_bits);
 }
 
 void rdeflate_free(void *p)
@@ -3276,30 +3883,33 @@ int rdeflate_process(void *data, size_t *read, size_t *wrote)
    size_t in_start    = s->in_pos;
    size_t out_start   = s->out_pos;
 
-   /* 0) container header once, at stream start */
-   if (s->wrap == RINF_WRAP_GZIP && !s->header_done)
+   /* 0) container header once, at stream start, resumable byte by byte */
+   if (s->wrap == RINF_WRAP_GZIP || s->wrap == RINF_WRAP_ZLIB)
    {
       /* RFC 1952: ID1 ID2 CM FLG MTIME[4] XFL OS.  No optional fields,
        * no mtime (0 means "not available"), OS 255 "unknown" - the same
        * minimal header zlib emits when it is not given a gz_header. */
       static const uint8_t gz_hdr[10] =
          { 0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0x00, 0xff };
-      if (s->out_pos + sizeof(gz_hdr) > s->out_size)
-         goto suspend;
-      memcpy(s->out + s->out_pos, gz_hdr, sizeof(gz_hdr));
-      s->out_pos    += sizeof(gz_hdr);
-      s->header_done = 1;
-   }
-   if (s->wrap == RINF_WRAP_ZLIB && !s->header_done)
-   {
-      /* CM=8 (deflate), CINFO=7 (32K window) -> CMF=0x78; FLG chosen so that
-       * (CMF*256+FLG) % 31 == 0 and no preset dict. 0x78 0x9C is the common
-       * "default compression" pair. */
-      if (s->out_pos + 2 > s->out_size)
-         goto suspend;
-      s->out[s->out_pos++] = 0x78;
-      s->out[s->out_pos++] = 0x9c;
-      s->header_done       = 1;
+      uint8_t hdr[10];
+      int     hdr_len = 10;
+      if (s->wrap == RINF_WRAP_GZIP)
+         memcpy(hdr, gz_hdr, sizeof(gz_hdr));
+      else
+      {
+         /* FLG: FLEVEL 2 (default compression), no preset dict, and the
+          * check bits making (CMF*256+FLG) % 31 == 0; 0x78 0x9C for a
+          * 32K window. */
+         hdr[0]  = s->cmf;
+         hdr[1]  = (uint8_t)(0x80 + 31 - (s->cmf * 256 + 0x80) % 31);
+         hdr_len = 2;
+      }
+      while (s->header_done < hdr_len)
+      {
+         if (s->out_pos >= s->out_size)
+            goto suspend;
+         s->out[s->out_pos++] = hdr[s->header_done++];
+      }
    }
 
    /* 1) ingest available input into the window */
@@ -3322,8 +3932,9 @@ int rdeflate_process(void *data, size_t *read, size_t *wrote)
    }
 
    /* We only emit once we know the block is complete: either the symbol
-    * buffer is full, the window is full, or input has finished. */
-   for (;;)
+    * buffer is full, the window is full, or input has finished.  Past
+    * the final block (phase 10 on) only the trailer is left. */
+   while (s->emit_phase < 10)
    {
       /* Resume emitting a block that was mid-output */
       if (s->emitting)
@@ -3359,15 +3970,26 @@ int rdeflate_process(void *data, size_t *read, size_t *wrote)
             s->win_len     -= slide;
             s->pos         -= slide;
             s->block_start -= slide;
-            /* rebase hash chains: drop entries that fall below the window */
-            /* one-based links: an entry survives when its position
-             * (value-1) is at or above the slide, i.e. value > slide */
-            for (i = 0; i < RD_HASH_SIZE; i++)
-               s->head[i] = (s->head[i] > (int32_t)slide)
-                  ? s->head[i] - (int32_t)slide : 0;
-            for (i = 0; i < RD_WINDOW; i++)
-               s->prev[i] = (s->prev[i] > (int32_t)slide)
-                  ? s->prev[i] - (int32_t)slide : 0;
+            /* The hash chains follow by raising the offset their links
+             * are stored against, not by rewriting 128 KB of links every
+             * 32 KB of input: every stored position drops by the slide,
+             * and the links that fell out of the window read back
+             * negative, which ends a walk where the zero they used to be
+             * set to did.  Before the stored values could run out of
+             * int32 range - every 1 GiB or so - the links are rebased
+             * once, as every slide used to do: a link survives when its
+             * position is at or above zero, i.e. its value exceeds
+             * hoff - 1, and the offset starts again from 1. */
+            s->hoff += (int32_t)slide;
+            if (s->hoff > RD_HOFF_REBASE)
+            {
+               int32_t base = s->hoff - 1;
+               for (i = 0; i < RD_HASH_SIZE; i++)
+                  s->head[i] = (s->head[i] > base) ? s->head[i] - base : 0;
+               for (i = 0; i < RD_WINDOW; i++)
+                  s->prev[i] = (s->prev[i] > base) ? s->prev[i] - base : 0;
+               s->hoff = 1;
+            }
          }
          /* top the window back up from any remaining caller input so a
           * single process() call can consume an arbitrarily large input
@@ -3408,6 +4030,33 @@ int rdeflate_process(void *data, size_t *read, size_t *wrote)
          {
             block_ready  = 1;
             is_final     = 1;
+         }
+         /* sync flush: once all the input given is parsed, the pending
+          * symbols go out as a block, then an empty stored block ends
+          * the output on a byte boundary (zlib's Z_SYNC_FLUSH). The
+          * window is kept, so matches still reach across it. */
+         if (!block_ready && s->flush_req && !s->final_in
+               && s->in_pos >= s->in_size && s->pos >= s->win_len
+               && !s->have_prev)
+         {
+            if (s->nsyms)
+               block_ready = 1;
+            else
+            {
+               if (s->flush_req == 1)
+               {
+                  rd_putbits(s, 0, 3);  /* BFINAL=0, BTYPE=00 */
+                  if (s->bitcnt & 7)
+                     rd_putbits(s, 0, 8 - (s->bitcnt & 7));
+                  rd_putbits(s, 0x0000, 16);
+                  rd_putbits(s, 0xffff, 16);
+                  s->flush_req = 2;
+               }
+               if (!rd_flush_bytes(s))
+                  goto suspend;
+               s->flush_req = 0;
+               goto suspend;
+            }
          }
          if (!block_ready) /* need more input */
             goto suspend;   
@@ -3550,7 +4199,11 @@ static INLINE void rinf64_need(struct rinf64 *s, unsigned k)
    }
    while (s->n < k)
    {
-      uint64_t b = s->p < s->end ? *s->p++ : (s->over++, 0u);
+      uint64_t b = 0;
+      if (s->p < s->end)
+         b = *s->p++;
+      else
+         s->over++;
       s->bits   |= b << s->n;
       s->n      += 8;
    }

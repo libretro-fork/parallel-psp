@@ -42,6 +42,14 @@
  * decoder crafted or rewritten streams through its public interface and
  * reading off its return codes and output; none comes from its source. */
 
+/*
+ * What it implements: ATRAC3plus frame decoding for up to eight
+ * channels, tones, gain control and s16/float output.
+ *
+ * What it does not implement: encoding, extension channel blocks or the
+ * alternate tone amplitude mode rejected by the parser.
+ */
+
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -1226,7 +1234,8 @@ static bool r3p_tone_counts(r3p_br_t *b, r3p_unit_t *u,
 }
 
 /* A band's frequencies: the first 10 bits, the rest each in the room
- * left above (ascending) or below (descending) the one before */
+ * left above (ascending) or below (descending) the one before - and
+ * one bit even when no room is left */
 static void r3p_tone_freqs(r3p_br_t *b, r3p_tone_t *t, unsigned n)
 {
    unsigned k, desc = n >= 2 ? r3p_bit(b) : 0, prev = r3p_get(b, 10);
@@ -1237,11 +1246,15 @@ static void r3p_tone_freqs(r3p_br_t *b, r3p_tone_t *t, unsigned n)
       if (!desc)
       {
          nb   = r3p_bitlen(1023 - prev);
+         if (!nb)
+            nb = 1;
          prev = 1024 - (1u << nb) + r3p_get(b, nb);
       }
       else
       {
          nb   = r3p_bitlen(prev);
+         if (!nb)
+            nb = 1;
          prev = r3p_get(b, nb);
       }
       t[k].freq = (uint16_t)prev;
@@ -1465,7 +1478,9 @@ static bool r3p_tones(r3p_br_t *b, const r3p_block_t *blk, r3p_unit_t *u,
       if (!share[i])
          list[n1++] = (uint8_t)i;
    memset(tmp[1].tband, 0, sizeof(tmp[1].tband));
-   if (!(s0 && !s1) && !r3p_tones_second(b, &tmp[0], &tmp[1], list, n1))
+   /* The second channel's section is in the stream even when that
+    * channel takes every band from the first one. */
+   if (!r3p_tones_second(b, &tmp[0], &tmp[1], list, n1))
       return false;
 
    /* swapped bands trade places, then the second channel's negated
@@ -2109,6 +2124,17 @@ static bool r3p_frame(ratrac3p_t *d, const uint8_t *frame, size_t len)
 }
 
 /* ------------------------------------------------------------------ */
+
+int ratrac3p_decode_planes(ratrac3p_t *d, const uint8_t *frame, size_t len,
+      const float **planes)
+{
+   unsigned c;
+   if (!d || !planes || !r3p_frame(d, frame, len))
+      return -1;
+   for (c = 0; c < d->channels; c++)
+      planes[c] = d->pcm + c * RATRAC3P_SAMPLES;
+   return RATRAC3P_SAMPLES;
+}
 
 int ratrac3p_decode_float(ratrac3p_t *d, const uint8_t *frame, size_t len,
       float *out)

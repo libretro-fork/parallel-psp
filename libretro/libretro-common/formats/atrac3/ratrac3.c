@@ -39,6 +39,14 @@
  * decoder's output is the encoder's input with its polarity inverted;
  * this one keeps the input's polarity, as PPSSPP's decoder does. */
 
+/*
+ * What it implements: mono/stereo ATRAC3 frame decoding, including
+ * joint stereo, s16/float output and history snapshots.
+ *
+ * What it does not implement: ATRAC encoding or whole-container
+ * demuxing; the caller supplies complete frames.
+ */
+
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -1020,11 +1028,8 @@ static bool ratrac3_parse_unit(ratrac3_t *d, ratrac3_br_t *b,
    if (b->pos > b->len * 8)
       return false;
 
-   /* The reference synthesises the spectral coefficients of only as
-    * many bands as reach the start of the last coded subband, or, with
-    * tonal components, of two bands more than the last one those
-    * reach; tonal values themselves are always kept. */
-   cut = (ratrac3_sb[field] + 255) >> 8;
+   /* Include the end of the last coded subband. */
+   cut = (ratrac3_sb[n] + 255) >> 8;
    if (tonal_max >= 0)
    {
       unsigned t = (unsigned)((tonal_max + 1) >> 8) + 2;
@@ -1444,6 +1449,17 @@ static bool ratrac3_frame(ratrac3_t *d, const uint8_t *frame, size_t len)
    for (c = 0; c < d->channels; c++)
       ratrac3_qmf_tree(d, &d->qmf[c], d->band[c], d->pcm[c]);
    return true;
+}
+
+int ratrac3_decode_planes(ratrac3_t *d, const uint8_t *frame, size_t len,
+      const float **planes)
+{
+   unsigned c;
+   if (!d || !planes || !ratrac3_frame(d, frame, len))
+      return -1;
+   for (c = 0; c < d->channels; c++)
+      planes[c] = d->pcm[c];
+   return RATRAC3_SAMPLES;
 }
 
 int ratrac3_decode_float(ratrac3_t *d, const uint8_t *frame, size_t len,

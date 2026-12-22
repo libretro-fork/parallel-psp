@@ -28,10 +28,12 @@
 #define PD3D12_SRV_MAX         32768
 #define PD3D12_RTV_MAX         2048
 #define PD3D12_DSV_MAX         2048
-#define PD3D12_SAMPLERS_MAX    256
-#define PD3D12_SPEC_BLOCKS     1024
+#define PD3D12_SAMPLERS_MAX    2048
+#define PD3D12_SPEC_BLOCKS     4096
 #define PD3D12_SPEC_BYTES      256
 #define PD3D12_SPEC_WORDS      16
+#define PD3D12_PSO_SLOTS       8192 /* a power of two */
+#define PD3D12_PSO_MAX         6144
 
 #define PD3D12_FORMAT_R24G8_TYPELESS        44
 #define PD3D12_FORMAT_D24_UNORM_S8_UINT     45
@@ -81,6 +83,7 @@ struct pd3d12_texture
 	pd3d12_texture_desc_t desc;
 	D3D12_RESOURCE_STATES state;
 	int srv;
+	int srv_array; /* a render target's, as an array of one */
 	int rtv;
 	int dsv;
 };
@@ -110,6 +113,7 @@ struct pd3d12_pipeline
 {
 	pd3d12_dead_t dead;
 	ID3D12PipelineState *pso[2]; /* without and with depth */
+	bool cached[2];              /* the state is the cache's */
 	pd3d12_layout_t *layout;
 	unsigned topology;
 	unsigned stride;
@@ -142,6 +146,13 @@ typedef struct pd3d12_param
 	UINT64 address;
 	unsigned sampler;
 } pd3d12_param_t;
+
+/* A pipeline state by what it was made from. */
+typedef struct pd3d12_pso
+{
+	pd3d12_pipeline_key_t key;
+	ID3D12PipelineState *pso;
+} pd3d12_pso_t;
 
 typedef HRESULT (WINAPI *pd3d12_serialize_t)(const D3D12_ROOT_SIGNATURE_DESC *, D3D_ROOT_SIGNATURE_VERSION, ID3DBlob **, ID3DBlob **);
 
@@ -185,6 +196,10 @@ struct pd3d12
 	uint8_t *spec_map;
 	UINT64 spec_address;
 	unsigned spec_count;
+
+	pd3d12_pso_t *psos;
+	unsigned pso_count;
+	bool warned_psos;
 
 	ID3D12Resource *readback;
 	UINT64 readback_size;
@@ -316,6 +331,7 @@ static void dead_free(pd3d12_t *d, pd3d12_dead_t *dead)
 			if (t->resource != NULL)
 				ID3D12Resource_Release(t->resource);
 			heap_give(&d->srv, t->srv);
+			heap_give(&d->srv, t->srv_array);
 			heap_give(&d->rtv, t->rtv);
 			heap_give(&d->dsv, t->dsv);
 			break;
@@ -331,9 +347,9 @@ static void dead_free(pd3d12_t *d, pd3d12_dead_t *dead)
 		case DEAD_PIPELINE:
 		{
 			pd3d12_pipeline_t *p = (pd3d12_pipeline_t *)dead;
-			if (p->pso[0] != NULL)
+			if (p->pso[0] != NULL && !p->cached[0])
 				ID3D12PipelineState_Release(p->pso[0]);
-			if (p->pso[1] != NULL)
+			if (p->pso[1] != NULL && !p->cached[1])
 				ID3D12PipelineState_Release(p->pso[1]);
 			break;
 		}
@@ -472,12 +488,15 @@ static void slot_acquire(pd3d12_t *d)
 	dead_reap(d, done);
 	for (i = 0; i < d->slot_count; i++)
 	{
+		/* (not the one just sent: what was pushed for it can still be read) */
+		if (i == d->slot)
+			continue;
 		if (d->slots[i].fence <= done)
 		{
 			pick = i;
 			break;
 		}
-		if (d->slots[i].fence < d->slots[oldest].fence)
+		if (oldest == d->slot || d->slots[i].fence < d->slots[oldest].fence)
 			oldest = i;
 	}
 	if (pick == PD3D12_SLOTS_MAX && d->slot_count < PD3D12_SLOTS_MAX && slot_open(d, &d->slots[d->slot_count]))
@@ -702,6 +721,7 @@ static pd3d12_texture_t *texture_new(pd3d12_t *d, const pd3d12_texture_desc_t *d
 		t->desc.depth = 1;
 	t->state = state;
 	t->srv = heap_take(&d->srv);
+	t->srv_array = ((desc->flags & PD3D12_TEX_RENDER_TARGET) && !(desc->flags & PD3D12_TEX_3D)) ? heap_take(&d->srv) : -1;
 	t->rtv = (desc->flags & PD3D12_TEX_RENDER_TARGET) ? heap_take(&d->rtv) : -1;
 	t->dsv = (desc->flags & PD3D12_TEX_DEPTH) ? heap_take(&d->dsv) : -1;
 	memset(&heap, 0, sizeof(heap));
@@ -732,6 +752,14 @@ static pd3d12_texture_t *texture_new(pd3d12_t *d, const pd3d12_texture_desc_t *d
 		view.Texture2D.MipLevels = t->desc.mips;
 	}
 	ID3D12Device_CreateShaderResourceView(d->device, t->resource, &view, heap_cpu(&d->srv, t->srv));
+	if (t->srv_array >= 0)
+	{
+		memset(&view.Texture2DArray, 0, sizeof(view.Texture2DArray));
+		view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+		view.Texture2DArray.MipLevels = t->desc.mips;
+		view.Texture2DArray.ArraySize = 1;
+		ID3D12Device_CreateShaderResourceView(d->device, t->resource, &view, heap_cpu(&d->srv, t->srv_array));
+	}
 	if (t->rtv >= 0)
 		ID3D12Device_CreateRenderTargetView(d->device, t->resource, NULL, heap_cpu(&d->rtv, t->rtv));
 	if (t->dsv >= 0)
@@ -1109,6 +1137,8 @@ unsigned pd3d12_sampler(pd3d12_t *d, const pd3d12_sampler_desc_t *desc)
 	key.border = (uint8_t)(desc->border < 3 ? desc->border : 0);
 	key.aniso = desc->aniso;
 	key.max_lod = desc->max_lod;
+	key.min_lod = desc->min_lod;
+	key.lod_bias = desc->lod_bias;
 	for (i = 0; i < d->sampler_count; i++)
 		if (!memcmp(&d->samplers[i], &key, sizeof(key)))
 			return i;
@@ -1123,6 +1153,8 @@ unsigned pd3d12_sampler(pd3d12_t *d, const pd3d12_sampler_desc_t *desc)
 	sd.ComparisonFunc = key.compare ? (D3D12_COMPARISON_FUNC)key.compare : D3D12_COMPARISON_FUNC_NEVER;
 	memcpy(sd.BorderColor, borders[key.border], sizeof(sd.BorderColor));
 	sd.MaxLOD = key.max_lod;
+	sd.MinLOD = key.min_lod;
+	sd.MipLODBias = key.lod_bias;
 	ID3D12Device_CreateSampler(d->device, &sd, heap_cpu(&d->samp, (int)i));
 	d->samplers[i] = key;
 	d->sampler_count++;
@@ -1218,14 +1250,220 @@ static UINT64 spec_block(pd3d12_t *d, const uint32_t *words)
 	return d->spec_address + (UINT64)i * PD3D12_SPEC_BYTES;
 }
 
-pd3d12_pipeline_t *pd3d12_pipeline_create(pd3d12_t *d, const pd3d12_pipeline_desc_t *desc)
+uint64_t pd3d12_spec_block(pd3d12_t *d, const uint32_t *words)
+{
+	return spec_block(d, words);
+}
+
+/* ---- Pipeline states, by what they are made of ---- */
+
+#define KS_BLEND        0
+#define KS_SRC          1
+#define KS_DST          2
+#define KS_OP           3
+#define KS_SRC_ALPHA    4
+#define KS_DST_ALPHA    5
+#define KS_OP_ALPHA     6
+#define KS_WRITE_MASK   7
+#define KS_LOGIC        8
+#define KS_LOGIC_OP     9
+#define KS_DEPTH        10
+#define KS_DEPTH_WRITE  11
+#define KS_DEPTH_FUNC   12
+#define KS_STENCIL      13
+#define KS_FAIL         14
+#define KS_DEPTH_FAIL   15
+#define KS_PASS         16
+#define KS_FUNC         17
+#define KS_READ_MASK    18
+#define KS_STENCIL_MASK 19
+#define KS_CULL         20
+#define KS_FRONT_CCW    21
+#define KS_DEPTH_CLIP   22
+
+/* The key of one of a description's two states: what does not matter is
+ * zero, so that equal states have equal keys. */
+static void key_from_desc(const pd3d12_pipeline_desc_t *desc, unsigned variant, pd3d12_pipeline_key_t *key)
+{
+	uint8_t *s = key->state;
+	unsigned i;
+	memset(key, 0, sizeof(*key));
+	key->vs_id = desc->vs_id;
+	key->ps_id = desc->ps_id;
+	key->color_format = desc->color_format;
+	key->layout_id = desc->layout_id;
+	key->depth = (uint8_t)variant;
+	key->topology_type = (uint8_t)(desc->topology == D3D_PRIMITIVE_TOPOLOGY_POINTLIST ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT
+			: (desc->topology == D3D_PRIMITIVE_TOPOLOGY_LINELIST || desc->topology == D3D_PRIMITIVE_TOPOLOGY_LINESTRIP)
+			? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE);
+	key->attribute_count = (uint8_t)desc->attribute_count;
+	for (i = 0; i < desc->attribute_count; i++)
+	{
+		key->attributes[i].offset = desc->attributes[i].offset;
+		key->attributes[i].location = desc->attributes[i].location;
+		key->attributes[i].format = (uint8_t)desc->attributes[i].format;
+	}
+	s[KS_LOGIC] = desc->logic_enable != 0;
+	if (s[KS_LOGIC])
+		s[KS_LOGIC_OP] = desc->logic_op;
+	s[KS_BLEND] = desc->blend_enable && !desc->logic_enable;
+	if (s[KS_BLEND])
+	{
+		s[KS_SRC] = (uint8_t)(desc->blend_src ? desc->blend_src : D3D12_BLEND_ONE);
+		s[KS_DST] = (uint8_t)(desc->blend_dst ? desc->blend_dst : D3D12_BLEND_ZERO);
+		s[KS_OP] = (uint8_t)(desc->blend_op ? desc->blend_op : D3D12_BLEND_OP_ADD);
+		s[KS_SRC_ALPHA] = (uint8_t)(desc->blend_src_alpha ? desc->blend_src_alpha : D3D12_BLEND_ONE);
+		s[KS_DST_ALPHA] = (uint8_t)(desc->blend_dst_alpha ? desc->blend_dst_alpha : D3D12_BLEND_ZERO);
+		s[KS_OP_ALPHA] = (uint8_t)(desc->blend_op_alpha ? desc->blend_op_alpha : D3D12_BLEND_OP_ADD);
+	}
+	s[KS_WRITE_MASK] = desc->write_mask;
+	if (variant)
+	{
+		s[KS_DEPTH] = desc->depth_test || desc->depth_write;
+		s[KS_DEPTH_WRITE] = desc->depth_write != 0;
+		if (s[KS_DEPTH])
+			s[KS_DEPTH_FUNC] = (uint8_t)((desc->depth_test && desc->depth_func) ? desc->depth_func : D3D12_COMPARISON_FUNC_ALWAYS);
+		s[KS_STENCIL] = desc->stencil_enable != 0;
+		if (s[KS_STENCIL])
+		{
+			s[KS_FAIL] = (uint8_t)(desc->stencil_fail ? desc->stencil_fail : D3D12_STENCIL_OP_KEEP);
+			s[KS_DEPTH_FAIL] = (uint8_t)(desc->stencil_depth_fail ? desc->stencil_depth_fail : D3D12_STENCIL_OP_KEEP);
+			s[KS_PASS] = (uint8_t)(desc->stencil_pass ? desc->stencil_pass : D3D12_STENCIL_OP_KEEP);
+			s[KS_FUNC] = (uint8_t)(desc->stencil_func ? desc->stencil_func : D3D12_COMPARISON_FUNC_ALWAYS);
+			s[KS_READ_MASK] = desc->stencil_read_mask;
+			s[KS_STENCIL_MASK] = desc->stencil_write_mask;
+		}
+	}
+	s[KS_CULL] = (uint8_t)(desc->cull ? desc->cull : D3D12_CULL_MODE_NONE);
+	s[KS_FRONT_CCW] = desc->front_ccw != 0;
+	s[KS_DEPTH_CLIP] = desc->depth_clip != 0;
+}
+
+static ID3D12PipelineState *pso_build(pd3d12_t *d, const pd3d12_pipeline_key_t *key, pd3d12_layout_t *layout,
+		const void *vs, size_t vs_size, const void *ps, size_t ps_size, bool counted)
 {
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC pd;
-	D3D12_INPUT_ELEMENT_DESC elements[16];
+	D3D12_INPUT_ELEMENT_DESC elements[PD3D12_KEY_ATTRIBUTES];
 	D3D12_DEPTH_STENCILOP_DESC face;
+	ID3D12PipelineState *pso = NULL;
+	const uint8_t *s = key->state;
+	unsigned i;
+	HRESULT hr;
+	if (layout == NULL || vs == NULL || ps == NULL || key->attribute_count > PD3D12_KEY_ATTRIBUTES)
+		return NULL;
+	memset(&pd, 0, sizeof(pd));
+	memset(elements, 0, sizeof(elements));
+	for (i = 0; i < key->attribute_count; i++)
+	{
+		elements[i].SemanticName = "TEXCOORD";
+		elements[i].SemanticIndex = key->attributes[i].location;
+		elements[i].Format = (DXGI_FORMAT)key->attributes[i].format;
+		elements[i].AlignedByteOffset = key->attributes[i].offset;
+		elements[i].InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
+	}
+	pd.pRootSignature = layout->root;
+	pd.VS.pShaderBytecode = vs;
+	pd.VS.BytecodeLength = vs_size;
+	pd.PS.pShaderBytecode = ps;
+	pd.PS.BytecodeLength = ps_size;
+	pd.BlendState.RenderTarget[0].BlendEnable = s[KS_BLEND];
+	pd.BlendState.RenderTarget[0].LogicOpEnable = s[KS_LOGIC];
+	pd.BlendState.RenderTarget[0].SrcBlend = (D3D12_BLEND)(s[KS_SRC] ? s[KS_SRC] : D3D12_BLEND_ONE);
+	pd.BlendState.RenderTarget[0].DestBlend = (D3D12_BLEND)(s[KS_DST] ? s[KS_DST] : D3D12_BLEND_ZERO);
+	pd.BlendState.RenderTarget[0].BlendOp = (D3D12_BLEND_OP)(s[KS_OP] ? s[KS_OP] : D3D12_BLEND_OP_ADD);
+	pd.BlendState.RenderTarget[0].SrcBlendAlpha = (D3D12_BLEND)(s[KS_SRC_ALPHA] ? s[KS_SRC_ALPHA] : D3D12_BLEND_ONE);
+	pd.BlendState.RenderTarget[0].DestBlendAlpha = (D3D12_BLEND)(s[KS_DST_ALPHA] ? s[KS_DST_ALPHA] : D3D12_BLEND_ZERO);
+	pd.BlendState.RenderTarget[0].BlendOpAlpha = (D3D12_BLEND_OP)(s[KS_OP_ALPHA] ? s[KS_OP_ALPHA] : D3D12_BLEND_OP_ADD);
+	pd.BlendState.RenderTarget[0].LogicOp = (D3D12_LOGIC_OP)s[KS_LOGIC_OP];
+	pd.BlendState.RenderTarget[0].RenderTargetWriteMask = s[KS_WRITE_MASK];
+	pd.SampleMask = 0xffffffffu;
+	pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+	pd.RasterizerState.CullMode = (D3D12_CULL_MODE)s[KS_CULL];
+	pd.RasterizerState.FrontCounterClockwise = s[KS_FRONT_CCW];
+	pd.RasterizerState.DepthClipEnable = s[KS_DEPTH_CLIP];
+	face.StencilFailOp = (D3D12_STENCIL_OP)(s[KS_FAIL] ? s[KS_FAIL] : D3D12_STENCIL_OP_KEEP);
+	face.StencilDepthFailOp = (D3D12_STENCIL_OP)(s[KS_DEPTH_FAIL] ? s[KS_DEPTH_FAIL] : D3D12_STENCIL_OP_KEEP);
+	face.StencilPassOp = (D3D12_STENCIL_OP)(s[KS_PASS] ? s[KS_PASS] : D3D12_STENCIL_OP_KEEP);
+	face.StencilFunc = (D3D12_COMPARISON_FUNC)(s[KS_FUNC] ? s[KS_FUNC] : D3D12_COMPARISON_FUNC_ALWAYS);
+	pd.DepthStencilState.DepthEnable = s[KS_DEPTH];
+	pd.DepthStencilState.DepthWriteMask = s[KS_DEPTH_WRITE] ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
+	pd.DepthStencilState.DepthFunc = (D3D12_COMPARISON_FUNC)(s[KS_DEPTH_FUNC] ? s[KS_DEPTH_FUNC] : D3D12_COMPARISON_FUNC_ALWAYS);
+	pd.DepthStencilState.StencilEnable = s[KS_STENCIL];
+	pd.DepthStencilState.StencilReadMask = s[KS_READ_MASK];
+	pd.DepthStencilState.StencilWriteMask = s[KS_STENCIL_MASK];
+	pd.DepthStencilState.FrontFace = face;
+	pd.DepthStencilState.BackFace = face;
+	pd.InputLayout.pInputElementDescs = elements;
+	pd.InputLayout.NumElements = key->attribute_count;
+	pd.PrimitiveTopologyType = (D3D12_PRIMITIVE_TOPOLOGY_TYPE)key->topology_type;
+	pd.NumRenderTargets = 1;
+	pd.RTVFormats[0] = (DXGI_FORMAT)key->color_format;
+	pd.DSVFormat = key->depth ? (DXGI_FORMAT)PD3D12_FORMAT_D24_UNORM_S8_UINT : DXGI_FORMAT_UNKNOWN;
+	pd.SampleDesc.Count = 1;
+	hr = ID3D12Device_CreateGraphicsPipelineState(d->device, &pd, &IID_ID3D12PipelineState, (void **)&pso);
+	d->stats.pipelines++;
+	if (counted && d->in_frame)
+		d->stats.pipelines_in_frame++;
+	if (FAILED(hr) || pso == NULL)
+	{
+		pd3d12_logf(d, PD3D12_LOG_ERROR, "D3D12: no pipeline state (%08lx)", (unsigned long)hr);
+		return NULL;
+	}
+	return pso;
+}
+
+/* The key's place in the cache, or the free place it would go to. */
+static pd3d12_pso_t *pso_slot(pd3d12_t *d, const pd3d12_pipeline_key_t *key)
+{
+	const uint8_t *bytes = (const uint8_t *)key;
+	uint32_t hash = 2166136261u;
+	unsigned i;
+	for (i = 0; i < sizeof(*key); i++)
+		hash = (hash ^ bytes[i]) * 16777619u;
+	for (i = hash & (PD3D12_PSO_SLOTS - 1); d->psos[i].pso != NULL; i = (i + 1) & (PD3D12_PSO_SLOTS - 1))
+		if (!memcmp(&d->psos[i].key, key, sizeof(*key)))
+			break;
+	return &d->psos[i];
+}
+
+bool pd3d12_pipeline_preload(pd3d12_t *d, const pd3d12_pipeline_key_t *key, pd3d12_layout_t *layout,
+		const void *vs, size_t vs_size, const void *ps, size_t ps_size)
+{
+	pd3d12_pso_t *slot;
+	if (key->vs_id == 0 || key->ps_id == 0 || key->layout_id == 0)
+		return false;
+	slot = pso_slot(d, key);
+	if (slot->pso != NULL)
+		return true;
+	if (d->pso_count >= PD3D12_PSO_MAX)
+		return false;
+	slot->pso = pso_build(d, key, layout, vs, vs_size, ps, ps_size, false);
+	if (slot->pso == NULL)
+		return false;
+	slot->key = *key;
+	d->pso_count++;
+	return true;
+}
+
+unsigned pd3d12_pipeline_keys(const pd3d12_t *d, pd3d12_pipeline_key_t *keys, unsigned max)
+{
+	unsigned i, count = 0;
+	for (i = 0; i < PD3D12_PSO_SLOTS; i++)
+		if (d->psos[i].pso != NULL)
+		{
+			if (count < max)
+				keys[count] = d->psos[i].key;
+			count++;
+		}
+	return count;
+}
+
+pd3d12_pipeline_t *pd3d12_pipeline_create(pd3d12_t *d, const pd3d12_pipeline_desc_t *desc)
+{
 	pd3d12_pipeline_t *p;
-	unsigned i, variant;
-	if (desc->layout == NULL || desc->vs == NULL || desc->ps == NULL || desc->attribute_count > 16)
+	unsigned variant;
+	bool named = desc->vs_id != 0 && desc->ps_id != 0 && desc->layout_id != 0;
+	if (desc->layout == NULL || desc->vs == NULL || desc->ps == NULL || desc->attribute_count > PD3D12_KEY_ATTRIBUTES)
 		return NULL;
 	p = (pd3d12_pipeline_t *)calloc(1, sizeof(*p));
 	if (p == NULL)
@@ -1236,74 +1474,42 @@ pd3d12_pipeline_t *pd3d12_pipeline_create(pd3d12_t *d, const pd3d12_pipeline_des
 	p->stride = desc->stride;
 	p->spec_param = desc->spec_param;
 	p->spec_address = spec_block(d, desc->spec);
-	memset(&pd, 0, sizeof(pd));
-	memset(elements, 0, sizeof(elements));
-	for (i = 0; i < desc->attribute_count; i++)
-	{
-		elements[i].SemanticName = "TEXCOORD";
-		elements[i].SemanticIndex = desc->attributes[i].location;
-		elements[i].Format = (DXGI_FORMAT)desc->attributes[i].format;
-		elements[i].AlignedByteOffset = desc->attributes[i].offset;
-		elements[i].InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
-	}
-	pd.pRootSignature = desc->layout->root;
-	pd.VS.pShaderBytecode = desc->vs;
-	pd.VS.BytecodeLength = desc->vs_size;
-	pd.PS.pShaderBytecode = desc->ps;
-	pd.PS.BytecodeLength = desc->ps_size;
-	pd.BlendState.RenderTarget[0].BlendEnable = desc->blend_enable && !desc->logic_enable;
-	pd.BlendState.RenderTarget[0].LogicOpEnable = desc->logic_enable;
-	pd.BlendState.RenderTarget[0].SrcBlend = (D3D12_BLEND)(desc->blend_src ? desc->blend_src : D3D12_BLEND_ONE);
-	pd.BlendState.RenderTarget[0].DestBlend = (D3D12_BLEND)(desc->blend_dst ? desc->blend_dst : D3D12_BLEND_ZERO);
-	pd.BlendState.RenderTarget[0].BlendOp = (D3D12_BLEND_OP)(desc->blend_op ? desc->blend_op : D3D12_BLEND_OP_ADD);
-	pd.BlendState.RenderTarget[0].SrcBlendAlpha = (D3D12_BLEND)(desc->blend_src_alpha ? desc->blend_src_alpha : D3D12_BLEND_ONE);
-	pd.BlendState.RenderTarget[0].DestBlendAlpha = (D3D12_BLEND)(desc->blend_dst_alpha ? desc->blend_dst_alpha : D3D12_BLEND_ZERO);
-	pd.BlendState.RenderTarget[0].BlendOpAlpha = (D3D12_BLEND_OP)(desc->blend_op_alpha ? desc->blend_op_alpha : D3D12_BLEND_OP_ADD);
-	pd.BlendState.RenderTarget[0].LogicOp = (D3D12_LOGIC_OP)desc->logic_op;
-	pd.BlendState.RenderTarget[0].RenderTargetWriteMask = desc->write_mask;
-	pd.SampleMask = 0xffffffffu;
-	pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-	pd.RasterizerState.CullMode = (D3D12_CULL_MODE)(desc->cull ? desc->cull : D3D12_CULL_MODE_NONE);
-	pd.RasterizerState.FrontCounterClockwise = desc->front_ccw;
-	pd.RasterizerState.DepthClipEnable = desc->depth_clip;
-	face.StencilFailOp = (D3D12_STENCIL_OP)(desc->stencil_fail ? desc->stencil_fail : D3D12_STENCIL_OP_KEEP);
-	face.StencilDepthFailOp = (D3D12_STENCIL_OP)(desc->stencil_depth_fail ? desc->stencil_depth_fail : D3D12_STENCIL_OP_KEEP);
-	face.StencilPassOp = (D3D12_STENCIL_OP)(desc->stencil_pass ? desc->stencil_pass : D3D12_STENCIL_OP_KEEP);
-	face.StencilFunc = (D3D12_COMPARISON_FUNC)(desc->stencil_func ? desc->stencil_func : D3D12_COMPARISON_FUNC_ALWAYS);
-	pd.DepthStencilState.DepthFunc = (D3D12_COMPARISON_FUNC)(desc->depth_func ? desc->depth_func : D3D12_COMPARISON_FUNC_ALWAYS);
-	pd.DepthStencilState.StencilReadMask = desc->stencil_read_mask;
-	pd.DepthStencilState.StencilWriteMask = desc->stencil_write_mask;
-	pd.DepthStencilState.FrontFace = face;
-	pd.DepthStencilState.BackFace = face;
-	pd.InputLayout.pInputElementDescs = elements;
-	pd.InputLayout.NumElements = desc->attribute_count;
-	pd.PrimitiveTopologyType = desc->topology == D3D_PRIMITIVE_TOPOLOGY_POINTLIST ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT
-			: (desc->topology == D3D_PRIMITIVE_TOPOLOGY_LINELIST || desc->topology == D3D_PRIMITIVE_TOPOLOGY_LINESTRIP)
-			? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-	pd.NumRenderTargets = 1;
-	pd.RTVFormats[0] = (DXGI_FORMAT)desc->color_format;
-	pd.SampleDesc.Count = 1;
 	for (variant = 0; variant < 2; variant++)
 	{
-		HRESULT hr;
+		pd3d12_pipeline_key_t key;
+		pd3d12_pso_t *slot = NULL;
 		if (!(desc->targets & (1u << variant)))
 			continue;
-		pd.DSVFormat = variant ? (DXGI_FORMAT)PD3D12_FORMAT_D24_UNORM_S8_UINT : DXGI_FORMAT_UNKNOWN;
-		pd.DepthStencilState.DepthEnable = variant && (desc->depth_test || desc->depth_write);
-		if (pd.DepthStencilState.DepthEnable && !desc->depth_test)
-			pd.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
-		pd.DepthStencilState.DepthWriteMask = (variant && desc->depth_write) ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
-		pd.DepthStencilState.StencilEnable = variant && desc->stencil_enable;
-		hr = ID3D12Device_CreateGraphicsPipelineState(d->device, &pd, &IID_ID3D12PipelineState, (void **)&p->pso[variant]);
-		d->stats.pipelines++;
-		if (d->in_frame && d->stats.frames != 0)
-			d->stats.pipelines_in_frame++;
-		if (FAILED(hr) || p->pso[variant] == NULL)
+		key_from_desc(desc, variant, &key);
+		if (named)
 		{
-			pd3d12_logf(d, PD3D12_LOG_ERROR, "D3D12: no pipeline state (%08lx)", (unsigned long)hr);
-			p->pso[variant] = NULL;
+			slot = pso_slot(d, &key);
+			if (slot->pso != NULL)
+			{
+				p->pso[variant] = slot->pso;
+				p->cached[variant] = true;
+				continue;
+			}
+			if (d->pso_count >= PD3D12_PSO_MAX)
+			{
+				if (!d->warned_psos)
+					pd3d12_logf(d, PD3D12_LOG_WARN, "D3D12: more than %u pipeline states: the rest are not kept", (unsigned)PD3D12_PSO_MAX);
+				d->warned_psos = true;
+				slot = NULL;
+			}
+		}
+		p->pso[variant] = pso_build(d, &key, desc->layout, desc->vs, desc->vs_size, desc->ps, desc->ps_size, true);
+		if (p->pso[variant] == NULL)
+		{
 			dead_free(d, &p->dead);
 			return NULL;
+		}
+		if (slot != NULL)
+		{
+			slot->key = key;
+			slot->pso = p->pso[variant];
+			d->pso_count++;
+			p->cached[variant] = true;
 		}
 	}
 	return p;
@@ -1405,6 +1611,11 @@ void pd3d12_bind_texture(pd3d12_t *d, unsigned param, pd3d12_texture_t *t)
 		d->params[param].texture = t;
 		d->param_dirty |= 1u << param;
 	}
+}
+
+pd3d12_texture_t *pd3d12_bound_texture(const pd3d12_t *d, unsigned param)
+{
+	return param < PD3D12_PARAMS_MAX ? d->params[param].texture : NULL;
 }
 
 void pd3d12_bind_sampler(pd3d12_t *d, unsigned param, unsigned sampler)
@@ -1512,7 +1723,7 @@ static bool apply(pd3d12_t *d, bool indexed)
 	for (i = 0; i < l->count; i++)
 	{
 		pd3d12_texture_t *t = d->params[i].texture;
-		if (l->kind[i] == PD3D12_BIND_TEXTURE && t != NULL && t != color && t != depth
+		if ((l->kind[i] == PD3D12_BIND_TEXTURE || l->kind[i] == PD3D12_BIND_TEXTURE_ARRAY) && t != NULL && t != color && t != depth
 				&& (t->state & D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) == 0)
 			barrier(d, t->resource, &t->state, PD3D12_STATE_SHADER);
 	}
@@ -1588,6 +1799,10 @@ static bool apply(pd3d12_t *d, bool indexed)
 			if (d->params[i].address != 0)
 				ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(d->list, i, d->params[i].address);
 		}
+		else if (l->kind[i] == PD3D12_BIND_TEXTURE_ARRAY)
+			ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(d->list, i,
+					heap_gpu(&d->srv, (d->params[i].texture != NULL && d->params[i].texture->srv_array >= 0)
+							? d->params[i].texture->srv_array : 1));
 		else if (l->kind[i] == PD3D12_BIND_TEXTURE)
 			ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(d->list, i,
 					heap_gpu(&d->srv, d->params[i].texture != NULL ? d->params[i].texture->srv : 0));
@@ -1731,6 +1946,17 @@ bool pd3d12_frame_end(pd3d12_t *d)
 	return true;
 }
 
+unsigned pd3d12_serial(const pd3d12_t *d)
+{
+	return d->serial;
+}
+
+void pd3d12_texture_size(const pd3d12_texture_t *t, unsigned *w, unsigned *h)
+{
+	*w = t->desc.width;
+	*h = t->desc.height;
+}
+
 /* ---- The device ---- */
 
 const pd3d12_stats_t *pd3d12_stats(const pd3d12_t *d)
@@ -1757,6 +1983,12 @@ pd3d12_t *pd3d12_create(const struct retro_hw_render_interface_d3d12 *iface, pd3
 	d = (pd3d12_t *)calloc(1, sizeof(*d));
 	if (d == NULL)
 		return NULL;
+	d->psos = (pd3d12_pso_t *)calloc(PD3D12_PSO_SLOTS, sizeof(*d->psos));
+	if (d->psos == NULL)
+	{
+		free(d);
+		return NULL;
+	}
 	d->log = log;
 	d->user = user;
 	/* a version 1 frontend's structure ends where version 2 begins */
@@ -1819,6 +2051,13 @@ pd3d12_t *pd3d12_create(const struct retro_hw_render_interface_d3d12 *iface, pd3
 	view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 	view.Texture2D.MipLevels = 1;
 	ID3D12Device_CreateShaderResourceView(d->device, NULL, &view, heap_cpu(&d->srv, 0));
+	/* descriptor 1: the same for an array */
+	heap_take(&d->srv);
+	memset(&view.Texture2DArray, 0, sizeof(view.Texture2DArray));
+	view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+	view.Texture2DArray.MipLevels = 1;
+	view.Texture2DArray.ArraySize = 1;
+	ID3D12Device_CreateShaderResourceView(d->device, NULL, &view, heap_cpu(&d->srv, 1));
 	/* sampler 0: nearest, clamped */
 	memset(&sampler, 0, sizeof(sampler));
 	sampler.filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
@@ -1840,8 +2079,12 @@ void pd3d12_destroy(pd3d12_t *d)
 		submit(d);
 		wait_fence(d, d->submitted);
 	}
-	pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: %u frames, %u pipeline states made, %u of them inside a frame after the first, %u waits",
+	pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: %u frames, %u pipeline states made, %u of them inside a frame, %u waits",
 			d->stats.frames, d->stats.pipelines, d->stats.pipelines_in_frame, d->stats.fence_waits);
+	for (i = 0; i < PD3D12_PSO_SLOTS; i++)
+		if (d->psos[i].pso != NULL)
+			ID3D12PipelineState_Release(d->psos[i].pso);
+	free(d->psos);
 	backbuffers_release(d);
 	for (i = 0; i < PD3D12_RECYCLE_MAX; i++)
 		if (d->recycle[i] != NULL)

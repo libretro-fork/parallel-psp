@@ -40,7 +40,7 @@ typedef struct pd3d12_stats
 {
 	unsigned frames;             /* handed over */
 	unsigned pipelines;          /* pipeline states made */
-	unsigned pipelines_in_frame; /* ...of them inside a frame after the first */
+	unsigned pipelines_in_frame; /* ...of them inside a frame: not known ahead */
 	unsigned fence_waits;        /* blocking waits: readbacks, and a queue that fell behind */
 	unsigned slots;              /* command allocators */
 	unsigned chunks;             /* upload buffers */
@@ -65,6 +65,7 @@ unsigned pd3d12_format_support(pd3d12_t *d, unsigned format);
 #define PD3D12_BIND_CONSTANTS 0 /* a constant buffer view at the root */
 #define PD3D12_BIND_TEXTURE   1 /* a table of one texture */
 #define PD3D12_BIND_SAMPLER   2 /* a table of one sampler */
+#define PD3D12_BIND_TEXTURE_ARRAY 3 /* a table of one texture, read as an array of one layer */
 #define PD3D12_STAGE_VERTEX   1
 #define PD3D12_STAGE_PIXEL    2
 #define PD3D12_PARAMS_MAX     24
@@ -142,11 +143,19 @@ typedef struct pd3d12_sampler_desc
 	uint8_t aniso;
 	uint8_t pad;
 	float max_lod;
+	float min_lod;
+	float lod_bias;
 } pd3d12_sampler_desc_t;
 
 unsigned pd3d12_sampler(pd3d12_t *d, const pd3d12_sampler_desc_t *desc);
 
-/* ---- Pipelines: the pipeline state is made here, never at a draw ---- */
+/* ---- Pipelines: the pipeline state is made here, never at a draw ----
+ *
+ * A pipeline whose shaders the caller names (vs_id, ps_id, layout_id not 0)
+ * takes its states from a cache by what they are made of: the specialization
+ * words are not part of that, so one state serves every set of them. The keys
+ * of the cache can be written out and the states made from them again at the
+ * next load, before anything draws. */
 
 #define PD3D12_TARGET_COLOR       1 /* a state for targets without depth */
 #define PD3D12_TARGET_COLOR_DEPTH 2 /* ...and one for targets with it */
@@ -176,6 +185,9 @@ typedef struct pd3d12_pipeline_desc
 	 * layout's parameter for them */
 	const uint32_t *spec;
 	unsigned spec_param;
+	/* the caller's names for the shaders and the layout: 0 keeps the states out of the cache */
+	uint32_t vs_id, ps_id;
+	uint8_t layout_id;
 	uint8_t blend_enable;
 	uint8_t blend_src, blend_dst, blend_op;
 	uint8_t blend_src_alpha, blend_dst_alpha, blend_op_alpha;
@@ -183,6 +195,7 @@ typedef struct pd3d12_pipeline_desc
 	uint8_t logic_enable, logic_op;
 	uint8_t depth_test, depth_write, depth_func;
 	uint8_t stencil_enable, stencil_fail, stencil_depth_fail, stencil_pass, stencil_func;
+	/* (Direct3D 12 has the masks in the pipeline state: only the reference is set with a draw) */
 	uint8_t stencil_read_mask, stencil_write_mask;
 	uint8_t cull;           /* D3D12_CULL_MODE */
 	uint8_t front_ccw;
@@ -191,6 +204,37 @@ typedef struct pd3d12_pipeline_desc
 
 pd3d12_pipeline_t *pd3d12_pipeline_create(pd3d12_t *d, const pd3d12_pipeline_desc_t *desc);
 void pd3d12_pipeline_release(pd3d12_t *d, pd3d12_pipeline_t *p);
+
+#define PD3D12_KEY_ATTRIBUTES 16
+
+/* What a cached pipeline state is made of: plain bytes, the same in a file. */
+typedef struct pd3d12_pipeline_key
+{
+	uint32_t vs_id, ps_id;
+	uint32_t color_format;
+	uint8_t layout_id;
+	uint8_t depth;          /* for targets with depth */
+	uint8_t topology_type;  /* D3D12_PRIMITIVE_TOPOLOGY_TYPE */
+	uint8_t attribute_count;
+	uint8_t state[24];
+	struct
+	{
+		uint16_t offset;
+		uint8_t location;
+		uint8_t format;
+	} attributes[PD3D12_KEY_ATTRIBUTES];
+} pd3d12_pipeline_key_t;
+
+/* The keys of the cache: up to max of them into keys, and how many there are. */
+unsigned pd3d12_pipeline_keys(const pd3d12_t *d, pd3d12_pipeline_key_t *keys, unsigned max);
+/* The state of a key from an earlier run, with the layout and shaders its
+ * names stand for. Not counted as made inside a frame: this is the load. */
+bool pd3d12_pipeline_preload(pd3d12_t *d, const pd3d12_pipeline_key_t *key, pd3d12_layout_t *layout,
+		const void *vs, size_t vs_size, const void *ps, size_t ps_size);
+/* Where the device reads a block of the 16 specialization words: one per
+ * distinct block, for pd3d12_bind_constants(). The block of zeros when there
+ * are too many. */
+uint64_t pd3d12_spec_block(pd3d12_t *d, const uint32_t *words);
 
 /* ---- Drawing. What is bound stays bound until it is changed. ---- */
 
@@ -207,6 +251,7 @@ void pd3d12_target_size(const pd3d12_t *d, unsigned *w, unsigned *h);
 
 void pd3d12_bind_pipeline(pd3d12_t *d, pd3d12_pipeline_t *p);
 void pd3d12_bind_texture(pd3d12_t *d, unsigned param, pd3d12_texture_t *t);
+pd3d12_texture_t *pd3d12_bound_texture(const pd3d12_t *d, unsigned param);
 void pd3d12_bind_sampler(pd3d12_t *d, unsigned param, unsigned sampler);
 void pd3d12_bind_constants(pd3d12_t *d, unsigned param, uint64_t address);
 void pd3d12_bind_vertex_buffer(pd3d12_t *d, pd3d12_buffer_t *b, size_t offset);
@@ -237,6 +282,12 @@ void pd3d12_frame_begin(pd3d12_t *d);
 bool pd3d12_frame_end(pd3d12_t *d);
 /* Submits what is recorded and goes on recording. */
 void pd3d12_flush(pd3d12_t *d);
+/* Changes with every list: what was pushed and bound for an earlier one has to
+ * be pushed and bound again. The memory of the list before this one can still
+ * be read. */
+unsigned pd3d12_serial(const pd3d12_t *d);
+/* The size of a texture's level 0. */
+void pd3d12_texture_size(const pd3d12_texture_t *t, unsigned *w, unsigned *h);
 
 RETRO_END_DECLS
 

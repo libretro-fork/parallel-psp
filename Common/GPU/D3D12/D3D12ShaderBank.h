@@ -43,6 +43,16 @@ typedef struct d3d12_bank_entry
 	uint8_t family;  /* vertex and pixel shaders of one family link */
 } d3d12_bank_entry_t;
 
+/* How the device core's cache of pipeline states (psp_d3d12.h) and its file
+ * name a shader and a root signature: a vertex shader by its module and the
+ * mask of the pixel shader it links with, a pixel shader by its module. */
+#define D3D12_BANK_VS_ID(index, mask) (1u + (uint32_t)(index) + ((uint32_t)(mask) << 16))
+#define D3D12_BANK_PS_ID(index)       (1u + (uint32_t)(index))
+#define D3D12_BANK_ID_INDEX(id)       (((id) & 0xffffu) - 1u)
+#define D3D12_BANK_ID_MASK(id)        ((id) >> 16)
+#define D3D12_LAYOUT_ID_THIN3D        1
+#define D3D12_LAYOUT_ID_GAME          2
+
 /* Unpacks the bank: once, when the device is made. False when out of memory. */
 bool d3d12_bank_open(void);
 void d3d12_bank_close(void);

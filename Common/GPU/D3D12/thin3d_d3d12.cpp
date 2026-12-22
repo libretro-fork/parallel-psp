@@ -198,11 +198,41 @@ private:
 	pd3d12_t *device_;
 };
 
+// Direct3D 12 keeps the stencil masks in the pipeline state: a pipeline that
+// tests stencil has a state per pair of masks it is drawn with. The pairs the
+// stencil upload uses (a bit at a time) are made with the pipeline.
 class D3D12Pipeline : public Pipeline {
 public:
 	D3D12Pipeline(pd3d12_t *device) : device_(device) {}
-	~D3D12Pipeline() { pd3d12_pipeline_release(device_, pipeline); }
-	pd3d12_pipeline_t *pipeline = nullptr;
+	~D3D12Pipeline() {
+		for (const Variant &variant : variants)
+			pd3d12_pipeline_release(device_, variant.pipeline);
+	}
+	pd3d12_pipeline_t *Get(uint8_t writeMask, uint8_t compareMask) {
+		if (!desc.stencil_enable && !variants.empty())
+			return variants[0].pipeline;
+		for (const Variant &variant : variants) {
+			if (variant.writeMask == writeMask && variant.compareMask == compareMask)
+				return variant.pipeline;
+		}
+		desc.attributes = attributes.data();
+		desc.spec = specialized ? words : nullptr;
+		desc.stencil_write_mask = writeMask;
+		desc.stencil_read_mask = compareMask;
+		Variant variant{ writeMask, compareMask, pd3d12_pipeline_create(device_, &desc) };
+		variants.push_back(variant);
+		return variant.pipeline;
+	}
+	struct Variant {
+		uint8_t writeMask;
+		uint8_t compareMask;
+		pd3d12_pipeline_t *pipeline;
+	};
+	pd3d12_pipeline_desc_t desc{};
+	std::vector<pd3d12_attribute_t> attributes;
+	std::vector<Variant> variants;
+	uint32_t words[D3D12_BANK_SPEC_WORDS]{};
+	bool specialized = false;
 	unsigned stride = 0;
 	size_t uniformSize = 0;
 
@@ -247,8 +277,15 @@ public:
 		pd3d12_set_viewport(device_, viewport.TopLeftX, viewport.TopLeftY, viewport.Width, viewport.Height, viewport.MinDepth, viewport.MaxDepth);
 	}
 	void SetBlendFactor(float color[4]) override { pd3d12_set_blend_factor(device_, color); }
-	// (the masks are the pipeline state's: 0xff)
-	void SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t compareMask) override { pd3d12_set_stencil_ref(device_, refValue); }
+	void SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t compareMask) override {
+		pd3d12_set_stencil_ref(device_, refValue);
+		if (writeMask != stencilWriteMask_ || compareMask != stencilCompareMask_) {
+			stencilWriteMask_ = writeMask;
+			stencilCompareMask_ = compareMask;
+			if (pipeline_ && pipeline_->desc.stencil_enable)
+				pd3d12_bind_pipeline(device_, pipeline_->Get(writeMask, compareMask));
+		}
+	}
 
 	void BindSamplerStates(int start, int count, SamplerState **state) override;
 	void BindTextures(int start, int count, Texture **textures, TextureBindFlags flags) override;
@@ -280,7 +317,7 @@ public:
 	std::string GetInfoString(InfoField info) const override;
 	uint64_t GetNativeObject(NativeObject obj, void *srcObject) override;
 	void HandleEvent(Event ev, int width, int height, void *param1, void *param2) override;
-	void SetInvalidationCallback(InvalidationCallback callback) override {}
+	void SetInvalidationCallback(InvalidationCallback callback) override { invalidationCallback_ = callback; }
 	int GetFrameCount() override { return frameCount_; }
 
 private:
@@ -289,7 +326,10 @@ private:
 	pd3d12_t *device_;
 	pd3d12_layout_t *layout_;
 	DeviceCaps caps_{};
+	InvalidationCallback invalidationCallback_;
 	D3D12Pipeline *pipeline_ = nullptr;
+	uint8_t stencilWriteMask_ = 0xff;
+	uint8_t stencilCompareMask_ = 0xff;
 	std::vector<uint8_t> readback_;
 	int backbufferWidth_ = 0;
 	int backbufferHeight_ = 0;
@@ -462,9 +502,11 @@ Pipeline *D3D12Context::CreateGraphicsPipeline(const PipelineDesc &desc, const c
 	const DepthStencilStateDesc &depth = ((const D3D12DepthStencilState *)desc.depthStencil)->desc;
 	const RasterStateDesc &raster = ((const D3D12RasterState *)desc.raster)->desc;
 
-	pd3d12_pipeline_desc_t pd{};
-	uint32_t words[D3D12_BANK_SPEC_WORDS] = {};
-	bool specialized = false;
+	D3D12Pipeline *pipeline = new D3D12Pipeline(device_);
+	pd3d12_pipeline_desc_t &pd = pipeline->desc;
+	uint32_t *words = pipeline->words;
+	bool &specialized = pipeline->specialized;
+	pipeline->attributes = input->attributes;
 	for (const D3D12ShaderModule *module : { vs, fs }) {
 		for (const auto &spec : module->specializations) {
 			int word = SpecializationWord(spec.first);
@@ -480,8 +522,13 @@ Pipeline *D3D12Context::CreateGraphicsPipeline(const PipelineDesc &desc, const c
 	pd.vs = d3d12_bank_container(vs->Index(), d3d12_bank_entry(fs->Index())->mask[0], &pd.vs_size);
 	if (!pd.vs || !pd.ps) {
 		ERROR_LOG(Log::G3D, "D3D12: pipeline '%s': the shader bank does not link modules %u and %u", tag ? tag : "", vs->Index(), fs->Index());
+		delete pipeline;
 		return nullptr;
 	}
+	// (how the cache of pipeline states, and its file, name them)
+	pd.vs_id = D3D12_BANK_VS_ID(vs->Index(), d3d12_bank_entry(fs->Index())->mask[0]);
+	pd.ps_id = D3D12_BANK_PS_ID(fs->Index());
+	pd.layout_id = D3D12_LAYOUT_ID_THIN3D;
 	pd.attributes = input->attributes.data();
 	pd.attribute_count = (unsigned)input->attributes.size();
 	pd.stride = input->stride;
@@ -520,14 +567,16 @@ Pipeline *D3D12Context::CreateGraphicsPipeline(const PipelineDesc &desc, const c
 	pd.front_ccw = raster.frontFace == Facing::CCW;
 	pd.depth_clip = true;
 
-	// The pipeline state is made here, ahead of every draw that uses it.
-	pd3d12_pipeline_t *state = pd3d12_pipeline_create(device_, &pd);
-	if (!state) {
+	// The pipeline states are made here, ahead of every draw that uses them.
+	if (!pipeline->Get(0xff, 0xff)) {
 		ERROR_LOG(Log::G3D, "D3D12: pipeline '%s' could not be made", tag ? tag : "");
+		delete pipeline;
 		return nullptr;
 	}
-	D3D12Pipeline *pipeline = new D3D12Pipeline(device_);
-	pipeline->pipeline = state;
+	if (pd.stencil_enable) {
+		for (int bit = 0; bit < 8; bit++)
+			pipeline->Get((uint8_t)(1 << bit), 0xff);
+	}
 	pipeline->stride = input->stride;
 	pipeline->uniformSize = desc.uniformDesc ? desc.uniformDesc->uniformBufferSize : 0;
 	return pipeline;
@@ -681,6 +730,9 @@ void D3D12Context::BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderP
 		| (rp.stencil == RPAction::CLEAR ? PD3D12_CLEAR_STENCIL : 0);
 	ColorToFloats(rp.clearColor, color);
 	pd3d12_bind_target(device_, fb ? fb->color : nullptr, fb ? fb->depth : nullptr, clear, color, rp.clearDepth, rp.clearStencil);
+	// The viewport and scissor are the target's now: whoever draws with its own sets them again.
+	if (invalidationCallback_)
+		invalidationCallback_(InvalidationCallbackFlags::RENDER_PASS_STATE);
 }
 
 void D3D12Context::Clear(Aspect aspects, uint32_t colorval, float depthVal, int stencilVal) {
@@ -745,7 +797,7 @@ void D3D12Context::Invalidate(InvalidationFlags flags) {
 
 void D3D12Context::BindPipeline(Pipeline *pipeline) {
 	pipeline_ = (D3D12Pipeline *)pipeline;
-	pd3d12_bind_pipeline(device_, pipeline_ ? pipeline_->pipeline : nullptr);
+	pd3d12_bind_pipeline(device_, pipeline_ ? pipeline_->Get(stencilWriteMask_, stencilCompareMask_) : nullptr);
 }
 
 bool D3D12Context::PushVertices(const void *vdata, int vertexCount) {
@@ -830,6 +882,12 @@ uint64_t D3D12Context::GetNativeObject(NativeObject obj, void *srcObject) {
 	case NativeObject::DEVICE_EX: return (uint64_t)(uintptr_t)device_;
 	case NativeObject::THIN3D_PIPELINE_LAYOUT: return (uint64_t)(uintptr_t)layout_;
 	case NativeObject::TEXTURE_VIEW: return (uint64_t)(uintptr_t)((D3D12Texture *)srcObject)->Get();
+	// What is bound to a slot, a framebuffer's colour included: a pd3d12_texture_t.
+	case NativeObject::BOUND_TEXTURE0_IMAGEVIEW: return (uint64_t)(uintptr_t)pd3d12_bound_texture(device_, PARAM_TEXTURE0);
+	case NativeObject::BOUND_TEXTURE1_IMAGEVIEW: return (uint64_t)(uintptr_t)pd3d12_bound_texture(device_, PARAM_TEXTURE0 + 1);
+	// A framebuffer's textures: colour, and depth with DEPTH_VIEW.
+	case NativeObject::FRAMEBUFFER_NATIVE: return (uint64_t)(uintptr_t)((D3D12Framebuffer *)srcObject)->color;
+	case NativeObject::BACKBUFFER_DEPTH_TEX: return srcObject ? (uint64_t)(uintptr_t)((D3D12Framebuffer *)srcObject)->depth : 0;
 	default: return 0;
 	}
 }
@@ -840,7 +898,7 @@ void D3D12Context::HandleEvent(Event ev, int width, int height, void *param1, vo
 	case Event::RESIZED:
 		backbufferWidth_ = width;
 		backbufferHeight_ = height;
-		if (!pd3d12_backbuffer_size(device_, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, 0))
+		if (!pd3d12_backbuffer_size(device_, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, PD3D12_BACKBUFFER_DEPTH))
 			ERROR_LOG(Log::G3D, "D3D12: no %dx%d backbuffer", width, height);
 		break;
 	default:

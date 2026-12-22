@@ -157,6 +157,53 @@ static void run(ID3D12Device *device, ID3D12CommandQueue *queue, unsigned versio
    }
    check(pd3d12_stats(d)->frames == 2, "two frames counted");
 
+   /* what the renderer of the draws builds on */
+   {
+      static uint32_t words[16];
+      pd3d12_sampler_desc_t sd;
+      pd3d12_pipeline_key_t key;
+      uint64_t first, second, pushed = 0;
+      unsigned serial, lod0, lod1;
+      uint8_t *memory;
+
+      words[12] = 7;
+      first = pd3d12_spec_block(d, words);
+      second = pd3d12_spec_block(d, words);
+      check(first != 0 && first == second, "one block for equal specialization words");
+      words[12] = 8;
+      check(pd3d12_spec_block(d, words) != first, "another block for other words");
+
+      memset(&sd, 0, sizeof(sd));
+      sd.address[0] = sd.address[1] = sd.address[2] = 3;
+      sd.max_lod = 4.0f;
+      lod0 = pd3d12_sampler(d, &sd);
+      sd.min_lod = 1.0f;
+      sd.lod_bias = 0.5f;
+      lod1 = pd3d12_sampler(d, &sd);
+      check(lod0 != lod1 && pd3d12_sampler(d, &sd) == lod1, "samplers told apart by their levels");
+
+      pd3d12_bind_texture(d, 2, target);
+      check(pd3d12_bound_texture(d, 2) == target, "the texture bound to a parameter");
+      pd3d12_bind_texture(d, 2, NULL);
+      pd3d12_texture_size(target, &w, &h);
+      check(w == W && h == H, "a texture's size");
+
+      /* a list later, what was pushed for the one before can still be read */
+      serial = pd3d12_serial(d);
+      memory = (uint8_t *)pd3d12_push(d, 64, 16, &pushed);
+      check(memory != NULL, "pushed memory");
+      if (memory != NULL)
+         memcpy(memory, bytes, sizeof(bytes));
+      pd3d12_flush(d);
+      check(pd3d12_serial(d) != serial, "another list, another serial");
+      check(pd3d12_push(d, 64, 16, &pushed) != (void *)memory, "the next list pushes elsewhere");
+      check(memory != NULL && !memcmp(memory, bytes, sizeof(bytes)), "the last list's memory still reads");
+
+      check(pd3d12_pipeline_keys(d, &key, 1) == 0, "no pipeline state in the cache");
+      memset(&key, 0, sizeof(key));
+      check(!pd3d12_pipeline_preload(d, &key, NULL, NULL, 0, NULL, 0), "a key without names is not preloaded");
+   }
+
    pd3d12_buffer_release(d, fixed);
    pd3d12_buffer_release(d, dynamic);
    pd3d12_texture_release(d, plain);

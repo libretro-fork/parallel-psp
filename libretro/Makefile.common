@@ -659,10 +659,17 @@ SOURCES_CXX += \
 
 SOURCES_CXX += \
 	$(COMMONDIR)/GPU/D3D12/thin3d_d3d12.cpp \
+	$(GPUDIR)/D3D12/DrawEngineD3D12.cpp \
+	$(GPUDIR)/D3D12/FramebufferManagerD3D12.cpp \
+	$(GPUDIR)/D3D12/GPU_D3D12.cpp \
+	$(GPUDIR)/D3D12/PipelineManagerD3D12.cpp \
+	$(GPUDIR)/D3D12/ShaderManagerD3D12.cpp \
+	$(GPUDIR)/D3D12/TextureCacheD3D12.cpp \
 	$(LIBRETRODIR)/LibretroD3D12Context.cpp
 SOURCES_C += \
 	$(COMMONDIR)/GPU/D3D12/D3D12ShaderBank.c \
-	$(COMMONDIR)/GPU/D3D12/psp_d3d12.c
+	$(COMMONDIR)/GPU/D3D12/psp_d3d12.c \
+	$(GPUDIR)/D3D12/psp_d3d12_game.c
 endif
 
 SOURCES_CXX += \

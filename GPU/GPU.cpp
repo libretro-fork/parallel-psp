@@ -39,6 +39,9 @@
 #include "GPU/Directx9/GPU_DX9.h"
 #endif
 
+#if PPSSPP_PLATFORM(WINDOWS) && !PPSSPP_PLATFORM(UWP)
+#include "GPU/D3D12/GPU_D3D12.h"
+#endif
 #if PPSSPP_API(D3D11)
 #include "GPU/D3D11/GPU_D3D11.h"
 #endif
@@ -70,6 +73,12 @@ static GPUCommon *CreateGPUCore(GPUCore gpuCore, GraphicsContext *ctx, Draw::Dra
 	case GPUCORE_DIRECTX11:
 #if PPSSPP_API(D3D11)
 		return new GPU_D3D11(ctx, draw);
+#else
+		return nullptr;
+#endif
+	case GPUCORE_DIRECTX12:
+#if PPSSPP_PLATFORM(WINDOWS) && !PPSSPP_PLATFORM(UWP)
+		return new GPU_D3D12(ctx, draw);
 #else
 		return nullptr;
 #endif

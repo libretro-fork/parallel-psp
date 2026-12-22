@@ -66,10 +66,27 @@ set(GPU_D3D11
 	D3D11/TextureCacheD3D11.h
 )
 
+set(GPU_D3D12
+	D3D12/DrawEngineD3D12.cpp
+	D3D12/DrawEngineD3D12.h
+	D3D12/FramebufferManagerD3D12.cpp
+	D3D12/FramebufferManagerD3D12.h
+	D3D12/GPU_D3D12.cpp
+	D3D12/GPU_D3D12.h
+	D3D12/PipelineManagerD3D12.cpp
+	D3D12/PipelineManagerD3D12.h
+	D3D12/ShaderManagerD3D12.cpp
+	D3D12/ShaderManagerD3D12.h
+	D3D12/TextureCacheD3D12.cpp
+	D3D12/TextureCacheD3D12.h
+	D3D12/psp_d3d12_game.c
+	D3D12/psp_d3d12_game.h
+)
+
 # We build Vulkan even on Apple to avoid annoying build differences.
 set(GPU_IMPLS ${GPU_GLES} ${GPU_VULKAN})
 if(WIN32)
-	list(APPEND GPU_IMPLS ${GPU_D3D11}
+	list(APPEND GPU_IMPLS ${GPU_D3D11} ${GPU_D3D12}
 		Directx9/DrawEngineDX9.cpp
 		Directx9/FramebufferManagerDX9.cpp
 		Directx9/GPU_DX9.cpp

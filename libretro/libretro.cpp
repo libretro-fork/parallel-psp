@@ -554,17 +554,6 @@ static void check_variables(CoreParameter &coreParam)
          g_Config.iInternalResolution = 1;
    }
 
-   // Direct3D 12 shows the software renderer's frames; it has no renderer of its own yet.
-   if (ctx && ctx->GetGPUCore() == GPUCORE_DIRECTX12 && !g_Config.bSoftwareRendering)
-   {
-      static bool logged = false;
-      if (!logged)
-         WARN_LOG(Log::G3D, "Direct3D 12: hardware rendering is not available yet, using the software renderer");
-      logged = true;
-      g_Config.bSoftwareRendering = true;
-      g_Config.iInternalResolution = 1;
-   }
-
    var.key = "ppsspp_mulitsample_level";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {

@@ -87,7 +87,7 @@ jobs:
       uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
       with:
         msystem: MINGW64
-        install: make diffutils mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake
+        install: make diffutils unzip mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake
 
     - name: Build libretro core
       shell: msys2 {0}
@@ -106,6 +106,14 @@ jobs:
         libretro/test/mbitest.exe
         libretro/test/indexboundstest.exe
         libretro/test/tesscachetest.exe
+
+    # The Direct3D 12 renderer on the runner's own Direct3D 12 (WARP, no GPU needed): every
+    # container of the DXIL bank as a pipeline state, the device core by itself, and a frame
+    # dump through the core - software and hardware rendering, a context loss, pipeline
+    # states made at load on the second run, and a temporal upscaler's inputs.
+    - name: Check the Direct3D 12 renderer
+      shell: msys2 {0}
+      run: sh Tools/d3d12/check.sh libretro/ppsspp_libretro.dll
 
   # Reads the same disc image as ISO, CSO (two frame sizes), CHD (every codec and two hunk sizes)
   # and zipped (stored and deflated) through the core's own block devices and compares every

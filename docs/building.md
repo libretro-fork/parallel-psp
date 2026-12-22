@@ -38,7 +38,14 @@ spirv2dxil (`Tools/d3d12/build_mesa.sh` builds it; `SPIRV2DXIL=<path>` uses one 
 needs spirv-val and the zstd tool. `PPSSPPUnitTest D3D12ShaderBank` fails when the checked-in file was
 not made from the checked-in Vulkan bank, when a container is not signed, or when a pixel shader's
 inputs are not where its family's vertex shaders leave them. `sh Tools/d3d12/bank_test.sh` makes a
-pipeline state of every container on a Direct3D 12 device under wine and vkd3d-proton.
+pipeline state of every container on a Direct3D 12 device.
+
+`sh Tools/d3d12/check.sh [core.dll]` runs every Direct3D 12 check: that one, the device core by
+itself (`core_test.sh`), and a frame dump through the core with a headless Direct3D 12 frontend
+(`d3d12host.sh`) - software and hardware rendering, a context loss, pipeline states made at load on
+the second run, both versions of the hand-over and a temporal upscaler's inputs. In MSYS2 the
+programs run on the machine's own Direct3D 12 (WARP without a GPU), which is how CI runs them;
+elsewhere they are built with MinGW and run under wine on vkd3d-proton (`Tools/d3d12/env.sh`).
 
 Custom texture scalers need a `.spv` sidecar beside each compute source. Run
 `python3 Tools/CompileTextureShader.py path/to/scaler.glsl` for a single-pass

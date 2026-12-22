@@ -1,0 +1,53 @@
+#!/bin/sh
+# The Direct3D 12 renderer's checks, in one run: the shader bank as pipeline
+# states, the device core by itself, then a frame dump through the core with a
+# Direct3D 12 frontend - the software renderer's frames, the hardware
+# renderer's with a context loss, its pipeline states made at load the second
+# time, both versions of the hand-over, and a temporal upscaler's inputs.
+# Tools/d3d12/env.sh says where it runs and what that needs; unzip besides.
+#   sh Tools/d3d12/check.sh [core.dll]
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+core=${1:-$root/libretro/ppsspp_libretro.dll}
+
+sh "$here/bank_test.sh"
+sh "$here/core_test.sh"
+
+. "$here/env.sh"
+data=$(mktemp -d)
+trap 'rm -rf "$data"' EXIT
+unzip -o -q "$root/frametests/dumps/Depth/11216 Pursuit Force UCUS98703.ppdmp.zip" -d "$data"
+dump=$(ls "$data"/*.ppdmp | head -n 1)
+mkdir -p "$data/save"
+save=$(d3d12_path "$data/save")
+hardware="ppsspp_software_rendering=disabled"
+
+# run <name> <variables>: 20 frames, the last of them dumped and lit.
+run() {
+   name=$1
+   shift
+   if ! env D3D12HOST_DUMP_EVERY=20 D3D12HOST_MIN_LIT=50 D3D12HOST_SAVE_DIR="$save" "$@" \
+         sh "$here/d3d12host.sh" "$core" "$dump" 20 "$data/$name" > "$data/$name.log" 2>&1; then
+      tail -n 40 "$data/$name.log"
+      echo "FAIL: $name"
+      exit 1
+   fi
+   echo "$name:"
+   grep -E 'D3D12: [0-9]+ frames|d3d12host\] (frames|interface|upscaler|last)' "$data/$name.log"
+}
+
+run software D3D12HOST_VARS="ppsspp_software_rendering=enabled"
+run hardware D3D12HOST_VARS="$hardware" D3D12HOST_RESET_AT=8
+# The pipeline states the first run met are made at load, before a frame draws.
+run hardware-again D3D12HOST_VARS="$hardware" D3D12HOST_RESET_AT=8
+if grep -E 'D3D12: [0-9]+ frames.* [1-9][0-9]* of them inside a frame' "$data/hardware-again.log"; then
+   echo "FAIL: pipeline states made inside a frame on the second run"
+   exit 1
+fi
+run version-1 D3D12HOST_VARS="$hardware" D3D12HOST_VERSION=1
+run upscaler D3D12HOST_VARS="$hardware" D3D12HOST_UPSCALER="960,544,480,272,4800,2720,1920,1088"
+grep -q 'frame 20: 960x544 texture' "$data/upscaler.log" || { echo "FAIL: the upscaler's frame size"; exit 1; }
+inputs=$(sed -n 's/.*frames with inputs \([0-9]*\);.*/\1/p' "$data/upscaler.log")
+[ "${inputs:-0}" -ge 15 ] || { echo "FAIL: upscaler inputs on $inputs of 20 frames"; exit 1; }
+echo "All Direct3D 12 checks passed."

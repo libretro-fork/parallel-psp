@@ -74,6 +74,8 @@ static unsigned sync_index;
 static unsigned offered_version = RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2, negotiated_version = RETRO_HW_RENDER_INTERFACE_D3D12_VERSION;
 static int waited_this_frame;
 static long n_frames, n_dupes, n_no_texture, n_no_wait, n_fence_timeout, n_resets, n_wrong_version;
+/* Of the frame dumped last: how many of its pixels are not black. */
+static unsigned long lit_pixels, lit_of;
 
 /* The temporal upscaler offered */
 static struct retro_hw_render_upscaler_interface up_iface;
@@ -653,6 +655,8 @@ static int dump_frame(const char *outdir, long number)
       if (f)
       {
          unsigned x;
+         lit_pixels = 0;
+         lit_of = (unsigned long)desc.Width * desc.Height;
          fprintf(f, "P6\n%u %u\n255\n", (unsigned)desc.Width, (unsigned)desc.Height);
          for (y = 0; y < desc.Height; y++)
          {
@@ -663,6 +667,8 @@ static int dump_frame(const char *outdir, long number)
                px[0] = row[x * 4 + (bgr ? 2 : 0)];
                px[1] = row[x * 4 + 1];
                px[2] = row[x * 4 + (bgr ? 0 : 2)];
+               if (px[0] | px[1] | px[2])
+                  lit_pixels++;
                fwrite(px, 1, 3, f);
             }
          }
@@ -843,5 +849,15 @@ int main(int argc, char **argv)
             up_announced, up_frames, n_up_late, n_up_bad);
    if (up_log)
       fclose(up_log);
+   {
+      /* D3D12HOST_MIN_LIT=<percent>: a frame dumped last that shows less fails the run */
+      const char *min_lit = getenv("D3D12HOST_MIN_LIT");
+      fprintf(stderr, "[d3d12host] last frame dumped: %lu of %lu pixels lit\n", lit_pixels, lit_of);
+      if (min_lit && lit_pixels * 100 < (unsigned long)atoi(min_lit) * lit_of)
+      {
+         fprintf(stderr, "[d3d12host] FAIL: less than %s%% of the picture is lit\n", min_lit);
+         return 1;
+      }
+   }
    return (n_no_texture || n_no_wait || n_wrong_version || n_fence_timeout || n_up_late || n_up_bad || !dumped) ? 1 : 0;
 }

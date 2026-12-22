@@ -15,6 +15,7 @@ public:
    void ContextReset() override;
    void ContextDestroy() override;
    void FrameBegin() override;
+   void SetOutputSize(int width, int height) override;
 
    GPUCore GetGPUCore() override { return GPUCORE_DIRECTX12; }
    const char *Ident() override { return "DirectX 12"; }

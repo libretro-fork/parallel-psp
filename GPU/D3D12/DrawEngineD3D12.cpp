@@ -20,6 +20,7 @@
 #include "GPU/D3D12/ShaderManagerD3D12.h"
 #include "GPU/D3D12/PipelineManagerD3D12.h"
 #include "GPU/D3D12/FramebufferManagerD3D12.h"
+#include "GPU/D3D12/psp_d3d12_motion.h"
 
 // A constant buffer is read in blocks of 256 bytes.
 static constexpr size_t UBO_ALIGN = 256;
@@ -46,6 +47,14 @@ void DrawEngineD3D12::InitDeviceObjects() {
 	samplerNearest_ = pd3d12_sampler(device_, &samp);
 	samp.filter = 0x14;  // D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT
 	samplerLinear_ = pd3d12_sampler(device_, &samp);
+
+	// Only with a frontend that has a temporal upscaler: its pipeline states are made here.
+	if (tu_has_interface()) {
+		motionPass_ = pd3d12_motion_create(device_);
+		if (!motionPass_)
+			WARN_LOG(Log::G3D, "The temporal upscaler's motion vectors cannot be drawn on this device");
+		tu_set_supported(motionPass_ != nullptr);
+	}
 }
 
 void DrawEngineD3D12::DestroyDeviceObjects() {
@@ -53,6 +62,9 @@ void DrawEngineD3D12::DestroyDeviceObjects() {
 		return;
 	draw_->SetInvalidationCallback(InvalidationCallback());
 	invalidationCallbackInstalled_ = false;
+	tu_set_supported(false);
+	pd3d12_motion_destroy(device_, motionPass_);
+	motionPass_ = nullptr;
 	if (layout_)
 		pd3d12_layout_release(device_, layout_);
 	layout_ = nullptr;
@@ -442,6 +454,15 @@ void DrawEngineD3D12::Flush() {
 	PROFILE_THIS_SCOPE("Flush");
 	GEPrimitiveType prim = prevPrim_;
 
+	if (motionPass_) {
+		const VirtualFramebuffer *vfb = framebufferManager_->GetCurrentRenderVFB();
+		if (tu_begin_draw(vfb ? vfb->fb_address : 0, vfb && (vfb->usageFlags & FB_USAGE_DISPLAYED_FRAMEBUFFER) != 0, vfb ? vfb->renderScaleFactor : 0)) {
+			gstate_c.Dirty(DIRTY_FRAMEBUFFER_DIM);
+		}
+	}
+	// Kept for the temporal upscaler's motion vectors: read back from memory of our own.
+	const bool recordMotion = motionPass_ && tu_recording() && !gstate.isModeClear();
+
 	// Direct3D's flat colour is the first vertex's and the PSP's the last: flat
 	// shading goes through the software transform, which turns the indices round.
 	bool useHWTransform = CanUseHardwareTransform(prim) && gstate.getShadeMode() != GE_SHADE_FLAT;
@@ -461,12 +482,11 @@ void DrawEngineD3D12::Flush() {
 	}
 
 	if (useHWTransform) {
-		// Decoded into the list's upload memory. (The temporal upscaler's motion
-		// pass will want them in decoded_ as well: as the skinned ones are.)
+		// Decoded into the list's upload memory, unless they are read again here.
 		uint64_t vbAddress = 0;
 		size_t vbSize;
 		u8 *dest;
-		if (lastVType_ & GE_VTYPE_WEIGHT_MASK) {
+		if ((lastVType_ & GE_VTYPE_WEIGHT_MASK) || recordMotion) {
 			DecodeVerts(dec_, decoded_);
 			vbSize = (size_t)numDecodedVerts_ * dec_->GetDecVtxFmt().stride;
 			dest = (u8 *)pd3d12_push(device_, vbSize, 16, &vbAddress);
@@ -534,6 +554,10 @@ void DrawEngineD3D12::Flush() {
 			}
 		} else {
 			pd3d12_draw(device_, vertexCount, 0);
+		}
+		if (recordMotion) {
+			const DecVtxFormat &fmt = dec_->GetDecVtxFmt();
+			RecordMotion(true, decoded_ + fmt.posoff, fmt.stride, useElements ? numDecodedVerts_ : vertexCount, useElements ? decIndex_ : nullptr, useElements ? vertexCount : 0);
 		}
 		if (useDepthRaster_)
 			DepthRasterSubmitRaw(prim, dec_, dec_->VertexType(), vertexCount);
@@ -612,6 +636,8 @@ void DrawEngineD3D12::Flush() {
 				pd3d12_bind_indices(device_, ibAddress, ibSize);
 				pd3d12_draw_indexed(device_, result.drawIndexCount, 0, 0);
 			}
+			if (recordMotion)
+				RecordMotion(false, result.drawBuffer, sizeof(TransformedVertex), result.drawVertexCount, inds, result.drawIndexCount);
 		} else if (action == SW_CLEAR) {
 			bool clearColor = gstate.isClearModeColorMask();
 			bool clearAlpha = gstate.isClearModeAlphaMask();  // and stencil
@@ -635,4 +661,73 @@ void DrawEngineD3D12::Flush() {
 	ResetAfterDrawInline();
 	framebufferManager_->SetColorUpdated(gstate_c.skipDrawReason);
 	gpuCommon_->NotifyFlush();
+}
+
+// What the motion vector pass draws this draw with: GPU/Vulkan/DrawEngineVulkan.cpp's
+// part, from Direct3D 12's values.
+void DrawEngineD3D12::RecordMotion(bool hardware, const void *positions, u32 stride, u32 vertexCount, const u16 *inds, u32 indexCount) {
+	const pd3d12_game_key_t &key = pipelineKey_;
+	// A draw that writes depth is a surface, blended or not (games leave blending on).
+	// Without depth, blended over what is behind it or leaving nothing, it has none.
+	if (!key.depth_write && (key.blend_enable || key.write_mask == 0))
+		return;
+	tu_draw_desc_t desc{};
+	desc.topology = key.topology == 5 ? TU_TRIANGLE_STRIP : TU_TRIANGLE_LIST;
+	if (!key.depth_test) {
+		desc.depth = TU_DEPTH_ALWAYS;
+	} else {
+		// D3D12_COMPARISON_FUNC
+		switch (key.depth_func) {
+		case 8: desc.depth = TU_DEPTH_ALWAYS; break;
+		case 2:
+		case 4: desc.depth = TU_DEPTH_LEQUAL; break;
+		case 5:
+		case 7: desc.depth = TU_DEPTH_GEQUAL; break;
+		// A second pass over what is there, or nothing at all.
+		default: return;
+		}
+	}
+	desc.cull = key.cull == 2 ? TU_CULL_FRONT : key.cull == 3 ? TU_CULL_BACK : TU_CULL_NONE;
+	desc.clamp = key.depth_clamp;
+	desc.positions = positions;
+	desc.stride = stride;
+	desc.vertex_count = vertexCount;
+	desc.has_w = !hardware;
+	desc.indices = inds;
+	desc.index_count = indexCount;
+	if (hardware) {
+		ScreenMatrix(desc.to_screen);
+	} else {
+		desc.to_screen[0] = desc.to_screen[5] = desc.to_screen[10] = desc.to_screen[15] = 1.0f;
+		if (!gstate.isModeThrough()) {
+			desc.to_screen[12] = -(float)gstate.getOffsetX();
+			desc.to_screen[13] = -(float)gstate.getOffsetY();
+		}
+	}
+	desc.offset_x = (float)gstate_c.curRTOffsetX;
+	desc.offset_y = (float)gstate_c.curRTOffsetY;
+	desc.scale_x = (float)(2.0 / gstate_c.curRTWidth);
+	desc.scale_y = (float)(2.0 / gstate_c.curRTHeight);
+	for (int i = 0; i < 4; i++) {
+		desc.viewport[i] = dynState_.viewport[i];
+		desc.scissor[i] = dynState_.scissor[i];
+	}
+	uint64_t signature = tu_hash_init();
+	signature = tu_hash(signature, dec_->VertexType());
+	signature = tu_hash(signature, (u32)desc.topology | (hardware ? 0x100 : 0) | (gstate.isModeThrough() ? 0x200 : 0));
+	signature = tu_hash(signature, vertexCount);
+	signature = tu_hash(signature, indexCount);
+	signature = tu_hash(signature, gstate.isTextureMapEnabled() ? gstate.getTextureAddress(0) : 0);
+	desc.signature = signature;
+	tu_record(&desc);
+}
+
+void DrawEngineD3D12::DrawMotionVectors(Draw::Framebuffer *fbo, const tu_frame_t &frame) {
+	if (!motionPass_ || !fbo)
+		return;
+	pd3d12_texture_t *depth = (pd3d12_texture_t *)(uintptr_t)draw_->GetNativeObject(Draw::NativeObject::BACKBUFFER_DEPTH_TEX, fbo);
+	pd3d12_motion_draw(device_, motionPass_, depth, &frame);
+	// The pass leaves what was bound as it found it; what this keeps of the list is looked at again.
+	gstate_c.Dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_BLEND_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
+	lastPipeline_ = nullptr;
 }

@@ -21,6 +21,16 @@
  *   D3D12HOST_RESET_AT=N: before frame N, context_destroy and context_reset,
  *   as a frontend that rebuilds its video driver.
  *   D3D12HOST_SYSTEM_DIR / D3D12HOST_SAVE_DIR.
+ *   D3D12HOST_UPSCALER="rw,rh[,minw,minh,maxw,maxh[,outw,outh]]": offer the
+ *   core a frontend temporal upscaler (GET_HW_RENDER_UPSCALER_INTERFACE)
+ *   asking for rw x rh frames, by default within a quarter to twice that for
+ *   twice that on screen. The motion vectors and the depth a dumped frame
+ *   brought are written beside it, each read from the state the core says it
+ *   is in (frame_NNNN.mv.raw, frame_NNNN.depth.raw: four bytes a pixel).
+ *   D3D12HOST_UPSCALER_AT="frame:rw,rh[,...]": from that frame on, the request
+ *   is this one.
+ *   D3D12HOST_UPSCALER_LOG: a file with one line per frame of the inputs it
+ *   brought, formats by their Vulkan numbers.
  * Test tool only. */
 #define COBJMACROS
 #include <windows.h>
@@ -64,6 +74,130 @@ static unsigned sync_index;
 static unsigned offered_version = RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2, negotiated_version = RETRO_HW_RENDER_INTERFACE_D3D12_VERSION;
 static int waited_this_frame;
 static long n_frames, n_dupes, n_no_texture, n_no_wait, n_fence_timeout, n_resets, n_wrong_version;
+
+/* The temporal upscaler offered */
+static struct retro_hw_render_upscaler_interface up_iface;
+static struct retro_hw_upscaler_request up_req;
+static struct retro_hw_upscaler_inputs up_inputs;
+static int up_on, up_announced, up_have_inputs, up_dumpable, handed_this_frame;
+static long up_frames, n_up_late, n_up_bad, cur_frame;
+static FILE *up_log;
+
+static bool up_get_request(void *h, struct retro_hw_upscaler_request *r)
+{
+   (void)h;
+   *r = up_req;
+   return true;
+}
+
+static void up_set_inputs(void *h, const struct retro_hw_upscaler_inputs *in)
+{
+   (void)h;
+   /* the inputs come before the frame's texture */
+   if (handed_this_frame)
+      n_up_late++;
+   up_have_inputs = in != NULL;
+   if (in)
+      up_inputs = *in;
+}
+
+static int up_parse_request(const char *e, struct retro_hw_upscaler_request *req)
+{
+   unsigned v[8];
+   int n = sscanf(e, "%u,%u,%u,%u,%u,%u,%u,%u", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]);
+   if (n < 2)
+      return 0;
+   if (n < 6)
+   {
+      v[2] = v[0] / 4; v[3] = v[1] / 4;
+      v[4] = v[0] * 2; v[5] = v[1] * 2;
+   }
+   if (n < 8)
+   {
+      v[6] = v[0] * 2; v[7] = v[1] * 2;
+   }
+   memset(req, 0, sizeof(*req));
+   req->render_width = v[0]; req->render_height = v[1];
+   req->min_render_width = v[2]; req->min_render_height = v[3];
+   req->max_render_width = v[4]; req->max_render_height = v[5];
+   req->output_width = v[6]; req->output_height = v[7];
+   return 1;
+}
+
+static void up_init(void)
+{
+   const char *e = getenv("D3D12HOST_UPSCALER");
+   if (!e || !up_parse_request(e, &up_req))
+      return;
+   up_iface.interface_version = RETRO_HW_RENDER_UPSCALER_INTERFACE_VERSION;
+   up_iface.handle = &up_iface;
+   up_iface.get_request = up_get_request;
+   up_iface.set_inputs = up_set_inputs;
+   up_on = 1;
+   if ((e = getenv("D3D12HOST_UPSCALER_LOG")))
+      up_log = fopen(e, "wb");
+}
+
+/* D3D12HOST_UPSCALER_AT: the request changes at its frame */
+static void up_request_at(long frame)
+{
+   const char *at = getenv("D3D12HOST_UPSCALER_AT");
+   const char *colon;
+   if (!up_on || !at || !(colon = strchr(at, ':')) || atol(at) != frame)
+      return;
+   if (up_parse_request(colon + 1, &up_req))
+      fprintf(stderr, "[d3d12host] frame %ld: the upscaler asks for %ux%u\n", frame,
+            up_req.render_width, up_req.render_height);
+}
+
+/* A DXGI format as the VkFormat a Vulkan host's log has for it */
+static unsigned up_log_format(unsigned dxgi)
+{
+   switch (dxgi)
+   {
+      case DXGI_FORMAT_R16G16_FLOAT:      return 83;  /* VK_FORMAT_R16G16_SFLOAT */
+      case DXGI_FORMAT_R32G32_FLOAT:      return 103; /* VK_FORMAT_R32G32_SFLOAT */
+      case DXGI_FORMAT_D32_FLOAT:         return 126; /* VK_FORMAT_D32_SFLOAT */
+      case DXGI_FORMAT_D16_UNORM:         return 124; /* VK_FORMAT_D16_UNORM */
+      case DXGI_FORMAT_D24_UNORM_S8_UINT: return 129; /* VK_FORMAT_D24_UNORM_S8_UINT */
+      case DXGI_FORMAT_R8_UNORM:          return 9;   /* VK_FORMAT_R8_UNORM */
+      case DXGI_FORMAT_R8G8B8A8_UNORM:    return 37;  /* VK_FORMAT_R8G8B8A8_UNORM */
+      case DXGI_FORMAT_B8G8R8A8_UNORM:    return 44;  /* VK_FORMAT_B8G8R8A8_UNORM */
+      default: break;
+   }
+   return 0;
+}
+
+/* What the frame brought the upscaler: a line of the log. */
+static void up_frame(unsigned w, unsigned h, int shown)
+{
+   if (up_have_inputs && shown)
+   {
+      const struct retro_hw_upscaler_image *mv = &up_inputs.motion_vectors, *z = &up_inputs.depth;
+      /* both are required, of the picture's size */
+      if (!mv->image || !z->image || mv->width != w || mv->height != h || z->width != w || z->height != h)
+         n_up_bad++;
+   }
+   if (up_log)
+   {
+      if (up_have_inputs)
+         fprintf(up_log, "%ld %ux%u jitter %.6f %.6f flags %u mv %ux%u fmt %u depth %ux%u fmt %u mask %ux%u fmt %u color fmt %u\n",
+               cur_frame, w, h, up_inputs.jitter_x, up_inputs.jitter_y, up_inputs.flags,
+               up_inputs.motion_vectors.width, up_inputs.motion_vectors.height,
+               up_log_format(up_inputs.motion_vectors.format),
+               up_inputs.depth.width, up_inputs.depth.height, up_log_format(up_inputs.depth.format),
+               up_inputs.transparency_mask.width, up_inputs.transparency_mask.height,
+               up_log_format(up_inputs.transparency_mask.format), up_log_format((unsigned)frame_format));
+      else
+         fprintf(up_log, "%ld %ux%u none\n", cur_frame, w, h);
+      fflush(up_log);
+   }
+   if (up_have_inputs)
+      up_frames++;
+   /* the inputs stay valid as long as the frame's texture */
+   up_dumpable    = up_have_inputs;
+   up_have_inputs = 0;
+}
 
 static void host_log(enum retro_log_level level, const char *fmt, ...)
 {
@@ -125,6 +259,7 @@ static void if_set_texture(void *handle, ID3D12Resource *texture, DXGI_FORMAT fo
    frame_fence        = NULL;
    frame_fence_value  = 0;
    frame_have_texture = 1;
+   handed_this_frame  = 1;
 }
 
 static void if_set_texture_fenced(void *handle, ID3D12Resource *texture,
@@ -140,6 +275,7 @@ static void if_set_texture_fenced(void *handle, ID3D12Resource *texture,
    frame_fence        = fence;
    frame_fence_value  = value;
    frame_have_texture = 1;
+   handed_this_frame  = 1;
 }
 
 static void host_wait_queue(void)
@@ -260,6 +396,17 @@ static bool RETRO_CALLCONV env_cb(unsigned cmd, void *data)
             iface.interface_version = RETRO_HW_RENDER_INTERFACE_D3D12_VERSION;
          *(const struct retro_hw_render_interface_d3d12 **)data = &iface;
          return true;
+      case RETRO_ENVIRONMENT_GET_HW_RENDER_UPSCALER_INTERFACE:
+         if (!up_on)
+            return false;
+         /* before there is a context: a frontend readies its upscaler */
+         if (!context_live)
+         {
+            up_announced++;
+            return false;
+         }
+         *(const struct retro_hw_render_upscaler_interface **)data = &up_iface;
+         return true;
       default:
          return false;
    }
@@ -269,6 +416,8 @@ static void RETRO_CALLCONV video_cb(const void *data, unsigned width, unsigned h
 {
    (void)pitch;
    n_frames++;
+   if (up_on)
+      up_frame(width, height, data == RETRO_HW_FRAME_BUFFER_VALID);
    if (!data)
    {
       n_dupes++;
@@ -309,6 +458,95 @@ static unsigned format_bytes(DXGI_FORMAT f)
       default:
          return 0;
    }
+}
+
+/* An image the frame brought the upscaler, read from the state the core says
+ * it is in and put back: four bytes a pixel, top row first. A depth texture's
+ * depth is its plane 0. */
+static void dump_input(const char *outdir, long number, const char *name, const struct retro_hw_upscaler_image *img)
+{
+   ID3D12Resource *texture = (ID3D12Resource *)(uintptr_t)img->image;
+   D3D12_RESOURCE_DESC desc;
+   D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;
+   D3D12_HEAP_PROPERTIES hp;
+   D3D12_RESOURCE_DESC bd;
+   D3D12_RESOURCE_BARRIER b;
+   D3D12_TEXTURE_COPY_LOCATION src, dst;
+   D3D12_RANGE range;
+   ID3D12Resource *buf = NULL;
+   ID3D12CommandList *lists[1];
+   UINT64 total = 0, row_size = 0;
+   UINT rows = 0;
+   unsigned y;
+   uint8_t *map = NULL;
+   char path[700];
+   FILE *f;
+   typedef void (STDMETHODCALLTYPE *get_desc_t)(ID3D12Resource *, D3D12_RESOURCE_DESC *);
+
+   if (!texture)
+      return;
+   ((get_desc_t)texture->lpVtbl->GetDesc)(texture, &desc);
+   ID3D12Device_GetCopyableFootprints(device, &desc, 0, 1, 0, &fp, &rows, &row_size, &total);
+   if (desc.Width != img->width || desc.Height != img->height || row_size < (UINT64)desc.Width * 4)
+   {
+      fprintf(stderr, "[d3d12host] the %s image is %ux%u, format %d, said to be %ux%u\n", name,
+            (unsigned)desc.Width, (unsigned)desc.Height, (int)desc.Format, img->width, img->height);
+      n_up_bad++;
+      return;
+   }
+   memset(&hp, 0, sizeof(hp));
+   hp.Type = D3D12_HEAP_TYPE_READBACK;
+   memset(&bd, 0, sizeof(bd));
+   bd.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
+   bd.Width            = total;
+   bd.Height           = 1;
+   bd.DepthOrArraySize = 1;
+   bd.MipLevels        = 1;
+   bd.SampleDesc.Count = 1;
+   bd.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+   if (FAILED(ID3D12Device_CreateCommittedResource(device, &hp, D3D12_HEAP_FLAG_NONE, &bd,
+               D3D12_RESOURCE_STATE_COPY_DEST, NULL, &IID_ID3D12Resource, (void **)&buf)))
+      return;
+   ID3D12CommandAllocator_Reset(allocator);
+   ID3D12GraphicsCommandList_Reset(list, allocator, NULL);
+   memset(&b, 0, sizeof(b));
+   b.Type                   = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+   b.Transition.pResource   = texture;
+   b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+   b.Transition.StateBefore = (D3D12_RESOURCE_STATES)img->state;
+   b.Transition.StateAfter  = D3D12_RESOURCE_STATE_COPY_SOURCE;
+   ID3D12GraphicsCommandList_ResourceBarrier(list, 1, &b);
+   memset(&src, 0, sizeof(src));
+   memset(&dst, 0, sizeof(dst));
+   src.pResource        = texture;
+   src.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+   dst.pResource        = buf;
+   dst.Type             = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+   dst.PlacedFootprint  = fp;
+   ID3D12GraphicsCommandList_CopyTextureRegion(list, &dst, 0, 0, 0, &src, NULL);
+   b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE;
+   b.Transition.StateAfter  = (D3D12_RESOURCE_STATES)img->state;
+   ID3D12GraphicsCommandList_ResourceBarrier(list, 1, &b);
+   ID3D12GraphicsCommandList_Close(list);
+   lists[0] = (ID3D12CommandList *)list;
+   ID3D12CommandQueue_ExecuteCommandLists(queue, 1, lists);
+   host_wait_queue();
+   range.Begin = 0;
+   range.End   = (SIZE_T)total;
+   if (SUCCEEDED(ID3D12Resource_Map(buf, 0, &range, (void **)&map)) && map)
+   {
+      snprintf(path, sizeof(path), "%s/frame_%04ld.%s.raw", outdir, number, name);
+      f = fopen(path, "wb");
+      if (f)
+      {
+         for (y = 0; y < desc.Height; y++)
+            fwrite(map + fp.Offset + (size_t)y * fp.Footprint.RowPitch, 1, (size_t)desc.Width * 4, f);
+         fclose(f);
+      }
+      range.End = 0;
+      ID3D12Resource_Unmap(buf, 0, &range);
+   }
+   ID3D12Resource_Release(buf);
 }
 
 /* The frame in hand, copied out once the core's fence says it is whole.
@@ -436,6 +674,12 @@ static int dump_frame(const char *outdir, long number)
    range.End = 0;
    ID3D12Resource_Unmap(buf, 0, &range);
    ID3D12Resource_Release(buf);
+   /* (the fence that covers the frame covers what it brought) */
+   if (up_dumpable)
+   {
+      dump_input(outdir, number, "mv", &up_inputs.motion_vectors);
+      dump_input(outdir, number, "depth", &up_inputs.depth);
+   }
    return 1;
 }
 
@@ -466,6 +710,7 @@ int main(int argc, char **argv)
 
    if ((e = getenv("D3D12HOST_RESET_AT")))
       reset_at = atol(e);
+   up_init();
    if ((e = getenv("D3D12HOST_VERSION")) && atoi(e) == 1)
       offered_version = RETRO_HW_RENDER_INTERFACE_D3D12_VERSION;
    if ((e = getenv("D3D12HOST_VARS")))
@@ -571,7 +816,11 @@ int main(int argc, char **argv)
             host_reinit_context();
          sync_index        = (unsigned)(i & 1);
          waited_this_frame = 0;
+         handed_this_frame = 0;
          frame_new         = 0;
+         up_dumpable       = 0;
+         cur_frame         = i + 1;
+         up_request_at(cur_frame);
          retro_run();
          if (frame_new && ((dump_every && !((i + 1) % dump_every)) || i + 1 == frames))
             dumped += dump_frame(outdir, i + 1);
@@ -588,5 +837,11 @@ int main(int argc, char **argv)
    fprintf(stderr, "[d3d12host] interface version %u; contract: no texture %ld, no wait before hand-over %ld, "
          "wrong version's hand-over %ld, fence timeouts %ld\n",
          iface.interface_version, n_no_texture, n_no_wait, n_wrong_version, n_fence_timeout);
-   return (n_no_texture || n_no_wait || n_wrong_version || n_fence_timeout || !dumped) ? 1 : 0;
+   if (up_on)
+      fprintf(stderr, "[d3d12host] upscaler: asked for before the context %d, frames with inputs %ld; "
+            "contract: inputs after the texture %ld, missing or of another size %ld\n",
+            up_announced, up_frames, n_up_late, n_up_bad);
+   if (up_log)
+      fclose(up_log);
+   return (n_no_texture || n_no_wait || n_wrong_version || n_fence_timeout || n_up_late || n_up_bad || !dumped) ? 1 : 0;
 }

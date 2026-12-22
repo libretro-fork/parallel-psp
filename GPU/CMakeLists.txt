@@ -81,6 +81,9 @@ set(GPU_D3D12
 	D3D12/TextureCacheD3D12.h
 	D3D12/psp_d3d12_game.c
 	D3D12/psp_d3d12_game.h
+	D3D12/psp_d3d12_motion.c
+	D3D12/psp_d3d12_motion.h
+	D3D12/psp_d3d12_motion_shaders.h
 )
 
 # We build Vulkan even on Apple to avoid annoying build differences.

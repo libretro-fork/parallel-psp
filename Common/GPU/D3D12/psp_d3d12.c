@@ -25,6 +25,7 @@
 #define PD3D12_BACKBUFFERS_MAX 32
 #define PD3D12_BARRIERS_MAX    16
 #define PD3D12_RECYCLE_MAX     4
+#define PD3D12_RETIRED_MAX     160
 #define PD3D12_SRV_MAX         32768
 #define PD3D12_RTV_MAX         2048
 #define PD3D12_DSV_MAX         2048
@@ -191,6 +192,11 @@ struct pd3d12
 	pd3d12_dead_t *dead_tail;
 	pd3d12_texture_t *recycle[PD3D12_RECYCLE_MAX];
 	unsigned recycle_next;
+	/* textures the frontend was handed: released some frames after they were let go */
+	pd3d12_texture_t *retired[PD3D12_RETIRED_MAX];
+	unsigned retired_frames[PD3D12_RETIRED_MAX];
+	unsigned retired_count;
+	unsigned retire_frames;
 
 	ID3D12Resource *spec;
 	uint8_t *spec_map;
@@ -900,6 +906,50 @@ bool pd3d12_texture_upload(pd3d12_t *d, pd3d12_texture_t *t, unsigned level, uns
 		for (i = 0; i < rows; i++)
 			memcpy(to + (size_t)i * pitch, from + (size_t)i * stride, row);
 	return true;
+}
+
+/* The frontend reads a frame's textures until it takes that frame's sync index
+ * again: twice round the indices, and they are no one's. */
+void pd3d12_texture_retire(pd3d12_t *d, pd3d12_texture_t *t)
+{
+	if (t == NULL)
+		return;
+	texture_unbind(d, t);
+	if (d->retired_count == PD3D12_RETIRED_MAX)
+	{
+		/* (no room: the oldest goes with the list being recorded) */
+		dead_add(d, &d->retired[0]->dead, DEAD_TEXTURE);
+		d->retired_count--;
+		memmove(&d->retired[0], &d->retired[1], d->retired_count * sizeof(d->retired[0]));
+		memmove(&d->retired_frames[0], &d->retired_frames[1], d->retired_count * sizeof(d->retired_frames[0]));
+	}
+	d->retired[d->retired_count] = t;
+	d->retired_frames[d->retired_count] = d->retire_frames;
+	d->retired_count++;
+}
+
+/* Once a frame handed over; all of them when the device goes. */
+static void retired_age(pd3d12_t *d, bool all)
+{
+	unsigned i, kept = 0;
+	for (i = 0; i < d->retired_count; i++)
+	{
+		if (all || --d->retired_frames[i] == 0)
+			dead_add(d, &d->retired[i]->dead, DEAD_TEXTURE);
+		else
+		{
+			d->retired[kept] = d->retired[i];
+			d->retired_frames[kept] = d->retired_frames[i];
+			kept++;
+		}
+	}
+	d->retired_count = kept;
+}
+
+void *pd3d12_texture_resource(pd3d12_t *d, pd3d12_texture_t *t, unsigned state)
+{
+	barrier(d, t->resource, &t->state, (D3D12_RESOURCE_STATES)state);
+	return t->resource;
 }
 
 bool pd3d12_texture_copy(pd3d12_t *d, pd3d12_texture_t *dst, unsigned dx, unsigned dy,
@@ -1843,7 +1893,8 @@ static void backbuffers_release(pd3d12_t *d)
 	for (i = 0; i < PD3D12_BACKBUFFERS_MAX; i++)
 		if (d->backbuffers[i] != NULL)
 		{
-			pd3d12_texture_release(d, d->backbuffers[i]);
+			/* (the frontend may still read the frames it was handed) */
+			pd3d12_texture_retire(d, d->backbuffers[i]);
 			d->backbuffers[i] = NULL;
 		}
 	if (d->bb_depth != NULL)
@@ -1866,6 +1917,10 @@ bool pd3d12_backbuffer_size(pd3d12_t *d, unsigned width, unsigned height, unsign
 {
 	unsigned mask = d->v2 ? d->iface.get_sync_index_mask(d->iface.handle) : 1, i;
 	bool ok = true;
+	for (d->retire_frames = 0, i = mask; i != 0; i >>= 1)
+		d->retire_frames += 2 * (i & 1);
+	if (d->retire_frames < 4)
+		d->retire_frames = 4;
 	if (width == 0 || height == 0)
 	{
 		backbuffers_release(d);
@@ -1929,6 +1984,8 @@ bool pd3d12_frame_end(pd3d12_t *d)
 {
 	pd3d12_texture_t *bb = d->backbuffers[d->bb_index];
 	d->in_frame = false;
+	if (d->retired_count != 0)
+		retired_age(d, false);
 	if (bb == NULL)
 	{
 		pd3d12_flush(d);
@@ -1944,6 +2001,81 @@ bool pd3d12_frame_end(pd3d12_t *d)
 	d->stats.frames++;
 	slot_acquire(d);
 	return true;
+}
+
+unsigned pd3d12_frame_index(const pd3d12_t *d, unsigned *mask)
+{
+	if (mask != NULL)
+		*mask = (d->v2 ? d->iface.get_sync_index_mask(d->iface.handle) : 1) | (1u << d->bb_index);
+	return d->bb_index;
+}
+
+void pd3d12_bound_save(const pd3d12_t *d, pd3d12_bound_t *b)
+{
+	unsigned i;
+	b->backbuffer = d->target_backbuffer;
+	b->color = d->target_color;
+	b->depth = d->target_depth;
+	b->pipeline = d->pipeline;
+	for (i = 0; i < PD3D12_PARAMS_MAX; i++)
+	{
+		b->textures[i] = d->params[i].texture;
+		b->addresses[i] = d->params[i].address;
+		b->samplers[i] = d->params[i].sampler;
+	}
+	b->vb = d->vb;
+	b->ib = d->ib;
+	b->vb_address = d->vb_address;
+	b->ib_address = d->ib_address;
+	b->vb_size = d->vb_size;
+	b->ib_size = d->ib_size;
+	b->vb_offset = d->vb_offset;
+	b->ib_offset = d->ib_offset;
+	b->viewport[0] = d->viewport.TopLeftX;
+	b->viewport[1] = d->viewport.TopLeftY;
+	b->viewport[2] = d->viewport.Width;
+	b->viewport[3] = d->viewport.Height;
+	b->viewport[4] = d->viewport.MinDepth;
+	b->viewport[5] = d->viewport.MaxDepth;
+	b->scissor[0] = (int)d->scissor.left;
+	b->scissor[1] = (int)d->scissor.top;
+	b->scissor[2] = (int)d->scissor.right;
+	b->scissor[3] = (int)d->scissor.bottom;
+}
+
+void pd3d12_bound_restore(pd3d12_t *d, const pd3d12_bound_t *b)
+{
+	unsigned i;
+	d->target_backbuffer = b->backbuffer;
+	d->target_color = b->color;
+	d->target_depth = b->depth;
+	d->pipeline = b->pipeline;
+	for (i = 0; i < PD3D12_PARAMS_MAX; i++)
+	{
+		d->params[i].texture = b->textures[i];
+		d->params[i].address = b->addresses[i];
+		d->params[i].sampler = b->samplers[i];
+	}
+	d->vb = b->vb;
+	d->ib = b->ib;
+	d->vb_address = b->vb_address;
+	d->ib_address = b->ib_address;
+	d->vb_size = b->vb_size;
+	d->ib_size = b->ib_size;
+	d->vb_offset = b->vb_offset;
+	d->ib_offset = b->ib_offset;
+	d->viewport.TopLeftX = b->viewport[0];
+	d->viewport.TopLeftY = b->viewport[1];
+	d->viewport.Width = b->viewport[2];
+	d->viewport.Height = b->viewport[3];
+	d->viewport.MinDepth = b->viewport[4];
+	d->viewport.MaxDepth = b->viewport[5];
+	d->scissor.left = b->scissor[0];
+	d->scissor.top = b->scissor[1];
+	d->scissor.right = b->scissor[2];
+	d->scissor.bottom = b->scissor[3];
+	d->dirty |= DIRTY_TARGET | DIRTY_VIEWPORT | DIRTY_SCISSOR | DIRTY_VB | DIRTY_IB;
+	d->param_dirty = ~0u;
 }
 
 unsigned pd3d12_serial(const pd3d12_t *d)
@@ -2000,6 +2132,7 @@ pd3d12_t *pd3d12_create(const struct retro_hw_render_interface_d3d12 *iface, pd3
 	d->device = iface->device;
 	d->queue = iface->queue;
 	d->target_backbuffer = true;
+	d->retire_frames = 2 * PD3D12_SLOTS_MIN;
 	ID3D12Device_AddRef(d->device);
 	ID3D12CommandQueue_AddRef(d->queue);
 	/* (the frontend made its device with it: it is loaded) */
@@ -2086,6 +2219,7 @@ void pd3d12_destroy(pd3d12_t *d)
 			ID3D12PipelineState_Release(d->psos[i].pso);
 	free(d->psos);
 	backbuffers_release(d);
+	retired_age(d, true);
 	for (i = 0; i < PD3D12_RECYCLE_MAX; i++)
 		if (d->recycle[i] != NULL)
 			dead_add(d, &d->recycle[i]->dead, DEAD_TEXTURE);

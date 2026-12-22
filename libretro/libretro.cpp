@@ -937,7 +937,7 @@ static void check_variables(CoreParameter &coreParam)
 // The frames only change size, so the frontend's video driver stays as it is.
 static void upscaler_poll(CoreParameter &coreParam)
 {
-   if (!ctx || !gpu || ctx->GetGPUCore() != GPUCORE_VULKAN)
+   if (!ctx || !gpu || (ctx->GetGPUCore() != GPUCORE_VULKAN && ctx->GetGPUCore() != GPUCORE_DIRECTX12))
       return;
 
    tu_frame_shown(60000.0 / 1001.0);

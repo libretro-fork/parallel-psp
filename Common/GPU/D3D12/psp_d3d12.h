@@ -109,6 +109,13 @@ void *pd3d12_texture_write(pd3d12_t *d, pd3d12_texture_t *t, unsigned level, uns
 /* The same from rows stride bytes apart. */
 bool pd3d12_texture_upload(pd3d12_t *d, pd3d12_texture_t *t, unsigned level, unsigned x, unsigned y,
 		unsigned w, unsigned h, const void *data, unsigned stride);
+/* For a texture someone else reads (the frontend's upscaler): its
+ * ID3D12Resource, left in a D3D12_RESOURCE_STATES from here on in the list
+ * being recorded. Whoever reads it leaves it in that state. */
+void *pd3d12_texture_resource(pd3d12_t *d, pd3d12_texture_t *t, unsigned state);
+/* The release of a texture the frontend was handed: once the frames that may
+ * still read it have gone by. */
+void pd3d12_texture_retire(pd3d12_t *d, pd3d12_texture_t *t);
 /* Bytes of a texel of an uncompressed format; 0 for the others. */
 unsigned pd3d12_format_bytes(unsigned format);
 /* w of 0: the whole of level 0. Depth copies whole or not at all. */
@@ -282,6 +289,29 @@ void pd3d12_frame_begin(pd3d12_t *d);
 bool pd3d12_frame_end(pd3d12_t *d);
 /* Submits what is recorded and goes on recording. */
 void pd3d12_flush(pd3d12_t *d);
+/* The frame's sync index, and with mask every index the frontend may ask for:
+ * what is handed over beside the frame is kept one per index, as the frame is. */
+unsigned pd3d12_frame_index(const pd3d12_t *d, unsigned *mask);
+
+/* What is bound, for a pass of its own to leave the list as it found it. */
+typedef struct pd3d12_bound
+{
+	pd3d12_texture_t *color, *depth;
+	pd3d12_pipeline_t *pipeline;
+	pd3d12_buffer_t *vb, *ib;
+	pd3d12_texture_t *textures[PD3D12_PARAMS_MAX];
+	uint64_t addresses[PD3D12_PARAMS_MAX];
+	uint64_t vb_address, ib_address;
+	size_t vb_size, ib_size, vb_offset, ib_offset;
+	unsigned samplers[PD3D12_PARAMS_MAX];
+	float viewport[6];
+	int scissor[4];
+	bool backbuffer;
+} pd3d12_bound_t;
+
+void pd3d12_bound_save(const pd3d12_t *d, pd3d12_bound_t *b);
+void pd3d12_bound_restore(pd3d12_t *d, const pd3d12_bound_t *b);
+
 /* Changes with every list: what was pushed and bound for an earlier one has to
  * be pushed and bound again. The memory of the list before this one can still
  * be read. */

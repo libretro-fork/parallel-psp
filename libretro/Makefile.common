@@ -669,7 +669,8 @@ SOURCES_CXX += \
 SOURCES_C += \
 	$(COMMONDIR)/GPU/D3D12/D3D12ShaderBank.c \
 	$(COMMONDIR)/GPU/D3D12/psp_d3d12.c \
-	$(GPUDIR)/D3D12/psp_d3d12_game.c
+	$(GPUDIR)/D3D12/psp_d3d12_game.c \
+	$(GPUDIR)/D3D12/psp_d3d12_motion.c
 endif
 
 SOURCES_CXX += \

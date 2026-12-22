@@ -4,6 +4,7 @@
 #include "GPU/GPUCommon.h"
 #include "libretro/LibretroD3D12Context.h"
 #include "Common/GPU/D3D12/psp_d3d12.h"
+#include "GPU/Common/temporal_upscaler.h"
 
 #include <libretro_d3d12.h>
 
@@ -16,9 +17,13 @@ static const struct retro_hw_render_context_negotiation_interface_d3d12 d3d12_ne
 
 bool LibretroD3D12Context::InitAPI(void *wnd, std::string *deviceName, std::string *error_message) {
    retro_hw_render_context_negotiation_interface probe;
+   const retro_hw_render_upscaler_interface *upscaler = nullptr;
    if (!LibretroHWRenderContext::InitHW(false)) {
       return false;
    }
+   /* Asked for beside SET_HW_RENDER: a frontend then knows this core feeds its
+    * temporal upscaler; the interface itself is asked for once the context is up. */
+   Libretro::environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_UPSCALER_INTERFACE, (void *)&upscaler);
    /* Ask for version 2 (the frame handed over with its fence); a frontend
     * that does not know the type answers 0 and hands out version 1. */
    probe.interface_type    = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12;
@@ -49,6 +54,7 @@ void LibretroD3D12Context::CreateDrawContext() {
 }
 
 void LibretroD3D12Context::ContextReset() {
+   const retro_hw_render_upscaler_interface *upscaler = nullptr;
    INFO_LOG(Log::G3D, "Context reset");
    if (gpu && lostGpu_ != gpu) {
       gpu->DeviceLost();
@@ -58,6 +64,11 @@ void LibretroD3D12Context::ContextReset() {
    if (draw_) {
       DestroyDrawContext();
    }
+   if (!Libretro::environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_UPSCALER_INTERFACE, (void *)&upscaler)
+         || !upscaler || upscaler->interface_version != RETRO_HW_RENDER_UPSCALER_INTERFACE_VERSION) {
+      upscaler = nullptr;
+   }
+   tu_set_interface(upscaler);
    CreateDrawContext();
    if (!draw_ || !draw_->CreatePresets()) {
       ERROR_LOG(Log::G3D, "The Direct3D 12 draw context could not be made\n");
@@ -81,6 +92,18 @@ void LibretroD3D12Context::ContextDestroy() {
    }
    /* The frontend is done with the device: everything made on it goes now. */
    DestroyDrawContext();
+   /* The upscaler's interface goes with the context. */
+   tu_set_interface(nullptr);
+}
+
+/* The frames change size in place: the textures of the old size are let go
+ * once the frontend is done with them, and its driver stays as it is. */
+void LibretroD3D12Context::SetOutputSize(int width, int height) {
+   if (draw_ && (width != width_ || height != height_)) {
+      width_  = width;
+      height_ = height;
+      draw_->HandleEvent(Draw::Event::RESIZED, width, height);
+   }
 }
 
 void LibretroD3D12Context::FrameBegin() {

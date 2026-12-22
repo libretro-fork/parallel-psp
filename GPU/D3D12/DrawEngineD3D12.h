@@ -50,6 +50,10 @@ public:
 	void DirtyAllUBOs();
 	void DirtyPipeline() { lastPipeline_ = nullptr; }
 
+	// The temporal upscaler's motion vectors (GPU/D3D12/psp_d3d12_motion.h).
+	void DrawMotionVectors(Draw::Framebuffer *fbo, const struct tu_frame &frame) override;
+	void RecordMotion(bool hardware, const void *positions, u32 stride, u32 vertexCount, const u16 *inds, u32 indexCount);
+
 	pd3d12_layout_t *GetLayout() const { return layout_; }
 
 	void SetDepalTexture(pd3d12_texture_t *depal, bool smooth) {
@@ -76,6 +80,7 @@ private:
 	Draw::DrawContext *draw_;
 	pd3d12_t *device_ = nullptr;
 	pd3d12_layout_t *layout_ = nullptr;
+	struct pd3d12_motion *motionPass_ = nullptr;
 
 	ShaderManagerD3D12 *shaderManager_ = nullptr;
 	PipelineManagerD3D12 *pipelineManager_ = nullptr;

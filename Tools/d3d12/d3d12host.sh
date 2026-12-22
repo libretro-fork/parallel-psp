@@ -8,7 +8,10 @@
 #   D3D12HOST_DUMP_EVERY=N, D3D12HOST_VERSION=1 for the version 1 hand-over,
 #   D3D12HOST_RESET_AT=N for a context destroy and reset before frame N,
 #   D3D12HOST_SYSTEM_DIR / D3D12HOST_SAVE_DIR (Windows paths) for the core's
-#   directories, VKD3D_DEBUG=warn for vkd3d-proton's reasons.
+#   directories, D3D12HOST_UPSCALER="rw,rh[,...]" for a frontend temporal
+#   upscaler asking for frames of that size (D3D12HOST_UPSCALER_AT to change
+#   it at a frame, D3D12HOST_UPSCALER_LOG=<file> for a line per frame),
+#   VKD3D_DEBUG=warn for vkd3d-proton's reasons.
 # Needs x86_64-w64-mingw32-gcc, wine (64-bit), xvfb-run, curl, tar, zstd and a
 # Vulkan driver. D3D12_TEST_CACHE=<dir> keeps the download and the prefix.
 set -e
@@ -39,6 +42,9 @@ exec env -i HOME="$HOME" PATH=/usr/bin:/bin DISPLAY="\$DISPLAY" \\
    \${D3D12HOST_RESET_AT:+D3D12HOST_RESET_AT="\$D3D12HOST_RESET_AT"} \\
    \${D3D12HOST_SYSTEM_DIR:+D3D12HOST_SYSTEM_DIR="\$D3D12HOST_SYSTEM_DIR"} \\
    \${D3D12HOST_SAVE_DIR:+D3D12HOST_SAVE_DIR="\$D3D12HOST_SAVE_DIR"} \\
+   \${D3D12HOST_UPSCALER:+D3D12HOST_UPSCALER="\$D3D12HOST_UPSCALER"} \\
+   \${D3D12HOST_UPSCALER_AT:+D3D12HOST_UPSCALER_AT="\$D3D12HOST_UPSCALER_AT"} \\
+   \${D3D12HOST_UPSCALER_LOG:+D3D12HOST_UPSCALER_LOG="\$D3D12HOST_UPSCALER_LOG"} \\
    \${VKD3D_DEBUG:+VKD3D_DEBUG="\$VKD3D_DEBUG"} \\
    "$WINE" "\$@"
 WEOF

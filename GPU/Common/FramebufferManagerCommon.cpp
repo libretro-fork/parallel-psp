@@ -1057,6 +1057,13 @@ void FramebufferManagerCommon::DownloadFramebufferOnSwitch(VirtualFramebuffer *v
 
 		// TODO: This type of download could be made async, for less stutter on framebuffer creation.
 		if (GetSkipGPUReadbackMode() == SkipGPUReadbackMode::NO_SKIP && !PSP_CoreParameter().compat.flags().DisableFirstFrameReadback) {
+			if (draw_->DrawsHeld()) {
+				// The read would wait for a pipeline state that is being made. It is not
+				// the frame's last word anyway: DecimateFBOs() saves it once nothing is held.
+				vfb->usageFlags |= FB_USAGE_FIRST_FRAME_WAITS;
+				return;
+			}
+			vfb->usageFlags &= ~FB_USAGE_FIRST_FRAME_WAITS;
 			ReadFramebufferToMemory(vfb, 0, 0, vfb->safeWidth, vfb->safeHeight, RASTER_COLOR, Draw::ReadbackMode::BLOCK, "FirstFrame");
 			vfb->usageFlags = (vfb->usageFlags | FB_USAGE_DOWNLOAD | FB_USAGE_FIRST_FRAME_SAVED) & ~FB_USAGE_DOWNLOAD_CLEAR;
 			vfb->safeWidth = 0;
@@ -1822,6 +1829,9 @@ void FramebufferManagerCommon::DecimateFBOs() {
 	for (size_t i = 0; i < vfbs_.size(); ++i) {
 		VirtualFramebuffer *vfb = vfbs_[i];
 		int age = frameLastFramebufUsed_ - std::max(vfb->last_frame_render, vfb->last_frame_used);
+
+		if (vfb->usageFlags & FB_USAGE_FIRST_FRAME_WAITS)
+			DownloadFramebufferOnSwitch(vfb);
 
 		if (ShouldDownloadFramebufferColor(vfb) && age == 0 && !vfb->memoryUpdated) {
 			ReadFramebufferToMemory(vfb, 0, 0, vfb->width, vfb->height, RASTER_COLOR, Draw::ReadbackMode::BLOCK, "FramebufferDownload");

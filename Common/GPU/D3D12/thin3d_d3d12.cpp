@@ -312,6 +312,7 @@ public:
 	}
 	void EndFrame() override {}
 	void Present() override { pd3d12_frame_end(device_); }
+	bool DrawsHeld() const override { return pd3d12_held(device_); }
 	void Clear(Aspect aspects, uint32_t colorval, float depthVal, int stencilVal) override;
 
 	std::string GetInfoString(InfoField info) const override;

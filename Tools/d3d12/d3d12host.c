@@ -702,7 +702,7 @@ int main(int argc, char **argv)
    struct retro_game_info info;
    struct retro_system_av_info av;
    const char *outdir;
-   long frames, i, dump_every = 0, dumped = 0, reset_at = 0;
+   long frames, i, dump_every = 0, dumped = 0, reset_at = 0, ticks = 0, n_again = 0;
    const char *e;
 
    if (argc < 5)
@@ -824,17 +824,25 @@ int main(int argc, char **argv)
 
       for (i = 0; i < frames; i++)
       {
+         int want = (dump_every && !((i + 1) % dump_every)) || i + 1 == frames;
+         long again = 0;
          if (reset_at && i + 1 == reset_at)
             host_reinit_context();
-         sync_index        = (unsigned)(i & 1);
-         waited_this_frame = 0;
-         handed_this_frame = 0;
-         frame_new         = 0;
-         up_dumpable       = 0;
-         cur_frame         = i + 1;
+         cur_frame = i + 1;
          up_request_at(cur_frame);
-         retro_run();
-         if (frame_new && ((dump_every && !((i + 1) % dump_every)) || i + 1 == frames))
+         /* A frame to dump that the core did not hand over (its draws wait
+          * for a pipeline state) is run again until one is. */
+         do
+         {
+            sync_index        = (unsigned)(ticks++ & 1);
+            waited_this_frame = 0;
+            handed_this_frame = 0;
+            frame_new         = 0;
+            up_dumpable       = 0;
+            retro_run();
+         } while (want && !frame_new && again++ < 100000);
+         n_again += again;
+         if (frame_new && want)
             dumped += dump_frame(outdir, i + 1);
       }
 
@@ -844,8 +852,8 @@ int main(int argc, char **argv)
       retro_unload_game();
       retro_deinit();
    }
-   fprintf(stderr, "[d3d12host] frames %ld, dupes %ld, dumped %ld, context resets %ld\n",
-         n_frames, n_dupes, dumped, n_resets);
+   fprintf(stderr, "[d3d12host] frames %ld, dupes %ld, dumped %ld, context resets %ld, run again for a picture %ld\n",
+         n_frames, n_dupes, dumped, n_resets, n_again);
    fprintf(stderr, "[d3d12host] interface version %u; contract: no texture %ld, no wait before hand-over %ld, "
          "wrong version's hand-over %ld, fence timeouts %ld\n",
          iface.interface_version, n_no_texture, n_no_wait, n_wrong_version, n_fence_timeout);

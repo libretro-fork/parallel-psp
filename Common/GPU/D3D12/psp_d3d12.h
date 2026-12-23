@@ -44,6 +44,12 @@ typedef struct pd3d12_stats
 	unsigned pipelines_in_frame_seen_pair; /* ...of those, with shaders and layout a kept state has */
 	unsigned pipelines_in_frame_us;        /* the time the states made inside a frame took */
 	unsigned pipelines_in_frame_seen_pair_us;
+	unsigned pipelines_worker;   /* made by the workers, for keys met inside a frame */
+	unsigned pipelines_worker_seen_pair;
+	unsigned pipelines_worker_us;
+	unsigned draws_held;         /* draws that waited for such a state */
+	unsigned frames_held;        /* frames not handed over because one did */
+	unsigned hold_waits;         /* blocking waits for a state: a readback, or no room to hold more */
 	unsigned fence_waits;        /* blocking waits: readbacks, and a queue that fell behind */
 	unsigned slots;              /* command allocators */
 	unsigned chunks;             /* upload buffers */
@@ -241,7 +247,7 @@ typedef struct pd3d12_pipeline_key
 } pd3d12_pipeline_key_t;
 
 /* The keys of the cache: up to max of them into keys, and how many there are. */
-unsigned pd3d12_pipeline_keys(const pd3d12_t *d, pd3d12_pipeline_key_t *keys, unsigned max);
+unsigned pd3d12_pipeline_keys(pd3d12_t *d, pd3d12_pipeline_key_t *keys, unsigned max);
 /* The state of a key from an earlier run, with the layout and shaders its
  * names stand for. Not counted as made inside a frame: this is the load. */
 bool pd3d12_pipeline_preload(pd3d12_t *d, const pd3d12_pipeline_key_t *key, pd3d12_layout_t *layout,
@@ -295,6 +301,9 @@ void pd3d12_frame_begin(pd3d12_t *d);
  * video_refresh(RETRO_HW_FRAME_BUFFER_VALID) is the caller's. False when there
  * is no backbuffer to hand over. */
 bool pd3d12_frame_end(pd3d12_t *d);
+/* Whether draws wait for a pipeline state: what the frame drew is not all
+ * sent then, and pd3d12_frame_end() would not hand it over. */
+bool pd3d12_held(const pd3d12_t *d);
 /* Submits what is recorded and goes on recording. */
 void pd3d12_flush(pd3d12_t *d);
 /* The frame's sync index, and with mask every index the frontend may ask for:

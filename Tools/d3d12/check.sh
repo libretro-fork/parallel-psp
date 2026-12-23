@@ -35,15 +35,22 @@ run() {
       exit 1
    fi
    echo "$name:"
-   grep -E 'D3D12: [0-9]+ frames|d3d12host\] (frames|interface|upscaler|last)' "$data/$name.log"
+   grep -E 'D3D12: [0-9]+ (frames|states made by)|d3d12host\] (frames|interface|upscaler|last)' "$data/$name.log"
 }
 
 run software D3D12HOST_VARS="ppsspp_software_rendering=enabled"
 run hardware D3D12HOST_VARS="$hardware" D3D12HOST_RESET_AT=8
+# No pipeline state is made on the draw path: a key met for the first time
+# goes to the workers and its draws are held.
+if grep -E 'D3D12: [0-9]+ frames.* [1-9][0-9]* of them inside a frame' "$data/hardware.log"; then
+   echo "FAIL: pipeline states made inside a frame"
+   exit 1
+fi
+grep -q 'states made by the workers' "$data/hardware.log" || { echo "FAIL: the first run made no state on a worker"; exit 1; }
 # The pipeline states the first run met are made at load, before a frame draws.
 run hardware-again D3D12HOST_VARS="$hardware" D3D12HOST_RESET_AT=8
-if grep -E 'D3D12: [0-9]+ frames.* [1-9][0-9]* of them inside a frame' "$data/hardware-again.log"; then
-   echo "FAIL: pipeline states made inside a frame on the second run"
+if grep -E 'D3D12: [0-9]+ frames.* [1-9][0-9]* of them inside a frame|states made by the workers' "$data/hardware-again.log"; then
+   echo "FAIL: pipeline states made inside a frame or by the workers on the second run"
    exit 1
 fi
 run version-1 D3D12HOST_VARS="$hardware" D3D12HOST_VERSION=1

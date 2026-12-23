@@ -35,6 +35,10 @@
 #define PD3D12_SPEC_WORDS      16
 #define PD3D12_PSO_SLOTS       8192 /* a power of two */
 #define PD3D12_PSO_MAX         6144
+#define PD3D12_LISTS_MAX       192 /* command lists: the one recorded and those held */
+#define PD3D12_HELD_MAX        2048 /* lists and draws that wait for a pipeline state */
+#define PD3D12_JOBS_MAX        64  /* pipeline states being made */
+#define PD3D12_WORKERS_MAX     3
 
 #define PD3D12_FORMAT_R24G8_TYPELESS        44
 #define PD3D12_FORMAT_D24_UNORM_S8_UINT     45
@@ -110,10 +114,12 @@ struct pd3d12_layout
 	uint8_t kind[PD3D12_PARAMS_MAX];
 };
 
+struct pd3d12_pso;
 struct pd3d12_pipeline
 {
 	pd3d12_dead_t dead;
 	ID3D12PipelineState *pso[2]; /* without and with depth */
+	struct pd3d12_pso *wait[2];  /* the cache's place of a state still being made */
 	bool cached[2];              /* the state is the cache's */
 	pd3d12_layout_t *layout;
 	unsigned topology;
@@ -134,6 +140,7 @@ typedef struct pd3d12_slot
 {
 	ID3D12CommandAllocator *allocator;
 	UINT64 fence;
+	unsigned held; /* lists of this allocator that were not sent yet */
 	pd3d12_chunk_t chunks[PD3D12_CHUNKS_MAX];
 	unsigned chunk_count;
 	unsigned chunk;
@@ -153,7 +160,59 @@ typedef struct pd3d12_pso
 {
 	pd3d12_pipeline_key_t key;
 	ID3D12PipelineState *pso;
+	unsigned job; /* one more than the job that makes it; 0 for none */
+	bool failed;
 } pd3d12_pso_t;
+
+/* A pipeline state for a worker to make. The emulation thread fills it and
+ * sets QUEUED; a worker sets DONE; the emulation thread collects and frees. */
+#define JOB_FREE   0
+#define JOB_QUEUED 1
+#define JOB_DONE   2
+typedef struct pd3d12_job
+{
+	volatile LONG state;
+	pd3d12_pipeline_key_t key;
+	ID3D12RootSignature *root;
+	const void *vs, *ps;
+	size_t vs_size, ps_size;
+	pd3d12_pso_t *slot;
+	bool seen;
+	ID3D12PipelineState *pso;
+	HRESULT hr;
+	unsigned us;
+} pd3d12_job_t;
+
+/* A draw whose pipeline state was not made yet, as the list will be given it. */
+typedef struct pd3d12_held_draw
+{
+	pd3d12_pso_t *state;
+	ID3D12RootSignature *root;
+	D3D12_CPU_DESCRIPTOR_HANDLE rtv, dsv;
+	D3D12_VERTEX_BUFFER_VIEW vb;
+	D3D12_INDEX_BUFFER_VIEW ib;
+	UINT64 params[PD3D12_PARAMS_MAX];
+	uint8_t kinds[PD3D12_PARAMS_MAX];
+	D3D12_VIEWPORT viewport;
+	D3D12_RECT scissor;
+	float blend_factor[4];
+	unsigned param_count;
+	unsigned stencil_ref;
+	unsigned topology;
+	unsigned count, first;
+	int base_vertex;
+	bool indexed;
+	bool has_dsv;
+} pd3d12_held_draw_t;
+
+/* What waits for a pipeline state, in the order it is sent: a closed list
+ * (list >= 0, of the slot's allocator) or the draw that waits. */
+typedef struct pd3d12_held
+{
+	int list;
+	unsigned slot;
+	pd3d12_held_draw_t draw;
+} pd3d12_held_t;
 
 typedef HRESULT (WINAPI *pd3d12_serialize_t)(const D3D12_ROOT_SIGNATURE_DESC *, D3D_ROOT_SIGNATURE_VERSION, ID3DBlob **, ID3DBlob **);
 
@@ -173,6 +232,28 @@ struct pd3d12
 	ID3D12Fence *fence;
 	HANDLE event;
 	UINT64 submitted;
+
+	/* the lists: one is recorded, the held ones wait, the rest are free */
+	ID3D12GraphicsCommandList *lists[PD3D12_LISTS_MAX];
+	unsigned list_count;
+	int list_free[PD3D12_LISTS_MAX];
+	unsigned list_free_count;
+	int list_index;
+	bool list_used; /* the list recorded has more than what a draw binds */
+	pd3d12_held_t *held;
+	unsigned held_head, held_count;
+	pd3d12_held_draw_t pending; /* the draw apply() found waiting */
+	ID3D12CommandAllocator *replay_allocator;
+	UINT64 replay_fence;
+
+	/* the workers that make pipeline states */
+	pd3d12_job_t *jobs;
+	unsigned job_head, job_tail; /* the emulation thread's */
+	volatile LONG job_claim;     /* the workers' */
+	volatile LONG job_quit;
+	HANDLE job_sem, job_event;
+	HANDLE workers[PD3D12_WORKERS_MAX];
+	unsigned worker_count;
 	pd3d12_serialize_t serialize;
 
 	pd3d12_slot_t slots[PD3D12_SLOTS_MAX];
@@ -375,8 +456,8 @@ static void dead_add(pd3d12_t *d, pd3d12_dead_t *dead, int kind)
 {
 	dead->next = NULL;
 	dead->kind = kind;
-	/* the list being recorded may use it */
-	dead->fence = d->submitted + 1;
+	/* the list being recorded may use it, and is sent after what is held */
+	dead->fence = d->submitted + d->held_count + 1;
 	if (d->dead_tail != NULL)
 		d->dead_tail->next = dead;
 	else
@@ -482,7 +563,36 @@ static void list_start(pd3d12_t *d)
 	d->bound_stride = 0;
 	d->dirty = DIRTY_ALL;
 	d->param_dirty = ~0u;
-	d->serial++;
+	d->list_used = false;
+}
+
+static bool hold_drain(pd3d12_t *d, bool block);
+
+static int list_take(pd3d12_t *d)
+{
+	return d->list_free[--d->list_free_count];
+}
+
+/* Sends a closed list. A list can be recorded again once it was sent. */
+static void list_send(pd3d12_t *d, int index, pd3d12_slot_t *s)
+{
+	ID3D12CommandList *lists[1];
+	lists[0] = (ID3D12CommandList *)d->lists[index];
+	ID3D12CommandQueue_ExecuteCommandLists(d->queue, 1, lists);
+	d->submitted++;
+	ID3D12CommandQueue_Signal(d->queue, d->fence, d->submitted);
+	if (s != NULL)
+		s->fence = d->submitted;
+	d->list_free[d->list_free_count++] = index;
+}
+
+/* Another list of the slot's allocator: what was pushed stays where it is. */
+static void list_open(pd3d12_t *d)
+{
+	d->list_index = list_take(d);
+	d->list = d->lists[d->list_index];
+	ID3D12GraphicsCommandList_Reset(d->list, d->slots[d->slot].allocator, NULL);
+	list_start(d);
 }
 
 /* An allocator whose list the queue has run; a new one while there may be more;
@@ -490,24 +600,33 @@ static void list_start(pd3d12_t *d)
 static void slot_acquire(pd3d12_t *d)
 {
 	UINT64 done = ID3D12Fence_GetCompletedValue(d->fence);
-	unsigned i, pick = PD3D12_SLOTS_MAX, oldest = 0;
+	unsigned i, pick = PD3D12_SLOTS_MAX, oldest = PD3D12_SLOTS_MAX;
 	pd3d12_slot_t *s;
 	dead_reap(d, done);
 	for (i = 0; i < d->slot_count; i++)
 	{
-		/* (not the one just sent: what was pushed for it can still be read) */
-		if (i == d->slot)
+		/* (not the one just sent: what was pushed for it can still be read;
+		 * nor one with a list that waits) */
+		if (i == d->slot || d->slots[i].held != 0)
 			continue;
 		if (d->slots[i].fence <= done)
 		{
 			pick = i;
 			break;
 		}
-		if (oldest == d->slot || d->slots[i].fence < d->slots[oldest].fence)
+		if (oldest == PD3D12_SLOTS_MAX || d->slots[i].fence < d->slots[oldest].fence)
 			oldest = i;
 	}
 	if (pick == PD3D12_SLOTS_MAX && d->slot_count < PD3D12_SLOTS_MAX && slot_open(d, &d->slots[d->slot_count]))
 		pick = d->slot_count++;
+	if (pick == PD3D12_SLOTS_MAX && oldest == PD3D12_SLOTS_MAX)
+	{
+		/* every allocator has a list that waits: the states they wait for first */
+		hold_drain(d, true);
+		for (i = 0; i < d->slot_count; i++)
+			if (i != d->slot && (oldest == PD3D12_SLOTS_MAX || d->slots[i].fence < d->slots[oldest].fence))
+				oldest = i;
+	}
 	if (pick == PD3D12_SLOTS_MAX)
 	{
 		pick = oldest;
@@ -519,14 +638,15 @@ static void slot_acquire(pd3d12_t *d)
 	s->chunk = 0;
 	s->used = 0;
 	ID3D12CommandAllocator_Reset(s->allocator);
-	ID3D12GraphicsCommandList_Reset(d->list, s->allocator, NULL);
-	list_start(d);
+	d->serial++;
+	list_open(d);
 }
 
 static void barriers_flush(pd3d12_t *d)
 {
 	if (d->barrier_count != 0)
 	{
+		d->list_used = true;
 		ID3D12GraphicsCommandList_ResourceBarrier(d->list, d->barrier_count, d->barriers);
 		d->barrier_count = 0;
 	}
@@ -549,16 +669,25 @@ static void barrier(pd3d12_t *d, ID3D12Resource *resource, D3D12_RESOURCE_STATES
 	*state = to;
 }
 
+/* Closes the list being recorded. It is sent now, or after what is held. */
 static void submit(pd3d12_t *d)
 {
-	ID3D12CommandList *lists[1];
 	barriers_flush(d);
 	ID3D12GraphicsCommandList_Close(d->list);
-	lists[0] = (ID3D12CommandList *)d->list;
-	ID3D12CommandQueue_ExecuteCommandLists(d->queue, 1, lists);
-	d->submitted++;
-	ID3D12CommandQueue_Signal(d->queue, d->fence, d->submitted);
-	d->slots[d->slot].fence = d->submitted;
+	d->list = NULL;
+	/* (no room to hold this one too: the wait for what is held) */
+	hold_drain(d, d->held_count + 2 > PD3D12_HELD_MAX || d->list_free_count < 3);
+	if (d->held_count == 0)
+		list_send(d, d->list_index, &d->slots[d->slot]);
+	else
+	{
+		pd3d12_held_t *h = &d->held[(d->held_head + d->held_count) % PD3D12_HELD_MAX];
+		h->list = d->list_index;
+		h->slot = d->slot;
+		d->held_count++;
+		d->slots[d->slot].held++;
+	}
+	d->list_index = -1;
 }
 
 void pd3d12_flush(pd3d12_t *d)
@@ -878,6 +1007,7 @@ void *pd3d12_texture_write(pd3d12_t *d, pd3d12_texture_t *t, unsigned level, uns
 	src.PlacedFootprint.Footprint.Height = block ? (h + 3) & ~3u : h;
 	src.PlacedFootprint.Footprint.Depth = depth;
 	src.PlacedFootprint.Footprint.RowPitch = pitch;
+	d->list_used = true;
 	ID3D12GraphicsCommandList_CopyTextureRegion(d->list, &dst, x, y, z, &src, NULL);
 	*row_pitch = pitch;
 	if (slice_pitch != NULL)
@@ -969,6 +1099,7 @@ bool pd3d12_texture_copy(pd3d12_t *d, pd3d12_texture_t *dst, unsigned dx, unsign
 	barrier(d, src->resource, &src->state, D3D12_RESOURCE_STATE_COPY_SOURCE);
 	barrier(d, dst->resource, &dst->state, D3D12_RESOURCE_STATE_COPY_DEST);
 	barriers_flush(d);
+	d->list_used = true;
 	if (whole && (src->desc.flags & PD3D12_TEX_DEPTH))
 		ID3D12GraphicsCommandList_CopyResource(d->list, dst->resource, src->resource);
 	else
@@ -985,6 +1116,7 @@ bool pd3d12_texture_copy(pd3d12_t *d, pd3d12_texture_t *dst, unsigned dx, unsign
 		box.right = sx + (w ? w : src->desc.width);
 		box.bottom = sy + (w ? h : src->desc.height);
 		box.back = 1;
+		d->list_used = true;
 		ID3D12GraphicsCommandList_CopyTextureRegion(d->list, &to, dx, dy, 0, &from, &box);
 	}
 	/* (as they were: a target stays a target) */
@@ -1068,10 +1200,12 @@ const void *pd3d12_texture_read_lend(pd3d12_t *d, pd3d12_texture_t *t, unsigned 
 	box.right = x + w;
 	box.bottom = y + h;
 	box.back = 1;
+	d->list_used = true;
 	ID3D12GraphicsCommandList_CopyTextureRegion(d->list, &to, 0, 0, 0, &from, whole ? NULL : &box);
 	barrier(d, t->resource, &t->state, state);
 	pd3d12_flush(d);
-	/* the one wait a synchronous read cannot do without */
+	/* the one wait a synchronous read cannot do without: for what is held too */
+	hold_drain(d, true);
 	wait_fence(d, d->submitted);
 	range.Begin = 0;
 	range.End = (SIZE_T)total;
@@ -1160,6 +1294,7 @@ void pd3d12_buffer_update(pd3d12_t *d, pd3d12_buffer_t *b, size_t offset, const 
 		memcpy(memory, data, size);
 		buffer_state(d, b, D3D12_RESOURCE_STATE_COPY_DEST);
 		barriers_flush(d);
+		d->list_used = true;
 		ID3D12GraphicsCommandList_CopyBufferRegion(d->list, b->resource, offset, chunk->resource, at, size);
 	}
 	if (d->vb == b)
@@ -1467,18 +1602,19 @@ static bool pso_pair_seen(const pd3d12_t *d, const pd3d12_pipeline_key_t *key)
 	return false;
 }
 
-static ID3D12PipelineState *pso_build(pd3d12_t *d, const pd3d12_pipeline_key_t *key, pd3d12_layout_t *layout,
-		const void *vs, size_t vs_size, const void *ps, size_t ps_size, bool counted)
+/* The driver's part, which any thread may run: the device is free-threaded. */
+static HRESULT pso_make(ID3D12Device *device, const pd3d12_pipeline_key_t *key, ID3D12RootSignature *root,
+		const void *vs, size_t vs_size, const void *ps, size_t ps_size, ID3D12PipelineState **out, unsigned *us)
 {
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC pd;
 	D3D12_INPUT_ELEMENT_DESC elements[PD3D12_KEY_ATTRIBUTES];
 	D3D12_DEPTH_STENCILOP_DESC face;
-	ID3D12PipelineState *pso = NULL;
+	LARGE_INTEGER t0, t1, freq;
 	const uint8_t *s = key->state;
 	unsigned i;
 	HRESULT hr;
-	if (layout == NULL || vs == NULL || ps == NULL || key->attribute_count > PD3D12_KEY_ATTRIBUTES)
-		return NULL;
+	*out = NULL;
+	*us = 0;
 	memset(&pd, 0, sizeof(pd));
 	memset(elements, 0, sizeof(elements));
 	for (i = 0; i < key->attribute_count; i++)
@@ -1489,7 +1625,7 @@ static ID3D12PipelineState *pso_build(pd3d12_t *d, const pd3d12_pipeline_key_t *
 		elements[i].AlignedByteOffset = key->attributes[i].offset;
 		elements[i].InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
 	}
-	pd.pRootSignature = layout->root;
+	pd.pRootSignature = root;
 	pd.VS.pShaderBytecode = vs;
 	pd.VS.BytecodeLength = vs_size;
 	pd.PS.pShaderBytecode = ps;
@@ -1528,35 +1664,186 @@ static ID3D12PipelineState *pso_build(pd3d12_t *d, const pd3d12_pipeline_key_t *
 	pd.RTVFormats[0] = (DXGI_FORMAT)key->color_format;
 	pd.DSVFormat = key->depth ? (DXGI_FORMAT)PD3D12_FORMAT_D24_UNORM_S8_UINT : DXGI_FORMAT_UNKNOWN;
 	pd.SampleDesc.Count = 1;
+	QueryPerformanceCounter(&t0);
+	hr = ID3D12Device_CreateGraphicsPipelineState(device, &pd, &IID_ID3D12PipelineState, (void **)out);
+	QueryPerformanceCounter(&t1);
+	QueryPerformanceFrequency(&freq);
+	if (freq.QuadPart > 0)
+		*us = (unsigned)((t1.QuadPart - t0.QuadPart) * 1000000 / freq.QuadPart);
+	if (SUCCEEDED(hr) && *out == NULL)
+		hr = E_FAIL;
+	return hr;
+}
+
+/* Made here and now: at load, at device creation, or when no worker can take it. */
+static ID3D12PipelineState *pso_build(pd3d12_t *d, const pd3d12_pipeline_key_t *key, pd3d12_layout_t *layout,
+		const void *vs, size_t vs_size, const void *ps, size_t ps_size, bool counted)
+{
+	ID3D12PipelineState *pso = NULL;
+	unsigned us = 0;
+	bool seen;
+	HRESULT hr;
+	if (layout == NULL || vs == NULL || ps == NULL || key->attribute_count > PD3D12_KEY_ATTRIBUTES)
+		return NULL;
+	seen = counted && d->in_frame && pso_pair_seen(d, key);
+	hr = pso_make(d->device, key, layout->root, vs, vs_size, ps, ps_size, &pso, &us);
+	d->stats.pipelines++;
 	if (counted && d->in_frame)
 	{
-		/* what a first sight costs the frame, and whether its shaders were new too */
-		LARGE_INTEGER t0, t1, freq;
-		unsigned us = 0;
-		bool seen = pso_pair_seen(d, key);
-		QueryPerformanceCounter(&t0);
-		hr = ID3D12Device_CreateGraphicsPipelineState(d->device, &pd, &IID_ID3D12PipelineState, (void **)&pso);
-		QueryPerformanceCounter(&t1);
-		QueryPerformanceFrequency(&freq);
-		if (freq.QuadPart > 0)
-			us = (unsigned)((t1.QuadPart - t0.QuadPart) * 1000000 / freq.QuadPart);
+		/* what a first sight cost the frame, and whether its shaders were new too */
+		d->stats.pipelines_in_frame++;
 		d->stats.pipelines_in_frame_us += us;
 		if (seen)
 		{
 			d->stats.pipelines_in_frame_seen_pair++;
 			d->stats.pipelines_in_frame_seen_pair_us += us;
 		}
-		d->stats.pipelines_in_frame++;
 	}
-	else
-		hr = ID3D12Device_CreateGraphicsPipelineState(d->device, &pd, &IID_ID3D12PipelineState, (void **)&pso);
-	d->stats.pipelines++;
-	if (FAILED(hr) || pso == NULL)
+	if (FAILED(hr))
 	{
 		pd3d12_logf(d, PD3D12_LOG_ERROR, "D3D12: no pipeline state (%08lx)", (unsigned long)hr);
 		return NULL;
 	}
 	return pso;
+}
+
+/* ---- Pipeline states made by the workers ---- */
+
+static DWORD WINAPI job_worker(LPVOID param)
+{
+	pd3d12_t *d = (pd3d12_t *)param;
+	for (;;)
+	{
+		pd3d12_job_t *job;
+		WaitForSingleObject(d->job_sem, INFINITE);
+		if (InterlockedCompareExchange(&d->job_quit, 1, 1))
+			return 0;
+		/* (the semaphore counted one job in for this claim) */
+		job = &d->jobs[(unsigned)(InterlockedIncrement(&d->job_claim) - 1) % PD3D12_JOBS_MAX];
+		job->hr = pso_make(d->device, &job->key, job->root, job->vs, job->vs_size, job->ps, job->ps_size, &job->pso, &job->us);
+		InterlockedExchange(&job->state, JOB_DONE);
+		SetEvent(d->job_event);
+	}
+}
+
+/* What the workers finished goes to the cache. Never waits. */
+static void jobs_collect(pd3d12_t *d)
+{
+	unsigned i;
+	for (i = d->job_head; i != d->job_tail; i++)
+	{
+		pd3d12_job_t *job = &d->jobs[i % PD3D12_JOBS_MAX];
+		if (InterlockedCompareExchange(&job->state, JOB_FREE, JOB_DONE) != JOB_DONE)
+			continue;
+		ID3D12RootSignature_Release(job->root);
+		job->slot->job = 0;
+		job->slot->pso = SUCCEEDED(job->hr) ? job->pso : NULL;
+		job->slot->failed = job->slot->pso == NULL;
+		if (job->slot->failed)
+			pd3d12_logf(d, PD3D12_LOG_ERROR, "D3D12: no pipeline state (%08lx)", (unsigned long)job->hr);
+		d->stats.pipelines++;
+		d->stats.pipelines_worker++;
+		d->stats.pipelines_worker_us += job->us;
+		if (job->seen)
+			d->stats.pipelines_worker_seen_pair++;
+	}
+	while (d->job_head != d->job_tail && d->jobs[d->job_head % PD3D12_JOBS_MAX].state == JOB_FREE)
+		d->job_head++;
+}
+
+/* The wait for one state: when what it holds up can be held no longer. */
+static void job_wait(pd3d12_t *d, pd3d12_pso_t *slot)
+{
+	for (;;)
+	{
+		jobs_collect(d);
+		if (slot->job == 0)
+			return;
+		d->stats.hold_waits++;
+		WaitForSingleObject(d->job_event, INFINITE);
+	}
+}
+
+/* Hands the key to the workers. False when it has to be made here. */
+static bool job_queue(pd3d12_t *d, pd3d12_pso_t *slot, const pd3d12_pipeline_key_t *key, pd3d12_layout_t *layout,
+		const void *vs, size_t vs_size, const void *ps, size_t ps_size)
+{
+	pd3d12_job_t *job;
+	if (d->worker_count == 0 || !d->in_frame || layout == NULL || vs == NULL || ps == NULL)
+		return false;
+	if (d->job_tail - d->job_head == PD3D12_JOBS_MAX)
+	{
+		jobs_collect(d);
+		if (d->job_tail - d->job_head == PD3D12_JOBS_MAX)
+			return false;
+	}
+	job = &d->jobs[d->job_tail % PD3D12_JOBS_MAX];
+	job->key = *key;
+	job->root = layout->root;
+	ID3D12RootSignature_AddRef(job->root);
+	job->vs = vs;
+	job->vs_size = vs_size;
+	job->ps = ps;
+	job->ps_size = ps_size;
+	job->slot = slot;
+	job->seen = pso_pair_seen(d, key);
+	job->pso = NULL;
+	slot->key = *key;
+	slot->job = (d->job_tail % PD3D12_JOBS_MAX) + 1;
+	slot->failed = false;
+	d->pso_count++;
+	d->job_tail++;
+	InterlockedExchange(&job->state, JOB_QUEUED);
+	ReleaseSemaphore(d->job_sem, 1, NULL);
+	return true;
+}
+
+static void jobs_open(pd3d12_t *d)
+{
+	SYSTEM_INFO info;
+	unsigned i, count;
+	d->jobs = (pd3d12_job_t *)calloc(PD3D12_JOBS_MAX, sizeof(*d->jobs));
+	d->job_sem = CreateSemaphoreW(NULL, 0, 0x7fffffff, NULL);
+	d->job_event = CreateEventW(NULL, FALSE, FALSE, NULL);
+	if (d->jobs == NULL || d->job_sem == NULL || d->job_event == NULL)
+		return;
+	GetSystemInfo(&info);
+	count = info.dwNumberOfProcessors > 1 ? (unsigned)info.dwNumberOfProcessors - 1 : 1;
+	if (count > PD3D12_WORKERS_MAX)
+		count = PD3D12_WORKERS_MAX;
+	for (i = 0; i < count; i++)
+	{
+		d->workers[d->worker_count] = CreateThread(NULL, 0, job_worker, d, 0, NULL);
+		if (d->workers[d->worker_count] != NULL)
+			d->worker_count++;
+	}
+}
+
+/* The device goes: what is queued is made first, then the workers leave. */
+static void jobs_close(pd3d12_t *d)
+{
+	unsigned i;
+	if (d->worker_count != 0)
+	{
+		while (d->job_head != d->job_tail)
+		{
+			jobs_collect(d);
+			if (d->job_head != d->job_tail)
+				WaitForSingleObject(d->job_event, INFINITE);
+		}
+		InterlockedExchange(&d->job_quit, 1);
+		ReleaseSemaphore(d->job_sem, (LONG)d->worker_count, NULL);
+		WaitForMultipleObjects(d->worker_count, d->workers, TRUE, INFINITE);
+		for (i = 0; i < d->worker_count; i++)
+			CloseHandle(d->workers[i]);
+		d->worker_count = 0;
+	}
+	if (d->job_sem != NULL)
+		CloseHandle(d->job_sem);
+	if (d->job_event != NULL)
+		CloseHandle(d->job_event);
+	free(d->jobs);
+	d->jobs = NULL;
 }
 
 /* The key's place in the cache, or the free place it would go to. */
@@ -1567,7 +1854,8 @@ static pd3d12_pso_t *pso_slot(pd3d12_t *d, const pd3d12_pipeline_key_t *key)
 	unsigned i;
 	for (i = 0; i < sizeof(*key); i++)
 		hash = (hash ^ bytes[i]) * 16777619u;
-	for (i = hash & (PD3D12_PSO_SLOTS - 1); d->psos[i].pso != NULL; i = (i + 1) & (PD3D12_PSO_SLOTS - 1))
+	for (i = hash & (PD3D12_PSO_SLOTS - 1); d->psos[i].pso != NULL || d->psos[i].job != 0 || d->psos[i].failed;
+			i = (i + 1) & (PD3D12_PSO_SLOTS - 1))
 		if (!memcmp(&d->psos[i].key, key, sizeof(*key)))
 			break;
 	return &d->psos[i];
@@ -1580,9 +1868,9 @@ bool pd3d12_pipeline_preload(pd3d12_t *d, const pd3d12_pipeline_key_t *key, pd3d
 	if (key->vs_id == 0 || key->ps_id == 0 || key->layout_id == 0)
 		return false;
 	slot = pso_slot(d, key);
-	if (slot->pso != NULL)
+	if (slot->pso != NULL || slot->job != 0)
 		return true;
-	if (d->pso_count >= PD3D12_PSO_MAX)
+	if (slot->failed || d->pso_count >= PD3D12_PSO_MAX)
 		return false;
 	slot->pso = pso_build(d, key, layout, vs, vs_size, ps, ps_size, false);
 	if (slot->pso == NULL)
@@ -1592,9 +1880,10 @@ bool pd3d12_pipeline_preload(pd3d12_t *d, const pd3d12_pipeline_key_t *key, pd3d
 	return true;
 }
 
-unsigned pd3d12_pipeline_keys(const pd3d12_t *d, pd3d12_pipeline_key_t *keys, unsigned max)
+unsigned pd3d12_pipeline_keys(pd3d12_t *d, pd3d12_pipeline_key_t *keys, unsigned max)
 {
 	unsigned i, count = 0;
+	jobs_collect(d);
 	for (i = 0; i < PD3D12_PSO_SLOTS; i++)
 		if (d->psos[i].pso != NULL)
 		{
@@ -1634,6 +1923,20 @@ pd3d12_pipeline_t *pd3d12_pipeline_create(pd3d12_t *d, const pd3d12_pipeline_des
 			if (slot->pso != NULL)
 			{
 				p->pso[variant] = slot->pso;
+				p->cached[variant] = true;
+				continue;
+			}
+			if (slot->failed)
+			{
+				dead_free(d, &p->dead);
+				return NULL;
+			}
+			/* a key met inside a frame: a worker makes its state, and the draws
+			 * that need it are held until it is there */
+			if (slot->job != 0 || (d->pso_count < PD3D12_PSO_MAX
+					&& job_queue(d, slot, &key, desc->layout, desc->vs, desc->vs_size, desc->ps, desc->ps_size)))
+			{
+				p->wait[variant] = slot;
 				p->cached[variant] = true;
 				continue;
 			}
@@ -1718,8 +2021,10 @@ void pd3d12_clear(pd3d12_t *d, unsigned clear, const float *rgba, float z, unsig
 		return;
 	c = target_color(d);
 	zt = target_depth(d);
+	d->list_used = true;
 	if (clear & PD3D12_CLEAR_COLOR)
 		ID3D12GraphicsCommandList_ClearRenderTargetView(d->list, heap_cpu(&d->rtv, c->rtv), rgba, 0, NULL);
+	d->list_used = true;
 	if (zt != NULL && (clear & (PD3D12_CLEAR_DEPTH | PD3D12_CLEAR_STENCIL)))
 		ID3D12GraphicsCommandList_ClearDepthStencilView(d->list, heap_cpu(&d->dsv, zt->dsv),
 				(D3D12_CLEAR_FLAGS)(((clear & PD3D12_CLEAR_DEPTH) ? D3D12_CLEAR_FLAG_DEPTH : 0)
@@ -1849,23 +2154,48 @@ void pd3d12_set_stencil_ref(pd3d12_t *d, unsigned ref)
 }
 
 /* What changed since the last draw, to the list. */
-static bool apply(pd3d12_t *d, bool indexed)
+#define APPLY_NONE  0
+#define APPLY_READY 1
+#define APPLY_HELD  2 /* d->pending has the draw, but for its counts */
+
+static int apply(pd3d12_t *d, bool indexed)
 {
 	pd3d12_pipeline_t *p = d->pipeline;
 	const pd3d12_layout_t *l;
 	const pd3d12_texture_t *color, *depth;
 	ID3D12PipelineState *pso;
+	pd3d12_pso_t *held = NULL;
 	unsigned i, mask;
 	if (p == NULL)
-		return false;
+		return APPLY_NONE;
 	if ((d->dirty & DIRTY_TARGET) && !target_apply(d))
-		return false;
+		return APPLY_NONE;
 	l = p->layout;
 	color = target_color(d);
 	depth = target_depth(d);
 	pso = p->pso[depth != NULL ? 1 : 0];
 	if (pso == NULL)
-		return false;
+	{
+		pd3d12_pso_t *wait = p->wait[depth != NULL ? 1 : 0];
+		if (wait == NULL)
+			return false;
+		if (wait->job != 0)
+			jobs_collect(d);
+		if (wait->job != 0 && (d->held_count + 4 > PD3D12_HELD_MAX || d->list_free_count < 4))
+		{
+			/* no room to hold more: the wait, for what is held and for this */
+			hold_drain(d, true);
+			job_wait(d, wait);
+		}
+		if (wait->job == 0)
+		{
+			pso = p->pso[depth != NULL ? 1 : 0] = wait->pso;
+			if (pso == NULL)
+				return false;
+		}
+		else
+			held = wait;
+	}
 	/* a texture that was drawn into or written since it was bound */
 	for (i = 0; i < l->count; i++)
 	{
@@ -1917,9 +2247,50 @@ static bool apply(pd3d12_t *d, bool indexed)
 		}
 		view.Format = DXGI_FORMAT_R16_UINT;
 		ID3D12GraphicsCommandList_IASetIndexBuffer(d->list, &view);
+		d->ib_address = view.BufferLocation;
+		d->ib_size = view.SizeInBytes;
 		d->dirty &= ~DIRTY_IB;
 	}
 	barriers_flush(d);
+	if (held != NULL)
+	{
+		/* The list has the resource states the draw needs; the draw itself is
+		 * kept as it stands, for a list of its own once its state is made. */
+		pd3d12_held_draw_t *h = &d->pending;
+		h->state = held;
+		h->root = l->root;
+		h->topology = p->topology;
+		h->rtv = heap_cpu(&d->rtv, color->rtv);
+		h->has_dsv = depth != NULL;
+		if (depth != NULL)
+			h->dsv = heap_cpu(&d->dsv, depth->dsv);
+		h->vb.BufferLocation = d->vb_address;
+		h->vb.SizeInBytes = (UINT)d->vb_size;
+		h->vb.StrideInBytes = p->stride;
+		h->ib.BufferLocation = d->ib_address;
+		h->ib.SizeInBytes = (UINT)d->ib_size;
+		h->ib.Format = DXGI_FORMAT_R16_UINT;
+		h->indexed = indexed;
+		h->param_count = l->count;
+		for (i = 0; i < l->count; i++)
+		{
+			h->kinds[i] = (uint8_t)l->kind[i];
+			if (l->kind[i] == PD3D12_BIND_CONSTANTS)
+				h->params[i] = d->params[i].address;
+			else if (l->kind[i] == PD3D12_BIND_TEXTURE_ARRAY)
+				h->params[i] = heap_gpu(&d->srv, (d->params[i].texture != NULL && d->params[i].texture->srv_array >= 0)
+						? d->params[i].texture->srv_array : 1).ptr;
+			else if (l->kind[i] == PD3D12_BIND_TEXTURE)
+				h->params[i] = heap_gpu(&d->srv, d->params[i].texture != NULL ? d->params[i].texture->srv : 0).ptr;
+			else
+				h->params[i] = heap_gpu(&d->samp, d->params[i].sampler < d->sampler_count ? (int)d->params[i].sampler : 0).ptr;
+		}
+		h->viewport = d->viewport;
+		h->scissor = d->scissor;
+		memcpy(h->blend_factor, d->blend_factor, sizeof(h->blend_factor));
+		h->stencil_ref = d->stencil_ref;
+		return APPLY_HELD;
+	}
 	if (d->bound_pso != pso)
 	{
 		ID3D12GraphicsCommandList_SetPipelineState(d->list, pso);
@@ -1967,19 +2338,146 @@ static bool apply(pd3d12_t *d, bool indexed)
 	if (d->dirty & DIRTY_STENCIL)
 		ID3D12GraphicsCommandList_OMSetStencilRef(d->list, d->stencil_ref);
 	d->dirty &= DIRTY_IB;
+	return APPLY_READY;
+}
+
+/* A held draw in a list of its own, sent at once: its turn has come. */
+static void hold_replay(pd3d12_t *d, const pd3d12_held_draw_t *h)
+{
+	ID3D12DescriptorHeap *heaps[2];
+	ID3D12GraphicsCommandList *list;
+	int index = list_take(d);
+	unsigned i;
+	list = d->lists[index];
+	/* (its allocator starts over when the queue has run all it recorded) */
+	if (ID3D12Fence_GetCompletedValue(d->fence) >= d->replay_fence)
+		ID3D12CommandAllocator_Reset(d->replay_allocator);
+	ID3D12GraphicsCommandList_Reset(list, d->replay_allocator, h->state->pso);
+	heaps[0] = d->srv.heap;
+	heaps[1] = d->samp.heap;
+	ID3D12GraphicsCommandList_SetDescriptorHeaps(list, 2, heaps);
+	ID3D12GraphicsCommandList_OMSetRenderTargets(list, 1, &h->rtv, FALSE, h->has_dsv ? &h->dsv : NULL);
+	ID3D12GraphicsCommandList_IASetVertexBuffers(list, 0, 1, &h->vb);
+	if (h->indexed)
+		ID3D12GraphicsCommandList_IASetIndexBuffer(list, &h->ib);
+	ID3D12GraphicsCommandList_SetGraphicsRootSignature(list, h->root);
+	ID3D12GraphicsCommandList_IASetPrimitiveTopology(list, (D3D12_PRIMITIVE_TOPOLOGY)h->topology);
+	for (i = 0; i < h->param_count; i++)
+	{
+		if (h->kinds[i] == PD3D12_BIND_CONSTANTS)
+		{
+			if (h->params[i] != 0)
+				ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(list, i, h->params[i]);
+		}
+		else
+		{
+			D3D12_GPU_DESCRIPTOR_HANDLE handle;
+			handle.ptr = h->params[i];
+			ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(list, i, handle);
+		}
+	}
+	ID3D12GraphicsCommandList_RSSetViewports(list, 1, &h->viewport);
+	ID3D12GraphicsCommandList_RSSetScissorRects(list, 1, &h->scissor);
+	ID3D12GraphicsCommandList_OMSetBlendFactor(list, h->blend_factor);
+	ID3D12GraphicsCommandList_OMSetStencilRef(list, h->stencil_ref);
+	if (h->indexed)
+		ID3D12GraphicsCommandList_DrawIndexedInstanced(list, h->count, 1, h->first, h->base_vertex, 0);
+	else
+		ID3D12GraphicsCommandList_DrawInstanced(list, h->count, 1, h->first, 0);
+	ID3D12GraphicsCommandList_Close(list);
+	list_send(d, index, NULL);
+	d->replay_fence = d->submitted;
+}
+
+/* Sends what is held, in order, as far as the pipeline states are made.
+ * block: waits for them. True when nothing is held any more. */
+static bool hold_drain(pd3d12_t *d, bool block)
+{
+	if (d->held_count != 0)
+		jobs_collect(d);
+	while (d->held_count != 0)
+	{
+		pd3d12_held_t *h = &d->held[d->held_head];
+		if (h->list >= 0)
+		{
+			d->slots[h->slot].held--;
+			list_send(d, h->list, &d->slots[h->slot]);
+		}
+		else
+		{
+			if (h->draw.state->job != 0)
+			{
+				if (!block)
+					return false;
+				job_wait(d, h->draw.state);
+			}
+			/* (a state that could not be made: its draws are not drawn) */
+			if (h->draw.state->pso != NULL)
+				hold_replay(d, &h->draw);
+		}
+		d->held_head = (d->held_head + 1) % PD3D12_HELD_MAX;
+		d->held_count--;
+	}
 	return true;
+}
+
+/* d->pending waits for its pipeline state: the list ends before it and
+ * another begins after it, so that nothing is drawn out of turn and the
+ * thread goes on. */
+static void hold_draw(pd3d12_t *d)
+{
+	pd3d12_held_t *h;
+	/* (a list with nothing in it yet stays the one recorded: it is sent
+	 * after what is held anyway) */
+	bool split = d->list_used;
+	if (split)
+		submit(d);
+	h = &d->held[(d->held_head + d->held_count) % PD3D12_HELD_MAX];
+	h->list = -1;
+	h->draw = d->pending;
+	d->held_count++;
+	d->stats.draws_held++;
+	if (split)
+		list_open(d);
 }
 
 void pd3d12_draw(pd3d12_t *d, unsigned count, unsigned first)
 {
-	if (apply(d, false))
+	int how = apply(d, false);
+	if (how == APPLY_READY)
+	{
+		d->list_used = true;
 		ID3D12GraphicsCommandList_DrawInstanced(d->list, count, 1, first, 0);
+	}
+	else if (how == APPLY_HELD)
+	{
+		d->pending.count = count;
+		d->pending.first = first;
+		d->pending.base_vertex = 0;
+		hold_draw(d);
+	}
 }
 
 void pd3d12_draw_indexed(pd3d12_t *d, unsigned count, unsigned first, int base_vertex)
 {
-	if (apply(d, true))
+	int how = apply(d, true);
+	if (how == APPLY_READY)
+	{
+		d->list_used = true;
 		ID3D12GraphicsCommandList_DrawIndexedInstanced(d->list, count, 1, first, base_vertex, 0);
+	}
+	else if (how == APPLY_HELD)
+	{
+		d->pending.count = count;
+		d->pending.first = first;
+		d->pending.base_vertex = base_vertex;
+		hold_draw(d);
+	}
+}
+
+bool pd3d12_held(const pd3d12_t *d)
+{
+	return d->held_count != 0;
 }
 
 /* ---- The frame ---- */
@@ -2074,6 +2572,7 @@ void pd3d12_frame_begin(pd3d12_t *d)
 	/* (an index the mask did not announce) */
 	if (d->backbuffers[index] == NULL && d->bb_width != 0)
 		d->backbuffers[index] = backbuffer_new(d);
+	hold_drain(d, false);
 	d->in_frame = true;
 }
 
@@ -2085,6 +2584,15 @@ bool pd3d12_frame_end(pd3d12_t *d)
 		retired_age(d, false);
 	if (bb == NULL)
 	{
+		pd3d12_flush(d);
+		return false;
+	}
+	if (!hold_drain(d, false))
+	{
+		/* A draw of this frame waits for its pipeline state. The frame is not
+		 * handed over: the frontend shows the last one again, and the lists
+		 * are sent when the state is there. */
+		d->stats.frames_held++;
 		pd3d12_flush(d);
 		return false;
 	}
@@ -2267,12 +2775,34 @@ pd3d12_t *pd3d12_create(const struct retro_hw_render_interface_d3d12 *iface, pd3
 		}
 		d->slot_count++;
 	}
-	if (FAILED(ID3D12Device_CreateCommandList(d->device, 0, D3D12_COMMAND_LIST_TYPE_DIRECT, d->slots[0].allocator, NULL,
-			&IID_ID3D12GraphicsCommandList, (void **)&d->list)))
+	/* Every list there will be: a new one starts recording, so all but the
+	 * first are closed at once. */
+	d->held = (pd3d12_held_t *)calloc(PD3D12_HELD_MAX, sizeof(*d->held));
+	if (d->held == NULL || FAILED(ID3D12Device_CreateCommandAllocator(d->device, D3D12_COMMAND_LIST_TYPE_DIRECT,
+			&IID_ID3D12CommandAllocator, (void **)&d->replay_allocator)))
 	{
 		pd3d12_destroy(d);
 		return NULL;
 	}
+	for (i = 0; i < PD3D12_LISTS_MAX; i++)
+	{
+		if (FAILED(ID3D12Device_CreateCommandList(d->device, 0, D3D12_COMMAND_LIST_TYPE_DIRECT,
+				i == 0 ? d->slots[0].allocator : d->replay_allocator, NULL,
+				&IID_ID3D12GraphicsCommandList, (void **)&d->lists[i])))
+		{
+			pd3d12_destroy(d);
+			return NULL;
+		}
+		d->list_count++;
+		if (i != 0)
+		{
+			ID3D12GraphicsCommandList_Close(d->lists[i]);
+			d->list_free[d->list_free_count++] = (int)i;
+		}
+	}
+	d->list = d->lists[0];
+	d->list_index = 0;
+	jobs_open(d);
 	/* descriptor 0: the texture of a parameter nothing is bound to */
 	heap_take(&d->srv);
 	memset(&view, 0, sizeof(view));
@@ -2306,11 +2836,18 @@ void pd3d12_destroy(pd3d12_t *d)
 	if (d->list != NULL && d->fence != NULL)
 	{
 		/* what was recorded and never sent still holds its resources */
-		submit(d);
+		if (d->list != NULL)
+			submit(d);
+		hold_drain(d, true);
 		wait_fence(d, d->submitted);
 	}
+	jobs_close(d);
 	pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: %u frames, %u pipeline states made, %u of them inside a frame, %u waits",
 			d->stats.frames, d->stats.pipelines, d->stats.pipelines_in_frame, d->stats.fence_waits);
+	if (d->stats.pipelines_worker)
+		pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: %u states made by the workers in %u.%03u ms, %u of them for shaders seen before; %u draws and %u frames held, %u waits for a state",
+				d->stats.pipelines_worker, d->stats.pipelines_worker_us / 1000, d->stats.pipelines_worker_us % 1000,
+				d->stats.pipelines_worker_seen_pair, d->stats.draws_held, d->stats.frames_held, d->stats.hold_waits);
 	if (d->stats.pipelines_in_frame)
 		pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: the states made inside a frame took %u.%03u ms; %u of them had shaders seen before and took %u.%03u ms",
 				d->stats.pipelines_in_frame_us / 1000, d->stats.pipelines_in_frame_us % 1000, d->stats.pipelines_in_frame_seen_pair,
@@ -2325,8 +2862,11 @@ void pd3d12_destroy(pd3d12_t *d)
 		if (d->recycle[i] != NULL)
 			dead_add(d, &d->recycle[i]->dead, DEAD_TEXTURE);
 	dead_reap(d, ~(UINT64)0);
-	if (d->list != NULL)
-		ID3D12GraphicsCommandList_Release(d->list);
+	for (i = 0; i < d->list_count; i++)
+		ID3D12GraphicsCommandList_Release(d->lists[i]);
+	if (d->replay_allocator != NULL)
+		ID3D12CommandAllocator_Release(d->replay_allocator);
+	free(d->held);
 	for (i = 0; i < PD3D12_SLOTS_MAX; i++)
 		slot_close(&d->slots[i]);
 	readback_unmap(d);

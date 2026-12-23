@@ -49,6 +49,7 @@ enum {
 	FB_USAGE_RENDER_DEPTH = 256,
 	FB_USAGE_COLOR_MIXED_DEPTH = 512,
 	FB_USAGE_INVALIDATE_DEPTH = 1024,  // used to clear depth buffers.
+	FB_USAGE_FIRST_FRAME_WAITS = 2048,  // its first frame is saved once no draw is held back.
 };
 
 enum {

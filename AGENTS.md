@@ -108,7 +108,9 @@ for it:
 7. **Renderers: nothing compiled, allocated or copied twice on the draw path.** A pipeline state,
    shader or program whose need can be known earlier is made earlier: at device creation (the
    motion vector passes, thin3d's presets) or at load from the keys kept per game (the Vulkan and
-   Direct3D 12 pipeline caches). Vertices, indices and texels are decoded or generated into the
+   Direct3D 12 pipeline caches). A Direct3D 12 key met for the first time goes to the device
+   core's workers; its draws are held in order and the frame is shown when they are drawn, so the
+   draw path neither makes the state nor waits for it. Vertices, indices and texels are decoded or generated into the
    memory they are drawn from, not into a buffer and copied; storage is sized at start or load and
    reused, with none allocated during play. Direct3D 12 takes its shaders from the DXIL bank only
    (no HLSL, no compiler at run time), and its device core is C89. After touching a renderer run

@@ -285,6 +285,8 @@ bool pd3d12_motion_draw(pd3d12_t *d, pd3d12_motion_t *m, pd3d12_texture_t *sourc
 	depth.width = (unsigned)frame->width;
 	depth.height = (unsigned)frame->height;
 	pd3d12_bound_restore(d, &bound);
-	tu_submit(&vectors, &depth, frame);
+	/* (not for a frame whose draws wait for a pipeline state: it is not shown) */
+	if (!pd3d12_held(d))
+		tu_submit(&vectors, &depth, frame);
 	return true;
 }

@@ -824,6 +824,10 @@ public:
 	// channels is a bitwise combination of Aspect::COLOR, DEPTH and STENCIL.
 	virtual void InvalidateFramebuffer(FBInvalidationStage stage, Aspect aspects) {}
 
+	// Whether draws are held back for a pipeline state that is still being made.
+	// A blocking readback would wait for it: one that can be put off should be.
+	virtual bool DrawsHeld() const { return false; }
+
 	// Dynamic state
 	virtual void SetScissorRect(int left, int top, int width, int height) = 0;
 	virtual void SetViewport(const Viewport &viewport) = 0;

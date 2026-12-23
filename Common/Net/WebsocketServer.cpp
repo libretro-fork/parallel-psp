@@ -9,7 +9,7 @@
 #include "Common/Net/Sinks.h"
 #include "Common/Net/WebsocketServer.h"
 
-#include "Common/Crypto/sha1.h"
+#include <lrc_hash.h>
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
 
@@ -109,7 +109,7 @@ WebSocketServer *WebSocketServer::CreateAsUpgrade(const http::ServerRequest &req
 
 	key += WEBSOCKET_GUID;
 	unsigned char accept[20];
-	sha1((unsigned char *)key.c_str(), (int)key.size(), accept);
+	SHA1Digest((const uint8_t *)key.c_str(), key.size(), accept);
 
 	std::string acceptKey = Base64Encode(accept, 20);
 	std::string otherHeaders = StringFromFormat("Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n%s", acceptKey.c_str(), obtainedProtocolHeader.c_str());

@@ -72,12 +72,6 @@ add_library(Common STATIC
 	Serialize/SerializeList.h
 	Serialize/SerializeMap.h
 	Serialize/SerializeSet.h
-	Crypto/md5.cpp
-	Crypto/md5.h
-	Crypto/sha1.cpp
-	Crypto/sha1.h
-	Crypto/sha256.cpp
-	Crypto/sha256.h
 	Data/Collections/ConstMap.h
 	Data/Collections/FixedSizeQueue.h
 	Data/Collections/Hashmaps.h

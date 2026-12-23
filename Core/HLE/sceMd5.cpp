@@ -15,8 +15,8 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
-#include "Common/Crypto/md5.h"
-#include "Common/Crypto/sha1.h"
+#include <lrc_hash.h>
+
 #include "Common/Data/Random/Rng.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/FunctionWrappers.h"
@@ -63,21 +63,26 @@ struct PSPMd5Context {
 	u8 buf[64];
 };
 
-static void Md5ContextRead(const PSPPointer<PSPMd5Context> &ctx, md5_context *out) {
-	for (int i = 0; i < 4; i++) {
-		out->state[i] = ctx->h[i];
-	}
-	u64 total = ctx->ullTotalLen;
-	out->total[0] = (u32)total;
-	out->total[1] = (u32)(total >> 32);
+// libretro-common's MD5 (utils/md5.c) working on a context held in the game's memory: its
+// state is the four words, its count the total in bytes split at bit 29, and its buffer the
+// bytes of a block not yet hashed.
+static void Md5ContextRead(const PSPPointer<PSPMd5Context> &ctx, MD5_CTX *out) {
+	const u64 total = ctx->ullTotalLen;
+	out->a = ctx->h[0];
+	out->b = ctx->h[1];
+	out->c = ctx->h[2];
+	out->d = ctx->h[3];
+	out->lo = (u32)(total & 0x1FFFFFFF);
+	out->hi = (u32)(total >> 29);
 	memcpy(out->buffer, ctx->buf, sizeof(out->buffer));
 }
 
-static void Md5ContextWrite(PSPPointer<PSPMd5Context> &ctx, const md5_context *in) {
-	for (int i = 0; i < 4; i++) {
-		ctx->h[i] = (u32)in->state[i];
-	}
-	u64 total = (u64)(u32)in->total[0] | ((u64)(u32)in->total[1] << 32);
+static void Md5ContextWrite(PSPPointer<PSPMd5Context> &ctx, const MD5_CTX *in) {
+	const u64 total = (u64)in->lo | ((u64)in->hi << 29);
+	ctx->h[0] = in->a;
+	ctx->h[1] = in->b;
+	ctx->h[2] = in->c;
+	ctx->h[3] = in->d;
 	ctx->ullTotalLen = total;
 	ctx->usRemains = (u16)(total & 0x3F);
 	ctx->usComputed = 0;
@@ -108,11 +113,12 @@ static int Md5BlockInit(u32 ctxAddr) {
 	auto ctx = PSPPointer<PSPMd5Context>::Create(ctxAddr);
 	if (!ctx.IsValid())
 		return hleLogError(Log::HLE, -1, "bad context address");
-	md5_context fresh;
-	ppsspp_md5_starts(&fresh);
-	for (int i = 0; i < 4; i++) {
-		ctx->h[i] = (u32)fresh.state[i];
-	}
+	MD5_CTX fresh;
+	MD5_Init(&fresh);
+	ctx->h[0] = fresh.a;
+	ctx->h[1] = fresh.b;
+	ctx->h[2] = fresh.c;
+	ctx->h[3] = fresh.d;
 	ctx->usRemains = 0;
 	ctx->usComputed = 0;
 	ctx->ullTotalLen = 0;
@@ -120,15 +126,22 @@ static int Md5BlockInit(u32 ctxAddr) {
 	return hleLogDebug(Log::HLE, 0);
 }
 
+static void Md5Digest(const u8 *data, u32 len, u8 *digest) {
+	MD5_CTX work;
+	MD5_Init(&work);
+	MD5_Update(&work, data, len);
+	MD5_Final(digest, &work);
+}
+
 static int Md5BlockUpdate(u32 ctxAddr, u32 dataPtr, u32 len) {
 	auto ctx = PSPPointer<PSPMd5Context>::Create(ctxAddr);
 	if (!ctx.IsValid() || !Memory::IsValidRange(dataPtr, len))
 		return hleLogError(Log::HLE, -1, "bad address");
-	md5_context work;
+	MD5_CTX work;
 	Md5ContextRead(ctx, &work);
 	u64 totalBefore = ctx->ullTotalLen;
 	const u8 *data = Memory::GetPointerWriteUnchecked(dataPtr);
-	ppsspp_md5_update(&work, (unsigned char *)data, (int)len);
+	MD5_Update(&work, data, len);
 	Md5ContextWrite(ctx, &work);
 	Md5ContextFillBuf(ctx, totalBefore, data, len);
 	return hleLogDebug(Log::HLE, 0);
@@ -138,9 +151,22 @@ static int Md5BlockResult(u32 ctxAddr, u32 digestAddr) {
 	auto ctx = PSPPointer<PSPMd5Context>::Create(ctxAddr);
 	if (!ctx.IsValid() || !Memory::IsValidRange(digestAddr, 16))
 		return hleLogError(Log::HLE, -1, "bad address");
-	md5_context work;
+	// The padding and the length go through as data, so the context ends as the PSP leaves
+	// it: counting them, with the digest as its state.
+	static const u8 padding[64] = { 0x80 };
+	MD5_CTX work;
 	Md5ContextRead(ctx, &work);
-	ppsspp_md5_finish(&work, Memory::GetPointerWriteUnchecked(digestAddr));
+	const u64 total = ctx->ullTotalLen;
+	const u32 last = (u32)(total & 0x3F);
+	u8 bits[8];
+	for (int i = 0; i < 8; i++)
+		bits[i] = (u8)((total << 3) >> (8 * i));
+	MD5_Update(&work, padding, last < 56 ? 56 - last : 120 - last);
+	MD5_Update(&work, bits, 8);
+	u8 *digest = Memory::GetPointerWriteUnchecked(digestAddr);
+	const u32 state[4] = { work.a, work.b, work.c, work.d };
+	for (int i = 0; i < 16; i++)
+		digest[i] = (u8)(state[i >> 2] >> (8 * (i & 3)));
 	Md5ContextWrite(ctx, &work);
 	return hleLogDebug(Log::HLE, 0);
 }
@@ -152,7 +178,7 @@ static int sceMd5Digest(u32 dataAddr, u32 len, u32 digestAddr) {
 	if (!Memory::IsValidAddress(dataAddr) || !Memory::IsValidAddress(digestAddr))
 		return -1;
 
-	ppsspp_md5(Memory::GetPointerWriteUnchecked(dataAddr), (int)len, Memory::GetPointerWriteUnchecked(digestAddr));
+	Md5Digest(Memory::GetPointerWriteUnchecked(dataAddr), len, Memory::GetPointerWriteUnchecked(digestAddr));
 	return 0;
 }
 
@@ -174,7 +200,7 @@ int sceKernelUtilsMd5Digest(u32 dataAddr, int len, u32 digestAddr) {
 	if (!Memory::IsValidAddress(dataAddr) || !Memory::IsValidAddress(digestAddr))
 		return -1;
 
-	ppsspp_md5(Memory::GetPointerWriteUnchecked(dataAddr), (int)len, Memory::GetPointerWriteUnchecked(digestAddr));
+	Md5Digest(Memory::GetPointerWriteUnchecked(dataAddr), len, Memory::GetPointerWriteUnchecked(digestAddr));
 	return 0;
 }
 
@@ -202,25 +228,41 @@ struct PSPSha1Context {
 	u8 buf[64];
 };
 
-static void Sha1ContextRead(const PSPPointer<PSPSha1Context> &ctx, sha1_context *out) {
-	for (int i = 0; i < 5; i++) {
-		out->state[i] = ctx->h[i];
-	}
-	u64 total = ctx->ullTotalLen;
-	out->total[0] = (u32)total;
-	out->total[1] = (u32)(total >> 32);
-	memcpy(out->buffer, ctx->buf, sizeof(out->buffer));
-}
+// The words of a starting SHA-1.
+static const u32 sha1Start[5] = { 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0 };
 
-static void Sha1ContextWrite(PSPPointer<PSPSha1Context> &ctx, const sha1_context *in) {
-	for (int i = 0; i < 5; i++) {
-		ctx->h[i] = (u32)in->state[i];
-	}
-	u64 total = (u64)(u32)in->total[0] | ((u64)(u32)in->total[1] << 32);
-	ctx->ullTotalLen = total;
-	ctx->usRemains = (u16)(total & 0x3F);
+// Feeds data through libretro-common's SHA-1 (lrc_hash.h) on the context in the game's memory.
+// Only the state comes back from it: buf is filled here as the PSP fills it, bytes joining a
+// started block and the tail left over, with whole blocks hashed where they lie.
+static void Sha1ContextUpdate(PSPPointer<PSPSha1Context> &ctx, const u8 *data, u32 len) {
+	const u64 total = ctx->ullTotalLen;
+	const u32 left = (u32)(total & 0x3F);
+	struct sha1_state work;
+	for (int i = 0; i < 5; i++)
+		work.digest[i] = ctx->h[i];
+	work.length_low = (u32)(total << 3);
+	work.length_high = (u32)(total >> 29);
+	memcpy(work.block, ctx->buf, sizeof(work.block));
+	work.block_index = (int)left;
+	work.computed = 0;
+	work.corrupted = 0;
+	sha1_stream_update(&work, data, len);
+	for (int i = 0; i < 5; i++)
+		ctx->h[i] = work.digest[i];
+	ctx->ullTotalLen = total + len;
+	ctx->usRemains = (u16)((total + len) & 0x3F);
 	ctx->usComputed = 0;
-	memcpy(ctx->buf, in->buffer, sizeof(ctx->buf));
+
+	u32 at = left;
+	if (left && len >= 64 - left) {
+		memcpy(ctx->buf + left, data, 64 - left);
+		data += 64 - left;
+		len -= 64 - left;
+		at = 0;
+	}
+	const u32 tail = len & 0x3F;
+	if (tail)
+		memcpy(ctx->buf + at, data + (len - tail), tail);
 	ctx.NotifyWrite("Sha1Context");
 }
 
@@ -228,10 +270,8 @@ static int Sha1BlockInit(u32 ctxAddr) {
 	auto ctx = PSPPointer<PSPSha1Context>::Create(ctxAddr);
 	if (!ctx.IsValid())
 		return hleLogError(Log::HLE, -1, "bad context address");
-	sha1_context fresh;
-	sha1_starts(&fresh);
 	for (int i = 0; i < 5; i++) {
-		ctx->h[i] = (u32)fresh.state[i];
+		ctx->h[i] = sha1Start[i];
 	}
 	ctx->usRemains = 0;
 	ctx->usComputed = 0;
@@ -247,7 +287,7 @@ int sceKernelUtilsSha1Digest(u32 dataAddr, int len, u32 digestAddr) {
 	if (!Memory::IsValidAddress(dataAddr) || !Memory::IsValidAddress(digestAddr))
 		return -1;
 
-	sha1(Memory::GetPointerWriteUnchecked(dataAddr), (int)len, Memory::GetPointerWriteUnchecked(digestAddr));
+	SHA1Digest(Memory::GetPointerWriteUnchecked(dataAddr), (u32)len, Memory::GetPointerWriteUnchecked(digestAddr));
 	return 0;
 }
 
@@ -259,10 +299,7 @@ int sceKernelUtilsSha1BlockUpdate(u32 ctxAddr, u32 dataAddr, int len) {
 	auto ctx = PSPPointer<PSPSha1Context>::Create(ctxAddr);
 	if (!ctx.IsValid() || !Memory::IsValidRange(dataAddr, len))
 		return hleLogError(Log::HLE, -1, "bad address");
-	sha1_context work;
-	Sha1ContextRead(ctx, &work);
-	sha1_update(&work, Memory::GetPointerWriteUnchecked(dataAddr), (int)len);
-	Sha1ContextWrite(ctx, &work);
+	Sha1ContextUpdate(ctx, Memory::GetPointerWriteUnchecked(dataAddr), (u32)len);
 	return hleLogDebug(Log::HLE, 0);
 }
 
@@ -270,10 +307,18 @@ int sceKernelUtilsSha1BlockResult(u32 ctxAddr, u32 digestAddr) {
 	auto ctx = PSPPointer<PSPSha1Context>::Create(ctxAddr);
 	if (!ctx.IsValid() || !Memory::IsValidRange(digestAddr, 20))
 		return hleLogError(Log::HLE, -1, "bad address");
-	sha1_context work;
-	Sha1ContextRead(ctx, &work);
-	sha1_finish(&work, Memory::GetPointerWriteUnchecked(digestAddr));
-	Sha1ContextWrite(ctx, &work);
+	// As with MD5: the padding and the length go through as data.
+	static const u8 padding[64] = { 0x80 };
+	const u64 total = ctx->ullTotalLen;
+	const u32 last = (u32)(total & 0x3F);
+	u8 bits[8];
+	for (int i = 0; i < 8; i++)
+		bits[i] = (u8)((total << 3) >> (8 * (7 - i)));
+	Sha1ContextUpdate(ctx, padding, last < 56 ? 56 - last : 120 - last);
+	Sha1ContextUpdate(ctx, bits, 8);
+	u8 *digest = Memory::GetPointerWriteUnchecked(digestAddr);
+	for (int i = 0; i < 20; i++)
+		digest[i] = (u8)(ctx->h[i >> 2] >> (8 * (3 - (i & 3))));
 	return hleLogDebug(Log::HLE, 0);
 }
 

@@ -15,7 +15,8 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
-#include "Common/Crypto/sha256.h"
+#include <lrc_hash.h>
+
 #include "Common/Log.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/FunctionWrappers.h"
@@ -30,10 +31,10 @@ static int sceSha256Digest(u32 data, int dataLen, u32 digestPtr) {
 
 	// Already checked above...
 	u8 *digest = Memory::GetPointerWriteUnchecked(digestPtr);
-	sha256_context ctx;
-	sha256_starts(&ctx);
-	sha256_update(&ctx, Memory::GetPointerWriteUnchecked(data), dataLen);
-	sha256_finish(&ctx, digest);
+	struct sha256_state ctx;
+	sha256_stream_init(&ctx, 0);
+	sha256_stream_update(&ctx, Memory::GetPointerWriteUnchecked(data), dataLen);
+	sha256_stream_final(&ctx, digest);
 
 	return 0;
 }

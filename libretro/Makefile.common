@@ -60,11 +60,6 @@ SOURCES_CXX += \
 	$(EXTDIR)/basis_universal/basisu_transcoder.cpp
 
 SOURCES_CXX += \
-	$(COMMONDIR)/Crypto/md5.cpp \
-	$(COMMONDIR)/Crypto/sha1.cpp \
-	$(COMMONDIR)/Crypto/sha256.cpp
-
-SOURCES_CXX += \
 	$(COMMONDIR)/Data/Color/RGBAUtil.cpp \
 	$(COMMONDIR)/Data/Convert/SmallDataConvert.cpp \
 	$(COMMONDIR)/Data/Encoding/Base64.cpp \
@@ -652,6 +647,8 @@ SOURCES_C += $(LIBRETROCOMMONDIR)/encodings/encoding_crc32.c \
              $(LIBRETROCOMMONDIR)/formats/image/image_cms.c \
              $(LIBRETROCOMMONDIR)/formats/jpeg/rjpeg.c \
              $(LIBRETROCOMMONDIR)/formats/json/rjson.c \
+             $(LIBRETROCOMMONDIR)/hash/lrc_hash.c \
+             $(LIBRETROCOMMONDIR)/utils/md5.c \
              $(LIBRETROCOMMONDIR)/formats/jpeg/rjpeg_encode.c \
              $(LIBRETROCOMMONDIR)/formats/png/rpng.c \
              $(LIBRETROCOMMONDIR)/formats/png/rpng_encode.c \

@@ -832,6 +832,10 @@ public:
 	// that can stay open a little longer should: see libretro's EmuFrame(). Ends the render pass.
 	virtual bool PipelinesPending() { return false; }
 
+	// Whether a frame begun now would wait for the queue to run what it was sent before. A
+	// frontend's run that would only wait should return instead: see libretro's EmuFrame().
+	virtual bool QueueBehind() { return false; }
+
 	// Dynamic state
 	virtual void SetScissorRect(int left, int top, int width, int height) = 0;
 	virtual void SetViewport(const Viewport &viewport) = 0;

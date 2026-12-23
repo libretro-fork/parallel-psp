@@ -68,8 +68,8 @@ done
 # A texture whose palette changes every frame is built anew every frame: uploaded into the
 # resource of one the cache released, for most of them, instead of a resource being made.
 mkdir -p "$data/palette"
-if ! env D3D12HOST_DUMP_EVERY=300 D3D12HOST_SAVE_DIR="$save" D3D12HOST_VARS="$hardware" \
-      sh "$here/d3d12host.sh" "$core" "$root/pspautotests/demos/clut.pbp" 300 "$data/palette" > "$data/palette.log" 2>&1; then
+if ! env D3D12HOST_DUMP_EVERY=600 D3D12HOST_SAVE_DIR="$save" D3D12HOST_VARS="$hardware" \
+      sh "$here/d3d12host.sh" "$core" "$root/pspautotests/demos/clut.pbp" 600 "$data/palette" > "$data/palette.log" 2>&1; then
    tail -n 40 "$data/palette.log"
    echo "FAIL: palette demo"
    exit 1
@@ -80,4 +80,11 @@ made=$(echo "$line" | sed -n 's/.*D3D12: \([0-9][0-9]*\) textures made, \([0-9][
 reused=$(echo "$line" | sed -n 's/.*D3D12: \([0-9][0-9]*\) textures made, \([0-9][0-9]*\) more.*/\2/p')
 [ -n "$made" ] && [ "$reused" -ge 100 ] && [ "$reused" -ge "$made" ] \
    || { echo "FAIL: a resource made for most of the palette demo's textures"; exit 1; }
+# The host runs the core faster than the queue runs its frames. A run that would begin a frame
+# only to wait for the queue returns instead (libretro's EmuFrame), so the device seldom waits
+# for an allocator: it did on most frames.
+frames=$(sed -n 's/.*D3D12: \([0-9][0-9]*\) frames,.*/\1/p' "$data/palette.log" | tail -n 1)
+queue=$(sed -n 's/.*of the waits, \([0-9][0-9]*\) were for an allocator.*/\1/p' "$data/palette.log" | tail -n 1)
+echo "palette: $frames frames, ${queue:-0} waits for an allocator; $(grep -o '[0-9]* runs began no frame' "$data/palette.log" | tail -n 1)"
+[ -n "$frames" ] && [ $((${queue:-0} * 10)) -le "$frames" ] || { echo "FAIL: the device waited for the queue"; exit 1; }
 echo "All Direct3D 12 checks passed."

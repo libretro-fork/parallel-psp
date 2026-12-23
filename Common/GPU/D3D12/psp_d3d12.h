@@ -51,6 +51,7 @@ typedef struct pd3d12_stats
 	unsigned frames_held;        /* frames not handed over because one did */
 	unsigned hold_waits;         /* blocking waits for a state: a readback, or no room to hold more */
 	unsigned fence_waits;        /* blocking waits: readbacks, and a queue that fell behind */
+	unsigned slot_waits;         /* ...of them for the queue: every allocator still in use */
 	unsigned textures_made;      /* textures that may be kept on release: resources made for them */
 	unsigned textures_reused;    /* ...and those uploaded into a released one instead */
 	unsigned slots;              /* command allocators */
@@ -306,6 +307,9 @@ bool pd3d12_frame_end(pd3d12_t *d);
 /* Whether draws wait for a pipeline state: what the frame drew is not all
  * sent then, and pd3d12_frame_end() would not hand it over. */
 bool pd3d12_held(const pd3d12_t *d);
+/* Whether the end of a frame would wait for the queue: every command allocator
+ * still has a list the queue has not run. */
+bool pd3d12_queue_behind(const pd3d12_t *d);
 /* Submits what is recorded and goes on recording. */
 void pd3d12_flush(pd3d12_t *d);
 /* The frame's sync index, and with mask every index the frontend may ask for:

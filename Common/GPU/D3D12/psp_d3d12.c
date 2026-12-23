@@ -637,6 +637,8 @@ static void slot_acquire(pd3d12_t *d)
 	if (pick == PD3D12_SLOTS_MAX)
 	{
 		pick = oldest;
+		if (ID3D12Fence_GetCompletedValue(d->fence) < d->slots[pick].fence)
+			d->stats.slot_waits++;
 		wait_fence(d, d->slots[pick].fence);
 		dead_reap(d, ID3D12Fence_GetCompletedValue(d->fence));
 	}
@@ -2536,6 +2538,20 @@ bool pd3d12_held(const pd3d12_t *d)
 	return d->held_count != 0;
 }
 
+/* As slot_acquire picks: an allocator the queue is done with, or room for one more. */
+bool pd3d12_queue_behind(const pd3d12_t *d)
+{
+	UINT64 done;
+	unsigned i;
+	if (d->slot_count < PD3D12_SLOTS_MAX)
+		return false;
+	done = ID3D12Fence_GetCompletedValue(d->fence);
+	for (i = 0; i < d->slot_count; i++)
+		if (i != d->slot && d->slots[i].held == 0 && d->slots[i].fence <= done)
+			return false;
+	return true;
+}
+
 /* ---- The frame ---- */
 
 static void backbuffers_release(pd3d12_t *d)
@@ -2901,6 +2917,9 @@ void pd3d12_destroy(pd3d12_t *d)
 	jobs_close(d);
 	pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: %u frames, %u pipeline states made, %u of them inside a frame, %u waits",
 			d->stats.frames, d->stats.pipelines, d->stats.pipelines_in_frame, d->stats.fence_waits);
+	if (d->stats.fence_waits)
+		pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: of the waits, %u were for an allocator the queue still had",
+				d->stats.slot_waits);
 	if (d->stats.textures_made || d->stats.textures_reused)
 		pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: %u textures made, %u more uploaded into one that was released",
 				d->stats.textures_made, d->stats.textures_reused);

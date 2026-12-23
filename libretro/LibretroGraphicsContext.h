@@ -106,6 +106,7 @@ extern retro_hw_context_type backend;
 // before anything that takes the GPU or its context away.
 void FinishHeldFrame();
 extern unsigned long framesHeld; // runs that left their frame open
+extern unsigned long runsBehind; // runs that began no frame: the queue was behind
 
 enum class EmuThreadState {
 	DISABLED,

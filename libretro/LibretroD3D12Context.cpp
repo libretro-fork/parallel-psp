@@ -86,6 +86,9 @@ void LibretroD3D12Context::ContextReset() {
 
 void LibretroD3D12Context::ContextDestroy() {
    INFO_LOG(Log::G3D, "Context destroy");
+   if (Libretro::runsBehind)
+      INFO_LOG(Log::G3D, "D3D12: %lu runs began no frame, the queue being behind", Libretro::runsBehind);
+   Libretro::runsBehind = 0;
    if (gpu && lostGpu_ != gpu) {
       gpu->DeviceLost();
       lostGpu_ = gpu;

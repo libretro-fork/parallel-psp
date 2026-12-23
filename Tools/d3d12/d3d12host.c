@@ -868,11 +868,11 @@ int main(int argc, char **argv)
             frame_new         = 0;
             up_dumpable       = 0;
             retro_run();
-            if (want && !frame_new)
-            {
-               again++;
+            /* (a frontend is paced: a run that shows nothing new is not followed at once) */
+            if (!frame_new)
                Sleep(1);
-            }
+            if (want && !frame_new)
+               again++;
          } while (want && !frame_new && GetTickCount() - start < RERUN_MS);
          n_again += again;
          if (frame_new && want)

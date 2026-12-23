@@ -1178,6 +1178,10 @@ namespace Libretro {
    static int heldRuns = 0;
    bool frameHeld = false;          // the run just made showed no new picture
    unsigned long framesHeld = 0;
+   // Runs that began no frame because the queue was behind, in a row and in all.
+   static const int QUEUE_RUNS_MAX = 120;
+   static int queueRuns = 0;
+   unsigned long runsBehind = 0;
 
    static void EndHostFrameAndPresent(Draw::DrawContext *draw) {
       const DisplayLayoutConfig &displayLayoutConfig = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
@@ -1232,6 +1236,16 @@ namespace Libretro {
       if (frameOpen && gpu && draw) {
          gpu->ContinueHostFrame();
       } else {
+         // A frame begun while the queue still runs the ones before would wait for it. The run
+         // returns instead and the frontend shows the last picture: the wait is the frontend's
+         // to pace, a run at a time, until the queue has caught up or QUEUE_RUNS_MAX went by.
+         if (gpu && draw && !useEmuThread && queueRuns < QUEUE_RUNS_MAX && draw->QueueBehind()) {
+            queueRuns++;
+            runsBehind++;
+            frameHeld = true;
+            return;
+         }
+         queueRuns = 0;
          if (draw) {
             draw->BeginFrame(Draw::DebugFlags::NONE);
          }

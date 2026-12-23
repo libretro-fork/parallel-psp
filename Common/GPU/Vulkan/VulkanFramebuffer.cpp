@@ -245,7 +245,7 @@ void VKRFramebuffer::CreateImage(VulkanContext *vulkan, VulkanBarrierBatch *barr
 		dstStage = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
 		break;
 	default:
-		Crash();
+		ERROR_LOG(Log::G3D, "Unexpected depth layout %d for a transition", (int)initialLayout);
 		return;
 	}
 

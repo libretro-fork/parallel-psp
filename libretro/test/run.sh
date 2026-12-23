@@ -292,6 +292,9 @@ rm -rf "$save"
 # of their last vertex, a cell for each piece of render state, and textures, lights and fog as
 # the software renderer shows them.
 python3 "$root/Tools/MakeTestDumps.py" --check || { echo "FAIL: the test dumps are stale"; exit 1; }
+
+# The core reports through the log and carries on: no prints, traps, dialogs or exits in it.
+(cd "$root" && python3 Tools/CheckNoTraps.py) || exit 1
 for scene in flatshade renderstate shading; do
 	pixels=$(cat "$here/data/$scene.pixels")
 	save=$(mktemp -d)

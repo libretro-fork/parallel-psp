@@ -44,7 +44,6 @@ struct DisplayProperties {
 	Lin::Matrix4x4 rot_matrix;
 
 	DisplayProperties();
-	void Print();
 	DeviceOrientation GetDeviceOrientation() const;
 	// Returns true if the dimensions changed.
 	// The first three parameters can take -1 to signify "unchanged".

@@ -73,9 +73,8 @@ public:
 #if PPSSPP_PLATFORM(SWITCH)
 		Result rc = jitCreate(&jitController, size);
 		if(R_FAILED(rc)) {
-			printf("Failed to create Jitbuffer of size 0x%x err: 0x%x\n", size, rc);
+			ERROR_LOG(Log::JIT, "Failed to create a JIT buffer of size 0x%x: 0x%x", size, rc);
 		}
-		printf("[NXJIT]: Initialized RX: %p RW: %p\n", jitController.rx_addr, jitController.rw_addr);
 
 		region = (u8 *)jitController.rx_addr;
 		writableRegion = (u8 *)jitController.rw_addr;
@@ -156,7 +155,6 @@ public:
 		FreeExecutableMemory(region, region_size);
 #else // !PPSSPP_PLATFORM(SWITCH)
 		jitClose(&jitController);
-		printf("[NXJIT]: Jit closed\n");
 #endif // PPSSPP_PLATFORM(SWITCH)
 		region = nullptr;
 		writableRegion = nullptr;

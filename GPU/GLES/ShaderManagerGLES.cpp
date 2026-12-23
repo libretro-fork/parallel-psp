@@ -56,13 +56,6 @@ Shader::Shader(GLRenderManager *render, const char *code, const std::string &des
 	PROFILE_THIS_SCOPE("shadercomp");
 	isFragment_ = params.glShaderType == GL_FRAGMENT_SHADER;
 	source_ = code;
-#ifdef SHADERLOG
-#ifdef _WIN32
-	OutputDebugStringUTF8(code);
-#else
-	printf("%s\n", code);
-#endif
-#endif
 	shader = render->CreateShader(params.glShaderType, source_, desc);
 }
 

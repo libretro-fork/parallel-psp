@@ -262,7 +262,6 @@ void bn_to_mon(u8 *d, const u8 *N, u32 n);
 void bn_from_mon(u8 *d, const u8 *N, u32 n);
 void bn_mon_mul(u8 *d, const u8 *a, const u8 *b, const u8 *N, u32 n);
 void bn_mon_inv(u8 *d, const u8 *a, const u8 *N, u32 n);
-void hex_dump(const char *str, const u8 *buf, int size);
 
 #define		round_up(x,n)	(-(-(x) & -(n)))
 

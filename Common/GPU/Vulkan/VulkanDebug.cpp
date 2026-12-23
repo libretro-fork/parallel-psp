@@ -167,26 +167,6 @@ VKAPI_ATTR VkBool32 VKAPI_CALL VulkanDebugUtilsCallback(
 
 	std::string msg = message.str();
 
-#ifdef _WIN32
-    const VulkanLogOptions *options = (const VulkanLogOptions *)pUserData;
-	OutputDebugStringA(msg.c_str());
-	if (messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) {
-		if (options->breakOnError && System_GetPropertyBool(SYSPROP_DEBUGGER_PRESENT)) {
-			// If you hit this, you have a vulkan validation error.
-			// Check the console or the Output window in Visual Studio, if you're using that.
-			DebugBreak();
-		}
-		if (options->msgBoxOnError) {
-			MessageBoxA(NULL, pMessage, "Alert", MB_OK);
-		}
-	} else if (messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) {
-		// Don't break on perf warnings for now, even with a debugger. We log them at least.
-		if (options->breakOnWarning && System_GetPropertyBool(SYSPROP_DEBUGGER_PRESENT) && 0 == (messageType & VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT)) {
-			DebugBreak();
-		}
-	}
-#endif
-
 	if (messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) {
 		ERROR_LOG(Log::G3D, "VKDEBUG: %s", msg.c_str());
 	} else {

@@ -1097,8 +1097,8 @@ ShaderModule *D3D11DrawContext::CreateShaderModule(ShaderStage stage, ShaderLang
 	case ShaderStage::Vertex: target = vertexModel; break;
 	case ShaderStage::Compute:
 	default:
-		Crash();
-		break;
+		ERROR_LOG(Log::G3D, "Unsupported shader stage %d", (int)stage);
+		return nullptr;
 	}
 	if (!target) {
 		return nullptr;
@@ -1204,7 +1204,9 @@ Pipeline *D3D11DrawContext::CreateGraphicsPipeline(const PipelineDesc &desc, con
 		const std::vector<D3D11_INPUT_ELEMENT_DESC> &elements = dPipeline->input->elements;
 		HRESULT hr = device_->CreateInputLayout(elements.data(), (UINT)elements.size(), vshader->byteCode_.data(), vshader->byteCode_.size(), &dPipeline->il);
 		if (!SUCCEEDED(hr)) {
-			Crash();
+			ERROR_LOG(Log::G3D, "Failed to create the input layout: %08x", (unsigned)hr);
+			dPipeline->Release();
+			return nullptr;
 		}
 	} else {
 		dPipeline->il.Reset();
@@ -1214,7 +1216,8 @@ Pipeline *D3D11DrawContext::CreateGraphicsPipeline(const PipelineDesc &desc, con
 
 void D3D11DrawContext::UpdateDynamicUniformBuffer(const void *ub, size_t size) {
 	if (curPipeline_->dynamicUniformsSize != size) {
-		Crash();
+		ERROR_LOG(Log::G3D, "UpdateDynamicUniformBuffer: %d bytes given, the pipeline takes %d", (int)size, (int)curPipeline_->dynamicUniformsSize);
+		return;
 	}
 	D3D11_MAPPED_SUBRESOURCE map{};
 	context_->Map(curPipeline_->dynamicUniforms.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &map);
@@ -1692,7 +1695,7 @@ void D3D11DrawContext::CopyFramebufferImage(Framebuffer *srcfb, int level, int x
 
 bool D3D11DrawContext::BlitFramebuffer(Framebuffer *srcfb, int srcX1, int srcY1, int srcX2, int srcY2, Framebuffer *dstfb, int dstX1, int dstY1, int dstX2, int dstY2, Aspect aspects, FBBlitFilter filter, const char *tag) {
 	// Unfortunately D3D11 has no equivalent to this, gotta render a quad. Well, in some cases we can issue a copy instead.
-	Crash();
+	ERROR_LOG(Log::G3D, "BlitFramebuffer is not available on D3D11");
 	return false;
 }
 

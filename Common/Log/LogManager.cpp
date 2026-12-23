@@ -17,12 +17,6 @@
 
 #include "ppsspp_config.h"
 
-#if PPSSPP_PLATFORM(ANDROID)
-
-#include <android/log.h>
-
-#endif
-
 #include <algorithm>
 #include <cstring>
 
@@ -121,9 +115,6 @@ const char *LogManager::GetLogTypeName(Log type) {
 	return g_logTypeNames[(size_t)type];
 }
 
-// Ultra plain output, for CI and stuff.
-void PrintfLog(const LogMessage &message);
-
 void LogManager::Init(bool *enabledSetting) {
 	g_bLogEnabledSetting = enabledSetting;
 	if (initialized_) {
@@ -159,17 +150,6 @@ LogManager::LogManager() {
 	retro_atomic_int_init(&externalCount_, 0);
 	for (int i = 0; i < MAX_EXTERNAL_CALLBACKS; i++)
 		retro_atomic_ptr_init(&externalCallbacks_[i], nullptr);
-#if PPSSPP_PLATFORM(IOS) || PPSSPP_PLATFORM(UWP) || PPSSPP_PLATFORM(SWITCH)
-	stdioUseColor_ = false;
-#elif defined(_MSC_VER)
-	stdioUseColor_ = false;
-#elif defined(__APPLE__)
-	// Xcode builtin terminal used for debugging does not support colours.
-	// Fortunately it can be detected with a TERM env variable.
-	stdioUseColor_ = isatty(fileno(stdout)) && getenv("TERM") != NULL;
-#else
-	stdioUseColor_ = isatty(fileno(stdout));
-#endif
 
 #if PPSSPP_PLATFORM(WINDOWS)
 	if (IsDebuggerPresent()) {
@@ -311,10 +291,6 @@ void LogManager::LogLine(LogLevel level, Log type, const char *file, int line, c
 	message.msg[neededBytes] = '\n';
 	va_end(args_copy);
 
-	if (outputs & LogOutput::Stdio) {
-		StdioLog(message);
-	}
-
 	// OK, now go through the possible listeners in order.
 	const bool wantFile = (outputs & LogOutput::File) != 0;
 	const bool wantExternal = (outputs & LogOutput::ExternalCallback) != 0;
@@ -351,10 +327,6 @@ void LogManager::LogLine(LogLevel level, Log type, const char *file, int line, c
 
 	if (outputs & LogOutput::RingBuffer) {
 		ringLog_.Log(message);
-	}
-
-	if (outputs & LogOutput::Printf) {
-		PrintfLog(message);
 	}
 }
 
@@ -491,90 +463,3 @@ void OutputDebugStringUTF8(const char *p) {
 
 #endif
 
-#ifdef HAVE_LIBRETRO_VFS
-#undef fprintf
-#endif
-
-void LogManager::StdioLog(const LogMessage &message) {
-#if PPSSPP_PLATFORM(ANDROID)
-#ifndef LOG_APP_NAME
-#define LOG_APP_NAME "PPSSPP"
-#endif
-	int mode;
-	switch (message.level) {
-	case LogLevel::LWARNING:
-		mode = ANDROID_LOG_WARN;
-		break;
-	case LogLevel::LERROR:
-		mode = ANDROID_LOG_ERROR;
-		break;
-	default:
-		mode = ANDROID_LOG_INFO;
-		break;
-	}
-
-	// Long log messages need splitting up.
-	// Not sure what the actual limit is (seems to vary), but let's be conservative.
-	const size_t maxLogLength = 512;
-	if (message.msg.length() < maxLogLength) {
-		// Log with simplified headers as Android already provides timestamp etc.
-		__android_log_print(mode, LOG_APP_NAME, "[%s] %s", message.log, message.msg.c_str());
-	} else {
-		std::string_view msg = message.msg;
-
-		// Ideally we should split at line breaks, but it's at least fairly usable anyway.
-		std::string_view first_part = msg.substr(0, maxLogLength);
-		__android_log_print(mode, LOG_APP_NAME, "[%s] %.*s", message.log, (int)first_part.size(), first_part.data());
-		msg = msg.substr(maxLogLength);
-
-		while (msg.length() > maxLogLength) {
-			std::string_view next_part = msg.substr(0, maxLogLength);
-			__android_log_print(mode, LOG_APP_NAME, "%.*s", (int)next_part.size(), next_part.data());
-			msg = msg.substr(maxLogLength);
-		}
-		// Print the final part.
-		__android_log_print(mode, LOG_APP_NAME, "%.*s", (int)msg.size(), msg.data());
-	}
-#else
-	char text[2048];
-	snprintf(text, sizeof(text), "%s %s %s", message.timestamp, message.header, message.msg.c_str());
-	text[sizeof(text) - 2] = '\n';
-	text[sizeof(text) - 1] = '\0';
-
-	const char *colorAttr = "";
-	const char *resetAttr = "";
-
-	if (stdioUseColor_) {
-		resetAttr = "\033[0m";
-		switch (message.level) {
-		case LogLevel::LNOTICE: // light green
-			colorAttr = "\033[92m";
-			break;
-		case LogLevel::LERROR: // light red
-			colorAttr = "\033[91m";
-			break;
-		case LogLevel::LWARNING: // light yellow
-			colorAttr = "\033[93m";
-			break;
-		case LogLevel::LINFO: // cyan
-			colorAttr = "\033[96m";
-			break;
-		case LogLevel::LDEBUG: // gray
-			colorAttr = "\033[90m";
-			break;
-		default:
-			break;
-		}
-	}
-
-	// One call per line; stdio keeps it whole.
-	fprintf(stderr, "%s%s%s", colorAttr, text, resetAttr);
-#endif
-}
-
-void PrintfLog(const LogMessage &message) {
-	// Same shape as the stdio and file outputs the other builds use. It used to be its own
-	// shorter format, which meant a pattern that matched a log from the app quietly matched
-	// nothing in one from headless.
-	fprintf(stderr, "%s %s %s", message.timestamp, message.header, message.msg.c_str());
-}

@@ -413,7 +413,7 @@ SoftGPU::SoftGPU(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 		softgpuCmdInfo[cmd].func = softgpuCommandTable[i].func;
 		if ((softgpuCmdInfo[cmd].flags & (FLAG_EXECUTE | FLAG_EXECUTEONCHANGE)) && !softgpuCmdInfo[cmd].func) {
 			// Can't have FLAG_EXECUTE commands without a function pointer to execute.
-			Crash();
+			ERROR_LOG(Log::G3D, "Command %02x is flagged to execute and has no function", cmd);
 		}
 	}
 	// Find commands missing from the table.

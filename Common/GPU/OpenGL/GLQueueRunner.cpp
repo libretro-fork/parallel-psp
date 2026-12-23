@@ -776,7 +776,7 @@ void GLQueueRunner::RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &f
 		case GLRStepType::RENDER_SKIP:
 			break;
 		default:
-			Crash();
+			ERROR_LOG(Log::G3D, "Unknown step type %d", (int)step.stepType);
 			break;
 		}
 
@@ -1361,8 +1361,10 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 			}
 			// TODO: Need bind?
 			GLRTexture *tex = c.texture_subimage.texture;
-			if (!c.texture_subimage.data)
-				Crash();
+			if (!c.texture_subimage.data) {
+				ERROR_LOG(Log::G3D, "Texture subimage without data");
+				break;
+			}
 			// For things to show in RenderDoc, need to split into glTexImage2D(..., nullptr) and glTexSubImage.
 			GLuint internalFormat, format, type;
 			int alignment;

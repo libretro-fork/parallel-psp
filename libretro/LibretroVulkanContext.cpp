@@ -118,9 +118,6 @@ static bool create_device_internal(retro_vulkan_context *context, VkInstance ins
 	context->presentation_queue_family_index = context->queue_family_index;
 	INFO_LOG(Log::G3D, "libretro create_device: gpu=%p device=%p queue=%p queue_family_index=%u",
 		(void *)context->gpu, (void *)context->device, (void *)context->queue, context->queue_family_index);
-#ifdef _DEBUG
-	fflush(stdout);
-#endif
 	return true;
 }
 

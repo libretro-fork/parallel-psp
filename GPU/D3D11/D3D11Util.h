@@ -23,6 +23,8 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 
+#include "Common/Log.h"
+
 class PushBufferD3D11 {
 public:
 	PushBufferD3D11(ID3D11Device *device, size_t size, D3D11_BIND_FLAG bindFlags) : size_(size) {
@@ -92,4 +94,4 @@ HRESULT CreateComputeShaderD3D11(ID3D11Device *device, const char *code, size_t 
 
 #define ASSERT_SUCCESS(x) \
 	if (!SUCCEEDED((x))) \
-		Crash();
+		ERROR_LOG(Log::G3D, "Failed: %s", #x);

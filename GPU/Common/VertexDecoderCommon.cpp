@@ -45,8 +45,6 @@ static const u8 nrmsize[4] = { 0, 3, 6, 12 }, nrmalign[4] = { 0, 1, 2, 4 };
 static const u8 possize[4] = { 3, 3, 6, 12 }, posalign[4] = { 1, 1, 2, 4 };
 static const u8 wtsize[4] = { 0, 1, 2, 4 }, wtalign[4] = { 0, 1, 2, 4 };
 
-static constexpr bool validateJit = false;
-
 // This array might only be used when non-jitted - when jitted, the matrix is kept in registers whenever possible.
 alignas(16) static float skinMatrix[12];
 
@@ -299,33 +297,6 @@ void GetIndexBounds(const void *inds, int count, u32 vertType, u16 *indexLowerBo
 			*indexUpperBound = 0;
 		}
 	}
-}
-
-void PrintDecodedVertex(const VertexReader &vtx) {
-	if (vtx.hasNormal()) {
-		float nrm[3];
-		vtx.ReadNrm(nrm);
-		printf("N: %f %f %f\n", nrm[0], nrm[1], nrm[2]);
-	}
-	if (vtx.hasUV()) {
-		float uv[2];
-		vtx.ReadUV(uv);
-		printf("TC: %f %f\n", uv[0], uv[1]);
-	}
-	if (vtx.hasColor0()) {
-		float col0[4];
-		vtx.ReadColor0(col0);
-		printf("C0: %f %f %f %f\n", col0[0], col0[1], col0[2], col0[3]);
-	}
-	if (vtx.hasColor1()) {
-		float col1[3];
-		vtx.ReadColor1(col1);
-		printf("C1: %f %f %f\n", col1[0], col1[1], col1[2]);
-	}
-	// Etc..
-	float pos[3];
-	vtx.ReadPosAuto(pos);
-	printf("P: %f %f %f\n", pos[0], pos[1], pos[2]);
 }
 
 void VertexDecoder::ComputeSkinMatrix(const float weights[8]) const {
@@ -1507,7 +1478,7 @@ void VertexDecoder::DecodeVerts(u8 *decodedptr, const u8 *startPtr, const UVScal
 		return;
 	}
 
-	if (jitted_ && !validateJit) {
+	if (jitted_) {
 		// We've compiled the steps into optimized machine code, so just jump!
 		jitted_(startPtr, decodedptr, count, uvScaleOffset);
 	} else {
@@ -1522,126 +1493,6 @@ void VertexDecoder::DecodeVerts(u8 *decodedptr, const u8 *startPtr, const UVScal
 			}
 			ptr += size;
 			decoded += stride;
-		}
-		if (jitted_ && validateJit) {
-			CompareToJit(startPtr, decodedptr, count, uvScaleOffset);
-		}
-	}
-}
-
-static float LargestAbsDiff(Vec4f a, Vec4f b, int n) {
-	Vec4f delta = a - b;
-	float largest = 0;
-	for (int i = 0; i < n; ++ i) {
-		largest = std::max(largest, fabsf(delta[i]));
-	}
-	return largest;
-}
-
-static bool DecodedVertsAreSimilar(const VertexReader &vtx1, const VertexReader &vtx2) {
-	Vec4f vec1{}, vec2{};
-	if (vtx1.hasNormal()) {
-		vtx1.ReadNrm(vec1.AsArray());
-		vtx2.ReadNrm(vec2.AsArray());
-		float diff = LargestAbsDiff(vec1, vec2, 3);
-		if (diff >= 1.0 / 512.0f) {
-			WARN_LOG(Log::G3D, "Normal diff %f", diff);
-			return false;
-		}
-	}
-	if (vtx1.hasUV()) {
-		vtx1.ReadUV(vec1.AsArray());
-		vtx2.ReadUV(vec2.AsArray());
-		float diff = LargestAbsDiff(vec1, vec2, 2);
-		if (diff >= 1.0 / 512.0f) {
-			WARN_LOG(Log::G3D, "UV diff %f", diff);
-			return false;
-		}
-	}
-	if (vtx1.hasColor0()) {
-		vtx1.ReadColor0(vec1.AsArray());
-		vtx2.ReadColor0(vec2.AsArray());
-		float diff = LargestAbsDiff(vec1, vec2, 4);
-		if (diff >= 1.0 / 255.0f) {
-			WARN_LOG(Log::G3D, "Color0 diff %f", diff);
-			return false;
-		}
-	}
-	if (vtx1.hasColor1()) {
-		vtx1.ReadColor1(vec1.AsArray());
-		vtx2.ReadColor1(vec2.AsArray());
-		float diff = LargestAbsDiff(vec1, vec2, 4);
-		if (diff >= 1.0 / 255.0f) {
-			WARN_LOG(Log::G3D, "Color1 diff %f", diff);
-			return false;
-		}
-	}
-	vtx1.ReadPosAuto(vec1.AsArray());
-	vtx2.ReadPosAuto(vec2.AsArray());
-	float diff = LargestAbsDiff(vec1, vec2, 3);
-	if (diff >= 1.0 / 512.0f) {
-		WARN_LOG(Log::G3D, "Pos diff %f", diff);
-		return false;
-	}
-
-	return true;
-}
-
-void VertexDecoder::CompareToJit(const u8 *startPtr, u8 *decodedptr, int count, const UVScale *uvScaleOffset) const {
-	std::vector<uint8_t> jittedBuffer(decFmt.stride * count);
-	jitted_(startPtr, &jittedBuffer[0], count, uvScaleOffset);
-
-	VertexReader controlReader(decodedptr, GetDecVtxFmt(), fmt_);
-	VertexReader jittedReader(&jittedBuffer[0], GetDecVtxFmt(), fmt_);
-	for (int i = 0; i < count; ++i) {
-		int off = decFmt.stride * i;
-		controlReader.Goto(i);
-		jittedReader.Goto(i);
-		if (!DecodedVertsAreSimilar(controlReader, jittedReader)) {
-			char name[256]{};
-			ToString(name, sizeof(name), true);
-			ERROR_LOG(Log::G3D, "Encountered vertexjit mismatch at %d/%d for %s", i, count, name);
-			if (morphcount > 1) {
-				printf("Morph:\n");
-				for (int j = 0; j < morphcount; ++j) {
-					printf("  %f\n", gstate_c.morphWeights[j]);
-				}
-			}
-			if (weighttype) {
-				printf("Bones:\n");
-				for (int j = 0; j < nweights; ++j) {
-					for (int k = 0; k < 4; ++k) {
-						if (k == 0)
-							printf(" *");
-						else
-							printf("  ");
-						printf(" %f,%f,%f\n", gstate.boneMatrix[j * 12 + k * 3 + 0], gstate.boneMatrix[j * 12 + k * 3 + 1], gstate.boneMatrix[j * 12 + k * 3 + 2]);
-					}
-				}
-			}
-			printf("Src:\n");
-			const u8 *s = startPtr + i * size;
-			for (int j = 0; j < size; ++j) {
-				int oneoffset = j % onesize_;
-				if (oneoffset == weightoff && weighttype)
-					printf(" W:");
-				else if (oneoffset == tcoff && tc)
-					printf(" T:");
-				else if (oneoffset == coloff && col)
-					printf(" C:");
-				else if (oneoffset == nrmoff && nrm)
-					printf(" N:");
-				else if (oneoffset == posoff)
-					printf(" P:");
-				printf("%02x ", s[j]);
-				if (oneoffset == onesize_ - 1)
-					printf("\n");
-			}
-			printf("Interpreted vertex:\n");
-			PrintDecodedVertex(controlReader);
-			printf("Jit vertex:\n");
-			PrintDecodedVertex(jittedReader);
-			Crash();
 		}
 	}
 }

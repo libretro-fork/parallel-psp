@@ -85,10 +85,5 @@ void Matrix4x4::toText(char *buffer, int len) const {
 	buffer[len - 1] = '\0';
 }
 
-void Matrix4x4::print() const {
-	char buffer[256];
-	toText(buffer, 256);
-	puts(buffer);
-}
 
 }

@@ -36,7 +36,6 @@
 
 using namespace PPSSPP_VK;
 
-VulkanLogOptions g_LogOptions;
 
 static const char * const validationLayers[] = {
 	"VK_LAYER_KHRONOS_validation",
@@ -937,7 +936,7 @@ VkResult VulkanContext::InitDebugUtilsCallback() {
 	callback1.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT;
 	callback1.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
 	callback1.pfnUserCallback = &VulkanDebugUtilsCallback;
-	callback1.pUserData = (void *)&g_LogOptions;
+	callback1.pUserData = nullptr;
 	VkDebugUtilsMessengerEXT messenger;
 	VkResult res = vkCreateDebugUtilsMessengerEXT(instance_, &callback1, nullptr, &messenger);
 	if (res != VK_SUCCESS) {

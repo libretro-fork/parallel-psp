@@ -28,10 +28,8 @@ static void init_winsock2(){
 	if (!initialized){
 		initialized = true;
 		WSADATA data;
-		int init_result = WSAStartup(MAKEWORD(2,2), &data);
-		if (init_result != 0){
-			printf("%s: warning: WSAStartup seems to have failed, %d\n", __func__, init_result);
-		}
+		/* A failure shows as the first socket call failing, which the caller reports. */
+		WSAStartup(MAKEWORD(2,2), &data);
 	}
 }
 

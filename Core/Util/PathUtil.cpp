@@ -7,7 +7,6 @@
 #include "Common/System/System.h"
 #include "Common/Log.h"
 #include "Core/Util/PathUtil.h"
-#include "Core/Util/DarwinFileSystemServices.h"
 #include "Core/Config.h"
 
 bool HasParentDirComponent(std::string_view path) {

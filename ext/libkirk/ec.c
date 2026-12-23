@@ -26,22 +26,6 @@ struct point ec_G;  // mon
 struct point ec_Q;  // mon
 u8 ec_k[21];
 
-void hex_dump(const char *str, const u8 *buf, int size)
-{
-  int i;
-
-  if(str)
-    printf("%s:", str);
-
-  for(i=0; i<size; i++){
-    if((i%32)==0){
-      printf("\n%4X:", i);
-    }
-    printf(" %02X", buf[i]);
-  }
-  printf("\n\n");
-}
-
 static void elt_copy(u8 *d, const u8 *a)
 {
   memcpy(d, a, 20);
@@ -429,34 +413,3 @@ void ecdsa_sign(KirkState *kirk, u8 *hash, u8 *R, u8 *S)
   generate_ecdsa(kirk, R, S, ec_k, hash);
 }
 
-int point_is_on_curve(u8 *p)
-{
-  u8 s[20], t[20];
-  u8 *x, *y;
-
-  x = p;
-  y = p + 20;
-
-  elt_square(t, x);
-  elt_mul(s, t, x);// s = x^3
-
-  elt_mul(t, x, ec_a);
-  elt_add(s, s, t); //s = x^3 + a *x
-
-  elt_add(s, s, ec_b);//s = x^3 + a *x + b
-
-  elt_square(t, y); //t = y^2
-  elt_sub(s, s, t); // is s - t = 0?
-  hex_dump("S", s, 20);
-  hex_dump("T", t,20);
-  return elt_is_zero(s);
-}
-
-void dump_ecc(void) {
-  hex_dump("P", ec_p, 20);
-  hex_dump("a", ec_a, 20);
-  hex_dump("b", ec_b, 20);
-  hex_dump("N", ec_N, 21);
-  hex_dump("Gx", ec_G.x, 20);
-  hex_dump("Gy", ec_G.y, 20);
-}

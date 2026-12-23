@@ -93,7 +93,6 @@ public:
 
 	void setViewFrame(const Vec3 &pos, const Vec3 &right, const Vec3 &forward, const Vec3 &up);
 	void toText(char *buffer, int len) const;
-	void print() const;
 
 	void translateAndScale(const Vec3 &trans, const Vec3 &scale) {
 		xx = xx * scale.x + xw * trans.x;

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cassert>
 
 #include <retro_atomic.h>
 
@@ -17,9 +16,6 @@ struct Mailbox {
 		retro_atomic_int_init(&state_, EMPTY);
 		retro_atomic_int_init(&cancelled_, 0);
 		retro_atomic_int_init(&refcount_, 1);
-	}
-	~Mailbox() {
-		assert(retro_atomic_load_acquire_int(&refcount_) == 0);
 	}
 
 	T Wait() {

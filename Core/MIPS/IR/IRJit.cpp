@@ -239,11 +239,11 @@ bool IRJit::DescribeCodePtr(const u8 *ptr, std::string &name) {
 }
 
 void IRJit::LinkBlock(u8 *exitPoint, const u8 *checkedEntry) {
-	Crash();
+	ERROR_LOG(Log::JIT, "LinkBlock is not used by the IR interpreter");
 }
 
 void IRJit::UnlinkBlock(u8 *checkedEntry, u32 originalAddress) {
-	Crash();
+	ERROR_LOG(Log::JIT, "UnlinkBlock is not used by the IR interpreter");
 }
 
 void IRBlockCache::Clear() {

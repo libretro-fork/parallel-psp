@@ -44,11 +44,9 @@ struct LogMessage {
 };
 
 enum class LogOutput {
-	Stdio = (1 << 0),  // Also android log.
 	DebugString = (1 << 1),
 	RingBuffer = (1 << 2),
 	File = (1 << 3),
-	Printf = (1 << 5),
 	ExternalCallback = (1 << 6),
 };
 ENUM_CLASS_BITOPS(LogOutput);
@@ -196,9 +194,6 @@ private:
 	bool initialized_ = false;
 	bool channelsChangedByDebugger_ = false;
 
-	// Stdio logging
-	void StdioLog(const LogMessage &message);
-	bool stdioUseColor_ = true;
 
 	retro_atomic_int_t outputs_;
 

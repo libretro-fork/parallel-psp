@@ -301,7 +301,6 @@ public:
 	friend class VertexDecoderJitCache;
 
 private:
-	void CompareToJit(const u8 *startPtr, u8 *decodedptr, int count, const UVScale *uvScaleOffset) const;
 };
 
 const char *GetStepFunctionName(StepFunction func);

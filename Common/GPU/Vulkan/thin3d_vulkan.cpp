@@ -2029,7 +2029,7 @@ uint64_t VKContext::GetNativeObject(NativeObject obj, void *srcObject) {
 	case NativeObject::PUSH_POOL:
 		return (uint64_t)push_;
 	default:
-		Crash();
+		ERROR_LOG(Log::G3D, "GetNativeObject: unknown object %d", (int)obj);
 		return 0;
 	}
 }

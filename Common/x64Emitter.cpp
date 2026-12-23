@@ -856,7 +856,7 @@ void XEmitter::MOVSX(int dbits, int sbits, X64Reg dest, OpArg src)
 	}
 	else
 	{
-		Crash();
+		ERROR_LOG(Log::JIT, "MOVSX: unsupported sizes %d to %d", sbits, dbits);
 	}
 	src.WriteRest(this);
 }

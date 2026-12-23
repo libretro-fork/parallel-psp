@@ -236,4 +236,3 @@ private:
 	int vtype_;
 };
 // Debugging utilities
-void PrintDecodedVertex(const VertexReader &vtx);

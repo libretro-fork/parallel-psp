@@ -229,7 +229,7 @@ void IRFrontend::Comp_DoNothing(MIPSOpcode op) {
 }
 
 int IRFrontend::Replace_fabsf() {
-	Crash();
+	ERROR_LOG(Log::JIT, "Replace_fabsf is not used by the IR frontend");
 	return 0;
 }
 

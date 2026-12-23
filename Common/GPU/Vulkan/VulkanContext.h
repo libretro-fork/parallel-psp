@@ -679,4 +679,3 @@ std::string FormatAPIVersion(u32 version);
 // Simple heuristic.
 bool IsHashMaliDriverVersion(const VkPhysicalDeviceProperties &props);
 
-extern VulkanLogOptions g_LogOptions;

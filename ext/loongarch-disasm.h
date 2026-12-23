@@ -2780,9 +2780,6 @@ void sprint_op(LA_OPCODE op, char *msg);
 void sprint_ins(Ins *ins, char *msg);
 void sprint_disasm(uint32_t opcode, char *msg);
 
-void print_op(LA_OPCODE op);
-void print_ins(Ins *ins);
-void print_disasm(uint32_t opcode);
 
 bool LoongArch64AnalyzeLoadStore(uint64_t addr, uint32_t opcode, LoongArch64LSInstructionInfo *info);
 

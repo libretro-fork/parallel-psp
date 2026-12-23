@@ -1,4 +1,3 @@
-#include <cassert>
 #include <cstring>
 #include <cstdint>
 
@@ -476,7 +475,7 @@ void ConvertToD32F(uint8_t *dst, const uint8_t *src, uint32_t dstStride, uint32_
 			dst32 += dstStride;
 		}
 	} else {
-		assert(false);
+		ERROR_LOG(Log::G3D, "Unsupported depth format %d", (int)format);
 	}
 }
 
@@ -516,7 +515,7 @@ void ConvertToD16(uint8_t *dst, const uint8_t *src, uint32_t dstStride, uint32_t
 			dst16 += dstStride;
 		}
 	} else {
-		assert(false);
+		ERROR_LOG(Log::G3D, "Unsupported depth format %d", (int)format);
 	}
 }
 

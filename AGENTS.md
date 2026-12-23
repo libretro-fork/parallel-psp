@@ -119,6 +119,11 @@ for it:
    its host: `libretro/test/run.sh` covers OpenGL and Vulkan, `sh Tools/d3d12/check.sh` Direct3D 12.
    Both draw the pictures of `Tools/MakeTestDumps.py`, whose pixels are known: a change to how some
    render state, texture function or light is drawn gets a cell there.
+8. **The core reports through the log and carries on.** Nothing in it writes to stdout or stderr,
+   ends the process, raises a trap or opens a dialog: no `printf`, `abort`, `exit`, `assert`,
+   `Crash()` or `MessageBox`. A check that fails is an `ERROR_LOG` and a return the caller can
+   live with. `_dbg_assert_` is the one exception, and compiles to nothing outside a debug build.
+   `Tools/CheckNoTraps.py` scans for the calls and is run by `libretro/test/run.sh`.
 
 ## Build and validation
 

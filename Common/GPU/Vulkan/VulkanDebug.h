@@ -19,12 +19,6 @@
 
 #include "Common/GPU/Vulkan/VulkanContext.h"
 
-struct VulkanLogOptions {
-	bool breakOnWarning;
-	bool breakOnError;
-	bool msgBoxOnError;
-};
-
 VKAPI_ATTR VkBool32 VKAPI_CALL VulkanDebugUtilsCallback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity, VkDebugUtilsMessageTypeFlagsEXT messageType, const VkDebugUtilsMessengerCallbackDataEXT *pCallbackData, void *pUserData);
 
 void VulkanClearValidationErrorCounts();

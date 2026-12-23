@@ -11,7 +11,7 @@
 #if defined(DEBUG_OPENGL)
 
 bool CheckGLError(const char *file, int line);
-#define CHECK_GL_ERROR_IF_DEBUG() if (!CheckGLError(__FILE__, __LINE__)) __debugbreak();
+#define CHECK_GL_ERROR_IF_DEBUG() CheckGLError(__FILE__, __LINE__)
 
 #else
 

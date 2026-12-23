@@ -21,7 +21,6 @@
 #include "Common/Log.h"
 #include "Common/File/FileUtil.h"
 #include "Common/File/DirListing.h"
-#include "Core/Util/DarwinFileSystemServices.h"
 #include "Core/FileLoaders/LocalFileLoader.h"
 
 #if PPSSPP_PLATFORM(ANDROID)
@@ -92,20 +91,6 @@ LocalFileLoader::LocalFileLoader(const Path &filename)
 		return;
 	}
 	filesize_ = file_->Size();
-#elif PPSSPP_PLATFORM(IOS)
-	if (!File::Exists(filename)) {
-		// Try to "unlock" the path before the file loader hits it
-		Path newFilename = DarwinFileSystemServices::reauthorizeBookmarkByPath(filename);
-		if (!newFilename.empty()) {
-			filename_ = newFilename;
-		}
-	}
-	fd_ = open(filename_.c_str(), O_RDONLY | O_CLOEXEC);
-	if (fd_ == -1) {
-		ERROR_LOG(Log::FileSystem, "LocalFileLoader: failed to open file: '%s'", filename_.c_str());
-		return;
-	}
-	DetectSizeFd();
 #elif !defined(_WIN32)
 	fd_ = open(filename.c_str(), O_RDONLY | O_CLOEXEC);
 	if (fd_ == -1) {
@@ -140,9 +125,6 @@ LocalFileLoader::LocalFileLoader(const Path &filename)
 LocalFileLoader::~LocalFileLoader() {
 #if defined(HAVE_LIBRETRO_VFS)
 	file_.reset();
-#elif PPSSPP_PLATFORM(IOS)
-	close(fd_);
-	DarwinFileSystemServices::stopAccessingPath(filename_);
 #elif !defined(_WIN32)
 	if (fd_ != -1) {
 		close(fd_);
@@ -161,8 +143,6 @@ bool LocalFileLoader::Exists() {
 	// If we opened it for reading, it must exist.  Done.
 #if defined(HAVE_LIBRETRO_VFS)
 	return file_ != nullptr;
-#elif PPSSPP_PLATFORM(IOS)
-	return fd_ != -1;
 #elif !defined(_WIN32)
 	return fd_ != -1;
 #else

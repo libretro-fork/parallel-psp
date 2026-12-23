@@ -9893,9 +9893,8 @@ void sprint_ins(Ins *ins, char * msg) {
             case IR2_OPND_NONE:
                 break;
             default:
-                fprintf(stderr, "Error in sprint_ins, unknown opnd\n");
-                assert(0);
-                exit(EXIT_FAILURE);
+                sprintf(msg + strlen(msg), "?");
+                break;
         }
     }
 }
@@ -9907,26 +9906,6 @@ void sprint_disasm(uint32_t opcode, char *msg)
     sprint_ins(&ins, msg);
 }
 
-void print_op(LA_OPCODE op)
-{
-    char msg[32];
-    sprint_op(op, msg);
-    puts(msg);
-}
-
-void print_ins(Ins *ins)
-{
-    char msg[64];
-    sprint_ins(ins, msg);
-    puts(msg);
-}
-
-void print_disasm(uint32_t opcode)
-{
-    char msg[64];
-    sprint_disasm(opcode, msg);
-    puts(msg);
-}
 
 // Currently only support instructions which JIT could generate.
 bool LoongArch64AnalyzeLoadStore(uint64_t addr, uint32_t opcode, LoongArch64LSInstructionInfo *info)

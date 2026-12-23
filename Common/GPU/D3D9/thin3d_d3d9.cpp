@@ -456,8 +456,7 @@ void D3D9Texture::SetImageData(int x, int y, int z, int width, int height, int d
 					break;
 
 				default:
-					// Unhandled data format copy.
-					DebugBreak();
+					ERROR_LOG(Log::G3D, "Unhandled data format %d in a texture copy", (int)format_);
 					break;
 				}
 			}

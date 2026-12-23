@@ -1151,7 +1151,8 @@ void OpenGLContext::UpdateBuffer(Buffer *buffer, const uint8_t *data, size_t off
 	OpenGLBuffer *buf = (OpenGLBuffer *)buffer;
 
 	if (size + offset > buf->totalSize_) {
-		Crash();
+		ERROR_LOG(Log::G3D, "UpdateBuffer: %d bytes at %d do not fit in %d", (int)size, (int)offset, (int)buf->totalSize_);
+		return;
 	}
 
 	uint8_t *dataCopy = new uint8_t[size];
@@ -1341,7 +1342,8 @@ void OpenGLContext::BindPipeline(Pipeline *pipeline) {
 void OpenGLContext::UpdateDynamicUniformBuffer(const void *ub, size_t size) {
 	const auto &dynamicUniforms = curPipeline_->dynamicUniforms;
 	if (dynamicUniforms.uniformBufferSize != size) {
-		Crash();
+		ERROR_LOG(Log::G3D, "UpdateDynamicUniformBuffer: %d bytes given, the pipeline takes %d", (int)size, (int)dynamicUniforms.uniformBufferSize);
+		return;
 	}
 
 	for (size_t i = 0; i < dynamicUniforms.uniforms.size(); ++i) {

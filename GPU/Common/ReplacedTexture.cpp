@@ -584,14 +584,19 @@ ReplacedTexture::LoadLevelResult ReplacedTexture::LoadLevelData(VFSFileReference
 
 		basist::ktx2_transcoder_state transcodeState;  // Each thread needs one of these.
 
-		transcoder.start_transcoding();
+		if (!transcoder.start_transcoding()) {
+			WARN_LOG(Log::TexReplacement, "Error reading the KTX file's global data: '%s'", filename.c_str());
+			return LoadLevelResult::LOAD_ERROR;
+		}
 		levels_.reserve(numMips);
 		for (int i = 0; i < numMips; i++) {
 			std::vector<uint8_t> &out = data_[mipLevel + i];
 
 			basist::ktx2_image_level_info levelInfo{};
-			bool result = transcoder.get_image_level_info(levelInfo, i, 0, 0);
-			_dbg_assert_(result);
+			if (!transcoder.get_image_level_info(levelInfo, i, 0, 0)) {
+				WARN_LOG(Log::TexReplacement, "KTX file has no level %d: '%s'", i, filename.c_str());
+				return LoadLevelResult::LOAD_ERROR;
+			}
 
 			size_t dataSizeBytes = levelInfo.m_total_blocks * blockSize;
 			size_t outputSize = levelInfo.m_total_blocks;
@@ -602,10 +607,17 @@ ReplacedTexture::LoadLevelResult ReplacedTexture::LoadLevelData(VFSFileReference
 				outputSize = levelInfo.m_orig_width * levelInfo.m_orig_height;
 				outputPitch = levelInfo.m_orig_width;
 			}
+			if (dataSizeBytes == 0) {
+				WARN_LOG(Log::TexReplacement, "KTX file has an empty level %d: '%s'", i, filename.c_str());
+				return LoadLevelResult::LOAD_ERROR;
+			}
 			out.resize(dataSizeBytes);
 
 			transcodeState.clear();
-			transcoder.transcode_image_level(i, 0, 0, &out[0], (uint32_t)outputSize, transcoderFormat, 0, (uint32_t)outputPitch, level.h, -1, -1, &transcodeState);
+			if (!transcoder.transcode_image_level(i, 0, 0, &out[0], (uint32_t)outputSize, transcoderFormat, 0, (uint32_t)outputPitch, level.h, -1, -1, &transcodeState)) {
+				WARN_LOG(Log::TexReplacement, "Failed to transcode level %d of the KTX file: '%s'", i, filename.c_str());
+				return LoadLevelResult::LOAD_ERROR;
+			}
 			level.w = levelInfo.m_orig_width;
 			level.h = levelInfo.m_orig_height;
 			if (i != 0)

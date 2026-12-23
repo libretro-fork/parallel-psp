@@ -7572,7 +7572,8 @@ namespace basist
 
 		const bool endpoints_are_grayscale = sym_codec.get_bits(1) != 0;
 
-		m_local_endpoints.resize(num_endpoints);
+		if (!m_local_endpoints.try_resize(num_endpoints))
+			return false;
 
 		color32 prev_color5(16, 16, 16, 0);
 		uint32_t prev_inten = 0;
@@ -7609,7 +7610,8 @@ namespace basist
 
 		sym_codec.stop();
 
-		m_local_selectors.resize(num_selectors);
+		if (!m_local_selectors.try_resize(num_selectors))
+			return false;
 		
 		if (!sym_codec.init(pSelectors_data, selectors_data_size))
 		{
@@ -7844,6 +7846,8 @@ namespace basist
 		}
 
 		approx_move_to_front selector_history_buf(m_selector_history_buf_size);
+		if (selector_history_buf.size() != m_selector_history_buf_size)
+			return false;
 				
 		uint32_t cur_selector_rle_count = 0;
 
@@ -7871,8 +7875,8 @@ namespace basist
 
 		if (pState->m_block_endpoint_preds[0].size() < num_blocks_x)
 		{
-			pState->m_block_endpoint_preds[0].resize(num_blocks_x);
-			pState->m_block_endpoint_preds[1].resize(num_blocks_x);
+			if (!pState->m_block_endpoint_preds[0].try_resize(num_blocks_x) || !pState->m_block_endpoint_preds[1].try_resize(num_blocks_x))
+				return false;
 		}
 
 		uint32_t cur_pred_bits = 0;
@@ -8788,7 +8792,9 @@ namespace basist
 			assert(alpha_length);
 
 			// Temp buffer to hold alpha block endpoint/selector indices
-			basisu::vector<uint32_t> temp_block_indices(total_slice_blocks);
+			basisu::vector<uint32_t> temp_block_indices;
+			if (!temp_block_indices.try_resize(total_slice_blocks))
+				return false;
 
 			// First transcode alpha data to temp buffer
 			//status = transcode_slice(pData, data_size, slice_index + 1, &temp_block_indices[0], total_slice_blocks, block_format::cIndices, sizeof(uint32_t), decode_flags, pSlice_descs[slice_index].m_num_blocks_x, pState);
@@ -10229,7 +10235,8 @@ namespace basist
 
 		const uint32_t total_slices = pHeader->m_total_slices;
 
-		file_info.m_slice_info.resize(total_slices);
+		if (!file_info.m_slice_info.try_resize(total_slices))
+			return false;
 
 		file_info.m_slices_size = 0;
 
@@ -10246,7 +10253,8 @@ namespace basist
 		file_info.m_userdata1 = pHeader->m_userdata1;
 
 		file_info.m_image_mipmap_levels.resize(0);
-		file_info.m_image_mipmap_levels.resize(pHeader->m_total_images);
+		if (!file_info.m_image_mipmap_levels.try_resize(pHeader->m_total_images))
+			return false;
 
 		file_info.m_total_images = pHeader->m_total_images;
 
@@ -16407,7 +16415,9 @@ namespace basist
 		if (!basisu::is_pow2(width) || !basisu::is_pow2(height))
 			return false;
 
-		basisu::vector<uint32_t> temp_endpoints(num_blocks_x * num_blocks_y);
+		basisu::vector<uint32_t> temp_endpoints;
+		if (!temp_endpoints.try_resize(num_blocks_x * num_blocks_y))
+			return false;
 
 		for (uint32_t y = 0; y < num_blocks_y; y++)
 		{
@@ -16466,7 +16476,9 @@ namespace basist
 		if (!basisu::is_pow2(width) || !basisu::is_pow2(height))
 			return false;
 
-		basisu::vector<uint32_t> temp_endpoints(num_blocks_x * num_blocks_y);
+		basisu::vector<uint32_t> temp_endpoints;
+		if (!temp_endpoints.try_resize(num_blocks_x * num_blocks_y))
+			return false;
 
 		for (uint32_t y = 0; y < num_blocks_y; y++)
 		{

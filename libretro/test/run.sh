@@ -295,6 +295,12 @@ python3 "$root/Tools/MakeTestDumps.py" --check || { echo "FAIL: the test dumps a
 
 # The core reports through the log and carries on: no prints, traps, dialogs or exits in it.
 (cd "$root" && python3 Tools/CheckNoTraps.py) || exit 1
+# The bundled libraries are held to it by what the built core imports.
+if command -v nm >/dev/null 2>&1; then
+	bad=$(nm -D --undefined-only "$root/libretro/parallel_psp_libretro.so" 2>/dev/null | awk '{print $NF}' | sed 's/@.*//' |
+		grep -xE 'abort|exit|_exit|_Exit|quick_exit|printf|puts|putchar|perror|__assert_fail' | sort -u | tr '\n' ' ')
+	[ -z "$bad" ] || { echo "FAIL: the core imports $bad"; exit 1; }
+fi
 for scene in flatshade renderstate shading; do
 	pixels=$(cat "$here/data/$scene.pixels")
 	save=$(mktemp -d)

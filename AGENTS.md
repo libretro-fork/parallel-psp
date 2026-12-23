@@ -123,7 +123,8 @@ for it:
    ends the process, raises a trap or opens a dialog: no `printf`, `abort`, `exit`, `assert`,
    `Crash()` or `MessageBox`. A check that fails is an `ERROR_LOG` and a return the caller can
    live with. `_dbg_assert_` is the one exception, and compiles to nothing outside a debug build.
-   `Tools/CheckNoTraps.py` scans for the calls and is run by `libretro/test/run.sh`.
+   `Tools/CheckNoTraps.py` scans for the calls and is run by `libretro/test/run.sh`, which also
+   fails when the built core imports `abort`, `exit` or `printf`: the bundled libraries count.
 
 ## Build and validation
 

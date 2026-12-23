@@ -51,6 +51,7 @@
 #include <jni.h>
 #endif
 
+#include "ext/basis_universal/basisu_transcoder.h"
 #include "Common/Data/Collections/TinySet.h"
 #include "Common/Data/Collections/FastVec.h"
 #include "Common/Data/Collections/CharQueue.h"
@@ -195,6 +196,28 @@ bool TestMathUtil() {
 
 // A failed assertion is reported and the code after it runs: a core does not take its
 // frontend down, and puts no dialog in front of it.
+// An allocation the transcoder's containers cannot get is a failure to report, not an abort.
+bool TestBasisVectorAllocFails() {
+	struct Big { uint8_t bytes[1 << 20]; };
+	basisu::vector<Big> v;
+	v.resize(2);
+	EXPECT_EQ_INT((int)v.size(), 2);
+	// Four thousand terabytes: no allocator hands this out.
+	EXPECT_FALSE(v.try_resize(0xF0000000u));
+	EXPECT_EQ_INT((int)v.size(), 2);
+	v.resize(0xF0000000u);
+	EXPECT_EQ_INT((int)v.size(), 2);
+	EXPECT_TRUE(v.try_resize(3));
+	EXPECT_EQ_INT((int)v.size(), 3);
+
+	basisu::vector<uint32_t> small;
+	EXPECT_TRUE(small.try_resize(16));
+	small.push_back(7);
+	EXPECT_EQ_INT((int)small.size(), 17);
+	EXPECT_EQ_INT((int)small[16], 7);
+	return true;
+}
+
 bool TestAssertCarriesOn() {
 	ResetHitAnyAsserts();
 	int after = 0;
@@ -3010,6 +3033,7 @@ bool TestAvcFrontend() {
 }
 
 bool TestTextureReplacer();
+bool TestKtx2Transcode();
 bool TestTemporalUpscaler();
 bool TestIndexGenerator();
 bool TestD3D12ShaderBank();
@@ -3036,6 +3060,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(VFPUDot),
 	TEST_ITEM(MathUtil),
 	TEST_ITEM(AssertCarriesOn),
+	TEST_ITEM(BasisVectorAllocFails),
 	TEST_ITEM(Parsers),
 	TEST_ITEM(TruncateCpy),
 	TEST_ITEM(MemBlockInfoSaveState),
@@ -3101,6 +3126,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(GEMath),
 	TEST_ITEM(Demangle),
 	TEST_ITEM(TextureReplacer),
+	TEST_ITEM(Ktx2Transcode),
 	TEST_ITEM(FatShortNames),
 #ifdef PPSSPP_VIDEO_SURFACE_GPU_TEST
 	TEST_ITEM(VulkanVideoSurface),

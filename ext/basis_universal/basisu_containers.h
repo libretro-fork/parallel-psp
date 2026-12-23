@@ -15,9 +15,6 @@
 #define HAS_MALLOC_USABLE_SIZE 1
 #endif
 
-// Set to 1 to always check vector operator[], front(), and back() even in release.
-#define BASISU_VECTOR_FORCE_CHECKING 0
-
 // If 1, the vector container will not query the CRT to get the size of resized memory blocks.
 #define BASISU_VECTOR_DETERMINISTIC 1
 
@@ -273,7 +270,8 @@ namespace basisu
          m_size(0),
          m_capacity(0)
       {
-         increase_capacity(n, false);
+         if (!increase_capacity(n, false))
+            return;
          construct_array(m_p, n, init);
          m_size = n;
       }
@@ -283,7 +281,8 @@ namespace basisu
          m_size(0),
          m_capacity(0)
       {
-         increase_capacity(other.m_size, false);
+         if (!increase_capacity(other.m_size, false))
+            return;
 
          m_size = other.m_size;
 
@@ -329,7 +328,8 @@ namespace basisu
          else
          {
             clear();
-            increase_capacity(other.m_size, false);
+            if (!increase_capacity(other.m_size, false))
+               return *this;
          }
 
          if (BASISU_IS_BITWISE_COPYABLE(T))
@@ -365,80 +365,19 @@ namespace basisu
       //BASISU_FORCE_INLINE const T& operator[] (uint32_t i) const { assert(i < m_size); return m_p[i]; }
       //BASISU_FORCE_INLINE T& operator[] (uint32_t i) { assert(i < m_size); return m_p[i]; }
             
-#if !BASISU_VECTOR_FORCE_CHECKING
       BASISU_FORCE_INLINE const T& operator[] (size_t i) const { assert(i < m_size); return m_p[i]; }
       BASISU_FORCE_INLINE T& operator[] (size_t i) { assert(i < m_size); return m_p[i]; }
-#else
-      BASISU_FORCE_INLINE const T& operator[] (size_t i) const 
-      { 
-          if (i >= m_size)
-          {
-              fprintf(stderr, "operator[] invalid index: %u, max entries %u, type size %u\n", (uint32_t)i, m_size, (uint32_t)sizeof(T));
-              abort();
-          }
-          return m_p[i]; 
-      }
-      BASISU_FORCE_INLINE T& operator[] (size_t i) 
-      { 
-          if (i >= m_size)
-          {
-              fprintf(stderr, "operator[] invalid index: %u, max entries %u, type size %u\n", (uint32_t)i, m_size, (uint32_t)sizeof(T));
-              abort();
-          }
-          return m_p[i]; 
-      }
-#endif
 
       // at() always includes range checking, even in final builds, unlike operator [].
       // The first element is returned if the index is out of range.
       BASISU_FORCE_INLINE const T& at(size_t i) const { assert(i < m_size); return (i >= m_size) ? m_p[0] : m_p[i]; }
       BASISU_FORCE_INLINE T& at(size_t i) { assert(i < m_size); return (i >= m_size) ? m_p[0] : m_p[i]; }
             
-#if !BASISU_VECTOR_FORCE_CHECKING
       BASISU_FORCE_INLINE const T& front() const { assert(m_size); return m_p[0]; }
       BASISU_FORCE_INLINE T& front() { assert(m_size); return m_p[0]; }
 
       BASISU_FORCE_INLINE const T& back() const { assert(m_size); return m_p[m_size - 1]; }
       BASISU_FORCE_INLINE T& back() { assert(m_size); return m_p[m_size - 1]; }
-#else
-      BASISU_FORCE_INLINE const T& front() const 
-      { 
-          if (!m_size)
-          {
-              fprintf(stderr, "front: vector is empty, type size %u\n", (uint32_t)sizeof(T));
-              abort();
-          }
-          return m_p[0]; 
-      }
-      BASISU_FORCE_INLINE T& front() 
-      { 
-          if (!m_size)
-          {
-              fprintf(stderr, "front: vector is empty, type size %u\n", (uint32_t)sizeof(T));
-              abort();
-          }
-          return m_p[0]; 
-      }
-
-      BASISU_FORCE_INLINE const T& back() const 
-      { 
-          if(!m_size)
-          {
-              fprintf(stderr, "back: vector is empty, type size %u\n", (uint32_t)sizeof(T));
-              abort();
-          }
-          return m_p[m_size - 1]; 
-      }
-      BASISU_FORCE_INLINE T& back() 
-      { 
-          if (!m_size)
-          {
-              fprintf(stderr, "back: vector is empty, type size %u\n", (uint32_t)sizeof(T));
-              abort();
-          }
-          return m_p[m_size - 1]; 
-      }
-#endif
 
       BASISU_FORCE_INLINE const T* get_ptr() const { return m_p; }
       BASISU_FORCE_INLINE T* get_ptr() { return m_p; }
@@ -538,8 +477,9 @@ namespace basisu
                scalar_type<T>::destruct_array(m_p + new_size, m_size - new_size);
             else
             {
-               if (new_size > m_capacity)
-                  increase_capacity(new_size, (new_size == (m_size + 1)) || grow_hint);
+               // A failed allocation leaves the vector as it was; try_resize() reports it.
+               if ((new_size > m_capacity) && !increase_capacity(new_size, (new_size == (m_size + 1)) || grow_hint))
+                  return;
 
                scalar_type<T>::construct_array(m_p + m_size, new_size - m_size);
             }
@@ -591,9 +531,7 @@ namespace basisu
 
       inline T* enlarge(uint32_t i)
       {
-         uint32_t cur_size = m_size;
-         resize(cur_size + i, true);
-         return get_ptr() + cur_size;
+         return try_enlarge(i);
       }
 
       inline T* try_enlarge(uint32_t i)
@@ -608,8 +546,8 @@ namespace basisu
       {
          assert(!m_p || (&obj < m_p) || (&obj >= (m_p + m_size)));
 
-         if (m_size >= m_capacity)
-            increase_capacity(m_size + 1, true);
+         if ((m_size >= m_capacity) && !increase_capacity(m_size + 1, true))
+            return;
 
          scalar_type<T>::construct(m_p + m_size, obj);
          m_size++;
@@ -633,8 +571,8 @@ namespace basisu
 
       inline void push_back_value(T obj)
       {
-         if (m_size >= m_capacity)
-            increase_capacity(m_size + 1, true);
+         if ((m_size >= m_capacity) && !increase_capacity(m_size + 1, true))
+            return;
 
          scalar_type<T>::construct(m_p + m_size, obj);
          m_size++;
@@ -658,7 +596,8 @@ namespace basisu
             return;
 
          const uint32_t orig_size = m_size;
-         resize(m_size + n, true);
+         if (!try_resize(m_size + n, true))
+            return;
 
          const uint32_t num_to_move = orig_size - index;
 
@@ -1475,12 +1414,9 @@ namespace basisu
          {
             grow();
 
-            // This must succeed.
+            // Fails only when the table could not grow: nothing is inserted then.
             if (!insert_no_grow(result, k, v))
-            {
-               fprintf(stderr, "insert() failed");
-               abort();
-            }
+               return insert_result(end(), false);
          }
 
          return result;
@@ -1964,9 +1900,6 @@ namespace basisu
    template<typename Key, typename Value, typename Hasher, typename Equals>
    struct bitwise_movable< hash_map<Key, Value, Hasher, Equals> > { enum { cFlag = true }; };
    
-#if BASISU_HASHMAP_TEST
-   extern void hash_map_test();
-#endif
       
 } // namespace basisu
 

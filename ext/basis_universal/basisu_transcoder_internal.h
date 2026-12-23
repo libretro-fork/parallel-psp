@@ -132,16 +132,16 @@ namespace basist
 				return true;
 			}
 
-			m_code_sizes.resize(total_syms);
+			if (!m_code_sizes.try_resize(total_syms))
+				return false;
 			memcpy(&m_code_sizes[0], pCode_sizes, total_syms);
 
 			const uint32_t huffman_fast_lookup_size = 1 << fast_lookup_bits;
 
 			m_lookup.resize(0);
-			m_lookup.resize(huffman_fast_lookup_size);
-
 			m_tree.resize(0);
-			m_tree.resize(total_syms * 2);
+			if (!m_lookup.try_resize(huffman_fast_lookup_size) || !m_tree.try_resize(total_syms * 2))
+				return false;
 
 			uint32_t syms_using_codesize[basisu::cHuffmanMaxSupportedInternalCodeSize + 1];
 			basisu::clear_obj(syms_using_codesize);
@@ -223,8 +223,8 @@ namespace basist
 					const int idx = -tree_cur - 1;
 					if (idx < 0)
 						return false;
-					else if (idx >= (int)m_tree.size())
-						m_tree.resize(idx + 1);
+					else if (idx >= (int)m_tree.size() && !m_tree.try_resize(idx + 1))
+						return false;
 										
 					if (!m_tree[idx])
 					{
@@ -248,8 +248,8 @@ namespace basist
 				const int idx = -tree_cur - 1;
 				if (idx < 0)
 					return false;
-				else if (idx >= (int)m_tree.size())
-					m_tree.resize(idx + 1);
+				else if (idx >= (int)m_tree.size() && !m_tree.try_resize(idx + 1))
+					return false;
 
 				if (m_tree[idx] != 0)
 				{
@@ -630,11 +630,12 @@ namespace basist
 
 		void reset()
 		{
+			// Zeroed in place: no free and allocation in the middle of a decode.
 			const uint32_t n = (uint32_t)m_values.size();
 
-			m_values.clear();
-
-			init(n);
+			for (uint32_t i = 0; i < n; i++)
+				m_values[i] = 0;
+			m_rover = n / 2;
 		}
 
 	private:

@@ -23,9 +23,14 @@ INCFLAGS += \
 	-I$(NATIVEDIR) \
 	-I$(EXTDIR)/libkirk \
 	-I$(EXTDIR)/xbrz \
-	-I$(EXTDIR)/glew
+	-I$(EXTDIR)/glext
 
-SOURCES_C += $(LIBRETRODIR)/ext/glew/glew.c
+ifneq ($(GLES), 1)
+SOURCES_C += \
+	$(LIBRETROCOMMONDIR)/glsym/glsym_gl.c \
+	$(LIBRETROCOMMONDIR)/glsym/rglgen.c \
+	$(COMMONDIR)/GPU/OpenGL/GLExtra.c
+endif
 SOURCES_C += $(GPUCOMMONDIR)/temporal_upscaler.c
 
 SOURCES_C += \

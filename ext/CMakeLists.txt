@@ -1,6 +1,3 @@
-if(NOT USING_GLES2)
-	add_subdirectory(glew)
-endif()
 
 
 add_subdirectory(snappy)

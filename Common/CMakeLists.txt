@@ -173,6 +173,8 @@ add_library(Common STATIC
 	GPU/OpenGL/GLSLProgram.h
 	GPU/OpenGL/gl3stub.c
 	GPU/OpenGL/gl3stub.h
+	GPU/OpenGL/GLExtra.c
+	GPU/OpenGL/GLExtra.h
 	GPU/OpenGL/GLFeatures.cpp
 	GPU/OpenGL/GLFeatures.h
 	GPU/OpenGL/GLFrameData.cpp
@@ -342,9 +344,9 @@ endif()
 
 target_compile_definitions(Common PRIVATE Z7_CRC_NUM_TABLES=1)
 
-if(TARGET Ext::GLEW)
-	target_link_libraries(Common Ext::GLEW)
-endif()
+# The GL 1.1 entry points Common's OpenGL code calls directly.
+target_link_libraries(Common ${OPENGL_LIBRARIES})
+
 
 if(WIN32)
 	target_link_libraries(Common winmm dsound dxguid d2d1 dwrite d3d11 Version dbghelp)

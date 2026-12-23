@@ -10,12 +10,9 @@
 #include <GLES2/gl2ext.h>
 #define GL_BGRA_EXT 0x80E1
 #else // OpenGL
-#include "GL/glew.h"
-#if defined(__APPLE__)
-#include <OpenGL/gl.h>
-#else
-#include <GL/gl.h>
-#endif
+// The GL headers, and every entry point past GL 1.1 as a pointer that
+// GLResolveSymbols() fills from the context's own loader.
+#include "Common/GPU/OpenGL/GLExtra.h"
 #endif
 
 #ifdef USING_GLES2

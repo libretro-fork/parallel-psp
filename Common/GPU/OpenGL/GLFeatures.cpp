@@ -7,10 +7,6 @@
 
 #if PPSSPP_API(ANY_GL)
 #include "Common/GPU/OpenGL/GLCommon.h"
-
-#if defined(_WIN32)
-#include "GL/wglew.h"
-#endif
 #endif
 
 #include "Common/GPU/OpenGL/GLFeatures.h"
@@ -246,7 +242,7 @@ bool CheckGLExtensions() {
 		if (gl_extensions.VersionGEThan(4, 3, 0)) {
 			gl_extensions.GLES3 = true;
 #ifdef USING_GLES2
-			// Try to load up the other funcs if we're not using glew.
+			// Try to load up the other funcs: desktop GL has them resolved already.
 			gl3stubInit();
 #endif
 		}
@@ -316,7 +312,7 @@ bool CheckGLExtensions() {
 			}
 		}
 #else
-		// If we have GLEW/similar, assume GLES3 loaded.
+		// On desktop GL every entry point is resolved already: assume GLES3 loaded.
 		gl_extensions.GLES3 = gl_extensions.ver[0] >= 3;
 #endif
 

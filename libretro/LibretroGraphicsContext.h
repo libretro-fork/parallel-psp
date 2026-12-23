@@ -15,6 +15,11 @@
 #define NATIVEWIDTH  480
 #define NATIVEHEIGHT 272
 
+// The frontend's GL loader, from SET_HW_RENDER.
+extern "C" {
+extern retro_hw_get_proc_address_t libretro_get_proc_address;
+}
+
 class LibretroGraphicsContext : public GraphicsContext {
 public:
 	LibretroGraphicsContext() {}

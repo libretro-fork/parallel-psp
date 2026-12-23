@@ -16,14 +16,11 @@ bool LibretroGLCoreContext::InitAPI(void *wnd, std::string *deviceName, std::str
 }
 
 void LibretroGLCoreContext::CreateDrawContext() {
-	if (!glewInitDone) {
+	if (!glSymbolsResolved) {
 #if !PPSSPP_PLATFORM(IOS) && !defined(USING_GLES2)
-		if (glewInit() != GLEW_OK) {
-			ERROR_LOG(Log::G3D, "glewInit() failed.\n");
-			return;
-		}
+		GLResolveSymbols(libretro_get_proc_address);
 #endif
-		glewInitDone = true;
+		glSymbolsResolved = true;
 		// We requested RETRO_HW_CONTEXT_OPENGL_CORE; tell GLFeatures so the
 		// Core-profile workaround in CheckGLExtensions (which force-enables
 		// ARB_framebuffer_object / ARB_vertex_array_object) fires. Apple's

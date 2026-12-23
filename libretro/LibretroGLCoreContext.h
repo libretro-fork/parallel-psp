@@ -48,5 +48,5 @@ private:
 	}
 
 	GLRenderManager *renderManager_ = nullptr;
-	bool glewInitDone = false;
+	bool glSymbolsResolved = false;
 };

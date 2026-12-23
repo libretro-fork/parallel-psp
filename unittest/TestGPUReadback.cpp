@@ -71,6 +71,14 @@ bool TestVulkanReadbackPlan() {
 #ifndef USING_GLES2
 #include "Common/GPU/OpenGL/GLFeatures.h"
 #include "Common/GPU/OpenGL/GLRenderManager.h"
+
+// The context's entry points: the driver's, and opengl32's own for the GL 1.1 ones.
+static rglgen_func_t WGLProcAddress(const char *name) {
+	rglgen_func_t proc = (rglgen_func_t)wglGetProcAddress(name);
+	if (!proc)
+		proc = (rglgen_func_t)GetProcAddress(GetModuleHandleA("opengl32.dll"), name);
+	return proc;
+}
 #endif
 #include <memory>
 #include <vector>
@@ -252,7 +260,7 @@ bool TestGLReadback() {
 	EXPECT_TRUE(index && SetPixelFormat(dc, index, &format));
 	HGLRC context = wglCreateContext(dc);
 	EXPECT_TRUE(context && wglMakeCurrent(dc, context));
-	EXPECT_EQ_INT(glewInit(), GLEW_OK);
+	GLResolveSymbols(&WGLProcAddress);
 	while (glGetError() != GL_NO_ERROR) {
 	}
 	ResetGLExtensions();

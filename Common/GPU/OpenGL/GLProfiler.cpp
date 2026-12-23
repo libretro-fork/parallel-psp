@@ -29,7 +29,7 @@ static PFNGLGETQUERYOBJECTUI64VPROC glGetQueryObjectui64v = nullptr;
 
 // GLCommon.h provides access to GL functions:
 // - On GLES: function pointers from gl3stub.h, loaded via eglGetProcAddress
-// - On desktop GL: GLEW provides the functions
+// - On desktop GL: glsym provides the functions
 
 void GLProfiler::Init() {
 	supported_ = false;

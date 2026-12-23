@@ -196,7 +196,6 @@ if(UNIX AND NOT (APPLE OR ANDROID) AND VULKAN)
 endif()
 
 
-	add_compile_definitions(GLEW_NO_GLU)
 	if(NOT MSVC)
 		add_compile_options(-fPIC)
 	endif()
@@ -214,9 +213,8 @@ if(USE_NO_MMAP)
 endif()
 
 
-# Not sure if this is the best way - what about system glew?
-# Anyway, glew will be going away anyway.
-include_directories(ext/glew)
+# GL/glext.h for toolchains that have none (MSVC).
+include_directories(ext/glext)
 
 if(OPENXR AND NOT ARMV7_DEVICE)
 	set(OPENGL_LIBRARIES GLESv3 EGL)
@@ -508,6 +506,12 @@ add_library(libretro-common STATIC
 	libretro/libretro-common/time/rtime.c
 	libretro/libretro-common/vfs/vfs_implementation.c)
 target_include_directories(libretro-common PUBLIC libretro/libretro-common/include)
+if(NOT USING_GLES2)
+	# Desktop OpenGL entry points, resolved through the context's loader.
+	target_sources(libretro-common PRIVATE
+		libretro/libretro-common/glsym/glsym_gl.c
+		libretro/libretro-common/glsym/rglgen.c)
+endif()
 # CHD's rlzma decoder is built above; HAVE_RCHD_LZMA enables its consumer.
 # rlzma itself needs no separate HAVE_LZMA/HAVE_7ZIP definition.
 target_compile_definitions(libretro-common PUBLIC HAVE_THREADS HAVE_RZSTD HAVE_RFLAC

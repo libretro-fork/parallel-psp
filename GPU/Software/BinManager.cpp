@@ -165,6 +165,7 @@ BinManager::BinManager() {
 	for (auto &r : itemRefs_)
 		retro_atomic_int_init(&r, 0);
 	states_.Setup();
+	stateNotes_ = (BinStateNote *)calloc(states_.Capacity(), sizeof(BinStateNote));
 	cluts_.Setup();
 	queue_.Setup();
 }
@@ -174,6 +175,7 @@ BinManager::~BinManager() {
 	waitable_->Wait();
 	delete waitable_;
 	FreeAlignedMemory(tiles_);
+	free(stateNotes_);
 
 	for (int i = 0; i < MAX_POSSIBLE_TASKS; ++i) {
 		for (DrawBinItemsTask *task : taskLists_[i].tasks)
@@ -194,6 +196,12 @@ void BinManager::PushState() {
 			const size_t oldHead = states_.head_;
 			const size_t oldCapacity = states_.Capacity();
 			states_.Grow(oldCapacity * 2);
+			// The notes move as the states did: in order, from index 0.
+			BinStateNote *notes = (BinStateNote *)calloc(oldCapacity * 2, sizeof(BinStateNote));
+			for (size_t i = 0; i < oldCapacity; ++i)
+				notes[i] = stateNotes_[(oldHead + i) % oldCapacity];
+			free(stateNotes_);
+			stateNotes_ = notes;
 			auto moved = [&](uint16_t index) {
 				return (uint16_t)((index + oldCapacity - oldHead) % oldCapacity);
 			};
@@ -204,6 +212,7 @@ void BinManager::PushState() {
 	}
 	creatingState_ = true;
 	stateIndex_ = (uint16_t)states_.Push(RasterizerState());
+	stateNotes_[stateIndex_] = BinStateNote();
 	// When new funcs are compiled, we need to flush if WX exclusive. Compiling can also clear the caches,
 	// losing the funcs picked before it, so then compute it again.
 	for (int tries = 0; tries < 3; ++tries) {
@@ -295,8 +304,8 @@ void BinManager::UpdateState() {
 		selfRender_ = selfRender;
 		ClearDirty(SoftDirty::BINNER_OVERLAP);
 	}
-	states_[stateIndex_].selfTexture = selfRender_;
-	states_[stateIndex_].texFlushGen = texFlushGen_;
+	stateNotes_[stateIndex_].selfTexture = selfRender_;
+	stateNotes_[stateIndex_].texFlushGen = texFlushGen_;
 }
 
 // The GE samples through its texture cache, so a primitive that textures from the buffer it draws to
@@ -320,7 +329,7 @@ const RasterizerState &BinManager::SelfTextureSnapshot(const BinItem &item, cons
 		sameTexture = sameTexture && selfTexAddr_[i] == state.texaddr[i] && selfTexBuf_[i].size() == state.texbufw[i] * bits / 8 * state.samplerID.cached.sizes[i].h;
 	}
 	const bool cacheSized = totalBytes <= 8192;
-	if (cacheSized && selfTexCached_ && sameTexture && selfTexFlushGen_ == state.texFlushGen) {
+	if (cacheSized && selfTexCached_ && sameTexture && selfTexFlushGen_ == stateNotes_[item.stateIndex].texFlushGen) {
 		for (int i = 0; i <= state.maxTexLevel; ++i) {
 			if (!selfTexBuf_[i].empty())
 				selfTexState_.texptr[i] = selfTexBuf_[i].data();
@@ -330,7 +339,7 @@ const RasterizerState &BinManager::SelfTextureSnapshot(const BinItem &item, cons
 	if (cacheSized && !(selfTexCached_ && sameTexture))
 		selfTexValid_ = false;
 	selfTexCached_ = cacheSized;
-	selfTexFlushGen_ = state.texFlushGen;
+	selfTexFlushGen_ = stateNotes_[item.stateIndex].texFlushGen;
 
 	for (int i = 0; i <= state.maxTexLevel; ++i) {
 		const u8 *src = state.texptr[i];
@@ -480,26 +489,21 @@ void BinManager::UpdateClut(const void *src) {
 }
 
 // Adds a primitive's vertex flags to the current state. The threads may already be drawing with that one, and
-// changing its flags would change how it's optimized: then the primitive starts a new, unoptimized state instead.
-template <typename F>
-void BinManager::AddFlags(F calculate) {
+// read its flags: then it is left as it is, and the primitive starts a new, unoptimized state instead.
+void BinManager::AddFlags(Rasterizer::RasterizerStateFlags flags) {
 	RasterizerState &state = states_[stateIndex_];
-	if (state.liveGen != tileGen_) {
-		calculate(&state);
+	const RasterizerStateFlags all = state.flags | flags;
+	if (all == state.flags)
+		return;
+	if (stateNotes_[stateIndex_].liveGen != tileGen_) {
+		state.flags = all;
 		return;
 	}
-	// The threads don't read the flags.
-	const RasterizerStateFlags old = state.flags;
-	calculate(&state);
-	if (state.flags == old)
-		return;
-	state.flags = old;
-	const bool selfTexture = state.selfTexture;
-	const uint32_t texFlushGen = state.texFlushGen;
+	const BinStateNote note = stateNotes_[stateIndex_];
 	PushState();
-	states_[stateIndex_].selfTexture = selfTexture;
-	states_[stateIndex_].texFlushGen = texFlushGen;
-	calculate(&states_[stateIndex_]);
+	stateNotes_[stateIndex_].selfTexture = note.selfTexture;
+	stateNotes_[stateIndex_].texFlushGen = note.texFlushGen;
+	states_[stateIndex_].flags |= flags;
 }
 
 void BinManager::AddTriangle(const VertexData &v0, const VertexData &v1, const VertexData &v2) {
@@ -521,7 +525,7 @@ void BinManager::AddTriangle(const VertexData &v0, const VertexData &v1, const V
 
 	if (queue_.Full())
 		MakeRoom();
-	AddFlags([&](RasterizerState *state) { CalculateRasterStateFlags(state, v0, v1, v2); });
+	AddFlags(VertexStateFlags(states_[stateIndex_], v0, v1, v2));
 	queue_.Push(BinItem{ BinItemType::TRIANGLE, stateIndex_, range, v0, v1, v2 });
 	ItemQueued();
 }
@@ -533,7 +537,7 @@ void BinManager::AddClearRect(const VertexData &v0, const VertexData &v1) {
 
 	if (queue_.Full())
 		MakeRoom();
-	AddFlags([&](RasterizerState *state) { CalculateRasterStateFlags(state, v0, v1, true); });
+	AddFlags(VertexStateFlags(states_[stateIndex_], v0, v1, true));
 	queue_.Push(BinItem{ BinItemType::CLEAR_RECT, stateIndex_, range, v0, v1 });
 	ItemQueued();
 }
@@ -545,7 +549,7 @@ void BinManager::AddRect(const VertexData &v0, const VertexData &v1) {
 
 	if (queue_.Full())
 		MakeRoom();
-	AddFlags([&](RasterizerState *state) { CalculateRasterStateFlags(state, v0, v1, true); });
+	AddFlags(VertexStateFlags(states_[stateIndex_], v0, v1, true));
 	queue_.Push(BinItem{ BinItemType::RECT, stateIndex_, range, v0, v1 });
 	ItemQueued();
 }
@@ -557,7 +561,7 @@ void BinManager::AddSprite(const VertexData &v0, const VertexData &v1) {
 
 	if (queue_.Full())
 		MakeRoom();
-	AddFlags([&](RasterizerState *state) { CalculateRasterStateFlags(state, v0, v1, true); });
+	AddFlags(VertexStateFlags(states_[stateIndex_], v0, v1, true));
 	queue_.Push(BinItem{ BinItemType::SPRITE, stateIndex_, range, v0, v1 });
 	ItemQueued();
 }
@@ -569,7 +573,7 @@ void BinManager::AddLine(const VertexData &v0, const VertexData &v1) {
 
 	if (queue_.Full())
 		MakeRoom();
-	AddFlags([&](RasterizerState *state) { CalculateRasterStateFlags(state, v0, v1, false); });
+	AddFlags(VertexStateFlags(states_[stateIndex_], v0, v1, false));
 	queue_.Push(BinItem{ BinItemType::LINE, stateIndex_, range, v0, v1 });
 	ItemQueued();
 }
@@ -581,7 +585,7 @@ void BinManager::AddPoint(const VertexData &v0) {
 
 	if (queue_.Full())
 		MakeRoom();
-	AddFlags([&](RasterizerState *state) { CalculateRasterStateFlags(state, v0); });
+	AddFlags(VertexStateFlags(states_[stateIndex_], v0));
 	queue_.Push(BinItem{ BinItemType::POINT, stateIndex_, range, v0 });
 	ItemQueued();
 }
@@ -610,7 +614,7 @@ void BinManager::Drain() {
 	while (!queue_.Empty()) {
 		const BinItem &item = queue_.PeekNext();
 		const RasterizerState &state = states_[item.stateIndex];
-		if (state.selfTexture) {
+		if (stateNotes_[item.stateIndex].selfTexture) {
 			DrawSplit(item, SelfTextureSnapshot(item, state));
 		} else {
 			selfTexValid_ = false;
@@ -656,7 +660,7 @@ void BinManager::DistributeItems(size_t end) {
 		const size_t index = distributePos_;
 		const BinItem &item = queue_[index];
 		// From now on the threads may draw with it, so it doesn't change (AddedFlags).
-		states_[item.stateIndex].liveGen = tileGen_;
+		stateNotes_[item.stateIndex].liveGen = tileGen_;
 		const int tx1 = std::clamp(item.range.x1 >> tileShiftX_, 0, tilesX_ - 1);
 		const int tx2 = std::clamp(item.range.x2 >> tileShiftX_, 0, tilesX_ - 1);
 		const int ty1 = std::clamp(item.range.y1 >> tileShiftY_, 0, tilesY_ - 1);
@@ -913,7 +917,7 @@ void BinManager::OptimizePendingStates(uint16_t first, uint16_t last) {
 	for (int i = 0; i < count; ++i) {
 		size_t pos = (first + i) % capacity;
 		// The threads may be drawing with it.
-		if (states_[pos].liveGen == tileGen_)
+		if (stateNotes_[pos].liveGen == tileGen_)
 			continue;
 		OptimizeRasterState(&states_[pos]);
 	}
@@ -1287,7 +1291,7 @@ void BinManager::DrainDependent() {
 
 	const BinItem &item = queue_[last];
 	const RasterizerState &state = states_[item.stateIndex];
-	if (state.selfTexture) {
+	if (stateNotes_[item.stateIndex].selfTexture) {
 		DrawSplit(item, SelfTextureSnapshot(item, state));
 	} else {
 		selfTexValid_ = false;

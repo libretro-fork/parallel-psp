@@ -108,7 +108,9 @@ for it:
    Whatever lets a waiter go on (a count reaching zero, a notify) is the last thing a thread does
    with the object waited for: the waiter may free it at once. `libretro/test/tsan.sh` runs the
    core under ThreadSanitizer on all three renderers; a new report is fixed, not added to
-   `tsan.supp`.
+   `tsan.supp`. What a worker thread is handed does not change while it may be working on it
+   (the software renderer's states: the binner keeps its own notes beside them), and a worker
+   reads nothing of the CPU or the timing: the emulation thread passes what it needs.
 7. **Renderers: nothing compiled, allocated or copied twice on the draw path.** A pipeline state,
    shader or program whose need can be known earlier is made earlier: at device creation (the
    motion vector passes, thin3d's presets) or at load from the keys kept per game (the Vulkan and

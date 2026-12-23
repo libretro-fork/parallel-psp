@@ -530,6 +530,10 @@ static inline uint32_t NormalizeAddress(uint32_t addr) {
 }
 
 void NotifyMemInfoPC(MemBlockFlags flags, uint32_t start, uint32_t size, uint32_t pc, const char *tagStr, size_t strLength) {
+	NotifyMemInfoAt(flags, start, size, pc, CoreTiming::GetTicks(currentMIPS), tagStr, strLength);
+}
+
+void NotifyMemInfoAt(MemBlockFlags flags, uint32_t start, uint32_t size, uint32_t pc, uint64_t ticks, const char *tagStr, size_t strLength) {
 	if (size == 0) {
 		return;
 	}
@@ -539,7 +543,7 @@ void NotifyMemInfoPC(MemBlockFlags flags, uint32_t start, uint32_t size, uint32_
 	// When the setting is off, we skip smaller info to keep things fast.
 	if (MemBlockInfoDetailed(size) && flags != MemBlockFlags::READ) {
 		PendingNotifyMem info{ flags, start, size };
-		info.ticks = CoreTiming::GetTicks(currentMIPS);
+		info.ticks = ticks;
 		info.pc = pc;
 
 		size_t copyLength = strLength;

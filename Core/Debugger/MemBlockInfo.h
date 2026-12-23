@@ -54,6 +54,9 @@ struct MemBlockInfo {
 
 void NotifyMemInfo(MemBlockFlags flags, uint32_t start, uint32_t size, const char *tag, size_t tagLength);
 void NotifyMemInfoPC(MemBlockFlags flags, uint32_t start, uint32_t size, uint32_t pc, const char *tag, size_t tagLength);
+// For work done off the emulation thread: the PC and the time are the ones that thread had when
+// it handed the work over, as the CPU state is not the worker's to read.
+void NotifyMemInfoAt(MemBlockFlags flags, uint32_t start, uint32_t size, uint32_t pc, uint64_t ticks, const char *tag, size_t tagLength);
 void NotifyMemInfoCopy(uint32_t destPtr, uint32_t srcPtr, uint32_t size, const char *prefix, size_t prefixLen);
 template<size_t Count>
 inline void NotifyMemInfoCopy(uint32_t destPtr, uint32_t srcPtr, uint32_t size, const char (&prefix)[Count]) {

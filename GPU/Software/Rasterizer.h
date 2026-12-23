@@ -75,12 +75,8 @@ struct RasterizerState {
 	uint16_t texbufw[8]{};
 	const u8 *texptr[8]{};
 	float textureLodSlope;
-	// TEXFLUSHes before this state (BinManager::SelfTextureSnapshot).
-	uint32_t texFlushGen = 0;
 	RasterizerStateFlags flags = RasterizerStateFlags::NONE;
 	RasterizerStateFlags lastFlags = RasterizerStateFlags::INVALID;
-	// The binner's tile generation in which threads may be drawing with it (BinManager::DistributeItems).
-	uint32_t liveGen = 0;
 
 	struct {
 		uint8_t maxTexLevel : 3;
@@ -94,8 +90,6 @@ struct RasterizerState {
 		bool magFilt : 1;
 		bool antialiasLines : 1;
 		bool textureProj : 1;
-		// Textures from the buffer it draws to (BinManager::SelfTextureSnapshot).
-		bool selfTexture : 1;
 	};
 
 #if defined(SOFTGPU_MEMORY_TAGGING_DETAILED) || defined(SOFTGPU_MEMORY_TAGGING_BASIC)
@@ -108,9 +102,11 @@ struct RasterizerState {
 };
 
 void ComputeRasterizerState(RasterizerState *state, BinManager *binner);
-void CalculateRasterStateFlags(RasterizerState *state, const VertexData &v0);
-void CalculateRasterStateFlags(RasterizerState *state, const VertexData &v0, const VertexData &v1, bool forceFlat);
-void CalculateRasterStateFlags(RasterizerState *state, const VertexData &v0, const VertexData &v1, const VertexData &v2);
+// What a primitive's vertices add to the flags of the state it is drawn with. Writes nothing: the
+// drawing threads may be reading the state.
+RasterizerStateFlags VertexStateFlags(const RasterizerState &state, const VertexData &v0);
+RasterizerStateFlags VertexStateFlags(const RasterizerState &state, const VertexData &v0, const VertexData &v1, bool forceFlat);
+RasterizerStateFlags VertexStateFlags(const RasterizerState &state, const VertexData &v0, const VertexData &v1, const VertexData &v2);
 bool OptimizeRasterState(RasterizerState *state);
 
 // Draws a triangle if its vertices are specified in counter-clockwise order

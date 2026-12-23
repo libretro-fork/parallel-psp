@@ -313,6 +313,8 @@ public:
 	FILE *audioDump = nullptr;
 
 	void Mix(u32 outAddr, u32 inAddr, int leftVol, int rightVol, bool mute);
+	// Called on the emulation thread before each Mix(), wherever that one runs.
+	static void SetMixOrigin(u32 pc, u64 ticks);
 	void MixVoice(SasVoice &voice);
 
 	// Applies reverb to send buffer, according to waveformEffect.

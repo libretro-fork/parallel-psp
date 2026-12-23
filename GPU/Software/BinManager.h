@@ -275,6 +275,17 @@ protected:
 
 private:
 	BinStateQueue states_;
+	// What the binner alone keeps for each state, by the state's index. The drawing threads read the
+	// states, whole at times, so nothing in a state changes once they may be drawing with it.
+	struct BinStateNote {
+		// The tile generation in which threads may be drawing with the state (DistributeItems).
+		uint32_t liveGen = 0;
+		// TEXFLUSHes before the state (SelfTextureSnapshot).
+		uint32_t texFlushGen = 0;
+		// Textures from the buffer it draws to (SelfTextureSnapshot).
+		bool selfTexture = false;
+	};
+	BinStateNote *stateNotes_ = nullptr;
 	BinClutQueue cluts_;
 	uint16_t stateIndex_;
 	uint16_t clutIndex_;
@@ -379,8 +390,7 @@ private:
 	const Rasterizer::RasterizerState &SelfTextureSnapshot(const BinItem &item, const Rasterizer::RasterizerState &state);
 	void OptimizePendingStates(uint16_t first, uint16_t last);
 	void PushState();
-	template <typename F>
-	void AddFlags(F calculate);
+	void AddFlags(Rasterizer::RasterizerStateFlags flags);
 	BinCoords Scissor(BinCoords range);
 	BinCoords Range(const VertexData &v0, const VertexData &v1, const VertexData &v2);
 	BinCoords Range(const VertexData &v0, const VertexData &v1);

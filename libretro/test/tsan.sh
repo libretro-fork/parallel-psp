@@ -34,6 +34,12 @@ demos=$root/pspautotests/demos
 check "software cube" "$demos" "$here/lrtest" "$core" "$demos/cubevfpu.prx" 120 20
 check "software curves" "$demos" "$here/lrtest" "$core" "$demos/splinesurface.pbp" 40
 check "software video" "$root/pspautotests/tests/video/pmf" "$here/lrtest" "$core" "$root/pspautotests/tests/video/pmf/pmf.prx" 120 30
+# Draws that add to a state the workers are drawing with, and mixing on the SAS thread.
+tests=$root/pspautotests/tests
+check "software curves, states" "$tests/gpu/primitives" "$here/lrtest" "$core" "$tests/gpu/primitives/bezier.prx" 60 20
+check "software lines" "$tests/gpu/exact" "$here/lrtest" "$core" "$tests/gpu/exact/lines.prx" 60 20
+check "software sas" "$tests/audio/sascore" "$here/lrtest" "$core" "$tests/audio/sascore/keyon.prx" 60 20
+check "software sas pcm" "$tests/audio/sascore" "$here/lrtest" "$core" "$tests/audio/sascore/pcm.prx" 60 20
 # OpenGL runs the game on a thread of its own: states, options, context and core resets, unload.
 check "gl cube" "$demos" "$here/lrgltest" "$core" "$demos/cubevfpu.prx" 240
 check "gl palette" "$demos" "$here/lrgltest" "$core" "$demos/clut.pbp" 240

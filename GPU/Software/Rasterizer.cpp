@@ -181,36 +181,36 @@ void ComputeRasterizerState(RasterizerState *state, BinManager *binner) {
 #endif
 }
 
-static inline void CalculateRasterStateFlags(RasterizerState *state, const VertexData &v0, bool useColor) {
+static inline RasterizerStateFlags VertexFlags(const VertexData &v0, bool useColor) {
+	RasterizerStateFlags flags = RasterizerStateFlags::NONE;
 	if (useColor) {
 		if ((v0.color0 & 0x00FFFFFF) != 0x00FFFFFF)
-			state->flags |= RasterizerStateFlags::VERTEX_NON_FULL_WHITE;
+			flags |= RasterizerStateFlags::VERTEX_NON_FULL_WHITE;
 		uint8_t alpha = v0.color0 >> 24;
 		if (alpha != 0)
-			state->flags |= RasterizerStateFlags::VERTEX_ALPHA_NON_ZERO;
+			flags |= RasterizerStateFlags::VERTEX_ALPHA_NON_ZERO;
 		if (alpha != 0xFF)
-			state->flags |= RasterizerStateFlags::VERTEX_ALPHA_NON_FULL;
+			flags |= RasterizerStateFlags::VERTEX_ALPHA_NON_FULL;
 	}
 	if (!(v0.fogdepth >= 255.0f / 256.0f))
-		state->flags |= RasterizerStateFlags::VERTEX_HAS_FOG;
+		flags |= RasterizerStateFlags::VERTEX_HAS_FOG;
+	return flags;
 }
 
-void CalculateRasterStateFlags(RasterizerState *state, const VertexData &v0) {
-	CalculateRasterStateFlags(state, v0, true);
+RasterizerStateFlags VertexStateFlags(const RasterizerState &state, const VertexData &v0) {
+	return VertexFlags(v0, true);
 }
 
-void CalculateRasterStateFlags(RasterizerState *state, const VertexData &v0, const VertexData &v1, bool forceFlat) {
-	CalculateRasterStateFlags(state, v0, !forceFlat && state->shadeGouraud);
-	CalculateRasterStateFlags(state, v1, true);
+RasterizerStateFlags VertexStateFlags(const RasterizerState &state, const VertexData &v0, const VertexData &v1, bool forceFlat) {
+	RasterizerStateFlags flags = VertexFlags(v0, !forceFlat && state.shadeGouraud) | VertexFlags(v1, true);
 	// Antialiased lines replace the alpha with their coverage (DrawLine), anywhere from 0 to 128.
-	if (state->antialiasLines && !forceFlat)
-		state->flags |= RasterizerStateFlags::VERTEX_ALPHA_NON_FULL;
+	if (state.antialiasLines && !forceFlat)
+		flags |= RasterizerStateFlags::VERTEX_ALPHA_NON_FULL;
+	return flags;
 }
 
-void CalculateRasterStateFlags(RasterizerState *state, const VertexData &v0, const VertexData &v1, const VertexData &v2) {
-	CalculateRasterStateFlags(state, v0, state->shadeGouraud);
-	CalculateRasterStateFlags(state, v1, state->shadeGouraud);
-	CalculateRasterStateFlags(state, v2, true);
+RasterizerStateFlags VertexStateFlags(const RasterizerState &state, const VertexData &v0, const VertexData &v1, const VertexData &v2) {
+	return VertexFlags(v0, state.shadeGouraud) | VertexFlags(v1, state.shadeGouraud) | VertexFlags(v2, true);
 }
 
 static inline int OptimizePixelIDFlags(const RasterizerStateFlags &flags) {
@@ -516,7 +516,7 @@ RasterizerState OptimizeFlatRasterizerState(const RasterizerState &origState, co
 
 	// Sometimes, a particular draw can do better than the overall state.
 	state.flags = ClearFlags(state.flags, RasterizerStateFlags::VERTEX_FLAT_RESET);
-	CalculateRasterStateFlags(&state, v1, true);
+	state.flags |= VertexFlags(v1, true);
 
 	RasterizerStateFlags optimize = DetectStateOptimizations(&state);
 	if (OptimizeAllFlags(state.flags) != OptimizeAllFlags(optimize)) {

@@ -122,6 +122,7 @@ static int __SasEnqueueMix(u32 outAddr, u32 inAddr = 0, int leftVol = 0, int rig
 		// No thread, call it immediately.
 		const int mixUs = sas->EstimateMixUs();
 		const bool mute = g_sasMuteFlag;
+		SasInstance::SetMixOrigin(currentMIPS->pc, CoreTiming::GetTicks(currentMIPS));
 		sas->Mix(outAddr, inAddr, leftVol, rightVol, mute);
 		return mixUs;
 	}
@@ -133,6 +134,7 @@ static int __SasEnqueueMix(u32 outAddr, u32 inAddr = 0, int leftVol = 0, int rig
 	sasThreadParams.inAddr = inAddr;
 	sasThreadParams.leftVol = leftVol;
 	sasThreadParams.rightVol = rightVol;
+	SasInstance::SetMixOrigin(currentMIPS->pc, CoreTiming::GetTicks(currentMIPS));
 
 	retro_atomic_store_release_int(&sasThreadState, SasThreadState::QUEUED);
 	sasWork.Notify();

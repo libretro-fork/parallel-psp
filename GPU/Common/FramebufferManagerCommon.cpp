@@ -42,9 +42,7 @@
 #include "GPU/GPUCommon.h"
 #include "GPU/GPUState.h"
 
-// For a stack XXH3_state_t.
-#define XXH_STATIC_LINKING_ONLY
-#include "ext/xxhash.h"
+#include <encodings/xxh3.h>
 
 static size_t FormatFramebufferName(const VirtualFramebuffer *vfb, char *tag, size_t len) {
 	return snprintf(tag, len, "FB_%08x_%08x_%dx%d_%s", vfb->fb_address, vfb->z_address, vfb->bufferWidth, vfb->bufferHeight, GeBufferFormatToString(vfb->fb_format));
@@ -1455,14 +1453,14 @@ Draw::Texture *FramebufferManagerCommon::MakePixelTexture(const u8 *srcPixels, G
 	// Compute hash of contents.
 	uint64_t imageHash;
 	if (widthInBytes == srcStrideInBytes) {
-		imageHash = XXH3_64bits(srcPixels, widthInBytes * height);
+		imageHash = xxh3_64(srcPixels, widthInBytes * height, 0);
 	} else {
-		XXH3_state_t hashState;
-		XXH3_64bits_reset(&hashState);
+		xxh3_state_t hashState;
+		xxh3_reset(&hashState, 0);
 		for (int y = 0; y < height; y++) {
-			XXH3_64bits_update(&hashState, srcPixels + srcStrideInBytes * y, widthInBytes);
+			xxh3_update(&hashState, srcPixels + srcStrideInBytes * y, widthInBytes);
 		}
-		imageHash = XXH3_64bits_digest(&hashState);
+		imageHash = xxh3_digest(&hashState);
 	}
 
 	Draw::DataFormat texFormat = Draw::DataFormat::R8G8B8A8_UNORM;

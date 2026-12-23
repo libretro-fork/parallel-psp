@@ -16,8 +16,8 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include <algorithm>
-#include "ext/jpge/jpgd.h"
 
+#include "Common/Data/Format/JPEG.h"
 #include "Common/CommonTypes.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
@@ -34,7 +34,8 @@
 // Uncomment if you want to dump JPEGs loaded through sceJpeg to a file
 // #define JPEG_DEBUG
 #ifdef JPEG_DEBUG
-#include "ext/xxhash.h"
+#include <encodings/xxh3.h>
+#include <encodings/xxh32.h>
 #include "Common/File/FileUtil.h"
 #include "Common/StringUtils.h"
 #endif
@@ -271,15 +272,10 @@ static int DecodeJpeg(u32 jpegAddr, int jpegSize, u32 imageAddr, int &usec) {
 	if (jpegSize < 2 || buf[0] != 0xFF || buf[1] != 0xD8)
 		return hleLogError(Log::ME, SCE_JPEG_ERROR_NO_SOI, "no SOI found, invalid data");
 
-	int width, height, actual_components;
-	unsigned char *jpegBuf = jpgd::decompress_jpeg_image_from_memory(buf, jpegSize, &width, &height, &actual_components, 3);
-
-	if (actual_components != 3 && actual_components != 1) {
-		// The assumption that the image was RGB was wrong...
-		// Try again.
-		int components = actual_components;
-		jpegBuf = jpgd::decompress_jpeg_image_from_memory(buf, jpegSize, &width, &height, &actual_components, components);
-	}
+	// (as RGB whatever the file holds: a grey one too)
+	int width = 0, height = 0;
+	const int actual_components = 3;
+	unsigned char *jpegBuf = JpegDecodeRGB(buf, jpegSize, &width, &height);
 
 	if (jpegBuf == nullptr) {
 		return hleLogError(Log::ME, SCE_JPEG_ERROR_INVALID_DATA, "unable to decompress jpeg");
@@ -368,15 +364,10 @@ static int JpegGetOutputInfo(u32 jpegAddr, int jpegSize, u32 colourInfoAddr) {
 	if (jpegSize < 2 || buf[0] != 0xFF || buf[1] != 0xD8)
 		return hleLogError(Log::ME, SCE_JPEG_ERROR_NO_SOI, "no SOI found, invalid data");
 
-	int width, height, actual_components;
-	unsigned char *jpegBuf = jpgd::decompress_jpeg_image_from_memory(buf, jpegSize, &width, &height, &actual_components, 3);
-
-	if (actual_components != 3 && actual_components != 1) {
-		// The assumption that the image was RGB was wrong...
-		// Try again.
-		int components = actual_components;
-		jpegBuf = jpgd::decompress_jpeg_image_from_memory(buf, jpegSize, &width, &height, &actual_components, components);
-	}
+	// (as RGB whatever the file holds: a grey one too)
+	int width = 0, height = 0;
+	const int actual_components = 3;
+	unsigned char *jpegBuf = JpegDecodeRGB(buf, jpegSize, &width, &height);
 
 	if (jpegBuf == nullptr) {
 		return hleLogError(Log::ME, SCE_JPEG_ERROR_INVALID_DATA, "unable to decompress jpeg");
@@ -397,7 +388,7 @@ static int JpegGetOutputInfo(u32 jpegAddr, int jpegSize, u32 colourInfoAddr) {
 
 #ifdef JPEG_DEBUG
 		const u8 *jpegDumpBuf = Memory::GetPointerOrException(jpegAddr);
-		u32 jpeg_xxhash = XXH32((const char *)jpegDumpBuf, jpegSize, 0xC0108888);
+		u32 jpeg_xxhash = xxh32((const char *)jpegDumpBuf, jpegSize, 0xC0108888);
 		Path jpegDir("Jpeg");
 		Path jpegFile = jpegDir / StringFromFormat("%X.jpg", jpeg_xxhash);
 		FILE *wfp = File::OpenCFile(jpegFile, "wb");
@@ -506,15 +497,10 @@ static int JpegDecodeMJpegYCbCr(u32 jpegAddr, int jpegSize, u32 yCbCrAddr, int y
 	if (jpegSize < 2 || buf[0] != 0xFF || buf[1] != 0xD8)
 		return hleLogError(Log::ME, SCE_JPEG_ERROR_NO_SOI, "no SOI found, invalid data");
 
-	int width, height, actual_components;
-	unsigned char *jpegBuf = jpgd::decompress_jpeg_image_from_memory(buf, jpegSize, &width, &height, &actual_components, 3);
-
-	if (actual_components != 3 && actual_components != 1) {
-		// The assumption that the image was RGB was wrong...
-		// Try again.
-		int components = actual_components;
-		jpegBuf = jpgd::decompress_jpeg_image_from_memory(buf, jpegSize, &width, &height, &actual_components, components);
-	}
+	// (as RGB whatever the file holds: a grey one too)
+	int width = 0, height = 0;
+	const int actual_components = 3;
+	unsigned char *jpegBuf = JpegDecodeRGB(buf, jpegSize, &width, &height);
 
 	if (jpegBuf == nullptr) {
 		return hleLogError(Log::ME, SCE_JPEG_ERROR_INVALID_DATA, "unable to decompress jpeg");

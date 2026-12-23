@@ -18,12 +18,6 @@
 #include "ppsspp_config.h"
 #if PPSSPP_ARCH(LOONGARCH64)
 
-#include "ext/cpu_features/include/cpuinfo_loongarch.h"
-
-#if defined(CPU_FEATURES_OS_LINUX)
-#define USE_CPU_FEATURES 1
-#endif
-
 #include <cstring>
 #include <set>
 #include <sstream>
@@ -47,6 +41,7 @@ public:
 
 	int ProcessorCount();
 	int TotalLogicalCount();
+	bool HasFeature(const char *name);
 
 private:
 	std::vector<std::vector<std::string>> cores_;
@@ -70,6 +65,24 @@ LoongArchCPUInfoParser::LoongArchCPUInfoParser() {
 			cores_[index].push_back(line);
 		}
 	}
+}
+
+// Whether /proc/cpuinfo's "Features" line names it.
+bool LoongArchCPUInfoParser::HasFeature(const char *name) {
+	const std::string word = std::string(" ") + name + " ";
+	for (const auto &core : cores_) {
+		for (const auto &line : core) {
+			if (line.compare(0, 8, "Features") != 0)
+				continue;
+			const size_t colon = line.find(':');
+			if (colon == line.npos)
+				continue;
+			const std::string words = " " + line.substr(colon + 1) + " ";
+			if (words.find(word) != words.npos)
+				return true;
+		}
+	}
+	return false;
 }
 
 int LoongArchCPUInfoParser::ProcessorCount() {
@@ -169,26 +182,26 @@ void CPUInfo::Detect()
 	LOONGARCH_LBT_MIPS  = ExtensionSupported(hwcap, 12);
 	LOONGARCH_PTW       = ExtensionSupported(hwcap, 13);
 
-#ifdef USE_CPU_FEATURES
-	// Only ever add to what the hwcaps said. GetLoongArchInfo reads /proc/cpuinfo and nothing
-	// else, so anywhere that isn't the real thing - under qemu-user, where /proc/cpuinfo belongs
-	// to the host - it reports no features at all, and letting it assign would turn off LSX and
-	// with it every vector path in the JIT.
-	cpu_features::LoongArchInfo info = cpu_features::GetLoongArchInfo();
-	LOONGARCH_CPUCFG    = true;
-	LOONGARCH_LAM       = LOONGARCH_LAM      || info.features.LAM;
-	LOONGARCH_UAL       = LOONGARCH_UAL      || info.features.UAL;
-	LOONGARCH_FPU       = LOONGARCH_FPU      || info.features.FPU;
-	LOONGARCH_LSX       = LOONGARCH_LSX      || info.features.LSX;
-	LOONGARCH_LASX      = LOONGARCH_LASX     || info.features.LASX;
-	LOONGARCH_CRC32     = LOONGARCH_CRC32    || info.features.CRC32;
-	LOONGARCH_COMPLEX   = LOONGARCH_COMPLEX  || info.features.COMPLEX;
-	LOONGARCH_CRYPTO    = LOONGARCH_CRYPTO   || info.features.CRYPTO;
-	LOONGARCH_LVZ       = LOONGARCH_LVZ      || info.features.LVZ;
-	LOONGARCH_LBT_X86   = LOONGARCH_LBT_X86  || info.features.LBT_X86;
-	LOONGARCH_LBT_ARM   = LOONGARCH_LBT_ARM  || info.features.LBT_ARM;
-	LOONGARCH_LBT_MIPS  = LOONGARCH_LBT_MIPS || info.features.LBT_MIPS;
-	LOONGARCH_PTW       = LOONGARCH_PTW      || info.features.PTW;
+#if defined(__linux__)
+	// Only ever add to what the hwcaps said: under qemu-user /proc/cpuinfo belongs to the
+	// host and names none of them, and letting it decide would turn off LSX and with it
+	// every vector path in the JIT.
+	{
+		LoongArchCPUInfoParser features;
+		LOONGARCH_LAM       = LOONGARCH_LAM      || features.HasFeature("lam");
+		LOONGARCH_UAL       = LOONGARCH_UAL      || features.HasFeature("ual");
+		LOONGARCH_FPU       = LOONGARCH_FPU      || features.HasFeature("fpu");
+		LOONGARCH_LSX       = LOONGARCH_LSX      || features.HasFeature("lsx");
+		LOONGARCH_LASX      = LOONGARCH_LASX     || features.HasFeature("lasx");
+		LOONGARCH_CRC32     = LOONGARCH_CRC32    || features.HasFeature("crc32");
+		LOONGARCH_COMPLEX   = LOONGARCH_COMPLEX  || features.HasFeature("complex");
+		LOONGARCH_CRYPTO    = LOONGARCH_CRYPTO   || features.HasFeature("crypto");
+		LOONGARCH_LVZ       = LOONGARCH_LVZ      || features.HasFeature("lvz");
+		LOONGARCH_LBT_X86   = LOONGARCH_LBT_X86  || features.HasFeature("lbt_x86");
+		LOONGARCH_LBT_ARM   = LOONGARCH_LBT_ARM  || features.HasFeature("lbt_arm");
+		LOONGARCH_LBT_MIPS  = LOONGARCH_LBT_MIPS || features.HasFeature("lbt_mips");
+		LOONGARCH_PTW       = LOONGARCH_PTW      || features.HasFeature("ptw");
+	}
 #endif
 }
 

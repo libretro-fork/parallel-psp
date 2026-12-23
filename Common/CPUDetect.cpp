@@ -19,11 +19,8 @@
 #include "ppsspp_config.h"
 #if (PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)) && !defined(__EMSCRIPTEN__)
 
-#include "ext/cpu_features/include/cpuinfo_x86.h"
-
-#if defined(CPU_FEATURES_OS_FREEBSD) || defined(CPU_FEATURES_OS_LINUX) || defined(CPU_FEATURES_OS_ANDROID) || defined(CPU_FEATURES_OS_MACOS) || defined(CPU_FEATURES_OS_WINDOWS)
-#define USE_CPU_FEATURES 1
-#endif
+#include <libretro.h>
+#include <features/features_cpu.h>
 
 #ifdef __ANDROID__
 #include <sys/stat.h>
@@ -63,20 +60,7 @@ void do_cpuid(u32 regs[4], u32 cpuid_leaf) {
 	__cpuid((int *)regs, cpuid_leaf);
 }
 
-#define do_xgetbv _xgetbv
-
 #else  // !_WIN32
-
-#ifdef _M_SSE
-
-#include <emmintrin.h>
-
-static uint64_t do_xgetbv(unsigned int index) {
-	unsigned int eax, edx;
-	__asm__ __volatile__("xgetbv" : "=a"(eax), "=d"(edx) : "c"(index));
-	return ((uint64_t)edx << 32) | eax;
-}
-#endif  // _M_SSE
 
 void do_cpuidex(u32 regs[4], u32 cpuid_leaf, u32 ecxval) {
 #if defined(__i386__) && defined(__PIC__)
@@ -99,6 +83,17 @@ void do_cpuid(u32 regs[4], u32 cpuid_leaf)
 }
 
 #endif  // !win32
+
+// (GCC and clang only give _xgetbv to code built with -mxsave)
+#if defined(__GNUC__) || defined(__clang__)
+static uint64_t do_xgetbv(unsigned int index) {
+	unsigned int eax, edx;
+	__asm__ __volatile__("xgetbv" : "=a"(eax), "=d"(edx) : "c"(index));
+	return ((uint64_t)edx << 32) | eax;
+}
+#else
+#define do_xgetbv _xgetbv
+#endif
 
 #ifndef _XCR_XFEATURE_ENABLED_MASK
 #define _XCR_XFEATURE_ENABLED_MASK 0
@@ -136,9 +131,6 @@ static std::vector<int> ParseCPUList(const std::string &filename) {
 
 // Detects the various cpu features
 void CPUInfo::Detect() {
-#ifdef USE_CPU_FEATURES
-	cpu_features::X86Info info = cpu_features::GetX86Info();
-#endif
 
 	memset(this, 0, sizeof(*this));
 #if PPSSPP_ARCH(X86)
@@ -184,50 +176,15 @@ void CPUInfo::Detect() {
 		vendor = VENDOR_OTHER;
 
 	// Set reasonable default brand string even if brand string not available.
-#ifdef USE_CPU_FEATURES
-	if (info.brand_string[0])
-		strcpy(brand_string, info.brand_string);
-	else
-#endif
-		strcpy(brand_string, cpu_string);
+	strcpy(brand_string, cpu_string);
 
-#ifdef USE_CPU_FEATURES
-	switch (cpu_features::GetX86Microarchitecture(&info)) {
-	case cpu_features::INTEL_ATOM_BNL:
-	case cpu_features::INTEL_ATOM_SMT:
-	case cpu_features::INTEL_ATOM_GMT:
-	case cpu_features::INTEL_ATOM_GMT_PLUS:
-	case cpu_features::INTEL_ATOM_TMT:
-		bAtom = true;
-		break;
-	default:
-		bAtom = false;
-		break;
+	// What libretro-common's detection has and the CPUID reads below have not.
+	{
+		const uint64_t simd = cpu_features_get();
+		bPOPCNT = (simd & RETRO_SIMD_POPCNT) != 0;
+		bMOVBE = (simd & RETRO_SIMD_MOVBE) != 0;
+		bLZCNT = (simd & RETRO_SIMD_LZCNT) != 0;
 	}
-
-	bPOPCNT = info.features.popcnt;
-	bBMI1 = info.features.bmi1;
-	bBMI2 = info.features.bmi2;
-	bBMI2_fast = bBMI2 && (vendor != VENDOR_AMD || info.family >= 0x19);
-	bMOVBE = info.features.movbe;
-	bLZCNT = info.features.lzcnt;
-	bRTM = info.features.rtm;
-
-	bSSE = info.features.sse;
-	bSSE2 = info.features.sse2;
-	bSSE3 = info.features.sse3;
-	bSSSE3 = info.features.ssse3;
-	bSSE4_1 = info.features.sse4_1;
-	bSSE4_2 = info.features.sse4_2;
-	bSSE4A = info.features.sse4a;
-	bAES = info.features.aes;
-	bSHA = info.features.sha;
-	bF16C = info.features.f16c;
-	bAVX = info.features.avx;
-	bAVX2 = info.features.avx2;
-	bFMA3 = info.features.fma3;
-	bFMA4 = info.features.fma4;
-#endif
 
 	// Detect family and other misc stuff.
 	bool ht = false;
@@ -235,32 +192,28 @@ void CPUInfo::Detect() {
 	logical_cpu_count = 1;
 	if (max_std_fn >= 1) {
 		do_cpuid(cpu_id, 0x00000001);
-#ifndef USE_CPU_FEATURES
 		int family = ((cpu_id[0] >> 8) & 0xf) + ((cpu_id[0] >> 20) & 0xff);
 		int model = ((cpu_id[0] >> 4) & 0xf) + ((cpu_id[0] >> 12) & 0xf0);
 		// Detect people unfortunate enough to be running PPSSPP on an Atom
+		// (Bonnell, Saltwell and Silvermont, then Goldmont, Goldmont Plus and Tremont)
 		if (family == 6 && (model == 0x1C || model == 0x26 || model == 0x27 || model == 0x35 || model == 0x36 ||
-		                    model == 0x37 || model == 0x4A || model == 0x4D || model == 0x5A || model == 0x5D))
+		                    model == 0x37 || model == 0x4A || model == 0x4D || model == 0x5A || model == 0x5D ||
+		                    model == 0x70 || model == 0x4C || model == 0x5C || model == 0x7A || model == 0x8A ||
+		                    model == 0x96 || model == 0x9C))
 			bAtom = true;
-#endif
 
 		logical_cpu_count = (cpu_id[1] >> 16) & 0xFF;
 		ht = (cpu_id[3] >> 28) & 1;
 
-#ifndef USE_CPU_FEATURES
 		if ((cpu_id[3] >> 25) & 1) bSSE = true;
 		if ((cpu_id[3] >> 26) & 1) bSSE2 = true;
 		if ((cpu_id[2])       & 1) bSSE3 = true;
 		if ((cpu_id[2] >> 9)  & 1) bSSSE3 = true;
 		if ((cpu_id[2] >> 19) & 1) bSSE4_1 = true;
 		if ((cpu_id[2] >> 20) & 1) bSSE4_2 = true;
-		if ((cpu_id[2] >> 28) & 1) {
-			bAVX = true;
-			if ((cpu_id[2] >> 12) & 1)
-				bFMA3 = true;
-		}
+		// (AVX, and FMA3 and F16C with it, only once the system is known to keep its
+		// registers: below)
 		if ((cpu_id[2] >> 25) & 1) bAES = true;
-#endif
 
 		if ((cpu_id[3] >> 24) & 1)
 		{
@@ -268,7 +221,6 @@ void CPUInfo::Detect() {
 			bFXSR = true;
 		}
 
-#ifndef USE_CPU_FEATURES
 		// AVX support requires 3 separate checks:
 		//  - Is the AVX bit set in CPUID? (>>28)
 		//  - Is the XSAVE bit set in CPUID? ( >>26)
@@ -279,6 +231,8 @@ void CPUInfo::Detect() {
 				bAVX = true;
 				if ((cpu_id[2] >> 12) & 1)
 					bFMA3 = true;
+				if ((cpu_id[2] >> 29) & 1)
+					bF16C = true;
 			}
 		}
 
@@ -303,10 +257,8 @@ void CPUInfo::Detect() {
 		}
 
 		bBMI2_fast = bBMI2 && (vendor != VENDOR_AMD || family >= 0x19);
-#endif
 	}
 	if (max_ex_fn >= 0x80000004) {
-#ifndef USE_CPU_FEATURES
 		// Extract brand string
 		do_cpuid(cpu_id, 0x80000002);
 		memcpy(brand_string, cpu_id, sizeof(cpu_id));
@@ -314,16 +266,13 @@ void CPUInfo::Detect() {
 		memcpy(brand_string + 16, cpu_id, sizeof(cpu_id));
 		do_cpuid(cpu_id, 0x80000004);
 		memcpy(brand_string + 32, cpu_id, sizeof(cpu_id));
-#endif
 	}
 	if (max_ex_fn >= 0x80000001) {
 		// Check for more features.
 		do_cpuid(cpu_id, 0x80000001);
 		if (cpu_id[2] & 1) bLAHFSAHF64 = true;
-#ifndef USE_CPU_FEATURES
 		if ((cpu_id[2] >> 6) & 1) bSSE4A = true;
 		if ((cpu_id[2] >> 16) & 1) bFMA4 = true;
-#endif
 		if ((cpu_id[2] >> 11) & 1) bXOP = true;
 		// CmpLegacy (bit 2) is deprecated.
 		if ((cpu_id[3] >> 29) & 1) bLongMode = true;

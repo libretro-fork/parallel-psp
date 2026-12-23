@@ -26,19 +26,6 @@
 
 #if PPSSPP_ARCH(ARM) || PPSSPP_ARCH(ARM64)
 
-#if PPSSPP_ARCH(ARM)
-#include "ext/cpu_features/include/cpuinfo_arm.h"
-
-#if defined(CPU_FEATURES_OS_LINUX)
-#define USE_CPU_FEATURES 1
-#endif
-#elif PPSSPP_ARCH(ARM64)
-#include "ext/cpu_features/include/cpuinfo_aarch64.h"
-
-#if defined(CPU_FEATURES_OS_LINUX) || defined(CPU_FEATURES_OS_ANDROID) || defined(CPU_FEATURES_OS_WINDOWS)
-#define USE_CPU_FEATURES 1
-#endif
-#endif
 
 #include <cstring>
 #include <ctype.h>
@@ -316,8 +303,14 @@ void CPUInfo::Detect()
 	bVFPv4 = isVFP4;
 	bIDIVa = isVFP4;
 	bIDIVt = isVFP4;
+#if PPSSPP_ARCH(ARM64)
+	// (both are part of every ARM64 system these platforms run on)
+	bFP = true;
+	bASIMD = true;
+#else
 	bFP = false;
 	bASIMD = false;
+#endif
 #else // PPSSPP_PLATFORM(LINUX)
 	truncate_cpy(cpu_string, GetCPUString());
 	truncate_cpy(brand_string, GetCPUBrandString());
@@ -325,7 +318,7 @@ void CPUInfo::Detect()
 	bSwp = CheckCPUFeature("swp");
 	bHalf = CheckCPUFeature("half");
 	bThumb = CheckCPUFeature("thumb");
-	bFastMult = CheckCPUFeature("fastmult");
+	bFastMult = CheckCPUFeature("fastmult") || CheckCPUFeature("fast_mult");
 	bVFP = CheckCPUFeature("vfp");
 	bEDSP = CheckCPUFeature("edsp");
 	bThumbEE = CheckCPUFeature("thumbee");
@@ -345,6 +338,9 @@ void CPUInfo::Detect()
 	// These two require ARMv8 or higher
 	bFP = CheckCPUFeature("fp");
 	bASIMD = CheckCPUFeature("asimd");
+	bSVE = CheckCPUFeature("sve");
+	bSVE2 = CheckCPUFeature("sve2");
+	bFRINT = CheckCPUFeature("frint");
 	num_cores = GetCoreCount();
 #endif
 #if PPSSPP_ARCH(ARM64)
@@ -353,30 +349,6 @@ void CPUInfo::Detect()
 	bASIMD = true;
 #endif
 
-#if PPSSPP_ARCH(ARM) && defined(USE_CPU_FEATURES)
-	cpu_features::ArmInfo info = cpu_features::GetArmInfo();
-	bSwp = info.features.swp;
-	bHalf = info.features.half;
-	bThumb = info.features.thumb;
-	bFastMult = info.features.fastmult;
-	bEDSP = info.features.edsp;
-	bThumbEE = info.features.thumbee;
-	bNEON = info.features.neon;
-	bTLS = info.features.tls;
-	bVFP = info.features.vfp;
-	bVFPv3 = info.features.vfpv3;
-	bVFPv4 = info.features.vfpv4;
-	bIDIVa = info.features.idiva;
-	bIDIVt = info.features.idivt;
-#endif
-#if PPSSPP_ARCH(ARM64) && defined(USE_CPU_FEATURES)
-	cpu_features::Aarch64Info info = cpu_features::GetAarch64Info();
-	bFP = info.features.fp;
-	bASIMD = info.features.asimd;
-	bSVE = info.features.sve;
-	bSVE2 = info.features.sve2;
-	bFRINT = info.features.frint;
-#endif
 }
 
 std::vector<std::string> CPUInfo::Features() {

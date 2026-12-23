@@ -18,15 +18,13 @@
 #include "ppsspp_config.h"
 #if PPSSPP_ARCH(RISCV64)
 
-#include "ext/cpu_features/include/cpuinfo_riscv.h"
-
-#if defined(CPU_FEATURES_OS_LINUX)
-#define USE_CPU_FEATURES 1
-#endif
-
 #include <cstring>
 #include <set>
 #include <sstream>
+// (every Linux C library has getauxval; the Makefile build defines neither)
+#if defined(__linux__) && !defined(HAVE_ELF_AUX_INFO) && !defined(HAVE_GETAUXVAL)
+#define HAVE_GETAUXVAL 1
+#endif
 #if defined(HAVE_GETAUXVAL) || defined(HAVE_ELF_AUX_INFO)
 #include <sys/auxv.h>
 #endif
@@ -52,6 +50,7 @@ public:
 	int TotalLogicalCount();
 
 	std::string ISAString();
+	std::string Uarch();
 	bool FirmwareMatchesCompatible(const std::string &str);
 
 private:
@@ -133,6 +132,18 @@ std::string RiscVCPUInfoParser::ISAString() {
 	return "Unknown";
 }
 
+// The core's name ("sifive,u74-mc"), empty where the kernel gives none.
+std::string RiscVCPUInfoParser::Uarch() {
+	static const char * const marker = "uarch\t\t: ";
+	for (const auto &core : cores_) {
+		for (const auto &line : core) {
+			if (line.find(marker) != line.npos)
+				return line.substr(strlen(marker));
+		}
+	}
+	return std::string();
+}
+
 bool RiscVCPUInfoParser::FirmwareMatchesCompatible(const std::string &str) {
 	if (!firmwareLoaded_) {
 		firmwareLoaded_ = true;
@@ -203,6 +214,9 @@ void CPUInfo::Detect()
 	}
 
 	truncate_cpy(cpu_string, parser.ISAString());
+	const std::string uarch = parser.Uarch();
+	if (!uarch.empty())
+		truncate_cpy(brand_string, uarch);
 
 	// A number of CPUs support a limited set of bitmanip.  It's not all U74, so we use SOC for now...
 	if (parser.FirmwareMatchesCompatible("starfive,jh7110")) {
@@ -246,20 +260,6 @@ void CPUInfo::Detect()
 	// We assume as in RVA20U64 that F means Zicsr is available.
 	RiscV_Zicsr = RiscV_F;
 
-#ifdef USE_CPU_FEATURES
-	cpu_features::RiscvInfo info = cpu_features::GetRiscvInfo();
-	CPU64bit = info.features.RV64I;
-	RiscV_M = info.features.M;
-	RiscV_A = info.features.A;
-	RiscV_F = info.features.F;
-	RiscV_D = info.features.D;
-	RiscV_C = info.features.C;
-	RiscV_V = info.features.V;
-	// Seems to be wrong sometimes, assume we have it if we have F.
-	RiscV_Zicsr = info.features.Zicsr || info.features.F;
-
-	truncate_cpy(brand_string, info.uarch);
-#endif
 }
 
 std::vector<std::string> CPUInfo::Features() {

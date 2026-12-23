@@ -19,7 +19,7 @@
 #include <set>
 #include <algorithm>
 
-#include "ext/xxhash.h"
+#include <encodings/xxh3.h>
 #include "Common/Profiler/Profiler.h"
 
 #include "Common/Log.h"
@@ -584,7 +584,7 @@ u64 IRBlock::CalculateHash() const {
 			MIPSOpcode instr = Memory::ReadUnchecked_Instruction(origAddr_ + off, false);
 			buffer[pos++] = instr.encoding;
 		}
-		return XXH3_64bits(&buffer[0], origSize_);
+		return xxh3_64(&buffer[0], origSize_, 0);
 	}
 	return 0;
 }

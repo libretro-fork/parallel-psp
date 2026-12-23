@@ -18,6 +18,7 @@ python3 "$here/make_vectors.py" "$data" "$root/pspautotests/tests/cpu/cpu_alu/cp
 "$here/softjitabitest"
 "$here/texdecodetest"
 "$here/indexboundstest"
+"$here/extlibtest"
 "$here/tesscachetest"
 ASAN_OPTIONS=detect_leaks=1 "$here/tesscachetest-asan"
 "$here/gluploadtest"

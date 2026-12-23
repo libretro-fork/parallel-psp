@@ -17,7 +17,6 @@
 
 #include <algorithm>  // std::remove
 
-#include "ext/xxhash.h"
 
 #include "Common/System/System.h"
 #include "Common/Data/Color/RGBAUtil.h"

@@ -7,8 +7,6 @@
 #include <string>
 #include <cmath>
 
-#define STB_RECT_PACK_IMPLEMENTATION
-#include "ext/stb/stb_rect_pack.h"
 
 #include "Common/StringUtils.h"
 #include "Common/Render/TextureAtlas.h"
@@ -169,28 +167,26 @@ void Bucket::Pack(int image_width) {
 }
 
 void Bucket::Pack2(int image_width) {
-	// Use stb_rect_pack for packing.
-	stbrp_context context;
-	// These are just temporary storage (the API is allocation-free otherwise).
-	// About one node is needed for each horizontal unit of width.
-	std::vector<stbrp_node> nodes(image_width * 2);
-	stbrp_init_target(&context, image_width, image_width * 2, nodes.data(), (int)nodes.size());
-	// Transfer the rectangles to the rect_pack structs from Data.
-	std::vector<stbrp_rect> rects(data.size());
-	for (int i = 0; i < data.size(); i++) {
-		rects[i].w = (stbrp_coord)data[i].w;
-		rects[i].h = (stbrp_coord)data[i].h;
-		rects[i].id = i;
-	}
-	{
-		stbrp_pack_rects(&context, rects.data(), (int)rects.size());
-	}
-	for (int i = 0; i < (int)data.size(); i++) {
-		int index = rects[i].id;
-		data[index].sx = rects[i].x;
-		data[index].sy = rects[i].y;
-		data[index].ex = rects[i].x + rects[i].w;
-		data[index].ey = rects[i].y + rects[i].h;
+	// Shelves: the rectangles from the tallest down, left to right in rows as high as
+	// the first one of each.
+	std::vector<int> order(data.size());
+	for (int i = 0; i < (int)order.size(); i++)
+		order[i] = i;
+	std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return data[a].h > data[b].h; });
+	int x = 0, y = 0, shelf = 0;
+	for (int index : order) {
+		if (x != 0 && x + data[index].w > image_width) {
+			x = 0;
+			y += shelf;
+			shelf = 0;
+		}
+		data[index].sx = x;
+		data[index].sy = y;
+		data[index].ex = x + data[index].w;
+		data[index].ey = y + data[index].h;
+		x += data[index].w;
+		if (data[index].h > shelf)
+			shelf = data[index].h;
 	}
 	w = image_width;
 	h = 0;

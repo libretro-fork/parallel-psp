@@ -18,12 +18,13 @@
 #include "ppsspp_config.h"
 
 #include <algorithm>
+#include <vector>
 
-#include "ext/jpge/jpge.h"
 
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/File/FileUtil.h"
 #include "Common/File/Path.h"
+#include "Common/Data/Format/JPEG.h"
 #include "Common/Data/Format/PNGLoad.h"
 #include "Common/Log.h"
 #include "Common/System/System.h"
@@ -52,64 +53,23 @@ struct PendingScreenshot {
 
 PendingScreenshot g_pendingScreenshot;
 
-class JPEGFileStream : public jpge::output_stream {
-public:
-	JPEGFileStream(const Path &filename) {
-		fp_ = File::OpenCFile(filename, "wb");
+static bool WriteScreenshotToJPEG(const Path &filename, int width, int height, const uint8_t *image_data, int quality) {
+	std::vector<uint8_t> jpeg(JpegEncodeBound(width, height));
+	const size_t size = JpegEncodeRGB(jpeg.data(), jpeg.size(), image_data, width, height, quality);
+	if (size == 0) {
+		return false;
 	}
-	~JPEGFileStream() {
-		if (fp_ ) {
-			fclose(fp_);
-		}
-	}
-	bool put_buf(const void *buf, int len) override {
-		if (!fp_) {
-			return false;
-		}
-		if (fwrite(buf, len, 1, fp_) != 1) {
-			fclose(fp_);
-			fp_ = nullptr;
-			return false;
-		}
-		return true;
-	}
-	bool Valid() {
-		return fp_ != nullptr;
-	}
-private:
-	FILE *fp_;
-};
-
-static bool WriteScreenshotToJPEG(const Path &filename, int width, int height, int num_channels, const uint8_t *image_data, const jpge::params &comp_params) {
-	JPEGFileStream dst_stream(filename);
-	if (!dst_stream.Valid()) {
+	FILE *fp = File::OpenCFile(filename, "wb");
+	if (!fp) {
 		ERROR_LOG(Log::IO, "Unable to open screenshot file for writing.");
 		return false;
 	}
-
-	jpge::jpeg_encoder dst_image;
-	if (!dst_image.init(&dst_stream, width, height, num_channels, comp_params)) {
-		return false;
-	}
-
-	for (u32 pass_index = 0; pass_index < dst_image.get_total_passes(); pass_index++) {
-		for (int i = 0; i < height; i++) {
-			const uint8_t *buf = image_data + i * width * num_channels;
-			if (!dst_image.process_scanline(buf)) {
-				return false;
-			}
-		}
-		if (!dst_image.process_scanline(nullptr)) {
-			return false;
-		}
-	}
-
-	if (!dst_stream.Valid()) {
+	const bool written = fwrite(jpeg.data(), size, 1, fp) == 1;
+	fclose(fp);
+	if (!written) {
 		ERROR_LOG(Log::System, "Screenshot file write failed.");
 	}
-
-	dst_image.deinit();
-	return dst_stream.Valid();
+	return written;
 }
 
 static bool ConvertPixelTo8888RGBA(GPUDebugBufferFormat fmt, u8 &r, u8 &g, u8 &b, u8 &a, const void *buffer, int offset, bool rev) {
@@ -439,9 +399,7 @@ bool Save888RGBScreenshot(const Path &filename, ScreenshotFormat fmt, const u8 *
 	if (fmt == ScreenshotFormat::PNG) {
 		return pngSave(filename, bufferRGB888, w, h, 3);
 	} else if (fmt == ScreenshotFormat::JPG) {
-		jpge::params params;
-		params.m_quality = 90;
-		return WriteScreenshotToJPEG(filename, w, h, 3, bufferRGB888, params);
+		return WriteScreenshotToJPEG(filename, w, h, bufferRGB888, 90);
 	} else {
 		return false;
 	}

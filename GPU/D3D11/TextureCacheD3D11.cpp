@@ -33,7 +33,6 @@
 #include "GPU/D3D11/D3D11Util.h"
 #include "Core/Config.h"
 
-#include "ext/xxhash.h"
 
 using namespace Microsoft::WRL;
 

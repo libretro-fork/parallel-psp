@@ -109,6 +109,8 @@ add_library(Common STATIC
 	Data/Format/JSONWriter.cpp
 	Data/Format/DDSLoad.cpp
 	Data/Format/DDSLoad.h
+	Data/Format/JPEG.cpp
+	Data/Format/JPEG.h
 	Data/Format/PNGLoad.cpp
 	Data/Format/PNGLoad.h
 	Data/Format/ZIMLoad.cpp
@@ -324,10 +326,6 @@ add_library(Common STATIC
 	SysError.cpp
 	TimeUtil.cpp
 	TimeUtil.h
-	${CMAKE_SOURCE_DIR}/ext/jpge/jpgd.cpp
-	${CMAKE_SOURCE_DIR}/ext/jpge/jpgd.h
-	${CMAKE_SOURCE_DIR}/ext/jpge/jpge.cpp
-	${CMAKE_SOURCE_DIR}/ext/jpge/jpge.h
 	${CommonNonLibretro}
 )
 
@@ -337,7 +335,7 @@ if(IOS)
 	target_compile_definitions(Common PUBLIC GLES_SILENCE_DEPRECATION)
 endif()
 
-target_link_libraries(Common Ext::Snappy cpu_features)
+target_link_libraries(Common Ext::Snappy)
 
 if(SDL_LIB_TARGET AND TARGET SDL3::Headers)
 	target_link_libraries(Common SDL3::Headers)

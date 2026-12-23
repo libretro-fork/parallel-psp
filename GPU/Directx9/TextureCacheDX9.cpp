@@ -34,7 +34,6 @@
 #include "GPU/Common/TextureDecoder.h"
 #include "Core/Config.h"
 
-#include "ext/xxhash.h"
 #include "Common/Math/math_util.h"
 
 // PSP texture data is decoded into CPU memory, then converted to the native D3D9 layout on upload.

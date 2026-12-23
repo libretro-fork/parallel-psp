@@ -32,8 +32,7 @@
 #include "Core/CoreTiming.h"
 #include "Core/HW/Camera.h"
 #include "Core/MemMapHelpers.h"
-#include "ext/jpge/jpgd.h"
-#include "ext/jpge/jpge.h"
+#include "Common/Data/Format/JPEG.h"
 
 
 Camera::Config *config;
@@ -451,17 +450,16 @@ int Camera::encodeToFit(int maxSize, const std::function<int(int quality)> &enco
 // Re-encodes a frame until it fits maxSize, like the PSP camera compresses to the game's framesize.
 // Most platforms' capture code encodes at a fixed quality, so this is the common fallback.
 static bool RecompressToFit(const unsigned char *image, long long length, int maxSize, std::vector<uint8_t> *out) {
-	int width = 0, height = 0, comps = 0;
-	unsigned char *rgb = jpgd::decompress_jpeg_image_from_memory(image, (int)length, &width, &height, &comps, 3);
+	int width = 0, height = 0;
+	unsigned char *rgb = JpegDecodeRGB(image, (size_t)length, &width, &height);
 	if (!rgb) {
 		return false;
 	}
-	out->resize(width * height * 3 + 1024);
+	// (a picture that does not fit in maxSize is no use anyway, and counts as too big)
+	out->resize(maxSize);
 	int size = Camera::encodeToFit(maxSize, [&](int quality) {
-		jpge::params params;
-		params.m_quality = quality;
-		int outSize = (int)out->size();
-		return jpge::compress_image_to_jpeg_file_in_memory(out->data(), outSize, width, height, 3, rgb, params) ? outSize : -1;
+		const size_t outSize = JpegEncodeRGB(out->data(), out->size(), rgb, width, height, quality);
+		return outSize ? (int)outSize : -1;
 	});
 	free(rgb);
 	if (size < 0 || size > maxSize) {

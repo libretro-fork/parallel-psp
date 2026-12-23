@@ -4,7 +4,7 @@
 #include <cstring>
 #include <vector>
 
-#include "ext/xxhash.h"
+#include <encodings/xxh3.h>
 #include "Common/CommonFuncs.h"
 #include "Common/Log.h"
 
@@ -12,7 +12,7 @@
 // Seems to be ubiquitous on ARM64 though.
 template<class K>
 inline uint32_t HashKey(const K &k) {
-	return XXH3_64bits(&k, sizeof(k)) & 0xFFFFFFFF;
+	return xxh3_64(&k, sizeof(k), 0) & 0xFFFFFFFF;
 }
 template<class K>
 inline bool KeyEquals(const K &a, const K &b) {

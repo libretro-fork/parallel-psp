@@ -17,7 +17,8 @@
 
 #include <cstring>
 
-#include "ext/xxhash.h"
+#include <encodings/xxh3.h>
+#include <encodings/xxh32.h>
 #include "Common/Common.h"
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/Data/Text/I18n.h"
@@ -144,9 +145,9 @@ void TextureCacheGLES::UpdateCurrentClut(GEPaletteFormat clutFormat, u32 clutBas
 	const u32 clutExtendedBytes = std::min(clutTotalBytes_ + clutBaseBytes, clutMaxBytes_);
 
 	if (replacer_.Enabled())
-		clutHash_ = XXH32((const char *)clutBufRaw_, clutExtendedBytes, 0xC0108888);
+		clutHash_ = xxh32((const char *)clutBufRaw_, clutExtendedBytes, 0xC0108888);
 	else
-		clutHash_ = XXH3_64bits((const char *)clutBufRaw_, clutExtendedBytes) & 0xFFFFFFFF;
+		clutHash_ = xxh3_64((const char *)clutBufRaw_, clutExtendedBytes, 0) & 0xFFFFFFFF;
 
 	// Avoid a copy when we don't need to convert colors.
 	if (clutFormat != GE_CMODE_32BIT_ABGR8888) {

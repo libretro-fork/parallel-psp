@@ -19,7 +19,7 @@
 #include <cstddef>
 #include <algorithm>
 
-#include "ext/xxhash.h"
+#include <encodings/xxh3.h>
 #include "Common/CommonTypes.h"
 #include "Common/Profiler/Profiler.h"
 
@@ -48,7 +48,7 @@ static uint64_t HashJitBlock(const JitBlock &b) {
 	if (JIT_USE_COMPILEDHASH) {
 		// Includes the emuhack (or emuhacks) in memory.
 		if (Memory::IsValidRange(b.originalAddress, b.originalSize * 4)) {
-			return XXH3_64bits(Memory::GetPointerUnchecked(b.originalAddress), b.originalSize * 4);
+			return xxh3_64(Memory::GetPointerUnchecked(b.originalAddress), b.originalSize * 4, 0);
 		} else {
 			// Hm, this would be bad.
 			return 0;
@@ -391,7 +391,7 @@ static uint64_t HashBlockCode(const JitBlock &b) {
 	if (!Memory::IsValidRange(b.originalAddress, b.originalSize * 4))
 		return 0;
 	// Never 0, which marks a block not to keep.
-	return XXH3_64bits(Memory::GetPointerUnchecked(b.originalAddress), b.originalSize * 4) | 1;
+	return xxh3_64(Memory::GetPointerUnchecked(b.originalAddress), b.originalSize * 4, 0) | 1;
 }
 
 std::vector<uint64_t> JitBlockCache::HashCodeForLoad() const {

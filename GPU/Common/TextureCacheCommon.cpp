@@ -19,7 +19,8 @@
 
 #include <algorithm>
 
-#include "ext/xxhash.h"
+#include <encodings/xxh3.h>
+#include <encodings/xxh32.h>
 #include "Common/Common.h"
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/Data/Collections/TinySet.h"
@@ -430,7 +431,7 @@ static u32 ComputeTextureHash(TextureReplacer &replacer, u32 addr, int bufw, int
 
 		// XXH3 is faster than StableQuickTexHash on ARM64 and doesn't collide the way it did (#8249).
 		// Texture replacement keeps its own hash setting above, so this doesn't affect texture packs.
-		return (u32)XXH3_64bits(checkp, sizeInRAM);
+		return (u32)xxh3_64(checkp, sizeInRAM, 0);
 	} else {
 		return 0;
 	}
@@ -451,9 +452,9 @@ void TextureCacheCommon::UpdateCurrentClut(GEPaletteFormat clutFormat, u32 clutB
 	if (replacer_.Enabled()) {
 		// Replacer is still hardcoded to use XXH32 for the CLUT hash, so we need to keep that. It's not a bad one
 		// but XXH3_64bits should be faster (?).
-		clutHash_ = XXH32((const char *)clutBufRaw_, clutExtendedBytes, 0xC0108888);
+		clutHash_ = xxh32((const char *)clutBufRaw_, clutExtendedBytes, 0xC0108888);
 	} else {
-		clutHash_ = XXH3_64bits((const char *)clutBufRaw_, clutExtendedBytes) & 0xFFFFFFFF;
+		clutHash_ = xxh3_64((const char *)clutBufRaw_, clutExtendedBytes, 0) & 0xFFFFFFFF;
 	}
 	clutBuf_ = clutBufRaw_;
 

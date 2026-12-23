@@ -18,7 +18,7 @@
 #include "Camera.h"
 #include "Core/Config.h"
 
-#include "ext/jpge/jpge.h"
+#include "Common/Data/Format/JPEG.h"
 
 void __cameraDummyImage(int width, int height, unsigned char** outData, int* outLen) {
 	unsigned char *rgbData = (unsigned char *)malloc(3 * width * height);
@@ -37,14 +37,14 @@ void __cameraDummyImage(int width, int height, unsigned char** outData, int* out
 		}
 	}
 
-	*outLen = width * height * 2;
-	*outData = (unsigned char*)malloc(*outLen);
-
-	jpge::params params;
-	params.m_quality = 60;
-	params.m_subsampling = jpge::H2V2;
-	params.m_two_pass_flag = false;
-	jpge::compress_image_to_jpeg_file_in_memory(
-		*outData, *outLen, width, height, 3, rgbData, params);
+	const size_t bound = JpegEncodeBound(width, height);
+	*outData = (unsigned char*)malloc(bound);
+	*outLen = *outData ? (int)JpegEncodeRGB(*outData, bound, rgbData, width, height, 60) : 0;
 	free(rgbData);
+	if (*outLen > 0) {
+		// The bound is the worst case, many times what a flat picture takes.
+		unsigned char *fitted = (unsigned char *)realloc(*outData, *outLen);
+		if (fitted)
+			*outData = fitted;
+	}
 }

@@ -31,7 +31,7 @@
 #include "GPU/ge_constants.h"
 #include "GPU/GPUState.h"  // only needed for UVScale stuff
 #include "GPU/GPU.h"
-#include "ext/xxhash.h"
+#include <encodings/xxh3.h>
 #include "GPU/Software/GEMath.h"
 
 class SimpleBufferManager {
@@ -1084,7 +1084,7 @@ void DrawEngineCommon::SubmitCurve(const void *control_points, const void *indic
 		params.primType = surface.primType;
 		params.patchFacing = surface.patchFacing;
 		params.normals = CurveNeedsNormals(origVertType);
-		hash = XXH3_64bits(key, sizeof(SimpleVertex) * num_points) ^ (XXH3_64bits(&params, sizeof(params)) * 0x9E3779B97F4A7C15ULL);
+		hash = xxh3_64(key, sizeof(SimpleVertex) * num_points, 0) ^ (xxh3_64(&params, sizeof(params), 0) * 0x9E3779B97F4A7C15ULL);
 		cached = tessCache_->Find(hash, params, key, num_points, gpuStats.totals.numFlips);
 	}
 

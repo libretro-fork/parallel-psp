@@ -16,7 +16,8 @@
 #include "Common/GPU/Vulkan/BuiltinVulkanShaders.h"
 #include "Common/StringUtils.h"
 #include "Common/File/FileUtil.h"
-#include "ext/xxhash.h"
+#include <encodings/xxh3.h>
+#include <encodings/xxh32.h>
 
 #ifdef USE_CRT_DBG
 #undef new
@@ -1595,7 +1596,7 @@ void SPIRVCache::Merge() {
 SPIRVCache::Key SPIRVCache::MakeKey(VkShaderStageFlagBits stage, GLSLVariant variant, const char *source) {
 	const size_t length = strlen(source);
 	const uint32_t seed = (SPIRV_CACHE_VERSION << 16) | ((uint32_t)stage << 4) | (uint32_t)variant;
-	return Key{ XXH32(source, length, seed), (uint32_t)length };
+	return Key{ xxh32(source, length, seed), (uint32_t)length };
 }
 
 bool SPIRVCache::Lookup(VkShaderStageFlagBits stage, GLSLVariant variant, const char *source, std::vector<uint32_t> *spirv) {
@@ -1664,7 +1665,7 @@ bool SPIRVCache::ReadTable(FILE *f, Table *table) {
 			WARN_LOG(Log::G3D, "SPIR-V cache truncated after %d entries", i);
 			return false;
 		}
-		if (spirv[0] != SPIRV_MAGIC || (uint32_t)XXH3_64bits(spirv.data(), spirv.size() * sizeof(uint32_t)) != entryHeader.checksum) {
+		if (spirv[0] != SPIRV_MAGIC || (uint32_t)xxh3_64(spirv.data(), spirv.size() * sizeof(uint32_t), 0) != entryHeader.checksum) {
 			WARN_LOG(Log::G3D, "Bad entry in SPIR-V cache, skipping");
 			continue;
 		}
@@ -1699,7 +1700,7 @@ bool SPIRVCache::Write(FILE *f, bool onlyUsed) {
 		entryHeader.keyHash = key.hash;
 		entryHeader.keyLength = key.length;
 		entryHeader.numWords = (uint32_t)entry->spirv.size();
-		entryHeader.checksum = (uint32_t)XXH3_64bits(entry->spirv.data(), entry->spirv.size() * sizeof(uint32_t));
+		entryHeader.checksum = (uint32_t)xxh3_64(entry->spirv.data(), entry->spirv.size() * sizeof(uint32_t), 0);
 		ok = fwrite(&entryHeader, sizeof(entryHeader), 1, f) == 1 &&
 			fwrite(entry->spirv.data(), sizeof(uint32_t), entry->spirv.size(), f) == entry->spirv.size();
 		written++;

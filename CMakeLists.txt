@@ -482,6 +482,8 @@ add_library(libretro-common STATIC
 	libretro/libretro-common/encodings/encoding_huffman.c
 	libretro/libretro-common/encodings/encoding_rzstd.c
 	libretro/libretro-common/encodings/encoding_utf.c
+	libretro/libretro-common/encodings/encoding_xxh3.c
+	libretro/libretro-common/encodings/encoding_xxh32.c
 	libretro/libretro-common/encodings/encoding_xxh64.c
 	libretro/libretro-common/features/features_cpu.c
 	libretro/libretro-common/file/file_path.c
@@ -497,6 +499,8 @@ add_library(libretro-common STATIC
 	libretro/libretro-common/formats/psmf/rpsmf.c
 	libretro/libretro-common/formats/flac/rflac.c
 	libretro/libretro-common/formats/image/image_cms.c
+	libretro/libretro-common/formats/jpeg/rjpeg.c
+	libretro/libretro-common/formats/jpeg/rjpeg_encode.c
 	libretro/libretro-common/formats/png/rpng.c
 	libretro/libretro-common/formats/png/rpng_encode.c
 	libretro/libretro-common/formats/zip/rzip_archive.c

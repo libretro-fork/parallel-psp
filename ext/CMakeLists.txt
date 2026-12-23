@@ -12,10 +12,6 @@ if(NOT USING_GLES2)
 endif()
 
 
-# This works around a bug in cpu_features when ${CMAKE_BINARY_DIR} != ${CMAKE_CURRENT_BINRARY_DIR}.
-# We also disable the list_cpu_features binary.
-add_subdirectory(cmake/cpu_features EXCLUDE_FROM_ALL)
-
 add_subdirectory(snappy)
 add_subdirectory(udis86)
 add_subdirectory(gason)
@@ -24,11 +20,6 @@ add_subdirectory(basis_universal)
 add_subdirectory(libkirk)
 add_subdirectory(sfmt19937)
 add_subdirectory(xbrz)
-
-add_library(xxhash STATIC
-	xxhash.c
-	xxhash.h
-)
 
 set(aemu_postoffice_client_obj
 	aemu_postoffice_client/postoffice.c

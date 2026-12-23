@@ -17,7 +17,6 @@
 
 #include "ppsspp_config.h"
 
-#include "ext/xxhash.h"
 
 #include "Common/Common.h"
 #include "Common/Log.h"

@@ -441,6 +441,11 @@ void GPUCommonHW::DeviceLost() {
 }
 
 // Call at the start of the GPU implementation's DeviceRestore
+void GPUCommonHW::ContinueHostFrame() {
+	framebufferManager_->RebindFramebuffer("ContinueHostFrame");
+	gstate_c.Dirty(DIRTY_ALL);
+}
+
 void GPUCommonHW::DeviceRestore(Draw::DrawContext *draw) {
 	draw_ = draw;
 	displayResized_ = true;  // re-check display bounds.

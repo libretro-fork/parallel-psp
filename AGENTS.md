@@ -110,7 +110,9 @@ for it:
    motion vector passes, thin3d's presets) or at load from the keys kept per game (the Vulkan and
    Direct3D 12 pipeline caches). A Direct3D 12 key met for the first time goes to the device
    core's workers; its draws are held in order and the frame is shown when they are drawn, so the
-   draw path neither makes the state nor waits for it. Vertices, indices and texels are decoded or generated into the
+   draw path neither makes the state nor waits for it. On Vulkan a host frame whose end would wait
+   for the compile thread stays open over the next runs (libretro's EmuFrame), up to 16 of them.
+   Vertices, indices and texels are decoded or generated into the
    memory they are drawn from, not into a buffer and copied; storage is sized at start or load and
    reused, with none allocated during play. Direct3D 12 takes its shaders from the DXIL bank only
    (no HLSL, no compiler at run time), and its device core is C89. After touching a renderer run

@@ -102,6 +102,9 @@ public:
 
 	virtual void BeginHostFrame(const DisplayLayoutConfig &config);
 	virtual void EndHostFrame();
+	// The host frame stays open over another run (its end would wait for a pipeline): what is
+	// bound is bound again, as after anything else that ended the render pass.
+	virtual void ContinueHostFrame() {}
 
 	void InterruptStart(int listid);
 	void InterruptEnd(int listid);

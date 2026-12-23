@@ -204,6 +204,9 @@ void LibretroVulkanContext::ContextReset() {
 
 void LibretroVulkanContext::ContextDestroy() {
    INFO_LOG(Log::G3D, "LibretroVulkanContext::ContextDestroy()");
+   Libretro::FinishHeldFrame();
+   INFO_LOG(Log::G3D, "Vulkan: %lu runs kept their frame open for a pipeline that was being made", Libretro::framesHeld);
+   Libretro::framesHeld = 0;
    if (vk) {
       vk->WaitUntilQueueIdle();
       LibretroHWRenderContext::ContextDestroy();

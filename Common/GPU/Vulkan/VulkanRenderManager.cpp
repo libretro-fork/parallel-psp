@@ -295,6 +295,7 @@ public:
 	// Could probably be done more elegantly. Like waiting for all tasks of a type, or saving pointers to them, or something...
 	// Returns the maximum value of tasks in flight seen during the wait.
 	static int WaitForAll();
+	static bool AnyInFlight() { return retro_atomic_load_acquire_int(&tasksInFlight_) > 0; }
 	static retro_atomic_int_t tasksInFlight_;
 };
 
@@ -877,6 +878,17 @@ void VulkanRenderManager::ReportBadStateForDraw() {
 		truncate_cpy(cause2, str);
 	}
 	ERROR_LOG_ONCE(baddraw, Log::G3D, "Can't draw: %s%s. Step count: %d", cause1, cause2, (int)steps_.size());
+}
+
+// Queued ones first, as WaitForPipelines() does: they are counted in flight before they leave the queue.
+bool VulkanRenderManager::CompileBusy() const {
+	return retro_atomic_load_acquire_int(const_cast<retro_atomic_int_t *>(&compilePending_)) != 0 || CreateMultiPipelinesTask::AnyInFlight();
+}
+
+bool VulkanRenderManager::PipelinesPending() {
+	// The step's pipelines are asked of the compile thread when it ends.
+	EndCurRenderStep();
+	return CompileBusy();
 }
 
 int VulkanRenderManager::WaitForPipelines() {

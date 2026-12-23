@@ -102,6 +102,10 @@ namespace Libretro {
 extern LibretroGraphicsContext *ctx;
 extern retro_environment_t environ_cb;
 extern retro_hw_context_type backend;
+// A host frame left open over a run (its end would have waited for a pipeline) is ended now:
+// before anything that takes the GPU or its context away.
+void FinishHeldFrame();
+extern unsigned long framesHeld; // runs that left their frame open
 
 enum class EmuThreadState {
 	DISABLED,

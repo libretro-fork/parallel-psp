@@ -510,6 +510,8 @@ public:
 	void EndFrame() override;
 
 	void Present() override;
+	bool DrawsHeld() const override { return renderManager_.CompileBusy(); }
+	bool PipelinesPending() override { return renderManager_.PipelinesPending(); }
 
 	int GetFrameCount() override {
 		return frameCount_;

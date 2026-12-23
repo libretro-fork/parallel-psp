@@ -828,6 +828,10 @@ public:
 	// A blocking readback would wait for it: one that can be put off should be.
 	virtual bool DrawsHeld() const { return false; }
 
+	// Whether ending the frame now would wait for a pipeline that is still being made. A frame
+	// that can stay open a little longer should: see libretro's EmuFrame(). Ends the render pass.
+	virtual bool PipelinesPending() { return false; }
+
 	// Dynamic state
 	virtual void SetScissorRect(int left, int top, int width, int height) = 0;
 	virtual void SetViewport(const Viewport &viewport) = 0;

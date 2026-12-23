@@ -744,7 +744,9 @@ int main(int argc, char **argv)
          if (!frames_shown)
             boot_poll_sleep();
       }
-      for (f = 1; f < frames; f++)
+      /* A run that shows no picture (the core keeps a frame open while a
+       * pipeline is made) does not count: until all the pictures came. */
+      for (f = 0; frames_shown < (unsigned long)frames && f < 100000; f++)
          run();
       /* The context goes as a frontend takes it away: the core's teardown
        * runs under the validation layer too, and logs its closing counts. */

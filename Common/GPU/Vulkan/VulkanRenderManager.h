@@ -303,6 +303,10 @@ public:
 	void ReportBadStateForDraw();
 
 	int WaitForPipelines();
+	// Whether the compile thread still has pipelines to make: running the steps now could wait for one.
+	// PipelinesPending() ends the current render step first, so that its pipelines count.
+	bool CompileBusy() const;
+	bool PipelinesPending();
 
 	void NudgeCompilerThread() {
 		compileWork_.Notify();

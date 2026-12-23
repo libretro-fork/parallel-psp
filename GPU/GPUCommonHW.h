@@ -18,6 +18,7 @@ public:
 	void DoState(PointerWrap &p) override;
 	void DeviceLost() override;
 	void DeviceRestore(Draw::DrawContext *draw) override;
+	void ContinueHostFrame() override;
 
 	u32 CheckGPUFeatures() const override;
 

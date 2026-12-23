@@ -1169,40 +1169,18 @@ namespace Libretro {
 
    static Thread emuThread;
    static retro_atomic_int_t emuFrameRequested{ 0 };
-   static void EmuFrame() {
-      // The statistics are per frame: left alone they sum the whole session and overflow.
-      PSP_UpdateDebugStats(false);
-      // Frontend callbacks only publish changes. Files and guest memory are
-      // touched here, on the same owner that executes PSP code.
-      pendingCheats.Drain([](CheatChange &&change) {
-         if (change.reset)
-            ApplyCheatReset();
-         else
-            ApplyCheatSet(change.index, change.enabled, change.code.c_str());
-      });
-      ctx->SetRenderTarget();
-      Draw::DrawContext *draw = ctx->GetDrawContext();
-      if (draw) {
-         draw->BeginFrame(Draw::DebugFlags::NONE);
-      }
 
+   // A frame whose end would wait for a pipeline that is still being made stays open: its
+   // steps are kept, the frontend shows the last picture again, and the next run goes on in
+   // the same host frame. Only so many runs: its memory grows, and the picture stands still.
+   static const int HELD_RUNS_MAX = 16;
+   static bool frameOpen = false;   // BeginFrame/BeginHostFrame done, their ends not yet
+   static int heldRuns = 0;
+   bool frameHeld = false;          // the run just made showed no new picture
+   unsigned long framesHeld = 0;
+
+   static void EndHostFrameAndPresent(Draw::DrawContext *draw) {
       const DisplayLayoutConfig &displayLayoutConfig = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
-      if (gpu) {
-         gpu->BeginHostFrame(displayLayoutConfig);
-      }
-
-      PSP_RunLoopWhileState();
-      switch (coreState) {
-      case CORE_NEXTFRAME:
-      case CORE_POWERDOWN:
-         // Reached the end of the frame while running at full blast, all good. Set back to running for the next frame
-         coreState = CORE_RUNNING_CPU;
-         break;
-      default:
-         // We're not handling the various states used for debugging in the libretro port.
-         break;
-      }
-
       if (gpu) {
          gpu->EndHostFrame();
          if (draw) {
@@ -1224,6 +1202,65 @@ namespace Libretro {
          draw->EndFrame();
          draw->Present();
       }
+      frameOpen = false;
+      heldRuns = 0;
+   }
+
+   void FinishHeldFrame() {
+      if (frameOpen && ctx) {
+         EndHostFrameAndPresent(ctx->GetDrawContext());
+         frameHeld = false;
+      }
+      frameOpen = false;
+      heldRuns = 0;
+   }
+
+   static void EmuFrame() {
+      // The statistics are per frame: left alone they sum the whole session and overflow.
+      PSP_UpdateDebugStats(false);
+      // Frontend callbacks only publish changes. Files and guest memory are
+      // touched here, on the same owner that executes PSP code.
+      pendingCheats.Drain([](CheatChange &&change) {
+         if (change.reset)
+            ApplyCheatReset();
+         else
+            ApplyCheatSet(change.index, change.enabled, change.code.c_str());
+      });
+      ctx->SetRenderTarget();
+      Draw::DrawContext *draw = ctx->GetDrawContext();
+      const DisplayLayoutConfig &displayLayoutConfig = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
+      if (frameOpen && gpu && draw) {
+         gpu->ContinueHostFrame();
+      } else {
+         if (draw) {
+            draw->BeginFrame(Draw::DebugFlags::NONE);
+         }
+         if (gpu) {
+            gpu->BeginHostFrame(displayLayoutConfig);
+         }
+      }
+      frameOpen = true;
+      frameHeld = false;
+
+      PSP_RunLoopWhileState();
+      switch (coreState) {
+      case CORE_NEXTFRAME:
+      case CORE_POWERDOWN:
+         // Reached the end of the frame while running at full blast, all good. Set back to running for the next frame
+         coreState = CORE_RUNNING_CPU;
+         break;
+      default:
+         // We're not handling the various states used for debugging in the libretro port.
+         break;
+      }
+
+      if (gpu && draw && !useEmuThread && heldRuns < HELD_RUNS_MAX && draw->PipelinesPending()) {
+         heldRuns++;
+         framesHeld++;
+         frameHeld = true;
+         return;
+      }
+      EndHostFrameAndPresent(draw);
    }
 
    static void EmuThreadFunc() {
@@ -1416,6 +1453,7 @@ bool retro_load_game(const struct retro_game_info *game) {
 }
 
 void retro_unload_game(void) {
+   Libretro::FinishHeldFrame();
    if (Libretro::useEmuThread) {
       Libretro::EmuThreadStop();
    }
@@ -1438,6 +1476,7 @@ void retro_unload_game(void) {
 }
 
 void retro_reset(void) {
+   Libretro::FinishHeldFrame();
    // EmuFrame() must not run while the core is torn down; retro_run()
    // restarts the thread.
    if (Libretro::useEmuThread)
@@ -1634,7 +1673,12 @@ void retro_run(void) {
       EmuFrame();
    }
 
-   ctx->SwapBuffers();
+   if (Libretro::frameHeld) {
+      /* The frame stays open: the frontend shows the last picture again. */
+      LibretroGraphicsContext::video_cb(nullptr, PSP_CoreParameter().pixelWidth, PSP_CoreParameter().pixelHeight, 0);
+   } else {
+      ctx->SwapBuffers();
+   }
    upload_output_audio_buffer();
 }
 
@@ -1710,6 +1754,7 @@ bool retro_unserialize(const void *data, size_t size) {
       memcpy(unserialize_data, data, size);
       return true;
    }
+   Libretro::FinishHeldFrame();
 
    // TODO: Libretro API extension to use the savestate queue
    if (useEmuThread)

@@ -79,9 +79,11 @@ void GLRenderManager::FreePools() {
 }
 
 GLRenderManager::~GLRenderManager() {
+	// Init steps recorded with no thread to run them: a game that ends while it boots leaves
+	// the presets' shaders here. A dry run frees what the steps own.
+	queueRunner_.RunInitSteps(initSteps_, true);
+	initSteps_.clear();
 	FreePools();
-	for (int i = 0; i < MAX_INFLIGHT_FRAMES; i++) {
-	}
 	// Was anything deleted during shutdown?
 	deleter_.Perform(this, skipGLCalls_);
 }

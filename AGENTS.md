@@ -111,8 +111,9 @@ for it:
    `tsan.supp`. What a worker thread is handed does not change while it may be working on it
    (the software renderer's states: the binner keeps its own notes beside them), and a worker
    reads nothing of the CPU or the timing: the emulation thread passes what it needs.
-   `libretro/test/asan.sh` runs every pspautotests program with the core under ASan and UBSan:
-   arithmetic on what a game passes wraps as unsigned, never overflows as signed.
+   `libretro/test/asan.sh` runs every pspautotests program with the core under ASan, UBSan and
+   the leak checker, and demos on OpenGL and Vulkan. Arithmetic on what a game passes wraps as
+   unsigned, never overflows as signed; what a load makes, an unload frees.
 7. **Renderers: nothing compiled, allocated or copied twice on the draw path.** A pipeline state,
    shader or program whose need can be known earlier is made earlier: at device creation (the
    motion vector passes, thin3d's presets) or at load from the keys kept per game (the Vulkan and

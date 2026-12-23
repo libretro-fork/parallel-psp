@@ -44,6 +44,9 @@ TextureCacheGLES::TextureCacheGLES(Draw::DrawContext *draw, Draw2D *draw2D)
 
 TextureCacheGLES::~TextureCacheGLES() {
 	Clear(true);
+	// Clear() left the single-level ones in the holder.
+	if (render_)
+		recycled_.DropAll([this](GLRTexture *gone) { render_->DeleteTexture(gone); });
 }
 
 void TextureCacheGLES::SetFramebufferManager(FramebufferManagerGLES *fbManager) {

@@ -14,21 +14,6 @@
 #include "Common/Net/SocketCompat.h"
 #include "Common/Net/Resolve.h"
 
-#ifndef HTTPS_NOT_AVAILABLE
-#include "Common/Net/HTTPNaettRequest.h"
-#include "ext/naett-lib/naett.h"
-// Note: PPSSPP_PLATFORM(LINUX) is also set on Android, which needs no loader.
-#if PPSSPP_PLATFORM(LINUX) && !PPSSPP_PLATFORM(ANDROID)
-// On Linux, naett goes through libcurl, which we load at runtime - so HTTPS support is
-// only known once we've tried.
-#include "ext/naett-lib/src/naett_curl.h"
-#endif
-#endif
-
-#if PPSSPP_PLATFORM(ANDROID)
-#include <jni.h>
-extern JavaVM *gJvm;
-#endif
 
 namespace net {
 
@@ -44,34 +29,13 @@ void Init() {
 		g_wsaInitialized = true;
 	}
 #endif
-	// naett ignores repeat calls the same way WSAStartup does, so there's nothing to track here
-	// either. HTTPSAvailable is cheap to ask twice - on Linux it's a cached dlopen result.
-#ifndef HTTPS_NOT_AVAILABLE
-#if PPSSPP_PLATFORM(ANDROID)
-	_assert_(gJvm != nullptr);
-	naettInit(gJvm);
-#else
-	if (HTTPSAvailable()) {
-		naettInit(NULL);
-	}
-#endif
-#endif
 }
 
 bool HTTPSAvailable() {
-#ifdef HTTPS_NOT_AVAILABLE
 	return false;
-#elif PPSSPP_PLATFORM(LINUX) && !PPSSPP_PLATFORM(ANDROID)
-	return naettCurlLoad() != 0;
-#else
-	return true;
-#endif
 }
 
 void Shutdown() {
-#ifndef HTTPS_NOT_AVAILABLE
-	http::HTTPSShutdown();
-#endif
 #ifdef _WIN32
 	if (g_wsaInitialized) {
 		WSACleanup();

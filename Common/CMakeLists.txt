@@ -109,7 +109,7 @@ add_library(Common STATIC
 	Data/Format/JSONWriter.cpp
 	Data/Format/DDSLoad.cpp
 	Data/Format/DDSLoad.h
-	Data/Format/JPEG.cpp
+	Data/Format/JPEG.c
 	Data/Format/JPEG.h
 	Data/Format/PNGLoad.cpp
 	Data/Format/PNGLoad.h
@@ -244,8 +244,6 @@ add_library(Common STATIC
 	Net/HTTPClient.h
 	Net/HTTPHeaders.cpp
 	Net/HTTPHeaders.h
-	Net/HTTPNaettRequest.cpp
-	Net/HTTPNaettRequest.h
 	Net/HTTPRequest.cpp
 	Net/HTTPRequest.h
 	Net/Cancel.cpp

@@ -162,3 +162,7 @@ cmake-build-*/
 
 # Preserve old local dependency checkouts after removing their gitlinks.
 /ext/glslang/
+
+# Built by "make -C libretro test-tools"
+/libretro/test/*test
+/libretro/test/*test-asan

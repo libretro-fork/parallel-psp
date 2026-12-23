@@ -207,20 +207,6 @@ if(ANDROID)
 	set(USING_GLES2 ON)
 endif()
 
-# naett wraps a native HTTPS implementation per platform: WinHTTP on Windows, the Java
-# APIs on Android, NSURLSession on macOS, and libcurl elsewhere.
-if(WIN32 OR ANDROID OR (APPLE AND NOT IOS))
-	# Nothing to do, these need no external library.
-else()
-	set(HTTPS_NOT_AVAILABLE ON)
-endif()
-
-# Made this flag negative because it's hopefully quite temporary and didn't
-# want to have to update all build systems.
-if(HTTPS_NOT_AVAILABLE)
-	add_compile_definitions(HTTPS_NOT_AVAILABLE)
-endif()
-
 # Disable the usage of MMAP for the memory system.
 # It is not tested on all platforms and can cause issues.
 if(USE_NO_MMAP)

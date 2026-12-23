@@ -551,10 +551,6 @@ if(WIN32)
 	target_link_libraries(Core ws2_32)
 endif()
 
-if(NOT HTTPS_NOT_AVAILABLE)
-	target_link_libraries(Core naett)
-endif()
-
 target_compile_features(Core PUBLIC cxx_std_17)
 
 setup_target_project(Core Core)

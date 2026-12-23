@@ -40,7 +40,8 @@ std::string IndentString(const std::string &str, std::string_view sep, bool skip
 inline bool startsWith(std::string_view str, std::string_view key) {
 	if (str.size() < key.size())
 		return false;
-	return !memcmp(str.data(), key.data(), key.size());
+	// (an empty view's data() may be null, which memcmp must not be given)
+	return key.empty() || !memcmp(str.data(), key.data(), key.size());
 }
 
 inline bool endsWith(std::string_view str, std::string_view what) {
@@ -53,7 +54,7 @@ inline bool endsWith(std::string_view str, std::string_view what) {
 inline bool startsWithNoCase(std::string_view str, std::string_view key) {
 	if (str.size() < key.size())
 		return false;
-	return strncasecmp(str.data(), key.data(), key.size()) == 0;
+	return key.empty() || strncasecmp(str.data(), key.data(), key.size()) == 0;
 }
 
 inline bool endsWithNoCase(std::string_view str, std::string_view key) {

@@ -1,6 +1,5 @@
 #include "Common/Net/HTTPRequest.h"
 #include "Common/Net/HTTPClient.h"
-#include "Common/Net/HTTPNaettRequest.h"
 #include "Common/TimeUtil.h"
 #include "Common/File/FileUtil.h"
 #include "Common/StringUtils.h"
@@ -61,11 +60,7 @@ Path RequestManager::UrlToCachePath(const std::string_view url) const {
 
 static std::shared_ptr<Request> CreateRequest(RequestMethod method, std::string_view url, std::string_view postdata, std::string_view postMime, const Path &outfile, RequestFlags flags, net::ResolveFunc customResolve, std::string_view name) {
 	if (IsHttpsUrl(url) && System_GetPropertyBool(SYSPROP_SUPPORTS_HTTPS)) {
-#ifndef HTTPS_NOT_AVAILABLE
-		return std::make_shared<HTTPSRequest>(method, url, postdata, postMime, outfile, flags, name);
-#else
 		return std::shared_ptr<Request>();
-#endif
 	} else {
 		return std::make_shared<HTTPRequest>(method, url, postdata, postMime, outfile, flags, customResolve, name);
 	}

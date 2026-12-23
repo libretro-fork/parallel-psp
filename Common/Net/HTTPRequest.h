@@ -72,8 +72,7 @@ public:
 		flags_ |= flag;
 	}
 
-	// Virtual so a backend can act on it. The HTTPS one has to tell naett, which is what actually
-	// stops a transfer in progress - see HTTPSRequest::Cancel.
+	// Virtual so a backend can act on it.
 	virtual void Cancel() { cancel_.Cancel(); }
 	bool IsCancelled() const { return cancel_.IsCancelled(); }
 

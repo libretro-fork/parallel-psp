@@ -98,6 +98,8 @@ GPU_Vulkan::GPU_Vulkan(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 void GPU_Vulkan::FinishInitOnMainThread() {
 	// This can end up stopping/starting the vulkan render manager.
 	framebufferManagerVulkan_->Init(msaaLevel_);
+	// This is the load: what was asked of the compile thread so far is there before a frame draws.
+	((VulkanRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER))->WaitForPipelines();
 }
 
 void GPU_Vulkan::LoadCache(const Path &filename, bool waitForPipelines) {

@@ -237,9 +237,18 @@ struct VKRRenderThreadTask {
 	VKRRenderThreadTask &operator =(VKRRenderThreadTask &) = delete;
 };
 
+// What binding pipelines cost the thread that runs the steps.
+struct VKRPipelineBindStats {
+	int waits = 0;           // binds that waited for the compile thread
+	double waitSeconds = 0.0;
+	int madeAtBind = 0;      // pipelines made at the bind: a merged step's render pass type
+};
+
 class VulkanQueueRunner {
 public:
 	VulkanQueueRunner(VulkanContext *vulkan) : vulkan_(vulkan) {}
+
+	const VKRPipelineBindStats &PipelineBindStats() const { return pipelineStats_; }
 
 	void SetBackbuffer(VkFramebuffer fb, VkImage img) {
 		backbuffer_ = fb;
@@ -301,6 +310,7 @@ public:
 	bool InitBackbufferFramebuffers(int width, int height, FrameDataShared &frameDataShared);
 	bool InitDepthStencilBuffer(VkCommandBuffer cmd, VulkanBarrierBatch *barriers);  // Used for non-buffered rendering.
 private:
+	VKRPipelineBindStats pipelineStats_;
 
 	VKRRenderPass *PerformBindFramebufferAsRenderTarget(const VKRStep &pass, VkCommandBuffer cmd);
 	void PerformRenderPass(const VKRStep &pass, VkCommandBuffer cmd, int curFrame, QueueProfileContext &profile);

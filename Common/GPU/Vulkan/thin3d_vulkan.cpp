@@ -1311,7 +1311,10 @@ Pipeline *VKContext::CreateGraphicsPipeline(const PipelineDesc &desc, const char
 		gDesc.rs_provoking.provokingVertexMode = VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT;
 	}
 
-	pipeline->pipeline = renderManager_.CreateGraphicsPipeline(&gDesc, pipelineFlags, 1 << (size_t)RenderPassType::BACKBUFFER, VK_SAMPLE_COUNT_1_BIT, false, tag ? tag : "thin3d");
+	// For the backbuffer and for a framebuffer with or without depth: the compile thread
+	// makes all three now, so that none is made at the first step that draws with it.
+	const u32 variants = (1 << (size_t)RenderPassType::BACKBUFFER) | (1 << (size_t)RenderPassType::DEFAULT) | (1 << (size_t)RenderPassType::HAS_DEPTH);
+	pipeline->pipeline = renderManager_.CreateGraphicsPipeline(&gDesc, pipelineFlags, variants, VK_SAMPLE_COUNT_1_BIT, false, tag ? tag : "thin3d");
 	_dbg_assert_(pipeline->pipeline);
 
 	if (desc.uniformDesc) {

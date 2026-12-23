@@ -517,6 +517,9 @@ void VulkanRenderManager::StartThreads() {
 // MUST be called from emuthread!
 void VulkanRenderManager::StopThreads() {
 	INFO_LOG(Log::G3D, "VulkanRenderManager::StopThreads");
+	const VKRPipelineBindStats &binds = queueRunner_.PipelineBindStats();
+	INFO_LOG(Log::G3D, "Vulkan: %d pipeline binds waited for the compile thread so far, %.3f ms; %d pipelines made at the bind",
+		binds.waits, binds.waitSeconds * 1000.0, binds.madeAtBind);
 	// Make sure we don't have an open non-backbuffer render pass
 	if (curRenderStep_ && curRenderStep_->render.framebuffer != nullptr) {
 		EndCurRenderStep();

@@ -80,6 +80,19 @@ void FramebufferManagerCommon::Init(int msaaLevel) {
 	// We may need to override the render size if the shader is upscaling or SSAA.
 	NotifyDisplayResized();
 	NotifyRenderResized(displayLayoutConfigCopy_, msaaLevel);
+	Make2DPipelines();
+}
+
+// The 2D pipelines are known ahead: made with the device, not at a frame's first copy.
+void FramebufferManagerCommon::Make2DPipelines() {
+	static const Draw2DShader shaders[] = {
+		DRAW2D_COPY_COLOR, DRAW2D_COPY_DEPTH, DRAW2D_ENCODE_R16_TO_DEPTH,
+		DRAW2D_565_TO_DEPTH, DRAW2D_565_TO_DEPTH_DESWIZZLE, DRAW2D_COPY_COLOR_RECT2LIN,
+	};
+	if (!draw_)
+		return;
+	for (Draw2DShader shader : shaders)
+		Get2DPipeline(shader);
 }
 
 // Returns true if we need to stop the render thread
@@ -3534,6 +3547,7 @@ void FramebufferManagerCommon::DeviceRestore(Draw::DrawContext *draw) {
 	draw_ = draw;
 	draw2D_.DeviceRestore(draw_);
 	presentation_->DeviceRestore(draw_);
+	Make2DPipelines();
 }
 
 void FramebufferManagerCommon::DrawActiveTexture(float x, float y, float w, float h, float destW, float destH, float u0, float v0, float u1, float v1, int uvRotation, int flags) {

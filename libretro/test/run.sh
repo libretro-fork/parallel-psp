@@ -233,6 +233,23 @@ out=$(VKN_FRAMES=60 VKN_DIR="$sys" timeout -k 5 600 "$here/vk_negotiate" \
 	|| { echo "FAIL: Vulkan frames without a resolution option"; exit 1; }
 echo "vulkan no resolution option: $(echo "$out" | grep 'frames=')"
 case "$out" in *"frames=60 shown=60 "*) ;; *) echo "FAIL: Vulkan frames without a resolution option"; exit 1;; esac
+# The pipelines a first run met are made at load on the next: no bind waits for the compile
+# thread then. The first run's count is what a first sight still costs the draw path.
+vks=$(mktemp -d)
+mkdir -p "$vks/PPSSPP"
+ln -s "$root/assets" "$vks/PPSSPP/assets"
+for pass in first second; do
+	out=$(VKN_VERBOSE=1 VKN_FRAMES=20 VKN_DIR="$vks" timeout -k 5 600 "$here/vk_negotiate" \
+		"$root/libretro/parallel_psp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" ppsspp_backend=vulkan 2>&1) \
+		|| { echo "$out" | tail -n 3; echo "FAIL: Vulkan pipeline binds, $pass run"; exit 1; }
+	line=$(echo "$out" | grep 'pipeline binds waited' | tail -n 1 | sed 's/^.*Vulkan: //')
+	echo "vulkan $pass run: $line"
+	[ -n "$line" ] || { echo "FAIL: no Vulkan pipeline bind counts"; exit 1; }
+	if [ "$pass" = second ]; then
+		case "$line" in "0 pipeline binds waited"*) ;; *) echo "FAIL: Vulkan pipeline binds waited on a second run"; exit 1;; esac
+	fi
+done
+rm -rf "$vks"
 # Pictures whose pixels are known (Tools/MakeTestDumps.py): flat shaded triangles in the colour
 # of their last vertex, a cell for each piece of render state, and textures, lights and fog as
 # the software renderer shows them.

@@ -1125,8 +1125,16 @@ void VulkanQueueRunner::PerformRenderPass(const VKRStep &step, VkCommandBuffer c
 				Promise<VkPipeline> *promise = graphicsPipeline->ClaimVariant(rpType, &created);
 				if (created) {
 					graphicsPipeline->Create(vulkan_, promise, renderPass->Get(vulkan_, rpType, fbSampleCount), rpType, fbSampleCount, time_now_d(), -1);
+					pipelineStats_.madeAtBind++;
 				}
-				VkPipeline pipeline = promise->BlockUntilReady();
+				VkPipeline pipeline = promise->Poll();
+				if (pipeline == VK_NULL_HANDLE) {
+					// Not made yet (or it failed): what the draw path waits for the compile thread.
+					double waitStart = time_now_d();
+					pipeline = promise->BlockUntilReady();
+					pipelineStats_.waits++;
+					pipelineStats_.waitSeconds += time_now_d() - waitStart;
+				}
 
 				if (pipeline != VK_NULL_HANDLE) {
 					vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);

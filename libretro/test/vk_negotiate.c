@@ -746,6 +746,10 @@ int main(int argc, char **argv)
       }
       for (f = 1; f < frames; f++)
          run();
+      /* The context goes as a frontend takes it away: the core's teardown
+       * runs under the validation layer too, and logs its closing counts. */
+      if (hw.context_destroy)
+         hw.context_destroy();
       if (validation_errors)
          return finish(1);
       if (expect_wrong)

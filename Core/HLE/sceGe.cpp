@@ -19,6 +19,7 @@
 #include <map>
 #include <vector>
 
+#include "Common/Data/Collections/NodePool.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/Serialize/SerializeList.h"
@@ -55,7 +56,9 @@ struct GeInterruptData {
 	u32 cmd;
 };
 
-static std::list<GeInterruptData> ge_pending_cb;
+// Pushed to on every GE signal and finish: its nodes are pooled.
+struct GePendingTag {};
+static PooledList<GeInterruptData, GePendingTag> ge_pending_cb;
 static int geSyncEvent;
 static int geInterruptEvent;
 static int geCycleEvent;

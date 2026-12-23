@@ -5,6 +5,7 @@
 
 #include "ppsspp_config.h"
 #include "Common/Common.h"
+#include "Common/Data/Collections/NodePool.h"
 #include "Common/Swap.h"
 #include "Core/MemMap.h"
 #include "Common/MemoryUtil.h"
@@ -263,9 +264,6 @@ public:
 		return &dls[listid];
 	}
 
-	const std::list<int> &GetDisplayListQueue() {
-		return dlQueue;
-	}
 	const DisplayList &GetDisplayList(int index) {
 		return dls[index];
 	}
@@ -369,7 +367,9 @@ protected:
 	GraphicsContext *gfxCtx_;
 	Draw::DrawContext *draw_ = nullptr;
 
-	typedef std::list<int> DisplayListQueue;
+	// Pushed to on every list the game enqueues: its nodes are pooled.
+	struct DisplayListQueueTag {};
+	typedef PooledList<int, DisplayListQueueTag> DisplayListQueue;
 
 	int nextListID;
 	DisplayList dls[DisplayListMaxCount];

@@ -293,6 +293,19 @@ rm -rf "$save"
 # the software renderer shows them.
 python3 "$root/Tools/MakeTestDumps.py" --check || { echo "FAIL: the test dumps are stale"; exit 1; }
 
+# Once a game is running the core takes nothing from the heap: a rotating cube (interrupts and
+# display lists every frame), a spline surface (the tessellator) and a demo that logs an unknown
+# syscall every frame, each counted over its second half.
+for spec in "cubevfpu.prx 600 300" "splinesurface.pbp 40 20" "minifire.pbp 80 40"; do
+	set -- $spec
+	save=$(mktemp -d)
+	count=$(LRTEST_ALLOCS=$3 LRTEST_SYSTEM=$sys LRTEST_SAVE=$save "$here/lrtest" "$root/libretro/parallel_psp_libretro.so" \
+		"$root/pspautotests/demos/$1" $2 | sed -n 's/^@@ allocs from=[0-9]* count=//p')
+	rm -rf "$save"
+	echo "allocations while running $1: $count"
+	[ "$count" = 0 ] || { echo "FAIL: $1 took $count allocations from frame $3 on"; exit 1; }
+done
+
 # The core reports through the log and carries on: no prints, traps, dialogs or exits in it.
 (cd "$root" && python3 Tools/CheckNoTraps.py) || exit 1
 # The bundled libraries are held to it by what the built core imports.

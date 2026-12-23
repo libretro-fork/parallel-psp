@@ -21,8 +21,8 @@
 #include <list>
 #include "Common/Serialize/SerializeFuncs.h"
 
-template<class T>
-void DoList(PointerWrap &p, std::list<T> &x, T &default_val) {
+template<class T, class A>
+void DoList(PointerWrap &p, std::list<T, A> &x, T &default_val) {
 	u32 list_size = (u32)x.size();
 	Do(p, list_size);
 	// Guard against an attacker-controlled size driving a huge resize, same as DoVector.
@@ -38,8 +38,8 @@ void DoList(PointerWrap &p, std::list<T> &x, T &default_val) {
 		Do(p, elem);
 }
 
-template<class T>
-void Do(PointerWrap &p, std::list<T *> &x) {
+template<class T, class A>
+void Do(PointerWrap &p, std::list<T *, A> &x) {
 	if (p.mode == PointerWrap::MODE_READ) {
 		// The elements are owned (DoClass replaces them), and a shorter list would drop the rest.
 		for (T *elem : x) {
@@ -51,14 +51,14 @@ void Do(PointerWrap &p, std::list<T *> &x) {
 	Do(p, x, dv);
 }
 
-template<class T>
-void Do(PointerWrap &p, std::list<T> &x) {
+template<class T, class A>
+void Do(PointerWrap &p, std::list<T, A> &x) {
 	T dv = T();
 	DoList(p, x, dv);
 }
 
-template<class T>
-void Do(PointerWrap &p, std::list<T> &x, T &default_val) {
+template<class T, class A>
+void Do(PointerWrap &p, std::list<T, A> &x, T &default_val) {
 	DoList(p, x, default_val);
 }
 

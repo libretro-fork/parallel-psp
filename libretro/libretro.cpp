@@ -196,19 +196,19 @@ void RetroLogCallback(const LogMessage &message, void *userdata) {
    switch (message.level) {
    case LogLevel::LVERBOSE:
    case LogLevel::LDEBUG:
-      (fn)(RETRO_LOG_DEBUG, "[%s] %s", message.log, message.msg.c_str());
+      (fn)(RETRO_LOG_DEBUG, "[%s] %s", message.log, message.msg);
       break;
 
    case LogLevel::LERROR:
-      (fn)(RETRO_LOG_ERROR, "[%s] %s", message.log, message.msg.c_str());
+      (fn)(RETRO_LOG_ERROR, "[%s] %s", message.log, message.msg);
       break;
    case LogLevel::LNOTICE:
    case LogLevel::LWARNING:
-      (fn)(RETRO_LOG_WARN, "[%s] %s", message.log, message.msg.c_str());
+      (fn)(RETRO_LOG_WARN, "[%s] %s", message.log, message.msg);
       break;
    case LogLevel::LINFO:
    default:
-      (fn)(RETRO_LOG_INFO, "[%s] %s", message.log, message.msg.c_str());
+      (fn)(RETRO_LOG_INFO, "[%s] %s", message.log, message.msg);
       break;
    }
 }

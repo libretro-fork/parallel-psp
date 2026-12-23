@@ -2,7 +2,9 @@
  * Prints the emulated program's stdout/stderr lines, then a summary with
  * frame/audio counts and FNV-1a digests of the video and audio output.
  * LRTEST_AUDIO names a file to write the audio to, as raw s16 stereo;
- * LRTEST_VIDEO one to write each frame to, packed rows of the core's pixels. */
+ * LRTEST_VIDEO one to write each frame to, packed rows of the core's pixels.
+ * LRTEST_ALLOCS=n counts what the process takes from the heap from frame n on
+ * and prints it: the core is to take nothing once a game is running. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <stdarg.h>
@@ -14,6 +16,27 @@
 #include <time.h>
 #include <unistd.h>
 #include "libretro.h"
+
+/* Every allocation in the process comes through here (glibc only), so that a
+ * run can count those made after a given frame. */
+static unsigned long heap_calls;
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__)
+extern void *__libc_malloc(size_t);
+extern void *__libc_calloc(size_t, size_t);
+extern void *__libc_realloc(void *, size_t);
+extern void *__libc_memalign(size_t, size_t);
+void *malloc(size_t size) { __sync_fetch_and_add(&heap_calls, 1); return __libc_malloc(size); }
+void *calloc(size_t n, size_t size) { __sync_fetch_and_add(&heap_calls, 1); return __libc_calloc(n, size); }
+void *realloc(void *p, size_t size) { __sync_fetch_and_add(&heap_calls, 1); return __libc_realloc(p, size); }
+void *memalign(size_t align, size_t size) { __sync_fetch_and_add(&heap_calls, 1); return __libc_memalign(align, size); }
+void *aligned_alloc(size_t align, size_t size) { __sync_fetch_and_add(&heap_calls, 1); return __libc_memalign(align, size); }
+int posix_memalign(void **out, size_t align, size_t size)
+{
+   __sync_fetch_and_add(&heap_calls, 1);
+   *out = __libc_memalign(align, size);
+   return *out ? 0 : 12;
+}
+#endif
 
 static bool shutdown_requested;
 static bool exit_seen;
@@ -286,6 +309,8 @@ int main(int argc, char **argv)
    bool ok;
    int reset_at = -1;
    int frames_after_exit = 5;
+   const int allocs_from = getenv("LRTEST_ALLOCS") ? atoi(getenv("LRTEST_ALLOCS")) : -1;
+   unsigned long heap_before = 0, heap_after = 0;
    int ran = 0;
    int boot_polls = 0;
    bool booted = false;
@@ -343,7 +368,10 @@ int main(int argc, char **argv)
    for (i = 0; i < max_frames && !shutdown_requested; i++)
    {
       unsigned long before = frames_video + audio_frames;
+      if (i == allocs_from)
+         heap_before = heap_calls;
       p_retro_run();
+      heap_after = heap_calls;
       /* While booting, retro_run returns straight away with a dupe frame.
        * Those don't count; give up after 60 s of them. */
       if (frames_video + audio_frames == before && !booted)
@@ -502,6 +530,8 @@ int main(int argc, char **argv)
          (unsigned long long)video_digest, (unsigned long long)audio_digest, exit_seen ? 1 : 0);
    if (swfb_enabled())
       printf("@@ swfb=%lu\n", frames_swfb);
+   if (allocs_from >= 0)
+      printf("@@ allocs from=%d count=%lu\n", allocs_from, ran > allocs_from ? heap_after - heap_before : 0);
    if (rewind_every >= 2)
       printf("@@ rewinds=%lu\n", rewinds);
    if (getenv("LRTEST_TIME") && state_rounds)

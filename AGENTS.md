@@ -125,6 +125,12 @@ for it:
    live with. `_dbg_assert_` is the one exception, and compiles to nothing outside a debug build.
    `Tools/CheckNoTraps.py` scans for the calls and is run by `libretro/test/run.sh`, which also
    fails when the built core imports `abort`, `exit` or `printf`: the bundled libraries count.
+9. **A running game takes nothing from the heap.** Storage is sized at start or load and reused.
+   A list the emulated kernel pushes to every frame keeps its nodes (`PooledList`,
+   `Common/Data/Collections/NodePool.h`), scratch for a draw is kept between draws, and a log
+   line is formatted on the stack. `libretro/test/run.sh` runs three demos with `LRTEST_ALLOCS`
+   and fails on a single allocation in the second half of each; file I/O the game asks for is
+   the exception.
 
 ## Build and validation
 

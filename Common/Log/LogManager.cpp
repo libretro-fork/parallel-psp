@@ -277,18 +277,24 @@ void LogManager::LogLine(LogLevel level, Log type, const char *file, int line, c
 
 	GetCurrentTimeFormatted(message.timestamp);
 
+	// Formatted on the stack: a line takes nothing from the heap unless it is longer than the
+	// buffer, which only the rare dump of a shader or the like is.
 	va_list args_copy;
+	std::string longMsg;
 
 	va_copy(args_copy, args);
-	size_t neededBytes = vsnprintf(msgBuf, sizeof(msgBuf), format, args);
-	message.msg.resize(neededBytes + 1);
-	if (neededBytes > sizeof(msgBuf)) {
-		// Needed more space? Re-run vsnprintf.
-		vsnprintf(&message.msg[0], neededBytes + 1, format, args_copy);
-	} else {
-		memcpy(&message.msg[0], msgBuf, neededBytes);
+	const int formatted = vsnprintf(msgBuf, sizeof(msgBuf) - 1, format, args);
+	size_t neededBytes = formatted < 0 ? 0 : (size_t)formatted;
+	char *text = msgBuf;
+	if (neededBytes >= sizeof(msgBuf) - 1) {
+		longMsg.resize(neededBytes + 2);
+		text = &longMsg[0];
+		vsnprintf(text, neededBytes + 1, format, args_copy);
 	}
-	message.msg[neededBytes] = '\n';
+	text[neededBytes] = '\n';
+	text[neededBytes + 1] = '\0';
+	message.msg = text;
+	message.msgLen = neededBytes + 1;
 	va_end(args_copy);
 
 	// OK, now go through the possible listeners in order.
@@ -299,10 +305,17 @@ void LogManager::LogLine(LogLevel level, Log type, const char *file, int line, c
 		FILE *fp = wantFile ? (FILE *)retro_atomic_load_acquire_ptr(&fp_) : nullptr;
 		if (fp) {
 			// One write per line so concurrent loggers don't interleave mid-line.
-			std::string line;
-			line.reserve(strlen(message.timestamp) + strlen(message.header) + message.msg.size() + 2);
-			line.append(message.timestamp).append(" ").append(message.header).append(" ").append(message.msg);
-			fwrite(line.data(), 1, line.size(), fp);
+			char lineBuf[1280];
+			const size_t lineLen = strlen(message.timestamp) + strlen(message.header) + message.msgLen + 2;
+			if (lineLen < sizeof(lineBuf)) {
+				snprintf(lineBuf, sizeof(lineBuf), "%s %s %s", message.timestamp, message.header, message.msg);
+				fwrite(lineBuf, 1, lineLen, fp);
+			} else {
+				std::string line;
+				line.reserve(lineLen);
+				line.append(message.timestamp).append(" ").append(message.header).append(" ").append(message.msg, message.msgLen);
+				fwrite(line.data(), 1, line.size(), fp);
+			}
 			// Is this really necessary to do every time? I guess to catch the last message before a crash..
 			fflush(fp);
 		}
@@ -320,7 +333,7 @@ void LogManager::LogLine(LogLevel level, Log type, const char *file, int line, c
 	if (outputs & LogOutput::DebugString) {
 		char buffer[4096];
 		// We omit the timestamp for easy copy-paste-diffing.
-		snprintf(buffer, sizeof(buffer), "%s %s", message.header, message.msg.c_str());
+		snprintf(buffer, sizeof(buffer), "%s %s", message.header, message.msg);
 		OutputDebugStringUTF8(buffer);
 	}
 #endif
@@ -382,9 +395,9 @@ void RingbufferLog::Log(const LogMessage &message) {
 	if ((seq & 1) || !retro_atomic_cas_int(&slot.seq, seq, (int)((unsigned)seq + 1)))
 		return;
 	retro_atomic_thread_fence_seq_cst();
-	const size_t len = std::min(message.msg.size(), (size_t)MAX_TEXT - 1);
+	const size_t len = std::min(message.msgLen, (size_t)MAX_TEXT - 1);
 	char text[MAX_TEXT]{};
-	memcpy(text, message.msg.data(), len);
+	memcpy(text, message.msg, len);
 	for (int j = 0; j < TEXT_WORDS; ++j) {
 		int word;
 		memcpy(&word, text + j * sizeof(int), sizeof(word));

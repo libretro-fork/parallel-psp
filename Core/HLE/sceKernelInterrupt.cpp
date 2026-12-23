@@ -20,6 +20,7 @@
 #include <map>
 #include <string>
 
+#include "Common/Data/Collections/NodePool.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/Serialize/SerializeList.h"
@@ -70,7 +71,9 @@ public:
 
 InterruptState intState;
 IntrHandler* intrHandlers[PSP_NUMBER_INTERRUPTS];
-std::list<PendingInterrupt> pendingInterrupts;
+// Pushed to on every interrupt: its nodes are pooled.
+struct PendingInterruptTag {};
+PooledList<PendingInterrupt, PendingInterruptTag> pendingInterrupts;
 
 // Yeah, this bit is a bit silly.
 static int interruptsEnabled = 1;

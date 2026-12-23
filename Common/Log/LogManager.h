@@ -40,7 +40,10 @@ struct LogMessage {
 	char header[64];  // Filename/thread/etc. in front.
 	LogLevel level;
 	const char *log;
-	std::string msg;  // The actual log message.
+	// The message, ending in a newline and a NUL. It lives only for the call: a listener that
+	// keeps the text copies it.
+	const char *msg;
+	size_t msgLen;
 };
 
 enum class LogOutput {

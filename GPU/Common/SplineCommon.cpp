@@ -224,6 +224,17 @@ struct GEBezierColumn {
 	int col[4];  // 15 bits
 };
 
+// Scratch for the tessellators below, kept between draws so a curve takes nothing from the heap
+// once one as large has been drawn. Curves are tessellated on the GE thread alone.
+static std::vector<GESplineParam> g_tessParamScratch;
+static std::vector<GEBezierColumn> g_tessColumnScratch;
+
+static GEBezierColumn *TessColumnScratch(size_t count) {
+	if (g_tessColumnScratch.size() < count)
+		g_tessColumnScratch.resize(count);
+	return g_tessColumnScratch.data();
+}
+
 class Bezier3DWeight {
 private:
 	static void CalcWeights(float t, Weight &w) {
@@ -489,10 +500,12 @@ static void TessellateSplineGE(OutputBuffers &output, const SplineSurface &surfa
 	const int nu = surface.num_patches_u * surface.tess_u + 1;
 	const int nv = surface.num_patches_v * surface.tess_v + 1;
 	const int pointsU = surface.num_points_u;
-	std::vector<GESplineParam> paramsU(nu);
+	if (g_tessParamScratch.size() < (size_t)nu)
+		g_tessParamScratch.resize(nu);
+	GESplineParam *paramsU = g_tessParamScratch.data();
 	for (int i = 0; i < nu; ++i)
 		paramsU[i] = GESplineParamAt(i, surface.tess_u, surface.num_patches_u, surface.type_u);
-	std::vector<GEBezierColumn> columns(pointsU);
+	GEBezierColumn *columns = TessColumnScratch(pointsU);
 
 	for (int iv = 0; iv < nv; ++iv) {
 		const GESplineParam pv = GESplineParamAt(iv, surface.tess_v, surface.num_patches_v, surface.type_v);
@@ -597,7 +610,7 @@ public:
 			exactBezier = surface.geExact;
 		}
 		// Bezier: the GE's columns at each v step, for the current patch.
-		std::vector<GEBezierColumn> columns(exactBezier ? (surface.tess_v + 1) * 4 : 0);
+		GEBezierColumn *columns = exactBezier ? TessColumnScratch((surface.tess_v + 1) * 4) : nullptr;
 
 		for (int patch_u = 0; patch_u < surface.num_patches_u; ++patch_u) {
 			const int start_u = surface.GetTessStart(patch_u);

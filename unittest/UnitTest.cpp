@@ -51,6 +51,8 @@
 #include <jni.h>
 #endif
 
+#include "Common/Data/Collections/FastVec.h"
+#include "Common/Data/Collections/NodePool.h"
 #include "GPU/Common/TextureRecycler.h"
 #include "ext/basis_universal/basisu_transcoder.h"
 #include "Common/Data/Collections/TinySet.h"
@@ -197,6 +199,61 @@ bool TestMathUtil() {
 
 // A failed assertion is reported and the code after it runs: a core does not take its
 // frontend down, and puts no dialog in front of it.
+// The lists and maps a running game pushes to keep their nodes: one freed is the next handed out,
+// whatever the standard library's node layout is.
+struct NodePoolListTag {};
+struct NodePoolMapTag {};
+bool TestNodePool() {
+	PooledList<int, NodePoolListTag> list;
+	for (int i = 0; i < 200; i++)
+		list.push_back(i);
+	EXPECT_EQ_INT((int)list.size(), 200);
+	int sum = 0;
+	for (int v : list)
+		sum += v;
+	EXPECT_EQ_INT(sum, 199 * 200 / 2);
+	list.remove(7);
+	list.push_front(-1);
+	EXPECT_EQ_INT(list.front(), -1);
+	list.clear();
+
+	list.push_back(1);
+	const int *first = &list.front();
+	list.pop_front();
+	list.push_back(2);
+	EXPECT_TRUE(&list.front() == first);
+	EXPECT_EQ_INT(list.front(), 2);
+
+	typedef std::map<int, int, std::less<int>, PooledNodeAllocator<std::pair<const int, int>, NodePoolMapTag>> Map;
+	Map map;
+	for (int i = 0; i < 300; i++)
+		map[i * 7 % 300] = i;
+	EXPECT_EQ_INT((int)map.size(), 300);
+	for (int i = 0; i < 300; i += 2)
+		map.erase(i);
+	EXPECT_EQ_INT((int)map.size(), 150);
+	EXPECT_TRUE(map.find(1) != map.end());
+	EXPECT_TRUE(map.find(2) == map.end());
+	map.clear();
+	map[5] = 50;
+	const int *kept = &map.find(5)->second;
+	map.erase(5);
+	map[6] = 60;
+	EXPECT_TRUE(&map.find(6)->second == kept);
+
+	// Elements beyond the inline ones spill to the heap and come back whole.
+	InlineVec<int, 4> vec;
+	for (int i = 0; i < 50; i++)
+		vec.push_back(i);
+	EXPECT_EQ_INT((int)vec.size(), 50);
+	for (int i = 0; i < 50; i++)
+		EXPECT_EQ_INT(vec[i], i);
+	vec.clear();
+	vec.push_uninitialized() = 9;
+	EXPECT_EQ_INT(vec.data()[0], 9);
+	return true;
+}
+
 // What a texture cache keeps of dropped textures: nothing dropped in the current frame is handed
 // out, and the holder stays within its count, its bytes and its age.
 bool TestTextureRecycler() {
@@ -3111,6 +3168,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(AssertCarriesOn),
 	TEST_ITEM(BasisVectorAllocFails),
 	TEST_ITEM(TextureRecycler),
+	TEST_ITEM(NodePool),
 	TEST_ITEM(Parsers),
 	TEST_ITEM(TruncateCpy),
 	TEST_ITEM(MemBlockInfoSaveState),

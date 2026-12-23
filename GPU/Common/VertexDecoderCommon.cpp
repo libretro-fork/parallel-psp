@@ -46,7 +46,8 @@ static const u8 possize[4] = { 3, 3, 6, 12 }, posalign[4] = { 1, 1, 2, 4 };
 static const u8 wtsize[4] = { 0, 1, 2, 4 }, wtalign[4] = { 0, 1, 2, 4 };
 
 // This array might only be used when non-jitted - when jitted, the matrix is kept in registers whenever possible.
-alignas(16) static float skinMatrix[12];
+// Twelve floats, and four more: Vec3ByMatrix43 loads four at a time, the last load from [9].
+alignas(16) static float skinMatrix[16];
 
 inline int align(int n, int align) {
 	return (n + (align - 1)) & ~(align - 1);

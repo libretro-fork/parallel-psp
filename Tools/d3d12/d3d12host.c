@@ -74,6 +74,10 @@ static int frame_new;
 static unsigned sync_index;
 static unsigned offered_version = RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2, negotiated_version = RETRO_HW_RENDER_INTERFACE_D3D12_VERSION;
 static int waited_this_frame;
+/* How long a frame that must show a picture is run again for one: by the
+ * clock, since a core that has nothing yet returns at once. */
+#define RERUN_MS 60000
+static long n_boot, boot_frames, boot_dupes;
 static long n_frames, n_dupes, n_no_texture, n_no_wait, n_fence_timeout, n_resets, n_wrong_version;
 /* Of the frame dumped last: how many of its pixels are not black. */
 static unsigned long lit_pixels, lit_of;
@@ -822,10 +826,34 @@ int main(int argc, char **argv)
       context_live  = 1;
       hw_render.context_reset();
 
+      /* The core boots on a thread of its own and hands nothing over until it
+       * has: the frames are counted from the first picture, however long that
+       * takes on a busy machine, and not from the first retro_run. */
+      {
+         DWORD start = GetTickCount();
+         do
+         {
+            sync_index        = (unsigned)(ticks++ & 1);
+            waited_this_frame = 0;
+            handed_this_frame = 0;
+            frame_new         = 0;
+            up_dumpable       = 0;
+            retro_run();
+            if (!frame_new)
+            {
+               n_boot++;
+               Sleep(1);
+            }
+         } while (!frame_new && GetTickCount() - start < RERUN_MS);
+         boot_frames = n_frames;
+         boot_dupes  = n_dupes;
+      }
+
       for (i = 0; i < frames; i++)
       {
          int want = (dump_every && !((i + 1) % dump_every)) || i + 1 == frames;
          long again = 0;
+         DWORD start = GetTickCount();
          if (reset_at && i + 1 == reset_at)
             host_reinit_context();
          cur_frame = i + 1;
@@ -840,7 +868,12 @@ int main(int argc, char **argv)
             frame_new         = 0;
             up_dumpable       = 0;
             retro_run();
-         } while (want && !frame_new && again++ < 100000);
+            if (want && !frame_new)
+            {
+               again++;
+               Sleep(1);
+            }
+         } while (want && !frame_new && GetTickCount() - start < RERUN_MS);
          n_again += again;
          if (frame_new && want)
             dumped += dump_frame(outdir, i + 1);
@@ -853,7 +886,9 @@ int main(int argc, char **argv)
       retro_deinit();
    }
    fprintf(stderr, "[d3d12host] frames %ld, dupes %ld, dumped %ld, context resets %ld, run again for a picture %ld\n",
-         n_frames, n_dupes, dumped, n_resets, n_again);
+         n_frames - boot_frames, n_dupes - boot_dupes, dumped, n_resets, n_again);
+   if (n_boot)
+      fprintf(stderr, "[d3d12host] %ld runs before the first picture\n", n_boot);
    fprintf(stderr, "[d3d12host] interface version %u; contract: no texture %ld, no wait before hand-over %ld, "
          "wrong version's hand-over %ld, fence timeouts %ld\n",
          iface.interface_version, n_no_texture, n_no_wait, n_wrong_version, n_fence_timeout);

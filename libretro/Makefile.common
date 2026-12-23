@@ -557,16 +557,6 @@ ifeq ($(WITH_DYNAREC),1)
 						$(GPUDIR)/Common/VertexDecoderX86.cpp
    endif
 endif
-#UDIS86
-# Compiled and linked even on ARM for now
-
-SOURCES_C += $(EXTDIR)/udis86/decode.c \
-			 $(EXTDIR)/udis86/itab.c \
-			 $(EXTDIR)/udis86/syn-intel.c \
-			 $(EXTDIR)/udis86/syn.c \
-			 $(EXTDIR)/udis86/udis86.c
-
-
 SOURCES_CXX += \
 	$(GPUDIR)/Vulkan/DrawEngineVulkan.cpp \
 	$(GPUDIR)/Vulkan/MotionPassVulkan.cpp \

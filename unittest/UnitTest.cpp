@@ -118,6 +118,7 @@
 #include "Common/File/AndroidContentURI.h"
 
 #include "unittest/JitHarness.h"
+#include "unittest/X86Disasm.h"
 #include "unittest/TestVertexJit.h"
 #include "unittest/UnitTest.h"
 
@@ -3097,6 +3098,7 @@ int main(int argc, const char *argv[]) {
 	SetupCRT(true);
 	SetCurrentThreadName("UnitTest");
 	TimeInit();
+	InstallX86Disassembler();
 
 	printf("CPU name: %s\n", cpu_info.cpu_string);
 	printf("ABI: %s\n", GetCompilerABI());

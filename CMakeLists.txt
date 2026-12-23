@@ -614,6 +614,12 @@ if(UNITTEST)
 		unittest/TestThreadManager.cpp
 		unittest/TestNetWait.cpp
 		unittest/JitHarness.cpp
+		unittest/X86Disasm.cpp
+		unittest/udis86/decode.c
+		unittest/udis86/itab.c
+		unittest/udis86/syn-intel.c
+		unittest/udis86/syn.c
+		unittest/udis86/udis86.c
 		Core/MIPS/ARM/ArmRegCache.cpp
 		Core/MIPS/ARM/ArmRegCacheFPU.cpp
 	)

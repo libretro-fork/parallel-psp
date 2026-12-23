@@ -4,7 +4,6 @@ endif()
 
 
 add_subdirectory(snappy)
-add_subdirectory(udis86)
 add_subdirectory(cityhash)
 add_subdirectory(basis_universal)
 add_subdirectory(libkirk)

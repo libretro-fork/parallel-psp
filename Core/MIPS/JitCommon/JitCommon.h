@@ -27,6 +27,9 @@
 std::vector<std::string> DisassembleArm2(const u8 *data, int size);
 std::vector<std::string> DisassembleArm64(const u8 *data, int size);
 std::vector<std::string> DisassembleX86(const u8 *data, int size);
+// DisassembleX86() gives the bytes in hex until a disassembler is installed.
+typedef std::vector<std::string> (*X86Disassembler)(const u8 *data, int size);
+void SetX86Disassembler(X86Disassembler disassembler);
 std::vector<std::string> DisassembleRV64(const u8 *data, int size);
 std::vector<std::string> DisassembleLA64(const u8 *data, int size);
 

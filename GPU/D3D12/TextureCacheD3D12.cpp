@@ -164,7 +164,9 @@ void TextureCacheD3D12::BuildTexture(TexCacheEntry *const entry) {
 	desc.depth = plan.depth;
 	desc.mips = levels;
 	desc.format = dstFmt;
-	desc.flags = plan.depth > 1 ? PD3D12_TEX_3D : 0;
+	// The resource of a texture the cache dropped does for the next of the same shape: a palette
+	// or texture that changes every frame makes none.
+	desc.flags = plan.depth > 1 ? PD3D12_TEX_3D : PD3D12_TEX_RECYCLE;
 	// The PSP's 16-bit texels have red in the low bits and Direct3D's blue: read swapped.
 	if (dstFmt == FMT_B4G4R4A4 || dstFmt == FMT_B5G5R5A1 || dstFmt == FMT_B5G6R5)
 		desc.mapping = MAPPING_BGRA;

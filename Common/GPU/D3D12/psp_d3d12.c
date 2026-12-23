@@ -24,7 +24,12 @@
 #define PD3D12_CHUNK_BYTES     (2u * 1024u * 1024u)
 #define PD3D12_BACKBUFFERS_MAX 32
 #define PD3D12_BARRIERS_MAX    16
-#define PD3D12_RECYCLE_MAX     4
+/* Textures kept on release for the next of the same shape. A texture cache
+ * drops them in bursts of hundreds, so the holder takes a burst; it is bounded
+ * in count, in bytes and in age. */
+#define PD3D12_RECYCLE_MAX     512
+#define PD3D12_RECYCLE_BYTES   (32u * 1024u * 1024u)
+#define PD3D12_RECYCLE_FRAMES  600u
 #define PD3D12_RETIRED_MAX     160
 #define PD3D12_SRV_MAX         32768
 #define PD3D12_RTV_MAX         2048
@@ -272,7 +277,9 @@ struct pd3d12
 	pd3d12_dead_t *dead_head;
 	pd3d12_dead_t *dead_tail;
 	pd3d12_texture_t *recycle[PD3D12_RECYCLE_MAX];
-	unsigned recycle_next;
+	unsigned recycle_frame[PD3D12_RECYCLE_MAX]; /* the frame each was released in */
+	unsigned recycle_count;
+	unsigned recycle_bytes;
 	/* textures the frontend was handed: released some frames after they were let go */
 	pd3d12_texture_t *retired[PD3D12_RETIRED_MAX];
 	unsigned retired_frames[PD3D12_RETIRED_MAX];
@@ -909,23 +916,69 @@ static pd3d12_texture_t *texture_new(pd3d12_t *d, const pd3d12_texture_desc_t *d
 	return t;
 }
 
+/* An estimate is enough: the budget only keeps the holder from holding much. */
+static unsigned recycle_size(const pd3d12_texture_t *t)
+{
+	return t->desc.width * t->desc.height * (t->desc.mips > 1 ? 6u : 4u);
+}
+
+static pd3d12_texture_t *recycle_remove(pd3d12_t *d, unsigned i)
+{
+	pd3d12_texture_t *t = d->recycle[i];
+	d->recycle_bytes -= recycle_size(t);
+	d->recycle_count--;
+	d->recycle[i] = d->recycle[d->recycle_count];
+	d->recycle_frame[i] = d->recycle_frame[d->recycle_count];
+	return t;
+}
+
+static void recycle_drop_oldest(pd3d12_t *d)
+{
+	unsigned i, oldest = 0;
+	pd3d12_texture_t *t;
+	for (i = 1; i < d->recycle_count; i++)
+		if (d->stats.frames - d->recycle_frame[i] > d->stats.frames - d->recycle_frame[oldest])
+			oldest = i;
+	t = recycle_remove(d, oldest);
+	dead_add(d, &t->dead, DEAD_TEXTURE);
+}
+
+/* Once a frame: what nothing asked for in a long while goes. */
+static void recycle_age(pd3d12_t *d)
+{
+	unsigned i = 0;
+	while (i < d->recycle_count)
+	{
+		if (d->stats.frames - d->recycle_frame[i] > PD3D12_RECYCLE_FRAMES)
+		{
+			pd3d12_texture_t *t = recycle_remove(d, i);
+			dead_add(d, &t->dead, DEAD_TEXTURE);
+		}
+		else
+			i++;
+	}
+}
+
 pd3d12_texture_t *pd3d12_texture_create(pd3d12_t *d, const pd3d12_texture_desc_t *desc)
 {
 	D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COPY_DEST;
 	if (desc->flags & PD3D12_TEX_RECYCLE)
 	{
+		/* A copy into it is recorded where it happens, after the draws recorded
+		 * so far, so one released a moment ago can be taken at once. */
 		unsigned i;
-		for (i = 0; i < PD3D12_RECYCLE_MAX; i++)
+		for (i = 0; i < d->recycle_count; i++)
 		{
 			pd3d12_texture_t *t = d->recycle[i];
-			if (t != NULL && t->desc.width == desc->width && t->desc.height == desc->height && t->desc.format == desc->format
+			if (t->desc.width == desc->width && t->desc.height == desc->height && t->desc.format == desc->format
 					&& t->desc.flags == desc->flags && t->desc.mapping == desc->mapping
 					&& t->desc.mips == (desc->mips ? desc->mips : 1) && t->desc.depth == (desc->depth ? desc->depth : 1))
 			{
-				d->recycle[i] = NULL;
-				return t;
+				d->stats.textures_reused++;
+				return recycle_remove(d, i);
 			}
 		}
+		d->stats.textures_made++;
 	}
 	if (desc->flags & PD3D12_TEX_DEPTH)
 		state = D3D12_RESOURCE_STATE_DEPTH_WRITE;
@@ -957,14 +1010,17 @@ void pd3d12_texture_release(pd3d12_t *d, pd3d12_texture_t *t)
 	if (t == NULL)
 		return;
 	texture_unbind(d, t);
-	if (t->desc.flags & PD3D12_TEX_RECYCLE)
+	if ((t->desc.flags & PD3D12_TEX_RECYCLE) && recycle_size(t) <= PD3D12_RECYCLE_BYTES)
 	{
-		pd3d12_texture_t *old = d->recycle[d->recycle_next];
-		d->recycle[d->recycle_next] = t;
-		d->recycle_next = (d->recycle_next + 1) % PD3D12_RECYCLE_MAX;
-		t = old;
-		if (t == NULL)
-			return;
+		/* over the count or the bytes: the oldest make room */
+		while (d->recycle_count == PD3D12_RECYCLE_MAX
+				|| (d->recycle_count > 0 && d->recycle_bytes + recycle_size(t) > PD3D12_RECYCLE_BYTES))
+			recycle_drop_oldest(d);
+		d->recycle[d->recycle_count] = t;
+		d->recycle_frame[d->recycle_count] = d->stats.frames;
+		d->recycle_count++;
+		d->recycle_bytes += recycle_size(t);
+		return;
 	}
 	dead_add(d, &t->dead, DEAD_TEXTURE);
 }
@@ -2604,6 +2660,7 @@ bool pd3d12_frame_end(pd3d12_t *d)
 		/* the frontend copies it in video_refresh, on this queue, after the list */
 		d->iface.set_texture(d->iface.handle, bb->resource, (DXGI_FORMAT)d->bb_format);
 	d->stats.frames++;
+	recycle_age(d);
 	slot_acquire(d);
 	return true;
 }
@@ -2844,6 +2901,9 @@ void pd3d12_destroy(pd3d12_t *d)
 	jobs_close(d);
 	pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: %u frames, %u pipeline states made, %u of them inside a frame, %u waits",
 			d->stats.frames, d->stats.pipelines, d->stats.pipelines_in_frame, d->stats.fence_waits);
+	if (d->stats.textures_made || d->stats.textures_reused)
+		pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: %u textures made, %u more uploaded into one that was released",
+				d->stats.textures_made, d->stats.textures_reused);
 	if (d->stats.pipelines_worker)
 		pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: %u states made by the workers in %u.%03u ms, %u of them for shaders seen before; %u draws and %u frames held, %u waits for a state",
 				d->stats.pipelines_worker, d->stats.pipelines_worker_us / 1000, d->stats.pipelines_worker_us % 1000,
@@ -2858,9 +2918,9 @@ void pd3d12_destroy(pd3d12_t *d)
 	free(d->psos);
 	backbuffers_release(d);
 	retired_age(d, true);
-	for (i = 0; i < PD3D12_RECYCLE_MAX; i++)
-		if (d->recycle[i] != NULL)
-			dead_add(d, &d->recycle[i]->dead, DEAD_TEXTURE);
+	for (i = 0; i < d->recycle_count; i++)
+		dead_add(d, &d->recycle[i]->dead, DEAD_TEXTURE);
+	d->recycle_count = 0;
 	dead_reap(d, ~(UINT64)0);
 	for (i = 0; i < d->list_count; i++)
 		ID3D12GraphicsCommandList_Release(d->lists[i]);

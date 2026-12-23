@@ -115,8 +115,9 @@ for it:
    Vertices, indices and texels are decoded or generated into the
    memory they are drawn from, not into a buffer and copied; storage is sized at start or load and
    reused, with none allocated during play. A texture the cache drops leaves its image behind for
-   the next one that matches (`GPU/Common/TextureRecycler.h`, Vulkan and OpenGL), so a palette
-   or texture that changes every frame makes no image. Direct3D 12 takes its shaders from the DXIL bank only
+   the next one that matches (`GPU/Common/TextureRecycler.h` on Vulkan and OpenGL, the device
+   core's own holder on Direct3D 12), so a palette or texture that changes every frame makes no
+   image. Direct3D 12 takes its shaders from the DXIL bank only
    (no HLSL, no compiler at run time), and its device core is C89. After touching a renderer run
    its host: `libretro/test/run.sh` covers OpenGL and Vulkan, `sh Tools/d3d12/check.sh` Direct3D 12.
    Both draw the pictures of `Tools/MakeTestDumps.py`, whose pixels are known: a change to how some

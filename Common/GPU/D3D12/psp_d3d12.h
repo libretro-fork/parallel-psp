@@ -51,6 +51,8 @@ typedef struct pd3d12_stats
 	unsigned frames_held;        /* frames not handed over because one did */
 	unsigned hold_waits;         /* blocking waits for a state: a readback, or no room to hold more */
 	unsigned fence_waits;        /* blocking waits: readbacks, and a queue that fell behind */
+	unsigned textures_made;      /* textures that may be kept on release: resources made for them */
+	unsigned textures_reused;    /* ...and those uploaded into a released one instead */
 	unsigned slots;              /* command allocators */
 	unsigned chunks;             /* upload buffers */
 } pd3d12_stats_t;

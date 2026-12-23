@@ -65,4 +65,19 @@ for scene in flatshade renderstate shading; do
    run $scene D3D12HOST_VARS="$hardware;ppsspp_cropto16x9=disabled" D3D12HOST_MIN_LIT=30 \
       D3D12HOST_PIXELS="$(cat "$root/libretro/test/data/$scene.pixels")"
 done
+# A texture whose palette changes every frame is built anew every frame: uploaded into the
+# resource of one the cache released, for most of them, instead of a resource being made.
+mkdir -p "$data/palette"
+if ! env D3D12HOST_DUMP_EVERY=300 D3D12HOST_SAVE_DIR="$save" D3D12HOST_VARS="$hardware" \
+      sh "$here/d3d12host.sh" "$core" "$root/pspautotests/demos/clut.pbp" 300 "$data/palette" > "$data/palette.log" 2>&1; then
+   tail -n 40 "$data/palette.log"
+   echo "FAIL: palette demo"
+   exit 1
+fi
+line=$(grep -E 'D3D12: [0-9]+ textures made' "$data/palette.log" | tail -n 1)
+echo "palette: $line"
+made=$(echo "$line" | sed -n 's/.*D3D12: \([0-9][0-9]*\) textures made, \([0-9][0-9]*\) more.*/\1/p')
+reused=$(echo "$line" | sed -n 's/.*D3D12: \([0-9][0-9]*\) textures made, \([0-9][0-9]*\) more.*/\2/p')
+[ -n "$made" ] && [ "$reused" -ge 100 ] && [ "$reused" -ge "$made" ] \
+   || { echo "FAIL: a resource made for most of the palette demo's textures"; exit 1; }
 echo "All Direct3D 12 checks passed."

@@ -509,25 +509,6 @@ public:
 	int iPSPModel;
 	int iFirmwareVersion;
 
-	// Virtual reality
-	bool bEnableVR;
-	bool bEnable6DoF;
-	bool bEnableStereo;
-	bool bEnableImmersiveVR;
-	bool bForce72Hz;
-	bool bForceVR;
-	bool bManualForceVR;
-	bool bPassthrough;
-	bool bRescaleHUD;
-	float fCameraDistance;
-	float fCameraHeight;
-	float fCameraSide;
-	float fCameraPitch;
-	float fCanvasDistance;
-	float fCanvas3DDistance;
-	float fFieldOfViewPercentage;
-	float fHeadUpDisplayScale;
-
 	// Debugger
 
 	// Double edged sword: much easier debugging, but not accurate.

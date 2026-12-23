@@ -123,16 +123,6 @@ struct CompatFlags {
 	bool DisableRangeCulling;
 };
 
-struct VRCompat {
-	bool ForceMono;
-	bool ForceFlatScreen;
-	bool IdentityViewHack;
-	int MirroringVariant;
-	bool ProjectionHack;
-	bool Skyplane;
-	float UnitsPerMeter;
-};
-
 class IniFile;
 
 class Compatibility {
@@ -144,7 +134,6 @@ public:
 	// Flags enforced read-only through const. Only way to change them is to load assets/compat.ini.
 	const CompatFlags &flags() const { return flags_; }
 
-	const VRCompat &vrCompat() const { return vrCompat_; }
 
 	void Load(const std::string &gameID);
 
@@ -157,13 +146,11 @@ public:
 private:
 	void Clear();
 	void CheckSettings(IniFile &iniFile, const std::string &gameID);
-	void CheckVRSettings(IniFile &iniFile, const std::string &gameID);
 	void CheckSetting(IniFile &iniFile, const std::string &gameID, const char *option, bool *flag);
 	void CheckSetting(IniFile &iniFile, const std::string &gameID, const char *option, float *value);
 	void CheckSetting(IniFile &iniFile, const std::string &gameID, const char *option, int *value);
 
 	CompatFlags flags_{};
-	VRCompat vrCompat_{};
 	std::set<std::string> ignored_;
 	std::string activeList_;
 	std::vector<std::string> filesLoaded_;

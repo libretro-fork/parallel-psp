@@ -24,7 +24,6 @@
 
 #include "Common/System/Display.h"
 #include "Common/System/System.h"
-#include "Common/VR/PPSSPPVR.h"
 #include "Common/Math/geom2d.h"
 #include "Common/Log.h"
 #include "Core/Config.h"
@@ -161,19 +160,10 @@ void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, fl
 		outH = outW / origRatio;
 	}
 
-	if (IsVREnabled()) {
-		rc->x = 0;
-		rc->y = 0;
-		rc->w = floorf(frame.w);
-		rc->h = floorf(frame.h);
-		outW = frame.w;
-		outH = frame.h;
-	} else {
-		rc->x = floorf(frame.x + frame.w * offsetX - outW * 0.5f);
-		rc->y = floorf(frame.y + frame.h * offsetY - outH * 0.5f);
-		rc->w = floorf(outW);
-		rc->h = floorf(outH);
-	}
+	rc->x = floorf(frame.x + frame.w * offsetX - outW * 0.5f);
+	rc->y = floorf(frame.y + frame.h * offsetY - outH * 0.5f);
+	rc->w = floorf(outW);
+	rc->h = floorf(outH);
 }
 
 PresentationCommon::PresentationCommon(Draw::DrawContext *draw) : draw_(draw) {
@@ -496,15 +486,10 @@ void PresentationCommon::CalculateRenderResolution(const DisplayLayoutConfig &co
 	if (zoom <= 1)
 		zoom = 1;
 
-	if (IsVREnabled()) {
-		*width = 480 * zoom;
-		*height = 480 * zoom;
-	} else {
-		// Note: We previously checked g_Config.IsPortrait (internal rotation) here but that was wrong -
-		// we still render at 480x272 * zoom.
-		*width = 480 * zoom;
-		*height = 272 * zoom;
-	}
+	// Note: We previously checked g_Config.IsPortrait (internal rotation) here but that was wrong -
+	// we still render at 480x272 * zoom.
+	*width = 480 * zoom;
+	*height = 272 * zoom;
 
 	*scaleFactor = zoom;
 }

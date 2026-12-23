@@ -888,10 +888,7 @@ void Register_sceDisplay_driver() {
 }
 
 static void __DisplaySetFramerate(void) {
-	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_VR)
-		framerate = g_Config.bForce72Hz ? 72 : 60;
-	else
-		framerate = g_Config.iDisplayRefreshRate;
+	framerate = g_Config.iDisplayRefreshRate;
 
 	frameMs = 1001.0 / (double)framerate;
 }

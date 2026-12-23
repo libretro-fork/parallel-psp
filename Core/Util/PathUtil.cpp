@@ -9,7 +9,6 @@
 #include "Core/Util/PathUtil.h"
 #include "Core/Util/DarwinFileSystemServices.h"
 #include "Core/Config.h"
-#include "Common/VR/PPSSPPVR.h"
 
 bool HasParentDirComponent(std::string_view path) {
 	for (size_t i = 0; i < path.size(); ) {
@@ -191,7 +190,7 @@ bool CreateSysDirectories() {
 }
 
 Path GetGameConfigFilePath(const Path &searchPath, std::string_view gameId, bool *exists) {
-	std::string_view ppssppIniFilename = IsVREnabled() ? "_ppssppvr.ini" : "_ppsspp.ini";
+	std::string_view ppssppIniFilename = "_ppsspp.ini";
 	std::string iniFileName = join(gameId, ppssppIniFilename);
 	Path iniFileNameFull = FindConfigFile(searchPath, iniFileName, exists);
 	return iniFileNameFull;

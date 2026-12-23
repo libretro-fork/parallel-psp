@@ -16,23 +16,6 @@ if(WIN32)
 	)
 endif()
 
-set(CommonVR
-	VR/OpenXRLoader.cpp
-	VR/OpenXRLoader.h
-	VR/PPSSPPVR.cpp
-	VR/PPSSPPVR.h
-	VR/VRBase.cpp
-	VR/VRBase.h
-	VR/VRFramebuffer.cpp
-	VR/VRFramebuffer.h
-	VR/VRInput.cpp
-	VR/VRInput.h
-	VR/VRMath.cpp
-	VR/VRMath.h
-	VR/VRRenderer.cpp
-	VR/VRRenderer.h
-)
-
 # The UI framework, the HTTP/WebSocket servers, the path browser and the Windows console
 # are for the headless tools; libretro/Makefile.common leaves them out of the core too.
 set(CommonNonLibretro)
@@ -63,7 +46,6 @@ add_library(Common STATIC
 	LoongArch64Emitter.h
 	${CommonD3D}
 	${CommonD3D9}
-	${CommonVR}
 	${CommonNonLibretro}
 	Serialize/Serializer.cpp
 	Serialize/Serializer.h

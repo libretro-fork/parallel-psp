@@ -296,7 +296,7 @@ bool TestGLReadback() {
 		step.readback.delayed = true;
 		GLFrameData frame{};
 		auto run = [&]() {
-			runner.RunSteps({&step}, frame, false, true, false);
+			runner.RunSteps({&step}, frame, false, true);
 			GLint binding = -1;
 			glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &binding);
 			return binding == 0 && glGetError() == GL_NO_ERROR;

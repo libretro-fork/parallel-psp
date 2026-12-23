@@ -5,7 +5,6 @@
 #include "Common/GPU/OpenGL/GLFeatures.h"
 #include "Common/GPU/OpenGL/DataFormatGL.h"
 #include "Common/Math/math_util.h"
-#include "Common/VR/PPSSPPVR.h"
 
 #include "Common/Log.h"
 #include "Common/LogOnce.h"
@@ -687,7 +686,7 @@ retry_depth:
 	currentReadHandle_ = fbo->handle;
 }
 
-void GLQueueRunner::RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &frameData, bool skipGLCalls, bool keepSteps, bool useVR) {
+void GLQueueRunner::RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &frameData, bool skipGLCalls, bool keepSteps) {
 	if (skipGLCalls) {
 		if (keepSteps) {
 			return;
@@ -707,9 +706,6 @@ void GLQueueRunner::RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &f
 								delete[] c.texture_subimage.data;
 							}
 						}
-						break;
-					case GLRRenderCommand::UNIFORMSTEREOMATRIX:
-						delete[] c.uniformStereoMatrix4.mData;
 						break;
 					default:
 						break;
@@ -755,12 +751,7 @@ void GLQueueRunner::RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &f
 		case GLRStepType::RENDER:
 			renderCount++;
 			profiler_.Begin("RenderPass %s", step.tag);
-			if (IsVREnabled()) {
-				PreprocessStepVR(&step);
-				PerformRenderPass(step, renderCount == 1, renderCount == totalRenderCount, frameData.profile);
-			} else {
-				PerformRenderPass(step, renderCount == 1, renderCount == totalRenderCount, frameData.profile);
-			}
+			PerformRenderPass(step, renderCount == 1, renderCount == totalRenderCount, frameData.profile);
 			profiler_.End();
 			break;
 		case GLRStepType::COPY:
@@ -1161,28 +1152,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 				case 3: glUniform3iv(loc, 1, (GLint *)c.uniform4.v); break;
 				case 4: glUniform4iv(loc, 1, (GLint *)c.uniform4.v); break;
 				}
-			}
-			CHECK_GL_ERROR_IF_DEBUG();
-			break;
-		}
-		case GLRRenderCommand::UNIFORMSTEREOMATRIX:
-		{
-			_dbg_assert_(curProgram);
-			int loc = c.uniformStereoMatrix4.loc ? *c.uniformStereoMatrix4.loc : -1;
-			if (c.uniformStereoMatrix4.name) {
-				loc = curProgram->GetUniformLoc(c.uniformStereoMatrix4.name);
-			}
-			if (loc >= 0) {
-				if (GetVRFBOIndex() == 0) {
-					glUniformMatrix4fv(loc, 1, false, c.uniformStereoMatrix4.mData);
-				} else {
-					glUniformMatrix4fv(loc, 1, false, c.uniformStereoMatrix4.mData + 16);
-				}
-			}
-			if (GetVRFBOIndex() == 1 || GetVRPassesCount() == 1) {
-				// Only delete the data if we're rendering the only or the second eye.
-				// If we delete during the first eye, we get a use-after-free or double delete.
-				delete[] c.uniformStereoMatrix4.mData;
 			}
 			CHECK_GL_ERROR_IF_DEBUG();
 			break;
@@ -1785,9 +1754,6 @@ void GLQueueRunner::PerformBindFramebufferAsRenderTarget(const GLRStep &pass) {
 		fbo_bind_fb_target(false, curFB_->handle);
 	} else {
 		fbo_unbind();
-		if (IsVREnabled()) {
-			BindVRFramebuffer();
-		}
 		// Backbuffer is now bound.
 	}
 	CHECK_GL_ERROR_IF_DEBUG();
@@ -2100,7 +2066,6 @@ const char *RenderCommandToString(GLRRenderCommand cmd) {
 	case GLRRenderCommand::UNIFORM4UI: return "UNIFORM4UI";
 	case GLRRenderCommand::UNIFORM4F: return "UNIFORM4F";
 	case GLRRenderCommand::UNIFORMMATRIX: return "UNIFORMMATRIX";
-	case GLRRenderCommand::UNIFORMSTEREOMATRIX: return "UNIFORMSTEREOMATRIX";
 	case GLRRenderCommand::TEXTURESAMPLER: return "TEXTURESAMPLER";
 	case GLRRenderCommand::TEXTURELOD: return "TEXTURELOD";
 	case GLRRenderCommand::VIEWPORT: return "VIEWPORT";

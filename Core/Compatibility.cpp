@@ -62,32 +62,10 @@ void Compatibility::Load(const std::string &gameID) {
 		}
 	}
 
-	const int deviceType = System_GetPropertyInt(SYSPROP_DEVICE_TYPE);
-	if ((deviceType == DEVICE_TYPE_VR) || g_Config.bForceVR) {
-		{
-			IniFile compat;
-			// This loads from assets.
-			if (compat.LoadFromVFS(g_VFS, "compatvr.ini")) {
-				CheckVRSettings(compat, gameID);
-				filesLoaded_.push_back("assets/compatvr.ini");
-			}
-		}
-
-		{
-			IniFile compat2;
-			// This one is user-editable. Need to load it after the system one.
-			Path path = GetSysDirectory(DIRECTORY_SYSTEM) / "compatvr.ini";
-			if (compat2.Load(path)) {
-				CheckVRSettings(compat2, gameID);
-				filesLoaded_.push_back(path.ToString());
-			}
-		}
-	}
 }
 
 void Compatibility::Clear() {
 	flags_ = {};
-	vrCompat_ = {};
 	activeList_.clear();
 	filesLoaded_.clear();
 }
@@ -166,18 +144,6 @@ void Compatibility::CheckSettings(IniFile &iniFile, const std::string &gameID) {
 	CheckSetting(iniFile, gameID, "SpriteBorderFix", &flags_.SpriteBorderFix);
 	CheckSetting(iniFile, gameID, "TextureCLUTInShader", &flags_.TextureCLUTInShader);
 	CheckSetting(iniFile, gameID, "DisableRangeCulling", &flags_.DisableRangeCulling);
-}
-
-void Compatibility::CheckVRSettings(IniFile &iniFile, const std::string &gameID) {
-	CheckSetting(iniFile, gameID, "ForceFlatScreen", &vrCompat_.ForceFlatScreen);
-	CheckSetting(iniFile, gameID, "ForceMono", &vrCompat_.ForceMono);
-	CheckSetting(iniFile, gameID, "IdentityViewHack", &vrCompat_.IdentityViewHack);
-	CheckSetting(iniFile, gameID, "MirroringVariant", &vrCompat_.MirroringVariant);
-	CheckSetting(iniFile, gameID, "ProjectionHack", &vrCompat_.ProjectionHack);
-	CheckSetting(iniFile, gameID, "Skyplane", &vrCompat_.Skyplane);
-	CheckSetting(iniFile, gameID, "UnitsPerMeter", &vrCompat_.UnitsPerMeter);
-
-	NOTICE_LOG(Log::G3D, "UnitsPerMeter for %s: %f", gameID.c_str(), vrCompat_.UnitsPerMeter);
 }
 
 void Compatibility::CheckSetting(IniFile &iniFile, const std::string &gameID, const char *option, bool *flag) {

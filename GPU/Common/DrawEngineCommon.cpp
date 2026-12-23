@@ -187,9 +187,8 @@ void DrawEngineCommon::DispatchSubmitImm(GEPrimitiveType prim, TransformedVertex
 //   - Less accurate, but..
 //   - Only requires six plane evaluations then.
 bool DrawEngineCommon::TestBoundingBox(const void *vdata, const void *inds, int vertexCount, const VertexDecoder *dec, u32 vertType) {
-	// The scratch buffer is sized for 1024 vertices. Although this may lead to drawing that shouldn't happen,
-	// the viewport is more complex on VR. Let's always say objects are within bounds.
-	if (vertexCount > 1024 || gstate_c.Use(GPU_USE_VIRTUAL_REALITY)) {
+	// The scratch buffer is sized for 1024 vertices.
+	if (vertexCount > 1024) {
 		return true;
 	}
 
@@ -496,11 +495,7 @@ static bool TestBoundingBoxFast(const float *cullMatrix, const void *vdata, cons
 }
 
 bool DrawEngineCommon::TestBoundingBoxFast(const float *cullMatrix, const void *vdata, const void *idata, int vertexCount, const VertexDecoder *dec, u32 vertType, ClipInfoFlags *flags) {
-	// Although this may lead to drawing that shouldn't happen, the viewport is more complex on VR.
-	// Let's always say objects are within bounds.
-	if (gstate_c.Use(GPU_USE_VIRTUAL_REALITY)) {
-		return true;
-	} else if (vertexCount == 0) {
+	if (vertexCount == 0) {
 		return false;
 	}
 
@@ -631,12 +626,6 @@ bool DrawEngineCommon::TestBoundingBoxThrough(GEPrimitiveType prim, const void *
 				maxZ = z;
 			}
 		}
-	}
-
-	// Although this may lead to drawing that shouldn't happen, the viewport is more complex on VR.
-	// Let's always say objects are within bounds.
-	if (gstate_c.Use(GPU_USE_VIRTUAL_REALITY)) {
-		return true;
 	}
 
 	if (allOutsideLeft || allOutsideTop || allOutsideRight || allOutsideBottom) {

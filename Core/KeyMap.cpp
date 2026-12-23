@@ -27,7 +27,6 @@
 #include "Common/Data/Text/I18n.h"
 #include "Common/Data/Format/IniFile.h"
 #include "Common/Input/InputState.h"
-#include "Common/VR/PPSSPPVR.h"
 #include "Common/Log.h"
 #include "Common/TimeUtil.h"
 #include "Common/StringUtils.h"
@@ -513,15 +512,10 @@ const KeyMap_IntStrPair psp_button_names[] = {
 	{VIRTKEY_SCREENSHOT, "Screenshot"},
 	{VIRTKEY_MUTE_TOGGLE, "Mute toggle"},
 
-#ifdef OPENXR
-	{VIRTKEY_VR_CAMERA_ADJUST, "VR camera adjust"},
-	{VIRTKEY_VR_CAMERA_RESET, "VR camera reset"},
-#else
 	{VIRTKEY_SCREEN_ROTATION_VERTICAL, "Display Portrait"},
 	{VIRTKEY_SCREEN_ROTATION_VERTICAL180, "Display Portrait Reversed"},
 	{VIRTKEY_SCREEN_ROTATION_HORIZONTAL, "Display Landscape"},
 	{VIRTKEY_SCREEN_ROTATION_HORIZONTAL180, "Display Landscape Reversed"},
-#endif
 
 	{VIRTKEY_TOGGLE_WLAN, "Toggle WLAN"},
 	{VIRTKEY_EXIT_APP, "Exit App"},
@@ -755,11 +749,6 @@ void SetInputMapping(int btn, const MultiInputMapping &key, bool replace) {
 void RestoreDefault() {
 	g_controllerMap.clear();
 	g_controllerMapGeneration++;
-
-	if (IsVREnabled()) {
-		SetDefaultKeyMap(DEFAULT_MAPPING_VR_HEADSET, false);
-		return;
-	}
 
 #if PPSSPP_PLATFORM(WINDOWS)
 	SetDefaultKeyMap(DEFAULT_MAPPING_KEYBOARD, true);

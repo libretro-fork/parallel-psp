@@ -349,9 +349,6 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		if (useHWTransform) {
 			WRITE(p, "uniform vec3 u_vpScale;\n");
 			WRITE(p, "uniform vec3 u_vpOffset;\n");
-			if (gstate_c.Use(GPU_USE_VIRTUAL_REALITY)) {
-				WRITE(p, "uniform mat4 u_proj_lens;\n");
-			}
 			WRITE(p, "uniform mat4 u_proj;\n");
 			*uniformMask |= DIRTY_VIEWPORT_UNIFORMS | DIRTY_PROJMATRIX;
 			// TODO: Use 4x3 matrices where possible (world and view and maybe tex, not proj).
@@ -406,11 +403,6 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 				WRITE(p, "uniform lowp vec3 u_matemissive;\n");
 				*uniformMask |= DIRTY_MATSPECULAR | DIRTY_MATEMISSIVE;
 			}
-		}
-
-		if (gstate_c.Use(GPU_USE_VIRTUAL_REALITY)) {
-			WRITE(p, "uniform lowp float u_scaleX;\n");
-			WRITE(p, "uniform lowp float u_scaleY;\n");
 		}
 
 		if (useHWTransform) {
@@ -535,20 +527,11 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		WRITE(p, "  vec4 viewPos = vec4(mul(vec4(worldpos, 1.0), u_view).xyz, 1.0);\n");
 		if (useSimpleStereo) {
 			float ipd = 0.065f;
-			float scale = 1.0f;
-			if (PSP_CoreParameter().compat.vrCompat().UnitsPerMeter > 0) {
-				scale = PSP_CoreParameter().compat.vrCompat().UnitsPerMeter;
-			}
-			WRITE(p, "  viewPos.x += %.9g * float(gl_ViewIndex * 2 - 1);\n", scale * ipd * 0.5);
+			WRITE(p, "  viewPos.x += %.9g * float(gl_ViewIndex * 2 - 1);\n", ipd * 0.5);
 		}
 
 		// Final view and projection transforms.
-		if (gstate_c.Use(GPU_USE_VIRTUAL_REALITY)) {
-			WRITE(p, "  vec4 outPos = mul(u_proj_lens, viewPos);\n");
-			WRITE(p, "  vec4 orgPos = mul(u_proj, viewPos);\n");
-		} else {
-			WRITE(p, "  vec4 outPos = mul(u_proj, viewPos);\n");
-		}
+		WRITE(p, "  vec4 outPos = mul(u_proj, viewPos);\n");
 
 		// We're in clip space, so here we check for clipping. We check if the actual hardware will clip.
 		// If so, we skip the "range culling" (x and y out-of-bounds checks) since they wouldn't have happened, most likely.
@@ -993,17 +976,6 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 	// We've named the output gl_Position in HLSL as well.
 	WRITE(p, "  %sgl_Position = outPos;\n", compat.vsOutPrefix);
 
-	if (gstate_c.Use(GPU_USE_VIRTUAL_REALITY)) {
-		// Z correction for the depth buffer
-		if (useHWTransform) {
-			WRITE(p, "  %sgl_Position.z = orgPos.z / abs(orgPos.w) * abs(outPos.w);\n", compat.vsOutPrefix);
-		}
-
-		// HUD scaling
-		WRITE(p, "  %sgl_Position.x *= u_scaleX;\n", compat.vsOutPrefix);
-		WRITE(p, "  %sgl_Position.y *= u_scaleY;\n", compat.vsOutPrefix);
-	}
-
 	if (fsDepthClamp) {
 		// Overwrite Z with a value that will not be clipped.
 		// Then we will overwrite the Z in the fragment shader with the per-pixel value computed from the interpolated v_zw.
@@ -1020,7 +992,7 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		WRITE(p, "  return Out;\n");
 	}
 	WRITE(p, "}\n");
-	if (precompiledVulkan && compat.shaderLanguage == GLSL_VULKAN && useHWTransform && !gstate_c.Use(GPU_USE_VIRTUAL_REALITY)) {
+	if (precompiledVulkan && compat.shaderLanguage == GLSL_VULKAN && useHWTransform) {
 		uint32_t features = 0;
 		if (!nanBug && rangeCulling) {
 			features |= 1;
@@ -1046,18 +1018,14 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 			lights |= id.Bits(VS_BIT_LIGHT0_COMP + 4 * i, 2) << (4 + 4 * i);
 			lights |= id.Bits(VS_BIT_LIGHT0_TYPE + 4 * i, 2) << (6 + 4 * i);
 		}
-		float scale = PSP_CoreParameter().compat.vrCompat().UnitsPerMeter;
-		if (scale <= 0.0f) {
-			scale = 1.0f;
-		}
-		float eyeOffset = scale * 0.065f * 0.5f;
+		float eyeOffset = 0.065f * 0.5f;
 		uint32_t eyeBits;
 		memcpy(&eyeBits, &eyeOffset, sizeof(eyeBits));
 		ShaderWriter compiled(buffer, compat, ShaderStage::Vertex, extensions);
 		WriteHardwareVulkanVertexShader(compiled, ub_baseStr, ub_vs_lightsStr, doFlatShading,
 			clipNearPlane, depthCullEnable, useSimpleStereo, uint32_t(id.ToUint64()), features, lights, eyeBits);
 	}
-	if (precompiledVulkan && compat.shaderLanguage == GLSL_VULKAN && !useHWTransform && !gstate_c.Use(GPU_USE_VIRTUAL_REALITY)) {
+	if (precompiledVulkan && compat.shaderLanguage == GLSL_VULKAN && !useHWTransform) {
 		uint32_t swFlags = 0;
 		if (isModeThrough) {
 			swFlags |= SWVS_THROUGH;

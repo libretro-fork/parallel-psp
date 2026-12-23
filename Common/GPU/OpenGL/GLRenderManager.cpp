@@ -3,7 +3,6 @@
 #include "Common/GPU/OpenGL/GLFeatures.h"
 #include "Common/GPU/thin3d.h"
 #include "Common/Thread/ThreadUtil.h"
-#include "Common/VR/PPSSPPVR.h"
 
 #include "Common/Log.h"
 #include "Common/TimeUtil.h"
@@ -161,7 +160,7 @@ void GLRenderManager::ThreadEnd() {
 	// Steps that never got submitted. A dry run frees the data they own (texture uploads etc), and the steps.
 	queueRunner_.RunInitSteps(initSteps_, true);
 	initSteps_.clear();
-	queueRunner_.RunSteps(steps_, frameData_[0], true, false, false);
+	queueRunner_.RunSteps(steps_, frameData_[0], true, false);
 	for (GLRStep *step : steps_)
 		delete step;
 	steps_.clear();
@@ -578,16 +577,7 @@ bool GLRenderManager::Run(GLRRenderThreadTask &task) {
 		frameData.profile.cpuStartTime = time_now_d();
 	}
 
-	if (IsVREnabled()) {
-		int passes = GetVRPassesCount();
-		for (int i = 0; i < passes; i++) {
-			PreVRFrameRender(i);
-			queueRunner_.RunSteps(task.steps, frameData, skipGLCalls_, i < passes - 1, true);
-			PostVRFrameRender();
-		}
-	} else {
-		queueRunner_.RunSteps(task.steps, frameData, skipGLCalls_, false, false);
-	}
+	queueRunner_.RunSteps(task.steps, frameData, skipGLCalls_, false);
 
 	if (frameData.profile.enabled) {
 		frameData.profile.cpuEndTime = time_now_d();

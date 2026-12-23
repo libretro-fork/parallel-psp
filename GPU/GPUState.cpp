@@ -401,7 +401,7 @@ static constexpr const char * g_gpuUseFlagNames[32] = {
 	"GPU_USE_SHADER_BLENDING", // bit 26
 	"GPU_USE_NONBUFFERED_FLIP", // bit 27
 	"GPU_USE_PRE_ROTATION", // bit 28
-	"GPU_USE_VIRTUAL_REALITY",
+	"N/A",
 	"GPU_USE_SINGLE_PASS_STEREO",
 	"GPU_USE_SIMPLE_STEREO_PERSPECTIVE",
 };

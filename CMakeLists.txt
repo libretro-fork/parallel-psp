@@ -121,11 +121,6 @@ include(GNUInstallDirs)
 
 add_compile_definitions(ASSETS_DIR="${CMAKE_INSTALL_FULL_DATADIR}/ppsspp/assets/")
 
-if(OPENXR AND NOT ARMV7_DEVICE)
-	add_compile_definitions(OPENXR)
-	message("OpenXR enabled")
-endif()
-
 # User-editable options (go into CMakeCache.txt)
 # :: Processors
 option(ARMV7 "Set to ON if targeting an ARMv7 processor" ${ARMV7_DEVICE})
@@ -215,9 +210,7 @@ endif()
 # GL/glext.h for toolchains that have none (MSVC).
 include_directories(ext/glext)
 
-if(OPENXR AND NOT ARMV7_DEVICE)
-	set(OPENGL_LIBRARIES GLESv3 EGL)
-elseif(NOT OPENGL_LIBRARIES AND USING_GLES2)
+if(NOT OPENGL_LIBRARIES AND USING_GLES2)
 	set(OPENGL_LIBRARIES GLESv2 EGL)
 endif()
 
@@ -521,7 +514,6 @@ target_link_libraries(libretro-common Threads::Threads)
 
 add_subdirectory(ext)
 
-include_directories(ext/openxr/include)
 
 include_directories(ext)
 

@@ -85,7 +85,6 @@ enum class GLRRenderCommand : uint8_t {
 	UNIFORM4UI,
 	UNIFORM4F,
 	UNIFORMMATRIX,
-	UNIFORMSTEREOMATRIX,
 	TEXTURESAMPLER,
 	TEXTURELOD,
 	VIEWPORT,
@@ -165,11 +164,6 @@ struct GLRRenderData {
 			const GLint *loc;
 			float m[16];
 		} uniformMatrix4;
-		struct {
-			const char *name;  // if null, use loc
-			const GLint *loc;
-			float *mData;  // new'd, 32 entries
-		} uniformStereoMatrix4;
 		struct {
 			uint32_t clearColor;
 			float clearZ;
@@ -415,7 +409,7 @@ public:
 
 	void RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLCalls);
 
-	void RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &frameData, bool skipGLCalls, bool keepSteps, bool useVR);
+	void RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &frameData, bool skipGLCalls, bool keepSteps);
 
 	void CreateDeviceObjects();
 	void DestroyDeviceObjects();

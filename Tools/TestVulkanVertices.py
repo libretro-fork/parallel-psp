@@ -39,7 +39,6 @@ def dumper():
     legacy = legacy[legacy.index("bool GenerateVertexShader("):]
     legacy = legacy.replace("gstate_c.Use(", "Use(")
     legacy = legacy.replace("g_Config.bVendorBugChecksEnabled", "true")
-    legacy = legacy.replace("PSP_CoreParameter().compat.vrCompat().UnitsPerMeter", "1.0f")
     legacy = legacy.replace("id.Description()", 'std::string("reference")')
     legacy = re.sub(r"gl_extensions\.[A-Za-z_0-9]+", "0", legacy)
     return prefix + r'''

@@ -351,11 +351,15 @@ static void vk_picture(unsigned w, unsigned h)
    frames_shown++;
 }
 
+/* Runs that showed the last picture again: the core kept a frame open. */
+static unsigned long runs_held;
 static void video_cb(const void *d, unsigned w, unsigned h, size_t p)
 {
    (void)p;
    if (d == RETRO_HW_FRAME_BUFFER_VALID)
       vk_picture(w, h);
+   else if (d == NULL)
+      runs_held++;
    /* The next frame renders into the next image. */
    vk_sync = (vk_sync + 1) & 1;
 }
@@ -674,6 +678,7 @@ int main(int argc, char **argv)
       typedef void (*run_t)(void);
       run_t run = (run_t)dlsym(core, "retro_run");
       const int frames = atoi(getenv("VKN_FRAMES"));
+      const char *on_held = getenv("VKN_ON_HELD");
       VkCommandPoolCreateInfo pci;
       VkCommandBufferAllocateInfo ai;
       VkFenceCreateInfo fi;
@@ -747,7 +752,48 @@ int main(int argc, char **argv)
       /* A run that shows no picture (the core keeps a frame open while a
        * pipeline is made) does not count: until all the pictures came. */
       for (f = 0; frames_shown < (unsigned long)frames && f < 100000; f++)
+      {
          run();
+         /* VKN_ON_HELD=context|destroy|state|reset: what a frontend may do
+          * between two runs (a context reset alone, as on a video reinit
+          * that keeps the context; destroy and reset; a state round trip;
+          * a reset), done while the core has a frame open. context-any:
+          * the context reset after the first run, open frame or not. */
+         if (on_held && (runs_held || !strcmp(on_held, "context-any")))
+         {
+            if (!strcmp(on_held, "destroy"))
+            {
+               hw.context_destroy();
+               hw.context_reset();
+            }
+            else if (!strncmp(on_held, "context", 7))
+               hw.context_reset();
+            else if (!strcmp(on_held, "state"))
+            {
+               typedef size_t (*size_t_fn)(void);
+               typedef bool (*save_t)(void *, size_t);
+               typedef bool (*load_t)(const void *, size_t);
+               size_t_fn state_size = (size_t_fn)dlsym(core, "retro_serialize_size");
+               save_t save = (save_t)dlsym(core, "retro_serialize");
+               load_t load = (load_t)dlsym(core, "retro_unserialize");
+               size_t size = state_size();
+               void *state = malloc(size);
+               if (!state || !save(state, size) || !load(state, size))
+               {
+                  printf("vk_negotiate: the state round trip failed\n");
+                  return finish(1);
+               }
+               free(state);
+            }
+            else
+            {
+               typedef void (*reset_t)(void);
+               ((reset_t)dlsym(core, "retro_reset"))();
+            }
+            printf("vk_negotiate: %s with a frame open\n", on_held);
+            on_held = NULL;
+         }
+      }
       /* The context goes as a frontend takes it away: the core's teardown
        * runs under the validation layer too, and logs its closing counts. */
       if (hw.context_destroy)

@@ -250,6 +250,29 @@ for pass in first second; do
 	fi
 done
 rm -rf "$vks"
+# What a frontend does between two runs, while the core has a frame open for a pipeline that is
+# being made (a first run, so a fresh directory each): the frame is ended first, and the same
+# pictures come. A context reset alone is what a video reinit that keeps the context sends; it
+# must also work between plain frames.
+ref=
+for act in context-any context destroy state reset; do
+	vks=$(mktemp -d)
+	mkdir -p "$vks/PPSSPP"
+	ln -s "$root/assets" "$vks/PPSSPP/assets"
+	out=$(VKN_ON_HELD=$act VKN_FRAMES=20 VKN_DIR="$vks" timeout -k 5 600 "$here/vk_negotiate" \
+		"$root/libretro/parallel_psp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" ppsspp_backend=vulkan 2>&1) \
+		|| { echo "$out" | tail -n 3; echo "FAIL: Vulkan, $act between runs"; exit 1; }
+	rm -rf "$vks"
+	line=$(echo "$out" | grep 'frames=')
+	echo "vulkan $act: $line"
+	echo "$out" | grep -q "with a frame open" || { echo "FAIL: Vulkan, $act was not done"; exit 1; }
+	case "$line" in *"frames=20 shown=20 "*) ;; *) echo "FAIL: Vulkan, $act between runs"; exit 1;; esac
+	# (a reset starts the content over: other pictures)
+	if [ "$act" != reset ]; then
+		[ -z "$ref" ] && ref=$line
+		[ "$line" = "$ref" ] || { echo "FAIL: Vulkan pictures differ after $act"; exit 1; }
+	fi
+done
 # The same on OpenGL: the programs a first run linked for its draws are linked at load on the
 # next, none for a draw inside a frame.
 save=$(mktemp -d)

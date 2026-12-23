@@ -57,6 +57,10 @@ void LibretroHWRenderContext::ContextReset() {
 		CreateDrawContext();
 		bool success = draw_->CreatePresets();
 		_assert_(success);
+	} else {
+		// A context that was kept (Vulkan asks for cache_context): the backbuffers it has go
+		// before the new ones come, and what runs for them stops until then.
+		LostBackbuffer();
 	}
 
 	GotBackbuffer();

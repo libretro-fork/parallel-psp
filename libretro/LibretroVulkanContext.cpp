@@ -182,6 +182,7 @@ bool LibretroVulkanContext::InitAPI(void *wnd, std::string *deviceName, std::str
 
 void LibretroVulkanContext::ContextReset() {
    retro_hw_render_interface *iface;
+   Libretro::FinishHeldFrame();
    if (!Libretro::environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void **)&iface) || !iface) {
       ERROR_LOG(Log::G3D, "Failed to get HW rendering interface!\n");
       return;

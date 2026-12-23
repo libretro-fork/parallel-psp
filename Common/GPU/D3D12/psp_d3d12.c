@@ -1351,6 +1351,46 @@ uint64_t pd3d12_spec_block(pd3d12_t *d, const uint32_t *words)
 #define KS_FRONT_CCW    21
 #define KS_DEPTH_CLIP   22
 
+/* States that draw the same get one key: a test that always passes and
+ * writes nothing is off, an operation that cannot happen is KEEP, a mask
+ * nothing reads is zero. */
+static void key_fold(uint8_t *s)
+{
+	if (s[KS_WRITE_MASK] == 0)
+	{
+		/* no colour is written */
+		s[KS_LOGIC] = s[KS_LOGIC_OP] = 0;
+		s[KS_BLEND] = 0;
+	}
+	if (s[KS_BLEND] && s[KS_SRC] == D3D12_BLEND_ONE && s[KS_DST] == D3D12_BLEND_ZERO && s[KS_OP] == D3D12_BLEND_OP_ADD
+			&& s[KS_SRC_ALPHA] == D3D12_BLEND_ONE && s[KS_DST_ALPHA] == D3D12_BLEND_ZERO && s[KS_OP_ALPHA] == D3D12_BLEND_OP_ADD)
+		s[KS_BLEND] = 0;
+	if (!s[KS_BLEND])
+		s[KS_SRC] = s[KS_DST] = s[KS_OP] = s[KS_SRC_ALPHA] = s[KS_DST_ALPHA] = s[KS_OP_ALPHA] = 0;
+	if (s[KS_DEPTH] && !s[KS_DEPTH_WRITE] && s[KS_DEPTH_FUNC] == D3D12_COMPARISON_FUNC_ALWAYS)
+		s[KS_DEPTH] = s[KS_DEPTH_FUNC] = 0;
+	if (s[KS_STENCIL])
+	{
+		bool depth_fails = s[KS_DEPTH] && s[KS_DEPTH_FUNC] != D3D12_COMPARISON_FUNC_ALWAYS;
+		if (s[KS_FUNC] == D3D12_COMPARISON_FUNC_ALWAYS)
+			s[KS_FAIL] = D3D12_STENCIL_OP_KEEP;
+		if (s[KS_FUNC] == D3D12_COMPARISON_FUNC_NEVER)
+			s[KS_PASS] = s[KS_DEPTH_FAIL] = D3D12_STENCIL_OP_KEEP;
+		if (!depth_fails)
+			s[KS_DEPTH_FAIL] = D3D12_STENCIL_OP_KEEP;
+		if (s[KS_STENCIL_MASK] == 0)
+			s[KS_FAIL] = s[KS_DEPTH_FAIL] = s[KS_PASS] = D3D12_STENCIL_OP_KEEP;
+		if (s[KS_FAIL] == D3D12_STENCIL_OP_KEEP && s[KS_DEPTH_FAIL] == D3D12_STENCIL_OP_KEEP && s[KS_PASS] == D3D12_STENCIL_OP_KEEP)
+		{
+			s[KS_STENCIL_MASK] = 0;
+			if (s[KS_FUNC] == D3D12_COMPARISON_FUNC_ALWAYS)
+				s[KS_STENCIL] = s[KS_FAIL] = s[KS_DEPTH_FAIL] = s[KS_PASS] = s[KS_FUNC] = 0;
+		}
+		if (s[KS_FUNC] == D3D12_COMPARISON_FUNC_ALWAYS || s[KS_FUNC] == D3D12_COMPARISON_FUNC_NEVER)
+			s[KS_READ_MASK] = 0;
+	}
+}
+
 /* The key of one of a description's two states: what does not matter is
  * zero, so that equal states have equal keys. */
 static void key_from_desc(const pd3d12_pipeline_desc_t *desc, unsigned variant, pd3d12_pipeline_key_t *key)
@@ -1407,6 +1447,24 @@ static void key_from_desc(const pd3d12_pipeline_desc_t *desc, unsigned variant, 
 	s[KS_CULL] = (uint8_t)(desc->cull ? desc->cull : D3D12_CULL_MODE_NONE);
 	s[KS_FRONT_CCW] = desc->front_ccw != 0;
 	s[KS_DEPTH_CLIP] = desc->depth_clip != 0;
+	key_fold(s);
+}
+
+/* Whether a kept state has the key's shaders and vertex layout already. */
+static bool pso_pair_seen(const pd3d12_t *d, const pd3d12_pipeline_key_t *key)
+{
+	unsigned i;
+	if (key->vs_id == 0 || key->ps_id == 0)
+		return false;
+	for (i = 0; i < PD3D12_PSO_SLOTS; i++)
+	{
+		const pd3d12_pipeline_key_t *k = &d->psos[i].key;
+		if (d->psos[i].pso != NULL && k->vs_id == key->vs_id && k->ps_id == key->ps_id
+				&& k->attribute_count == key->attribute_count
+				&& !memcmp(k->attributes, key->attributes, sizeof(key->attributes)))
+			return true;
+	}
+	return false;
 }
 
 static ID3D12PipelineState *pso_build(pd3d12_t *d, const pd3d12_pipeline_key_t *key, pd3d12_layout_t *layout,
@@ -1470,10 +1528,29 @@ static ID3D12PipelineState *pso_build(pd3d12_t *d, const pd3d12_pipeline_key_t *
 	pd.RTVFormats[0] = (DXGI_FORMAT)key->color_format;
 	pd.DSVFormat = key->depth ? (DXGI_FORMAT)PD3D12_FORMAT_D24_UNORM_S8_UINT : DXGI_FORMAT_UNKNOWN;
 	pd.SampleDesc.Count = 1;
-	hr = ID3D12Device_CreateGraphicsPipelineState(d->device, &pd, &IID_ID3D12PipelineState, (void **)&pso);
-	d->stats.pipelines++;
 	if (counted && d->in_frame)
+	{
+		/* what a first sight costs the frame, and whether its shaders were new too */
+		LARGE_INTEGER t0, t1, freq;
+		unsigned us = 0;
+		bool seen = pso_pair_seen(d, key);
+		QueryPerformanceCounter(&t0);
+		hr = ID3D12Device_CreateGraphicsPipelineState(d->device, &pd, &IID_ID3D12PipelineState, (void **)&pso);
+		QueryPerformanceCounter(&t1);
+		QueryPerformanceFrequency(&freq);
+		if (freq.QuadPart > 0)
+			us = (unsigned)((t1.QuadPart - t0.QuadPart) * 1000000 / freq.QuadPart);
+		d->stats.pipelines_in_frame_us += us;
+		if (seen)
+		{
+			d->stats.pipelines_in_frame_seen_pair++;
+			d->stats.pipelines_in_frame_seen_pair_us += us;
+		}
 		d->stats.pipelines_in_frame++;
+	}
+	else
+		hr = ID3D12Device_CreateGraphicsPipelineState(d->device, &pd, &IID_ID3D12PipelineState, (void **)&pso);
+	d->stats.pipelines++;
 	if (FAILED(hr) || pso == NULL)
 	{
 		pd3d12_logf(d, PD3D12_LOG_ERROR, "D3D12: no pipeline state (%08lx)", (unsigned long)hr);
@@ -2234,6 +2311,10 @@ void pd3d12_destroy(pd3d12_t *d)
 	}
 	pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: %u frames, %u pipeline states made, %u of them inside a frame, %u waits",
 			d->stats.frames, d->stats.pipelines, d->stats.pipelines_in_frame, d->stats.fence_waits);
+	if (d->stats.pipelines_in_frame)
+		pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: the states made inside a frame took %u.%03u ms; %u of them had shaders seen before and took %u.%03u ms",
+				d->stats.pipelines_in_frame_us / 1000, d->stats.pipelines_in_frame_us % 1000, d->stats.pipelines_in_frame_seen_pair,
+				d->stats.pipelines_in_frame_seen_pair_us / 1000, d->stats.pipelines_in_frame_seen_pair_us % 1000);
 	for (i = 0; i < PD3D12_PSO_SLOTS; i++)
 		if (d->psos[i].pso != NULL)
 			ID3D12PipelineState_Release(d->psos[i].pso);

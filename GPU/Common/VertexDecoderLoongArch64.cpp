@@ -204,13 +204,11 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
     if (dec.skinInDecode) {
         if (saveSize & 0xF)
 		    saveSize += 8;
-        _assert_msg_((saveSize & 0xF) == 0, "Stack must be kept aligned");
         ADDI_D(R_SP, R_SP, -saveSize);
         for (LoongArch64Reg r : regs_to_save_fp) {
             FST_D(r, R_SP, saveOffset);
             saveOffset += 64 / 8;
         }
-        _assert_(saveOffset <= saveSize);
     }
 
     // Keep the scale/offset in a few fp registers if we need it.

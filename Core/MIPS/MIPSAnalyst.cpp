@@ -1004,8 +1004,6 @@ skip:
 
 	// endAddr is exclusive.
 	bool ScanForFunctions(u32 startAddr, u32 endAddr, bool insertSymbols) {
-		_assert_((startAddr & 3) == 0);
-		_assert_((endAddr & 3) == 0);
 
 
 		FunctionsVector new_functions;
@@ -1187,8 +1185,6 @@ skip:
 	}
 
 	void RegisterFunction(u32 startAddr, u32 size, const char *name) {
-		_assert_((startAddr & 3) == 0);
-		_assert_((size & 3) == 0);
 
 
 		// Check if we have this already
@@ -1225,8 +1221,6 @@ skip:
 	// endAddr is exclusive.
 	void ForgetFunctions(u32 startAddr, u32 endAddr) {
 
-		_assert_((startAddr & 3) == 0);
-		_assert_((endAddr & 3) == 0);
 
 		// It makes sense to forget functions as modules are unloaded but it breaks
 		// the easy way of saving a hashmap by unloading and loading a game. I added

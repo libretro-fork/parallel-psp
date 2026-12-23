@@ -729,7 +729,6 @@ uint32_t GEExpressionFunctions::getReferenceValue(uint32_t referenceIndex) {
 		break;
 	}
 
-	_assert_msg_(false, "Invalid reference index");
 	return 0;
 }
 
@@ -891,7 +890,6 @@ uint32_t GEExpressionFunctions::getFieldValue(GECmdFormat fmt, GECmdField field,
 		return value & 0xF;
 	}
 
-	_assert_msg_(false, "Invalid field type");
 	return 0;
 }
 

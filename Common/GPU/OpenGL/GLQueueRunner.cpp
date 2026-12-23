@@ -233,7 +233,6 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 			CHECK_GL_ERROR_IF_DEBUG();
 			GLRProgram *program = step.create_program.program;
 			program->program = glCreateProgram();
-			_assert_msg_(step.create_program.num_shaders > 0, "Can't create a program with zero shaders");
 			bool anyFailed = false;
 			for (int j = 0; j < step.create_program.num_shaders; j++) {
 				_dbg_assert_msg_(step.create_program.shaders[j]->shader, "Can't create a program with a null shader");
@@ -395,8 +394,6 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 				glBindTexture(tex->target, tex->texture);
 				boundTexture = tex->texture;
 			}
-			if (!step.texture_image.data && step.texture_image.allocType != GLRAllocType::NONE)
-				_assert_msg_(false, "missing texture data");
 
 			// For things to show in RenderDoc, need to split into glTexImage2D(..., nullptr) and glTexSubImage.
 
@@ -452,8 +449,6 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 				glBindTexture(tex->target, tex->texture);
 				boundTexture = tex->texture;
 			}
-			_assert_(tex->target == GL_TEXTURE_2D);
-			_assert_(step.texture_subimage.data != nullptr);
 			GLenum internalFormat, format, type;
 			int alignment;
 			Thin3DFormatToGLFormatAndType(step.texture_subimage.format, internalFormat, format, type, alignment);
@@ -489,7 +484,6 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 		}
 		default:
 			CHECK_GL_ERROR_IF_DEBUG();
-			_assert_msg_(false, "Bad GLRInitStepType: %d", (int)step.stepType);
 			break;
 		}
 	}
@@ -679,7 +673,6 @@ retry_depth:
 		ERROR_LOG(Log::G3D, "GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT");
 		break;
 	default:
-		_assert_msg_(false, "Other framebuffer error: %d", status);
 		break;
 	}
 
@@ -1370,7 +1363,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 			GLRTexture *tex = c.texture_subimage.texture;
 			if (!c.texture_subimage.data)
 				Crash();
-			_assert_(tex->target == GL_TEXTURE_2D);
 			// For things to show in RenderDoc, need to split into glTexImage2D(..., nullptr) and glTexSubImage.
 			GLuint internalFormat, format, type;
 			int alignment;
@@ -1425,7 +1417,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		default:
-			_assert_msg_(false, "Bad GLRRenderCommand: %d", (int)c.cmd);
 			break;
 		}
 	}
@@ -1501,7 +1492,6 @@ void GLQueueRunner::PerformCopy(const GLRStep &step) {
 		break;
 	case GL_DEPTH_BUFFER_BIT:
 		// TODO: Support depth copies.
-		_assert_msg_(false, "Depth copies not yet supported - soon");
 		target = GL_RENDERBUFFER;
 		/*
 		srcTex = src->depth.texture;
@@ -1513,7 +1503,6 @@ void GLQueueRunner::PerformCopy(const GLRStep &step) {
 	_dbg_assert_(srcTex);
 	_dbg_assert_(dstTex);
 
-	_assert_msg_(caps_.framebufferCopySupported, "Image copy extension expected");
 
 #if defined(USING_GLES2)
 #if !PPSSPP_PLATFORM(IOS)
@@ -1850,7 +1839,6 @@ void GLQueueRunner::fbo_ext_create(const GLRInitStep &step) {
 		ERROR_LOG(Log::G3D, "GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT ");
 		break;
 	default:
-		_assert_msg_(false, "Other framebuffer error: %d", status);
 		break;
 	}
 	// Unbind state we don't need

@@ -45,7 +45,6 @@ Draw2DPipelineInfo GenerateReinterpretFragmentShader(ShaderWriter &writer, GEBuf
 			writer.C("}\n");
 			break;
 		default:
-			_assert_(false);
 			break;
 		}
 	} else {
@@ -74,7 +73,6 @@ Draw2DPipelineInfo GenerateReinterpretFragmentShader(ShaderWriter &writer, GEBuf
 			writer.C("}\n");
 			break;
 		default:
-			_assert_(false);
 			break;
 		}
 	}
@@ -113,7 +111,6 @@ Draw2DPipelineInfo GenerateReinterpretFragmentShader(ShaderWriter &writer, GEBuf
 			writer.C("}\n");
 			break;
 		default:
-			_assert_(false);
 			break;
 		}
 	} else {
@@ -152,7 +149,6 @@ Draw2DPipelineInfo GenerateReinterpretFragmentShader(ShaderWriter &writer, GEBuf
 			writer.C("}\n");
 			break;
 		default:
-			_assert_(false);
 			break;
 		}
 	}
@@ -169,7 +165,6 @@ Draw2DPipelineInfo GenerateReinterpretFragmentShader(ShaderWriter &writer, GEBuf
 		writer.C("  vec4 valRight = ").SampleTexture2D("tex", "v_texcoord.xy + vec2(0.25 / texSize.x, 0.0)").C(";\n");
 		writer.C("  vec4 outColor = unpackColor(packColor(valLeft), packColor(valRight));\n");
 
-		_assert_("not yet implemented");
 	} else if (!IsBufferFormat16Bit(from) && IsBufferFormat16Bit(to)) {
 		// 32-to-16-bit (half of the pixel, draw size is doubled).
 

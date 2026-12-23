@@ -289,7 +289,6 @@ inline bool Accessible(const T *t1, const T *t2) {
 
 template <typename T>
 inline OpArg MAccessibleDisp(X64Reg r, const T *tbase, const T *t) {
-	_assert_(Accessible(tbase, t));
 	ptrdiff_t diff = (const uint8_t *)t - (const uint8_t *)tbase;
 	return MDisp(r, (int)diff);
 }
@@ -317,7 +316,6 @@ template<> inline u32 PtrOffsetTpl<8>(const void *ptr, const void* base) {
 	if (distance >= 0x80000000LL ||
 	    distance < -0x80000000LL)
 	{
-		_assert_msg_(false, "pointer offset out of range");
 		return 0;
 	}
 

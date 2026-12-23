@@ -159,7 +159,6 @@ static bool ConvertPixelTo8888RGBA(GPUDebugBufferFormat fmt, u8 &r, u8 &g, u8 &b
 		a = (src >> 24) & 0xFF;
 		break;
 	default:
-		_assert_msg_(false, "Unsupported framebuffer format for screenshot: %d", fmt);
 		return false;
 	}
 

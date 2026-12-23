@@ -133,7 +133,6 @@ void FakeJit::RunLoopUntil(u64 globalticks) {
 }
 
 void FakeJit::DoJit(u32 em_address, JitBlock *b) {
-	_assert_(false);
 }
 
 bool FakeJit::DescribeCodePtr(const u8 *ptr, std::string &name)

@@ -33,7 +33,6 @@ struct BufferQueue {
 	}
 
 	bool alloc(int size) {
-		_assert_(size > 0);
 		delete [] bufQueue;
 		// Zeroed: the whole buffer goes into savestates, and they have to be the same every time.
 		bufQueue = new unsigned char[size]();
@@ -69,7 +68,6 @@ struct BufferQueue {
 				end = 0;
 		} else {
 			// Time to wrap end.  Fill what remains, then fill before start.
-			_assert_(end >= start);
 			int firstSize = bufQueueSize - end;
 			memcpy(bufQueue + end, buf, firstSize);
 			memcpy(bufQueue, buf + firstSize, addsize - firstSize);
@@ -172,7 +170,6 @@ private:
 	}
 
 	inline void verifyQueueSize() {
-		_assert_(calcQueueSize() == filled || (end == start && filled == bufQueueSize));
 	}
 
 	uint8_t *bufQueue = nullptr;

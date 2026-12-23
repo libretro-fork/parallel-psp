@@ -587,7 +587,6 @@ static inline bool CanCompress(RiscVReg reg) {
 	return (DecodeReg(reg) & 0x18) == 0x08;
 }
 static inline RiscCReg CompressReg(RiscVReg reg) {
-	_assert_msg_(CanCompress(reg), "Compressed reg must be between 8 and 15");
 	return (RiscCReg)(reg & 0x07);
 }
 
@@ -629,15 +628,10 @@ static inline u32 EncodeR(Opcode32 opcode, RiscVReg rd, Funct3 funct3, RiscVReg 
 }
 
 static inline u32 EncodeGR(Opcode32 opcode, RiscVReg rd, Funct3 funct3, RiscVReg rs1, RiscVReg rs2, Funct7 funct7) {
-	_assert_msg_(IsGPR(rd), "R instruction rd must be GPR");
-	_assert_msg_(IsGPR(rs1), "R instruction rs1 must be GPR");
-	_assert_msg_(IsGPR(rs2), "R instruction rs2 must be GPR");
 	return EncodeR(opcode, rd, funct3, rs1, rs2, funct7);
 }
 
 static inline u32 EncodeGR(Opcode32 opcode, RiscVReg rd, Funct3 funct3, RiscVReg rs1, Funct5 funct5, Funct7 funct7) {
-	_assert_msg_(IsGPR(rd), "R instruction rd must be GPR");
-	_assert_msg_(IsGPR(rs1), "R instruction rs1 must be GPR");
 	return EncodeR(opcode, rd, funct3, rs1, (RiscVReg)funct5, funct7);
 }
 
@@ -651,10 +645,6 @@ static inline u32 EncodeR4(Opcode32 opcode, RiscVReg rd, Funct3 funct3, RiscVReg
 }
 
 static inline u32 EncodeFR4(Opcode32 opcode, RiscVReg rd, Funct3 funct3, RiscVReg rs1, RiscVReg rs2, Funct2 funct2, RiscVReg rs3) {
-	_assert_msg_(IsFPR(rd), "R4 instruction rd must be FPR");
-	_assert_msg_(IsFPR(rs1), "R4 instruction rs1 must be FPR");
-	_assert_msg_(IsFPR(rs2), "R4 instruction rs2 must be FPR");
-	_assert_msg_(IsFPR(rs3), "R4 instruction rs3 must be FPR");
 	return EncodeR4(opcode, rd, funct3, rs1, rs2, funct2, rs3);
 }
 
@@ -663,27 +653,18 @@ static inline u32 EncodeR(Opcode32 opcode, RiscVReg rd, Funct3 funct3, RiscVReg 
 }
 
 static inline u32 EncodeFR(Opcode32 opcode, RiscVReg rd, Funct3 funct3, RiscVReg rs1, RiscVReg rs2, Funct2 funct2, Funct5 funct5) {
-	_assert_msg_(IsFPR(rd), "FR instruction rd must be FPR");
-	_assert_msg_(IsFPR(rs1), "FR instruction rs1 must be FPR");
-	_assert_msg_(IsFPR(rs2), "FR instruction rs2 must be FPR");
 	return EncodeR(opcode, rd, funct3, rs1, rs2, (Funct7)(((u32)funct5 << 2) | (u32)funct2));
 }
 
 static inline u32 EncodeI(Opcode32 opcode, RiscVReg rd, Funct3 funct3, RiscVReg rs1, s32 simm12) {
-	_assert_msg_(SignReduce32(simm12, 12) == simm12, "I immediate must be signed s11.0: %d", simm12);
 	return (u32)opcode | ((u32)DecodeReg(rd) << 7) | ((u32)funct3 << 12) | ((u32)DecodeReg(rs1) << 15) | ((u32)simm12 << 20);
 }
 
 static inline u32 EncodeGI(Opcode32 opcode, RiscVReg rd, Funct3 funct3, RiscVReg rs1, s32 simm12) {
-	_assert_msg_(IsGPR(rd), "I instruction rd must be GPR");
-	_assert_msg_(IsGPR(rs1), "I instruction rs1 must be GPR");
 	return EncodeI(opcode, rd, funct3, rs1, simm12);
 }
 
 static inline u32 EncodeGIShift(Opcode32 opcode, RiscVReg rd, Funct3 funct3, RiscVReg rs1, u32 shamt, Funct7 funct7) {
-	_assert_msg_(IsGPR(rd), "IShift instruction rd must be GPR");
-	_assert_msg_(IsGPR(rs1), "IShift instruction rs1 must be GPR");
-	_assert_msg_(shamt < BitsSupported(), "IShift instruction shift out of range %d", shamt);
 	// Low bits of funct7 must be 0 to allow for shift amounts.
 	return (u32)opcode | ((u32)DecodeReg(rd) << 7) | ((u32)funct3 << 12) | ((u32)DecodeReg(rs1) << 15) | ((u32)shamt << 20) | ((u32)funct7 << 25);
 }
@@ -693,27 +674,20 @@ static inline u32 EncodeI(Opcode32 opcode, RiscVReg rd, Funct3 funct3, RiscVReg 
 }
 
 static inline u32 EncodeGI(Opcode32 opcode, RiscVReg rd, Funct3 funct3, RiscVReg rs1, Funct12 funct12) {
-	_assert_msg_(IsGPR(rd), "I instruction rd must be GPR");
-	_assert_msg_(IsGPR(rs1), "I instruction rs1 must be GPR");
 	return EncodeI(opcode, rd, funct3, rs1, funct12);
 }
 
 static inline u32 EncodeS(Opcode32 opcode, Funct3 funct3, RiscVReg rs1, RiscVReg rs2, s32 simm12) {
-	_assert_msg_(SignReduce32(simm12, 12) == simm12, "S immediate must be signed s11.0: %d", simm12);
 	u32 imm4_0 = ImmBits32(simm12, 0, 5);
 	u32 imm11_5 = ImmBits32(simm12, 5, 7);
 	return (u32)opcode | (imm4_0 << 7) | ((u32)funct3 << 12) | ((u32)DecodeReg(rs1) << 15) | ((u32)DecodeReg(rs2) << 20) | (imm11_5 << 25);
 }
 
 static inline u32 EncodeGS(Opcode32 opcode, Funct3 funct3, RiscVReg rs1, RiscVReg rs2, s32 simm12) {
-	_assert_msg_(IsGPR(rs1), "S instruction rs1 must be GPR");
-	_assert_msg_(IsGPR(rs2), "S instruction rs2 must be GPR");
 	return EncodeS(opcode, funct3, rs1, rs2, simm12);
 }
 
 static inline u32 EncodeB(Opcode32 opcode, Funct3 funct3, RiscVReg rs1, RiscVReg rs2, s32 simm13) {
-	_assert_msg_(SignReduce32(simm13, 13) == simm13, "B immediate must be signed s12.0: %d", simm13);
-	_assert_msg_((simm13 & 1) == 0, "B immediate must be even");
 	// This weird encoding scheme is to keep most bits the same as S, but keep sign at 31.
 	u32 imm4_1_11 = (ImmBits32(simm13, 1, 4) << 1) | ImmBit32(simm13, 11);
 	u32 imm12_10_5 = (ImmBit32(simm13, 12) << 6) | ImmBits32(simm13, 5, 6);
@@ -721,24 +695,18 @@ static inline u32 EncodeB(Opcode32 opcode, Funct3 funct3, RiscVReg rs1, RiscVReg
 }
 
 static inline u32 EncodeGB(Opcode32 opcode, Funct3 funct3, RiscVReg rs1, RiscVReg rs2, s32 simm13) {
-	_assert_msg_(IsGPR(rs1), "B instruction rs1 must be GPR");
-	_assert_msg_(IsGPR(rs2), "B instruction rs2 must be GPR");
 	return EncodeB(opcode, funct3, rs1, rs2, simm13);
 }
 
 static inline u32 EncodeU(Opcode32 opcode, RiscVReg rd, s32 simm32) {
-	_assert_msg_((simm32 & 0x0FFF) == 0, "U immediate must not have lower 12 bits set");
 	return (u32)opcode | ((u32)DecodeReg(rd) << 7) | (u32)simm32;
 }
 
 static inline u32 EncodeGU(Opcode32 opcode, RiscVReg rd, s32 simm32) {
-	_assert_msg_(IsGPR(rd), "I instruction rd must be GPR");
 	return EncodeU(opcode, rd, simm32);
 }
 
 static inline u32 EncodeJ(Opcode32 opcode, RiscVReg rd, s32 simm21) {
-	_assert_msg_(SignReduce32(simm21, 21) == simm21, "J immediate must be signed s20.0: %d", simm21);
-	_assert_msg_((simm21 & 1) == 0, "J immediate must be even");
 	u32 imm11 = ImmBit32(simm21, 11);
 	u32 imm20 = ImmBit32(simm21, 20);
 	u32 imm10_1 = ImmBits32(simm21, 1, 10);
@@ -749,19 +717,14 @@ static inline u32 EncodeJ(Opcode32 opcode, RiscVReg rd, s32 simm21) {
 }
 
 static inline u32 EncodeGJ(Opcode32 opcode, RiscVReg rd, s32 simm21) {
-	_assert_msg_(IsGPR(rd), "J instruction rd must be GPR");
 	return EncodeJ(opcode, rd, simm21);
 }
 
 static inline u32 EncodeV(RiscVReg vd, Funct3 funct3, RiscVReg vs1, RiscVReg vs2, VUseMask vm, Funct6 funct6) {
-	_assert_msg_(SupportsVector(), "V instruction not supported");
-	_assert_msg_(IsVPR(vs2), "V instruction vs2 must be VPR");
 	return EncodeR(Opcode32::OP_V, vd, funct3, vs1, vs2, (Funct7)(((s32)funct6 << 1) | (s32)vm));
 }
 
 static inline u32 EncodeVV(RiscVReg vd, Funct3 funct3, RiscVReg vs1, RiscVReg vs2, VUseMask vm, Funct6 funct6) {
-	_assert_msg_(IsVPR(vd), "VV instruction vd must be VPR");
-	_assert_msg_(IsVPR(vs1), "VV instruction vs1 must be VPR");
 	return EncodeV(vd, funct3, vs1, vs2, vm, funct6);
 }
 
@@ -770,7 +733,6 @@ static inline u32 EncodeIVV_M(RiscVReg vd, RiscVReg vs1, RiscVReg vs2, VUseMask 
 }
 
 static inline u32 EncodeIVV(RiscVReg vd, RiscVReg vs1, RiscVReg vs2, VUseMask vm, Funct6 funct6) {
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "IVV instruction vd overlap with mask");
 	return EncodeIVV_M(vd, vs1, vs2, vm, funct6);
 }
 
@@ -779,158 +741,115 @@ static inline u32 EncodeMVV_M(RiscVReg vd, RiscVReg vs1, RiscVReg vs2, VUseMask 
 }
 
 static inline u32 EncodeMVV(RiscVReg vd, RiscVReg vs1, RiscVReg vs2, VUseMask vm, Funct6 funct6) {
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "MVV instruction vd overlap with mask");
 	return EncodeMVV_M(vd, vs1, vs2, vm, funct6);
 }
 
 static inline u32 EncodeFVV_M(RiscVReg vd, RiscVReg vs1, RiscVReg vs2, VUseMask vm, Funct6 funct6) {
-	_assert_msg_(FloatBitsSupported() >= 32, "FVV instruction requires vector float support");
 	return EncodeVV(vd, Funct3::OPFVV, vs1, vs2, vm, funct6);
 }
 
 static inline u32 EncodeFVV(RiscVReg vd, RiscVReg vs1, RiscVReg vs2, VUseMask vm, Funct6 funct6) {
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "FVV instruction vd overlap with mask");
 	return EncodeFVV_M(vd, vs1, vs2, vm, funct6);
 }
 
 static inline u32 EncodeFVV(RiscVReg vd, Funct5 funct5, RiscVReg vs2, VUseMask vm, Funct6 funct6) {
-	_assert_msg_(FloatBitsSupported() >= 32, "FVV instruction requires vector float support");
-	_assert_msg_(IsVPR(vd), "VV instruction vd must be VPR");
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "FVV instruction vd overlap with mask");
 	return EncodeV(vd, Funct3::OPFVV, (RiscVReg)funct5, vs2, vm, funct6);
 }
 
 static inline u32 EncodeIVI_M(RiscVReg vd, s8 simm5, RiscVReg vs2, VUseMask vm, Funct6 funct6) {
-	_assert_msg_(IsVPR(vd), "IVI instruction vd must be VPR");
-	_assert_msg_(SignReduce32(simm5, 5) == simm5, "VI immediate must be signed 5-bit: %d", simm5);
 	return EncodeV(vd, Funct3::OPIVI, (RiscVReg)(simm5 & 0x1F), vs2, vm, funct6);
 }
 
 static inline u32 EncodeIVI(RiscVReg vd, s8 simm5, RiscVReg vs2, VUseMask vm, Funct6 funct6) {
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "IVI instruction vd overlap with mask");
 	return EncodeIVI_M(vd, simm5, vs2, vm, funct6);
 }
 
 static inline u32 EncodeIVX_M(RiscVReg vd, RiscVReg rs1, RiscVReg vs2, VUseMask vm, Funct6 funct6) {
-	_assert_msg_(IsVPR(vd), "IVX instruction vd must be VPR");
-	_assert_msg_(IsGPR(rs1), "IVX instruction rs1 must be GPR");
 	return EncodeV(vd, Funct3::OPIVX, rs1, vs2, vm, funct6);
 }
 
 static inline u32 EncodeIVX(RiscVReg vd, RiscVReg rs1, RiscVReg vs2, VUseMask vm, Funct6 funct6) {
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "IVX instruction vd overlap with mask");
 	return EncodeIVX_M(vd, rs1, vs2, vm, funct6);
 }
 
 static inline u32 EncodeMVX(RiscVReg vd, RiscVReg rs1, RiscVReg vs2, VUseMask vm, Funct6 funct6) {
-	_assert_msg_(IsVPR(vd), "MVX instruction vd must be VPR");
-	_assert_msg_(IsGPR(rs1), "MVX instruction rs1 must be GPR");
 	return EncodeV(vd, Funct3::OPMVX, rs1, vs2, vm, funct6);
 }
 
 static inline u32 EncodeFVF_M(RiscVReg vd, RiscVReg rs1, RiscVReg vs2, VUseMask vm, Funct6 funct6) {
-	_assert_msg_(FloatBitsSupported() >= 32, "FVF instruction requires vector float support");
-	_assert_msg_(IsVPR(vd), "FVF instruction vd must be VPR");
-	_assert_msg_(IsFPR(rs1), "FVF instruction rs1 must be FPR");
 	return EncodeV(vd, Funct3::OPFVF, rs1, vs2, vm, funct6);
 }
 
 static inline u32 EncodeFVF(RiscVReg vd, RiscVReg rs1, RiscVReg vs2, VUseMask vm, Funct6 funct6) {
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "FVF instruction vd overlap with mask");
 	return EncodeFVF_M(vd, rs1, vs2, vm, funct6);
 }
 
 static inline u16 EncodeCR(Opcode16 op, RiscVReg rs2, RiscVReg rd, Funct4 funct4) {
-	_assert_msg_(SupportsCompressed(), "Compressed instructions unsupported");
 	return (u16)op | ((u16)DecodeReg(rs2) << 2) | ((u16)DecodeReg(rd) << 7) | ((u16)funct4 << 12);
 }
 
 static inline u16 EncodeCI(Opcode16 op, u8 uimm6, RiscVReg rd, Funct3 funct3) {
-	_assert_msg_(SupportsCompressed(), "Compressed instructions unsupported");
-	_assert_msg_(uimm6 <= 0x3F, "CI immediate overflow: %04x", uimm6);
 	u16 imm4_0 = ImmBits16(uimm6, 0, 5);
 	u16 imm5 = ImmBit16(uimm6, 5);
 	return (u16)op | (imm4_0 << 2) | ((u16)DecodeReg(rd) << 7) | (imm5 << 12) | ((u16)funct3 << 13);
 }
 
 static inline u16 EncodeCSS(Opcode16 op, RiscVReg rs2, u8 uimm6, Funct3 funct3) {
-	_assert_msg_(SupportsCompressed(), "Compressed instructions unsupported");
-	_assert_msg_(uimm6 <= 0x3F, "CI immediate overflow: %04x", uimm6);
 	return (u16)op | ((u16)DecodeReg(rs2) << 2) | ((u16)uimm6 << 7) | ((u16)funct3 << 13);
 }
 
 static inline u16 EncodeCIW(Opcode16 op, RiscCReg rd, u8 uimm8, Funct3 funct3) {
-	_assert_msg_(SupportsCompressed(), "Compressed instructions unsupported");
 	return (u16)op | ((u16)rd << 2) | ((u16)uimm8 << 5) | ((u16)funct3 << 13);
 }
 
 static inline u16 EncodeCL(Opcode16 op, RiscCReg rd, u8 uimm2, RiscCReg rs1, u8 uimm3, Funct3 funct3) {
-	_assert_msg_(SupportsCompressed(), "Compressed instructions unsupported");
-	_assert_msg_(uimm2 <= 3, "CL immediate1 overflow: %04x", uimm2);
-	_assert_msg_(uimm3 <= 7, "CL immediate2 overflow: %04x", uimm3);
 	return (u16)op | ((u16)rd << 2) | ((u16)uimm2 << 5) | ((u16)rs1 << 7) | ((u16)uimm3 << 10) | ((u16)funct3 << 13);
 }
 
 static inline u16 EncodeCL8(Opcode16 op, RiscCReg rd, RiscCReg rs1, u8 uimm8, Funct3 funct3) {
-	_assert_msg_((uimm8 & 0xF8) == uimm8, "CL immediate must fit in 8 bits and be a multiple of 8: %d", (int)uimm8);
 	u8 imm7_6 = ImmBits8(uimm8, 6, 2);
 	u8 imm5_4_3 = ImmBits8(uimm8, 3, 3);
 	return EncodeCL(op, rd, imm7_6, rs1, imm5_4_3, funct3);
 }
 
 static inline u16 EncodeCL4(Opcode16 op, RiscCReg rd, RiscCReg rs1, u8 uimm7, Funct3 funct3) {
-	_assert_msg_((uimm7 & 0x7C) == uimm7, "CL immediate must fit in 7 bits and be a multiple of 4: %d", (int)uimm7);
 	u8 imm2_6 = (ImmBit8(uimm7, 2) << 1) | ImmBit8(uimm7, 6);
 	u8 imm5_4_3 = ImmBits8(uimm7, 3, 3);
 	return EncodeCL(op, rd, imm2_6, rs1, imm5_4_3, funct3);
 }
 
 static inline u16 EncodeCS(Opcode16 op, RiscCReg rs2, u8 uimm2, RiscCReg rs1, u8 uimm3, Funct3 funct3) {
-	_assert_msg_(SupportsCompressed(), "Compressed instructions unsupported");
-	_assert_msg_(uimm2 <= 3, "CS immediate1 overflow: %04x", uimm2);
-	_assert_msg_(uimm3 <= 7, "CS immediate2 overflow: %04x", uimm3);
 	return (u16)op | ((u16)rs2 << 2) | ((u16)uimm2 << 5) | ((u16)rs1 << 7) | ((u16)uimm3 << 10) | ((u16)funct3 << 13);
 }
 
 static inline u16 EncodeCS8(Opcode16 op, RiscCReg rd, RiscCReg rs1, u8 uimm8, Funct3 funct3) {
-	_assert_msg_((uimm8 & 0xF8) == uimm8, "CS immediate must fit in 8 bits and be a multiple of 8: %d", (int)uimm8);
 	u8 imm7_6 = ImmBits8(uimm8, 6, 2);
 	u8 imm5_4_3 = ImmBits8(uimm8, 3, 3);
 	return EncodeCS(op, rd, imm7_6, rs1, imm5_4_3, funct3);
 }
 
 static inline u16 EncodeCS4(Opcode16 op, RiscCReg rd, RiscCReg rs1, u8 uimm7, Funct3 funct3) {
-	_assert_msg_((uimm7 & 0x7C) == uimm7, "CS immediate must fit in 7 bits and be a multiple of 4: %d", (int)uimm7);
 	u8 imm2_6 = (ImmBit8(uimm7, 2) << 1) | ImmBit8(uimm7, 6);
 	u8 imm5_4_3 = ImmBits8(uimm7, 3, 3);
 	return EncodeCS(op, rd, imm2_6, rs1, imm5_4_3, funct3);
 }
 
 static inline u16 EncodeCA(Opcode16 op, RiscCReg rs2, Funct2 funct2a, RiscCReg rd, Funct6 funct6) {
-	_assert_msg_(SupportsCompressed(), "Compressed instructions unsupported");
 	return (u16)op | ((u16)rs2 << 2) | ((u16)funct2a << 5) | ((u16)rd << 7) | ((u16)funct6 << 10);
 }
 
 static inline u16 EncodeCB(Opcode16 op, u8 uimm6, RiscCReg rd, Funct2 funct2, Funct3 funct3) {
-	_assert_msg_(SupportsCompressed(), "Compressed instructions unsupported");
-	_assert_msg_(uimm6 <= 0x3F, "CI immediate overflow: %04x", uimm6);
 	u16 imm4_0 = ImmBits16(uimm6, 0, 5);
 	u16 imm5 = ImmBit16(uimm6, 5);
 	return (u16)op | (imm4_0 << 2) | ((u16)rd << 7) | ((u16)funct2 << 10) | (imm5 << 12) | ((u16)funct3 << 13);
 }
 static inline u16 EncodeCB(Opcode16 op, s32 simm9, RiscCReg rs1, Funct3 funct3) {
-	_assert_msg_(SupportsCompressed(), "Compressed instructions unsupported");
-	_assert_msg_(SignReduce32(simm9, 9) == simm9, "CB immediate must be signed s8.0: %d", simm9);
-	_assert_msg_((simm9 & 1) == 0, "CB immediate must be even: %d", simm9);
 	u16 imm76_21_5 = (ImmBits16(simm9, 6, 2) << 3) | (ImmBits16(simm9, 1, 2) << 1) | ImmBit16(simm9, 5);
 	u16 imm8_43 = (ImmBit16(simm9, 8) << 2) | ImmBits16(simm9, 3, 2);
 	return (u16)op | (imm76_21_5 << 2) | ((u16)rs1 << 7) | (imm8_43 << 10) | ((u16)funct3 << 13);
 }
 
 static inline u16 EncodeCJ(Opcode16 op, s32 simm12, Funct3 funct3) {
-	_assert_msg_(SupportsCompressed(), "Compressed instructions unsupported");
-	_assert_msg_(SignReduce32(simm12, 12) == simm12, "CJ immediate must be signed s11.0: %d", simm12);
-	_assert_msg_((simm12 & 1) == 0, "CJ immediate must be even: %d", simm12);
 	u16 imm7_3_2_1_5 = (ImmBit16(simm12, 7) << 4) | (ImmBits16(simm12, 1, 3) << 1) | ImmBit16(simm12, 5);
 	u16 imm9_8_10_6 = (ImmBits16(simm12, 8, 2) << 2) | (ImmBit16(simm12, 10) << 1) | ImmBit16(simm12, 6);
 	u16 imm11_4 = (ImmBit16(simm12, 11) << 1) | ImmBit16(simm12, 4);
@@ -939,56 +858,42 @@ static inline u16 EncodeCJ(Opcode16 op, s32 simm12, Funct3 funct3) {
 }
 
 static inline u16 EncodeCLB(Opcode16 op, RiscCReg rd, u8 uimm2, RiscCReg rs1, Funct6 funct6) {
-	_assert_msg_(SupportsCompressed(), "Compressed instructions unsupported");
-	_assert_msg_((uimm2 & 3) == uimm2, "CLB immediate must be 2 bit: %d", uimm2);
 	return (u16)op | ((u16)rd << 2) | ((u16)uimm2 << 5) | ((u16)rs1 << 7) | ((u16)funct6 << 10);
 }
 
 static inline u16 EncodeCSB(Opcode16 op, RiscCReg rs2, u8 uimm2, RiscCReg rs1, Funct6 funct6) {
-	_assert_msg_(SupportsCompressed(), "Compressed instructions unsupported");
-	_assert_msg_((uimm2 & 3) == uimm2, "CSB immediate must be 2 bit: %d", uimm2);
 	return (u16)op | ((u16)rs2 << 2) | ((u16)uimm2 << 5) | ((u16)rs1 << 7) | ((u16)funct6 << 10);
 }
 
 static inline u16 EncodeCLH(Opcode16 op, RiscCReg rd, u8 uimm1, bool funct1, RiscCReg rs1, Funct6 funct6) {
-	_assert_msg_(SupportsCompressed(), "Compressed instructions unsupported");
-	_assert_msg_((uimm1 & 1) == uimm1, "CLH immediate must be 1 bit: %d", uimm1);
 	return (u16)op | ((u16)rd << 2) | ((u16)uimm1 << 5) | ((u16)funct1 << 6) | ((u16)rs1 << 7) | ((u16)funct6 << 10);
 }
 
 static inline u16 EncodeCSH(Opcode16 op, RiscCReg rs2, u8 uimm1, bool funct1, RiscCReg rs1, Funct6 funct6) {
-	_assert_msg_(SupportsCompressed(), "Compressed instructions unsupported");
-	_assert_msg_((uimm1 & 1) == uimm1, "CSH immediate must be 1 bit: %d", uimm1);
 	return (u16)op | ((u16)rs2 << 2) | ((u16)uimm1 << 5) | ((u16)funct1 << 6) | ((u16)rs1 << 7) | ((u16)funct6 << 10);
 }
 
 static inline u16 EncodeCU(Opcode16 op, Funct5 funct5, RiscCReg rd, Funct6 funct6) {
-	_assert_msg_(SupportsCompressed(), "Compressed instructions unsupported");
 	return (u16)op | ((u16)funct5 << 2) | ((u16)rd << 7) | ((u16)funct6 << 10);
 }
 
 static inline Funct3 BitsToFunct3(int bits, bool useFloat = false, bool allowHalfMin = false) {
 	int bitsSupported = useFloat ? FloatBitsSupported() : BitsSupported();
-	_assert_msg_(bitsSupported >= bits, "Cannot use funct3 width %d, only have %d", bits, bitsSupported);
 	switch (bits) {
 	case 16:
-		_assert_msg_(SupportsFloatHalf(allowHalfMin), "Cannot use width 16 without Zfh/Zfhmin");
 		return Funct3::LS_H;
 	case 32:
 		return Funct3::LS_W;
 	case 64:
 		return Funct3::LS_D;
 	default:
-		_assert_msg_(false, "Invalid funct3 width %d", bits);
 		return Funct3::LS_W;
 	}
 }
 
 static inline Funct2 BitsToFunct2(int bits, bool allowHalfMin = false) {
-	_assert_msg_(FloatBitsSupported() >= bits, "Cannot use funct2 width %d, only have %d", bits, FloatBitsSupported());
 	switch (bits) {
 	case 16:
-		_assert_msg_(SupportsFloatHalf(allowHalfMin), "Cannot use width 16 without Zfh/Zfhmin");
 		return Funct2::H;
 	case 32:
 		return Funct2::S;
@@ -997,7 +902,6 @@ static inline Funct2 BitsToFunct2(int bits, bool allowHalfMin = false) {
 	case 128:
 		return Funct2::Q;
 	default:
-		_assert_msg_(false, "Invalid funct2 width %d", bits);
 		return Funct2::S;
 	}
 }
@@ -1015,7 +919,6 @@ static inline int FConvToFloatBits(FConv c) {
 	case FConv::D:
 		return 64;
 	case FConv::H:
-		_assert_msg_(SupportsFloatHalf(true), "Cannot use width 16 without Zfh/Zfhmin");
 		return 16;
 	case FConv::Q:
 		return 128;
@@ -1043,7 +946,6 @@ static inline int FConvToIntegerBits(FConv c) {
 
 Funct3 VecBitsToFunct3(int bits) {
 	int bitsSupported = SupportsVector() ? 64 : 0;
-	_assert_msg_(bitsSupported >= bits, "Cannot use funct3 width %d, only have %d", bits, bitsSupported);
 	switch (bits) {
 	case 8:
 		return Funct3::VLS_8;
@@ -1054,13 +956,11 @@ Funct3 VecBitsToFunct3(int bits) {
 	case 64:
 		return Funct3::VLS_64;
 	default:
-		_assert_msg_(false, "Invalid funct3 width %d", bits);
 		return Funct3::VLS_8;
 	}
 }
 
 static s32 VecLSToSimm12(RiscVReg vrs2, VUseMask vm, VMop mop, int bits, int nf) {
-	_assert_msg_(nf >= 1 && nf <= 8, "Cannot encode field count %d (must be <= 8)", nf);
 	int mew = bits >= 128 ? 1 : 0;
 	int nf3 = nf > 4 ? (0xFFFFFFF8 | (nf - 1)) : (nf - 1);
 	return (s32)DecodeReg(vrs2) | ((s32)vm << 5) | ((s32)mop << 6) | (mew << 8) | (nf3 << 9);
@@ -1071,7 +971,6 @@ static s32 VecLSToSimm12(VLSUMop lsumop, VUseMask vm, VMop mop, int bits, int nf
 }
 
 static Funct5 VExtFracToFunct5(int frac, bool sign) {
-	_assert_msg_(SupportsVector(), "v%cext instruction not supported", sign ? 's' : 'z');
 	switch (frac) {
 	case 8:
 		return sign ? Funct5::VSEXT_VF8 : Funct5::VZEXT_VF8;
@@ -1080,7 +979,6 @@ static Funct5 VExtFracToFunct5(int frac, bool sign) {
 	case 2:
 		return sign ? Funct5::VSEXT_VF2 : Funct5::VZEXT_VF2;
 	default:
-		_assert_msg_(false, "Invalid v%cext frac %d", sign ? 's' : 'z', frac);
 		return Funct5::VZEXT_VF8;
 	}
 }
@@ -1104,8 +1002,6 @@ u8 *RiscVEmitter::GetWritableCodePtr() {
 }
 
 void RiscVEmitter::ReserveCodeSpace(u32 bytes) {
-	_assert_msg_((bytes & 1) == 0, "Code space should be aligned");
-	_assert_msg_((bytes & 3) == 0 || SupportsCompressed(), "Code space should be aligned (no compressed)");
 	for (u32 i = 0; i < bytes / 4; i++)
 		EBREAK();
 	if (bytes & 2) {
@@ -1154,7 +1050,6 @@ FixupBranch::FixupBranch(FixupBranch &&other) {
 }
 
 FixupBranch::~FixupBranch() {
-	_assert_msg_(ptr == nullptr, "FixupBranch never set (left infinite loop)");
 }
 
 FixupBranch &FixupBranch::operator =(FixupBranch &&other) {
@@ -1169,7 +1064,6 @@ void RiscVEmitter::SetJumpTarget(FixupBranch &branch) {
 }
 
 void RiscVEmitter::SetJumpTarget(FixupBranch &branch, const void *dst) {
-	_assert_msg_(branch.ptr != nullptr, "Invalid FixupBranch (SetJumpTarget twice?)");
 
 	const intptr_t srcp = (intptr_t)branch.ptr;
 	const intptr_t dstp = (intptr_t)dst;
@@ -1180,37 +1074,29 @@ void RiscVEmitter::SetJumpTarget(FixupBranch &branch, const void *dst) {
 	u32 fixup;
 	u16 fixup16;
 
-	_assert_msg_((dstp & 1) == 0, "Destination should be aligned");
-	_assert_msg_((dstp & 3) == 0 || SupportsCompressed(), "Destination should be aligned (no compressed)");
 
 	ptrdiff_t distance = dstp - srcp;
-	_assert_msg_((distance & 1) == 0, "Distance should be aligned");
-	_assert_msg_((distance & 3) == 0 || SupportsCompressed(), "Distance should be aligned (no compressed)");
 
 	switch (branch.type) {
 	case FixupBranchType::B:
-		_assert_msg_(BInRange(branch.ptr, dst), "B destination is too far away (%p -> %p)", branch.ptr, dst);
 		memcpy(&fixup, writableSrc, sizeof(u32));
 		fixup = (fixup & 0x01FFF07F) | EncodeB(Opcode32::ZERO, Funct3::ZERO, R_ZERO, R_ZERO, (s32)distance);
 		memcpy(writableSrc, &fixup, sizeof(u32));
 		break;
 
 	case FixupBranchType::J:
-		_assert_msg_(JInRange(branch.ptr, dst), "J destination is too far away (%p -> %p)", branch.ptr, dst);
 		memcpy(&fixup, writableSrc, sizeof(u32));
 		fixup = (fixup & 0x00000FFF) | EncodeJ(Opcode32::ZERO, R_ZERO, (s32)distance);
 		memcpy(writableSrc, &fixup, sizeof(u32));
 		break;
 
 	case FixupBranchType::CB:
-		_assert_msg_(CBInRange(branch.ptr, dst), "C.B destination is too far away (%p -> %p)", branch.ptr, dst);
 		memcpy(&fixup16, writableSrc, sizeof(u16));
 		fixup16 = (fixup16 & 0xE383) | EncodeCB(Opcode16::C0, (s32)distance, RiscCReg::X8, Funct3::ZERO);
 		memcpy(writableSrc, &fixup16, sizeof(u16));
 		break;
 
 	case FixupBranchType::CJ:
-		_assert_msg_(CJInRange(branch.ptr, dst), "C.J destination is too far away (%p -> %p)", branch.ptr, dst);
 		memcpy(&fixup16, writableSrc, sizeof(u16));
 		fixup16 = (fixup16 & 0xE003) | EncodeCJ(Opcode16::C0, (s32)distance, Funct3::ZERO);
 		memcpy(writableSrc, &fixup16, sizeof(u16));
@@ -1282,9 +1168,6 @@ void RiscVEmitter::QuickJAL(RiscVReg scratchreg, RiscVReg rd, const u8 *dst) {
 
 void RiscVEmitter::SetRegToImmediate(RiscVReg rd, uint64_t value, RiscVReg temp) {
 	int64_t svalue = (int64_t)value;
-	_assert_msg_(IsGPR(rd) && IsGPR(temp), "SetRegToImmediate only supports GPRs");
-	_assert_msg_(rd != temp, "SetRegToImmediate cannot use same register for temp and rd");
-	_assert_msg_(SignReduce64(svalue, 32) == svalue || (value & 0xFFFFFFFF) == value || BitsSupported() >= 64, "64-bit immediate unsupported");
 
 	if (SignReduce64(svalue, 12) == svalue) {
 		// Nice and simple, small immediate fits in a single ADDI against zero.
@@ -1298,13 +1181,10 @@ void RiscVEmitter::SetRegToImmediate(RiscVReg rd, uint64_t value, RiscVReg temp)
 			int32_t upper = ((v - lower) >> 12) << 12;
 			bool clearUpper = v >= 0 && upper < 0;
 			if (clearUpper) {
-				_assert_msg_(BitsSupported() >= 64, "Shouldn't be possible on 32-bit");
-				_assert_msg_(force || (((int64_t)upper + lower) & 0xFFFFFFFF) == v, "Upper + ADDI immediate math mistake?");
 				// This isn't safe to do using AUIPC.  We can't have the high bit set this way.
 				if (upperOp == &RiscVEmitter::AUIPC)
 					return false;
 			} else {
-				_assert_msg_(force || (int64_t)upper + lower == v, "Upper + ADDI immediate math mistake?");
 			}
 
 			// Should be fused on some processors.
@@ -1321,7 +1201,6 @@ void RiscVEmitter::SetRegToImmediate(RiscVReg rd, uint64_t value, RiscVReg temp)
 	// If this is a simple 32-bit immediate, we can use LUI + ADDI.
 	if (useUpper(svalue, &RiscVEmitter::LUI, BitsSupported() == 32))
 		return;
-	_assert_msg_(BitsSupported() > 32, "Should have stopped at LUI + ADDI on 32-bit");
 
 	// Common case, within 32 bits of PC, use AUIPC + ADDI.
 	intptr_t pc = (intptr_t)GetCodePointer();
@@ -1355,7 +1234,6 @@ void RiscVEmitter::SetRegToImmediate(RiscVReg rd, uint64_t value, RiscVReg temp)
 	if (temp != R_ZERO) {
 		int32_t lower = (int32_t)svalue;
 		int32_t upper = (svalue - lower) >> 32;
-		_assert_msg_(((int64_t)upper << 32) + lower == svalue, "LI + SLLI + LI + ADD immediate math mistake?");
 
 		// This could be a bit more optimal, in case a different shamt could simplify an LI.
 		LI(rd, (int64_t)upper);
@@ -1394,7 +1272,6 @@ void RiscVEmitter::SetRegToImmediate(RiscVReg rd, uint64_t value, RiscVReg temp)
 }
 
 void RiscVEmitter::LUI(RiscVReg rd, s32 simm32) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 
 	if (AutoCompress() && rd != R_SP && simm32 != 0 && SignReduce32(simm32 & 0x0003F000, 18) == simm32) {
 		C_LUI(rd, simm32);
@@ -1405,7 +1282,6 @@ void RiscVEmitter::LUI(RiscVReg rd, s32 simm32) {
 }
 
 void RiscVEmitter::AUIPC(RiscVReg rd, s32 simm32) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	Write32(EncodeGU(Opcode32::AUIPC, rd, simm32));
 }
 
@@ -1420,9 +1296,6 @@ void RiscVEmitter::JAL(RiscVReg rd, const void *dst) {
 		}
 	}
 
-	_assert_msg_(JInRange(GetCodePointer(), dst), "JAL destination is too far away (%p -> %p)", GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 1) == 0, "JAL destination should be aligned");
-	_assert_msg_(((intptr_t)dst & 3) == 0 || SupportsCompressed(), "JAL destination should be aligned (no compressed)");
 	ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write32(EncodeGJ(Opcode32::JAL, rd, (s32)distance));
 }
@@ -1458,8 +1331,6 @@ void RiscVEmitter::BEQ(RiscVReg rs1, RiscVReg rs2, const void *dst) {
 		}
 	}
 
-	_assert_msg_(BInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 3) == 0 || SupportsCompressed(), "%s destination should be aligned (no compressed)", __func__);
 	ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write32(EncodeGB(Opcode32::BRANCH, Funct3::BEQ, rs1, rs2, (s32)distance));
 }
@@ -1475,36 +1346,26 @@ void RiscVEmitter::BNE(RiscVReg rs1, RiscVReg rs2, const void *dst) {
 		}
 	}
 
-	_assert_msg_(BInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 3) == 0 || SupportsCompressed(), "%s destination should be aligned (no compressed)", __func__);
 	ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write32(EncodeGB(Opcode32::BRANCH, Funct3::BNE, rs1, rs2, (s32)distance));
 }
 
 void RiscVEmitter::BLT(RiscVReg rs1, RiscVReg rs2, const void *dst) {
-	_assert_msg_(BInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 3) == 0 || SupportsCompressed(), "%s destination should be aligned (no compressed)", __func__);
 	ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write32(EncodeGB(Opcode32::BRANCH, Funct3::BLT, rs1, rs2, (s32)distance));
 }
 
 void RiscVEmitter::BGE(RiscVReg rs1, RiscVReg rs2, const void *dst) {
-	_assert_msg_(BInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 3) == 0 || SupportsCompressed(), "%s destination should be aligned (no compressed)", __func__);
 	ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write32(EncodeGB(Opcode32::BRANCH, Funct3::BGE, rs1, rs2, (s32)distance));
 }
 
 void RiscVEmitter::BLTU(RiscVReg rs1, RiscVReg rs2, const void *dst) {
-	_assert_msg_(BInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 3) == 0 || SupportsCompressed(), "%s destination should be aligned (no compressed)", __func__);
 	ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write32(EncodeGB(Opcode32::BRANCH, Funct3::BLTU, rs1, rs2, (s32)distance));
 }
 
 void RiscVEmitter::BGEU(RiscVReg rs1, RiscVReg rs2, const void *dst) {
-	_assert_msg_(BInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 3) == 0 || SupportsCompressed(), "%s destination should be aligned (no compressed)", __func__);
 	ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write32(EncodeGB(Opcode32::BRANCH, Funct3::BGEU, rs1, rs2, (s32)distance));
 }
@@ -1629,7 +1490,6 @@ void RiscVEmitter::SW(RiscVReg rs2, RiscVReg rs1, s32 simm12) {
 
 void RiscVEmitter::ADDI(RiscVReg rd, RiscVReg rs1, s32 simm12) {
 	// Allow NOP form of ADDI.
-	_assert_msg_(rd != R_ZERO || (rs1 == R_ZERO && simm12 == 0), "%s write to zero is a HINT", __func__);
 
 	if (AutoCompress()) {
 		if (CanCompress(rd) && rs1 == R_SP && simm12 != 0 && (simm12 & 0x03FC) == simm12) {
@@ -1654,17 +1514,14 @@ void RiscVEmitter::ADDI(RiscVReg rd, RiscVReg rs1, s32 simm12) {
 }
 
 void RiscVEmitter::SLTI(RiscVReg rd, RiscVReg rs1, s32 simm12) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	Write32(EncodeGI(Opcode32::OP_IMM, rd, Funct3::SLT, rs1, simm12));
 }
 
 void RiscVEmitter::SLTIU(RiscVReg rd, RiscVReg rs1, s32 simm12) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	Write32(EncodeGI(Opcode32::OP_IMM, rd, Funct3::SLTU, rs1, simm12));
 }
 
 void RiscVEmitter::XORI(RiscVReg rd, RiscVReg rs1, s32 simm12) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 
 	if (AutoCompress() && SupportsCompressed('b') && CanCompress(rd) && rd == rs1 && simm12 == -1) {
 		C_NOT(rd);
@@ -1675,7 +1532,6 @@ void RiscVEmitter::XORI(RiscVReg rd, RiscVReg rs1, s32 simm12) {
 }
 
 void RiscVEmitter::ORI(RiscVReg rd, RiscVReg rs1, s32 simm12) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 
 	if (AutoCompress()) {
 		if (rd != R_ZERO && rs1 != R_ZERO && simm12 == 0) {
@@ -1688,7 +1544,6 @@ void RiscVEmitter::ORI(RiscVReg rd, RiscVReg rs1, s32 simm12) {
 }
 
 void RiscVEmitter::ANDI(RiscVReg rd, RiscVReg rs1, s32 simm12) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 
 	if (AutoCompress() && CanCompress(rd) && rd == rs1) {
 		if (SignReduce32(simm12, 6) == simm12) {
@@ -1704,9 +1559,7 @@ void RiscVEmitter::ANDI(RiscVReg rd, RiscVReg rs1, s32 simm12) {
 }
 
 void RiscVEmitter::SLLI(RiscVReg rd, RiscVReg rs1, u32 shamt) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	// Not sure if shamt=0 is legal or not, let's play it safe.
-	_assert_msg_(shamt > 0 && shamt < BitsSupported(), "Shift out of range");
 
 	if (AutoCompress() && rd == rs1 && shamt != 0 && shamt <= (u32)(BitsSupported() == 64 ? 63 : 31)) {
 		C_SLLI(rd, (u8)shamt);
@@ -1717,9 +1570,7 @@ void RiscVEmitter::SLLI(RiscVReg rd, RiscVReg rs1, u32 shamt) {
 }
 
 void RiscVEmitter::SRLI(RiscVReg rd, RiscVReg rs1, u32 shamt) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	// Not sure if shamt=0 is legal or not, let's play it safe.
-	_assert_msg_(shamt > 0 && shamt < BitsSupported(), "Shift out of range");
 
 	if (AutoCompress() && CanCompress(rd) && rd == rs1 && shamt <= (u32)(BitsSupported() == 64 ? 63 : 31)) {
 		C_SRLI(rd, (u8)shamt);
@@ -1730,9 +1581,7 @@ void RiscVEmitter::SRLI(RiscVReg rd, RiscVReg rs1, u32 shamt) {
 }
 
 void RiscVEmitter::SRAI(RiscVReg rd, RiscVReg rs1, u32 shamt) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	// Not sure if shamt=0 is legal or not, let's play it safe.
-	_assert_msg_(shamt > 0 && shamt < BitsSupported(), "Shift out of range");
 
 	if (AutoCompress() && CanCompress(rd) && rd == rs1 && shamt <= (u32)(BitsSupported() == 64 ? 63 : 31)) {
 		C_SRAI(rd, (u8)shamt);
@@ -1743,7 +1592,6 @@ void RiscVEmitter::SRAI(RiscVReg rd, RiscVReg rs1, u32 shamt) {
 }
 
 void RiscVEmitter::ADD(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 
 	if (AutoCompress()) {
 		if (rs1 != R_ZERO && rs2 == R_ZERO) {
@@ -1765,7 +1613,6 @@ void RiscVEmitter::ADD(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
 }
 
 void RiscVEmitter::SUB(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 
 	if (AutoCompress() && CanCompress(rd) && rd == rs1 && CanCompress(rs2)) {
 		C_SUB(rd, rs2);
@@ -1776,22 +1623,18 @@ void RiscVEmitter::SUB(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
 }
 
 void RiscVEmitter::SLL(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::SLL, rs1, rs2, Funct7::ZERO));
 }
 
 void RiscVEmitter::SLT(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::SLT, rs1, rs2, Funct7::ZERO));
 }
 
 void RiscVEmitter::SLTU(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::SLTU, rs1, rs2, Funct7::ZERO));
 }
 
 void RiscVEmitter::XOR(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 
 	if (AutoCompress() && CanCompress(rd) && rd == rs1 && CanCompress(rs2)) {
 		C_XOR(rd, rs2);
@@ -1802,17 +1645,14 @@ void RiscVEmitter::XOR(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
 }
 
 void RiscVEmitter::SRL(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::SRL, rs1, rs2, Funct7::ZERO));
 }
 
 void RiscVEmitter::SRA(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::SRL, rs1, rs2, Funct7::SRA));
 }
 
 void RiscVEmitter::OR(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 
 	if (AutoCompress()) {
 		if (CanCompress(rd) && rd == rs1 && CanCompress(rs2)) {
@@ -1831,7 +1671,6 @@ void RiscVEmitter::OR(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
 }
 
 void RiscVEmitter::AND(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 
 	if (AutoCompress() && CanCompress(rd) && rd == rs1 && CanCompress(rs2)) {
 		C_AND(rd, rs2);
@@ -1842,7 +1681,6 @@ void RiscVEmitter::AND(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
 }
 
 void RiscVEmitter::FENCE(Fence predecessor, Fence successor) {
-	_assert_msg_((u32)predecessor != 0 && (u32)successor != 0, "FENCE missing pred/succ");
 	s32 simm12 = ((u32)predecessor << 4) | (u32)successor;
 	Write32(EncodeI(Opcode32::MISC_MEM, R_ZERO, Funct3::FENCE, R_ZERO, simm12));
 }
@@ -1865,12 +1703,10 @@ void RiscVEmitter::LWU(RiscVReg rd, RiscVReg rs1, s32 simm12) {
 		LW(rd, rs1, simm12);
 		return;
 	}
-	_assert_msg_(BitsSupported() >= 64, "%s is only valid with R64I", __func__);
 	Write32(EncodeGI(Opcode32::LOAD, rd, Funct3::LS_WU, rs1, simm12));
 }
 
 void RiscVEmitter::LD(RiscVReg rd, RiscVReg rs1, s32 simm12) {
-	_assert_msg_(BitsSupported() >= 64, "%s is only valid with R64I", __func__);
 
 	if (AutoCompress() && (BitsSupported() == 64 || BitsSupported() == 128)) {
 		if (CanCompress(rd) && CanCompress(rs1) && (simm12 & 0xF8) == simm12) {
@@ -1886,7 +1722,6 @@ void RiscVEmitter::LD(RiscVReg rd, RiscVReg rs1, s32 simm12) {
 }
 
 void RiscVEmitter::SD(RiscVReg rs2, RiscVReg rs1, s32 simm12) {
-	_assert_msg_(BitsSupported() >= 64, "%s is only valid with R64I", __func__);
 
 	if (AutoCompress() && (BitsSupported() == 64 || BitsSupported() == 128)) {
 		if (CanCompress(rs2) && CanCompress(rs1) && (simm12 & 0xF8) == simm12) {
@@ -1912,7 +1747,6 @@ void RiscVEmitter::ADDIW(RiscVReg rd, RiscVReg rs1, s32 simm12) {
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	Write32(EncodeGI(Opcode32::OP_IMM_32, rd, Funct3::ADD, rs1, simm12));
 }
 
@@ -1922,9 +1756,7 @@ void RiscVEmitter::SLLIW(RiscVReg rd, RiscVReg rs1, u32 shamt) {
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	// Not sure if shamt=0 is legal or not, let's play it safe.
-	_assert_msg_(shamt > 0 && shamt < 32, "Shift out of range");
 	Write32(EncodeGIShift(Opcode32::OP_IMM_32, rd, Funct3::SLL, rs1, shamt, Funct7::ZERO));
 }
 
@@ -1934,9 +1766,7 @@ void RiscVEmitter::SRLIW(RiscVReg rd, RiscVReg rs1, u32 shamt) {
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	// Not sure if shamt=0 is legal or not, let's play it safe.
-	_assert_msg_(shamt > 0 && shamt < 32, "Shift out of range");
 	Write32(EncodeGIShift(Opcode32::OP_IMM_32, rd, Funct3::SRL, rs1, shamt, Funct7::ZERO));
 }
 
@@ -1946,9 +1776,7 @@ void RiscVEmitter::SRAIW(RiscVReg rd, RiscVReg rs1, u32 shamt) {
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	// Not sure if shamt=0 is legal or not, let's play it safe.
-	_assert_msg_(shamt > 0 && shamt < 32, "Shift out of range");
 	Write32(EncodeGIShift(Opcode32::OP_IMM_32, rd, Funct3::SRL, rs1, shamt, Funct7::SRA));
 }
 
@@ -1963,7 +1791,6 @@ void RiscVEmitter::ADDW(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	Write32(EncodeGR(Opcode32::OP_32, rd, Funct3::ADD, rs1, rs2, Funct7::ZERO));
 }
 
@@ -1978,7 +1805,6 @@ void RiscVEmitter::SUBW(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	Write32(EncodeGR(Opcode32::OP_32, rd, Funct3::ADD, rs1, rs2, Funct7::SUB));
 }
 
@@ -1988,7 +1814,6 @@ void RiscVEmitter::SLLW(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	Write32(EncodeGR(Opcode32::OP_32, rd, Funct3::SLL, rs1, rs2, Funct7::ZERO));
 }
 
@@ -1998,7 +1823,6 @@ void RiscVEmitter::SRLW(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	Write32(EncodeGR(Opcode32::OP_32, rd, Funct3::SRL, rs1, rs2, Funct7::ZERO));
 }
 
@@ -2008,14 +1832,11 @@ void RiscVEmitter::SRAW(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
 	Write32(EncodeGR(Opcode32::OP_32, rd, Funct3::SRL, rs1, rs2, Funct7::SRA));
 }
 
 void RiscVEmitter::MUL(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(SupportsMulDiv(true), "%s instruction unsupported without M/Zmmul", __func__);
 	// Not explicitly a HINT, but seems sensible to restrict just in case.
-	_assert_msg_(rd != R_ZERO, "%s write to zero", __func__);
 
 	if (AutoCompress() && SupportsCompressed('b') && CanCompress(rd)) {
 		if (rd == rs1 && CanCompress(rs2)) {
@@ -2031,148 +1852,110 @@ void RiscVEmitter::MUL(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
 }
 
 void RiscVEmitter::MULH(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(SupportsMulDiv(true), "%s instruction unsupported without M/Zmmul", __func__);
 	// Not explicitly a HINT, but seems sensible to restrict just in case.
-	_assert_msg_(rd != R_ZERO, "%s write to zero", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::MULH, rs1, rs2, Funct7::MULDIV));
 }
 
 void RiscVEmitter::MULHSU(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(SupportsMulDiv(true), "%s instruction unsupported without M/Zmmul", __func__);
 	// Not explicitly a HINT, but seems sensible to restrict just in case.
-	_assert_msg_(rd != R_ZERO, "%s write to zero", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::MULHSU, rs1, rs2, Funct7::MULDIV));
 }
 
 void RiscVEmitter::MULHU(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(SupportsMulDiv(true), "%s instruction unsupported without M/Zmmul", __func__);
 	// Not explicitly a HINT, but seems sensible to restrict just in case.
-	_assert_msg_(rd != R_ZERO, "%s write to zero", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::MULHU, rs1, rs2, Funct7::MULDIV));
 }
 
 void RiscVEmitter::DIV(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(SupportsMulDiv(), "%s instruction unsupported without M", __func__);
 	// Not explicitly a HINT, but seems sensible to restrict just in case.
-	_assert_msg_(rd != R_ZERO, "%s write to zero", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::DIV, rs1, rs2, Funct7::MULDIV));
 }
 
 void RiscVEmitter::DIVU(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(SupportsMulDiv(), "%s instruction unsupported without M", __func__);
 	// Not explicitly a HINT, but seems sensible to restrict just in case.
-	_assert_msg_(rd != R_ZERO, "%s write to zero", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::DIVU, rs1, rs2, Funct7::MULDIV));
 }
 
 void RiscVEmitter::REM(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(SupportsMulDiv(), "%s instruction unsupported without M", __func__);
 	// Not explicitly a HINT, but seems sensible to restrict just in case.
-	_assert_msg_(rd != R_ZERO, "%s write to zero", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::REM, rs1, rs2, Funct7::MULDIV));
 }
 
 void RiscVEmitter::REMU(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(SupportsMulDiv(), "%s instruction unsupported without M", __func__);
 	// Not explicitly a HINT, but seems sensible to restrict just in case.
-	_assert_msg_(rd != R_ZERO, "%s write to zero", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::REMU, rs1, rs2, Funct7::MULDIV));
 }
 
 void RiscVEmitter::MULW(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(BitsSupported() >= 64 && SupportsMulDiv(true), "%s is only valid with R64M", __func__);
 	// Not explicitly a HINT, but seems sensible to restrict just in case.
-	_assert_msg_(rd != R_ZERO, "%s write to zero", __func__);
 	Write32(EncodeGR(Opcode32::OP_32, rd, Funct3::MUL, rs1, rs2, Funct7::MULDIV));
 }
 
 void RiscVEmitter::DIVW(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(BitsSupported() >= 64 && SupportsMulDiv(), "%s is only valid with R64M", __func__);
 	// Not explicitly a HINT, but seems sensible to restrict just in case.
-	_assert_msg_(rd != R_ZERO, "%s write to zero", __func__);
 	Write32(EncodeGR(Opcode32::OP_32, rd, Funct3::DIV, rs1, rs2, Funct7::MULDIV));
 }
 
 void RiscVEmitter::DIVUW(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(BitsSupported() >= 64 && SupportsMulDiv(), "%s is only valid with R64M", __func__);
 	// Not explicitly a HINT, but seems sensible to restrict just in case.
-	_assert_msg_(rd != R_ZERO, "%s write to zero", __func__);
 	Write32(EncodeGR(Opcode32::OP_32, rd, Funct3::DIVU, rs1, rs2, Funct7::MULDIV));
 }
 
 void RiscVEmitter::REMW(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(BitsSupported() >= 64 && SupportsMulDiv(), "%s is only valid with R64M", __func__);
 	// Not explicitly a HINT, but seems sensible to restrict just in case.
-	_assert_msg_(rd != R_ZERO, "%s write to zero", __func__);
 	Write32(EncodeGR(Opcode32::OP_32, rd, Funct3::REM, rs1, rs2, Funct7::MULDIV));
 }
 
 void RiscVEmitter::REMUW(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(BitsSupported() >= 64 && SupportsMulDiv(), "%s is only valid with R64M", __func__);
 	// Not explicitly a HINT, but seems sensible to restrict just in case.
-	_assert_msg_(rd != R_ZERO, "%s write to zero", __func__);
 	Write32(EncodeGR(Opcode32::OP_32, rd, Funct3::REMU, rs1, rs2, Funct7::MULDIV));
 }
 
 void RiscVEmitter::LR(int bits, RiscVReg rd, RiscVReg rs1, Atomic ordering) {
-	_assert_msg_(SupportsAtomic(), "%s is only valid with R32A", __func__);
-	_assert_msg_(ordering != Atomic::RELEASE, "%s should not use RELEASE ordering", __func__);
 	Write32(EncodeAtomicR(Opcode32::AMO, rd, BitsToFunct3(bits), rs1, R_ZERO, ordering, Funct5::LR));
 }
 
 void RiscVEmitter::SC(int bits, RiscVReg rd, RiscVReg rs2, RiscVReg rs1, Atomic ordering) {
-	_assert_msg_(SupportsAtomic(), "%s is only valid with R32A", __func__);
-	_assert_msg_(ordering != Atomic::ACQUIRE, "%s should not use ACQUIRE ordering", __func__);
 	Write32(EncodeAtomicR(Opcode32::AMO, rd, BitsToFunct3(bits), rs1, rs2, ordering, Funct5::SC));
 }
 
 void RiscVEmitter::AMOSWAP(int bits, RiscVReg rd, RiscVReg rs2, RiscVReg rs1, Atomic ordering) {
-	_assert_msg_(SupportsAtomic(), "%s is only valid with R32A", __func__);
 	Write32(EncodeAtomicR(Opcode32::AMO, rd, BitsToFunct3(bits), rs1, rs2, ordering, Funct5::AMOSWAP));
 }
 
 void RiscVEmitter::AMOADD(int bits, RiscVReg rd, RiscVReg rs2, RiscVReg rs1, Atomic ordering) {
-	_assert_msg_(SupportsAtomic(), "%s is only valid with R32A", __func__);
 	Write32(EncodeAtomicR(Opcode32::AMO, rd, BitsToFunct3(bits), rs1, rs2, ordering, Funct5::AMOADD));
 }
 
 void RiscVEmitter::AMOAND(int bits, RiscVReg rd, RiscVReg rs2, RiscVReg rs1, Atomic ordering) {
-	_assert_msg_(SupportsAtomic(), "%s is only valid with R32A", __func__);
 	Write32(EncodeAtomicR(Opcode32::AMO, rd, BitsToFunct3(bits), rs1, rs2, ordering, Funct5::AMOAND));
 }
 
 void RiscVEmitter::AMOOR(int bits, RiscVReg rd, RiscVReg rs2, RiscVReg rs1, Atomic ordering) {
-	_assert_msg_(SupportsAtomic(), "%s is only valid with R32A", __func__);
 	Write32(EncodeAtomicR(Opcode32::AMO, rd, BitsToFunct3(bits), rs1, rs2, ordering, Funct5::AMOOR));
 }
 
 void RiscVEmitter::AMOXOR(int bits, RiscVReg rd, RiscVReg rs2, RiscVReg rs1, Atomic ordering) {
-	_assert_msg_(SupportsAtomic(), "%s is only valid with R32A", __func__);
 	Write32(EncodeAtomicR(Opcode32::AMO, rd, BitsToFunct3(bits), rs1, rs2, ordering, Funct5::AMOXOR));
 }
 
 void RiscVEmitter::AMOMIN(int bits, RiscVReg rd, RiscVReg rs2, RiscVReg rs1, Atomic ordering) {
-	_assert_msg_(SupportsAtomic(), "%s is only valid with R32A", __func__);
 	Write32(EncodeAtomicR(Opcode32::AMO, rd, BitsToFunct3(bits), rs1, rs2, ordering, Funct5::AMOMIN));
 }
 
 void RiscVEmitter::AMOMAX(int bits, RiscVReg rd, RiscVReg rs2, RiscVReg rs1, Atomic ordering) {
-	_assert_msg_(SupportsAtomic(), "%s is only valid with R32A", __func__);
 	Write32(EncodeAtomicR(Opcode32::AMO, rd, BitsToFunct3(bits), rs1, rs2, ordering, Funct5::AMOMAX));
 }
 
 void RiscVEmitter::AMOMINU(int bits, RiscVReg rd, RiscVReg rs2, RiscVReg rs1, Atomic ordering) {
-	_assert_msg_(SupportsAtomic(), "%s is only valid with R32A", __func__);
 	Write32(EncodeAtomicR(Opcode32::AMO, rd, BitsToFunct3(bits), rs1, rs2, ordering, Funct5::AMOMINU));
 }
 
 void RiscVEmitter::AMOMAXU(int bits, RiscVReg rd, RiscVReg rs2, RiscVReg rs1, Atomic ordering) {
-	_assert_msg_(SupportsAtomic(), "%s is only valid with R32A", __func__);
 	Write32(EncodeAtomicR(Opcode32::AMO, rd, BitsToFunct3(bits), rs1, rs2, ordering, Funct5::AMOMAXU));
 }
 
 void RiscVEmitter::FL(int bits, RiscVReg rd, RiscVReg rs1, s32 simm12) {
-	_assert_msg_(IsGPR(rs1) && IsFPR(rd), "FL with incorrect register types");
 
 	if (AutoCompress() && CanCompress(rd) && CanCompress(rs1)) {
 		if (bits == 64 && BitsSupported() <= 64 && (simm12 & 0xF8) == simm12) {
@@ -2196,7 +1979,6 @@ void RiscVEmitter::FL(int bits, RiscVReg rd, RiscVReg rs1, s32 simm12) {
 }
 
 void RiscVEmitter::FS(int bits, RiscVReg rs2, RiscVReg rs1, s32 simm12) {
-	_assert_msg_(IsGPR(rs1) && IsFPR(rs2), "FS with incorrect register types");
 
 	if (AutoCompress() && CanCompress(rs2) && CanCompress(rs1)) {
 		if (bits == 64 && BitsSupported() <= 64 && (simm12 & 0xF8) == simm12) {
@@ -2279,25 +2061,19 @@ void RiscVEmitter::FCVT(FConv to, FConv from, RiscVReg rd, RiscVReg rs1, Round r
 	int floatBits = std::max(FConvToFloatBits(from), FConvToFloatBits(to));
 	int integerBits = std::max(FConvToIntegerBits(from), FConvToIntegerBits(to));
 
-	_assert_msg_(floatBits > 0, "FCVT can't be used with only GPRs");
-	_assert_msg_(integerBits <= BitsSupported(), "FCVT for %d integer bits, only %d supported", integerBits, BitsSupported());
-	_assert_msg_(floatBits <= FloatBitsSupported(), "FCVT for %d float bits, only %d supported", floatBits, FloatBitsSupported());
 
 	if (integerBits == 0) {
 		// Convert between float widths.
 		Funct2 fromFmt = BitsToFunct2(FConvToFloatBits(from), true);
 		Funct2 toFmt = BitsToFunct2(FConvToFloatBits(to), true);
 		if (FConvToFloatBits(to) > FConvToFloatBits(from)) {
-			_assert_msg_(rm == Round::DYNAMIC || rm == Round::NEAREST_EVEN, "Invalid rounding mode for widening FCVT");
 			rm = Round::NEAREST_EVEN;
 		}
-		_assert_msg_(fromFmt != toFmt, "FCVT cannot convert to same float type");
 		Write32(EncodeR(Opcode32::OP_FP, rd, (Funct3)rm, rs1, (RiscVReg)fromFmt, toFmt, Funct5::FCVT_SZ));
 	} else {
 		Funct5 funct5 = FConvToIntegerBits(to) == 0 ? Funct5::FCVT_FROMX : Funct5::FCVT_TOX;
 		FConv integerFmt = FConvToIntegerBits(to) == 0 ? from : to;
 		Funct2 floatFmt = BitsToFunct2(floatBits);
-		_assert_msg_(((int)integerFmt & ~3) == 0, "Got wrong integer bits");
 		Write32(EncodeR(Opcode32::OP_FP, rd, (Funct3)rm, rs1, (RiscVReg)integerFmt, floatFmt, funct5));
 	}
 }
@@ -2311,39 +2087,24 @@ void RiscVEmitter::FMV(FMv to, FMv from, RiscVReg rd, RiscVReg rs1) {
 	case FMv::X: bits = 0; break;
 	}
 
-	_assert_msg_(BitsSupported() >= bits && FloatBitsSupported() >= bits, "FMV cannot be used for %d bits, only %d/%d supported", bits, BitsSupported(), FloatBitsSupported());
-	_assert_msg_((to == FMv::X && from != FMv::X) || (to != FMv::X && from == FMv::X), "%s can only transfer between FPR/GPR", __func__);
-	_assert_msg_(to == FMv::X ? IsGPR(rd) : IsFPR(rd), "%s rd of wrong type", __func__);
-	_assert_msg_(from == FMv::X ? IsGPR(rs1) : IsFPR(rs1), "%s rs1 of wrong type", __func__);
 
 	Funct5 funct5 = to == FMv::X ? Funct5::FMV_TOX : Funct5::FMV_FROMX;
 	Write32(EncodeR(Opcode32::OP_FP, rd, Funct3::FMV, rs1, F0, BitsToFunct2(bits, true), funct5));
 }
 
 void RiscVEmitter::FEQ(int bits, RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(IsGPR(rd), "%s rd must be GPR", __func__);
-	_assert_msg_(IsFPR(rs1), "%s rs1 must be FPR", __func__);
-	_assert_msg_(IsFPR(rs2), "%s rs2 must be FPR", __func__);
 	Write32(EncodeR(Opcode32::OP_FP, rd, Funct3::FEQ, rs1, rs2, BitsToFunct2(bits), Funct5::FCMP));
 }
 
 void RiscVEmitter::FLT(int bits, RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(IsGPR(rd), "%s rd must be GPR", __func__);
-	_assert_msg_(IsFPR(rs1), "%s rs1 must be FPR", __func__);
-	_assert_msg_(IsFPR(rs2), "%s rs2 must be FPR", __func__);
 	Write32(EncodeR(Opcode32::OP_FP, rd, Funct3::FLT, rs1, rs2, BitsToFunct2(bits), Funct5::FCMP));
 }
 
 void RiscVEmitter::FLE(int bits, RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(IsGPR(rd), "%s rd must be GPR", __func__);
-	_assert_msg_(IsFPR(rs1), "%s rs1 must be FPR", __func__);
-	_assert_msg_(IsFPR(rs2), "%s rs2 must be FPR", __func__);
 	Write32(EncodeR(Opcode32::OP_FP, rd, Funct3::FLE, rs1, rs2, BitsToFunct2(bits), Funct5::FCMP));
 }
 
 void RiscVEmitter::FCLASS(int bits, RiscVReg rd, RiscVReg rs1) {
-	_assert_msg_(IsGPR(rd), "%s rd must be GPR", __func__);
-	_assert_msg_(IsFPR(rs1), "%s rs1 must be FPR", __func__);
 	Write32(EncodeR(Opcode32::OP_FP, rd, Funct3::FCLASS, rs1, F0, BitsToFunct2(bits), Funct5::FMV_TOX));
 }
 
@@ -2428,12 +2189,8 @@ bool RiscVEmitter::CanFLI(int bits, uint32_t pattern) const {
 }
 
 void RiscVEmitter::FLI(int bits, RiscVReg rd, double v) {
-	_assert_msg_(SupportsFloatExtra(), "%s cannot be used without Zfa", __func__);
-	_assert_msg_(bits <= FloatBitsSupported(), "FLI cannot be used for %d bits, only %d/%d supported", bits, BitsSupported(), FloatBitsSupported());
-	_assert_msg_(IsFPR(rd), "%s rd of wrong type", __func__);
 
 	RiscVReg imm = EncodeFLImm(bits, v);
-	_assert_msg_(imm != INVALID_REG, "FLI with unsupported constant %f for %d bits", v, bits);
 	Write32(EncodeR(Opcode32::OP_FP, rd, Funct3::FMV, imm, F1, BitsToFunct2(bits, false), Funct5::FMV_FROMX));
 }
 
@@ -2444,20 +2201,14 @@ void RiscVEmitter::FLI(int bits, RiscVReg rd, uint32_t pattern) {
 }
 
 void RiscVEmitter::FMINM(int bits, RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(SupportsFloatExtra(), "%s cannot be used without Zfa", __func__);
 	Write32(EncodeFR(Opcode32::OP_FP, rd, Funct3::FMINM, rs1, rs2, BitsToFunct2(bits), Funct5::FMINMAX));
 }
 
 void RiscVEmitter::FMAXM(int bits, RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(SupportsFloatExtra(), "%s cannot be used without Zfa", __func__);
 	Write32(EncodeFR(Opcode32::OP_FP, rd, Funct3::FMAXM, rs1, rs2, BitsToFunct2(bits), Funct5::FMINMAX));
 }
 
 void RiscVEmitter::FROUND(int bits, RiscVReg rd, RiscVReg rs1, Round rm) {
-	_assert_msg_(SupportsFloatExtra(), "%s cannot be used without Zfa", __func__);
-	_assert_msg_(bits <= FloatBitsSupported(), "FROUND for %d float bits, only %d supported", bits, FloatBitsSupported());
-	_assert_msg_(IsFPR(rd), "%s rd of wrong type", __func__);
-	_assert_msg_(IsFPR(rs1), "%s rs1 of wrong type", __func__);
 
 	Funct2 toFmt = BitsToFunct2(bits, false);
 	Write32(EncodeR(Opcode32::OP_FP, rd, (Funct3)rm, rs1, F4, toFmt, Funct5::FCVT_SZ));
@@ -2472,7 +2223,6 @@ void RiscVEmitter::QuickFLI(int bits, RiscVReg rd, double v, RiscVReg scratchReg
 	} else if (bits <= 32) {
 		QuickFLI(32, rd, (float)v, scratchReg);
 	} else {
-		_assert_msg_(false, "Unsupported QuickFLI bits");
 	}
 }
 
@@ -2486,7 +2236,6 @@ void RiscVEmitter::QuickFLI(int bits, RiscVReg rd, uint32_t pattern, RiscVReg sc
 		LI(scratchReg, (int16_t)pattern);
 		FMV(FMv::H, FMv::X, rd, scratchReg);
 	} else {
-		_assert_msg_(false, "Unsupported QuickFLI bits");
 	}
 }
 
@@ -2499,199 +2248,109 @@ void RiscVEmitter::QuickFLI(int bits, RiscVReg rd, float v, RiscVReg scratchReg)
 		LI(scratchReg, v);
 		FMV(FMv::W, FMv::X, rd, scratchReg);
 	} else {
-		_assert_msg_(false, "Unsupported QuickFLI bits");
 	}
 }
 
 void RiscVEmitter::CSRRW(RiscVReg rd, Csr csr, RiscVReg rs1) {
-	_assert_msg_(SupportsZicsr(), "%s instruction not supported", __func__);
-	_assert_msg_((u32)csr <= 0x00000FFF, "%s with invalid CSR number", __func__);
 	Write32(EncodeGI(Opcode32::System, rd, Funct3::CSRRW, rs1, (Funct12)csr));
 }
 
 void RiscVEmitter::CSRRS(RiscVReg rd, Csr csr, RiscVReg rs1) {
-	_assert_msg_(SupportsZicsr(), "%s instruction not supported", __func__);
-	_assert_msg_((u32)csr <= 0x00000FFF, "%s with invalid CSR number", __func__);
 	Write32(EncodeGI(Opcode32::System, rd, Funct3::CSRRS, rs1, (Funct12)csr));
 }
 
 void RiscVEmitter::CSRRC(RiscVReg rd, Csr csr, RiscVReg rs1) {
-	_assert_msg_(SupportsZicsr(), "%s instruction not supported", __func__);
-	_assert_msg_((u32)csr <= 0x00000FFF, "%s with invalid CSR number", __func__);
 	Write32(EncodeGI(Opcode32::System, rd, Funct3::CSRRC, rs1, (Funct12)csr));
 }
 
 void RiscVEmitter::CSRRWI(RiscVReg rd, Csr csr, u8 uimm5) {
-	_assert_msg_(SupportsZicsr(), "%s instruction not supported", __func__);
-	_assert_msg_((u32)csr <= 0x00000FFF, "%s with invalid CSR number", __func__);
-	_assert_msg_((u32)uimm5 <= 0x1F, "%s can only specify lowest 5 bits", __func__);
 	Write32(EncodeGI(Opcode32::System, rd, Funct3::CSRRWI, (RiscVReg)uimm5, (Funct12)csr));
 }
 
 void RiscVEmitter::CSRRSI(RiscVReg rd, Csr csr, u8 uimm5) {
-	_assert_msg_(SupportsZicsr(), "%s instruction not supported", __func__);
-	_assert_msg_((u32)csr <= 0x00000FFF, "%s with invalid CSR number", __func__);
-	_assert_msg_((u32)uimm5 <= 0x1F, "%s can only set lowest 5 bits", __func__);
 	Write32(EncodeGI(Opcode32::System, rd, Funct3::CSRRSI, (RiscVReg)uimm5, (Funct12)csr));
 }
 
 void RiscVEmitter::CSRRCI(RiscVReg rd, Csr csr, u8 uimm5) {
-	_assert_msg_(SupportsZicsr(), "%s instruction not supported", __func__);
-	_assert_msg_((u32)csr <= 0x00000FFF, "%s with invalid CSR number", __func__);
-	_assert_msg_((u32)uimm5 <= 0x1F, "%s can only clear lowest 5 bits", __func__);
 	Write32(EncodeGI(Opcode32::System, rd, Funct3::CSRRCI, (RiscVReg)uimm5, (Funct12)csr));
 }
 
 void RiscVEmitter::VSETVLI(RiscVReg rd, RiscVReg rs1, VType vtype) {
-	_assert_msg_(SupportsVector(), "%s instruction not supported", __func__);
-	_assert_msg_((vtype.value & ~0xFF) == 0, "%s with invalid vtype", __func__);
-	_assert_msg_(IsGPR(rd), "%s rd (VL) must be GPR", __func__);
-	_assert_msg_(IsGPR(rs1), "%s rs1 (AVL) must be GPR", __func__);
 	Write32(EncodeI(Opcode32::OP_V, rd, Funct3::OPCFG, rs1, (s32)vtype.value));
 }
 
 void RiscVEmitter::VSETIVLI(RiscVReg rd, u8 uimm5, VType vtype) {
-	_assert_msg_(SupportsVector(), "%s instruction not supported", __func__);
-	_assert_msg_((vtype.value & ~0xFF) == 0, "%s with invalid vtype", __func__);
-	_assert_msg_(IsGPR(rd), "%s rd (VL) must be GPR", __func__);
-	_assert_msg_((u32)uimm5 <= 0x1F, "%s (AVL) can only set up to 31", __func__);
 	// vsetivli is distinguished from vsetvli by imm[11:10] == 0b11, so the vtype alone isn't enough.
 	s32 simm12 = 0xFFFFFC00 | vtype.value;
 	Write32(EncodeI(Opcode32::OP_V, rd, Funct3::OPCFG, (RiscVReg)uimm5, simm12));
 }
 
 void RiscVEmitter::VSETVL(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(SupportsVector(), "%s instruction not supported", __func__);
-	_assert_msg_(IsGPR(rd), "%s rd (VL) must be GPR", __func__);
-	_assert_msg_(IsGPR(rs1), "%s rs1 (AVL) must be GPR", __func__);
-	_assert_msg_(IsGPR(rs2), "%s rs2 (vtype) must be GPR", __func__);
 	Write32(EncodeI(Opcode32::OP_V, rd, Funct3::OPCFG, rs1, rs2));
 }
 
 void RiscVEmitter::VLM_V(RiscVReg vd, RiscVReg rs1) {
-	_assert_msg_(SupportsVector(), "%s instruction not supported", __func__);
-	_assert_msg_(IsVPR(vd), "%s vd must be VPR", __func__);
 	s32 simm12 = VecLSToSimm12(VLSUMop::MASK, VUseMask::NONE, VMop::UNIT, 8, 1);
 	Write32(EncodeI(Opcode32::LOAD_FP, vd, Funct3::VLS_8, rs1, simm12));
 }
 
 void RiscVEmitter::VLSEGE_V(int fields, int dataBits, RiscVReg vd, RiscVReg rs1, VUseMask vm) {
-	_assert_msg_(SupportsVector(), "%s instruction not supported", __func__);
-	_assert_msg_(IsVPR(vd), "%s vd must be VPR", __func__);
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "%s vd cannot overlap mask", __func__);
-	_assert_msg_(IsGPR(rs1), "%s rs1 must be GPR", __func__);
 	// Of course, if LMUL > 1, it could still be wrong, but this is a good basic check.
-	_assert_msg_((int)DecodeReg(vd) + fields <= 32, "%s cannot access beyond V31", __func__);
 	s32 simm12 = VecLSToSimm12(VLSUMop::ELEMS, vm, VMop::UNIT, dataBits, fields);
 	Write32(EncodeI(Opcode32::LOAD_FP, vd, VecBitsToFunct3(dataBits), rs1, simm12));
 }
 
 void RiscVEmitter::VLSSEGE_V(int fields, int dataBits, RiscVReg vd, RiscVReg rs1, RiscVReg rs2, VUseMask vm) {
-	_assert_msg_(SupportsVector(), "%s instruction not supported", __func__);
-	_assert_msg_(IsVPR(vd), "%s vd must be VPR", __func__);
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "%s vd cannot overlap mask", __func__);
-	_assert_msg_(IsGPR(rs1), "%s rs1 (base) must be GPR", __func__);
-	_assert_msg_(IsGPR(rs2), "%s rs2 (stride) must be GPR", __func__);
-	_assert_msg_((int)DecodeReg(vd) + fields <= 32, "%s cannot access beyond V31", __func__);
 	s32 simm12 = VecLSToSimm12(rs2, vm, VMop::STRIDE, dataBits, fields);
 	Write32(EncodeI(Opcode32::LOAD_FP, vd, VecBitsToFunct3(dataBits), rs1, simm12));
 }
 
 void RiscVEmitter::VLUXSEGEI_V(int fields, int indexBits, RiscVReg vd, RiscVReg rs1, RiscVReg vs2, VUseMask vm) {
-	_assert_msg_(SupportsVector(), "%s instruction not supported", __func__);
-	_assert_msg_(IsVPR(vd), "%s vd must be VPR", __func__);
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "%s vd cannot overlap mask", __func__);
-	_assert_msg_(IsGPR(rs1), "%s rs1 (base) must be GPR", __func__);
-	_assert_msg_(IsVPR(vs2), "%s vs2 (stride) must be VPR", __func__);
-	_assert_msg_((int)DecodeReg(vd) + fields <= 32, "%s cannot access beyond V31", __func__);
 	s32 simm12 = VecLSToSimm12(vs2, vm, VMop::INDEXU, indexBits, fields);
 	Write32(EncodeI(Opcode32::LOAD_FP, vd, VecBitsToFunct3(indexBits), rs1, simm12));
 }
 
 void RiscVEmitter::VLOXSEGEI_V(int fields, int indexBits, RiscVReg vd, RiscVReg rs1, RiscVReg vs2, VUseMask vm) {
-	_assert_msg_(SupportsVector(), "%s instruction not supported", __func__);
-	_assert_msg_(IsVPR(vd), "%s vd must be VPR", __func__);
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "%s vd cannot overlap mask", __func__);
-	_assert_msg_(IsGPR(rs1), "%s rs1 (base) must be GPR", __func__);
-	_assert_msg_(IsVPR(vs2), "%s vs2 (stride) must be VPR", __func__);
-	_assert_msg_((int)DecodeReg(vd) + fields <= 32, "%s cannot access beyond V31", __func__);
 	s32 simm12 = VecLSToSimm12(vs2, vm, VMop::INDEXO, indexBits, fields);
 	Write32(EncodeI(Opcode32::LOAD_FP, vd, VecBitsToFunct3(indexBits), rs1, simm12));
 }
 
 void RiscVEmitter::VLSEGEFF_V(int fields, int dataBits, RiscVReg vd, RiscVReg rs1, VUseMask vm) {
-	_assert_msg_(SupportsVector(), "%s instruction not supported", __func__);
-	_assert_msg_(IsVPR(vd), "%s vd must be VPR", __func__);
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "%s vd cannot overlap mask", __func__);
-	_assert_msg_(IsGPR(rs1), "%s rs1 must be GPR", __func__);
 	s32 simm12 = VecLSToSimm12(VLSUMop::ELEMS_LOAD_FF, vm, VMop::UNIT, dataBits, fields);
 	Write32(EncodeI(Opcode32::LOAD_FP, vd, VecBitsToFunct3(dataBits), rs1, simm12));
 }
 
 void RiscVEmitter::VLR_V(int regs, int hintBits, RiscVReg vd, RiscVReg rs1) {
-	_assert_msg_(SupportsVector(), "%s instruction not supported", __func__);
-	_assert_msg_(IsVPR(vd), "%s vd must be VPR", __func__);
-	_assert_msg_(IsGPR(rs1), "%s rs1 must be GPR", __func__);
-	_assert_msg_(regs == 1 || regs == 2 || regs == 4 || regs == 8, "%s can only access count=1/2/4/8 at a time, not %d", __func__, regs);
-	_assert_msg_(regs == 1 || ((int)DecodeReg(vd) & (regs - 1)) == 0, "%s base reg must align to reg count", __func__);
-	_assert_msg_((int)DecodeReg(vd) + regs <= 32, "%s cannot access beyond V31", __func__);
 	s32 simm12 = VecLSToSimm12(VLSUMop::REG, VUseMask::NONE, VMop::UNIT, hintBits, regs);
 	Write32(EncodeI(Opcode32::LOAD_FP, vd, VecBitsToFunct3(hintBits), rs1, simm12));
 }
 
 void RiscVEmitter::VSM_V(RiscVReg vs3, RiscVReg rs1) {
-	_assert_msg_(SupportsVector(), "%s instruction not supported", __func__);
-	_assert_msg_(IsVPR(vs3), "%s vs3 must be VPR", __func__);
 	s32 simm12 = VecLSToSimm12(VLSUMop::MASK, VUseMask::NONE, VMop::UNIT, 8, 1);
 	Write32(EncodeI(Opcode32::STORE_FP, vs3, Funct3::VLS_8, rs1, simm12));
 }
 
 void RiscVEmitter::VSSEGE_V(int fields, int dataBits, RiscVReg vs3, RiscVReg rs1, VUseMask vm) {
-	_assert_msg_(SupportsVector(), "%s instruction not supported", __func__);
-	_assert_msg_(IsVPR(vs3), "%s vs3 must be VPR", __func__);
-	_assert_msg_(IsGPR(rs1), "%s rs1 must be GPR", __func__);
-	_assert_msg_((int)DecodeReg(vs3) + fields <= 32, "%s cannot access beyond V31", __func__);
 	s32 simm12 = VecLSToSimm12(VLSUMop::ELEMS, vm, VMop::UNIT, dataBits, fields);
 	Write32(EncodeI(Opcode32::STORE_FP, vs3, VecBitsToFunct3(dataBits), rs1, simm12));
 }
 
 void RiscVEmitter::VSSSEGE_V(int fields, int dataBits, RiscVReg vs3, RiscVReg rs1, RiscVReg rs2, VUseMask vm) {
-	_assert_msg_(SupportsVector(), "%s instruction not supported", __func__);
-	_assert_msg_(IsVPR(vs3), "%s vs3 must be VPR", __func__);
-	_assert_msg_(IsGPR(rs1), "%s rs1 (base) must be GPR", __func__);
-	_assert_msg_(IsGPR(rs2), "%s rs2 (stride) must be GPR", __func__);
-	_assert_msg_((int)DecodeReg(vs3) + fields <= 32, "%s cannot access beyond V31", __func__);
 	s32 simm12 = VecLSToSimm12(rs2, vm, VMop::STRIDE, dataBits, fields);
 	Write32(EncodeI(Opcode32::STORE_FP, vs3, VecBitsToFunct3(dataBits), rs1, simm12));
 }
 
 void RiscVEmitter::VSUXSEGEI_V(int fields, int indexBits, RiscVReg vs3, RiscVReg rs1, RiscVReg vs2, VUseMask vm) {
-	_assert_msg_(SupportsVector(), "%s instruction not supported", __func__);
-	_assert_msg_(IsVPR(vs3), "%s vs3 must be VPR", __func__);
-	_assert_msg_(IsGPR(rs1), "%s rs1 (base) must be GPR", __func__);
-	_assert_msg_(IsVPR(vs2), "%s vs2 (stride) must be VPR", __func__);
-	_assert_msg_((int)DecodeReg(vs3) + fields <= 32, "%s cannot access beyond V31", __func__);
 	s32 simm12 = VecLSToSimm12(vs2, vm, VMop::INDEXU, indexBits, fields);
 	Write32(EncodeI(Opcode32::STORE_FP, vs3, VecBitsToFunct3(indexBits), rs1, simm12));
 }
 
 void RiscVEmitter::VSOXSEGEI_V(int fields, int indexBits, RiscVReg vs3, RiscVReg rs1, RiscVReg vs2, VUseMask vm) {
-	_assert_msg_(SupportsVector(), "%s instruction not supported", __func__);
-	_assert_msg_(IsVPR(vs3), "%s vs3 must be VPR", __func__);
-	_assert_msg_(IsGPR(rs1), "%s rs1 (base) must be GPR", __func__);
-	_assert_msg_(IsVPR(vs2), "%s vs2 (stride) must be VPR", __func__);
-	_assert_msg_((int)DecodeReg(vs3) + fields <= 32, "%s cannot access beyond V31", __func__);
 	s32 simm12 = VecLSToSimm12(vs2, vm, VMop::INDEXO, indexBits, fields);
 	Write32(EncodeI(Opcode32::STORE_FP, vs3, VecBitsToFunct3(indexBits), rs1, simm12));
 }
 
 void RiscVEmitter::VSR_V(int regs, RiscVReg vs3, RiscVReg rs1) {
-	_assert_msg_(SupportsVector(), "%s instruction not supported", __func__);
-	_assert_msg_(IsVPR(vs3), "%s vs3 must be VPR", __func__);
-	_assert_msg_(IsGPR(rs1), "%s rs1 must be GPR", __func__);
-	_assert_msg_(regs == 1 || regs == 2 || regs == 4 || regs == 8, "%s can only access count=1/2/4/8 at a time, not %d", __func__, regs);
-	_assert_msg_(regs == 1 || ((int)DecodeReg(vs3) & (regs - 1)) == 0, "%s base reg must align to reg count", __func__);
-	_assert_msg_((int)DecodeReg(vs3) + regs <= 32, "%s cannot access beyond V31", __func__);
 	s32 simm12 = VecLSToSimm12(VLSUMop::REG, VUseMask::NONE, VMop::UNIT, 8, regs);
 	Write32(EncodeI(Opcode32::STORE_FP, vs3, VecBitsToFunct3(8), rs1, simm12));
 }
@@ -2802,32 +2461,26 @@ void RiscVEmitter::VSEXT_V(int frac, RiscVReg vd, RiscVReg vs2, VUseMask vm) {
 }
 
 void RiscVEmitter::VADC_VVM(RiscVReg vd, RiscVReg vs2, RiscVReg vs1, RiscVReg vmask) {
-	_assert_msg_(vmask == V0, "vmask must be V0");
 	Write32(EncodeIVV(vd, vs1, vs2, VUseMask::V0_T, Funct6::VADC));
 }
 
 void RiscVEmitter::VADC_VXM(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, RiscVReg vmask) {
-	_assert_msg_(vmask == V0, "vmask must be V0");
 	Write32(EncodeIVX(vd, rs1, vs2, VUseMask::V0_T, Funct6::VADC));
 }
 
 void RiscVEmitter::VADC_VIM(RiscVReg vd, RiscVReg vs2, s8 simm5, RiscVReg vmask) {
-	_assert_msg_(vmask == V0, "vmask must be V0");
 	Write32(EncodeIVI(vd, simm5, vs2, VUseMask::V0_T, Funct6::VADC));
 }
 
 void RiscVEmitter::VMADC_VVM(RiscVReg vd, RiscVReg vs2, RiscVReg vs1, RiscVReg vmask) {
-	_assert_msg_(vmask == V0, "vmask must be V0");
 	Write32(EncodeIVV(vd, vs1, vs2, VUseMask::V0_T, Funct6::VMADC));
 }
 
 void RiscVEmitter::VMADC_VXM(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, RiscVReg vmask) {
-	_assert_msg_(vmask == V0, "vmask must be V0");
 	Write32(EncodeIVX(vd, rs1, vs2, VUseMask::V0_T, Funct6::VMADC));
 }
 
 void RiscVEmitter::VMADC_VIM(RiscVReg vd, RiscVReg vs2, s8 simm5, RiscVReg vmask) {
-	_assert_msg_(vmask == V0, "vmask must be V0");
 	Write32(EncodeIVI(vd, simm5, vs2, VUseMask::V0_T, Funct6::VMADC));
 }
 
@@ -2844,22 +2497,18 @@ void RiscVEmitter::VMADC_VI(RiscVReg vd, RiscVReg vs2, s8 simm5) {
 }
 
 void RiscVEmitter::VSBC_VVM(RiscVReg vd, RiscVReg vs2, RiscVReg vs1, RiscVReg vmask) {
-	_assert_msg_(vmask == V0, "vmask must be V0");
 	Write32(EncodeIVV(vd, vs1, vs2, VUseMask::V0_T, Funct6::VSBC));
 }
 
 void RiscVEmitter::VSBC_VXM(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, RiscVReg vmask) {
-	_assert_msg_(vmask == V0, "vmask must be V0");
 	Write32(EncodeIVX(vd, rs1, vs2, VUseMask::V0_T, Funct6::VSBC));
 }
 
 void RiscVEmitter::VMSBC_VVM(RiscVReg vd, RiscVReg vs2, RiscVReg vs1, RiscVReg vmask) {
-	_assert_msg_(vmask == V0, "vmask must be V0");
 	Write32(EncodeIVV(vd, vs1, vs2, VUseMask::V0_T, Funct6::VMSBC));
 }
 
 void RiscVEmitter::VMSBC_VXM(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, RiscVReg vmask) {
-	_assert_msg_(vmask == V0, "vmask must be V0");
 	Write32(EncodeIVX(vd, rs1, vs2, VUseMask::V0_T, Funct6::VMSBC));
 }
 
@@ -2916,7 +2565,6 @@ void RiscVEmitter::VSLL_VX(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, VUseMask vm)
 }
 
 void RiscVEmitter::VSLL_VI(RiscVReg vd, RiscVReg vs2, u8 uimm5, VUseMask vm) {
-	_assert_msg_((uimm5 & 0x1F) == uimm5, "%s shift must be <= 0x1F", __func__);
 	Write32(EncodeIVI(vd, SignReduce32(uimm5, 5), vs2, vm, Funct6::VSLL));
 }
 
@@ -2929,7 +2577,6 @@ void RiscVEmitter::VSRL_VX(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, VUseMask vm)
 }
 
 void RiscVEmitter::VSRL_VI(RiscVReg vd, RiscVReg vs2, u8 uimm5, VUseMask vm) {
-	_assert_msg_((uimm5 & 0x1F) == uimm5, "%s shift must be <= 0x1F", __func__);
 	Write32(EncodeIVI(vd, SignReduce32(uimm5, 5), vs2, vm, Funct6::VSRL));
 }
 
@@ -2942,7 +2589,6 @@ void RiscVEmitter::VSRA_VX(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, VUseMask vm)
 }
 
 void RiscVEmitter::VSRA_VI(RiscVReg vd, RiscVReg vs2, u8 uimm5, VUseMask vm) {
-	_assert_msg_((uimm5 & 0x1F) == uimm5, "%s shift must be <= 0x1F", __func__);
 	Write32(EncodeIVI(vd, SignReduce32(uimm5, 5), vs2, vm, Funct6::VSRA));
 }
 
@@ -2955,7 +2601,6 @@ void RiscVEmitter::VNSRL_WX(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, VUseMask vm
 }
 
 void RiscVEmitter::VNSRL_WI(RiscVReg vd, RiscVReg vs2, u8 uimm5, VUseMask vm) {
-	_assert_msg_((uimm5 & 0x1F) == uimm5, "%s shift must be <= 0x1F", __func__);
 	Write32(EncodeIVI(vd, SignReduce32(uimm5, 5), vs2, vm, Funct6::VNSRL));
 }
 
@@ -2968,7 +2613,6 @@ void RiscVEmitter::VNSRA_WX(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, VUseMask vm
 }
 
 void RiscVEmitter::VNSRA_WI(RiscVReg vd, RiscVReg vs2, u8 uimm5, VUseMask vm) {
-	_assert_msg_((uimm5 & 0x1F) == uimm5, "%s shift must be <= 0x1F", __func__);
 	Write32(EncodeIVI(vd, SignReduce32(uimm5, 5), vs2, vm, Funct6::VNSRA));
 }
 
@@ -3233,17 +2877,14 @@ void RiscVEmitter::VWMACCUS_VX(RiscVReg vd, RiscVReg rs1, RiscVReg vs2, VUseMask
 }
 
 void RiscVEmitter::VMERGE_VVM(RiscVReg vd, RiscVReg vs2, RiscVReg vs1, RiscVReg vmask) {
-	_assert_msg_(vmask == V0, "vmask must be V0");
 	Write32(EncodeIVV(vd, vs1, vs2, VUseMask::V0_T, Funct6::VMV));
 }
 
 void RiscVEmitter::VMERGE_VXM(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, RiscVReg vmask) {
-	_assert_msg_(vmask == V0, "vmask must be V0");
 	Write32(EncodeIVX(vd, rs1, vs2, VUseMask::V0_T, Funct6::VMV));
 }
 
 void RiscVEmitter::VMERGE_VIM(RiscVReg vd, RiscVReg vs2, s8 simm5, RiscVReg vmask) {
-	_assert_msg_(vmask == V0, "vmask must be V0");
 	Write32(EncodeIVI(vd, simm5, vs2, VUseMask::V0_T, Funct6::VMV));
 }
 
@@ -3660,7 +3301,6 @@ void RiscVEmitter::VFCLASS_V(RiscVReg vd, RiscVReg vs2, VUseMask vm) {
 }
 
 void RiscVEmitter::VFMERGE_VFM(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, RiscVReg vmask) {
-	_assert_msg_(vmask == V0, "vmask must be V0");
 	Write32(EncodeFVF(vd, rs1, vs2, VUseMask::V0_T, Funct6::VMV));
 }
 
@@ -3849,248 +3489,169 @@ void RiscVEmitter::VMXNOR_MM(RiscVReg vd, RiscVReg vs2, RiscVReg vs1) {
 }
 
 void RiscVEmitter::VCPOP_M(RiscVReg rd, RiscVReg vs2, VUseMask vm) {
-	_assert_msg_(IsGPR(rd), "%s instruction rd must be GPR", __func__);
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
 	Write32(EncodeV(rd, Funct3::OPMVV, (RiscVReg)Funct5::VCPOP, vs2, vm, Funct6::VRWUNARY0));
 }
 
 void RiscVEmitter::VFIRST_M(RiscVReg rd, RiscVReg vs2, VUseMask vm) {
-	_assert_msg_(IsGPR(rd), "%s instruction rd must be GPR", __func__);
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
 	Write32(EncodeV(rd, Funct3::OPMVV, (RiscVReg)Funct5::VFIRST, vs2, vm, Funct6::VRWUNARY0));
 }
 
 void RiscVEmitter::VMSBF_M(RiscVReg vd, RiscVReg vs2, VUseMask vm) {
-	_assert_msg_(IsVPR(vd), "%s instruction vd must be VPR", __func__);
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "%s instruction vd overlap with mask", __func__);
-	_assert_msg_(vd != vs2, "%s instruction vd overlap vs2", __func__);
 	Write32(EncodeV(vd, Funct3::OPMVV, (RiscVReg)Funct5::VMSBF, vs2, vm, Funct6::VMUNARY0));
 }
 
 void RiscVEmitter::VMSIF_M(RiscVReg vd, RiscVReg vs2, VUseMask vm) {
-	_assert_msg_(IsVPR(vd), "%s instruction vd must be VPR", __func__);
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "%s instruction vd overlap with mask", __func__);
-	_assert_msg_(vd != vs2, "%s instruction vd overlap vs2", __func__);
 	Write32(EncodeV(vd, Funct3::OPMVV, (RiscVReg)Funct5::VMSIF, vs2, vm, Funct6::VMUNARY0));
 }
 
 void RiscVEmitter::VMSOF_M(RiscVReg vd, RiscVReg vs2, VUseMask vm) {
-	_assert_msg_(IsVPR(vd), "%s instruction vd must be VPR", __func__);
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "%s instruction vd overlap with mask", __func__);
-	_assert_msg_(vd != vs2, "%s instruction vd overlap vs2", __func__);
 	Write32(EncodeV(vd, Funct3::OPMVV, (RiscVReg)Funct5::VMSOF, vs2, vm, Funct6::VMUNARY0));
 }
 
 void RiscVEmitter::VIOTA_M(RiscVReg vd, RiscVReg vs2, VUseMask vm) {
-	_assert_msg_(IsVPR(vd), "%s instruction vd must be VPR", __func__);
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "%s instruction vd overlap with mask", __func__);
-	_assert_msg_(vd != vs2, "%s instruction vd overlap vs2", __func__);
 	Write32(EncodeV(vd, Funct3::OPMVV, (RiscVReg)Funct5::VIOTA, vs2, vm, Funct6::VMUNARY0));
 }
 
 void RiscVEmitter::VID_M(RiscVReg vd, VUseMask vm) {
-	_assert_msg_(IsVPR(vd), "%s instruction vd must be VPR", __func__);
 	// The spec doesn't say this, but it also says it's essentially viota.m with vs2=-1, so let's assume.
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "%s instruction vd overlap with mask", __func__);
 	Write32(EncodeV(vd, Funct3::OPMVV, (RiscVReg)Funct5::VID, V0, vm, Funct6::VMUNARY0));
 }
 
 void RiscVEmitter::VMV_X_S(RiscVReg rd, RiscVReg vs2) {
-	_assert_msg_(IsGPR(rd), "%s instruction rd must be GPR", __func__);
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
 	Write32(EncodeV(rd, Funct3::OPMVV, (RiscVReg)Funct5::VMV_S, vs2, VUseMask::NONE, Funct6::VRWUNARY0));
 }
 
 void RiscVEmitter::VMV_S_X(RiscVReg vd, RiscVReg rs1) {
-	_assert_msg_(IsVPR(vd), "%s instruction vd must be VPR", __func__);
-	_assert_msg_(IsGPR(rs1), "%s instruction rs1 must be GPR", __func__);
 	Write32(EncodeV(vd, Funct3::OPMVV, rs1, V0, VUseMask::NONE, Funct6::VRWUNARY0));
 }
 
 void RiscVEmitter::VFMV_F_S(RiscVReg rd, RiscVReg vs2) {
-	_assert_msg_(FloatBitsSupported() >= 32, "FVV instruction requires vector float support");
-	_assert_msg_(IsFPR(rd), "%s instruction rd must be FPR", __func__);
 	Write32(EncodeV(rd, Funct3::OPFVV, (RiscVReg)Funct5::VMV_S, vs2, VUseMask::NONE, Funct6::VRWUNARY0));
 }
 
 void RiscVEmitter::VFMV_S_F(RiscVReg vd, RiscVReg rs1) {
-	_assert_msg_(FloatBitsSupported() >= 32, "FVV instruction requires vector float support");
-	_assert_msg_(IsVPR(vd), "%s instruction vd must be VPR", __func__);
-	_assert_msg_(IsFPR(rs1), "%s instruction rs1 must be FPR", __func__);
 	Write32(EncodeV(vd, Funct3::OPFVV, rs1, V0, VUseMask::NONE, Funct6::VRWUNARY0));
 }
 
 void RiscVEmitter::VSLIDEUP_VX(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, VUseMask vm) {
-	_assert_msg_(vd != vs2, "%s instruction vd cannot overlap vs2", __func__);
 	Write32(EncodeIVX(vd, rs1, vs2, vm, Funct6::VSLIDEUP));
 }
 
 void RiscVEmitter::VSLIDEUP_VI(RiscVReg vd, RiscVReg vs2, u8 uimm5, VUseMask vm) {
-	_assert_msg_(vd != vs2, "%s instruction vd cannot overlap vs2", __func__);
-	_assert_msg_((uimm5 & 0x1F) == uimm5, "%s slide amount must be <= 0x1F", __func__);
 	Write32(EncodeIVI(vd, SignReduce32(uimm5, 5), vs2, vm, Funct6::VSLIDEUP));
 }
 
 void RiscVEmitter::VSLIDEDOWN_VX(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, VUseMask vm) {
-	_assert_msg_(vd != vs2, "%s instruction vd cannot overlap vs2", __func__);
 	Write32(EncodeIVX(vd, rs1, vs2, vm, Funct6::VSLIDEDOWN));
 }
 
 void RiscVEmitter::VSLIDEDOWN_VI(RiscVReg vd, RiscVReg vs2, u8 uimm5, VUseMask vm) {
-	_assert_msg_(vd != vs2, "%s instruction vd cannot overlap vs2", __func__);
-	_assert_msg_((uimm5 & 0x1F) == uimm5, "%s slide amount must be <= 0x1F", __func__);
 	Write32(EncodeIVI(vd, SignReduce32(uimm5, 5), vs2, vm, Funct6::VSLIDEDOWN));
 }
 
 void RiscVEmitter::VSLIDE1UP_VX(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, VUseMask vm) {
-	_assert_msg_(vd != vs2, "%s instruction vd cannot overlap vs2", __func__);
 	Write32(EncodeMVX(vd, rs1, vs2, vm, Funct6::VSLIDEUP));
 }
 
 void RiscVEmitter::VFSLIDE1UP_VF(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, VUseMask vm) {
-	_assert_msg_(vd != vs2, "%s instruction vd cannot overlap vs2", __func__);
 	Write32(EncodeFVF(vd, rs1, vs2, vm, Funct6::VSLIDEUP));
 }
 
 void RiscVEmitter::VSLIDE1DOWN_VX(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, VUseMask vm) {
-	_assert_msg_(vd != vs2, "%s instruction vd cannot overlap vs2", __func__);
 	Write32(EncodeMVX(vd, rs1, vs2, vm, Funct6::VSLIDEDOWN));
 }
 
 void RiscVEmitter::VFSLIDE1DOWN_VF(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, VUseMask vm) {
-	_assert_msg_(vd != vs2, "%s instruction vd cannot overlap vs2", __func__);
 	Write32(EncodeFVF(vd, rs1, vs2, vm, Funct6::VSLIDEDOWN));
 }
 
 void RiscVEmitter::VRGATHER_VV(RiscVReg vd, RiscVReg vs2, RiscVReg vs1, VUseMask vm) {
-	_assert_msg_(vd != vs1, "%s instruction vd cannot overlap vs1", __func__);
-	_assert_msg_(vd != vs2, "%s instruction vd cannot overlap vs2", __func__);
 	Write32(EncodeIVV(vd, vs1, vs2, vm, Funct6::VRGATHER));
 }
 
 void RiscVEmitter::VRGATHEREI16_VV(RiscVReg vd, RiscVReg vs2, RiscVReg vs1, VUseMask vm) {
-	_assert_msg_(vd != vs1, "%s instruction vd cannot overlap vs1", __func__);
-	_assert_msg_(vd != vs2, "%s instruction vd cannot overlap vs2", __func__);
 	Write32(EncodeIVV(vd, vs1, vs2, vm, Funct6::VRGATHEREI16));
 }
 
 void RiscVEmitter::VRGATHER_VX(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, VUseMask vm) {
-	_assert_msg_(vd != vs2, "%s instruction vd cannot overlap vs2", __func__);
 	Write32(EncodeIVX(vd, rs1, vs2, vm, Funct6::VRGATHER));
 }
 
 void RiscVEmitter::VRGATHER_VI(RiscVReg vd, RiscVReg vs2, u8 uimm5, VUseMask vm) {
-	_assert_msg_(vd != vs2, "%s instruction vd cannot overlap vs2", __func__);
-	_assert_msg_((uimm5 & 0x1F) == uimm5, "%s index must be <= 0x1F", __func__);
 	Write32(EncodeIVI(vd, SignReduce32(uimm5, 5), vs2, vm, Funct6::VRGATHER));
 }
 
 void RiscVEmitter::VCOMPRESS_VM(RiscVReg vd, RiscVReg vs2, RiscVReg vs1) {
-	_assert_msg_(vd != vs1, "%s instruction vd cannot overlap vs1", __func__);
-	_assert_msg_(vd != vs2, "%s instruction vd cannot overlap vs2", __func__);
 	Write32(EncodeMVV(vd, vs1, vs2, VUseMask::NONE, Funct6::VCOMPRESS));
 }
 
 void RiscVEmitter::VMVR_V(int regs, RiscVReg vd, RiscVReg vs2) {
-	_assert_msg_(regs == 1 || regs == 2 || regs == 4 || regs == 8, "%s can only access count=1/2/4/8 at a time, not %d", __func__, regs);
-	_assert_msg_(regs == 1 || ((int)DecodeReg(vd) & (regs - 1)) == 0, "%s base reg must align to reg count", __func__);
-	_assert_msg_((int)DecodeReg(vd) + regs <= 32, "%s cannot access beyond V31", __func__);
 	Write32(EncodeIVI(vd, regs - 1, vs2, VUseMask::NONE, Funct6::VSMUL_VMVR));
 }
 
 void RiscVEmitter::VANDN_VV(RiscVReg vd, RiscVReg vs2, RiscVReg vs1, VUseMask vm) {
-	_assert_msg_(SupportsVectorBitmanip('b') || SupportsVectorBitmanip('k'), "%s instruction requires Zvbb or Zvkb", __func__);
 	Write32(EncodeIVV(vd, vs1, vs2, vm, Funct6::VANDN));
 }
 
 void RiscVEmitter::VANDN_VX(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, VUseMask vm) {
-	_assert_msg_(SupportsVectorBitmanip('b') || SupportsVectorBitmanip('k'), "%s instruction requires Zvbb or Zvkb", __func__);
 	Write32(EncodeIVX(vd, rs1, vs2, vm, Funct6::VANDN));
 }
 
 void RiscVEmitter::VBREV_V(RiscVReg vd, RiscVReg vs2, VUseMask vm) {
-	_assert_msg_(SupportsVectorBitmanip('b'), "%s instruction requires Zvbb", __func__);
-	_assert_msg_(IsVPR(vd), "%s instruction vd must be VPR", __func__);
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "%s instruction vd overlap with mask", __func__);
 	Write32(EncodeV(vd, Funct3::OPMVV, (RiscVReg)Funct5::VBREV, vs2, vm, Funct6::VFXUNARY0));
 }
 
 void RiscVEmitter::VBREV8_V(RiscVReg vd, RiscVReg vs2, VUseMask vm) {
-	_assert_msg_(SupportsVectorBitmanip('b') || SupportsVectorBitmanip('k'), "%s instruction requires Zvbb or Zvkb", __func__);
-	_assert_msg_(IsVPR(vd), "%s instruction vd must be VPR", __func__);
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "%s instruction vd overlap with mask", __func__);
 	Write32(EncodeV(vd, Funct3::OPMVV, (RiscVReg)Funct5::VBREV8, vs2, vm, Funct6::VFXUNARY0));
 }
 
 void RiscVEmitter::VREV8_V(RiscVReg vd, RiscVReg vs2, VUseMask vm) {
-	_assert_msg_(SupportsVectorBitmanip('b') || SupportsVectorBitmanip('k'), "%s instruction requires Zvbb or Zvkb", __func__);
-	_assert_msg_(IsVPR(vd), "%s instruction vd must be VPR", __func__);
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "%s instruction vd overlap with mask", __func__);
 	Write32(EncodeV(vd, Funct3::OPMVV, (RiscVReg)Funct5::VREV8, vs2, vm, Funct6::VFXUNARY0));
 }
 
 void RiscVEmitter::VCLZ_V(RiscVReg vd, RiscVReg vs2, VUseMask vm) {
-	_assert_msg_(SupportsVectorBitmanip('b'), "%s instruction requires Zvbb", __func__);
-	_assert_msg_(IsVPR(vd), "%s instruction vd must be VPR", __func__);
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "%s instruction vd overlap with mask", __func__);
 	Write32(EncodeV(vd, Funct3::OPMVV, (RiscVReg)Funct5::VCLZ, vs2, vm, Funct6::VFXUNARY0));
 }
 
 void RiscVEmitter::VCTZ_V(RiscVReg vd, RiscVReg vs2, VUseMask vm) {
-	_assert_msg_(SupportsVectorBitmanip('b'), "%s instruction requires Zvbb", __func__);
-	_assert_msg_(IsVPR(vd), "%s instruction vd must be VPR", __func__);
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "%s instruction vd overlap with mask", __func__);
 	Write32(EncodeV(vd, Funct3::OPMVV, (RiscVReg)Funct5::VCTZ, vs2, vm, Funct6::VFXUNARY0));
 }
 
 void RiscVEmitter::VCPOP_V(RiscVReg vd, RiscVReg vs2, VUseMask vm) {
-	_assert_msg_(SupportsVectorBitmanip('b'), "%s instruction requires Zvbb", __func__);
-	_assert_msg_(IsVPR(vd), "%s instruction vd must be VPR", __func__);
-	_assert_msg_(vm != VUseMask::V0_T || vd != V0, "%s instruction vd overlap with mask", __func__);
 	Write32(EncodeV(vd, Funct3::OPMVV, (RiscVReg)Funct5::VCPOP_V, vs2, vm, Funct6::VFXUNARY0));
 }
 
 void RiscVEmitter::VROL_VV(RiscVReg vd, RiscVReg vs2, RiscVReg vs1, VUseMask vm) {
-	_assert_msg_(SupportsVectorBitmanip('b') || SupportsVectorBitmanip('k'), "%s instruction requires Zvbb or Zvkb", __func__);
 	Write32(EncodeIVV(vd, vs1, vs2, vm, Funct6::VROL));
 }
 
 void RiscVEmitter::VROL_VX(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, VUseMask vm) {
-	_assert_msg_(SupportsVectorBitmanip('b') || SupportsVectorBitmanip('k'), "%s instruction requires Zvbb or Zvkb", __func__);
 	Write32(EncodeIVX(vd, rs1, vs2, vm, Funct6::VROL));
 }
 
 void RiscVEmitter::VROR_VV(RiscVReg vd, RiscVReg vs2, RiscVReg vs1, VUseMask vm) {
-	_assert_msg_(SupportsVectorBitmanip('b') || SupportsVectorBitmanip('k'), "%s instruction requires Zvbb or Zvkb", __func__);
 	Write32(EncodeIVV(vd, vs1, vs2, vm, Funct6::VROR));
 }
 
 void RiscVEmitter::VROR_VX(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, VUseMask vm) {
-	_assert_msg_(SupportsVectorBitmanip('b') || SupportsVectorBitmanip('k'), "%s instruction requires Zvbb or Zvkb", __func__);
 	Write32(EncodeIVX(vd, rs1, vs2, vm, Funct6::VROR));
 }
 
 void RiscVEmitter::VROR_VI(RiscVReg vd, RiscVReg vs2, u8 uimm6, VUseMask vm) {
-	_assert_msg_(SupportsVectorBitmanip('b') || SupportsVectorBitmanip('k'), "%s instruction requires Zvbb or Zvkb", __func__);
-	_assert_msg_(uimm6 < 64, "%s immediate must be 0-63", __func__);
 	// From an encoding perspective, easier to think of this as vror and vror32.
 	Funct6 variant = uimm6 >= 32 ? Funct6::VROL : Funct6::VROR;
 	Write32(EncodeIVI(vd, SignReduce32(uimm6, 5), vs2, vm, variant));
 }
 
 void RiscVEmitter::VWSLL_VV(RiscVReg vd, RiscVReg vs2, RiscVReg vs1, VUseMask vm) {
-	_assert_msg_(SupportsVectorBitmanip('b'), "%s instruction requires Zvbb", __func__);
 	Write32(EncodeIVV(vd, vs1, vs2, vm, Funct6::VWSLL));
 }
 
 void RiscVEmitter::VWSLL_VX(RiscVReg vd, RiscVReg vs2, RiscVReg rs1, VUseMask vm) {
-	_assert_msg_(SupportsVectorBitmanip('b'), "%s instruction requires Zvbb", __func__);
 	Write32(EncodeIVX(vd, rs1, vs2, vm, Funct6::VWSLL));
 }
 
 void RiscVEmitter::VWSLL_VI(RiscVReg vd, RiscVReg vs2, u8 uimm5, VUseMask vm) {
-	_assert_msg_(SupportsVectorBitmanip('b'), "%s instruction requires Zvbb", __func__);
-	_assert_msg_(uimm5 < 32, "%s immediate must be 0-31", __func__);
 	Write32(EncodeIVI(vd, SignReduce32(uimm5, 5), vs2, vm, Funct6::VWSLL));
 }
 
@@ -4100,8 +3661,6 @@ void RiscVEmitter::ADD_UW(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('a'), "%s instruction unsupported without B", __func__);
 
 	if (AutoCompress() && SupportsCompressed('b') && CanCompress(rd) && rd == rs1 && rs2 == R_ZERO) {
 		C_ZEXT_W(rd);
@@ -4112,16 +3671,12 @@ void RiscVEmitter::ADD_UW(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
 }
 
 void RiscVEmitter::SH_ADD(int shift, RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('a'), "%s instruction unsupported without B", __func__);
 	if (shift == 1)
 		Write32(EncodeGR(Opcode32::OP, rd, Funct3::SH1ADD, rs1, rs2, Funct7::SH_ADD));
 	else if (shift == 2)
 		Write32(EncodeGR(Opcode32::OP, rd, Funct3::SH2ADD, rs1, rs2, Funct7::SH_ADD));
 	else if (shift == 3)
 		Write32(EncodeGR(Opcode32::OP, rd, Funct3::SH3ADD, rs1, rs2, Funct7::SH_ADD));
-	else
-		_assert_msg_(shift >= 1 && shift <= 3, "%s shift amount must be 1-3", __func__);
 }
 
 void RiscVEmitter::SH_ADD_UW(int shift, RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
@@ -4130,16 +3685,12 @@ void RiscVEmitter::SH_ADD_UW(int shift, RiscVReg rd, RiscVReg rs1, RiscVReg rs2)
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('a'), "%s instruction unsupported without B", __func__);
 	if (shift == 1)
 		Write32(EncodeGR(Opcode32::OP_32, rd, Funct3::SH1ADD, rs1, rs2, Funct7::SH_ADD));
 	else if (shift == 2)
 		Write32(EncodeGR(Opcode32::OP_32, rd, Funct3::SH2ADD, rs1, rs2, Funct7::SH_ADD));
 	else if (shift == 3)
 		Write32(EncodeGR(Opcode32::OP_32, rd, Funct3::SH3ADD, rs1, rs2, Funct7::SH_ADD));
-	else
-		_assert_msg_(shift >= 1 && shift <= 3, "%s shift amount must be 1-3", __func__);
 }
 
 void RiscVEmitter::SLLI_UW(RiscVReg rd, RiscVReg rs1, u32 shamt) {
@@ -4148,34 +3699,23 @@ void RiscVEmitter::SLLI_UW(RiscVReg rd, RiscVReg rs1, u32 shamt) {
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('a'), "%s instruction unsupported without B", __func__);
 	// Not sure if shamt=0 is legal or not, let's play it safe.
-	_assert_msg_(shamt > 0 && shamt < BitsSupported(), "Shift %d out of range", shamt);
 	Write32(EncodeGIShift(Opcode32::OP_IMM_32, rd, Funct3::SLL, rs1, shamt, Funct7::ADDUW_ZEXT));
 }
 
 void RiscVEmitter::ANDN(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::AND, rs1, rs2, Funct7::NOT));
 }
 
 void RiscVEmitter::ORN(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::OR, rs1, rs2, Funct7::NOT));
 }
 
 void RiscVEmitter::XNOR(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::XOR, rs1, rs2, Funct7::NOT));
 }
 
 void RiscVEmitter::CLZ(RiscVReg rd, RiscVReg rs) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP_IMM, rd, Funct3::COUNT_SEXT_ROL, rs, Funct5::CLZ, Funct7::COUNT_SEXT_ROT));
 }
 
@@ -4185,14 +3725,10 @@ void RiscVEmitter::CLZW(RiscVReg rd, RiscVReg rs) {
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP_IMM_32, rd, Funct3::COUNT_SEXT_ROL, rs, Funct5::CLZ, Funct7::COUNT_SEXT_ROT));
 }
 
 void RiscVEmitter::CTZ(RiscVReg rd, RiscVReg rs) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP_IMM, rd, Funct3::COUNT_SEXT_ROL, rs, Funct5::CTZ, Funct7::COUNT_SEXT_ROT));
 }
 
@@ -4202,14 +3738,10 @@ void RiscVEmitter::CTZW(RiscVReg rd, RiscVReg rs) {
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP_IMM_32, rd, Funct3::COUNT_SEXT_ROL, rs, Funct5::CTZ, Funct7::COUNT_SEXT_ROT));
 }
 
 void RiscVEmitter::CPOP(RiscVReg rd, RiscVReg rs) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP_IMM, rd, Funct3::COUNT_SEXT_ROL, rs, Funct5::CPOP, Funct7::COUNT_SEXT_ROT));
 }
 
@@ -4219,38 +3751,26 @@ void RiscVEmitter::CPOPW(RiscVReg rd, RiscVReg rs) {
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP_IMM_32, rd, Funct3::COUNT_SEXT_ROL, rs, Funct5::CPOP, Funct7::COUNT_SEXT_ROT));
 }
 
 void RiscVEmitter::MAX(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::MAX, rs1, rs2, Funct7::MINMAX_CLMUL));
 }
 
 void RiscVEmitter::MAXU(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::MAXU, rs1, rs2, Funct7::MINMAX_CLMUL));
 }
 
 void RiscVEmitter::MIN(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::MIN, rs1, rs2, Funct7::MINMAX_CLMUL));
 }
 
 void RiscVEmitter::MINU(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::MINU, rs1, rs2, Funct7::MINMAX_CLMUL));
 }
 
 void RiscVEmitter::SEXT_B(RiscVReg rd, RiscVReg rs) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 
 	if (AutoCompress() && SupportsCompressed('b') && CanCompress(rd) && rd == rs) {
 		C_SEXT_B(rd);
@@ -4261,8 +3781,6 @@ void RiscVEmitter::SEXT_B(RiscVReg rd, RiscVReg rs) {
 }
 
 void RiscVEmitter::SEXT_H(RiscVReg rd, RiscVReg rs) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 
 	if (AutoCompress() && SupportsCompressed('b') && CanCompress(rd) && rd == rs) {
 		C_SEXT_H(rd);
@@ -4273,8 +3791,6 @@ void RiscVEmitter::SEXT_H(RiscVReg rd, RiscVReg rs) {
 }
 
 void RiscVEmitter::ZEXT_H(RiscVReg rd, RiscVReg rs) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 
 	if (AutoCompress() && SupportsCompressed('b') && CanCompress(rd) && rd == rs) {
 		C_ZEXT_H(rd);
@@ -4288,8 +3804,6 @@ void RiscVEmitter::ZEXT_H(RiscVReg rd, RiscVReg rs) {
 }
 
 void RiscVEmitter::ROL(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::COUNT_SEXT_ROL, rs1, rs2, Funct7::COUNT_SEXT_ROT));
 }
 
@@ -4299,14 +3813,10 @@ void RiscVEmitter::ROLW(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP_32, rd, Funct3::COUNT_SEXT_ROL, rs1, rs2, Funct7::COUNT_SEXT_ROT));
 }
 
 void RiscVEmitter::ROR(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::ROR, rs1, rs2, Funct7::COUNT_SEXT_ROT));
 }
 
@@ -4316,16 +3826,11 @@ void RiscVEmitter::RORW(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP_32, rd, Funct3::ROR, rs1, rs2, Funct7::COUNT_SEXT_ROT));
 }
 
 void RiscVEmitter::RORI(RiscVReg rd, RiscVReg rs1, u32 shamt) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	// Not sure if shamt=0 is legal or not, let's play it safe.
-	_assert_msg_(shamt > 0 && shamt < BitsSupported(), "Shift %d out of range", shamt);
 	Write32(EncodeGIShift(Opcode32::OP_IMM, rd, Funct3::ROR, rs1, shamt, Funct7::COUNT_SEXT_ROT));
 }
 
@@ -4335,101 +3840,68 @@ void RiscVEmitter::RORIW(RiscVReg rd, RiscVReg rs1, u32 shamt) {
 		return;
 	}
 
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	// Not sure if shamt=0 is legal or not, let's play it safe.
-	_assert_msg_(shamt > 0 && shamt < 32, "Shift %d out of range", shamt);
 	Write32(EncodeGIShift(Opcode32::OP_IMM_32, rd, Funct3::ROR, rs1, shamt, Funct7::COUNT_SEXT_ROT));
 }
 
 void RiscVEmitter::ORC_B(RiscVReg rd, RiscVReg rs) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP_IMM, rd, Funct3::BEXT, rs, Funct5::ORC_B, Funct7::BSET_ORC));
 }
 
 void RiscVEmitter::REV8(RiscVReg rd, RiscVReg rs) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('b'), "%s instruction unsupported without B", __func__);
 	const u32 shamt = BitsSupported() - 8;
 	Write32(EncodeGIShift(Opcode32::OP_IMM, rd, Funct3::ROR, rs, shamt, Funct7::BINV_REV));
 }
 
 void RiscVEmitter::CLMUL(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('c'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::CLMUL, rs1, rs2, Funct7::MINMAX_CLMUL));
 }
 
 void RiscVEmitter::CLMULH(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('c'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::CLMULH, rs1, rs2, Funct7::MINMAX_CLMUL));
 }
 
 void RiscVEmitter::CLMULR(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('c'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::CLMULR, rs1, rs2, Funct7::MINMAX_CLMUL));
 }
 
 void RiscVEmitter::BCLR(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('s'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::BSET, rs1, rs2, Funct7::BCLREXT));
 }
 
 void RiscVEmitter::BCLRI(RiscVReg rd, RiscVReg rs1, u32 shamt) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('s'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGIShift(Opcode32::OP_IMM, rd, Funct3::BSET, rs1, shamt, Funct7::BCLREXT));
 }
 
 void RiscVEmitter::BEXT(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('s'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::BEXT, rs1, rs2, Funct7::BCLREXT));
 }
 
 void RiscVEmitter::BEXTI(RiscVReg rd, RiscVReg rs1, u32 shamt) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('s'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGIShift(Opcode32::OP_IMM, rd, Funct3::BEXT, rs1, shamt, Funct7::BCLREXT));
 }
 
 void RiscVEmitter::BINV(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('s'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::BSET, rs1, rs2, Funct7::BINV_REV));
 }
 
 void RiscVEmitter::BINVI(RiscVReg rd, RiscVReg rs1, u32 shamt) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('s'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGIShift(Opcode32::OP_IMM, rd, Funct3::BSET, rs1, shamt, Funct7::BINV_REV));
 }
 
 void RiscVEmitter::BSET(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('s'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGR(Opcode32::OP, rd, Funct3::BSET, rs1, rs2, Funct7::BSET_ORC));
 }
 
 void RiscVEmitter::BSETI(RiscVReg rd, RiscVReg rs1, u32 shamt) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsBitmanip('s'), "%s instruction unsupported without B", __func__);
 	Write32(EncodeGIShift(Opcode32::OP_IMM, rd, Funct3::BSET, rs1, shamt, Funct7::BSET_ORC));
 }
 
 void RiscVEmitter::CZERO_EQZ(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsIntConditional(), "%s instruction unsupported without Zicond", __func__);
 	Write32(EncodeR(Opcode32::OP, rd, Funct3::CZERO_EQZ, rs1, rs2, Funct7::CZERO));
 }
 
 void RiscVEmitter::CZERO_NEZ(RiscVReg rd, RiscVReg rs1, RiscVReg rs2) {
-	_assert_msg_(rd != R_ZERO, "%s should avoid write to zero", __func__);
-	_assert_msg_(SupportsIntConditional(), "%s instruction unsupported without Zicond", __func__);
 	Write32(EncodeR(Opcode32::OP, rd, Funct3::CZERO_NEZ, rs1, rs2, Funct7::CZERO));
 }
 
@@ -4438,8 +3910,6 @@ bool RiscVEmitter::AutoCompress() const {
 }
 
 void RiscVEmitter::C_ADDI4SPN(RiscVReg rd, u32 uimm10) {
-	_assert_msg_(IsGPR(rd) && CanCompress(rd), "%s requires rd as GPR between X8 and X15", __func__);
-	_assert_msg_((uimm10 & 0x03FC) == uimm10 && uimm10 != 0, "%s offset must fit in 10 bits and be a non-zero multiple of 4: %d", __func__, (int)uimm10);
 	u8 imm2_3 = (ImmBit8(uimm10, 2) << 1) | ImmBit8(uimm10, 3);
 	u8 imm9_8_7_6 = ImmBits8(uimm10, 6, 4);
 	u8 imm5_4 = ImmBits8(uimm10, 4, 2);
@@ -4448,56 +3918,34 @@ void RiscVEmitter::C_ADDI4SPN(RiscVReg rd, u32 uimm10) {
 }
 
 void RiscVEmitter::C_FLD(RiscVReg rd, RiscVReg rs1, u8 uimm8) {
-	_assert_msg_(BitsSupported() <= 64 && FloatBitsSupported() == 64, "%s is only valid with RV32DC/RV64DC", __func__);
-	_assert_msg_(IsFPR(rd) && CanCompress(rd), "%s requires rd as FPR between X8 and X15", __func__);
-	_assert_msg_(IsGPR(rs1) && CanCompress(rs1), "%s requires rs1 as GPR between X8 and X15", __func__);
 	Write16(EncodeCL8(Opcode16::C0, CompressReg(rd), CompressReg(rs1), uimm8, Funct3::C_FLD));
 }
 
 void RiscVEmitter::C_LW(RiscVReg rd, RiscVReg rs1, u8 uimm7) {
-	_assert_msg_(IsGPR(rd) && CanCompress(rd), "%s requires rd as GPR between X8 and X15", __func__);
-	_assert_msg_(IsGPR(rs1) && CanCompress(rs1), "%s requires rs1 as GPR between X8 and X15", __func__);
 	Write16(EncodeCL4(Opcode16::C0, CompressReg(rd), CompressReg(rs1), uimm7, Funct3::C_LW));
 }
 
 void RiscVEmitter::C_FLW(RiscVReg rd, RiscVReg rs1, u8 uimm7) {
-	_assert_msg_(BitsSupported() == 32 && FloatBitsSupported() >= 32, "%s is only valid with RV32FC", __func__);
-	_assert_msg_(IsFPR(rd) && CanCompress(rd), "%s requires rd as FPR between X8 and X15", __func__);
-	_assert_msg_(IsGPR(rs1) && CanCompress(rs1), "%s requires rs1 as GPR between X8 and X15", __func__);
 	Write16(EncodeCL4(Opcode16::C0, CompressReg(rd), CompressReg(rs1), uimm7, Funct3::C_FLW));
 }
 
 void RiscVEmitter::C_LD(RiscVReg rd, RiscVReg rs1, u8 uimm8) {
-	_assert_msg_(BitsSupported() == 64 || BitsSupported() == 128, "%s is only valid with RV64/RV128", __func__);
-	_assert_msg_(IsGPR(rd) && CanCompress(rd), "%s requires rd as GPR between X8 and X15", __func__);
-	_assert_msg_(IsGPR(rs1) && CanCompress(rs1), "%s requires rs1 as GPR between X8 and X15", __func__);
 	Write16(EncodeCL8(Opcode16::C0, CompressReg(rd), CompressReg(rs1), uimm8, Funct3::C_LD));
 }
 
 void RiscVEmitter::C_FSD(RiscVReg rs2, RiscVReg rs1, u8 uimm8) {
-	_assert_msg_(BitsSupported() <= 64 && FloatBitsSupported() == 64, "%s is only valid with RV32DC/RV64DC", __func__);
-	_assert_msg_(IsFPR(rs2) && CanCompress(rs2), "%s requires rs2 as FPR between X8 and X15", __func__);
-	_assert_msg_(IsGPR(rs1) && CanCompress(rs1), "%s requires rs1 as GPR between X8 and X15", __func__);
 	Write16(EncodeCL8(Opcode16::C0, CompressReg(rs2), CompressReg(rs1), uimm8, Funct3::C_FSD));
 }
 
 void RiscVEmitter::C_SW(RiscVReg rs2, RiscVReg rs1, u8 uimm7) {
-	_assert_msg_(IsGPR(rs2) && CanCompress(rs2), "%s requires rs2 as GPR between X8 and X15", __func__);
-	_assert_msg_(IsGPR(rs1) && CanCompress(rs1), "%s requires rs1 as GPR between X8 and X15", __func__);
 	Write16(EncodeCS4(Opcode16::C0, CompressReg(rs2), CompressReg(rs1), uimm7, Funct3::C_SW));
 }
 
 void RiscVEmitter::C_FSW(RiscVReg rs2, RiscVReg rs1, u8 uimm7) {
-	_assert_msg_(BitsSupported() == 32 && FloatBitsSupported() >= 32, "%s is only valid with RV32FC", __func__);
-	_assert_msg_(IsFPR(rs2) && CanCompress(rs2), "%s requires rs2 as FPR between X8 and X15", __func__);
-	_assert_msg_(IsGPR(rs1) && CanCompress(rs1), "%s requires rs1 as GPR between X8 and X15", __func__);
 	Write16(EncodeCS4(Opcode16::C0, CompressReg(rs2), CompressReg(rs1), uimm7, Funct3::C_FSW));
 }
 
 void RiscVEmitter::C_SD(RiscVReg rs2, RiscVReg rs1, u8 uimm8) {
-	_assert_msg_(BitsSupported() == 64 || BitsSupported() == 128, "%s is only valid with RV64/RV128", __func__);
-	_assert_msg_(IsGPR(rs2) && CanCompress(rs2), "%s requires rs2 as GPR between X8 and X15", __func__);
-	_assert_msg_(IsGPR(rs1) && CanCompress(rs1), "%s requires rs1 as GPR between X8 and X15", __func__);
 	Write16(EncodeCS8(Opcode16::C0, CompressReg(rs2), CompressReg(rs1), uimm8, Funct3::C_SD));
 }
 
@@ -4506,21 +3954,15 @@ void RiscVEmitter::C_NOP() {
 }
 
 void RiscVEmitter::C_ADDI(RiscVReg rd, s8 simm6) {
-	_assert_msg_(IsGPR(rd) && rd != R_ZERO, "%s must write to GPR other than X0", __func__);
-	_assert_msg_(simm6 != 0 && SignReduce32(simm6, 6) == (s32)simm6, "%s immediate must be non-zero and s5.0: %d", __func__, simm6);
 	Write16(EncodeCI(Opcode16::C1, ImmBits8(simm6, 0, 6), rd, Funct3::C_ADDI));
 }
 
 void RiscVEmitter::C_JAL(const void *dst) {
-	_assert_msg_(BitsSupported() == 32, "%s is only valid with RV32C", __func__);
-	_assert_msg_(CJInRange(GetCodePointer(), dst), "C_JAL destination is too far away (%p -> %p)", GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 1) == 0, "C_JAL destination should be aligned");
 	ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write32(EncodeCJ(Opcode16::C1, (s32)distance, Funct3::C_JAL));
 }
 
 FixupBranch RiscVEmitter::C_JAL() {
-	_assert_msg_(BitsSupported() == 32, "%s is only valid with RV32C", __func__);
 	FixupBranch fixup{ GetCodePointer(), FixupBranchType::CJ };
 	Write16(EncodeCJ(Opcode16::C1, 0, Funct3::C_JAL));
 	return fixup;
@@ -4532,20 +3974,14 @@ void RiscVEmitter::C_ADDIW(RiscVReg rd, s8 simm6) {
 		return;
 	}
 
-	_assert_msg_(IsGPR(rd) && rd != R_ZERO, "%s must write to GPR other than X0", __func__);
-	_assert_msg_(SignReduce32(simm6, 6) == (s32)simm6, "%s immediate must be s5.0: %d", __func__, simm6);
 	Write16(EncodeCI(Opcode16::C1, ImmBits8(simm6, 0, 6), rd, Funct3::C_ADDIW));
 }
 
 void RiscVEmitter::C_LI(RiscVReg rd, s8 simm6) {
-	_assert_msg_(IsGPR(rd) && rd != R_ZERO, "%s must write to GPR other than X0", __func__);
-	_assert_msg_(SignReduce32(simm6, 6) == (s32)simm6, "%s immediate must be s5.0: %d", __func__, simm6);
 	Write16(EncodeCI(Opcode16::C1, ImmBits8(simm6, 0, 6), rd, Funct3::C_LI));
 }
 
 void RiscVEmitter::C_ADDI16SP(s32 simm10) {
-	_assert_msg_(simm10 != 0 && SignReduce32(simm10, 10) == simm10, "%s immediate must be non-zero and s9.0: %d", __func__, simm10);
-	_assert_msg_((simm10 & 0xF) == 0, "%s immediate must be multiple of 16: %d", __func__, simm10);
 	u8 imm8_7_5 = (ImmBits8(simm10, 7, 2) << 1) | ImmBit8(simm10, 5);
 	u8 imm4_6 = (ImmBit8(simm10, 4) << 1) | ImmBit8(simm10, 6);
 	u8 imm9_4_6_8_7_5 = (ImmBit8(simm10, 9) << 5) | (imm4_6 << 3) | imm8_7_5;
@@ -4553,48 +3989,35 @@ void RiscVEmitter::C_ADDI16SP(s32 simm10) {
 }
 
 void RiscVEmitter::C_LUI(RiscVReg rd, s32 simm18) {
-	_assert_msg_(IsGPR(rd) && rd != R_ZERO && rd != R_SP, "%s must write to GPR other than X0/X2", __func__);
-	_assert_msg_(simm18 != 0 && SignReduce32(simm18, 18) == simm18, "%s immediate must be non-zero and s17.0: %d", __func__, simm18);
-	_assert_msg_((simm18 & 0x0FFF) == 0, "%s immediate must not have lower 12 bits set: %d", __func__, simm18);
 	u8 imm17_12 = ImmBits8(simm18, 12, 6);
 	Write16(EncodeCI(Opcode16::C1, imm17_12, rd, Funct3::C_LUI));
 }
 
 void RiscVEmitter::C_SRLI(RiscVReg rd, u8 uimm6) {
-	_assert_msg_(IsGPR(rd), "%s must write to GPR", __func__);
-	_assert_msg_(uimm6 != 0 && uimm6 <= (BitsSupported() == 64 ? 63 : 31), "%s immediate must be between 1 and %d: %d", __func__, BitsSupported() == 64 ? 63 : 31, uimm6);
 	Write16(EncodeCB(Opcode16::C1, uimm6, CompressReg(rd), Funct2::C_SRLI, Funct3::C_ARITH));
 }
 
 void RiscVEmitter::C_SRAI(RiscVReg rd, u8 uimm6) {
-	_assert_msg_(IsGPR(rd), "%s must write to GPR", __func__);
-	_assert_msg_(uimm6 != 0 && uimm6 <= (BitsSupported() == 64 ? 63 : 31), "%s immediate must be between 1 and %d: %d", __func__, BitsSupported() == 64 ? 63 : 31, uimm6);
 	Write16(EncodeCB(Opcode16::C1, uimm6, CompressReg(rd), Funct2::C_SRAI, Funct3::C_ARITH));
 }
 
 void RiscVEmitter::C_ANDI(RiscVReg rd, s8 simm6) {
-	_assert_msg_(IsGPR(rd), "%s must write to GPR", __func__);
 	// It seems like a mistake that this allows simm6 == 0 when c.li can be used...
-	_assert_msg_(SignReduce32(simm6, 6) == (s32)simm6, "%s immediate must be s5.0: %d", __func__, simm6);
 	Write16(EncodeCB(Opcode16::C1, ImmBits8(simm6, 0, 6), CompressReg(rd), Funct2::C_ANDI, Funct3::C_ARITH));
 }
 
 void RiscVEmitter::C_SUB(RiscVReg rd, RiscVReg rs2) {
-	_assert_msg_(IsGPR(rd) && IsGPR(rs2), "%s must use GPRs", __func__);
 	Write16(EncodeCA(Opcode16::C1, CompressReg(rs2), Funct2::C_SUB, CompressReg(rd), Funct6::C_OP));
 }
 
 void RiscVEmitter::C_XOR(RiscVReg rd, RiscVReg rs2) {
-	_assert_msg_(IsGPR(rd) && IsGPR(rs2), "%s must use GPRs", __func__);
 	Write16(EncodeCA(Opcode16::C1, CompressReg(rs2), Funct2::C_XOR, CompressReg(rd), Funct6::C_OP));
 }
 
 void RiscVEmitter::C_OR(RiscVReg rd, RiscVReg rs2) {
-	_assert_msg_(IsGPR(rd) && IsGPR(rs2), "%s must use GPRs", __func__);
 	Write16(EncodeCA(Opcode16::C1, CompressReg(rs2), Funct2::C_OR, CompressReg(rd), Funct6::C_OP));
 }
 void RiscVEmitter::C_AND(RiscVReg rd, RiscVReg rs2) {
-	_assert_msg_(IsGPR(rd) && IsGPR(rs2), "%s must use GPRs", __func__);
 	Write16(EncodeCA(Opcode16::C1, CompressReg(rs2), Funct2::C_AND, CompressReg(rd), Funct6::C_OP));
 }
 
@@ -4604,7 +4027,6 @@ void RiscVEmitter::C_SUBW(RiscVReg rd, RiscVReg rs2) {
 		return;
 	}
 
-	_assert_msg_(IsGPR(rd) && IsGPR(rs2), "%s must use GPRs", __func__);
 	Write16(EncodeCA(Opcode16::C1, CompressReg(rs2), Funct2::C_SUBW, CompressReg(rd), Funct6::C_OP_32));
 }
 
@@ -4614,27 +4036,20 @@ void RiscVEmitter::C_ADDW(RiscVReg rd, RiscVReg rs2) {
 		return;
 	}
 
-	_assert_msg_(IsGPR(rd) && IsGPR(rs2), "%s must use GPRs", __func__);
 	Write16(EncodeCA(Opcode16::C1, CompressReg(rs2), Funct2::C_ADDW, CompressReg(rd), Funct6::C_OP_32));
 }
 
 void RiscVEmitter::C_J(const void *dst) {
-	_assert_msg_(CJInRange(GetCodePointer(), dst), "C_J destination is too far away (%p -> %p)", GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 1) == 0, "C_J destination should be aligned");
 	ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write16(EncodeCJ(Opcode16::C1, (s32)distance, Funct3::C_J));
 }
 
 void RiscVEmitter::C_BEQZ(RiscVReg rs1, const void *dst) {
-	_assert_msg_(IsGPR(rs1), "%s must use a GPR", __func__);
-	_assert_msg_(CBInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
 	ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write16(EncodeCB(Opcode16::C1, (s32)distance, CompressReg(rs1), Funct3::C_BEQZ));
 }
 
 void RiscVEmitter::C_BNEZ(RiscVReg rs1, const void *dst) {
-	_assert_msg_(IsGPR(rs1), "%s must use a GPR", __func__);
-	_assert_msg_(CBInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
 	ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write16(EncodeCB(Opcode16::C1, (s32)distance, CompressReg(rs1), Funct3::C_BNEZ));
 }
@@ -4646,29 +4061,22 @@ FixupBranch RiscVEmitter::C_J() {
 }
 
 FixupBranch RiscVEmitter::C_BEQZ(RiscVReg rs1) {
-	_assert_msg_(IsGPR(rs1), "%s must use a GPR", __func__);
 	FixupBranch fixup{ GetCodePointer(), FixupBranchType::CB };
 	Write16(EncodeCB(Opcode16::C1, 0, CompressReg(rs1), Funct3::C_BEQZ));
 	return fixup;
 }
 
 FixupBranch RiscVEmitter::C_BNEZ(RiscVReg rs1) {
-	_assert_msg_(IsGPR(rs1), "%s must use a GPR", __func__);
 	FixupBranch fixup{ GetCodePointer(), FixupBranchType::CB };
 	Write16(EncodeCB(Opcode16::C1, 0, CompressReg(rs1), Funct3::C_BNEZ));
 	return fixup;
 }
 
 void RiscVEmitter::C_SLLI(RiscVReg rd, u8 uimm6) {
-	_assert_msg_(IsGPR(rd) && rd != R_ZERO, "%s must write to GPR other than X0", __func__);
-	_assert_msg_(uimm6 != 0 && uimm6 <= (BitsSupported() == 64 ? 63 : 31), "%s immediate must be between 1 and %d: %d", __func__, BitsSupported() == 64 ? 63 : 31, uimm6);
 	Write16(EncodeCI(Opcode16::C2, uimm6, rd, Funct3::C_SLLI));
 }
 
 void RiscVEmitter::C_FLDSP(RiscVReg rd, u32 uimm9) {
-	_assert_msg_(BitsSupported() <= 64 && FloatBitsSupported() == 64, "%s is only valid with RV32DC/RV64DC", __func__);
-	_assert_msg_(IsFPR(rd), "%s must write to FPR", __func__);
-	_assert_msg_((uimm9 & 0x01F8) == uimm9, "%s offset must fit in 9 bits and be a multiple of 8: %d", __func__, (int)uimm9);
 	u8 imm8_7_6 = ImmBits8(uimm9, 6, 3);
 	u8 imm5_4_3 = ImmBits8(uimm9, 3, 3);
 	u8 imm5_4_3_8_7_6 = (imm5_4_3 << 3) | imm8_7_6;
@@ -4676,8 +4084,6 @@ void RiscVEmitter::C_FLDSP(RiscVReg rd, u32 uimm9) {
 }
 
 void RiscVEmitter::C_LWSP(RiscVReg rd, u8 uimm8) {
-	_assert_msg_(IsGPR(rd) && rd != R_ZERO, "%s must write to GPR other than X0", __func__);
-	_assert_msg_((uimm8 & 0xFC) == uimm8, "%s offset must fit in 8 bits and be a multiple of 4: %d", __func__, (int)uimm8);
 	u8 imm7_6 = ImmBits8(uimm8, 6, 2);
 	u8 imm5_4_3_2 = ImmBits8(uimm8, 2, 4);
 	u8 imm5_4_3_2_7_6 = (imm5_4_3_2 << 2) | imm7_6;
@@ -4685,9 +4091,6 @@ void RiscVEmitter::C_LWSP(RiscVReg rd, u8 uimm8) {
 }
 
 void RiscVEmitter::C_FLWSP(RiscVReg rd, u8 uimm8) {
-	_assert_msg_(BitsSupported() == 32 && FloatBitsSupported() >= 32, "%s is only valid with RV32FC", __func__);
-	_assert_msg_(IsFPR(rd), "%s must write to FPR", __func__);
-	_assert_msg_((uimm8 & 0xFC) == uimm8, "%s offset must fit in 8 bits and be a multiple of 4: %d", __func__, (int)uimm8);
 	u8 imm7_6 = ImmBits8(uimm8, 6, 2);
 	u8 imm5_4_3_2 = ImmBits8(uimm8, 2, 4);
 	u8 imm5_4_3_2_7_6 = (imm5_4_3_2 << 2) | imm7_6;
@@ -4695,9 +4098,6 @@ void RiscVEmitter::C_FLWSP(RiscVReg rd, u8 uimm8) {
 }
 
 void RiscVEmitter::C_LDSP(RiscVReg rd, u32 uimm9) {
-	_assert_msg_(BitsSupported() == 64 || BitsSupported() == 128, "%s is only valid with RV64/RV128", __func__);
-	_assert_msg_(IsGPR(rd) && rd != R_ZERO, "%s must write to GPR other than X0", __func__);
-	_assert_msg_((uimm9 & 0x01F8) == uimm9, "%s offset must fit in 9 bits and be a multiple of 8: %d", __func__, (int)uimm9);
 	u8 imm8_7_6 = ImmBits8(uimm9, 6, 3);
 	u8 imm5_4_3 = ImmBits8(uimm9, 3, 3);
 	u8 imm5_4_3_8_7_6 = (imm5_4_3 << 3) | imm8_7_6;
@@ -4705,13 +4105,10 @@ void RiscVEmitter::C_LDSP(RiscVReg rd, u32 uimm9) {
 }
 
 void RiscVEmitter::C_JR(RiscVReg rs1) {
-	_assert_msg_(IsGPR(rs1) && rs1 != R_ZERO, "%s must read from GPR other than X0", __func__);
 	Write16(EncodeCR(Opcode16::C2, R_ZERO, rs1, Funct4::C_JR));
 }
 
 void RiscVEmitter::C_MV(RiscVReg rd, RiscVReg rs2) {
-	_assert_msg_(IsGPR(rd) && rd != R_ZERO, "%s must write to GPR other than X0", __func__);
-	_assert_msg_(IsGPR(rs2) && rs2 != R_ZERO, "%s must read from GPR other than X0", __func__);
 	Write16(EncodeCR(Opcode16::C2, rs2, rd, Funct4::C_MV));
 }
 
@@ -4720,20 +4117,14 @@ void RiscVEmitter::C_EBREAK() {
 }
 
 void RiscVEmitter::C_JALR(RiscVReg rs1) {
-	_assert_msg_(IsGPR(rs1) && rs1 != R_ZERO, "%s must read from GPR other than X0", __func__);
 	Write16(EncodeCR(Opcode16::C2, R_ZERO, rs1, Funct4::C_JALR));
 }
 
 void RiscVEmitter::C_ADD(RiscVReg rd, RiscVReg rs2) {
-	_assert_msg_(IsGPR(rd) && rd != R_ZERO, "%s must write to GPR other than X0", __func__);
-	_assert_msg_(IsGPR(rs2) && rs2 != R_ZERO, "%s must read from a GPR other than X0", __func__);
 	Write16(EncodeCR(Opcode16::C2, rs2, rd, Funct4::C_ADD));
 }
 
 void RiscVEmitter::C_FSDSP(RiscVReg rs2, u32 uimm9) {
-	_assert_msg_(BitsSupported() <= 64 && FloatBitsSupported() == 64, "%s is only valid with RV32DC/RV64DC", __func__);
-	_assert_msg_(IsFPR(rs2), "%s must read from FPR", __func__);
-	_assert_msg_((uimm9 & 0x01F8) == uimm9, "%s offset must fit in 9 bits and be a multiple of 8: %d", __func__, (int)uimm9);
 	u8 imm8_7_6 = ImmBits8(uimm9, 6, 3);
 	u8 imm5_4_3 = ImmBits8(uimm9, 3, 3);
 	u8 imm5_4_3_8_7_6 = (imm5_4_3 << 3) | imm8_7_6;
@@ -4741,8 +4132,6 @@ void RiscVEmitter::C_FSDSP(RiscVReg rs2, u32 uimm9) {
 }
 
 void RiscVEmitter::C_SWSP(RiscVReg rs2, u8 uimm8) {
-	_assert_msg_(IsGPR(rs2), "%s must read from GPR", __func__);
-	_assert_msg_((uimm8 & 0xFC) == uimm8, "%s offset must fit in 8 bits and be a multiple of 4: %d", __func__, (int)uimm8);
 	u8 imm7_6 = ImmBits8(uimm8, 6, 2);
 	u8 imm5_4_3_2 = ImmBits8(uimm8, 2, 4);
 	u8 imm5_4_3_2_7_6 = (imm5_4_3_2 << 2) | imm7_6;
@@ -4750,9 +4139,6 @@ void RiscVEmitter::C_SWSP(RiscVReg rs2, u8 uimm8) {
 }
 
 void RiscVEmitter::C_FSWSP(RiscVReg rs2, u8 uimm8) {
-	_assert_msg_(BitsSupported() == 32 && FloatBitsSupported() >= 32, "%s is only valid with RV32FC", __func__);
-	_assert_msg_(IsFPR(rs2), "%s must read from FPR", __func__);
-	_assert_msg_((uimm8 & 0xFC) == uimm8, "%s offset must fit in 8 bits and be a multiple of 4: %d", __func__, (int)uimm8);
 	u8 imm7_6 = ImmBits8(uimm8, 6, 2);
 	u8 imm5_4_3_2 = ImmBits8(uimm8, 2, 4);
 	u8 imm5_4_3_2_7_6 = (imm5_4_3_2 << 2) | imm7_6;
@@ -4760,9 +4146,6 @@ void RiscVEmitter::C_FSWSP(RiscVReg rs2, u8 uimm8) {
 }
 
 void RiscVEmitter::C_SDSP(RiscVReg rs2, u32 uimm9) {
-	_assert_msg_(BitsSupported() == 64 || BitsSupported() == 128, "%s is only valid with RV64/RV128", __func__);
-	_assert_msg_(IsGPR(rs2), "%s must read from GPR", __func__);
-	_assert_msg_((uimm9 & 0x01F8) == uimm9, "%s offset must fit in 9 bits and be a multiple of 8: %d", __func__, (int)uimm9);
 	u8 imm8_7_6 = ImmBits8(uimm9, 6, 3);
 	u8 imm5_4_3 = ImmBits8(uimm9, 3, 3);
 	u8 imm5_4_3_8_7_6 = (imm5_4_3 << 3) | imm8_7_6;
@@ -4770,84 +4153,50 @@ void RiscVEmitter::C_SDSP(RiscVReg rs2, u32 uimm9) {
 }
 
 void RiscVEmitter::C_LBU(RiscVReg rd, RiscVReg rs1, u8 uimm2) {
-	_assert_msg_(SupportsCompressed('b'), "Zcb compressed instructions unsupported");
-	_assert_msg_(IsGPR(rd) && IsGPR(rs1), "%s must use GPRs", __func__);
-	_assert_msg_((uimm2 & 3) == uimm2, "%s offset must be 0-3", __func__);
 	Write16(EncodeCLB(Opcode16::C0, CompressReg(rd), uimm2, CompressReg(rs1), Funct6::C_LBU));
 }
 
 void RiscVEmitter::C_LHU(RiscVReg rd, RiscVReg rs1, u8 uimm2) {
-	_assert_msg_(SupportsCompressed('b'), "Zcb compressed instructions unsupported");
-	_assert_msg_(IsGPR(rd) && IsGPR(rs1), "%s must use GPRs", __func__);
-	_assert_msg_((uimm2 & 2) == uimm2, "%s offset must be 0 or 2", __func__);
 	Write16(EncodeCLH(Opcode16::C0, CompressReg(rd), uimm2 >> 1, false, CompressReg(rs1), Funct6::C_LH));
 }
 
 void RiscVEmitter::C_LH(RiscVReg rd, RiscVReg rs1, u8 uimm2) {
-	_assert_msg_(SupportsCompressed('b'), "Zcb compressed instructions unsupported");
-	_assert_msg_(IsGPR(rd) && IsGPR(rs1), "%s must use GPRs", __func__);
-	_assert_msg_((uimm2 & 2) == uimm2, "%s offset must be 0 or 2", __func__);
 	Write16(EncodeCLH(Opcode16::C0, CompressReg(rd), uimm2 >> 1, true, CompressReg(rs1), Funct6::C_LH));
 }
 
 void RiscVEmitter::C_SB(RiscVReg rs2, RiscVReg rs1, u8 uimm2) {
-	_assert_msg_(SupportsCompressed('b'), "Zcb compressed instructions unsupported");
-	_assert_msg_(IsGPR(rs2) && IsGPR(rs1), "%s must use GPRs", __func__);
-	_assert_msg_((uimm2 & 3) == uimm2, "%s offset must be 0-3", __func__);
 	Write16(EncodeCSB(Opcode16::C0, CompressReg(rs2), uimm2, CompressReg(rs1), Funct6::C_SB));
 }
 
 void RiscVEmitter::C_SH(RiscVReg rs2, RiscVReg rs1, u8 uimm2) {
-	_assert_msg_(SupportsCompressed('b'), "Zcb compressed instructions unsupported");
-	_assert_msg_(IsGPR(rs2) && IsGPR(rs1), "%s must use GPRs", __func__);
-	_assert_msg_((uimm2 & 2) == uimm2, "%s offset must be 0 or 2", __func__);
 	Write16(EncodeCSH(Opcode16::C0, CompressReg(rs2), uimm2 >> 1, false, CompressReg(rs1), Funct6::C_SH));
 }
 
 void RiscVEmitter::C_ZEXT_B(RiscVReg rd) {
-	_assert_msg_(SupportsCompressed('b'), "Zcb compressed instructions unsupported");
-	_assert_msg_(IsGPR(rd), "%s must use GPRs", __func__);
 	Write16(EncodeCU(Opcode16::C1, Funct5::C_ZEXT_B, CompressReg(rd), Funct6::C_OP_32));
 }
 
 void RiscVEmitter::C_SEXT_B(RiscVReg rd) {
-	_assert_msg_(SupportsCompressed('b'), "Zcb compressed instructions unsupported");
-	_assert_msg_(SupportsBitmanip('b'), "Zbb bitmanip instructions unsupported");
-	_assert_msg_(IsGPR(rd), "%s must use GPRs", __func__);
 	Write16(EncodeCU(Opcode16::C1, Funct5::C_SEXT_B, CompressReg(rd), Funct6::C_OP_32));
 }
 
 void RiscVEmitter::C_ZEXT_H(RiscVReg rd) {
-	_assert_msg_(SupportsCompressed('b'), "Zcb compressed instructions unsupported");
-	_assert_msg_(SupportsBitmanip('b'), "Zbb bitmanip instructions unsupported");
-	_assert_msg_(IsGPR(rd), "%s must use GPRs", __func__);
 	Write16(EncodeCU(Opcode16::C1, Funct5::C_ZEXT_H, CompressReg(rd), Funct6::C_OP_32));
 }
 
 void RiscVEmitter::C_SEXT_H(RiscVReg rd) {
-	_assert_msg_(SupportsCompressed('b'), "Zcb compressed instructions unsupported");
-	_assert_msg_(SupportsBitmanip('b'), "Zbb bitmanip instructions unsupported");
-	_assert_msg_(IsGPR(rd), "%s must use GPRs", __func__);
 	Write16(EncodeCU(Opcode16::C1, Funct5::C_SEXT_H, CompressReg(rd), Funct6::C_OP_32));
 }
 
 void RiscVEmitter::C_ZEXT_W(RiscVReg rd) {
-	_assert_msg_(SupportsCompressed('b'), "Zcb compressed instructions unsupported");
-	_assert_msg_(SupportsBitmanip('a'), "Zba bitmanip instructions unsupported");
-	_assert_msg_(IsGPR(rd), "%s must use GPRs", __func__);
 	Write16(EncodeCU(Opcode16::C1, Funct5::C_ZEXT_W, CompressReg(rd), Funct6::C_OP_32));
 }
 
 void RiscVEmitter::C_NOT(RiscVReg rd) {
-	_assert_msg_(SupportsCompressed('b'), "Zcb compressed instructions unsupported");
-	_assert_msg_(IsGPR(rd), "%s must use GPRs", __func__);
 	Write16(EncodeCU(Opcode16::C1, Funct5::C_NOT, CompressReg(rd), Funct6::C_OP_32));
 }
 
 void RiscVEmitter::C_MUL(RiscVReg rd, RiscVReg rs2) {
-	_assert_msg_(SupportsCompressed('b'), "Zcb compressed instructions unsupported");
-	_assert_msg_(SupportsMulDiv(true), "%s instruction unsupported without M/Zmmul", __func__);
-	_assert_msg_(IsGPR(rd), "%s must use GPRs", __func__);
 	Write16(EncodeCA(Opcode16::C1, CompressReg(rs2), Funct2::C_MUL, CompressReg(rd), Funct6::C_OP_32));
 }
 

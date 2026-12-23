@@ -33,7 +33,7 @@
 // #define CONDITIONAL_DISABLE { CompIR_Generic(inst); return; }
 #define CONDITIONAL_DISABLE {}
 #define DISABLE { CompIR_Generic(inst); return; }
-#define INVALIDOP { _assert_msg_(false, "Invalid IR inst %d", (int)inst.op); CompIR_Generic(inst); return; }
+#define INVALIDOP { CompIR_Generic(inst); return; }
 
 namespace MIPSComp {
 
@@ -187,7 +187,6 @@ uint8_t Arm64ShuffleMask(Arm64Shuffle method) {
 	case Arm64Shuffle::EXT12_ZIP1_ADBA: return 0x1C;
 	case Arm64Shuffle::DUP3_UZP1_DDAC: return 0x8F;
 	default:
-		_assert_(false);
 		return 0;
 	}
 }
@@ -198,7 +197,7 @@ void Arm64ShuffleApply(ARM64FloatEmitter &fp, Arm64Shuffle method, ARM64Reg vd, 
 	case Arm64Shuffle::DUP1_BBBB: fp.DUP(32, vd, vs, 1); return;
 	case Arm64Shuffle::DUP2_CCCC: fp.DUP(32, vd, vs, 2); return;
 	case Arm64Shuffle::DUP3_DDDD: fp.DUP(32, vd, vs, 3); return;
-	case Arm64Shuffle::MOV_ABCD: _assert_(vd != vs); fp.MOV(vd, vs); return;
+	case Arm64Shuffle::MOV_ABCD: fp.MOV(vd, vs); return;
 	case Arm64Shuffle::TRN1_AACC: fp.TRN1(32, vd, vs, vs); return;
 	case Arm64Shuffle::TRN2_BBDD: fp.TRN2(32, vd, vs, vs); return;
 	case Arm64Shuffle::UZP1_ACAC: fp.UZP1(32, vd, vs, vs); return;
@@ -266,7 +265,6 @@ void Arm64ShuffleApply(ARM64FloatEmitter &fp, Arm64Shuffle method, ARM64Reg vd, 
 		return;
 
 	default:
-		_assert_(false);
 		return;
 	}
 }
@@ -354,14 +352,12 @@ Arm64Shuffle Arm64BestShuffle(uint8_t goal, uint8_t prev, bool needsCopy) {
 		}
 	}
 
-	_assert_(bestScore > 0);
 	return best;
 }
 
 
 static void Arm64ShufflePerform(ARM64FloatEmitter &fp, ARM64Reg vd, ARM64Reg vs, u8 shuf) {
 	// This performs all shuffles within 3 "steps" (some are two instructions, though.)
-	_assert_msg_(shuf != 0xE4, "Non-shuffles shouldn't get here");
 
 	uint8_t state = 0xE4;
 	// If they're not the same, the first step needs to be a copy.
@@ -376,7 +372,6 @@ static void Arm64ShufflePerform(ARM64FloatEmitter &fp, ARM64Reg vd, ARM64Reg vs,
 		state = Arm64ShuffleResult(Arm64ShuffleMask(method), state);
 	}
 
-	_assert_msg_(state == shuf, "Arm64ShufflePerform failed to resolve shuffle");
 }
 
 void Arm64JitBackend::CompIR_VecAssign(IRInst inst) {
@@ -405,7 +400,6 @@ void Arm64JitBackend::CompIR_VecAssign(IRInst inst) {
 			break;
 
 		default:
-			_assert_msg_(false, "Unexpected Vec4Init value %d", inst.src1);
 			DISABLE;
 		}
 		break;

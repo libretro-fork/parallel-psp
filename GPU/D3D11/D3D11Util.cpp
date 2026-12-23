@@ -56,7 +56,6 @@ std::vector<uint8_t> CompileShaderToBytecodeD3D11(const char *code, size_t codeS
 		// Success!
 		const uint8_t *buf = (const uint8_t *)compiledCode->GetBufferPointer();
 		std::vector<uint8_t> compiled = std::vector<uint8_t>(buf, buf +  compiledCode->GetBufferSize());
-		_assert_(compiled.size() != 0);
 		return compiled;
 	}
 	return std::vector<uint8_t>();

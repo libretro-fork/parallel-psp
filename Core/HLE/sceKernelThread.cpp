@@ -322,7 +322,6 @@ BlockAllocator &PSPThread::StackAllocator() {
 }
 
 bool PSPThread::AllocateStack(u32 &stackSize, BlockAllocator *allocator) {
-	_assert_msg_(stackSize >= 0x200, "thread stack should be 256 bytes or larger");
 
 	FreeStack();
 
@@ -564,7 +563,6 @@ int __KernelRegisterActionType(ActionCreator creator) {
 }
 
 void __KernelRestoreActionType(int actionType, ActionCreator creator) {
-	_assert_(actionType >= 0);
 	mipsCalls.restoreActionType(actionType, creator);
 }
 
@@ -1459,7 +1457,6 @@ void __KernelWaitCurThread(WaitType type, SceUID waitID, u32 waitValue, u32 time
 	}
 
 	PSPThread *thread = __GetCurrentThread();
-	_assert_(thread != nullptr);
 	if ((thread->nt.status & THREADSTATUS_WAIT) != 0)
 		WARN_LOG(Log::sceKernel, "Waiting thread for %d that was already waiting for %d", type, thread->nt.waitType);
 	thread->nt.waitID = waitID;

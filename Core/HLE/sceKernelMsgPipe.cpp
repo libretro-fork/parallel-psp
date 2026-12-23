@@ -99,7 +99,6 @@ MsgPipe::MsgPipe() : buffer(0) {}
 MsgPipe::~MsgPipe() {
 	if (buffer != 0) {
 		BlockAllocator *alloc = BlockAllocatorFromAddr(buffer);
-		_assert_msg_(alloc != nullptr, "Should always have a valid allocator/address");
 		if (alloc)
 			alloc->Free(buffer);
 	}

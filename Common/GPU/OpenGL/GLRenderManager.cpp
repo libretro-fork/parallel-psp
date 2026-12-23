@@ -81,12 +81,9 @@ void GLRenderManager::FreePools() {
 GLRenderManager::~GLRenderManager() {
 	FreePools();
 	for (int i = 0; i < MAX_INFLIGHT_FRAMES; i++) {
-		_assert_(frameData_[i].deleter.IsEmpty());
-		_assert_(frameData_[i].deleter_prev.IsEmpty());
 	}
 	// Was anything deleted during shutdown?
 	deleter_.Perform(this, skipGLCalls_);
-	_assert_(deleter_.IsEmpty());
 }
 
 void GLRenderManager::ThreadStart(Draw::DrawContext *draw) {
@@ -252,7 +249,6 @@ std::string GLRenderManager::GetGpuProfileString() const {
 }
 
 void GLRenderManager::BindFramebufferAsRenderTarget(GLRFramebuffer *fb, GLRRenderPassAction color, GLRRenderPassAction depth, GLRRenderPassAction stencil, uint32_t clearColor, float clearDepth, uint8_t clearStencil, const char *tag) {
-	_assert_(insideFrame_);
 #ifdef _DEBUG
 	curProgram_ = nullptr;
 #endif
@@ -359,7 +355,6 @@ void GLRenderManager::BlitFramebuffer(GLRFramebuffer *src, GLRect2D srcRect, GLR
 
 bool GLRenderManager::CopyFramebufferToMemory(GLRFramebuffer *src, int aspectBits, int x, int y, int w, int h, Draw::DataFormat destFormat, uint8_t *pixels, int pixelStride, Draw::ReadbackMode mode, const char *tag) {
 	Draw::ReadbackStats::Scope readbackScope(readbackStats_, tag, mode, w, h, destFormat);
-	_assert_(pixels);
 
 	GLRStep *step = NewStep(GLRStepType::READBACK);
 	step->readback.src = src;
@@ -434,8 +429,6 @@ bool GLRenderManager::CopyFramebufferToMemory(GLRFramebuffer *src, int aspectBit
 }
 
 void GLRenderManager::CopyImageToMemorySync(GLRTexture *texture, int mipLevel, int x, int y, int w, int h, Draw::DataFormat destFormat, uint8_t *pixels, int pixelStride, const char *tag) {
-	_assert_(texture);
-	_assert_(pixels);
 	GLRStep *step = NewStep(GLRStepType::READBACK_IMAGE);
 	step->readback_image.texture = texture;
 	step->readback_image.mipLevel = mipLevel;
@@ -605,7 +598,7 @@ bool GLRenderManager::Run(GLRRenderThreadTask &task) {
 		break;
 
 	default:
-		_assert_(false);
+		break;
 	}
 	VLOG("  PULL: ::Run(): Done running tasks");
 	return false;

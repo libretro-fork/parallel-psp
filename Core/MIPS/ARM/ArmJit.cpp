@@ -676,7 +676,6 @@ void ArmJit::UpdateRoundingMode(u32 fcr31) {
 void ArmJit::WriteExit(u32 destination, int exit_num)
 {
 	// NOTE: Can't blindly check for bad destination addresses here, sometimes exits with bad destinations are written intentionally (like breaks).
-	_assert_msg_(exit_num < MAX_JIT_BLOCK_EXITS, "Expected a valid exit_num. dest=%08x", destination);
 
 	WriteDownCount(); 
 	//If nobody has taken care of this yet (this can be removed when all branches are done)

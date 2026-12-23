@@ -138,7 +138,6 @@ public:
 	Gen::X64Reg RX(int freg) const {
 		if (regs[freg].away && regs[freg].location.IsSimpleReg())
 			return regs[freg].location.GetSimpleReg();
-		_assert_msg_(false, "Not so simple - f%i", freg);
 		return (Gen::X64Reg)-1;
 	}
 
@@ -146,7 +145,6 @@ public:
 		_dbg_assert_msg_(vregs[vreg].lane == 0, "SIMD reg %d used as V reg (use VSX instead). pc=%08x", vreg, mips_->pc);
 		if (vregs[vreg].away && vregs[vreg].location.IsSimpleReg())
 			return vregs[vreg].location.GetSimpleReg();
-		_assert_msg_(false, "Not so simple - v%i", vreg);
 		return (Gen::X64Reg)-1;
 	}
 
@@ -154,7 +152,6 @@ public:
 		_dbg_assert_msg_(vregs[vs[0]].lane != 0, "V reg %d used as VS reg (use VX instead). pc=%08x", vs[0], mips_->pc);
 		if (vregs[vs[0]].away && vregs[vs[0]].location.IsSimpleReg())
 			return vregs[vs[0]].location.GetSimpleReg();
-		_assert_msg_(false, "Not so simple - v%i", vs[0]);
 		return (Gen::X64Reg)-1;
 	}
 

@@ -498,7 +498,6 @@ void ConvertToD16(uint8_t *dst, const uint8_t *src, uint32_t dstStride, uint32_t
 			}
 		}
 	} else if (format == Draw::DataFormat::D16) {
-		_assert_(src != dst);
 		const uint16_t *src16 = (const uint16_t *)src;
 		uint16_t *dst16 = (uint16_t *)dst;
 		for (uint32_t y = 0; y < height; ++y) {
@@ -507,7 +506,6 @@ void ConvertToD16(uint8_t *dst, const uint8_t *src, uint32_t dstStride, uint32_t
 			dst16 += dstStride;
 		}
 	} else if (format == Draw::DataFormat::D24_S8) {
-		_assert_(src != dst);
 		const uint32_t *src32 = (const uint32_t *)src;
 		uint16_t *dst16 = (uint16_t *)dst;
 		for (uint32_t y = 0; y < height; ++y) {

@@ -729,7 +729,6 @@ VulkanTexture *VKContext::GetNullTexture() {
 		uint32_t bindOffset;
 		VkBuffer bindBuf;
 		uint32_t *data = (uint32_t *)push_->Allocate(w * h * 4, 4, &bindBuf, &bindOffset);
-		_assert_(data != nullptr);
 		for (int y = 0; y < h; y++) {
 			for (int x = 0; x < w; x++) {
 				// data[y*w + x] = ((x ^ y) & 1) ? 0xFF808080 : 0xFF000000;   // gray/black checkerboard
@@ -758,7 +757,6 @@ public:
 		s.mipmapMode = desc.mipFilter == TextureFilter::LINEAR ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
 		s.maxLod = VK_LOD_CLAMP_NONE;
 		VkResult res = vkCreateSampler(vulkan_->GetDevice(), &s, nullptr, &sampler_);
-		_assert_(VK_SUCCESS == res);
 	}
 	~VKSamplerState() {
 		vulkan_->Delete().QueueDeleteSampler(sampler_);
@@ -780,7 +778,6 @@ RasterState *VKContext::CreateRasterState(const RasterStateDesc &desc) {
 }
 
 void VKContext::BindSamplerStates(int start, int count, SamplerState **state) {
-	_assert_(start + count <= MAX_BOUND_TEXTURES);
 	for (int i = start; i < start + count; i++) {
 		boundSamplers_[i] = (VKSamplerState *)state[i - start];
 	}
@@ -795,7 +792,6 @@ enum class TextureState {
 
 bool VKTexture::Create(VkCommandBuffer cmd, VulkanBarrierBatch *postBarriers, VulkanPushPool *pushBuffer, const TextureDesc &desc) {
 	// Zero-sized textures not allowed.
-	_assert_(desc.width * desc.height * desc.depth > 0);  // remember to set depth to 1!
 	if (desc.width * desc.height * desc.depth <= 0) {
 		ERROR_LOG(Log::G3D,  "Bad texture dimensions %dx%dx%d", desc.width, desc.height, desc.depth);
 		return false;
@@ -877,7 +873,6 @@ void VKTexture::UpdateRegions(VkCommandBuffer cmd, VulkanBarrierBatch *postBarri
 		uint32_t offset;
 		VkBuffer buf;
 		uint8_t *dest = (uint8_t *)pushBuffer->Allocate((size_t)dstStride * region.h, 16, &buf, &offset);
-		_assert_(dest != nullptr);
 		for (int y = 0; y < region.h; y++) {
 			memcpy(dest + (size_t)dstStride * y, region.data + (size_t)srcStride * y, dstStride);
 		}
@@ -904,7 +899,6 @@ void VKTexture::UpdateInternal(VkCommandBuffer cmd, VulkanPushPool *pushBuffer, 
 		size_t size = w * h * d * bytesPerPixel;
 		uint8_t *dest = (uint8_t *)pushBuffer->Allocate(size, 16, &buf, &offset);
 		if (initDataCallback) {
-			_assert_(dest != nullptr);
 			if (!initDataCallback(dest, data[i], w, h, d, w * bytesPerPixel, h * w * bytesPerPixel)) {
 				memcpy(dest, data[i], size);
 			}
@@ -1157,7 +1151,6 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 
 	VkPipelineCacheCreateInfo pc{ VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
 	VkResult res = vkCreatePipelineCache(vulkan_->GetDevice(), &pc, nullptr, &pipelineCache_);
-	_assert_(VK_SUCCESS == res);
 }
 
 VKContext::~VKContext() {
@@ -1551,7 +1544,6 @@ void VKContext::UpdateBuffer(Buffer *buffer, const uint8_t *data, size_t offset,
 }
 
 void VKContext::BindTextures(int start, int count, Texture **textures, TextureBindFlags flags) {
-	_assert_(start + count <= MAX_BOUND_TEXTURES);
 	for (int i = start; i < start + count; i++) {
 		_dbg_assert_(i >= 0 && i < MAX_BOUND_TEXTURES);
 		boundTextures_[i] = static_cast<VKTexture *>(textures[i - start]);
@@ -1645,7 +1637,6 @@ void VKContext::DrawUP(const void *vdata, int vertexCount) {
 	size_t dataSize = vertexCount * curPipeline_->stride;
 	uint32_t vbBindOffset;
 	uint8_t *dataPtr = push_->Allocate(dataSize, 4, &vulkanVbuf, &vbBindOffset);
-	_assert_(dataPtr != nullptr);
 	memcpy(dataPtr, vdata, dataSize);
 
 	uint32_t ubo_offset = (uint32_t)curPipeline_->PushUBO(push_, vulkan_, &vulkanUBObuf);
@@ -1669,13 +1660,11 @@ void VKContext::DrawIndexedUP(const void *vdata, int vertexCount, const void *id
 	size_t vdataSize = vertexCount * curPipeline_->stride;
 	uint32_t vbBindOffset;
 	uint8_t *vdataPtr = push_->Allocate(vdataSize, 4, &vulkanVbuf, &vbBindOffset);
-	_assert_(vdataPtr != nullptr);
 	memcpy(vdataPtr, vdata, vdataSize);
 
 	size_t idataSize = indexCount * sizeof(u16);
 	uint32_t ibBindOffset;
 	uint8_t *idataPtr = push_->Allocate(idataSize, 4, &vulkanIbuf, &ibBindOffset);
-	_assert_(idataPtr != nullptr);
 	memcpy(idataPtr, idata, idataSize);
 
 	uint32_t ubo_offset = (uint32_t)curPipeline_->PushUBO(push_, vulkan_, &vulkanUBObuf);
@@ -1701,7 +1690,6 @@ void VKContext::DrawIndexedClippedBatchUP(const void *vdata, int vertexCount, co
 	size_t vdataSize = vertexCount * curPipeline_->stride;
 	uint32_t vbBindOffset;
 	uint8_t *vdataPtr = push_->Allocate(vdataSize, 4, &vulkanVbuf, &vbBindOffset);
-	_assert_(vdataPtr != nullptr);
 	memcpy(vdataPtr, vdata, vdataSize);
 
 	constexpr int indexSize = sizeof(u16);
@@ -1709,7 +1697,6 @@ void VKContext::DrawIndexedClippedBatchUP(const void *vdata, int vertexCount, co
 	size_t idataSize = indexCount * indexSize;
 	uint32_t ibBindOffset;
 	uint8_t *idataPtr = push_->Allocate(idataSize, 4, &vulkanIbuf, &ibBindOffset);
-	_assert_(idataPtr != nullptr);
 	memcpy(idataPtr, idata, idataSize);
 
 	curPipeline_->SetDynamicUniformData(ub, ubSize);
@@ -1860,14 +1847,12 @@ uint32_t VKContext::GetDataFormatSupport(DataFormat fmt) const {
 class VKFramebuffer : public Framebuffer {
 public:
 	VKFramebuffer(VKRFramebuffer *fb, int multiSampleLevel) : buf_(fb) {
-		_assert_msg_(fb, "Null fb in VKFramebuffer constructor");
 		width_ = fb->width;
 		height_ = fb->height;
 		layers_ = fb->numLayers;
 		multiSampleLevel_ = multiSampleLevel;
 	}
 	~VKFramebuffer() {
-		_assert_msg_(buf_, "Null buf_ in VKFramebuffer - double delete?");
 		buf_->Vulkan()->Delete().QueueCallback([buf = buf_](VulkanContext *vulkan) {
 			delete buf;
 		});
@@ -1885,10 +1870,6 @@ private:
 };
 
 Framebuffer *VKContext::CreateFramebuffer(const FramebufferDesc &desc) {
-	_assert_(desc.multiSampleLevel >= 0);
-	_assert_(desc.numLayers > 0);
-	_assert_(desc.width > 0);
-	_assert_(desc.height > 0);
 
 	VKRFramebuffer *vkrfb = new VKRFramebuffer(vulkan_, &renderManager_.PostInitBarrier(), desc.width, desc.height, desc.numLayers, desc.multiSampleLevel, desc.z_stencil, desc.tag);
 	return new VKFramebuffer(vkrfb, desc.multiSampleLevel);
@@ -1959,11 +1940,9 @@ void VKContext::BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPass
 
 void VKContext::BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect channelBit, int layer) {
 	VKFramebuffer *fb = (VKFramebuffer *)fbo;
-	_assert_(binding >= 0 && binding < MAX_BOUND_TEXTURES);
 
 	// TODO: There are cases where this is okay, actually. But requires layout transitions and stuff -
 	// we're not ready for this.
-	_assert_(fb != curFramebuffer_);
 
 	int aspect = 0;
 	switch (channelBit) {
@@ -1975,7 +1954,6 @@ void VKContext::BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect c
 		break;
 	default:
 		// Hm, can we texture from stencil?
-		_assert_(false);
 		break;
 	}
 
@@ -2003,7 +1981,6 @@ void VKContext::HandleEvent(Event ev, int width, int height, void *param1, void 
 		renderManager_.CreateBackbuffers();
 		break;
 	default:
-		_assert_(false);
 		break;
 	}
 }

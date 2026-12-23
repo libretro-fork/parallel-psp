@@ -101,14 +101,12 @@ void RiscVJitBackend::GenerateFixedCode(MIPSState *mipsState) {
 
 	// Start by saving some regs on the stack.  There are 12 GPs and 12 FPs we want.
 	// Note: we leave R_SP as, well, SP, so it doesn't need to be saved.
-	_assert_msg_(cpu_info.Mode64bit, "RiscVAsm currently assumes RV64, not RV32 or RV128");
 	static constexpr RiscVReg regs_to_save[]{ R_RA, X8, X9, X18, X19, X20, X21, X22, X23, X24, X25, X26, X27 };
 	// TODO: Maybe we shouldn't regalloc all of these?  Is it worth it?
 	static constexpr RiscVReg regs_to_save_fp[]{ F8, F9, F18, F19, F20, F21, F22, F23, F24, F25, F26, F27 };
 	int saveSize = (XLEN / 8) * (int)(ARRAY_SIZE(regs_to_save) + ARRAY_SIZE(regs_to_save_fp));
 	if (saveSize & 0xF)
 		saveSize += 8;
-	_assert_msg_((saveSize & 0xF) == 0, "Stack must be kept aligned");
 	int saveOffset = 0;
 	ADDI(R_SP, R_SP, -saveSize);
 	for (RiscVReg r : regs_to_save) {
@@ -119,7 +117,6 @@ void RiscVJitBackend::GenerateFixedCode(MIPSState *mipsState) {
 		FS(64, r, R_SP, saveOffset);
 		saveOffset += XLEN / 8;
 	}
-	_assert_(saveOffset <= saveSize);
 
 	// Fixed registers, these are always kept when in Jit context.
 	LI(MEMBASEREG, Memory::base, SCRATCH1);
@@ -209,7 +206,6 @@ void RiscVJitBackend::GenerateFixedCode(MIPSState *mipsState) {
 	SaveStaticRegisters();
 	RestoreRoundingMode(true);
 
-	_assert_msg_(cpu_info.Mode64bit, "RiscVAsm currently assumes RV64, not RV32 or RV128");
 	saveOffset = 0;
 	for (RiscVReg r : regs_to_save) {
 		LD(r, R_SP, saveOffset);

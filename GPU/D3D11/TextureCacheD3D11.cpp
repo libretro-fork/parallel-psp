@@ -263,7 +263,6 @@ void TextureCacheD3D11::BuildTexture(TexCacheEntry *const entry) {
 
 	ID3D11ShaderResourceView *view;
 	ID3D11Resource *texture = DxTex(entry);
-	_assert_(texture == nullptr);
 
 	// The PSP only supports 8 mip levels, but we support more in the texture replacer. 16 will never run out,
 	// D3D11 caps textures at 16384 pixels anyway.

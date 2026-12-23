@@ -62,7 +62,6 @@ void Arm64JitBackend::UpdateFCR31(MIPSState *mipsState) {
 }
 
 static void NoBlockExits() {
-	_assert_msg_(false, "Never exited block, invalid IR?");
 }
 
 // TODO: Much of this function should be merged with the same function for the other backends.

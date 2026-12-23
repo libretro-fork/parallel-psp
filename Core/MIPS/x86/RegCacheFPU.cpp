@@ -107,8 +107,6 @@ void FPURegCache::ReduceSpillLockV(const u8 *vec, VectorSize sz) {
 
 void FPURegCache::FlushRemap(int oldreg, int newreg) {
 	OpArg oldLocation = regs[oldreg].location;
-	_assert_msg_(oldLocation.IsSimpleReg(), "FlushRemap: Must already be in an x86 SSE register");
-	_assert_msg_(regs[oldreg].lane == 0, "FlushRemap only supports FPR registers");
 
 	X64Reg xr = oldLocation.GetSimpleReg();
 	if (oldreg == newreg) {
@@ -236,7 +234,6 @@ bool FPURegCache::CanMapVS(const u8 *v, VectorSize vsz) {
 		if (vregs[v[i]].locked) {
 			return false;
 		}
-		_assert_msg_(!vregs[v[i]].location.IsImm(), "Cannot handle imms in fp cache.");
 	}
 
 	return true;
@@ -576,7 +573,6 @@ void FPURegCache::SimpleRegV(const u8 v, int flags) {
 		if (flags & MAP_DIRTY) {
 			xregs[VX(v)].dirty = true;
 		}
-		_assert_msg_(vr.location.IsSimpleReg(), "not loaded and not simple.");
 	}
 	Invariant();
 }
@@ -594,13 +590,10 @@ void FPURegCache::ReleaseSpillLocks() {
 
 void FPURegCache::MapReg(const int i, bool doLoad, bool makeDirty) {
 	pendingFlush = true;
-	_assert_msg_(!regs[i].location.IsImm(), "WTF - FPURegCache::MapReg - imm");
-	_assert_msg_(i >= 0 && i < NUM_MIPS_FPRS, "WTF - FPURegCache::MapReg - invalid mips reg %d", i);
 
 	if (!regs[i].away) {
 		// Reg is at home in the memory register file. Let's pull it out.
 		X64Reg xr = GetFreeXReg();
-		_assert_msg_(xr < NUM_X_FPREGS, "WTF - FPURegCache::MapReg - invalid reg %d", (int)xr);
 		xregs[xr].mipsReg = i;
 		xregs[xr].dirty = makeDirty;
 		OpArg newloc = ::Gen::R(xr);
@@ -618,7 +611,6 @@ void FPURegCache::MapReg(const int i, bool doLoad, bool makeDirty) {
 	} else {
 		// There are no immediates in the FPR reg file, so we already had this in a register. Make dirty as necessary.
 		xregs[RX(i)].dirty |= makeDirty;
-		_assert_msg_(regs[i].location.IsSimpleReg(), "not loaded and not simple.");
 	}
 	Invariant();
 }
@@ -633,18 +625,14 @@ static int MMShuffleSwapTo0(int lane) {
 	} else if (lane == 3) {
 		return _MM_SHUFFLE(0, 2, 1, 3);
 	} else {
-		_assert_msg_(false, "MMShuffleSwapTo0: Invalid lane %d", lane);
 		return 0;
 	}
 }
 
 void FPURegCache::StoreFromRegister(int i) {
-	_assert_msg_(!regs[i].location.IsImm(), "WTF - FPURegCache::StoreFromRegister - it's an imm");
-	_assert_msg_(i >= 0 && i < NUM_MIPS_FPRS, "WTF - FPURegCache::StoreFromRegister - invalid mipsreg %i PC=%08x", i, js_->compilerPC);
 
 	if (regs[i].away) {
 		X64Reg xr = regs[i].location.GetSimpleReg();
-		_assert_msg_(xr < NUM_X_FPREGS, "WTF - FPURegCache::StoreFromRegister - invalid reg: x %i (mr: %i). PC=%08x", (int)xr, i, js_->compilerPC);
 		if (regs[i].lane != 0) {
 			const int *mri = xregs[xr].mipsRegs;
 			int seq = 1;
@@ -717,17 +705,13 @@ void FPURegCache::StoreFromRegister(int i) {
 		}
 		xregs[xr].dirty = false;
 		regs[i].away = false;
-	} else {
-		//	_assert_msg_(false,"already stored");
 	}
 	Invariant();
 }
 
 void FPURegCache::DiscardR(int i) {
-	_assert_msg_(!regs[i].location.IsImm(), "FPU can't handle imm yet.");
 	if (regs[i].away) {
 		X64Reg xr = regs[i].location.GetSimpleReg();
-		_assert_msg_(xr < NUM_X_FPREGS, "DiscardR: MipsReg had bad X64Reg");
 		// Note that we DO NOT write it back here. That's the whole point of Discard.
 		if (regs[i].lane != 0) {
 			// But we can't just discard all of them in SIMD, just the one lane.
@@ -760,19 +744,15 @@ void FPURegCache::DiscardR(int i) {
 		regs[i].away = false;
 		regs[i].tempLocked = false;
 	} else {
-		//	_assert_msg_(false,"already stored");
 		regs[i].tempLocked = false;
 	}
 	Invariant();
 }
 
 void FPURegCache::DiscardVS(int vreg) {
-	_assert_msg_(!vregs[vreg].location.IsImm(), "FPU can't handle imm yet.");
 
 	if (vregs[vreg].away) {
-		_assert_msg_(vregs[vreg].lane != 0, "VS expects a SIMD reg.");
 		X64Reg xr = vregs[vreg].location.GetSimpleReg();
-		_assert_msg_(xr < NUM_X_FPREGS, "DiscardR: MipsReg had bad X64Reg");
 		// Note that we DO NOT write it back here. That's the whole point of Discard.
 		for (int i = 0; i < 4; ++i) {
 			int mr = xregs[xr].mipsRegs[i];
@@ -804,7 +784,6 @@ int FPURegCache::GetTempR() {
 		}
 	}
 
-	_assert_msg_(false, "Regcache ran out of temp regs, might need to DiscardR() some.");
 	return -1;
 }
 
@@ -843,7 +822,6 @@ int FPURegCache::GetTempVS(u8 *v, VectorSize vsz) {
 	}
 
 	if (found != n) {
-		_assert_msg_(false, "Regcache ran out of temp regs, might need to DiscardR() some.");
 		return -1;
 	}
 
@@ -859,7 +837,6 @@ void FPURegCache::Flush() {
 		return;
 	}
 	for (int i = 0; i < NUM_MIPS_FPRS; i++) {
-		_assert_msg_(!regs[i].locked, "Somebody forgot to unlock MIPS reg %d.", i);
 		if (regs[i].away) {
 			if (regs[i].location.IsSimpleReg()) {
 				X64Reg xr = RX(i);
@@ -868,7 +845,6 @@ void FPURegCache::Flush() {
 			} else if (regs[i].location.IsImm()) {
 				StoreFromRegister(i);
 			} else {
-				_assert_msg_(false, "Jit64 - Flush unhandled case, reg %i PC: %08x", i, mips_->pc);
 			}
 		}
 	}
@@ -898,7 +874,6 @@ OpArg FPURegCache::GetDefaultLocation(int reg) const {
 
 void FPURegCache::Invariant() const {
 #if 0
-	_assert_msg_(SanityCheck() == 0, "Sanity check failed: %d", SanityCheck());
 #endif
 }
 
@@ -1032,7 +1007,6 @@ X64Reg FPURegCache::GetFreeXReg() {
 	X64Reg res;
 	int obtained = GetFreeXRegs(&res, 1);
 
-	_assert_msg_(obtained == 1, "Regcache ran out of regs");
 	return res;
 }
 
@@ -1061,7 +1035,6 @@ int FPURegCache::GetFreeXRegs(X64Reg *res, int n, bool spill) {
 		for (int i = 0; i < aCount; i++) {
 			X64Reg xr = (X64Reg)aOrder[i];
 			int preg = xregs[xr].mipsReg;
-			_assert_msg_(preg >= -1 && preg < NUM_MIPS_FPRS, "WTF - FPURegCache::GetFreeXRegs - invalid mips reg %d in xr %d", preg, (int)xr);
 
 			// We're only spilling here, so don't overlap.
 			if (preg != -1 && !regs[preg].locked) {
@@ -1082,7 +1055,6 @@ int FPURegCache::GetFreeXRegs(X64Reg *res, int n, bool spill) {
 
 void FPURegCache::FlushX(X64Reg reg) {
 	if (reg >= NUM_X_FPREGS) {
-		_assert_msg_(false, "Flushing non existent reg");
 	} else if (xregs[reg].mipsReg != -1) {
 		StoreFromRegister(xregs[reg].mipsReg);
 	}

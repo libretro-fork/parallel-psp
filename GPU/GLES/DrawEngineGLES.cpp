@@ -75,7 +75,6 @@ void DrawEngineGLES::DeviceRestore(Draw::DrawContext *draw) {
 }
 
 void DrawEngineGLES::InitDeviceObjects() {
-	_assert_msg_(render_ != nullptr, "Render manager must be set");
 
 	for (int i = 0; i < GLRenderManager::MAX_INFLIGHT_FRAMES; i++) {
 		frameData_[i].pushVertex = render_->CreatePushBuffer(i, GL_ARRAY_BUFFER, 2 * 1024 * 1024, 256, "game_vertex");

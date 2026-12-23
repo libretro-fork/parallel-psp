@@ -436,14 +436,12 @@ MemSlabMap::Slab *MemSlabMap::Merge(Slab *a, Slab *b) {
 	Slab *keep = b->end - b->start > a->end - a->start ? b : a;
 	Slab *gone = keep == a ? b : a;
 	if (keep->next == gone) {
-		_assert_(keep->end == gone->start);
 		keep->end = gone->end;
 		keep->next = gone->next;
 
 		if (keep->next)
 			keep->next->prev = keep;
 	} else if (keep->prev == gone) {
-		_assert_(gone->end == keep->start);
 		keep->start = gone->start;
 		keep->prev = gone->prev;
 
@@ -452,7 +450,6 @@ MemSlabMap::Slab *MemSlabMap::Merge(Slab *a, Slab *b) {
 		else if (first_ == gone)
 			first_ = keep;
 	} else {
-		_assert_(false);
 	}
 	SetHeads(keep, gone->start, gone->end);
 	if (gone->ticks > keep->ticks) {

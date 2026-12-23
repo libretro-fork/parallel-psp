@@ -170,7 +170,6 @@ void ReplacedTexture::PurgeIfNotUsedSinceTime(double t) {
 
 // This can only return true if ACTIVE or NOT_FOUND.
 bool ReplacedTexture::Poll(bool wait) {
-	_assert_(vfs_ != nullptr);
 
 	double now = time_now_d();
 
@@ -203,7 +202,6 @@ bool ReplacedTexture::Poll(bool wait) {
 
 	lastUsed_ = now;
 
-	_assert_(!threadWaitable_);
 	threadWaitable_ = new LimitedWaitable();
 	SetState(ReplacementState::PENDING);
 	g_threadManager.EnqueueTask(new ReplacedTextureTask(vfs_, *this, threadWaitable_));
@@ -211,7 +209,6 @@ bool ReplacedTexture::Poll(bool wait) {
 		threadWaitable_->Wait();
 	if (threadWaitable_->Ready()) {
 		// If we successfully wait here, we're done. The thread will set state accordingly.
-		_assert_(State() == ReplacementState::ACTIVE || State() == ReplacementState::NOT_FOUND || State() == ReplacementState::CANCEL_INIT);
 		delete threadWaitable_;
 		threadWaitable_ = nullptr;
 		return true;
@@ -761,8 +758,6 @@ ReplacedTexture::LoadLevelResult ReplacedTexture::LoadLevelData(VFSFileReference
 }
 
 bool ReplacedTexture::CopyLevelTo(int level, uint8_t *out, size_t outDataSize, int rowPitch) {
-	_assert_msg_((size_t)level < levels_.size(), "Invalid miplevel");
-	_assert_msg_(out != nullptr && rowPitch > 0, "Invalid out/pitch");
 
 	if (State() != ReplacementState::ACTIVE) {
 		WARN_LOG(Log::TexReplacement, "Init not done yet");
@@ -798,7 +793,6 @@ bool ReplacedTexture::CopyLevelTo(int level, uint8_t *out, size_t outDataSize, i
 			return false;
 		}
 
-		_assert_msg_(data.size() == info.w * info.h * 4, "Data has wrong size");
 
 		if (rowPitch == info.w * 4) {
 #ifdef PARALLEL_COPY

@@ -148,12 +148,10 @@ void ServerRequest::WriteHttpResponseHeader(const char *ver, int status, int64_t
 }
 
 void ServerRequest::WritePartial() const {
-	_assert_(fd_);
 	out_->Flush();
 }
 
 void ServerRequest::Write() {
-	_assert_(fd_);
 	WritePartial();
 	Close();
 }

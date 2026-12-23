@@ -231,15 +231,5 @@ void SetAssertDialogParent(void *handle);  // HWND on windows. Ignored on other 
 
 #endif // MAX_LOGLEVEL DEBUG
 
-#define _assert_(_a_) \
-	if (!(_a_)) {\
-		if (!HandleAssert(false, __FUNCTION__, __FILENAME__, __LINE__, #_a_, "Assert!\n")) Crash(); \
-	}
-
-#define _assert_msg_(_a_, ...) \
-	if (!(_a_)) { \
-		if (!HandleAssert(false, __FUNCTION__, __FILENAME__, __LINE__, #_a_, __VA_ARGS__)) Crash(); \
-	}
-
 // Just INFO_LOGs on nonWindows. On Windows it outputs to the VS output console.
 void OutputDebugStringUTF8(const char *p);

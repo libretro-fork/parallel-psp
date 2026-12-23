@@ -369,7 +369,6 @@ void IRNativeBackend::CompileIRInst(IRInst inst) {
 		break;
 
 	default:
-		_assert_msg_(false, "Unexpected IR op %d", (int)inst.op);
 		CompIR_Generic(inst);
 		break;
 	}
@@ -619,7 +618,6 @@ void IRNativeBlockCacheDebugInterface::GetBlockCodeRange(int blockNum, int *star
 			endOffset = (int)codeBlock_->GetOffset(codeBlock_->GetCodePtr());
 		} else {
 			endOffset = irBlocks_.GetBlock(blockNum + 1)->GetNativeOffset();
-			_assert_msg_(endOffset >= blockOffset, "Next block not sequential, block=%d/%08x, next=%d/%08x", blockNum, blockOffset, blockNum + 1, endOffset);
 		}
 	}
 

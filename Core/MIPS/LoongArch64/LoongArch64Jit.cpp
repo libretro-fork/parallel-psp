@@ -52,7 +52,6 @@ LoongArch64JitBackend::~LoongArch64JitBackend(){
 }
 
 static void NoBlockExits() {
-	_assert_msg_(false, "Never exited block, invalid IR?");
 }
 
 bool LoongArch64JitBackend::CompileBlock(IRBlockCache *irBlockCache, int block_num) {

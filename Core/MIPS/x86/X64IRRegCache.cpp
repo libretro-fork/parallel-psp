@@ -113,7 +113,6 @@ const int *X64IRRegCache::GetAllocationOrder(MIPSLoc type, MIPSMap flags, int &c
 		count = ARRAY_SIZE(allocationOrder);
 		return allocationOrder;
 	} else {
-		_assert_msg_(false, "Allocation order not yet implemented");
 		count = 0;
 		return nullptr;
 	}
@@ -224,7 +223,7 @@ X64Reg X64IRRegCache::TryMapTempImm(IRReg r, X64Map flags) {
 		case X64Map::HIGH_DATA:
 			return r == RCX;
 		default:
-			_assert_msg_(false, "Unexpected flags");
+			break;
 		}
 		return false;
 	};
@@ -375,7 +374,6 @@ X64Reg X64IRRegCache::MapVec4(IRReg first, MIPSMap mapFlags) {
 }
 
 void X64IRRegCache::AdjustNativeRegAsPtr(IRNativeReg nreg, bool state) {
-	_assert_(nreg >= 0 && nreg < NUM_X_REGS);
 	X64Reg r = FromNativeReg(nreg);
 	if (state) {
 #if defined(MASKED_PSP_MEMORY)
@@ -400,18 +398,14 @@ void X64IRRegCache::LoadNativeReg(IRNativeReg nreg, IRReg first, int lanes) {
 	X64Reg r = FromNativeReg(nreg);
 	_dbg_assert_(first != MIPS_REG_ZERO);
 	if (nreg < NUM_X_REGS) {
-		_assert_(lanes == 1 || (lanes == 2 && first == IRREG_LO));
 		if (lanes == 1)
 			emit_->MOV(32, ::R(r), MDisp(CTXREG, -128 + GetMipsRegOffset(first)));
 #if PPSSPP_ARCH(AMD64)
 		else if (lanes == 2)
 			emit_->MOV(64, ::R(r), MDisp(CTXREG, -128 + GetMipsRegOffset(first)));
 #endif
-		else
-			_assert_(false);
 	} else {
 		_dbg_assert_(nreg < NUM_X_REGS + NUM_X_FREGS);
-		_assert_msg_(mr[first].loc == MIPSLoc::FREG, "Cannot load this type: %d", (int)mr[first].loc);
 		if (lanes == 1)
 			emit_->MOVSS(r, MDisp(CTXREG, -128 + GetMipsRegOffset(first)));
 		else if (lanes == 2)
@@ -420,8 +414,6 @@ void X64IRRegCache::LoadNativeReg(IRNativeReg nreg, IRReg first, int lanes) {
 			emit_->MOVAPS(r, MDisp(CTXREG, -128 + GetMipsRegOffset(first)));
 		else if (lanes == 4)
 			emit_->MOVUPS(r, MDisp(CTXREG, -128 + GetMipsRegOffset(first)));
-		else
-			_assert_(false);
 	}
 }
 
@@ -429,19 +421,14 @@ void X64IRRegCache::StoreNativeReg(IRNativeReg nreg, IRReg first, int lanes) {
 	X64Reg r = FromNativeReg(nreg);
 	_dbg_assert_(first != MIPS_REG_ZERO);
 	if (nreg < NUM_X_REGS) {
-		_assert_(lanes == 1 || (lanes == 2 && first == IRREG_LO));
-		_assert_(mr[first].loc == MIPSLoc::REG || mr[first].loc == MIPSLoc::REG_IMM);
 		if (lanes == 1)
 			emit_->MOV(32, MDisp(CTXREG, -128 + GetMipsRegOffset(first)), ::R(r));
 #if PPSSPP_ARCH(AMD64)
 		else if (lanes == 2)
 			emit_->MOV(64, MDisp(CTXREG, -128 + GetMipsRegOffset(first)), ::R(r));
 #endif
-		else
-			_assert_(false);
 	} else {
 		_dbg_assert_(nreg < NUM_X_REGS + NUM_X_FREGS);
-		_assert_msg_(mr[first].loc == MIPSLoc::FREG, "Cannot store this type: %d", (int)mr[first].loc);
 		if (lanes == 1)
 			emit_->MOVSS(MDisp(CTXREG, -128 + GetMipsRegOffset(first)), r);
 		else if (lanes == 2)
@@ -450,8 +437,6 @@ void X64IRRegCache::StoreNativeReg(IRNativeReg nreg, IRReg first, int lanes) {
 			emit_->MOVAPS(MDisp(CTXREG, -128 + GetMipsRegOffset(first)), r);
 		else if (lanes == 4)
 			emit_->MOVUPS(MDisp(CTXREG, -128 + GetMipsRegOffset(first)), r);
-		else
-			_assert_(false);
 	}
 }
 
@@ -469,8 +454,6 @@ bool X64IRRegCache::TransferNativeReg(IRNativeReg nreg, IRNativeReg dest, MIPSLo
 		int oldlanes = 0;
 		while (mr[oldfirst + oldlanes].nReg == nreg)
 			oldlanes++;
-		_assert_msg_(oldlanes != 0, "TransferNativeReg encountered nreg mismatch");
-		_assert_msg_(oldlanes != lanes, "TransferNativeReg transfer to same lanecount, misaligned?");
 
 		if (lanes == 1 && TransferVecTo1(nreg, dest, first, oldlanes))
 			return true;
@@ -731,7 +714,6 @@ void X64IRRegCache::SetNativeRegValue(IRNativeReg nreg, uint32_t imm) {
 }
 
 void X64IRRegCache::StoreRegValue(IRReg mreg, uint32_t imm) {
-	_assert_(IsValidGPRNoZero(mreg));
 	// Try to optimize using a different reg.
 	X64Reg storeReg = INVALID_REG;
 

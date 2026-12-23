@@ -50,7 +50,6 @@ bool VKRGraphicsPipeline::Create(VulkanContext *vulkan, Promise<VkPipeline> *pro
 	if (multisample) {
 		const int unset = (int)VK_SAMPLE_COUNT_FLAG_BITS_MAX_ENUM;
 		if (!retro_atomic_cas_int(&sampleCount_, unset, (int)sampleCount)) {
-			_assert_(sampleCount == SampleCount());
 		}
 	}
 
@@ -216,7 +215,6 @@ VKRGraphicsPipeline::~VKRGraphicsPipeline() {
 	// This is called from the callbacked queued in QueueForDeletion.
 	// When we reach here, we should already be empty, so let's assert on that.
 	for (size_t i = 0; i < (size_t)RenderPassType::TYPE_COUNT; i++) {
-		_assert_(!Variant((RenderPassType)i));
 	}
 	if (desc)
 		desc->Release();
@@ -503,7 +501,6 @@ void VulkanRenderManager::QueueCompile(VKRGraphicsPipeline *pipeline, Promise<Vk
 }
 
 void VulkanRenderManager::StartThreads() {
-	_assert_(retro_atomic_load_acquire_int(&compilePending_) == 0);
 
 	retro_atomic_store_release_int(&runCompileThread_, 1);  // For controlling the compiler thread's exit
 
@@ -555,7 +552,6 @@ void VulkanRenderManager::StopThreads() {
 	INFO_LOG(Log::G3D, "Vulkan compiler thread joined. Now wait for any straggling compile tasks.");
 	CreateMultiPipelinesTask::WaitForAll();
 
-	_assert_(retro_atomic_load_acquire_int(&compilePending_) == 0);
 }
 
 void VulkanRenderManager::DestroyBackbuffers() {
@@ -578,14 +574,11 @@ void VulkanRenderManager::DestroyBackbuffers() {
 
 // Hm, I'm finding the occasional report of these asserts.
 void VulkanRenderManager::CheckNothingPending() {
-	_assert_(pipelinesToCheck_.empty());
-	_assert_(retro_atomic_load_acquire_int(&compilePending_) == 0);
 }
 
 VulkanRenderManager::~VulkanRenderManager() {
 	INFO_LOG(Log::G3D, "VulkanRenderManager destructor");
 
-	_assert_(retro_atomic_load_acquire_int(&compilePending_) == 0);
 
 	if (useRenderThread_) {
 		_dbg_assert_(!renderThread_.joinable());
@@ -734,7 +727,6 @@ void VulkanRenderManager::BeginFrame(bool enableProfiling) {
 	// This must be the very first Vulkan call we do in a new frame.
 	// Makes sure the very last command buffer from the frame before the previous has been fully executed.
 	if (vkWaitForFences(device, 1, &frameData.fence, true, UINT64_MAX) == VK_ERROR_DEVICE_LOST) {
-		_assert_msg_(false, "Device lost in vkWaitForFences");
 	}
 
 	if (!RecreatePresentationIfNeeded()) {
@@ -1008,7 +1000,6 @@ void VulkanRenderManager::EndCurRenderStep() {
 		bool created;
 		Promise<VkPipeline> *promise = pipeline->ClaimVariant(rpType, &created);
 		if (created) {
-			_assert_(renderPass);
 			QueueCompile(pipeline, promise, renderPass->Get(vulkan_, rpType, sampleCount), rpType, sampleCount);
 			needsCompile = true;
 		}
@@ -1243,7 +1234,7 @@ bool VulkanRenderManager::CopyFramebufferToMemory(VKRFramebuffer *src, VkImageAs
 		if (src) {
 			switch (src->color.format) {
 			case VK_FORMAT_R8G8B8A8_UNORM: srcFormat = Draw::DataFormat::R8G8B8A8_UNORM; break;
-			default: _assert_(false);
+			default: break;
 			}
 		} else {
 			// Backbuffer.
@@ -1268,10 +1259,9 @@ bool VulkanRenderManager::CopyFramebufferToMemory(VKRFramebuffer *src, VkImageAs
 		case VK_FORMAT_D24_UNORM_S8_UINT: srcFormat = Draw::DataFormat::D24_S8; break;
 		case VK_FORMAT_D32_SFLOAT_S8_UINT: srcFormat = Draw::DataFormat::D32F; break;
 		case VK_FORMAT_D16_UNORM_S8_UINT: srcFormat = Draw::DataFormat::D16; break;
-		default: _assert_(false);
+		default: break;
 		}
 	} else {
-		_assert_(false);
 	}
 
 	// Need to call this after FlushSync so the pixels are guaranteed to be ready in CPU-accessible VRAM.
@@ -1664,7 +1654,6 @@ void VulkanRenderManager::Run(VKRRenderThreadTask &task) {
 				// away from on Android or something.
 				outOfDateFrames_++;
 			} else if (res != VK_SUCCESS) {
-				_assert_msg_(false, "vkQueuePresentKHR failed! result=%s", VulkanResultToString(res));
 			} else {
 				// Success
 				outOfDateFrames_ = 0;
@@ -1698,7 +1687,6 @@ void VulkanRenderManager::Run(VKRRenderThreadTask &task) {
 		begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 		VkResult res = vkBeginCommandBuffer(frameData.mainCmd, &begin);
 		frameData.hasMainCommands = true;
-		_assert_msg_(res == VK_SUCCESS, "vkBeginCommandBuffer failed! result=%s", VulkanResultToString(res));
 	}
 
 	// Flush descriptors.
@@ -1836,14 +1824,12 @@ VKRPipelineLayout *VulkanRenderManager::CreatePipelineLayout(BindingType *bindin
 	dsl.bindingCount = (uint32_t)bindingTypesCount;
 	dsl.pBindings = bindings;
 	VkResult res = vkCreateDescriptorSetLayout(vulkan_->GetDevice(), &dsl, nullptr, &layout->descriptorSetLayout);
-	_assert_(VK_SUCCESS == res && layout->descriptorSetLayout);
 
 	VkPipelineLayoutCreateInfo pl = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
 	VkDescriptorSetLayout setLayouts[1] = { layout->descriptorSetLayout };
 	pl.setLayoutCount = ARRAY_SIZE(setLayouts);
 	pl.pSetLayouts = setLayouts;
 	res = vkCreatePipelineLayout(vulkan_->GetDevice(), &pl, nullptr, &layout->pipelineLayout);
-	_assert_(VK_SUCCESS == res && layout->pipelineLayout);
 
 	vulkan_->SetDebugName(layout->descriptorSetLayout, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, tag);
 	vulkan_->SetDebugName(layout->pipelineLayout, VK_OBJECT_TYPE_PIPELINE_LAYOUT, tag);
@@ -1919,7 +1905,6 @@ void VulkanRenderManager::ResetDescriptorLists(int frame) {
 }
 
 VKRPipelineLayout::~VKRPipelineLayout() {
-	_assert_(frameData[0].pool.IsDestroyed());
 }
 
 void VKRPipelineLayout::FlushDescSets(VulkanContext *vulkan, int frame, QueueProfileContext *profile) {

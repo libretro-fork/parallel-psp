@@ -101,7 +101,6 @@ public:
 	{
 		if (regs[preg].away && regs[preg].location.IsSimpleReg()) 
 			return regs[preg].location.GetSimpleReg(); 
-		_assert_msg_(false, "Not so simple - %d", preg); 
 		return (Gen::X64Reg)-1;
 	}
 	Gen::OpArg GetDefaultLocation(MIPSGPReg reg) const;

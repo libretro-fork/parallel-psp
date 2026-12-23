@@ -87,7 +87,6 @@ const int *Arm64IRRegCache::GetAllocationOrder(MIPSLoc type, MIPSMap flags, int 
 		count = ARRAY_SIZE(allocationOrder);
 		return allocationOrder;
 	} else {
-		_assert_msg_(false, "Allocation order not yet implemented");
 		count = 0;
 		return nullptr;
 	}
@@ -116,7 +115,6 @@ void Arm64IRRegCache::EmitLoadStaticRegisters() {
 	for (int i = 0; i < count; ++i) {
 		int offset = GetMipsRegOffset(allocs[i].mr);
 		if (i + 1 < count && allocs[i].mr == allocs[i + 1].mr - 1) {
-			_assert_(!allocs[i].pointerified && !allocs[i + 1].pointerified);
 			emit_->LDP(INDEX_SIGNED, FromNativeReg(allocs[i].nr), FromNativeReg(allocs[i + 1].nr), CTXREG, offset);
 			++i;
 		} else {
@@ -322,7 +320,6 @@ ARM64Reg Arm64IRRegCache::MapVec4(IRReg first, MIPSMap mapFlags) {
 }
 
 void Arm64IRRegCache::AdjustNativeRegAsPtr(IRNativeReg nreg, bool state) {
-	_assert_(nreg >= 0 && nreg < (IRNativeReg)WZR);
 	ARM64Reg r = FromNativeReg64(nreg);
 	if (state) {
 		if (!jo_->enablePointerify) {
@@ -359,24 +356,18 @@ void Arm64IRRegCache::LoadNativeReg(IRNativeReg nreg, IRReg first, int lanes) {
 	ARM64Reg r = FromNativeReg(nreg);
 	_dbg_assert_(first != MIPS_REG_ZERO);
 	if (nreg < NUM_X_REGS) {
-		_assert_(lanes == 1 || (lanes == 2 && first == IRREG_LO));
 		if (lanes == 1)
 			emit_->LDR(INDEX_UNSIGNED, r, CTXREG, GetMipsRegOffset(first));
 		else if (lanes == 2)
 			emit_->LDR(INDEX_UNSIGNED, EncodeRegTo64(r), CTXREG, GetMipsRegOffset(first));
-		else
-			_assert_(false);
 	} else {
 		_dbg_assert_(nreg < NUM_X_REGS + NUM_X_FREGS);
-		_assert_msg_(mr[first].loc == MIPSLoc::FREG, "Cannot load this type: %d", (int)mr[first].loc);
 		if (lanes == 1)
 			fp_->LDR(32, INDEX_UNSIGNED, r, CTXREG, GetMipsRegOffset(first));
 		else if (lanes == 2)
 			fp_->LDR(64, INDEX_UNSIGNED, r, CTXREG, GetMipsRegOffset(first));
 		else if (lanes == 4)
 			fp_->LDR(128, INDEX_UNSIGNED, r, CTXREG, GetMipsRegOffset(first));
-		else
-			_assert_(false);
 	}
 }
 
@@ -384,25 +375,18 @@ void Arm64IRRegCache::StoreNativeReg(IRNativeReg nreg, IRReg first, int lanes) {
 	ARM64Reg r = FromNativeReg(nreg);
 	_dbg_assert_(first != MIPS_REG_ZERO);
 	if (nreg < NUM_X_REGS) {
-		_assert_(lanes == 1 || (lanes == 2 && first == IRREG_LO));
-		_assert_(mr[first].loc == MIPSLoc::REG || mr[first].loc == MIPSLoc::REG_IMM);
 		if (lanes == 1)
 			emit_->STR(INDEX_UNSIGNED, r, CTXREG, GetMipsRegOffset(first));
 		else if (lanes == 2)
 			emit_->STR(INDEX_UNSIGNED, EncodeRegTo64(r), CTXREG, GetMipsRegOffset(first));
-		else
-			_assert_(false);
 	} else {
 		_dbg_assert_(nreg < NUM_X_REGS + NUM_X_FREGS);
-		_assert_msg_(mr[first].loc == MIPSLoc::FREG, "Cannot store this type: %d", (int)mr[first].loc);
 		if (lanes == 1)
 			fp_->STR(32, INDEX_UNSIGNED, r, CTXREG, GetMipsRegOffset(first));
 		else if (lanes == 2)
 			fp_->STR(64, INDEX_UNSIGNED, r, CTXREG, GetMipsRegOffset(first));
 		else if (lanes == 4)
 			fp_->STR(128, INDEX_UNSIGNED, r, CTXREG, GetMipsRegOffset(first));
-		else
-			_assert_(false);
 	}
 }
 
@@ -414,7 +398,6 @@ void Arm64IRRegCache::SetNativeRegValue(IRNativeReg nreg, uint32_t imm) {
 }
 
 void Arm64IRRegCache::StoreRegValue(IRReg mreg, uint32_t imm) {
-	_assert_(IsValidGPRNoZero(mreg));
 	// Try to optimize using a different reg.
 	ARM64Reg storeReg = INVALID_REG;
 	if (imm == 0)
@@ -450,8 +433,6 @@ bool Arm64IRRegCache::TransferNativeReg(IRNativeReg nreg, IRNativeReg dest, MIPS
 		int oldlanes = 0;
 		while (mr[oldfirst + oldlanes].nReg == nreg)
 			oldlanes++;
-		_assert_msg_(oldlanes != 0, "TransferNativeReg encountered nreg mismatch");
-		_assert_msg_(oldlanes != lanes, "TransferNativeReg transfer to same lanecount, misaligned?");
 
 		if (lanes == 1 && TransferVecTo1(nreg, dest, first, oldlanes))
 			return true;

@@ -53,7 +53,6 @@ SingleFunc PixelJitCache::CompileSingle(const PixelFuncID &id) {
 
 #if PPSSPP_PLATFORM(WINDOWS)
 	// RET + Windows reserves space to save args, half of 1 xmm + 4 ints before the id.
-	_assert_(!regCache_.Has(RegCache::GEN_ARG_ID));
 	int stackSpace = 0;
 	if (id.hasStencilTestMask)
 		stackSpace = WriteProlog(0, { XMM6, XMM7, XMM8, XMM9, XMM10, XMM11, XMM12, XMM13, XMM14, XMM15 }, { R12, R13, R14, R15 });
@@ -70,7 +69,6 @@ SingleFunc PixelJitCache::CompileSingle(const PixelFuncID &id) {
 	}
 #endif
 #else
-	_assert_(regCache_.Has(RegCache::GEN_ARG_ID));
 	WriteProlog(0, {}, {});
 	stackIDOffset_ = -1;
 #endif
@@ -129,7 +127,6 @@ RegCache::Reg PixelJitCache::GetPixelID() {
 		return regCache_.Find(RegCache::GEN_ARG_ID);
 	if (!regCache_.Has(RegCache::GEN_ID)) {
 		X64Reg r = regCache_.Alloc(RegCache::GEN_ID);
-		_assert_(stackIDOffset_ != -1);
 		MOV(PTRBITS, R(r), MDisp(RSP, stackIDOffset_));
 		return r;
 	}
@@ -158,7 +155,6 @@ RegCache::Reg PixelJitCache::GetColorOff(const PixelFuncID &id) {
 
 			// Now add the pointer for the color buffer.
 			if (loadDepthOff) {
-				_assert_msg_(Accessible(&fb.data, &depthbuf.data), "fb.data and depthbuf.data too far apart: %p %p (fb=%08x d=%08x)", fb.data, depthbuf.data, gstate.getFrameBufAddress(), gstate.getDepthBufAddress());
 				depthTemp = regCache_.Alloc(RegCache::GEN_DEPTH_OFF);
 				if (RipAccessible(&fb.data) && RipAccessible(&depthbuf.data)) {
 					MOV(PTRBITS, R(argYReg), M(&fb.data));
@@ -214,7 +210,6 @@ RegCache::Reg PixelJitCache::GetColorOff(const PixelFuncID &id) {
 				MOVZX(32, 16, r, MDisp(idReg, offsetof(PixelFuncID, cached.framebufStride)));
 				UnlockPixelID(idReg);
 			} else {
-				_assert_(stackIDOffset_ != -1);
 				MOV(PTRBITS, R(r), MDisp(RSP, stackIDOffset_));
 				MOVZX(32, 16, r, MDisp(r, offsetof(PixelFuncID, cached.framebufStride)));
 			}
@@ -264,7 +259,6 @@ RegCache::Reg PixelJitCache::GetDepthOff(const PixelFuncID &id) {
 				MOVZX(32, 16, r, MDisp(idReg, offsetof(PixelFuncID, cached.depthbufStride)));
 				UnlockPixelID(idReg);
 			} else {
-				_assert_(stackIDOffset_ != -1);
 				MOV(PTRBITS, R(r), MDisp(RSP, stackIDOffset_));
 				MOVZX(32, 16, r, MDisp(r, offsetof(PixelFuncID, cached.depthbufStride)));
 			}
@@ -384,7 +378,6 @@ bool PixelJitCache::Jit_AlphaTest(const PixelFuncID &id) {
 		alphaReg = regCache_.Find(RegCache::GEN_SRC_ALPHA);
 	} else {
 		alphaReg = regCache_.Alloc(RegCache::GEN_SRC_ALPHA);
-		_assert_(!colorIs16Bit_);
 		X64Reg argColorReg = regCache_.Find(RegCache::VEC_ARG_COLOR);
 		MOVD_xmm(R(alphaReg), argColorReg);
 		regCache_.Unlock(argColorReg, RegCache::VEC_ARG_COLOR);
@@ -591,7 +584,6 @@ bool PixelJitCache::Jit_ApplyFog(const PixelFuncID &id) {
 }
 
 bool PixelJitCache::Jit_StencilAndDepthTest(const PixelFuncID &id) {
-	_assert_(!id.clearMode && id.stencilTest);
 
 	X64Reg stencilReg = GetDestStencil(id);
 	Describe("StencilAndDepth");
@@ -659,7 +651,6 @@ bool PixelJitCache::Jit_StencilTest(const PixelFuncID &id, RegCache::Reg stencil
 			break;
 
 		case GE_COMP_ALWAYS:
-			_assert_(false);
 			break;
 
 		case GE_COMP_EQUAL:
@@ -792,7 +783,6 @@ bool PixelJitCache::Jit_DepthTestForStencil(const PixelFuncID &id, RegCache::Reg
 }
 
 bool PixelJitCache::Jit_ApplyStencilOp(const PixelFuncID &id, GEStencilOp op, RegCache::Reg stencilReg) {
-	_assert_(stencilReg != INVALID_REG);
 
 	Describe("ApplyStencil");
 	FixupBranch skip;
@@ -875,7 +865,6 @@ bool PixelJitCache::Jit_ApplyStencilOp(const PixelFuncID &id, GEStencilOp op, Re
 }
 
 bool PixelJitCache::Jit_WriteStencilOnly(const PixelFuncID &id, RegCache::Reg stencilReg) {
-	_assert_(stencilReg != INVALID_REG);
 
 	// It's okay to destroy stencilReg here, we know we're the last writing it.
 	X64Reg colorOffReg = GetColorOff(id);
@@ -1228,7 +1217,6 @@ bool PixelJitCache::Jit_BlendFactor(const PixelFuncID &id, RegCache::Reg factorR
 	X64Reg argColorReg = regCache_.Find(RegCache::VEC_ARG_COLOR);
 
 	// Everything below expects an expanded 16-bit color
-	_assert_(colorIs16Bit_);
 
 	// Between source and dest factors, only DSTCOLOR, INVDSTCOLOR, and FIXA differ.
 	// In those cases, it uses SRCCOLOR, INVSRCCOLOR, and FIXB respectively.
@@ -1347,7 +1335,6 @@ bool PixelJitCache::Jit_DstBlendFactor(const PixelFuncID &id, RegCache::Reg srcF
 	X64Reg argColorReg = regCache_.Find(RegCache::VEC_ARG_COLOR);
 
 	// Everything below expects an expanded 16-bit color
-	_assert_(colorIs16Bit_);
 
 	PixelBlendState blendState;
 	ComputePixelBlendState(blendState, id);
@@ -1441,7 +1428,6 @@ bool PixelJitCache::Jit_Dither(const PixelFuncID &id) {
 		MOVSX(32, 8, valueReg, MRegSum(idReg, valueReg));
 		UnlockPixelID(idReg);
 	} else {
-		_assert_(stackIDOffset_ != -1);
 		MOV(PTRBITS, R(argXReg), MDisp(RSP, stackIDOffset_));
 		MOVSX(32, 8, valueReg, MRegSum(argXReg, valueReg));
 	}
@@ -1604,7 +1590,6 @@ bool PixelJitCache::Jit_WriteColor(const PixelFuncID &id) {
 			MOV(32, R(maskReg), MDisp(idReg, offsetof(PixelFuncID, cached.colorWriteMask)));
 			UnlockPixelID(idReg);
 		} else {
-			_assert_(stackIDOffset_ != -1);
 			MOV(PTRBITS, R(maskReg), MDisp(RSP, stackIDOffset_));
 			MOV(32, R(maskReg), MDisp(maskReg, offsetof(PixelFuncID, cached.colorWriteMask)));
 		}
@@ -1699,7 +1684,6 @@ bool PixelJitCache::Jit_ApplyLogicOp(const PixelFuncID &id, RegCache::Reg colorR
 		MOVZX(32, 8, logicOpReg, MDisp(idReg, offsetof(PixelFuncID, cached.logicOp)));
 		UnlockPixelID(idReg);
 	} else {
-		_assert_(stackIDOffset_ != -1);
 		MOV(PTRBITS, R(logicOpReg), MDisp(RSP, stackIDOffset_));
 		MOVZX(32, 8, logicOpReg, MDisp(logicOpReg, offsetof(PixelFuncID, cached.logicOp)));
 	}

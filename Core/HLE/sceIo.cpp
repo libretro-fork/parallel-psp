@@ -1595,7 +1595,6 @@ static u32 sceIoOpen(const char *filename, int flags, int mode) {
 	int error;
 	FileNode *f = __IoOpen(error, filename, flags, mode);
 	if (!f) {
-		_assert_(error != 0);
 		if (error == (int)SCE_KERNEL_ERROR_NOCWD) {
 			// TODO: Timing is not accurate.
 			return hleDelayResult(hleLogError(Log::sceIo, error, "no current working directory"), "file opened", 10000);
@@ -2252,7 +2251,6 @@ static u32 sceIoOpenAsync(const char *filename, int flags, int mode) {
 
 	// We have to return an fd here, which may have been destroyed when we reach Wait if it failed.
 	if (!f) {
-		_assert_(error != 0);
 		if (error == SCE_KERNEL_ERROR_NODEV)
 			return hleLogError(Log::sceIo, error, "device not found");
 

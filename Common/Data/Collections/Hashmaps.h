@@ -55,7 +55,6 @@ public:
 			p = (p + 1) & mask;  // If the state is REMOVED, we just keep on walking. 
 			if (p == pos) {
 				// We looped around the whole map.
-				_assert_msg_(false, "DenseHashMap: Hit full on Get()");
 				return false;  // Can't happen now that tombstones count towards the load factor, but don't spin if it does.
 			}
 		}
@@ -96,7 +95,6 @@ public:
 			if (state[p] == BucketState::TAKEN) {
 				if (KeyEquals(key, map[p].key)) {
 					// Bad! We already got this one. Let's avoid this case.
-					_assert_msg_(false, "DenseHashMap: Duplicate key of size %d inserted", (int)sizeof(Key));
 					return false;
 				}
 				// continue looking....
@@ -107,7 +105,6 @@ public:
 			p = (p + 1) & mask;
 			if (p == pos) {
 				// FULL! Error. Should not happen thanks to Grow().
-				_assert_msg_(false, "DenseHashMap: Hit full on Insert()");
 				return false;  // Can't happen now that tombstones count towards the load factor, but don't spin if it does.
 			}
 		}
@@ -136,7 +133,6 @@ public:
 			p = (p + 1) & mask;
 			if (p == pos) {
 				// FULL! Error. Should not happen.
-				_assert_msg_(false, "DenseHashMap: Hit full on Remove()");
 				return false;  // Can't happen now that tombstones count towards the load factor, but don't spin if it does.
 			}
 		}
@@ -205,7 +201,6 @@ private:
 				Insert(old[i].key, old[i].value);
 			}
 		}
-		_assert_msg_(oldCount == count_, "DenseHashMap: count should not change in Grow()");
 	}
 	struct Pair {
 		Key key;
@@ -243,7 +238,6 @@ public:
 			}
 			p = (p + 1) & mask;  // If the state is REMOVED, we just keep on walking. 
 			if (p == pos) {
-				_assert_msg_(false, "PrehashMap: Hit full on Get()");
 				return false;  // Can't happen now that tombstones count towards the load factor, but don't spin if it does.
 			}
 		}
@@ -275,7 +269,6 @@ public:
 			p = (p + 1) & mask;
 			if (p == pos) {
 				// FULL! Error. Should not happen thanks to Grow().
-				_assert_msg_(false, "PrehashMap: Hit full on Insert()");
 				return false;  // Can't happen now that tombstones count towards the load factor, but don't spin if it does.
 			}
 		}
@@ -303,7 +296,6 @@ public:
 			}
 			p = (p + 1) & mask;
 			if (p == pos) {
-				_assert_msg_(false, "PrehashMap: Hit full on Remove()");
 				return false;  // Can't happen now that tombstones count towards the load factor, but don't spin if it does.
 			}
 		}
@@ -364,7 +356,6 @@ private:
 			}
 		}
 		INFO_LOG(Log::G3D, "Grew hashmap capacity from %d to %d", oldCapacity, capacity_);
-		_assert_msg_(oldCount == count_, "PrehashMap: count should not change in Grow()");
 	}
 	struct Pair {
 		uint32_t hash;

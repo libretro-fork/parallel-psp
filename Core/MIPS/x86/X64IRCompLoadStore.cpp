@@ -30,7 +30,7 @@
 // #define CONDITIONAL_DISABLE { CompIR_Generic(inst); return; }
 #define CONDITIONAL_DISABLE {}
 #define DISABLE { CompIR_Generic(inst); return; }
-#define INVALIDOP { _assert_msg_(false, "Invalid IR inst %d", (int)inst.op); CompIR_Generic(inst); return; }
+#define INVALIDOP { CompIR_Generic(inst); return; }
 
 namespace MIPSComp {
 

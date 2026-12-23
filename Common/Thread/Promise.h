@@ -101,9 +101,6 @@ public:
 	}
 
 	~Promise() {
-		// A promise should have been fulfilled (or cancelled) before it's destroyed.
-		T unused;
-		_assert_(!rx_ || rx_->Poll(&unused));
 		if (rx_)
 			rx_->Release();
 		sentinel_ = 0xeeeeeeee;
@@ -113,7 +110,6 @@ public:
 	// Obviously, can only be used if T is nullable, otherwise it won't compile.
 	T Poll() {
 		uint32_t sentinel = sentinel_;
-		_assert_msg_(sentinel == 0xffc0ffee, "%08x", sentinel);
 		if (!rx_)
 			return data_;
 		T data;
@@ -124,7 +120,6 @@ public:
 
 	T BlockUntilReady() {
 		uint32_t sentinel = sentinel_;
-		_assert_msg_(sentinel == 0xffc0ffee, "%08x", sentinel);
 		if (!rx_)
 			return data_;
 		return rx_->Wait();

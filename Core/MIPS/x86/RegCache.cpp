@@ -97,7 +97,6 @@ void GPRRegCache::Lock(MIPSGPReg p1, MIPSGPReg p2, MIPSGPReg p3, MIPSGPReg p4) {
 
 // these are x64 reg indices
 void GPRRegCache::LockX(int x1, int x2, int x3, int x4) {
-	_assert_msg_(!xregs[x1].allocLocked, "RegCache: x %d already locked!", x1);
 	xregs[x1].allocLocked = true;
 	if (x2 != 0xFF) xregs[x2].allocLocked = true;
 	if (x3 != 0xFF) xregs[x3].allocLocked = true;
@@ -178,14 +177,12 @@ X64Reg GPRRegCache::GetFreeXReg()
 	}
 
 	// Still no dice? Give up.
-	_assert_msg_(false, "Regcache ran out of regs");
 	return (X64Reg)-1;
 }
 
 void GPRRegCache::FlushR(X64Reg reg)
 {
 	if (reg >= NUM_X_REGS) {
-		_assert_msg_(false, "Flushing non existent reg");
 	} else if (!xregs[reg].free) {
 		StoreFromRegister(xregs[reg].mipsReg);
 	}
@@ -193,7 +190,6 @@ void GPRRegCache::FlushR(X64Reg reg)
 
 void GPRRegCache::FlushRemap(MIPSGPReg oldreg, MIPSGPReg newreg) {
 	OpArg oldLocation = regs[oldreg].location;
-	_assert_msg_(oldLocation.IsSimpleReg(), "FlushRemap: Must already be in an x86 register");
 
 	X64Reg xr = oldLocation.GetSimpleReg();
 
@@ -331,12 +327,9 @@ void GPRRegCache::KillImmediate(MIPSGPReg preg, bool doLoad, bool makeDirty) {
 
 void GPRRegCache::MapReg(MIPSGPReg i, bool doLoad, bool makeDirty) {
 	if (!regs[i].away && regs[i].location.IsImm()) {
-		_assert_msg_(false, "Bad immediate");
 	}
 	if (!regs[i].away || regs[i].location.IsImm()) {
 		X64Reg xr = GetFreeXReg();
-		_assert_msg_(!xregs[xr].dirty, "Xreg already dirty");
-		_assert_msg_(!xregs[xr].allocLocked, "GetFreeXReg returned locked register");
 		xregs[xr].free = false;
 		xregs[xr].mipsReg = i;
 		xregs[xr].dirty = makeDirty || regs[i].location.IsImm();
@@ -350,7 +343,6 @@ void GPRRegCache::MapReg(MIPSGPReg i, bool doLoad, bool makeDirty) {
 		}
 		for (int j = 0; j < 32; j++) {
 			if (i != MIPSGPReg(j) && regs[j].location.IsSimpleReg(xr)) {
-				_assert_msg_(false, "BindToRegister: Strange condition");
 			}
 		}
 		regs[i].away = true;
@@ -361,7 +353,6 @@ void GPRRegCache::MapReg(MIPSGPReg i, bool doLoad, bool makeDirty) {
 		xregs[RX(i)].dirty |= makeDirty;
 	}
 
-	_assert_msg_(!xregs[RX(i)].allocLocked, "This reg should have been flushed (r%d)", i);
 }
 
 void GPRRegCache::StoreFromRegister(MIPSGPReg i) {
@@ -388,12 +379,10 @@ void GPRRegCache::StoreFromRegister(MIPSGPReg i) {
 
 void GPRRegCache::Flush() {
 	for (int i = 0; i < NUM_X_REGS; i++) {
-		_assert_msg_(!xregs[i].allocLocked, "Someone forgot to unlock X64 reg %d.", i);
 	}
 	SetImm(MIPS_REG_ZERO, 0);
 	for (int i = 1; i < NUM_MIPS_GPRS; i++) {
 		const MIPSGPReg r = MIPSGPReg(i);
-		_assert_msg_(!regs[i].locked, "Somebody forgot to unlock MIPS reg %d.", i);
 		if (regs[i].away) {
 			if (regs[i].location.IsSimpleReg()) {
 				X64Reg xr = RX(r);
@@ -403,7 +392,6 @@ void GPRRegCache::Flush() {
 			else if (regs[i].location.IsImm()) {
 				StoreFromRegister(r);
 			} else {
-				_assert_msg_(false, "Jit64 - Flush unhandled case, reg %d PC: %08x", i, mips_->pc);
 			}
 		}
 	}

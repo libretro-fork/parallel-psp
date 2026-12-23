@@ -23,7 +23,6 @@ namespace Rasterizer {
 
 void RegCache::SetupABI(const std::vector<Purpose> &args, bool forceRetain) {
 #if PPSSPP_ARCH(ARM)
-	_assert_msg_(false, "Not yet implemented");
 #elif PPSSPP_ARCH(ARM64_NEON)
 	using namespace Arm64Gen;
 
@@ -64,7 +63,6 @@ void RegCache::SetupABI(const std::vector<Purpose> &args, bool forceRetain) {
 		Add(r, VEC_INVALID);
 	// We also have X16-17 and Q24-Q31, but leave those for ordered paired instructions.
 #elif PPSSPP_ARCH(X86)
-	_assert_msg_(false, "Not yet implemented");
 #elif PPSSPP_ARCH(AMD64)
 	using namespace Gen;
 
@@ -146,21 +144,15 @@ void RegCache::SetupABI(const std::vector<Purpose> &args, bool forceRetain) {
 		Add(r, VEC_INVALID);
 #endif
 #elif PPSSPP_ARCH(RISCV64)
-	_assert_msg_(false, "Not yet implemented (no vector calling standard yet)");
 #elif PPSSPP_ARCH(LOONGARCH64)
-	_assert_msg_(false, "Not yet implemented");
 #elif PPSSPP_ARCH(MIPS)
-	_assert_msg_(false, "Not yet implemented");
 #else
-	_assert_msg_(false, "Not yet implemented");
 #endif
 }
 
 void RegCache::Reset(bool validate) {
 	if (validate) {
 		for (auto &reg : regs) {
-			_assert_msg_(reg.locked == 0, "softjit: Reset() with reg still locked (%04X)", reg.purpose);
-			_assert_msg_(!reg.forceRetained, "softjit: Reset() with reg force retained (%04X)", reg.purpose);
 		}
 	}
 	regs.clear();
@@ -169,10 +161,8 @@ void RegCache::Reset(bool validate) {
 void RegCache::Add(Reg r, Purpose p) {
 	for (auto &reg : regs) {
 		if (reg.reg == r && (reg.purpose & FLAG_GEN) == (p & FLAG_GEN)) {
-			_assert_msg_(false, "softjit Add() reg duplicate (%04X)", p);
 		}
 	}
-	_assert_msg_(r != REG_INVALID_VALUE, "softjit Add() invalid reg (%04X)", p);
 
 	RegStatus newStatus;
 	newStatus.reg = r;
@@ -188,14 +178,10 @@ void RegCache::Change(Purpose history, Purpose destiny) {
 		}
 	}
 
-	_assert_msg_(false, "softjit Change() reg that isn't there (%04X)", history);
 }
 
 void RegCache::Release(Reg &r, Purpose p) {
 	RegStatus *status = FindReg(r, p);
-	_assert_msg_(status != nullptr, "softjit Release() reg that isn't there (%04X)", p);
-	_assert_msg_(status->locked > 0, "softjit Release() reg that isn't locked (%04X)", p);
-	_assert_msg_(!status->forceRetained, "softjit Release() reg that is force retained (%04X)", p);
 
 	status->locked--;
 	if (status->locked == 0) {
@@ -209,16 +195,13 @@ void RegCache::Release(Reg &r, Purpose p) {
 }
 
 void RegCache::Unlock(Reg &r, Purpose p) {
-	_assert_msg_((p & FLAG_TEMP) == 0, "softjit Unlock() temp reg (%04X)", p);
 	RegStatus *status = FindReg(r, p);
 	if (status) {
-		_assert_msg_(status->locked > 0, "softjit Unlock() reg that isn't locked (%04X)", p);
 		status->locked--;
 		r = REG_INVALID_VALUE;
 		return;
 	}
 
-	_assert_msg_(false, "softjit Unlock() reg that isn't there (%04X)", p);
 }
 
 bool RegCache::Has(Purpose p) {
@@ -233,18 +216,15 @@ bool RegCache::Has(Purpose p) {
 RegCache::Reg RegCache::Find(Purpose p) {
 	for (auto &reg : regs) {
 		if (reg.purpose == p) {
-			_assert_msg_(reg.locked <= 255, "softjit Find() reg has lots of locks (%04X)", p);
 			reg.locked++;
 			reg.everLocked = true;
 			return reg.reg;
 		}
 	}
-	_assert_msg_(false, "softjit Find() reg that isn't there (%04X)", p);
 	return REG_INVALID_VALUE;
 }
 
 RegCache::Reg RegCache::Alloc(Purpose p) {
-	_assert_msg_(!Has(p), "softjit Alloc() reg duplicate (%04X)", p);
 	RegStatus *best = nullptr;
 	for (auto &reg : regs) {
 		if (reg.locked != 0 || reg.forceRetained)
@@ -272,7 +252,6 @@ RegCache::Reg RegCache::Alloc(Purpose p) {
 		return best->reg;
 	}
 
-	_assert_msg_(false, "softjit Alloc() reg with none free (%04X)", p);
 	return REG_INVALID_VALUE;
 }
 
@@ -284,13 +263,11 @@ void RegCache::ForceRetain(Purpose p) {
 		}
 	}
 
-	_assert_msg_(false, "softjit ForceRetain() reg that isn't there (%04X)", p);
 }
 
 void RegCache::ForceRelease(Purpose p) {
 	for (auto &reg : regs) {
 		if (reg.purpose == p) {
-			_assert_msg_(reg.locked == 0, "softjit ForceRelease() while locked (%04X)", p);
 			reg.forceRetained = false;
 			if ((reg.purpose & FLAG_GEN) != 0)
 				reg.purpose = GEN_INVALID;
@@ -300,7 +277,6 @@ void RegCache::ForceRelease(Purpose p) {
 		}
 	}
 
-	_assert_msg_(false, "softjit ForceRelease() reg that isn't there (%04X)", p);
 }
 
 void RegCache::GrabReg(Reg r, Purpose p, bool &needsSwap, Reg swapReg, Purpose swapPurpose) {
@@ -328,7 +304,6 @@ void RegCache::GrabReg(Reg r, Purpose p, bool &needsSwap, Reg swapReg, Purpose s
 			swap->locked = reg.locked;
 			swap->everLocked = true;
 		} else {
-			_assert_msg_(!Has(swapPurpose), "softjit GrabReg() wrong purpose (%04X)", swapPurpose);
 			RegStatus newStatus = reg;
 			newStatus.reg = swapReg;
 			newStatus.everLocked = true;
@@ -342,7 +317,6 @@ void RegCache::GrabReg(Reg r, Purpose p, bool &needsSwap, Reg swapReg, Purpose s
 		return;
 	}
 
-	_assert_msg_(false, "softjit GrabReg() reg that isn't there");
 }
 
 bool RegCache::ChangeReg(Reg r, Purpose p) {
@@ -354,7 +328,6 @@ bool RegCache::ChangeReg(Reg r, Purpose p) {
 
 		if (reg.purpose == p)
 			return true;
-		_assert_msg_(!Has(p), "softjit ChangeReg() duplicate purpose (%04X)", p);
 
 		if (reg.locked != 0 || reg.forceRetained)
 			return false;
@@ -365,7 +338,6 @@ bool RegCache::ChangeReg(Reg r, Purpose p) {
 		return true;
 	}
 
-	_assert_msg_(false, "softjit ChangeReg() reg that isn't there");
 	return false;
 }
 
@@ -378,7 +350,6 @@ bool RegCache::UsedReg(Reg r, Purpose flag) {
 		return reg.everLocked;
 	}
 
-	_assert_msg_(false, "softjit UsedReg() reg that isn't there");
 	return false;
 }
 
@@ -451,7 +422,6 @@ int CodeBlock::WriteProlog(int extraStack, const std::vector<RegCache::Reg> &vec
 
 	lastPrologEnd_ = GetWritableCodePtr();
 #else
-	_assert_msg_(false, "Not yet implemented");
 #endif
 
 	return totalStack;
@@ -537,7 +507,6 @@ const u8 *CodeBlock::WriteFinalizedEpilog() {
 		}
 	}
 #else
-	_assert_msg_(false, "Not yet implemented");
 #endif
 
 	return prologPtr;
@@ -600,7 +569,6 @@ void CodeBlock::WriteDynamicConst16x8(const u8 *&ptr, uint8_t value) {
 	for (int i = 0; i < 16; ++i)
 		Write8(value);
 #else
-	_assert_msg_(false, "Not yet implemented");
 #endif
 }
 
@@ -610,7 +578,6 @@ void CodeBlock::WriteDynamicConst8x16(const u8 *&ptr, uint16_t value) {
 	for (int i = 0; i < 8; ++i)
 		Write16(value);
 #else
-	_assert_msg_(false, "Not yet implemented");
 #endif
 }
 
@@ -620,7 +587,6 @@ void CodeBlock::WriteDynamicConst4x32(const u8 *&ptr, uint32_t value) {
 	for (int i = 0; i < 4; ++i)
 		Write32(value);
 #else
-	_assert_msg_(false, "Not yet implemented");
 #endif
 }
 

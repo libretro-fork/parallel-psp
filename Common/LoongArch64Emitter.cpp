@@ -1226,154 +1226,101 @@ u8 *LoongArch64Emitter::GetWritableCodePtr() {
 }
 
 static inline u32 EncodeDJK(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(IsGPR(rd), "DJK instruction rd must be GPR");
-    _assert_msg_(IsGPR(rj), "DJK instruction rj must be GPR");
-    _assert_msg_(IsGPR(rk), "DJK instruction rk must be GPR");
     return (u32)opcode | ((u32)rk << 10) | ((u32)rj << 5) | (u32)rd;
 }
 
 static inline u32 EncodeDJSk12(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg rj, s16 si12) {
-    _assert_msg_(IsGPR(rd), "DJSk12 instruction rd must be GPR");
-    _assert_msg_(IsGPR(rj), "DJSk12 instruction rj must be GPR");
     return (u32)opcode | ((u32)(si12 & 0xFFF) << 10) | ((u32)rj << 5) | (u32)rd;
 }
 
 static inline u32 EncodeDJUk12(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg rj, u16 ui12) {
-    _assert_msg_(IsGPR(rd), "DJUk12 instruction rd must be GPR");
-    _assert_msg_(IsGPR(rj), "DJUk12 instruction rj must be GPR");
     return (u32)opcode | ((u32)(ui12 & 0xFFF) << 10) | ((u32)rj << 5) | (u32)rd;
 }
 
 static inline u32 EncodeDJSk16(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg rj, s16 si16) {
-    _assert_msg_(IsGPR(rd), "DJSk16 instruction rd must be GPR");
-    _assert_msg_(IsGPR(rj), "DJSk16 instruction rj must be GPR");
     return (u32)opcode | ((u32)si16 << 10) | ((u32)rj << 5) | (u32)rd;
 }
 
 static inline u32 EncodeDJKUa2pp1(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk, u8 sa2) {
-    _assert_msg_(IsGPR(rd), "DJKUa2pp1 instruction rd must be GPR");
-    _assert_msg_(IsGPR(rj), "DJKUa2pp1 instruction rj must be GPR");
-    _assert_msg_(IsGPR(rk), "DJKUa2pp1 instruction rk must be GPR");
     // cpu will perform as sa2 + 1
     return (u32)opcode | (u32)((sa2 - 1) & 0x3) << 15 | ((u32)rk << 10) | ((u32)rj << 5) | (u32)rd;
 }
 
 static inline u32 EncodeDJKUa3pp1(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk, u8 sa3) {
-    _assert_msg_(IsGPR(rd), "DJKUa3pp1 instruction rd must be GPR");
-    _assert_msg_(IsGPR(rj), "DJKUa3pp1 instruction rj must be GPR");
-    _assert_msg_(IsGPR(rk), "DJKUa3pp1 instruction rk must be GPR");
     // cpu will perform as sa3 + 1
     return (u32)opcode | (u32)((sa3 - 1) & 0x7) << 15 | ((u32)rk << 10) | ((u32)rj << 5) | (u32)rd;
 }
 
 static inline u32 EncodeDSj20(Opcode32 opcode, LoongArch64Reg rd, s32 si20) {
-    _assert_msg_(IsGPR(rd), "DSj20 instruction rd must be GPR");
     return (u32)opcode | ((u32)(si20 & 0xFFFFF) << 5) | (u32)rd;
 }
 
 static inline u32 EncodeDJUk5(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg rj, u8 ui5) {
-    _assert_msg_(IsGPR(rd), "DJUk5 instruction rd must be GPR");
-    _assert_msg_(IsGPR(rj), "DJUk5 instruction rj must be GPR");
     return (u32)opcode | ((u32)(ui5 & 0x1F) << 10) | ((u32)rj << 5) | (u32)rd;
 }
 
 static inline u32 EncodeDJUk6(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg rj, u8 ui6) {
-    _assert_msg_(IsGPR(rd), "DJUk6 instruction rd must be GPR");
-    _assert_msg_(IsGPR(rj), "DJUk6 instruction rj must be GPR");
     return (u32)opcode | ((u32)(ui6 & 0x3F) << 10) | ((u32)rj << 5) | (u32)rd;
 }
 
 static inline u32 EncodeDJ(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(IsGPR(rd), "DJ instruction rd must be GPR");
-    _assert_msg_(IsGPR(rj), "DJ instruction rj must be GPR");
     return (u32)opcode | ((u32)rj << 5) | (u32)rd;
 }
 
 static inline u32 EncodeJK(Opcode32 opcode, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(IsGPR(rj), "JK instruction rj must be GPR");
-    _assert_msg_(IsGPR(rk), "JK instruction rk must be GPR");
     return (u32)opcode | ((u32)rk << 10) | ((u32)rj << 5);
 }
 
 static inline u32 EncodeDJKUa2(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk, u8 sa2) {
-    _assert_msg_(IsGPR(rd), "DJKUa2 instruction rd must be GPR");
-    _assert_msg_(IsGPR(rj), "DJKUa2 instruction rj must be GPR");
-    _assert_msg_(IsGPR(rk), "DJKUa2 instruction rk must be GPR");
     return (u32)opcode | ((u32)(sa2 & 0x3) << 15) | ((u32)rk << 10) | ((u32)rj << 5) | (u32)rd;
 }
 
 static inline u32 EncodeDJUk5Um5(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg rj, u8 msbw, u8 lsbw) {
-    _assert_msg_(IsGPR(rd), "DJUk5Um5 instruction rd must be GPR");
-    _assert_msg_(IsGPR(rj), "DJUk5Um5 instruction rj must be GPR");
     return (u32)opcode | ((u32)(msbw & 0x1F) << 16) | ((u32)(lsbw & 0x1f) << 10) | ((u32)rj << 5) | (u32)rd;
 }
 
 static inline u32 EncodeDJUk6Um6(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg rj, u8 msbd, u8 lsbd) {
-    _assert_msg_(IsGPR(rd), "DJUk6Um6 instruction rd must be GPR");
-    _assert_msg_(IsGPR(rj), "DJUk6Um6 instruction rj must be GPR");
     return (u32)opcode | ((u32)(msbd & 0x3F) << 16) | ((u32)(lsbd & 0x3f) << 10) | ((u32)rj << 5) | (u32)rd;
 }
 
 static inline u32 EncodeDJKUa3(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk, u8 sa3) {
-    _assert_msg_(IsGPR(rd), "DJKUa3 instruction rd must be GPR");
-    _assert_msg_(IsGPR(rj), "DJKUa3 instruction rj must be GPR");
-    _assert_msg_(IsGPR(rk), "DJKUa3 instruction rk must be GPR");
     return (u32)opcode | (u32)(sa3 & 0x7) << 15 | ((u32)rk << 10) | ((u32)rj << 5) | (u32)rd;
 }
 
 static inline u32 EncodeJDSk16ps2(Opcode32 opcode, LoongArch64Reg rj, LoongArch64Reg rd, s32 offs16) {
-    _assert_msg_(IsGPR(rd), "JDSk16ps2 instruction rd must be GPR");
-    _assert_msg_(IsGPR(rj), "JDSk16ps2 instruction rj must be GPR");
-    _assert_msg_((offs16 & 3) == 0, "offs16 immediate must be aligned to 4");
     u32 offs = (u32)(offs16 >> 2);
     return (u32)opcode | ((offs & 0xFFFF) << 10) | ((u32)rj << 5) | (u32)rd;
 }
 
 static inline u32 EncodeDJSk16ps2(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg rj, s32 offs16) {
-    _assert_msg_(IsGPR(rd), "DJSk16ps2 instruction rd must be GPR");
-    _assert_msg_(IsGPR(rj), "DJSk16ps2 instruction rj must be GPR");
-    _assert_msg_((offs16 & 3) == 0, "offs16 immediate must be aligned to 4");
     u32 offs = (u32)(offs16 >> 2) & 0xFFFF;
     return (u32)opcode | ((offs & 0xFFFF) << 10) | ((u32)rj << 5) | (u32)rd;
 }
 
 static inline u32 EncodeJSd5k16(Opcode32 opcode, LoongArch64Reg rj, s32 offs21) {
-    _assert_msg_(IsGPR(rj), "JSd5k16 instruction rj must be GPR");
-    _assert_msg_((offs21 & 3) == 0, "offs21 immediate must be aligned to 4");
     u32 offs = (u32)(offs21 >> 2);
     return (u32)opcode | ((offs & 0xFFFF) << 10) | ((u32)rj << 5) | ((offs >> 16) & 0x1F);
 }
 
 static inline u32 EncodeSd10k16ps2(Opcode32 opcode, s32 offs26) {
-    _assert_msg_((offs26 & 3) == 0, "offs21 immediate must be aligned to 4");
     u32 offs = (u32)(offs26 >> 2);
     return (u32)opcode | ((offs & 0xFFFF) << 10) | ((offs >> 16) & 0x3FF);
 }
 
 static inline u32 EncodeDJSk14ps2(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg rj, s16 si14) {
-    _assert_msg_(IsGPR(rd), "DJSk14ps2 instruction rd must be GPR");
-    _assert_msg_(IsGPR(rj), "DJSk14ps2 instruction rj must be GPR");
-    _assert_msg_((si14 & 3) == 0, "offs21 immediate must be aligned to 4");
     u32 si = (u32)(si14 >> 2);
     return (u32)opcode | (si & 0x3FFF) << 10 | ((u32)rj << 5) | (u32)rd;
 }
 
 static inline u32 EncodeUd5JSk12(Opcode32 opcode, u32 hint, LoongArch64Reg rj, s16 si12) {
-    _assert_msg_(IsGPR(rj), "Ud5JSk12 instruction rj must be GPR");
-    _assert_msg_((si12 & 3) == 0, "offs21 immediate must be aligned to 4");
     return (u32)opcode | ((u32)(si12 & 0xFFF) << 10) | ((u32)rj << 5) | (u32)(hint & 0x1F);
 }
 
 static inline u32 EncodeUd5JK(Opcode32 opcode, u32 hint, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(IsGPR(rj), "Ud5JK instruction rj must be GPR");
-    _assert_msg_(IsGPR(rk), "Ud5JK instruction rk must be GPR");
     return (u32)opcode | ((u32)rk << 10) | ((u32)rj << 5) | (u32)(hint & 0x1F);
 }
 
 static inline u32 EncodeDKJ(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(IsGPR(rd), "DKJ instruction rd must be GPR");
-    _assert_msg_(IsGPR(rj), "DKJ instruction rj must be GPR");
-    _assert_msg_(IsGPR(rk), "DKJ instruction rk must be GPR");
     return (u32)opcode | ((u32)rk << 10) | ((u32)rj << 5) | (u32)rd;
 }
 
@@ -1382,308 +1329,199 @@ static inline u32 EncodeUd15(Opcode32 opcode, u16 code) {
 }
 
 static inline u32 EncodeFdFjFk(Opcode32 opcode, LoongArch64Reg fd, LoongArch64Reg fj, LoongArch64Reg fk) {
-    _assert_msg_(IsFPR(fd), "FdFjFk instruction fd must be FPR");
-    _assert_msg_(IsFPR(fj), "FdFjFk instruction fj must be FPR");
-    _assert_msg_(IsFPR(fk), "FdFjFk instruction fk must be FPR");
     return (u32)opcode | ((u32)DecodeReg(fk) << 10) | ((u32)DecodeReg(fj) << 5) | (u32)DecodeReg(fd);
 }
 
 static inline u32 EncodeFdFjFkFa(Opcode32 opcode, LoongArch64Reg fd, LoongArch64Reg fj, LoongArch64Reg fk, LoongArch64Reg fa) {
-    _assert_msg_(IsFPR(fd), "FdFjFkFa instruction fd must be FPR");
-    _assert_msg_(IsFPR(fj), "FdFjFkFa instruction fj must be FPR");
-    _assert_msg_(IsFPR(fk), "FdFjFkFa instruction fk must be FPR");
-    _assert_msg_(IsFPR(fa), "FdFjFkFa instruction fk must be FPR");
     return (u32)opcode | ((u32)DecodeReg(fa) << 15) | ((u32)DecodeReg(fk) << 10) | ((u32)DecodeReg(fj) << 5) | (u32)DecodeReg(fd);
 }
 
 static inline u32 EncodeFdFj(Opcode32 opcode, LoongArch64Reg fd, LoongArch64Reg fj) {
-    _assert_msg_(IsFPR(fd), "FdFj instruction fd must be FPR");
-    _assert_msg_(IsFPR(fj), "FdFj instruction fj must be FPR");
     return (u32)opcode | ((u32)DecodeReg(fj) << 5) | (u32)DecodeReg(fd);
 }
 
 static inline u32 EncodeCdFjFkFcond(Opcode32 opcode, LoongArch64CFR cd, LoongArch64Reg fj, LoongArch64Reg fk, LoongArch64Fcond cond) {
-    _assert_msg_(IsCFR(cd), "CdFjFkFcond instruction cd must be CFR");
-    _assert_msg_(IsFPR(fj), "CdFjFkFcond instruction fj must be FPR");
-    _assert_msg_(IsFPR(fk), "CdFjFkFcond instruction fk must be FPR");
     return (u32)opcode | ((u32)cond << 15) | ((u32)DecodeReg(fk) << 10) | ((u32)DecodeReg(fj) << 5) | (u32)cd;
 }
 
 static inline u32 EncodeFdFjFkCa(Opcode32 opcode, LoongArch64Reg fd, LoongArch64Reg fj, LoongArch64Reg fk, LoongArch64CFR ca) {
-    _assert_msg_(IsFPR(fd), "FdFjFkCa instruction fd must be FPR");
-    _assert_msg_(IsFPR(fj), "FdFjFkCa instruction fj must be FPR");
-    _assert_msg_(IsFPR(fk), "FdFjFkCa instruction fk must be FPR");
-    _assert_msg_(IsCFR(ca), "FdFjFkCa instruction ca must be CFR");
     return (u32)opcode | ((u32)ca << 15) | ((u32)DecodeReg(fk) << 10) | ((u32)DecodeReg(fj) << 5) | (u32)DecodeReg(fd);
 }
 
 static inline u32 EncodeFdJ(Opcode32 opcode, LoongArch64Reg fd, LoongArch64Reg rj) {
-    _assert_msg_(IsFPR(fd), "FdJ instruction fd must be FPR");
-    _assert_msg_(IsGPR(rj), "FdJ instruction rj must be GPR");
     return (u32)opcode | ((u32)rj << 5) | (u32)DecodeReg(fd);
 }
 
 static inline u32 EncodeDFj(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg fj) {
-    _assert_msg_(IsGPR(rd), "DFj instruction rd must be GPR");
-    _assert_msg_(IsFPR(fj), "DFj instruction fj must be FPR");
     return (u32)opcode | ((u32)DecodeReg(fj) << 5) | (u32)DecodeReg(rd);
 }
 
 static inline u32 EncodeJUd5(Opcode32 opcode, LoongArch64FCSR fcsr, LoongArch64Reg rj) {
-    _assert_msg_(IsFCSR(fcsr), "JUd5 instruction fcsr must be FCSR");
-    _assert_msg_(IsGPR(rj), "JUd5 instruction rj must be GPR");
     return (u32)opcode | ((u32)rj << 5) | (u32)fcsr;
 }
 
 static inline u32 EncodeDUj5(Opcode32 opcode, LoongArch64Reg rd, LoongArch64FCSR fcsr) {
-    _assert_msg_(IsGPR(rd), "DUj5 instruction rd must be GPR");
-    _assert_msg_(IsFCSR(fcsr), "DUj5 instruction fcsr must be FCSR");
     return (u32)opcode | ((u32)fcsr << 5) | (u32)rd;
 }
 
 static inline u32 EncodeCdFj(Opcode32 opcode, LoongArch64CFR cd, LoongArch64Reg fj) {
-    _assert_msg_(IsCFR(cd), "CdFj instruction cd must be CFR");
-    _assert_msg_(IsFPR(fj), "CdFj instruction fj must be FPR");
     return (u32)opcode | ((u32)DecodeReg(fj) << 5) | (u32)cd;
 }
 
 static inline u32 EncodeFdCj(Opcode32 opcode, LoongArch64Reg fd, LoongArch64CFR cj) {
-    _assert_msg_(IsFPR(fd), "FdCj instruction fd must be FPR");
-    _assert_msg_(IsCFR(cj), "FdCj instruction cj must be CFR");
     return (u32)opcode | ((u32)cj << 5) | (u32)DecodeReg(fd);
 }
 
 static inline u32 EncodeCdJ(Opcode32 opcode, LoongArch64CFR cd, LoongArch64Reg rj) {
-    _assert_msg_(IsCFR(cd), "CdJ instruction cd must be CFR");
-    _assert_msg_(IsGPR(rj), "CdJ instruction rj must be GPR");
     return (u32)opcode | ((u32)rj << 5) | (u32)cd;
 }
 
 static inline u32 EncodeDCj(Opcode32 opcode, LoongArch64Reg rd, LoongArch64CFR cj) {
-    _assert_msg_(IsGPR(rd), "DCj instruction rd must be GPR");
-    _assert_msg_(IsCFR(cj), "DCj instruction cj must be CFR");
     return (u32)opcode | ((u32)cj << 5) | (u32)rd;
 }
 
 static inline u32 EncodeCjSd5k16ps2(Opcode32 opcode, LoongArch64CFR cj, s32 offs21) {
-    _assert_msg_(IsCFR(cj), "CjSd5k16ps2 instruction cj must be CFR");
-    _assert_msg_((offs21 & 3) == 0, "offs21 immediate must be aligned to 4");
     u32 offs = (u32)(offs21 >> 2);
     return (u32)opcode | ((offs & 0xFFFF) << 10) | ((u32)cj << 5) | ((offs >> 16) & 0x1F);
 }
 
 static inline u32 EncodeFdJSk12(Opcode32 opcode, LoongArch64Reg fd, LoongArch64Reg rj, s16 si12) {
-    _assert_msg_(IsFPR(fd), "FdJSk12 instruction fd must be FPR");
-    _assert_msg_(IsGPR(rj), "FdJSk12 instruction rj must be GPR");
     return (u32)opcode | ((u32)(si12 & 0xFFF) << 10) | ((u32)rj << 5) | (u32)DecodeReg(fd);
 }
 
 static inline u32 EncodeFdJK(Opcode32 opcode, LoongArch64Reg fd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(IsFPR(fd), "FdJK instruction fd must be FPR");
-    _assert_msg_(IsGPR(rj), "FdJK instruction rj must be GPR");
-    _assert_msg_(IsGPR(rk), "FdJK instruction rk must be GPR");
     return (u32)opcode | ((u32)rk << 10) | ((u32)rj << 5) | (u32)DecodeReg(fd);
 }
 
 static inline u32 EncodeVdVjVkVa(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg vj, LoongArch64Reg vk, LoongArch64Reg va) {
-    _assert_msg_(IsVPR(vd), "VdVjVkVa instruction vd must be VPR");
-    _assert_msg_(IsVPR(vj), "VdVjVkVa instruction vj must be VPR");
-    _assert_msg_(IsVPR(vk), "VdVjVkVa instruction vk must be VPR");
-    _assert_msg_(IsVPR(va), "VdVjVkVa instruction vk must be VPR");
     return (u32)opcode | ((u32)DecodeReg(va) << 15) | ((u32)DecodeReg(vk) << 10) | ((u32)DecodeReg(vj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdVjVk(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg vj, LoongArch64Reg vk) {
-    _assert_msg_(IsVPR(vd), "VdVjVk instruction vd must be VPR");
-    _assert_msg_(IsVPR(vj), "VdVjVk instruction vj must be VPR");
-    _assert_msg_(IsVPR(vk), "VdVjVk instruction vk must be VPR");
     return (u32)opcode | ((u32)DecodeReg(vk) << 10) | ((u32)DecodeReg(vj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdJSk12(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg rj, s16 si12) {
-    _assert_msg_(IsVPR(vd), "VdJSk12 instruction vd must be VPR");
-    _assert_msg_(IsGPR(rj), "VdJSk12 instruction rj must be GPR");
     return (u32)opcode | ((u32)(si12 & 0xFFF) << 10) | ((u32)DecodeReg(rj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdJSk11(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg rj, s16 si11) {
-    _assert_msg_(IsVPR(vd), "VdJSk11 instruction vd must be VPR");
-    _assert_msg_(IsGPR(rj), "VdJSk11 instruction rj must be GPR");
     return (u32)opcode | ((u32)((si11 >> 1) & 0x7FF) << 10) | ((u32)DecodeReg(rj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdJSk10(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg rj, s16 si10) {
-    _assert_msg_(IsVPR(vd), "VdJSk10 instruction vd must be VPR");
-    _assert_msg_(IsGPR(rj), "VdJSk10 instruction rj must be GPR");
     return (u32)opcode | ((u32)((si10 >> 2) & 0x3FF) << 10) | ((u32)DecodeReg(rj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdJSk9(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg rj, s16 si9) {
-    _assert_msg_(IsVPR(vd), "VdJSk9 instruction vd must be VPR");
-    _assert_msg_(IsGPR(rj), "VdJSk9 instruction rj must be GPR");
     return (u32)opcode | ((u32)((si9 >> 3) & 0x1FF) << 10) | ((u32)DecodeReg(rj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdJSk8Un1(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg rj, s16 si8, u8 idx1) {
-    _assert_msg_(IsVPR(vd), "VdJSk8Un1 instruction vd must be VPR");
-    _assert_msg_(IsGPR(rj), "VdJSk8Un1 instruction rj must be GPR");
     return (u32)opcode | (u32)((idx1 & 0x1) << 18) | ((u32)((si8 >> 3) & 0xFF) << 10) | ((u32)DecodeReg(rj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdJSk8Un2(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg rj, s16 si8, u8 idx2) {
-    _assert_msg_(IsVPR(vd), "VdJSk8Un2 instruction vd must be VPR");
-    _assert_msg_(IsGPR(rj), "VdJSk8Un2 instruction rj must be GPR");
     return (u32)opcode | (u32)((idx2 & 0x3) << 18) | ((u32)((si8 >> 2) & 0xFF) << 10) | ((u32)DecodeReg(rj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdJSk8Un3(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg rj, s16 si8, u8 idx3) {
-    _assert_msg_(IsVPR(vd), "VdJSk8Un3 instruction vd must be VPR");
-    _assert_msg_(IsGPR(rj), "VdJSk8Un3 instruction rj must be GPR");
     return (u32)opcode | (u32)((idx3 & 0x7) << 18) | ((u32)((si8 >> 1) & 0xFF) << 10) | ((u32)DecodeReg(rj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdJSk8Un4(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg rj, s16 si8, u8 idx4) {
-    _assert_msg_(IsVPR(vd), "VdJSk8Un4 instruction vd must be VPR");
-    _assert_msg_(IsGPR(rj), "VdJSk8Un4 instruction rj must be GPR");
     return (u32)opcode | (u32)((idx4 & 0xF) << 18) | ((u32)(si8 & 0xFF) << 10) | ((u32)DecodeReg(rj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdJK(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(IsVPR(vd), "VdJK instruction vd must be VPR");
-    _assert_msg_(IsGPR(rj), "VdJK instruction rj must be GPR");
-    _assert_msg_(IsGPR(rk), "VdJK instruction rk must be GPR");
     return (u32)opcode | ((u32)DecodeReg(rk) << 10) | ((u32)DecodeReg(rj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdVjSk5(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg vj, s8 si5) {
-    _assert_msg_(IsVPR(vd), "VdVjSk5 instruction vd must be VPR");
-    _assert_msg_(IsVPR(vj), "VdVjSk5 instruction vj must be VPR");
     return (u32)opcode | ((u32)(si5 & 0x1F) << 10) | ((u32)DecodeReg(vj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdVjUk1(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg vj, u8 ui1) {
-    _assert_msg_(IsVPR(vd), "VdVjUk1 instruction vd must be VPR");
-    _assert_msg_(IsVPR(vj), "VdVjUk1 instruction vj must be VPR");
     return (u32)opcode | ((u32)(ui1 & 0x1) << 10) | ((u32)DecodeReg(vj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdVjUk2(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg vj, u8 ui2) {
-    _assert_msg_(IsVPR(vd), "VdVjUk2 instruction vd must be VPR");
-    _assert_msg_(IsVPR(vj), "VdVjUk2 instruction vj must be VPR");
     return (u32)opcode | ((u32)(ui2 & 0x3) << 10) | ((u32)DecodeReg(vj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdVjUk3(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg vj, u8 ui3) {
-    _assert_msg_(IsVPR(vd), "VdVjUk3 instruction vd must be VPR");
-    _assert_msg_(IsVPR(vj), "VdVjUk3 instruction vj must be VPR");
     return (u32)opcode | ((u32)(ui3 & 0x7) << 10) | ((u32)DecodeReg(vj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdVjUk4(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg vj, u8 ui4) {
-    _assert_msg_(IsVPR(vd), "VdVjUk4 instruction vd must be VPR");
-    _assert_msg_(IsVPR(vj), "VdVjUk4 instruction vj must be VPR");
     return (u32)opcode | ((u32)(ui4 & 0xF) << 10) | ((u32)DecodeReg(vj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdVjUk5(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg vj, u8 ui5) {
-    _assert_msg_(IsVPR(vd), "VdVjUk5 instruction vd must be VPR");
-    _assert_msg_(IsVPR(vj), "VdVjUk5 instruction vj must be VPR");
     return (u32)opcode | ((u32)(ui5 & 0x1F) << 10) | ((u32)DecodeReg(vj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdVjUk6(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg vj, u8 ui6) {
-    _assert_msg_(IsVPR(vd), "VdVjUk6 instruction vd must be VPR");
-    _assert_msg_(IsVPR(vj), "VdVjUk6 instruction vj must be VPR");
     return (u32)opcode | ((u32)(ui6 & 0x3F) << 10) | ((u32)DecodeReg(vj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdVjUk7(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg vj, u8 ui7) {
-    _assert_msg_(IsVPR(vd), "VdVjUk7 instruction vd must be VPR");
-    _assert_msg_(IsVPR(vj), "VdVjUk7 instruction vj must be VPR");
     return (u32)opcode | ((u32)(ui7 & 0x7F) << 10) | ((u32)DecodeReg(vj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdVjUk8(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg vj, u8 ui8) {
-    _assert_msg_(IsVPR(vd), "VdVjUk8 instruction vd must be VPR");
-    _assert_msg_(IsVPR(vj), "VdVjUk8 instruction vj must be VPR");
     return (u32)opcode | ((u32)(ui8 & 0xFF) << 10) | ((u32)DecodeReg(vj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdVj(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg vj) {
-    _assert_msg_(IsVPR(vd), "VdVj instruction vd must be VPR");
-    _assert_msg_(IsVPR(vj), "VdVj instruction vj must be VPR");
     return (u32)opcode | ((u32)DecodeReg(vj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdVjK(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg vj, LoongArch64Reg rk) {
-    _assert_msg_(IsVPR(vd), "VdVjK instruction vd must be VPR");
-    _assert_msg_(IsVPR(vj), "VdVjK instruction vj must be VPR");
-    _assert_msg_(IsGPR(rk), "VdVjK instruction rk must be GPR");
     return (u32)opcode | ((u32)DecodeReg(rk) << 10) | ((u32)DecodeReg(vj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeCdVj(Opcode32 opcode, LoongArch64CFR cd, LoongArch64Reg vj) {
-    _assert_msg_(IsCFR(cd), "CdVj instruction cd must be CFR");
-    _assert_msg_(IsVPR(vj), "CdVj instruction vj must be VPR");
     return (u32)opcode | ((u32)DecodeReg(vj) << 5) | (u32)(cd & 0x7);
 }
 
 static inline u32 EncodeVdJ(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg rj) {
-    _assert_msg_(IsVPR(vd), "VdJ instruction vd must be VPR");
-    _assert_msg_(IsGPR(rj), "VdJ instruction rj must be GPR");
     return (u32)opcode | ((u32)DecodeReg(rj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdJUk1(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg rj, u8 ui1) {
-    _assert_msg_(IsVPR(vd), "VdJUk1 instruction vd must be VPR");
-    _assert_msg_(IsGPR(rj), "VdJUk1 instruction rj must be GPR");
     return (u32)opcode | ((u32)(ui1 & 0x1) << 10) | ((u32)DecodeReg(rj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdJUk2(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg rj, u8 ui2) {
-    _assert_msg_(IsVPR(vd), "VdJUk2 instruction vd must be VPR");
-    _assert_msg_(IsGPR(rj), "VdJUk2 instruction rj must be GPR");
     return (u32)opcode | ((u32)(ui2 & 0x3) << 10) | ((u32)DecodeReg(rj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdJUk3(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg rj, u8 ui3) {
-    _assert_msg_(IsVPR(vd), "VdJUk3 instruction vd must be VPR");
-    _assert_msg_(IsGPR(rj), "VdJUk3 instruction rj must be GPR");
     return (u32)opcode | ((u32)(ui3 & 0x7) << 10) | ((u32)DecodeReg(rj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeVdJUk4(Opcode32 opcode, LoongArch64Reg vd, LoongArch64Reg rj, u8 ui4) {
-    _assert_msg_(IsVPR(vd), "VdJUk4 instruction vd must be VPR");
-    _assert_msg_(IsGPR(rj), "VdJUk4 instruction rj must be GPR");
     return (u32)opcode | ((u32)(ui4 & 0xF) << 10) | ((u32)DecodeReg(rj) << 5) | (u32)DecodeReg(vd);
 }
 
 static inline u32 EncodeDVjUk1(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg vj, u8 ui1) {
-    _assert_msg_(IsGPR(rd), "DVjUk1 instruction rd must be GPR");
-    _assert_msg_(IsVPR(vj), "DVjUk1 instruction vj must be VPR");
     return (u32)opcode | ((u32)(ui1 & 0x1) << 10) | ((u32)DecodeReg(vj) << 5) | (u32)DecodeReg(rd);
 }
 
 static inline u32 EncodeDVjUk2(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg vj, u8 ui2) {
-    _assert_msg_(IsGPR(rd), "DVjUk2 instruction rd must be GPR");
-    _assert_msg_(IsVPR(vj), "DVjUk2 instruction vj must be VPR");
     return (u32)opcode | ((u32)(ui2 & 0x3) << 10) | ((u32)DecodeReg(vj) << 5) | (u32)DecodeReg(rd);
 }
 
 static inline u32 EncodeDVjUk3(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg vj, u8 ui3) {
-    _assert_msg_(IsGPR(rd), "DVjUk3 instruction rd must be GPR");
-    _assert_msg_(IsVPR(vj), "DVjUk3 instruction vj must be VPR");
     return (u32)opcode | ((u32)(ui3 & 0x7) << 10) | ((u32)DecodeReg(vj) << 5) | (u32)DecodeReg(rd);
 }
 
 static inline u32 EncodeDVjUk4(Opcode32 opcode, LoongArch64Reg rd, LoongArch64Reg vj, u8 ui4) {
-    _assert_msg_(IsGPR(rd), "DVjUk4 instruction rd must be GPR");
-    _assert_msg_(IsVPR(vj), "DVjUk4 instruction vj must be VPR");
     return (u32)opcode | ((u32)(ui4 & 0xF) << 10) | ((u32)DecodeReg(vj) << 5) | (u32)DecodeReg(rd);
 }
 
 static inline u32 EncodeVdSj13(Opcode32 opcode, LoongArch64Reg vd, s16 i13) {
-    _assert_msg_(IsVPR(vd), "VdJUk4 instruction vd must be VPR");
     return (u32)opcode | ((u32)(i13 & 0x1FFF) << 5) | (u32)DecodeReg(vd);
 }
 
@@ -1726,7 +1564,6 @@ FixupBranch::FixupBranch(FixupBranch &&other) {
 }
 
 FixupBranch::~FixupBranch() {
-	_assert_msg_(ptr == nullptr, "FixupBranch never set (left infinite loop)");
 }
 
 FixupBranch &FixupBranch::operator =(FixupBranch &&other) {
@@ -1741,7 +1578,6 @@ void LoongArch64Emitter::SetJumpTarget(FixupBranch &branch) {
 }
 
 void LoongArch64Emitter::SetJumpTarget(FixupBranch &branch, const void *dst) {
-	_assert_msg_(branch.ptr != nullptr, "Invalid FixupBranch (SetJumpTarget twice?)");
 
 	const intptr_t srcp = (intptr_t)branch.ptr;
 	const intptr_t dstp = (intptr_t)dst;
@@ -1750,27 +1586,22 @@ void LoongArch64Emitter::SetJumpTarget(FixupBranch &branch, const void *dst) {
 
 	u32 fixup;
 
-	_assert_msg_((dstp & 3) == 0, "Destination should be aligned");
 
 	ptrdiff_t distance = dstp - srcp;
-	_assert_msg_((distance & 3) == 0, "Distance should be aligned");
 	switch (branch.type) {
 	case FixupBranchType::B:
-		_assert_msg_(BranchInRange(branch.ptr, dst), "B destination is too far away (%p -> %p)", branch.ptr, dst);
 		memcpy(&fixup, writableSrc, sizeof(u32));
 		fixup = (fixup & 0xFC0003FF) | EncodeJDSk16ps2(Opcode32::ZERO, R_ZERO, R_ZERO, (s32)distance);
 		memcpy(writableSrc, &fixup, sizeof(u32));
 		break;
 
 	case FixupBranchType::J:
-		_assert_msg_(JumpInRange(branch.ptr, dst), "J destination is too far away (%p -> %p)", branch.ptr, dst);
 		memcpy(&fixup, writableSrc, sizeof(u32));
 		fixup = (fixup & 0xFC000000) | EncodeSd10k16ps2(Opcode32::ZERO, (s32)distance);
 		memcpy(writableSrc, &fixup, sizeof(u32));
 		break;
 
     case FixupBranchType::BZ:
-		_assert_msg_(BranchInRange(branch.ptr, dst), "B destination is too far away (%p -> %p)", branch.ptr, dst);
 		memcpy(&fixup, writableSrc, sizeof(u32));
 		fixup = (fixup & 0xFC0003E0) | EncodeJSd5k16(Opcode32::ZERO, R_ZERO, (s32)distance);
 		memcpy(writableSrc, &fixup, sizeof(u32));
@@ -1826,7 +1657,6 @@ void LoongArch64Emitter::QuickJump(LoongArch64Reg scratchreg, LoongArch64Reg rd,
 
 void LoongArch64Emitter::SetRegToImmediate(LoongArch64Reg rd, uint64_t value) {
 	int64_t svalue = (int64_t)value;
-	_assert_msg_(IsGPR(rd), "SetRegToImmediate only supports GPRs");
 
 	if (SignReduce64(svalue, 12) == svalue) {
 		// Nice and simple, small immediate fits in a single ADDI against zero.
@@ -1854,486 +1684,383 @@ void LoongArch64Emitter::SetRegToImmediate(LoongArch64Reg rd, uint64_t value) {
 }
 
 void LoongArch64Emitter::ADD_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-	_assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::ADD_W, rd, rj, rk));
 }
 
 void LoongArch64Emitter::ADD_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::ADD_D, rd, rj, rk));
 }
 
 void LoongArch64Emitter::SUB_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::SUB_W, rd, rj, rk));
 }
 
 void LoongArch64Emitter::SUB_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::SUB_D, rd, rj, rk));
 }
 
 void LoongArch64Emitter::ADDI_W(LoongArch64Reg rd, LoongArch64Reg rj, s16 si12) {
-    _assert_msg_(rd != R_ZERO || (rj == R0 && si12 == 0), "%s write to zero is a HINT", __func__); // work as NOP
     Write32(EncodeDJSk12(Opcode32::ADDI_W, rd, rj, si12));
 }
 
 void LoongArch64Emitter::ADDI_D(LoongArch64Reg rd, LoongArch64Reg rj, s16 si12) {
-    _assert_msg_(rd != R_ZERO || (rj == R0 && si12 == 0), "%s write to zero is a HINT", __func__); // work as NOP
     Write32(EncodeDJSk12(Opcode32::ADDI_D, rd, rj, si12));
 }
 
 void LoongArch64Emitter::ADDU16I_D(LoongArch64Reg rd, LoongArch64Reg rj, s16 si16) {
-    _assert_msg_(rd != R_ZERO || (rj == R0 && si16 == 0), "%s write to zero is a HINT", __func__); // work as NOP
     Write32(EncodeDJSk16(Opcode32::ADDU16I_D, rd, rj, si16));
 }
 
 void LoongArch64Emitter::ALSL_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk, u8 sa2) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
-    _assert_msg_( sa2 >= 1 && sa2 <= 4, "%s shift out of range", __func__);
     Write32(EncodeDJKUa2pp1(Opcode32::ALSL_W, rd, rj, rk, sa2));
 }
 
 void LoongArch64Emitter::ALSL_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk, u8 sa2) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
-    _assert_msg_( sa2 >= 1 && sa2 <= 4, "%s shift out of range", __func__);
     Write32(EncodeDJKUa2pp1(Opcode32::ALSL_D, rd, rj, rk, sa2));
 }
 
 void LoongArch64Emitter::ALSL_WU(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk, u8 sa2) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
-    _assert_msg_( sa2 >= 1 && sa2 <= 4, "%s shift out of range", __func__);
     Write32(EncodeDJKUa2pp1(Opcode32::ALSL_WU, rd, rj, rk, sa2));
 }
 
 void LoongArch64Emitter::LU12I_W(LoongArch64Reg rd, s32 si20) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDSj20(Opcode32::LU12I_W, rd, si20));
 }
 
 void LoongArch64Emitter::LU32I_D(LoongArch64Reg rd, s32 si20) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDSj20(Opcode32::LU32I_D, rd, si20));
 }
 
 void LoongArch64Emitter::LU52I_D(LoongArch64Reg rd, LoongArch64Reg rj, s16 si12) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJSk12(Opcode32::LU52I_D, rd, rj, si12));
 }
 
 void LoongArch64Emitter::SLT(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::SLT, rd, rj, rk));
 }
 
 void LoongArch64Emitter::SLTU(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::SLTU, rd, rj, rk));
 }
 
 void LoongArch64Emitter::SLTI(LoongArch64Reg rd, LoongArch64Reg rj, s16 si12) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJSk12(Opcode32::SLTI, rd, rj, si12));
 }
 
 void LoongArch64Emitter::SLTUI(LoongArch64Reg rd, LoongArch64Reg rj, s16 si12) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJSk12(Opcode32::SLTUI, rd, rj, si12));
 }
 
 void LoongArch64Emitter::PCADDI(LoongArch64Reg rd, s32 si20) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDSj20(Opcode32::PCADDI, rd, si20));
 }
 
 void LoongArch64Emitter::PCADDU12I(LoongArch64Reg rd, s32 si20) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDSj20(Opcode32::PCADDU12I, rd, si20));
 }
 
 void LoongArch64Emitter::PCADDU18I(LoongArch64Reg rd, s32 si20) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDSj20(Opcode32::PCADDU18I, rd, si20));
 }
 
 void LoongArch64Emitter::PCALAU12I(LoongArch64Reg rd, s32 si20) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDSj20(Opcode32::PCALAU12I, rd, si20));
 }
 
 void LoongArch64Emitter::AND(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::AND, rd, rj, rk));
 }
 
 void LoongArch64Emitter::OR(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::OR, rd, rj, rk));
 }
 
 void LoongArch64Emitter::NOR(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::NOR, rd, rj, rk));
 }
 
 void LoongArch64Emitter::XOR(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::XOR, rd, rj, rk));
 }
 
 void LoongArch64Emitter::ANDN(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::ANDN, rd, rj, rk));
 }
 
 void LoongArch64Emitter::ORN(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::ORN, rd, rj, rk));
 }
 
 void LoongArch64Emitter::ANDI(LoongArch64Reg rd, LoongArch64Reg rj, u16 ui12) {
-    _assert_msg_(rd != R_ZERO || (rj == R0 && ui12 == 0), "%s write to zero is a HINT", __func__); // work as NOP
     Write32(EncodeDJUk12(Opcode32::ANDI, rd, rj, ui12));
 }
 
 void LoongArch64Emitter::ORI(LoongArch64Reg rd, LoongArch64Reg rj, u16 ui12) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJUk12(Opcode32::ORI, rd, rj, ui12));
 }
 
 void LoongArch64Emitter::XORI(LoongArch64Reg rd, LoongArch64Reg rj, u16 ui12) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJUk12(Opcode32::XORI, rd, rj, ui12));
 }
 
 void LoongArch64Emitter::MUL_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::MUL_W, rd, rj, rk));
 }
 
 void LoongArch64Emitter::MULH_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::MULH_W, rd, rj, rk));
 }
 
 void LoongArch64Emitter::MULH_WU(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::MULH_WU, rd, rj, rk));
 }
 
 void LoongArch64Emitter::MUL_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::MUL_D, rd, rj, rk));
 }
 
 void LoongArch64Emitter::MULH_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::MULH_D, rd, rj, rk));
 }
 
 void LoongArch64Emitter::MULH_DU(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::MULH_DU, rd, rj, rk));
 }
 
 void LoongArch64Emitter::MULW_D_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::MULW_D_W, rd, rj, rk));
 }
 
 void LoongArch64Emitter::MULW_D_WU(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::MULW_D_WU, rd, rj, rk));
 }
 
 void LoongArch64Emitter::DIV_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::DIV_W, rd, rj, rk));
 }
 
 void LoongArch64Emitter::MOD_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::MOD_W, rd, rj, rk));
 }
 
 void LoongArch64Emitter::DIV_WU(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::DIV_WU, rd, rj, rk));
 }
 
 void LoongArch64Emitter::MOD_WU(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::MOD_WU, rd, rj, rk));
 }
 
 void LoongArch64Emitter::DIV_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::DIV_D, rd, rj, rk));
 }
 
 void LoongArch64Emitter::MOD_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::MOD_D, rd, rj, rk));
 }
 
 void LoongArch64Emitter::DIV_DU(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::DIV_DU, rd, rj, rk));
 }
 
 void LoongArch64Emitter::MOD_DU(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::MOD_DU, rd, rj, rk));
 }
 
 void LoongArch64Emitter::SLL_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::SLL_W, rd, rj, rk));
 }
 
 void LoongArch64Emitter::SRL_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::SRL_W, rd, rj, rk));
 }
 
 void LoongArch64Emitter::SRA_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::SRA_W, rd, rj, rk));
 }
 
 void LoongArch64Emitter::ROTR_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::ROTR_W, rd, rj, rk));
 }
 
 void LoongArch64Emitter::SLLI_W(LoongArch64Reg rd, LoongArch64Reg rj, u8 ui5) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJUk5(Opcode32::SLLI_W, rd, rj, ui5));
 }
 
 void LoongArch64Emitter::SRLI_W(LoongArch64Reg rd, LoongArch64Reg rj, u8 ui5) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJUk5(Opcode32::SRLI_W, rd, rj, ui5));
 }
 
 void LoongArch64Emitter::SRAI_W(LoongArch64Reg rd, LoongArch64Reg rj, u8 ui5) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJUk5(Opcode32::SRAI_W, rd, rj, ui5));
 }
 
 void LoongArch64Emitter::ROTRI_W(LoongArch64Reg rd, LoongArch64Reg rj, u8 ui5) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJUk5(Opcode32::ROTRI_W, rd, rj, ui5));
 }
 
 void LoongArch64Emitter::SLL_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::SLL_D, rd, rj, rk));
 }
 
 void LoongArch64Emitter::SRL_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::SRL_D, rd, rj, rk));
 }
 
 void LoongArch64Emitter::SRA_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::SRA_D, rd, rj, rk));
 }
 
 void LoongArch64Emitter::ROTR_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::ROTR_D, rd, rj, rk));
 }
 
 void LoongArch64Emitter::SLLI_D(LoongArch64Reg rd, LoongArch64Reg rj, u8 ui6) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJUk6(Opcode32::SLLI_D, rd, rj, ui6));
 }
 
 void LoongArch64Emitter::SRLI_D(LoongArch64Reg rd, LoongArch64Reg rj, u8 ui6) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJUk6(Opcode32::SRLI_D, rd, rj, ui6));
 }
 
 void LoongArch64Emitter::SRAI_D(LoongArch64Reg rd, LoongArch64Reg rj, u8 ui6) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJUk6(Opcode32::SRAI_D, rd, rj, ui6));
 }
 
 void LoongArch64Emitter::ROTRI_D(LoongArch64Reg rd, LoongArch64Reg rj, u8 ui6) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJUk6(Opcode32::ROTRI_D, rd, rj, ui6));
 }
 
 void LoongArch64Emitter::EXT_W_B(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::EXT_W_B, rd, rj));
 }
 
 void LoongArch64Emitter::EXT_W_H(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::EXT_W_H, rd, rj));
 }
 
 void LoongArch64Emitter::CLO_W(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::CLO_W, rd, rj));
 }
 
 void LoongArch64Emitter::CLO_D(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::CLO_D, rd, rj));
 }
 
 void LoongArch64Emitter::CLZ_W(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::CLZ_W, rd, rj));
 }
 
 void LoongArch64Emitter::CLZ_D(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::CLZ_D, rd, rj));
 }
 
 void LoongArch64Emitter::CTO_W(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::CTO_W, rd, rj));
 }
 
 void LoongArch64Emitter::CTO_D(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::CTO_D, rd, rj));
 }
 
 void LoongArch64Emitter::CTZ_W(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::CTZ_W, rd, rj));
 }
 
 void LoongArch64Emitter::CTZ_D(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::CTZ_D, rd, rj));
 }
 
 void LoongArch64Emitter::BYTEPICK_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk, u8 sa2) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJKUa2(Opcode32::BYTEPICK_W, rd, rj, rk, sa2));
 }
 
 void LoongArch64Emitter::BYTEPICK_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk, u8 sa3) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJKUa3(Opcode32::BYTEPICK_D, rd, rj, rk, sa3));
 }
 
 void LoongArch64Emitter::REVB_2H(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::REVB_2H, rd, rj));
 }
 
 void LoongArch64Emitter::REVB_4H(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::REVB_4H, rd, rj));
 }
 
 void LoongArch64Emitter::REVB_2W(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::REVB_2W, rd, rj));
 }
 
 void LoongArch64Emitter::REVB_D(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::REVB_D, rd, rj));
 }
 
 void LoongArch64Emitter::BITREV_4B(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::BITREV_4B, rd, rj));
 }
 
 void LoongArch64Emitter::BITREV_8B(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::BITREV_8B, rd, rj));
 }
 
 void LoongArch64Emitter::BITREV_W(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::BITREV_W, rd, rj));
 }
 
 void LoongArch64Emitter::BITREV_D(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::BITREV_D, rd, rj));
 }
 
 void LoongArch64Emitter::BSTRINS_W(LoongArch64Reg rd, LoongArch64Reg rj, u8 msbw, u8 lsbw) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJUk5Um5(Opcode32::BSTRINS_W, rd, rj, msbw, lsbw));
 }
 
 void LoongArch64Emitter::BSTRINS_D(LoongArch64Reg rd, LoongArch64Reg rj, u8 msbd, u8 lsbd) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJUk6Um6(Opcode32::BSTRINS_D, rd, rj, msbd, lsbd));
 }
 
 void LoongArch64Emitter::BSTRPICK_W(LoongArch64Reg rd, LoongArch64Reg rj, u8 msbw, u8 lsbw) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJUk5Um5(Opcode32::BSTRPICK_W, rd, rj, msbw, lsbw));
 }
 
 void LoongArch64Emitter::BSTRPICK_D(LoongArch64Reg rd, LoongArch64Reg rj, u8 msbd, u8 lsbd) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJUk6Um6(Opcode32::BSTRPICK_D, rd, rj, msbd, lsbd));
 }
 
 void LoongArch64Emitter::MASKEQZ(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::MASKEQZ, rd, rj, rk));
 }
 
 void LoongArch64Emitter::MASKNEZ(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::MASKNEZ, rd, rj, rk));
 }
 
 void LoongArch64Emitter::BEQ(LoongArch64Reg rj, LoongArch64Reg rd, const void *dst) {
-    _assert_msg_(BranchInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
-    _assert_msg_(((intptr_t)dst & 3) == 0, "%s destination should be aligned to 4", __func__);
 	ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write32(EncodeJDSk16ps2(Opcode32::BEQ, rj, rd, (s32)distance));
 }
 
 void LoongArch64Emitter::BNE(LoongArch64Reg rj, LoongArch64Reg rd, const void *dst) {
-    _assert_msg_(BranchInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 3) == 0, "%s destination should be aligned to 4", __func__);
     ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write32(EncodeJDSk16ps2(Opcode32::BNE, rj, rd, (s32)distance));
 }
 
 void LoongArch64Emitter::BLT(LoongArch64Reg rj, LoongArch64Reg rd, const void *dst) {
-    _assert_msg_(BranchInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 3) == 0, "%s destination should be aligned to 4", __func__);
     ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write32(EncodeJDSk16ps2(Opcode32::BLT, rj, rd, (s32)distance));
 }
 
 void LoongArch64Emitter::BGE(LoongArch64Reg rj, LoongArch64Reg rd, const void *dst) {
-    _assert_msg_(BranchInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 3) == 0, "%s destination should be aligned to 4", __func__);
     ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write32(EncodeJDSk16ps2(Opcode32::BGE, rj, rd, (s32)distance));
 }
 
 void LoongArch64Emitter::BLTU(LoongArch64Reg rj, LoongArch64Reg rd, const void *dst) {
-    _assert_msg_(BranchInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 3) == 0, "%s destination should be aligned to 4", __func__);
     ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write32(EncodeJDSk16ps2(Opcode32::BLTU, rj, rd, (s32)distance));
 }
 
 void LoongArch64Emitter::BGEU(LoongArch64Reg rj, LoongArch64Reg rd, const void *dst) {
-    _assert_msg_(BranchInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 3) == 0, "%s destination should be aligned to 4", __func__);
     ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write32(EncodeJDSk16ps2(Opcode32::BGEU, rj, rd, (s32)distance));
 }
@@ -2375,15 +2102,11 @@ FixupBranch LoongArch64Emitter::BGEU(LoongArch64Reg rj, LoongArch64Reg rd) {
 }
 
 void LoongArch64Emitter::BEQZ(LoongArch64Reg rj, const void *dst) {
-    _assert_msg_(BranchZeroInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 3) == 0, "%s destination should be aligned to 4", __func__);
     ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write32(EncodeJSd5k16(Opcode32::BEQZ, rj, (s32)distance));
 }
 
 void LoongArch64Emitter::BNEZ(LoongArch64Reg rj, const void *dst) {
-    _assert_msg_(BranchZeroInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 3) == 0, "%s destination should be aligned to 4", __func__);
     ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
 	Write32(EncodeJSd5k16(Opcode32::BNEZ, rj, (s32)distance));
 }
@@ -2401,15 +2124,11 @@ FixupBranch LoongArch64Emitter::BNEZ(LoongArch64Reg rj) {
 }
 
 void LoongArch64Emitter::B(const void *dst) {
-    _assert_msg_(JumpInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 3) == 0, "%s destination should be aligned to 4", __func__);
     ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
     Write32(EncodeSd10k16ps2(Opcode32::B, (s32)distance));
 }
 
 void LoongArch64Emitter::BL(const void *dst) {
-    _assert_msg_(JumpInRange(GetCodePointer(), dst), "%s destination is too far away (%p -> %p)", __func__, GetCodePointer(), dst);
-	_assert_msg_(((intptr_t)dst & 3) == 0, "%s destination should be aligned to 4", __func__);
     ptrdiff_t distance = (intptr_t)dst - (intptr_t)GetCodePointer();
     Write32(EncodeSd10k16ps2(Opcode32::BL, (s32)distance));
 }
@@ -2431,37 +2150,30 @@ void LoongArch64Emitter::JIRL(LoongArch64Reg rd, LoongArch64Reg rj, s32 offs16) 
 }
 
 void LoongArch64Emitter::LD_B(LoongArch64Reg rd, LoongArch64Reg rj, s16 si12) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJSk12(Opcode32::LD_B, rd, rj, si12));
 }
 
 void LoongArch64Emitter::LD_H(LoongArch64Reg rd, LoongArch64Reg rj, s16 si12) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJSk12(Opcode32::LD_H, rd, rj, si12));
 }
 
 void LoongArch64Emitter::LD_W(LoongArch64Reg rd, LoongArch64Reg rj, s16 si12) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJSk12(Opcode32::LD_W, rd, rj, si12));
 }
 
 void LoongArch64Emitter::LD_D(LoongArch64Reg rd, LoongArch64Reg rj, s16 si12) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJSk12(Opcode32::LD_D, rd, rj, si12));
 }
 
 void LoongArch64Emitter::LD_BU(LoongArch64Reg rd, LoongArch64Reg rj, s16 si12) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJSk12(Opcode32::LD_BU, rd, rj, si12));
 }
 
 void LoongArch64Emitter::LD_HU(LoongArch64Reg rd, LoongArch64Reg rj, s16 si12) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJSk12(Opcode32::LD_HU, rd, rj, si12));
 }
 
 void LoongArch64Emitter::LD_WU(LoongArch64Reg rd, LoongArch64Reg rj, s16 si12) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJSk12(Opcode32::LD_WU, rd, rj, si12));
 }
 
@@ -2482,67 +2194,54 @@ void LoongArch64Emitter::ST_D(LoongArch64Reg rd, LoongArch64Reg rj, s16 si12) {
 }
 
 void LoongArch64Emitter::LDX_B(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::LDX_B, rd, rj, rk));
 }
 
 void LoongArch64Emitter::LDX_H(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::LDX_H, rd, rj, rk));
 }
 
 void LoongArch64Emitter::LDX_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::LDX_W, rd, rj, rk));
 }
 
 void LoongArch64Emitter::LDX_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::LDX_D, rd, rj, rk));
 }
 
 void LoongArch64Emitter::LDX_BU(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::LDX_BU, rd, rj, rk));
 }
 
 void LoongArch64Emitter::LDX_HU(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::LDX_HU, rd, rj, rk));
 }
 
 void LoongArch64Emitter::LDX_WU(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::LDX_WU, rd, rj, rk));
 }
 
 void LoongArch64Emitter::STX_B(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::STX_B, rd, rj, rk));
 }
 
 void LoongArch64Emitter::STX_H(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::STX_H, rd, rj, rk));
 }
 
 void LoongArch64Emitter::STX_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::STX_W, rd, rj, rk));
 }
 
 void LoongArch64Emitter::STX_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::STX_D, rd, rj, rk));
 }
 
 void LoongArch64Emitter::LDPTR_W(LoongArch64Reg rd, LoongArch64Reg rj, s16 si14) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJSk14ps2(Opcode32::LDPTR_W, rd, rj, si14));
 }
 
 void LoongArch64Emitter::LDPTR_D(LoongArch64Reg rd, LoongArch64Reg rj, s16 si14) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJSk14ps2(Opcode32::LDPTR_D, rd, rj, si14));
 }
 
@@ -2555,394 +2254,314 @@ void LoongArch64Emitter::STPTR_D(LoongArch64Reg rd, LoongArch64Reg rj, s16 si14)
 }
 
 void LoongArch64Emitter::PRELD(u32 hint, LoongArch64Reg rj, s16 si12) {
-    _assert_msg_(rj != R_ZERO, "%s load from zero is a HINT", __func__);
-    _assert_msg_(hint == 0 || hint == 8, "%s hint represents a NOP", __func__);
     Write32(EncodeUd5JSk12(Opcode32::PRELD, hint, rj, si12));
 }
 
 void LoongArch64Emitter::PRELDX(u32 hint, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rj != R_ZERO, "%s load from zero is a HINT", __func__);
-    _assert_msg_(hint == 0 || hint == 8, "%s hint represents a NOP", __func__);
     Write32(EncodeUd5JK(Opcode32::PRELDX, hint, rj, rk));
 }
 
 void LoongArch64Emitter::LDGT_B(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::LDGT_B, rd, rj, rk));
 }
 
 void LoongArch64Emitter::LDGT_H(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::LDGT_H, rd, rj, rk));
 }
 
 void LoongArch64Emitter::LDGT_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::LDGT_W, rd, rj, rk));
 }
 
 void LoongArch64Emitter::LDGT_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::LDGT_D, rd, rj, rk));
 }
 
 void LoongArch64Emitter::LDLE_B(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::LDLE_B, rd, rj, rk));
 }
 
 void LoongArch64Emitter::LDLE_H(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::LDLE_H, rd, rj, rk));
 }
 
 void LoongArch64Emitter::LDLE_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::LDLE_W, rd, rj, rk));
 }
 
 void LoongArch64Emitter::LDLE_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::LDLE_D, rd, rj, rk));
 }
 
 void LoongArch64Emitter::STGT_B(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::STGT_B, rd, rj, rk));
 }
 
 void LoongArch64Emitter::STGT_H(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::STGT_H, rd, rj, rk));
 }
 
 void LoongArch64Emitter::STGT_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::STGT_W, rd, rj, rk));
 }
 
 void LoongArch64Emitter::STGT_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::STGT_D, rd, rj, rk));
 }
 
 void LoongArch64Emitter::STLE_B(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::STLE_B, rd, rj, rk));
 }
 
 void LoongArch64Emitter::STLE_H(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::STLE_H, rd, rj, rk));
 }
 
 void LoongArch64Emitter::STLE_W(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::STLE_W, rd, rj, rk));
 }
 
 void LoongArch64Emitter::STLE_D(LoongArch64Reg rd, LoongArch64Reg rj, LoongArch64Reg rk) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJK(Opcode32::STLE_D, rd, rj, rk));
 }
 
 void LoongArch64Emitter::AMSWAP_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMSWAP_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMSWAP_DB_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMSWAP_DB_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMSWAP_D(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMSWAP_D, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMSWAP_DB_D(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMSWAP_DB_D, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMADD_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMADD_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMADD_DB_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMADD_DB_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMADD_D(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMADD_D, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMADD_DB_D(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMADD_DB_D, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMAND_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMAND_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMAND_DB_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMAND_DB_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMAND_D(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMAND_D, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMAND_DB_D(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMAND_DB_D, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMOR_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMOR_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMOR_DB_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMOR_DB_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMOR_D(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMOR_D, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMOR_DB_D(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMOR_DB_D, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMXOR_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMXOR_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMXOR_DB_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMXOR_DB_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMXOR_D(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMXOR_D, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMXOR_DB_D(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMXOR_DB_D, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMMAX_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMMAX_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMMAX_DB_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMMAX_DB_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMMAX_D(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMMAX_D, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMMAX_DB_D(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMMAX_DB_D, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMMIN_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMMIN_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMMIN_DB_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMMIN_DB_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMMIN_D(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMMIN_D, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMMIN_DB_D(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMMIN_DB_D, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMMAX_WU(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMMAX_WU, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMMAX_DB_WU(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMMAX_DB_WU, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMMAX_DU(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMMAX_DU, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMMAX_DB_DU(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMMAX_DB_DU, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMMIN_WU(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMMIN_WU, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMMIN_DB_WU(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMMIN_DB_WU, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMMIN_DU(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMMIN_DU, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMMIN_DB_DU(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMMIN_DB_DU, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMSWAP_B(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMSWAP_B, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMSWAP_DB_B(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMSWAP_DB_B, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMSWAP_H(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMSWAP_H, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMSWAP_DB_H(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMSWAP_DB_H, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMADD_B(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMADD_B, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMADD_DB_B(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMADD_DB_B, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMADD_H(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMADD_H, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMADD_DB_H(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMADD_DB_H, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMCAS_B(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMCAS_B, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMCAS_DB_B(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMCAS_DB_B, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMCAS_H(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMCAS_H, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMCAS_DB_H(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMCAS_DB_H, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMCAS_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMCAS_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMCAS_DB_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMCAS_DB_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMCAS_D(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMCAS_D, rd, rk, rj));
 }
 
 void LoongArch64Emitter::AMCAS_DB_D(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::AMCAS_DB_D, rd, rk, rj));
 }
 
 void LoongArch64Emitter::CRC_W_B_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::CRC_W_B_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::CRC_W_H_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::CRC_W_H_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::CRC_W_W_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::CRC_W_W_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::CRC_W_D_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::CRC_W_D_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::CRCC_W_B_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::CRCC_W_B_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::CRCC_W_H_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::CRCC_W_H_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::CRCC_W_W_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::CRCC_W_W_W, rd, rk, rj));
 }
 
 void LoongArch64Emitter::CRCC_W_D_W(LoongArch64Reg rd, LoongArch64Reg rk, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDKJ(Opcode32::CRCC_W_D_W, rd, rk, rj));
 }
 
@@ -2963,22 +2582,18 @@ void LoongArch64Emitter::ASRTGT_D(LoongArch64Reg rj, LoongArch64Reg rk) {
 }
 
 void LoongArch64Emitter::RDTIMEL_W(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::RDTIMEL_W, rd, rj));
 }
 
 void LoongArch64Emitter::RDTIMEH_W(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::RDTIMEH_W, rd, rj));
 }
 
 void LoongArch64Emitter::RDTIME_D(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::RDTIME_D, rd, rj));
 }
 
 void LoongArch64Emitter::CPUCFG(LoongArch64Reg rd, LoongArch64Reg rj) {
-    _assert_msg_(rd != R_ZERO, "%s write to zero is a HINT", __func__);
     Write32(EncodeDJ(Opcode32::CPUCFG, rd, rj));
 }
 
@@ -3425,7 +3040,6 @@ void LoongArch64Emitter::QuickFLI(int bits, LoongArch64Reg fd, double v, LoongAr
 	} else if (bits <= 32) {
 		QuickFLI(32, fd, (float)v, scratchReg);
 	} else {
-		_assert_msg_(false, "Unsupported QuickFLI bits");
 	}
 }
 
@@ -3434,7 +3048,6 @@ void LoongArch64Emitter::QuickFLI(int bits, LoongArch64Reg fd, uint32_t pattern,
 		LI(scratchReg, (int32_t)pattern);
 		MOVGR2FR_W(fd, scratchReg);
 	} else {
-		_assert_msg_(false, "Unsupported QuickFLI bits");
 	}
 }
 
@@ -3445,7 +3058,6 @@ void LoongArch64Emitter::QuickFLI(int bits, LoongArch64Reg fd, float v, LoongArc
 		LI(scratchReg, v);
 		MOVGR2FR_W(fd, scratchReg);
 	} else {
-		_assert_msg_(false, "Unsupported QuickFLI bits");
 	}
 }
 

@@ -617,7 +617,6 @@ int sceKernelDeleteFpl(SceUID uid)
 		hleReSchedule("fpl deleted");
 
 	BlockAllocator *alloc = BlockAllocatorFromAddr(fpl->address);
-	_assert_msg_(alloc != nullptr, "Should always have a valid allocator/address");
 	if (alloc)
 		alloc->Free(fpl->address);
 	return hleLogDebug(Log::sceKernel, kernelObjects.Destroy<FPL>(uid));
@@ -1368,7 +1367,6 @@ int sceKernelDeleteVpl(SceUID uid) {
 			hleReSchedule("vpl deleted");
 
 		BlockAllocator *alloc = BlockAllocatorFromAddr(vpl->address);
-		_assert_msg_(alloc != nullptr, "Should always have a valid allocator/address");
 		if (alloc)
 			alloc->Free(vpl->address);
 		kernelObjects.Destroy<VPL>(uid);
@@ -1965,7 +1963,6 @@ int sceKernelDeleteTlspl(SceUID uid)
 		hleReSchedule("deleted tlspl");
 
 		BlockAllocator *allocator = BlockAllocatorFromAddr(tls->address);
-		_assert_msg_(allocator != nullptr, "Should always have a valid allocator/address");
 		if (allocator)
 			allocator->Free(tls->address);
 		tlsplUsedIndexes[tls->ntls.index] = false;

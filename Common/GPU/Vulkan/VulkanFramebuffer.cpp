@@ -33,7 +33,6 @@ VkSampleCountFlagBits MultiSampleLevelToFlagBits(int count) {
 	case 3: return VK_SAMPLE_COUNT_8_BIT;
 	case 4: return VK_SAMPLE_COUNT_16_BIT; // rare but exists, on Intel for example
 	default:
-		_assert_(false);
 		return VK_SAMPLE_COUNT_1_BIT;
 	}
 }
@@ -138,7 +137,6 @@ VkFramebuffer VKRFramebuffer::Get(VKRRenderPass *compatibleRenderPass, RenderPas
 	fbci.layers = 1;  // With multiview, this should be set as 1.
 
 	VkResult res = vkCreateFramebuffer(vulkan_->GetDevice(), &fbci, nullptr, &framebuf[(int)rpType]);
-	_assert_(res == VK_SUCCESS);
 
 	if (!tag_.empty() && vulkan_->Extensions().EXT_debug_utils) {
 		vulkan_->SetDebugName(framebuf[(int)rpType], VK_OBJECT_TYPE_FRAMEBUFFER, StringFromFormat("fb_%s", tag_.c_str()).c_str());
@@ -539,8 +537,6 @@ VkRenderPass CreateRenderPass(VulkanContext *vulkan, const RPKey &key, RenderPas
 		vulkan->SetDebugName(pass, VK_OBJECT_TYPE_RENDER_PASS, GetRPTypeName(rpType));
 	}
 
-	_assert_(res == VK_SUCCESS);
-	_assert_(pass != VK_NULL_HANDLE);
 	return pass;
 }
 

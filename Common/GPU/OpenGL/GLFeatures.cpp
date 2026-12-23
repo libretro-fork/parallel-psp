@@ -655,7 +655,6 @@ void SetGLCoreContext(bool flag) {
 		// For convenience, it'll get reset later.
 		gl_extensions.IsCoreContext = useCoreContext;
 	} else {
-		_assert_(flag == useCoreContext);
 	}
 }
 

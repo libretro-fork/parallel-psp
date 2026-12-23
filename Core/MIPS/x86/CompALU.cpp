@@ -653,7 +653,6 @@ namespace MIPSComp
 			int sa = gpr.GetImm(rs);
 			gpr.MapReg(rd, rd == rt, true);
 			if (cpu_info.bBMI2 && shift == &XEmitter::ROR) {
-				_assert_(!gpr.IsImm(rt));
 				RORX(32, gpr.RX(rd), gpr.R(rt), sa & 0x1F);
 			} else {
 				if (rd != rt)
@@ -676,8 +675,6 @@ namespace MIPSComp
 				SHRX(32, gpr.RX(rd), gpr.R(src), gpr.RX(rs));
 			else if (shift == &XEmitter::SAR)
 				SARX(32, gpr.RX(rd), gpr.R(src), gpr.RX(rs));
-			else
-				_assert_msg_(false, "Unexpected shift type");
 		} else {
 			gpr.FlushLockX(ECX);
 			gpr.MapReg(rd, rd == rt || rd == rs, true);

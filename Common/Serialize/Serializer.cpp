@@ -34,7 +34,6 @@ enum class SerializeCompressType {
 static constexpr SerializeCompressType SAVE_TYPE = SerializeCompressType::ZSTD;
 
 void PointerWrap::RewindForWrite(u8 *writePtr) {
-	_assert_(mode == MODE_MEASURE);
 	// Switch to writing mode, save the size for later checking and start again.
 	measuredSize_ = Offset();
 	mode = MODE_WRITE;
@@ -43,7 +42,6 @@ void PointerWrap::RewindForWrite(u8 *writePtr) {
 }
 
 bool PointerWrap::CheckAfterWrite() {
-	_assert_(error != ERROR_NONE || mode == MODE_WRITE);
 	size_t offset = Offset();
 	if (measuredSize_ != 0 && offset != measuredSize_) {
 		WARN_LOG(Log::SaveState, "CheckAfterWrite: Size mismatch! %d but expected %d", (int)offset, (int)measuredSize_);
@@ -506,7 +504,6 @@ CChunkFileReader::Error CChunkFileReader::SaveFile(const Path &filename, const s
 		bool success = true;
 		switch (usedType) {
 		case SerializeCompressType::NONE:
-			_assert_(false);
 			break;
 		case SerializeCompressType::SNAPPY:
 			success = snappy_compress((const char *)buffer, sz, (char *)compressed_buffer, &write_len) == SNAPPY_OK;

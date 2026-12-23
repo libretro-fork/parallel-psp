@@ -255,7 +255,6 @@ bool OpenGLShaderModule::Compile(GLRenderManager *render, ShaderLanguage languag
 	}
 
 	shader_ = render->CreateShader(glstage_, source_, tag_);
-	_assert_(shader_ != nullptr);  // normally can't fail since we defer creation, unless there's a memory error or similar.
 	return true;
 }
 
@@ -387,7 +386,6 @@ public:
 	void GetFramebufferDimensions(Framebuffer *fbo, int *w, int *h) override;
 
 	void BindSamplerStates(int start, int count, SamplerState **states) override {
-		_assert_(start + count <= MAX_TEXTURE_SLOTS);
 		for (int i = 0; i < count; i++) {
 			int index = i + start;
 			boundSamplers_[index] = static_cast<OpenGLSamplerState *>(states[i]);
@@ -1195,7 +1193,6 @@ Pipeline *OpenGLContext::CreateGraphicsPipeline(const PipelineDesc &desc, const 
 
 	pipeline->samplers_ = desc.samplers;
 	if (pipeline->LinkShaders(desc)) {
-		_assert_((u32)desc.prim < ARRAY_SIZE(primToGL));
 		// Build the rest of the virtual pipeline object.
 		pipeline->prim = primToGL[(int)desc.prim];
 		pipeline->depthStencil = (OpenGLDepthStencilState *)desc.depthStencil;
@@ -1211,7 +1208,6 @@ Pipeline *OpenGLContext::CreateGraphicsPipeline(const PipelineDesc &desc, const 
 }
 
 void OpenGLContext::BindTextures(int start, int count, Texture **textures, TextureBindFlags flags) {
-	_assert_(start + count <= MAX_TEXTURE_SLOTS);
 	for (int i = start; i < start + count; i++) {
 		OpenGLTexture *glTex = static_cast<OpenGLTexture *>(textures[i - start]);
 		if (!glTex) {
@@ -1235,7 +1231,6 @@ void OpenGLContext::ApplySamplers() {
 		const OpenGLSamplerState *samp = boundSamplers_[i];
 		const GLRTexture *tex = boundTextures_[i];
 		if (tex) {
-			_assert_msg_(samp, "Sampler missing");
 		} else {
 			continue;
 		}
@@ -1314,7 +1309,6 @@ bool OpenGLPipeline::LinkShaders(const PipelineDesc &desc) {
 		samplersToCheck = 3;
 	}
 
-	_assert_(queries.size() <= MAX_TEXTURE_SLOTS);
 	queries.reserve(dynamicUniforms.uniforms.size());
 	for (size_t i = 0; i < dynamicUniforms.uniforms.size(); ++i) {
 		queries.push_back({ &locs_->dynamicUniformLocs_[i], dynamicUniforms.uniforms[i].name });
@@ -1371,7 +1365,6 @@ void OpenGLContext::UpdateDynamicUniformBuffer(const void *ub, size_t size) {
 void OpenGLContext::Draw(int vertexCount, int offset) {
 	_dbg_assert_msg_(curVBuffer_ != nullptr, "Can't call Draw without a vertex buffer");
 	ApplySamplers();
-	_assert_(curPipeline_->inputLayout);
 	renderManager_.Draw(curPipeline_->inputLayout->inputLayout_, curVBuffer_->buffer_, curVBufferOffset_, curPipeline_->prim, offset, vertexCount);
 }
 
@@ -1379,7 +1372,6 @@ void OpenGLContext::DrawIndexed(int vertexCount, int offset) {
 	_dbg_assert_msg_(curVBuffer_ != nullptr, "Can't call DrawIndexed without a vertex buffer");
 	_dbg_assert_msg_(curIBuffer_ != nullptr, "Can't call DrawIndexed without an index buffer");
 	ApplySamplers();
-	_assert_(curPipeline_->inputLayout);
 	renderManager_.DrawIndexed(
 		curPipeline_->inputLayout->inputLayout_,
 		curVBuffer_->buffer_, curVBufferOffset_,
@@ -1388,7 +1380,6 @@ void OpenGLContext::DrawIndexed(int vertexCount, int offset) {
 }
 
 void OpenGLContext::DrawUP(const void *vdata, int vertexCount) {
-	_assert_(curPipeline_->inputLayout != nullptr);
 	int stride = curPipeline_->inputLayout->stride;
 	uint32_t dataSize = stride * vertexCount;
 
@@ -1400,12 +1391,10 @@ void OpenGLContext::DrawUP(const void *vdata, int vertexCount) {
 	memcpy(dest, vdata, dataSize);
 
 	ApplySamplers();
-	_assert_(curPipeline_->inputLayout);
 	renderManager_.Draw(curPipeline_->inputLayout->inputLayout_, buf, offset, curPipeline_->prim, 0, vertexCount);
 }
 
 void OpenGLContext::DrawIndexedUP(const void *vdata, int vertexCount, const void *idata, int indexCount) {
-	_assert_(curPipeline_->inputLayout != nullptr);
 	int stride = curPipeline_->inputLayout->stride;
 	uint32_t vdataSize = stride * vertexCount;
 	uint32_t idataSize = indexCount * sizeof(u16);
@@ -1434,7 +1423,6 @@ void OpenGLContext::DrawIndexedClippedBatchUP(const void *vdata, int vertexCount
 	BindPipeline(draws[0].pipeline);
 	UpdateDynamicUniformBuffer(ub, ubSize);
 
-	_assert_(curPipeline_->inputLayout != nullptr);
 	int stride = curPipeline_->inputLayout->stride;
 	uint32_t vdataSize = stride * vertexCount;
 	int indexSize = sizeof(u16);
@@ -1601,9 +1589,6 @@ bool OpenGLContext::BlitFramebuffer(Framebuffer *fbsrc, int srcX1, int srcY1, in
 
 void OpenGLContext::BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect aspects, int layer) {
 	OpenGLFramebuffer *fb = (OpenGLFramebuffer *)fbo;
-	_assert_(binding < MAX_TEXTURE_SLOTS);
-	_assert_(fb);
-	_assert_(fb->framebuffer_);
 
 	GLuint glAspect = 0;
 	if (aspects & Aspect::COLOR_BIT) {

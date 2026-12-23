@@ -141,7 +141,6 @@ const void *ThunkManager::ProtectFunction(const void *function, int num_params) 
 	if (iter != thunks.end())
 		return (const void *)iter->second;
 
-	_assert_msg_(region != nullptr, "Can't protect functions before the emu is started.");
 
 	BeginWrite(128);
 	const u8 *call_point = GetCodePtr();

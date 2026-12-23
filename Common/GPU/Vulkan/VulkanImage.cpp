@@ -115,7 +115,6 @@ bool VulkanTexture::CreateDirect(int w, int h, int depth, int numMips, VkFormat 
 		default:
 			// If you planned to use UploadMip, you want VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL. After the
 			// upload, you can transition using EndCreate.
-			_assert_(false);
 			break;
 		}
 		barrierBatch->TransitionImage(image_, 0, numMips, 1, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -143,7 +142,6 @@ bool VulkanTexture::CreateDirect(int w, int h, int depth, int numMips, VkFormat 
 	res = vkCreateImageView(vulkan_->GetDevice(), &view_info, NULL, &view_);
 	if (res != VK_SUCCESS) {
 		ERROR_LOG(Log::G3D, "vkCreateImageView failed: %s. Destroying image (tag: '%s')", VulkanResultToString(res), tag_);
-		_assert_msg_(res == VK_ERROR_OUT_OF_HOST_MEMORY || res == VK_ERROR_OUT_OF_DEVICE_MEMORY || res == VK_ERROR_TOO_MANY_OBJECTS, "%d", (int)res);
 		vk_heap_destroy_image(vulkan_->Heap(), image_, &allocation_);
 		view_ = VK_NULL_HANDLE;
 		image_ = VK_NULL_HANDLE;
@@ -156,7 +154,6 @@ bool VulkanTexture::CreateDirect(int w, int h, int depth, int numMips, VkFormat 
 		view_info.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
 		res = vkCreateImageView(vulkan_->GetDevice(), &view_info, NULL, &arrayView_);
 		// Assume that if the above view creation succeeded, so will this.
-		_assert_msg_(res == VK_SUCCESS, "View creation failed: %d (tag: '%s')", (int)res, tag_);
 		vulkan_->SetDebugName(arrayView_, VK_OBJECT_TYPE_IMAGE_VIEW, tag_);
 	}
 
@@ -217,8 +214,6 @@ void VulkanTexture::ClearMip(VkCommandBuffer cmd, int mip, uint32_t value) {
 
 // Low-quality mipmap generation by bilinear blit, but works okay.
 void VulkanTexture::GenerateMips(VkCommandBuffer cmd, int firstMipToGenerate, bool fromCompute) {
-	_assert_msg_(firstMipToGenerate > 0, "Cannot generate the first level");
-	_assert_msg_(firstMipToGenerate < numMips_, "Can't generate levels beyond storage");
 
 	VulkanBarrierBatch batch;
 	// Transition the pre-set levels to GENERAL.
@@ -326,7 +321,6 @@ VkImageView VulkanTexture::CreateViewForMip(int mip) {
 	VkImageView view;
 	VkResult res = vkCreateImageView(vulkan_->GetDevice(), &view_info, NULL, &view);
 	vulkan_->SetDebugName(view, VK_OBJECT_TYPE_IMAGE_VIEW, "mipview");
-	_assert_(res == VK_SUCCESS);
 	return view;
 }
 

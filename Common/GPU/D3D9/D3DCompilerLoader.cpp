@@ -53,6 +53,5 @@ HRESULT dyn_D3DCompile(LPCSTR pSrcData, UINT SrcDataSize, LPCSTR pFileName, CONS
 	LPD3DINCLUDE pInclude, LPCSTR pEntrypoint, LPCSTR pTarget,
 	UINT Flags1, UINT Flags2, LPD3DBLOB* ppShader, LPD3DBLOB* ppErrorMsgs)
 {
-	_assert_(ptr_D3DCompile != nullptr);
 	return ptr_D3DCompile(pSrcData, SrcDataSize, pFileName, pDefines, pInclude, pEntrypoint, pTarget, Flags1, Flags2, ppShader, ppErrorMsgs);
 }

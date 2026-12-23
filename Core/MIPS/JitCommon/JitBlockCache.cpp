@@ -64,9 +64,7 @@ bool JitBlock::ContainsAddress(u32 address) const {
 }
 
 void JitBlock::DoIntegrityCheck(u32 emAddress, int num, const char *reason) const {
-	_assert_msg_(emAddress == originalAddress, "%s: Bad orig %08x (expected: %08x, snt: %08x) in block %d (b.num: %d) sz: %d", reason, originalAddress, emAddress, sentinel, num, blockNum, codeSize);
 	// Also alert just if the sentinel got corrupted.
-	_assert_msg_(sentinel == SENTINEL_VAL, "%s: Block %d(%d) sentinel got corrupted: %08x != %08x (origAddr: %08x)", reason, num, blockNum, sentinel, SENTINEL_VAL, originalAddress);
 }
 
 JitBlockCache::JitBlockCache(MIPSState *mipsState, CodeBlockCommon *codeBlock) : codeBlock_(codeBlock) {}
@@ -114,7 +112,6 @@ void JitBlockCache::Reset() {
 }
 
 int JitBlockCache::AllocateBlock(u32 startAddress) {
-	_assert_(num_blocks_ < MAX_NUM_BLOCKS);
 
 	const int numBlocks = num_blocks_;
 

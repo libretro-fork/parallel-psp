@@ -105,7 +105,6 @@ void FrameData::AcquireNextImage(VulkanContext *vulkan) {
 		break;
 	default:
 		// Weird, shouldn't get any other values. Maybe lost device?
-		_assert_msg_(false, "vkAcquireNextImageKHR failed! result=%s", VulkanResultToString(res));
 		break;
 	}
 }
@@ -179,7 +178,6 @@ void FrameData::Submit(VulkanContext *vulkan, FrameSubmitType type, FrameDataSha
 		VkResult res = vkEndCommandBuffer(initCmd);
 		cmdBufs[numCmdBufs++] = initCmd;
 
-		_assert_msg_(res == VK_SUCCESS, "vkEndCommandBuffer failed (init)! result=%s", VulkanResultToString(res));
 		hasInitCommands = false;
 	}
 
@@ -189,7 +187,6 @@ void FrameData::Submit(VulkanContext *vulkan, FrameSubmitType type, FrameDataSha
 
 	if (hasMainCommands) {
 		VkResult res = vkEndCommandBuffer(mainCmd);
-		_assert_msg_(res == VK_SUCCESS, "vkEndCommandBuffer failed (main)! result=%s", VulkanResultToString(res));
 
 		cmdBufs[numCmdBufs++] = mainCmd;
 		hasMainCommands = false;
@@ -199,7 +196,6 @@ void FrameData::Submit(VulkanContext *vulkan, FrameSubmitType type, FrameDataSha
 		_dbg_assert_(type != FrameSubmitType::Pending);
 		VkResult res = vkEndCommandBuffer(presentCmd);
 
-		_assert_msg_(res == VK_SUCCESS, "vkEndCommandBuffer failed (present)! result=%s", VulkanResultToString(res));
 
 		cmdBufs[numCmdBufs++] = presentCmd;
 		hasPresentCommands = false;
@@ -302,9 +298,7 @@ void FrameData::Submit(VulkanContext *vulkan, FrameSubmitType type, FrameDataSha
 	videoWaits.clear();
 	videoSignals.clear();
 	if (res == VK_ERROR_DEVICE_LOST) {
-		_assert_msg_(false, "Lost the Vulkan device in vkQueueSubmit!\n\nIf this happens again, switch Graphics Backend away from Vulkan");
 	} else {
-		_assert_msg_(res == VK_SUCCESS, "vkQueueSubmit failed (main)! result=%s", VulkanResultToString(res));
 	}
 
 	if (type == FrameSubmitType::Sync) {

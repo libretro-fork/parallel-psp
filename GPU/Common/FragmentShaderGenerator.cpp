@@ -612,7 +612,6 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		} else if (compat.shaderLanguage == GLSL_VULKAN) {
 			WRITE(p, "  lowp vec4 destColor = subpassLoad(inputColor);\n");
 		} else {
-			_assert_msg_(false, "Need fetch destColor, but not a compatible language");
 		}
 	}
 

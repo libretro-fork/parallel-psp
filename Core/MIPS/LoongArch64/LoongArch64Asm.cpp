@@ -96,7 +96,6 @@ void LoongArch64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 	int saveSize = (64 / 8) * (int)(ARRAY_SIZE(regs_to_save) + ARRAY_SIZE(regs_to_save_fp));
 	if (saveSize & 0xF)
 		saveSize += 8;
-	_assert_msg_((saveSize & 0xF) == 0, "Stack must be kept aligned");
 	int saveOffset = 0;
 	ADDI_D(R_SP, R_SP, -saveSize);
 	for (LoongArch64Reg r : regs_to_save) {
@@ -107,7 +106,6 @@ void LoongArch64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 		FST_D(r, R_SP, saveOffset);
 		saveOffset += 64 / 8;
 	}
-	_assert_(saveOffset <= saveSize);
 
 	// Fixed registers, these are always kept when in Jit context.
 	LI(MEMBASEREG, Memory::base);

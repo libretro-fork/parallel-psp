@@ -33,7 +33,7 @@
 // #define CONDITIONAL_DISABLE { CompIR_Generic(inst); return; }
 #define CONDITIONAL_DISABLE {}
 #define DISABLE { CompIR_Generic(inst); return; }
-#define INVALIDOP { _assert_msg_(false, "Invalid IR inst %d", (int)inst.op); CompIR_Generic(inst); return; }
+#define INVALIDOP { CompIR_Generic(inst); return; }
 
 namespace MIPSComp {
 
@@ -357,7 +357,7 @@ void X64JitBackend::CompIR_FCompare(IRInst inst) {
 			break;
 
 		default:
-			_assert_msg_(false, "Unexpected IRFpCompareMode %d", inst.dest);
+			break;
 		}
 		break;
 

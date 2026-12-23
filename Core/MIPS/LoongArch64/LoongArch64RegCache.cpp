@@ -88,7 +88,6 @@ const int *LoongArch64RegCache::GetAllocationOrder(MIPSLoc type, MIPSMap flags, 
 		count = ARRAY_SIZE(allocationOrder);
 		return allocationOrder;
 	} else {
-		_assert_msg_(false, "Allocation order not yet implemented");
 		count = 0;
 		return nullptr;
 	}
@@ -169,7 +168,6 @@ LoongArch64Gen::LoongArch64Reg LoongArch64RegCache::Normalize32(IRReg mipsReg, L
 	switch (mr[mipsReg].loc) {
 	case MIPSLoc::IMM:
 	case MIPSLoc::MEM:
-		_assert_msg_(false, "Cannot normalize an imm or mem");
 		return INVALID_REG;
 
 	case MIPSLoc::REG:
@@ -206,7 +204,6 @@ LoongArch64Gen::LoongArch64Reg LoongArch64RegCache::Normalize32(IRReg mipsReg, L
 		break;
 
 	default:
-		_assert_msg_(false, "Should not normalize32 floats");
 		break;
 	}
 
@@ -284,7 +281,6 @@ LoongArch64Reg LoongArch64RegCache::MapVec4(IRReg first, MIPSMap mapFlags) {
 
 void LoongArch64RegCache::AdjustNativeRegAsPtr(IRNativeReg nreg, bool state) {
 	LoongArch64Reg r = (LoongArch64Reg)(R0 + nreg);
-	_assert_(r >= R0 && r <= R31);
 	if (state) {
 #ifdef MASKED_PSP_MEMORY
 		// This destroys the value...
@@ -318,25 +314,19 @@ void LoongArch64RegCache::LoadNativeReg(IRNativeReg nreg, IRReg first, int lanes
 	_dbg_assert_(r > R0);
 	_dbg_assert_(first != MIPS_REG_ZERO);
 	if (r <= R31) {
-		_assert_(lanes == 1 || (lanes == 2 && first == IRREG_LO));
 		if (lanes == 1)
 			emit_->LD_W(r, CTXREG, GetMipsRegOffset(first));
 		else if (lanes == 2)
 			emit_->LD_D(r, CTXREG, GetMipsRegOffset(first));
-		else
-			_assert_(false);
 		nr[nreg].normalized32 = true;
 	} else {
 		_dbg_assert_(r >= F0 && r <= F31);
-		_assert_msg_(mr[first].loc == MIPSLoc::FREG, "Cannot store this type: %d", (int)mr[first].loc);
 		if (lanes == 1)
 			emit_->FLD_S(r, CTXREG, GetMipsRegOffset(first));
 		else if (lanes == 2)
 			emit_->FLD_D(r, CTXREG, GetMipsRegOffset(first));
 		else if (lanes == 4)
 			emit_->VLD(EncodeRegToV(r), CTXREG, GetMipsRegOffset(first));
-		else
-			_assert_(false);
 	}
 }
 
@@ -345,25 +335,18 @@ void LoongArch64RegCache::StoreNativeReg(IRNativeReg nreg, IRReg first, int lane
 	_dbg_assert_(r > R0);
 	_dbg_assert_(first != MIPS_REG_ZERO);
 	if (r <= R31) {
-		_assert_(lanes == 1 || (lanes == 2 && first == IRREG_LO));
-		_assert_(mr[first].loc == MIPSLoc::REG || mr[first].loc == MIPSLoc::REG_IMM);
 		if (lanes == 1)
 			emit_->ST_W(r, CTXREG, GetMipsRegOffset(first));
 		else if (lanes == 2)
 			emit_->ST_D(r, CTXREG, GetMipsRegOffset(first));
-		else
-			_assert_(false);
 	} else {
 		_dbg_assert_(r >= F0 && r <= F31);
-		_assert_msg_(mr[first].loc == MIPSLoc::FREG, "Cannot store this type: %d", (int)mr[first].loc);
 		if (lanes == 1)
 			emit_->FST_S(r, CTXREG, GetMipsRegOffset(first));
 		else if (lanes == 2)
 			emit_->FST_D(r, CTXREG, GetMipsRegOffset(first));
 		else if (lanes == 4)
 			emit_->VST(EncodeRegToV(r), CTXREG, GetMipsRegOffset(first));
-		else
-			_assert_(false);
 	}
 }
 
@@ -379,7 +362,6 @@ void LoongArch64RegCache::SetNativeRegValue(IRNativeReg nreg, uint32_t imm) {
 }
 
 void LoongArch64RegCache::StoreRegValue(IRReg mreg, uint32_t imm) {
-	_assert_(IsValidGPRNoZero(mreg));
 	// Try to optimize using a different reg.
 	LoongArch64Reg storeReg = INVALID_REG;
 
@@ -419,8 +401,6 @@ bool LoongArch64RegCache::TransferNativeReg(IRNativeReg nreg, IRNativeReg dest, 
 		int oldlanes = 0;
 		while (mr[oldfirst + oldlanes].nReg == nreg)
 			oldlanes++;
-		_assert_msg_(oldlanes != 0, "TransferNativeReg encountered nreg mismatch");
-		_assert_msg_(oldlanes != lanes, "TransferNativeReg transfer to same lanecount, misaligned?");
 
 		if (lanes == 1 && TransferVecTo1(nreg, dest, first, oldlanes))
 			return true;

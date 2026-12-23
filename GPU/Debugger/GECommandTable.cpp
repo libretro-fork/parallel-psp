@@ -414,6 +414,5 @@ bool GECmdInfoByName(const char *name, GECmdInfo &result) {
 }
 
 const GECmdInfo &GECmdInfoByCmd(GECommand reg) {
-	_assert_msg_((reg & 0xFF) == reg, "Invalid reg");
 	return geCmdInfo[reg & 0xFF];
 }

@@ -327,18 +327,15 @@ namespace MIPSComp {
 	}
 
 	void IRFrontend::GetVectorRegsPrefixS(u8 *regs, VectorSize sz, int vectorReg) {
-		_assert_(js.prefixSFlag & JitState::PREFIX_KNOWN);
 		GetVectorRegs(regs, sz, vectorReg);
 		ApplyPrefixST(regs, js.prefixS, sz, IRVTEMP_PFX_S);
 	}
 	void IRFrontend::GetVectorRegsPrefixT(u8 *regs, VectorSize sz, int vectorReg) {
-		_assert_(js.prefixTFlag & JitState::PREFIX_KNOWN);
 		GetVectorRegs(regs, sz, vectorReg);
 		ApplyPrefixST(regs, js.prefixT, sz, IRVTEMP_PFX_T);
 	}
 
 	void IRFrontend::GetVectorRegsPrefixD(u8 *regs, VectorSize sz, int vectorReg) {
-		_assert_(js.prefixDFlag & JitState::PREFIX_KNOWN);
 
 		GetVectorRegs(regs, sz, vectorReg);
 		int n = GetNumVectorElements(sz);
@@ -366,7 +363,6 @@ namespace MIPSComp {
 	// "D" prefix is really a post process. No need to allocate a temporary register (except
 	// dummies to simulate writemask, which is done in GetVectorRegsPrefixD
 	void IRFrontend::ApplyPrefixD(u8 *vregs, VectorSize sz, int vectorReg) {
-		_assert_(js.prefixDFlag & JitState::PREFIX_KNOWN);
 		if (!js.prefixD)
 			return;
 
@@ -855,7 +851,6 @@ namespace MIPSComp {
 			break;
 		default: INVALIDOP;
 		}
-		_assert_(type != VecDo3Op::INVALID);
 
 		bool allowSIMD = true;
 		switch (type) {

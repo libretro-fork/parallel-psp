@@ -26,7 +26,7 @@
 // #define CONDITIONAL_DISABLE { CompIR_Generic(inst); return; }
 #define CONDITIONAL_DISABLE {}
 #define DISABLE { CompIR_Generic(inst); return; }
-#define INVALIDOP { _assert_msg_(false, "Invalid IR inst %d", (int)inst.op); CompIR_Generic(inst); return; }
+#define INVALIDOP { CompIR_Generic(inst); return; }
 
 namespace MIPSComp {
 
@@ -251,7 +251,7 @@ void RiscVJitBackend::CompIR_FCvt(IRInst inst) {
 		case 2: rm = Round::UP; break;
 		case 3: rm = Round::DOWN; break;
 		default:
-			_assert_msg_(false, "Invalid rounding mode for FCvtScaledWS");
+			break;
 		}
 
 		tempReg = regs_.MapWithFPRTemp(inst);
@@ -412,7 +412,7 @@ void RiscVJitBackend::CompIR_FCompare(IRInst inst) {
 			break;
 
 		default:
-			_assert_msg_(false, "Unexpected IRFpCompareMode %d", inst.dest);
+			break;
 		}
 		break;
 

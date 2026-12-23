@@ -832,7 +832,6 @@ SingleFunc PixelJitCache::GenericSingle(const PixelFuncID &id) {
 	case GE_FORMAT_8888:
 		return &DrawSinglePixel<false, GE_FORMAT_8888>;
 	}
-	_assert_(false);
 	return nullptr;
 }
 

@@ -403,7 +403,6 @@ bool Init(MemMapSetupFlags flags) {
 // Returns false if the new map couldn't be set up - in which case there is no memory map at all,
 // and base is null. Callers must not carry on writing to guest memory.
 bool Reinit() {
-	_assert_msg_(PSP_GetBootState() == BootState::Complete, "Cannot reinit during startup/shutdown");
 	Core_NotifyLifecycle(CoreLifecycle::MEMORY_REINITING);
 	MemMapSetupFlags flags = g_setupFlags;
 	Shutdown();

@@ -317,7 +317,6 @@ void PresentationCommon::BindSource(int binding) {
 	} else if (srcFramebuffer_) {
 		draw_->BindFramebufferAsTexture(srcFramebuffer_, binding, Draw::Aspect::COLOR_BIT, 0);
 	} else {
-		_assert_(false);
 	}
 }
 

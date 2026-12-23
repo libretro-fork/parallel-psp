@@ -465,7 +465,7 @@ void GenerateDepalFs(ShaderWriter &writer, const DepalConfig &config) {
 			}
 			break;
 		default:
-			_assert_msg_(false, "Shader language not supported for depal: %d", (int)writer.Lang().shaderLanguage);
+			break;
 		}
 	}
 	writer.EndFSMain("outColor");

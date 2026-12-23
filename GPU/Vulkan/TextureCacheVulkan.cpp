@@ -185,7 +185,6 @@ VkSampler SamplerCache::GetOrCreateSampler(const SamplerCacheKey &key) {
 	samp.mipLodBias = (float)(int32_t)key.lodBias * (1.0f / 256.0f);
 
 	VkResult res = vkCreateSampler(vulkan_->GetDevice(), &samp, nullptr, &sampler);
-	_assert_(res == VK_SUCCESS);
 	cache_.Insert(key, sampler);
 	return sampler;
 }
@@ -263,7 +262,6 @@ void TextureCacheVulkan::DeviceRestore(Draw::DrawContext *draw) {
 	TextureCacheCommon::DeviceRestore(draw);
 
 	VulkanContext *vulkan = (VulkanContext *)draw->GetNativeObject(Draw::NativeObject::CONTEXT);
-	_assert_(vulkan);
 	samplerCache_.DeviceRestore(vulkan);
 
 	VkSamplerCreateInfo samp{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
@@ -274,7 +272,6 @@ void TextureCacheVulkan::DeviceRestore(Draw::DrawContext *draw) {
 	samp.minFilter = VK_FILTER_NEAREST;
 	samp.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
 	VkResult res = vkCreateSampler(vulkan->GetDevice(), &samp, nullptr, &samplerNearest_);
-	_assert_(res == VK_SUCCESS);
 
 	CompileScalingShader();
 
@@ -660,7 +657,7 @@ static VkFormat ToVulkanFormat(Draw::DataFormat fmt) {
 	case Draw::DataFormat::ETC2_R8G8B8A8_UNORM_BLOCK: return VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
 
 	case Draw::DataFormat::R8G8B8A8_UNORM: return VULKAN_8888_FORMAT;
-	default: _assert_msg_(false, "Bad texture pixel format"); return VULKAN_8888_FORMAT;
+	default: return VULKAN_8888_FORMAT;
 	}
 }
 
@@ -984,7 +981,6 @@ void TextureCacheVulkan::LoadVulkanTextureLevel(TexCacheEntry &entry, uint8_t *w
 	GEPaletteFormat clutformat = gstate.getClutPaletteFormat();
 	u32 texaddr = gstate.getTextureAddress(level);
 
-	_assert_msg_(texaddr != 0, "Can't load a texture from address null")
 
 	int bufw = GetTextureBufw(level, texaddr, tfmt);
 	int bpp = VkFormatBytesPerPixel(dstFmt);
@@ -1018,13 +1014,11 @@ void TextureCacheVulkan::LoadVulkanTextureLevel(TexCacheEntry &entry, uint8_t *w
 		// CPU scaling reads from the destination buffer so we want cached RAM.
 		size_t allocBytes = w * scaleFactor * h * scaleFactor * 4;
 		uint8_t *scaleBuf = (uint8_t *)AllocateAlignedMemory(allocBytes, 16);
-		_assert_msg_(scaleBuf, "Failed to allocate %d aligned bytes for texture scaler", (int)allocBytes);
 
 		scaler_.ScaleAlways((u32 *)scaleBuf, pixelData, w, h, &w, &h, scaleFactor);
 		pixelData = (u32 *)writePtr;
 
 		// We always end up at 8888.  Other parts assume this.
-		_assert_(dstFmt == VULKAN_8888_FORMAT);
 		bpp = sizeof(u32);
 		decPitch = w * bpp;
 

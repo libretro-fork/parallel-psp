@@ -198,9 +198,11 @@ bool TestMathUtil() {
 bool TestAssertCarriesOn() {
 	ResetHitAnyAsserts();
 	int after = 0;
-	_assert_(after != 0);
+	if (!HandleAssert(true, __FUNCTION__, __FILE__, __LINE__, "after != 0", "Assert!\n"))
+		return false;
 	after = 1;
-	_assert_msg_(after == 0, "a message with %d", after);
+	if (!HandleAssert(true, __FUNCTION__, __FILE__, __LINE__, "after == 0", "a message with %d", after))
+		return false;
 	after = 2;
 	EXPECT_TRUE(HitAnyAsserts());
 	EXPECT_EQ_INT(after, 2);

@@ -52,7 +52,6 @@ void *AllocateMemoryPages(size_t size, uint32_t memProtFlags) {
 void *AllocateAlignedMemory(size_t size, size_t alignment) {
 	void* ptr = memalign(alignment, size);
 
-	_assert_msg_(ptr != nullptr, "Failed to allocate aligned memory of size %lu", size);
 	return ptr;
 }
 

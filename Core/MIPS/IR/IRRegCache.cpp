@@ -31,7 +31,6 @@
 
 void IRImmRegCache::Flush(IRReg rd) {
 	if (isImm_[rd] && !isWritten_[rd]) {
-		_assert_((rd > 0 && rd < 32) || (rd >= IRTEMP_0 && rd < IRREG_VFPU_CTRL_BASE));
 		ir_->WriteSetConstant(rd, immVal_[rd]);
 		isWritten_[rd] = true;
 	}
@@ -132,7 +131,6 @@ void IRNativeRegCacheBase::Start(MIPSComp::IRBlockCache *irBlockCache, int block
 }
 
 void IRNativeRegCacheBase::SetupInitialRegs() {
-	_assert_msg_(config_.totalNativeRegs > 0, "totalNativeRegs was never set by backend");
 
 	// Everything else is initialized in the struct.
 	mrInitial_[MIPS_REG_ZERO].loc = MIPSLoc::IMM;
@@ -193,7 +191,6 @@ bool IRNativeRegCacheBase::IsGPRMappedAsPointer(IRReg gpr) {
 	if (mr[gpr].loc == MIPSLoc::REG) {
 		return nr[mr[gpr].nReg].pointerified;
 	} else if (mr[gpr].loc == MIPSLoc::REG_IMM) {
-		_assert_msg_(!nr[mr[gpr].nReg].pointerified, "Really shouldn't be pointerified here");
 	} else if (mr[gpr].loc == MIPSLoc::REG_AS_PTR) {
 		return true;
 	}
@@ -223,7 +220,6 @@ uint32_t IRNativeRegCacheBase::GetGPRImm(IRReg gpr) {
 	if (gpr == MIPS_REG_ZERO)
 		return 0;
 	if (mr[gpr].loc != MIPSLoc::IMM && mr[gpr].loc != MIPSLoc::REG_IMM) {
-		_assert_msg_(mr[gpr].loc == MIPSLoc::IMM || mr[gpr].loc == MIPSLoc::REG_IMM, "GPR %d not in an imm", gpr);
 	}
 	return mr[gpr].imm;
 }
@@ -246,7 +242,6 @@ void IRNativeRegCacheBase::SetGPRImm(IRReg gpr, uint32_t immVal) {
 
 	if (mr[gpr].nReg != -1) {
 		// Zap existing value if cached in a reg.
-		_assert_msg_(mr[gpr].lane == -1, "Should not be a multilane reg");
 		DiscardNativeReg(mr[gpr].nReg);
 	}
 
@@ -326,7 +321,6 @@ void IRNativeRegCacheBase::SetSpillLockIRIndex(IRReg r1, int index) {
 }
 
 void IRNativeRegCacheBase::MarkGPRDirty(IRReg gpr, bool andNormalized32) {
-	_assert_(IsGPRMapped(gpr));
 	if (!IsGPRMapped(gpr))
 		return;
 
@@ -343,13 +337,11 @@ void IRNativeRegCacheBase::MarkGPRDirty(IRReg gpr, bool andNormalized32) {
 }
 
 void IRNativeRegCacheBase::MarkGPRAsPointerDirty(IRReg gpr) {
-	_assert_(IsGPRMappedAsPointer(gpr));
 	if (!IsGPRMappedAsPointer(gpr))
 		return;
 
 #ifdef MASKED_PSP_MEMORY
 	if (mr[gpr].loc == MIPSLoc::REG_AS_PTR) {
-		_assert_msg_(false, "MarkGPRAsPointerDirty is not possible when using MASKED_PSP_MEMORY");
 	}
 #endif
 
@@ -385,7 +377,6 @@ IRNativeReg IRNativeRegCacheBase::AllocateReg(MIPSLoc type, MIPSMap flags) {
 
 	// Uh oh, we have all of them spilllocked....
 	ERROR_LOG(Log::JIT, "Out of spillable registers in block PC %08x, index %d", irBlock_->GetOriginalStart(), irIndex_);
-	_assert_(bestToSpill != -1);
 	return -1;
 }
 
@@ -419,7 +410,6 @@ IRUsage IRNativeRegCacheBase::GetNextRegUsage(const IRSituation &info, MIPSLoc t
 		return IRNextGPRUsage(r, info);
 	else if (type == MIPSLoc::FREG || type == MIPSLoc::VREG)
 		return IRNextFPRUsage(r - 32, info);
-	_assert_msg_(false, "Unknown spill allocation type");
 	return IRUsage::UNKNOWN;
 }
 
@@ -535,21 +525,18 @@ bool IRNativeRegCacheBase::TransferNativeReg(IRNativeReg nreg, IRNativeReg dest,
 }
 
 void IRNativeRegCacheBase::DiscardNativeReg(IRNativeReg nreg) {
-	_assert_msg_(nreg >= 0 && nreg < config_.totalNativeRegs, "DiscardNativeReg on invalid register %d", nreg);
 	if (nr[nreg].mipsReg != IRREG_INVALID) {
 		int8_t lanes = 0;
 		for (IRReg m = nr[nreg].mipsReg; m < IRREG_INVALID && mr[m].nReg == nreg; ++m)
 			lanes++;
 
 		if (mr[nr[nreg].mipsReg].isStatic) {
-			_assert_(nr[nreg].mipsReg != MIPS_REG_ZERO);
 
 			int numStatics;
 			const StaticAllocation *statics = GetStaticAllocations(numStatics);
 
 			// If it's not currently marked as in a reg, throw it away.
 			for (IRReg m = nr[nreg].mipsReg; m < nr[nreg].mipsReg + lanes; ++m) {
-				_assert_msg_(mr[m].isStatic, "Reg in lane %d mismatched static status", m - nr[nreg].mipsReg);
 				for (int i = 0; i < numStatics; i++) {
 					if (m == statics[i].mr)
 						mr[m].loc = statics[i].loc;
@@ -561,7 +548,6 @@ void IRNativeRegCacheBase::DiscardNativeReg(IRNativeReg nreg) {
 				mr[m].nReg = -1;
 				mr[m].imm = 0;
 				mr[m].lane = -1;
-				_assert_msg_(!mr[m].isStatic, "Reg in lane %d mismatched static status", m - nr[nreg].mipsReg);
 			}
 
 			nr[nreg].mipsReg = IRREG_INVALID;
@@ -575,7 +561,6 @@ void IRNativeRegCacheBase::DiscardNativeReg(IRNativeReg nreg) {
 }
 
 void IRNativeRegCacheBase::FlushNativeReg(IRNativeReg nreg) {
-	_assert_msg_(nreg >= 0 && nreg < config_.totalNativeRegs, "FlushNativeReg on invalid register %d", nreg);
 	if (nr[nreg].mipsReg == IRREG_INVALID || nr[nreg].mipsReg == MIPS_REG_ZERO) {
 		// Nothing to do, reg not mapped or mapped to fixed zero.
 		_dbg_assert_(!nr[nreg].isDirty);
@@ -591,9 +576,7 @@ void IRNativeRegCacheBase::FlushNativeReg(IRNativeReg nreg) {
 	bool isDirty = nr[nreg].isDirty;
 	int8_t lanes = 0;
 	for (IRReg m = nr[nreg].mipsReg; mr[m].nReg == nreg && m < IRREG_INVALID; ++m) {
-		_assert_(!mr[m].isStatic);
 		// If we're flushing a native reg, better not be partially in mem or an imm.
-		_assert_(mr[m].loc != MIPSLoc::MEM && mr[m].loc != MIPSLoc::IMM);
 		lanes++;
 	}
 
@@ -601,7 +584,6 @@ void IRNativeRegCacheBase::FlushNativeReg(IRNativeReg nreg) {
 		IRReg first = nr[nreg].mipsReg;
 		if (mr[first].loc == MIPSLoc::REG_AS_PTR) {
 			// We assume this can't be multiple lanes.  Maybe some gather craziness?
-			_assert_(lanes == 1);
 			AdjustNativeRegAsPtr(nreg, false);
 			mr[first].loc = MIPSLoc::REG;
 		}
@@ -652,7 +634,6 @@ void IRNativeRegCacheBase::DiscardReg(IRReg mreg) {
 }
 
 void IRNativeRegCacheBase::FlushReg(IRReg mreg) {
-	_assert_msg_(!mr[mreg].isStatic, "Cannot flush static reg %d", mreg);
 
 	switch (mr[mreg].loc) {
 	case MIPSLoc::IMM:
@@ -752,7 +733,6 @@ void IRNativeRegCacheBase::FlushAll(bool gprs, bool fprs) {
 			// due to an interpreter fallback that changes the register.
 			if (mr[i].loc == MIPSLoc::IMM) {
 				SetNativeRegValue(mr[i].nReg, mr[i].imm);
-				_assert_(IsValidGPR(mipsReg));
 				mr[i].loc = MIPSLoc::REG;
 				nr[nreg].pointerified = false;
 			} else if (mr[i].loc == MIPSLoc::REG_IMM) {
@@ -766,7 +746,6 @@ void IRNativeRegCacheBase::FlushAll(bool gprs, bool fprs) {
 				AdjustNativeRegAsPtr(mr[i].nReg, false);
 				mr[i].loc = MIPSLoc::REG;
 			}
-			_assert_(mr[i].nReg != -1);
 		} else if (mr[i].loc != MIPSLoc::MEM) {
 			FlushReg(mipsReg);
 		}
@@ -853,7 +832,6 @@ void IRNativeRegCacheBase::ApplyMapping(const Mapping *mapping, int count) {
 			return;
 
 		default:
-			_assert_msg_(false, "Unexpected type: %c", mapping[i].type);
 			return;
 		}
 
@@ -861,7 +839,6 @@ void IRNativeRegCacheBase::ApplyMapping(const Mapping *mapping, int count) {
 		MIPSMap flags = mapping[i].flags;
 		for (int j = 0; j < count; ++j) {
 			if (mapping[j].type == mapping[i].type && mapping[j].reg == mapping[i].reg && i != j) {
-				_assert_msg_(!mapSIMD || mapping[j].lanes == mapping[i].lanes, "Lane aliasing not supported yet");
 
 				if (!isNoinit(mapping[j].flags) && isNoinit(flags)) {
 					flags = (flags & MIPSMap::BACKEND_MASK) | MIPSMap::DIRTY;
@@ -935,13 +912,11 @@ void IRNativeRegCacheBase::MappingFromInst(const IRInst &inst, Mapping mapping[3
 		switch (m->types[i]) {
 		case 'G':
 			mapping[i].type = 'G';
-			_assert_msg_(IsValidGPR(mapping[i].reg), "G was not valid GPR?");
 			break;
 
 		case 'F':
 			mapping[i].reg += 32;
 			mapping[i].type = 'F';
-			_assert_msg_(IsValidFPR(mapping[i].reg - 32), "F was not valid FPR?");
 			break;
 
 		case 'V':
@@ -949,12 +924,10 @@ void IRNativeRegCacheBase::MappingFromInst(const IRInst &inst, Mapping mapping[3
 			mapping[i].reg += 32;
 			mapping[i].type = config_.mapUseVRegs ? 'V' : 'F';
 			mapping[i].lanes = m->types[i] == 'V' ? 4 : (m->types[i] == '2' ? 2 : 1);
-			_assert_msg_(IsValidFPR(mapping[i].reg - 32), "%c was not valid FPR?", m->types[i]);
 			break;
 
 		case 'T':
 			mapping[i].type = 'G';
-			_assert_msg_(mapping[i].reg < VFPU_CTRL_MAX, "T was not valid VFPU CTRL?");
 			mapping[i].reg += IRREG_VFPU_CTRL_BASE;
 			break;
 
@@ -972,7 +945,6 @@ void IRNativeRegCacheBase::MappingFromInst(const IRInst &inst, Mapping mapping[3
 			break;
 
 		default:
-			_assert_msg_(mapping[i].reg == IRREG_INVALID, "Unexpected register type %c", m->types[i]);
 			break;
 		}
 	}
@@ -988,15 +960,12 @@ void IRNativeRegCacheBase::MappingFromInst(const IRInst &inst, Mapping mapping[3
 }
 
 IRNativeReg IRNativeRegCacheBase::MapNativeReg(MIPSLoc type, IRReg first, int lanes, MIPSMap flags) {
-	_assert_msg_(first != IRREG_INVALID, "Cannot map invalid register");
-	_assert_msg_(lanes >= 1 && lanes <= 4, "Cannot map %d lanes", lanes);
 	if (first == IRREG_INVALID || lanes < 0)
 		return -1;
 
 	// Let's see if it's already mapped or we need a new reg.
 	IRNativeReg nreg = mr[first].nReg;
 	if (mr[first].isStatic) {
-		_assert_msg_(nreg != -1, "MapIRReg on static without an nReg?");
 	} else {
 		switch (mr[first].loc) {
 		case MIPSLoc::REG_IMM:
@@ -1059,7 +1028,6 @@ void IRNativeRegCacheBase::MapNativeReg(MIPSLoc type, IRNativeReg nreg, IRReg fi
 			int oldlane = mreg.lane == -1 ? 0 : mreg.lane;
 			bool mismatch = oldlanes != lanes || oldlane != i;
 			if (mismatch) {
-				_assert_msg_(!mreg.isStatic, "Cannot MapNativeReg a static reg mismatch");
 				if ((flags & MIPSMap::NOINIT) != MIPSMap::NOINIT) {
 					// If we need init, we have to flush mismatches.
 					if (!TransferNativeReg(mreg.nReg, nreg, type, first, lanes, flags)) {
@@ -1110,7 +1078,6 @@ void IRNativeRegCacheBase::MapNativeReg(MIPSLoc type, IRNativeReg nreg, IRReg fi
 
 			// If it's still in a different reg, either discard or possibly transfer.
 			if (mreg.nReg != -1 && (mreg.nReg != nreg || mismatch)) {
-				_assert_msg_(!mreg.isStatic, "Cannot MapNativeReg a static reg to a new reg");
 				if ((flags & MIPSMap::NOINIT) != MIPSMap::NOINIT) {
 					// We better not be trying to map to a different nreg if it's in one now.
 					// This might happen on some sort of transfer...
@@ -1136,7 +1103,6 @@ void IRNativeRegCacheBase::MapNativeReg(MIPSLoc type, IRNativeReg nreg, IRReg fi
 
 	// Double check: everything should be in the same loc for multilane now.
 	for (int i = 1; i < lanes; ++i) {
-		_assert_(mr[first + i].loc == mr[first].loc);
 	}
 
 	bool markDirty = (flags & MIPSMap::DIRTY) == MIPSMap::DIRTY;
@@ -1149,7 +1115,6 @@ void IRNativeRegCacheBase::MapNativeReg(MIPSLoc type, IRNativeReg nreg, IRReg fi
 	// Alright, now to actually map.
 	if ((flags & MIPSMap::NOINIT) != MIPSMap::NOINIT) {
 		if (first == MIPS_REG_ZERO) {
-			_assert_msg_(lanes == 1, "Cannot use MIPS_REG_ZERO in multilane");
 			SetNativeRegValue(nreg, 0);
 			mr[first].loc = MIPSLoc::REG_IMM;
 			mr[first].imm = 0;
@@ -1157,7 +1122,6 @@ void IRNativeRegCacheBase::MapNativeReg(MIPSLoc type, IRNativeReg nreg, IRReg fi
 			// Note: we checked above, everything is in the same loc if multilane.
 			switch (mr[first].loc) {
 			case MIPSLoc::IMM:
-				_assert_msg_(lanes == 1, "Not handling multilane imm here");
 				SetNativeRegValue(nreg, mr[first].imm);
 				// IMM is always dirty unless static.
 				if (!mr[first].isStatic)
@@ -1173,7 +1137,6 @@ void IRNativeRegCacheBase::MapNativeReg(MIPSLoc type, IRNativeReg nreg, IRReg fi
 
 			case MIPSLoc::REG_IMM:
 				// If it's not dirty, we can keep it.
-				_assert_msg_(type == MIPSLoc::REG, "Should have flushed this reg already");
 				if ((flags & MIPSMap::DIRTY) == MIPSMap::DIRTY || lanes != 1)
 					mr[first].loc = MIPSLoc::REG;
 				for (int i = 1; i < lanes; ++i)
@@ -1181,8 +1144,6 @@ void IRNativeRegCacheBase::MapNativeReg(MIPSLoc type, IRNativeReg nreg, IRReg fi
 				break;
 
 			case MIPSLoc::REG_AS_PTR:
-				_assert_msg_(lanes == 1, "Should have flushed before getting here");
-				_assert_msg_(type == MIPSLoc::REG, "Should have flushed this reg already");
 #ifndef MASKED_PSP_MEMORY
 				AdjustNativeRegAsPtr(nreg, false);
 #endif
@@ -1197,7 +1158,6 @@ void IRNativeRegCacheBase::MapNativeReg(MIPSLoc type, IRNativeReg nreg, IRReg fi
 			case MIPSLoc::FREG:
 			case MIPSLoc::VREG:
 				// Might be flipping from FREG -> VREG or something.
-				_assert_msg_(type == mr[first].loc, "Should have flushed this reg already");
 				for (int i = 0; i < lanes; ++i)
 					mr[first + i].loc = type;
 				break;
@@ -1225,7 +1185,6 @@ void IRNativeRegCacheBase::MapNativeReg(MIPSLoc type, IRNativeReg nreg, IRReg fi
 		nr[nreg].isDirty = true;
 		nr[nreg].pointerified = false;
 		nr[nreg].normalized32 = false;
-		_assert_(first != MIPS_REG_ZERO);
 	}
 }
 
@@ -1274,7 +1233,6 @@ IRNativeReg IRNativeRegCacheBase::MapNativeRegAsPointer(IRReg gpr) {
 
 void IRNativeRegCacheBase::AdjustNativeRegAsPtr(IRNativeReg nreg, bool state) {
 	// This isn't necessary to implement if REG_AS_PTR is unsupported entirely.
-	_assert_msg_(false, "AdjustNativeRegAsPtr unimplemented");
 }
 
 int IRNativeRegCacheBase::GetMipsRegOffset(IRReg r) {

@@ -225,7 +225,6 @@ void ShaderWriter::DeclareUniforms(const Slice<UniformDef> &uniforms) {
 void ShaderWriter::BeginVSMain(Slice<InputDef> inputs, Slice<UniformDef> uniforms, Slice<VaryingDef> varyings) {
 	DeclareUniforms(uniforms);
 
-	_assert_(this->stage_ == ShaderStage::Vertex);
 	switch (lang_.shaderLanguage) {
 	case HLSL_D3D11:
 	case HLSL_D3D9:
@@ -279,7 +278,6 @@ void ShaderWriter::BeginVSMain(Slice<InputDef> inputs, Slice<UniformDef> uniform
 }
 
 void ShaderWriter::BeginFSMain(Slice<UniformDef> uniforms, Slice<VaryingDef> varyings) {
-	_assert_(this->stage_ == ShaderStage::Fragment);
 	DeclareUniforms(uniforms);
 	switch (lang_.shaderLanguage) {
 	case HLSL_D3D9:
@@ -330,7 +328,6 @@ void ShaderWriter::BeginFSMain(Slice<UniformDef> uniforms, Slice<VaryingDef> var
 }
 
 void ShaderWriter::EndVSMain(Slice<VaryingDef> varyings) {
-	_assert_(this->stage_ == ShaderStage::Vertex);
 	switch (lang_.shaderLanguage) {
 	case HLSL_D3D11:
 	case HLSL_D3D9:
@@ -355,7 +352,6 @@ void ShaderWriter::EndVSMain(Slice<VaryingDef> varyings) {
 }
 
 void ShaderWriter::EndFSMain(const char *vec4_color_variable) {
-	_assert_(this->stage_ == ShaderStage::Fragment);
 	switch (lang_.shaderLanguage) {
 	case HLSL_D3D11:
 	case HLSL_D3D9:

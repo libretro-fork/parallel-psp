@@ -5,7 +5,6 @@
 #include "Common/Data/Text/Parsers.h"
 
 void *GLRBuffer::Map(GLBufferStrategy strategy) {
-	_assert_(buffer_ != 0);
 
 	GLbitfield access = GL_MAP_WRITE_BIT;
 	if ((strategy & GLBufferStrategy::MASK_FLUSH) != 0) {
@@ -67,7 +66,6 @@ GLPushBuffer::~GLPushBuffer() {
 }
 
 void GLPushBuffer::Map() {
-	_assert_(!writePtr_);
 	auto &info = buffers_[buf_];
 	writePtr_ = info.deviceMemory ? info.deviceMemory : info.localMemory;
 	info.flushOffset = 0;
@@ -77,11 +75,9 @@ void GLPushBuffer::Map() {
 		offset_++;
 		info.flushOffset++;
 	}
-	_assert_(writePtr_);
 }
 
 void GLPushBuffer::Unmap() {
-	_assert_(writePtr_);
 	if (!buffers_[buf_].deviceMemory) {
 		// Here we simply upload the data to the last buffer.
 		// Might be worth trying with size_ instead of offset_, so the driver can replace
@@ -104,7 +100,6 @@ void GLPushBuffer::Flush() {
 	if (!buffers_[buf_].deviceMemory && writePtr_) {
 		auto &info = buffers_[buf_];
 		if (info.flushOffset != 0) {
-			_assert_(info.buffer->buffer_);
 			glBindBuffer(target_, info.buffer->buffer_);
 			glBufferSubData(target_, 0, info.flushOffset, info.localMemory);
 		}
@@ -133,7 +128,6 @@ void GLPushBuffer::AddBuffer() {
 	// INFO_LOG(Log::G3D, "GLPushBuffer(%s): Allocating %d bytes", tag_, size_);
 	BufInfo info;
 	info.localMemory = (uint8_t *)AllocateAlignedMemory(nextBufferSize_, 16);
-	_assert_msg_(info.localMemory != 0, "GLPushBuffer alloc fail: %d (%s)", (int)nextBufferSize_, tag_);
 	info.buffer = render_->CreateBuffer(target_, nextBufferSize_, GL_DYNAMIC_DRAW);
 	info.size = nextBufferSize_;
 	buf_ = buffers_.size();

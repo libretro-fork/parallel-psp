@@ -88,7 +88,6 @@ const int *RiscVRegCache::GetAllocationOrder(MIPSLoc type, MIPSMap flags, int &c
 		count = ARRAY_SIZE(allocationOrder);
 		return allocationOrder;
 	} else {
-		_assert_msg_(false, "Allocation order not yet implemented");
 		count = 0;
 		return nullptr;
 	}
@@ -180,7 +179,6 @@ RiscVGen::RiscVReg RiscVRegCache::Normalize32(IRReg mipsReg, RiscVGen::RiscVReg 
 	switch (mr[mipsReg].loc) {
 	case MIPSLoc::IMM:
 	case MIPSLoc::MEM:
-		_assert_msg_(false, "Cannot normalize an imm or mem");
 		return INVALID_REG;
 
 	case MIPSLoc::REG:
@@ -217,7 +215,6 @@ RiscVGen::RiscVReg RiscVRegCache::Normalize32(IRReg mipsReg, RiscVGen::RiscVReg 
 		break;
 
 	default:
-		_assert_msg_(false, "Should not normalize32 floats");
 		break;
 	}
 
@@ -284,7 +281,6 @@ RiscVReg RiscVRegCache::MapFPR(IRReg mipsReg, MIPSMap mapFlags) {
 
 void RiscVRegCache::AdjustNativeRegAsPtr(IRNativeReg nreg, bool state) {
 	RiscVReg r = (RiscVReg)(X0 + nreg);
-	_assert_(r >= X0 && r <= X31);
 	if (state) {
 #ifdef MASKED_PSP_MEMORY
 		// This destroys the value...
@@ -297,7 +293,6 @@ void RiscVRegCache::AdjustNativeRegAsPtr(IRNativeReg nreg, bool state) {
 		if (cpu_info.RiscV_Zba) {
 			emit_->ADD_UW(r, r, MEMBASEREG);
 		} else {
-			_assert_(XLEN == 64);
 			emit_->SLLI(r, r, 32);
 			emit_->SRLI(r, r, 32);
 			emit_->ADD(r, r, MEMBASEREG);
@@ -325,22 +320,17 @@ void RiscVRegCache::LoadNativeReg(IRNativeReg nreg, IRReg first, int lanes) {
 	_dbg_assert_(r > X0);
 	_dbg_assert_(first != MIPS_REG_ZERO);
 	if (r <= X31) {
-		_assert_(lanes == 1 || (lanes == 2 && first == IRREG_LO));
 		if (lanes == 1)
 			emit_->LW(r, CTXREG, GetMipsRegOffset(first));
 		else if (lanes == 2)
 			emit_->LD(r, CTXREG, GetMipsRegOffset(first));
-		else
-			_assert_(false);
 		nr[nreg].normalized32 = true;
 	} else {
 		_dbg_assert_(r >= F0 && r <= F31);
 		// Multilane not yet supported.
-		_assert_(lanes == 1);
 		if (mr[first].loc == MIPSLoc::FREG) {
 			emit_->FL(32, r, CTXREG, GetMipsRegOffset(first));
 		} else {
-			_assert_msg_(mr[first].loc == MIPSLoc::FREG, "Cannot store this type: %d", (int)mr[first].loc);
 		}
 	}
 }
@@ -351,22 +341,16 @@ void RiscVRegCache::StoreNativeReg(IRNativeReg nreg, IRReg first, int lanes) {
 	_dbg_assert_(first != MIPS_REG_ZERO);
 	if (r <= X31) {
 		// Multilane not yet supported.
-		_assert_(lanes == 1 || (lanes == 2 && first == IRREG_LO));
-		_assert_(mr[first].loc == MIPSLoc::REG || mr[first].loc == MIPSLoc::REG_IMM);
 		if (lanes == 1)
 			emit_->SW(r, CTXREG, GetMipsRegOffset(first));
 		else if (lanes == 2)
 			emit_->SD(r, CTXREG, GetMipsRegOffset(first));
-		else
-			_assert_(false);
 	} else {
 		_dbg_assert_(r >= F0 && r <= F31);
 		// Multilane not yet supported.
-		_assert_(lanes == 1);
 		if (mr[first].loc == MIPSLoc::FREG) {
 			emit_->FS(32, r, CTXREG, GetMipsRegOffset(first));
 		} else {
-			_assert_msg_(mr[first].loc == MIPSLoc::FREG, "Cannot store this type: %d", (int)mr[first].loc);
 		}
 	}
 }
@@ -383,7 +367,6 @@ void RiscVRegCache::SetNativeRegValue(IRNativeReg nreg, uint32_t imm) {
 }
 
 void RiscVRegCache::StoreRegValue(IRReg mreg, uint32_t imm) {
-	_assert_(IsValidGPRNoZero(mreg));
 	// Try to optimize using a different reg.
 	RiscVReg storeReg = INVALID_REG;
 

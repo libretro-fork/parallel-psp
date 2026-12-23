@@ -1094,7 +1094,7 @@ void CWCheatEngine::ExecuteOp(const CheatOperation &op, const CheatCode &cheat, 
 		break;
 
 	default:
-		_assert_(false);
+		break;
 	}
 }
 

@@ -27,7 +27,7 @@
 // #define CONDITIONAL_DISABLE { CompIR_Generic(inst); return; }
 #define CONDITIONAL_DISABLE {}
 #define DISABLE { CompIR_Generic(inst); return; }
-#define INVALIDOP { _assert_msg_(false, "Invalid IR inst %d", (int)inst.op); CompIR_Generic(inst); return; }
+#define INVALIDOP { CompIR_Generic(inst); return; }
 
 namespace MIPSComp {
 
@@ -45,7 +45,6 @@ void RiscVJitBackend::SetScratch1ToSrc1Address(IRReg src1) {
 	if (cpu_info.RiscV_Zba) {
 		ADD_UW(SCRATCH1, regs_.R(src1), MEMBASEREG);
 	} else {
-		_assert_(XLEN == 64);
 		SLLI(SCRATCH1, regs_.R(src1), 32);
 		SRLI(SCRATCH1, SCRATCH1, 32);
 		ADD(SCRATCH1, SCRATCH1, MEMBASEREG);

@@ -539,7 +539,6 @@ public:
 	void BindNativeTexture(int index, void *nativeTexture) override;
 
 	void BindSamplerStates(int start, int count, SamplerState **states) override {
-		_assert_(start + count <= MAX_BOUND_TEXTURES);
 		for (int i = 0; i < count; ++i) {
 			D3D9SamplerState *s = static_cast<D3D9SamplerState *>(states[i]);
 			if (s)
@@ -970,7 +969,6 @@ void D3D9Context::UpdateTextureLevels(Texture *texture, const uint8_t **data, Te
 
 
 void D3D9Context::BindTextures(int start, int count, Texture **textures, TextureBindFlags flags) {
-	_assert_(start + count <= MAX_BOUND_TEXTURES);
 	for (int i = start; i < start + count; i++) {
 		D3D9Texture *tex = static_cast<D3D9Texture *>(textures[i - start]);
 		if (tex) {
@@ -1108,7 +1106,6 @@ void D3D9Context::UpdateDynamicUniformBuffer(const void *ub, size_t size) {
 	if (invalidationCallback_) {
 		invalidationCallback_(InvalidationCallbackFlags::COMMAND_BUFFER_STATE);
 	}
-	_assert_(size == curPipeline_->dynamicUniforms.uniformBufferSize);
 	for (auto &uniform : curPipeline_->dynamicUniforms.uniforms) {
 		int count = 0;
 		switch (uniform.type) {
@@ -1580,7 +1577,6 @@ bool D3D9Context::CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int 
 		}
 
 	} else {
-		_assert_(fb->depthstenciltex != nullptr);
 		fb->depthstenciltex->GetLevelDesc(0, &desc);
 		hr = fb->depthstenciltex->LockRect(0, &locked, &rect, D3DLOCK_READONLY);
 	}
@@ -1606,7 +1602,6 @@ bool D3D9Context::CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int 
 			} else if (destFormat == DataFormat::D16) {
 				ConvertToD16((uint8_t *)pixels, (const uint8_t *)locked.pBits, pixelStride, locked.Pitch / sizeof(uint32_t), bw, bh, srcFormat);
 			} else {
-				_assert_(false);
 			}
 			break;
 		case Aspect::STENCIL_BIT:
@@ -1627,7 +1622,6 @@ bool D3D9Context::CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int 
 					}
 				}
 			} else {
-				_assert_(false);
 			}
 			break;
 			case Aspect::NO_BIT:

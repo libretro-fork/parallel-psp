@@ -60,7 +60,6 @@ size_t GLUploadArena::Retained() const {
 }
 
 void GLDeleter::Take(GLDeleter &other) {
-	_assert_msg_(IsEmpty(), "Deleter already has stuff");
 	shaders = std::move(other.shaders);
 	programs = std::move(other.programs);
 	buffers = std::move(other.buffers);

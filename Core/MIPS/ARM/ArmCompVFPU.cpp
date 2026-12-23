@@ -165,7 +165,6 @@ namespace MIPSComp
 	}
 
 	void ArmJit::GetVectorRegsPrefixD(u8 *regs, VectorSize sz, int vectorReg) {
-		_assert_(js.prefixDFlag & JitState::PREFIX_KNOWN);
 
 		GetVectorRegs(regs, sz, vectorReg);
 		if (js.prefixD == 0)
@@ -180,7 +179,6 @@ namespace MIPSComp
 	}
 
 	void ArmJit::ApplyPrefixD(const u8 *vregs, VectorSize sz) {
-		_assert_(js.prefixDFlag & JitState::PREFIX_KNOWN);
 		if (!js.prefixD)
 			return;
 

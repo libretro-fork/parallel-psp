@@ -53,7 +53,6 @@ RiscVJitBackend::~RiscVJitBackend() {
 }
 
 static void NoBlockExits() {
-	_assert_msg_(false, "Never exited block, invalid IR?");
 }
 
 bool RiscVJitBackend::CompileBlock(IRBlockCache *irBlockCache, int block_num) {
@@ -233,7 +232,6 @@ void RiscVJitBackend::CompIR_Generic(IRInst inst) {
 	// We only need to check the return value if it's a potential exit.
 	if ((GetIRMeta(inst.op)->flags & IRFLAG_EXIT) != 0) {
 		// Result in X10 aka SCRATCH1.
-		_assert_(X10 == SCRATCH1);
 		if (BInRange(dispatcherPCInSCRATCH1_)) {
 			BNE(X10, R_ZERO, dispatcherPCInSCRATCH1_);
 		} else {

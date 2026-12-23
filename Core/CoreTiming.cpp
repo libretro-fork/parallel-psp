@@ -167,7 +167,6 @@ void FreeEvent(Event* ev)
 int RegisterEvent(const char *name, TimedCallback callback) {
 	for (const auto &ty : event_types) {
 		if (!strcmp(ty.name, name)) {
-			_assert_msg_(false, "Event type %s already registered", name);
 			// Try to make sure it doesn't work so we notice for sure.
 			return -1;
 		}
@@ -195,7 +194,6 @@ void RestoreRegisterEvent(int &event_type, const char *name, TimedCallback callb
 		// a state event whose module restores it later.
 		event_types.resize(event_type + 1, EventType{ AntiCrashCallback, "INVALID EVENT" });
 	}
-	_assert_msg_(event_type >= 0 && event_type < (int)event_types.size(), "Invalid event type %d (%s, of %d)", event_type, name, (int)event_types.size());
 	event_types[event_type] = EventType{ callback, name };
 	usedEventTypes.insert(event_type);
 	restoredEventTypes.insert(event_type);

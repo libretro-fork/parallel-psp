@@ -98,7 +98,6 @@ VulkanComputeShaderManager::~VulkanComputeShaderManager() {}
 void VulkanComputeShaderManager::InitDeviceObjects(Draw::DrawContext *draw) {
 	VkPipelineCacheCreateInfo pc{ VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
 	VkResult res = vkCreatePipelineCache(vulkan_->GetDevice(), &pc, nullptr, &pipelineCache_);
-	_assert_(VK_SUCCESS == res);
 
 	VkDescriptorSetLayoutBinding bindings[ARRAY_SIZE(g_bindingTypes)] = {};
 	bindings[0].descriptorCount = 1;
@@ -128,7 +127,6 @@ void VulkanComputeShaderManager::InitDeviceObjects(Draw::DrawContext *draw) {
 	dsl.bindingCount = ARRAY_SIZE(bindings);
 	dsl.pBindings = bindings;
 	res = vkCreateDescriptorSetLayout(device, &dsl, nullptr, &descriptorSetLayout_);
-	_assert_(VK_SUCCESS == res);
 
 	for (int i = 0; i < ARRAY_SIZE(frameData_); i++) {
 		frameData_[i].descPool.Create(vulkan_, g_bindingTypes, ARRAY_SIZE(g_bindingTypes), 4096);
@@ -148,7 +146,6 @@ void VulkanComputeShaderManager::InitDeviceObjects(Draw::DrawContext *draw) {
 	pl.pSetLayouts = setLayouts;
 	pl.flags = 0;
 	res = vkCreatePipelineLayout(device, &pl, nullptr, &pipelineLayout_);
-	_assert_(VK_SUCCESS == res);
 }
 
 void VulkanComputeShaderManager::DestroyDeviceObjects() {
@@ -180,7 +177,6 @@ VkDescriptorSet VulkanComputeShaderManager::GetDescriptorSet(VkImageView image, 
 	frameData.descPoolUsed = true;
 	VkDescriptorSet desc;
 	frameData.descPool.Allocate(&desc, 1, &descriptorSetLayout_);
-	_assert_(desc != VK_NULL_HANDLE);
 
 	VkWriteDescriptorSet writes[5]{};
 	int n = 0;

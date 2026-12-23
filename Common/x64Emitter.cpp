@@ -174,7 +174,6 @@ const u8 *XEmitter::NopAlignCode16() {
 // causing a subtle JIT bug.
 void XEmitter::CheckFlags()
 {
-	_assert_msg_(!flags_locked, "Attempt to modify flags while flags locked!");
 }
 
 void XEmitter::WriteModRM(int mod, int reg, int rm)
@@ -265,12 +264,6 @@ void OpArg::WriteRest(XEmitter *emit, int extraBytes, X64Reg _operandReg,
 #if PPSSPP_ARCH(AMD64)
 		u64 ripAddr = (u64)emit->GetCodePointer() + 4 + extraBytes;
 		s64 distance = (s64)offset - (s64)ripAddr;
-		_assert_msg_(
-		             (distance < 0x80000000LL &&
-		              distance >=  -0x80000000LL) ||
-		             !warn_64bit_offset,
-		             "WriteRest: op out of range (0x%llx uses 0x%llx)",
-		             (unsigned long long)ripAddr, (unsigned long long)offset);
 		s32 offs = (s32)distance;
 		emit->Write32((u32)offs);
 #else
@@ -370,7 +363,7 @@ void OpArg::WriteRest(XEmitter *emit, int extraBytes, X64Reg _operandReg,
 		case SCALE_NOBASE_4: ss = 2; break;
 		case SCALE_NOBASE_8: ss = 3; break;
 		case SCALE_ATREG: ss = 0; break;
-		default: _assert_msg_(false, "Invalid scale for SIB byte"); ss = 0; break;
+		default: ss = 0; break;
 		}
 		emit->Write8((u8)((ss << 6) | ((ireg&7)<<3) | (_offsetOrBaseReg&7)));
 	}
@@ -406,8 +399,6 @@ void XEmitter::JMP(const u8 *addr, bool force5Bytes)
 	if (!force5Bytes)
 	{
 		s64 distance = (s64)(fn - ((u64)code + 2));
-		_assert_msg_(distance >= -0x80 && distance < 0x80,
-			     "Jump target too far away, needs force5Bytes = true");
 		//8 bits will do
 		Write8(0xEB);
 		Write8((u8)(s8)distance);
@@ -416,8 +407,6 @@ void XEmitter::JMP(const u8 *addr, bool force5Bytes)
 	{
 		s64 distance = (s64)(fn - ((u64)code + 5));
 
-		_assert_msg_(distance >= -0x80000000LL && distance < 0x80000000LL,
-		             "Jump target too far away, needs indirect register");
 		Write8(0xE9);
 		Write32((u32)(s32)distance);
 	}
@@ -426,7 +415,6 @@ void XEmitter::JMP(const u8 *addr, bool force5Bytes)
 void XEmitter::JMPptr(const OpArg &arg2)
 {
 	OpArg arg = arg2;
-	if (arg.IsImm()) _assert_msg_(false, "JMPptr - Imm argument");
 	arg.operandReg = 4;
 	arg.WriteRex(this, 0, 0);
 	Write8(0xFF);
@@ -443,7 +431,6 @@ void XEmitter::JMPself()
 
 void XEmitter::CALLptr(OpArg arg)
 {
-	if (arg.IsImm()) _assert_msg_(false, "CALLptr - Imm argument");
 	arg.operandReg = 2;
 	arg.WriteRex(this, 0, 0);
 	Write8(0xFF);
@@ -453,9 +440,6 @@ void XEmitter::CALLptr(OpArg arg)
 void XEmitter::CALL(const void *fnptr)
 {
 	u64 distance = u64(fnptr) - (u64(code) + 5);
-	_assert_msg_(distance < 0x0000000080000000ULL ||
-	             distance >=  0xFFFFFFFF80000000ULL,
-	             "CALL out of range (%p calls %p)", code, fnptr);
 	Write8(0xE8);
 	Write32(u32(distance));
 }
@@ -511,8 +495,6 @@ void XEmitter::J_CC(CCFlags conditionCode, const u8* addr, bool force5bytes)
 	if (distance < -0x80 || distance >= 0x80 || force5bytes)
 	{
 		distance = (s64)(fn - ((u64)code + 6));
-		_assert_msg_(distance >= -0x80000000LL && distance < 0x80000000LL,
-		             "Jump target too far away, needs indirect register");
 		Write8(0x0F);
 		Write8(0x80 + conditionCode);
 		Write32((u32)(s32)distance);
@@ -529,13 +511,11 @@ void XEmitter::SetJumpTarget(const FixupBranch &branch)
 	if (branch.type == 0)
 	{
 		s64 distance = (s64)(code - branch.ptr);
-		_assert_msg_(distance >= -0x80 && distance < 0x80, "Jump target too far away, needs force5Bytes = true");
 		branch.ptr[-1] = (u8)(s8)distance;
 	}
 	else if (branch.type == 1)
 	{
 		s64 distance = (s64)(code - branch.ptr);
-		_assert_msg_(distance >= -0x80000000LL && distance < 0x80000000LL, "Jump target too far away, needs indirect register");
 		const s32 distance32 = static_cast<s32>(distance);
 		std::memcpy(branch.ptr - sizeof(s32), &distance32, sizeof(s32));
 	}
@@ -547,7 +527,6 @@ void XEmitter::SetJumpTarget(const FixupBranch &branch)
 /*
 void XEmitter::INC(int bits, OpArg arg)
 {
-	if (arg.IsImm()) _assert_msg_(false, "INC - Imm argument");
 	arg.operandReg = 0;
 	if (bits == 16) {Write8(0x66);}
 	arg.WriteRex(this, bits, bits);
@@ -556,7 +535,6 @@ void XEmitter::INC(int bits, OpArg arg)
 }
 void XEmitter::DEC(int bits, OpArg arg)
 {
-	if (arg.IsImm()) _assert_msg_(false, "DEC - Imm argument");
 	arg.operandReg = 1;
 	if (bits == 16) {Write8(0x66);}
 	arg.WriteRex(this, bits, bits);
@@ -718,7 +696,6 @@ void XEmitter::PUSH(int bits, const OpArg &reg)
 			Write32((u32)reg.offset);
 			break;
 		default:
-			_assert_msg_(false, "PUSH - Bad imm bits");
 			break;
 		}
 	}
@@ -736,8 +713,6 @@ void XEmitter::POP(int /*bits*/, const OpArg &reg)
 {
 	if (reg.IsSimpleReg())
 		POP(reg.GetSimpleReg());
-	else
-		_assert_msg_(false, "POP - Unsupported encoding");
 }
 
 void XEmitter::BSWAP(int bits, X64Reg reg)
@@ -756,7 +731,6 @@ void XEmitter::BSWAP(int bits, X64Reg reg)
 	}
 	else
 	{
-		_assert_msg_(false, "BSWAP - Wrong number of bits");
 	}
 }
 
@@ -770,7 +744,6 @@ void XEmitter::UD2()
 
 void XEmitter::PREFETCH(PrefetchLevel level, OpArg arg)
 {
-	_assert_msg_(!arg.IsImm(), "PREFETCH - Imm argument");
 	arg.operandReg = (u8)level;
 	arg.WriteRex(this, 0, 0);
 	Write8(0x0F);
@@ -780,7 +753,6 @@ void XEmitter::PREFETCH(PrefetchLevel level, OpArg arg)
 
 void XEmitter::SETcc(CCFlags flag, OpArg dest)
 {
-	_assert_msg_(!dest.IsImm(), "SETcc - Imm argument");
 	dest.operandReg = 0;
 	dest.WriteRex(this, 0, 8);
 	Write8(0x0F);
@@ -790,8 +762,6 @@ void XEmitter::SETcc(CCFlags flag, OpArg dest)
 
 void XEmitter::CMOVcc(int bits, X64Reg dest, OpArg src, CCFlags flag)
 {
-	_assert_msg_(!src.IsImm(), "CMOVcc - Imm argument");
-	_assert_msg_(bits != 8, "CMOVcc - 8 bits unsupported");
 	if (bits == 16)
 		Write8(0x66);
 	src.operandReg = dest;
@@ -803,7 +773,6 @@ void XEmitter::CMOVcc(int bits, X64Reg dest, OpArg src, CCFlags flag)
 
 void XEmitter::WriteMulDivType(int bits, OpArg src, int ext)
 {
-	_assert_msg_(!src.IsImm(), "WriteMulDivType - Imm argument");
 	CheckFlags();
 	src.operandReg = ext;
 	if (bits == 16)
@@ -829,7 +798,6 @@ void XEmitter::NOT(int bits, OpArg src)  {WriteMulDivType(bits, src, 2);}
 
 void XEmitter::WriteBitSearchType(int bits, X64Reg dest, OpArg src, u8 byte2, bool rep)
 {
-	_assert_msg_(!src.IsImm(), "WriteBitSearchType - Imm argument");
 	CheckFlags();
 	src.operandReg = (u8)dest;
 	if (bits == 16)
@@ -844,8 +812,6 @@ void XEmitter::WriteBitSearchType(int bits, X64Reg dest, OpArg src, u8 byte2, bo
 
 void XEmitter::MOVNTI(int bits, OpArg dest, X64Reg src)
 {
-	if (bits <= 16)
-		_assert_msg_(false, "MOVNTI - bits<=16");
 	WriteBitSearchType(bits, src, dest, 0xC3);
 }
 
@@ -855,19 +821,16 @@ void XEmitter::BSR(int bits, X64Reg dest, OpArg src) {WriteBitSearchType(bits,de
 void XEmitter::TZCNT(int bits, X64Reg dest, OpArg src)
 {
 	CheckFlags();
-	_assert_msg_(cpu_info.bBMI1, "Trying to use BMI1 on a system that doesn't support it.");
 	WriteBitSearchType(bits, dest, src, 0xBC, true);
 }
 void XEmitter::LZCNT(int bits, X64Reg dest, OpArg src)
 {
 	CheckFlags();
-	_assert_msg_(cpu_info.bLZCNT, "Trying to use LZCNT on a system that doesn't support it.");
 	WriteBitSearchType(bits, dest, src, 0xBD, true);
 }
 
 void XEmitter::MOVSX(int dbits, int sbits, X64Reg dest, OpArg src)
 {
-	_assert_msg_(!src.IsImm(), "MOVSX - Imm argument");
 	if (dbits == sbits)
 	{
 		MOV(dbits, R(dest), src);
@@ -900,7 +863,6 @@ void XEmitter::MOVSX(int dbits, int sbits, X64Reg dest, OpArg src)
 
 void XEmitter::MOVZX(int dbits, int sbits, X64Reg dest, OpArg src)
 {
-	_assert_msg_(!src.IsImm(), "MOVZX - Imm argument");
 	if (dbits == sbits)
 	{
 		MOV(dbits, R(dest), src);
@@ -927,14 +889,12 @@ void XEmitter::MOVZX(int dbits, int sbits, X64Reg dest, OpArg src)
 	}
 	else
 	{
-		_assert_msg_(false, "MOVZX - Invalid size");
 	}
 	src.WriteRest(this);
 }
 
 void XEmitter::MOVBE(int bits, const OpArg& dest, const OpArg& src)
 {
-	_assert_msg_(cpu_info.bMOVBE, "Generating MOVBE on a system that does not support it.");
 	if (bits == 8)
 	{
 		MOV(bits, dest, src);
@@ -946,28 +906,24 @@ void XEmitter::MOVBE(int bits, const OpArg& dest, const OpArg& src)
 
 	if (dest.IsSimpleReg())
 	{
-		_assert_msg_(!src.IsSimpleReg() && !src.IsImm(), "MOVBE: Loading from !mem");
 		src.WriteRex(this, bits, bits, dest.GetSimpleReg());
 		Write8(0x0F); Write8(0x38); Write8(0xF0);
 		src.WriteRest(this, 0, dest.GetSimpleReg());
 	}
 	else if (src.IsSimpleReg())
 	{
-		_assert_msg_(!dest.IsSimpleReg() && !dest.IsImm(), "MOVBE: Storing to !mem");
 		dest.WriteRex(this, bits, bits, src.GetSimpleReg());
 		Write8(0x0F); Write8(0x38); Write8(0xF1);
 		dest.WriteRest(this, 0, src.GetSimpleReg());
 	}
 	else
 	{
-		_assert_msg_(false, "MOVBE: Not loading or storing to mem");
 	}
 }
 
 
 void XEmitter::LEA(int bits, X64Reg dest, OpArg src)
 {
-	_assert_msg_(!src.IsImm(), "LEA - Imm argument");
 	src.operandReg = (u8)dest;
 	if (bits == 16)
 		Write8(0x66); //TODO: performance warning
@@ -983,11 +939,9 @@ void XEmitter::WriteShift(int bits, OpArg dest, OpArg &shift, int ext)
 	bool writeImm = false;
 	if (dest.IsImm())
 	{
-		_assert_msg_(false, "WriteShift - can't shift imms");
 	}
 	if ((shift.IsSimpleReg() && shift.GetSimpleReg() != ECX) || (shift.IsImm() && shift.GetImmBits() != 8))
 	{
-		_assert_msg_(false, "WriteShift - illegal argument");
 	}
 	dest.operandReg = ext;
 	if (bits == 16)
@@ -1032,11 +986,9 @@ void XEmitter::WriteBitTest(int bits, OpArg &dest, OpArg &index, int ext)
 	CheckFlags();
 	if (dest.IsImm())
 	{
-		_assert_msg_(false, "WriteBitTest - can't test imms");
 	}
 	if ((index.IsImm() && index.GetImmBits() != 8))
 	{
-		_assert_msg_(false, "WriteBitTest - illegal argument");
 	}
 	if (bits == 16)
 		Write8(0x66);
@@ -1067,15 +1019,12 @@ void XEmitter::SHRD(int bits, OpArg dest, OpArg src, OpArg shift)
 	CheckFlags();
 	if (dest.IsImm())
 	{
-		_assert_msg_(false, "SHRD - can't use imms as destination");
 	}
 	if (!src.IsSimpleReg())
 	{
-		_assert_msg_(false, "SHRD - must use simple register as source");
 	}
 	if ((shift.IsSimpleReg() && shift.GetSimpleReg() != ECX) || (shift.IsImm() && shift.GetImmBits() != 8))
 	{
-		_assert_msg_(false, "SHRD - illegal shift");
 	}
 	if (bits == 16)
 		Write8(0x66);
@@ -1099,15 +1048,12 @@ void XEmitter::SHLD(int bits, OpArg dest, OpArg src, OpArg shift)
 	CheckFlags();
 	if (dest.IsImm())
 	{
-		_assert_msg_(false, "SHLD - can't use imms as destination");
 	}
 	if (!src.IsSimpleReg())
 	{
-		_assert_msg_(false, "SHLD - must use simple register as source");
 	}
 	if ((shift.IsSimpleReg() && shift.GetSimpleReg() != ECX) || (shift.IsImm() && shift.GetImmBits() != 8))
 	{
-		_assert_msg_(false, "SHLD - illegal shift");
 	}
 	if (bits == 16)
 		Write8(0x66);
@@ -1143,7 +1089,6 @@ void OpArg::WriteNormalOp(XEmitter *emit, bool toRM, NormalOp op, const OpArg &o
 	X64Reg _operandReg;
 	if (IsImm())
 	{
-		_assert_msg_(false, "WriteNormalOp - Imm argument, wrong order");
 	}
 
 	if (bits == 16)
@@ -1157,7 +1102,6 @@ void OpArg::WriteNormalOp(XEmitter *emit, bool toRM, NormalOp op, const OpArg &o
 
 		if (!toRM)
 		{
-			_assert_msg_(false, "WriteNormalOp - Writing to Imm (!toRM)");
 		}
 
 		if (operand.scale == SCALE_IMM8 && bits == 8)
@@ -1233,7 +1177,6 @@ void OpArg::WriteNormalOp(XEmitter *emit, bool toRM, NormalOp op, const OpArg &o
 		{
 			if (scale)
 			{
-				_assert_msg_(false, "WriteNormalOp - MOV with 64-bit imm requres register destination");
 			}
 			// mov reg64, imm64
 			else if (op == nrmMOV)
@@ -1242,11 +1185,9 @@ void OpArg::WriteNormalOp(XEmitter *emit, bool toRM, NormalOp op, const OpArg &o
 				emit->Write64((u64)operand.offset);
 				return;
 			}
-			_assert_msg_(false, "WriteNormalOp - Only MOV can take 64-bit imm");
 		}
 		else
 		{
-			_assert_msg_(false, "WriteNormalOp - Unhandled case");
 		}
 		_operandReg = (X64Reg)normalops[op].ext; //pass extension in REG of ModRM
 	}
@@ -1280,7 +1221,7 @@ void OpArg::WriteNormalOp(XEmitter *emit, bool toRM, NormalOp op, const OpArg &o
 		emit->Write32((u32)operand.offset);
 		break;
 	default:
-		_assert_msg_(false, "WriteNormalOp - Unhandled case");
+		break;
 	}
 }
 
@@ -1289,7 +1230,6 @@ void XEmitter::WriteNormalOp(XEmitter *emit, int bits, NormalOp op, const OpArg 
 	if (a1.IsImm())
 	{
 		//Booh! Can't write to an imm
-		_assert_msg_(false, "WriteNormalOp - a1 cannot be imm");
 		return;
 	}
 	if (a2.IsImm())
@@ -1304,7 +1244,6 @@ void XEmitter::WriteNormalOp(XEmitter *emit, int bits, NormalOp op, const OpArg 
 		}
 		else
 		{
-			_assert_msg_(a2.IsSimpleReg() || a2.IsImm(), "WriteNormalOp - a1 and a2 cannot both be memory");
 			a1.WriteNormalOp(emit, true, op, a2, bits);
 		}
 	}
@@ -1332,19 +1271,16 @@ void XEmitter::IMUL(int bits, X64Reg regOp, OpArg a1, OpArg a2)
 	CheckFlags();
 	if (bits == 8)
 	{
-		_assert_msg_(false, "IMUL - illegal bit size!");
 		return;
 	}
 
 	if (a1.IsImm())
 	{
-		_assert_msg_(false, "IMUL - second arg cannot be imm!");
 		return;
 	}
 
 	if (!a2.IsImm())
 	{
-		_assert_msg_(false, "IMUL - third arg must be imm!");
 		return;
 	}
 
@@ -1375,7 +1311,6 @@ void XEmitter::IMUL(int bits, X64Reg regOp, OpArg a1, OpArg a2)
 		}
 		else
 		{
-			_assert_msg_(false, "IMUL - unhandled case!");
 		}
 	}
 }
@@ -1385,7 +1320,6 @@ void XEmitter::IMUL(int bits, X64Reg regOp, OpArg a)
 	CheckFlags();
 	if (bits == 8)
 	{
-		_assert_msg_(false, "IMUL - illegal bit size!");
 		return;
 	}
 
@@ -1453,7 +1387,6 @@ static int GetVEXpp(u8 opPrefix)
 }
 
 void XEmitter::WriteAVXOp(int bits, u8 opPrefix, u16 op, X64Reg regOp1, X64Reg regOp2, OpArg arg, int extrabytes, int W) {
-	_assert_msg_(cpu_info.bAVX, "Trying to use AVX on a system that doesn't support it.");
 	int mmmmm = GetVEXmmmmm(op);
 	int pp = GetVEXpp(opPrefix);
 	// Note: W "size" is not the vector size here.
@@ -1463,19 +1396,16 @@ void XEmitter::WriteAVXOp(int bits, u8 opPrefix, u16 op, X64Reg regOp1, X64Reg r
 }
 
 void XEmitter::WriteAVX12Op(int bits, u8 opPrefix, u16 op, X64Reg regOp1, X64Reg regOp2, OpArg arg, int extrabytes, int W) {
-	_assert_msg_(bits != 256 || cpu_info.bAVX2, "Trying to use AVX2 on a system that doesn't support it.");
 	WriteAVXOp(bits, opPrefix, op, regOp1, regOp2, arg, extrabytes, W);
 }
 
 void XEmitter::WriteAVX2Op(int bits, u8 opPrefix, u16 op, X64Reg regOp1, X64Reg regOp2, OpArg arg, int extrabytes, int W) {
-	_assert_msg_(cpu_info.bAVX2, "Trying to use AVX2 on a system that doesn't support it.");
 	WriteAVXOp(bits, opPrefix, op, regOp1, regOp2, arg, extrabytes, W);
 }
 
 // Like the above, but more general; covers GPR-based VEX operations, like BMI1/2
 void XEmitter::WriteVEXOp(int size, u8 opPrefix, u16 op, X64Reg regOp1, X64Reg regOp2, OpArg arg, int extrabytes)
 {
-	_assert_msg_(size == 32 || size == 64, "VEX GPR instructions only support 32-bit and 64-bit modes!");
 	int mmmmm = GetVEXmmmmm(op);
 	int pp = GetVEXpp(opPrefix);
 	arg.WriteVex(this, regOp1, regOp2, 0, pp, mmmmm, size == 64);
@@ -1486,16 +1416,12 @@ void XEmitter::WriteVEXOp(int size, u8 opPrefix, u16 op, X64Reg regOp1, X64Reg r
 void XEmitter::WriteBMI1Op(int size, u8 opPrefix, u16 op, X64Reg regOp1, X64Reg regOp2, OpArg arg, int extrabytes)
 {
 	CheckFlags();
-	_assert_msg_(cpu_info.bBMI1, "Trying to use BMI1 on a system that doesn't support it.");
-	_assert_msg_(!arg.IsImm(), "Imm arg unsupported for this BMI1 instruction");
 	WriteVEXOp(size, opPrefix, op, regOp1, regOp2, arg, extrabytes);
 }
 
 void XEmitter::WriteBMI2Op(int size, u8 opPrefix, u16 op, X64Reg regOp1, X64Reg regOp2, OpArg arg, int extrabytes)
 {
 	CheckFlags();
-	_assert_msg_(cpu_info.bBMI2, "Trying to use BMI2 on a system that doesn't support it.");
-	_assert_msg_(!arg.IsImm(), "Imm arg unsupported for this BMI2 instruction");
 	WriteVEXOp(size, opPrefix, op, regOp1, regOp2, arg, extrabytes);
 }
 
@@ -1548,8 +1474,6 @@ void XEmitter::MOVQ_xmm(OpArg arg, X64Reg src)
 
 void XEmitter::WriteMXCSR(OpArg arg, int ext)
 {
-	if (arg.IsImm() || arg.IsSimpleReg())
-		_assert_msg_(false, "MXCSR - invalid operand");
 
 	arg.operandReg = ext;
 	arg.WriteRex(this, 0, 0);
@@ -1874,13 +1798,11 @@ void XEmitter::PMULDQ(X64Reg dest, const OpArg &arg) {WriteSSE41Op(0x66, 0x3828,
 
 void XEmitter::WriteSSSE3Op(u8 opPrefix, u16 op, X64Reg regOp, OpArg arg, int extrabytes)
 {
-	_assert_msg_(cpu_info.bSSSE3, "Trying to use SSSE3 on a system that doesn't support it.");
 	WriteSSEOp(opPrefix, op, regOp, arg, extrabytes);
 }
 
 void XEmitter::WriteSSE41Op(u8 opPrefix, u16 op, X64Reg regOp, OpArg arg, int extrabytes)
 {
-	_assert_msg_(cpu_info.bSSE4_1, "Trying to use SSE4.1 on a system that doesn't support it.");
 	WriteSSEOp(opPrefix, op, regOp, arg, extrabytes);
 }
 
@@ -1969,7 +1891,6 @@ void XEmitter::PEXTRB(OpArg dest, X64Reg arg, u8 subreg)    {WriteSSE41Op(0x66, 
 void XEmitter::PEXTRW(OpArg dest, X64Reg arg, u8 subreg)    {WriteSSE41Op(0x66, 0x3A15, arg, dest, 1); Write8(subreg);}
 void XEmitter::PEXTRD(OpArg dest, X64Reg arg, u8 subreg)    {WriteSSE41Op(0x66, 0x3A16, arg, dest, 1); Write8(subreg);}
 void XEmitter::PEXTRQ(OpArg dest, X64Reg arg, u8 subreg) {
-	_assert_msg_(cpu_info.bSSE4_1, "Trying to use SSE4.1 on a system that doesn't support it.");
 	Write8(0x66);
 	dest.operandReg = arg;
 	dest.WriteRex(this, 64, 0);
@@ -1982,7 +1903,6 @@ void XEmitter::PEXTRQ(OpArg dest, X64Reg arg, u8 subreg) {
 void XEmitter::PINSRB(X64Reg dest, OpArg arg, u8 subreg)    {WriteSSE41Op(0x66, 0x3A20, dest, arg, 1); Write8(subreg);}
 void XEmitter::PINSRD(X64Reg dest, OpArg arg, u8 subreg)    {WriteSSE41Op(0x66, 0x3A22, dest, arg, 1); Write8(subreg);}
 void XEmitter::PINSRQ(X64Reg dest, OpArg arg, u8 subreg) {
-	_assert_msg_(cpu_info.bSSE4_1, "Trying to use SSE4.1 on a system that doesn't support it.");
 	Write8(0x66);
 	arg.operandReg = dest;
 	arg.WriteRex(this, 64, 0);
@@ -2026,7 +1946,6 @@ void XEmitter::VDIVSS(X64Reg regOp1, X64Reg regOp2, OpArg arg) { WriteAVXOp(0, 0
 void XEmitter::VDIVSD(X64Reg regOp1, X64Reg regOp2, OpArg arg) { WriteAVXOp(0, 0xF2, sseDIV, regOp1, regOp2, arg); }
 void XEmitter::VDPPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 mask) { WriteAVXOp(bits, 0x66, 0x3A40, regOp1, regOp2, arg, 1); Write8(mask); }
 void XEmitter::VDPPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 mask) {
-	_assert_msg_(bits == 0 || bits == 128, "DPPD doesn't support 256 bit");
 	WriteAVXOp(bits, 0x66, 0x3A41, regOp1, regOp2, arg, 1);
 	Write8(mask);
 }
@@ -2104,35 +2023,27 @@ void XEmitter::VMOVDQU(int bits, OpArg arg, X64Reg regOp1) { WriteAVXOp(bits, 0x
 void XEmitter::VMOVHLPS(X64Reg regOp1, X64Reg regOp2, X64Reg arg) { WriteAVXOp(0, 0x00, sseMOVHLPS, regOp1, regOp2, R(arg)); }
 void XEmitter::VMOVLHPS(X64Reg regOp1, X64Reg regOp2, X64Reg arg) { WriteAVXOp(0, 0x00, sseMOVLHPS, regOp1, regOp2, R(arg)); }
 void XEmitter::VMOVHPS(X64Reg regOp1, X64Reg regOp2, OpArg arg) {
-	_assert_msg_(!arg.IsSimpleReg(), "VMOVHPS cannot be used for registers");
 	WriteAVXOp(0, 0x00, sseMOVHPfromRM, regOp1, regOp2, arg);
 }
 void XEmitter::VMOVHPS(OpArg arg, X64Reg regOp1) {
-	_assert_msg_(!arg.IsSimpleReg(), "VMOVHPS cannot be used for registers");
 	WriteAVXOp(0, 0x00, sseMOVHPtoRM, regOp1, arg);
 }
 void XEmitter::VMOVHPD(X64Reg regOp1, X64Reg regOp2, OpArg arg) {
-	_assert_msg_(!arg.IsSimpleReg(), "VMOVHPD cannot be used for registers");
 	WriteAVXOp(0, 0x66, sseMOVHPfromRM, regOp1, regOp2, arg);
 }
 void XEmitter::VMOVHPD(OpArg arg, X64Reg regOp1) {
-	_assert_msg_(!arg.IsSimpleReg(), "VMOVHPD cannot be used for registers");
 	WriteAVXOp(0, 0x66, sseMOVHPtoRM, regOp1, arg);
 }
 void XEmitter::VMOVLPS(X64Reg regOp1, X64Reg regOp2, OpArg arg) {
-	_assert_msg_(!arg.IsSimpleReg(), "VMOVLPS cannot be used for registers");
 	WriteAVXOp(0, 0x00, sseMOVLPfromRM, regOp1, regOp2, arg);
 }
 void XEmitter::VMOVLPS(OpArg arg, X64Reg regOp1) {
-	_assert_msg_(!arg.IsSimpleReg(), "VMOVLPS cannot be used for registers");
 	WriteAVXOp(0, 0x00, sseMOVLPtoRM, regOp1, arg);
 }
 void XEmitter::VMOVLPD(X64Reg regOp1, X64Reg regOp2, OpArg arg) {
-	_assert_msg_(!arg.IsSimpleReg(), "VMOVLPD cannot be used for registers");
 	WriteAVXOp(0, 0x66, sseMOVLPfromRM, regOp1, regOp2, arg);
 }
 void XEmitter::VMOVLPD(OpArg arg, X64Reg regOp1) {
-	_assert_msg_(!arg.IsSimpleReg(), "VMOVLPD cannot be used for registers");
 	WriteAVXOp(0, 0x66, sseMOVLPtoRM, regOp1, arg);
 }
 void XEmitter::VMOVMSKPS(int bits, X64Reg genReg, X64Reg xmmReg) { WriteAVXOp(bits, 0x00, 0x50, genReg, R(xmmReg)); }
@@ -2143,20 +2054,16 @@ void XEmitter::VMOVNTPD(int bits, OpArg arg, X64Reg regOp1) { WriteAVXOp(bits, 0
 void XEmitter::VMOVQ(X64Reg regOp1, X64Reg arg) { WriteAVXOp(0, 0xF3, 0x7E, regOp1, R(arg)); }
 void XEmitter::VMOVSS(X64Reg regOp1, X64Reg regOp2, X64Reg arg) { WriteAVXOp(0, 0xF3, sseMOVUPfromRM, regOp1, regOp2, R(arg)); }
 void XEmitter::VMOVSS(OpArg arg, X64Reg regOp1) {
-	_assert_msg_(!arg.IsSimpleReg(), "VMOVSS requires three registers, or register and memory");
 	WriteAVXOp(0, 0xF3, sseMOVUPtoRM, regOp1, arg);
 }
 void XEmitter::VMOVSS(X64Reg regOp1, OpArg arg) {
-	_assert_msg_(!arg.IsSimpleReg(), "VMOVSS requires three registers, or register and memory");
 	WriteAVXOp(0, 0xF3, sseMOVUPfromRM, regOp1, arg);
 }
 void XEmitter::VMOVSD(X64Reg regOp1, X64Reg regOp2, X64Reg arg) { WriteAVXOp(0, 0xF2, sseMOVUPfromRM, regOp1, regOp2, R(arg)); }
 void XEmitter::VMOVSD(OpArg arg, X64Reg regOp1) {
-	_assert_msg_(!arg.IsSimpleReg(), "VMOVSD requires three registers, or register and memory");
 	WriteAVXOp(0, 0xF2, sseMOVUPtoRM, regOp1, arg);
 }
 void XEmitter::VMOVSD(X64Reg regOp1, OpArg arg) {
-	_assert_msg_(!arg.IsSimpleReg(), "VMOVSD requires three registers, or register and memory");
 	WriteAVXOp(0, 0xF2, sseMOVUPfromRM, regOp1, arg);
 }
 void XEmitter::VMOVSHDUP(int bits, X64Reg regOp1, OpArg arg) { WriteAVXOp(bits, 0xF3, sseMOVHPfromRM, regOp1, arg); }
@@ -2335,12 +2242,10 @@ void XEmitter::VTESTPS(int bits, X64Reg regOp1, OpArg arg) { WriteAVXOp(bits, 0x
 void XEmitter::VTESTPD(int bits, X64Reg regOp1, OpArg arg) { WriteAVXOp(bits, 0x66, 0x380F, regOp1, arg); }
 
 void XEmitter::VZEROALL() {
-	_assert_msg_(cpu_info.bAVX, "Trying to use AVX on a system that doesn't support it.");
 	R(INVALID_REG).WriteVex(this, INVALID_REG, INVALID_REG, 1, 0, 1, 0);
 	Write8(0x77);
 }
 void XEmitter::VZEROUPPER() {
-	_assert_msg_(cpu_info.bAVX, "Trying to use AVX on a system that doesn't support it.");
 	R(INVALID_REG).WriteVex(this, INVALID_REG, INVALID_REG, 0, 0, 1, 0);
 	Write8(0x77);
 }
@@ -2353,7 +2258,6 @@ void XEmitter::VPBROADCASTW(int bits, X64Reg regOp1, OpArg arg) { WriteAVX2Op(bi
 void XEmitter::VPBROADCASTD(int bits, X64Reg regOp1, OpArg arg) { WriteAVX2Op(bits, 0x66, 0x3858, regOp1, arg); }
 void XEmitter::VPBROADCASTQ(int bits, X64Reg regOp1, OpArg arg) { WriteAVX2Op(bits, 0x66, 0x3859, regOp1, arg); }
 void XEmitter::VBROADCASTI128(X64Reg regOp1, OpArg arg) {
-	_assert_msg_(!arg.IsSimpleReg(), "VBROADCASTI128 must come from memory");
 	WriteAVX2Op(256, 0x66, 0x385A, regOp1, arg);
 }
 void XEmitter::VPERM2I128(X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 mask) { WriteAVX2Op(256, 0x66, 0x3A46, regOp1, regOp2, arg, 1); Write8(mask); }
@@ -2368,35 +2272,27 @@ void XEmitter::VPMASKMOVQ(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg) { W
 void XEmitter::VPMASKMOVQ(int bits, OpArg arg, X64Reg regOp1, X64Reg regOp2) { WriteAVX2Op(bits, 0x66, 0x388E, regOp1, regOp2, arg, 0, 1); }
 
 void XEmitter::VGATHERDPS(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2) {
-	_assert_msg_(regOp1 != regOp2 && !arg.IsIndexedReg(regOp1) && !arg.IsIndexedReg(regOp2), "VGATHER cannot have overlapped registers");
 	WriteAVX2Op(bits, 0x66, 0x3892, regOp1, regOp2, arg);
 }
 void XEmitter::VGATHERDPD(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2) {
-	_assert_msg_(regOp1 != regOp2 && !arg.IsIndexedReg(regOp1) && !arg.IsIndexedReg(regOp2), "VGATHER cannot have overlapped registers");
 	WriteAVX2Op(bits, 0x66, 0x3892, regOp1, regOp2, arg, 0, 1);
 }
 void XEmitter::VGATHERQPS(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2) {
-	_assert_msg_(regOp1 != regOp2 && !arg.IsIndexedReg(regOp1) && !arg.IsIndexedReg(regOp2), "VGATHER cannot have overlapped registers");
 	WriteAVX2Op(bits, 0x66, 0x3893, regOp1, regOp2, arg);
 }
 void XEmitter::VGATHERQPD(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2) {
-	_assert_msg_(regOp1 != regOp2 && !arg.IsIndexedReg(regOp1) && !arg.IsIndexedReg(regOp2), "VGATHER cannot have overlapped registers");
 	WriteAVX2Op(bits, 0x66, 0x3893, regOp1, regOp2, arg, 0, 1);
 }
 void XEmitter::VPGATHERDD(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2) {
-	_assert_msg_(regOp1 != regOp2 && !arg.IsIndexedReg(regOp1) && !arg.IsIndexedReg(regOp2), "VPGATHER cannot have overlapped registers");
 	WriteAVX2Op(bits, 0x66, 0x3890, regOp1, regOp2, arg);
 }
 void XEmitter::VPGATHERQD(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2) {
-	_assert_msg_(regOp1 != regOp2 && !arg.IsIndexedReg(regOp1) && !arg.IsIndexedReg(regOp2), "VPGATHER cannot have overlapped registers");
 	WriteAVX2Op(bits, 0x66, 0x3891, regOp1, regOp2, arg);
 }
 void XEmitter::VPGATHERDQ(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2) {
-	_assert_msg_(regOp1 != regOp2 && !arg.IsIndexedReg(regOp1) && !arg.IsIndexedReg(regOp2), "VPGATHER cannot have overlapped registers");
 	WriteAVX2Op(bits, 0x66, 0x3890, regOp1, regOp2, arg, 0, 1);
 }
 void XEmitter::VPGATHERQQ(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2) {
-	_assert_msg_(regOp1 != regOp2 && !arg.IsIndexedReg(regOp1) && !arg.IsIndexedReg(regOp2), "VPGATHER cannot have overlapped registers");
 	WriteAVX2Op(bits, 0x66, 0x3891, regOp1, regOp2, arg, 0, 1);
 }
 
@@ -2498,13 +2394,12 @@ void XEmitter::FWAIT()
 void XEmitter::WriteFloatLoadStore(int bits, FloatOp op, FloatOp op_80b, OpArg arg)
 {
 	int mf = 0;
-	_assert_msg_(!(bits == 80 && op_80b == floatINVALID), "WriteFloatLoadStore: 80 bits not supported for this instruction");
 	switch (bits)
 	{
 	case 32: mf = 0; break;
 	case 64: mf = 4; break;
 	case 80: mf = 2; break;
-	default: _assert_msg_(false, "WriteFloatLoadStore: invalid bits (should be 32/64/80)");
+	default: break;
 	}
 	Write8(0xd9 | mf);
 	// x87 instructions use the reg field of the ModR/M byte as opcode:

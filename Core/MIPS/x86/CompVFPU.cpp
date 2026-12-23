@@ -158,7 +158,6 @@ void Jit::ApplyPrefixST(u8 *vregs, u32 prefix, VectorSize sz) {
 }
 
 void Jit::GetVectorRegsPrefixD(u8 *regs, VectorSize sz, int vectorReg) {
-	_assert_(js.prefixDFlag & JitState::PREFIX_KNOWN);
 
 	GetVectorRegs(regs, sz, vectorReg);
 	if (js.prefixD == 0)
@@ -173,7 +172,6 @@ void Jit::GetVectorRegsPrefixD(u8 *regs, VectorSize sz, int vectorReg) {
 }
 
 void Jit::ApplyPrefixD(const u8 *vregs, VectorSize sz) {
-	_assert_(js.prefixDFlag & JitState::PREFIX_KNOWN);
 	if (!js.prefixD) return;
 
 	int n = GetNumVectorElements(sz);

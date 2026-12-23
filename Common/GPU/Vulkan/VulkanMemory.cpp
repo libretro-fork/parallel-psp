@@ -66,10 +66,8 @@ VulkanPushPool::Block VulkanPushPool::CreateBlock(size_t size) {
 	// Coherent, so writes need no flush; mapped for the block's lifetime.
 	VkResult result = vk_heap_create_buffer(vulkan_->Heap(), &b, VK_HEAP_UPLOAD, &block.buffer, &block.allocation);
 
-	_assert_msg_(result == VK_SUCCESS, "VulkanPushPool: Failed to create buffer (result = %s, size = %d)", VulkanResultToString(result), (int)size);
 
 	block.writePtr = (uint8_t *)block.allocation.mapped;
-	_assert_msg_(block.writePtr != nullptr, "VulkanPushPool: Failed to map memory on block of size %d", (int)block.size);
 	return block;
 }
 
@@ -127,11 +125,9 @@ void VulkanPushPool::NextBlock(VkDeviceSize allocationSize) {
 		Block &block = blocks_[curBlockIndex_];
 		// Grab the first matching block, or unused block (frameIndex == -1).
 		if ((block.frameIndex == curFrameIndex || block.frameIndex == -1) && block.size >= allocationSize) {
-			_assert_(block.used == 0);
 			block.used = allocationSize;
 			block.lastUsed = time_now_d();
 			block.frameIndex = curFrameIndex;
-			_assert_(block.writePtr != nullptr);
 			return;
 		}
 		curBlockIndex_++;

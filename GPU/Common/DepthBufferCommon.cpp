@@ -125,7 +125,6 @@ Draw::Pipeline *CreateReadbackPipeline(Draw::DrawContext *draw, const char *tag,
 
 	ShaderModule *readbackFs = draw->CreateShaderModule(ShaderStage::Fragment, shaderLanguageDesc.shaderLanguage, (const uint8_t *)fs, strlen(fs), fsTag);
 	ShaderModule *readbackVs = draw->CreateShaderModule(ShaderStage::Vertex, shaderLanguageDesc.shaderLanguage, (const uint8_t *)vs, strlen(vs), vsTag);
-	_assert_(readbackFs && readbackVs);
 
 	static const InputLayoutDesc desc = {
 		8,
@@ -145,7 +144,6 @@ Draw::Pipeline *CreateReadbackPipeline(Draw::DrawContext *draw, const char *tag,
 		inputLayout, stencilIgnore, blendOff, rasterNoCull, ubDesc,
 	};
 	Draw::Pipeline *pipeline = draw->CreateGraphicsPipeline(readbackDesc, tag);
-	_assert_(pipeline);
 
 	rasterNoCull->Release();
 	blendOff->Release();

@@ -166,7 +166,7 @@ struct VType {
 		case 16: sew = VSew::E16; break;
 		case 32: sew = VSew::E32; break;
 		case 64: sew = VSew::E64; break;
-		default: _assert_msg_(false, "Invalid vtype width"); break;
+		default: break;
 		}
 		value = (uint32_t)lmul | ((uint32_t)sew << 3) | ((uint32_t)vt << 6) | ((uint32_t)vm << 7);
 	}
@@ -301,8 +301,6 @@ public:
 	// The temp reg is only possibly used for 64-bit values.
 	template <typename T>
 	void LI(RiscVReg rd, const T &v, RiscVReg temp = R_ZERO) {
-		_assert_msg_(rd != R_ZERO, "LI to X0");
-		_assert_msg_(rd < F0 && temp < F0, "LI to non-GPR");
 
 		uint64_t value = AsImmediate<T, std::is_signed<T>::value>(v);
 		SetRegToImmediate(rd, value, temp);
@@ -467,7 +465,6 @@ public:
 		CSRRW(R_ZERO, Csr::FRm, rs);
 	}
 	void FSRMI(RiscVReg rd, Round rm) {
-		_assert_msg_(rm != Round::DYNAMIC, "Cannot set FRm to DYNAMIC");
 		CSRRWI(rd, Csr::FRm, (uint8_t)rm);
 	}
 	void FSRMI(Round rm) {

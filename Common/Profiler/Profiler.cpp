@@ -179,7 +179,6 @@ void internal_profiler_leave(int thread_id, int category) {
 	double now = time_now_d();
 
 	depth--;
-	_assert_msg_(depth >= 0, "Profiler enter/leave mismatch!");
 
 	int parent = profiler.parentCategory[thread_id][depth];
 	// When there's recursion, we don't suspend or resume.
@@ -196,7 +195,6 @@ void internal_profiler_leave(int thread_id, int category) {
 
 void internal_profiler_end_frame() {
 	int thread_id = internal_profiler_find_thread();
-	_assert_msg_(profiler.depth[thread_id] == 0, "Can't be inside a profiler scope at end of frame!");
 	profiler.curFrameStart = time_now_d();
 	profiler.historyPos++;
 	profiler.historyPos &= (HISTORY_SIZE - 1);

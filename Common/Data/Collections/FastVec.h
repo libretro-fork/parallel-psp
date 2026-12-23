@@ -18,7 +18,6 @@ public:
 	FastVec(size_t initialCapacity) {
 		capacity_ = initialCapacity;
 		data_ = (T *)malloc(initialCapacity * sizeof(T));
-		_assert_(data_ != nullptr);
 	}
 	~FastVec() { free(data_); }
 
@@ -162,7 +161,6 @@ private:
 			return;
 		T *oldData = data_;
 		data_ = (T *)malloc(sizeof(T) * newCapacity);
-		_assert_msg_(data_ != nullptr, "%d", (int)newCapacity);
 		if (capacity_ != 0 && oldData != nullptr) {
 			memcpy(data_, oldData, sizeof(T) * size_);
 			free(oldData);

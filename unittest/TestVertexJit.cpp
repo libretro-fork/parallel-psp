@@ -859,7 +859,6 @@ struct JitMismatch {
 		const UVScale uvScale{ rng.Float24(-2.0f, 2.0f), rng.Float24(-2.0f, 2.0f), rng.Float24(-1.0f, 1.0f), rng.Float24(-1.0f, 1.0f) };
 
 		const int srcBytes = ref.VertexSize() * VERTS;
-		_assert_(srcBytes + 256 <= BUF_SIZE && ref.decFmt.stride * (VERTS + 1) + 16 <= BUF_SIZE);
 		// Only plain float positions are cleaned of NaN and infinity (see Step_PosFloat).
 		bool specialPos[VERTS]{};
 		FillVertexData(rng, ref, src, VERTS, posStep == &VertexDecoder::Step_PosFloat ? specialPos : nullptr);

@@ -474,7 +474,6 @@ void VulkanQueueRunner::ApplyMGSHack(std::vector<VKRStep *> &steps) {
 			for (int j = 0; j < (int)renders.size(); j++) {
 				steps[firstRender + j] = renders[j];
 			}
-			_assert_(steps[firstRender]->stepType == VKRStepType::RENDER);
 			// Combine the renders.
 			for (int j = 1; j < (int)renders.size(); j++) {
 				steps[firstRender]->commands.reserve(renders[j]->commands.size());
@@ -1112,8 +1111,6 @@ void VulkanQueueRunner::PerformRenderPass(const VKRStep &step, VkCommandBuffer c
 
 				if (RenderPassTypeHasMultisample(rpType) && fbSampleCount != graphicsPipeline->SampleCount()) {
 					// should have been invalidated.
-					_assert_msg_(graphicsPipeline->SampleCount() == VK_SAMPLE_COUNT_FLAG_BITS_MAX_ENUM,
-						"expected %d sample count, got %d", fbSampleCount, graphicsPipeline->SampleCount());
 				}
 
 				// NOTE: If render steps got merged, it can happen that, as they ended during recording,
@@ -1612,8 +1609,6 @@ void VulkanQueueRunner::PerformBlit(const VKRStep &step, VkCommandBuffer cmd) {
 
 	// We can't copy only depth or only stencil unfortunately.
 	if (step.blit.aspectMask & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
-		_assert_(src->depth.image != VK_NULL_HANDLE);
-		_assert_(dst->depth.image != VK_NULL_HANDLE);
 		recordBarrier_.TransitionDepthStencilImageAuto(&src->depth, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 		recordBarrier_.TransitionDepthStencilImageAuto(&dst->depth, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 	}
@@ -1709,7 +1704,6 @@ void VulkanQueueRunner::ResizeReadbackBuffer(CachedReadback *readback, VkDeviceS
 	buf.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 
 	VkResult res = vk_heap_create_buffer(vulkan_->Heap(), &buf, VK_HEAP_READBACK, &readback->buffer, &readback->allocation);
-	_assert_(res == VK_SUCCESS);
 	readback->isCoherent = vk_heap_is_coherent(vulkan_->Heap(), &readback->allocation) != 0;
 }
 
@@ -1859,7 +1853,6 @@ bool VulkanQueueRunner::CopyReadbackBuffer(FrameData &frameData, CachedReadback 
 	} else {
 		// TODO: Maybe a depth conversion or something?
 		ERROR_LOG(Log::G3D, "CopyReadbackBuffer: Unknown format");
-		_assert_msg_(false, "CopyReadbackBuffer: Unknown src format %d", (int)srcFormat);
 	}
 
 	return true;

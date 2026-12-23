@@ -678,7 +678,6 @@ void PSP_ForceDebugStats(bool enable) {
 	} else {
 		g_coreCollectDebugStatsCounter--;
 	}
-	_assert_(g_coreCollectDebugStatsCounter >= 0);
 }
 
 // Returns false if the GPU couldn't be brought up - in which case it has already set
@@ -728,7 +727,6 @@ bool PSP_InitStart(const CoreParameter &coreParam) {
 
 	INFO_LOG(Log::Loader, "Starting loader thread...");
 
-	_assert_msg_(!g_loadingThread.joinable(), "%s", coreParam.fileToStart.c_str());
 
 	Core_NotifyLifecycle(CoreLifecycle::STARTING);
 
@@ -824,7 +822,6 @@ BootState PSP_InitUpdate(std::string *error_string) {
 	}
 
 	// The loader thread's last act is setting the state, so this join returns at once.
-	_assert_msg_(g_loadingThread.joinable(), "bootstate: %d", (int)bootState);
 	g_loadingThread.join();
 	return PSP_InitFinish(error_string);
 }
@@ -845,7 +842,6 @@ BootState PSP_InitWait(std::string *error_string) {
 	if (GetBootState() == BootState::Off)
 		return BootState::Off;
 	// Every path out of the loader thread sets Complete or Failed.
-	_assert_msg_(g_loadingThread.joinable(), "bootstate: %d", (int)GetBootState());
 	g_loadingThread.join();
 	return PSP_InitFinish(error_string);
 }

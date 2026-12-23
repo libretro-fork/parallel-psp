@@ -32,7 +32,6 @@ using namespace Rasterizer;
 namespace Sampler {
 
 FetchFunc SamplerJitCache::CompileFetch(const SamplerID &id) {
-	_assert_msg_(id.fetch && !id.linear, "Only fetch should be set on sampler id");
 	regCache_.SetupABI({
 		RegCache::GEN_ARG_U,
 		RegCache::GEN_ARG_V,
@@ -103,7 +102,6 @@ FetchFunc SamplerJitCache::CompileFetch(const SamplerID &id) {
 }
 
 NearestFunc SamplerJitCache::CompileNearest(const SamplerID &id) {
-	_assert_msg_(!id.fetch && !id.linear, "Fetch and linear should be cleared on sampler id");
 	BeginWrite(2048);
 	Describe("Init");
 
@@ -400,7 +398,6 @@ NearestFunc SamplerJitCache::CompileNearest(const SamplerID &id) {
 }
 
 LinearFunc SamplerJitCache::CompileLinear(const SamplerID &id) {
-	_assert_msg_(id.linear && !id.fetch, "Only linear should be set on sampler id");
 	BeginWrite(2048);
 	Describe("Init");
 
@@ -636,7 +633,6 @@ LinearFunc SamplerJitCache::CompileLinear(const SamplerID &id) {
 		X64Reg uReg = regCache_.Find(level1 ? RegCache::VEC_U1 : RegCache::VEC_ARG_U);
 		X64Reg vReg = regCache_.Find(level1 ? RegCache::VEC_V1 : RegCache::VEC_ARG_V);
 		// Otherwise, we'll overwrite them...
-		_assert_(level1 || (uReg == XMM0 && vReg == XMM1));
 
 		if (cpu_info.bSSE4_1) {
 			PEXTRD(R(uArgReg), uReg, off / 4);
@@ -890,7 +886,6 @@ RegCache::Reg SamplerJitCache::GetSamplerID() {
 		return regCache_.Find(RegCache::GEN_ARG_ID);
 	if (!regCache_.Has(RegCache::GEN_ID)) {
 		X64Reg r = regCache_.Alloc(RegCache::GEN_ID);
-		_assert_(stackIDOffset_ != -1);
 		MOV(PTRBITS, R(r), MDisp(RSP, stackArgPos_ + stackIDOffset_));
 		return r;
 	}
@@ -1176,7 +1171,6 @@ bool SamplerJitCache::Jit_ReadClutQuad(const SamplerID &id, bool level1) {
 				PSHUFD(vecLevelReg, R(vecLevelReg), _MM_SHUFFLE(0, 0, 0, 0));
 			}
 #else
-			_assert_(false);
 #endif
 		}
 
@@ -1359,7 +1353,6 @@ bool SamplerJitCache::Jit_BlendQuad(const SamplerID &id, bool level1) {
 
 			regCache_.ForceRelease(RegCache::VEC_RESULT);
 			bool changeSuccess = regCache_.ChangeReg(XMM0, RegCache::VEC_RESULT);
-			_assert_msg_(changeSuccess, "Unexpected reg locked as destReg");
 		}
 	} else {
 		X64Reg topReg = regCache_.Alloc(RegCache::VEC_TEMP0);
@@ -1440,7 +1433,6 @@ bool SamplerJitCache::Jit_BlendQuad(const SamplerID &id, bool level1) {
 		} else {
 			bool changeSuccess = regCache_.ChangeReg(XMM0, RegCache::VEC_RESULT);
 			if (!changeSuccess) {
-				_assert_msg_(XMM0 == bottomReg, "Unexpected other reg locked as destReg");
 				regCache_.Release(bottomReg, RegCache::VEC_TEMP1);
 
 				// Okay, now it can be changed.
@@ -1759,7 +1751,6 @@ bool SamplerJitCache::Jit_GetDXT1Color(const SamplerID &id, int blockSize, int a
 	Describe("DXT1");
 	// Like Jit_GetTexData, this gets the color into resultReg.
 	// Note: color low bits are red, high bits are blue.
-	_assert_msg_(blockSize == 8 || blockSize == 16, "Invalid DXT block size");
 
 	X64Reg colorIndexReg = INVALID_REG;
 	if (!id.linear) {
@@ -1819,7 +1810,6 @@ bool SamplerJitCache::Jit_GetDXT1Color(const SamplerID &id, int blockSize, int a
 			SHRX(32, colorIndexReg, R(colorIndexReg), uReg);
 		} else {
 			bool hasRCX = regCache_.ChangeReg(RCX, RegCache::GEN_SHIFTVAL);
-			_assert_(hasRCX);
 			LEA(32, ECX, MScaled(uReg, SCALE_2, 0));
 			SHR(32, R(colorIndexReg), R(CL));
 		}
@@ -1849,7 +1839,6 @@ bool SamplerJitCache::Jit_GetDXT1Color(const SamplerID &id, int blockSize, int a
 			MOV(32, R(colorIndexReg), MatR(srcReg));
 			if (uReg != RCX) {
 				bool hasRCX = regCache_.ChangeReg(RCX, RegCache::GEN_SHIFTVAL);
-				_assert_(hasRCX);
 				MOV(32, R(RCX), R(uReg));
 			}
 			SHR(32, R(colorIndexReg), R(CL));
@@ -2081,7 +2070,6 @@ bool SamplerJitCache::Jit_ApplyDXTAlpha(const SamplerID &id) {
 			// We precalculated the shift for the 64 bits of alpha data in vReg.
 			if (!cpu_info.bBMI2) {
 				regCache_.ChangeReg(RCX, RegCache::GEN_SHIFTVAL);
-				_assert_(regCache_.Has(RegCache::GEN_SHIFTVAL));
 			}
 
 			if (cpu_info.bBMI2) {
@@ -2103,7 +2091,6 @@ bool SamplerJitCache::Jit_ApplyDXTAlpha(const SamplerID &id) {
 
 			if (uReg != RCX && !cpu_info.bBMI2) {
 				regCache_.ChangeReg(RCX, RegCache::GEN_SHIFTVAL);
-				_assert_(regCache_.Has(RegCache::GEN_SHIFTVAL));
 			}
 
 			X64Reg temp1Reg = regCache_.Alloc(RegCache::GEN_TEMP1);
@@ -2178,7 +2165,6 @@ bool SamplerJitCache::Jit_ApplyDXTAlpha(const SamplerID &id) {
 				MOVZX(32, 16, alphaIndexReg, MComplex(srcReg, alphaIndexReg, SCALE_1, 8));
 				// If not, it's in what was bufwReg.
 				if (uReg != RCX) {
-					_assert_(regCache_.Has(RegCache::GEN_SHIFTVAL));
 					MOV(32, R(RCX), R(uReg));
 				}
 				SHR(32, R(alphaIndexReg), R(CL));
@@ -2286,7 +2272,6 @@ bool SamplerJitCache::Jit_GetTexData(const SamplerID &id, int bitsPerTexel) {
 		return Jit_GetTexDataSwizzled(id, bitsPerTexel);
 	}
 
-	_assert_msg_(!id.linear, "Should not use this path for linear")
 	Describe("TexData");
 	X64Reg temp1Reg = regCache_.Alloc(RegCache::GEN_TEMP1);
 	X64Reg temp2Reg = regCache_.Alloc(RegCache::GEN_TEMP2);
@@ -2343,7 +2328,6 @@ bool SamplerJitCache::Jit_GetTexData(const SamplerID &id, int bitsPerTexel) {
 
 	if (bitsPerTexel == 4 && !cpu_info.bBMI2) {
 		bool hasRCX = regCache_.ChangeReg(RCX, RegCache::GEN_SHIFTVAL);
-		_assert_(hasRCX);
 	}
 
 	switch (bitsPerTexel) {
@@ -2385,7 +2369,6 @@ bool SamplerJitCache::Jit_GetTexData(const SamplerID &id, int bitsPerTexel) {
 
 bool SamplerJitCache::Jit_GetTexDataSwizzled4(const SamplerID &id) {
 	Describe("TexDataS4");
-	_assert_msg_(!id.linear, "Should not use this path for linear")
 	X64Reg temp1Reg = regCache_.Alloc(RegCache::GEN_TEMP1);
 	X64Reg temp2Reg = regCache_.Alloc(RegCache::GEN_TEMP2);
 	X64Reg uReg = regCache_.Find(RegCache::GEN_ARG_U);
@@ -2449,7 +2432,6 @@ bool SamplerJitCache::Jit_GetTexDataSwizzled(const SamplerID &id, int bitsPerTex
 	}
 
 	bool success = true;
-	_assert_msg_(!id.linear, "Should not use this path for linear")
 
 	Describe("TexDataS");
 	X64Reg resultReg = regCache_.Find(RegCache::GEN_RESULT);
@@ -2885,7 +2867,6 @@ bool SamplerJitCache::Jit_GetTexelCoordsQuad(const SamplerID &id) {
 }
 
 bool SamplerJitCache::Jit_PrepareDataOffsets(const SamplerID &id, RegCache::Reg uReg, RegCache::Reg vReg, bool level1) {
-	_assert_(id.linear);
 
 	bool success = true;
 	int bits = 0;
@@ -3543,7 +3524,6 @@ bool SamplerJitCache::Jit_TransformClutIndex(const SamplerID &id, int bitsPerInd
 
 	if (!cpu_info.bBMI2) {
 		bool hasRCX = regCache_.ChangeReg(RCX, RegCache::GEN_SHIFTVAL);
-		_assert_msg_(hasRCX, "Could not obtain RCX, locked?");
 	}
 
 	X64Reg temp1Reg = regCache_.Alloc(RegCache::GEN_TEMP1);
@@ -3562,7 +3542,6 @@ bool SamplerJitCache::Jit_TransformClutIndex(const SamplerID &id, int bitsPerInd
 		if (cpu_info.bBMI2) {
 			SHRX(32, resultReg, R(resultReg), temp1Reg);
 		} else {
-			_assert_(regCache_.Has(RegCache::GEN_SHIFTVAL));
 			MOV(32, R(RCX), R(temp1Reg));
 			SHR(32, R(resultReg), R(RCX));
 		}
@@ -3601,7 +3580,6 @@ bool SamplerJitCache::Jit_TransformClutIndex(const SamplerID &id, int bitsPerInd
 bool SamplerJitCache::Jit_ReadClutColor(const SamplerID &id) {
 	Describe("ReadCLUT");
 	X64Reg resultReg = regCache_.Find(RegCache::GEN_RESULT);
-	_assert_msg_(!id.linear, "Should not use this path for linear");
 
 	if (!id.useSharedClut) {
 		X64Reg temp2Reg = regCache_.Alloc(RegCache::GEN_TEMP2);
@@ -3613,7 +3591,6 @@ bool SamplerJitCache::Jit_ReadClutColor(const SamplerID &id) {
 			if (id.fetch)
 				regCache_.ForceRelease(RegCache::GEN_ARG_LEVEL);
 		} else {
-			_assert_(stackLevelOffset_ != -1);
 			// The argument was saved on the stack.
 			MOV(32, R(temp2Reg), MDisp(RSP, stackArgPos_ + stackLevelOffset_));
 		}

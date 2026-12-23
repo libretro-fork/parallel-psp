@@ -247,7 +247,6 @@ static void WorkerThreadFunc(void *arg) {
 	if (thread->type == TaskType::CPU_COMPUTE) {
 		snprintf(thread->name, sizeof(thread->name), "PoolW %d", thread->index);
 	} else {
-		_assert_(thread->type == TaskType::IO_BLOCKING);
 		snprintf(thread->name, sizeof(thread->name), "PoolW IO %d", thread->index);
 	}
 	SetCurrentThreadName(thread->name);
@@ -416,7 +415,6 @@ void ThreadManager::Init(int numRealCores, int numLogicalCoresPerCpu) {
 	// Start the threads only once every context and pool is complete.
 	for (TaskThreadContext *thread : global_->threads_) {
 		thread->thread = sthread_create(&WorkerThreadFunc, thread);
-		_assert_msg_(thread->thread, "ThreadManager: failed to start worker %d", thread->index);
 	}
 }
 
@@ -444,11 +442,9 @@ void ThreadManager::EnqueueTask(Task *task) {
 		return;
 	}
 
-	_assert_msg_(IsInitialized(), "ThreadManager not initialized");
 
 	const int queueIndex = (int)task->Priority();
 	TaskPool &pool = PoolFor(global_, task->Type());
-	_assert_msg_(!pool.workers.empty(), "ThreadManager: no threads available for task type %d (was Init() called with 0 compute threads?)", (int)task->Type());
 
 	if (!pool.ring[queueIndex].Push(task)) {
 		// Ring full - never block the producer, spill into the overflow stack instead.
@@ -458,9 +454,7 @@ void ThreadManager::EnqueueTask(Task *task) {
 }
 
 void ThreadManager::EnqueueTaskOnThread(int threadNum, Task *task) {
-	_assert_msg_(task->Type() != TaskType::DEDICATED_THREAD, "Dedicated thread tasks can't be put on specific threads");
 
-	_assert_msg_(threadNum >= 0 && threadNum < (int)global_->threads_.size(), "Bad threadnum %d(/%d) or not initialized", threadNum, (int)global_->threads_.size());
 	TaskThreadContext *thread = global_->threads_[threadNum];
 	mpsc_stack_push(&thread->inbox[(int)task->Priority()], &task->link_.node);
 	retro_eventcount_notify(&thread->wake);

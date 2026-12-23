@@ -394,7 +394,6 @@ void VertexDecoderJitCache::Jit_ApplyWeights() {
 	case 2: weightSize = 2; break;
 	case 3: weightSize = 4; break;
 	default:
-		_assert_(false);
 		break;
 	}
 
@@ -443,7 +442,6 @@ void VertexDecoderJitCache::Jit_ApplyWeights() {
 		skipZero = std::move(BNE(R_ZERO, scratchReg));
 		break;
 	default:
-		_assert_(false);
 		break;
 	}
 

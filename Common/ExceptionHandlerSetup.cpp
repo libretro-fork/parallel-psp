@@ -271,7 +271,6 @@ void InstallExceptionHandler(BadAccessHandler badAccessHandler) {
 	signal_stack.ss_size = altStackSize;
 	signal_stack.ss_flags = 0;
 	if (sigaltstack(&signal_stack, nullptr)) {
-		_assert_msg_(false, "sigaltstack failed");
 	}
 	struct sigaction sa{};
 	sa.sa_handler = nullptr;

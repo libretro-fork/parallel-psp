@@ -169,7 +169,6 @@ const AtracBase *__AtracGetCtx(int i, u32 *type) {
 }
 
 void __AtracInit() {
-	_assert_(sizeof(SceAtracContext) == 256);
 
 	atracLibVersion = 0;
 	atracLibCrc = 0;

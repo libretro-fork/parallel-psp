@@ -170,7 +170,6 @@ void LibretroD3D11Context::ContextReset() {
       bool success;
       CreateDrawContext();
       success = draw_->CreatePresets();
-      _assert_(success);
    }
 
    GotBackbuffer();

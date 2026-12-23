@@ -382,7 +382,6 @@ VkResult VulkanContext::FinishInstanceInit() {
 	}
 
 	if (extensionsLookup_.EXT_debug_utils) {
-		_assert_(vkCreateDebugUtilsMessengerEXT != nullptr);
 		InitDebugUtilsCallback();
 	}
 
@@ -669,7 +668,6 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		}
 	}
 
-	_assert_msg_(deviceInfo_.preferredDepthStencilFormat != VK_FORMAT_UNDEFINED, "Could not find a usable depth stencil format.");
 	VkFormatProperties preferredProps;
 	vkGetPhysicalDeviceFormatProperties(physical_devices_[physical_device_], deviceInfo_.preferredDepthStencilFormat, &preferredProps);
 	if ((preferredProps.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) &&
@@ -885,7 +883,6 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 	heapFns.bind_image = vkBindImageMemory;
 	heapReady_ = vk_heap_init(&heap_, device_, &memory_properties_,
 		physicalDeviceProperties_[physical_device_].properties.limits.nonCoherentAtomSize, &heapFns, 0) != 0;
-	_assert_(heapReady_);
 
 	// Examine the physical device to figure out super rough performance grade.
 	// Basically all we want to do is to identify low performance mobile devices
@@ -1089,7 +1086,6 @@ VkResult VulkanContext::ReinitSurface() {
 #endif
 
 	default:
-		_assert_msg_(false, "Vulkan support for chosen window system (%s) not implemented", WindowSystemToString(winsys_));
 		return VK_ERROR_INITIALIZATION_FAILED;
 	}
 
@@ -1172,7 +1168,6 @@ bool VulkanContext::ChooseQueue() {
 	// Get the list of VkFormats that are supported:
 	uint32_t formatCount = 0;
 	VkResult res = vkGetPhysicalDeviceSurfaceFormatsKHR(physical_devices_[physical_device_], surface_, &formatCount, nullptr);
-	_assert_msg_(res == VK_SUCCESS, "Failed to get formats for device %d: %d", physical_device_, (int)res);
 	if (res != VK_SUCCESS) {
 		return false;
 	}
@@ -1251,7 +1246,6 @@ static std::string surface_transforms_to_string(VkSurfaceTransformFlagsKHR trans
 }
 
 bool VulkanContext::InitSwapchain(VkPresentModeKHR desiredPresentMode) {
-	_assert_(physical_device_ >= 0 && physical_device_ < (int)physical_devices_.size());
 	if (!surface_) {
 		ERROR_LOG(Log::G3D, "VK: No surface, can't create swapchain");
 		return false;

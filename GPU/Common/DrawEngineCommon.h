@@ -152,7 +152,6 @@ public:
 		if (decoderMap_.Get(vertTypeID, &dec))
 			return dec;
 		dec = new VertexDecoder();
-		_assert_(dec);
 		dec->SetVertexType(vertTypeID, decOptions_, decJitCache_);
 		decoderMap_.Insert(vertTypeID, dec);
 		return dec;

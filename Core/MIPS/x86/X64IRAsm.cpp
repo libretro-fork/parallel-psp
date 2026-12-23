@@ -224,12 +224,10 @@ void X64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 #endif
 			hooks_.dispatchFetch = GetCodePtr();
 #if PPSSPP_ARCH(X86)
-			_assert_msg_( Memory::base != 0, "Memory base bogus");
 			MOV(32, R(SCRATCH1), MDisp(SCRATCH1, (u32)Memory::base));
 #elif PPSSPP_ARCH(AMD64)
 			MOV(32, R(SCRATCH1), MComplex(MEMBASEREG, SCRATCH1, SCALE_1, 0));
 #endif
-			_assert_msg_(MIPS_JITBLOCK_MASK == 0xFF000000, "Hardcoded assumption of emuhack mask");
 			if (cpu_info.bBMI2) {
 				RORX(32, EDX, R(SCRATCH1), 24);
 				CMP(8, R(EDX), Imm8(MIPS_EMUHACK_OPCODE >> 24));

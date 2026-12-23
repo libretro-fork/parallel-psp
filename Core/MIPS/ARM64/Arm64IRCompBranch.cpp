@@ -30,7 +30,7 @@
 // #define CONDITIONAL_DISABLE { CompIR_Generic(inst); return; }
 #define CONDITIONAL_DISABLE {}
 #define DISABLE { CompIR_Generic(inst); return; }
-#define INVALIDOP { _assert_msg_(false, "Invalid IR inst %d", (int)inst.op); CompIR_Generic(inst); return; }
+#define INVALIDOP { CompIR_Generic(inst); return; }
 
 namespace MIPSComp {
 
@@ -82,8 +82,6 @@ void Arm64JitBackend::CompIR_ExitIf(IRInst inst) {
 				fixup = CBNZ(lhs);
 			else if (inst.op == IROp::ExitToConstIfNeq)
 				fixup = CBZ(lhs);
-			else
-				_assert_(false);
 		} else if (regs_.IsGPRImm(inst.src2) && regs_.GetGPRImm(inst.src2) == 0) {
 			lhs = regs_.MapGPR(inst.src1);
 			FlushAll();
@@ -92,8 +90,6 @@ void Arm64JitBackend::CompIR_ExitIf(IRInst inst) {
 				fixup = CBNZ(lhs);
 			else if (inst.op == IROp::ExitToConstIfNeq)
 				fixup = CBZ(lhs);
-			else
-				_assert_(false);
 		} else {
 			regs_.Map(inst);
 			lhs = regs_.R(inst.src1);
@@ -105,8 +101,6 @@ void Arm64JitBackend::CompIR_ExitIf(IRInst inst) {
 				fixup = B(CC_NEQ);
 			else if (inst.op == IROp::ExitToConstIfNeq)
 				fixup = B(CC_EQ);
-			else
-				_assert_(false);
 		}
 
 		WriteConstExit(inst.constant);

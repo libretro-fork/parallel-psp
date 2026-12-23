@@ -229,8 +229,6 @@ public:
 
     template <typename T>
 	void LI(LoongArch64Reg rd, const T &v) {
-		_assert_msg_(rd != R_ZERO, "LI to X0");
-		_assert_msg_(rd < F0, "LI to non-GPR");
 
 		uint64_t value = AsImmediate<T, std::is_signed<T>::value>(v);
 		SetRegToImmediate(rd, value);

@@ -35,7 +35,7 @@
 // #define CONDITIONAL_DISABLE { CompIR_Generic(inst); return; }
 #define CONDITIONAL_DISABLE {}
 #define DISABLE { CompIR_Generic(inst); return; }
-#define INVALIDOP { _assert_msg_(false, "Invalid IR inst %d", (int)inst.op); CompIR_Generic(inst); return; }
+#define INVALIDOP { CompIR_Generic(inst); return; }
 
 namespace MIPSComp {
 
@@ -182,7 +182,7 @@ void Arm64JitBackend::CompIR_FCompare(IRInst inst) {
 			break;
 
 		default:
-			_assert_msg_(false, "Unexpected IRFpCompareMode %d", inst.dest);
+			break;
 		}
 		break;
 
@@ -415,7 +415,6 @@ void Arm64JitBackend::CompIR_FCvt(IRInst inst) {
 			case IRRoundMode::CEIL_2: rm = RoundingMode::ROUND_P; break;
 			case IRRoundMode::FLOOR_3: rm = RoundingMode::ROUND_M; break;
 			default:
-				_assert_msg_(false, "Invalid rounding mode for FCvtScaledWS");
 				return;
 			}
 

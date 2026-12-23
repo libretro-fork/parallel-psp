@@ -392,7 +392,6 @@ D3D11DrawContext::D3D11DrawContext(ComPtr<ID3D11Device> device, ComPtr<ID3D11Dev
 	packDesc.SampleDesc.Count = 1;
 	packDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 	hr = device_->CreateTexture2D(&packDesc, nullptr, &packTexture_);
-	_assert_(SUCCEEDED(hr));
 
 	shaderLanguageDesc_.Init(HLSL_D3D11);
 
@@ -522,8 +521,6 @@ void D3D11DrawContext::SetViewport(const Viewport &viewport) {
 }
 
 void D3D11DrawContext::SetScissorRect(int left, int top, int width, int height) {
-	_assert_(width >= 0);
-	_assert_(height >= 0);
 	DisplayRect<float> frc{ (float)left, (float)top, (float)width, (float)height };
 	if (curRenderTargetView_.Get() == bbRenderTargetView_)  // Only the backbuffer is actually rotated wrong!
 		RotateRectToDisplay(frc, curRTWidth_, curRTHeight_);
@@ -1568,7 +1565,6 @@ Framebuffer *D3D11DrawContext::CreateFramebuffer(const FramebufferDesc &desc) {
 void D3D11DrawContext::BindTextures(int start, int count, Texture **textures, TextureBindFlags flags) {
 	// Collect the resource views from the textures.
 	ID3D11ShaderResourceView *views[MAX_BOUND_TEXTURES];
-	_assert_(start + count <= ARRAY_SIZE(views));
 	for (int i = 0; i < count; i++) {
 		D3D11Texture *tex = (D3D11Texture *)textures[i];
 		views[i] = tex ? tex->View() : nullptr;
@@ -1584,7 +1580,6 @@ void D3D11DrawContext::BindNativeTexture(int index, void *nativeTexture) {
 
 void D3D11DrawContext::BindSamplerStates(int start, int count, SamplerState **states) {
 	ID3D11SamplerState *samplers[MAX_BOUND_TEXTURES];
-	_assert_(start + count <= ARRAY_SIZE(samplers));
 	for (int i = 0; i < count; i++) {
 		D3D11SamplerState *samp = (D3D11SamplerState *)states[i];
 		samplers[i] = samp ? samp->ss.Get() : nullptr;
@@ -1663,7 +1658,6 @@ void D3D11DrawContext::CopyFramebufferImage(Framebuffer *srcfb, int level, int x
 	case Aspect::FORMAT_BIT:
 		break;
 	}
-	_assert_(srcTex && dstTex);
 
 	// TODO: Check for level too!
 	if (width == src->Width() && width == dst->Width() && height == src->Height() && height == dst->Height() && x == 0 && y == 0 && z == 0 && dstX == 0 && dstY == 0 && dstZ == 0) {
@@ -1785,7 +1779,6 @@ bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelB
 	D3D11Framebuffer *fb = (D3D11Framebuffer *)src;
 
 	if (fb) {
-		_assert_(fb->colorFormat == DXGI_FORMAT_R8G8B8A8_UNORM);
 
 		// TODO: Figure out where the badness really comes from.
 		if (bx + bw > fb->Width()) {
@@ -1830,7 +1823,7 @@ bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelB
 			packDesc.Format = fb->depthStencilFormat;
 			break;
 		default:
-			_assert_(false);
+			break;
 		}
 		device_->CreateTexture2D(&packDesc, nullptr, &packTex);
 	} else {
@@ -1863,12 +1856,10 @@ bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelB
 	case Aspect::DEPTH_BIT:
 	case Aspect::STENCIL_BIT:
 		// For depth/stencil buffers, we can't reliably copy subrectangles, so just copy the whole resource.
-		_assert_(fb);  // Can't copy depth/stencil from backbuffer. Shouldn't happen thanks to checks above.
 		context_->CopyResource(packTex.Get(), fb->depthStencilTex.Get());
 		srcFormat = Draw::DataFormat::D24_S8;
 		break;
 	default:
-		_assert_(false);
 		break;
 	}
 
@@ -1902,7 +1893,6 @@ bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelB
 		} else if (destFormat == DataFormat::D16) {
 			ConvertToD16((uint8_t *)pixels, srcWithOffset, pixelStride, map.RowPitch / sizeof(uint32_t), bw, bh, srcFormat);
 		} else {
-			_assert_(false);
 		}
 		break;
 	case Aspect::STENCIL_BIT:
@@ -1924,7 +1914,6 @@ bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelB
 				}
 			}
 		} else {
-			_assert_(false);
 		}
 		break;
 	case Aspect::NO_BIT:

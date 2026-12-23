@@ -510,7 +510,6 @@ int ArmRegCacheFPU::GetTempR() {
 	}
 
 	ERROR_LOG(Log::CPU, "Out of temp regs! Might need to DiscardR() some");
-	_assert_msg_(false, "Regcache ran out of temp regs, might need to DiscardR() some.");
 	return -1;
 }
 

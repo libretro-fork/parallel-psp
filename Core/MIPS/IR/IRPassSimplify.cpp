@@ -31,7 +31,6 @@ u32 Evaluate(u32 a, u32 b, IROp op) {
 	case IROp::Slt: case IROp::SltConst: return ((s32)a < (s32)b);
 	case IROp::SltU: case IROp::SltUConst: return (a < b);
 	default:
-		_assert_msg_(false, "Unable to evaluate two op %d", (int)op);
 		return -1;
 	}
 }
@@ -55,7 +54,6 @@ u32 Evaluate(u32 a, IROp op) {
 		return count;
 	}
 	default:
-		_assert_msg_(false, "Unable to evaluate one op %d", (int)op);
 		return -1;
 	}
 }
@@ -70,7 +68,6 @@ IROp ArithToArithConst(IROp op) {
 	case IROp::Slt: return IROp::SltConst;
 	case IROp::SltU: return IROp::SltUConst;
 	default:
-		_assert_msg_(false, "Invalid ArithToArithConst for op %d", (int)op);
 		return (IROp)-1;
 	}
 }
@@ -82,7 +79,6 @@ IROp ShiftToShiftImm(IROp op) {
 	case IROp::Ror: return IROp::RorImm;
 	case IROp::Sar: return IROp::SarImm;
 	default:
-		_assert_msg_(false, "Invalid ShiftToShiftImm for op %d", (int)op);
 		return (IROp)-1;
 	}
 }
@@ -894,7 +890,7 @@ bool PropagateConstants(const IRWriter &in, IRWriter &out, const IROptions &opts
 				switch (inst.op) {
 				case IROp::ExitToConstIfEq: passed = gpr.GetImm(inst.src1) == gpr.GetImm(inst.src2); break;
 				case IROp::ExitToConstIfNeq: passed = gpr.GetImm(inst.src1) != gpr.GetImm(inst.src2); break;
-				default: _assert_(false); break;
+				default: break;
 				}
 
 				// This is a bit common for the first cycle of loops.
@@ -921,7 +917,7 @@ bool PropagateConstants(const IRWriter &in, IRWriter &out, const IROptions &opts
 				case IROp::ExitToConstIfGeZ: passed = (s32)gpr.GetImm(inst.src1) >= 0; break;
 				case IROp::ExitToConstIfLtZ: passed = (s32)gpr.GetImm(inst.src1) < 0; break;
 				case IROp::ExitToConstIfLeZ: passed = (s32)gpr.GetImm(inst.src1) <= 0; break;
-				default: _assert_(false); break;
+				default: break;
 				}
 
 				if (passed) {
@@ -1322,7 +1318,6 @@ bool PurgeTemps(const IRWriter &in, IRWriter &out, const IROptions &opts) {
 			}
 			checks.push_back(check);
 		} else if (dest != -1) {
-			_assert_msg_(false, "Unexpected FPR output %d", dest);
 		}
 
 		insts.push_back(inst);
@@ -1929,7 +1924,7 @@ bool ApplyMemoryValidation(const IRWriter &in, IRWriter &out, const IROptions &o
 		case 4: validateOp = IROp::ValidateAddress32; break;
 		case 16: validateOp = IROp::ValidateAddress128; break;
 		case 0: break;
-		default: _assert_msg_(false, "Unexpected memory access size");
+		default: break;
 		}
 
 		if (validateOp != IROp::Nop) {

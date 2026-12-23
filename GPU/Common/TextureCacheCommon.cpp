@@ -103,7 +103,6 @@ TextureCacheCommon::TextureCacheCommon(Draw::DrawContext *draw, Draw2D *draw2D)
 	// Here we need 2KB to expand a 1KB CLUT.
 	expandClut_ = (u32 *)AllocateAlignedMemory(2048, 16);
 
-	_assert_(clutBufRaw_ && clutBufConverted_ && expandClut_);
 
 	// Zap so we get consistent behavior if the game fails to load some of the CLUT.
 	memset(clutBufRaw_, 0, 2048);
@@ -1521,7 +1520,6 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes, GPURecord::Record
 		return;
 	}
 
-	_assert_(loadBytes <= 2048);
 	clutTotalBytes_ = loadBytes;
 	clutRenderAddress_ = 0xFFFFFFFF;
 
@@ -1635,7 +1633,6 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes, GPURecord::Record
 
 	// It's possible for a game to load CLUT outside valid memory without crashing, should result in zeroes.
 	u32 bytes = Memory::ClampValidSizeAt(clutAddr, loadBytes);
-	_assert_(bytes <= 2048);
 	bool performDownload = PSP_CoreParameter().compat.flags().AllowDownloadCLUT;
 	if (recorder->IsActive())
 		performDownload = true;

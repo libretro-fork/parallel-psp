@@ -52,7 +52,6 @@ X64JitBackend::X64JitBackend(JitOptions &jitopt, IRBlockCache &blocks)
 X64JitBackend::~X64JitBackend() {}
 
 static void NoBlockExits() {
-	_assert_msg_(false, "Never exited block, invalid IR?");
 }
 
 bool X64JitBackend::CompileBlock(IRBlockCache *irBlockCache, int block_num) {
@@ -235,7 +234,6 @@ void X64JitBackend::CompIR_Generic(IRInst inst) {
 	// We only need to check the return value if it's a potential exit.
 	if ((GetIRMeta(inst.op)->flags & IRFLAG_EXIT) != 0) {
 		// Result in RAX aka SCRATCH1.
-		_assert_(RAX == SCRATCH1);
 		CMP(32, R(SCRATCH1), Imm32(0));
 		J_CC(CC_NE, dispatcherPCInSCRATCH1_);
 	}

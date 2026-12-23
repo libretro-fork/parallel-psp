@@ -58,7 +58,7 @@ void GetVectorRegs(u8 regs[4], VectorSize N, int vectorReg) {
 	case V_Pair:   row=(vectorReg>>5)&2; length = 2; break;
 	case V_Triple: row=(vectorReg>>6)&1; length = 3; break;
 	case V_Quad:   row=(vectorReg>>5)&2; length = 4; break;
-	default: _assert_msg_(false, "%s: Bad vector size", __FUNCTION__);
+	default: break;
 	}
 
 	for (int i = 0; i < length; i++) {
@@ -84,7 +84,7 @@ void GetMatrixRegs(u8 regs[16], MatrixSize N, int matrixReg) {
 	case M_2x2: row = (matrixReg >> 5) & 2; side = 2; break;
 	case M_3x3: row = (matrixReg >> 6) & 1; side = 3; break;
 	case M_4x4: row = (matrixReg >> 5) & 2; side = 4; break;
-	default: _assert_msg_(false, "%s: Bad matrix size", __FUNCTION__);
+	default: break;
 	}
 
 	for (int i = 0; i < side; i++) {
@@ -129,7 +129,7 @@ int GetMatrixName(int matrix, MatrixSize msize, int column, int row, bool transp
 		name |= (row << 5) | column;
 		break;
 
-	default: _assert_msg_(false, "%s: Bad matrix size", __FUNCTION__);
+	default: break;
 	}
 
 	return name;
@@ -379,7 +379,6 @@ VectorSize GetQuarterVectorSizeSafe(VectorSize sz) {
 
 VectorSize GetQuarterVectorSize(VectorSize sz) {
 	VectorSize res = GetQuarterVectorSizeSafe(sz);
-	_assert_msg_(res != V_Invalid, "%s: Bad vector size", __FUNCTION__);
 	return res;
 }
 
@@ -393,7 +392,6 @@ VectorSize GetHalfVectorSizeSafe(VectorSize sz) {
 
 VectorSize GetHalfVectorSize(VectorSize sz) {
 	VectorSize res = GetHalfVectorSizeSafe(sz);
-	_assert_msg_(res != V_Invalid, "%s: Bad vector size", __FUNCTION__);
 	return res;
 }
 
@@ -406,7 +404,6 @@ VectorSize GetQuadrupleVectorSizeSafe(VectorSize sz) {
 
 VectorSize GetQuadrupleVectorSize(VectorSize sz) {
 	VectorSize res = GetQuadrupleVectorSizeSafe(sz);
-	_assert_msg_(res != V_Invalid, "%s: Bad vector size", __FUNCTION__);
 	return res;
 }
 
@@ -420,7 +417,6 @@ VectorSize GetDoubleVectorSizeSafe(VectorSize sz) {
 
 VectorSize GetDoubleVectorSize(VectorSize sz) {
 	VectorSize res = GetDoubleVectorSizeSafe(sz);
-	_assert_msg_(res != V_Invalid, "%s: Bad vector size", __FUNCTION__);
 	return res;
 }
 
@@ -436,7 +432,6 @@ VectorSize GetVectorSizeSafe(MatrixSize sz) {
 
 VectorSize GetVectorSize(MatrixSize sz) {
 	VectorSize res = GetVectorSizeSafe(sz);
-	_assert_msg_(res != V_Invalid, "%s: Bad vector size", __FUNCTION__);
 	return res;
 }
 
@@ -452,7 +447,6 @@ MatrixSize GetMatrixSizeSafe(VectorSize sz) {
 
 MatrixSize GetMatrixSize(VectorSize sz) {
 	MatrixSize res = GetMatrixSizeSafe(sz);
-	_assert_msg_(res != M_Invalid, "%s: Bad vector size", __FUNCTION__);
 	return res;
 }
 
@@ -468,7 +462,6 @@ VectorSize MatrixVectorSizeSafe(MatrixSize sz) {
 
 VectorSize MatrixVectorSize(MatrixSize sz) {
 	VectorSize res = MatrixVectorSizeSafe(sz);
-	_assert_msg_(res != V_Invalid, "%s: Bad matrix size", __FUNCTION__);
 	return res;
 }
 
@@ -484,7 +477,6 @@ int GetMatrixSideSafe(MatrixSize sz) {
 
 int GetMatrixSide(MatrixSize sz) {
 	int res = GetMatrixSideSafe(sz);
-	_assert_msg_(res != 0, "%s: Bad matrix size", __FUNCTION__);
 	return res;
 }
 

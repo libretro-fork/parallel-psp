@@ -374,7 +374,6 @@ static inline int RoundUpToEven(int size) {
 }
 
 int ParseWaveAT3(const u8 *data, u32 dataLength, TrackInfo *track) {
-	_assert_(data != nullptr);
 	track->loopStart = 0xFFFFFFFF;
 	track->loopEnd = 0xFFFFFFFF;
 	track->firstSampleOffset = 0;

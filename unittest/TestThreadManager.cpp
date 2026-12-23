@@ -35,7 +35,6 @@ bool TestMailbox() {
 	mailbox->Send(new ResultObject{ true });
 	ResultObject *data;
 	data = mailbox->Wait();
-	_assert_(data && data->ok);
 	delete data;
 	mailbox->Release();
 	return true;

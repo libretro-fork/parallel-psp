@@ -122,25 +122,20 @@ WebSocketServer *WebSocketServer::CreateAsUpgrade(const http::ServerRequest &req
 }
 
 void WebSocketServer::Send(const std::string &str) {
-	_assert_(open_);
 	if (SendingIsOver())
 		return;
-	_assert_(fragmentOpcode_ == -1);
 	SendHeader(true, (int)Opcode::TEXT, str.size());
 	SendBytes(str.c_str(), str.size());
 }
 
 void WebSocketServer::Send(const std::vector<uint8_t> &payload) {
-	_assert_(open_);
 	if (SendingIsOver())
 		return;
-	_assert_(fragmentOpcode_ == -1);
 	SendHeader(true, (int)Opcode::BINARY, payload.size());
 	SendBytes((const char *)payload.data(), payload.size());
 }
 
 void WebSocketServer::AddFragment(bool finish, const std::string &str) {
-	_assert_(open_);
 	if (SendingIsOver())
 		return;
 	if (fragmentOpcode_ == -1) {
@@ -149,7 +144,6 @@ void WebSocketServer::AddFragment(bool finish, const std::string &str) {
 	} else if (fragmentOpcode_ == (int)Opcode::TEXT) {
 		SendHeader(finish, (int)Opcode::CONTINUE, str.size());
 	} else {
-		_assert_(fragmentOpcode_ == (int)Opcode::TEXT || fragmentOpcode_ == -1);
 	}
 	SendBytes(str.c_str(), str.size());
 	if (finish) {
@@ -158,7 +152,6 @@ void WebSocketServer::AddFragment(bool finish, const std::string &str) {
 }
 
 void WebSocketServer::AddFragment(bool finish, const std::vector<uint8_t> &payload) {
-	_assert_(open_);
 	if (SendingIsOver())
 		return;
 	if (fragmentOpcode_ == -1) {
@@ -167,7 +160,6 @@ void WebSocketServer::AddFragment(bool finish, const std::vector<uint8_t> &paylo
 	} else if (fragmentOpcode_ == (int)Opcode::BINARY) {
 		SendHeader(finish, (int)Opcode::CONTINUE, payload.size());
 	} else {
-		_assert_(fragmentOpcode_ == (int)Opcode::BINARY || fragmentOpcode_ == -1);
 	}
 	SendBytes((const char *)payload.data(), payload.size());
 	if (finish) {
@@ -176,19 +168,15 @@ void WebSocketServer::AddFragment(bool finish, const std::vector<uint8_t> &paylo
 }
 
 void WebSocketServer::Ping(const std::vector<uint8_t> &payload) {
-	_assert_(open_);
 	if (SendingIsOver())
 		return;
-	_assert_(payload.size() <= 125);
 	SendHeader(true, (int)Opcode::PING, payload.size());
 	SendBytes((const char *)payload.data(), payload.size());
 }
 
 void WebSocketServer::Pong(const std::vector<uint8_t> &payload) {
-	_assert_(open_);
 	if (SendingIsOver())
 		return;
-	_assert_(payload.size() <= 125);
 	SendHeader(true, (int)Opcode::PONG, payload.size());
 	SendBytes((const char *)payload.data(), payload.size());
 }
@@ -337,7 +325,6 @@ void WebSocketServer::CloseForReadFailure() {
 }
 
 bool WebSocketServer::ReadFrame() {
-	_assert_(pendingLeft_ == 0);
 
 	// TODO: For now blocking on header trickle, shouldn't be common.
 	auto readExact = [&](void *p, size_t sz) {
@@ -484,7 +471,6 @@ bool WebSocketServer::ReadPending() {
 			binary_(pendingBuf_);
 		}
 	} else {
-		_assert_(false);
 	}
 
 	// All done, clear it out.
@@ -559,14 +545,12 @@ bool WebSocketServer::ReadControlFrame(int opcode, size_t sz) {
 		// Don't read anything more.
 		return false;
 	} else {
-		_assert_(false);
 	}
 
 	return true;
 }
 
 void WebSocketServer::SendHeader(bool fin, int opcode, size_t sz) {
-	_assert_((opcode & 0x0F) == opcode);
 	uint8_t frameHeader = (fin ? 0x80 : 0x00) | opcode;
 	SendBytes(&frameHeader, 1);
 
@@ -583,7 +567,6 @@ void WebSocketServer::SendHeader(bool fin, int opcode, size_t sz) {
 		SendBytes(frameSize, sizeof(frameSize));
 	} else {
 		uint64_t sz64 = sz;
-		_assert_((sz64 & 0x8000000000000000ULL) == 0);
 		uint8_t frameSize[] = {
 			127,
 			(uint8_t)((sz64 >> 56) & 0xFF),

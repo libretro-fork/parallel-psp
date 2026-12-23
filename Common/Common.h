@@ -61,23 +61,6 @@
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof(a[0]))
 #endif
 
-#if defined(_WIN32)
-
-// Memory leak checks
-	#define CHECK_HEAP_INTEGRITY()
-
-	// Debug definitions
-	#if defined(_DEBUG)
-		#include <crtdbg.h>
-		#undef CHECK_HEAP_INTEGRITY
-		#define CHECK_HEAP_INTEGRITY() {if (!_CrtCheckMemory()) _assert_msg_(false, "Memory corruption detected. See log.");}
-	#endif
-#else
-
-#define CHECK_HEAP_INTEGRITY()
-
-#endif
-
 // Windows compatibility
 #ifndef _WIN32
 #include <limits.h>

@@ -156,7 +156,6 @@ bool Recorder::BeginRecording() {
 	GPUDebugBuffer clut;
 	if (gpu->GetCurrentClut(clut)) {
 		sz = clut.GetStride() * clut.PixelSize();
-		_assert_msg_(sz == 1024, "CLUT should be 1024 bytes");
 		ptr = AppendToPushbuf(pushbuf, clut.GetData(), sz);
 		commands.push_back({ CommandType::CLUT, sz, ptr });
 	}

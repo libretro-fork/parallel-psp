@@ -450,7 +450,6 @@ void __KernelReturnFromInterrupt()
 			currentMIPS->downcount -= intrHandlers[pend.intr]->exitCycles();
 		}
 	} else {
-		_assert_msg_(false, "Bad pend.intr: %d", pend.intr);
 	}
 	inInterrupt = false;
 

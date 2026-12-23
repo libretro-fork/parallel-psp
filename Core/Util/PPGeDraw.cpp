@@ -181,7 +181,6 @@ static void Vertex(float x, float y, float u, float v, int tw, int th, u32 color
 }
 
 static void EndVertexDataAndDraw(int prim) {
-	_assert_msg_(vertexStart != 0, "Missing matching call to BeginVertexData()");
 	if (vertexCount != 0) {
 		NotifyMemInfo(MemBlockFlags::WRITE, vertexStart, dataWritePtr - vertexStart, "PPGe Vertex");
 		WriteCmdAddrWithBase(GE_CMD_VADDR, vertexStart);

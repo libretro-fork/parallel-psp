@@ -50,7 +50,6 @@
 
 TransformUnit::TransformUnit() {
 	decoded_ = (u8 *)AllocateAlignedMemory(TRANSFORM_BUF_SIZE, 16);
-	_assert_(decoded_);
 	binner_ = new BinManager();
 }
 
@@ -74,7 +73,6 @@ void SoftwareDrawEngine::Flush() {
 }
 
 void SoftwareDrawEngine::DispatchSubmitPrim(const void *verts, const void *inds, GEPrimitiveType prim, int vertexCount, u32 vertTypeID, bool clockwise, int *bytesRead, ClipInfoFlags clipInfoFlags) {
-	_assert_msg_(clockwise, "Mixed cull mode not supported.");
 	transformUnit.SubmitPrimitive(verts, inds, prim, vertexCount, vertTypeID, bytesRead, this);
 }
 
@@ -868,7 +866,6 @@ void TransformUnit::SubmitPrimitive(const void* vertices, const void* indices, G
 		ClipVertexData buf[6];
 		// Could start at data_index_ and copy to buf, but there's little reason.
 		int buf_index = 0;
-		_assert_(data_index_ == 0);
 
 		for (int vtx = 0; vtx < vertex_count; ++vtx) {
 			buf[buf_index++] = vreader.Read(vtx);
@@ -1148,7 +1145,6 @@ void TransformUnit::SubmitImmVertex(const ClipVertexData &vert, SoftwareDrawEngi
 		break;
 
 	default:
-		_assert_msg_(false, "Invalid prim type: %d", (int)prev_prim_);
 		break;
 	}
 

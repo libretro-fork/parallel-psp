@@ -209,7 +209,6 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 		return;
 	}
 
-	_assert_(!entry->textureName);
 
 	// GLES2 doesn't have support for a "Max lod" which is critical as PSP games often
 	// don't specify mips all the way down. As a result, we either need to manually generate
@@ -303,7 +302,6 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 				data = (u8 *)AllocateAlignedMemory(dataSize, 16);
 				allocType = GLRAllocType::ALIGNED;
 			}
-			_assert_msg_(data != nullptr, "Failed to allocate aligned memory for texture level %d: %d bytes (%dx%d)", i, (int)dataSize, mipWidth, mipHeight);
 
 			if (!data) {
 				ERROR_LOG(Log::G3D, "Ran out of RAM trying to allocate a temporary texture upload buffer (%dx%d)", mipWidth, mipHeight);
@@ -331,7 +329,6 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 			data = (u8 *)AllocateAlignedMemory(dataSize, 16);
 			allocType = GLRAllocType::ALIGNED;
 		}
-		_assert_msg_(data != nullptr, "Failed to allocate aligned memory for 3d texture: %d bytes", (int)dataSize);
 		if (!data) {
 			ERROR_LOG(Log::G3D, "Ran out of RAM trying to allocate a temporary 3D texture upload buffer (%dx%dx%d)", plan.w, plan.h, plan.depth);
 			return;

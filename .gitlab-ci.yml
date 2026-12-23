@@ -6,7 +6,7 @@
 
 # Core definitions
 variables:
-  GIT_SUBMODULE_STRATEGY: recursive
+  GIT_SUBMODULE_STRATEGY: none
 
 .core-defs:
   variables:

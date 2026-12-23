@@ -627,12 +627,11 @@ if(UNITTEST)
 		unittest/TestThreadManager.cpp
 		unittest/TestNetWait.cpp
 		unittest/JitHarness.cpp
-		Core/MIPS/MIPSAsm.cpp
 		Core/MIPS/ARM/ArmRegCache.cpp
 		Core/MIPS/ARM/ArmRegCacheFPU.cpp
 	)
 
-	target_link_libraries(PPSSPPUnitTest ${COCOA_LIBRARY} ${QUARTZ_CORE_LIBRARY} ${IOKIT_LIBRARY} ${CMAKE_THREAD_LIBS_INIT} Common Core armips)
+	target_link_libraries(PPSSPPUnitTest ${COCOA_LIBRARY} ${QUARTZ_CORE_LIBRARY} ${IOKIT_LIBRARY} ${CMAKE_THREAD_LIBS_INIT} Common Core)
 	if(SDL_LIB_TARGET)
 		target_link_libraries(PPSSPPUnitTest ${SDL_LIB_TARGET})
 	endif()

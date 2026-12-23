@@ -86,8 +86,6 @@ body:
       options:
         - label: "Test in the [latest git build](https://www.ppsspp.org/devbuilds) in case it's already fixed."
           required: true
-        - label: "Make sure to run `git submodule update --init --recursive` before building."
-          required: true
         - label: "[Search for other reports](https://github.com/hrydgard/ppsspp/search?q=my+issue&type=issues) of the same issue."
           required: true
         - label: "Try deleting the build directory and running the build again."

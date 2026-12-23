@@ -47,8 +47,6 @@ jobs:
     timeout-minutes: 90
     steps:
     - uses: actions/checkout@v7
-      with:
-        submodules: recursive
 
     # Needs a real MSYS2 (make, bash, cygpath) - the one preinstalled on the runner image isn't on
     # PATH and has no make. path-type: inherit keeps the Windows PATH, which the Makefile needs for
@@ -80,8 +78,6 @@ jobs:
     timeout-minutes: 90
     steps:
     - uses: actions/checkout@v7
-      with:
-        submodules: recursive
 
     - name: Setup MSYS2
       uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
@@ -125,8 +121,6 @@ jobs:
     timeout-minutes: 60
     steps:
     - uses: actions/checkout@v7
-      with:
-        submodules: recursive
 
     - name: Install dependencies
       run: |
@@ -154,8 +148,6 @@ jobs:
     timeout-minutes: 60
     steps:
     - uses: actions/checkout@v7
-      with:
-        submodules: recursive
 
     - name: Install dependencies
       run: |
@@ -183,8 +175,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@v7
-      with:
-        submodules: recursive
     - name: Linux dependencies
       if: runner.os == 'Linux'
       run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev python3

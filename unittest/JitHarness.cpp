@@ -15,6 +15,7 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#include <cstring>
 #include <algorithm>
 
 #include "ppsspp_config.h"
@@ -28,7 +29,6 @@
 #include "Core/MIPS/JitCommon/JitBlockCache.h"
 #include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/MIPSDebugInterface.h"
-#include "Core/MIPS/MIPSAsm.h"
 #include "Core/MIPS/MIPSTables.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
 #include "Core/MemMap.h"
@@ -108,23 +108,6 @@ static void DestroyJitHarness() {
 	g_symbolMap = nullptr;
 }
 
-bool TestMipsAssembler() {
-	SetupJitHarness();
-	const u32 address = PSP_GetUserMemoryBase();
-	const u32 target = address + 16;
-	g_symbolMap->AddLabel("MixedCaseAssemblerLabel", target);
-	std::string error;
-	const bool assembled = MipsAssembleOpcode("j mixedcaseassemblerlabel", currentDebugMIPS, address, &error);
-	const u32 opcode = Memory::ReadUnchecked_U32(address);
-	const bool invalidAccepted = MipsAssembleOpcode("invalid_opcode_for_test", currentDebugMIPS, address + 4, &error);
-	DestroyJitHarness();
-	EXPECT_TRUE(assembled);
-	EXPECT_EQ_HEX(opcode, 0x08000000u | ((target >> 2) & 0x03FFFFFFu));
-	EXPECT_FALSE(invalidAccepted);
-	EXPECT_FALSE(error.empty());
-	return true;
-}
-
 bool TestJit() {
 	SetupJitHarness();
 
@@ -132,40 +115,24 @@ bool TestJit() {
 	currentMIPS->pc = PSP_GetUserMemoryBase();
 	u32 *p = (u32 *)Memory::GetPointerOrException(currentMIPS->pc);
 
-	// TODO: Smarter way of seeding in the code sequence.
-	static const char *lines[] = {
-		//"vcrsp.t C000, C100, C200",
-		//"vdot.q C000, C100, C200",
-		//"vmmul.q M000, M100, M200",
-		"lui r1, 0x8910",
-		"vmmul.q M000, M100, M200",
-		"sv.q C000, 0(r1)",
-		"sv.q C000, 16(r1)",
-		"sv.q C000, 32(r1)",
-		"sv.q C000, 48(r1)",
-		/*
-		"abs.s f1, f1",
-		"cvt.w.s f1, f1",
-		"cvt.w.s f3, f1",
-		"cvt.w.s f0, f2",
-		"cvt.w.s f5, f1",
-		"cvt.w.s f6, f5",
-		*/
+	// The sequence under test, assembled ahead, with what the disassembler has to make of it.
+	static const struct {
+		u32 op;
+		const char *text;
+	} lines[] = {
+		{ 0x3C018910, "lui at, 0x8910" },
+		{ 0xF008A480, "vmmul.q M000, M100, M200" },
+		{ 0xF8200000, "sv.q C000, 0x0(at)" },
+		{ 0xF8200010, "sv.q C000, 0x10(at)" },
+		{ 0xF8200020, "sv.q C000, 0x20(at)" },
+		{ 0xF8200030, "sv.q C000, 0x30(at)" },
 	};
 
 	bool compileSuccess = true;
 	u32 addr = currentMIPS->pc;
-	DebugInterface *dbg = currentDebugMIPS;
 	for (int i = 0; i < 100; ++i) {
-		std::string error;
-		for (size_t j = 0; j < ARRAY_SIZE(lines); ++j) {
-			p++;
-			if (!MipsAssembleOpcode(lines[j], currentDebugMIPS, addr, &error)) {
-				printf("ERROR: %s\n", error.c_str());
-				compileSuccess = false;
-			}
-			addr += 4;
-		}
+		for (size_t j = 0; j < ARRAY_SIZE(lines); ++j)
+			*p++ = lines[j].op;
 	}
 
 	*p++ = MIPS_MAKE_SYSCALL("UnitTestFakeSyscalls", "UnitTestTerminator");
@@ -179,6 +146,10 @@ bool TestJit() {
 		MIPSDisAsm(Memory::Read_Instruction(addr), addr, line, sizeof(line), true);
 		addr += 4;
 		printf("%s\n", line);
+		if (strcmp(line, lines[j].text) != 0) {
+			printf("ERROR: expected %s\n", lines[j].text);
+			compileSuccess = false;
+		}
 	}
 
 	printf("\n");
@@ -215,5 +186,5 @@ bool TestJit() {
 
 	DestroyJitHarness();
 
-	return jit_speed >= interp_speed;
+	return compileSuccess && jit_speed >= interp_speed;
 }

@@ -18,6 +18,7 @@
 #include <string>
 #include "Common/GPU/thin3d.h"
 #include "Common/TimeUtil.h"
+#include "Common/Log.h"
 
 namespace Draw {
 
@@ -36,7 +37,7 @@ public:
 	~ReadbackStats() {
 		for (const auto &entry : rows_) {
 			const Row &row = entry.second;
-			printf("ReadbackStats backend=%s tag=%s calls=%llu blocking_requests=%llu requested_bytes=%llu download_attempt_bytes=%llu coalesced=%llu elapsed_ms=%.3f\n",
+			INFO_LOG(Log::G3D, "ReadbackStats backend=%s tag=%s calls=%llu blocking_requests=%llu requested_bytes=%llu download_attempt_bytes=%llu coalesced=%llu elapsed_ms=%.3f",
 				backend_, entry.first.c_str(), (unsigned long long)row.calls, (unsigned long long)row.blocking,
 				(unsigned long long)row.requestedBytes, (unsigned long long)row.downloadBytes,
 				(unsigned long long)row.coalesced, row.elapsed * 1000.0);

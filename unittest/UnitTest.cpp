@@ -193,6 +193,21 @@ bool TestMathUtil() {
 	return true;
 }
 
+// A failed assertion is reported and the code after it runs: a core does not take its
+// frontend down, and puts no dialog in front of it.
+bool TestAssertCarriesOn() {
+	ResetHitAnyAsserts();
+	int after = 0;
+	_assert_(after != 0);
+	after = 1;
+	_assert_msg_(after == 0, "a message with %d", after);
+	after = 2;
+	EXPECT_TRUE(HitAnyAsserts());
+	EXPECT_EQ_INT(after, 2);
+	ResetHitAnyAsserts();
+	return true;
+}
+
 bool TestParsers() {
 	const char *macstr = "01:02:03:ff:fe:fd";
 	uint8_t mac[6];
@@ -3018,6 +3033,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(VFPUSinCos),
 	TEST_ITEM(VFPUDot),
 	TEST_ITEM(MathUtil),
+	TEST_ITEM(AssertCarriesOn),
 	TEST_ITEM(Parsers),
 	TEST_ITEM(TruncateCpy),
 	TEST_ITEM(MemBlockInfoSaveState),

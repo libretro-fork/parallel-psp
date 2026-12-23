@@ -208,9 +208,6 @@ void LogManager::SetFileLogPath(const Path &filename) {
 			File::CreateFullPath(logFilename_.NavigateUp());
 			FILE *fp = File::OpenCFile(logFilename_, "at");
 			logFileOpenFailed_ = fp == nullptr;
-			if (logFileOpenFailed_) {
-				printf("Failed to open log file %s\n", logFilename_.c_str());
-			}
 			retro_atomic_store_release_ptr(&fp_, fp);
 		}
 	}

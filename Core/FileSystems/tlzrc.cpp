@@ -306,7 +306,7 @@ int lzrc_decompress(void *out, int out_len, void *in, int in_len)
 
 			/* copy match bytes */
 			if(match_dist>rc.out_ptr || match_dist<0){
-				printf("match_dist out of range! %08x\n", match_dist);
+				ERROR_LOG(Log::Loader, "tlzrc: match_dist out of range! %08x", match_dist);
 				return -1;
 			}
 			match_src = rc.output+rc.out_ptr-match_dist;

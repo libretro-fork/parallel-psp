@@ -104,7 +104,7 @@ download operations retry the original full-target path. The download still
 blocks; this reduces transfer size, not the number of waits.
 
 Set `PPSSPP_READBACK_STATS=1` before launching a frontend for per-context,
-per-tag stdout summaries on shutdown for Vulkan, GL, D3D11 and D3D9. Normal operation
+per-tag summaries in the log on shutdown for Vulkan, GL, D3D11 and D3D9. Normal operation
 does not sample a timer or allocate statistics rows. `requested_bytes` counts
 logical destination bytes; it does not imply a completed GPU transfer.
 `blocking_requests` counts explicit BLOCK requests, excluding implicit bootstrap

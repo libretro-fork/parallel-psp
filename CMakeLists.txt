@@ -548,34 +548,14 @@ add_subdirectory(GPU)
 add_subdirectory(Core)
 
 set(NativeAssets
-	assets/upload
 	assets/lang
 	assets/shaders
-	assets/themes
-	assets/Roboto_Condensed-Regular.ttf
-	assets/Roboto_Condensed-Light.ttf
-	assets/Roboto_Condensed-Bold.ttf
-	assets/Roboto_Condensed-Italic.ttf
-	assets/Inconsolata-Regular.ttf
 	assets/compat.ini
 	assets/adhoc-servers.json
 	assets/infra-dns.json
-	assets/gamecontrollerdb.txt
 	assets/langregion.ini
 	assets/ppge_atlas.zim
 	assets/ppge_atlas.meta
-	assets/sfx_back.wav
-	assets/sfx_confirm.wav
-	assets/sfx_select.wav
-	assets/sfx_toggle_off.wav
-	assets/sfx_toggle_on.wav
-	assets/sfx_achievement_unlocked.wav
-	assets/sfx_leaderbord_submitted.wav
-)
-
-file(GLOB UIImages CONFIGURE_DEPENDS
-    assets/ui_images/*.png
-    assets/ui_images/*.svg
 )
 
 
@@ -673,6 +653,5 @@ endif()
 # installs
 if(NOT ANDROID)
 	file(INSTALL ${NativeAssets} DESTINATION assets)
-	file(INSTALL ${UIImages} DESTINATION assets/ui_images)
 	file(INSTALL assets/flash0 DESTINATION assets)
 endif()

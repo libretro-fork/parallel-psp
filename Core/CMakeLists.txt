@@ -511,8 +511,6 @@ add_library(Core STATIC
 	Util/AtracTrack.h
 	Util/AudioFormat.cpp
 	Util/AudioFormat.h
-	Util/GameDB.cpp
-	Util/GameDB.h
 	Util/PathUtil.cpp
 	Util/PathUtil.h
 	Util/BlockAllocator.cpp

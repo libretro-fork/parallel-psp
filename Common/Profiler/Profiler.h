@@ -6,7 +6,6 @@
 
 #ifdef USE_PROFILER
 
-class DrawBuffer;
 
 void internal_profiler_init();
 void internal_profiler_end_frame();

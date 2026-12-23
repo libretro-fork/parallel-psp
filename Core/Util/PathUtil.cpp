@@ -139,8 +139,6 @@ Path GetSysDirectory(PSPDirectories directoryType) {
 		return pspDirectory / "AUDIO";
 	case DIRECTORY_CUSTOM_SHADERS:
 		return PreferUpperCaseDir(pspDirectory, "SHADERS", "shaders");
-	case DIRECTORY_CUSTOM_THEMES:
-		return PreferUpperCaseDir(pspDirectory, "THEMES", "themes");
 	case DIRECTORY_NAND:
 		return pspDirectory / "NAND";
 

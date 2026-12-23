@@ -7,7 +7,6 @@
 
 #include "ppsspp_config.h"
 
-#include "Common/Render/DrawBuffer.h"
 
 #include "Common/TimeUtil.h"
 #include "Common/Profiler/Profiler.h"

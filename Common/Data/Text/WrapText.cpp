@@ -1,5 +1,4 @@
 #include <cstring>
-#include "Common/Render/DrawBuffer.h"
 #include "Common/Data/Encoding/Utf8.h"
 #include "Common/Data/Text/WrapText.h"
 

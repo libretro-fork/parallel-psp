@@ -45,7 +45,6 @@
 #include "Core/MIPS/MIPS.h"
 #include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/System.h"
-#include "Core/Util/GameDB.h"
 #include "Core/Util/PathUtil.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/GPUState.h"
@@ -1119,7 +1118,6 @@ static u32 LoadReplay(const std::string &filename) {
 	// The ID picks the texture pack directory, among other things.
 	if (IsSafePathComponent(gameID)) {
 		g_paramSFO.SetValue("DISC_ID", gameID, (int)sizeof(header.gameID));
-		std::vector<GameDBInfo> info;
 		std::string gameTitle = "(unknown title)";
 		System_SetWindowTitle(g_paramSFO.GetValueString("DISC_ID") + " : " + gameTitle + " (GE frame dump)");
 	} else {

@@ -255,10 +255,6 @@ add_library(Common STATIC
 	Profiler/Profiler.h
 	Render/TextureAtlas.cpp
 	Render/TextureAtlas.h
-	Render/DrawBuffer.cpp
-	Render/DrawBuffer.h
-	Render/Text/draw_text.cpp
-	Render/Text/draw_text.h
 	System/Display.cpp
 	System/Display.h
 	System/Application.h

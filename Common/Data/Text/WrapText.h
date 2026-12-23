@@ -3,6 +3,11 @@
 #include <string>
 #include <string_view>
 
+enum {
+	FLAG_WRAP_TEXT = 8192,
+	FLAG_ELLIPSIZE_TEXT = 16384,
+};
+
 class WordWrapper {
 public:
 	WordWrapper(std::string_view str, float maxW, int flags)

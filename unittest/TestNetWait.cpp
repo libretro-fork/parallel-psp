@@ -62,6 +62,33 @@ bool TestNetWait() {
 		closesocket(a);
 	}
 
+	// A connect is answered: a listening port connects, and a port nothing listens on is
+	// refused, which is not a connection though it makes the socket writable.
+	{
+		sockaddr_in addr;
+		socklen_t len = sizeof(addr);
+		uintptr_t l = (uintptr_t)socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+		memset(&addr, 0, sizeof(addr));
+		addr.sin_family = AF_INET;
+		addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		EXPECT_EQ_INT(bind(l, (sockaddr *)&addr, sizeof(addr)), 0);
+		EXPECT_EQ_INT(listen(l, 1), 0);
+		getsockname(l, (sockaddr *)&addr, &len);
+		const int port = ntohs(addr.sin_port);
+		{
+			http::Client client(nullptr);
+			EXPECT_TRUE(client.Resolve("127.0.0.1", port));
+			EXPECT_TRUE(client.Connect(1, 5.0, nullptr));
+			client.Disconnect();
+		}
+		closesocket(l);
+		{
+			http::Client client(nullptr);
+			EXPECT_TRUE(client.Resolve("127.0.0.1", port));
+			EXPECT_FALSE(client.Connect(1, 5.0, nullptr));
+		}
+	}
+
 	// A cancel ends a connect that would otherwise wait out its timeout (nothing answers here).
 	{
 		http::Client client(nullptr);

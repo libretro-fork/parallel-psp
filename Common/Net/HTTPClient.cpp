@@ -172,17 +172,25 @@ bool Connection::Connect(int maxTries, double timeout, const net::CancelToken *c
 		std::unique_ptr<bool[]> ready(new bool[sockets.size()]());
 		const net::WaitResult wait = net::WaitSockets(sockets.data(), ready.get(), (int)sockets.size(), true, timeout, cancel);
 		if (wait == net::WaitResult::READY) {
-			// Something connected.  Pick the first one that did (if multiple.)
+			// Pick the first that connected.  A refused connect also makes its socket
+			// writable, so writable alone is not connected: SO_ERROR says which it was.
 			for (size_t i = 0; i < sockets.size(); i++) {
-				if ((intptr_t)sock_ == -1 && ready[i]) {
+				int soError = 0;
+				socklen_t soLen = (socklen_t)sizeof(soError);
+				bool connected = ready[i]
+					&& getsockopt((int)sockets[i], SOL_SOCKET, SO_ERROR, (char *)&soError, &soLen) == 0
+					&& soError == 0;
+				if ((intptr_t)sock_ == -1 && connected) {
 					sock_ = sockets[i];
 				} else {
 					closesocket(sockets[i]);
 				}
 			}
 
-			// Great, now we're good to go.
-			return true;
+			if ((intptr_t)sock_ != -1)
+				return true;
+			// Every one that answered refused.
+			sockets.clear();
 		}
 
 		// Fail. Close all the sockets.

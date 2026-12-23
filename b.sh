@@ -60,9 +60,6 @@ do
 		--reldebug)
 			CMAKE_ARGS="-DCMAKE_BUILD_TYPE=RelWithDebInfo ${CMAKE_ARGS}"
 			;;
-		--atlas-tool) echo "Atlas tool enabled"
-			CMAKE_ARGS="-DATLAS_TOOL=ON ${CMAKE_ARGS}"
-			;;
 		--libretro) echo "Build Libretro core"
 			;;
 		--libretro_android) echo "Build Libretro Android core"

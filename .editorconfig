@@ -22,9 +22,6 @@ indent_size = 4
 [Core/Dialog/PSPOskDialog.cpp]
 charset = utf-8-bom
 
-[ext/native/tools/kanjifilter.h]
-# This file may need to force a BOM so compilers treat as utf-8.
-charset = utf-8-bom
 
 [libretro/**.{cpp,h}]
 indent_style = space

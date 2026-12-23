@@ -4,7 +4,6 @@ COMMONDIR		= $(CORE_DIR)/Common
 GPUCOMMONDIR		= $(CORE_DIR)/GPU/Common
 GPUDIR			= $(CORE_DIR)/GPU
 EXTDIR			= $(CORE_DIR)/ext
-NATIVEDIR		= $(EXTDIR)/native
 LIBRETROCOMMONDIR       = $(LIBRETRODIR)/libretro-common
 
 SOURCES_CXX   :=
@@ -20,7 +19,6 @@ INCFLAGS += \
 	-I$(EXTDIR)/snappy \
 	-I$(EXTDIR)/cityhash \
 	-I$(EXTDIR) \
-	-I$(NATIVEDIR) \
 	-I$(EXTDIR)/libkirk \
 	-I$(EXTDIR)/xbrz \
 	-I$(EXTDIR)/glext
@@ -72,7 +70,6 @@ SOURCES_CXX += \
 	$(COMMONDIR)/Data/Format/DDSLoad.cpp \
 	$(COMMONDIR)/Data/Format/PNGLoad.cpp \
 	$(COMMONDIR)/Data/Format/ZIMLoad.cpp \
-	$(COMMONDIR)/Data/Format/ZIMSave.cpp \
 	$(COMMONDIR)/Data/Hash/Hash.cpp \
 	$(COMMONDIR)/Data/Text/I18n.cpp \
 	$(COMMONDIR)/Data/Text/Demangle.cpp \

@@ -47,7 +47,6 @@ COREDIR			= $(CORE_DIR)/Core
 COMMONDIR		= $(CORE_DIR)/Common
 GPUCOMMONDIR	= $(CORE_DIR)/GPU/Common
 GPUDIR			= $(CORE_DIR)/GPU
-NATIVEDIR		= $(CORE_DIR)/native
 EXTDIR			= $(CORE_DIR)/ext
 
 TARGET_NAME := parallel_psp

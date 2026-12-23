@@ -109,8 +109,6 @@ add_library(Common STATIC
 	Data/Format/PNGLoad.h
 	Data/Format/ZIMLoad.cpp
 	Data/Format/ZIMLoad.h
-	Data/Format/ZIMSave.cpp
-	Data/Format/ZIMSave.h
 	Data/Hash/Hash.cpp
 	Data/Hash/Hash.h
 	Data/Text/Demangle.cpp
@@ -255,8 +253,6 @@ add_library(Common STATIC
 	Net/URL.h
 	Profiler/Profiler.cpp
 	Profiler/Profiler.h
-	Render/AtlasGen.cpp
-	Render/AtlasGen.h
 	Render/TextureAtlas.cpp
 	Render/TextureAtlas.h
 	Render/DrawBuffer.cpp

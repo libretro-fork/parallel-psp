@@ -145,7 +145,6 @@ option(USE_VULKAN_DISPLAY_KHR "Enable or disable full screen display of Vulkan" 
 # :: Frontends
 option(MOBILE_DEVICE "Set to ON when targeting a mobile device" ${MOBILE_DEVICE})
 # Set by b.sh for the loongarch64/riscv64 cross builds, whose sysroots have no SDL3.
-option(ATLAS_TOOL "Set to OFF to not generate the ATLAS_TOOL target" ${ATLAS_TOOL})
 option(UNITTEST "Set to ON to generate the unittest target" ${UNITTEST})
 option(VIDEO_SURFACE_GPU_TEST "Enable the real Vulkan video surface regression test" OFF)
 option(SIMULATOR "Set to ON when targeting an x86 simulator of an ARM platform" ${SIMULATOR})
@@ -548,14 +547,7 @@ add_subdirectory(Common)
 add_subdirectory(GPU)
 add_subdirectory(Core)
 
-set(BigFontAssets
-	assets/font_atlas.zim
-	assets/font_atlas.meta
-)
-
 set(NativeAssets
-	assets/asciifont_atlas.zim
-	assets/asciifont_atlas.meta
 	assets/upload
 	assets/lang
 	assets/shaders
@@ -676,22 +668,10 @@ if(UNITTEST)
 	add_test(gl_readback PPSSPPUnitTest GLReadback)
 endif()
 
-if(ATLAS_TOOL)
-	find_package(Freetype REQUIRED)
-
-	set(AtlasToolSource
-		ext/native/tools/atlastool.cpp
-	)
-	add_executable(AtlasTool ${AtlasToolSource})
-	target_link_libraries(AtlasTool ${CMAKE_THREAD_LIBS_INIT} Freetype::Freetype)
-	setup_target_project(AtlasTool atlastool)
-endif()
-
 	add_subdirectory(libretro)
 
 # installs
 if(NOT ANDROID)
-	file(INSTALL ${BigFontAssets} DESTINATION assets)
 	file(INSTALL ${NativeAssets} DESTINATION assets)
 	file(INSTALL ${UIImages} DESTINATION assets/ui_images)
 	file(INSTALL assets/flash0 DESTINATION assets)

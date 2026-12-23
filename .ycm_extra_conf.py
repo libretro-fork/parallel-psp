@@ -40,7 +40,6 @@ flags = [
 '-Wno-missing-field-initializers',
 '-fexceptions',
 '-DNDEBUG',
-'-Iext/native',
 '-Iext',
 '-Iext/glext',
 '-ICommon',

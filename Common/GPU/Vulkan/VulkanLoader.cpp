@@ -22,7 +22,6 @@
 #include <cstring>
 
 #include "Core/Config.h"
-#include "Common/Data/Format/JSONReader.h"
 #include "Common/GPU/Vulkan/VulkanLoader.h"
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
@@ -36,8 +35,6 @@
 
 #if PPSSPP_PLATFORM(ANDROID) && PPSSPP_ARCH(ARM64)
 #include "File/AndroidStorage.h"
-
-#include <adrenotools/driver.h>
 #endif
 
 namespace PPSSPP_VK {
@@ -367,35 +364,6 @@ static VulkanLibraryHandle VulkanLoadLibrary(std::string *errorString) {
 	return LoadLibrary(L"vulkan-1.dll");
 #else
 	void *lib = nullptr;
-
-#if PPSSPP_PLATFORM(ANDROID) && PPSSPP_ARCH(ARM64)
-	if (!g_Config.sCustomDriver.empty() && g_Config.sCustomDriver != "Default") {
-		const Path driverPath = g_Config.internalDataDirectory / "drivers" / g_Config.sCustomDriver;
-
-		json::JsonReader meta = json::JsonReader((driverPath / "meta.json").c_str());
-		if (meta.ok()) {
-			std::string driverLibName = meta.root().get("libraryName")->value.toString();
-
-			Path tempDir = g_Config.internalDataDirectory / "temp";
-			Path fileRedirectDir = g_Config.internalDataDirectory / "vk_file_redirect";
-
-			File::CreateDir(tempDir);
-			File::CreateDir(fileRedirectDir);
-
-			lib = adrenotools_open_libvulkan(
-				RTLD_NOW | RTLD_LOCAL, ADRENOTOOLS_DRIVER_FILE_REDIRECT | ADRENOTOOLS_DRIVER_CUSTOM,
-				(std::string(tempDir.c_str()) + "/").c_str(), g_nativeLibDir.c_str(),
-				(std::string(driverPath.c_str()) + "/").c_str(), driverLibName.c_str(),
-				(std::string(fileRedirectDir.c_str()) + "/").c_str(), nullptr);
-			if (!lib) {
-				ERROR_LOG(Log::G3D, "Failed to load custom driver with AdrenoTools ('%s')", g_Config.sCustomDriver.c_str());
-				*errorString = "Failed to load custom driver";
-			} else {
-				INFO_LOG(Log::G3D, "Vulkan library loaded with AdrenoTools ('%s')", g_Config.sCustomDriver.c_str());
-			}
-		}
-	}
-#endif
 
 	if (!lib) {
 		for (int i = 0; i < ARRAY_SIZE(so_names); i++) {

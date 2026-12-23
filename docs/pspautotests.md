@@ -1,6 +1,6 @@
 # pspautotests
 
-This test suite is located in the `pspautotests` submodule/subdirectory at the root of the repo. Its `tests/` subdirectory contains tests arranged by category (audio/, cpu/, gpu/, threads/, etc.).
+This test suite is located in the `pspautotests` directory at the root of the repo, which `libretro/test/fetch.sh` fetches at the commit the checks were recorded against. Its `tests/` subdirectory contains tests arranged by category (audio/, cpu/, gpu/, threads/, etc.).
 
 The runner script `test.py` at the repo root contains two lists: `tests_good` (known-passing regression tests) and `tests_next` (tests that don't yet pass — move things here → `tests_good` by fixing PPSSPP).
 
@@ -8,8 +8,8 @@ Tests are compiled as PRX binaries (a variation on ELF) which PPSSPP can load. T
 
 ## Prerequisites
 
-- **Initialize the submodule** (if not done): `git submodule update --init`
-- The PRX binaries and `.expected` files are already committed inside the submodule — **no need to compile tests yourself** just to run them.
+- **Fetch the tests** (if not done): `sh libretro/test/fetch.sh`
+- The PRX binaries and `.expected` files are already committed in that repository — **no need to compile tests yourself** just to run them.
 - To build PPSSPPHeadless itself, see the next section.
 
 ## Building PPSSPPHeadless
@@ -171,6 +171,6 @@ returns. Don't go hunting for a wrong value; there isn't one.
 ## Troubleshooting
 
 - **"Python was not found" on Windows** — the Microsoft Store alias is interfering. Use `py` (the Python launcher) or the full path, e.g. `"C:/Users/.../AppData/Local/Programs/Python/Python314/python.exe" test.py -g`. Or disable the alias in Settings > Apps > Advanced app settings > App execution aliases.
-- **No PRX files found** — run `git submodule update --init` from the repo root to fetch the `pspautotests` submodule.
+- **No PRX files found** — run `sh libretro/test/fetch.sh` from the repo root to fetch `pspautotests`.
 - **PPSSPPHeadless exits immediately / "CPU not started"** — the test PRX may be missing or the `--root` path is wrong. Ensure `--root` points to the parent of `tests/`.
 - **MSBuild error MSB1008** — the `MSBuild.rsp` response file may be interfering. Always pass `-noAutoResponse` on Windows builds.

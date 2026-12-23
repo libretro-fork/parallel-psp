@@ -13,6 +13,9 @@ Normal core builds use the checked-in `Common/GPU/Vulkan/BuiltinShaders.inl`.
 No GLSL compiler is built into or loaded by the core. CMake and the libretro
 Makefile do not need the former glslang submodule.
 
+The libretro Makefile build needs no submodules at all. The checks fetch their
+test programs and frame dumps themselves (`libretro/test/fetch.sh`).
+
 Regenerate the bank after changing its generators, uniforms, ShaderWriter or
 shipped texture scalers with `python3 Tools/BuildVulkanShaderBank.py`.
 Regeneration needs a host C++ compiler, `glslc` and `spirv-val`; `--check` checks

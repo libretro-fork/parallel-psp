@@ -15,9 +15,7 @@ INCFLAGS += \
 	-I$(CORE_DIR) \
 	-I$(COMMONDIR) \
 	-I$(CORE_DIR)/libretro \
-	-I$(EXTDIR)/libadrenotools/lib/linkernsbypass \
-	-I$(EXTDIR)/libadrenotools/include \
-	-I$(EXTDIR)/OpenXR-SDK/include \
+	-I$(EXTDIR)/openxr/include \
 	-I$(EXTDIR)/native \
 	-I$(EXTDIR)/snappy \
 	-I$(EXTDIR)/cityhash \
@@ -255,13 +253,6 @@ COREFLAGS += -DVK_USE_PLATFORM_XLIB_KHR
 SOURCES_CXX += $(COMMONDIR)/MemArenaPosix.cpp
 endif
 
-
-ifeq ($(TARGET_ARCH),arm64)
-SOURCES_CXX += \
-	  $(EXTDIR)/libadrenotools/src/driver.cpp \
-	  $(EXTDIR)/libadrenotools/lib/linkernsbypass/android_linker_ns.cpp \
-	  $(EXTDIR)/libadrenotools/lib/linkernsbypass/elf_soname_patcher.cpp
-endif
 
 SOURCES_C += \
 	       $(EXTDIR)/aemu_postoffice_client/postoffice.c \

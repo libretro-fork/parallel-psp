@@ -6,6 +6,7 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
+sh "$here/fetch.sh"
 core=${1:-$root/libretro/ppsspp_libretro.dll}
 frames=${2:-240}
 CC=${CC:-x86_64-w64-mingw32-gcc}

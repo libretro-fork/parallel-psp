@@ -4,6 +4,7 @@
 # Fails on any undefined behaviour UBSan finds in GPU/Software, or a test that doesn't run its frames.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
+sh "$here/fetch.sh" || exit 1
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/system" "$work/save"

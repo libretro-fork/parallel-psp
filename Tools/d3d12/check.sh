@@ -4,11 +4,12 @@
 # Direct3D 12 frontend - the software renderer's frames, the hardware
 # renderer's with a context loss, its pipeline states made at load the second
 # time, both versions of the hand-over, and a temporal upscaler's inputs.
-# Tools/d3d12/env.sh says where it runs and what that needs; unzip besides.
+# Tools/d3d12/env.sh says where it runs and what that needs; unzip and git besides.
 #   sh Tools/d3d12/check.sh [core.dll]
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
+sh "$root/libretro/test/fetch.sh"
 core=${1:-$root/libretro/ppsspp_libretro.dll}
 
 sh "$here/bank_test.sh"

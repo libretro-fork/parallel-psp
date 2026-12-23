@@ -341,11 +341,6 @@ if(SDL_LIB_TARGET AND TARGET SDL3::Headers)
 	target_link_libraries(Common SDL3::Headers)
 endif()
 
-if(ARM64)
-	if(ANDROID)
-		target_link_libraries(Common adrenotools)
-	endif()
-endif()
 
 target_compile_definitions(Common PRIVATE Z7_CRC_NUM_TABLES=1)
 

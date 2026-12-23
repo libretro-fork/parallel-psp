@@ -123,7 +123,6 @@ add_compile_definitions(ASSETS_DIR="${CMAKE_INSTALL_FULL_DATADIR}/ppsspp/assets/
 
 if(OPENXR AND NOT ARMV7_DEVICE)
 	add_compile_definitions(OPENXR)
-	add_subdirectory(ext/OpenXR-SDK)
 	message("OpenXR enabled")
 endif()
 
@@ -530,7 +529,7 @@ target_link_libraries(libretro-common Threads::Threads)
 
 add_subdirectory(ext)
 
-include_directories(ext/OpenXR-SDK/include)
+include_directories(ext/openxr/include)
 
 include_directories(ext)
 
@@ -564,7 +563,6 @@ set(BigFontAssets
 set(NativeAssets
 	assets/asciifont_atlas.zim
 	assets/asciifont_atlas.meta
-	assets/debugger
 	assets/upload
 	assets/lang
 	assets/shaders

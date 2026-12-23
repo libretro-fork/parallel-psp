@@ -55,8 +55,3 @@ if(NOT HTTPS_NOT_AVAILABLE)
 	add_subdirectory(naett-build)
 endif()
 
-if(ANDROID)
-    if (ARM64)
-        add_subdirectory(libadrenotools)
-    endif()
-endif()

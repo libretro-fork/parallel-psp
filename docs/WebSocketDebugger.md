@@ -295,9 +295,9 @@ each in turn.
 
 ## The bundled web-based JS debugger
 
-`assets/debugger/` is a git submodule
-(`https://github.com/unknownbrackets/ppsspp-debugger.git`, `bundled` branch -
-see `.gitmodules`) containing a prebuilt React app. PPSSPP serves it directly
+The libretro core does not carry it. In PPSSPP, `assets/debugger/` is
+`https://github.com/unknownbrackets/ppsspp-debugger.git` (`bundled` branch),
+a prebuilt React app. PPSSPP serves it directly
 at `/debugger/` (`Core/WebServer.cpp`'s `HandleFallback`/`ServeAssetFile`),
 so opening `http://<ip>:<port>/debugger/` in a browser gets you a full GUI
 debugger for free. The actual editable source lives in a different branch of

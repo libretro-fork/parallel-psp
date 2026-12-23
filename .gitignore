@@ -65,6 +65,10 @@ PPSSPPControls.dat
 # Frametest output (see frametests.py)
 out/
 
+# Fetched by libretro/test/fetch.sh
+/pspautotests/
+/frametests/
+
 # Gradle/Android Studio
 .gradle
 .idea

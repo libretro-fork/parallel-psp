@@ -289,10 +289,10 @@ so on a collision.
 
 ## Committing
 
-`pspautotests` is a git submodule, so a new test is two commits:
+`pspautotests` is a repository of its own, fetched by `libretro/test/fetch.sh` at a pinned commit, so a new test is two commits:
 
 1. Commit and push inside `pspautotests/` (the new test directory, including the built `.prx` and
    the generated `.expected`).
-2. Commit in the PPSSPP repo, including **both** the `test.py` change and the bumped submodule
-   pointer (`git add pspautotests`) - otherwise CI checks out the old submodule and the test
+2. Commit in the PPSSPP repo, including **both** the `test.py` change and the new commit
+   in `libretro/test/fetch.sh` - otherwise CI fetches the old commit and the test
    doesn't exist.

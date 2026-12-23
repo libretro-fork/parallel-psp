@@ -142,6 +142,8 @@ void GLRenderManager::ThreadStart(Draw::DrawContext *draw) {
 
 void GLRenderManager::ThreadEnd() {
 	INFO_LOG(Log::G3D, "GLRenderManager::ThreadEnd begin");
+	INFO_LOG(Log::G3D, "OpenGL: %d programs linked, %d of them for a draw inside a frame, %.3f ms",
+		queueRunner_.linkStats_.linked, queueRunner_.linkStats_.firstSight, queueRunner_.linkStats_.firstSightSeconds * 1000.0);
 
 	queueRunner_.DestroyDeviceObjects();
 

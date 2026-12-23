@@ -126,6 +126,9 @@ public:
 
 class GLRProgram {
 public:
+	// Asked for inside a frame: a draw met it for the first time.
+	bool firstSight = false;
+
 	GLRProgram() = default;
 	GLRProgram(const GLRProgram &) = delete;
 	GLRProgram &operator=(const GLRProgram &) = delete;
@@ -327,6 +330,7 @@ public:
 		step.stepType = GLRInitStepType::CREATE_PROGRAM;
 		_assert_(shaders.size() <= ARRAY_SIZE(step.create_program.shaders));
 		step.create_program.program = new GLRProgram();
+		step.create_program.program->firstSight = insideFrame_;
 		step.create_program.program->semantics_ = semantics;
 		step.create_program.program->queries_ = queries;
 		step.create_program.program->initialize_ = initializers;

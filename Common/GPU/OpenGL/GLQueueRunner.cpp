@@ -262,10 +262,16 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 				glBindFragDataLocationIndexedEXT(program->program, 0, 1, "fragColor1");
 			}
 #endif
+			double linkStart = time_now_d();
 			glLinkProgram(program->program);
 
 			GLint linkStatus = GL_FALSE;
 			glGetProgramiv(program->program, GL_LINK_STATUS, &linkStatus);
+			linkStats_.linked++;
+			if (program->firstSight) {
+				linkStats_.firstSight++;
+				linkStats_.firstSightSeconds += time_now_d() - linkStart;
+			}
 			if (linkStatus != GL_TRUE) {
 				std::string infoLog = GetInfoLog(program->program, glGetProgramiv, glGetProgramInfoLog);
 

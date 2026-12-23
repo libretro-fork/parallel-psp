@@ -250,6 +250,21 @@ for pass in first second; do
 	fi
 done
 rm -rf "$vks"
+# The same on OpenGL: the programs a first run linked for its draws are linked at load on the
+# next, none for a draw inside a frame.
+save=$(mktemp -d)
+for pass in first second; do
+	out=$(LRTEST_VERBOSE=1 LRGL_PLAIN=1 LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 "$here/lrgltest" \
+		"$root/libretro/parallel_psp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" 40 2>&1) \
+		|| { echo "$out" | tail -n 3; echo "FAIL: OpenGL program links, $pass run"; exit 1; }
+	line=$(echo "$out" | grep 'programs linked' | tail -n 1 | sed 's/^.*OpenGL: //')
+	echo "gl $pass run: $line"
+	[ -n "$line" ] || { echo "FAIL: no OpenGL program link counts"; exit 1; }
+	if [ "$pass" = second ]; then
+		case "$line" in *", 0 of them for a draw inside a frame"*) ;; *) echo "FAIL: OpenGL programs linked for a draw on a second run"; exit 1;; esac
+	fi
+done
+rm -rf "$save"
 # Pictures whose pixels are known (Tools/MakeTestDumps.py): flat shaded triangles in the colour
 # of their last vertex, a cell for each piece of render state, and textures, lights and fog as
 # the software renderer shows them.

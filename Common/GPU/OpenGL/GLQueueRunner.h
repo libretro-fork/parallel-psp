@@ -394,6 +394,13 @@ struct GLRStep {
 	};
 };
 
+// What linking programs costs the thread that draws.
+struct GLRProgramLinkStats {
+	int linked = 0;
+	int firstSight = 0;  // of them asked for inside a frame, by a draw
+	double firstSightSeconds = 0.0;
+};
+
 class GLQueueRunner {
 public:
 	GLQueueRunner() {}
@@ -422,6 +429,8 @@ public:
 	}
 
 	std::string GetGLString(int name) const;
+
+	GLRProgramLinkStats linkStats_;
 
 private:
 	void InitCreateFramebuffer(const GLRInitStep &step);

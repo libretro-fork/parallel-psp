@@ -350,4 +350,4 @@ if(WIN32)
 	target_link_libraries(Common winmm dsound dxguid d2d1 dwrite d3d11 Version dbghelp)
 endif()
 
-target_link_libraries(Common basis_universal gason udis86 libretro-common ${RT_LIB} ${ATOMIC_LIB})
+target_link_libraries(Common basis_universal udis86 libretro-common ${RT_LIB} ${ATOMIC_LIB})

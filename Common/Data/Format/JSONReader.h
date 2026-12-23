@@ -1,11 +1,58 @@
 #pragma once
 
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
 
-#include "ext/gason/gason.h"
 #include "Common/Common.h"
+
+// The tree a JSON text parses to, read with libretro-common's rjson (formats/rjson.h).
+// A value's children, an object's members or an array's elements, are a list in the
+// order the text has them; JsonReader owns every node and string.
+enum JsonTag {
+	JSON_NUMBER = 0,
+	JSON_STRING,
+	JSON_ARRAY,
+	JSON_OBJECT,
+	JSON_TRUE,
+	JSON_FALSE,
+	JSON_NULL = 0xF
+};
+
+struct JsonNode;
+
+struct JsonValue {
+	JsonTag tag = JSON_NULL;
+	double number = 0.0;
+	const char *string = "";
+	JsonNode *first = nullptr;
+
+	JsonValue() {}
+	JsonValue(JsonTag t) : tag(t) {}
+
+	JsonTag getTag() const { return tag; }
+	double toNumber() const { return number; }
+	const char *toString() const { return string; }
+	JsonNode *toNode() const { return first; }
+};
+
+struct JsonNode {
+	JsonValue value;
+	JsonNode *next = nullptr;
+	const char *key = "";
+};
+
+struct JsonIterator {
+	JsonNode *p;
+	void operator++() { p = p->next; }
+	bool operator!=(const JsonIterator &other) const { return p != other.p; }
+	JsonNode *operator*() const { return p; }
+	JsonNode *operator->() const { return p; }
+};
+
+inline JsonIterator begin(const JsonValue &value) { return JsonIterator{ value.toNode() }; }
+inline JsonIterator end(const JsonValue &) { return JsonIterator{ nullptr }; }
 
 namespace json {
 
@@ -54,16 +101,11 @@ public:
 		if (buffer_) {
 			memcpy(buffer_, data, size);
 			buffer_[size] = 0;
+			size_ = size;
 			parse();
 		}
 	}
-	JsonReader(const JsonNode *node) {
-		ok_ = true;
-	}
-
-	~JsonReader() {
-		free(buffer_);
-	}
+	~JsonReader();
 
 	bool ok() const { return ok_; }
 
@@ -75,8 +117,15 @@ public:
 private:
 	bool parse();
 
+	// Nodes and strings come out of these blocks, which go together.
+	void *allocate(size_t size);
+	friend struct JsonBuilder;
+
 	char *buffer_ = nullptr;
-	JsonAllocator alloc_;
+	size_t size_ = 0;
+	std::vector<char *> blocks_;
+	size_t blockUsed_ = 0;
+	size_t blockSize_ = 0;
 	JsonValue root_;
 	bool ok_ = false;
 

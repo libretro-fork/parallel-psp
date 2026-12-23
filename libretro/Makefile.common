@@ -49,9 +49,6 @@ SOURCES_CXX += \
 
 SOURCES_CXX += $(EXTDIR)/xbrz/xbrz.cpp
 
-SOURCES_CXX += \
-	$(EXTDIR)/gason/gason.cpp
-
 SOURCES_CXX += $(EXTDIR)/cityhash/city.cpp
 
 SOURCES_CXX += \
@@ -659,6 +656,7 @@ SOURCES_C += $(LIBRETROCOMMONDIR)/encodings/encoding_crc32.c \
              $(LIBRETROCOMMONDIR)/formats/flac/rflac.c \
              $(LIBRETROCOMMONDIR)/formats/image/image_cms.c \
              $(LIBRETROCOMMONDIR)/formats/jpeg/rjpeg.c \
+             $(LIBRETROCOMMONDIR)/formats/json/rjson.c \
              $(LIBRETROCOMMONDIR)/formats/jpeg/rjpeg_encode.c \
              $(LIBRETROCOMMONDIR)/formats/png/rpng.c \
              $(LIBRETROCOMMONDIR)/formats/png/rpng_encode.c \

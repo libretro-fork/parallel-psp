@@ -1,9 +1,10 @@
-// The pieces that came from ext/ libraries and are now libretro-common's: hashing, JPEG
-// and what the CPU can do. Exits nonzero on the first family that is wrong.
+// The pieces that came from ext/ libraries and are now libretro-common's: hashing, JPEG,
+// JSON and what the CPU can do. Exits nonzero on the first family that is wrong.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include <encodings/xxh3.h>
@@ -13,6 +14,7 @@
 #include "ppsspp_config.h"
 #include "Common/CPUDetect.h"
 #include "Common/Data/Format/JPEG.h"
+#include "Common/Data/Format/JSONReader.h"
 
 static int fails;
 
@@ -112,6 +114,51 @@ static void TestJpeg() {
 		free(JpegDecodeRGB(out.data(), cut, &w, &h));
 }
 
+// The reader over rjson: the tree the callers walk, in the text's order, and what is refused.
+static void TestJson() {
+	static const char text[] =
+		"{\"name\":\"caf\\u00e9 \\ud83d\\ude00\",\"n\":[0,-2.5e3,1E-5,123456789012345678],"
+		"\"on\":true,\"off\":false,\"none\":null,\"inner\":{\"b\":2,\"a\":1},\"empty\":[]} tail";
+	json::JsonReader reader(text, sizeof(text) - 1);
+	Check(reader.ok(), "JSON parsed");
+	const json::JsonGet root = reader.root();
+	Check((bool)root && root.numChildren() == 7, "JSON root has its members");
+	Check(!strcmp(root.getStringOr("name", ""), "caf\xC3\xA9 \xF0\x9F\x98\x80"), "JSON string escapes");
+	Check(root.getBool("on") && !root.getBool("off") && root.getBoolOr("missing", true), "JSON booleans");
+	Check(root.get("none") && root.get("none")->value.getTag() == JSON_NULL, "JSON null");
+	Check(root.getInt("missing", 7) == 7 && !root.hasChild("name", JSON_NUMBER), "JSON defaults and types");
+
+	const JsonNode *numbers = root.getArray("n");
+	static const double expected[] = { 0.0, -2.5e3, 1E-5, 123456789012345678.0 };
+	int count = 0;
+	if (numbers) {
+		for (const JsonNode *it : numbers->value) {
+			Check(count < 4 && it->value.getTag() == JSON_NUMBER && it->value.toNumber() == expected[count < 4 ? count : 0], "JSON number");
+			count++;
+		}
+	}
+	Check(count == 4, "JSON array has its elements");
+
+	// Members come in the order written, not sorted.
+	const json::JsonGet inner = root.getDict("inner");
+	const JsonNode *first = inner.value_.toNode();
+	Check(first && !strcmp(first->key, "b") && first->next && !strcmp(first->next->key, "a") && !first->next->next, "JSON member order");
+	Check(inner.getInt("a") == 1 && inner.getInt("b") == 2, "JSON nested numbers");
+	const JsonNode *empty = root.getArray("empty");
+	Check(empty && empty->value.toNode() == nullptr, "JSON empty array");
+
+	static const char *const bad[] = { "", "{\"a\":[1,2", "{\"a\":tru}", "{\"a\" 1}", "[1 2]" };
+	for (const char *b : bad) {
+		json::JsonReader refused(b, strlen(b));
+		Check(!refused.ok() && !refused.root(), "bad JSON refused");
+	}
+
+	std::string deep(100, '[');
+	deep.append(100, ']');
+	json::JsonReader tooDeep(deep.data(), deep.size());
+	Check(!tooDeep.ok(), "JSON nested too deep refused");
+}
+
 // The JITs pick their instructions by these flags: one missing is slower code, one too many
 // is an illegal instruction. The compiler's own detection is the second opinion.
 static void TestCPU() {
@@ -148,11 +195,12 @@ static void TestCPU() {
 int main() {
 	TestHashes();
 	TestJpeg();
+	TestJson();
 	TestCPU();
 	if (fails) {
 		printf("extlibtest: %d wrong\n", fails);
 		return 1;
 	}
-	printf("extlibtest: hashes, JPEG and CPU flags OK (%s)\n", cpu_info.brand_string);
+	printf("extlibtest: hashes, JPEG, JSON and CPU flags OK (%s)\n", cpu_info.brand_string);
 	return 0;
 }

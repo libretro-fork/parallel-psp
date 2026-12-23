@@ -485,6 +485,7 @@ add_library(libretro-common STATIC
 	libretro/libretro-common/formats/flac/rflac.c
 	libretro/libretro-common/formats/image/image_cms.c
 	libretro/libretro-common/formats/jpeg/rjpeg.c
+	libretro/libretro-common/formats/json/rjson.c
 	libretro/libretro-common/formats/jpeg/rjpeg_encode.c
 	libretro/libretro-common/formats/png/rpng.c
 	libretro/libretro-common/formats/png/rpng_encode.c

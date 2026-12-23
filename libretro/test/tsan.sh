@@ -43,6 +43,8 @@ check "software sas pcm" "$tests/audio/sascore" "$here/lrtest" "$core" "$tests/a
 # OpenGL runs the game on a thread of its own: states, options, context and core resets, unload.
 check "gl cube" "$demos" "$here/lrgltest" "$core" "$demos/cubevfpu.prx" 240
 check "gl palette" "$demos" "$here/lrgltest" "$core" "$demos/clut.pbp" 240
+# A PSP thread whose name the frontend's thread last logged with is deleted on the emu thread.
+check "gl umd wait" "$tests/umd/wait" "$here/lrgltest" "$core" "$tests/umd/wait/wait.prx" 30
 check "gl context reset" "$demos" LRGL_CONTEXT_ONLY=1 "$here/lrgltest" "$core" "$demos/clut.pbp" 240
 # Vulkan compiles pipelines on the worker threads.
 check "vulkan palette" "$demos" VKN_FRAMES=300 "$here/vk_negotiate" "$core" "$demos/clut.pbp" ppsspp_backend=vulkan

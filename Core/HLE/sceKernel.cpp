@@ -409,7 +409,7 @@ int sceKernelDcacheInvalidateRange(u32 addr, int size)
 #ifdef LOG_CACHE
 	NOTICE_LOG(Log::CPU,"sceKernelDcacheInvalidateRange(%08x, %i)", addr, size);
 #endif
-	if (size < 0 || (int) addr + size < 0)
+	if (size < 0 || (int)(addr + (u32)size) < 0)
 		return hleNoLog(SCE_KERNEL_ERROR_ILLEGAL_ADDR);
 
 	if (size > 0) {

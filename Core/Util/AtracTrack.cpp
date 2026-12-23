@@ -500,7 +500,7 @@ int ParseWaveAT3(const u8 *data, u32 dataLength, TrackInfo *track) {
 				}
 				track->sampleSizeMaybe = data[offset + 0x1c];
 				track->tailFlag = data[offset + 0x1d];
-				if ((track->sampleSizeMaybe << 27) >> 29 != track->numChans) {
+				if ((int32_t)((uint32_t)track->sampleSizeMaybe << 27) >> 29 != track->numChans) {
 					return SCE_ERROR_ATRAC_UNKNOWN_FORMAT;
 				}
 				offset += 0x26;  // Or, use the blocksize?

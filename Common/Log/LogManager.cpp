@@ -38,6 +38,25 @@ LogChannel g_log[(size_t)Log::NUMBER_OF_LOGS];
 LogManager g_logManager;
 
 thread_local const char *hleCurrentThreadName = nullptr;
+// Two, used in turn: the name before a switch stays readable until the switch after it
+// (__KernelSwitchContext logs both).
+static thread_local char hleThreadNameCopies[2][32];
+static thread_local int hleThreadNameCopy;
+
+void SetHLECurrentThreadName(const char *name) {
+	if (!name) {
+		hleCurrentThreadName = nullptr;
+		return;
+	}
+	hleThreadNameCopy ^= 1;
+	char *copy = hleThreadNameCopies[hleThreadNameCopy];
+	size_t len = strlen(name);
+	if (len >= sizeof(hleThreadNameCopies[0]))
+		len = sizeof(hleThreadNameCopies[0]) - 1;
+	memcpy(copy, name, len);
+	copy[len] = 0;
+	hleCurrentThreadName = copy;
+}
 
 bool g_bDummySetting = true;
 bool *g_bLogEnabledSetting = &g_bDummySetting;

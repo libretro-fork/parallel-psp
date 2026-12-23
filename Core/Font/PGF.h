@@ -110,14 +110,9 @@ struct Glyph {
 };
 
 
-#if COMMON_LITTLE_ENDIAN
-typedef FontPixelFormat FontPixelFormat_le;
-#else
-typedef swap_struct_t<FontPixelFormat, swap_32_t<FontPixelFormat> > FontPixelFormat_le;
-#endif
-
 struct GlyphImage {
-	FontPixelFormat_le pixelFormat;
+	// A FontPixelFormat, or whatever else the game wrote there.
+	u32_le pixelFormat;
 	s32_le xPos64;
 	s32_le yPos64;
 	u16_le bufWidth;

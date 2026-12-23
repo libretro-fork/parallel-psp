@@ -530,8 +530,8 @@ bool PGF::ReadCharGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph) {
 		{
 			// Fonts created by ttf2pgf do not contain complete Glyph information.
 			// Provide default values.
-			glyph.xAdjustH = glyph.left << 6;
-			glyph.xAdjustV = glyph.left << 6;
+			glyph.xAdjustH = glyph.left * 64;
+			glyph.xAdjustV = glyph.left * 64;
 		}
 	}
 	else
@@ -553,8 +553,8 @@ bool PGF::ReadCharGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph) {
 		{
 			// Fonts created by ttf2pgf do not contain complete Glyph information.
 			// Provide default values.
-			glyph.yAdjustH = glyph.top << 6;
-			glyph.yAdjustV = glyph.top << 6;
+			glyph.yAdjustH = glyph.top * 64;
+			glyph.yAdjustV = glyph.top * 64;
 		}
 	}
 	else
@@ -609,7 +609,7 @@ static const u8 fontPixelSizeInBytes[] = { 0, 0, 1, 3, 4 };  // 0 means 2 pixels
 // cover the wider of the two.
 static u32 GlyphBufferExtent(const GlyphImage *image) {
 	const u32 rows = (u32)image->bytesPerLine * image->bufHeight;
-	if (image->pixelFormat < 0 || image->pixelFormat > PSP_FONT_PIXELFORMAT_32 || image->bufHeight == 0) {
+	if (image->pixelFormat > PSP_FONT_PIXELFORMAT_32 || image->bufHeight == 0) {
 		return rows;
 	}
 	const int pixelBytes = fontPixelSizeInBytes[image->pixelFormat];
@@ -643,7 +643,8 @@ void PGF::DrawCharacter(const GlyphImage *image, int clipX, int clipY, int clipW
 		return;
 	}
 
-	const FontPixelFormat pixelFormat = (FontPixelFormat)(u32)image->pixelFormat;
+	// Whatever the game passed: not held as the enum until it is known to be one of its values.
+	const u32 pixelFormat = (u32)image->pixelFormat;
 
 	// Hardware only ever renders into 4bpp and 8bpp buffers.
 	// `_4_REV`, `_24` and `_32` are accepted and the call returns 0, but not one byte of the buffer is touched.
@@ -752,7 +753,7 @@ void PGF::DrawCharacter(const GlyphImage *image, int clipX, int clipY, int clipW
 			const int blended = (a * xFrac) / 64 + (b * (64 - xFrac) + 63) / 64;
 
 			// xFrac == 0 needs no special case; the first term vanishes and the second collapses to exactly b.
-			SetFontPixel(image->bufferPtr, image->bytesPerLine, image->bufWidth, image->bufHeight, x + xx, y + yy, blended, pixelFormat);
+			SetFontPixel(image->bufferPtr, image->bytesPerLine, image->bufWidth, image->bufHeight, x + xx, y + yy, blended, (FontPixelFormat)pixelFormat);
 		}
 	}
 

@@ -403,7 +403,7 @@ int Atrac2::ResetPlayPosition(int seekPos, int bytesWrittenFirstBuf, int bytesWr
 		return SCE_ERROR_ATRAC_SECOND_BUFFER_NEEDED;
 	}
 
-	seekPos += info.firstValidSample;
+	seekPos = (int)((u32)seekPos + (u32)info.firstValidSample);
 
 	if ((u32)seekPos > (u32)info.endSample) {
 		return SCE_ERROR_ATRAC_BAD_SAMPLE;
@@ -500,7 +500,7 @@ int Atrac2::GetBufferInfoForResetting(AtracResetBufferInfo *bufferInfo, int seek
 		return SCE_ERROR_ATRAC_SECOND_BUFFER_NEEDED;
 	}
 
-	seekPos += info.firstValidSample;
+	seekPos = (int)((u32)seekPos + (u32)info.firstValidSample);
 
 	if ((u32)seekPos > (u32)info.endSample) {
 		return SCE_ERROR_ATRAC_BAD_SAMPLE;

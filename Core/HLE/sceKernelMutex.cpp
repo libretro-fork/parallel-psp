@@ -313,8 +313,8 @@ static bool __KernelLockMutexCheck(PSPMutex *mutex, int count, u32 &error) {
 		error = SCE_KERNEL_ERROR_ILLEGAL_COUNT;
 	else if (count > 1 && !mutexIsRecursive)
 		error = SCE_KERNEL_ERROR_ILLEGAL_COUNT;
-	// Two positive ints will always overflow to negative.
-	else if (count + mutex->nm.lockLevel < 0)
+	// Two positive ints will always overflow to negative, added as unsigned.
+	else if ((int)((u32)count + (u32)mutex->nm.lockLevel) < 0)
 		error = SCE_MUTEX_ERROR_LOCK_OVERFLOW;
 	// Only a recursive mutex can re-lock.
 	else if (mutex->nm.lockThread == __KernelGetCurThread()) {
@@ -694,8 +694,8 @@ static bool __KernelLockLwMutex(NativeLwMutexWorkarea *workarea, int count, u32 
 			error = SCE_KERNEL_ERROR_ILLEGAL_COUNT;
 		else if (count > 1 && !(workarea->attr & PSP_MUTEX_ATTR_ALLOW_RECURSIVE))
 			error = SCE_KERNEL_ERROR_ILLEGAL_COUNT;
-		// Two positive ints will always overflow to negative.
-		else if (count + workarea->lockLevel < 0)
+		// Two positive ints will always overflow to negative, added as unsigned.
+		else if ((int)((u32)count + (u32)workarea->lockLevel) < 0)
 			error = SCE_LWMUTEX_ERROR_LOCK_OVERFLOW;
 		else if (workarea->uid == -1)
 			error = SCE_LWMUTEX_ERROR_NO_SUCH_LWMUTEX;

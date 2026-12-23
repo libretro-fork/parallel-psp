@@ -32,6 +32,9 @@
 
 // The running PSP thread, for log headers. Thread local: only the thread running the PSP sets it.
 extern thread_local const char *hleCurrentThreadName;
+// Keeps a copy: the name is the PSP thread's own, and the thread can be deleted by another host
+// thread (OpenGL's emu thread) while this one still logs with it.
+void SetHLECurrentThreadName(const char *name);
 
 // Struct that listeners can output how they want. For example, on Android we don't want to add
 // timestamp or write the level as a string, those already exist.

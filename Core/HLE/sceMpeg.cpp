@@ -429,7 +429,7 @@ static u32 sceMpegInit() {
 }
 
 static u32 __MpegRingbufferQueryMemSize(int packets) {
-	return packets * (104 + 2048);
+	return (u32)packets * (104 + 2048);
 }
 
 static u32 sceMpegRingbufferQueryMemSize(int packets) {

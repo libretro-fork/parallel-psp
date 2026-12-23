@@ -1818,7 +1818,7 @@ static uint32_t vfpu_log2_bits(uint32_t bits) {
 	const int64_t y = (int64_t(c0 + square) << 17) + m * x2;
 	const int64_t frac = exponent >= 0 ? (y & ~(step - 1)) : -(-y & ~(step - 1));
 	// A negative sum truncated to zero keeps its sign.
-	const int64_t sum = (int64_t(exponent) << 41) + frac;
+	const int64_t sum = int64_t(exponent) * (int64_t(1) << 41) + frac;
 	return vfpu_fixed_to_bits(uint64_t(sum < 0 ? -sum : sum), 41, exponent < 0);
 }
 

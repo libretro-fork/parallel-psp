@@ -309,7 +309,7 @@ static u32 sceRtcGetCurrentClock(u32 pspTimePtr, int tz) {
 	}
 
 	utc->tm_isdst = -1;
-	utc->tm_min += tz;
+	utc->tm_min = (int)((u32)utc->tm_min + (u32)tz);
 	rtc_timegm(utc); // Return gmt time with timezone offset.
 
 	if (pt.IsValid()) {

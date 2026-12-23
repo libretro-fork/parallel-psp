@@ -624,7 +624,7 @@ inline PSPThread *__GetCurrentThread() {
 inline void __SetCurrentThread(PSPThread *thread, SceUID threadID, const char *name) {
 	currentThread = threadID;
 	currentThreadPtr = thread;
-	hleCurrentThreadName = name;
+	SetHLECurrentThreadName(name);
 }
 
 u32 __KernelCallbackReturnAddress() {

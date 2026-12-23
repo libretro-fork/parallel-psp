@@ -1,0 +1,8 @@
+# Rasterizer.cpp reads the depth of the two pixels beside each quad it tests, masked or not: a
+# masked one can be in the tile another thread is drawing. The value read is thrown away.
+race:CheckDepthTestPassed4
+# The software Vulkan and OpenGL drivers are not built with the sanitizer, so their own locks
+# are invisible to it.
+called_from_lib:libvulkan_lvp.so
+called_from_lib:libgallium
+called_from_lib:libLLVM

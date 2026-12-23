@@ -124,11 +124,13 @@ public:
 		// Paired with the fence in WakeTasks().
 		retro_atomic_thread_fence_seq_cst();
 		binner_->ProcessTiles(index_);
-		notify_->Drain();
 	}
 
 	void Release() override {
-		// Don't delete, this is statically allocated.
+		// Not deleted: the binner owns it. Draining is the last thing done with the task, as the
+		// binner may delete it the moment the count reaches zero. A task dropped unrun drains too.
+		BinWaitable *notify = notify_;
+		notify->Drain();
 	}
 
 private:
@@ -168,6 +170,8 @@ BinManager::BinManager() {
 }
 
 BinManager::~BinManager() {
+	// A worker may still be on its way out of a task.
+	waitable_->Wait();
 	delete waitable_;
 	FreeAlignedMemory(tiles_);
 

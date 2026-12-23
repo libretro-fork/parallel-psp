@@ -1211,6 +1211,10 @@ namespace Libretro {
    }
 
    void FinishHeldFrame() {
+      // With the emu thread no frame is ever held, and the frame state is that thread's alone:
+      // it may still be clearing it after the last frame's end reached the frontend.
+      if (useEmuThread)
+         return;
       if (frameOpen && ctx) {
          EndHostFrameAndPresent(ctx->GetDrawContext());
          frameHeld = false;
@@ -1687,7 +1691,7 @@ void retro_run(void) {
       EmuFrame();
    }
 
-   if (Libretro::frameHeld) {
+   if (!useEmuThread && Libretro::frameHeld) {
       /* The frame stays open: the frontend shows the last picture again. */
       LibretroGraphicsContext::video_cb(nullptr, PSP_CoreParameter().pixelWidth, PSP_CoreParameter().pixelHeight, 0);
    } else {

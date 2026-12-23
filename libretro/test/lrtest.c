@@ -20,7 +20,7 @@
 /* Every allocation in the process comes through here (glibc only), so that a
  * run can count those made after a given frame. */
 static unsigned long heap_calls;
-#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__)
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
 extern void *__libc_malloc(size_t);
 extern void *__libc_calloc(size_t, size_t);
 extern void *__libc_realloc(void *, size_t);

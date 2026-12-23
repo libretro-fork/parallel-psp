@@ -415,6 +415,13 @@ endif
 OBJECTS		+= $(SOURCES_CXX:.cpp=.o) $(SOURCES_C:.c=.o) $(ASMFILES:.S=.o)
 
 # Sanitizer flags for the software renderer alone (GPU/Software), as the softgpu UBSan check builds it.
+# The whole core and the hosts that load it under one sanitizer: SANITIZE="-fsanitize=thread -g1".
+ifneq ($(SANITIZE),)
+CFLAGS += $(SANITIZE) -fno-omit-frame-pointer
+CXXFLAGS += $(SANITIZE) -fno-omit-frame-pointer
+LDFLAGS += $(SANITIZE)
+endif
+
 ifneq ($(SOFTGPU_SANITIZE),)
 $(filter ../GPU/Software/%.o,$(OBJECTS)): CXXFLAGS += $(SOFTGPU_SANITIZE)
 LDFLAGS += $(SOFTGPU_SANITIZE)
@@ -507,17 +514,17 @@ test/tesscachetest-asan: $(CURVE_ASAN_OBJECTS) $(TEST_OBJECTS)
 	$(LD) $(LINKOUT)$@ $(CURVE_ASAN_OBJECTS) $(filter-out $(CURVE_ASAN_SOURCES:.cpp=.o),$(TEST_OBJECTS)) $(TEST_LDFLAGS) $(GL_LIB) $(CURVE_ASAN_FLAGS)
 
 test/lrtest: test/lrtest.c
-	$(CC) -O2 -I$(LIBRETROCOMMONDIR)/include -o $@ $< -ldl
+	$(CC) -O2 $(SANITIZE) -I$(LIBRETROCOMMONDIR)/include -o $@ $< -ldl
 
 test/lrgltest: test/lrgltest.c
-	$(CC) -O2 -I$(LIBRETROCOMMONDIR)/include -o $@ $< -ldl -lEGL
+	$(CC) -O2 $(SANITIZE) -I$(LIBRETROCOMMONDIR)/include -o $@ $< -ldl -lEGL -lGL
 
 # The Vulkan heap against a stub driver, built as the C89 it is.
 test/vkheaptest: test/vkheaptest.c ../Common/GPU/Vulkan/VulkanHeap.c ../Common/GPU/Vulkan/VulkanHeap.h
 	$(CC) -O2 -std=c89 -isystem .. -o $@ test/vkheaptest.c ../Common/GPU/Vulkan/VulkanHeap.c
 
 test/vk_negotiate: test/vk_negotiate.c
-	$(CC) -O2 -I$(LIBRETROCOMMONDIR)/include -I../ext -o $@ $< -ldl
+	$(CC) -O2 $(SANITIZE) -I$(LIBRETROCOMMONDIR)/include -I../ext -o $@ $< -ldl
 
 test-tools: $(TARGET) test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/mbitest test/sasreverbtest test/aacstatetest test/metimetest test/swmathtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/vk_negotiate
 

@@ -105,6 +105,10 @@ for it:
    `ParkingLotNotify` and `EventCounter` for blocking waits, `ReaderGate` for read-mostly data
    (copy, swap, drain, free). Prefer giving state a single owning thread and sending it messages.
    The PSP filesystem, sceIo and the utility dialogs belong to the emulation thread.
+   Whatever lets a waiter go on (a count reaching zero, a notify) is the last thing a thread does
+   with the object waited for: the waiter may free it at once. `libretro/test/tsan.sh` runs the
+   core under ThreadSanitizer on all three renderers; a new report is fixed, not added to
+   `tsan.supp`.
 7. **Renderers: nothing compiled, allocated or copied twice on the draw path.** A pipeline state,
    shader or program whose need can be known earlier is made earlier: at device creation (the
    motion vector passes, thin3d's presets) or at load from the keys kept per game (the Vulkan and

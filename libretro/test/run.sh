@@ -41,7 +41,7 @@ cp -r "$root/assets/." "$sys/PPSSPP/"
 ref=
 for img in test.iso test.cso test.chd test_zstd.chd stored.zip deflated.zip; do
 	save=$(mktemp -d)
-	line=$(LRTEST_SYSTEM=$sys LRTEST_SAVE=$save "$here/lrtest" "$root/libretro/ppsspp_libretro.so" "$data/$img" 600 | grep '^@@' | sed -E 's/ dupe=[0-9]+//')
+	line=$(LRTEST_SYSTEM=$sys LRTEST_SAVE=$save "$here/lrtest" "$root/libretro/parallel_psp_libretro.so" "$data/$img" 600 | grep '^@@' | sed -E 's/ dupe=[0-9]+//')
 	rm -rf "$save"
 	echo "$img $line"
 	case "$line" in *exit=1*) ;; *) echo "FAIL: $img did not run to its exit"; exit 1;; esac
@@ -57,14 +57,14 @@ rm -rf "$save"
 mkdir -p "$data/gl"
 unzip -o -q "$root/frametests/dumps/Depth/15826 hot pixel ULUS10298.zip" -d "$data/gl"
 save=$(mktemp -d)
-LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 "$here/lrgltest" "$root/libretro/ppsspp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" 300 \
+LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 "$here/lrgltest" "$root/libretro/parallel_psp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" 300 \
 	|| { echo "FAIL: GL backend run"; exit 1; }
 rm -rf "$save"
 # The same dump without the stops: it shows one picture, so every lit frame
 # must be that one, with no GL errors.
 save=$(mktemp -d)
 out=$(LRGL_PLAIN=1 LRGL_FRAMES=1 LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 "$here/lrgltest" \
-	"$root/libretro/ppsspp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" 120) || { echo "FAIL: GL plain run"; exit 1; }
+	"$root/libretro/parallel_psp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" 120) || { echo "FAIL: GL plain run"; exit 1; }
 rm -rf "$save"
 pictures=$(echo "$out" | grep '^@lit ' | sort -u | wc -l)
 echo "gl plain: $(echo "$out" | grep '^@@') pictures=$pictures"
@@ -75,7 +75,7 @@ case "$out" in *"gl_errors=0"*) ;; *) echo "FAIL: GL errors"; exit 1;; esac
 case "$out" in *" debug_groups=0"*) ;; *) echo "FAIL: debug groups on a plain context"; exit 1;; esac
 save=$(mktemp -d)
 dbg=$(LRGL_DEBUG_CONTEXT=1 LRGL_PLAIN=1 LRGL_FRAMES=1 LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 "$here/lrgltest" \
-	"$root/libretro/ppsspp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" 120) || { echo "FAIL: GL debug context run"; exit 1; }
+	"$root/libretro/parallel_psp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" 120) || { echo "FAIL: GL debug context run"; exit 1; }
 rm -rf "$save"
 echo "gl debug: $(echo "$dbg" | grep '^@@')"
 case "$dbg" in *" debug_groups=0"*) echo "FAIL: no debug groups on a debug context"; exit 1;; esac
@@ -83,7 +83,7 @@ case "$dbg" in *" debug_groups=0"*) echo "FAIL: no debug groups on a debug conte
 # A context loss recreates every GPU object; the picture after it must not change.
 save=$(mktemp -d)
 ctx=$(LRGL_CONTEXT_ONLY=1 LRGL_FRAMES=1 LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 "$here/lrgltest" \
-	"$root/libretro/ppsspp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" 160) || { echo "FAIL: GL context loss run"; exit 1; }
+	"$root/libretro/parallel_psp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" 160) || { echo "FAIL: GL context loss run"; exit 1; }
 rm -rf "$save"
 echo "gl context loss: $(echo "$ctx" | grep '^@@')"
 [ "$(echo "$ctx" | grep '^@lit ' | sort -u)" = "$(echo "$out" | grep '^@lit ' | sort -u)" ] || { echo "FAIL: picture changed across a context loss"; exit 1; }
@@ -94,7 +94,7 @@ ctx_dark=$(echo "$ctx" | grep -E '^@(lit|dark)' | tail -n 20 | grep -c '^@dark' 
 # Savestates every 20 frames: a too-small frontend buffer is refused untouched,
 # and every state round trips.
 save=$(mktemp -d)
-line=$(LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 "$here/lrtest" "$root/libretro/ppsspp_libretro.so" \
+line=$(LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 "$here/lrtest" "$root/libretro/parallel_psp_libretro.so" \
 	"$data/gl/15826 hot pixel ULUS10298.ppdmp" 120 20 | grep -E '^(@@|FAIL)')
 rm -rf "$save"
 echo "states $line"
@@ -114,7 +114,7 @@ for t in threads/callbacks/intrnotify threads/callbacks/waittypes threads/schedu
 	for every in 0 1; do
 		save=$(mktemp -d)
 		res=$(cd "$dir" && LRTEST_LOG="$save/log" LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 \
-			"$here/lrtest" "$root/libretro/ppsspp_libretro.so" "$prx" 900 $every | grep -E '^(@@ frames|FAIL)' | sed -E 's/ dupe=[0-9]+//')
+			"$here/lrtest" "$root/libretro/parallel_psp_libretro.so" "$prx" 900 $every | grep -E '^(@@ frames|FAIL)' | sed -E 's/ dupe=[0-9]+//')
 		printed=$(grep -E '^\[(x|r| |n|-)\]|^\[sceIo\]' "$save/log" | md5sum)
 		rm -rf "$save"
 		if [ $every = 0 ]; then res0=$res; printed0=$printed; else res1=$res; printed1=$printed; fi
@@ -133,10 +133,10 @@ for tf in audio/atrac/sas:188 video/pmf/pmf:100 video/mpeg/basic:40 audio/timing
 	prx="$root/pspautotests/tests/$t.prx"
 	ref=$(mktemp -d); save=$(mktemp -d)
 	(cd "$dir" && LRTEST_STATE_FROM=$at LRTEST_STATE_DIR=$ref LRTEST_SAVE_ONLY=1 LRTEST_SYSTEM=$sys LRTEST_SAVE=$save \
-		timeout -k 5 300 "$here/lrtest" "$root/libretro/ppsspp_libretro.so" "$prx" $((at + 5)) 1 >/dev/null)
+		timeout -k 5 300 "$here/lrtest" "$root/libretro/parallel_psp_libretro.so" "$prx" $((at + 5)) 1 >/dev/null)
 	line=$(cd "$dir" && LRTEST_LOAD="$at:$ref/state$(printf %05d "$at").bin" LRTEST_STATE_FROM=$((at + 1)) LRTEST_COMPARE=$ref \
 		LRTEST_SAVE_ONLY=1 LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 \
-		"$here/lrtest" "$root/libretro/ppsspp_libretro.so" "$prx" $((at + 5)) 1 | grep -E '^(@@ loaded|FAIL)' | tr '\n' ' ')
+		"$here/lrtest" "$root/libretro/parallel_psp_libretro.so" "$prx" $((at + 5)) 1 | grep -E '^(@@ loaded|FAIL)' | tr '\n' ' ')
 	rm -rf "$ref" "$save"
 	echo "state convergence $t@$at: $line"
 	case "$line" in *FAIL*) echo "FAIL: $t: a load at frame $at changes what is saved after it"; exit 1;; "@@ loaded"*) ;; *) echo "FAIL: $t: no load"; exit 1;; esac
@@ -144,7 +144,7 @@ done
 # Saving straight after a load gives back the state loaded, with video decoding.
 save=$(mktemp -d)
 line=$(cd "$root/pspautotests/tests/video/pmf" && LRTEST_IDEMPOTENT=1 LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 \
-	"$here/lrtest" "$root/libretro/ppsspp_libretro.so" "$root/pspautotests/tests/video/pmf/pmf.prx" 120 1 | grep -E '^(@@ frames|FAIL)')
+	"$here/lrtest" "$root/libretro/parallel_psp_libretro.so" "$root/pspautotests/tests/video/pmf/pmf.prx" 120 1 | grep -E '^(@@ frames|FAIL)')
 rm -rf "$save"
 echo "state idempotence: $line"
 case "$line" in *FAIL*) echo "FAIL: a state saved after loading differs"; exit 1;; *frames=120*) ;; *) echo "FAIL: idempotence run stopped early"; exit 1;; esac
@@ -157,7 +157,7 @@ jit_vs_ir() {
 	for cpu in JIT "IR JIT"; do
 		save=$(mktemp -d)
 		res=$(cd "$1" && LRTEST_LOG="$save/log" LRTEST_OPT="ppsspp_cpu_core=$cpu" LRTEST_SYSTEM=$sys LRTEST_SAVE=$save \
-			timeout -k 5 300 "$here/lrtest" "$root/libretro/ppsspp_libretro.so" "$2" "$3" | grep -E '^(@@|FAIL)' \
+			timeout -k 5 300 "$here/lrtest" "$root/libretro/parallel_psp_libretro.so" "$2" "$3" | grep -E '^(@@|FAIL)' \
 			| sed -E 's/ dupe=[0-9]+//; s/ video_digest=[0-9a-f]+//' | tr '\n' ' ')
 		res="$res printed=$(grep -E '^\[(x|r| |n|-)\]|^\[sceIo\]' "$save/log" | md5sum | cut -c1-12)"
 		rm -rf "$save"
@@ -170,7 +170,7 @@ jit_vs_ir() {
 LRTEST_REWIND=16 jit_vs_ir "$root/pspautotests/tests/video/pmf" "$root/pspautotests/tests/video/pmf/pmf.prx" 300 "jit rewind"
 other=$(mktemp -d)
 (cd "$root/pspautotests/tests/gpu/ge" && LRTEST_STATE_DIR=$other LRTEST_OPT="ppsspp_cpu_core=JIT" LRTEST_SYSTEM=$sys LRTEST_SAVE=$other \
-	timeout -k 5 300 "$here/lrtest" "$root/libretro/ppsspp_libretro.so" "$root/pspautotests/tests/gpu/ge/edramswizzle.prx" 12 10 >/dev/null)
+	timeout -k 5 300 "$here/lrtest" "$root/libretro/parallel_psp_libretro.so" "$root/pspautotests/tests/gpu/ge/edramswizzle.prx" 12 10 >/dev/null)
 [ -f "$other/state00010.bin" ] || { echo "FAIL: no state from edramswizzle"; exit 1; }
 LRTEST_LOAD="3:$other/state00010.bin" jit_vs_ir "$root/pspautotests/tests/threads/callbacks" \
 	"$root/pspautotests/tests/threads/callbacks/intrnotify.prx" 200 "jit other program's state"
@@ -183,7 +183,7 @@ for crop in disabled enabled; do
 	for swfb in "" 1; do
 		save=$(mktemp -d)
 		out=$(LRTEST_SWFB=$swfb LRTEST_OPT="ppsspp_cropto16x9=$crop" LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 "$here/lrtest" \
-			"$root/libretro/ppsspp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" 120 | grep '^@@')
+			"$root/libretro/parallel_psp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" 120 | grep '^@@')
 		rm -rf "$save"
 		line=$(echo "$out" | head -1 | sed -E 's/ dupe=[0-9]+//')
 		echo "software crop=$crop swfb=${swfb:-0} $line"
@@ -203,7 +203,7 @@ for offer in 2 1; do
 	[ "$offer" -ge 2 ] && expect=1
 	save=$(mktemp -d)
 	VKN_OFFER=$offer VKN_EXPECT_WRAPPER=$expect VKN_DIR=$save timeout -k 5 300 "$here/vk_negotiate" \
-		"$root/libretro/ppsspp_libretro.so" "$data/test.iso" ppsspp_backend=vulkan \
+		"$root/libretro/parallel_psp_libretro.so" "$data/test.iso" ppsspp_backend=vulkan \
 		|| { echo "FAIL: Vulkan negotiation v$offer"; exit 1; }
 	rm -rf "$save"
 done
@@ -215,7 +215,7 @@ for run in "480x272 Up to 1" "480x272 No buffer" "1440x816 Up to 1"; do
 	res=${run%% *}
 	inflight=${run#* }
 	out=$(VKN_FRAMES=120 VKN_DIR="$sys" timeout -k 5 600 "$here/vk_negotiate" \
-		"$root/libretro/ppsspp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" \
+		"$root/libretro/parallel_psp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" \
 		ppsspp_backend=vulkan ppsspp_internal_resolution=$res "ppsspp_inflight_frames=$inflight") \
 		|| { echo "FAIL: Vulkan frames, $run"; exit 1; }
 	line=$(echo "$out" | grep 'frames=')
@@ -229,7 +229,7 @@ done
 # A frontend that offers no internal resolution option (or a value the core doesn't know)
 # leaves the standalone default, auto, which used to size the output images 0x0 and crash.
 out=$(VKN_FRAMES=60 VKN_DIR="$sys" timeout -k 5 600 "$here/vk_negotiate" \
-	"$root/libretro/ppsspp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" ppsspp_backend=vulkan) \
+	"$root/libretro/parallel_psp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" ppsspp_backend=vulkan) \
 	|| { echo "FAIL: Vulkan frames without a resolution option"; exit 1; }
 echo "vulkan no resolution option: $(echo "$out" | grep 'frames=')"
 case "$out" in *"frames=60 shown=60 "*) ;; *) echo "FAIL: Vulkan frames without a resolution option"; exit 1;; esac
@@ -241,11 +241,11 @@ for scene in flatshade renderstate shading; do
 	pixels=$(cat "$here/data/$scene.pixels")
 	save=$(mktemp -d)
 	out=$(LRGL_PIXELS=$pixels LRGL_PLAIN=1 LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 "$here/lrgltest" \
-		"$root/libretro/ppsspp_libretro.so" "$here/data/$scene.ppdmp" 120) || { echo "$out" | tail -n 3; echo "FAIL: $scene on OpenGL"; exit 1; }
+		"$root/libretro/parallel_psp_libretro.so" "$here/data/$scene.ppdmp" 120) || { echo "$out" | tail -n 3; echo "FAIL: $scene on OpenGL"; exit 1; }
 	rm -rf "$save"
 	echo "gl $scene: $(echo "$out" | grep '^@@')"
 	out=$(VKN_PIXELS=$pixels VKN_FRAMES=60 VKN_DIR="$sys" timeout -k 5 600 "$here/vk_negotiate" \
-		"$root/libretro/ppsspp_libretro.so" "$here/data/$scene.ppdmp" ppsspp_backend=vulkan ppsspp_cropto16x9=disabled) \
+		"$root/libretro/parallel_psp_libretro.so" "$here/data/$scene.ppdmp" ppsspp_backend=vulkan ppsspp_cropto16x9=disabled) \
 		|| { echo "$out" | tail -n 3; echo "FAIL: $scene on Vulkan"; exit 1; }
 	echo "vulkan $scene: $(echo "$out" | grep 'frames=')"
 done

@@ -110,7 +110,7 @@ jobs:
     # states made at load on the second run, and a temporal upscaler's inputs.
     - name: Check the Direct3D 12 renderer
       shell: msys2 {0}
-      run: sh Tools/d3d12/check.sh libretro/ppsspp_libretro.dll
+      run: sh Tools/d3d12/check.sh libretro/parallel_psp_libretro.dll
 
   # Reads the same disc image as ISO, CSO (two frame sizes), CHD (every codec and two hunk sizes)
   # and zipped (stored and deflated) through the core's own block devices and compares every
@@ -162,7 +162,7 @@ jobs:
     - name: Build the core
       run: |
         export PATH="/usr/lib/ccache:$PATH"
-        make -C libretro -f Makefile -j4 SOFTGPU_SANITIZE="-fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all" ppsspp_libretro.so test/lrtest
+        make -C libretro -f Makefile -j4 SOFTGPU_SANITIZE="-fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all" parallel_psp_libretro.so test/lrtest
 
     - name: Run the gpu tests
       run: libretro/test/softgpu_ubsan.sh
@@ -181,7 +181,7 @@ jobs:
     - name: Configure core and unit tests
       run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUNITTEST=ON
     - name: Build
-      run: cmake --build build --config Release --target ppsspp_libretro PPSSPPUnitTest --parallel 4
+      run: cmake --build build --config Release --target parallel_psp_libretro PPSSPPUnitTest --parallel 4
     - name: Unit tests
       shell: bash
       run: |

@@ -1,6 +1,6 @@
 # Building the libretro core
 
-The sole runtime target is `ppsspp_libretro`. Configure with CMake and build that target,
+The sole runtime target is `parallel_psp_libretro`. Configure with CMake and build that target,
 or use `make -C libretro` with the appropriate `platform` setting.
 
 For development tests, configure with `-DUNITTEST=ON`, build `PPSSPPUnitTest`,

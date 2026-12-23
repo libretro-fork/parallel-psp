@@ -10,7 +10,7 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 sh "$root/libretro/test/fetch.sh"
-core=${1:-$root/libretro/ppsspp_libretro.dll}
+core=${1:-$root/libretro/parallel_psp_libretro.dll}
 
 sh "$here/bank_test.sh"
 sh "$here/core_test.sh"

@@ -14,13 +14,13 @@ Then use the following in msys (edit the last part as appropriate):
 
 ```
 cd libretro
-make platform=windows_msvc2019_desktop_x64 -j32 && cp ppsspp_libretro.* /d/retroarch/cores
+make platform=windows_msvc2019_desktop_x64 -j32 && cp parallel_psp_libretro.* /d/retroarch/cores
 ```
 
 To make a debug build:
 
 ```
-make DEBUG=1 platform=windows_msvc2019_desktop_x64 -j32 && cp ppsspp_libretro.* /d/retroarch/cores
+make DEBUG=1 platform=windows_msvc2019_desktop_x64 -j32 && cp parallel_psp_libretro.* /d/retroarch/cores
 ```
 
 Note that the latter part copies the DLL/PDB into wherever retroarch reads it from. Might need to adjust the path,

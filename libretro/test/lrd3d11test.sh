@@ -1,13 +1,13 @@
 #!/bin/sh
 # Runs the core's D3D11 backend through lrd3d11test in all three modes and
 # requires each to end on the same frame. Run from the repo root after building
-# ppsspp_libretro.dll. On Linux it is built with mingw-w64 and run under
+# parallel_psp_libretro.dll. On Linux it is built with mingw-w64 and run under
 # Wine (wined3d, so no GPU is needed); in MSYS2 it runs natively.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 sh "$here/fetch.sh"
-core=${1:-$root/libretro/ppsspp_libretro.dll}
+core=${1:-$root/libretro/parallel_psp_libretro.dll}
 frames=${2:-240}
 CC=${CC:-x86_64-w64-mingw32-gcc}
 

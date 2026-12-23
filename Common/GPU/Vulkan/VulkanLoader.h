@@ -46,7 +46,7 @@
 
 namespace PPSSPP_VK {
 #if !PPSSPP_PLATFORM(IOS_APP_STORE)
-// Putting our own Vulkan function pointers in a namespace ensures that ppsspp_libretro.so doesn't collide with libvulkan.so.
+// Putting our own Vulkan function pointers in a namespace ensures that parallel_psp_libretro.so doesn't collide with libvulkan.so.
 extern PFN_vkCreateInstance vkCreateInstance;
 extern PFN_vkDestroyInstance vkDestroyInstance;
 extern PFN_vkEnumeratePhysicalDevices vkEnumeratePhysicalDevices;

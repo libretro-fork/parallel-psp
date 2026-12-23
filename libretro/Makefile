@@ -50,7 +50,7 @@ GPUDIR			= $(CORE_DIR)/GPU
 NATIVEDIR		= $(CORE_DIR)/native
 EXTDIR			= $(CORE_DIR)/ext
 
-TARGET_NAME := ppsspp
+TARGET_NAME := parallel_psp
 
 # Unix
 ifneq (,$(findstring unix,$(platform)))

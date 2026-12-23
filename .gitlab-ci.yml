@@ -10,7 +10,7 @@ variables:
 
 .core-defs:
   variables:
-    CORENAME: ppsspp
+    CORENAME: parallel_psp
     CORE_ARGS: -DLIBRETRO=ON
 
 .cmake-defs:

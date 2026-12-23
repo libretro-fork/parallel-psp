@@ -1,6 +1,6 @@
 #!/bin/bash
 # Every pspautotests gpu test through the software renderer, built with
-#   make -C libretro SOFTGPU_SANITIZE="-fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all" ppsspp_libretro.so test/lrtest
+#   make -C libretro SOFTGPU_SANITIZE="-fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all" parallel_psp_libretro.so test/lrtest
 # Fails on any undefined behaviour UBSan finds in GPU/Software, or a test that doesn't run its frames.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -11,7 +11,7 @@ mkdir -p "$work/system" "$work/save"
 export UBSAN_OPTIONS=print_stacktrace=1 LRTEST_SYSTEM="$work/system"
 run() {
 	save=$(mktemp -d -p "$work/save")
-	out=$(cd "$(dirname "$1")" && LRTEST_SAVE=$save timeout -k 5 300 "$here/lrtest" "$root/libretro/ppsspp_libretro.so" "$1" 60 2>&1)
+	out=$(cd "$(dirname "$1")" && LRTEST_SAVE=$save timeout -k 5 300 "$here/lrtest" "$root/libretro/parallel_psp_libretro.so" "$1" 60 2>&1)
 	name=${1#$root/pspautotests/tests/}
 	if echo "$out" | grep -q "runtime error"; then
 		echo "FAIL: $name"; echo "$out" | grep -A8 "runtime error" | head -12

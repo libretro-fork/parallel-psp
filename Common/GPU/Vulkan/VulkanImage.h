@@ -12,7 +12,7 @@ class VulkanDeviceAllocator;
 class VulkanBarrierBatch;
 
 struct TextureCopyBatch {
-	FastVec<VkBufferImageCopy> copies;
+	InlineVec<VkBufferImageCopy, 8> copies;  // a region per mip level, usually
 	VkBuffer buffer = VK_NULL_HANDLE;
 	void reserve(size_t mips) { copies.reserve(mips); }
 	bool empty() const { return copies.empty(); }
@@ -72,6 +72,11 @@ public:
 	int32_t GetHeight() const { return height_; }
 	int32_t GetNumMips() const { return numMips_; }
 	VkFormat GetFormat() const { return format_; }
+	int32_t GetDepth() const { return depth_; }
+
+	// Whether this image is what CreateDirect would make from these arguments, so that it can be
+	// uploaded to again in place of a new one.
+	bool Matches(int w, int h, int depth, int numMips, VkFormat format, VkImageUsageFlags usage, const VkComponentMapping *mapping) const;
 
 private:
 	void Wipe();
@@ -88,5 +93,7 @@ private:
 	int16_t depth_ = 1;
 
 	VkFormat format_ = VK_FORMAT_UNDEFINED;
+	VkImageUsageFlags usage_ = 0;
+	VkComponentMapping mapping_{};
 	char tag_[64];
 };

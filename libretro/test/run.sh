@@ -233,6 +233,29 @@ out=$(VKN_FRAMES=60 VKN_DIR="$sys" timeout -k 5 600 "$here/vk_negotiate" \
 	|| { echo "FAIL: Vulkan frames without a resolution option"; exit 1; }
 echo "vulkan no resolution option: $(echo "$out" | grep 'frames=')"
 case "$out" in *"frames=60 shown=60 "*) ;; *) echo "FAIL: Vulkan frames without a resolution option"; exit 1;; esac
+# A texture whose palette changes every frame is built anew every frame. Vulkan and OpenGL upload
+# it into the image of one the cache dropped (GPU/Common/TextureRecycler.h) instead of making an
+# image on the draw path: most of them on Vulkan, and on OpenGL, where the count of frames the
+# emulator thread gets through varies, at least some.
+out=$(VKN_VERBOSE=1 VKN_FRAMES=600 VKN_DIR="$sys" timeout -k 5 600 "$here/vk_negotiate" \
+	"$root/libretro/parallel_psp_libretro.so" "$root/pspautotests/demos/clut.pbp" ppsspp_backend=vulkan 2>&1) \
+	|| { echo "FAIL: Vulkan palette demo"; exit 1; }
+line=$(echo "$out" | grep 'textures built' | tail -n 1)
+echo "vulkan palette demo: $line"
+built=$(echo "$line" | sed -n 's/.* \([0-9][0-9]*\) textures built, \([0-9][0-9]*\) of them.*/\1/p')
+kept=$(echo "$line" | sed -n 's/.* \([0-9][0-9]*\) textures built, \([0-9][0-9]*\) of them.*/\2/p')
+[ -n "$built" ] && [ "$built" -ge 300 ] && [ $((kept * 2)) -ge "$built" ] \
+	|| { echo "FAIL: Vulkan made an image for most of the palette demo's textures"; exit 1; }
+save=$(mktemp -d)
+out=$(LRTEST_VERBOSE=1 LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 "$here/lrgltest" \
+	"$root/libretro/parallel_psp_libretro.so" "$root/pspautotests/demos/clut.pbp" 900 2>&1) \
+	|| { echo "FAIL: GL palette demo"; exit 1; }
+rm -rf "$save"
+line=$(echo "$out" | grep 'textures built' | tail -n 1)
+echo "gl palette demo: $line"
+kept=$(echo "$line" | sed -n 's/.* textures built, \([0-9][0-9]*\) of them.*/\1/p')
+[ -n "$kept" ] && [ "$kept" -ge 1 ] || { echo "FAIL: GL made a texture for each of the palette demo's textures"; exit 1; }
+
 # The pipelines a first run met are made at load on the next: no bind waits for the compile
 # thread then. The first run's count is what a first sight still costs the draw path.
 vks=$(mktemp -d)

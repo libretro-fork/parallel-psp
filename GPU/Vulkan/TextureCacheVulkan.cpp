@@ -225,6 +225,10 @@ std::vector<std::string> SamplerCache::DebugGetSamplerIDs() const {
 	return ids;
 }
 
+static void DestroyVulkanTexture(VulkanTexture *tex) {
+	delete tex;
+}
+
 TextureCacheVulkan::TextureCacheVulkan(Draw::DrawContext *draw, Draw2D *draw2D, VulkanContext *vulkan)
 	: TextureCacheCommon(draw, draw2D),
 		computeShaderManager_(vulkan),
@@ -244,6 +248,10 @@ void TextureCacheVulkan::DeviceLost() {
 	TextureCacheCommon::DeviceLost();
 	
 	VulkanContext *vulkan = draw_ ? (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT) : nullptr;
+
+	if (recycled_.Asked() > 0)
+		INFO_LOG(Log::G3D, "%d textures built, %d of them into the image of a dropped one", recycled_.Asked(), recycled_.Taken());
+	recycled_.DropAll(DestroyVulkanTexture);
 
 	samplerCache_.DeviceLost();
 	if (samplerNearest_) {
@@ -599,8 +607,20 @@ bool TextureCacheVulkan::ScaleBufferToImage(VulkanContext *vulkan, VkCommandBuff
 }
 
 void TextureCacheVulkan::ReleaseTexture(TexCacheEntry *entry, bool delete_them) {
-	delete entry->vkTex;
+	RecycleTexture(entry->vkTex);
 	entry->vkTex = nullptr;
+}
+
+void TextureCacheVulkan::RecycleTexture(VulkanTexture *tex) {
+	if (!tex)
+		return;
+	if (!draw_ || tex->GetImage() == VK_NULL_HANDLE) {
+		delete tex;
+		return;
+	}
+	// An estimate is enough: the budget only keeps the holder from holding much.
+	const int bytes = tex->GetWidth() * tex->GetHeight() * tex->GetDepth() * (tex->GetNumMips() > 1 ? 6 : 4);
+	recycled_.Put(tex, bytes, DestroyVulkanTexture);
 }
 
 static const VkFilter MagFiltVK[2] = {
@@ -610,6 +630,8 @@ static const VkFilter MagFiltVK[2] = {
 
 void TextureCacheVulkan::StartFrame() {
 	TextureCacheCommon::StartFrame();
+	recycled_.NextFrame();
+	recycled_.DropOlderThan(recycled_.Frame() - recycled_.KEEP_FRAMES, DestroyVulkanTexture);
 	// TODO: For low memory detection, VK_EXT_memory_budget could be read alongside the heap's bytes_reserved.
 	computeShaderManager_.BeginFrame();
 }
@@ -715,7 +737,8 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 	bool computeUpload = false;
 	VkCommandBuffer cmdInit = (VkCommandBuffer)draw_->GetNativeObject(Draw::NativeObject::INIT_COMMANDBUFFER);
 
-	delete entry->vkTex;
+	RecycleTexture(entry->vkTex);
+	entry->vkTex = nullptr;
 
 	VkImageLayout imageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 	VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -748,14 +771,28 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 
 	char texName[64];
 	snprintf(texName, sizeof(texName), "tex_%08x_%s_%s", entry->addr, GeTextureFormatToString((GETextureFormat)entry->format, gstate.getClutPaletteFormat()), gstate.isTextureSwizzled() ? "swz" : "lin");
-	entry->vkTex = new VulkanTexture(vulkan, texName);
-	VulkanTexture *image = entry->vkTex;
-
+	// An image a dropped texture left behind does as well as a new one, when it is the same in
+	// every respect: no image, view or memory to make on the draw path.
+	VulkanTexture *image = nullptr;
+	if (imageLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) {
+		image = recycled_.Take([&](const VulkanTexture *tex) {
+			return tex->Matches(plan.createW, plan.createH, plan.depth, plan.levelsToCreate, actualFmt, usage, mapping);
+		});
+	}
 	VulkanBarrierBatch barrier;
-	bool allocSuccess = image->CreateDirect(plan.createW, plan.createH, plan.depth, plan.levelsToCreate, actualFmt, imageLayout, usage, &barrier, mapping);
-	barrier.Flush(cmdInit);
+	bool allocSuccess = true;
+	if (image) {
+		entry->vkTex = image;
+		image->PrepareForTransferDst(cmdInit, plan.levelsToCreate);
+	} else {
+		entry->vkTex = new VulkanTexture(vulkan, texName);
+		image = entry->vkTex;
+		allocSuccess = image->CreateDirect(plan.createW, plan.createH, plan.depth, plan.levelsToCreate, actualFmt, imageLayout, usage, &barrier, mapping);
+		barrier.Flush(cmdInit);
+	}
 	if (!allocSuccess) {
 		WARN_LOG(Log::G3D, "Texture cache ran out of GPU memory; decimating");
+		recycled_.DropAll(DestroyVulkanTexture);
 		decimationCounter_ = 0;
 		Decimate(entry, true);  // note: First parameter is "exceptThisOne".
 

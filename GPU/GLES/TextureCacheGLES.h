@@ -21,6 +21,7 @@
 #include "Common/GPU/OpenGL/GLCommon.h"
 #include "Common/GPU/OpenGL/GLRenderManager.h"
 #include "Common/GPU/thin3d.h"
+#include "GPU/Common/TextureRecycler.h"
 #include "GPU/GPUState.h"
 #include "GPU/Common/TextureCacheCommon.h"
 
@@ -49,6 +50,7 @@ public:
 
 	bool GetCurrentTextureDebug(GPUDebugBuffer &buffer, int level, bool *isFramebuffer) override;
 
+	void StartFrame() override;
 	void DeviceLost() override;
 	void DeviceRestore(Draw::DrawContext *draw) override;
 
@@ -71,6 +73,9 @@ private:
 	GLRenderManager *render_;
 
 	GLRTexture *lastBoundTexture_ = nullptr;
+
+	// Single-level textures that were dropped, to upload into again: see TextureRecycler.h.
+	TextureRecycler<GLRTexture> recycled_;
 
 	FramebufferManagerGLES *framebufferManagerGL_;
 	DrawEngineGLES *drawEngine_;

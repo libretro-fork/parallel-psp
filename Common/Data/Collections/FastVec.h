@@ -230,3 +230,66 @@ private:
 	T data_[size]{};
 	size_t maxIndex_ = 0;
 };
+
+// FastVec for the short lists a draw-path helper builds and flushes at once (barriers, copy
+// regions): the first N elements live in the object, so the usual case takes nothing from the
+// heap. Longer lists spill to the heap and keep that storage. T must be trivially copyable.
+template <class T, size_t N>
+class InlineVec {
+public:
+	InlineVec() {}
+	InlineVec(const InlineVec &) = delete;
+	InlineVec &operator=(const InlineVec &) = delete;
+	~InlineVec() {
+		if (data_ != inline_)
+			free(data_);
+	}
+
+	T &push_uninitialized() {
+		if (size_ == capacity_)
+			Grow(capacity_ * 2);
+		return data_[size_++];
+	}
+	void push_back(const T &t) {
+		push_uninitialized() = t;
+	}
+
+	void reserve(size_t count) {
+		if (count > capacity_)
+			Grow(count);
+	}
+	// Shrinks only: growing is push_uninitialized's job.
+	void resize(size_t count) {
+		if (count < size_)
+			size_ = count;
+	}
+	void clear() { size_ = 0; }
+
+	size_t size() const { return size_; }
+	bool empty() const { return size_ == 0; }
+	T *data() { return data_; }
+	const T *data() const { return data_; }
+	T &operator[](size_t index) { return data_[index]; }
+	const T &operator[](size_t index) const { return data_[index]; }
+
+private:
+	void Grow(size_t capacity) {
+		T *grown = (T *)malloc(capacity * sizeof(T));
+		if (!grown) {
+			// Out of memory: the newest element overwrites the last rather than running past the end.
+			if (size_ > 0)
+				size_--;
+			return;
+		}
+		memcpy(grown, data_, size_ * sizeof(T));
+		if (data_ != inline_)
+			free(data_);
+		data_ = grown;
+		capacity_ = capacity;
+	}
+
+	T inline_[N];
+	T *data_ = inline_;
+	size_t size_ = 0;
+	size_t capacity_ = N;
+};

@@ -14,7 +14,7 @@ class VulkanBarrierBatch {
 public:
 	VulkanBarrierBatch(const VulkanBarrierBatch &) = delete;
 	VulkanBarrierBatch &operator=(const VulkanBarrierBatch &) = delete;
-	VulkanBarrierBatch() : imageBarriers_(4) {}
+	VulkanBarrierBatch() {}
 	~VulkanBarrierBatch();
 
 	bool empty() const { return imageBarriers_.empty(); }
@@ -70,7 +70,8 @@ public:
 	}
 
 private:
-	FastVec<VkImageMemoryBarrier> imageBarriers_;
+	// A batch is made and flushed around every texture upload: its usual few barriers are inline.
+	InlineVec<VkImageMemoryBarrier, 4> imageBarriers_;
 	FastVec<VkBufferMemoryBarrier> bufferBarriers_;
 	VkPipelineStageFlags srcStageMask_ = 0;
 	VkPipelineStageFlags dstStageMask_ = 0;

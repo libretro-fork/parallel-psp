@@ -18,6 +18,7 @@
 #pragma once
 
 #include "Common/Data/Collections/Hashmaps.h"
+#include "GPU/Common/TextureRecycler.h"
 #include "GPU/GPUState.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
 #include "GPU/Common/TextureCacheCommon.h"
@@ -117,6 +118,10 @@ private:
 		uint8_t dstHeightScale;
 		bool useFinalOutputSize;
 	};
+
+	// Images of dropped textures, to upload into again: see TextureRecycler.h.
+	TextureRecycler<VulkanTexture> recycled_;
+	void RecycleTexture(VulkanTexture *tex);
 
 	void LoadVulkanTextureLevel(TexCacheEntry &entry, uint8_t *writePtr, int rowPitch,  int level, int scaleFactor, VkFormat dstFmt);
 	static VkFormat GetDestFormat(GETextureFormat format, GEPaletteFormat clutFormat) ;

@@ -51,6 +51,7 @@
 #include <jni.h>
 #endif
 
+#include "GPU/Common/TextureRecycler.h"
 #include "ext/basis_universal/basisu_transcoder.h"
 #include "Common/Data/Collections/TinySet.h"
 #include "Common/Data/Collections/FastVec.h"
@@ -196,6 +197,54 @@ bool TestMathUtil() {
 
 // A failed assertion is reported and the code after it runs: a core does not take its
 // frontend down, and puts no dialog in front of it.
+// What a texture cache keeps of dropped textures: nothing dropped in the current frame is handed
+// out, and the holder stays within its count, its bytes and its age.
+bool TestTextureRecycler() {
+	static int destroyed;
+	destroyed = 0;
+	auto destroy = [](int *) { destroyed++; };
+	auto any = [](const int *) { return true; };
+	static int texA, texB, texC, texD;
+	TextureRecycler<int, 2> r;
+
+	r.Put(&texA, 100, destroy);
+	// Dropped in this frame: a draw of this frame may still sample it.
+	EXPECT_TRUE(r.Take(any) == nullptr);
+	r.NextFrame();
+	EXPECT_TRUE(r.Take([](const int *t) { return t == &texB; }) == nullptr);
+	EXPECT_TRUE(r.Take(any) == &texA);
+	EXPECT_EQ_INT(r.Count(), 0);
+	EXPECT_EQ_INT(r.Asked(), 3);
+	EXPECT_EQ_INT(r.Taken(), 1);
+
+	// Over the count: the oldest makes room.
+	r.Put(&texA, 100, destroy);
+	r.NextFrame();
+	r.Put(&texB, 100, destroy);
+	r.Put(&texC, 100, destroy);
+	EXPECT_EQ_INT(destroyed, 1);
+	EXPECT_EQ_INT(r.Count(), 2);
+	EXPECT_TRUE(r.Take([](const int *t) { return t == &texA; }) == nullptr);
+
+	// Over the bytes: the same, and one too large for the budget is not kept at all.
+	r.Put(&texD, r.MAX_BYTES + 1, destroy);
+	EXPECT_EQ_INT(destroyed, 2);
+	EXPECT_EQ_INT(r.Count(), 2);
+	r.DropAll(destroy);
+	EXPECT_EQ_INT(destroyed, 4);
+	r.Put(&texA, r.MAX_BYTES - 50, destroy);
+	r.Put(&texB, 100, destroy);
+	EXPECT_EQ_INT(destroyed, 5);
+	EXPECT_EQ_INT(r.Count(), 1);
+
+	// Age.
+	r.NextFrame();
+	r.DropOlderThan(r.Frame(), destroy);
+	EXPECT_EQ_INT(destroyed, 6);
+	EXPECT_EQ_INT(r.Count(), 0);
+	return true;
+}
+
 // An allocation the transcoder's containers cannot get is a failure to report, not an abort.
 bool TestBasisVectorAllocFails() {
 	struct Big { uint8_t bytes[1 << 20]; };
@@ -3061,6 +3110,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(MathUtil),
 	TEST_ITEM(AssertCarriesOn),
 	TEST_ITEM(BasisVectorAllocFails),
+	TEST_ITEM(TextureRecycler),
 	TEST_ITEM(Parsers),
 	TEST_ITEM(TruncateCpy),
 	TEST_ITEM(MemBlockInfoSaveState),

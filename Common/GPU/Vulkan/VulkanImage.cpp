@@ -57,6 +57,11 @@ bool VulkanTexture::CreateDirect(int w, int h, int depth, int numMips, VkFormat 
 	depth_ = (int16_t)depth;
 	numMips_ = (int16_t)numMips;
 	format_ = format;
+	usage_ = usage;
+	if (mapping)
+		mapping_ = *mapping;
+	else
+		mapping_ = { VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY };
 
 	VkImageAspectFlags aspect = IsDepthStencilFormat(format) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
 
@@ -271,6 +276,14 @@ void VulkanTexture::GenerateMips(VkCommandBuffer cmd, int firstMipToGenerate, bo
 		barrier->dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
 		batch.Flush(cmd);
 	}
+}
+
+bool VulkanTexture::Matches(int w, int h, int depth, int numMips, VkFormat format, VkImageUsageFlags usage, const VkComponentMapping *mapping) const {
+	static const VkComponentMapping identity = { VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY };
+	const VkComponentMapping &m = mapping ? *mapping : identity;
+	return image_ != VK_NULL_HANDLE && width_ == w && height_ == h && depth_ == depth && numMips_ == numMips
+		&& format_ == format && usage_ == usage
+		&& mapping_.r == m.r && mapping_.g == m.g && mapping_.b == m.b && mapping_.a == m.a;
 }
 
 void VulkanTexture::EndCreate(VkCommandBuffer cmd, bool vertexTexture, VkPipelineStageFlags prevStage, VkImageLayout layout) {

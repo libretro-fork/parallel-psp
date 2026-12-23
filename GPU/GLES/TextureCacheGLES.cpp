@@ -55,7 +55,15 @@ void TextureCacheGLES::ReleaseTexture(TexCacheEntry *entry, bool delete_them) {
 	// Delete even when !delete_them (device lost): the GLRTexture is a heap object that only the deleter
 	// frees, and the deleter skips the GL calls itself once the context is gone.
 	if (entry->textureName && render_) {
-		render_->DeleteTexture(entry->textureName);
+		GLRTexture *tex = entry->textureName;
+		// One with a single level is kept to be uploaded into again: see TextureRecycler.h. Its
+		// GL object is specified anew by the upload. With mip levels, how many of them the next
+		// texture loads would have to match as well, so those go.
+		if (delete_them && tex->numMips == 1 && tex->target == GL_TEXTURE_2D) {
+			recycled_.Put(tex, tex->w * tex->h * 4, [this](GLRTexture *gone) { render_->DeleteTexture(gone); });
+		} else {
+			render_->DeleteTexture(tex);
+		}
 	}
 	entry->textureName = nullptr;
 }
@@ -229,7 +237,11 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 	}
 
 	if (plan.depth == 1) {
-		entry->textureName = render_->CreateTexture(GL_TEXTURE_2D, tw, th, 1, plan.levelsToCreate);
+		GLRTexture *kept = nullptr;
+		if (plan.levelsToCreate == 1) {
+			kept = recycled_.Take([&](const GLRTexture *tex) { return tex->w == tw && tex->h == th; });
+		}
+		entry->textureName = kept ? kept : render_->CreateTexture(GL_TEXTURE_2D, tw, th, 1, plan.levelsToCreate);
 	} else {
 		_dbg_assert_(draw_->GetDeviceCaps().texture3DSupported);
 		entry->textureName = render_->CreateTexture(GL_TEXTURE_3D, tw, th, plan.depth, 1);
@@ -412,8 +424,18 @@ bool TextureCacheGLES::GetCurrentTextureDebug(GPUDebugBuffer &buffer, int level,
 	return result;
 }
 
+void TextureCacheGLES::StartFrame() {
+	TextureCacheCommon::StartFrame();
+	recycled_.NextFrame();
+	recycled_.DropOlderThan(recycled_.Frame() - recycled_.KEEP_FRAMES, [this](GLRTexture *gone) { render_->DeleteTexture(gone); });
+}
+
 void TextureCacheGLES::DeviceLost() {
 	TextureCacheCommon::DeviceLost();
+	if (recycled_.Asked() > 0)
+		INFO_LOG(Log::G3D, "%d single-level textures built, %d of them into the texture of a dropped one", recycled_.Asked(), recycled_.Taken());
+	if (render_)
+		recycled_.DropAll([this](GLRTexture *gone) { render_->DeleteTexture(gone); });
 	draw_ = nullptr;
 	render_ = nullptr;
 }

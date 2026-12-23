@@ -22,6 +22,7 @@
 #include <memory>
 
 #include "Common/CommonTypes.h"
+#include "Common/Data/Collections/NodePool.h"
 #include "Common/MemoryUtil.h"
 #include "Core/System.h"
 #include "GPU/GPU.h"
@@ -159,7 +160,20 @@ enum class TexStatus : u16 {
 ENUM_CLASS_BITOPS(TexStatus);
 
 // TODO: Shrink this struct. There is some fluff.
+struct TexCacheEntryTag {};
+struct TexCacheNodeTag {};
+
 struct TexCacheEntry {
+	// A texture whose contents or palette change makes a new entry each time and the old one is
+	// dropped some frames later, so entries come from a pool that keeps them.
+	static void *operator new(size_t size) {
+		return PooledNodeAllocator<TexCacheEntry, TexCacheEntryTag>().allocate(1);
+	}
+	static void operator delete(void *p) {
+		if (p)
+			PooledNodeAllocator<TexCacheEntry, TexCacheEntryTag>().deallocate((TexCacheEntry *)p, 1);
+	}
+
 	TexCacheEntry() = default;
 	TexCacheEntry(const TexCacheEntry &) = delete;
 	TexCacheEntry &operator=(const TexCacheEntry &) = delete;
@@ -231,7 +245,9 @@ std::string TexStatusToString(TexStatus status);
 // Can't be unordered_map, we use lower_bound ... although for some reason that (used to?) compiles on MSVC.
 // Would really like to replace this with DenseHashMap but can't as long as we need lower_bound.
 // Additionally, TexCacheEntry is not that big, maybe it's beneficial to remove the unique_ptr indirection.
-typedef std::map<u64, std::unique_ptr<TexCacheEntry>> TexCache;
+// The nodes are pooled for the same reason as the entries.
+typedef std::map<u64, std::unique_ptr<TexCacheEntry>, std::less<u64>,
+	PooledNodeAllocator<std::pair<const u64, std::unique_ptr<TexCacheEntry>>, TexCacheNodeTag>> TexCache;
 
 // Urgh.
 #ifdef IGNORE

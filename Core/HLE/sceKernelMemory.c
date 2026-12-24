@@ -155,8 +155,7 @@ BlockAllocator kernelMemory   = BLOCK_ALLOC_INIT(256);
 BlockAllocator volatileMemory = BLOCK_ALLOC_INIT(256);
 
 static bool tlsplUsedIndexes[TLSPL_NUM_INDEXES];
-/* The blocks that threads give back when they end: the thread and then the pool, for each. In the
- * order of the threads, and for the same thread in the order it got them. */
+/* The blocks that threads give back when they end: pairs of the thread and the pool. */
 static uid_list_t tlsplThreadEndChecks;
 
 static int version_flags;
@@ -1580,41 +1579,6 @@ static TLSPL *get_tlspl(SceUID id, u32 *error)
 	return (TLSPL *)kernel_object_get(id, &kernel_tlspl_type, error);
 }
 
-/* The index of the thread's first one, or where that would go. */
-static int find_end_check(SceUID threadID)
-{
-	int i = 0;
-
-	while (i < tlsplThreadEndChecks.count && tlsplThreadEndChecks.ids[i] < threadID)
-		i += 2;
-	return i;
-}
-
-static bool is_end_check(int i, SceUID threadID)
-{
-	return i < tlsplThreadEndChecks.count && tlsplThreadEndChecks.ids[i] == threadID;
-}
-
-static void add_end_check(SceUID threadID, SceUID tlspl)
-{
-	uid_list_t *checks = &tlsplThreadEndChecks;
-	int i              = find_end_check(threadID);
-
-	while (is_end_check(i, threadID))
-		i += 2;
-	if (!uid_list_resize(checks, checks->count + 2))
-		return;
-	memmove(&checks->ids[i + 2], &checks->ids[i], (checks->count - 2 - i) * sizeof(*checks->ids));
-	checks->ids[i]     = threadID;
-	checks->ids[i + 1] = tlspl;
-}
-
-static void remove_end_check(int i)
-{
-	uid_list_remove_at(&tlsplThreadEndChecks, i + 1);
-	uid_list_remove_at(&tlsplThreadEndChecks, i);
-}
-
 static void do_state_end_checks(PointerWrap *p)
 {
 	uid_list_t *checks = &tlsplThreadEndChecks;
@@ -1657,11 +1621,11 @@ static void free_tls(TLSPL *tls, SceUID threadID)
 	MemsetGuest(address, 0, tls->ntls.blockSize);
 
 	/* First, let's remove the end check for the freeing thread. */
-	for (i = find_end_check(threadID); is_end_check(i, threadID); i += 2)
+	for (i = uid_pairs_find(&tlsplThreadEndChecks, threadID); uid_pairs_is(&tlsplThreadEndChecks, i, threadID); i += 2)
 	{
 		if (tlsplThreadEndChecks.ids[i + 1] == tls->base.uid)
 		{
-			remove_end_check(i);
+			uid_pairs_remove_at(&tlsplThreadEndChecks, i);
 			break;
 		}
 	}
@@ -1687,7 +1651,7 @@ static void free_tls(TLSPL *tls, SceUID threadID)
 		wait_resume(waiting, addrPtr != TLSPL_WAITVALUE_RETURN_ADDR ? 0 : (int)address);
 
 		/* Gotta watch the thread to quit as well, since they've allocated now. */
-		add_end_check(waiting, tls->base.uid);
+		uid_pairs_add(&tlsplThreadEndChecks, waiting, tls->base.uid);
 
 		/* No need to continue or free it, we're done. */
 		return;
@@ -1709,10 +1673,10 @@ static void tlspl_thread_end(SceUID threadID)
 		wait_list_remove_thread(&tlspl_waits, &tls->waits, threadID);
 
 	/* Unlock all pools the thread had locked. */
-	while (is_end_check(i = find_end_check(threadID), threadID))
+	while (uid_pairs_is(&tlsplThreadEndChecks, i = uid_pairs_find(&tlsplThreadEndChecks, threadID), threadID))
 	{
 		tls = get_tlspl(tlsplThreadEndChecks.ids[i + 1], &error);
-		remove_end_check(i);
+		uid_pairs_remove_at(&tlsplThreadEndChecks, i);
 		if (tls)
 			free_tls(tls, threadID);
 	}
@@ -1875,7 +1839,7 @@ static u32 allocate_tls(TLSPL *tls)
 		return 0;
 
 	tls->usage.ids[block] = threadID;
-	add_end_check(threadID, tls->base.uid);
+	uid_pairs_add(&tlsplThreadEndChecks, threadID, tls->base.uid);
 	tls->ntls.freeBlocks--;
 
 	/* We clear the blocks upon first allocation (and also when they are freed, both are necessary.) */

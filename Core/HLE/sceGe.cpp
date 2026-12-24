@@ -37,7 +37,7 @@
 #include "Core/HLE/sceKernelMemory.h"
 #include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceKernelInterrupt.h"
-#include "Core/HLE/KernelWaitHelpers.h"
+#include "Core/HLE/KernelWait.h"
 #include "GPU/GPUState.h"
 #include "GPU/GPUCommon.h"
 
@@ -327,7 +327,7 @@ static bool __GeTriggerWait(WaitType waitType, SceUID waitId, WaitingThreadList 
 	// TODO: Do they ever get a result other than 0?
 	bool wokeThreads = false;
 	for (int threadID : waitingThreads)
-		wokeThreads |= HLEKernel::ResumeFromWait(threadID, waitType, waitId, 0);
+		wokeThreads |= wait_finish(threadID, waitType, waitId, 0);
 	waitingThreads.clear();
 	gstate_c.textureSyncTimeDomain++;
 	gpuStats.perFrame.numGEInterrupts++;

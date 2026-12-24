@@ -304,6 +304,8 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceJpeg.c \
 	       $(COREDIR)/HLE/sceKernel.cpp \
 	       $(COREDIR)/HLE/UidList.c \
+	       $(COREDIR)/HLE/ThreadQueue.c \
+	       $(COREDIR)/HLE/HLECalls.c \
 	       $(COREDIR)/HLE/sceKernelAlarm.c \
 	       $(COREDIR)/HLE/sceKernelEventFlag.c \
 	       $(COREDIR)/HLE/sceKernelHeap.c \
@@ -314,7 +316,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceKernelMsgPipe.c \
 	       $(COREDIR)/HLE/sceKernelMutex.c \
 	       $(COREDIR)/HLE/sceKernelSemaphore.c \
-	       $(COREDIR)/HLE/sceKernelThread.cpp \
+	       $(COREDIR)/HLE/sceKernelThread.c \
 	       $(COREDIR)/HLE/sceKernelTime.c \
 	       $(COREDIR)/HLE/sceKernelVTimer.c \
 	       $(COREDIR)/HLE/sceVideocodec.cpp \

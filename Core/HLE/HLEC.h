@@ -97,6 +97,12 @@ bool hleIsKernelMode(void);
 void hle_reschedule(const char *reason);
 /* The same, and runs the callbacks that are ready. */
 void hle_reschedule_callbacks(const char *reason);
+/* hleEnqueueCall was called. */
+void hle_calls_queued(void);
+/* The instruction for a system call, or one that isn't valid. */
+u32 hle_syscall_op(const char *module, u32 nid);
+/* That and a return, at the address. */
+void hle_write_syscall(const char *module, u32 nid, u32 address);
 /* printf for the guest: the format's arguments are the call's from firstVarArg on. Writes at most
  * limit bytes to dst if limit is above 0, and returns the length without a limit. */
 int hle_sprintf(u32 dst, int limit, u32 fmt, int firstVarArg);

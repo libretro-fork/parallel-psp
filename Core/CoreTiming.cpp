@@ -518,3 +518,11 @@ void coretiming_restore(int event, const char *name, coretiming_callback_t callb
 void coretiming_remove(int event) {
 	CoreTiming::RemoveEvent(event);
 }
+
+void coretiming_advance() {
+	CoreTiming::Advance(currentMIPS);
+}
+
+void coretiming_idle() {
+	CoreTiming::Idle(currentMIPS);
+}

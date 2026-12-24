@@ -8,14 +8,6 @@
 
 #include <memory>
 
-// Using constants instead of numbers for readability reason, since PSP_THREAD_ATTR_KERNEL/USER is located in sceKernelThread.cpp instead of sceKernelThread.h
-#ifndef PSP_THREAD_ATTR_KERNEL
-#define PSP_THREAD_ATTR_KERNEL 0x00001000
-#endif
-#ifndef PSP_THREAD_ATTR_USER
-#define PSP_THREAD_ATTR_USER 0x80000000
-#endif
-
 // Similar to https://ftp.netbsd.org/pub/NetBSD/NetBSD-current/src/sys/sys/fd_set.h
 #define		PSP_NET_INET_FD_SETSIZE		256		// PSP can support upto 256 fd(s) while the default FD_SETSIZE on Windows is only 64 
 #define		PSP_NET_INET_NFDBITS		32		// Default: 32 = sizeof(u32) * 8 (8-bits of each byte) = number of bits for each element in fds_bits

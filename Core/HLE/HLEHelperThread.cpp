@@ -21,7 +21,7 @@
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLEHelperThread.h"
-#include "Core/HLE/KernelWaitHelpers.h"
+#include "Core/HLE/KernelWait.h"
 #include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceKernelMemory.h"
 #include "Core/MIPS/MIPSCodeUtils.h"
@@ -65,7 +65,7 @@ void HLEHelperThread::AllocEntry(u32 size) {
 }
 
 void HLEHelperThread::Create(const char *threadName, u32 prio, int stacksize) {
-	id_ = __KernelCreateThreadInternal(threadName, __KernelGetCurThreadModuleId(), entry_, prio, stacksize, 0x00001000);
+	id_ = __KernelCreateThreadInternal(threadName, __KernelGetCurThreadModuleId(), entry_, prio, stacksize, 0x00001000, NULL);
 }
 
 void HLEHelperThread::DoState(PointerWrap &p) {
@@ -95,7 +95,7 @@ void HLEHelperThread::ChangePriority(u32 prio) {
 }
 
 void HLEHelperThread::Resume(WaitType waitType, SceUID uid, int result) {
-	bool res = HLEKernel::ResumeFromWait(id_, waitType, uid, result);
+	bool res = wait_finish(id_, waitType, uid, result);
 	if (!res) {
 		ERROR_LOG(Log::HLE, "Failed to wake helper thread from wait");
 	}

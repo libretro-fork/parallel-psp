@@ -55,7 +55,6 @@
 #include "Core/HLE/sceNetAdhoc.h"
 #include "Core/HLE/sceNet.h"
 #include "Core/HLE/proAdhocServer.h"
-#include "Core/HLE/KernelWaitHelpers.h"
 #include "Core/HLE/NetAdhocCommon.h"
 
 #include "Common/Net/Cancel.h"
@@ -584,7 +583,7 @@ static void __AdhocctlNotify(u64 userdata, int cyclesLate) {
 		result = SCE_NET_ADHOCCTL_ERROR_WLAN_SWITCH_OFF;
 
 	u32 waitVal = __KernelGetWaitValue(threadID, &error);
-	__KernelResumeThreadFromWait(threadID, result);
+	__KernelResumeThreadFromWait64(threadID, result);
 	DEBUG_LOG(Log::sceNet, "Returning (WaitID: %d, error: %08x) Result (%08x) of sceNetAdhocctl - Opcode: %d, State: %d", waitID, error, (int)result, waitVal, adhocctlState);
 
 	// We are done with this request
@@ -616,7 +615,7 @@ static void __AdhocctlState(u64 userdata, int cyclesLate) {
 			isAdhocctlBusy = false;
 	}
 
-	__KernelResumeThreadFromWait(threadID, result);
+	__KernelResumeThreadFromWait64(threadID, result);
 	DEBUG_LOG(Log::sceNet, "Returning (WaitID: %d, error: %08x) Result (%08x) of sceNetAdhocctl - Event: %d, State: %d", waitID, error, (int)result, event, adhocctlState);
 }
 
@@ -1861,7 +1860,7 @@ static void __AdhocSocketNotify(u64 userdata, int cyclesLate) {
 		break;
 	}
 
-	__KernelResumeThreadFromWait(threadID, result);
+	__KernelResumeThreadFromWait64(threadID, result);
 	DEBUG_LOG(Log::sceNet, "Returning (ThreadId: %d, WaitID: %d, error: %08x) Result (%08x) of sceNetAdhoc[%d] - SocketID: %d", threadID, waitID, error, (int)result, req.type, req.id);
 
 	// We are done with this socket
@@ -1912,7 +1911,7 @@ void __NetAdhocDoState(PointerWrap &p) {
 	if (s >= 2) {
 		Do(p, actionAfterMatchingMipsCall);
 		if (actionAfterMatchingMipsCall != -1) {
-			__KernelRestoreActionType(actionAfterMatchingMipsCall, AfterMatchingMipsCall::Create);
+			mips_action_restore(actionAfterMatchingMipsCall, &afterMatchingType);
 		}
 
 		Do(p, dummyThreadHackAddr);
@@ -1924,7 +1923,7 @@ void __NetAdhocDoState(PointerWrap &p) {
 	if (s >= 3) {
 		Do(p, actionAfterAdhocMipsCall);
 		if (actionAfterAdhocMipsCall != -1) {
-			__KernelRestoreActionType(actionAfterAdhocMipsCall, AfterAdhocMipsCall::Create);
+			mips_action_restore(actionAfterAdhocMipsCall, &afterAdhocType);
 		}
 
 		Do(p, matchingThreadHackAddr);
@@ -2144,9 +2143,9 @@ int sceNetAdhocctlInit(int stackSize, int prio, u32 productAddr) {
 	// Create fake PSP Thread for callback
 	// TODO: Should use a separated threads for friendFinder, matchingEvent, and matchingInput and created on AdhocctlInit & AdhocMatchingStart instead of here
 	netAdhocValidateLoopMemory();
-	threadAdhocID = __KernelCreateThread("AdhocThread", __KernelGetCurThreadModuleId(), dummyThreadHackAddr, prio, stackSize, PSP_THREAD_ATTR_USER, 0, true);
+	threadAdhocID = __KernelCreateThread("AdhocThread", __KernelGetCurThreadModuleId(), dummyThreadHackAddr, prio, stackSize, PSP_THREAD_ATTR_USER, 0, true, NULL, NULL);
 	if (threadAdhocID > 0) {
-		__KernelStartThread(threadAdhocID, 0, 0);
+		__KernelStartThread(threadAdhocID, 0, 0, false);
 	}
 
 	// TODO: Merging friendFinder (real) thread to AdhocThread (fake) thread on PSP side
@@ -5955,9 +5954,9 @@ void __NetTriggerCallbacks()
 		// FIXME: When Joining a group, Do we need to wait for group creator's peer data before triggering the callback to make sure the game not to thinks we're the group creator?
 		if ((flags != ADHOCCTL_EVENT_CONNECT && flags != ADHOCCTL_EVENT_GAME) || adhocConnectionType != ADHOC_JOIN || getActivePeerCount() > 0 || static_cast<s64>(now - adhocctlStartTime) > adhocDefaultTimeout)
 		{
-			// Since 0 is a valid index to types_ we use -1 to detects if it was loaded from an old save state
+			// Since 0 is a valid number we use -1 to detects if it was loaded from an old save state
 			if (actionAfterAdhocMipsCall < 0) {
-				actionAfterAdhocMipsCall = __KernelRegisterActionType(AfterAdhocMipsCall::Create);
+				actionAfterAdhocMipsCall = mips_action_register(&afterAdhocType);
 			}
 
 			delayus = adhocEventPollDelay; // May need to add an extra delay if a certain I/O Timing method causing disconnection issue
@@ -6009,9 +6008,8 @@ void __NetTriggerCallbacks()
 			for (std::map<int, AdhocctlHandler>::iterator it = adhocctlHandlers.begin(); it != adhocctlHandlers.end(); ++it) {
 				DEBUG_LOG(Log::sceNet, "AdhocctlCallback: [ID=%i][EVENT=%i][Error=%08x]", it->first, flags, error);
 				args[2] = it->second.argument;
-				AfterAdhocMipsCall* after = (AfterAdhocMipsCall*)__KernelCreateAction(actionAfterAdhocMipsCall);
-				after->SetData(it->first, flags, args[2]);
-				hleEnqueueCall(it->second.entryPoint, 3, args, after);
+				const u32 data[MIPS_ACTION_DATA] = { (u32)it->first, (u32)flags, args[2] };
+				hleEnqueueCall(it->second.entryPoint, 3, args, actionAfterAdhocMipsCall, data);
 			}
 			adhocctlEvents.pop_front();
 			// Since we don't have beforeAction, simulate it using ScheduleEvent

@@ -91,6 +91,8 @@ bool wait_list_unpause(const wait_kind_t *kind, wait_list_t *list, SceUID key, S
 /* Whether the thread still waits on the object, it can be released e.g. by
  * sceKernelReleaseWaitThread(). */
 bool wait_verify(SceUID thread, WaitType type, SceUID object);
+/* Wakes the thread if it still waits on that. */
+bool wait_finish(SceUID thread, WaitType type, SceUID object, int result);
 /* Wakes the thread, with its timeout cancelled and the time that was left written back. */
 void wait_resume(SceUID thread, int result);
 

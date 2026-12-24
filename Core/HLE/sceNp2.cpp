@@ -64,7 +64,7 @@ bool NpMatching2ProcessEvents() {
 		//if (it->first == handlerID)
 		{
 			DEBUG_LOG(Log::sceNet, "NpMatching2Callback [HandlerID=%i][EventID=%04x][State=%04x][ArgsPtr=%08x]", it->first, event, stat, it->second.argument);
-			hleEnqueueCall(it->second.entryPoint, 7, args.data);
+			hleEnqueueCall(it->second.entryPoint, 7, args.data, MIPS_ACTION_NONE, nullptr);
 		}
 	}
 
@@ -72,7 +72,7 @@ bool NpMatching2ProcessEvents() {
 	u32* inStruct = (u32*)Memory::GetPointerOrException(inStructPtr);
 	if (Memory::IsValidAddress(inStruct[0])) {
 		DEBUG_LOG(Log::sceNet, "NpMatching2Callback [ServerID=%i][EventID=%04x][State=%04x][FuncAddr=%08x][ArgsPtr=%08x]", *(u32*)Memory::GetPointerOrException(serverIdPtr), event, stat, inStruct[0], inStruct[1]);
-		hleEnqueueCall(inStruct[0], 7, args.data);
+		hleEnqueueCall(inStruct[0], 7, args.data, MIPS_ACTION_NONE, nullptr);
 	}
 	return true;
 }

@@ -5,10 +5,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "Core/CoreC.h"
 #include "Core/CoreTimingC.h"
+#include "Core/HLE/HLECalls.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/KernelC.h"
 #include "Core/HLE/KernelWait.h"
+#include "Core/HLE/ThreadQueue.h"
+#include "Core/HLE/UidList.h"
 #include "Core/HLE/sceKernelAlarm.h"
 #include "Core/HLE/sceKernelInterrupt.h"
 #include "Core/HLE/sceKernelMemory.h"
@@ -35,6 +39,8 @@ static int event_count;
 
 MIPSState *currentMIPS = &cpu;
 void mips_set_pc(u32 address) { pc = address; }
+u32 mips_pc(void) { return pc; }
+retro_atomic_int_t coreState;
 int CPU_HZ = 222000000;
 u64 coretiming_ticks(void) { return now * 222; }
 u64 coretiming_us(void) { return now; }
@@ -92,6 +98,8 @@ void GenericLog(int type, int level, const char *file, int line, const char *fmt
 
 void RegisterHLEModule(const char *name, int count, const HLEFunction *table) { (void)name; (void)count; (void)table; }
 void hleLeave(void) {}
+void hleSkipDeadbeef(void) {}
+void hle_calls_queued(void) {}
 void hleEatCycles(int cycles) { (void)cycles; }
 void hleCheckCurrentCallbacks(void) {}
 bool hleIsKernelMode(void) { return false; }
@@ -231,6 +239,180 @@ static void test_vpl(void)
 	CHECK(sceKernelDeleteVpl(vpl) == 0);
 }
 
+/* Against a list that is searched from the start: threads of few priorities, in many numbers. */
+static void test_thread_queue(void)
+{
+	static thread_queue_t queue;
+	static struct { u32 priority; SceUID id; } model[601];
+	static const u32 priorities[4] = { 8, 32, 33, 127 };
+	u32 random = 1;
+	int count  = 0;
+	int step;
+	int i;
+
+	CHECK(thread_queue_peek(&queue) == 0);
+	CHECK(thread_queue_pop(&queue) == 0);
+	for (step = 0; step < 20000; step++)
+	{
+		u32 priority;
+		int best = -1;
+		int at   = -1;
+
+		random   = random * 1103515245 + 12345;
+		priority = priorities[(random >> 16) & 3];
+		for (i = 0; i < count; i++)
+		{
+			if (best < 0 || model[i].priority < model[best].priority)
+				best = i;
+			if (at < 0 && model[i].priority == priority)
+				at = i;
+		}
+		CHECK(thread_queue_peek(&queue) == (best < 0 ? 0 : model[best].id));
+		CHECK(thread_queue_is_empty(&queue, priority) == (at < 0));
+
+		switch ((random >> 20) % (step < 10000 ? 5 : 7))
+		{
+		case 0:
+		case 1:
+		case 2:
+			if (count == 600)
+				break;
+			i = ((random >> 24) & 1) ? 0 : count;
+			memmove(&model[i + 1], &model[i], (count - i) * sizeof(model[0]));
+			model[i].priority = priority;
+			model[i].id       = step + 1;
+			count++;
+			if (i == 0)
+				thread_queue_push_front(&queue, priority, step + 1);
+			else
+				thread_queue_push_back(&queue, priority, step + 1);
+			break;
+		case 3:
+			if (at < 0)
+				break;
+			thread_queue_rotate(&queue, priority);
+			model[count] = model[at];
+			memmove(&model[at], &model[at + 1], (count - at) * sizeof(model[0]));
+			break;
+		case 4:
+			if (at < 0)
+				break;
+			thread_queue_remove(&queue, priority, model[at].id);
+			count--;
+			memmove(&model[at], &model[at + 1], (count - at) * sizeof(model[0]));
+			break;
+		default:
+			if (best < 0)
+				break;
+			if (model[best].priority >= priority)
+				CHECK(thread_queue_pop_better(&queue, priority) == 0);
+			CHECK(thread_queue_pop(&queue) == model[best].id);
+			count--;
+			memmove(&model[best], &model[best + 1], (count - best) * sizeof(model[0]));
+			break;
+		}
+	}
+	thread_queue_clear(&queue);
+	CHECK(thread_queue_peek(&queue) == 0);
+}
+
+/* Pairs with the same key stay in the order they came, and removing one leaves the others. */
+static void test_uid_pairs(void)
+{
+	uid_list_t list;
+	int i;
+
+	memset(&list, 0, sizeof(list));
+	uid_pairs_add(&list, 5, 50);
+	uid_pairs_add(&list, -16, 1);
+	uid_pairs_add(&list, 5, 51);
+	uid_pairs_add(&list, 4, 40);
+	i = uid_pairs_find(&list, 5);
+	CHECK(list.count == 8);
+	CHECK(uid_pairs_is(&list, i, 5) && list.ids[i + 1] == 50);
+	CHECK(uid_pairs_is(&list, i + 2, 5) && list.ids[i + 3] == 51);
+	CHECK(!uid_pairs_is(&list, i + 4, 5));
+	uid_pairs_remove_at(&list, i);
+	i = uid_pairs_find(&list, 5);
+	CHECK(uid_pairs_is(&list, i, 5) && list.ids[i + 1] == 51);
+	CHECK(uid_pairs_is(&list, uid_pairs_find(&list, -16), -16));
+	CHECK(!uid_pairs_is(&list, uid_pairs_find(&list, 6), 6));
+	uid_list_free(&list);
+}
+
+/* Two calls that a system call makes, and after the last of them its action makes one more. */
+
+#define CALL_1  0x08900200
+#define CALL_2  0x08900300
+#define CALL_3  0x08900400
+#define CALLER  0x08900500
+#define RETURNS 0x08900600
+
+u32 HLEMipsCallReturnAddress(void) { return RETURNS; }
+
+static void first_done(const u32 *data, mips_result_t *result)
+{
+	CHECK(data[0] == 11 && data[5] == 16);
+	CHECK(result->v0 == 0x1000 && result->v1 == 0x2000);
+	result->v1 = 0x3000;
+}
+
+static void second_done(const u32 *data, mips_result_t *result)
+{
+	const u32 arg = 33;
+
+	CHECK(result->v1 == 0x3000);
+	result->v0 = data[0] + cpu.r[MIPS_REG_V0];
+	hleEnqueueCall(CALL_3, 1, &arg, MIPS_ACTION_NONE, NULL);
+}
+
+static void test_calls(void)
+{
+	static const mips_action_type_t first     = { first_done, NULL };
+	static const mips_action_type_t second    = { second_done, NULL };
+	static const u32 data_1[MIPS_ACTION_DATA] = { 11, 12, 13, 14, 15, 16 };
+	static const u32 data_2[MIPS_ACTION_DATA] = { 20 };
+	static const u32 args[2]                  = { 1, 2 };
+	const u32 sp            = 0x09900000;
+	const int first_action  = mips_action_register(&first);
+	const int second_action = mips_action_register(&second);
+
+	CHECK(first_action != second_action);
+	pc                 = CALLER;
+	cpu.r[MIPS_REG_SP] = sp;
+	cpu.r[MIPS_REG_V0] = 0x1000;
+	cpu.r[MIPS_REG_V1] = 0x2000;
+	hleEnqueueCall(CALL_1, 2, args, first_action, data_1);
+	hleEnqueueCall(CALL_2, 1, args + 1, second_action, data_2);
+	hle_calls_flush();
+	CHECK(pc == CALL_1 && cpu.r[MIPS_REG_A0] == 1 && cpu.r[MIPS_REG_A1] == 2 && cpu.r[MIPS_REG_RA] == RETURNS);
+	CHECK(cpu.r[MIPS_REG_SP] < sp);
+
+	HLEReturnFromMipsCall();
+	CHECK(pc == CALL_2 && cpu.r[MIPS_REG_A0] == 2 && cpu.r[MIPS_REG_RA] == RETURNS);
+
+	cpu.r[MIPS_REG_V0] = 7;
+	HLEReturnFromMipsCall();
+	hle_calls_flush();
+	CHECK(pc == CALL_3 && cpu.r[MIPS_REG_A0] == 33);
+
+	cpu.r[MIPS_REG_V0] = 8;
+	HLEReturnFromMipsCall();
+	CHECK(pc == CALLER && cpu.r[MIPS_REG_SP] == sp);
+	CHECK(cpu.r[MIPS_REG_V0] == 27 && cpu.r[MIPS_REG_V1] == 0x3000);
+
+	/* A game that wrote over it gets an error, and not a loop without end. */
+	hleEnqueueCall(CALL_1, 2, args, second_action, data_2);
+	hleEnqueueCall(CALL_2, 1, args, second_action, data_2);
+	hle_calls_flush();
+	WriteUnchecked_U32(0, cpu.r[MIPS_REG_SP] + ReadUnchecked_U32(cpu.r[MIPS_REG_SP]));
+	HLEReturnFromMipsCall();
+	CHECK(CORE_STATE() == CORE_RUNTIME_ERROR);
+
+	hle_calls_shutdown();
+	mips_action_clear();
+}
+
 int main(void)
 {
 	u8 *memory = (u8 *)calloc(1, g_MemorySize);
@@ -243,6 +425,9 @@ int main(void)
 	test_vpl();
 	test_cancelled_alarm();
 	test_deleted_vtimer();
+	test_thread_queue();
+	test_uid_pairs();
+	test_calls();
 
 	kernel_object_clear();
 	__KernelMemoryShutdown();

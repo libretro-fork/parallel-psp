@@ -69,7 +69,7 @@
 #include "Core/HLE/scePsmf.h"
 #include "Core/HLE/sceAtrac.h"
 #include "Core/HLE/sceIo.h"
-#include "Core/HLE/KernelWaitHelpers.h"
+#include "Core/HLE/KernelWait.h"
 #include "Core/ELF/ParamSFO.h"
 
 #include "GPU/Debugger/Playback.h"
@@ -328,29 +328,6 @@ void PSPModule::ExportVar(const VarSymbolExport &var) {
 
 KERNEL_OBJECT_TYPE(kernel_module_type, PSPModule, PPSSPP_KERNEL_TMID_Module, "Module", SCE_KERNEL_ERROR_UNKNOWN_MODULE);
 
-class AfterModuleEntryCall : public PSPAction {
-public:
-	AfterModuleEntryCall() {}
-	SceUID moduleID_;
-	u32 retValAddr;
-	void run(MipsCall &call) override;
-	void DoState(PointerWrap &p) override {
-		auto s = p.Section("AfterModuleEntryCall", 1);
-		if (!s)
-			return;
-
-		Do(p, moduleID_);
-		Do(p, retValAddr);
-	}
-	static PSPAction *Create() {
-		return new AfterModuleEntryCall;
-	}
-};
-
-void AfterModuleEntryCall::run(MipsCall &call) {
-	Memory::WriteOrException_U32(retValAddr, currentMIPS->r[MIPS_REG_V0]);
-}
-
 //////////////////////////////////////////////////////////////////////////
 // MODULES
 //////////////////////////////////////////////////////////////////////////
@@ -383,6 +360,7 @@ struct SceKernelSMOption {
 
 //////////////////////////////////////////////////////////////////////////
 // STATE BEGIN
+// Nothing uses it anymore, but states number the ones after it.
 static int actionAfterModule;
 
 static std::set<SceUID> loadedModules;
@@ -393,7 +371,7 @@ static bool g_runningVSH = false;
 //////////////////////////////////////////////////////////////////////////
 
 static void __KernelModuleInit() {
-	actionAfterModule = __KernelRegisterActionType(AfterModuleEntryCall::Create);
+	actionAfterModule = mips_action_register(NULL);
 }
 
 void __KernelModuleDoState(PointerWrap &p) {
@@ -404,7 +382,7 @@ void __KernelModuleDoState(PointerWrap &p) {
 	Do(p, actionAfterModule);
 
 	// TODO: Only needed during read, right?
-	__KernelRestoreActionType(actionAfterModule, AfterModuleEntryCall::Create);
+	mips_action_restore(actionAfterModule, NULL);
 
 	if (s >= 2) {
 		Do(p, loadedModules);
@@ -2520,10 +2498,8 @@ int __KernelStartModule(SceUID moduleId, u32 argsize, u32 argAddr, u32 returnVal
 			// trampoline the way the CFW and JPCSP's ModuleMgrForUser do. It goes in the unused lower
 			// part of the thread's k0 exception-scratch area: above the initial stack pointer (so the
 			// handler's own frames can't reach it) and below the fields FillStack wrote at k0 + 0xC0.
-			u32 threadError;
-			PSPThread *startThread = kernelObjects.Get<PSPThread>(threadID, threadError);
-			u32 k0 = startThread ? startThread->context.r[MIPS_REG_K0] : 0;
-			if (startThread && Memory::IsValidRange(k0 + 0x80, 0x30)) {
+			u32 k0 = __KernelGetThreadReg(threadID, MIPS_REG_K0);
+			if (Memory::IsValidRange(k0 + 0x80, 0x30)) {
 				u32 tramp = k0 + 0x80;
 				// Split the module struct pointer into LUI/ADDIU halves (ADDIU sign-extends).
 				const u32 modPtr = module->modulePtr.ptr;
@@ -2541,8 +2517,7 @@ int __KernelStartModule(SceUID moduleId, u32 argsize, u32 argAddr, u32 returnVal
 				Memory::WriteUnchecked_U32(MIPS_MAKE_LW(MIPS_REG_RA, MIPS_REG_SP, 8), tramp + 0x24);
 				Memory::WriteUnchecked_U32(MIPS_MAKE_J(entryAddr), tramp + 0x28);
 				Memory::WriteUnchecked_U32(MIPS_MAKE_ADDIU(MIPS_REG_SP, MIPS_REG_SP, 16), tramp + 0x2C);
-				startThread->context.pc = tramp;
-				startThread->nt.entrypoint = tramp;
+				__KernelSetThreadEntry(threadID, tramp);
 				DEBUG_LOG(Log::sceModule, "Installed start module handler %08x for %s (module struct %08x) at %08x", g_startModuleHandler, module->nm.name, modPtr, tramp);
 			}
 		}
@@ -2780,7 +2755,7 @@ void __KernelReturnFromModuleFunc() {
 		module->nm.status = MODULE_STATUS_STOPPED;
 	for (auto it = module->waitingThreads.begin(), end = module->waitingThreads.end(); it < end; ++it) {
 		// Still waiting?
-		if (HLEKernel::VerifyWait(it->threadID, WAITTYPE_MODULE, leftModuleID))
+		if (wait_verify(it->threadID, WAITTYPE_MODULE, leftModuleID))
 		{
 			if (module->nm.status == MODULE_STATUS_UNLOADING) {
 				// TODO: Maybe should maintain the exitCode?
@@ -2797,9 +2772,9 @@ void __KernelReturnFromModuleFunc() {
 	// Check if we need to wake up a plugin waiting thread
 	if (module->pluginWaitingThread) {
 		u32 error;
-		PSPThread *plugin_waiting_thread = kernelObjects.Get<PSPThread>(module->pluginWaitingThread, error);
-		if (plugin_waiting_thread && HLEKernel::VerifyWait(module->pluginWaitingThread, WAITTYPE_PLUGIN, plugin_waiting_thread->moduleId)) {
-			PSPModule *plugin_waiting_module = kernelObjects.Get<PSPModule>(plugin_waiting_thread->moduleId, error);
+		SceUID waitingModuleID;
+		if (__KernelGetThreadModuleId(module->pluginWaitingThread, &waitingModuleID) && wait_verify(module->pluginWaitingThread, WAITTYPE_PLUGIN, waitingModuleID)) {
+			PSPModule *plugin_waiting_module = kernelObjects.Get<PSPModule>(waitingModuleID, error);
 			if (plugin_waiting_module) {
 				for (auto it = plugin_waiting_module->startingPlugins.begin(), end = plugin_waiting_module->startingPlugins.end(); it < end; ++it) {
 					if (*it == leftModuleID) {

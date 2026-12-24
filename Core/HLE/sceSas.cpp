@@ -150,7 +150,7 @@ static void sasMixFinish(u64 userdata, int cycleslate) {
 		// Wait until it's actually complete before waking the thread.
 		__SasDrain();
 
-		__KernelResumeThreadFromWait(threadID, result);
+		__KernelResumeThreadFromWait64(threadID, result);
 		__KernelReSchedule("woke from sas mix");
 	} else {
 		WARN_LOG(Log::HLE, "Someone else woke up SAS-blocked thread?");

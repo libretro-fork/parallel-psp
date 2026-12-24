@@ -322,6 +322,14 @@ bool wait_verify(SceUID thread, WaitType type, SceUID object)
 	return id == object && error == 0;
 }
 
+bool wait_finish(SceUID thread, WaitType type, SceUID object, int result)
+{
+	if (!wait_verify(thread, type, object))
+		return false;
+	__KernelResumeThreadFromWait(thread, result);
+	return true;
+}
+
 void wait_resume(SceUID thread, int result)
 {
 	u32 error;

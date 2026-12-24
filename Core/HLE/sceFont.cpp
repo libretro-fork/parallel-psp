@@ -374,119 +374,57 @@ private:
 	DISALLOW_COPY_AND_ASSIGN(LoadedFont);
 };
 
-class PostAllocCallback : public PSPAction {
-public:
-	PostAllocCallback() {}
-	static PSPAction *Create() { return new PostAllocCallback(); }
-	void DoState(PointerWrap &p) override {
-		auto s = p.Section("PostAllocCallback", 1, 2);
-		if (!s)
-			return;
+// What the calls to the game's memory functions are followed by. The first of the data is always
+// the index of the font library.
+static void PostAllocState(PointerWrap *p, u32 *data) {
+	const int ver = state_section(p, "PostAllocCallback", 1, 2);
+	if (!ver)
+		return;
+	STATE_DO(p, data[0]);
+	if (ver >= 2)
+		STATE_DO(p, data[1]);
+	state_section_end(p, "PostAllocCallback");
+}
 
-		Do(p, fontLibID_);
-		if (s >= 2) {
-			Do(p, errorCodePtr_);
-		} else {
-			errorCodePtr_ = 0;
-		}
-	}
-	void run(MipsCall &call) override;
-	void SetFontLib(u32 fontLibID, u32 errorCodePtr) { fontLibID_ = fontLibID; errorCodePtr_ = errorCodePtr; }
+static void PostOpenState(PointerWrap *p, u32 *data) {
+	if (!state_section(p, "PostOpenCallback", 1, 1))
+		return;
+	STATE_DO(p, data[0]);
+	state_section_end(p, "PostOpenCallback");
+}
 
-private:
-	int fontLibID_ = -1;
-	u32 errorCodePtr_ = 0;
+static void PostOpenAllocState(PointerWrap *p, u32 *data) {
+	if (!state_section(p, "PostOpenAllocCallback", 1, 1))
+		return;
+	state_do(p, data, 3 * sizeof(u32));
+	state_section_end(p, "PostOpenAllocCallback");
+}
 
-	DISALLOW_COPY_AND_ASSIGN(PostAllocCallback);
-};
+static void PostCharInfoAllocState(PointerWrap *p, u32 *data) {
+	if (!state_section(p, "PostCharInfoAllocCallback", 1, 1))
+		return;
+	STATE_DO(p, data[0]);
+	state_section_end(p, "PostCharInfoAllocCallback");
+}
 
-class PostOpenCallback : public PSPAction {
-public:
-	PostOpenCallback() {}
-	static PSPAction *Create() { return new PostOpenCallback(); }
-	void DoState(PointerWrap &p) override {
-		auto s = p.Section("PostOpenCallback", 1);
-		if (!s)
-			return;
+static void PostCharInfoFreeState(PointerWrap *p, u32 *data) {
+	if (!state_section(p, "PostCharInfoFreeCallback", 1, 1))
+		return;
+	state_do(p, data, 2 * sizeof(u32));
+	state_section_end(p, "PostCharInfoFreeCallback");
+}
 
-		Do(p, fontLibID_);
-	}
-	void run(MipsCall &call) override;
-	void SetFontLib(int fontLibID) { fontLibID_ = fontLibID; }
+static void PostAllocRun(const u32 *data, mips_result_t *result);
+static void PostOpenRun(const u32 *data, mips_result_t *result);
+static void PostOpenAllocRun(const u32 *data, mips_result_t *result);
+static void PostCharInfoAllocRun(const u32 *data, mips_result_t *result);
+static void PostCharInfoFreeRun(const u32 *data, mips_result_t *result);
 
-private:
-	int fontLibID_ = -1;
-
-	DISALLOW_COPY_AND_ASSIGN(PostOpenCallback);
-};
-
-class PostOpenAllocCallback : public PSPAction {
-public:
-	PostOpenAllocCallback() {}
-	static PSPAction *Create() { return new PostOpenAllocCallback(); }
-	void DoState(PointerWrap &p) override {
-		auto s = p.Section("PostOpenAllocCallback", 1);
-		if (!s)
-			return;
-
-		Do(p, fontLibID_);
-		Do(p, fontHandle_);
-		Do(p, fontIndex_);
-	}
-	void run(MipsCall &call) override;
-	void SetFontLib(int fontLibID) { fontLibID_ = fontLibID; }
-	void SetFont(u32 handle, int index) { fontHandle_ = handle; fontIndex_ = index; }
-
-private:
-	int fontLibID_ = -1;
-	u32 fontHandle_ = 0;
-	int fontIndex_ = -1;
-
-	DISALLOW_COPY_AND_ASSIGN(PostOpenAllocCallback);
-};
-
-class PostCharInfoAllocCallback : public PSPAction {
-public:
-	PostCharInfoAllocCallback() {}
-	static PSPAction *Create() { return new PostCharInfoAllocCallback(); }
-	void DoState(PointerWrap &p) override {
-		auto s = p.Section("PostCharInfoAllocCallback", 1);
-		if (!s)
-			return;
-
-		Do(p, fontLibID_);
-	}
-	void run(MipsCall &call) override;
-	void SetFontLib(int fontLibID) { fontLibID_ = fontLibID; }
-
-private:
-	int fontLibID_ = -1;
-
-	DISALLOW_COPY_AND_ASSIGN(PostCharInfoAllocCallback);
-};
-
-class PostCharInfoFreeCallback : public PSPAction {
-public:
-	PostCharInfoFreeCallback() {}
-	static PSPAction *Create() { return new PostCharInfoFreeCallback(); }
-	void DoState(PointerWrap &p) override {
-		auto s = p.Section("PostCharInfoFreeCallback", 1);
-		if (!s)
-			return;
-
-		Do(p, fontLibID_);
-		Do(p, charInfo_);
-	}
-	void run(MipsCall &call) override;
-	void SetFontLib(int fontLibID) { fontLibID_ = fontLibID; }
-	void SetCharInfo(PSPPointer<PGFCharInfo> charInfo) { charInfo_ = charInfo; }
-
-private:
-	int fontLibID_ = -1;
-	PSPPointer<PGFCharInfo> charInfo_;
-
-	DISALLOW_COPY_AND_ASSIGN(PostCharInfoFreeCallback);
-};
+static const mips_action_type_t postAllocType = { PostAllocRun, PostAllocState };
+static const mips_action_type_t postOpenType = { PostOpenRun, PostOpenState };
+static const mips_action_type_t postOpenAllocType = { PostOpenAllocRun, PostOpenAllocState };
+static const mips_action_type_t postCharInfoAllocType = { PostCharInfoAllocRun, PostCharInfoAllocState };
+static const mips_action_type_t postCharInfoFreeType = { PostCharInfoFreeRun, PostCharInfoFreeState };
 
 struct NativeFontLib {
 	FontNewLibParams params;
@@ -524,11 +462,9 @@ public:
 
 		// Technically, this should be four separate allocations.
 		u32 allocSize = 0x4C + params_.numFonts * 0x4C + params_.numFonts * 0x230 + (u32)internalFonts.size() * 0xA8;
-		PostAllocCallback *action = (PostAllocCallback *) __KernelCreateAction(actionPostAllocCallback);
-		action->SetFontLib(GetListID(), errorCodePtr);
-
-		u32 args[2] = { userDataAddr(), allocSize };
-		hleEnqueueCall(allocFuncAddr(), 2, args, action);
+		const u32 data[MIPS_ACTION_DATA] = { (u32)GetListID(), errorCodePtr };
+		const u32 args[2] = { userDataAddr(), allocSize };
+		hleEnqueueCall(allocFuncAddr(), 2, args, actionPostAllocCallback, data);
 	}
 
 	int GetListID() {
@@ -547,7 +483,7 @@ public:
 		if (handle_) {  // Avoid calling free-callback on double-free
 			if (coreState != CORE_POWERDOWN) {
 				u32 args[2] = { userDataAddr(), (u32)handle_ };
-				hleEnqueueCall(freeFuncAddr(), 2, args);
+				hleEnqueueCall(freeFuncAddr(), 2, args, MIPS_ACTION_NONE, nullptr);
 			}
 		}
 		handle_ = 0;
@@ -660,12 +596,9 @@ public:
 			allocSize += loadedFont->GetFont()->getSize();
 		}
 
-		PostOpenAllocCallback *action = (PostOpenAllocCallback *)__KernelCreateAction(actionPostOpenAllocCallback);
-		action->SetFontLib(GetListID());
-		action->SetFont(loadedFont->Handle(), foundFontIndex);
-
-		u32 args[2] = { userDataAddr(), allocSize };
-		hleEnqueueCall(allocFuncAddr(), 2, args, action);
+		const u32 data[MIPS_ACTION_DATA] = { (u32)GetListID(), loadedFont->Handle(), (u32)foundFontIndex };
+		const u32 args[2] = { userDataAddr(), allocSize };
+		hleEnqueueCall(allocFuncAddr(), 2, args, actionPostOpenAllocCallback, data);
 
 		return loadedFont;
 	}
@@ -683,7 +616,7 @@ public:
 				bool deallocate = allowClose && openAllocatedAddresses_[i] != 0;
 				if (deallocate && coreState != CORE_POWERDOWN) {
 					u32 args[2] = { userDataAddr(), openAllocatedAddresses_[i] };
-					hleEnqueueCall(freeFuncAddr(), 2, args);
+					hleEnqueueCall(freeFuncAddr(), 2, args, MIPS_ACTION_NONE, nullptr);
 					openAllocatedAddresses_[i] = 0;
 				}
 				break;
@@ -697,7 +630,7 @@ public:
 	void flushFont() {
 		if (charInfoBitmapAddress_ != 0 && coreState != CORE_POWERDOWN) {
 			u32 args[2] = { userDataAddr(), charInfoBitmapAddress_ };
-			hleEnqueueCall(freeFuncAddr(), 2, args);
+			hleEnqueueCall(freeFuncAddr(), 2, args, MIPS_ACTION_NONE, nullptr);
 			charInfoBitmapAddress_ = 0;
 		}
 	}
@@ -784,60 +717,56 @@ private:
 	DISALLOW_COPY_AND_ASSIGN(FontLib);
 };
 
-void PostAllocCallback::run(MipsCall &call) {
-	INFO_LOG(Log::sceFont, "Entering PostAllocCallback::run");
-	u32 v0 = currentMIPS->r[MIPS_REG_V0];
+// Null, having said so, if a savestate or the game got rid of it.
+static FontLib *FontLibOf(const u32 *data) {
+	FontLib *fontLib = data[0] < fontLibList.size() ? fontLibList[data[0]] : nullptr;
+	if (!fontLib)
+		ERROR_LOG(Log::sceFont, "No font library %d for a call that returned", (int)data[0]);
+	return fontLib;
+}
+
+static void PostAllocRun(const u32 *data, mips_result_t *result) {
+	const u32 v0 = currentMIPS->r[MIPS_REG_V0];
 	if (v0 == 0) {
 		// TODO: Who deletes fontLib?
-		if (errorCodePtr_)
-			Memory::WriteOrException_U32(SCE_FONT_ERROR_OUT_OF_MEMORY, errorCodePtr_);
-		call.setReturnValue(0);
-	} else {
-		_dbg_assert_(fontLibID_ >= 0);
-		FontLib *fontLib = fontLibList[fontLibID_];
+		if (data[1])
+			Memory::WriteOrException_U32(SCE_FONT_ERROR_OUT_OF_MEMORY, data[1]);
+		result->v0 = 0;
+	} else if (FontLib *fontLib = FontLibOf(data)) {
 		fontLib->AllocDone(v0);
-		fontLibMap[fontLib->handle()] = fontLibID_;
+		fontLibMap[fontLib->handle()] = data[0];
 		// This is the same as v0 above.
-		call.setReturnValue(fontLib->handle());
+		result->v0 = fontLib->handle();
 	}
-	INFO_LOG(Log::sceFont, "Leaving PostAllocCallback::run");
 }
 
-void PostOpenCallback::run(MipsCall &call) {
-	_dbg_assert_(fontLibID_ >= 0);
-	FontLib *fontLib = fontLibList[fontLibID_];
-	u32 v0 = currentMIPS->r[MIPS_REG_V0];
-	fontLib->SetFileFontHandle(v0);
+static void PostOpenRun(const u32 *data, mips_result_t *result) {
+	if (FontLib *fontLib = FontLibOf(data))
+		fontLib->SetFileFontHandle(currentMIPS->r[MIPS_REG_V0]);
 }
 
-void PostOpenAllocCallback::run(MipsCall &call) {
-	_dbg_assert_(fontLibID_ >= 0);
-	FontLib *fontLib = fontLibList[fontLibID_];
-	u32 v0 = currentMIPS->r[MIPS_REG_V0];
-	fontLib->SetOpenAllocatedAddress(fontIndex_, v0);
+static void PostOpenAllocRun(const u32 *data, mips_result_t *result) {
+	if (FontLib *fontLib = FontLibOf(data))
+		fontLib->SetOpenAllocatedAddress(data[2], currentMIPS->r[MIPS_REG_V0]);
 }
 
-void PostCharInfoAllocCallback::run(MipsCall &call) {
-	_dbg_assert_(fontLibID_ >= 0);
-	FontLib *fontLib = fontLibList[fontLibID_];
-	u32 v0 = currentMIPS->r[MIPS_REG_V0];
-	if (v0 == 0) {
-		call.setReturnValue(SCE_FONT_ERROR_OUT_OF_MEMORY); // From JPCSP, if alloc size is 0, still this error value?
-	} else {
+static void PostCharInfoAllocRun(const u32 *data, mips_result_t *result) {
+	const u32 v0 = currentMIPS->r[MIPS_REG_V0];
+	if (v0 == 0)
+		result->v0 = SCE_FONT_ERROR_OUT_OF_MEMORY; // From JPCSP, if alloc size is 0, still this error value?
+	else if (FontLib *fontLib = FontLibOf(data))
 		fontLib->SetCharInfoBitmapAddress(v0);
-	}
 }
 
-void PostCharInfoFreeCallback::run(MipsCall &call) {
-	FontLib *fontLib = fontLibList[fontLibID_];
+static void PostCharInfoFreeRun(const u32 *data, mips_result_t *result) {
+	FontLib *fontLib = FontLibOf(data);
+	const auto charInfo = PSPPointer<PGFCharInfo>::Create(data[1]);
+	if (!fontLib || !charInfo.IsValid())
+		return;
 	fontLib->SetCharInfoBitmapAddress(0);
 
-	u32 allocSize = charInfo_->bitmapWidth * charInfo_->bitmapHeight;
-	PostCharInfoAllocCallback *action = (PostCharInfoAllocCallback *)__KernelCreateAction(actionPostCharInfoAllocCallback);
-	action->SetFontLib(fontLibID_);
-
-	u32 args[2] = { fontLib->userDataAddr(), allocSize };
-	hleEnqueueCall(fontLib->allocFuncAddr(), 2, args, action);
+	const u32 args[2] = { fontLib->userDataAddr(), charInfo->bitmapWidth * charInfo->bitmapHeight };
+	hleEnqueueCall(fontLib->allocFuncAddr(), 2, args, actionPostCharInfoAllocCallback, data);
 }
 
 inline bool LoadedFont::GetCharInfo(int charCode, PGFCharInfo *charInfo, int glyphType) const {
@@ -1045,11 +974,11 @@ int GetInternalFontIndex(Font *font) {
 
 void __FontInit() {
 	useAllocCallbacks = true;
-	actionPostAllocCallback = __KernelRegisterActionType(PostAllocCallback::Create);
-	actionPostOpenCallback = __KernelRegisterActionType(PostOpenCallback::Create);
-	actionPostOpenAllocCallback = __KernelRegisterActionType(PostOpenAllocCallback::Create);
-	actionPostCharInfoAllocCallback = __KernelRegisterActionType(PostCharInfoAllocCallback::Create);
-	actionPostCharInfoFreeCallback = __KernelRegisterActionType(PostCharInfoFreeCallback::Create);
+	actionPostAllocCallback = mips_action_register(&postAllocType);
+	actionPostOpenCallback = mips_action_register(&postOpenType);
+	actionPostOpenAllocCallback = mips_action_register(&postOpenAllocType);
+	actionPostCharInfoAllocCallback = mips_action_register(&postCharInfoAllocType);
+	actionPostCharInfoFreeCallback = mips_action_register(&postCharInfoFreeType);
 }
 
 void __FontShutdown() {
@@ -1095,26 +1024,26 @@ void __FontDoState(PointerWrap &p) {
 	Do(p, fontMap);
 
 	Do(p, actionPostAllocCallback);
-	__KernelRestoreActionType(actionPostAllocCallback, PostAllocCallback::Create);
+	mips_action_restore(actionPostAllocCallback, &postAllocType);
 	if (s >= 2) {
 		useAllocCallbacks = true;
 	}
 	Do(p, actionPostOpenCallback);
-	__KernelRestoreActionType(actionPostOpenCallback, PostOpenCallback::Create);
+	mips_action_restore(actionPostOpenCallback, &postOpenType);
 	if (s >= 2) {
 		Do(p, actionPostOpenAllocCallback);
-		__KernelRestoreActionType(actionPostOpenAllocCallback, PostOpenAllocCallback::Create);
+		mips_action_restore(actionPostOpenAllocCallback, &postOpenAllocType);
 		Do(p, actionPostCharInfoAllocCallback);
-		__KernelRestoreActionType(actionPostCharInfoAllocCallback, PostCharInfoAllocCallback::Create);
+		mips_action_restore(actionPostCharInfoAllocCallback, &postCharInfoAllocType);
 		Do(p, actionPostCharInfoFreeCallback);
-		__KernelRestoreActionType(actionPostCharInfoFreeCallback, PostCharInfoFreeCallback::Create);
+		mips_action_restore(actionPostCharInfoFreeCallback, &postCharInfoFreeType);
 	} else {
 		useAllocCallbacks = false;
 		// The state numbered the action types without these, so the slots they got at boot may now
 		// belong to other types. Give them new ones.
-		actionPostOpenAllocCallback = __KernelRegisterActionType(PostOpenAllocCallback::Create);
-		actionPostCharInfoAllocCallback = __KernelRegisterActionType(PostCharInfoAllocCallback::Create);
-		actionPostCharInfoFreeCallback = __KernelRegisterActionType(PostCharInfoFreeCallback::Create);
+		actionPostOpenAllocCallback = mips_action_register(&postOpenAllocType);
+		actionPostCharInfoAllocCallback = mips_action_register(&postCharInfoAllocType);
+		actionPostCharInfoFreeCallback = mips_action_register(&postCharInfoFreeType);
 	}
 }
 
@@ -1451,18 +1380,13 @@ static int sceFontGetCharInfo(u32 fontHandle, u32 charCode, u32 charInfoPtr) {
 	u32 allocSize = charInfo->bitmapWidth * charInfo->bitmapHeight;
 	if (font->GetFontLib() && (charInfo->sfp26AdvanceH != 0 || charInfo->sfp26AdvanceV != 0)) {
 		if (font->GetFontLib()->GetCharInfoBitmapAddress() != 0) {
-			PostCharInfoFreeCallback *action = (PostCharInfoFreeCallback *)__KernelCreateAction(actionPostCharInfoFreeCallback);
-			action->SetFontLib(font->GetFontLib()->GetListID());
-			action->SetCharInfo(charInfo);
-
-			u32 args[2] = { font->GetFontLib()->userDataAddr(), font->GetFontLib()->GetCharInfoBitmapAddress() };
-			hleEnqueueCall(font->GetFontLib()->freeFuncAddr(), 2, args, action);
+			const u32 data[MIPS_ACTION_DATA] = { (u32)font->GetFontLib()->GetListID(), charInfoPtr };
+			const u32 args[2] = { font->GetFontLib()->userDataAddr(), font->GetFontLib()->GetCharInfoBitmapAddress() };
+			hleEnqueueCall(font->GetFontLib()->freeFuncAddr(), 2, args, actionPostCharInfoFreeCallback, data);
 		} else {
-			PostCharInfoAllocCallback *action = (PostCharInfoAllocCallback *)__KernelCreateAction(actionPostCharInfoAllocCallback);
-			action->SetFontLib(font->GetFontLib()->GetListID());
-
-			u32 args[2] = { font->GetFontLib()->userDataAddr(), allocSize };
-			hleEnqueueCall(font->GetFontLib()->allocFuncAddr(), 2, args, action);
+			const u32 data[MIPS_ACTION_DATA] = { (u32)font->GetFontLib()->GetListID() };
+			const u32 args[2] = { font->GetFontLib()->userDataAddr(), allocSize };
+			hleEnqueueCall(font->GetFontLib()->allocFuncAddr(), 2, args, actionPostCharInfoAllocCallback, data);
 		}
 	}
 

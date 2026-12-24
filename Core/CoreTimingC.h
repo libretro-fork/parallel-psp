@@ -27,6 +27,10 @@ void coretiming_restore(int event, const char *name, coretiming_callback_t callb
 void coretiming_schedule(s64 cycles, int event, u64 userdata);
 /* The cycles that were left. */
 s64 coretiming_unschedule(int event, u64 userdata);
+/* Runs the events that are due. */
+void coretiming_advance(void);
+/* Skips the time to the next one. */
+void coretiming_idle(void);
 /* All there are of that event. */
 void coretiming_remove(int event);
 

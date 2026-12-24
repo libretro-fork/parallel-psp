@@ -59,7 +59,8 @@
 #include "Core/HLE/sceKernelMemory.h"
 #include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceKernelInterrupt.h"
-#include "Core/HLE/KernelWaitHelpers.h"
+#include "Core/HLE/KernelWait.h"
+#include "Core/HLE/UidList.h"
 
 // For headless screenshots.
 #include "Core/HLE/sceDisplay.h"
@@ -205,6 +206,8 @@ static IoAsyncParams asyncParams[PSP_COUNT_FDS];
 static HLEHelperThread *asyncThreads[PSP_COUNT_FDS]{};
 static int asyncDefaultPriority = -1;
 
+extern const wait_kind_t asyncWaits;
+
 class FileNode : public KernelObject {
 public:
 	static const kernel_type_t *Type() { return &kernel_file_type; }
@@ -213,6 +216,8 @@ public:
 		if (handle != -1)
 			pspFileSystem.CloseFile(handle);
 		pgd_close(pgdInfo);
+		wait_list_free(&waits);
+		uid_list_free(&syncWaits);
 	}
 	const char *GetName() { return fullpath.c_str(); }
 
@@ -266,14 +271,14 @@ public:
 			}
 		}
 
-		Do(p, waitingThreads);
+		wait_list_do_state_waiting(&p, &asyncWaits, &waits);
 		if (s >= 2) {
-			Do(p, waitingSyncThreads);
+			uid_list_do_state(&p, &syncWaits);
 		}
 		if (s >= 3) {
 			Do(p, isTTY);
 		}
-		Do(p, pausedWaits);
+		wait_list_do_state_paused(&p, &asyncWaits, &waits);
 	}
 
 	std::string fullpath;
@@ -298,11 +303,9 @@ public:
 	u32 pgd_offset = 0;
 	PGD_DESC *pgdInfo = nullptr;
 
-	std::vector<SceUID> waitingThreads;
-	std::vector<SceUID> waitingSyncThreads;
-	// Key is the callback id it was for, or if no callback, the thread id.
-	// Value is actually meaningless but kept for consistency with other wait types.
-	std::map<SceUID, u64> pausedWaits;
+	// For the async result, and for reads and writes.
+	wait_list_t waits{};
+	uid_list_t syncWaits{};
 
 	bool isTTY = false;
 };
@@ -312,6 +315,13 @@ public:
 
 
 /******************************************************************************/
+
+const wait_kind_t asyncWaits = { WAITTYPE_ASYNCIO, &kernel_file_type, offsetof(FileNode, waits), sizeof(SceUID), -1, false };
+
+static void WaitForAsync(FileNode *f) {
+	const SceUID threadID = __KernelGetCurThread();
+	wait_list_insert(&asyncWaits, &f->waits, f->waits.count, &threadID);
+}
 
 u64 __IoCompleteAsyncIO(FileNode *f);
 
@@ -374,13 +384,13 @@ static void __IoFreeFd(int fd, u32 &error) {
 			}
 
 			// Wake anyone waiting on the file before closing it.
-			for (size_t i = 0; i < f->waitingThreads.size(); ++i) {
-				HLEKernel::ResumeFromWait(f->waitingThreads[i], WAITTYPE_ASYNCIO, f->GetUID(), (int)SCE_KERNEL_ERROR_WAIT_DELETE);
+			for (int i = 0; i < f->waits.count; ++i) {
+				wait_finish(*(const SceUID *)wait_list_at(&asyncWaits, &f->waits, i), WAITTYPE_ASYNCIO, f->GetUID(), SCE_KERNEL_ERROR_WAIT_DELETE);
 			}
 
 			CoreTiming::UnscheduleEvent(asyncNotifyEvent, fd);
-			for (size_t i = 0; i < f->waitingSyncThreads.size(); ++i) {
-				CoreTiming::UnscheduleEvent(syncNotifyEvent, ((u64)f->waitingSyncThreads[i] << 32) | fd);
+			for (int i = 0; i < f->syncWaits.count; ++i) {
+				CoreTiming::UnscheduleEvent(syncNotifyEvent, ((u64)f->syncWaits.ids[i] << 32) | fd);
 			}
 
 			// Discard any pending results.
@@ -438,16 +448,15 @@ static void __IoAsyncNotify(u64 userdata, int cyclesLate) {
 		__IoCompleteAsyncIO(f);
 	}
 
-	if (f->waitingThreads.empty()) {
+	if (f->waits.count == 0) {
 		return;
 	}
 
-	SceUID threadID = f->waitingThreads.front();
-	f->waitingThreads.erase(f->waitingThreads.begin());
+	SceUID threadID = *(const SceUID *)wait_list_at(&asyncWaits, &f->waits, 0);
+	wait_list_remove(&asyncWaits, &f->waits, 0);
 
 	u32 address = __KernelGetWaitValue(threadID, &error);
-	if (HLEKernel::VerifyWait(threadID, WAITTYPE_ASYNCIO, f->GetUID())) {
-		HLEKernel::ResumeFromWait(threadID, WAITTYPE_ASYNCIO, f->GetUID(), 0);
+	if (wait_finish(threadID, WAITTYPE_ASYNCIO, f->GetUID(), 0)) {
 		// Someone woke up, so it's no longer got one.
 		f->hasAsyncResult = false;
 
@@ -506,22 +515,30 @@ static void __IoSyncNotify(u64 userdata, int cyclesLate) {
 	f->pendingAsyncResult = false;
 	f->hasAsyncResult = false;
 
-	HLEKernel::ResumeFromWait(threadID, WAITTYPE_IO, fd, result);
-	f->waitingSyncThreads.erase(std::remove(f->waitingSyncThreads.begin(), f->waitingSyncThreads.end(), threadID), f->waitingSyncThreads.end());
+	if (wait_verify(threadID, WAITTYPE_IO, fd)) {
+		__KernelResumeThreadFromWait64(threadID, result);
+	}
+	const int waiting = uid_list_find(&f->syncWaits, threadID);
+	if (waiting >= 0) {
+		uid_list_remove_at(&f->syncWaits, waiting);
+	}
 	__KernelReSchedule("io completed");
 }
 
 static void __IoAsyncBeginCallback(SceUID threadID, SceUID prevCallbackId) {
-	auto result = HLEKernel::WaitBeginCallback<FileNode, WAITTYPE_ASYNCIO, SceUID>(threadID, prevCallbackId, -1);
-	if (result == HLEKernel::WAIT_CB_SUCCESS) {
+	const wait_result_t result = wait_begin_callback(&asyncWaits, threadID, prevCallbackId);
+	if (result == WAIT_CB_SUCCESS) {
 		DEBUG_LOG(Log::sceIo, "sceIoWaitAsync: Suspending wait for callback");
-	} else if (result == HLEKernel::WAIT_CB_BAD_WAIT_ID) {
+	} else if (result == WAIT_CB_BAD_WAIT_ID) {
 		WARN_LOG(Log::sceIo, "sceIoWaitAsync: beginning callback with bad wait id?");
 	}
 }
 
-static bool __IoCheckAsyncWait(FileNode *f, SceUID threadID, u32 &error, int result, bool &wokeThreads)
+static bool __IoCheckAsyncWait(KernelObject *o, void *waiter, int result, bool *wokeThreads)
 {
+	FileNode *f = static_cast<FileNode *>(o);
+	const SceUID threadID = *(const SceUID *)waiter;
+	u32 error;
 	int fd = -1;
 	for (int i = 0; i < (int)ARRAY_SIZE(fds); ++i) {
 		if (fds[i] == f->GetUID()) {
@@ -534,7 +551,7 @@ static bool __IoCheckAsyncWait(FileNode *f, SceUID threadID, u32 &error, int res
 		return true;
 	}
 
-	if (!HLEKernel::VerifyWait(threadID, WAITTYPE_ASYNCIO, f->GetUID())) {
+	if (!wait_verify(threadID, WAITTYPE_ASYNCIO, f->GetUID())) {
 		return true;
 	}
 
@@ -556,13 +573,12 @@ static bool __IoCheckAsyncWait(FileNode *f, SceUID threadID, u32 &error, int res
 	}
 
 	__KernelResumeThreadFromWait(threadID, result);
-	wokeThreads = true;
+	*wokeThreads = true;
 	return true;
 }
 
 static void __IoAsyncEndCallback(SceUID threadID, SceUID prevCallbackId) {
-	auto result = HLEKernel::WaitEndCallback<FileNode, WAITTYPE_ASYNCIO, SceUID>(threadID, prevCallbackId, -1, __IoCheckAsyncWait);
-	if (result == HLEKernel::WAIT_CB_RESUMED_WAIT) {
+	if (wait_end_callback(&asyncWaits, threadID, prevCallbackId, __IoCheckAsyncWait) == WAIT_CB_RESUMED_WAIT) {
 		DEBUG_LOG(Log::sceIo, "sceKernelWaitEventFlagCB: Resuming lock wait for callback");
 	}
 }
@@ -1128,7 +1144,7 @@ static u32 sceIoRead(int id, u32 data_addr, int size) {
 	if (!complete) {
 		__IoSchedSync(f, id, us);
 		__KernelWaitCurThread(WAITTYPE_IO, id, 0, 0, false, "io read");
-		f->waitingSyncThreads.push_back(__KernelGetCurThread());
+		uid_list_add(&f->syncWaits, __KernelGetCurThread());
 		return hleLogDebug(Log::sceIo, 0, "deferring result");
 	} else if (result >= 0) {
 		return hleDelayResult(hleLogDebug(Log::sceIo, result), "io read", us);
@@ -1263,7 +1279,7 @@ static u32 sceIoWrite(int id, u32 data_addr, int size) {
 		}
 		__IoSchedSync(f, id, us);
 		__KernelWaitCurThread(WAITTYPE_IO, id, 0, 0, false, "io write");
-		f->waitingSyncThreads.push_back(__KernelGetCurThread());
+		uid_list_add(&f->syncWaits, __KernelGetCurThread());
 		return hleLogDebug(Log::sceIo, 0, "deferring result");
 	} else if (result >= 0) {
 		if (__KernelIsDispatchEnabled()) {
@@ -2260,7 +2276,7 @@ static u32 sceIoGetAsyncStat(int id, u32 poll, u32 address) {
 				}
 
 				DEBUG_LOG(Log::sceIo, "%lli = sceIoGetAsyncStat(%i, %i, %08x): waiting", f->asyncResult, id, poll, address);
-				f->waitingThreads.push_back(__KernelGetCurThread());
+				WaitForAsync(f);
 				__KernelWaitCurThread(WAITTYPE_ASYNCIO, f->GetUID(), address, 0, false, "io waited");
 			}
 		} else if (f->hasAsyncResult) {
@@ -2303,7 +2319,7 @@ static int sceIoWaitAsync(int id, u32 address) {
 			if (!__KernelIsDispatchEnabled()) {
 				return hleLogDebug(Log::sceIo, SCE_KERNEL_ERROR_CAN_NOT_WAIT, "dispatch disabled");
 			}
-			f->waitingThreads.push_back(__KernelGetCurThread());
+			WaitForAsync(f);
 			__KernelWaitCurThread(WAITTYPE_ASYNCIO, f->GetUID(), address, 0, false, "io waited");
 			return hleLogDebug(Log::sceIo, 0, "waiting");
 		} else if (f->hasAsyncResult) {
@@ -2341,7 +2357,7 @@ static int sceIoWaitAsyncCB(int id, u32 address) {
 		hleCheckCurrentCallbacks();
 		if (f->pendingAsyncResult) {
 			// TODO: This seems to re-enable dispatch or something?
-			f->waitingThreads.push_back(__KernelGetCurThread());
+			WaitForAsync(f);
 			__KernelWaitCurThread(WAITTYPE_ASYNCIO, f->GetUID(), address, 0, true, "io waited");
 			return hleLogDebug(Log::sceIo, 0, "waiting");
 		} else if (f->hasAsyncResult) {

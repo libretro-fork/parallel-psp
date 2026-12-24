@@ -310,27 +310,19 @@ static void AnalyzeMpeg(const u8 *buffer, u32 validSize, MpegContext *ctx) {
 	INFO_LOG(Log::Mpeg, "First timestamp: %lld, Last timestamp: %lld", ctx->mpegFirstTimestamp, ctx->mpegLastTimestamp);
 }
 
-class PostPutAction : public PSPAction {
-public:
-	PostPutAction() {}
-	void setRingAddr(u32 ringAddr) { ringAddr_ = ringAddr; }
-	void setRemainingPackets(u32 remainingPackets) { remainingPackets_ = remainingPackets; }
-	static PSPAction *Create() { return new PostPutAction; }
-	void DoState(PointerWrap &p) override {
-		auto s = p.Section("PostPutAction", 1, 2);
-		if (!s)
-			return;
+// After the game has filled the ring buffer: its address, and how many packets are still to come.
+static void PostPutState(PointerWrap *p, u32 *data) {
+	const int ver = state_section(p, "PostPutAction", 1, 2);
+	if (!ver)
+		return;
+	STATE_DO(p, data[0]);
+	if (ver >= 2)
+		STATE_DO(p, data[1]);
+	state_section_end(p, "PostPutAction");
+}
 
-		Do(p, ringAddr_);
-		if (s >= 2) {
-			Do(p, remainingPackets_);
-		}
-	}
-	void run(MipsCall &call) override;
-private:
-	u32 ringAddr_ = 0;
-	s32 remainingPackets_ = 0;
-};
+static void PostPutRun(const u32 *data, mips_result_t *result);
+static const mips_action_type_t postPutType = { PostPutRun, PostPutState };
 
 static void ClearMpegContexts() {
 	for (const auto &[_, ctx] : g_mpegCtxs) {
@@ -350,7 +342,7 @@ void __MpegInit() {
 	sceMpegAvcResourceAddr = 0;
 	sceMpegAvcResourceDataAddr = 0;
 	sceMpegAvcResourceFlags = 0;
-	actionPostPut = __KernelRegisterActionType(PostPutAction::Create);
+	actionPostPut = mips_action_register(&postPutType);
 }
 
 void __MpegDoState(PointerWrap &p) {
@@ -386,7 +378,7 @@ void __MpegDoState(PointerWrap &p) {
 	}
 	Do(p, isMpegInit);
 	Do(p, actionPostPut);
-	__KernelRestoreActionType(actionPostPut, PostPutAction::Create);
+	mips_action_restore(actionPostPut, &postPutType);
 
 	Do(p, g_mpegCtxs);
 
@@ -1152,7 +1144,9 @@ static int sceMpegRingbufferAvailableSize(u32 ringbufferAddr) {
 	return hleNoLog(ringbuffer->packets - ringbuffer->packetsAvail);
 }
 
-void PostPutAction::run(MipsCall &call) {
+static void PostPutRun(const u32 *data, mips_result_t *result) {
+	const u32 ringAddr_ = data[0];
+	const s32 remainingPackets_ = (s32)data[1];
 	auto ringbuffer = PSPPointer<SceMpegRingBuffer>::Create(ringAddr_);
 
 	MpegContext *ctx = getMpegCtx(ringbuffer->mpeg);
@@ -1189,7 +1183,7 @@ void PostPutAction::run(MipsCall &call) {
 			// Bail out early - don't accept any of the packets, even the good ones.
 			// This happens during legit playback at the Burnout Legends menu!
 			ERROR_LOG(Log::Mpeg, "sceMpegRingbufferPut(): invalid mpeg data");
-			call.setReturnValue(SCE_MPEG_ERROR_INVALID_VALUE);
+			result->v0 = SCE_MPEG_ERROR_INVALID_VALUE;
 
 			if (mpegLibVersion <= 0x0103) {
 				// Act like they were actually added, but don't increment read pos.
@@ -1229,11 +1223,9 @@ void PostPutAction::run(MipsCall &call) {
 				writeOffset = ringbuffer->packetsWritePos % (s32)ringbuffer->packets;
 				u32 desiredPacketsThisRound = std::min(remainingPackets_, (s32)ringbuffer->packets - writeOffset);
 
-				PostPutAction* action = (PostPutAction*)__KernelCreateAction(actionPostPut);
-				action->setRingAddr(ringAddr_);
-				action->setRemainingPackets(remainingPackets_ - desiredPacketsThisRound);
+				const u32 next[MIPS_ACTION_DATA] = { ringAddr_, (u32)(remainingPackets_ - desiredPacketsThisRound) };
 				u32 args[3] = { (u32)ringbuffer->data + (u32)writeOffset * 2048, desiredPacketsThisRound, (u32)ringbuffer->callback_args };
-				hleEnqueueCall(ringbuffer->callback_addr, 3, args, action); //Calling the callback
+				hleEnqueueCall(ringbuffer->callback_addr, 3, args, actionPostPut, next); //Calling the callback
 			}
 		}
 	}
@@ -1241,9 +1233,9 @@ void PostPutAction::run(MipsCall &call) {
 
 	if (packetsAddedThisRound < 0 && ringbufferPutPacketsAdded == 0) {
 		// Return an error.
-		call.setReturnValue(packetsAddedThisRound);
+		result->v0 = packetsAddedThisRound;
 	} else {
-		call.setReturnValue(ringbufferPutPacketsAdded);
+		result->v0 = ringbufferPutPacketsAdded;
 	}
 }
 
@@ -1281,13 +1273,11 @@ static u32 sceMpegRingbufferPut(u32 ringbufferAddr, int numPackets, int availabl
 		if (numPackets > 0) {
 			u32 desiredPacketsThisRound = std::min(numPackets, (s32)ringbuffer->packets - writeOffset); //min(How many avail, how many will fit)
 
-			PostPutAction *action = (PostPutAction *)__KernelCreateAction(actionPostPut);
-			action->setRingAddr(ringbufferAddr);
 			// Old savestate don't use this feature (useRingbufferPutCallbackMulti), just for compatibility.
-			action->setRemainingPackets(useRingbufferPutCallbackMulti ? numPackets - desiredPacketsThisRound : 0);
+			const u32 data[MIPS_ACTION_DATA] = { ringbufferAddr, useRingbufferPutCallbackMulti ? (u32)(numPackets - desiredPacketsThisRound) : 0u };
 
 			u32 args[3] = { (u32)ringbuffer->data + (u32)writeOffset * 2048, desiredPacketsThisRound, (u32)ringbuffer->callback_args };
-			hleEnqueueCall(ringbuffer->callback_addr, 3, args, action);
+			hleEnqueueCall(ringbuffer->callback_addr, 3, args, actionPostPut, data);
 		}
 	} else {
 		ERROR_LOG(Log::Mpeg, "sceMpegRingbufferPut: callback_addr zero");

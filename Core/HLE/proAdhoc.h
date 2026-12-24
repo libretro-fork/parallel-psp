@@ -32,6 +32,7 @@
 #include "Common/Net/Resolve.h"
 #include "Common/Serialize/Serializer.h"
 #include "Core/MemMap.h"
+#include "Core/HLE/HLECalls.h"
 #include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/sceKernelMutex.h"
@@ -741,34 +742,10 @@ typedef struct {
 
 class PointerWrap;
 
-class AfterAdhocMipsCall : public PSPAction {
-public:
-	AfterAdhocMipsCall() {}
-	static PSPAction* Create() { return new AfterAdhocMipsCall(); }
-	void DoState(PointerWrap& p) override;
-	void run(MipsCall& call) override;
-	void SetData(int handlerID, int eventId, u32_le argsAddr);
-
-private:
-	int HandlerID = -1;
-	int EventID = -1;
-	u32_le argsAddr = 0;
-};
-
-class AfterMatchingMipsCall : public PSPAction {
-public:
-	AfterMatchingMipsCall() {}
-	static PSPAction *Create() { return new AfterMatchingMipsCall(); }
-	void DoState(PointerWrap &p) override;
-	void run(MipsCall &call) override;
-	void SetData(int ContextID, int eventId, u32_le BufAddr);
-
-private:
-	int contextID = -1;
-	int EventID = -1;
-	u32_le bufAddr = 0;
-	SceNetAdhocMatchingContext* context = nullptr;
-};
+// After an Adhocctl handler, of which the data is the ID, the event and the argument, and after a
+// matching handler: the context's ID, the event and the buffer.
+extern const mips_action_type_t afterAdhocType;
+extern const mips_action_type_t afterMatchingType;
 
 extern int actionAfterAdhocMipsCall;
 extern int actionAfterMatchingMipsCall;

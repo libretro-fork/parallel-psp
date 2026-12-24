@@ -66,3 +66,36 @@ void uid_list_do_state(PointerWrap *p, uid_list_t *list)
 	if (count > 0)
 		state_do(p, list->ids, count * sizeof(*list->ids));
 }
+
+int uid_pairs_find(const uid_list_t *list, SceUID key)
+{
+	int i = 0;
+
+	while (i < list->count && list->ids[i] < key)
+		i += 2;
+	return i;
+}
+
+bool uid_pairs_is(const uid_list_t *list, int i, SceUID key)
+{
+	return i < list->count && list->ids[i] == key;
+}
+
+void uid_pairs_add(uid_list_t *list, SceUID key, SceUID id)
+{
+	int i = uid_pairs_find(list, key);
+
+	while (uid_pairs_is(list, i, key))
+		i += 2;
+	if (!uid_list_resize(list, list->count + 2))
+		return;
+	memmove(&list->ids[i + 2], &list->ids[i], (list->count - 2 - i) * sizeof(*list->ids));
+	list->ids[i]     = key;
+	list->ids[i + 1] = id;
+}
+
+void uid_pairs_remove_at(uid_list_t *list, int i)
+{
+	uid_list_remove_at(list, i + 1);
+	uid_list_remove_at(list, i);
+}

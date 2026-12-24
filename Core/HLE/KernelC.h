@@ -20,6 +20,10 @@ int sceKernelLoadModuleBufferUsbWlan(u32 size, u32 bufPtr, u32 flags, u32 lmopti
 /* Which loaded module and section the address falls in, as "EBOOT.BIN.text+1234". */
 bool DescribeModuleAddress(u32 address, char *buffer, size_t bufferSize);
 
+u32 __KernelGetModuleGP(int module);
+bool KernelModuleIsKernelMode(int module);
+extern u32 registeredExitCbId;
+
 /* sceKernelMemory: the memory partitions. */
 extern BlockAllocator userMemory;
 extern BlockAllocator kernelMemory;

@@ -259,7 +259,7 @@ void __KernelDoState(PointerWrap &p)
 		__InterruptsDoState(&p);
 		// Memory needs to be after kernel objects, which may free kernel memory.
 		__KernelMemoryDoState(&p);
-		__KernelThreadingDoState(p);
+		__KernelThreadingDoState(&p);
 		__KernelAlarmDoState(&p);
 		__KernelVTimerDoState(&p);
 		__KernelEventFlagDoState(&p);
@@ -326,7 +326,7 @@ void __KernelDoState(PointerWrap &p)
 			return;
 
 		__InterruptsDoStateLate(&p);
-		__KernelThreadingDoStateLate(p);
+		__KernelThreadingDoStateLate(&p);
 		// Legacy telemetry state, retained only to read existing savestates.
 		auto reporting = p.Section("Reporting", 0, 1);
 		if (reporting >= 1) {

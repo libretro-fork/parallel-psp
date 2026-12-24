@@ -24,6 +24,7 @@
 
 #include "Common/CommonTypes.h"
 #include "Common/Log.h"
+#include "Core/HLE/HLECalls.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/ConfigValues.h"
@@ -33,7 +34,6 @@
 #endif
 
 class PointerWrap;
-class PSPAction;
 struct HLEModule {
 	std::string_view name;
 	int numFunctions;
@@ -81,8 +81,6 @@ DisableHLEFlags GetEffectiveDisableHLEFlags();
 void hleReSchedule(const char *reason);
 // Reschedule and go into a callback processing state after the syscall finishes.
 void hleReSchedule(bool callbacks, const char *reason);
-// Enqueue a MIPS function to be called after this HLE call finishes.
-void hleEnqueueCall(u32 func, int argc, const u32 *argv, PSPAction *afterAction = nullptr);
 
 // Delays the result for usec microseconds, allowing other threads to run during this time.
 u32 hleDelayResult(u32 result, const char *reason, int usec);
@@ -120,8 +118,6 @@ void CallSyscallWithPC(MIPSOpcode op, u32 pc);  // better diagnostics
 void CallSyscallUnresolvedAtPC(u32 pc);
 void WriteFuncStub(u32 stubAddr, u32 symAddr);
 void WriteFuncMissingStub(u32 stubAddr, u32 nid);
-
-void HLEReturnFromMipsCall();
 
 const HLEFunction *GetSyscallFunctionData(MIPSOpcode op, u32 pcForDiagnostics);
 // For jit, the returned function takes the arg: const HLEFunction *

@@ -133,7 +133,7 @@ bool NpAuthProcessEvents() {
 		if (it->first == handlerID) {
 			DEBUG_LOG(Log::sceNet, "NpAuthCallback [HandlerID=%i][RequestID=%d][Result=%d][ArgsPtr=%08x]", it->first, id, result, it->second.argument);
 			// TODO: Update result / args.data[1] with the actual ticket length (or error code?)
-			hleEnqueueCall(it->second.entryPoint, 3, args.data);
+			hleEnqueueCall(it->second.entryPoint, 3, args.data, MIPS_ACTION_NONE, nullptr);
 		}
 	}
 	return true;

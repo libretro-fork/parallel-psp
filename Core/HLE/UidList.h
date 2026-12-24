@@ -27,6 +27,16 @@ void uid_list_remove_at(uid_list_t *list, int i);
 int uid_list_find(const uid_list_t *list, SceUID id);
 void uid_list_do_state(PointerWrap *p, uid_list_t *list);
 
+/* A list of pairs: two entries for each, a key and an id. By key, and those with the same one in the
+ * order they came. */
+
+/* Where the first with that key is, or would go. */
+int uid_pairs_find(const uid_list_t *list, SceUID key);
+/* Whether the pair at i, if there is one, has that key. */
+bool uid_pairs_is(const uid_list_t *list, int i, SceUID key);
+void uid_pairs_add(uid_list_t *list, SceUID key, SceUID id);
+void uid_pairs_remove_at(uid_list_t *list, int i);
+
 #ifdef __cplusplus
 }
 #endif

@@ -21,14 +21,6 @@
 
 #include "Core/HLE/NetInetConstants.h"
 
-// Using constants instead of numbers for readability reason, since PSP_THREAD_ATTR_KERNEL/USER is located in sceKernelThread.cpp instead of sceKernelThread.h
-#ifndef PSP_THREAD_ATTR_KERNEL
-#define PSP_THREAD_ATTR_KERNEL 0x00001000
-#endif
-#ifndef PSP_THREAD_ATTR_USER
-#define PSP_THREAD_ATTR_USER 0x80000000
-#endif
-
 // Option Names
 #define PSP_SO_REUSEPORT		0x0200
 #define PSP_SO_NBIO				0x1009
@@ -77,23 +69,6 @@ struct ApctlArgs {
 };
 
 class PointerWrap;
-
-class AfterApctlMipsCall : public PSPAction {
-public:
-	AfterApctlMipsCall() {}
-	static PSPAction* Create() { return new AfterApctlMipsCall(); }
-	void DoState(PointerWrap& p) override;
-	void run(MipsCall& call) override;
-	void SetData(int HandlerID, int OldState, int NewState, int Event, int Error, u32_le ArgsAddr);
-
-private:
-	int handlerID = -1;
-	int oldState = 0;
-	int newState = 0;
-	int event = 0;
-	int error = 0;
-	u32_le argsAddr = 0;
-};
 
 extern bool g_netInited;
 extern bool g_netApctlInited;

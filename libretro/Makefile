@@ -527,7 +527,8 @@ test/leaftest: test/leaftest.c $(LEAF_SOURCES)
 	$(CC) -O2 -std=c89 $(SOFTGPU_SANITIZE) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lm
 
 # Kernel objects against threads, a clock and interrupts of the test's own.
-KERNEL_SOURCES = ../Core/HLE/KernelObject.c ../Core/HLE/KernelWait.c ../Core/HLE/UidList.c \
+KERNEL_SOURCES = ../Core/HLE/HLECalls.c ../Core/HLE/KernelObject.c ../Core/HLE/KernelWait.c \
+	../Core/HLE/ThreadQueue.c ../Core/HLE/UidList.c \
 	../Core/HLE/sceKernelAlarm.c ../Core/HLE/sceKernelMemory.c ../Core/HLE/sceKernelVTimer.c \
 	../Core/Util/BlockAllocator.c
 test/kerneltest: test/kerneltest.c $(KERNEL_SOURCES)

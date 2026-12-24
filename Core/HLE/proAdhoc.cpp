@@ -1190,73 +1190,54 @@ void clearPeerList(SceNetAdhocMatchingContext * context)
 	// Free Peer Lock
 }
 
-void AfterMatchingMipsCall::DoState(PointerWrap & p) {
-	auto s = p.Section("AfterMatchingMipsCall", 1, 4);
-	if (!s)
+static void AfterMatchingState(PointerWrap *p, u32 *data) {
+	const int ver = state_section(p, "AfterMatchingMipsCall", 1, 4);
+	if (!ver)
 		return;
-	if (s >= 1) {
-		Do(p, EventID);
+	STATE_DO(p, data[1]);
+	if (ver >= 4) {
+		STATE_DO(p, data[0]);
+		STATE_DO(p, data[2]);
 	} else {
-		EventID = -1;
+		data[0] = (u32)-1;
+		data[2] = 0;
 	}
-	if (s >= 4) {
-		Do(p, contextID);
-		Do(p, bufAddr);
-	} else {
-		contextID = -1;
-		bufAddr = 0;
-	}
+	state_section_end(p, "AfterMatchingMipsCall");
 }
 
 // It seems After Actions being called in reverse order of Mipscall order (ie. MipsCall order of ACCEPT(6)->ESTABLISH(7) getting AfterAction order of ESTABLISH(7)->ACCEPT(6)
-void AfterMatchingMipsCall::run(MipsCall &call) {
-	if (context == NULL) {
-		context = findMatchingContext(contextID);
-	}
-	u32 v0 = currentMIPS->r[MIPS_REG_V0];
-	if (__IsInInterrupt()) ERROR_LOG(Log::sceNet, "AfterMatchingMipsCall::run [ID=%i][Event=%d] is Returning Inside an Interrupt!", contextID, EventID);
-	//SetMatchingInCallback(context, false);
-	DEBUG_LOG(Log::sceNet, "AfterMatchingMipsCall::run [ID=%i][Event=%d][%s] [cbId: %u][retV0: %08x]", contextID, EventID, mac2str((SceNetEtherAddr*)Memory::GetPointerOrException(bufAddr)).c_str(), call.cbId, v0);
-	if (Memory::IsValidAddress(bufAddr)) block_free(&userMemory, bufAddr);
-	//call.setReturnValue(v0);
+static void AfterMatchingRun(const u32 *data, mips_result_t *result) {
+	const u32 bufAddr = data[2];
+	if (__IsInInterrupt())
+		ERROR_LOG(Log::sceNet, "AfterMatchingMipsCall::run [ID=%i][Event=%d] is Returning Inside an Interrupt!", data[0], data[1]);
+	DEBUG_LOG(Log::sceNet, "AfterMatchingMipsCall::run [ID=%i][Event=%d][%08x] [retV0: %08x]", data[0], data[1], bufAddr, currentMIPS->r[MIPS_REG_V0]);
+	if (Memory::IsValidAddress(bufAddr))
+		block_free(&userMemory, bufAddr);
 }
 
-void AfterMatchingMipsCall::SetData(int ContextID, int eventId, u32_le BufAddr) {
-	contextID = ContextID;
-	EventID = eventId;
-	bufAddr = BufAddr;
-	context = findMatchingContext(ContextID);
-}
-
-void AfterAdhocMipsCall::DoState(PointerWrap & p) {
-	auto s = p.Section("AfterAdhocMipsCall", 1, 4);
-	if (!s)
+static void AfterAdhocState(PointerWrap *p, u32 *data) {
+	const int ver = state_section(p, "AfterAdhocMipsCall", 1, 4);
+	if (!ver)
 		return;
-	if (s >= 3) {
-		Do(p, HandlerID);
-		Do(p, EventID);
-		Do(p, argsAddr);
+	if (ver >= 3) {
+		state_do(p, data, 3 * sizeof(u32));
 	} else {
-		HandlerID = -1;
-		EventID = -1;
-		argsAddr = 0;
+		data[0] = (u32)-1;
+		data[1] = (u32)-1;
 	}
+	state_section_end(p, "AfterAdhocMipsCall");
 }
 
-void AfterAdhocMipsCall::run(MipsCall& call) {
-	u32 v0 = currentMIPS->r[MIPS_REG_V0];
-	if (__IsInInterrupt()) ERROR_LOG(Log::sceNet, "AfterAdhocMipsCall::run [ID=%i][Event=%d] is Returning Inside an Interrupt!", HandlerID, EventID);
+static void AfterAdhocRun(const u32 *data, mips_result_t *result) {
+	if (__IsInInterrupt())
+		ERROR_LOG(Log::sceNet, "AfterAdhocMipsCall::run [ID=%i][Event=%d] is Returning Inside an Interrupt!", data[0], data[1]);
 	SetAdhocctlInCallback(false);
 	isAdhocctlBusy = false;
-	DEBUG_LOG(Log::sceNet, "AfterAdhocMipsCall::run [ID=%i][Event=%d] [cbId: %u][retV0: %08x]", HandlerID, EventID, call.cbId, v0);
-	//call.setReturnValue(v0);
+	DEBUG_LOG(Log::sceNet, "AfterAdhocMipsCall::run [ID=%i][Event=%d] [retV0: %08x]", data[0], data[1], currentMIPS->r[MIPS_REG_V0]);
 }
 
-void AfterAdhocMipsCall::SetData(int handlerID, int eventId, u32_le ArgsAddr) {
-	HandlerID = handlerID;
-	EventID = eventId;
-	argsAddr = ArgsAddr;
-}
+const mips_action_type_t afterAdhocType = { AfterAdhocRun, AfterAdhocState };
+const mips_action_type_t afterMatchingType = { AfterMatchingRun, AfterMatchingState };
 
 int SetAdhocctlInCallback(bool IsInCB) {
 	IsAdhocctlInCB += (IsInCB?1:-1);

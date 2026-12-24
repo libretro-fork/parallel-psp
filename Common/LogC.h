@@ -68,6 +68,15 @@
 #define LOG_CHANNEL_DISABLED 0x100
 #define LOG_CHANNEL_LEVEL    0xFF
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* The guest's thread that runs, for the log to name. NULL if there is none. Copied. */
+void SetHLECurrentThreadName(const char *name);
+#ifdef __cplusplus
+}
+#endif
+
 #ifndef __cplusplus
 
 #define LOG_TYPE_ENUM(name) LOG_##name,

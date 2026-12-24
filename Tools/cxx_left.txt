@@ -167,7 +167,6 @@ Core/HLE/sceHttp.cpp
 Core/HLE/sceIo.cpp
 Core/HLE/sceKernel.cpp
 Core/HLE/sceKernelModule.cpp
-Core/HLE/sceKernelThread.cpp
 Core/HLE/sceMp3.cpp
 Core/HLE/sceMpeg.cpp
 Core/HLE/sceMpegbase.cpp

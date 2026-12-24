@@ -15,8 +15,7 @@ Each of these appeared in more than one place, so they're worth grepping for whe
 minus the current time, which is *negative* when the event is overdue but not yet processed - the
 exact situation when a wait is satisfied around its own timeout. Nine of ten sites wrote
 `(u32)cyclesToUs(cyclesLeft)` straight into the game's timeout variable. Now funnelled through
-`HLEKernel::WriteRemainingTimeout` in `KernelWaitHelpers.h`; the two thread-end sites keep their own
-copy because they unschedule even when the game passed no timeout pointer.
+`wait_resume` in `KernelWait.c`.
 
 **Addresses validated, extents not.** `Memory::IsValidAddress` checks a single byte.
 `KernelImportModuleFuncs` used it for `nidData` and `varData` and then indexed those arrays
@@ -56,7 +55,7 @@ every failure has to be 0 or callers checking for null see success.
   mixes two buffers' sizes but is safe: 28 into a zero-initialised 29.
 - **VPL and FPL allocation failure handling.** Both check for `(u32)-1` properly; the heap was the
   outlier.
-- **The unchecked `ReadUnchecked_U32` sites** in `sceKernelThread.cpp` (register restore, extended
+- **The unchecked `ReadUnchecked_U32` sites** in `sceKernelThread.c` (register restore, extended
   stack restore, the exit-callback parameter area) all have `IsValid4AlignedRange` checks a few
   lines above.
 - **`sceKernelCreateHeap`'s `alloc.Init(address + 128, size - 128)`** looks like it underflows for a

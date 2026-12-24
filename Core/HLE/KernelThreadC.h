@@ -97,6 +97,8 @@ void __KernelWaitCurThreadWithTimeout(WaitType type, SceUID waitID, u32 waitValu
 void __KernelWaitCallbacksCurThread(WaitType type, SceUID waitID, u32 waitValue, u32 timeoutPtr);
 /* Can return an error value. */
 u32 __KernelResumeThreadFromWait(SceUID threadID, u32 retval);
+/* For a result in v0 and v1. */
+u32 __KernelResumeThreadFromWait64(SceUID threadID, u64 retval);
 
 /* See the definition for how hardware times waits out. For most calls it's 85 and 35. */
 bool __KernelWaitTimesOutAtOnce(u32 timeoutPtr, int basePercent, int stepPercent);
@@ -109,6 +111,10 @@ int __KernelWaitTimeoutEvent(void);
 void __KernelRestoreOldWaitTimeoutEvent(int eventType, const char *name);
 
 void __KernelReSchedule(const char *reason);
+/* The same, and the running thread takes its callbacks. */
+void __KernelReScheduleCallbacks(const char *reason);
+/* Where a call into the game returns to. */
+u32 HLEMipsCallReturnAddress(void);
 
 /* The callback runs when its thread next waits for callbacks. */
 void __KernelNotifyCallback(SceUID cbId, int notifyArg);

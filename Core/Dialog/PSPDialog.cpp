@@ -26,6 +26,7 @@
 #include "Core/System.h"
 #include "Core/CoreTiming.h"
 #include "Core/Dialog/PSPDialog.h"
+#include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/sceCtrl.h"
 #include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/scePower.h"

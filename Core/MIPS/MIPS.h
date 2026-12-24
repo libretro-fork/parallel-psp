@@ -49,27 +49,6 @@ typedef Memory::Opcode MIPSOpcode;
 
 #define MIPS_EMUHACK_CALL_REPLACEMENT (MIPS_EMUHACK_OPCODE | (EMUOP_CALL_REPLACEMENT << 24))
 
-enum {
-	VFPU_CTRL_SPREFIX,
-	VFPU_CTRL_TPREFIX,
-	VFPU_CTRL_DPREFIX,
-	VFPU_CTRL_CC,
-	VFPU_CTRL_INF4,
-	VFPU_CTRL_RSV5,
-	VFPU_CTRL_RSV6,
-	VFPU_CTRL_REV,
-	VFPU_CTRL_RCX0,
-	VFPU_CTRL_RCX1,
-	VFPU_CTRL_RCX2,
-	VFPU_CTRL_RCX3,
-	VFPU_CTRL_RCX4,
-	VFPU_CTRL_RCX5,
-	VFPU_CTRL_RCX6,
-	VFPU_CTRL_RCX7,
-
-	VFPU_CTRL_MAX,
-	//unknown....
-};
 
 enum VCondition
 {
@@ -105,7 +84,6 @@ enum {
 // In memory, we order the VFPU registers differently. 
 // Games use columns a whole lot more than rows, and it would thus be good if columns
 // were contiguous in memory. Also, matrices aren't but should be.
-extern u8 voffset[128];
 extern u8 fromvoffset[128];
 
 enum class CPUCore;

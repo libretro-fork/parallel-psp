@@ -134,42 +134,19 @@ std::string InfraDNSConfig::ToString() const {
 }
 
 
-void AfterApctlMipsCall::DoState(PointerWrap & p) {
-	auto s = p.Section("AfterApctlMipsCall", 1, 1);
-	if (!s)
+// After an Apctl handler: its ID, the old and the new state, the event, the error and the argument.
+static void AfterApctlState(PointerWrap *p, u32 *data) {
+	if (!state_section(p, "AfterApctlMipsCall", 1, 1))
 		return;
-	// Just in case there are "s" corruption in the future where s.ver is a negative number
-	if (s >= 1) {
-		Do(p, handlerID);
-		Do(p, oldState);
-		Do(p, newState);
-		Do(p, event);
-		Do(p, error);
-		Do(p, argsAddr);
-	} else {
-		handlerID = -1;
-		oldState = 0;
-		newState = 0;
-		event = 0;
-		error = 0;
-		argsAddr = 0;
-	}
+	state_do(p, data, 6 * sizeof(u32));
+	state_section_end(p, "AfterApctlMipsCall");
 }
 
-void AfterApctlMipsCall::run(MipsCall& call) {
-	u32 v0 = currentMIPS->r[MIPS_REG_V0];
-	DEBUG_LOG(Log::sceNet, "AfterApctlMipsCall::run [ID=%i][OldState=%d][NewState=%d][Event=%d][Error=%d][ArgsPtr=%08x] [cbId: %u][retV0: %08x]", handlerID, oldState, newState, event, error, argsAddr, call.cbId, v0);
-	//call.setReturnValue(v0);
+static void AfterApctlRun(const u32 *data, mips_result_t *result) {
+	DEBUG_LOG(Log::sceNet, "AfterApctlMipsCall::run [ID=%i][OldState=%d][NewState=%d][Event=%d][Error=%d][ArgsPtr=%08x] [retV0: %08x]", data[0], data[1], data[2], data[3], data[4], data[5], currentMIPS->r[MIPS_REG_V0]);
 }
 
-void AfterApctlMipsCall::SetData(int HandlerID, int OldState, int NewState, int Event, int Error, u32_le ArgsAddr) {
-	handlerID = HandlerID;
-	oldState = OldState;
-	newState = NewState;
-	event = Event;
-	error = Error;
-	argsAddr = ArgsAddr;
-}
+static const mips_action_type_t afterApctlType = { AfterApctlRun, AfterApctlState };
 
 bool LoadDNSForGameID(std::string_view gameID, std::string_view jsonStr, InfraDNSConfig *dns) {
 	using namespace json;
@@ -517,7 +494,7 @@ static void __ApctlState(u64 userdata, int cyclesLate) {
 		netApctlState = waitVal;
 	}
 
-	__KernelResumeThreadFromWait(threadID, result);
+	__KernelResumeThreadFromWait64(threadID, result);
 	DEBUG_LOG(Log::sceNet, "Returning (WaitID: %d, error: %08x) Result (%08x) of sceNetApctl - Event: %d, State: %d", waitID, error, (int)result, event, netApctlState);
 }
 
@@ -569,9 +546,9 @@ void __NetCallbackInit() {
 	apctlThreadHackAddr = __CreateHLELoop(apctlThreadCode, "sceNetApctl", "__NetApctlCallbacks", "apctlThreadHack");
 
 	// Newer one should be placed last to prevent callbacks going to the wrong after action after loading from old save state
-	actionAfterMatchingMipsCall = __KernelRegisterActionType(AfterMatchingMipsCall::Create);
-	actionAfterAdhocMipsCall = __KernelRegisterActionType(AfterAdhocMipsCall::Create);
-	actionAfterApctlMipsCall = __KernelRegisterActionType(AfterApctlMipsCall::Create);
+	actionAfterMatchingMipsCall = mips_action_register(&afterMatchingType);
+	actionAfterAdhocMipsCall = mips_action_register(&afterAdhocType);
+	actionAfterApctlMipsCall = mips_action_register(&afterApctlType);
 }
 
 void __NetInit() {
@@ -679,7 +656,7 @@ void __NetDoState(PointerWrap &p) {
 		Do(p, netApctlInfo);
 		Do(p, actionAfterApctlMipsCall);
 		if (actionAfterApctlMipsCall != -1) {
-			__KernelRestoreActionType(actionAfterApctlMipsCall, AfterApctlMipsCall::Create);
+			mips_action_restore(actionAfterApctlMipsCall, &afterApctlType);
 		}
 		Do(p, apctlThreadHackAddr);
 		Do(p, apctlThreadID);
@@ -845,18 +822,17 @@ void __NetApctlCallbacks()
 		//if (error != 0)
 		//	newState = netApctlState;
 
-		// Since 0 is a valid index to types_ we use -1 to detects if it was loaded from an old save state
+		// Since 0 is a valid number we use -1 to detects if it was loaded from an old save state
 		if (actionAfterApctlMipsCall < 0) {
-			actionAfterApctlMipsCall = __KernelRegisterActionType(AfterApctlMipsCall::Create);
+			actionAfterApctlMipsCall = mips_action_register(&afterApctlType);
 		}
 
 		// Run mipscall. Should we skipped executing the mipscall if oldState == newState?
 		for (std::map<int, ApctlHandler>::iterator it = apctlHandlers.begin(); it != apctlHandlers.end(); ++it) {
 			DEBUG_LOG(Log::sceNet, "ApctlCallback [ID=%i][OldState=%d][NewState=%d][Event=%d][Error=%08x][ArgsPtr=%08x]", it->first, oldState, newState, event, error, it->second.argument);
 			args.data[4] = it->second.argument;
-			AfterApctlMipsCall* after = (AfterApctlMipsCall*)__KernelCreateAction(actionAfterApctlMipsCall);
-			after->SetData(it->first, oldState, newState, event, error, it->second.argument);
-			hleEnqueueCall(it->second.entryPoint, 5, args.data, after);
+			const u32 data[MIPS_ACTION_DATA] = { (u32)it->first, (u32)oldState, (u32)newState, (u32)event, (u32)error, it->second.argument };
+			hleEnqueueCall(it->second.entryPoint, 5, args.data, actionAfterApctlMipsCall, data);
 		}
 		// Similar to Adhocctl, new State might need to be set after delayed, right before executing the mipscall (ie. simulated beforeAction)
 		ScheduleApctlState(event, newState, delayus, "apctl callback state");
@@ -1187,9 +1163,9 @@ static int sceNetApctlInit(int stackSize, int initPriority) {
 
 	// Create APctl fake-Thread
 	netValidateLoopMemory();
-	apctlThreadID = __KernelCreateThread("ApctlThread", __KernelGetCurThreadModuleId(), apctlThreadHackAddr, initPriority, stackSize, PSP_THREAD_ATTR_USER, 0, true);
+	apctlThreadID = __KernelCreateThread("ApctlThread", __KernelGetCurThreadModuleId(), apctlThreadHackAddr, initPriority, stackSize, PSP_THREAD_ATTR_USER, 0, true, NULL, NULL);
 	if (apctlThreadID > 0) {
-		__KernelStartThread(apctlThreadID, 0, 0);
+		__KernelStartThread(apctlThreadID, 0, 0, false);
 	}
 
 	// Note: Borrowing AdhocServer for Grouping purpose

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <boolean.h>
+
 #include "Common/CommonTypes.h"
 
 enum MIPSGPReg {
@@ -54,6 +56,41 @@ enum MIPSGPReg {
 	MIPS_REG_INVALID=-1
 };
 
+enum {
+	VFPU_CTRL_SPREFIX,
+	VFPU_CTRL_TPREFIX,
+	VFPU_CTRL_DPREFIX,
+	VFPU_CTRL_CC,
+	VFPU_CTRL_INF4,
+	VFPU_CTRL_RSV5,
+	VFPU_CTRL_RSV6,
+	VFPU_CTRL_REV,
+	VFPU_CTRL_RCX0,
+	VFPU_CTRL_RCX1,
+	VFPU_CTRL_RCX2,
+	VFPU_CTRL_RCX3,
+	VFPU_CTRL_RCX4,
+	VFPU_CTRL_RCX5,
+	VFPU_CTRL_RCX6,
+	VFPU_CTRL_RCX7,
+
+	VFPU_CTRL_MAX
+	/* unknown.... */
+};
+
+/* Instructions, for code that the core puts into the guest. */
+#define MIPS_MAKE_B(offs)   (0x10000000 | ((offs) & 0xFFFF))
+#define MIPS_MAKE_J(addr)   (0x08000000 | ((addr)>>2))
+#define MIPS_MAKE_JAL(addr) (0x0C000000 | ((addr)>>2))
+#define MIPS_MAKE_JR_RA()   (0x03e00008)
+#define MIPS_MAKE_NOP()     (0)
+#define MIPS_MAKE_BNEZ(pc, addr, rs) (0x14000000 | (rs << 21) | (u32)(((int)(addr - (pc + 4)) >> 2) & 0xFFFF))
+#define MIPS_MAKE_ADDIU(dreg, sreg, immval) ((9 << 26) | ((dreg) << 16) | ((sreg) << 21) | (immval))
+#define MIPS_MAKE_LUI(reg, immval) (0x3c000000 | ((reg) << 16) | (immval))
+#define MIPS_MAKE_ORI(rt, rs, immval) (0x34000000 | ((rs) << 21) | ((rt) << 16) | (immval))
+#define MIPS_MAKE_LW(rt, rs, immval) (0x8c000000 | ((rs) << 21) | ((rt) << 16) | (immval))
+#define MIPS_MAKE_BREAK(n) (((n) << 6) | 13)
+
 #ifdef __cplusplus
 class MIPSState;
 extern "C" {
@@ -72,6 +109,12 @@ void mips_invalidate_icache(u32 address, u32 length);
 
 u32 mips_pc(void);
 void mips_set_pc(u32 pc);
+/* A thread's part of the CPU. Without vfpu, the registers of that are left alone. */
+struct PSPThreadContext;
+void mips_save_context(struct PSPThreadContext *ctx, bool vfpu);
+void mips_load_context(const struct PSPThreadContext *ctx, bool vfpu);
+/* Where each of the VFPU's registers is. */
+extern u8 voffset[128];
 /* The CPU is busy for that long. */
 void mips_eat_cycles(int cycles);
 /* A store conditional after a load linked fails now. */

@@ -85,35 +85,6 @@ static int g_idleOp;
 // Split syscall support. NOTE: This needs to be saved in DoState somehow!
 static int splitSyscallEatCycles = 0;
 
-// Stats
-
-struct HLEMipsCallInfo {
-	u32 func;
-	PSPAction *action;
-	std::vector<u32> args;
-};
-
-struct HLEMipsCallStack {
-	u32_le nextOff;
-	union {
-		struct {
-			u32_le func;
-			u32_le actionIndex;
-			u32_le argc;
-		};
-		struct {
-			u32_le ra;
-			u32_le v0;
-			u32_le v1;
-		};
-	};
-};
-
-// No need to save state, always flushed at a syscall end.
-static std::vector<HLEMipsCallInfo> enqueuedMipsCalls;
-// Does need to be saved, referenced by the stack and owned.
-static std::vector<PSPAction *> mipsCallActions;
-
 // Modules that games try to load from disk, that we should not load normally. Instead we just HLE hook them.
 // TODO: Merge with moduleDB?
 static const HLEModuleMeta g_moduleMeta[] = {
@@ -324,7 +295,7 @@ static void hleDelayResultFinish(u64 userdata, int cycleslate) {
 	u64 result = (userdata & 0xFFFFFFFF00000000ULL) | __KernelGetWaitValue(threadID, &error);
 
 	if (error == 0 && verify == 1) {
-		__KernelResumeThreadFromWait(threadID, result);
+		__KernelResumeThreadFromWait64(threadID, result);
 		__KernelReSchedule("woke from hle delay");
 	}
 	else
@@ -467,46 +438,14 @@ void HLEDoState(PointerWrap &p) {
 	CoreTiming::RestoreRegisterEvent(delayedResultEvent, "HLEDelayedResult", hleDelayResultFinish);
 
 	if (s >= 2) {
-		int actions = (int)mipsCallActions.size();
-		Do(p, actions);
-		if (p.mode == p.MODE_READ) {
-			for (PSPAction *action : mipsCallActions) {
-				delete action;
-			}
-			mipsCallActions.clear();
-			if (actions < 0) {
-				p.SetError(p.ERROR_FAILURE);
-				return;
-			}
-			mipsCallActions.resize(actions, nullptr);
-		}
-
-		for (auto &action : mipsCallActions) {
-			int actionTypeID = action != nullptr ? action->actionTypeID : -1;
-			Do(p, actionTypeID);
-			if (actionTypeID != -1) {
-				if (p.mode == p.MODE_READ) {
-					action = __KernelCreateAction(actionTypeID);
-					if (!action) {
-						ERROR_LOG(Log::SaveState, "Unable to load state: unknown action type %d", actionTypeID);
-						p.SetError(p.ERROR_FAILURE);
-						return;
-					}
-				}
-				action->DoState(p);
-			}
-		}
+		hle_calls_do_state(&p);
 	}
 }
 
 void HLEShutdown() {
 	hleAfterSyscall = HLE_AFTER_NOTHING;
 	moduleDB.clear();
-	enqueuedMipsCalls.clear();
-	for (auto p : mipsCallActions) {
-		delete p;
-	}
-	mipsCallActions.clear();
+	hle_calls_shutdown();
 }
 
 void RegisterHLEModule(const char *name, int numFunctions, const HLEFunction *funcTable) {
@@ -707,6 +646,14 @@ void hle_reschedule_callbacks(const char *reason) {
 	hleReSchedule(true, reason);
 }
 
+u32 hle_syscall_op(const char *module, u32 nid) {
+	return GetSyscallOp(module, nid);
+}
+
+void hle_write_syscall(const char *module, u32 nid, u32 address) {
+	WriteHLESyscall(module, nid, address);
+}
+
 u32 hleDelayResult(u32 result, const char *reason, int usec) {
 	// _dbg_assert_(g_stackSize == 0);
 
@@ -766,143 +713,8 @@ bool hleIsKernelMode() {
 	return g_stackSize && (g_stack[0]->flags & HLE_KERNEL_SYSCALL) != 0;
 }
 
-void hleEnqueueCall(u32 func, int argc, const u32 *argv, PSPAction *afterAction) {
-	std::vector<u32> args;
-	args.resize(argc);
-	memcpy(args.data(), argv, argc * sizeof(u32));
-
-	enqueuedMipsCalls.push_back({ func, afterAction, args });
-
+void hle_calls_queued() {
 	hleAfterSyscall |= HLE_AFTER_QUEUED_CALLS;
-}
-
-static void hleFlushCalls(MIPSState *mips) {
-	u32 &sp = mips->r[MIPS_REG_SP];
-	PSPPointer<HLEMipsCallStack> stackData;
-	_dbg_assert_(g_stackSize == 0);
-	VERBOSE_LOG(Log::HLE, "Flushing %d HLE mips calls from %s, sp=%08x", (int)enqueuedMipsCalls.size(), g_stackSize ? g_stack[0]->name : "?", sp);
-
-	// First, we'll add a marker for the final return.
-	sp -= sizeof(HLEMipsCallStack);
-	stackData.ptr = sp;
-	stackData->nextOff = 0xFFFFFFFF;
-	stackData->ra = mips->pc;
-	stackData->v0 = mips->r[MIPS_REG_V0];
-	stackData->v1 = mips->r[MIPS_REG_V1];
-
-	// Now we'll set up the first in the chain.
-	mips->pc = enqueuedMipsCalls[0].func;
-	mips->r[MIPS_REG_RA] = HLEMipsCallReturnAddress();
-	for (int i = 0; i < (int)enqueuedMipsCalls[0].args.size(); i++) {
-		mips->r[MIPS_REG_A0 + i] = enqueuedMipsCalls[0].args[i];
-	}
-
-	// For stack info, process the first enqueued call last, so we run it first.
-	// We don't actually need to store 0's args, but keep it consistent.
-	for (int i = (int)enqueuedMipsCalls.size() - 1; i >= 0; --i) {
-		auto &info = enqueuedMipsCalls[i];
-		u32 stackRequired = (int)info.args.size() * sizeof(u32) + sizeof(HLEMipsCallStack);
-		u32 stackAligned = (stackRequired + 0xF) & ~0xF;
-
-		sp -= stackAligned;
-		stackData.ptr = sp;
-		stackData->nextOff = stackAligned;
-		stackData->func = info.func;
-		if (info.action) {
-			stackData->actionIndex = (int)mipsCallActions.size();
-			mipsCallActions.push_back(info.action);
-		} else {
-			stackData->actionIndex = 0xFFFFFFFF;
-		}
-		stackData->argc = (int)info.args.size();
-		for (int j = 0; j < (int)info.args.size(); ++j) {
-			Memory::WriteUnchecked_U32(info.args[j], sp + sizeof(HLEMipsCallStack) + j * sizeof(u32));
-		}
-	}
-	enqueuedMipsCalls.clear();
-
-	DEBUG_LOG(Log::HLE, "Executing HLE mips call at %08x, sp=%08x", currentMIPS->pc, sp);
-}
-
-// This is a HLE function.
-void HLEReturnFromMipsCall() {
-	u32 &sp = currentMIPS->r[MIPS_REG_SP];
-	PSPPointer<HLEMipsCallStack> stackData;
-
-	// At this point, we may have another mips call to run, or be at the end...
-	stackData.ptr = sp;
-
-	if ((stackData->nextOff & 0x0000000F) != 0 || !Memory::IsValidAddress(sp + stackData->nextOff)) {
-		ERROR_LOG(Log::HLE, "Corrupt stack on HLE mips call return: %08x", stackData->nextOff);
-		coreState = CORE_RUNTIME_ERROR;
-		hleNoLogVoid();
-		return;
-	}
-
-	if (stackData->actionIndex != 0xFFFFFFFF && stackData->actionIndex < (u32)mipsCallActions.size()) {
-		PSPAction *&action = mipsCallActions[stackData->actionIndex];
-		VERBOSE_LOG(Log::HLE, "Executing action for HLE mips call at %08x, sp=%08x", stackData->func, sp);
-
-		// Search for the saved v0/v1 values, to preserve the PSPAction API...
-		PSPPointer<HLEMipsCallStack> finalMarker = stackData;
-		while ((finalMarker->nextOff & 0x0000000F) == 0 && Memory::IsValidAddress(finalMarker.ptr + finalMarker->nextOff)) {
-			finalMarker.ptr += finalMarker->nextOff;
-		}
-
-		if (finalMarker->nextOff != 0xFFFFFFFF) {
-			ERROR_LOG(Log::HLE, "Corrupt stack on HLE mips call return action: %08x", finalMarker->nextOff);
-			coreState = CORE_RUNTIME_ERROR;
-			hleNoLogVoid();
-			return;
-		}
-
-		MipsCall mc;
-		mc.savedV0 = finalMarker->v0;
-		mc.savedV1 = finalMarker->v1;
-		action->run(mc);
-		finalMarker->v0 = mc.savedV0;
-		finalMarker->v1 = mc.savedV1;
-
-		delete action;
-		action = nullptr;
-
-		// Note: the action could actually enqueue more, adding another layer on stack after this.
-	}
-
-	sp += stackData->nextOff;
-	stackData.ptr = sp;
-
-	if (stackData->nextOff == 0xFFFFFFFF) {
-		// We're done.  Grab the HLE result's v0/v1 and return from the syscall.
-		currentMIPS->pc = stackData->ra;
-		currentMIPS->r[MIPS_REG_V0] = stackData->v0;
-		currentMIPS->r[MIPS_REG_V1] = stackData->v1;
-
-		sp += sizeof(HLEMipsCallStack);
-
-		bool canClear = true;
-		for (auto p : mipsCallActions) {
-			canClear = canClear && p == nullptr;
-		}
-		if (canClear) {
-			mipsCallActions.clear();
-		}
-
-		VERBOSE_LOG(Log::HLE, "Finished HLE mips calls, v0=%08x, sp=%08x", currentMIPS->r[MIPS_REG_V0], sp);
-		hleNoLogVoid();
-		return;
-	}
-
-	// Alright, we have another to call.
-	hleSkipDeadbeef();
-	currentMIPS->pc = stackData->func;
-	currentMIPS->r[MIPS_REG_RA] = HLEMipsCallReturnAddress();
-	for (int i = 0; i < (int)stackData->argc; i++) {
-		// The check at the start of the function should be enough to use an unchecked read (well, kinda..)
-		currentMIPS->r[MIPS_REG_A0 + i] = Memory::ReadUnchecked_U32(sp + sizeof(HLEMipsCallStack) + i * sizeof(u32));
-	}
-	DEBUG_LOG(Log::HLE, "Executing next HLE mips call at %08x, sp=%08x", currentMIPS->pc, sp);
-	hleNoLogVoid();
 }
 
 const static u32 deadbeefRegs[12] = {0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF};
@@ -946,7 +758,7 @@ static void hleFinishSyscall(const HLEFunction *info) {
 		SetDeadbeefRegs();
 
 	if ((hleAfterSyscall & HLE_AFTER_QUEUED_CALLS) != 0)
-		hleFlushCalls(currentMIPS);
+		hle_calls_flush();
 	if ((hleAfterSyscall & HLE_AFTER_CURRENT_CALLBACKS) != 0 && (hleAfterSyscall & HLE_AFTER_RESCHED_CALLBACKS) == 0)
 		__KernelForceCallbacks();
 
@@ -954,7 +766,7 @@ static void hleFinishSyscall(const HLEFunction *info) {
 		__RunOnePendingInterrupt();
 
 	if ((hleAfterSyscall & HLE_AFTER_RESCHED_CALLBACKS) != 0)
-		__KernelReSchedule(true, hleAfterSyscallReschedReason);
+		__KernelReScheduleCallbacks(hleAfterSyscallReschedReason);
 	else if ((hleAfterSyscall & HLE_AFTER_RESCHED) != 0)
 		__KernelReSchedule(hleAfterSyscallReschedReason);
 

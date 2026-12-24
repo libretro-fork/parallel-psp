@@ -215,13 +215,15 @@ add_library(Core STATIC
 	HLE/HLEHelperThread.h
 	HLE/HLETables.cpp
 	HLE/HLETables.h
-	HLE/KernelWaitHelpers.h
 	HLE/PSPThreadContext.h
 	HLE/KUBridge.h
 	HLE/KUBridge.c
 	HLE/Plugins.h
 	HLE/Plugins.cpp
-	HLE/ThreadQueueList.h
+	HLE/ThreadQueue.c
+	HLE/ThreadQueue.h
+	HLE/HLECalls.c
+	HLE/HLECalls.h
 	HLE/__sceAudio.cpp
 	HLE/__sceAudio.h
 	HLE/sceAdler.c
@@ -301,7 +303,7 @@ add_library(Core STATIC
 	HLE/sceKernelMutex.h
 	HLE/sceKernelSemaphore.c
 	HLE/sceKernelSemaphore.h
-	HLE/sceKernelThread.cpp
+	HLE/sceKernelThread.c
 	HLE/sceKernelThread.h
 	HLE/sceKernelTime.c
 	HLE/sceKernelTime.h

@@ -30,6 +30,7 @@
 #include "Common/Math/SIMDHeaders.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
+#include "Core/HLE/PSPThreadContext.h"
 #include "Core/ConfigValues.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/MIPS/Interpreter.h"
@@ -52,6 +53,45 @@ u32 mips_pc() {
 
 void mips_set_pc(u32 pc) {
 	currentMIPS->pc = pc;
+}
+
+void mips_save_context(PSPThreadContext *ctx, bool vfpu) {
+	const MIPSState *mips = currentMIPS;
+	memcpy(ctx->r, mips->r, sizeof(ctx->r));
+	memcpy(ctx->f, mips->f, sizeof(ctx->f));
+	if (vfpu) {
+		memcpy(ctx->v, mips->v, sizeof(ctx->v));
+		memcpy(ctx->vfpuCtrl, mips->vfpuCtrl, sizeof(ctx->vfpuCtrl));
+	}
+	ctx->pc = mips->pc;
+	ctx->lo = mips->lo;
+	ctx->hi = mips->hi;
+	ctx->fcr31 = mips->fcr31;
+	ctx->fpcond = mips->fpcond;
+	ctx->pad = mips->other[5];
+}
+
+void mips_load_context(const PSPThreadContext *ctx, bool vfpu) {
+	MIPSState *mips = currentMIPS;
+	memcpy(mips->r, ctx->r, sizeof(ctx->r));
+	memcpy(mips->f, ctx->f, sizeof(ctx->f));
+	if (vfpu) {
+		memcpy(mips->v, ctx->v, sizeof(ctx->v));
+		memcpy(mips->vfpuCtrl, ctx->vfpuCtrl, sizeof(ctx->vfpuCtrl));
+	}
+	mips->pc = ctx->pc;
+	mips->lo = ctx->lo;
+	mips->hi = ctx->hi;
+	mips->fcr31 = ctx->fcr31;
+	mips->fpcond = ctx->fpcond;
+	mips->other[5] = ctx->pad;
+	// Not locking here, we assume the jit isn't switched during execution.
+	if (MIPSComp::jit) {
+		// When thread switching, we must update the rounding mode if cached in the jit.
+		MIPSComp::jit->UpdateFCR31();
+	}
+	// The other thread may have touched memory.
+	mips->llBit = 0;
 }
 
 void mips_eat_cycles(int cycles) {

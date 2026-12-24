@@ -27,6 +27,7 @@
 #define PSPLINK_VERSION        1
 #define PSPLINK_BEACON_FRAMES  30
 #define PSPLINK_HEARD_FRAMES   150   /* a console silent this long is gone */
+#define PSPLINK_ANSWER_FRAMES  10    /* so is one that is silent when the room changes */
 #define PSPLINK_BOX_BYTES      (512 * 1024)
 #define PSPLINK_BOX_MSGS       1024
 
@@ -52,6 +53,7 @@ static int                         psplink_have;      /* the frontend has a bus 
 static int                         psplink_in_run;
 static uint64_t                    psplink_tick;
 static uint32_t                    psplink_frame;
+static uint32_t                    psplink_changed;   /* the frame the room last did */
 static unsigned                    psplink_count;     /* ports on the bus, this one too */
 static int                         psplink_self = -1;
 static uint32_t                    psplink_dropped;
@@ -125,9 +127,20 @@ void psplink_unload(void)
    psplink_in_run  = 0;
    psplink_tick    = 0;
    psplink_frame   = 0;
+   psplink_changed = 0;
    psplink_dropped  = 0;
    psplink_announce = 0;
    psplink_forget();
+}
+
+int psplink_has_bus(void)
+{
+   return psplink_have;
+}
+
+const uint8_t *psplink_own_mac(void)
+{
+   return psplink_mac;
 }
 
 unsigned psplink_others(void)
@@ -247,6 +260,7 @@ void psplink_begin_run(int radio_on, const uint8_t *mac, const char *nick)
       for (i = 0; i < PSPLINK_STATIONS; i++)
          psplink_heard[i].index = RETRO_LINK_BROADCAST;
       psplink_announce = 1;
+      psplink_changed  = psplink_frame;
    }
    psplink_take();
    psplink_box_clear(&psplink_out);
@@ -335,6 +349,24 @@ int psplink_next(struct psplink_msg *msg)
    return 1;
 }
 
+/* Every console says it is there when the room changes, so one that does not
+ * is the one that left. */
+static int psplink_is_there(const struct psplink_station *station)
+{
+   return station->used && psplink_frame - station->heard <= PSPLINK_HEARD_FRAMES
+      && ((int32_t)(station->heard - psplink_changed) >= 0 || psplink_frame - psplink_changed <= PSPLINK_ANSWER_FRAMES);
+}
+
+int psplink_present(const uint8_t *mac)
+{
+   unsigned i;
+
+   for (i = 0; i < PSPLINK_STATIONS; i++)
+      if (!memcmp(psplink_heard[i].mac, mac, PSPLINK_MAC_LEN) && psplink_is_there(&psplink_heard[i]))
+         return 1;
+   return 0;
+}
+
 unsigned psplink_stations(struct psplink_station *out, unsigned max)
 {
    unsigned i, n = 0;
@@ -343,7 +375,7 @@ unsigned psplink_stations(struct psplink_station *out, unsigned max)
    {
       const struct psplink_station *station = &psplink_heard[i];
 
-      if (station->used && psplink_frame - station->heard <= PSPLINK_HEARD_FRAMES)
+      if (psplink_is_there(station))
          out[n++] = *station;
    }
    return n;

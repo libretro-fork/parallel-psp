@@ -118,8 +118,10 @@ for it:
    `libretro/libretro_link.c`): a frame is all the time there is. What a console sends in a
    frame goes out at that frame's end and is heard in the next, so no console waits for
    another. While others are in the air every `retro_run` is a frame, and nothing the link
-   does may depend on the host's clock or threads. `libretro/test/link.sh` runs consoles on
-   RetroArch's own bus.
+   does may depend on the host's clock or threads. `Core/HLE/adhoc_link.c` has the ad hoc
+   sockets and groups on it, where the relay and the ad hoc server are otherwise.
+   `libretro/test/link.sh` runs consoles on RetroArch's own bus, with a PSP program of our own
+   (`libretro/test/psp`, built by clang and lld).
 7. **Renderers: nothing compiled, allocated or copied twice on the draw path.** A pipeline state,
    shader or program whose need can be known earlier is made earlier: at device creation (the
    motion vector passes, thin3d's presets) or at load from the keys kept per game (the Vulkan and

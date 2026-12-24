@@ -2,6 +2,7 @@
 # Consoles in one room: copies of the core on RetroArch's own link bus and
 # scheduler (libretro-common/link), which are fetched, or taken from a RetroArch
 # source folder given as the first argument. Run after "make -C libretro".
+# Needs clang and lld for the PSP program.
 #   The consoles hear each other, the same whichever runs first, and the bus
 #   has no call to put right; one that leaves, or switches its wireless LAN
 #   off, is gone for the others.
@@ -31,7 +32,8 @@ cc -O2 -Wall -I"$common/include" -I"$root/libretro/libretro-common/include" "$he
 core=$root/libretro/parallel_psp_libretro.so
 demo=$root/pspautotests/demos/cubevfpu.prx
 fail() { echo "FAIL: $1"; exit 1; }
-# room <name> <consoles> <frames>: runs them, the output in $work/<name>.log
+# room <name> <consoles> <frames>: runs them, the output in $work/<name>.log.
+# $demo is what they run.
 room() {
 	mkdir -p "$work/$1"
 	set -- "$1" "$2" "$3" 0 ""
@@ -71,4 +73,40 @@ not_said alone "in the air"
 room one 1 60
 not_said one "heard"
 echo "nothing without a bus, or alone on one"
+
+# Ad hoc: a PSP program of our own, built here (psp/adhoc.c)
+sh "$here/psp/build.sh" "$work/adhoc.elf" 3
+demo=$work/adhoc.elf
+room adhoc 3 2000
+for c in 0 1 2; do
+	for o in 0 1 2; do
+		[ $c = $o ] && continue
+		said adhoc "console $c says peer Console $o at $((o + 1))"
+		said adhoc "console $c says datagram from $((o + 1)) port 256 right 40"
+		said adhoc "console $c says datagram from $((o + 1)) port 256 right 6000"
+	done
+	said adhoc "console $c says nothing there 1"
+	said adhoc "console $c says done"
+done
+for c in 1 2; do
+	said adhoc "console $c says found ROOM"
+	said adhoc "console 0 says stream from $((c + 1)) right 100000"
+	said adhoc "console $c says answer 100000"
+done
+not_said adhoc "wrong"
+echo "three consoles meet, and get each other's datagrams and streams whole"
+
+# The same to the byte and the pixel, whichever runs first
+LINK_PICK=1 room adhoc_reversed 3 2000
+sort "$work/adhoc.log" > "$work/a"; sort "$work/adhoc_reversed.log" > "$work/b"
+cmp -s "$work/a" "$work/b" || { diff "$work/a" "$work/b" | head; fail "ad hoc: the order the consoles run in shows"; }
+echo "the same in the other order"
+
+# One goes while its stream runs (frame 368): the others are told, and come to their end
+LINK_GONE=1:368 room adhoc_gone 3 4000
+said adhoc_gone "console 0 says done"
+said adhoc_gone "console 2 says done"
+not_said adhoc_gone "stream from 2 right 100000"
+said adhoc_gone "console 0 says stream from 3 right 100000"
+echo "one that goes in the middle of it does not hold the others"
 echo "All link checks passed."

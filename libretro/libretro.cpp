@@ -1265,6 +1265,7 @@ namespace Libretro {
       }
       frameOpen = true;
       frameHeld = false;
+      AdhocLinkFrame();
 
       PSP_RunLoopWhileState();
       switch (coreState) {

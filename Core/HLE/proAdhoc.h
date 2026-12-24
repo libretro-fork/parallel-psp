@@ -336,6 +336,7 @@ typedef struct AdhocSocket {
 	net::CancelToken *connectCancel;
 	// What the connect thread hands back, or null when no attempt was made yet.
 	struct PostofficeConnectState *connectState;
+	void *linkConnect; // a stream over the link that isn't there yet
 } PACK AdhocSocket;
 
 // Filled by a postoffice connect thread, which then sets done (release).
@@ -786,6 +787,16 @@ extern Thread friendFinderThread;
 // Make the wake before starting the thread; wake it after changing what it acts on.
 void FriendFinderPrepare();
 void FriendFinderWake();
+
+// Consoles that a frontend runs together (adhoc_link.h).
+extern bool adhocOverLink;
+u64 AdhocNowUs();   // for timeouts: the emulated clock on the link, the host's otherwise
+int SendToRoom(const u8 *packet, int len);
+void AdhocLinkFrame();   // on the emulation thread, once a frame, before the game runs
+void PdpDelete(void *pdp);
+void PtpListenClose(void *listener);
+void PtpClose(void *ptp);
+
 bool FriendFinderIsRunning();
 // Emulation thread: applies what the friend finder thread received, and asks it to log in when
 // needed. Called often (the adhoc HLE loop, pending adhocctl requests).

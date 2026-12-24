@@ -58,6 +58,7 @@
 #include "Core/HLE/NetAdhocCommon.h"
 
 #include "ext/aemu_postoffice_client/postoffice_client.h"
+#include "Core/HLE/adhoc_link.h"
 #include "Common/Thread/Thread.h"
 #include "Common/Thread/MpscQueue.h"
 
@@ -138,6 +139,15 @@ void FriendFinderWake() {
 }
 
 bool PostofficeConnectFinished(AdhocSocket *sock, int *result) {
+	if (sock->linkConnect) {
+		if (result)
+			*result = 0;
+		if (!adhoclink_ptp_connected(sock->linkConnect))
+			return false;
+		sock->postofficeHandle = sock->linkConnect;
+		sock->linkConnect = nullptr;
+		return true;
+	}
 	PostofficeConnectState *st = sock->connectState;
 	if (!st) {
 		if (result)
@@ -163,6 +173,10 @@ void JoinPostofficeConnect(AdhocSocket *sock, bool cancel) {
 		sock->connectThread->join();
 		delete sock->connectThread;
 		sock->connectThread = NULL;
+	}
+	if (cancel && sock->linkConnect) {
+		adhoclink_ptp_close(sock->linkConnect);
+		sock->linkConnect = nullptr;
 	}
 	// A connect that finished just before the cancel still made a handle; adopt it so it's closed.
 	PostofficeConnectFinished(sock);
@@ -480,14 +494,14 @@ void deleteAllAdhocSockets() {
 					void *socket = sock->postofficeHandle;
 					if (socket != NULL) {
 						if (sock->data.ptp.state == ADHOC_PTP_STATE_LISTEN) {
-							ptp_listen_close(socket);
+							PtpListenClose(socket);
 						} else {
-							ptp_close(socket);
+							PtpClose(socket);
 						}
 					}
 				} else {
 					if (sock->postofficeHandle != NULL) {
-						pdp_delete(sock->postofficeHandle);
+						PdpDelete(sock->postofficeHandle);
 					}
 				}
 			} else {
@@ -1870,6 +1884,13 @@ void FriendFinderProcess() {
 			// Assign a Valid Channel when connected to AP/Adhoc if it's Auto. JPCSP use 11 as default for Auto (Commonly for Auto: 1, 6, 11)
 			if (parameter.channel == PSP_SYSTEMPARAM_ADHOC_CHANNEL_AUTOMATIC) parameter.channel = defaultWlanChannel; // Faked Active channel to default channel
 
+			if (adhocOverLink) {
+				adhoclink_login(product_code.data);
+				g_friendFinderLoginPending = true;
+				PostFriendFinderEvent({ FriendFinderEventType::CONNECTED });
+				return;
+			}
+
 			FriendFinderLogin login{};
 			login.packet.base.opcode = OPCODE_LOGIN;
 			SceNetEtherAddr addres;
@@ -1888,10 +1909,92 @@ void FriendFinderProcess() {
 	}
 
 	// Calculate EnterGameMode Timeout to prevent waiting forever for disconnected players
-	const u64 now = (u64)(time_now_d() * 1000000.0);
+	const u64 now = AdhocNowUs();
 	if (g_adhocServerConnected && isAdhocctlBusy && adhocctlState == ADHOCCTL_STATE_DISCONNECTED && adhocctlCurrentMode == ADHOCCTL_MODE_GAMEMODE && netAdhocGameModeEntered && static_cast<s64>(now - adhocctlStartTime) > netAdhocEnterGameModeTimeout) {
 		netAdhocGameModeEntered = false;
 		notifyAdhocctlHandlers(ADHOCCTL_EVENT_ERROR, SCE_NET_ADHOC_ERROR_TIMEOUT);
+	}
+}
+
+u64 AdhocNowUs() {
+	return adhocOverLink ? CoreTiming::GetGlobalTimeUs() : (u64)(time_now_d() * 1000000.0);
+}
+
+// What the game tells the ad hoc server, for the consoles in the room instead.
+int SendToRoom(const u8 *packet, int len) {
+	switch (packet[0]) {
+	case OPCODE_CONNECT:
+		adhoclink_join(((const SceNetAdhocctlConnectPacketC2S *)packet)->group.data);
+		break;
+	case OPCODE_DISCONNECT:
+		adhoclink_leave();
+		break;
+	case OPCODE_SCAN:
+		adhoclink_scan();
+		break;
+	}
+	return len;
+}
+
+template <typename T>
+static void PostRoomPacket(const T &packet) {
+	FriendFinderEvent ev{ FriendFinderEventType::PACKET };
+	ev.packet.assign((const u8 *)&packet, (const u8 *)&packet + sizeof(packet));
+	PostFriendFinderEvent(std::move(ev));
+}
+
+// An address for each console, from its number: the peer list goes by it.
+static u32 RoomIP(int number) {
+	const u8 ip[4] = { 10, 0, 0, (u8)number };
+	u32 value;
+	memcpy(&value, ip, sizeof(value));
+	return value;
+}
+
+void AdhocLinkFrame() {
+	if (!adhocOverLink)
+		return;
+	adhoclink_frame();
+	adhoclink_event event;
+	while (adhoclink_next_event(&event)) {
+		switch (event.type) {
+		case ADHOCLINK_PEER_JOINED: {
+			SceNetAdhocctlConnectPacketS2C packet{};
+			packet.base.opcode = OPCODE_CONNECT;
+			memcpy(packet.name.data, event.nick, sizeof(packet.name.data));
+			memcpy(packet.mac.data, event.mac, sizeof(packet.mac.data));
+			packet.ip = RoomIP(event.number);
+			PostRoomPacket(packet);
+			break;
+		}
+		case ADHOCLINK_PEER_LEFT: {
+			SceNetAdhocctlDisconnectPacketS2C packet{};
+			packet.base.opcode = OPCODE_DISCONNECT;
+			packet.ip = RoomIP(event.number);
+			PostRoomPacket(packet);
+			break;
+		}
+		case ADHOCLINK_JOINED: {
+			SceNetAdhocctlConnectBSSIDPacketS2C packet{};
+			packet.base.opcode = OPCODE_CONNECT_BSSID;
+			memcpy(packet.mac.data, event.mac, sizeof(packet.mac.data));
+			PostRoomPacket(packet);
+			break;
+		}
+		case ADHOCLINK_GROUP_FOUND: {
+			SceNetAdhocctlScanPacketS2C packet{};
+			packet.base.opcode = OPCODE_SCAN;
+			memcpy(packet.group.data, event.group, sizeof(packet.group.data));
+			memcpy(packet.mac.data, event.mac, sizeof(packet.mac.data));
+			PostRoomPacket(packet);
+			break;
+		}
+		case ADHOCLINK_SCAN_DONE: {
+			SceNetAdhocctlPacketBase packet{ OPCODE_SCAN_COMPLETE };
+			PostRoomPacket(packet);
+			break;
+		}
+		}
 	}
 }
 

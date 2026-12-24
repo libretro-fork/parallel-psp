@@ -60,6 +60,7 @@
 
 #include "Common/Net/Cancel.h"
 #include "ext/aemu_postoffice_client/postoffice_client.h"
+#include "Core/HLE/adhoc_link.h"
 #include "Common/Thread/Thread.h"
 #include "Common/Thread/MpscQueue.h"
 
@@ -93,6 +94,8 @@ std::map<int, AdhocctlRequest> adhocctlRequests;
 std::map<u64, AdhocSocketRequest> adhocSocketRequests;
 std::map<u64, AdhocSendTargets> sendTargetPeers;
 bool serverHasRelay = false;
+// Over a frontend's link bus. serverHasRelay is set too: it goes the relay's way, to adhoc_link.h.
+bool adhocOverLink = false;
 std::chrono::time_point<std::chrono::steady_clock> relayLastFailure;
 bool trackingRelayFailure = false;
 bool relayDisabled = false;
@@ -567,8 +570,13 @@ static void __AdhocctlNotify(u64 userdata, int cyclesLate) {
 		if (len > 0) {
 			ret = SOCKET_ERROR;
 			sockerr = EAGAIN;
+			if (adhocOverLink) {
+				ret = isAdhocctlNeedLogin ? SOCKET_ERROR : SendToRoom((const u8 *)&packet, len);
+				if (ret >= 0)
+					req.opcode = 0;
+			}
 			// Don't send anything yet if connection to Adhoc Server is still in progress
-			if (!isAdhocctlNeedLogin && IsSocketReady(MetaSocket(), false, true) > 0) {
+			else if (!isAdhocctlNeedLogin && IsSocketReady(MetaSocket(), false, true) > 0) {
 				ret = send(MetaSocket(), (const char*)&packet, len, MSG_NOSIGNAL);
 				sockerr = socket_errno;
 				// Successfully Sent or Connection has been closed or Connection failure occurred
@@ -584,7 +592,7 @@ static void __AdhocctlNotify(u64 userdata, int cyclesLate) {
 		// Retry until successfully sent. Login packet sent after successfully connected to Adhoc Server (indicated by networkInited), so we're not sending Login again here
 		// A login stops waiting early once the friend finder has tried and failed to connect.
 		if ((req.opcode == OPCODE_LOGIN && !g_adhocServerConnected && !g_adhocServerLoginFailed) || (ret == SOCKET_ERROR && (sockerr == EAGAIN || sockerr == EWOULDBLOCK))) {
-			u64 now = (u64)(time_now_d() * 1000000.0);
+			u64 now = AdhocNowUs();
 			if (now - adhocctlStartTime <= static_cast<u64>(adhocDefaultTimeout) + 500) {
 				// Try again in another 0.5ms until timedout.
 				CoreTiming::ScheduleEvent(usToCycles(500) - cyclesLate, adhocctlNotifyEvent, userdata);
@@ -644,7 +652,7 @@ int WaitBlockingAdhocctlSocket(AdhocctlRequest request, int usec, const char* re
 	}
 
 	u64 param = ((u64)__KernelGetCurThread()) << 32 | uid;
-	adhocctlStartTime = (u64)(time_now_d() * 1000000.0);
+	adhocctlStartTime = AdhocNowUs();
 	FriendFinderWake();
 	adhocctlRequests[uid] = request;
 	CoreTiming::ScheduleEvent(usToCycles(usec), adhocctlNotifyEvent, param);
@@ -674,6 +682,96 @@ int StartGameModeScheduler() {
 	u64 param = ((u64)__KernelGetCurThread()) << 32;
 	CoreTiming::ScheduleEvent(usToCycles(GAMEMODE_INIT_DELAY), gameModeNotifyEvent, param);
 	return 0;
+}
+
+// The relay's client, or with a frontend's link bus the consoles in the room (adhoc_link.h).
+static_assert(ADHOCLINK_NO_ROOM == AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY && ADHOCLINK_DEAD == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD &&
+	ADHOCLINK_WOULD_BLOCK == AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK && ADHOCLINK_TRUNCATED == AEMU_POSTOFFICE_CLIENT_SESSION_DATA_TRUNC, "The same answers");
+
+static void *PdpCreate(const aemu_post_office_sock_addr *addr, const char *mac, int port, int *state) {
+	if (!adhocOverLink)
+		return pdp_create_v4(addr, mac, port, state);
+	void *pdp = adhoclink_pdp_create((u16)port);
+	*state = pdp ? AEMU_POSTOFFICE_CLIENT_OK : AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY;
+	return pdp;
+}
+
+void PdpDelete(void *pdp) {
+	if (adhocOverLink)
+		adhoclink_pdp_delete(pdp);
+	else
+		pdp_delete(pdp);
+}
+
+static int PdpSend(void *pdp, const char *mac, int port, const char *buf, int len) {
+	return adhocOverLink ? adhoclink_pdp_send(pdp, (const u8 *)mac, (u16)port, buf, len) : pdp_send(pdp, mac, port, buf, len, true);
+}
+
+static int PdpRecv(void *pdp, char *mac, int *port, char *buf, int *len) {
+	return adhocOverLink ? adhoclink_pdp_recv(pdp, (u8 *)mac, port, buf, len) : pdp_recv(pdp, mac, port, buf, len, true);
+}
+
+static int PdpNextSize(void *pdp) {
+	return adhocOverLink ? adhoclink_pdp_next_size(pdp) : pdp_peek_next_size(pdp);
+}
+
+static int PdpBuffered(void *pdp) {
+	return adhocOverLink ? adhoclink_pdp_buffered(pdp) : pdp_buffered_data_size(pdp);
+}
+
+static void *PtpListen(const aemu_post_office_sock_addr *addr, const char *mac, int port, int *state) {
+	if (!adhocOverLink)
+		return ptp_listen_v4(addr, mac, port, state);
+	void *listener = adhoclink_ptp_listen((u16)port);
+	*state = listener ? AEMU_POSTOFFICE_CLIENT_OK : AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY;
+	return listener;
+}
+
+static int PtpHasRequest(void *listener) {
+	return adhocOverLink ? adhoclink_ptp_has_request(listener) : ptp_listen_has_request(listener);
+}
+
+static void *PtpAccept(void *listener, char *mac, int *port, int *state) {
+	if (!adhocOverLink)
+		return ptp_accept(listener, mac, port, true, state);
+	void *ptp = adhoclink_ptp_accept(listener, (u8 *)mac, port);
+	*state = ptp ? AEMU_POSTOFFICE_CLIENT_OK : AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
+	return ptp;
+}
+
+void PtpListenClose(void *listener) {
+	if (adhocOverLink)
+		adhoclink_ptp_listen_close(listener);
+	else
+		ptp_listen_close(listener);
+}
+
+void PtpClose(void *ptp) {
+	if (adhocOverLink)
+		adhoclink_ptp_close(ptp);
+	else
+		ptp_close(ptp);
+}
+
+// On the link *len becomes what was taken.
+static int PtpSend(void *ptp, const char *buf, int *len) {
+	return adhocOverLink ? adhoclink_ptp_send(ptp, buf, len) : ptp_send(ptp, buf, *len, true);
+}
+
+static int PtpRecv(void *ptp, char *buf, int *len) {
+	return adhocOverLink ? adhoclink_ptp_recv(ptp, buf, len) : ptp_recv(ptp, buf, len, true);
+}
+
+static int PtpNextSize(void *ptp) {
+	return adhocOverLink ? adhoclink_ptp_buffered(ptp) : ptp_peek_next_size(ptp);
+}
+
+static bool PtpIsDead(void *ptp) {
+	return (adhocOverLink ? adhoclink_ptp_is_dead(ptp) : ptp_is_dead(ptp)) != 0;
+}
+
+static bool PtpCanSend(void *ptp) {
+	return (adhocOverLink ? adhoclink_ptp_can_send(ptp) : PtpCanSend(ptp)) != 0;
 }
 
 static uint16_t offset_port_simple(uint16_t port) {
@@ -738,7 +836,7 @@ static void *pdp_postoffice_recover(int idx) {
 	getLocalMac(&local_mac);
 
 	int state;
-	internal->postofficeHandle = pdp_create_v4(&addr, (const char *)&local_mac, offset_port_simple(internal->data.pdp.lport), &state);
+	internal->postofficeHandle = PdpCreate(&addr, (const char *)&local_mac, offset_port_simple(internal->data.pdp.lport), &state);
 	if (state != AEMU_POSTOFFICE_CLIENT_OK) {
 		ERROR_LOG(Log::sceNet, "%s: failed creating pdp socket on aemu postoffice library, %d", __func__, state);
 		handle_relay_connect_failure();
@@ -756,9 +854,9 @@ static int pdp_peek_next_size_postoffice(int idx) {
 	if (pdp_sock == NULL) {
 		return 0;
 	}
-	int peek_status = pdp_peek_next_size(pdp_sock);
+	int peek_status = PdpNextSize(pdp_sock);
 	if (peek_status == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD) {
-		pdp_delete(internal->postofficeHandle);
+		PdpDelete(internal->postofficeHandle);
 		internal->postofficeHandle = NULL;
 		return 0;
 	}
@@ -776,10 +874,10 @@ static int pdp_recv_postoffice(int idx, SceNetEtherAddr *saddr, uint16_t *sport,
 	SceNetEtherAddr saddr_copy = {0};
 	int len_copy = *len;
 
-	int pdp_recv_status = pdp_recv(pdp_sock, (char *)&saddr_copy, &sport_copy, (char *)data, &len_copy, true);
+	int pdp_recv_status = PdpRecv(pdp_sock, (char *)&saddr_copy, &sport_copy, (char *)data, &len_copy);
 	if (pdp_recv_status == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD) {
 		handle_relay_connect_failure();
-		pdp_delete(internal->postofficeHandle);
+		PdpDelete(internal->postofficeHandle);
 		internal->postofficeHandle = NULL;
 		return SOCKET_ERROR;
 	}
@@ -861,7 +959,7 @@ int DoBlockingPdpRecv(AdhocSocketRequest& req, s64& result) {
 		memset(&sin, 0, sinlen);
 		recvfrom(pdpsocket.id, dummyPeekBuf64k, dummyPeekBuf64kSize, MSG_NOSIGNAL, (struct sockaddr*)&sin, &sinlen);
 		// Try again later, until timeout reached
-		u64 now = (u64)(time_now_d() * 1000000.0);
+		u64 now = AdhocNowUs();
 		if (req.timeout != 0 && now - req.startTime > req.timeout) {
 			result = SCE_NET_ADHOC_ERROR_TIMEOUT;
 			DEBUG_LOG(Log::sceNet, "sceNetAdhocPdpRecv[%i]: Discard Timeout", req.id);
@@ -910,7 +1008,7 @@ int DoBlockingPdpRecv(AdhocSocketRequest& req, s64& result) {
 	}
 	// On Windows: recvfrom on UDP can get error WSAECONNRESET when previous sendto's destination is unreachable (or destination port is not bound yet), may need to disable SIO_UDP_CONNRESET error
 	else if (sockerr == EAGAIN || sockerr == EWOULDBLOCK || sockerr == ECONNRESET) {
-		u64 now = (u64)(time_now_d() * 1000000.0);
+		u64 now = AdhocNowUs();
 		if (req.timeout == 0 || now - req.startTime <= req.timeout) {
 			// Try again later
 			return -1;
@@ -955,10 +1053,10 @@ static int pdp_send_postoffice(int idx, const SceNetEtherAddr *daddr, uint16_t d
 	SceNetEtherAddr fixed_daddr = *daddr;
 	fixGameMac(&fixed_daddr);
 
-	int pdp_send_status = pdp_send(pdp_sock, (const char *)&fixed_daddr, offset_port_simple(dport), (char *)data, len, true);
+	int pdp_send_status = PdpSend(pdp_sock, (const char *)&fixed_daddr, offset_port_simple(dport), (char *)data, len);
 	if (pdp_send_status == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD) {
 		handle_relay_connect_failure();
-		pdp_delete(internal->postofficeHandle);
+		PdpDelete(internal->postofficeHandle);
 		internal->postofficeHandle = NULL;
 		return SOCKET_ERROR;
 	}
@@ -1015,7 +1113,7 @@ int DoBlockingPdpSend(AdhocSocketRequest& req, s64& result, AdhocSendTargets& ta
 		}
 		else {
 			if (ret == SOCKET_ERROR && (sockerr == EAGAIN || sockerr == EWOULDBLOCK)) {
-				u64 now = (u64)(time_now_d() * 1000000.0);
+				u64 now = AdhocNowUs();
 				if (req.timeout == 0 || now - req.startTime <= req.timeout) {
 					retry = true;
 				}
@@ -1053,7 +1151,7 @@ static int ptp_send_postoffice(int idx, const void *data, int *len) {
 		*len = AEMU_POSTOFFICE_PTP_BLOCK_MAX;
 	}
 
-	int ptp_send_status = ptp_send(internal->postofficeHandle, (const char *)data, *len, true);
+	int ptp_send_status = PtpSend(internal->postofficeHandle, (const char *)data, len);
 	if (ptp_send_status == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD) {
 		// the session is dead, need to be reflected to the other side
 		// this is not necessarily a relay failure, could simply be the other side disconnecting
@@ -1131,7 +1229,7 @@ int DoBlockingPtpSend(AdhocSocketRequest& req, s64& result) {
 		result = 0;
 	}
 	else if (ret == SOCKET_ERROR && (sockerr == EAGAIN || sockerr == EWOULDBLOCK || (ptpsocket.state == ADHOC_PTP_STATE_SYN_SENT && (sockerr == ENOTCONN || connectInProgress(sockerr))))) {
-		u64 now = (u64)(time_now_d() * 1000000.0);
+		u64 now = AdhocNowUs();
 		if (req.timeout == 0 || now - req.startTime <= req.timeout) {
 			return -1;
 		}
@@ -1166,7 +1264,7 @@ static int ptp_recv_postoffice(int idx, void *data, int *len) {
 
 	int len_copy = *len;
 
-	int ptp_recv_status = ptp_recv(internal->postofficeHandle, (char *)data, &len_copy, true);
+	int ptp_recv_status = PtpRecv(internal->postofficeHandle, (char *)data, &len_copy);
 	if (ptp_recv_status == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD) {
 		// the session is dead, need to be reflected to the other side
 		// this is not necessarily a relay failure, could simply be the other side disconnecting
@@ -1236,7 +1334,7 @@ int DoBlockingPtpRecv(AdhocSocketRequest& req, s64& result) {
 		result = 0;
 	}
 	else if (ret == SOCKET_ERROR && (sockerr == EAGAIN || sockerr == EWOULDBLOCK || (ptpsocket.state == ADHOC_PTP_STATE_SYN_SENT && (sockerr == ENOTCONN || connectInProgress(sockerr))))) {
-		u64 now = (u64)(time_now_d() * 1000000.0);
+		u64 now = AdhocNowUs();
 		if (req.timeout == 0 || now - req.startTime <= req.timeout) {
 			return -1;
 		}
@@ -1274,7 +1372,7 @@ static void *ptp_listen_postoffice_recover(int idx) {
 	addr.port = htons(AEMU_POSTOFFICE_PORT);
 
 	int state;
-	internal->postofficeHandle = ptp_listen_v4(&addr, (const char*)&internal->data.ptp.laddr, internal->data.ptp.lport + portOffset, &state);
+	internal->postofficeHandle = PtpListen(&addr, (const char*)&internal->data.ptp.laddr, internal->data.ptp.lport + portOffset, &state);
 
 	if (state != AEMU_POSTOFFICE_CLIENT_OK) {
 		ERROR_LOG(Log::sceNet, "%s: failed recovering ptp listen socket, %d", __func__, state);
@@ -1298,11 +1396,11 @@ static int ptp_accept_postoffice(int idx, SceNetEtherAddr *saddr, uint16_t *spor
 	int state = 0;
 	int port_cpy = 0;
 	SceNetEtherAddr mac_cpy = {0};
-	void *new_ptp_socket = ptp_accept(ptp_listen_socket, (char *)&mac_cpy, &port_cpy, true, &state);
+	void *new_ptp_socket = PtpAccept(ptp_listen_socket, (char *)&mac_cpy, &port_cpy, &state);
 	if (new_ptp_socket == NULL) {
 		if (state == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD) {
 			handle_relay_connect_failure();
-			ptp_listen_close(adhocSockets[idx]->postofficeHandle);
+			PtpListenClose(adhocSockets[idx]->postofficeHandle);
 			adhocSockets[idx]->postofficeHandle = NULL;
 			return SCE_NET_ADHOC_ERROR_WOULD_BLOCK;
 		}
@@ -1319,7 +1417,7 @@ static int ptp_accept_postoffice(int idx, SceNetEtherAddr *saddr, uint16_t *spor
 	AdhocSocket *internal = (AdhocSocket *)malloc(sizeof(AdhocSocket));
 	if (internal == NULL) {
 		ERROR_LOG(Log::sceNet, "%s: critical: ran out of heap memory while accepting new connection", __func__);
-		ptp_close(new_ptp_socket);
+		PtpClose(new_ptp_socket);
 		return SCE_NET_ADHOC_ERROR_WOULD_BLOCK;
 	}
 
@@ -1337,6 +1435,7 @@ static int ptp_accept_postoffice(int idx, SceNetEtherAddr *saddr, uint16_t *spor
 	internal->connectThread = NULL;
 	internal->connectCancel = NULL;
 	internal->connectState = NULL;
+	internal->linkConnect = NULL;
 
 	AdhocSocket **slot = NULL;
 	int i;
@@ -1348,7 +1447,7 @@ static int ptp_accept_postoffice(int idx, SceNetEtherAddr *saddr, uint16_t *spor
 	}
 
 	if (slot == NULL) {
-		ptp_close(new_ptp_socket);
+		PtpClose(new_ptp_socket);
 		free(internal);
 		ERROR_LOG(Log::sceNet, "%s: critical: cannot find an empty mapper slot", __func__);
 		return SCE_NET_ADHOC_ERROR_WOULD_BLOCK;
@@ -1411,7 +1510,7 @@ int DoBlockingPtpAccept(AdhocSocketRequest& req, s64& result) {
 			result = newid;
 	}
 	else if (ret == 0 || (ret == SOCKET_ERROR && (sockerr == EAGAIN || sockerr == EWOULDBLOCK))) {
-		u64 now = (u64)(time_now_d() * 1000000.0);
+		u64 now = AdhocNowUs();
 		if (req.timeout == 0 || now - req.startTime <= req.timeout) {
 			return -1;
 		}
@@ -1442,6 +1541,16 @@ static int ptp_connect_postoffice(int idx, const char *caller) {
 	const bool finished = PostofficeConnectFinished(internal);
 	if (internal->postofficeHandle != NULL) {
 		return 0;
+	}
+
+	if (adhocOverLink) {
+		// The stream asks again by itself until somebody listens (see PostofficeConnectFinished).
+		if (!internal->linkConnect) {
+			SceNetEtherAddr fixed_daddr = internal->data.ptp.paddr;
+			fixGameMac(&fixed_daddr);
+			internal->linkConnect = adhoclink_ptp_connect(internal->data.ptp.lport, fixed_daddr.data, internal->data.ptp.pport);
+		}
+		return SCE_NET_ADHOC_ERROR_WOULD_BLOCK;
 	}
 
 	if (finished) {
@@ -1591,7 +1700,7 @@ int DoBlockingPtpConnect(AdhocSocketRequest& req, s64& result, AdhocSendTargets&
 
 	// Still in progress, try again next time until Timedout
 	if (ptpsocket.state != ADHOC_PTP_STATE_ESTABLISHED) {
-		u64 now = (u64)(time_now_d() * 1000000.0);
+		u64 now = AdhocNowUs();
 		if (req.timeout == 0 || now - req.startTime <= req.timeout) {
 			// Try again later
 			return -1;
@@ -1632,7 +1741,7 @@ int DoBlockingPtpFlush(AdhocSocketRequest& req, s64& result) {
 	result = 0;
 
 	if (sockerr == EAGAIN || sockerr == EWOULDBLOCK) {
-		u64 now = (u64)(time_now_d() * 1000000.0);
+		u64 now = AdhocNowUs();
 		if (req.timeout == 0 || now - req.startTime <= req.timeout) {
 			return -1;
 		}
@@ -1651,7 +1760,7 @@ int DoBlockingAdhocPollSocket(AdhocSocketRequest& req, s64& result) {
 	SceNetAdhocPollSd* sds = (SceNetAdhocPollSd*)req.buffer;
 	int ret = PollAdhocSocket(sds, req.id, 0, 0);
 	if (ret <= 0) {
-		u64 now = (u64)(time_now_d() * 1000000.0);
+		u64 now = AdhocNowUs();
 		// POSIX poll using negative timeout for indefinitely blocking, not sure about PSP's AdhocPollSocket tho since most of PSP's sceNet API using 0 for indefinitely blocking.
 		if (static_cast<int>(req.timeout) <= 0 || now - req.startTime <= req.timeout) {
 			return -1;
@@ -1796,7 +1905,7 @@ int WaitBlockingAdhocSocket(u64 threadSocketId, int type, int pspSocketId, void*
 	if (tmout > 0)
 		tmout = std::max(tmout, minSocketTimeoutUS);
 
-	u64 startTime = (u64)(time_now_d() * 1000000.0);
+	u64 startTime = AdhocNowUs();
 	adhocSocketRequests[threadSocketId] = { type, pspSocketId, buffer, len, tmout, startTime, remoteMAC, remotePort };
 	// Some games (ie. Hitman Reborn Battle Arena 2) are using as small as 50 usec timeout
 	CoreTiming::ScheduleEvent(usToCycles(1), adhocSocketNotifyEvent, threadSocketId);
@@ -1892,7 +2001,7 @@ void __NetAdhocDoState(PointerWrap &p) {
 		// wait ends in an error, which for Init can't be retried: the library already counts as inited.
 		Do(p, adhocctlRequests);
 		if (p.mode == p.MODE_READ) {
-			adhocctlStartTime = (u64)(time_now_d() * 1000000.0);
+			adhocctlStartTime = AdhocNowUs();
 		}
 	} else if (p.mode == p.MODE_READ) {
 		adhocctlRequests.clear();
@@ -1938,6 +2047,8 @@ void __NetAdhocInit() {
 	retro_atomic_store_release_int(&friendFinderRunning, 0);
 	netAdhocInited = false;
 	netAdhocctlInited = false;
+	adhocOverLink = adhoclink_active() != 0;
+	adhoclink_reset();
 	adhocctlHandlers.clear();
 	__AdhocNotifInit();
 	__AdhocServerInit();
@@ -1949,7 +2060,7 @@ void __NetAdhocInit() {
 	if (adhocServerThread.joinable()) {
 		adhocServerThread.join();
 	}
-	if (g_Config.bEnableWlan && g_Config.bEnableAdhocServer) {
+	if (g_Config.bEnableWlan && g_Config.bEnableAdhocServer && !adhoclink_active()) {
 		AdhocServerPrepare();
 		retro_atomic_store_release_int(&adhocServerRunning, 1);
 		adhocServerThread = Thread(proAdhocServerThread, SERVER_PORT);
@@ -1989,13 +2100,23 @@ u32 sceNetAdhocInit() {
 			break;
 		}
 
-		if (serverHasRelay) {
+		// Consoles that a frontend runs together are in one room: no server, no relay.
+		adhocOverLink = adhoclink_active() != 0;
+		portOffset = g_Config.iPortOffset;
+		if (adhocOverLink) {
+			adhoclink_reset();
+			serverHasRelay = true;
+			trackingRelayFailure = false;
+			relayDisabled = false;
+			relayFirstConnect = false;
+			portOffset = 0;
+		} else if (serverHasRelay) {
 			aemu_post_office_init();
 		}
 
 		auto n = GetI18NCategory(I18NCat::NETWORKING);
 		if (g_Config.bEnableWlan) {
-			std::string_view modeStr = serverHasRelay ? n->T("Relay server mode") : n->T("P2P mode");
+			std::string_view modeStr = adhocOverLink ? std::string_view("link") : serverHasRelay ? n->T("Relay server mode") : n->T("P2P mode");
 			g_OSD.Show(OSDType::MESSAGE_INFO, ApplySafeSubstitutions("%1: %2", n->T("Ad Hoc multiplayer"), modeStr), 0.0f, "adhoc started");
 		}
 
@@ -2046,7 +2167,9 @@ int sceNetAdhocctlInit(int stackSize, int prio, u32 productAddr) {
 		}
 		FriendFinderPrepare();
 		retro_atomic_store_release_int(&friendFinderRunning, 1);
-		friendFinderThread = Thread(friendFinder);
+		// The link's news comes with the frame (AdhocLinkFrame).
+		if (!adhocOverLink)
+			friendFinderThread = Thread(friendFinder);
 	}
 
 	// Need to make sure to be connected to Adhoc Server (indicated by networkInited) before returning to prevent GTA VCS failed to create/join a group and unable to see any game room
@@ -2839,10 +2962,10 @@ static bool postoffice_can_recv_or_listen_has_request(int idx) {
 			if (ptp_listen_handle == NULL) {
 				return false;
 			}
-			int has_request = ptp_listen_has_request(ptp_listen_handle);
+			int has_request = PtpHasRequest(ptp_listen_handle);
 			if (has_request == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD) {
 				internal->postofficeHandle = NULL;
-				ptp_listen_close(ptp_listen_handle);
+				PtpListenClose(ptp_listen_handle);
 				return false;
 			}
 			if (has_request) {
@@ -2853,7 +2976,7 @@ static bool postoffice_can_recv_or_listen_has_request(int idx) {
 			if (ptp_handle == NULL) {
 				return false;
 			}
-			int peek_len = ptp_peek_next_size(ptp_handle);
+			int peek_len = PtpNextSize(ptp_handle);
 			if (peek_len == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD) {
 				return false;
 			}
@@ -2866,10 +2989,10 @@ static bool postoffice_can_recv_or_listen_has_request(int idx) {
 		if (pdp_handle == NULL){
 			return false;
 		}
-		int peek_len = pdp_buffered_data_size(pdp_handle);
+		int peek_len = PdpBuffered(pdp_handle);
 		if (peek_len == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD) {
 			internal->postofficeHandle = NULL;
-			pdp_delete(pdp_handle);
+			PdpDelete(pdp_handle);
 			return false;
 		}
 		if (peek_len > 0) {
@@ -2886,18 +3009,20 @@ static bool postoffice_can_send(int idx) {
 		if (ptp_handle == NULL) {
 			return false;
 		}
-		if (ptp_is_dead(ptp_handle)) {
+		if (PtpIsDead(ptp_handle)) {
 			return false;
 		}
-		return ptp_send_buf_not_full(ptp_handle);
+		return PtpCanSend(ptp_handle);
 	} else {
 		void *pdp_handle = pdp_postoffice_recover(idx);
 		if (pdp_handle == NULL){
 			return false;
 		}
+		if (adhocOverLink)
+			return true;
 		if (pdp_is_dead(pdp_handle)) {
 			internal->postofficeHandle = NULL;
-			pdp_delete(pdp_handle);
+			PdpDelete(pdp_handle);
 			return false;
 		}
 		return pdp_send_buf_not_full(pdp_handle);
@@ -3103,7 +3228,7 @@ int sceNetAdhocPollSocket(u32 socketStructAddr, int count, int timeout, int nonb
 static int pdp_delete_postoffice(int idx) {
 	AdhocSocket *internal = adhocSockets[idx];
 	if (internal->postofficeHandle != NULL) {
-		pdp_delete(internal->postofficeHandle);
+		PdpDelete(internal->postofficeHandle);
 	}
 	adhocSockets[idx] = NULL;
 	free(internal);
@@ -3411,8 +3536,13 @@ u32 NetAdhocctl_Disconnect() {
 			//_acquireNetworkLock();
 
 			// Send Disconnect Request Packet
-			iResult = send(MetaSocket(), (const char*)&opcode, 1, MSG_NOSIGNAL);
-			error = socket_errno;
+			if (adhocOverLink) {
+				iResult = SendToRoom(&opcode, 1);
+				error = 0;
+			} else {
+				iResult = send(MetaSocket(), (const char*)&opcode, 1, MSG_NOSIGNAL);
+				error = socket_errno;
+			}
 
 			// Sending may get socket error 10053 if the AdhocServer is already shutted down
 			if (iResult == SOCKET_ERROR) {
@@ -3705,7 +3835,7 @@ int NetAdhocctl_Create(const char *groupName) {
 				}
 				//Faking success, to prevent Full Auto 2 from freezing while Initializing Network
 				else {
-					adhocctlStartTime = (u64)(time_now_d() * 1000000.0);
+					adhocctlStartTime = AdhocNowUs();
 					FriendFinderWake();
 					if (adhocctlCurrentMode == ADHOCCTL_MODE_GAMEMODE) {
 						adhocctlState = ADHOCCTL_STATE_GAMEMODE;
@@ -4013,7 +4143,7 @@ static int sceNetAdhocGetPdpStat(u32 structSize, u32 structAddr) {
 					if (serverHasRelay) {
 						void *postofficeHandle = pdp_postoffice_recover(j);
 						if (postofficeHandle != NULL) {
-							sock->data.pdp.rcv_sb_cc = pdp_buffered_data_size(postofficeHandle);
+							sock->data.pdp.rcv_sb_cc = PdpBuffered(postofficeHandle);
 						}
 					} else {
 						sock->data.pdp.rcv_sb_cc = getAvailToRecv(sock->data.pdp.id, sock->buffer_size);
@@ -4136,7 +4266,7 @@ static int sceNetAdhocGetPtpStat(u32 structSize, u32 structAddr) {
 
 					if (serverHasRelay) {
 						if (sock->postofficeHandle != NULL) {
-							sock->data.ptp.rcv_sb_cc = ptp_peek_next_size(sock->postofficeHandle);
+							sock->data.ptp.rcv_sb_cc = PtpNextSize(sock->postofficeHandle);
 						} else {
 							sock->data.ptp.rcv_sb_cc = 0;
 						}
@@ -4320,6 +4450,7 @@ static int ptp_open_postoffice(const SceNetEtherAddr *saddr, uint16_t sport, con
 	internal->connectThread = NULL;
 	internal->connectCancel = NULL;
 	internal->connectState = NULL;
+	internal->linkConnect = NULL;
 	internal->lastAttempt = 0;
 	internal->internalLastAttempt = 0;
 
@@ -4914,9 +5045,9 @@ static int ptp_close_postoffice(int idx){
 	void *socket = internal->postofficeHandle;
 	if (socket != NULL) {
 		if (internal->data.ptp.state == ADHOC_PTP_STATE_LISTEN) {
-			ptp_listen_close(socket);
+			PtpListenClose(socket);
 		} else {
-			ptp_close(socket);
+			PtpClose(socket);
 		}
 	}
 	adhocSockets[idx] = NULL;
@@ -5004,6 +5135,7 @@ static int ptp_listen_postoffice(const SceNetEtherAddr *saddr, uint16_t sport, u
 	internal->connectThread = NULL;
 	internal->connectCancel = NULL;
 	internal->connectState = NULL;
+	internal->linkConnect = NULL;
 	internal->lastAttempt = 0;
 	internal->internalLastAttempt = 0;
 
@@ -5822,7 +5954,7 @@ void __NetTriggerCallbacks()
 		u32_le args[3] = { 0, 0, 0 };
 		args[0] = flags;
 		args[1] = error;
-		u64 now = (u64)(time_now_d() * 1000000.0);
+		u64 now = AdhocNowUs();
 
 		// FIXME: When Joining a group, Do we need to wait for group creator's peer data before triggering the callback to make sure the game not to thinks we're the group creator?
 		if ((flags != ADHOCCTL_EVENT_CONNECT && flags != ADHOCCTL_EVENT_GAME) || adhocConnectionType != ADHOC_JOIN || getActivePeerCount() > 0 || static_cast<s64>(now - adhocctlStartTime) > adhocDefaultTimeout)

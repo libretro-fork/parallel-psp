@@ -73,6 +73,7 @@ static void enter(console_t *c)
 static void core_log(enum retro_log_level level, const char *fmt, ...)
 {
    char    line[1024];
+   char   *said;
    va_list ap;
 
    (void)level;
@@ -81,6 +82,11 @@ static void core_log(enum retro_log_level level, const char *fmt, ...)
    va_end(ap);
    if (!strncmp(line, "Link: ", 6))
       printf("console %d frame %u: %s", cur->n, cur->frame, line + 6);
+   /* what the PSP program prints */
+   else if ((said = strstr(line, "stdout: ")) != NULL)
+      printf("console %d says %s", cur->n, said + 8);
+   else if (getenv("LINK_LOG"))
+      printf("console %d frame %u log %s", cur->n, cur->frame, line);
 }
 
 static bool env_cb(unsigned cmd, void *data)

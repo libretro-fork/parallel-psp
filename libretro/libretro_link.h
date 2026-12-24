@@ -59,6 +59,8 @@ void psplink_unload(void);
 void psplink_begin_run(int radio_on, const uint8_t *mac, const char *nick);
 void psplink_end_run(void);
 
+/* The frontend has a bus, whether or not the switch is on. */
+int psplink_has_bus(void);
 /* The other ports on the bus as of this frame; 0 with no bus. */
 unsigned psplink_others(void);
 
@@ -71,8 +73,11 @@ int psplink_send(const uint8_t *dst, unsigned kind, const void *body, size_t len
 /* The next message this frame brought that is for this console, in the order
  * the bus gave them; 0 when there is none left. */
 int psplink_next(struct psplink_msg *msg);
-/* The consoles heard in the last seconds: at most max of them. */
+/* The consoles that are there: at most max of them. */
 unsigned psplink_stations(struct psplink_station *out, unsigned max);
+int psplink_present(const uint8_t *mac);
+/* This console's address, as of this frame */
+const uint8_t *psplink_own_mac(void);
 
 #ifdef __cplusplus
 }

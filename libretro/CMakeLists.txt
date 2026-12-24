@@ -1,7 +1,6 @@
 
 set(LIBRETRO_SRCS
 	libretro.cpp
-	libretro_link.c
 	LibretroGraphicsContext.cpp
 	LibretroGLContext.cpp
 	LibretroGLCoreContext.cpp

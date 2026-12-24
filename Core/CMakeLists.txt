@@ -341,6 +341,10 @@ add_library(Core STATIC
 	HLE/sceNetResolver.h
 	HLE/proAdhoc.h
 	HLE/proAdhoc.cpp
+	HLE/adhoc_link.c
+	HLE/adhoc_link.h
+	../libretro/libretro_link.c
+	../libretro/libretro_link.h
 	HLE/proAdhocServer.h
 	HLE/proAdhocServer.cpp
 	HLE/sceOpenPSID.cpp

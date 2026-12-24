@@ -148,12 +148,6 @@ u32 ReadOrException_U32(const u32 address) {
 	return value;
 }
 
-u64 ReadOrException_U64(const u32 address) {
-	u64_le value = 0;
-	ReadMemoryOrException<u64_le>(value, address);
-	return value;
-}
-
 void WriteOrException_U8(const u8 _Data, const u32 address) {
 	WriteMemoryOrException<u8>(address, _Data);
 }
@@ -164,10 +158,6 @@ void WriteOrException_U16(const u16 _Data, const u32 address) {
 
 void WriteOrException_U32(const u32 _Data, const u32 address) {
 	WriteMemoryOrException<u32_le>(address, _Data);
-}
-
-void WriteOrException_U64(const u64 _Data, const u32 address) {
-	WriteMemoryOrException<u64_le>(address, _Data);
 }
 
 }	// namespace Memory

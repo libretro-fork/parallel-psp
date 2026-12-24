@@ -45,7 +45,5 @@ enum class NotifyResult {
 	Break
 };
 
-const char *BreakNextToString(GPUDebug::BreakNext next);
-bool ParsePrimRanges(std::string_view rule, std::vector<std::pair<int, int>> *output);
 
 }  // namespace

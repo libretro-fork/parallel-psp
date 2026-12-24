@@ -107,7 +107,6 @@
 
 static bool kernelRunning = false;
 KernelObjectPool kernelObjects;
-KernelStats kernelStats;
 u32 registeredExitCbId;
 u32 g_GPOBits;  // Really just 8 bits on the real hardware.
 u32 g_GPIBits;  // Really just 8 bits on the real hardware.
@@ -172,7 +171,7 @@ void __KernelInit()
 	__RegInit();
 	__NpDrmInit();
 	
-	SaveState::Init();  // Must be after IO, as it may create a directory
+	SaveState::Init();
 	LocalLog::ResetCounts();
 
 	// "Internal" PSP libraries
@@ -234,7 +233,6 @@ void __KernelShutdown()
 
 	CoreTiming::ClearPendingEvents();
 	CoreTiming::UnregisterAllEvents();
-	SaveState::Shutdown();
 
 	kernelRunning = false;
 }
@@ -342,16 +340,12 @@ bool __KernelIsRunning() {
 	return kernelRunning;
 }
 
-std::string __KernelStateSummary() {
-	return __KernelThreadingSummary();
-}
-
 void sceKernelExitGame() {
 	INFO_LOG(Log::sceKernel, "sceKernelExitGame");
 	__KernelSwitchOffThread("game exited");
 	Core_Stop();
 
-	g_OSD.Show(OSDType::MESSAGE_INFO, "sceKernelExitGame()", 0.0f, "kernelexit");
+	OSDMessage(OSDType::MESSAGE_INFO, "sceKernelExitGame()");
 	hleNoLogVoid();
 }
 
@@ -361,7 +355,7 @@ void sceKernelExitGameWithStatus()
 	__KernelSwitchOffThread("game exited");
 	Core_Stop();
 
-	g_OSD.Show(OSDType::MESSAGE_INFO, "sceKernelExitGameWithStatus()");
+	OSDMessage(OSDType::MESSAGE_INFO, "sceKernelExitGameWithStatus()");
 	hleNoLogVoid();
 }
 
@@ -1026,7 +1020,7 @@ static int sceKernelExitVSH(u32 paramPtr) {
 	__KernelSwitchOffThread("VSH exited");
 	Core_Stop();
 
-	g_OSD.Show(OSDType::MESSAGE_INFO, "sceKernelExitVSH()", 0.0f, "kernelexit");
+	OSDMessage(OSDType::MESSAGE_INFO, "sceKernelExitVSH()");
 	return hleNoLog(0);
 }
 
@@ -1114,11 +1108,6 @@ const HLEFunction ExceptionManagerForKernel[] =
 	{0X15ADC862, nullptr,                                            "sceKernelRegisterNmiHandler",               '?', ""        },
 	{0XB15357C9, nullptr,                                            "sceKernelReleaseNmiHandler",                '?', ""        },
 };
-
-void Register_ExceptionManagerForKernel()
-{
-	RegisterHLEModule("ExceptionManagerForKernel", ARRAY_SIZE(ExceptionManagerForKernel), ExceptionManagerForKernel);
-}
 
 // Seen in some homebrew
 const HLEFunction UtilsForKernel[] = {

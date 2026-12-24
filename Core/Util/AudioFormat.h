@@ -47,23 +47,3 @@ static inline s16 clamp_s16(int i) {
 	return i;
 }
 
-static inline s16 ApplySampleVolume(s16 sample, int vol) {
-#if PPSSPP_ARCH(ARM) && !defined(_MSC_VER)
-	int r;
-	asm volatile("smulwb %0, %1, %2\n\t" \
-	             "ssat %0, #16, %0" \
-	             : "=r"(r) : "r"(vol), "r"(sample));
-	return r;
-#else
-	return clamp_s16((sample * vol) >> 16);
-#endif
-}
-
-// We sacrifice a little volume precision to fit in 32 bits, for speed.
-// Probably not worth it to make a special path for 64-bit CPUs.
-static inline s16 ApplySampleVolume20Bit(s16 sample, int vol20) {
-	return clamp_s16((sample * (vol20 >> 4)) >> 12);
-}
-
-void AdjustVolumeBlock(s16 *out, s16 *in, size_t size, int leftVol, int rightVol);
-void ConvertS16ToF32(float *ou, const s16 *in, size_t size);

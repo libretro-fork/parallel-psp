@@ -381,17 +381,6 @@ CChunkFileReader::Error CChunkFileReader::LoadFileHeader(File::IOFile &pFile, SC
 	return ERROR_NONE;
 }
 
-CChunkFileReader::Error CChunkFileReader::GetFileTitle(const Path &filename, std::string *title) {
-	if (!File::Exists(filename)) {
-		ERROR_LOG(Log::SaveState, "ChunkReader: File doesn't exist");
-		return ERROR_BAD_FILE;
-	}
-
-	File::IOFile pFile(filename, "rb");
-	SChunkHeader header;
-	return LoadFileHeader(pFile, header, title);
-}
-
 CChunkFileReader::Error CChunkFileReader::LoadFile(const Path &filename, std::string *gitVersion, u8 *&_buffer, size_t &sz, std::string *failureReason) {
 	if (!File::Exists(filename)) {
 		*failureReason = "LoadStateDoesntExist";

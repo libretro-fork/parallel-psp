@@ -107,16 +107,8 @@ struct HLEModuleMeta {
 	DisableHLEFlags disableFlag;
 };
 
-const HLEModuleMeta *GetHLEModuleMetaByFlag(DisableHLEFlags flag);
 const HLEModuleMeta *GetHLEModuleMeta(std::string_view modname);
 bool ShouldHLEModule(std::string_view modname, bool *wasDisabledManually = nullptr);
-// When set, ShouldHLEModule always says no, so every module genuinely loads and runs Sony's
-// code. Needed by the headless reverse-engineering dump (headless/ReverseEngineer.cpp), which
-// exists precisely to look at the real thing - including modules like sceAudiocodec_Driver that
-// have no DisableHLEFlags bit of their own and so can't be turned off the normal way.
-// Only affects loading; imports still resolve through the HLE tables, which is what gives
-// imported functions their names.
-void SetForceRealModuleLoads(bool force);
 bool ShouldHLEModuleByImportName(std::string_view importModuleName);
 
 // May return nullptr
@@ -131,8 +123,6 @@ int GetHLEModuleIndex(std::string_view modulename);
 u32 GetNibByName(std::string_view module, std::string_view function);
 
 void RegisterHLEModule(std::string_view name, int numFunctions, const HLEFunction *funcTable);
-int GetNumRegisteredHLEModules();
-const HLEModule *GetHLEModuleByIndex(int index);
 DisableHLEFlags AlwaysDisableHLEFlags();
 // The flags actually in effect for this boot - latched at the first module load and restored from
 // savestates, so it can differ from what g_Config says if the setting changed since.
@@ -146,12 +136,9 @@ void hleReSchedule(const char *reason);
 void hleReSchedule(bool callbacks, const char *reason);
 // Run interrupts after the syscall finishes.
 void hleRunInterrupts();
-// Pause emulation after the syscall finishes.
-void hleDebugBreak();
 // Don't set temp regs to 0xDEADBEEF.
 void hleSkipDeadbeef();
 // Set time spent in realtime sync.
-void hleSetFlipTime(double t);
 // Check if the current syscall context is kernel.
 bool hleIsKernelMode();
 // Enqueue a MIPS function to be called after this HLE call finishes.
@@ -188,10 +175,6 @@ inline s64 hleDelayResult(s64 result, const char *reason, int usec) {
 
 void HLEInit();
 void HLECheckModuleAvailability();
-// The flags that were asked for but could not be honoured, because the firmware module they need
-// is neither installed nor on the disc - those libraries ran our HLE instead. HLECheckModuleAvailability()
-// fills this in during boot, so it only means anything after that.
-DisableHLEFlags HLEGetUnavailableDisableFlags();
 void HLEDoState(PointerWrap &p);
 void HLEShutdown();
 const HLEFunction *HLEGetFunctionBeingCalled();

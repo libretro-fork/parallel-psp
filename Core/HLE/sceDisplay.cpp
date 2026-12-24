@@ -28,13 +28,11 @@
 
 #include "Common/Data/Text/I18n.h"
 #include "Common/Data/Text/StringWriter.h"
-#include "Common/Profiler/Profiler.h"
 #include "Common/System/System.h"
 #include "Common/System/OSD.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/Serialize/SerializeMap.h"
-#include "Common/TimeUtil.h"
 #include "Core/Config.h"
 #include "Core/CoreTiming.h"
 #include "Core/CoreParameter.h"
@@ -386,10 +384,6 @@ void hleEnterVblank(u64 userdata, int cyclesLate) {
 
 static DisplayLayoutConfig g_displayLayoutConfigCached;
 
-void __DisplaySetDisplayLayoutConfig(const DisplayLayoutConfig &config) {
-	g_displayLayoutConfigCached = config;
-}
-
 void __DisplayFlip(int cyclesLate) {
 	if (!gpu) {
 		_dbg_assert_(gpu);
@@ -577,11 +571,7 @@ void __DisplaySetFramebuf(u32 topaddr, int linesize, int pixelFormat, int sync) 
 		// Doing it in non-buffered though creates problems (black screen) on occasion though
 		// so let's not.
 		if (!flippedThisFrame && !g_Config.bSkipBufferEffects) {
-			const double before_flip = time_now_d();
 			__DisplayFlip(0);
-			const double after_flip = time_now_d();
-			// Ignore for debug stats.
-			hleSetFlipTime(after_flip - before_flip);
 		}
 	} else {
 		// Delay the write until vblank

@@ -11,9 +11,7 @@
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/Data/Convert/SmallDataConvert.h"
 #include "Common/Data/Encoding/Utf8.h"
-#include "Common/TimeUtil.h"
 #include "Common/Log.h"
-#include "Common/GPU/ReadbackStats.h"
 #include "Common/StringUtils.h"
 
 #include <map>
@@ -205,7 +203,6 @@ public:
 		invalidationCallback_ = callback;
 	}
 
-	Draw::ReadbackStats readbackStats_{"d3d11"};
 private:
 	void ApplyCurrentState();
 
@@ -255,7 +252,7 @@ private:
 	UINT nextIndexBufferOffset_ = 0;
 
 	InvalidationCallback invalidationCallback_;
-	int frameCount_ = FRAME_TIME_HISTORY_LENGTH;
+	int frameCount_ = 0;
 
 	// Dynamic state
 	float blendFactor_[4]{};
@@ -492,12 +489,10 @@ void D3D11DrawContext::CreateBackbufferDepth(int width, int height) {
 
 void D3D11DrawContext::EndFrame() {
 	// Fake a submit time.
-	frameTimeHistory_[frameCount_].firstSubmit = time_now_d();
 	curPipeline_ = nullptr;
 }
 
 void D3D11DrawContext::Present() {
-	frameTimeHistory_[frameCount_].queuePresent = time_now_d();
 	// The libretro frontend owns its device's presentation and latency policy.
 	if (swapChain_)
 		swapChain_->Present(0, 0);
@@ -1607,9 +1602,6 @@ void D3D11DrawContext::Clear(Aspect mask, uint32_t colorval, float depthVal, int
 }
 
 void D3D11DrawContext::BeginFrame(DebugFlags debugFlags) {
-	FrameTimeData &frameTimeData = frameTimeHistory_.Add(frameCount_);
-	frameTimeData.afterFenceWait = time_now_d();
-	frameTimeData.frameBegin = frameTimeData.afterFenceWait;
 
 	context_->OMSetRenderTargets(1, curRenderTargetView_.GetAddressOf(), curDepthStencilView_.Get());
 
@@ -1778,7 +1770,6 @@ bool D3D11DrawContext::ReadColorDelayed(D3D11Framebuffer *fb, int x, int y, int 
 }
 
 bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelBits, int bx, int by, int bw, int bh, Draw::DataFormat destFormat, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) {
-	Draw::ReadbackStats::Scope readbackScope(readbackStats_, tag, mode, bw, bh, destFormat);
 	D3D11Framebuffer *fb = (D3D11Framebuffer *)src;
 
 	if (fb) {

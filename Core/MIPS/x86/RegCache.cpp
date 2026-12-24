@@ -188,48 +188,6 @@ void GPRRegCache::FlushR(X64Reg reg)
 	}
 }
 
-void GPRRegCache::FlushRemap(MIPSGPReg oldreg, MIPSGPReg newreg) {
-	OpArg oldLocation = regs[oldreg].location;
-
-	X64Reg xr = oldLocation.GetSimpleReg();
-
-	if (oldreg == newreg) {
-		xregs[xr].dirty = true;
-		return;
-	}
-
-	StoreFromRegister(oldreg);
-
-	// Now, if newreg already was mapped somewhere, get rid of that.
-	DiscardRegContentsIfCached(newreg);
-
-	// Now, take over the old register.
-	regs[newreg].location = oldLocation;
-	regs[newreg].away = true;
-	regs[newreg].locked = true;
-	xregs[xr].mipsReg = newreg;
-	xregs[xr].dirty = true;
-	xregs[xr].free = false;
-}
-
-int GPRRegCache::SanityCheck() const {
-	for (int i = 0; i < NUM_MIPS_GPRS; i++) {
-		const MIPSGPReg r = MIPSGPReg(i);
-		if (regs[i].away) {
-			if (regs[i].location.IsSimpleReg()) {
-				Gen::X64Reg simple = regs[i].location.GetSimpleReg();
-				if (xregs[simple].allocLocked)
-					return 1;
-				if (xregs[simple].mipsReg != r)
-					return 2;
-			}
-			else if (regs[i].location.IsImm())
-				return 3;
-		}
-	}
-	return 0;
-}
-
 void GPRRegCache::DiscardRegContentsIfCached(MIPSGPReg preg) {
 	if (regs[preg].away && regs[preg].location.IsSimpleReg()) {
 		X64Reg xr = regs[preg].location.GetSimpleReg();

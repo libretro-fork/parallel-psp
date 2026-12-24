@@ -128,17 +128,6 @@ static const bool liedAboutThisModule(PSPModule *mod) {
 	return false;
 }
 
-const char *NativeModuleStatusToString(NativeModuleStatus status) {
-	switch (status) {
-	case MODULE_STATUS_STARTING: return "STARTING";
-	case MODULE_STATUS_STARTED: return "STARTED";
-	case MODULE_STATUS_STOPPING: return "STOPPING";
-	case MODULE_STATUS_STOPPED: return "STOPPED";
-	case MODULE_STATUS_UNLOADING: return "UNLOADING";
-	default: return "(err)";
-	}
-}
-
 static void ImportVarSymbol(WriteVarSymbolState &state, const VarSymbolImport &var);
 static void ExportVarSymbol(const VarSymbolExport &var);
 static void UnexportVarSymbol(const VarSymbolExport &var);
@@ -1328,7 +1317,7 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 		}
 
 		if (wasDisabled) {
-			g_OSD.Show(OSDType::MESSAGE_WARNING, StringFromFormat("HLE for '%s' has been manually disabled", head->modname));
+			OSDMessage(OSDType::MESSAGE_WARNING, StringFromFormat("HLE for '%s' has been manually disabled", head->modname));
 		}
 		const u8 *in = ptr;
 		const bool isCompressed = (head->comp_attribute & 1) != 0;

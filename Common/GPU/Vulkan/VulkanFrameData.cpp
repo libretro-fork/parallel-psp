@@ -51,11 +51,6 @@ void FrameData::Init(VulkanContext *vulkan, int index) {
 	fence = vulkan->CreateFence(true);
 	vulkan->SetDebugName(fence, VK_OBJECT_TYPE_FENCE, StringFromFormat("fence%d", index).c_str());
 	retro_atomic_store_release_int(&readyForFence, 1);
-
-	VkQueryPoolCreateInfo query_ci{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
-	query_ci.queryCount = MAX_TIMESTAMP_QUERIES;
-	query_ci.queryType = VK_QUERY_TYPE_TIMESTAMP;
-	res = vkCreateQueryPool(device, &query_ci, nullptr, &profile.queryPool);
 }
 
 void FrameData::Destroy(VulkanContext *vulkan) {
@@ -63,7 +58,6 @@ void FrameData::Destroy(VulkanContext *vulkan) {
 	vkDestroyCommandPool(device, cmdPoolInit, nullptr);
 	vkDestroyCommandPool(device, cmdPoolMain, nullptr);
 	vkDestroyFence(device, fence, nullptr);
-	vkDestroyQueryPool(device, profile.queryPool, nullptr);
 	vkDestroySemaphore(device, acquireSemaphore, nullptr);
 
 	readbacks_.IterateMut([vulkan](const ReadbackKey &key, CachedReadback *value) {
@@ -142,12 +136,6 @@ VkCommandBuffer FrameData::GetInitCmd(VulkanContext *vulkan) {
 			return VK_NULL_HANDLE;
 		}
 
-		// Good spot to reset the query pool.
-		if (profile.enabled) {
-			vkCmdResetQueryPool(initCmd, profile.queryPool, 0, MAX_TIMESTAMP_QUERIES);
-			vkCmdWriteTimestamp(initCmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, profile.queryPool, 0);
-		}
-
 		hasInitCommands = true;
 	}
 	return initCmd;
@@ -170,11 +158,6 @@ void FrameData::Submit(VulkanContext *vulkan, FrameSubmitType type, FrameDataSha
 	VkFence fenceToTrigger = VK_NULL_HANDLE;
 
 	if (hasInitCommands) {
-		if (profile.enabled) {
-			// Pre-allocated query ID 1 - end of init cmdbuf.
-			vkCmdWriteTimestamp(initCmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, profile.queryPool, 1);
-		}
-
 		VkResult res = vkEndCommandBuffer(initCmd);
 		cmdBufs[numCmdBufs++] = initCmd;
 

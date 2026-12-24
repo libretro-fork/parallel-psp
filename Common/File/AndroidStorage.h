@@ -23,14 +23,6 @@ enum class StorageError {
 	ALREADY_EXISTS = -4,
 };
 
-inline StorageError StorageErrorFromInt(int ival) {
-	if (ival >= 0) {
-		return StorageError::SUCCESS;
-	} else {
-		return (StorageError)ival;
-	}
-}
-
 extern std::string g_extFilesDir;
 extern std::string g_externalDir;
 
@@ -53,9 +45,6 @@ inline bool Android_GetFileInfo(const std::string &fileUri, File::FileInfo *info
 inline bool Android_FileExists(const std::string &fileUri) { return false; }
 inline int64_t Android_ComputeRecursiveDirectorySize(const std::string &fileUri) { return -1; }
 inline int64_t Android_GetFreeSpaceByContentUri(const std::string &uri) { return -1; }
-inline int64_t Android_GetFreeSpaceByFilePath(const std::string &filePath) { return -1; }
-inline bool Android_IsExternalStoragePreservedLegacy() { return false; }
-inline const char *Android_ErrorToString(StorageError error) { return ""; }
 
 inline std::vector<File::FileInfo> Android_ListContentUri(const std::string &uri, const std::string &prefix, bool *exists) {
 	*exists = false;

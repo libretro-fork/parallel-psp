@@ -55,8 +55,6 @@ enum NativeModuleStatus {
 	MODULE_STATUS_UNLOADING = 8,
 };
 
-const char *NativeModuleStatusToString(NativeModuleStatus status);
-
 struct NativeModule {
 	u32_le next;
 	u16_le attribute;

@@ -17,8 +17,6 @@
 
 #include "ppsspp_config.h"
 #include <functional>
-
-#include "Common/Profiler/Profiler.h"
 #include "Common/GPU/Vulkan/VulkanRenderManager.h"
 
 #include "Common/Log.h"
@@ -221,7 +219,6 @@ void DrawEngineVulkan::Flush() {
 
 	renderManager->AssertInRenderPass();
 
-	PROFILE_THIS_SCOPE("Flush");
 	GEPrimitiveType prim = prevPrim_;
 
 	if (motionPass_) {
@@ -407,7 +404,6 @@ void DrawEngineVulkan::Flush() {
 	} else {
 		gpuStats.perFrame.numSoftTransformedDraws++;
 
-		PROFILE_THIS_SCOPE("soft");
 		int prevDecodedVerts = numDecodedVerts_;
 
 		DecodeVerts(dec_, decoded_);
@@ -547,8 +543,6 @@ void DrawEngineVulkan::Flush() {
 			const uint32_t dynamicUBOOffsets[2] = {
 				baseUBOOffset, lightUBOOffset,
 			};
-
-			PROFILE_THIS_SCOPE("renderman_q");
 
 			VkBuffer vbuf, ibuf;
 			u32 vbOffset = (uint32_t)pushVertex_->Push(result.drawBuffer, result.drawVertexCount * sizeof(TransformedVertex), 4, &vbuf);

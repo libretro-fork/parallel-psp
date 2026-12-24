@@ -21,7 +21,6 @@
 
 #include "ppsspp_config.h"
 #include "GPU/GLES/StateMappingGLES.h"
-#include "Common/Profiler/Profiler.h"
 #include "Common/GPU/OpenGL/GLDebugLog.h"
 #include "Common/GPU/OpenGL/GLRenderManager.h"
 #include "Common/Data/Convert/SmallDataConvert.h"
@@ -124,8 +123,6 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 	}
 
 	// Start profiling here to skip SetTexture which is already accounted for
-	PROFILE_THIS_SCOPE("applydrawstate");
-
 	uint64_t dirtyRequiresRecheck_ = 0;
 	bool useBufferedRendering = framebufferManager_->UseBufferedRendering();
 

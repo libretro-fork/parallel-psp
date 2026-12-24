@@ -15,10 +15,8 @@
 #include "Common/System/Display.h"
 #include "Common/System/NativeApp.h"
 #include "Common/System/System.h"
-#include "Common/TimeUtil.h"
 #include "Common/File/FileUtil.h"
 #include "Common/Serialize/Serializer.h"
-#include "Common/Input/InputState.h"
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/Thread/ThreadManager.h"
 #include "Common/Thread/MpscQueue.h"
@@ -41,6 +39,7 @@
 #include "Core/HLE/adhoc_link.h"
 #include "Core/HW/MemoryStick.h"
 #include "Core/MemMap.h"
+#include "Core/SaveState.h"
 #include "Core/System.h"
 #include "Core/CoreTiming.h"
 #include "Core/HW/Display.h"
@@ -1043,7 +1042,6 @@ static const struct retro_controller_info ports[] =
 
 void retro_init(void)
 {
-   TimeInit();
    SetCurrentThreadName("Main");
 
    struct retro_log_callback log;
@@ -1159,12 +1157,9 @@ void retro_init(void)
    init_output_audio_buffer();
 }
 
-extern "C" void ff_retro_serial_shutdown(void);
-
 void retro_deinit(void)
 {
    g_threadManager.Teardown();
-   ff_retro_serial_shutdown();
    g_logManager.Shutdown();
    log_cb = NULL;
 
@@ -1275,7 +1270,7 @@ namespace Libretro {
 
    static void EmuFrame() {
       // The statistics are per frame: left alone they sum the whole session and overflow.
-      PSP_UpdateDebugStats(false);
+      PSP_BeginFrameStats();
       // Frontend callbacks only publish changes. Files and guest memory are
       // touched here, on the same owner that executes PSP code.
       pendingCheats.Drain([](CheatChange &&change) {
@@ -1796,14 +1791,6 @@ unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
 
 bool retro_load_game_special(unsigned type, const struct retro_game_info *info, size_t num) { return false; }
 
-namespace SaveState
-{
-   struct SaveStart
-   {
-      void DoState(PointerWrap &p);
-   };
-} // namespace SaveState
-
 size_t retro_serialize_size(void)
 {
    if (!gpu) // The HW renderer isn't ready on first pass.
@@ -2075,7 +2062,6 @@ void System_PostUIMessage(UIMessage message, std::string_view param) {}
 void System_RunOnMainThread(std::function<void()>) {}
 void NativeFrame(GraphicsContext *graphicsContext) {}
 void NativeResized() {}
-void System_Toast(std::string_view str) {}
 void System_LaunchUrl(LaunchUrlType urlType, std::string_view url) {}
 
 inline int16_t Clamp16(int32_t sample) {

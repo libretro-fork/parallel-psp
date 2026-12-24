@@ -36,8 +36,6 @@ uint32_t __DisplayGetCurrentHcount();
 uint32_t __DisplayGetAccumulatedHcount();
 void DisplayAdjustAccumulatedHcount(uint32_t diff);
 
-void __DisplayGetDebugStats(StringWriter &w);
-
 void DisplayFireVblankStart();
 void DisplayFireVblankEnd();
 void DisplayFireFlip();

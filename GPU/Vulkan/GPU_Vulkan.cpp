@@ -16,11 +16,7 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
-
-#include "Common/Profiler/Profiler.h"
-
 #include "Common/Log.h"
-#include "Common/TimeUtil.h"
 #include "Common/File/FileUtil.h"
 #include "Common/GPU/GraphicsContext.h"
 #include "Common/StringUtils.h"
@@ -363,19 +359,6 @@ void GPU_Vulkan::DeviceRestore(Draw::DrawContext *draw) {
 	if (shaderCachePath_.Valid()) {
 		LoadCache(shaderCachePath_, false);
 	}
-}
-
-void GPU_Vulkan::GetStats(StringWriter &w) {
-	const DrawEngineVulkanStats &drawStats = drawEngine_.GetStats();
-	w.F("Vertex, Fragment, Pipelines loaded: %i, %i, %i\n"
-		"Pushbuffer space used: Vtx %d, Idx %d\n",
-		shaderManagerVulkan_->GetNumVertexShaders(),
-		shaderManagerVulkan_->GetNumFragmentShaders(),
-		pipelineManager_->GetNumPipelines(),
-		drawStats.pushVertexSpaceUsed,
-		drawStats.pushIndexSpaceUsed);
-	textureCacheVulkan_->GetStats(w);
-	FormatGPUStatsCommon(w);
 }
 
 std::vector<std::string> GPU_Vulkan::DebugGetShaderIDs(DebugShaderType type) {

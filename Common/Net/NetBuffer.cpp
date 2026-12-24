@@ -11,7 +11,6 @@
 #include "Common/File/FileDescriptor.h"
 #include "Common/Log.h"
 #include "Common/Net/NetBuffer.h"
-#include "Common/TimeUtil.h"
 
 namespace net {
 
@@ -64,7 +63,6 @@ bool Buffer::ReadAllWithProgress(int fd, int knownSize, RequestProgress *progres
 		buf.resize(1024);
 	}
 
-	double st = time_now_d();
 	int total = 0;
 	while (true) {
 		// Block until there's data, the end of the stream, or a cancel.
@@ -89,7 +87,6 @@ bool Buffer::ReadAllWithProgress(int fd, int knownSize, RequestProgress *progres
 		total += retval;
 		if (progress) {
 			progress->Update(total, knownSize, false);
-			progress->kBps = (float)(total / (time_now_d() - st)) / 1024.0f;
 		}
 	}
 	return true;

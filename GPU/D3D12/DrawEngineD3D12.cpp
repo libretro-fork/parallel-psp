@@ -4,7 +4,6 @@
 #include <functional>
 
 #include "Common/Log.h"
-#include "Common/Profiler/Profiler.h"
 #include "Common/GPU/D3D12/psp_d3d12.h"
 
 #include "GPU/GPUState.h"
@@ -451,7 +450,6 @@ void DrawEngineD3D12::Flush() {
 	if (!numDrawVerts_)
 		return;
 
-	PROFILE_THIS_SCOPE("Flush");
 	GEPrimitiveType prim = prevPrim_;
 
 	if (motionPass_) {
@@ -586,8 +584,6 @@ void DrawEngineD3D12::Flush() {
 			DepthRasterSubmitRaw(prim, dec_, dec_->VertexType(), vertexCount);
 	} else {
 		gpuStats.perFrame.numSoftTransformedDraws++;
-		PROFILE_THIS_SCOPE("soft");
-
 		DecodeVerts(dec_, decoded_);
 		int vertexCount = DecodeInds();
 

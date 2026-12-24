@@ -37,7 +37,6 @@
 #include "Common/StringUtils.h"
 #include "Common/System/OSD.h"
 #include "Common/Thread/ThreadManager.h"
-#include "Common/TimeUtil.h"
 #include "Core/Config.h"
 #include "Core/System.h"
 #include "Core/ELF/ParamSFO.h"
@@ -117,7 +116,7 @@ void TextureReplacer::NotifyConfigChanged() {
 		replaceEnabled_ = LoadIni(&error);
 		if (!error.empty() && !replaceEnabled_) {
 			ERROR_LOG(Log::G3D, "ERROR: %s", error.c_str());
-			g_OSD.Show(OSDType::MESSAGE_ERROR, error, 5.0f);
+			OSDMessage(OSDType::MESSAGE_ERROR, error);
 		}
 	} else if (saveEnabled_) {
 		// Even if just saving is enabled, it makes sense to reload the ini to get the correct
@@ -245,7 +244,7 @@ bool TextureReplacer::LoadIni(std::string *error, bool notify) {
 
 	auto gr = GetI18NCategory(I18NCat::GRAPHICS);
 	if (replaceEnabled_ && notify) {
-		g_OSD.Show(OSDType::MESSAGE_SUCCESS, gr->T("Texture replacement pack activated"), 3.0f);
+		OSDMessage(OSDType::MESSAGE_SUCCESS, gr->T("Texture replacement pack activated"));
 	}
 
 	vfs_ = dir;
@@ -429,7 +428,7 @@ bool TextureReplacer::LoadIniValues(IniFile &ini, VFSBackend *dir, bool isOverri
 
 	if (badFileNameCount > 0) {
 		auto err = GetI18NCategory(I18NCat::ERRORS);
-		g_OSD.Show(OSDType::MESSAGE_WARNING, err->T("textures.ini filenames may not be cross - platform(banned characters)"), badFilenames, 6.0f);
+		OSDMessage(OSDType::MESSAGE_WARNING, err->T("textures.ini filenames may not be cross - platform(banned characters)"), badFilenames);
 		WARN_LOG(Log::TexReplacement, "Potentially bad filenames: %s", badFilenames.c_str());
 	}
 
@@ -858,7 +857,6 @@ void TextureReplacer::NotifyTextureDecoded(ReplacedTexture *texture, const Repla
 		// We don't really care about changing the scale factor during runtime, only confusing.
 		return;
 	}
-	double now = time_now_d();
 
 	// Width/height of the image to save.
 	int w = scaledW;
@@ -906,11 +904,10 @@ void TextureReplacer::NotifyTextureDecoded(ReplacedTexture *texture, const Repla
 	saveData.levelW[level] = w;
 	saveData.levelH[level] = h;
 	saveData.levelSaved[level] = true;
-	saveData.lastTimeSaved = now;
 }
 
 void TextureReplacer::Decimate(ReplacerDecimateMode mode) {
-	// Allow replacements to be cached for a long time, although they're large.
+	// Allow replacements to be cached for a long time, although they're large. In seconds of 60 frames.
 	double age = 1800.0;
 	if (mode == ReplacerDecimateMode::FORCE_PRESSURE) {
 		age = 90.0;
@@ -922,11 +919,11 @@ void TextureReplacer::Decimate(ReplacerDecimateMode mode) {
 		age = 90.0 + (1.0 - pressure) * 1710.0;
 	}
 
-	const double threshold = time_now_d() - age;
+	const uint32_t ageFrames = (uint32_t)(age * 60.0);
 	size_t totalSize = 0;
 	for (auto &item : levelCache_) {
 		// Skips levels still being loaded: only ACTIVE ones are done with their data.
-		item.second->PurgeIfNotUsedSinceTime(threshold);
+		item.second->PurgeIfUnusedFor(frame_, ageFrames);
 		if (item.second->State() == ReplacementState::ACTIVE) {
 			totalSize += item.second->GetTotalDataSize();  // TODO: Make something better.
 		}
@@ -1076,61 +1073,3 @@ bool TextureReplacer::IniExists(const std::string &gameID) {
 	return File::Exists(generatedFilename);
 }
 
-bool TextureReplacer::GenerateIni(const std::string &gameID, Path &generatedFilename) {
-	if (gameID.empty())
-		return false;
-
-	Path texturesDirectory = GetSysDirectory(DIRECTORY_TEXTURES) / gameID;
-	if (!File::Exists(texturesDirectory)) {
-		File::CreateFullPath(texturesDirectory);
-	}
-
-	generatedFilename = texturesDirectory / INI_FILENAME;
-	if (File::Exists(generatedFilename))
-		return true;
-
-	FILE *f = File::OpenCFile(generatedFilename, "wb");
-	if (f) {
-		// Unicode byte order mark
-		fwrite("\xEF\xBB\xBF", 1, 3, f);
-
-		// Let's also write some defaults.
-		fprintf(f, R"(# This describes your textures and set up options for texture replacement.
-# Documentation about the options and syntax is available here:
-# https://www.ppsspp.org/docs/reference/texture-replacement
-
-[options]
-version = 1
-hash = quick             # options available: "quick", "xxh32" - more accurate, but slower, "xxh64" - more accurate and quite fast, but slower than xxh32 on 32 bit cpu's
-ignoreMipmap = true      # Usually, can just generate them with basisu, no need to dump.
-reduceHash = false       # Unsafe and can cause glitches in some cases, but allows to skip garbage data in some textures reducing endless duplicates as a side effect speeds up hashing as well, requires stronger hash like xxh32 or xxh64
-ignoreAddress = false    # Reduces duplicates at the cost of making hash less reliable, requires stronger hash like xxh32 or xxh64. Basically automatically sets the address to 0 in the dumped filenames.
-
-[games]
-# Used to make it easier to install, and override settings for other regions.
-# Files still have to be copied to each TEXTURES folder.
-%s = %s
-
-[hashes]
-# Use / for folders not \\, avoid special characters, and stick to lowercase.
-# See wiki for more info.
-
-[hashranges]
-# This is useful for images that very clearly have smaller dimensions, like 480x272 image. They'll need to be redumped, since the hash will change. See the documentation.
-# Example: 08b31020,512,512 = 480,272
-# Example: 0x08b31020,512,512 = 480,272
-
-[filtering]
-# You can enforce specific filtering modes with this. Available modes are linear, nearest, auto. See the docs.
-# Example: 08d3961000000909ba70b2af = nearest
-
-[reducehashranges]
-# Lets you set texture sizes where the hash range is reduced by a factor. See the docs.
-# Example:
-512,512=0.5
-
-)", gameID.c_str(), INI_FILENAME.c_str());
-		fclose(f);
-	}
-	return File::Exists(generatedFilename);
-}

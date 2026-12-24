@@ -124,7 +124,7 @@ static bool TestLookups(TextureReplacer *replacer) {
 	g_threadManager.Init(1, 1);
 
 	// Key A: 64x64 single level, nearest filtering.
-	EXPECT_TRUE(texA->Poll(1.0));
+	EXPECT_TRUE(texA->Poll(1, true));
 	EXPECT_EQ_INT(texA->NumLevels(), 1);
 	int w = 0, h = 0;
 	texA->GetSize(0, &w, &h);
@@ -135,7 +135,7 @@ static bool TestLookups(TextureReplacer *replacer) {
 	EXPECT_TRUE(filtering == TEX_FILTER_FORCE_NEAREST);
 
 	// Key B: two mip levels, 64x64 and 32x32.
-	EXPECT_TRUE(texB->Poll(1.0));
+	EXPECT_TRUE(texB->Poll(1, true));
 	EXPECT_EQ_INT(texB->NumLevels(), 2);
 	texB->GetSize(0, &w, &h);
 	EXPECT_EQ_INT(w, 64);
@@ -145,21 +145,21 @@ static bool TestLookups(TextureReplacer *replacer) {
 	EXPECT_EQ_INT(h, 32);
 
 	// Key C: hashrange maps 512x512 -> 256x256, upscaled back to 512x512.
-	EXPECT_TRUE(texC->Poll(1.0));
+	EXPECT_TRUE(texC->Poll(1, true));
 	EXPECT_EQ_INT(texC->NumLevels(), 1);
 	texC->GetSize(0, &w, &h);
 	EXPECT_EQ_INT(w, 512);
 	EXPECT_EQ_INT(h, 512);
 
 	// Key F: hashrange maps 64x64 -> 32x32, so the 64x64 image covers 128x128.
-	EXPECT_TRUE(texF->Poll(1.0));
+	EXPECT_TRUE(texF->Poll(1, true));
 	texF->GetSize(0, &w, &h);
 	EXPECT_EQ_INT(w, 128);
 	EXPECT_EQ_INT(h, 128);
 	EXPECT_FALSE(texF->ForceFiltering(&filtering));
 
 	// Key E: missing file should end up NOT_FOUND.
-	EXPECT_TRUE(texE->Poll(1.0));
+	EXPECT_TRUE(texE->Poll(1, true));
 	EXPECT_TRUE(texE->State() == ReplacementState::NOT_FOUND);
 
 	g_threadManager.Teardown();
@@ -198,7 +198,7 @@ static bool TestIgnoreAddress(const Path &packDir) {
 	EXPECT_TRUE(replacer.FindReplacement(key, 512, 512) == texG);
 
 	g_threadManager.Init(1, 1);
-	EXPECT_TRUE(texG->Poll(1.0));
+	EXPECT_TRUE(texG->Poll(1, true));
 	int w = 0, h = 0;
 	texG->GetSize(0, &w, &h);
 	EXPECT_EQ_INT(w, 512);

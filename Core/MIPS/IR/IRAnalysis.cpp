@@ -95,10 +95,6 @@ int IRDestGPR(const IRInstMeta &inst) {
 	return -1;
 }
 
-bool IRWritesToGPR(const IRInstMeta &inst, int reg) {
-	return IRDestGPR(inst) == reg;
-}
-
 bool IRWritesToFPR(const IRInstMeta &inst, int reg) {
 	// Doesn't write to anything.
 	if ((inst.m.flags & IRFLAG_SRC3) != 0)

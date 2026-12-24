@@ -87,14 +87,6 @@ void DisplayAdjustAccumulatedHcount(uint32_t diff) {
 	hCountBase += diff;
 }
 
-void __DisplayGetDebugStats(StringWriter &w) {
-	if (!gpu) {
-		w.C("No GPU stats available").endl();
-		return;
-	}
-	gpu->GetStats(w);
-}
-
 void DisplayFireVblankStart() {
 	frameStartTicks = CoreTiming::GetTicks(currentMIPS);
 	retro_atomic_fetch_add_int(&numVBlanks, 1);

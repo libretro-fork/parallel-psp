@@ -115,8 +115,6 @@ struct TouchControlConfig : public ConfigBlock {
 	bool bShowTouchTriangle = true;
 	bool bShowTouchSquare = true;
 
-	void ResetLayout();
-
 	bool CanResetToDefault() const override { return true; }
 	bool ResetToDefault(std::string_view blockName) override;
 	size_t Size() const override { return sizeof(TouchControlConfig); }  // For sanity checks
@@ -536,50 +534,24 @@ public:
 
 	void Load(const char *iniFileName = nullptr, const char *controllerIniFilename = nullptr);
 	bool Save(const char *saveReason);
-	void Reload();
-	void RestoreDefaults(RestoreSettingsBits whatToRestore, bool log = false);
 
-	// For bug reporting
-	std::string GetConfigAsString();
-
-	// Note: This doesn't switch to the config, just creates it.
-	bool CreateGameConfig(std::string_view gameId);
-	bool DeleteGameConfig(std::string_view gameId);
 	bool LoadGameConfig(const std::string &gameId);
 	bool SaveGameConfig(const std::string &pGameId, std::string_view titleForComment);
 	void UnloadGameConfig();
 
-	bool HasGameConfig(std::string_view gameId);
 	bool IsGameSpecific() const { return !gameId_.empty(); }
-
-	void SetSearchPath(const Path &path);
 
 	void UpdateIniLocation(const char *iniFileName = nullptr, const char *controllerIniFilename = nullptr);
 
-	int NextValidBackend();
 	bool IsBackendEnabled(GPUBackend backend);
 
 	bool LoadAppendedConfig();
-	void SetAppendedConfigIni(const Path &path) { appendedConfigFileName_ = path; }
-	void NotifyUpdatedCpuCore();
 
 	const DisplayLayoutConfig &GetDisplayLayoutConfig(DeviceOrientation orientation) const {
 		return orientation == DeviceOrientation::Portrait ? displayLayoutPortrait : displayLayoutLandscape;
 	}
 	DisplayLayoutConfig &GetDisplayLayoutConfig(DeviceOrientation orientation) {
 		return orientation == DeviceOrientation::Portrait ? displayLayoutPortrait : displayLayoutLandscape;
-	}
-	const TouchControlConfig &GetTouchControlsConfig(DeviceOrientation orientation) const {
-		return orientation == DeviceOrientation::Portrait ? touchControlsPortrait : touchControlsLandscape;
-	}
-	TouchControlConfig &GetTouchControlsConfig(DeviceOrientation orientation) {
-		return orientation == DeviceOrientation::Portrait ? touchControlsPortrait : touchControlsLandscape;
-	}
-
-	static int GetDefaultValueInt(int *configSetting);
-
-	void DoNotSaveSetting(void *configSetting) {
-		settingsNotToSave_.push_back(configSetting);
 	}
 
 private:

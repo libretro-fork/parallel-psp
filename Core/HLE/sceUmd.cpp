@@ -484,30 +484,6 @@ static u32 sceUmdGetErrorStat() {
 	return hleLogDebug(Log::sceIo, umdErrorStat);
 }
 
-void __UmdReplace(const Path &filepath) {
-	std::string error = "";
-	FileLoader *fileLoader;
-	if (!UmdReplace(filepath, &fileLoader, error)) {
-		ERROR_LOG(Log::sceIo, "UMD Replace failed: %s", error.c_str());
-		return;
-	}
-
-
-	UMDInserted = false;
-	// Wake any threads waiting for the disc to be removed.
-	UmdWakeThreads();
-
-	CoreTiming::ScheduleEvent(usToCycles(200*1000), umdInsertChangeEvent, 0); // Wait sceUmdCheckMedium call
-	// TODO Is this always correct if UMD was not activated?
-	u32 notifyArg = PSP_UMD_PRESENT | PSP_UMD_READABLE | PSP_UMD_CHANGED;
-	if (driveCBId != 0)
-		__KernelNotifyCallback(driveCBId, notifyArg);
-}
-
-bool getUMDReplacePermit() {
-	return g_UMDReplacePermit;
-}
-
 static u32 sceUmdReplaceProhibit() {
 	if (g_UMDReplacePermit) {
 		g_UMDReplacePermit = false;

@@ -5,7 +5,7 @@
 #include <cstring>
 #include <algorithm>
 
-#include "Common/TimeUtil.h"
+#include "Common/HostClock.h"
 
 // For benchmarks: calls fn over and over, callsPerBatch at a time between reads of the clock, for at
 // least the given number of seconds, and returns how many calls per second that came to. Multiply by
@@ -13,14 +13,14 @@
 template <typename Func>
 double CallsPerSecond(Func fn, double seconds, int callsPerBatch) {
 	int calls = 0;
-	const double start = time_now_d();
+	const double start = (HOST_CLOCK_USEC() * 0.000001);
 	do {
 		for (int i = 0; i < callsPerBatch; i++) {
 			fn();
 		}
 		calls += callsPerBatch;
-	} while (time_now_d() - start < seconds);
-	return calls / (time_now_d() - start);
+	} while ((HOST_CLOCK_USEC() * 0.000001) - start < seconds);
+	return calls / ((HOST_CLOCK_USEC() * 0.000001) - start);
 }
 
 inline bool rel_equal(float a, float b, float precision) {

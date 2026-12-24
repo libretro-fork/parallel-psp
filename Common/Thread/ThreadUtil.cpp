@@ -157,15 +157,6 @@ void SetCurrentThreadNameThroughException(const char *threadName) {
 }
 #endif
 
-void AssertCurrentThreadName(const char *threadName) {
-#ifdef TLS_SUPPORTED
-	if (curThreadName && strcmp(curThreadName, threadName) != 0) {
-		ERROR_LOG(Log::System, "Thread name assert failed: Expected %s, was %s", threadName, curThreadName);
-		_dbg_assert_msg_(false, "Thread name assert failed: Expected %s, was %s", threadName, curThreadName);
-	}
-#endif
-}
-
 int GetCurrentThreadIdForDebug() {
 	return (int)sthread_get_current_thread_id();
 }

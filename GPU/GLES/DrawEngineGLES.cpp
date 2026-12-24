@@ -20,7 +20,6 @@
 #include "Common/LogOnce.h"
 
 #include "Common/GPU/OpenGL/GLDebugLog.h"
-#include "Common/Profiler/Profiler.h"
 
 #include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"
@@ -219,7 +218,6 @@ void DrawEngineGLES::Flush() {
 	if (!numDrawVerts_) {
 		return;
 	}
-	PROFILE_THIS_SCOPE("flush");
 	FrameData &frameData = frameData_[render_->GetCurFrame()];
 	VShaderID vsid;
 
@@ -350,7 +348,6 @@ void DrawEngineGLES::Flush() {
 			DepthRasterSubmitRaw(prim, dec_, dec_->VertexType(), vertexCount);
 		}
 	} else {
-		PROFILE_THIS_SCOPE("soft");
 		DecodeVerts(dec_, decoded_);
 		int vertexCount = DecodeInds();
 

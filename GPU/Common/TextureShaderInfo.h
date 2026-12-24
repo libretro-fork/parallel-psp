@@ -60,4 +60,3 @@ struct TextureShaderInfo {
 
 void ReloadAllTextureShaderInfo(Draw::DrawContext *draw);
 const TextureShaderInfo *GetTextureShaderInfo(std::string_view name);
-const std::vector<TextureShaderInfo> &GetAllTextureShaderInfo();

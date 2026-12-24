@@ -84,14 +84,6 @@ public:
 
 	void DoState(PointerWrap &p);
 
-	void EatSourceBuff(int amount) {
-		if (amount > (int)sourcebuff.size()) {
-			amount = (int)sourcebuff.size();
-		}
-		if (amount > 0)
-			sourcebuff.erase(sourcebuff.begin(), sourcebuff.begin() + amount);
-		AuBufAvailable -= amount;
-	}
 	// Au source information. Written to from for example sceAacInit so public for now.
 	u64 startPos = 0;
 	u64 endPos = 0;

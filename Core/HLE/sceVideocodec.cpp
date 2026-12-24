@@ -340,51 +340,6 @@ static bool PublishFrameBuffers(VideocodecCtx &vctx, u32 structAddr, int width, 
 	return true;
 }
 
-void VideocodecGetCtxInfo(std::vector<VideocodecCtxInfo> *infos) {
-	infos->clear();
-	for (const auto &[addr, ctx] : g_videocodecCtxs) {
-		VideocodecCtxInfo info;
-		info.ctxAddr = addr;
-		info.type = ctx.type;
-		info.hasDecoder = ctx.decoder != nullptr;
-		info.frameCount = ctx.frameCount;
-		// Hardware keeps the token in the context struct, so that's where we read it back from too.
-		info.edramToken = ctx.edram;
-		info.edramSize = ctx.edram ? g_meAlloc.GetBlockSizeFromAddress(ctx.edram) : 0;
-		info.frameBuffers = ctx.frameBuffers;
-		info.frameBuffersSize = ctx.frameBuffersSize;
-		info.width = ctx.frameBufferWidth;
-		info.height = ctx.frameBufferHeight;
-		infos->push_back(info);
-	}
-}
-
-bool VideocodecGetFrameBuffers(u32 firstBuffer, u32 buffers[8], int *width, int *height) {
-	// sceMpegbase only has the first of the eight addresses, so find whose allocation it is.
-	const VideocodecCtx *found = nullptr;
-	for (const auto &[addr, ctx] : g_videocodecCtxs) {
-		if (ctx.frameBuffers && ctx.frameBuffers == firstBuffer) {
-			found = &ctx;
-			break;
-		}
-	}
-	if (!found) {
-		return false;
-	}
-	u32 offsets[8];
-	VideocodecFrameBufferLayout(found->frameBufferWidth, found->frameBufferHeight, nullptr, offsets);
-	if (width) {
-		*width = found->frameBufferWidth;
-	}
-	if (height) {
-		*height = found->frameBufferHeight;
-	}
-	for (int i = 0; i < 8; i++) {
-		buffers[i] = found->frameBuffers + offsets[i];
-	}
-	return true;
-}
-
 // Writes the decoded frame into the eight buffers the hardware uses. The image is in 32-pixel
 // vertical bands split into two 16-pixel halves, and which buffer a row lands in depends on
 // whether it is even or odd. This is the exact inverse of ReadTiledYCbCr in sceMpeg.cpp, which

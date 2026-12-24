@@ -21,10 +21,8 @@
 #include "Common/GPU/D3D9/D3D9StateCache.h"
 #include "Common/OSVersion.h"
 #include "Common/StringUtils.h"
-#include "Common/TimeUtil.h"
 
 #include "Common/Log.h"
-#include "Common/GPU/ReadbackStats.h"
 #include <wrl/client.h>
 
 using namespace Microsoft::WRL;
@@ -625,7 +623,7 @@ private:
 	D3DCAPS9 d3dCaps_{};
 	char shadeLangVersion_[64]{};
 	DeviceCaps caps_{};
-	int frameCount_ = FRAME_TIME_HISTORY_LENGTH;
+	int frameCount_ = 0;
 
 	// Bound state
 	AutoRef<D3D9Pipeline> curPipeline_;
@@ -642,7 +640,6 @@ private:
 	// Framebuffer state
 	ComPtr<IDirect3DSurface9> deviceRTsurf;
 	ComPtr<IDirect3DSurface9> deviceDSsurf;
-	Draw::ReadbackStats readbackStats_{"d3d9"};
 	ComPtr<IDirect3DSurface9> readbackCrop_;
 	ComPtr<IDirect3DSurface9> readbackCropStaging_;
 	D3DSURFACE_DESC readbackCropDesc_{};
@@ -984,18 +981,13 @@ void D3D9Context::BindNativeTexture(int index, void *nativeTexture) {
 }
 
 void D3D9Context::BeginFrame(Draw::DebugFlags debugFlags) {
-	FrameTimeData frameTimeData = frameTimeHistory_.Add(frameCount_);
-	frameTimeData.frameBegin = time_now_d();
-	frameTimeData.afterFenceWait = frameTimeData.frameBegin;  // no fence wait
 }
 
 void D3D9Context::EndFrame() {
-	frameTimeHistory_[frameCount_].firstSubmit = time_now_d();
 	curPipeline_ = nullptr;
 }
 
 void D3D9Context::Present() {
-	frameTimeHistory_[frameCount_].queuePresent = time_now_d();
 	frameCount_++;
 }
 
@@ -1494,7 +1486,6 @@ bool D3D9Context::BlitFramebuffer(Framebuffer *srcfb, int srcX1, int srcY1, int 
 }
 
 bool D3D9Context::CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int bx, int by, int bw, int bh, Draw::DataFormat destFormat, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) {
-	Draw::ReadbackStats::Scope readbackScope(readbackStats_, tag, mode, bw, bh, destFormat);
 	D3D9Framebuffer *fb = (D3D9Framebuffer *)src;
 
 	if (fb) {
@@ -1560,7 +1551,6 @@ bool D3D9Context::CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int 
 			}
 			offscreen = staging;
 			if (SUCCEEDED(hr)) {
-				readbackScope.Download((uint64_t)desc.Width * desc.Height * 4);
 				hr = device_->GetRenderTargetData(downloadSource, offscreen.Get());
 				if (SUCCEEDED(hr)) {
 					hr = offscreen->LockRect(&locked, &rect, D3DLOCK_READONLY);

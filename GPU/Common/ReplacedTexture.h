@@ -55,8 +55,6 @@ enum class ReplacementState : uint32_t {
 	COUNT,  // Not a valid state
 };
 
-const char *StateString(ReplacementState state);
-
 struct GPUFormatSupport {
 	bool bc123;
 	bool astc;
@@ -84,18 +82,11 @@ struct ReplacementCacheKey {
 
 	// Access the parts.
 	u64 CacheKey() const { return cachekey; }
-	u32 ClutHash() const { return (u32)(cachekey & 0xFFFFFFFFULL); }
 	u32 Address() const { return (u32)(cachekey >> 32); }
 	u32 ContentsHash() const { return hash; }
 
 	void ZeroAddress() {
 		cachekey &= 0xFFFFFFFFULL;
-	}
-	void ZeroClutHash() {
-		cachekey &= 0xFFFFFFFF00000000ULL;
-	}
-	void ZeroContentsHash() {
-		hash = 0;
 	}
 };
 
@@ -198,16 +189,12 @@ public:
 		return fmt;
 	}
 
-	const ReplacementDesc &Desc() const {
-		return desc_;
-	}
-
 	TextureAlpha AlphaStatus() const {
 		return alphaStatus_;
 	}
 
 	// wait: block until a pending load is done, rather than checking on it.
-	bool Poll(bool wait);
+	bool Poll(uint32_t frame, bool wait);
 	bool CopyLevelTo(int level, uint8_t *out, size_t outDataSize, int rowPitch);
 
 	std::string logId_;
@@ -225,7 +212,7 @@ private:
 	void Unload();
 	void ReleaseLevels();
 	LoadLevelResult LoadLevelData(VFSFileReference *fileRef, const std::string &filename, int level, Draw::DataFormat *pixelFormat);
-	void PurgeIfNotUsedSinceTime(double t);
+	void PurgeIfUnusedFor(uint32_t frame, uint32_t frames);
 
 	std::vector<std::vector<uint8_t>> data_;
 	std::vector<ReplacedTextureLevel> levels_;
@@ -233,11 +220,10 @@ private:
 	// allowed (container formats like KTX2/DDS manage their own mip chain).
 	ReplacedImageType firstImageType_ = ReplacedImageType::INVALID;
 
-	double lastUsed_ = 0.0;
+	uint32_t lastUsed_ = 0;  // The frame of the replacer.
 	LimitedWaitable *threadWaitable_ = nullptr;
 	Draw::DataFormat fmt = Draw::DataFormat::UNDEFINED;
 	TextureAlpha alphaStatus_ = TextureAlpha::Any;
-	double lastUsed = 0.0;
 
 	retro_atomic_int_t state_{ (int)ReplacementState::UNLOADED };
 

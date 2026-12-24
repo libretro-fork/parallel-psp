@@ -125,10 +125,6 @@ public:
 
 	bool Save(const Path &path);
 
-	bool DeleteSection(std::string_view sectionName);
-
-	void SortSections();
-
 	std::vector<std::unique_ptr<Section>> &Sections() { return sections; }
 
 	bool HasSection(std::string_view section) { return GetSection(section) != nullptr; }

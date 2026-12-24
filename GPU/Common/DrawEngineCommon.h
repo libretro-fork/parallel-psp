@@ -161,11 +161,6 @@ public:
 		_dbg_assert_(numDrawVerts_ == 0 && numDrawInds_ == 0);
 	}
 
-	// temporary hack
-	uint8_t *GetTempSpace() {
-		return decoded_ + 12 * 65536;
-	}
-
 	void FlushQueuedDepth();
 
 protected:
@@ -188,16 +183,6 @@ protected:
 	void DepthRasterSubmitRaw(GEPrimitiveType prim, const VertexDecoder *dec, uint32_t vertTypeID, int vertexCount);
 	void DepthRasterPredecoded(GEPrimitiveType prim, const void *inVerts, int numDecoded, const VertexDecoder *dec, int vertexCount);
 	bool CalculateDepthDraw(DepthDraw *draw, GEPrimitiveType prim, int vertexCount, int numDecoded);
-
-	static inline int IndexSize(u32 vtype) {
-		const u32 indexType = (vtype & GE_VTYPE_IDX_MASK);
-		if (indexType == GE_VTYPE_IDX_16BIT) {
-			return 2;
-		} else if (indexType == GE_VTYPE_IDX_32BIT) {
-			return 4;
-		}
-		return 1;
-	}
 
 	inline void UpdateEverUsedEqualDepth(GEComparison comp) {
 		switch (comp) {
@@ -397,7 +382,6 @@ protected:
 	int depthIndexCount_ = 0;
 	std::vector<DepthDraw> depthDraws_;
 
-	double rasterTimeStart_ = 0.0;
 
 	bool lastUseHwTransform_ = true;
 };

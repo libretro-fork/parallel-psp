@@ -80,9 +80,6 @@ public:
 	void UpdateHash() {
 		hash_ = CalculateHash();
 	}
-	bool HashMatches() const {
-		return origAddr_ && hash_ == CalculateHash();
-	}
 	bool OverlapsRange(u32 addr, u32 size) const;
 
 	void GetRange(u32 *start, u32 *size) const {
@@ -160,8 +157,6 @@ public:
 			return nullptr;
 		}
 	}
-
-	int FindPreloadBlock(u32 em_address);
 
 	// "Cookie" means the 24 bits we inject into the first instruction of each block.
 	int FindByCookie(int cookie);

@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cstring>
 
+#include "Common/HostClock.h"
 #include "Common/Net/SocketCompat.h"
 
 #include "Common/Data/Text/I18n.h"
@@ -34,7 +35,6 @@
 #include "Common/Thread/ThreadUtil.h"
 
 #include "Common/Serialize/SerializeFuncs.h"
-#include "Common/TimeUtil.h"
 
 #include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceKernel.h"
@@ -453,21 +453,6 @@ int countAvailableNetworks(const bool excludeSelf) {
 	return count;
 }
 
-SceNetAdhocctlScanInfo * findGroup(SceNetEtherAddr * MAC) {
-	if (MAC == NULL) return NULL;
-
-	// Groups Reference
-	SceNetAdhocctlScanInfo * group = networks;
-
-	// Iterate Groups
-	for (; group != NULL; group = group->next) {
-		if (isMacMatch(&group->bssid.mac_addr, MAC)) break;
-	}
-
-	// Return found group
-	return group;
-}
-
 void freeGroupsRecursive(SceNetAdhocctlScanInfo * node) {
 	// End of List
 	if (node == NULL) return;
@@ -718,7 +703,7 @@ void postAcceptAddSiblings(SceNetAdhocMatchingContext * context, int siblingcoun
 				sibling->state = PSP_ADHOC_MATCHING_PEER_CHILD;
 
 				// Initialize Ping Timer
-				sibling->lastping = CoreTiming::GetGlobalTimeUsScaled(); //time_now_d()*1000000.0;
+				sibling->lastping = CoreTiming::GetGlobalTimeUsScaled();
 
 				// Link Peer
 				sibling->next = context->peerlist;
@@ -994,11 +979,6 @@ void sendCancelMessage(SceNetAdhocMatchingContext * context, SceNetAdhocMatching
 * @param datalen Data Length
 * @param data Data
 */
-void sendBulkData(SceNetAdhocMatchingContext * context, SceNetAdhocMatchingMemberInternal * peer, int datalen, const void * data)
-{
-	// Send Bulk Data Message
-	sendGenericMessage(context, PSP_ADHOC_MATCHING_INPUT_STACK, &peer->mac, PSP_ADHOC_MATCHING_PACKET_BULK, datalen, data);
-}
 
 /**
 * Abort Bulk Data Transfer (if in progress)
@@ -1109,7 +1089,7 @@ void handleTimeout(SceNetAdhocMatchingContext * context)
 		// Get Next Pointer (to avoid crash on memory freeing)
 		SceNetAdhocMatchingMemberInternal * next = peer->next;
 
-		u64_le now = CoreTiming::GetGlobalTimeUsScaled(); //time_now_d()*1000000.0
+		u64_le now = CoreTiming::GetGlobalTimeUsScaled();
 		// Timeout! Apparently the latest GetGlobalTimeUsScaled (ie. now) have a possibility to be smaller than previous GetGlobalTimeUsScaled (ie. lastping) thus resulting a negative number when subtracted :(
 		if (peer->state != 0 && static_cast<s64>(now - peer->lastping) > static_cast<s64>(context->timeout))
 		{
@@ -1247,19 +1227,6 @@ void AfterMatchingMipsCall::SetData(int ContextID, int eventId, u32_le BufAddr) 
 	context = findMatchingContext(ContextID);
 }
 
-bool SetMatchingInCallback(SceNetAdhocMatchingContext* context, bool IsInCB) {
-	if (context == NULL) return false;
-	context->IsMatchingInCB = IsInCB;
-	return IsInCB;
-}
-
-bool IsMatchingInCallback(SceNetAdhocMatchingContext* context) {
-	bool inCB = false;
-	if (context == NULL) return inCB;
-	inCB = (context->IsMatchingInCB);
-	return inCB;
-}
-
 void AfterAdhocMipsCall::DoState(PointerWrap & p) {
 	auto s = p.Section("AfterAdhocMipsCall", 1, 4);
 	if (!s)
@@ -1293,11 +1260,6 @@ void AfterAdhocMipsCall::SetData(int handlerID, int eventId, u32_le ArgsAddr) {
 int SetAdhocctlInCallback(bool IsInCB) {
 	IsAdhocctlInCB += (IsInCB?1:-1);
 	return IsAdhocctlInCB;
-}
-
-int IsAdhocctlInCallback() {
-	int inCB = IsAdhocctlInCB;
-	return inCB;
 }
 
 // Make sure MIPS calls have been fully executed before the next notifyAdhocctlHandlers
@@ -1408,7 +1370,7 @@ static int FriendFinderConnect(const FriendFinderLogin &login, const SockAddrIN4
 		iResult = bind(sock, &localhost.addr, sizeof(localhost.addr));
 		if (iResult == SOCKET_ERROR) {
 			ERROR_LOG(Log::sceNet, "Bind to alternate localhost[%s] failed(%i).", ip2str(localhost.in.sin_addr).c_str(), iResult);
-			g_OSD.Show(OSDType::MESSAGE_ERROR, std::string(n->T("Failed to Bind Localhost IP")) + " " + ip2str(localhost.in.sin_addr).c_str());
+			OSDMessage(OSDType::MESSAGE_ERROR, std::string(n->T("Failed to Bind Localhost IP")) + " " + ip2str(localhost.in.sin_addr).c_str());
 		}
 	}
 
@@ -1423,14 +1385,14 @@ static int FriendFinderConnect(const FriendFinderLogin &login, const SockAddrIN4
 	errorcode = socket_errno;
 
 	if (iResult == SOCKET_ERROR && errorcode != EISCONN) {
-		u64 startTime = (u64)(time_now_d() * 1000000.0);
+		u64 startTime = HOST_CLOCK_USEC();
 		bool done = false;
 		while (!done) {
 			if (coreState == CORE_POWERDOWN || !FriendFinderIsRunning())
 				return iResult;
 
 			// Writable, the timeout, or a wake to recheck the above.
-			const u64 waited = (u64)(time_now_d() * 1000000.0) - startTime;
+			const u64 waited = HOST_CLOCK_USEC() - startTime;
 			uintptr_t waitSock = (uintptr_t)(intptr_t)sock;
 			const double left = waited < (u64)adhocDefaultTimeout ? (adhocDefaultTimeout - waited) / 1000000.0 : 0.0;
 			if (net::WaitSocketsOrWake(&waitSock, nullptr, 1, true, left, friendFinderWake) == net::WaitResult::CANCELLED) {
@@ -1457,7 +1419,7 @@ static int FriendFinderConnect(const FriendFinderLogin &login, const SockAddrIN4
 			// Writable but not connected is a failed attempt, and would stay writable.
 			if (writable && !done)
 				break;
-			u64 now = (u64)(time_now_d() * 1000000.0);
+			u64 now = HOST_CLOCK_USEC();
 			if (static_cast<s64>(now - startTime) >= adhocDefaultTimeout) {
 				if (connectInProgress(errorcode))
 					errorcode = ETIMEDOUT;
@@ -1466,7 +1428,7 @@ static int FriendFinderConnect(const FriendFinderLogin &login, const SockAddrIN4
 		}
 		if (!done) {
 			ERROR_LOG(Log::sceNet, "Socket error (%i) when connecting to AdhocServer [%s/%s:%u]", errorcode, g_Config.sProAdhocServer.c_str(), ip2str(serverIP.in.sin_addr).c_str(), ntohs(serverIP.in.sin_port));
-			g_OSD.Show(OSDType::MESSAGE_ERROR, std::string(n->T("Failed to connect to Adhoc Server")) + " (" + std::string(n->T("Error")) + ": " + std::to_string(errorcode) + ")");
+			OSDMessage(OSDType::MESSAGE_ERROR, std::string(n->T("Failed to connect to Adhoc Server")) + " (" + std::string(n->T("Error")) + ": " + std::to_string(errorcode) + ")");
 			return iResult;
 		}
 	}
@@ -1518,7 +1480,7 @@ int friendFinder() {
 	serverIP.in.sin_addr.s_addr = INADDR_NONE;
 	if (g_Config.bEnableWlan && !net::DNSResolve(g_Config.sProAdhocServer, "", &resolved, err)) {
 		ERROR_LOG(Log::sceNet, "DNS Error Resolving %s\n", g_Config.sProAdhocServer.c_str());
-		g_OSD.Show(OSDType::MESSAGE_ERROR, std::string(n->T("DNS Error Resolving")) + g_Config.sProAdhocServer);
+		OSDMessage(OSDType::MESSAGE_ERROR, std::string(n->T("DNS Error Resolving")) + g_Config.sProAdhocServer);
 	}
 	if (resolved) {
 		for (auto ptr = resolved; ptr != NULL; ptr = ptr->ai_next) {
@@ -1562,7 +1524,7 @@ int friendFinder() {
 
 		if (connected) {
 			// Ping Server
-			const uint64_t now = time_now_d() * 1000000.0; // Use time_now_d()*1000000.0 instead of CoreTiming::GetGlobalTimeUsScaled() if the game gets disconnected from AdhocServer too soon when FPS wasn't stable
+			const uint64_t now = HOST_CLOCK_USEC(); // Not emulated time, instead of CoreTiming::GetGlobalTimeUsScaled() if the game gets disconnected from AdhocServer too soon when FPS wasn't stable
 			// original code : ((sceKernelGetSystemTimeWide() - lastping) >= ADHOCCTL_PING_TIMEOUT)
 			if (static_cast<s64>(now - lastping) >= PSP_ADHOCCTL_PING_TIMEOUT) { // We may need to use lower interval to prevent getting timeout at Pro Adhoc Server through internet
 				// Prepare Packet
@@ -1630,7 +1592,7 @@ int friendFinder() {
 		double timeout = -1.0;
 		if (connected && MetaSocket() != (int)INVALID_SOCKET) {
 			sock = (uintptr_t)(intptr_t)MetaSocket();
-			const u64 t = (u64)(time_now_d() * 1000000.0);
+			const u64 t = HOST_CLOCK_USEC();
 			s64 left = PSP_ADHOCCTL_PING_TIMEOUT - static_cast<s64>(t - lastping);
 			// A ping that is due but couldn't go out waits for the socket to take it.
 			forWrite = left <= 0;
@@ -1915,7 +1877,7 @@ void FriendFinderProcess() {
 			break;
 		case FriendFinderEventType::DISCONNECTED:
 			g_adhocServerConnected = false;
-			g_OSD.Show(OSDType::MESSAGE_ERROR, std::string(n->T("Disconnected from AdhocServer")) + " (" + std::string(n->T("Error")) + ": " + std::to_string(ev.error) + ")");
+			OSDMessage(OSDType::MESSAGE_ERROR, std::string(n->T("Disconnected from AdhocServer")) + " (" + std::string(n->T("Error")) + ": " + std::to_string(ev.error) + ")");
 			// Mark all friends as timedout since we won't be able to detects disconnected friends anymore without being connected to Adhoc Server
 			timeoutFriendsRecursive(friends);
 			break;
@@ -1978,7 +1940,7 @@ void FriendFinderProcess() {
 }
 
 u64 AdhocNowUs() {
-	return adhocOverLink ? CoreTiming::GetGlobalTimeUs() : (u64)(time_now_d() * 1000000.0);
+	return adhocOverLink ? CoreTiming::GetGlobalTimeUs() : HOST_CLOCK_USEC();
 }
 
 // What the game tells the ad hoc server, for the consoles in the room instead.
@@ -2148,16 +2110,8 @@ bool isPrivateIP(uint32_t ip) {
 	return false;
 }
 
-bool isAPIPA(uint32_t ip) {
-	return (((uint8_t*)&ip)[0] == 169 && ((uint8_t*)&ip)[1] == 254);
-}
-
 bool isLoopbackIP(uint32_t ip) {
 	return ((uint8_t*)&ip)[0] == 0x7f;
-}
-
-bool isMulticastIP(uint32_t ip) {
-	return ((ip & 0xF0) == 0xE0);
 }
 
 bool isBroadcastIP(uint32_t ip, const uint32_t subnetmask) {
@@ -2207,22 +2161,6 @@ u_long getAvailToRecv(int sock, int udpBufferSize) {
 	return n;
 }
 
-int getSockMaxSize(int udpsock) {
-	int n = PSP_ADHOC_PDP_MTU; // Typical MTU size is 1500
-#if defined(SO_MAX_MSG_SIZE) // May not be available on all platform
-	socklen_t m = sizeof(n);
-	getsockopt(udpsock, SOL_SOCKET, SO_MAX_MSG_SIZE, (char*)&n, &m);
-#endif
-	return n;
-}
-
-int getSockBufferSize(int sock, int opt) { // opt = SO_RCVBUF/SO_SNDBUF
-	int n = PSP_ADHOC_PDP_MFS*2; // 16384; // The value might be twice of the value being set using setsockopt
-	socklen_t m = sizeof(n);
-	getsockopt(sock, SOL_SOCKET, opt, (char *)&n, &m);
-	return (n);
-}
-
 int setSockBufferSize(int sock, int opt, int size) { // opt = SO_RCVBUF/SO_SNDBUF
 	int n = size; // 8192;
 	switch (opt) {
@@ -2250,15 +2188,6 @@ int setSockTimeout(int sock, int opt, unsigned long timeout_usec) { // opt = SO_
 	struct timeval optval = { static_cast<long>(timeout_usec) / 1000000L, static_cast<long>(timeout_usec) % 1000000L };
 #endif
 	return setsockopt(sock, SOL_SOCKET, opt, (char*)&optval, sizeof(optval));
-}
-
-int getSockError(int sock) {
-	int result = 0;
-	socklen_t result_len = sizeof(result);
-	if (getsockopt(sock, SOL_SOCKET, SO_ERROR, (char*)&result, &result_len) < 0) {
-		result = socket_errno;
-	}
-	return result;
 }
 
 int getSockNoDelay(int tcpsock) {
@@ -2528,17 +2457,6 @@ bool validNetworkName(const char *data) {
 	return valid;
 }
 
-u64 join32(u32 num1, u32 num2){
-	return (u64)num2 << 32 | num1;
-}
-
-void split64(u64 num, int buff[]){
-	int num1 = (int)(num&firstMask);
-	int num2 = (int)((num&secondMask) >> 32);
-	buff[0] = num1;
-	buff[1] = num2;
-}
-
 const char* getMatchingEventStr(int code) {
 	const char *buf = NULL;
 	switch (code) {
@@ -2605,14 +2523,3 @@ const char* getMatchingOpcodeStr(int code) {
 	return buf;
 }
 
-const char *AdhocCtlStateToString(int state) {
-	switch (state) {
-	case ADHOCCTL_STATE_DISCONNECTED: return "DISCONNECTED";
-	case ADHOCCTL_STATE_CONNECTED: return "CONNECTED";
-	case ADHOCCTL_STATE_SCANNING: return "SCANNING";
-	case ADHOCCTL_STATE_GAMEMODE: return "GAMEMODE";
-	case ADHOCCTL_STATE_DISCOVER: return "DISCOVER";
-	case ADHOCCTL_STATE_WOL: return "WOL";
-	default: return "(unk)";
-	}
-}

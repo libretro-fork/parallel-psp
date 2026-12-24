@@ -287,7 +287,6 @@ inline void WriteUnchecked_U8(u8 data, u32 address) {
 void WriteOrException_U8(const u8 data, const u32 address);
 void WriteOrException_U16(const u16 data, const u32 address);
 void WriteOrException_U32(const u32 data, const u32 address);
-void WriteOrException_U64(const u64 data, const u32 address);
 
 u8* GetPointerWriteOrException(const u32 address);
 const u8* GetPointerOrException(const u32 address);
@@ -309,9 +308,6 @@ bool IsRAMAddress(const u32 address);
 // Note that VRAM is not mirrored up into kernel space. So we use BF800000 instead of 3F800000 to check for VRAM addresses.
 inline bool IsVRAMAddress(const u32 address) {
 	return ((address & 0xBF800000) == 0x04000000);
-}
-inline bool IsDepthTexVRAMAddress(const u32 address) {
-	return ((address & 0xBFE00000) == 0x04200000) || ((address & 0xBFE00000) == 0x04600000);
 }
 
 // TODO: To re-evaluate.

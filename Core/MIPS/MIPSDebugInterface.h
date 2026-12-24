@@ -29,33 +29,14 @@ private:
 public:
 	MIPSDebugInterface(MIPSState *_cpu) { cpu = _cpu; }
 	int getInstructionSize(int instruction) { return 4; }
-	bool isAlive();
-	bool isBreakpoint(unsigned int address);
-	void setBreakpoint(unsigned int address);
-	void clearBreakpoint(unsigned int address);
-	void clearAllBreakpoints();
-	void toggleBreakpoint(unsigned int address);
-	unsigned int readMemory(unsigned int address) const;
-	int getColor(unsigned int address, bool darkMode) const;
 
 	u32 GetGPR32Value(int reg) const override { return cpu->r[reg]; }
-	float GetFPR32Value(int reg) const { return cpu->f[reg]; }
-	void SetGPR32Value(int reg, u32 value) { cpu->r[reg] = value; }
 
 	u32 GetPC() const override { return cpu->pc; }
 	u32 GetRA() const override { return cpu->r[MIPS_REG_RA]; }
 	u32 GetFPCond() const override { return cpu->fpcond; }
 	void SetPC(u32 _pc) override { cpu->pc = _pc; }
 
-	static const char *GetCategoryName(int cat) {
-		static const char *const names[3] = { "GPR", "FPU", "VFPU" };
-		return names[cat];
-	}
-	static int GetNumCategories() { return 3; }
-	static constexpr int GetNumRegsInCategory(int cat) {
-		constexpr int r[3] = { 32, 32, 128 };
-		return r[cat];
-	}
 	static std::string GetRegName(int cat, int index);
 
 	void PrintRegValue(int cat, int index, char *out, size_t outSize) const override {
@@ -127,4 +108,3 @@ public:
 
 bool initExpression(const DebugInterface *debug, const char* exp, PostfixExpression& dest);
 bool parseExpression(const DebugInterface *debug, PostfixExpression& exp, u32& dest);
-void DisAsm(u32 pc, char *out, size_t outSize);

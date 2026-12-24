@@ -48,10 +48,6 @@ static const char * const g_categoryNames[(size_t)I18NCat::CATEGORY_COUNT] = {
 
 I18NRepo g_i18nrepo;
 
-std::string I18NRepo::LanguageID() {
-	return languageID_;
-}
-
 I18NRepo::I18NRepo() {
 	for (size_t i = 0; i < (size_t)I18NCat::CATEGORY_COUNT; i++)
 		retro_atomic_ptr_init(&cats_[i], nullptr);
@@ -169,17 +165,6 @@ void I18NCategory::SetMap(const std::map<std::string, std::string> &m) {
 	}
 }
 
-std::map<std::string, std::string, std::less<>> I18NCategory::Missed() const {
-	// Pushes only add in front of what is already there, so the walk is safe.
-	std::map<std::string, std::string, std::less<>> missed;
-	const mpsc_stack_node_t *node = (const mpsc_stack_node_t *)retro_atomic_load_acquire_ptr(const_cast<retro_atomic_ptr_t *>(&missed_.head));
-	for (; node; node = node->next) {
-		const MissedKey *m = ((const MissedLink *)node)->self;
-		missed[m->key] = m->def;
-	}
-	return missed;
-}
-
 I18NCategory *I18NRepo::GetCategory(I18NCat category) {
 	if (category != I18NCat::NONE)
 		return Cat(category);
@@ -228,15 +213,6 @@ bool I18NRepo::LoadIni(const std::string &languageID, const Path &overridePath) 
 
 	languageID_ = languageID;
 	return true;
-}
-
-void I18NRepo::LogMissingKeys() const {
-	for (size_t i = 0; i < (size_t)I18NCat::CATEGORY_COUNT; i++) {
-		const I18NCategory *cat = Cat((I18NCat)i);
-		for (auto &key : cat->Missed()) {
-			INFO_LOG(Log::UI, "Missing translation [%s]: %s (%s)", g_categoryNames[i], key.first.c_str(), key.second.c_str());
-		}
-	}
 }
 
 I18NCategory *GetI18NCategory(I18NCat category) {

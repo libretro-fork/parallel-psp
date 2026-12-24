@@ -18,8 +18,6 @@
 #include "ppsspp_config.h"
 #if PPSSPP_ARCH(ARM)
 
-#include "Common/Profiler/Profiler.h"
-
 #include "Common/Log.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
@@ -241,8 +239,6 @@ void ArmJit::CompileDelaySlot(int flags) {
 }
 
 void ArmJit::Compile(u32 em_address) {
-	PROFILE_THIS_SCOPE("jitc");
-
 	if (!Memory::IsValid4AlignedAddress(em_address)) {
 		Core_ExecException(em_address, em_address, ExecExceptionType::JUMP);
 		return;
@@ -292,7 +288,6 @@ void ArmJit::Compile(u32 em_address) {
 }
 
 void ArmJit::RunLoopUntil(u64 globalticks) {
-	PROFILE_THIS_SCOPE("jit");
 	((void (*)())enterDispatcher)();
 }
 

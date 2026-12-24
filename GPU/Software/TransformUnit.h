@@ -143,7 +143,6 @@ public:
 	void NotifyClutUpdate(const void *src);
 	void NotifyTexFlush();
 
-	void GetStats(StringWriter &w);
 
 	void SetDirty(SoftDirty flags);
 	SoftDirty GetDirty();

@@ -30,13 +30,13 @@
 #include <signal.h>
 
 #include <sys/types.h>
+#include "Common/HostClock.h"
 #include "Common/Net/SocketCompat.h"
 #include "Common/Data/Text/I18n.h"
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/System/OSD.h"
 
 #include "Common/File/FileUtil.h"
-#include "Common/TimeUtil.h"
 #include "Common/Net/Resolve.h"
 #include "Common/Net/Cancel.h"
 #include "Core/Instance.h"
@@ -544,7 +544,7 @@ void login_user_stream(int fd, uint32_t ip)
 				_db_user = user;
 
 				// Initialize Death Clock
-				user->last_recv = time(NULL);
+				user->last_recv = HOST_CLOCK_SECONDS();
 
 				// Notify User
 				INFO_LOG(Log::sceNet, "AdhocServer: New Connection from %s", ip2str(*(in_addr*)&user->resolver.ip).c_str());
@@ -1240,7 +1240,7 @@ void spread_message(SceNetAdhocctlUserNode *user, const char *message)
 int get_user_state(SceNetAdhocctlUserNode * user)
 {
 	// Timeout Status
-	if((time(NULL) - user->last_recv) >= SERVER_USER_TIMEOUT) return USER_STATE_TIMED_OUT;
+	if((HOST_CLOCK_SECONDS() - user->last_recv) >= SERVER_USER_TIMEOUT) return USER_STATE_TIMED_OUT;
 
 	// Waiting Status
 	if(user->game == NULL) return USER_STATE_WAITING;
@@ -1272,11 +1272,6 @@ void clear_user_rxbuf(SceNetAdhocctlUserNode * user, int clear)
  * @param from If the Product Code matches this...
  * @param to ... then change it to this one.
  */
-void game_product_relink(SceNetAdhocctlProductCode * product, char * from, char * to)
-{
-	// Relink Region Code
-	if(strncmp(product->data, from, PRODUCT_CODE_LENGTH) == 0) strncpy(product->data, to, PRODUCT_CODE_LENGTH);
-}
 
 /**
  * Game Product Override (used for mixing multi-region games)
@@ -1855,7 +1850,7 @@ int create_listen_socket(uint16_t port)
 		else {
 			ERROR_LOG(Log::sceNet, "AdhocServer: Bind returned %i (Socket error %d)", bindresult, socket_errno);
 			auto n = GetI18NCategory(I18NCat::NETWORKING);
-			g_OSD.Show(OSDType::MESSAGE_ERROR, std::string(n->T("AdhocServer Failed to Bind Port")) + " " + std::to_string(port), "portbindfail");
+			OSDMessage(OSDType::MESSAGE_ERROR, std::string(n->T("AdhocServer Failed to Bind Port")) + " " + std::to_string(port), "portbindfail");
 		}
 
 		// Close Socket
@@ -1953,7 +1948,7 @@ int server_loop(int server)
 					user->rxpos += recvresult;
 
 					// Update Death Clock
-					user->last_recv = time(NULL);
+					user->last_recv = HOST_CLOCK_SECONDS();
 				}
 
 				// Waiting for Login Packet
@@ -2080,7 +2075,7 @@ int server_loop(int server)
 		std::vector<uintptr_t> socks;
 		socks.push_back((uintptr_t)(intptr_t)server);
 		time_t nextTimeout = 0;
-		const time_t now = time(NULL);
+		const int64_t now = HOST_CLOCK_SECONDS();
 		for (SceNetAdhocctlUserNode *u = _db_user; u != NULL; u = u->next) {
 			if (u->rxpos > 0 && u->rxpos != u->rxseen)
 				more = true;

@@ -16,7 +16,6 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include "Common/Data/Convert/SmallDataConvert.h"
-#include "Common/Profiler/Profiler.h"
 
 #include "Common/LogOnce.h"
 #include "Core/Config.h"

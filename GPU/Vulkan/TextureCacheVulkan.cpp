@@ -23,12 +23,10 @@
 #include "Common/Data/Text/I18n.h"
 #include "Common/LogOnce.h"
 #include "Common/Math/math_util.h"
-#include "Common/Profiler/Profiler.h"
 #include "Common/GPU/thin3d.h"
 #include "Common/GPU/Vulkan/VulkanRenderManager.h"
 #include "Common/System/OSD.h"
 #include "Common/StringUtils.h"
-#include "Common/TimeUtil.h"
 #include "Common/GPU/Vulkan/VulkanBarrier.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
 #include "Common/GPU/Vulkan/VulkanImage.h"
@@ -802,9 +800,9 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 		auto err = GetI18NCategory(I18NCat::ERRORS);
 		// TODO: These messages are not really accurate.
 		if (plan.scaleFactor > 1) {
-			g_OSD.Show(OSDType::MESSAGE_WARNING, err->T("Warning: Video memory FULL, reducing upscaling and switching to slow caching mode"), 2.0f);
+			OSDMessage(OSDType::MESSAGE_WARNING, err->T("Warning: Video memory FULL, reducing upscaling and switching to slow caching mode"));
 		} else {
-			g_OSD.Show(OSDType::MESSAGE_WARNING, err->T("Warning: Video memory FULL, switching to slow caching mode"), 2.0f);
+			OSDMessage(OSDType::MESSAGE_WARNING, err->T("Warning: Video memory FULL, switching to slow caching mode"));
 		}
 
 		// Turn off texture replacement for this texture. Both of these need to be reset, GetMipSize
@@ -891,12 +889,11 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 			}
 			// Directly load the replaced image.
 			data = pushBuffer->Allocate(uploadSize, pushAlignment, &texBuf, &bufferOffset);
-			double replaceStart = time_now_d();
 			if (!plan.replaced->CopyLevelTo(plan.baseLevelSrc + i, (uint8_t *)data, uploadSize, byteStride)) {  // If plan.doReplace, this shouldn't fail.
 				WARN_LOG(Log::G3D, "Failed to copy replaced texture level");
 				// TODO: Fill with some pattern?
 			}
-			replacementTimeThisFrame_ += time_now_d() - replaceStart;
+			replacementBytesThisFrame_ += uploadSize;
 			entry->vkTex->CopyBufferToMipLevel(cmdInit, &copyBatch, i, mipWidth, mipHeight, 0, texBuf, bufferOffset, rowLength);
 		} else {
 			if (plan.depth != 1) {
@@ -1133,8 +1130,6 @@ bool TextureCacheVulkan::GetCurrentTextureDebug(GPUDebugBuffer &buffer, int leve
 	*isFramebuffer = false;
 	return true;
 }
-
-void TextureCacheVulkan::GetStats(StringWriter &w) {}
 
 std::vector<std::string> TextureCacheVulkan::DebugGetSamplerIDs() const {
 	return samplerCache_.DebugGetSamplerIDs();

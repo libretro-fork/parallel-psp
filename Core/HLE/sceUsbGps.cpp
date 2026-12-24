@@ -23,6 +23,7 @@
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/FunctionWrappers.h"
+#include "Core/HLE/sceRtc.h"
 #include "Core/HLE/sceUsbGps.h"
 #include "Core/MemMapHelpers.h"
 
@@ -39,6 +40,13 @@ GpsStatus gpsStatus = GPS_STATE_OFF;
 GpsData gpsData;
 SatData satData;
 time_t lastGPSTime;
+
+// The console's clock.
+static time_t GpsClock() {
+	PSPTimeval tv;
+	__RtcTimeOfDay(&tv);
+	return (time_t)tv.tv_sec;
+}
 
 void __UsbGpsInit() {
 	gpsStatus = GPS_STATE_OFF;
@@ -99,8 +107,7 @@ static int sceUsbGpsClose() {
 }
 
 static int sceUsbGpsGetData(u32 gpsDataAddr, u32 satDataAddr) {
-	time_t currentTime;
-	time(&currentTime);
+	const time_t currentTime = GpsClock();
 	if (difftime(currentTime, lastGPSTime) > AUTO_UPDATE_GPSTIME)
 	{
 		/* Simulate fresh updates to satisfy MAPLUS 1/2 apps
@@ -144,8 +151,7 @@ void Register_sceUsbGps()
 }
 
 void GPS::init() {
-	time_t currentTime;
-	time(&currentTime);
+	const time_t currentTime = GpsClock();
 	setGpsTime(&currentTime);
 
 	gpsData.hdop      = 1.0f;
@@ -166,7 +172,7 @@ void GPS::init() {
 	}
 }
 
-void GPS::setGpsTime(time_t *time) {
+void GPS::setGpsTime(const time_t *time) {
 	struct tm *gpsTime;
 	gpsTime = gmtime(time);
 
@@ -176,27 +182,6 @@ void GPS::setGpsTime(time_t *time) {
 	gpsData.hour   = (short)gpsTime->tm_hour;
 	gpsData.minute = (short)gpsTime->tm_min;
 	gpsData.second = (short)gpsTime->tm_sec;
-}
-
-void GPS::setGpsData(long long gpsTime, float hdop, float latitude, float longitude, float altitude, float speed, float bearing) {
-	lastGPSTime = gpsTime;
-	setGpsTime((time_t*)&gpsTime);
-
-	gpsData.hdop      = hdop;
-	gpsData.latitude  = latitude;
-	gpsData.longitude = longitude;
-	gpsData.altitude  = altitude;
-	gpsData.speed     = speed;
-	gpsData.bearing   = bearing;
-}
-
-void GPS::setSatInfo(short index, unsigned char id, unsigned char elevation, short azimuth, unsigned char snr, unsigned char good) {
-	satData.satInfo[index].id = id;
-	satData.satInfo[index].elevation = elevation;
-	satData.satInfo[index].azimuth = azimuth;
-	satData.satInfo[index].snr = snr;
-	satData.satInfo[index].good = good;
-	satData.satellites_in_view = index + 1;
 }
 
 GpsData* GPS::getGpsData() {

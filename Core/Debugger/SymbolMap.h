@@ -102,7 +102,6 @@ public:
 	bool LoadSymbolMap(const Path &filename);
 	bool SaveSymbolMap(const Path &filename) const;
 	bool LoadNocashSym(const Path &filename);
-	bool SaveNocashSym(const Path &filename) const;
 
 	// Save/load just one module's symbols, e.g. for the WebSocket debugger's
 	// hle.module.saveSymbols/loadSymbols, or the auto-save/load hooks around module load/unload
@@ -133,16 +132,13 @@ public:
 	// 0 if moduleIndex isn't known (never seen, not just inactive).
 	u32 GetModuleCrc(int moduleIndex) const;
 
-	SymbolType GetSymbolType(u32 address);
 	bool GetSymbolInfo(SymbolInfo *info, u32 address, SymbolType symmask = ST_FUNCTION);
-	u32 GetNextSymbolAddress(u32 address, SymbolType symmask);
 	std::string GetDescription(u32 address);
 	std::vector<SymbolEntry> GetAllActiveSymbols(SymbolType symmask);
 
 #ifdef _WIN32
 	void FillSymbolListBox(HWND listbox, SymbolType symType);
 #endif
-	void GetLabels(std::vector<SymbolEntry> &dest);
 
 	// crc is optional (0 = unknown) and lets a reload of the same-named module be told apart
 	// from a different binary that just happens to share a name (common with generic module
@@ -169,14 +165,10 @@ public:
 	// see AddLabel.
 	void AddFunction(const char* name, u32 address, u32 size, int moduleIndex = -1, bool updateName = false);
 	u32 GetFunctionStart(u32 address);
-	int GetFunctionNum(u32 address);
 	u32 GetFunctionSize(u32 startAddress);
 	u32 GetFunctionModuleAddress(u32 startAddress);
 	bool SetFunctionSize(u32 startAddress, u32 newSize);
 	bool RemoveFunction(u32 startAddress, bool removeName);
-	// Search for the first address their may be a function after address.
-	// Only valid for currently loaded modules.  Not guaranteed there will be a function.
-	u32 FindPossibleFunctionAtAfter(u32 address);
 
 	// By default, an existing label's name is left alone (first writer wins) - this protects a
 	// deliberately-assigned name from being clobbered by a later, lower-confidence automatic

@@ -4,7 +4,6 @@
 // Note that the string pointed to must have a lifetime until the end of the thread,
 // for AssertCurrentThreadName to work.
 void SetCurrentThreadName(const char *threadName);
-void AssertCurrentThreadName(const char *threadName);
 
 // If TLS is not supported, this will return an empty string.
 const char *GetCurrentThreadName();

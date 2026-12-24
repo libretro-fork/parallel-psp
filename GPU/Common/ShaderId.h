@@ -125,9 +125,6 @@ struct ShaderID {
 	void set_invalid() {
 		d = 0xFFFFFFFFFFFFFFFF;
 	}
-	bool is_invalid() const {
-		return d == 0xFFFFFFFFFFFFFFFF;
-	}
 
 	bool operator < (const ShaderID &other) const {
 		return d < other.d;

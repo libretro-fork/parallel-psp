@@ -33,7 +33,6 @@
 #include "Core/System.h"
 #include "Core/MIPS/MIPS.h"
 #include "Common/CommonTypes.h"
-#include "Common/TimeUtil.h"
 #include "Common/Thread/Promise.h"
 
 // MS and FatMS states.
@@ -117,7 +116,6 @@ static uint64_t ComputeSizeOfSavedataForGame(const Path &saveFolder, const std::
 }
 
 u64 MemoryStick_FreeSpace(std::string gameID) {
-	double start = time_now_d();
 	INFO_LOG(Log::IO, "Calculating free disk space (%s)", gameID.c_str());
 
 	const CompatFlags &flags = PSP_CoreParameter().compat.flags();
@@ -160,7 +158,7 @@ u64 MemoryStick_FreeSpace(std::string gameID) {
 	} else if (System_GetPropertyBool(SYSPROP_CAN_GET_FREE_SPACE_FAST) || g_Config.bReportAccurateFreeStorageSpace) {
 		u64 realFreeSpace = pspFileSystem.FreeDiskSpace("ms0:/");
 		space = std::min(simulatedFreeSpace, realFreeSpace);
-		INFO_LOG(Log::IO, "Done calculating free disk space (%0.3f s): %llu", time_now_d() - start, (unsigned long long)space);
+		INFO_LOG(Log::IO, "Done calculating free disk space: %llu", (unsigned long long)space);
 	} else {
 		space = simulatedFreeSpace;
 		INFO_LOG(Log::IO, "Reporting simulated free disk space: %llu", (unsigned long long)space);

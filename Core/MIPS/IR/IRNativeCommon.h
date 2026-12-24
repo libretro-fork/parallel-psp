@@ -133,9 +133,6 @@ protected:
 
 	virtual void OverwriteExit(int srcOffset, int len, int block_num) = 0;
 
-	// Callback to log AND perform a base interpreter op.  Alternative to NotifyMIPSInterpret().
-	static void DoMIPSInst(uint32_t op);
-
 	// Callback to log AND perform an IR interpreter inst.  Returns 0 or a PC to jump to.
 	static uint32_t DoIRInst(uint64_t inst);
 

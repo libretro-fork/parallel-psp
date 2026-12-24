@@ -23,7 +23,6 @@
 #include "Common/Common.h"
 #include "Common/CPUDetect.h"
 #include "Common/Data/Convert/ColorConv.h"
-#include "Common/Profiler/Profiler.h"
 #include "Common/StringUtils.h"
 #include "Core/Config.h"
 #include "Core/Debugger/MemBlockInfo.h"
@@ -708,7 +707,6 @@ static inline void ApplyTexturing(const RasterizerState &state, Vec4<int> *prim_
 	if (!perPixel)
 		CalculateSamplingParams(ds, dt, 0.0f, state, level, levelFrac, bilinear);
 
-	PROFILE_THIS_SCOPE("sampler");
 	for (int i = 0; i < 4; ++i) {
 		if (mask[i] >= 0) {
 			if (perPixel)
@@ -1503,7 +1501,6 @@ void DrawTriangleSlice(
 						fog[i] = std::clamp((int)fogPlane.At(centerX + (i & 1) * SCREEN_SCALE_FACTOR, centerY + (i >> 1) * SCREEN_SCALE_FACTOR), 0, 255);
 				}
 
-				PROFILE_THIS_SCOPE("draw_tri_px");
 				DrawingCoords subp = p;
 				for (int i = 0; i < 4; ++i) {
 					if (mask[i] < 0) {
@@ -1544,8 +1541,6 @@ void DrawTriangleSlice(
 
 // Draws triangle, vertices specified in counter-clockwise direction
 void DrawTriangle(const VertexData &v0, const VertexData &v1, const VertexData &v2, const BinCoords &range, const RasterizerState &state) {
-	PROFILE_THIS_SCOPE("draw_tri");
-
 	auto drawSlice = cpu_info.bSSE4_1 ?
 		(state.pixelID.clearMode ? &DrawTriangleSlice<true, true> : &DrawTriangleSlice<false, true>) :
 		(state.pixelID.clearMode ? &DrawTriangleSlice<true, false> : &DrawTriangleSlice<false, false>);
@@ -1746,7 +1741,6 @@ void DrawRectangle(const VertexData &v0, const VertexData &v1, const BinCoords &
 				}
 			}
 
-			PROFILE_THIS_SCOPE("draw_rect_px");
 			DrawingCoords subp = p;
 			for (int i = 0; i < 4; ++i) {
 				if (mask[i] < 0) {
@@ -1830,7 +1824,6 @@ void DrawPoint(const VertexData &v0, const BinCoords &range, const RasterizerSta
 		int texLevelFrac;
 		bool bilinear;
 		CalculateSamplingParams(0.0f, 0.0f, 1.0f / v0.clipw, state, texLevel, texLevelFrac, bilinear);
-		PROFILE_THIS_SCOPE("sampler");
 		prim_color = ApplyTexturingSingle(s, t, ToVec4IntArg(prim_color), texLevel, texLevelFrac, bilinear, state);
 	}
 
@@ -1844,7 +1837,6 @@ void DrawPoint(const VertexData &v0, const BinCoords &range, const RasterizerSta
 		fog = ClampFogDepth(v0.fogdepth);
 	}
 
-	PROFILE_THIS_SCOPE("draw_px");
 	state.drawPixel(p.x, p.y, z, fog, ToVec4IntArg(prim_color), pixelID);
 
 #if defined(SOFTGPU_MEMORY_TAGGING_DETAILED) || defined(SOFTGPU_MEMORY_TAGGING_BASIC)
@@ -2363,14 +2355,12 @@ void DrawLine(const VertexData &v0, const VertexData &v1, const BinCoords &range
 					texBilinear = true;
 				}
 
-				PROFILE_THIS_SCOPE("sampler");
 				prim_color = ApplyTexturingSingle(s, t, ToVec4IntArg(prim_color), texLevel, texLevelFrac, texBilinear, state);
 			}
 
 			if (!pixelID.clearMode)
 				prim_color += Vec4<int>(sec_color, 0);
 
-			PROFILE_THIS_SCOPE("draw_px");
 			state.drawPixel(p.x, p.y, z, fog, ToVec4IntArg(prim_color), pixelID);
 
 #if defined(SOFTGPU_MEMORY_TAGGING_DETAILED) || defined(SOFTGPU_MEMORY_TAGGING_BASIC)

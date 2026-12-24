@@ -240,7 +240,6 @@ struct VKRRenderThreadTask {
 // What binding pipelines cost the thread that runs the steps.
 struct VKRPipelineBindStats {
 	int waits = 0;           // binds that waited for the compile thread
-	double waitSeconds = 0.0;
 	int madeAtBind = 0;      // pipelines made at the bind: a merged step's render pass type
 };
 
@@ -258,7 +257,6 @@ public:
 	void PreprocessSteps(std::vector<VKRStep *> &steps);
 	// Runs and disposes the steps; the caller owns and reuses them.
 	void RunSteps(std::vector<VKRStep *> &steps, int curFrame, FrameData &frameData, FrameDataShared &frameDataShared);
-	void LogSteps(const std::vector<VKRStep *> &steps, bool verbose);
 
 	static std::string StepToString(VulkanContext *vulkan, const VKRStep &step);
 
@@ -280,10 +278,6 @@ public:
 		return compatibleRenderPass_;
 	}
 
-	inline int RPIndex(VKRRenderPassLoadAction color, VKRRenderPassLoadAction depth) {
-		return (int)depth * 3 + (int)color;
-	}
-
 	// Readback buffers are allocated here on the recording thread, so the render thread never
 	// touches the allocator. !delayed selects the synchronous staging buffer.
 	CachedReadback *PrepareReadback(FrameData &frameData, const ReadbackKey &key, bool delayed);
@@ -292,16 +286,6 @@ public:
 	bool CopyReadbackBuffer(FrameData &frameData, CachedReadback *readback, bool delayed, int width, int height, Draw::DataFormat srcFormat, Draw::DataFormat destFormat, int pixelStride, uint8_t *pixels);
 
 	VKRRenderPass *GetRenderPass(const RPKey &key);
-
-	bool GetRenderPassKey(VKRRenderPass *passToFind, RPKey *outKey) const {
-		for (int i = 0; i < RPKey::INDEX_COUNT; i++) {
-			if (retro_atomic_load_acquire_ptr(const_cast<retro_atomic_ptr_t *>(&renderPasses_[i])) == passToFind) {
-				*outKey = passToFind->Key();
-				return true;
-			}
-		}
-		return false;
-	}
 
 	void EnableHacks(uint32_t hacks) {
 		hacksEnabled_ = hacks;
@@ -313,17 +297,12 @@ private:
 	VKRPipelineBindStats pipelineStats_;
 
 	VKRRenderPass *PerformBindFramebufferAsRenderTarget(const VKRStep &pass, VkCommandBuffer cmd);
-	void PerformRenderPass(const VKRStep &pass, VkCommandBuffer cmd, int curFrame, QueueProfileContext &profile);
+	void PerformRenderPass(const VKRStep &pass, VkCommandBuffer cmd, int curFrame);
 	void PerformCopy(const VKRStep &pass, VkCommandBuffer cmd);
 	void PerformBlit(const VKRStep &pass, VkCommandBuffer cmd);
 	void PerformReadback(const VKRStep &pass, VkCommandBuffer cmd, FrameData &frameData);
 	void PerformReadbackImage(const VKRStep &pass, VkCommandBuffer cmd);
 
-	void LogRenderPass(const VKRStep &pass, bool verbose);
-	void LogCopy(const VKRStep &pass);
-	void LogBlit(const VKRStep &pass);
-	void LogReadback(const VKRStep &pass);
-	void LogReadbackImage(const VKRStep &pass);
 
 	void ResizeReadbackBuffer(CachedReadback *readback, VkDeviceSize requiredSize);
 

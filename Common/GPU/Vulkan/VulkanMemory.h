@@ -78,7 +78,7 @@ private:
 
 		int frameIndex;  // -1 means that it's "common", it can be grabbed by any frame as needed.
 		bool original;  // these blocks aren't garbage collected.
-		double lastUsed;
+		uint32_t lastUsed;
 
 		uint8_t *writePtr;
 
@@ -92,6 +92,7 @@ private:
 	std::vector<Block> blocks_;
 	VkBufferUsageFlags usage_;
 	int curBlockIndex_ = -1;
+	uint32_t frame_ = 0;
 	VkDeviceSize slack_;
 	const char *name_;
 };

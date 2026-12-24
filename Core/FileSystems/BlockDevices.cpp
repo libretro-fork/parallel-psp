@@ -291,7 +291,7 @@ BlockDevice *ConstructBlockDevice(FileLoader *fileLoader, std::string *errorStri
 void BlockDevice::NotifyReadError() {
 	if (!reportedError_) {
 		auto err = GetI18NCategory(I18NCat::ERRORS);
-		g_OSD.Show(OSDType::MESSAGE_WARNING, err->T("Game disc read error - ISO corrupt"), GetFriendlyPath(fileLoader_->GetPath()), 6.0f);
+		OSDMessage(OSDType::MESSAGE_WARNING, err->T("Game disc read error - ISO corrupt"), GetFriendlyPath(fileLoader_->GetPath()));
 		reportedError_ = true;
 	}
 }

@@ -2,7 +2,6 @@
 #include <cstdio>
 
 #include "Common/Log.h"
-#include "Common/TimeUtil.h"
 #include "Common/Thread/Barrier.h"
 #include "Common/Thread/Event.h"
 #include "Common/Thread/MpscQueue.h"
@@ -104,7 +103,7 @@ void ThreadFunc() {
 bool TestMultithreadedScheduling() {
 	retro_atomic_store_release_int(&g_atomicCounter, 0);
 
-	auto start = Instant::Now();
+	const uint64_t start = HOST_CLOCK_USEC();
 
 	std::vector<Thread> threads;
 	for (int i = 0; i < THREAD_COUNT; i++) {
@@ -123,7 +122,7 @@ bool TestMultithreadedScheduling() {
 
 	threads.clear();
 
-	printf("Stress test elapsed: %0.2f", start.ElapsedSeconds());
+	printf("Stress test elapsed: %0.2f", (HOST_CLOCK_USEC() - start) * 0.000001);
 
 	return true;
 }

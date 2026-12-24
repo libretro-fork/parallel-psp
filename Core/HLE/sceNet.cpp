@@ -142,29 +142,11 @@ bool IsNetworkConnected() {
 bool NetworkWarnUserIfOnlineAndCantSavestate() {
 	if (IsNetworkConnected() && !g_Config.bAllowSavestateWhileConnected) {
 		auto nw = GetI18NCategory(I18NCat::NETWORKING);
-		g_OSD.Show(OSDType::MESSAGE_INFO, nw->T("Save states are not available when online"), 3.0f, "saveonline");
+		OSDMessage(OSDType::MESSAGE_INFO, nw->T("Save states are not available when online"));
 		return true;
 	} else {
 		return false;
 	}
-}
-
-bool NetworkWarnUserIfOnlineAndCantSpeed() {
-	if (IsNetworkConnected() && !g_Config.bAllowSpeedControlWhileConnected) {
-		auto nw = GetI18NCategory(I18NCat::NETWORKING);
-		g_OSD.Show(OSDType::MESSAGE_INFO, nw->T("Speed controls are not available when online"), 3.0f, "speedonline");
-		return true;
-	} else {
-		return false;
-	}
-}
-
-bool NetworkAllowSpeedControl() {
-	return !IsNetworkConnected() || g_Config.bAllowSpeedControlWhileConnected;
-}
-
-bool NetworkAllowSaveState() {
-	return !IsNetworkConnected() || g_Config.bAllowSavestateWhileConnected;
 }
 
 void AfterApctlMipsCall::DoState(PointerWrap & p) {
@@ -395,10 +377,6 @@ static std::string_view GetInfraDNSUrl() {
 	return System_GetPropertyBool(SYSPROP_SUPPORTS_HTTPS) ? jsonUrlHttps : jsonUrlHttp;
 }
 
-void DeleteAutoDNSCacheFile() {
-	File::Delete(g_DownloadManager.UrlToCachePath(GetInfraDNSUrl()));
-}
-
 void StartInfraJsonDownload() {
 	if (!g_Config.bInfrastructureAutoDNS) {
 		return;
@@ -410,7 +388,7 @@ void StartInfraJsonDownload() {
 
 	if (!g_Config.bDontDownloadInfraJson) {
 		const char * const acceptMime = "application/json, text/*; q=0.9, */*; q=0.8";
-		g_infraDL = g_DownloadManager.StartDownload(GetInfraDNSUrl(), Path(), http::RequestFlags::Cached24H, acceptMime);
+		g_infraDL = g_DownloadManager.StartDownload(GetInfraDNSUrl(), Path(), http::RequestFlags::Default, acceptMime);
 	}
 }
 
@@ -452,17 +430,7 @@ bool PollInfraJsonDownload(std::string *jsonOutput) {
 
 	// The request is done, but did it fail?
 	if (infraDL->Failed()) {
-		// First, fall back to cache if it exists. Could build this functionality into the download manager
-		// but it would be a bit awkward.
-		std::string json;
-		if (File::ReadBinaryFileToString(g_DownloadManager.UrlToCachePath(GetInfraDNSUrl()), &json) && !json.empty()) {
-			WARN_LOG(Log::sceNet, "Failed to download infra-dns.json, falling back to cached file");
-			*jsonOutput = json;
-			LoadAutoDNS(*jsonOutput);
-			return true;
-		}
-
-		// If it doesn't, let's just grab the assets file. Because later this will mean that we didn't even get the cached copy.
+		// Then the assets file it is. Because later this will mean that we didn't even get the cached copy.
 		size_t jsonSize = 0;
 		std::unique_ptr<uint8_t[]> jsonStr(g_VFS.ReadFile("infra-dns.json", &jsonSize));
 		if (!jsonStr) {

@@ -5,7 +5,6 @@
 #include "Common/Thread/ThreadUtil.h"
 
 #include "Common/Log.h"
-#include "Common/TimeUtil.h"
 #include "Common/MemoryUtil.h"
 #include "Common/StringUtils.h"
 #include "Common/Math/math_util.h"
@@ -29,7 +28,7 @@ GLRTexture::~GLRTexture() {
 	}
 }
 
-GLRenderManager::GLRenderManager(HistoryBuffer<FrameTimeData, FRAME_TIME_HISTORY_LENGTH> &frameTimeHistory) : frameTimeHistory_(frameTimeHistory) {
+GLRenderManager::GLRenderManager() {
 	// size_t sz = sizeof(GLRRenderData);
 	// _dbg_assert_(sz == 88);
 }
@@ -141,8 +140,8 @@ void GLRenderManager::ThreadStart(Draw::DrawContext *draw) {
 
 void GLRenderManager::ThreadEnd() {
 	INFO_LOG(Log::G3D, "GLRenderManager::ThreadEnd begin");
-	INFO_LOG(Log::G3D, "OpenGL: %d programs linked, %d of them for a draw inside a frame, %.3f ms",
-		queueRunner_.linkStats_.linked, queueRunner_.linkStats_.firstSight, queueRunner_.linkStats_.firstSightSeconds * 1000.0);
+	INFO_LOG(Log::G3D, "OpenGL: %d programs linked, %d of them for a draw inside a frame",
+		queueRunner_.linkStats_.linked, queueRunner_.linkStats_.firstSight);
 
 	queueRunner_.DestroyDeviceObjects();
 
@@ -215,7 +214,7 @@ bool GLRenderManager::RunQueue(RunUntil until) {
 		renderThreadTasks_.pop_front();
 
 		if (task->runType == GLRRunType::EXIT) {
-			VLOG("  PULL: Frame %d EXIT (%0.3f)", task->frame, time_now_d());
+			VLOG("  PULL: Frame %d EXIT", task->frame);
 			delete task;
 			hitExit_ = true;
 			return false;
@@ -230,7 +229,7 @@ bool GLRenderManager::RunQueue(RunUntil until) {
 		}
 
 		// Render the scene.
-		VLOG("  PULL: Frame %d RUN (%0.3f)", task->frame, time_now_d());
+		VLOG("  PULL: Frame %d RUN", task->frame);
 		// After the run, the recording thread owns and reuses the task.
 		if (Run(*task) && until == RunUntil::PRESENT) {
 			// Swap requested, so we just bail the loop.
@@ -240,14 +239,6 @@ bool GLRenderManager::RunQueue(RunUntil until) {
 		spentTasks_.Push(task);
 	};
 	return true;
-}
-
-std::string GLRenderManager::GetGpuProfileString() const {
-	int curFrame = curFrame_;
-	const GLQueueProfileContext &profile = frameData_[curFrame].profile;
-
-	float cputime_ms = 1000.0f * (profile.cpuEndTime - profile.cpuStartTime);
-	return StringFromFormat("CPU time to run the list: %0.2f ms\n\n%s", cputime_ms, profilePassesString_.c_str());
 }
 
 void GLRenderManager::BindFramebufferAsRenderTarget(GLRFramebuffer *fb, GLRRenderPassAction color, GLRRenderPassAction depth, GLRRenderPassAction stencil, uint32_t clearColor, float clearDepth, uint8_t clearStencil, const char *tag) {
@@ -356,7 +347,6 @@ void GLRenderManager::BlitFramebuffer(GLRFramebuffer *src, GLRect2D srcRect, GLR
 }
 
 bool GLRenderManager::CopyFramebufferToMemory(GLRFramebuffer *src, int aspectBits, int x, int y, int w, int h, Draw::DataFormat destFormat, uint8_t *pixels, int pixelStride, Draw::ReadbackMode mode, const char *tag) {
-	Draw::ReadbackStats::Scope readbackScope(readbackStats_, tag, mode, w, h, destFormat);
 
 	GLRStep *step = NewStep(GLRStepType::READBACK);
 	step->readback.src = src;
@@ -444,7 +434,7 @@ void GLRenderManager::CopyImageToMemorySync(GLRTexture *texture, int mipLevel, i
 	queueRunner_.CopyFromReadbackBuffer(nullptr, w, h, Draw::DataFormat::R8G8B8A8_UNORM, destFormat, pixelStride, pixels);
 }
 
-void GLRenderManager::BeginFrame(bool enableProfiling) {
+void GLRenderManager::BeginFrame() {
 	_dbg_assert_(!exitNotified_);
 	_dbg_assert_(!hitExit_);
 
@@ -454,12 +444,8 @@ void GLRenderManager::BeginFrame(bool enableProfiling) {
 
 	int curFrame = GetCurFrame();
 
-	FrameTimeData &frameTimeData = frameTimeHistory_.Add(frameIdGen_);
-	frameTimeData.frameBegin = time_now_d();
-	frameTimeData.afterFenceWait = frameTimeData.frameBegin;
-
 	GLFrameData &frameData = frameData_[curFrame];
-	VLOG("PUSH: BeginFrame (curFrame = %d, time=%0.3f)", curFrame, time_now_d());
+	VLOG("PUSH: BeginFrame (curFrame = %d)", curFrame);
 	// The render thread may still be presenting this frame slot's last use.
 	ParkingLotWait(&frameData.readyForFence, [&] { return retro_atomic_load_acquire_int(&frameData.readyForFence) != 0; });
 	retro_atomic_store_relaxed_int(&frameData.readyForFence, 0);
@@ -467,7 +453,6 @@ void GLRenderManager::BeginFrame(bool enableProfiling) {
 	frameData.upload.Reset();
 
 	frameData.frameId = frameIdGen_;
-	frameData.profile.enabled = enableProfiling;
 	frameIdGen_++;
 
 	insideFrame_ = true;
@@ -479,26 +464,7 @@ void GLRenderManager::Finish() {
 	int curFrame = curFrame_;
 	GLFrameData &frameData = frameData_[curFrame];
 
-	frameTimeHistory_[frameData.frameId].firstSubmit = time_now_d();
-
 	frameData_[curFrame].deleter.Take(deleter_);
-
-	if (frameData.profile.enabled) {
-		profilePassesString_ = std::move(frameData.profile.passesString);
-
-#ifdef _DEBUG
-		std::string cmdString;
-		for (int i = 0; i < ARRAY_SIZE(frameData.profile.commandCounts); i++) {
-			if (frameData.profile.commandCounts[i] > 0) {
-				cmdString += StringFromFormat("%s: %d\n", RenderCommandToString((GLRRenderCommand)i), frameData.profile.commandCounts[i]);
-			}
-		}
-		memset(frameData.profile.commandCounts, 0, sizeof(frameData.profile.commandCounts));
-		profilePassesString_ = cmdString + profilePassesString_;
-#endif
-
-		frameData.profile.passesString.clear();
-	}
 
 	VLOG("PUSH: Finish, pushing task. curFrame = %d", curFrame);
 	GLRRenderThreadTask *task = NewTask(GLRRunType::SUBMIT);
@@ -530,7 +496,6 @@ bool GLRenderManager::Run(GLRRenderThreadTask &task) {
 	if (task.runType == GLRRunType::PRESENT) {
 		bool swapRequest = false;
 		if (!frameData.skipSwap) {
-			frameTimeHistory_[frameData.frameId].queuePresent = time_now_d();
 			// This is the swapchain framebuffer flip.
 			if (swapFunction_) {
 				VLOG("  PULL: SwapFunction()");
@@ -570,15 +535,7 @@ bool GLRenderManager::Run(GLRRenderThreadTask &task) {
 		}
 	}
 
-	if (frameData.profile.enabled) {
-		frameData.profile.cpuStartTime = time_now_d();
-	}
-
 	queueRunner_.RunSteps(task.steps, frameData, skipGLCalls_, false);
-
-	if (frameData.profile.enabled) {
-		frameData.profile.cpuEndTime = time_now_d();
-	}
 
 	if (!skipGLCalls_) {
 		for (auto iter : frameData.activePushBuffers) {

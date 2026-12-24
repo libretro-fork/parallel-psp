@@ -60,7 +60,6 @@ public:
 	GPUCommon(GraphicsContext *gfxCtx, Draw::DrawContext *draw);
 	virtual ~GPUCommon() = default;
 
-	virtual void GetStats(StringWriter &w) = 0;
 	virtual std::vector<const VirtualFramebuffer *> GetFramebufferList() const = 0;
 		
 	// Needs to be called from the GPU thread, so on the same thread as a notification is fine.
@@ -77,7 +76,6 @@ public:
 
 	bool GetCurrentDisplayList(DisplayList &list) const;
 	bool GetCurrentDrawAsDebugVertices(GECommand cmd, GEPrimitiveType prim, GEPrimitiveType *outPrim, int count, std::vector<GPUDebugVertex> *vertices, std::vector<u16> *indices, int *lowerIndexBound, TransformStats *stats, DebugVertexFlags flags) const;
-	int GetCurrentPrim(GEPrimitiveType *prim, GECommand *outCmd) const;  // Return value has the count.
 
 	// FinishInitOnMainThread runs on the main thread, of course.
 	virtual void FinishInitOnMainThread() {}
@@ -120,8 +118,6 @@ public:
 	virtual void NotifyDisplayResized();
 	virtual void NotifyRenderResized(const DisplayLayoutConfig &config);
 	virtual void NotifyConfigChanged();
-
-	void DumpNextFrame();
 
 	virtual void PreExecuteOp(u32 op, u32 diff) {}
 
@@ -223,9 +219,6 @@ public:
 		int flips;
 	};
 	bool IsVideo(u32 addr) const;
-	bool VideoIsPlaying() const {
-		return !videos_.empty();
-	}
 	const std::vector<VideoInfo> &Videos() const {
 		return videos_;
 	}
@@ -247,7 +240,6 @@ public:
 
 	virtual FramebufferManagerCommon *GetFramebufferManagerCommon() { return nullptr; }
 	virtual TextureCacheCommon *GetTextureCacheCommon() { return nullptr; }
-	const DrawEngineCommon *GetDrawEngineCommon() const { return drawEngineCommon_; }
 
 	virtual std::vector<std::string> DebugGetShaderIDs(DebugShaderType shader) { return std::vector<std::string>(); };
 	virtual std::string DebugGetShaderString(std::string id, DebugShaderType shader, DebugShaderStringType stringType) {
@@ -256,13 +248,8 @@ public:
 
 	virtual bool DescribeCodePtr(const u8 *ptr, std::string &name);
 
-	std::vector<DisplayList> ActiveDisplayLists() const;
-	void ResetListPC(int listID, u32 pc);
-	void ResetListStall(int listID, u32 stall);
-	void ResetListState(int listID, DisplayListState state);
 
 	GPUDebugOp DisassembleOp(u32 pc, u32 op);
-	std::vector<GPUDebugOp> DisassembleOpRange(u32 startpc, u32 endpc);
 
 	u32 GetRelativeAddress(u32 data);
 	u32 GetVertexAddress();
@@ -272,10 +259,6 @@ public:
 
 	DisplayList* getList(int listid) {
 		return &dls[listid];
-	}
-
-	const DisplayList &GetDisplayList(int index) {
-		return dls[index];
 	}
 
 	s64 GetListTicks(int listid) const {
@@ -295,19 +278,7 @@ public:
 		return &breakpoints_;
 	}
 
-	void ClearBreakNext();
 	void SetBreakNext(GPUDebug::BreakNext next);
-	void SetBreakCount(int c, bool relative = false);
-	GPUDebug::BreakNext GetBreakNext() const {
-		return breakNext_;
-	}
-	int GetBreakCount() const {
-		return breakAtCount_;
-	}
-	bool SetRestrictPrims(std::string_view rule);
-	std::string_view GetRestrictPrims() {
-		return restrictPrimRule_;
-	}
 
 	int PrimsThisFrame() const {
 		return primsThisFrame_;

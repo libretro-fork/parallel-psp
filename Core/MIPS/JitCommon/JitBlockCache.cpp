@@ -21,7 +21,6 @@
 
 #include <encodings/xxh3.h>
 #include "Common/CommonTypes.h"
-#include "Common/Profiler/Profiler.h"
 
 #ifdef _WIN32
 #include "Common/CommonWindows.h"
@@ -44,7 +43,6 @@ constexpr u32 INVALID_EXIT = 0xFFFFFFFF;
 constexpr u32 SENTINEL_VAL = 0xc0ffeefe;
 
 static uint64_t HashJitBlock(const JitBlock &b) {
-	PROFILE_THIS_SCOPE("jithash");
 	if (JIT_USE_COMPILEDHASH) {
 		// Includes the emuhack (or emuhacks) in memory.
 		if (Memory::IsValidRange(b.originalAddress, b.originalSize * 4)) {
@@ -267,12 +265,6 @@ int JitBlockCache::GetBlockNumberFromStartAddress(u32 addr) const {
 		return -1;
 
 	return bl;
-}
-
-void JitBlockCache::GetBlockNumbersFromAddress(u32 em_address, std::vector<int> *block_numbers) const {
-	for (int i = 0; i < num_blocks_; i++)
-		if (blocks_[i].ContainsAddress(em_address))
-			block_numbers->push_back(i);
 }
 
 int JitBlockCache::GetBlockNumberFromAddress(u32 em_address) const {

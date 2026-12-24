@@ -585,21 +585,6 @@ void Recorder::EmitBezierSpline(u32 op) {
 	DirtyDrawnVRAM();
 }
 
-bool Recorder::RecordNextFrame(const std::function<void(const Path &)> callback) {
-	if (PSP_CoreParameter().fileType == IdentifiedFileType::PPSSPP_GE_DUMP) {
-		return false;
-	}
-	// Don't take over a recording in progress, it would get the wrong callback and end point.
-	if (nextFrame || active) {
-		return false;
-	}
-	flipLastAction = gpuStats.totals.numFlips;
-	flipFinishAt = -1;
-	writeCallback = callback;
-	nextFrame = true;
-	return true;
-}
-
 void Recorder::FinishRecording() {
 	// We're done - this was just to write the result out.
 	if (!active) {

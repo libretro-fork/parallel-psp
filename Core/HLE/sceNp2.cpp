@@ -591,7 +591,3 @@ const HLEFunction sceNpMatching2[] = {
 	{0xFADBA9DB, nullptr,		                                        "sceNpMatching2AbortRequest",			        'i', ""       },
 };
 
-void Register_sceNpMatching2()
-{
-	RegisterHLEModule("sceNpMatching2", ARRAY_SIZE(sceNpMatching2), sceNpMatching2);
-}

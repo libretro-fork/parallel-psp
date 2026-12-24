@@ -605,13 +605,6 @@ u32 Atrac::GetNextSamples() {
 	return numSamples;
 }
 
-void Atrac::ForceSeekToSample(int sample) {
-	if (decoder_) {
-		decoder_->FlushBuffers();
-	}
-	currentSample_ = sample;
-}
-
 void Atrac::SeekToSample(int sample) {
 	// It seems like the PSP aligns the sample position to 0x800...?
 	const u32 offsetSamples = track_.FirstSampleOffsetFull();

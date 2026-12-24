@@ -20,12 +20,10 @@
 #include <cmath>
 
 #include "Common/Data/Convert/ColorConv.h"
-#include "Common/Profiler/Profiler.h"
 #include "Common/LogOnce.h"
 #include "Common/Math/SIMDHeaders.h"
 #include "Common/Math/CrossSIMD.h"
 #include "Common/Math/lin/matrix4x4.h"
-#include "Common/TimeUtil.h"
 #include "Core/System.h"
 #include "Core/Config.h"
 #include "GPU/GPUCommon.h"
@@ -1246,8 +1244,6 @@ void DrawEngineCommon::DepthRasterSubmitRaw(GEPrimitiveType prim, const VertexDe
 		return;
 	}
 
-	TimeCollector collectStat(&gpuStats.perFrame.msPrepareDepth, g_coreCollectDebugStats);
-
 	// Decode.
 	int numDecoded = 0;
 	for (int i = 0; i < numDrawVerts_; i++) {
@@ -1269,10 +1265,6 @@ void DrawEngineCommon::DepthRasterSubmitRaw(GEPrimitiveType prim, const VertexDe
 	depthIndexCount_ += vertexCount;
 	depthVertexCount_ += numDecoded;
 
-	if (depthDraws_.empty()) {
-		rasterTimeStart_ = time_now_d();
-	}
-
 	depthDraws_.push_back(draw);
 
 	// FlushQueuedDepth();
@@ -1287,8 +1279,6 @@ void DrawEngineCommon::DepthRasterPredecoded(GEPrimitiveType prim, const void *i
 	if (!CalculateDepthDraw(&draw, prim, vertexCount, numDecoded)) {
 		return;
 	}
-
-	TimeCollector collectStat(&gpuStats.perFrame.msPrepareDepth, g_coreCollectDebugStats);
 
 	// Make sure these have already been indexed away.
 	_dbg_assert_(prim != GE_PRIM_TRIANGLE_STRIP && prim != GE_PRIM_TRIANGLE_FAN);
@@ -1313,19 +1303,10 @@ void DrawEngineCommon::DepthRasterPredecoded(GEPrimitiveType prim, const void *i
 
 	depthDraws_.push_back(draw);
 
-	if (depthDraws_.empty()) {
-		rasterTimeStart_ = time_now_d();
-	}
 	// FlushQueuedDepth();
 }
 
 void DrawEngineCommon::FlushQueuedDepth() {
-	if (rasterTimeStart_ != 0.0) {
-		gpuStats.perFrame.msRasterTimeAvailable += time_now_d() - rasterTimeStart_;
-		rasterTimeStart_ = 0.0;
-	}
-
-	const bool collectStats = g_coreCollectDebugStats;
 	const bool lowQ = g_Config.iDepthRasterMode == (int)DepthRasterMode::LOW_QUALITY;
 	for (const auto &draw : depthDraws_) {
 		int *tx = depthScreenVerts_;
@@ -1340,7 +1321,6 @@ void DrawEngineCommon::FlushQueuedDepth() {
 		DepthScissor tileScissor = draw.scissor.Tile(0, 1);
 
 		{
-			TimeCollector collectStat(&gpuStats.perFrame.msCullDepth, collectStats);
 			switch (draw.prim) {
 			case GE_PRIM_RECTANGLES:
 				outVertCount = DepthRasterClipIndexedRectangles(tx, ty, tz, vertices, indices, draw, tileScissor);
@@ -1354,7 +1334,6 @@ void DrawEngineCommon::FlushQueuedDepth() {
 			}
 		}
 		if (outVertCount > 0) {
-			TimeCollector collectStat(&gpuStats.perFrame.msRasterizeDepth, collectStats);
 			if (!Memory::IsValid4AlignedAddress(draw.depthAddr)) {
 				continue;
 			}

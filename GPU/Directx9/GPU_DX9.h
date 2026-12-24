@@ -42,7 +42,6 @@ public:
 	void DeviceRestore(Draw::DrawContext *draw) override;
 
 	void ReapplyGfxState() override;
-	void GetStats(StringWriter &w) override;
 
 protected:
 	void FinishDeferred() override;

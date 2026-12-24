@@ -355,18 +355,6 @@ bool PGF::ReadPtr(const u8 *ptr, size_t dataSize) {
 	return true;
 }
 
-int PGF::GetCharIndex(int charCode, const std::vector<int> &charmapCompressed) {
-	int charIndex = 0;
-	for (size_t i = 0; i < charmapCompressed.size(); i += 2) {
-		if (charCode >= charmapCompressed[i] && charCode < charmapCompressed[i] + charmapCompressed[i + 1]) {
-			charIndex += charCode - charmapCompressed[i];
-			return charIndex;
-		}
-		charIndex += charmapCompressed[i + 1];
-	}
-	return -1;
-}
-
 bool PGF::GetCharInfo(int charCode, PGFCharInfo *charInfo, int altCharCode, int glyphType) const {
 	Glyph glyph;
 	memset(charInfo, 0, sizeof(*charInfo));

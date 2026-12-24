@@ -153,21 +153,6 @@ static void AtracOutputEvent(u64 userdata, int cyclesLate) {
 	}
 }
 
-bool *__AtracMuteFlag(int atracID) {
-	if (atracID < 0 || atracID >= PSP_MAX_ATRAC_IDS) {
-		return nullptr;
-	}
-	return &g_muteFlag[atracID];
-}
-
-// For debugger only.
-const AtracBase *__AtracGetCtx(int i, u32 *type) {
-	if (type) {
-		*type = atracContextTypes[i];
-	}
-	return atracContexts[i];
-}
-
 void __AtracInit() {
 
 	atracLibVersion = 0;
@@ -197,10 +182,6 @@ void __AtracShutdown() {
 		delete atracContexts[i];
 		atracContexts[i] = nullptr;
 	}
-}
-
-int __AtracMaxContexts() {
-	return g_atracMaxContexts;
 }
 
 void __AtracNotifyLoadModule(int version, u32 crc, u32 bssAddr, int bssSize) {

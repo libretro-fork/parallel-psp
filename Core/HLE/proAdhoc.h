@@ -850,11 +850,7 @@ enum AdhocConnectionType : int
 	ADHOC_JOIN = 2,
 };
 
-// Check if Matching callback is running
-bool IsMatchingInCallback(SceNetAdhocMatchingContext * context);
-bool SetMatchingInCallback(SceNetAdhocMatchingContext* context, bool IsInCB);
 
-int IsAdhocctlInCallback();
 int SetAdhocctlInCallback(bool IsInCB);
 
 /**
@@ -944,7 +940,6 @@ int countAvailableNetworks(const bool excludeSelf = false);
 /*
  * Find an existing group in networks
  */
-SceNetAdhocctlScanInfo * findGroup(SceNetEtherAddr * MAC);
 
 /*
 * Deletes all groups in networks
@@ -1064,7 +1059,6 @@ void sendCancelMessage(SceNetAdhocMatchingContext * context, SceNetAdhocMatching
 * @param datalen Data Length
 * @param data Data
 */
-void sendBulkData(SceNetAdhocMatchingContext * context, SceNetAdhocMatchingMemberInternal * peer, int datalen, const void * data);
 
 /**
 * Abort Bulk Data Transfer (if in progress)
@@ -1167,7 +1161,6 @@ uint32_t getLocalIp(int sock);
 /*
  * Check if an IP (big-endian/network order) is Private or Public IP
  */
-bool isMulticastIP(uint32_t ip);
 
 /*
  * Check if an IP (big-endian/network order) is Private or Public IP
@@ -1177,7 +1170,6 @@ bool isPrivateIP(uint32_t ip);
 /*
  * Check if an IP (big-endian/network order) is APIPA(169.254.x.x) IP
  */
-bool isAPIPA(uint32_t ip);
 
 /*
  * Check if an IP (big-endian/network order) is Loopback IP
@@ -1200,12 +1192,10 @@ u_long getAvailToRecv(int sock, int udpBufferSize = 0);
 /*
  * Get UDP Socket Max Message Size
  */
-int getSockMaxSize(int udpsock);
 
 /*
  * Get Socket Buffer Size (opt = SO_RCVBUF/SO_SNDBUF)
  */
-int getSockBufferSize(int sock, int opt);
 
 /*
 * Set Socket Buffer Size (opt = SO_RCVBUF/SO_SNDBUF)
@@ -1225,7 +1215,6 @@ int setSockTimeout(int sock, int opt, unsigned long timeout_usec);
 /*
  * Get Socket SO_ERROR (Requests and clears pending error information on the socket)
  */
-int getSockError(int sock);
 
 /*
  * Get TCP Socket TCP_NODELAY (Nagle Algo)
@@ -1273,14 +1262,12 @@ int getNicknameCount(const char * nickname);
  */
 #define firstMask 0x00000000FFFFFFFF
 #define secondMask 0xFFFFFFFF00000000
-u64 join32(u32 num1, u32 num2);
 
 /**
  * Splits a 64 bit number into two 32 bit ones
  * @param num: The number to be split
  * @param buf OUT: Array containing the split numbers
  */
-void split64(u64 num, int buff[]);
 
 /**
  * Returns the local mac
@@ -1356,5 +1343,3 @@ const char* getMatchingEventStr(int code);
 // Convert Matching Opcode ID to String
 const char* getMatchingOpcodeStr(int code);
 
-// Convert adhoc ctl state to string
-const char *AdhocCtlStateToString(int state);

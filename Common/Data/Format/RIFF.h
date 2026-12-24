@@ -16,13 +16,7 @@ public:
 	RIFFReader(const uint8_t *data, int dataSize);
 	~RIFFReader();
 
-	bool Descend(uint32_t id);
-	void Ascend();
 
-	int ReadInt();
-	bool ReadData(void *data, int count);  // Read count bytes into data, return false if hits EOF during read.
-
-	int GetCurrentChunkSize();
 
 private:
 	struct ChunkInfo {

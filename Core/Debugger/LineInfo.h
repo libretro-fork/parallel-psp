@@ -62,8 +62,6 @@ public:
 	void RemoveModule(u32 moduleStart, u32 moduleSize);
 	void Clear();
 
-	bool IsEmpty() const { return modules_.empty(); }
-
 	// The source location of the instruction at this address. False when no loaded module owns the
 	// address, or when it falls in a gap between sequences.
 	bool Lookup(u32 address, std::string *file, int *line) const;

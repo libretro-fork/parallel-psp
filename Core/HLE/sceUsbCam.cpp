@@ -376,10 +376,6 @@ void Register_sceUsbCam()
 	RegisterHLEModule("sceUsbCam", ARRAY_SIZE(sceUsbCam), sceUsbCam);
 }
 
-std::vector<std::string> Camera::getDeviceList() {
-	return System_GetCameraDeviceList();
-}
-
 int Camera::startCapture() {
 	int width, height;
 	getCameraResolution(config->type, &width, &height);
@@ -406,83 +402,7 @@ int Camera::stopCapture() {
 	return 0;
 }
 
-void Camera::onCameraDeviceChange() {
-	if (config != nullptr && config->mode == Camera::Mode::Video) {
-		stopCapture();
-		startCapture();
-	}
-}
-
-int Camera::getMaxFrameSize() {
-	int framesize = 0;
-	if (config) {
-		if (config->type == Camera::ConfigType::CfVideoEx) {
-			framesize = config->videoExParam.framesize;
-		} else if (config->type == Camera::ConfigType::CfVideo) {
-			framesize = config->videoParam.framesize;
-		}
-	}
-	if (framesize <= 0 || framesize > VIDEO_BUFFER_SIZE) {
-		return VIDEO_BUFFER_SIZE;
-	}
-	return framesize;
-}
-
 // The JPEG quality that fit the last frame. Frames of one scene are similar in size, so it's usually
 // right first time. Only the capture thread uses it, but atomic in case a platform has several.
 static retro_atomic_int_t g_jpegQuality{ 80 };
 
-int Camera::encodeToFit(int maxSize, const std::function<int(int quality)> &encode) {
-	int quality = retro_atomic_load_relaxed_int(&g_jpegQuality);
-	int size = encode(quality);
-	while ((size < 0 || size > maxSize) && quality > 10) {
-		quality = std::max(10, quality - 10);
-		size = encode(quality);
-	}
-	// Way under the limit: try a better quality next time.
-	if (size >= 0 && size < maxSize / 2 && quality < 90) {
-		quality += 10;
-	}
-	retro_atomic_store_relaxed_int(&g_jpegQuality, quality);
-	return size;
-}
-
-// Re-encodes a frame until it fits maxSize, like the PSP camera compresses to the game's framesize.
-// Most platforms' capture code encodes at a fixed quality, so this is the common fallback.
-static bool RecompressToFit(const unsigned char *image, long long length, int maxSize, std::vector<uint8_t> *out) {
-	int width = 0, height = 0;
-	unsigned char *rgb = JpegDecodeRGB(image, (size_t)length, &width, &height);
-	if (!rgb) {
-		return false;
-	}
-	// (a picture that does not fit in maxSize is no use anyway, and counts as too big)
-	out->resize(maxSize);
-	int size = Camera::encodeToFit(maxSize, [&](int quality) {
-		const size_t outSize = JpegEncodeRGB(out->data(), out->size(), rgb, width, height, quality);
-		return outSize ? (int)outSize : -1;
-	});
-	free(rgb);
-	if (size < 0 || size > maxSize) {
-		return false;
-	}
-	out->resize(size);
-	return true;
-}
-
-void Camera::pushCameraImage(long long length, unsigned char* image) {
-	std::vector<uint8_t> recompressed;
-	const int maxSize = getMaxFrameSize();
-	if (length > maxSize && RecompressToFit(image, length, maxSize, &recompressed)) {
-		image = recompressed.data();
-		length = (long long)recompressed.size();
-	}
-
-	PushedFrame *frame = new PushedFrame();
-	if (length > VIDEO_BUFFER_SIZE || length < 0) {
-		ERROR_LOG(Log::HLE, "pushCameraImage: length error: %lld > %d", length, VIDEO_BUFFER_SIZE);
-	} else {
-		frame->data.assign(image, image + length);
-	}
-	// Replaces a frame the game hasn't read yet. Nothing else holds it once it's swapped out.
-	delete (PushedFrame *)retro_atomic_exchange_ptr(&g_pushedFrame, (void *)frame);
-}

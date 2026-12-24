@@ -34,10 +34,6 @@ public:
 	// This actually destroys immediately.
 	void DestroyImmediately();
 
-	bool IsDestroyed() const {
-		return !descPool_;
-	}
-
 	void SetTag(const char *tag) {
 		tag_ = tag;
 	}

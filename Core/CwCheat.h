@@ -17,16 +17,11 @@ void __CheatInit();
 void __CheatShutdown();
 void __CheatDoState(PointerWrap &p);
 
-// Return whether cheats are enabled and in effect.
-bool CheatsInEffect();
-
 struct CheatLine {
 	uint32_t part1;
 	uint32_t part2;
 };
 
-bool DetectCheatTitle(std::string_view name, std::string_view *title);
-bool DetectCheatPostComment(std::string_view name, std::string_view *title);
 
 struct CheatCode {
 	std::string name;
@@ -38,12 +33,6 @@ struct CheatFileInfo {
 	std::string name;
 	bool enabled;
 
-	bool IsTitle(std::string_view *title) const {
-		return DetectCheatTitle(name, title);
-	}
-	bool IsPostComment(std::string_view *comment) const {
-		return DetectCheatPostComment(name, comment);
-	}
 };
 
 struct CheatOperation;

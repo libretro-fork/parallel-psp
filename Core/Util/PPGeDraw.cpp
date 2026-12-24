@@ -916,48 +916,6 @@ void PPGeDrawTextWrapped(std::string_view text, float x, float y, float wrapWidt
 	PPGeDrawCurrentText(style.color);
 }
 
-// Draws a "4-patch" for button-like things that can be resized
-void PPGeDraw4Patch(ImageID atlasImage, float x, float y, float w, float h, u32 color) {
-	if (!dlPtr)
-		return;
-	const AtlasImage *img = g_ppge_atlas.getImage(atlasImage);
-	if (!img)
-		return;
-	float borderx = img->w / 20;
-	float bordery = img->h / 20;
-	float u1 = img->u1, uhalf = (img->u1 + img->u2) / 2, u2 = img->u2;
-	float v1 = img->v1, vhalf = (img->v1 + img->v2) / 2, v2 = img->v2;
-	float xmid1 = x + borderx;
-	float xmid2 = x + w - borderx;
-	float ymid1 = y + bordery;
-	float ymid2 = y + h - bordery;
-	float x2 = x + w;
-	float y2 = y + h;
-	BeginVertexData();
-	// Top row
-	Vertex(x, y, u1, v1, atlasWidth, atlasHeight, color);
-	Vertex(xmid1, ymid1, uhalf, vhalf, atlasWidth, atlasHeight, color);
-	Vertex(xmid1, y, uhalf, v1, atlasWidth, atlasHeight, color);
-	Vertex(xmid2, ymid1, uhalf, vhalf, atlasWidth, atlasHeight, color);
-	Vertex(xmid2, y, uhalf, v1, atlasWidth, atlasHeight, color);
-	Vertex(x2, ymid1, u2, vhalf, atlasWidth, atlasHeight, color);
-	// Middle row
-	Vertex(x, ymid1, u1, vhalf, atlasWidth, atlasHeight, color);
-	Vertex(xmid1, ymid2, uhalf, vhalf, atlasWidth, atlasHeight, color);
-	Vertex(xmid1, ymid1, uhalf, vhalf, atlasWidth, atlasHeight, color);
-	Vertex(xmid2, ymid2, uhalf, vhalf, atlasWidth, atlasHeight, color);
-	Vertex(xmid2, ymid1, uhalf, vhalf, atlasWidth, atlasHeight, color);
-	Vertex(x2, ymid2, u2, v2, atlasWidth, atlasHeight, color);
-	// Bottom row
-	Vertex(x, ymid2, u1, vhalf, atlasWidth, atlasHeight, color);
-	Vertex(xmid1, y2, uhalf, v2, atlasWidth, atlasHeight, color);
-	Vertex(xmid1, ymid2, uhalf, vhalf, atlasWidth, atlasHeight, color);
-	Vertex(xmid2, y2, uhalf, v2, atlasWidth, atlasHeight, color);
-	Vertex(xmid2, ymid2, uhalf, vhalf, atlasWidth, atlasHeight, color);
-	Vertex(x2, y2, u2, v2, atlasWidth, atlasHeight, color);
-	EndVertexDataAndDraw(GE_PRIM_RECTANGLES);
-}
-
 void PPGeDrawRect(float x1, float y1, float x2, float y2, u32 color) {
 	if (!dlPtr)
 		return;

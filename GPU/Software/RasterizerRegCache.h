@@ -224,8 +224,6 @@ struct RegCache {
 	// Reverse ForceRetain, and release the register back to invalid.
 	void ForceRelease(Purpose p);
 
-	// For getting a specific reg.  WARNING: May return a locked reg, so you have to check.
-	void GrabReg(Reg r, Purpose p, bool &needsSwap, Reg swapReg, Purpose swapPurpose);
 	// For setting the purpose of a specific reg.  Returns false if it is locked.
 	bool ChangeReg(Reg r, Purpose p);
 	// Retrieves whether reg was ever used.

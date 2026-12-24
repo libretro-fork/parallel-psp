@@ -237,8 +237,6 @@ public:
 	// Assumes you've also checked for a write (writes are partial so are automatically reads.)
 	bool HasPendingRead(uint32_t start, uint32_t stride, uint32_t w, uint32_t h);
 
-	void GetStats(StringWriter &w);
-	void ResetStats();
 
 	void SetDirty(SoftDirty flags) {
 		dirty_ |= flags;
@@ -373,16 +371,10 @@ private:
 	// the threads, so it isn't changed (AddFlags).
 	uint32_t tileGen_ = 1;
 
-	std::unordered_map<const char *, double> flushReasonTimes_;
-	std::unordered_map<const char *, double> lastFlushReasonTimes_;
-	const char *slowestFlushReason_ = nullptr;
-	double slowestFlushTime_ = 0.0;
 	int lastFlipstats_ = 0;
 	// The framebuffer the queued draws render to. A framebuffer change flushes first, so it's one for all
 	// of them, and during that flush gstate already has the new one.
 	u32 drawTargetAddr_ = 0;
-	int enqueues_ = 0;
-	int mostThreads_ = 0;
 
 	void MarkPendingReads(const Rasterizer::RasterizerState &state);
 	void MarkPendingWrites(const Rasterizer::RasterizerState &state);

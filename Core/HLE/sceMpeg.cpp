@@ -240,10 +240,6 @@ static MpegContext *getMpegCtx(u32 mpegAddr) {
 	return res;
 }
 
-const std::map<u32, MpegContext *> &__MpegGetContexts() {
-	return g_mpegCtxs;
-}
-
 static u32 convertTimestampToDate(u32 ts) {
 	return ts;  // TODO
 }

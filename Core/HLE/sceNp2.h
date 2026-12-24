@@ -253,4 +253,3 @@ struct NpMatching2Args {
 
 bool NpMatching2ProcessEvents();
 
-void Register_sceNpMatching2();

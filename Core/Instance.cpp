@@ -88,15 +88,6 @@ static bool UpdateInstanceCounter(uint32_t (*update)(uint32_t)) {
 #endif
 }
 
-int GetInstancePeerCount() {
-	static int c = 0;
-	UpdateInstanceCounter([](uint32_t word) {
-		c = InstanceTotal(word);
-		return word;
-	});
-	return c;
-}
-
 // Get current number of instance of PPSSPP running.
 // Must be called only once during init.
 void InitInstanceCounter() {

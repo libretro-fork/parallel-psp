@@ -105,15 +105,6 @@ void BreakpointManager::UpdateAnyBreakPoints() {
 	retro_atomic_store_relaxed_int(&anyBreakPoints_, (!breakPoints_.empty() || tempBreakPoint_.valid) ? 1 : 0);
 }
 
-size_t BreakpointManager::FindMemCheck(u32 start, u32 end) {
-	for (size_t i = 0; i < memChecks_.size(); ++i) {
-		if (memChecks_[i].start == start && memChecks_[i].end == end)
-			return i;
-	}
-
-	return INVALID_MEMCHECK;
-}
-
 size_t BreakpointManager::FindRegBreakpoint(int reg) {
 	for (size_t i = 0; i < regBreakpoints_.size(); ++i) {
 		if (regBreakpoints_[i].reg == reg)
@@ -224,13 +215,6 @@ void BreakpointManager::SetTempBreakPoint(u32 addr) {
 	currentMIPS->InvalidateICacheRangeDeferred(addr - 4, 8);
 }
 
-void BreakpointManager::SetTempBreakPointCond(const BreakPointCond &cond) {
-	if (!tempBreakPoint_.valid)
-		return;
-	tempBreakPoint_.hasCond = true;
-	tempBreakPoint_.cond = cond;
-}
-
 void BreakpointManager::ClearTempBreakPoint() {
 	if (!tempBreakPoint_.valid)
 		return;
@@ -294,56 +278,6 @@ bool BreakpointManager::ChangeBreakPointAddress(u32 oldAddr, u32 newAddr) {
 	currentMIPS->InvalidateICacheRangeDeferred(newAddr - 4, 8);
 	System_Notify(SystemNotification::DISASSEMBLY);
 	return true;
-}
-
-// This is not actually called, currently.
-void BreakpointManager::ClearAllBreakPoints() {
-	if (!HasBreakPoints())
-		return;
-	if (!breakPoints_.empty()) {
-		for (const auto &bp : breakPoints_) {
-			currentMIPS->InvalidateICacheRangeDeferred(bp.addr - 4, 8);
-		}
-		breakPoints_.clear();
-	}
-	// Note: leaves the temporary breakpoint alone - it belongs to an in-flight step, not the user.
-	UpdateAnyBreakPoints();
-}
-
-void BreakpointManager::ChangeBreakPointAddCond(u32 addr, const BreakPointCond &cond)
-{
-	size_t bp = FindBreakpoint(addr);
-	if (bp != INVALID_BREAKPOINT)
-	{
-		breakPoints_[bp].hasCond = true;
-		breakPoints_[bp].cond = cond;
-		currentMIPS->InvalidateICacheRangeDeferred(addr - 4, 8);
-		System_Notify(SystemNotification::DISASSEMBLY);
-	}
-}
-
-void BreakpointManager::ChangeBreakPointRemoveCond(u32 addr) {
-	size_t bp = FindBreakpoint(addr);
-	if (bp != INVALID_BREAKPOINT) {
-		breakPoints_[bp].hasCond = false;
-		currentMIPS->InvalidateICacheRangeDeferred(addr - 4, 8);
-		System_Notify(SystemNotification::DISASSEMBLY);
-	}
-}
-
-BreakPointCond *BreakpointManager::GetBreakPointCondition(u32 addr) {
-	size_t bp = FindBreakpoint(addr);
-	if (bp != INVALID_BREAKPOINT && breakPoints_[bp].hasCond)
-		return &breakPoints_[bp].cond;
-	return nullptr;
-}
-
-void BreakpointManager::ChangeBreakPointLogFormat(u32 addr, const std::string &fmt) {
-	size_t bp = FindBreakpoint(addr);
-	if (bp != INVALID_BREAKPOINT) {
-		breakPoints_[bp].logFormat = fmt;
-		currentMIPS->InvalidateICacheRangeDeferred(addr - 4, 8);
-	}
 }
 
 // Note that the user's breakpoint and the internal temporary one are handled independently, and the
@@ -420,123 +354,6 @@ BreakAction BreakpointManager::ExecBreakPoint(u32 addr) {
 	}
 
 	return result;
-}
-
-int BreakpointManager::AddMemCheck(u32 start, u32 end, MemCheckCondition cond, BreakAction action) {
-	size_t mc = FindMemCheck(start, end);
-	if (mc == INVALID_MEMCHECK) {
-		MemCheck check;
-		check.start = start;
-		check.end = end;
-		check.cond = cond;
-		check.action = action;
-
-		memChecks_.push_back(check);
-		bool hadAny = retro_atomic_exchange_int(&anyMemChecks_, 1) != 0;
-		if (!hadAny) {
-			MemBlockOverrideDetailed();
-		}
-		updateMemChecks_ = true;
-		currentMIPS->ClearJitCacheDeferred();  // memchecks apply to all memory accesses
-		System_Notify(SystemNotification::DISASSEMBLY);
-		return (int)memChecks_.size() - 1;
-	} else {
-		// Update with additional cond and action bits. Not sure if we should OR or override?
-		memChecks_[mc].cond = (MemCheckCondition)(memChecks_[mc].cond | cond);
-		memChecks_[mc].action = memChecks_[mc].action | action;
-		bool hadAny = retro_atomic_exchange_int(&anyMemChecks_, 1) != 0;
-		if (!hadAny) {
-			MemBlockOverrideDetailed();
-		}
-		updateMemChecks_ = true;
-		currentMIPS->ClearJitCacheDeferred();  // memchecks apply to all memory accesses
-		System_Notify(SystemNotification::DISASSEMBLY);
-		return (int)mc;
-	}
-}
-
-void BreakpointManager::RemoveMemCheck(u32 start, u32 end)
-{
-	size_t mc = FindMemCheck(start, end);
-	if (mc != INVALID_MEMCHECK)
-	{
-		memChecks_.erase(memChecks_.begin() + mc);
-		bool hadAny = retro_atomic_exchange_int(&anyMemChecks_, memChecks_.empty() ? 0 : 1) != 0;
-		if (hadAny)
-			MemBlockReleaseDetailed();
-		updateMemChecks_ = true;
-		currentMIPS->ClearJitCacheDeferred();  // memchecks apply to all memory accesses
-		System_Notify(SystemNotification::DISASSEMBLY);
-	}
-}
-
-void BreakpointManager::ChangeMemCheck(u32 start, u32 end, MemCheckCondition cond, BreakAction action)
-{
-	size_t mc = FindMemCheck(start, end);
-	if (mc != INVALID_MEMCHECK)
-	{
-		memChecks_[mc].cond = cond;
-		memChecks_[mc].action = action;
-		updateMemChecks_ = true;
-		currentMIPS->ClearJitCacheDeferred();  // memchecks apply to all memory accesses
-		System_Notify(SystemNotification::DISASSEMBLY);
-	}
-}
-
-void BreakpointManager::ClearAllMemChecks()
-{
-	if (!memChecks_.empty())
-	{
-		memChecks_.clear();
-		bool hadAny = retro_atomic_exchange_int(&anyMemChecks_, 0) != 0;
-		if (hadAny)
-			MemBlockReleaseDetailed();
-		updateMemChecks_ = true;
-		currentMIPS->ClearJitCacheDeferred();  // memchecks apply to all memory accesses
-	}
-}
-
-void BreakpointManager::ChangeMemCheckAddCond(u32 start, u32 end, const BreakPointCond &cond) {
-	size_t mc = FindMemCheck(start, end);
-	if (mc != INVALID_MEMCHECK) {
-		memChecks_[mc].hasCondition = true;
-		memChecks_[mc].condition = cond;
-		// No need to update jit for a condition add/remove, they're not baked in.
-		System_Notify(SystemNotification::DISASSEMBLY);
-	}
-}
-
-void BreakpointManager::ChangeMemCheckRemoveCond(u32 start, u32 end) {
-	size_t mc = FindMemCheck(start, end);
-	if (mc != INVALID_MEMCHECK) {
-		memChecks_[mc].hasCondition = false;
-		// No need to update jit for a condition add/remove, they're not baked in.
-		System_Notify(SystemNotification::DISASSEMBLY);
-	}
-}
-
-BreakPointCond *BreakpointManager::GetMemCheckCondition(u32 start, u32 end) {
-	size_t mc = FindMemCheck(start, end);
-	if (mc != INVALID_MEMCHECK && memChecks_[mc].hasCondition)
-		return &memChecks_[mc].condition;
-	return nullptr;
-}
-
-void BreakpointManager::ChangeMemCheckLogFormat(u32 start, u32 end, const std::string &fmt) {
-	size_t mc = FindMemCheck(start, end);
-	if (mc != INVALID_MEMCHECK) {
-		memChecks_[mc].logFormat = fmt;
-		currentMIPS->ClearJitCacheDeferred();  // memchecks apply to all memory accesses
-	}
-}
-
-bool BreakpointManager::GetMemCheck(u32 start, u32 end, MemCheck *check) {
-	size_t mc = FindMemCheck(start, end);
-	if (mc != INVALID_MEMCHECK) {
-		*check = memChecks_[mc];
-		return true;
-	}
-	return false;
 }
 
 static inline u32 NotCached(u32 val) {
@@ -623,115 +440,6 @@ BreakAction BreakpointManager::ExecOpMemCheck(u32 address, u32 pc) {
 	return BREAK_ACTION_NONE;
 }
 
-void BreakpointManager::RecomputeRegBreakpointMask() {
-	u32 mask = 0;
-	for (const auto &bp : regBreakpoints_) {
-		if (bp.result != BREAK_ACTION_NONE)
-			mask |= 1u << bp.reg;
-	}
-	retro_atomic_store_relaxed_int(&regBreakpointMask_, (int)mask);
-}
-
-int BreakpointManager::AddRegBreakpoint(int reg) {
-	size_t bp = FindRegBreakpoint(reg);
-	if (bp == INVALID_REG_BREAKPOINT) {
-		RegBreakpoint pt;
-		pt.reg = reg;
-		pt.result |= BREAK_ACTION_PAUSE;
-
-		regBreakpoints_.push_back(pt);
-		RecomputeRegBreakpointMask();
-		return (int)regBreakpoints_.size() - 1;
-	} else if (!regBreakpoints_[bp].IsEnabled()) {
-		regBreakpoints_[bp].result |= BREAK_ACTION_PAUSE;
-		regBreakpoints_[bp].hasCond = false;
-		RecomputeRegBreakpointMask();
-		return (int)bp;
-	} else {
-		return (int)bp;
-	}
-}
-
-void BreakpointManager::RemoveRegBreakpoint(int reg) {
-	size_t bp = FindRegBreakpoint(reg);
-	if (bp != INVALID_REG_BREAKPOINT) {
-		regBreakpoints_.erase(regBreakpoints_.begin() + bp);
-		RecomputeRegBreakpointMask();
-	}
-}
-
-void BreakpointManager::ChangeRegBreakpoint(int reg, bool status) {
-	size_t bp = FindRegBreakpoint(reg);
-	if (bp != INVALID_REG_BREAKPOINT) {
-		if (status)
-			regBreakpoints_[bp].result |= BREAK_ACTION_PAUSE;
-		else
-			regBreakpoints_[bp].result = BreakAction(regBreakpoints_[bp].result & ~BREAK_ACTION_PAUSE);
-		RecomputeRegBreakpointMask();
-	}
-}
-
-void BreakpointManager::ChangeRegBreakpoint(int reg, BreakAction result) {
-	size_t bp = FindRegBreakpoint(reg);
-	if (bp != INVALID_REG_BREAKPOINT) {
-		regBreakpoints_[bp].result = result;
-		RecomputeRegBreakpointMask();
-	}
-}
-
-void BreakpointManager::ClearAllRegBreakpoints() {
-	if (!regBreakpoints_.empty()) {
-		regBreakpoints_.clear();
-		retro_atomic_store_relaxed_int(&regBreakpointMask_, 0);
-	}
-}
-
-void BreakpointManager::ChangeRegBreakpointAddCond(int reg, const BreakPointCond &cond) {
-	size_t bp = FindRegBreakpoint(reg);
-	if (bp != INVALID_REG_BREAKPOINT) {
-		regBreakpoints_[bp].hasCond = true;
-		regBreakpoints_[bp].cond = cond;
-	}
-}
-
-void BreakpointManager::ChangeRegBreakpointRemoveCond(int reg) {
-	size_t bp = FindRegBreakpoint(reg);
-	if (bp != INVALID_REG_BREAKPOINT) {
-		regBreakpoints_[bp].hasCond = false;
-	}
-}
-
-BreakPointCond *BreakpointManager::GetRegBreakpointCondition(int reg) {
-	size_t bp = FindRegBreakpoint(reg);
-	if (bp != INVALID_REG_BREAKPOINT && regBreakpoints_[bp].hasCond)
-		return &regBreakpoints_[bp].cond;
-	return nullptr;
-}
-
-void BreakpointManager::ChangeRegBreakpointLogFormat(int reg, const std::string &fmt) {
-	size_t bp = FindRegBreakpoint(reg);
-	if (bp != INVALID_REG_BREAKPOINT) {
-		regBreakpoints_[bp].logFormat = fmt;
-	}
-}
-
-bool BreakpointManager::IsRegBreakpoint(int reg) {
-	return (GetRegBreakpointMask() & (1u << reg)) != 0;
-}
-
-bool BreakpointManager::GetRegBreakpoint(int reg, RegBreakpoint *check) {
-	size_t bp = FindRegBreakpoint(reg);
-	if (bp != INVALID_REG_BREAKPOINT) {
-		*check = regBreakpoints_[bp];
-		return true;
-	}
-	return false;
-}
-
-std::vector<RegBreakpoint> BreakpointManager::GetRegBreakpoints() {
-	return regBreakpoints_;
-}
-
 BreakAction BreakpointManager::ExecRegBreakpoint(int reg, u32 pc) {
 	// Callers are expected to have already checked GetRegBreakpointMask() themselves (that's
 	// the whole point of exposing it - a single shift+and in the hot interpreter loop, skipping
@@ -780,11 +488,6 @@ BreakAction BreakpointManager::ExecRegBreakpoint(int reg, u32 pc) {
 	}
 
 	return info.result;
-}
-
-void BreakpointManager::ClearSkipFirst() {
-	breakSkipFirstAt_ = 0;
-	breakSkipFirstTicks_ = 0;
 }
 
 void BreakpointManager::SetSkipFirst(u32 pc) {
@@ -867,10 +570,6 @@ std::vector<MemCheck> BreakpointManager::GetMemCheckRanges(bool write) {
 	return memCheckRangesRead_;
 }
 
-std::vector<MemCheck> BreakpointManager::GetMemChecks() {
-	return memChecks_;
-}
-
 std::vector<BreakPoint> BreakpointManager::GetBreakpoints() {
 	return breakPoints_;
 }
@@ -880,11 +579,6 @@ void BreakpointManager::Frame() {
 		UpdateCachedMemCheckRanges();
 		updateMemChecks_ = false;
 	}
-}
-
-bool BreakpointManager::ValidateLogFormat(MIPSDebugInterface *cpu, const std::string &fmt) {
-	std::string ignore;
-	return EvaluateLogFormat(cpu, fmt, ignore);
 }
 
 bool BreakpointManager::EvaluateLogFormat(MIPSDebugInterface *cpu, const std::string &fmt, std::string &result) {

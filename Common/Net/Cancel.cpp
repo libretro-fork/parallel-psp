@@ -7,7 +7,7 @@
 
 #include "Common/Net/Cancel.h"
 #include "Common/File/FileDescriptor.h"
-#include "Common/TimeUtil.h"
+#include "Common/HostClock.h"
 
 namespace net {
 
@@ -87,7 +87,7 @@ static WaitResult WaitInternal(const uintptr_t *socks, bool *ready, int count, b
 		for (int i = 0; i < count; ++i)
 			ready[i] = false;
 	}
-	const double deadline = timeout >= 0.0 ? time_now_d() + timeout : 0.0;
+	const uint64_t deadline = timeout >= 0.0 ? HOST_CLOCK_USEC() + (uint64_t)(timeout * 1000000.0) : 0;
 	for (;;) {
 		if (cancel && cancel->IsCancelled())
 			return WaitResult::CANCELLED;
@@ -112,11 +112,10 @@ static WaitResult WaitInternal(const uintptr_t *socks, bool *ready, int count, b
 		timeval tv{};
 		timeval *ptv = nullptr;
 		if (timeout >= 0.0) {
-			double left = deadline - time_now_d();
-			if (left < 0.0)
-				left = 0.0;
-			tv.tv_sec = (long)floor(left);
-			tv.tv_usec = (long)((left - floor(left)) * 1000000.0);
+			const uint64_t now = HOST_CLOCK_USEC();
+			const uint64_t left = deadline > now ? deadline - now : 0;
+			tv.tv_sec = (long)(left / 1000000);
+			tv.tv_usec = (long)(left % 1000000);
 			ptv = &tv;
 		}
 		if (maxfd == -1) {

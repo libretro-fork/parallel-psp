@@ -143,7 +143,7 @@ private:
 	struct OpenFileEntry {
 		OpenFileEntry() {}
 		OpenFileEntry(FileSystemFlags fileSystemFlags) {
-			hFile = DirectoryFileHandle(DirectoryFileHandle::SKIP_REPLAY, fileSystemFlags);
+			hFile = DirectoryFileHandle(fileSystemFlags);
 		}
 
 		DirectoryFileHandle hFile;

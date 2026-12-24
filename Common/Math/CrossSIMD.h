@@ -127,12 +127,6 @@ struct Vec4S32 {
 	void Store2(int *dst) { _mm_storel_epi64((__m128i *)dst, v); }
 	void StoreAligned(int *dst) { _mm_store_si128((__m128i *)dst, v);}
 
-	Vec4S32 SignBits32ToMask() {
-		return Vec4S32{
-			_mm_srai_epi32(v, 31)
-		};
-	}
-
 	// Reads 16 bits from both operands, produces a 32-bit result per lane.
 	// On SSE2, much faster than _mm_mullo_epi32_SSE2.
 	// On NEON though, it'll read the full 32 bits, so beware.

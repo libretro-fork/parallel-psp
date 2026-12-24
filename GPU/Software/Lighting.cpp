@@ -247,23 +247,6 @@ static inline void LightColorSum(Vec4<int> &sum, const Vec4<int> &src) {
 #endif
 }
 
-static inline float Dot33(const Vec3f &a, const Vec3f &b) {
-#if defined(_M_SSE)
-	__m128 v = _mm_mul_ps(SAFE_M128(a.vec), SAFE_M128(b.vec)); // [X, Y, Z, W]
-	__m128 shuf = _mm_shuffle_ps(v, v, _MM_SHUFFLE(3, 2, 0, 1)); // [Y, X, Z, W]
-	__m128 sums = _mm_add_ps(v, shuf); // [X + Y, X + Y, Z + Z, W + W]
-	shuf = _mm_movehl_ps(shuf, shuf); // [Z, W, Z, W]
-	return _mm_cvtss_f32(_mm_add_ss(sums, shuf)); // X + Y + Z
-#elif PPSSPP_ARCH(ARM64_NEON)
-	float32x4_t multipled = vsetq_lane_f32(0.0f, vmulq_f32(a.vec, b.vec), 3);
-	float32x2_t add1 = vget_low_f32(vpaddq_f32(multipled, multipled));
-	float32x2_t add2 = vpadd_f32(add1, add1);
-	return vget_lane_f32(add2, 0);
-#else
-	return Dot(a, b);
-#endif
-}
-
 template <bool useSSE4>
 static void ProcessSIMD(VertexData &vertex, const Vec3f &modelpos, const WorldCoords &worldnormal, float normalRsqrt, const State &state) {
 	// Lighting blending rounds using the half offset method (like alpha blend.)

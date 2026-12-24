@@ -19,7 +19,6 @@
 
 #include "Common/Log.h"
 #include "Common/GPU/GraphicsContext.h"
-#include "Common/Profiler/Profiler.h"
 #include "Common/Data/Text/StringWriter.h"
 
 #include "GPU/GPUState.h"
@@ -118,10 +117,3 @@ void GPU_D3D11::FinishDeferred() {
 	drawEngine_.FinishDeferred();
 }
 
-void GPU_D3D11::GetStats(StringWriter &w) {
-	FormatGPUStatsCommon(w);
-	w.F("Vertex, Fragment shaders loaded: %d, %d\n",
-		shaderManagerD3D11_->GetNumVertexShaders(),
-		shaderManagerD3D11_->GetNumFragmentShaders()
-	);
-}

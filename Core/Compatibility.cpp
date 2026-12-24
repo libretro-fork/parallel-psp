@@ -48,7 +48,7 @@ void Compatibility::Load(const std::string &gameID) {
 		} else {
 			auto e = GetI18NCategory(I18NCat::ERRORS);
 			std::string msg = ApplySafeSubstitutions(e->T("File not found: %1"), "compat.ini");
-			g_OSD.Show(OSDType::MESSAGE_ERROR, msg, 3.0f);
+			OSDMessage(OSDType::MESSAGE_ERROR, msg);
 		}
 	}
 

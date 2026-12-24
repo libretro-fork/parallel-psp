@@ -17,8 +17,6 @@
 
 #include <algorithm>
 
-#include "Common/Profiler/Profiler.h"
-
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Core/MemMapHelpers.h"
 #include "Core/HLE/sceAtrac.h"
@@ -422,44 +420,6 @@ SasInstance::SasInstance() {
 
 SasInstance::~SasInstance() {
 	ClearGrainSize();
-}
-
-void SasInstance::GetDebugText(char *text, size_t bufsize) {
-	char voiceBuf[4096];
-	voiceBuf[0] = '\0';
-	char *p = voiceBuf;
-	for (int i = 0; i < maxVoices; i++) {
-		if (voices[i].playing) {
-			uint32_t readAddr = voices[i].GetReadAddress();
-			const char *indicator = "";
-			switch (voices[i].type) {
-			case VOICETYPE_VAG:
-				if (readAddr < voices[i].vagAddr || readAddr > voices[i].vagAddr + voices[i].vagSize) {
-					indicator = " (BAD!)";
-				}
-				break;
-			default:
-				break;
-			}
-			p += snprintf(p, sizeof(voiceBuf) - (p - voiceBuf), " %d: Pitch %04x L/R,FX: %d,%d|%d,%d VAG: %08x:%d:%08x%s Height:%d%%\n", i,
-				voices[i].pitch, voices[i].volumeLeft, voices[i].volumeRight, voices[i].effectLeft, voices[i].effectRight,
-				voices[i].vagAddr, voices[i].vagSize, voices[i].GetReadAddress(), indicator, (int)((int64_t)voices[i].envelope.GetHeight() * 100 / PSP_SAS_ENVELOPE_HEIGHT_MAX));
-			p += snprintf(p, sizeof(voiceBuf) - (p - voiceBuf), "  - ADSR: %s/%s/%s/%s\n",
-				ADSRCurveModeAsString(voices[i].envelope.attackType),
-				ADSRCurveModeAsString(voices[i].envelope.decayType),
-				ADSRCurveModeAsString(voices[i].envelope.sustainType),
-				ADSRCurveModeAsString(voices[i].envelope.releaseType)
-			);
-		}
-	}
-
-	snprintf(text, bufsize,
-		"SR: %d Mode: %s Grain: %d\n"
-		"Effect: Type: %s Dry: %d Wet: %d L: %d R: %d Delay: %d Feedback: %d\n"
-		"\n%s\n",
-		sampleRate, outputMode == PSP_SAS_OUTPUTMODE_RAW ? "Raw" : "Mixed", grainSize,
-		SasReverb::GetPresetName(waveformEffect.type), waveformEffect.isDryOn, waveformEffect.isWetOn, waveformEffect.leftVol, waveformEffect.rightVol, waveformEffect.delay, waveformEffect.feedback,
-		voiceBuf);
 }
 
 void SasInstance::ClearGrainSize() {
@@ -1084,14 +1044,3 @@ void ADSREnvelope::DoState(PointerWrap &p) {
 	Do(p, height_);
 }
 
-const char *ADSRCurveModeAsString(SasADSRCurveMode mode) {
-	switch (mode) {
-	case PSP_SAS_ADSR_CURVE_MODE_DIRECT: return "D";
-	case PSP_SAS_ADSR_CURVE_MODE_LINEAR_INCREASE: return "L+";
-	case PSP_SAS_ADSR_CURVE_MODE_LINEAR_DECREASE: return "L-";
-	case PSP_SAS_ADSR_CURVE_MODE_LINEAR_BENT: return "LB";
-	case PSP_SAS_ADSR_CURVE_MODE_EXPONENT_DECREASE: return "E-";
-	case PSP_SAS_ADSR_CURVE_MODE_EXPONENT_INCREASE: return "E+";
-	default: return "N/A";
-	}
-}

@@ -70,11 +70,6 @@ enum class DataFormat : uint8_t {
 };
 
 size_t DataFormatSizeInBytes(DataFormat fmt);
-bool DataFormatIsDepthStencil(DataFormat fmt);
-inline bool DataFormatIsColor(DataFormat fmt) {
-	return !DataFormatIsDepthStencil(fmt);
-}
-int DataFormatNumChannels(DataFormat fmt);
 bool DataFormatIsBlockCompressed(DataFormat fmt, int *blockSize);
 
 // Limited format support for now.

@@ -52,7 +52,6 @@ public:
 	bool IsELF() const { return file_ == nullptr && isELF_; }
 
 	bool GetSubFile(PBPSubFile file, std::vector<u8> *out) const;
-	bool GetSubFileAsString(PBPSubFile file, std::string *out) const;
 
 	size_t GetSubFileSize(PBPSubFile file) const {
 		const int num = (int)file;

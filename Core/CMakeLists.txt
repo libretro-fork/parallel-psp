@@ -152,10 +152,6 @@ add_library(Core STATIC
 	HDRemaster.h
 	Instance.cpp
 	Instance.h
-	KeyMap.cpp
-	KeyMap.h
-	KeyMapDefaults.cpp
-	KeyMapDefaults.h
 	Debugger/Breakpoints.cpp
 	Debugger/Breakpoints.h
 	Debugger/DebugInterface.h
@@ -165,7 +161,6 @@ add_library(Core STATIC
 	Debugger/MemBlockInfo.h
 	Debugger/SymbolMap.cpp
 	Debugger/SymbolMap.h
-	Debugger/Watch.h
 	Dialog/PSPDialog.cpp
 	Dialog/PSPDialog.h
 	Dialog/PSPGamedataInstallDialog.cpp
@@ -451,8 +446,6 @@ add_library(Core STATIC
 	Loaders.h
 	FileLoaders/CachingFileLoader.cpp
 	FileLoaders/CachingFileLoader.h
-	FileLoaders/DiskCachingFileLoader.cpp
-	FileLoaders/DiskCachingFileLoader.h
 	FileLoaders/HTTPFileLoader.cpp
 	FileLoaders/HTTPFileLoader.h
 	FileLoaders/LocalFileLoader.cpp
@@ -487,8 +480,6 @@ add_library(Core STATIC
 	MIPS/MIPSTables.h
 	MIPS/MIPSVFPUUtils.cpp
 	MIPS/MIPSVFPUUtils.h
-	MIPS/MIPSTracer.cpp
-	MIPS/MIPSTracer.h
 	MIPS/JitCommon/JitCommon.cpp
 	MIPS/JitCommon/JitCommon.h
 	MIPS/JitCommon/JitBlockCache.cpp
@@ -505,14 +496,8 @@ add_library(Core STATIC
 	MemMapHelpers.h
 	PSPLoaders.cpp
 	PSPLoaders.h
-	Replay.cpp
-	Replay.h
 	SaveState.cpp
 	SaveState.h
-	SaveStateRewind.cpp
-	SaveStateRewind.h
-	Screenshot.cpp
-	Screenshot.h
 	System.cpp
 	System.h
 	Util/AtracTrack.cpp
@@ -529,8 +514,6 @@ add_library(Core STATIC
 	Util/KL4E.h
 	Util/PSARUnpack.cpp
 	Util/PSARUnpack.h
-	Util/PkgUnpack.cpp
-	Util/PkgUnpack.h
 	${CMAKE_SOURCE_DIR}/ext/disarm.cpp
 	${CMAKE_SOURCE_DIR}/ext/disarm.h
 	${CMAKE_SOURCE_DIR}/ext/riscv-disas.cpp

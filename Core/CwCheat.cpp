@@ -352,7 +352,7 @@ void CWCheatEngine::CreateCheatFile() {
 		}
 		if (!File::Exists(filename_)) {
 			auto err = GetI18NCategory(I18NCat::ERRORS);
-			g_OSD.Show(OSDType::MESSAGE_ERROR, err->T("Unable to create cheat file, disk may be full"));
+			OSDMessage(OSDType::MESSAGE_ERROR, err->T("Unable to create cheat file, disk may be full"));
 		}
 	}
 }
@@ -1112,32 +1112,3 @@ bool CWCheatEngine::HasCheats() {
 	return !cheats_.empty();
 }
 
-bool CheatsInEffect() {
-	if (!cheatEngine || !cheatsEnabled)
-		return false;
-	return cheatEngine->HasCheats();
-}
-
-bool DetectCheatTitle(std::string_view name, std::string_view *title) {
-	// Use Saramagrean title convention (the most common cheats.db file).
-	const size_t firstOffset = name.find("_[>>>");
-	const size_t secondOffset = name.rfind("<<<]_");
-	const bool isTitle = firstOffset != std::string::npos && secondOffset != std::string::npos && firstOffset < secondOffset;
-	if (!isTitle) {
-		return false;
-	}
-	// Extract the title substring.
-	*title = std::string_view(name.data() + firstOffset + 5, secondOffset - (firstOffset + 5));
-	return true;
-}
-
-bool DetectCheatPostComment(std::string_view name, std::string_view *comment) {
-	const size_t firstOffset = name.find("\xE2\x86\x91[#");  // Up arrow and [#
-	const size_t secondOffset = name.rfind(']');
-	const bool isPostComment = firstOffset != std::string::npos && secondOffset != std::string::npos && secondOffset > firstOffset;
-	if (!isPostComment) {
-		return false;
-	}
-	*comment = std::string_view(name.data() + firstOffset + 5, secondOffset - (firstOffset + 5));
-	return true;
-}

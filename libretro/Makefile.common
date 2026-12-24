@@ -59,17 +59,14 @@ SOURCES_CXX += \
 SOURCES_CXX += \
 	$(COMMONDIR)/Data/Color/RGBAUtil.cpp \
 	$(COMMONDIR)/Data/Convert/SmallDataConvert.cpp \
-	$(COMMONDIR)/Data/Encoding/Base64.cpp \
 	$(COMMONDIR)/Data/Encoding/Compression.cpp \
 	$(COMMONDIR)/Data/Encoding/Utf8.cpp \
 	$(COMMONDIR)/Data/Format/RIFF.cpp \
 	$(COMMONDIR)/Data/Format/IniFile.cpp \
 	$(COMMONDIR)/Data/Format/JSONReader.cpp \
-	$(COMMONDIR)/Data/Format/JSONWriter.cpp \
 	$(COMMONDIR)/Data/Format/DDSLoad.cpp \
 	$(COMMONDIR)/Data/Format/PNGLoad.cpp \
 	$(COMMONDIR)/Data/Format/ZIMLoad.cpp \
-	$(COMMONDIR)/Data/Hash/Hash.cpp \
 	$(COMMONDIR)/Data/Text/I18n.cpp \
 	$(COMMONDIR)/Data/Text/Demangle.cpp \
 	$(COMMONDIR)/Data/Text/Parsers.cpp \
@@ -92,13 +89,11 @@ SOURCES_CXX += \
 	$(COMMONDIR)/GPU/ShaderWriter.cpp \
 	$(COMMONDIR)/GPU/OpenGL/thin3d_gl.cpp \
 	$(COMMONDIR)/GPU/OpenGL/GLDebugLog.cpp \
-	$(COMMONDIR)/GPU/OpenGL/GLSLProgram.cpp \
 	$(COMMONDIR)/GPU/OpenGL/GLFeatures.cpp \
 	$(COMMONDIR)/GPU/OpenGL/GLFrameData.cpp \
 	$(COMMONDIR)/GPU/OpenGL/GLRenderManager.cpp \
 	$(COMMONDIR)/GPU/OpenGL/GLMemory.cpp \
 	$(COMMONDIR)/GPU/OpenGL/GLQueueRunner.cpp \
-	$(COMMONDIR)/GPU/OpenGL/GLProfiler.cpp \
 	$(COMMONDIR)/GPU/OpenGL/DataFormatGL.cpp \
 	$(COMMONDIR)/GPU/Vulkan/thin3d_vulkan.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanQueueRunner.cpp \
@@ -114,21 +109,15 @@ SOURCES_CXX += \
 	$(COMMONDIR)/GPU/Vulkan/VulkanDescSet.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanBarrier.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanGraphicsContext.cpp \
-	$(COMMONDIR)/Input/GestureDetector.cpp \
-	$(COMMONDIR)/Input/InputState.cpp \
-	$(COMMONDIR)/Math/curves.cpp \
 	$(COMMONDIR)/Math/expression_parser.cpp \
 	$(COMMONDIR)/Math/math_util.cpp \
-	$(COMMONDIR)/Math/Statistics.cpp \
 	$(COMMONDIR)/Math/lin/vec3.cpp \
 	$(COMMONDIR)/Math/lin/matrix4x4.cpp \
 	$(COMMONDIR)/Net/HTTPClient.cpp \
-	$(COMMONDIR)/Net/HTTPHeaders.cpp \
 	$(COMMONDIR)/Net/HTTPRequest.cpp \
 	$(COMMONDIR)/Net/Cancel.cpp \
 	$(COMMONDIR)/Net/NetBuffer.cpp \
 	$(COMMONDIR)/Net/Resolve.cpp \
-	$(COMMONDIR)/Net/Sinks.cpp \
 	$(COMMONDIR)/Net/URL.cpp \
 	$(COMMONDIR)/Render/TextureAtlas.cpp \
 	$(COMMONDIR)/Serialize/Serializer.cpp \
@@ -153,7 +142,6 @@ SOURCES_CXX += \
 	$(COMMONDIR)/LogOnce.cpp \
 	$(COMMONDIR)/SysError.cpp \
 	$(COMMONDIR)/StringUtils.cpp \
-	$(COMMONDIR)/TimeUtil.cpp
 
 SOURCES_C += \
 	$(COMMONDIR)/GPU/OpenGL/gl3stub.c
@@ -254,11 +242,8 @@ SOURCES_CXX += \
 	       $(COREDIR)/Config.cpp \
 	       $(COREDIR)/ConfigSettings.cpp \
 	       $(COREDIR)/Core.cpp \
-	       $(COREDIR)/KeyMap.cpp \
-	       $(COREDIR)/KeyMapDefaults.cpp \
 	       $(COREDIR)/FileLoaders/HTTPFileLoader.cpp \
 	       $(COREDIR)/FileLoaders/CachingFileLoader.cpp \
-	       $(COREDIR)/FileLoaders/DiskCachingFileLoader.cpp \
 	       $(COREDIR)/FileLoaders/RetryingFileLoader.cpp \
 	       $(COREDIR)/FileLoaders/RamCachingFileLoader.cpp \
 	       $(COREDIR)/FileLoaders/LocalFileLoader.cpp \
@@ -434,22 +419,17 @@ SOURCES_CXX += \
 	       $(COREDIR)/MIPS/MIPSTables.cpp \
 	       $(COREDIR)/MIPS/MIPSStackWalk.cpp \
 	       $(COREDIR)/MIPS/MIPSVFPUUtils.cpp \
-	       $(COREDIR)/MIPS/MIPSTracer.cpp \
 	       $(COREDIR)/MemFault.cpp \
 	       $(COREDIR)/MemMap.cpp \
 	       $(COREDIR)/MemMapFunctions.cpp \
 	       $(COREDIR)/PSPLoaders.cpp \
-	       $(COREDIR)/Replay.cpp \
 	       $(COREDIR)/SaveState.cpp \
-	       $(COREDIR)/SaveStateRewind.cpp \
-	       $(COREDIR)/Screenshot.cpp \
 	       $(COREDIR)/System.cpp \
 	       $(COREDIR)/Util/AtracTrack.cpp \
 	       $(COREDIR)/Util/BlockAllocator.cpp \
 	       $(COREDIR)/Util/PPGeDraw.cpp \
 	       $(COREDIR)/Util/KL4E.cpp \
 	       $(COREDIR)/Util/PSARUnpack.cpp \
-	       $(COREDIR)/Util/PkgUnpack.cpp \
 	       $(COREDIR)/Util/AudioFormat.cpp \
 	       $(COREDIR)/Util/PathUtil.cpp
 

@@ -187,50 +187,6 @@ private:
 #endif
 };
 
-// Simple cyclical vector.
-template <class T, size_t size>
-class HistoryBuffer {
-public:
-	T &Add(size_t index) {
-#ifdef _DEBUG
-		_dbg_assert_((int64_t)index >= 0);
-#endif
-		if (index > maxIndex_)
-			maxIndex_ = index;
-		T &entry = data_[index % size];
-		entry = T{};
-		return entry;
-	}
-
-	const T &Back(size_t index) const {
-#ifdef _DEBUG
-		_dbg_assert_(index < maxIndex_ && index < size);
-#endif
-		return data_[(maxIndex_ - index) % size];
-	}
-
-	// Out of bounds (past size() - 1) is undefined behavior.
-	T &operator[] (const size_t index) {
-#ifdef _DEBUG
-		_dbg_assert_(index <= maxIndex_);
-#endif
-		return data_[index % size];
-	}
-	const T &operator[] (const size_t index) const {
-#ifdef _DEBUG
-		_dbg_assert_(index <= maxIndex_);
-#endif
-		return data_[index % size];
-	}
-	size_t MaxIndex() const {
-		return maxIndex_;
-	}
-
-private:
-	T data_[size]{};
-	size_t maxIndex_ = 0;
-};
-
 // FastVec for the short lists a draw-path helper builds and flushes at once (barriers, copy
 // regions): the first N elements live in the object, so the usual case takes nothing from the
 // heap. Longer lists spill to the heap and keep that storage. T must be trivially copyable.

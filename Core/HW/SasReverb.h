@@ -29,7 +29,6 @@ public:
 	// sceSasRevParam's delay and feedback, both 0..127. Only the Echo and Delay presets use
 	// them; the hardware recomputes most of their parameters from these.
 	void SetParams(int delay, int feedback);
-	int GetPreset() { return preset_; }
 
 	static const char *GetPresetName(int preset);
 

@@ -170,7 +170,6 @@ struct VirtualFramebuffer {
 	inline int WidthInBytes() const { return width * BufferFormatBytesPerPixel(fb_format); }
 	inline int BufferWidthInBytes() const { return bufferWidth * BufferFormatBytesPerPixel(fb_format); }
 	inline int FbStrideInBytes() const { return fb_stride * BufferFormatBytesPerPixel(fb_format); }
-	inline int ZStrideInBytes() const { return z_stride * 2; }
 
 	inline int Stride(RasterChannel channel) const { return channel == RASTER_COLOR ? fb_stride : z_stride; }
 	inline u32 Address(RasterChannel channel) const { return channel == RASTER_COLOR ? fb_address : z_address; }
@@ -451,12 +450,8 @@ public:
 
 	int GetRenderWidth() const { return currentRenderVfb_ ? currentRenderVfb_->renderWidth : 480; }
 	int GetRenderHeight() const { return currentRenderVfb_ ? currentRenderVfb_->renderHeight : 272; }
-	int GetTargetWidth() const { return currentRenderVfb_ ? currentRenderVfb_->width : 480; }
-	int GetTargetHeight() const { return currentRenderVfb_ ? currentRenderVfb_->height : 272; }
 	int GetTargetBufferWidth() const { return currentRenderVfb_ ? currentRenderVfb_->bufferWidth : 480; }
 	int GetTargetBufferHeight() const { return currentRenderVfb_ ? currentRenderVfb_->bufferHeight : 272; }
-	int GetTargetStride() const { return currentRenderVfb_ ? currentRenderVfb_->fb_stride : 512; }
-	GEBufferFormat GetTargetFormat() const { return currentRenderVfb_ ? currentRenderVfb_->fb_format : displayFormat_; }
 
 	void SetColorUpdated(int skipDrawReason) {
 		if (currentRenderVfb_) {
@@ -521,17 +516,10 @@ public:
 
 	bool PresentedThisFrame() const;
 
-	const std::vector<VirtualFramebuffer *> &GetVFBs() const {
-		return vfbs_;
-	}
-
 	// Hack, only needed for non-buffered rendering.
 	const DisplayLayoutConfig &GetDisplayLayoutConfigCopy() const {
 		return displayLayoutConfigCopy_;
 	}
-
-	// For the debugger.
-	inline int PeekBindSeqCount() const { return fbBindSeqCount_; }
 
 protected:
 	virtual void ReadbackFramebuffer(VirtualFramebuffer *vfb, int x, int y, int w, int h, RasterChannel channel, Draw::ReadbackMode mode, const char *tag = "FramebufferMemoryRead");

@@ -122,24 +122,15 @@ void Core_Break(BreakReason reason, u32 relatedAddress = 0, const BreakpointHit 
 // Resumes execution. Works both when stepping the CPU and the GE.
 void Core_Resume();
 
-BreakReason Core_BreakReason();
-
-// Can fail if too many steps are queued already.
-// stepSize is always in instructions (4 bytes each), never bytes - see Core_PerformCPUStep in Core.cpp.
-bool Core_RequestCPUStep(CPUStepType stepType);
-
 bool Core_NextFrame();
 void Core_SwitchToGe();  // Switches from CPU emulation to GE display list execution.
 
-// Changes every time we enter stepping.
-int Core_GetSteppingCounter();
 struct SteppingReason {
 	BreakReason reason;
 	u32 relatedAddress = 0;
 	// Only filled in when the break came from a breakpoint - kind is None otherwise.
 	BreakpointHit hit;
 };
-SteppingReason Core_GetSteppingReason();
 
 enum class CoreLifecycle {
 	STARTING,
@@ -177,45 +168,22 @@ const char *CoreStateToString(CoreState state);
 
 // Callback is called on the Emu thread.
 typedef void (* CoreLifecycleFunc)(CoreLifecycle stage);
-void Core_ListenLifecycle(CoreLifecycleFunc func);
 void Core_NotifyLifecycle(CoreLifecycle stage);
 
 bool Core_IsStepping();
 
-bool Core_IsActive();
-bool Core_IsInactive();
 
 // Warning: these are only used on Windows - debugger integration.
 void Core_StateProcessed();
 
-void Core_SetPowerSaving(bool mode);
-bool Core_GetPowerSaving();
 
 void Core_RunLoopUntil(u64 globalticks);
 void Core_ReenterDispatcher();  // If you've done things that mess with caches, call this so we can run deferred operations.
-
-// Runs a function on the CPU thread - the thread that calls Core_RunLoopUntil (and thus, indirectly,
-// NativeFrame). Useful for code running on unrelated threads (like the WebSocket debugger) that needs to
-// safely touch state that's otherwise only ever touched from that thread (breakpoints, stepping, etc.),
-// instead of poking at it directly from wherever the call happens to come from.
-//
-// Safe to call from any thread, including the CPU thread itself (in which case func just runs immediately).
-// Blocks the calling thread until func has actually run, so don't call this from the CPU thread with
-// something that would itself try to wait on the CPU thread - that'll deadlock.
-//
-// Drained at the top of every Core_RunLoopUntil() iteration, so at least once per call (about once
-// per host frame), and by Core_WaitForCPUWork() while the CPU thread has nothing else to do.
-void Core_RunOnCPUThread(std::function<void()> func);
 
 // Drains the queue Core_RunOnCPUThread() feeds. Called from the top of every Core_RunLoopUntil()
 // iteration, on the CPU thread only.
 void Core_ProcessCPUQueue();
 
-// For a CPU thread with nothing to do (stopped in the debugger, or waiting for another thread to
-// finish): read the counter, check your condition, then wait. Returns once something was queued
-// for the CPU thread or Core_WakeCPUThread() was called since. The caller then drains the queue.
-int Core_CPUWorkSeen();
-void Core_WaitForCPUWork(int seen);
 // Any thread. Wakes a Core_WaitForCPUWork() so it rechecks its condition.
 void Core_WakeCPUThread();
 
@@ -297,7 +265,6 @@ void Core_SendDebugOutput(LogLevel level, std::string_view string);
 // none, in which case the caller should log it instead - that's what the normal app does.
 bool Core_SendHostOutput(DebugOutputChannel channel, std::string_view string);
 void Core_SendDebugScreenshot(const DebugScreenshotDesc &desc);
-void Core_RegisterDebugOutputListeners(std::function<void(DebugOutputChannel, std::string_view)> listener, std::function<void(const DebugScreenshotDesc &)> screenshotListener);
 
 class MIPSState;
 // Shortcut, just calls Core_MemoryException with automatically determined parameters (function name, etc).
@@ -330,9 +297,6 @@ struct MIPSExceptionInfo {
 	FPUExceptionType fpu_type;
 };
 
-const MIPSExceptionInfo &Core_GetExceptionInfo();
-
-const char *ExceptionTypeAsString(MIPSExceptionType type);
 const char *MemoryExceptionTypeAsString(MemoryExceptionType type);
 const char *ExecExceptionTypeAsString(ExecExceptionType type);
 const char *FPUExceptionTypeAsString(FPUExceptionType type);

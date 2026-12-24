@@ -1,7 +1,6 @@
 #include <cstring>
 #include <memory>
 #include <set>
-#include "Common/Profiler/Profiler.h"
 
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
@@ -170,26 +169,6 @@ static bool UsesBlendConstant(int factor) {
 	}
 }
 
-static std::string CutFromMain(const std::string &str) {
-	std::vector<std::string> lines;
-	SplitString(str, '\n', lines);
-
-	std::string rebuilt;
-	bool foundStart = false;
-	int c = 0;
-	for (const std::string &str : lines) {
-		if (startsWith(str, "void main")) {
-			foundStart = true;
-			rebuilt += StringFromFormat("... (cut %d lines)\n", c);
-		}
-		if (foundStart) {
-			rebuilt += str + "\n";
-		}
-		c++;
-	}
-	return rebuilt;
-}
-
 static VulkanPipeline *CreateVulkanPipeline(VulkanRenderManager *renderManager, VkPipelineCache pipelineCache,
 	VKRPipelineLayout *layout, PipelineFlags pipelineFlags, VkSampleCountFlagBits sampleCount, const VulkanPipelineRasterStateKey &key,
 	const DecVtxFormat *decFmt, const VulkanVertexShader *vs, const VulkanFragmentShader *fs, bool useHwTransform, u32 variantBitmask, bool cacheLoad) {
@@ -211,7 +190,6 @@ static VulkanPipeline *CreateVulkanPipeline(VulkanRenderManager *renderManager, 
 	desc->fragmentShader = fs->GetModule();
 	desc->vertexShader = vs->GetModule();
 
-	PROFILE_THIS_SCOPE("pipelinebuild");
 	bool useBlendConstant = false;
 
 	VkPipelineColorBlendAttachmentState &blend0 = desc->blend0;

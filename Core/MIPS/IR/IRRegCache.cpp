@@ -137,16 +137,6 @@ void IRNativeRegCacheBase::SetupInitialRegs() {
 	mrInitial_[MIPS_REG_ZERO].imm = 0;
 }
 
-bool IRNativeRegCacheBase::IsGPRInRAM(IRReg gpr) {
-	_dbg_assert_(IsValidGPR(gpr));
-	return mr[gpr].loc == MIPSLoc::MEM;
-}
-
-bool IRNativeRegCacheBase::IsFPRInRAM(IRReg fpr) {
-	_dbg_assert_(IsValidFPR(fpr));
-	return mr[fpr + 32].loc == MIPSLoc::MEM;
-}
-
 bool IRNativeRegCacheBase::IsGPRMapped(IRReg gpr) {
 	_dbg_assert_(IsValidGPR(gpr));
 	return mr[gpr].loc == MIPSLoc::REG || mr[gpr].loc == MIPSLoc::REG_IMM;
@@ -197,22 +187,11 @@ bool IRNativeRegCacheBase::IsGPRMappedAsPointer(IRReg gpr) {
 	return false;
 }
 
-bool IRNativeRegCacheBase::IsGPRMappedAsStaticPointer(IRReg gpr) {
-	if (IsGPRMappedAsPointer(gpr)) {
-		return mr[gpr].isStatic;
-	}
-	return false;
-}
-
 bool IRNativeRegCacheBase::IsGPRImm(IRReg gpr) {
 	_dbg_assert_(IsValidGPR(gpr));
 	if (gpr == MIPS_REG_ZERO)
 		return true;
 	return mr[gpr].loc == MIPSLoc::IMM || mr[gpr].loc == MIPSLoc::REG_IMM;
-}
-
-bool IRNativeRegCacheBase::IsGPR2Imm(IRReg base) {
-	return IsGPRImm(base) && IsGPRImm(base + 1);
 }
 
 uint32_t IRNativeRegCacheBase::GetGPRImm(IRReg gpr) {
@@ -222,10 +201,6 @@ uint32_t IRNativeRegCacheBase::GetGPRImm(IRReg gpr) {
 	if (mr[gpr].loc != MIPSLoc::IMM && mr[gpr].loc != MIPSLoc::REG_IMM) {
 	}
 	return mr[gpr].imm;
-}
-
-uint64_t IRNativeRegCacheBase::GetGPR2Imm(IRReg base) {
-	return (uint64_t)GetGPRImm(base) | ((uint64_t)GetGPRImm(base + 1) << 32);
 }
 
 void IRNativeRegCacheBase::SetGPRImm(IRReg gpr, uint32_t immVal) {
@@ -249,29 +224,6 @@ void IRNativeRegCacheBase::SetGPRImm(IRReg gpr, uint32_t immVal) {
 	mr[gpr].imm = immVal;
 }
 
-void IRNativeRegCacheBase::SetGPR2Imm(IRReg base, uint64_t immVal) {
-	_dbg_assert_(IsValidGPRNoZero(base));
-	uint32_t imm0 = (uint32_t)(immVal & 0xFFFFFFFF);
-	uint32_t imm1 = (uint32_t)(immVal >> 32);
-
-	if (IsGPRImm(base) && IsGPRImm(base + 1) && GetGPRImm(base) == imm0 && GetGPRImm(base + 1) == imm1) {
-		// Already set to this, don't bother.
-		return;
-	}
-
-	if (mr[base].nReg != -1) {
-		// Zap existing value if cached in a reg.
-		DiscardNativeReg(mr[base].nReg);
-		if (mr[base + 1].nReg != -1)
-			DiscardNativeReg(mr[base + 1].nReg);
-	}
-
-	mr[base].loc = MIPSLoc::IMM;
-	mr[base].imm = imm0;
-	mr[base + 1].loc = MIPSLoc::IMM;
-	mr[base + 1].imm = imm1;
-}
-
 void IRNativeRegCacheBase::SpillLockGPR(IRReg r1, IRReg r2, IRReg r3, IRReg r4) {
 	_dbg_assert_(IsValidGPR(r1));
 	_dbg_assert_(r2 == IRREG_INVALID || IsValidGPR(r2));
@@ -286,14 +238,6 @@ void IRNativeRegCacheBase::SpillLockFPR(IRReg r1, IRReg r2, IRReg r3, IRReg r4) 
 	_dbg_assert_(r3 == IRREG_INVALID || IsValidFPR(r3));
 	_dbg_assert_(r4 == IRREG_INVALID || IsValidFPR(r4));
 	SetSpillLockIRIndex(r1, r2, r3, r4, 32, irIndex_);
-}
-
-void IRNativeRegCacheBase::ReleaseSpillLockGPR(IRReg r1, IRReg r2, IRReg r3, IRReg r4) {
-	_dbg_assert_(IsValidGPR(r1));
-	_dbg_assert_(r2 == IRREG_INVALID || IsValidGPR(r2));
-	_dbg_assert_(r3 == IRREG_INVALID || IsValidGPR(r3));
-	_dbg_assert_(r4 == IRREG_INVALID || IsValidGPR(r4));
-	SetSpillLockIRIndex(r1, r2, r3, r4, 0, -1);
 }
 
 void IRNativeRegCacheBase::ReleaseSpillLockFPR(IRReg r1, IRReg r2, IRReg r3, IRReg r4) {
@@ -398,11 +342,6 @@ IRNativeReg IRNativeRegCacheBase::FindFreeReg(MIPSLoc type, MIPSMap flags) const
 bool IRNativeRegCacheBase::IsGPRClobbered(IRReg gpr) const {
 	_dbg_assert_(IsValidGPR(gpr));
 	return IsRegClobbered(MIPSLoc::REG, gpr);
-}
-
-bool IRNativeRegCacheBase::IsFPRClobbered(IRReg fpr) const {
-	_dbg_assert_(IsValidFPR(fpr));
-	return IsRegClobbered(MIPSLoc::FREG, fpr + 32);
 }
 
 IRUsage IRNativeRegCacheBase::GetNextRegUsage(const IRSituation &info, MIPSLoc type, IRReg r) const {

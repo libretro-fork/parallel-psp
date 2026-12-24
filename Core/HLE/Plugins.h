@@ -34,8 +34,6 @@ void Unload();
 
 void DoState(PointerWrap &p);
 
-bool HasEnabled();
-
 enum class PluginType {
 	INVALID = 0,
 	PRX,

@@ -36,7 +36,6 @@
 #include "Common/File/DirListing.h"
 #include "Common/File/AndroidContentURI.h"
 #include "Common/Log/LogManager.h"
-#include "Common/TimeUtil.h"
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/GPU/GraphicsContext.h"
 #include "Core/MemFault.h"
@@ -89,9 +88,6 @@ static FileLoader *g_loadedFile;
 // For background loading thread.
 static Thread g_loadingThread;
 
-bool g_coreCollectDebugStats = false;
-static int g_coreCollectDebugStatsCounter = 0;
-
 static GPUBackend gpuBackend;
 static std::string gpuBackendDevice;
 static bool g_fileLoggingWasEnabled;
@@ -112,24 +108,6 @@ BootState PSP_GetBootState() {
 	return GetBootState();
 }
 
-FileLoader *PSP_LoadedFile() {
-	return g_loadedFile;
-}
-
-void ResetUIState() {
-	globalUIState = UISTATE_MENU;
-}
-
-void UpdateUIState(GlobalUIState newState) {
-	// Never leave the EXIT state.
-	if (globalUIState != newState && globalUIState != UISTATE_EXIT) {
-		globalUIState = newState;
-		System_Notify(SystemNotification::DISASSEMBLY);
-		System_Notify(SystemNotification::UI_STATE_CHANGED);
-		System_SetKeepScreenBright(globalUIState == UISTATE_INGAME);
-	}
-}
-
 GlobalUIState GetUIState() {
 	return globalUIState;
 }
@@ -141,10 +119,6 @@ void SetGPUBackend(GPUBackend type, std::string_view device) {
 
 GPUBackend GetGPUBackend() {
 	return gpuBackend;
-}
-
-std::string GetGPUBackendDevice() {
-	return gpuBackendDevice;
 }
 
 void CPU_Shutdown(bool success);
@@ -278,23 +252,20 @@ static void ShowCompatWarnings(const Compatibility &compat) {
 	// UI changes are best done after PSP_InitStart.
 	if (compat.flags().RequireBufferedRendering && g_Config.bSkipBufferEffects && !g_Config.bSoftwareRendering) {
 		auto gr = GetI18NCategory(I18NCat::GRAPHICS);
-		g_OSD.Show(OSDType::MESSAGE_WARNING, gr->T("BufferedRenderingRequired", "Warning: This game requires Rendering Mode to be set to Buffered."), 10.0f, "bufreq");
+		OSDMessage(OSDType::MESSAGE_WARNING, gr->T("BufferedRenderingRequired", "Warning: This game requires Rendering Mode to be set to Buffered."));
 	} else {
-		g_OSD.CancelById("bufreq");
 	}
 
 	if (compat.flags().RequireBlockTransfer && g_Config.iSkipGPUReadbackMode != (int)SkipGPUReadbackMode::NO_SKIP && !PSP_CoreParameter().compat.flags().ForceEnableGPUReadback) {
 		auto gr = GetI18NCategory(I18NCat::GRAPHICS);
-		g_OSD.Show(OSDType::MESSAGE_WARNING, gr->T("BlockTransferRequired", "Warning: This game requires Skip GPU Readbacks be set to No."), 10.0f, "blockxfer");
+		OSDMessage(OSDType::MESSAGE_WARNING, gr->T("BlockTransferRequired", "Warning: This game requires Skip GPU Readbacks be set to No."));
 	} else {
-		g_OSD.CancelById("blockxfer");
 	}
 
 	if (compat.flags().RequireDefaultCPUClock && g_Config.iLockedCPUSpeed != 0) {
 		auto gr = GetI18NCategory(I18NCat::GRAPHICS);
-		g_OSD.Show(OSDType::MESSAGE_WARNING, gr->T("DefaultCPUClockRequired", "Warning: This game requires the CPU clock to be set to default."), 10.0f, "defaultclock");
+		OSDMessage(OSDType::MESSAGE_WARNING, gr->T("DefaultCPUClockRequired", "Warning: This game requires the CPU clock to be set to default."));
 	} else {
-		g_OSD.CancelById("defaultclock");
 	}
 }
 
@@ -385,7 +356,7 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 			// TODO: Better would be to check that it was loaded successfully.
 			if (!File::Exists(g_CoreParameter.fileToStart / INDEX_FILENAME)) {
 				auto sc = GetI18NCategory(I18NCat::SCREEN);
-				g_OSD.Show(OSDType::MESSAGE_WARNING, sc->T("ExtractedIsoWarning", "Extracted ISOs often don't work.\nPlay the ISO file directly."), GetFriendlyPath(g_CoreParameter.fileToStart), 7.0f);
+				OSDMessage(OSDType::MESSAGE_WARNING, sc->T("ExtractedIsoWarning", "Extracted ISOs often don't work.\nPlay the ISO file directly."), GetFriendlyPath(g_CoreParameter.fileToStart));
 			} else {
 				INFO_LOG(Log::Loader, "Extracted ISO loaded without warning - %s is present.", INDEX_FILENAME.c_str());
 			}
@@ -501,11 +472,8 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 
 		Path logPath = g_logManager.GetLogFilePath();
 
-		g_OSD.Show(OSDType::MESSAGE_INFO, ApplySafeSubstitutions("%1: %2", dev->T("Log to file"), g_logManager.GetLogFilePath().ToVisualString()), 0.0f, "log_to_file");
+		OSDMessage(OSDType::MESSAGE_INFO, ApplySafeSubstitutions("%1: %2", dev->T("Log to file"), g_logManager.GetLogFilePath().ToVisualString()));
 		if (System_GetPropertyBool(SYSPROP_CAN_SHOW_FILE)) {
-			g_OSD.SetClickCallback("log_to_file", [logPath]() {
-				System_ShowFileInFolder(logPath);
-			});
 		}
 	}
 
@@ -653,31 +621,9 @@ void CPU_Shutdown(bool success) {
 	g_logManager.EnableOutput(LogOutput::File, g_fileLoggingWasEnabled);
 }
 
-// Used for UMD switching only.
-void UpdateLoadedFile(FileLoader *fileLoader) {
-	delete g_loadedFile;
-	g_loadedFile = fileLoader;
-}
-
-void PSP_UpdateDebugStats(bool collectStats) {
-	bool newState = collectStats || g_coreCollectDebugStatsCounter > 0;
-	if (g_coreCollectDebugStats != newState) {
-		g_coreCollectDebugStats = newState;
-		mipsr4k.ClearJitCacheDeferred();
-	}
-
-	if (!PSP_CoreParameter().frozen && !Core_IsStepping()) {
-		kernelStats.ResetFrame();
+void PSP_BeginFrameStats() {
+	if (!PSP_CoreParameter().frozen && !Core_IsStepping())
 		gpuStats.ResetFrame();
-	}
-}
-
-void PSP_ForceDebugStats(bool enable) {
-	if (enable) {
-		g_coreCollectDebugStatsCounter++;
-	} else {
-		g_coreCollectDebugStatsCounter--;
-	}
 }
 
 // Returns false if the GPU couldn't be brought up - in which case it has already set
@@ -846,10 +792,6 @@ BootState PSP_InitWait(std::string *error_string) {
 	return PSP_InitFinish(error_string);
 }
 
-BootState PollBootState() {
-	return GetBootState();
-}
-
 void PSP_Shutdown(bool success) {
 	// Only the lifecycle owner calls this; the loader uses CPU_Shutdown on
 	// failure. Finish its accesses before destroying memory or filesystem state.
@@ -965,11 +907,8 @@ void DumpFileIfEnabled(const u8 *dataPtr, const u32 length, std::string_view nam
 	if (File::Exists(fullPath)) {
 		INFO_LOG(Log::sceModule, "%s already exists for this game, skipping dump.", filenameToDumpTo.c_str());
 
-		g_OSD.Show(OSDType::MESSAGE_INFO, titleStr, fullPath.ToVisualString(), 5.0f, "file_dumped");
+		OSDMessage(OSDType::MESSAGE_INFO, titleStr, fullPath.ToVisualString());
 		if (System_GetPropertyBool(SYSPROP_CAN_SHOW_FILE)) {
-			g_OSD.SetClickCallback("file_dumped", [fullPath]() {
-				System_ShowFileInFolder(fullPath);
-			});
 		}
 		return;
 	}
@@ -996,10 +935,7 @@ void DumpFileIfEnabled(const u8 *dataPtr, const u32 length, std::string_view nam
 	INFO_LOG(Log::sceModule, "Successfully wrote %s to %s", DumpFileTypeToString(type), fullPath.ToVisualString().c_str());
 
 	// Re-using the translation string here.
-	g_OSD.Show(OSDType::MESSAGE_SUCCESS, titleStr, fullPath.ToVisualString(), 5.0f, "decr");
+	OSDMessage(OSDType::MESSAGE_SUCCESS, titleStr, fullPath.ToVisualString());
 	if (System_GetPropertyBool(SYSPROP_CAN_SHOW_FILE)) {
-		g_OSD.SetClickCallback("decr", [fullPath]() {
-			System_ShowFileInFolder(fullPath);
-		});
 	}
 }

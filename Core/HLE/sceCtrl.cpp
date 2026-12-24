@@ -36,7 +36,6 @@
 #include "Core/System.h"
 #include "Core/MemMapHelpers.h"
 #include "Core/MIPS/MIPS.h"
-#include "Core/Replay.h"
 #include "Core/Util/AudioFormat.h"  // for clamp_u8
 
 /* Index for the two analog directions */
@@ -163,8 +162,6 @@ static void __CtrlUpdateLatch()
 	if (emuRapidFire && emuRapidFireToggle)
 		buttons &= CTRL_EMU_RAPIDFIRE_MASK;
 
-	ReplayApplyCtrl(buttons, ctrlCurrent.analog, t);
-
 	// Copy in the current data to the current buffer.
 	ctrlBufs[ctrlBuf] = ctrlCurrent;
 
@@ -218,22 +215,6 @@ u32 __CtrlPeekButtons()
 	return (u32)retro_atomic_load_acquire_int(&inputButtons);
 }
 
-u32 __CtrlPeekButtonsVisual()
-{
-	u32 buttons = __CtrlPeekButtons();
-
-	if (emuRapidFire && emuRapidFireToggle)
-		buttons &= CTRL_EMU_RAPIDFIRE_MASK;
-	return buttons;
-}
-
-void __CtrlPeekAnalog(int stick, float *x, float *y)
-{
-	const u32 analog = (u32)retro_atomic_load_acquire_int(&inputAnalog);
-	*x = (InputAnalogAxis(analog, stick, CTRL_ANALOG_X) - 127.5f) / 127.5f;
-	*y = -(InputAnalogAxis(analog, stick, CTRL_ANALOG_Y) - 127.5f) / 127.5f;
-}
-
 
 u32 __CtrlReadLatch()
 {
@@ -254,29 +235,12 @@ static std::vector<TimedPress> timedPresses;
 static MpscQueue<TimedPress> newTimedPresses;
 static retro_atomic_int_t nextTimedPressId{ 1 };
 
-int __CtrlPressFor(u32 buttons, int vblanks) {
-	buttons &= CTRL_MASK_USER;
-	const int id = retro_atomic_fetch_add_int(&nextTimedPressId, 1);
-	newTimedPresses.Push(TimedPress{ id, buttons, std::max(vblanks, 1) });
-	return id;
-}
-
 // Emulation thread. Takes new presses, which hold their buttons from the next sample.
 static void __CtrlTakeTimedPresses() {
 	newTimedPresses.Drain([](TimedPress &&press) {
 		UpdateInputButtons(press.buttons, 0);
 		timedPresses.push_back(press);
 	});
-}
-
-bool __CtrlPressActive(int id) {
-	__CtrlTakeTimedPresses();
-	for (const TimedPress &press : timedPresses) {
-		if (press.id == id) {
-			return true;
-		}
-	}
-	return false;
 }
 
 // After the vblank's sample, so a press of N vblanks is seen by N samples.
@@ -315,27 +279,6 @@ void __CtrlSetAnalogXY(int stick, float x, float y)
 	u8 scaledY = clamp_u8((int)ceilf(-y * 127.5f + 127.5f));
 
 	SetInputAnalog(stick, 3, scaledX, scaledY);
-}
-
-void __CtrlSetAnalogX(int stick, float x) {
-	u8 scaledX = clamp_u8((int)ceilf(x * 127.5f + 127.5f));
-	SetInputAnalog(stick, 1, scaledX, 0);
-}
-
-void __CtrlSetAnalogY(int stick, float y) {
-	u8 scaledY = clamp_u8((int)ceilf(-y * 127.5f + 127.5f));
-	SetInputAnalog(stick, 2, 0, scaledY);
-}
-
-void __CtrlSetRapidFire(bool state, int interval) {
-	emuRapidFire = state;
-	emuRapidFireToggle = true;
-	emuRapidFireInterval = interval;
-}
-
-bool __CtrlGetRapidFire()
-{
-	return emuRapidFire;
 }
 
 static int __CtrlReadSingleBuffer(PSPPointer<CtrlData> data, bool negative)
@@ -691,14 +634,6 @@ void Register_sceCtrl()
 void Register_sceCtrl_driver()
 {
 	RegisterHLEModule("sceCtrl_driver", ARRAY_SIZE(sceCtrl), sceCtrl);
-}
-
-u16 sceCtrlGetRightVibration() {
-	return hleNoLog(rightVibration);
-}
-
-u16 sceCtrlGetLeftVibration() {
-	return hleNoLog(leftVibration);
 }
 
 namespace SceCtrl {

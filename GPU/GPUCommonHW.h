@@ -90,7 +90,6 @@ private:
 	void CheckFlushOp(int cmd, u32 diff);
 
 protected:
-	void FormatGPUStatsCommon(StringWriter &w);
 	void UpdateCmdInfo() override;
 
 	void PreExecuteOp(u32 op, u32 diff) override;

@@ -30,7 +30,6 @@
 #include <vector>
 
 #include "Common/CommonTypes.h"
-#include "Common/TimeUtil.h"
 #include "Core/HLE/sceMpegbase.h"
 #include "Core/HLE/sceVideocodec.h"
 #include "GPU/ge_constants.h"

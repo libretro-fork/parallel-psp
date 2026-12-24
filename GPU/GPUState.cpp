@@ -406,14 +406,6 @@ static constexpr const char * g_gpuUseFlagNames[32] = {
 	"GPU_USE_SIMPLE_STEREO_PERSPECTIVE",
 };
 
-const char *GpuUseFlagToString(int useFlag) {
-	if ((u32)useFlag < 32) {
-		return g_gpuUseFlagNames[useFlag];
-	} else {
-		return "N/A";
-	}
-}
-
 bool GPUStateCache::SetUseFlags(const u32 newFlags) {
 	if (newFlags != useFlags_) {
 		if (useFlags_ != 0 && newFlags != 0) {

@@ -92,17 +92,6 @@ bool Atlas::LoadMeta(const uint8_t *data, size_t data_size) {
 	return true;
 }
 
-const AtlasFont *Atlas::getFont(FontID id) const {
-	if (id.isInvalid())
-		return nullptr;
-
-	for (int i = 0; i < num_fonts; i++) {
-		if (!strcmp(id.id, fonts[i].name))
-			return &fonts[i];
-	}
-	return nullptr;
-}
-
 const AtlasImage *Atlas::getImage(ImageID name) const {
 	if (name.isInvalid())
 		return nullptr;
@@ -112,19 +101,6 @@ const AtlasImage *Atlas::getImage(ImageID name) const {
 			return &images[i];
 	}
 	return nullptr;
-}
-
-bool Atlas::measureImage(ImageID id, float *w, float *h) const {
-	const AtlasImage *image = getImage(id);
-	if (image) {
-		*w = (float)image->w;
-		*h = (float)image->h;
-		return true;
-	} else {
-		*w = 0.0f;
-		*h = 0.0f;
-		return false;
-	}
 }
 
 const AtlasChar *AtlasFont::getChar(int utf32) const {

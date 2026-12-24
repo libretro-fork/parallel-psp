@@ -99,42 +99,6 @@ void GetMatrixRegs(u8 regs[16], MatrixSize N, int matrixReg) {
 	}
 }
 
-int GetMatrixName(int matrix, MatrixSize msize, int column, int row, bool transposed) {
-	// TODO: Fix (?)
-	int name = (matrix * 4) | (transposed << 5);
-	switch (msize) {
-	case M_4x4:
-		if (row || column) {
-			ERROR_LOG(Log::JIT, "GetMatrixName: Invalid row %i or column %i for size %i", row, column, msize);
-		}
-		break;
-
-	case M_3x3:
-		if (row & ~2) {
-			ERROR_LOG(Log::JIT, "GetMatrixName: Invalid row %i for size %i", row, msize);
-		}
-		if (column & ~2) {
-			ERROR_LOG(Log::JIT, "GetMatrixName: Invalid col %i for size %i", column, msize);
-		}
-		name |= (row << 6) | column;
-		break;
-
-	case M_2x2:
-		if (row & ~2) {
-			ERROR_LOG(Log::JIT, "GetMatrixName: Invalid row %i for size %i", row, msize);
-		}
-		if (column & ~2) {
-			ERROR_LOG(Log::JIT, "GetMatrixName: Invalid col %i for size %i", column, msize);
-		}
-		name |= (row << 5) | column;
-		break;
-
-	default: break;
-	}
-
-	return name;
-}
-
 int GetColumnName(int matrix, MatrixSize msize, int column, int offset) {
 	return matrix * 4 + column + offset * 32;
 }
@@ -349,37 +313,11 @@ void WriteMatrix(MIPSState *mips, const float *rd, MatrixSize size, int reg) {
 	}
 }
 
-int GetVectorOverlap(int vec1, VectorSize size1, int vec2, VectorSize size2) {
-	// Different matrices?  Can't overlap, return early.
-	if (((vec1 >> 2) & 7) != ((vec2 >> 2) & 7))
-		return 0;
-
-	int n1 = GetNumVectorElements(size1);
-	int n2 = GetNumVectorElements(size2);
-	u8 regs1[4];
-	u8 regs2[4];
-	GetVectorRegs(regs1, size1, vec1);
-	GetVectorRegs(regs2, size2, vec2);
-	int count = 0;
-	for (int i = 0; i < n1; i++) {
-		for (int j = 0; j < n2; j++) {
-			if (regs1[i] == regs2[j])
-				count++;
-		}
-	}
-	return count;
-}
-
 VectorSize GetQuarterVectorSizeSafe(VectorSize sz) {
 	switch (sz) {
 	case V_Quad: return V_Single;
 	default: return V_Invalid;
 	}
-}
-
-VectorSize GetQuarterVectorSize(VectorSize sz) {
-	VectorSize res = GetQuarterVectorSizeSafe(sz);
-	return res;
 }
 
 VectorSize GetHalfVectorSizeSafe(VectorSize sz) {
@@ -390,21 +328,11 @@ VectorSize GetHalfVectorSizeSafe(VectorSize sz) {
 	}
 }
 
-VectorSize GetHalfVectorSize(VectorSize sz) {
-	VectorSize res = GetHalfVectorSizeSafe(sz);
-	return res;
-}
-
 VectorSize GetQuadrupleVectorSizeSafe(VectorSize sz) {
 	switch (sz) {
 	case V_Single: return V_Quad;
 	default: return V_Invalid;
 	}
-}
-
-VectorSize GetQuadrupleVectorSize(VectorSize sz) {
-	VectorSize res = GetQuadrupleVectorSizeSafe(sz);
-	return res;
 }
 
 VectorSize GetDoubleVectorSizeSafe(VectorSize sz) {
@@ -413,11 +341,6 @@ VectorSize GetDoubleVectorSizeSafe(VectorSize sz) {
 	case V_Pair: return V_Quad;
 	default: return V_Invalid;
 	}
-}
-
-VectorSize GetDoubleVectorSize(VectorSize sz) {
-	VectorSize res = GetDoubleVectorSizeSafe(sz);
-	return res;
 }
 
 VectorSize GetVectorSizeSafe(MatrixSize sz) {
@@ -432,36 +355,6 @@ VectorSize GetVectorSizeSafe(MatrixSize sz) {
 
 VectorSize GetVectorSize(MatrixSize sz) {
 	VectorSize res = GetVectorSizeSafe(sz);
-	return res;
-}
-
-MatrixSize GetMatrixSizeSafe(VectorSize sz) {
-	switch (sz) {
-	case V_Single: return M_1x1;
-	case V_Pair: return M_2x2;
-	case V_Triple: return M_3x3;
-	case V_Quad: return M_4x4;
-	default: return M_Invalid;
-	}
-}
-
-MatrixSize GetMatrixSize(VectorSize sz) {
-	MatrixSize res = GetMatrixSizeSafe(sz);
-	return res;
-}
-
-VectorSize MatrixVectorSizeSafe(MatrixSize sz) {
-	switch (sz) {
-	case M_1x1: return V_Single;
-	case M_2x2: return V_Pair;
-	case M_3x3: return V_Triple;
-	case M_4x4: return V_Quad;
-	default: return V_Invalid;
-	}
-}
-
-VectorSize MatrixVectorSize(MatrixSize sz) {
-	VectorSize res = MatrixVectorSizeSafe(sz);
 	return res;
 }
 
@@ -698,56 +591,6 @@ u16 vfpu_f2h(u32 f) {
 // e.g. ARM).
 // Not currently used anywhere, just for reference purposes.
 
-static inline float vfpu_mul(float a, float b) {
-	uint32_t x, y, z;
-	memcpy(&x, &a, sizeof(x));
-	memcpy(&y, &b, sizeof(y));
-	// Subnormal inputs -> zero.
-	if (((x >> 23) & 255) == 0) x &= 0x80000000u;
-	if (((y >> 23) & 255) == 0) y &= 0x80000000u;
-	memcpy(&a, &x, sizeof(a));
-	memcpy(&b, &y, sizeof(b));
-	// IEEE-754 float32 round-to-nearest-ties-to-even multiplication.
-	float c = a * b;
-	memcpy(&z, &c, sizeof(z));
-	// Subnormal outputs -> zero.
-	if ((z & 0x7FFFFFFFu) <= 0x00800000u) {
-		double r = double(a) * double(b);
-		if (fabs(r) < 1.1754943157898259e-38) // double(FLT_MIN-0.25*FLT_TRUE_MIN)
-			z &= 0x80000000u;
-	}
-	// NaN bitpattern.
-	if ((z & 0x7FFFFFFFu) > 0x7F800000u)
-		z = ((x^y) & 0x80000000u) | 0x7F800001u;
-	memcpy(&c, &z, sizeof(c));
-	return c;
-}
-
-static inline float vfpu_div(float a, float b) {
-	uint32_t x, y, z;
-	memcpy(&x, &a, sizeof(x));
-	memcpy(&y, &b, sizeof(y));
-	// Subnormal inputs -> zero.
-	if (((x >> 23) & 255) == 0) x &= 0x80000000u;
-	if (((y >> 23) & 255) == 0) y &= 0x80000000u;
-	memcpy(&a, &x, sizeof(a));
-	memcpy(&b, &y, sizeof(b));
-	// IEEE-754 float32 round-to-nearest-ties-to-even division.
-	float c = a / b;
-	memcpy(&z, &c, sizeof(z));
-	// Subnormal outputs -> zero.
-	if ((z & 0x7FFFFFFFu) <= 0x00800000u) {
-		double r = double(a) / double(b);
-		if (fabs(r) < 1.1754943157898259e-38) // double(FLT_MIN-0.25*FLT_TRUE_MIN)
-			z &= 0x80000000u;
-	}
-	// NaN bitpattern.
-	if ((z & 0x7FFFFFFFu) > 0x7F800000u)
-		z = ((x^y) & 0x80000000u) | 0x7F800001u;
-	memcpy(&c, &z, sizeof(c));
-	return c;
-}
-
 // Implementation of vdot instruction. Assumed bitwise-exact
 // to PSP output on all inputs. For details see
 // https://github.com/hrydgard/ppsspp/issues/21070#issuecomment-4640382516
@@ -973,19 +816,6 @@ float vfpu_dot(const float a[4], const float b[4]) {
 // PSP's vrnd instructions. See investigation starting around
 // https://github.com/hrydgard/ppsspp/issues/16946#issuecomment-1467261209
 // for details.
-
-// Redundant currently, since MIPSState::Init() already
-// does this on its own, but left as-is to be self-contained.
-void vrnd_init_default(uint32_t *rcx) {
-	rcx[0] = 0x00000001;
-	rcx[1] = 0x00000002;
-	rcx[2] = 0x00000004;
-	rcx[3] = 0x00000008;
-	rcx[4] = 0x00000000;
-	rcx[5] = 0x00000000;
-	rcx[6] = 0x00000000;
-	rcx[7] = 0x00000000;
-}
 
 void vrnd_init(uint32_t seed, uint32_t *rcx) {
 	for(int i = 0; i < 8; ++i) rcx[i] =

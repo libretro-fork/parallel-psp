@@ -23,6 +23,7 @@
 #include <chrono>
 #include <string>
 
+#include "Common/HostClock.h"
 #include "Common/Net/SocketCompat.h"
 #include "Common/Data/Format/JSONReader.h"
 #include "Common/Data/Text/I18n.h"
@@ -34,7 +35,6 @@
 #include "Common/System/System.h"
 #include "Common/File/VFS/VFS.h"
 #include "Common/Thread/ThreadUtil.h"
-#include "Common/TimeUtil.h"
 #include "Common/Net/HTTPRequest.h"
 
 #include "Core/MIPS/MIPSCodeUtils.h"
@@ -97,7 +97,7 @@ std::map<u64, AdhocSendTargets> sendTargetPeers;
 bool serverHasRelay = false;
 // Over a frontend's link bus. serverHasRelay is set too: it goes the relay's way, to adhoc_link.h.
 bool adhocOverLink = false;
-std::chrono::time_point<std::chrono::steady_clock> relayLastFailure;
+static int64_t relayLastFailure;
 bool trackingRelayFailure = false;
 bool relayDisabled = false;
 bool relayFirstConnect = true;
@@ -230,20 +230,12 @@ void AdhocLoadServerList(AdhocLoadListMode loadMode) {
 
 	if (startsWith(g_Config.sAdhocServerListUrl, "http")) {
 		if (loadMode == AdhocLoadListMode::CacheOnlySync) {
-			std::string json;
-			if (g_DownloadManager.ReadFileFromCache(g_Config.sAdhocServerListUrl, &json)) {
-				if (ParseServerListEntriesJSON(std::string_view(json.data(), json.size()))) {
-					MarkServerListLoaded();
-					return;
-				}
-			}
-			INFO_LOG(Log::sceNet, "Failed to load cached adhoc server list %s from cache, falling back.", g_Config.sAdhocServerListUrl.c_str());
 			LoadFallbackServerList();
 			return;
 		}
 
 		// Download the list.
-		auto dl = g_DownloadManager.StartDownload(g_Config.sAdhocServerListUrl, Path(), http::RequestFlags::Cached24H, nullptr, "adhoc-servers", [url = g_Config.sAdhocServerListUrl](http::Request &request) {
+		auto dl = g_DownloadManager.StartDownload(g_Config.sAdhocServerListUrl, Path(), http::RequestFlags::Default, nullptr, "adhoc-servers", [url = g_Config.sAdhocServerListUrl](http::Request &request) {
 			if (request.Failed()) {
 				ERROR_LOG(Log::sceNet, "Failed to download adhoc server list from %s, falling back.", url.c_str());
 				LoadFallbackServerList();
@@ -286,17 +278,6 @@ std::vector<AdhocServerListEntry> AdhocGetServerList(AdhocLoadListMode loadMode)
 
 	const AdhocServerList *list = CurrentServerList();
 	return list ? *list : AdhocServerList();
-}
-
-bool AdhocGetServerByHost(std::string_view host, AdhocServerListEntry *dest) {
-	std::vector<AdhocServerListEntry> entries = AdhocGetServerList(AdhocLoadListMode::CacheOnlySync);
-	for (auto &entry : entries) {
-		if (equals(host, entry.host)) {
-			*dest = entry;
-			return true;
-		}
-	}
-	return false;
 }
 
 static AdhocDataMode AdhocGetServerDataMode(std::string_view server) {
@@ -493,7 +474,7 @@ static void __GameModeNotify(u64 userdata, int cyclesLate) {
 						if (peer != NULL)
 							truncate_cpy(name, sizeof(name), (const char*)peer->nickname.data);
 						WARN_LOG(Log::sceNet, "GameMode: Unknown Source Port from [%s][%s:%u -> %u] (Result=%i, Size=%i)", name, mac2str(&sendermac).c_str(), senderport, ADHOC_GAMEMODE_PORT, ret, bufsz);
-						g_OSD.Show(OSDType::MESSAGE_WARNING, std::string(n->T("GM: Data from Unknown Port")) + std::string(" [") + std::string(name) + std::string("]:") + std::to_string(senderport) + std::string(" -> ") + std::to_string(ADHOC_GAMEMODE_PORT) + std::string(" (") + std::to_string(portOffset) + std::string(")"), 0.0f, "unknownport");
+						OSDMessage(OSDType::MESSAGE_WARNING, std::string(n->T("GM: Data from Unknown Port")) + std::string(" [") + std::string(name) + std::string("]:") + std::to_string(senderport) + std::string(" -> ") + std::to_string(ADHOC_GAMEMODE_PORT) + std::string(" (") + std::to_string(portOffset) + std::string(")"));
 					}
 					// Keeping track of the source port for further communication, in case it was re-mapped by router or ISP for some reason.
 					gameModePeerPorts[sendermac] = senderport;
@@ -794,13 +775,13 @@ static void handle_relay_connect_failure() {
 	auto n = GetI18NCategory(I18NCat::NETWORKING);
 	if (!trackingRelayFailure) {
 		trackingRelayFailure = true;
-		relayLastFailure = std::chrono::steady_clock::now();
+		relayLastFailure = HOST_CLOCK_SECONDS();
 	}
-	int been_failing_since_sec = (std::chrono::steady_clock::now() - relayLastFailure) / std::chrono::seconds(1);
+	const int been_failing_since_sec = (int)(HOST_CLOCK_SECONDS() - relayLastFailure);
 	if (been_failing_since_sec < RELAY_FAILURE_DISABLE_THRESHOLD_SEC) {
-		g_OSD.Show(OSDType::MESSAGE_ERROR, n->T("Failed connecting to relay server"), 4.0f, "relay_status");
+		OSDMessage(OSDType::MESSAGE_ERROR, n->T("Failed connecting to relay server"));
 	} else {
-		g_OSD.Show(OSDType::MESSAGE_ERROR, ApplySafeSubstitutions(n->T("Failed connecting to relay server for %1 seconds, relay disabled"), RELAY_FAILURE_DISABLE_THRESHOLD_SEC), 10.0f, "relay_status");
+		OSDMessage(OSDType::MESSAGE_ERROR, ApplySafeSubstitutions(n->T("Failed connecting to relay server for %1 seconds, relay disabled"), RELAY_FAILURE_DISABLE_THRESHOLD_SEC));
 		relayDisabled = true;
 	}
 }
@@ -808,10 +789,10 @@ static void handle_relay_connect_failure() {
 static void handle_relay_connect_success() {
 	auto n = GetI18NCategory(I18NCat::NETWORKING);
 	if (trackingRelayFailure) {
-		g_OSD.Show(OSDType::MESSAGE_SUCCESS, n->T("Connection to relay has recovered"), 2.0f, "relay_status");
+		OSDMessage(OSDType::MESSAGE_SUCCESS, n->T("Connection to relay has recovered"));
 	}
 	if (relayFirstConnect) {
-		g_OSD.Show(OSDType::MESSAGE_SUCCESS, n->T("Connected to relay"), 2.0f, "relay_status");
+		OSDMessage(OSDType::MESSAGE_SUCCESS, n->T("Connected to relay"));
 		relayFirstConnect = false;
 	}
 	trackingRelayFailure = false;
@@ -2133,7 +2114,7 @@ u32 sceNetAdhocInit() {
 		auto n = GetI18NCategory(I18NCat::NETWORKING);
 		if (g_Config.bEnableWlan) {
 			std::string_view modeStr = adhocOverLink ? std::string_view("link") : serverHasRelay ? n->T("Relay server mode") : n->T("P2P mode");
-			g_OSD.Show(OSDType::MESSAGE_INFO, ApplySafeSubstitutions("%1: %2", n->T("Ad Hoc multiplayer"), modeStr), 0.0f, "adhoc started");
+			OSDMessage(OSDType::MESSAGE_INFO, ApplySafeSubstitutions("%1: %2", n->T("Ad Hoc multiplayer"), modeStr));
 		}
 
 		// Return Success
@@ -2409,7 +2390,7 @@ int sceNetAdhocPdpCreate(const char *mac, int port, int bufferSize, u32 flag) {
 					if (iResult == SOCKET_ERROR) {
 						ERROR_LOG(Log::sceNet, "Socket error (%i) when binding port %u", socket_errno, ntohs(addr.sin_port));
 						auto n = GetI18NCategory(I18NCat::NETWORKING);
-						g_OSD.Show(OSDType::MESSAGE_ERROR, std::string(n->T("Failed to Bind Port")) + " " + std::to_string(port + portOffset) + "\n" + std::string(n->T("Please change your Port Offset")), 0.0f, "portbindfail");
+						OSDMessage(OSDType::MESSAGE_ERROR, std::string(n->T("Failed to Bind Port")) + " " + std::to_string(port + portOffset) + "\n" + std::string(n->T("Please change your Port Offset")));
 
 						return hleLogDebug(Log::sceNet, SCE_NET_ADHOC_ERROR_PORT_NOT_AVAIL, "port not available");
 					}
@@ -3801,7 +3782,7 @@ int sceNetAdhocctlGetPeerInfo(const char *mac, int size, u32 peerInfoAddr) {
 				buf->mac_addr = *maddr;
 				buf->flags = 0x0400; //peer->ip_addr;
 				buf->padding = 0;
-				buf->last_recv = peer->last_recv; //CoreTiming::GetGlobalTimeUsScaled(); //time_now_d()*1000000.0; //(uint64_t)time(NULL); //This timestamp is important issue on Dissidia 012
+				buf->last_recv = peer->last_recv; //This timestamp is important issue on Dissidia 012
 
 				// Success
 				retval = 0;
@@ -4662,8 +4643,7 @@ static int sceNetAdhocPtpOpen(const char *srcmac, int sport, const char *dstmac,
 					else {
 						ERROR_LOG(Log::sceNet, "Socket error (%i) when binding port %u", socket_errno, ntohs(addr.sin_port));
 						auto n = GetI18NCategory(I18NCat::NETWORKING);
-						g_OSD.Show(OSDType::MESSAGE_ERROR,
-							std::string(n->T("Failed to Bind Port")) + " " + std::to_string(sport + portOffset) + "\n" + std::string(n->T("Please change your Port Offset")), 0.0f, "portbindfail");
+						OSDMessage(OSDType::MESSAGE_ERROR, std::string(n->T("Failed to Bind Port")) + " " + std::to_string(sport + portOffset) + "\n" + std::string(n->T("Please change your Port Offset")));
 					}
 
 					// Close Socket
@@ -5335,7 +5315,7 @@ static int sceNetAdhocPtpListen(const char *srcmac, int sport, int bufsize, int 
 					}
 					else {
 						auto n = GetI18NCategory(I18NCat::NETWORKING);
-						g_OSD.Show(OSDType::MESSAGE_ERROR, std::string(n->T("Failed to Bind Port")) + " " + std::to_string(sport + portOffset) + "\n" + std::string(n->T("Please change your Port Offset")), 0.0f, "portbindfail");
+						OSDMessage(OSDType::MESSAGE_ERROR, std::string(n->T("Failed to Bind Port")) + " " + std::to_string(sport + portOffset) + "\n" + std::string(n->T("Please change your Port Offset")));
 					}
 
 					if (iResult == SOCKET_ERROR) {

@@ -189,7 +189,6 @@ public:
 		vkstage_ = StageToVulkan(stage);
 	}
 	bool Compile(VulkanContext *vulkan, const uint8_t *data, size_t size);
-	const std::string &GetSource() const { return source_; }
 	~VKShaderModule() {
 		if (module_) {
 			VkShaderModule shaderModule = module_->BlockUntilReady();
@@ -562,10 +561,6 @@ public:
 		renderManager_.SetInvalidationCallback(callback);
 	}
 
-	std::string GetGpuProfileString() const override {
-		return renderManager_.GetGpuProfileString();
-	}
-
 private:
 	VulkanTexture *GetNullTexture();
 	VulkanContext *vulkan_ = nullptr;
@@ -933,7 +928,7 @@ static DataFormat DataFormatFromVulkanDepth(VkFormat fmt) {
 }
 
 VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
-	: vulkan_(vulkan), renderManager_(vulkan, useRenderThread, frameTimeHistory_) {
+	: vulkan_(vulkan), renderManager_(vulkan, useRenderThread) {
 	shaderLanguageDesc_.Init(GLSL_VULKAN);
 
 	// Make sure that the surface has been initialized. Doesn't apply when a pluggable presentation
@@ -1164,7 +1159,7 @@ VKContext::~VKContext() {
 }
 
 void VKContext::BeginFrame(DebugFlags debugFlags) {
-	renderManager_.BeginFrame(debugFlags & DebugFlags::PROFILE_TIMESTAMPS);
+	renderManager_.BeginFrame();
 	push_->BeginFrame();
 }
 

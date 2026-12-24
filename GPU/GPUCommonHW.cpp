@@ -1,4 +1,3 @@
-#include "Common/Profiler/Profiler.h"
 
 #include "Common/GPU/thin3d.h"
 #include "Common/Serialize/Serializer.h"
@@ -815,8 +814,6 @@ void GPUCommonHW::ExecuteOp(u32 op, u32 diff) {
 }
 
 void GPUCommonHW::FastRunLoop(DisplayList &list) {
-	PROFILE_THIS_SCOPE("gpuloop");
-
 	if (!Memory::IsValidAddress(list.pc)) {
 		// We're having some serious problems here, just bail and try to limp along and not crash the app.
 		downcount = 0;
@@ -875,8 +872,6 @@ void GPUCommonHW::Execute_VertexTypeSkinning(u32 op, u32 diff) {
 void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	// This drives all drawing. All other state we just buffer up, then we apply it only
 	// when it's time to draw. As most PSP games set state redundantly ALL THE TIME, this is a huge optimization.
-
-	PROFILE_THIS_SCOPE("execprim");
 
 	FlushImm();
 	UpdateMatrixProducts();
@@ -1421,8 +1416,6 @@ void GPUCommonHW::Execute_BlockTransferStart(u32 op, u32 diff) {
 	drawEngineCommon_->FlushQueuedDepth();
 	Flush();
 
-	PROFILE_THIS_SCOPE("block");  // don't include the flush in the profile, would be misleading.
-
 	gstate_c.framebufFormat = gstate.FrameBufFormat();
 
 	// and take appropriate action. This is a block transfer between RAM and VRAM, or vice versa.
@@ -1746,81 +1739,3 @@ int GPUCommonHW::ListSync(int listid, int mode) {
 	return GPUCommon::ListSync(listid, mode);
 }
 
-void GPUCommonHW::FormatGPUStatsCommon(StringWriter &w) {
-	float vertexAverageCycles = gpuStats.perFrame.numVertsSubmitted > 0 ? (float)gpuStats.perFrame.vertexGPUCycles / (float)gpuStats.perFrame.numVertsSubmitted : 0.0f;
-	w.F("DL processing time: %0.2f ms\n", gpuStats.perFrame.msProcessingDisplayLists * 1000.0f);
-	w.F("%d enqueue, %d updstall, %d drawsync, %d listsync, %d geint (td: %d)\n",
-		gpuStats.perFrame.numEnqueue,
-		gpuStats.perFrame.numUpdateStall,
-		gpuStats.perFrame.numDrawSyncs,
-		gpuStats.perFrame.numListSyncs,
-		gpuStats.perFrame.numGEInterrupts,
-		gstate_c.textureSyncTimeDomain);
-	w.F("Draw: %d (%d dec, %d culled), flushes %d, clears %d, bbox jumps %d\n"
-		"%d soft. Vertices: %d dec: %d drawn: %d clipped tris: %d\n"
-		"GPU cycles: %d (%0.1f per vertex)\n",
-		gpuStats.perFrame.numDrawCalls,
-		gpuStats.perFrame.numVertexDecodes,
-		gpuStats.perFrame.numCulledDraws,
-		gpuStats.perFrame.numFlushes,
-		gpuStats.perFrame.numClears,
-		gpuStats.perFrame.numBBOXJumps,
-		gpuStats.perFrame.numSoftTransformedDraws,
-		gpuStats.perFrame.numVertsSubmitted,
-		gpuStats.perFrame.numVertsDecoded,
-		gpuStats.perFrame.numVertsDrawn,
-		gpuStats.perFrame.numSoftClippedTriangles,
-		gpuStats.perFrame.vertexGPUCycles + gpuStats.perFrame.otherGPUCycles,
-		vertexAverageCycles);
-	w.F("FBOs active: %d (evaluations: %d, created %d)\n"
-		"Text: %d (s: %d), dec: %d, invalidated: %d, changed %d, hashed: %d kB, clut %d\n"
-		"readbacks %d (%d non-block), upload %d (cached %d), depal %d, video %d\n"
-		"block transfers: %d\n"
-		"Cpy: depth %d, color %d, reint %d, blend %d, self %d\n",
-		(int)framebufferManager_->NumVFBs(),
-		gpuStats.perFrame.numFramebufferEvaluations,
-		gpuStats.perFrame.numFBOsCreated,
-		(int)textureCache_->NumLoadedTextures(),
-		(int)textureCache_->NumSecondaryTextures(),
-		gpuStats.perFrame.numTexturesDecoded,
-		gpuStats.perFrame.numTextureInvalidations,
-		gpuStats.perFrame.numTexturesChanged,
-		gpuStats.perFrame.numTextureDataBytesHashed / 1024,
-		gpuStats.perFrame.numClutTextures,
-		gpuStats.perFrame.numBlockingReadbacks,
-		gpuStats.perFrame.numReadbacks,
-		gpuStats.perFrame.numUploads,
-		gpuStats.perFrame.numCachedUploads,
-		gpuStats.perFrame.numDepal,
-		gpuStats.perFrame.numVideoTextures,
-		gpuStats.perFrame.numBlockTransfers,
-		gpuStats.perFrame.numDepthCopies,
-		gpuStats.perFrame.numColorCopies,
-		gpuStats.perFrame.numReinterpretCopies,
-		gpuStats.perFrame.numCopiesForShaderBlend,
-		gpuStats.perFrame.numCopiesForSelfTex);
-
-	if (gpuStats.perFrame.numReplacerTrackedTex) {
-		w.F("replacer: tracks %d references, %d unique textures\n",
-			gpuStats.perFrame.numReplacerTrackedTex,
-			gpuStats.perFrame.numCachedReplacedTextures);
-	}
-
-	if (PSP_CoreParameter().compat.flags().SoftwareRasterDepth) {
-		w.F("Z-rast: %0.2f+%0.2f+%0.2f (total %0.2f/%0.2f) ms\n"
-			"Z-rast: %d prim, %d nopix, %d small, %d earlysize, %d zcull, %d box\n%s",
-			gpuStats.perFrame.msPrepareDepth * 1000.0,
-			gpuStats.perFrame.msCullDepth * 1000.0,
-			gpuStats.perFrame.msRasterizeDepth * 1000.0,
-			(gpuStats.perFrame.msPrepareDepth + gpuStats.perFrame.msCullDepth + gpuStats.perFrame.msRasterizeDepth) * 1000.0,
-			gpuStats.perFrame.msRasterTimeAvailable * 1000.0,
-			gpuStats.perFrame.numDepthRasterPrims,
-			gpuStats.perFrame.numDepthRasterNoPixels,
-			gpuStats.perFrame.numDepthRasterTooSmall,
-			gpuStats.perFrame.numDepthRasterEarlySize,
-			gpuStats.perFrame.numDepthRasterZCulled,
-			gpuStats.perFrame.numDepthEarlyBoxCulled,
-			debugRecording_ ? "(debug-recording)" : ""
-		);
-	}
-}

@@ -69,12 +69,8 @@ struct JsonGet {
 		const JsonNode *node = get(child_name, JSON_OBJECT);
 		return node ? JsonGet(node->value) : JsonGet(JSON_NULL);
 	}
-	const char *getStringOrNull(const char *child_name) const;
 	const char *getStringOr(const char *child_name, const char *default_value) const;
-	bool getString(const char *child_name, std::string *output) const;
 	bool getStringVector(std::vector<std::string> *vec) const;
-	double getFloat(const char *child_name) const;
-	double getFloat(const char *child_name, double default_value) const;
 	int getInt(const char *child_name) const;
 	int getInt(const char *child_name, int default_value) const;
 	bool getBool(const char *child_name) const;
@@ -110,9 +106,6 @@ public:
 	bool ok() const { return ok_; }
 
 	JsonGet root() { return root_.getTag() == JSON_OBJECT ? JsonGet(root_) : JsonGet(JSON_NULL); }
-	const JsonValue rootArray() const { return root_.getTag() == JSON_ARRAY ? root_ : JSON_NULL; }
-
-	const JsonValue rootValue() const { return root_; }
 
 private:
 	bool parse();

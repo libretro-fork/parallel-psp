@@ -31,8 +31,6 @@ public:
 	// TODO: Try to expose this less.
 	uintptr_t sock() const { return sock_; }
 
-	std::string GetLocalIpAsString() const;
-
 protected:
 	// Store the remote host here, so we can send it along through HTTP/1.1 requests.
 	// TODO: Move to http::client?
@@ -130,23 +128,5 @@ private:
 	bool failed_ = false;
 	net::ResolveFunc customResolve_;
 };
-
-// Fake request for cache hits.
-// The download manager uses this when caching was requested, and a new-enough file was present in the cache directory.
-// This is simply a finished request, that can still be queried like a normal one so users don't know it came from the cache.
-class CachedRequest : public Request {
-public:
-	CachedRequest(RequestMethod method, std::string_view url, std::string_view name, RequestFlags flags, std::string_view responseData)
-		: Request(method, url, name, Path(), flags)
-	{
-		buffer_.Append(responseData);
-	}
-	void Start() override {}
-	void Join() override {}
-	bool Done() override { return true; }
-	bool Failed() const override { return false; }
-};
-
-std::string RemoveHttpsIfNeeded(std::string_view url);
 
 }  // namespace http

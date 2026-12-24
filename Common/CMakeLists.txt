@@ -54,21 +54,17 @@ add_library(Common STATIC
 	Serialize/SerializeList.h
 	Serialize/SerializeMap.h
 	Serialize/SerializeSet.h
-	Data/Collections/ConstMap.h
 	Data/Collections/FixedSizeQueue.h
 	Data/Collections/Hashmaps.h
 	Data/Collections/TinySet.h
 	Data/Collections/FastVec.h
 	Data/Collections/CharQueue.h
-	Data/Collections/CyclicBuffer.h
 	Data/Color/RGBAUtil.cpp
 	Data/Color/RGBAUtil.h
 	Data/Convert/ColorConv.cpp
 	Data/Convert/ColorConv.h
 	Data/Convert/SmallDataConvert.cpp
 	Data/Convert/SmallDataConvert.h
-	Data/Encoding/Base64.cpp
-	Data/Encoding/Base64.h
 	Data/Encoding/Compression.cpp
 	Data/Encoding/Compression.h
 	Data/Encoding/Shiftjis.h
@@ -81,8 +77,6 @@ add_library(Common STATIC
 	Data/Format/IniFile.h
 	Data/Format/JSONReader.h
 	Data/Format/JSONReader.cpp
-	Data/Format/JSONWriter.h
-	Data/Format/JSONWriter.cpp
 	Data/Format/DDSLoad.cpp
 	Data/Format/DDSLoad.h
 	Data/Format/JPEG.c
@@ -91,8 +85,6 @@ add_library(Common STATIC
 	Data/Format/PNGLoad.h
 	Data/Format/ZIMLoad.cpp
 	Data/Format/ZIMLoad.h
-	Data/Hash/Hash.cpp
-	Data/Hash/Hash.h
 	Data/Text/Demangle.cpp
 	Data/Text/Demangle.h
 	Data/Text/I18n.cpp
@@ -143,8 +135,6 @@ add_library(Common STATIC
 	GPU/OpenGL/GLCommon.h
 	GPU/OpenGL/GLDebugLog.cpp
 	GPU/OpenGL/GLDebugLog.h
-	GPU/OpenGL/GLSLProgram.cpp
-	GPU/OpenGL/GLSLProgram.h
 	GPU/OpenGL/gl3stub.c
 	GPU/OpenGL/gl3stub.h
 	GPU/OpenGL/GLExtra.c
@@ -160,12 +150,8 @@ add_library(Common STATIC
 	GPU/OpenGL/GLRenderManager.h
 	GPU/OpenGL/GLQueueRunner.cpp
 	GPU/OpenGL/GLQueueRunner.h
-	GPU/OpenGL/GLProfiler.cpp
-	GPU/OpenGL/GLProfiler.h
 	GPU/OpenGL/DataFormatGL.cpp
 	GPU/OpenGL/DataFormatGL.h
-	GPU/OpenGL/OpenGLGraphicsContext.cpp
-	GPU/OpenGL/OpenGLGraphicsContext.h
 	GPU/Vulkan/VulkanBarrier.cpp
 	GPU/Vulkan/VulkanBarrier.h
 	GPU/Vulkan/VulkanDebug.cpp
@@ -197,15 +183,9 @@ add_library(Common STATIC
 	GPU/Vulkan/VulkanFrameData.h
 	GPU/Vulkan/VulkanPresentation.h
 	GPU/Vulkan/VulkanGraphicsContext.cpp
-	Input/GestureDetector.cpp
-	Input/GestureDetector.h
 	Input/KeyCodes.h
-	Input/InputState.cpp
-	Input/InputState.h
 	Math/SIMDHeaders.h
 	Math/SIMDHeaders.h
-	Math/curves.cpp
-	Math/curves.h
 	Math/expression_parser.cpp
 	Math/expression_parser.h
 	Math/lin/matrix4x4.cpp
@@ -214,12 +194,8 @@ add_library(Common STATIC
 	Math/lin/vec3.h
 	Math/math_util.cpp
 	Math/math_util.h
-	Math/Statistics.h
-	Math/Statistics.cpp
 	Net/HTTPClient.cpp
 	Net/HTTPClient.h
-	Net/HTTPHeaders.cpp
-	Net/HTTPHeaders.h
 	Net/HTTPRequest.cpp
 	Net/HTTPRequest.h
 	Net/Cancel.cpp
@@ -228,13 +204,9 @@ add_library(Common STATIC
 	Net/NetBuffer.h
 	Net/Resolve.cpp
 	Net/Resolve.h
-	Net/Sinks.cpp
-	Net/Sinks.h
 	Net/SocketCompat.h
 	Net/URL.cpp
 	Net/URL.h
-	Profiler/Profiler.cpp
-	Profiler/Profiler.h
 	Render/TextureAtlas.cpp
 	Render/TextureAtlas.h
 	System/Display.cpp
@@ -266,11 +238,11 @@ add_library(Common STATIC
 	Common.h
 	CommonFuncs.h
 	CommonTypes.h
-	DbgNew.h
 	FakeEmitter.h
 	FakeCPUDetect.cpp
 	ExceptionHandlerSetup.cpp
 	ExceptionHandlerSetup.h
+	HostClock.h
 	Log.h
 	Log.cpp
 	Log/LogManager.cpp
@@ -292,8 +264,6 @@ add_library(Common STATIC
 	StringUtils.h
 	SysError.h
 	SysError.cpp
-	TimeUtil.cpp
-	TimeUtil.h
 	${CommonNonLibretro}
 )
 

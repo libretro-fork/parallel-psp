@@ -43,9 +43,6 @@ public:
 	int Find(std::string_view name, bool nocase = true) const;
 	// The member decoded straight into dst, which has room for Size(index) bytes.
 	bool ExtractInto(int index, uint8_t *dst, size_t dstSize) const;
-	// The member decoded a piece at a time, each piece handed to sink as it comes out
-	// (sink returns false to stop), for members too big to hold. The CRC is checked.
-	bool ExtractTo(int index, const std::function<bool(const uint8_t *, size_t)> &sink) const;
 
 private:
 	void Open(uint64_t size);
@@ -100,5 +97,3 @@ private:
 	Path zipPath_;
 };
 
-// When you just want a single file from a ZIP, and don't care about accurate error reporting, use this.
-bool ReadSingleFileFromZip(Path zipFile, const char *path, std::string *data);

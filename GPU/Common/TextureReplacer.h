@@ -46,7 +46,6 @@ struct SavedTextureCacheData {
 	int levelW[8]{};
 	int levelH[8]{};
 	bool levelSaved[8]{};
-	double lastTimeSaved = 0.0;
 };
 
 namespace std {
@@ -103,9 +102,11 @@ public:
 	// If the replacer knows about this one already, texture will be passed in, otherwise nullptr.
 	void NotifyTextureDecoded(ReplacedTexture *texture, const ReplacedTextureDecodeInfo &replacedInfo, const void *data, int pitch, int level, int origW, int origH, int scaledW, int scaledH);
 
+	// Ages are counted in frames of the texture cache.
+	void NewFrame() { frame_++; }
+	uint32_t Frame() const { return frame_; }
 	void Decimate(ReplacerDecimateMode mode);
 
-	static bool GenerateIni(const std::string &gameID, Path &generatedFilename);
 	static bool IniExists(const std::string &gameID);
 
 	int GetNumTrackedTextures() const { return (int)cache_.size(); }
@@ -137,6 +138,7 @@ protected:
 	float reduceHashGlobalValue = 0.5f; // Global value for textures dump pngs of all sizes, 0.5 by default but can be set in textures.ini
 
 	double lastTextureCacheSizeGB_ = 0.0;
+	uint32_t frame_ = 0;
 	std::string gameID_;
 	Path basePath_;
 	Path newTextureDir_;

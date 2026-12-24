@@ -131,8 +131,6 @@ enum WaitType : int {
 	NUM_WAITTYPES
 };
 
-const char *WaitTypeToString(WaitType type);
-
 // Suspend wait and timeout while a thread enters a callback.
 typedef void (* WaitBeginCallbackFunc)(SceUID threadID, SceUID prevCallbackId);
 // Resume wait and timeout as a thread exits a callback.
@@ -259,7 +257,6 @@ enum ThreadStatus : u32 {
 
 	THREADSTATUS_WAITSUSPEND = THREADSTATUS_WAIT | THREADSTATUS_SUSPEND
 };
-const char *ThreadStatusToString(ThreadStatus status);
 
 class PSPThread : public KernelObject {
 public:
@@ -346,8 +343,6 @@ void __KernelThreadingDoState(PointerWrap &p);
 void __KernelThreadingDoStateLate(PointerWrap &p);
 void __KernelThreadingShutdown();
 
-std::string __KernelThreadingSummary();
-
 KernelObject *__KernelThreadObject();
 KernelObject *__KernelCallbackObject();
 
@@ -358,7 +353,6 @@ bool KernelChangeThreadPriority(SceUID threadID, int priority);
 // the caller, not of the syscall - hleIsKernelMode() only says the entry point itself is a
 // kernel-only export, which is a different question.
 bool __KernelCurThreadIsKernelMode();
-u32 __KernelGetCurThreadStack();
 u32 __KernelGetCurThreadStackStart();
 const char *__KernelGetThreadName(SceUID threadID);
 bool KernelIsThreadDormant(SceUID threadID);
@@ -383,7 +377,6 @@ inline u32 __KernelResumeThreadFromWait(SceUID threadID, s64 retval)
 u32 __KernelGetWaitValue(SceUID threadID, u32 &error);
 u32 __KernelGetWaitTimeoutPtr(SceUID threadID, u32 &error);
 SceUID __KernelGetWaitID(SceUID threadID, WaitType type, u32 &error);
-SceUID __KernelGetCurrentCallbackID(SceUID threadID, u32 &error);
 void __KernelWaitCurThread(WaitType type, SceUID waitId, u32 waitValue, u32 timeoutPtr, bool processCallbacks, const char *reason);
 // See the definition for how hardware times waits out.
 bool __KernelWaitTimesOutAtOnce(u32 timeoutPtr, int basePercent = 85, int stepPercent = 35);
@@ -430,10 +423,6 @@ void sceKernelCheckCallback();
 int sceKernelReferCallbackStatus(SceUID cbId, u32 statusAddr);
 
 class PSPAction;
-
-// Not an official Callback object, just calls a mips function on the current thread.
-// Takes ownership of afterAction.
-void __KernelDirectMipsCall(u32 entryPoint, PSPAction *afterAction, u32 args[], int numargs, bool reschedAfter);
 
 void __KernelReturnFromMipsCall();  // Called as HLE function
 bool __KernelInCallback();
@@ -522,20 +511,11 @@ struct DebugThreadInfo
 };
 
 std::vector<DebugThreadInfo> GetThreadsInfo();
-DebugInterface *KernelDebugThread(SceUID threadID);
 void __KernelChangeThreadState(SceUID threadId, ThreadStatus newStatus);
 
 int LoadExecForUser_362A956B();
 int sceKernelRegisterExitCallback(SceUID cbId);
 
-// Dispatch the exit callback registered via sceKernelRegisterExitCallback on its registering thread,
-// so the game has a chance to clean up before we shut down. Returns false if no callback can be
-// dispatched (none registered, the thread is gone, etc.) - in that case, the host should proceed
-// to power down immediately.
-bool __KernelInvokeRegisteredExitCallback();
-// True while a previously-invoked exit callback hasn't yet returned. The host should keep running
-// emulation while this is true, and only tear down after it goes false (or after a timeout).
-bool __KernelIsExitCallbackPending();
 
 KernelObject *__KernelThreadEventHandlerObject();
 SceUID sceKernelRegisterThreadEventHandler(const char *name, SceUID threadID, u32 mask, u32 handlerPtr, u32 commonArg);

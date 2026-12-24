@@ -278,8 +278,6 @@ enum GECommand : uint8_t {
 	GE_CMD_NOP_FF = 0xFF,
 };
 
-const char *GeCmdToString(GECommand cmd);
-
 enum GEVertexType : uint32_t {
 	GE_VTYPE_TRANSFORM = (0<<23),
 	GE_VTYPE_THROUGH   = (1<<23),
@@ -438,14 +436,10 @@ enum GEPaletteFormat : uint8_t {
 	GE_CMODE_32BIT_ABGR8888,
 };
 
-const char *GEPaletteFormatToString(GEPaletteFormat pfmt);
 const char *GeTextureFormatToString(GETextureFormat tfmt);
 const char *GeTextureFormatToString(GETextureFormat tfmt, GEPaletteFormat pfmt);
 
 const char *GeBufferFormatToString(GEBufferFormat fmt);
-inline bool IsGeBufferFormat16BitColor(GEBufferFormat fmt) {
-	return (int)fmt < 3;
-}
 
 inline bool IsClutFormat(GETextureFormat tfmt) {
 	return tfmt == GE_TFMT_CLUT4 || tfmt == GE_TFMT_CLUT8 || tfmt == GE_TFMT_CLUT16 || tfmt == GE_TFMT_CLUT32;
@@ -458,9 +452,6 @@ inline bool IsTextureFormatBufferCompatible(GETextureFormat tfmt) {
 }
 inline bool IsBufferFormat16Bit(GEBufferFormat bfmt) {
 	return (int)bfmt < 3;
-}
-inline bool IsTextureFormat16Bit(GETextureFormat tfmt) {
-	return (int)tfmt < 3;
 }
 
 inline int BufferFormatBytesPerPixel(GEBufferFormat format) {

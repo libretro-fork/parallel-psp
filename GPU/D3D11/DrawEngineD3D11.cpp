@@ -18,7 +18,6 @@
 #include <wrl/client.h>
 
 #include "Common/Log.h"
-#include "Common/Profiler/Profiler.h"
 
 #include "Core/Config.h"
 
@@ -399,7 +398,6 @@ void DrawEngineD3D11::Flush() {
 			DepthRasterSubmitRaw(prim, dec_, dec_->VertexType(), vertexCount);
 		}
 	} else {
-		PROFILE_THIS_SCOPE("soft");
 		DecodeVerts(dec_, decoded_);
 		int vertexCount = DecodeInds();
 

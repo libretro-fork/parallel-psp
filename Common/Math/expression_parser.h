@@ -25,4 +25,3 @@ public:
 bool initPostfixExpression(const char* infix, IExpressionFunctions* funcs, PostfixExpression& dest);
 bool parsePostfixExpression(PostfixExpression& exp, IExpressionFunctions* funcs, uint32_t& dest);
 bool parseExpression(const char* exp, IExpressionFunctions* funcs, uint32_t& dest);
-const char* getExpressionError();

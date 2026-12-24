@@ -25,40 +25,6 @@ using namespace Gen;
 
 // Shared code between Win64 and Unix64
 
-// Sets up a __cdecl function.
-void XEmitter::ABI_EmitPrologue(int maxCallParams)
-{
-#if PPSSPP_ARCH(X86)
-	// Don't really need to do anything
-#elif PPSSPP_ARCH(AMD64)
-#if _WIN32
-	int stacksize = ((maxCallParams + 1) & ~1) * 8 + 8;
-	// Set up a stack frame so that we can call functions
-	// TODO: use maxCallParams
-    SUB(64, R(RSP), Imm8(stacksize));
-#endif
-#else
-#error Arch not supported
-#endif
-}
-
-void XEmitter::ABI_EmitEpilogue(int maxCallParams)
-{
-#if PPSSPP_ARCH(X86)
-	RET();
-#elif PPSSPP_ARCH(AMD64)
-#ifdef _WIN32
-	int stacksize = ((maxCallParams+1)&~1)*8 + 8;
-	ADD(64, R(RSP), Imm8(stacksize));
-#endif
-	RET();
-#else
-#error Arch not supported
-
-
-#endif
-}
-
 #if PPSSPP_ARCH(X86) // All32
 
 // Shared code between Win32 and Unix32

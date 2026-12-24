@@ -238,10 +238,6 @@ void QueueBuf::flush() {
 	end = 0;
 }
 
-int QueueBuf::getRemainingSize() const {
-	return capacity - getAvailableSize();
-}
-
 int QueueBuf::getStartPos() const {
 	return end >= available ? end - available : capacity - available + end;
 }
@@ -357,41 +353,10 @@ int Microphone::getReadMicDataLength() {
 	return ::readMicDataLength;
 }
 
-int Microphone::addAudioData(u8 *buf, int size) {
-	if (!audioBuf)
-		return 0;
-	audioBuf->push(buf, size);
-
-	int addSize = std::min(audioBuf->getAvailableSize(), numNeedSamples() * 2 - getReadMicDataLength());
-	if (Memory::IsValidRange(curTargetAddr + readMicDataLength, addSize)) {
-		getAudioData(Memory::GetPointerWriteUnchecked(curTargetAddr + readMicDataLength), addSize);
-		NotifyMemInfo(MemBlockFlags::WRITE, curTargetAddr + readMicDataLength, addSize, "MicAddAudioData");
-	}
-	readMicDataLength += addSize;
-
-	return size;
-}
-
 int Microphone::getAudioData(u8 *buf, int size) {
 	if(audioBuf)
 		return audioBuf->pop(buf, size);
 	return 0;
-}
-
-void Microphone::flushAudioData() {
-	audioBuf->flush();
-}
-
-std::vector<std::string> Microphone::getDeviceList() {
-	return std::vector<std::string>();
-}
-
-void Microphone::onMicDeviceChange() {
-	if (Microphone::isMicStarted()) {
-		Microphone::stopMic();
-		// Just use the last param.
-		Microphone::startMic(nullptr);
-	}
 }
 
 u32 __MicInput(u32 maxSamples, u32 sampleRate, u32 bufAddr, MICTYPE type, bool block) {

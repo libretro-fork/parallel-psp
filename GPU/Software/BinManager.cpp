@@ -18,12 +18,10 @@
 #include <retro_atomic.h>
 
 #include "Common/BitSet.h"
-#include "Common/Profiler/Profiler.h"
 #include "Common/Thread/ParallelLoop.h"
 #include "Common/Thread/ParkingLot.h"
 #include "Common/Thread/ThreadManager.h"
 #include "Common/Data/Text/StringWriter.h"
-#include "Common/TimeUtil.h"
 #include "Core/System.h"
 #include "GPU/Common/TextureDecoder.h"
 #include "GPU/Software/BinManager.h"
@@ -227,7 +225,6 @@ void BinManager::PushState() {
 }
 
 void BinManager::UpdateState() {
-	PROFILE_THIS_SCOPE("bin_state");
 	auto jitGen = JitGeneration;
 	// A JIT clear frees the code the current state's function pointers point into.
 	if (jitGen_ != jitGen()) {
@@ -240,7 +237,6 @@ void BinManager::UpdateState() {
 
 	if (lastFlipstats_ != gpuStats.totals.numFlips) {
 		lastFlipstats_ = gpuStats.totals.numFlips;
-		ResetStats();
 	}
 
 	const auto &state = State();
@@ -480,7 +476,6 @@ inline void BinDirtyRange::Expand(uint32_t newBase, uint32_t bpp, uint32_t strid
 }
 
 void BinManager::UpdateClut(const void *src) {
-	PROFILE_THIS_SCOPE("bin_clut");
 	if (cluts_.Full())
 		Flush("cluts");
 	BinClut &clut = cluts_.PeekPush();
@@ -591,8 +586,6 @@ void BinManager::AddPoint(const VertexData &v0) {
 }
 
 void BinManager::Drain() {
-	PROFILE_THIS_SCOPE("bin_drain");
-
 	// Also when switching to one thread: what's left goes to the tiles, which hold the earlier items.
 	if (maxTasks_ > 1 || retro_atomic_load_relaxed_int(&activeCount_) != 0) {
 		DistributeItems();
@@ -608,7 +601,6 @@ void BinManager::Drain() {
 	OptimizePendingStates(pendingStateIndex_, stateIndex_);
 	pendingStateIndex_ = stateIndex_;
 
-	PROFILE_THIS_SCOPE("bin_drain_single");
 	// Anything (transfers, the CPU) may have written memory since the last drain.
 	selfTexValid_ = false;
 	while (!queue_.Empty()) {
@@ -733,7 +725,6 @@ void BinManager::WakeTasks() {
 		else
 			chain |= 1ULL << i;
 		pending--;
-		enqueues_++;
 	}
 	if (first < 0)
 		return;
@@ -744,7 +735,6 @@ void BinManager::WakeTasks() {
 		}
 	}
 	g_threadManager.EnqueueTaskOnThread(first, taskLists_[first].Next());
-	mostThreads_ = std::max(mostThreads_, maxTasks_);
 }
 
 void BinManager::WakeChained() {
@@ -855,11 +845,6 @@ void BinManager::Flush(const char *reason) {
 		return;
 	}
 
-	double st = 0.0;
-	const bool collectDebugStats = g_coreCollectDebugStats;
-	if (collectDebugStats) {
-		st = time_now_d();
-	}
 	Drain();
 	if (maxTasks_ > 1 || retro_atomic_load_relaxed_int(&activeCount_) != 0) {
 		// Help with the drawing, then wait for what the threads are still on.
@@ -893,14 +878,6 @@ void BinManager::Flush(const char *reason) {
 	// We'll need to set the pending writes and reads again, since we just flushed it.
 	dirty_ |= SoftDirty::BINNER_RANGE | SoftDirty::BINNER_OVERLAP;
 
-	if (collectDebugStats) {
-		const double et = time_now_d();
-		flushReasonTimes_[reason] += et - st;
-		if (et - st > slowestFlushTime_) {
-			slowestFlushTime_ = et - st;
-			slowestFlushReason_ = reason;
-		}
-	}
 }
 
 void BinManager::OptimizePendingStates(uint16_t first, uint16_t last) {
@@ -982,50 +959,6 @@ bool BinManager::HasPendingRead(uint32_t start, uint32_t stride, uint32_t w, uin
 	}
 
 	return false;
-}
-
-void BinManager::GetStats(StringWriter &w) {
-	double allTotal = 0.0;
-	double slowestTotalTime = 0.0;
-	const char *slowestTotalReason = nullptr;
-	for (auto &it : flushReasonTimes_) {
-		if (it.second > slowestTotalTime) {
-			slowestTotalTime = it.second;
-			slowestTotalReason = it.first;
-		}
-		allTotal += it.second;
-	}
-
-	// Many games are 30 FPS, so check last frame too for better stats.
-	double recentTotal = allTotal;
-	double slowestRecentTime = slowestTotalTime;
-	const char *slowestRecentReason = slowestTotalReason;
-	for (auto &it : lastFlushReasonTimes_) {
-		if (it.second > slowestRecentTime) {
-			slowestRecentTime = it.second;
-			slowestRecentReason = it.first;
-		}
-		recentTotal += it.second;
-	}
-	w.F("Slowest individual flush: %s (%0.4f)\n"
-		"Slowest frame flush: %s (%0.4f)\n"
-		"Slowest recent flush: %s (%0.4f)\n"
-		"Total flush time: %0.4f (%05.2f%%, last 2: %05.2f%%)\n"
-		"Thread enqueues: %d, count %d",
-		slowestFlushReason_, slowestFlushTime_,
-		slowestTotalReason, slowestTotalTime,
-		slowestRecentReason, slowestRecentTime,
-		allTotal, allTotal * (6000.0 / 1.001), recentTotal * (3000.0 / 1.001),
-		enqueues_, mostThreads_);
-}
-
-void BinManager::ResetStats() {
-	lastFlushReasonTimes_ = std::move(flushReasonTimes_);
-	flushReasonTimes_.clear();
-	slowestFlushReason_ = nullptr;
-	slowestFlushTime_ = 0.0;
-	enqueues_ = 0;
-	mostThreads_ = 0;
 }
 
 inline BinCoords BinCoords::Intersect(const BinCoords &range) const {

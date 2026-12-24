@@ -31,7 +31,6 @@
 
 // Report the time and throughput for each larger scaling operation in the log
 //#define SCALING_MEASURE_TIME
-#include "Common/TimeUtil.h"
 
 /////////////////////////////////////// Helper Functions (mostly math for parallelization)
 
@@ -582,10 +581,6 @@ void TextureScalerCommon::ScaleAlways(u32 *out, u32 *src, int width, int height,
 }
 
 bool TextureScalerCommon::ScaleInto(u32 *outputBuf, u32 *src, int width, int height, int *scaledWidth, int *scaledHeight, int factor) {
-#ifdef SCALING_MEASURE_TIME
-	double t_start = time_now_d();
-#endif
-
 	u32 *inputBuf = src;
 
 	// deposterize
@@ -616,14 +611,6 @@ bool TextureScalerCommon::ScaleInto(u32 *outputBuf, u32 *src, int width, int hei
 	// update values accordingly
 	*scaledWidth = width * factor;
 	*scaledHeight = height * factor;
-
-#ifdef SCALING_MEASURE_TIME
-	if (*scaledWidth* *scaledHeight > 64 * 64 * factor*factor) {
-		double t = time_now_d() - t_start;
-		NOTICE_LOG(Log::G3D, "TextureScaler: processed %9d pixels in %6.5lf seconds. (%9.2lf Mpixels/second)",
-			*scaledWidth * *scaledHeight, t, (*scaledWidth * *scaledHeight) / (t * 1000 * 1000));
-	}
-#endif
 
 	return true;
 }

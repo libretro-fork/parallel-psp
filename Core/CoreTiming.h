@@ -93,12 +93,8 @@ namespace CoreTiming {
 	void Shutdown();
 
 	u64 GetTicks(MIPSState *mips);
-	u64 GetIdleTicks();
 	u64 GetGlobalTimeUs();
 	u64 GetGlobalTimeUsScaled();
-	// GetGlobalTimeUs() without the internal rebasing, so it's safe to call off the CPU thread -
-	// for the debugger's status poll. Same value, just doesn't help the next call along.
-	u64 PeekGlobalTimeUs();
 
 	// Debugger support (cpu.runUntilTime): break as soon as emulated time reaches this many
 	// microseconds. Advance() shortens its slice to land exactly on it rather than overshooting,
@@ -107,7 +103,6 @@ namespace CoreTiming {
 	// Deliberately in microseconds and not ticks: games change the CPU clock mid-run (CrossCraft
 	// Classic goes 222 -> 333MHz during startup), so a tick count fixed up front drifts.
 	void SetBreakDeadlineUs(u64 us);
-	u64 GetBreakDeadlineUs();
 
 	// Returns the event_type identifier.
 	int RegisterEvent(const char *name, TimedCallback callback);
@@ -121,8 +116,6 @@ namespace CoreTiming {
 	void ScheduleEvent(s64 cyclesIntoFuture, int event_type, u64 userdata=0);
 	s64 UnscheduleEvent(int event_type, u64 userdata);
 
-	const std::vector<EventType> &GetEventTypes();
-	const Event *GetFirstEvent();
 	void RemoveEvent(int event_type);
 	bool IsScheduled(int event_type);
 	void Advance(MIPSState *mips);
@@ -133,10 +126,6 @@ namespace CoreTiming {
 
 	// Clear all pending events. This should ONLY be done on exit or state load.
 	void ClearPendingEvents();
-
-	void LogPendingEvents();
-
-	std::string GetScheduledEventsSummary();
 
 	void DoState(PointerWrap &p);
 

@@ -12,18 +12,6 @@
 #include "Common/Log.h"
 #include "Common/File/FileUtil.h"
 
-// *image_data_ptr should be deleted with free()
-// return value of 1 == success.
-int pngLoad(const char *file, int *pwidth, int *pheight, unsigned char **image_data_ptr) {
-	*image_data_ptr = nullptr;
-	std::string data;
-	if (!File::ReadBinaryFileToString(Path(file), &data) || data.empty()) {
-		WARN_LOG(Log::IO, "pngLoad: can't read %s", file);
-		return 0;
-	}
-	return pngLoadPtr((const unsigned char *)data.data(), data.size(), pwidth, pheight, image_data_ptr);
-}
-
 int pngLoadPtr(const unsigned char *input_ptr, size_t input_len, int *pwidth, int *pheight, unsigned char **image_data_ptr, int maxWidth, int maxHeight) {
 	*image_data_ptr = nullptr;
 	if (input_len < sizeof(PNGHeaderPeek))

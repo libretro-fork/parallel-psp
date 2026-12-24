@@ -9,8 +9,6 @@ enum class SocketState {
 	UsedProAdhoc,
 };
 
-const char *SocketStateToString(SocketState state);
-
 // Internal socket state tracking
 struct InetSocket {
 	SOCKET sock;  // native socket
@@ -42,11 +40,6 @@ public:
 	SOCKET GetHostSocketFromInetSocket(int sock);
 	bool Close(InetSocket *inetSocket);
 	void CloseAll();
-
-	// For debugger
-	const InetSocket *Sockets() {
-		return inetSockets_;
-	}
 
 private:
 	// We use this array from MIN_VALID_INET_SOCKET and forward. It's probably not a good idea to return 0 as a socket.

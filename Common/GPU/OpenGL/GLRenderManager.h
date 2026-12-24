@@ -14,7 +14,6 @@
 #include "Common/GPU/MiscTypes.h"
 #include "Common/Data/Convert/SmallDataConvert.h"
 #include "Common/Log.h"
-#include "Common/GPU/ReadbackStats.h"
 #include "Common/GPU/OpenGL/GLQueueRunner.h"
 #include "Common/GPU/OpenGL/GLFrameData.h"
 #include "Common/GPU/OpenGL/GLCommon.h"
@@ -245,7 +244,7 @@ struct GLRRenderThreadTask {
 // directly in the destructor.
 class GLRenderManager {
 public:
-	GLRenderManager(HistoryBuffer<FrameTimeData, FRAME_TIME_HISTORY_LENGTH> &frameTimeHistory);
+	GLRenderManager();
 	~GLRenderManager();
 
 	GLRenderManager(GLRenderManager &) = delete;
@@ -273,10 +272,9 @@ public:
 		caps_ = caps;
 	}
 
-	std::string GetGpuProfileString() const;
 
 	// Makes sure that the GPU has caught up enough that we can start writing buffers of this frame again.
-	void BeginFrame(bool enableProfiling);
+	void BeginFrame();
 	// Can run on a different thread!
 	void Finish();
 	void Present();
@@ -480,22 +478,6 @@ public:
 		step.texture_subimage.allocType = allocType;
 	}
 
-	void TextureSubImage(int slot, GLRTexture *texture, int level, int x, int y, int width, int height, Draw::DataFormat format, uint8_t *data, GLRAllocType allocType = GLRAllocType::NEW) {
-		_dbg_assert_(curRenderStep_ && curRenderStep_->stepType == GLRStepType::RENDER);
-		GLRRenderData _data(GLRRenderCommand::TEXTURE_SUBIMAGE);
-		_data.texture_subimage.texture = texture;
-		_data.texture_subimage.data = data;
-		_data.texture_subimage.format = format;
-		_data.texture_subimage.level = level;
-		_data.texture_subimage.x = x;
-		_data.texture_subimage.y = y;
-		_data.texture_subimage.width = width;
-		_data.texture_subimage.height = height;
-		_data.texture_subimage.allocType = allocType;
-		_data.texture_subimage.slot = slot;
-		curRenderStep_->commands.push_back(_data);
-	}
-
 	void FinalizeTexture(GLRTexture *texture, int loadedLevels, bool genMips) {
 		GLRInitStep &step = initSteps_.push_uninitialized();
 		step.stepType = GLRInitStepType::TEXTURE_FINALIZE;
@@ -550,45 +532,6 @@ public:
 		GLRRenderData &data = curRenderStep_->commands.push_uninitialized();
 		data.cmd = GLRRenderCommand::SCISSOR;
 		data.scissor.rc = rc;
-	}
-
-	void SetUniformI(const GLint *loc, int count, const int *udata) {
-		_dbg_assert_(curRenderStep_ && curRenderStep_->stepType == GLRStepType::RENDER);
-#ifdef _DEBUG
-		_dbg_assert_(curProgram_);
-#endif
-		GLRRenderData &data = curRenderStep_->commands.push_uninitialized();
-		data.cmd = GLRRenderCommand::UNIFORM4I;
-		data.uniform4.name = nullptr;
-		data.uniform4.loc = loc;
-		data.uniform4.count = count;
-		memcpy(data.uniform4.v, udata, sizeof(int) * count);
-	}
-
-	void SetUniformI1(const GLint *loc, int udata) {
-		_dbg_assert_(curRenderStep_ && curRenderStep_->stepType == GLRStepType::RENDER);
-#ifdef _DEBUG
-		_dbg_assert_(curProgram_);
-#endif
-		GLRRenderData &data = curRenderStep_->commands.push_uninitialized();
-		data.cmd = GLRRenderCommand::UNIFORM4I;
-		data.uniform4.name = nullptr;
-		data.uniform4.loc = loc;
-		data.uniform4.count = 1;
-		memcpy(data.uniform4.v, &udata, sizeof(udata));
-	}
-
-	void SetUniformUI(const GLint *loc, int count, const uint32_t *udata) {
-		_dbg_assert_(curRenderStep_ && curRenderStep_->stepType == GLRStepType::RENDER);
-#ifdef _DEBUG
-		_dbg_assert_(curProgram_);
-#endif
-		GLRRenderData &data = curRenderStep_->commands.push_uninitialized();
-		data.cmd = GLRRenderCommand::UNIFORM4UI;
-		data.uniform4.name = nullptr;
-		data.uniform4.loc = loc;
-		data.uniform4.count = count;
-		memcpy(data.uniform4.v, udata, sizeof(uint32_t) * count);
 	}
 
 	void SetUniformUI1(const GLint *loc, uint32_t udata) {
@@ -842,10 +785,6 @@ public:
 		_dbg_assert_(foundCount == 1);
 	}
 
-	void SetSwapFunction(std::function<void()> swapFunction) {
-		swapFunction_ = swapFunction;
-	}
-
 	// Only supports a common subset.
 	std::string GetGLString(int name) const {
 		return queueRunner_.GetGLString(name);
@@ -861,7 +800,6 @@ public:
 		return (int)steps_.size();
 	}
 
-	Draw::ReadbackStats readbackStats_{"gl"};
 private:
 	bool Run(GLRRenderThreadTask &task);
 
@@ -960,9 +898,7 @@ private:
 #endif
 	Draw::DeviceCaps caps_{};
 
-	std::string profilePassesString_;
 	InvalidationCallback invalidationCallback_;
 
-	uint64_t frameIdGen_ = FRAME_TIME_HISTORY_LENGTH;
-	HistoryBuffer<FrameTimeData, FRAME_TIME_HISTORY_LENGTH> &frameTimeHistory_;
+	uint64_t frameIdGen_ = 0;
 };

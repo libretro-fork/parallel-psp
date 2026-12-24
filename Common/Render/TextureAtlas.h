@@ -30,10 +30,6 @@ public:
 		return ImageID{""};
 	}
 
-	bool isValid() const {
-		return !id.empty();
-	}
-
 	bool isInvalid() const {
 		return id.empty();
 	}
@@ -144,9 +140,6 @@ struct Atlas {
 	AtlasImage *images = nullptr;
 	int num_images = 0;
 
-	// These are inefficient linear searches, try not to call every frame.
-	const AtlasFont *getFont(FontID id) const;
 	const AtlasImage *getImage(ImageID id) const;
 
-	bool measureImage(ImageID id, float *w, float *h) const;
 };

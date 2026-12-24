@@ -89,20 +89,6 @@ public:
 		}
 	};
 
-	// ImDebugger access to the map.
-	const std::map<std::string, ValueData, std::less<>> &Values() {
-		return values;
-	}
-
-	static const char *ValueTypeToString(ValueType t) {
-		switch (t) {
-		case ParamSFOData::VT_INT: return "INT";
-		case ParamSFOData::VT_UTF8: return "UTF8";
-		case ParamSFOData::VT_UTF8_SPE: return "UTF8_SPE";
-		default: return "N/A";
-		}
-	}
-
 private:
 	std::map<std::string, ValueData, std::less<>> values;
 };
@@ -128,5 +114,3 @@ enum class GameRegion {
 	VSH,
 };
 
-GameRegion DetectGameRegionFromID(std::string_view id_version);
-std::string_view GameRegionToString(GameRegion region);  // These strings can be looked up I18NCat::GAME.

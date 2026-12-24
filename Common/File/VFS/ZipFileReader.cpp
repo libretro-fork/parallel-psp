@@ -134,71 +134,6 @@ bool ZipContainer::ExtractInto(int index, uint8_t *dst, size_t dstSize) const {
 	return rzip_archive_extract_into(zip_, (uint32_t)index, dst, dstSize, &len) == RZIP_OK && len == Size(index);
 }
 
-bool ZipContainer::ExtractTo(int index, const std::function<bool(const uint8_t *, size_t)> &sink) const {
-	const rzip_entry_t *e = zip_ ? rzip_archive_entry(zip_, (uint32_t)index) : nullptr;
-	if (!e || (e->method != RZIP_METHOD_STORED && e->method != RZIP_METHOD_DEFLATE))
-		return false;
-	const size_t CHUNK = 256 * 1024;
-	std::vector<uint8_t> in(CHUNK);
-	uint32_t crc = 0;
-	uint64_t total = 0;
-	uint64_t inPos = 0;
-	if (e->method == RZIP_METHOD_STORED) {
-		while (inPos < e->csize) {
-			const size_t n = (size_t)std::min<uint64_t>(CHUNK, e->csize - inPos);
-			if (read_(userdata_, e->data_off + inPos, in.data(), n) != (int64_t)n)
-				return false;
-			inPos += n;
-			crc = encoding_crc32(crc, in.data(), n);
-			total += n;
-			if (!sink(in.data(), n))
-				return false;
-		}
-		return total == e->size && crc == e->crc;
-	}
-
-	void *inf = rinflate_new(-15);
-	if (!inf)
-		return false;
-	std::vector<uint8_t> out(CHUNK);
-	bool done = false, ok = true;
-	while (ok && !done && inPos < e->csize) {
-		const size_t n = (size_t)std::min<uint64_t>(CHUNK, e->csize - inPos);
-		if (read_(userdata_, e->data_off + inPos, in.data(), n) != (int64_t)n) {
-			ok = false;
-			break;
-		}
-		inPos += n;
-		rinflate_set_in(inf, in.data(), n);
-		for (;;) {
-			rinflate_set_out(inf, out.data(), CHUNK);
-			size_t rd = 0, wr = 0;
-			const int status = rinflate_process(inf, &rd, &wr);
-			if (wr) {
-				crc = encoding_crc32(crc, out.data(), wr);
-				total += wr;
-				if (!sink(out.data(), wr)) {
-					ok = false;
-					break;
-				}
-			}
-			if (status == RDEFLATE_PROCESS_END) {
-				done = true;
-				break;
-			}
-			if (status != RDEFLATE_PROCESS_NEXT) {
-				ok = false;
-				break;
-			}
-			// Room left over means this piece of input is used up.
-			if (wr < CHUNK)
-				break;
-		}
-	}
-	rinflate_free(inf);
-	return ok && done && total == e->size && crc == e->crc;
-}
-
 ZipFileReader *ZipFileReader::Create(const Path &zipFile, std::string_view inZipPath, bool logErrors) {
 	// The inZipPath is supposed to be a folder, and internally in this class, we suffix
 	// folder paths with '/', matching how zip files name things.
@@ -463,26 +398,3 @@ void ZipFileReader::CloseFile(VFSOpenFile *vfsOpenFile) {
 	delete file;
 }
 
-bool ReadSingleFileFromZip(Path zipFile, const char *path, std::string *data) {
-	ZipContainer zip(zipFile);
-	if (!zip) {
-		return false;
-	}
-
-	const int index = zip.Find(path);
-	if (index < 0) {
-		return false;
-	}
-	const uint64_t size = zip.Size(index);
-	if (size > MAX_ZIP_ENTRY_SIZE) {
-		ERROR_LOG(Log::IO, "Zip entry %s claims an implausible size (%llu), refusing to read", path, (unsigned long long)size);
-		return false;
-	}
-	std::string contents;
-	contents.resize((size_t)size);
-	if (!zip.ExtractInto(index, (uint8_t *)&contents[0], contents.size())) {
-		return false;
-	}
-	data->swap(contents);
-	return true;
-}

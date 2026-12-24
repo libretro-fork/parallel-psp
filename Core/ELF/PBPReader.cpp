@@ -79,33 +79,6 @@ bool PBPReader::GetSubFile(PBPSubFile file, std::vector<u8> *out) const {
 	return true;
 }
 
-bool PBPReader::GetSubFileAsString(PBPSubFile file, std::string *out) const {
-	if (!file_) {
-		out->clear();
-		return false;
-	}
-
-	const size_t expected = GetSubFileSize(file);
-
-	// This is only used to get the PNG, AT3 etc, so let's have a strict 256MB file size limit for sanity.
-	if (expected > 256 * 1024 * 1024) {
-		ERROR_LOG(Log::Loader, "Bad subfile size: %d", (int)expected);
-		return false;
-	}
-	const u32 off = header_.offsets[(int)file];
-
-	out->resize(expected);
-	size_t bytes = file_->ReadAt(off, expected, (void *)out->data());
-	if (bytes != expected) {
-		ERROR_LOG(Log::Loader, "PBP file read truncated: %d -> %d", (int)expected, (int)bytes);
-		if (bytes < expected) {
-			out->resize(bytes);
-			// should we still return true here?
-		}
-	}
-	return true;
-}
-
 PBPReader::~PBPReader() {
 	// Does not take ownership.
 	file_ = nullptr;

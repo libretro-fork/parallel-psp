@@ -949,32 +949,6 @@ VkResult VulkanContext::InitDebugUtilsCallback() {
 	return res;
 }
 
-bool VulkanContext::CreateInstanceAndDevice(const CreateInfo &info, std::string *deviceName) {
-	VkResult res = CreateInstance(info);
-	if (res != VK_SUCCESS) {
-		ERROR_LOG(Log::G3D, "Failed to create vulkan context: %s", InitError().c_str());
-		VulkanSetAvailable(false);
-		return false;
-	}
-
-	// TODO: Take the device name into account.
-
-	int physicalDevice = GetBestPhysicalDevice();
-	if (physicalDevice < 0) {
-		ERROR_LOG(Log::G3D, "No usable Vulkan device found.");
-		DestroyInstance();
-		return false;
-	}
-
-	INFO_LOG(Log::G3D, "Creating Vulkan device (flags: %08x)", (u32)info.flags);
-	if (CreateDevice(physicalDevice) != VK_SUCCESS) {
-		INFO_LOG(Log::G3D, "Failed to create vulkan device: %s", InitError().c_str());
-		DestroyInstance();
-		return false;
-	}
-	return true;
-}
-
 void VulkanContext::SetDebugNameImpl(uint64_t handle, VkObjectType type, const char *name) {
 	VkDebugUtilsObjectNameInfoEXT info{ VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT };
 	info.pObjectName = name;
@@ -1448,10 +1422,6 @@ bool VulkanContext::InitSwapchain(VkPresentModeKHR desiredPresentMode) {
 	return true;
 }
 
-void VulkanContext::SetCbGetDrawSize(std::function<VkExtent2D()> cb) {
-	cbGetDrawSize_ = cb;
-}
-
 VkFence VulkanContext::CreateFence(bool presignalled) {
 	VkFence fence;
 	VkFenceCreateInfo fenceInfo{ VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
@@ -1526,14 +1496,6 @@ struct SPIRVCacheEntryHeader {
 };
 
 SPIRVCache g_spirvCache;
-
-void SetFixedSPIRVCachePath(const Path &path, int maxEntries) {
-	g_spirvCache.SetPath(path, maxEntries);
-}
-
-void SaveFixedSPIRVCache() {
-	g_spirvCache.SaveIfDirty();
-}
 
 SPIRVCache::SPIRVCache() {
 	retro_atomic_ptr_init(&table_, (void *)new Table());
@@ -1702,32 +1664,6 @@ bool SPIRVCache::Write(FILE *f, bool onlyUsed) {
 		retro_atomic_store_release_int(&dirty_, 0);
 	}
 	return ok;
-}
-
-void SPIRVCache::SetPath(const Path &path, int maxEntries) {
-	path_ = path;
-	Clear();
-	if (path_.empty()) {
-		return;
-	}
-	FILE *f = File::OpenCFile(path_, "rb");
-	if (!f) {
-		return;
-	}
-	Table *table = new Table();
-	ReadTable(f, table);
-	fclose(f);
-	INFO_LOG(Log::G3D, "Loaded %d shaders from the SPIR-V cache", (int)table->size());
-	// Entries for shaders that have since changed pile up, so start over once there are a lot of
-	// them. A few shaders compiling once more doesn't matter.
-	if (maxEntries > 0 && (int)table->size() >= maxEntries) {
-		INFO_LOG(Log::G3D, "SPIR-V cache has %d entries, flushing it", (int)table->size());
-		FreeTable(table);
-		table = new Table();
-		retro_atomic_store_release_int(&dirty_, 1);
-	}
-	std::vector<Entry *> retired;
-	Publish(table, retired);
 }
 
 void SPIRVCache::SaveIfDirty() {
@@ -1963,27 +1899,6 @@ int VulkanDeleteList::PerformDeletesInternal(VulkanContext *vulkan, vk_heap_t *h
 	}
 	queryPools_.clear();
 	return deleteCount;
-}
-
-void VulkanContext::GetImageMemoryRequirements(VkImage image, VkMemoryRequirements *mem_reqs, bool *dedicatedAllocation) {
-	if (Extensions().KHR_dedicated_allocation) {
-		VkImageMemoryRequirementsInfo2KHR memReqInfo2{VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2_KHR};
-		memReqInfo2.image = image;
-
-		VkMemoryRequirements2KHR memReq2 = {VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2_KHR};
-		VkMemoryDedicatedRequirementsKHR memDedicatedReq{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS_KHR};
-		ChainStruct(memReq2, &memDedicatedReq);
-
-		vkGetImageMemoryRequirements2(GetDevice(), &memReqInfo2, &memReq2);
-
-		*mem_reqs = memReq2.memoryRequirements;
-		*dedicatedAllocation =
-			(memDedicatedReq.requiresDedicatedAllocation != VK_FALSE) ||
-			(memDedicatedReq.prefersDedicatedAllocation != VK_FALSE);
-	} else {
-		vkGetImageMemoryRequirements(GetDevice(), image, mem_reqs);
-		*dedicatedAllocation = false;
-	}
 }
 
 bool IsHashMaliDriverVersion(const VkPhysicalDeviceProperties &props) {

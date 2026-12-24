@@ -33,13 +33,6 @@ void Buffer::Append(const Buffer &other) {
 	}
 }
 
-void Buffer::AppendValue(int value) {
-	char buf[16];
-	// This is slow.
-	snprintf(buf, sizeof(buf), "%i", value);
-	Append(buf);
-}
-
 void Buffer::Take(size_t length, std::string *dest) {
 	if (length > data_.size()) {
 		ERROR_LOG(Log::IO, "Truncating length in Buffer::Take()");
@@ -75,16 +68,6 @@ void Buffer::Skip(size_t length) {
 		length = data_.size();
 	}
 	data_.skip(length);
-}
-
-int Buffer::SkipLineCRLF() {
-	int after_next_line = OffsetToAfterNextCRLF();
-	if (after_next_line < 0) {
-		return after_next_line;
-	} else {
-		Skip(after_next_line);
-		return after_next_line - 2;
-	}
 }
 
 // This relies on having buffered data!
@@ -135,10 +118,3 @@ bool Buffer::FlushToFile(const Path &filename, bool clear) {
 	return true;
 }
 
-void Buffer::PeekAll(std::string *dest) {
-	dest->resize(data_.size());
-	data_.iterate_blocks(([dest](const char *blockData, size_t blockSize) {
-		dest->append(blockData, blockSize);
-		return true;
-	}));
-}

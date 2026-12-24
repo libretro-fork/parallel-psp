@@ -154,8 +154,6 @@ struct GPUDebugBuffer {
 
 	void ZeroBytes();
 
-	u32 GetRawPixel(int x, int y) const;
-	void SetRawPixel(int x, int y, u32 c);
 
 	u8 *GetData() {
 		return data_;
@@ -184,9 +182,7 @@ struct GPUDebugBuffer {
 	u32 PixelSize() const;
 
 	void SetIsBackbuffer(bool isBackBuffer) { isBackBuffer_ = isBackBuffer; }
-	bool IsBackBuffer() const { return isBackBuffer_; }
 	void SetScaleFactor(int scaleFactor) { scaleFactor_ = scaleFactor; }
-	int GetScaleFactor() const { return scaleFactor_; }
 
 private:
 	bool alloc_ = false;
@@ -237,6 +233,5 @@ ENUM_CLASS_BITOPS(DebugVertexFlags);
 class StringWriter;
 class GPUCommon;
 
-bool GPUDebugInitExpression(GPUCommon *g, const char *str, PostfixExpression &exp);
 bool GPUDebugExecExpression(GPUCommon *g, PostfixExpression &exp, uint32_t &result);
 bool GPUDebugExecExpression(GPUCommon *g, const char *str, uint32_t &result);

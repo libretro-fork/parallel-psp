@@ -251,7 +251,6 @@ enum class IROp : uint8_t {
 	ValidateAddress128,
 
 	// Tracing support.
-	LogIRBlock,
 
 	Nop,
 	Bad,
@@ -284,20 +283,6 @@ enum class IRRoundMode : uint8_t {
 	CEIL_2 = 2,
 	FLOOR_3 = 3,
 };
-
-// Hm, unused
-inline IRComparison Invert(IRComparison comp) {
-	switch (comp) {
-	case IRComparison::Equal: return IRComparison::NotEqual;
-	case IRComparison::NotEqual: return IRComparison::Equal;
-	case IRComparison::Greater: return IRComparison::LessEqual;
-	case IRComparison::GreaterEqual: return IRComparison::Less;
-	case IRComparison::Less: return IRComparison::GreaterEqual;
-	case IRComparison::LessEqual: return IRComparison::Greater;
-	default:
-		return IRComparison::Bad;
-	}
-}
 
 inline IROp ComparisonToExit(IRComparison comp) {
 	switch (comp) {

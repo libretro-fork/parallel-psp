@@ -22,7 +22,6 @@
 #include "Core/MIPS/IR/IRInst.h"
 #include "Core/MIPS/IR/IRInterpreter.h"
 #include "Core/System.h"
-#include "Core/MIPS/MIPSTracer.h"
 
 #ifdef mips
 // Why do MIPS compilers define something so generic?  Try to keep defined, at least...
@@ -278,7 +277,6 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 		dispatch[(int)IROp::ValidateAddress16] = &&L_ValidateAddress16;
 		dispatch[(int)IROp::ValidateAddress32] = &&L_ValidateAddress32;
 		dispatch[(int)IROp::ValidateAddress128] = &&L_ValidateAddress128;
-		dispatch[(int)IROp::LogIRBlock] = &&L_LogIRBlock;
 		dispatch[(int)IROp::Nop] = &&L_Nop;
 		dispatch[(int)IROp::Bad] = &&L_Bad;
 		dispatchReady = true;
@@ -1397,11 +1395,6 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 			if (RunValidateAddress<16>(mips->pc, mips->r[inst->src1] + inst->constant, inst->src2)) {
 				CoreTiming::ForceCheck(mips);
 				return mips->pc;
-			}
-			IR_NEXT;
-		IR_CASE(LogIRBlock)
-			if (mipsTracer.tracing_enabled) {
-				mipsTracer.executed_blocks.push_back(inst->constant);
 			}
 			IR_NEXT;
 

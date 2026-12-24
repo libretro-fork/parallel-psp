@@ -12,11 +12,6 @@ namespace net {
 void Init();
 void Shutdown();
 
-// Whether we have a working HTTPS backend. False if PPSSPP was built without one, and on
-// Linux also if libcurl couldn't be loaded at runtime. Safe to call before Init().
-// Platform ports should factor this into SYSPROP_SUPPORTS_HTTPS.
-bool HTTPSAvailable();
-
 enum class DNSType {
 	ANY = 0,
 	IPV4 = 1,
@@ -33,9 +28,6 @@ bool HostPortExists(const std::string &host, int port, int timeout_ms);
 bool DNSResolve(const std::string &host, const std::string &service, addrinfo **res, std::string &error, DNSType type = DNSType::ANY);
 // Call this when you're done using the result of DNSResolve.
 void DNSResolveFree(addrinfo *res);
-
-// Uses tricks like getifaddrs to get a list of local IPv4 addresses. Returns false on failure, true on success (even if the list is empty).
-bool GetLocalIP4List(std::vector<std::string>& IP4s);
 
 // IP address parser.
 int inet_pton(int af, const char* src, void* dst);

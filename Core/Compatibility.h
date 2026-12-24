@@ -137,10 +137,6 @@ public:
 
 	void Load(const std::string &gameID);
 
-	const std::string &GetActiveFlagsString() const {
-		return activeList_;
-	}
-	const std::vector<std::string> &filesLoaded() const { return filesLoaded_; }
 
 
 private:

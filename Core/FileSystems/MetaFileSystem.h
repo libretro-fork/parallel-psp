@@ -67,12 +67,6 @@ public:
 	// Will replace the existing mount if already exists. Mount with an optional sub-directory inside the filesystem to treat as the root.
 	void Mount(std::string_view prefix, std::shared_ptr<IFileSystem> system, std::string_view subDir = std::string_view());
 	void UnmountAll();
-	void Unmount(std::string_view prefix);
-
-	// Would like to make this const, but...
-	std::vector<MountPoint> &GetMounts() {
-		return fileSystems;
-	}
 
 	// The pointer returned from these are for temporary usage only. Do not store.
 	IFileSystem *GetSystem(std::string_view prefix);
@@ -85,8 +79,6 @@ public:
 
 	void ThreadEnded(int threadID);
 	void Shutdown();
-
-	std::string GetCurrentDirForThread(int threadID) const;
 
 	u32 GetNewHandle() override {
 		u32 res = current++;

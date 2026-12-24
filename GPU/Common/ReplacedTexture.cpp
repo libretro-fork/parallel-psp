@@ -35,7 +35,6 @@
 #include "Common/Thread/Waitable.h"
 #include "Common/Thread/ThreadManager.h"
 #include "Common/Log.h"
-#include "Common/TimeUtil.h"
 
 #define MK_FOURCC(str) (str[0] | ((uint8_t)str[1] << 8) | ((uint8_t)str[2] << 16) | ((uint8_t)str[3] << 24))
 
@@ -136,7 +135,7 @@ void ReplacedTexture::Unload() {
 	vfs_ = nullptr;
 }
 
-void ReplacedTexture::PurgeIfNotUsedSinceTime(double t) {
+void ReplacedTexture::PurgeIfUnusedFor(uint32_t frame, uint32_t frames) {
 	if (State() != ReplacementState::ACTIVE) {
 		return;
 	}
@@ -155,7 +154,7 @@ void ReplacedTexture::PurgeIfNotUsedSinceTime(double t) {
 
 	// This is the only place except shutdown where a texture can transition
 	// from ACTIVE to anything else, so we don't actually need to lock here.
-	if (lastUsed_ >= t) {
+	if (frame - lastUsed_ <= frames) {
 		return;
 	}
 
@@ -169,9 +168,7 @@ void ReplacedTexture::PurgeIfNotUsedSinceTime(double t) {
 }
 
 // This can only return true if ACTIVE or NOT_FOUND.
-bool ReplacedTexture::Poll(bool wait) {
-
-	double now = time_now_d();
+bool ReplacedTexture::Poll(uint32_t frame, bool wait) {
 
 	switch (State()) {
 	case ReplacementState::ACTIVE:
@@ -180,15 +177,14 @@ bool ReplacedTexture::Poll(bool wait) {
 			if (wait)
 				threadWaitable_->Wait();
 			if (!threadWaitable_->Ready()) {
-				lastUsed_ = now;
+				lastUsed_ = frame;
 				return false;
 			}
 			// Successfully waited! Can get rid of it.
 			threadWaitable_->WaitAndRelease();
 			threadWaitable_ = nullptr;
-			lastUsed = now;
 		}
-		lastUsed_ = now;
+		lastUsed_ = frame;
 		return true;
 	case ReplacementState::CANCEL_INIT:
 	case ReplacementState::PENDING:
@@ -200,7 +196,7 @@ bool ReplacedTexture::Poll(bool wait) {
 		break;
 	}
 
-	lastUsed_ = now;
+	lastUsed_ = frame;
 
 	threadWaitable_ = new LimitedWaitable();
 	SetState(ReplacementState::PENDING);
@@ -871,13 +867,3 @@ bool ReplacedTexture::CopyLevelTo(int level, uint8_t *out, size_t outDataSize, i
 	return true;
 }
 
-const char *StateString(ReplacementState state) {
-	switch (state) {
-	case ReplacementState::UNLOADED: return "UNLOADED";
-	case ReplacementState::PENDING: return "PENDING";
-	case ReplacementState::NOT_FOUND: return "NOT_FOUND";
-	case ReplacementState::ACTIVE: return "ACTIVE";
-	case ReplacementState::CANCEL_INIT: return "CANCEL_INIT";
-	default: return "N/A";
-	}
-}

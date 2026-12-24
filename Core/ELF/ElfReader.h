@@ -79,9 +79,7 @@ public:
 	// Quick accessors. header is null if we weren't even handed a full ELF header, see the
 	// constructor - so these all have to cope with that.
 	ElfType GetType() const { return header ? (ElfType)(u16)(header->e_type) : (ElfType)0; }
-	ElfMachine GetMachine() const { return header ? (ElfMachine)(u16)(header->e_machine) : (ElfMachine)0; }
 	u32 GetEntryPoint() const { return entryPoint; }
-	u32 GetFlags() const { return header ? (u32)(header->e_flags) : 0; }
 
 	int GetNumSegments() const { return header ? (int)(header->e_phnum) : 0; }
 	int GetNumSections() const { return header ? (int)(header->e_shnum) : 0; }

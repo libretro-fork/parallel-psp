@@ -50,7 +50,6 @@
 #elif PPSSPP_ARCH(LOONGARCH64)
 #include "../LoongArch64/LoongArch64Jit.h"
 #else
-#include "../fake/FakeJit.h"
 #endif
 
 namespace MIPSComp {

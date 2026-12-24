@@ -419,7 +419,7 @@ int sceNpAuthGetTicket(u32 requestId, u32 bufferAddr, u32 length) {
 	if (npOnlineId.empty()) {
 		auto n = GetI18NCategory(I18NCat::NETWORKING);
 		// Temporary message.
-		g_OSD.Show(OSDType::MESSAGE_ERROR, n->T("To play in Infrastructure Mode, you must enter a username"), 5.0f);
+		OSDMessage(OSDType::MESSAGE_ERROR, n->T("To play in Infrastructure Mode, you must enter a username"));
 		return hleLogError(Log::sceNet, SCE_NP_AUTH_ERROR_UNKNOWN, "Missing npOnlineId");
 	}
 

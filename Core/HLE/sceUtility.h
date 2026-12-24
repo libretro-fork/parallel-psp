@@ -140,9 +140,7 @@ struct ModuleLoadInfo {
 	ModuleLoadCallback notify;
 };
 
-const std::map<int, u32> &__UtilityGetLoadedModules();  // ->first gets the module ID, for use in the following two functions.
 const ModuleLoadInfo *__UtilityModuleInfo(int moduleID);
-bool __UtilityModuleGetMemoryRange(int moduleID, u32 *startPtr, u32 *sizePtr);
 
 void Register_sceUtility();
 

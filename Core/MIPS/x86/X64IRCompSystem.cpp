@@ -17,8 +17,6 @@
 
 #include "ppsspp_config.h"
 #if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
-
-#include "Common/Profiler/Profiler.h"
 #include "Core/Core.h"
 #include "Core/Debugger/Breakpoints.h"
 #include "Core/HLE/HLE.h"

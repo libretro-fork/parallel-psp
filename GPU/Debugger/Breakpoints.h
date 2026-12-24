@@ -32,37 +32,17 @@ public:
 
 	bool IsBreakpoint(u32 pc, u32 op);
 
-	bool IsAddressBreakpoint(u32 addr, bool &temp);
-	bool IsAddressBreakpoint(u32 addr);
 	bool IsCmdBreakpoint(u8 cmd, bool &temp) const;
 	bool IsCmdBreakpoint(u8 cmd) const;
-	bool IsOpBreakpoint(u32 op, bool &temp) const;
-	bool IsOpBreakpoint(u32 op) const;
 	bool IsTextureBreakpoint(u32 addr, bool &temp);
 	bool IsTextureBreakpoint(u32 addr);
 	bool IsRenderTargetBreakpoint(u32 addr, bool &temp);
 	bool IsRenderTargetBreakpoint(u32 addr);
 
-	void AddAddressBreakpoint(u32 addr, bool temp = false);
 	void AddCmdBreakpoint(u8 cmd, bool temp = false);
-	void AddTextureBreakpoint(u32 addr, bool temp = false);
 	void AddTextureChangeTempBreakpoint();
-	void AddRenderTargetBreakpoint(u32 addr, bool temp = false);
-	// Quick way to trigger GE debugger statically.
-	void AddAnyTempBreakpoint();
 
-	void RemoveAddressBreakpoint(u32 addr);
-	void RemoveCmdBreakpoint(u8 cmd);
-	void RemoveTextureBreakpoint(u32 addr);
-	void RemoveTextureChangeTempBreakpoint();
-	void RemoveRenderTargetBreakpoint(u32 addr);
 
-	bool SetAddressBreakpointCond(u32 addr, const std::string &expression, std::string *error);
-	bool GetAddressBreakpointCond(u32 addr, std::string *expression);
-	bool SetCmdBreakpointCond(u8 cmd, const std::string &expression, std::string *error);
-	bool GetCmdBreakpointCond(u8 cmd, std::string *expression);
-
-	void UpdateLastTexture(u32 addr);
 
 	void ClearAllBreakpoints();
 	void ClearTempBreakpoints();
@@ -76,8 +56,6 @@ public:
 		PostfixExpression expression;
 		std::string expressionString;
 	};
-
-	bool ToggleCmdBreakpoint(const GECmdInfo &info);
 
 private:
 	void AddNonTextureTempBreakpoints();

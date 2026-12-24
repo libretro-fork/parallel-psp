@@ -606,9 +606,3 @@ bool parseExpression(const char *exp, IExpressionFunctions *funcs, uint32_t &des
 	return parsePostfixExpression(postfix,funcs,dest);
 }
 
-const char *getExpressionError()
-{
-	if (expressionError.empty())
-		expressionError = "Invalid expression";
-	return expressionError.c_str();
-}

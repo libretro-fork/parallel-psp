@@ -193,14 +193,7 @@ public:
 	// assigning to BreakPoint::addr through GetBreakpointRefs() - there's cache invalidation and a
 	// duplicate check to get right, see the implementation.
 	bool ChangeBreakPointAddress(u32 oldAddr, u32 newAddr);
-	void ClearAllBreakPoints();
 
-	// Makes a copy of the condition.
-	void ChangeBreakPointAddCond(u32 addr, const BreakPointCond &cond);
-	void ChangeBreakPointRemoveCond(u32 addr);
-	BreakPointCond *GetBreakPointCondition(u32 addr);
-
-	void ChangeBreakPointLogFormat(u32 addr, const std::string &fmt);
 
 	BreakAction ExecBreakPoint(u32 addr);
 
@@ -209,43 +202,17 @@ public:
 	// any reason (see Core_Break), matching how other debuggers abandon a pending step when
 	// something else stops you first.
 	void SetTempBreakPoint(u32 addr);
-	// Applies to the temp breakpoint set above; used to restrict a planned step to one thread.
-	void SetTempBreakPointCond(const BreakPointCond &cond);
 	void ClearTempBreakPoint();
 	bool HasTempBreakPoint() const { return tempBreakPoint_.valid; }
 
-	int AddMemCheck(u32 start, u32 end, MemCheckCondition cond, BreakAction action);
-	void RemoveMemCheck(u32 start, u32 end);
-	void ChangeMemCheck(u32 start, u32 end, MemCheckCondition cond, BreakAction action);
-	void ClearAllMemChecks();
 
-	void ChangeMemCheckAddCond(u32 start, u32 end, const BreakPointCond &cond);
-	void ChangeMemCheckRemoveCond(u32 start, u32 end);
-	BreakPointCond *GetMemCheckCondition(u32 start, u32 end);
 
-	void ChangeMemCheckLogFormat(u32 start, u32 end, const std::string &fmt);
-
-	bool GetMemCheck(u32 start, u32 end, MemCheck *check);
 	bool GetMemCheckInRange(u32 address, int size, MemCheck *check);
 	BreakAction ExecMemCheck(u32 address, bool write, int size, u32 pc, const char *reason);
 	BreakAction ExecOpMemCheck(u32 address, u32 pc);
 
-	// Register write breakpoints - see RegBreakpoint above. reg is a 0-31 GPR index.
-	int AddRegBreakpoint(int reg);  // Returns the breakpoint index.
-	void RemoveRegBreakpoint(int reg);
-	void ChangeRegBreakpoint(int reg, bool enable);
-	void ChangeRegBreakpoint(int reg, BreakAction action);
-	void ClearAllRegBreakpoints();
 
-	void ChangeRegBreakpointAddCond(int reg, const BreakPointCond &cond);
-	void ChangeRegBreakpointRemoveCond(int reg);
-	BreakPointCond *GetRegBreakpointCondition(int reg);
 
-	void ChangeRegBreakpointLogFormat(int reg, const std::string &fmt);
-
-	bool IsRegBreakpoint(int reg);
-	bool GetRegBreakpoint(int reg, RegBreakpoint *bp);
-	std::vector<RegBreakpoint> GetRegBreakpoints();
 
 	// Called from the interpreter (RunUntilDowncountZeroWithChecks) right before executing an
 	// instruction that would write to reg - does not itself execute the instruction.
@@ -253,25 +220,18 @@ public:
 
 	void SetSkipFirst(u32 pc);
 	u32 CheckSkipFirst() const;
-	void ClearSkipFirst();
 
 	// Includes uncached addresses.
 	std::vector<MemCheck> GetMemCheckRanges(bool write);
 
-	std::vector<MemCheck> GetMemChecks();
 	std::vector<BreakPoint> GetBreakpoints();
 
 	// For editing through the imdebugger.
 	// Since it's on the main thread, we don't need to fear threading clashes.
 	std::vector<BreakPoint> &GetBreakpointRefs() { return breakPoints_; }
 
-	// NOTE: If you edit this array directly, you need to call NotifyChangedMemchecks().
-	std::vector<MemCheck> &GetMemCheckRefs() { return memChecks_; }
-
 	bool HasBreakPoints() const { return retro_atomic_load_relaxed_int(const_cast<retro_atomic_int_t *>(&anyBreakPoints_)) != 0; }
 	bool HasMemChecks() const { return retro_atomic_load_relaxed_int(const_cast<retro_atomic_int_t *>(&anyMemChecks_)) != 0; }
-
-	void NotifyChangedMemchecks() { updateMemChecks_ = true; }
 
 	// Bit i set means register i has an active (non-ignored) register breakpoint - a cheap way
 	// for the interpreter's hot per-instruction loop to test "would this write trip anything".
@@ -280,7 +240,6 @@ public:
 
 	void Frame();
 
-	bool ValidateLogFormat(MIPSDebugInterface *cpu, const std::string &fmt);
 	bool EvaluateLogFormat(MIPSDebugInterface *cpu, const std::string &fmt, std::string &result);
 
 private:
@@ -289,13 +248,10 @@ private:
 	// all, so it has to account for the temporary breakpoint too - otherwise a step-over with no
 	// user breakpoints set (the common case) would never come back.
 	void UpdateAnyBreakPoints();
-	// Finds exactly, not using a range check.
-	size_t FindMemCheck(u32 start, u32 end);
 	// Finds a memcheck covering (part of) a range, unlike FindMemCheck() above.
 	MemCheck *FindMemCheckInRange(u32 address, int size);
 	void UpdateCachedMemCheckRanges();
 	size_t FindRegBreakpoint(int reg);
-	void RecomputeRegBreakpointMask();
 
 	// Everything else is the CPU thread's; these flags are also read from other threads
 	// (memory tagging on GPU and audio worker threads) as a fast "anything set?" check.

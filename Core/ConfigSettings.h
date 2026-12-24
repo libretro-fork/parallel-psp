@@ -193,19 +193,11 @@ struct ConfigSetting {
 	// Should actually be called WriteToIni or something.
 	void WriteToIniSection(const ConfigBlock *configBlock, Section *section) const;
 
-	// If log is true, logs if the setting changed.
-	bool RestoreToDefault(ConfigBlock *configBlock, bool log) const;
-
 
 	// Easy flag accessors.
 	CfgFlag Flags() const { return flags_; }
 	bool PerGame() const { return flags_ & CfgFlag::PER_GAME; }
 	bool SaveSetting() const { return !(flags_ & CfgFlag::DONT_SAVE); }
-
-	int GetDefaultInt() const {
-		_dbg_assert_(type_ == Type::TYPE_INT);
-		return defaultCallback_.i ? defaultCallback_.i() : default_.i;
-	}
 
 	std::string_view IniKey() const {
 		return iniKey_;

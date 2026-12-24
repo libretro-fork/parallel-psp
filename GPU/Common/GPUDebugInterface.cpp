@@ -949,11 +949,6 @@ bool GEExpressionFunctions::getMemoryValue(uint32_t address, int size, uint32_t 
 	return false;
 }
 
-bool GPUDebugInitExpression(GPUCommon *g, const char *str, PostfixExpression &exp) {
-	GEExpressionFunctions funcs(g);
-	return initPostfixExpression(str, &funcs, exp);
-}
-
 bool GPUDebugExecExpression(GPUCommon *g, PostfixExpression &exp, uint32_t &result) {
 	GEExpressionFunctions funcs(g);
 	return parsePostfixExpression(exp, &funcs, result);
@@ -1022,62 +1017,3 @@ u32 GPUDebugBuffer::PixelSize() const {
 	}
 }
 
-u32 GPUDebugBuffer::GetRawPixel(int x, int y) const {
-	if (data_ == nullptr) {
-		return 0;
-	}
-
-	if (flipped_) {
-		y = height_ - y - 1;
-	}
-
-	u32 pixelSize = PixelSize();
-	u32 byteOffset = pixelSize * (stride_ * y + x);
-	const u8 *ptr = &data_[byteOffset];
-
-	switch (pixelSize) {
-	case 4:
-		return *(const u32 *)ptr;
-	case 3:
-		return ptr[0] | (ptr[1] << 8) | (ptr[2] << 16);
-	case 2:
-		return *(const u16 *)ptr;
-	case 1:
-		return *(const u8 *)ptr;
-	default:
-		return 0;
-	}
-}
-
-void GPUDebugBuffer::SetRawPixel(int x, int y, u32 c) {
-	if (data_ == nullptr) {
-		return;
-	}
-
-	if (flipped_) {
-		y = height_ - y - 1;
-	}
-
-	u32 pixelSize = PixelSize();
-	u32 byteOffset = pixelSize * (stride_ * y + x);
-	u8 *ptr = &data_[byteOffset];
-
-	switch (pixelSize) {
-	case 4:
-		*(u32 *)ptr = c;
-		break;
-	case 3:
-		ptr[0] = (c >> 0) & 0xFF;
-		ptr[1] = (c >> 8) & 0xFF;
-		ptr[2] = (c >> 16) & 0xFF;
-		break;
-	case 2:
-		*(u16 *)ptr = (u16)c;
-		break;
-	case 1:
-		*ptr = (u8)c;
-		break;
-	default:
-		break;
-	}
-}

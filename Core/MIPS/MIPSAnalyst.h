@@ -41,40 +41,12 @@ namespace MIPSAnalyst {
 		int writeCount;
 		int readAsAddrCount;
 
-		int TotalReadCount() const { return readCount + readAsAddrCount; }
-		int FirstRead() const { return firstReadAsAddr < firstRead ? firstReadAsAddr : firstRead; }
-		int LastRead() const { return lastReadAsAddr > lastRead ? lastReadAsAddr : lastRead; }
 
-		void MarkRead(u32 addr) {
-			if (firstRead == -1)
-				firstRead = addr;
-			lastRead = addr;
-			readCount++;
-			used = true;
-		}
-
-		void MarkReadAsAddr(u32 addr) {
-			if (firstReadAsAddr == -1)
-				firstReadAsAddr = addr;
-			lastReadAsAddr = addr;
-			readAsAddrCount++;
-			used = true;
-		}
-
-		void MarkWrite(u32 addr) {
-			if (firstWrite == -1)
-				firstWrite = addr;
-			lastWrite = addr;
-			writeCount++;
-			used = true;
-		}
 	};
 
 	struct AnalysisResults {
 		RegisterAnalysisResults r[MIPS_NUM_GPRS];
 	};
-
-	AnalysisResults Analyze(u32 address);
 
 	// This tells us if the reg is used within intrs of addr (also includes likely delay slots.)
 	bool IsRegisterUsed(MIPSGPReg reg, u32 addr, int instrs);
@@ -100,15 +72,10 @@ namespace MIPSAnalyst {
 	// This will not only create a database of "AnalyzedFunction" structs, it also
 	// will insert all the functions it finds into the symbol map, if insertSymbols is true.
 
-	// If we have loaded symbols from the elf, we'll register functions as they are touched
-	// so that we don't just dump them all in the cache.
-	void RegisterFunction(u32 startAddr, u32 size, const char *name);
 	// Returns new insertSymbols value for FinalizeScan().
 	bool ScanForFunctions(u32 startAddr, u32 endAddr, bool insertSymbols);
 	void FinalizeScan(bool insertSymbols);
 	void ForgetFunctions(u32 startAddr, u32 endAddr);
-
-	bool GetAnalyzedFunctionAt(u32 addr, AnalyzedFunction *out);
 
 	void LoadBuiltinHashMap();
 	void LoadHashMap(const Path &filename);
@@ -122,8 +89,6 @@ namespace MIPSAnalyst {
 	void UpdateHashMap();
 	void ApplyHashMap();
 
-	std::vector<MIPSGPReg> GetInputRegs(MIPSOpcode op);
-	std::vector<MIPSGPReg> GetOutputRegs(MIPSOpcode op);
 
 	MIPSGPReg GetOutGPReg(MIPSOpcode op);
 	bool ReadsFromGPReg(MIPSOpcode op, MIPSGPReg reg);

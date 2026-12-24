@@ -45,9 +45,6 @@ const char *AtracStatusToString(AtracStatus status);
 inline bool AtracStatusIsStreaming(AtracStatus status) {
 	return (status & ATRAC_STATUS_STREAMED_MASK) != 0;
 }
-inline bool AtracStatusIsNormal(AtracStatus status) {
-	return (int)status >= ATRAC_STATUS_ALL_DATA_LOADED && (int)status <= ATRAC_STATUS_STREAMED_LOOP_WITH_TRAILER;
-}
 
 struct SceAtracIdInfo {
 	s32 decodePos;        // Sample position in the song that we'll next be decoding from.
@@ -136,11 +133,6 @@ struct AtracSasStreamState {
 	int curBuffer = 0;
 	bool isStreaming = false;
 
-	int CurPos() const {
-		int retval = fileOffset - bufSize[curBuffer] + streamOffset;
-		_dbg_assert_(retval >= 0);
-		return retval;
-	}
 };
 
 const int PSP_ATRAC_ALLDATA_IS_ON_MEMORY = -1;
@@ -201,10 +193,6 @@ public:
 	virtual int LoopStatus() const = 0;
 
 	virtual int CodecType() const = 0;
-
-	AudioDecoder *Decoder() const {
-		return decoder_;
-	}
 
 	// jointStereo only matters for Atrac3. Take it from the track header where there is one.
 	void CreateDecoder(int codecType, int bytesPerFrame, int channels, bool jointStereo);

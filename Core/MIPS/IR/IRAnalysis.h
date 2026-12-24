@@ -44,7 +44,6 @@ inline IRInstMeta GetIRMeta(const IRInst &inst) {
 
 bool IRReadsFromFPR(const IRInstMeta &inst, int reg, bool *directly = nullptr);
 bool IRReadsFromGPR(const IRInstMeta &inst, int reg, bool *directly = nullptr);
-bool IRWritesToGPR(const IRInstMeta &inst, int reg);
 bool IRWritesToFPR(const IRInstMeta &inst, int reg);
 int IRDestGPR(const IRInstMeta &inst);
 int IRDestFPRs(const IRInstMeta &inst, IRReg regs[4]);

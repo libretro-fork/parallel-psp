@@ -100,20 +100,12 @@ public:
 		_dbg_assert_(writePtr_);
 	}
 
-	void BeginNoReset() {
-		Map();
-	}
-
 	void End() {
 		Unmap();
 	}
 
 	void Map();
 	void Unmap();
-
-	bool IsReady() const {
-		return writePtr_ != nullptr;
-	}
 
 	// Recommended - lets you write directly into the buffer through the returned pointer.
 	// If you didn't end up using all the memory you grabbed here, then before calling Allocate or Push

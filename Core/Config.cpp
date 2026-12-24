@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <set>
+#include <random>
 #include <sstream>
 
 #include "ppsspp_config.h"
@@ -28,7 +29,6 @@
 #include "Common/Net/URL.h"
 
 #include "Common/Log.h"
-#include "Common/TimeUtil.h"
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/Data/Format/IniFile.h"
 #include "Common/Data/Text/I18n.h"
@@ -47,7 +47,6 @@
 #include "Core/Config.h"
 #include "Core/ConfigSettings.h"
 #include "Core/ConfigValues.h"
-#include "Core/KeyMap.h"
 #include "Core/HLE/sceUtility.h"
 #include "Core/Instance.h"
 #include "Core/Util/PathUtil.h"
@@ -150,9 +149,9 @@ int DefaultDepthRaster() {
 
 std::string CreateRandMAC() {
 	std::stringstream randStream;
-	srand(time(nullptr));
+	std::random_device random;
 	for (int i = 0; i < 6; i++) {
-		u32 value = rand() % 256;
+		u32 value = random() & 0xff;
 		if (i == 0) {
 			// Making sure the 1st 2-bits on the 1st byte of OUI are zero to prevent issue with some games (ie. Gran Turismo)
 			value &= 0xfc;
@@ -367,14 +366,6 @@ static int DefaultInternalResolution() {
 #endif
 }
 
-static int DefaultFastForwardMode() {
-#if PPSSPP_PLATFORM(ANDROID) || PPSSPP_PLATFORM(UWP) || PPSSPP_PLATFORM(IOS)
-	return (int)FastForwardMode::SKIP_FLIP;
-#else
-	return (int)FastForwardMode::CONTINUOUS;
-#endif
-}
-
 // See issue 14439. Should possibly even block these devices from selecting VK.
 const char * const vulkanDefaultBlacklist[] = {
 	"Sony:BRAVIA VH1",
@@ -430,58 +421,6 @@ static int DefaultGPUBackend() {
 
 	// TODO: On some additional Linux platforms, we should also default to Vulkan.
 	return (int)GPUBackend::OPENGL;
-}
-
-int Config::NextValidBackend() {
-	std::vector<std::string> split;
-	std::set<GPUBackend> failed;
-
-	SplitString(sFailedGPUBackends, ',', split);
-	for (const auto &str : split) {
-		if (!str.empty() && str != "ALL") {
-			failed.insert(GPUBackendFromString(str));
-		}
-	}
-
-	// Count these as "failed" too so we don't pick them.
-	SplitString(sDisabledGPUBackends, ',', split);
-	for (const auto &str : split) {
-		if (!str.empty()) {
-			failed.insert(GPUBackendFromString(str));
-		}
-	}
-
-	if (failed.count((GPUBackend)iGPUBackend)) {
-		ERROR_LOG(Log::Config, "Graphics backend failed for %d, trying another", iGPUBackend);
-
-#if !PPSSPP_PLATFORM(UWP)
-		if (!failed.count(GPUBackend::VULKAN) && VulkanMayBeAvailable()) {
-			return (int)GPUBackend::VULKAN;
-		}
-#endif
-#if PPSSPP_PLATFORM(WINDOWS)
-		if (!failed.count(GPUBackend::DIRECT3D11) && IsWin7OrHigher()) {
-			return (int)GPUBackend::DIRECT3D11;
-		}
-#endif
-#if PPSSPP_API(ANY_GL)
-		if (!failed.count(GPUBackend::OPENGL)) {
-			return (int)GPUBackend::OPENGL;
-		}
-#endif
-		// They've all failed.  Let them try the default - or on Android, OpenGL.
-		if (sFailedGPUBackends.find(",ALL") == std::string::npos) {
-			sFailedGPUBackends += ",ALL";
-		}
-		ERROR_LOG(Log::Config, "All graphics backends failed");
-#if PPSSPP_PLATFORM(ANDROID)
-		return (int)GPUBackend::OPENGL;
-#else
-		return DefaultGPUBackend();
-#endif
-	}
-
-	return iGPUBackend;
 }
 
 bool Config::IsBackendEnabled(GPUBackend backend) {
@@ -714,7 +653,7 @@ static const ConfigSetting soundSettings[] = {
 static bool DefaultShowTouchControls() {
 	switch (System_GetPropertyInt(SYSPROP_DEVICE_TYPE)) {
 	case DEVICE_TYPE_MOBILE:
-		return !KeyMap::HasBuiltinController(System_GetProperty(SYSPROP_NAME));
+		return true;
 	default:
 		return false;
 	}
@@ -723,34 +662,6 @@ static bool DefaultShowTouchControls() {
 static const float defaultControlScale = 1.15f;
 static const ConfigTouchPos defaultTouchPosShow = { -1.0f, -1.0f, defaultControlScale, true };
 static const ConfigTouchPos defaultTouchPosHide = { -1.0f, -1.0f, defaultControlScale, false };
-
-void TouchControlConfig::ResetLayout() {
-	// reset puts the settings in a state so they'll then get properly reinitialized in InitPadLayout.
-	// Intentionally don't modify 'show' here, this is only done in ResetToDefault.
-	auto reset = [](ConfigTouchPos *pos) {
-		pos->x = defaultTouchPosShow.x;
-		pos->y = defaultTouchPosShow.y;
-		pos->scale = defaultTouchPosShow.scale;
-	};
-	reset(&touchActionButtonCenter);
-	fActionButtonSpacing = 1.0f;
-	reset(&touchDpad);
-	fDpadSpacing = 1.0f;
-	reset(&touchStartKey);
-	reset(&touchSelectKey);
-	reset(&touchFastForwardKey);
-	reset(&touchLKey);
-	reset(&touchRKey);
-	reset(&touchAnalogStick);
-	reset(&touchRightAnalogStick);
-	reset(&touchPauseKey);
-
-	for (int i = 0; i < CUSTOM_BUTTON_COUNT; i++) {
-		reset(&touchCustom[i]);
-	}
-	fLeftStickHeadScale = 1.0f;
-	fRightStickHeadScale = 1.0f;
-}
 
 bool TouchControlConfig::ResetToDefault(std::string_view blockName) {
 	static const TouchControlConfig defaults = TouchControlConfig();
@@ -983,36 +894,11 @@ static const ConfigSectionMeta g_sectionMeta[] = {
 	{ &g_Config.gestureControls[1], gestureControlSettings, ARRAY_SIZE(gestureControlSettings), "GestureControls.Right", "General"},  // We read the old settings from [General], since most of them used to be there (except the analog stuff).
 };
 
-ConfigBlock *GetConfigBlockForSection(std::string_view sectionName) {
-	for (const ConfigSectionMeta &meta : g_sectionMeta) {
-		if (equals(meta.section, sectionName)) {
-			return meta.configBlock;
-		}
-	}
-	return nullptr;
-}
-
 const size_t numSections = ARRAY_SIZE(g_sectionMeta);
 
 std::map<const void *, std::pair<const ConfigBlock *, const ConfigSetting *>> &Config::getPtrLUT() {
 	static std::map<const void *, std::pair<const ConfigBlock *, const ConfigSetting *>> lut;
 	return lut;
-}
-
-int Config::GetDefaultValueInt(int *configSetting) {
-	const auto &lut = getPtrLUT();
-	auto it = lut.find(configSetting);
-	if (it != lut.end()) {
-		const ConfigBlock *block = it->second.first;
-		if (block->CanResetToDefault()) {
-			// TODO: Support this.
-			_dbg_assert_(false);
-			return NO_DEFAULT_INT;
-		}
-		const ConfigSetting *setting = it->second.second;
-		return setting->GetDefaultInt();
-	}
-	return NO_DEFAULT_INT;
 }
 
 void Config::Init() {
@@ -1034,12 +920,6 @@ Config::~Config() {
 	}
 }
 
-void Config::Reload() {
-	inReload_ = true;
-	Load();
-	inReload_ = false;
-}
-
 // Call this if you change the search path (such as when changing memstick directory. can't
 // really think of any other legit uses).
 void Config::UpdateIniLocation(const char *iniFileName, const char *controllerIniFilename) {
@@ -1052,29 +932,6 @@ void Config::UpdateIniLocation(const char *iniFileName, const char *controllerIn
 	bool exists;
 	iniFilename_ = FindConfigFile(searchPath_, useIniFilename ? iniFileName : ppssppIniFilename, &exists);
 	controllerIniFilename_ = FindConfigFile(searchPath_, useControllerIniFilename ? controllerIniFilename : controlsIniFilename, &exists);
-}
-
-bool Config::LoadAppendedConfig() {
-	IniFile iniFile;
-	if (!iniFile.Load(appendedConfigFileName_)) {
-		ERROR_LOG(Log::Config, "Failed to read appended config '%s'.", appendedConfigFileName_.c_str());
-		return false;
-	}
-
-	for (const ConfigSectionMeta &meta : g_sectionMeta) {
-		Section *section = iniFile.GetSection(meta.section);
-		if (!section) {
-			continue;
-		}
-		for (size_t j = 0; j < meta.settingsCount; j++) {
-			meta.settings[j].ReadFromIniSection(meta.configBlock, section, false);
-		}
-	}
-
-	INFO_LOG(Log::Config, "Loaded appended config '%s'.", appendedConfigFileName_.c_str());
-
-	Save("Loaded appended config"); // Let's prevent reset
-	return true;
 }
 
 void Config::ReadAllSettings(const IniFile &iniFile) {
@@ -1101,18 +958,7 @@ void Config::ReadAllSettings(const IniFile &iniFile) {
 	}
 }
 
-std::string Config::GetConfigAsString() {
-	Config::Save("beforecopy");
-	std::string temp;
-	if (File::ReadTextFileToString(iniFilename_, &temp)) {
-		return temp;
-	}
-	return "";
-}
-
 void Config::Load(const char *iniFileName, const char *controllerIniFilename) {
-	double startTime = time_now_d();
-
 	if (!bUpdatedInstanceCounter) {
 		InitInstanceCounter();
 		bUpdatedInstanceCounter = true;
@@ -1181,119 +1027,11 @@ void Config::Load(const char *iniFileName, const char *controllerIniFilename) {
 		}
 	}
 
-	INFO_LOG(Log::Config, "Loading controller config: %s", controllerIniFilename_.c_str());
-	bSaveSettings = true;
-
-	LoadStandardControllerIni();
-
-	// So this is all the way down here to overwrite the controller settings
-	// sadly it won't benefit from all the "version conversion" going on up-above
-	// but these configs shouldn't contain older versions anyhow
 	_dbg_assert_(!IsGameSpecific());
 
 	PostLoadCleanup();
 
-	INFO_LOG(Log::Config, "Config loaded: '%s' (%0.1f ms)", iniFilename_.c_str(), (time_now_d() - startTime) * 1000.0);
-}
-
-bool Config::ShouldSaveSetting(const void *ptr) const {
-	return std::find(settingsNotToSave_.begin(), settingsNotToSave_.end(), ptr) == settingsNotToSave_.end();
-}
-
-// If we're in game specific mode, we need to:
-// * Save the game-specific settings to the game-specific ini file.
-// * Then, save the NON-game-specific settings ONLY to the regular ini file!
-bool Config::Save(const char *saveReason) {
-	double startTime = time_now_d();
-	if (!IsFirstInstance()) {
-		// TODO: Should we allow saving config if started from a different directory?
-		// How do we tell?
-		WARN_LOG(Log::Config, "Not saving config - secondary instances don't.");
-		// Don't want to retry or something.
-		return true;
-	}
-
-	if (!iniFilename_.empty() && g_Config.bSaveSettings) {
-		if (IsGameSpecific()) {
-			// Save just the game-specific settings to the game-specific ini.
-			SaveGameConfig(gameId_, "");  // we don't pass a title, it was stored in the ini the first time.
-		}
-
-		PreSaveCleanup();
-
-		IniFile iniFile;
-		if (!iniFile.Load(iniFilename_)) {
-			WARN_LOG(Log::Config, "Likely saving config for first time - couldn't read ini '%s'", iniFilename_.c_str());
-		}
-
-		// Need to do this somewhere...
-		bFirstRun = false;
-
-		// Do the writing.
-		for (const ConfigSectionMeta &meta : g_sectionMeta) {
-			Section *section = iniFile.GetOrCreateSection(meta.section);
-			ConfigBlock *configBlock = meta.configBlock;
-			for (size_t j = 0; j < meta.settingsCount; j++) {
-				if (IsGameSpecific() && (meta.settings[j].Flags() & CfgFlag::PER_GAME)) {
-					// Skip per-game settings in non-game-specific ini.
-					continue;
-				}
-				if (!ShouldSaveSetting(meta.settings[j].GetVoidPtr(configBlock))) {
-					// Skip settings marked as "don't save".
-					DEBUG_LOG(Log::Config, "Not saving setting '%.*s' as marked as don't save.", STR_VIEW(meta.settings[j].IniKey()));
-					continue;
-				}
-				meta.settings[j].WriteToIniSection(configBlock, section);
-			}
-		}
-
-		Section *pinnedPaths = iniFile.GetOrCreateSection("PinnedPaths");
-		pinnedPaths->Clear();
-		for (size_t i = 0; i < vPinnedPaths.size(); ++i) {
-			char keyName[64];
-			snprintf(keyName, sizeof(keyName), "Path%d", (int)i);
-			pinnedPaths->Set(keyName, vPinnedPaths[i]);
-		}
-
-		// TODO: relocate me before PR
-		Section *hostOverrideSetting = iniFile.GetOrCreateSection("HostAliases");
-		hostOverrideSetting->Clear();
-		for (auto& it : mHostToAlias) {
-			hostOverrideSetting->Set(it.first.c_str(), it.second.c_str());
-		}
-
-		Section *control = iniFile.GetOrCreateSection("Control");
-		control->Delete("DPadRadius");
-
-		Section *log = iniFile.GetOrCreateSection(logSectionName);
-		g_logManager.SaveConfig(log);
-
-		if (!iniFile.Save(iniFilename_)) {
-			ERROR_LOG(Log::Config, "Error saving config (%s) - can't write ini '%s'", saveReason, iniFilename_.c_str());
-			return false;
-		}
-		INFO_LOG(Log::Config, "Config saved (%s): '%s' (%0.1f ms)", saveReason, iniFilename_.c_str(), (time_now_d() - startTime) * 1000.0);
-
-		if (!IsGameSpecific()) {
-			// These settings can be game specific, and so are handled in SaveGameConfig().
-			IniFile controllerIniFile;
-			if (!controllerIniFile.Load(controllerIniFilename_)) {
-				ERROR_LOG(Log::Config, "Error saving controller config - can't read ini first '%s'", controllerIniFilename_.c_str());
-			}
-			KeyMap::SaveToIni(controllerIniFile);
-			if (!controllerIniFile.Save(controllerIniFilename_)) {
-				ERROR_LOG(Log::Config, "Error saving config - can't write ini '%s'", controllerIniFilename_.c_str());
-				return false;
-			}
-			INFO_LOG(Log::Config, "Controller config saved: %s", controllerIniFilename_.c_str());
-		}
-
-		PostSaveCleanup();
-	} else {
-		INFO_LOG(Log::Config, "Not saving config");
-	}
-
-	return true;
+	INFO_LOG(Log::Config, "Config loaded: '%s'", iniFilename_.c_str());
 }
 
 // A lot more cleanup tasks should be moved into here, and some of these are severely outdated.
@@ -1355,148 +1093,6 @@ void Config::PostLoadCleanup() {
 	iInflightFrames = std::clamp(iInflightFrames, 1, 2);
 }
 
-void Config::PreSaveCleanup() {
-	if (jitForcedOff) {
-		// If we forced jit off and it's still set to IR, change it back to jit.
-		if (g_Config.iCpuCore == (int)CPUCore::IR_INTERPRETER)
-			g_Config.iCpuCore = (int)CPUCore::JIT;
-	}
-}
-
-void Config::PostSaveCleanup() {
-	if (jitForcedOff) {
-		// Force JIT off again just in case Config::Save() is called without exiting PPSSPP.
-		if (g_Config.iCpuCore == (int)CPUCore::JIT)
-			g_Config.iCpuCore = (int)CPUCore::IR_INTERPRETER;
-	}
-}
-
-void Config::NotifyUpdatedCpuCore() {
-	if (jitForcedOff && g_Config.iCpuCore == (int)CPUCore::IR_INTERPRETER) {
-		// No longer forced off, the user set it to IR jit.
-		jitForcedOff = false;
-	}
-}
-
-void Config::SetSearchPath(const Path &searchPath) {
-	searchPath_ = searchPath;
-}
-
-void Config::RestoreDefaults(RestoreSettingsBits whatToRestore, bool log) {
-	if (IsGameSpecific()) {
-		// TODO: This could be done in a cleaner way.
-		DeleteGameConfig(gameId_);
-		CreateGameConfig(gameId_);
-		Load();
-	} else {
-		if (whatToRestore & RestoreSettingsBits::SETTINGS) {
-			// Read settings. Note, ConfigBlocks can now support their own defaulting mechanism.
-			for (const auto &meta : g_sectionMeta) {
-				ConfigBlock *configBlock = meta.configBlock;
-				bool applyDefaultPerSetting = true;
-				if (!configBlock->ResetToDefault(meta.section)) {
-					// Reset the settings one by one.
-					for (size_t j = 0; j < meta.settingsCount; j++) {
-						meta.settings[j].RestoreToDefault(configBlock, log);
-					}
-				}
-			}
-		}
-
-		if (whatToRestore & RestoreSettingsBits::CONTROLS) {
-			KeyMap::RestoreDefault();
-		}
-
-		if (whatToRestore & RestoreSettingsBits::RECENT) {
-			currentDirectory = defaultCurrentDirectory;
-		}
-	}
-}
-
-bool Config::HasGameConfig(std::string_view gameId) {
-	if (gameId.empty()) {
-		return false;
-	}
-	bool exists = false;
-	Path fullIniFilePath = GetGameConfigFilePath(searchPath_, gameId, &exists);
-	return exists;
-}
-
-bool Config::CreateGameConfig(std::string_view gameId) {
-	if (gameId.empty()) {
-		return false;
-	}
-	bool exists;
-	Path fullIniFilePath = GetGameConfigFilePath(searchPath_, gameId, &exists);
-
-	if (exists) {
-		INFO_LOG(Log::Config, "Game config already exists");
-		return false;
-	}
-
-	File::CreateEmptyFile(fullIniFilePath);
-	return true;
-}
-
-bool Config::DeleteGameConfig(std::string_view gameId) {
-	bool exists = false;
-	Path fullIniFilePath = GetGameConfigFilePath(searchPath_, gameId, &exists);
-
-	if (exists) {
-		if (System_GetPropertyBool(SYSPROP_HAS_TRASH_BIN)) {
-			System_MoveToTrash(fullIniFilePath);
-		} else {
-			File::Delete(fullIniFilePath);
-		}
-	}
-	return true;
-}
-
-bool Config::SaveGameConfig(const std::string &gameId, std::string_view titleForComment) {
-	if (gameId.empty()) {
-		return false;
-	}
-
-	if (gameId_.empty()) {
-		INFO_LOG(Log::G3D, "Switching to game-specific mode for saving config: %s", gameId.c_str());
-		gameId_ = gameId;
-	}
-
-	bool exists;
-	Path fullIniFilePath = GetGameConfigFilePath(searchPath_, gameId, &exists);
-
-	IniFile iniFile;
-
-	// Just like regular configs, we should load and save, in order to preserve things like comments.
-	iniFile.Load(fullIniFilePath);
-
-	Section *top = iniFile.GetOrCreateSection("");
-	if (top->Lines().empty() && !titleForComment.empty()) {
-		top->AddComment(StringFromFormat("Game config for %s - %.*s", gameId.c_str(), STR_VIEW(titleForComment)));
-	}
-
-	PreSaveCleanup();
-
-	// Do all the actual saving.
-	for (const ConfigSectionMeta &meta : g_sectionMeta) {
-		Section *section = iniFile.GetOrCreateSection(meta.section);
-		ConfigBlock *configBlock = meta.configBlock;
-		for (size_t j = 0; j < meta.settingsCount; j++) {
-			if (meta.settings[j].PerGame()) {
-				meta.settings[j].WriteToIniSection(configBlock, section);
-			}
-		}
-	}
-
-	KeyMap::SaveToIni(iniFile);
-	iniFile.Save(fullIniFilePath);
-
-	INFO_LOG(Log::Config, "Game-specific config saved: '%s'", fullIniFilePath.c_str());
-
-	PostSaveCleanup();
-	return true;
-}
-
 bool Config::LoadGameConfig(const std::string &gameId) {
 	bool exists;
 	Path iniFileNameFull = GetGameConfigFilePath(searchPath_, gameId, &exists);
@@ -1530,15 +1126,6 @@ bool Config::LoadGameConfig(const std::string &gameId) {
 		}
 	}
 
-	KeyMap::LoadFromIni(iniFile);
-
-	if (!appendedConfigFileName_.ToString().empty() &&
-		std::find(appendedConfigUpdatedGames_.begin(), appendedConfigUpdatedGames_.end(), gameId) == appendedConfigUpdatedGames_.end()) {
-
-		LoadAppendedConfig();
-		appendedConfigUpdatedGames_.push_back(gameId);
-	}
-
 	PostLoadCleanup();
 
 	DEBUG_LOG(Log::Config, "Game-specific config loaded: %s", gameId_.c_str());
@@ -1546,30 +1133,13 @@ bool Config::LoadGameConfig(const std::string &gameId) {
 }
 
 void Config::UnloadGameConfig() {
-	_dbg_assert_(IsGameSpecific());
-
-	// Leave game-specific mode.
 	gameId_.clear();
 
 	// Reload all settings from the main ini file.
 	IniFile iniFile;
 	iniFile.Load(iniFilename_);
-
 	ReadAllSettings(iniFile);
-
-	LoadStandardControllerIni();
 	PostLoadCleanup();
-}
-
-void Config::LoadStandardControllerIni() {
-	IniFile controllerIniFile;
-	if (!controllerIniFile.Load(controllerIniFilename_)) {
-		WARN_LOG(Log::Config, "Failed to read '%s'. Setting controller config to default.", controllerIniFilename_.c_str());
-		KeyMap::RestoreDefault();
-	} else {
-		// Continue anyway to initialize the config. It will just restore the defaults.
-		KeyMap::LoadFromIni(controllerIniFile);
-	}
 }
 
 // This matches exactly the old shift-based curve.
@@ -1600,6 +1170,3 @@ int MultiplierToVolume100(float multiplier) {
 	return (int)(powf(multiplier, 1.0f / 1.75f) * 100.f + 0.5f);
 }
 
-float UIScaleFactorToMultiplier(int factor) {
-	return powf(2.0f, (float)factor / 8.0f);
-}

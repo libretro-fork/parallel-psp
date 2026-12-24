@@ -62,8 +62,6 @@ enum class IdentifiedFileType {
 	UNKNOWN,
 };
 
-const char *IdentifiedFileTypeToString(IdentifiedFileType type);
-
 // NB: It is a REQUIREMENT that implementations of this class are entirely thread safe!
 // TODO: actually, is it really?
 class FileLoader {
@@ -162,8 +160,6 @@ Path ResolvePBPFile(const Path &filename);
 
 IdentifiedFileType Identify_File(FileLoader *fileLoader, std::string *errorString);
 
-bool UmdReplace(const Path &filepath, FileLoader **fileLoader, std::string &error);
-
 enum class ArchiveType {
 	ZIP,
 	SevenZ,
@@ -204,7 +200,5 @@ struct ZipFileInfo {
 };
 
 ZipContainer ZipOpenPath(const Path &fileName);
-void ZipClose(ZipContainer &z);
 
 void DetectZipFileContents(const ZipContainer &z, ZipFileInfo *info);
-bool DetectArchiveContents(VFSInterface *vfs, ZipFileInfo *info);

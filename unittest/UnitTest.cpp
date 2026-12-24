@@ -71,14 +71,11 @@
 #if PPSSPP_ARCH(SSE2)
 #include <immintrin.h>
 #endif
-
-#include "Common/Input/InputState.h"
 #include "Common/Math/math_util.h"
 #include "Common/System/NativeApp.h"
 #include "Common/System/System.h"
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/Data/Format/IniFile.h"
-#include "Common/TimeUtil.h"
 
 #include "Common/ArmEmitter.h"
 #include "Common/BitScan.h"
@@ -110,7 +107,6 @@
 #include "Core/FileSystems/FileSystem.h"
 #include "Core/FileSystems/ISOFileSystem.h"
 #include "Core/MemMap.h"
-#include "Core/KeyMap.h"
 #include "Core/HLE/sceCtrl.h"
 #include "Core/Util/PathUtil.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
@@ -2592,46 +2588,6 @@ static bool TestSmallDataConvert() {
 	return true;
 }
 
-bool TestInputMapping() {
-	InputMapping mapping;
-	mapping.deviceId = DEVICE_ID_PAD_0;
-	mapping.keyCode = 20;
-	InputMapping mapping2;
-	mapping2.deviceId = DEVICE_ID_PAD_8;
-	mapping2.keyCode = 38;
-	std::string cfg = mapping.ToConfigString();
-
-	InputMapping parsedMapping = InputMapping::FromConfigString(cfg);
-	EXPECT_EQ_INT(parsedMapping.deviceId, mapping.deviceId);
-	EXPECT_EQ_INT(parsedMapping.keyCode, mapping.keyCode);
-
-	using KeyMap::MultiInputMapping;
-	MultiInputMapping multi(mapping);
-
-	EXPECT_EQ_STR(multi.ToConfigString(), mapping.ToConfigString());
-
-	multi.mappings.push_back(mapping2);
-	EXPECT_FALSE(multi.EqualsSingleMapping(mapping));
-	EXPECT_TRUE(multi.mappings.contains(mapping2));
-	EXPECT_TRUE(multi.mappings.contains(mapping));
-
-	std::string cfgMulti = multi.ToConfigString();
-
-	EXPECT_EQ_STR(cfgMulti, std::string("10-20:18-38"));
-
-	MultiInputMapping parsedMulti = MultiInputMapping::FromConfigString(cfgMulti);
-
-	EXPECT_EQ_INT((int)parsedMulti.mappings.size(), 2);
-
-	// OK, both single and multiple mappings parse. Let's now see if the old parsing can handle a multimapping.
-	// This is a requirement for the new format.
-
-	InputMapping parsedMultiSingle = InputMapping::FromConfigString(cfgMulti);  // yes this is an intentional mismatch
-	// We should get the first mapping.
-	EXPECT_TRUE(parsedMultiSingle == mapping);
-	return true;
-}
-
 bool TestEscapeMenuString() {
 	char c;
 	std::string temp = UnescapeMenuString("&File", &c);
@@ -3212,7 +3168,6 @@ TestItem availableTests[] = {
 	TEST_ITEM(TinySet),
 	TEST_ITEM(FastVec),
 	TEST_ITEM(SmallDataConvert),
-	TEST_ITEM(InputMapping),
 	TEST_ITEM(EscapeMenuString),
 	TEST_ITEM(VFS),
 	TEST_ITEM(Substitutions),
@@ -3248,7 +3203,6 @@ int main(int argc, const char *argv[]) {
 	// Never block on a modal dialog - these get run from CI and from tooling.
 	SetupCRT(true);
 	SetCurrentThreadName("UnitTest");
-	TimeInit();
 	InstallX86Disassembler();
 
 	printf("CPU name: %s\n", cpu_info.cpu_string);

@@ -25,7 +25,6 @@
 
 
 #include "Common/Thread/ThreadUtil.h"
-#include "Common/TimeUtil.h"
 #include "Core/Core.h"
 #include "Core/CoreTiming.h"
 #include "Common/System/OSD.h"
@@ -551,7 +550,7 @@ void actOnPingPacket(SceNetAdhocMatchingContext * context, SceNetEtherAddr * sen
 	// Found Peer
 	if (peer != NULL) {
 		// Update Receive Timer
-		peer->lastping = CoreTiming::GetGlobalTimeUsScaled(); //time_now_d()*1000000.0;
+		peer->lastping = CoreTiming::GetGlobalTimeUsScaled();
 	}
 }
 
@@ -603,7 +602,7 @@ void actOnHelloPacket(SceNetAdhocMatchingContext * context, SceNetEtherAddr * se
 				peer->state = PSP_ADHOC_MATCHING_PEER_OFFER;
 
 				// Initialize Ping Timer
-				peer->lastping = CoreTiming::GetGlobalTimeUsScaled(); //time_now_d()*1000000.0;
+				peer->lastping = CoreTiming::GetGlobalTimeUsScaled();
 
 				// Link Peer into List
 				peer->next = context->peerlist;
@@ -678,7 +677,7 @@ void actOnJoinPacket(SceNetAdhocMatchingContext * context, SceNetEtherAddr * sen
 						peer->state = PSP_ADHOC_MATCHING_PEER_INCOMING_REQUEST;
 
 						// Initialize Ping Timer
-						peer->lastping = CoreTiming::GetGlobalTimeUsScaled(); //time_now_d()*1000000.0;
+						peer->lastping = CoreTiming::GetGlobalTimeUsScaled();
 
 						// Link Peer into List
 						peer->next = context->peerlist;
@@ -1013,7 +1012,7 @@ void actOnBirthPacket(SceNetAdhocMatchingContext * context, SceNetEtherAddr * se
 	sibling->state = PSP_ADHOC_MATCHING_PEER_CHILD;
 
 	// Initialize Ping Timer
-	sibling->lastping = CoreTiming::GetGlobalTimeUsScaled(); //time_now_d()*1000000.0;
+	sibling->lastping = CoreTiming::GetGlobalTimeUsScaled();
 
 
 	// Link Peer
@@ -1201,7 +1200,7 @@ static void MatchingInputPass(SceNetAdhocMatchingContext *context, int matchingI
 	int rxbuflen;
 
 	while (context->inputRunning) {
-		now = CoreTiming::GetGlobalTimeUsScaled(); //time_now_d()*1000000.0;
+		now = CoreTiming::GetGlobalTimeUsScaled();
 
 		// Hello Message Sending Context with unoccupied Slots
 		if ((context->mode == PSP_ADHOC_MATCHING_MODE_PARENT && (countChildren(context) < (context->maxpeers - 1))) || (context->mode == PSP_ADHOC_MATCHING_MODE_P2P && findP2P(context) == NULL)) {
@@ -1313,7 +1312,7 @@ static void MatchingInputPass(SceNetAdhocMatchingContext *context, int matchingI
 				if (peer != NULL)
 					truncate_cpy(name, sizeof(name), (const char*)peer->nickname.data);
 				WARN_LOG(Log::sceNet, "InputLoop[%d]: Unknown Source Port from [%s][%s:%u -> %u] (Recved=%i, Length=%i)", matchingId, name, mac2str(&sendermac).c_str(), senderport, context->port, recvresult, rxbuflen);
-				g_OSD.Show(OSDType::MESSAGE_WARNING, std::string(n->T("AM: Data from Unknown Port")) + std::string(" [") + std::string(name) + std::string("]:") + std::to_string(senderport) + std::string(" -> ") + std::to_string(context->port) + std::string(" (") + std::to_string(portOffset) + std::string(")"), 0.0f, "unknowndata");
+				OSDMessage(OSDType::MESSAGE_WARNING, std::string(n->T("AM: Data from Unknown Port")) + std::string(" [") + std::string(name) + std::string("]:") + std::to_string(senderport) + std::string(" -> ") + std::to_string(context->port) + std::string(" (") + std::to_string(portOffset) + std::string(")"));
 			}
 			// Keep tracks of re-mapped peer's ports for further communication. 
 			// Note: This will only works if this player were able to receives data on normal port from other players (ie. this player's port wasn't remapped)

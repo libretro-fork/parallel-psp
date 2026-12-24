@@ -24,7 +24,6 @@
 #include "Common/File/FileUtil.h"
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
-#include "Common/TimeUtil.h"
 #include "Core/Config.h"
 #include "Core/MemMap.h"
 #include "Core/System.h"
@@ -693,65 +692,6 @@ namespace MIPSAnalyst {
 		return writeVal != prevVal;
 	}
 
-	AnalysisResults Analyze(u32 address) {
-		const int MAX_ANALYZE = 10000;
-
-		AnalysisResults results;
-
-		//set everything to -1 (FF)
-		memset(&results, 255, sizeof(AnalysisResults));
-		for (int i = 0; i < MIPS_NUM_GPRS; i++) {
-			results.r[i].used = false;
-			results.r[i].readCount = 0;
-			results.r[i].writeCount = 0;
-			results.r[i].readAsAddrCount = 0;
-		}
-
-		for (u32 addr = address, endAddr = address + MAX_ANALYZE; addr <= endAddr; addr += 4) {
-			MIPSOpcode op = Memory::Read_Instruction(addr, true);
-			MIPSInfo info = MIPSGetInfo(op);
-
-			MIPSGPReg rs = MIPS_GET_RS(op);
-			MIPSGPReg rt = MIPS_GET_RT(op);
-
-			if (info & IN_RS) {
-				if ((info & IN_RS_ADDR) == IN_RS_ADDR) {
-					results.r[rs].MarkReadAsAddr(addr);
-				} else {
-					results.r[rs].MarkRead(addr);
-				}
-			}
-
-			if (info & IN_RT) {
-				results.r[rt].MarkRead(addr);
-			}
-
-			MIPSGPReg outReg = GetOutGPReg(op);
-			if (outReg != MIPS_REG_INVALID) {
-				results.r[outReg].MarkWrite(addr);
-			}
-
-			if (info & DELAYSLOT) {
-				// Let's just finish the delay slot before bailing.
-				endAddr = addr + 4;
-			}
-		}
-
-		int numUsedRegs = 0;
-		static int totalUsedRegs = 0;
-		static int numAnalyzings = 0;
-		for (int i = 0; i < MIPS_NUM_GPRS; i++) {
-			if (results.r[i].used) {
-				numUsedRegs++;
-			}
-		}
-		totalUsedRegs += numUsedRegs;
-		numAnalyzings++;
-		VERBOSE_LOG(Log::CPU, "[ %08x ] Used regs: %i Average: %f", address, numUsedRegs, (float)totalUsedRegs / (float)numAnalyzings);
-
-		return results;
-	}
-	
 	void Reset() {
 		functions.clear();
 		hashToFunction.clear();
@@ -1184,40 +1124,6 @@ skip:
 		return std::find(funcs.begin(), funcs.end(), name) != funcs.end();
 	}
 
-	void RegisterFunction(u32 startAddr, u32 size, const char *name) {
-
-
-		// Check if we have this already
-		for (auto iter = functions.begin(); iter != functions.end(); iter++) {
-			if (iter->start == startAddr) {
-				// Let's just add it to the hashmap.
-				if (iter->hasHash && size > 16 && SkipFuncHash(name)) {
-					HashMapFunc hfun;
-					hfun.hash = iter->hash;
-					strncpy(hfun.name, name, 64);
-					hfun.name[63] = 0;
-					hfun.size = size;
-					hashMap.insert(hfun);
-					return;
-				} else if (!iter->hasHash || size == 0) {
-					ERROR_LOG(Log::HLE, "%s: %08x %08x : match but no hash (%i) or no size", name, startAddr, size, iter->hasHash);
-				}
-			}
-		}
-
-		// Cheats a little.
-		AnalyzedFunction fun;
-		fun.start = startAddr;
-		fun.end = startAddr + size - 4;
-		fun.size = size;
-		fun.isStraightLeaf = false;  // dunno really
-		strncpy(fun.name, name, 64);
-		fun.name[63] = 0;
-		functions.push_back(fun);
-
-		HashFunctions();
-	}
-
 	// endAddr is exclusive.
 	void ForgetFunctions(u32 startAddr, u32 endAddr) {
 
@@ -1254,16 +1160,6 @@ skip:
 		} else if (originalSize != functions.size()) {
 			UpdateHashToFunctionMap();
 		}
-	}
-
-	bool GetAnalyzedFunctionAt(u32 addr, AnalyzedFunction *out) {
-		for (auto iter = functions.begin(), end = functions.end(); iter != end; ++iter) {
-			if (iter->start <= addr && iter->end >= addr) {
-				*out = *iter;
-				return true;
-			}
-		}
-		return false;
 	}
 
 	void RehashFunctions() {
@@ -1394,23 +1290,6 @@ skip:
 			hashMap.insert(mf);
 		}
 		fclose(file);
-	}
-
-	std::vector<MIPSGPReg> GetInputRegs(MIPSOpcode op) {
-		std::vector<MIPSGPReg> vec;
-		MIPSInfo info = MIPSGetInfo(op);
-		if (info & IN_RS) vec.push_back(MIPS_GET_RS(op));
-		if (info & IN_RT) vec.push_back(MIPS_GET_RT(op));
-		return vec;
-	}
-
-	std::vector<MIPSGPReg> GetOutputRegs(MIPSOpcode op) {
-		std::vector<MIPSGPReg> vec;
-		MIPSInfo info = MIPSGetInfo(op);
-		if (info & OUT_RD) vec.push_back(MIPS_GET_RD(op));
-		if (info & OUT_RT) vec.push_back(MIPS_GET_RT(op));
-		if (info & OUT_RA) vec.push_back(MIPS_REG_RA);
-		return vec;
 	}
 
 	MipsOpcodeInfo GetOpcodeInfo(DebugInterface *cpu, u32 address) {

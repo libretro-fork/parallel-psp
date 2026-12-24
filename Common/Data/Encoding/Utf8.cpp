@@ -79,30 +79,8 @@ int u8_wc_toutf8(char *dest, uint32_t ch)
 }
 
 /* charnum => byte offset */
-int u8_offset(const char *str, int charnum)
-{
-  int offs=0;
-
-  while (charnum > 0 && str[offs]) {
-    (void)(isutf(str[++offs]) || isutf(str[++offs]) ||
-         isutf(str[++offs]) || ++offs);
-    charnum--;
-  }
-  return offs;
-}
 
 /* byte offset => charnum */
-int u8_charnum(const char *s, int offset)
-{
-  int charnum = 0, offs=0;
-
-  while (offs < offset && s[offs]) {
-    (void)(isutf(s[++offs]) || isutf(s[++offs]) ||
-         isutf(s[++offs]) || ++offs);
-    charnum++;
-  }
-  return charnum;
-}
 
 /* reads the next utf-8 sequence out of a string, updating an index */
 uint32_t u8_nextchar(const char *s, int *index, size_t size) {
@@ -134,17 +112,6 @@ void u8_dec(const char *s, int *i) {
 		isutf(s[--(*i)]) || --(*i));
 }
 
-bool AnyEmojiInString(std::string_view str, size_t byteCount) {
-	int i = 0;
-	while (i < byteCount) {
-		uint32_t c = u8_nextchar(str.data(), &i, str.size());
-		if (CodepointIsProbablyEmoji(c)) {
-			return true;
-		}
-	}
-	return false;
-}
-
 int UTF8StringNonASCIICount(std::string_view utf8string) {
 	UTF8 utf(utf8string);
 	int count = 0;
@@ -154,10 +121,6 @@ int UTF8StringNonASCIICount(std::string_view utf8string) {
 			++count;
 	}
 	return count;
-}
-
-bool UTF8StringHasNonASCII(std::string_view utf8string) {
-	return UTF8StringNonASCIICount(utf8string) > 0;
 }
 
 #ifdef _WIN32
@@ -317,45 +280,6 @@ std::string ReplaceInvalidUTF8(std::string_view utf8string) {
 	return s;
 }
 
-static size_t ConvertUTF8ToUCS2Internal(char16_t *dest, size_t destSize, std::string_view source) {
-	const char16_t *const orig = dest;
-	const char16_t *const destEnd = dest + destSize;
-
-	UTF8 utf(source);
-
-	char16_t *destw = (char16_t *)dest;
-	const char16_t *const destwEnd = destw + destSize;
-
-	// Ignores characters outside the BMP.
-	while (uint32_t c = utf.next()) {
-		if (destw + UTF16LE::encodeUnitsUCS2(c) >= destwEnd) {
-			break;
-		}
-		destw += UTF16LE::encodeUCS2(destw, c);
-	}
-
-	// No ++ to not count the null-terminator in length.
-	if (destw < destEnd) {
-		*destw = 0;
-	}
-
-	return destw - orig;
-}
-
-std::u16string ConvertUTF8ToUCS2(std::string_view source) {
-	std::u16string dst;
-	dst.resize(source.size() + 1, 0);  // multiple UTF-8 chars will be one UCS2 char. But we need to leave space for a terminating null.
-	size_t realLen = ConvertUTF8ToUCS2Internal(&dst[0], dst.size(), source);
-	dst.resize(realLen);
-	return dst;
-}
-
-std::string CodepointToUTF8(uint32_t codePoint) {
-	char temp[16]{};
-	UTF8::encode(temp, codePoint);
-	return std::string(temp);
-}
-
 // Helper function to encode a Unicode code point into UTF-8, but doesn't support 4-byte output.
 size_t encode_utf8_modified(uint32_t code_point, unsigned char* output) {
 	if (code_point <= 0x7F) {
@@ -435,52 +359,6 @@ void ConvertUTF8ToJavaModifiedUTF8(std::string *output, std::string_view input) 
 		}
 	}
 	output->resize(out_idx);
-}
-
-std::string NormalizeForSearch(std::string_view input) {
-	std::string result;
-	// Pre-allocating input size is a good heuristic, though the
-	// result could be slightly smaller after normalization.
-	result.reserve(input.size());
-
-	int index = 0;
-	int size = static_cast<int>(input.size());
-	char buffer[4]; // Temporary buffer for UTF-8 encoding
-
-	while (index < size) {
-		uint32_t codepoint = u8_nextchar(input.data(), &index, size);
-
-		// Skip spaces and control characters.
-		if (codepoint <= 0x20) {
-			continue;
-		}
-
-		// 1. Convert Fullwidth Roman/Numbers to ASCII
-		// These are common in Japanese game names.
-		// Range: U+FF01 (！) to U+FF5E (～)
-		if (codepoint >= 0xFF01 && codepoint <= 0xFF5E) {
-			codepoint -= 0xFEE0;
-		}
-		// Convert Fullwidth Space (U+3000) to standard space
-		else if (codepoint == 0x3000) {
-			codepoint = 0x20;
-		}
-
-		// 2. Lowercase (Basic Latin range)
-		// We do this after the wide-to-ascii conversion to catch characters
-		// that were originally wide uppercase (e.g., 'Ａ' -> 'A' -> 'a').
-		if (codepoint >= 'A' && codepoint <= 'Z') {
-			codepoint += ('a' - 'A');
-		}
-
-		// 3. Re-encode back to UTF-8
-		int bytes_written = u8_wc_toutf8(buffer, codepoint);
-		if (bytes_written > 0) {
-			result.append(buffer, bytes_written);
-		}
-	}
-
-	return result;
 }
 
 #ifndef _WIN32

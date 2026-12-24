@@ -201,24 +201,6 @@ bool GPUBreakpoints::IsBreakpoint(u32 pc, u32 op) {
 	return false;
 }
 
-bool GPUBreakpoints::IsAddressBreakpoint(u32 addr, bool &temp) {
-	if (breakPCsCount == 0) {
-		temp = false;
-		return false;
-	}
-
-	temp = breakPCsTemp.find(addr) != breakPCsTemp.end();
-	return breakPCs.find(addr) != breakPCs.end();
-}
-
-bool GPUBreakpoints::IsAddressBreakpoint(u32 addr) {
-	if (breakPCsCount == 0) {
-		return false;
-	}
-
-	return breakPCs.find(addr) != breakPCs.end();
-}
-
 bool GPUBreakpoints::IsTextureBreakpoint(u32 addr, bool &temp) {
 	if (breakTexturesCount == 0) {
 		temp = false;
@@ -259,14 +241,6 @@ bool GPUBreakpoints::IsRenderTargetBreakpoint(u32 addr) {
 	return breakRenderTargets.find(addr) != breakRenderTargets.end();
 }
 
-bool GPUBreakpoints::IsOpBreakpoint(u32 op, bool &temp) const {
-	return IsCmdBreakpoint(op >> 24, temp);
-}
-
-bool GPUBreakpoints::IsOpBreakpoint(u32 op) const {
-	return IsCmdBreakpoint(op >> 24);
-}
-
 bool GPUBreakpoints::IsCmdBreakpoint(u8 cmd, bool &temp) const {
 	temp = breakCmdsTemp[cmd];
 	return breakCmds[cmd];
@@ -290,23 +264,6 @@ bool GPUBreakpoints::HasAnyBreakpoints() const {
 	return false;
 }
 
-void GPUBreakpoints::AddAddressBreakpoint(u32 addr, bool temp) {
-	if (temp) {
-		if (breakPCs.find(addr) == breakPCs.end()) {
-			breakPCsTemp.insert(addr);
-			breakPCs[addr].isConditional = false;
-		}
-		// Already normal breakpoint, let's not make it temporary.
-	} else {
-		// Remove the temporary marking.
-		breakPCsTemp.erase(addr);
-		breakPCs.emplace(addr, BreakpointInfo{});
-	}
-
-	breakPCsCount = breakPCs.size();
-	hasBreakpoints_ = true;
-}
-
 void GPUBreakpoints::AddCmdBreakpoint(u8 cmd, bool temp) {
 	if (temp) {
 		if (!breakCmds[cmd]) {
@@ -326,142 +283,9 @@ void GPUBreakpoints::AddCmdBreakpoint(u8 cmd, bool temp) {
 	hasBreakpoints_ = true;
 }
 
-void GPUBreakpoints::AddTextureBreakpoint(u32 addr, bool temp) {
-	if (temp) {
-		if (breakTextures.find(addr) == breakTextures.end()) {
-			breakTexturesTemp.insert(addr);
-			breakTextures.insert(addr);
-		}
-	} else {
-		breakTexturesTemp.erase(addr);
-		breakTextures.insert(addr);
-	}
-
-	breakTexturesCount = breakTextures.size();
-	hasBreakpoints_ = true;
-}
-
-void GPUBreakpoints::AddRenderTargetBreakpoint(u32 addr, bool temp) {
-	addr &= 0x001FFFF0;
-
-	if (temp) {
-		if (breakRenderTargets.find(addr) == breakRenderTargets.end()) {
-			breakRenderTargetsTemp.insert(addr);
-			breakRenderTargets.insert(addr);
-		}
-	} else {
-		breakRenderTargetsTemp.erase(addr);
-		breakRenderTargets.insert(addr);
-	}
-
-	breakRenderTargetsCount = breakRenderTargets.size();
-	hasBreakpoints_ = true;
-}
-
 void GPUBreakpoints::AddTextureChangeTempBreakpoint() {
 	textureChangeTemp = true;
 	hasBreakpoints_ = true;
-}
-
-void GPUBreakpoints::AddAnyTempBreakpoint() {
-	for (int i = 0; i < 256; ++i) {
-		AddCmdBreakpoint(i, true);
-	}
-	hasBreakpoints_ = true;
-}
-
-void GPUBreakpoints::RemoveAddressBreakpoint(u32 addr) {
-	breakPCsTemp.erase(addr);
-	breakPCs.erase(addr);
-
-	breakPCsCount = breakPCs.size();
-	hasBreakpoints_ = HasAnyBreakpoints();
-}
-
-void GPUBreakpoints::RemoveCmdBreakpoint(u8 cmd) {
-	breakCmdsTemp[cmd] = false;
-	breakCmds[cmd] = false;
-	hasBreakpoints_ = HasAnyBreakpoints();
-}
-
-void GPUBreakpoints::RemoveTextureBreakpoint(u32 addr) {
-	breakTexturesTemp.erase(addr);
-	breakTextures.erase(addr);
-
-	breakTexturesCount = breakTextures.size();
-	hasBreakpoints_ = HasAnyBreakpoints();
-}
-
-void GPUBreakpoints::RemoveRenderTargetBreakpoint(u32 addr) {
-	addr &= 0x001FFFF0;
-
-	breakRenderTargetsTemp.erase(addr);
-	breakRenderTargets.erase(addr);
-
-	breakRenderTargetsCount = breakRenderTargets.size();
-	hasBreakpoints_ = HasAnyBreakpoints();
-}
-
-void GPUBreakpoints::RemoveTextureChangeTempBreakpoint() {
-	textureChangeTemp = false;
-	hasBreakpoints_ = HasAnyBreakpoints();
-}
-
-static bool SetupCond(GPUBreakpoints::BreakpointInfo &bp, const std::string &expression, std::string *error) {
-	bool success = true;
-	if (expression.length() != 0) {
-		if (GPUDebugInitExpression(gpu, expression.c_str(), bp.expression)) {
-			bp.isConditional = true;
-			bp.expressionString = expression;
-		} else {
-			// Don't change if it failed.
-			if (error)
-				*error = getExpressionError();
-			success = false;
-		}
-	} else {
-		bp.isConditional = false;
-	}
-	return success;
-}
-
-bool GPUBreakpoints::SetAddressBreakpointCond(u32 addr, const std::string &expression, std::string *error) {
-	// Must have one in the first place, make sure it's not temporary.
-	AddAddressBreakpoint(addr);
-
-	auto &bp = breakPCs[addr];
-	return SetupCond(breakPCs[addr], expression, error);
-}
-
-bool GPUBreakpoints::GetAddressBreakpointCond(u32 addr, std::string *expression) {
-	auto entry = breakPCs.find(addr);
-	if (entry != breakPCs.end() && entry->second.isConditional) {
-		if (expression)
-			*expression = entry->second.expressionString;
-		return true;
-	}
-	return false;
-}
-
-bool GPUBreakpoints::SetCmdBreakpointCond(u8 cmd, const std::string &expression, std::string *error) {
-	// Must have one in the first place, make sure it's not temporary.
-	AddCmdBreakpoint(cmd);
-
-	return SetupCond(breakCmdsInfo[cmd], expression, error);
-}
-
-bool GPUBreakpoints::GetCmdBreakpointCond(u8 cmd, std::string *expression) {
-	if (breakCmds[cmd] && breakCmdsInfo[cmd].isConditional) {
-		if (expression) {
-			*expression = breakCmdsInfo[cmd].expressionString;
-		}
-		return true;
-	}
-	return false;
-}
-
-void GPUBreakpoints::UpdateLastTexture(u32 addr) {
-	lastTexture = addr;
 }
 
 void GPUBreakpoints::ClearAllBreakpoints() {
@@ -514,23 +338,5 @@ void GPUBreakpoints::ClearTempBreakpoints() {
 
 	textureChangeTemp = false;
 	hasBreakpoints_ = HasAnyBreakpoints();
-}
-
-bool GPUBreakpoints::ToggleCmdBreakpoint(const GECmdInfo &info) {
-	if (IsCmdBreakpoint(info.cmd)) {
-		RemoveCmdBreakpoint(info.cmd);
-		if (info.otherCmd)
-			RemoveCmdBreakpoint(info.otherCmd);
-		if (info.otherCmd2)
-			RemoveCmdBreakpoint(info.otherCmd2);
-		return false;
-	}
-
-	AddCmdBreakpoint(info.cmd);
-	if (info.otherCmd)
-		AddCmdBreakpoint(info.otherCmd);
-	if (info.otherCmd2)
-		AddCmdBreakpoint(info.otherCmd2);
-	return true;
 }
 

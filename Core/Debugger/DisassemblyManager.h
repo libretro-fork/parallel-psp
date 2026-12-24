@@ -181,7 +181,6 @@ public:
 	void clear();
 
 	void setCpu(DebugInterface *cpu);
-	void setMaxParamChars(int num) { maxParamChars = num; clear(); };
 	void getLine(u32 address, bool insertSymbols, DisassemblyLineInfo &dest, DebugInterface *cpuDebug);
 	void analyze(u32 address, u32 size);
 	std::vector<BranchLine> getBranchLines(u32 start, u32 size);
@@ -190,8 +189,6 @@ public:
 	u32 getNthPreviousAddress(u32 address, int n = 1);
 	u32 getNthNextAddress(u32 address, int n = 1);
 
-	DebugInterface *getCpu() { return cpu_; };
-	int getMaxParamChars() { return maxParamChars; };
 
 private:
 	std::map<u32,DisassemblyEntry*> entries;

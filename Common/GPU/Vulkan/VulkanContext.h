@@ -112,14 +112,9 @@ class VulkanDeleteList {
 	}
 
 public:
-	// NOTE: These all take reference handles so they can zero the input value.
-	void QueueDeleteCommandPool(VkCommandPool &pool) { Push(Kind::CMD_POOL, pool); }
 	void QueueDeleteDescriptorPool(VkDescriptorPool &pool) { Push(Kind::DESC_POOL, pool); }
 	void QueueDeleteShaderModule(VkShaderModule &module) { Push(Kind::SHADER_MODULE, module); }
-	void QueueDeleteBuffer(VkBuffer &buffer) { Push(Kind::BUFFER, buffer); }
-	void QueueDeleteBufferView(VkBufferView &bufferView) { Push(Kind::BUFFER_VIEW, bufferView); }
 	void QueueDeleteImageView(VkImageView &imageView) { Push(Kind::IMAGE_VIEW, imageView); }
-	void QueueDeleteDeviceMemory(VkDeviceMemory &deviceMemory) { Push(Kind::DEVICE_MEMORY, deviceMemory); }
 	void QueueDeleteSampler(VkSampler &sampler) { Push(Kind::SAMPLER, sampler); }
 	void QueueDeletePipeline(VkPipeline &pipeline) { Push(Kind::PIPELINE, pipeline); }
 	void QueueDeletePipelineCache(VkPipelineCache &pipelineCache) { Push(Kind::PIPELINE_CACHE, pipelineCache); }
@@ -127,7 +122,6 @@ public:
 	void QueueDeleteFramebuffer(VkFramebuffer &framebuffer) { Push(Kind::FRAMEBUFFER, framebuffer); }
 	void QueueDeletePipelineLayout(VkPipelineLayout &pipelineLayout) { Push(Kind::PIPELINE_LAYOUT, pipelineLayout); }
 	void QueueDeleteDescriptorSetLayout(VkDescriptorSetLayout &descSetLayout) { Push(Kind::DESC_SET_LAYOUT, descSetLayout); }
-	void QueueDeleteQueryPool(VkQueryPool &queryPool) { Push(Kind::QUERY_POOL, queryPool); }
 	void QueueCallback(DeleteCallback func) { pending_.Push(Item{ Kind::CALLBACK_FN, 0, vk_heap_alloc_t{}, std::move(func) }); }
 
 	void QueueDeleteBufferAllocation(VkBuffer &buffer, vk_heap_alloc_t &alloc) {
@@ -203,10 +197,6 @@ public:
 	int GetBestPhysicalDevice() const;
 	int GetPhysicalDeviceByName(std::string_view name) const;
 
-	// Convenience method to avoid code duplication.
-	// If it returns false, delete the context.
-	bool CreateInstanceAndDevice(const CreateInfo &info, std::string *deviceName);
-
 	// The coreVersion is to avoid enabling extensions that are merged into core Vulkan from a certain version.
 	bool EnableInstanceExtension(const char *extension, uint32_t coreVersion);
 	bool EnableDeviceExtension(const char *extension, uint32_t coreVersion);
@@ -231,11 +221,7 @@ public:
 	const std::string &InitError() const { return init_error_; }
 
 	VkDevice GetDevice() const { return device_; }
-	VkInstance GetInstance() const { return instance_; }
 	VulkanInitFlags GetInitFlags() const { return createInfo_.flags; }
-
-	// Of course, this won't update things that can only change on first init.
-	void UpdateCreateInfo(const VulkanContext::CreateInfo &info) { createInfo_ = info; }
 
 	VulkanDeleteList &Delete() { return globalDeleteList_; }
 
@@ -246,7 +232,6 @@ public:
 
 	// If the present mode is not available, will fall back to the first available (which is almost always FIFO).
 	bool InitSwapchain(VkPresentModeKHR desiredPresentMode);
-	void SetCbGetDrawSize(std::function<VkExtent2D()>);
 
 	void DestroySwapchain();
 	void DestroySurface();
@@ -348,10 +333,6 @@ public:
 		return instance_extensions_enabled_;
 	}
 
-	const VkPhysicalDeviceMemoryProperties &GetMemoryProperties() const {
-		return memory_properties_;
-	}
-
 	struct PhysicalDeviceFeatures {
 		AllPhysicalDeviceFeatures available{};
 		AllPhysicalDeviceFeatures enabled{};
@@ -376,14 +357,6 @@ public:
 			}
 		}
 
-		return false;
-	}
-
-	bool IsDeviceExtensionAvailable(const char *name) const {
-		for (auto &iter : device_extension_properties_) {
-			if (!strcmp(name, iter.extensionName))
-				return true;
-		}
 		return false;
 	}
 
@@ -434,8 +407,6 @@ public:
 		return devicePerfClass_;
 	}
 
-	void GetImageMemoryRequirements(VkImage image, VkMemoryRequirements *mem_reqs, bool *dedicatedAllocation);
-
 	// Device memory. Owned by the thread that records frames, like the delete lists' drain.
 	vk_heap_t *Heap() {
 		return &heap_;
@@ -445,21 +416,8 @@ public:
 		return surfFormats_;
 	}
 
-	VkPresentModeKHR GetPresentMode() const {
-		return presentMode_;
-	}
-
 	std::vector<VkPresentModeKHR> GetAvailablePresentModes() const {
 		return availablePresentModes_;
-	}
-
-	bool PresentModeSupported(VkPresentModeKHR mode) const {
-		for (const auto &m : availablePresentModes_) {
-			if (m == mode) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	int GetLastDeleteCount() const {
@@ -618,9 +576,6 @@ public:
 	bool Read(FILE *f);
 	bool Write(FILE *f, bool onlyUsed);
 
-	// For a cache with a file of its own, loaded here. If it has grown to maxEntries, it's flushed
-	// and starts over.
-	void SetPath(const Path &path, int maxEntries);
 	void SaveIfDirty();
 
 private:

@@ -43,13 +43,10 @@ enum GlobalUIState {
 class GraphicsContext;
 enum class GPUBackend;
 
-void ResetUIState();
-void UpdateUIState(GlobalUIState newState);
 GlobalUIState GetUIState();
 
 void SetGPUBackend(GPUBackend type, std::string_view device = "");
 GPUBackend GetGPUBackend();
-std::string GetGPUBackendDevice();
 
 enum class BootState {
 	Off,
@@ -77,30 +74,18 @@ BootState PSP_InitWait(std::string *error_string);
 // Returns either BootState::Complete or BootState::Failed.
 BootState PSP_Init(const CoreParameter &coreParam, std::string *error_string);
 
-// The main thread needs to block on this in some situations, like losing the surface.
-BootState PollBootState();
-
 void PSP_Shutdown(bool success);
-
-FileLoader *PSP_LoadedFile();
 
 void PSP_RunLoopWhileState();
 void PSP_RunLoopFor(int cycles);
 
 // Call before gpu->BeginHostFrame() in order to not miss any GPU stats.
-void PSP_UpdateDebugStats(bool collectStats);
-// Increments or decrements an internal counter.  Intended to be used by debuggers.
-void PSP_ForceDebugStats(bool enable);
-
-void UpdateLoadedFile(FileLoader *fileLoader);
+void PSP_BeginFrameStats();
 
 // NOTE: These are almost all derived from g_Config.memStickDirectory directly -
 // they are not stored anywhere.
 Path GetSysDirectory(PSPDirectories directoryType);
 
-bool CreateSysDirectories();
-
-extern bool g_coreCollectDebugStats;
 
 inline CoreParameter &PSP_CoreParameter() {
 	extern CoreParameter g_CoreParameter;

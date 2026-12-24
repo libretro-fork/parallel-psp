@@ -16,9 +16,7 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include <climits>
-#include "Common/Profiler/Profiler.h"
 #include "Common/StringUtils.h"
-#include "Common/TimeUtil.h"
 #include "Core/Core.h"
 #include "Core/Debugger/SymbolMap.h"
 #include "Core/MemMap.h"
@@ -28,28 +26,6 @@
 using namespace MIPSComp;
 
 namespace MIPSComp {
-
-const char *IRProfilerStatusToString(IRProfilerStatus s) {
-	switch (s) {
-	case IRProfilerStatus::NOT_RUNNING: return "NOT_RUNNING";
-	case IRProfilerStatus::IN_JIT: return "IN_JIT";
-	case IRProfilerStatus::TIMER_ADVANCE: return "TIMER_ADVANCE";
-	case IRProfilerStatus::COMPILING: return "COMPILING";
-	case IRProfilerStatus::MATH_HELPER: return "MATH_HELPER";
-	case IRProfilerStatus::REPLACEMENT: return "REPLACEMENT";
-	case IRProfilerStatus::SYSCALL: return "SYSCALL";
-	case IRProfilerStatus::INTERPRET: return "INTERPRET";
-	case IRProfilerStatus::IR_INTERPRET: return "IR_INTERPRET";
-	}
-	return "INVALID";
-}
-
-void IRNativeBackend::DoMIPSInst(uint32_t value) {
-	MIPSOpcode op;
-	memcpy(&op, &value, sizeof(op));
-
-	MIPSInterpret(currentMIPS, op);
-}
 
 // This is called from IR->JIT implementation to fall back to the IR interpreter for missing ops.
 // Not fast.
@@ -395,7 +371,6 @@ void IRNativeJit::FinalizeNativeBlock(IRBlockCache *irblockCache, int block_num)
 }
 
 void IRNativeJit::RunLoopUntil(u64 globalticks) {
-	PROFILE_THIS_SCOPE("jit");
 	hooks_.enterDispatcher();
 }
 

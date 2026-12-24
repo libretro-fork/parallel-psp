@@ -207,12 +207,9 @@ public:
 
 	const std::string getUserAgent() { return userAgent; }
 	int getHttpVer() { return httpVer; }
-	int getAutoProxyConf() { return autoProxyConf; }
 
 	u32 getConnectTimeout() { return connectTimeout; }
-	u32 getSendTimeout() { return sendTimeout; }
 	u32 getRecvTimeout() { return recvTimeout; }
-	u32 getResolveTimeout() { return resolveTimeout; }
 	int getResolveRetryCount() { return resolveRetryCount; }
 
 	void setUserAgent(const char* userAgent) { this->userAgent = userAgent ? userAgent : ""; }
@@ -241,11 +238,6 @@ public:
 
 	virtual const char* className() override { return name_HTTPConnection; }
 
-	int getTemplateID() { return templateID; }
-	const std::string getHost() { return hostString; }
-	const std::string getScheme() { return scheme; }
-	u16 getPort() { return port; }
-	int getKeepAlive() { return enableKeepalive; }
 };
 
 class HTTPRequest : public HTTPConnection {
@@ -273,8 +265,6 @@ public:
 
 	virtual const char* className() override { return name_HTTPRequest; }
 
-	void setInternalHeaderAddr(u32 addr) { headerAddr_ = addr; }
-	int getConnectionID() { return connectionID; }
 	int getResponseRemainingContentLength() { return (int)responseContent_.size(); }
 
 	int getResponseContentLength();

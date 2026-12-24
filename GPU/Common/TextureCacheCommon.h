@@ -208,9 +208,6 @@ struct TexCacheEntry {
 	int lastFrame;
 	int lastSyncDomain;
 
-	TextureAlpha GetAlphaStatus() const {
-		return (status & TexStatus::ALPHA_SOLID) ? TextureAlpha::Solid : TextureAlpha::Any;
-	}
 	void SetAlphaStatus(TextureAlpha newStatus) {
 		if (newStatus == TextureAlpha::Solid) {
 			status |= TexStatus::ALPHA_SOLID;
@@ -239,8 +236,6 @@ struct TexCacheEntry {
 
 // TODO: Work on shrinking it further.
 static_assert(sizeof(TexCacheEntry) <= 72, "TexCacheEntry is too big");
-
-std::string TexStatusToString(TexStatus status);
 
 // Can't be unordered_map, we use lower_bound ... although for some reason that (used to?) compiles on MSVC.
 // Would really like to replace this with DenseHashMap but can't as long as we need lower_bound.
@@ -406,7 +401,6 @@ public:
 	virtual void *GetNativeTextureView(const TexCacheEntry *entry, bool flat) const = 0;
 
 	const TexCache &Cache() const { return cache_; }
-	const TexCache &SecondCache() const { return secondCache_; }
 
 	const size_t CacheSizeEstimate() const;
 	const size_t SecondCacheSizeEstimate() const;
@@ -482,9 +476,9 @@ protected:
 
 	int decimationCounter_ = 0;
 	int texelsScaledThisFrame_ = 0;
-	double replacementTimeThisFrame_ = 0;
+	size_t replacementBytesThisFrame_ = 0;
 	// Recomputed once per frame. Depends FPS and soon also config.
-	double replacementFrameBudgetSeconds_ = 0.5 / 60.0;
+	size_t replacementFrameBudgetBytes_ = 32 * 1024 * 1024;
 
 	// The primary cache uses the texture address along with the clut hash as the key.
 	TexCache cache_;

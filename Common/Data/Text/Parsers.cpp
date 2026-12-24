@@ -33,19 +33,6 @@ std::string NiceSizeFormat(uint64_t size) {
 	return std::string(buffer);
 }
 
-std::string NiceTimeFormat(int seconds) {
-	auto di = GetI18NCategory(I18NCat::DIALOG);
-	if (seconds < 120) {
-		return StringFromFormat(di->T_cstr("%d seconds"), seconds);
-	} else if (seconds < 120 * 60) {
-		int minutes = seconds / 60;
-		return StringFromFormat(di->T_cstr("%d minutes"), minutes);
-	} else {
-		int hours = seconds / 3600;
-		return StringFromFormat(di->T_cstr("%d hours"), hours);
-	}
-}
-
 bool Version::ParseVersionString(std::string str) {
 	if (str.empty())
 		return false;

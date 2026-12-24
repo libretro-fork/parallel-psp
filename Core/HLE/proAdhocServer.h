@@ -348,7 +348,6 @@ void clear_user_rxbuf(SceNetAdhocctlUserNode * user, int clear);
  * @param from If the Product Code matches this...
  * @param to ... then change it to this one.
  */
-void game_product_relink(SceNetAdhocctlProductCode * product, char * from, char * to);
 
 /**
  * Game Product Override (used for mixing multi-region games)

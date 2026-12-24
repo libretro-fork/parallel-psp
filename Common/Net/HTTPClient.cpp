@@ -5,8 +5,6 @@
 #include <utility>
 
 #include "Common/Net/HTTPClient.h"
-
-#include "Common/TimeUtil.h"
 #include "Common/StringUtils.h"
 #include "Common/System/OSD.h"
 #include "Common/System/System.h"
@@ -33,11 +31,6 @@ Connection::~Connection() {
 
 // For whatever crazy reason, htons isn't available on android x86 on the build server. so here we go.
 
-// TODO: Fix for big-endian
-inline unsigned short myhtons(unsigned short x) {
-	return (x >> 8) | (x << 8);
-}
-
 const char *DNSTypeAsString(DNSType type) {
 	switch (type) {
 	case DNSType::IPV4:
@@ -49,10 +42,6 @@ const char *DNSTypeAsString(DNSType type) {
 	default:
 		return "N/A";
 	}
-}
-
-std::string Connection::GetLocalIpAsString() const {
-	return fd_util::GetLocalIP(this->sock());
 }
 
 bool Connection::Resolve(const char *host, int port, DNSType type) {
@@ -512,7 +501,6 @@ HTTPRequest::HTTPRequest(RequestMethod method, std::string_view url, std::string
 }
 
 HTTPRequest::~HTTPRequest() {
-	g_OSD.RemoveProgressBar(url_, !failed_, 0.5f);
 
 	if (thread_.joinable()) {
 		_dbg_assert_msg_(false, "Download destructed without join");
@@ -635,16 +623,6 @@ void HTTPRequest::Do() {
 	// Set this last to ensure no race conditions when checking Done. Users must always check
 	// Done before looking at the result code.
 	retro_atomic_store_release_int(&completed_, 1);
-}
-
-std::string RemoveHttpsIfNeeded(std::string_view url) {
-	if (!System_GetPropertyBool(SYSPROP_SUPPORTS_HTTPS)) {
-		// Try with http. Needed on Linux installs currently.
-		if (startsWith(url, "https://")) {
-			return "http://" + std::string(url.substr(8));
-		}
-	}
-	return std::string(url);
 }
 
 }  // namespace http

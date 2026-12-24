@@ -8,7 +8,6 @@
 #include <map>
 
 #include "Common/Log.h"
-#include "Common/TimeUtil.h"
 #include "Common/StringUtils.h"
 #include "Common/Data/Encoding/Utf8.h"
 #include "Common/Net/SocketCompat.h"
@@ -29,10 +28,6 @@ void Init() {
 		g_wsaInitialized = true;
 	}
 #endif
-}
-
-bool HTTPSAvailable() {
-	return false;
 }
 
 void Shutdown() {
@@ -236,126 +231,6 @@ bool DNSResolve(const std::string &host, const std::string &service, addrinfo **
 void DNSResolveFree(addrinfo *res) {
 	if (res)
 		freeaddrinfo(res);
-}
-
-bool GetLocalIP4List(std::vector<std::string> &IP4s) {
-	char ipstr[INET6_ADDRSTRLEN]; // We use IPv6 length since it's longer than IPv4
-// getifaddrs first appeared in glibc 2.3, On Android officially supported since __ANDROID_API__ >= 24
-#if defined(_IFADDRS_H_) || (__GLIBC__ > 2) || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 3) || (__ANDROID_API__ >= 24)
-	INFO_LOG(Log::Net, "GetIPList from getifaddrs");
-	struct ifaddrs* ifAddrStruct = NULL;
-	struct ifaddrs* ifa = NULL;
-
-	getifaddrs(&ifAddrStruct);
-	if (ifAddrStruct != NULL) {
-		for (ifa = ifAddrStruct; ifa != NULL; ifa = ifa->ifa_next) {
-			if (!ifa->ifa_addr) {
-				continue;
-			}
-			if (ifa->ifa_addr->sa_family == AF_INET) {
-				// is a valid IP4 Address
-				if (inet_ntop(AF_INET, &((struct sockaddr_in*)ifa->ifa_addr)->sin_addr, ipstr, sizeof(ipstr)) != 0) {
-					IP4s.push_back(ipstr);
-				}
-			}
-			/*else if (ifa->ifa_addr->sa_family == AF_INET6) {
-				// is a valid IP6 Address
-				if (inet_ntop(AF_INET6, &((struct sockaddr_in6*)ifa->ifa_addr)->sin6_addr, ipstr, sizeof(ipstr)) != 0) {
-					IP6s.push_back(ipstr);
-				}
-			}*/
-		}
-
-		freeifaddrs(ifAddrStruct);
-		return true;
-	}
-#elif defined(SIOCGIFCONF) // Better detection on Linux/UNIX/MacOS/some Android
-	INFO_LOG(Log::Net, "GetIPList from SIOCGIFCONF");
-	static struct ifreq ifreqs[32];
-	struct ifconf ifc{};
-	ifc.ifc_req = ifreqs;
-	ifc.ifc_len = sizeof(ifreqs);
-
-	int sd = socket(AF_INET, SOCK_DGRAM, 0);
-	if (sd < 0) {
-		ERROR_LOG(Log::Net, "GetIPList failed to create socket (result = %i, errno = %i)", sd, socket_errno);
-		return false;
-	}
-
-	int r = ioctl(sd, SIOCGIFCONF, (char*)&ifc);
-	if (r != 0) {
-		ERROR_LOG(Log::Net, "GetIPList failed ioctl/SIOCGIFCONF (result = %i, errno = %i)", r, socket_errno);
-		return false;
-	}
-
-	struct ifreq* item;
-	struct sockaddr* addr;
-
-	for (int i = 0; i < ifc.ifc_len / sizeof(struct ifreq); ++i)
-	{
-		item = &ifreqs[i];
-		addr = &(item->ifr_addr);
-
-		// Get the IP address
-		r = ioctl(sd, SIOCGIFADDR, item);
-		if (r != 0)
-		{
-			ERROR_LOG(Log::Net, "GetIPList failed ioctl/SIOCGIFADDR (i = %i, result = %i, errno = %i)", i, r, socket_errno);
-		}
-
-		if (ifreqs[i].ifr_addr.sa_family == AF_INET) {
-			// is a valid IP4 Address
-			if (inet_ntop(AF_INET, &((struct sockaddr_in*)addr)->sin_addr, ipstr, sizeof(ipstr)) != 0) {
-				IP4s.emplace_back(ipstr);
-			}
-		}
-		/*else if (ifreqs[i].ifr_addr.sa_family == AF_INET6) {
-			// is a valid IP6 Address
-			if (inet_ntop(AF_INET6, &((struct sockaddr_in6*)addr)->sin6_addr, ipstr, sizeof(ipstr)) != 0) {
-				IP6s.push_back(ipstr);
-			}
-		}*/
-	}
-
-	close(sd);
-	return true;
-#else // Fallback to POSIX/Cross-platform way but may not work well on Linux (ie. only shows 127.0.0.1)
-	DEBUG_LOG(Log::Net, "GetIPList from fallback method");
-	struct addrinfo hints, * res, * p;
-	memset(&hints, 0, sizeof hints);
-	hints.ai_family = AF_UNSPEC; // AF_INET or AF_INET6 to force version
-	hints.ai_socktype = SOCK_DGRAM;
-
-	// Get local host name
-	char szHostName[256] = "";
-	if (::gethostname(szHostName, sizeof(szHostName))) {
-		// Error handling
-	}
-
-	int status;
-	if ((status = getaddrinfo(szHostName, NULL, &hints, &res)) != 0) {
-		//fprintf(stderr, "getaddrinfo: %s\n", gai_strerror(status));
-		return false;
-	}
-	for (p = res; p != NULL; p = p->ai_next) {
-		if (p->ai_family == AF_INET) {
-			// is a valid IP4 Address
-			if (inet_ntop(p->ai_family, &(((struct sockaddr_in*)p->ai_addr)->sin_addr), ipstr, sizeof(ipstr)) != 0) {
-				IP4s.push_back(ipstr);
-			}
-		}
-		/*else if (p->ai_family == AF_INET6) {
-			// is a valid IP6 Address
-			if (inet_ntop(p->ai_family, &(((struct sockaddr_in6*)p->ai_addr)->sin6_addr), ipstr, sizeof(ipstr)) != 0) {
-				IP6s.push_back(ipstr);
-			}
-		}*/
-	}
-
-	freeaddrinfo(res); // free the linked list
-	return true;
-#endif
-	return false;
 }
 
 // IP address parser

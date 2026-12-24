@@ -14,8 +14,6 @@
 
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
-
-#include "Common/Profiler/Profiler.h"
 #include "Common/Data/Text/I18n.h"
 
 #include "Common/Log.h"
@@ -213,11 +211,3 @@ void GPU_GLES::FinishDeferred() {
 	drawEngine_.FinishDeferred();
 }
 
-void GPU_GLES::GetStats(StringWriter &w) {
-	w.F("Vertex, Fragment, Programs loaded: %d, %d, %d\n",
-		shaderManagerGL_->GetNumVertexShaders(),
-		shaderManagerGL_->GetNumFragmentShaders(),
-		shaderManagerGL_->GetNumPrograms()
-	);
-	FormatGPUStatsCommon(w);
-}

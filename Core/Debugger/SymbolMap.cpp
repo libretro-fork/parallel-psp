@@ -296,26 +296,6 @@ bool SymbolMap::LoadNocashSym(const Path &filename) {
 	return true;
 }
 
-bool SymbolMap::SaveNocashSym(const Path &filename) const {
-	// Don't bother writing a blank file.
-	if (!File::Exists(filename) && functions.empty() && data.empty()) {
-		return false;
-	}
-
-	FILE *f = File::OpenCFile(filename, "w");
-	if (!f)
-		return false;
-
-	// only write functions, the rest isn't really interesting
-	for (auto it = functions.begin(), end = functions.end(); it != end; ++it) {
-		const FunctionEntry& e = it->second;
-		fprintf(f, "%08X %s,%04X\n", GetModuleAbsoluteAddr(e.start,e.module), GetLabelNameRel(e.start, e.module), e.size);
-	}
-
-	fclose(f);
-	return true;
-}
-
 static const char *DataTypeName(DataType type) {
 	switch (type) {
 	case DATATYPE_BYTE: return "byte";
@@ -588,17 +568,6 @@ bool SymbolMap::LoadModuleSymbols(int moduleIndex, const Path &filename) {
 	return true;
 }
 
-SymbolType SymbolMap::GetSymbolType(u32 address) {
-	if (activeNeedUpdate_)
-		UpdateActiveSymbols();
-
-	if (activeFunctions.find(address) != activeFunctions.end())
-		return ST_FUNCTION;
-	if (activeData.find(address) != activeData.end())
-		return ST_DATA;
-	return ST_NONE;
-}
-
 bool SymbolMap::GetSymbolInfo(SymbolInfo *info, u32 address, SymbolType symbolMask) {
 	u32 functionAddress = INVALID_ADDRESS;
 	u32 dataAddress = INVALID_ADDRESS;
@@ -635,25 +604,6 @@ bool SymbolMap::GetSymbolInfo(SymbolInfo *info, u32 address, SymbolType symbolMa
 	}
 
 	return false;
-}
-
-u32 SymbolMap::GetNextSymbolAddress(u32 address, SymbolType symbolMask) {
-	if (activeNeedUpdate_)
-		UpdateActiveSymbols();
-
-	const auto functionEntry = (symbolMask & ST_FUNCTION) ? activeFunctions.upper_bound(address) : activeFunctions.end();
-	const auto dataEntry = (symbolMask & ST_DATA) ? activeData.upper_bound(address) : activeData.end();
-
-	if (functionEntry == activeFunctions.end() && dataEntry == activeData.end())
-		return INVALID_ADDRESS;
-
-	u32 funcAddress = (functionEntry != activeFunctions.end()) ? functionEntry->first : 0xFFFFFFFF;
-	u32 dataAddress = (dataEntry != activeData.end()) ? dataEntry->first : 0xFFFFFFFF;
-
-	if (funcAddress <= dataAddress)
-		return funcAddress;
-	else
-		return dataAddress;
 }
 
 std::string SymbolMap::GetDescription(u32 address) {
@@ -929,17 +879,6 @@ u32 SymbolMap::GetFunctionStart(u32 address) {
 	return INVALID_ADDRESS;
 }
 
-u32 SymbolMap::FindPossibleFunctionAtAfter(u32 address) {
-	if (activeNeedUpdate_)
-		UpdateActiveSymbols();
-
-	auto it = activeFunctions.lower_bound(address);
-	if (it == activeFunctions.end()) {
-		return (u32)-1;
-	}
-	return it->first;
-}
-
 u32 SymbolMap::GetFunctionSize(u32 startAddress) {
 	if (activeNeedUpdate_) {
 
@@ -982,21 +921,6 @@ u32 SymbolMap::GetFunctionModuleAddress(u32 startAddress) {
 		return INVALID_ADDRESS;
 
 	return GetModuleAbsoluteAddr(0, it->second.module);
-}
-
-int SymbolMap::GetFunctionNum(u32 address) {
-	if (activeNeedUpdate_)
-		UpdateActiveSymbols();
-
-	u32 start = GetFunctionStart(address);
-	if (start == INVALID_ADDRESS)
-		return INVALID_ADDRESS;
-
-	auto it = activeFunctions.find(start);
-	if (it == activeFunctions.end())
-		return INVALID_ADDRESS;
-
-	return it->second.index;
 }
 
 void SymbolMap::AssignFunctionIndices() {
@@ -1382,19 +1306,6 @@ bool SymbolMap::RemoveData(u32 startAddress, bool removeName) {
 	}
 
 	return true;
-}
-
-void SymbolMap::GetLabels(std::vector<SymbolEntry> &dest) {
-	if (activeNeedUpdate_)
-		UpdateActiveSymbols();
-
-	for (const auto &[key, label] : activeLabels) {
-		SymbolEntry entry;
-		entry.address = key;
-		entry.size = 0;
-		entry.name = label.name;
-		dest.push_back(entry);
-	}
 }
 
 #if defined(_WIN32) && !PPSSPP_PLATFORM(UWP)

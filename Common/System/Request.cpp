@@ -7,7 +7,6 @@
 #include "Common/System/System.h"
 #include "Common/Log.h"
 #include "Common/File/Path.h"
-#include "Common/TimeUtil.h"
 
 #if PPSSPP_PLATFORM(ANDROID)
 
@@ -117,17 +116,6 @@ void RequestManager::Release(Slot *slot) {
 	retro_atomic_store_release_int(&slot->state, SLOT_FREE);
 }
 
-void RequestManager::ForgetRequestsWithToken(RequesterToken token) {
-	for (Slot &slot : slots_) {
-		// Only filled slots have a token worth reading.
-		const int state = retro_atomic_load_acquire_int(&slot.state);
-		if ((state > 0 || state == SLOT_POSTED) && slot.token == token) {
-			INFO_LOG(Log::System, "Forgetting about requester with token %d", token);
-			retro_atomic_store_release_int(&slot.forgotten, 1);
-		}
-	}
-}
-
 void RequestManager::Post(int requestId, bool success, std::string_view responseString, int responseValue) {
 	for (Slot &slot : slots_) {
 		if (retro_atomic_cas_int(&slot.state, requestId, SLOT_POSTING)) {
@@ -152,25 +140,6 @@ void RequestManager::PostSystemFailure(int requestId, int responseValue) {
 	Post(requestId, false, "", responseValue);
 }
 
-void RequestManager::ProcessRequests() {
-	// Oldest response first.
-	mpsc_stack_node_t *node = mpsc_stack_reverse(mpsc_stack_drain(&responses_));
-	while (node) {
-		mpsc_stack_node_t *next = node->next;
-		Slot *slot = ((SlotLink *)node)->self;
-		if (!retro_atomic_load_acquire_int(&slot->forgotten)) {
-			if (slot->success) {
-				if (slot->callback)
-					slot->callback(slot->responseString.c_str(), slot->responseValue);
-			} else if (slot->failedCallback) {
-				slot->failedCallback(slot->responseValue);
-			}
-		}
-		Release(slot);
-		node = next;
-	}
-}
-
 void RequestManager::Clear() {
 	mpsc_stack_node_t *node = mpsc_stack_drain(&responses_);
 	while (node) {
@@ -183,25 +152,8 @@ void RequestManager::Clear() {
 		retro_atomic_store_release_int(&slot.forgotten, 1);
 }
 
-void System_CreateGameShortcut(const Path &path, std::string_view title) {
-	g_requestManager.MakeSystemRequest(SystemRequestType::CREATE_GAME_SHORTCUT, NO_REQUESTER_TOKEN, nullptr, nullptr, path.ToString(), title, 0);
-}
-
 // Also acts as just show folder, if you pass in a folder.
 void System_ShowFileInFolder(const Path &path) {
 	g_requestManager.MakeSystemRequest(SystemRequestType::SHOW_FILE_IN_FOLDER, NO_REQUESTER_TOKEN, nullptr, nullptr, path.ToString(), "", 0);
 }
 
-void System_BrowseForFolder(RequesterToken token, std::string_view title, const Path &initialPath, RequestCallback callback, RequestFailedCallback failedCallback) {
-	g_requestManager.MakeSystemRequest(SystemRequestType::BROWSE_FOR_FOLDER, token, callback, failedCallback, title, initialPath.ToCString(), 0);
-}
-
-void System_RunCallbackInWndProc(void (*callback)(void *, void *), void *userdata) {
-	int64_t castPtr = (int64_t)callback;
-	int64_t castUserData = (int64_t)userdata;
-	g_requestManager.MakeSystemRequest(SystemRequestType::RUN_CALLBACK_IN_WNDPROC, NO_REQUESTER_TOKEN, nullptr, nullptr, "", "", castPtr, castUserData);
-}
-
-void System_MoveToTrash(const Path &path) {
-	g_requestManager.MakeSystemRequest(SystemRequestType::MOVE_TO_TRASH, NO_REQUESTER_TOKEN, nullptr, nullptr, path.ToString(), "", 0);
-}

@@ -32,8 +32,6 @@ struct PSPTimeval {
 };
 
 void __RtcTimeOfDay(PSPTimeval *tv);
-int32_t RtcBaseTime(int32_t *micro = nullptr);
-void RtcSetBaseTime(int32_t seconds, int32_t micro = 0);
 u64 __RtcGetCurrentTick();
 // UTC seconds that the console's clock starts at in this boot.
 s64 RtcStartTime();

@@ -64,41 +64,10 @@ size_t truncate_cpy(char *dest, size_t destSize, std::string_view src) {
 	}
 }
 
-long parseHexLong(const std::string &s) {
-	long value = 0;
-
-	if (s.substr(0,2) == "0x") {
-		//s = s.substr(2);
-	}
-	value = strtoul(s.c_str(),0, 0);
-	return value;
-}
-
-long parseLong(std::string s) {
-	long value = 0;
-	if (s.substr(0,2) == "0x") {
-		s = s.substr(2);
-		value = strtol(s.c_str(),NULL, 16);
-	} else {
-		value = strtol(s.c_str(),NULL, 10);
-	}
-	return value;
-}
-
 bool containsNoCase(std::string_view haystack, std::string_view needle) {
 	auto pred = [](char ch1, char ch2) { return std::toupper(ch1) == std::toupper(ch2); };
 	auto found = std::search(haystack.begin(), haystack.end(), needle.begin(), needle.end(), pred);
 	return found != haystack.end();
-}
-
-int CountChar(std::string_view haystack, char needle) {
-	int count = 0;
-	for (int i = 0; i < (int)haystack.size(); i++) {
-		if (haystack[i] == needle) {
-			count++;
-		}
-	}
-	return count;
 }
 
 std::string SanitizeString(std::string_view input, StringRestriction restriction, int minLength, int maxLength) {
@@ -200,23 +169,6 @@ std::string LineNumberString(const std::string &str) {
 	int lineNumber = 1;
 	while (std::getline(input, line)) {
 		output << std::setw(4) << lineNumber++ << ":  " << line << std::endl;
-	}
-
-	return output.str();
-}
-
-std::string IndentString(const std::string &str, std::string_view sep, bool skipFirst) {
-	std::stringstream input(str);
-	std::stringstream output;
-	std::string line;
-
-	bool doIndent = !skipFirst;
-	while (std::getline(input, line)) {
-		if (doIndent) {
-			output << sep;
-		}
-		doIndent = true;
-		output << line << "\n";
 	}
 
 	return output.str();
@@ -370,16 +322,6 @@ void SplitString(std::string_view str, const char delim, std::vector<std::string
 	}
 }
 
-bool SplitStringOnce(std::string_view str, std::string_view *firstPart, std::string_view *secondPart, char delim) {
-	size_t pos = str.find(delim);
-	if (pos == std::string_view::npos) {
-		return false;
-	}
-	*firstPart = str.substr(0, pos);
-	*secondPart = str.substr(pos + 1);
-	return true;
-}
-
 void SplitString(std::string_view str, const char delim, std::vector<std::string> &output, bool trimOutput) {
 	size_t next = 0;
 	size_t pos = 0;
@@ -405,44 +347,6 @@ void SplitString(std::string_view str, const char delim, std::vector<std::string
 	}
 	if (trimOutput) {
 		output.back() = StripSpaces(output.back());
-	}
-}
-
-static std::string ApplyHtmlEscapes(std::string_view str_view) {
-	struct Repl {
-		const char *a;
-		const char *b;
-	};
-
-	static const Repl replacements[] = {
-		{ "&amp;", "&" },
-		// Easy to add more cases.
-	};
-
-	std::string str(str_view);
-	for (const Repl &r : replacements) {
-		str = ReplaceAll(str, r.a, r.b);
-	}
-	return str;
-}
-
-// Meant for HTML listings and similar, so supports some HTML escapes.
-void GetQuotedStrings(std::string_view str, std::vector<std::string> &output) {
-	size_t next = 0;
-	bool even = 0;
-	for (size_t pos = 0, len = str.length(); pos < len; ++pos) {
-		if (str[pos] == '\"' || str[pos] == '\'') {
-			if (even) {
-				//quoted text
-				output.emplace_back(ApplyHtmlEscapes(str.substr(next, pos - next)));
-				even = 0;
-			} else {
-				//non quoted text
-				even = 1;
-			}
-			// Skip the delimiter itself.
-			next = pos + 1;
-		}
 	}
 }
 

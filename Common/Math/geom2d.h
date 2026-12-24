@@ -9,11 +9,6 @@ struct Point2D {
 	float x;
 	float y;
 
-	float distanceTo(const Point2D &other) const {
-		float dx = other.x - x, dy = other.y - y;
-		return sqrtf(dx*dx + dy*dy);
-	}
-
 	bool operator ==(const Point2D &other) const {
 		return x == other.x && y == other.y;
 	}
@@ -50,14 +45,6 @@ struct Bounds {
 	Bounds() : x(0.0f), y(0.0f), w(0.0f), h(0.0f) {}
 	Bounds(float x_, float y_, float w_, float h_) : x(x_), y(y_), w(w_), h(h_) {}
 
-	static Bounds FromCenter(float x_, float y_, float radius) {
-		return Bounds(x_ - radius, y_ - radius, radius * 2.0f, radius * 2.0f);
-	}
-
-	static Bounds FromCenterWH(float x_, float y_, float w, float h) {
-		return Bounds(x_ - w * 0.5f, y_ - h * 0.5f, w, h);
-	}
-
 	float GetSize(Orientation o) const {
 		return (o == ORIENT_HORIZONTAL) ? w : h;
 	}
@@ -66,36 +53,12 @@ struct Bounds {
 		return (px >= x && py >= y && px < x + w && py < y + h);
 	}
 
-	bool Intersects(const Bounds &other) const {
-		return !(x > other.x2() || x2() < other.x || y > other.y2() || y2() < other.y);
-	}
-
-	void Clip(const Bounds &clipTo) {
-		if (x < clipTo.x) {
-			w -= clipTo.x - x;
-			x = clipTo.x;
-		}
-		if (y < clipTo.y) {
-			h -= clipTo.y - y;
-			y = clipTo.y;
-		}
-		if (x2() > clipTo.x2()) {
-			w = clipTo.x2() - x;
-		}
-		if (y2() > clipTo.y2()) {
-			h = clipTo.y2() - y;
-		}
-	}
-
 	float x2() const { return x + w; }
 	float y2() const { return y + h; }
 	float centerX() const { return x + w * 0.5f; }
 	float centerY() const { return y + h * 0.5f; }
 	float radius() const {
 		return ((w > h) ? w : h) * 0.5f;
-	}
-	Point2D Center() const {
-		return Point2D(centerX(), centerY());
 	}
 	[[nodiscard]]
 	Bounds Expand(float amount) const {
@@ -114,17 +77,7 @@ struct Bounds {
 		return Bounds(x + xAmount, y + yAmount, w, h);
 	}
 	[[nodiscard]]
-	Bounds Inset(float left, float top, float right, float bottom) const {
-		return Bounds(x + left, y + top, w - left - right, h - bottom - top);
-	}
 	[[nodiscard]]
-	Bounds Inset(float xAmount, float yAmount) const {
-		return Bounds(x + xAmount, y + yAmount, w - xAmount * 2, h - yAmount * 2);
-	}
-
-	float AspectRatio() const {
-		return w / h;
-	}
 
 	float x;
 	float y;

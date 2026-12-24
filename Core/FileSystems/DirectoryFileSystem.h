@@ -29,11 +29,6 @@ typedef void * HANDLE;
 #endif
 
 struct DirectoryFileHandle {
-	enum Flags {
-		NORMAL,
-		SKIP_REPLAY,
-	};
-
 #ifdef HAVE_LIBRETRO_VFS
 	FILE *hFile = nullptr;
 #elif defined(_WIN32)
@@ -42,14 +37,11 @@ struct DirectoryFileHandle {
 	int hFile = -1;
 #endif
 	s64 needsTrunc_ = -1;
-	bool replay_ = true;
-	bool inGameDir_ = false;
 	FileSystemFlags fileSystemFlags_ = (FileSystemFlags)0;
 
 	DirectoryFileHandle() {}
 
-	DirectoryFileHandle(Flags flags, FileSystemFlags fileSystemFlags)
-		: replay_(flags != SKIP_REPLAY), fileSystemFlags_(fileSystemFlags) {}
+	explicit DirectoryFileHandle(FileSystemFlags fileSystemFlags) : fileSystemFlags_(fileSystemFlags) {}
 
 	Path GetLocalPath(const Path &basePath, std::string_view localPath) const;
 	bool Open(const Path &basePath, std::string &fileName, FileAccess access, u32 &err);

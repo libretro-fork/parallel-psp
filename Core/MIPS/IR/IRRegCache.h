@@ -169,34 +169,26 @@ public:
 		irIndex_ = index;
 	}
 
-	bool IsGPRInRAM(IRReg gpr);
-	bool IsFPRInRAM(IRReg fpr);
 	bool IsGPRMapped(IRReg gpr);
 	bool IsFPRMapped(IRReg fpr);
 	bool IsGPRMappedAsPointer(IRReg gpr);
-	bool IsGPRMappedAsStaticPointer(IRReg gpr);
 	int GetFPRLane(IRReg fpr);
 	int GetFPRLaneCount(IRReg fpr);
 
 	bool IsGPRImm(IRReg gpr);
-	bool IsGPR2Imm(IRReg base);
 	uint32_t GetGPRImm(IRReg gpr);
-	uint64_t GetGPR2Imm(IRReg first);
 	void SetGPRImm(IRReg gpr, uint32_t immval);
-	void SetGPR2Imm(IRReg first, uint64_t immval);
 
 	// Protect the native registers containing register froms spilling, to ensure that
 	// it's being kept allocated.
 	void SpillLockGPR(IRReg reg, IRReg reg2 = IRREG_INVALID, IRReg reg3 = IRREG_INVALID, IRReg reg4 = IRREG_INVALID);
 	void SpillLockFPR(IRReg reg, IRReg reg2 = IRREG_INVALID, IRReg reg3 = IRREG_INVALID, IRReg reg4 = IRREG_INVALID);
-	void ReleaseSpillLockGPR(IRReg reg, IRReg reg2 = IRREG_INVALID, IRReg reg3 = IRREG_INVALID, IRReg reg4 = IRREG_INVALID);
 	void ReleaseSpillLockFPR(IRReg reg, IRReg reg2 = IRREG_INVALID, IRReg reg3 = IRREG_INVALID, IRReg reg4 = IRREG_INVALID);
 
 	void MarkGPRDirty(IRReg gpr, bool andNormalized32 = false);
 	void MarkGPRAsPointerDirty(IRReg gpr);
 
 	bool IsGPRClobbered(IRReg gpr) const;
-	bool IsFPRClobbered(IRReg gpr) const;
 
 	struct Mapping {
 		char type = '?';

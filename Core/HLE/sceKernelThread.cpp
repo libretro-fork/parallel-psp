@@ -87,15 +87,6 @@ const WaitTypeNames waitTypeNames[] = {
 	{ WAITTYPE_PLUGIN,          "Initial plugin load" },
 };
 
-const char *WaitTypeToString(WaitType type) {
-	for (WaitTypeNames info : waitTypeNames) {
-		if (info.type == type)
-			return info.name;
-	}
-
-	return "Unknown";
-}
-
 enum ThreadEventType {
 	THREADEVENT_CREATE = 1,
 	THREADEVENT_START  = 2,
@@ -1109,11 +1100,6 @@ void __KernelThreadingShutdown() {
 	g_exitCallbackPending = false;
 }
 
-std::string __KernelThreadingSummary() {
-	PSPThread *t = __GetCurrentThread();
-	return StringFromFormat("Cur thread: %s (attr %08x)", t ? t->GetName() : "(null)", t ? (u32)t->nt.attr : 0);
-}
-
 const char *__KernelGetThreadName(SceUID threadID)
 {
 	u32 error;
@@ -1166,16 +1152,6 @@ SceUID __KernelGetWaitID(SceUID threadID, WaitType type, u32 &error) {
 	} else {
 		ERROR_LOG(Log::sceKernel, "__KernelGetWaitID ERROR: thread %i", threadID);
 		return -1;
-	}
-}
-
-SceUID __KernelGetCurrentCallbackID(SceUID threadID, u32 &error) {
-	PSPThread *t = kernelObjects.Get<PSPThread>(threadID, error);
-	if (t) {
-		return t->currentCallbackId;
-	} else {
-		ERROR_LOG(Log::sceKernel, "__KernelGetCurrentCallbackID ERROR: thread %i", threadID);
-		return 0;
 	}
 }
 
@@ -2582,13 +2558,6 @@ bool __KernelCurThreadIsKernelMode() {
 	return KernelModuleIsKernelMode(__KernelGetCurThreadModuleId());
 }
 
-u32 __KernelGetCurThreadStack() {
-	PSPThread *t = __GetCurrentThread();
-	if (t)
-		return t->currentStack.end;
-	return 0;
-}
-
 u32 __KernelGetCurThreadStackStart() {
 	PSPThread *t = __GetCurrentThread();
 	if (t)
@@ -3345,21 +3314,6 @@ void __KernelChangeThreadState(PSPThread *thread, ThreadStatus newStatus) {
 	}
 }
 
-const char *ThreadStatusToString(ThreadStatus status) {
-	switch (status) {
-	case THREADSTATUS_RUNNING: return "Running";
-	case THREADSTATUS_READY: return "Ready";
-	case THREADSTATUS_WAIT: return "Wait";
-	case THREADSTATUS_SUSPEND: return "Suspended";
-	case THREADSTATUS_DORMANT: return "Dormant";
-	case THREADSTATUS_DEAD: return "Dead";
-	case THREADSTATUS_WAITSUSPEND: return "WaitSuspended";
-	default:
-		break;
-	}
-	return "(unk)";
-}
-
 // Set while a returning mipscall's after-action runs, which may queue the next callback.
 static bool g_inMipsCallReturn = false;
 
@@ -3476,10 +3430,6 @@ void __KernelCallAddress(PSPThread *thread, u32 entryPoint, PSPAction *afterActi
 			WARN_LOG(Log::sceKernel, "Ignoring mispcall on NULL/deleted thread");
 		}
 	}
-}
-
-void __KernelDirectMipsCall(u32 entryPoint, PSPAction *afterAction, u32 args[], int numargs, bool reschedAfter) {
-	__KernelCallAddress(__GetCurrentThread(), entryPoint, afterAction, args, numargs, reschedAfter, 0);
 }
 
 bool __KernelExecuteMipsCallOnCurrentThread(u32 callId, bool reschedAfter)
@@ -3904,20 +3854,6 @@ std::vector<DebugThreadInfo> GetThreadsInfo() {
 	return threadList;
 }
 
-DebugInterface *KernelDebugThread(SceUID threadID) {
-	if (threadID == currentThread) {
-		return currentDebugMIPS;
-	}
-
-	u32 error;
-	PSPThread *t = kernelObjects.Get<PSPThread>(threadID, error);
-	if (t) {
-		return &t->debug;
-	}
-
-	return nullptr;
-}
-
 void __KernelChangeThreadState(SceUID threadId, ThreadStatus newStatus) {
 	u32 error;
 	PSPThread *t = kernelObjects.Get<PSPThread>(threadId, error);
@@ -3939,51 +3875,6 @@ int sceKernelRegisterExitCallback(SceUID cbId) {
 
 	registeredExitCbId = cbId;
 	return hleLogDebug(Log::sceKernel, 0);
-}
-
-// Dispatch the exit callback registered via sceKernelRegisterExitCallback on the thread that registered
-// it, so the game has a chance to run its cleanup before we shut down. Returns false if no callback can
-// be dispatched (none registered, registering thread dead, etc.) - the caller should then power down
-// immediately. While true is returned, __KernelIsExitCallbackPending() will report true until the
-// callback returns (via the chained ActionAfterExitCallback).
-bool __KernelInvokeRegisteredExitCallback() {
-	if (g_exitCallbackPending) {
-		WARN_LOG(Log::sceKernel, "__KernelInvokeRegisteredExitCallback: already in progress");
-		return true;
-	}
-
-	u32 error;
-	PSPCallback *cb = kernelObjects.Get<PSPCallback>(registeredExitCbId, error);
-	if (!cb) {
-		INFO_LOG(Log::sceKernel, "__KernelInvokeRegisteredExitCallback: no exit callback registered");
-		return false;
-	}
-
-	PSPThread *thread = kernelObjects.Get<PSPThread>(cb->nc.threadId, error);
-	if (!thread) {
-		WARN_LOG(Log::sceKernel, "__KernelInvokeRegisteredExitCallback: registering thread %08x is gone", cb->nc.threadId);
-		return false;
-	}
-	if (thread->isStopped()) {
-		WARN_LOG(Log::sceKernel, "__KernelInvokeRegisteredExitCallback: registering thread %s is stopped", thread->GetName());
-		return false;
-	}
-
-	ActionAfterExitCallback *action = (ActionAfterExitCallback *)__KernelCreateAction(actionAfterExitCallback);
-
-	// Exit callbacks on real PSP receive (arg1, arg2, common) where arg1/arg2 are zero for HOME-button exit.
-	const u32 args[] = { 0, 0, cb->nc.commonArgument };
-
-	INFO_LOG(Log::sceKernel, "__KernelInvokeRegisteredExitCallback: dispatching '%s' (cb %08x) on thread '%s'",
-		cb->nc.name, registeredExitCbId, thread->GetName());
-
-	g_exitCallbackPending = true;
-	__KernelCallAddress(thread, cb->nc.entrypoint, action, args, 3, true, registeredExitCbId);
-	return true;
-}
-
-bool __KernelIsExitCallbackPending() {
-	return g_exitCallbackPending;
 }
 
 // Update the exit callback status?

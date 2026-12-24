@@ -19,8 +19,6 @@
 #include "Core/HW/VideoMemory.h"
 #include "Core/HW/TiledVideoSurface.h"
 #include "Core/HW/MediaEngine.h"
-
-#include "Common/TimeUtil.h"
 #include "Common/GPU/GraphicsContext.h"
 #include "Core/Core.h"
 #include "Core/System.h"

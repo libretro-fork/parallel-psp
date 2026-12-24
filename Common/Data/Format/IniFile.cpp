@@ -427,24 +427,6 @@ Section* IniFile::GetOrCreateSection(std::string_view sectionName) {
 	return section;
 }
 
-bool IniFile::DeleteSection(std::string_view sectionName) {
-	Section* s = GetSection(sectionName);
-	if (!s)
-		return false;
-
-	for (auto iter = sections.begin(); iter != sections.end(); ++iter) {
-		if (iter->get() == s) {
-			sections.erase(iter);
-			return true;
-		}
-	}
-	return false;
-}
-
-void IniFile::SortSections() {
-	std::sort(sections.begin(), sections.end());
-}
-
 bool IniFile::Load(const Path &path) {
 	sections.clear();
 	sections.push_back(std::make_unique<Section>(""));

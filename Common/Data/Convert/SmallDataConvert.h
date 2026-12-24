@@ -125,13 +125,6 @@ inline void Uint8x3ToFloat3(float f[4], uint32_t u) {
 #endif
 }
 
-inline void Uint8x3ToInt4(int i[4], uint32_t u) {
-	i[0] = ((u >> 0) & 0xFF);
-	i[1] = ((u >> 8) & 0xFF);
-	i[2] = ((u >> 16) & 0xFF);
-	i[3] = 0;
-}
-
 inline void Uint8x3ToFloat4_Alpha(float f[4], uint32_t u, float alpha) {
 	f[0] = ((u >> 0) & 0xFF) * (1.0f / 255.0f);
 	f[1] = ((u >> 8) & 0xFF) * (1.0f / 255.0f);
@@ -140,17 +133,6 @@ inline void Uint8x3ToFloat4_Alpha(float f[4], uint32_t u, float alpha) {
 }
 
 // These are just for readability.
-
-inline void CopyFloat2(float dest[2], const float src[2]) {
-	dest[0] = src[0];
-	dest[1] = src[1];
-}
-
-inline void CopyFloat3(float dest[3], const float src[3]) {
-	dest[0] = src[0];
-	dest[1] = src[1];
-	dest[2] = src[2];
-}
 
 inline void CopyFloat4(float dest[4], const float src[4]) {
 #ifdef _M_SSE
@@ -163,28 +145,10 @@ inline void CopyFloat4(float dest[4], const float src[4]) {
 #endif
 }
 
-inline void CopyFloat1To4(float dest[4], const float src) {
-#ifdef _M_SSE
-	_mm_storeu_ps(dest, _mm_set_ss(src));
-#else
-	dest[0] = src;
-	dest[1] = 0.0f;
-	dest[2] = 0.0f;
-	dest[3] = 0.0f;
-#endif
-}
-
 inline void CopyFloat2To4(float dest[4], const float src[2]) {
 	dest[0] = src[0];
 	dest[1] = src[1];
 	dest[2] = 0.0f;
-	dest[3] = 0.0f;
-}
-
-inline void CopyFloat3To4(float dest[4], const float src[3]) {
-	dest[0] = src[0];
-	dest[1] = src[1];
-	dest[2] = src[2];
 	dest[3] = 0.0f;
 }
 

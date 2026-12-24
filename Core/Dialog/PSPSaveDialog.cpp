@@ -36,12 +36,12 @@
 #include "Core/MemMapHelpers.h"
 #include "Core/Config.h"
 #include "Common/LogOnce.h"
+#include "Core/HLE/sceRtc.h"
 #include "Core/SaveState.h"
 
 void ShowSaveLoadIndicator(bool save) {
 	if (g_Config.bShowSaveLoadIndicator) {
-		g_OSD.Show(OSDType::STATUS_ICON, "", "", save ? "I_ROTATE_RIGHT" : "I_ROTATE_LEFT", 1.0f, "save_indicator");
-		g_OSD.SetFlags("save_indicator", (save ? OSDMessageFlags::SpinRight : OSDMessageFlags::SpinLeft) | OSDMessageFlags::Transparent);
+		OSDMessage(OSDType::STATUS_ICON, "");
 	}
 }
 
@@ -564,8 +564,9 @@ void PSPSaveDialog::DisplaySaveDataInfo2(bool showNewData) {
 	u32 data_size;
 
 	if (showNewData || param.GetFileInfo(currentSelectedSave).size == 0) {
-		time_t t;
-		time(&t);
+		PSPTimeval tv;
+		__RtcTimeOfDay(&tv);
+		const time_t t = (time_t)tv.tv_sec;
 		localtime_r(&t, &modif_time);
 		save_title = param.GetPspParam()->sfoParam.savedataTitle;
 		// TODO: Account for icon, etc., etc.

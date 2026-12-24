@@ -41,13 +41,6 @@ struct Vertex {
 static bool g_overrideScreenBounds;
 static Bounds g_screenBounds;
 
-void SetOverrideScreenFrame(const Bounds *bounds) {
-	g_overrideScreenBounds = bounds != nullptr;
-	if (bounds) {
-		g_screenBounds = *bounds;
-	}
-}
-
 FRect GetScreenFrame(bool ignoreScreenInsets, float pixelWidth, float pixelHeight) {
 	FRect rc = FRect{
 		0.0f,

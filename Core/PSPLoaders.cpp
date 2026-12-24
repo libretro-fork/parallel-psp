@@ -79,21 +79,15 @@ void DumpBlockDeviceAsync(std::shared_ptr<BlockDevice> bd, Path destPath, std::s
 				ERROR_LOG(Log::System, "Failed to open destination for NPDRM demo ISO dump: %s", destPath.c_str());
 				return;
 			}
-			g_OSD.SetProgressBar("npdrm_dump", title, 0.0f, 1.0f, 0.0f, 0.0f);
 			int blocks = bd->GetNumBlocks();
 			std::vector<u8> blockBuf(bd->GetBlockSize());
 			for (int i = 0; i < blocks; i++) {
 				bd->ReadBlock(i, blockBuf.data());
 				fwrite(blockBuf.data(), 1, blockBuf.size(), dest);
-				g_OSD.SetProgressBar("npdrm_dump", title, 0.0f, 1.0f, (float)(i + 1) / blocks, 0.0f);
 			}
 			fclose(dest);
-			g_OSD.RemoveProgressBar("npdrm_dump", true, 1.0f);
-			g_OSD.Show(OSDType::MESSAGE_SUCCESS, title, GetFriendlyPath(destPath), 5.0f, "npdrm_finished");
+			OSDMessage(OSDType::MESSAGE_SUCCESS, title, GetFriendlyPath(destPath));
 			if (System_GetPropertyBool(SYSPROP_CAN_SHOW_FILE)) {
-				g_OSD.SetClickCallback("npdrm_finished", [destPath]() {
-					System_ShowFileInFolder(destPath);
-				});
 			}
 			INFO_LOG(Log::System, "Finished dumping NPDRM demo ISO... (%s)", title.c_str());
 		});

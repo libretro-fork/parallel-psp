@@ -4,7 +4,6 @@
 
 #include "Common/Log.h"
 #include "Common/GPU/thin3d.h"
-#include "Common/TimeUtil.h"
 
 struct WindowDesc {
 	WindowSystem winsys{};

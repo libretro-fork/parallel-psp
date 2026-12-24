@@ -28,8 +28,6 @@
 
 #include <cstdlib>
 #include <functional>
-
-#include "Common/Profiler/Profiler.h"
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/Log.h"
@@ -55,10 +53,6 @@
 // No known games use more than one instance of Sas though.
 static SasInstance *sas;
 
-SasInstance *GetSasInstance() {
-	return sas;
-}
-
 enum SasThreadState {
 	DISABLED,
 	READY,
@@ -79,10 +73,6 @@ static SasThreadParams sasThreadParams;
 static int sasMixEvent = -1;
 
 static bool g_sasMuteFlag = false;
-
-bool *__SasGetGlobalMuteFlag() {
-	return &g_sasMuteFlag;
-}
 
 static int SasState() {
 	return retro_atomic_load_acquire_int(&sasThreadState);
@@ -153,8 +143,6 @@ static void __SasDisableThread() {
 }
 
 static void sasMixFinish(u64 userdata, int cycleslate) {
-	PROFILE_THIS_SCOPE("mixer");
-
 	u32 error;
 	SceUID threadID = (SceUID)userdata;
 	SceUID verify = __KernelGetWaitID(threadID, WAITTYPE_HLEDELAY, error);
@@ -284,8 +272,6 @@ static int delaySasResult(int result, int mixUs) {
 
 // Runs the mixer
 static u32 _sceSasCore(u32 core, u32 outAddr) {
-	PROFILE_THIS_SCOPE("mixer");
-
 	if (!Memory::IsValidAddress(outAddr)) {
 		return hleLogError(Log::sceSas, SCE_SAS_ERROR_INVALID_PARAMETER, "invalid address");
 	}
@@ -300,8 +286,6 @@ static u32 _sceSasCore(u32 core, u32 outAddr) {
 
 // Another way of running the mixer, the inoutAddr should be both input and output
 static u32 _sceSasCoreWithMix(u32 core, u32 inoutAddr, int leftVolume, int rightVolume) {
-	PROFILE_THIS_SCOPE("mixer");
-
 	if (!Memory::IsValidAddress(inoutAddr)) {
 		return hleLogError(Log::sceSas, SCE_SAS_ERROR_INVALID_PARAMETER, "invalid address");
 	}
@@ -759,14 +743,6 @@ static u32 __sceSasUnsetATRAC3(u32 core, int voiceNum) {
 	Memory::WriteOrException_U32(0, core + 56 * voiceNum + 20);
 
 	return hleLogDebug(Log::sceSas, 0);
-}
-
-void __SasGetDebugStats(char *stats, size_t bufsize) {
-	if (sas) {
-		sas->GetDebugText(stats, bufsize);
-	} else {
-		snprintf(stats, bufsize, "Sas not initialized");
-	}
 }
 
 const HLEFunction sceSasCore[] = {

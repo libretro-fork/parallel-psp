@@ -20,14 +20,12 @@
 #endif
 
 #include "Common/LogOnce.h"
-#include "Common/Profiler/Profiler.h"
 #include "Common/GPU/thin3d.h"
 #include "Common/MemoryUtil.h"
 
 #include "Common/StringUtils.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
 #include "Common/Log.h"
-#include "Common/TimeUtil.h"
 #include "Common/GPU/Vulkan/VulkanMemory.h"
 
 #include "GPU/GPUState.h"
@@ -42,8 +40,6 @@
 // This always returns something, checking the return value for null is not meaningful.
 static Promise<VkShaderModule> *CompileShaderModuleAsync(VulkanContext *vulkan, VkShaderStageFlagBits stage, const char *code, std::string *tag, SPIRVCache *cache) {
 	auto compile = [=] {
-		PROFILE_THIS_SCOPE("shadercomp");
-
 		std::string errorMessage;
 		std::vector<uint32_t> spirv;
 

@@ -73,34 +73,22 @@ void __CtrlVblank();
 
 // Clears and sets selected buttons. NOTE: Clearing happens first.
 void __CtrlUpdateButtons(u32 bitsToSet, u32 bitsToClear);
-// Presses buttons for a number of vblanks of emulated time; returns an id for __CtrlPressActive.
-int __CtrlPressFor(u32 buttons, int vblanks);
-bool __CtrlPressActive(int id);
 
 // Call this to set the position of an analog stick, ideally when it changes.
 // X and Y values should be from -1 to 1, inclusive, in a square (no need to force to a circle.)
 // No deadzone filtering is done (but note that this applies to the actual PSP as well.)
 void __CtrlSetAnalogXY(int stick, float x, float y);
-void __CtrlSetAnalogX(int stick, float x);
-void __CtrlSetAnalogY(int stick, float y);
 
-// Call this to enable rapid-fire.  This will cause buttons other than arrows to alternate.
-void __CtrlSetRapidFire(bool state, int interval);
-bool __CtrlGetRapidFire();
 
 // For use by internal UI like MsgDialog
 u32 __CtrlPeekButtons();
 
 // Exposed so sceVshBridge can reuse it directly for vshCtrlReadBufferPositive, matching JPCSP.
 int sceCtrlReadBufferPositive(u32 ctrlDataPtr, u32 nBufs);
-u32 __CtrlPeekButtonsVisual();  // also incorporates rapid-fire
-void __CtrlPeekAnalog(int stick, float *x, float *y);
 u32 __CtrlReadLatch();
 
 void Register_sceCtrl_driver();
 
-u16 sceCtrlGetRightVibration();
-u16 sceCtrlGetLeftVibration();
 
 namespace SceCtrl {
 	void SetLeftVibration(u16 lVibration);

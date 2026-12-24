@@ -22,14 +22,14 @@
 #include "Common/Math/math_util.h"
 
 #include "Common/Log.h"
-#include "Common/TimeUtil.h"
 #include "Common/GPU/Vulkan/VulkanMemory.h"
 #include "Common/Data/Text/Parsers.h"
 
 using namespace PPSSPP_VK;
 
 // Always keep around push buffers at least this long (seconds).
-static const double PUSH_GARBAGE_COLLECTION_DELAY = 10.0;
+// Frames that a spare block goes unused before it is freed.
+static const uint32_t PUSH_GARBAGE_COLLECTION_FRAMES = 600;
 
 VulkanPushPool::VulkanPushPool(VulkanContext *vulkan, const char *name, size_t originalBlockSize, size_t slack, VkBufferUsageFlags usage)
 	: vulkan_(vulkan), name_(name), originalBlockSize_(originalBlockSize), usage_(usage), slack_(slack) {
@@ -78,7 +78,7 @@ void VulkanPushPool::Block::Destroy(VulkanContext *vulkan) {
 }
 
 void VulkanPushPool::BeginFrame() {
-	double now = time_now_d();
+	frame_++;
 	curBlockIndex_ = -1;
 	for (auto &block : blocks_) {
 		if (block.frameIndex == vulkan_->GetCurFrame()) {
@@ -86,7 +86,7 @@ void VulkanPushPool::BeginFrame() {
 				// Pick a block associated with the current frame to start at.
 				// We always start with one block per frame index.
 				curBlockIndex_ = block.frameIndex;
-				block.lastUsed = now;
+				block.lastUsed = frame_;
 			}
 			block.used = 0;
 			if (!block.original) {
@@ -106,13 +106,12 @@ void VulkanPushPool::BeginFrame() {
 
 	// If we have lots of little buffers and the last one hasn't been used in a while, drop it.
 	// Still, let's keep around a few big ones (6 - 3).
-	if (blocks_.size() > 6 && blocks_.back().lastUsed < now - PUSH_GARBAGE_COLLECTION_DELAY) {
-		double start = time_now_d();
+	if (blocks_.size() > 6 && frame_ - blocks_.back().lastUsed > PUSH_GARBAGE_COLLECTION_FRAMES) {
 		Block &last = blocks_.back();
 		size_t size = last.size;
 		last.Destroy(vulkan_);
 		blocks_.pop_back();
-		DEBUG_LOG(Log::G3D, "%s: Garbage collected block of size %s in %0.2f ms", name_, NiceSizeFormat(size).c_str(), time_now_d() - start);
+		DEBUG_LOG(Log::G3D, "%s: Garbage collected block of size %s", name_, NiceSizeFormat(size).c_str());
 	}
 }
 
@@ -126,14 +125,13 @@ void VulkanPushPool::NextBlock(VkDeviceSize allocationSize) {
 		// Grab the first matching block, or unused block (frameIndex == -1).
 		if ((block.frameIndex == curFrameIndex || block.frameIndex == -1) && block.size >= allocationSize) {
 			block.used = allocationSize;
-			block.lastUsed = time_now_d();
+			block.lastUsed = frame_;
 			block.frameIndex = curFrameIndex;
 			return;
 		}
 		curBlockIndex_++;
 	}
 
-	double start = time_now_d();
 	VkDeviceSize newBlockSize = std::max(originalBlockSize_ * 2, (VkDeviceSize)RoundToNextPowerOf2((uint32_t)allocationSize));
 
 	// We're still here and ran off the end of blocks. Create a new one.
@@ -141,9 +139,9 @@ void VulkanPushPool::NextBlock(VkDeviceSize allocationSize) {
 	Block &newBlock = blocks_.back();
 	newBlock.frameIndex = curFrameIndex;
 	newBlock.used = allocationSize;
-	newBlock.lastUsed = time_now_d();
+	newBlock.lastUsed = frame_;
 	// curBlockIndex_ is already set correctly here.
-	DEBUG_LOG(Log::G3D, "%s: Created new block of size %s in %0.2f ms", name_, NiceSizeFormat(newBlockSize).c_str(), 1000.0 * (time_now_d() - start));
+	DEBUG_LOG(Log::G3D, "%s: Created new block of size %s", name_, NiceSizeFormat(newBlockSize).c_str());
 }
 
 size_t VulkanPushPool::GetUsedThisFrame() const {

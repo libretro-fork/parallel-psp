@@ -110,9 +110,6 @@ struct LogChannel {
 	void SetLevel(LogLevel level) {
 		Store(level, Enabled());
 	}
-	void SetEnabled(bool enabled) {
-		Store(Level(), enabled);
-	}
 	void Set(LogLevel level, bool enabled) {
 		Store(level, enabled);
 	}
@@ -173,14 +170,8 @@ enum class DebugCounter {
 
 bool HitAnyAsserts();
 void ResetHitAnyAsserts();
-void SetExtraAssertInfo(const char *info);
-void SetDebugValue(DebugCounter counter, int value);
 void IncrementDebugCounter(DebugCounter counter);
 typedef void (*AssertNoCallbackFunc)(const char *message, void *userdata);
-void SetAssertCancelCallback(AssertNoCallbackFunc callback, void *userdata);
-void SetCleanExitOnAssert();
-void BreakIntoPSPDebugger(const char *reason = "(userbreak)");
-void SetAssertDialogParent(void *handle);  // HWND on windows. Ignored on other platforms.
 
 #if defined(__ANDROID__)
 // Tricky macro to get the basename, that also works if *built* on Win32.

@@ -28,7 +28,6 @@
 #include "Core/MIPS/IR/IRRegCache.h"
 #include "Core/MIPS/IR/IRPassSimplify.h"
 #include "Core/MIPS/IR/IRInterpreter.h"
-#include "Core/MIPS/MIPSTracer.h"
 
 #include <iterator>
 
@@ -305,18 +304,7 @@ void IRFrontend::DoJit(u32 em_address, std::vector<IRInst> &instructions, u32 &m
 		//	logBlocks = 1;
 	}
 
-	if (!mipsTracer.tracing_enabled) {
-		instructions = code->GetInstructions();
-	}
-	else {
-		std::vector<IRInst> block_instructions = code->GetInstructions();
-		instructions.reserve(block_instructions.size() + 2); // +2 for Downcount and LogIRBlock
-		// The first instruction is "Downcount"
-		instructions.push_back(block_instructions.front());
-		// prepare_block() fills in the constant, unless it fails to record the block.
-		instructions.push_back({ IROp::LogIRBlock, {0}, 0, 0, INVALID_TRACE_INDEX });
-		std::copy(block_instructions.begin() + 1, block_instructions.end(), std::back_inserter(instructions));
-	}
+	instructions = code->GetInstructions();
 
 	if (logBlocks > 0 && dontLogBlocks == 0) {
 		char temp2[256];

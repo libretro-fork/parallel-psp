@@ -45,9 +45,6 @@ struct DisplayProperties {
 
 	DisplayProperties();
 	DeviceOrientation GetDeviceOrientation() const;
-	// Returns true if the dimensions changed.
-	// The first three parameters can take -1 to signify "unchanged".
-	bool Recalculate(int new_pixel_xres, int new_pixel_yres, float new_scale_x, float new_scale_y, float customScale);
 };
 
 extern DisplayProperties g_display;
@@ -60,7 +57,3 @@ struct DisplayRect {
 void RotateRectToDisplay(DisplayRect<float> &rect, float rtWidth, float rtHeight);
 void RotateRectToDisplay(DisplayRect<int> &rect, int rtWidth, int rtHeight);
 
-Lin::Matrix4x4 ComputeOrthoMatrix(float xres, float yres, CoordConvention coordConvention);
-
-// Take this and run through translation. Returns "Portrait", "Landscape" or later "Square" (the latter being the square shape you get when you open a foldable phone).
-std::string_view DeviceOrientationToString(DeviceOrientation orientation);

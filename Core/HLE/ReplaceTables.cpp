@@ -70,18 +70,6 @@ static int Replace_tanf() {
 	return 80;  // guess number of cycles
 }
 
-static int Replace_acosf() {
-	float f = PARAMF(0);
-	RETURNF(acosf(f));
-	return 80;  // guess number of cycles
-}
-
-static int Replace_asinf() {
-	float f = PARAMF(0);
-	RETURNF(asinf(f));
-	return 80;  // guess number of cycles
-}
-
 static int Replace_atanf() {
 	float f = PARAMF(0);
 	RETURNF(atanf(f));
@@ -496,30 +484,6 @@ static int Replace_strncmp() {
 static int Replace_fabsf() {
 	RETURNF(fabsf(PARAMF(0)));
 	return 4;
-}
-
-static int Replace_vmmul_q_transp() {
-	float_le *out = (float_le *)Memory::GetPointerRangeOrException(PARAM(0), 16 * 4);
-	const float_le *a = (const float_le *)Memory::GetPointerRangeOrException(PARAM(1), 16 * 4);
-	const float_le *b = (const float_le *)Memory::GetPointerRangeOrException(PARAM(2), 16 * 4);
-
-	// TODO: Actually use an optimized matrix multiply here...
-	if (out && b && a) {
-#ifdef COMMON_BIG_ENDIAN
-		float outn[16], an[16], bn[16];
-		for (int i = 0; i < 16; ++i) {
-			an[i] = a[i];
-			bn[i] = b[i];
-		}
-		Matrix4ByMatrix4(outn, bn, an);
-		for (int i = 0; i < 16; ++i) {
-			out[i] = outn[i];
-		}
-#else
-		Matrix4ByMatrix4(out, b, a);
-#endif
-	}
-	return 16;
 }
 
 // a0 = pointer to destination address
@@ -1766,10 +1730,6 @@ void Replacement_Shutdown() {
 	replacementNameLookup.clear();
 }
 
-int GetNumReplacementFuncs() {
-	return ARRAY_SIZE(entries);
-}
-
 std::vector<int> GetReplacementFuncIndexes(u64 hash, int funcSize) {
 	const char *name = MIPSAnalyst::LookupHash(hash, funcSize);
 	std::vector<int> emptyResult;
@@ -1840,18 +1800,6 @@ void WriteReplaceInstructions(u32 address, u64 hash, int size) {
 			INFO_LOG(Log::HLE, "Replaced %s at %08x with hash %016llx", entries[index].name, address, hash);
 		}
 	}
-}
-
-// address is valid here.
-void RestoreReplacedInstruction(u32 address) {
-	const u32 curInstr = Memory::ReadUnchecked_U32(address);
-	if (MIPS_IS_REPLACEMENT(curInstr)) {
-		Memory::WriteUnchecked_U32(replacedInstructions[address], address);
-		NOTICE_LOG(Log::HLE, "Restored replaced func at %08x", address);
-	} else {
-		NOTICE_LOG(Log::HLE, "Replaced func changed at %08x", address);
-	}
-	replacedInstructions.erase(address);
 }
 
 // startaddr and endaddr are valid here.

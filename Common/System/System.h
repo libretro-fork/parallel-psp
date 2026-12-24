@@ -27,9 +27,6 @@ enum PermissionStatus {
 	PERMISSION_STATUS_GRANTED,
 };
 
-// These APIs must be implemented by every port (for example app-android.cpp, SDLMain.cpp).
-// Ideally these should be safe to call from any thread.
-void System_Toast(std::string_view text);
 void System_ShowKeyboard();
 
 // Vibrate either takes a number of milliseconds to vibrate unconditionally,

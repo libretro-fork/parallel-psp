@@ -101,26 +101,8 @@ extern float vfpu_rexp2(float);
 extern float vfpu_log2(float);
 extern float vfpu_rcp(float);
 
-extern void vrnd_init_default(uint32_t *rcx);
 extern void vrnd_init(uint32_t seed, uint32_t *rcx);
 extern uint32_t vrnd_generate(uint32_t *rcx);
-
-inline uint32_t get_uexp(uint32_t x) {
-	return (x >> 23) & 0xFF;
-}
-
-inline int32_t get_exp(uint32_t x) {
-	return get_uexp(x) - 127;
-}
-
-inline int32_t get_mant(uint32_t x) {
-	// Note: this returns the hidden 1.
-	return (x & 0x007FFFFF) | 0x00800000;
-}
-
-inline int32_t get_sign(uint32_t x) {
-	return x & 0x80000000;
-}
 
 #define VFPU_FLOAT16_EXP_MAX    0x1f
 #define VFPU_SH_FLOAT16_SIGN    15
@@ -160,10 +142,6 @@ inline u32 VFPU_ANY_SWIZZLE() {
 
 inline u32 VFPU_ABS(int x, int y, int z, int w) {
 	return VFPU_MASK(x, y, z, w) << 8;
-}
-
-inline u32 VFPU_CONST(int x, int y, int z, int w) {
-	return VFPU_MASK(x, y, z, w) << 12;
 }
 
 inline u32 VFPU_NEGATE(int x, int y, int z, int w) {
@@ -214,14 +192,11 @@ void GetMatrixRegs(u8 regs[16], MatrixSize N, int matrixReg);
 // Translate between vector and matrix size. Possibly we should simply
 // join the two enums, but the type safety is kind of nice.
 VectorSize GetVectorSize(MatrixSize sz);
-MatrixSize GetMatrixSize(VectorSize sz);
 
 // Note that if matrix is a transposed matrix (E format), GetColumn will actually return rows,
 // and vice versa.
 int GetColumnName(int matrix, MatrixSize msize, int column, int offset);
 int GetRowName(int matrix, MatrixSize msize, int row, int offset);
-
-int GetMatrixName(int matrix, MatrixSize msize, int column, int row, bool transposed);
 
 void GetMatrixColumns(int matrixReg, MatrixSize msize, u8 vecs[4]);
 void GetMatrixRows(int matrixReg, MatrixSize msize, u8 vecs[4]);
@@ -253,15 +228,9 @@ static inline MatrixSize GetMtxSize(MIPSOpcode op) {
 }
 
 VectorSize GetQuarterVectorSizeSafe(VectorSize sz);
-VectorSize GetQuarterVectorSize(VectorSize sz);
 VectorSize GetHalfVectorSizeSafe(VectorSize sz);
-VectorSize GetHalfVectorSize(VectorSize sz);
 VectorSize GetQuadrupleVectorSizeSafe(VectorSize sz);
-VectorSize GetQuadrupleVectorSize(VectorSize sz);
 VectorSize GetDoubleVectorSizeSafe(VectorSize sz);
-VectorSize GetDoubleVectorSize(VectorSize sz);
-VectorSize MatrixVectorSizeSafe(MatrixSize sz);
-VectorSize MatrixVectorSize(MatrixSize sz);
 
 static inline int GetNumVectorElements(VectorSize sz) {
 	switch (sz) {
@@ -280,13 +249,9 @@ std::string GetMatrixNotation(int reg, MatrixSize size);
 static inline bool IsMatrixTransposed(int matrixReg) {
 	return (matrixReg >> 5) & 1;
 }
-static inline bool IsVectorColumn(int vectorReg) {
-	return !((vectorReg >> 5) & 1);
-}
 static inline int TransposeMatrixReg(int matrixReg) {
 	return matrixReg ^ 0x20;
 }
-int GetVectorOverlap(int reg1, VectorSize size1, int reg2, VectorSize size2);
 
 bool GetVFPUCtrlMask(int reg, u32 *mask);
 // Bits a write to the register always sets, on top of the mask: the RNG state registers keep

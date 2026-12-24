@@ -223,11 +223,7 @@ public:
 	GLRShader *GetShader() const {
 		return shader_;
 	}
-	const std::string &GetSource() const { return source_; }
 
-	ShaderLanguage GetLanguage() {
-		return language_;
-	}
 	ShaderStage GetStage() const override {
 		return stage_;
 	}
@@ -490,10 +486,6 @@ public:
 		renderManager_.SetInvalidationCallback(callback);
 	}
 
-	std::string GetGpuProfileString() const override {
-		return renderManager_.GetGpuProfileString();
-	}
-
 private:
 	void ApplySamplers();
 
@@ -528,7 +520,7 @@ private:
 
 };
 
-OpenGLContext::OpenGLContext() : renderManager_(frameTimeHistory_) {
+OpenGLContext::OpenGLContext() : renderManager_() {
 	if (gl_extensions.IsGLES) {
 		if (gl_extensions.OES_packed_depth_stencil || gl_extensions.OES_depth24) {
 			caps_.preferredDepthBufferFormat = DataFormat::D24_S8;
@@ -755,7 +747,7 @@ OpenGLContext::~OpenGLContext() {
 }
 
 void OpenGLContext::BeginFrame(DebugFlags debugFlags) {
-	renderManager_.BeginFrame(debugFlags & DebugFlags::PROFILE_TIMESTAMPS);
+	renderManager_.BeginFrame();
 	FrameData &frameData = frameData_[renderManager_.GetCurFrame()];
 	frameData.push->Begin();
 }
@@ -814,16 +806,9 @@ public:
 	OpenGLTexture(GLRenderManager *render, const TextureDesc &desc);
 	~OpenGLTexture();
 
-	bool HasMips() const {
-		return mipLevels_ > 1 || generatedMips_;
-	}
-
 	TextureType GetType() const { return type_; }
 	void Bind(int stage) {
 		render_->BindTexture(stage, tex_);
-	}
-	int NumMipmaps() const {
-		return mipLevels_;
 	}
 	GLRTexture *GetTex() const {
 		return tex_;

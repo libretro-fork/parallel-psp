@@ -36,7 +36,6 @@
 #include "Core/HW/MemoryStick.h"
 #include "Core/CoreTiming.h"
 #include "Core/System.h"
-#include "Core/Replay.h"
 #include "Common/LogOnce.h"
 #include "Core/ELF/ParamSFO.h"
 
@@ -231,7 +230,7 @@ bool DirectoryFileHandle::Open(const Path &basePath, std::string &fileName, File
 		if (w32err == ERROR_DISK_FULL || w32err == ERROR_NOT_ENOUGH_QUOTA) {
 			// This is returned when the disk is full.
 			auto err = GetI18NCategory(I18NCat::ERRORS);
-			g_OSD.Show(OSDType::MESSAGE_ERROR, err->T("Disk full while writing data"), 0.0f, "diskfull");
+			OSDMessage(OSDType::MESSAGE_ERROR, err->T("Disk full while writing data"));
 			error = SCE_KERNEL_ERROR_ERRNO_NO_PERM;
 		} else if (!success) {
 			error = SCE_KERNEL_ERROR_ERRNO_FILE_NOT_FOUND;
@@ -255,10 +254,6 @@ bool DirectoryFileHandle::Open(const Path &basePath, std::string &fileName, File
 			flags |= File::OPEN_READ;
 
 		int fd = File::OpenFD(fullName, (File::OpenFlag)flags);
-		// Try to detect reads/writes to PSP/GAME to avoid them in replays.
-		if (fullName.FilePathContainsNoCase("PSP/GAME/")) {
-			inGameDir_ = true;
-		}
 		hFile = fd;
 		if (fd != -1) {
 			// Success
@@ -342,17 +337,13 @@ bool DirectoryFileHandle::Open(const Path &basePath, std::string &fileName, File
 	} else if (errno == ENOSPC) {
 		// This is returned when the disk is full.
 		auto err = GetI18NCategory(I18NCat::ERRORS);
-		g_OSD.Show(OSDType::MESSAGE_ERROR, err->T("Disk full while writing data"), 0.0f, "diskfull");
+		OSDMessage(OSDType::MESSAGE_ERROR, err->T("Disk full while writing data"));
 		error = SCE_KERNEL_ERROR_ERRNO_NO_PERM;
 	} else {
 		error = SCE_KERNEL_ERROR_ERRNO_FILE_NOT_FOUND;
 	}
 #endif
 
-	// Try to detect reads/writes to PSP/GAME to avoid them in replays.
-	if (fullName.FilePathContainsNoCase("PSP/GAME/")) {
-		inGameDir_ = true;
-	}
 	if (access & (FILEACCESS_APPEND | FILEACCESS_CREATE | FILEACCESS_WRITE)) {
 		MemoryStick_NotifyWrite();
 	}
@@ -368,7 +359,7 @@ size_t DirectoryFileHandle::Read(u8* pointer, s64 size)
 		// On a PSP. it actually is truncated, but the data wasn't erased.
 		off_t off = (off_t)Seek(0, FILEMOVE_CURRENT);
 		if (needsTrunc_ <= off) {
-			return replay_ ? ReplayApplyDiskRead(pointer, 0, (uint32_t)size, inGameDir_, CoreTiming::GetGlobalTimeUs()) : 0;
+			return 0;
 		}
 		if (needsTrunc_ < off + size) {
 			size = needsTrunc_ - off;
@@ -383,7 +374,7 @@ size_t DirectoryFileHandle::Read(u8* pointer, s64 size)
 		bytesRead = read(hFile, pointer, size);
 #endif
 	}
-	return replay_ ? ReplayApplyDiskRead(pointer, (uint32_t)bytesRead, (uint32_t)size, inGameDir_, CoreTiming::GetGlobalTimeUs()) : bytesRead;
+	return bytesRead;
 }
 
 size_t DirectoryFileHandle::Write(const u8* pointer, s64 size)
@@ -412,16 +403,13 @@ size_t DirectoryFileHandle::Write(const u8* pointer, s64 size)
 		}
 	}
 
-	if (replay_) {
-		bytesWritten = ReplayApplyDiskWrite(pointer, (uint64_t)bytesWritten, (uint64_t)size, &diskFull, inGameDir_, CoreTiming::GetGlobalTimeUs());
-	}
 
 	MemoryStick_NotifyWrite();
 
 	if (diskFull) {
 		ERROR_LOG(Log::FileSystem, "Disk full");
 		auto err = GetI18NCategory(I18NCat::ERRORS);
-		g_OSD.Show(OSDType::MESSAGE_ERROR, err->T("Disk full while writing data"), 0.0f, "diskfull");
+		OSDMessage(OSDType::MESSAGE_ERROR, err->T("Disk full while writing data"));
 		// We only return an error when the disk is actually full.
 		// When writing this would cause the disk to be full, so it wasn't written, we return 0.
 		Path saveFolder = GetSysDirectory(DIRECTORY_SAVEDATA);
@@ -481,7 +469,7 @@ size_t DirectoryFileHandle::Seek(s32 position, FileMove type)
 	result = lseek(hFile, position, moveMethod);
 #endif
 
-	return replay_ ? (size_t)ReplayApplyDisk64(ReplayAction::FILE_SEEK, result, CoreTiming::GetGlobalTimeUs()) : result;
+	return result;
 }
 
 void DirectoryFileHandle::Close() {
@@ -538,7 +526,7 @@ bool DirectoryFileSystem::MkDir(const std::string &dirname) {
 		result = File::CreateFullPath(GetLocalPath(dirname));
 	}
 	MemoryStick_NotifyWrite();
-	return ReplayApplyDisk(ReplayAction::MKDIR, result, CoreTiming::GetGlobalTimeUs()) != 0;
+	return result != 0;
 }
 
 bool DirectoryFileSystem::RmDir(const std::string &dirname) {
@@ -548,20 +536,20 @@ bool DirectoryFileSystem::RmDir(const std::string &dirname) {
 		// Maybe we're lucky?
 		if (File::DeleteDirRecursively(fullName)) {
 			MemoryStick_NotifyWrite();
-			return (bool)ReplayApplyDisk(ReplayAction::RMDIR, true, CoreTiming::GetGlobalTimeUs());
+			return true;
 		}
 
 		// Nope, fix case and try again.  Should we try again?
 		std::string fullPath = dirname;
 		if (!FixPathCase(basePath, fullPath, FPC_FILE_MUST_EXIST))
-			return (bool)ReplayApplyDisk(ReplayAction::RMDIR, false, CoreTiming::GetGlobalTimeUs());
+			return false;
 
 		fullName = GetLocalPath(fullPath);
 	}
 
 	bool result = File::DeleteDirRecursively(fullName);
 	MemoryStick_NotifyWrite();
-	return ReplayApplyDisk(ReplayAction::RMDIR, result, CoreTiming::GetGlobalTimeUs()) != 0;
+	return result != 0;
 }
 
 int DirectoryFileSystem::RenameFile(const std::string &from, const std::string &to) {
@@ -579,14 +567,14 @@ int DirectoryFileSystem::RenameFile(const std::string &from, const std::string &
 
 	// At this point, we should check if the paths match and give an already exists error.
 	if (from == fullTo)
-		return ReplayApplyDisk(ReplayAction::FILE_RENAME, SCE_KERNEL_ERROR_ERRNO_FILE_ALREADY_EXISTS, CoreTiming::GetGlobalTimeUs());
+		return SCE_KERNEL_ERROR_ERRNO_FILE_ALREADY_EXISTS;
 
 	Path fullFrom = GetLocalPath(from);
 
 	if (flags & FileSystemFlags::CASE_SENSITIVE) {
 		// In case TO should overwrite a file with different case.  Check error code?
 		if (!FixPathCase(basePath, fullTo, FPC_PATH_MUST_EXIST))
-			return ReplayApplyDisk(ReplayAction::FILE_RENAME, -1, CoreTiming::GetGlobalTimeUs());
+			return -1;
 	}
 
 	Path fullToPath = GetLocalPath(fullTo);
@@ -598,7 +586,7 @@ int DirectoryFileSystem::RenameFile(const std::string &from, const std::string &
 			// May have failed due to case sensitivity on FROM, so try again.  Check error code?
 			std::string fullFromPath = from;
 			if (!FixPathCase(basePath, fullFromPath, FPC_FILE_MUST_EXIST))
-				return ReplayApplyDisk(ReplayAction::FILE_RENAME, -1, CoreTiming::GetGlobalTimeUs());
+				return -1;
 			fullFrom = GetLocalPath(fullFromPath);
 
 			retValue = File::Rename(fullFrom, fullToPath);
@@ -608,7 +596,7 @@ int DirectoryFileSystem::RenameFile(const std::string &from, const std::string &
 	// TODO: Better error codes.
 	int result = retValue ? 0 : (int)SCE_KERNEL_ERROR_ERRNO_FILE_ALREADY_EXISTS;
 	MemoryStick_NotifyWrite();
-	return ReplayApplyDisk(ReplayAction::FILE_RENAME, result, CoreTiming::GetGlobalTimeUs());
+	return result;
 }
 
 bool DirectoryFileSystem::RemoveFile(const std::string &filename) {
@@ -623,7 +611,7 @@ bool DirectoryFileSystem::RemoveFile(const std::string &filename) {
 			// May have failed due to case sensitivity, so try again.  Try even if it fails?
 			std::string fullNamePath = resolved;
 			if (!FixPathCase(basePath, fullNamePath, FPC_FILE_MUST_EXIST))
-				return (bool)ReplayApplyDisk(ReplayAction::FILE_REMOVE, false, CoreTiming::GetGlobalTimeUs());
+				return false;
 			localPath = GetLocalPath(fullNamePath);
 
 			retValue = File::Delete(localPath);
@@ -631,7 +619,7 @@ bool DirectoryFileSystem::RemoveFile(const std::string &filename) {
 	}
 
 	MemoryStick_NotifyWrite();
-	return ReplayApplyDisk(ReplayAction::FILE_REMOVE, retValue, CoreTiming::GetGlobalTimeUs()) != 0;
+	return retValue != 0;
 }
 
 bool DirectoryFileSystem::SetFileWritable(const std::string &filename, bool writable) {
@@ -694,7 +682,6 @@ int DirectoryFileSystem::OpenFile(std::string filename, FileAccess access, const
 		err = SCE_KERNEL_ERROR_ERRNO_FILE_NOT_FOUND;
 	}
 
-	err = ReplayApplyDisk(ReplayAction::FILE_OPEN, err, CoreTiming::GetGlobalTimeUs());
 	if (err != 0) {
 		std::string errorString;
 		int logError;
@@ -824,13 +811,13 @@ PSPFileInfo DirectoryFileSystem::GetFileInfo(std::string filename) {
 	if (!File::GetFileInfo(fullName, &info)) {
 		if (flags & FileSystemFlags::CASE_SENSITIVE) {
 			if (!FixPathCase(basePath, filename, FPC_FILE_MUST_EXIST))
-				return ReplayApplyDiskFileInfo(x, CoreTiming::GetGlobalTimeUs());
+				return x;
 			fullName = GetLocalPath(filename);
 
 			if (!File::GetFileInfo(fullName, &info))
-				return ReplayApplyDiskFileInfo(x, CoreTiming::GetGlobalTimeUs());
+				return x;
 		} else {
-			return ReplayApplyDiskFileInfo(x, CoreTiming::GetGlobalTimeUs());
+			return x;
 		}
 	}
 
@@ -853,7 +840,7 @@ PSPFileInfo DirectoryFileSystem::GetFileInfo(std::string filename) {
 	x.ctimeUs = info.ctimeUs;
 	x.mtimeUs = info.mtimeUs;
 
-	return ReplayApplyDiskFileInfo(x, CoreTiming::GetGlobalTimeUs());
+	return x;
 }
 
 PSPFileInfo DirectoryFileSystem::GetFileInfoByHandle(u32 handle) {
@@ -974,7 +961,7 @@ std::vector<PSPFileInfo> DirectoryFileSystem::GetDirListing(std::string_view pat
 	if (!success) {
 		if (exists)
 			*exists = false;
-		return ReplayApplyDiskListing(myVector, CoreTiming::GetGlobalTimeUs());
+		return myVector;
 	}
 
 	bool hideISOFiles = PSP_CoreParameter().compat.flags().HideISOFiles;
@@ -1042,13 +1029,13 @@ std::vector<PSPFileInfo> DirectoryFileSystem::GetDirListing(std::string_view pat
 
 	if (exists)
 		*exists = true;
-	return ReplayApplyDiskListing(myVector, CoreTiming::GetGlobalTimeUs());
+	return myVector;
 }
 
 u64 DirectoryFileSystem::FreeDiskSpace(const std::string &path) {
 	int64_t result = 0;
 	if (free_disk_space(GetLocalPath(path), result)) {
-		return ReplayApplyDisk64(ReplayAction::FREESPACE, (uint64_t)result, CoreTiming::GetGlobalTimeUs());
+		return (uint64_t)result;
 	}
 
 	if (flags & FileSystemFlags::CASE_SENSITIVE) {
@@ -1056,13 +1043,13 @@ u64 DirectoryFileSystem::FreeDiskSpace(const std::string &path) {
 		if (FixPathCase(basePath, fixedCase, FPC_FILE_MUST_EXIST)) {
 			// May have failed due to case sensitivity, try again.
 			if (free_disk_space(GetLocalPath(fixedCase), result)) {
-				return ReplayApplyDisk64(ReplayAction::FREESPACE, result, CoreTiming::GetGlobalTimeUs());
+				return result;
 			}
 		}
 	}
 
 	// Just assume they're swimming in free disk space if we don't know otherwise.
-	return ReplayApplyDisk64(ReplayAction::FREESPACE, std::numeric_limits<u64>::max(), CoreTiming::GetGlobalTimeUs());
+	return std::numeric_limits<u64>::max();
 }
 
 void DirectoryFileSystem::DoState(PointerWrap &p) {

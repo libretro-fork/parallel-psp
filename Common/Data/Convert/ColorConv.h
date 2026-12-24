@@ -154,9 +154,6 @@ void ConvertRGB565ToRGBA8888(u32 *dst, const u16 *src, u32 numPixels);
 void ConvertRGBA5551ToRGBA8888(u32 *dst, const u16 *src, u32 numPixels);
 void ConvertRGBA4444ToRGBA8888(u32 *dst, const u16 *src, u32 numPixels);
 
-void ConvertBGR565ToRGBA8888(u32 *dst, const u16 *src, u32 numPixels);
-void ConvertABGR1555ToRGBA8888(u32 *dst, const u16 *src, u32 numPixels);
-void ConvertABGR4444ToRGBA8888(u32 *dst, const u16 *src, u32 numPixels);
 
 void ConvertRGBA4444ToBGRA8888(u32 *dst, const u16 *src, u32 numPixels);
 void ConvertRGBA5551ToBGRA8888(u32 *dst, const u16 *src, u32 numPixels);
@@ -167,4 +164,3 @@ void ConvertRGBA5551ToABGR1555(u16 *dst, const u16 *src, u32 numPixels);
 void ConvertRGB565ToBGR565(u16 *dst, const u16 *src, u32 numPixels);
 void ConvertBGRA5551ToABGR1555(u16 *dst, const u16 *src, u32 numPixels);
 
-void ConvertRGBA8888ToPremulAlpha(u32 *dst, const u32 *src, u32 numPixels);

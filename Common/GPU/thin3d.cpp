@@ -79,20 +79,6 @@ const char *DataFormatToString(DataFormat fmt) {
 	}
 }
 
-bool DataFormatIsDepthStencil(DataFormat fmt) {
-	switch (fmt) {
-	case DataFormat::D16:
-	case DataFormat::D16_S8:
-	case DataFormat::D24_S8:
-	case DataFormat::S8:
-	case DataFormat::D32F:
-	case DataFormat::D32F_S8:
-		return true;
-	default:
-		return false;
-	}
-}
-
 // We don't bother listing the formats that are irrelevant for PPSSPP, like BC6 (HDR format)
 // or weird-shaped ASTC formats. We only support 4x4 block size formats for now.
 // If you pass in a blockSize parameter, it receives byte count that a 4x4 block takes in this format.
@@ -118,25 +104,6 @@ bool DataFormatIsBlockCompressed(DataFormat fmt, int *blockSize) {
 	}
 }
 
-int DataFormatNumChannels(DataFormat fmt) {
-	switch (fmt) {
-	case DataFormat::D16:
-	case DataFormat::D32F:
-	case DataFormat::R8_UNORM:
-	case DataFormat::R16_UNORM:
-	case DataFormat::R16_FLOAT:
-	case DataFormat::R32_FLOAT:
-		return 1;
-	case DataFormat::R8G8B8A8_UNORM:
-	case DataFormat::R8G8B8A8_UNORM_SRGB:
-	case DataFormat::B8G8R8A8_UNORM:
-	case DataFormat::B8G8R8A8_UNORM_SRGB:
-		return 4;
-	default:
-		return 0;
-	}
-}
-
 RefCountedObject::~RefCountedObject() {
 	const int rc = retro_atomic_load_acquire_int(&refcount_);
 	_dbg_assert_msg_(rc == 0xDEDEDE, "Unexpected refcount %d in object of type '%s'", rc, name_);
@@ -156,12 +123,6 @@ bool RefCountedObject::Release() {
 		_dbg_assert_msg_(false, "Refcount (%d) invalid for object %p - corrupt?", before, this);
 	}
 	return false;
-}
-
-bool RefCountedObject::ReleaseAssertLast() {
-	bool released = Release();
-	_dbg_assert_msg_(released, "RefCountedObject: Expected to be the last reference, but isn't! (%s)", name_);
-	return released;
 }
 
 const UniformBufferDesc vsColBufDesc { sizeof(VsColUB), {
@@ -516,27 +477,6 @@ void ConvertToD16(uint8_t *dst, const uint8_t *src, uint32_t dstStride, uint32_t
 		}
 	} else {
 		ERROR_LOG(Log::G3D, "Unsupported depth format %d", (int)format);
-	}
-}
-
-const char *Bugs::GetBugName(uint32_t bug) {
-	switch (bug) {
-	case NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI: return "NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI";
-	case NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO: return "NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO";
-	case DUAL_SOURCE_BLENDING_BROKEN: return "DUAL_SOURCE_BLENDING_BROKEN";
-	case ANY_MAP_BUFFER_RANGE_SLOW: return "ANY_MAP_BUFFER_RANGE_SLOW";
-	case PVR_GENMIPMAP_HEIGHT_GREATER: return "PVR_GENMIPMAP_HEIGHT_GREATER";
-	case BROKEN_NAN_IN_CONDITIONAL: return "BROKEN_NAN_IN_CONDITIONAL";
-	case COLORWRITEMASK_BROKEN_WITH_DEPTHTEST: return "COLORWRITEMASK_BROKEN_WITH_DEPTHTEST";
-	case BROKEN_FLAT_IN_SHADER: return "BROKEN_FLAT_IN_SHADER";
-	case EQUAL_WZ_CORRUPTS_DEPTH: return "EQUAL_WZ_CORRUPTS_DEPTH";
-	case RASPBERRY_SHADER_COMP_HANG: return "RASPBERRY_SHADER_COMP_HANG";
-	case MALI_CONSTANT_LOAD_BUG: return "MALI_CONSTANT_LOAD_BUG";
-	case SUBPASS_FEEDBACK_BROKEN: return "SUBPASS_FEEDBACK_BROKEN";
-	case ADRENO_RESOURCE_DEADLOCK: return "ADRENO_RESOURCE_DEADLOCK";
-	case PVR_BAD_16BIT_TEXFORMATS: return "PVR_BAD_16BIT_TEXFORMATS";
-	case EMPTY_RENDERPASS_BROKEN_MALI: return "EMPTY_RENDERPASS_BROKEN_MALI";
-	default: return "(N/A)";
 	}
 }
 

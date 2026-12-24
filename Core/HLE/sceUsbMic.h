@@ -53,11 +53,7 @@ public:
 	int getAvailableSize() const {
 		return available;
 	}
-	int getRemainingSize() const;
 	int getStartPos() const;
-	int getCapacity() const {
-		return capacity;
-	}
 
 private:
 	int available = 0;
@@ -75,12 +71,8 @@ namespace Microphone {
 	int availableAudioBufSize();
 	int getReadMicDataLength();
 
-	int addAudioData(u8 *buf, int size);
 	int getAudioData(u8 *buf, int size);
-	void flushAudioData();
 
-	std::vector<std::string> getDeviceList();
-	void onMicDeviceChange();
 
 	// Deprecated.
 	bool isNeedInput();

@@ -27,7 +27,6 @@
 
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
-#include "Common/TimeUtil.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/FunctionWrappers.h"
@@ -216,19 +215,6 @@ void __RtcTimeOfDay(PSPTimeval *tv)
 	s64 adjustedUs = additionalUs + tv->tv_usec;
 	tv->tv_sec += long(adjustedUs / 1000000UL);
 	tv->tv_usec = adjustedUs % 1000000UL;
-}
-
-int32_t RtcBaseTime(int32_t *micro) {
-	if (micro) {
-		*micro = rtcBaseTime.tv_usec;
-	}
-	return rtcBaseTime.tv_sec;
-}
-
-void RtcSetBaseTime(int32_t seconds, int32_t micro) {
-	rtcBaseTime.tv_sec = seconds;
-	rtcBaseTime.tv_usec = micro;
-	RtcUpdateBaseTicks();
 }
 
 static void __RtcTmToPspTime(ScePspDateTime &t, const tm *val)

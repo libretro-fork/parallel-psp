@@ -125,7 +125,6 @@ enum class AdhocLoadListMode {
 
 void AdhocLoadServerList(AdhocLoadListMode loadMode);
 std::vector<AdhocServerListEntry> AdhocGetServerList(AdhocLoadListMode loadMode);
-bool AdhocGetServerByHost(std::string_view host, AdhocServerListEntry *dest);  // CacheOnlySync is enforced.
 
 class PointerWrap;
 

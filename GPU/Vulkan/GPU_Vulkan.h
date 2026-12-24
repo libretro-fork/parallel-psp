@@ -47,7 +47,6 @@ public:
 	void BeginHostFrame(const DisplayLayoutConfig &config) override;
 	void EndHostFrame() override;
 
-	void GetStats(StringWriter &w) override;
 	void DeviceLost() override;  // Only happens on Android. Drop all textures and shaders.
 	void DeviceRestore(Draw::DrawContext *draw) override;
 
@@ -55,8 +54,6 @@ public:
 	std::vector<std::string> DebugGetShaderIDs(DebugShaderType shader) override;
 	std::string DebugGetShaderString(std::string id, DebugShaderType shader, DebugShaderStringType stringType) override;
 
-	TextureCacheVulkan *GetTextureCache() { return textureCacheVulkan_; }
-	const PipelineManagerVulkan *GetPipelineManager() const { return pipelineManager_; }
 
 protected:
 	void FinishDeferred() override;

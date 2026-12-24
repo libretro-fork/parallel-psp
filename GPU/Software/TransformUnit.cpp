@@ -26,7 +26,6 @@
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/Math/math_util.h"
 #include "Common/MemoryUtil.h"
-#include "Common/Profiler/Profiler.h"
 #include "GPU/GPUState.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/VertexDecoderCommon.h"
@@ -455,7 +454,6 @@ static inline float Dot43(const Vec4f &a, const Vec3f &b) {
 }
 
 ClipVertexData TransformUnit::ReadVertex(const VertexReader &vreader, const TransformState &state) {
-	PROFILE_THIS_SCOPE("read_vert");
 	// If we ever thread this, we'll have to change this.
 	ClipVertexData vertex;
 
@@ -576,7 +574,6 @@ ClipVertexData TransformUnit::ReadVertex(const VertexReader &vreader, const Tran
 			Lighting::GenerateLightST(vertex.v, pos, worldnormal, normalRsqrt, state.lightingState.viewDir);
 		}
 
-		PROFILE_THIS_SCOPE("light");
 		if (state.enableLighting)
 			Lighting::Process(vertex.v, pos, worldnormal, normalRsqrt, state.lightingState);
 	} else {
@@ -1176,11 +1173,6 @@ void TransformUnit::Flush(GPUCommon *common, const char *reason) {
 	binner_->Flush(reason);
 	common->NotifyFlush();
 	hasDraws_ = false;
-}
-
-void TransformUnit::GetStats(StringWriter &w) {
-	// TODO: More stats?
-	binner_->GetStats(w);
 }
 
 void TransformUnit::FlushIfOverlap(GPUCommon *common, const char *reason, bool modifying, uint32_t addr, uint32_t stride, uint32_t w, uint32_t h) {

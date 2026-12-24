@@ -31,7 +31,6 @@ namespace MIPSDis
 
 	void Dis_MatrixSet1(MIPSOpcode op, uint32_t pc, char *out, size_t outSize);
 	void Dis_MatrixSet2(MIPSOpcode op, uint32_t pc, char *out, size_t outSize);
-	void Dis_MatrixSet3(MIPSOpcode op, uint32_t pc, char *out, size_t outSize);
 	void Dis_MatrixMult(MIPSOpcode op, uint32_t pc, char *out, size_t outSize);
 	void Dis_Vmscl(MIPSOpcode op, uint32_t pc, char *out, size_t outSize);
 

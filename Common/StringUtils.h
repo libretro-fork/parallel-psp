@@ -33,7 +33,6 @@
 
 // Useful for shaders with error messages..
 std::string LineNumberString(const std::string &str);
-std::string IndentString(const std::string &str, std::string_view sep, bool skipFirst = false);
 
 // Other simple string utilities.
 
@@ -110,17 +109,10 @@ std::string_view StripQuotes(std::string_view s);
 
 std::string_view StripPrefix(std::string_view prefix, std::string_view s);
 
-int CountChar(std::string_view haystack, char needle);
-
 // NOTE: str must live at least as long as all uses of output.
 void SplitString(std::string_view str, const char delim, std::vector<std::string_view> &output);
 // Try to avoid this when possible, in favor of the string_view version.
 void SplitString(std::string_view str, const char delim, std::vector<std::string> &output, bool trimOutput = false);
-
-// Splits on the first occurrence of delim. Returns true if the delimiter was found.
-bool SplitStringOnce(std::string_view str, std::string_view *firstPart, std::string_view *secondPart, char delim);
-
-void GetQuotedStrings(std::string_view str, std::vector<std::string> &output);
 
 std::string ReplaceAll(std::string_view input, std::string_view src, std::string_view dest);
 
@@ -193,8 +185,6 @@ inline size_t truncate_cat(char *out, size_t outLen, const char *src1, size_t sr
 	return src1Len + src2Len;
 }
 
-long parseHexLong(const std::string &s);
-long parseLong(std::string s);
 // Cheap!
 bool CharArrayFromFormatV(char* out, int outsize, const char* format, va_list args);
 
@@ -236,21 +226,3 @@ bool Contains(const std::vector<T> &vec, const T &needle) {
 	return false;
 }
 
-inline bool ContainsNoCase(const std::vector<std::string> &vec, std::string_view needle) {
-	for (const auto &item : vec) {
-		if (equalsNoCase(item, needle)) {
-			return true;
-		}
-	}
-	return false;
-}
-
-inline bool RemoveNoCase(std::vector<std::string> &vec, std::string_view needle) {
-	for (auto it = vec.begin(); it != vec.end(); ++it) {
-		if (equalsNoCase(*it, needle)) {
-			vec.erase(it);
-			return true;
-		}
-	}
-	return false;
-}

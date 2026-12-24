@@ -6,7 +6,7 @@
 #include "Common/Net/Cancel.h"
 #include "Common/Net/HTTPClient.h"
 #include "Common/Net/Resolve.h"
-#include "Common/TimeUtil.h"
+#include "Common/HostClock.h"
 
 #include "UnitTest.h"
 #include "Common/Thread/Thread.h"
@@ -94,11 +94,11 @@ bool TestNetWait() {
 		http::Client client(nullptr);
 		if (client.Resolve("10.255.255.1", 9)) {
 			net::CancelToken cancel;
-			const double start = time_now_d();
+			const double start = (HOST_CLOCK_USEC() * 0.000001);
 			Thread canceller([&] { cancel.Cancel(); });
 			EXPECT_FALSE(client.Connect(1, 30.0, &cancel));
 			canceller.join();
-			EXPECT_TRUE(time_now_d() - start < 5.0);
+			EXPECT_TRUE((HOST_CLOCK_USEC() * 0.000001) - start < 5.0);
 		}
 	}
 

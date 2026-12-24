@@ -7,7 +7,6 @@
 
 #include "Common/GPU/OpenGL/GLCommon.h"
 #include "Common/GPU/OpenGL/GLFrameData.h"
-#include "Common/GPU/OpenGL/GLProfiler.h"
 #include "Common/GPU/DataFormat.h"
 #include "Common/Thread/MpscQueue.h"
 #include "Common/GPU/Shader.h"
@@ -398,7 +397,6 @@ struct GLRStep {
 struct GLRProgramLinkStats {
 	int linked = 0;
 	int firstSight = 0;  // of them asked for inside a frame, by a draw
-	double firstSightSeconds = 0.0;
 };
 
 class GLQueueRunner {
@@ -436,7 +434,7 @@ private:
 	void InitCreateFramebuffer(const GLRInitStep &step);
 
 	void PerformBindFramebufferAsRenderTarget(const GLRStep &pass);
-	void PerformRenderPass(const GLRStep &pass, bool first, bool last, GLQueueProfileContext &profile);
+	void PerformRenderPass(const GLRStep &pass, bool first, bool last);
 	void PerformCopy(const GLRStep &pass);
 	void PerformBlit(const GLRStep &pass);
 	void PerformReadback(const GLRStep &pass);
@@ -478,7 +476,6 @@ private:
 	static bool CaptureToolLoaded();
 	bool useDebugGroups_ = false;
 
-	GLProfiler profiler_;
 
 	ErrorCallbackFn errorCallback_ = nullptr;
 	void *errorCallbackUserData_ = nullptr;

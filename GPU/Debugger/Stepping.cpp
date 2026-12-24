@@ -284,80 +284,14 @@ bool IsStepping() {
 	return retro_atomic_load_acquire_int(&isStepping) != 0;
 }
 
-int GetSteppingCounter() {
-	return retro_atomic_load_acquire_int(&stepCounter);
-}
-
 static bool CanRequest() {
 	return IsStepping() || coreState == CORE_STEPPING_CPU;
-}
-
-static PauseRequest *NewRequest(PauseAction action) {
-	PauseRequest *req = new PauseRequest();
-	req->action = action;
-	return req;
-}
-
-// NOTE: This can't be called on the EmuThread!
-static bool GetBuffer(const GPUDebugBuffer *&buffer, PauseRequest *req, const GPUDebugBuffer &resultBuffer, bool *wasFramebuffer = nullptr) {
-	bool result = false;
-	if (CanRequest() && RequestPauseAction(req)) {
-		buffer = &resultBuffer;
-		result = req->result;
-	}
-	if (wasFramebuffer) {
-		*wasFramebuffer = req->wasFramebuffer;
-	}
-	ReleaseRequest(req);
-	return result;
-}
-
-bool GPU_GetOutputFramebuffer(const GPUDebugBuffer *&buffer) {
-	return GetBuffer(buffer, NewRequest(PAUSE_GETOUTPUTBUF), bufferFrame);
-}
-
-bool GPU_GetCurrentFramebuffer(const GPUDebugBuffer *&buffer, GPUDebugFramebufferType type) {
-	PauseRequest *req = NewRequest(PAUSE_GETFRAMEBUF);
-	req->bufferType = type;
-	return GetBuffer(buffer, req, bufferFrame);
-}
-
-bool GPU_GetCurrentDepthbuffer(const GPUDebugBuffer *&buffer) {
-	return GetBuffer(buffer, NewRequest(PAUSE_GETDEPTHBUF), bufferDepth);
-}
-
-bool GPU_GetCurrentStencilbuffer(const GPUDebugBuffer *&buffer) {
-	return GetBuffer(buffer, NewRequest(PAUSE_GETSTENCILBUF), bufferStencil);
-}
-
-bool GPU_GetCurrentTexture(const GPUDebugBuffer *&buffer, int level, bool *isFramebuffer) {
-	PauseRequest *req = NewRequest(PAUSE_GETTEX);
-	req->bufferLevel = level;
-	return GetBuffer(buffer, req, bufferTex, isFramebuffer);
-}
-
-bool GPU_GetCurrentClut(const GPUDebugBuffer *&buffer) {
-	return GetBuffer(buffer, NewRequest(PAUSE_GETCLUT), bufferClut);
 }
 
 static bool RunRequest(PauseRequest *req) {
 	bool result = CanRequest() && RequestPauseAction(req);
 	ReleaseRequest(req);
 	return result;
-}
-
-bool GPU_SetCmdValue(u32 op) {
-	PauseRequest *req = NewRequest(PAUSE_SETCMDVALUE);
-	req->setCmdValue = op;
-	return RunRequest(req);
-}
-
-bool GPU_FlushDrawing() {
-	return RunRequest(NewRequest(PAUSE_FLUSHDRAW));
-}
-
-const GEState &LastState() {
-	return lastGState;
 }
 
 }  // namespace

@@ -19,7 +19,6 @@
 #if PPSSPP_ARCH(ARM64)
 
 #include "Common/Data/Convert/SmallDataConvert.h"
-#include "Common/Profiler/Profiler.h"
 
 #include "Core/Config.h"
 #include "Core/Core.h"

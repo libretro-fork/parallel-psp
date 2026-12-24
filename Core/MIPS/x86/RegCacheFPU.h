@@ -119,11 +119,7 @@ public:
 
 	void SetEmitter(Gen::XEmitter *emitter) {emit = emitter;}
 
-	// Flushes one register and reuses the register for another one. Dirtyness is implied.
-	void FlushRemap(int oldreg, int newreg);
-
 	void Flush();
-	int SanityCheck() const;
 
 	const Gen::OpArg &R(int freg) const {return regs[freg].location;}
 	const Gen::OpArg &V(int vreg) const {
@@ -210,7 +206,6 @@ public:
 
 	MIPSState *mips_ = nullptr;
 
-	void FlushX(Gen::X64Reg reg);
 	Gen::X64Reg GetFreeXReg();
 	int GetFreeXRegs(Gen::X64Reg *regs, int n, bool spill = true);
 

@@ -272,9 +272,6 @@ private:
 	bool ReadShadowGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph);
 	bool GetCharGlyph(int charCode, int glyphType, Glyph &glyph) const;
 
-	// Unused
-	int GetCharIndex(int charCode, const std::vector<int> &charmapCompressed);
-
 	void SetFontPixel(u32 base, int bpl, int bufWidth, int bufHeight, int x, int y, int pixelColor, FontPixelFormat pixelformat) const;
 
 	PGFHeaderRev3Extra rev3extra{};

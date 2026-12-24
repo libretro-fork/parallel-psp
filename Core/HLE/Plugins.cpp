@@ -201,7 +201,7 @@ bool Load(PSPModule *pluginWaitingModule, SceUID threadID) {
 		if (ret < 0) {
 			ERROR_LOG(Log::System, "Unable to start plugin '%s': %08x", plugin.filename.c_str(), ret);
 		} else {
-			g_OSD.Show(OSDType::MESSAGE_SUCCESS, ApplySafeSubstitutions(sy->T("Loaded plugin: '%1'"), plugin.name), 6.0f);
+			OSDMessage(OSDType::MESSAGE_SUCCESS, ApplySafeSubstitutions(sy->T("Loaded plugin: '%1'"), plugin.name));
 			started = true;
 			pluginWaitingModule->startingPlugins.push_back(module);
 			u32 error;
@@ -233,10 +233,6 @@ void DoState(PointerWrap &p) {
 
 	// Remember if any were enabled.
 	Do(p, anyEnabled);
-}
-
-bool HasEnabled() {
-	return anyEnabled;
 }
 
 uint8_t GetKey(int key) {

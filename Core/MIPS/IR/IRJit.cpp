@@ -20,7 +20,6 @@
 #include <algorithm>
 
 #include <encodings/xxh3.h>
-#include "Common/Profiler/Profiler.h"
 
 #include "Common/Log.h"
 #include "Common/Serialize/Serializer.h"
@@ -41,8 +40,6 @@
 #include "Core/MIPS/IR/IRNativeCommon.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
 #include "Common/LogOnce.h"
-#include "Common/TimeUtil.h"
-#include "Core/MIPS/MIPSTracer.h"
 
 
 namespace MIPSComp {
@@ -114,8 +111,6 @@ void IRJit::InvalidateCacheAt(u32 em_address, int length) {
 void IRJit::Compile(u32 em_address) {
 	_dbg_assert_(compilerEnabled_);
 
-	PROFILE_THIS_SCOPE("jitc");
-
 	std::vector<IRInst> instructions;
 	u32 mipsBytes;
 	if (!CompileBlock(em_address, instructions, mipsBytes)) {
@@ -146,19 +141,8 @@ bool IRJit::CompileBlock(u32 em_address, std::vector<IRInst> &instructions, u32 
 		return false;
 	}
 
-	IRBlock *b = blocks_.GetBlock(block_num);
-	if (mipsTracer.tracing_enabled) {
-		// Hash, then only update page stats, don't link yet.
-		// TODO: Should we always hash?  Then we can reuse blocks.
-		b->UpdateHash();
-	}
-
 	if (!CompileNativeBlock(&blocks_, block_num))
 		return false;
-
-	if (mipsTracer.tracing_enabled) {
-		mipsTracer.prepare_block(b, blocks_);
-	}
 
 	// Updates stats, also patches the first MIPS instruction into an emuhack if 'preload == false'
 	blocks_.FinalizeBlock(block_num);
@@ -167,8 +151,6 @@ bool IRJit::CompileBlock(u32 em_address, std::vector<IRInst> &instructions, u32 
 }
 
 void IRJit::RunLoopUntil(u64 globalticks) {
-	PROFILE_THIS_SCOPE("jit");
-
 	// ApplyRoundingMode(true);
 	// IR Dispatcher
 	
@@ -196,16 +178,7 @@ void IRJit::RunLoopUntil(u64 globalticks) {
 					mips->downcount -= instPtr->constant;
 					instPtr++;
 				}
-#ifdef IR_PROFILING
-				IRBlock *block = blocks_.GetBlock(blocks_.GetBlockNumFromIRArenaOffset(offset));
-				Instant start = Instant::Now();
 				mips->pc = IRInterpret(mips, instPtr);
-				int64_t elapsedNanos = start.ElapsedNanos();
-				block->profileStats_.executions += 1;
-				block->profileStats_.totalNanos += elapsedNanos;
-#else
-				mips->pc = IRInterpret(mips, instPtr);
-#endif
 				// Note: this will "jump to zero" on a badly constructed block missing exits.
 				if (!Memory::IsValid4AlignedAddress(mips->pc)) {
 					int blockNum = blocks_.GetBlockNumFromIRArenaOffset(offset);
@@ -383,24 +356,6 @@ void IRBlockCache::RemoveBlockFromPageLookup(int blockIndex) {
 u32 IRBlockCache::AddressToPage(u32 addr) const {
 	// Use relatively small pages since basic blocks are typically small.
 	return (addr & 0x3FFFFFFF) >> 10;
-}
-
-int IRBlockCache::FindPreloadBlock(u32 em_address) {
-	u32 page = AddressToPage(em_address);
-	auto iter = byPage_.find(page);
-	if (iter == byPage_.end())
-		return -1;
-
-	const std::vector<int> &blocksInPage = iter->second;
-	for (int i : blocksInPage) {
-		if (blocks_[i].GetOriginalStart() == em_address) {
-			if (blocks_[i].HashMatches()) {
-				return i;
-			}
-		}
-	}
-
-	return -1;
 }
 
 int IRBlockCache::FindByCookie(int cookie) {

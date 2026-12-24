@@ -85,10 +85,6 @@ public:
 	// Try to avoid this. Still useful in snprintf.
 	const char *T_cstr(const char *key, const char *def = nullptr);
 
-	// Safe alongside lookups. ClearMissed() must not run alongside Missed().
-	std::map<std::string, std::string, std::less<>> Missed() const;
-
-	const std::map<std::string, I18NEntry, std::less<>> &GetMap() { return map_; }
 	void ClearMissed();
 
 private:
@@ -125,8 +121,6 @@ public:
 	bool IniExists(const std::string &languageID) const;
 	bool LoadIni(const std::string &languageID, const Path &overridePath = Path()); // NOT the filename!
 
-	std::string LanguageID();
-
 	I18NCategory *GetCategory(I18NCat category);
 
 	// Translate the string, by looking up "key" in the file, and falling back to either def or key, in that order, if the lookup fails.
@@ -141,7 +135,6 @@ public:
 			return def ? def : key;
 		return Cat(category)->T_cstr(key, def);
 	}
-	void LogMissingKeys() const;
 
 private:
 	Path GetIniPath(const std::string &languageID) const;

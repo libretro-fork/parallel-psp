@@ -24,8 +24,6 @@
 #include <snappy-c.h>
 #include <encodings/rzstd.h>
 #include <retro_atomic.h>
-
-#include "Common/Profiler/Profiler.h"
 #include "Common/CommonTypes.h"
 #include "Common/Log.h"
 #include "Common/Thread/ParkingLot.h"
@@ -66,18 +64,6 @@ enum class OpType {
 	Done,
 };
 
-static const char *OpTypeToString(OpType type) {
-	switch (type) {
-	case OpType::None: return "None";
-	case OpType::UpdateStallAddr: return "UpdateStallAddr";
-	case OpType::EnqueueList: return "EnqueueList";
-	case OpType::ListSync: return "ListSync";
-	case OpType::ReapplyGfxState: return "ReapplyGfxState";
-	case OpType::Done: return "Done";
-	default: return "N/A";
-	}
-}
-
 struct Operation {
 	OpType type;
 	u32 listID;  // also listPC in EnqueueList
@@ -109,10 +95,6 @@ static void FinishOp() {
 	ParkingLotNotify(&g_opDone);
 }
 static int g_drawLimit = 0;
-
-void SetReplayDrawLimit(int lastPrim) {
-	g_drawLimit = lastPrim;
-}
 
 // Runs on operation thread
 u32 ExecuteOnMain(Operation opToExec) {
@@ -803,7 +785,6 @@ void DumpExecute::TransferSrc(u32 ptr, u32 sz) {
 }
 
 void DumpExecute::Memset(u32 ptr, u32 sz) {
-	PROFILE_THIS_SCOPE("ReplayMemset");
 	struct MemsetCommand {
 		u32 dest;
 		int value;
@@ -828,7 +809,6 @@ void DumpExecute::MemcpyDest(u32 ptr, u32 sz) {
 }
 
 void DumpExecute::Memcpy(u32 ptr, u32 sz) {
-	PROFILE_THIS_SCOPE("ReplayMemcpy");
 	if (Memory::IsVRAMAddress(execMemcpyDest)) {
 		SyncStall();
 		gpu->Flush();
@@ -855,7 +835,6 @@ void DumpExecute::Texture(int level, u32 ptr, u32 sz) {
 }
 
 void DumpExecute::Framebuf(int level, u32 ptr, u32 sz) {
-	PROFILE_THIS_SCOPE("ReplayFramebuf");
 	struct FramebufData {
 		u32 addr;
 		int bufw;
@@ -1093,8 +1072,6 @@ static bool ReadCompressed(u32 fp, void *dest, size_t sz, uint32_t version) {
 }
 
 static u32 LoadReplay(const std::string &filename) {
-	PROFILE_THIS_SCOPE("ReplayLoad");
-
 	NOTICE_LOG(Log::GeDebugger, "LoadReplay %s", filename.c_str());
 
 	retro_atomic_store_release_int(&g_cancelled, 0);

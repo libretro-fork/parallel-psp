@@ -160,4 +160,3 @@ void __VideoPmpInit();
 void __VideoPmpDoState(PointerWrap &p);
 void __VideoPmpShutdown();
 
-const std::map<u32, MpegContext *> &__MpegGetContexts();

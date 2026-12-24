@@ -55,24 +55,16 @@ enum OpenFlag {
 // of DirectoryFileSystem::Open here eventually for symmetry.
 int OpenFD(const Path &filename, OpenFlag flags);
 
-// Cross-platform way to close FDs, corresponsing in platform support with OpenFD above.
-void CloseFD(int fd);
-
 // Resolves symlinks and similar.
 std::string ResolvePath(std::string_view path);
 
 // Returns true if file filename exists
 bool Exists(const Path &path);
 
-// Returns true if file filename exists in directory path.
-bool ExistsInDir(const Path &path, std::string_view filename);
-
 // Returns true if filename exists, and is a directory
 // Supports Android content URIs.
 bool IsDirectory(const Path &path);
 
-// Returns struct with modification date of file
-bool GetModifTime(const Path &filename, tm &return_time);
 // Same but with unix timestamp
 bool GetModifTimeT(const Path &filename, time_t *return_time);  // the time_t, of course, matches time_now_unix_utc().
 
@@ -87,8 +79,6 @@ uint64_t ComputeRecursiveDirectorySize(const Path &path);
 
 // Returns true if successful, or path already exists.
 bool CreateDir(const Path &filename, bool quiet = false);
-
-void ChangeMTime(const Path &path, time_t mtime);
 
 // Creates the full path of fullPath returns true on success
 bool CreateFullPath(const Path &fullPath);
@@ -123,26 +113,9 @@ bool MoveIfFast(const Path &srcFilename, const Path &destFilename);
 // creates an empty file filename, returns true on success 
 bool CreateEmptyFile(const Path &filename);
 
-// Can we actually create files in this directory? Checks by trying, since permission bits
-// don't tell the whole story (Windows ACLs, read-only mounts, ...).
-bool IsDirectoryWritable(const Path &path);
-
 // Set or clear a file's read-only-ness, which is what a FAT read-only attribute maps onto.
 // Returns false where the platform can't express it - notably Android content URIs.
 bool SetFileWritable(const Path &filename, bool writable);
-
-// Opens ini file (cheats, texture replacements etc.)
-// TODO: Belongs in System or something.
-bool OpenFileInEditor(const Path &fileName);
-
-// Uses some heuristics to determine if this is a folder that we would want to
-// write to.
-bool IsProbablyInDownloadsFolder(const Path &folder);
-
-// TODO: Belongs in System or something.
-const Path &GetExeDirectory();
-
-const Path GetCurDirectory();
 
 // Portable version of fseek() that works with 64-bit offsets if supported by
 // the operating system.
@@ -207,14 +180,7 @@ public:
 	bool IsGood() const { return m_good; }
 	operator bool() const { return IsGood() && IsOpen(); }
 
-	FILE* ReleaseHandle();
-
-	FILE* GetHandle() { return m_file; }
-
-	void SetHandle(FILE* file);
-
 	bool Seek(int64_t off, int origin);
-	uint64_t Tell();
 	uint64_t GetSize();
 	bool Resize(uint64_t size);
 	bool Flush();

@@ -93,7 +93,6 @@ public:
 	bool IsNoAudioData();
 	bool IsActuallyPlayingAudio();
 	int VideoWidth() { return m_desWidth; }
-	int VideoHeight() { return m_desHeight; }
 
 	void DoState(PointerWrap &p);
 

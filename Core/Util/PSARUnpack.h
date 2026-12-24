@@ -71,8 +71,6 @@ const char *PSPModelGenerationToString(PSPModelGeneration generation);
 // anything the chosen model's list doesn't name isn't part of its firmware, so unpacking this
 // one keeps flash0 consistent with what the emulator reports to games.
 PSPModelGeneration EmulatedModelGeneration();
-// Accepts "01g".."12g", a bare number, or "any". Returns false if it's none of those.
-bool PSPModelGenerationFromString(std::string_view name, PSPModelGeneration *generation);
 
 struct PSARUnpackOptions {
 	// Only unpack entries whose name starts with this, e.g. "flash0:/font/". Case insensitive.
@@ -132,15 +130,6 @@ struct BundledUpdateInfo {
 	std::string Describe() const;
 };
 
-// Reads the above out of a disc that's already open, whether that's an ISOFileSystem the caller
-// mounted or the running game's disc0:. pathPrefix is what to stick in front of "PSP_GAME/..." -
-// "/" for a freshly mounted image, "disc0:/" for the meta file system.
-bool ReadBundledUpdateInfo(IFileSystem *fs, std::string_view pathPrefix, BundledUpdateInfo *info);
-
-// The version string an updater advertises ("6.61"), read from the PARAM.SFO next to it - no
-// decryption needed, so it's cheap enough to check every disc with. Empty if there's no updater.
-std::string ReadUpdaterVersion(const Path &filename);
-
 // Pulls the version out of an updater's SFO title: "PSP(tm) Update ver 3.95" -> "3.95".
 std::string VersionFromUpdaterTitle(std::string_view title);
 
@@ -176,10 +165,6 @@ bool EraseInstalledFirmware(const Path &nandRoot, std::string *error);
 // tens value, so "5.5" is 550 and not 505. Returns 0 if it isn't a version string at all, which
 // makes the result safe to compare with: an unknown version is older than every real one.
 int FirmwareVersionToInt(std::string_view version);
-
-// The firmware versions we can actually boot the VSH (XMB) on. Every other version loads, but
-// the module patches it needs are version-specific, so it won't get anywhere.
-bool FirmwareVersionSupportsVSH(std::string_view version);
 
 // Installs a firmware into the NAND directory. Two firmwares can't be merged - a file the new one
 // doesn't have would linger and still get loaded - so this replaces rather than overlays.

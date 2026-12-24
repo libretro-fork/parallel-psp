@@ -375,28 +375,6 @@ void ShaderWriter::HighPrecisionFloat() {
 	}
 }
 
-void ShaderWriter::LowPrecisionFloat() {
-	if (lang_.shaderLanguage == GLSL_VULKAN) {
-		// RelaxedPrecision can introduce host half-float rounding unrelated to
-		// the GE's explicit depth, color-test and palette quantization.
-		C("precision highp float;\n");
-	} else if (ShaderLanguageIsOpenGL(lang_.shaderLanguage) && lang_.gles) {
-		C("precision lowp float;\n");
-	}
-}
-
-void ShaderWriter::ConstFloat(const char *name, float value) {
-	switch (lang_.shaderLanguage) {
-	case HLSL_D3D11:
-	case HLSL_D3D9:
-		F("static const float %s = %f;\n", name, value);
-		break;
-	default:
-		F("#define %s %f\n", name, value);
-		break;
-	}
-}
-
 void ShaderWriter::DeclareSamplers(Slice<SamplerDef> samplers) {
 	for (int i = 0; i < (int)samplers.size(); i++) {
 		DeclareTexture2D(samplers[i]);
@@ -507,20 +485,6 @@ ShaderWriter &ShaderWriter::LoadTexture2D(const char *sampName, const char *uv, 
 		} else {
 			F("texelFetch(%s, %s, %d)", sampName, uv, level);
 		}
-		break;
-	}
-	return *this;
-}
-
-ShaderWriter &ShaderWriter::GetTextureSize(const char *szVariable, const char *texName) {
-	switch (lang_.shaderLanguage) {
-	case HLSL_D3D11:
-	case HLSL_D3D9:
-		F("  float2 %s; %s.GetDimensions(%s.x, %s.y);", szVariable, texName, szVariable, szVariable);
-		break;
-	default:
-		// Note: we ignore the sampler. make sure you bound samplers to the textures correctly.
-		F("vec2 %s = textureSize(%s, 0);", szVariable, texName);
 		break;
 	}
 	return *this;

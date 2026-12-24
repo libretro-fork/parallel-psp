@@ -14,8 +14,6 @@
 
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
-
-#include "Common/Profiler/Profiler.h"
 #include "Common/GPU/D3D9/D3D9ShaderCompiler.h"
 #include "Common/GPU/D3D9/D3D9StateCache.h"
 

@@ -62,9 +62,6 @@ public:
 	void operator *= (const float f) {
 		*this = *this * f;
 	}
-	void scaleBy(const Vec3 &other) {
-		x *= other.x; y *= other.y; z *= other.z;
-	}
 	Vec3 scaledBy(const Vec3 &other) const {
 		return Vec3(x*other.x, y*other.y, z*other.z);
 	}
@@ -72,7 +69,6 @@ public:
 	void operator *=(const Matrix4x4 &m) {
 		*this = *this * m;
 	}
-	Vec3 rotatedBy(const Matrix4x4 &m) const;
 	Vec3 operator %(const Vec3 &v) const {
 		return Vec3(y*v.z-z*v.y, z*v.x-x*v.z, x*v.y-y*v.x);
 	}	
@@ -81,15 +77,6 @@ public:
 	}
 	float length() const {
 		return sqrtf(length2());
-	}
-	void setLength(const float l) {
-		(*this) *= l / length();
-	}
-	Vec3 withLength(const float l) const {
-		return (*this) * l / length();
-	}
-	float distance2To(const Vec3 &other) const {
-		return Vec3(other-(*this)).length2();
 	}
 	Vec3 normalized() const {
 		return (*this) / length();
@@ -107,11 +94,6 @@ public:
 	}
 	Vec3 lerp(const Vec3 &other, const float t) const {
 		return (*this)*(1-t) + other*t;
-	}
-	void setZero() {
-		x = 0.0f;
-		y = 0.0f;
-		z = 0.0f;
 	}
 };
 

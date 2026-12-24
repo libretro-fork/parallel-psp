@@ -24,7 +24,6 @@
 
 #include "Common/Common.h"
 #include "Common/CPUDetect.h"
-#include "Common/Profiler/Profiler.h"
 #include "GPU/Common/SplineCommon.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/SoftwareTransformCommon.h"
@@ -266,10 +265,6 @@ public:
 		return tess;
 	}
 
-	static int CalcSize(int tess, int count) {
-		return tess + 1;
-	}
-
 	static WeightCache<Bezier3DWeight> weightsCache;
 };
 
@@ -426,10 +421,6 @@ public:
 
 	static void FromKey(u32 key, int &tess, int &count, int &type) {
 		tess = key & 0xFF; count = (key >> 8) & 0xFF; type = (key >> 16) & 0xFF;
-	}
-
-	static int CalcSize(int tess, int count) {
-		return (count - 3) * tess + 1;
 	}
 
 	static WeightCache<Spline3DWeight> weightsCache;
@@ -993,8 +984,6 @@ template void DrawEngineCommon::SubmitCurve<SplineSurface>(const void *control_p
 
 template<class Surface>
 void DrawEngineCommon::SubmitCurve(const void *control_points, const void *indices, Surface &surface, u32 vertType, int *bytesRead, const char *scope) {
-	PROFILE_THIS_SCOPE(scope);
-
 	// Real hardware seems to draw nothing when given < 4 either U or V.
 	// This would result in num_patches_u / num_patches_v being 0.
 	if (surface.num_points_u < 4 || surface.num_points_v < 4)

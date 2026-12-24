@@ -349,8 +349,6 @@ public:
 		return ERROR_NONE;
 	}
 
-	static Error GetFileTitle(const Path &filename, std::string *title);
-
 private:
 	struct SChunkHeader
 	{

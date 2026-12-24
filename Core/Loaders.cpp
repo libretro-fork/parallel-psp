@@ -22,7 +22,6 @@
 #include "Common/StringUtils.h"
 #include "Common/Data/Text/I18n.h"
 #include "Core/FileLoaders/CachingFileLoader.h"
-#include "Core/FileLoaders/DiskCachingFileLoader.h"
 #include "Core/FileLoaders/HTTPFileLoader.h"
 #include "Core/FileLoaders/LocalFileLoader.h"
 #include "Core/FileLoaders/RetryingFileLoader.h"
@@ -339,46 +338,6 @@ Path ResolvePBPFile(const Path &filename) {
 	}
 }
 
-bool UmdReplace(const Path &filepath, FileLoader **fileLoader, std::string &error) {
-	IFileSystem *currentUMD = pspFileSystem.GetSystem("disc0:");
-
-	if (!currentUMD) {
-		error = "has no disc";
-		return false;
-	}
-
-	FileLoader *loadedFile = ConstructFileLoader(filepath);
-
-	if (!loadedFile || !loadedFile->Exists()) {
-		error = loadedFile ? (GetFriendlyPath(loadedFile->GetPath()) + " doesn't exist") : "no loaded file";
-		delete loadedFile;
-		return false;
-	}
-	UpdateLoadedFile(loadedFile);
-
-	std::string errorString;
-	IdentifiedFileType fileType;
-	loadedFile = ResolveFileLoaderTarget(loadedFile, &fileType, &errorString);
-
-	*fileLoader = loadedFile;
-
-	switch (fileType) {
-	case IdentifiedFileType::PSP_ISO:
-	case IdentifiedFileType::PSP_ISO_NP:
-	case IdentifiedFileType::PSP_DISC_DIRECTORY:
-		if (!MountGameISO(loadedFile, &error)) {
-			error = "mounting the replaced ISO failed: " + error;
-			return false;
-		}
-		break;
-	default:
-		error = "Unsupported file type: " + std::string(IdentifiedFileTypeToString(fileType)) + " " + errorString;
-		return false;
-		break;
-	}
-	return true;
-}
-
 // Close the return value with ZipClose (if non-null, of course).
 ZipContainer ZipOpenPath(const Path &fileName) {
 	ZipContainer z(fileName);
@@ -386,10 +345,6 @@ ZipContainer ZipOpenPath(const Path &fileName) {
 		ERROR_LOG(Log::HLE, "Failed to open ZIP file '%s'", fileName.c_str());
 	}
 	return z;
-}
-
-void ZipClose(ZipContainer &z) {
-	z.close();
 }
 
 bool DetectZipFileContents(const Path &fileName, ZipFileInfo *info) {
@@ -449,24 +404,6 @@ static bool ZipExtractFileToMemory(const ZipContainer &z, int fileIndex, std::st
 		return false;
 	}
 	return true;
-}
-
-// TODO: Make this generic and handle all the things.
-// For now, it'll just handle unpacking ISOs.
-bool DetectArchiveContents(VFSInterface *vfs, ZipFileInfo *info) {
-	info->archiveType = ArchiveType::SevenZ;
-	info->contents = ZipFileContents::UNKNOWN;
-	std::vector<File::FileInfo> listing;
-	vfs->GetFileListing("", &listing, nullptr);
-	for (auto &file : listing) {
-		std::string ext = file.fullName.GetFileExtension();  // always lowercase
-		if (ext == ".iso" || ext == ".cso") {
-			info->contents = ZipFileContents::ISO_FILE;
-			info->isoFilename = file.fullName.ToString();
-			return true;
-		}
-	}
-	return false;
 }
 
 void DetectZipFileContents(const ZipContainer &z, ZipFileInfo *info) {
@@ -634,32 +571,3 @@ void DetectZipFileContents(const ZipContainer &z, ZipFileInfo *info) {
 	}
 }
 
-const char *IdentifiedFileTypeToString(IdentifiedFileType type) {
-	switch (type) {
-	case IdentifiedFileType::ERROR_IDENTIFYING: return "ERROR_IDENTIFYING";
-	case IdentifiedFileType::PSP_PBP_DIRECTORY: return "PSP_PBP_DIRECTORY";
-	case IdentifiedFileType::PSP_PBP: return "PSP_PBP";
-	case IdentifiedFileType::PSP_ELF: return "PSP_ELF";
-	case IdentifiedFileType::PSP_ISO: return "PSP_ISO";
-	case IdentifiedFileType::PSP_ISO_NP: return "PSP_ISO_NP";
-	case IdentifiedFileType::PSP_DISC_DIRECTORY: return "PSP_DISC_DIRECTORY";
-	case IdentifiedFileType::UNKNOWN_BIN: return "UNKNOWN_BIN";
-	case IdentifiedFileType::UNKNOWN_ELF: return "UNKNOWN_ELF";
-	case IdentifiedFileType::UNKNOWN_ISO: return "UNKNOWN_ISO";
-	case IdentifiedFileType::ARCHIVE_RAR: return "ARCHIVE_RAR";
-	case IdentifiedFileType::ARCHIVE_ZIP: return "ARCHIVE_ZIP";
-	case IdentifiedFileType::PSP_PKG: return "PSP_PKG";
-	case IdentifiedFileType::ARCHIVE_7Z: return "ARCHIVE_7Z";
-	case IdentifiedFileType::PSP_PS1_PBP: return "PSP_PS1_PBP";
-	case IdentifiedFileType::PSX_ISO: return "PSX_ISO";
-	case IdentifiedFileType::PS2_ISO: return "PS2_ISO";
-	case IdentifiedFileType::PS3_ISO: return "PS3_ISO";
-	case IdentifiedFileType::PSP_UMD_VIDEO_ISO: return "UMD_VIDEO";
-	case IdentifiedFileType::NORMAL_DIRECTORY: return "NORMAL_DIRECTORY";
-	case IdentifiedFileType::PSP_SAVEDATA_DIRECTORY: return "PSP_SAVEDATA_DIRECTORY";
-	case IdentifiedFileType::PPSSPP_SAVESTATE: return "PPSSPP_SAVESTATE";
-	case IdentifiedFileType::PPSSPP_GE_DUMP: return "PPSSPP_GE_DUMP";
-	case IdentifiedFileType::UNKNOWN: return "UNKNOWN";
-	default: return "INVALID_TYPE";
-	}
-}

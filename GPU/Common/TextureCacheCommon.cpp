@@ -24,12 +24,10 @@
 #include "Common/Common.h"
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/Data/Collections/TinySet.h"
-#include "Common/Profiler/Profiler.h"
 #include "Common/LogOnce.h"
 #include "Common/MemoryUtil.h"
 #include "Common/StringUtils.h"
 #include "Common/Math/SIMDHeaders.h"
-#include "Common/TimeUtil.h"
 #include "Common/Math/math_util.h"
 #include "Common/GPU/thin3d.h"
 #include "Core/HDRemaster.h"
@@ -125,33 +123,25 @@ TextureCacheCommon::~TextureCacheCommon() {
 void TextureCacheCommon::StartFrame() {
 	ForgetLastTexture();
 	clutTextureCache_.Decimate();
-	replacementTimeThisFrame_ = 0.0;
+	replacer_.NewFrame();
+	replacementBytesThisFrame_ = 0;
 
-	const float fps = (float)std::max(1, g_Config.iDisplayRefreshRate);
-
-	float baseValue = 0.5f;
+	// How much replacement texture data a frame may copy, whatever the host's speed.
 	switch (g_Config.iReplacementTextureLoadSpeed) {
-	case (int)ReplacementTextureLoadSpeed::SLOW:
-		baseValue = 0.5f;
-		break;
 	case (int)ReplacementTextureLoadSpeed::MEDIUM:
-		baseValue = 0.75f;
+		replacementFrameBudgetBytes_ = 48 * 1024 * 1024;
 		break;
 	case (int)ReplacementTextureLoadSpeed::FAST:
-		baseValue = 1.0f;
+		replacementFrameBudgetBytes_ = 64 * 1024 * 1024;
 		break;
 	case (int)ReplacementTextureLoadSpeed::INSTANT:
-		baseValue = 100000.0f;  // no budget limit, effectively.
+		replacementFrameBudgetBytes_ = SIZE_MAX;
+		break;
+	default:
+		replacementFrameBudgetBytes_ = 32 * 1024 * 1024;
 		break;
 	}
 
-	// Allow spending half a frame on uploading textures.
-	replacementFrameBudgetSeconds_ = baseValue / fps;
-
-	if (g_coreCollectDebugStats) {
-		gpuStats.perFrame.numReplacerTrackedTex = replacer_.GetNumTrackedTextures();
-		gpuStats.perFrame.numCachedReplacedTextures = replacer_.GetNumCachedReplacedTextures();
-	}
 	gpuStats.perFrame.numVideoTextures = (int)gpu->Videos().size();
 
 	if (texelsScaledThisFrame_) {
@@ -637,7 +627,7 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 			reason = "scaling";
 		}
 
-		if (match && (entry->status & TexStatus::TO_REPLACE) && replacementTimeThisFrame_ < replacementFrameBudgetSeconds_) {
+		if (match && (entry->status & TexStatus::TO_REPLACE) && replacementBytesThisFrame_ < replacementFrameBudgetBytes_) {
 			int w0 = gstate.getTextureWidth(0);
 			int h0 = gstate.getTextureHeight(0);
 			int d0 = 1;
@@ -716,7 +706,6 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 				}
 
 				// OK, time to check the contentshash if needed. This might lead to us throwing it in the backoff cache.
-				PROFILE_THIS_SCOPE("texhash");
 				// Update the hash on the texture.
 				// int w = gstate.getTextureWidth(0);
 				// int h = gstate.getTextureHeight(0);
@@ -1788,10 +1777,8 @@ ReplacedTexture *TextureCacheCommon::FindReplacement(TexCacheEntry *entry, int *
 		return nullptr;
 	}
 
-	double replaceStart = time_now_d();
 	ReplacementCacheKey cacheKey(entry->CacheKey(), entry->fullhash);
 	ReplacedTexture *replaced = replacer_.FindReplacement(cacheKey, *w, *h);
-	replacementTimeThisFrame_ += time_now_d() - replaceStart;
 	if (!replaced) {
 		// TODO: Remove the flag here?
 		// entry->status &= ~TexStatus::TO_REPLACE;
@@ -1803,10 +1790,8 @@ ReplacedTexture *TextureCacheCommon::FindReplacement(TexCacheEntry *entry, int *
 }
 
 void TextureCacheCommon::PollReplacement(TexCacheEntry *entry, int *w, int *h, int *d) {
-	double replaceStart = time_now_d();
-
 	// Only Instant waits for each texture to load; the others pick it up on a later frame.
-	if (entry->replacedTexture->Poll(g_Config.iReplacementTextureLoadSpeed == ReplacementTextureLoadSpeed::INSTANT)) {
+	if (entry->replacedTexture->Poll(replacer_.Frame(), g_Config.iReplacementTextureLoadSpeed == ReplacementTextureLoadSpeed::INSTANT)) {
 		if (entry->replacedTexture->State() == ReplacementState::ACTIVE) {
 			entry->replacedTexture->GetSize(0, w, h);
 			// Consider it already "scaled.".
@@ -1816,7 +1801,6 @@ void TextureCacheCommon::PollReplacement(TexCacheEntry *entry, int *w, int *h, i
 		// Remove the flag, even if it was invalid.
 		entry->status &= ~TexStatus::TO_REPLACE;
 	}
-	replacementTimeThisFrame_ += time_now_d() - replaceStart;
 
 	switch (entry->replacedTexture->State()) {
 	case ReplacementState::UNLOADED:
@@ -3015,13 +2999,10 @@ void TextureCacheCommon::LoadTextureLevel(TexCacheEntry &entry, uint8_t *data, s
 	int w = gstate.getTextureWidth(srcLevel);
 	int h = gstate.getTextureHeight(srcLevel);
 
-	PROFILE_THIS_SCOPE("decodetex");
-
 	if (plan.doReplace) {
 		plan.replaced->GetSize(srcLevel, &w, &h);
-		double replaceStart = time_now_d();
 		plan.replaced->CopyLevelTo(srcLevel, data, dataSize, stride);
-		replacementTimeThisFrame_ += time_now_d() - replaceStart;
+		replacementBytesThisFrame_ += (size_t)stride * h;
 	} else {
 		GETextureFormat tfmt = (GETextureFormat)entry.format;
 		GEPaletteFormat clutformat = gstate.getClutPaletteFormat();
@@ -3098,41 +3079,3 @@ TextureAlpha TextureCacheCommon::CheckCLUTAlpha(const uint8_t *pixelData, GEPale
 	}
 }
 
-std::string TexStatusToString(TexStatus status) {
-	std::string result;
-	if (status & TexStatus::ALPHA_SOLID) {
-		result += "SOLID_ALPHA ";
-	}
-	if (status & TexStatus::MANY_CLUT_VARIANTS) {
-		result += "CLUTVARIANTS ";
-	}
-	if (status & TexStatus::TO_SCALE) {
-		result += "TOSCALE ";
-	}
-	if (status & TexStatus::IS_SCALED_OR_REPLACED) {
-		result += "SCALED/REPL ";
-	}
-	if (status & TexStatus::NO_MIPS) {
-		result += "NO_MIPS ";
-	}
-	if (status & TexStatus::CLUT_GPU) {
-		result += "CLUT_GPU ";
-	}
-	if (status & TexStatus::CLUT8_INDEXED) {
-		result += "CLUT8_INDEXED ";
-	}
-	if (status & TexStatus::IS_3D) {
-		result += "3D ";
-	}
-	if (status & TexStatus::VIDEO) {
-		result += "VIDEO ";
-	}
-	if (status & TexStatus::RELIABLE) {
-		result += "RELIABLE ";
-	}
-	if (status & TexStatus::IS_PPGE_ATLAS) {
-		result += "IS_PPGE_ATLAS ";
-	}
-
-	return result.empty() ? "None" : result;
-}

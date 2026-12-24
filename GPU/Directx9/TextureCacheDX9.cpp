@@ -18,8 +18,6 @@
 #include <algorithm>
 #include <cstring>
 #include <wrl/client.h>
-
-#include "Common/TimeUtil.h"
 #include "Common/Data/Convert/ColorConv.h"
 #include "Core/MemMap.h"
 #include "GPU/ge_constants.h"

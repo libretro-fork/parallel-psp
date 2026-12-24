@@ -66,8 +66,6 @@ struct DDSLoadInfo {
 	uint32_t bytesToCopy;
 };
 
-bool DetectDDSParams(const DDSHeader *header, DDSLoadInfo *info);
-
 // We use the Basis library for the actual reading, but before we do, we pre-scan using this, similarly to the png trick.
 struct KTXHeader {
 	uint8_t identifier[12];

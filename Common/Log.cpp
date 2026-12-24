@@ -25,7 +25,6 @@
 #include "Common/StringUtils.h"
 #include "Common/Data/Encoding/Utf8.h"
 #include "Common/Thread/ThreadUtil.h"
-#include "Common/TimeUtil.h"
 #include "Common/System/System.h"
 
 #if PPSSPP_PLATFORM(ANDROID)
@@ -42,9 +41,8 @@ static bool hitAnyAsserts = false;
 // writer several updates ahead may see a torn string; it's only assert decoration.
 struct AssertInfoSlot {
 	char text[64];
-	double time;
 };
-static AssertInfoSlot g_extraAssertInfo[4] = { { "menu", 0.0 } };
+static AssertInfoSlot g_extraAssertInfo[4] = { { "menu" } };
 static retro_atomic_int_t g_extraAssertInfoIndex;
 static retro_atomic_int_t g_extraAssertInfoNext;
 static bool g_exitOnAssert;
@@ -53,14 +51,6 @@ static void *g_assertCancelCallbackUserData = 0;
 
 u8 g_debugCounters[8];
 
-void SetDebugValue(DebugCounter counter, int value) {
-	if (value > 15)
-		value = 15;
-	if (value < 0)
-		value = 0;
-	g_debugCounters[(int)counter] = value;
-}
-
 void IncrementDebugCounter(DebugCounter counter) {
 	int value = g_debugCounters[(int)counter] + 1;
 	if (value > 15)
@@ -68,35 +58,6 @@ void IncrementDebugCounter(DebugCounter counter) {
 	if (value < 0)
 		value = 0;
 	g_debugCounters[(int)counter] = value;
-}
-
-void SetAssertDialogParent(void *handle) {
-#if PPSSPP_PLATFORM(WINDOWS)
-	// I thought this would be nice, but for some reason the dialog becomes invisible.
-#endif
-}
-
-void SetExtraAssertInfo(const char *info) {
-	const int idx = retro_atomic_fetch_add_int(&g_extraAssertInfoNext, 1) & 3;
-	AssertInfoSlot &slot = g_extraAssertInfo[idx];
-	truncate_cpy(slot.text, sizeof(slot.text), info ? info : "menu");
-	slot.time = time_now_d();
-	retro_atomic_store_release_int(&g_extraAssertInfoIndex, idx);
-}
-
-void SetAssertCancelCallback(AssertNoCallbackFunc callback, void *userdata) {
-	g_assertCancelCallback = callback;
-	g_assertCancelCallbackUserData = userdata;
-}
-
-void SetCleanExitOnAssert() {
-	g_exitOnAssert = true;
-}
-
-void BreakIntoPSPDebugger(const char *reason) {
-	if (g_assertCancelCallback) {
-		g_assertCancelCallback(reason, g_assertCancelCallbackUserData);
-	}
 }
 
 bool HandleAssert(bool isDebugAssert, const char *function, const char *file, int line, const char *expression, const char* format, ...) {
@@ -114,12 +75,11 @@ bool HandleAssert(bool isDebugAssert, const char *function, const char *file, in
 		char info[sizeof(slot.text)];
 		memcpy(info, slot.text, sizeof(info));
 		info[sizeof(info) - 1] = '\0';
-		double delta = time_now_d() - slot.time;
 		u32 debugCounters = 0;
 		for (int i = 0; i < 8; i++) {
 			debugCounters |= g_debugCounters[7 - i] << (i * 4);
 		}
-		snprintf(formatted, sizeof(formatted), "(%s:%s:%d:%08x): [%s] (%s, %0.1fs) %s", file, function, line, debugCounters, expression, info, delta, text);
+		snprintf(formatted, sizeof(formatted), "(%s:%s:%d:%08x): [%s] (%s) %s", file, function, line, debugCounters, expression, info, text);
 	}
 
 	// A core reports through the frontend's log and carries on: no message box, no stderr,

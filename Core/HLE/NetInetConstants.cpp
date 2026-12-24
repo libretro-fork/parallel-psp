@@ -11,74 +11,6 @@
 #include <mswsock.h>
 #endif
 
-int convertMsgFlagPSP2Host(int flag) {
-	switch (flag) {
-	case PSP_NET_INET_MSG_OOB:
-		return MSG_OOB;
-	case PSP_NET_INET_MSG_PEEK:
-		return MSG_PEEK;
-	case PSP_NET_INET_MSG_DONTROUTE:
-		return MSG_DONTROUTE;
-#if defined(MSG_EOR)
-	case PSP_NET_INET_MSG_EOR:
-		return MSG_EOR;
-#endif
-	case PSP_NET_INET_MSG_TRUNC:
-		return MSG_TRUNC;
-	case PSP_NET_INET_MSG_CTRUNC:
-		return MSG_CTRUNC;
-	case PSP_NET_INET_MSG_WAITALL:
-		return MSG_WAITALL;
-#if defined(MSG_DONTWAIT)
-	case PSP_NET_INET_MSG_DONTWAIT:
-		return MSG_DONTWAIT;
-#endif
-#if defined(MSG_BCAST)
-	case PSP_NET_INET_MSG_BCAST:
-		return MSG_BCAST;
-#endif
-#if defined(MSG_MCAST)
-	case PSP_NET_INET_MSG_MCAST:
-		return MSG_MCAST;
-#endif
-	}
-	return hleLogError(Log::sceNet, flag, "Unknown MSG flag");
-}
-
-int convertMsgFlagHost2PSP(int flag) {
-	switch (flag) {
-	case MSG_OOB:
-		return PSP_NET_INET_MSG_OOB;
-	case MSG_PEEK:
-		return PSP_NET_INET_MSG_PEEK;
-	case MSG_DONTROUTE:
-		return PSP_NET_INET_MSG_DONTROUTE;
-#if defined(MSG_EOR)
-	case MSG_EOR:
-		return PSP_NET_INET_MSG_EOR;
-#endif
-	case MSG_TRUNC:
-		return PSP_NET_INET_MSG_TRUNC;
-	case MSG_CTRUNC:
-		return PSP_NET_INET_MSG_CTRUNC;
-	case MSG_WAITALL:
-		return PSP_NET_INET_MSG_WAITALL;
-#if defined(MSG_DONTWAIT)
-	case MSG_DONTWAIT:
-		return PSP_NET_INET_MSG_DONTWAIT;
-#endif
-#if defined(MSG_BCAST)
-	case MSG_BCAST:
-		return PSP_NET_INET_MSG_BCAST;
-#endif
-#if defined(MSG_MCAST)
-	case MSG_MCAST:
-		return PSP_NET_INET_MSG_MCAST;
-#endif
-	}
-	return hleLogError(Log::sceNet, flag, "Unknown MSG flag");
-}
-
 int convertMSGFlagsPSP2Host(int flags) {
 	// Only takes compatible one
 	int flgs = 0;
@@ -124,51 +56,6 @@ int convertMSGFlagsPSP2Host(int flags) {
 	return flgs;
 }
 
-int convertMSGFlagsHost2PSP(int flags) {
-	// Only takes compatible one
-	int flgs = 0;
-	if (flags & MSG_OOB) {
-		flgs |= PSP_NET_INET_MSG_OOB;
-	}
-	if (flags & MSG_PEEK) {
-		flgs |= PSP_NET_INET_MSG_PEEK;
-	}
-	if (flags & MSG_DONTROUTE) {
-		flgs |= PSP_NET_INET_MSG_DONTROUTE;
-	}
-#if defined(MSG_EOR)
-	if (flags & MSG_EOR) {
-		flgs |= PSP_NET_INET_MSG_EOR;
-	}
-#endif
-	if (flags & MSG_TRUNC) {
-		flgs |= PSP_NET_INET_MSG_TRUNC;
-	}
-	if (flags & MSG_CTRUNC) {
-		flgs |= PSP_NET_INET_MSG_CTRUNC;
-	}
-	if (flags & MSG_WAITALL) {
-		flgs |= PSP_NET_INET_MSG_WAITALL;
-	}
-#if defined(MSG_DONTWAIT)
-	if (flags & MSG_DONTWAIT) {
-		flgs |= PSP_NET_INET_MSG_DONTWAIT;
-	}
-#endif
-#if defined(MSG_BCAST)
-	if (flags & MSG_BCAST) {
-		flgs |= PSP_NET_INET_MSG_BCAST;
-	}
-#endif
-#if defined(MSG_MCAST)
-	if (flags & MSG_MCAST) {
-		flgs |= PSP_NET_INET_MSG_MCAST;
-	}
-#endif
-
-	return flgs;
-}
-
 int convertSocketDomainPSP2Host(int domain) {
 	switch (domain) {
 	case PSP_NET_INET_AF_UNSPEC:
@@ -177,18 +64,6 @@ int convertSocketDomainPSP2Host(int domain) {
 		return AF_UNIX;
 	case PSP_NET_INET_AF_INET:
 		return AF_INET;
-	}
-	return hleLogError(Log::sceNet, domain, "Unknown Socket Domain");
-}
-
-int convertSocketDomainHost2PSP(int domain) {
-	switch (domain) {
-	case AF_UNSPEC:
-		return PSP_NET_INET_AF_UNSPEC;
-	case AF_UNIX:
-		return PSP_NET_INET_AF_LOCAL;
-	case AF_INET:
-		return PSP_NET_INET_AF_INET;
 	}
 	return hleLogError(Log::sceNet, domain, "Unknown Socket Domain");
 }
@@ -223,32 +98,6 @@ int convertSocketTypePSP2Host(int type) {
 		return SOCK_DGRAM;				// SOCK_RAW?
 	case PSP_NET_INET_SOCK_PACKET:
 		return SOCK_STREAM;				// SOCK_RAW?
-	}
-
-	return hleLogError(Log::sceNet, type, "Unknown Socket Type") & PSP_NET_INET_SOCK_TYPE_MASK;
-}
-
-int convertSocketTypeHost2PSP(int type) {
-	// FIXME: Masked with 0x0F since there might be additional flags mixed in socket type that need to be converted too
-	switch (type & PSP_NET_INET_SOCK_TYPE_MASK) {
-	case SOCK_STREAM:
-		return PSP_NET_INET_SOCK_STREAM;
-	case SOCK_DGRAM:
-		return PSP_NET_INET_SOCK_DGRAM;
-	case SOCK_RAW:
-		return PSP_NET_INET_SOCK_RAW;
-	case SOCK_RDM:
-		return PSP_NET_INET_SOCK_RDM;
-	case SOCK_SEQPACKET:
-		return PSP_NET_INET_SOCK_SEQPACKET;
-#if defined(CONN_DGRAM)
-	case CONN_DGRAM: // SOCK_DCCP
-		return PSP_NET_INET_SOCK_CONN_DGRAM; // PSP_NET_INET_SOCK_DCCP
-#endif
-#if defined(SOCK_PACKET)
-	case SOCK_PACKET:
-		return PSP_NET_INET_SOCK_PACKET;
-#endif
 	}
 
 	return hleLogError(Log::sceNet, type, "Unknown Socket Type") & PSP_NET_INET_SOCK_TYPE_MASK;
@@ -294,30 +143,6 @@ int convertSocketProtoPSP2Host(int protocol) {
 		return IPPROTO_IDP;
 	case PSP_NET_INET_IPPROTO_RAW:
 		return IPPROTO_RAW;
-	}
-	return hleLogError(Log::sceNet, protocol, "Unknown Socket Protocol");
-}
-
-int convertSocketProtoHost2PSP(int protocol) {
-	switch (protocol) {
-	case PSP_NET_INET_IPPROTO_UNSPEC:
-		return PSP_NET_INET_IPPROTO_UNSPEC; // 0 only valid if there is only 1 protocol available for a particular domain/family and type?
-	case IPPROTO_ICMP:
-		return PSP_NET_INET_IPPROTO_ICMP;
-	case IPPROTO_IGMP:
-		return PSP_NET_INET_IPPROTO_IGMP;
-	case IPPROTO_TCP:
-		return PSP_NET_INET_IPPROTO_TCP;
-	case IPPROTO_EGP:
-		return PSP_NET_INET_IPPROTO_EGP;
-	case IPPROTO_PUP:
-		return PSP_NET_INET_IPPROTO_PUP;
-	case IPPROTO_UDP:
-		return PSP_NET_INET_IPPROTO_UDP;
-	case IPPROTO_IDP:
-		return PSP_NET_INET_IPPROTO_IDP;
-	case IPPROTO_RAW:
-		return PSP_NET_INET_IPPROTO_RAW;
 	}
 	return hleLogError(Log::sceNet, protocol, "Unknown Socket Protocol");
 }
@@ -375,35 +200,6 @@ int convertCMsgTypePSP2Host(int type, int level) {
 	return hleLogError(Log::sceNet, type, "Unknown CMSG_TYPE (Level = %08x)", level);
 }
 
-int convertCMsgTypeHost2PSP(int type, int level) {
-	if (level == IPPROTO_IP) {
-		switch (type) {
-#if defined(IP_RECVDSTADDR)
-		case IP_RECVDSTADDR:
-			return PSP_NET_INET_IP_RECVDSTADDR;
-#endif
-#if defined(IP_RECVIF)
-		case IP_RECVIF:
-			return PSP_NET_INET_IP_RECVIF;
-#endif
-		}
-	} else if (level == SOL_SOCKET) {
-#if defined(SCM_RIGHTS)
-		if (type == SCM_RIGHTS)
-			return PSP_NET_INET_SCM_RIGHTS;
-#endif
-#if defined(SCM_CREDS)
-		if (type == SCM_CREDS)
-			return PSP_NET_INET_SCM_CREDS;
-#endif
-#if defined(SCM_TIMESTAMP)
-		if (type == SCM_TIMESTAMP)
-			return PSP_NET_INET_SCM_TIMESTAMP;
-#endif
-	}
-	return hleLogError(Log::sceNet, type, "Unknown CMSG_TYPE (Level = %08x)", level);
-}
-
 int convertSockoptLevelPSP2Host(int level) {
 	switch (level) {
 	case PSP_NET_INET_IPPROTO_IP:
@@ -414,20 +210,6 @@ int convertSockoptLevelPSP2Host(int level) {
 		return IPPROTO_UDP;
 	case PSP_NET_INET_SOL_SOCKET:
 		return SOL_SOCKET;
-	}
-	return hleLogError(Log::sceNet, level, "Unknown SockOpt Level");
-}
-
-int convertSockoptLevelHost2PSP(int level) {
-	switch (level) {
-	case IPPROTO_IP:
-		return PSP_NET_INET_IPPROTO_IP;
-	case IPPROTO_TCP:
-		return PSP_NET_INET_IPPROTO_TCP;
-	case IPPROTO_UDP:
-		return PSP_NET_INET_IPPROTO_UDP;
-	case SOL_SOCKET:
-		return PSP_NET_INET_SOL_SOCKET;
 	}
 	return hleLogError(Log::sceNet, level, "Unknown SockOpt Level");
 }
@@ -568,130 +350,6 @@ int convertSockoptNamePSP2Host(int optname, int level) {
 		}
 	}
 	return hleLogError(Log::sceNet, optname, "Unknown or unsupported PSP's SockOpt Name (Level = %08x)", level);
-}
-
-int convertSockoptNameHost2PSP(int optname, int level) {
-	if (level == IPPROTO_TCP) {
-		switch (optname) {
-		case TCP_NODELAY:
-			return PSP_NET_INET_TCP_NODELAY;
-		case TCP_MAXSEG:
-			return PSP_NET_INET_TCP_MAXSEG;
-		}
-	} else if (level == IPPROTO_IP) {
-		switch (optname) {
-		case IP_OPTIONS:
-			return PSP_NET_INET_IP_OPTIONS;
-		case IP_HDRINCL:
-			return PSP_NET_INET_IP_HDRINCL;
-		case IP_TOS:
-			return PSP_NET_INET_IP_TOS;
-		case IP_TTL:
-			return PSP_NET_INET_IP_TTL;
-#if defined(IP_RECVOPTS)
-		case IP_RECVOPTS:
-			return PSP_NET_INET_IP_RECVOPTS;
-#endif
-#if defined(IP_RECVRETOPTS) && (IP_RECVRETOPTS != IP_RETOPTS)
-		case IP_RECVRETOPTS:
-			return PSP_NET_INET_IP_RECVRETOPTS;
-#endif
-#if defined(IP_RECVDSTADDR)
-		case IP_RECVDSTADDR:
-			return PSP_NET_INET_IP_RECVDSTADDR;
-#endif
-#if defined(IP_RETOPTS)
-		case IP_RETOPTS:
-			return PSP_NET_INET_IP_RETOPTS;
-#endif
-		case IP_MULTICAST_IF:
-			return PSP_NET_INET_IP_MULTICAST_IF;
-		case IP_MULTICAST_TTL:
-			return PSP_NET_INET_IP_MULTICAST_TTL;
-		case IP_MULTICAST_LOOP:
-			return PSP_NET_INET_IP_MULTICAST_LOOP;
-		case IP_ADD_MEMBERSHIP:
-			return PSP_NET_INET_IP_ADD_MEMBERSHIP;
-		case IP_DROP_MEMBERSHIP:
-			return PSP_NET_INET_IP_DROP_MEMBERSHIP;
-#if defined(IP_PORTRANGE)
-		case IP_PORTRANGE:
-			return PSP_NET_INET_IP_PORTRANGE;
-#endif
-#if defined(IP_RECVIF)
-		case PSP_NET_INET_IP_RECVIF:
-			return IP_RECVIF;
-#endif
-#if defined(IP_ERRORMTU)
-		case IP_ERRORMTU:
-			return PSP_NET_INET_IP_ERRORMTU;
-#endif
-#if defined(IP_IPSEC_POLICY)
-		case IP_IPSEC_POLICY:
-			return PSP_NET_INET_IP_IPSEC_POLICY;
-#endif
-		}
-	} else if (level == SOL_SOCKET) {
-		switch (optname) {
-		case SO_DEBUG:
-			return PSP_NET_INET_SO_DEBUG;
-		case SO_ACCEPTCONN:
-			return PSP_NET_INET_SO_ACCEPTCONN;
-		case SO_REUSEADDR:
-			return PSP_NET_INET_SO_REUSEADDR;
-		case SO_KEEPALIVE:
-			return PSP_NET_INET_SO_KEEPALIVE;
-		case SO_DONTROUTE:
-			return PSP_NET_INET_SO_DONTROUTE;
-		case SO_BROADCAST:
-			return PSP_NET_INET_SO_BROADCAST;
-#if defined(SO_USELOOPBACK)
-		case SO_USELOOPBACK:
-			return PSP_NET_INET_SO_USELOOPBACK;
-#endif
-		case SO_LINGER:
-			return PSP_NET_INET_SO_LINGER;
-		case SO_OOBINLINE:
-			return PSP_NET_INET_SO_OOBINLINE;
-#if defined(SO_REUSEPORT)
-		case SO_REUSEPORT:
-			return PSP_NET_INET_SO_REUSEPORT;
-#endif
-#if defined(SO_TIMESTAMP)
-		case SO_TIMESTAMP:
-			return PSP_NET_INET_SO_TIMESTAMP;
-#endif
-#if defined(SO_ONESBCAST)
-		case SO_ONESBCAST:
-			return PSP_NET_INET_SO_ONESBCAST;
-#endif
-		case SO_SNDBUF:
-			return PSP_NET_INET_SO_SNDBUF;
-		case SO_RCVBUF:
-			return PSP_NET_INET_SO_RCVBUF;
-		case SO_SNDLOWAT:
-			return PSP_NET_INET_SO_SNDLOWAT;
-		case SO_RCVLOWAT:
-			return PSP_NET_INET_SO_RCVLOWAT;
-		case SO_SNDTIMEO:
-			return PSP_NET_INET_SO_SNDTIMEO;
-		case SO_RCVTIMEO:
-			return PSP_NET_INET_SO_RCVTIMEO;
-		case SO_ERROR:
-			return PSP_NET_INET_SO_ERROR;
-		case SO_TYPE:
-			return PSP_NET_INET_SO_TYPE;
-#if defined(SO_NBIO)
-		case SO_NBIO:
-			return PSP_NET_INET_SO_NBIO;
-#endif
-#if defined(SO_BIO)
-		case SO_BIO:
-			return PSP_NET_INET_SO_BIO;
-#endif
-		}
-	}
-	return hleLogError(Log::sceNet, optname, "Unknown Host's SockOpt Name (Level = %08x)", level);
 }
 
 std::string inetSockoptName2str(int optname, int level) {
@@ -1020,90 +678,3 @@ std::string num2hex(I w, size_t hex_len = sizeof(I) << 1) {
 	return rc;
 }
 
-// Unused, might remove in the future.
-std::string convertNetError2str(uint32_t errorCode) {
-	std::string str = "";
-	if (((errorCode >> 31) & 1) != 0)
-		str += "ERROR ";
-	if (((errorCode >> 30) & 1) != 0)
-		str += "CRITICAL ";
-	switch ((errorCode >> 16) & 0xfff) {
-	case 0x41:
-		str += "NET ";
-		break;
-	default:
-		str += "UNK" + num2hex(u16((errorCode >> 16) & 0xfff), 3) + " ";
-	}
-	switch ((errorCode >> 8) & 0xff) {
-	case 0x00:
-		str += "COMMON ";
-		break;
-	case 0x01:
-		str += "CORE ";
-		break;
-	case 0x02:
-		str += "INET ";
-		break;
-	case 0x03:
-		str += "POECLIENT ";
-		break;
-	case 0x04:
-		str += "RESOLVER ";
-		break;
-	case 0x05:
-		str += "DHCP ";
-		break;
-	case 0x06:
-		str += "ADHOC_AUTH ";
-		break;
-	case 0x07:
-		str += "ADHOC ";
-		break;
-	case 0x08:
-		str += "ADHOC_MATCHING ";
-		break;
-	case 0x09:
-		str += "NETCNF ";
-		break;
-	case 0x0a:
-		str += "APCTL ";
-		break;
-	case 0x0b:
-		str += "ADHOCCTL ";
-		break;
-	case 0x0c:
-		str += "UNKNOWN1 ";
-		break;
-	case 0x0d:
-		str += "WLAN ";
-		break;
-	case 0x0e:
-		str += "EAPOL ";
-		break;
-	case 0x0f:
-		str += "8021x ";
-		break;
-	case 0x10:
-		str += "WPA ";
-		break;
-	case 0x11:
-		str += "UNKNOWN2 ";
-		break;
-	case 0x12:
-		str += "TRANSFER ";
-		break;
-	case 0x13:
-		str += "ADHOC_DISCOVER ";
-		break;
-	case 0x14:
-		str += "ADHOC_DIALOG ";
-		break;
-	case 0x15:
-		str += "WISPR ";
-		break;
-	default:
-		str += "UNKNOWN" + num2hex(u8((errorCode >> 8) & 0xff)) + " ";
-	}
-	str += num2hex(u8(errorCode & 0xff));
-	return str;
-}

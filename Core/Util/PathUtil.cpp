@@ -149,45 +149,6 @@ Path GetSysDirectory(PSPDirectories directoryType) {
 	}
 }
 
-bool CreateSysDirectories() {
-#if PPSSPP_PLATFORM(ANDROID)
-	const bool createNoMedia = true;
-#else
-	const bool createNoMedia = false;
-#endif
-
-	Path pspDir = GetSysDirectory(DIRECTORY_PSP);
-	INFO_LOG(Log::IO, "Creating '%s' and subdirs:", pspDir.c_str());
-	File::CreateFullPath(pspDir);
-	if (!File::Exists(pspDir)) {
-		INFO_LOG(Log::IO, "Not a workable memstick directory (%s). Giving up for now", pspDir.c_str());
-		return false;
-	}
-
-	// Create the default directories that a real PSP creates. Good for homebrew so they can
-	// expect a standard environment. Skipping THEME though, that's pointless.
-	static const PSPDirectories sysDirs[] = {
-		DIRECTORY_CHEATS,
-		DIRECTORY_SAVEDATA,
-		DIRECTORY_SAVESTATE,
-		DIRECTORY_GAME,
-		DIRECTORY_SYSTEM,
-		DIRECTORY_TEXTURES,
-		DIRECTORY_PLUGINS,
-		DIRECTORY_CACHE,
-	};
-
-	for (auto dir : sysDirs) {
-		Path path = GetSysDirectory(dir);
-		File::CreateFullPath(path);
-		if (createNoMedia) {
-			// Create a nomedia file in each specified subdirectory.
-			File::CreateEmptyFile(path / ".nomedia");
-		}
-	}
-	return true;
-}
-
 Path GetGameConfigFilePath(const Path &searchPath, std::string_view gameId, bool *exists) {
 	std::string_view ppssppIniFilename = "_ppsspp.ini";
 	std::string iniFileName = join(gameId, ppssppIniFilename);
@@ -201,16 +162,6 @@ Path GetGameConfigFilePath(const Path &searchPath, std::string_view gameId, bool
 // The GUID part changes on each launch.
 bool TryUpdateSavedPath(Path *path) {
 	return false;
-}
-
-Path GetFailedBackendsDir() {
-	Path failedBackendsDir;
-	if (System_GetPropertyBool(SYSPROP_SUPPORTS_PERMISSIONS)) {
-		failedBackendsDir = GetSysDirectory(DIRECTORY_APP_CACHE);
-	} else {
-		failedBackendsDir = GetSysDirectory(DIRECTORY_SYSTEM);
-	}
-	return failedBackendsDir;
 }
 
 std::string GetFriendlyPath(Path path, const Path &rootMatch, std::string_view rootDisplay) {

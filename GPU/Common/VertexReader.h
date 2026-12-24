@@ -8,12 +8,6 @@ class VertexReader {
 public:
 	VertexReader(const u8 *base, const DecVtxFormat &decFmt, int vtype) : base_(base), data_(base), decFmt_(decFmt), vtype_(vtype) {}
 
-	Vec4F32 ReadPosF32() const {
-		// Only DEC_FLOAT_3 is supported.
-		const float *f = (const float *)(data_ + decFmt_.posoff);
-		return Vec4F32::Load(f);
-	}
-
 	// TODO: Only reason we might want to still keep the separation of ReadPosThrough and ReadPosNonThrough is
 	// in case we need to do some rounding for through mode. I doubt it's needed though.
 	void ReadPosAuto(float pos[3]) const {
@@ -42,20 +36,6 @@ public:
 		// Only DEC_FLOAT_3 is supported.
 		const float *f = (const float *)(data_ + decFmt_.posoff);
 		memcpy(pos, f, 12);
-	}
-
-	// NOTE: The W component of the return value becomes undefined.
-	Vec4F32 ReadNrmF32() const {
-		switch (decFmt_.nrmfmt) {
-		case DEC_FLOAT_3:
-			return Vec4F32::Load((const float *)(data_ + decFmt_.nrmoff));
-		case DEC_S16_3:
-			return Vec4F32::LoadS16Norm((const s16 *)(data_ + decFmt_.nrmoff));
-		case DEC_S8_3:
-			return Vec4F32::LoadS8Norm((const s8 *)(data_ + decFmt_.nrmoff));
-		default:
-			return Vec4F32::Zero();
-		}
 	}
 
 	void ReadNrm(float nrm[3]) const {
@@ -95,13 +75,6 @@ public:
 		uv[1] = f[1];
 	}
 
-	Vec4F32 ReadUVF32() const {
-		// Only DEC_FLOAT_2 is supported.
-		// The upper two lanes of the return value become undefined.
-		const float *f = (const float *)(data_ + decFmt_.uvoff);
-		return Vec4F32::Load2(f);
-	}
-
 	void ReadColor0(float color[4]) const {
 		switch (decFmt_.c0fmt) {
 		case DEC_U8_4:
@@ -113,17 +86,6 @@ public:
 		default:
 			memset(color, 0, sizeof(float) * 4);
 			break;
-		}
-	}
-
-	Vec4F32 ReadColorF32() const {
-		switch (decFmt_.c0fmt) {
-		case DEC_U8_4:
-			return Vec4F32::LoadU8Norm(data_ + decFmt_.c0off);
-		case DEC_FLOAT_4:
-			return Vec4F32::Load((const float *)(data_ + decFmt_.c0off));
-		default:
-			return Vec4F32::Zero();
 		}
 	}
 
@@ -145,24 +107,6 @@ public:
 		break;
 		default:
 			return 0;
-		}
-	}
-
-	void ReadColor1(float color[3]) const {
-		switch (decFmt_.c1fmt) {
-		case DEC_U8_4:
-		{
-			const u8 *b = (const u8 *)(data_ + decFmt_.c1off);
-			for (int i = 0; i < 3; i++)
-				color[i] = b[i] * (1.f / 255.f);
-		}
-		break;
-		case DEC_FLOAT_4:
-			memcpy(color, data_ + decFmt_.c1off, 12);
-			break;
-		default:
-			memset(color, 0, sizeof(float) * 3);
-			break;
 		}
 	}
 
@@ -221,7 +165,6 @@ public:
 	}
 
 	bool hasColor0() const { return decFmt_.c0fmt != 0; }
-	bool hasColor1() const { return decFmt_.c1fmt != 0; }
 	bool hasNormal() const { return decFmt_.nrmfmt != 0; }
 	bool hasUV() const { return decFmt_.uvfmt != 0; }
 	bool isThrough() const { return (vtype_ & GE_VTYPE_THROUGH) != 0; }

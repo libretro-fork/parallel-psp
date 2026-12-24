@@ -67,31 +67,6 @@ void InitVulkanCreateInfoFromConfig(VulkanContext::CreateInfo *info) {
 	info->customDriver = g_Config.sCustomDriver;
 }
 
-VkShaderModule CompileShaderModule(VulkanContext *vulkan, VkShaderStageFlagBits stage, const char *code, std::string *error) {
-	std::vector<uint32_t> spirv;
-	bool success = GLSLtoSPV(stage, code, GLSLVariant::VULKAN, spirv, error, &g_spirvCache);
-	if (!error->empty()) {
-		if (success) {
-			ERROR_LOG(Log::G3D, "Warnings in shader compilation!");
-		} else {
-			ERROR_LOG(Log::G3D, "Error in shader compilation!");
-		}
-		ERROR_LOG(Log::G3D, "Messages: %s", error->c_str());
-		ERROR_LOG(Log::G3D, "Shader source:\n%s", LineNumberString(code).c_str());
-		OutputDebugStringUTF8("Messages:\n");
-		OutputDebugStringUTF8(error->c_str());
-		OutputDebugStringUTF8(LineNumberString(code).c_str());
-		return VK_NULL_HANDLE;
-	} else {
-		VkShaderModule module;
-		if (vulkan->CreateShaderModule(spirv, &module, stage == VK_SHADER_STAGE_VERTEX_BIT ? "system_vs" : "system_fs")) {
-			return module;
-		} else {
-			return VK_NULL_HANDLE;
-		}
-	}
-}
-
 VulkanComputeShaderManager::VulkanComputeShaderManager(VulkanContext *vulkan) : vulkan_(vulkan), pipelines_(8) {}
 VulkanComputeShaderManager::~VulkanComputeShaderManager() {}
 

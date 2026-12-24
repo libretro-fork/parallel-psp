@@ -68,27 +68,6 @@ inline unsigned int toFloat24(float f) {
 	return i >> 8;
 }
 
-// TODO: Not completely sure about the exact mechanics here, or where we need to use this.
-// Useful to experiment with.
-inline float roundToFloat24(float f) {
-	unsigned int i;
-	memcpy(&i, &f, 4);
-	i &= 0xFFFFFF00;
-	i += 0x80;  // TODO: Subtract for negative numbers?
-	float retval;
-	memcpy(&retval, &i, 4);
-	return retval;
-}
-
-inline float truncateToFloat24(float f) {
-	unsigned int i;
-	memcpy(&i, &f, 4);
-	i &= 0xFFFFFF00;
-	float retval;
-	memcpy(&retval, &i, 4);
-	return retval;
-}
-
 // TODO: Possibly use macros to disable expensive parts of stats tracking in release builds.
 struct GPUStatsPerFrame {
 	int numEnqueue;
@@ -134,11 +113,6 @@ struct GPUStatsPerFrame {
 	int numReplacerTrackedTex;
 	int numCachedReplacedTextures;
 	int numClutTextures;
-	double msProcessingDisplayLists;
-	double msPrepareDepth;
-	double msCullDepth;
-	double msRasterizeDepth;
-	double msRasterTimeAvailable;
 	int vertexGPUCycles;
 	int otherGPUCycles;
 	int numDepthRasterPrims;

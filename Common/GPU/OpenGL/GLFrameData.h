@@ -21,10 +21,6 @@ class GLDeleter {
 public:
 	void Perform(GLRenderManager *renderManager, bool skipGLCalls);
 
-	bool IsEmpty() const {
-		return shaders.empty() && programs.empty() && buffers.empty() && textures.empty() && inputLayouts.empty() && framebuffers.empty() && pushBuffers.empty();
-	}
-
 	void Take(GLDeleter &other);
 
 	std::vector<GLRShader *> shaders;
@@ -62,15 +58,6 @@ private:
 	size_t used_ = 0;
 };
 
-struct GLQueueProfileContext {
-	bool enabled;
-	double cpuStartTime;
-	double cpuEndTime;
-	std::string passesString;
-	int commandCounts[25];  // Can't grab count from the enum as it would mean a circular include. Might clean this up later.
-};
-
-
 // Per-frame data, round-robin so we can overlap submission with execution of the previous frame.
 struct GLFrameData {
 	bool skipSwap = false;
@@ -92,5 +79,4 @@ struct GLFrameData {
 	// Render thread only.
 	std::set<GLPushBuffer *> activePushBuffers;
 
-	GLQueueProfileContext profile;
 };

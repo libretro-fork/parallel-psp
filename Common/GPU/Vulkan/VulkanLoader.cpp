@@ -402,10 +402,6 @@ void VulkanSetAvailable(bool available) {
 	g_vulkanMayBeAvailable = available;
 }
 
-void VulkanSetNativeLibDir(std::string_view nativeLibDir) {
-	g_nativeLibDir = nativeLibDir;
-}
-
 bool VulkanMayBeAvailable() {
 #if PPSSPP_PLATFORM(IOS)
 	g_vulkanAvailabilityChecked = true;

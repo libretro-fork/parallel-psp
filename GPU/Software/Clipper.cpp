@@ -23,8 +23,6 @@
 #include "GPU/Software/RasterizerRectangle.h"
 #include "GPU/Software/TransformUnit.h"
 
-#include "Common/Profiler/Profiler.h"
-
 namespace Clipper {
 
 enum {
@@ -42,10 +40,6 @@ static inline int CalcClipMask(const ClipCoords &v) {
 // position being out of range doesn't matter (the new vertices get checked after clipping).
 static inline bool OutsideRangeBeforeClip(const ClipVertexData &v, bool depthClip) {
 	return v.OutsideRange() && !(depthClip && CalcClipMask(v.clippos) != 0);
-}
-
-inline bool different_signs(float x, float y) {
-	return ((x <= 0 && y > 0) || (x > 0 && y <= 0));
 }
 
 inline float clip_dotprod(const ClipVertexData &vert, float A, float B, float C, float D) {

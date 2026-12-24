@@ -340,33 +340,6 @@ PSPModelGeneration EmulatedModelGeneration() {
 	return g_Config.iPSPModel == PSP_MODEL_FAT ? PSPModelGeneration::PSP_1000 : PSPModelGeneration::PSP_2000;
 }
 
-bool PSPModelGenerationFromString(std::string_view name, PSPModelGeneration *generation) {
-	if (equalsNoCase(name, "any")) {
-		*generation = PSPModelGeneration::Any;
-		return true;
-	}
-	// "03g" and a bare "3" both work.
-	std::string_view digits = name;
-	if (digits.size() > 1 && (digits.back() == 'g' || digits.back() == 'G')) {
-		digits.remove_suffix(1);
-	}
-	if (digits.empty() || digits.size() > 2) {
-		return false;
-	}
-	int value = 0;
-	for (char c : digits) {
-		if (c < '0' || c > '9') {
-			return false;
-		}
-		value = value * 10 + (c - '0');
-	}
-	if (value < 0 || value > (int)PSPModelGeneration::MAX) {
-		return false;
-	}
-	*generation = (PSPModelGeneration)value;
-	return true;
-}
-
 // Entries are named one of two ways, depending on the firmware's age.
 //
 // 6.x archives use a flat five-digit token: "00001".."00012" are the per-model file lists, and
@@ -976,18 +949,6 @@ static bool ReadWholeFile(IFileSystem *fs, const char *path, std::vector<u8> *ou
 	return true;
 }
 
-// Just the first few bytes, for a magic check. ReadWholeFile isn't an option when the file we're
-// sniffing can be a hundred megabytes.
-static bool ReadFileMagic(IFileSystem *fs, const std::string &path, u8 *out, size_t size) {
-	const int handle = fs->OpenFile(path, FILEACCESS_READ);
-	if (handle < 0) {
-		return false;
-	}
-	const size_t read = fs->ReadFile(handle, out, size);
-	fs->CloseFile(handle);
-	return read == size;
-}
-
 // Pulls the archive out of whatever this is - see the header for the shapes we accept.
 static bool ReadUpdaterPSAR(const Path &filename, std::vector<u8> *psar, std::string *sfoVersion, std::string *error) {
 	FileLoader *loader = ConstructFileLoader(filename);
@@ -1203,17 +1164,6 @@ int FirmwareVersionToInt(std::string_view version) {
 	return numeric;
 }
 
-bool FirmwareVersionSupportsVSH(std::string_view version) {
-	// Every firmware boots to an interactive XMB, checked one release at a time against all 39
-	// versions that ship on a disc - 1.50 through 6.60 - plus the download-only 6.61. So the
-	// only question left is whether this is a firmware at all: a fonts-only NAND has no version
-	// and nothing to boot.
-	//
-	// The lower bound is a sanity check rather than a real limit. 1.50 is the oldest firmware
-	// there is, so anything below it isn't a version string we wrote.
-	return FirmwareVersionToInt(version) >= 150;
-}
-
 std::string BundledUpdateInfo::Describe() const {
 	if (!present) {
 		return std::string();
@@ -1226,54 +1176,6 @@ std::string BundledUpdateInfo::Describe() const {
 		desc += StringFromFormat(" (%04d-%02d-%02d)", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday);
 	}
 	return desc;
-}
-
-bool ReadBundledUpdateInfo(IFileSystem *fs, std::string_view pathPrefix, BundledUpdateInfo *info) {
-	*info = BundledUpdateInfo{};
-
-	const std::string psarPath = std::string(pathPrefix) + UPDATE_PSAR_SUFFIX;
-	const PSPFileInfo psarFileInfo = fs->GetFileInfo(psarPath);
-	if (!psarFileInfo.exists || psarFileInfo.size == 0) {
-		return false;
-	}
-
-	// Check that the file is actually an updater.
-	u8 magic[4]{};
-	if (!ReadFileMagic(fs, psarPath, magic, sizeof(magic)) || ReadU32(magic) != PSAR_MAGIC) {
-		DEBUG_LOG(Log::Loader, "Disc has a %lld byte %s, but it isn't a PSAR - ignoring it",
-			(long long)psarFileInfo.size, UPDATE_PSAR_SUFFIX);
-		return false;
-	}
-
-	info->present = true;
-	info->archiveSize = psarFileInfo.size;
-	// PSPFileInfo reports local time, since that's what the PSP wants. Back to UTC seconds -
-	// mktime is the exact inverse of the localtime_r the file system used. Not every kind of
-	// "disc" we can mount records a date at all, hence the check.
-	if (psarFileInfo.mtime.tm_mday != 0) {
-		tm local = psarFileInfo.mtime;
-		const time_t t = mktime(&local);
-		info->mtime = t == (time_t)-1 ? 0 : (s64)t;
-	}
-
-	std::vector<u8> sfo;
-	if (ReadWholeFile(fs, (std::string(pathPrefix) + UPDATE_SFO_SUFFIX).c_str(), &sfo)) {
-		info->title = TitleFromSFO(sfo);
-		if (!info->title.empty()) {
-			info->version = VersionFromUpdaterTitle(info->title);
-		}
-	}
-	return true;
-}
-
-std::string ReadUpdaterVersion(const Path &filename) {
-	std::vector<u8> psar;
-	std::string version;
-	std::string error;
-	if (!ReadUpdaterPSAR(filename, &psar, &version, &error)) {
-		return std::string();
-	}
-	return version;
 }
 
 // The mounted disc, i.e. the game that's running. Everything here goes through pspFileSystem
@@ -1509,27 +1411,24 @@ bool AutoInstallFirmwareFromDisc() {
 
 	auto sy = GetI18NCategory(I18NCat::SYSTEM);
 	const std::string message = std::string(sy->T("Installing firmware")) + " " + discVersion;
-	g_OSD.SetProgressBar(AUTO_INSTALL_OSD_ID, message, 0.0f, 1.0f, 0.0f, 0.0f);
 
 	PSARUnpackOptions options;
 	options.model = EmulatedModelGeneration();
 	options.progress = [&message](float progress) {
-		g_OSD.SetProgressBar(AUTO_INSTALL_OSD_ID, message, 0.0f, 1.0f, progress, 0.0f);
 	};
 
 	PSARUnpackStats stats;
 	std::string error;
 	const bool success = InstallFirmware(Path(), nandRoot, options, &stats, &error);
-	g_OSD.RemoveProgressBar(AUTO_INSTALL_OSD_ID, success, 0.0f);
 
 	if (!success) {
 		ERROR_LOG(Log::Loader, "Failed to install the firmware from the disc: %s", error.c_str());
-		g_OSD.Show(OSDType::MESSAGE_ERROR, sy->T("Firmware installation failed"), error, 5.0f);
+		OSDMessage(OSDType::MESSAGE_ERROR, sy->T("Firmware installation failed"), error);
 		return false;
 	}
 
 	INFO_LOG(Log::Loader, "Installed firmware %s from the disc: %d files, %d failed",
 		stats.firmwareVersion.c_str(), stats.written, stats.failed);
-	g_OSD.Show(OSDType::MESSAGE_SUCCESS, sy->T("Installed firmware"), stats.firmwareVersion, 3.0f);
+	OSDMessage(OSDType::MESSAGE_SUCCESS, sy->T("Installed firmware"), stats.firmwareVersion);
 	return true;
 }

@@ -30,10 +30,6 @@ public:
 	void Append(std::string_view str);
 	void Append(const Buffer &other);
 
-	// Various types. Useful for varz etc. Appends a string representation of the
-	// value, rather than a binary representation.
-	void AppendValue(int value);
-
 	// Parsing Helpers
 
 	// Use for easy line skipping. If no CRLF within the buffer, returns -1.
@@ -52,16 +48,9 @@ public:
 
 	// Skippers
 	void Skip(size_t length);
-	// Returns -1 on failure (no CRLF within sight).
-	// Otherwise returns the length of the line skipped, not including CRLF. Can be 0.
-	int SkipLineCRLF();
 
 	// Utility functions.
 	ATTR_FORMAT_PRINTF(2, 3) void Printf(MSVC_FORMAT_PRINTF const char *fmt, ...);
-
-	// Dumps the entire buffer to the string, but keeps it around.
-	// Only to be used for debugging, since it might not be fast at all.
-	void PeekAll(std::string *dest);
 
 	// Simple I/O.
 

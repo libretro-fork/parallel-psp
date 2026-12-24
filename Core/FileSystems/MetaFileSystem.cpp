@@ -174,14 +174,6 @@ IFileSystem *MetaFileSystem::GetHandleOwner(u32 handle) const
 	return nullptr;
 }
 
-std::string MetaFileSystem::GetCurrentDirForThread(int threadID) const {
-	auto iter = currentDir.find(threadID);
-	if (iter == currentDir.end()) {
-		return "";
-	}
-	return iter->second;
-}
-
 int MetaFileSystem::MapFilePath(std::string_view _inpath, std::string *outpath, MountPoint **system) {
 	int error = SCE_KERNEL_ERROR_ERRNO_FILE_NOT_FOUND;
 	std::string realpath;
@@ -305,18 +297,6 @@ void MetaFileSystem::UnmountAll() {
 	fileSystems.clear();
 	currentDir.clear();
 	host0Mapped_ = false;
-}
-
-void MetaFileSystem::Unmount(std::string_view prefix) {
-	if (equalsNoCase(prefix, "host0:")) {
-		host0Mapped_ = false;
-	}
-	for (auto iter = fileSystems.begin(); iter != fileSystems.end(); iter++) {
-		if (iter->prefix == prefix) {
-			fileSystems.erase(iter);
-			return;
-		}
-	}
 }
 
 IFileSystem *MetaFileSystem::GetSystemFromFilename(std::string_view filename) {

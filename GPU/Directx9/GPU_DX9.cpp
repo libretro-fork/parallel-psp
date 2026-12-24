@@ -21,7 +21,6 @@
 #include "Common/Serialize/Serializer.h"
 #include "Common/GPU/GraphicsContext.h"
 #include "Common/System/OSD.h"
-#include "Common/Profiler/Profiler.h"
 #include "Common/Data/Text/I18n.h"
 #include "Core/Config.h"
 
@@ -136,7 +135,3 @@ void GPU_DX9::FinishDeferred() {
 	drawEngine_.FinishDeferred();
 }
 
-void GPU_DX9::GetStats(StringWriter &w) {
-	FormatGPUStatsCommon(w);
-	w.F("Vertex, Fragment shaders loaded: %d, %d\n", shaderManagerDX9_->GetNumVertexShaders(), shaderManagerDX9_->GetNumFragmentShaders());
-}

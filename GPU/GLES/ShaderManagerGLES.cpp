@@ -30,7 +30,6 @@
 #include "Common/LogOnce.h"
 #include "Common/Math/math_util.h"
 #include "Common/Math/lin/matrix4x4.h"
-#include "Common/Profiler/Profiler.h"
 #include "Common/GPU/Shader.h"
 #include "Common/GPU/thin3d.h"
 #include "Common/GPU/OpenGL/GLRenderManager.h"
@@ -39,7 +38,6 @@
 
 #include "Common/Log.h"
 #include "Common/File/FileUtil.h"
-#include "Common/TimeUtil.h"
 #include "Core/Config.h"
 #include "GPU/Math3D.h"
 #include "GPU/GPUState.h"
@@ -53,7 +51,6 @@ using namespace Lin;
 
 Shader::Shader(GLRenderManager *render, const char *code, const std::string &desc, const ShaderDescGLES &params)
 	  : render_(render), useHWTransform_(params.useHWTransform), attrMask_(params.attrMask), uniformMask_(params.uniformMask) {
-	PROFILE_THIS_SCOPE("shadercomp");
 	isFragment_ = params.glShaderType == GL_FRAGMENT_SHADER;
 	source_ = code;
 	shader = render->CreateShader(params.glShaderType, source_, desc);
@@ -65,8 +62,6 @@ Shader::~Shader() {
 
 LinkedShader::LinkedShader(GLRenderManager *render, VShaderID VSID, Shader *vs, FShaderID FSID, Shader *fs, bool useHWTransform, bool preloading)
 		: render_(render), useHWTransform_(useHWTransform) {
-	PROFILE_THIS_SCOPE("shaderlink");
-
 
 	vs_ = vs;
 
@@ -198,11 +193,6 @@ void LinkedShader::Delete() {
 LinkedShader::~LinkedShader() {
 }
 
-// Utility
-static inline void SetFloatUniform(GLRenderManager *render, GLint *uniform, float value) {
-	render->SetUniformF(uniform, 1, &value);
-}
-
 static inline void SetFloatUniform2(GLRenderManager *render, GLint *uniform, float value[2]) {
 	render->SetUniformF(uniform, 2, value);
 }
@@ -238,16 +228,6 @@ static void SetColorUniform3Alpha255(GLRenderManager *render, GLint *uniform, u3
 		};
 		render->SetUniformF(uniform, 4, col);
 	}
-}
-
-static void SetColorUniform3iAlpha(GLRenderManager *render, GLint *uniform, u32 color, u8 alpha) {
-	const int col[4] = {
-		(int)((color & 0xFF) >> 0),
-		(int)((color & 0xFF00) >> 8),
-		(int)((color & 0xFF0000) >> 16),
-		(int)alpha,
-	};
-	render->SetUniformI(uniform, 4, col);
 }
 
 static void SetColorUniform3ExtraFloat(GLRenderManager *render, GLint *uniform, u32 color, float extra) {
@@ -581,7 +561,7 @@ Shader *ShaderManagerGLES::ApplyVertexShader(bool useHWTransform, u32 vertexType
 	if (!vs) {
 		ERROR_LOG(Log::G3D, "Vertex shader generation failed, falling back to software transform");
 		auto gr = GetI18NCategory(I18NCat::GRAPHICS);
-		g_OSD.Show(OSDType::MESSAGE_ERROR, gr->T("hardware transform error - falling back to software"), 2.5f);
+		OSDMessage(OSDType::MESSAGE_ERROR, gr->T("hardware transform error - falling back to software"));
 
 		// TODO: Look for existing shader with the appropriate ID, use that instead of generating a new one - however, need to make sure
 		// that that shader ID is not used when computing the linked shader ID below, because then IDs won't match
@@ -783,7 +763,6 @@ bool ShaderManagerGLES::LoadCache(File::IOFile &f) {
 		size_t vertPos = 0;
 		size_t fragPos = 0;
 		size_t linkPos = 0;
-		double start;
 
 		void Clear() {
 			vert.clear();
@@ -809,7 +788,6 @@ bool ShaderManagerGLES::LoadCache(File::IOFile &f) {
 	if (header.useFlags != gstate_c.GetUseFlags()) {
 		return false;
 	}
-	diskCachePending_.start = time_now_d();
 	diskCachePending_.Clear();
 
 	// Sanity check the file contents. Counts are now unsigned so this is enough.
@@ -857,8 +835,6 @@ bool ShaderManagerGLES::LoadCache(File::IOFile &f) {
 	if (pending.Done()) {
 		return true;
 	}
-
-	double start = time_now_d();
 
 	for (size_t &i = pending.vertPos; i < pending.vert.size(); i++) {
 		const VShaderID &id = pending.vert[i];
@@ -916,10 +892,7 @@ bool ShaderManagerGLES::LoadCache(File::IOFile &f) {
 		}
 	}
 
-	// Okay, finally done.  Time to report status.
-	double finish = time_now_d();
-
-	NOTICE_LOG(Log::G3D, "Precompile: Compiled and linked %d programs (%d vertex, %d fragment) in %0.1f milliseconds", (int)pending.link.size(), (int)pending.vert.size(), (int)pending.frag.size(), 1000 * (finish - pending.start));
+	NOTICE_LOG(Log::G3D, "Precompile: Compiled and linked %d programs (%d vertex, %d fragment)", (int)pending.link.size(), (int)pending.vert.size(), (int)pending.frag.size());
 	pending.Clear();
 
 	return true;

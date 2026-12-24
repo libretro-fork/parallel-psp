@@ -133,11 +133,6 @@ public:
 	// Fast way to get a block. Only works on the first source-cpu instruction of a block.
 	int GetBlockNumberFromStartAddress(u32 em_address) const override;
 
-	// slower, but can get numbers from within blocks, not just the first instruction.
-	// WARNING! WILL NOT WORK WITH JIT INLINING ENABLED (not yet a feature but will be soon)
-	// Returns a list of block numbers - only one block can start at a particular address, but they CAN overlap.
-	// This one is slow so should only be used for one-shots from the debugger UI, not for anything during runtime.
-	void GetBlockNumbersFromAddress(u32 em_address, std::vector<int> *block_numbers) const;
 	// Similar to above, but only the first matching address.
 	int GetBlockNumberFromAddress(u32 em_address) const;
 	int GetBlockNumberFromEmuHackOp(MIPSOpcode inst, bool ignoreBad = false) const;

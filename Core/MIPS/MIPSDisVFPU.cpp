@@ -264,14 +264,6 @@ namespace MIPSDis
 		MatrixSize sz = GetMtxSize(op);
 		snprintf(out, outSize, "%s%s\t%s, %s", name, VSuff(op), MN(vd, sz), MN(vs,sz));
 	}
-	void Dis_MatrixSet3(MIPSOpcode op, uint32_t pc, char *out, size_t outSize) {
-		const char *name = MIPSGetName(op);
-		int vd = _VD;
-		int vs = _VS;
-		int vt = _VT;
-		MatrixSize sz = GetMtxSize(op);
-		snprintf(out, outSize, "%s%s\t%s, %s, %s", name, VSuff(op), MN(vd, sz), MN(vs,sz), MN(vt,sz));
-	}
 
 	void Dis_MatrixMult(MIPSOpcode op, uint32_t pc, char *out, size_t outSize) {
 		const char *name = MIPSGetName(op);

@@ -54,9 +54,6 @@ public:
 	PathType Type() const {
 		return type_;
 	}
-	bool IsLocalType() const {
-		return type_ == PathType::NATIVE || type_ == PathType::CONTENT_URI;
-	}
 
 	bool Valid() const { return !path_.empty(); }
 	bool IsRoot() const { return path_ == "/"; }  // Special value - only path that can end in a slash.
@@ -135,9 +132,6 @@ public:
 
 	// WARNING: This can return wrong results if two ContentURI have different root paths.
 	bool StartsWith(const Path &other) const;
-
-	// This handles ContentURI with different paths "correctly". Very specific use case.
-	bool StartsWithGlobalAndNotEqual(const Path &other) const;
 
 	bool operator <(const Path &other) const {
 		return path_ < other.path_;

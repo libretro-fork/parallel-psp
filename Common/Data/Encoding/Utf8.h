@@ -26,15 +26,6 @@ int u8_wc_toutf8(char *dest, uint32_t ch);
 void u8_inc(const char *s, int *i);
 void u8_dec(const char *s, int *i);
 
-inline bool CodepointIsProbablyEmoji(uint32_t c) {
-	// Original check was some ranges grabbed from https://stackoverflow.com/a/62898106.
-	// But let's just go with checking if outside the BMP, it's not a big deal if we accidentally
-	// switch to color when not needed if someone uses a weird glyph.
-	return c > 0xFFFF;
-}
-
-bool AnyEmojiInString(std::string_view str, size_t byteCount);
-
 class UTF8 {
 public:
 	static const uint32_t INVALID = (uint32_t)-1;
@@ -91,8 +82,6 @@ private:
 
 int UTF8StringNonASCIICount(std::string_view utf8string);
 
-bool UTF8StringHasNonASCII(std::string_view utf8string);
-
 
 // Removes overlong encodings and similar.
 std::string SanitizeUTF8(std::string_view utf8string);
@@ -102,7 +91,6 @@ std::string SanitizeUTF8(std::string_view utf8string);
 // for text of unknown provenance (raw emulated memory, foreign files) that has to end up somewhere
 // that *requires* valid UTF-8 - a JSON string, or a WebSocket text frame.
 std::string ReplaceInvalidUTF8(std::string_view utf8string);
-std::string CodepointToUTF8(uint32_t codePoint);
 
 
 // UTF8 to Win32 UTF-16
@@ -124,12 +112,7 @@ std::string ConvertWStringToUTF8(const std::wstring &wstr);
 
 std::string ConvertUCS2ToUTF8(const std::u16string &wstr);
 
-// Dest size in units, not bytes.
-std::u16string ConvertUTF8ToUCS2(std::string_view source);
-
 // Java needs 4-byte UTF-8 to be converted to surrogate pairs, each component of which get
 // encoded into 3-byte UTF-8.
 void ConvertUTF8ToJavaModifiedUTF8(std::string *output, std::string_view input);
 
-// Applies "tolower" and also rewrites full-with japanese characters.
-std::string NormalizeForSearch(std::string_view input);

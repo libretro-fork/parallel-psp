@@ -18,7 +18,6 @@ enum class RequestFlags {
 	Default = 0,
 	ProgressBar = 1,
 	ProgressBarDelayed = 2,
-	Cached24H = 4,
 	KeepInMemory = 8,
 };
 ENUM_CLASS_BITOPS(RequestFlags);
@@ -64,10 +63,6 @@ public:
 
 	std::string url() const { return url_; }
 
-	const Path &OutFile() const { return outfile_; }
-	void OverrideOutFile(const Path &path) {
-		outfile_ = path;
-	}
 	void AddFlag(RequestFlags flag) {
 		flags_ |= flag;
 	}
@@ -79,9 +74,6 @@ public:
 	// If not downloading to a file, access this to get the result.
 	Buffer &buffer() { return buffer_; }
 	const Buffer &buffer() const { return buffer_; }
-
-	// NOTE! The value of ResultCode is INVALID until Done() returns true.
-	int ResultCode() const { return resultCode_; }
 
 protected:
 	RequestMethod method_;
@@ -113,14 +105,6 @@ public:
 	// NOTE: This is the only version that supports the cache flag (for now).
 	std::shared_ptr<Request> StartDownload(std::string_view url, const Path &outfile, RequestFlags flags, const char *acceptMime = nullptr, std::string_view name = "", RequestCompletionCallback completionCallback = {});
 
-	std::shared_ptr<Request> AsyncPostWithCallback(
-		std::string_view url,
-		std::string_view postData,
-		std::string_view postMime, // Use postMime = "application/x-www-form-urlencoded" for standard form-style posts, such as used by retroachievements. For encoding form data manually we have MultipartFormDataEncoder.
-		RequestFlags flags,
-		RequestCompletionCallback completionCallback,
-		std::string_view name = "");
-
 	// Drops finished downloads from the list.
 	void Update();
 	void CancelAll();
@@ -129,15 +113,9 @@ public:
 		userAgent_ = userAgent;
 	}
 
-	void SetCacheDir(const Path &path) {
-		cacheDir_ = path;
-	}
-
 	// Just computes the path, doesn't check availability.
-	Path UrlToCachePath(const std::string_view url) const;
 
 	// Does the file read. Returns false if file missing or other error.
-	bool ReadFileFromCache(std::string_view url, std::string *data);
 
 private:
 	std::vector<std::shared_ptr<Request>> downloads_;
@@ -146,7 +124,6 @@ private:
 	std::vector<std::shared_ptr<Request>> newDownloads_;
 
 	std::string userAgent_;
-	Path cacheDir_;
 };
 
 inline const char *RequestMethodToString(RequestMethod method) {

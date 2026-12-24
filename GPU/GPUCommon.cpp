@@ -2,8 +2,6 @@
 
 #include <algorithm>  // std::remove
 
-#include "Common/Profiler/Profiler.h"
-
 #include "Common/GPU/GraphicsContext.h"
 #include "Common/LogOnce.h"
 #include "Common/Math/SIMDHeaders.h"
@@ -11,7 +9,6 @@
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/Serialize/SerializeList.h"
-#include "Common/TimeUtil.h"
 #include "GPU/GeDisasm.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUCommon.h"
@@ -323,10 +320,6 @@ void GPUCommon::NotifyRenderResized(const DisplayLayoutConfig &config) {
 
 void GPUCommon::NotifyDisplayResized() {
 	displayResized_ = true;
-}
-
-void GPUCommon::DumpNextFrame() {
-	dumpNextFrame_ = true;
 }
 
 u32 GPUCommon::DrawSync(int mode) {
@@ -917,7 +910,6 @@ DLResult GPUCommon::ProcessDLQueue() {
 		}
 	}
 
-	TimeCollector collectStat(&gpuStats.perFrame.msProcessingDisplayLists, g_coreCollectDebugStats);
 
 	auto GetNextListIndex = [&]() -> int {
 		if (dlQueue.empty())
@@ -1041,9 +1033,6 @@ DLResult GPUCommon::ProcessDLQueue() {
 					busyTicks = std::max(busyTicks, drawCompleteTicks);
 					__GeTriggerSync(GPU_SYNC_DRAW, 1, drawCompleteTicks);
 				}
-				if (g_coreCollectDebugStats) {
-					gpuStats.perFrame.otherGPUCycles += cyclesExecuted;
-				}
 				return DLResult::Done;
 			}
 			break;
@@ -1069,10 +1058,6 @@ DLResult GPUCommon::ProcessDLQueue() {
 	}
 
 	currentList = nullptr;
-
-	if (g_coreCollectDebugStats) {
-		gpuStats.perFrame.otherGPUCycles += cyclesExecuted;
-	}
 
 	drawCompleteTicks = startingTicks + cyclesExecuted;
 	busyTicks = std::max(busyTicks, drawCompleteTicks);
@@ -1132,8 +1117,6 @@ void GPUCommon::Execute_BJump(u32 op, u32 diff) {
 }
 
 void GPUCommon::Execute_Call(u32 op, u32 diff) {
-	PROFILE_THIS_SCOPE("gpu_call");
-
 	const u32 target = gstate_c.getRelativeAddress(op & 0x00FFFFFC);
 	if (!Memory::IsValidAddress(target)) {
 		ERROR_LOG(Log::G3D, "CALL to illegal address %08x - ignoring! data=%06x", target, op & 0x00FFFFFF);
@@ -1612,9 +1595,6 @@ void GPUCommon::FastLoadBoneMatrix(u32 target) {
 
 	cyclesExecuted += 2 * 14;  // one to reset the counter, 12 to load the matrix, and a return.
 
-	if (g_coreCollectDebugStats) {
-		gpuStats.perFrame.otherGPUCycles += 2 * 14;
-	}
 }
 
 struct DisplayList_v1 {
@@ -1866,82 +1846,6 @@ bool GPUCommon::GetCurrentDisplayList(DisplayList &list) const {
 	return true;
 }
 
-int GPUCommon::GetCurrentPrim(GEPrimitiveType *prim, GECommand *outCmd) const {
-	DisplayList list;
-	u32 cmdWord;
-	if (GetCurrentDisplayList(list)) {
-		if (Memory::IsValid4AlignedAddress(list.pc)) {
-			cmdWord = Memory::ReadUnchecked_U32(list.pc);
-		} else {
-			// We are screwed.
-			return 0;
-		}
-	} else {
-		// Current prim value.
-		cmdWord = gstate.cmdmem[GE_CMD_PRIM];
-	}
-
-	GECommand cmd = static_cast<GECommand>(cmdWord >> 24);
-	*outCmd = cmd;
-
-	if (cmd == GE_CMD_PRIM) {
-		*prim = GEPrimitiveType((cmdWord >> 16) & 7);
-		return cmdWord & 0xFFFF;
-	} else if (cmd == GE_CMD_BOUNDINGBOX) {
-		*prim = GE_PRIM_POINTS;
-		return cmdWord & 0xFFFF;
-	} else if (cmd == GE_CMD_BEZIER || cmd == GE_CMD_SPLINE) {
-		*prim = GE_PRIM_TRIANGLES;  // no correct answer
-		u32 u = (cmdWord & 0x00FF) >> 0;
-		u32 v = (cmdWord & 0xFF00) >> 8;
-		return u * v;
-	} else {
-		// Unknown primitive.
-		return 0;
-	}
-}
-
-std::vector<DisplayList> GPUCommon::ActiveDisplayLists() const {
-	std::vector<DisplayList> result;
-	result.reserve(dlQueue.size());
-
-	for (int it : dlQueue) {
-		result.push_back(dls[it]);
-	}
-
-	return result;
-}
-
-void GPUCommon::ResetListPC(int listID, u32 pc) {
-	if (listID < 0 || listID >= DisplayListMaxCount) {
-		_dbg_assert_msg_(false, "listID out of range: %d", listID);
-		return;
-	}
-
-	dls[listID].pc = pc;
-	downcount = 0;
-}
-
-void GPUCommon::ResetListStall(int listID, u32 stall) {
-	if (listID < 0 || listID >= DisplayListMaxCount) {
-		_dbg_assert_msg_(false, "listID out of range: %d", listID);
-		return;
-	}
-
-	dls[listID].stall = stall;
-	downcount = 0;
-}
-
-void GPUCommon::ResetListState(int listID, DisplayListState state) {
-	if (listID < 0 || listID >= DisplayListMaxCount) {
-		_dbg_assert_msg_(false, "listID out of range: %d", listID);
-		return;
-	}
-
-	dls[listID].state = state;
-	downcount = 0;
-}
-
 GPUDebugOp GPUCommon::DisassembleOp(u32 pc, u32 op) {
 	char buffer[1024];
 	u32 prev = Memory::IsValidAddress(pc - 4) ? Memory::ReadUnchecked_U32(pc - 4) : 0;
@@ -1953,28 +1857,6 @@ GPUDebugOp GPUCommon::DisassembleOp(u32 pc, u32 op) {
 	info.op = op;
 	info.desc = buffer;
 	return info;
-}
-
-std::vector<GPUDebugOp> GPUCommon::DisassembleOpRange(u32 startpc, u32 endpc) {
-	char buffer[1024];
-	std::vector<GPUDebugOp> result;
-	GPUDebugOp info;
-
-	// Don't trigger a pause.
-	u32 prev = Memory::IsValid4AlignedAddress(startpc - 4) ? Memory::ReadUnchecked_U32(startpc - 4) : 0;
-	result.reserve((endpc - startpc) / 4);
-	for (u32 pc = startpc; pc < endpc; pc += 4) {
-		u32 op = Memory::IsValid4AlignedAddress(pc) ? Memory::ReadUnchecked_U32(pc) : 0;
-		GeDisassembleOp(pc, op, prev, buffer, sizeof(buffer));
-		prev = op;
-
-		info.pc = pc;
-		info.cmd = op >> 24;
-		info.op = op;
-		info.desc = buffer;
-		result.push_back(info);
-	}
-	return result;
 }
 
 u32 GPUCommon::GetRelativeAddress(u32 data) {
@@ -2366,14 +2248,6 @@ bool GPUCommon::NeedsSlowInterpreter() const {
 	return breakNext_ != GPUDebug::BreakNext::NONE;
 }
 
-void GPUCommon::ClearBreakNext() {
-	breakNext_ = GPUDebug::BreakNext::NONE;
-	breakAtCount_ = -1;
-	// A step that never reached its target leaves these behind, and they'd trip unexpectedly later.
-	breakpoints_.ClearTempBreakpoints();
-	GPUStepping::ResumeFromStepping();
-}
-
 void GPUCommon::SetBreakNext(GPUDebug::BreakNext next) {
 	breakNext_ = next;
 	breakAtCount_ = -1;
@@ -2410,14 +2284,6 @@ void GPUCommon::SetBreakNext(GPUDebug::BreakNext next) {
 
 	if (GPUStepping::IsStepping()) {
 		GPUStepping::ResumeFromStepping();
-	}
-}
-
-void GPUCommon::SetBreakCount(int c, bool relative) {
-	if (relative) {
-		breakAtCount_ = primsThisFrame_ + c;
-	} else {
-		breakAtCount_ = c;
 	}
 }
 
@@ -2521,21 +2387,6 @@ void GPUCommon::NotifyDisplay(u32 framebuf, u32 stride, int format) {
 		breakNext_ = BreakNext::OP;
 	}
 	recorder_.NotifyDisplay(framebuf, stride, format);
-}
-
-bool GPUCommon::SetRestrictPrims(std::string_view rule) {
-	if (rule.empty() || rule == "*") {
-		restrictPrimRanges_.clear();
-		restrictPrimRule_.clear();
-		return true;
-	}
-
-	if (GPUDebug::ParsePrimRanges(rule, &restrictPrimRanges_)) {
-		restrictPrimRule_ = rule;
-		return true;
-	} else {
-		return false;
-	}
 }
 
 void GPUCommon::UpdateMatrixProducts() {

@@ -111,8 +111,6 @@ public:
 
 	void DoState(PointerWrap &p);
 
-	u32 GetReadPtr() const { return read_; }
-
 private:
 	s16 samples[28]{};
 	int curSample = 0;
@@ -135,7 +133,6 @@ private:
 class SasAtrac3 {
 public:
 	~SasAtrac3() { delete sampleQueue_; delete[] buf_; }
-	int AtracID() const { return atracID_; }  // for the debugger
 	int SetContext(u32 context);
 	void GetNextSamples(s16 *outbuf, int wantedSamples);
 	int Concatenate(u32 bufPtr, u32 addbytes);
@@ -247,15 +244,6 @@ struct SasVoice {
 	void ReadSamples(s16 *output, int numSamples);
 	bool HaveSamplesEnded() const;
 
-	// For debugging.
-	u32 GetReadAddress() const {
-		if (type == VOICETYPE_VAG) {
-			return vag.GetReadPtr();
-		} else {
-			return 0;  // TODO.
-		}
-	}
-
 	bool playing;
 	bool paused;  // a voice can be playing AND paused. In that case, it won't play.
 	bool on;   // key-on, key-off.
@@ -323,8 +311,6 @@ public:
 	void SetWaveformEffectParams(int delay, int feedback);
 	void WriteMixedOutput(s16 *outp, const s16 *inp, int leftVol, int rightVol);
 
-	void GetDebugText(char *text, size_t bufsize);
-
 	void DoState(PointerWrap &p);
 
 	SasVoice voices[PSP_SAS_VOICES_MAX];
@@ -336,4 +322,3 @@ private:
 	int16_t mixTemp_[PSP_SAS_MAX_GRAIN * 4 + 2 + 16];  // some extra margin for very high pitches.
 };
 
-const char *ADSRCurveModeAsString(SasADSRCurveMode mode);

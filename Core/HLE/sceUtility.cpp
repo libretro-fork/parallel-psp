@@ -123,9 +123,9 @@ static void LoadFirmwareModules(int utilityModule, const char *library, const Fi
 			// rather than stacking another copy of it, and two missing libraries still both show.
 			char osdId[64];
 			snprintf(osdId, sizeof(osdId), "hle_no_module_%s", library);
-			g_OSD.Show(OSDType::MESSAGE_WARNING, ApplySafeSubstitutions(
+			OSDMessage(OSDType::MESSAGE_WARNING, ApplySafeSubstitutions(
 				sy->T("%1 needs a firmware installed to run without HLE. Install one, or re-enable HLE for it."),
-				library), 6.0f, osdId);
+				library));
 			return;
 		}
 		std::string error;
@@ -216,9 +216,7 @@ static void NotifyLoadStatusMp4(int state, u32 loadAddr, u32 totalSize) {
 		if (!pspFileSystem.GetFileInfo("flash0:/kd/libmp4.prx").exists ||
 			!pspFileSystem.GetFileInfo("flash0:/kd/mp4msv.prx").exists) {
 			auto sy = GetI18NCategory(I18NCat::SYSTEM);
-			g_OSD.Show(OSDType::MESSAGE_WARNING,
-				sy->T("MP4 playback needs PSP firmware 6.00 or later to be installed"),
-				8.0f, "hle_no_module_sceMp4");
+			OSDMessage(OSDType::MESSAGE_WARNING, sy->T("MP4 playback needs PSP firmware 6.00 or later to be installed"));
 		}
 		return;
 	}
@@ -871,24 +869,6 @@ const ModuleLoadInfo *__UtilityModuleInfo(int module) {
 		}
 	}
 	return info;
-}
-
-const std::map<int, u32> &__UtilityGetLoadedModules() {
-	return currentlyLoadedModules;
-}
-
-bool __UtilityModuleGetMemoryRange(int moduleID, u32 *startPtr, u32 *sizePtr) {
-	const ModuleLoadInfo *info = __UtilityModuleInfo(moduleID);
-	if (!info) {
-		return false;
-	}
-	*sizePtr = info->size;
-	auto iter = currentlyLoadedModules.find(moduleID);
-	if (iter == currentlyLoadedModules.end()) {
-		return false;
-	}
-	*startPtr = iter->second;
-	return true;
 }
 
 static int LoadModuleInternal(u32 module, bool av);

@@ -214,23 +214,6 @@ const JsonNode *JsonGet::get(const char *child_name, JsonTag type) const {
 	return nullptr;
 }
 
-const char *JsonGet::getStringOrNull(const char *child_name) const {
-	const JsonNode *val = get(child_name, JSON_STRING);
-	if (val)
-		return val->value.toString();
-	ERROR_LOG(Log::IO, "String '%s' missing from node", child_name);
-	return nullptr;
-}
-
-bool JsonGet::getString(const char *child_name, std::string *output) const {
-	const JsonNode *val = get(child_name, JSON_STRING);
-	if (!val) {
-		return false;
-	}
-	*output = val->value.toString();
-	return true;
-}
-
 const char *JsonGet::getStringOr(const char *child_name, const char *default_value) const {
 	const JsonNode *val = get(child_name, JSON_STRING);
 	if (!val)
@@ -250,22 +233,6 @@ bool JsonGet::getStringVector(std::vector<std::string> *vec) const {
 	} else {
 		return false;
 	}
-}
-
-double JsonGet::getFloat(const char *child_name) const {
-	const JsonNode *val = get(child_name, JSON_NUMBER);
-	if (!val) {
-		ERROR_LOG(Log::IO, "Number '%s' missing from node", child_name);
-		return 0.0;
-	}
-	return val->value.toNumber();
-}
-
-double JsonGet::getFloat(const char *child_name, double default_value) const {
-	const JsonNode *val = get(child_name, JSON_NUMBER);
-	if (!val)
-		return default_value;
-	return val->value.toNumber();
 }
 
 int JsonGet::getInt(const char *child_name) const {

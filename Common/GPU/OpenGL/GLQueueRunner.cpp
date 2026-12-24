@@ -92,8 +92,6 @@ void GLQueueRunner::CreateDeviceObjects() {
 		useDebugGroups_ = (flags & GL_CONTEXT_FLAG_DEBUG_BIT) != 0 || CaptureToolLoaded();
 	}
 #endif
-
-	profiler_.Init();
 }
 
 bool GLQueueRunner::CaptureToolLoaded() {
@@ -110,7 +108,6 @@ bool GLQueueRunner::CaptureToolLoaded() {
 }
 
 void GLQueueRunner::DestroyDeviceObjects() {
-	profiler_.Shutdown();
 	CHECK_GL_ERROR_IF_DEBUG();
 	if (gl_extensions.ARB_vertex_array_object) {
 		glDeleteVertexArrays(1, &globalVAO_);
@@ -261,7 +258,6 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 				glBindFragDataLocationIndexedEXT(program->program, 0, 1, "fragColor1");
 			}
 #endif
-			double linkStart = time_now_d();
 			glLinkProgram(program->program);
 
 			GLint linkStatus = GL_FALSE;
@@ -269,7 +265,6 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 			linkStats_.linked++;
 			if (program->firstSight) {
 				linkStats_.firstSight++;
-				linkStats_.firstSightSeconds += time_now_d() - linkStart;
 			}
 			if (linkStatus != GL_TRUE) {
 				std::string infoLog = GetInfoLog(program->program, glGetProgramiv, glGetProgramInfoLog);
@@ -730,12 +725,6 @@ void GLQueueRunner::RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &f
 		}
 	}
 
-	// GPU timestamp profiling - read results from previous frame and prepare for new queries
-	if (frameData.profile.enabled) {
-		profiler_.SetEnabledPtr(&frameData.profile.enabled);
-	}
-	profiler_.BeginFrame();
-
 	CHECK_GL_ERROR_IF_DEBUG();
 	size_t renderCount = 0;
 	for (size_t i = 0; i < steps.size(); i++) {
@@ -749,29 +738,19 @@ void GLQueueRunner::RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &f
 		switch (step.stepType) {
 		case GLRStepType::RENDER:
 			renderCount++;
-			profiler_.Begin("RenderPass %s", step.tag);
-			PerformRenderPass(step, renderCount == 1, renderCount == totalRenderCount, frameData.profile);
-			profiler_.End();
+			PerformRenderPass(step, renderCount == 1, renderCount == totalRenderCount);
 			break;
 		case GLRStepType::COPY:
-			profiler_.Begin("Copy");
 			PerformCopy(step);
-			profiler_.End();
 			break;
 		case GLRStepType::BLIT:
-			profiler_.Begin("Blit");
 			PerformBlit(step);
-			profiler_.End();
 			break;
 		case GLRStepType::READBACK:
-			profiler_.Begin("Readback");
 			PerformReadback(step);
-			profiler_.End();
 			break;
 		case GLRStepType::READBACK_IMAGE:
-			profiler_.Begin("ReadbackImage");
 			PerformReadbackImage(step);
-			profiler_.End();
 			break;
 		case GLRStepType::RENDER_SKIP:
 			break;
@@ -784,9 +763,6 @@ void GLQueueRunner::RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &f
 		if (useDebugGroups_)
 			glPopDebugGroup();
 #endif
-		if (frameData.profile.enabled) {
-			frameData.profile.passesString += StepToString(step);
-		}
 	}
 
 	CHECK_GL_ERROR_IF_DEBUG();
@@ -834,7 +810,7 @@ static void EnableDisableVertexArrays(uint32_t prevAttr, uint32_t newAttr) {
 	}
 }
 
-void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last, GLQueueProfileContext &profile) {
+void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last) {
 	CHECK_GL_ERROR_IF_DEBUG();
 
 	PerformBindFramebufferAsRenderTarget(step);
@@ -910,11 +886,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 	auto &commands = step.commands;
 	for (const auto &c : commands) {
 #ifdef _DEBUG
-		if (profile.enabled) {
-			if ((size_t)c.cmd < ARRAY_SIZE(profile.commandCounts)) {
-				profile.commandCounts[(size_t)c.cmd]++;
-			}
-		}
 #endif
 		switch (c.cmd) {
 		case GLRRenderCommand::DEPTH:

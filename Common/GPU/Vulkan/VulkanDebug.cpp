@@ -58,13 +58,6 @@ static int BumpErrorCount(int code) {
 	return 0;
 }
 
-// TODO: Call this when launching games in some clean way.
-void VulkanClearValidationErrorCounts() {
-	for (int i = 0; i < ERROR_COUNT_SLOTS; i++) {
-		retro_atomic_store_relaxed_int(&g_errorCount[i].count, 0);
-	}
-}
-
 VKAPI_ATTR VkBool32 VKAPI_CALL VulkanDebugUtilsCallback(
 	VkDebugUtilsMessageSeverityFlagBitsEXT           messageSeverity,
 	VkDebugUtilsMessageTypeFlagsEXT                  messageType,

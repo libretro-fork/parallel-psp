@@ -8,7 +8,6 @@
 #include "Common/Math/math_util.h"
 #include "Common/Math/CrossSIMD.h"
 #include "Common/Math/lin/vec3.h"
-#include "Common/TimeUtil.h"
 #include "GPU/GPUState.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/temporal_upscaler.h"
@@ -17,22 +16,6 @@
 #include "GPU/Math3D.h"
 
 using namespace Lin;
-
-void UpdateRotation(float rotMatrix[4], bool useBufferedRendering) {
-	if (!gstate_c.Use(GPU_USE_PRE_ROTATION) || useBufferedRendering) {
-		rotMatrix[0] = 1.0f;
-		rotMatrix[1] = 0.0f;
-		rotMatrix[2] = 0.0f;
-		rotMatrix[3] = 1.0f;
-	} else {
-		const DisplayRotation rotation = g_display.rotation;
-		// The others are ROTATE_90 and so on.
-		rotMatrix[0] = rotation == DisplayRotation::ROTATE_0 ? 1.0 : (rotation == DisplayRotation::ROTATE_180 ? -1.0 : 0.0);
-		rotMatrix[1] = rotation == DisplayRotation::ROTATE_90 ? 1.0 : (rotation == DisplayRotation::ROTATE_270 ? -1.0 : 0.0);
-		rotMatrix[2] = rotation == DisplayRotation::ROTATE_270 ? 1.0 : (rotation == DisplayRotation::ROTATE_90 ? -1.0 : 0.0);
-		rotMatrix[3] = rotation == DisplayRotation::ROTATE_0 ? 1.0 : (rotation == DisplayRotation::ROTATE_180 ? -1.0 : 0.0);
-	}
-}
 
 void CalcTexClamp(float texClamp[4], float texClampOffset[2]) {
 	const float invW = 1.0f / (float)gstate_c.curTextureWidth;
@@ -103,7 +86,6 @@ void BaseUpdateUniforms(UB_VS_FS_Base *ub, uint64_t dirtyUniforms, bool useBuffe
 		ub->minZmaxZ[0] = (float)gstate.getDepthRangeMin();
 		ub->minZmaxZ[1] = (float)gstate.getDepthRangeMax();
 		// test sine wave
-		// ub->minZmaxZ[0] = (sin(time_now_d()) * 0.5f + 0.5f) * 65536.0;
 	}
 
 	if (dirtyUniforms & DIRTY_VIEWPORT_UNIFORMS) {

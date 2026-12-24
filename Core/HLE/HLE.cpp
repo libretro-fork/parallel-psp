@@ -25,12 +25,10 @@
 #include "Common/File/FileUtil.h"
 #include "Common/Data/Text/I18n.h"
 #include "Common/System/OSD.h"
-#include "Common/Profiler/Profiler.h"
 
 #include "Common/Log.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/StringUtils.h"
-#include "Common/TimeUtil.h"
 #include "Core/Config.h"
 #include "Core/Core.h"
 #include "Core/CoreTiming.h"
@@ -91,7 +89,6 @@ static int splitSyscallEatCycles = 0;
 
 // Stats
 static double hleSteppingTime = 0.0;
-static double hleFlipTime = 0.0;
 
 struct HLEMipsCallInfo {
 	u32 func;
@@ -180,15 +177,6 @@ static const HLEModuleMeta g_moduleMeta[] = {
 const HLEModuleMeta *GetHLEModuleMeta(std::string_view modname) {
 	for (size_t i = 0; i < ARRAY_SIZE(g_moduleMeta); i++) {
 		if (equalsNoCase(modname, g_moduleMeta[i].modname)) {
-			return &g_moduleMeta[i];
-		}
-	}
-	return nullptr;
-}
-
-const HLEModuleMeta *GetHLEModuleMetaByFlag(DisableHLEFlags flag) {
-	for (size_t i = 0; i < ARRAY_SIZE(g_moduleMeta); i++) {
-		if (g_moduleMeta[i].disableFlag == flag) {
 			return &g_moduleMeta[i];
 		}
 	}
@@ -289,10 +277,6 @@ DisableHLEFlags GetEffectiveDisableHLEFlags() {
 // Note: name is the modname from prx, not the export module name!
 // See SetForceRealModuleLoads.
 static bool g_forceRealModuleLoads = false;
-
-void SetForceRealModuleLoads(bool force) {
-	g_forceRealModuleLoads = force;
-}
 
 bool ShouldHLEModule(std::string_view modname, bool *wasDisabledManually) {
 	if (g_forceRealModuleLoads) {
@@ -446,10 +430,6 @@ void HLECheckModuleAvailability() {
 	}
 }
 
-DisableHLEFlags HLEGetUnavailableDisableFlags() {
-	return g_unavailableDisableFlags;
-}
-
 void HLEInit() {
 	RegisterAllModules();
 	// Latched lazily rather than here: the compat flags this depends on aren't loaded yet.
@@ -532,17 +512,9 @@ void HLEShutdown() {
 	mipsCallActions.clear();
 }
 
-int GetNumRegisteredHLEModules() {
-	return (int)moduleDB.size();
-}
-
 void RegisterHLEModule(std::string_view name, int numFunctions, const HLEFunction *funcTable) {
 	HLEModule module = {name, numFunctions, funcTable};
 	moduleDB.push_back(module);
-}
-
-const HLEModule *GetHLEModuleByIndex(int index) {
-	return &moduleDB[index];
 }
 
 const HLEModule *GetHLEModuleByName(std::string_view name) {
@@ -714,11 +686,6 @@ void hleReSchedule(bool callbacks, const char *reason)
 void hleRunInterrupts()
 {
 	hleAfterSyscall |= HLE_AFTER_RUN_INTERRUPTS;
-}
-
-void hleDebugBreak()
-{
-	hleAfterSyscall |= HLE_AFTER_DEBUG_BREAK;
 }
 
 void hleSkipDeadbeef()
@@ -1021,35 +988,6 @@ void hleFinishSyscallAfterGe() {
 	hleFinishSyscall(nullptr);
 }
 
-static void UpdateSyscallStats(int modulenum, int funcnum, double total) {
-	const char *name = moduleDB[modulenum].funcTable[funcnum].name;
-	// Ignore this one, especially for msInSyscalls (although that ignores CoreTiming events.)
-	if (equals(name, "_sceKernelIdle"))
-		return;
-
-	if (total > kernelStats.slowestSyscallTime) {
-		kernelStats.slowestSyscallTime = total;
-		kernelStats.slowestSyscallName = name;
-	}
-	kernelStats.msInSyscalls += total;
-
-	KernelStatsSyscall statCall(modulenum, funcnum);
-	auto summedStat = kernelStats.summedMsInSyscalls.find(statCall);
-	if (summedStat == kernelStats.summedMsInSyscalls.end()) {
-		kernelStats.summedMsInSyscalls[statCall] = total;
-		if (total > kernelStats.summedSlowestSyscallTime) {
-			kernelStats.summedSlowestSyscallTime = total;
-			kernelStats.summedSlowestSyscallName = name;
-		}
-	} else {
-		const double newTotal = kernelStats.summedMsInSyscalls[statCall] += total;
-		if (newTotal > kernelStats.summedSlowestSyscallTime) {
-			kernelStats.summedSlowestSyscallTime = newTotal;
-			kernelStats.summedSlowestSyscallName = name;
-		}
-	}
-}
-
 static void CallSyscallWithFlags(const HLEFunction *info) {
 	// _dbg_assert_(g_stackSize == 0);
 	g_stackSize = 0;
@@ -1155,8 +1093,6 @@ const HLEFunction *GetSyscallFunctionData(MIPSOpcode op, u32 pcForDiagnostics) {
 }
 
 void *GetQuickSyscallFunc(const HLEFunction *info, MIPSOpcode op) {
-	if (g_coreCollectDebugStats)
-		return nullptr;
 	if (!info || !info->func)
 		return nullptr;
 
@@ -1172,18 +1108,7 @@ void *GetQuickSyscallFunc(const HLEFunction *info, MIPSOpcode op) {
 	}
 }
 
-void hleSetFlipTime(double t) {
-	hleFlipTime = t;
-}
-
 void CallSyscallWithPC(MIPSOpcode op, u32 pc) {
-	PROFILE_THIS_SCOPE("syscall");
-	const bool collectStats = g_coreCollectDebugStats;
-	double start = 0.0;
-	if (collectStats) {
-		start = time_now_d();
-	}
-
 	const HLEFunction *info = GetSyscallFunctionData(op, pc);
 	if (!info) {
 		// We haven't incremented the stack yet.
@@ -1204,17 +1129,6 @@ void CallSyscallWithPC(MIPSOpcode op, u32 pc) {
 		ERROR_LOG(Log::HLE, "Unimplemented HLE function %s", info->name ? info->name : "(\?\?\?)");
 	}
 
-	if (collectStats) {
-		const u32 callno = (op >> 6) & 0xFFFFF;  // 20 bits
-		const int funcnum = callno & 0xFFF;      // 12 bits
-		const int modulenum = (callno & 0xFF000) >> 12;
-		double total = time_now_d() - start;
-		if (total >= hleFlipTime)
-			total -= hleFlipTime;
-		_dbg_assert_msg_(total >= 0.0, "Time spent in syscall became negative");
-		hleFlipTime = 0.0;
-		UpdateSyscallStats(modulenum, funcnum, total);
-	}
 }
 
 void CallSyscall(MIPSOpcode op) {

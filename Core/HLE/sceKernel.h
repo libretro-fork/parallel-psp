@@ -110,9 +110,6 @@ void __KernelDoState(PointerWrap &p);
 bool __KernelIsRunning();
 bool __KernelLoadExec(const char *filename, SceKernelLoadExecParam *param);
 
-// For crash reporting.
-std::string __KernelStateSummary();
-
 // These HLE functions are declared here to be included in tables that are in other files.
 
 int sceKernelLoadExec(const char *filename, u32 paramPtr);
@@ -304,30 +301,6 @@ private:
 
 extern KernelObjectPool kernelObjects;
 
-typedef std::pair<int, int> KernelStatsSyscall;
-
-struct KernelStats {
-	void Reset() {
-		ResetFrame();
-	}
-	void ResetFrame() {
-		msInSyscalls = 0;
-		slowestSyscallTime = 0;
-		slowestSyscallName = 0;
-		summedMsInSyscalls.clear();
-		summedSlowestSyscallTime = 0;
-		summedSlowestSyscallName = 0;
-	}
-
-	double msInSyscalls;
-	double slowestSyscallTime;
-	const char *slowestSyscallName;
-	std::map<KernelStatsSyscall, double> summedMsInSyscalls;
-	double summedSlowestSyscallTime;
-	const char *summedSlowestSyscallName;
-};
-
-extern KernelStats kernelStats;
 extern u32 registeredExitCbId;
 
 extern u32 g_GPOBits;

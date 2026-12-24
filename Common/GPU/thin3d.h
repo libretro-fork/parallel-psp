@@ -330,10 +330,6 @@ public:
 	void Infest(uint32_t bug) {
 		flags_ |= (1 << bug);
 	}
-	uint32_t MaxBugIndex() const {
-		return (uint32_t)MAX_BUG;
-	}
-	static const char *GetBugName(uint32_t bug);
 
 	enum : uint32_t {
 		NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO = 0,
@@ -372,7 +368,6 @@ public:
 
 	void AddRef() { retro_atomic_fetch_add_int(&refcount_, 1); }
 	bool Release();
-	bool ReleaseAssertLast();
 
 private:
 	retro_atomic_int_t refcount_;
@@ -453,7 +448,6 @@ public:
 	Framebuffer() : RefCountedObject("Framebuffer") {}
 	int Width() const { return width_; }
 	int Height() const { return height_; }
-	int Layers() const { return layers_; }
 	int MultiSampleLevel() const { return multiSampleLevel_; }
 
 	virtual void UpdateTag(const char *tag) {}
@@ -475,10 +469,6 @@ public:
 	int Height() const { return height_; }
 	int Depth() const { return depth_; }
 	DataFormat Format() const { return format_; }
-	int DataSize() const {
-		// Rough estimate, discounts padding etc.
-		return width_ * height_ * (int)DataFormatSizeInBytes(format_);
-	}
 
 protected:
 	int width_ = -1, height_ = -1, depth_ = -1;
@@ -696,8 +686,6 @@ ENUM_CLASS_BITOPS(TextureBindFlags);
 
 enum class DebugFlags {
 	NONE = 0,
-	PROFILE_TIMESTAMPS = 1,
-	PROFILE_SCOPES = 2,
 };
 ENUM_CLASS_BITOPS(DebugFlags);
 
@@ -927,16 +915,7 @@ public:
 	// Total amount of frames rendered. Unaffected by game pause, so more robust than gpuStats.totals.numFlips
 	virtual int GetFrameCount() = 0;
 
-	virtual std::string GetGpuProfileString() const {
-		return "";
-	}
-
-	const HistoryBuffer<FrameTimeData, FRAME_TIME_HISTORY_LENGTH> &FrameTimeHistory() const {
-		return frameTimeHistory_;
-	}
-
 protected:
-	HistoryBuffer<FrameTimeData, FRAME_TIME_HISTORY_LENGTH> frameTimeHistory_;
 
 	ShaderModule *vsPresets_[VS_MAX_PRESET]{};
 	ShaderModule *fsPresets_[FS_MAX_PRESET]{};

@@ -22,19 +22,6 @@ enum Draw2DShader {
 	DRAW2D_COPY_COLOR_RECT2LIN,
 };
 
-inline RasterChannel Draw2DSourceChannel(Draw2DShader shader) {
-	switch (shader) {
-	case DRAW2D_COPY_DEPTH:
-		return RASTER_DEPTH;
-	case DRAW2D_COPY_COLOR:
-	case DRAW2D_ENCODE_R16_TO_DEPTH:
-	case DRAW2D_565_TO_DEPTH:
-	case DRAW2D_565_TO_DEPTH_DESWIZZLE:
-	default:
-		return RASTER_COLOR;
-	}
-}
-
 struct Draw2DPipelineInfo {
 	const char *tag;
 	RasterChannel readChannel;

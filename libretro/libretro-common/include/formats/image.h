@@ -108,11 +108,6 @@ enum image_type_enum
    IMAGE_TYPE_AVI
 };
 
-static INLINE bool image_type_is_movie(enum image_type_enum type)
-{
-   return type == IMAGE_TYPE_MP4 || type == IMAGE_TYPE_WEBM || type == IMAGE_TYPE_AVI;
-}
-
 #define IMAGE_MAX_MIPS 16
 
 /* Several MIPS toolchains (RS90/Dingux, PSP, PS2, ...) predefine the bare

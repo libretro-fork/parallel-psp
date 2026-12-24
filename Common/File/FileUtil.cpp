@@ -46,7 +46,6 @@
 #include "Common/File/AndroidContentURI.h"
 #include "Common/File/FileUtil.h"
 #include "Common/StringUtils.h"
-#include "Common/TimeUtil.h"
 #include "Common/SysError.h"
 #include "Common/System/Request.h"
 
@@ -315,12 +314,6 @@ int OpenFD(const Path &path, OpenFlag flags) {
 	return descriptor;
 }
 
-void CloseFD(int fd) {
-#if PPSSPP_PLATFORM(ANDROID)
-	close(fd);
-#endif
-}
-
 
 #ifdef _WIN32
 static bool ResolvePathVista(const std::wstring &path, wchar_t *buf, DWORD bufSize) {
@@ -443,11 +436,6 @@ uint64_t ComputeRecursiveDirectorySize(const Path &path) {
 
 	// Generic solution.
 	return RecursiveSize(path);
-}
-
-// Returns true if file filename exists. Will return true on directories.
-bool ExistsInDir(const Path &path, std::string_view filename) {
-	return Exists(path / filename);
 }
 
 bool Exists(const Path &path) {
@@ -1028,18 +1016,6 @@ bool CreateEmptyFile(const Path &filename) {
 	return true;
 }
 
-bool IsDirectoryWritable(const Path &path) {
-	// There's no portable way to ask, so just try it and clean up after ourselves.
-	const Path probe = path / ".ppsspp_write_test";
-	FILE *file = OpenCFile(probe, "wb");
-	if (!file) {
-		return false;
-	}
-	fclose(file);
-	Delete(probe, true);
-	return true;
-}
-
 bool SetFileWritable(const Path &filename, bool writable) {
 	switch (filename.Type()) {
 	case PathType::NATIVE:
@@ -1146,108 +1122,6 @@ bool DeleteDirRecursively(const Path &path) {
 	return DeleteDir(path);
 }
 
-bool OpenFileInEditor(const Path &fileName) {
-	switch (fileName.Type()) {
-	case PathType::NATIVE:
-		break;  // OK
-	default:
-		ERROR_LOG(Log::IO, "OpenFileInEditor(%s): Path type not supported", fileName.c_str());
-		return false;
-	}
-
-#if PPSSPP_PLATFORM(WINDOWS)
-#if !PPSSPP_PLATFORM(UWP)
-	ShellExecuteW(nullptr, L"open", fileName.ToWString().c_str(), nullptr, nullptr, SW_SHOW);
-#endif
-#elif !defined(MOBILE_DEVICE)
-	std::string iniFile;
-#if defined(__APPLE__)
-	iniFile = "open ";
-#else
-	iniFile = "xdg-open ";
-#endif
-	iniFile.append(fileName.ToString());
-	NOTICE_LOG(Log::Boot, "Launching %s", iniFile.c_str());
-	int retval = system(iniFile.c_str());
-	if (retval != 0) {
-		ERROR_LOG(Log::IO, "Failed to launch ini file");
-	}
-#endif
-	return true;
-}
-
-const Path GetCurDirectory() {
-#ifdef _WIN32
-	wchar_t buffer[4096];
-	size_t len = GetCurrentDirectory(sizeof(buffer) / sizeof(wchar_t), buffer);
-	std::string curDir = ConvertWStringToUTF8(buffer);
-	return Path(curDir);
-#else
-	char temp[4096]{};
-	return Path(getcwd(temp, 4096));
-#endif
-}
-
-const Path &GetExeDirectory() {
-	static Path ExePath;
-
-	if (ExePath.empty()) {
-#ifdef _WIN32
-		std::wstring program_path;
-		size_t sz;
-		do {
-			program_path.resize(program_path.size() + MAX_PATH);
-			// On failure, this will return the same value as passed in, but success will always be one lower.
-			sz = GetModuleFileNameW(nullptr, &program_path[0], (DWORD)program_path.size());
-		} while (sz >= program_path.size());
-
-		const wchar_t *last_slash = wcsrchr(&program_path[0], '\\');
-		if (last_slash != nullptr)
-			program_path.resize(last_slash - &program_path[0] + 1);
-		else
-			program_path.resize(sz);
-		ExePath = Path(program_path);
-
-#elif (defined(__APPLE__) && !PPSSPP_PLATFORM(IOS)) || defined(__linux__) || defined(KERN_PROC_PATHNAME)
-		char program_path[4096]{};
-		uint32_t program_path_size = sizeof(program_path) - 1;
-
-#if defined(__linux__)
-		if (readlink("/proc/self/exe", program_path, program_path_size) > 0)
-#elif defined(__APPLE__) && !PPSSPP_PLATFORM(IOS)
-		if (_NSGetExecutablePath(program_path, &program_path_size) == 0)
-#elif defined(KERN_PROC_PATHNAME)
-		int mib[4] = {
-			CTL_KERN,
-#if defined(__NetBSD__)
-			KERN_PROC_ARGS,
-			-1,
-			KERN_PROC_PATHNAME,
-#else
-			KERN_PROC,
-			KERN_PROC_PATHNAME,
-			-1,
-#endif
-		};
-		size_t sz = program_path_size;
-
-		if (sysctl(mib, 4, program_path, &sz, NULL, 0) == 0)
-#else
-#error Unmatched ifdef.
-#endif
-		{
-			program_path[sizeof(program_path) - 1] = '\0';
-			char *last_slash = strrchr(program_path, '/');
-			if (last_slash != nullptr)
-				*last_slash = '\0';
-			ExePath = Path(program_path);
-		}
-#endif
-	}
-
-	return ExePath;
-}
-
 int Fseek(FILE *file, int64_t offset, int whence) {
 #ifdef HAVE_LIBRETRO_VFS
 	switch (whence) {
@@ -1332,20 +1206,6 @@ bool IOFile::Close()
 	return m_good;
 }
 
-FILE* IOFile::ReleaseHandle()
-{
-	FILE* const ret = m_file;
-	m_file = NULL;
-	return ret;
-}
-
-void IOFile::SetHandle(FILE* file)
-{
-	Close();
-	Clear();
-	m_file = file;
-}
-
 uint64_t IOFile::GetSize()
 {
 	if (IsOpen())
@@ -1360,14 +1220,6 @@ bool IOFile::Seek(int64_t off, int origin)
 		m_good = false;
 
 	return m_good;
-}
-
-uint64_t IOFile::Tell()
-{
-	if (IsOpen())
-		return Ftell(m_file);
-	else
-		return -1;
 }
 
 bool IOFile::Flush()
@@ -1484,52 +1336,6 @@ bool WriteDataToFile(bool text_file, const void* data, size_t size, const Path &
 	}
 	fclose(f);
 	return true;
-}
-
-void ChangeMTime(const Path &path, time_t mtime) {
-	if (path.Type() == PathType::CONTENT_URI) {
-		// No clue what to do here. There doesn't seem to be a way.
-		return;
-	}
-
-#ifndef HAVE_LIBRETRO_VFS
-#ifdef _WIN32
-	_utimbuf buf{};
-	buf.actime = mtime;
-	buf.modtime = mtime;
-	_utime(path.c_str(), &buf);
-#else
-	utimbuf buf{};
-	buf.actime = mtime;
-	buf.modtime = mtime;
-	utime(path.c_str(), &buf);
-#endif
-#endif
-}
-
-bool IsProbablyInDownloadsFolder(const Path &filename) {
-	INFO_LOG(Log::IO, "IsProbablyInDownloadsFolder: Looking at %s (%s)...", filename.c_str(), filename.ToVisualString().c_str());
-	switch (filename.Type()) {
-	case PathType::CONTENT_URI:
-	{
-		AndroidContentURI uri(filename.ToString());
-		INFO_LOG(Log::IO, "Content URI provider: %s", uri.Provider().c_str());
-		if (containsNoCase(uri.Provider(), "download")) {
-			// like com.android.providers.downloads.documents
-			return true;
-		}
-		break;
-	}
-	default:
-		break;
-	}
-#if PPSSPP_PLATFORM(IOS)
-	if (filename.FilePathContainsNoCase("com~apple~CloudDocs")) {
-		return true;
-	}
-#endif
-
-	return filename.FilePathContainsNoCase("download");
 }
 
 }  // namespace File

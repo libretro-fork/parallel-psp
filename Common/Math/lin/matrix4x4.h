@@ -34,9 +34,6 @@ public:
 	void operator *= (const Matrix4x4 &other) {
 		*this = *this * other;
 	}
-	const float *getReadPtr() const {
-		return (const float *)this;
-	}
 	void empty() {
 		memset(this, 0, 16 * sizeof(float));
 	}
@@ -48,12 +45,6 @@ public:
 	void setIdentity() {
 		empty();
 		xx = yy = zz = ww = 1.0f;
-	}
-	void setTranslation(const Vec3 &trans) {
-		setIdentity();
-		wx = trans.x;
-		wy = trans.y;
-		wz = trans.z;
 	}
 
 	Matrix4x4 transpose() const;
@@ -87,30 +78,8 @@ public:
 		ww = 1.0f;
 	}
 
-	void setOrthoGL(float left, float right, float bottom, float top, float near, float far);
-	void setOrthoD3D(float left, float right, float bottom, float top, float near, float far);
-	void setOrthoVulkan(float left, float right, float top, float bottom, float near, float far);
 
-	void setViewFrame(const Vec3 &pos, const Vec3 &right, const Vec3 &forward, const Vec3 &up);
-	void toText(char *buffer, int len) const;
 
-	void translateAndScale(const Vec3 &trans, const Vec3 &scale) {
-		xx = xx * scale.x + xw * trans.x;
-		xy = xy * scale.y + xw * trans.y;
-		xz = xz * scale.z + xw * trans.z;
-
-		yx = yx * scale.x + yw * trans.x;
-		yy = yy * scale.y + yw * trans.y;
-		yz = yz * scale.z + yw * trans.z;
-
-		zx = zx * scale.x + zw * trans.x;
-		zy = zy * scale.y + zw * trans.y;
-		zz = zz * scale.z + zw * trans.z;
-
-		wx = wx * scale.x + ww * trans.x;
-		wy = wy * scale.y + ww * trans.y;
-		wz = wz * scale.z + ww * trans.z;
-	}
 };
 
 }  // namespace Lin

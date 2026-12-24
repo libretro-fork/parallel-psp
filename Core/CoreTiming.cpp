@@ -22,8 +22,6 @@
 #include <set>
 #include <vector>
 
-#include "Common/Profiler/Profiler.h"
-
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeList.h"
 #include "Core/CoreTiming.h"
@@ -128,26 +126,6 @@ void SetBreakDeadlineUs(u64 us) {
 	RecomputeBreakDeadline();
 }
 
-u64 GetBreakDeadlineUs() {
-	return (u64)breakDeadlineUs;
-}
-
-u64 PeekGlobalTimeUs() {
-	// Same sum as above without the rebasing, so this stays callable from a thread that isn't the
-	// CPU thread. The rebasing exists purely to keep the multiply below from overflowing, and it
-	// happens often enough on the CPU thread that ticksSinceLast stays small here.
-	const s64 ticksSinceLast = GetTicks(currentMIPS) - lastGlobalTimeTicks;
-	return lastGlobalTimeUs + ticksSinceLast * 1000000 / GetClockFrequencyHz();
-}
-
-const Event *GetFirstEvent() {
-	return first;
-}
-
-const std::vector<EventType> &GetEventTypes() {
-	return event_types;
-}
-
 Event* GetNewEvent()
 {
 	if(!eventPool)
@@ -237,10 +215,6 @@ u64 GetTicks(MIPSState *mips) {
 		// Reporting can actually end up here during weird task switching sequences on Android
 		return false;
 	}
-}
-
-u64 GetIdleTicks() {
-	return (u64)idledCycles;
 }
 
 void ClearPendingEvents()
@@ -419,7 +393,6 @@ void ForceCheck(MIPSState *mips) {
 }
 
 void Advance(MIPSState *mips) {
-	PROFILE_THIS_SCOPE("advance");
 	int cyclesExecuted = slicelength - mips->downcount;
 	globalTimer += cyclesExecuted;
 	mips->downcount = slicelength;
@@ -463,14 +436,6 @@ void Advance(MIPSState *mips) {
 	}
 }
 
-void LogPendingEvents() {
-	Event *ptr = first;
-	while (ptr) {
-		//INFO_LOG(Log::CPU, "PENDING: Now: %lld Pending: %lld Type: %d", globalTimer, ptr->time, ptr->type);
-		ptr = ptr->next;
-	}
-}
-
 void Idle(MIPSState *mips, int maxIdle) {
 	int cyclesDown = mips->downcount;
 	if (maxIdle != 0 && cyclesDown > maxIdle)
@@ -494,28 +459,6 @@ void Idle(MIPSState *mips, int maxIdle) {
 	mips->downcount -= cyclesDown;
 	if (mips->downcount == 0)
 		mips->downcount = -1;
-}
-
-std::string GetScheduledEventsSummary() {
-	Event *ptr = first;
-	std::string text = "Scheduled events\n";
-	text.reserve(1000);
-	while (ptr) {
-		unsigned int t = ptr->type;
-		if (t >= event_types.size()) {
-			_dbg_assert_msg_(false, "Invalid event type %d", t);
-			ptr = ptr->next;
-			continue;
-		}
-		const char *name = event_types[t].name;
-		if (!name)
-			name = "[unknown]";
-		char temp[512];
-		snprintf(temp, sizeof(temp), "%s : %i %08x%08x\n", name, (int)ptr->time, (u32)(ptr->userdata >> 32), (u32)(ptr->userdata));
-		text += temp;
-		ptr = ptr->next;
-	}
-	return text;
 }
 
 void Event_DoState(PointerWrap &p, BaseEvent *ev) {

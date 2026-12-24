@@ -175,7 +175,6 @@ struct OpArg
 	void WriteRex(XEmitter *emit, int opBits, int bits, int customOp = -1) const;
 	void WriteVex(XEmitter* emit, X64Reg regOp1, X64Reg regOp2, int L, int pp, int mmmmm, int W = 0) const;
 	void WriteRest(XEmitter *emit, int extraBytes=0, X64Reg operandReg=INVALID_REG, bool warn_64bit_offset = true) const;
-	void WriteSingleByteOp(XEmitter *emit, u8 op, X64Reg operandReg, int bits);
 	// This one is public - must be written to
 	u64 offset;  // use RIP-relative as much as possible - 64-bit immediates are not available.
 	u16 operandReg;
@@ -188,13 +187,6 @@ struct OpArg
 		if (!IsSimpleReg())
 			return false;
 		return GetSimpleReg() == reg;
-	}
-	bool IsIndexedReg(X64Reg reg) const {
-		if (scale >= 1 && scale <= 4)
-			return indexReg == reg;
-		if (scale >= 32 && scale <= 40)
-			return indexReg == reg;
-		return false;
 	}
 
 	bool CanDoOpWith(const OpArg &other) const
@@ -324,9 +316,6 @@ template<> inline u32 PtrOffsetTpl<8>(const void *ptr, const void* base) {
 template<> inline u32 PtrOffsetTpl<4>(const void *ptr, const void* base) {
 	return (u32)(uintptr_t)ptr-(u32)(uintptr_t)base;
 }
-inline u32 PtrOffset(const void* ptr, const void* base) {
-    return PtrOffsetTpl<sizeof(void*)>(ptr, base);
-}
 
 //usage: int a[]; ARRAY_OFFSET(a,10)
 #define ARRAY_OFFSET(array,index) ((u32)((u64)&(array)[index]-(u64)&(array)[0]))
@@ -383,7 +372,6 @@ private:
 	void WriteVEXOp(int size, u8 opPrefix, u16 op, X64Reg regOp1, X64Reg regOp2, OpArg arg, int extrabytes = 0);
 	void WriteBMI1Op(int size, u8 opPrefix, u16 op, X64Reg regOp1, X64Reg regOp2, OpArg arg, int extrabytes = 0);
 	void WriteBMI2Op(int size, u8 opPrefix, u16 op, X64Reg regOp1, X64Reg regOp2, OpArg arg, int extrabytes = 0);
-	void WriteFloatLoadStore(int bits, FloatOp op, FloatOp op_80b, OpArg arg);
 	void WriteNormalOp(XEmitter *emit, int bits, NormalOp op, const OpArg &a1, const OpArg &a2);
 
 protected:
@@ -398,7 +386,6 @@ public:
 	virtual ~XEmitter() {}
 
 	void WriteModRM(int mod, int reg, int rm);
-	void WriteSIB(int scale, int index, int base);
 
 	void SetCodePointer(u8 *ptr, u8 *writePtr);
 	const u8 *GetCodePointer() const;
@@ -413,8 +400,6 @@ public:
 
 	u8 *GetWritableCodePtr();
 
-	void LockFlags() { flags_locked = true; }
-	void UnlockFlags() { flags_locked = false; }
 
 	// Looking for one of these? It's BANNED!! Some instructions are slow on modern CPU
 	// INC, DEC, LOOP, LOOPNE, LOOPE, ENTER, LEAVE, XCHG, XLAT, REP MOVSB/MOVSD, REP SCASD + other string instr.,
@@ -432,14 +417,7 @@ public:
 	// Save energy in wait-loops on P4 only. Probably not too useful.
 	void PAUSE();
 
-	// Flag control
-	void STC();
-	void CLC();
-	void CMC();
 
-	// These two can not be executed in 64-bit mode on early Intel 64-bit CPU:s, only on Core2 and AMD!
-	void LAHF(); // 3 cycle vector path
-	void SAHF(); // direct path fast
 
 	// Stack control
 	void PUSH(X64Reg reg);
@@ -451,14 +429,11 @@ public:
 
 	// Flow control
 	void RET();
-	void RET_FAST();
-	void UD2();
 	FixupBranch J(bool force5bytes = false);
 
 	void JMP(const u8 * addr, bool force5Bytes = false);
 	void JMP(OpArg arg);
 	void JMPptr(const OpArg &arg);
-	void JMPself(); //infinite loop!
 #ifdef CALL
 #undef CALL
 #endif
@@ -476,13 +451,7 @@ public:
 	// Note: CMOV brings small if any benefit on current cpus.
 	void CMOVcc(int bits, X64Reg dest, OpArg src, CCFlags flag);
 
-	// Fences
-	void LFENCE();
-	void MFENCE();
-	void SFENCE();
 
-	// Bit scan
-	void BSF(int bits, X64Reg dest, OpArg src); //bottom bit to top bit
 	void BSR(int bits, X64Reg dest, OpArg src); //top bit to bottom bit
 
 	// Cache control
@@ -493,11 +462,6 @@ public:
 		PF_T1,  //Levels 2+ (aliased to T0 on AMD)
 		PF_T2,  //Levels 3+ (aliased to T0 on AMD)
 	};
-	void PREFETCH(PrefetchLevel level, OpArg arg);
-	void MOVNTI(int bits, OpArg dest, X64Reg src);
-	void MOVNTDQ(OpArg arg, X64Reg regOp);
-	void MOVNTPS(OpArg arg, X64Reg regOp);
-	void MOVNTPD(OpArg arg, X64Reg regOp);
 
 	// Multiplication / division
 	void MUL(int bits, OpArg src); //UNSIGNED
@@ -510,29 +474,17 @@ public:
 	// Shift
 	void ROL(int bits, OpArg dest, OpArg shift);
 	void ROR(int bits, OpArg dest, OpArg shift);
-	void RCL(int bits, OpArg dest, OpArg shift);
-	void RCR(int bits, OpArg dest, OpArg shift);
 	void SHL(int bits, OpArg dest, OpArg shift);
 	void SHR(int bits, OpArg dest, OpArg shift);
 	void SAR(int bits, OpArg dest, OpArg shift);
 
 	// Bit Test
 	void BT(int bits, OpArg dest, OpArg index);
-	void BTS(int bits, OpArg dest, OpArg index);
-	void BTR(int bits, OpArg dest, OpArg index);
-	void BTC(int bits, OpArg dest, OpArg index);
 
-	// Double-Precision Shift
-	void SHRD(int bits, OpArg dest, OpArg src, OpArg shift);
-	void SHLD(int bits, OpArg dest, OpArg src, OpArg shift);
 
 	// Extend EAX into EDX in various ways
 	void CWD(int bits = 16);
 	inline void CDQ() {CWD(32);}
-	inline void CQO() {CWD(64);}
-	void CBW(int bits = 8);
-	inline void CWDE() {CBW(16);}
-	inline void CDQE() {CBW(32);}
 
 	// Load effective address
 	void LEA(int bits, X64Reg dest, OpArg src);
@@ -555,7 +507,6 @@ public:
 
 	// Are these useful at all? Consider removing.
 	void XCHG(int bits, const OpArg &a1, const OpArg &a2);
-	void XCHG_AHAL();
 
 	// Byte swapping (32 and 64-bit only).
 	void BSWAP(int bits, X64Reg reg);
@@ -569,8 +520,6 @@ public:
 
 	// Available only on AMD >= Phenom or Intel >= Haswell
 	void LZCNT(int bits, X64Reg dest, OpArg src);
-	// Note: this one is actually part of BMI1
-	void TZCNT(int bits, X64Reg dest, OpArg src);
 
 	// WARNING - These two take 11-13 cycles and are VectorPath! (AMD64)
 	void STMXCSR(OpArg memloc);
@@ -578,10 +527,6 @@ public:
 
 	// Prefixes
 	void LOCK();
-	void REP();
-	void REPNE();
-	void FSOverride();
-	void GSOverride();
 
 	// x87
 	enum x87StatusWordBits {
@@ -601,86 +546,47 @@ public:
 		x87_FPUBusy = 0x8000,
 	};
 
-	void FLD(int bits, OpArg src);
-	void FST(int bits, OpArg dest);
-	void FSTP(int bits, OpArg dest);
-	void FNSTSW_AX();
-	void FWAIT();
 
 	// SSE/SSE2: Floating point arithmetic
 	void ADDSS(X64Reg regOp, OpArg arg);
-	void ADDSD(X64Reg regOp, OpArg arg);
 	void SUBSS(X64Reg regOp, OpArg arg);
-	void SUBSD(X64Reg regOp, OpArg arg);
 	void MULSS(X64Reg regOp, OpArg arg);
 	void MULSD(X64Reg regOp, OpArg arg);
 	void DIVSS(X64Reg regOp, OpArg arg);
-	void DIVSD(X64Reg regOp, OpArg arg);
 	void MINSS(X64Reg regOp, OpArg arg);
 	void MINSD(X64Reg regOp, OpArg arg);
 	void MAXSS(X64Reg regOp, OpArg arg);
 	void MAXSD(X64Reg regOp, OpArg arg);
 	void SQRTSS(X64Reg regOp, OpArg arg);
-	void SQRTSD(X64Reg regOp, OpArg arg);
-	void RCPSS(X64Reg regOp, OpArg& arg);
-	void RSQRTSS(X64Reg regOp, OpArg arg);
 
 	// SSE/SSE2: Floating point bitwise (yes)
 	void CMPSS(X64Reg regOp, OpArg arg, u8 compare);
-	void CMPSD(X64Reg regOp, OpArg arg, u8 compare);
 
 	inline void CMPEQSS(X64Reg regOp, OpArg arg) { CMPSS(regOp, arg, CMP_EQ); }
 	inline void CMPLTSS(X64Reg regOp, OpArg arg) { CMPSS(regOp, arg, CMP_LT); }
 	inline void CMPLESS(X64Reg regOp, OpArg arg) { CMPSS(regOp, arg, CMP_LE); }
 	inline void CMPUNORDSS(X64Reg regOp, OpArg arg) { CMPSS(regOp, arg, CMP_UNORD); }
-	inline void CMPNEQSS(X64Reg regOp, OpArg arg) { CMPSS(regOp, arg, CMP_NEQ); }
 	inline void CMPNLTSS(X64Reg regOp, OpArg arg) { CMPSS(regOp, arg, CMP_NLT); }
 	inline void CMPORDSS(X64Reg regOp, OpArg arg) { CMPSS(regOp, arg, CMP_ORD); }
 
 	// SSE/SSE2: Floating point packed arithmetic (x4 for float, x2 for double)
 	void ADDPS(X64Reg regOp, OpArg arg);
-	void ADDPD(X64Reg regOp, OpArg arg);
 	void SUBPS(X64Reg regOp, OpArg arg);
-	void SUBPD(X64Reg regOp, OpArg arg);
 	void CMPPS(X64Reg regOp, OpArg arg, u8 compare);
-	void CMPPD(X64Reg regOp, OpArg arg, u8 compare);
 	void MULPS(X64Reg regOp, OpArg arg);
-	void MULPD(X64Reg regOp, OpArg arg);
 	void DIVPS(X64Reg regOp, OpArg arg);
-	void DIVPD(X64Reg regOp, OpArg arg);
 	void MINPS(X64Reg regOp, OpArg arg);
-	void MINPD(X64Reg regOp, OpArg arg);
 	void MAXPS(X64Reg regOp, OpArg arg);
-	void MAXPD(X64Reg regOp, OpArg arg);
-	void SQRTPS(X64Reg regOp, OpArg arg);
-	void SQRTPD(X64Reg regOp, OpArg arg);
-	void RCPPS(X64Reg regOp, OpArg& arg);
-	void RSQRTPS(X64Reg regOp, OpArg arg);
 
-	inline void CMPEQPS(X64Reg regOp, OpArg arg) { CMPPS(regOp, arg, CMP_EQ); }
-	inline void CMPLTPS(X64Reg regOp, OpArg arg) { CMPPS(regOp, arg, CMP_LT); }
-	inline void CMPLEPS(X64Reg regOp, OpArg arg) { CMPPS(regOp, arg, CMP_LE); }
-	inline void CMPUNORDPS(X64Reg regOp, OpArg arg) { CMPPS(regOp, arg, CMP_UNORD); }
-	inline void CMPNEQPS(X64Reg regOp, OpArg arg) { CMPPS(regOp, arg, CMP_NEQ); }
-	inline void CMPNLTPS(X64Reg regOp, OpArg arg) { CMPPS(regOp, arg, CMP_NLT); }
-	inline void CMPORDPS(X64Reg regOp, OpArg arg) { CMPPS(regOp, arg, CMP_ORD); }
 
 	// SSE/SSE2: Floating point packed bitwise (x4 for float, x2 for double)
 	void ANDPS(X64Reg regOp, OpArg arg);
-	void ANDPD(X64Reg regOp, OpArg arg);
 	void ANDNPS(X64Reg regOp, OpArg arg);
-	void ANDNPD(X64Reg regOp, OpArg arg);
 	void ORPS(X64Reg regOp, OpArg arg);
-	void ORPD(X64Reg regOp, OpArg arg);
 	void XORPS(X64Reg regOp, OpArg arg);
-	void XORPD(X64Reg regOp, OpArg arg);
 
 	// SSE/SSE2: Shuffle components. These are tricky - see Intel documentation.
 	void SHUFPS(X64Reg regOp, OpArg arg, u8 shuffle);
-	void SHUFPD(X64Reg regOp, OpArg arg, u8 shuffle);
-
-	// SSE/SSE2: Useful alternative to shuffle in some cases.
-	void MOVDDUP(X64Reg regOp, OpArg arg);
 
 	// TODO: Actually implement
 #if 0
@@ -698,36 +604,21 @@ public:
 	// SSE4: Insert and extract for floats.
 	// Note: insert from memory or an XMM.
 	void INSERTPS(X64Reg dest, OpArg arg, u8 dstsubreg, u8 srcsubreg = 0, u8 zmask = 0);
-	// Extract to memory or GPR.
-	void EXTRACTPS(OpArg dest, X64Reg arg, u8 subreg);
-
-	// SSE3: Horizontal operations in SIMD registers. Very slow! shufps-based code beats it handily on Ivy.
-	void HADDPS(X64Reg dest, OpArg src);
 
 	// SSE4: Further horizontal operations - dot products. These are weirdly flexible, the arg contains both a read mask and a write "mask".
 	void DPPS(X64Reg dest, OpArg arg, u8 mask);
 
 	void UNPCKLPS(X64Reg dest, OpArg src);
 	void UNPCKHPS(X64Reg dest, OpArg src);
-	void UNPCKLPD(X64Reg dest, OpArg src);
-	void UNPCKHPD(X64Reg dest, OpArg src);
 
-	// SSE/SSE2: Compares.
-	void COMISS(X64Reg regOp, OpArg arg);
-	void COMISD(X64Reg regOp, OpArg arg);
 	void UCOMISS(X64Reg regOp, OpArg arg);
-	void UCOMISD(X64Reg regOp, OpArg arg);
 
 	// SSE/SSE2: Moves. Use the right data type for your data, in most cases.
 	void MOVAPS(X64Reg regOp, OpArg arg);
-	void MOVAPD(X64Reg regOp, OpArg arg);
 	void MOVAPS(OpArg arg, X64Reg regOp);
-	void MOVAPD(OpArg arg, X64Reg regOp);
 
 	void MOVUPS(X64Reg regOp, OpArg arg);
-	void MOVUPD(X64Reg regOp, OpArg arg);
 	void MOVUPS(OpArg arg, X64Reg regOp);
-	void MOVUPD(OpArg arg, X64Reg regOp);
 
 	void MOVDQA(X64Reg regOp, OpArg arg);
 	void MOVDQA(OpArg arg, X64Reg regOp);
@@ -740,14 +631,10 @@ public:
 	void MOVSD(OpArg arg, X64Reg regOp);
 
 	void MOVLPS(X64Reg regOp, OpArg arg);
-	void MOVLPD(X64Reg regOp, OpArg arg);
 	void MOVLPS(OpArg arg, X64Reg regOp);
-	void MOVLPD(OpArg arg, X64Reg regOp);
 
 	void MOVHPS(X64Reg regOp, OpArg arg);
-	void MOVHPD(X64Reg regOp, OpArg arg);
 	void MOVHPS(OpArg arg, X64Reg regOp);
-	void MOVHPD(OpArg arg, X64Reg regOp);
 
 	void MOVHLPS(X64Reg regOp1, X64Reg regOp2);
 	void MOVLHPS(X64Reg regOp1, X64Reg regOp2);
@@ -759,30 +646,15 @@ public:
 
 	// SSE3: Some additional moves.
 	void MOVSHDUP(X64Reg regOp1, OpArg arg);
-	void MOVSLDUP(X64Reg regOp1, OpArg arg);
 
-	// SSE/SSE2: Generates a mask from the high bits of the components of the packed register in question.
-	void MOVMSKPS(X64Reg dest, OpArg arg);
-	void MOVMSKPD(X64Reg dest, OpArg arg);
 
-	// SSE2: Selective byte store, mask in src register. EDI/RDI specifies store address. This is a weird one.
-	void MASKMOVDQU(X64Reg dest, X64Reg src);
-	void LDDQU(X64Reg dest, OpArg src);
 
-	// SSE/SSE2: Data type conversions.
-	void CVTPS2PD(X64Reg dest, OpArg src);
-	void CVTPD2PS(X64Reg dest, OpArg src);
 	void CVTSS2SD(X64Reg dest, OpArg src);
 	void CVTSI2SS(X64Reg dest, OpArg src);
-	void CVTSD2SS(X64Reg dest, OpArg src);
-	void CVTSI2SD(X64Reg dest, OpArg src);
-	void CVTDQ2PD(X64Reg regOp, OpArg arg);
-	void CVTPD2DQ(X64Reg regOp, OpArg arg);
 	void CVTDQ2PS(X64Reg regOp, OpArg arg);
 	void CVTPS2DQ(X64Reg regOp, OpArg arg);
 
 	void CVTTPS2DQ(X64Reg regOp, OpArg arg);
-	void CVTTPD2DQ(X64Reg regOp, OpArg arg);
 
 	// Destinations are X64 regs (rax, rbx, ...) for these instructions.
 	void CVTSS2SI(X64Reg xregdest, OpArg src);
@@ -801,113 +673,72 @@ public:
 	void PUNPCKLDQ(X64Reg dest, const OpArg &arg);
 	void PUNPCKLQDQ(X64Reg dest, const OpArg &arg);
 
-	void PUNPCKHBW(X64Reg dest, const OpArg &arg);
-	void PUNPCKHWD(X64Reg dest, const OpArg &arg);
-	void PUNPCKHDQ(X64Reg dest, const OpArg &arg);
-	void PUNPCKHQDQ(X64Reg dest, const OpArg &arg);
 
-	void PTEST(X64Reg dest, OpArg arg);
 	void PAND(X64Reg dest, OpArg arg);
 	void PANDN(X64Reg dest, OpArg arg);
 	void PXOR(X64Reg dest, OpArg arg);
 	void POR(X64Reg dest, OpArg arg);
 
-	void PADDB(X64Reg dest, OpArg arg);
 	void PADDW(X64Reg dest, OpArg arg);
 	void PADDD(X64Reg dest, OpArg arg);
-	void PADDQ(X64Reg dest, OpArg arg);
 
-	void PADDSB(X64Reg dest, OpArg arg);
 	void PADDSW(X64Reg dest, OpArg arg);
-	void PADDUSB(X64Reg dest, OpArg arg);
 	void PADDUSW(X64Reg dest, OpArg arg);
 
 	void PSUBB(X64Reg dest, OpArg arg);
 	void PSUBW(X64Reg dest, OpArg arg);
 	void PSUBD(X64Reg dest, OpArg arg);
-	void PSUBQ(X64Reg dest, OpArg arg);
 
-	void PSUBSB(X64Reg dest, OpArg arg);
-	void PSUBSW(X64Reg dest, OpArg arg);
 	void PSUBUSB(X64Reg dest, OpArg arg);
 	void PSUBUSW(X64Reg dest, OpArg arg);
 
-	void PAVGB(X64Reg dest, OpArg arg);
-	void PAVGW(X64Reg dest, OpArg arg);
 
-	void PCMPEQB(X64Reg dest, OpArg arg);
 	void PCMPEQW(X64Reg dest, OpArg arg);
 	void PCMPEQD(X64Reg dest, OpArg arg);
 
-	void PCMPGTB(X64Reg dest, OpArg arg);
-	void PCMPGTW(X64Reg dest, OpArg arg);
 	void PCMPGTD(X64Reg dest, OpArg arg);
 
 	void PEXTRW(X64Reg dest, X64Reg arg, u8 subreg);
 	void PINSRW(X64Reg dest, OpArg arg, u8 subreg);
-	// SSE4 inserts and extracts.
-	void PEXTRB(OpArg dest, X64Reg arg, u8 subreg);
 	void PEXTRW(OpArg dest, X64Reg arg, u8 subreg);
 	void PEXTRD(OpArg dest, X64Reg arg, u8 subreg);
-	void PEXTRQ(OpArg dest, X64Reg arg, u8 subreg);
 	void PINSRB(X64Reg dest, OpArg arg, u8 subreg);
 	void PINSRD(X64Reg dest, OpArg arg, u8 subreg);
-	void PINSRQ(X64Reg dest, OpArg arg, u8 subreg);
 
 	void PMADDWD(X64Reg dest, OpArg arg);
 	void PMADDUBSW(X64Reg dest, OpArg arg);
-	void PSADBW(X64Reg dest, OpArg arg);
 
-	void PMAXSW(X64Reg dest, OpArg arg);
 	void PMAXUB(X64Reg dest, OpArg arg);
-	void PMINSW(X64Reg dest, OpArg arg);
 	void PMINUB(X64Reg dest, OpArg arg);
-	// SSE4: More MAX/MIN instructions.
-	void PMINSB(X64Reg dest, OpArg arg);
 	void PMINSD(X64Reg dest, OpArg arg);
-	void PMINUW(X64Reg dest, OpArg arg);
-	void PMINUD(X64Reg dest, OpArg arg);
-	void PMAXSB(X64Reg dest, OpArg arg);
 	void PMAXSD(X64Reg dest, OpArg arg);
-	void PMAXUW(X64Reg dest, OpArg arg);
-	void PMAXUD(X64Reg dest, OpArg arg);
 
-	void PMOVMSKB(X64Reg dest, OpArg arg);
 	void PSHUFD(X64Reg dest, OpArg arg, u8 shuffle);
 	void PSHUFB(X64Reg dest, OpArg arg);
 
 	void PSHUFLW(X64Reg dest, OpArg arg, u8 shuffle);
-	void PSHUFHW(X64Reg dest, OpArg arg, u8 shuffle);
 
 	void PSRLW(X64Reg dest, X64Reg reg, int shift);
 	void PSRLW(X64Reg reg, int shift) { PSRLW(reg, reg, shift); }
 	void PSRLD(X64Reg dest, X64Reg reg, int shift);
 	void PSRLD(X64Reg reg, int shift) { PSRLD(reg, reg, shift); }
-	void PSRLQ(X64Reg dest, X64Reg reg, int shift);
-	void PSRLQ(X64Reg reg, int shift) { PSRLQ(reg, reg, shift); }
 	void PSRLDQ(X64Reg dest, X64Reg reg, int shift);
 	void PSRLDQ(X64Reg reg, int shift) { PSRLDQ(reg, reg, shift); }
 	// Note: all values shifted by lowest 64-bit in XMM arg.
 	void PSRLW(X64Reg reg, OpArg arg);
 	// Note: all values shifted by lowest 64-bit in XMM arg.
 	void PSRLD(X64Reg reg, OpArg arg);
-	// Note: both values shifted by lowest 64-bit in XMM arg.
-	void PSRLQ(X64Reg reg, OpArg arg);
 
 	void PSLLW(X64Reg dest, X64Reg reg, int shift);
 	void PSLLW(X64Reg reg, int shift) { PSLLW(reg, reg, shift); }
 	void PSLLD(X64Reg dest, X64Reg reg, int shift);
 	void PSLLD(X64Reg reg, int shift) { PSLLD(reg, reg, shift); }
-	void PSLLQ(X64Reg dest, X64Reg reg, int shift);
-	void PSLLQ(X64Reg reg, int shift) { PSLLQ(reg, reg, shift); }
 	void PSLLDQ(X64Reg dest, X64Reg reg, int shift);
 	void PSLLDQ(X64Reg reg, int shift) { PSLLDQ(reg, reg, shift); }
 	// Note: all values shifted by lowest 64-bit in XMM arg.
 	void PSLLW(X64Reg reg, OpArg arg);
 	// Note: all values shifted by lowest 64-bit in XMM arg.
 	void PSLLD(X64Reg reg, OpArg arg);
-	// Note: both values shifted by lowest 64-bit in XMM arg.
-	void PSLLQ(X64Reg reg, OpArg arg);
 
 	void PSRAW(X64Reg dest, X64Reg reg, int shift);
 	void PSRAW(X64Reg reg, int shift) { PSRAW(reg, reg, shift); }
@@ -919,325 +750,64 @@ public:
 	void PSRAD(X64Reg reg, OpArg arg);
 
 	void PMULLW(X64Reg dest, const OpArg &arg);
-	void PMULHW(X64Reg dest, const OpArg &arg);
 	void PMULHUW(X64Reg dest, const OpArg &arg);
 	void PMULUDQ(X64Reg dest, const OpArg &arg);
 
 	// SSE4: integer multiply
 	void PMULLD(X64Reg dest, const OpArg &arg);
-	void PMULDQ(X64Reg dest, const OpArg &arg);
 
-	// SSE4: data type conversions
-	void PMOVSXBW(X64Reg dest, OpArg arg);
 	void PMOVSXBD(X64Reg dest, OpArg arg);
-	void PMOVSXBQ(X64Reg dest, OpArg arg);
 	void PMOVSXWD(X64Reg dest, OpArg arg);
-	void PMOVSXWQ(X64Reg dest, OpArg arg);
-	void PMOVSXDQ(X64Reg dest, OpArg arg);
 	void PMOVZXBW(X64Reg dest, OpArg arg);
 	void PMOVZXBD(X64Reg dest, OpArg arg);
-	void PMOVZXBQ(X64Reg dest, OpArg arg);
 	void PMOVZXWD(X64Reg dest, OpArg arg);
-	void PMOVZXWQ(X64Reg dest, OpArg arg);
-	void PMOVZXDQ(X64Reg dest, OpArg arg);
 
-	// SSE4: variable blend instructions (xmm0 implicit argument)
-	void PBLENDVB(X64Reg dest, OpArg arg);
-	void BLENDVPS(X64Reg dest, OpArg arg);
-	void BLENDVPD(X64Reg dest, OpArg arg);
 
 	// SSE4: constant blend instructions
 	void PBLENDW(X64Reg dest, OpArg arg, u8 mask);
 	void BLENDPS(X64Reg dest, OpArg arg, u8 mask);
-	void BLENDPD(X64Reg dest, OpArg arg, u8 mask);
 
-	// SSE4: rounding (see FloatRound for mode or use ROUNDNEARSS, etc. helpers.)
-	void ROUNDSS(X64Reg dest, OpArg arg, u8 mode);
-	void ROUNDSD(X64Reg dest, OpArg arg, u8 mode);
 	void ROUNDPS(X64Reg dest, OpArg arg, u8 mode);
-	void ROUNDPD(X64Reg dest, OpArg arg, u8 mode);
 
-	inline void ROUNDNEARSS(X64Reg dest, OpArg arg) { ROUNDSS(dest, arg, FROUND_NEAREST); }
-	inline void ROUNDFLOORSS(X64Reg dest, OpArg arg) { ROUNDSS(dest, arg, FROUND_FLOOR); }
-	inline void ROUNDCEILSS(X64Reg dest, OpArg arg) { ROUNDSS(dest, arg, FROUND_CEIL); }
-	inline void ROUNDZEROSS(X64Reg dest, OpArg arg) { ROUNDSS(dest, arg, FROUND_ZERO); }
 
-	inline void ROUNDNEARSD(X64Reg dest, OpArg arg) { ROUNDSD(dest, arg, FROUND_NEAREST); }
-	inline void ROUNDFLOORSD(X64Reg dest, OpArg arg) { ROUNDSD(dest, arg, FROUND_FLOOR); }
-	inline void ROUNDCEILSD(X64Reg dest, OpArg arg) { ROUNDSD(dest, arg, FROUND_CEIL); }
-	inline void ROUNDZEROSD(X64Reg dest, OpArg arg) { ROUNDSD(dest, arg, FROUND_ZERO); }
 
 	inline void ROUNDNEARPS(X64Reg dest, OpArg arg) { ROUNDPS(dest, arg, FROUND_NEAREST); }
 	inline void ROUNDFLOORPS(X64Reg dest, OpArg arg) { ROUNDPS(dest, arg, FROUND_FLOOR); }
 	inline void ROUNDCEILPS(X64Reg dest, OpArg arg) { ROUNDPS(dest, arg, FROUND_CEIL); }
-	inline void ROUNDZEROPS(X64Reg dest, OpArg arg) { ROUNDPS(dest, arg, FROUND_ZERO); }
 
-	inline void ROUNDNEARPD(X64Reg dest, OpArg arg) { ROUNDPD(dest, arg, FROUND_NEAREST); }
-	inline void ROUNDFLOORPD(X64Reg dest, OpArg arg) { ROUNDPD(dest, arg, FROUND_FLOOR); }
-	inline void ROUNDCEILPD(X64Reg dest, OpArg arg) { ROUNDPD(dest, arg, FROUND_CEIL); }
-	inline void ROUNDZEROPD(X64Reg dest, OpArg arg) { ROUNDPD(dest, arg, FROUND_ZERO); }
 
 	// AVX
 	void VADDPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VADDPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VADDSS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VADDSD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VADDSUBPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VADDSUBPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VCMPPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 compare);
-	void VCMPPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 compare);
 	void VCMPSS(X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 compare);
-	void VCMPSD(X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 compare);
-	void VCOMISS(X64Reg regOp1, OpArg arg);
-	void VCOMISD(X64Reg regOp1, OpArg arg);
 	void VDIVPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VDIVPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VDIVSS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VDIVSD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	// 256 is just two DPPS, not a single dot product.
-	void VDPPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 mask);
-	void VDPPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 mask);
-	void VHADDPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VHADDPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VHSUBPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VHSUBPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VMAXPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VMAXPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VMAXSS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VMAXSD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VMINPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VMINPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VMINSS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VMINSD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VMULPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VMULPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VMULSS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VMULSD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VRCPPS(int bits, X64Reg regOp1, OpArg arg);
-	void VRCPSS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VRSQRTPS(int bits, X64Reg regOp1, OpArg arg);
-	void VRSQRTSS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VSQRTPS(int bits, X64Reg regOp1, OpArg arg);
-	void VSQRTPD(int bits, X64Reg regOp1, OpArg arg);
-	void VSQRTSS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VSQRTSD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VSUBPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VSUBPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VSUBSS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VSUBSD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VUCOMISS(X64Reg regOp1, OpArg arg);
-	void VUCOMISD(X64Reg regOp1, OpArg arg);
 
 	void VBLENDPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 mask);
-	void VBLENDPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 mask);
-	void VBLENDVPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg, X64Reg mask);
-	void VBLENDVPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg, X64Reg mask);
-	void VCVTDQ2PS(int bits, X64Reg regOp1, OpArg arg);
-	void VCVTDQ2PD(int bits, X64Reg regOp1, OpArg arg);
-	void VCVTPS2DQ(int bits, X64Reg regOp1, OpArg arg);
-	void VCVTPD2DQ(int bits, X64Reg regOp1, OpArg arg);
-	void VCVTPS2PD(int bits, X64Reg regOp1, OpArg arg);
-	void VCVTPD2PS(int bits, X64Reg regOp1, OpArg arg);
-	void VCVTSS2SI(int bits, X64Reg regOp1, OpArg arg);
-	void VCVTSS2SD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VCVTSD2SI(int bits, X64Reg regOp1, OpArg arg);
-	void VCVTSD2SS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VCVTSI2SS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VCVTSI2SD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VCVTTPS2DQ(int bits, X64Reg regOp1, OpArg arg);
-	void VCVTTPD2DQ(int bits, X64Reg regOp1, OpArg arg);
-	void VCVTTSS2SI(int bits, X64Reg regOp1, OpArg arg);
-	void VCVTTSD2SI(int bits, X64Reg regOp1, OpArg arg);
-	// Can only extract from the low 128 bits.
-	void VEXTRACTPS(OpArg arg, X64Reg regOp1, u8 subreg);
-	// Can only insert into the low 128 bits, zeros upper bits.  Inserts from XMM.
-	void VINSERTPS(X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 dstsubreg, u8 srcsubreg = 0, u8 zmask = 0);
-	void VLDDQU(int bits, X64Reg regOp1, OpArg arg);
-	void VMOVAPS(int bits, X64Reg regOp1, OpArg arg);
-	void VMOVAPD(int bits, X64Reg regOp1, OpArg arg);
-	void VMOVAPS(int bits, OpArg arg, X64Reg regOp1);
-	void VMOVAPD(int bits, OpArg arg, X64Reg regOp1);
-	void VMOVD(int bits, X64Reg regOp1, OpArg arg);
-	void VMOVD(int bits, OpArg arg, X64Reg regOp1);
-	void VMOVD(X64Reg regOp1, OpArg arg);
-	void VMOVD(OpArg arg, X64Reg regOp1);
-	void VMOVQ(X64Reg regOp1, OpArg arg);
-	void VMOVQ(OpArg arg, X64Reg regOp1);
-	void VMOVDDUP(int bits, X64Reg regOp1, OpArg arg);
-	void VMOVDQA(int bits, X64Reg regOp1, OpArg arg);
-	void VMOVDQA(int bits, OpArg arg, X64Reg regOp1);
-	void VMOVDQU(int bits, X64Reg regOp1, OpArg arg);
-	void VMOVDQU(int bits, OpArg arg, X64Reg regOp1);
-	void VMOVHLPS(X64Reg regOp1, X64Reg regOp2, X64Reg arg);
-	void VMOVLHPS(X64Reg regOp1, X64Reg regOp2, X64Reg arg);
-	void VMOVHPS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VMOVHPS(OpArg arg, X64Reg regOp1);
-	void VMOVHPD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VMOVHPD(OpArg arg, X64Reg regOp1);
-	void VMOVLPS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VMOVLPS(OpArg arg, X64Reg regOp1);
-	void VMOVLPD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VMOVLPD(OpArg arg, X64Reg regOp1);
-	void VMOVMSKPS(int bits, X64Reg genReg, X64Reg xmmReg);
-	void VMOVMSKPD(int bits, X64Reg genReg, X64Reg xmmReg);
-	void VMOVNTDQ(int bits, OpArg arg, X64Reg regOp1);
-	void VMOVNTPS(int bits, OpArg arg, X64Reg regOp1);
-	void VMOVNTPD(int bits, OpArg arg, X64Reg regOp1);
-	// Between XMM regs, zeros upper bits.
-	void VMOVQ(X64Reg regOp1, X64Reg arg);
-	void VMOVSS(X64Reg regOp1, X64Reg regOp2, X64Reg arg);
-	void VMOVSS(OpArg arg, X64Reg regOp1);
-	void VMOVSS(X64Reg regOp1, OpArg arg);
-	void VMOVSD(X64Reg regOp1, X64Reg regOp2, X64Reg arg);
-	void VMOVSD(OpArg arg, X64Reg regOp1);
-	void VMOVSD(X64Reg regOp1, OpArg arg);
-	void VMOVSHDUP(int bits, X64Reg regOp1, OpArg arg);
-	void VMOVSLDUP(int bits, X64Reg regOp1, OpArg arg);
-	void VMOVUPS(int bits, X64Reg regOp1, OpArg arg);
-	void VMOVUPD(int bits, X64Reg regOp1, OpArg arg);
-	void VMOVUPS(int bits, OpArg arg, X64Reg regOp1);
-	void VMOVUPD(int bits, OpArg arg, X64Reg regOp1);
-	void VROUNDPS(int bits, X64Reg dest, OpArg arg, u8 mode);
-	void VROUNDPD(int bits, X64Reg dest, OpArg arg, u8 mode);
-	void VROUNDSS(X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 mode);
-	void VROUNDSD(X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 mode);
-	void VSHUFPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 shuffle);
-	void VSHUFPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 shuffle);
-	void VUNPCKHPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VUNPCKHPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VUNPCKLPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VUNPCKLPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 
 	void VANDPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VANDPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VANDNPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VANDNPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VORPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VORPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VXORPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VXORPD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 
-	void VPTEST(int bits, X64Reg regOp1, OpArg arg);
-
-	void VMOVNTDQA(int bits, X64Reg regOp1, OpArg arg);
-	void VPACKSSWB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VPACKSSDW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPACKUSWB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPACKUSDW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	// 256 performs two PALIGNRs (high and low), not a single large one.
-	void VPALIGNR(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 shift);
-	void VPBLENDVB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg, X64Reg maskReg);
-	void VPBLENDW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 mask);
-	void VPEXTRB(OpArg arg, X64Reg regOp1, u8 subreg);
-	void VPEXTRW(OpArg arg, X64Reg regOp1, u8 subreg);
-	void VPEXTRD(OpArg arg, X64Reg regOp1, u8 subreg);
-	void VPEXTRQ(OpArg arg, X64Reg regOp1, u8 subreg);
-	void VPINSRB(X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 subreg);
-	void VPINSRW(X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 subreg);
-	void VPINSRD(X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 subreg);
-	void VPINSRQ(X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 subreg);
-	void VPMOVMSKB(int bits, X64Reg genReg, X64Reg arg);
-	void VPMOVSXBW(int bits, X64Reg regOp1, OpArg arg);
-	void VPMOVSXBD(int bits, X64Reg regOp1, OpArg arg);
-	void VPMOVSXBQ(int bits, X64Reg regOp1, OpArg arg);
-	void VPMOVSXWD(int bits, X64Reg regOp1, OpArg arg);
-	void VPMOVSXWQ(int bits, X64Reg regOp1, OpArg arg);
-	void VPMOVSXDQ(int bits, X64Reg regOp1, OpArg arg);
-	void VPMOVZXBW(int bits, X64Reg regOp1, OpArg arg);
-	void VPMOVZXBD(int bits, X64Reg regOp1, OpArg arg);
-	void VPMOVZXBQ(int bits, X64Reg regOp1, OpArg arg);
-	void VPMOVZXWD(int bits, X64Reg regOp1, OpArg arg);
-	void VPMOVZXWQ(int bits, X64Reg regOp1, OpArg arg);
-	void VPMOVZXDQ(int bits, X64Reg regOp1, OpArg arg);
-	// 256 performs two PSHUFBs, can't shuffle between.
-	void VPSHUFB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	// 256 performs two PSHUFDs with same shuffle mask, can't shuffle between.
-	void VPSHUFD(int bits, X64Reg regOp1, OpArg arg, u8 shuffle);
-	// 256 performs two PSHUFHWs with same shuffle mask.
-	void VPSHUFHW(int bits, X64Reg regOp1, OpArg arg, u8 shuffle);
-	// 256 performs two PSHUFLWs with same shuffle mask.
-	void VPSHUFLW(int bits, X64Reg regOp1, OpArg arg, u8 shuffle);
-	void VPUNPCKHBW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPUNPCKHWD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPUNPCKHDQ(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPUNPCKHQDQ(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPUNPCKLBW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPUNPCKLWD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPUNPCKLDQ(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPUNPCKLQDQ(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 
-	void VPABSB(int bits, X64Reg regOp1, OpArg arg);
-	void VPABSW(int bits, X64Reg regOp1, OpArg arg);
-	void VPABSD(int bits, X64Reg regOp1, OpArg arg);
-	void VPADDB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VPADDW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPADDD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPADDQ(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPADDSB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPADDSW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPADDUSB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPADDUSW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPAVGB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPAVGW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPCMPEQB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPCMPEQW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPCMPEQD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPCMPEQQ(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPCMPGTB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPCMPGTW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VPCMPGTD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPCMPGTQ(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPHADDW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPHADDD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPHADDSW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VHMINPOSUW(X64Reg regOp1, OpArg arg);
-	void VPHSUBW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPHSUBD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPHSUBSW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMADDUBSW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMADDWD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMAXSB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMAXSW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMAXSD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMAXUB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMAXUW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMAXUD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMINSB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMINSW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMINSD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMINUB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMINUW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMINUD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMULDQ(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMULHRS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMULHUW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMULHW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMULLD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VPMULLW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMULUDQ(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSADBW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSIGNB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSIGNW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSIGND(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSUBB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSUBW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSUBD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSUBQ(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSUBSB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSUBSW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSUBUSB(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VPSUBUSW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 
-	void VPAND(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPANDN(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPOR(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VPSLLDQ(int bits, X64Reg regOp2, X64Reg arg, u8 shift);
 	void VPSLLW(int bits, X64Reg regOp2, X64Reg arg, u8 shift);
 	void VPSLLW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VPSLLD(int bits, X64Reg regOp2, X64Reg arg, u8 shift);
 	void VPSLLD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSLLQ(int bits, X64Reg regOp2, X64Reg arg, u8 shift);
-	void VPSLLQ(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VPSRAW(int bits, X64Reg regOp2, X64Reg arg, u8 shift);
 	void VPSRAW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VPSRAD(int bits, X64Reg regOp2, X64Reg arg, u8 shift);
@@ -1247,130 +817,20 @@ public:
 	void VPSRLW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VPSRLD(int bits, X64Reg regOp2, X64Reg arg, u8 shift);
 	void VPSRLD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSRLQ(int bits, X64Reg regOp2, X64Reg arg, u8 shift);
-	void VPSRLQ(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPXOR(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 
-	void VBROADCASTSS(int bits, X64Reg regOp1, OpArg arg);
-	void VBROADCASTSD(X64Reg regOp1, OpArg arg);
-	void VBROADCASTF128(X64Reg regOp1, OpArg arg);
-	void VEXTRACTF128(OpArg arg, X64Reg regOp1, u8 subreg);
-	void VINSERTF128(X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 subreg);
-	void VPERM2F128(X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 mask);
 	void VPERMILPS(int bits, X64Reg dest, X64Reg src, OpArg mask);
 	void VPERMILPS(int bits, X64Reg dest, OpArg src, u8 mask);
-	void VPERMILPD(int bits, X64Reg dest, X64Reg src, OpArg mask);
-	void VPERMILPD(int bits, X64Reg dest, OpArg src, u8 mask);
 
-	void VMASKMOVPS(int bits, X64Reg dest, X64Reg maskReg, OpArg src);
-	void VMASKMOVPS(int bits, OpArg dest, X64Reg maskReg, X64Reg src);
-	void VMASKMOVPD(int bits, X64Reg dest, X64Reg maskReg, OpArg src);
-	void VMASKMOVPD(int bits, OpArg dest, X64Reg maskReg, X64Reg src);
 
-	void VTESTPS(int bits, X64Reg regOp1, OpArg arg);
-	void VTESTPD(int bits, X64Reg regOp1, OpArg arg);
 
-	void VZEROALL();
-	void VZEROUPPER();
 
-	// AVX2
-	void VEXTRACTI128(OpArg arg, X64Reg regOp1, u8 subreg);
-	void VINSERTI128(X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 subreg);
-	void VPBLENDD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 mask);
-	void VPBROADCASTB(int bits, X64Reg regOp1, OpArg arg);
-	void VPBROADCASTW(int bits, X64Reg regOp1, OpArg arg);
 	void VPBROADCASTD(int bits, X64Reg regOp1, OpArg arg);
-	void VPBROADCASTQ(int bits, X64Reg regOp1, OpArg arg);
-	// Must be memory for this one.
-	void VBROADCASTI128(X64Reg regOp1, OpArg arg);
-	void VPERM2I128(X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 mask);
-	void VPERMD(X64Reg dest, X64Reg shuffle, OpArg src);
-	void VPERMPS(X64Reg dest, X64Reg shuffle, OpArg src);
-	void VPERMPD(X64Reg dest, OpArg src, u8 shuffle);
-	void VPERMQ(X64Reg dest, OpArg src, u8 shuffle);
 
-	void VPMASKMOVD(int bits, X64Reg regOp1, X64Reg mask, OpArg arg);
-	void VPMASKMOVD(int bits, OpArg arg, X64Reg mask, X64Reg regOp2);
-	void VPMASKMOVQ(int bits, X64Reg regOp1, X64Reg mask, OpArg arg);
-	void VPMASKMOVQ(int bits, OpArg arg, X64Reg mask, X64Reg regOp2);
 
-	// Use an XMM for the scaled reg in MComplex.
-	void VGATHERDPS(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2);
-	void VGATHERDPD(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2);
-	void VGATHERQPS(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2);
-	void VGATHERQPD(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2);
 	void VPGATHERDD(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2);
-	void VPGATHERQD(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2);
-	void VPGATHERDQ(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2);
-	void VPGATHERQQ(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2);
 
-	void VPSLLVD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSLLVQ(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSRAVD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void VPSRLVD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSRLVQ(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 
-	// FMA3
-	void VFMADD132PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMADD213PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMADD231PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMADD132PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMADD213PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMADD231PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMADD132SS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMADD213SS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMADD231SS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMADD132SD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMADD213SD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMADD231SD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUB132PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUB213PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUB231PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUB132PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUB213PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUB231PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUB132SS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUB213SS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUB231SS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUB132SD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUB213SD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUB231SD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMADD132PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMADD213PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMADD231PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMADD132PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMADD213PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMADD231PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMADD132SS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMADD213SS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMADD231SS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMADD132SD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMADD213SD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMADD231SD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMSUB132PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMSUB213PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMSUB231PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMSUB132PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMSUB213PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMSUB231PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMSUB132SS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMSUB213SS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMSUB231SS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMSUB132SD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMSUB213SD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFNMSUB231SD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMADDSUB132PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMADDSUB213PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMADDSUB231PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMADDSUB132PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMADDSUB213PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMADDSUB231PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUBADD132PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUBADD213PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUBADD231PS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUBADD132PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUBADD213PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VFMSUBADD231PD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 
 	// VEX GPR instructions
 	void SARX(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2);
@@ -1379,15 +839,7 @@ public:
 	void RORX(int bits, X64Reg regOp, OpArg arg, u8 rotate);
 	void PEXT(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
 	void PDEP(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void MULX(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void BZHI(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2);
-	void BLSR(int bits, X64Reg regOp, OpArg arg);
-	void BLSMSK(int bits, X64Reg regOp, OpArg arg);
-	void BLSI(int bits, X64Reg regOp, OpArg arg);
-	void BEXTR(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2);
 	void ANDN(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-
-	void RDTSC();
 
 	// Utility functions
 	// The difference between this and CALL is that this aligns the stack
@@ -1445,10 +897,6 @@ public:
 	void ABI_AlignStack(unsigned int frameSize);
 	void ABI_RestoreStack(unsigned int frameSize);
 
-	// Sets up a __cdecl function.
-	// Only x64 really needs the parameter count.
-	void ABI_EmitPrologue(int maxCallParams);
-	void ABI_EmitEpilogue(int maxCallParams);
 
 	#if PPSSPP_ARCH(X86)
 	inline int ABI_GetNumXMMRegs() { return 8; }

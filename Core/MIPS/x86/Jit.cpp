@@ -22,7 +22,6 @@
 #include <iterator>
 
 #include "Common/Math/math_util.h"
-#include "Common/Profiler/Profiler.h"
 
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
@@ -299,8 +298,6 @@ void Jit::EatInstruction(MIPSOpcode op) {
 }
 
 void Jit::Compile(u32 em_address) {
-	PROFILE_THIS_SCOPE("jitc");
-
 	if (!Memory::IsValid4AlignedAddress(em_address)) {
 		Core_ExecException(em_address, em_address, ExecExceptionType::JUMP);
 		return;
@@ -351,7 +348,6 @@ void Jit::Compile(u32 em_address) {
 }
 
 void Jit::RunLoopUntil(u64 globalticks) {
-	PROFILE_THIS_SCOPE("jit");
 	((void (*)())enterDispatcher)();
 }
 

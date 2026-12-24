@@ -27,7 +27,6 @@
 #include "Common/File/DirListing.h"
 #include "Common/File/FileUtil.h"
 #include "Common/File/AndroidStorage.h"
-#include "Common/TimeUtil.h"
 #include "Common/Log.h"
 
 #if !defined(__linux__) && !defined(_WIN32) && !defined(__QNX__)
@@ -160,18 +159,6 @@ bool GetModifTimeT(const Path &filename, time_t *return_time) {
 		return true;
 	} else {
 		*return_time = 0;
-		return false;
-	}
-}
-
-bool GetModifTime(const Path &filename, tm & return_time) {
-	memset(&return_time, 0, sizeof(return_time));
-	FileInfo info;
-	if (GetFileInfo(filename, &info)) {
-		time_t t = info.mtime;
-		localtime_r((time_t*)&t, &return_time);
-		return true;
-	} else {
 		return false;
 	}
 }

@@ -168,14 +168,6 @@ void GPU_D3D12::DeviceRestore(Draw::DrawContext *draw) {
 		LoadCache(shaderCachePath_);
 }
 
-void GPU_D3D12::GetStats(StringWriter &w) {
-	FormatGPUStatsCommon(w);
-	w.F("Vertex, Fragment, Pipelines loaded: %d, %d, %d\n",
-		shaderManagerD3D12_->GetNumVertexShaders(),
-		shaderManagerD3D12_->GetNumFragmentShaders(),
-		pipelineManager_->GetNumPipelines());
-}
-
 std::vector<std::string> GPU_D3D12::DebugGetShaderIDs(DebugShaderType type) {
 	return shaderManagerD3D12_->DebugGetShaderIDs(type);
 }

@@ -19,7 +19,6 @@
 #if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
 
 #include "Common/Data/Convert/SmallDataConvert.h"
-#include "Common/Profiler/Profiler.h"
 
 #include "Core/Config.h"
 #include "Core/Core.h"
@@ -132,31 +131,6 @@ void Jit::BranchLogExit(MIPSOpcode op, u32 dest, bool useEAX)
 		MOV(32, R(EAX), MIPSSTATE_VAR(jitBranchExit));
 
 	SetJumpTarget(skip);
-}
-
-CCFlags Jit::FlipCCFlag(CCFlags flag)
-{
-	switch (flag)
-	{
-	case CC_O: return CC_NO;
-	case CC_NO: return CC_O;
-	case CC_B: return CC_NB;
-	case CC_NB: return CC_B;
-	case CC_Z: return CC_NZ;
-	case CC_NZ: return CC_Z;
-	case CC_BE: return CC_NBE;
-	case CC_NBE: return CC_BE;
-	case CC_S: return CC_NS;
-	case CC_NS: return CC_S;
-	case CC_P: return CC_NP;
-	case CC_NP: return CC_P;
-	case CC_L: return CC_NL;
-	case CC_NL: return CC_L;
-	case CC_LE: return CC_NLE;
-	case CC_NLE: return CC_LE;
-	}
-	ERROR_LOG(Log::JIT, "FlipCCFlag: Unexpected CC flag: %d", flag);
-	return CC_O;
 }
 
 CCFlags Jit::SwapCCFlag(CCFlags flag)

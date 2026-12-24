@@ -4,7 +4,6 @@
 #include "Common/GPU/Vulkan/VulkanQueueRunner.h"
 #include "Common/GPU/Vulkan/VulkanRenderManager.h"
 #include "Common/Log.h"
-#include "Common/TimeUtil.h"
 
 using namespace PPSSPP_VK;
 
@@ -296,10 +295,6 @@ void VulkanQueueRunner::PreprocessSteps(std::vector<VKRStep *> &steps) {
 }
 
 void VulkanQueueRunner::RunSteps(std::vector<VKRStep *> &steps, int curFrame, FrameData &frameData, FrameDataShared &frameDataShared) {
-	QueueProfileContext *profile = frameData.profile.enabled ? &frameData.profile : nullptr;
-
-	if (profile)
-		profile->cpuStartTime = time_now_d();
 
 	bool emitLabels = vulkan_->Extensions().EXT_debug_utils;
 
@@ -362,7 +357,7 @@ void VulkanQueueRunner::RunSteps(std::vector<VKRStep *> &steps, int curFrame, Fr
 				}
 			}
 			if (perform) {
-				PerformRenderPass(step, cmd, curFrame, frameData.profile);
+				PerformRenderPass(step, cmd, curFrame);
 			} else {
 				frameData.skipSwap = true;
 			}
@@ -390,11 +385,6 @@ void VulkanQueueRunner::RunSteps(std::vector<VKRStep *> &steps, int curFrame, Fr
 			break;
 		}
 
-		if (profile && profile->timestampsEnabled && profile->timestampDescriptions.size() + 1 < MAX_TIMESTAMP_QUERIES) {
-			vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, profile->queryPool, (uint32_t)profile->timestampDescriptions.size());
-			profile->timestampDescriptions.push_back(StepToString(vulkan_, step));
-		}
-
 		if (emitLabels) {
 			vkCmdEndDebugUtilsLabelEXT(cmd);
 		}
@@ -405,8 +395,6 @@ void VulkanQueueRunner::RunSteps(std::vector<VKRStep *> &steps, int curFrame, Fr
 		step->Dispose();
 	}
 
-	if (profile)
-		profile->cpuEndTime = time_now_d();
 }
 
 void VulkanQueueRunner::ApplyMGSHack(std::vector<VKRStep *> &steps) {
@@ -861,139 +849,7 @@ void VulkanQueueRunner::ApplyRenderPassMerge(std::vector<VKRStep *> &steps) {
 	}
 }
 
-void VulkanQueueRunner::LogSteps(const std::vector<VKRStep *> &steps, bool verbose) {
-	INFO_LOG(Log::G3D, "===================  FRAME  ====================");
-	for (size_t i = 0; i < steps.size(); i++) {
-		const VKRStep &step = *steps[i];
-		switch (step.stepType) {
-		case VKRStepType::RENDER:
-			LogRenderPass(step, verbose);
-			break;
-		case VKRStepType::COPY:
-			LogCopy(step);
-			break;
-		case VKRStepType::BLIT:
-			LogBlit(step);
-			break;
-		case VKRStepType::READBACK:
-			LogReadback(step);
-			break;
-		case VKRStepType::READBACK_IMAGE:
-			LogReadbackImage(step);
-			break;
-		case VKRStepType::GPU_CALLBACK:
-			break;
-		case VKRStepType::RENDER_SKIP:
-			INFO_LOG(Log::G3D, "(skipped render pass)");
-			break;
-		}
-	}
-	INFO_LOG(Log::G3D, "-------------------  SUBMIT  ------------------");
-}
-
-const char *RenderPassActionName(VKRRenderPassLoadAction a) {
-	switch (a) {
-	case VKRRenderPassLoadAction::CLEAR:
-		return "CLEAR";
-	case VKRRenderPassLoadAction::DONT_CARE:
-		return "DONT_CARE";
-	case VKRRenderPassLoadAction::KEEP:
-		return "KEEP";
-	}
-	return "?";
-}
-
-const char *ImageLayoutToString(VkImageLayout layout) {
-	switch (layout) {
-	case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL: return "COLOR_ATTACHMENT";
-	case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL: return "DEPTH_STENCIL_ATTACHMENT";
-	case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL: return "SHADER_READ_ONLY";
-	case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL: return "TRANSFER_SRC";
-	case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL: return "TRANSFER_DST";
-	case VK_IMAGE_LAYOUT_GENERAL: return "GENERAL";
-	case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR: return "PRESENT_SRC_KHR";
-	case VK_IMAGE_LAYOUT_UNDEFINED: return "UNDEFINED";
-	default: return "(unknown)";
-	}
-}
-
-void VulkanQueueRunner::LogRenderPass(const VKRStep &pass, bool verbose) {
-	const auto &r = pass.render;
-	const char *framebuf = r.framebuffer ? r.framebuffer->Tag() : "backbuffer";
-	int w = r.framebuffer ? r.framebuffer->width : vulkan_->GetBackbufferWidth();
-	int h = r.framebuffer ? r.framebuffer->height : vulkan_->GetBackbufferHeight();
-
-	INFO_LOG(Log::G3D, "RENDER %s Begin(%s, draws: %d, %dx%d, %s, %s, %s)", pass.tag, framebuf, r.numDraws, w, h, RenderPassActionName(r.colorLoad), RenderPassActionName(r.depthLoad), RenderPassActionName(r.stencilLoad));
-	// TODO: Log these in detail.
-	for (int i = 0; i < (int)pass.preTransitions.size(); i++) {
-		const TransitionRequest &preTransition = pass.preTransitions[i];
-		INFO_LOG(Log::G3D, "  PRETRANSITION: %s %s -> %s", preTransition.fb->Tag(), AspectToString(preTransition.aspect), ImageLayoutToString(preTransition.targetLayout));
-	}
-
-	if (verbose) {
-		for (auto &cmd : pass.commands) {
-			switch (cmd.cmd) {
-			case VKRRenderCommand::REMOVED:
-				INFO_LOG(Log::G3D, "  (Removed)");
-				break;
-			case VKRRenderCommand::BIND_GRAPHICS_PIPELINE:
-				INFO_LOG(Log::G3D, "  BindGraphicsPipeline(%x)", (int)(intptr_t)cmd.graphics_pipeline.pipeline);
-				break;
-			case VKRRenderCommand::BLEND:
-				INFO_LOG(Log::G3D, "  BlendColor(%08x)", cmd.blendColor.color);
-				break;
-			case VKRRenderCommand::CLEAR:
-				INFO_LOG(Log::G3D, "  Clear");
-				break;
-			case VKRRenderCommand::DRAW:
-				INFO_LOG(Log::G3D, "  Draw(%d)", cmd.draw.count);
-				break;
-			case VKRRenderCommand::DRAW_INDEXED:
-				INFO_LOG(Log::G3D, "  DrawIndexed(%d)", cmd.drawIndexed.count);
-				break;
-			case VKRRenderCommand::SCISSOR:
-				INFO_LOG(Log::G3D, "  Scissor(%d, %d, %d, %d)", (int)cmd.scissor.scissor.offset.x, (int)cmd.scissor.scissor.offset.y, (int)cmd.scissor.scissor.extent.width, (int)cmd.scissor.scissor.extent.height);
-				break;
-			case VKRRenderCommand::STENCIL:
-				INFO_LOG(Log::G3D, "  Stencil(ref=%d, compare=%d, write=%d)", cmd.stencil.stencilRef, cmd.stencil.stencilCompareMask, cmd.stencil.stencilWriteMask);
-				break;
-			case VKRRenderCommand::VIEWPORT:
-				INFO_LOG(Log::G3D, "  Viewport(%f, %f, %f, %f, %f, %f)", cmd.viewport.vp.x, cmd.viewport.vp.y, cmd.viewport.vp.width, cmd.viewport.vp.height, cmd.viewport.vp.minDepth, cmd.viewport.vp.maxDepth);
-				break;
-			case VKRRenderCommand::PUSH_CONSTANTS:
-				INFO_LOG(Log::G3D, "  PushConstants(%d)", cmd.push.size);
-				break;
-			case VKRRenderCommand::DEBUG_ANNOTATION:
-				INFO_LOG(Log::G3D, "  DebugAnnotation(%s)", cmd.debugAnnotation.annotation);
-				break;
-
-			case VKRRenderCommand::NUM_RENDER_COMMANDS:
-				break;
-			}
-		}
-	}
-
-	INFO_LOG(Log::G3D, "  Final: %s %s", ImageLayoutToString(pass.render.finalColorLayout), ImageLayoutToString(pass.render.finalDepthStencilLayout));
-	INFO_LOG(Log::G3D, "RENDER End(%s) - %d commands executed", framebuf, (int)pass.commands.size());
-}
-
-void VulkanQueueRunner::LogCopy(const VKRStep &step) {
-	INFO_LOG(Log::G3D, "%s", StepToString(vulkan_, step).c_str());
-}
-
-void VulkanQueueRunner::LogBlit(const VKRStep &step) {
-	INFO_LOG(Log::G3D, "%s", StepToString(vulkan_, step).c_str());
-}
-
-void VulkanQueueRunner::LogReadback(const VKRStep &step) {
-	INFO_LOG(Log::G3D, "%s", StepToString(vulkan_, step).c_str());
-}
-
-void VulkanQueueRunner::LogReadbackImage(const VKRStep &step) {
-	INFO_LOG(Log::G3D, "%s", StepToString(vulkan_, step).c_str());
-}
-
-void VulkanQueueRunner::PerformRenderPass(const VKRStep &step, VkCommandBuffer cmd, const int curFrame, QueueProfileContext &profile) {
+void VulkanQueueRunner::PerformRenderPass(const VKRStep &step, VkCommandBuffer cmd, const int curFrame) {
 	for (size_t i = 0; i < step.preTransitions.size(); i++) {
 		const TransitionRequest &iter = step.preTransitions[i];
 		if (iter.aspect == VK_IMAGE_ASPECT_COLOR_BIT && iter.fb->color.layout != iter.targetLayout) {
@@ -1092,13 +948,6 @@ void VulkanQueueRunner::PerformRenderPass(const VKRStep &step, VkCommandBuffer c
 
 	for (size_t i = 0; i < commands.size(); i++) {
 		const VkRenderData &c = commands[i];
-#ifdef _DEBUG
-		if (profile.enabled) {
-			if ((size_t)step.stepType < ARRAY_SIZE(profile.commandCounts)) {
-				profile.commandCounts[(size_t)c.cmd]++;
-			}
-		}
-#endif
 		switch (c.cmd) {
 		case VKRRenderCommand::REMOVED:
 			break;
@@ -1121,16 +970,14 @@ void VulkanQueueRunner::PerformRenderPass(const VKRStep &step, VkCommandBuffer c
 				bool created;
 				Promise<VkPipeline> *promise = graphicsPipeline->ClaimVariant(rpType, &created);
 				if (created) {
-					graphicsPipeline->Create(vulkan_, promise, renderPass->Get(vulkan_, rpType, fbSampleCount), rpType, fbSampleCount, time_now_d(), -1);
+					graphicsPipeline->Create(vulkan_, promise, renderPass->Get(vulkan_, rpType, fbSampleCount), rpType, fbSampleCount, -1);
 					pipelineStats_.madeAtBind++;
 				}
 				VkPipeline pipeline = promise->Poll();
 				if (pipeline == VK_NULL_HANDLE) {
 					// Not made yet (or it failed): what the draw path waits for the compile thread.
-					double waitStart = time_now_d();
 					pipeline = promise->BlockUntilReady();
 					pipelineStats_.waits++;
-					pipelineStats_.waitSeconds += time_now_d() - waitStart;
 				}
 
 				if (pipeline != VK_NULL_HANDLE) {

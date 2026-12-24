@@ -1,4 +1,3 @@
-#include "Common/TimeUtil.h"
 
 #include <cmath>
 #include <vector>
@@ -607,10 +606,6 @@ public:
 			nfl_->altCharCode = charCode;
 	}
 
-	int GetFontHandle(int index) const {
-		return fonts_[index];
-	}
-
 	int GetFontRefCount(Font *font) const {
 		int foundFontIndex = FindExistingIndex(font);
 		if (foundFontIndex >= 0)
@@ -740,12 +735,6 @@ public:
 	}
 
 	u32 GetAltCharCode() const { return altCharCode_; }
-
-	u32 GetOpenAllocatedAddress(int index) const {
-		if(index < numFonts())
-			return openAllocatedAddresses_[index];
-		return 0;
-	}
 
 	void SetOpenAllocatedAddress(int index, u32 addr) {
 		if (index < numFonts())
@@ -976,7 +965,7 @@ static bool InstallFontsFromDiscUpdater() {
 	INFO_LOG(Log::sceFont, "Installed %d font files from the disc's %s updater", stats.written,
 		stats.firmwareVersion.c_str());
 	auto sy = GetI18NCategory(I18NCat::SYSTEM);
-	g_OSD.Show(OSDType::MESSAGE_SUCCESS, sy->T("Installed fonts"), stats.firmwareVersion, 3.0f);
+	OSDMessage(OSDType::MESSAGE_SUCCESS, sy->T("Installed fonts"), stats.firmwareVersion);
 	return true;
 }
 

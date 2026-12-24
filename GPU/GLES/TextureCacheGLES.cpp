@@ -22,10 +22,8 @@
 #include "Common/Common.h"
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/Data/Text/I18n.h"
-#include "Common/Profiler/Profiler.h"
 #include "Common/System/OSD.h"
 #include "Common/GPU/OpenGL/GLRenderManager.h"
-#include "Common/TimeUtil.h"
 
 #include "Core/Config.h"
 

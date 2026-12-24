@@ -8,8 +8,6 @@
 #include <deque>
 
 #include <retro_atomic.h>
-
-#include "Common/Math/Statistics.h"
 #include "Common/Thread/Promise.h"
 #include "Common/System/Display.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
@@ -23,7 +21,6 @@
 #include "Common/GPU/Vulkan/VulkanFramebuffer.h"
 #include "Common/GPU/Vulkan/VulkanDescSet.h"
 #include "Common/GPU/thin3d.h"
-#include "Common/GPU/ReadbackStats.h"
 #include "Common/Thread/Thread.h"
 #include "Common/Thread/MpscQueue.h"
 #include "Common/Thread/ParkingLot.h"
@@ -121,7 +118,7 @@ struct VKRGraphicsPipeline {
 	~VKRGraphicsPipeline();
 
 	// Posts the result to promise, which must be the one ClaimVariant() installed for rpType.
-	bool Create(VulkanContext *vulkan, Promise<VkPipeline> *promise, VkRenderPass compatibleRenderPass, RenderPassType rpType, VkSampleCountFlagBits sampleCount, double scheduleTime, int countToCompile);
+	bool Create(VulkanContext *vulkan, Promise<VkPipeline> *promise, VkRenderPass compatibleRenderPass, RenderPassType rpType, VkSampleCountFlagBits sampleCount, int countToCompile);
 	void DestroyVariants(VulkanContext *vulkan, bool msaaOnly);
 
 	// This deletes the whole VKRGraphicsPipeline, you must remove your last pointer to it when doing this.
@@ -233,7 +230,7 @@ struct VKRPipelineLayout {
 
 	FrameData frameData[VulkanContext::MAX_INFLIGHT_FRAMES];
 
-	void FlushDescSets(VulkanContext *vulkan, int frame, QueueProfileContext *profile);
+	void FlushDescSets(VulkanContext *vulkan, int frame);
 	void SetTag(const char *tag) {
 		this->tag = tag;
 		for (int i = 0; i < ARRAY_SIZE(frameData); i++) {
@@ -244,12 +241,12 @@ struct VKRPipelineLayout {
 
 class VulkanRenderManager {
 public:
-	VulkanRenderManager(VulkanContext *vulkan, bool useThread, HistoryBuffer<FrameTimeData, FRAME_TIME_HISTORY_LENGTH> &frameTimeHistory);
+	VulkanRenderManager(VulkanContext *vulkan, bool useThread);
 	~VulkanRenderManager();
 
 	// Makes sure that the GPU has caught up enough that we can start writing buffers of this frame again.
 	bool InsideFrame() const { return insideFrame_; }
-	void BeginFrame(bool enableProfiling);
+	void BeginFrame();
 	void QueueGpuCallback(void (*record)(void *, VkCommandBuffer, ::FrameData &),
 		void (*dispose)(void *), void *context);
 	// These can run on a different thread!
@@ -417,17 +414,6 @@ public:
 		data.blendColor.color = color;
 	}
 
-	void PushConstants(VkShaderStageFlags stages, int offset, int size, void *constants) {
-		_dbg_assert_(curRenderStep_ && curRenderStep_->stepType == VKRStepType::RENDER);
-		_dbg_assert_(size + offset < 40);
-		VkRenderData &data = curRenderStep_->commands.push_uninitialized();
-		data.cmd = VKRRenderCommand::PUSH_CONSTANTS;
-		data.push.stages = stages;
-		data.push.offset = offset;
-		data.push.size = size;
-		memcpy(data.push.data, constants, size);
-	}
-
 	void Clear(uint32_t clearColor, float clearZ, int clearStencil, int clearMask);
 
 	// Cheaply set that we don't care about the contents of a surface at the start of the current render pass.
@@ -543,10 +529,6 @@ public:
 		return &queueRunner_;
 	}
 
-	std::string GetGpuProfileString() const {
-		return frameData_[vulkan_->GetCurFrame()].profile.profileSummary;
-	}
-
 	bool NeedsSwapchainRecreate() const {
 		// Accepting a few of these makes shutdown simpler.
 		return outOfDateFrames_ > VulkanContext::MAX_INFLIGHT_FRAMES;
@@ -627,7 +609,6 @@ private:
 	PipelineFlags curPipelineFlags_{};
 	BoundingRect curRenderArea_;
 
-	Draw::ReadbackStats readbackStats_{"vulkan"};
 	std::vector<VKRStep *> steps_;
 
 	// Execution time state
@@ -653,17 +634,12 @@ private:
 	std::vector<VKRGraphicsPipeline *> pipelinesToCheck_;
 
 	// For nicer output in the little internal GPU profiler.
-	SimpleStat initTimeMs_;
-	SimpleStat totalGPUTimeMs_;
-	SimpleStat renderCPUTimeMs_;
-	SimpleStat descUpdateTimeMs_;
 
 	VulkanBarrierBatch postInitBarrier_;
 
 	std::function<void(InvalidationCallbackFlags)> invalidationCallback_;
 
-	uint64_t frameIdGen_ = FRAME_TIME_HISTORY_LENGTH;
-	HistoryBuffer<FrameTimeData, FRAME_TIME_HISTORY_LENGTH> &frameTimeHistory_;
+	uint64_t frameIdGen_ = 0;
 
 	VKRPipelineLayout *curPipelineLayout_ = nullptr;
 

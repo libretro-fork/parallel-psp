@@ -42,23 +42,6 @@ static const s64 FRAME_PTS_DEFAULT = 3003;
 // A whole pack of the program stream, which is what the ring holds.
 static const int PS_PACK_BYTES = 2048;
 
-static int getPixelFormatBytes(int pspFormat)
-{
-	switch (pspFormat)
-	{
-	case GE_CMODE_16BIT_BGR5650:
-	case GE_CMODE_16BIT_ABGR5551:
-	case GE_CMODE_16BIT_ABGR4444:
-		return 2;
-	case GE_CMODE_32BIT_ABGR8888:
-		return 4;
-
-	default:
-		ERROR_LOG(Log::ME, "Unknown pixel format");
-		return 4;
-	}
-}
-
 // MediaEngine instances and graphics context transitions share the emulation thread.
 static std::vector<MediaEngine *> videoEngines;
 

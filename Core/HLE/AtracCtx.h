@@ -84,11 +84,6 @@ public:
 		return track_.SamplesPerFrame();
 	}
 
-	// This should be rare.
-	Track &GetTrackMut() {
-		return track_;
-	}
-
 	int SetLoopNum(int loopNum) override;
 
 	// Ask where in memory new data should be written.
@@ -123,7 +118,6 @@ private:
 	void UpdateBufferState();
 	void ResetData();
 	void SeekToSample(int sample);
-	void ForceSeekToSample(int sample);
 	u32 StreamBufferEnd() const {
 		// The buffer is always aligned to a frame in size, not counting an optional header.
 		// The header will only initially exist after the data is first set.

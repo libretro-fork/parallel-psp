@@ -12,11 +12,9 @@
 // iOS doesn't support a large number of timestamp queries natively.
 // We don't want MoltenVK to fall back to emulation.
 enum {
-	MAX_TIMESTAMP_QUERIES = 32,
 };
 #else
 enum {
-	MAX_TIMESTAMP_QUERIES = 128,
 };
 #endif
 
@@ -25,22 +23,6 @@ enum class VKRRunType {
 	PRESENT,
 	SYNC,
 	EXIT,
-};
-
-struct QueueProfileContext {
-	bool enabled = false;
-	bool timestampsEnabled = false;
-	VkQueryPool queryPool;
-	std::vector<std::string> timestampDescriptions;
-	std::string profileSummary;
-	double cpuStartTime;
-	double cpuEndTime;
-	double descWriteTime;
-	int descriptorsWritten;
-	int descriptorsDeduped;
-#ifdef _DEBUG
-	int commandCounts[11];
-#endif
 };
 
 class VKRFramebuffer;
@@ -131,7 +113,6 @@ struct FrameData {
 	uint64_t frameId = 0;
 
 	// Profiling.
-	QueueProfileContext profile{};
 
 	// Async readback cache.
 	DenseHashMap<ReadbackKey, CachedReadback *> readbacks_;

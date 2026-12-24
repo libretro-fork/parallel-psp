@@ -27,8 +27,6 @@
 #include <io.h>
 #include "Common/CommonWindows.h"
 #endif
-
-#include "Common/TimeUtil.h"
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/File/FileUtil.h"
 #include "Common/Data/Format/IniFile.h"
@@ -129,10 +127,6 @@ static const char * const g_logTypeNames[] = {
 	"sceMisc",
 	"sceReg",
 };
-
-const char *LogManager::GetLogTypeName(Log type) {
-	return g_logTypeNames[(size_t)type];
-}
 
 void LogManager::Init(bool *enabledSetting) {
 	g_bLogEnabledSetting = enabledSetting;
@@ -235,13 +229,6 @@ void LogManager::LoadConfig(const Section *section) {
 	}
 }
 
-void LogManager::SetOutputsEnabled(LogOutput outputs) {
-	retro_atomic_store_release_int(&outputs_, (int)outputs);
-	if (outputs & LogOutput::File) {
-		SetFileLogPath(logFilename_);
-	}
-}
-
 void LogManager::LogLine(LogLevel level, Log type, const char *file, int line, const char *format, va_list args) {
 	char msgBuf[1024];
 
@@ -294,8 +281,6 @@ void LogManager::LogLine(LogLevel level, Log type, const char *file, int line, c
 			message.log);
 	}
 
-	GetCurrentTimeFormatted(message.timestamp);
-
 	// Formatted on the stack: a line takes nothing from the heap unless it is longer than the
 	// buffer, which only the rare dump of a shader or the like is.
 	va_list args_copy;
@@ -325,14 +310,14 @@ void LogManager::LogLine(LogLevel level, Log type, const char *file, int line, c
 		if (fp) {
 			// One write per line so concurrent loggers don't interleave mid-line.
 			char lineBuf[1280];
-			const size_t lineLen = strlen(message.timestamp) + strlen(message.header) + message.msgLen + 2;
+			const size_t lineLen = strlen(message.header) + message.msgLen + 1;
 			if (lineLen < sizeof(lineBuf)) {
-				snprintf(lineBuf, sizeof(lineBuf), "%s %s %s", message.timestamp, message.header, message.msg);
+				snprintf(lineBuf, sizeof(lineBuf), "%s %s", message.header, message.msg);
 				fwrite(lineBuf, 1, lineLen, fp);
 			} else {
 				std::string line;
 				line.reserve(lineLen);
-				line.append(message.timestamp).append(" ").append(message.header).append(" ").append(message.msg, message.msgLen);
+				line.append(message.header).append(" ").append(message.msg, message.msgLen);
 				fwrite(line.data(), 1, line.size(), fp);
 			}
 			// Is this really necessary to do every time? I guess to catch the last message before a crash..
@@ -376,23 +361,6 @@ int LogManager::AddExternalLogCallback(LogCallback callback, void *userdata) {
 	}
 	delete entry;
 	return -1;
-}
-
-void LogManager::RemoveExternalLogCallback(int handle) {
-	if (handle < 0 || handle >= MAX_EXTERNAL_CALLBACKS) {
-		return;
-	}
-	ExternalCallbackEntry *entry = (ExternalCallbackEntry *)retro_atomic_exchange_ptr(&externalCallbacks_[handle], nullptr);
-	if (!entry)
-		return;
-	// Only when the last one goes away - otherwise removing one connection's callback would stop
-	// delivery to the ones still attached.
-	if (retro_atomic_fetch_sub_int(&externalCount_, 1) == 1) {
-		DisableOutput(LogOutput::ExternalCallback);
-	}
-	// Anyone still calling it is inside the gate; after this, userdata may be freed.
-	gate_.Drain();
-	delete entry;
 }
 
 RingbufferLog::RingbufferLog() {
@@ -455,18 +423,6 @@ bool RingbufferLog::Read(int i, std::string *text, LogLevel *level) const {
 	if (level)
 		*level = (LogLevel)lvl;
 	return true;
-}
-
-std::string RingbufferLog::TextAt(int i) const {
-	std::string text;
-	Read(i, &text, nullptr);
-	return text;
-}
-
-LogLevel RingbufferLog::LevelAt(int i) const {
-	LogLevel level = LogLevel::LINFO;
-	Read(i, nullptr, &level);
-	return level;
 }
 
 void RingbufferLog::Clear() {

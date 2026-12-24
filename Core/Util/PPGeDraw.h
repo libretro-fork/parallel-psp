@@ -95,9 +95,6 @@ void PPGeMeasureText(float *w, float *h, std::string_view text, float scale, int
 void PPGeDrawText(std::string_view text, float x, float y, const PPGeStyle &style);
 void PPGeDrawTextWrapped(std::string_view text, float x, float y, float wrapWidth, float wrapHeight, const PPGeStyle &style);
 
-// Draws a "4-patch" for button-like things that can be resized.
-void PPGeDraw4Patch(ImageID atlasImage, float x, float y, float w, float h, u32 color = 0xFFFFFFFF);
-
 // Just blits an image to the screen, multiplied with the color.
 void PPGeDrawImage(ImageID atlasImage, float x, float y, const PPGeStyle &style);
 void PPGeDrawImage(ImageID atlasImage, float x, float y, float w, float h, const PPGeStyle &style);

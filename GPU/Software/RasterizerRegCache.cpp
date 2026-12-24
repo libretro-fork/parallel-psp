@@ -279,46 +279,6 @@ void RegCache::ForceRelease(Purpose p) {
 
 }
 
-void RegCache::GrabReg(Reg r, Purpose p, bool &needsSwap, Reg swapReg, Purpose swapPurpose) {
-	for (auto &reg : regs) {
-		if (reg.reg != r)
-			continue;
-		if ((reg.purpose & FLAG_GEN) != (p & FLAG_GEN))
-			continue;
-
-		// Easy version, it's free.
-		if (reg.locked == 0 && !reg.forceRetained) {
-			needsSwap = false;
-			reg.purpose = p;
-			reg.locked = 1;
-			reg.everLocked = true;
-			return;
-		}
-
-		// Okay, we need to swap.  Find that reg.
-		needsSwap = true;
-		RegStatus *swap = FindReg(swapReg, swapPurpose);
-		if (swap) {
-			swap->purpose = reg.purpose;
-			swap->forceRetained = reg.forceRetained;
-			swap->locked = reg.locked;
-			swap->everLocked = true;
-		} else {
-			RegStatus newStatus = reg;
-			newStatus.reg = swapReg;
-			newStatus.everLocked = true;
-			regs.push_back(newStatus);
-		}
-
-		reg.purpose = p;
-		reg.locked = 1;
-		reg.everLocked = true;
-		reg.forceRetained = false;
-		return;
-	}
-
-}
-
 bool RegCache::ChangeReg(Reg r, Purpose p) {
 	for (auto &reg : regs) {
 		if (reg.reg != r)

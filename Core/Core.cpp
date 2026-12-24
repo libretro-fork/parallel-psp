@@ -26,7 +26,6 @@
 #include <retro_atomic.h>
 
 #include "Common/System/System.h"
-#include "Common/Profiler/Profiler.h"
 
 #include "Common/GPU/GraphicsContext.h"
 #include "Common/Log.h"
@@ -47,7 +46,6 @@
 #include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/HLE/sceKernelModule.h"
 #include "Core/HLE/sceKernelThread.h"
-#include "Core/MIPS/MIPSTracer.h"
 #include "Core/CoreTiming.h"
 
 #include "GPU/Debugger/Stepping.h"
@@ -107,30 +105,6 @@ static EventCounter g_cpuWork;
 // Whichever thread last drained the queue. 0 until the CPU loop has run.
 static retro_atomic_size_t g_cpuThreadId;
 
-void Core_RunOnCPUThread(std::function<void()> func) {
-	const size_t cpuThread = retro_atomic_load_acquire_size(&g_cpuThreadId);
-	if (cpuThread != 0 && cpuThread == (size_t)CurrentThreadId()) {
-		// Already on the CPU thread - just do it now, avoids deadlock.
-		func();
-		return;
-	}
-
-	CPUThreadTask task;
-	task.func = &func;
-	retro_atomic_int_init(&task.done, 0);
-	g_cpuQueue.Push(&task);
-	g_cpuWork.Notify();
-	ParkingLotWait(&task, [&] { return retro_atomic_load_acquire_int(&task.done) != 0; });
-}
-
-int Core_CPUWorkSeen() {
-	return g_cpuWork.Seen();
-}
-
-void Core_WaitForCPUWork(int seen) {
-	g_cpuWork.Wait(seen);
-}
-
 void Core_WakeCPUThread() {
 	g_cpuWork.Notify();
 }
@@ -175,11 +149,6 @@ static bool Core_ProcessStepping(MIPSDebugInterface *cpu);
 static std::function<void(DebugOutputChannel, std::string_view)> g_debugOutputListener;
 static std::function<void(const DebugScreenshotDesc &)> g_debugScreenshotListener;
 
-void Core_RegisterDebugOutputListeners(std::function<void(DebugOutputChannel, std::string_view)> listener, std::function<void(const DebugScreenshotDesc &)> screenshotListener) {
-	g_debugOutputListener = std::move(listener);
-	g_debugScreenshotListener = std::move(screenshotListener);
-}
-
 void Core_SendDebugOutput(LogLevel level, std::string_view string) {
 	if (g_debugOutputListener) {
 		g_debugOutputListener(DebugOutputChannel::Debug, string);
@@ -200,10 +169,6 @@ void Core_SendDebugScreenshot(const DebugScreenshotDesc &desc) {
 	if (g_debugScreenshotListener) {
 		g_debugScreenshotListener(desc);
 	}
-}
-
-BreakReason Core_BreakReason() {
-	return g_breakReason;
 }
 
 const char *CoreStateToString(CoreState state) {
@@ -256,10 +221,6 @@ void Core_SetGraphicsContext(GraphicsContext *ctx) {
 	PSP_CoreParameter().graphicsContext = ctx;
 }
 
-void Core_ListenLifecycle(CoreLifecycleFunc func) {
-	lifecycleFuncs.insert(func);
-}
-
 void Core_NotifyLifecycle(CoreLifecycle stage) {
 	if (stage == CoreLifecycle::STARTING) {
 		Core_ResetException();
@@ -291,26 +252,8 @@ bool Core_IsStepping() {
 	return state == CORE_STEPPING_CPU || state == CORE_STEPPING_GE || state == CORE_POWERDOWN;
 }
 
-bool Core_IsActive() {
-	const CoreState state = coreState;
-	return state == CORE_RUNNING_CPU || state == CORE_NEXTFRAME || retro_atomic_load_acquire_int(&coreStatePending);
-}
-
-bool Core_IsInactive() {
-	const CoreState state = coreState;
-	return state != CORE_RUNNING_CPU && state != CORE_NEXTFRAME && !retro_atomic_load_acquire_int(&coreStatePending);
-}
-
 void Core_StateProcessed() {
 	retro_atomic_store_release_int(&coreStatePending, 0);
-}
-
-void Core_SetPowerSaving(bool mode) {
-	powerSaving = mode;
-}
-
-bool Core_GetPowerSaving() {
-	return powerSaving;
 }
 
 void Core_ReenterDispatcher() {
@@ -392,16 +335,6 @@ void Core_SwitchToGe() {
 	// TODO: This should be an atomic exchange. Or we add bitflags into coreState.
 	preGeCoreState = coreState;
 	coreState = CORE_RUNNING_GE;
-}
-
-bool Core_RequestCPUStep(CPUStepType type) {
-	if (g_cpuStepQueue.size() >= MAX_PENDING_STEPS) {
-		ERROR_LOG(Log::CPU, "Too many steps queued (%d), dropping this one", (int)g_cpuStepQueue.size());
-		return false;
-	}
-	BreakReason reason = type == CPUStepType::Into ? BreakReason::DebugStepInto : BreakReason::DebugStep;
-	g_cpuStepQueue.push_back({ type, reason, 0 });
-	return true;
 }
 
 // Handles more advanced step types (used by the debugger).
@@ -494,9 +427,6 @@ static void Core_PerformCPUStep(MIPSDebugInterface *cpu, CPUStepType stepType) {
 static bool Core_ProcessStepping(MIPSDebugInterface *cpu) {
 	Core_StateProcessed();
 
-	// Check if there's any pending save state actions.
-	SaveState::Process();
-
 	switch (coreState) {
 	case CORE_STEPPING_CPU:
 	case CORE_STEPPING_GE:
@@ -585,9 +515,6 @@ void Core_Break(BreakReason reason, u32 relatedAddress, const BreakpointHit *hit
 			}
 		}
 
-		// Stop the tracer
-		mipsTracer.stop_tracing();
-
 		// Execution stopped, so whatever step-over/step-out/run-until was in flight is over - either
 		// it just completed, or something else (a breakpoint, a memcheck, the user hitting pause)
 		// got there first. Either way its one-shot breakpoint must not stay armed, or it'd fire
@@ -655,35 +582,6 @@ bool Core_NextFrame() {
 	} else {
 		ERROR_LOG(Log::System, "Core_NextFrame called with wrong core state %s", CoreStateToString(coreState));
 		return false;
-	}
-}
-
-int Core_GetSteppingCounter() {
-	return steppingCounter;
-}
-
-SteppingReason Core_GetSteppingReason() {
-	SteppingReason r{};
-	// Deliberately not gated on g_cpuStepCommand.empty(): that's true whenever there's no
-	// pending step *type* to execute, which is also the normal state right after Core_Break()
-	// records a reason (it sets type = CPUStepType::None on purpose - there's no step operation
-	// to perform, just a pause). Gating on empty() here used to throw the reason away in
-	// exactly that case, i.e. for every breakpoint/exception/savestate-load/etc break, which
-	// covers the vast majority of stepping events. .reason is already None whenever there's
-	// genuinely nothing to report.
-	r.reason = g_cpuStepCommand.reason;
-	r.relatedAddress = g_cpuStepCommand.relatedAddr;
-	r.hit = g_breakHit;
-	return r;
-}
-
-const char *ExceptionTypeAsString(MIPSExceptionType type) {
-	switch (type) {
-	case MIPSExceptionType::MEMORY: return "Invalid Memory Access";
-	case MIPSExceptionType::BREAK: return "Break";
-	case MIPSExceptionType::BAD_EXEC_ADDR: return "Bad Execution Address";
-	case MIPSExceptionType::FPU: return "FPU Exception";
-	default: return "N/A";
 	}
 }
 
@@ -1000,6 +898,3 @@ void Core_ResetException() {
 	g_exceptionInfo.type = MIPSExceptionType::NONE;
 }
 
-const MIPSExceptionInfo &Core_GetExceptionInfo() {
-	return g_exceptionInfo;
-}

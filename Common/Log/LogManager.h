@@ -39,7 +39,6 @@ void SetHLECurrentThreadName(const char *name);
 // Struct that listeners can output how they want. For example, on Android we don't want to add
 // timestamp or write the level as a string, those already exist.
 struct LogMessage {
-	char timestamp[16];
 	char header[64];  // Filename/thread/etc. in front.
 	LogLevel level;
 	const char *log;
@@ -65,8 +64,6 @@ public:
 	RingbufferLog();
 	void Log(const LogMessage &msg);
 	int GetCount() const;
-	std::string TextAt(int i) const;
-	LogLevel LevelAt(int i) const;
 	void Clear();
 
 private:
@@ -94,7 +91,6 @@ public:
 	LogManager();
 	~LogManager();
 
-	void SetOutputsEnabled(LogOutput outputs);
 	LogOutput GetOutputsEnabled() const {
 		return (LogOutput)retro_atomic_load_relaxed_int(const_cast<retro_atomic_int_t *>(&outputs_));
 	}
@@ -114,42 +110,14 @@ public:
 		}
 	}
 
-	static u32 GetMaxLevel() { return (u32)MAX_LOGLEVEL;	}
-	static int GetNumChannels() { return (int)Log::NUMBER_OF_LOGS; }
 
 	void LogLine(LogLevel level, Log type,
 				 const char *file, int line, const char *fmt, va_list args);
-
-	LogChannel *GetLogChannel(Log type) {
-		return &g_log[(size_t)type];
-	}
-
-	void SetLogLevel(Log type, LogLevel level) {
-		g_log[(size_t)type].SetLevel(level);
-	}
 
 	void SetAllLogLevels(LogLevel level) {
 		for (int i = 0; i < (int)Log::NUMBER_OF_LOGS; ++i) {
 			g_log[i].SetLevel(level);
 		}
-	}
-
-	void SetAllLogEnable(bool enable) {
-		for (int i = 0; i < (int)Log::NUMBER_OF_LOGS; ++i) {
-			g_log[i].SetEnabled(enable);
-		}
-	}
-
-	void SetEnabled(Log type, bool enable) {
-		g_log[(size_t)type].SetEnabled(enable);
-	}
-
-	LogLevel GetLogLevel(Log type) {
-		return g_log[(size_t)type].Level();
-	}
-
-	const RingbufferLog &GetRingbuffer() const {
-		return ringLog_;
 	}
 
 	void Init(bool *enabledSetting);
@@ -165,32 +133,12 @@ public:
 	// Add/Remove/SetFileLogPath/Shutdown are control-side calls: one thread at a time.
 	// Logging itself may happen from any thread, concurrently with them.
 	int AddExternalLogCallback(LogCallback callback, void *userdata);
-	void RemoveExternalLogCallback(int handle);
 
 	void SetFileLogPath(const Path &filename);
 	const Path &GetLogFilePath() const { return logFilename_; }
 
 	void SaveConfig(Section *section);
 	void LoadConfig(const Section *section);
-
-	// Channel level/enabled changes made through the WebSocket debugger (log.channel.set) are
-	// meant as temporary, session-only diagnostic tweaks - call this so SaveConfig() skips
-	// writing (and thus permanently overwriting) the user's real saved settings with them.
-	void NotifyChannelsChangedByDebugger() { channelsChangedByDebugger_ = true; }
-
-	static const char *GetLogTypeName(Log type);
-
-	static u32 GetLevelColor(LogLevel level) {
-		switch (level) {
-		case LogLevel::LDEBUG: return 0xE0E0E0;
-		case LogLevel::LWARNING: return 0x50FFFF;
-		case LogLevel::LERROR: return 0x5050FF;
-		case LogLevel::LNOTICE: return 0x30FF30;
-		case LogLevel::LINFO: return 0xFFFF60;
-		case LogLevel::LVERBOSE:
-		default: return 0xC0C0C0;
-		}
-	}
 
 private:
 	// Prevent copies.

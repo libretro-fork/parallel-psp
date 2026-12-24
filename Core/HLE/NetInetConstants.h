@@ -302,28 +302,18 @@ enum {
 #define SHUT_RDWR SD_BOTH	//0x02
 #endif
 
-int convertMsgFlagPSP2Host(int flag);
-int convertMsgFlagHost2PSP(int flag);
 int convertMSGFlagsPSP2Host(int flags);
-int convertMSGFlagsHost2PSP(int flags);
 int convertSocketDomainPSP2Host(int domain);
-int convertSocketDomainHost2PSP(int domain);
 std::string inetSocketDomain2str(int domain);
 int convertSocketTypePSP2Host(int type);
-int convertSocketTypeHost2PSP(int type);
 std::string inetSocketType2str(int type);
 int convertSocketProtoPSP2Host(int protocol);
-int convertSocketProtoHost2PSP(int protocol);
 std::string inetSocketProto2str(int protocol);
 int convertCMsgTypePSP2Host(int type, int level);
-int convertCMsgTypeHost2PSP(int type, int level);
 int convertSockoptLevelPSP2Host(int level);
-int convertSockoptLevelHost2PSP(int level);
 std::string inetSockoptLevel2str(int level);
 int convertSockoptNamePSP2Host(int optname, int level);
-int convertSockoptNameHost2PSP(int optname, int level);
 std::string inetSockoptName2str(int optname, int level);
 int convertInetErrnoHost2PSP(int error);
 int convertInetErrno2PSPError(int error);
 const char *convertInetErrno2str(int error);
-std::string convertNetError2str(uint32_t errorCode);

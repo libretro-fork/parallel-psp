@@ -105,29 +105,6 @@ void FPURegCache::ReduceSpillLockV(const u8 *vec, VectorSize sz) {
 	}
 }
 
-void FPURegCache::FlushRemap(int oldreg, int newreg) {
-	OpArg oldLocation = regs[oldreg].location;
-
-	X64Reg xr = oldLocation.GetSimpleReg();
-	if (oldreg == newreg) {
-		xregs[xr].dirty = true;
-		return;
-	}
-
-	StoreFromRegister(oldreg);
-
-	// Now, if newreg already was mapped somewhere, get rid of that.
-	DiscardR(newreg);
-
-	// Now, take over the old register.
-	regs[newreg].location = oldLocation;
-	regs[newreg].away = true;
-	regs[newreg].locked = true;
-	regs[newreg].lane = 0;
-	xregs[xr].mipsReg = newreg;
-	xregs[xr].dirty = true;
-}
-
 void FPURegCache::MapRegV(int vreg, int flags) {
 	MapReg(vreg + 32, (flags & MAP_NOINIT) != MAP_NOINIT, (flags & MAP_DIRTY) != 0);
 }
@@ -877,120 +854,6 @@ void FPURegCache::Invariant() const {
 #endif
 }
 
-static int GetMRMtx(int mr) {
-	if (mr < 32)
-		return -1;
-	if (mr >= 128 + 32)
-		return -1;
-	return ((mr - 32) >> 2) & 7;
-}
-
-static int GetMRRow(int mr) {
-	if (mr < 32)
-		return -1;
-	if (mr >= 128 + 32)
-		return -1;
-	return ((mr - 32) >> 0) & 3;
-}
-
-static int GetMRCol(int mr) {
-	if (mr < 32)
-		return -1;
-	if (mr >= 128 + 32)
-		return -1;
-	return ((mr - 32) >> 5) & 3;
-}
-
-static bool IsMRTemp(int mr) {
-	return mr >= 128 + 32;
-}
-
-int FPURegCache::SanityCheck() const {
-	for (int i = 0; i < NUM_MIPS_FPRS; i++) {
-		const MIPSCachedFPReg &mr = regs[i];
-
-		// FPR can never have imms.
-		if (mr.location.IsImm())
-			return 1;
-
-		bool reallyAway = mr.location.IsSimpleReg();
-		if (reallyAway != mr.away)
-			return 2;
-
-		if (mr.lane < 0 || mr.lane > 4)
-			return 3;
-		if (mr.lane != 0 && !reallyAway)
-			return 4;
-
-		if (mr.away) {
-			Gen::X64Reg simple = mr.location.GetSimpleReg();
-			if (mr.lane == 0) {
-				if (xregs[simple].mipsReg != i)
-					return 5;
-				for (int j = 1; j < 4; ++j) {
-					if (xregs[simple].mipsRegs[j] != -1)
-						return 6;
-				}
-			} else {
-				if (xregs[simple].mipsRegs[mr.lane - 1] != i)
-					return 7;
-			}
-		}
-	}
-
-	for (int i = 0; i < NUM_X_FPREGS; ++i) {
-		const X64CachedFPReg &xr = xregs[i];
-		bool hasReg = xr.mipsReg != -1;
-		if (!hasReg && xr.dirty)
-			return 8;
-
-		bool hasMoreRegs = hasReg;
-		int mtx = -2;
-		int row = -2;
-		int col = -2;
-		bool rowMatched = true;
-		bool colMatched = true;
-		for (int j = 0; j < 4; ++j) {
-			if (xr.mipsRegs[j] == -1) {
-				hasMoreRegs = false;
-				continue;
-			}
-			if (xr.mipsRegs[j] >= NUM_MIPS_FPRS) {
-				return 13;
-			}
-			// We can't have a hole in the middle / front.
-			if (!hasMoreRegs)
-				return 9;
-
-			const MIPSCachedFPReg &mr = regs[xr.mipsRegs[j]];
-			if (!mr.location.IsSimpleReg(X64Reg(i)))
-				return 10;
-
-			if (!IsMRTemp(xr.mipsRegs[j])) {
-				if (mtx == -2)
-					mtx = GetMRMtx(xr.mipsRegs[j]);
-				else if (mtx != GetMRMtx(xr.mipsRegs[j]))
-					return 11;
-
-				if (row == -2)
-					row = GetMRRow(xr.mipsRegs[j]);
-				else if (row != GetMRRow(xr.mipsRegs[j]))
-					rowMatched = false;
-
-				if (col == -2)
-					col = GetMRCol(xr.mipsRegs[j]);
-				else if (col != GetMRCol(xr.mipsRegs[j]))
-					colMatched = false;
-			}
-		}
-		if (!rowMatched && !colMatched) {
-			return 12;
-		}
-	}
-
-	return 0;
-}
-
 const int *FPURegCache::GetAllocationOrder(int &count) {
 	static const int allocationOrder[] = {
 #if PPSSPP_ARCH(AMD64)
@@ -1051,13 +914,6 @@ int FPURegCache::GetFreeXRegs(X64Reg *res, int n, bool spill) {
 		res[i] = INVALID_REG;
 	}
 	return r;
-}
-
-void FPURegCache::FlushX(X64Reg reg) {
-	if (reg >= NUM_X_FPREGS) {
-	} else if (xregs[reg].mipsReg != -1) {
-		StoreFromRegister(xregs[reg].mipsReg);
-	}
 }
 
 void FPURegCache::GetState(FPURegCacheState &state) const {

@@ -192,7 +192,4 @@ const TextureShaderInfo *GetTextureShaderInfo(std::string_view name) {
 	}
 	return nullptr;
 }
-const std::vector<TextureShaderInfo> &GetAllTextureShaderInfo() {
-	return textureShaderInfo;
-}
 

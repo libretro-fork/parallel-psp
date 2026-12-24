@@ -11,7 +11,5 @@ public:
 	virtual const char *Name() const = 0;  // for sorting
 };
 
-std::vector<GPUMemoryManager *> GetActiveGPUMemoryManagers();
-
 void RegisterGPUMemoryManager(GPUMemoryManager *manager);
 void UnregisterGPUMemoryManager(GPUMemoryManager *manager);

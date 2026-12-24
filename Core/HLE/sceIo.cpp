@@ -20,9 +20,6 @@
 #include <set>
 #include <memory>
 
-#include "Common/Profiler/Profiler.h"
-#include "Common/TimeUtil.h"
-
 #include "Common/File/FileUtil.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/Serialize/SerializeMap.h"
@@ -394,8 +391,6 @@ static void __IoFreeFd(int fd, u32 &error) {
 				CoreTiming::UnscheduleEvent(syncNotifyEvent, ((u64)f->waitingSyncThreads[i] << 32) | fd);
 			}
 
-			PROFILE_THIS_SCOPE("io_rw");
-
 			// Discard any pending results.
 			AsyncIOResult managerResult;
 			ioManager.WaitResult(f->handle, managerResult);
@@ -479,8 +474,6 @@ static void __IoAsyncNotify(u64 userdata, int cyclesLate) {
 }
 
 static void __IoSyncNotify(u64 userdata, int cyclesLate) {
-	PROFILE_THIS_SCOPE("io_rw");
-
 	SceUID threadID = userdata >> 32;
 	int fd = (int) (userdata & 0xFFFFFFFF);
 
@@ -816,8 +809,6 @@ static u32 sceKernelStderr() {
 }
 
 u64 __IoCompleteAsyncIO(FileNode *f) {
-	PROFILE_THIS_SCOPE("io_rw");
-
 	int ioTimingMethod = GetIOTimingMethod();
 	if (ioTimingMethod == IOTIMING_REALISTIC) {
 		u64 finishTicks = ioManager.ResultFinishTicks(f->handle);
@@ -1051,7 +1042,6 @@ int __IoReadDelayUs(int size) {
 }
 
 static bool __IoRead(int &result, int id, u32 data_addr, int size, int &us) {
-	PROFILE_THIS_SCOPE("io_rw");
 	// Low estimate, may be improved later from the ReadFile result.
 	us = __IoReadDelayUs(size);
 
@@ -1200,7 +1190,6 @@ static void __IoWriteToHostOutput(DebugOutputChannel channel, const char *str, u
 }
 
 static bool __IoWrite(int &result, int id, u32 data_addr, int size, int &us) {
-	PROFILE_THIS_SCOPE("io_rw");
 	// Low estimate, may be improved later from the WriteFile result.
 	us = size / 100;
 	if (us < 100) {
@@ -1394,7 +1383,6 @@ static u32 npdrmLseek(FileNode *f, s32 where, FileMove whence)
 }
 
 static s64 __IoLseekDest(FileNode *f, s64 offset, int whence, FileMove &seek) {
-	PROFILE_THIS_SCOPE("io_rw");
 	seek = FILEMOVE_BEGIN;
 
 	s64 newPos = 0;
@@ -2072,9 +2060,7 @@ static u32 sceIoDevctl(const char *name, int cmd, u32 argAddr, int argLen, u32 o
 				Memory::WriteUnchecked_U32(1, outPtr);
 			return hleLogDebug(Log::sceIo, 0);
 		case EMULATOR_DEVCTL__VERIFY_STATE:
-			// Note that this is async, and makes sure the save state matches up.
-			SaveState::Verify();
-			// TODO: Maybe save/load to a file just to be sure?
+			// The frontend saves and loads states, and libretro/test/states.sh verifies them.
 			return hleLogDebug(Log::sceIo, 0);
 
 		case EMULATOR_DEVCTL__EMIT_SCREENSHOT:

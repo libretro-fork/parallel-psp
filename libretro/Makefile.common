@@ -603,7 +603,7 @@ SOURCES_CXX += \
 		$(LIBRETRODIR)/LibretroGraphicsContext.cpp \
 		$(LIBRETRODIR)/LibretroGLContext.cpp \
 		$(LIBRETRODIR)/LibretroGLCoreContext.cpp
-SOURCES_C += $(LIBRETRODIR)/libretro_link.c $(COREDIR)/HLE/adhoc_link.c
+SOURCES_C += $(LIBRETRODIR)/libretro_link.c $(LIBRETRODIR)/libretro_clock.c $(COREDIR)/HLE/adhoc_link.c
 
 COREFLAGS += -DHAVE_LIBRETRO_VFS
 SOURCES_C += $(LIBRETROCOMMONDIR)/compat/compat_posix_string.c \

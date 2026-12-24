@@ -70,7 +70,7 @@ static std::shared_ptr<Request> CreateRequest(RequestMethod method, std::string_
 // Synchronous (no completionCallback).
 bool RequestManager::ReadFileFromCache(std::string_view url, std::string *data) {
 	Path cacheFile = UrlToCachePath(url);
-	return File::ReadBinaryFileToString(cacheFile, data);
+	return !cacheFile.empty() && File::ReadBinaryFileToString(cacheFile, data);
 }
 
 std::shared_ptr<Request> RequestManager::StartDownload(std::string_view url, const Path &outfile, RequestFlags flags, const char *acceptMime, std::string_view name, RequestCompletionCallback completionCallback) {

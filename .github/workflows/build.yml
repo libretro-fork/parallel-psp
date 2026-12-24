@@ -140,6 +140,9 @@ jobs:
     - name: Run the checks
       run: libretro/test/run.sh
 
+    - name: Equal runs save equal states
+      run: libretro/test/states.sh
+
     - name: Consoles on a link bus
       run: libretro/test/link.sh
 

@@ -1660,7 +1660,7 @@ struct DisplayList_v2 {
 };
 
 void GPUCommon::DoState(PointerWrap &p) {
-	auto s = p.Section("GPUCommon", 1, 8);
+	auto s = p.Section("GPUCommon", 1, 9);
 	if (!s)
 		return;
 
@@ -1733,11 +1733,16 @@ void GPUCommon::DoState(PointerWrap &p) {
 		currentID = (int)(currentList - &dls[0]);
 	}
 	Do(p, currentID);
+	if (s >= 9) {
+		// The game gets to see it: the id of the next list it enqueues.
+		Do(p, nextListID);
+	}
 	if (p.mode == PointerWrap::MODE_READ) {
 		bool valid = currentID >= 0 && currentID < DisplayListMaxCount;
 		for (int id : dlQueue) {
 			valid = valid && id >= 0 && id < DisplayListMaxCount;
 		}
+		valid = valid && nextListID >= 0 && nextListID <= DisplayListMaxCount;
 		if (!valid) {
 			ERROR_LOG(Log::G3D, "Savestate has an invalid display list id");
 			p.SetError(p.ERROR_FAILURE);

@@ -40,7 +40,7 @@ static time_t start_time;
 
 void __KernelTimeInit()
 {
-	time(&start_time);
+	start_time = (time_t)RtcStartTime();
 	if (PSP_CoreParameter().compat.flags().DateLimited) {
 		// Car Jack Streets(NPUZ00043) requires that the date cannot exceed a certain time.
 		// 2011 year makes it work fine.
@@ -185,7 +185,7 @@ u32 sceKernelLibcGettimeofday(u32 timeAddr, u32 tzAddr)
 
 std::string KernelTimeNowFormatted() {
 	time_t emulatedTime = (time_t)start_time + (u32)(CoreTiming::GetGlobalTimeUs() / 1000000ULL);
-	tm* timePtr = localtime(&emulatedTime);
+	tm* timePtr = RtcLocalTime(&emulatedTime);
 	bool DST = timePtr->tm_isdst != 0;
 	u8 seconds = timePtr->tm_sec;
 	u8 minutes = timePtr->tm_min;

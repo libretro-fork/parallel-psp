@@ -54,7 +54,7 @@ protected:
 private:
 	void FreeWorkMemory();
 
-	PSPPointer<pspUtilityDialogCommon> params_;
+	PSPPointer<pspUtilityDialogCommon> params_{};
 	std::string url_;
 	u32 workMemory_ = 0;
 	bool started_ = false;

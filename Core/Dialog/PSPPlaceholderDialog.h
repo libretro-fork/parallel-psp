@@ -39,5 +39,5 @@ protected:
 	}
 
 private:
-	PSPPointer<pspUtilityDialogCommon> params_;
+	PSPPointer<pspUtilityDialogCommon> params_{};
 };

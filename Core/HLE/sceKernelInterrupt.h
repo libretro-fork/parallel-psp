@@ -92,6 +92,8 @@ struct PendingInterrupt {
 struct SubIntrHandler
 {
 	bool enabled;
+	// It goes into savestates whole: the same bytes for the same state.
+	u8 padding[3];
 	int intrNumber;
 	int subIntrNumber;
 	u32 handlerAddress;

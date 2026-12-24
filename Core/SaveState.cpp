@@ -160,10 +160,7 @@ static retro_atomic_int_t g_screenshotFailures{ 0 };
 			return;
 
 		if (s >= 2) {
-			// This only increments on save, of course (once, not also in the measuring pass.)
-			if (p.mode == p.MODE_WRITE) {
-				++saveStateGeneration;
-			}
+			// Not counted up by a save: saving changes nothing, and a frontend saves at any time.
 			Do(p, saveStateGeneration);
 			// This saves the first git version to create this save state (or generation of save states.)
 			if (saveStateInitialGitVersion.empty())

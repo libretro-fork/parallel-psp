@@ -680,7 +680,7 @@ static int sceMpegRegistStream(u32 mpeg, u32 streamType, u32 streamNum)
 	}
 	// ...
 	u32 sid = streamIdGen++;
-	StreamInfo info;
+	StreamInfo info{};
 	info.type = streamType;
 	info.num = streamNum;
 	info.sid = sid;

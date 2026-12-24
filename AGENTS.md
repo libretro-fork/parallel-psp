@@ -122,6 +122,10 @@ for it:
    sockets and groups on it, where the relay and the ad hoc server are otherwise. A console's
    save state holds all of this (`Core/HLE/AdhocLinkState.cpp`), so that a room goes on from its
    states as if nothing had happened: what the ad hoc libraries come to keep goes in there too.
+   A state is the console and nothing of the process it was saved in: no host clock (the calendar
+   is the frontend's, `libretro/libretro_clock.c`), no byte that nobody set (a structure saved
+   whole has its padding named), no count of saves. `libretro/test/states.sh` holds every
+   pspautotests program to it. On a link bus the boot is over before the first run.
    `libretro/test/link.sh` runs consoles on RetroArch's own bus, with a PSP program of our own
    (`libretro/test/psp`, built by clang and lld), and `tsan.sh` and `asan.sh` run some of it.
    The messages are written down in RetroArch's `libretro-common/link/PROTOCOLS.md`

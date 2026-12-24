@@ -229,7 +229,11 @@ static void DoGameMode(PointerWrap &p) {
 	Do(p, adhocctlCurrentMode);
 	Do(p, gameModeSocket);
 	Do(p, gameModeBuffSize);
-	DoBlock(p, gameModeBuffer, gameModeBuffSize);
+	// What is in it is read and used up within one call.
+	bool buffer = gameModeBuffer != nullptr;
+	Do(p, buffer);
+	if (p.mode == p.MODE_READ)
+		gameModeBuffer = buffer && gameModeBuffSize > 0 ? (u8 *)calloc(1, gameModeBuffSize) : nullptr;
 	DoGameModeArea(p, masterGameModeArea);
 	u32 count = (u32)replicaGameModeAreas.size();
 	Do(p, count);

@@ -22,7 +22,11 @@ extern "C" {
 };
 
 void retro_set_video_refresh(retro_video_refresh_t cb) { LibretroGraphicsContext::video_cb = cb; }
-static void context_reset() { ((LibretroHWRenderContext *)Libretro::ctx)->ContextReset(); }
+static void context_reset() {
+	((LibretroHWRenderContext *)Libretro::ctx)->ContextReset();
+	if (Libretro::ctx->GetDrawContext())
+		Libretro::FinishBootForLink();
+}
 static void context_destroy() { ((LibretroHWRenderContext *)Libretro::ctx)->ContextDestroy(); }
 
 bool LibretroHWRenderContext::InitHW(bool cache_context) {

@@ -38,6 +38,7 @@
 
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/sceRtc.h"
+#include "libretro/libretro_clock.h"
 
 #ifdef HAVE_LIBNX
 // I guess that works...
@@ -50,6 +51,9 @@
 // This way, time doesn't move strangely with savestates, turbo speed, etc.
 static PSPTimeval rtcBaseTime;
 static u64 rtcBaseTicks;
+// Where the frontend has a calendar, its local time: seconds east of UTC. Else the host's rules.
+static bool rtcOffsetKnown;
+static s32 rtcUtcOffset;
 
 // Grabbed from JPSCP
 // This is the # of microseconds between January 1, 0001 and January 1, 1970.
@@ -143,13 +147,47 @@ static void RtcUpdateBaseTicks() {
 	rtcBaseTicks = 1000000ULL * rtcBaseTime.tv_sec + rtcBaseTime.tv_usec + rtcMagicOffset;
 }
 
-void __RtcInit()
-{
-	// This is the base time, the only case we use gettimeofday() for.
-	// Everything else is relative to that, "virtual time."
+s64 RtcStartTime() {
+	int64_t sec;
+	int32_t offset;
+	rtcOffsetKnown = pspclock_start(&sec, &offset) != 0;
+	rtcUtcOffset = rtcOffsetKnown ? offset : 0;
+	if (rtcOffsetKnown)
+		return sec;
 	timeval tv;
 	gettimeofday(&tv, NULL);
-	rtcBaseTime.tv_sec = tv.tv_sec;
+	return tv.tv_sec;
+}
+
+tm *RtcLocalTime(const time_t *sec) {
+	if (!rtcOffsetKnown)
+		return localtime(sec);
+	time_t local = *sec + rtcUtcOffset;
+	return gmtime(&local);
+}
+
+// Standard time, where the host's zone gives it.
+static s64 RtcZoneSeconds() {
+	if (rtcOffsetKnown)
+		return rtcUtcOffset;
+#ifdef _WIN32
+	long timezone_val;
+	_get_timezone(&timezone_val);
+	return -(s64)timezone_val;
+#elif !defined(_AIX) && !defined(__sgi) && !defined(__hpux) && !defined(HAVE_LIBNX)
+	time_t timezone = 0;
+	tm *time = localtime(&timezone);
+	return time->tm_gmtoff;
+#else
+	return 0;
+#endif
+}
+
+void __RtcInit()
+{
+	// This is the base time, the only case we use the host's (or the frontend's) clock for.
+	// Everything else is relative to that, "virtual time."
+	rtcBaseTime.tv_sec = (s32)RtcStartTime();
 	rtcBaseTime.tv_usec = 0;
 	// Precalculate the current time in microseconds (rtcMagicOffset is offset to 1970.)
 	RtcUpdateBaseTicks();
@@ -157,11 +195,15 @@ void __RtcInit()
 
 void __RtcDoState(PointerWrap &p)
 {
-	auto s = p.Section("sceRtc", 1);
+	auto s = p.Section("sceRtc", 1, 2);
 	if (!s)
 		return;
 
 	Do(p, rtcBaseTime);
+	if (s >= 2) {
+		Do(p, rtcOffsetKnown);
+		Do(p, rtcUtcOffset);
+	}
 	// Update the precalc, pointless to savestate this as it's just based on the other value.
 	RtcUpdateBaseTicks();
 }
@@ -329,7 +371,7 @@ static u32 sceRtcGetCurrentClockLocalTime(u32 pspTimePtr) {
 	__RtcTimeOfDay(&tv);
 
 	time_t sec = (time_t)tv.tv_sec;
-	const tm *local = localtime(&sec);
+	const tm *local = RtcLocalTime(&sec);
 	if (!local) {
 		return hleLogError(Log::sceRtc, 0, "Date is too high/low to handle, pretending to work");
 	}
@@ -440,15 +482,7 @@ static int sceRtcConvertLocalTimeToUTC(u32 tickLocalPtr,u32 tickUTCPtr)
 	{
 		u64 srcTick = Memory::ReadUnchecked_U64(tickLocalPtr);
 		// TODO : Let the user select his timezone / daylight saving instead of taking system param ?
-#ifdef _WIN32
-		long timezone_val;
-		_get_timezone(&timezone_val);
-		srcTick -= -timezone_val * 1000000ULL;
-#elif !defined(_AIX) && !defined(__sgi) && !defined(__hpux) && !defined(HAVE_LIBNX)
-		time_t timezone = 0;
-		tm *time = localtime(&timezone);
-		srcTick -= time->tm_gmtoff*1000000ULL;
-#endif
+		srcTick -= RtcZoneSeconds() * 1000000LL;
 		Memory::WriteUnchecked_U64(srcTick, tickUTCPtr);
 	}
 	else
@@ -464,15 +498,7 @@ static int sceRtcConvertUtcToLocalTime(u32 tickUTCPtr, u32 tickLocalPtr)
 	if (Memory::IsValidRange(tickLocalPtr, 8) && Memory::IsValidRange(tickUTCPtr, 8)) {
 		u64 srcTick = Memory::ReadUnchecked_U64(tickUTCPtr);
 		// TODO : Let the user select his timezone / daylight saving instead of taking system param ?
-#ifdef _WIN32
-		long timezone_val;
-		_get_timezone(&timezone_val);
-		srcTick += -timezone_val * 1000000ULL;
-#elif !defined(_AIX) && !defined(__sgi) && !defined(__hpux) && !defined(HAVE_LIBNX)
-		time_t timezone = 0;
-		tm *time = localtime(&timezone);
-		srcTick += time->tm_gmtoff*1000000ULL;
-#endif
+		srcTick += RtcZoneSeconds() * 1000000LL;
 		Memory::WriteUnchecked_U64(srcTick, tickLocalPtr);
 	} else {
 		return 1;
@@ -1055,16 +1081,7 @@ static int sceRtcFormatRFC2822LocalTime(u32 outPtr, u32 srcTickPtr)
 		return -1;
 	}
 
-	int tz_seconds;
-#ifdef _WIN32
-		long timezone_val;
-		_get_timezone(&timezone_val);
-		tz_seconds = -timezone_val;
-#elif !defined(_AIX) && !defined(__sgi) && !defined(__hpux) && !defined(HAVE_LIBNX)
-		time_t timezone = 0;
-		tm *time = localtime(&timezone);
-		tz_seconds = time->tm_gmtoff;
-#endif
+	int tz_seconds = (int)RtcZoneSeconds();
 
 	DEBUG_LOG(Log::sceRtc, "sceRtcFormatRFC2822LocalTime(%08x, %08x)", outPtr, srcTickPtr);
 	return __RtcFormatRFC2822(outPtr, srcTickPtr, tz_seconds / 60);
@@ -1092,16 +1109,7 @@ static int sceRtcFormatRFC3339LocalTime(u32 outPtr, u32 srcTickPtr)
 		return -1;
 	}
 
-	int tz_seconds;
-#ifdef _WIN32
-		long timezone_val;
-		_get_timezone(&timezone_val);
-		tz_seconds = -timezone_val;
-#elif !defined(_AIX) && !defined(__sgi) && !defined(__hpux) && !defined(HAVE_LIBNX)
-		time_t timezone = 0;
-		tm *time = localtime(&timezone);
-		tz_seconds = time->tm_gmtoff;
-#endif
+	int tz_seconds = (int)RtcZoneSeconds();
 
 	DEBUG_LOG(Log::sceRtc, "sceRtcFormatRFC3339LocalTime(%08x, %08x)", outPtr, srcTickPtr);
 	return __RtcFormatRFC3339(outPtr, srcTickPtr, tz_seconds / 60);

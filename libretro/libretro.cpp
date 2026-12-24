@@ -58,6 +58,8 @@
 #include <libretro.h>
 #include "libretro/LibretroGraphicsContext.h"
 #include "libretro/libretro_link.h"
+#include "libretro/libretro_clock.h"
+#include "Core/HLE/sceRtc.h"
 #include "libretro/libretro_core_options.h"
 
 #if PPSSPP_PLATFORM(ANDROID)
@@ -350,12 +352,12 @@ static void check_variables(CoreParameter &coreParam)
 {
 
    struct retro_variable var = {0};
-   std::string sTextureShaderName_prev;
-   int iInternalResolution_prev;
-   int iTexScalingType_prev;
-   int iTexScalingLevel_prev;
-   int iMultiSampleLevel_prev;
-   bool bDisplayCropTo16x9_prev;
+   std::string sTextureShaderName_prev = g_Config.sTextureShaderName;
+   int iInternalResolution_prev = g_Config.iInternalResolution;
+   int iTexScalingType_prev = g_Config.iTexScalingType;
+   int iTexScalingLevel_prev = g_Config.iTexScalingLevel;
+   int iMultiSampleLevel_prev = g_Config.iMultiSampleLevel;
+   bool bDisplayCropTo16x9_prev = g_Config.bDisplayCropTo16x9;
 
    var.key = "ppsspp_language";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -1434,6 +1436,7 @@ bool retro_load_game(const struct retro_game_info *game) {
    coreParam.gpuCore         = ctx->GetGPUCore();
    check_variables(coreParam);
    psplink_load(environ_cb, Libretro::log_cb);
+   pspclock_load(environ_cb);
 
    // TODO: OpenGL goes black when inited with software rendering,
    // therefore start without, set back after init, and reset.
@@ -1476,11 +1479,13 @@ bool retro_load_game(const struct retro_game_info *game) {
       return false;
    }
 
-   return true;
+   // The other renderers have to have their context first.
+   return ctx->GetGPUCore() != GPUCORE_SOFTWARE || FinishBootForLink();
 }
 
 void retro_unload_game(void) {
    psplink_unload();
+   pspclock_unload();
    Libretro::FinishHeldFrame();
    if (Libretro::useEmuThread) {
       Libretro::EmuThreadStop();
@@ -1509,6 +1514,12 @@ void retro_reset(void) {
    // restarts the thread.
    if (Libretro::useEmuThread)
       Libretro::EmuThreadStop();
+
+   if (!g_pendingBoot) {
+      PSPTimeval now;
+      __RtcTimeOfDay(&now);
+      pspclock_go_on_from(now.tv_sec);
+   }
 
    ctx->LockGPU();
    PSP_Shutdown(true);
@@ -1619,44 +1630,62 @@ static void retro_input(void) {
    __CtrlSetAnalogXY(CTRL_STICK_RIGHT, x_right, y_right);
 }
 
+namespace Libretro {
+// Ends the boot that retro_load_game started, once the loader thread is through. False while it
+// is not (unless told to wait for it), and when it failed: then g_pendingBoot is false too.
+static bool FinishBoot(bool wait) {
+   ctx->LockGPU();
+   BootState state = wait ? PSP_InitWait(&g_bootErrorString) : PSP_InitUpdate(&g_bootErrorString);
+   ctx->UnlockGPU();
+   switch (state) {
+   case BootState::Failed:
+      g_pendingBoot = false;
+      ERROR_LOG(Log::Boot, "%s", g_bootErrorString.c_str());
+      environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
+      return false;
+   case BootState::Booting:
+      return false;
+   case BootState::Off:
+      // shouldn't happen.
+      _dbg_assert_(false);
+      return false;
+   case BootState::Complete:
+      // done, continue.
+      break;
+   }
+
+   // BootState is BootState::Complete.
+   // Here's where we finish the boot process.
+   coreState = CORE_RUNNING_CPU;
+   g_bootErrorString.clear();
+   g_pendingBoot = false;
+
+   if (unserialize_data) {
+      retro_unserialize(unserialize_data, unserialize_size);
+
+      free(unserialize_data);
+      unserialize_data = NULL;
+   }
+   return true;
+}
+
+// On a link bus the runs a boot takes would be frames of the room's time, as many as the host's
+// disk makes of them, in which the console is not there and has no state to save. So there it is
+// over before the first run, in the load or the context reset.
+bool FinishBootForLink() {
+   return !g_pendingBoot || !psplink_has_bus() || FinishBoot(true);
+}
+} // namespace Libretro
+
 // Called every frame by retroarch.
 void retro_run(void) {
-   if (g_pendingBoot) {
-      ctx->LockGPU();
-      BootState state = PSP_InitUpdate(&g_bootErrorString);
-      ctx->UnlockGPU();
-      switch (state) {
-      case BootState::Failed:
-         g_pendingBoot = false;
-         ERROR_LOG(Log::Boot, "%s", g_bootErrorString.c_str());
-         environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
-         return;
-      case BootState::Booting:
+   if (g_pendingBoot && !FinishBoot(false)) {
+      if (g_pendingBoot) {
          // Not done yet. Do maintenance stuff and bail.
          retro_input();
          ctx->SwapBuffers();
-         return;
-      case BootState::Off:
-         // shouldn't happen.
-         _dbg_assert_(false);
-         return;
-      case BootState::Complete:
-         // done, continue.
-         break;
       }
-
-      // BootState is BootState::Complete.
-      // Here's where we finish the boot process.
-      coreState = CORE_RUNNING_CPU;
-      g_bootErrorString.clear();
-      g_pendingBoot = false;
-
-      if (unserialize_data) {
-         retro_unserialize(unserialize_data, unserialize_size);
-
-         free(unserialize_data);
-         unserialize_data = NULL;
-      }
+      return;
    }
 
    // TODO: This seems dubious.
@@ -1771,6 +1800,9 @@ bool retro_serialize(void *data, size_t size) {
    size_t measuredSize = size;
    auto err = CChunkFileReader::MeasureAndSavePtr(state, &buffer, &measuredSize);
    retVal = err == CChunkFileReader::ERROR_NONE;
+   // The rest is the frontend's memory as it was: the same state has to have the same bytes.
+   if (retVal)
+      memset(buffer + measuredSize, 0, size - measuredSize);
    if (err == CChunkFileReader::ERROR_BAD_ALLOC)
       ERROR_LOG(Log::SaveState, "Savestate (%d bytes) does not fit in frontend buffer (%d bytes)",
                 (int)measuredSize, (int)size);

@@ -23,7 +23,7 @@ const int PADDING_STREAM           = 0x000001be;
 const int PRIVATE_STREAM_2         = 0x000001bf;
 
 MpegDemux::MpegDemux(int size, int offset) : m_audioStream(size) {
-	m_buf = new u8[size];
+	m_buf = new u8[size]();
 
 	m_len = size;
 	m_index = offset;

@@ -265,7 +265,7 @@ public:
 
 	void DoState(PointerWrap &p);
 
-	PGFHeader header;
+	PGFHeader header{};
 
 private:
 	bool ReadCharGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph);
@@ -277,11 +277,11 @@ private:
 
 	void SetFontPixel(u32 base, int bpl, int bufWidth, int bufHeight, int x, int y, int pixelColor, FontPixelFormat pixelformat) const;
 
-	PGFHeaderRev3Extra rev3extra;
+	PGFHeaderRev3Extra rev3extra{};
 
 	// Font character image data
 	u8 *fontData;
-	size_t fontDataSize;
+	size_t fontDataSize = 0;
 
 	std::string fileName;
 
@@ -299,5 +299,5 @@ private:
 
 	std::vector<Glyph> glyphs;
 	std::vector<Glyph> shadowGlyphs;
-	int firstGlyph;
+	int firstGlyph = 0;
 };

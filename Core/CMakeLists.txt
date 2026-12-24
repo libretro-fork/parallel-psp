@@ -345,6 +345,8 @@ add_library(Core STATIC
 	HLE/adhoc_link.h
 	HLE/AdhocLinkState.cpp
 	HLE/AdhocLinkState.h
+	../libretro/libretro_clock.c
+	../libretro/libretro_clock.h
 	../libretro/libretro_link.c
 	../libretro/libretro_link.h
 	HLE/proAdhocServer.h

@@ -176,6 +176,15 @@ static const char *option_value(const char *key)
    return NULL;
 }
 
+/* The same start for every run: 2001-09-09 01:46:40 UTC, an hour east of it */
+static bool start_time(struct retro_calendar_time *t)
+{
+   t->sec        = 1000000000;
+   t->nsec       = 0;
+   t->utc_offset = 3600;
+   return true;
+}
+
 static bool environ_cb(unsigned cmd, void *data)
 {
    switch (cmd)
@@ -183,6 +192,13 @@ static bool environ_cb(unsigned cmd, void *data)
       case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
          ((struct retro_log_callback *)data)->log = core_log;
          return true;
+      case RETRO_ENVIRONMENT_GET_CALENDAR_TIME_INTERFACE:
+      {
+         struct retro_calendar_time_interface *calendar = (struct retro_calendar_time_interface *)data;
+         calendar->interface_version = RETRO_CALENDAR_TIME_INTERFACE_VERSION;
+         calendar->get_start_time    = start_time;
+         return true;
+      }
       case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
          *(const char **)data = system_dir;
          return true;
@@ -466,8 +482,7 @@ int main(int argc, char **argv)
                if (again && p_retro_serialize(again, size))
                {
                   size_t off;
-                  /* Every save bumps the generation counter in the SaveStart header. */
-                  for (off = 32; off < size && ((unsigned char *)buf)[off] == again[off]; off++)
+                  for (off = 0; off < size && ((unsigned char *)buf)[off] == again[off]; off++)
                      ;
                   if (off < size)
                   {

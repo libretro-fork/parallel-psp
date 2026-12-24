@@ -300,9 +300,20 @@ inline void hleNoLogVoid() {
 // TODO: See if we can search the tables with constexpr tricks!
 void hlePushFuncDesc(std::string_view module, std::string_view funcName);
 
+// From a timed event there is no syscall to clear the stack at its end.
+extern int g_stackSize;
+struct HLECallScope {
+	const bool outside = g_stackSize == 0;
+	~HLECallScope() {
+		if (outside)
+			g_stackSize = 0;
+	}
+};
+
 // Calls a syscall from another syscall, managing the logging stack.
 template<class R, class F, typename... Args>
 inline R hleCallImpl(std::string_view module, std::string_view funcName, F func, Args... args) {
+	HLECallScope scope;
 	hlePushFuncDesc(module, funcName);
 	return func(args...);
 }

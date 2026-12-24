@@ -77,6 +77,7 @@ struct StreamInfo {
 	int num;
 	int sid;
 	bool needsReset;
+	u8 padding[3];  // in savestates
 };
 
 static const int MPEG_DATA_ES_BUFFERS = 2;

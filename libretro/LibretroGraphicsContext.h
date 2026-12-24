@@ -105,6 +105,8 @@ extern retro_hw_context_type backend;
 // A host frame left open over a run (its end would have waited for a pipeline) is ended now:
 // before anything that takes the GPU or its context away.
 void FinishHeldFrame();
+// The end of a boot, before the first run where there is a link bus.
+bool FinishBootForLink();
 extern unsigned long framesHeld; // runs that left their frame open
 extern unsigned long runsBehind; // runs that began no frame: the queue was behind
 

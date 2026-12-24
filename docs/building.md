@@ -103,19 +103,6 @@ into a reusable render target. Only the crop is downloaded. Unsupported crop or
 download operations retry the original full-target path. The download still
 blocks; this reduces transfer size, not the number of waits.
 
-Set `PPSSPP_READBACK_STATS=1` before launching a frontend for per-context,
-per-tag summaries in the log on shutdown for Vulkan, GL, D3D11 and D3D9. Normal operation
-does not sample a timer or allocate statistics rows. `requested_bytes` counts
-logical destination bytes; it does not imply a completed GPU transfer.
-`blocking_requests` counts explicit BLOCK requests, excluding implicit bootstrap
-or fallback stalls. `elapsed_ms` includes host waiting, conversion and copying,
-not isolated GPU execution time. `coalesced` counts removed Vulkan copy steps.
-`download_attempt_bytes` is tracked for D3D9 color downloads only, including
-failed attempts; zero on other backends means untracked. Caller tags distinguish
-first-frame, compatibility, full framebuffer and block-transfer reads where the
-shared path forwards them. `PPSSPPUnitTest VulkanReadbackPlan` checks queue
-coalescing boundaries and independent rectangle/aspect cache keys.
-
 On Windows, `PPSSPPUnitTest D3D11Readback D3D9Readback GLReadback` exercises the
 native backends without showing a game window. The D3D11 check uses WARP; the D3D9
 and desktop GL checks require a driver. Their device-unavailable cases report a

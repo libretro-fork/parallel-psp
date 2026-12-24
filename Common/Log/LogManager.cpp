@@ -206,18 +206,6 @@ void LogManager::SetFileLogPath(const Path &filename) {
 	}
 }
 
-void LogManager::SaveConfig(Section *section) {
-	if (channelsChangedByDebugger_) {
-		// Leave the section as whatever was already on disk - see the doc comment on
-		// NotifyChannelsChangedByDebugger().
-		return;
-	}
-	for (int i = 0; i < (int)Log::NUMBER_OF_LOGS; i++) {
-		section->Set((std::string(g_logTypeNames[i]) + "Enabled"), g_log[i].Enabled());
-		section->Set((std::string(g_logTypeNames[i]) + "Level"), (int)g_log[i].Level());
-	}
-}
-
 void LogManager::LoadConfig(const Section *section) {
 	for (int i = 0; i < (int)Log::NUMBER_OF_LOGS; i++) {
 		// Defaults. Get now doesn't write the output if it fails.

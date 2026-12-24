@@ -141,10 +141,6 @@ public:
 	void Take(VulkanDeleteList &del);
 	void PerformDeletes(VulkanContext *vulkan, vk_heap_t *heap);
 
-	int GetLastDeleteCount() const {
-		return deleteCount_;
-	}
-
 private:
 	// Does the actual destruction, on a list that's been drained out of the shared one. Returns the count.
 	int PerformDeletesInternal(VulkanContext *vulkan, vk_heap_t *heap);
@@ -418,10 +414,6 @@ public:
 
 	std::vector<VkPresentModeKHR> GetAvailablePresentModes() const {
 		return availablePresentModes_;
-	}
-
-	int GetLastDeleteCount() const {
-		return frame_[curFrame_].deleteList.GetLastDeleteCount();
 	}
 
 	u32 InstanceApiVersion() const {

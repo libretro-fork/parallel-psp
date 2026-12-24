@@ -1,58 +1,54 @@
-// Copyright (c) 2015- PPSSPP Project.
+/* The reverb of the PSP's sound mixer: the PS1's, with presets of its own. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
+#ifndef SAS_REVERB_H
+#define SAS_REVERB_H
 
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
+#include <stddef.h>
+#include <stdint.h>
 
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+#define SAS_REVERB_LINE_SIZE 0x20000
 
-#pragma once
+typedef struct
+{
+   int     preset; /* -1 is off. */
+   int     pos;
+   int     delay;
+   int     feedback;
+   /* The preset in effect, made by the calls below. */
+   int     size;
+   int     wall;
+   int     iir;
+   int     comb[4];
+   int     apf[2];
+   int16_t taps[28];
+   int16_t line[SAS_REVERB_LINE_SIZE];
+} sas_reverb_t;
 
-struct SasReverbData;
-class PointerWrap;
+void sas_reverb_init(sas_reverb_t *r);
 
-class SasReverb {
-public:
-	SasReverb();
-	~SasReverb();
+/* Clears the delay lines, too. A preset that there isn't changes nothing. */
+void sas_reverb_set_preset(sas_reverb_t *r, int preset);
 
-	void SetPreset(int preset);
-	// sceSasRevParam's delay and feedback, both 0..127. Only the Echo and Delay presets use
-	// them; the hardware recomputes most of their parameters from these.
-	void SetParams(int delay, int feedback);
+/* sceSasRevParam's delay and feedback, both 0 to 127, for Echo and Delay. */
+void sas_reverb_set_params(sas_reverb_t *r, int delay, int feedback);
 
-	static const char *GetPresetName(int preset);
+const char *sas_reverb_preset_name(int preset);
 
-	// Input should be a mixdown of all the channels that have reverb enabled, at 22khz.
-	// Output is written back at 44khz.
-	void ProcessReverb(int16_t *output, const int16_t *input, size_t inputSize, int volLeft, int volRight);
+/* in is the mix of all voices with an effect, at 22 kHz. out gets four
+ * samples for each frame, at 44 kHz. gain is the user's volume. */
+void sas_reverb_process(sas_reverb_t *r, int16_t *out, const int16_t *in,
+      size_t frames, int vol_left, int vol_right, float gain);
 
-	// The delay lines, after SetPreset and SetParams have restored the preset.
-	void DoState(PointerWrap &p);
+/* The part of the delay lines that the preset uses, for a saved state. */
+int16_t *sas_reverb_history(sas_reverb_t *r, int *size);
+int sas_reverb_pos_valid(const sas_reverb_t *r, int pos);
 
-private:
-	enum {
-		BUFSIZE = 0x20000,
-	};
+#ifdef __cplusplus
+}
+#endif
 
-	// Copies the current preset into data_, then patches it for Echo/Delay. Called whenever the
-	// preset or the parameters change.
-	void ApplyParams();
-
-	int16_t *workspace_;
-	// The preset in effect, as a mutable copy: Echo and Delay are partly computed at runtime.
-	SasReverbData *data_;
-	int preset_;
-	int pos_;
-	int delay_ = 0;
-	int feedback_ = 0;
-};
+#endif

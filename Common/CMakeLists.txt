@@ -59,9 +59,9 @@ add_library(Common STATIC
 	Data/Collections/TinySet.h
 	Data/Collections/FastVec.h
 	Data/Collections/CharQueue.h
-	Data/Color/RGBAUtil.cpp
+	Data/Color/RGBAUtil.c
 	Data/Color/RGBAUtil.h
-	Data/Convert/ColorConv.cpp
+	Data/Convert/ColorConv.c
 	Data/Convert/ColorConv.h
 	Data/Convert/SmallDataConvert.cpp
 	Data/Convert/SmallDataConvert.h
@@ -80,6 +80,10 @@ add_library(Common STATIC
 	Data/Format/DDSLoad.cpp
 	Data/Format/DDSLoad.h
 	Data/Format/JPEG.c
+	Data/Format/SnappyDecode.c
+	Data/Format/SnappyDecode.h
+	Data/Hash/CityHash64.c
+	Data/Hash/CityHash64.h
 	Data/Format/JPEG.h
 	Data/Format/PNGLoad.cpp
 	Data/Format/PNGLoad.h
@@ -273,7 +277,6 @@ if(IOS)
 	target_compile_definitions(Common PUBLIC GLES_SILENCE_DEPRECATION)
 endif()
 
-target_link_libraries(Common Ext::Snappy)
 
 if(SDL_LIB_TARGET AND TARGET SDL3::Headers)
 	target_link_libraries(Common SDL3::Headers)

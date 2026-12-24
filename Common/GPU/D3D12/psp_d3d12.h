@@ -42,11 +42,8 @@ typedef struct pd3d12_stats
 	unsigned pipelines;          /* pipeline states made */
 	unsigned pipelines_in_frame; /* ...of them inside a frame: not known ahead */
 	unsigned pipelines_in_frame_seen_pair; /* ...of those, with shaders and layout a kept state has */
-	unsigned pipelines_in_frame_us;        /* the time the states made inside a frame took */
-	unsigned pipelines_in_frame_seen_pair_us;
 	unsigned pipelines_worker;   /* made by the workers, for keys met inside a frame */
 	unsigned pipelines_worker_seen_pair;
-	unsigned pipelines_worker_us;
 	unsigned draws_held;         /* draws that waited for such a state */
 	unsigned frames_held;        /* frames not handed over because one did */
 	unsigned hold_waits;         /* blocking waits for a state: a readback, or no room to hold more */

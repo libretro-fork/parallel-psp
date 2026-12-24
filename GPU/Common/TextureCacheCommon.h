@@ -381,12 +381,6 @@ public:
 	// so that it can invalidate TexCacheEntries pointed at those addresses.
 	void NotifyFramebuffer(VirtualFramebuffer *framebuffer, FramebufferNotification msg);
 
-	int NumLoadedTextures() const {
-		return (int)cache_.size();
-	}
-	size_t NumSecondaryTextures() const {
-		return (int)secondCache_.size();
-	}
 	bool IsFakeMipmapChange() {
 		return PSP_CoreParameter().compat.flags().FakeMipmapChange && gstate.getTexLevelMode() == GE_TEXLEVEL_MODE_CONST;
 	}

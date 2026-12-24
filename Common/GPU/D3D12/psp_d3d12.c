@@ -185,7 +185,6 @@ typedef struct pd3d12_job
 	bool seen;
 	ID3D12PipelineState *pso;
 	HRESULT hr;
-	unsigned us;
 } pd3d12_job_t;
 
 /* A draw whose pipeline state was not made yet, as the list will be given it. */
@@ -1662,17 +1661,15 @@ static bool pso_pair_seen(const pd3d12_t *d, const pd3d12_pipeline_key_t *key)
 
 /* The driver's part, which any thread may run: the device is free-threaded. */
 static HRESULT pso_make(ID3D12Device *device, const pd3d12_pipeline_key_t *key, ID3D12RootSignature *root,
-		const void *vs, size_t vs_size, const void *ps, size_t ps_size, ID3D12PipelineState **out, unsigned *us)
+		const void *vs, size_t vs_size, const void *ps, size_t ps_size, ID3D12PipelineState **out)
 {
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC pd;
 	D3D12_INPUT_ELEMENT_DESC elements[PD3D12_KEY_ATTRIBUTES];
 	D3D12_DEPTH_STENCILOP_DESC face;
-	LARGE_INTEGER t0, t1, freq;
 	const uint8_t *s = key->state;
 	unsigned i;
 	HRESULT hr;
 	*out = NULL;
-	*us = 0;
 	memset(&pd, 0, sizeof(pd));
 	memset(elements, 0, sizeof(elements));
 	for (i = 0; i < key->attribute_count; i++)
@@ -1722,12 +1719,7 @@ static HRESULT pso_make(ID3D12Device *device, const pd3d12_pipeline_key_t *key, 
 	pd.RTVFormats[0] = (DXGI_FORMAT)key->color_format;
 	pd.DSVFormat = key->depth ? (DXGI_FORMAT)PD3D12_FORMAT_D24_UNORM_S8_UINT : DXGI_FORMAT_UNKNOWN;
 	pd.SampleDesc.Count = 1;
-	QueryPerformanceCounter(&t0);
 	hr = ID3D12Device_CreateGraphicsPipelineState(device, &pd, &IID_ID3D12PipelineState, (void **)out);
-	QueryPerformanceCounter(&t1);
-	QueryPerformanceFrequency(&freq);
-	if (freq.QuadPart > 0)
-		*us = (unsigned)((t1.QuadPart - t0.QuadPart) * 1000000 / freq.QuadPart);
 	if (SUCCEEDED(hr) && *out == NULL)
 		hr = E_FAIL;
 	return hr;
@@ -1738,24 +1730,19 @@ static ID3D12PipelineState *pso_build(pd3d12_t *d, const pd3d12_pipeline_key_t *
 		const void *vs, size_t vs_size, const void *ps, size_t ps_size, bool counted)
 {
 	ID3D12PipelineState *pso = NULL;
-	unsigned us = 0;
 	bool seen;
 	HRESULT hr;
 	if (layout == NULL || vs == NULL || ps == NULL || key->attribute_count > PD3D12_KEY_ATTRIBUTES)
 		return NULL;
 	seen = counted && d->in_frame && pso_pair_seen(d, key);
-	hr = pso_make(d->device, key, layout->root, vs, vs_size, ps, ps_size, &pso, &us);
+	hr = pso_make(d->device, key, layout->root, vs, vs_size, ps, ps_size, &pso);
 	d->stats.pipelines++;
 	if (counted && d->in_frame)
 	{
 		/* what a first sight cost the frame, and whether its shaders were new too */
 		d->stats.pipelines_in_frame++;
-		d->stats.pipelines_in_frame_us += us;
 		if (seen)
-		{
 			d->stats.pipelines_in_frame_seen_pair++;
-			d->stats.pipelines_in_frame_seen_pair_us += us;
-		}
 	}
 	if (FAILED(hr))
 	{
@@ -1778,7 +1765,7 @@ static DWORD WINAPI job_worker(LPVOID param)
 			return 0;
 		/* (the semaphore counted one job in for this claim) */
 		job = &d->jobs[(unsigned)(InterlockedIncrement(&d->job_claim) - 1) % PD3D12_JOBS_MAX];
-		job->hr = pso_make(d->device, &job->key, job->root, job->vs, job->vs_size, job->ps, job->ps_size, &job->pso, &job->us);
+		job->hr = pso_make(d->device, &job->key, job->root, job->vs, job->vs_size, job->ps, job->ps_size, &job->pso);
 		InterlockedExchange(&job->state, JOB_DONE);
 		SetEvent(d->job_event);
 	}
@@ -1801,7 +1788,6 @@ static void jobs_collect(pd3d12_t *d)
 			pd3d12_logf(d, PD3D12_LOG_ERROR, "D3D12: no pipeline state (%08lx)", (unsigned long)job->hr);
 		d->stats.pipelines++;
 		d->stats.pipelines_worker++;
-		d->stats.pipelines_worker_us += job->us;
 		if (job->seen)
 			d->stats.pipelines_worker_seen_pair++;
 	}
@@ -2924,13 +2910,12 @@ void pd3d12_destroy(pd3d12_t *d)
 		pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: %u textures made, %u more uploaded into one that was released",
 				d->stats.textures_made, d->stats.textures_reused);
 	if (d->stats.pipelines_worker)
-		pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: %u states made by the workers in %u.%03u ms, %u of them for shaders seen before; %u draws and %u frames held, %u waits for a state",
-				d->stats.pipelines_worker, d->stats.pipelines_worker_us / 1000, d->stats.pipelines_worker_us % 1000,
+		pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: %u states made by the workers, %u of them for shaders seen before; %u draws and %u frames held, %u waits for a state",
+				d->stats.pipelines_worker,
 				d->stats.pipelines_worker_seen_pair, d->stats.draws_held, d->stats.frames_held, d->stats.hold_waits);
 	if (d->stats.pipelines_in_frame)
-		pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: the states made inside a frame took %u.%03u ms; %u of them had shaders seen before and took %u.%03u ms",
-				d->stats.pipelines_in_frame_us / 1000, d->stats.pipelines_in_frame_us % 1000, d->stats.pipelines_in_frame_seen_pair,
-				d->stats.pipelines_in_frame_seen_pair_us / 1000, d->stats.pipelines_in_frame_seen_pair_us % 1000);
+		pd3d12_logf(d, PD3D12_LOG_INFO, "D3D12: %u of the states made inside a frame had shaders seen before",
+				d->stats.pipelines_in_frame_seen_pair);
 	for (i = 0; i < PD3D12_PSO_SLOTS; i++)
 		if (d->psos[i].pso != NULL)
 			ID3D12PipelineState_Release(d->psos[i].pso);

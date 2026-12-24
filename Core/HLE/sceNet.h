@@ -114,13 +114,8 @@ void __NetDoState(PointerWrap &p);
 
 int NetApctl_GetState();
 
-bool __NetApctlConnected();
-
 int sceNetApctlConnect(int connIndex);
 int sceNetApctlDisconnect();
-
-// Are we connected - for the purpose of disabling speed consoles and savestates etc.
-bool IsNetworkConnected();
 
 // Kicks off a fetch of the json download, unless it's cached and new enough.
 void StartInfraJsonDownload();
@@ -128,9 +123,6 @@ void StartInfraJsonDownload();
 bool PollInfraJsonDownload(std::string *jsonOutput);
 bool LoadAutoDNS(std::string_view json);
 std::string ProcessHostnameWithInfraDNS(const std::string &hostname);
-
-// These return false if allowed to be consistent with the similar function for achievements.
-bool NetworkWarnUserIfOnlineAndCantSavestate();
 
 
 enum class InfraGameState {

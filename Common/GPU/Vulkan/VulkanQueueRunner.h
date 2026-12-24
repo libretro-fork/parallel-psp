@@ -350,8 +350,6 @@ private:
 	DepthBufferInfo depth_;
 };
 
-const char *VKRRenderCommandToString(VKRRenderCommand cmd);
-
 // Pending delayed copies to the same staging buffer are never published between
 // submissions. Keep only the last copy, including any intervening rendering.
 inline size_t CoalescePendingReadbacks(std::vector<VKRStep *> &steps, CachedReadback *destination) {

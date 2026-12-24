@@ -21,9 +21,9 @@
 #include <functional>
 #include <map>
 #include <vector>
-#include <snappy-c.h>
 #include <encodings/rzstd.h>
 #include <retro_atomic.h>
+#include "Common/Data/Format/SnappyDecode.h"
 #include "Common/CommonTypes.h"
 #include "Common/Log.h"
 #include "Common/Thread/ParkingLot.h"
@@ -1063,7 +1063,7 @@ static bool ReadCompressed(u32 fp, void *dest, size_t sz, uint32_t version) {
 
 	size_t real_size = sz;
 	if (version < 5)
-		snappy_uncompress((const char *)compressed, compressed_size, (char *)dest, &real_size);
+		real_size = snappy_decode((uint8_t *)dest, sz, compressed, compressed_size);
 	else if (rzstd_decode((uint8_t *)dest, sz, compressed, compressed_size, &real_size) != RZSTD_PROCESS_END)
 		real_size = 0;
 	delete[] compressed;

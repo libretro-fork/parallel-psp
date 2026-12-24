@@ -1,4 +1,4 @@
 add_library(xbrz STATIC
-	xbrz.cpp
+	xbrz.c
 	xbrz.h
 )

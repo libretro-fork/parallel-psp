@@ -15,11 +15,8 @@ INCFLAGS += \
 	-I$(COMMONDIR) \
 	-I$(CORE_DIR)/libretro \
 	-I$(EXTDIR)/native \
-	-I$(EXTDIR)/snappy \
-	-I$(EXTDIR)/cityhash \
 	-I$(EXTDIR) \
 	-I$(EXTDIR)/libkirk \
-	-I$(EXTDIR)/xbrz \
 	-I$(EXTDIR)/glext
 
 ifneq ($(GLES), 1)
@@ -40,24 +37,20 @@ SOURCES_C += \
 
 
 SOURCES_C += $(COMMONDIR)/GPU/Vulkan/VulkanHeap.c
-SOURCES_C += $(COMMONDIR)/Data/Format/JPEG.c
+SOURCES_C += \
+	$(COMMONDIR)/Data/Color/RGBAUtil.c \
+	$(COMMONDIR)/Data/Convert/ColorConv.c \
+	$(COMMONDIR)/Data/Format/JPEG.c \
+	$(COMMONDIR)/Data/Format/SnappyDecode.c \
+	$(COMMONDIR)/Data/Hash/CityHash64.c
+SOURCES_C += $(COREDIR)/HW/SasReverb.c
+SOURCES_C += $(EXTDIR)/xbrz/xbrz.c
 SOURCES_C += $(EXTDIR)/sfmt19937/SFMT.c
-
-SOURCES_CXX += \
-	$(EXTDIR)/snappy/snappy-c.cpp \
-	$(EXTDIR)/snappy/snappy-sinksource.cpp \
-	$(EXTDIR)/snappy/snappy-stubs-internal.cpp \
-	$(EXTDIR)/snappy/snappy.cpp
-
-SOURCES_CXX += $(EXTDIR)/xbrz/xbrz.cpp
-
-SOURCES_CXX += $(EXTDIR)/cityhash/city.cpp
 
 SOURCES_CXX += \
 	$(EXTDIR)/basis_universal/basisu_transcoder.cpp
 
 SOURCES_CXX += \
-	$(COMMONDIR)/Data/Color/RGBAUtil.cpp \
 	$(COMMONDIR)/Data/Convert/SmallDataConvert.cpp \
 	$(COMMONDIR)/Data/Encoding/Compression.cpp \
 	$(COMMONDIR)/Data/Encoding/Utf8.cpp \
@@ -168,7 +161,6 @@ SOURCES_CXX += \
 	$(GPUCOMMONDIR)/TextureDecoder.cpp \
 	$(GPUCOMMONDIR)/TextureReplacer.cpp \
 	$(GPUCOMMONDIR)/ReplacedTexture.cpp \
-	$(COMMONDIR)/Data/Convert/ColorConv.cpp \
 	$(GPUDIR)/Debugger/Breakpoints.cpp \
 	$(GPUDIR)/Debugger/Debugger.cpp \
 	$(GPUDIR)/Debugger/GECommandTable.cpp \
@@ -388,7 +380,6 @@ SOURCES_CXX += \
 	       $(COREDIR)/HW/MpegDemux.cpp \
 	       $(COREDIR)/HW/MemoryStick.cpp \
 	       $(COREDIR)/HW/SasAudio.cpp \
-	       $(COREDIR)/HW/SasReverb.cpp \
 	       $(COREDIR)/Compatibility.cpp \
 	       $(COREDIR)/Loaders.cpp \
 	       $(COREDIR)/MIPS/JitCommon/JitCommon.cpp \

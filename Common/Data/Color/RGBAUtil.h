@@ -1,12 +1,18 @@
-#pragma once
+#ifndef RGBA_UTIL_H
+#define RGBA_UTIL_H
 
-#include <cstdint>
+#include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* alpha is how much of the first color there is. */
 uint32_t colorBlend(uint32_t color, uint32_t color2, float alpha);
-uint32_t alphaMul(uint32_t color, float alphaMul);
-uint32_t rgba(float r, float g, float b, float alpha);
+uint32_t alphaMul(uint32_t color, float alpha);
 
-typedef unsigned int Color;
+#ifdef __cplusplus
+}
+#endif
 
-#define COLOR(i) (((i&0xFF) << 16) | (i & 0xFF00) | ((i & 0xFF0000) >> 16) | 0xFF000000)
-
+#endif

@@ -288,7 +288,6 @@ public:
 
 	// Actual clearing is deferred until execution begins again.
 	void InvalidateICacheRangeDeferred(u32 address, u32	length);
-	void ClearJitCacheDeferred();
 
 	void ProcessPendingInvalidates();
 

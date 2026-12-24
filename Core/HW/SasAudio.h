@@ -279,6 +279,8 @@ struct SasVoice {
 	SasAtrac3 atrac3;
 };
 
+void SasReverbDoState(PointerWrap &p, sas_reverb_t *reverb);
+
 class SasInstance {
 public:
 	SasInstance();
@@ -317,7 +319,7 @@ public:
 	WaveformEffect waveformEffect;
 
 private:
-	SasReverb reverb_;
+	sas_reverb_t reverb_;
 	int grainSize = 0;
 	int16_t mixTemp_[PSP_SAS_MAX_GRAIN * 4 + 2 + 16];  // some extra margin for very high pitches.
 };

@@ -520,13 +520,18 @@ test/lrgltest: test/lrgltest.c
 	$(CC) -O2 $(SANITIZE) -I$(LIBRETROCOMMONDIR)/include -o $@ $< -ldl -lEGL -lGL
 
 # The Vulkan heap against a stub driver, built as the C89 it is.
+LEAF_SOURCES = ../Common/Data/Convert/ColorConv.c ../Common/Data/Format/SnappyDecode.c \
+	../Common/Data/Hash/CityHash64.c ../Core/HW/SasReverb.c ../ext/xbrz/xbrz.c
+test/leaftest: test/leaftest.c $(LEAF_SOURCES)
+	$(CC) -O2 -std=c89 $(SOFTGPU_SANITIZE) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lm
+
 test/vkheaptest: test/vkheaptest.c ../Common/GPU/Vulkan/VulkanHeap.c ../Common/GPU/Vulkan/VulkanHeap.h
 	$(CC) -O2 -std=c89 -isystem .. -o $@ test/vkheaptest.c ../Common/GPU/Vulkan/VulkanHeap.c
 
 test/vk_negotiate: test/vk_negotiate.c
 	$(CC) -O2 $(SANITIZE) -I$(LIBRETROCOMMONDIR)/include -I../ext -o $@ $< -ldl
 
-test-tools: $(TARGET) test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/mbitest test/sasreverbtest test/aacstatetest test/metimetest test/swmathtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/vk_negotiate
+test-tools: $(TARGET) test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/mbitest test/sasreverbtest test/leaftest test/aacstatetest test/metimetest test/swmathtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/vk_negotiate
 
 # Native Windows make cannot spawn one command containing every object and
 # dependency sidecar. Static pattern targets keep each deletion command short.
@@ -536,12 +541,18 @@ $(CLEAN_OBJECT_TARGETS): %.clean:
 	@rm -f $* $*.d $*.deps.json
 
 clean: $(CLEAN_OBJECT_TARGETS)
-	rm -f $(TARGET) ../unittest/TestVideoMemoryHost.o ../unittest/TestVulkanVideoSurface.o $(CURVE_ASAN_OBJECTS) $(addsuffix .d,$(CURVE_ASAN_OBJECTS)) ../unittest/*.o.d test/*.o test/*.o.d test/*.o.deps.json test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/mbitest test/sasreverbtest test/aacstatetest test/metimetest test/swmathtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/vk_negotiate
+	rm -f $(TARGET) ../unittest/TestVideoMemoryHost.o ../unittest/TestVulkanVideoSurface.o $(CURVE_ASAN_OBJECTS) $(addsuffix .d,$(CURVE_ASAN_OBJECTS)) ../unittest/*.o.d test/*.o test/*.o.d test/*.o.deps.json test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/mbitest test/sasreverbtest test/leaftest test/aacstatetest test/metimetest test/swmathtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/vk_negotiate
 
 .PHONY: clean test-tools
 
 # The tests' own objects outside the core's: unittest/ and the sanitized curve objects too, or a
 # header change leaves them built against the old layout.
+# An object made when its source was still C++ is made again from the C one.
+STALE_OBJECTS := $(patsubst %.d,%,$(shell grep -l '\.cpp:\{0,1\}\( \|$$\)' /dev/null $(wildcard $(patsubst %.c,%.o.d,$(SOURCES_C))) 2>/dev/null))
+ifneq ($(STALE_OBJECTS),)
+$(shell rm -f $(STALE_OBJECTS) $(addsuffix .d,$(STALE_OBJECTS)))
+endif
+
 -include $(addsuffix .d,$(OBJECTS)) $(wildcard test/*.o.d) $(wildcard ../unittest/*.o.d) $(wildcard $(addsuffix .d,$(CURVE_ASAN_OBJECTS)))
 
 print-%:

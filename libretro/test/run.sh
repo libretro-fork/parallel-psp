@@ -13,6 +13,7 @@ python3 "$here/make_vectors.py" "$data" "$root/pspautotests/tests/cpu/cpu_alu/cp
 "$here/gldelayedtest"
 "$here/mbitest"
 "$here/sasreverbtest"
+"$here/leaftest"
 "$here/aacstatetest" "$root/pspautotests/tests/audio/audiocodec"
 "$here/metimetest"
 "$here/swmathtest"
@@ -331,6 +332,8 @@ done
 
 # The core reports through the log and carries on: no prints, traps, dialogs or exits in it.
 (cd "$root" && python3 Tools/CheckNoTraps.py) || exit 1
+# New code is C89, and nothing reads the host's clock.
+(cd "$root" && python3 Tools/CheckSource.py) || exit 1
 # The bundled libraries are held to it by what the built core imports.
 if command -v nm >/dev/null 2>&1; then
 	bad=$(nm -D --undefined-only "$root/libretro/parallel_psp_libretro.so" 2>/dev/null | awk '{print $NF}' | sed 's/@.*//' |

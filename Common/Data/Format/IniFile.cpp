@@ -377,10 +377,6 @@ bool Section::HasKey(std::string_view key) const {
 	return false;
 }
 
-void Section::AddComment(std::string_view comment) {
-	lines_.emplace_back(ParsedIniLine::CommentOnly("# " + std::string(comment)));
-}
-
 std::map<std::string, std::string> Section::ToMap() const {
 	std::map<std::string, std::string> outMap;
 	for (auto &line : lines_) {

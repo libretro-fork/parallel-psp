@@ -134,21 +134,6 @@ std::string InfraDNSConfig::ToString() const {
 }
 
 
-bool IsNetworkConnected() {
-	// TODO: Tweak this.
-	return __NetApctlConnected() || __NetAdhocConnected();
-}
-
-bool NetworkWarnUserIfOnlineAndCantSavestate() {
-	if (IsNetworkConnected() && !g_Config.bAllowSavestateWhileConnected) {
-		auto nw = GetI18NCategory(I18NCat::NETWORKING);
-		OSDMessage(OSDType::MESSAGE_INFO, nw->T("Save states are not available when online"));
-		return true;
-	} else {
-		return false;
-	}
-}
-
 void AfterApctlMipsCall::DoState(PointerWrap & p) {
 	auto s = p.Section("AfterApctlMipsCall", 1, 1);
 	if (!s)
@@ -1502,10 +1487,6 @@ int sceNetApctlDisconnect() {
 
 int NetApctl_GetState() {
 	return netApctlState;
-}
-
-bool __NetApctlConnected() {
-	return netApctlState >= PSP_NET_APCTL_STATE_GOT_IP;
 }
 
 static int sceNetApctlGetState(u32 pStateAddr) {

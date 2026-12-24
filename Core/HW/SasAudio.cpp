@@ -411,7 +411,24 @@ void ADSREnvelope::SetSimpleEnvelope(u32 ADSREnv1, u32 ADSREnv2) {
 	}
 }
 
+// The delay lines, after the preset and its parameters are restored.
+void SasReverbDoState(PointerWrap &p, sas_reverb_t *reverb) {
+	int size;
+	int16_t *history = sas_reverb_history(reverb, &size);
+	int saved = size;
+	Do(p, saved);
+	Do(p, reverb->pos);
+	if (p.mode == PointerWrap::MODE_READ && (saved != size || !sas_reverb_pos_valid(reverb, reverb->pos))) {
+		p.SetError(PointerWrap::ERROR_FAILURE);
+		sas_reverb_set_preset(reverb, reverb->preset);
+		return;
+	}
+	if (size != 0)
+		DoArray(p, history, size);
+}
+
 SasInstance::SasInstance() {
+	sas_reverb_init(&reverb_);
 	memset(&waveformEffect, 0, sizeof(waveformEffect));
 	waveformEffect.type = PSP_SAS_EFFECT_TYPE_OFF;
 	waveformEffect.isDryOn = 1;
@@ -748,7 +765,7 @@ void SasInstance::WriteMixedOutput(s16 *outp, const s16 *inp, int leftVol, int r
 void SasInstance::SetWaveformEffectType(int type) {
 	if (type != waveformEffect.type) {
 		waveformEffect.type = type;
-		reverb_.SetPreset(type);
+		sas_reverb_set_preset(&reverb_, type);
 	}
 }
 
@@ -756,7 +773,7 @@ void SasInstance::SetWaveformEffectParams(int delay, int feedback) {
 	waveformEffect.delay = delay;
 	waveformEffect.feedback = feedback;
 	// Echo and Delay compute most of their parameters from these; the rest ignore them.
-	reverb_.SetParams(delay, feedback);
+	sas_reverb_set_params(&reverb_, delay, feedback);
 }
 
 // http://psx.rules.org/spu.txt has some information about setting up the delay time by modifying the delay preset.
@@ -770,7 +787,8 @@ void SasInstance::ApplyWaveformEffect() {
 	}
 
 	// Volume max is 0x1000, while our factor is up to 0x8000. Shifting left by 3 fixes that.
-	reverb_.ProcessReverb(sendBufferProcessed, sendBufferDownsampled, grainSize / 2, (uint16_t)(waveformEffect.leftVol << 3), (uint16_t)(waveformEffect.rightVol << 3));
+	sas_reverb_process(&reverb_, sendBufferProcessed, sendBufferDownsampled, grainSize / 2,
+		(uint16_t)(waveformEffect.leftVol << 3), (uint16_t)(waveformEffect.rightVol << 3), Volume100ToMultiplier(g_Config.iReverbVolume));
 }
 
 void SasInstance::DoState(PointerWrap &p) {
@@ -820,13 +838,13 @@ void SasInstance::DoState(PointerWrap &p) {
 	DoArray(p, voices, ARRAY_SIZE(voices));
 	Do(p, waveformEffect);
 	if (p.mode == p.MODE_READ) {
-		reverb_.SetPreset(waveformEffect.type);
+		sas_reverb_set_preset(&reverb_, waveformEffect.type);
 		// SetPreset() alone would leave Echo/Delay at their defaults, since those two compute
 		// their parameters from the delay/feedback we just restored.
-		reverb_.SetParams(waveformEffect.delay, waveformEffect.feedback);
+		sas_reverb_set_params(&reverb_, waveformEffect.delay, waveformEffect.feedback);
 	}
 	if (s >= 2)
-		reverb_.DoState(p);
+		SasReverbDoState(p, &reverb_);
 }
 
 void SasVoice::Reset() {

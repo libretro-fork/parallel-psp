@@ -440,7 +440,7 @@ add_library(Core STATIC
 	HW/MemoryStick.h
 	HW/SasAudio.cpp
 	HW/SasAudio.h
-	HW/SasReverb.cpp
+	HW/SasReverb.c
 	HW/SasReverb.h
 	Loaders.cpp
 	Loaders.h
@@ -532,7 +532,7 @@ if(ANDROID)
 	endif()
 endif()
 
-target_link_libraries(Core GPU Common libretro-common kirk cityhash sfmt19937 xbrz
+target_link_libraries(Core GPU Common libretro-common kirk sfmt19937 xbrz
 	aemu_postoffice_client ${CoreExtraLibs} ${CMAKE_DL_LIBS})
 
 # Winsock

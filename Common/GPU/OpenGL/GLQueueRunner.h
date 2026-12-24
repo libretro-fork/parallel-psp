@@ -481,4 +481,3 @@ private:
 	void *errorCallbackUserData_ = nullptr;
 };
 
-const char *RenderCommandToString(GLRRenderCommand cmd);

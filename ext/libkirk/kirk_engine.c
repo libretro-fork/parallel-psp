@@ -445,18 +445,12 @@ int kirk_CMD14(KirkState *kirk, u8 *outbuff, int outsize) {
   memset(temp, 0xAA, sizeof(temp));
 
   KIRK_SHA1_HEADER *header = (KIRK_SHA1_HEADER *) temp;
-  
-  u32 curtime;
   //if(outsize != 0x14) return KIRK_INVALID_SIZE; // Need real error code
   if(outsize <=0) return KIRK_OPERATION_SUCCESS;
     
   memcpy(temp+4, kirk->PRNG_DATA,0x14);
-  // This uses the standard C time function for portability.
-  curtime = (u32)time(0);
-  temp[0x18] = curtime &0xFF;
-  temp[0x19] = (curtime>>8) &0xFF;
-  temp[0x1A] = (curtime>>16) &0xFF;
-  temp[0x1B] = (curtime>>24) &0xFF;
+  /* Four bytes of clock went here. Equal runs write equal savedata. */
+  memset(&temp[0x18], 0, 4);
   memcpy(&temp[0x1C], random_data, 0x10);
   
   // WARNING: These next two lines of comments are no longer accurate since I added the memset above.
@@ -667,7 +661,6 @@ int kirk_init2(KirkState *kirk, u8 * rnd_seed, u32 seed_size, u32 fuseid_90, u32
   memset(temp, 0xAA, sizeof(temp));
   
   KIRK_SHA1_HEADER *header = (KIRK_SHA1_HEADER *) temp;
-  u32 curtime;
 
   //Set PRNG_DATA initially, otherwise use what ever uninitialized data is in the buffer
   if(seed_size > 0) {
@@ -681,12 +674,8 @@ int kirk_init2(KirkState *kirk, u8 * rnd_seed, u32 seed_size, u32 fuseid_90, u32
     free(seedbuf);
   }
   memcpy(temp+4, kirk->PRNG_DATA,0x14);
-  // This uses the standard C time function for portability.
-  curtime=(u32)time(0);
-  temp[0x18] = curtime &0xFF;
-  temp[0x19] = (curtime>>8) &0xFF;
-  temp[0x1A] = (curtime>>16) &0xFF;
-  temp[0x1B] = (curtime>>24) &0xFF;
+  /* Four bytes of clock went here. Equal runs write equal savedata. */
+  memset(&temp[0x18], 0, 4);
   memcpy(&temp[0x1C], random_key, 0x10);
   //This leaves the remainder of the 0x100 bytes in temp to whatever remains on the stack 
   // in an uninitialized state. This should add unpredicableness to the results as well

@@ -2022,31 +2022,3 @@ const char *GLRAspectToString(GLRAspect aspect) {
 	}
 }
 
-const char *RenderCommandToString(GLRRenderCommand cmd) {
-	switch (cmd) {
-	case GLRRenderCommand::DEPTH: return "DEPTH";
-	case GLRRenderCommand::STENCIL: return "STENCIL";
-	case GLRRenderCommand::BLEND: return "BLEND";
-	case GLRRenderCommand::BLENDCOLOR: return "BLENDCOLOR";
-	case GLRRenderCommand::LOGICOP: return "LOGICOP";
-	case GLRRenderCommand::UNIFORM4I: return "UNIFORM4I";
-	case GLRRenderCommand::UNIFORM4UI: return "UNIFORM4UI";
-	case GLRRenderCommand::UNIFORM4F: return "UNIFORM4F";
-	case GLRRenderCommand::UNIFORMMATRIX: return "UNIFORMMATRIX";
-	case GLRRenderCommand::TEXTURESAMPLER: return "TEXTURESAMPLER";
-	case GLRRenderCommand::TEXTURELOD: return "TEXTURELOD";
-	case GLRRenderCommand::VIEWPORT: return "VIEWPORT";
-	case GLRRenderCommand::SCISSOR: return "SCISSOR";
-	case GLRRenderCommand::RASTER: return "RASTER";
-	case GLRRenderCommand::CLEAR: return "CLEAR";
-	case GLRRenderCommand::INVALIDATE: return "INVALIDATE";
-	case GLRRenderCommand::BINDPROGRAM: return "BINDPROGRAM";
-	case GLRRenderCommand::BINDTEXTURE: return "BINDTEXTURE";
-	case GLRRenderCommand::BIND_FB_TEXTURE: return "BIND_FB_TEXTURE";
-	case GLRRenderCommand::BIND_VERTEX_BUFFER: return "BIND_VERTEX_BUFFER";
-	case GLRRenderCommand::GENMIPS: return "GENMIPS";
-	case GLRRenderCommand::DRAW: return "DRAW";
-	case GLRRenderCommand::TEXTURE_SUBIMAGE: return "TEXTURE_SUBIMAGE";
-	default: return "N/A";
-	}
-}

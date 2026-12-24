@@ -120,8 +120,6 @@ std::string ReplaceAll(std::string_view input, std::string_view src, std::string
 // if not nullptr. Useful for Windows menu strings.
 std::string UnescapeMenuString(std::string_view input, char *shortcutChar);
 
-void SkipSpace(const char **ptr);
-
 size_t truncate_cpy(char *dest, size_t destSize, const char *src);
 
 template<size_t Count>

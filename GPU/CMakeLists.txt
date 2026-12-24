@@ -232,5 +232,5 @@ setup_target_project(GPU GPU)
 
 # The only direct external dependencies of GPU/ itself (as opposed to Common/GPU/*, which
 # already carries its own GL/Vulkan loader abstractions): raw gl*() calls in GPU/GLES, rzstd
-# calls in GPU/Debugger/Record.cpp and Playback.cpp, and snappy_uncompress() in Playback.cpp.
-target_link_libraries(GPU PUBLIC ${OPENGL_LIBRARIES} ${X11_LIBRARIES} Ext::Snappy libretro-common)
+# calls in GPU/Debugger/Record.cpp and Playback.cpp.
+target_link_libraries(GPU PUBLIC ${OPENGL_LIBRARIES} ${X11_LIBRARIES} libretro-common)

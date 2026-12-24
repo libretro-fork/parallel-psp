@@ -492,12 +492,3 @@ void MIPSState::InvalidateICacheRangeDeferred(u32 address, u32 length) {
 	Core_ReenterDispatcher();
 }
 
-void MIPSState::ClearJitCacheDeferred() {
-	if (!MIPSComp::jit) {
-		return;
-	}
-
-	pendingInvalidates_.clear();
-	invalidateAll_ = true;
-	Core_ReenterDispatcher();
-}

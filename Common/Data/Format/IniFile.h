@@ -29,9 +29,6 @@ public:
 		this->value = value;
 		this->comment = comment;
 	}
-	static ParsedIniLine CommentOnly(std::string_view comment) {
-		return ParsedIniLine(std::string_view(), std::string_view(), comment);
-	}
 
 	void Reconstruct(std::string *output) const;
 
@@ -83,8 +80,6 @@ public:
 		Set(key, std::string_view(newValue ? "True" : "False"));
 	}
 	void Set(std::string_view key, const std::vector<std::string>& newValues);
-
-	void AddComment(std::string_view comment);
 
 	bool Get(std::string_view key, std::string *value) const;
 	bool Get(std::string_view key, int* value) const;

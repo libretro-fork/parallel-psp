@@ -142,8 +142,6 @@ void __NetAdhocDoState(PointerWrap &p);
 // TODO: expose it via "sceNetAdhocctl.h"
 void __UpdateAdhocctlHandlers(u32 flags, u32 error);
 
-bool __NetAdhocConnected();
-
 // TODO: expose these via "sceNetAdhocctl.h"
 // Called from netdialog (and from sceNetApctl)
 // NOTE: use hleCall for sceNet* ones!

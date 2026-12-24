@@ -1,7 +1,5 @@
 
 
-add_subdirectory(snappy)
-add_subdirectory(cityhash)
 add_subdirectory(basis_universal)
 add_subdirectory(libkirk)
 add_subdirectory(sfmt19937)

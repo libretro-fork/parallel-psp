@@ -20,7 +20,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include "ext/cityhash/city.h"
+#include "Common/Data/Hash/CityHash64.h"
 #include "Common/File/FileUtil.h"
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
@@ -846,7 +846,7 @@ namespace MIPSAnalyst {
 				buffer[pos++] = instr & validbits;
 			}
 
-			f.hash = CityHash64((const char *) &buffer[0], buffer.size() * sizeof(u32));
+			f.hash = city_hash64(&buffer[0], buffer.size() * sizeof(u32));
 			f.hasHash = true;
 skip:
 			;

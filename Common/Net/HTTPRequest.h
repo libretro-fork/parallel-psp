@@ -63,10 +63,6 @@ public:
 
 	std::string url() const { return url_; }
 
-	void AddFlag(RequestFlags flag) {
-		flags_ |= flag;
-	}
-
 	// Virtual so a backend can act on it.
 	virtual void Cancel() { cancel_.Cancel(); }
 	bool IsCancelled() const { return cancel_.IsCancelled(); }

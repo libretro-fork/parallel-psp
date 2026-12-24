@@ -124,10 +124,6 @@ public:
 		return pushUBO_;
 	}
 
-	const DrawEngineVulkanStats &GetStats() const {
-		return stats_;
-	}
-
 	void SetDepalTexture(VkImageView depal, bool smooth) {
 		if (boundDepal_ != depal) {
 			boundDepal_ = depal;

@@ -325,10 +325,6 @@ void ZeroNetAdhocMatchingThreads();
 void SaveNetAdhocMatchingInited();
 void RestoreNetAdhocMatchingInited();
 
-bool __NetAdhocConnected() {
-	return netAdhocInited && netAdhocctlInited && (adhocctlState == ADHOCCTL_STATE_CONNECTED || adhocctlState == ADHOCCTL_STATE_GAMEMODE);
-}
-
 void __NetAdhocShutdown() {
 	// Kill AdhocServer Thread
 	retro_atomic_store_release_int(&adhocServerRunning, 0);

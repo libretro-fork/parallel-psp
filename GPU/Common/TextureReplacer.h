@@ -110,7 +110,6 @@ public:
 	static bool IniExists(const std::string &gameID);
 
 	int GetNumTrackedTextures() const { return (int)cache_.size(); }
-	int GetNumCachedReplacedTextures() const { return (int)levelCache_.size(); }
 
 	static std::string HashName(ReplacementCacheKey key, int level);
 

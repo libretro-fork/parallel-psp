@@ -189,19 +189,9 @@ struct ConfigSetting {
 
 	bool ReadFromIniSection(ConfigBlock *configBlock, const Section *section, bool applyDefaultIfMissing) const;
 
-	// Yes, this can be const because what's modified is not the ConfigSetting struct, but the value which is stored elsewhere.
-	// Should actually be called WriteToIni or something.
-	void WriteToIniSection(const ConfigBlock *configBlock, Section *section) const;
-
 
 	// Easy flag accessors.
 	CfgFlag Flags() const { return flags_; }
-	bool PerGame() const { return flags_ & CfgFlag::PER_GAME; }
-	bool SaveSetting() const { return !(flags_ & CfgFlag::DONT_SAVE); }
-
-	std::string_view IniKey() const {
-		return iniKey_;
-	}
 
 	const char *ini2_ = nullptr;
 	const char *ini3_ = nullptr;
@@ -209,9 +199,6 @@ struct ConfigSetting {
 	const char *ini5_ = nullptr;
 
 	const Type type_;
-
-	// Returns false if per-game settings are not currently used
-	static bool PerGame(void *ptr);
 
 	const void *GetVoidPtr(ConfigBlock *configBlock) const {
 		char *configBlockBase = (char *)configBlock;

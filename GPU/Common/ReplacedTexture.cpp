@@ -154,7 +154,7 @@ void ReplacedTexture::PurgeIfUnusedFor(uint32_t frame, uint32_t frames) {
 
 	// This is the only place except shutdown where a texture can transition
 	// from ACTIVE to anything else, so we don't actually need to lock here.
-	if (frame - lastUsed_ <= frames) {
+	if (frames != 0 && frame - lastUsed_ <= frames) {
 		return;
 	}
 

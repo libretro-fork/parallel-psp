@@ -65,9 +65,6 @@ bool Exists(const Path &path);
 // Supports Android content URIs.
 bool IsDirectory(const Path &path);
 
-// Same but with unix timestamp
-bool GetModifTimeT(const Path &filename, time_t *return_time);  // the time_t, of course, matches time_now_unix_utc().
-
 // Returns the size of filename (64bit)
 uint64_t GetFileSize(const Path &filename);
 

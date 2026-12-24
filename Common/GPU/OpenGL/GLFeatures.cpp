@@ -15,8 +15,6 @@
 
 #if defined(USING_GLES2)
 #if defined(__ANDROID__)
-PFNEGLGETSYSTEMTIMEFREQUENCYNVPROC eglGetSystemTimeFrequencyNV;
-PFNEGLGETSYSTEMTIMENVPROC eglGetSystemTimeNV;
 PFNGLDRAWTEXTURENVPROC glDrawTextureNV;
 PFNGLBLITFRAMEBUFFERNVPROC glBlitFramebufferNV;
 PFNGLMAPBUFFERPROC glMapBuffer;
@@ -466,10 +464,6 @@ bool CheckGLExtensions() {
 	gl_extensions.EGL_NV_system_time = g_set_egl_extensions.count("EGL_NV_system_time") != 0;
 	gl_extensions.EGL_NV_coverage_sample = g_set_egl_extensions.count("EGL_NV_coverage_sample") != 0;
 
-	if (gl_extensions.EGL_NV_system_time) {
-		eglGetSystemTimeNV = (PFNEGLGETSYSTEMTIMENVPROC)eglGetProcAddress("eglGetSystemTimeNV");
-		eglGetSystemTimeFrequencyNV = (PFNEGLGETSYSTEMTIMEFREQUENCYNVPROC)eglGetProcAddress("eglGetSystemTimeFrequencyNV");
-	}
 #elif defined(USING_GLES2) && defined(__linux__)
 	const char *eglString = eglQueryString(NULL, EGL_EXTENSIONS);
 	g_all_egl_extensions = eglString ? eglString : "";

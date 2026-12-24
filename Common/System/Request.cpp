@@ -152,8 +152,3 @@ void RequestManager::Clear() {
 		retro_atomic_store_release_int(&slot.forgotten, 1);
 }
 
-// Also acts as just show folder, if you pass in a folder.
-void System_ShowFileInFolder(const Path &path) {
-	g_requestManager.MakeSystemRequest(SystemRequestType::SHOW_FILE_IN_FOLDER, NO_REQUESTER_TOKEN, nullptr, nullptr, path.ToString(), "", 0);
-}
-

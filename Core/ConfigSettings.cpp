@@ -8,10 +8,6 @@
 #include "Core/ConfigValues.h"
 #include "Core/Config.h"
 
-bool ConfigSetting::PerGame(void *ptr) {
-	return g_Config.IsGameSpecific() && g_Config.getPtrLUT().count(ptr) > 0 && g_Config.getPtrLUT()[ptr].second->PerGame();
-}
-
 bool ConfigSetting::ReadFromIniSection(ConfigBlock *configBlock, const Section *section, bool applyDefaultIfMissing) const {
 	char *owner = (char *)configBlock;
 	_dbg_assert_msg_(offset_ >= 0 && offset_ < configBlock->Size(), "offset: %d size: %d", (int)offset_, (int)configBlock->Size());
@@ -172,66 +168,6 @@ bool ConfigSetting::ReadFromIniSection(ConfigBlock *configBlock, const Section *
 	default:
 		_dbg_assert_msg_(false, "Get%.*s): Unexpected ini setting type: %d", STR_VIEW(iniKey_), (int)type_);
 		return false;
-	}
-}
-
-void ConfigSetting::WriteToIniSection(const ConfigBlock *configBlock, Section *section) const {
-	if (!SaveSetting()) {
-		return;
-	}
-	_dbg_assert_(section);
-	_dbg_assert_(offset_ >= 0 && offset_ < configBlock->Size());
-
-	const char *owner = (const char *)configBlock;
-	switch (type_) {
-	case Type::TYPE_BOOL:
-		return section->Set(iniKey_, *(const bool *)(owner + offset_));
-	case Type::TYPE_INT:
-		if (translateTo_) {
-			int *ptr_i = (int *)(owner + offset_);
-			std::string value = translateTo_(*ptr_i);
-			return section->Set(iniKey_, value);
-		}
-		return section->Set(iniKey_, *(const int *)(owner + offset_));
-	case Type::TYPE_UINT32:
-		return section->Set(iniKey_, *(const uint32_t *)(owner + offset_));
-	case Type::TYPE_UINT64:
-		return section->Set(iniKey_, *(const uint64_t *)(owner + offset_));
-	case Type::TYPE_FLOAT:
-		return section->Set(iniKey_, *(const float *)(owner + offset_));
-	case Type::TYPE_STRING:
-		return section->Set(iniKey_, *(const std::string *)(owner + offset_));
-	case Type::TYPE_STRING_VECTOR:
-		return section->Set(iniKey_, *(const std::vector<std::string> *)(owner + offset_));
-	case Type::TYPE_PATH:
-	{
-		Path *path = (Path *)(owner + offset_);
-		return section->Set(iniKey_, path->ToString());
-	}
-	case Type::TYPE_TOUCH_POS:
-	{
-		const ConfigTouchPos *touchPos = (const ConfigTouchPos *)(owner + offset_);
-		section->Set(iniKey_, touchPos->x);
-		section->Set(ini2_, touchPos->y);
-		section->Set(ini3_, touchPos->scale);
-		if (ini4_) {
-			section->Set(ini4_, touchPos->show);
-		}
-		return;
-	}
-	case Type::TYPE_CUSTOM_BUTTON:
-	{
-		const ConfigCustomButton *customButton = (const ConfigCustomButton *)(owner + offset_);
-		section->Set(iniKey_, customButton->key);
-		section->Set(ini2_, customButton->image);
-		section->Set(ini3_, customButton->shape);
-		section->Set(ini4_, customButton->toggle);
-		section->Set(ini5_, customButton->repeat);
-		return;
-	}
-	default:
-		_dbg_assert_msg_(false, "Set%.*s): Unexpected ini setting type: %d", STR_VIEW(iniKey_), (int)type_);
-		return;
 	}
 }
 

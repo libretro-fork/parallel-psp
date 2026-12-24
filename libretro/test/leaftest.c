@@ -1,0 +1,208 @@
+/* The modules that went from C++ to C89, held to what the C++ gave: every
+ * digest here was made with both. */
+
+#include <stdio.h>
+#include <string.h>
+
+#include "Common/Data/Convert/ColorConv.h"
+#include "Common/Data/Format/SnappyDecode.h"
+#include "Common/Data/Hash/CityHash64.h"
+#include "Core/HW/SasReverb.h"
+#include "ext/xbrz/xbrz.h"
+
+static uint32_t seed;
+static int      failures;
+
+static uint32_t next_random(void)
+{
+   seed = seed * 1664525u + 1013904223u;
+   return seed ^ (seed >> 15);
+}
+
+static void check(const char *name, const void *data, size_t size,
+      uint32_t hi, uint32_t lo)
+{
+   const uint64_t got = city_hash64(data, size);
+   if ((uint32_t)(got >> 32) == hi && (uint32_t)got == lo)
+      return;
+   printf("FAIL: %s: %08x %08x\n", name, (unsigned)(got >> 32), (unsigned)got);
+   failures++;
+}
+
+static void test_city(void)
+{
+   static uint8_t  data[300];
+   static uint64_t hashes[300];
+   size_t          i;
+   seed = 1;
+   for (i = 0; i < sizeof(data); i++)
+      data[i] = (uint8_t)next_random();
+   for (i = 0; i < 300; i++)
+      hashes[i] = city_hash64(data, i);
+   check("city_hash64", hashes, sizeof(hashes),
+         0x92440e30U, 0x42ef1a13U);
+}
+
+static void test_xbrz(void)
+{
+   static uint32_t src[61 * 47];
+   static uint32_t out[61 * 47 * 36];
+   static const uint32_t want[5][2] = {
+      { 0x60dfa5ffU, 0xf968b98eU },
+      { 0x70a80556U, 0x975c13e3U },
+      { 0xa1f47e3fU, 0xe7cda810U },
+      { 0xb62c27a5U, 0xf0e1fb5dU },
+      { 0xb005b3c7U, 0xc0049784U }
+   };
+   int             factor, i;
+   uint32_t        palette[8];
+
+   seed = 2;
+   for (i = 0; i < 8; i++)
+      palette[i] = next_random() | (i < 6 ? 0xff000000u : 0);
+   for (i = 0; i < 61 * 47; i++)
+   {
+      const int x = i % 61 - 30;
+      const int y = i / 61 - 23;
+      src[i] = palette[(x * x + y * y) / 70 & 7];
+   }
+   for (factor = 2; factor <= 6; factor++)
+   {
+      const int rows = 47;
+      /* In two parts, as threads would. */
+      xbrz_scale(factor, src, out, 61, rows, 0, 20);
+      xbrz_scale(factor, src, out, 61, rows, 20, rows);
+      check("xbrz_scale", out, sizeof(uint32_t) * 61 * 47 * factor * factor,
+            want[factor - 2][0], want[factor - 2][1]);
+   }
+}
+
+static void test_colors(void)
+{
+   typedef void (*to16_t)(u16 *, const u32 *, u32);
+   typedef void (*to32_t)(u32 *, const u16 *, u32);
+   typedef void (*turn_t)(u16 *, const u16 *, u32);
+   static const to16_t to16[] = {
+      ConvertRGBA8888ToRGBA5551, ConvertRGBA8888ToRGB565,
+      ConvertRGBA8888ToRGBA4444, ConvertBGRA8888ToRGBA5551,
+      ConvertBGRA8888ToRGB565,   ConvertBGRA8888ToRGBA4444
+   };
+   static const to32_t to32[] = {
+      ConvertRGB565ToRGBA8888, ConvertRGBA5551ToRGBA8888,
+      ConvertRGBA4444ToRGBA8888, ConvertRGB565ToBGRA8888,
+      ConvertRGBA5551ToBGRA8888, ConvertRGBA4444ToBGRA8888
+   };
+   static const turn_t turn[] = {
+      ConvertRGBA4444ToABGR4444, ConvertRGBA5551ToABGR1555,
+      ConvertRGB565ToBGR565, ConvertBGRA5551ToABGR1555
+   };
+   static uint32_t in[260];
+   static uint32_t out[17][260];
+   int             i, n, skew;
+
+   seed = 3;
+   for (i = 0; i < 260; i++)
+      in[i] = next_random();
+
+   /* A vector loop and the scalar one after it agree at any address. */
+   for (skew = 0; skew < 4; skew++)
+   {
+      const int count = 247 + skew;
+      memset(out, 0, sizeof(out));
+      n = 0;
+      for (i = 0; i < 6; i++)
+         to16[i]((u16*)out[n++] + skew, in + skew, count);
+      for (i = 0; i < 6; i++)
+         to32[i](out[n++] + skew, (const u16*)in + skew, count);
+      for (i = 0; i < 4; i++)
+         turn[i]((u16*)out[n++] + skew, (const u16*)in + skew, count);
+      ConvertBGRA8888ToRGBA8888(out[n++] + skew, in + skew, count);
+      {
+         static const uint32_t want[4][2] = {
+            { 0xe1e7e14fU, 0x0cf92145U },
+            { 0xbe4c1de4U, 0x007f3644U },
+            { 0x7afe2978U, 0x4fc1d792U },
+            { 0x902010d0U, 0x7e486755U }
+         };
+         check("ColorConv", out, sizeof(out), want[skew][0], want[skew][1]);
+      }
+   }
+}
+
+static void test_reverb(void)
+{
+   static sas_reverb_t  reverb;
+   static int16_t       in[512];
+   static int16_t       out[60][1024];
+   static const uint32_t want[10][2] = {
+      { 0xd7b447c8U, 0x97e15bb1U },
+      { 0x9cb5b8b0U, 0x4b720467U },
+      { 0xf5bdcb80U, 0xce411b06U },
+      { 0xb0c3b432U, 0xe68986b8U },
+      { 0x21676e81U, 0x81372550U },
+      { 0x6c5ea213U, 0x4ab7d83aU },
+      { 0x6be19216U, 0x3447e857U },
+      { 0x4e8cfad7U, 0xc184ce8dU },
+      { 0x4e8cfad7U, 0xc184ce8dU },
+      { 0x12145a02U, 0x24b98278U }
+   };
+   int                  preset, grain, i;
+
+   for (preset = -1; preset < 9; preset++)
+   {
+      seed = 4;
+      sas_reverb_init(&reverb);
+      sas_reverb_set_preset(&reverb, preset);
+      sas_reverb_set_params(&reverb, 40, 90);
+      for (grain = 0; grain < 60; grain++)
+      {
+         for (i = 0; i < 512; i++)
+            in[i] = grain < 20 ? (int16_t)next_random() : 0;
+         sas_reverb_process(&reverb, out[grain], in, 256, 0x7000, 0x5000, 1.0f);
+      }
+      check("sas_reverb_process", out, sizeof(out),
+            want[preset + 1][0], want[preset + 1][1]);
+   }
+}
+
+static void test_snappy(void)
+{
+   /* A literal, a copy that overlaps itself, and one with a long offset. */
+   static const uint8_t block[] = {
+      26, 3 << 2, 'a', 'b', 'c', 'd', (15 << 2) | 2, 4, 0,
+      (5 << 2) | 2, 20, 0
+   };
+   uint8_t out[32];
+   size_t  i;
+
+   if (snappy_decode(out, sizeof(out), block, sizeof(block)) != 26
+         || memcmp(out, "abcdabcdabcdabcdabcdabcdab", 26))
+   {
+      printf("FAIL: snappy_decode\n");
+      failures++;
+   }
+   for (i = 0; i < sizeof(block); i++)
+      if (snappy_decode(out, sizeof(out), block, i))
+      {
+         printf("FAIL: snappy_decode took %d bytes of a block\n", (int)i);
+         failures++;
+      }
+   if (snappy_decode(out, 25, block, sizeof(block)))
+   {
+      printf("FAIL: snappy_decode wrote past its output\n");
+      failures++;
+   }
+}
+
+int main(void)
+{
+   test_city();
+   test_xbrz();
+   test_colors();
+   test_reverb();
+   test_snappy();
+   if (failures)
+      return 1;
+   printf("leaftest: the C89 modules give what the C++ ones gave\n");
+   return 0;
+}

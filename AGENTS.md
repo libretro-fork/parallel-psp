@@ -164,6 +164,17 @@ for it:
    line is formatted on the stack. `libretro/test/run.sh` runs three demos with `LRTEST_ALLOCS`
    and fails on a single allocation in the second half of each; file I/O the game asks for is
    the exception.
+10. **C89, and less C++ every time.** The core is on its way from C++ to the C89 that MSVC takes
+   (`-std=c89 -pedantic`, declarations first, `/* */` comments). New code is C89, and
+   `Tools/CheckSource.py`, run by `libretro/test/run.sh`, fails on a C++ file that isn't in
+   `Tools/cxx_left.txt`. From the leaves up: a module is converted once nothing it includes is
+   C++, its header works from both languages (`extern "C"`), and its callers are not wrapped but
+   changed. What nothing calls is removed, not converted. The C version gives what the C++ gave,
+   is not slower, and allocates less: `libretro/test/leaftest.c` holds digests made with both.
+11. **No clocks.** Nothing asks the host what time it is: ages and budgets count frames or bytes,
+   the console's calendar is the frontend's, and statistics count things rather than time them.
+   `Common/HostClock.h` is for sockets on a real network only; `Tools/CheckSource.py` has the list
+   of who may.
 
 ## Build and validation
 

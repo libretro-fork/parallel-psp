@@ -5,55 +5,57 @@
 #include <vector>
 
 #include "Common/Serialize/Serializer.h"
-#include "Core/Config.h"
 #include "Core/HW/SasAudio.h"
 #include "Core/HW/SasReverb.h"
 
 static const int GRAIN = 256;  // input samples a channel at 22 kHz, as SasInstance feeds it
 static int failures;
 
-static void Feed(SasReverb &r, int grain, int16_t *out) {
+static void Feed(sas_reverb_t &r, int grain, int16_t *out) {
 	int16_t in[GRAIN * 2];
 	for (int i = 0; i < GRAIN * 2; i++) {
 		// A burst, then silence: what follows the burst is the reverb tail alone.
 		in[i] = grain < 4 ? (int16_t)(((i * 7919 + grain * 104729) & 0x3FFF) - 0x2000) : 0;
 	}
-	r.ProcessReverb(out, in, GRAIN, 0x8000, 0x8000);
+	sas_reverb_process(&r, out, in, GRAIN, 0x8000, 0x8000, 1.0f);
 }
 
-static std::vector<u8> Save(SasReverb &r) {
+static std::vector<u8> Save(sas_reverb_t &r) {
 	u8 *ptr = nullptr;
 	PointerWrap measure(&ptr, PointerWrap::MODE_MEASURE);
-	r.DoState(measure);
+	SasReverbDoState(measure, &r);
 	std::vector<u8> buf(measure.Offset());
 	ptr = buf.data();
 	PointerWrap write(&ptr, PointerWrap::MODE_WRITE);
-	r.DoState(write);
+	SasReverbDoState(write, &r);
 	return buf;
 }
 
 static void Preset(int preset) {
-	SasReverb a, b, fresh;
-	a.SetPreset(preset);
-	a.SetParams(40, 90);
+	static sas_reverb_t a, b, fresh;
+	sas_reverb_init(&a);
+	sas_reverb_init(&b);
+	sas_reverb_init(&fresh);
+	sas_reverb_set_preset(&a, preset);
+	sas_reverb_set_params(&a, 40, 90);
 	int16_t outA[GRAIN * 4], outB[GRAIN * 4];
 	for (int g = 0; g < 6; g++)
 		Feed(a, g, outA);
 	std::vector<u8> state = Save(a);
 
-	b.SetPreset(preset);
-	b.SetParams(40, 90);
+	sas_reverb_set_preset(&b, preset);
+	sas_reverb_set_params(&b, 40, 90);
 	u8 *ptr = state.data();
 	PointerWrap read(&ptr, PointerWrap::MODE_READ);
 	read.SetReadEnd(state.data() + state.size());
-	b.DoState(read);
+	SasReverbDoState(read, &b);
 	if (read.Failed()) {
 		printf("FAIL: preset %d: load refused\n", preset);
 		failures++;
 		return;
 	}
-	fresh.SetPreset(preset);
-	fresh.SetParams(40, 90);
+	sas_reverb_set_preset(&fresh, preset);
+	sas_reverb_set_params(&fresh, 40, 90);
 
 	bool freshDiffers = false;
 	for (int g = 6; g < 40; g++) {
@@ -62,7 +64,7 @@ static void Preset(int preset) {
 		Feed(b, g, outB);
 		Feed(fresh, g, outFresh);
 		if (memcmp(outA, outB, sizeof(outA)) != 0) {
-			printf("FAIL: preset %d (%s): grain %d differs after a load\n", preset, SasReverb::GetPresetName(preset), g);
+			printf("FAIL: preset %d (%s): grain %d differs after a load\n", preset, sas_reverb_preset_name(preset), g);
 			failures++;
 			return;
 		}
@@ -70,26 +72,26 @@ static void Preset(int preset) {
 			freshDiffers = true;
 	}
 	if (!freshDiffers) {
-		printf("FAIL: preset %d (%s): the tail does not depend on the history\n", preset, SasReverb::GetPresetName(preset));
+		printf("FAIL: preset %d (%s): the tail does not depend on the history\n", preset, sas_reverb_preset_name(preset));
 		failures++;
 	}
 }
 
 int main() {
-	// The reverb is muted at zero, which is where a config that was never loaded stands.
-	g_Config.iReverbVolume = 100;
 	for (int preset = PSP_SAS_EFFECT_TYPE_ROOM; preset <= PSP_SAS_EFFECT_TYPE_MAX; preset++)
 		Preset(preset);
 
 	// A state from another preset does not fit.
-	SasReverb hall, room;
-	hall.SetPreset(PSP_SAS_EFFECT_TYPE_HALL);
-	room.SetPreset(PSP_SAS_EFFECT_TYPE_ROOM);
+	static sas_reverb_t hall, room;
+	sas_reverb_init(&hall);
+	sas_reverb_init(&room);
+	sas_reverb_set_preset(&hall, PSP_SAS_EFFECT_TYPE_HALL);
+	sas_reverb_set_preset(&room, PSP_SAS_EFFECT_TYPE_ROOM);
 	std::vector<u8> state = Save(hall);
 	u8 *ptr = state.data();
 	PointerWrap read(&ptr, PointerWrap::MODE_READ);
 	read.SetReadEnd(state.data() + state.size());
-	room.DoState(read);
+	SasReverbDoState(read, &room);
 	if (!read.Failed()) {
 		printf("FAIL: a hall state loaded into a room reverb\n");
 		failures++;

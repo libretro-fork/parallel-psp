@@ -137,7 +137,6 @@ public:
 	void SetFileLogPath(const Path &filename);
 	const Path &GetLogFilePath() const { return logFilename_; }
 
-	void SaveConfig(Section *section);
 	void LoadConfig(const Section *section);
 
 private:

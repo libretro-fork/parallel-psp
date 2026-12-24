@@ -145,7 +145,6 @@ option(VIDEO_SURFACE_GPU_TEST "Enable the real Vulkan video surface regression t
 option(SIMULATOR "Set to ON when targeting an x86 simulator of an ARM platform" ${SIMULATOR})
 # :: Options
 option(USE_LIBNX "Set to ON to build for Switch(libnx)" OFF)
-option(USE_SYSTEM_SNAPPY "Dynamically link against system snappy" ${USE_SYSTEM_SNAPPY})
 option(USE_ASAN "Use address sanitizer" OFF)
 option(USE_UBSAN "Use undefined behaviour sanitizer" OFF)
 option(USE_CCACHE "Use ccache if detected" ON)

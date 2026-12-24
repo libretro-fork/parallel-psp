@@ -200,12 +200,6 @@ std::string_view KeepIncludingLast(std::string_view s, char c) {
 	}
 }
 
-void SkipSpace(const char **ptr) {
-	while (**ptr && isspace(**ptr)) {
-		(*ptr)++;
-	}
-}
-
 void DataToHexString(const uint8_t *data, size_t size, std::string *output, bool lineBreaks) {
 	Buffer buffer;
 	for (size_t i = 0; i < size; i++) {

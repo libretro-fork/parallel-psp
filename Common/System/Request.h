@@ -127,4 +127,3 @@ inline void System_SetWindowTitle(std::string_view param) {
 
 
 
-void System_ShowFileInFolder(const Path &path);

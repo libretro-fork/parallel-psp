@@ -1705,23 +1705,3 @@ bool VulkanQueueRunner::CopyReadbackBuffer(FrameData &frameData, CachedReadback 
 	return true;
 }
 
-const char *VKRRenderCommandToString(VKRRenderCommand cmd) {
-	const char * const str[] = {
-		"REMOVED",
-		"BIND_GRAPHICS_PIPELINE",  // async
-		"STENCIL",
-		"BLEND",
-		"VIEWPORT",
-		"SCISSOR",
-		"CLEAR",
-		"DRAW",
-		"DRAW_INDEXED",
-		"PUSH_CONSTANTS",
-		"DEBUG_ANNOTATION",
-	};
-	if ((int)cmd < ARRAY_SIZE(str)) {
-		return str[(int)cmd];
-	} else {
-		return "N/A";
-	}
-}

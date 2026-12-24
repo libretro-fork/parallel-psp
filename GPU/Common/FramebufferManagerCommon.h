@@ -389,8 +389,6 @@ public:
 	// TODO: Should split into one that uses config, and one that doesn't.
 	void DrawPixels(VirtualFramebuffer *vfb, int dstX, int dstY, const u8 *srcPixels, GEBufferFormat srcPixelFormat, int srcStride, int width, int height, RasterChannel channel, const char *tag);
 
-	size_t NumVFBs() const { return vfbs_.size(); }
-
 	u32 PrevDisplayFramebufAddr() const {
 		return prevDisplayFramebuf_ ? prevDisplayFramebuf_->fb_address : 0;
 	}

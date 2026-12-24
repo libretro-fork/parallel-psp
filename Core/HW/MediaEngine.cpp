@@ -22,7 +22,6 @@
 #include "Common/Math/SIMDHeaders.h"
 #include "Common/StringUtils.h"
 #include "Core/System.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/HW/AvcDecoder.h"
 #include "Core/HW/VideoMemory.h"
 #include "GPU/GPUCommon.h"
@@ -878,7 +877,6 @@ int MediaEngine::writeVideoRect(u32 bufferPtr, int frameWidth, int videoPixelMod
 	Memory::PrepareVideoMemoryAccess(bufferPtr, touched);
 	WriteVideoRows(Memory::GetPointerWriteUnchecked(bufferPtr), swizzle, frameWidth, videoPixelMode,
 		m_buffer, m_desWidth, m_desHeight, xpos, ypos, width, height);
-	NotifyMemInfo(MemBlockFlags::WRITE, bufferPtr, videoImageSize, tag);
 	return videoImageSize;
 }
 
@@ -949,9 +947,6 @@ int MediaEngine::getAudioSamples(u32 bufferPtr) {
 		if (!m_audioContext->Decode(audioFrame, frameSize, &inbytesConsumed, 2, buffer, &outSamples)) {
 			ERROR_LOG(Log::ME, "Audio (%s) decode failed during video playback", GetCodecName(m_audioType));
 		}
-		int outBytes = outSamples * sizeof(int16_t) * 2;
-
-		NotifyMemInfo(MemBlockFlags::WRITE, bufferPtr, outBytes, "VideoDecodeAudio");
 	}
 
 	return 0x2000;

@@ -27,7 +27,6 @@
 #include "Core/MemMapHelpers.h"
 #include "Common/LogOnce.h"
 #include "Core/Config.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/HW/BufferQueue.h"
 
 #include "Core/HLE/sceKernel.h"
@@ -139,7 +138,7 @@ static int g_atracOutputEvent = -1;
 static void WritePendingOutput(size_t index) {
 	const AtracPendingOutput &pending = g_pendingOutput[index];
 	if (Memory::IsValidRange(pending.addr, (u32)pending.data.size())) {
-		Memory::Memcpy(pending.addr, pending.data.data(), (u32)pending.data.size(), "AtracDecode");
+		Memory::Memcpy(pending.addr, pending.data.data(), (u32)pending.data.size());
 	}
 	g_pendingOutput.erase(g_pendingOutput.begin() + index);
 }
@@ -192,16 +191,12 @@ void __AtracNotifyLoadModule(int version, u32 crc, u32 bssAddr, int bssSize) {
 	g_atracMaxContexts = atracLibVersion <= 0x101 ? 4 : 6;  // Need to figure out where the cutoff is.
 	_dbg_assert_(bssSize >= g_atracMaxContexts * sizeof(SceAtracContext));
 	Memory::Memset(g_atracBSS, 0, g_atracMaxContexts * sizeof(SceAtracContext));
-	NotifyMemInfo(MemBlockFlags::ALLOC, g_atracBSS, g_atracMaxContexts * sizeof(SceAtracContext), "AtracContext");
 }
 
 void __AtracNotifyUnloadModule() {
 	atracLibVersion = 0;
 	atracLibCrc = 0;
 	INFO_LOG(Log::Atrac, "Atrac module unloaded.");
-	if (g_atracBSS != 0) {
-		NotifyMemInfo(MemBlockFlags::FREE, g_atracBSS, g_atracMaxContexts * sizeof(SceAtracContext), "AtracContext");
-	}
 	g_atracBSS = 0;
 	g_atracMaxContexts = 6;  // TODO: We should make this zero here.
 }
@@ -1166,7 +1161,6 @@ static int sceAtracLowLevelDecode(int atracID, u32 sourceAddr, u32 sourceBytesCo
 		memset(outp, 0, bytesWritten);
 	}
 
-	NotifyMemInfo(MemBlockFlags::WRITE, samplesAddr, bytesWritten, "AtracLowLevelDecode");
 	return hleDelayResult(hleLogDebug(Log::Atrac, retval), "low level atrac decode data", AtracDecodeDelay(atrac));
 }
 

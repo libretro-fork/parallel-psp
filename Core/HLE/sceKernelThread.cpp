@@ -336,7 +336,7 @@ bool PSPThread::AllocateStack(u32 &stackSize, BlockAllocator *allocator) {
 bool PSPThread::FillStack() {
 	// Fill the stack.
 	if ((nt.attr & PSP_THREAD_ATTR_NO_FILLSTACK) == 0) {
-		Memory::Memset(currentStack.start, 0xFF, nt.stackSize, "ThreadFillStack");
+		Memory::Memset(currentStack.start, 0xFF, nt.stackSize);
 	}
 	context.r[MIPS_REG_SP] = currentStack.start + nt.stackSize;
 	currentStack.end = context.r[MIPS_REG_SP];
@@ -344,7 +344,7 @@ bool PSPThread::FillStack() {
 	context.r[MIPS_REG_SP] -= 256;
 	context.r[MIPS_REG_K0] = context.r[MIPS_REG_SP];
 	u32 k0 = context.r[MIPS_REG_K0];
-	Memory::Memset(k0, 0, 0x100, "ThreadK0");
+	Memory::Memset(k0, 0, 0x100);
 	Memory::WriteOrException_U32(GetUID(), k0 + 0xc0);
 	Memory::WriteOrException_U32(nt.initialStack, k0 + 0xc8);
 	Memory::WriteOrException_U32(0xffffffff, k0 + 0xf8);
@@ -360,7 +360,7 @@ void PSPThread::FreeStack() {
 		DEBUG_LOG(Log::sceKernel, "Freeing thread stack %s", nt.name);
 
 		if ((nt.attr & PSP_THREAD_ATTR_CLEAR_STACK) != 0 && nt.initialStack != 0) {
-			Memory::Memset(nt.initialStack, 0, nt.stackSize, "ThreadFreeStack");
+			Memory::Memset(nt.initialStack, 0, nt.stackSize);
 		}
 
 		// The stack may be in a partition other than the one the attr implies.
@@ -382,7 +382,7 @@ bool PSPThread::PushExtendedStack(u32 size) {
 	nt.stackSize = currentStack.end - currentStack.start;
 
 	// We still drop the threadID at the bottom and fill it, but there's no k0.
-	Memory::Memset(currentStack.start, 0xFF, nt.stackSize, "ThreadExtendStack");
+	Memory::Memset(currentStack.start, 0xFF, nt.stackSize);
 	Memory::WriteOrException_U32(GetUID(), nt.initialStack);
 	return true;
 }
@@ -809,7 +809,7 @@ void __KernelThreadingInit() {
 	lastContextSwitchUs = 0;
 	idleThreadHackAddr = kernelMemory.Alloc(blockSize, false, "threadrethack");
 
-	Memory::Memcpy(idleThreadHackAddr, idleThreadCode, sizeof(idleThreadCode), "ThreadMIPS");
+	Memory::Memcpy(idleThreadHackAddr, idleThreadCode, sizeof(idleThreadCode));
 
 	u32 pos = idleThreadHackAddr + sizeof(idleThreadCode);
 	for (size_t i = 0; i < ARRAY_SIZE(threadHacks); ++i) {
@@ -1186,15 +1186,15 @@ u32 sceKernelReferThreadStatus(u32 threadID, u32 statusPtr) {
 
 		t->nt.nativeSize = THREADINFO_SIZE_AFTER_260;
 		if (wantedSize != 0)
-			Memory::Memcpy(statusPtr, &t->nt, std::min(wantedSize, (u32)sizeof(t->nt)), "ThreadStatus");
+			Memory::Memcpy(statusPtr, &t->nt, std::min(wantedSize, (u32)sizeof(t->nt)));
 		// TODO: What is this value?  Basic tests show 0...
 		if (wantedSize > sizeof(t->nt))
-			Memory::Memset(statusPtr + sizeof(t->nt), 0, wantedSize - sizeof(t->nt), "ThreadStatus");
+			Memory::Memset(statusPtr + sizeof(t->nt), 0, wantedSize - sizeof(t->nt));
 	} else {
 		t->nt.nativeSize = THREADINFO_SIZE;
 		u32 sz = std::min(THREADINFO_SIZE, wantedSize);
 		if (sz != 0)
-			Memory::Memcpy(statusPtr, &t->nt, sz, "ThreadStatus");
+			Memory::Memcpy(statusPtr, &t->nt, sz);
 	}
 
 	hleEatCycles(1400);
@@ -2027,7 +2027,7 @@ SceUID __KernelSetupRootThread(SceUID moduleID, int args, const char *argp, int 
 	u32 location = currentMIPS->r[MIPS_REG_SP];
 	currentMIPS->r[MIPS_REG_A1] = location;
 	if (argp)
-		Memory::Memcpy(location, argp, args, "ThreadParam");
+		Memory::Memcpy(location, argp, args);
 	// Let's assume same as starting a new thread, 64 bytes for safety/kernel.
 	currentMIPS->r[MIPS_REG_SP] -= 64;
 
@@ -2174,7 +2174,7 @@ int __KernelStartThread(SceUID threadToStartID, int argSize, u32 argBlockPtr, bo
 
 		// Now copy argument to stack.
 		if (Memory::IsValidAddress(argBlockPtr)) {
-			Memory::Memcpy(sp, argBlockPtr, argSize, "ThreadStartArgs");
+			Memory::Memcpy(sp, argBlockPtr, argSize);
 		}
 	} else {
 		startThread->context.r[MIPS_REG_A0] = 0;
@@ -3063,7 +3063,6 @@ int sceKernelReferCallbackStatus(SceUID cbId, u32 statusAddr) {
 		auto status = PSPPointer<NativeCallback>::Create(statusAddr);
 		if (status.IsValid() && status->size != 0) {
 			*status = c->nc;
-			status.NotifyWrite("CallbackStatus");
 			return hleLogDebug(Log::sceKernel, 0);
 		} else {
 			return hleLogDebug(Log::sceKernel, 0, "struct size was 0");
@@ -4042,7 +4041,6 @@ int sceKernelReferThreadEventHandlerStatus(SceUID uid, u32 infoPtr) {
 	auto info = PSPPointer<NativeThreadEventHandler>::Create(infoPtr);
 	if (info.IsValid() && info->size != 0) {
 		*info = teh->nteh;
-		info.NotifyWrite("ThreadEventHandlerStatus");
 		return hleLogDebug(Log::sceKernel, 0);
 	} else {
 		return hleLogDebug(Log::sceKernel, 0, "struct size was 0");

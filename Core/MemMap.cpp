@@ -31,7 +31,6 @@
 #include "Core/System.h"
 #include "Core/Core.h"
 #include "Core/ConfigValues.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/HDRemaster.h"
 #include "Core/HLE/ReplaceTables.h"
 #include "Core/MemMap.h"
@@ -505,7 +504,6 @@ void DoState(PointerWrap &p) {
 }
 
 void Shutdown() {
-	u32 flags = 0;
 	MemoryMap_Shutdown();
 	base = nullptr;
 	DEBUG_LOG(Log::MemMap, "Memory system shut down.");
@@ -589,37 +587,9 @@ void Write_Opcode_JIT(const u32 address, const Opcode& _Value) {
 	Memory::WriteUnchecked_U32(_Value.encoding, address);
 }
 
-void Memset(const u32 addr, const u8 value, const u32 size, const char *tag) {
-	if (size == 0) {
-		// We ignore invalid addresses etc if the length is zero.
-		return;
-	}
-
-	if (IsValidRange(addr, size)) {
-		uint8_t *ptr = GetPointerWriteUnchecked(addr);
-		memset(ptr, value, size);
-	} else {
-		// TODO: This mainly seems to be produced by GPUCommon::PerformMemorySet, called from
-		// Replace_memset_jak().
-		if (Memory::IsValidRange(addr, size)) {
-			for (size_t i = 0; i < size; i++) {
-				Memory::WriteUnchecked_U8(value, (u32)(addr + i));
-			}
-		}
-	}
-
-	if (tag) {
-		NotifyMemInfo(MemBlockFlags::WRITE, addr, size, tag, strlen(tag));
-	}
+void Memset(const u32 addr, const u8 value, const u32 size) {
+	if (size != 0 && IsValidRange(addr, size))
+		memset(GetPointerWriteUnchecked(addr), value, size);
 }
 
 } // namespace
-
-void PSPPointerNotifyRW(int rw, uint32_t ptr, uint32_t bytes, const char * tag, size_t tagLen) {
-	if (MemBlockInfoDetailed(bytes)) {
-		if (rw & 1)
-			NotifyMemInfo(MemBlockFlags::WRITE, ptr, bytes, tag, tagLen);
-		if (rw & 2)
-			NotifyMemInfo(MemBlockFlags::READ, ptr, bytes, tag, tagLen);
-	}
-}

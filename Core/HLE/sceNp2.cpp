@@ -308,7 +308,6 @@ static int sceNpMatching2GetMemoryStat(u32 memStatPtr)
 		return hleLogError(Log::sceNet, SCE_NP_MATCHING2_ERROR_INVALID_ARGUMENT);
 
 	*memStat = npMatching2MemStat;
-	memStat.NotifyWrite("NpMatching2GetMemoryStat");
 
 	return 0;
 }

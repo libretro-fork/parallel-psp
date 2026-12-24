@@ -115,7 +115,7 @@ void MpegSetPmpVideoSource(u32 addr, int blocks) {
 }
 
 void SceMpegAu::read(u32 addr) {
-	Memory::Memcpy(this, addr, sizeof(*this), "SceMpegAu");
+	Memory::Memcpy(this, addr, sizeof(*this));
 	pts = (pts & 0xFFFFFFFFULL) << 32 | (((u64)pts) >> 32);
 	dts = (dts & 0xFFFFFFFFULL) << 32 | (((u64)dts) >> 32);
 }
@@ -123,7 +123,7 @@ void SceMpegAu::read(u32 addr) {
 void SceMpegAu::write(u32 addr) {
 	pts = (pts & 0xFFFFFFFFULL) << 32 | (((u64)pts) >> 32);
 	dts = (dts & 0xFFFFFFFFULL) << 32 | (((u64)dts) >> 32);
-	Memory::Memcpy(addr, this, sizeof(*this), "SceMpegAu");
+	Memory::Memcpy(addr, this, sizeof(*this));
 }
 
 /*
@@ -514,8 +514,8 @@ static u32 sceMpegCreate(u32 mpegAddr, u32 dataPtr, u32 size, u32 ringbufferAddr
 	Memory::WriteUnchecked_U32(mpegHandle, mpegAddr);
 
 	// Initialize fake mpeg struct.
-	Memory::Memcpy(mpegHandle, "LIBMPEG\0", 8, "Mpeg");
-	Memory::Memcpy(mpegHandle + 8, "001\0", 4, "Mpeg");
+	Memory::Memcpy(mpegHandle, "LIBMPEG\0", 8);
+	Memory::Memcpy(mpegHandle + 8, "001\0", 4);
 	Memory::WriteUnchecked_U32(-1, mpegHandle + 12);
 	if (ringbuffer.IsValid()) {
 		Memory::WriteUnchecked_U32(ringbufferAddr, mpegHandle + 16);
@@ -1286,7 +1286,6 @@ static u32 sceMpegRingbufferPut(u32 ringbufferAddr, int numPackets, int availabl
 			// Old savestate don't use this feature (useRingbufferPutCallbackMulti), just for compatibility.
 			action->setRemainingPackets(useRingbufferPutCallbackMulti ? numPackets - desiredPacketsThisRound : 0);
 
-			u32 writePosBefore = ringbuffer->packetsWritePos;
 			u32 args[3] = { (u32)ringbuffer->data + (u32)writeOffset * 2048, desiredPacketsThisRound, (u32)ringbuffer->callback_args };
 			hleEnqueueCall(ringbuffer->callback_addr, 3, args, action);
 		}
@@ -1642,7 +1641,7 @@ static u32 sceMpegAtracDecode(u32 mpeg, u32 auAddr, u32 bufferAddr, int init)
 	// We kept track of the stream number here in sceMpegGetAtracAu().
 	ctx->mediaengine->setAudioStream(atracAu.esBuffer);
 
-	Memory::Memset(bufferAddr, 0, MPEG_ATRAC_ES_OUTPUT_SIZE, "MpegAtracClear");
+	Memory::Memset(bufferAddr, 0, MPEG_ATRAC_ES_OUTPUT_SIZE);
 	ctx->mediaengine->getAudioSamples(bufferAddr);
 	atracAu.pts = ctx->mediaengine->getAudioTimeStamp() + ctx->mpegFirstTimestamp;
 

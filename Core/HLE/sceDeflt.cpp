@@ -19,7 +19,6 @@
 
 #include "Common/CommonTypes.h"
 #include "Common/Data/Encoding/Compression.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/FunctionWrappers.h"
 #include "Core/HLE/sceDeflt.h"
@@ -51,12 +50,6 @@ static int CommonDecompress(int windowBits, u32 OutBuffer, int OutBufferLength, 
 		*crc32Addr = encoding_crc32(0, outBufferPtr, (size_t)totalOut);
 	}
 
-	if (MemBlockInfoDetailed((u32)totalIn, (u32)totalOut)) {
-		char tagData[128];
-		size_t tagSize = FormatMemWriteTagAt(tagData, sizeof(tagData), "sceDeflt/", InBuffer, (u32)totalIn);
-		NotifyMemInfo(MemBlockFlags::READ, InBuffer, (u32)totalIn, tagData, tagSize);
-		NotifyMemInfo(MemBlockFlags::WRITE, OutBuffer, (u32)totalOut, tagData, tagSize);
-	}
 
 	return hleLogDebug(Log::HLE, (int)totalOut);
 }

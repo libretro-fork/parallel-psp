@@ -464,7 +464,6 @@ u32 sceKernelReferEventFlagStatus(SceUID id, u32 statusPtr) {
 		e->nef.numWaitThreads = (int) e->waitingThreads.size();
 		if (status->size != 0) {
 			*status = e->nef;
-			status.NotifyWrite("EventFlagStatus");
 		}
 		return hleLogDebug(Log::sceKernel, 0);
 	} else {

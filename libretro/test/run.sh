@@ -11,7 +11,6 @@ python3 "$here/make_vectors.py" "$data" "$root/pspautotests/tests/cpu/cpu_alu/cp
 "$here/atrac3ptest"
 "$here/mediatest"
 "$here/gldelayedtest"
-"$here/mbitest"
 "$here/sasreverbtest"
 "$here/leaftest"
 "$here/aacstatetest" "$root/pspautotests/tests/audio/audiocodec"

@@ -196,7 +196,6 @@ static int sceNpGetOnlineId(u32 idPtr)
 
 	id.FillWithZero();
 	strncpy(id->data, npOnlineId.c_str(), sizeof(id->data));
-	id.NotifyWrite("NpGetOnlineId");
 
 	return hleLogWarning(Log::sceNet, 0, "Online ID: %s", id->data);
 }
@@ -221,7 +220,6 @@ static int sceNpGetNpId(u32 idPtr)
 
 	std::string datahex;
 	DataToHexString(id->opt, sizeof(id->opt), &datahex);
-	id.NotifyWrite("NpGetNpId");
 
 	return hleLogWarning(Log::sceNet, 0, "Online ID: %s  Options: %s", id->handle.data, datahex.c_str());
 }
@@ -243,8 +241,6 @@ static int sceNpGetAccountRegion(u32 countryCodePtr, u32 regionCodePtr)
 	INFO_LOG(Log::sceNet, "%s - Country Code: %s", __FUNCTION__, countryCode->data);
 	INFO_LOG(Log::sceNet, "%s - Region? Code: %s", __FUNCTION__, regionCode->data);
 
-	countryCode.NotifyWrite("NpGetAccountRegion");
-	regionCode.NotifyWrite("NpGetAccountRegion");
 
 	return hleNoLog(0);
 }
@@ -262,7 +258,6 @@ static int sceNpGetMyLanguages(u32 langListPtr)
 	INFO_LOG(Log::sceNet, "%s - Language3 Code: %d", __FUNCTION__, npMyLangList.language3);
 
 	*langList = npMyLangList;
-	langList.NotifyWrite("NpGetMyLanguages");
 
 	return hleNoLog(0);
 }
@@ -285,7 +280,6 @@ static int sceNpGetUserProfile(u32 profilePtr)
 	INFO_LOG(Log::sceNet, "%s - Options?: %s", __FUNCTION__, datahex.c_str());
 	INFO_LOG(Log::sceNet, "%s - Avatar URL: %s", __FUNCTION__, profile->icon.data);
 
-	profile.NotifyWrite("NpGetUserProfile");
 
 	return hleNoLog(0);
 }
@@ -334,7 +328,6 @@ int sceNpAuthGetMemoryStat(u32 memStatAddr)
 		return hleLogError(Log::sceNet, SCE_NP_AUTH_ERROR_INVALID_ARGUMENT, "invalid arg");
 
 	*memStat = npAuthMemStat;
-	memStat.NotifyWrite("NpAuthGetMemoryStat");
 
 	return hleLogWarning(Log::sceNet, 0);
 }
@@ -424,7 +417,7 @@ int sceNpAuthGetTicket(u32 requestId, u32 bufferAddr, u32 length) {
 	}
 
 	int result = length;
-	Memory::Memset(bufferAddr, 0, length, "NpAuthGetTicket");
+	Memory::Memset(bufferAddr, 0, length);
 	SceNpTicket ticket = {};
 	// Dummy Login ticket returned as Login response. Dummy ticket contents were taken from https://www.psdevwiki.com/ps3/X-I-5-Ticket
 	ticket.header.version = TICKET_VER_2_1;
@@ -453,9 +446,9 @@ int sceNpAuthGetTicket(u32 requestId, u32 bufferAddr, u32 length) {
 	ofs += writeTicketParam(buf + ofs, PARAM_TYPE_NULL);
 	ticket.section.type = SECTION_TYPE_BODY;
 	ticket.section.size = ofs;
-	Memory::Memcpy(bufferAddr, &ticket, sizeof(SceNpTicket), "NpAuthGetTicket");
+	Memory::Memcpy(bufferAddr, &ticket, sizeof(SceNpTicket));
 	SceNpTicketSection footer = { SECTION_TYPE_FOOTER, 32 }; // footer section? ie. 32-bytes on version 2.1 containing 4-chars ASCII + 20-chars ASCII
-	Memory::Memcpy(bufferAddr + sizeof(ticket) + ofs, &footer, sizeof(SceNpTicketSection), "NpAuthGetTicket");
+	Memory::Memcpy(bufferAddr + sizeof(ticket) + ofs, &footer, sizeof(SceNpTicketSection));
 	ofs += sizeof(footer);
 	ofs += writeTicketParam(buf + ofs, PARAM_TYPE_STRING_ASCII, "\x34\xcd\x3c\xa9", 4);
 	ofs += writeTicketParam(buf + ofs, PARAM_TYPE_STRING_ASCII, "\x3a\x4b\x42\x66\x92\xda\x6b\x7c\xb7\x4c\xe8\xd9\x4f\x2b\x77\x15\x91\xb8\xa4\xa9", 20); // 20 random letters, token key or SceNpSignature?

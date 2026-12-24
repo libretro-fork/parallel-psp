@@ -7,7 +7,6 @@
 #include "Common/Data/Convert/ColorConv.h"
 
 #include "Core/Config.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/System.h"
 #include "GPU/GPUState.h"
 
@@ -455,18 +454,6 @@ void DrawSprite(const VertexData &v0, const VertexData &v1, const BinCoords &ran
 		}
 	}
 
-#if defined(SOFTGPU_MEMORY_TAGGING_BASIC) || defined(SOFTGPU_MEMORY_TAGGING_DETAILED)
-	uint32_t bpp = pixelID.FBFormat() == GE_FORMAT_8888 ? 4 : 2;
-	char tag[64]{};
-	// char ztag[64]{};
-	int tagLen = snprintf(tag, sizeof(tag), "DisplayListR_%08x", state.listPC);
-	// int ztagLen = snprintf(ztag, sizeof(ztag), "DisplayListRZ_%08x", state.listPC);
-
-	for (int y = pos0.y; y < pos1.y; y++) {
-		uint32_t row = gstate.getFrameBufAddress() + y * pixelID.cached.framebufStride * bpp;
-		NotifyMemInfo(MemBlockFlags::WRITE, row + pos0.x * bpp, (pos1.x - pos0.x) * bpp, tag, tagLen);
-	}
-#endif
 }
 
 bool g_needsClearAfterDialog = false;

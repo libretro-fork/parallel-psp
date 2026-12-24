@@ -21,7 +21,6 @@
 #include "Core/Debugger/WebSocket.h"
 #include "Core/Debugger/Breakpoints.h"
 #include "Core/Debugger/LineInfo.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/Debugger/SymbolMap.h"
 #include "Core/MemMap.h"
 #include "Core/MIPS/MIPSAnalyst.h"

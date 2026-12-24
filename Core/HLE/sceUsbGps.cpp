@@ -118,12 +118,10 @@ static int sceUsbGpsGetData(u32 gpsDataAddr, u32 satDataAddr) {
 	auto gpsData = PSPPointer<GpsData>::Create(gpsDataAddr);
 	if (gpsData.IsValid()) {
 		*gpsData = *GPS::getGpsData();
-		gpsData.NotifyWrite("UsbGpsGetData");
 	}
 	auto satData = PSPPointer<SatData>::Create(satDataAddr);
 	if (satData.IsValid()) {
 		*satData = *GPS::getSatData();
-		gpsData.NotifyWrite("UsbGpsGetData");
 	}
 	return 0;
 }

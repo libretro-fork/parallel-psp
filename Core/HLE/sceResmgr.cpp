@@ -18,7 +18,6 @@
 #include <vector>
 
 #include "Core/MemMap.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/ELF/PrxDecrypter.h"
 #include "Core/HLE/FunctionWrappers.h"
 #include "Core/HLE/HLE.h"
@@ -59,7 +58,6 @@ static int sceResmgr_9DC14891(u32 bufferAddr, int bufferSize, u32 resultLengthAd
 	}
 
 	memcpy(buffer, decrypted.data(), decryptedSize);
-	NotifyMemInfo(MemBlockFlags::WRITE, bufferAddr, decryptedSize, "sceResmgrDecrypt");
 	if (Memory::IsValidAddress(resultLengthAddr))
 		Memory::WriteUnchecked_U32(decryptedSize, resultLengthAddr);
 	// A correctly decrypted index starts "release:", so say whether it does - a wrong-but-plausible

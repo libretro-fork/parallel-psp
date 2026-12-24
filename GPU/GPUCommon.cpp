@@ -16,7 +16,6 @@
 #include "Core/Config.h"
 #include "Core/Core.h"
 #include "Core/CoreTiming.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/MemMap.h"
 #include "Core/HW/VideoMemory.h"
 #include "Common/LogOnce.h"
@@ -1925,9 +1924,6 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 	bool srcWraps = Memory::IsVRAMAddress(srcBasePtr) && !srcValid;
 	bool dstWraps = Memory::IsVRAMAddress(dstBasePtr) && !dstValid;
 
-	char tag[128];
-	size_t tagSize = 0;
-
 	// Tell the framebuffer manager to take action if possible. If it does the entire thing, let's just return.
 	if (!framebufferManager_ || !framebufferManager_->NotifyBlockTransferBefore(dstBasePtr, dstStride, dstX, dstY, srcBasePtr, srcStride, srcX, srcY, width, height, bpp, skipDrawReason)) {
 		// Do the copy! (Hm, if we detect a drawn video frame (see below) then we could maybe skip this?)
@@ -1944,28 +1940,15 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 			u8 *dstp = Memory::GetPointerWriteOrException(dstLineStartAddr);
 			memcpy(dstp, srcp, bytesToCopy);
 
-			if (MemBlockInfoDetailed(bytesToCopy)) {
-				NotifyMemInfoCopy(dst, src, bytesToCopy, "GPUBlockTransfer/");
-			}
 		} else if ((srcDstOverlap || srcWraps || dstWraps) && (srcValid || srcWraps) && (dstValid || dstWraps)) {
 			// This path means we have either src/dst overlap, OR one or both of src and dst wrap.
 			// This should be uncommon so it's the slowest path.
 			u32 bytesToCopy = width * bpp;
-			bool notifyDetail = MemBlockInfoDetailed(srcWraps || dstWraps ? 64 : bytesToCopy);
-			bool notifyAll = !notifyDetail && MemBlockInfoDetailed(srcSize, dstSize);
-			if (notifyDetail || notifyAll) {
-				tagSize = FormatMemWriteTagAt(tag, sizeof(tag), "GPUBlockTransfer/", src, srcSize);
-			}
-
-			auto notifyingMemmove = [&](u32 d, u32 s, u32 sz) {
+			auto memmoveAt = [](u32 d, u32 s, u32 sz) {
 				const u8 *srcp = Memory::GetPointerOrException(s);
 				u8 *dstp = Memory::GetPointerWriteOrException(d);
 				memmove(dstp, srcp, sz);
 
-				if (notifyDetail) {
-					NotifyMemInfo(MemBlockFlags::READ, s, sz, tag, tagSize);
-					NotifyMemInfo(MemBlockFlags::WRITE, d, sz, tag, tagSize);
-				}
 			};
 
 			for (int y = 0; y < height; y++) {
@@ -1988,11 +1971,6 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 						memmove(dstp + i, srcp + i, chunk);
 					}
 
-					// If we're tracking detail, it's useful to have the gaps illustrated properly.
-					if (notifyDetail) {
-						NotifyMemInfo(MemBlockFlags::READ, srcLineStartAddr, bytesToCopy, tag, tagSize);
-						NotifyMemInfo(MemBlockFlags::WRITE, dstLineStartAddr, bytesToCopy, tag, tagSize);
-					}
 				} else {
 					// We can wrap at any point, so along with overlap this gets a bit complicated.
 					// We're just going to do this the slow and easy way.
@@ -2006,22 +1984,22 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 						// First chunk, for which both are valid.
 						u32 bothSize = std::min(srcValid, dstValid);
 						if (bothSize != 0)
-							notifyingMemmove(dstLinePos, srcLinePos, bothSize);
+							memmoveAt(dstLinePos, srcLinePos, bothSize);
 
 						// Now, whichever side has more valid (or the rest, if only one side must wrap.)
 						u32 exclusiveSize = std::max(srcValid, dstValid) - bothSize;
 						if (exclusiveSize != 0 && srcValid >= dstValid) {
-							notifyingMemmove(PSP_GetVidMemBase(), srcLineStartAddr + bothSize, exclusiveSize);
+							memmoveAt(PSP_GetVidMemBase(), srcLineStartAddr + bothSize, exclusiveSize);
 						} else if (exclusiveSize != 0 && srcValid < dstValid) {
-							notifyingMemmove(dstLineStartAddr + bothSize, PSP_GetVidMemBase(), exclusiveSize);
+							memmoveAt(dstLineStartAddr + bothSize, PSP_GetVidMemBase(), exclusiveSize);
 						}
 
 						// Finally, if both src and dst wrapped, that portion.
 						u32 wrappedSize = chunk - bothSize - exclusiveSize;
 						if (wrappedSize != 0 && srcValid >= dstValid) {
-							notifyingMemmove(PSP_GetVidMemBase() + exclusiveSize, PSP_GetVidMemBase(), wrappedSize);
+							memmoveAt(PSP_GetVidMemBase() + exclusiveSize, PSP_GetVidMemBase(), wrappedSize);
 						} else if (wrappedSize != 0 && srcValid < dstValid) {
-							notifyingMemmove(PSP_GetVidMemBase(), PSP_GetVidMemBase() + exclusiveSize, wrappedSize);
+							memmoveAt(PSP_GetVidMemBase(), PSP_GetVidMemBase() + exclusiveSize, wrappedSize);
 						}
 
 						srcLinePos += chunk;
@@ -2034,30 +2012,8 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 				}
 			}
 
-			if (notifyAll) {
-				if (srcWraps) {
-					u32 validSize = Memory::ClampValidSizeAt(src, srcSize);
-					NotifyMemInfo(MemBlockFlags::READ, src, validSize, tag, tagSize);
-					NotifyMemInfo(MemBlockFlags::READ, PSP_GetVidMemBase(), srcSize - validSize, tag, tagSize);
-				} else {
-					NotifyMemInfo(MemBlockFlags::READ, src, srcSize, tag, tagSize);
-				}
-				if (dstWraps) {
-					u32 validSize = Memory::ClampValidSizeAt(dst, dstSize);
-					NotifyMemInfo(MemBlockFlags::WRITE, dst, validSize, tag, tagSize);
-					NotifyMemInfo(MemBlockFlags::WRITE, PSP_GetVidMemBase(), dstSize - validSize, tag, tagSize);
-				} else {
-					NotifyMemInfo(MemBlockFlags::WRITE, dst, dstSize, tag, tagSize);
-				}
-			}
 		} else if (srcValid && dstValid) {
 			u32 bytesToCopy = width * bpp;
-			bool notifyDetail = MemBlockInfoDetailed(bytesToCopy);
-			bool notifyAll = !notifyDetail && MemBlockInfoDetailed(srcSize, dstSize);
-			if (notifyDetail || notifyAll) {
-				tagSize = FormatMemWriteTagAt(tag, sizeof(tag), "GPUBlockTransfer/", src, srcSize);
-			}
-
 			for (int y = 0; y < height; y++) {
 				u32 srcLineStartAddr = srcBasePtr + ((y + srcY) * srcStride + srcX) * bpp;
 				u32 dstLineStartAddr = dstBasePtr + ((y + dstY) * dstStride + dstX) * bpp;
@@ -2066,17 +2022,8 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 				u8 *dstp = Memory::GetPointerWriteOrException(dstLineStartAddr);
 				memcpy(dstp, srcp, bytesToCopy);
 
-				// If we're tracking detail, it's useful to have the gaps illustrated properly.
-				if (notifyDetail) {
-					NotifyMemInfo(MemBlockFlags::READ, srcLineStartAddr, bytesToCopy, tag, tagSize);
-					NotifyMemInfo(MemBlockFlags::WRITE, dstLineStartAddr, bytesToCopy, tag, tagSize);
-				}
 			}
 
-			if (notifyAll) {
-				NotifyMemInfo(MemBlockFlags::READ, src, srcSize, tag, tagSize);
-				NotifyMemInfo(MemBlockFlags::WRITE, dst, dstSize, tag, tagSize);
-			}
 		} else {
 			// This seems to cause the GE to require a break/reset on a PSP.
 			// TODO: Handle that and figure out which bytes are still copied?
@@ -2138,18 +2085,12 @@ bool GPUCommon::PerformMemoryCopy(u32 dest, u32 src, int size, GPUCopyFlag flags
 				if (Memory::IsValidRange(dest, size) && Memory::IsValidRange(src, size)) {
 					memcpy(Memory::GetPointerWriteUnchecked(dest), Memory::GetPointerUnchecked(src), size);
 				}
-				if (MemBlockInfoDetailed(size)) {
-					NotifyMemInfoCopy(dest, src, size, "GPUMemcpy/");
-				}
 			}
 		}
 		InvalidateCache(dest, size, GPU_INVALIDATE_HINT);
 		return true;
 	}
 
-	if (MemBlockInfoDetailed(size)) {
-		NotifyMemInfoCopy(dest, src, size, "GPUMemcpy/");
-	}
 	InvalidateCache(dest, size, GPU_INVALIDATE_HINT);
 	if (!(flags & GPUCopyFlag::DEBUG_NOTIFIED))
 		recorder_.NotifyMemcpy(dest, src, size);
@@ -2176,14 +2117,13 @@ bool GPUCommon::PerformMemorySet(u32 dest, u8 v, int size) {
 
 	// This may indicate a memset, usually to 0, of a framebuffer.
 	if (framebufferManager_->MayIntersectFramebufferColor(dest)) {
-		Memory::Memset(dest, v, size, "GPUMemset");
+		Memory::Memset(dest, v, size);
 		if (!framebufferManager_->NotifyFramebufferCopy(dest, dest, size, GPUCopyFlag::MEMSET, gstate_c.skipDrawReason)) {
 			InvalidateCache(dest, size, GPU_INVALIDATE_HINT);
 		}
 		return true;
 	}
 
-	NotifyMemInfo(MemBlockFlags::WRITE, dest, size, "GPUMemset");
 	// Or perhaps a texture, let's invalidate.
 	InvalidateCache(dest, size, GPU_INVALIDATE_HINT);
 	recorder_.NotifyMemset(dest, v, size);

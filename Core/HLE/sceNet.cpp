@@ -1021,7 +1021,6 @@ static u32 sceWlanGetEtherAddr(u32 addrAddr) {
 			Memory::Memset(addrAddr, 0, 6);
 		}
 	}
-	NotifyMemInfo(MemBlockFlags::WRITE, addrAddr, 6, "WlanEtherAddr");
 
 	return hleDelayResult(hleLogDebug(Log::sceNet, 0), "get ether mac", 200);
 }
@@ -1116,7 +1115,6 @@ static int sceNetGetMallocStat(u32 statPtr) {
 		return hleLogError(Log::sceNet, 0, "invalid address");
 
 	*stat = netMallocStat;
-	stat.NotifyWrite("sceNetGetMallocStat");
 	return hleLogVerbose(Log::sceNet, 0);
 }
 
@@ -1260,7 +1258,6 @@ static int sceNetApctlGetInfo(int code, u32 pInfoAddr) {
 		if (!Memory::IsValidRange(pInfoAddr, APCTL_PROFILENAME_MAXLEN))
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::MemcpyUnchecked(pInfoAddr, netApctlInfo.name, APCTL_PROFILENAME_MAXLEN);
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, APCTL_PROFILENAME_MAXLEN, "NetApctlGetInfo");
 		DEBUG_LOG(Log::sceNet, "ApctlInfo - ProfileName: %s", netApctlInfo.name);
 		break;
 	case PSP_NET_APCTL_INFO_BSSID:
@@ -1268,57 +1265,48 @@ static int sceNetApctlGetInfo(int code, u32 pInfoAddr) {
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::MemcpyUnchecked(pInfoAddr, netApctlInfo.bssid, ETHER_ADDR_LEN);
 		DEBUG_LOG(Log::sceNet, "ApctlInfo - BSSID: %s", mac2str((SceNetEtherAddr*)&netApctlInfo.bssid).c_str());
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, ETHER_ADDR_LEN, "NetApctlGetInfo");
 		break;
 	case PSP_NET_APCTL_INFO_SSID:
 		if (!Memory::IsValidRange(pInfoAddr, APCTL_SSID_MAXLEN))
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::MemcpyUnchecked(pInfoAddr, netApctlInfo.ssid, APCTL_SSID_MAXLEN);
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, APCTL_SSID_MAXLEN, "NetApctlGetInfo");
 		DEBUG_LOG(Log::sceNet, "ApctlInfo - SSID: %s", netApctlInfo.ssid);
 		break;
 	case PSP_NET_APCTL_INFO_SSID_LENGTH:
 		if (!Memory::IsValidRange(pInfoAddr, 4))
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::WriteUnchecked_U32(netApctlInfo.ssidLength, pInfoAddr);
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, 4, "NetApctlGetInfo");
 		break;
 	case PSP_NET_APCTL_INFO_SECURITY_TYPE:
 		if (!Memory::IsValidRange(pInfoAddr, 4))
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::WriteUnchecked_U32(netApctlInfo.securityType, pInfoAddr);
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, 4, "NetApctlGetInfo");
 		break;
 	case PSP_NET_APCTL_INFO_STRENGTH:
 		if (!Memory::IsValidRange(pInfoAddr, 1))
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::WriteUnchecked_U8(netApctlInfo.strength, pInfoAddr);
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, 1, "NetApctlGetInfo");
 		break;
 	case PSP_NET_APCTL_INFO_CHANNEL:
 		if (!Memory::IsValidRange(pInfoAddr, 1))
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::WriteUnchecked_U8(netApctlInfo.channel, pInfoAddr);
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, 1, "NetApctlGetInfo");
 		break;
 	case PSP_NET_APCTL_INFO_POWER_SAVE:
 		if (!Memory::IsValidRange(pInfoAddr, 1))
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::WriteUnchecked_U8(netApctlInfo.powerSave, pInfoAddr);
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, 1, "NetApctlGetInfo");
 		break;
 	case PSP_NET_APCTL_INFO_IP:
 		if (!Memory::IsValidRange(pInfoAddr, APCTL_IPADDR_MAXLEN))
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::MemcpyUnchecked(pInfoAddr, netApctlInfo.ip, APCTL_IPADDR_MAXLEN);
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, APCTL_IPADDR_MAXLEN, "NetApctlGetInfo");
 		DEBUG_LOG(Log::sceNet, "ApctlInfo - IP: %s", netApctlInfo.ip);
 		break;
 	case PSP_NET_APCTL_INFO_SUBNETMASK:
 		if (!Memory::IsValidRange(pInfoAddr, APCTL_IPADDR_MAXLEN))
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::MemcpyUnchecked(pInfoAddr, netApctlInfo.subNetMask, APCTL_IPADDR_MAXLEN);
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, APCTL_IPADDR_MAXLEN, "NetApctlGetInfo");
 		DEBUG_LOG(Log::sceNet, "ApctlInfo - SubNet Mask: %s", netApctlInfo.subNetMask);
 		break;
 	case PSP_NET_APCTL_INFO_GATEWAY:
@@ -1331,14 +1319,12 @@ static int sceNetApctlGetInfo(int code, u32 pInfoAddr) {
 		if (!Memory::IsValidRange(pInfoAddr, APCTL_IPADDR_MAXLEN))
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::MemcpyUnchecked(pInfoAddr, netApctlInfo.primaryDns, APCTL_IPADDR_MAXLEN);
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, APCTL_IPADDR_MAXLEN, "NetApctlGetInfo");
 		DEBUG_LOG(Log::sceNet, "ApctlInfo - Primary DNS: %s", netApctlInfo.primaryDns);
 		break;
 	case PSP_NET_APCTL_INFO_SECDNS:
 		if (!Memory::IsValidRange(pInfoAddr, APCTL_IPADDR_MAXLEN))
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::MemcpyUnchecked(pInfoAddr, netApctlInfo.secondaryDns, APCTL_IPADDR_MAXLEN);
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, APCTL_IPADDR_MAXLEN, "NetApctlGetInfo");
 		DEBUG_LOG(Log::sceNet, "ApctlInfo - Secondary DNS: %s", netApctlInfo.secondaryDns);
 		break;
 	case PSP_NET_APCTL_INFO_USE_PROXY:
@@ -1346,38 +1332,32 @@ static int sceNetApctlGetInfo(int code, u32 pInfoAddr) {
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::WriteUnchecked_U32(netApctlInfo.useProxy, pInfoAddr);
 		// Memory::WriteUnchecked_U32(1, pInfoAddr);
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, 4, "NetApctlGetInfo");
 		break;
 	case PSP_NET_APCTL_INFO_PROXY_URL:
 		if (!Memory::IsValidRange(pInfoAddr, APCTL_URL_MAXLEN))
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::MemcpyUnchecked(pInfoAddr, netApctlInfo.proxyUrl, APCTL_URL_MAXLEN);
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, APCTL_URL_MAXLEN, "NetApctlGetInfo");
 		DEBUG_LOG(Log::sceNet, "ApctlInfo - Proxy URL: %s", netApctlInfo.proxyUrl);
 		break;
 	case PSP_NET_APCTL_INFO_PROXY_PORT:
 		if (!Memory::IsValidRange(pInfoAddr, 2))
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::WriteUnchecked_U16(netApctlInfo.proxyPort, pInfoAddr);
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, 2, "NetApctlGetInfo");
 		break;
 	case PSP_NET_APCTL_INFO_8021_EAP_TYPE:
 		if (!Memory::IsValidRange(pInfoAddr, 4))
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::WriteUnchecked_U32(netApctlInfo.eapType, pInfoAddr);
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, 4, "NetApctlGetInfo");
 		break;
 	case PSP_NET_APCTL_INFO_START_BROWSER:
 		if (!Memory::IsValidRange(pInfoAddr, 4))
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::WriteUnchecked_U32(netApctlInfo.startBrowser, pInfoAddr);
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, 4, "NetApctlGetInfo");
 		break;
 	case PSP_NET_APCTL_INFO_WIFISP:
 		if (!Memory::IsValidRange(pInfoAddr, 4))
 			return hleLogError(Log::sceNet, -1, "apctl invalid arg");
 		Memory::WriteUnchecked_U32(netApctlInfo.wifisp, pInfoAddr);
-		NotifyMemInfo(MemBlockFlags::WRITE, pInfoAddr, 4, "NetApctlGetInfo");
 		break;
 	default:
 		return hleLogError(Log::sceNet, SCE_NET_APCTL_ERROR_INVALID_CODE, "apctl invalid code");
@@ -1574,22 +1554,22 @@ int NetApctl_GetBSSDescEntryUser(int entryId, int infoId, u32 resultAddr) {
 	switch (infoId) {
 	case PSP_NET_APCTL_DESC_IBSS: // IBSS, 6 bytes
 		if (entryId == 0)
-			Memory::Memcpy(resultAddr, netApctlInfo.bssid, sizeof(netApctlInfo.bssid), "GetBSSDescEntryUser");
+			Memory::Memcpy(resultAddr, netApctlInfo.bssid, sizeof(netApctlInfo.bssid));
 		else {
 			// Generate a BSSID/MAC address
 			char dummyMAC[ETHER_ADDR_LEN];
 			memset(dummyMAC, entryId, sizeof(dummyMAC));
 			// Making sure the 1st 2-bits on the 1st byte of OUI are zero to prevent issue with some games (ie. Gran Turismo)
 			dummyMAC[0] &= 0xfc;
-			Memory::Memcpy(resultAddr, dummyMAC, sizeof(dummyMAC), "GetBSSDescEntryUser");
+			Memory::Memcpy(resultAddr, dummyMAC, sizeof(dummyMAC));
 		}
 		break;
 	case PSP_NET_APCTL_DESC_SSID_NAME:
 		// Return 32 bytes
 		if (entryId == 0)
-			Memory::Memcpy(resultAddr, netApctlInfo.ssid, sizeof(netApctlInfo.ssid), "GetBSSDescEntryUser");
+			Memory::Memcpy(resultAddr, netApctlInfo.ssid, sizeof(netApctlInfo.ssid));
 		else {
-			Memory::Memcpy(resultAddr, dummySSID, sizeof(dummySSID), "GetBSSDescEntryUser");
+			Memory::Memcpy(resultAddr, dummySSID, sizeof(dummySSID));
 		}
 		break;
 	case PSP_NET_APCTL_DESC_SSID_NAME_LENGTH:

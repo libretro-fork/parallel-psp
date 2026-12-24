@@ -86,7 +86,6 @@ static void Md5ContextWrite(PSPPointer<PSPMd5Context> &ctx, const MD5_CTX *in) {
 	ctx->ullTotalLen = total;
 	ctx->usRemains = (u16)(total & 0x3F);
 	ctx->usComputed = 0;
-	ctx.NotifyWrite("Md5Context");
 }
 
 // Hardware streams every byte through buf on its way into the digest, so after a whole-block
@@ -105,7 +104,6 @@ static void Md5ContextFillBuf(PSPPointer<PSPMd5Context> &ctx, u64 totalBefore, c
 	for (u32 i = 0; i < len; i++) {
 		ctx->buf[(u32)((totalBefore + i) % 64)] = data[i];
 	}
-	ctx.NotifyWrite("Md5Context");
 }
 
 // Init touches only the state and the counters - buf and the pad word are left as they were.
@@ -122,7 +120,6 @@ static int Md5BlockInit(u32 ctxAddr) {
 	ctx->usRemains = 0;
 	ctx->usComputed = 0;
 	ctx->ullTotalLen = 0;
-	ctx.NotifyWrite("Md5Context");
 	return hleLogDebug(Log::HLE, 0);
 }
 
@@ -263,7 +260,6 @@ static void Sha1ContextUpdate(PSPPointer<PSPSha1Context> &ctx, const u8 *data, u
 	const u32 tail = len & 0x3F;
 	if (tail)
 		memcpy(ctx->buf + at, data + (len - tail), tail);
-	ctx.NotifyWrite("Sha1Context");
 }
 
 static int Sha1BlockInit(u32 ctxAddr) {
@@ -276,7 +272,6 @@ static int Sha1BlockInit(u32 ctxAddr) {
 	ctx->usRemains = 0;
 	ctx->usComputed = 0;
 	ctx->ullTotalLen = 0;
-	ctx.NotifyWrite("Sha1Context");
 	return hleLogDebug(Log::HLE, 0);
 }
 

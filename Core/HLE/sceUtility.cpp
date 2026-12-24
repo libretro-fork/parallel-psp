@@ -1163,13 +1163,11 @@ static int sceUtilityGetNetParam(int id, int param, u32 dataAddr) {
 		if (!Memory::IsValidRange(dataAddr, APCTL_PROFILENAME_MAXLEN))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::MemcpyUnchecked(dataAddr, name, APCTL_PROFILENAME_MAXLEN);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, APCTL_PROFILENAME_MAXLEN, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_SSID:
 		if (!Memory::IsValidRange(dataAddr, APCTL_SSID_MAXLEN))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::MemcpyUnchecked(dataAddr, netApctlInfo.ssid, APCTL_SSID_MAXLEN);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, APCTL_SSID_MAXLEN, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_SECURE:
 		// 0 is no security.
@@ -1179,7 +1177,6 @@ static int sceUtilityGetNetParam(int id, int param, u32 dataAddr) {
 		if (!Memory::IsValidRange(dataAddr, 4))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::WriteUnchecked_U32(1, dataAddr); // WEP 64-bit
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, 4, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_WEPKEY:
 		// WEP 64-bit = 10 hex digits key or 5-digit ASCII equivalent
@@ -1189,7 +1186,6 @@ static int sceUtilityGetNetParam(int id, int param, u32 dataAddr) {
 		if (!Memory::IsValidRange(dataAddr, 5))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::MemcpyUnchecked(dataAddr, dummyWEPKey, 5);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, 5, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_IS_STATIC_IP:
 		// 0 is DHCP.
@@ -1198,25 +1194,21 @@ static int sceUtilityGetNetParam(int id, int param, u32 dataAddr) {
 		if (!Memory::IsValidRange(dataAddr, 4))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::WriteUnchecked_U32(1, dataAddr);  // static IP
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, 4, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_IP:
 		if (!Memory::IsValidRange(dataAddr, APCTL_IPADDR_MAXLEN))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::MemcpyUnchecked(dataAddr, netApctlInfo.ip, APCTL_IPADDR_MAXLEN);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, APCTL_IPADDR_MAXLEN, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_NETMASK:
 		if (!Memory::IsValidRange(dataAddr, APCTL_IPADDR_MAXLEN))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::MemcpyUnchecked(dataAddr, netApctlInfo.subNetMask, APCTL_IPADDR_MAXLEN);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, APCTL_IPADDR_MAXLEN, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_ROUTE:
 		if (!Memory::IsValidRange(dataAddr, APCTL_IPADDR_MAXLEN))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::MemcpyUnchecked(dataAddr, netApctlInfo.gateway, APCTL_IPADDR_MAXLEN);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, APCTL_IPADDR_MAXLEN, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_MANUAL_DNS:
 		// 0 is auto.
@@ -1224,33 +1216,28 @@ static int sceUtilityGetNetParam(int id, int param, u32 dataAddr) {
 		if (!Memory::IsValidRange(dataAddr, 4))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::WriteUnchecked_U32(1, dataAddr);  // manual
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, 4, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_PRIMARYDNS:
 		if (!Memory::IsValidRange(dataAddr, APCTL_IPADDR_MAXLEN))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::MemcpyUnchecked(dataAddr, netApctlInfo.primaryDns, APCTL_IPADDR_MAXLEN);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, APCTL_IPADDR_MAXLEN, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_SECONDARYDNS:
 		if (!Memory::IsValidRange(dataAddr, APCTL_IPADDR_MAXLEN))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::MemcpyUnchecked(dataAddr, netApctlInfo.secondaryDns, APCTL_IPADDR_MAXLEN);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, APCTL_IPADDR_MAXLEN, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_PROXY_USER:
 		// FIXME: Proxy's Username max length = 255 chars?
 		if (!Memory::IsValidRange(dataAddr, 255))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::MemcpyUnchecked(dataAddr, dummyUserPass, 255);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, 255, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_PROXY_PASS:
 		// FIXME: Proxy's Password max length = 255 chars?
 		if (!Memory::IsValidRange(dataAddr, 255))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::MemcpyUnchecked(dataAddr, dummyUserPass, 255);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, 255, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_USE_PROXY:
 		// 0 is to not use proxy.
@@ -1258,19 +1245,16 @@ static int sceUtilityGetNetParam(int id, int param, u32 dataAddr) {
 		if (!Memory::IsValidRange(dataAddr, 4))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::WriteUnchecked_U32(netApctlInfo.useProxy, dataAddr);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, 4, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_PROXY_SERVER:
 		if (!Memory::IsValidRange(dataAddr, APCTL_URL_MAXLEN))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::MemcpyUnchecked(dataAddr, netApctlInfo.proxyUrl, APCTL_URL_MAXLEN);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, APCTL_URL_MAXLEN, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_PROXY_PORT:
 		if (!Memory::IsValidRange(dataAddr, 2))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::WriteUnchecked_U16(netApctlInfo.proxyPort, dataAddr);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, 2, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_VERSION:
 		// 0 is not used.
@@ -1279,13 +1263,11 @@ static int sceUtilityGetNetParam(int id, int param, u32 dataAddr) {
 		if (!Memory::IsValidRange(dataAddr, 4))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::WriteUnchecked_U32(2, dataAddr);  // new version
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, 4, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_UNKNOWN:
 		if (!Memory::IsValidRange(dataAddr, 4))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::WriteUnchecked_U32(0, dataAddr);  // reserved?
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, 4, "UtilityGetNetParam");
 		DEBUG_LOG(Log::sceUtility, "sceUtilityGetNetParam - Unknown Param(%d)", param);
 		break;
 	case PSP_NETPARAM_8021X_AUTH_TYPE:
@@ -1294,21 +1276,18 @@ static int sceUtilityGetNetParam(int id, int param, u32 dataAddr) {
 		if (!Memory::IsValidRange(dataAddr, 4))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::WriteUnchecked_U32(netApctlInfo.eapType, dataAddr);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, 4, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_8021X_USER:
 		// FIXME: 8021X's Username max length = 255 chars?
 		if (!Memory::IsValidRange(dataAddr, 255))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::MemcpyUnchecked(dataAddr, dummyUserPass, 255);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, 255, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_8021X_PASS:
 		// FIXME: 8021X's Password max length = 255 chars?
 		if (!Memory::IsValidRange(dataAddr, 255))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::MemcpyUnchecked(dataAddr, dummyUserPass, 255);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, 255, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_WPA_TYPE:
 		// 0 is key in hexadecimal format.
@@ -1316,14 +1295,12 @@ static int sceUtilityGetNetParam(int id, int param, u32 dataAddr) {
 		if (!Memory::IsValidRange(dataAddr, 4))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::WriteUnchecked_U32(1, dataAddr);  // ASCII format
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, 4, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_WPA_KEY:
 		// FIXME: WPA 256-bit = 64 hex digits key or 8 to 63-chars ASCII passphrases?
 		if (!Memory::IsValidRange(dataAddr, 63))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::MemcpyUnchecked(dataAddr, dummyWPAKey, 63);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, 63, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_BROWSER:
 		// 0 is to not start the native browser.
@@ -1331,7 +1308,6 @@ static int sceUtilityGetNetParam(int id, int param, u32 dataAddr) {
 		if (!Memory::IsValidRange(dataAddr, 4))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::WriteUnchecked_U32(netApctlInfo.startBrowser, dataAddr);
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, 4, "UtilityGetNetParam");
 		break;
 	case PSP_NETPARAM_WIFI_CONFIG:
 		// 0 is no config.
@@ -1341,7 +1317,6 @@ static int sceUtilityGetNetParam(int id, int param, u32 dataAddr) {
 		if (!Memory::IsValidRange(dataAddr, 4))
 			return hleLogError(Log::sceNet, -1, "invalid arg");
 		Memory::WriteUnchecked_U32(0, dataAddr);  // no config / netApctlInfo.wifisp ?
-		NotifyMemInfo(MemBlockFlags::WRITE, dataAddr, 4, "UtilityGetNetParam");
 		break;
 	default:
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_NETPARAM_BAD_PARAM, "invalid param=%d", param);

@@ -359,7 +359,7 @@ int PSPNetconfDialog::Update(int animSpeed) {
 
 	const bool finished = ReadStatus() == SCE_UTILITY_STATUS_FINISHED || pendingStatus == SCE_UTILITY_STATUS_FINISHED;
 	if (finished && Memory::IsValidAddress(requestAddr))
-		Memory::Memcpy(requestAddr, &request, std::min((u32)request.common.size, (u32)sizeof(request)), "NetConfDialogParam");
+		Memory::Memcpy(requestAddr, &request, std::min((u32)request.common.size, (u32)sizeof(request)));
 
 	return 0;
 }

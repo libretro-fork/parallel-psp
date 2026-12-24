@@ -31,8 +31,6 @@
 #include "Core/HLE/FunctionWrappers.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/MIPS/MIPS.h"
-
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceKernelInterrupt.h"
@@ -702,7 +700,6 @@ static u32 sceKernelMemset(u32 addr, u32 fillc, u32 n) {
 			Memory::Memset(addr, c, n);
 		}
 	}
-	NotifyMemInfo(MemBlockFlags::WRITE, addr, n, "KernelMemset");
 	return hleLogDebug(Log::sceKernel, addr);
 }
 
@@ -740,9 +737,6 @@ static u32 sceKernelMemcpy(u32 dst, u32 src, u32 size) {
 		}
 	}
 
-	if (MemBlockInfoDetailed(size)) {
-		NotifyMemInfoCopy(dst, src, size, "KernelMemcpy/");
-	}
 
 	return hleLogDebug(Log::sceKernel, dst);
 }
@@ -772,9 +766,6 @@ const HLEFunction Kernel_Library[] =
 static u32 sysclib_memcpy(u32 dst, u32 src, u32 size) {	
 	if (Memory::IsValidRange(dst, size) && Memory::IsValidRange(src, size)) {
 		memcpy(Memory::GetPointerWriteUnchecked(dst), Memory::GetPointerUnchecked(src), size);
-	}
-	if (MemBlockInfoDetailed(size)) {
-		NotifyMemInfoCopy(dst, src, size, "KernelMemcpy/");
 	}
 	return dst;
 }
@@ -879,7 +870,6 @@ static u32 sysclib_memset(u32 destAddr, int data, int size) {
 	if (Memory::IsValidRange(destAddr, size)) {
 		memset(Memory::GetPointerWriteUnchecked(destAddr), data, size);
 	}
-	NotifyMemInfo(MemBlockFlags::WRITE, destAddr, size, "KernelMemset");
 	return hleLogVerbose(Log::sceKernel, 0);
 }
 
@@ -909,9 +899,6 @@ static int sysclib_strncmp(u32 s1, u32 s2, u32 size) {
 static u32 sysclib_memmove(u32 dst, u32 src, u32 size) {
 	if (Memory::IsValidRange(dst, size) && Memory::IsValidRange(src, size)) {
 		memmove(Memory::GetPointerWriteUnchecked(dst), Memory::GetPointerUnchecked(src), size);
-	}
-	if (MemBlockInfoDetailed(size)) {
-		NotifyMemInfoCopy(dst, src, size, "KernelMemmove/");
 	}
 	return hleLogVerbose(Log::sceKernel, 0);
 }

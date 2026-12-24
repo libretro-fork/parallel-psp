@@ -25,7 +25,6 @@
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/StringUtils.h"
 #include "Core/Config.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/MemMap.h"
 #include "Core/Util/PPGeDraw.h"
 #include "GPU/GPUState.h"
@@ -172,12 +171,6 @@ void ComputeRasterizerState(RasterizerState *state, BinManager *binner) {
 	state->throughMode = gstate.isModeThrough();
 	state->antialiasLines = gstate.isAntiAliasEnabled();
 
-#if defined(SOFTGPU_MEMORY_TAGGING_DETAILED) || defined(SOFTGPU_MEMORY_TAGGING_BASIC)
-	DisplayList currentList{};
-	if (gpu)
-		gpu->GetCurrentDisplayList(currentList);
-	state->listPC = currentList.pc;
-#endif
 }
 
 static inline RasterizerStateFlags VertexFlags(const VertexData &v0, bool useColor) {
@@ -1301,11 +1294,6 @@ void DrawTriangleSlice(
 			return;
 	}
 
-#if defined(SOFTGPU_MEMORY_TAGGING_DETAILED) || defined(SOFTGPU_MEMORY_TAGGING_BASIC)
-	uint32_t bpp = pixelID.FBFormat() == GE_FORMAT_8888 ? 4 : 2;
-	std::string tag = StringFromFormat("DisplayListT_%08x", state.listPC);
-	std::string ztag = StringFromFormat("DisplayListTZ_%08x", state.listPC);
-#endif
 
 	const Vec4<int> v2_c0 = Vec4<int>::FromRGBA(v2.color0);
 	const Vec3<int> v2_c1 = Vec3<int>::FromRGB(v2.color1);
@@ -1511,32 +1499,11 @@ void DrawTriangleSlice(
 
 					state.drawPixel(subp.x, subp.y, z[i], fog[i], ToVec4IntArg(prim_color[i]), pixelID);
 
-#if defined(SOFTGPU_MEMORY_TAGGING_DETAILED)
-					uint32_t row = gstate.getFrameBufAddress() + subp.y * pixelID.cached.framebufStride * bpp;
-					NotifyMemInfo(MemBlockFlags::WRITE, row + subp.x * bpp, bpp, tag.c_str(), tag.size());
-					if (pixelID.depthWrite) {
-						row = gstate.getDepthBufAddress() + subp.y * pixelID.cached.depthbufStride * 2;
-						NotifyMemInfo(MemBlockFlags::WRITE, row + subp.x * 2, 2, ztag.c_str(), ztag.size());
-					}
-#endif
 				}
 			}
 		}
 	}
 
-#if !defined(SOFTGPU_MEMORY_TAGGING_DETAILED) && defined(SOFTGPU_MEMORY_TAGGING_BASIC)
-	for (int y = minY; y <= maxY; y += SCREEN_SCALE_FACTOR) {
-		DrawingCoords p = TransformUnit::ScreenToDrawing(minX, y);
-		DrawingCoords pend = TransformUnit::ScreenToDrawing(maxX, y);
-		uint32_t row = gstate.getFrameBufAddress() + p.y * pixelID.cached.framebufStride * bpp;
-		NotifyMemInfo(MemBlockFlags::WRITE, row + p.x * bpp, (pend.x - p.x) * bpp, tag.c_str(), tag.size());
-
-		if (pixelID.depthWrite) {
-			row = gstate.getDepthBufAddress() + p.y * pixelID.cached.depthbufStride * 2;
-			NotifyMemInfo(MemBlockFlags::WRITE, row + p.x * 2, (pend.x - p.x) * 2, ztag.c_str(), ztag.size());
-		}
-	}
-#endif
 }
 
 // Draws triangle, vertices specified in counter-clockwise direction
@@ -1674,11 +1641,6 @@ void DrawRectangle(const VertexData &v0, const VertexData &v1, const BinCoords &
 			return;
 	}
 
-#if defined(SOFTGPU_MEMORY_TAGGING_DETAILED) || defined(SOFTGPU_MEMORY_TAGGING_BASIC)
-	uint32_t bpp = state.pixelID.FBFormat() == GE_FORMAT_8888 ? 4 : 2;
-	std::string tag = StringFromFormat("DisplayListR_%08x", state.listPC);
-	std::string ztag = StringFromFormat("DisplayListRZ_%08x", state.listPC);
-#endif
 
 	for (int64_t curY = minY; curY <= maxY; curY += SCREEN_SCALE_FACTOR * 2, rowST += sty) {
 		DrawingCoords p = TransformUnit::ScreenToDrawing(minX, curY);
@@ -1751,31 +1713,10 @@ void DrawRectangle(const VertexData &v0, const VertexData &v1, const BinCoords &
 
 				state.drawPixel(subp.x, subp.y, z[i], fog[i], ToVec4IntArg(prim_color[i]), state.pixelID);
 
-#if defined(SOFTGPU_MEMORY_TAGGING_DETAILED)
-				uint32_t row = gstate.getFrameBufAddress() + subp.y * state.pixelID.cached.framebufStride * bpp;
-				NotifyMemInfo(MemBlockFlags::WRITE, row + subp.x * bpp, bpp, tag.c_str(), tag.size());
-				if (state.pixelID.depthWrite) {
-					row = gstate.getDepthBufAddress() + subp.y * state.pixelID.cached.depthbufStride * 2;
-					NotifyMemInfo(MemBlockFlags::WRITE, row + subp.x * 2, 2, ztag.c_str(), ztag.size());
-				}
-#endif
 			}
 		}
 	}
 
-#if !defined(SOFTGPU_MEMORY_TAGGING_DETAILED) && defined(SOFTGPU_MEMORY_TAGGING_BASIC)
-	for (int y = minY; y <= maxY; y += SCREEN_SCALE_FACTOR) {
-		DrawingCoords p = TransformUnit::ScreenToDrawing(minX, y);
-		DrawingCoords pend = TransformUnit::ScreenToDrawing(maxX, y);
-		uint32_t row = gstate.getFrameBufAddress() + p.y * state.pixelID.cached.framebufStride * bpp;
-		NotifyMemInfo(MemBlockFlags::WRITE, row + p.x * bpp, (pend.x - p.x) * bpp, tag.c_str(), tag.size());
-
-		if (state.pixelID.depthWrite) {
-			row = gstate.getDepthBufAddress() + p.y * state.pixelID.cached.depthbufStride * 2;
-			NotifyMemInfo(MemBlockFlags::WRITE, row + p.x * 2, (pend.x - p.x) * 2, ztag.c_str(), ztag.size());
-		}
-	}
-#endif
 }
 
 void DrawPoint(const VertexData &v0, const BinCoords &range, const RasterizerState &state) {
@@ -1839,19 +1780,6 @@ void DrawPoint(const VertexData &v0, const BinCoords &range, const RasterizerSta
 
 	state.drawPixel(p.x, p.y, z, fog, ToVec4IntArg(prim_color), pixelID);
 
-#if defined(SOFTGPU_MEMORY_TAGGING_DETAILED) || defined(SOFTGPU_MEMORY_TAGGING_BASIC)
-	uint32_t bpp = pixelID.FBFormat() == GE_FORMAT_8888 ? 4 : 2;
-	std::string tag = StringFromFormat("DisplayListP_%08x", state.listPC);
-
-	uint32_t row = gstate.getFrameBufAddress() + p.y * pixelID.cached.framebufStride * bpp;
-	NotifyMemInfo(MemBlockFlags::WRITE, row + p.x * bpp, bpp, tag.c_str(), tag.size());
-
-	if (pixelID.depthWrite) {
-		std::string ztag = StringFromFormat("DisplayListPZ_%08x", state.listPC);
-		row = gstate.getDepthBufAddress() + p.y * pixelID.cached.depthbufStride * 2;
-		NotifyMemInfo(MemBlockFlags::WRITE, row + p.x * 2, 2, ztag.c_str(), ztag.size());
-	}
-#endif
 }
 
 void ClearRectangle(const VertexData &v0, const VertexData &v1, const BinCoords &range, const RasterizerState &state) {
@@ -1900,13 +1828,6 @@ void ClearRectangle(const VertexData &v0, const VertexData &v1, const BinCoords 
 			}
 		}
 
-#if defined(SOFTGPU_MEMORY_TAGGING_DETAILED) || defined(SOFTGPU_MEMORY_TAGGING_BASIC)
-		std::string tag = StringFromFormat("DisplayListXZ_%08x", state.listPC);
-		for (int y = pprime.y; y <= pend.y; ++y) {
-			uint32_t row = gstate.getDepthBufAddress() + y * pixelID.cached.depthbufStride * 2;
-			NotifyMemInfo(MemBlockFlags::WRITE, row + pprime.x * 2, w * 2, tag.c_str(), tag.size());
-		}
-#endif
 	}
 
 	// Note: this stays 0xFFFFFFFF if keeping color and alpha, even for 16-bit.
@@ -2034,16 +1955,6 @@ void ClearRectangle(const VertexData &v0, const VertexData &v1, const BinCoords 
 		}
 	}
 
-#if defined(SOFTGPU_MEMORY_TAGGING_DETAILED) || defined(SOFTGPU_MEMORY_TAGGING_BASIC)
-	if (keepOldMask != 0xFFFFFFFF) {
-		uint32_t bpp = pixelID.FBFormat() == GE_FORMAT_8888 ? 4 : 2;
-		std::string tag = StringFromFormat("DisplayListX_%08x", state.listPC);
-		for (int y = pprime.y; y < pend.y; ++y) {
-			uint32_t row = gstate.getFrameBufAddress() + y * pixelID.cached.framebufStride * bpp;
-			NotifyMemInfo(MemBlockFlags::WRITE, row + pprime.x * bpp, w * bpp, tag.c_str(), tag.size());
-		}
-	}
-#endif
 }
 
 // Which pixels a line lights, as the GE does it (gpu/probe exp72: one pixel of 320 random lines differs,
@@ -2225,7 +2136,6 @@ void DrawLine(const VertexData &v0, const VertexData &v1, const BinCoords &range
 
 	int dx = b.x - a.x;
 	int dy = b.y - a.y;
-	int dz = b.z - a.z;
 
 	int steps;
 	if (abs(dx) < abs(dy))
@@ -2251,10 +2161,6 @@ void DrawLine(const VertexData &v0, const VertexData &v1, const BinCoords &range
 	const Vec3<int> v0_c1 = Vec3<int>::FromRGB(v0.color1);
 	const Vec3<int> v1_c1 = Vec3<int>::FromRGB(v1.color1);
 
-#if defined(SOFTGPU_MEMORY_TAGGING_DETAILED) || defined(SOFTGPU_MEMORY_TAGGING_BASIC)
-	std::string tag = StringFromFormat("DisplayListL_%08x", state.listPC);
-	std::string ztag = StringFromFormat("DisplayListLZ_%08x", state.listPC);
-#endif
 
 	const int steps1 = steps == 0 ? 1 : steps;
 	const LineUV lineUV = state.enableTextures && !state.throughMode ? ComputeLineUV(v0, v1, state.textureProj) : LineUV{};
@@ -2363,16 +2269,6 @@ void DrawLine(const VertexData &v0, const VertexData &v1, const BinCoords &range
 
 			state.drawPixel(p.x, p.y, z, fog, ToVec4IntArg(prim_color), pixelID);
 
-#if defined(SOFTGPU_MEMORY_TAGGING_DETAILED) || defined(SOFTGPU_MEMORY_TAGGING_BASIC)
-			uint32_t bpp = pixelID.FBFormat() == GE_FORMAT_8888 ? 4 : 2;
-			uint32_t row = gstate.getFrameBufAddress() + p.y * pixelID.cached.framebufStride * bpp;
-			NotifyMemInfo(MemBlockFlags::WRITE, row + p.x * bpp, bpp, tag.c_str(), tag.size());
-
-			if (pixelID.depthWrite) {
-				uint32_t row = gstate.getDepthBufAddress() + y * pixelID.cached.depthbufStride * 2;
-				NotifyMemInfo(MemBlockFlags::WRITE, row + p.x * 2, 2, ztag.c_str(), ztag.size());
-			}
-#endif
 		}
 
 	}

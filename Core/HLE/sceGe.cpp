@@ -517,7 +517,6 @@ static u32 sceGeSetCallback(u32 structAddr) {
 	ge_used_callbacks[cbID] = true;
 	auto callbackData = PSPPointer<PspGeCallbackData>::Create(structAddr);
 	ge_callback_data[cbID] = *callbackData;
-	callbackData.NotifyRead("GeSetCallback");
 
 	int subIntrBase = __GeSubIntrBase(cbID);
 

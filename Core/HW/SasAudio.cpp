@@ -114,21 +114,6 @@ void VagDecoder::DecodeBlock(const u8 *&read_pointer) {
 	read_pointer = readp;
 }
 
-// Where the emulation thread was when it asked for the mix being made. The mix may run on the SAS
-// thread, which reports memory it touches with these instead of reading the CPU state.
-static u32 mixOriginPC;
-static u64 mixOriginTicks;
-
-void SasInstance::SetMixOrigin(u32 pc, u64 ticks) {
-	mixOriginPC = pc;
-	mixOriginTicks = ticks;
-}
-
-template <size_t N>
-static inline void NotifyMixMemInfo(MemBlockFlags flags, u32 start, u32 size, const char (&tag)[N]) {
-	NotifyMemInfoAt(flags, start, size, mixOriginPC, mixOriginTicks, tag, N - 1);
-}
-
 void VagDecoder::GetSamples(s16 *outSamples, int numSamples) {
 	if (end_) {
 		memset(outSamples, 0, numSamples * sizeof(s16));
@@ -165,8 +150,6 @@ void VagDecoder::GetSamples(s16 *outSamples, int numSamples) {
 	}
 
 	if (readp > origp) {
-		if (MemBlockInfoDetailed())
-			NotifyMixMemInfo(MemBlockFlags::READ, read_, readp - origp, "SasVagDecoder");
 		read_ += readp - origp;
 	}
 }
@@ -519,7 +502,6 @@ void SasVoice::ReadSamples(s16 *output, int numSamples) {
 				const u8 *src = Memory::GetPointerRangeOrException(from, size * sizeof(s16));
 				if (src) {
 					memcpy(out, src, size * sizeof(s16));
-					NotifyMixMemInfo(MemBlockFlags::READ, from, size * sizeof(s16), "SasVoicePCM");
 				}
 				pcmIndex += size;
 				needed -= size;
@@ -684,11 +666,6 @@ void SasInstance::Mix(u32 outAddr, u32 inAddr, int leftVol, int rightVol, bool m
 	} else if (outputMode == PSP_SAS_OUTPUTMODE_MIXED) {
 		// Okay, apply effects processing to the Send buffer.
 		WriteMixedOutput(outp, inp, leftVol, rightVol);
-		if (MemBlockInfoDetailed()) {
-			if (inp)
-				NotifyMixMemInfo(MemBlockFlags::READ, inAddr, grainSize * sizeof(u16) * 2, "SasMix");
-			NotifyMixMemInfo(MemBlockFlags::WRITE, outAddr, grainSize * sizeof(u16) * 2, "SasMix");
-		}
 	} else {
 		s16 *outpL = outp + grainSize * 0;
 		s16 *outpR = outp + grainSize * 1;
@@ -701,7 +678,6 @@ void SasInstance::Mix(u32 outAddr, u32 inAddr, int leftVol, int rightVol, bool m
 			*outpSendL++ = clamp_s16(sendBuffer[i + 0]);
 			*outpSendR++ = clamp_s16(sendBuffer[i + 1]);
 		}
-		NotifyMixMemInfo(MemBlockFlags::WRITE, outAddr, grainSize * sizeof(u16) * 4, "SasMix");
 	}
 	memset(mixBuffer, 0, grainSize * sizeof(int) * 2);
 	memset(sendBuffer, 0, grainSize * sizeof(int) * 2);

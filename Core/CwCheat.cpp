@@ -856,7 +856,7 @@ void CWCheatEngine::ExecuteOp(const CheatOperation &op, const CheatCode &cheat, 
 			InvalidateICache(op.addr, op.val);  // See note at top of file
 			InvalidateICache(op.copyBytesFrom.destAddr, op.val);
 
-			Memory::Memcpy(op.copyBytesFrom.destAddr, op.addr, op.val, "CwCheat");
+			Memory::Memcpy(op.copyBytesFrom.destAddr, op.addr, op.val);
 		}
 		break;
 
@@ -1000,7 +1000,7 @@ void CWCheatEngine::ExecuteOp(const CheatOperation &op, const CheatCode &cheat, 
 						if (Memory::IsValidRange(dstAddr, val) && Memory::IsValidRange(srcAddr, val)) {
 							InvalidateICache(dstAddr, val);
 							InvalidateICache(srcAddr, val);  // See note at top of file
-							Memory::Memcpy(dstAddr, srcAddr, val, "CwCheat");
+							Memory::Memcpy(dstAddr, srcAddr, val);
 						}
 						// Don't perform any further action.
 						type = -1;

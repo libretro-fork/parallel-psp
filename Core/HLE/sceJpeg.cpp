@@ -21,7 +21,6 @@
 #include "Common/CommonTypes.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/FunctionWrappers.h"
@@ -159,8 +158,6 @@ static int JpegCsc(u32 imageAddr, u32 yCbCrAddr, int widthHeight, int bufferWidt
 		}
 	}
 
-	NotifyMemInfo(MemBlockFlags::READ, yCbCrAddr, sizeY + sizeCb + sizeCb, "JpegCsc");
-	NotifyMemInfo(MemBlockFlags::WRITE, imageAddr, (uint32_t)destSize, "JpegCsc");
 
 	if ((widthHeight & 0xFFFF) == 0)
 		return hleLogDebug(Log::ME, -1);
@@ -220,7 +217,6 @@ static int JpegMJpegCsc(u32 imageAddr, u32 yCbCrAddr, int widthHeight, int buffe
 				imageBuffer[bufferWidth * (y + 1) + x + 1] = convertYCbCrToABGR(y3, cb, cr);
 			}
 		}
-		NotifyMemInfo(MemBlockFlags::READ, yCbCrAddr, sizeY + sizeCb + sizeCb, "JpegMJpegCsc");
 	} else {
 		for (int y = 0; y < height; ++y) {
 			for (int x = 0; x < width; ++x) {
@@ -231,10 +227,8 @@ static int JpegMJpegCsc(u32 imageAddr, u32 yCbCrAddr, int widthHeight, int buffe
 				imageBuffer[bufferWidth * y + x] = convertYCbCrToABGR(yy, cb, cr);
 			}
 		}
-		NotifyMemInfo(MemBlockFlags::READ, yCbCrAddr, sizeY + sizeCb + sizeCb, "JpegMJpegCsc");
 	}
 
-	NotifyMemInfo(MemBlockFlags::WRITE, imageAddr, destSize, "JpegMJpegCsc");
 
 	return hleLogDebug(Log::ME, 0);
 }
@@ -266,7 +260,6 @@ static int DecodeJpeg(u32 jpegAddr, int jpegSize, u32 imageAddr, int &usec) {
 	if (jpegSize == 0)
 		return hleLogError(Log::ME, SCE_JPEG_ERROR_INVALID_DATA, "invalid jpeg data");
 
-	NotifyMemInfo(MemBlockFlags::READ, jpegAddr, jpegSize, "JpegDecodeMJpeg");
 
 	const u8 *buf = Memory::GetPointerUnchecked(jpegAddr);
 	if (jpegSize < 2 || buf[0] != 0xFF || buf[1] != 0xD8)
@@ -310,7 +303,6 @@ static int DecodeJpeg(u32 jpegAddr, int jpegSize, u32 imageAddr, int &usec) {
 			imageBuffer += width;
 			abgr += mjpegWidth;
 		}
-		NotifyMemInfo(MemBlockFlags::WRITE, imageAddr, mjpegWidth * height, "JpegDecodeMJpeg");
 	}
 
 	free(jpegBuf);
@@ -358,7 +350,6 @@ static int JpegGetOutputInfo(u32 jpegAddr, int jpegSize, u32 colourInfoAddr) {
 	if (jpegSize == 0)
 		return hleLogError(Log::ME, SCE_JPEG_ERROR_INVALID_DATA, "invalid jpeg data");
 
-	NotifyMemInfo(MemBlockFlags::READ, jpegAddr, jpegSize, "JpegGetOutputInfo");
 
 	const u8 *buf = Memory::GetPointerUnchecked(jpegAddr);
 	if (jpegSize < 2 || buf[0] != 0xFF || buf[1] != 0xD8)
@@ -383,7 +374,6 @@ static int JpegGetOutputInfo(u32 jpegAddr, int jpegSize, u32 colourInfoAddr) {
 	if (Memory::IsValid4AlignedAddress(colourInfoAddr)) {
 		// Note: can't actually seem to get any other subsampling values or color modes to work on a PSP.
 		Memory::WriteUnchecked_U32(0x00020202, colourInfoAddr);
-		NotifyMemInfo(MemBlockFlags::WRITE, colourInfoAddr, 4, "JpegGetOutputInfo");
 	}
 
 #ifdef JPEG_DEBUG
@@ -491,7 +481,6 @@ static int JpegDecodeMJpegYCbCr(u32 jpegAddr, int jpegSize, u32 yCbCrAddr, int y
 	if (jpegSize == 0)
 		return hleLogError(Log::ME, SCE_JPEG_ERROR_INVALID_DATA, "invalid jpeg data");
 
-	NotifyMemInfo(MemBlockFlags::READ, jpegAddr, jpegSize, "JpegDecodeMJpegYCbCr");
 
 	const u8 *buf = Memory::GetPointerUnchecked(jpegAddr);
 	if (jpegSize < 2 || buf[0] != 0xFF || buf[1] != 0xD8)
@@ -515,7 +504,6 @@ static int JpegDecodeMJpegYCbCr(u32 jpegAddr, int jpegSize, u32 yCbCrAddr, int y
 	if (actual_components == 3 || actual_components == 1) {
 		if (Memory::IsValidRange(yCbCrAddr, getYCbCrBufferSize(width, height))) {
 			JpegConvertRGBToYCbCr(jpegBuf, Memory::GetPointerWriteUnchecked(yCbCrAddr), width, height);
-			NotifyMemInfo(MemBlockFlags::WRITE, yCbCrAddr, getYCbCrBufferSize(width, height), "JpegDecodeMJpegYCbCr");
 		} else {
 			// There's some weird behavior on the PSP where it writes data around the last passed address.
 			WARN_LOG(Log::ME, "JpegDecodeMJpegYCbCr: Invalid output address (%08x / %08x) for %dx%d", yCbCrAddr, yCbCrSize, width, height);

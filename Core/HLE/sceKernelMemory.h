@@ -47,6 +47,7 @@ extern BlockAllocator kernelMemory;
 extern BlockAllocator volatileMemory;
 
 void __KernelMemoryInit();
+void SkipMemBlockInfo(PointerWrap &p);
 void __KernelMemoryDoState(PointerWrap &p);
 void __KernelMemoryShutdown();
 KernelObject *__KernelMemoryFPLObject();

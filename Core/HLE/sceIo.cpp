@@ -29,7 +29,6 @@
 #include "Core/Core.h"
 #include "Core/Config.h"
 #include "Core/ConfigValues.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/ELF/ParamSFO.h"
 #include "Core/MemMapHelpers.h"
 #include "Core/System.h"
@@ -916,7 +915,6 @@ static u32 sceIoGetstat(const char *filename, u32 addr) {
 	if (info.exists) {
 		if (stat.IsValid()) {
 			__IoGetStat(stat, info, isFAT);
-			stat.NotifyWrite("IoGetstat");
 			return hleDelayResult(hleLogDebug(Log::sceIo, 0, "sector = %08x", info.startSector), "io getstat", usec);
 		} else {
 			return hleDelayResult(hleLogError(Log::sceIo, -1, "bad address"), "io getstat", usec);
@@ -1066,7 +1064,6 @@ static bool __IoRead(int &result, int id, u32 data_addr, int size, int &us) {
 			return true;
 		} else if (Memory::IsValidAddress(data_addr)) {
 			const std::string tag = "IoRead/" + IODetermineFilename(f);
-			NotifyMemInfo(MemBlockFlags::WRITE, data_addr, size, tag.c_str(), tag.size());
 			u8 *data = (u8 *)Memory::GetPointerUnchecked(data_addr);
 			u32 validSize = Memory::ClampValidSizeAt(data_addr, size);
 			if (f->npdrm) {
@@ -1222,7 +1219,6 @@ static bool __IoWrite(int &result, int id, u32 data_addr, int size, int &us) {
 		}
 
 		const std::string tag = "IoWrite/" + IODetermineFilename(f);
-		NotifyMemInfo(MemBlockFlags::READ, data_addr, size, tag.c_str(), tag.size());
 
 		if (f->isTTY) {
 			__IoWriteToHostOutput(DebugOutputChannel::StdOut, (const char *)data_ptr, validSize, size, "tty");
@@ -1876,7 +1872,6 @@ static u32 sceIoDevctl(const char *name, int cmd, u32 argAddr, int argLen, u32 o
 					deviceSize->maxSectors = deviceSize->maxClusters;
 					deviceSize->sectorSize = sectorSize;
 					deviceSize->sectorCount = sectorCount;
-					deviceSize.NotifyWrite("ms0:02425818");
 				}
 
 				return hleLogDebug(Log::sceIo, 0);
@@ -2014,7 +2009,6 @@ static u32 sceIoDevctl(const char *name, int cmd, u32 argAddr, int argLen, u32 o
 					deviceSize->maxSectors = deviceSize->maxClusters;
 					deviceSize->sectorSize = sectorSize;
 					deviceSize->sectorCount = sectorCount;
-					deviceSize.NotifyWrite("fatms0:02425818");
 				}
 				return hleLogDebug(Log::sceIo, 0);
 			} else {

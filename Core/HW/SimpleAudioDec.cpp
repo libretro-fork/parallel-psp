@@ -22,7 +22,6 @@
 #include <cstring>
 
 #include "Common/Serialize/SerializeFuncs.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/HLE/FunctionWrappers.h"
 #include "Core/HW/SimpleAudioDec.h"
 #include "Core/HW/MediaEngine.h"
@@ -425,9 +424,6 @@ u32 AuCtx::AuDecode(u32 pcmAddr) {
 		if (outbuf != nullptr)
 			memset(outbuf + outpcmbufsize, 0, PCMBufSize / 2 - outpcmbufsize);
 	}
-
-	if (outpcmbufsize != 0)
-		NotifyMemInfo(MemBlockFlags::WRITE, outptr, outpcmbufsize, "AuDecode");
 
 	nextOutputHalf ^= 1;
 	return outpcmbufsize;

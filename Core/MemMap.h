@@ -526,9 +526,6 @@ inline const u8* GetPointerOrNull(const u32 address) {
 
 }  // namespace Memory
 
-// Avoiding a global include for NotifyMemInfo.
-void PSPPointerNotifyRW(int rw, uint32_t ptr, uint32_t bytes, const char *tag, size_t tagLen);
-
 // TODO: These are actually quite annoying because they can't be followed in the MSVC debugger...
 // Need to find a solution for that. Can't just change the internal representation though, because
 // these can be present in PSP-native structs.
@@ -682,16 +679,6 @@ struct PSPPointer
 		if (IsValid())
 			return (const T *)*this;
 		return nullptr;
-	}
-
-	template <size_t tagLen>
-	void NotifyWrite(const char(&tag)[tagLen]) const {
-		PSPPointerNotifyRW(1, (uint32_t)ptr, (uint32_t)sizeof(T), tag, tagLen - 1);
-	}
-
-	template <size_t tagLen>
-	void NotifyRead(const char(&tag)[tagLen]) const {
-		PSPPointerNotifyRW(2, (uint32_t)ptr, (uint32_t)sizeof(T), tag, tagLen - 1);
 	}
 
 	size_t ElementSize() const

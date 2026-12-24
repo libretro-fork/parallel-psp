@@ -31,7 +31,7 @@ HLEHelperThread::HLEHelperThread(const char *threadName, const u32 instructions[
 	u32 totalBytes = instrBytes + sizeof(u32) * 2;
 	AllocEntry(totalBytes);
 	_dbg_assert_(Memory::IsValid4AlignedAddress(entry_));  // after AllocEntry.
-	Memory::Memcpy(entry_, instructions, instrBytes, "HelperMIPS");
+	Memory::Memcpy(entry_, instructions, instrBytes);
 
 	// Just to simplify things, we add the return here.
 	Memory::WriteUnchecked_U32(MIPS_MAKE_JR_RA(), entry_ + instrBytes + 0);
@@ -60,7 +60,7 @@ HLEHelperThread::~HLEHelperThread() {
 void HLEHelperThread::AllocEntry(u32 size) {
 	entry_ = kernelMemory.Alloc(size, false, "HLEHelper");
 	_dbg_assert_(Memory::IsValid4AlignedAddress(entry_));  // after AllocEntry.
-	Memory::Memset(entry_, 0, size, "HLEHelperClear");
+	Memory::Memset(entry_, 0, size);
 	currentMIPS->InvalidateICacheRangeDeferred(entry_, size);
 }
 

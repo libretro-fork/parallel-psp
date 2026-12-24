@@ -27,7 +27,6 @@
 #include "Core/HLE/sceKernelMemory.h"
 #include "Core/HLE/sceHttp.h"
 #include "Core/HLE/sceNet.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Common/StringUtils.h"
 #include "Common/LogOnce.h"
 #include "Common/Net/URL.h"
@@ -170,18 +169,15 @@ int HTTPRequest::getAllResponseHeaders(u32 headerAddrPtr, u32 headerSizePtr) {
 
 	if (sz > 0) {
 		memcpy(header, s.c_str(), sz);
-		NotifyMemInfo(MemBlockFlags::WRITE, headerAddr_, sz, "HttpGetAllHeader");
 	}
 
 	// Set the output
 	if (headerSize.IsValid()) {
 		*headerSize = sz;
-		headerSize.NotifyWrite("HttpGetAllHeader");
 	}
 
 	if (headerAddr.IsValid()) {
 		*headerAddr = headerAddr_;
-		headerAddr.NotifyWrite("HttpGetAllHeader");
 	}
 
 	DEBUG_LOG(Log::sceNet, "Headers: %s", s.c_str());
@@ -195,7 +191,6 @@ int HTTPRequest::readData(u32 destDataPtr, u32 size) {
 	u32 sz = std::min(size, (u32)responseContent_.size());
 	if (sz > 0) {
 		Memory::MemcpyUnchecked(destDataPtr, responseContent_.c_str(), sz);
-		NotifyMemInfo(MemBlockFlags::WRITE, destDataPtr, sz, "HttpReadData");
 		responseContent_.erase(0, sz);
 	}
 	return sz;
@@ -260,8 +255,6 @@ int HTTPRequest::sendRequest(u32 postDataPtr, u32 postDataSize) {
 	net::RequestProgress progress_(&cancel_);
 	http::RequestParams req(fileUrl.Resource(), "*/*");
 	const char* postData = Memory::GetCharPointer(postDataPtr);
-	if (postDataSize > 0)
-		NotifyMemInfo(MemBlockFlags::READ, postDataPtr, postDataSize, "HttpSendRequest");
 	int err = client.SendRequestWithData(methodstr.c_str(), req, std::string(postData ? postData : "", postData ? postDataSize : 0), extraHeaders.c_str(), &progress_);
 	if (cancel_.IsCancelled()) {
 		return SCE_HTTP_ERROR_ABORTED;
@@ -377,7 +370,6 @@ static int sceHttpGetStatusCode(int requestID, u32 statusCodePtr) {
 	
 	DEBUG_LOG(Log::sceNet, "StatusCode = %d (in) => %d (out)", Memory::ReadUnchecked_U32(statusCodePtr), status);
 	Memory::WriteUnchecked_U32(status, statusCodePtr);
-	NotifyMemInfo(MemBlockFlags::WRITE, statusCodePtr, 4, "HttpGetStatusCode");
 	return 0;
 }
 
@@ -560,7 +552,6 @@ static int sceHttpGetNetworkErrno(int request, u32 errNumPtr) {
 	if (Memory::IsValidRange(errNumPtr, 4)) {
 		INFO_LOG(Log::sceNet, "Input errNum = %d", Memory::ReadUnchecked_U32(errNumPtr));
 		Memory::WriteUnchecked_U32(0, errNumPtr); // dummy error code 0 (no error?)
-		NotifyMemInfo(MemBlockFlags::WRITE, errNumPtr, 4, "HttpGetNetworkErrno");
 	}
 	return 0;
 }
@@ -764,7 +755,6 @@ static int sceHttpGetContentLength(int requestID, u32 contentLengthPtr) {
 
 	DEBUG_LOG(Log::sceNet, "ContentLength = %lld (in) => %lld (out)", Memory::ReadUnchecked_U64(contentLengthPtr), (u64)len);
 	Memory::WriteUnchecked_U64((u64)len, contentLengthPtr);
-	NotifyMemInfo(MemBlockFlags::WRITE, contentLengthPtr, 8, "HttpGetContentLength");
 	return hleLogDebug(Log::sceNet, 0);
 }
 

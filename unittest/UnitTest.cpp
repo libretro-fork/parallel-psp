@@ -102,11 +102,11 @@
 #include "Core/Util/BlockAllocator.h"
 #include "Core/Debugger/Breakpoints.h"
 #include "Core/Debugger/SymbolMap.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/FileLoaders/CachingFileLoader.h"
 #include "Core/FileSystems/FileSystem.h"
 #include "Core/FileSystems/ISOFileSystem.h"
 #include "Core/MemMap.h"
+#include "Core/HLE/sceKernelMemory.h"
 #include "Core/HLE/sceCtrl.h"
 #include "Core/Util/PathUtil.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
@@ -877,43 +877,54 @@ bool TestSerializer() {
 	return true;
 }
 
-bool TestMemBlockInfoSaveState() {
-	MemBlockInfoInit();
-	MemBlockOverrideDetailed();
+// Writes the memory block record as states had it when the core still kept one.
+static void WriteOldMemBlockInfo(PointerWrap &p, int slabVersion) {
+	auto s = p.Section("MemBlockInfo", 0, 1);
+	for (int map = 0; map < 4; map++) {
+		auto sm = p.Section("MemSlabMap", 1);
+		int count = map + 1;
+		Do(p, count);
+		for (int i = 0; i < count; i++) {
+			auto ss = p.Section("MemSlabMapSlab", 1, slabVersion);
+			u32 start = i * 16, end = start + 16, pc = 0;
+			u64 ticks = 1;
+			bool allocated = true;
+			Do(p, start);
+			Do(p, end);
+			Do(p, ticks);
+			Do(p, pc);
+			Do(p, allocated);
+			if (slabVersion == 3) {
+				char tag[128] = "Tag";
+				Do(p, tag);
+			} else if (slabVersion == 2) {
+				char tag[32] = "Tag";
+				Do(p, tag);
+			} else {
+				std::string tag = "Tag";
+				Do(p, tag);
+			}
+		}
+	}
+}
 
-	// Split the single initial slab (which spans the whole address space) into several
-	// pieces, so the savestate has more than just the first slab.
-	NotifyMemInfo(MemBlockFlags::ALLOC, 0x08800000, 0x1000, "InitialTag", 10);
-	NotifyMemInfo(MemBlockFlags::ALLOC, 0x08810000, 0x1000, "SecondTag", 9);
-	// FindMemInfo flushes pending notifications into the actual slab maps.
-	FindMemInfo(0x08800000, 0x20000);
-
-	// Round-trip through the savestate serializer.  This used to leave every slab but
-	// the first with an uninitialized tagLen, which MemSlabMap::Split() would later use
-	// as an unbounded memcpy length into a fixed 128 byte buffer, corrupting the heap.
-	uint8_t *measurePtr = nullptr;
-	PointerWrap pm(&measurePtr, PointerWrap::MODE_MEASURE);
-	MemBlockInfoDoState(pm);
-	size_t stateSize = (size_t)measurePtr;
-	EXPECT_TRUE(stateSize > 0);
-
-	std::vector<uint8_t> buffer(stateSize);
-	uint8_t *writePtr = &buffer[0];
-	PointerWrap pw(&writePtr, PointerWrap::MODE_WRITE);
-	MemBlockInfoDoState(pw);
-
-	uint8_t *readPtr = &buffer[0];
-	PointerWrap pr(&readPtr, PointerWrap::MODE_READ);
-	MemBlockInfoDoState(pr);
-
-	// Force a split on a slab that was just loaded from the savestate - this is what used
-	// to corrupt the heap (or crash outright) before the fix.
-	NotifyMemInfo(MemBlockFlags::ALLOC, 0x08800100, 0x10, "SplitTag", 8);
-	auto results = FindMemInfo(0x08800000, 0x20000);
-	EXPECT_TRUE(!results.empty());
-
-	MemBlockReleaseDetailed();
-	MemBlockInfoShutdown();
+// Old states must still load: what follows the record is found at the right place.
+bool TestOldMemBlockInfoSkipped() {
+	for (int slabVersion = 1; slabVersion <= 3; slabVersion++) {
+		std::vector<u8> buf;
+		EXPECT_TRUE(SerializerWrite(&buf, [&](PointerWrap &p) {
+			u32 after = 0x12345678;
+			WriteOldMemBlockInfo(p, slabVersion);
+			Do(p, after);
+		}));
+		u8 *ptr = buf.data();
+		PointerWrap p(&ptr, PointerWrap::MODE_READ);
+		u32 after = 0;
+		SkipMemBlockInfo(p);
+		Do(p, after);
+		EXPECT_FALSE(p.Failed());
+		EXPECT_EQ_HEX(after, 0x12345678);
+	}
 	return true;
 }
 
@@ -3127,11 +3138,11 @@ TestItem availableTests[] = {
 	TEST_ITEM(NodePool),
 	TEST_ITEM(Parsers),
 	TEST_ITEM(TruncateCpy),
-	TEST_ITEM(MemBlockInfoSaveState),
 	TEST_ITEM(Serializer),
 	TEST_ITEM(BlockAllocator),
 	TEST_ITEM(SymbolMap),
 	TEST_ITEM(Hashmaps),
+	TEST_ITEM(OldMemBlockInfoSkipped),
 	TEST_ITEM(Breakpoints),
 	TEST_ITEM(TempBreakpoints),
 	TEST_ITEM(D3D12ShaderBank),

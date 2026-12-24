@@ -37,7 +37,6 @@ int sceSircsSend(u32 dataAddr, int count) {
 				data->version, data->command, data->address, count);
 			System_InfraredCommand(command);
 		#endif
-		data.NotifyRead("sceSircsSend");
 	}
 	return 0;
 }

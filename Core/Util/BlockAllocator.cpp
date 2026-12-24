@@ -21,7 +21,6 @@
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/StringUtils.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/Util/BlockAllocator.h"
 #include "Common/LogOnce.h"
 
@@ -265,7 +264,6 @@ bool BlockAllocator::Free(u32 position)
 	Block *b = GetBlockFromAddress(position);
 	if (b && b->taken)
 	{
-		NotifyMemInfo(suballoc_ ? MemBlockFlags::SUB_FREE : MemBlockFlags::FREE, b->start, b->size, "");
 		b->taken = false;
 		MergeFreeBlocks(b);
 		return true;
@@ -282,7 +280,6 @@ bool BlockAllocator::FreeExact(u32 position)
 	Block *b = GetBlockFromAddress(position);
 	if (b && b->taken && b->start == position)
 	{
-		NotifyMemInfo(suballoc_ ? MemBlockFlags::SUB_FREE : MemBlockFlags::FREE, b->start, b->size, "");
 		b->taken = false;
 		MergeFreeBlocks(b);
 		return true;
@@ -507,7 +504,6 @@ BlockAllocator::Block::Block(u32 _start, u32 _size, bool _taken, Block *_prev, B
 }
 
 void BlockAllocator::Block::SetAllocated(const char *_tag, bool suballoc) {
-	NotifyMemInfo(suballoc ? MemBlockFlags::SUB_ALLOC : MemBlockFlags::ALLOC, start, size, _tag ? _tag : "");
 	memset(tag, 0, sizeof(tag));
 	if (_tag)
 		truncate_cpy(tag, _tag);

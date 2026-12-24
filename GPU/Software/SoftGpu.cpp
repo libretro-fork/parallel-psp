@@ -30,7 +30,6 @@
 #include "Core/ConfigValues.h"
 #include "Core/Core.h"
 #include "Core/System.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/MemMap.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/Util/PPGeDraw.h"

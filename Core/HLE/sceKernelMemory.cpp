@@ -24,7 +24,6 @@
 #include "Common/Thread/ParallelLoop.h"
 #include "Common/Thread/ThreadManager.h"
 #include "Core/CoreTiming.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/FunctionWrappers.h"
@@ -316,16 +315,13 @@ void __KernelFplEndCallback(SceUID threadID, SceUID prevCallbackId);
 
 void __KernelMemoryInit()
 {
-	MemBlockInfoInit();
 	kernelMemory.Init(PSP_GetKernelMemoryBase(), PSP_GetKernelMemoryEnd() - PSP_GetKernelMemoryBase(), false);
 	userMemory.Init(PSP_GetUserMemoryBase(), PSP_GetUserPartitionEnd() - PSP_GetUserMemoryBase(), false);
 	volatileMemory.Init(PSP_GetVolatileMemoryStart(), PSP_GetVolatileMemoryEnd() - PSP_GetVolatileMemoryStart(), false);
 
 	Memory::Memset(PSP_GetKernelMemoryBase(), 0, PSP_GetKernelMemoryEnd() - PSP_GetKernelMemoryBase());
-	NotifyMemInfo(MemBlockFlags::WRITE, PSP_GetKernelMemoryBase(), PSP_GetKernelMemoryEnd() - PSP_GetKernelMemoryBase(), "MemInitK");
 
 	Memory::Memset(PSP_GetUserMemoryBase(), 0, PSP_GetUserMemoryEnd() - PSP_GetUserMemoryBase());
-	NotifyMemInfo(MemBlockFlags::WRITE, PSP_GetUserMemoryBase(), PSP_GetUserMemoryEnd() - PSP_GetUserMemoryBase(), "MemInitU");
 
 	INFO_LOG(Log::sceKernel, "Kernel and user memory pools initialized");
 
@@ -345,6 +341,36 @@ void __KernelMemoryInit()
 	// It appears this is used for some common funcs in Kernel_Library (memcpy, lwmutex, suspend intr, etc.)
 	// Allocating this block is necessary to have the same memory semantics as real firmware.
 	userMemory.AllocAt(PSP_GetUserMemoryBase(), 0x4000, "usersystemlib");
+}
+
+// States from before the debugger's record of memory blocks was dropped have it here.
+void SkipMemBlockInfo(PointerWrap &p) {
+	if (p.mode != p.MODE_READ)
+		return;
+	auto s = p.Section("MemBlockInfo", 0, 1);
+	if (!s)
+		return;
+	for (int map = 0; map < 4; map++) {
+		auto sm = p.Section("MemSlabMap", 1);
+		if (!sm)
+			return;
+		int count = 0;
+		Do(p, count);
+		for (int i = 0; i < count && !p.Failed(); i++) {
+			auto ss = p.Section("MemSlabMapSlab", 1, 3);
+			if (!ss)
+				return;
+			p.SkipBytes(4 + 4 + 8 + 4 + 1);
+			if (ss >= 3) {
+				p.SkipBytes(128);
+			} else if (ss >= 2) {
+				p.SkipBytes(32);
+			} else {
+				std::string tag;
+				Do(p, tag);
+			}
+		}
+	}
 }
 
 void __KernelMemoryDoState(PointerWrap &p)
@@ -378,7 +404,7 @@ void __KernelMemoryDoState(PointerWrap &p)
 		__KernelRestoreOldWaitTimeoutEvent(oldTimeoutEvent, "TlsplTimeout");
 	}
 
-	MemBlockInfoDoState(p);
+	SkipMemBlockInfo(p);
 }
 
 void __KernelMemoryShutdown()
@@ -399,7 +425,6 @@ void __KernelMemoryShutdown()
 #endif
 	kernelMemory.Shutdown();
 	tlsplThreadEndChecks.clear();
-	MemBlockInfoShutdown();
 }
 
 BlockAllocator *BlockAllocatorFromID(int id) {
@@ -489,7 +514,6 @@ static bool __KernelUnlockFplForThread(FPL *fpl, FplWaitingThread &threadInfo, u
 		if (blockNum >= 0) {
 			u32 blockPtr = fpl->address + fpl->alignedSize * blockNum;
 			Memory::WriteOrException_U32(blockPtr, threadInfo.addrPtr);
-			NotifyMemInfo(MemBlockFlags::SUB_ALLOC, blockPtr, fpl->alignedSize, "FplAllocate");
 		} else {
 			return false;
 		}
@@ -639,7 +663,6 @@ int sceKernelAllocateFpl(SceUID uid, u32 blockPtrAddr, u32 timeoutPtr) {
 	if (blockNum >= 0) {
 		u32 blockPtr = fpl->address + fpl->alignedSize * blockNum;
 		Memory::WriteOrException_U32(blockPtr, blockPtrAddr);
-		NotifyMemInfo(MemBlockFlags::SUB_ALLOC, blockPtr, fpl->alignedSize, "FplAllocate");
 	} else {
 		SceUID threadID = __KernelGetCurThread();
 		HLEKernel::RemoveWaitingThread(fpl->waitingThreads, threadID);
@@ -665,7 +688,6 @@ int sceKernelAllocateFplCB(SceUID uid, u32 blockPtrAddr, u32 timeoutPtr) {
 	if (blockNum >= 0) {
 		u32 blockPtr = fpl->address + fpl->alignedSize * blockNum;
 		Memory::WriteOrException_U32(blockPtr, blockPtrAddr);
-		NotifyMemInfo(MemBlockFlags::SUB_ALLOC, blockPtr, fpl->alignedSize, "FplAllocate");
 	} else {
 		SceUID threadID = __KernelGetCurThread();
 		HLEKernel::RemoveWaitingThread(fpl->waitingThreads, threadID);
@@ -691,7 +713,6 @@ int sceKernelTryAllocateFpl(SceUID uid, u32 blockPtrAddr) {
 	if (blockNum >= 0) {
 		u32 blockPtr = fpl->address + fpl->alignedSize * blockNum;
 		Memory::WriteOrException_U32(blockPtr, blockPtrAddr);
-		NotifyMemInfo(MemBlockFlags::SUB_ALLOC, blockPtr, fpl->alignedSize, "FplAllocate");
 		return hleLogDebug(Log::sceKernel, 0);
 	} else {
 		return hleLogError(Log::sceKernel, SCE_KERNEL_ERROR_NO_MEMORY);
@@ -713,9 +734,6 @@ int sceKernelFreeFpl(SceUID uid, u32 blockPtr) {
 			return hleLogWarning(Log::sceKernel, SCE_KERNEL_ERROR_ILLEGAL_MEMBLOCK);
 		} else {
 			if (fpl->FreeBlock(blockNum)) {
-				u32 blockPtr = fpl->address + fpl->alignedSize * blockNum;
-				NotifyMemInfo(MemBlockFlags::SUB_FREE, blockPtr, fpl->alignedSize, "FplFree");
-
 				__KernelSortFplThreads(fpl);
 
 				bool wokeThreads = false;
@@ -776,7 +794,6 @@ int sceKernelReferFplStatus(SceUID uid, u32 statusPtr) {
 		auto status = PSPPointer<NativeFPL>::Create(statusPtr);
 		if (status.IsValid() && status->size != 0) {
 			*status = fpl->nf;
-			status.NotifyWrite("FplStatus");
 		}
 		return hleLogDebug(Log::sceKernel, 0);
 	}
@@ -1588,7 +1605,6 @@ int sceKernelReferVplStatus(SceUID uid, u32 infoPtr) {
 		auto info = PSPPointer<SceKernelVplInfo>::Create(infoPtr);
 		if (info.IsValid() && info->size != 0) {
 			*info = vpl->nv;
-			info.NotifyWrite("VplStatus");
 		}
 		return hleLogDebug(Log::sceKernel, 0);
 	} else {
@@ -1750,10 +1766,9 @@ int __KernelFreeTls(TLSPL *tls, SceUID threadID)
 
 		u32 alignedSize = (tls->ntls.blockSize + tls->alignment - 1) & ~(tls->alignment - 1);
 		u32 freedAddress = tls->address + freeBlock * alignedSize;
-		NotifyMemInfo(MemBlockFlags::SUB_ALLOC, freedAddress, tls->ntls.blockSize, "TlsFree");
 
 		// Whenever freeing a block, clear it (even if it's not going to wake anyone.)
-		Memory::Memset(freedAddress, 0, tls->ntls.blockSize, "TlsFree");
+		Memory::Memset(freedAddress, 0, tls->ntls.blockSize);
 
 		// First, let's remove the end check for the freeing thread.
 		auto freeingLocked = tlsplThreadEndChecks.equal_range(threadID);
@@ -2037,11 +2052,10 @@ static u32 __KernelAllocateTls(TLSPL *tls) {
 
 	u32 alignedSize = (tls->ntls.blockSize + tls->alignment - 1) & ~(tls->alignment - 1);
 	u32 allocAddress = tls->address + allocBlock * alignedSize;
-	NotifyMemInfo(MemBlockFlags::SUB_ALLOC, allocAddress, tls->ntls.blockSize, "TlsAddr");
 
 	// We clear the blocks upon first allocation (and also when they are freed, both are necessary.)
 	if (needsClear) {
-		Memory::Memset(allocAddress, 0, tls->ntls.blockSize, "TlsAddr");
+		Memory::Memset(allocAddress, 0, tls->ntls.blockSize);
 	}
 	return allocAddress;
 }
@@ -2134,7 +2148,6 @@ int sceKernelReferTlsplStatus(SceUID uid, u32 infoPtr) {
 		auto info = PSPPointer<NativeTlspl>::Create(infoPtr);
 		if (info.IsValid() && info->size != 0) {
 			*info = tls->ntls;
-			info.NotifyWrite("TlsplStatus");
 		}
 		return hleLogDebug(Log::sceKernel, 0);
 	} else {

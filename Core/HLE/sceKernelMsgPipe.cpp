@@ -81,7 +81,7 @@ void MsgPipeWaitingThread::Cancel(SceUID waitID, int result) const
 
 void MsgPipeWaitingThread::ReadBuffer(u32 destPtr, u32 len)
 {
-	Memory::Memcpy(destPtr, bufAddr + bufSize - freeSize, len, "MsgPipeReadBuffer");
+	Memory::Memcpy(destPtr, bufAddr + bufSize - freeSize, len);
 	freeSize -= len;
 	if (transferredBytes.IsValid())
 		*transferredBytes += len;
@@ -89,7 +89,7 @@ void MsgPipeWaitingThread::ReadBuffer(u32 destPtr, u32 len)
 
 void MsgPipeWaitingThread::WriteBuffer(u32 srcPtr, u32 len)
 {
-	Memory::Memcpy(bufAddr + (bufSize - freeSize), srcPtr, len, "MsgPipeWriteBuffer");
+	Memory::Memcpy(bufAddr + (bufSize - freeSize), srcPtr, len);
 	freeSize -= len;
 	if (transferredBytes.IsValid())
 		*transferredBytes += len;
@@ -344,7 +344,7 @@ static int __KernelSendMsgPipe(MsgPipe *m, u32 sendBufAddr, u32 sendSize, int wa
 
 		if (bytesToSend != 0)
 		{
-			Memory::Memcpy(m->buffer + (m->nmp.bufSize - m->nmp.freeSize), sendBufAddr, bytesToSend, "MsgPipeSend");
+			Memory::Memcpy(m->buffer + (m->nmp.bufSize - m->nmp.freeSize), sendBufAddr, bytesToSend);
 			m->nmp.freeSize -= bytesToSend;
 			curSendAddr += bytesToSend;
 			sendSize -= bytesToSend;
@@ -437,7 +437,7 @@ static int __KernelReceiveMsgPipe(MsgPipe *m, u32 receiveBufAddr, u32 receiveSiz
 			u32 bytesToReceive = std::min(receiveSize, m->GetUsedSize());
 			if (bytesToReceive != 0)
 			{
-				Memory::Memcpy(curReceiveAddr, m->buffer, bytesToReceive, "MsgPipeReceive");
+				Memory::Memcpy(curReceiveAddr, m->buffer, bytesToReceive);
 				m->nmp.freeSize += bytesToReceive;
 				memmove(Memory::GetPointerWriteOrException(m->buffer), Memory::GetPointerOrException(m->buffer) + bytesToReceive, m->GetUsedSize());
 				curReceiveAddr += bytesToReceive;
@@ -947,7 +947,6 @@ int sceKernelReferMsgPipeStatus(SceUID uid, u32 statusPtr) {
 		m->nmp.numReceiveWaitThreads = (int) m->receiveWaitingThreads.size();
 		if (status->size != 0) {
 			*status = m->nmp;
-			status.NotifyWrite("MsgPipeStatus");
 		}
 		return hleLogDebug(Log::sceKernel, 0);
 	} else {

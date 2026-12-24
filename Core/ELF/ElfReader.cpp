@@ -24,7 +24,6 @@
 #include "Common/LogOnce.h"
 #include "Core/MIPS/MIPSTables.h"
 #include "Core/ELF/ElfReader.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/Debugger/LineInfo.h"
 #include "Core/Debugger/SymbolMap.h"
 #include "Core/HLE/ErrorCodes.h"
@@ -251,7 +250,6 @@ bool ElfReader::LoadRelocations(const Elf32_Rel *rels, int numRelocs) {
 			}
 
 			Memory::WriteUnchecked_U32(op, addr);
-			NotifyMemInfo(MemBlockFlags::WRITE, addr, 4, "Relocation");
 		}
 	}
 
@@ -506,7 +504,6 @@ void ElfReader::LoadRelocations2(int rel_seg)
 			// relocation as processed.
 			if (op != origOp) {
 				Memory::WriteUnchecked_U32(op, rel_offset);
-				NotifyMemInfo(MemBlockFlags::WRITE, rel_offset, 4, "Relocation2");
 			}
 			rcount += 1;
 			// Only the commands that actually relocate something count as "the previous type" -
@@ -710,12 +707,9 @@ int ElfReader::LoadInto(u32 loadAddress, bool fromTop) {
 			if (dst) {
 				if (srcSize < dstSize) {
 					memset(dst + srcSize, 0, dstSize - srcSize); // zero out the rest of the segment, this also applies to bss (which is all-zero)
-					NotifyMemInfo(MemBlockFlags::WRITE, writeAddr + srcSize, dstSize - srcSize, "ELFZero");
 				}
 
 				memcpy(dst, src, srcSize);
-				std::string tag = StringFromFormat("ELFLoad/%08x", writeAddr);
-				NotifyMemInfo(MemBlockFlags::WRITE, writeAddr, srcSize, tag.c_str(), tag.size());
 				DEBUG_LOG(Log::Loader, "Loadable Segment Copied to %08x, size %08x", writeAddr, (u32)p->p_memsz);
 			} else {
 				ERROR_LOG(Log::Loader, "Bad ELF segment. Trying to write %d bytes to %08x", dstSize, writeAddr);
@@ -740,8 +734,6 @@ int ElfReader::LoadInto(u32 loadAddress, bool fromTop) {
 
 		if (s->sh_flags & SHF_ALLOC)
 		{
-			std::string tag = name && name[0] ? StringFromFormat("%s/%s", modName.c_str(), name) : StringFromFormat("%s/%08x", modName.c_str(), writeAddr);
-			NotifyMemInfo(MemBlockFlags::SUB_ALLOC, writeAddr, s->sh_size, tag.c_str(), tag.size());
 			DEBUG_LOG(Log::Loader,"Data Section found: %s     Sitting at %08x, size %08x", name, writeAddr, (u32)s->sh_size);
 		}
 		else

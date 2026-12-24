@@ -588,7 +588,6 @@ int sceKernelReferMutexStatus(SceUID id, u32 infoAddr) {
 
 		m->nm.numWaitThreads = (int) m->waitingThreads.size();
 		*info = m->nm;
-		info.NotifyWrite("MutexStatus");
 	}
 	return hleLogDebug(Log::sceKernel, 0);
 }
@@ -950,7 +949,6 @@ static int __KernelReferLwMutexStatus(SceUID uid, u32 infoPtr) {
 		m->nm.lockThread = workarea->lockThread == 0 ? SceUID_le(-1) : workarea->lockThread;
 		m->nm.numWaitThreads = (int) m->waitingThreads.size();
 		*info = m->nm;
-		info.NotifyWrite("LwMutexStatus");
 	}
 	return hleLogDebug(Log::sceKernel, 0);
 }

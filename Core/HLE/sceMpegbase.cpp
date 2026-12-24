@@ -487,7 +487,6 @@ static int MpegBaseCscRange(u32 bufferRGB, u32 cscAddr, int bufferWidth,
 	if (g_mpegBasePixelMode == GE_CMODE_32BIT_ABGR8888 && rangeX == 0 && rangeY == 0 && rangeWidth == width && rangeHeight == height) {
 		if (auto *surface = FindTiledVideoSurface(buffers, width, height)) {
 			if (gpu->WriteVideoTexture(bufferRGB, bufferWidth, width, height, surface)) {
-				NotifyMemInfo(MemBlockFlags::WRITE, bufferRGB, (u32)bufferWidth * height * 4, "MpegBaseCsc GPU");
 				const int cscUs = std::max(1, PowerScaleFromDefaultClock((int)(2400LL * width * height / (480 * 272))));
 				return hleDelayResult(hleLogDebug(Log::Mpeg, 0, "GPU %dx%d -> %08x", width, height, bufferRGB), "mpegbase csc", cscUs);
 			}
@@ -511,7 +510,6 @@ static int MpegBaseCscRange(u32 bufferRGB, u32 cscAddr, int bufferWidth,
 
 	MpegCscRange(dest, bufferWidth, g_mpegBasePixelMode, luma, cb, cr, width,
 		rangeX, rangeY, rangeWidth, rangeHeight);
-	NotifyMemInfo(MemBlockFlags::WRITE, bufferRGB, destSize, "MpegBaseCsc");
 	// The CPU just wrote a video frame into what is usually a display buffer. The hardware backends
 	// don't see that on their own, so without telling them the screen keeps showing the last frame
 	// the GE drew (the same notification our sceMpegAvcCsc HLE does). The pixel mode numbering

@@ -112,7 +112,6 @@ static int __SasEnqueueMix(u32 outAddr, u32 inAddr = 0, int leftVol = 0, int rig
 		// No thread, call it immediately.
 		const int mixUs = sas->EstimateMixUs();
 		const bool mute = g_sasMuteFlag;
-		SasInstance::SetMixOrigin(currentMIPS->pc, CoreTiming::GetTicks(currentMIPS));
 		sas->Mix(outAddr, inAddr, leftVol, rightVol, mute);
 		return mixUs;
 	}
@@ -124,7 +123,6 @@ static int __SasEnqueueMix(u32 outAddr, u32 inAddr = 0, int leftVol = 0, int rig
 	sasThreadParams.inAddr = inAddr;
 	sasThreadParams.leftVol = leftVol;
 	sasThreadParams.rightVol = rightVol;
-	SasInstance::SetMixOrigin(currentMIPS->pc, CoreTiming::GetTicks(currentMIPS));
 
 	retro_atomic_store_release_int(&sasThreadState, SasThreadState::QUEUED);
 	sasWork.Notify();
@@ -340,7 +338,6 @@ static u32 sceSasSetVoice(u32 core, int voiceNum, u32 vagAddr, int size, int loo
 		DEBUG_LOG(Log::sceSas, "sceSasSetVoice(%08x, %i, %08x, %i, %i)", core, voiceNum, vagAddr, size, loop);
 	}
 
-	u32 prevVagAddr = v.vagAddr;
 	bool reset = false;
 	if (v.type != VOICETYPE_VAG || v.vagAddr != vagAddr || v.vagSize != size || v.loop != (loop != 0)) {
 		v.type = VOICETYPE_VAG;
@@ -379,7 +376,6 @@ static u32 sceSasSetVoicePCM(u32 core, int voiceNum, u32 pcmAddr, int size, int 
 		return hleLogError(Log::sceSas, SCE_SAS_ERROR_ATRAC3_ALREADY_SET, "voice is already ATRAC3");
 	}
 
-	u32 prevPcmAddr = v.pcmAddr;
 	v.type = VOICETYPE_PCM;
 	v.pcmAddr = pcmAddr;
 	v.pcmSize = size;

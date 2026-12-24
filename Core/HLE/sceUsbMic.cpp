@@ -68,7 +68,7 @@ static void __MicBlockingResume(u64 userdata, int cyclesLate) {
 			if (have < needSize) {
 				DEBUG_LOG(Log::HLE, "sceUsbMic: host mic only delivered %d of %d bytes, padding with silence", have, needSize);
 				if (Memory::IsValidRange(iter->addr + have, needSize - have)) {
-					Memory::Memset(iter->addr + have, 0, needSize - have, "MicSilence");
+					Memory::Memset(iter->addr + have, 0, needSize - have);
 				}
 				readMicDataLength = needSize;
 			}
@@ -381,7 +381,6 @@ u32 __MicInput(u32 maxSamples, u32 sampleRate, u32 bufAddr, MICTYPE type, bool b
 		u32 addSize = std::min(Microphone::availableAudioBufSize(), size);
 		if (Memory::IsValidRange(curTargetAddr, addSize)) {
 			Microphone::getAudioData(Memory::GetPointerWriteUnchecked(curTargetAddr), addSize);
-			NotifyMemInfo(MemBlockFlags::WRITE, curTargetAddr, addSize, "MicInput");
 		}
 		readMicDataLength += addSize;
 	}

@@ -182,7 +182,6 @@ static void Vertex(float x, float y, float u, float v, int tw, int th, u32 color
 
 static void EndVertexDataAndDraw(int prim) {
 	if (vertexCount != 0) {
-		NotifyMemInfo(MemBlockFlags::WRITE, vertexStart, dataWritePtr - vertexStart, "PPGe Vertex");
 		WriteCmdAddrWithBase(GE_CMD_VADDR, vertexStart);
 		WriteCmd(GE_CMD_PRIM, (prim << 16) | vertexCount);
 	}
@@ -248,7 +247,7 @@ void __PPGeInit() {
 	dataPtr = __PPGeDoAlloc(dataSize, false, "PPGe Vertex Data");
 	__PPGeSetupListArgs();
 	palette = __PPGeDoAlloc(paletteSize, false, "PPGe Texture Palette");
-	Memory::Memcpy(palette.ptr, (const void *)paletteData, paletteSize, "PPGe Palette");
+	Memory::Memcpy(palette.ptr, (const void *)paletteData, paletteSize);
 
 	if (loadedZIM) {
 		const u32_le *imagePtr = (u32_le *)imageData[0];
@@ -429,7 +428,6 @@ void PPGeEnd()
 	if (dataWritePtr > dataPtr) {
 		// We actually drew something
 		gpu->EnableInterrupts(false);
-		NotifyMemInfo(MemBlockFlags::WRITE, dlPtr, dlWritePtr - dlPtr, "PPGe ListCmds");
 		u32 list = hleCall(sceGe_user, u32, sceGeListEnQueue, dlPtr, dlWritePtr, -1, listArgs.ptr);
 		DEBUG_LOG(Log::sceGe, "PPGe enqueued display list %i", list);
 		gpu->EnableInterrupts(true);
@@ -1096,8 +1094,8 @@ bool PPGeImage::Load() {
 		return false;
 	}
 
-	Memory::Memcpy(texture_, textureData, dataSize, "PPGeTex");
-	Memory::Memset(texture_ + dataSize, 0, texSize - dataSize, "PPGeTexClear");
+	Memory::Memcpy(texture_, textureData, dataSize);
+	Memory::Memset(texture_ + dataSize, 0, texSize - dataSize);
 	free(textureData);
 
 	lastFrame_ = gpuStats.totals.numFlips;

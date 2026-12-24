@@ -159,7 +159,6 @@ int PSPHtmlViewerDialog::Update(int animSpeed) {
 	if (done) {
 		// As if the player had browsed and then left the browser.
 		params_->result = 0;
-		params_.NotifyWrite("DialogResult");
 		StartFade(false);
 	}
 

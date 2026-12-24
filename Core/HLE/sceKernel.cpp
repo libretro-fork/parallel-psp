@@ -678,7 +678,6 @@ static int sceKernelReferSystemStatus(u32 statusPtr) {
 		memset((SystemStatus *)status, 0, sizeof(SystemStatus));
 		status->size = sizeof(SystemStatus);
 		// TODO: Fill in the struct!
-		status.NotifyWrite("SystemStatus");
 	}
 	return hleLogDebug(Log::sceKernel, 0);
 }

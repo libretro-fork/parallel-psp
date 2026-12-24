@@ -11,7 +11,7 @@ work or messages.
 
 - **CPU thread** - runs `Core_RunLoopUntil()` and owns all emulator state, including the debugger's
   (`g_breakpoints`, `g_symbolMap`, `g_disassemblyManager`, `MIPSAnalyst`'s function tables, the
-  `MemBlockInfo` slab maps, registers, memory, kernel objects).
+  registers, memory, kernel objects).
 - **Web server thread** (`Core/WebServer.cpp`) - blocks in `http::Server::RunSlice()` on the
   listening socket and the server's `net::CancelToken`, with no timeout. `ShutdownWebServer()`
   cancels the token, which wakes the accept loop and every connection, then joins the thread.

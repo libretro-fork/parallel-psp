@@ -26,7 +26,6 @@
 #include "Common/Swap.h"
 #include "Core/System.h"
 #include "Core/Debugger/Breakpoints.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/Debugger/SymbolMap.h"
 #include "Core/MemMap.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
@@ -142,22 +141,6 @@ static int Replace_memcpy() {
 	}
 	RETURN(destPtr);
 
-	if (MemBlockInfoDetailed(bytes)) {
-		// It's pretty common that games will copy video data.
-		// Detect that by manually reading the tag when the size looks right.
-		if (bytes == 512 * 272 * 4) {
-			char tagData[128];
-			size_t tagSize = FormatMemWriteTagAt(tagData, sizeof(tagData), "ReplaceMemcpy/", srcPtr, bytes);
-			NotifyMemInfo(MemBlockFlags::READ, srcPtr, bytes, tagData, tagSize);
-			NotifyMemInfo(MemBlockFlags::WRITE, destPtr, bytes, tagData, tagSize);
-
-			if (!strcmp(tagData, "ReplaceMemcpy/VideoDecode") || !strcmp(tagData, "ReplaceMemcpy/VideoDecodeRange")) {
-				gpu->PerformWriteFormattedFromMemory(destPtr, bytes, 512, GE_FORMAT_8888);
-			}
-		} else {
-			NotifyMemInfoCopy(destPtr, srcPtr, bytes, "ReplaceMemcpy/");
-		}
-	}
 
 	return 10 + bytes / 4;  // approximation
 }
@@ -216,22 +199,6 @@ static int Replace_memcpy_jak() {
 		RETURN(destPtr);
 	}
 
-	if (MemBlockInfoDetailed(bytes)) {
-		// It's pretty common that games will copy video data.
-		// Detect that by manually reading the tag when the size looks right.
-		if (bytes == 512 * 272 * 4) {
-			char tagData[128];
-			size_t tagSize = FormatMemWriteTagAt(tagData, sizeof(tagData), "ReplaceMemcpy/", srcPtr, bytes);
-			NotifyMemInfo(MemBlockFlags::READ, srcPtr, bytes, tagData, tagSize);
-			NotifyMemInfo(MemBlockFlags::WRITE, destPtr, bytes, tagData, tagSize);
-
-			if (!strcmp(tagData, "ReplaceMemcpy/VideoDecode") || !strcmp(tagData, "ReplaceMemcpy/VideoDecodeRange")) {
-				gpu->PerformWriteFormattedFromMemory(destPtr, bytes, 512, GE_FORMAT_8888);
-			}
-		} else {
-			NotifyMemInfoCopy(destPtr, srcPtr, bytes, "ReplaceMemcpy/");
-		}
-	}
 
 	if (sliced) {
 		// Negative causes the function to be run again for the next slice.
@@ -264,9 +231,6 @@ static int Replace_memcpy16() {
 	}
 	RETURN(destPtr);
 
-	if (MemBlockInfoDetailed(bytes)) {
-		NotifyMemInfoCopy(destPtr, srcPtr, bytes, "ReplaceMemcpy16/");
-	}
 
 	return 10 + bytes / 4;  // approximation
 }
@@ -303,9 +267,6 @@ static int Replace_memcpy_swizzled() {
 
 	RETURN(0);
 
-	if (MemBlockInfoDetailed(pitch * h)) {
-		NotifyMemInfoCopy(destPtr, srcPtr, pitch * h, "ReplaceMemcpySwizzle/");
-	}
 
 	return 10 + (pitch * h) / 4;  // approximation
 }
@@ -333,9 +294,6 @@ static int Replace_memmove() {
 	}
 	RETURN(destPtr);
 
-	if (MemBlockInfoDetailed(bytes)) {
-		NotifyMemInfoCopy(destPtr, srcPtr, bytes, "ReplaceMemmove/");
-	}
 
 	return 10 + bytes / 4;  // approximation
 }
@@ -356,7 +314,6 @@ static int Replace_memset() {
 	}
 	RETURN(destPtr);
 
-	NotifyMemInfo(MemBlockFlags::WRITE, destPtr, bytes, "ReplaceMemset");
 
 	return 10 + bytes / 4;  // approximation
 }
@@ -389,7 +346,6 @@ static int Replace_memset_jak() {
 		}
 	}
 
-	NotifyMemInfo(MemBlockFlags::WRITE, destPtr, bytes, "ReplaceMemset");
 
 	if (sliced) {
 		currentMIPS->r[MIPS_REG_A0] += SLICE_SIZE;
@@ -658,9 +614,6 @@ static int Replace_dl_write_matrix() {
 #endif
 	}
 
-	NotifyMemInfo(MemBlockFlags::READ, PARAM(2), 16 * sizeof(float), "ReplaceDLWriteMatrix");
-	NotifyMemInfo(MemBlockFlags::WRITE, PARAM(0) + 2 * sizeof(u32), sizeof(u32), "ReplaceDLWriteMatrix");
-	NotifyMemInfo(MemBlockFlags::WRITE, dlStruct[2], (count + 1) * sizeof(u32), "ReplaceDLWriteMatrix");
 
 	dlStruct[2] += (1 + count) * 4;
 	RETURN(dlStruct[2]);
@@ -713,7 +666,6 @@ static int Hook_godseaterburst_blit_texture() {
 	const u32 fb_address = Memory::ReadUnchecked_U32(fb_info);
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00044000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00044000, "godseaterburst_blit_texture");
 	}
 	return 0;
 }
@@ -738,11 +690,9 @@ static int Hook_godseaterburst_depthmask_5551() {
 		uint32_t depthMirror = depthBuffer + 0x00200000;
 		// Depth download required, or it won't work and will be transparent.
 		gpu->PerformMemoryCopy(depthMirror, depthMirror, size, GPUCopyFlag::FORCE_DST_MATCH_MEM | GPUCopyFlag::DEPTH_REQUESTED);
-		NotifyMemInfo(MemBlockFlags::WRITE, depthMirror, size, "godseaterburst_depthmask_5551");
 	}
 
 	gpu->PerformReadbackToMemory(colorBuffer, size);
-	NotifyMemInfo(MemBlockFlags::WRITE, colorBuffer, size, "godseaterburst_depthmask_5551");
 
 	return 0;
 }
@@ -758,7 +708,6 @@ static int Hook_hexyzforce_monoclome_thread() {
 	const u32 fb_address = Memory::ReadUnchecked_U32(fb_info);
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "hexyzforce_monoclome_thread");
 	}
 	return 0;
 }
@@ -775,7 +724,6 @@ static int Hook_topx_create_saveicon() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_V0];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformMemoryCopy(fb_address, fb_address, 0x00044000, GPUCopyFlag::FORCE_DST_MATCH_MEM | GPUCopyFlag::DISALLOW_CREATE_VFB);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00044000, "topx_create_saveicon");
 	}
 	return 0;
 }
@@ -784,7 +732,6 @@ static int Hook_ff1_battle_effect() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A1];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "ff1_battle_effect");
 	}
 	return 0;
 }
@@ -794,7 +741,6 @@ static int Hook_dissidia_recordframe_avi() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A1];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00044000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00044000, "dissidia_recordframe_avi");
 	}
 	return 0;
 }
@@ -818,7 +764,6 @@ static int Hook_brandish_download_frame() {
 	const u32 dest_address = currentMIPS->r[MIPS_REG_A1];
 	if (Memory::IsRAMAddress(dest_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00044000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00044000, "brandish_download_frame");
 	}
 	return 0;
 }
@@ -829,7 +774,6 @@ static int Hook_growlanser_create_saveicon() {
 	const u32 sz = fmt == GE_FORMAT_8888 ? 0x00088000 : 0x00044000;
 	if (Memory::IsVRAMAddress(fb_address) && fmt <= 3) {
 		gpu->PerformMemoryCopy(fb_address, fb_address, sz, GPUCopyFlag::FORCE_DST_MATCH_MEM | GPUCopyFlag::DISALLOW_CREATE_VFB);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, sz, "growlanser_create_saveicon");
 	}
 	return 0;
 }
@@ -840,7 +784,6 @@ static int Hook_sd_gundam_g_generation_download_frame() {
 	const u32 sz = fmt == GE_FORMAT_8888 ? 0x00088000 : 0x00044000;
 	if (Memory::IsVRAMAddress(fb_address) && fmt <= 3) {
 		gpu->PerformReadbackToMemory(fb_address, sz);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, sz, "sd_gundam_g_generation_download_frame");
 	}
 	return 0;
 }
@@ -849,7 +792,6 @@ static int Hook_narisokonai_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_V0];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00044000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00044000, "narisokonai_download_frame");
 	}
 	return 0;
 }
@@ -858,7 +800,6 @@ static int Hook_kirameki_school_life_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A2];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "kirameki_school_life_download_frame");
 	}
 	return 0;
 }
@@ -867,7 +808,6 @@ static int Hook_orenoimouto_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A4];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "orenoimouto_download_frame");
 	}
 	return 0;
 }
@@ -876,7 +816,6 @@ static int Hook_sakurasou_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_V0];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "sakurasou_download_frame");
 	}
 	return 0;
 }
@@ -885,7 +824,6 @@ static int Hook_suikoden1_and_2_download_frame_1() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_S4];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "suikoden1_and_2_download_frame_1");
 	}
 	return 0;
 }
@@ -894,7 +832,6 @@ static int Hook_suikoden1_and_2_download_frame_2() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_S2];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "suikoden1_and_2_download_frame_2");
 	}
 	return 0;
 }
@@ -905,7 +842,6 @@ static int Hook_rezel_cross_download_frame() {
 	const u32 sz = fmt == GE_FORMAT_8888 ? 0x00088000 : 0x00044000;
 	if (Memory::IsVRAMAddress(fb_address) && fmt <= 3) {
 		gpu->PerformReadbackToMemory(fb_address, sz);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, sz, "rezel_cross_download_frame");
 	}
 	return 0;
 }
@@ -914,7 +850,6 @@ static int Hook_kagaku_no_ensemble_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_V0];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "kagaku_no_ensemble_download_frame");
 	}
 	return 0;
 }
@@ -923,7 +858,6 @@ static int Hook_soranokiseki_fc_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A2];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00044000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00044000, "soranokiseki_fc_download_frame");
 	}
 	return 0;
 }
@@ -948,7 +882,6 @@ static int Hook_soranokiseki_sc_download_frame() {
 	const u32 dest_address = currentMIPS->r[MIPS_REG_A1];
 	if (Memory::IsRAMAddress(dest_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00044000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00044000, "soranokiseki_sc_download_frame");
 	}
 	return 0;
 }
@@ -957,7 +890,6 @@ static int Hook_bokunonatsuyasumi4_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A3];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00044000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00044000, "bokunonatsuyasumi4_download_frame");
 	}
 	return 0;
 }
@@ -969,7 +901,6 @@ static int Hook_danganronpa2_1_download_frame() {
 	const u32 fb_address = fb_base + fb_offset_fix;
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "danganronpa2_1_download_frame");
 	}
 	return 0;
 }
@@ -981,7 +912,6 @@ static int Hook_danganronpa2_2_download_frame() {
 	const u32 fb_address = fb_base + fb_offset_fix;
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "danganronpa2_2_download_frame");
 	}
 	return 0;
 }
@@ -993,7 +923,6 @@ static int Hook_danganronpa1_1_download_frame() {
 	const u32 fb_address = fb_base + fb_offset_fix;
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "danganronpa1_1_download_frame");
 	}
 	return 0;
 }
@@ -1007,7 +936,6 @@ static int Hook_danganronpa1_2_download_frame() {
 	const u32 fb_address = fb_base + fb_offset_fix;
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "danganronpa1_2_download_frame");
 	}
 	return 0;
 }
@@ -1016,7 +944,6 @@ static int Hook_kankabanchoutbr_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A1];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00044000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00044000, "kankabanchoutbr_download_frame");
 	}
 	return 0;
 }
@@ -1025,7 +952,6 @@ static int Hook_orenoimouto_download_frame_2() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A4];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "orenoimouto_download_frame_2");
 	}
 	return 0;
 }
@@ -1034,7 +960,6 @@ static int Hook_rewrite_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A0];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "rewrite_download_frame");
 	}
 	return 0;
 }
@@ -1043,7 +968,6 @@ static int Hook_kudwafter_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A0];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "kudwafter_download_frame");
 	}
 	return 0;
 }
@@ -1052,7 +976,6 @@ static int Hook_kumonohatateni_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A0];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "kumonohatateni_download_frame");
 	}
 	return 0;
 }
@@ -1061,7 +984,6 @@ static int Hook_otomenoheihou_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A0];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "otomenoheihou_download_frame");
 	}
 	return 0;
 }
@@ -1070,7 +992,6 @@ static int Hook_grisaianokajitsu_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A0];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "grisaianokajitsu_download_frame");
 	}
 	return 0;
 }
@@ -1079,7 +1000,6 @@ static int Hook_kokoroconnect_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A3];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "kokoroconnect_download_frame");
 	}
 	return 0;
 }
@@ -1088,7 +1008,6 @@ static int Hook_toheart2_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A1];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00044000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00044000, "toheart2_download_frame");
 	}
 	return 0;
 }
@@ -1097,7 +1016,6 @@ static int Hook_toheart2_download_frame_2() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A0];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "toheart2_download_frame_2");
 	}
 	return 0;
 }
@@ -1106,7 +1024,6 @@ static int Hook_flowers_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A0];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "flowers_download_frame");
 	}
 	return 0;
 }
@@ -1118,7 +1035,6 @@ static int Hook_motorstorm_download_frame() {
 	const u32 fb_address = Memory::ReadUnchecked_U32(currentMIPS->r[MIPS_REG_A1] + 0x18);
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "motorstorm_download_frame");
 	}
 	return 0;
 }
@@ -1127,7 +1043,6 @@ static int Hook_utawarerumono_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A0];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "utawarerumono_download_frame");
 	}
 	return 0;
 }
@@ -1136,7 +1051,6 @@ static int Hook_photokano_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A1];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "photokano_download_frame");
 	}
 	return 0;
 }
@@ -1145,7 +1059,6 @@ static int Hook_photokano_download_frame_2() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A1];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "photokano_download_frame_2");
 	}
 	return 0;
 }
@@ -1154,7 +1067,6 @@ static int Hook_gakuenheaven_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A0];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "gakuenheaven_download_frame");
 	}
 	return 0;
 }
@@ -1163,7 +1075,6 @@ static int Hook_youkosohitsujimura_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_V0];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "youkosohitsujimura_download_frame");
 	}
 	return 0;
 }
@@ -1194,7 +1105,6 @@ static int Hook_sdgundamggenerationportable_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A3];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "sdgundamggenerationportable_download_frame");
 	}
 	return 0;
 }
@@ -1204,7 +1114,6 @@ static int Hook_atvoffroadfurypro_download_frame() {
 	const u32 fb_size = (currentMIPS->r[MIPS_REG_S4] >> 3) * currentMIPS->r[MIPS_REG_S3];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, fb_size);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, fb_size, "atvoffroadfurypro_download_frame");
 	}
 	return 0;
 }
@@ -1214,7 +1123,6 @@ static int Hook_atvoffroadfuryblazintrails_download_frame() {
 	const u32 fb_size = (currentMIPS->r[MIPS_REG_S3] >> 3) * currentMIPS->r[MIPS_REG_S2];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, fb_size);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, fb_size, "atvoffroadfuryblazintrails_download_frame");
 	}
 	return 0;
 }
@@ -1223,7 +1131,6 @@ static int Hook_littlebustersce_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_A0];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "littlebustersce_download_frame");
 	}
 	return 0;
 }
@@ -1232,7 +1139,6 @@ static int Hook_shinigamitoshoujo_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_S2];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "shinigamitoshoujo_download_frame");
 	}
 	return 0;
 }
@@ -1242,7 +1148,6 @@ static int Hook_atvoffroadfuryprodemo_download_frame() {
 	const u32 fb_size = ((currentMIPS->r[MIPS_REG_A0] + currentMIPS->r[MIPS_REG_A1]) >> 3) * currentMIPS->r[MIPS_REG_S2];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, fb_size);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, fb_size, "atvoffroadfuryprodemo_download_frame");
 	}
 	return 0;
 }
@@ -1251,7 +1156,6 @@ static int Hook_unendingbloodycall_download_frame() {
 	const u32 fb_address = currentMIPS->r[MIPS_REG_T3];
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "unendingbloodycall_download_frame");
 	}
 	return 0;
 }
@@ -1260,7 +1164,6 @@ static int Hook_omertachinmokunookitethelegacy_download_frame() {
 	const u32 fb_address = Memory::ReadUnchecked_U32(currentMIPS->r[MIPS_REG_SP] + 4);
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00044000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00044000, "omertachinmokunookitethelegacy_download_frame");
 	}
 	return 0;
 }
@@ -1274,7 +1177,6 @@ static int Hook_persona_download_frame() {
 	for (int i = 0; i < 2; i++) {
 		const u32 fb_address = i == 0 ? 0x04000000 : 0x04088000;
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "persona1_download_frame");
 	}
 	return 0;
 }
@@ -1290,7 +1192,6 @@ static int Hook_steinsgate_download_frame() {
 	const u32 fb_address = 0x04000000 + Memory::ReadUnchecked_U32(fb_offset_addr);
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "steinsgate_download_frame");
 	}
 	return 0;
 }
@@ -1310,13 +1211,11 @@ static int Hook_infinity_download_frame() {
 	const u32 fb_address = (Memory::ReadUnchecked_U32(magic_value_addr) & 1) ? 0x04000000 : 0x04088000;
 
 	gpu->PerformReadbackToMemory(fb_address, 0x00088000);
-	NotifyMemInfo(MemBlockFlags::WRITE, fb_address, 0x00088000, "infinity_download_frame");
 	return 0;
 }
 
 static int Hook_takuyo_download_frame() {
 	gpu->PerformReadbackToMemory(0x04088000, 0x00088000); // The offset is hardcoded.
-	NotifyMemInfo(MemBlockFlags::WRITE, 0x04088000, 0x00088000, "takuyo_download_frame");
 	return 0;
 }
 
@@ -1369,7 +1268,6 @@ static int Hook_kingdomhearts_download_frame() {
 	const u32 fb_size = (bytes_per_pixel == 2) ? 0x044000 : 0x088000; // Branch at 0x0881EFE8, s3 set at 0x0881EFB8
 	if (Memory::IsVRAMAddress(fb_address)) {
 		gpu->PerformReadbackToMemory(fb_address, fb_size);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, fb_size, "kingdomhearts_download_frame");
 	}
 	return 0;
 }
@@ -1394,7 +1292,6 @@ static int Hook_katamari_render_check() {
 
 			const u32 totalBytes = width * heightBlocks * heightBlockCount;
 			gpu->PerformReadbackToMemory(fb_address, totalBytes);
-			NotifyMemInfo(MemBlockFlags::WRITE, fb_address, totalBytes, "katamari_render_check");
 		}
 	}
 	return 0;
@@ -1404,7 +1301,6 @@ static int Hook_katamari_screenshot_to_565() {
 	u32 fb_address;
 	if (GetMIPSStaticAddress(fb_address, 0x0040, 0x0044)) {
 		gpu->PerformReadbackToMemory(0x04000000 | fb_address, 0x00088000);
-		NotifyMemInfo(MemBlockFlags::WRITE, 0x04000000 | fb_address, 0x00088000, "katamari_screenshot_to_565");
 	}
 	return 0;
 }
@@ -1428,7 +1324,6 @@ static int Hook_marvelalliance1_copy_a1_before() {
 
 	if (Memory::IsValidRange(marvelalliance1_copy_src, marvelalliance1_copy_size)) {
 		gpu->PerformReadbackToMemory(marvelalliance1_copy_src, marvelalliance1_copy_size);
-		NotifyMemInfo(MemBlockFlags::WRITE, marvelalliance1_copy_src, marvelalliance1_copy_size, "marvelalliance1_copy_a1_before");
 	}
 
 	return 0;
@@ -1441,7 +1336,6 @@ static int Hook_marvelalliance1_copy_a2_before() {
 
 	if (Memory::IsValidRange(marvelalliance1_copy_src, marvelalliance1_copy_size)) {
 		gpu->PerformReadbackToMemory(marvelalliance1_copy_src, marvelalliance1_copy_size);
-		NotifyMemInfo(MemBlockFlags::WRITE, marvelalliance1_copy_src, marvelalliance1_copy_size, "marvelalliance1_copy_a2_before");
 	}
 
 	return 0;
@@ -1450,7 +1344,6 @@ static int Hook_marvelalliance1_copy_a2_before() {
 static int Hook_marvelalliance1_copy_after() {
 	if (Memory::IsValidRange(marvelalliance1_copy_dst, marvelalliance1_copy_size)) {
 		gpu->PerformWriteColorFromMemory(marvelalliance1_copy_dst, marvelalliance1_copy_size);
-		NotifyMemInfo(MemBlockFlags::READ, marvelalliance1_copy_dst, marvelalliance1_copy_size, "marvelalliance1_copy_after");
 	}
 
 	return 0;
@@ -1488,7 +1381,6 @@ static int Hook_motorstorm_pixel_read() {
 	const u32 fb_height = Memory::ReadUnchecked_U16(currentMIPS->r[MIPS_REG_A0] + 0x26);
 	const u32 fb_stride = Memory::ReadUnchecked_U16(currentMIPS->r[MIPS_REG_A0] + 0x28);
 	gpu->PerformReadbackToMemory(fb_address, fb_height * fb_stride);
-	NotifyMemInfo(MemBlockFlags::WRITE, fb_address, fb_height * fb_stride, "motorstorm_pixel_read");
 	return 0;
 }
 
@@ -1498,7 +1390,6 @@ static int Hook_worms_copy_normalize_alpha() {
 	const u32 fb_size = currentMIPS->r[MIPS_REG_A2];
 	if (Memory::IsVRAMAddress(fb_address) && Memory::IsValidRange(fb_address, fb_size)) {
 		gpu->PerformReadbackToMemory(fb_address, fb_size);
-		NotifyMemInfo(MemBlockFlags::WRITE, fb_address, fb_size, "worms_copy_normalize_alpha");
 	}
 	return 0;
 }

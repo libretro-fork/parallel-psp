@@ -53,7 +53,6 @@ int PSPPlaceholderDialog::Update(int animSpeed) {
 
 	if (params_.IsValid()) {
 		params_->result = SCE_UTILITY_DIALOG_RESULT_CANCEL;
-		params_.NotifyWrite("DialogResult");
 	}
 	ChangeStatus(SCE_UTILITY_STATUS_FINISHED, 0);
 	return 0;

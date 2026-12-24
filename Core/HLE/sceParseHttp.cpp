@@ -22,7 +22,6 @@
 #include "Core/HLE/sceHttp.h"
 #include "Core/HLE/sceParseHttp.h"
 #include "Core/HLE/FunctionWrappers.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Common/StringUtils.h"
 
 std::string getHeaderString(std::istringstream &headers) {
@@ -85,18 +84,14 @@ static int sceParseHttpResponseHeader(u32 headerAddr, int headerLength, const ch
 			}
 
 			Memory::WriteUnchecked_U32(addr, valueAddr);
-			NotifyMemInfo(MemBlockFlags::WRITE, valueAddr, 4, "sceParseHttpResponseHeader");
 			Memory::WriteUnchecked_U32(len, valueLengthAddr);
-			NotifyMemInfo(MemBlockFlags::WRITE, valueLengthAddr, 4, "sceParseHttpResponseHeader");
 			break;
 		}
 	}
 
 	if (!found) {
 		Memory::WriteUnchecked_U32(0, valueAddr);
-		NotifyMemInfo(MemBlockFlags::WRITE, valueAddr, 4, "sceParseHttpResponseHeader");
 		Memory::WriteUnchecked_U32(0, valueLengthAddr);
-		NotifyMemInfo(MemBlockFlags::WRITE, valueLengthAddr, 4, "sceParseHttpResponseHeader");
 		return hleLogError(Log::sceNet, SCE_HTTP_ERROR_PARSE_HTTP_NOT_FOUND, "parse http not found");
 	}
 
@@ -115,7 +110,6 @@ static int sceParseHttpStatusLine(u32 headerAddr, u32 headerLength, u32 httpVers
 	std::getline(hdr, line, '\n');
 	hdr.str(line);
 	std::getline(hdr, line, '\r');
-	NotifyMemInfo(MemBlockFlags::READ, headerAddr, (u32)line.size(), "ParseHttpStatusLine");
 	DEBUG_LOG(Log::sceNet, "Headers: %s", headers.c_str());
 
 	// Split the string by pattern, based on JPCSP
@@ -129,28 +123,23 @@ static int sceParseHttpStatusLine(u32 headerAddr, u32 headerLength, u32 httpVers
 		// Convert and Store the value
 		if (Memory::IsValidRange(httpVersionMajorAddr, 4)) {
 			Memory::WriteUnchecked_U32(stoi(matches[1].str()), httpVersionMajorAddr);
-			NotifyMemInfo(MemBlockFlags::WRITE, httpVersionMajorAddr, 4, "ParseHttpStatusLine");
 		}
 
 		if (Memory::IsValidRange(httpVersionMinorAddr, 4)) {
 			Memory::WriteUnchecked_U32(stoi(matches[2].str()), httpVersionMinorAddr);
-			NotifyMemInfo(MemBlockFlags::WRITE, httpVersionMinorAddr, 4, "ParseHttpStatusLine");
 		}
 
 		if (Memory::IsValidRange(httpStatusCodeAddr, 4)) {
 			Memory::WriteUnchecked_U32(stoi(matches[3].str()), httpStatusCodeAddr);
-			NotifyMemInfo(MemBlockFlags::WRITE, httpStatusCodeAddr, 4, "ParseHttpStatusLine");
 		}
 
 		std::string sc = matches[4].str();
 		if (Memory::IsValidRange(httpStatusCommentAddr, 4)) {
 			Memory::WriteUnchecked_U32(headerAddr + (int)headers.find(sc), httpStatusCommentAddr);
-			NotifyMemInfo(MemBlockFlags::WRITE, httpStatusCommentAddr, 4, "ParseHttpStatusLine");
 		}
 
 		if (Memory::IsValidRange(httpStatusCommentLengthAddr, 4)) {
 			Memory::WriteUnchecked_U32((u32)sc.size(), httpStatusCommentLengthAddr);
-			NotifyMemInfo(MemBlockFlags::WRITE, httpStatusCommentLengthAddr, 4, "ParseHttpStatusLine");
 		}
 	}
 	catch (const std::runtime_error& ex) {

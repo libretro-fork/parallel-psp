@@ -2133,7 +2133,6 @@ int sceNetAdhocctlInit(int stackSize, int prio, u32 productAddr) {
 	auto product = PSPPointer<SceNetAdhocctlAdhocId>::Create(productAddr);
 	if (product.IsValid()) {
 		product_code = *product;
-		product.NotifyRead("NetAdhocctlInit");
 	}
 
 	adhocctlEvents.clear();
@@ -2431,7 +2430,6 @@ static int sceNetAdhocctlGetParameter(u32 paramAddr) {
 		return hleLogError(Log::sceNet, SCE_NET_ADHOCCTL_ERROR_INVALID_ARG);
 
 	*ptr = parameter;
-	ptr.NotifyWrite("NetAdhocctlGetParameter");
 	return 0;
 }
 
@@ -3300,7 +3298,6 @@ static int sceNetAdhocctlGetAdhocId(u32 productStructAddr) {
 		return hleLogDebug(Log::sceNet, SCE_NET_ADHOCCTL_ERROR_INVALID_ARG, "invalid arg");
 
 	*productStruct = product_code;
-	productStruct.NotifyWrite("NetAdhocctlGetAdhocId");
 
 	return hleLogDebug(Log::sceNet, 0, "type = %d, code = %s", product_code.type, product_code.data);
 }

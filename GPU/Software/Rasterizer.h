@@ -23,11 +23,6 @@
 #include "GPU/Software/Sampler.h"
 #include "GPU/Software/TransformUnit.h" // for DrawingCoords
 
-#ifdef _DEBUG
-#define SOFTGPU_MEMORY_TAGGING_BASIC
-#endif
-// #define SOFTGPU_MEMORY_TAGGING_DETAILED
-
 struct GPUDebugBuffer;
 struct BinCoords;
 class BinManager;
@@ -91,10 +86,6 @@ struct RasterizerState {
 		bool antialiasLines : 1;
 		bool textureProj : 1;
 	};
-
-#if defined(SOFTGPU_MEMORY_TAGGING_DETAILED) || defined(SOFTGPU_MEMORY_TAGGING_BASIC)
-	uint32_t listPC;
-#endif
 
 	GETexLevelMode TexLevelMode() const {
 		return GETexLevelMode(texLevelMode);

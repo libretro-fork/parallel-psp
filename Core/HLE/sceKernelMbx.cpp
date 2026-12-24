@@ -562,7 +562,6 @@ int sceKernelReferMbxStatus(SceUID id, u32 infoAddr) {
 	if (info->size != 0) {
 		m->nmb.numWaitThreads = (int) m->waitingThreads.size();
 		*info = m->nmb;
-		info.NotifyWrite("MbxStatus");
 	}
 
 	return 0;

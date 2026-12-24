@@ -31,7 +31,6 @@
 #include "Core/ConfigValues.h"
 #include "Core/Core.h"
 #include "Core/CoreParameter.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/temporal_upscaler.h"
@@ -419,7 +418,6 @@ VirtualFramebuffer *FramebufferManagerCommon::DoSetRenderFrameBuffer(Framebuffer
 		} else if (!PSP_CoreParameter().compat.flags().DisallowFramebufferAtOffset && !PSP_CoreParameter().compat.flags().SplitFramebufferMargin &&
 			v->fb_stride == params.fb_stride && v->fb_format == params.fb_format) {
 			u32 v_fb_first_line_end_ptr = v->fb_address + v->fb_stride * bpp;
-			u32 v_fb_end_ptr = v->fb_address + v->fb_stride * v->height * bpp;
 
 			if (!normal_vfb && params.fb_address > v->fb_address && params.fb_address < v_fb_first_line_end_ptr) {
 				const int x_offset = (params.fb_address - v->fb_address) / bpp;
@@ -813,12 +811,8 @@ void FramebufferManagerCommon::CopyToColorFromOverlappingFramebuffers(VirtualFra
 			u32 strideInBytes = src->fb_stride * bytesPerPixel;  // Same for both src and dest
 
 			u32 srcColorStart = src->fb_address;
-			u32 srcFirstLineEnd = src->fb_address + strideInBytes;
-			u32 srcColorEnd = strideInBytes * src->height;
 
 			u32 dstColorStart = dst->fb_address;
-			u32 dstFirstLineEnd = dst->fb_address + strideInBytes;
-			u32 dstColorEnd = strideInBytes * dst->height;
 
 			// Initially we'll only allow pure horizontal and vertical overlap,
 			// to reduce the risk for false positives. We can allow diagonal overlap too if needed
@@ -1461,7 +1455,6 @@ void FramebufferManagerCommon::CopyFramebufferForColorTexture(VirtualFramebuffer
 }
 
 Draw::Texture *FramebufferManagerCommon::MakePixelTexture(const u8 *srcPixels, GEBufferFormat srcPixelFormat, int srcStride, int width, int height) {
-	Draw::DataFormat depthFormat = Draw::DataFormat::UNDEFINED;
 
 	int bpp = BufferFormatBytesPerPixel(srcPixelFormat);
 	int srcStrideInBytes = srcStride * bpp;
@@ -2022,19 +2015,11 @@ void FramebufferManagerCommon::ResizeFramebufFBO(VirtualFramebuffer *vfb, int w,
 	gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 
 	char tag[128];
-	size_t len = FormatFramebufferName(vfb, tag, sizeof(tag));
+	FormatFramebufferName(vfb, tag, sizeof(tag));
 
 	gpuStats.perFrame.numFBOsCreated++;
 
 	vfb->fbo = draw_->CreateFramebuffer({ vfb->renderWidth, vfb->renderHeight, 1, GetFramebufferLayers(), msaaLevel_, true, tag });
-	if (Memory::IsVRAMAddress(vfb->fb_address) && vfb->fb_stride != 0) {
-		NotifyMemInfo(MemBlockFlags::ALLOC, vfb->fb_address, vfb->BufferByteSize(RASTER_COLOR), tag, len);
-	}
-	if (Memory::IsVRAMAddress(vfb->z_address) && vfb->z_stride != 0) {
-		char buf[128];
-		size_t len = snprintf(buf, sizeof(buf), "Z_%s", tag);
-		NotifyMemInfo(MemBlockFlags::ALLOC, vfb->z_address, vfb->z_stride * vfb->height * sizeof(uint16_t), buf, len);
-	}
 	if (old.fbo) {
 		INFO_LOG(Log::FrameBuf, "Resizing FBO for %08x : %dx%dx%s", vfb->fb_address, w, h, GeBufferFormatToString(vfb->fb_format));
 		if (vfb->fbo) {
@@ -2436,7 +2421,6 @@ bool FramebufferManagerCommon::FindTransferFramebuffer(u32 basePtr, int stride_p
 			continue;
 		}
 
-		const u32 vfb_bpp = BufferFormatBytesPerPixel(vfb->fb_format);
 		const u32 vfb_byteStride = vfb->FbStrideInBytes();
 		const u32 vfb_byteWidth = vfb->WidthInBytes();
 
@@ -2695,9 +2679,6 @@ void FramebufferManagerCommon::ApplyClearToMemory(int x1, int y1, int x2, int y2
 
 	const int byteStride = stride * bpp;
 	const int byteWidth = width * bpp;
-	for (int y = y1; y < y2; ++y) {
-		NotifyMemInfo(MemBlockFlags::WRITE, gstate.getFrameBufAddress() + x1 * bpp + y * byteStride, byteWidth, "FramebufferClear");
-	}
 
 	// Can use memset for simple cases. Often alpha is different and gums up the works.
 	if (singleByteClear) {
@@ -3382,7 +3363,6 @@ void FramebufferManagerCommon::ReadbackFramebuffer(VirtualFramebuffer *vfb, int 
 
 	const int dstByteOffset = (y * stride + x) * dstBpp;
 	// Leave the gap between the end of the last line and the full stride.
-	// This is only used for the NotifyMemInfo range.
 	const int dstSize = ((h - 1) * stride + w) * dstBpp;
 
 	if (!Memory::IsValidRange(fb_address + dstByteOffset, dstSize)) {
@@ -3403,10 +3383,6 @@ void FramebufferManagerCommon::ReadbackFramebuffer(VirtualFramebuffer *vfb, int 
 	} else {
 		draw_->CopyFramebufferToMemory(vfb->fbo, channel == RASTER_COLOR ? Draw::Aspect::COLOR_BIT : Draw::Aspect::DEPTH_BIT, x, y, w, h, destFormat, destPtr, stride, mode, tag);
 	}
-
-	char memoryTag[128];
-	size_t len = snprintf(memoryTag, sizeof(memoryTag), "FramebufferPack/%08x_%08x_%dx%d_%s", vfb->fb_address, vfb->z_address, w, h, GeBufferFormatToString(vfb->fb_format));
-	NotifyMemInfo(MemBlockFlags::WRITE, fb_address + dstByteOffset, dstSize, memoryTag, len);
 
 	if (mode == Draw::ReadbackMode::BLOCK) {
 		gpuStats.perFrame.numBlockingReadbacks++;

@@ -148,7 +148,6 @@ static int sceUsbCamSetupMic(u32 paramAddr, u32 workareaAddr, int wasize) {
 	auto param = PSPPointer<PspUsbCamSetupMicParam>::Create(paramAddr);
 	if (param.IsValid()) {
 		config->micParam = *param;
-		param.NotifyRead("UsbCamSetupMic");
 	}
 	return hleLogInfo(Log::sceMisc, 0);
 }
@@ -191,7 +190,6 @@ static int sceUsbCamSetupVideo(u32 paramAddr, u32 workareaAddr, int wasize) {
 	auto param = PSPPointer<PspUsbCamSetupVideoParam>::Create(paramAddr);
 	if (param.IsValid()) {
 		config->videoParam = *param;
-		param.NotifyRead("UsbCamSetupVideo");
 	}
 	config->type = Camera::ConfigType::CfVideo;
 	return 0;
@@ -201,7 +199,6 @@ static int sceUsbCamSetupVideoEx(u32 paramAddr, u32 workareaAddr, int wasize) {
 	auto param = PSPPointer<PspUsbCamSetupVideoExParam>::Create(paramAddr);
 	if (param.IsValid()) {
 		config->videoExParam = *param;
-		param.NotifyRead("UsbCamSetupVideoEx");
 	}
 	config->type = Camera::ConfigType::CfVideoEx;
 	return 0;
@@ -280,7 +277,6 @@ static int sceUsbCamSetupStill(u32 paramAddr) {
 	auto param = PSPPointer<PspUsbCamSetupStillParam>::Create(paramAddr);
 	if (param.IsValid()) {
 		config->stillParam = *param;
-		param.NotifyRead("UsbCamSetupStill");
 	}
 	config->type = Camera::ConfigType::CfStill;
 	return 0;
@@ -291,7 +287,6 @@ static int sceUsbCamSetupStillEx(u32 paramAddr) {
 	auto param = PSPPointer<PspUsbCamSetupStillExParam>::Create(paramAddr);
 	if (param.IsValid()) {
 		config->stillExParam = *param;
-		param.NotifyRead("UsbCamSetupStillEx");
 	}
 	config->type = Camera::ConfigType::CfStillEx;
 	return 0;

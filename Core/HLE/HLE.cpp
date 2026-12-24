@@ -1004,7 +1004,7 @@ static void CallSyscallWithFlags(const HLEFunction *info) {
 	if (flags & HLE_CLEAR_STACK_BYTES) {
 		u32 stackStart = __KernelGetCurThreadStackStart();
 		if (currentMIPS->r[MIPS_REG_SP] - info->stackBytesToClear >= stackStart) {
-			Memory::Memset(currentMIPS->r[MIPS_REG_SP] - info->stackBytesToClear, 0, info->stackBytesToClear, "HLEStackClear");
+			Memory::Memset(currentMIPS->r[MIPS_REG_SP] - info->stackBytesToClear, 0, info->stackBytesToClear);
 		}
 	}
 
@@ -1063,7 +1063,8 @@ void LogBadSyscallAtPC(u32 pc, bool compilePhase) {
 		GENERIC_LOG(Log::HLE, level, "Unknown syscall (%s) at %08x: unresolved import %s/%08x (%s), called from '%s'", phase, pc, importModuleName.c_str(), nid, funcName ? funcName : "unknown", importingModuleName.c_str());
 	} else {
 		char buffer[256];
-		DescribeAddress(currentDebugMIPS, pc, buffer, sizeof(buffer));
+		if (!DescribeModuleAddress(pc, buffer, sizeof(buffer)))
+			truncate_cpy(buffer, "outside any module");
 		GENERIC_LOG(Log::HLE, level, "Unknown syscall (%s) at %08x (%s): was unable to determine more information", phase, pc, buffer);
 	}
 }
@@ -1498,6 +1499,4 @@ void hleDoLogInternal(Log t, LogLevel level, u64 res, const char *file, int line
 		// Skipping the res argument for this format string.
 		GenericLog(t, level, file, line, fmt, kernelFlag, funcName, formatted_args, formatted_reason);
 	}
-
-
 }

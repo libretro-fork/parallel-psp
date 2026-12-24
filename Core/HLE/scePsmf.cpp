@@ -795,7 +795,6 @@ static u32 scePsmfSetPsmf(u32 psmfStruct, u32 psmfData) {
 	// This should be and needs to be the current stream.
 	data->streamNum = psmf->currentStreamNum;
 	data->headerOffset = psmf->headerOffset;
-	data.NotifyWrite("PsmfSetPsmf");
 
 	// Because the Psmf struct is sometimes copied, we use a value inside as an id.
 	auto iter = psmfMap.find(data->headerOffset);
@@ -990,7 +989,7 @@ static u32 scePsmfVerifyPsmf(u32 psmfAddr)
 	}
 	// Kurohyou 2 (at least the demo) uses an uninitialized value that happens to be zero on the PSP.
 	// It appears to be written by scePsmfVerifyPsmf(), so we write some bytes into the stack here.
-	Memory::Memset(currentMIPS->r[MIPS_REG_SP] - 0x20, 0, 0x20, "PsmfStack");
+	Memory::Memset(currentMIPS->r[MIPS_REG_SP] - 0x20, 0, 0x20);
 	return hleLogDebug(Log::ME, 0);
 }
 
@@ -1066,7 +1065,6 @@ static u32 scePsmfGetEPWithId(u32 psmfStruct, int epid, u32 entryAddr)
 	auto entry = PSPPointer<PsmfEntry>::Create(entryAddr);
 	if (entry.IsValid()) {
 		*entry = psmf->EPMap[epid];
-		entry.NotifyWrite("PsmfGetEPWithId");
 	}
 	return hleLogDebug(Log::ME, 0);
 }
@@ -1090,7 +1088,6 @@ static u32 scePsmfGetEPWithTimestamp(u32 psmfStruct, u32 ts, u32 entryAddr)
 	auto entry = PSPPointer<PsmfEntry>::Create(entryAddr);
 	if (entry.IsValid()) {
 		*entry = psmf->EPMap[epid];
-		entry.NotifyWrite("PsmfGetEPWithTimestamp");
 	}
 	return hleLogDebug(Log::ME, 0);
 }
@@ -1656,7 +1653,7 @@ static int scePsmfPlayerGetAudioData(u32 psmfPlayer, u32 audioDataAddr)
 	if (psmfplayer->mediaengine->getAudioSamples(audioDataAddr) == 0) {
 		if (psmfplayer->totalAudioStreams > 0 && (s64)psmfplayer->psmfPlayerAvcAu.pts < (s64)psmfplayer->totalDurationTimestamp - VIDEO_FRAME_DURATION_TS) {
 			// Write zeros for any missing trailing frames so it syncs with the video.
-			Memory::Memset(audioDataAddr, 0, audioSamplesBytes, "PsmfAudioClear");
+			Memory::Memset(audioDataAddr, 0, audioSamplesBytes);
 		} else {
 			ret = (int)SCE_PSMFPLAYER_ERROR_NO_MORE_DATA;
 		}

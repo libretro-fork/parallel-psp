@@ -57,9 +57,6 @@ static int __DmacMemcpy(MIPSState *mips, u32 dst, u32 src, u32 size) {
 		if (Memory::IsValidRange(dst, size) && Memory::IsValidRange(src, size)) {
 			memcpy(Memory::GetPointerWriteUnchecked(dst), Memory::GetPointerUnchecked(src), size);
 		}
-		if (MemBlockInfoDetailed(size)) {
-			NotifyMemInfoCopy(dst, src, size, "DmacMemcpy/");
-		}
 		mips->InvalidateICacheRangeDeferred(dst, size);
 	}
 

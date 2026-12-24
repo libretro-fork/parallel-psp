@@ -215,7 +215,6 @@ int sceKernelReferSemaStatus(SceUID id, u32 infoPtr) {
 		s->ns.numWaitThreads = (int) s->waitingThreads.size();
 		if (info->size != 0) {
 			*info = s->ns;
-			info.NotifyWrite("SemaStatus");
 		}
 		return hleLogDebug(Log::sceKernel, 0);
 	}

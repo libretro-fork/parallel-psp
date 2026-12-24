@@ -90,7 +90,7 @@ int PSPGamedataInstallDialog::Init(u32 paramAddr) {
 	const int size = Memory::ReadUnchecked_U32(paramAddr);
 	memset(&request, 0, sizeof(request));
 	// Only copy the right size to support different request format
-	Memory::Memcpy(&request, paramAddr, size, "sceGamedataInstallInitStart");
+	Memory::Memcpy(&request, paramAddr, size);
 	InitCommon();
 
 	ChangeStatusInit(GAMEDATA_INIT_DELAY_US);
@@ -108,7 +108,6 @@ int PSPGamedataInstallDialog::Update(int animSpeed) {
 
 	if (param->mode >= 2) {
 		param->common.result = SCE_ERROR_UTILITY_GAMEDATA_INVALID_MODE;
-		param.NotifyWrite("DialogResult");
 		ChangeStatus(SCE_UTILITY_STATUS_FINISHED, 0);
 		WARN_LOG(Log::sceUtility, "sceUtilityGamedataInstallUpdate: invalid mode %d", param->mode);
 		return 0;
@@ -137,7 +136,6 @@ int PSPGamedataInstallDialog::Update(int animSpeed) {
 		// TODO: What is this?  Should one of these update per file or anything?
 		param->unknownResult1 = readFiles;
 		param->unknownResult2 = readFiles;
-		param.NotifyWrite("DialogResult");
 
 		ChangeStatus(SCE_UTILITY_STATUS_FINISHED, 0);
 	}
@@ -246,7 +244,6 @@ int PSPGamedataInstallDialog::Abort() {
 		return SCE_ERROR_UTILITY_INVALID_STATUS;
 	if (param.IsValid()) {
 		param->common.result = 1;
-		param.NotifyWrite("DialogResult");
 	}
 
 	// TODO: Delete the files or anything?
@@ -283,7 +280,6 @@ void PSPGamedataInstallDialog::UpdateProgress() {
 	}
 
 	param->progress = progressValue;
-	param.NotifyWrite("DialogResult");
 }
 
 void PSPGamedataInstallDialog::RenderProgress(int percentage) {

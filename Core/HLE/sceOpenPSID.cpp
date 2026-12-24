@@ -38,7 +38,6 @@ static int sceOpenPSIDGetOpenPSID(u32 OpenPSIDPtr) {
 	auto ptr = PSPPointer<SceOpenPSID>::Create(OpenPSIDPtr);
 	if (ptr.IsValid()) {
 		*ptr = dummyOpenPSID;
-		ptr.NotifyWrite("OpenPSIDGetOpenPSID");
 	}
 	return hleLogWarning(Log::HLE, 0, "UNTESTED");
 }
@@ -47,7 +46,6 @@ static int sceOpenPSIDGetPSID(u32 OpenPSIDPtr, u32 unknown) {
 	auto ptr = PSPPointer<SceOpenPSID>::Create(OpenPSIDPtr);
 	if (ptr.IsValid()) {
 		*ptr = dummyOpenPSID;
-		ptr.NotifyWrite("OpenPSIDGetPSID");
 	}
 	return hleLogWarning(Log::HLE, 0, "UNTESTED");
 }

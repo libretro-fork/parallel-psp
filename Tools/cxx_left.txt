@@ -113,7 +113,6 @@ Core/CoreTiming.cpp
 Core/CwCheat.cpp
 Core/Debugger/Breakpoints.cpp
 Core/Debugger/LineInfo.cpp
-Core/Debugger/MemBlockInfo.cpp
 Core/Debugger/SymbolMap.cpp
 Core/Dialog/PSPDialog.cpp
 Core/Dialog/PSPGamedataInstallDialog.cpp

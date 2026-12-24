@@ -83,7 +83,7 @@ static int sceNpDrmSetLicenseeKey(u32 npDrmKeyAddr) {
 	// Read the licensee key from memory
 	// The key is PSP_NPDRM_LICENSEE_KEY_LENGTH bytes (0x10 = 16 bytes)
 	if (Memory::IsValidAddress(npDrmKeyAddr)) {
-		Memory::Memcpy(licenseeKey, npDrmKeyAddr, PSP_NPDRM_LICENSEE_KEY_LENGTH, "NpDrmSetLicenseeKey");
+		Memory::Memcpy(licenseeKey, npDrmKeyAddr, PSP_NPDRM_LICENSEE_KEY_LENGTH);
 		isLicenseeKeySet = true;
 		return hleLogInfo(Log::sceIo, 0);
 	}

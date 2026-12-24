@@ -33,7 +33,6 @@
 #include "Core/HDRemaster.h"
 #include "Core/Config.h"
 #include "Core/HW/VideoMemory.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Core/System.h"
 #include "Core/HW/Display.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
@@ -1525,7 +1524,6 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes, GPURecord::Record
 
 		// Clear the uncached and mirror bits, etc. to match framebuffers.
 		const u32 clutLoadAddr = clutAddr & 0x041FFFFF;
-		const u32 clutLoadEnd = clutLoadAddr + loadBytes;
 		static const u32 MAX_CLUT_OFFSET = 4096;
 
 		clutRenderOffset_ = MAX_CLUT_OFFSET;
@@ -1617,7 +1615,6 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes, GPURecord::Record
 			framebufferManager_->RebindFramebuffer("after_copy_clut_to_temp");
 			clutRenderFormat_ = chosenFramebuffer->fb_format;
 		}
-		NotifyMemInfo(MemBlockFlags::ALLOC, clutAddr, loadBytes, "CLUT");
 	}
 
 	// It's possible for a game to load CLUT outside valid memory without crashing, should result in zeroes.
@@ -2027,7 +2024,6 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 	const bool isPPGE = IsPPGEAtlasFakeAddress(texaddr, &ppgeOffset);
 
 	const u8 *texptr = isPPGE ? (PPGeAtlasGetData() + ppgeOffset) : Memory::GetPointerOrException(texaddr);
-	const uint32_t byteSize = (textureBitsPerPixel[format] * bufw * h) / 8;
 
 	// Validate the texture data fits in mapped RAM, like the DXT path does.
 	// texaddr/bufw/w/h are all guest-controlled via the GE display list.
@@ -2045,12 +2041,6 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 		h = availableTexels >= lastRowTexels ? (int)((availableTexels - lastRowTexels) / bufw + 1) : 0;
 		if (swizzled)
 			h &= ~7;
-	}
-
-	if (!isPPGE) {
-		char buf[128];
-		size_t len = snprintf(buf, sizeof(buf), "Tex_%08x_%dx%d_%s", texaddr, w, h, GeTextureFormatToString(format, clutformat));
-		NotifyMemInfo(MemBlockFlags::TEXTURE, texaddr, byteSize, buf, len);
 	}
 
 	switch (format) {
@@ -2546,8 +2536,8 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 		BoundFramebufferTexture();
 
 		const u32 bytesPerColor = clutFormat == GE_CMODE_32BIT_ABGR8888 ? sizeof(u32) : sizeof(u16);
+	
 		const u32 clutTotalColors = clutMaxBytes_ / bytesPerColor;
-
 		TextureAlpha alphaStatus = CheckCLUTAlpha((const uint8_t *)clutBufRaw_, clutFormat, clutTotalColors);
 		gstate_c.SetTextureSolidAlpha(alphaStatus == TextureAlpha::Solid);
 
@@ -2654,7 +2644,6 @@ void TextureCacheCommon::ApplyTextureDepalFramebufferCLUT(const TexCacheEntry *c
 	BoundFramebufferTexture();
 
 	const u32 bytesPerColor = clutFormat == GE_CMODE_32BIT_ABGR8888 ? sizeof(u32) : sizeof(u16);
-	const u32 clutTotalColors = clutMaxBytes_ / bytesPerColor;
 
 	// We don't know about alpha at all.
 	gstate_c.SetTextureSolidAlpha(false);

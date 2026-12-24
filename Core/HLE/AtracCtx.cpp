@@ -222,7 +222,6 @@ void Atrac::WriteContextToPSPMem() {
 	u8 *buf = (u8 *)context;
 	*(u32_le *)(buf + 0xfc) = atracID_;
 
-	NotifyMemInfo(MemBlockFlags::WRITE, context_.ptr, sizeof(SceAtracContext), "AtracContext");
 }
 
 void Track::DebugLog() const {
@@ -466,7 +465,7 @@ int Atrac::SetData(const Track &track, u32 buffer, u32 readSize, u32 bufferSize,
 	memset(dataBuf_, 0, track_.fileSize + overAllocBytes);
 	if (!ignoreDataBuf_) {
 		u32 copybytes = std::min(bufferSize, track_.fileSize);
-		Memory::Memcpy(dataBuf_, buffer, copybytes, "AtracSetData");
+		Memory::Memcpy(dataBuf_, buffer, copybytes);
 	}
 	CreateDecoder(track.codecType, track.bytesPerFrame, track.channels, track.jointStereo != 0);
 	INFO_LOG(Log::Atrac, "Atrac::SetData (buffer=%08x, readSize=%d, bufferSize=%d): %s %s (%d channels) audio", buffer, readSize, bufferSize, codecName, channelName, track_.channels);
@@ -556,7 +555,7 @@ int Atrac::AddStreamData(u32 bytesToAdd) {
 		first_.fileoffset = readOffset;
 		int addbytes = std::min(bytesToAdd, track_.fileSize - first_.fileoffset);
 		if (!ignoreDataBuf_) {
-			Memory::Memcpy(dataBuf_ + first_.fileoffset, first_.addr + first_.offset, addbytes, "AtracAddStreamData");
+			Memory::Memcpy(dataBuf_ + first_.fileoffset, first_.addr + first_.offset, addbytes);
 		}
 		first_.fileoffset += addbytes;
 	}
@@ -609,7 +608,6 @@ void Atrac::SeekToSample(int sample) {
 	// It seems like the PSP aligns the sample position to 0x800...?
 	const u32 offsetSamples = track_.FirstSampleOffsetFull();
 	const u32 unalignedSamples = (offsetSamples + sample) % track_.SamplesPerFrame();
-	int seekFrame = sample + offsetSamples - unalignedSamples;
 
 	if ((sample != currentSample_ || sample == 0) && decoder_ != nullptr) {
 		// Prefill the decode buffer with packets before the first sample offset.
@@ -732,11 +730,9 @@ u32 Atrac::DecodeData(u8 *outbuf, u32 outbufPtr, int *SamplesNum, int *finish, i
 		uint8_t *indata = BufferStart() + off;
 		int bytesConsumed = 0;
 		int outSamples = track_.SamplesPerFrame();
-		int outBytes = outSamples * outputChannels_ * sizeof(int16_t);
 		gotFrame = true;
 
 		numSamples = outSamples;
-		uint32_t packetAddr = CurBufferAddress(-skipSamples);
 		// got a frame
 		int skipped = std::min(skipSamples, numSamples);
 		skipSamples -= skipped;
@@ -752,14 +748,6 @@ u32 Atrac::DecodeData(u8 *outbuf, u32 outbufPtr, int *SamplesNum, int *finish, i
 			return SCE_ERROR_ATRAC_ALL_DATA_DECODED;
 		}
 
-		if (packetAddr != 0 && MemBlockInfoDetailed()) {
-			char tagData[128];
-			size_t tagSize = FormatMemWriteTagAt(tagData, sizeof(tagData), "AtracDecode/", packetAddr, track_.bytesPerFrame);
-			NotifyMemInfo(MemBlockFlags::READ, packetAddr, track_.bytesPerFrame, tagData, tagSize);
-			NotifyMemInfo(MemBlockFlags::WRITE, outbufPtr, outBytes, tagData, tagSize);
-		} else {
-			NotifyMemInfo(MemBlockFlags::WRITE, outbufPtr, outBytes, "AtracDecode");
-		}
 		// We only want one frame per call, let's continue the next time.
 	}
 
@@ -771,7 +759,6 @@ u32 Atrac::DecodeData(u8 *outbuf, u32 outbufPtr, int *SamplesNum, int *finish, i
 			u32 outBytes = numSamples * outputChannels_ * sizeof(s16);
 			if (outbuf != nullptr) {
 				memset(outbuf, 0, outBytes);
-				NotifyMemInfo(MemBlockFlags::WRITE, outbufPtr, outBytes, "AtracDecode");
 			}
 		}
 	}
@@ -866,7 +853,7 @@ int Atrac::ResetPlayPosition(int sample, int bytesWrittenFirstBuf, int bytesWrit
 		// Okay, it's a valid number of bytes.  Let's set them up.
 		if (bytesWrittenFirstBuf != 0) {
 			if (!ignoreDataBuf_) {
-				Memory::Memcpy(dataBuf_ + first_.size, first_.addr + first_.size, bytesWrittenFirstBuf, "AtracResetPlayPosition");
+				Memory::Memcpy(dataBuf_ + first_.size, first_.addr + first_.size, bytesWrittenFirstBuf);
 			}
 			first_.fileoffset += bytesWrittenFirstBuf;
 			first_.size += bytesWrittenFirstBuf;
@@ -890,7 +877,7 @@ int Atrac::ResetPlayPosition(int sample, int bytesWrittenFirstBuf, int bytesWrit
 
 		if (bytesWrittenFirstBuf != 0) {
 			if (!ignoreDataBuf_) {
-				Memory::Memcpy(dataBuf_ + first_.fileoffset, first_.addr, bytesWrittenFirstBuf, "AtracResetPlayPosition");
+				Memory::Memcpy(dataBuf_ + first_.fileoffset, first_.addr, bytesWrittenFirstBuf);
 			}
 			first_.fileoffset += bytesWrittenFirstBuf;
 		}
@@ -965,7 +952,7 @@ int Atrac::EnqueueForSas(u32 bufPtr, u32 bytesToAdd) {
 	if (addbytes < 0)
 		addbytes = 0;
 	if (addbytes > 0) {
-		Memory::Memcpy(dataBuf_ + destOffset, bufPtr, (u32)addbytes, "AtracAddStreamData");
+		Memory::Memcpy(dataBuf_ + destOffset, bufPtr, (u32)addbytes);
 	}
 	first_.size += bytesToAdd;
 	if (first_.size >= track_.fileSize) {
@@ -992,7 +979,7 @@ void Atrac::NotifyGetContextAddress() {
 		// Note that Alloc can increase contextSize to the "grain" size.
 		context_ = kernelMemory.Alloc(contextSize, false, StringFromFormat("AtracCtx/%d", atracID_).c_str());
 		if (context_.IsValid())
-			Memory::Memset(context_.ptr, 0, contextSize, "AtracContextClear");
+			Memory::Memset(context_.ptr, 0, contextSize);
 		WARN_LOG(Log::Atrac, "%08x=_sceAtracGetContextAddress(%i): allocated new context", context_.ptr, atracID_);
 	} else {
 		WARN_LOG(Log::Atrac, "%08x=_sceAtracGetContextAddress(%i)", context_.ptr, atracID_);

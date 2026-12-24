@@ -18,7 +18,6 @@
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/sceParseUri.h"
 #include "Core/HLE/FunctionWrappers.h"
-#include "Core/Debugger/MemBlockInfo.h"
 #include "Common/Net/URL.h"
 #include "Common/StringUtils.h"
 
@@ -55,7 +54,6 @@ static int sceUriParse(u32 parsedUriAreaAddr, const char* url, u32 workAreaAddr,
 		int sz = (int)strlen(url) + 7;
 		if (workAreaSz.IsValid()) {
 			*workAreaSz = sz;
-			workAreaSz.NotifyWrite("UriParse");
 		}
 		return hleLogDebug(Log::sceNet, 0, "workAreaSize: %d, %d", sz, workAreaSize);
 	}
@@ -144,13 +142,11 @@ static int sceUriParse(u32 parsedUriAreaAddr, const char* url, u32 workAreaAddr,
 	if (parsedUri.IsValid()) {
 		parsedUri->port = uri.Port();
 		memset(parsedUri->unknown, 0, sizeof(parsedUri->unknown));
-		parsedUri.NotifyWrite("UriParse");
 	}
 
 	// Update the size
 	if (workAreaSz.IsValid()) {
 		*workAreaSz = offset;
-		workAreaSz.NotifyWrite("UriParse");
 	}
 
 	return 0;
@@ -245,7 +241,6 @@ static int sceUriBuild(u32 workAreaAddr, u32 workAreaSizeAddr, int workAreaSize,
 
 	if (workAreaSz.IsValid()) {
 		*workAreaSz = requiredSize;
-		workAreaSz.NotifyWrite("UriBuild");
 	}
 
 	if (workAreaAddr == 0) {
@@ -304,7 +299,6 @@ static int sceUriEscape(u32 escapedAddr, u32 escapedLengthAddr, int escapedBuffe
 
 	if (escapedLength.IsValid()) {
 		*escapedLength = requiredSize;
-		escapedLength.NotifyWrite("UriEscape");
 	}
 
 	if (escapedAddr == 0) {

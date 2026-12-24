@@ -873,8 +873,7 @@ void PSPModule::Cleanup() {
 		for (u32 i = 0; i < clearSize; i += 4) {
 			Memory::WriteUnchecked_U32(MIPS_MAKE_BREAK(1), nm.text_addr + i);
 		}
-		NotifyMemInfo(MemBlockFlags::WRITE, nm.text_addr, clearSize, "ModuleClear");
-		Memory::Memset(nm.text_addr + nm.text_size, -1, nm.data_size + nm.bss_size, "ModuleClear");
+		Memory::Memset(nm.text_addr + nm.text_size, -1, nm.data_size + nm.bss_size);
 
 		// Let's also invalidate, just to make sure it's cleared out for any future data.
 		currentMIPS->InvalidateICacheRangeDeferred(memoryBlockAddr, memoryBlockSize);
@@ -2007,7 +2006,6 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 	// Fill the struct.
 	if (module->modulePtr.IsValid()) {
 		*module->modulePtr = module->nm;
-		module->modulePtr.NotifyWrite("KernelModule");
 	}
 
 	error = 0;
@@ -2188,7 +2186,6 @@ static bool __KernelLoadExecFromPtr(MIPSState * mips, const u8 *data, size_t siz
 	auto paramData = PSPPointer<SceKernelLoadExecParam>::Create(paramPtr);
 	if (paramData.IsValid()) {
 		param = *paramData;
-		paramData.NotifyRead("KernelLoadExec");
 	}
 
 	u8 *param_argp = nullptr;
@@ -2196,13 +2193,13 @@ static bool __KernelLoadExecFromPtr(MIPSState * mips, const u8 *data, size_t siz
 	if (param.args > 0) {
 		u32 argpAddr = param.argp;
 		param_argp = new u8[param.args];
-		Memory::Memcpy(param_argp, argpAddr, param.args, "KernelLoadParam");
+		Memory::Memcpy(param_argp, argpAddr, param.args);
 	}
 	if (param.keyp != 0) {
 		u32 keyAddr = param.keyp;
 		size_t keylen = strlen(Memory::GetCharPointer(keyAddr)) + 1;
 		param_key = new u8[keylen];
-		Memory::Memcpy(param_key, keyAddr, (u32)keylen, "KernelLoadParam");
+		Memory::Memcpy(param_key, keyAddr, (u32)keylen);
 	}
 
 	__KernelLoadReset();
@@ -2399,7 +2396,6 @@ u32 sceKernelLoadModule(const char *name, u32 flags, u32 optionAddr) {
 			// Fill the struct.
 			if (module->modulePtr.IsValid()) {
 				*module->modulePtr = module->nm;
-				module->modulePtr.NotifyWrite("KernelModule");
 			}
 
 			// TODO: It would be more ideal to allocate memory for this module.
@@ -2661,7 +2657,6 @@ int __KernelStartModule(SceUID moduleId, u32 argsize, u32 argAddr, u32 returnVal
 				Memory::WriteUnchecked_U32(MIPS_MAKE_LW(MIPS_REG_RA, MIPS_REG_SP, 8), tramp + 0x24);
 				Memory::WriteUnchecked_U32(MIPS_MAKE_J(entryAddr), tramp + 0x28);
 				Memory::WriteUnchecked_U32(MIPS_MAKE_ADDIU(MIPS_REG_SP, MIPS_REG_SP, 16), tramp + 0x2C);
-				NotifyMemInfo(MemBlockFlags::WRITE, tramp, 0x30, "ModuleStartTrampoline");
 				startThread->context.pc = tramp;
 				startThread->nt.entrypoint = tramp;
 				DEBUG_LOG(Log::sceModule, "Installed start module handler %08x for %s (module struct %08x) at %08x", g_startModuleHandler, module->nm.name, modPtr, tramp);

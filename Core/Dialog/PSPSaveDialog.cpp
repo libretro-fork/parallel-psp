@@ -1043,7 +1043,7 @@ int PSPSaveDialog::Update(int animSpeed) {
 	}
 
 	if (ReadStatus() == SCE_UTILITY_STATUS_FINISHED || pendingStatus == SCE_UTILITY_STATUS_FINISHED)
-		Memory::Memcpy(requestAddr, &request, request.common.size, "SaveDialogParam");
+		Memory::Memcpy(requestAddr, &request, request.common.size);
 	param.ClearSFOCache();
 	
 	return 0;
@@ -1296,7 +1296,7 @@ static void DoStateOldPendingWrites(PointerWrap &p) {
 		Do(p, tag);
 		Do(p, data);
 		if (p.mode == PointerWrap::MODE_READ && Memory::IsValidRange(addr, (u32)data.size())) {
-			Memory::Memcpy(addr, data.data(), (u32)data.size(), tag.c_str(), tag.size());
+			Memory::Memcpy(addr, data.data(), (u32)data.size());
 		}
 	}
 }

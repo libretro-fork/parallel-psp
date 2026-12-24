@@ -157,8 +157,6 @@ add_library(Core STATIC
 	Debugger/DebugInterface.h
 	Debugger/LineInfo.cpp
 	Debugger/LineInfo.h
-	Debugger/MemBlockInfo.cpp
-	Debugger/MemBlockInfo.h
 	Debugger/SymbolMap.cpp
 	Debugger/SymbolMap.h
 	Dialog/PSPDialog.cpp

@@ -39,6 +39,7 @@
 #define GROUP_BODY       28
 #define PDP_HEAD         8
 #define PTP_HEAD         16
+#define PTP_LEAST        1024    /* not worth a message below it, while there is more */
 #define PDP_RECORD       10      /* in the buffer: length, port, address */
 
 #define SOCKETS          32
@@ -542,7 +543,7 @@ int adhoclink_ptp_can_send(void *ptp)
 {
    const struct link_socket *s = (const struct link_socket *)ptp;
 
-   return s->state == OPEN && room_there(s) != 0;
+   return s->state == OPEN && room_there(s) != 0 && (same_mac(s->peer, psplink_own_mac()) || psplink_room(PTP_LEAST));
 }
 
 int adhoclink_ptp_send(void *ptp, const void *data, int *len)
@@ -561,6 +562,14 @@ int adhoclink_ptp_send(void *ptp, const void *data, int *len)
          part = PSPLINK_MAX_BODY - PTP_HEAD;
       if (part > room_there(s))
          part = room_there(s);
+      /* a stream waits here, and not in the air's queue before what the
+       * other sockets have to say */
+      if (!same_mac(s->peer, psplink_own_mac()) && !psplink_room(PTP_HEAD + part))
+      {
+         if (part <= PTP_LEAST || !psplink_room(PTP_LEAST))
+            break;
+         part = PTP_LEAST - PTP_HEAD;
+      }
       if (!part || !say_ptp(s, PTP_DATA, s->sent, (const uint8_t *)data + done, part))
          break;
       s->sent += part;

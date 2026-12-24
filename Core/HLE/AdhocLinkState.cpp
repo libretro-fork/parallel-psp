@@ -93,6 +93,10 @@ static void DoLink(PointerWrap &p) {
 		psplink_restore(&saved);
 	void *data;
 	size_t len;
+	for (int part = 0; psplink_state(part, &data, &len); part++) {
+		if (len)
+			p.DoVoid(data, (int)len);
+	}
 	for (int part = 0; adhoclink_state(part, &data, &len); part++) {
 		if (len)
 			p.DoVoid(data, (int)len);

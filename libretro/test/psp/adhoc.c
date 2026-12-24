@@ -89,6 +89,7 @@ struct group
 
 static const struct { int type; char id[9]; } product = { 0, "PSPL00001" };
 static u8          data[8192], self[6];
+static u8          macs[CONSOLES][6];   /* by the last byte, from 1 */
 static struct peer peers[8];
 static char        text[256];
 static int         text_len;
@@ -228,8 +229,11 @@ static void meet(void)
    for (tries = 0; tries < 600 && peer_count() != CONSOLES - 1; tries++)
       sceDisplayWaitVblankStart();
    size = peer_count();
+   memcpy(macs[self[5] - 1], self, 6);
    for (i = 0; i < size; i++)
    {
+      if (peers[i].mac[5] >= 1 && peers[i].mac[5] <= CONSOLES)
+         memcpy(macs[peers[i].mac[5] - 1], peers[i].mac, 6);
       put("peer ");
       put(peers[i].nick);
       say(" at ", peers[i].mac[5]);
@@ -332,8 +336,7 @@ static void stream(void)
    int id, len, result = 0;
    u32 at = 0, answer = 0;
 
-   memcpy(host, self, 6);
-   host[5] = 1;
+   memcpy(host, macs[0], 6);
    id      = sceNetAdhocPtpOpen(self, 0x300, host, PTP_PORT, 0x8000, 200000, 5, 0);
    result  = sceNetAdhocPtpConnect(id, 10000000, 0);
    say("connected ", result);
@@ -431,8 +434,7 @@ static void matching(void)
          fill(1, 0, 200);
          for (i = 2; i <= CONSOLES; i++)
          {
-            memcpy(mac, self, 6);
-            mac[5] = (u8)i;
+            memcpy(mac, macs[i - 1], 6);
             sceNetAdhocMatchingSendData(id, mac, 200, data);
          }
       }
@@ -458,16 +460,11 @@ static void matching(void)
 static void gamemode(void)
 {
    static u32 master[16], replica[CONSOLES][16];
-   static u8  macs[CONSOLES][6];
    u32 info[4 + 2 + 16 * 2], last[CONSOLES], late[CONSOLES], seen[CONSOLES];
    int id[CONSOLES], i, j, frame, whole = 1;
 
    for (i = 0; i < CONSOLES; i++)
-   {
-      memcpy(macs[i], self, 6);
-      macs[i][5] = (u8)(i + 1);
       last[i] = late[i] = seen[i] = 0;
-   }
    if (self[5] == 1)
       say("gamemode ", sceNetAdhocctlCreateEnterGameMode("GAME", 1, CONSOLES, macs, 10000000, 0));
    else

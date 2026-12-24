@@ -14,6 +14,11 @@
  * between psplink_begin_run and psplink_end_run, and that thread touches
  * them outside of those, so the boxes need no guard of their own.
  *
+ * The air holds 16 KB a frame of each console's, 7.7 Mbit/s, which is more
+ * than the PSP's own (802.11b, 11 Mbit/s before what the protocol takes). It
+ * is also what RetroArch keeps room for in the states of rewind and run-ahead
+ * (CORE_SESSION_BUS_ALLOWANCE). What is over goes out in the next frames.
+ *
  * A message: 'P' 'A', the version (1), the kind, the sender's address (6
  * bytes), the receiver's (6, all 0xFF for every console), then the kind's
  * body. A beacon's body is the sender's nickname, 128 bytes. A console sends
@@ -30,6 +35,9 @@
 #define PSPLINK_ANSWER_FRAMES  10    /* so is one that is silent when the room changes */
 #define PSPLINK_BOX_BYTES      (512 * 1024)
 #define PSPLINK_BOX_MSGS       1024
+#define PSPLINK_AIR_BYTES      16384u  /* a frame's, */
+#define PSPLINK_AIR_MSG        64u     /* with this much for a message itself */
+#define PSPLINK_WAIT_BYTES     65536u  /* what may wait for the frames to come */
 
 struct psplink_slot
 {
@@ -93,6 +101,30 @@ static uint8_t *psplink_box_add(struct psplink_box *box, size_t len, unsigned to
    slot->from = (uint8_t)from;
    box->used += (uint32_t)len;
    return box->bytes + slot->at;
+}
+
+/* What of the box is for this frame's air */
+static uint32_t psplink_air(const struct psplink_box *box)
+{
+   return box->used + box->count * PSPLINK_AIR_MSG;
+}
+
+/* The first n messages are gone. */
+static void psplink_box_drop(struct psplink_box *box, uint32_t n)
+{
+   uint32_t at = n < box->count ? box->slots[n].at : box->used;
+   uint32_t i;
+
+   if (!n)
+      return;
+   memmove(box->bytes, box->bytes + at, box->used - at);
+   box->used  -= at;
+   box->count -= n;
+   for (i = 0; i < box->count; i++)
+   {
+      box->slots[i]     = box->slots[i + n];
+      box->slots[i].at -= at;
+   }
 }
 
 static void psplink_forget(void)
@@ -159,7 +191,32 @@ void psplink_restore(const struct psplink_saved *saved)
    memcpy(psplink_nick, saved->nick, sizeof(psplink_nick));
    memcpy(psplink_heard, saved->heard, sizeof(psplink_heard));
    psplink_box_clear(&psplink_in);
-   psplink_box_clear(&psplink_out);
+}
+
+int psplink_state(int part, void **data, size_t *len)
+{
+   switch (part)
+   {
+      case 0:
+         *data = &psplink_out.count;
+         *len  = sizeof(psplink_out.count);
+         return 1;
+      case 1:
+         *data = &psplink_out.used;
+         *len  = sizeof(psplink_out.used);
+         return 1;
+      case 2:
+         if (psplink_out.count > PSPLINK_BOX_MSGS || psplink_out.used > PSPLINK_BOX_BYTES)
+            psplink_box_clear(&psplink_out);
+         *data = psplink_out.slots;
+         *len  = psplink_out.count * sizeof(psplink_out.slots[0]);
+         return 1;
+      case 3:
+         *data = psplink_out.bytes;
+         *len  = psplink_out.used;
+         return 1;
+   }
+   return 0;
 }
 
 int psplink_has_bus(void)
@@ -288,11 +345,12 @@ void psplink_begin_run(int radio_on, const uint8_t *mac, const char *nick)
        * is heard again */
       for (i = 0; i < PSPLINK_STATIONS; i++)
          psplink_heard[i].index = RETRO_LINK_BROADCAST;
+      for (i = 0; i < psplink_out.count; i++)
+         psplink_out.slots[i].to = RETRO_LINK_BROADCAST;
       psplink_announce = 1;
       psplink_changed  = psplink_frame;
    }
    psplink_take();
-   psplink_box_clear(&psplink_out);
    psplink_in_run = 1;
 }
 
@@ -308,17 +366,24 @@ void psplink_end_run(void)
    psplink_announce = 0;
    if (psplink_count > 1)
    {
+      uint32_t air = 0;
+
       for (i = 0; i < psplink_out.count; i++)
       {
          const struct psplink_slot *slot = &psplink_out.slots[i];
 
+         air += slot->len + PSPLINK_AIR_MSG;
+         if (air > PSPLINK_AIR_BYTES)
+            break;
          psplink_if.send_msg(psplink_port, end, slot->to, psplink_out.bytes + slot->at, slot->len);
       }
+      psplink_box_drop(&psplink_out, i);
    }
-   psplink_box_clear(&psplink_out);
+   else
+      psplink_box_clear(&psplink_out);
    if (psplink_dropped && psplink_log)
    {
-      psplink_log(RETRO_LOG_WARN, "Link: %u messages did not fit in a frame's air\n", (unsigned)psplink_dropped);
+      psplink_log(RETRO_LOG_WARN, "Link: %u messages did not fit in the air\n", (unsigned)psplink_dropped);
       psplink_dropped = 0;
    }
    psplink_in_run = 0;
@@ -326,6 +391,11 @@ void psplink_end_run(void)
    psplink_tick = end;
    /* nothing before the end of the next frame either */
    psplink_if.advance(psplink_port, psplink_tick, psplink_tick + PSPLINK_FRAME_TICKS, psplink_tick, NULL);
+}
+
+int psplink_room(size_t len)
+{
+   return psplink_air(&psplink_out) + PSPLINK_HEADER_LEN + len + PSPLINK_AIR_MSG <= PSPLINK_AIR_BYTES;
 }
 
 int psplink_send(const uint8_t *dst, unsigned kind, const void *body, size_t len)
@@ -343,7 +413,8 @@ int psplink_send(const uint8_t *dst, unsigned kind, const void *body, size_t len
       if (psplink_heard[i].used && !memcmp(psplink_heard[i].mac, dst, PSPLINK_MAC_LEN)
             && psplink_heard[i].index < psplink_count)
          to = psplink_heard[i].index;
-   msg = psplink_box_add(&psplink_out, PSPLINK_HEADER_LEN + len, to, 0);
+   msg = psplink_air(&psplink_out) > PSPLINK_WAIT_BYTES ? NULL
+      : psplink_box_add(&psplink_out, PSPLINK_HEADER_LEN + len, to, 0);
    if (!msg)
    {
       psplink_dropped++;

@@ -82,8 +82,6 @@ typedef struct
    GLuint   fbo, rb[2];
    struct retro_hw_render_callback hw;
    char     dir[2048];
-   char     nick[32];
-   char     digit[2];
    void (*set_environment)(retro_environment_t);
    void (*set_video)(retro_video_refresh_t);
    void (*set_audio)(retro_audio_sample_t);
@@ -219,7 +217,7 @@ static bool env_cb(unsigned cmd, void *data)
          *(const char **)data = c->dir;
          return true;
       case RETRO_ENVIRONMENT_GET_USERNAME:
-         *(const char **)data = c->nick;
+         *(const char **)data = "Console";
          return true;
       case RETRO_ENVIRONMENT_GET_VARIABLE:
       {
@@ -234,11 +232,12 @@ static bool env_cb(unsigned cmd, void *data)
             var->value = "opengl";
          else if (!strcmp(var->key, "ppsspp_internal_resolution"))
             var->value = "480x272";
-         /* 0a:00:00:00:00:0<n + 1>: each console an address of its own */
+         /* 0a:00:00:00:00:01 for each: as RetroArch, one set of options and
+          * one user name. The core tells itself apart by its folder. */
          else if (!strcmp(var->key, "ppsspp_change_mac_address02"))
             var->value = "a";
          else if (!strcmp(var->key, "ppsspp_change_mac_address12"))
-            var->value = c->digit;
+            var->value = "1";
          else if (!strncmp(var->key, "ppsspp_change_mac_address", 25))
             var->value = "0";
          return var->value != NULL;
@@ -349,10 +348,12 @@ static int start(console_t *c, const char *core, const char *work, const char *c
    void *lib;
 
    memset(&game, 0, sizeof(game));
-   snprintf(c->dir, sizeof(c->dir), "%s/console%d", work, c->n);
+   /* as RetroArch's: the first console has the frontend's own folder */
+   if (c->n)
+      snprintf(c->dir, sizeof(c->dir), "%s/player%d", work, c->n + 1);
+   else
+      snprintf(c->dir, sizeof(c->dir), "%s/saves", work);
    mkdir(c->dir, 0777);
-   snprintf(c->nick, sizeof(c->nick), "Console %d", c->n);
-   c->digit[0] = (char)('1' + c->n);
    /* a copy of its own: a library opened twice is one */
    snprintf(path, sizeof(path), "%s/core%d.so", work, c->n);
    if (copy_file(core, path) || !(lib = dlopen(path, RTLD_NOW | RTLD_LOCAL)))

@@ -3,8 +3,9 @@
 # scheduler (libretro-common/link), which are fetched, or taken from a RetroArch
 # source folder given as the first argument. Run after "make -C libretro".
 # Needs clang and lld for the PSP program.
-#   The consoles hear each other, the same whichever runs first, and the bus
-#   has no call to put right; one that leaves, or switches its wireless LAN
+#   The consoles have the same options and user name, and tell themselves apart
+#   by their folders. They hear each other, the same whichever runs first, and
+#   the bus has no call to put right; one that leaves, or switches its wireless LAN
 #   off, is gone for the others. A PSP program (psp/adhoc.c) uses all of the
 #   ad hoc libraries, and the session is saved and loaded in each part of it.
 #   On OpenGL, where the game runs on a thread of its own, it is all the same.
@@ -45,6 +46,7 @@ room() {
 	while [ "$4" -lt "$2" ]; do set -- "$1" "$2" "$3" $(($4 + 1)) "$5 $demo"; done
 	"$work/linktest" "$core" "$work/$1" "$3" $5 > "$work/$1.log" 2>&1 || { tail -8 "$work/$1.log"; fail "$1"; }
 }
+nick() { [ "$1" = 0 ] && echo Console || echo "Console $(($1 + 1))"; }
 said() { grep -q "$2" "$work/$1.log" || { cat "$work/$1.log"; fail "$1: nobody said \"$2\""; }; }
 not_said() { ! grep -q "$2" "$work/$1.log" || { cat "$work/$1.log"; fail "$1: \"$2\""; }; }
 
@@ -71,11 +73,11 @@ room three 3 120
 for c in 0 1 2; do
 	said three "console $c frame [0-9]*: 2 other consoles in the air"
 	for o in 0 1 2; do
-		[ $c = $o ] || said three "console $c frame [0-9]*: heard 0a:00:00:00:00:0$((o + 1)) \"Console $o\""
+		[ $c = $o ] || said three "console $c frame [0-9]*: heard 0a:00:00:..:..:0$((o + 1)) \"$(nick $o)\""
 	done
 done
 # a console says who it is when it sees the others, which they hear a frame later
-said three "console 0 frame 2: heard 0a:00:00:00:00:02"
+said three "console 0 frame 2: heard 0a:00:00:..:..:02"
 echo "three consoles hear each other"
 
 # whichever console the frontend runs first
@@ -105,7 +107,7 @@ room adhoc 3 2000
 for c in 0 1 2; do
 	for o in 0 1 2; do
 		[ $c = $o ] && continue
-		said adhoc "console $c says peer Console $o at $((o + 1))"
+		said adhoc "console $c says peer $(nick $o) at $((o + 1))"
 		said adhoc "console $c says datagram from $((o + 1)) port 256 right 40"
 		said adhoc "console $c says datagram from $((o + 1)) port 256 right 6000"
 	done

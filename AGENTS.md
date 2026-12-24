@@ -122,6 +122,9 @@ for it:
    sockets and groups on it, where the relay and the ad hoc server are otherwise. A console's
    save state holds all of this (`Core/HLE/AdhocLinkState.cpp`), so that a room goes on from its
    states as if nothing had happened: what the ad hoc libraries come to keep goes in there too.
+   RetroArch gives the consoles of a session the same options and user name: their folders for
+   saves tell them apart (`NameLinkedConsole`). A console sends 16 KB a frame at most, what
+   RetroArch's run-ahead and rewind keep room for, and the rest waits for the next frames.
    A state is the console and nothing of the process it was saved in: no host clock (the calendar
    is the frontend's, `libretro/libretro_clock.c`), no byte that nobody set (a structure saved
    whole has its padding named), no count of saves. `libretro/test/states.sh` holds every

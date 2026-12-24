@@ -73,6 +73,8 @@ void psplink_end_run(void);
 /* Between two runs */
 void psplink_save(struct psplink_saved *saved);
 void psplink_restore(const struct psplink_saved *saved);
+/* and what waits to go out, as adhoclink_state() has its parts */
+int psplink_state(int part, void **data, size_t *len);
 
 /* The frontend has a bus, whether or not the switch is on. */
 int psplink_has_bus(void);
@@ -81,10 +83,13 @@ unsigned psplink_others(void);
 
 /* For the emulation, inside a frame: on the thread that runs retro_run or on
  * one that only runs between psplink_begin_run and psplink_end_run.
- * A message goes out at the frame's end and is heard in the next frame.
+ * A message goes out at the frame's end and is heard in the next frame, or
+ * later where more than a frame's air holds is waiting.
  * dst is a console's address, or NULL for every console. Returns 0 when it
- * is dropped: no bus, too long, or more than a frame's air holds. */
+ * is dropped: no bus, too long, or too much waiting already. */
 int psplink_send(const uint8_t *dst, unsigned kind, const void *body, size_t len);
+/* A body of len bytes still goes out in this frame. */
+int psplink_room(size_t len);
 /* The next message this frame brought that is for this console, in the order
  * the bus gave them; 0 when there is none left. */
 int psplink_next(struct psplink_msg *msg);

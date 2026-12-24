@@ -58,6 +58,7 @@
 #include <libretro.h>
 #include "libretro/LibretroGraphicsContext.h"
 #include "libretro/libretro_link.h"
+#include "Common/Data/Text/Parsers.h"
 #include "libretro/libretro_clock.h"
 #include "Core/HLE/sceRtc.h"
 #include "libretro/libretro_core_options.h"
@@ -346,6 +347,41 @@ static std::string map_psp_language_to_i18n_locale(int val)
       case PSP_SYSTEMPARAM_LANGUAGE_CHINESE_SIMPLIFIED:
          return "zh_CN";
    }
+}
+
+// The consoles of a linked session have one set of options and one user name between them, but a
+// folder for saves each ("player2"). What tells them apart on the air comes from the last name in
+// that path: its number goes on the address and the nickname, and the rest of it into the address.
+static std::string g_userName;
+static std::string g_randomMac;
+
+static void NameLinkedConsole() {
+   uint8_t mac[6];
+   const char *dir = nullptr;
+   if (!psplink_has_bus() || !environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &dir) || !dir)
+      return;
+   std::string name = dir;
+   while (!name.empty() && (name.back() == '/' || name.back() == '\\'))
+      name.pop_back();
+   const size_t slash = name.find_last_of("/\\");
+   if (slash != std::string::npos)
+      name = name.substr(slash + 1);
+   const std::string digits = name.substr(name.find_last_not_of("0123456789") + 1);
+   name.resize(name.size() - digits.size());
+
+   if (ParseMacAddress(g_Config.sMACAddress, mac)) {
+      u32 hash = 2166136261u;
+      for (char ch : name)
+         hash = (hash ^ (u8)ch) * 16777619u;
+      mac[3] ^= (u8)(hash >> 8);
+      mac[4] ^= (u8)hash;
+      // the second console is the first with a number
+      mac[5] += (u8)std::max(atoi(digits.c_str()) - 1, 0);
+      char text[18];
+      snprintf(text, sizeof(text), "%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+      g_Config.sMACAddress = text;
+   }
+   g_Config.sNickName = digits.empty() ? g_userName : g_userName + " " + digits;
 }
 
 static void check_variables(CoreParameter &coreParam)
@@ -829,7 +865,10 @@ static void check_variables(CoreParameter &coreParam)
 
    if (g_Config.sMACAddress == "00:00:00:00:00:00")
    {
-      g_Config.sMACAddress = CreateRandMAC();
+      // One for as long as the content is loaded: this runs again on every option change.
+      if (g_randomMac.empty())
+         g_randomMac = CreateRandMAC();
+      g_Config.sMACAddress = g_randomMac;
 
       for (int i = 0; i < 12; i++)
       {
@@ -839,6 +878,8 @@ static void check_variables(CoreParameter &coreParam)
          environ_cb(RETRO_ENVIRONMENT_SET_VARIABLE, &var);
       }
    }
+
+   NameLinkedConsole();
 
    if (changeProAdhocServer == "IP address")
    {
@@ -1055,6 +1096,7 @@ void retro_init(void)
    const char* nickname = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_USERNAME, &nickname) && nickname)
       g_Config.sNickName = std::string(nickname);
+   g_userName = g_Config.sNickName;
 
    Path retro_base_dir;
    Path retro_save_dir;
@@ -1434,8 +1476,9 @@ bool retro_load_game(const struct retro_game_info *game) {
    coreParam.startBreak      = false;
    coreParam.graphicsContext = ctx;
    coreParam.gpuCore         = ctx->GetGPUCore();
-   check_variables(coreParam);
    psplink_load(environ_cb, Libretro::log_cb);
+   g_randomMac.clear();
+   check_variables(coreParam);
    pspclock_load(environ_cb);
 
    // TODO: OpenGL goes black when inited with software rendering,

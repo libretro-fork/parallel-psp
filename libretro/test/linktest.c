@@ -1,7 +1,7 @@
 /* Several copies of the core in one room: each console its own copy of the
  * core, all on one thread on RetroArch's own link bus and scheduler
- * (libretro-common/link), with the software renderer and the wireless LAN
- * switch on.
+ * (libretro-common/link), with the wireless LAN switch on, and the software
+ * renderer or OpenGL.
  *
  *   linktest <core.so> <work-dir> <frames> <content>...
  *
@@ -9,6 +9,8 @@
  *   LINK_PICK    reversed: consoles run in the other order
  *   LINK_GONE    console:frame: that console is unloaded before that frame
  *   LINK_OFF     console:frame: its wireless LAN switch goes off before that frame
+ *   LINK_GL      on OpenGL, each console in a context of its own (EGL without
+ *                a surface: Mesa's llvmpipe will do), its emulation on its own thread
  *   LINK_ALONE   the frontend has no link bus
  *   LINK_STATE   from:to: the session (each core and the bus) is saved before
  *                frame from, goes on to frame to, is loaded and goes there
@@ -28,6 +30,10 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GL/gl.h>
+#include <GL/glext.h>
 
 #include <libretro.h>
 #include <link/link_bus.h>
@@ -35,11 +41,46 @@
 
 #define MAX_CONSOLES 4
 
+#ifdef __SANITIZE_THREAD__
+/* ThreadSanitizer has to be told which stack is running: built with
+ * -Wl,--wrap=co_switch */
+#include <libco.h>
+#include <sanitizer/tsan_interface.h>
+void __real_co_switch(cothread_t to);
+void __wrap_co_switch(cothread_t to);
+void __wrap_co_switch(cothread_t to)
+{
+   static struct { cothread_t co; void *fiber; } known[2 * MAX_CONSOLES + 1];
+   static int count;
+   int i;
+
+   if (!count)
+   {
+      known[0].co          = co_active();
+      known[count++].fiber = __tsan_get_current_fiber();
+   }
+   for (i = 0; i < count && known[i].co != to; i++);
+   if (i == count)
+   {
+      if (count == (int)(sizeof(known) / sizeof(known[0])))
+         abort();
+      known[count].co      = to;
+      known[count++].fiber = __tsan_create_fiber(0);
+   }
+   __tsan_switch_to_fiber(known[i].fiber, 0);
+   __real_co_switch(to);
+}
+#endif
+
 typedef struct
 {
    int      n, on, wlan, updated, booted;
    unsigned frame;
-   uint64_t picture, sound;
+   uint64_t picture, sound, shown;     /* of all frames, and of the last one shown */
+   unsigned lit;                       /* frames shown that are not black */
+   EGLContext ctx;
+   GLuint   fbo, rb[2];
+   struct retro_hw_render_callback hw;
    char     dir[2048];
    char     nick[32];
    char     digit[2];
@@ -63,7 +104,7 @@ static console_t     consoles[MAX_CONSOLES], *cur;
 static struct
 {
    int      on;
-   unsigned frame;
+   unsigned frame, lit;
    uint64_t picture, sound;
    size_t   size;
    void    *data;
@@ -71,6 +112,22 @@ static struct
 static int           nconsoles, alone;
 static link_bus_t   *bus;
 static link_sched_t *sched;
+static int           gl;
+static EGLDisplay    dpy;
+
+#define FB_W 1024
+#define FB_H 1024
+#define GL_CALLS(DO) \
+   DO(PFNGLGENFRAMEBUFFERSPROC, glGenFramebuffers) DO(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer) \
+   DO(PFNGLGENRENDERBUFFERSPROC, glGenRenderbuffers) DO(PFNGLBINDRENDERBUFFERPROC, glBindRenderbuffer) \
+   DO(PFNGLRENDERBUFFERSTORAGEPROC, glRenderbufferStorage) \
+   DO(PFNGLFRAMEBUFFERRENDERBUFFERPROC, glFramebufferRenderbuffer) \
+   DO(PFNGLBINDBUFFERPROC, glBindBuffer)
+#define DECLARE(type, name) static type p_##name;
+#define FIND(type, name) p_##name = (type)eglGetProcAddress(#name);
+GL_CALLS(DECLARE)
+typedef void (*read_pixels_t)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *);
+static read_pixels_t p_glReadPixels;
 
 static void fnv(uint64_t *h, const void *data, size_t len)
 {
@@ -81,10 +138,52 @@ static void fnv(uint64_t *h, const void *data, size_t len)
       *h = (*h ^ p[i]) * 1099511628211ULL;
 }
 
+static void become(console_t *c)
+{
+   cur = c;
+   if (gl && c->ctx)
+      eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, c->ctx);
+}
+
 static void enter(console_t *c)
 {
    link_sched_enter(sched, c->n);
-   cur = c;
+   become(c);
+}
+
+static uintptr_t get_fb(void) { return cur->fbo; }
+static retro_proc_address_t get_proc(const char *sym) { return (retro_proc_address_t)eglGetProcAddress(sym); }
+
+static int make_context(console_t *c)
+{
+   static const EGLint config_attr[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_NONE };
+   EGLint    context_attr[] = { EGL_CONTEXT_MAJOR_VERSION, 0, EGL_CONTEXT_MINOR_VERSION, 0,
+      EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT, EGL_NONE };
+   EGLConfig config;
+   EGLint    n = 0;
+
+   context_attr[1] = (EGLint)c->hw.version_major;
+   context_attr[3] = (EGLint)c->hw.version_minor;
+   if (c->hw.context_type != RETRO_HW_CONTEXT_OPENGL_CORE)
+      context_attr[0] = EGL_NONE;
+   eglBindAPI(EGL_OPENGL_API);
+   if (!eglChooseConfig(dpy, config_attr, &config, 1, &n) || !n)
+      return 1;
+   c->ctx = eglCreateContext(dpy, config, EGL_NO_CONTEXT, context_attr);
+   if (c->ctx == EGL_NO_CONTEXT || !eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, c->ctx))
+      return 1;
+   GL_CALLS(FIND)
+   p_glReadPixels = (read_pixels_t)eglGetProcAddress("glReadPixels");
+   p_glGenFramebuffers(1, &c->fbo);
+   p_glBindFramebuffer(GL_FRAMEBUFFER, c->fbo);
+   p_glGenRenderbuffers(2, c->rb);
+   p_glBindRenderbuffer(GL_RENDERBUFFER, c->rb[0]);
+   p_glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, FB_W, FB_H);
+   p_glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, c->rb[0]);
+   p_glBindRenderbuffer(GL_RENDERBUFFER, c->rb[1]);
+   p_glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, FB_W, FB_H);
+   p_glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, c->rb[1]);
+   return 0;
 }
 
 static void core_log(enum retro_log_level level, const char *fmt, ...)
@@ -130,7 +229,11 @@ static bool env_cb(unsigned cmd, void *data)
          if (!strcmp(var->key, "ppsspp_enable_wlan"))
             var->value = c->wlan ? "enabled" : "disabled";
          else if (!strcmp(var->key, "ppsspp_software_rendering"))
-            var->value = "enabled";
+            var->value = gl ? "disabled" : "enabled";
+         else if (!strcmp(var->key, "ppsspp_backend"))
+            var->value = "opengl";
+         else if (!strcmp(var->key, "ppsspp_internal_resolution"))
+            var->value = "480x272";
          /* 0a:00:00:00:00:0<n + 1>: each console an address of its own */
          else if (!strcmp(var->key, "ppsspp_change_mac_address02"))
             var->value = "a";
@@ -148,6 +251,20 @@ static bool env_cb(unsigned cmd, void *data)
          return true;
       case RETRO_ENVIRONMENT_GET_LINK_INTERFACE:
          return !alone && link_sched_environment(sched, data);
+      case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
+         *(unsigned *)data = RETRO_HW_CONTEXT_OPENGL_CORE;
+         return gl != 0;
+      case RETRO_ENVIRONMENT_SET_HW_RENDER:
+      {
+         struct retro_hw_render_callback *hw = (struct retro_hw_render_callback *)data;
+
+         if (!gl || (hw->context_type != RETRO_HW_CONTEXT_OPENGL && hw->context_type != RETRO_HW_CONTEXT_OPENGL_CORE))
+            return false;
+         hw->get_current_framebuffer = get_fb;
+         hw->get_proc_address        = get_proc;
+         c->hw                       = *hw;
+         return true;
+      }
       case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
       case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
       case RETRO_ENVIRONMENT_SET_GEOMETRY:
@@ -164,12 +281,32 @@ static bool env_cb(unsigned cmd, void *data)
 
 static void video_cb(const void *data, unsigned width, unsigned height, size_t pitch)
 {
+   static unsigned char pixels[FB_W * FB_H * 4];
    unsigned y;
+   size_t   i;
 
    if (!data)
       return;
+   if (data == RETRO_HW_FRAME_BUFFER_VALID)
+   {
+      if (width > FB_W || height > FB_H)
+         return;
+      p_glBindFramebuffer(GL_FRAMEBUFFER, cur->fbo);
+      p_glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+      p_glReadPixels(0, 0, (GLsizei)width, (GLsizei)height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+      data  = pixels;
+      pitch = (size_t)width * 4;
+   }
+   cur->shown = 14695981039346656037ULL;
    for (y = 0; y < height; y++)
-      fnv(&cur->picture, (const char *)data + y * pitch, (size_t)width * 4);
+      fnv(&cur->shown, (const char *)data + y * pitch, (size_t)width * 4);
+   fnv(&cur->picture, &cur->shown, sizeof(cur->shown));
+   for (i = 0; i < pitch * height; i++)
+      if ((i & 3) != 3 && ((const unsigned char *)data)[i])
+      {
+         cur->lit++;
+         break;
+      }
 }
 
 static void audio_cb(int16_t left, int16_t right) { (void)left; (void)right; }
@@ -240,6 +377,15 @@ static int start(console_t *c, const char *core, const char *work, const char *c
       fprintf(stderr, "console %d does not load\n", c->n);
       return 1;
    }
+   if (gl)
+   {
+      if (!c->hw.context_reset || make_context(c))
+      {
+         fprintf(stderr, "console %d has no OpenGL\n", c->n);
+         return 1;
+      }
+      c->hw.context_reset();
+   }
    link_sched_leave(sched);
    c->on = 1;
    return 0;
@@ -251,6 +397,12 @@ static void stop(console_t *c)
    c->unload();
    link_bus_console_gone(bus, c->n);
    c->deinit();
+   if (gl)
+   {
+      eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+      eglDestroyContext(dpy, c->ctx);
+      c->ctx = EGL_NO_CONTEXT;
+   }
    link_sched_leave(sched);
    c->on = 0;
 }
@@ -259,7 +411,7 @@ static void run_console(void *user)
 {
    console_t *c = (console_t *)user;
 
-   cur = c;
+   become(c);
    c->run();
    c->frame++;
 }
@@ -286,6 +438,7 @@ static int save_session(void **bus_state, size_t *bus_size)
       ok             = c->save(states[i].data, states[i].size);
       link_sched_leave(sched);
       states[i].frame   = c->frame;
+      states[i].lit     = c->lit;
       states[i].picture = c->picture;
       states[i].sound   = c->sound;
       if (!ok)
@@ -310,6 +463,7 @@ static int load_session(void *bus_state, size_t bus_size)
       link_sched_leave(sched);
       free(states[i].data);
       c->frame   = states[i].frame;
+      c->lit     = states[i].lit;
       c->picture = states[i].picture;
       c->sound   = states[i].sound;
    }
@@ -320,7 +474,7 @@ static int load_session(void *bus_state, size_t bus_size)
    return !ok;
 }
 
-static void resumed(void *user) { cur = (console_t *)user; }
+static void resumed(void *user) { become((console_t *)user); }
 
 /* A room with every console in it, booted */
 static int start_all(const char *core, const char *work, char **content)
@@ -367,6 +521,7 @@ static int start_all(const char *core, const char *work, char **content)
       c->wlan    = 1;
       c->updated = 1;
       c->frame   = 0;
+      c->lit     = 0;
       c->picture = c->sound = 14695981039346656037ULL;
    }
    return 0;
@@ -398,6 +553,16 @@ int main(int argc, char **argv)
       return 2;
    frames = (unsigned)atoi(argv[3]);
    alone  = getenv("LINK_ALONE") != NULL;
+   gl     = getenv("LINK_GL") != NULL;
+   if (gl)
+   {
+      dpy = eglGetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL);
+      if (dpy == EGL_NO_DISPLAY || !eglInitialize(dpy, NULL, NULL))
+      {
+         fprintf(stderr, "no EGL\n");
+         return 1;
+      }
+   }
    if (getenv("LINK_GONE"))
       sscanf(getenv("LINK_GONE"), "%d:%u", &gone, &gone_at);
    if (getenv("LINK_OFF"))
@@ -467,14 +632,16 @@ int main(int argc, char **argv)
       {
          uint64_t *was = &seen[((frame - from) * nconsoles + i) * 2];
 
-         if (again == 1 && !alone && !(differs & 1 << i) && (was[0] != consoles[i].picture || was[1] != consoles[i].sound))
+         /* what OpenGL drew last is not in a state: the first picture is another */
+         const int picture = was[0] != consoles[i].shown && (!gl || frame > from);
+
+         if (again == 1 && !alone && !(differs & 1 << i) && (picture || was[1] != consoles[i].sound))
          {
-            printf("console %d frame %u: another %s after a load\n", i, frame,
-                  was[0] != consoles[i].picture ? "picture" : "sound");
+            printf("console %d frame %u: another %s after a load\n", i, frame, picture ? "picture" : "sound");
             differs |= 1 << i;
             fails++;
          }
-         was[0] = consoles[i].picture;
+         was[0] = consoles[i].shown;
          was[1] = consoles[i].sound;
       }
    }
@@ -492,7 +659,7 @@ int main(int argc, char **argv)
    }
    for (i = 0; i < nconsoles; i++)
    {
-      printf("console %d: %u frames picture %016llx sound %016llx\n", i, consoles[i].frame,
+      printf("console %d: %u frames, %u not black, picture %016llx sound %016llx\n", i, consoles[i].frame, consoles[i].lit,
             (unsigned long long)consoles[i].picture, (unsigned long long)consoles[i].sound);
    }
    stop_all();

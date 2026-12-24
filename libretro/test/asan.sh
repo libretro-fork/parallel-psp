@@ -1,6 +1,7 @@
 #!/bin/bash
 # Every pspautotests program through the software renderer, with a save and a load every 20
-# frames, then demos on OpenGL and Vulkan, the whole core built under ASan and UBSan:
+# frames, then demos on OpenGL and Vulkan, and consoles on a link bus (link.sh, which takes the
+# same argument), the whole core built under ASan and UBSan:
 #   make -C libretro SANITIZE="-fsanitize=address,undefined -fno-sanitize=alignment,vptr -g1" parallel_psp_libretro.so test/lrtest test/lrgltest test/vk_negotiate
 # Fails on any report, a leak included, or on a test that does not run its frames. On OpenGL and
 # Vulkan only a leak of the core's own counts: the drivers are not ours.
@@ -54,6 +55,7 @@ demos=$root/pspautotests/demos
 	hw "vulkan palette" VKN_FRAMES=300 "$here/vk_negotiate" "$core" "$demos/clut.pbp" ppsspp_backend=vulkan
 	hw "vulkan cube" VKN_FRAMES=120 "$here/vk_negotiate" "$core" "$demos/cubevfpu.prx" ppsspp_backend=vulkan
 } >> "$work/results"
+SANITIZE="-fsanitize=address,undefined" bash "$here/link.sh" "$@" >> "$work/results" || echo "FAIL: link" >> "$work/results"
 grep -v '^ok: ' "$work/results"
 n=$(grep -c '^ok: ' "$work/results")
 echo "asan, ubsan: $n runs clean"

@@ -7,6 +7,9 @@
 #   has no call to put right; one that leaves, or switches its wireless LAN
 #   off, is gone for the others. A PSP program (psp/adhoc.c) uses all of the
 #   ad hoc libraries, and the session is saved and loaded in each part of it.
+#   On OpenGL, where the game runs on a thread of its own, it is all the same.
+# With SANITIZE as the core was built with (tsan.sh, asan.sh): the few sessions
+# that go through everything, and any report fails.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -26,9 +29,10 @@ else
 		libretro-common/memmap libretro-common/include/link libretro-common/include/libco.h libretro-common/include/memmap.h
 fi
 # every other header is the core's own copy
-cc -O2 -Wall -I"$common/include" -I"$root/libretro/libretro-common/include" "$here/linktest.c" \
+case "$SANITIZE" in *thread*) wrap=-Wl,--wrap=co_switch ;; *) wrap= ;; esac
+cc -O2 -Wall $SANITIZE $wrap -I"$common/include" -I"$root/libretro/libretro-common/include" "$here/linktest.c" \
 	"$common/link/link_bus.c" "$common/link/link_sched.c" "$common/libco/libco.c" "$common/memmap/memmap.c" \
-	-o "$work/linktest" -ldl -lpthread
+	-o "$work/linktest" -ldl -lpthread -lEGL
 
 core=$root/libretro/parallel_psp_libretro.so
 demo=$root/pspautotests/demos/cubevfpu.prx
@@ -43,6 +47,25 @@ room() {
 }
 said() { grep -q "$2" "$work/$1.log" || { cat "$work/$1.log"; fail "$1: nobody said \"$2\""; }; }
 not_said() { ! grep -q "$2" "$work/$1.log" || { cat "$work/$1.log"; fail "$1: \"$2\""; }; }
+
+if [ -n "$SANITIZE" ]; then
+	export TSAN_OPTIONS="halt_on_error=0 history_size=4 suppressions=$here/tsan.supp"
+	# the scheduler has a stack for each console
+	export ASAN_OPTIONS=use_sigaltstack=0:detect_leaks=1:detect_stack_use_after_return=0
+	clean() { not_said "$1" "WARNING: ThreadSanitizer\|runtime error\|ERROR: AddressSanitizer\|ERROR: LeakSanitizer"; echo "ok: link $1"; }
+	cube=$demo
+	sh "$here/psp/build.sh" "$work/adhoc.elf" 3
+	demo=$work/adhoc.elf
+	LINK_STATE=411:480 room software 3 900; clean software
+	LINK_FRESH=1 LINK_STATE=680:760 room fresh 3 900; clean fresh
+	LINK_GONE=1:368 room gone 3 600; clean gone
+	# what the OpenGL driver leaks is not ours
+	export ASAN_OPTIONS=$ASAN_OPTIONS:detect_leaks=0 LINK_GL=1
+	LINK_STATE=366:380 room gl 3 900; clean gl
+	demo=$cube
+	LINK_STATE=40:60 room gl_cube 3 80; clean gl_cube
+	exit 0
+fi
 
 room three 3 120
 for c in 0 1 2; do
@@ -152,4 +175,19 @@ done
 LINK_FRESH=alone LINK_STATE=366:380 room state_alone 3 600
 LINK_FRESH=alone LINK_STATE=680:700 room state_alone_later 3 900
 echo "a session goes on from its save states"
+
+# OpenGL: the program says the same, and a picture is there in every console,
+# the same after a load but for the first
+LINK_GL=1 room gl 3 1000
+grep says "$work/plain.log" | sort > "$work/a"; grep says "$work/gl.log" | sort > "$work/b"
+cmp -s "$work/a" "$work/b" || { diff "$work/a" "$work/b" | head; fail "OpenGL: the game went another way"; }
+for frames in 366:380 680:760; do LINK_GL=1 LINK_STATE=$frames room gl_$frames 3 850; done
+LINK_GL=1 LINK_GONE=1:700 room gl_gone 3 1000
+said gl_gone "console 0 says done"
+said gl_gone "console 2 says done"
+demo=$root/pspautotests/demos/cubevfpu.prx
+LINK_GL=1 LINK_STATE=40:80 room gl_cube 3 120
+LINK_GL=1 LINK_FRESH=1 LINK_STATE=40:80 room gl_cube_fresh 3 120
+for c in 0 1 2; do said gl_cube "console $c: 120 frames, 11[0-9] not black"; done
+echo "the same on OpenGL"
 echo "All link checks passed."

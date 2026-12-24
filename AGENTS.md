@@ -123,7 +123,9 @@ for it:
    save state holds all of this (`Core/HLE/AdhocLinkState.cpp`), so that a room goes on from its
    states as if nothing had happened: what the ad hoc libraries come to keep goes in there too.
    `libretro/test/link.sh` runs consoles on RetroArch's own bus, with a PSP program of our own
-   (`libretro/test/psp`, built by clang and lld).
+   (`libretro/test/psp`, built by clang and lld), and `tsan.sh` and `asan.sh` run some of it.
+   The messages are written down in RetroArch's `libretro-common/link/PROTOCOLS.md`
+   (`psp-adhoc`): one that changes takes a new protocol id.
 7. **Renderers: nothing compiled, allocated or copied twice on the draw path.** A pipeline state,
    shader or program whose need can be known earlier is made earlier: at device creation (the
    motion vector passes, thin3d's presets) or at load from the keys kept per game (the Vulkan and

@@ -2,7 +2,8 @@
 # The core under ThreadSanitizer, built with
 #   make -C libretro SANITIZE="-fsanitize=thread -g1" parallel_psp_libretro.so test/lrtest test/lrgltest test/vk_negotiate
 # Demos and tests on the software renderer, OpenGL and Vulkan, through save states, option
-# changes, context resets, core resets and unload. Fails on a report tsan.supp does not name,
+# changes, context resets, core resets and unload, and consoles on a link bus (link.sh, which
+# takes the same argument). Fails on a report tsan.supp does not name,
 # or on a run that does not finish its frames.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -49,5 +50,7 @@ check "gl context reset" "$demos" LRGL_CONTEXT_ONLY=1 "$here/lrgltest" "$core" "
 # Vulkan compiles pipelines on the worker threads.
 check "vulkan palette" "$demos" VKN_FRAMES=300 "$here/vk_negotiate" "$core" "$demos/clut.pbp" ppsspp_backend=vulkan
 check "vulkan cube" "$demos" VKN_FRAMES=300 "$here/vk_negotiate" "$core" "$demos/cubevfpu.prx" ppsspp_backend=vulkan
+# Consoles on a link bus: what goes between retro_run's thread and the game's
+SANITIZE="-fsanitize=thread" bash "$here/link.sh" "$@" || fail=1
 [ $fail = 0 ] && echo "tsan: clean"
 exit $fail

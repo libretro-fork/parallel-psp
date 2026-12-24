@@ -37,6 +37,7 @@
 #include "Core/HLE/sceCtrl.h"
 #include "Core/HLE/sceUtility.h"
 #include "Core/HLE/__sceAudio.h"
+#include "Core/HLE/proAdhoc.h"
 #include "Core/HW/MemoryStick.h"
 #include "Core/MemMap.h"
 #include "Core/System.h"
@@ -55,6 +56,7 @@
 
 #include <libretro.h>
 #include "libretro/LibretroGraphicsContext.h"
+#include "libretro/libretro_link.h"
 #include "libretro/libretro_core_options.h"
 
 #if PPSSPP_PLATFORM(ANDROID)
@@ -895,7 +897,9 @@ static void check_variables(CoreParameter &coreParam)
          retro_get_system_av_info(&avInfo);
          environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &avInfo);
          gpu->NotifyDisplayResized();
-         if (ctx && ctx->GetGPUCore() != GPUCORE_VULKAN)
+         // The context may be the software one whatever the backend option says: a frontend
+         // that gives no hardware context gets that one.
+         if (ctx && ctx->GetGPUCore() != GPUCORE_VULKAN && ctx->GetGPUCore() != GPUCORE_SOFTWARE)
             resetHWContext = true;
       }
    }
@@ -905,7 +909,8 @@ static void check_variables(CoreParameter &coreParam)
       updateGeometry = true;
       if (gpu)
          gpu->NotifyDisplayResized();
-      if (ctx && backend != RETRO_HW_CONTEXT_NONE && ctx->GetGPUCore() != GPUCORE_VULKAN)
+      if (ctx && backend != RETRO_HW_CONTEXT_NONE && ctx->GetGPUCore() != GPUCORE_VULKAN
+            && ctx->GetGPUCore() != GPUCORE_SOFTWARE)
          resetHWContext = true;
    }
 
@@ -1243,7 +1248,8 @@ namespace Libretro {
          // A frame begun while the queue still runs the ones before would wait for it. The run
          // returns instead and the frontend shows the last picture: the wait is the frontend's
          // to pace, a run at a time, until the queue has caught up or QUEUE_RUNS_MAX went by.
-         if (gpu && draw && !useEmuThread && queueRuns < QUEUE_RUNS_MAX && draw->QueueBehind()) {
+         // Not with other consoles in the air: there every run is a frame of the link's time too.
+         if (gpu && draw && !useEmuThread && !psplink_others() && queueRuns < QUEUE_RUNS_MAX && draw->QueueBehind()) {
             queueRuns++;
             runsBehind++;
             frameHeld = true;
@@ -1425,6 +1431,7 @@ bool retro_load_game(const struct retro_game_info *game) {
    coreParam.graphicsContext = ctx;
    coreParam.gpuCore         = ctx->GetGPUCore();
    check_variables(coreParam);
+   psplink_load(environ_cb, Libretro::log_cb);
 
    // TODO: OpenGL goes black when inited with software rendering,
    // therefore start without, set back after init, and reset.
@@ -1471,6 +1478,7 @@ bool retro_load_game(const struct retro_game_info *game) {
 }
 
 void retro_unload_game(void) {
+   psplink_unload();
    Libretro::FinishHeldFrame();
    if (Libretro::useEmuThread) {
       Libretro::EmuThreadStop();
@@ -1671,6 +1679,13 @@ void retro_run(void) {
    // Process input.
    retro_input();
 
+   // The wireless LAN switch, and what the last frame put in the air for this one.
+   {
+      SceNetEtherAddr mac;
+      getLocalMac(&mac);
+      psplink_begin_run(g_Config.bEnableWlan, mac.data, g_Config.sNickName.c_str());
+   }
+
    // Handle thread pumping.
    if (useEmuThread) {
       // Also resumes from PAUSED, so a retro_serialize_size() without a
@@ -1683,6 +1698,7 @@ void retro_run(void) {
 
       if (!ctx->ThreadFrame()) {
          // We're done processing the last frame from the emu thread.
+         psplink_end_run();
          return;
       }
    }
@@ -1697,6 +1713,8 @@ void retro_run(void) {
    } else {
       ctx->SwapBuffers();
    }
+   // The frame's emulation is over, on its own thread too: what it sent goes out.
+   psplink_end_run();
    upload_output_audio_buffer();
 }
 

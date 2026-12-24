@@ -1,0 +1,81 @@
+/* The PSP's wireless LAN switch and what is in the air, over a frontend's link
+ * bus (RETRO_ENVIRONMENT_GET_LINK_INTERFACE): libretro_link.c. */
+
+#ifndef LIBRETRO_LINK_H
+#define LIBRETRO_LINK_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include <libretro.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Ticks of the port's clock a second and a frame: 60 a microsecond, and a
+ * frame of 1001/60000 s a whole number of them. */
+#define PSPLINK_CLOCK_RATE   60000000u
+#define PSPLINK_FRAME_TICKS  1001000u
+
+#define PSPLINK_MAC_LEN      6
+#define PSPLINK_NICK_LEN     128
+#define PSPLINK_STATIONS     16
+
+/* What a message starts with; the rest is its kind's. */
+#define PSPLINK_HEADER_LEN   16
+#define PSPLINK_KIND_BEACON  1
+/* The longest body a message carries */
+#define PSPLINK_MAX_BODY     (RETRO_LINK_MAX_PAYLOAD - PSPLINK_HEADER_LEN)
+
+/* A console that has been heard */
+struct psplink_station
+{
+   uint8_t  mac[PSPLINK_MAC_LEN];
+   uint8_t  index;                    /* on the bus, when last heard */
+   uint8_t  used;
+   uint32_t heard;                    /* the frame it was last heard in */
+   char     nick[PSPLINK_NICK_LEN];
+};
+
+/* A message taken off the bus, lent until the next psplink_begin_run */
+struct psplink_msg
+{
+   const uint8_t *src;                /* PSPLINK_MAC_LEN bytes */
+   const uint8_t *dst;
+   const uint8_t *body;
+   uint16_t       len;                /* of the body */
+   uint8_t        kind;
+   uint8_t        from;               /* the sender's index on the bus */
+};
+
+/* retro_load_game: asks the frontend for a bus. Nothing attaches yet. */
+void psplink_load(retro_environment_t env, retro_log_printf_t log);
+void psplink_unload(void);
+
+/* The thread that runs retro_run calls these two around each frame it
+ * emulates. radio_on is the wireless LAN switch: the port is attached while
+ * it is on. mac and nick are this console's. */
+void psplink_begin_run(int radio_on, const uint8_t *mac, const char *nick);
+void psplink_end_run(void);
+
+/* The other ports on the bus as of this frame; 0 with no bus. */
+unsigned psplink_others(void);
+
+/* For the emulation, inside a frame: on the thread that runs retro_run or on
+ * one that only runs between psplink_begin_run and psplink_end_run.
+ * A message goes out at the frame's end and is heard in the next frame.
+ * dst is a console's address, or NULL for every console. Returns 0 when it
+ * is dropped: no bus, too long, or more than a frame's air holds. */
+int psplink_send(const uint8_t *dst, unsigned kind, const void *body, size_t len);
+/* The next message this frame brought that is for this console, in the order
+ * the bus gave them; 0 when there is none left. */
+int psplink_next(struct psplink_msg *msg);
+/* The consoles heard in the last seconds: at most max of them. */
+unsigned psplink_stations(struct psplink_station *out, unsigned max);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

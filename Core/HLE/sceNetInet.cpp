@@ -434,7 +434,7 @@ static int InetWaitCheck(const InetWait &w, SceUID thread) {
 static void __InetWaitCheck(u64 userdata, int cyclesLate) {
 	const SceUID thread = (SceUID)userdata;
 	u32 error;
-	if (__KernelGetWaitID(thread, WAITTYPE_NET, error) != 1 || error != 0) {
+	if (__KernelGetWaitID(thread, WAITTYPE_NET, &error) != 1 || error != 0) {
 		inetWaits.erase(thread);
 		return;
 	}

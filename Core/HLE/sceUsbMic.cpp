@@ -53,7 +53,7 @@ static void __MicBlockingResume(u64 userdata, int cyclesLate) {
 			continue;
 		}
 
-		SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_MICINPUT, error);
+		SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_MICINPUT, &error);
 		if (waitID == 0) {
 			iter++;
 			continue;
@@ -72,7 +72,7 @@ static void __MicBlockingResume(u64 userdata, int cyclesLate) {
 				}
 				readMicDataLength = needSize;
 			}
-			u32 ret = __KernelGetWaitValue(threadID, error);
+			u32 ret = __KernelGetWaitValue(threadID, &error);
 			DEBUG_LOG(Log::HLE, "sceUsbMic: Waking up thread(%d)", (int)iter->threadID);
 			__KernelResumeThreadFromWait(threadID, ret);
 			iter = waitingThreads.erase(iter);
@@ -82,7 +82,7 @@ static void __MicBlockingResume(u64 userdata, int cyclesLate) {
 					Memory::WriteUnchecked_U8(i & 0xFF, iter->addr + i);
 				}
 			}
-			u32 ret = __KernelGetWaitValue(threadID, error);
+			u32 ret = __KernelGetWaitValue(threadID, &error);
 			DEBUG_LOG(Log::HLE, "sceUsbMic: Waking up thread(%d)", (int)iter->threadID);
 			__KernelResumeThreadFromWait(threadID, ret);
 			readMicDataLength += iter->needSize;

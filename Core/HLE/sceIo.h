@@ -42,8 +42,6 @@ int __IoOpenDelayUs(const char *filename);
 int __IoReadDelayUs(int size);
 void ConvertTmToPspDateTime(ScePspDateTime& date_out, const tm& date_in, int microSeconds);
 
-KernelObject *__KernelFileNodeObject();
-KernelObject *__KernelDirListingObject();
 
 void Register_IoFileMgrForKernel();
 void Register_IoFileMgrForUser();

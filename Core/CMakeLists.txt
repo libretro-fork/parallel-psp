@@ -207,6 +207,8 @@ add_library(Core STATIC
 	HLE/HLE.h
 	HLE/HLEUtil.h
 	HLE/FuncHashes.c
+	HLE/KernelObject.c
+	HLE/KernelWait.c
 	HLE/ReplaceTables.cpp
 	HLE/ReplaceTables.h
 	HLE/HLEHelperThread.cpp
@@ -263,7 +265,7 @@ add_library(Core STATIC
 	HLE/sceGe.h
 	HLE/sceFont.cpp
 	HLE/sceFont.h
-	HLE/sceHeap.cpp
+	HLE/sceHeap.c
 	HLE/sceHeap.h
 	HLE/sceHprm.c
 	HLE/sceHprm.h
@@ -279,13 +281,13 @@ add_library(Core STATIC
 	HLE/sceKernel.h
 	HLE/sceKernelAlarm.cpp
 	HLE/sceKernelAlarm.h
-	HLE/sceKernelEventFlag.cpp
+	HLE/sceKernelEventFlag.c
 	HLE/sceKernelEventFlag.h
-	HLE/sceKernelHeap.cpp
+	HLE/sceKernelHeap.c
 	HLE/sceKernelHeap.h
 	HLE/sceKernelInterrupt.cpp
 	HLE/sceKernelInterrupt.h
-	HLE/sceKernelMbx.cpp
+	HLE/sceKernelMbx.c
 	HLE/sceKernelMbx.h
 	HLE/sceKernelMemory.cpp
 	HLE/sceKernelMemory.h
@@ -293,9 +295,9 @@ add_library(Core STATIC
 	HLE/sceKernelModule.h
 	HLE/sceKernelMsgPipe.cpp
 	HLE/sceKernelMsgPipe.h
-	HLE/sceKernelMutex.cpp
+	HLE/sceKernelMutex.c
 	HLE/sceKernelMutex.h
-	HLE/sceKernelSemaphore.cpp
+	HLE/sceKernelSemaphore.c
 	HLE/sceKernelSemaphore.h
 	HLE/sceKernelThread.cpp
 	HLE/sceKernelThread.h
@@ -494,7 +496,7 @@ add_library(Core STATIC
 	Util/AudioFormat.h
 	Util/PathUtil.cpp
 	Util/PathUtil.h
-	Util/BlockAllocator.cpp
+	Util/BlockAllocator.c
 	Util/BlockAllocator.h
 	Util/PPGeDraw.cpp
 	Util/PPGeDraw.h

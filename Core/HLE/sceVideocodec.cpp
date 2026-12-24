@@ -115,14 +115,14 @@ static const u32 ME_MEM_SIZE = 2 * 1024 * 1024;
 // picks for itself, which have all been well down in the first megabyte.
 static const u32 ME_ALLOC_BASE = ME_MEM_SIZE / 2;
 static std::vector<u8> g_meRam;
-static BlockAllocator g_meAlloc(64);
+static BlockAllocator g_meAlloc = BLOCK_ALLOC_INIT(64);
 
 // Only committed once something asks for a piece of it, so a game that never plays a video pays
 // nothing for this and its savestates don't carry it.
 static void MEEnsureRam() {
 	if (g_meRam.size() != ME_MEM_SIZE) {
 		g_meRam.assign(ME_MEM_SIZE, 0);
-		g_meAlloc.Init(ME_ALLOC_BASE, ME_MEM_SIZE - ME_ALLOC_BASE, false);
+		block_alloc_init(&g_meAlloc, ME_ALLOC_BASE, ME_MEM_SIZE - ME_ALLOC_BASE);
 	}
 }
 
@@ -149,11 +149,11 @@ static void FreeContext(VideocodecCtx &ctx) {
 	delete ctx.decoder;
 	ctx.decoder = nullptr;
 	if (ctx.edram) {
-		g_meAlloc.Free(ctx.edram);
+		block_free(&g_meAlloc, ctx.edram);
 		ctx.edram = 0;
 	}
 	if (ctx.frameBuffers) {
-		g_meAlloc.Free(ctx.frameBuffers);
+		block_free(&g_meAlloc, ctx.frameBuffers);
 		ctx.frameBuffers = 0;
 	}
 }
@@ -181,7 +181,7 @@ void __VideocodecInit() {
 	g_meBusyUntilUs = 0;
 	g_meRam.clear();
 	g_meRam.shrink_to_fit();
-	g_meAlloc.Shutdown();
+	block_alloc_shutdown(&g_meAlloc);
 }
 
 void __VideocodecShutdown() {
@@ -207,7 +207,7 @@ void __VideocodecDoState(PointerWrap &p) {
 			ClearContexts(false);
 			g_meRam.clear();
 			g_meRam.shrink_to_fit();
-			g_meAlloc.Shutdown();
+			block_alloc_shutdown(&g_meAlloc);
 		}
 		return;
 	}
@@ -265,7 +265,7 @@ void __VideocodecDoState(PointerWrap &p) {
 	// The Media Engine's memory and who holds what of it. Empty until a video plays, and then it
 	// is the one copy - the contexts above only carry addresses into it.
 	Do(p, g_meRam);
-	g_meAlloc.DoState(p);
+	block_alloc_do_state(&p, &g_meAlloc);
 }
 
 u32 VideocodecFrameBufferLayout(int width, int height, int sizes[8], u32 offsets[8]) {
@@ -304,13 +304,13 @@ static bool PublishFrameBuffers(VideocodecCtx &vctx, u32 structAddr, int width, 
 
 	if (vctx.frameBuffers && (width != vctx.frameBufferWidth || height != vctx.frameBufferHeight)) {
 		DiscardTiledVideoMemory(vctx.frameBuffers, vctx.frameBuffersSize);
-		g_meAlloc.Free(vctx.frameBuffers);
+		block_free(&g_meAlloc, vctx.frameBuffers);
 		vctx.frameBuffers = 0;
 	}
 	if (!vctx.frameBuffers) {
 		MEEnsureRam();
 		u32 size = total;
-		vctx.frameBuffers = g_meAlloc.Alloc(size, false, "VideocodecFrame");
+		vctx.frameBuffers = block_alloc(&g_meAlloc, &size, false, "VideocodecFrame");
 		if (vctx.frameBuffers == (u32)-1) {
 			vctx.frameBuffers = 0;
 			ERROR_LOG(Log::ME, "sceVideocodec: no room in ME memory for %d bytes of frame buffers", total);
@@ -481,7 +481,7 @@ static int sceVideocodecGetEDRAM(u32 ctxAddr, int type) {
 	// Rounding as the firmware does it - the OR really is an OR, so every size ends in 0x3F.
 	u32 size = (Memory::ReadUnchecked_U32(ctxAddr + CTX_EDRAM_SIZE) + 63) | 0x3F;
 	MEEnsureRam();
-	const u32 addr = g_meAlloc.Alloc(size, false, "VideocodecEDRAM");
+	const u32 addr = block_alloc(&g_meAlloc, &size, false, "VideocodecEDRAM");
 	if (addr == (u32)-1) {
 		return hleLogError(Log::ME, SCE_MPEG_ERROR_AVC_INVALID_VALUE, "no room in ME memory for %u bytes", size);
 	}
@@ -504,7 +504,7 @@ static int sceVideocodecReleaseEDRAM(u32 ctxAddr) {
 	}
 	auto it = g_videocodecCtxs.find(ctxAddr);
 	if (it != g_videocodecCtxs.end() && it->second.edram) {
-		g_meAlloc.Free(it->second.edram);
+		block_free(&g_meAlloc, it->second.edram);
 		it->second.edram = 0;
 	}
 	Memory::WriteUnchecked_U32(0, ctxAddr + CTX_EDRAM);

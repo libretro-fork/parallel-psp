@@ -189,20 +189,16 @@ PSPModule::~PSPModule() {
 	if (memoryBlockAddr) {
 		// If it's either below user memory, or using a high kernel bit, it's in kernel.
 		if (memoryBlockAddr < PSP_GetUserMemoryBase() || memoryBlockAddr > PSP_GetUserMemoryEnd()) {
-			kernelMemory.Free(memoryBlockAddr);
+			block_free(&kernelMemory, memoryBlockAddr);
 		} else {
-			userMemory.Free(memoryBlockAddr);
+			block_free(&userMemory, memoryBlockAddr);
 		}
 	}
 
 	if (modulePtr.ptr) {
 		//Only alloc at kernel memory.
-		kernelMemory.Free(modulePtr.ptr);
+		block_free(&kernelMemory, modulePtr.ptr);
 	}
-}
-
-u32 PSPModule::GetMissingErrorCode() {
-	return SCE_KERNEL_ERROR_UNKNOWN_MODULE;
 }
 
 void PSPModule::DoState(PointerWrap &p) {
@@ -330,35 +326,7 @@ void PSPModule::ExportVar(const VarSymbolExport &var) {
 	ExportVarSymbol(var);
 }
 
-void PSPModule::GetQuickInfo(char *ptr, int size) {
-	snprintf(ptr, size, "%d.%d %sname=%s gp=%08x entry=%08x",
-		nm.version[1], nm.version[0],
-		isFake ? "(faked) " : "",
-		nm.name,
-		nm.gp_value,
-		nm.entry_addr);
-}
-
-void PSPModule::GetLongInfo(char *ptr, int bufSize) const {
-	StringWriter w(ptr, bufSize);
-	w.F("%s: Version %d.%d. %d segments", nm.name, nm.version[1], nm.version[0], nm.nsegment).endl();
-	w.F("Memory block: %08x (%08x/%d bytes)", memoryBlockAddr, memoryBlockSize, memoryBlockSize).endl();
-	// nm.nsegment is attacker-controlled (up to u32 max) but segmentaddr/
-	// segmentsize are fixed 4-entry arrays; clamp like the other consumers.
-	for (int i = 0; i < (int)nm.nsegment && i < 4; i++) {
-		w.F("  %08x (%08x bytes)\n", nm.segmentaddr[i], nm.segmentsize[i]);
-	}
-	w.F("Text: %08x (%08x bytes)\n", nm.text_addr, nm.text_size);
-	w.F("Data: %08x (%08x bytes)\n", GetDataAddr(), nm.data_size);
-	w.F("BSS: %08x (%08x bytes)\n", GetBSSAddr(), nm.bss_size);
-	w.F("Entry: %08x GP: %08x\n", nm.entry_addr, nm.gp_value);
-	w.F("Status: %08x\n", nm.status);
-}
-
-KernelObject *__KernelModuleObject()
-{
-	return new PSPModule;
-}
+KERNEL_OBJECT_TYPE(kernel_module_type, PSPModule, PPSSPP_KERNEL_TMID_Module, "Module", SCE_KERNEL_ERROR_UNKNOWN_MODULE);
 
 class AfterModuleEntryCall : public PSPAction {
 public:
@@ -1381,10 +1349,10 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 				}
 			}
 			bool kernelModule = (head->attribute & 0x1000) != 0;
-			BlockAllocator &memblock = kernelModule ? kernelMemory : userMemory;
+			BlockAllocator *memblock = kernelModule ? &kernelMemory : &userMemory;
 			size_t n = strnlen(head->modname, 28);
 			const std::string modName = "ELF/" + std::string(head->modname, n);
-			u32 addr = memblock.Alloc(totalSize, fromTop, modName.c_str());
+			u32 addr = block_alloc(memblock, &totalSize, fromTop, modName.c_str());
 			if (addr == (u32)-1) {
 				error = SCE_KERNEL_ERROR_MEMBLOCK_ALLOC_FAILED;
 				module->Cleanup();
@@ -1568,7 +1536,7 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 		}
 		// Matches the compiled-in default pool size in both modules.
 		u32 scePafHeapArenaSize = 0x00850000;
-		u32 arenaAddr = userMemory.Alloc(scePafHeapArenaSize, false, "scePafHeapArena");
+		u32 arenaAddr = block_alloc(&userMemory, &scePafHeapArenaSize, false, "scePafHeapArena");
 		u32 patchAddr = module->nm.gp_value - owner.poolPointerGpOffset;
 		if (arenaAddr != (u32)-1 && Memory::IsValid4AlignedAddress(patchAddr)) {
 			Memory::WriteUnchecked_U32(arenaAddr, patchAddr);
@@ -1917,7 +1885,7 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 	u32 moduleSize = sizeof(module->nm);
 	char tag[32];
 	snprintf(tag, sizeof(tag), "SceModule-%d", module->nm.modid);
-	module->modulePtr.ptr = kernelMemory.Alloc(moduleSize, true, tag);
+	module->modulePtr.ptr = block_alloc(&kernelMemory, &moduleSize, true, tag);
 
 	// Fill the struct.
 	if (module->modulePtr.IsValid()) {
@@ -2307,7 +2275,7 @@ u32 sceKernelLoadModule(const char *name, u32 flags, u32 optionAddr) {
 			u32 moduleSize = sizeof(module->nm);
 			char tag[32];
 			snprintf(tag, sizeof(tag), "SceModule-%d", module->nm.modid);
-			module->modulePtr.ptr = kernelMemory.Alloc(moduleSize, true, tag);
+			module->modulePtr.ptr = block_alloc(&kernelMemory, &moduleSize, true, tag);
 
 			// Fill the struct.
 			if (module->modulePtr.IsValid()) {
@@ -2876,15 +2844,15 @@ static u32 sceKernelGetModuleGPByAddress(u32 addr, u32 gpPtr) {
 
 	u32 gp = 0;
 	bool found = false;
-	kernelObjects.Iterate<PSPModule>([&](int id, PSPModule *module) -> bool {
+	for (KernelObject *o = NULL; (o = kernel_object_next(o, PSPModule::Type())) != NULL; ) {
+		const PSPModule *module = static_cast<PSPModule *>(o);
 		const u32 start = module->memoryBlockAddr, size = module->memoryBlockSize;
 		if (start != 0 && start <= addr && start + size > addr) {
 			gp = module->nm.gp_value;
 			found = true;
-			return false;
+			break;
 		}
-		return true;
-	});
+	}
 
 	if (!found) {
 		return hleLogError(Log::sceModule, SCE_KERNEL_ERROR_UNKNOWN_MODULE, "no module at %08x", addr);
@@ -2899,14 +2867,14 @@ static u32 sceKernelGetModuleIdByAddress(u32 moduleAddr)
 	state.addr = moduleAddr;
 	state.result = SCE_KERNEL_ERROR_UNKNOWN_MODULE;
 
-	kernelObjects.Iterate<PSPModule>([&state](int id, PSPModule *module) -> bool {
+	for (KernelObject *o = NULL; (o = kernel_object_next(o, PSPModule::Type())) != NULL; ) {
+		const PSPModule *module = static_cast<PSPModule *>(o);
 		const u32 start = module->memoryBlockAddr, size = module->memoryBlockSize;
 		if (start != 0 && start <= state.addr && start + size > state.addr) {
 			state.result = module->GetUID();
-			return false;
+			break;
 		}
-		return true;
-	});
+	}
 
 	if (state.result == (SceUID)SCE_KERNEL_ERROR_UNKNOWN_MODULE) {
 		return hleLogError(Log::sceModule, state.result, "module not found at address");

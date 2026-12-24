@@ -81,7 +81,7 @@ void __UmdInit()
 	umdPausedWaits.clear();
 	g_UMDReplacePermit = false;
 
-	__KernelRegisterWaitTypeFuncs(WAITTYPE_UMD, __UmdBeginCallback, __UmdEndCallback);
+	__KernelRegisterWaitTypeFuncs(WAITTYPE_UMD, __UmdBeginCallback, __UmdEndCallback, nullptr);
 }
 
 void __UmdDoState(PointerWrap &p)
@@ -141,7 +141,7 @@ static void UmdWakeThreads() {
 		const SceUID threadID = umdWaitingThreads[i];
 
 		u32 error;
-		u32 stat = __KernelGetWaitValue(threadID, error);
+		u32 stat = __KernelGetWaitValue(threadID, &error);
 		bool keep = false;
 		if (HLEKernel::VerifyWait(threadID, WAITTYPE_UMD, 1)) {
 			// Only if they are still waiting do we keep them in the list.
@@ -225,7 +225,7 @@ static void __UmdEndCallback(SceUID threadID, SceUID prevCallbackId)
 	SceUID pauseKey = prevCallbackId == 0 ? threadID : prevCallbackId;
 
 	u32 error;
-	u32 stat = __KernelGetWaitValue(threadID, error);
+	u32 stat = __KernelGetWaitValue(threadID, &error);
 	if (umdPausedWaits.find(pauseKey) == umdPausedWaits.end())
 	{
 		WARN_LOG(Log::sceIo, "__UmdEndCallback(): UMD paused wait missing");
@@ -327,7 +327,7 @@ static u32 sceUmdRegisterUMDCallBack(u32 cbId)
 {
 	int retVal = 0;
 
-	if (!kernelObjects.Is<PSPCallback>(cbId)) {
+	if (!kernel_object_is(cbId, PSPCallback::Type())) {
 		retVal = SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT;
 	} else {
 		// There's only ever one.
@@ -367,7 +367,7 @@ static void __UmdStatTimeout(u64 userdata, int cyclesLate)
 	SceUID threadID = (SceUID)userdata;
 
 	u32 error;
-	SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_UMD, error);
+	SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_UMD, &error);
 	// Assuming it's still waiting.
 	if (waitID == 1)
 		__KernelResumeThreadFromWait(threadID, SCE_KERNEL_ERROR_WAIT_TIMEOUT);

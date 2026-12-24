@@ -1217,7 +1217,7 @@ void AfterMatchingMipsCall::run(MipsCall &call) {
 	if (__IsInInterrupt()) ERROR_LOG(Log::sceNet, "AfterMatchingMipsCall::run [ID=%i][Event=%d] is Returning Inside an Interrupt!", contextID, EventID);
 	//SetMatchingInCallback(context, false);
 	DEBUG_LOG(Log::sceNet, "AfterMatchingMipsCall::run [ID=%i][Event=%d][%s] [cbId: %u][retV0: %08x]", contextID, EventID, mac2str((SceNetEtherAddr*)Memory::GetPointerOrException(bufAddr)).c_str(), call.cbId, v0);
-	if (Memory::IsValidAddress(bufAddr)) userMemory.Free(bufAddr);
+	if (Memory::IsValidAddress(bufAddr)) block_free(&userMemory, bufAddr);
 	//call.setReturnValue(v0);
 }
 

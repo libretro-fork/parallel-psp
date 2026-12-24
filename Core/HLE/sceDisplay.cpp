@@ -178,7 +178,7 @@ void __DisplayInit() {
 
 	CoreTiming::ScheduleEvent(msToCycles(frameMs - vblankMs), enterVblankEvent, 0);
 
-	__KernelRegisterWaitTypeFuncs(WAITTYPE_VBLANK, __DisplayVblankBeginCallback, __DisplayVblankEndCallback);
+	__KernelRegisterWaitTypeFuncs(WAITTYPE_VBLANK, __DisplayVblankBeginCallback, __DisplayVblankEndCallback, nullptr);
 }
 
 struct GPUStatistics_v0 {
@@ -482,7 +482,7 @@ static void hleVblankWake(u64 userdata, int cyclesLate) {
 	bool wokeThreads = false;
 	for (SceUID threadID : vblankWakePending) {
 		// Only wake it if it wasn't already released by someone else.
-		SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_VBLANK, error);
+		SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_VBLANK, &error);
 		if (waitID == 1) {
 			__KernelResumeThreadFromWait(threadID, 0);
 			wokeThreads = true;

@@ -498,3 +498,11 @@ u64 coretiming_ticks() {
 u64 coretiming_us() {
 	return CoreTiming::GetGlobalTimeUs();
 }
+
+void coretiming_schedule(s64 cycles, int event, u64 userdata) {
+	CoreTiming::ScheduleEvent(cycles, event, userdata);
+}
+
+s64 coretiming_unschedule(int event, u64 userdata) {
+	return CoreTiming::UnscheduleEvent(event, userdata);
+}

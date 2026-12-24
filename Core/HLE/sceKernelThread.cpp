@@ -285,10 +285,6 @@ public:
 	}
 };
 
-u32 PSPThread::GetMissingErrorCode() {
-	return SCE_KERNEL_ERROR_UNKNOWN_THID;
-}
-
 void PSPThread::GetQuickInfo(char *ptr, int size) {
 	snprintf(ptr, size, "pc= %08x sp= %08x %s %s %s %s %s %s (wt=%i wid=%i wv= %08x )",
 		context.pc, context.r[MIPS_REG_SP],
@@ -318,7 +314,7 @@ bool PSPThread::AllocateStack(u32 &stackSize, BlockAllocator *allocator) {
 	if (!allocator) {
 		allocator = &StackAllocator();
 	}
-	currentStack.start = allocator->Alloc(stackSize, fromTop, StringFromFormat("stack/%s", nt.name).c_str());
+	currentStack.start = block_alloc(allocator, &stackSize, fromTop, StringFromFormat("stack/%s", nt.name).c_str());
 	if (currentStack.start == (u32)-1) {
 		currentStack.start = 0;
 		nt.initialStack = 0;
@@ -363,13 +359,13 @@ void PSPThread::FreeStack() {
 
 		// The stack may be in a partition other than the one the attr implies.
 		BlockAllocator *allocator = BlockAllocatorFromAddr(currentStack.start);
-		(allocator ? *allocator : StackAllocator()).Free(currentStack.start);
+		block_free(allocator ? allocator : &StackAllocator(), currentStack.start);
 		currentStack.start = 0;
 	}
 }
 
 bool PSPThread::PushExtendedStack(u32 size) {
-	u32 stack = userMemory.Alloc(size, true, StringFromFormat("extended/%s", nt.name).c_str());
+	u32 stack = block_alloc(&userMemory, &size, true, StringFromFormat("extended/%s", nt.name).c_str());
 	if (stack == (u32)-1)
 		return false;
 
@@ -389,7 +385,7 @@ bool PSPThread::PopExtendedStack() {
 	if (pushedStacks.size() == 0)
 		return false;
 
-	userMemory.Free(currentStack.start);
+	block_free(&userMemory, currentStack.start);
 	currentStack = pushedStacks.back();
 	pushedStacks.pop_back();
 	nt.initialStack = currentStack.start;
@@ -405,7 +401,7 @@ void PSPThread::Cleanup() {
 	if (pushedStacks.size() != 0) {
 		WARN_LOG(Log::sceKernel, "Thread ended within an extended stack");
 		for (size_t i = 0; i < pushedStacks.size(); ++i)
-			userMemory.Free(pushedStacks[i].start);
+			block_free(&userMemory, pushedStacks[i].start);
 	}
 	FreeStack();
 }
@@ -626,7 +622,7 @@ u32 __KernelInterruptReturnAddress() {
 
 static void __KernelDelayBeginCallback(SceUID threadID, SceUID prevCallbackId) {
 	u32 error;
-	SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_DELAY, error);
+	SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_DELAY, &error);
 	if (waitID == threadID) {
 		// Most waits need to keep track of waiting threads, delays don't.  Use a fake list.
 		std::vector<SceUID> dummy;
@@ -701,7 +697,7 @@ static bool __KernelCheckResumeThreadEnd(PSPThread *t, SceUID waitingThreadID, u
 		return true;
 
 	if (t->nt.status == THREADSTATUS_DORMANT) {
-		u32 timeoutPtr = __KernelGetWaitTimeoutPtr(waitingThreadID, error);
+		u32 timeoutPtr = __KernelGetWaitTimeoutPtr(waitingThreadID, &error);
 		// Note: unlike the helper in KernelWaitHelpers.h, we unschedule even without a timeout ptr.
 		s64 cyclesLeft = CoreTiming::UnscheduleEvent(eventWaitTimeout, waitingThreadID);
 		cyclesLeft -= usToCycles(WAIT_TIMEOUT_LATENCY_US);
@@ -763,7 +759,7 @@ u32 HLEMipsCallReturnAddress() {
 	if (hleReturnHackAddr == 0) {
 		// From an old save state, likely... try to recover.
 		u32 blockSize = 2 * sizeof(u32);
-		u32 pos = kernelMemory.Alloc(blockSize, false, "hlerethack");
+		u32 pos = block_alloc(&kernelMemory, &blockSize, false, "hlerethack");
 		__KernelWriteFakeSysCall(NID_HLECALLRETURN, &hleReturnHackAddr, pos);
 	}
 	return hleReturnHackAddr;
@@ -805,7 +801,7 @@ void __KernelThreadingInit() {
 	readyCallbacksCount = 0;
 	lastSwitchCycles = 0;
 	lastContextSwitchUs = 0;
-	idleThreadHackAddr = kernelMemory.Alloc(blockSize, false, "threadrethack");
+	idleThreadHackAddr = block_alloc(&kernelMemory, &blockSize, false, "threadrethack");
 
 	Memory::Memcpy(idleThreadHackAddr, idleThreadCode, sizeof(idleThreadCode));
 
@@ -832,8 +828,8 @@ void __KernelThreadingInit() {
 	__KernelListenThreadEnd(__KernelCancelWakeup);
 	__KernelListenThreadEnd(__KernelCancelThreadEndTimeout);
 
-	__KernelRegisterWaitTypeFuncs(WAITTYPE_DELAY, __KernelDelayBeginCallback, __KernelDelayEndCallback);
-	__KernelRegisterWaitTypeFuncs(WAITTYPE_SLEEP, __KernelSleepBeginCallback, __KernelSleepEndCallback);
+	__KernelRegisterWaitTypeFuncs(WAITTYPE_DELAY, __KernelDelayBeginCallback, __KernelDelayEndCallback, nullptr);
+	__KernelRegisterWaitTypeFuncs(WAITTYPE_SLEEP, __KernelSleepBeginCallback, __KernelSleepEndCallback, nullptr);
 	__KernelRegisterWaitTypeFuncs(WAITTYPE_THREADEND, __KernelThreadEndBeginCallback, __KernelThreadEndEndCallback, &hleThreadEndTimeout);
 }
 
@@ -936,13 +932,9 @@ void __KernelThreadingDoStateLate(PointerWrap &p) {
 	p.DoMarker("sceKernelThread Late");
 }
 
-KernelObject *__KernelThreadObject() {
-	return new PSPThread();
-}
+KERNEL_OBJECT_TYPE(kernel_thread_type, PSPThread, SCE_KERNEL_TMID_Thread, "Thread", SCE_KERNEL_ERROR_UNKNOWN_THID);
 
-KernelObject *__KernelCallbackObject() {
-	return new PSPCallback();
-}
+KERNEL_OBJECT_TYPE(kernel_callback_type, PSPCallback, SCE_KERNEL_TMID_Callback, "CallBack", SCE_KERNEL_ERROR_UNKNOWN_CBID);
 
 void __KernelListenThreadEnd(ThreadCallback callback) {
 	threadEndListeners.push_back(callback);
@@ -1082,7 +1074,7 @@ void __KernelIdle()
 }
 
 void __KernelThreadingShutdown() {
-	kernelMemory.Free(threadReturnHackAddr);
+	block_free(&kernelMemory, threadReturnHackAddr);
 	threadqueue.clear();
 	threadReadyQueue.clear();
 	threadEndListeners.clear();
@@ -1123,8 +1115,8 @@ bool KernelIsThreadWaiting(SceUID threadID) {
 	return false;
 }
 
-u32 __KernelGetWaitValue(SceUID threadID, u32 &error) {
-	PSPThread *t = kernelObjects.Get<PSPThread>(threadID, error);
+u32 __KernelGetWaitValue(SceUID threadID, u32 *error) {
+	PSPThread *t = kernelObjects.Get<PSPThread>(threadID, *error);
 	if (t) {
 		return t->getWaitInfo().waitValue;
 	} else {
@@ -1133,8 +1125,8 @@ u32 __KernelGetWaitValue(SceUID threadID, u32 &error) {
 	}
 }
 
-u32 __KernelGetWaitTimeoutPtr(SceUID threadID, u32 &error) {
-	PSPThread *t = kernelObjects.Get<PSPThread>(threadID, error);
+u32 __KernelGetWaitTimeoutPtr(SceUID threadID, u32 *error) {
+	PSPThread *t = kernelObjects.Get<PSPThread>(threadID, *error);
 	if (t) {
 		return t->getWaitInfo().timeoutPtr;
 	} else {
@@ -1143,8 +1135,8 @@ u32 __KernelGetWaitTimeoutPtr(SceUID threadID, u32 &error) {
 	}
 }
 
-SceUID __KernelGetWaitID(SceUID threadID, WaitType type, u32 &error) {
-	PSPThread *t = kernelObjects.Get<PSPThread>(threadID, error);
+SceUID __KernelGetWaitID(SceUID threadID, WaitType type, u32 *error) {
+	PSPThread *t = kernelObjects.Get<PSPThread>(threadID, *error);
 	if (t) {
 		return t->getWaitID(type);
 	} else {
@@ -1263,8 +1255,9 @@ int sceKernelGetThreadExitStatus(SceUID threadID) {
 }
 
 u32 sceKernelGetThreadmanIdType(u32 uid) {
-	int type;
-	if (kernelObjects.GetIDType(uid, &type)) {
+	const KernelObject *o = kernel_object_any(uid);
+	if (o) {
+		const int type = o->type->id;
 		if (type < 0x1000) {
 			return hleLogDebug(Log::sceKernel, type);
 		} else {
@@ -1309,7 +1302,7 @@ u32 sceKernelGetThreadmanIdList(u32 type, u32 readBufPtr, u32 readBufSize, u32 i
 	u32 error;
 	if (type > 0 && type <= SCE_KERNEL_TMID_Tlspl) {
 		DEBUG_LOG(Log::sceKernel, "sceKernelGetThreadmanIdList(%i, %08x, %i, %08x)", type, readBufPtr, readBufSize, idCountPtr);
-		total = kernelObjects.ListIDType(type, uids, readBufSize);
+		total = kernel_object_list(type, uids, readBufSize);
 	} else if (type >= SCE_KERNEL_TMID_SleepThread && type <= SCE_KERNEL_TMID_DormantThread) {
 		bool (*checkFunc)(const PSPThread *t) = nullptr;
 		switch (type) {
@@ -1472,7 +1465,7 @@ void hleScheduledWakeup(u64 userdata, int cyclesLate)
 {
 	SceUID threadID = (SceUID)userdata;
 	u32 error;
-	if (__KernelGetWaitID(threadID, WAITTYPE_DELAY, error) == threadID)
+	if (__KernelGetWaitID(threadID, WAITTYPE_DELAY, &error) == threadID)
 	{
 		__KernelResumeThreadFromWait(threadID, 0);
 		__KernelReSchedule("thread delay finished");
@@ -1564,7 +1557,7 @@ void __KernelWaitCurThreadWithTimeout(WaitType type, SceUID waitID, u32 waitValu
 	__KernelWaitCurThread(type, waitID, waitValue, timeoutPtr, processCallbacks, reason);
 }
 
-void __KernelRestoreOldWaitTimeoutEvent(int &eventType, const char *name) {
+void __KernelRestoreOldWaitTimeoutEvent(int eventType, const char *name) {
 	CoreTiming::RestoreRegisterEvent(eventType, name, &__KernelWaitTimeoutFired);
 }
 
@@ -1594,7 +1587,7 @@ void __KernelStopThread(SceUID threadID, int exitStatus, const char *reason)
 		for (size_t i = 0; i < t->waitingThreads.size(); ++i)
 		{
 			const SceUID waitingThread = t->waitingThreads[i];
-			u32 timeoutPtr = __KernelGetWaitTimeoutPtr(waitingThread, error);
+			u32 timeoutPtr = __KernelGetWaitTimeoutPtr(waitingThread, &error);
 			if (HLEKernel::VerifyWait(waitingThread, WAITTYPE_THREADEND, threadID))
 			{
 				s64 cyclesLeft = CoreTiming::UnscheduleEvent(eventWaitTimeout, waitingThread) - usToCycles(WAIT_TIMEOUT_LATENCY_US);
@@ -2841,7 +2834,7 @@ int sceKernelWaitThreadEnd(SceUID threadID, u32 timeoutPtr) {
 	} else {
 		if (t->nt.status != THREADSTATUS_DORMANT)
 		{
-			if (__KernelWaitTimesOutAtOnce(timeoutPtr))
+			if (WAIT_TIMES_OUT_AT_ONCE(timeoutPtr))
 				return hleLogDebug(Log::sceKernel, SCE_KERNEL_ERROR_WAIT_TIMEOUT, "timed out at once");
 			__KernelScheduleWaitTimeout(currentThread, Memory::IsValidAddress(timeoutPtr) ? timeoutPtr : 0);
 			if (std::find(t->waitingThreads.begin(), t->waitingThreads.end(), currentThread) == t->waitingThreads.end())
@@ -2869,7 +2862,7 @@ int sceKernelWaitThreadEndCB(SceUID threadID, u32 timeoutPtr) {
 	} else {
 		if (t->nt.status != THREADSTATUS_DORMANT)
 		{
-			if (__KernelWaitTimesOutAtOnce(timeoutPtr))
+			if (WAIT_TIMES_OUT_AT_ONCE(timeoutPtr))
 				return hleLogDebug(Log::sceKernel, SCE_KERNEL_ERROR_WAIT_TIMEOUT, "timed out at once");
 			__KernelScheduleWaitTimeout(currentThread, Memory::IsValidAddress(timeoutPtr) ? timeoutPtr : 0);
 			if (std::find(t->waitingThreads.begin(), t->waitingThreads.end(), currentThread) == t->waitingThreads.end())
@@ -3884,14 +3877,10 @@ struct NativeThreadEventHandler {
 };
 
 struct ThreadEventHandler : public KernelObject {
-	const char *GetName() override { return nteh.name; }
-	const char *GetTypeName() override { return GetStaticTypeName(); }
-	static const char *GetStaticTypeName() { return "ThreadEventHandler"; }
-	static u32 GetMissingErrorCode() { return SCE_KERNEL_ERROR_UNKNOWN_TEID; }
-	static int GetStaticIDType() { return SCE_KERNEL_TMID_ThreadEventHandler; }
-	int GetIDType() const override { return SCE_KERNEL_TMID_ThreadEventHandler; }
+	static const kernel_type_t *Type() { return &kernel_thread_event_handler_type; }
+	const char *GetName() { return nteh.name; }
 
-	void DoState(PointerWrap &p) override {
+	void DoState(PointerWrap &p) {
 		auto s = p.Section("ThreadEventHandler", 1);
 		if (!s)
 			return;
@@ -3902,10 +3891,7 @@ struct ThreadEventHandler : public KernelObject {
 	NativeThreadEventHandler nteh;
 };
 
-KernelObject *__KernelThreadEventHandlerObject() {
-	// Default object to load from state.
-	return new ThreadEventHandler();
-}
+KERNEL_OBJECT_TYPE(kernel_thread_event_handler_type, ThreadEventHandler, SCE_KERNEL_TMID_ThreadEventHandler, "ThreadEventHandler", SCE_KERNEL_ERROR_UNKNOWN_TEID);
 
 bool __KernelThreadTriggerEvent(const ThreadEventHandlerList &handlers, SceUID threadID, ThreadEventType type) {
 	PSPThread *thread = __GetCurrentThread();

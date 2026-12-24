@@ -42,22 +42,12 @@ enum {
 	VSHELL_PARTITION_ID = 5,
 };
 
-extern BlockAllocator userMemory;
-extern BlockAllocator kernelMemory;
-extern BlockAllocator volatileMemory;
-
 void __KernelMemoryInit();
 void SkipMemBlockInfo(PointerWrap &p);
 void __KernelMemoryDoState(PointerWrap &p);
 void __KernelMemoryShutdown();
-KernelObject *__KernelMemoryFPLObject();
-KernelObject *__KernelMemoryVPLObject();
-KernelObject *__KernelMemoryPMBObject();
-KernelObject *__KernelTlsplObject();
 
-BlockAllocator *BlockAllocatorFromID(int id);
 int BlockAllocatorToID(const BlockAllocator *alloc);
-BlockAllocator *BlockAllocatorFromAddr(u32 addr);
 
 struct VplWaitingThread {
 	SceUID threadID;
@@ -130,23 +120,19 @@ struct SceKernelVplHeader {
 
 
 struct VPL : public KernelObject {
-	const char *GetName() override { return nv.name; }
-	const char *GetTypeName() override { return GetStaticTypeName(); }
-	static const char *GetStaticTypeName() { return "VPL"; }
-	static u32 GetMissingErrorCode();
-	static int GetStaticIDType() { return SCE_KERNEL_TMID_Vpl; }
-	int GetIDType() const override { return SCE_KERNEL_TMID_Vpl; }
+	static const kernel_type_t *Type() { return &kernel_vpl_type; }
+	const char *GetName() { return nv.name; }
 
-	VPL() : alloc(8) {}
+	~VPL() { block_alloc_shutdown(&alloc); }
 
-	void DoState(PointerWrap &p) override;
+	void DoState(PointerWrap &p);
 
 	SceKernelVplInfo nv{};
 	u32 address = 0;
 	std::vector<VplWaitingThread> waitingThreads;
 	// Key is the callback id it was for, or if no callback, the thread id.
 	std::map<SceUID, VplWaitingThread> pausedWaits;
-	BlockAllocator alloc;
+	BlockAllocator alloc = BLOCK_ALLOC_INIT(8);
 	PSPPointer<SceKernelVplHeader> header{};
 };
 
@@ -183,21 +169,17 @@ struct NativeFPL {
 
 //FPL - Fixed Length Dynamic Memory Pool - every item has the same length
 struct FPL : public KernelObject {
+	static const kernel_type_t *Type() { return &kernel_fpl_type; }
 	~FPL() {
 		delete[] blocks;
 	}
-	const char *GetName() override { return nf.name; }
-	const char *GetTypeName() override { return GetStaticTypeName(); }
-	static const char *GetStaticTypeName() { return "FPL"; }
-	static u32 GetMissingErrorCode();
-	static int GetStaticIDType() { return SCE_KERNEL_TMID_Fpl; }
-	int GetIDType() const override { return SCE_KERNEL_TMID_Fpl; }
+	const char *GetName() { return nf.name; }
 
 	int FindFreeBlock();
 	int AllocateBlock();
 	bool FreeBlock(int b);
 
-	void DoState(PointerWrap &p) override;
+	void DoState(PointerWrap &p);
 
 	NativeFPL nf{};
 	bool *blocks = nullptr;
@@ -229,6 +211,3 @@ int sceKernelReferTlsplStatus(SceUID uid, u32 infoPtr);
 
 void Register_SysMemUserForUser();
 
-int sceKernelAllocPartitionMemory(int partition, const char *name, int type, u32 size, u32 addr);
-int sceKernelFreePartitionMemory(SceUID id);
-u32 sceKernelGetBlockHeadAddr(SceUID id);

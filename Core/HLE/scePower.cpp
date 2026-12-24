@@ -367,7 +367,7 @@ int KernelVolatileMemUnlock(int type) {
 		VolatileWaitingThread waitInfo = volatileWaitingThreads.front();
 		volatileWaitingThreads.erase(volatileWaitingThreads.begin());
 
-		int waitID = __KernelGetWaitID(waitInfo.threadID, WAITTYPE_VMEM, error);
+		int waitID = __KernelGetWaitID(waitInfo.threadID, WAITTYPE_VMEM, &error);
 		// If they were force-released, just skip.
 		if (waitID == 1 && KernelVolatileMemLock(0, waitInfo.addrPtr, waitInfo.sizePtr) == 0) {
 			__KernelResumeThreadFromWait(waitInfo.threadID, 0);

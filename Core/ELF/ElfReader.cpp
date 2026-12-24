@@ -611,12 +611,12 @@ int ElfReader::LoadInto(u32 loadAddress, bool fromTop) {
 
 	// If a load address is specified that's in regular RAM, override kernel module status
 	bool inUser = totalStart >= PSP_GetUserMemoryBase();
-	BlockAllocator &memblock = (kernelModule && !inUser) ? kernelMemory : userMemory;
+	BlockAllocator *memblock = (kernelModule && !inUser) ? &kernelMemory : &userMemory;
 
 	if (!bRelocate)
 	{
 		// Binary is prerelocated, load it where the first segment starts
-		vaddr = memblock.AllocAt(totalStart, totalSize, modName.c_str());
+		vaddr = block_alloc_at(memblock, totalStart, totalSize, modName.c_str());
 	}
 	else if (loadAddress)
 	{
@@ -627,7 +627,7 @@ int ElfReader::LoadInto(u32 loadAddress, bool fromTop) {
 			WARN_LOG(Log::Loader, "Module %s loaded at %08x, which doesn't meet its segment alignment %08x",
 				modName.c_str(), loadAddress + totalStart, firstSegAlign);
 		}
-		vaddr = memblock.AllocAt(loadAddress + totalStart, totalSize, modName.c_str());
+		vaddr = block_alloc_at(memblock, loadAddress + totalStart, totalSize, modName.c_str());
 	}
 	else
 	{
@@ -647,9 +647,9 @@ int ElfReader::LoadInto(u32 loadAddress, bool fromTop) {
 			if (align > 0x1000) {
 				INFO_LOG(Log::Loader, "Module %s requests an unusually large segment alignment (%08x)", modName.c_str(), align);
 			}
-			vaddr = memblock.AllocAligned(totalSize, 1, align, fromTop, modName.c_str());
+			vaddr = block_alloc_aligned(memblock, &totalSize, 1, align, fromTop, modName.c_str());
 		} else {
-			vaddr = memblock.Alloc(totalSize, fromTop, modName.c_str());
+			vaddr = block_alloc(memblock, &totalSize, fromTop, modName.c_str());
 		}
 	}
 
@@ -713,7 +713,6 @@ int ElfReader::LoadInto(u32 loadAddress, bool fromTop) {
 			}
 		}
 	}
-	memblock.ListBlocks(LogLevel::LDEBUG);
 
 	DEBUG_LOG(Log::Loader, "%d sections:", header->e_shnum);
 

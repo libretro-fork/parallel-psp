@@ -36,4 +36,3 @@ void _sceKernelReturnFromTimerHandler();
 
 void __KernelVTimerInit();
 void __KernelVTimerDoState(PointerWrap &p);
-KernelObject *__KernelVTimerObject();

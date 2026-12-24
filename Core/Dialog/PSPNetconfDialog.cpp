@@ -256,8 +256,8 @@ int PSPNetconfDialog::Update(int animSpeed) {
 							if (hleCall(sceNetAdhocctl, int, sceNetAdhocctlScan) >= 0) {
 								u32 structsz = sizeof(ScanInfos);
 								if (Memory::IsValidAddress(scanInfosAddr))
-									userMemory.Free(scanInfosAddr);
-								scanInfosAddr = userMemory.Alloc(structsz, false, "NetconfScanInfo");
+									block_free(&userMemory, scanInfosAddr);
+								scanInfosAddr = block_alloc(&userMemory, &structsz, false, "NetconfScanInfo");
 								// TODO: What if scanInfosAddr is not valid?
 								Memory::WriteOrException_U32(sizeof(SceNetAdhocctlScanInfoEmu), scanInfosAddr);
 								scanStep = 1;
@@ -270,9 +270,9 @@ int PSPNetconfDialog::Update(int animSpeed) {
 								s32 reqsz = Memory::ReadOrException_U32(scanInfosAddr);
 								if (reqsz > sz) {
 									sz = reqsz;
-									userMemory.Free(scanInfosAddr);
+									block_free(&userMemory, scanInfosAddr);
 									u32 structsz = sz + sizeof(s32);
-									scanInfosAddr = userMemory.Alloc(structsz, false, "NetconfScanInfo");
+									scanInfosAddr = block_alloc(&userMemory, &structsz, false, "NetconfScanInfo");
 									// TODO: What if scanInfosAddr is not valid?
 									Memory::WriteOrException_U32(sz, scanInfosAddr);
 								}
@@ -309,7 +309,7 @@ int PSPNetconfDialog::Update(int animSpeed) {
 								if (connResult >= 0) {
 									// We are done!
 									if (Memory::IsValidAddress(scanInfosAddr))
-										userMemory.Free(scanInfosAddr);
+										block_free(&userMemory, scanInfosAddr);
 									scanInfosAddr = 0;
 								}
 							}
@@ -335,7 +335,7 @@ int PSPNetconfDialog::Update(int animSpeed) {
 
 			// Let's not leaks any memory
 			if (Memory::IsValidAddress(scanInfosAddr))
-				userMemory.Free(scanInfosAddr);
+				block_free(&userMemory, scanInfosAddr);
 			scanInfosAddr = 0;
 		}
 
@@ -345,7 +345,7 @@ int PSPNetconfDialog::Update(int animSpeed) {
 			request.common.result = SCE_UTILITY_DIALOG_RESULT_ABORT;
 			// Let's not leaks any memory
 			if (Memory::IsValidAddress(scanInfosAddr))
-				userMemory.Free(scanInfosAddr);
+				block_free(&userMemory, scanInfosAddr);
 			scanInfosAddr = 0;
 		}
 

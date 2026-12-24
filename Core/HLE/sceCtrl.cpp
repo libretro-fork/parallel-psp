@@ -347,13 +347,13 @@ retry:
 		waitingThreads.erase(waitingThreads.begin());
 
 		u32 error;
-		SceUID wVal = __KernelGetWaitID(threadID, WAITTYPE_CTRL, error);
+		SceUID wVal = __KernelGetWaitID(threadID, WAITTYPE_CTRL, &error);
 		// Make sure it didn't get woken or something.
 		if (wVal == 0)
 			goto retry;
 
 		PSPPointer<CtrlData> ctrlDataPtr;
-		ctrlDataPtr = __KernelGetWaitValue(threadID, error);
+		ctrlDataPtr = __KernelGetWaitValue(threadID, &error);
 		int retVal = __CtrlReadSingleBuffer(ctrlDataPtr, wVal == CTRL_WAIT_NEGATIVE);
 		__KernelResumeThreadFromWait(threadID, retVal);
 		__KernelReSchedule("ctrl buffers updated");

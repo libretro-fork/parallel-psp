@@ -279,7 +279,7 @@ u32 BufMapping::MapExtra(u32 bufpos, u32 sz, const std::function<void()> &flush)
 
 bool BufMapping::SlabInfo::Alloc() {
 	u32 sz = SLAB_SIZE;
-	psp_pointer_ = userMemory.Alloc(sz, false, "Slab");
+	psp_pointer_ = block_alloc(&userMemory, &sz, false, "Slab");
 	if (psp_pointer_ == -1) {
 		psp_pointer_ = 0;
 	}
@@ -288,7 +288,7 @@ bool BufMapping::SlabInfo::Alloc() {
 
 void BufMapping::SlabInfo::Free() {
 	if (psp_pointer_) {
-		userMemory.Free(psp_pointer_);
+		block_free(&userMemory, psp_pointer_);
 		psp_pointer_ = 0;
 		buf_pointer_ = 0;
 		last_used_ = 0;
@@ -300,7 +300,7 @@ bool BufMapping::ExtraInfo::Alloc(u32 bufpos, u32 sz, const std::vector<u8> &pus
 	Free();
 
 	u32 allocSize = sz;
-	psp_pointer_ = userMemory.Alloc(allocSize, false, "Straddle extra");
+	psp_pointer_ = block_alloc(&userMemory, &allocSize, false, "Straddle extra");
 	if (psp_pointer_ == -1) {
 		psp_pointer_ = 0;
 	}
@@ -316,7 +316,7 @@ bool BufMapping::ExtraInfo::Alloc(u32 bufpos, u32 sz, const std::vector<u8> &pus
 
 void BufMapping::ExtraInfo::Free() {
 	if (psp_pointer_) {
-		userMemory.Free(psp_pointer_);
+		block_free(&userMemory, psp_pointer_);
 		psp_pointer_ = 0;
 		buf_pointer_ = 0;
 	}
@@ -446,7 +446,7 @@ void DumpExecute::SyncStall() {
 void DumpExecute::Registers(u32 ptr, u32 sz) {
 	if (execListBuf == 0) {
 		u32 allocSize = LIST_BUF_SIZE;
-		execListBuf = userMemory.Alloc(allocSize, true, "List buf");
+		execListBuf = block_alloc(&userMemory, &allocSize, true, "List buf");
 		if (execListBuf == -1) {
 			execListBuf = 0;
 		}
@@ -940,7 +940,7 @@ void DumpExecute::EdramTrans(u32 ptr, u32 sz) {
 DumpExecute::~DumpExecute() {
 	execMemcpyDest = 0;
 	if (execListBuf) {
-		userMemory.Free(execListBuf);
+		block_free(&userMemory, execListBuf);
 		execListBuf = 0;
 	}
 	execListPos = 0;

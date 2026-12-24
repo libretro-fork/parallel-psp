@@ -19,7 +19,7 @@
 #include "Core/HLE/sceKernel.h"
 
 class PointerWrap;
-enum WaitType : int;
+#include "Core/HLE/KernelThreadC.h"
 
 class HLEHelperThread {
 public:

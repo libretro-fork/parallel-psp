@@ -506,13 +506,13 @@ static void __ApctlState(u64 userdata, int cyclesLate) {
 	s64 result = 0;
 	u32 error = 0;
 
-	SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_NET, error);
+	SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_NET, &error);
 	if (waitID == 0 || error != 0) {
 		WARN_LOG(Log::sceNet, "sceNetApctl State WaitID(%i) on Thread(%i) already woken up? (error: %08x)", uid, threadID, error);
 		return;
 	}
 
-	u32 waitVal = __KernelGetWaitValue(threadID, error);
+	u32 waitVal = __KernelGetWaitValue(threadID, &error);
 	if (error == 0) {
 		netApctlState = waitVal;
 	}
@@ -557,7 +557,7 @@ u32_le __CreateHLELoop(u32_le *loopAddr, const char *sceFuncName, const char *hl
     loopAddr[1] = MIPS_MAKE_B(-2);
     loopAddr[2] = MIPS_MAKE_NOP();
     u32 blockSize = sizeof(u32_le)*3;
-    u32_le threadHackAddress = kernelMemory.Alloc(blockSize, false, tagName); // blockSize will be rounded to 256 granularity
+    u32_le threadHackAddress = block_alloc(&kernelMemory, &blockSize, false, tagName); // blockSize will be rounded to 256 granularity
     Memory::Memcpy(threadHackAddress, loopAddr, sizeof(u32_le) * 3); // This area will be cleared again after loading an old savestate :(
     return threadHackAddress;
 }
@@ -601,7 +601,7 @@ void __NetInit() {
 
 void __NetApctlShutdown() {
 	if (apctlThreadHackAddr) {
-		kernelMemory.Free(apctlThreadHackAddr);
+		block_free(&kernelMemory, apctlThreadHackAddr);
 		apctlThreadHackAddr = 0;
 	}
 	apctlHandlers.clear();
@@ -636,9 +636,9 @@ static void __UpdateApctlHandlers(u32 oldState, u32 newState, u32 flag, u32 erro
 
 void netValidateLoopMemory() {
 	// Allocate Memory if it wasn't valid/allocated after loaded from old SaveState
-	if (!apctlThreadHackAddr || (apctlThreadHackAddr && strcmp("apctlThreadHack", kernelMemory.GetBlockTag(apctlThreadHackAddr)) != 0)) {
+	if (!apctlThreadHackAddr || (apctlThreadHackAddr && strcmp("apctlThreadHack", block_tag(&kernelMemory, apctlThreadHackAddr)) != 0)) {
 		u32 blockSize = sizeof(apctlThreadCode);
-		apctlThreadHackAddr = kernelMemory.Alloc(blockSize, false, "apctlThreadHack");
+		apctlThreadHackAddr = block_alloc(&kernelMemory, &blockSize, false, "apctlThreadHack");
 		if (apctlThreadHackAddr) Memory::Memcpy(apctlThreadHackAddr, apctlThreadCode, sizeof(apctlThreadCode));
 	}
 }
@@ -872,7 +872,7 @@ void __NetApctlCallbacks()
 }
 
 static inline u32 AllocUser(u32 size, bool fromTop, const char *name) {
-	u32 addr = userMemory.Alloc(size, fromTop, name);
+	u32 addr = block_alloc(&userMemory, &size, fromTop, name);
 	if (addr == -1)
 		return 0;
 	return addr;
@@ -880,7 +880,7 @@ static inline u32 AllocUser(u32 size, bool fromTop, const char *name) {
 
 static inline void FreeUser(u32 &addr) {
 	if (addr != 0)
-		userMemory.Free(addr);
+		block_free(&userMemory, addr);
 	addr = 0;
 }
 
@@ -1195,9 +1195,9 @@ static int sceNetApctlInit(int stackSize, int initPriority) {
 	// Note: Borrowing AdhocServer for Grouping purpose
 	u32 structsz = sizeof(SceNetAdhocctlAdhocId);
 	if (apctlProdCodeAddr != 0) {
-		userMemory.Free(apctlProdCodeAddr);
+		block_free(&userMemory, apctlProdCodeAddr);
 	}
-	apctlProdCodeAddr = userMemory.Alloc(structsz, false, "ApctlAdhocId");
+	apctlProdCodeAddr = block_alloc(&userMemory, &structsz, false, "ApctlAdhocId");
 	SceNetAdhocctlAdhocId* prodCode = (SceNetAdhocctlAdhocId*)Memory::GetCharPointer(apctlProdCodeAddr);
 	if (prodCode) {
 		memset(prodCode, 0, structsz);
@@ -1224,7 +1224,7 @@ int NetApctl_Term() {
 	}
 
 	if (apctlProdCodeAddr != 0) {
-		userMemory.Free(apctlProdCodeAddr);
+		block_free(&userMemory, apctlProdCodeAddr);
 		apctlProdCodeAddr = 0;
 	}
 

@@ -54,11 +54,11 @@ HLEHelperThread::~HLEHelperThread() {
 	if (id_ > 0)
 		__KernelDeleteThread(id_, SCE_KERNEL_ERROR_THREAD_TERMINATED, "helper deleted");
 	if (entry_)
-		kernelMemory.Free(entry_);
+		block_free(&kernelMemory, entry_);
 }
 
 void HLEHelperThread::AllocEntry(u32 size) {
-	entry_ = kernelMemory.Alloc(size, false, "HLEHelper");
+	entry_ = block_alloc(&kernelMemory, &size, false, "HLEHelper");
 	_dbg_assert_(Memory::IsValid4AlignedAddress(entry_));  // after AllocEntry.
 	Memory::Memset(entry_, 0, size);
 	currentMIPS->InvalidateICacheRangeDeferred(entry_, size);

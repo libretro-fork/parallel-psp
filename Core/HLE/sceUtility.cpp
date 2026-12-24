@@ -954,7 +954,7 @@ static int LoadModuleInternal(u32 module, bool av) {
 	if (allocSize != 0) {
 		char name[128];
 		snprintf(name, sizeof(name), "UtilityModule/%3x_%s", module, info->name);
-		address = userMemory.Alloc(allocSize, false, name);
+		address = block_alloc(&userMemory, &allocSize, false, name);
 		if (address == (u32)-1) {
 			// Our sizes are rough, so the real module may well have fit. HLE doesn't need the block.
 			WARN_LOG(Log::sceUtility, "No room for utility module %03x (%08x bytes), loading it without its memory", module, allocSize);
@@ -980,7 +980,7 @@ static int UnloadModuleInternal(u32 module, bool av) {
 		return av ? SCE_ERROR_AV_MODULE_NOT_LOADED : SCE_ERROR_MODULE_NOT_LOADED;
 	}
 	if (iter->second != 0) {
-		userMemory.Free(iter->second);
+		block_free(&userMemory, iter->second);
 	}
 	currentlyLoadedModules.erase(module);
 

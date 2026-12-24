@@ -25,6 +25,7 @@
 
 #include "Common/CommonTypes.h"
 #include "Core/HLE/sceKernel.h"
+#include "Core/HLE/KernelThreadC.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/PSPThreadContext.h"
 #include "Core/HLE/PSPThreadContext.h"
@@ -33,7 +34,6 @@
 // http://code.google.com/p/jpcsp/source/browse/trunk/src/jpcsp/HLE/modules150/ThreadManForUser.java
 
 class PSPThread;
-class BlockAllocator;
 
 int sceKernelChangeThreadPriority(SceUID threadID, int priority);
 SceUID __KernelCreateThreadInternal(const char *threadName, SceUID moduleID, u32 entry, u32 prio, int stacksize, u32 attr, BlockAllocator *stackAllocator = nullptr);
@@ -95,50 +95,6 @@ struct SceKernelSysClock {
 };
 
 
-// TODO: Map these to PSP wait types.  Most of these are wrong.
-// remember to update the waitTypeNames array in sceKernelThread.cpp when changing these
-enum WaitType : int {
-	WAITTYPE_NONE         = 0,
-	WAITTYPE_SLEEP        = 1,
-	WAITTYPE_DELAY        = 2,
-	WAITTYPE_SEMA         = 3,
-	WAITTYPE_EVENTFLAG    = 4,
-	WAITTYPE_MBX          = 5,
-	WAITTYPE_VPL          = 6,
-	WAITTYPE_FPL          = 7,
-	WAITTYPE_MSGPIPE      = 8,  // fake
-	WAITTYPE_THREADEND    = 9,
-	WAITTYPE_AUDIOCHANNEL = 10, // this is fake, should be replaced with 8 eventflags   ( ?? )
-	WAITTYPE_UMD          = 11, // this is fake, should be replaced with 1 eventflag    ( ?? )
-	WAITTYPE_VBLANK       = 12, // fake
-	WAITTYPE_MUTEX        = 13,
-	WAITTYPE_LWMUTEX      = 14,
-	WAITTYPE_CTRL         = 15,
-	WAITTYPE_IO           = 16,
-	WAITTYPE_GEDRAWSYNC   = 17,
-	WAITTYPE_GELISTSYNC   = 18,
-	WAITTYPE_MODULE       = 19,
-	WAITTYPE_HLEDELAY     = 20,
-	WAITTYPE_TLSPL        = 21,
-	WAITTYPE_VMEM         = 22,
-	WAITTYPE_ASYNCIO      = 23,
-	WAITTYPE_MICINPUT     = 24, // fake
-	WAITTYPE_NET          = 25, // fake
-	WAITTYPE_USB          = 26, // fake
-	WAITTYPE_PLUGIN       = 27, // this is fake, for when LoadExec thread is waiting for plugins to finish loading
-
-	NUM_WAITTYPES
-};
-
-// Suspend wait and timeout while a thread enters a callback.
-typedef void (* WaitBeginCallbackFunc)(SceUID threadID, SceUID prevCallbackId);
-// Resume wait and timeout as a thread exits a callback.
-typedef void (* WaitEndCallbackFunc)(SceUID threadID, SceUID prevCallbackId);
-
-typedef void (*WaitTimeoutFunc)(u64 threadID, int cyclesLate);
-// timeoutFunc runs when a wait of this type, started with __KernelWaitCurThreadWithTimeout(), times out.
-void __KernelRegisterWaitTypeFuncs(WaitType type, WaitBeginCallbackFunc beginFunc, WaitEndCallbackFunc endFunc, WaitTimeoutFunc timeoutFunc = nullptr);
-
 #if COMMON_LITTLE_ENDIAN
 typedef WaitType WaitType_le;
 #else
@@ -195,31 +151,17 @@ struct NativeCallback {
 	s32_le notifyArg;
 };
 
-// Exposed here (rather than kept private to sceKernelThread.cpp) so the WebSocket debugger can
-// read a live object's state directly via kernelObjects.Get<PSPCallback>()/Iterate<PSPCallback>()
-// - see HLEKernelObjectSubscriber.cpp. That's a read-only use: nothing outside this file should
-// call DoState() or otherwise mutate a PSPCallback - it's public here for this file's own use as
-// before, not an invitation to write to it from elsewhere.
 class PSPCallback : public KernelObject {
 public:
-	const char *GetName() override { return nc.name; }
-	const char *GetTypeName() override { return GetStaticTypeName(); }
-	static const char *GetStaticTypeName() { return "CallBack"; }
+	static const kernel_type_t *Type() { return &kernel_callback_type; }
+	const char *GetName() { return nc.name; }
 
-	void GetQuickInfo(char *ptr, int size) override {
-		snprintf(ptr, size, "thread=%i, argument= %08x",
-			nc.threadId,
-			nc.commonArgument);
-	}
 
 	~PSPCallback() {
 	}
 
-	static u32 GetMissingErrorCode() { return SCE_KERNEL_ERROR_UNKNOWN_CBID; }
-	static int GetStaticIDType() { return SCE_KERNEL_TMID_Callback; }
-	int GetIDType() const override { return SCE_KERNEL_TMID_Callback; }
 
-	void DoState(PointerWrap &p) override;
+	void DoState(PointerWrap &p);
 
 	NativeCallback nc;
 };
@@ -259,14 +201,10 @@ enum ThreadStatus : u32 {
 
 class PSPThread : public KernelObject {
 public:
-	const char *GetName() override { return nt.name; }
-	const char *GetTypeName() override { return GetStaticTypeName(); }
-	static const char *GetStaticTypeName() { return "Thread"; }
-	void GetQuickInfo(char *ptr, int size) override;
+	static const kernel_type_t *Type() { return &kernel_thread_type; }
+	const char *GetName() { return nt.name; }
+	void GetQuickInfo(char *ptr, int size);
 
-	static u32 GetMissingErrorCode();
-	static int GetStaticIDType() { return SCE_KERNEL_TMID_Thread; }
-	int GetIDType() const override { return SCE_KERNEL_TMID_Thread; }
 
 	bool AllocateStack(u32 &stackSize, BlockAllocator *allocator = nullptr);
 	bool FillStack();
@@ -294,7 +232,7 @@ public:
 	inline bool isWaiting() const { return (nt.status & THREADSTATUS_WAIT) != 0; }
 	inline bool isSuspended() const { return (nt.status & THREADSTATUS_SUSPEND) != 0; }
 
-	void DoState(PointerWrap &p) override;
+	void DoState(PointerWrap &p);
 
 	NativeThread nt{};
 
@@ -340,10 +278,7 @@ void __KernelThreadingDoState(PointerWrap &p);
 void __KernelThreadingDoStateLate(PointerWrap &p);
 void __KernelThreadingShutdown();
 
-KernelObject *__KernelThreadObject();
-KernelObject *__KernelCallbackObject();
 
-SceUID __KernelGetCurThread();
 int KernelCurThreadPriority();
 bool KernelChangeThreadPriority(SceUID threadID, int priority);
 // Whether the running thread belongs to a kernel module. Privilege on the PSP is a property of
@@ -358,7 +293,6 @@ bool KernelIsThreadWaiting(SceUID threadID);
 void __KernelSaveContext(PSPThreadContext *ctx, bool vfpuEnabled);
 void __KernelLoadContext(const PSPThreadContext *ctx, bool vfpuEnabled);
 
-u32 __KernelResumeThreadFromWait(SceUID threadID, u32 retval); // can return an error value
 u32 __KernelResumeThreadFromWait(SceUID threadID, u64 retval);
 
 inline u32 __KernelResumeThreadFromWait(SceUID threadID, int retval)
@@ -371,38 +305,13 @@ inline u32 __KernelResumeThreadFromWait(SceUID threadID, s64 retval)
 	return __KernelResumeThreadFromWait(threadID, (u64)retval);
 }
 
-u32 __KernelGetWaitValue(SceUID threadID, u32 &error);
-u32 __KernelGetWaitTimeoutPtr(SceUID threadID, u32 &error);
-SceUID __KernelGetWaitID(SceUID threadID, WaitType type, u32 &error);
-void __KernelWaitCurThread(WaitType type, SceUID waitId, u32 waitValue, u32 timeoutPtr, bool processCallbacks, const char *reason);
-// See the definition for how hardware times waits out.
-bool __KernelWaitTimesOutAtOnce(u32 timeoutPtr, int basePercent = 85, int stepPercent = 35);
 s64 __KernelWaitTimeoutUs(u32 micro);
-// The one CoreTiming event every kernel object wait's timeout runs on, keyed by thread.
-int __KernelWaitTimeoutEvent();
-// Schedules the timeout for a wait about to start, if timeoutPtr (0 or valid) gives one.
-void __KernelScheduleWaitTimeout(SceUID threadID, u32 timeoutPtr);
-// Starts a wait on a kernel object, with the timeout the hardware would use.
-void __KernelWaitCurThreadWithTimeout(WaitType type, SceUID waitID, u32 waitValue, u32 timeoutPtr, bool processCallbacks, const char *reason);
-// Old savestates had an event per kind of object. Points one at the shared handler.
-void __KernelRestoreOldWaitTimeoutEvent(int &eventType, const char *name);
-// How long after its deadline a wait's timeout goes off. Not part of the time left written back.
-const int WAIT_TIMEOUT_LATENCY_US = 18;
-// The deadline is taken this far into the call, after what we already charge before scheduling.
-// threads/semaphores/wait and threads/fpl/cancel pin it between about 10 and 15us.
-const int WAIT_TIMEOUT_DEADLINE_US = 12;
-void __KernelWaitCallbacksCurThread(WaitType type, SceUID waitID, u32 waitValue, u32 timeoutPtr);
-void __KernelReSchedule(const char *reason = "no reason");
 void __KernelReSchedule(bool doCallbacks, const char *reason);
 
-SceUID __KernelGetCurThread();
 SceUID __KernelGetCurThreadModuleId();
 SceUID __KernelSetupRootThread(SceUID moduleId, int args, const char *argp, int prio, int stacksize, int attr); //represents the real PSP elf loader, run before execution
 void __KernelStartIdleThreads(SceUID moduleId);
 void __KernelReturnFromThread();  // Called as HLE function
-u32 __KernelGetThreadPrio(SceUID id);
-bool __KernelThreadSortPriority(SceUID thread1, SceUID thread2);
-bool __KernelIsDispatchEnabled();
 void __KernelReturnFromExtendStack();
 
 void __KernelIdle();
@@ -427,7 +336,6 @@ bool __KernelInCallback();
 // Should be called by (nearly) all ...CB functions.
 bool __KernelCheckCallbacks();
 bool __KernelForceCallbacks();
-bool __KernelCurHasReadyCallbacks();
 void __KernelSwitchContext(PSPThread *target, const char *reason);
 bool __KernelExecutePendingMipsCalls(PSPThread *currentThread, bool reschedAfter);
 void __KernelNotifyCallback(SceUID cbId, int notifyArg);
@@ -489,8 +397,6 @@ public:
 
 void __KernelChangeThreadState(PSPThread *thread, ThreadStatus newStatus);
 
-typedef void (*ThreadCallback)(SceUID threadID);
-void __KernelListenThreadEnd(ThreadCallback callback);
 
 void __KernelChangeThreadState(SceUID threadId, ThreadStatus newStatus);
 
@@ -498,7 +404,6 @@ int LoadExecForUser_362A956B();
 int sceKernelRegisterExitCallback(SceUID cbId);
 
 
-KernelObject *__KernelThreadEventHandlerObject();
 SceUID sceKernelRegisterThreadEventHandler(const char *name, SceUID threadID, u32 mask, u32 handlerPtr, u32 commonArg);
 int sceKernelReleaseThreadEventHandler(SceUID uid);
 int sceKernelReferThreadEventHandlerStatus(SceUID uid, u32 infoPtr);

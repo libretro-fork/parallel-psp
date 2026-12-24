@@ -273,6 +273,8 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceG729.c \
 	       $(COREDIR)/HLE/sceSfmt19937.c \
 	       $(COREDIR)/HLE/FuncHashes.c \
+	       $(COREDIR)/HLE/KernelObject.c \
+	       $(COREDIR)/HLE/KernelWait.c \
 	       $(COREDIR)/HLE/ReplaceTables.cpp \
 	       $(COREDIR)/HLE/HLEHelperThread.cpp \
 	       $(COREDIR)/HLE/HLETables.cpp \
@@ -293,7 +295,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceGameUpdate.c \
 	       $(COREDIR)/HLE/sceGe.cpp \
 	       $(COREDIR)/HLE/sceFont.cpp \
-	       $(COREDIR)/HLE/sceHeap.cpp \
+	       $(COREDIR)/HLE/sceHeap.c \
 	       $(COREDIR)/HLE/sceHprm.c \
 	       $(COREDIR)/HLE/sceHttp.cpp \
 	       $(COREDIR)/HLE/sceImpose.c \
@@ -302,15 +304,15 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceJpeg.c \
 	       $(COREDIR)/HLE/sceKernel.cpp \
 	       $(COREDIR)/HLE/sceKernelAlarm.cpp \
-	       $(COREDIR)/HLE/sceKernelEventFlag.cpp \
-	       $(COREDIR)/HLE/sceKernelHeap.cpp \
+	       $(COREDIR)/HLE/sceKernelEventFlag.c \
+	       $(COREDIR)/HLE/sceKernelHeap.c \
 	       $(COREDIR)/HLE/sceKernelInterrupt.cpp \
-	       $(COREDIR)/HLE/sceKernelMbx.cpp \
+	       $(COREDIR)/HLE/sceKernelMbx.c \
 	       $(COREDIR)/HLE/sceKernelMemory.cpp \
 	       $(COREDIR)/HLE/sceKernelModule.cpp \
 	       $(COREDIR)/HLE/sceKernelMsgPipe.cpp \
-	       $(COREDIR)/HLE/sceKernelMutex.cpp \
-	       $(COREDIR)/HLE/sceKernelSemaphore.cpp \
+	       $(COREDIR)/HLE/sceKernelMutex.c \
+	       $(COREDIR)/HLE/sceKernelSemaphore.c \
 	       $(COREDIR)/HLE/sceKernelThread.cpp \
 	       $(COREDIR)/HLE/sceKernelTime.c \
 	       $(COREDIR)/HLE/sceKernelVTimer.cpp \
@@ -406,7 +408,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/SaveState.cpp \
 	       $(COREDIR)/System.cpp \
 	       $(COREDIR)/Util/AtracTrack.cpp \
-	       $(COREDIR)/Util/BlockAllocator.cpp \
+	       $(COREDIR)/Util/BlockAllocator.c \
 	       $(COREDIR)/Util/PPGeDraw.cpp \
 	       $(COREDIR)/Util/KL4E.cpp \
 	       $(COREDIR)/Util/PSARUnpack.cpp \

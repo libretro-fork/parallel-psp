@@ -163,7 +163,7 @@ void Atrac::ResetData() {
 	bufferState_ = ATRAC_STATUS_NO_DATA;
 
 	if (context_.IsValid())
-		kernelMemory.Free(context_.ptr);
+		block_free(&kernelMemory, context_.ptr);
 }
 
 u8 *Atrac::BufferStart() {
@@ -977,7 +977,7 @@ void Atrac::NotifyGetContextAddress() {
 		// allocate a new context_
 		u32 contextSize = sizeof(SceAtracContext);
 		// Note that Alloc can increase contextSize to the "grain" size.
-		context_ = kernelMemory.Alloc(contextSize, false, StringFromFormat("AtracCtx/%d", atracID_).c_str());
+		context_ = block_alloc(&kernelMemory, &contextSize, false, StringFromFormat("AtracCtx/%d", atracID_).c_str());
 		if (context_.IsValid())
 			Memory::Memset(context_.ptr, 0, contextSize);
 		WARN_LOG(Log::Atrac, "%08x=_sceAtracGetContextAddress(%i): allocated new context", context_.ptr, atracID_);

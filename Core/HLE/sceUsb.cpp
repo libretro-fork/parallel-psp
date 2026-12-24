@@ -76,7 +76,7 @@ static void UsbWaitExecTimeout(u64 userdata, int cycleslate) {
 	u32 error;
 	SceUID threadID = (SceUID)userdata;
 
-	PSPPointer<int> timeout = PSPPointer<int>::Create(__KernelGetWaitTimeoutPtr(threadID, error));
+	PSPPointer<int> timeout = PSPPointer<int>::Create(__KernelGetWaitTimeoutPtr(threadID, &error));
 	if (timeout.IsValid())
 		*timeout = 0;
 
@@ -90,16 +90,16 @@ static void UsbUpdateState() {
 	bool wokeThreads = false;
 	for (size_t i = 0; i < waitingThreads.size(); ++i) {
 		SceUID threadID = waitingThreads[i];
-		int state = __KernelGetWaitID(threadID, WAITTYPE_USB, error);
+		int state = __KernelGetWaitID(threadID, WAITTYPE_USB, &error);
 		if (error != 0)
 			continue;
 
-		u32 mode = __KernelGetWaitValue(threadID, error);
+		u32 mode = __KernelGetWaitValue(threadID, &error);
 		if (UsbMatchState(state, mode)) {
 			waitingThreads.erase(waitingThreads.begin() + i);
 			--i;
 
-			PSPPointer<int> timeout = PSPPointer<int>::Create(__KernelGetWaitTimeoutPtr(threadID, error));
+			PSPPointer<int> timeout = PSPPointer<int>::Create(__KernelGetWaitTimeoutPtr(threadID, &error));
 			if (timeout.IsValid() && usbWaitTimer != -1) {
 				// Remove any event for this thread.
 				s64 cyclesLeft = CoreTiming::UnscheduleEvent(usbWaitTimer, threadID);

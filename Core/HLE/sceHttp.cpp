@@ -96,7 +96,7 @@ HTTPRequest::HTTPRequest(int connectionID, int method, const char *url, u64 cont
 HTTPRequest::~HTTPRequest() {
 	client.Disconnect();
 	if (Memory::IsValidAddress(headerAddr_))
-		userMemory.Free(headerAddr_);
+		block_free(&userMemory, headerAddr_);
 }
 
 int HTTPRequest::getResponseContentLength() {
@@ -151,9 +151,9 @@ int HTTPRequest::getAllResponseHeaders(u32 headerAddrPtr, u32 headerSizePtr) {
 	// FIXME: Do we still need to provides a valid address for the game even when header size is 0 ?
 	if (headerSize_ != sz && sz > 0) {
 		if (Memory::IsValidAddress(headerAddr_)) {
-			userMemory.Free(headerAddr_);
+			block_free(&userMemory, headerAddr_);
 		}
-		headerAddr_ = userMemory.Alloc(sz, false, "sceHttp response headers");
+		headerAddr_ = block_alloc(&userMemory, &sz, false, "sceHttp response headers");
 		headerSize_ = sz;
 	}
 

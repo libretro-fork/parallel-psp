@@ -1,6 +1,11 @@
 #pragma once
 
-class KernelObject;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-void Register_SysMemForKernel();
-KernelObject *__KernelHeapObject();
+void Register_SysMemForKernel(void);
+
+#ifdef __cplusplus
+}
+#endif

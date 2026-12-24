@@ -172,6 +172,8 @@ for it:
    printed. A system call module in C includes `Core/HLE/HLEC.h`: the guest's memory
    (`Core/MemMapC.h`), the log (`LOG_HLE` for `Log::HLE`), save states (`state_section`), the
    `hleLog*` macros and `HLE_WRAPn`, which take the arguments out of the guest's registers. What
+   has a SceUID starts with a `KernelObject` (`Core/HLE/KernelObject.h`), and the threads that
+   wait on it are in a `wait_list_t` (`Core/HLE/KernelWait.h`). What
    it needs of a part that is still C++ is a function in a header for both (`Core/CoreTimingC.h`,
    `Core/HLE/KernelC.h`, `GPU/GPUC.h`), not a copy.
 11. **No clocks.** Nothing asks the host what time it is: ages and budgets count frames or bytes,

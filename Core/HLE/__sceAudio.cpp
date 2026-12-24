@@ -356,7 +356,7 @@ static bool __AudioChannelFinished(AudioChannel &chan) {
 	chan.waitingThread = 0;
 
 	u32 error;
-	if (__KernelGetWaitID(threadID, WAITTYPE_AUDIOCHANNEL, error) == 0) {
+	if (__KernelGetWaitID(threadID, WAITTYPE_AUDIOCHANNEL, &error) == 0) {
 		// It stopped waiting on its own - deleted, or the wait was cancelled.
 		return false;
 	}
@@ -442,8 +442,8 @@ static bool __AudioSRCCompleted(AudioSRCChannel &chan) {
 		chan.waitingThreads.erase(chan.waitingThreads.begin());
 
 		u32 error;
-		if (__KernelGetWaitID(threadID, WAITTYPE_AUDIOCHANNEL, error) != 0) {
-			__KernelResumeThreadFromWait(threadID, __KernelGetWaitValue(threadID, error));
+		if (__KernelGetWaitID(threadID, WAITTYPE_AUDIOCHANNEL, &error) != 0) {
+			__KernelResumeThreadFromWait(threadID, __KernelGetWaitValue(threadID, &error));
 			return true;
 		}
 	}
@@ -457,7 +457,7 @@ void __AudioWakeThreads(AudioSRCChannel &chan, int result) {
 	bool woke = false;
 	for (SceUID threadID : chan.waitingThreads) {
 		u32 error;
-		if (__KernelGetWaitID(threadID, WAITTYPE_AUDIOCHANNEL, error) != 0) {
+		if (__KernelGetWaitID(threadID, WAITTYPE_AUDIOCHANNEL, &error) != 0) {
 			__KernelResumeThreadFromWait(threadID, result);
 			woke = true;
 		}

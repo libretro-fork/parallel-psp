@@ -46,14 +46,10 @@ struct NativeVTimer {
 };
 
 struct VTimer : public KernelObject {
-	const char *GetName() override { return nvt.name; }
-	const char *GetTypeName() override { return GetStaticTypeName(); }
-	static const char *GetStaticTypeName() { return "VTimer"; }
-	static u32 GetMissingErrorCode() { return SCE_KERNEL_ERROR_UNKNOWN_VTID; }
-	static int GetStaticIDType() { return SCE_KERNEL_TMID_VTimer; }
-	int GetIDType() const override { return SCE_KERNEL_TMID_VTimer; }
+	static const kernel_type_t *Type() { return &kernel_vtimer_type; }
+	const char *GetName() { return nvt.name; }
 
-	void DoState(PointerWrap &p) override {
+	void DoState(PointerWrap &p) {
 		auto s = p.Section("VTimer", 1, 2);
 		if (!s)
 			return;
@@ -68,9 +64,7 @@ struct VTimer : public KernelObject {
 	NativeVTimer nvt{};
 };
 
-KernelObject *__KernelVTimerObject() {
-	return new VTimer();
-}
+KERNEL_OBJECT_TYPE(kernel_vtimer_type, VTimer, SCE_KERNEL_TMID_VTimer, "VTimer", SCE_KERNEL_ERROR_UNKNOWN_VTID);
 
 static u64 __getVTimerRunningTime(const VTimer *vt) {
 	if (vt->nvt.active == 0)

@@ -58,20 +58,9 @@ struct MsgPipeWaitingThread {
 	}
 };
 
-// Exposed here (rather than kept private to sceKernelMsgPipe.cpp) so the WebSocket debugger can
-// read a live object's state directly via kernelObjects.Get<MsgPipe>()/Iterate<MsgPipe>() - see
-// HLEKernelObjectSubscriber.cpp. That's a read-only use: nothing outside this file should call
-// any of these methods (DoState, the Check*/Sort*/Add* helpers, etc.) or otherwise mutate a
-// MsgPipe - it's public here for this file's own use as before, not an invitation to write to it
-// from elsewhere. Method bodies stay defined in the .cpp (only the trivial one-liners are
-// inline), so this header doesn't need to pull in Memory::/BlockAllocator/CoreTiming.
 struct MsgPipe : public KernelObject {
-	const char *GetName() override { return nmp.name; }
-	const char *GetTypeName() override { return GetStaticTypeName(); }
-	static const char *GetStaticTypeName() { return "MsgPipe"; }
-	static u32 GetMissingErrorCode() { return SCE_KERNEL_ERROR_UNKNOWN_MPPID; }
-	static int GetStaticIDType() { return SCE_KERNEL_TMID_Mpipe; }
-	int GetIDType() const override { return SCE_KERNEL_TMID_Mpipe; }
+	static const kernel_type_t *Type() { return &kernel_msg_pipe_type; }
+	const char *GetName() { return nmp.name; }
 
 	MsgPipe();
 	~MsgPipe();
@@ -87,7 +76,7 @@ struct MsgPipe : public KernelObject {
 	void SortSendThreads();
 	void RemoveReceiveWaitingThread(SceUID threadID);
 	void RemoveSendWaitingThread(SceUID threadID);
-	void DoState(PointerWrap &p) override;
+	void DoState(PointerWrap &p);
 
 	NativeMsgPipe nmp;
 
@@ -113,4 +102,3 @@ int sceKernelReferMsgPipeStatus(SceUID uid, u32 statusPtr);
 
 void __KernelMsgPipeInit();
 void __KernelMsgPipeDoState(PointerWrap &p);
-KernelObject *__KernelMsgPipeObject();

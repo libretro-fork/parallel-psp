@@ -339,11 +339,11 @@ void __NetAdhocShutdown() {
 		NetAdhoc_Term();
 	}
 	if (dummyThreadHackAddr) {
-		kernelMemory.Free(dummyThreadHackAddr);
+		block_free(&kernelMemory, dummyThreadHackAddr);
 		dummyThreadHackAddr = 0;
 	}
 	if (matchingThreadHackAddr) {
-		kernelMemory.Free(matchingThreadHackAddr);
+		block_free(&kernelMemory, matchingThreadHackAddr);
 		matchingThreadHackAddr = 0;
 	}
 }
@@ -381,7 +381,7 @@ static void __GameModeNotify(u64 userdata, int cyclesLate) {
 			auto sock = adhocSockets[gameModeSocket - 1];
 			if (!sock) {
 				WARN_LOG(Log::sceNet, "GameMode: Socket (%d) got deleted", gameModeSocket);
-				u32 waitVal = __KernelGetWaitValue(threadID, error);
+				u32 waitVal = __KernelGetWaitValue(threadID, &error);
 				if (error == 0) {
 					__KernelResumeThreadFromWait(threadID, waitVal);
 				}
@@ -412,7 +412,7 @@ static void __GameModeNotify(u64 userdata, int cyclesLate) {
 			}
 			// Need to sync (send + recv) all players initial data (data from CreateMaster) after Master + All Replicas are created, and before the first UpdateMaster / UpdateReplica is called for Star Wars The Force Unleashed to show the correct players color on minimap (also prevent Starting issue on other GameMode games)
 			else {
-				SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_NET, error);
+				SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_NET, &error);
 				if (error == 0 && waitID == GAMEMODE_WAITID) {
 					// Resume thread after all replicas data have been received
 					int recvd = 0;
@@ -434,7 +434,7 @@ static void __GameModeNotify(u64 userdata, int cyclesLate) {
 					// Resume blocked thread
 					u64 now = CoreTiming::GetGlobalTimeUsScaled();
 					if (recvd == replicaGameModeAreas.size()) {
-						u32 waitVal = __KernelGetWaitValue(threadID, error);
+						u32 waitVal = __KernelGetWaitValue(threadID, &error);
 						if (error == 0) {
 							DEBUG_LOG(Log::sceNet, "GameMode: Resuming Thread %d after Master data Synced (Result = %08x)", threadID, waitVal);
 							__KernelResumeThreadFromWait(threadID, waitVal);
@@ -493,7 +493,7 @@ static void __GameModeNotify(u64 userdata, int cyclesLate) {
 		return;
 	}
 	INFO_LOG(Log::sceNet, "GameMode Scheduler (%d, %d) has ended", gameModeSocket, gameModeBuffSize);
-	u32 waitVal = __KernelGetWaitValue(threadID, error);
+	u32 waitVal = __KernelGetWaitValue(threadID, &error);
 	if (error == 0) {
 		DEBUG_LOG(Log::sceNet, "GameMode: Resuming Thread %d after Master Deleted (Result = %08x)", threadID, waitVal);
 		__KernelResumeThreadFromWait(threadID, waitVal);
@@ -508,7 +508,7 @@ static void __AdhocctlNotify(u64 userdata, int cyclesLate) {
 	s64 result = 0;
 	u32 error = 0;
 
-	SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_NET, error);
+	SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_NET, &error);
 	if (waitID == 0 || error != 0) {
 		WARN_LOG(Log::sceNet, "sceNetAdhocctl Socket WaitID(%i) on Thread(%i) already woken up? (error: %08x)", uid, threadID, error);
 		return;
@@ -583,7 +583,7 @@ static void __AdhocctlNotify(u64 userdata, int cyclesLate) {
 	else
 		result = SCE_NET_ADHOCCTL_ERROR_WLAN_SWITCH_OFF;
 
-	u32 waitVal = __KernelGetWaitValue(threadID, error);
+	u32 waitVal = __KernelGetWaitValue(threadID, &error);
 	__KernelResumeThreadFromWait(threadID, result);
 	DEBUG_LOG(Log::sceNet, "Returning (WaitID: %d, error: %08x) Result (%08x) of sceNetAdhocctl - Opcode: %d, State: %d", waitID, error, (int)result, waitVal, adhocctlState);
 
@@ -599,13 +599,13 @@ static void __AdhocctlState(u64 userdata, int cyclesLate) {
 	s64 result = 0;
 	u32 error = 0;
 
-	SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_NET, error);
+	SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_NET, &error);
 	if (waitID == 0 || error != 0) {
 		WARN_LOG(Log::sceNet, "sceNetAdhocctl State WaitID(%i) on Thread(%i) already woken up? (error: %08x)", uid, threadID, error);
 		return;
 	}
 
-	u32 waitVal = __KernelGetWaitValue(threadID, error);
+	u32 waitVal = __KernelGetWaitValue(threadID, &error);
 	if (error == 0) {
 		adhocctlState = waitVal;
 		// FIXME: It seems Adhocctl is still busy within the Adhocctl Handler function (ie. during callbacks),
@@ -1774,7 +1774,7 @@ static void __AdhocSocketNotify(u64 userdata, int cyclesLate) {
 	u32 error = 0;
 	int delayUS = 500;
 
-	SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_NET, error);
+	SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_NET, &error);
 	if (waitID == 0 || error != 0) {
 		WARN_LOG(Log::sceNet, "sceNetAdhoc Socket WaitID(%i) on Thread(%i) already woken up? (error: %08x)", uid, threadID, error);
 		return;
@@ -6343,7 +6343,7 @@ int sceNetAdhocDiscoverInitStart(u32 paramAddr) {
 	// TODO: Allocate internal buffer/struct (on the stack?) to be returned on sceNetAdhocDiscoverUpdate (the struct may contains WLAN channel from sceUtilityGetSystemParamInt at offset 0xA0 ?), setup adhocctl state callback handler to detects state change (using sceNetAdhocctl_lib_F8BABD85(stateCallbackFunction=0x09F436F8, adhocctlStateCallbackArg=0x0) on JPCSP+prx)
 	u32 bufSize = 256; // dummy size, not sure how large it supposed to be, may be at least 0x3c bytes like in param->unknown2 ?
 	if (netAdhocDiscoverBufAddr == 0) {
-		u32 addr = userMemory.Alloc(bufSize, true, "AdhocDiscover"); // The address returned on DiscoverUpdate seems to be much higher than the param address, closer to the internal stateCallbackFunction address
+		u32 addr = block_alloc(&userMemory, &bufSize, true, "AdhocDiscover"); // The address returned on DiscoverUpdate seems to be much higher than the param address, closer to the internal stateCallbackFunction address
 		if (!Memory::IsValidAddress(addr))
 			return 0x80410005;
 		netAdhocDiscoverBufAddr = addr;
@@ -6440,7 +6440,7 @@ int sceNetAdhocDiscoverTerm() {
 	netAdhocDiscoverStatus = NET_ADHOC_DISCOVER_STATUS_NONE;
 	//if (netAdhocDiscoverParam) netAdhocDiscoverParam->result = NET_ADHOC_DISCOVER_RESULT_NO_PEER_FOUND; // Test: Using result = NET_ADHOC_DISCOVER_RESULT_NO_PEER_FOUND will trigger Legend Of The Dragon to call sceNetAdhocctlGetPeerList after DiscoverTerm
 	if (Memory::IsValidAddress(netAdhocDiscoverBufAddr)) {
-		userMemory.Free(netAdhocDiscoverBufAddr);
+		block_free(&userMemory, netAdhocDiscoverBufAddr);
 		netAdhocDiscoverBufAddr = 0;
 	}
 	netAdhocDiscoverIsStopping = false;

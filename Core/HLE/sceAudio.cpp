@@ -108,7 +108,7 @@ void AudioChannel::DoState(PointerWrap &p) {
 		// nothing is going to wake them now, so hand them their buffer back.
 		for (const AudioChannelWaitInfo &waitInfo : oldWaitingThreads) {
 			u32 error;
-			if (__KernelGetWaitID(waitInfo.threadID, WAITTYPE_AUDIOCHANNEL, error) != 0) {
+			if (__KernelGetWaitID(waitInfo.threadID, WAITTYPE_AUDIOCHANNEL, &error) != 0) {
 				__KernelResumeThreadFromWait(waitInfo.threadID, sampleCount);
 			}
 		}

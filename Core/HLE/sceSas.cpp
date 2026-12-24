@@ -143,8 +143,8 @@ static void __SasDisableThread() {
 static void sasMixFinish(u64 userdata, int cycleslate) {
 	u32 error;
 	SceUID threadID = (SceUID)userdata;
-	SceUID verify = __KernelGetWaitID(threadID, WAITTYPE_HLEDELAY, error);
-	u64 result = __KernelGetWaitValue(threadID, error);
+	SceUID verify = __KernelGetWaitID(threadID, WAITTYPE_HLEDELAY, &error);
+	u64 result = __KernelGetWaitValue(threadID, &error);
 
 	if (error == 0 && verify == 1) {
 		// Wait until it's actually complete before waking the thread.

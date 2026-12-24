@@ -14,6 +14,14 @@ extern int CPU_HZ;
 u64 coretiming_ticks(void);
 u64 coretiming_us(void);
 
+#define US_TO_CYCLES(us)     ((s64)(CPU_HZ / 1000000) * (s64)(us))
+#define CYCLES_TO_US(cycles) (((s64)(cycles) * 1000000) / CPU_HZ)
+
+/* userdata gets written to states, so no pointers. */
+void coretiming_schedule(s64 cycles, int event, u64 userdata);
+/* The cycles that were left. */
+s64 coretiming_unschedule(int event, u64 userdata);
+
 #ifdef __cplusplus
 }
 #endif

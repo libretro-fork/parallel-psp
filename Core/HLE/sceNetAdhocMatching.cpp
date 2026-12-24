@@ -82,7 +82,7 @@ void notifyMatchingHandler(SceNetAdhocMatchingContext * context, ThreadMessage *
 	// Don't share buffer address space with other mipscall in the queue since mipscalls aren't immediately executed
 	MatchingArgs argsNew = { 0 };
 	u32_le dataBufLen = msg->optlen + 8; //max(bufLen, msg->optlen + 8);
-	u32_le dataBufAddr = userMemory.Alloc(dataBufLen); // We will free this memory after returning from mipscall. FIXME: Are these buffers supposed to be taken/pre-allocated from the memory pool during sceNetAdhocMatchingInit?
+	u32_le dataBufAddr = block_alloc(&userMemory, &dataBufLen, false, NULL); // We will free this memory after returning from mipscall. FIXME: Are these buffers supposed to be taken/pre-allocated from the memory pool during sceNetAdhocMatchingInit?
 	uint8_t *dataPtr = Memory::GetPointerWriteRangeOrException(dataBufAddr, dataBufLen);
 	if (dataPtr) {
 		memcpy(dataPtr, &msg->mac, sizeof(msg->mac));
@@ -110,7 +110,7 @@ void deleteMatchingEvents(const int matchingId = -1) {
 	for (auto it = matchingEvents.begin(); it != matchingEvents.end(); ) {
 		if (matchingId < 0 || it->data[0] == matchingId) {
 			if (Memory::IsValidAddress(it->data[2]))
-				userMemory.Free(it->data[2]);
+				block_free(&userMemory, it->data[2]);
 			it = matchingEvents.erase(it);
 		}
 		else
@@ -1440,9 +1440,9 @@ void DoNetAdhocMatchingTick(PointerWrap &p, bool present) {
 
 
 void netAdhocMatchingValidateLoopMemory() {
-	if (!matchingThreadHackAddr || (matchingThreadHackAddr && strcmp("matchingThreadHack", kernelMemory.GetBlockTag(matchingThreadHackAddr)) != 0)) {
+	if (!matchingThreadHackAddr || (matchingThreadHackAddr && strcmp("matchingThreadHack", block_tag(&kernelMemory, matchingThreadHackAddr)) != 0)) {
 		u32 blockSize = sizeof(matchingThreadCode);
-		matchingThreadHackAddr = kernelMemory.Alloc(blockSize, false, "matchingThreadHack");
+		matchingThreadHackAddr = block_alloc(&kernelMemory, &blockSize, false, "matchingThreadHack");
 		if (matchingThreadHackAddr) Memory::Memcpy(matchingThreadHackAddr, matchingThreadCode, sizeof(matchingThreadCode));
 	}
 }

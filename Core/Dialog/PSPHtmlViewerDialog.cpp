@@ -94,7 +94,7 @@ int PSPHtmlViewerDialog::Init(u32 paramAddr) {
 	const SceUtilityHtmlViewerParam *param = (const SceUtilityHtmlViewerParam *)Memory::GetPointerUnchecked(paramAddr);
 	u32 workSize = HtmlViewerWorkSize(size, param->options);
 
-	u32 addr = userMemory.Alloc(workSize, false, "HtmlViewer");
+	u32 addr = block_alloc(&userMemory, &workSize, false, "HtmlViewer");
 	if (addr == (u32)-1) {
 		return SCE_KERNEL_ERROR_MEMBLOCK_ALLOC_FAILED;
 	}
@@ -168,7 +168,7 @@ int PSPHtmlViewerDialog::Update(int animSpeed) {
 
 void PSPHtmlViewerDialog::FreeWorkMemory() {
 	if (workMemory_ != 0) {
-		userMemory.Free(workMemory_);
+		block_free(&userMemory, workMemory_);
 		workMemory_ = 0;
 	}
 }

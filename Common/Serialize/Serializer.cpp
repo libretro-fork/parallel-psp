@@ -335,6 +335,38 @@ void state_do(PointerWrap *p, void *data, size_t size) {
 	p->DoVoid(data, (int)size);
 }
 
+int state_count(PointerWrap *p, int count, size_t elem_size) {
+	p->DoVoid(&count, sizeof(count));
+	if (p->mode != PointerWrap::MODE_READ)
+		return count;
+	if (p->Failed() || count < 0 || (size_t)count > p->Remaining() / elem_size) {
+		p->SetError(PointerWrap::ERROR_FAILURE);
+		return 0;
+	}
+	return count;
+}
+
+void state_string(PointerWrap *p, char *text, size_t size) {
+	const int length = state_count(p, (int)strlen(text) + 1, 1);
+	if (p->mode != PointerWrap::MODE_READ) {
+		p->DoVoid(text, length);
+		return;
+	}
+	const int kept = length < (int)size ? length : (int)size;
+	text[0] = 0;
+	p->DoVoid(text, kept);
+	p->SkipBytes(length - kept);
+	text[size - 1] = 0;
+}
+
+void state_fail(PointerWrap *p) {
+	p->SetError(PointerWrap::ERROR_FAILURE);
+}
+
+bool state_failed(const PointerWrap *p) {
+	return p->Failed();
+}
+
 bool state_loading(const PointerWrap *p) {
 	return p->mode == PointerWrap::MODE_READ;
 }

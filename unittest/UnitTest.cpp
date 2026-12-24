@@ -939,15 +939,15 @@ static bool ValidateAllocator(BlockAllocator &a, u32 rangeStart, u32 rangeSize) 
 	u32 largestFree = 0;
 	int guard = 0;
 	while (addr < rangeStart + rangeSize) {
-		const u32 blockStart = a.GetBlockStartFromAddress(addr);
-		const u32 blockSize = a.GetBlockSizeFromAddress(addr);
+		const u32 blockStart = block_start(&a, addr);
+		const u32 blockSize = block_size(&a, addr);
 		if (blockStart != addr)
 			return false;  // a gap, or the block misreports where it starts
 		if (blockSize == 0 || blockSize == (u32)-1)
 			return false;
 		if ((u64)blockStart + blockSize > (u64)rangeStart + rangeSize)
 			return false;  // runs off the end of the range
-		if (a.IsBlockFree(addr)) {
+		if (block_is_free(&a, addr)) {
 			totalFree += blockSize;
 			if (blockSize > largestFree)
 				largestFree = blockSize;
@@ -958,9 +958,9 @@ static bool ValidateAllocator(BlockAllocator &a, u32 rangeStart, u32 rangeSize) 
 	}
 	if (addr != rangeStart + rangeSize)
 		return false;  // last block overshot the end
-	if (a.GetTotalFreeBytes() != totalFree)
+	if (block_total_free(&a) != totalFree)
 		return false;
-	if (a.GetLargestFreeBlockSize() != largestFree)
+	if (block_largest_free(&a) != largestFree)
 		return false;
 	return true;
 }
@@ -971,7 +971,7 @@ static bool SaveLoadAllocator(BlockAllocator &from, BlockAllocator &to) {
 	std::vector<u8> buffer(64 * 1024);
 	u8 *writePtr = buffer.data();
 	PointerWrap pw(&writePtr, PointerWrap::MODE_WRITE);
-	from.DoState(pw);
+	block_alloc_do_state(&pw, &from);
 	if (pw.Failed())
 		return false;
 	const size_t written = (size_t)(writePtr - buffer.data());
@@ -979,7 +979,7 @@ static bool SaveLoadAllocator(BlockAllocator &from, BlockAllocator &to) {
 	u8 *readPtr = buffer.data();
 	PointerWrap pr(&readPtr, PointerWrap::MODE_READ);
 	pr.SetReadEnd(buffer.data() + written);
-	to.DoState(pr);
+	block_alloc_do_state(&pr, &to);
 	if (pr.Failed())
 		return false;
 	// Both sides must have walked exactly the same number of bytes.
@@ -993,214 +993,226 @@ bool TestBlockAllocator() {
 
 	// A fresh allocator is one free block covering everything.
 	{
-		BlockAllocator a(kGrain);
-		a.Init(kStart, kSize, false);
+		BlockAllocator a = BLOCK_ALLOC_INIT(kGrain);
+		block_alloc_init(&a, kStart, kSize);
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
-		EXPECT_EQ_INT((int)a.GetTotalFreeBytes(), (int)kSize);
-		EXPECT_EQ_INT((int)a.GetLargestFreeBlockSize(), (int)kSize);
-		EXPECT_TRUE(a.IsBlockFree(kStart));
+		EXPECT_EQ_INT((int)block_total_free(&a), (int)kSize);
+		EXPECT_EQ_INT((int)block_largest_free(&a), (int)kSize);
+		EXPECT_TRUE(block_is_free(&a, kStart));
+		block_alloc_shutdown(&a);
 	}
 
 	// Bottom-up allocation starts at the bottom; top-down ends at the top.
 	{
-		BlockAllocator a(kGrain);
-		a.Init(kStart, kSize, false);
+		BlockAllocator a = BLOCK_ALLOC_INIT(kGrain);
+		block_alloc_init(&a, kStart, kSize);
 
 		u32 sizeA = 0x1000;
-		const u32 addrA = a.Alloc(sizeA, false, "bottom");
+		const u32 addrA = block_alloc(&a, &sizeA, false, "bottom");
 		EXPECT_EQ_INT((int)addrA, (int)kStart);
-		EXPECT_FALSE(a.IsBlockFree(addrA));
+		EXPECT_FALSE(block_is_free(&a, addrA));
 
 		u32 sizeB = 0x1000;
-		const u32 addrB = a.Alloc(sizeB, true, "top");
+		const u32 addrB = block_alloc(&a, &sizeB, true, "top");
 		EXPECT_EQ_INT((int)(addrB + sizeB), (int)(kStart + kSize));
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
-		EXPECT_EQ_INT((int)a.GetTotalFreeBytes(), (int)(kSize - sizeA - sizeB));
+		EXPECT_EQ_INT((int)block_total_free(&a), (int)(kSize - sizeA - sizeB));
 
-		EXPECT_TRUE(a.Free(addrA));
-		EXPECT_TRUE(a.Free(addrB));
-		EXPECT_EQ_INT((int)a.GetLargestFreeBlockSize(), (int)kSize);
+		EXPECT_TRUE(block_free(&a, addrA));
+		EXPECT_TRUE(block_free(&a, addrB));
+		EXPECT_EQ_INT((int)block_largest_free(&a), (int)kSize);
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
+		block_alloc_shutdown(&a);
 	}
 
 	// Sizes are rounded up to the grain, and the caller is told about it.
 	{
-		BlockAllocator a(kGrain);
-		a.Init(kStart, kSize, false);
+		BlockAllocator a = BLOCK_ALLOC_INIT(kGrain);
+		block_alloc_init(&a, kStart, kSize);
 		u32 size = 1;
-		const u32 addr = a.Alloc(size, false, "tiny");
+		const u32 addr = block_alloc(&a, &size, false, "tiny");
 		EXPECT_FALSE(addr == (u32)-1);
 		EXPECT_EQ_INT((int)size, (int)kGrain);
-		EXPECT_EQ_INT((int)a.GetBlockSizeFromAddress(addr), (int)kGrain);
+		EXPECT_EQ_INT((int)block_size(&a, addr), (int)kGrain);
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
+		block_alloc_shutdown(&a);
 	}
 
 	// Nonsense sizes are refused rather than wrapping into something huge.
 	{
-		BlockAllocator a(kGrain);
-		a.Init(kStart, kSize, false);
+		BlockAllocator a = BLOCK_ALLOC_INIT(kGrain);
+		block_alloc_init(&a, kStart, kSize);
 		u32 zero = 0;
-		EXPECT_EQ_INT((int)a.Alloc(zero, false, "zero"), -1);
+		EXPECT_EQ_INT((int)block_alloc(&a, &zero, false, "zero"), -1);
 		u32 huge = kSize + 1;
-		EXPECT_EQ_INT((int)a.Alloc(huge, false, "huge"), -1);
+		EXPECT_EQ_INT((int)block_alloc(&a, &huge, false, "huge"), -1);
 		// A failed allocation must not have disturbed anything.
-		EXPECT_EQ_INT((int)a.GetTotalFreeBytes(), (int)kSize);
+		EXPECT_EQ_INT((int)block_total_free(&a), (int)kSize);
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
+		block_alloc_shutdown(&a);
 	}
 
 	// Freeing the middle of three leaves a hole; freeing its neighbours merges it all back.
 	{
-		BlockAllocator a(kGrain);
-		a.Init(kStart, kSize, false);
+		BlockAllocator a = BLOCK_ALLOC_INIT(kGrain);
+		block_alloc_init(&a, kStart, kSize);
 		u32 s1 = 0x10000, s2 = 0x10000, s3 = 0x10000;
-		const u32 a1 = a.Alloc(s1, false, "1");
-		const u32 a2 = a.Alloc(s2, false, "2");
-		const u32 a3 = a.Alloc(s3, false, "3");
+		const u32 a1 = block_alloc(&a, &s1, false, "1");
+		const u32 a2 = block_alloc(&a, &s2, false, "2");
+		const u32 a3 = block_alloc(&a, &s3, false, "3");
 		EXPECT_TRUE(a1 < a2 && a2 < a3);
 
-		EXPECT_TRUE(a.Free(a2));
-		EXPECT_TRUE(a.IsBlockFree(a2));
-		EXPECT_EQ_INT((int)a.GetBlockSizeFromAddress(a2), (int)s2);
+		EXPECT_TRUE(block_free(&a, a2));
+		EXPECT_TRUE(block_is_free(&a, a2));
+		EXPECT_EQ_INT((int)block_size(&a, a2), (int)s2);
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
 
-		EXPECT_TRUE(a.Free(a1));
+		EXPECT_TRUE(block_free(&a, a1));
 		// a1 and a2 are adjacent and both free now, so they must have become one block.
-		EXPECT_EQ_INT((int)a.GetBlockStartFromAddress(a2), (int)a1);
-		EXPECT_EQ_INT((int)a.GetBlockSizeFromAddress(a1), (int)(s1 + s2));
+		EXPECT_EQ_INT((int)block_start(&a, a2), (int)a1);
+		EXPECT_EQ_INT((int)block_size(&a, a1), (int)(s1 + s2));
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
 
-		EXPECT_TRUE(a.Free(a3));
-		EXPECT_EQ_INT((int)a.GetLargestFreeBlockSize(), (int)kSize);
+		EXPECT_TRUE(block_free(&a, a3));
+		EXPECT_EQ_INT((int)block_largest_free(&a), (int)kSize);
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
+		block_alloc_shutdown(&a);
 	}
 
 	// Double free, and freeing an address that was never allocated, must fail rather than corrupt.
 	{
-		BlockAllocator a(kGrain);
-		a.Init(kStart, kSize, false);
+		BlockAllocator a = BLOCK_ALLOC_INIT(kGrain);
+		block_alloc_init(&a, kStart, kSize);
 		u32 size = 0x1000;
-		const u32 addr = a.Alloc(size, false, "once");
-		EXPECT_TRUE(a.Free(addr));
-		EXPECT_FALSE(a.Free(addr));
-		EXPECT_FALSE(a.Free(kStart + kSize + 0x1000));  // outside the range entirely
+		const u32 addr = block_alloc(&a, &size, false, "once");
+		EXPECT_TRUE(block_free(&a, addr));
+		EXPECT_FALSE(block_free(&a, addr));
+		EXPECT_FALSE(block_free(&a, kStart + kSize + 0x1000));  // outside the range entirely
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
+		block_alloc_shutdown(&a);
 	}
 
 	// AllocAt places a block exactly, and refuses if it is already taken.
 	{
-		BlockAllocator a(kGrain);
-		a.Init(kStart, kSize, false);
+		BlockAllocator a = BLOCK_ALLOC_INIT(kGrain);
+		block_alloc_init(&a, kStart, kSize);
 		const u32 target = kStart + 0x20000;
-		const u32 got = a.AllocAt(target, 0x1000, "at");
+		const u32 got = block_alloc_at(&a, target, 0x1000, "at");
 		EXPECT_EQ_INT((int)got, (int)target);
-		EXPECT_FALSE(a.IsBlockFree(target));
-		EXPECT_TRUE(a.IsBlockFree(kStart));  // the space below it stays free
+		EXPECT_FALSE(block_is_free(&a, target));
+		EXPECT_TRUE(block_is_free(&a, kStart));  // the space below it stays free
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
 
-		EXPECT_EQ_INT((int)a.AllocAt(target, 0x1000, "again"), -1);
-		EXPECT_EQ_INT((int)a.AllocAt(target + 0x800, 0x100, "overlap"), -1);
+		EXPECT_EQ_INT((int)block_alloc_at(&a, target, 0x1000, "again"), -1);
+		EXPECT_EQ_INT((int)block_alloc_at(&a, target + 0x800, 0x100, "overlap"), -1);
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
 
-		EXPECT_TRUE(a.Free(target));
-		EXPECT_EQ_INT((int)a.GetLargestFreeBlockSize(), (int)kSize);
+		EXPECT_TRUE(block_free(&a, target));
+		EXPECT_EQ_INT((int)block_largest_free(&a), (int)kSize);
+		block_alloc_shutdown(&a);
 	}
 
 	// AllocAligned honours a coarser alignment than the allocator's own grain.
 	{
-		BlockAllocator a(16);
-		a.Init(kStart + 16, kSize, false);  // deliberately not 4K-aligned to start with
+		BlockAllocator a = BLOCK_ALLOC_INIT(16);
+		block_alloc_init(&a, kStart + 16, kSize);  // deliberately not 4K-aligned to start with
 		u32 skew = 0x30;
-		EXPECT_FALSE(a.Alloc(skew, false, "skew") == (u32)-1);
+		EXPECT_FALSE(block_alloc(&a, &skew, false, "skew") == (u32)-1);
 
 		u32 size = 0x1000;
-		const u32 addr = a.AllocAligned(size, 0x1000, 0x1000, false, "aligned");
+		const u32 addr = block_alloc_aligned(&a, &size, 0x1000, 0x1000, false, "aligned");
 		EXPECT_FALSE(addr == (u32)-1);
 		EXPECT_EQ_INT((int)(addr & 0xFFF), 0);
 		EXPECT_TRUE(ValidateAllocator(a, kStart + 16, kSize));
 
 		u32 topSize = 0x1000;
-		const u32 topAddr = a.AllocAligned(topSize, 0x1000, 0x1000, true, "aligned-top");
+		const u32 topAddr = block_alloc_aligned(&a, &topSize, 0x1000, 0x1000, true, "aligned-top");
 		EXPECT_FALSE(topAddr == (u32)-1);
 		EXPECT_EQ_INT((int)(topAddr & 0xFFF), 0);
 		EXPECT_TRUE(ValidateAllocator(a, kStart + 16, kSize));
+		block_alloc_shutdown(&a);
 	}
 
 	// Fill the range completely, then drain it - nothing should leak or go missing.
 	{
-		BlockAllocator a(kGrain);
-		a.Init(kStart, kSize, false);
+		BlockAllocator a = BLOCK_ALLOC_INIT(kGrain);
+		block_alloc_init(&a, kStart, kSize);
 		std::vector<u32> addrs;
 		for (;;) {
 			u32 size = 0x4000;
-			const u32 addr = a.Alloc(size, false, "fill");
+			const u32 addr = block_alloc(&a, &size, false, "fill");
 			if (addr == (u32)-1)
 				break;
 			addrs.push_back(addr);
 		}
 		EXPECT_EQ_INT((int)addrs.size(), (int)(kSize / 0x4000));
-		EXPECT_EQ_INT((int)a.GetTotalFreeBytes(), 0);
+		EXPECT_EQ_INT((int)block_total_free(&a), 0);
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
 
 		for (u32 addr : addrs)
-			EXPECT_TRUE(a.Free(addr));
-		EXPECT_EQ_INT((int)a.GetTotalFreeBytes(), (int)kSize);
-		EXPECT_EQ_INT((int)a.GetLargestFreeBlockSize(), (int)kSize);
+			EXPECT_TRUE(block_free(&a, addr));
+		EXPECT_EQ_INT((int)block_total_free(&a), (int)kSize);
+		EXPECT_EQ_INT((int)block_largest_free(&a), (int)kSize);
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
+		block_alloc_shutdown(&a);
 	}
 
 	// AllocAt with a position that is not on the grain: it must still round down to a whole block
 	// and keep the range tiled, and it reports back how much the caller actually got from their
 	// requested position (which is less than a whole block, since the block starts lower).
 	{
-		BlockAllocator a(kGrain);
-		a.Init(kStart, kSize, false);
+		BlockAllocator a = BLOCK_ALLOC_INIT(kGrain);
+		block_alloc_init(&a, kStart, kSize);
 		const u32 unaligned = kStart + 0x2010;
 		u32 size = 0x100;
-		const u32 got = a.AllocAt(unaligned, size, "unaligned");
+		const u32 got = block_alloc_at(&a, unaligned, size, "unaligned");
 		EXPECT_EQ_INT((int)got, (int)unaligned);
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
 		// The block it landed in starts at the grain boundary below.
-		EXPECT_EQ_INT((int)a.GetBlockStartFromAddress(unaligned), (int)(kStart + 0x2000));
-		EXPECT_FALSE(a.IsBlockFree(unaligned));
+		EXPECT_EQ_INT((int)block_start(&a, unaligned), (int)(kStart + 0x2000));
+		EXPECT_FALSE(block_is_free(&a, unaligned));
 		// Free() takes any address inside the block, so the address AllocAt handed back works.
-		EXPECT_TRUE(a.Free(got));
-		EXPECT_EQ_INT((int)a.GetLargestFreeBlockSize(), (int)kSize);
+		EXPECT_TRUE(block_free(&a, got));
+		EXPECT_EQ_INT((int)block_largest_free(&a), (int)kSize);
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
+		block_alloc_shutdown(&a);
 	}
 
 	// FreeExact only accepts the true start of a block, so an unaligned AllocAt address is
 	// rejected - worth pinning down, since Free() and FreeExact() differ here.
 	{
-		BlockAllocator a(kGrain);
-		a.Init(kStart, kSize, false);
+		BlockAllocator a = BLOCK_ALLOC_INIT(kGrain);
+		block_alloc_init(&a, kStart, kSize);
 		const u32 unaligned = kStart + 0x2010;
 		u32 size = 0x100;
-		EXPECT_EQ_INT((int)a.AllocAt(unaligned, size, "unaligned"), (int)unaligned);
-		EXPECT_FALSE(a.FreeExact(unaligned));
-		EXPECT_TRUE(a.FreeExact(kStart + 0x2000));
+		EXPECT_EQ_INT((int)block_alloc_at(&a, unaligned, size, "unaligned"), (int)unaligned);
+		EXPECT_FALSE(block_free_exact(&a, unaligned));
+		EXPECT_TRUE(block_free_exact(&a, kStart + 0x2000));
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
+		block_alloc_shutdown(&a);
 	}
 
 	// A range whose size is not a multiple of the grain. The leftover tail can never be handed
 	// out, but it must not break the tiling or the accounting.
 	{
-		BlockAllocator a(kGrain);
+		BlockAllocator a = BLOCK_ALLOC_INIT(kGrain);
 		const u32 oddSize = 0x10000 + 0x10;
-		a.Init(kStart, oddSize, false);
+		block_alloc_init(&a, kStart, oddSize);
 		EXPECT_TRUE(ValidateAllocator(a, kStart, oddSize));
 		std::vector<u32> addrs;
 		for (;;) {
 			u32 size = 0x1000;
-			const u32 addr = a.Alloc(size, false, "odd");
+			const u32 addr = block_alloc(&a, &size, false, "odd");
 			if (addr == (u32)-1)
 				break;
 			addrs.push_back(addr);
 			EXPECT_TRUE(ValidateAllocator(a, kStart, oddSize));
 		}
 		for (size_t j = 0; j < addrs.size(); ++j)
-			EXPECT_TRUE(a.Free(addrs[j]));
-		EXPECT_EQ_INT((int)a.GetTotalFreeBytes(), (int)oddSize);
+			EXPECT_TRUE(block_free(&a, addrs[j]));
+		EXPECT_EQ_INT((int)block_total_free(&a), (int)oddSize);
 		EXPECT_TRUE(ValidateAllocator(a, kStart, oddSize));
+		block_alloc_shutdown(&a);
 	}
 
 	// Validating is quadratic in the block count, so the churn loops below only do it periodically.
@@ -1212,8 +1224,8 @@ bool TestBlockAllocator() {
 	// Churn again, this time mixing in aligned allocations and AllocAt so the block list gets into
 	// shapes the plain alloc/free loop never produces.
 	{
-		BlockAllocator a(16);
-		a.Init(kStart, kSize, false);
+		BlockAllocator a = BLOCK_ALLOC_INIT(16);
+		block_alloc_init(&a, kStart, kSize);
 		std::vector<u32> live;
 		u32 rng = 987654321;
 		auto next = [&rng]() { rng = rng * 1103515245u + 12345u; return (rng >> 16) & 0x7FFF; };
@@ -1223,18 +1235,18 @@ bool TestBlockAllocator() {
 			const int op = next() % 100;
 			if (op < 30 && !live.empty()) {
 				const size_t idx = next() % live.size();
-				EXPECT_TRUE(a.Free(live[idx]));
+				EXPECT_TRUE(block_free(&a, live[idx]));
 				live.erase(live.begin() + idx);
 			} else if (op < 60) {
 				u32 size = ((next() % 32) + 1) * 16;
-				const u32 addr = a.Alloc(size, (next() % 2) != 0, "churn2");
+				const u32 addr = block_alloc(&a, &size, (next() % 2) != 0, "churn2");
 				if (addr != (u32)-1)
 					live.push_back(addr);
 			} else if (op < 90) {
 				// Alignments of 16, 64, 256, 1024, 4096.
 				const u32 align = 16u << ((next() % 5) * 2);
 				u32 size = ((next() % 32) + 1) * 16;
-				const u32 addr = a.AllocAligned(size, align, align, (next() % 2) != 0, "aligned2");
+				const u32 addr = block_alloc_aligned(&a, &size, align, align, (next() % 2) != 0, "aligned2");
 				if (addr != (u32)-1) {
 					if ((addr & (align - 1)) != 0) {
 						printf("AllocAligned returned %08x for alignment %08x at iteration %d\n", addr, align, i);
@@ -1244,7 +1256,7 @@ bool TestBlockAllocator() {
 				}
 			} else {
 				const u32 pos = kStart + ((next() % (kSize / 0x1000)) * 0x1000);
-				const u32 addr = a.AllocAt(pos, 0x800, "at2");
+				const u32 addr = block_alloc_at(&a, pos, 0x800, "at2");
 				if (addr != (u32)-1)
 					live.push_back(addr);
 			}
@@ -1255,17 +1267,18 @@ bool TestBlockAllocator() {
 		}
 
 		for (size_t j = 0; j < live.size(); ++j)
-			EXPECT_TRUE(a.Free(live[j]));
-		EXPECT_EQ_INT((int)a.GetTotalFreeBytes(), (int)kSize);
-		EXPECT_EQ_INT((int)a.GetLargestFreeBlockSize(), (int)kSize);
+			EXPECT_TRUE(block_free(&a, live[j]));
+		EXPECT_EQ_INT((int)block_total_free(&a), (int)kSize);
+		EXPECT_EQ_INT((int)block_largest_free(&a), (int)kSize);
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
+		block_alloc_shutdown(&a);
 	}
 
 	// Randomised churn. Fixed seed so a failure is reproducible; the point is to reach block
 	// layouts hand-written cases would not, while checking the invariants after every step.
 	{
-		BlockAllocator a(kGrain);
-		a.Init(kStart, kSize, false);
+		BlockAllocator a = BLOCK_ALLOC_INIT(kGrain);
+		block_alloc_init(&a, kStart, kSize);
 		std::vector<std::pair<u32, u32> > live;  // address, size
 		u32 rng = 12345;
 		auto next = [&rng]() { rng = rng * 1103515245u + 12345u; return (rng >> 16) & 0x7FFF; };
@@ -1276,7 +1289,7 @@ bool TestBlockAllocator() {
 			if (doAlloc) {
 				u32 size = ((next() % 64) + 1) * kGrain;
 				const bool fromTop = (next() % 2) != 0;
-				const u32 addr = a.Alloc(size, fromTop, "churn");
+				const u32 addr = block_alloc(&a, &size, fromTop, "churn");
 				if (addr != (u32)-1) {
 					// It must not overlap anything already handed out.
 					for (size_t j = 0; j < live.size(); ++j) {
@@ -1287,7 +1300,7 @@ bool TestBlockAllocator() {
 				}
 			} else {
 				const size_t idx = next() % live.size();
-				EXPECT_TRUE(a.Free(live[idx].first));
+				EXPECT_TRUE(block_free(&a, live[idx].first));
 				live.erase(live.begin() + idx);
 			}
 			if (validateEvery(i, kIterations) && !ValidateAllocator(a, kStart, kSize)) {
@@ -1297,51 +1310,56 @@ bool TestBlockAllocator() {
 		}
 
 		for (size_t j = 0; j < live.size(); ++j)
-			EXPECT_TRUE(a.Free(live[j].first));
+			EXPECT_TRUE(block_free(&a, live[j].first));
 		// Everything given back means one free block again - if merging ever misses a case, this
 		// is where it shows up.
-		EXPECT_EQ_INT((int)a.GetTotalFreeBytes(), (int)kSize);
-		EXPECT_EQ_INT((int)a.GetLargestFreeBlockSize(), (int)kSize);
+		EXPECT_EQ_INT((int)block_total_free(&a), (int)kSize);
+		EXPECT_EQ_INT((int)block_largest_free(&a), (int)kSize);
 		EXPECT_TRUE(ValidateAllocator(a, kStart, kSize));
+		block_alloc_shutdown(&a);
 	}
 
 	// Savestates. An allocator that nothing has Init'd yet has no blocks at all, and that has to
 	// survive a round trip as readily as a populated one - sceVideocodec saves an allocator for
 	// memory no game has asked for until it plays a video.
 	{
-		BlockAllocator empty(kGrain);
-		BlockAllocator loaded(kGrain);
-		loaded.Init(kStart, kSize, false);  // starts populated, to prove the load clears it
+		BlockAllocator empty = BLOCK_ALLOC_INIT(kGrain);
+		BlockAllocator loaded = BLOCK_ALLOC_INIT(kGrain);
+		block_alloc_init(&loaded, kStart, kSize);  // starts populated, to prove the load clears it
 		EXPECT_TRUE(SaveLoadAllocator(empty, loaded));
-		EXPECT_EQ_INT((int)loaded.GetTotalFreeBytes(), 0);
-		EXPECT_EQ_INT((int)loaded.GetLargestFreeBlockSize(), 0);
-		EXPECT_FALSE(loaded.IsBlockFree(kStart));
+		EXPECT_EQ_INT((int)block_total_free(&loaded), 0);
+		EXPECT_EQ_INT((int)block_largest_free(&loaded), 0);
+		EXPECT_FALSE(block_is_free(&loaded, kStart));
 
 		// And an empty one can be Init'd afterwards and behave normally.
-		loaded.Init(kStart, kSize, false);
+		block_alloc_init(&loaded, kStart, kSize);
 		EXPECT_TRUE(ValidateAllocator(loaded, kStart, kSize));
+		block_alloc_shutdown(&loaded);
+		block_alloc_shutdown(&empty);
 	}
 
 	{
-		BlockAllocator a(kGrain);
-		a.Init(kStart, kSize, false);
+		BlockAllocator a = BLOCK_ALLOC_INIT(kGrain);
+		block_alloc_init(&a, kStart, kSize);
 		u32 size1 = 0x1000, size2 = 0x2000;
-		const u32 a1 = a.Alloc(size1, false, "saved1");
-		const u32 a2 = a.Alloc(size2, true, "saved2");
+		const u32 a1 = block_alloc(&a, &size1, false, "saved1");
+		const u32 a2 = block_alloc(&a, &size2, true, "saved2");
 
-		BlockAllocator b(kGrain);
+		BlockAllocator b = BLOCK_ALLOC_INIT(kGrain);
 		EXPECT_TRUE(SaveLoadAllocator(a, b));
 		EXPECT_TRUE(ValidateAllocator(b, kStart, kSize));
-		EXPECT_EQ_INT((int)b.GetTotalFreeBytes(), (int)a.GetTotalFreeBytes());
-		EXPECT_EQ_INT((int)b.GetLargestFreeBlockSize(), (int)a.GetLargestFreeBlockSize());
-		EXPECT_FALSE(b.IsBlockFree(a1));
-		EXPECT_FALSE(b.IsBlockFree(a2));
-		EXPECT_EQ_STR(std::string(b.GetBlockTag(a1)), std::string("saved1"));
-		EXPECT_EQ_STR(std::string(b.GetBlockTag(a2)), std::string("saved2"));
+		EXPECT_EQ_INT((int)block_total_free(&b), (int)block_total_free(&a));
+		EXPECT_EQ_INT((int)block_largest_free(&b), (int)block_largest_free(&a));
+		EXPECT_FALSE(block_is_free(&b, a1));
+		EXPECT_FALSE(block_is_free(&b, a2));
+		EXPECT_EQ_STR(std::string(block_tag(&b, a1)), std::string("saved1"));
+		EXPECT_EQ_STR(std::string(block_tag(&b, a2)), std::string("saved2"));
 		// The loaded copy is a working allocator, not just a readable snapshot.
-		EXPECT_TRUE(b.Free(a1));
-		EXPECT_TRUE(b.Free(a2));
-		EXPECT_EQ_INT((int)b.GetLargestFreeBlockSize(), (int)kSize);
+		EXPECT_TRUE(block_free(&b, a1));
+		EXPECT_TRUE(block_free(&b, a2));
+		EXPECT_EQ_INT((int)block_largest_free(&b), (int)kSize);
+		block_alloc_shutdown(&b);
+		block_alloc_shutdown(&a);
 	}
 
 	return true;

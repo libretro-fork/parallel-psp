@@ -106,7 +106,6 @@
 */
 
 static bool kernelRunning = false;
-KernelObjectPool kernelObjects;
 u32 registeredExitCbId;
 u32 g_GPOBits;  // Really just 8 bits on the real hardware.
 u32 g_GPIBits;  // Really just 8 bits on the real hardware.
@@ -188,10 +187,9 @@ void __KernelShutdown()
 		INFO_LOG(Log::sceKernel, "Can't shut down kernel - not running");
 		return;
 	}
-	kernelObjects.List();
-	INFO_LOG(Log::sceKernel, "Shutting down kernel - %i kernel objects alive", kernelObjects.GetCount());
+	INFO_LOG(Log::sceKernel, "Shutting down kernel - %i kernel objects alive", kernel_object_count());
 	hleCurrentThreadName = NULL;
-	kernelObjects.Clear();
+	kernel_object_clear();
 
 	__RegShutdown();
 	__HttpShutdown();
@@ -245,7 +243,9 @@ void __KernelDoState(PointerWrap &p)
 			return;
 
 		Do(p, kernelRunning);
-		kernelObjects.DoState(p);
+		if (p.mode == p.MODE_READ)
+			hleCurrentThreadName = nullptr;
+		kernel_object_do_state(&p);
 
 		if (s >= 2)
 			Do(p, registeredExitCbId);
@@ -262,12 +262,12 @@ void __KernelDoState(PointerWrap &p)
 		__KernelThreadingDoState(p);
 		__KernelAlarmDoState(p);
 		__KernelVTimerDoState(p);
-		__KernelEventFlagDoState(p);
-		__KernelMbxDoState(p);
+		__KernelEventFlagDoState(&p);
+		__KernelMbxDoState(&p);
 		__KernelModuleDoState(p);
 		__KernelMsgPipeDoState(p);
-		__KernelMutexDoState(p);
-		__KernelSemaDoState(p);
+		__KernelMutexDoState(&p);
+		__KernelSemaDoState(&p);
 		__KernelTimeDoState(&p);
 	}
 
@@ -302,7 +302,7 @@ void __KernelDoState(PointerWrap &p)
 		__UtilityDoState(p);
 		__UsbDoState(p);
 		__VaudioDoState(p);
-		__HeapDoState(p);
+		__HeapDoState(&p);
 
 		__PPGeDoState(p);
 		__CheatDoState(p);
@@ -498,168 +498,6 @@ u32 sceKernelIcacheClearAll() {
 	currentMIPS->InvalidateICacheRangeDeferred(0, 0x3FFFFFFF);
 	Core_ReenterDispatcher();
 	return hleLogDebug(Log::CPU, 0, "Icache cleared");
-}
-
-void KernelObject::GetQuickInfo(char *ptr, int size) {
-	strcpy(ptr, "-");
-}
-
-void KernelObject::GetLongInfo(char *ptr, int size) const {
-	strcpy(ptr, "-");
-}
-
-KernelObjectPool::KernelObjectPool() {
-	memset(occupied, 0, sizeof(bool)*maxCount);
-	nextID = initialNextID;
-}
-
-SceUID KernelObjectPool::Create(KernelObject *obj, int rangeBottom, int rangeTop) {
-	if (rangeTop > maxCount)
-		rangeTop = maxCount;
-	if (nextID >= rangeBottom && nextID < rangeTop)
-		rangeBottom = nextID++;
-
-	for (int i = rangeBottom; i < rangeTop; i++) {
-		if (!occupied[i]) {
-			occupied[i] = true;
-			pool[i] = obj;
-			pool[i]->uid = i + handleOffset;
-			return i + handleOffset;
-		}
-	}
-
-	ERROR_LOG(Log::sceKernel, "Unable to allocate kernel object, too many objects slots in use.");
-	return 0;
-}
-
-void KernelObjectPool::Clear() {
-	for (int i = 0; i < maxCount; i++) {
-		// brutally clear everything, no validation
-		if (occupied[i])
-			delete pool[i];
-		pool[i] = nullptr;
-		occupied[i] = false;
-	}
-	nextID = initialNextID;
-}
-
-void KernelObjectPool::List() {
-	for (int i = 0; i < maxCount; i++) {
-		if (occupied[i]) {
-			char buffer[256];
-			if (pool[i]) {
-				pool[i]->GetQuickInfo(buffer, sizeof(buffer));
-				DEBUG_LOG(Log::sceKernel, "KO %i: %s \"%s\": %s", i + handleOffset, pool[i]->GetTypeName(), pool[i]->GetName(), buffer);
-			} else {
-				ERROR_LOG(Log::sceKernel, "KO %i: bad object", i + handleOffset);
-			}
-		}
-	}
-}
-
-int KernelObjectPool::GetCount() const {
-	int count = 0;
-	for (int i = 0; i < maxCount; i++) {
-		if (occupied[i])
-			count++;
-	}
-	return count;
-}
-
-void KernelObjectPool::DoState(PointerWrap &p) {
-	auto s = p.Section("KernelObjectPool", 1);
-	if (!s)
-		return;
-
-	int _maxCount = maxCount;
-	Do(p, _maxCount);
-
-	if (_maxCount != maxCount) {
-		p.SetError(p.ERROR_FAILURE);
-		ERROR_LOG(Log::sceKernel, "Unable to load state: different kernel object storage.");
-		return;
-	}
-
-	if (p.mode == p.MODE_READ) {
-		hleCurrentThreadName = nullptr;
-		kernelObjects.Clear();
-	}
-
-	Do(p, nextID);
-	DoArray(p, occupied, maxCount);
-	for (int i = 0; i < maxCount; ++i) {
-		if (!occupied[i])
-			continue;
-
-		int type;
-		if (p.mode == p.MODE_READ) {
-			Do(p, type);
-			pool[i] = CreateByIDType(type);
-
-			// Already logged an error.  The rest of the stream can't be read without knowing its size.
-			if (pool[i] == nullptr) {
-				p.SetError(p.ERROR_FAILURE);
-				return;
-			}
-
-			pool[i]->uid = i + handleOffset;
-		} else {
-			type = pool[i]->GetIDType();
-			Do(p, type);
-		}
-		pool[i]->DoState(p);
-		if (p.error >= p.ERROR_FAILURE)
-			break;
-	}
-}
-
-KernelObject *KernelObjectPool::CreateByIDType(int type) {
-	// Used for save states.  This is ugly, but what other way is there?
-	switch (type) {
-	case SCE_KERNEL_TMID_Alarm:
-		return __KernelAlarmObject();
-	case SCE_KERNEL_TMID_EventFlag:
-		return __KernelEventFlagObject();
-	case SCE_KERNEL_TMID_Mbox:
-		return __KernelMbxObject();
-	case SCE_KERNEL_TMID_Fpl:
-		return __KernelMemoryFPLObject();
-	case SCE_KERNEL_TMID_Vpl:
-		return __KernelMemoryVPLObject();
-	case PPSSPP_KERNEL_TMID_PMB:
-		return __KernelMemoryPMBObject();
-	case PPSSPP_KERNEL_TMID_Module:
-		return __KernelModuleObject();
-	case SCE_KERNEL_TMID_Mpipe:
-		return __KernelMsgPipeObject();
-	case SCE_KERNEL_TMID_Mutex:
-		return __KernelMutexObject();
-	case SCE_KERNEL_TMID_LwMutex:
-		return __KernelLwMutexObject();
-	case SCE_KERNEL_TMID_Semaphore:
-		return __KernelSemaphoreObject();
-	case SCE_KERNEL_TMID_Callback:
-		return __KernelCallbackObject();
-	case SCE_KERNEL_TMID_Thread:
-		return __KernelThreadObject();
-	case SCE_KERNEL_TMID_VTimer:
-		return __KernelVTimerObject();
-	case SCE_KERNEL_TMID_Tlspl:
-	case SCE_KERNEL_TMID_Tlspl_v0:
-		return __KernelTlsplObject();
-	case PPSSPP_KERNEL_TMID_File:
-		return __KernelFileNodeObject();
-	case PPSSPP_KERNEL_TMID_DirList:
-		return __KernelDirListingObject();
-	case SCE_KERNEL_TMID_ThreadEventHandler:
-		return __KernelThreadEventHandlerObject();
-	case PPSSPP_KERNEL_TMID_Heap:
-		return __KernelHeapObject();
-
-	default:
-		ERROR_LOG(Log::SaveState, "Unable to load state: could not find object type %d.", type);
-		return NULL;
-	}
 }
 
 struct SystemStatus {

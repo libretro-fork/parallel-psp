@@ -53,8 +53,8 @@ inline void WriteRemainingTimeout(SceUID threadID, u32 timeoutPtr) {
 template <typename KO, WaitType waitType>
 inline void WaitExecTimeout(SceUID threadID) {
 	u32 error;
-	SceUID uid = __KernelGetWaitID(threadID, waitType, error);
-	u32 timeoutPtr = __KernelGetWaitTimeoutPtr(threadID, error);
+	SceUID uid = __KernelGetWaitID(threadID, waitType, &error);
+	u32 timeoutPtr = __KernelGetWaitTimeoutPtr(threadID, &error);
 	KO *ko = uid == 0 ? NULL : kernelObjects.Get<KO>(uid, error);
 	if (ko)
 	{
@@ -183,8 +183,8 @@ WaitBeginEndCallbackResult WaitBeginCallback(SceUID threadID, SceUID prevCallbac
 template <typename KO, WaitType waitType, typename WaitInfoType>
 WaitBeginEndCallbackResult WaitBeginCallback(SceUID threadID, SceUID prevCallbackId, int waitTimer) {
 	u32 error;
-	SceUID uid = __KernelGetWaitID(threadID, waitType, error);
-	u32 timeoutPtr = __KernelGetWaitTimeoutPtr(threadID, error);
+	SceUID uid = __KernelGetWaitID(threadID, waitType, &error);
+	u32 timeoutPtr = __KernelGetWaitTimeoutPtr(threadID, &error);
 	KO *ko = uid == 0 ? NULL : kernelObjects.Get<KO>(uid, error);
 	if (ko) {
 		return WaitBeginCallback(threadID, prevCallbackId, waitTimer, ko->waitingThreads, ko->pausedWaits, timeoutPtr != 0);
@@ -215,8 +215,8 @@ WaitBeginEndCallbackResult WaitEndCallback(SceUID threadID, SceUID prevCallbackI
 	// Note: Cancel does not affect suspended semaphore waits, probably same for others.
 
 	u32 error;
-	SceUID uid = __KernelGetWaitID(threadID, waitType, error);
-	u32 timeoutPtr = __KernelGetWaitTimeoutPtr(threadID, error);
+	SceUID uid = __KernelGetWaitID(threadID, waitType, &error);
+	u32 timeoutPtr = __KernelGetWaitTimeoutPtr(threadID, &error);
 	KO *ko = uid == 0 ? NULL : kernelObjects.Get<KO>(uid, error);
 	if (!ko || pausedWaits.find(pauseKey) == pausedWaits.end()) {
 		// TODO: Since it was deleted, we don't know how long was actually left.
@@ -271,8 +271,8 @@ WaitBeginEndCallbackResult WaitEndCallback(SceUID threadID, SceUID prevCallbackI
 template <typename KO, WaitType waitType, typename WaitInfoType, class TryUnlockFunc>
 WaitBeginEndCallbackResult WaitEndCallback(SceUID threadID, SceUID prevCallbackId, int waitTimer, TryUnlockFunc TryUnlock) {
 	u32 error;
-	SceUID uid = __KernelGetWaitID(threadID, waitType, error);
-	u32 timeoutPtr = __KernelGetWaitTimeoutPtr(threadID, error);
+	SceUID uid = __KernelGetWaitID(threadID, waitType, &error);
+	u32 timeoutPtr = __KernelGetWaitTimeoutPtr(threadID, &error);
 	KO *ko = uid == 0 ? NULL : kernelObjects.Get<KO>(uid, error);
 	// We need the ko for the vectors, but to avoid a null check we validate it here too.
 	if (!ko) {
@@ -306,7 +306,7 @@ WaitBeginEndCallbackResult WaitEndCallback(SceUID threadID, SceUID prevCallbackI
 template <typename T>
 inline bool VerifyWait(const T &waitInfo, WaitType waitType, SceUID uid) {
 	u32 error;
-	SceUID waitID = __KernelGetWaitID(waitInfo.threadID, waitType, error);
+	SceUID waitID = __KernelGetWaitID(waitInfo.threadID, waitType, &error);
 	return waitID == uid && error == 0;
 }
 
@@ -314,7 +314,7 @@ inline bool VerifyWait(const T &waitInfo, WaitType waitType, SceUID uid) {
 template <>
 inline bool VerifyWait(const SceUID &threadID, WaitType waitType, SceUID uid) {
 	u32 error;
-	SceUID waitID = __KernelGetWaitID(threadID, waitType, error);
+	SceUID waitID = __KernelGetWaitID(threadID, waitType, &error);
 	return waitID == uid && error == 0;
 }
 

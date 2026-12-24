@@ -207,21 +207,14 @@ static int asyncDefaultPriority = -1;
 
 class FileNode : public KernelObject {
 public:
+	static const kernel_type_t *Type() { return &kernel_file_type; }
 	FileNode() {}
 	~FileNode() {
 		if (handle != -1)
 			pspFileSystem.CloseFile(handle);
 		pgd_close(pgdInfo);
 	}
-	const char *GetName() override { return fullpath.c_str(); }
-	const char *GetTypeName() override { return GetStaticTypeName(); }
-	static const char *GetStaticTypeName() { return "OpenFile"; }
-	void GetQuickInfo(char *buf, int bufSize) override {
-		snprintf(buf, bufSize, "Seekpos: %08x", (u32)pspFileSystem.GetSeekPos(handle));
-	}
-	static u32 GetMissingErrorCode() { return SCE_KERNEL_ERROR_BADF; }
-	static int GetStaticIDType() { return PPSSPP_KERNEL_TMID_File; }
-	int GetIDType() const override { return PPSSPP_KERNEL_TMID_File; }
+	const char *GetName() { return fullpath.c_str(); }
 
 	bool asyncBusy() {
 		return pendingAsyncResult || hasAsyncResult;
@@ -238,7 +231,7 @@ public:
 		return info;
 	}
 
-	void DoState(PointerWrap &p) override {
+	void DoState(PointerWrap &p) {
 		auto s = p.Section("FileNode", 1, 3);
 		if (!s)
 			return;
@@ -452,7 +445,7 @@ static void __IoAsyncNotify(u64 userdata, int cyclesLate) {
 	SceUID threadID = f->waitingThreads.front();
 	f->waitingThreads.erase(f->waitingThreads.begin());
 
-	u32 address = __KernelGetWaitValue(threadID, error);
+	u32 address = __KernelGetWaitValue(threadID, &error);
 	if (HLEKernel::VerifyWait(threadID, WAITTYPE_ASYNCIO, f->GetUID())) {
 		HLEKernel::ResumeFromWait(threadID, WAITTYPE_ASYNCIO, f->GetUID(), 0);
 		// Someone woke up, so it's no longer got one.
@@ -551,7 +544,7 @@ static bool __IoCheckAsyncWait(FileNode *f, SceUID threadID, u32 &error, int res
 			return false;
 		}
 
-		u32 address = __KernelGetWaitValue(threadID, error);
+		u32 address = __KernelGetWaitValue(threadID, &error);
 		if (Memory::IsValid4AlignedRange(address, 8)) {
 			Memory::WriteUnchecked_U64((u64)f->asyncResult, address);
 		}
@@ -631,7 +624,7 @@ void __IoInit() {
 
 	ioManagerEnabled = true;
 
-	__KernelRegisterWaitTypeFuncs(WAITTYPE_ASYNCIO, __IoAsyncBeginCallback, __IoAsyncEndCallback);
+	__KernelRegisterWaitTypeFuncs(WAITTYPE_ASYNCIO, __IoAsyncBeginCallback, __IoAsyncEndCallback, nullptr);
 
 	MemoryStick_Init();
 	lastMemStickState = MemoryStick_State();
@@ -1788,10 +1781,9 @@ static u32 sceIoDevctl(const char *name, int cmd, u32 argAddr, int argLen, u32 o
 			// Register MemoryStick's insert/eject callback (mscmhc0)
 			if (Memory::IsValid4AlignedAddress(argAddr) && outPtr == 0 && argLen >= 4) {
 				u32 cbId = Memory::ReadUnchecked_U32(argAddr);
-				int type = -1;
-				kernelObjects.GetIDType(cbId, &type);
+				const KernelObject *cb = kernel_object_any(cbId);
 
-				if (memStickCallbacks.size() < 32 && type == SCE_KERNEL_TMID_Callback) {
+				if (memStickCallbacks.size() < 32 && cb && cb->type == &kernel_callback_type) {
 					memStickCallbacks.push_back(cbId);
 					if (MemoryStick_State() == PSP_MEMORYSTICK_STATE_INSERTED) {
 						// Only fired immediately if the card is currently inserted.
@@ -1902,10 +1894,9 @@ static u32 sceIoDevctl(const char *name, int cmd, u32 argAddr, int argLen, u32 o
 			// MScmRegisterMSInsertEjectCallback
 			if (Memory::IsValidRange(argAddr, argLen) && argLen >= 4) {
 				u32 cbId = Memory::ReadUnchecked_U32(argAddr);
-				int type = -1;
-				kernelObjects.GetIDType(cbId, &type);
+				const KernelObject *cb = kernel_object_any(cbId);
 
-				if (memStickFatCallbacks.size() < 32 && type == SCE_KERNEL_TMID_Callback) {
+				if (memStickFatCallbacks.size() < 32 && cb && cb->type == &kernel_callback_type) {
 					memStickFatCallbacks.push_back(cbId);
 					if (MemoryStick_State() == PSP_MEMORYSTICK_STATE_INSERTED) {
 						// Only fired immediately if the card is currently inserted.
@@ -2398,12 +2389,8 @@ static u32 sceIoPollAsync(int id, u32 address) {
 
 class DirListing : public KernelObject {
 public:
-	const char *GetName() override { return name.c_str(); }
-	const char *GetTypeName() override { return GetStaticTypeName(); }
-	static const char *GetStaticTypeName() { return "DirListing"; }
-	static u32 GetMissingErrorCode() { return SCE_KERNEL_ERROR_BADF; }
-	static int GetStaticIDType() { return PPSSPP_KERNEL_TMID_DirList; }
-	int GetIDType() const override { return PPSSPP_KERNEL_TMID_DirList; }
+	static const kernel_type_t *Type() { return &kernel_dir_listing_type; }
+	const char *GetName() { return name.c_str(); }
 
 	// The FAT short name for an entry, which games read out of d_private. Derived from the listing
 	// rather than stored, so it needs no savestate of its own - it's rebuilt on first use, which
@@ -2415,7 +2402,7 @@ public:
 		return shortNames_[i];
 	}
 
-	void DoState(PointerWrap &p) override {
+	void DoState(PointerWrap &p) {
 		auto s = p.Section("DirListing", 1);
 		if (!s)
 			return;
@@ -3002,13 +2989,9 @@ static int IoAsyncFinish(int id) {
 	}
 }
 
-KernelObject *__KernelFileNodeObject() {
-	return new FileNode;
-}
+KERNEL_OBJECT_TYPE(kernel_file_type, FileNode, PPSSPP_KERNEL_TMID_File, "OpenFile", SCE_KERNEL_ERROR_BADF);
 
-KernelObject *__KernelDirListingObject() {
-	return new DirListing;
-}
+KERNEL_OBJECT_TYPE(kernel_dir_listing_type, DirListing, PPSSPP_KERNEL_TMID_DirList, "DirListing", SCE_KERNEL_ERROR_BADF);
 
 const HLEFunction IoFileMgrForUser[] = {
 	{0xB29DDF9C, &WrapU_C<sceIoDopen>,                  "sceIoDopen",                  'i', "s"     },

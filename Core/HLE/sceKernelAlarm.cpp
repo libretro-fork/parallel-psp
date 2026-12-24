@@ -42,14 +42,10 @@ struct NativeAlarm
 };
 
 struct PSPAlarm : public KernelObject {
-	const char *GetName() override {return "[Alarm]";}
-	const char *GetTypeName() override { return GetStaticTypeName(); }
-	static const char *GetStaticTypeName() { return "Alarm"; }
-	static u32 GetMissingErrorCode() { return SCE_KERNEL_ERROR_UNKNOWN_ALMID; }
-	static int GetStaticIDType() { return SCE_KERNEL_TMID_Alarm; }
-	int GetIDType() const override { return SCE_KERNEL_TMID_Alarm; }
+	static const kernel_type_t *Type() { return &kernel_alarm_type; }
+	const char *GetName() {return "[Alarm]";}
 
-	void DoState(PointerWrap &p) override {
+	void DoState(PointerWrap &p) {
 		auto s = p.Section("Alarm", 1);
 		if (!s)
 			return;
@@ -153,10 +149,7 @@ void __KernelAlarmDoState(PointerWrap &p)
 	CoreTiming::RestoreRegisterEvent(alarmTimer, "Alarm", __KernelTriggerAlarm);
 }
 
-KernelObject *__KernelAlarmObject() {
-	// Default object to load from state.
-	return new PSPAlarm();
-}
+KERNEL_OBJECT_TYPE(kernel_alarm_type, PSPAlarm, SCE_KERNEL_TMID_Alarm, "Alarm", SCE_KERNEL_ERROR_UNKNOWN_ALMID);
 
 // Re-arms an alarm from its handler's return value. That counts from the previous deadline, so a
 // repeating alarm doesn't drift by the time it takes to get into and out of the handler

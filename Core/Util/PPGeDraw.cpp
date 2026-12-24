@@ -191,12 +191,12 @@ static void EndVertexDataAndDraw(int prim) {
 static u32 __PPGeDoAlloc(u32 size, bool fromTop, const char *name) {
 	u32 sizeRounded = size;
 
-	u32 ptr = kernelMemory.Alloc(sizeRounded, fromTop, name);
+	u32 ptr = block_alloc(&kernelMemory, &sizeRounded, fromTop, name);
 	// Didn't get it, try again after decimating images.
 	if (ptr == (u32)-1) {
 		PPGeFreeStateTextImages();
 		PPGeImage::Decimate(4);
-		ptr = kernelMemory.Alloc(sizeRounded, fromTop, name);
+		ptr = block_alloc(&kernelMemory, &sizeRounded, fromTop, name);
 		if (ptr == (u32)-1) {
 			return 0;
 		}
@@ -294,7 +294,7 @@ void __PPGeDoState(PointerWrap &p)
 	if (p.mode == PointerWrap::MODE_READ && atlasPtr) {
 		// We don't store the atlas in emulated RAM anymore, so free the old allocation. This is safe
 		// here - __KernelMemoryDoState() runs before us, so the block allocator is already restored.
-		kernelMemory.Free(atlasPtr);
+		block_free(&kernelMemory, atlasPtr);
 	}
 
 	// Used to be the hash of the atlas the state was created with, to detect a changed atlas.
@@ -353,15 +353,15 @@ void __PPGeShutdown() {
 	g_ppgeAtlasFakeSize = 0;
 
 	if (dataPtr)
-		kernelMemory.Free(dataPtr);
+		block_free(&kernelMemory, dataPtr);
 	if (dlPtr)
-		kernelMemory.Free(dlPtr);
+		block_free(&kernelMemory, dlPtr);
 	if (listArgs.IsValid())
-		kernelMemory.Free(listArgs.ptr);
+		block_free(&kernelMemory, listArgs.ptr);
 	if (savedContextPtr)
-		kernelMemory.Free(savedContextPtr);
+		block_free(&kernelMemory, savedContextPtr);
 	if (palette)
-		kernelMemory.Free(palette.ptr);
+		block_free(&kernelMemory, palette.ptr);
 
 	dataPtr = 0;
 	dlPtr = 0;
@@ -828,7 +828,7 @@ inline int GetPow2(int x) {
 static void PPGeFreeStateTextImages() {
 	size_t i;
 	for (i = 0; i < stateTextImages.size(); ++i)
-		kernelMemory.Free(stateTextImages[i]);
+		block_free(&kernelMemory, stateTextImages[i]);
 	stateTextImages.clear();
 }
 
@@ -1121,7 +1121,7 @@ bool PPGeImage::IsValid() {
 
 void PPGeImage::Free() {
 	if (texture_ != 0) {
-		kernelMemory.Free(texture_);
+		block_free(&kernelMemory, texture_);
 		texture_ = 0;
 		loadedTextures_.erase(std::remove(loadedTextures_.begin(), loadedTextures_.end(), this), loadedTextures_.end());
 		loadFailed_ = false;

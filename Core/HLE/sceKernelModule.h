@@ -139,15 +139,9 @@ struct ModuleWaitingThread {
 
 class PSPModule : public KernelObject {
 public:
+	static const kernel_type_t *Type() { return &kernel_module_type; }
 	~PSPModule();
-	const char *GetName() override { return nm.name; }
-	const char *GetTypeName() override { return GetStaticTypeName(); }
-	static const char *GetStaticTypeName() { return "Module"; }
-	void GetQuickInfo(char *ptr, int size) override;
-	void GetLongInfo(char *ptr, int bufSize) const override;
-	static u32 GetMissingErrorCode();
-	static int GetStaticIDType() { return PPSSPP_KERNEL_TMID_Module; }
-	int GetIDType() const override { return PPSSPP_KERNEL_TMID_Module; }
+	const char *GetName() { return nm.name; }
 
 	u32 GetDataAddr() const {
 		return nm.text_addr + nm.text_size;
@@ -156,7 +150,7 @@ public:
 		return nm.text_addr + nm.text_size + nm.data_size;
 	}
 
-	void DoState(PointerWrap &p) override;
+	void DoState(PointerWrap &p);
 
 	// We don't do this in the destructor to avoid annoying messages on game shutdown.
 	void Cleanup();
@@ -226,7 +220,6 @@ public:
 	bool isFake = false;
 };
 
-KernelObject *__KernelModuleObject();
 void __KernelModuleDoState(PointerWrap &p);
 void __KernelModuleShutdown();
 

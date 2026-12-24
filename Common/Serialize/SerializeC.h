@@ -33,6 +33,15 @@ void state_section_end(PointerWrap *p, const char *title);
 void state_do(PointerWrap *p, void *data, size_t size);
 #define STATE_DO(p, var) state_do(p, &(var), sizeof(var))
 
+/* The number of elements that follow, of at least elem_size bytes each: reads, writes or measures
+ * it. 0, and the state is refused, if the rest of it is too short for them. */
+int state_count(PointerWrap *p, int count, size_t elem_size);
+/* Text, with its length in front. What does not fit is dropped when it is read. */
+void state_string(PointerWrap *p, char *text, size_t size);
+/* The state can't be used. */
+void state_fail(PointerWrap *p);
+bool state_failed(const PointerWrap *p);
+
 /* True while a state is being loaded. */
 bool state_loading(const PointerWrap *p);
 

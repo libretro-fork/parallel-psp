@@ -60,7 +60,7 @@ void MsgPipeWaitingThread::WriteCurrentTimeout(SceUID waitID) const
 	u32 error;
 	if (IsStillWaiting(waitID))
 	{
-		u32 timeoutPtr = __KernelGetWaitTimeoutPtr(threadID, error);
+		u32 timeoutPtr = __KernelGetWaitTimeoutPtr(threadID, &error);
 		HLEKernel::WriteRemainingTimeout(threadID, timeoutPtr);
 	}
 }
@@ -100,7 +100,7 @@ MsgPipe::~MsgPipe() {
 	if (buffer != 0) {
 		BlockAllocator *alloc = BlockAllocatorFromAddr(buffer);
 		if (alloc)
-			alloc->Free(buffer);
+			block_free(alloc, buffer);
 	}
 }
 
@@ -247,10 +247,7 @@ void MsgPipe::DoState(PointerWrap &p)
 	Do(p, buffer);
 }
 
-KernelObject *__KernelMsgPipeObject()
-{
-	return new MsgPipe;
-}
+KERNEL_OBJECT_TYPE(kernel_msg_pipe_type, MsgPipe, SCE_KERNEL_TMID_Mpipe, "MsgPipe", SCE_KERNEL_ERROR_UNKNOWN_MPPID);
 
 static void __KernelMsgPipeTimeout(u64 userdata, int cyclesLate)
 {
@@ -471,9 +468,9 @@ static int __KernelReceiveMsgPipe(MsgPipe *m, u32 receiveBufAddr, u32 receiveSiz
 static void __KernelMsgPipeBeginCallback(SceUID threadID, SceUID prevCallbackId)
 {
 	u32 error;
-	u32 waitValue = __KernelGetWaitValue(threadID, error);
-	u32 timeoutPtr = __KernelGetWaitTimeoutPtr(threadID, error);
-	SceUID uid = __KernelGetWaitID(threadID, WAITTYPE_MSGPIPE, error);
+	u32 waitValue = __KernelGetWaitValue(threadID, &error);
+	u32 timeoutPtr = __KernelGetWaitTimeoutPtr(threadID, &error);
+	SceUID uid = __KernelGetWaitID(threadID, WAITTYPE_MSGPIPE, &error);
 	MsgPipe *ko = uid == 0 ? NULL : kernelObjects.Get<MsgPipe>(uid, error);
 
 	switch (waitValue)
@@ -554,13 +551,13 @@ static bool __KernelCheckResumeMsgPipeReceive(MsgPipe *m, MsgPipeWaitingThread &
 
 static void __KernelMsgPipeEndCallback(SceUID threadID, SceUID prevCallbackId) {
 	u32 error;
-	u32 waitValue = __KernelGetWaitValue(threadID, error);
-	SceUID uid = __KernelGetWaitID(threadID, WAITTYPE_MSGPIPE, error);
+	u32 waitValue = __KernelGetWaitValue(threadID, &error);
+	SceUID uid = __KernelGetWaitID(threadID, WAITTYPE_MSGPIPE, &error);
 	MsgPipe *ko = uid == 0 ? NULL : kernelObjects.Get<MsgPipe>(uid, error);
 
 	if (ko == NULL) {
 		// Deleted during the callback.
-		u32 timeoutPtr = __KernelGetWaitTimeoutPtr(threadID, error);
+		u32 timeoutPtr = __KernelGetWaitTimeoutPtr(threadID, &error);
 		if (timeoutPtr != 0)
 			Memory::WriteOrException_U32(0, timeoutPtr);
 		__KernelResumeThreadFromWait(threadID, SCE_KERNEL_ERROR_WAIT_DELETE);
@@ -638,7 +635,7 @@ int sceKernelCreateMsgPipe(const char *name, int partition, u32 attr, u32 size, 
 	if (size != 0) {
 		// We ignore the upalign to 256.
 		u32 allocSize = size;
-		memBlockPtr = allocator->Alloc(allocSize, (attr & SCE_KERNEL_MPA_HIGHMEM) != 0, StringFromFormat("MsgPipe/%s", name).c_str());
+		memBlockPtr = block_alloc(allocator, &allocSize, (attr & SCE_KERNEL_MPA_HIGHMEM) != 0, StringFromFormat("MsgPipe/%s", name).c_str());
 		if (memBlockPtr == (u32)-1)
 			return hleLogError(Log::sceKernel, SCE_KERNEL_ERROR_NO_MEMORY, "failed to allocate %i bytes for buffer", size);
 	}

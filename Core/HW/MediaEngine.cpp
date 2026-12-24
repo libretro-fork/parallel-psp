@@ -200,7 +200,16 @@ void MediaEngine::DoVideoState(PointerWrap &p, bool open) {
 	} else if (auBytes) {
 		DoArray(p, m_au.data() + m_auHead, auBytes);
 	}
-	Do(p, m_decodeUnit);
+	if (p.mode != p.MODE_READ && m_retryDecode && m_retryUnit != m_decodeUnit.data()) {
+		std::vector<u8> unit(m_retryUnit, m_retryUnit + m_retrySize);
+		Do(p, unit);
+	} else {
+		Do(p, m_decodeUnit);
+	}
+	if (p.mode == p.MODE_READ) {
+		m_retryUnit = m_decodeUnit.data();
+		m_retrySize = m_decodeUnit.size();
+	}
 	Do(p, m_retryDecode);
 	Do(p, m_retryPts);
 	Do(p, auBase);
@@ -466,6 +475,8 @@ void MediaEngine::clearUnits() {
 	m_au.clear();
 	m_auHead = 0;
 	m_decodeUnit.clear();
+	m_retryUnit = nullptr;
+	m_retrySize = 0;
 	m_retryDecode = false;
 	m_videoBusy = false;
 	m_retryPts = -1;
@@ -643,17 +654,16 @@ bool MediaEngine::stepVideo(int videoPixelMode, bool skipFrame) {
 		const bool retry = m_retryDecode;
 		s64 pts = m_retryPts;
 		const bool ended = streamFed();
-		const u8 *unit = m_decodeUnit.data();
-		size_t unitSize = m_decodeUnit.size();
+		const u8 *unit = m_retryUnit;
+		size_t unitSize = m_retrySize;
 		if (retry || takeAccessUnit(ended, &unit, &unitSize, &pts)) {
 			if (!retry && pts >= 0)
 				m_pendingPts.push_back(pts);
 			const bool gotFrame = m_avc->Decode(unit, (int)unitSize, true);
 			m_retryDecode = m_avc->LastResult() == 2;
 			if (m_retryDecode) {
-				// Offered again later, after demuxMore may have moved the stream's bytes.
-				if (!retry)
-					m_decodeUnit.assign(unit, unit + unitSize);
+				m_retryUnit = unit;
+				m_retrySize = unitSize;
 				m_retryPts = pts;
 				m_videoBusy = true;
 				return false;

@@ -145,7 +145,12 @@ private:
 	// next appends, so a unit is decoded where it lies and the rest moved once, not per unit.
 	std::vector<u8> m_au;
 	size_t m_auHead = 0;
-	std::vector<u8> m_decodeUnit;  // A unit kept stable across hardware backpressure.
+	// The unit a busy decoder is offered again: it wants the same bytes at the same address
+	// (retro_video_decode_interface). They stay in m_au, which only demuxMore() moves, and that
+	// waits until the unit is taken. After a load they are in m_decodeUnit.
+	const u8 *m_retryUnit = nullptr;
+	size_t m_retrySize = 0;
+	std::vector<u8> m_decodeUnit;
 	bool m_retryDecode = false;
 	bool m_videoBusy = false;
 	s64 m_retryPts = -1;

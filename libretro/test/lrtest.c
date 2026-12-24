@@ -17,6 +17,45 @@
 #include <unistd.h>
 #include "libretro.h"
 
+/* Files have the dates of start_time() below and the disk the same room, whenever and wherever
+ * this runs: a program that keeps them in its memory then has the same memory each time. Linked
+ * with -rdynamic, for the core to find these. */
+#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 33)
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#define SAME_DATES(st) ((st)->st_atim = (st)->st_mtim = (st)->st_ctim = same_date)
+static const struct timespec same_date = { 1000000000, 0 };
+#define STAT_CALL(name, params, args) \
+int name params \
+{ \
+   static int (*real) params; \
+   int result; \
+   if (!real) \
+      *(void **)&real = dlsym(RTLD_NEXT, #name); \
+   result = real args; \
+   if (!result) \
+      SAME_DATES(st); \
+   return result; \
+}
+STAT_CALL(stat, (const char *path, struct stat *st), (path, st))
+STAT_CALL(stat64, (const char *path, struct stat64 *st), (path, st))
+STAT_CALL(lstat, (const char *path, struct stat *st), (path, st))
+STAT_CALL(fstat, (int fd, struct stat *st), (fd, st))
+STAT_CALL(fstatat, (int fd, const char *path, struct stat *st, int flags), (fd, path, st, flags))
+int statvfs(const char *path, struct statvfs *vfs)
+{
+   static int (*real)(const char *, struct statvfs *);
+   int result;
+   if (!real)
+      *(void **)&real = dlsym(RTLD_NEXT, "statvfs");
+   result = real(path, vfs);
+   if (!result)
+      vfs->f_bavail = vfs->f_bfree = vfs->f_blocks / 2;
+   return result;
+}
+#endif
+
 /* Every allocation in the process comes through here (glibc only), so that a
  * run can count those made after a given frame. */
 static unsigned long heap_calls;

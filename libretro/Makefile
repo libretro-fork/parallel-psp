@@ -514,7 +514,7 @@ test/tesscachetest-asan: $(CURVE_ASAN_OBJECTS) $(TEST_OBJECTS)
 	$(LD) $(LINKOUT)$@ $(CURVE_ASAN_OBJECTS) $(filter-out $(CURVE_ASAN_SOURCES:.cpp=.o),$(TEST_OBJECTS)) $(TEST_LDFLAGS) $(GL_LIB) $(CURVE_ASAN_FLAGS)
 
 test/lrtest: test/lrtest.c
-	$(CC) -O2 $(SANITIZE) -I$(LIBRETROCOMMONDIR)/include -o $@ $< -ldl
+	$(CC) -O2 $(SANITIZE) -I$(LIBRETROCOMMONDIR)/include -rdynamic -o $@ $< -ldl
 
 test/lrgltest: test/lrgltest.c
 	$(CC) -O2 $(SANITIZE) -I$(LIBRETROCOMMONDIR)/include -o $@ $< -ldl -lEGL -lGL

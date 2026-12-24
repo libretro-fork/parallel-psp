@@ -45,8 +45,7 @@ one() {
 }
 export -f one
 export here root work
-# gpu/complex keeps its files' dates in memory, which are the host's.
-find "$root/pspautotests/tests" -name '*.prx' | grep -v gpu/complex/ | grep -- "$1" | sort | xargs -P"$(nproc)" -I{} bash -c 'one "$@"' _ {} > "$work/results"
+find "$root/pspautotests/tests" -name '*.prx' | grep -- "$1" | sort | xargs -P"$(nproc)" -I{} bash -c 'one "$@"' _ {} > "$work/results"
 grep -v '^ok: ' "$work/results"
 echo "states: $(grep -c '^ok: ' "$work/results") programs give the same ones"
 ! grep -q '^FAIL' "$work/results"

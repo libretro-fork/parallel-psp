@@ -61,6 +61,7 @@
 #include "Common/Net/Cancel.h"
 #include "ext/aemu_postoffice_client/postoffice_client.h"
 #include "Core/HLE/adhoc_link.h"
+#include "Core/HLE/AdhocLinkState.h"
 #include "Common/Thread/Thread.h"
 #include "Common/Thread/MpscQueue.h"
 
@@ -1414,7 +1415,7 @@ static int ptp_accept_postoffice(int idx, SceNetEtherAddr *saddr, uint16_t *spor
 
 	// we have a new socket
 	handle_relay_connect_success();
-	AdhocSocket *internal = (AdhocSocket *)malloc(sizeof(AdhocSocket));
+	AdhocSocket *internal = (AdhocSocket *)calloc(1, sizeof(AdhocSocket));
 	if (internal == NULL) {
 		ERROR_LOG(Log::sceNet, "%s: critical: ran out of heap memory while accepting new connection", __func__);
 		PtpClose(new_ptp_socket);
@@ -1916,13 +1917,15 @@ int WaitBlockingAdhocSocket(u64 threadSocketId, int type, int pspSocketId, void*
 }
 
 void __NetAdhocDoState(PointerWrap &p) {
-	auto s = p.Section("sceNetAdhoc", 1, 10);
+	auto s = p.Section("sceNetAdhoc", 1, 11);
 	if (!s)
 		return;
 
 	auto cur_netAdhocInited = netAdhocInited;
 	auto cur_netAdhocctlInited = netAdhocctlInited;
 	SaveNetAdhocMatchingInited();
+	bool savedNetAdhocInited = netAdhocInited;
+	bool savedNetAdhocctlInited = netAdhocctlInited;
 
 	Do(p, netAdhocInited);
 	Do(p, netAdhocctlInited);
@@ -2025,6 +2028,19 @@ void __NetAdhocDoState(PointerWrap &p) {
 		netAdhocInited = cur_netAdhocInited;
 
 		isAdhocctlNeedLogin = false;
+	}
+
+	// On a link everything goes on where it was: the frontend saves the other consoles and
+	// what is in the air with this.
+	bool onLink = adhocOverLink;
+	if (s >= 11)
+		Do(p, onLink);
+	else
+		onLink = false;
+	if (onLink) {
+		Do(p, savedNetAdhocInited);
+		Do(p, savedNetAdhocctlInited);
+		DoAdhocLinkState(p, savedNetAdhocInited, savedNetAdhocctlInited);
 	}
 }
 
@@ -2210,7 +2226,7 @@ static int pdp_create_postoffice(const SceNetEtherAddr *saddr, int sport, int bu
 		return hleLogDebug(Log::sceNet, ERROR_NET_NO_SPACE, "relay disabled");
 	}
 
-	AdhocSocket *internal = (AdhocSocket*)malloc(sizeof(AdhocSocket));
+	AdhocSocket *internal = (AdhocSocket *)calloc(1, sizeof(AdhocSocket));
 	if (internal == NULL) {
 		return hleLogDebug(Log::sceNet, ERROR_NET_NO_SPACE, "net no space");
 	}
@@ -2344,7 +2360,7 @@ int sceNetAdhocPdpCreate(const char *mac, int port, int bufferSize, u32 flag) {
 						}
 
 						// Allocate Memory for Internal Data
-						AdhocSocket * internal = (AdhocSocket*)malloc(sizeof(AdhocSocket));
+						AdhocSocket * internal = (AdhocSocket *)calloc(1, sizeof(AdhocSocket));
 
 						// Allocated Memory
 						if (internal != NULL) {
@@ -3631,6 +3647,9 @@ int NetAdhocctl_Term() {
 			friendFinderThread.join();
 		}
 		FriendFinderStopped();
+		// The ad hoc server would tell the others when the connection closes, whatever state we are in.
+		if (adhocOverLink)
+			adhoclink_logout();
 
 		// TODO: May need to block current thread to make sure all Adhocctl callbacks have been fully executed before terminating Adhoc PSPThread (ie. threadAdhocID).
 
@@ -4431,7 +4450,7 @@ static uint16_t get_random_unused_ptp_port() {
 }
 
 static int ptp_open_postoffice(const SceNetEtherAddr *saddr, uint16_t sport, const SceNetEtherAddr *daddr, uint16_t dport, uint32_t bufsize) {
-	AdhocSocket *internal = (AdhocSocket *)malloc(sizeof(AdhocSocket));
+	AdhocSocket *internal = (AdhocSocket *)calloc(1, sizeof(AdhocSocket));
 	if (internal == NULL) {
 		ERROR_LOG(Log::sceNet, "%s: ran out of heap memory trying to open ptp socket", __func__);
 		return ERROR_NET_NO_SPACE;
@@ -4584,7 +4603,7 @@ static int sceNetAdhocPtpOpen(const char *srcmac, int sport, const char *dstmac,
 						}
 
 						// Allocate Memory
-						AdhocSocket* internal = (AdhocSocket*)malloc(sizeof(AdhocSocket));
+						AdhocSocket* internal = (AdhocSocket *)calloc(1, sizeof(AdhocSocket));
 
 						// Allocated Memory
 						if (internal != NULL) {
@@ -4695,7 +4714,7 @@ int AcceptPtpSocket(int ptpId, int newsocket, sockaddr_in& peeraddr, SceNetEther
 		// Find Peer MAC
 		if (resolveIP(peeraddr.sin_addr.s_addr, &mac)) {
 			// Allocate Memory
-			AdhocSocket* internal = (AdhocSocket*)malloc(sizeof(AdhocSocket));
+			AdhocSocket* internal = (AdhocSocket *)calloc(1, sizeof(AdhocSocket));
 
 			// Allocated Memory
 			if (internal != NULL) {
@@ -5118,7 +5137,7 @@ static int ptp_listen_postoffice(const SceNetEtherAddr *saddr, uint16_t sport, u
 	}
 
 	// server connect delegated to accept
-	AdhocSocket *internal = (AdhocSocket *)malloc(sizeof(AdhocSocket));
+	AdhocSocket *internal = (AdhocSocket *)calloc(1, sizeof(AdhocSocket));
 	if (internal == NULL) {
 		ERROR_LOG(Log::sceNet, "%s: out of heap memory when creating ptp listen socket", __func__);
 		return ERROR_NET_NO_SPACE;
@@ -5266,7 +5285,7 @@ static int sceNetAdhocPtpListen(const char *srcmac, int sport, int bufsize, int 
 						// Switch into Listening Mode
 						if ((iResult = listen(tcpsocket, backlog)) == 0) {
 							// Allocate Memory
-							AdhocSocket* internal = (AdhocSocket*)malloc(sizeof(AdhocSocket));
+							AdhocSocket* internal = (AdhocSocket *)calloc(1, sizeof(AdhocSocket));
 
 							// Allocated Memory
 							if (internal != NULL) {
@@ -5780,6 +5799,10 @@ static int sceNetAdhocGameModeCreateReplica(const char *mac, u32 dataAddr, int s
 		Memory::Memcpy(data, dataAddr, size);
 		//int sock = sceNetAdhocPdpCreate(mac, ADHOC_GAMEMODE_PORT, size, 0);
 		GameModeArea gma = { maxid + 1, size, dataAddr, CoreTiming::GetGlobalTimeUsScaled(), 0, 0, *(SceNetEtherAddr*)mac, data };
+		// One that has left already sends nothing to wait for
+		SceNetAdhocctlPeerInfo *peer = findFriend(&gma.mac);
+		if (peer && peer->last_recv == 0)
+			gma.updateTimestamp = 0;
 		replicaGameModeAreas.push_back(gma);
 		ret = gma.id; // Valid id for replica is higher than 0?
 

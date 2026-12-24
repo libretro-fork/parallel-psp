@@ -10,6 +10,12 @@
  *   LINK_GONE    console:frame: that console is unloaded before that frame
  *   LINK_OFF     console:frame: its wireless LAN switch goes off before that frame
  *   LINK_ALONE   the frontend has no link bus
+ *   LINK_STATE   from:to: the session (each core and the bus) is saved before
+ *                frame from, goes on to frame to, is loaded and goes there
+ *                again: each frame's picture and sound have to be the same,
+ *                and the bus at the end of it
+ *   LINK_FRESH   with it: loaded into a room just started, not the one it is of;
+ *                alone: with no link bus, where it only has to go on
  * Prints what each console's link says ("Link: ..."), a line of hashes for
  * each console, and fails when the bus had to put a call right. */
 
@@ -48,10 +54,21 @@ typedef struct
    void (*run)(void);
    bool (*load)(const struct retro_game_info *);
    void (*unload)(void);
+   size_t (*measure)(void);
+   bool (*save)(void *, size_t);
+   bool (*restore)(const void *, size_t);
 } console_t;
 
 static console_t     consoles[MAX_CONSOLES], *cur;
-static int           nconsoles;
+static struct
+{
+   int      on;
+   unsigned frame;
+   uint64_t picture, sound;
+   size_t   size;
+   void    *data;
+} states[MAX_CONSOLES];
+static int           nconsoles, alone;
 static link_bus_t   *bus;
 static link_sched_t *sched;
 
@@ -130,7 +147,7 @@ static bool env_cb(unsigned cmd, void *data)
          c->updated = 0;
          return true;
       case RETRO_ENVIRONMENT_GET_LINK_INTERFACE:
-         return !getenv("LINK_ALONE") && link_sched_environment(sched, data);
+         return !alone && link_sched_environment(sched, data);
       case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
       case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
       case RETRO_ENVIRONMENT_SET_GEOMETRY:
@@ -172,7 +189,11 @@ static int copy_file(const char *from, const char *to)
 {
    char   buf[65536];
    size_t n;
-   FILE  *in = fopen(from, "rb"), *out = fopen(to, "wb");
+   FILE  *in = fopen(from, "rb"), *out;
+
+   /* one of the same name may still be in use */
+   unlink(to);
+   out = fopen(to, "wb");
 
    if (!in || !out)
       return 1;
@@ -207,6 +228,7 @@ static int start(console_t *c, const char *core, const char *work, const char *c
    SYM(set_poll, "retro_set_input_poll"); SYM(set_state, "retro_set_input_state");
    SYM(init, "retro_init"); SYM(deinit, "retro_deinit"); SYM(run, "retro_run");
    SYM(load, "retro_load_game"); SYM(unload, "retro_unload_game");
+   SYM(measure, "retro_serialize_size"); SYM(save, "retro_serialize"); SYM(restore, "retro_unserialize");
 
    enter(c);
    c->set_environment(env_cb); c->set_video(video_cb); c->set_audio(audio_cb);
@@ -242,23 +264,69 @@ static void run_console(void *user)
    c->frame++;
 }
 
+static int save_session(void **bus_state, size_t *bus_size)
+{
+   int i;
+
+   *bus_size  = link_bus_save_size(bus);
+   *bus_state = malloc(*bus_size);
+   if (!link_bus_save(bus, *bus_state, *bus_size))
+      return 1;
+   for (i = 0; i < nconsoles; i++)
+   {
+      console_t *c = &consoles[i];
+      bool       ok;
+
+      states[i].on = c->on;
+      if (!c->on)
+         continue;
+      enter(c);
+      states[i].size = c->measure();
+      states[i].data = malloc(states[i].size);
+      ok             = c->save(states[i].data, states[i].size);
+      link_sched_leave(sched);
+      states[i].frame   = c->frame;
+      states[i].picture = c->picture;
+      states[i].sound   = c->sound;
+      if (!ok)
+         return 1;
+   }
+   return 0;
+}
+
+static int load_session(void *bus_state, size_t bus_size)
+{
+   bool ok = true;
+   int  i;
+
+   for (i = 0; i < nconsoles && ok; i++)
+   {
+      console_t *c = &consoles[i];
+
+      if (!states[i].on)
+         continue;
+      enter(c);
+      ok = c->restore(states[i].data, states[i].size);
+      link_sched_leave(sched);
+      free(states[i].data);
+      c->frame   = states[i].frame;
+      c->picture = states[i].picture;
+      c->sound   = states[i].sound;
+   }
+   for (i = 0; i < nconsoles; i++)
+      link_bus_renumbered(bus, i);
+   ok = ok && (alone || link_bus_load(bus, bus_state, bus_size));
+   free(bus_state);
+   return !ok;
+}
+
 static void resumed(void *user) { cur = (console_t *)user; }
 
-int main(int argc, char **argv)
+/* A room with every console in it, booted */
+static int start_all(const char *core, const char *work, char **content)
 {
-   unsigned frames, frame, gone_at = 0, off_at = 0;
-   int      gone = -1, off = -1, fails = 0, i;
    uint64_t targets[MAX_CONSOLES];
-   struct link_bus_counts counts;
-
-   nconsoles = argc - 4;
-   if (nconsoles < 1 || nconsoles > MAX_CONSOLES)
-      return 2;
-   frames = (unsigned)atoi(argv[3]);
-   if (getenv("LINK_GONE"))
-      sscanf(getenv("LINK_GONE"), "%d:%u", &gone, &gone_at);
-   if (getenv("LINK_OFF"))
-      sscanf(getenv("LINK_OFF"), "%d:%u", &off, &off_at);
+   int      i;
 
    bus   = link_bus_new(nconsoles);
    sched = link_sched_new(bus);
@@ -267,11 +335,12 @@ int main(int argc, char **argv)
       link_sched_set_pick(sched, LINK_SCHED_PICK_REVERSED, 0);
    for (i = 0; i < nconsoles; i++)
    {
+      memset(&consoles[i], 0, sizeof(consoles[i]));
       consoles[i].n = i;
       link_sched_add(sched, run_console, &consoles[i], 16 << 20);
    }
    for (i = 0; i < nconsoles; i++)
-      if (start(&consoles[i], argv[1], argv[2], argv[4 + i]))
+      if (start(&consoles[i], core, work, content[i]))
          return 1;
 
    /* Each console boots with its switch off, and stands still once it has:
@@ -300,9 +369,83 @@ int main(int argc, char **argv)
       c->frame   = 0;
       c->picture = c->sound = 14695981039346656037ULL;
    }
+   return 0;
+}
+
+static void stop_all(void)
+{
+   int i;
+
+   for (i = 0; i < nconsoles; i++)
+      if (consoles[i].on)
+         stop(&consoles[i]);
+   link_sched_free(sched);
+   link_bus_free(bus);
+}
+
+int main(int argc, char **argv)
+{
+   unsigned frames, frame, gone_at = 0, off_at = 0, from = 0, to = 0;
+   int      gone = -1, off = -1, fails = 0, again = 0, differs = 0, i;
+   uint64_t *seen = NULL, bus_end = 0;
+   void     *bus_state = NULL;
+   size_t    bus_size = 0;
+   uint64_t targets[MAX_CONSOLES];
+   struct link_bus_counts counts;
+
+   nconsoles = argc - 4;
+   if (nconsoles < 1 || nconsoles > MAX_CONSOLES)
+      return 2;
+   frames = (unsigned)atoi(argv[3]);
+   alone  = getenv("LINK_ALONE") != NULL;
+   if (getenv("LINK_GONE"))
+      sscanf(getenv("LINK_GONE"), "%d:%u", &gone, &gone_at);
+   if (getenv("LINK_OFF"))
+      sscanf(getenv("LINK_OFF"), "%d:%u", &off, &off_at);
+   if (getenv("LINK_STATE"))
+   {
+      if (sscanf(getenv("LINK_STATE"), "%u:%u", &from, &to) != 2 || from >= to || to >= frames)
+         return 2;
+      seen = (uint64_t *)calloc((size_t)(to - from) * nconsoles, 2 * sizeof(*seen));
+   }
+
+   if (start_all(argv[1], argv[2], &argv[4]))
+      return 1;
 
    for (frame = 0; frame < frames; frame++)
    {
+      if (to && frame == from && !again && save_session(&bus_state, &bus_size))
+      {
+         printf("the session does not save\n");
+         return 1;
+      }
+      if (to && frame == to && again == 1)
+      {
+         if (!alone && link_bus_hash(bus) != bus_end)
+         {
+            printf("the bus ends up different after a load\n");
+            fails++;
+         }
+         again = 2;
+      }
+      if (to && frame == to && !again)
+      {
+         bus_end = link_bus_hash(bus);
+         if (getenv("LINK_FRESH"))
+         {
+            stop_all();
+            alone = !strcmp(getenv("LINK_FRESH"), "alone");
+            if (start_all(argv[1], argv[2], &argv[4]))
+               return 1;
+         }
+         if (load_session(bus_state, bus_size))
+         {
+            printf("the session does not load\n");
+            return 1;
+         }
+         again = 1;
+         frame = from;
+      }
       if (gone >= 0 && gone < nconsoles && frame == gone_at && consoles[gone].on)
          stop(&consoles[gone]);
       if (off >= 0 && off < nconsoles && frame == off_at)
@@ -319,6 +462,20 @@ int main(int argc, char **argv)
       {
          printf("frame %u: the bus was released: no console could go on\n", frame);
          return 1;
+      }
+      for (i = 0; i < nconsoles && to && frame >= from && frame < to; i++)
+      {
+         uint64_t *was = &seen[((frame - from) * nconsoles + i) * 2];
+
+         if (again == 1 && !alone && !(differs & 1 << i) && (was[0] != consoles[i].picture || was[1] != consoles[i].sound))
+         {
+            printf("console %d frame %u: another %s after a load\n", i, frame,
+                  was[0] != consoles[i].picture ? "picture" : "sound");
+            differs |= 1 << i;
+            fails++;
+         }
+         was[0] = consoles[i].picture;
+         was[1] = consoles[i].sound;
       }
    }
 
@@ -337,11 +494,9 @@ int main(int argc, char **argv)
    {
       printf("console %d: %u frames picture %016llx sound %016llx\n", i, consoles[i].frame,
             (unsigned long long)consoles[i].picture, (unsigned long long)consoles[i].sound);
-      if (consoles[i].on)
-         stop(&consoles[i]);
    }
-   link_sched_free(sched);
-   link_bus_free(bus);
+   stop_all();
+   free(seen);
    printf("%d problems\n", fails);
    return fails != 0;
 }

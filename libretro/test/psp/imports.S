@@ -2,7 +2,8 @@
  * info, and the imports, each a stub that the loader fills in.
  *
  * clang passes the fifth and later arguments on the stack, and the PSP takes
- * them in $t0 to $t3, so each function goes through a few loads first. */
+ * them in $t0 to $t3 and then on the stack, so each function goes through a
+ * few loads first, and a function that the system calls through one store. */
 
 	.set noreorder
 	.set noat
@@ -49,6 +50,8 @@ stub_\name:
 	.section .text.imports, "ax", @progbits
 	.globl \name
 \name:
+	lw $12, 32($sp)
+	sw $12, 0($sp)
 	lw $8, 16($sp)
 	lw $9, 20($sp)
 	lw $10, 24($sp)
@@ -66,7 +69,7 @@ stub_\name:
 	library wlan, sceWlanDrv, 2
 	import sceWlanGetEtherAddr, 0x0C622081
 	import sceWlanGetSwitchState, 0xD7763699
-	library adhoc, sceNetAdhoc, 14
+	library adhoc, sceNetAdhoc, 20
 	import sceNetAdhocInit, 0xE1D621D7
 	import sceNetAdhocTerm, 0xA62C6F57
 	import sceNetAdhocPdpCreate, 0x6F92741B
@@ -81,7 +84,13 @@ stub_\name:
 	import sceNetAdhocPtpRecv, 0x8BEA2B3E
 	import sceNetAdhocPtpFlush, 0x9AC2EEAC
 	import sceNetAdhocPtpClose, 0x157E6225
-	library ctl, sceNetAdhocctl, 9
+	import sceNetAdhocGameModeCreateMaster, 0x7F75C338
+	import sceNetAdhocGameModeCreateReplica, 0x3278AB0C
+	import sceNetAdhocGameModeUpdateMaster, 0x98C204C8
+	import sceNetAdhocGameModeUpdateReplica, 0xFA324B4E
+	import sceNetAdhocGameModeDeleteMaster, 0xA0229362
+	import sceNetAdhocGameModeDeleteReplica, 0x0B2228E9
+	library ctl, sceNetAdhocctl, 13
 	import sceNetAdhocctlInit, 0xE26F226E
 	import sceNetAdhocctlTerm, 0x9D689E13
 	import sceNetAdhocctlCreate, 0xEC0635C1
@@ -91,6 +100,32 @@ stub_\name:
 	import sceNetAdhocctlGetScanInfo, 0x81AEE1BE
 	import sceNetAdhocctlGetState, 0x75ECD386
 	import sceNetAdhocctlGetPeerList, 0xE162CB14
+	import sceNetAdhocctlCreateEnterGameMode, 0xA5C055CE
+	import sceNetAdhocctlJoinEnterGameMode, 0x1FF89745
+	import sceNetAdhocctlExitGameMode, 0xCF8E084D
+	import sceNetAdhocctlGetGameModeInfo, 0x5A014CE0
+	library matching, sceNetAdhocMatching, 9
+	import sceNetAdhocMatchingInit, 0x2A2A1E07
+	import sceNetAdhocMatchingTerm, 0x7945ECDA
+	import sceNetAdhocMatchingCreate, 0xCA5EDA6F
+	import sceNetAdhocMatchingStart, 0x93EF3843
+	import sceNetAdhocMatchingStop, 0x32B156B3
+	import sceNetAdhocMatchingDelete, 0xF16EAF4F
+	import sceNetAdhocMatchingSelectTarget, 0x5E3D4B79
+	import sceNetAdhocMatchingSendData, 0xF79472D7
+	import sceNetAdhocMatchingGetMembers, 0xC58BCD9E
+
+	/* matching_event(id, event, mac, len, data) */
+	.section .text.matching_called, "ax", @progbits
+	.globl matching_called
+matching_called:
+	addiu $sp, $sp, -24
+	sw $ra, 20($sp)
+	jal matching_event
+	sw $8, 16($sp)
+	lw $ra, 20($sp)
+	jr $ra
+	addiu $sp, $sp, 24
 
 	.section .lib.stub, "a", @progbits
 stubs_end:

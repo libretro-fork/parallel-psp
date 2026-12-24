@@ -765,7 +765,9 @@ void __NetDoState(PointerWrap &p) {
 		// Let's not change "Inited" value when Loading SaveState in the middle of multiplayer to prevent memory & port leaks
 		g_netApctlInited = cur_netApctlInited;
 		netInetInited = cur_netInetInited;
-		g_netInited = cur_netInited;
+		// On a link nothing leaks: the state has it all (DoAdhocLinkState).
+		if (!adhocOverLink)
+			g_netInited = cur_netInited;
 
 		// Discard created resolvers for now (since i'm not sure whether the information in the struct is sufficient or not, and we don't support multi-threading yet anyway)
 		__NetResolverShutdown();

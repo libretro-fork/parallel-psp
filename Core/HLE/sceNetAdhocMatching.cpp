@@ -986,6 +986,15 @@ void actOnBirthPacket(SceNetAdhocMatchingContext * context, SceNetEtherAddr * se
 	SceNetEtherAddr mac;
 	memcpy(&mac, context->rxbuf + 1, sizeof(SceNetEtherAddr));
 
+	// Two that join together are in each other's list of siblings already
+	SceNetAdhocMatchingMemberInternal * known = findPeer(context, &mac);
+	if (known != NULL) {
+		known->state = PSP_ADHOC_MATCHING_PEER_CHILD;
+		known->sending = 0;
+		known->lastping = CoreTiming::GetGlobalTimeUsScaled();
+		return;
+	}
+
 	// Allocate Memory
 	SceNetAdhocMatchingMemberInternal * sibling = (SceNetAdhocMatchingMemberInternal *)malloc(sizeof(SceNetAdhocMatchingMemberInternal));
 
@@ -1500,16 +1509,17 @@ int NetAdhocMatching_Delete(int matchingId) {
 	for (; context != NULL; context = context->next) {
 		// Found matching ID
 		if (context->id == matchingId) {
+			// Stop it first if it's still running, which looks it up in the list
+			if (context->running) {
+				NetAdhocMatching_Stop(matchingId);
+			}
+
 			// Unlink Left (Beginning)
 			if (prev == NULL) contexts = context->next;
 
 			// Unlink Left (Other)
 			else prev->next = context->next;
 
-			// Stop it first if it's still running
-			if (context->running) {
-				NetAdhocMatching_Stop(matchingId);
-			}
 			// Delete the Fake PSP Thread
 			//__KernelDeleteThread(item->matching_thid, SCE_KERNEL_ERROR_THREAD_TERMINATED, "AdhocMatching deleted");
 			//delete item->matchingThread;
@@ -1736,8 +1746,9 @@ int NetAdhocMatching_Start(int matchingId, int evthPri, int evthPartitionId, int
 
 	// Create & Start the Fake PSP Thread ("matching_ev%d" and "matching_io%d")
 	netAdhocMatchingValidateLoopMemory();
+	// Not by the game's call, which returns by a wait of its own: the thread's id, in place of our result.
 	std::string thrname = std::string("MatchingThr") + std::to_string(matchingId);
-	matchingThreads[item->matching_thid] = hleCall(ThreadManForUser, int, sceKernelCreateThread, thrname.c_str(), matchingThreadHackAddr, evthPri, evthStack, 0, 0);
+	matchingThreads[item->matching_thid] = __KernelCreateThread(thrname.c_str(), __KernelGetCurThreadModuleId(), matchingThreadHackAddr, evthPri, evthStack, 0, 0, true);
 	//item->matchingThread = new HLEHelperThread(thrname.c_str(), "sceNetAdhocMatching", "__NetMatchingCallbacks", inthPri, inthStack);
 	if (matchingThreads[item->matching_thid] > 0) {
 		hleCall(ThreadManForUser, int, sceKernelStartThread, matchingThreads[item->matching_thid], 0, 0); //sceKernelStartThread(context->event_thid, sizeof(context), &context);

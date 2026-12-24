@@ -1,5 +1,6 @@
 /* A PSP program for link.sh: CONSOLES consoles meet in a group, talk by
- * datagrams, and send the first of them a long stream each. Console 1, by the
+ * datagrams, send the first of them a long stream each, match up with it, and
+ * share memory in GameMode. Console 1, by the
  * last byte of its address, makes the group; the others look for it. What it
  * prints is the test's. */
 
@@ -13,6 +14,8 @@ typedef unsigned int   u32;
 #define PTP_PORT   0x200
 #define STREAM     100000
 #define CONNECTED  1
+#define GAMEMODE   3
+#define ROUNDS     120
 #define WOULD_BLOCK ((int)0x80410709)
 
 int sceIoWrite(int fd, const void *data, u32 size);
@@ -43,6 +46,28 @@ int sceNetAdhocctlScan(void);
 int sceNetAdhocctlGetScanInfo(int *size, void *buffer);
 int sceNetAdhocctlGetState(int *state);
 int sceNetAdhocctlGetPeerList(int *size, void *buffer);
+
+int sceNetAdhocctlCreateEnterGameMode(const char *group, int type, int count, const void *macs, u32 timeout, int flag);
+int sceNetAdhocctlJoinEnterGameMode(const char *group, const u8 *host, u32 timeout, int flag);
+int sceNetAdhocctlExitGameMode(void);
+int sceNetAdhocctlGetGameModeInfo(void *info);
+int sceNetAdhocGameModeCreateMaster(const void *area, int size);
+int sceNetAdhocGameModeCreateReplica(const u8 *mac, void *area, int size);
+int sceNetAdhocGameModeUpdateMaster(void);
+int sceNetAdhocGameModeUpdateReplica(int id, void *info);
+int sceNetAdhocGameModeDeleteMaster(void);
+int sceNetAdhocGameModeDeleteReplica(int id);
+int sceNetAdhocMatchingInit(u32 pool);
+int sceNetAdhocMatchingTerm(void);
+int sceNetAdhocMatchingCreate(int mode, int peers, int port, int buffer, u32 hello, u32 ping, int tries, u32 resend,
+      void (*called)(void));
+int sceNetAdhocMatchingStart(int id, int prio, int stack, int in_prio, int in_stack, int len, const void *hello);
+int sceNetAdhocMatchingStop(int id);
+int sceNetAdhocMatchingDelete(int id);
+int sceNetAdhocMatchingSelectTarget(int id, const u8 *mac, int len, const void *data);
+int sceNetAdhocMatchingSendData(int id, const u8 *mac, int len, const void *data);
+int sceNetAdhocMatchingGetMembers(int id, int *size, void *buffer);
+void matching_called(void);
 
 struct peer
 {
@@ -328,6 +353,191 @@ static void stream(void)
    sceNetAdhocPtpClose(id, 0);
 }
 
+/* Matching: what the system tells, kept until the program gets to it */
+enum { HELLO = 1, REQUEST, LEAVE, DENY, CANCEL, ACCEPT, ESTABLISHED, TIMEOUT, ERROR, BYE, DATA, DATA_ACK };
+
+static volatile struct { int event, len; u8 mac[6], data[256]; } told[64];
+static volatile u32 told_count;
+
+void matching_event(int id, int event, const u8 *mac, int len, const u8 *opt)
+{
+   u32 at = told_count % 64;
+   int i;
+
+   (void)id;
+   told[at].event = event;
+   told[at].len   = len;
+   for (i = 0; i < 6; i++)
+      told[at].mac[i] = mac[i];
+   for (i = 0; i < len && i < 256; i++)
+      told[at].data[i] = opt[i];
+   told_count++;
+}
+
+static void matching(void)
+{
+   static const u8 names[2][8] = { "welcome", "request" };
+   const int host = self[5] == 1;
+   int id, i, frame, asked = 0, up = 0, sent = 0, got = 0, acks = 0, gone = 0, size;
+   u32 at = 0;
+   u8  mac[6];
+
+   say("matching ", sceNetAdhocMatchingInit(0x20000));
+   id = sceNetAdhocMatchingCreate(host ? 1 : 2, CONSOLES, 0x400, 0x1000, 300000, 300000, 5, 300000, matching_called);
+   say("matching id ", id);
+   say("matching starts ", sceNetAdhocMatchingStart(id, 0x20, 0x1000, 0x20, 0x1000, host ? 8 : 0, names[0]));
+   for (frame = 0; frame < 900 && gone < (host ? CONSOLES - 1 : 1); frame++)
+   {
+      sceDisplayWaitVblankStart();
+      while (at != told_count)
+      {
+         int event = told[at % 64].event, len = told[at % 64].len;
+
+         for (i = 0; i < 6; i++)
+            mac[i] = told[at % 64].mac[i];
+         for (i = 0; i < len && i < 256; i++)
+            data[i] = told[at % 64].data[i];
+         at++;
+         if (event == HELLO)
+         {
+            /* it says so again and again */
+            if (host || asked)
+               continue;
+            asked = 1;
+            sceNetAdhocMatchingSelectTarget(id, mac, 8, names[1]);
+         }
+         if (event == REQUEST)
+            sceNetAdhocMatchingSelectTarget(id, mac, 0, 0);
+         up   += event == ESTABLISHED;
+         acks += event == DATA_ACK;
+         gone += event == BYE || event == LEAVE || event == TIMEOUT;
+         got  += event == DATA;
+         put("matching event ");
+         number((u32)event);
+         put(" from ");
+         number(mac[5]);
+         if (event == DATA)
+            put(right(mac[5], 0, len) ? " right" : " wrong");
+         else if (len == 8)
+         {
+            put(" ");
+            put((const char *)data);
+         }
+         say(" ", len);
+      }
+      if (host && up == CONSOLES - 1 && !sent)
+      {
+         sent = 1;
+         fill(1, 0, 200);
+         for (i = 2; i <= CONSOLES; i++)
+         {
+            memcpy(mac, self, 6);
+            mac[5] = (u8)i;
+            sceNetAdhocMatchingSendData(id, mac, 200, data);
+         }
+      }
+      if (!host && got)
+      {
+         /* the other's answer first, and everybody's as well */
+         for (i = 0; i < 30; i++)
+            sceDisplayWaitVblankStart();
+         size = sizeof(data);
+         sceNetAdhocMatchingGetMembers(id, &size, data);
+         say("members ", size / 12);
+         break;
+      }
+   }
+   if (host)
+      say("answers ", acks);
+   say("matching stops ", sceNetAdhocMatchingStop(id));
+   say("matching goes ", sceNetAdhocMatchingDelete(id));
+   sceNetAdhocMatchingTerm();
+}
+
+/* GameMode: everyone writes an area of its own, and reads the others' */
+static void gamemode(void)
+{
+   static u32 master[16], replica[CONSOLES][16];
+   static u8  macs[CONSOLES][6];
+   u32 info[4 + 2 + 16 * 2], last[CONSOLES], late[CONSOLES], seen[CONSOLES];
+   int id[CONSOLES], i, j, frame, whole = 1;
+
+   for (i = 0; i < CONSOLES; i++)
+   {
+      memcpy(macs[i], self, 6);
+      macs[i][5] = (u8)(i + 1);
+      last[i] = late[i] = seen[i] = 0;
+   }
+   if (self[5] == 1)
+      say("gamemode ", sceNetAdhocctlCreateEnterGameMode("GAME", 1, CONSOLES, macs, 10000000, 0));
+   else
+   {
+      /* the host first */
+      for (i = 0; i < 30; i++)
+         sceDisplayWaitVblankStart();
+      say("gamemode ", sceNetAdhocctlJoinEnterGameMode("GAME", macs[0], 10000000, 0));
+   }
+   for (i = 0; i < 900 && state() != GAMEMODE; i++)
+      sceDisplayWaitVblankStart();
+   say("state ", state());
+   memset(info, 0, sizeof(info));
+   sceNetAdhocctlGetGameModeInfo(info);
+   put("in it");
+   for (i = 0; i < CONSOLES; i++)
+      say(" ", ((u8 *)&info[1])[i * 6 + 5]);
+   for (i = 0; i < 16; i++)
+      master[i] = 0;
+   say("master ", sceNetAdhocGameModeCreateMaster(master, sizeof(master)));
+   for (i = 0; i < CONSOLES; i++)
+      if (i + 1 != self[5])
+      {
+         id[i] = sceNetAdhocGameModeCreateReplica(macs[i], replica[i], sizeof(replica[i]));
+         say("replica ", id[i]);
+      }
+   for (frame = 1; frame <= ROUNDS; frame++)
+   {
+      for (i = 0; i < 16; i++)
+         master[i] = (u32)frame * 16 + (u32)i + ((u32)self[5] << 24);
+      sceNetAdhocGameModeUpdateMaster();
+      sceDisplayWaitVblankStart();
+      for (i = 0; i < CONSOLES; i++)
+      {
+         u32 now;
+
+         if (i + 1 == self[5])
+            continue;
+         sceNetAdhocGameModeUpdateReplica(id[i], 0);
+         now = (replica[i][0] & 0xFFFFFF) / 16;
+         if (!now)
+            continue;
+         for (j = 0; j < 16; j++)
+            whole &= replica[i][j] == now * 16 + (u32)j + ((u32)(i + 1) << 24);
+         whole   &= now >= last[i];
+         seen[i] += now != last[i];
+         last[i]  = now;
+         if (frame > 30 && now < (u32)frame && (u32)frame - now > late[i])
+            late[i] = (u32)frame - now;
+      }
+   }
+   for (i = 0; i < CONSOLES; i++)
+   {
+      if (i + 1 == self[5])
+         continue;
+      put("area of ");
+      number((u32)i + 1);
+      put(whole ? " right, seen " : " wrong, seen ");
+      number(seen[i]);
+      say(" late ", (int)late[i]);
+   }
+   for (i = 0; i < 30; i++)
+      sceDisplayWaitVblankStart();
+   for (i = 0; i < CONSOLES; i++)
+      if (i + 1 != self[5])
+         sceNetAdhocGameModeDeleteReplica(id[i]);
+   sceNetAdhocGameModeDeleteMaster();
+   say("gamemode ends ", sceNetAdhocctlExitGameMode());
+}
+
 int start(void)
 {
    int i;
@@ -346,7 +556,12 @@ int start(void)
       stream();
    for (i = 0; i < 30; i++)
       sceDisplayWaitVblankStart();
+   matching();
    say("leave ", sceNetAdhocctlDisconnect());
+   for (i = 0; i < 30; i++)
+      sceDisplayWaitVblankStart();
+   say("state ", state());
+   gamemode();
    for (i = 0; i < 30; i++)
       sceDisplayWaitVblankStart();
    say("state ", state());

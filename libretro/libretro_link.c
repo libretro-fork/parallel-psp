@@ -133,6 +133,35 @@ void psplink_unload(void)
    psplink_forget();
 }
 
+void psplink_save(struct psplink_saved *saved)
+{
+   memset(saved, 0, sizeof(*saved));
+   saved->tick     = psplink_tick;
+   saved->frame    = psplink_frame;
+   saved->changed  = psplink_changed;
+   saved->count    = psplink_count;
+   saved->self     = psplink_self;
+   saved->announce = psplink_announce;
+   memcpy(saved->mac, psplink_mac, sizeof(saved->mac));
+   memcpy(saved->nick, psplink_nick, sizeof(saved->nick));
+   memcpy(saved->heard, psplink_heard, sizeof(saved->heard));
+}
+
+void psplink_restore(const struct psplink_saved *saved)
+{
+   psplink_tick     = saved->tick;
+   psplink_frame    = saved->frame;
+   psplink_changed  = saved->changed;
+   psplink_count    = saved->count;
+   psplink_self     = saved->self;
+   psplink_announce = saved->announce;
+   memcpy(psplink_mac, saved->mac, sizeof(psplink_mac));
+   memcpy(psplink_nick, saved->nick, sizeof(psplink_nick));
+   memcpy(psplink_heard, saved->heard, sizeof(psplink_heard));
+   psplink_box_clear(&psplink_in);
+   psplink_box_clear(&psplink_out);
+}
+
 int psplink_has_bus(void)
 {
    return psplink_have;

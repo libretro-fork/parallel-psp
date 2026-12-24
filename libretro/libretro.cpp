@@ -38,6 +38,7 @@
 #include "Core/HLE/sceUtility.h"
 #include "Core/HLE/__sceAudio.h"
 #include "Core/HLE/proAdhoc.h"
+#include "Core/HLE/adhoc_link.h"
 #include "Core/HW/MemoryStick.h"
 #include "Core/MemMap.h"
 #include "Core/System.h"
@@ -1744,6 +1745,9 @@ size_t retro_serialize_size(void)
    ctx->LockGPU();
    size_t measured = CChunkFileReader::MeasurePtr(state);
    ctx->UnlockGPU();
+   // The sockets' buffers fill and empty: a frontend may ask only once.
+   if (adhocOverLink)
+      measured += adhoclink_state_size();
    return (measured + 0x800000) & ~0x7FFFFF;
    // We don't unpause intentionally
 }

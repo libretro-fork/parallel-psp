@@ -133,6 +133,39 @@ void adhoclink_reset(void)
       sockets[i].type = FREE;
 }
 
+int adhoclink_state(int part, void **data, size_t *len)
+{
+   struct link_socket *s;
+
+   if (part == 0)
+   {
+      *data = &net;
+      *len  = sizeof(net);
+      return 1;
+   }
+   if (part > 2 * SOCKETS)
+      return 0;
+   s     = &sockets[(part - 1) / 2];
+   *data = part & 1 ? (void *)s : (void *)s->buffer;
+   *len  = part & 1 ? offsetof(struct link_socket, buffer) : s->type != FREE && s->used ? BUFFER : 0;
+   return 1;
+}
+
+size_t adhoclink_state_size(void)
+{
+   return sizeof(net) + sizeof(sockets);
+}
+
+int adhoclink_socket_number(const void *socket)
+{
+   return socket ? (int)((const struct link_socket *)socket - sockets) + 1 : 0;
+}
+
+void *adhoclink_socket(int number)
+{
+   return number > 0 && number <= SOCKETS ? &sockets[number - 1] : NULL;
+}
+
 /* ---- buffers ---- */
 
 static void buffer_put(struct link_socket *s, const void *data, uint32_t len)
@@ -666,6 +699,13 @@ void adhoclink_leave(void)
    net.in_group = 0;
    net.joining  = 0;
    net.tell     = 1;
+}
+
+void adhoclink_logout(void)
+{
+   adhoclink_leave();
+   net.scanning    = 0;
+   net.event_count = 0;
 }
 
 void adhoclink_scan(void)

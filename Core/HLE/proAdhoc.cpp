@@ -930,7 +930,8 @@ void sendGenericMessage(SceNetAdhocMatchingContext * context, int stack, SceNetE
 		header->optlen = optlen;
 
 		// Set Optional Data
-		memcpy(memory + sizeof(ThreadMessage), opt, optlen);
+		if (optlen > 0)
+			memcpy(memory + sizeof(ThreadMessage), opt, optlen);
 
 		// Link Thread Message
 		if (stack == PSP_ADHOC_MATCHING_EVENT_STACK) linkEVMessage(context, header);
@@ -1830,6 +1831,72 @@ static void ApplyServerPacket(uint8_t *rx) {
 	}
 }
 
+// An address for each console, from its number: the peer list goes by it.
+static u32 RoomIP(int number) {
+	const u8 ip[4] = { 10, 0, 0, (u8)number };
+	u32 value;
+	memcpy(&value, ip, sizeof(value));
+	return value;
+}
+
+// What came of the game's calls, as the packets that the ad hoc server would send.
+static void ApplyRoomEvents() {
+	adhoclink_event event;
+	while (adhoclink_next_event(&event)) {
+		switch (event.type) {
+		case ADHOCLINK_PEER_JOINED: {
+			SceNetAdhocctlConnectPacketS2C packet{};
+			packet.base.opcode = OPCODE_CONNECT;
+			memcpy(packet.name.data, event.nick, sizeof(packet.name.data));
+			memcpy(packet.mac.data, event.mac, sizeof(packet.mac.data));
+			packet.ip = RoomIP(event.number);
+			ApplyServerPacket((uint8_t *)&packet);
+			break;
+		}
+		case ADHOCLINK_PEER_LEFT: {
+			SceNetAdhocctlDisconnectPacketS2C packet{};
+			packet.base.opcode = OPCODE_DISCONNECT;
+			packet.ip = RoomIP(event.number);
+			ApplyServerPacket((uint8_t *)&packet);
+			break;
+		}
+		case ADHOCLINK_JOINED: {
+			SceNetAdhocctlConnectBSSIDPacketS2C packet{};
+			packet.base.opcode = OPCODE_CONNECT_BSSID;
+			memcpy(packet.mac.data, event.mac, sizeof(packet.mac.data));
+			ApplyServerPacket((uint8_t *)&packet);
+			break;
+		}
+		case ADHOCLINK_GROUP_FOUND: {
+			SceNetAdhocctlScanPacketS2C packet{};
+			packet.base.opcode = OPCODE_SCAN;
+			memcpy(packet.group.data, event.group, sizeof(packet.group.data));
+			memcpy(packet.mac.data, event.mac, sizeof(packet.mac.data));
+			ApplyServerPacket((uint8_t *)&packet);
+			break;
+		}
+		case ADHOCLINK_SCAN_DONE: {
+			SceNetAdhocctlPacketBase packet{ OPCODE_SCAN_COMPLETE };
+			ApplyServerPacket((uint8_t *)&packet);
+			break;
+		}
+		}
+	}
+}
+
+static void SetServerConnected(const sockaddr &localIP) {
+	g_friendFinderLoginPending = false;
+	isAdhocctlNeedLogin = false;
+	if (!g_adhocServerConnected) {
+		g_adhocServerConnected = true;
+		LocalIP = localIP;
+		// At this point we are most-likely not in a Group within the Adhoc Server, so we should probably reset AdhocctlState
+		adhocctlState = ADHOCCTL_STATE_DISCONNECTED;
+		netAdhocGameModeEntered = false;
+		isAdhocctlBusy = false;
+	}
+}
+
 void FriendFinderProcess() {
 	auto n = GetI18NCategory(I18NCat::NETWORKING);
 	g_friendFinderEvents.Drain([&](FriendFinderEvent &&ev) {
@@ -1838,16 +1905,7 @@ void FriendFinderProcess() {
 			g_adhocServerIP = ev.addr;
 			break;
 		case FriendFinderEventType::CONNECTED:
-			g_friendFinderLoginPending = false;
-			isAdhocctlNeedLogin = false;
-			if (!g_adhocServerConnected) {
-				g_adhocServerConnected = true;
-				LocalIP = ev.localIP;
-				// At this point we are most-likely not in a Group within the Adhoc Server, so we should probably reset AdhocctlState
-				adhocctlState = ADHOCCTL_STATE_DISCONNECTED;
-				netAdhocGameModeEntered = false;
-				isAdhocctlBusy = false;
-			}
+			SetServerConnected(ev.localIP);
 			break;
 		case FriendFinderEventType::LOGIN_FAILED:
 			g_friendFinderLoginPending = false;
@@ -1873,6 +1931,10 @@ void FriendFinderProcess() {
 		return;
 	}
 
+	if (adhocOverLink) {
+		ApplyRoomEvents();
+	}
+
 	// Reconnect when disconnected while Adhocctl is still inited. Retries only on demand.
 	if (isAdhocctlNeedLogin && !g_friendFinderLoginPending) {
 		if (MetaSocket() == (int)INVALID_SOCKET && netAdhocctlInited && g_Config.bEnableWlan) {
@@ -1886,8 +1948,7 @@ void FriendFinderProcess() {
 
 			if (adhocOverLink) {
 				adhoclink_login(product_code.data);
-				g_friendFinderLoginPending = true;
-				PostFriendFinderEvent({ FriendFinderEventType::CONNECTED });
+				SetServerConnected(sockaddr{});
 				return;
 			}
 
@@ -1936,66 +1997,9 @@ int SendToRoom(const u8 *packet, int len) {
 	return len;
 }
 
-template <typename T>
-static void PostRoomPacket(const T &packet) {
-	FriendFinderEvent ev{ FriendFinderEventType::PACKET };
-	ev.packet.assign((const u8 *)&packet, (const u8 *)&packet + sizeof(packet));
-	PostFriendFinderEvent(std::move(ev));
-}
-
-// An address for each console, from its number: the peer list goes by it.
-static u32 RoomIP(int number) {
-	const u8 ip[4] = { 10, 0, 0, (u8)number };
-	u32 value;
-	memcpy(&value, ip, sizeof(value));
-	return value;
-}
-
 void AdhocLinkFrame() {
-	if (!adhocOverLink)
-		return;
-	adhoclink_frame();
-	adhoclink_event event;
-	while (adhoclink_next_event(&event)) {
-		switch (event.type) {
-		case ADHOCLINK_PEER_JOINED: {
-			SceNetAdhocctlConnectPacketS2C packet{};
-			packet.base.opcode = OPCODE_CONNECT;
-			memcpy(packet.name.data, event.nick, sizeof(packet.name.data));
-			memcpy(packet.mac.data, event.mac, sizeof(packet.mac.data));
-			packet.ip = RoomIP(event.number);
-			PostRoomPacket(packet);
-			break;
-		}
-		case ADHOCLINK_PEER_LEFT: {
-			SceNetAdhocctlDisconnectPacketS2C packet{};
-			packet.base.opcode = OPCODE_DISCONNECT;
-			packet.ip = RoomIP(event.number);
-			PostRoomPacket(packet);
-			break;
-		}
-		case ADHOCLINK_JOINED: {
-			SceNetAdhocctlConnectBSSIDPacketS2C packet{};
-			packet.base.opcode = OPCODE_CONNECT_BSSID;
-			memcpy(packet.mac.data, event.mac, sizeof(packet.mac.data));
-			PostRoomPacket(packet);
-			break;
-		}
-		case ADHOCLINK_GROUP_FOUND: {
-			SceNetAdhocctlScanPacketS2C packet{};
-			packet.base.opcode = OPCODE_SCAN;
-			memcpy(packet.group.data, event.group, sizeof(packet.group.data));
-			memcpy(packet.mac.data, event.mac, sizeof(packet.mac.data));
-			PostRoomPacket(packet);
-			break;
-		}
-		case ADHOCLINK_SCAN_DONE: {
-			SceNetAdhocctlPacketBase packet{ OPCODE_SCAN_COMPLETE };
-			PostRoomPacket(packet);
-			break;
-		}
-		}
-	}
+	if (adhocOverLink)
+		adhoclink_frame();
 }
 
 void FriendFinderStopped() {

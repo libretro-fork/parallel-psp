@@ -37,6 +37,16 @@ void adhoclink_reset(void);
 /* Once a frame, before the game runs: takes what the frame brought. */
 void adhoclink_frame(void);
 
+/* A save state's: its parts from 0 on, each to be written, or read into place
+ * in that order, as what a part holds says what the next ones are. A part may
+ * be empty. Returns 0 past the last. */
+int adhoclink_state(int part, void **data, size_t *len);
+/* A socket by a number for the state, 0 for none */
+int   adhoclink_socket_number(const void *socket);
+void *adhoclink_socket(int number);
+/* The most the parts come to */
+size_t adhoclink_state_size(void);
+
 /* Datagrams (PDP). A port of 0 is given one of its own. */
 void *adhoclink_pdp_create(uint16_t port);
 void  adhoclink_pdp_delete(void *pdp);
@@ -63,6 +73,8 @@ void  adhoclink_ptp_close(void *ptp);
 
 /* Groups. What comes of these calls arrives as events in later frames. */
 void adhoclink_login(const uint8_t *product);
+/* Out of the group, with no more events */
+void adhoclink_logout(void);
 void adhoclink_join(const uint8_t *group);
 void adhoclink_leave(void);
 void adhoclink_scan(void);

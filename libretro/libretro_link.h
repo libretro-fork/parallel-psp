@@ -38,6 +38,17 @@ struct psplink_station
    char     nick[PSPLINK_NICK_LEN];
 };
 
+/* What a save state holds of it: all but the port, which stays attached. */
+struct psplink_saved
+{
+   uint64_t tick;
+   uint32_t frame, changed, count;
+   int32_t  self, announce;
+   uint8_t  mac[PSPLINK_MAC_LEN];
+   char     nick[PSPLINK_NICK_LEN];
+   struct psplink_station heard[PSPLINK_STATIONS];
+};
+
 /* A message taken off the bus, lent until the next psplink_begin_run */
 struct psplink_msg
 {
@@ -58,6 +69,10 @@ void psplink_unload(void);
  * it is on. mac and nick are this console's. */
 void psplink_begin_run(int radio_on, const uint8_t *mac, const char *nick);
 void psplink_end_run(void);
+
+/* Between two runs */
+void psplink_save(struct psplink_saved *saved);
+void psplink_restore(const struct psplink_saved *saved);
 
 /* The frontend has a bus, whether or not the switch is on. */
 int psplink_has_bus(void);

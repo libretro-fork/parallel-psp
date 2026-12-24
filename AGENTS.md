@@ -119,7 +119,9 @@ for it:
    frame goes out at that frame's end and is heard in the next, so no console waits for
    another. While others are in the air every `retro_run` is a frame, and nothing the link
    does may depend on the host's clock or threads. `Core/HLE/adhoc_link.c` has the ad hoc
-   sockets and groups on it, where the relay and the ad hoc server are otherwise.
+   sockets and groups on it, where the relay and the ad hoc server are otherwise. A console's
+   save state holds all of this (`Core/HLE/AdhocLinkState.cpp`), so that a room goes on from its
+   states as if nothing had happened: what the ad hoc libraries come to keep goes in there too.
    `libretro/test/link.sh` runs consoles on RetroArch's own bus, with a PSP program of our own
    (`libretro/test/psp`, built by clang and lld).
 7. **Renderers: nothing compiled, allocated or copied twice on the draw path.** A pipeline state,

@@ -166,7 +166,8 @@ for it:
    `Tools/CheckSource.py`, run by `libretro/test/run.sh`, fails on a C++ file that isn't in
    `Tools/cxx_left.txt`. From the leaves up: a module is converted once nothing it includes is
    C++, its header works from both languages (`extern "C"`), and its callers are not wrapped but
-   changed. What nothing calls is removed, not converted. The C version gives what the C++ gave,
+   changed. What nothing calls is removed, not converted. A file
+   keeps the copyright notice of the one it was. The C version gives what the C++ gave,
    is not slower, and allocates less: `libretro/test/leaftest.c` holds digests made with both,
    and `libretro/test/expected.sh` what the pspautotests programs print against what a PSP
    printed. `libretro/test/kerneltest.c` runs kernel modules against threads, a clock and

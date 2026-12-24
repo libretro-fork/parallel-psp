@@ -21,10 +21,7 @@
 #include <string>
 #include <string_view>
 
-uint32_t u8_nextchar(const char *s, int *i, size_t size);
-int u8_wc_toutf8(char *dest, uint32_t ch);
-void u8_inc(const char *s, int *i);
-void u8_dec(const char *s, int *i);
+#include "Common/Data/Encoding/Utf8Char.h"
 
 class UTF8 {
 public:

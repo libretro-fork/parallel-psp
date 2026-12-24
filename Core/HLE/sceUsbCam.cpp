@@ -169,7 +169,7 @@ static int sceUsbCamReadMicBlocking(u32 bufAddr, u32 size) {
 	}
 
 	INFO_LOG(Log::HLE, "sceUsbCamReadMicBlocking: size: %d", size);
-	return __MicInput(size >> 1, config->micParam.frequency, bufAddr, CAMERAMIC);
+	return __MicInput(size >> 1, config->micParam.frequency, bufAddr, MIC_CAMERA, true);
 }
 
 static int sceUsbCamReadMic(u32 bufAddr, u32 size) {
@@ -179,11 +179,11 @@ static int sceUsbCamReadMic(u32 bufAddr, u32 size) {
 	}
 
 	INFO_LOG(Log::HLE, "sceUsbCamReadMic: size: %d", size);
-	return __MicInput(size >> 1, config->micParam.frequency, bufAddr, CAMERAMIC, false);
+	return __MicInput(size >> 1, config->micParam.frequency, bufAddr, MIC_CAMERA, false);
 }
 
 static int sceUsbCamGetMicDataLength() {
-	return Microphone::getReadMicDataLength();
+	return __MicReadDataLength();
 }
 
 static int sceUsbCamSetupVideo(u32 paramAddr, u32 workareaAddr, int wasize) {

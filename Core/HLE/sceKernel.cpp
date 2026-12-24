@@ -214,6 +214,7 @@ void __KernelShutdown()
 	__PPGeShutdown();
 
 	__CtrlShutdown();
+	__PowerShutdown();
 	__UtilityShutdown();
 	__GeShutdown();
 	__SasShutdown();
@@ -277,9 +278,9 @@ void __KernelDoState(PointerWrap &p)
 			return;
 
 		__AtracDoState(p);
-		__AudioDoState(p);
-		__CccDoState(p);
-		__CtrlDoState(p);
+		__AudioDoState(&p);
+		__CccDoState(&p);
+		__CtrlDoState(&p);
 		__DisplayDoState(p);
 		__FontDoState(p);
 		__GeDoState(p);
@@ -292,16 +293,16 @@ void __KernelDoState(PointerWrap &p)
 		__VideocodecDoState(p);
 		__NetDoState(p);
 		__NetAdhocDoState(p);
-		__PowerDoState(p);
+		__PowerDoState(&p);
 		__PsmfDoState(p);
 		__PsmfPlayerDoState(p);
-		__RtcDoState(p);
+		__RtcDoState(&p);
 		__SasDoState(p);
 		__SslDoState(&p);
 		__UmdDoState(&p);
 		__UtilityDoState(p);
 		__UsbDoState(&p);
-		__VaudioDoState(p);
+		__VaudioDoState(&p);
 		__HeapDoState(&p);
 
 		__PPGeDoState(p);
@@ -310,7 +311,7 @@ void __KernelDoState(PointerWrap &p)
 		__VideoPmpDoState(p);
 		__AACDoState(p);
 		__UsbGpsDoState(&p);
-		__UsbMicDoState(p);
+		__UsbMicDoState(&p);
 		__RegDoState(p);
 		// These two were written long ago but never called, so older states lack them.
 		__DmacDoState(&p);

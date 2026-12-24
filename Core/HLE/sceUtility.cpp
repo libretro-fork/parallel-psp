@@ -333,25 +333,23 @@ static PSPHtmlViewerDialog *htmlViewerDialog;
 static int oldStatus = -1;
 static std::map<int, u32> currentlyLoadedModules;
 static int volatileUnlockEvent = -1;
-static HLEHelperThread *accessThread = nullptr;
+static helper_thread_t accessThread;
 static bool accessThreadFinished = true;
 static const char *accessThreadState = "initial";
 static int lastSaveStateVersion = -1;
 static int netParamLatestId = 1;
 
 static void CleanupDialogThreads(bool force = false) {
-	if (accessThread) {
-		if (accessThread->Stopped() || accessThreadFinished) {
-			delete accessThread;
-			accessThread = nullptr;
+	if (accessThread.entry) {
+		if (!helper_thread_is_running(&accessThread) || accessThreadFinished) {
+			helper_thread_destroy(&accessThread);
 			accessThreadState = "cleaned up";
 		} else if (force) {
 			ERROR_LOG(Log::sceUtility, "Utility access thread still running, state: %s, dialog=%d/%d", accessThreadState, (int)currentDialogType, currentDialogActive);
 
 			// Try to force shutdown anyway.
-			accessThread->Terminate();
-			delete accessThread;
-			accessThread = nullptr;
+			helper_thread_terminate(&accessThread);
+			helper_thread_destroy(&accessThread);
 			const bool wasInitializing = !strcmp(accessThreadState, "initializing");
 			accessThreadState = "force terminated";
 			// An init thread may hold the lock before FinishInit tells its dialog. A dialog whose
@@ -575,21 +573,11 @@ void __UtilityDoState(PointerWrap &p) {
 	}
 	CoreTiming::RestoreRegisterEvent(volatileUnlockEvent, "UtilityVolatileUnlock", UtilityVolatileUnlock);
 
-	bool hasAccessThread = accessThread != nullptr;
+	bool hasAccessThread = accessThread.entry != 0;
 	if (s >= 4) {
 		Do(p, hasAccessThread);
 		if (hasAccessThread) {
-			if (p.mode == p.MODE_READ && accessThread) {
-				// Do() below would delete the stale host object without Forget(),
-				// letting ~HLEHelperThread run __KernelDeleteThread and free kernel
-				// memory using pre-load ids/blocks against the restored kernel
-				// state. If an id or block was recycled, that kills a live thread
-				// or frees a live allocation. Same pattern as __IoDoState.
-				accessThread->Forget();
-				delete accessThread;
-				accessThread = nullptr;
-			}
-			Do(p, accessThread);
+			helper_thread_do_state(&p, &accessThread);
 			if (p.mode == p.MODE_READ)
 				accessThreadState = "from save state";
 		}
@@ -622,10 +610,8 @@ void __UtilityDoState(PointerWrap &p) {
 		htmlViewerDialog->ResetState();
 	}
 
-	if (!hasAccessThread && accessThread) {
-		accessThread->Forget();
-		delete accessThread;
-		accessThread = nullptr;
+	if (!hasAccessThread && accessThread.entry) {
+		helper_thread_forget(&accessThread);
 		accessThreadState = "cleared from save state";
 	}
 }
@@ -641,11 +627,9 @@ void __UtilityShutdown() {
 	gameSharingDialog->Shutdown(true);
 	htmlViewerDialog->Shutdown(true);
 
-	if (accessThread) {
+	if (accessThread.entry) {
 		// Don't need to free it during shutdown, may have already been freed.
-		accessThread->Forget();
-		delete accessThread;
-		accessThread = nullptr;
+		helper_thread_forget(&accessThread);
 		accessThreadState = "shutdown";
 	}
 	accessThreadFinished = true;
@@ -684,38 +668,38 @@ void UtilityDialogInitialize(UtilityDialogType type, int delayUs, int accessPrio
 	int partDelay = delayUs / 4;
 	accessPriority = HelperPriority(accessPriority);
 	const int dialogPriority = PhasePriority(graphicsPriority, accessPriority);
-	const u32_le insts[] = {
+	const u32 insts[] = {
 		// Make sure we don't discard/deadbeef a0.
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_S0, MIPS_REG_A0, 0),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_S0, MIPS_REG_A0, 0),
 
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_ZERO, 0),
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A1, MIPS_REG_ZERO, 0),
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A2, MIPS_REG_ZERO, 0),
-		(u32_le)MIPS_MAKE_SYSCALL("sceSuspendForUser", "sceKernelVolatileMemLock"),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_ZERO, 0),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A1, MIPS_REG_ZERO, 0),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A2, MIPS_REG_ZERO, 0),
+		(u32)MIPS_MAKE_SYSCALL("sceSuspendForUser", "sceKernelVolatileMemLock"),
 
 		// Loading, at accessThread priority.
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_S0, 0),
-		(u32_le)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityWorkUs"),
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_S0, 0),
-		(u32_le)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityWorkUs"),
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_S0, 0),
-		(u32_le)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityWorkUs"),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_S0, 0),
+		(u32)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityWorkUs"),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_S0, 0),
+		(u32)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityWorkUs"),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_S0, 0),
+		(u32)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityWorkUs"),
 
 		// Setting up the dialog, at graphicsThread priority, then the status goes to RUNNING.
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_ZERO, 0),
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A1, MIPS_REG_ZERO, dialogPriority),
-		(u32_le)MIPS_MAKE_SYSCALL("ThreadManForUser", "sceKernelChangeThreadPriority"),
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_S0, 0),
-		(u32_le)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityWorkUs"),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_ZERO, 0),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A1, MIPS_REG_ZERO, dialogPriority),
+		(u32)MIPS_MAKE_SYSCALL("ThreadManForUser", "sceKernelChangeThreadPriority"),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_S0, 0),
+		(u32)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityWorkUs"),
 
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_ZERO, (int)type),
-		(u32_le)MIPS_MAKE_JR_RA(),
-		(u32_le)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityInitDialog"),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_ZERO, (int)type),
+		(u32)MIPS_MAKE_JR_RA(),
+		(u32)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityInitDialog"),
 	};
 
 	CleanupDialogThreads(true);
-	accessThread = new HLEHelperThread("ScePafJob", insts, (uint32_t)ARRAY_SIZE(insts), accessPriority, 0x200);
-	accessThread->Start(partDelay, 0);
+	helper_thread_create(&accessThread, "ScePafJob", insts, (int)ARRAY_SIZE(insts), accessPriority, 0x200);
+	helper_thread_start(&accessThread, partDelay, 0);
 	accessThreadFinished = false;
 	accessThreadState = "initializing";
 }
@@ -731,43 +715,43 @@ void UtilityDialogShutdown(UtilityDialogType type, int delayUs, int accessPriori
 	// (pspautotests utility/savedata/shutdownstatus). Freak Out calls ShutdownStart from 0x20 and
 	// waits for SHUTDOWN; NFL Street 3 calls it from 111 and then InitStart straight away.
 	const int finalPriority = type == UtilityDialogType::SAVEDATA ? 0x20 : accessPriority;
-	const u32_le insts[] = {
+	const u32 insts[] = {
 		// Make sure we don't discard/deadbeef 'em.
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_S0, MIPS_REG_A0, 0),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_S0, MIPS_REG_A0, 0),
 
 		// Tearing down the dialog, at graphicsThread priority.
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_ZERO, 0),
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A1, MIPS_REG_ZERO, dialogPriority),
-		(u32_le)MIPS_MAKE_SYSCALL("ThreadManForUser", "sceKernelChangeThreadPriority"),
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_S0, 0),
-		(u32_le)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityWorkUs"),
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_S0, 0),
-		(u32_le)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityWorkUs"),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_ZERO, 0),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A1, MIPS_REG_ZERO, dialogPriority),
+		(u32)MIPS_MAKE_SYSCALL("ThreadManForUser", "sceKernelChangeThreadPriority"),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_S0, 0),
+		(u32)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityWorkUs"),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_S0, 0),
+		(u32)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityWorkUs"),
 
 		// Cleaning up at accessThread priority.
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_ZERO, 0),
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A1, MIPS_REG_ZERO, accessPriority),
-		(u32_le)MIPS_MAKE_SYSCALL("ThreadManForUser", "sceKernelChangeThreadPriority"),
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_S0, 0),
-		(u32_le)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityWorkUs"),
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_S0, 0),
-		(u32_le)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityWorkUs"),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_ZERO, 0),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A1, MIPS_REG_ZERO, accessPriority),
+		(u32)MIPS_MAKE_SYSCALL("ThreadManForUser", "sceKernelChangeThreadPriority"),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_S0, 0),
+		(u32)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityWorkUs"),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_S0, 0),
+		(u32)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityWorkUs"),
 
 		// Then the status goes to NONE, from priority finalPriority (see below).
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_ZERO, 0),
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A1, MIPS_REG_ZERO, finalPriority),
-		(u32_le)MIPS_MAKE_SYSCALL("ThreadManForUser", "sceKernelChangeThreadPriority"),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_ZERO, 0),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A1, MIPS_REG_ZERO, finalPriority),
+		(u32)MIPS_MAKE_SYSCALL("ThreadManForUser", "sceKernelChangeThreadPriority"),
 
-		(u32_le)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_ZERO, (int)type),
-		(u32_le)MIPS_MAKE_JR_RA(),
-		(u32_le)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityFinishDialog"),
+		(u32)MIPS_MAKE_ORI(MIPS_REG_A0, MIPS_REG_ZERO, (int)type),
+		(u32)MIPS_MAKE_JR_RA(),
+		(u32)MIPS_MAKE_SYSCALL("sceUtility", "__UtilityFinishDialog"),
 	};
 
 	// Starting the thread reschedules normally, so a caller with worse priority than every phase
 	// only runs again once the status is NONE.
 	CleanupDialogThreads(true);
-	accessThread = new HLEHelperThread("ScePafJob", insts, (uint32_t)ARRAY_SIZE(insts), accessPriority, 0x200);
-	accessThread->Start(partDelay, 0);
+	helper_thread_create(&accessThread, "ScePafJob", insts, (int)ARRAY_SIZE(insts), accessPriority, 0x200);
+	helper_thread_start(&accessThread, partDelay, 0);
 	accessThreadFinished = false;
 	accessThreadState = "shutting down";
 }
@@ -808,10 +792,9 @@ static int sceUtilitySavedataInitStart(u32 paramAddr) {
 		PSPDialog *other = CurrentDialog(currentDialogType);
 		// Its own lock first, so the unlock below only takes one its thread held.
 		other->FinishVolatile();
-		if (accessThread) {
-			accessThread->Terminate();
-			delete accessThread;
-			accessThread = nullptr;
+		if (accessThread.entry) {
+			helper_thread_terminate(&accessThread);
+			helper_thread_destroy(&accessThread);
 			accessThreadFinished = true;
 			accessThreadState = "terminated";
 			// Try to unlock in case other dialog was shutting down.

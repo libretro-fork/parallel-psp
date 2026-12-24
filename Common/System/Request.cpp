@@ -42,7 +42,6 @@ const char *RequestTypeAsString(SystemRequestType type) {
 	case SystemRequestType::NOTIFY_UI_EVENT: return "NOTIFY_UI_EVENT";
 	case SystemRequestType::SET_KEEP_SCREEN_BRIGHT: return "SET_KEEP_SCREEN_BRIGHT";
 	case SystemRequestType::CAMERA_COMMAND: return "CAMERA_COMMAND";
-	case SystemRequestType::MICROPHONE_COMMAND: return "MICROPHONE_COMMAND";
 	case SystemRequestType::RUN_CALLBACK_IN_WNDPROC: return "RUN_CALLBACK_IN_WNDPROC";
 	case SystemRequestType::MOVE_TO_TRASH: return "MOVE_TO_TRASH";
 	case SystemRequestType::IAP_RESTORE_PURCHASES: return "IAP_RESTORE_PURCHASES";

@@ -54,7 +54,6 @@ add_library(Common STATIC
 	Serialize/SerializeList.h
 	Serialize/SerializeMap.h
 	Serialize/SerializeSet.h
-	Data/Collections/FixedSizeQueue.h
 	Data/Collections/Hashmaps.h
 	Data/Collections/TinySet.h
 	Data/Collections/FastVec.h
@@ -69,8 +68,9 @@ add_library(Common STATIC
 	Data/Encoding/Inflate.c
 	Data/Encoding/Inflate.h
 	Data/Encoding/Compression.h
-	Data/Encoding/Shiftjis.h
 	Data/Encoding/Utf8.cpp
+	Data/Encoding/Utf8Char.c
+	Data/Encoding/Utf8Char.h
 	Data/Encoding/Utf8.h
 	Data/Encoding/Utf16.h
 	Data/Format/RIFF.cpp
@@ -216,6 +216,7 @@ add_library(Common STATIC
 	System/Display.cpp
 	System/Display.h
 	System/Application.h
+	System/AudioOutput.h
 	System/System.h
 	System/NativeApp.h
 	System/Request.cpp

@@ -19,7 +19,7 @@
 #include "Core/HLE/sceUsbGps.h"
 #include <time.h>
 
-#include "Core/HLE/sceRtcC.h"
+#include "Core/HLE/sceRtc.h"
 
 typedef enum GpsStatus {
 	GPS_STATE_OFF = 0,

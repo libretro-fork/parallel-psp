@@ -1163,6 +1163,14 @@ int config_psp_model() {
 	return g_Config.iPSPModel;
 }
 
+int config_locked_cpu_speed() {
+	return g_Config.iLockedCPUSpeed;
+}
+
+bool config_sound_enabled() {
+	return g_Config.bEnableSound;
+}
+
 int config_button_preference() {
 	return g_Config.iButtonPreference;
 }

@@ -203,7 +203,7 @@ struct IoAsyncParams {
 };
 
 static IoAsyncParams asyncParams[PSP_COUNT_FDS];
-static HLEHelperThread *asyncThreads[PSP_COUNT_FDS]{};
+static helper_thread_t asyncThreads[PSP_COUNT_FDS];
 static int asyncDefaultPriority = -1;
 
 extern const wait_kind_t asyncWaits;
@@ -326,13 +326,10 @@ static void WaitForAsync(FileNode *f) {
 u64 __IoCompleteAsyncIO(FileNode *f);
 
 static void IoAsyncCleanupThread(int fd) {
-	if (asyncThreads[fd]) {
-		if (!asyncThreads[fd]->Stopped()) {
-			asyncThreads[fd]->Terminate();
-		}
-		delete asyncThreads[fd];
-		asyncThreads[fd] = nullptr;
+	if (helper_thread_is_running(&asyncThreads[fd])) {
+		helper_thread_terminate(&asyncThreads[fd]);
 	}
+	helper_thread_destroy(&asyncThreads[fd]);
 }
 
 static int GetIOTimingMethod() {
@@ -654,10 +651,7 @@ void __IoShutdown() {
 	for (int i = 0; i < PSP_COUNT_FDS; ++i) {
 		asyncParams[i].op = IoAsyncOp::NONE;
 		asyncParams[i].priority = -1;
-		if (asyncThreads[i])
-			asyncThreads[i]->Forget();
-		delete asyncThreads[i];
-		asyncThreads[i] = nullptr;
+		helper_thread_forget(&asyncThreads[i]);
 	}
 	asyncDefaultPriority = -1;
 
@@ -705,28 +699,19 @@ void __IoDoState(PointerWrap &p) {
 	}
 
 	for (int i = 0; i < PSP_COUNT_FDS; ++i) {
-		auto clearThread = [&]() {
-			if (asyncThreads[i])
-				asyncThreads[i]->Forget();
-			delete asyncThreads[i];
-			asyncThreads[i] = nullptr;
-		};
-
 		if (s >= 4) {
 			p.DoVoid(&asyncParams[i], (int)sizeof(IoAsyncParams));
-			bool hasThread = asyncThreads[i] != nullptr;
+			bool hasThread = asyncThreads[i].entry != 0;
 			Do(p, hasThread);
 			if (hasThread) {
-				if (p.GetMode() == p.MODE_READ)
-					clearThread();
-				DoClass(p, asyncThreads[i]);
-			} else if (!hasThread) {
-				clearThread();
+				helper_thread_do_state(&p, &asyncThreads[i]);
+			} else {
+				helper_thread_forget(&asyncThreads[i]);
 			}
 		} else {
 			asyncParams[i].op = IoAsyncOp::NONE;
 			asyncParams[i].priority = -1;
-			clearThread();
+			helper_thread_forget(&asyncThreads[i]);
 		}
 	}
 
@@ -755,19 +740,19 @@ u32 __IoGetFileHandleFromId(u32 id, u32 &outError)
 }
 
 static void IoStartAsyncThread(int id, FileNode *f) {
-	if (asyncThreads[id] && !asyncThreads[id]->Stopped()) {
+	if (helper_thread_is_running(&asyncThreads[id])) {
 		// Wake the thread up.
 		if (asyncParams[id].priority == -1 && sceKernelGetCompiledSdkVersion() >= 0x04020000) {
-			asyncThreads[id]->ChangePriority(KernelCurThreadPriority());
+			helper_thread_set_priority(&asyncThreads[id], KernelCurThreadPriority());
 		}
-		asyncThreads[id]->Resume(WAITTYPE_ASYNCIO, id, 0);
+		helper_thread_resume(&asyncThreads[id], WAITTYPE_ASYNCIO, id, 0);
 	} else {
 		IoAsyncCleanupThread(id);
 		int priority = asyncParams[id].priority;
 		if (priority == -1)
 			priority = KernelCurThreadPriority();
-		asyncThreads[id] = new HLEHelperThread("SceIoAsync", "IoFileMgrForUser", "__IoAsyncFinish", priority, 0x200);
-		asyncThreads[id]->Start(id, 0);
+		helper_thread_create_call(&asyncThreads[id], "SceIoAsync", "IoFileMgrForUser", "__IoAsyncFinish", priority, 0x200);
+		helper_thread_start(&asyncThreads[id], id, 0);
 	}
 	f->pendingAsyncResult = true;
 }
@@ -2163,11 +2148,11 @@ static int sceIoChangeAsyncPriority(int id, int priority) {
 		return hleLogError(Log::sceIo, error, "bad file descriptor");
 	}
 
-	if (asyncThreads[id] && !asyncThreads[id]->Stopped()) {
+	if (helper_thread_is_running(&asyncThreads[id])) {
 		if (priority == -1) {
 			priority = KernelCurThreadPriority();
 		}
-		asyncThreads[id]->ChangePriority(priority);
+		helper_thread_set_priority(&asyncThreads[id], priority);
 	}
 
 	asyncParams[id].priority = priority;
@@ -2913,7 +2898,7 @@ static int IoAsyncFinish(int id) {
 		// Reset this so the Io funcs don't reject the request.
 		f->pendingAsyncResult = false;
 		// Reset the PC back so we will run again on resume.
-		currentMIPS->pc = asyncThreads[id]->Entry();
+		currentMIPS->pc = asyncThreads[id].entry;
 
 		auto &params = asyncParams[id];
 

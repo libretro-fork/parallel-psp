@@ -22,7 +22,7 @@
 
 #include "Core/CompatFlags.h"
 #include "Core/CoreTimingC.h"
-#include "Core/HLE/sceRtcC.h"
+#include "Core/HLE/sceRtc.h"
 
 /* The time when the game started. */
 static time_t start_time;

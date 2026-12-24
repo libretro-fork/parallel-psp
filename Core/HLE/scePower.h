@@ -1,37 +1,44 @@
-// Copyright (c) 2012- PPSSPP Project.
-
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 #pragma once
 
-class PointerWrap;
+#include "Common/CommonTypes.h"
+#include "Common/Serialize/SerializeC.h"
 
-void __PowerInit();
-void __PowerDoState(PointerWrap &p);
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-void Register_scePower();
-void Register_scePower_driver();
-void Register_sceSuspendForUser();
+void __PowerInit(void);
+void __PowerDoState(PointerWrap *p);
+void __PowerShutdown(void);
+
+void Register_scePower(void);
+void Register_scePower_driver(void);
+void Register_sceSuspendForUser(void);
 
 int KernelVolatileMemLock(int type, u32 paddr, u32 psize);
 int KernelVolatileMemUnlock(int type);
 
-// Returns 0 for default.
-int GetLockedCPUSpeedMhz();
-
-// Scales a duration measured at the default 222MHz to the current clock. The whole system runs
-// from the one PLL - CPU, bus, the Media Engine and the GE - so hardware work speeds up with it.
+/* Scales a duration measured at the default 222MHz to the current clock. The whole system runs
+ * from the one PLL - CPU, bus, the Media Engine and the GE - so hardware work speeds up with it. */
 int PowerScaleFromDefaultClock(int us);
+
+#ifdef __cplusplus
+}
+#endif

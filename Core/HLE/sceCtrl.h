@@ -1,32 +1,28 @@
-// Copyright (c) 2012- PPSSPP Project.
-
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 #pragma once
 
-#include "Core/HLE/KernelC.h"
 #include "Common/CommonTypes.h"
+#include "Common/Serialize/SerializeC.h"
 
-class PointerWrap;
-
-void Register_sceCtrl();
-
-const int CTRL_STICK_LEFT = 0;
-// The actual PSP only has one, but HD remasters expose this, maybe also the emulator on the PSP/Vita.
-const int CTRL_STICK_RIGHT = 1;
+#define CTRL_STICK_LEFT  0
+/* The actual PSP only has one, but HD remasters expose this, maybe also the emulator on the PSP/Vita. */
+#define CTRL_STICK_RIGHT 1
 
 #define CTRL_SQUARE     0x8000
 #define CTRL_TRIANGLE   0x1000
@@ -41,7 +37,7 @@ const int CTRL_STICK_RIGHT = 1;
 #define CTRL_LTRIGGER   0x0100
 #define CTRL_RTRIGGER   0x0200
 
-// System-ish buttons.  Not generally used by games.
+/* System-ish buttons.  Not generally used by games. */
 #define CTRL_HOME         0x00010000
 #define CTRL_HOLD         0x00020000
 #define CTRL_WLAN         0x00040000
@@ -56,7 +52,7 @@ const int CTRL_STICK_RIGHT = 1;
 #define CTRL_BACK         0x20000000
 #define CTRL_PLAYPAUSE    0x40000000
 
-// Obscure extra keys that were never mapped to hardware, but can be used to bring up the debug menu in SOTN, see issue #17464
+/* Obscure extra keys that were never mapped to hardware, but can be used to bring up the debug menu in SOTN, see issue #17464 */
 #define CTRL_L3 0x0002
 #define CTRL_R3 0x0004
 #define CTRL_L2 0x0400
@@ -67,32 +63,34 @@ const int CTRL_STICK_RIGHT = 1;
 #define CTRL_MASK_TRIGGER (CTRL_LTRIGGER | CTRL_RTRIGGER)
 #define CTRL_MASK_USER    (CTRL_MASK_DPAD | CTRL_MASK_ACTION | CTRL_START | CTRL_SELECT | CTRL_MASK_TRIGGER | CTRL_HOME | CTRL_HOLD | CTRL_WLAN | CTRL_REMOTE_HOLD | CTRL_VOL_UP | CTRL_VOL_DOWN | CTRL_SCREEN | CTRL_NOTE | CTRL_L2 | CTRL_L3 | CTRL_R2 | CTRL_R3)
 
-void __CtrlInit();
-void __CtrlDoState(PointerWrap &p);
-void __CtrlShutdown();
-void __CtrlVblank();
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-// Clears and sets selected buttons. NOTE: Clearing happens first.
+void __CtrlInit(void);
+void __CtrlDoState(PointerWrap *p);
+void __CtrlShutdown(void);
+void __CtrlVblank(void);
+
+/* Clears and sets selected buttons. NOTE: Clearing happens first. */
 void __CtrlUpdateButtons(u32 bitsToSet, u32 bitsToClear);
 
-// Call this to set the position of an analog stick, ideally when it changes.
-// X and Y values should be from -1 to 1, inclusive, in a square (no need to force to a circle.)
-// No deadzone filtering is done (but note that this applies to the actual PSP as well.)
+/* Call this to set the position of an analog stick, ideally when it changes.
+ * X and Y values should be from -1 to 1, inclusive, in a square (no need to force to a circle.)
+ * No deadzone filtering is done (but note that this applies to the actual PSP as well.) */
 void __CtrlSetAnalogXY(int stick, float x, float y);
 
+/* For use by internal UI like MsgDialog */
+u32 __CtrlPeekButtons(void);
+/* The buttons that were pressed since the last call. */
+u32 __CtrlReadLatch(void);
 
-// For use by internal UI like MsgDialog
-u32 __CtrlPeekButtons();
+/* sceVshBridge has it as vshCtrlReadBufferPositive too. */
+int sceCtrlReadBufferPositive(u32 ctrlDataPtr, u32 nBufs);
 
-// Exposed so sceVshBridge can reuse it directly for vshCtrlReadBufferPositive, matching JPCSP.
-u32 __CtrlReadLatch();
+void Register_sceCtrl(void);
+void Register_sceCtrl_driver(void);
 
-void Register_sceCtrl_driver();
-
-
-namespace SceCtrl {
-	void SetLeftVibration(u16 lVibration);
-	void SetRightVibration(u16 rVibration);
-	void SetVibrationLeftDropout(u8 vibrationLDropout);
-	void SetVibrationRightDropout(u8 vibrationRDropout);
-};
+#ifdef __cplusplus
+}
+#endif

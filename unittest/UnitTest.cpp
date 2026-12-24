@@ -73,6 +73,7 @@
 #endif
 #include "Common/Math/math_util.h"
 #include "Common/System/NativeApp.h"
+#include "Common/System/AudioOutput.h"
 #include "Common/System/System.h"
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/Data/Format/IniFile.h"
@@ -145,9 +146,8 @@ bool System_GetPropertyBool(SystemProperty prop) {
 }
 void System_PostUIMessage(UIMessage message, std::string_view param) {}
 void System_RunOnMainThread(std::function<void()>) {}
-void System_AudioGetDebugStats(char *buf, size_t bufSize) { if (buf) buf[0] = '\0'; }
-void System_AudioClear() {}
-void System_AudioPushSamples(const s32 *audio, int numSamples, float volume) {}
+void audio_output_clear() {}
+void audio_output_push(const s32 *samples, int frames) {}
 std::vector<std::string> System_GetCameraDeviceList() { return std::vector<std::string>(); }
 
 // Temporary hacks around annoying linking errors.  Copied from Headless.
@@ -174,8 +174,6 @@ jclass findClass(const char *name) {
 	return nullptr;
 }
 
-bool System_AudioRecordingIsAvailable() { return false; }
-bool System_AudioRecordingState() { return false; }
 #endif
 
 #ifndef M_PI_2

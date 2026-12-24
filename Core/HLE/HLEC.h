@@ -1,3 +1,20 @@
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
+
 /* What a system call module is made of, for C and C++ alike. */
 
 #pragma once
@@ -101,6 +118,7 @@ void hle_reschedule_callbacks(const char *reason);
 void hle_calls_queued(void);
 /* The instruction for a system call, or one that isn't valid. */
 u32 hle_syscall_op(const char *module, u32 nid);
+u32 hle_syscall_op_by_name(const char *module, const char *func);
 /* That and a return, at the address. */
 void hle_write_syscall(const char *module, u32 nid, u32 address);
 /* printf for the guest: the format's arguments are the call's from firstVarArg on. Writes at most
@@ -138,13 +156,14 @@ static INLINE u64 hleNoLog64(u64 res) { hleLeave(); return res; }
 
 /* HLE_WRAPn(ret, func, kinds of the n arguments) makes Wrap_func for the module's table, which
  * takes the arguments out of the guest's registers and puts the result back.
- *   ret: HLE_RET, or HLE_RET64 (u64), or HLE_VOID.
+ *   ret: HLE_RET, or HLE_RET64 (u64), or HLE_RETF (float), or HLE_VOID.
  *   kinds: N a number of 32 bits, S a string (NULL if the address is no good), P a pointer. */
 #define HLE_ARG_N(n) PARAM(n)
 #define HLE_ARG_S(n) GetCharPointer(PARAM(n))
 #define HLE_ARG_P(n) GetPointerWriteOrException(PARAM(n))
 #define HLE_RET(call) RETURN(call)
 #define HLE_RET64(call) RETURN64(call)
+#define HLE_RETF(call) RETURNF(call);
 #define HLE_VOID(call) call;
 #define HLE_WRAP0(ret, func) \
 	static void Wrap_##func(void) { ret(func()) }

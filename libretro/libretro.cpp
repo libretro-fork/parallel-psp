@@ -14,6 +14,7 @@
 #include "Common/Log/LogManager.h"
 #include "Common/System/Display.h"
 #include "Common/System/NativeApp.h"
+#include "Common/System/AudioOutput.h"
 #include "Common/System/System.h"
 #include "Common/File/FileUtil.h"
 #include "Common/Serialize/Serializer.h"
@@ -79,7 +80,7 @@
 
 #define SAMPLERATE 44100
 
-// Audio output: System_AudioPushSamples() fills it on whichever thread runs the emulator (the
+// Audio output: audio_output_push() fills it on whichever thread runs the emulator (the
 // emu thread with the GL backends), retro_run() drains it to the frontend. Stereo int16 frames.
 static retro_spsc_t output_audio_ring;
 static bool output_audio_ring_ok = false;
@@ -1531,7 +1532,7 @@ void retro_unload_game(void) {
 	ctx->LockGPU();
 	PSP_Shutdown(true);
 	ctx->UnlockGPU();
-	System_AudioClear();
+	audio_output_clear();
 	pendingCheats.Drain([](CheatChange &&) {});
 	g_pendingBoot = false;
 	g_bootErrorString.clear();
@@ -1561,7 +1562,7 @@ void retro_reset(void) {
    ctx->LockGPU();
    PSP_Shutdown(true);
    tu_reset();
-   System_AudioClear();
+   audio_output_clear();
    g_pendingBoot = false;
    free(unserialize_data);
    unserialize_data = nullptr;
@@ -2066,9 +2067,7 @@ inline int16_t Clamp16(int32_t sample) {
    return sample;
 }
 
-void System_AudioPushSamples(const int32_t *audio, int numSamples, float volume) {
-   // We ignore volume here, because it's handled by libretro presumably.
-
+void audio_output_push(const s32 *audio, int numSamples) {
    if (!audio || numSamples <= 0)
       return;
 
@@ -2093,18 +2092,13 @@ void System_AudioPushSamples(const int32_t *audio, int numSamples, float volume)
    }
 }
 
-void System_AudioGetDebugStats(char *buf, size_t bufSize) { if (buf) buf[0] = '\0'; }
-void System_AudioClear() {
+void audio_output_clear() {
    if (!output_audio_ring_ok)
       return;
    retro_atomic_store_release_size(&output_audio_discard_until,
       retro_atomic_load_acquire_size(&output_audio_ring.head));
    retro_atomic_store_release_int(&output_audio_clear_requested, 1);
 }
-#if PPSSPP_PLATFORM(ANDROID) || PPSSPP_PLATFORM(IOS)
-bool System_AudioRecordingIsAvailable() { return false; }
-bool System_AudioRecordingState() { return false; }
-#endif
 // Stub for now.
 std::vector<std::string> System_GetCameraDeviceList() { return std::vector<std::string>(); }
 

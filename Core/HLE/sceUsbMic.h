@@ -1,81 +1,50 @@
-// Copyright (c) 2019- PPSSPP Project.
-
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Copyright (c) 2019- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 #pragma once
 
-#include "sceKernel.h"
+#include <boolean.h>
 
-void Register_sceUsbMic();
+#include "Common/CommonTypes.h"
+#include "Common/Serialize/SerializeC.h"
 
-void __UsbMicInit();
-void __UsbMicShutdown();
-void __UsbMicDoState(PointerWrap &p);
+typedef enum
+{
+	MIC_AUDIO_INPUT,
+	MIC_USB,
+	MIC_CAMERA
+} mic_type_t;
 
-enum MICTYPE {
-	AUDIOINPUT,
-	USBMIC,
-	CAMERAMIC
-};
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-struct MicWaitInfo {
-	SceUID threadID;
-	u32 addr;
-	int needSize;
-	u32 sampleRate;
-};
+void __UsbMicInit(void);
+void __UsbMicShutdown(void);
+void __UsbMicDoState(PointerWrap *p);
 
-class QueueBuf {
-public:
-	QueueBuf(int size);
-	~QueueBuf();
+/* Records into the guest's memory. With block the thread waits until that is done. Returns the
+ * samples, or for the camera the bytes. */
+u32 __MicInput(u32 maxSamples, u32 sampleRate, u32 bufAddr, mic_type_t type, bool block);
+/* The bytes there were of the last one. */
+int __MicReadDataLength(void);
 
-	QueueBuf(const QueueBuf &buf) = delete;
-	QueueBuf& operator=(const QueueBuf &buf) = delete;
+void Register_sceUsbMic(void);
 
-	int push(const u8 *buf, int size);
-	int pop(u8 *buf, int size);
-	void resize(int newSize);
-	void flush();
-	int getAvailableSize() const {
-		return available;
-	}
-	int getStartPos() const;
-
-private:
-	int available = 0;
-	int end = 0;
-	int capacity;  // set in constructor
-	u8 *buf_;
-};
-
-namespace Microphone {
-	int startMic(void *param);
-	int stopMic();
-	bool isHaveDevice();
-	bool isMicStarted();
-	int numNeedSamples();
-	int availableAudioBufSize();
-	int getReadMicDataLength();
-
-	int getAudioData(u8 *buf, int size);
-
-
-	// Deprecated.
-	bool isNeedInput();
+#ifdef __cplusplus
 }
-
-u32 __MicInput(u32 maxSamples, u32 sampleRate, u32 bufAddr, MICTYPE type, bool block = true);
+#endif

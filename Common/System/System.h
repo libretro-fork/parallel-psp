@@ -87,7 +87,6 @@ enum class SystemRequestType {
 
 	// High-level hardware control
 	CAMERA_COMMAND,
-	MICROPHONE_COMMAND,
 
 	RUN_CALLBACK_IN_WNDPROC,
 
@@ -286,23 +285,5 @@ bool System_GetPropertyBool(SystemProperty prop);
 
 std::vector<std::string> System_GetCameraDeviceList();
 
-bool System_AudioRecordingIsAvailable();
-bool System_AudioRecordingState();
-
 // This will be changed to take an enum. Replacement for the old NativeMessageReceived.
 void System_PostUIMessage(UIMessage message, std::string_view param = "");
-
-// For these functions, most platforms will use the implementation provided in UI/AudioCommon.cpp,
-// no need to implement separately.
-void System_AudioGetDebugStats(char *buf, size_t bufSize);
-void System_AudioClear();
-
-// These samples really have 16 bits of value, but can be a little out of range.
-// This is for pushing rate-controlled 44khz audio from emulation.
-// If you push a little too fast, we'll pitch up to a limit, for example.
-// Volume is a unit-range multiplier.
-void System_AudioPushSamples(const int32_t *audio, int numSamples, float volume);
-
-inline void System_AudioResetStatCounters() {
-	return System_AudioGetDebugStats(nullptr, 0);
-}

@@ -9,6 +9,9 @@ extern "C" {
 #endif
 
 int config_psp_model(void);
+/* In MHz, 0 for what the game sets. */
+int config_locked_cpu_speed(void);
+bool config_sound_enabled(void);
 /* PSP_SYSTEMPARAM_BUTTON_* */
 int config_button_preference(void);
 bool config_ignore_bad_memory_access(void);

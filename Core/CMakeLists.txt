@@ -211,7 +211,7 @@ add_library(Core STATIC
 	HLE/KernelWait.c
 	HLE/ReplaceTables.cpp
 	HLE/ReplaceTables.h
-	HLE/HLEHelperThread.cpp
+	HLE/HLEHelperThread.c
 	HLE/HLEHelperThread.h
 	HLE/HLETables.cpp
 	HLE/HLETables.h
@@ -224,7 +224,7 @@ add_library(Core STATIC
 	HLE/ThreadQueue.h
 	HLE/HLECalls.c
 	HLE/HLECalls.h
-	HLE/__sceAudio.cpp
+	HLE/__sceAudio.c
 	HLE/__sceAudio.h
 	HLE/sceAdler.c
 	HLE/sceAdler.h
@@ -239,19 +239,19 @@ add_library(Core STATIC
 	HLE/SocketManager.h
 	HLE/sceAtrac.cpp
 	HLE/sceAtrac.h
-	HLE/sceAudio.cpp
+	HLE/sceAudio.c
 	HLE/sceAudiocodec.cpp
 	HLE/sceAudiocodec.h
 	HLE/sceAudioRouting.c
 	HLE/sceAudioRouting.h
 	HLE/sceAudio.h
 	HLE/sceCcc.h
-	HLE/sceCcc.cpp
+	HLE/sceCcc.c
 	HLE/sceChkreg.c
 	HLE/sceChkreg.h
 	HLE/sceChnnlsv.c
 	HLE/sceChnnlsv.h
-	HLE/sceCtrl.cpp
+	HLE/sceCtrl.c
 	HLE/sceCtrl.h
 	HLE/sceDeflt.c
 	HLE/sceDeflt.h
@@ -364,13 +364,13 @@ add_library(Core STATIC
 	HLE/sceParseHttp.h
 	HLE/sceParseUri.cpp
 	HLE/sceParseUri.h
-	HLE/scePower.cpp
+	HLE/scePower.c
 	HLE/scePower.h
 	HLE/scePsmf.cpp
 	HLE/scePsmf.h
 	HLE/sceReg.cpp
 	HLE/sceReg.h
-	HLE/sceRtc.cpp
+	HLE/sceRtc.c
 	HLE/sceRtc.h
 	HLE/sceSas.cpp
 	HLE/sceSas.h
@@ -392,11 +392,11 @@ add_library(Core STATIC
 	HLE/sceUsbCam.h
 	HLE/sceUsbGps.c
 	HLE/sceUsbGps.h
-	HLE/sceUsbMic.cpp
+	HLE/sceUsbMic.c
 	HLE/sceUsbMic.h
 	HLE/sceUtility.cpp
 	HLE/sceUtility.h
-	HLE/sceVaudio.cpp
+	HLE/sceVaudio.c
 	HLE/sceVaudio.h
 	HLE/sceVshBridge.c
 	HLE/sceVshBridge.h

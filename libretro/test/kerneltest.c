@@ -13,10 +13,12 @@
 #include "Core/HLE/KernelWait.h"
 #include "Core/HLE/ThreadQueue.h"
 #include "Core/HLE/UidList.h"
+#include "Core/HLE/sceCcc.h"
 #include "Core/HLE/sceKernelAlarm.h"
 #include "Core/HLE/sceKernelInterrupt.h"
 #include "Core/HLE/sceKernelMemory.h"
 #include "Core/HLE/sceKernelVTimer.h"
+#include "Core/HLE/sceUsbMic.h"
 
 #define HANDLER_A 0x08900000
 #define HANDLER_B 0x08900100
@@ -51,7 +53,8 @@ int coretiming_register(const char *name, coretiming_callback_t callback)
 	return event_count++;
 }
 void coretiming_restore(int event, const char *name, coretiming_callback_t callback) { (void)event; (void)name; (void)callback; }
-void coretiming_schedule(s64 cycles, int event, u64 userdata) { (void)cycles; (void)event; (void)userdata; }
+static s64 scheduled;
+void coretiming_schedule(s64 cycles, int event, u64 userdata) { scheduled = cycles; (void)event; (void)userdata; }
 s64 coretiming_unschedule(int event, u64 userdata) { (void)event; (void)userdata; return 0; }
 
 void __RegisterIntrHandler(PSPInterrupt intno, const intr_ops_t *ops) { handlers[intno] = ops; }
@@ -96,7 +99,24 @@ bool *g_bLogEnabledSetting = &log_enabled;
 retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
 void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...) { (void)type; (void)level; (void)file; (void)line; (void)fmt; }
 
-void RegisterHLEModule(const char *name, int count, const HLEFunction *table) { (void)name; (void)count; (void)table; }
+static const HLEFunction *module;
+static int module_size;
+void RegisterHLEModule(const char *name, int count, const HLEFunction *table) { (void)name; module = table; module_size = count; }
+/* A call of the module that was registered last, by its name. */
+static u32 call(const char *name, u32 a, u32 b, u32 c)
+{
+	int i;
+
+	cpu.r[MIPS_REG_A0] = a;
+	cpu.r[MIPS_REG_A1] = b;
+	cpu.r[MIPS_REG_A2] = c;
+	for (i = 0; i < module_size && strcmp(module[i].name, name) != 0; i++)
+		;
+	CHECK(i < module_size);
+	if (i < module_size)
+		module[i].func();
+	return cpu.r[MIPS_REG_V0];
+}
 void hleLeave(void) {}
 void hleSkipDeadbeef(void) {}
 void hle_calls_queued(void) {}
@@ -413,6 +433,47 @@ static void test_calls(void)
 	mips_action_clear();
 }
 
+/* A recording takes as long as its samples do, also a long one, and no rate at all is no crash. */
+static void test_microphone(void)
+{
+	__UsbMicInit();
+	CHECK(__MicInput(44096, 44100, 0x09000000, MIC_USB, true) == 44096);
+	CHECK(scheduled == US_TO_CYCLES(999909));
+	CHECK(__MicInput(64, 0, 0x09000000, MIC_CAMERA, true) == 128);
+	CHECK(scheduled == 0);
+	__UsbMicShutdown();
+}
+
+/* Text that runs into the end of the memory, on either side. */
+static void test_text_at_the_end(void)
+{
+	const u32 end = 0x0A000000;
+	const u32 dst = 0x09000000;
+
+	__CccInit();
+	Register_sceCcc();
+	memset(GetPointerWriteUnchecked(end - 8), 'a', 8);
+	CHECK(call("sceCccStrlenUTF8", end - 8, 0, 0) == 8);
+	CHECK(call("sceCccStrlenSJIS", end - 8, 0, 0) == 8);
+	CHECK(call("sceCccStrlenUTF16", end - 8, 0, 0) == 4);
+	CHECK(call("sceCccUTF8toUTF16", dst, 64, end - 8) == 8);
+	CHECK(ReadUnchecked_U16(dst + 14) == 'a' && ReadUnchecked_U16(dst + 16) == 0);
+	CHECK(call("sceCccUTF16toUTF8", end - 4, 64, dst) == 3);
+	CHECK(ReadUnchecked_U32(end - 4) == 0x00616161);
+
+	/* The first half of a pair of bytes, or of a surrogate pair. */
+	WriteUnchecked_U8(0x82, end - 1);
+	CHECK(call("sceCccStrlenSJIS", end - 1, 0, 0) == 1);
+	WriteUnchecked_U16(0xD83D, end - 2);
+	CHECK(call("sceCccStrlenUTF16", end - 2, 0, 0) == 1);
+	memset(GetPointerWriteUnchecked(end - 8), 0, 8);
+
+	/* Nor is what comes after the 0 read, even where it looks like it belongs to it. */
+	WriteUnchecked_U32(0x0000A700, dst);
+	CHECK(call("sceCccUTF8toUTF16", dst + 16, 64, dst) == 0);
+	CHECK(ReadUnchecked_U16(dst + 16) == 0);
+}
+
 int main(void)
 {
 	u8 *memory = (u8 *)calloc(1, g_MemorySize);
@@ -428,6 +489,8 @@ int main(void)
 	test_thread_queue();
 	test_uid_pairs();
 	test_calls();
+	test_microphone();
+	test_text_at_the_end();
 
 	kernel_object_clear();
 	__KernelMemoryShutdown();

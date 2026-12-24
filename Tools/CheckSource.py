@@ -27,7 +27,7 @@ NOT_C89 = ("ext/libkirk/", "ext/sfmt19937/", "ext/aemu_postoffice_client/",
 # starts when the frontend has none. Nothing else asks the host what time it is.
 CLOCKS_ALLOWED = ("Common/HostClock.h", "Common/Net/Cancel.cpp",
                   "Core/HLE/proAdhoc.cpp", "Core/HLE/proAdhocServer.cpp",
-                  "Core/HLE/sceNetAdhoc.cpp", "Core/HLE/sceRtc.cpp")
+                  "Core/HLE/sceNetAdhoc.cpp", "Core/HLE/sceRtc.c")
 CLOCKS = re.compile(r"\b(time\s*\(\s*(?:NULL|nullptr|0|&\w+)\s*\)|gettimeofday|clock_gettime|clock\s*\(\s*\)"
                     r"|QueryPerformanceCounter|GetTickCount(?:64)?|GetSystemTime\w*|GetLocalTime|timeGetTime"
                     r"|steady_clock|system_clock|high_resolution_clock|cpu_features_get_time_usec"

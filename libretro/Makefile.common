@@ -56,6 +56,7 @@ SOURCES_CXX += \
 	$(COMMONDIR)/Data/Encoding/Inflate.c \
 	$(COMMONDIR)/Data/Random/MersenneTwister.c \
 	$(COMMONDIR)/Data/Encoding/Utf8.cpp \
+	$(COMMONDIR)/Data/Encoding/Utf8Char.c \
 	$(COMMONDIR)/Data/Format/RIFF.cpp \
 	$(COMMONDIR)/Data/Format/IniFile.cpp \
 	$(COMMONDIR)/Data/Format/JSONReader.cpp \
@@ -276,19 +277,20 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/KernelObject.c \
 	       $(COREDIR)/HLE/KernelWait.c \
 	       $(COREDIR)/HLE/ReplaceTables.cpp \
-	       $(COREDIR)/HLE/HLEHelperThread.cpp \
+	       $(COREDIR)/HLE/HLEHelperThread.c \
 	       $(COREDIR)/HLE/HLETables.cpp \
 	       $(COREDIR)/HLE/AtracCtx.cpp \
 	       $(COREDIR)/HLE/AtracCtx2.cpp \
 	       $(COREDIR)/HLE/sceAdler.c \
 	       $(COREDIR)/HLE/sceAtrac.cpp \
-	       $(COREDIR)/HLE/sceAudio.cpp \
+	       $(COREDIR)/HLE/__sceAudio.c \
+	       $(COREDIR)/HLE/sceAudio.c \
 	       $(COREDIR)/HLE/sceAudiocodec.cpp \
 	       $(COREDIR)/HLE/sceAudioRouting.c \
-	       $(COREDIR)/HLE/sceCcc.cpp \
+	       $(COREDIR)/HLE/sceCcc.c \
 	       $(COREDIR)/HLE/sceChkreg.c \
 	       $(COREDIR)/HLE/sceChnnlsv.c \
-	       $(COREDIR)/HLE/sceCtrl.cpp \
+	       $(COREDIR)/HLE/sceCtrl.c \
 	       $(COREDIR)/HLE/sceDeflt.c \
 	       $(COREDIR)/HLE/sceDisplay.cpp \
 	       $(COREDIR)/HLE/sceDmac.c \
@@ -300,7 +302,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceHttp.cpp \
 	       $(COREDIR)/HLE/sceImpose.c \
 	       $(COREDIR)/HLE/sceIo.cpp \
-	       $(COREDIR)/HLE/sceUsbMic.cpp \
+	       $(COREDIR)/HLE/sceUsbMic.c \
 	       $(COREDIR)/HLE/sceJpeg.c \
 	       $(COREDIR)/HLE/sceKernel.cpp \
 	       $(COREDIR)/HLE/UidList.c \
@@ -343,10 +345,10 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceMp3.cpp \
 	       $(COREDIR)/HLE/sceParseHttp.cpp \
 	       $(COREDIR)/HLE/sceParseUri.cpp \
-	       $(COREDIR)/HLE/scePower.cpp \
+	       $(COREDIR)/HLE/scePower.c \
 	       $(COREDIR)/HLE/scePsmf.cpp \
 	       $(COREDIR)/HLE/sceReg.cpp \
-	       $(COREDIR)/HLE/sceRtc.cpp \
+	       $(COREDIR)/HLE/sceRtc.c \
 	       $(COREDIR)/HLE/sceSas.cpp \
 	       $(COREDIR)/HLE/sceSsl.c \
 	       $(COREDIR)/HLE/sceUmd.c \
@@ -354,7 +356,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceUsbAcc.c \
 	       $(COREDIR)/HLE/sceUsbCam.cpp \
 	       $(COREDIR)/HLE/sceUtility.cpp \
-	       $(COREDIR)/HLE/sceVaudio.cpp \
+	       $(COREDIR)/HLE/sceVaudio.c \
 	       $(COREDIR)/HLE/sceVshBridge.c \
 	       $(COREDIR)/HLE/scePspNpDrm_user.cpp \
 	       $(COREDIR)/HLE/sceNp.cpp \
@@ -418,7 +420,6 @@ SOURCES_CXX += \
 	       $(COREDIR)/Util/AudioFormat.cpp \
 	       $(COREDIR)/Util/PathUtil.cpp
 
-SOURCES_CXX += $(COREDIR)/HLE/__sceAudio.cpp
 
 ### DYNAREC ###
 ifeq ($(WITH_DYNAREC),1)

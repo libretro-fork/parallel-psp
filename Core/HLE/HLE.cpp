@@ -650,6 +650,10 @@ u32 hle_syscall_op(const char *module, u32 nid) {
 	return GetSyscallOp(module, nid);
 }
 
+u32 hle_syscall_op_by_name(const char *module, const char *func) {
+	return MIPS_MAKE_SYSCALL(module, func);
+}
+
 void hle_write_syscall(const char *module, u32 nid, u32 address) {
 	WriteHLESyscall(module, nid, address);
 }

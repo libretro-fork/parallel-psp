@@ -211,17 +211,14 @@ public:
 	void DoState(PointerWrap &p);
 
 	void ScheduleFinish(u32 handle) {
-		if (!finishThread) {
-			finishThread = new HLEHelperThread("scePsmfPlayer", "scePsmfPlayer", "__PsmfPlayerFinish", playbackThreadPriority, 0x200);
-			finishThread->Start(handle, 0);
+		if (!finishThread.entry) {
+			helper_thread_create_call(&finishThread, "scePsmfPlayer", "scePsmfPlayer", "__PsmfPlayerFinish", playbackThreadPriority, 0x200);
+			helper_thread_start(&finishThread, handle, 0);
 		}
 	}
 
 	void AbortFinish() {
-		if (finishThread) {
-			delete finishThread;
-			finishThread = nullptr;
-		}
+		helper_thread_destroy(&finishThread);
 	}
 
 	bool HasReachedEnd() {
@@ -261,7 +258,7 @@ public:
 	PsmfPlayerStatus status;
 
 	MediaEngine *mediaengine;
-	HLEHelperThread *finishThread = nullptr;
+	helper_thread_t finishThread{};
 };
 
 class PsmfStream {
@@ -431,7 +428,6 @@ PsmfPlayer::PsmfPlayer(const PsmfPlayerCreateData *data) {
 	totalDurationTimestamp = 0;
 	status = PSMF_PLAYER_STATUS_INIT;
 	mediaengine = new MediaEngine();
-	finishThread = nullptr;
 	filehandle = 0;
 	fileoffset = 0;
 	readSize = 0;
@@ -558,23 +554,17 @@ void PsmfPlayer::DoState(PointerWrap &p) {
 	}
 	Do(p, psmfPlayerAvcAu);
 	if (s >= 7) {
-		bool hasFinishThread = finishThread != nullptr;
+		bool hasFinishThread = finishThread.entry != 0;
 		Do(p, hasFinishThread);
 		if (hasFinishThread) {
-			Do(p, finishThread);
+			helper_thread_do_state(&p, &finishThread);
 		} else {
-			if (finishThread)
-				finishThread->Forget();
-			delete finishThread;
-			finishThread = nullptr;
+			helper_thread_forget(&finishThread);
 		}
 	} else if (s >= 6) {
-		Do(p, finishThread);
+		helper_thread_do_state(&p, &finishThread);
 	} else {
-		if (finishThread)
-			finishThread->Forget();
-		delete finishThread;
-		finishThread = nullptr;
+		helper_thread_forget(&finishThread);
 	}
 
 	if (s >= 8) {
@@ -721,8 +711,8 @@ void __PsmfPlayerDoState(PointerWrap &p) {
 		// __UtilityDoState). Forget the helpers first; the kernel-side
 		// objects belong to the restored state, not to these host wrappers.
 		for (auto &it : psmfPlayerMap) {
-			if (it.second && it.second->finishThread)
-				it.second->finishThread->Forget();
+			if (it.second)
+				helper_thread_forget(&it.second->finishThread);
 		}
 	}
 	Do(p, psmfPlayerMap);
@@ -752,8 +742,7 @@ void __PsmfShutdown() {
 		delete it->second;
 	for (auto it = psmfPlayerMap.begin(), end = psmfPlayerMap.end(); it != end; ++it) {
 		// Don't bother freeing, may already be freed.
-		if (it->second->finishThread)
-			it->second->finishThread->Forget();
+		helper_thread_forget(&it->second->finishThread);
 		delete it->second;
 	}
 	psmfMap.clear();

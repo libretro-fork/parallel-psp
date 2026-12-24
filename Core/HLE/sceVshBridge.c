@@ -16,6 +16,7 @@
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 #include "Core/HLE/HLEC.h"
+#include "Core/HLE/sceCtrl.h"
 #include "Core/HLE/sceVshBridge.h"
 #include "Core/HLE/KernelC.h"
 

@@ -519,6 +519,10 @@ void coretiming_remove(int event) {
 	CoreTiming::RemoveEvent(event);
 }
 
+bool coretiming_set_clock(int hz) {
+	return CoreTiming::SetClockFrequencyHz(hz);
+}
+
 void coretiming_advance() {
 	CoreTiming::Advance(currentMIPS);
 }

@@ -238,29 +238,6 @@ enum SystemProperty {
 	SYSPROP_INSTALLER_NAME,  // Useful on Android to check if we were installed from the play store.
 };
 
-// NOTE: Unlike requests or UIMessage, these are synchronous!
-enum class SystemNotification {
-	UI,
-	BOOT_DONE,  // this is sent from EMU thread! Make sure that Host handles it properly!
-	SWITCH_UMD_UPDATED,
-	ROTATE_UPDATED,
-	FORCE_RECREATE_ACTIVITY,
-	IMMERSIVE_MODE_CHANGE,
-	AUDIO_RESET_DEVICE,
-	SUSTAINED_PERF_CHANGE,
-	POLL_CONTROLLERS,
-	TOGGLE_DEBUG_CONSOLE,  // TODO: Kinda weird, just ported forward.
-	TEST_JAVA_EXCEPTION,
-	KEEP_SCREEN_AWAKE,
-	ACTIVITY,
-	UI_STATE_CHANGED,
-	AUDIO_MODE_CHANGED,
-	APP_SWITCH_MODE_CHANGED,
-	PAD_STATE_CHANGED,
-	CONFIG_LOADED,
-	BEFORE_CONFIG_SAVE_ON_EXIT,
-};
-
 // I guess it's not super great architecturally to centralize this, since it's not general - but same with a lot of
 // the other stuff, and this is only used by PPSSPP, so... better this than ugly strings.
 enum class UIMessage {
@@ -306,8 +283,6 @@ std::vector<std::string> System_GetPropertyStringVec(SystemProperty prop);
 int64_t System_GetPropertyInt(SystemProperty prop);
 float System_GetPropertyFloat(SystemProperty prop);
 bool System_GetPropertyBool(SystemProperty prop);
-
-void System_Notify(SystemNotification notification);
 
 std::vector<std::string> System_GetCameraDeviceList();
 

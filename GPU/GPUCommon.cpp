@@ -2104,6 +2104,10 @@ bool gpu_memory_copy(u32 dest, u32 src, int size) {
 	return gpu->PerformMemoryCopy(dest, src, size);
 }
 
+bool gpu_memory_set(u32 dest, u8 value, int size) {
+	return gpu->PerformMemorySet(dest, value, size);
+}
+
 void gpu_notify_video_copy(u32 dest, u32 src, int size) {
 	gpu->NotifyVideoCopy(dest, src, size);
 }

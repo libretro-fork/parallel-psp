@@ -36,7 +36,7 @@ code is not correct." Cancel it with circle and the menu is there and usable.
 Two separate things:
 
 - **It thinks a disc is inserted**, because nothing in PPSSPP models an empty drive.
-  `sceUmd.cpp` reports `PSP_UMD_PRESENT | PSP_UMD_READY` unconditionally, and `sceIoDevctl`
+  `sceUmd.c` reports `PSP_UMD_PRESENT | PSP_UMD_READY` unconditionally, and `sceIoDevctl`
   `0x01F20001` (get disc type) always answers `0x10`, "game disc". JPCSP answers `0` when no ISO is
   loaded, which is why it never asks the next question. Fixing this properly means giving those two
   a notion of "no disc" - low risk for games, which always have one, but it is on a path every game

@@ -95,6 +95,11 @@ bool hleIsKernelMode(void);
 
 /* Reschedule after the syscall finishes. */
 void hle_reschedule(const char *reason);
+/* The same, and runs the callbacks that are ready. */
+void hle_reschedule_callbacks(const char *reason);
+/* printf for the guest: the format's arguments are the call's from firstVarArg on. Writes at most
+ * limit bytes to dst if limit is above 0, and returns the length without a limit. */
+int hle_sprintf(u32 dst, int limit, u32 fmt, int firstVarArg);
 /* Delays the result for usec microseconds, allowing other threads to run during this time. */
 u32 hle_delay_result(u32 result, const char *reason, int usec);
 /* A level for hle_log: a result that is no error goes to the debug level. */

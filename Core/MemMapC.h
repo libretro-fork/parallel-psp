@@ -423,8 +423,31 @@ static INLINE void MemcpyFromGuest(void *to_data, u32 from_address, u32 len) {
 		memcpy(to_data, from, len);
 }
 
+static INLINE void MemcpyGuest(u32 to_address, u32 from_address, u32 len) {
+	u8 *to = GetPointerWriteRangeOrException(to_address, len);
+	const u8 *from = to ? GetPointerRangeOrException(from_address, len) : NULL;
+	if (from)
+		memcpy(to, from, len);
+}
+
+static INLINE void MemsetGuest(u32 address, u8 value, u32 size) {
+	if (size != 0 && IsValidRange(address, size))
+		memset(GetPointerWriteUnchecked(address), value, size);
+}
+
 /* A guest structure at an address, or NULL if it isn't all in valid memory. */
 static INLINE void *GuestStruct(u32 address, u32 size) {
 	return IsValidRange(address, size) ? GetPointerWriteUnchecked(address) : NULL;
 }
 #define GUEST_PTR(type, address) ((type *)GuestStruct((address), (u32)sizeof(type)))
+
+/* Where the kernel puts things. */
+static INLINE u32 PSP_GetKernelMemoryBase(void) { return 0x08000000; }
+static INLINE u32 PSP_GetKernelMemoryEnd(void) { return 0x08400000; }
+/* "Volatile" RAM can be requested by the game through sceKernelVolatileMemTryLock. */
+static INLINE u32 PSP_GetVolatileMemoryStart(void) { return 0x08400000; }
+static INLINE u32 PSP_GetVolatileMemoryEnd(void) { return 0x08800000; }
+static INLINE u32 PSP_GetUserMemoryBase(void) { return 0x08800000; }
+static INLINE u32 PSP_GetUserMemoryEnd(void) { return PSP_GetKernelMemoryBase() + g_MemorySize; }
+/* Where the user memory partition ends. Usually PSP_GetUserMemoryEnd(), which is the end of mapped RAM. */
+static INLINE u32 PSP_GetUserPartitionEnd(void) { return PSP_GetKernelMemoryBase() + (g_UserPartitionSize ? g_UserPartitionSize : g_MemorySize); }

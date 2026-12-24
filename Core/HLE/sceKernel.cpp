@@ -256,16 +256,16 @@ void __KernelDoState(PointerWrap &p)
 		if (!s)
 			return;
 
-		__InterruptsDoState(p);
+		__InterruptsDoState(&p);
 		// Memory needs to be after kernel objects, which may free kernel memory.
-		__KernelMemoryDoState(p);
+		__KernelMemoryDoState(&p);
 		__KernelThreadingDoState(p);
-		__KernelAlarmDoState(p);
-		__KernelVTimerDoState(p);
+		__KernelAlarmDoState(&p);
+		__KernelVTimerDoState(&p);
 		__KernelEventFlagDoState(&p);
 		__KernelMbxDoState(&p);
 		__KernelModuleDoState(p);
-		__KernelMsgPipeDoState(p);
+		__KernelMsgPipeDoState(&p);
 		__KernelMutexDoState(&p);
 		__KernelSemaDoState(&p);
 		__KernelTimeDoState(&p);
@@ -298,9 +298,9 @@ void __KernelDoState(PointerWrap &p)
 		__RtcDoState(p);
 		__SasDoState(p);
 		__SslDoState(&p);
-		__UmdDoState(p);
+		__UmdDoState(&p);
 		__UtilityDoState(p);
-		__UsbDoState(p);
+		__UsbDoState(&p);
 		__VaudioDoState(p);
 		__HeapDoState(&p);
 
@@ -325,7 +325,7 @@ void __KernelDoState(PointerWrap &p)
 		if (!s)
 			return;
 
-		__InterruptsDoStateLate(p);
+		__InterruptsDoStateLate(&p);
 		__KernelThreadingDoStateLate(p);
 		// Legacy telemetry state, retained only to read existing savestates.
 		auto reporting = p.Section("Reporting", 0, 1);
@@ -582,7 +582,7 @@ const HLEFunction ThreadManForUser[] =
 	{0X60107536, &WrapI_U<sceKernelDeleteLwMutex>,                   "sceKernelDeleteLwMutex",                    'i', "x"       },
 	{0X19CFF145, &WrapI_UCUIU<sceKernelCreateLwMutex>,               "sceKernelCreateLwMutex",                    'i', "xsxix"   },
 	{0X4C145944, &WrapI_IU<sceKernelReferLwMutexStatusByID>,         "sceKernelReferLwMutexStatusByID",           'i', "xp"      },
-	// NOTE: LockLwMutex, UnlockLwMutex, and ReferLwMutexStatus are in Kernel_Library, see sceKernelInterrupt.cpp.
+	// NOTE: LockLwMutex, UnlockLwMutex, and ReferLwMutexStatus are in Kernel_Library, see sceKernelInterrupt.c.
 	// The below should not be called directly.
 	//{0x71040D5C, nullptr,                                            "_sceKernelTryLockLwMutex",                  '?', ""        },
 	//{0x7CFF8CF3, nullptr,                                            "_sceKernelLockLwMutex",                     '?', ""        },
@@ -729,7 +729,7 @@ const HLEFunction ThreadManForUser[] =
 	// Not completely certain about args.
 	{0X4A719FB2, &WrapI_I<sceKernelFreeTlspl>,                       "sceKernelFreeTlspl",                        'i', "i"       },
 	// _sceKernelAllocateTlspl is added at the end of the table.
-	// NOTE: sceKernelGetTlsAddr is in Kernel_Library, see sceKernelInterrupt.cpp.
+	// NOTE: sceKernelGetTlsAddr is in Kernel_Library, see sceKernelInterrupt.c.
 
 	// Not sure if these should be hooked up. See below.
 	{0x0E927AED, &_sceKernelReturnFromTimerHandler,                  "_sceKernelReturnFromTimerHandler",          'v', ""        },

@@ -55,7 +55,7 @@ typedef struct
 } EventFlag;
 
 static const wait_kind_t flag_waits = {
-	WAITTYPE_EVENTFLAG, &kernel_event_flag_type, offsetof(EventFlag, waits), sizeof(EventFlagTh), offsetof(EventFlagTh, pausedTimeout)
+	WAITTYPE_EVENTFLAG, &kernel_event_flag_type, offsetof(EventFlag, waits), sizeof(EventFlagTh), offsetof(EventFlagTh, pausedTimeout), false
 };
 
 static KernelObject *flag_create(void)

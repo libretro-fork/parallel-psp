@@ -63,139 +63,136 @@ static int geSyncEvent;
 static int geInterruptEvent;
 static int geCycleEvent;
 
-class GeIntrHandler : public IntrHandler {
-public:
-	GeIntrHandler() : IntrHandler(PSP_GE_INTR) {}
-
-	bool run(PendingInterrupt& pend) override {
-		if (ge_pending_cb.empty()) {
-			// sceGeBreak(1) got there first.  If interrupts were off, this one had already been raised.
-			DEBUG_LOG(Log::sceGe, "Ignoring GE interrupt, nothing pending anymore");
-			return false;
-		}
-
-		GeInterruptData intrdata = ge_pending_cb.front();
-		DisplayList* dl = gpu->getList(intrdata.listid);
-
-		if (dl == NULL) {
-			WARN_LOG(Log::sceGe, "Unable to run GE interrupt: list doesn't exist: %d", intrdata.listid);
-			return false;
-		}
-
-		if (!dl->interruptsEnabled) {
-			ERROR_LOG(Log::sceGe, "Unable to run GE interrupt: list has interrupts disabled, should not happen");
-			return false;
-		}
-
-		gpu->InterruptStart(intrdata.listid);
-
-		const u32 cmd = intrdata.cmd;
-		int subintr = -1;
-		if (dl->subIntrBase >= 0) {
-			switch (dl->signal) {
-			case PSP_GE_SIGNAL_SYNC:
-			case PSP_GE_SIGNAL_JUMP:
-			case PSP_GE_SIGNAL_CALL:
-			case PSP_GE_SIGNAL_RET:
-				// Do nothing.
-				break;
-
-			case PSP_GE_SIGNAL_HANDLER_PAUSE:
-				if (cmd == GE_CMD_FINISH)
-					subintr = dl->subIntrBase | PSP_GE_SUBINTR_SIGNAL;
-				break;
-
-			default:
-				if (cmd == GE_CMD_SIGNAL)
-					subintr = dl->subIntrBase | PSP_GE_SUBINTR_SIGNAL;
-				else
-					subintr = dl->subIntrBase | PSP_GE_SUBINTR_FINISH;
-				break;
-			}
-		}
-
-		// Set the list as complete once the interrupt starts.
-		// In other words, not before another interrupt finishes.
-		// A list that sceGeBreak(1) reset in the meantime stays that way.
-		if (dl->signal != PSP_GE_SIGNAL_HANDLER_PAUSE && cmd == GE_CMD_FINISH && dl->state != PSP_GE_DL_STATE_NONE) {
-			dl->state = PSP_GE_DL_STATE_COMPLETED;
-		}
-
-		// The pause has been delivered now. It's marked the same way as sceGeBreak does, which
-		// is what lets sceGeContinue through again.
-		if (dl->signal == PSP_GE_SIGNAL_HANDLER_PAUSE && cmd == GE_CMD_FINISH) {
-			dl->signal = PSP_GE_SIGNAL_HANDLER_SUSPEND;
-		}
-
-		SubIntrHandler* handler = get(subintr);
-		if (handler != NULL) {
-			DEBUG_LOG(Log::CPU, "Entering GE interrupt handler %08x", handler->handlerAddress);
-			currentMIPS->pc = handler->handlerAddress;
-			u32 data = dl->subIntrToken;
-			currentMIPS->r[MIPS_REG_A0] = data & 0xFFFF;
-			currentMIPS->r[MIPS_REG_A1] = handler->handlerArg;
-			currentMIPS->r[MIPS_REG_A2] = sceKernelGetCompiledSdkVersion() <= 0x02000010 ? 0 : intrdata.pc + 4;
-			// RA is already taken care of in __RunOnePendingInterrupt
-			return true;
-		}
-
-		if (dl->signal == PSP_GE_SIGNAL_HANDLER_SUSPEND && cmd == GE_CMD_SIGNAL) {
-			if (sceKernelGetCompiledSdkVersion() <= 0x02000010) {
-				if (dl->state != PSP_GE_DL_STATE_NONE && dl->state != PSP_GE_DL_STATE_COMPLETED) {
-					dl->state = PSP_GE_DL_STATE_QUEUED;
-				}
-			}
-		}
-
-		ge_pending_cb.pop_front();
-		gpu->InterruptEnd(intrdata.listid);
-		// Seen in GoW.
-		if (subintr >= 0) {
-			DEBUG_LOG(Log::sceGe, "Ignoring interrupt for display list %d, already been released.", intrdata.listid);
-		}
-
-		gpu->ProcessDLQueue();
+static bool __GeInterruptRun(int) {
+	if (ge_pending_cb.empty()) {
+		// sceGeBreak(1) got there first.  If interrupts were off, this one had already been raised.
+		DEBUG_LOG(Log::sceGe, "Ignoring GE interrupt, nothing pending anymore");
 		return false;
 	}
 
-	void handleResult(PendingInterrupt& pend) override {
-		GeInterruptData intrdata = ge_pending_cb.front();
-		ge_pending_cb.pop_front();
+	GeInterruptData intrdata = ge_pending_cb.front();
+	DisplayList* dl = gpu->getList(intrdata.listid);
 
-		DisplayList* dl = gpu->getList(intrdata.listid);
-		if (!dl->interruptsEnabled) {
-			ERROR_LOG(Log::sceGe, "Unable to finish GE interrupt: list has interrupts disabled, should not happen");
-			return;
-		}
-
-		switch (intrdata.cmd == GE_CMD_SIGNAL ? dl->signal : PSP_GE_SIGNAL_NONE) {
-		case PSP_GE_SIGNAL_HANDLER_SUSPEND:
-			if (sceKernelGetCompiledSdkVersion() <= 0x02000010) {
-				// uofw says dl->state = endCmd & 0xFF;
-				DisplayListState newState = static_cast<DisplayListState>(Memory::ReadUnchecked_U32(intrdata.pc - 4) & 0xFF);
-				//dl->status = static_cast<DisplayListStatus>(Memory::ReadUnchecked_U32(intrdata.pc) & 0xFF);
-				//if(dl->status < 0 || dl->status > PSP_GE_LIST_PAUSED)
-				//	ERROR_LOG(Log::sceGe, "Weird DL status after signal suspend %x", dl->status);
-				if (newState != PSP_GE_DL_STATE_RUNNING) {
-					DEBUG_LOG(Log::sceGe, "GE Interrupt: newState might be %d", newState);
-				}
-
-				if (dl->state != PSP_GE_DL_STATE_NONE && dl->state != PSP_GE_DL_STATE_COMPLETED) {
-					dl->state = PSP_GE_DL_STATE_QUEUED;
-				}
-			}
-			break;
-		default:
-			break;
-		}
-
-		gpu->InterruptEnd(intrdata.listid);
-
-		// TODO: This is called from __KernelReturnFromInterrupt which does a bunch of stuff afterwards.
-		// Using hleSplitSyscallOverGe here breaks the gpu/signals/suspend.prx test, for that reason.
-		gpu->ProcessDLQueue();
+	if (dl == NULL) {
+		WARN_LOG(Log::sceGe, "Unable to run GE interrupt: list doesn't exist: %d", intrdata.listid);
+		return false;
 	}
-};
+
+	if (!dl->interruptsEnabled) {
+		ERROR_LOG(Log::sceGe, "Unable to run GE interrupt: list has interrupts disabled, should not happen");
+		return false;
+	}
+
+	gpu->InterruptStart(intrdata.listid);
+
+	const u32 cmd = intrdata.cmd;
+	int subintr = -1;
+	if (dl->subIntrBase >= 0) {
+		switch (dl->signal) {
+		case PSP_GE_SIGNAL_SYNC:
+		case PSP_GE_SIGNAL_JUMP:
+		case PSP_GE_SIGNAL_CALL:
+		case PSP_GE_SIGNAL_RET:
+			// Do nothing.
+			break;
+
+		case PSP_GE_SIGNAL_HANDLER_PAUSE:
+			if (cmd == GE_CMD_FINISH)
+				subintr = dl->subIntrBase | PSP_GE_SUBINTR_SIGNAL;
+			break;
+
+		default:
+			if (cmd == GE_CMD_SIGNAL)
+				subintr = dl->subIntrBase | PSP_GE_SUBINTR_SIGNAL;
+			else
+				subintr = dl->subIntrBase | PSP_GE_SUBINTR_FINISH;
+			break;
+		}
+	}
+
+	// Set the list as complete once the interrupt starts.
+	// In other words, not before another interrupt finishes.
+	// A list that sceGeBreak(1) reset in the meantime stays that way.
+	if (dl->signal != PSP_GE_SIGNAL_HANDLER_PAUSE && cmd == GE_CMD_FINISH && dl->state != PSP_GE_DL_STATE_NONE) {
+		dl->state = PSP_GE_DL_STATE_COMPLETED;
+	}
+
+	// The pause has been delivered now. It's marked the same way as sceGeBreak does, which
+	// is what lets sceGeContinue through again.
+	if (dl->signal == PSP_GE_SIGNAL_HANDLER_PAUSE && cmd == GE_CMD_FINISH) {
+		dl->signal = PSP_GE_SIGNAL_HANDLER_SUSPEND;
+	}
+
+	const SubIntrHandler *handler = __GetSubIntrHandler(PSP_GE_INTR, subintr);
+	if (handler != NULL) {
+		DEBUG_LOG(Log::CPU, "Entering GE interrupt handler %08x", handler->handlerAddress);
+		currentMIPS->pc = handler->handlerAddress;
+		u32 data = dl->subIntrToken;
+		currentMIPS->r[MIPS_REG_A0] = data & 0xFFFF;
+		currentMIPS->r[MIPS_REG_A1] = handler->handlerArg;
+		currentMIPS->r[MIPS_REG_A2] = sceKernelGetCompiledSdkVersion() <= 0x02000010 ? 0 : intrdata.pc + 4;
+		// RA is already taken care of in __RunOnePendingInterrupt
+		return true;
+	}
+
+	if (dl->signal == PSP_GE_SIGNAL_HANDLER_SUSPEND && cmd == GE_CMD_SIGNAL) {
+		if (sceKernelGetCompiledSdkVersion() <= 0x02000010) {
+			if (dl->state != PSP_GE_DL_STATE_NONE && dl->state != PSP_GE_DL_STATE_COMPLETED) {
+				dl->state = PSP_GE_DL_STATE_QUEUED;
+			}
+		}
+	}
+
+	ge_pending_cb.pop_front();
+	gpu->InterruptEnd(intrdata.listid);
+	// Seen in GoW.
+	if (subintr >= 0) {
+		DEBUG_LOG(Log::sceGe, "Ignoring interrupt for display list %d, already been released.", intrdata.listid);
+	}
+
+	gpu->ProcessDLQueue();
+	return false;
+}
+
+static void __GeInterruptDone(int) {
+	GeInterruptData intrdata = ge_pending_cb.front();
+	ge_pending_cb.pop_front();
+
+	DisplayList* dl = gpu->getList(intrdata.listid);
+	if (!dl->interruptsEnabled) {
+		ERROR_LOG(Log::sceGe, "Unable to finish GE interrupt: list has interrupts disabled, should not happen");
+		return;
+	}
+
+	switch (intrdata.cmd == GE_CMD_SIGNAL ? dl->signal : PSP_GE_SIGNAL_NONE) {
+	case PSP_GE_SIGNAL_HANDLER_SUSPEND:
+		if (sceKernelGetCompiledSdkVersion() <= 0x02000010) {
+			// uofw says dl->state = endCmd & 0xFF;
+			DisplayListState newState = static_cast<DisplayListState>(Memory::ReadUnchecked_U32(intrdata.pc - 4) & 0xFF);
+			//dl->status = static_cast<DisplayListStatus>(Memory::ReadUnchecked_U32(intrdata.pc) & 0xFF);
+			//if(dl->status < 0 || dl->status > PSP_GE_LIST_PAUSED)
+			//	ERROR_LOG(Log::sceGe, "Weird DL status after signal suspend %x", dl->status);
+			if (newState != PSP_GE_DL_STATE_RUNNING) {
+				DEBUG_LOG(Log::sceGe, "GE Interrupt: newState might be %d", newState);
+			}
+
+			if (dl->state != PSP_GE_DL_STATE_NONE && dl->state != PSP_GE_DL_STATE_COMPLETED) {
+				dl->state = PSP_GE_DL_STATE_QUEUED;
+			}
+		}
+		break;
+	default:
+		break;
+	}
+
+	gpu->InterruptEnd(intrdata.listid);
+
+	// TODO: This is called from __KernelReturnFromInterrupt which does a bunch of stuff afterwards.
+	// Using hleSplitSyscallOverGe here breaks the gpu/signals/suspend.prx test, for that reason.
+	gpu->ProcessDLQueue();
+}
+
+static const intr_ops_t geInterruptOps = { __GeInterruptRun, __GeInterruptDone };
 
 static void __GeExecuteSync(u64 userdata, int cyclesLate) {
 	int listid = userdata >> 32;
@@ -216,7 +213,7 @@ void __GeInit() {
 	memset(&ge_used_callbacks, 0, sizeof(ge_used_callbacks));
 	memset(&ge_callback_data, 0, sizeof(ge_callback_data));
 	ge_pending_cb.clear();
-	__RegisterIntrHandler(PSP_GE_INTR, new GeIntrHandler());
+	__RegisterIntrHandler(PSP_GE_INTR, &geInterruptOps);
 
 	geSyncEvent = CoreTiming::RegisterEvent("GeSyncEvent", &__GeExecuteSync);
 	geInterruptEvent = CoreTiming::RegisterEvent("GeInterruptEvent", &__GeExecuteInterrupt);

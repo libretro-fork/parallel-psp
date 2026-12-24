@@ -359,6 +359,17 @@ void state_string(PointerWrap *p, char *text, size_t size) {
 	text[size - 1] = 0;
 }
 
+void state_skip(PointerWrap *p, size_t size) {
+	if (size > p->Remaining())
+		p->SetError(PointerWrap::ERROR_FAILURE);
+	else
+		p->SkipBytes(size);
+}
+
+size_t state_remaining(const PointerWrap *p) {
+	return p->Remaining();
+}
+
 void state_fail(PointerWrap *p) {
 	p->SetError(PointerWrap::ERROR_FAILURE);
 }

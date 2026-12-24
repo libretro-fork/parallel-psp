@@ -6,6 +6,7 @@
 
 #include "Common/CommonTypes.h"
 #include "Core/HLE/KernelObject.h"
+#include "Core/HLE/PSPThreadContext.h"
 
 /* TODO: Map these to PSP wait types.  Most of these are wrong. */
 typedef enum WaitType {
@@ -68,6 +69,23 @@ u32 __KernelGetThreadPrio(SceUID id);
 bool __KernelThreadSortPriority(SceUID thread1, SceUID thread2);
 bool __KernelIsDispatchEnabled(void);
 bool __KernelCurHasReadyCallbacks(void);
+/* Whether the running thread belongs to a kernel module. Privilege on the PSP is a property of
+ * the caller, not of the syscall - hleIsKernelMode() only says the entry point itself is a
+ * kernel-only export, which is a different question. */
+bool __KernelCurThreadIsKernelMode(void);
+
+void __KernelSaveContext(PSPThreadContext *ctx, bool vfpuEnabled);
+void __KernelLoadContext(const PSPThreadContext *ctx, bool vfpuEnabled);
+void __KernelResetContext(PSPThreadContext *ctx);
+/* Switch to an idle / non-user thread, if not already on one. Whether a switch occurred. */
+bool __KernelSwitchOffThread(const char *reason);
+bool __KernelSwitchToThread(SceUID threadID, const char *reason);
+u32 __KernelInterruptReturnAddress(void);
+
+/* System calls that are in other modules' tables too. */
+SceUID sceKernelGetThreadId(void);
+int sceKernelCheckThreadStack(void);
+int sceKernelRegisterExitCallback(SceUID cbId);
 
 u32 __KernelGetWaitValue(SceUID threadID, u32 *error);
 u32 __KernelGetWaitTimeoutPtr(SceUID threadID, u32 *error);
@@ -91,6 +109,9 @@ int __KernelWaitTimeoutEvent(void);
 void __KernelRestoreOldWaitTimeoutEvent(int eventType, const char *name);
 
 void __KernelReSchedule(const char *reason);
+
+/* The callback runs when its thread next waits for callbacks. */
+void __KernelNotifyCallback(SceUID cbId, int notifyArg);
 
 #ifdef __cplusplus
 }

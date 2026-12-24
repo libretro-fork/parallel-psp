@@ -279,21 +279,23 @@ add_library(Core STATIC
 	HLE/sceJpeg.h
 	HLE/sceKernel.cpp
 	HLE/sceKernel.h
-	HLE/sceKernelAlarm.cpp
+	HLE/UidList.c
+	HLE/UidList.h
+	HLE/sceKernelAlarm.c
 	HLE/sceKernelAlarm.h
 	HLE/sceKernelEventFlag.c
 	HLE/sceKernelEventFlag.h
 	HLE/sceKernelHeap.c
 	HLE/sceKernelHeap.h
-	HLE/sceKernelInterrupt.cpp
+	HLE/sceKernelInterrupt.c
 	HLE/sceKernelInterrupt.h
 	HLE/sceKernelMbx.c
 	HLE/sceKernelMbx.h
-	HLE/sceKernelMemory.cpp
+	HLE/sceKernelMemory.c
 	HLE/sceKernelMemory.h
 	HLE/sceKernelModule.cpp
 	HLE/sceKernelModule.h
-	HLE/sceKernelMsgPipe.cpp
+	HLE/sceKernelMsgPipe.c
 	HLE/sceKernelMsgPipe.h
 	HLE/sceKernelMutex.c
 	HLE/sceKernelMutex.h
@@ -303,7 +305,7 @@ add_library(Core STATIC
 	HLE/sceKernelThread.h
 	HLE/sceKernelTime.c
 	HLE/sceKernelTime.h
-	HLE/sceKernelVTimer.cpp
+	HLE/sceKernelVTimer.c
 	HLE/sceKernelVTimer.h
 	HLE/sceVideocodec.cpp
 	HLE/sceVideocodec.h
@@ -378,9 +380,9 @@ add_library(Core STATIC
 	HLE/sceSircs.h
 	HLE/sceSsl.c
 	HLE/sceSsl.h
-	HLE/sceUmd.cpp
+	HLE/sceUmd.c
 	HLE/sceUmd.h
-	HLE/sceUsb.cpp
+	HLE/sceUsb.c
 	HLE/sceUsb.h
 	HLE/sceUsbAcc.c
 	HLE/sceUsbAcc.h

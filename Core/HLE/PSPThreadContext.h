@@ -1,9 +1,10 @@
 #pragma once
 
-// Had to break this out into its own header to solve a circular include issue.
+/* What of the CPU is a thread's own. C only keeps it, by the functions in KernelThreadC.h. */
 
 #include "Common/CommonTypes.h"
 
+#ifdef __cplusplus
 struct PSPThreadContext {
 	void reset();
 
@@ -33,3 +34,10 @@ struct PSPThreadContext {
 		u32 other[6];
 	};
 };
+
+static_assert(sizeof(PSPThreadContext) == 214 * sizeof(u32), "C and save states have this size");
+#else
+typedef struct PSPThreadContext {
+	u32 words[214];
+} PSPThreadContext;
+#endif

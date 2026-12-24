@@ -45,7 +45,7 @@ typedef struct
 } Mbx;
 
 static const wait_kind_t mbx_waits = {
-	WAITTYPE_MBX, &kernel_mbx_type, offsetof(Mbx, waits), sizeof(MbxWaitingThread), offsetof(MbxWaitingThread, pausedTimeout)
+	WAITTYPE_MBX, &kernel_mbx_type, offsetof(Mbx, waits), sizeof(MbxWaitingThread), offsetof(MbxWaitingThread, pausedTimeout), false
 };
 
 static KernelObject *mbx_create(void)

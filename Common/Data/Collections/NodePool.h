@@ -4,7 +4,7 @@
 #include <list>
 #include <new>
 
-// Allocator for the small std::lists the emulated kernel pushes to every frame (interrupts,
+// Allocator for the small std::lists the emulated kernel pushes to every frame (GE interrupts,
 // display lists): a freed node is kept and handed out again, so a list in steady state takes
 // nothing from the heap. Nodes are carved from blocks that are never returned.
 //

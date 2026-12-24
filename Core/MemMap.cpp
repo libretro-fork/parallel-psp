@@ -583,9 +583,4 @@ void Write_Opcode_JIT(const u32 address, const Opcode& _Value) {
 	Memory::WriteUnchecked_U32(_Value.encoding, address);
 }
 
-void Memset(const u32 addr, const u8 value, const u32 size) {
-	if (size != 0 && IsValidRange(addr, size))
-		memset(GetPointerWriteUnchecked(addr), value, size);
-}
-
 } // namespace

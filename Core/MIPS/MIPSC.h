@@ -71,6 +71,11 @@ extern MIPSState *currentMIPS;
 void mips_invalidate_icache(u32 address, u32 length);
 
 u32 mips_pc(void);
+void mips_set_pc(u32 pc);
+/* The CPU is busy for that long. */
+void mips_eat_cycles(int cycles);
+/* A store conditional after a load linked fails now. */
+void mips_clear_ll(void);
 /* Runs the CPU until that tick, or until the core state changes. */
 void mips_run_until(u64 ticks);
 

@@ -75,10 +75,10 @@ typedef struct
 } held_lock_t;
 
 static const wait_kind_t mutex_waits = {
-	WAITTYPE_MUTEX, &kernel_mutex_type, offsetof(PSPMutex, waits), sizeof(SceUID), -1
+	WAITTYPE_MUTEX, &kernel_mutex_type, offsetof(PSPMutex, waits), sizeof(SceUID), -1, false
 };
 static const wait_kind_t lwmutex_waits = {
-	WAITTYPE_LWMUTEX, &kernel_lwmutex_type, offsetof(LwMutex, waits), sizeof(SceUID), -1
+	WAITTYPE_LWMUTEX, &kernel_lwmutex_type, offsetof(LwMutex, waits), sizeof(SceUID), -1, false
 };
 
 static held_lock_t *held_locks;

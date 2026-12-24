@@ -27,10 +27,12 @@ extern BlockAllocator volatileMemory;
 /* NULL if there is none, or the caller may not have it. */
 BlockAllocator *BlockAllocatorFromID(int id);
 BlockAllocator *BlockAllocatorFromAddr(u32 addr);
+int sceKernelGetCompiledSdkVersion(void);
 int sceKernelAllocPartitionMemory(int partition, const char *name, int type, u32 size, u32 addr);
 int sceKernelFreePartitionMemory(int id);
 u32 sceKernelGetBlockHeadAddr(int id);
 u32 sceKernelDevkitVersion(void);
+int sceKernelGetTlsAddr(int uid);
 
 /* sceCtrl */
 int sceCtrlReadBufferPositive(u32 ctrlDataPtr, u32 nBufs);

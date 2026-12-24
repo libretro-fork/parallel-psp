@@ -2178,7 +2178,7 @@ bool __KernelLoadExecFromBuffer(MIPSState *mips, const u8 *data, size_t size, u3
 bool __KernelLoadGEDump(MIPSState *mips, std::string_view base_filename, std::string *error_string) {
 	__KernelLoadReset();
 
-	constexpr u32 codeStartAddr = PSP_GetUserMemoryBase();
+	const u32 codeStartAddr = PSP_GetUserMemoryBase();
 	mips->pc = codeStartAddr;
 
 	GPURecord::WriteRunDumpCode(codeStartAddr);

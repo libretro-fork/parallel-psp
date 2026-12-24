@@ -506,3 +506,15 @@ void coretiming_schedule(s64 cycles, int event, u64 userdata) {
 s64 coretiming_unschedule(int event, u64 userdata) {
 	return CoreTiming::UnscheduleEvent(event, userdata);
 }
+
+int coretiming_register(const char *name, coretiming_callback_t callback) {
+	return CoreTiming::RegisterEvent(name, callback);
+}
+
+void coretiming_restore(int event, const char *name, coretiming_callback_t callback) {
+	CoreTiming::RestoreRegisterEvent(event, name, callback);
+}
+
+void coretiming_remove(int event) {
+	CoreTiming::RemoveEvent(event);
+}

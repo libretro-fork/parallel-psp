@@ -97,7 +97,7 @@ savestate loop; `Thread`'s start/refer paths and the callback machinery; `Mbx`'s
 Audited across all 14 files by pattern: unchecked memory access, timeout writeback, null checks
 after `kernelObjects.Get`, name copies, allocator return values, uninitialised members.
 
-Also checked: `MsgPipe`'s transfer loops, and the interrupt dispatch in `sceKernelInterrupt.cpp`
+Also checked: `MsgPipe`'s transfer loops, and the interrupt dispatch in `sceKernelInterrupt.c`
 (`__TriggerInterrupt` indexes `intrHandlers` without a bounds or null check, unlike
 `__RunOnePendingInterrupt`, but every caller passes an internal constant).
 

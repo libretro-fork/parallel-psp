@@ -143,7 +143,6 @@ bool System_GetPropertyBool(SystemProperty prop) {
 		return false;
 	}
 }
-void System_Notify(SystemNotification notification) {}
 void System_PostUIMessage(UIMessage message, std::string_view param) {}
 void System_RunOnMainThread(std::function<void()>) {}
 void System_AudioGetDebugStats(char *buf, size_t bufSize) { if (buf) buf[0] = '\0'; }
@@ -918,7 +917,7 @@ bool TestOldMemBlockInfoSkipped() {
 		u8 *ptr = buf.data();
 		PointerWrap p(&ptr, PointerWrap::MODE_READ);
 		u32 after = 0;
-		SkipMemBlockInfo(p);
+		SkipMemBlockInfo(&p);
 		Do(p, after);
 		EXPECT_FALSE(p.Failed());
 		EXPECT_EQ_HEX(after, 0x12345678);

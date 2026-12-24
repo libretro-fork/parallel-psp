@@ -32,7 +32,7 @@ typedef struct
 } PSPSemaphore;
 
 static const wait_kind_t sema_waits = {
-	WAITTYPE_SEMA, &kernel_semaphore_type, offsetof(PSPSemaphore, waits), sizeof(SceUID), -1
+	WAITTYPE_SEMA, &kernel_semaphore_type, offsetof(PSPSemaphore, waits), sizeof(SceUID), -1, false
 };
 
 static KernelObject *sema_create(void)

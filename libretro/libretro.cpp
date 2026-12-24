@@ -2053,12 +2053,6 @@ bool System_GetPropertyBool(SystemProperty prop) {
 std::string System_GetProperty(SystemProperty prop) { return ""; }
 std::vector<std::string> System_GetPropertyStringVec(SystemProperty prop) { return std::vector<std::string>(); }
 
-void System_Notify(SystemNotification notification) {
-   switch (notification) {
-   default:
-      break;
-   }
-}
 bool System_MakeRequest(SystemRequestType type, int requestId, const std::string &param1, const std::string &param2, int64_t param3, int64_t param4) { return false; }
 void System_PostUIMessage(UIMessage message, std::string_view param) {}
 void System_RunOnMainThread(std::function<void()>) {}

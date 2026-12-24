@@ -21,6 +21,7 @@ typedef struct
 	size_t size;          /* of the module's struct */
 	int deadline;         /* where in it the u64 is for a wait that is paused. -1 if there is
 	                       * only the SceUID, then states have that u64 alone */
+	bool rejoins;         /* the module's unlock puts a waiter that isn't done back in the list */
 } wait_kind_t;
 
 typedef struct
@@ -56,7 +57,11 @@ extern "C" {
 #endif
 
 void wait_list_free(wait_list_t *list);
+/* The threads that wait, and then the paused waits. */
 void wait_list_do_state(PointerWrap *p, const wait_kind_t *kind, wait_list_t *list);
+/* The same one at a time, for states that have them apart. */
+void wait_list_do_state_waiting(PointerWrap *p, const wait_kind_t *kind, wait_list_t *list);
+void wait_list_do_state_paused(PointerWrap *p, const wait_kind_t *kind, wait_list_t *list);
 
 void *wait_list_at(const wait_kind_t *kind, const wait_list_t *list, int i);
 /* The index, or -1. */
@@ -74,6 +79,14 @@ void wait_list_sort(const wait_kind_t *kind, wait_list_t *list);
 void wait_list_cleanup(const wait_kind_t *kind, wait_list_t *list, SceUID object);
 /* Ends all the waits with this result, for cancel and delete. True if that woke a thread. */
 bool wait_list_clear(const wait_kind_t *kind, KernelObject *o, int result, wait_unlock_t unlock);
+
+/* For waits that are on no object: moves a thread between the two lists, under the key it has while it
+ * is paused. The key is the callback's id, or without one the thread's. */
+bool wait_list_is_paused(const wait_kind_t *kind, const wait_list_t *list, SceUID key);
+/* False if what is known of the waiter is needed and not there. */
+bool wait_list_pause(const wait_kind_t *kind, wait_list_t *list, SceUID key, SceUID thread, u64 deadline);
+/* False if it isn't paused. Copies out what was known of the waiter, but adds it to no list. */
+bool wait_list_unpause(const wait_kind_t *kind, wait_list_t *list, SceUID key, SceUID thread, void *waiter, u64 *deadline);
 
 /* Whether the thread still waits on the object, it can be released e.g. by
  * sceKernelReleaseWaitThread(). */

@@ -303,19 +303,20 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceUsbMic.cpp \
 	       $(COREDIR)/HLE/sceJpeg.c \
 	       $(COREDIR)/HLE/sceKernel.cpp \
-	       $(COREDIR)/HLE/sceKernelAlarm.cpp \
+	       $(COREDIR)/HLE/UidList.c \
+	       $(COREDIR)/HLE/sceKernelAlarm.c \
 	       $(COREDIR)/HLE/sceKernelEventFlag.c \
 	       $(COREDIR)/HLE/sceKernelHeap.c \
-	       $(COREDIR)/HLE/sceKernelInterrupt.cpp \
+	       $(COREDIR)/HLE/sceKernelInterrupt.c \
 	       $(COREDIR)/HLE/sceKernelMbx.c \
-	       $(COREDIR)/HLE/sceKernelMemory.cpp \
+	       $(COREDIR)/HLE/sceKernelMemory.c \
 	       $(COREDIR)/HLE/sceKernelModule.cpp \
-	       $(COREDIR)/HLE/sceKernelMsgPipe.cpp \
+	       $(COREDIR)/HLE/sceKernelMsgPipe.c \
 	       $(COREDIR)/HLE/sceKernelMutex.c \
 	       $(COREDIR)/HLE/sceKernelSemaphore.c \
 	       $(COREDIR)/HLE/sceKernelThread.cpp \
 	       $(COREDIR)/HLE/sceKernelTime.c \
-	       $(COREDIR)/HLE/sceKernelVTimer.cpp \
+	       $(COREDIR)/HLE/sceKernelVTimer.c \
 	       $(COREDIR)/HLE/sceVideocodec.cpp \
 	       $(COREDIR)/HLE/sceMpeg.cpp \
 	       $(COREDIR)/HLE/sceMpegbase.cpp \
@@ -346,8 +347,8 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceRtc.cpp \
 	       $(COREDIR)/HLE/sceSas.cpp \
 	       $(COREDIR)/HLE/sceSsl.c \
-	       $(COREDIR)/HLE/sceUmd.cpp \
-	       $(COREDIR)/HLE/sceUsb.cpp \
+	       $(COREDIR)/HLE/sceUmd.c \
+	       $(COREDIR)/HLE/sceUsb.c \
 	       $(COREDIR)/HLE/sceUsbAcc.c \
 	       $(COREDIR)/HLE/sceUsbCam.cpp \
 	       $(COREDIR)/HLE/sceUtility.cpp \

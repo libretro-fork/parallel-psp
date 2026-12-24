@@ -1886,6 +1886,10 @@ int sceKernelCheckThreadStack()
 	}
 }
 
+void __KernelResetContext(PSPThreadContext *ctx) {
+	ctx->reset();
+}
+
 void PSPThreadContext::reset() {
 	for (int i = 0; i<32; i++) {
 		r[i] = 0xDEADBEEF;

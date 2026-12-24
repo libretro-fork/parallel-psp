@@ -27,8 +27,6 @@
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/KernelThreadC.h"
 #include "Core/HLE/ErrorCodes.h"
-#include "Core/HLE/PSPThreadContext.h"
-#include "Core/HLE/PSPThreadContext.h"
 
 // There's a good description of the thread scheduling rules in:
 // http://code.google.com/p/jpcsp/source/browse/trunk/src/jpcsp/HLE/modules150/ThreadManForUser.java
@@ -55,7 +53,6 @@ int sceKernelDeleteThread(int threadHandle);
 int sceKernelExitDeleteThread(int exitStatus);
 int sceKernelExitThread(int exitStatus);
 void _sceKernelExitThread(int exitStatus);
-SceUID sceKernelGetThreadId();
 int sceKernelGetThreadCurrentPriority();
 // Warning: will alter v0 in current MIPS state.
 int __KernelStartThread(SceUID threadToStartID, int argSize, u32 argBlockPtr, bool forceArgs = false);
@@ -73,7 +70,6 @@ int sceKernelReleaseWaitThread(SceUID threadID);
 int sceKernelChangeCurrentThreadAttr(u32 clearAttr, u32 setAttr);
 int sceKernelRotateThreadReadyQueue(int priority);
 int KernelRotateThreadReadyQueue(int priority);
-int sceKernelCheckThreadStack();
 int sceKernelSuspendThread(SceUID threadID);
 int sceKernelResumeThread(SceUID threadID);
 int sceKernelWakeupThread(SceUID threadID);
@@ -281,17 +277,10 @@ void __KernelThreadingShutdown();
 
 int KernelCurThreadPriority();
 bool KernelChangeThreadPriority(SceUID threadID, int priority);
-// Whether the running thread belongs to a kernel module. Privilege on the PSP is a property of
-// the caller, not of the syscall - hleIsKernelMode() only says the entry point itself is a
-// kernel-only export, which is a different question.
-bool __KernelCurThreadIsKernelMode();
 u32 __KernelGetCurThreadStackStart();
 const char *__KernelGetThreadName(SceUID threadID);
 bool KernelIsThreadDormant(SceUID threadID);
 bool KernelIsThreadWaiting(SceUID threadID);
-
-void __KernelSaveContext(PSPThreadContext *ctx, bool vfpuEnabled);
-void __KernelLoadContext(const PSPThreadContext *ctx, bool vfpuEnabled);
 
 u32 __KernelResumeThreadFromWait(SceUID threadID, u64 retval);
 
@@ -318,7 +307,6 @@ void __KernelIdle();
 
 u32 HLEMipsCallReturnAddress();
 u32 __KernelCallbackReturnAddress();
-u32 __KernelInterruptReturnAddress();  // TODO: remove
 
 SceUID sceKernelCreateCallback(const char *name, u32 entrypoint, u32 signalArg);
 int sceKernelDeleteCallback(SceUID cbId);
@@ -338,12 +326,6 @@ bool __KernelCheckCallbacks();
 bool __KernelForceCallbacks();
 void __KernelSwitchContext(PSPThread *target, const char *reason);
 bool __KernelExecutePendingMipsCalls(PSPThread *currentThread, bool reschedAfter);
-void __KernelNotifyCallback(SceUID cbId, int notifyArg);
-
-// Switch to an idle / non-user thread, if not already on one.
-// Returns whether a switch occurred.
-bool __KernelSwitchOffThread(const char *reason);
-bool __KernelSwitchToThread(SceUID threadID, const char *reason);
 
 // Set a thread's return address to a specific FakeSyscall nid.
 // Discards old RA.  Only useful for special threads that do special things on exit.
@@ -401,7 +383,6 @@ void __KernelChangeThreadState(PSPThread *thread, ThreadStatus newStatus);
 void __KernelChangeThreadState(SceUID threadId, ThreadStatus newStatus);
 
 int LoadExecForUser_362A956B();
-int sceKernelRegisterExitCallback(SceUID cbId);
 
 
 SceUID sceKernelRegisterThreadEventHandler(const char *name, SceUID threadID, u32 mask, u32 handlerPtr, u32 commonArg);

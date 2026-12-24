@@ -50,6 +50,18 @@ u32 mips_pc() {
 	return currentMIPS->pc;
 }
 
+void mips_set_pc(u32 pc) {
+	currentMIPS->pc = pc;
+}
+
+void mips_eat_cycles(int cycles) {
+	currentMIPS->downcount -= cycles;
+}
+
+void mips_clear_ll() {
+	currentMIPS->llBit = 0;
+}
+
 void mips_run_until(u64 ticks) {
 	mipsr4k.RunLoopUntil(ticks);
 }

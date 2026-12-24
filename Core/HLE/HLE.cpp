@@ -703,6 +703,10 @@ void hle_reschedule(const char *reason) {
 	hleReSchedule(reason);
 }
 
+void hle_reschedule_callbacks(const char *reason) {
+	hleReSchedule(true, reason);
+}
+
 u32 hleDelayResult(u32 result, const char *reason, int usec) {
 	// _dbg_assert_(g_stackSize == 0);
 
@@ -1502,3 +1506,27 @@ u32 hle_log(int type, int level, const char *file, int line, u32 res, const char
 	return res;
 }
 
+int hle_sprintf(u32 dst, int limit, u32 fmt, int firstVarArg) {
+	std::string result;
+	if (!HLEFormatPrintf(fmt, firstVarArg, &result)) {
+		return 0;
+	}
+
+	const size_t retval = result.size();
+
+	// Implement the snprintf length check.
+	// Note: > 0, not != 0. A negative size from snprintf would resize() to a huge value and throw.
+	if (limit > 0 && (int)result.length() >= limit) {
+		result.resize(limit - 1);
+	}
+
+	VERBOSE_LOG(Log::sceKernel, "sysclib_sprintf result string has length %d (retval: %d), content:", (int)result.length(), (int)retval);
+	VERBOSE_LOG(Log::sceKernel, "%s", result.c_str());
+	// Since this is a sprintf function and not an actual printf, we don't log to the Sprintf log.
+	if (!Memory::IsValidRange(dst, (u32)result.length() + 1)) {
+		ERROR_LOG(Log::sceKernel, "sysclib_sprintf result string is too long or dst is invalid");
+		return 0;
+	}
+	memcpy((char *)Memory::GetPointerUnchecked(dst), result.c_str(), (int)result.length() + 1);
+	return (int)retval;
+}

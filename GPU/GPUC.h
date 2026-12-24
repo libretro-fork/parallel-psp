@@ -14,6 +14,8 @@ extern "C" {
 void gpu_process_lists(void);
 /* A copy that may touch framebuffers: true if the GPU did all of it. */
 bool gpu_memory_copy(u32 dest, u32 src, int size);
+/* A fill that may be of a framebuffer: true if the GPU did all of it. */
+bool gpu_memory_set(u32 dest, u8 value, int size);
 /* A copy the CPU makes of what may be a decoded video frame. */
 void gpu_notify_video_copy(u32 dest, u32 src, int size);
 /* The CPU wrote 32-bit pixels, stride of them to a line, over what may be a framebuffer. */

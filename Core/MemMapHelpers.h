@@ -39,12 +39,11 @@ inline void Memcpy(void *to_data, const u32 from_address, const u32 len) {
 }
 
 inline void Memcpy(const u32 to_address, const u32 from_address, const u32 len) {
-	u8 *to = GetPointerWriteRangeOrException(to_address, len);
-	const u8 *from = to ? GetPointerRangeOrException(from_address, len) : nullptr;
-	if (from)
-		memcpy(to, from, len);
+	MemcpyGuest(to_address, from_address, len);
 }
 
-void Memset(const u32 _Address, const u8 _Data, const u32 _iLength);
+inline void Memset(const u32 address, const u8 value, const u32 size) {
+	MemsetGuest(address, value, size);
+}
 
 }

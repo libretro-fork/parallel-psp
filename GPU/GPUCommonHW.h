@@ -16,6 +16,8 @@ public:
 	void PrepareCopyDisplayToOutput(const DisplayLayoutConfig &config) override;
 	void CopyDisplayToOutput(const DisplayLayoutConfig &config) override;
 	void DoState(PointerWrap &p) override;
+	std::vector<DrawnFramebuffer> GetDrawnFramebuffers() const override;
+	void SetLostFramebuffers(const std::vector<DrawnFramebuffer> &lost) override;
 	void DeviceLost() override;
 	void DeviceRestore(Draw::DrawContext *draw) override;
 	void ContinueHostFrame() override;

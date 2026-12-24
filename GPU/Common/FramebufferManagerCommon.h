@@ -72,6 +72,15 @@ class ShaderWriter;
 // Two VirtualFramebuffer can occupy the same address range as long as they have different fb_format.
 // In that case, the one with the highest colorBindSeq number is the valid one.
 class FramebufferManagerCommon;
+// One that was drawn when a state was saved. Its picture went with the load.
+struct LostFramebuffer {
+	u32 addr;
+	u32 stride;
+	GEBufferFormat format;
+	bool displayed;
+	int age;  // in pictures shown since
+};
+
 struct VirtualFramebuffer {
 	FramebufferManagerCommon *videoOwner = nullptr;
 	bool videoCpuDirty = false;
@@ -342,7 +351,11 @@ public:
 	void RebindFramebuffer(const char *tag);
 	std::vector<const VirtualFramebuffer *> GetFramebufferList() const;
 
+	std::vector<LostFramebuffer> &LostFramebuffers() {
+		return lostFramebuffers_;
+	}
 	void PrepareCopyDisplayToOutput(const DisplayLayoutConfig &config, bool reallyDirty);
+	bool ReplaceLostFramebuffer(u32 addr, VirtualFramebuffer **vfb) const;
 	void CopyDisplayToOutput(const DisplayLayoutConfig &config);
 
 	bool NotifyFramebufferCopy(u32 src, u32 dest, int size, GPUCopyFlag flags, u32 skipDrawReason);
@@ -596,6 +609,8 @@ protected:
 	u32 displayStride_ = 0;
 	GEBufferFormat displayFormat_ = GE_FORMAT_565;
 	u32 prevDisplayFramebufPtr_ = 0;
+
+	std::vector<LostFramebuffer> lostFramebuffers_;
 
 	int fbBindSeqCount_ = 0;
 

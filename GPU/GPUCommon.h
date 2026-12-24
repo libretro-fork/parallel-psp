@@ -136,6 +136,16 @@ public:
 	virtual bool GetMatrix24(GEMatrixType type, u32_le *result, u32 cmdbits);
 	virtual void ResetMatrices();
 	virtual void DoState(PointerWrap &p);
+	// The framebuffers whose picture is with the host's GPU, which a state can only name.
+	struct DrawnFramebuffer {
+		u32 addr;
+		u32 stride;
+		s32 format;
+		s32 displayed;
+		s32 age;  // pictures shown since a load lost it, 0 while it is there
+	};
+	virtual std::vector<DrawnFramebuffer> GetDrawnFramebuffers() const { return {}; }
+	virtual void SetLostFramebuffers(const std::vector<DrawnFramebuffer> &lost) {}
 	// Finishes drawing still queued for PSP memory (the software renderer can hold some past a stall).
 	virtual void FlushPendingDrawing() {}
 	bool BusyDrawing();

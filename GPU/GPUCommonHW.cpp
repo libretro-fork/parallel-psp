@@ -536,6 +536,36 @@ void GPUCommonHW::DoState(PointerWrap &p) {
 	}
 }
 
+std::vector<GPUCommon::DrawnFramebuffer> GPUCommonHW::GetDrawnFramebuffers() const {
+	std::vector<DrawnFramebuffer> drawn;
+	if (!framebufferManager_)
+		return drawn;
+	for (const VirtualFramebuffer *vfb : framebufferManager_->Framebuffers())
+		drawn.push_back({ vfb->fb_address, vfb->fb_stride, (s32)vfb->fb_format, (vfb->usageFlags & FB_USAGE_DISPLAYED_FRAMEBUFFER) != 0, 0 });
+	const size_t there = drawn.size();
+	for (const LostFramebuffer &lost : framebufferManager_->LostFramebuffers()) {
+		bool again = false;
+		for (size_t i = 0; i < there; i++) {
+			if (drawn[i].addr == lost.addr) {
+				drawn[i].displayed |= (s32)lost.displayed;
+				again = true;
+			}
+		}
+		if (!again)
+			drawn.push_back({ lost.addr, lost.stride, (s32)lost.format, lost.displayed, lost.age });
+	}
+	return drawn;
+}
+
+void GPUCommonHW::SetLostFramebuffers(const std::vector<DrawnFramebuffer> &drawn) {
+	if (!framebufferManager_)
+		return;
+	std::vector<LostFramebuffer> &lost = framebufferManager_->LostFramebuffers();
+	lost.clear();
+	for (const DrawnFramebuffer &fb : drawn)
+		lost.push_back({ fb.addr, fb.stride, (GEBufferFormat)fb.format, fb.displayed != 0, fb.age });
+}
+
 void GPUCommonHW::ClearCacheNextFrame() {
 	textureCache_->ClearNextFrame();
 }

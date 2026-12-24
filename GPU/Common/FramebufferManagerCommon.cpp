@@ -1687,8 +1687,40 @@ void FramebufferManagerCommon::CopyDisplayToOutput(const DisplayLayoutConfig &co
 	}
 }
 
+// A game that has drawn nothing for this many pictures has something else in that memory.
+static const int LOST_FRAMEBUFFER_PICTURES = 8;
+
+// The game shows a framebuffer whose picture a load lost: memory only has what was there before
+// it was drawn. Better is one of the buffers it shows that it has drawn since, which is the next
+// picture, and else the last one shown (then this returns null, with true.)
+bool FramebufferManagerCommon::ReplaceLostFramebuffer(u32 addr, VirtualFramebuffer **vfb) const {
+	bool lost = false;
+	for (const LostFramebuffer &fb : lostFramebuffers_)
+		lost = lost || (fb.addr == addr && fb.stride == displayStride_ && fb.format == displayFormat_);
+	if (!lost)
+		return false;
+	for (VirtualFramebuffer *v : vfbs_) {
+		if (v->fb_stride != displayStride_ || v->fb_format != displayFormat_ || v->height < 272 || !v->fbo)
+			continue;
+		bool shown = false;
+		for (const LostFramebuffer &fb : lostFramebuffers_)
+			shown = shown || (fb.addr == v->fb_address && fb.displayed);
+		if (shown && (!*vfb || v->colorBindSeq > (*vfb)->colorBindSeq))
+			*vfb = v;
+	}
+	return *vfb != nullptr || presentation_->HasSource();
+}
+
 void FramebufferManagerCommon::PrepareCopyDisplayToOutput(const DisplayLayoutConfig &config, bool reallyDirty) {
 	DownloadFramebufferOnSwitch(currentRenderVfb_);
+
+	if (!lostFramebuffers_.empty()) {
+		for (LostFramebuffer &fb : lostFramebuffers_)
+			fb.age++;
+		lostFramebuffers_.erase(std::remove_if(lostFramebuffers_.begin(), lostFramebuffers_.end(), [](const LostFramebuffer &fb) {
+			return fb.age > LOST_FRAMEBUFFER_PICTURES;
+		}), lostFramebuffers_.end());
+	}
 
 	if (displayFramebufPtr_ == 0) {
 		if (GetUIState() != UISTATE_PAUSEMENU) {
@@ -1753,6 +1785,16 @@ void FramebufferManagerCommon::PrepareCopyDisplayToOutput(const DisplayLayoutCon
 		vfb = nullptr;
 	}
 
+	bool dirtyAfterDisplay = false, reallyDirtyAfterDisplay = false;
+	if (!vfb && ReplaceLostFramebuffer(fbaddr, &vfb)) {
+		if (!vfb)
+			return;
+		// It is still to be shown in its turn.
+		offsetX = offsetY = 0;
+		dirtyAfterDisplay = vfb->dirtyAfterDisplay;
+		reallyDirtyAfterDisplay = vfb->reallyDirtyAfterDisplay;
+	}
+
 	if (!vfb) {
 		if (Memory::IsValidAddress(fbaddr)) {
 			// The game is displaying something directly from RAM. In GTA, it's decoded video.
@@ -1775,8 +1817,8 @@ void FramebufferManagerCommon::PrepareCopyDisplayToOutput(const DisplayLayoutCon
 	EnsureVideoCpuCurrent(vfb);
 	vfb->usageFlags |= FB_USAGE_DISPLAYED_FRAMEBUFFER;
 	vfb->last_frame_displayed = gpuStats.totals.numFlips;
-	vfb->dirtyAfterDisplay = false;
-	vfb->reallyDirtyAfterDisplay = false;
+	vfb->dirtyAfterDisplay = dirtyAfterDisplay;
+	vfb->reallyDirtyAfterDisplay = reallyDirtyAfterDisplay;
 
 	if (prevDisplayFramebuf_ != displayFramebuf_) {
 		prevPrevDisplayFramebuf_ = prevDisplayFramebuf_;

@@ -100,6 +100,9 @@ public:
 
 	// One of these must be called every frame.
 	void SourceBlank();
+	bool HasSource() const {
+		return srcTexture_ || srcFramebuffer_;
+	}
 	void SourceTexture(Draw::Texture *texture, int bufferWidth, int bufferHeight);
 	void SourceFramebuffer(Draw::Framebuffer *fb, int bufferWidth, int bufferHeight);
 

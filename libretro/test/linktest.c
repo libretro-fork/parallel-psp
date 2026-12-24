@@ -632,8 +632,9 @@ int main(int argc, char **argv)
       {
          uint64_t *was = &seen[((frame - from) * nconsoles + i) * 2];
 
-         /* what OpenGL drew last is not in a state: the first picture is another */
-         const int picture = was[0] != consoles[i].shown && (!gl || frame > from);
+         /* what OpenGL drew last is not in a state: the first picture may be the next one */
+         const int picture = was[0] != consoles[i].shown
+            && (!gl || frame > from || from + 1 >= to || was[nconsoles * 2] != consoles[i].shown);
 
          if (again == 1 && !alone && !(differs & 1 << i) && (picture || was[1] != consoles[i].sound))
          {

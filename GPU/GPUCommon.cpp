@@ -1660,7 +1660,7 @@ struct DisplayList_v2 {
 };
 
 void GPUCommon::DoState(PointerWrap &p) {
-	auto s = p.Section("GPUCommon", 1, 9);
+	auto s = p.Section("GPUCommon", 1, 10);
 	if (!s)
 		return;
 
@@ -1790,6 +1790,24 @@ void GPUCommon::DoState(PointerWrap &p) {
 			info.flips = gpuStats.totals.numFlips - age;
 		}
 	}
+	std::vector<DrawnFramebuffer> drawn;
+	if (s >= 10) {
+		if (p.mode != PointerWrap::MODE_READ)
+			drawn = GetDrawnFramebuffers();
+		u32 count = (u32)drawn.size();
+		Do(p, count);
+		if (p.mode == PointerWrap::MODE_READ) {
+			if (count > 256 || !p.CheckRead((size_t)count * sizeof(DrawnFramebuffer))) {
+				p.SetError(PointerWrap::ERROR_FAILURE);
+				return;
+			}
+			drawn.resize(count);
+		}
+		if (count)
+			DoArray(p, drawn.data(), (int)count);
+	}
+	if (p.mode == PointerWrap::MODE_READ)
+		SetLostFramebuffers(drawn);
 }
 
 void GPUCommon::InterruptStart(int listid) {

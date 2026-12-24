@@ -119,7 +119,7 @@ void RiscVJitBackend::GenerateFixedCode(MIPSState *mipsState) {
 	}
 
 	// Fixed registers, these are always kept when in Jit context.
-	LI(MEMBASEREG, Memory::base, SCRATCH1);
+	LI(MEMBASEREG, g_memBase, SCRATCH1);
 	LI(CTXREG, mipsState, SCRATCH1);
 	LI(JITBASEREG, GetBasePtr() - MIPS_EMUHACK_OPCODE, SCRATCH1);
 

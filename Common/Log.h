@@ -22,66 +22,14 @@
 #include "ppsspp_config.h"
 #include "CommonFuncs.h"
 
-#include <retro_atomic.h>
+#include "Common/LogC.h"
 
-#define	NOTICE_LEVEL  1  // VERY important information that is NOT errors. Like startup and debugprintfs from the game itself.
-#define	ERROR_LEVEL   2  // Important errors.
-#define	WARNING_LEVEL 3  // Something is suspicious.
-#define	INFO_LEVEL    4  // General information.
-#define	DEBUG_LEVEL   5  // Detailed debugging - might make things slow.
-#define	VERBOSE_LEVEL 6  // Noisy debugging - sometimes needed but usually unimportant.
-
-// NOTE: Needs to be kept in sync with the g_logTypeNames array.
+#define LOG_TYPE_ENUM(name) name,
 enum class Log {
-	System = 0,  // Catch-all for uncategorized things
-	Config,
-	Boot,
-	Common,
-	CPU,
-	FileSystem,
-	G3D,
-	TexCache,
-	HLE,
-	JIT,
-	Loader,
-	Mpeg,
-	Atrac,
-	ME,
-	MemMap,
-	SasMix,
-	SaveState,
-	FrameBuf,
-	Audio,
-	IO,
-	Achievements,
-	HTTP,
-	Printf,
-	TexReplacement,
-	Debugger,
-	GeDebugger,
-	UI,
-	IAP,
-	CwCheats,
-	Net,  // Non-sce related networking logs.
-
-	sceAudio,
-	sceCtrl,
-	sceDisplay,
-	sceFont,
-	sceGe,
-	sceIntc,
-	sceIo,
-	sceKernel,
-	sceModule,
-	sceNet,
-	sceRtc,
-	sceSas,
-	sceUtility,
-	sceMisc,
-	sceReg,
-
+	LOG_TYPE_LIST(LOG_TYPE_ENUM)
 	NUMBER_OF_LOGS,  // Must be last
 };
+#undef LOG_TYPE_ENUM
 
 enum class LogLevel : int {
 	LNOTICE = NOTICE_LEVEL,
@@ -95,7 +43,7 @@ enum class LogLevel : int {
 // Level and enabled flag packed in one atomic word: any thread may log while
 // another changes the settings.
 struct LogChannel {
-	enum { DISABLED_BIT = 0x100, LEVEL_MASK = 0xFF };
+	enum { DISABLED_BIT = LOG_CHANNEL_DISABLED, LEVEL_MASK = LOG_CHANNEL_LEVEL };
 
 	LogChannel() {
 		retro_atomic_int_init(&state_, (int)LogLevel::LDEBUG);
@@ -129,18 +77,16 @@ private:
 	retro_atomic_int_t state_;
 };
 
-extern bool *g_bLogEnabledSetting;
-extern LogChannel g_log[(size_t)Log::NUMBER_OF_LOGS];
+// C sees the channels as the words they are.
+static_assert(sizeof(LogChannel) == sizeof(retro_atomic_int_t), "LogChannel is one word");
+extern "C" bool *g_bLogEnabledSetting;
+extern "C" LogChannel g_log[(size_t)Log::NUMBER_OF_LOGS];
 
 inline bool GenericLogEnabled(Log type, LogLevel level) {
 	return g_log[(int)type].IsEnabled(level) && (*g_bLogEnabledSetting);
 }
 
-ATTR_FORMAT_PRINTF(5, 6) void GenericLog(Log type, LogLevel level, const char *file, int line, MSVC_FORMAT_PRINTF const char *fmt, ...);
-
-// If you want to see verbose logs, change this to VERBOSE_LEVEL.
-
-#define MAX_LOGLEVEL DEBUG_LEVEL
+extern "C" ATTR_FORMAT_PRINTF(5, 6) void GenericLog(Log type, LogLevel level, const char *file, int line, MSVC_FORMAT_PRINTF const char *fmt, ...);
 
 // Let the compiler optimize this out.
 // TODO: Compute a dynamic max level as well that can be checked here.

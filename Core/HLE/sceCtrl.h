@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "Core/HLE/KernelC.h"
 #include "Common/CommonTypes.h"
 
 class PointerWrap;
@@ -84,7 +85,6 @@ void __CtrlSetAnalogXY(int stick, float x, float y);
 u32 __CtrlPeekButtons();
 
 // Exposed so sceVshBridge can reuse it directly for vshCtrlReadBufferPositive, matching JPCSP.
-int sceCtrlReadBufferPositive(u32 ctrlDataPtr, u32 nBufs);
 u32 __CtrlReadLatch();
 
 void Register_sceCtrl_driver();

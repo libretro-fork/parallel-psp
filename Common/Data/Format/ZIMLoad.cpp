@@ -100,7 +100,7 @@ int LoadZIMPtr(const uint8_t *zim, size_t datasize, int *width, int *height, int
 	}
 
 	if (*flags & ZIM_ZLIB_COMPRESSED) {
-		const int64_t outlen = InflateBuffer(15, zim + 16, (size_t)payload_size, *image, (size_t)total_data_size);
+		const int64_t outlen = InflateBuffer(15, zim + 16, (size_t)payload_size, *image, (size_t)total_data_size, nullptr);
 		if (outlen < 0) {
 			ERROR_LOG(Log::IO, "ZIM zlib format decompression failed");
 			free(*image);

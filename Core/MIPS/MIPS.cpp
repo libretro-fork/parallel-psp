@@ -45,6 +45,11 @@
 
 MIPSState mipsr4k;
 MIPSState *currentMIPS = &mipsr4k;
+static_assert(offsetof(MIPSState, r) == 0 && offsetof(MIPSState, f) == 32 * 4, "MIPSC.h has the start of this");
+
+void mips_invalidate_icache(u32 address, u32 length) {
+	currentMIPS->InvalidateICacheRangeDeferred(address, length);
+}
 MIPSDebugInterface debugr4k(&mipsr4k);
 MIPSDebugInterface *currentDebugMIPS = &debugr4k;
 

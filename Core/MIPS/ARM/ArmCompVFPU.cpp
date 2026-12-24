@@ -255,7 +255,7 @@ namespace MIPSComp
 				fpr.MapRegV(vt, MAP_DIRTY | MAP_NOINIT);
 				if (gpr.IsImm(rs)) {
 					u32 addr = (offset + gpr.GetImm(rs)) & 0x3FFFFFFF;
-					gpr.SetRegImm(R0, addr + (u32)Memory::base);
+					gpr.SetRegImm(R0, addr + (u32)g_memBase);
 				} else {
 					gpr.MapReg(rs);
 					if (g_Config.bFastMemory) {
@@ -300,7 +300,7 @@ namespace MIPSComp
 				fpr.MapRegV(vt);
 				if (gpr.IsImm(rs)) {
 					u32 addr = (offset + gpr.GetImm(rs)) & 0x3FFFFFFF;
-					gpr.SetRegImm(R0, addr + (u32)Memory::base);
+					gpr.SetRegImm(R0, addr + (u32)g_memBase);
 				} else {
 					gpr.MapReg(rs);
 					if (g_Config.bFastMemory) {
@@ -363,7 +363,7 @@ namespace MIPSComp
 
 				if (gpr.IsImm(rs)) {
 					u32 addr = (imm + gpr.GetImm(rs)) & 0x3FFFFFFF;
-					gpr.SetRegImm(R0, addr + (u32)Memory::base);
+					gpr.SetRegImm(R0, addr + (u32)g_memBase);
 				} else {
 					gpr.MapReg(rs);
 					if (g_Config.bFastMemory) {
@@ -428,7 +428,7 @@ namespace MIPSComp
 
 				if (gpr.IsImm(rs)) {
 					u32 addr = (imm + gpr.GetImm(rs)) & 0x3FFFFFFF;
-					gpr.SetRegImm(R0, addr + (u32)Memory::base);
+					gpr.SetRegImm(R0, addr + (u32)g_memBase);
 				} else {
 					gpr.MapReg(rs);
 					if (g_Config.bFastMemory) {

@@ -65,7 +65,7 @@ bool JitSafeMem::PrepareWrite(OpArg &dest, int size)
 #endif
 
 #if PPSSPP_ARCH(32BIT)
-			dest = M(Memory::base + addr);  // 32-bit only
+			dest = M(g_memBase + addr);  // 32-bit only
 #else
 			dest = MDisp(MEMBASEREG, addr);
 #endif
@@ -93,7 +93,7 @@ bool JitSafeMem::PrepareRead(OpArg &src, int size)
 #endif
 
 #if PPSSPP_ARCH(32BIT)
-			src = M(Memory::base + addr);  // 32-bit only
+			src = M(g_memBase + addr);  // 32-bit only
 #else
 			src = MDisp(MEMBASEREG, addr);
 #endif
@@ -117,7 +117,7 @@ OpArg JitSafeMem::NextFastAddress(int suboffset)
 #endif
 
 #if PPSSPP_ARCH(32BIT)
-		return M(Memory::base + addr);  // 32-bit only
+		return M(g_memBase + addr);  // 32-bit only
 #else
 		return MDisp(MEMBASEREG, addr);
 #endif
@@ -126,7 +126,7 @@ OpArg JitSafeMem::NextFastAddress(int suboffset)
 	_dbg_assert_msg_((suboffset & alignMask_) == suboffset, "suboffset must be aligned");
 
 #if PPSSPP_ARCH(32BIT)
-	return MDisp(xaddr_, (u32) Memory::base + offset_ + suboffset);
+	return MDisp(xaddr_, (u32) g_memBase + offset_ + suboffset);
 #else
 	return MComplex(MEMBASEREG, xaddr_, SCALE_1, offset_ + suboffset);
 #endif
@@ -184,7 +184,7 @@ OpArg JitSafeMem::PrepareMemoryOpArg(MemoryOpType type)
 	}
 
 #if PPSSPP_ARCH(32BIT)
-	return MDisp(xaddr_, (u32) Memory::base + offset_);
+	return MDisp(xaddr_, (u32) g_memBase + offset_);
 #else
 	return MComplex(MEMBASEREG, xaddr_, SCALE_1, offset_);
 #endif
@@ -416,7 +416,7 @@ void JitSafeMemFuncs::CreateReadFunc(int bits, const void *fallbackFunc) {
 	StartDirectAccess();
 
 #if PPSSPP_ARCH(32BIT)
-	MOVZX(32, bits, EAX, MDisp(EAX, (u32)Memory::base));
+	MOVZX(32, bits, EAX, MDisp(EAX, (u32)g_memBase));
 #else
 	MOVZX(32, bits, EAX, MRegSum(MEMBASEREG, EAX));
 #endif
@@ -444,7 +444,7 @@ void JitSafeMemFuncs::CreateWriteFunc(int bits, const void *fallbackFunc) {
 	StartDirectAccess();
 
 #if PPSSPP_ARCH(32BIT)
-	MOV(bits, MDisp(EAX, (u32)Memory::base), R(EDX));
+	MOV(bits, MDisp(EAX, (u32)g_memBase), R(EDX));
 #else
 	MOV(bits, MRegSum(MEMBASEREG, EAX), R(EDX));
 #endif

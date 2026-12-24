@@ -53,6 +53,8 @@ SOURCES_CXX += \
 SOURCES_CXX += \
 	$(COMMONDIR)/Data/Convert/SmallDataConvert.cpp \
 	$(COMMONDIR)/Data/Encoding/Compression.cpp \
+	$(COMMONDIR)/Data/Encoding/Inflate.c \
+	$(COMMONDIR)/Data/Random/MersenneTwister.c \
 	$(COMMONDIR)/Data/Encoding/Utf8.cpp \
 	$(COMMONDIR)/Data/Format/RIFF.cpp \
 	$(COMMONDIR)/Data/Format/IniFile.cpp \
@@ -273,41 +275,41 @@ SOURCES_CXX += \
 	       $(COREDIR)/FileSystems/VirtualDiscFileSystem.cpp \
 	       $(COREDIR)/Font/PGF.cpp \
 	       $(COREDIR)/HLE/HLE.cpp \
-	       $(COREDIR)/HLE/KUBridge.cpp \
+	       $(COREDIR)/HLE/KUBridge.c \
 	       $(COREDIR)/HLE/NetInetConstants.cpp \
 	       $(COREDIR)/HLE/SocketManager.cpp \
 	       $(COREDIR)/HLE/Plugins.cpp \
-	       $(COREDIR)/HLE/sceSha256.cpp \
-	       $(COREDIR)/HLE/sceSircs.cpp \
-	       $(COREDIR)/HLE/sceG729.cpp \
-	       $(COREDIR)/HLE/sceSfmt19937.cpp \
+	       $(COREDIR)/HLE/sceSha256.c \
+	       $(COREDIR)/HLE/sceSircs.c \
+	       $(COREDIR)/HLE/sceG729.c \
+	       $(COREDIR)/HLE/sceSfmt19937.c \
 	       $(COREDIR)/HLE/ReplaceTables.cpp \
 	       $(COREDIR)/HLE/HLEHelperThread.cpp \
 	       $(COREDIR)/HLE/HLETables.cpp \
 	       $(COREDIR)/HLE/AtracCtx.cpp \
 	       $(COREDIR)/HLE/AtracCtx2.cpp \
-	       $(COREDIR)/HLE/sceAdler.cpp \
+	       $(COREDIR)/HLE/sceAdler.c \
 	       $(COREDIR)/HLE/sceAtrac.cpp \
 	       $(COREDIR)/HLE/sceAudio.cpp \
 	       $(COREDIR)/HLE/sceAudiocodec.cpp \
-	       $(COREDIR)/HLE/sceAudioRouting.cpp \
+	       $(COREDIR)/HLE/sceAudioRouting.c \
 	       $(COREDIR)/HLE/sceCcc.cpp \
-	       $(COREDIR)/HLE/sceChkreg.cpp \
-	       $(COREDIR)/HLE/sceChnnlsv.cpp \
+	       $(COREDIR)/HLE/sceChkreg.c \
+	       $(COREDIR)/HLE/sceChnnlsv.c \
 	       $(COREDIR)/HLE/sceCtrl.cpp \
-	       $(COREDIR)/HLE/sceDeflt.cpp \
+	       $(COREDIR)/HLE/sceDeflt.c \
 	       $(COREDIR)/HLE/sceDisplay.cpp \
-	       $(COREDIR)/HLE/sceDmac.cpp \
-	       $(COREDIR)/HLE/sceGameUpdate.cpp \
+	       $(COREDIR)/HLE/sceDmac.c \
+	       $(COREDIR)/HLE/sceGameUpdate.c \
 	       $(COREDIR)/HLE/sceGe.cpp \
 	       $(COREDIR)/HLE/sceFont.cpp \
 	       $(COREDIR)/HLE/sceHeap.cpp \
-	       $(COREDIR)/HLE/sceHprm.cpp \
+	       $(COREDIR)/HLE/sceHprm.c \
 	       $(COREDIR)/HLE/sceHttp.cpp \
-	       $(COREDIR)/HLE/sceImpose.cpp \
+	       $(COREDIR)/HLE/sceImpose.c \
 	       $(COREDIR)/HLE/sceIo.cpp \
 	       $(COREDIR)/HLE/sceUsbMic.cpp \
-	       $(COREDIR)/HLE/sceJpeg.cpp \
+	       $(COREDIR)/HLE/sceJpeg.c \
 	       $(COREDIR)/HLE/sceKernel.cpp \
 	       $(COREDIR)/HLE/sceKernelAlarm.cpp \
 	       $(COREDIR)/HLE/sceKernelEventFlag.cpp \
@@ -320,13 +322,13 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceKernelMutex.cpp \
 	       $(COREDIR)/HLE/sceKernelSemaphore.cpp \
 	       $(COREDIR)/HLE/sceKernelThread.cpp \
-	       $(COREDIR)/HLE/sceKernelTime.cpp \
+	       $(COREDIR)/HLE/sceKernelTime.c \
 	       $(COREDIR)/HLE/sceKernelVTimer.cpp \
 	       $(COREDIR)/HLE/sceVideocodec.cpp \
 	       $(COREDIR)/HLE/sceMpeg.cpp \
 	       $(COREDIR)/HLE/sceMpegbase.cpp \
 	       $(COREDIR)/HLE/sceNet.cpp \
-	       $(COREDIR)/HLE/sceNet_lib.cpp \
+	       $(COREDIR)/HLE/sceNet_lib.c \
 	       $(COREDIR)/HLE/NetAdhocCommon.cpp \
 	       $(COREDIR)/HLE/sceNetAdhoc.cpp \
 	       $(COREDIR)/HLE/sceNetAdhocMatching.cpp \
@@ -336,13 +338,13 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/proAdhocServer.cpp \
 	       $(COREDIR)/HLE/proAdhoc.cpp \
 	       $(COREDIR)/HLE/AdhocLinkState.cpp \
-	       $(COREDIR)/HLE/sceOpenPSID.cpp \
-	       $(COREDIR)/HLE/sceResmgr.cpp \
-	       $(COREDIR)/HLE/sceP3da.cpp \
-	       $(COREDIR)/HLE/sceMt19937.cpp \
-	       $(COREDIR)/HLE/sceMd5.cpp \
+	       $(COREDIR)/HLE/sceOpenPSID.c \
+	       $(COREDIR)/HLE/sceResmgr.c \
+	       $(COREDIR)/HLE/sceP3da.c \
+	       $(COREDIR)/HLE/sceMt19937.c \
+	       $(COREDIR)/HLE/sceMd5.c \
 	       $(COREDIR)/HLE/sceAac.cpp \
-	       $(COREDIR)/HLE/sceMp4.cpp \
+	       $(COREDIR)/HLE/sceMp4.c \
 	       $(COREDIR)/HLE/sceMp3.cpp \
 	       $(COREDIR)/HLE/sceParseHttp.cpp \
 	       $(COREDIR)/HLE/sceParseUri.cpp \
@@ -351,19 +353,19 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceReg.cpp \
 	       $(COREDIR)/HLE/sceRtc.cpp \
 	       $(COREDIR)/HLE/sceSas.cpp \
-	       $(COREDIR)/HLE/sceSsl.cpp \
+	       $(COREDIR)/HLE/sceSsl.c \
 	       $(COREDIR)/HLE/sceUmd.cpp \
 	       $(COREDIR)/HLE/sceUsb.cpp \
-	       $(COREDIR)/HLE/sceUsbAcc.cpp \
+	       $(COREDIR)/HLE/sceUsbAcc.c \
 	       $(COREDIR)/HLE/sceUsbCam.cpp \
 	       $(COREDIR)/HLE/sceUtility.cpp \
 	       $(COREDIR)/HLE/sceVaudio.cpp \
-	       $(COREDIR)/HLE/sceVshBridge.cpp \
+	       $(COREDIR)/HLE/sceVshBridge.c \
 	       $(COREDIR)/HLE/scePspNpDrm_user.cpp \
 	       $(COREDIR)/HLE/sceNp.cpp \
 	       $(COREDIR)/HLE/sceNp2.cpp \
-	       $(COREDIR)/HLE/scePauth.cpp \
-	       $(COREDIR)/HLE/sceUsbGps.cpp \
+	       $(COREDIR)/HLE/scePauth.c \
+	       $(COREDIR)/HLE/sceUsbGps.c \
 	       $(COREDIR)/HW/BufferQueue.cpp \
 	       $(COREDIR)/HW/Camera.cpp \
 	       $(COREDIR)/HW/Display.cpp \
@@ -649,3 +651,7 @@ ifneq ($(GIT_VERSION_NO_UPDATE),1)
 endif
 
 SOURCES_CXX += $(GIT_VERSION_SRC)
+
+# A module that became C89 keeps its place in the lists above.
+SOURCES_C   += $(filter %.c,$(SOURCES_CXX))
+SOURCES_CXX := $(filter-out %.c,$(SOURCES_CXX))

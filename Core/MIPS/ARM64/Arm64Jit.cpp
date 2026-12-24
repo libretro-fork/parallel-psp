@@ -96,7 +96,7 @@ using namespace Arm64JitConstants;
 
 Arm64Jit::Arm64Jit(MIPSState *mipsState) : blocks(mipsState, this), gpr(mipsState, &js, &jo), fpr(mipsState, &js, &jo), mips_(mipsState), fp(this) {
 	// Automatically disable incompatible options.
-	if (((intptr_t)Memory::base & 0x00000000FFFFFFFFUL) != 0) {
+	if (((intptr_t)g_memBase & 0x00000000FFFFFFFFUL) != 0) {
 		jo.enablePointerify = false;
 	}
 

@@ -64,7 +64,6 @@ struct CoreParameter {
 	bool loadGameConfigs = true;
 
 	bool startBreak = false;
-	std::string *collectDebugOutput = nullptr;
 
 	// Internal PSP rendering resolution and scale factor.
 	int renderScaleFactor = 1;

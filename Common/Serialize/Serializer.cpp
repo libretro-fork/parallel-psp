@@ -44,7 +44,7 @@ bool PointerWrap::CheckAfterWrite() {
 	return true;
 }
 
-PointerWrapSection PointerWrap::Section(const char *title, int minVer, int ver) {
+int PointerWrap::BeginSection(const char *title, int minVer, int ver) {
 	char marker[16] = {0};
 	int foundVersion = ver;
 
@@ -63,7 +63,7 @@ PointerWrapSection PointerWrap::Section(const char *title, int minVer, int ver) 
 			if (checkpoints_.size() <= curCheckpoint_) {
 				WARN_LOG(Log::SaveState, "Write: Not enough checkpoints from measure pass (%d). cur section: %s", (int)checkpoints_.size(), title);
 				SetError(ERROR_FAILURE);
-				return PointerWrapSection(*this, -1, title);
+				return -1;
 			}
 			if (!checkpoints_[curCheckpoint_].Matches(marker, offset)) {
 				WARN_LOG(Log::SaveState, "Checkpoint mismatch during write! Section %s but expected %s, offset %d but expected %d", title, marker, (int)offset, (int)checkpoints_[curCheckpoint_].offset);
@@ -71,7 +71,7 @@ PointerWrapSection PointerWrap::Section(const char *title, int minVer, int ver) 
 					WARN_LOG(Log::SaveState, "Previous checkpoint: %s (%d)", checkpoints_[curCheckpoint_ - 1].title, (int)checkpoints_[curCheckpoint_ - 1].offset);
 				}
 				SetError(ERROR_FAILURE);
-				return PointerWrapSection(*this, -1, title);
+				return -1;
 			}
 		} else {
 			WARN_LOG(Log::SaveState, "Writing savestate without checkpoints. This is OK but should be fixed.");
@@ -99,9 +99,9 @@ PointerWrapSection PointerWrap::Section(const char *title, int minVer, int ver) 
 			WARN_LOG(Log::SaveState, "Savestate failure: wrong version %d found for section '%s'", foundVersion, title);
 			SetError(ERROR_FAILURE);
 		}
-		return PointerWrapSection(*this, -1, title);
+		return -1;
 	}
-	return PointerWrapSection(*this, foundVersion, title);
+	return foundVersion;
 }
 
 void PointerWrap::SetError(Error error_) {
@@ -320,4 +320,21 @@ PointerWrapSection::~PointerWrapSection() {
 	if (ver_ > 0) {
 		p_.DoMarker(title_);
 	}
+}
+
+int state_section(PointerWrap *p, const char *title, int min_ver, int ver) {
+	const int found = p->BeginSection(title, min_ver, ver);
+	return found > 0 ? found : 0;
+}
+
+void state_section_end(PointerWrap *p, const char *title) {
+	p->DoMarker(title);
+}
+
+void state_do(PointerWrap *p, void *data, size_t size) {
+	p->DoVoid(data, (int)size);
+}
+
+bool state_loading(const PointerWrap *p) {
+	return p->mode == PointerWrap::MODE_READ;
 }

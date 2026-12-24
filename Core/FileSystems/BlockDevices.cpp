@@ -751,7 +751,7 @@ bool CISOFileBlockDevice::ReadBlock(int blockNumber, u8 *outPtr, bool uncached)
 
 		// A one-block frame inflates straight into the caller's buffer.
 		u8 *dst = frameSize == (u32)GetBlockSize() ? outPtr : zlibBuffer;
-		const int64_t produced = inflate_ ? InflateBuffer(inflate_, -15, readBuffer, readSize, dst, frameSize) : -1;
+		const int64_t produced = inflate_ ? InflateWith(inflate_, -15, readBuffer, readSize, dst, frameSize, nullptr) : -1;
 		if (produced != (int64_t)frameSize) {
 			ERROR_LOG(Log::Loader, "block %d: inflate failed (%d of %d bytes)", blockNumber, (int)produced, frameSize);
 			NotifyReadError();
@@ -866,7 +866,7 @@ bool CISOFileBlockDevice::ReadBlocks(u32 minBlock, int count, u8 *outPtr) {
 		} else {
 			// Whole frames inflate straight into the caller's buffer.
 			u8 *dst = frameBlocks == blocksPerFrame ? outPtr : zlibBuffer;
-			const int64_t produced = InflateBuffer(inflate_, -15, rawBuffer, frameReadSize, dst, frameSize);
+			const int64_t produced = InflateWith(inflate_, -15, rawBuffer, frameReadSize, dst, frameSize, nullptr);
 			if (produced != (int64_t)frameSize) {
 				ERROR_LOG(Log::Loader, "Inflate frame %d: failed (%d of %d bytes)", frame, (int)produced, frameSize);
 				NotifyReadError();

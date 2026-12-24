@@ -45,10 +45,16 @@
 #include "Core/MIPS/JitCommon/JitCommon.h"
 #include "Common/Thread/ParallelLoop.h"
 
+// The base pointer to the auto-mirrored arena.
+u8 *g_memBase;
+// Holds the ending address of the PSP's user space. Required for HD Remasters to work properly.
+u32 g_MemorySize;
+// Used to store the PSP model on game startup.
+u32 g_PSPModel;
+u32 g_UserPartitionSize;
+
 namespace Memory {
 
-// The base pointer to the auto-mirrored arena.
-u8* base = nullptr;
 
 // The MemArena class
 MemArena g_arena;
@@ -81,14 +87,6 @@ static u8 *m_pUncachedVRAM[4];
 // the 0x80000000 kernel flag and 0x40000000 uncached flag for these). Exception vectors are at 0xbfc00000.
 // Since we do HLE emulation, we currently don't bother with any of that.
 // Some limited documentation here: https://www.psdevwiki.com/psp/Hardware_Registers#Introduction
-
-// Holds the ending address of the PSP's user space.
-// Required for HD Remasters to work properly.
-// This replaces RAM_NORMAL_SIZE at runtime.
-u32 g_MemorySize;
-// Used to store the PSP model on game startup.
-u32 g_PSPModel;
-u32 g_UserPartitionSize;
 
 static MemMapSetupFlags g_setupFlags;
 
@@ -226,7 +224,7 @@ static bool Memory_TryBase(MemMapSetupFlags flags) {
 		}
 #ifndef MASKED_PSP_MEMORY
 		*view.out_ptr = (u8*)g_arena.CreateView(
-			position, view.size, base + view.virtual_address);
+			position, view.size, g_memBase + view.virtual_address);
 		if (!*view.out_ptr) {
 			ERROR_LOG(Log::MemMap, "Failed at view %d", i);
 			goto bail;
@@ -237,7 +235,7 @@ static bool Memory_TryBase(MemMapSetupFlags flags) {
 			*view.out_ptr = *views[i - 1].out_ptr;
 		} else {
 			*view.out_ptr = (u8*)g_arena.CreateView(
-				position, view.size, base + (view.virtual_address & MEMVIEW32_MASK));
+				position, view.size, g_memBase + (view.virtual_address & MEMVIEW32_MASK));
 			if (!*view.out_ptr) {
 				ERROR_LOG(Log::MemMap, "Failed at view %d", i);
 				goto bail;
@@ -270,7 +268,7 @@ bool MemoryMap_Setup(MemMapSetupFlags flags) {
 	g_setupFlags = flags;
 #if PPSSPP_PLATFORM(UWP)
 	// We reserve the memory, then simply commit in TryBase.
-	base = (u8*)VirtualAllocFromApp(0, 0x10000000, MEM_RESERVE, PAGE_READWRITE);
+	g_memBase = (u8*)VirtualAllocFromApp(0, 0x10000000, MEM_RESERVE, PAGE_READWRITE);
 #else
 
 	// Figure out how much memory we need to allocate in total.
@@ -313,9 +311,9 @@ bool MemoryMap_Setup(MemMapSetupFlags flags) {
 #endif
 		for (uintptr_t base_addr = min_base_addr; base_addr < max_base_addr; base_addr += stride) {
 			base_attempts++;
-			base = (u8 *)base_addr;
+			g_memBase = (u8 *)base_addr;
 			if (Memory_TryBase(flags)) {
-				INFO_LOG(Log::MemMap, "Found valid memory base at %p after %i tries.", base, base_attempts);
+				INFO_LOG(Log::MemMap, "Found valid memory base at %p after %i tries.", g_memBase, base_attempts);
 				return true;
 			}
 		}
@@ -326,8 +324,8 @@ bool MemoryMap_Setup(MemMapSetupFlags flags) {
 #endif
 	{
 #if !PPSSPP_PLATFORM(UWP)
-		base = g_arena.Find4GBBase();
-		if (!base) {
+		g_memBase = g_arena.Find4GBBase();
+		if (!g_memBase) {
 			return false;
 		}
 #endif
@@ -364,7 +362,7 @@ void MemoryMap_Shutdown() {
 	g_arena.ReleaseSpace();
 
 #if PPSSPP_PLATFORM(UWP)
-	VirtualFree(base, 0, MEM_RELEASE);
+	VirtualFree(g_memBase, 0, MEM_RELEASE);
 #endif
 }
 
@@ -393,7 +391,7 @@ bool Init(MemMapSetupFlags flags) {
 	}
 
 	INFO_LOG(Log::MemMap, "Memory system initialized. Base at %p (RAM at @ %p, uncached @ %p)",
-		base, m_pPhysicalRAM, m_pUncachedRAM);
+		g_memBase, m_pPhysicalRAM, m_pUncachedRAM);
 
 	MemFault_Init();
 	return true;
@@ -505,12 +503,12 @@ void DoState(PointerWrap &p) {
 
 void Shutdown() {
 	MemoryMap_Shutdown();
-	base = nullptr;
+	g_memBase = nullptr;
 	DEBUG_LOG(Log::MemMap, "Memory system shut down.");
 }
 
 bool IsActive() {
-	return base != nullptr;
+	return g_memBase != nullptr;
 }
 
 static Opcode Read_Instruction(u32 address, bool resolveReplacements, Opcode inst) {

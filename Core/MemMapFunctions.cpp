@@ -25,8 +25,6 @@
 
 #include "Core/MIPS/MIPS.h"
 
-namespace Memory {
-
 u8 *GetPointerWriteOrException(const u32 address) {
 	if ((address & 0x3E000000) == 0x08000000 || // RAM
 		(address & 0xBF800000) == 0x04000000 || // VRAM
@@ -160,4 +158,3 @@ void WriteOrException_U32(const u32 _Data, const u32 address) {
 	WriteMemoryOrException<u32_le>(address, _Data);
 }
 
-}	// namespace Memory

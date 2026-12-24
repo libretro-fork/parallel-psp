@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 #include "Common/CommonTypes.h"
+#include "Core/CoreTimingC.h"
 #include "Common/Data/Collections/LinkedList.h"
 
 // This is a system to schedule events into the emulated machine's future. Time is measured
@@ -37,8 +38,6 @@
 
 class PointerWrap;
 
-//const int CPU_HZ = 222000000;
-extern int CPU_HZ;
 
 inline s64 msToCycles(int ms) {
 	return CPU_HZ / 1000 * ms;

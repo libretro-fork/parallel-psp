@@ -50,13 +50,13 @@ bool TestVideoMemoryHost() {
 	for (u32 alias : aliases) {
 		EXPECT_TRUE(TrackVideoMemory(pixels.address, 256, &pixels, Pixels::Materialize));
 		// A direct native load uses the same protected mapping as generated code.
-		const u32 value = *(const u32 *)(Memory::base + (pixels.address | alias));
+		const u32 value = *(const u32 *)(g_memBase + (pixels.address | alias));
 		EXPECT_EQ_HEX(value, 0x12340000);
 		EXPECT_TRUE(!HasVideoMemory(pixels.address, 1));
 	}
 	EXPECT_EQ_INT(pixels.copies, 4);
 	EXPECT_TRUE(TrackVideoMemory(pixels.address, 256, &pixels, Pixels::Materialize));
-	*(u32 *)(Memory::base + (pixels.address | 0x40000000)) = 0x87654321;
+	*(u32 *)(g_memBase + (pixels.address | 0x40000000)) = 0x87654321;
 	EXPECT_TRUE(!HasVideoMemory(pixels.address, 1));
 	EXPECT_EQ_INT(pixels.copies, 5);
 	EXPECT_EQ_HEX(Memory::ReadUnchecked_U32(pixels.address), 0x87654321);
@@ -72,7 +72,7 @@ bool TestVideoMemoryHost() {
 	for (u32 mirror = 0; mirror < 4; ++mirror) {
 		for (u32 uncached : {0u, 0x40000000u}) {
 			EXPECT_TRUE(TrackVideoMemory(pixels.address, 256, &pixels, Pixels::Materialize));
-			const u32 value = *(const u32 *)(Memory::base + pixels.address + mirror * 0x00200000 + uncached);
+			const u32 value = *(const u32 *)(g_memBase + pixels.address + mirror * 0x00200000 + uncached);
 			EXPECT_TRUE(!HasVideoMemory(pixels.address, 1));
 			EXPECT_EQ_HEX(value, 0x12340000);
 		}

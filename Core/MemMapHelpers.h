@@ -25,22 +25,17 @@
 #include "Core/MIPS/MIPS.h"
 
 // To avoid pulling in the entire HLE.h.
-extern MIPSState *currentMIPS;
 
 namespace Memory
 {
 
 // These log and do nothing where the guest's range isn't valid.
 inline void Memcpy(const u32 to_address, const void *from_data, const u32 len) {
-	u8 *to = GetPointerWriteRangeOrException(to_address, len);
-	if (to)
-		memcpy(to, from_data, len);
+	MemcpyToGuest(to_address, from_data, len);
 }
 
 inline void Memcpy(void *to_data, const u32 from_address, const u32 len) {
-	const u8 *from = GetPointerRangeOrException(from_address, len);
-	if (from)
-		memcpy(to_data, from, len);
+	MemcpyFromGuest(to_data, from_address, len);
 }
 
 inline void Memcpy(const u32 to_address, const u32 from_address, const u32 len) {

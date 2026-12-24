@@ -51,9 +51,9 @@ int main(int argc, char **argv) {
 			}
 			if (!raw.empty()) {
 				// One byte short must fail, not truncate.
-				int64_t shortGot = InflateBuffer(f.wb, (const uint8_t *)c.data(), c.size(), out.data(), raw.size() - 1);
+				int64_t shortGot = InflateBuffer(f.wb, (const uint8_t *)c.data(), c.size(), out.data(), raw.size() - 1, nullptr);
 				CHECK(shortGot < 0, "inflate %s.%s short output accepted", n, f.ext);
-				int64_t trunc = InflateBuffer(f.wb, (const uint8_t *)c.data(), c.size() / 2, out.data(), out.size());
+				int64_t trunc = InflateBuffer(f.wb, (const uint8_t *)c.data(), c.size() / 2, out.data(), out.size(), nullptr);
 				CHECK(trunc < 0, "inflate %s.%s truncated input accepted", n, f.ext);
 			}
 		}

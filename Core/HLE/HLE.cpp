@@ -512,7 +512,7 @@ void HLEShutdown() {
 	mipsCallActions.clear();
 }
 
-void RegisterHLEModule(std::string_view name, int numFunctions, const HLEFunction *funcTable) {
+void RegisterHLEModule(const char *name, int numFunctions, const HLEFunction *funcTable) {
 	HLEModule module = {name, numFunctions, funcTable};
 	moduleDB.push_back(module);
 }
@@ -720,6 +720,14 @@ static bool hleExecuteDebugBreak(const HLEFunction *func) {
 }
 
 // Should be used *outside* hleLogError for example. Not the other way around.
+u32 hle_delay_result(u32 result, const char *reason, int usec) {
+	return hleDelayResult(result, reason, usec);
+}
+
+void hle_reschedule(const char *reason) {
+	hleReSchedule(reason);
+}
+
 u32 hleDelayResult(u32 result, const char *reason, int usec) {
 	// _dbg_assert_(g_stackSize == 0);
 
@@ -1499,4 +1507,39 @@ void hleDoLogInternal(Log t, LogLevel level, u64 res, const char *file, int line
 		// Skipping the res argument for this format string.
 		GenericLog(t, level, file, line, fmt, kernelFlag, funcName, formatted_args, formatted_reason);
 	}
+}
+
+static u64 LogAndLeave(int type, int level, const char *file, int line, u64 res, const char *fmt, va_list args) {
+	if ((level & HLE_LOG_IF_ERROR) && (int)res >= 0)
+		level = DEBUG_LEVEL;
+	level &= ~HLE_LOG_IF_ERROR;
+
+	if (level <= MAX_LOGLEVEL && GenericLogEnabled((Log)type, (LogLevel)level)) {
+		char reason[4096];
+		reason[0] = '\0';
+		if (fmt) {
+			reason[0] = ':';
+			reason[1] = ' ';
+			vsnprintf(reason + 2, sizeof(reason) - 2, fmt, args);
+		}
+		hleDoLogInternal((Log)type, (LogLevel)level, res, file, line, fmt, reason);
+	}
+	hleLeave();
+	return res;
+}
+
+u32 hle_log(int type, int level, const char *file, int line, u32 res, const char *fmt, ...) {
+	va_list args;
+	va_start(args, fmt);
+	LogAndLeave(type, level, file, line, (u64)(s64)(s32)res, fmt, args);
+	va_end(args);
+	return res;
+}
+
+u64 hle_log64(int type, int level, const char *file, int line, u64 res, const char *fmt, ...) {
+	va_list args;
+	va_start(args, fmt);
+	LogAndLeave(type, level, file, line, res, fmt, args);
+	va_end(args);
+	return res;
 }

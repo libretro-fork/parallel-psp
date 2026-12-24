@@ -126,7 +126,7 @@ bool HandleFault(uintptr_t hostAddress, void *ctx) {
 		return false;
 	}
 
-	uintptr_t baseAddress = (uintptr_t)base;
+	uintptr_t baseAddress = (uintptr_t)g_memBase;
 #ifdef MASKED_PSP_MEMORY
 	const uintptr_t addressSpaceSize = 0x40000000ULL;
 #else

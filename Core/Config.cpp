@@ -45,6 +45,7 @@
 #include "Common/GPU/Vulkan/VulkanLoader.h"
 #include "Common/System/Request.h"
 #include "Core/Config.h"
+#include "Core/ConfigC.h"
 #include "Core/ConfigSettings.h"
 #include "Core/ConfigValues.h"
 #include "Core/HLE/sceUtility.h"
@@ -1169,3 +1170,10 @@ int MultiplierToVolume100(float multiplier) {
 	return (int)(powf(multiplier, 1.0f / 1.75f) * 100.f + 0.5f);
 }
 
+int config_psp_model() {
+	return g_Config.iPSPModel;
+}
+
+int config_button_preference() {
+	return g_Config.iButtonPreference;
+}

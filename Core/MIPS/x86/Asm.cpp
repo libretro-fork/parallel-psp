@@ -108,7 +108,7 @@ void Jit::GenerateFixedCode(JitOptions &jo) {
 	ABI_PushAllCalleeSavedRegsAndAdjustStack();
 #if PPSSPP_ARCH(AMD64)
 	// Two statically allocated registers.
-	MOV(64, R(MEMBASEREG), ImmPtr(Memory::base));
+	MOV(64, R(MEMBASEREG), ImmPtr(g_memBase));
 	uintptr_t jitbase = (uintptr_t)GetBasePtr();
 	if (jitbase > 0x7FFFFFFFULL) {
 		MOV(64, R(JITBASEREG), ImmPtr(GetBasePtr()));
@@ -159,7 +159,7 @@ void Jit::GenerateFixedCode(JitOptions &jo) {
 #endif
 			dispatcherFetch = GetCodePtr();
 #if PPSSPP_ARCH(X86)
-			MOV(32, R(EAX), MDisp(EAX, (u32)Memory::base));
+			MOV(32, R(EAX), MDisp(EAX, (u32)g_memBase));
 #elif PPSSPP_ARCH(AMD64)
 			MOV(32, R(EAX), MComplex(MEMBASEREG, RAX, SCALE_1, 0));
 #endif

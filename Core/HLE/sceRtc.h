@@ -23,18 +23,10 @@
 
 #include "Common/CommonTypes.h"
 #include "Common/Swap.h"
+#include "Core/HLE/sceRtcC.h"
 
 class PointerWrap;
 
-struct PSPTimeval {
-	s32_le tv_sec;
-	s32_le tv_usec;
-};
-
-void __RtcTimeOfDay(PSPTimeval *tv);
-u64 __RtcGetCurrentTick();
-// UTC seconds that the console's clock starts at in this boot.
-s64 RtcStartTime();
 // As localtime, by the console's clock.
 tm *RtcLocalTime(const time_t *sec);
 

@@ -1,3 +1,11 @@
 #pragma once
 
-void Register_sceChkreg();
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+void Register_sceChkreg(void);
+
+#ifdef __cplusplus
+}
+#endif

@@ -268,7 +268,7 @@ void __KernelDoState(PointerWrap &p)
 		__KernelMsgPipeDoState(p);
 		__KernelMutexDoState(p);
 		__KernelSemaDoState(p);
-		__KernelTimeDoState(p);
+		__KernelTimeDoState(&p);
 	}
 
 	{
@@ -283,9 +283,9 @@ void __KernelDoState(PointerWrap &p)
 		__DisplayDoState(p);
 		__FontDoState(p);
 		__GeDoState(p);
-		__ImposeDoState(p);
+		__ImposeDoState(&p);
 		__IoDoState(p);
-		__JpegDoState(p);
+		__JpegDoState(&p);
 		__Mp3DoState(p);
 		__MpegDoState(p);
 		__MpegBaseDoState(p);
@@ -297,7 +297,7 @@ void __KernelDoState(PointerWrap &p)
 		__PsmfPlayerDoState(p);
 		__RtcDoState(p);
 		__SasDoState(p);
-		__SslDoState(p);
+		__SslDoState(&p);
 		__UmdDoState(p);
 		__UtilityDoState(p);
 		__UsbDoState(p);
@@ -309,11 +309,11 @@ void __KernelDoState(PointerWrap &p)
 		__sceAudiocodecDoState(p);
 		__VideoPmpDoState(p);
 		__AACDoState(p);
-		__UsbGpsDoState(p);
+		__UsbGpsDoState(&p);
 		__UsbMicDoState(p);
 		__RegDoState(p);
 		// These two were written long ago but never called, so older states lack them.
-		__DmacDoState(p);
+		__DmacDoState(&p);
 		__UsbCamDoState(p);
 		__NpDrmDoState(p);
 

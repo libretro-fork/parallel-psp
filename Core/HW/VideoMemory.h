@@ -60,7 +60,6 @@ private:
 extern uint32_t g_videoMemoryPageSizeOverride;
 bool CanDeferVideoMemory();
 bool TrackVideoMemory(uint32_t address, uint32_t size, void *owner, VideoMemory::Materialize materialize);
-bool ResolveVideoMemory(uint32_t address, uint32_t size);
 bool ResolveAllVideoMemory();
 bool ResolveVideoMemoryOwner(void *owner);
 bool DiscardVideoMemoryOwner(void *owner);

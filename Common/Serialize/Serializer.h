@@ -37,6 +37,7 @@
 
 #include "Common/CommonTypes.h"
 #include "Common/Log.h"
+#include "Common/Serialize/SerializeC.h"
 #include "Common/File/Path.h"
 #include "Common/Data/Collections/LinkedList.h"
 
@@ -127,10 +128,15 @@ public:
 	// The returned object can be compared against the version that was loaded.
 	// This can be used to support versions as old as minVer.
 	// Version = 0 means the section was not found.
-	PointerWrapSection Section(const char *title, int minVer, int ver);
+	PointerWrapSection Section(const char *title, int minVer, int ver) {
+		return PointerWrapSection(*this, BeginSection(title, minVer, ver), title);
+	}
 	PointerWrapSection Section(const char *title, int ver) {
 		return Section(title, ver, ver);
 	}
+
+	// Just the version, 0 or less without one: state_section() is this for C.
+	int BeginSection(const char *title, int minVer, int ver);
 
 	void SetMode(Mode mode_) { mode = mode_; }
 	Mode GetMode() const { return mode; }

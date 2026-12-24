@@ -38,7 +38,7 @@ static constexpr int MIN_BLOCK_EXIT_LEN = 5;
 X64JitBackend::X64JitBackend(JitOptions &jitopt, IRBlockCache &blocks)
 	: IRNativeBackend(blocks), jo(jitopt), regs_(&jo) {
 	// Automatically disable incompatible options.
-	if (((intptr_t)Memory::base & 0x00000000FFFFFFFFUL) != 0) {
+	if (((intptr_t)g_memBase & 0x00000000FFFFFFFFUL) != 0) {
 		jo.enablePointerify = false;
 	}
 	jo.optimizeForInterpreter = false;

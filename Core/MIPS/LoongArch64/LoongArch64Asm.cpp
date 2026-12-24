@@ -108,7 +108,7 @@ void LoongArch64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 	}
 
 	// Fixed registers, these are always kept when in Jit context.
-	LI(MEMBASEREG, Memory::base);
+	LI(MEMBASEREG, g_memBase);
 	LI(CTXREG, mipsState);
 	LI(JITBASEREG, GetBasePtr() - MIPS_EMUHACK_OPCODE);
 

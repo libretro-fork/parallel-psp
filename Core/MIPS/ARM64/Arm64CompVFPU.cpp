@@ -350,7 +350,7 @@ namespace MIPSComp {
 #else
 					u32 addr = imm + gpr.GetImm(rs);
 #endif
-					MOVI2R(SCRATCH1_64, addr + (uintptr_t)Memory::base);
+					MOVI2R(SCRATCH1_64, addr + (uintptr_t)g_memBase);
 				} else {
 					gpr.MapReg(rs);
 					if (g_Config.bFastMemory) {
@@ -359,7 +359,7 @@ namespace MIPSComp {
 						skips = SetScratch1ForSafeAddress(rs, imm, SCRATCH2);
 					}
 					if (jo.enablePointerify) {
-						MOVK(SCRATCH1_64, ((uint64_t)Memory::base) >> 32, SHIFT_32);
+						MOVK(SCRATCH1_64, ((uint64_t)g_memBase) >> 32, SHIFT_32);
 					} else {
 						ADD(SCRATCH1_64, SCRATCH1_64, MEMBASEREG);
 					}
@@ -387,7 +387,7 @@ namespace MIPSComp {
 #else
 					u32 addr = imm + gpr.GetImm(rs);
 #endif
-					MOVI2R(SCRATCH1_64, addr + (uintptr_t)Memory::base);
+					MOVI2R(SCRATCH1_64, addr + (uintptr_t)g_memBase);
 				} else {
 					gpr.MapReg(rs);
 					if (g_Config.bFastMemory) {
@@ -396,7 +396,7 @@ namespace MIPSComp {
 						skips = SetScratch1ForSafeAddress(rs, imm, SCRATCH2);
 					}
 					if (jo.enablePointerify) {
-						MOVK(SCRATCH1_64, ((uint64_t)Memory::base) >> 32, SHIFT_32);
+						MOVK(SCRATCH1_64, ((uint64_t)g_memBase) >> 32, SHIFT_32);
 					} else {
 						ADD(SCRATCH1_64, SCRATCH1_64, MEMBASEREG);
 					}

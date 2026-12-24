@@ -146,7 +146,7 @@ void Arm64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 	fp_.ABI_PushRegisters(regs_to_save, regs_to_save_fp);
 
 	// Fixed registers, these are always kept when in Jit context.
-	MOVP2R(MEMBASEREG, Memory::base);
+	MOVP2R(MEMBASEREG, g_memBase);
 	MOVP2R(CTXREG, mipsState);
 	// Pre-subtract this to save time later.
 	MOVI2R(JITBASEREG, (intptr_t)GetBasePtr() - MIPS_EMUHACK_OPCODE);

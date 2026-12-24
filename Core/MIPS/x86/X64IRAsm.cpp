@@ -142,7 +142,7 @@ void X64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 	ABI_PushAllCalleeSavedRegsAndAdjustStack();
 #if PPSSPP_ARCH(AMD64)
 	// Two x64-specific statically allocated registers.
-	MOV(64, R(MEMBASEREG), ImmPtr(Memory::base));
+	MOV(64, R(MEMBASEREG), ImmPtr(g_memBase));
 	if (jitbaseInR15)
 		MOV(64, R(JITBASEREG), ImmPtr((const void *)jitbase));
 #endif
@@ -213,7 +213,7 @@ void X64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 					ABI_CallFunctionAC(reinterpret_cast<void *>(&ShowPC), R(MEMBASEREG), (u32)jitbase);
 				}
 #else
-				ABI_CallFunctionCC(reinterpret_cast<void *>(&ShowPC), (u32)Memory::base, (u32)GetBasePtr());
+				ABI_CallFunctionCC(reinterpret_cast<void *>(&ShowPC), (u32)g_memBase, (u32)GetBasePtr());
 #endif
 			}
 
@@ -224,7 +224,7 @@ void X64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 #endif
 			hooks_.dispatchFetch = GetCodePtr();
 #if PPSSPP_ARCH(X86)
-			MOV(32, R(SCRATCH1), MDisp(SCRATCH1, (u32)Memory::base));
+			MOV(32, R(SCRATCH1), MDisp(SCRATCH1, (u32)g_memBase));
 #elif PPSSPP_ARCH(AMD64)
 			MOV(32, R(SCRATCH1), MComplex(MEMBASEREG, SCRATCH1, SCALE_1, 0));
 #endif

@@ -1040,7 +1040,7 @@ static bool KernelImportModuleFuncs(PSPModule *module, u32 *firstImportStubAddr,
 }
 
 static int gzipDecompress(u8 *OutBuffer, int OutBufferLength, u8 *InBuffer) {
-	const int64_t produced = InflateBuffer(31, InBuffer, (size_t)OutBufferLength, OutBuffer, (size_t)OutBufferLength);
+	const int64_t produced = InflateBuffer(31, InBuffer, (size_t)OutBufferLength, OutBuffer, (size_t)OutBufferLength, nullptr);
 	if (produced < 0) {
 		ERROR_LOG(Log::Loader, "gzipDecompress: Didn't reach the end of the input, output buffer too small?");
 		return -2;

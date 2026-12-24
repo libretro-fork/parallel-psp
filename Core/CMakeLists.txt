@@ -222,13 +222,13 @@ add_library(Core STATIC
 	HLE/KernelWaitHelpers.h
 	HLE/PSPThreadContext.h
 	HLE/KUBridge.h
-	HLE/KUBridge.cpp
+	HLE/KUBridge.c
 	HLE/Plugins.h
 	HLE/Plugins.cpp
 	HLE/ThreadQueueList.h
 	HLE/__sceAudio.cpp
 	HLE/__sceAudio.h
-	HLE/sceAdler.cpp
+	HLE/sceAdler.c
 	HLE/sceAdler.h
 	HLE/AtracBase.h
 	HLE/AtracCtx.cpp
@@ -244,26 +244,26 @@ add_library(Core STATIC
 	HLE/sceAudio.cpp
 	HLE/sceAudiocodec.cpp
 	HLE/sceAudiocodec.h
-	HLE/sceAudioRouting.cpp
+	HLE/sceAudioRouting.c
 	HLE/sceAudioRouting.h
 	HLE/sceAudio.h
 	HLE/sceCcc.h
 	HLE/sceCcc.cpp
-	HLE/sceChkreg.cpp
+	HLE/sceChkreg.c
 	HLE/sceChkreg.h
-	HLE/sceChnnlsv.cpp
+	HLE/sceChnnlsv.c
 	HLE/sceChnnlsv.h
 	HLE/sceCtrl.cpp
 	HLE/sceCtrl.h
-	HLE/sceDeflt.cpp
+	HLE/sceDeflt.c
 	HLE/sceDeflt.h
 	HLE/sceDisplay.cpp
 	HLE/sceDisplay.h
-	HLE/sceDmac.cpp
+	HLE/sceDmac.c
 	HLE/sceDmac.h
-	HLE/sceG729.cpp
+	HLE/sceG729.c
 	HLE/sceG729.h
-	HLE/sceGameUpdate.cpp
+	HLE/sceGameUpdate.c
 	HLE/sceGameUpdate.h
 	HLE/sceGe.cpp
 	HLE/sceGe.h
@@ -271,15 +271,15 @@ add_library(Core STATIC
 	HLE/sceFont.h
 	HLE/sceHeap.cpp
 	HLE/sceHeap.h
-	HLE/sceHprm.cpp
+	HLE/sceHprm.c
 	HLE/sceHprm.h
 	HLE/sceHttp.cpp
 	HLE/sceHttp.h
-	HLE/sceImpose.cpp
+	HLE/sceImpose.c
 	HLE/sceImpose.h
 	HLE/sceIo.cpp
 	HLE/sceIo.h
-	HLE/sceJpeg.cpp
+	HLE/sceJpeg.c
 	HLE/sceJpeg.h
 	HLE/sceKernel.cpp
 	HLE/sceKernel.h
@@ -305,7 +305,7 @@ add_library(Core STATIC
 	HLE/sceKernelSemaphore.h
 	HLE/sceKernelThread.cpp
 	HLE/sceKernelThread.h
-	HLE/sceKernelTime.cpp
+	HLE/sceKernelTime.c
 	HLE/sceKernelTime.h
 	HLE/sceKernelVTimer.cpp
 	HLE/sceKernelVTimer.h
@@ -318,7 +318,7 @@ add_library(Core STATIC
 	HLE/MpegCscRow.h
 	HLE/sceNet.cpp
 	HLE/sceNet.h
-	HLE/sceNet_lib.cpp
+	HLE/sceNet_lib.c
 	HLE/sceNet_lib.h
 	HLE/NetAdhocCommon.cpp
 	HLE/NetAdhocCommon.h
@@ -344,19 +344,19 @@ add_library(Core STATIC
 	../libretro/libretro_link.h
 	HLE/proAdhocServer.h
 	HLE/proAdhocServer.cpp
-	HLE/sceOpenPSID.cpp
+	HLE/sceOpenPSID.c
 	HLE/sceOpenPSID.h
-	HLE/sceResmgr.cpp
+	HLE/sceResmgr.c
 	HLE/sceResmgr.h
-	HLE/sceP3da.cpp
+	HLE/sceP3da.c
 	HLE/sceP3da.h
-	HLE/sceMt19937.cpp
+	HLE/sceMt19937.c
 	HLE/sceMt19937.h
-	HLE/sceMd5.cpp
+	HLE/sceMd5.c
 	HLE/sceMd5.h
 	HLE/sceAac.cpp
 	HLE/sceAac.h
-	HLE/sceMp4.cpp
+	HLE/sceMp4.c
 	HLE/sceMp4.h
 	HLE/sceMp3.cpp
 	HLE/sceMp3.h
@@ -374,23 +374,23 @@ add_library(Core STATIC
 	HLE/sceRtc.h
 	HLE/sceSas.cpp
 	HLE/sceSas.h
-	HLE/sceSfmt19937.cpp
+	HLE/sceSfmt19937.c
 	HLE/sceSfmt19937.h
-	HLE/sceSha256.cpp
+	HLE/sceSha256.c
 	HLE/sceSha256.h
-	HLE/sceSircs.cpp
+	HLE/sceSircs.c
 	HLE/sceSircs.h
-	HLE/sceSsl.cpp
+	HLE/sceSsl.c
 	HLE/sceSsl.h
 	HLE/sceUmd.cpp
 	HLE/sceUmd.h
 	HLE/sceUsb.cpp
 	HLE/sceUsb.h
-	HLE/sceUsbAcc.cpp
+	HLE/sceUsbAcc.c
 	HLE/sceUsbAcc.h
 	HLE/sceUsbCam.cpp
 	HLE/sceUsbCam.h
-	HLE/sceUsbGps.cpp
+	HLE/sceUsbGps.c
 	HLE/sceUsbGps.h
 	HLE/sceUsbMic.cpp
 	HLE/sceUsbMic.h
@@ -398,7 +398,7 @@ add_library(Core STATIC
 	HLE/sceUtility.h
 	HLE/sceVaudio.cpp
 	HLE/sceVaudio.h
-	HLE/sceVshBridge.cpp
+	HLE/sceVshBridge.c
 	HLE/sceVshBridge.h
 	HLE/scePspNpDrm_user.cpp
 	HLE/scePspNpDrm_user.h
@@ -406,7 +406,7 @@ add_library(Core STATIC
 	HLE/sceNp.h
 	HLE/sceNp2.cpp
 	HLE/sceNp2.h
-	HLE/scePauth.cpp
+	HLE/scePauth.c
 	HLE/scePauth.h
 	HW/SimpleAudioDec.cpp
 	HW/SimpleAudioDec.h

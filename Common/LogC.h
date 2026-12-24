@@ -1,0 +1,103 @@
+/* Logging, for C and C++ alike. C++ has the same types as enum classes in Common/Log.h, and
+ * the same macros. */
+
+#pragma once
+
+#include <boolean.h>
+#include <retro_atomic.h>
+
+#define	NOTICE_LEVEL  1  /* VERY important information that is NOT errors. Like startup and debugprintfs from the game itself. */
+#define	ERROR_LEVEL   2  /* Important errors. */
+#define	WARNING_LEVEL 3  /* Something is suspicious. */
+#define	INFO_LEVEL    4  /* General information. */
+#define	DEBUG_LEVEL   5  /* Detailed debugging - might make things slow. */
+#define	VERBOSE_LEVEL 6  /* Noisy debugging - sometimes needed but usually unimportant. */
+
+/* If you want to see verbose logs, change this to VERBOSE_LEVEL. */
+#define MAX_LOGLEVEL DEBUG_LEVEL
+
+#define LOG_TYPE_LIST(X) \
+	X(System)  /* Catch-all for uncategorized things */ \
+	X(Config) \
+	X(Boot) \
+	X(Common) \
+	X(CPU) \
+	X(FileSystem) \
+	X(G3D) \
+	X(TexCache) \
+	X(HLE) \
+	X(JIT) \
+	X(Loader) \
+	X(Mpeg) \
+	X(Atrac) \
+	X(ME) \
+	X(MemMap) \
+	X(SasMix) \
+	X(SaveState) \
+	X(FrameBuf) \
+	X(Audio) \
+	X(IO) \
+	X(Achievements) \
+	X(HTTP) \
+	X(Printf) \
+	X(TexReplacement) \
+	X(Debugger) \
+	X(GeDebugger) \
+	X(UI) \
+	X(IAP) \
+	X(CwCheats) \
+	X(Net)  /* Non-sce related networking logs. */ \
+	X(sceAudio) \
+	X(sceCtrl) \
+	X(sceDisplay) \
+	X(sceFont) \
+	X(sceGe) \
+	X(sceIntc) \
+	X(sceIo) \
+	X(sceKernel) \
+	X(sceModule) \
+	X(sceNet) \
+	X(sceRtc) \
+	X(sceSas) \
+	X(sceUtility) \
+	X(sceMisc) \
+	X(sceReg)
+
+/* A channel is one atomic word, its level and this: any thread may log while another changes
+ * the settings. */
+#define LOG_CHANNEL_DISABLED 0x100
+#define LOG_CHANNEL_LEVEL    0xFF
+
+#ifndef __cplusplus
+
+#define LOG_TYPE_ENUM(name) LOG_##name,
+enum LogType {
+	LOG_TYPE_LIST(LOG_TYPE_ENUM)
+	LOG_NUMBER_OF_LOGS
+};
+#undef LOG_TYPE_ENUM
+
+extern bool *g_bLogEnabledSetting;
+extern retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
+
+void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...)
+#ifdef __GNUC__
+	__attribute__((format(printf, 5, 6)))
+#endif
+	;
+
+#define GENERIC_LOG_ENABLED(t, v) \
+	((v) <= MAX_LOGLEVEL && (v) <= (retro_atomic_load_relaxed_int(&g_log[t]) & LOG_CHANNEL_LEVEL) && \
+	!(retro_atomic_load_relaxed_int(&g_log[t]) & LOG_CHANNEL_DISABLED) && *g_bLogEnabledSetting)
+
+#define GENERIC_LOG(t, v, ...) \
+	do { if (GENERIC_LOG_ENABLED(t, v)) GenericLog(t, v, __FILE__, __LINE__, __VA_ARGS__); } while (0)
+
+#define ERROR_LOG(t, ...)   GENERIC_LOG(t, ERROR_LEVEL,   __VA_ARGS__)
+#define WARN_LOG(t, ...)    GENERIC_LOG(t, WARNING_LEVEL, __VA_ARGS__)
+#define NOTICE_LOG(t, ...)  GENERIC_LOG(t, NOTICE_LEVEL,  __VA_ARGS__)
+#define INFO_LOG(t, ...)    GENERIC_LOG(t, INFO_LEVEL,    __VA_ARGS__)
+#define DEBUG_LOG(t, ...)   GENERIC_LOG(t, DEBUG_LEVEL,   __VA_ARGS__)
+#define VERBOSE_LOG(t, ...) GENERIC_LOG(t, VERBOSE_LEVEL, __VA_ARGS__)
+
+#endif

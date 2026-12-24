@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include "Core/CompatFlags.h"
+
 #include <string>
 #include <vector>
 #include <cstdint>
@@ -47,82 +49,6 @@
 // We already have the Action Replay-based cheat system for such use cases.
 
 // TODO: Turn into bitfield for smaller mem footprint.
-struct CompatFlags {
-	bool VertexDepthRounding;
-	bool PixelDepthRounding;
-	bool ClearToRAM;
-	bool Force04154000Download;
-	bool DrawSyncEatCycles;
-	bool DrawSyncInstant;
-	bool FakeMipmapChange;
-	bool RequireBufferedRendering;
-	bool RequireBlockTransfer;
-	bool RequireDefaultCPUClock;
-	bool MGS2AcidHack;
-	bool SonicRivalsHack;
-	bool BlockTransferAllowCreateFB;
-	bool IntraVRAMBlockTransferAllowCreateFB;
-	bool YugiohSaveFix;
-	bool ForceUMDDelay;
-	bool ForceMax60FPS;
-	bool GoWFramerateHack60;
-	bool FramerateHack30;
-	bool JitInvalidationHack;
-	bool HideISOFiles;
-	bool MoreAccurateVMMUL;
-	bool ForceSoftwareRenderer;
-	bool DarkStalkersPresentHack;
-	bool ReportSmallMemstick;
-	bool MemstickFixedFree;
-	bool DateLimited;
-	bool ShaderColorBitmask;
-	bool DisableFirstFrameReadback;
-	bool MpegAvcWarmUp;
-	bool BlueToAlpha;
-	bool CenteredLines;
-	bool ZZT3SelectHack;
-	bool AllowLargeFBTextureOffsets;
-	bool AtracLoopHack;
-	bool DeswizzleDepth;
-	bool SplitFramebufferMargin;
-	bool ForceLowerResolutionForEffectsOn;
-	bool ForceLowerResolutionForEffectsOff;
-	bool AllowDownloadCLUT;
-	bool NearestFilteringOnFramebufferCreate;
-	bool EnglishOrJapaneseOnly;
-	bool OldAdrenoPixelDepthRoundingGL;
-	bool ForceCircleButtonConfirm;
-	bool DisallowFramebufferAtOffset;
-	bool RockmanDash2SoundFix;
-	bool ReadbackDepth;
-	bool BlockTransferDepth;
-	bool DaxterRotatedAnalogStick;
-	bool ForceMaxDepthResolution;
-	bool SOCOMClut8Replacement;
-	bool LoadCLUTFromCurrentFrameOnly;
-	bool ForceUMDReadSpeed;
-	bool KernelGetSystemTimeLowEatMoreCycles;
-	bool TacticsOgreEliminateDebugReadback;
-	bool FramebufferAllowLargeVerticalOffset;
-	bool DisableMemcpySlicing;
-	bool ForceEnableGPUReadback;
-	bool SoftwareRasterDepth;
-	bool DisableHLESceFont;
-	bool ForceHLEPsmf;
-	bool SaveStatesNotRecommended;
-	bool MsgDialogAutoStatus;
-	bool NullPageValid;
-	bool DetectDestBlendSquared;
-	bool BoostExactFramebufferMatch;
-	bool PersistentFramebuffers;
-	bool FileCreatedTimeHack;
-	bool FastEmulatedGPU;
-	bool CorrectCullAfterClip;
-	float SpriteBorderFix;
-	bool TextureCLUTInShader;
-	bool DisableRangeCulling;
-};
-
 class IniFile;
 
 class Compatibility {

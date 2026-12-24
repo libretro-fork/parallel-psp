@@ -248,7 +248,7 @@ bool TestVulkanVideoSurface() {
 		EXPECT_TRUE(gpu->WriteVideoTexture(vram, stride, width, height, context.converted));
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 3);
 		// A generated JIT load bypasses Memory helpers. Exercise the real fault path.
-		const u32 raw = *(const u32 *)(Memory::base + vram + 0x40400000);
+		const u32 raw = *(const u32 *)(g_memBase + vram + 0x40400000);
 		EXPECT_TRUE(!HasVideoMemory(vram, size));
 		EXPECT_EQ_MEM((const char *)&raw, expected.data(), 4);
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 4);

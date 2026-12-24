@@ -84,7 +84,6 @@ private:
 class Section;
 
 typedef void (*LogCallback)(const LogMessage &message, void *userdata);
-extern bool *g_bLogEnabledSetting;
 
 class LogManager {
 public:

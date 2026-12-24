@@ -66,6 +66,8 @@ add_library(Common STATIC
 	Data/Convert/SmallDataConvert.cpp
 	Data/Convert/SmallDataConvert.h
 	Data/Encoding/Compression.cpp
+	Data/Encoding/Inflate.c
+	Data/Encoding/Inflate.h
 	Data/Encoding/Compression.h
 	Data/Encoding/Shiftjis.h
 	Data/Encoding/Utf8.cpp
@@ -98,6 +100,8 @@ add_library(Common STATIC
 	Data/Text/StringWriter.h
 	Data/Text/WrapText.cpp
 	Data/Text/WrapText.h
+	Data/Random/MersenneTwister.c
+	Data/Random/MersenneTwister.h
 	Data/Random/Rng.h
 	File/VFS/VFS.h
 	File/VFS/VFS.cpp

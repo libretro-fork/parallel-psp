@@ -521,7 +521,8 @@ test/lrgltest: test/lrgltest.c
 
 # The Vulkan heap against a stub driver, built as the C89 it is.
 LEAF_SOURCES = ../Common/Data/Convert/ColorConv.c ../Common/Data/Format/SnappyDecode.c \
-	../Common/Data/Hash/CityHash64.c ../Core/HW/SasReverb.c ../ext/xbrz/xbrz.c
+	../Common/Data/Hash/CityHash64.c ../Core/HW/SasReverb.c ../ext/xbrz/xbrz.c \
+	../Common/Data/Random/MersenneTwister.c
 test/leaftest: test/leaftest.c $(LEAF_SOURCES)
 	$(CC) -O2 -std=c89 $(SOFTGPU_SANITIZE) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lm
 

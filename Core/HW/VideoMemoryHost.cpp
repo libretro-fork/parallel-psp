@@ -172,7 +172,7 @@ bool TrackVideoMemory(uint32_t address, uint32_t size, void *owner, VideoMemory:
 	PublishPending();
 	return result;
 }
-bool ResolveVideoMemory(uint32_t address, uint32_t size) { const bool result = pending.Resolve(address, size); PublishPending(); return result; }
+bool ResolveVideoMemory(u32 address, u32 size) { const bool result = pending.Resolve(address, size); PublishPending(); return result; }
 bool ResolveAllVideoMemory() { const bool result = pending.ResolveAll(); PublishPending(); return result; }
 bool DiscardVideoMemoryOwner(void *owner) { const bool result = pending.DiscardOwner(owner); PublishPending(); return result; }
 bool ResolveVideoMemoryOwner(void *owner) { const bool result = pending.ResolveOwner(owner); PublishPending(); return result; }

@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "Common/CommonTypes.h"
+#include "Core/MIPS/MIPSC.h"
 #include "Core/Opcode.h"
 
 class PointerWrap;
@@ -47,56 +48,6 @@ typedef Memory::Opcode MIPSOpcode;
 #define MIPS_IS_REPLACEMENT(op) (((op) & 0xFF000000) == (MIPS_EMUHACK_OPCODE | (EMUOP_CALL_REPLACEMENT << 24)))  // masks away the subop
 
 #define MIPS_EMUHACK_CALL_REPLACEMENT (MIPS_EMUHACK_OPCODE | (EMUOP_CALL_REPLACEMENT << 24))
-
-enum MIPSGPReg {
-	MIPS_REG_ZERO=0,
-	MIPS_REG_COMPILER_SCRATCH=1,
-
-	MIPS_REG_V0=2,
-	MIPS_REG_V1=3,
-
-	MIPS_REG_A0=4,
-	MIPS_REG_A1=5,
-	MIPS_REG_A2=6,
-	MIPS_REG_A3=7,
-	MIPS_REG_A4=8,
-	MIPS_REG_A5=9,
-
-	MIPS_REG_T0=8,  //alternate names for A4/A5
-	MIPS_REG_T1=9,
-	MIPS_REG_T2=10,
-	MIPS_REG_T3=11,
-	MIPS_REG_T4=12,
-	MIPS_REG_T5=13,
-	MIPS_REG_T6=14,
-	MIPS_REG_T7=15,
-
-	MIPS_REG_S0=16,
-	MIPS_REG_S1=17,
-	MIPS_REG_S2=18,
-	MIPS_REG_S3=19,
-	MIPS_REG_S4=20,
-	MIPS_REG_S5=21,
-	MIPS_REG_S6=22,
-	MIPS_REG_S7=23,
-	MIPS_REG_T8=24,
-	MIPS_REG_T9=25,
-	MIPS_REG_K0=26,
-	MIPS_REG_K1=27,
-	MIPS_REG_GP=28,
-	MIPS_REG_SP=29,
-	MIPS_REG_FP=30,
-	MIPS_REG_RA=31,
-
-	// Not real regs, just for convenience/jit mapping.
-	// NOTE: These are not the same as the offsets the IR has to use!
-	MIPS_REG_HI = 32,
-	MIPS_REG_LO = 33,
-	MIPS_REG_FPCOND = 34,
-	MIPS_REG_VFPUCC = 35,
-
-	MIPS_REG_INVALID=-1,
-};
 
 enum {
 	VFPU_CTRL_SPREFIX,
@@ -303,7 +254,6 @@ class MIPSDebugInterface;
 
 // The one we are compiling or running currently
 // TODO: These globals should be refactored away.
-extern MIPSState *currentMIPS;
 extern MIPSDebugInterface *currentDebugMIPS;
 extern MIPSState mipsr4k;
 

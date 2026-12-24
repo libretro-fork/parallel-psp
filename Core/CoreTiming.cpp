@@ -539,3 +539,11 @@ void DoState(PointerWrap &p) {
 }
 
 }	// namespace
+
+u64 coretiming_ticks() {
+	return CoreTiming::GetTicks(currentMIPS);
+}
+
+u64 coretiming_us() {
+	return CoreTiming::GetGlobalTimeUs();
+}

@@ -2043,10 +2043,8 @@ static u32 sceIoDevctl(const char *name, int cmd, u32 argAddr, int argLen, u32 o
 			return hleLogDebug(Log::sceIo, 0);
 		case EMULATOR_DEVCTL__SEND_OUTPUT:
 			if (Memory::IsValidRange(argAddr, argLen)) {
-				std::string data(Memory::GetCharPointerUnchecked(argAddr), argLen);
-				Core_SendDebugOutput(LogLevel::LINFO, data);
-				if (PSP_CoreParameter().collectDebugOutput)
-					*PSP_CoreParameter().collectDebugOutput += data;
+				// pspautotests: libretro/test/expected.sh looks for this name.
+				__IoWriteToHostOutput(DebugOutputChannel::Debug, Memory::GetCharPointerUnchecked(argAddr), argLen, argLen, "test");
 			}
 			return hleNoLog(0);
 		case EMULATOR_DEVCTL__IS_EMULATOR:

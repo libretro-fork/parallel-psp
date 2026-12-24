@@ -170,7 +170,13 @@ for it:
    `Tools/cxx_left.txt`. From the leaves up: a module is converted once nothing it includes is
    C++, its header works from both languages (`extern "C"`), and its callers are not wrapped but
    changed. What nothing calls is removed, not converted. The C version gives what the C++ gave,
-   is not slower, and allocates less: `libretro/test/leaftest.c` holds digests made with both.
+   is not slower, and allocates less: `libretro/test/leaftest.c` holds digests made with both,
+   and `libretro/test/expected.sh` what the pspautotests programs print against what a PSP
+   printed. A system call module in C includes `Core/HLE/HLEC.h`: the guest's memory
+   (`Core/MemMapC.h`), the log (`LOG_HLE` for `Log::HLE`), save states (`state_section`), the
+   `hleLog*` macros and `HLE_WRAPn`, which take the arguments out of the guest's registers. What
+   it needs of a part that is still C++ is a function in a header for both (`Core/CoreTimingC.h`,
+   `Core/HLE/KernelC.h`, `GPU/GPUC.h`), not a copy.
 11. **No clocks.** Nothing asks the host what time it is: ages and budgets count frames or bytes,
    the console's calendar is the frontend's, and statistics count things rather than time them.
    `Common/HostClock.h` is for sockets on a real network only; `Tools/CheckSource.py` has the list

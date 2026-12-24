@@ -939,3 +939,7 @@ void DumpFileIfEnabled(const u8 *dataPtr, const u32 length, std::string_view nam
 	if (System_GetPropertyBool(SYSPROP_CAN_SHOW_FILE)) {
 	}
 }
+
+const CompatFlags *psp_compat_flags() {
+	return &PSP_CoreParameter().compat.flags();
+}

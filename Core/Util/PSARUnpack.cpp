@@ -428,7 +428,7 @@ static int DecryptNameTable(std::vector<u8> &table, int keyIndex) {
 	}
 
 	// What's underneath is an ordinary PRX blob.
-	return pspDecryptPRX(table.data(), table.data(), (u32)table.size());
+	return pspDecryptPRX(table.data(), table.data(), (u32)table.size(), nullptr);
 }
 
 // Table text is one "shortname<sep>realpath" per line. 6.x separates with a comma and writes the
@@ -544,7 +544,7 @@ int PSARReader::DecodeBlock(u32 offset, u32 cbIn, std::vector<u8> &out) {
 		kirk7(out.data() + 0x20, in + 0x20, 0x130, PSAR_DEMANGLE_KEYSEED);
 	}
 
-	const int decrypted = pspDecryptPRX(out.data(), out.data(), cbIn);
+	const int decrypted = pspDecryptPRX(out.data(), out.data(), cbIn, nullptr);
 	if (decrypted <= 0) {
 		WARN_LOG(Log::Loader, "PSAR: block at %u (%u bytes) failed to decrypt: %d, tag %08x", offset, cbIn, decrypted, ReadU32(out.data() + 0xD0));
 	}
@@ -694,7 +694,7 @@ void PSARReader::EnsureContents() {
 	entryCompression_ = DetectCompression(block2_.data(), decoded);
 	if (entryCompression_ == PSARCompression::Zlib) {
 		entryData_.resize(contentExpandedSize_);
-		const int64_t destLen = InflateBuffer(15, block2_.data(), (size_t)decoded, entryData_.data(), entryData_.size());
+		const int64_t destLen = InflateBuffer(15, block2_.data(), (size_t)decoded, entryData_.data(), entryData_.size(), nullptr);
 		if (destLen != (int64_t)contentExpandedSize_) {
 			WARN_LOG(Log::Loader, "PSAR: inflate failed for '%s' (%d)", entryName_.c_str(), (int)destLen);
 			entryData_.clear();

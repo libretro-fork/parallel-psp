@@ -126,7 +126,7 @@ void ArmJit::GenerateFixedCode() {
 
 	enterDispatcher = AlignCode16();
 
-	DEBUG_LOG(Log::JIT, "Base: %08x", (u32)Memory::base);
+	DEBUG_LOG(Log::JIT, "Base: %08x", (u32)g_memBase);
 
 	SetCC(CC_AL);
 
@@ -147,7 +147,7 @@ void ArmJit::GenerateFixedCode() {
 	// Really starting to run low on registers already though...
 
 	// R11, R10, R9
-	MOVP2R(MEMBASEREG, Memory::base);
+	MOVP2R(MEMBASEREG, g_memBase);
 	MOVP2R(CTXREG, mips_);
 	MOVP2R(JITBASEREG, GetBasePtr());
 

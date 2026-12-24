@@ -142,6 +142,9 @@ jobs:
     - name: Equal runs save equal states
       run: libretro/test/states.sh
 
+    - name: Test programs print what a PSP prints
+      run: libretro/test/expected.sh
+
     - name: Consoles on a link bus
       run: libretro/test/link.sh
 

@@ -1,0 +1,41 @@
+/* Save states from C, in the format of Common/Serialize/SerializeFuncs.h:
+ *
+ *	void __ExampleDoState(PointerWrap *p) {
+ *		int ver = state_section(p, "sceExample", 1, 2);
+ *		if (!ver)
+ *			return;
+ *		STATE_DO(p, counter);
+ *		if (ver >= 2)
+ *			STATE_DO(p, table);
+ *		state_section_end(p, "sceExample");
+ *	}
+ */
+
+#pragma once
+
+#include <stddef.h>
+#include <boolean.h>
+
+#include "Common/CommonTypes.h"
+
+#ifdef __cplusplus
+class PointerWrap;
+extern "C" {
+#else
+typedef struct PointerWrap PointerWrap;
+#endif
+
+/* The version of the section, or 0 if it isn't there or older than min_ver. */
+int state_section(PointerWrap *p, const char *title, int min_ver, int ver);
+void state_section_end(PointerWrap *p, const char *title);
+
+/* Reads, writes or measures size bytes as they are. */
+void state_do(PointerWrap *p, void *data, size_t size);
+#define STATE_DO(p, var) state_do(p, &(var), sizeof(var))
+
+/* True while a state is being loaded. */
+bool state_loading(const PointerWrap *p);
+
+#ifdef __cplusplus
+}
+#endif

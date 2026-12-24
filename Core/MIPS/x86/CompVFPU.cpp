@@ -367,7 +367,7 @@ void Jit::Comp_SVQ(MIPSOpcode op) {
 
 			auto PSPMemAddr = [](X64Reg scaled, int offset) {
 #if PPSSPP_ARCH(X86)
-				return MDisp(scaled, (u32)Memory::base + offset);
+				return MDisp(scaled, (u32)g_memBase + offset);
 #else
 				return MComplex(MEMBASEREG, scaled, 1, offset);
 #endif

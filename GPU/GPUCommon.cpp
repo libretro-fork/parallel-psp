@@ -12,6 +12,7 @@
 #include "GPU/GeDisasm.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUCommon.h"
+#include "GPU/GPUC.h"
 #include "GPU/GPUState.h"
 #include "Core/Config.h"
 #include "Core/Core.h"
@@ -2406,4 +2407,16 @@ void GPUCommon::UpdateMatrixProducts() {
 	}
 	// It's just a bit operation, cheaper to clean all three together.
 	gstate_c.Clean(DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
+}
+
+bool gpu_memory_copy(u32 dest, u32 src, int size) {
+	return gpu->PerformMemoryCopy(dest, src, size);
+}
+
+void gpu_notify_video_copy(u32 dest, u32 src, int size) {
+	gpu->NotifyVideoCopy(dest, src, size);
+}
+
+void gpu_wrote_8888(u32 dest, int size, int stride) {
+	gpu->PerformWriteFormattedFromMemory(dest, size, stride, GE_FORMAT_8888);
 }

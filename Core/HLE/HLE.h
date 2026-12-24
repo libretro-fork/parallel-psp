@@ -24,6 +24,7 @@
 
 #include "Common/CommonTypes.h"
 #include "Common/Log.h"
+#include "Core/HLE/HLEC.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/ConfigValues.h"
 
@@ -33,50 +34,6 @@
 
 class PointerWrap;
 class PSPAction;
-typedef void (* HLEFunc)();
-
-enum {
-	// The low 8 bits are a value, indicating special jit handling.
-	// Currently there are none.
-
-	// The remaining 24 bits are flags.
-	// Don't allow the call within an interrupt.  Not yet implemented.
-	HLE_NOT_IN_INTERRUPT = 1 << 8,
-	// Don't allow the call if dispatch or interrupts are disabled.
-	HLE_NOT_DISPATCH_SUSPENDED = 1 << 9,
-	// Indicates the call should write zeros to the stack (stackBytesToClear in the table.)
-	HLE_CLEAR_STACK_BYTES = 1 << 10,
-	// Indicates that this call operates in kernel mode.
-	HLE_KERNEL_SYSCALL = 1 << 11,
-};
-
-struct HLEFunction {
-	// This is the id, or nid, of the function (which is how it's linked.)
-	// Generally, the truncated least significant 32 bits of a SHA-1 hash.
-	u32 ID;
-	// A pointer to the C++ handler; see FunctionWrappers.h for helpers.
-	HLEFunc func;
-	// Name of the function.  Often the same as func, this should match the PSP func's name and hash.
-	const char *name;
-	// The return type, see argmask for the possible values.
-	// An additional value is possible - 'v', which means void (no return type.)
-	char retmask;
-	// The argument types, in order.  Use the following characters:
-	//   - x: for u32 (shown as hex in log)
-	//   - i: for int/s32
-	//   - f: for float
-	//   - X: uppercase, for u64
-	//   - I: uppercase, for s64
-	//   - F: uppercase, for double
-	//   - s: a string pointer (const char *, utf-8)
-	//   - p: a pointer (e.g. u32 *, shown with value in log)
-	const char *argmask;
-	// Flags (see above, e.g. HLE_NOT_IN_INTERRUPT.)
-	u32 flags;
-	// See HLE_CLEAR_STACK_BYTES.
-	u32 stackBytesToClear;
-};
-
 struct HLEModule {
 	std::string_view name;
 	int numFunctions;
@@ -90,13 +47,6 @@ struct Syscall {
 	u32 symAddr;
 	u32 nid;
 };
-
-#define PARAM(n) currentMIPS->r[MIPS_REG_A0 + n]
-#define PARAM64(n) (currentMIPS->r[MIPS_REG_A0 + n] | ((u64)currentMIPS->r[MIPS_REG_A0 + n + 1] << 32))
-#define PARAMF(n) currentMIPS->f[12 + n]
-#define RETURN(n) currentMIPS->r[MIPS_REG_V0] = n;
-#define RETURN64(n) {u64 RETURN64_tmp = n; currentMIPS->r[MIPS_REG_V0] = RETURN64_tmp & 0xFFFFFFFF; currentMIPS->r[MIPS_REG_V1] = RETURN64_tmp >> 32;}
-#define RETURNF(fl) currentMIPS->f[0] = fl
 
 #define PARAM_MIPS(mips, n) mips->r[MIPS_REG_A0 + n]
 
@@ -122,37 +72,21 @@ int GetHLEFuncIndexByNib(int moduleIndex, u32 nib);
 int GetHLEModuleIndex(std::string_view modulename);
 u32 GetNibByName(std::string_view module, std::string_view function);
 
-void RegisterHLEModule(std::string_view name, int numFunctions, const HLEFunction *funcTable);
 DisableHLEFlags AlwaysDisableHLEFlags();
 // The flags actually in effect for this boot - latched at the first module load and restored from
 // savestates, so it can differ from what g_Config says if the setting changed since.
 DisableHLEFlags GetEffectiveDisableHLEFlags();
 
-// Run the current thread's callbacks after the syscall finishes.
-void hleCheckCurrentCallbacks();
 // Reschedule after the syscall finishes.
 void hleReSchedule(const char *reason);
 // Reschedule and go into a callback processing state after the syscall finishes.
 void hleReSchedule(bool callbacks, const char *reason);
-// Run interrupts after the syscall finishes.
-void hleRunInterrupts();
-// Don't set temp regs to 0xDEADBEEF.
-void hleSkipDeadbeef();
-// Set time spent in realtime sync.
-// Check if the current syscall context is kernel.
-bool hleIsKernelMode();
 // Enqueue a MIPS function to be called after this HLE call finishes.
 void hleEnqueueCall(u32 func, int argc, const u32 *argv, PSPAction *afterAction = nullptr);
 
 // Delays the result for usec microseconds, allowing other threads to run during this time.
 u32 hleDelayResult(u32 result, const char *reason, int usec);
 u64 hleDelayResult(u64 result, const char *reason, int usec);
-void hleEatCycles(int cycles);
-void hleEatMicro(int usec);
-
-// Don't manually call this, it's called by the various syscall return macros.
-// This should only be called once per syscall!
-void hleLeave();
 
 void hleCoreTimingForceCheck();
 

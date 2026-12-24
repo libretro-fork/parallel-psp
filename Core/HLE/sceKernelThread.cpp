@@ -1255,7 +1255,7 @@ int sceKernelGetThreadExitStatus(SceUID threadID) {
 	hleEatCycles(330);
 
 	// Some return values don't deserve to be considered errors for logging.
-	switch ((PSPErrorCode)status) {
+	switch ((u32)status) {
 	case SCE_KERNEL_ERROR_NOT_DORMANT:
 	case SCE_KERNEL_ERROR_DORMANT:
 		return hleLogDebug(Log::sceKernel, status);

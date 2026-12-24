@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "Core/HLE/KernelC.h"
 #include <map>
 #include <string>
 
@@ -114,7 +115,6 @@ bool __KernelLoadExec(const char *filename, SceKernelLoadExecParam *param);
 
 int sceKernelLoadExec(const char *filename, u32 paramPtr);
 
-void sceKernelExitGame();
 void sceKernelExitGameWithStatus();
 
 u32 sceKernelDevkitVersion();

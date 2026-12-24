@@ -37,7 +37,7 @@ static bool Granularity(uint32_t pageSize, bool expectFill) {
 		static int owner;
 		fills = 0;
 		ok = TrackVideoMemory(0x08810080, 256, &owner, Fill);
-		volatile uint32_t value = *(volatile const uint32_t *)(Memory::base + 0x08813000);
+		volatile uint32_t value = *(volatile const uint32_t *)(g_memBase + 0x08813000);
 		(void)value;
 		ok = ok && (fills == 1) == expectFill;
 		ResolveAllVideoMemory();

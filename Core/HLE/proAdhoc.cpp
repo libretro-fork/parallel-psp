@@ -36,6 +36,7 @@
 
 #include "Common/Serialize/SerializeFuncs.h"
 
+#include "Core/HLE/KernelC.h"
 #include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/sceKernelMutex.h"
@@ -2523,3 +2524,8 @@ const char* getMatchingOpcodeStr(int code) {
 	return buf;
 }
 
+void net_local_mac(u8 mac[6]) {
+	SceNetEtherAddr addr;
+	getLocalMac(&addr);
+	memcpy(mac, addr.data, 6);
+}

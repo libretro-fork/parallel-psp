@@ -7,6 +7,7 @@
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/Data/Format/SnappyDecode.h"
 #include "Common/Data/Hash/CityHash64.h"
+#include "Common/Data/Random/MersenneTwister.h"
 #include "Core/HW/SasReverb.h"
 #include "ext/xbrz/xbrz.h"
 
@@ -194,6 +195,23 @@ static void test_snappy(void)
    }
 }
 
+static void test_mt19937(void)
+{
+   /* The tenthousandth draw from 5489, which is what the generator is defined by. */
+   static MersenneTwister mt;
+   u32 last = 0;
+   int i;
+
+   mt_init(&mt, 5489);
+   for (i = 0; i < 10000; i++)
+      last = mt_next(&mt);
+   if (last != 4123659995u || sizeof(mt) != 2500)
+   {
+      printf("FAIL: mt_next: %u\n", (unsigned)last);
+      failures++;
+   }
+}
+
 int main(void)
 {
    test_city();
@@ -201,6 +219,7 @@ int main(void)
    test_colors();
    test_reverb();
    test_snappy();
+   test_mt19937();
    if (failures)
       return 1;
    printf("leaftest: the C89 modules give what the C++ ones gave\n");

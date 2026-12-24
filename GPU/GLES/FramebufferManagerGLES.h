@@ -27,7 +27,6 @@ public:
 
 	void NotifyDisplayResized() override;
 
-	bool GetOutputFramebuffer(GPUDebugBuffer &buffer) override;
 
 protected:
 	void UpdateDownloadTempBuffer(VirtualFramebuffer *nvfb) override;

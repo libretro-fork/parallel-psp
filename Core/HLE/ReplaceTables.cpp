@@ -25,8 +25,7 @@
 #include "Common/Log.h"
 #include "Common/Swap.h"
 #include "Core/System.h"
-#include "Core/Debugger/Breakpoints.h"
-#include "Core/Debugger/SymbolMap.h"
+#include "Core/HLE/FuncHashes.h"
 #include "Core/MemMap.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
 #include "Core/MIPS/MIPSCodeUtils.h"
@@ -1603,36 +1602,13 @@ static const ReplacementTableEntry entries[] = {
 
 
 static std::map<u32, u32> replacedInstructions;
-static std::unordered_map<std::string, std::vector<int>> replacementNameLookup;
 
 void Replacement_Init() {
-	for (int i = 0; i < (int)ARRAY_SIZE(entries); i++) {
-		const auto entry = &entries[i];
-		if (!entry->name || (entry->flags & REPFLAG_DISABLED) != 0)
-			continue;
-		replacementNameLookup[entry->name].push_back(i);
-	}
-
 	skipGPUReplacements = 0;
 }
 
 void Replacement_Shutdown() {
 	replacedInstructions.clear();
-	replacementNameLookup.clear();
-}
-
-std::vector<int> GetReplacementFuncIndexes(u64 hash, int funcSize) {
-	const char *name = MIPSAnalyst::LookupHash(hash, funcSize);
-	std::vector<int> emptyResult;
-	if (!name) {
-		return emptyResult;
-	}
-
-	auto index = replacementNameLookup.find(name);
-	if (index != replacementNameLookup.end()) {
-		return index->second;
-	}
-	return emptyResult;
 }
 
 const ReplacementTableEntry *GetReplacementFunc(size_t i) {
@@ -1663,10 +1639,15 @@ static bool WriteReplaceInstruction(u32 address, int index) {
 }
 
 void WriteReplaceInstructions(u32 address, u64 hash, int size) {
-	std::vector<int> indexes = GetReplacementFuncIndexes(hash, size);
-	for (int index : indexes) {
+	const char *name = func_hash_name(hash, size);
+	if (!name)
+		return;
+
+	for (int index = 0; index < (int)ARRAY_SIZE(entries); index++) {
 		bool didReplace = false;
-		const ReplacementTableEntry *entry = GetReplacementFunc(index);
+		const ReplacementTableEntry *entry = &entries[index];
+		if (!entry->name || (entry->flags & REPFLAG_DISABLED) || strcmp(entry->name, name) != 0)
+			continue;
 		if (entry->flags & REPFLAG_HOOKEXIT) {
 			// When hooking func exit, we search for jr ra, and replace those.
 			for (u32 offset = 0; offset < (u32)size; offset += 4) {

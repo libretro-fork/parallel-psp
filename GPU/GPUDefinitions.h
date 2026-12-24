@@ -75,7 +75,6 @@ enum GPUInvalidationType {
 enum class DLResult {
 	Done,  // Or stall
 	Error,
-	DebugBreak,  // used for stepping, breakpoints
 };
 enum SignalBehavior {
 	PSP_GE_SIGNAL_NONE = 0x00,
@@ -140,7 +139,6 @@ enum class GPUCopyFlag {
 	// Note: implies src == dst and FORCE_SRC_MATCH_MEM.
 	MEMSET = 4,
 	DEPTH_REQUESTED = 8,
-	DEBUG_NOTIFIED = 16,
 	DISALLOW_CREATE_VFB = 32,
 };
 ENUM_CLASS_BITOPS(GPUCopyFlag);

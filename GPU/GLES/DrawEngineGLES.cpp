@@ -457,5 +457,4 @@ void DrawEngineGLES::Flush() {
 bail:
 	ResetAfterDrawInline();
 	framebufferManager_->SetColorUpdated(gstate_c.skipDrawReason);
-	gpuCommon_->NotifyFlush();
 }

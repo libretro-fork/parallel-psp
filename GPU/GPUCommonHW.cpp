@@ -487,15 +487,11 @@ void GPUCommonHW::UpdateCmdInfo() {
 
 void GPUCommonHW::SetDisplayFramebuffer(u32 framebuf, u32 stride, GEBufferFormat format) {
 	framebufferManager_->SetDisplayFramebuffer(framebuf, stride, format);
-	NotifyDisplay(framebuf, stride, format);
 }
 
 void GPUCommonHW::CheckFlushOp(int cmd, u32 diff) {
 	const u8 cmdFlags = cmdInfo_[cmd].flags;
 	if (diff && (cmdFlags & FLAG_FLUSHBEFOREONCHANGE)) {
-		if (dumpThisFrame_) {
-			NOTICE_LOG(Log::G3D, "================ FLUSH ================");
-		}
 		drawEngineCommon_->Flush();
 	}
 }
@@ -527,7 +523,7 @@ void GPUCommonHW::DoState(PointerWrap &p) {
 
 	// TODO: Some of these things may not be necessary.
 	// None of these are necessary when saving.
-	if (p.mode == p.MODE_READ && !PSP_CoreParameter().frozen) {
+	if (p.mode == p.MODE_READ) {
 		textureCache_->Clear(true);
 
 		gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
@@ -667,73 +663,6 @@ void GPUCommonHW::UpdateMSAALevel(Draw::DrawContext *draw) {
 		// Didn't support the configured level, so revert to 0.
 		msaaLevel_ = 0;
 	}
-}
-
-std::vector<std::string> GPUCommonHW::DebugGetShaderIDs(DebugShaderType type) {
-	switch (type) {
-	case SHADER_TYPE_VERTEXLOADER:
-		return drawEngineCommon_->DebugGetVertexLoaderIDs();
-	case SHADER_TYPE_TEXTURE:
-		return textureCache_->GetTextureShaderCache().DebugGetShaderIDs(type);
-	default:
-		return shaderManager_->DebugGetShaderIDs(type);
-	}
-}
-
-std::string GPUCommonHW::DebugGetShaderString(std::string id, DebugShaderType type, DebugShaderStringType stringType) {
-	switch (type) {
-	case SHADER_TYPE_VERTEXLOADER:
-		return drawEngineCommon_->DebugGetVertexLoaderString(id, stringType);
-	case SHADER_TYPE_TEXTURE:
-		return textureCache_->GetTextureShaderCache().DebugGetShaderString(id, type, stringType);
-	default:
-		return shaderManager_->DebugGetShaderString(id, type, stringType);
-	}
-}
-
-bool GPUCommonHW::GetCurrentFramebuffer(GPUDebugBuffer &buffer, GPUDebugFramebufferType type, int maxRes) {
-	u32 fb_address = type == GPU_DBG_FRAMEBUF_RENDER ? (gstate.getFrameBufRawAddress() | 0x04000000) : framebufferManager_->DisplayFramebufAddr();
-	int fb_stride = type == GPU_DBG_FRAMEBUF_RENDER ? gstate.FrameBufStride() : framebufferManager_->DisplayFramebufStride();
-	GEBufferFormat format = type == GPU_DBG_FRAMEBUF_RENDER ? gstate_c.framebufFormat : framebufferManager_->DisplayFramebufFormat();
-	return framebufferManager_->GetFramebuffer(fb_address, fb_stride, format, buffer, maxRes);
-}
-
-bool GPUCommonHW::GetCurrentDepthbuffer(GPUDebugBuffer &buffer) {
-	u32 fb_address = gstate.getFrameBufRawAddress() | 0x04000000;
-	int fb_stride = gstate.FrameBufStride();
-
-	u32 z_address = gstate.getDepthBufRawAddress() | 0x04000000;
-	int z_stride = gstate.DepthBufStride();
-
-	return framebufferManager_->GetDepthbuffer(fb_address, fb_stride, z_address, z_stride, buffer);
-}
-
-bool GPUCommonHW::GetCurrentStencilbuffer(GPUDebugBuffer &buffer) {
-	u32 fb_address = gstate.getFrameBufRawAddress() | 0x04000000;
-	int fb_stride = gstate.FrameBufStride();
-
-	return framebufferManager_->GetStencilbuffer(fb_address, fb_stride, buffer);
-}
-
-bool GPUCommonHW::GetOutputFramebuffer(GPUDebugBuffer &buffer) {
-	// framebufferManager_ can be null here when taking screens in software rendering mode.
-	// TODO: Actually grab the framebuffer anyway.
-	return framebufferManager_ ? framebufferManager_->GetOutputFramebuffer(buffer) : false;
-}
-
-std::vector<const VirtualFramebuffer *> GPUCommonHW::GetFramebufferList() const {
-	return framebufferManager_->GetFramebufferList();
-}
-
-bool GPUCommonHW::GetCurrentClut(GPUDebugBuffer &buffer) {
-	return textureCache_->GetCurrentClutBuffer(buffer);
-}
-
-bool GPUCommonHW::GetCurrentTexture(GPUDebugBuffer &buffer, int level, bool *isFramebuffer) {
-	if (!gstate.isTextureMapEnabled()) {
-		return false;
-	}
-	return textureCache_->GetCurrentTextureDebug(buffer, level, isFramebuffer);
 }
 
 void GPUCommonHW::CheckDepthUsage(VirtualFramebuffer *vfb) {
@@ -1058,9 +987,6 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	// PRIM commands with other commands. A special case is Earth Defence Force 2 that changes culling mode
 	// between each prim, we just change the triangle winding right here to still be able to join draw calls.
 	constexpr uint32_t vtypeCheckMask = ~GE_VTYPE_WEIGHTCOUNT_MASK;
-
-	if (!useFastRunLoop_)
-		goto bail;  // we're either recording or stepping.
 
 	while (src != stall) {
 		uint32_t data = *src;
@@ -1456,7 +1382,7 @@ void GPUCommonHW::Execute_TexLevel(u32 op, u32 diff) {
 
 void GPUCommonHW::Execute_LoadClut(u32 op, u32 diff) {
 	gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
-	textureCache_->LoadClut(gstate.getClutAddress(), gstate.getClutLoadBytes(), &recorder_);
+	textureCache_->LoadClut(gstate.getClutAddress(), gstate.getClutLoadBytes());
 }
 
 void GPUCommonHW::Execute_WorldMtxNum(u32 op, u32 diff) {
@@ -1471,8 +1397,7 @@ void GPUCommonHW::Execute_WorldMtxNum(u32 op, u32 diff) {
 	const int end = 12 - (op & 0xF);
 	int i = 0;
 
-	// We must record the individual data commands while debugRecording_.
-	bool fastLoad = !debugRecording_ && end > 0;
+	bool fastLoad = end > 0;
 	// Stalling in the middle of a matrix would be stupid, I doubt this check is necessary.
 	if (currentList->pc < currentList->stall && currentList->pc + end * 4 >= currentList->stall) {
 		fastLoad = false;
@@ -1526,7 +1451,7 @@ void GPUCommonHW::Execute_ViewMtxNum(u32 op, u32 diff) {
 	const int end = 12 - (op & 0xF);
 	int i = 0;
 
-	bool fastLoad = !debugRecording_ && end > 0;
+	bool fastLoad = end > 0;
 	if (currentList->pc < currentList->stall && currentList->pc + end * 4 >= currentList->stall) {
 		fastLoad = false;
 	}
@@ -1579,7 +1504,7 @@ void GPUCommonHW::Execute_ProjMtxNum(u32 op, u32 diff) {
 	const int end = 16 - (op & 0xF);
 	int i = 0;
 
-	bool fastLoad = !debugRecording_;
+	bool fastLoad = true;
 	if (currentList->pc < currentList->stall && currentList->pc + end * 4 >= currentList->stall) {
 		fastLoad = false;
 	}
@@ -1633,7 +1558,7 @@ void GPUCommonHW::Execute_TgenMtxNum(u32 op, u32 diff) {
 	const int end = 12 - (op & 0xF);
 	int i = 0;
 
-	bool fastLoad = !debugRecording_ && end > 0;
+	bool fastLoad = end > 0;
 	if (currentList->pc < currentList->stall && currentList->pc + end * 4 >= currentList->stall) {
 		fastLoad = false;
 	}
@@ -1687,7 +1612,7 @@ void GPUCommonHW::Execute_BoneMtxNum(u32 op, u32 diff) {
 	const int end = 12 * 8 - (op & 0x7F);
 	int i = 0;
 
-	bool fastLoad = !debugRecording_ && end > 0;
+	bool fastLoad = end > 0;
 	if (currentList->pc < currentList->stall && currentList->pc + end * 4 >= currentList->stall) {
 		fastLoad = false;
 	}

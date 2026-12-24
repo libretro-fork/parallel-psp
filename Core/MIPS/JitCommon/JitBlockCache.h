@@ -33,15 +33,6 @@ const int MAX_JIT_BLOCK_EXITS = 4;
 
 constexpr bool JIT_USE_COMPILEDHASH = true;
 
-struct BlockCacheStats {
-	int numBlocks;
-	float avgBloat;  // In code bytes, not instructions!
-	float minBloat;
-	u32 minBloatBlock;
-	float maxBloat;
-	u32 maxBloatBlock;
-};
-
 enum class DestroyType {
 	DESTROY,
 	INVALIDATE,
@@ -77,40 +68,7 @@ struct JitBlock {
 
 typedef void (*CompiledCode)();
 
-struct JitBlockDebugInfo {
-	uint32_t originalAddress;
-	std::vector<std::string> origDisasm;
-	std::vector<std::string> irDisasm;  // if any
-	std::vector<std::string> targetDisasm;
-};
-
-struct JitBlockProfileStats {
-	int64_t executions;
-	int64_t totalNanos;
-};
-
-// Only used for debugging, so keeping it tight is not that important.
-struct JitBlockMeta {
-	bool valid;
-	uint32_t addr;
-	uint32_t sizeInBytes;
-};
-
-class JitBlockCacheDebugInterface {
-public:
-	virtual int GetNumBlocks() const = 0;
-	virtual int GetBlockNumberFromStartAddress(u32 em_address) const = 0;
-	virtual JitBlockDebugInfo GetBlockDebugInfo(int blockNum) const = 0; // Expensive
-	virtual JitBlockMeta GetBlockMeta(int blockNum) const = 0;
-	virtual JitBlockProfileStats GetBlockProfileStats(int blockNum) const = 0;
-	virtual void ComputeStats(BlockCacheStats &bcStats) const = 0;
-	virtual bool IsValidBlock(int blockNum) const = 0;
-	virtual bool SupportsProfiling() const { return false; }
-
-	virtual ~JitBlockCacheDebugInterface() {}
-};
-
-class JitBlockCache : public JitBlockCacheDebugInterface {
+class JitBlockCache {
 public:
 	JitBlockCache(MIPSState *mipsState, CodeBlockCommon *codeBlock);
 	~JitBlockCache();
@@ -124,14 +82,13 @@ public:
 	void Reset();
 
 	bool IsFull() const;
-	void ComputeStats(BlockCacheStats &bcStats) const override;
 
 	// Code Cache
 	JitBlock *GetBlock(int no) { return &blocks_[no]; }
 	const JitBlock *GetBlock(int no) const { return &blocks_[no]; }
 
 	// Fast way to get a block. Only works on the first source-cpu instruction of a block.
-	int GetBlockNumberFromStartAddress(u32 em_address) const override;
+	int GetBlockNumberFromStartAddress(u32 em_address) const;
 
 	// Similar to above, but only the first matching address.
 	int GetBlockNumberFromAddress(u32 em_address) const;
@@ -159,24 +116,9 @@ public:
 	bool KeepUnchangedAfterLoad(const std::vector<uint64_t> &hashes, const std::vector<u32> &replaced);
 	void RestoreSavedEmuHackOps(const std::vector<u32> &saved);
 
-	int GetNumBlocks() const override { return num_blocks_; }
-	bool IsValidBlock(int blockNum) const override { return blockNum >= 0 && blockNum < num_blocks_ && !blocks_[blockNum].invalid; }
-	JitBlockMeta GetBlockMeta(int blockNum) const override {
-		JitBlockMeta meta{};
-		if (IsValidBlock(blockNum)) {
-			meta.valid = true;
-			meta.addr = blocks_[blockNum].originalAddress;
-			meta.sizeInBytes = blocks_[blockNum].originalSize;
-		}
-		return meta;
-	}
-	JitBlockProfileStats GetBlockProfileStats(int blockNum) const override {
-		return JitBlockProfileStats{};
-	}
+	int GetNumBlocks() const { return num_blocks_; }
 
 	static int GetBlockExitSize();
-
-	JitBlockDebugInfo GetBlockDebugInfo(int blockNum) const override;
 
 	enum {
 		MAX_BLOCK_INSTRUCTIONS = 0x4000,

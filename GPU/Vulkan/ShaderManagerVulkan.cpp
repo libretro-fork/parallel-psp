@@ -297,53 +297,6 @@ void ShaderManagerVulkan::GetShaderIDs(int prim, u32 vertexType, VShaderID *vsha
 	_dbg_assert_msg_(VSID.Bit(VS_BIT_USE_HW_TRANSFORM) == useHWTransform, "Bad vshader ID was computed");
 }
 
-std::vector<std::string> ShaderManagerVulkan::DebugGetShaderIDs(DebugShaderType type) {
-	std::vector<uint64_t> ids;
-	switch (type) {
-	case SHADER_TYPE_VERTEX:
-		vsCache_.Iterate([&](const VShaderID &id, VulkanVertexShader *shader) {
-			ids.push_back(id.ToUint64());
-		});
-		break;
-	case SHADER_TYPE_FRAGMENT:
-		fsCache_.Iterate([&](const FShaderID &id, VulkanFragmentShader *shader) {
-			ids.push_back(id.ToUint64());
-		});
-		break;
-	default:
-		break;
-	}
-
-	return ToSortedDebugShaderIdVec(ids);
-}
-
-std::string ShaderManagerVulkan::DebugGetShaderString(std::string id, DebugShaderType type, DebugShaderStringType stringType) {
-	ShaderID shaderId;
-	shaderId.FromString(id);
-	switch (type) {
-	case SHADER_TYPE_VERTEX:
-	{
-		VulkanVertexShader *vs;
-		if (vsCache_.Get(VShaderID(shaderId), &vs)) {
-			return vs ? vs->GetShaderString(stringType) : "null (bad)";
-		} else {
-			return "";
-		}
-	}
-	case SHADER_TYPE_FRAGMENT:
-	{
-		VulkanFragmentShader *fs;
-		if (fsCache_.Get(FShaderID(shaderId), &fs)) {
-			return fs ? fs->GetShaderString(stringType) : "null (bad)";
-		} else {
-			return "";
-		}
-	}
-	default:
-		return "N/A";
-	}
-}
-
 // Shader cache.
 //
 // We simply store the IDs of the shaders used during gameplay. On next startup of

@@ -172,10 +172,6 @@ public:
 	// in plenty of games that divide by zero without meaning anything by it.
 	bool bEnableFPUExceptionTraps;
 
-	// ExceptionAction enum: 0 = default (obey bIgnoreBadMemAccess), 1 = log, 2 = break, 3 = exit
-	int iExceptionActionMemRead;  // this also includes alignment and other odd memory exceptions.
-	int iExceptionActionMemWrite;
-	int iExceptionActionBreak;
 
 	bool bFastMemory;
 	int iCpuCore;
@@ -187,7 +183,6 @@ public:
 	bool bSeparateSASThread;
 	int iIOTimingMethod;
 	int iLockedCPUSpeed;
-	bool bAutoSaveSymbolMap;
 	bool bCompressSymbols;
 	bool bCacheFullIsoInRam;
 	bool bAutoUpgradeFirmware;
@@ -199,8 +194,6 @@ public:
 	std::string sRemoteISOSubdir;
 	std::string sRemoteISOSharedDir;
 	int iRemoteISOShareType;
-	bool bRemoteDebuggerOnStartup;
-	bool bRemoteDebuggerLocal;
 	bool bRemoteTab;
 	bool bMemStickInserted;
 	int iMemStickSizeGB;
@@ -332,7 +325,6 @@ public:
 	bool bUseOldAtrac;
 
 	// UI
-	bool bShowDebuggerOnLoad;
 	int iShowStatusFlags;
 	bool bShowRegionOnGameIcon;
 	bool bShowIDOnGameIcon;
@@ -506,19 +498,6 @@ public:
 
 	int iPSPModel;
 	int iFirmwareVersion;
-
-	// Debugger
-
-	// Double edged sword: much easier debugging, but not accurate.
-
-	bool bFuncHashMap;
-	std::string sSkipFuncHashMap;
-	// Auto-save a loaded module's symbols (name/CRC keyed, shared across games that load the
-	// same module) to PSP/SYSTEM/SYMBOLS on unload, and auto-load them back on module load.
-	// See SymbolMap::SaveModuleSymbols/LoadModuleSymbols and Core/HLE/sceKernelModule.cpp.
-	// Also covers the symbols that aren't inside any module, which are keyed by game instead -
-	// see SymbolMap::GetGameSymbolsPath and Load/SaveGameSymbolsIfEnabled in Core/System.cpp.
-	bool bAutoSaveLoadSymbols;
 
 	// Various directories. Autoconfigured, not read from ini.
 	Path currentDirectory;  // The directory selected in the game browsing window.

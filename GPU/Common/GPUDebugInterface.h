@@ -20,32 +20,11 @@
 #include <vector>
 #include <list>
 #include <string>
-
-#include "Common/Math/expression_parser.h"
 #include "Core/MemMap.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUDefinitions.h"
 #include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"
-#include "GPU/Debugger/Debugger.h"
-
-class FramebufferManagerCommon;
-class TextureCacheCommon;
-
-struct VirtualFramebuffer;
-struct DisplayList;
-
-namespace GPURecord {
-class Recorder;
-}
-class GPUBreakpoints;
-
-struct GPUDebugOp {
-	u32 pc;
-	u8 cmd;
-	u32 op;
-	std::string desc;
-};
 
 enum GPUDebugBufferFormat {
 	// These match GEBufferFormat.
@@ -77,13 +56,6 @@ enum GPUDebugBufferFormat {
 
 	// This is used for screenshots, mainly.
 	GPU_DBG_FORMAT_888_RGB = 0x20,
-};
-
-enum GPUDebugFramebufferType {
-	// The current render target.
-	GPU_DBG_FRAMEBUF_RENDER,
-	// The current display target (not the displayed screen, though.)
-	GPU_DBG_FRAMEBUF_DISPLAY,
 };
 
 inline GPUDebugBufferFormat &operator |=(GPUDebugBufferFormat &lhs, const GPUDebugBufferFormat &rhs) {
@@ -152,8 +124,6 @@ struct GPUDebugBuffer {
 	void Allocate(u32 stride, u32 height, GPUDebugBufferFormat fmt, bool flipped = false);
 	void Free();
 
-	void ZeroBytes();
-
 
 	u8 *GetData() {
 		return data_;
@@ -181,8 +151,6 @@ struct GPUDebugBuffer {
 
 	u32 PixelSize() const;
 
-	void SetIsBackbuffer(bool isBackBuffer) { isBackBuffer_ = isBackBuffer; }
-	void SetScaleFactor(int scaleFactor) { scaleFactor_ = scaleFactor; }
 
 private:
 	bool alloc_ = false;
@@ -194,44 +162,3 @@ private:
 	bool isBackBuffer_ = false;
 	int scaleFactor_ = 0;
 };
-
-// This is used to represent both pre- and post transformed vertices, so is a bit of a mess.
-struct GPUDebugVertex {
-	float u;
-	float v;
-
-	float x;
-	float y;
-	float z;
-	float w;
-
-	union {
-		u8 c0[4];
-		u32 color0_32;
-	};
-	union {
-		u8 c1[4];
-		u32 color1_32;
-	};
-
-	float fog;
-
-	float nx;
-	float ny;
-	float nz;
-
-	float weights[8];
-};
-
-enum class DebugVertexFlags {
-	Transformed = 1 << 0,
-	Clipped = 1 << 1,
-	DrawCoords = 1 << 2,  // if not set, output X/Y will be in screen coords.
-};
-ENUM_CLASS_BITOPS(DebugVertexFlags);
-
-class StringWriter;
-class GPUCommon;
-
-bool GPUDebugExecExpression(GPUCommon *g, PostfixExpression &exp, uint32_t &result);
-bool GPUDebugExecExpression(GPUCommon *g, const char *str, uint32_t &result);

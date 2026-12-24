@@ -76,7 +76,6 @@ private:
 	void CompIR_Assign(IRInst inst) override;
 	void CompIR_Basic(IRInst inst) override;
 	void CompIR_Bits(IRInst inst) override;
-	void CompIR_Breakpoint(IRInst inst) override;
 	void CompIR_Compare(IRInst inst) override;
 	void CompIR_CondAssign(IRInst inst) override;
 	void CompIR_CondStore(IRInst inst) override;
@@ -157,8 +156,6 @@ private:
 	int compilingCount_ = 0;
 	bool skipNextInst_ = false;
 	int logBlocks_ = 0;
-	// Only useful in breakpoints, where it's set immediately prior.
-	uint32_t lastConstPC_ = 0;
 };
 
 class Arm64IRJit : public IRNativeJit {

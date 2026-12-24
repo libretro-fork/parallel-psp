@@ -113,8 +113,6 @@ public:
 	const VulkanVertexShader *GetVertexShaderFromID(VShaderID VSID);
 	const VulkanFragmentShader *GetFragmentShaderFromID(FShaderID FSID);
 
-	std::vector<std::string> DebugGetShaderIDs(DebugShaderType type) override;
-	std::string DebugGetShaderString(std::string id, DebugShaderType type, DebugShaderStringType stringType) override;
 
 	uint64_t UpdateUniforms(bool useBufferedRendering, bool pixelMapped);
 

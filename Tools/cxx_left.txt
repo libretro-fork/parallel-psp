@@ -14,7 +14,6 @@ Common/Data/Format/JSONReader.cpp
 Common/Data/Format/PNGLoad.cpp
 Common/Data/Format/RIFF.cpp
 Common/Data/Format/ZIMLoad.cpp
-Common/Data/Text/Demangle.cpp
 Common/Data/Text/I18n.cpp
 Common/Data/Text/Parsers.cpp
 Common/Data/Text/WrapText.cpp
@@ -70,7 +69,6 @@ Common/Log/LogManager.cpp
 Common/LogOnce.cpp
 Common/LoongArch64Emitter.cpp
 Common/LoongArchCPUDetect.cpp
-Common/Math/expression_parser.cpp
 Common/Math/lin/matrix4x4.cpp
 Common/Math/lin/vec3.cpp
 Common/Math/math_util.cpp
@@ -108,12 +106,8 @@ Common/x64Emitter.cpp
 Core/Compatibility.cpp
 Core/Config.cpp
 Core/ConfigSettings.cpp
-Core/Core.cpp
 Core/CoreTiming.cpp
 Core/CwCheat.cpp
-Core/Debugger/Breakpoints.cpp
-Core/Debugger/LineInfo.cpp
-Core/Debugger/SymbolMap.cpp
 Core/Dialog/PSPDialog.cpp
 Core/Dialog/PSPGamedataInstallDialog.cpp
 Core/Dialog/PSPHtmlViewerDialog.cpp
@@ -288,10 +282,8 @@ Core/MIPS/LoongArch64/LoongArch64RegCache.cpp
 Core/MIPS/MIPS.cpp
 Core/MIPS/MIPSAnalyst.cpp
 Core/MIPS/MIPSCodeUtils.cpp
-Core/MIPS/MIPSDebugInterface.cpp
 Core/MIPS/MIPSDis.cpp
 Core/MIPS/MIPSDisVFPU.cpp
-Core/MIPS/MIPSStackWalk.cpp
 Core/MIPS/MIPSTables.cpp
 Core/MIPS/MIPSVFPUUtils.cpp
 Core/MIPS/RiscV/RiscVAsm.cpp
@@ -384,13 +376,7 @@ GPU/D3D12/GPU_D3D12.cpp
 GPU/D3D12/PipelineManagerD3D12.cpp
 GPU/D3D12/ShaderManagerD3D12.cpp
 GPU/D3D12/TextureCacheD3D12.cpp
-GPU/Debugger/Breakpoints.cpp
-GPU/Debugger/Debugger.cpp
-GPU/Debugger/GECommandTable.cpp
 GPU/Debugger/Playback.cpp
-GPU/Debugger/Record.cpp
-GPU/Debugger/State.cpp
-GPU/Debugger/Stepping.cpp
 GPU/Directx9/DrawEngineDX9.cpp
 GPU/Directx9/FramebufferManagerDX9.cpp
 GPU/Directx9/GPU_DX9.cpp
@@ -410,7 +396,6 @@ GPU/GPUCommon.cpp
 GPU/GPUCommonHW.cpp
 GPU/GPUState.cpp
 GPU/GeConstants.cpp
-GPU/GeDisasm.cpp
 GPU/Math3D.cpp
 GPU/Software/BinManager.cpp
 GPU/Software/Clipper.cpp

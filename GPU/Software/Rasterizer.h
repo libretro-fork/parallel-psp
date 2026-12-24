@@ -23,7 +23,6 @@
 #include "GPU/Software/Sampler.h"
 #include "GPU/Software/TransformUnit.h" // for DrawingCoords
 
-struct GPUDebugBuffer;
 struct BinCoords;
 class BinManager;
 
@@ -107,6 +106,5 @@ void DrawPoint(const VertexData &v0, const BinCoords &range, const RasterizerSta
 void DrawLine(const VertexData &v0, const VertexData &v1, const BinCoords &range, const RasterizerState &state);
 void ClearRectangle(const VertexData &v0, const VertexData &v1, const BinCoords &range, const RasterizerState &state);
 
-bool GetCurrentTexture(GPUDebugBuffer &buffer, int level);
 
 }  // namespace Rasterizer

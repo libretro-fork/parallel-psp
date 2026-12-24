@@ -18,8 +18,6 @@
 #include "Common/Log.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
-#include "Core/Debugger/Breakpoints.h"
-#include "Core/Debugger/SymbolMap.h"
 #include "Common/LogOnce.h"
 #include "Core/HLE/ReplaceTables.h"
 #include "Core/MemMap.h"
@@ -36,10 +34,6 @@ namespace MIPSComp {
 IRFrontend::IRFrontend(bool startDefaultPrefix) {
 	js.startDefaultPrefix = startDefaultPrefix;
 	js.hasSetRounding = false;
-
-	// The debugger sets this so that "go" on a breakpoint will actually... go.
-	// But if they reset, we can end up hitting it by mistake, since it's based on PC and ticks.
-	g_breakpoints.SetSkipFirst(0);
 }
 
 void IRFrontend::DoState(PointerWrap &p) {
@@ -56,10 +50,6 @@ void IRFrontend::DoState(PointerWrap &p) {
 	} else {
 		js.hasSetRounding = 1;
 	}
-
-	// The debugger sets this so that "go" on a breakpoint will actually... go.
-	// But if they reset, we can end up hitting it by mistake, since it's based on PC and ticks.
-	g_breakpoints.SetSkipFirst(0);
 }
 
 void IRFrontend::FlushAll() {
@@ -104,7 +94,6 @@ void IRFrontend::EatInstruction(MIPSOpcode op) {
 		ERROR_LOG_ONCE(ateInDelaySlot, Log::JIT, "Ate an instruction inside a delay slot.");
 	}
 
-	CheckBreakpoint(GetCompilerPC() + 4);
 	js.numInstructions++;
 	js.compilerPC += 4;
 	js.downcountAmount += MIPSGetInstructionCycleEstimate(op);
@@ -112,7 +101,6 @@ void IRFrontend::EatInstruction(MIPSOpcode op) {
 
 void IRFrontend::CompileDelaySlot() {
 	js.inDelaySlot = true;
-	CheckBreakpoint(GetCompilerPC() + 4);
 	MIPSOpcode op = GetOffsetInstruction(1);
 	MIPSCompileOp(op, this);
 	js.inDelaySlot = false;
@@ -149,16 +137,7 @@ void IRFrontend::Comp_ReplacementFunc(MIPSOpcode op) {
 		return;
 	}
 
-	u32 funcSize = g_symbolMap->GetFunctionSize(GetCompilerPC());
-	bool disabled = (entry->flags & REPFLAG_DISABLED) != 0;
-	if (!disabled && funcSize != SymbolMap::INVALID_ADDRESS && funcSize > sizeof(u32)) {
-		// We don't need to disable hooks, the code will still run.
-		if ((entry->flags & (REPFLAG_HOOKENTER | REPFLAG_HOOKEXIT)) == 0) {
-			// Any breakpoint at the func entry was already tripped, so we can still run the replacement.
-			// That's a common case - just to see how often the replacement hits.
-			disabled = g_breakpoints.RangeContainsBreakPoint(GetCompilerPC() + sizeof(u32), funcSize - sizeof(u32));
-		}
-	}
+	const bool disabled = (entry->flags & REPFLAG_DISABLED) != 0;
 
 	if (disabled) {
 		MIPSCompileOp(Memory::Read_Instruction(GetCompilerPC(), true), this);
@@ -249,7 +228,6 @@ void IRFrontend::DoJit(u32 em_address, std::vector<IRInst> &instructions, u32 &m
 	js.downcountAmount = 0;
 	js.curBlock = nullptr;
 	js.compiling = true;
-	js.hadBreakpoints = false;
 	js.blockWrotePrefixes = false;
 	js.inDelaySlot = false;
 	js.kernelMode = Memory::IsKernelCodeAddress(em_address);
@@ -260,9 +238,6 @@ void IRFrontend::DoJit(u32 em_address, std::vector<IRInst> &instructions, u32 &m
 
 	js.numInstructions = 0;
 	while (js.compiling) {
-		// Jit breakpoints are quite fast, so let's do them in release too.
-		CheckBreakpoint(GetCompilerPC());
-
 		MIPSOpcode inst = Memory::Read_Opcode_JIT(GetCompilerPC());
 		js.downcountAmount += MIPSGetInstructionCycleEstimate(inst);
 		MIPSCompileOp(inst, this);
@@ -277,32 +252,23 @@ void IRFrontend::DoJit(u32 em_address, std::vector<IRInst> &instructions, u32 &m
 
 	mipsBytes = js.compilerPC - em_address;
 
-	IRWriter simplified;
-	IRWriter *code = &ir;
-	if (!js.hadBreakpoints) {
-		std::vector<IRPassFunc> passes{
-			&ApplyMemoryValidation,
-			&RemoveLoadStoreLeftRight,
-			&OptimizeFPMoves,
-			&PropagateConstants,
-			&PurgeTemps,
-			&ReduceVec4Flush,
-			&OptimizeLoadsAfterStores,
-			// &ReorderLoadStore,
-			// &MergeLoadStore,
-			// &ThreeOpToTwoOp,
-		};
+	// The last one is only for the interpreter.
+	static const IRPassFunc passes[] = {
+		&ApplyMemoryValidation,
+		&RemoveLoadStoreLeftRight,
+		&OptimizeFPMoves,
+		&PropagateConstants,
+		&PurgeTemps,
+		&ReduceVec4Flush,
+		&OptimizeLoadsAfterStores,
+		&OptimizeForInterpreter,
+	};
+	const size_t numPasses = ARRAY_SIZE(passes) - (opts.optimizeForInterpreter ? 0 : 1);
 
-		if (opts.optimizeForInterpreter) {
-			// Add special passes here.
-			passes.push_back(&OptimizeForInterpreter);
-		}
-		if (IRApplyPasses(passes.data(), passes.size(), ir, simplified, opts))
-			logBlocks = 1;
-		code = &simplified;
-		//if (ir.GetInstructions().size() >= 24)
-		//	logBlocks = 1;
-	}
+	IRWriter simplified;
+	IRWriter *code = &simplified;
+	if (IRApplyPasses(passes, numPasses, ir, simplified, opts))
+		logBlocks = 1;
 
 	instructions = code->GetInstructions();
 
@@ -345,70 +311,6 @@ void IRFrontend::DoJit(u32 em_address, std::vector<IRInst> &instructions, u32 &m
 void IRFrontend::Comp_RunBlock(MIPSOpcode op) {
 	// This shouldn't be necessary, the dispatcher should catch us before we get here.
 	ERROR_LOG(Log::JIT, "Comp_RunBlock should never be reached!");
-}
-
-void IRFrontend::CheckBreakpoint(u32 addr) {
-	if (g_breakpoints.NeedsBreakCheckAt(addr)) {
-		FlushAll();
-
-		// Can't skip this even at the start of a block, might impact block linking.
-		ir.Write(IROp::SetPCConst, 0, 0, 0, GetCompilerPC());
-
-		RestoreRoundingMode();
-		// At this point, downcount HAS the delay slot, but not the instruction itself.
-		int downcountOffset = 0;
-		if (js.inDelaySlot) {
-			MIPSOpcode branchOp = Memory::Read_Opcode_JIT(GetCompilerPC());
-			MIPSOpcode delayOp = Memory::Read_Opcode_JIT(addr);
-			downcountOffset = -MIPSGetInstructionCycleEstimate(delayOp);
-			if ((MIPSGetInfo(branchOp) & LIKELY) != 0) {
-				// Okay, we're in a likely branch.  Also negate the branch cycles.
-				downcountOffset += -MIPSGetInstructionCycleEstimate(branchOp);
-			}
-		}
-		int downcountAmount = js.downcountAmount + downcountOffset;
-		if (downcountAmount != 0) {
-			ir.Write(IROp::Downcount, 0, 0, 0, downcountAmount);
-		}
-		// Note that this means downcount can't be metadata on the block.
-		js.downcountAmount = -downcountOffset;
-		ir.Write(IROp::Breakpoint, 0, 0, 0, addr);
-		ApplyRoundingMode();
-
-		js.hadBreakpoints = true;
-	}
-}
-
-void IRFrontend::CheckMemoryBreakpoint(int rs, int offset) {
-	if (g_breakpoints.HasMemChecks()) {
-		FlushAll();
-
-		// Can't skip this even at the start of a block, might impact block linking.
-		ir.Write(IROp::SetPCConst, 0, 0, 0, GetCompilerPC());
-
-		RestoreRoundingMode();
-		// At this point, downcount HAS the delay slot, but not the instruction itself.
-		int downcountOffset = 0;
-		if (js.inDelaySlot) {
-			// We assume delay slot in compilerPC + 4.
-			MIPSOpcode branchOp = Memory::Read_Opcode_JIT(GetCompilerPC());
-			MIPSOpcode delayOp = Memory::Read_Opcode_JIT(GetCompilerPC() + 4);
-			downcountOffset = -MIPSGetInstructionCycleEstimate(delayOp);
-			if ((MIPSGetInfo(branchOp) & LIKELY) != 0) {
-				// Okay, we're in a likely branch.  Also negate the branch cycles.
-				downcountOffset += -MIPSGetInstructionCycleEstimate(branchOp);
-			}
-		}
-		int downcountAmount = js.downcountAmount + downcountOffset;
-		if (downcountAmount != 0)
-			ir.Write(IROp::Downcount, 0, 0, 0, downcountAmount);
-		// Note that this means downcount can't be metadata on the block.
-		js.downcountAmount = -downcountOffset;
-		ir.Write(IROp::MemoryCheck, js.inDelaySlot ? 4 : 0, rs, 0, offset);
-		ApplyRoundingMode();
-
-		js.hadBreakpoints = true;
-	}
 }
 
 }  // namespace

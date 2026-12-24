@@ -20,7 +20,6 @@
 #include "Core/MIPS/MIPS.h"
 #include "Core/MIPS/MIPSDis.h"
 #include "Core/MIPS/MIPSTables.h"
-#include "Core/MIPS/MIPSDebugInterface.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
 
 #define _RS   ((op>>21) & 0x1F)
@@ -33,9 +32,8 @@
 #define _SIZE ((op>>11) & 0x1F)
 
 
-#define RN(i) (currentDebugMIPS->GetRegName(0, i).c_str())
-#define FN(i) (currentDebugMIPS->GetRegName(1, i).c_str())
-//#define VN(i) (currentDebugMIPS->GetRegName(2, i).c_str())
+#define RN(i) MIPSGPRName(i)
+#define FN(i) MIPSFPRName(i)
 
 
 #define S_not(a,b,c) (a<<2)|(b)|(c<<5)

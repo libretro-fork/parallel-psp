@@ -166,11 +166,6 @@ public:
 		return ReadArray(reinterpret_cast<char*>(data), length);
 	}
 
-	bool WriteBytes(const void* data, size_t length)
-	{
-		return WriteArray(reinterpret_cast<const char*>(data), length);
-	}
-
 	bool IsOpen() const { return nullptr != m_file; }
 
 	// m_good is set to false when a read, write or other function fails
@@ -212,10 +207,6 @@ bool WriteDataToFile(bool textFile, const void* data, size_t size, const Path &f
 
 bool ReadFileToStringOptions(bool textFile, bool allowShort, const Path &path, std::string *str);
 
-// Wrappers that clarify the intentions.
-inline bool ReadBinaryFileToString(const Path &path, std::string *str) {
-	return ReadFileToStringOptions(false, false, path, str);
-}
 inline bool ReadSysTextFileToString(const Path &path, std::string *str) {
 	return ReadFileToStringOptions(true, true, path, str);
 }

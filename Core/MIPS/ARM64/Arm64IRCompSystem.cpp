@@ -19,7 +19,6 @@
 // In other words, PPSSPP_ARCH(ARM64) || DISASM_ALL.
 #if PPSSPP_ARCH(ARM64)
 #include "Core/Core.h"
-#include "Core/Debugger/Breakpoints.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/ReplaceTables.h"
 #include "Core/MemMap.h"
@@ -70,128 +69,8 @@ void Arm64JitBackend::CompIR_Basic(IRInst inst) {
 		break;
 
 	case IROp::SetPCConst:
-		lastConstPC_ = inst.constant;
 		MOVI2R(SCRATCH1, inst.constant);
 		MovToPC(SCRATCH1);
-		break;
-
-	default:
-		INVALIDOP;
-		break;
-	}
-}
-
-void Arm64JitBackend::CompIR_Breakpoint(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
-	switch (inst.op) {
-	case IROp::Breakpoint:
-	{
-		FlushAll();
-		// Note: the constant could be a delay slot.
-		MOVI2R(W0, inst.constant);
-		QuickCallFunction(SCRATCH2_64, &IRRunBreakpoint);
-
-		ptrdiff_t distance = dispatcherCheckCoreState_ - GetCodePointer();
-		if (distance >= -0x100000 && distance < 0x100000) {
-			CBNZ(W0, dispatcherCheckCoreState_);
-		} else {
-			FixupBranch keepOnKeepingOn = CBZ(W0);
-			B(dispatcherCheckCoreState_);
-			SetJumpTarget(keepOnKeepingOn);
-		}
-		break;
-	}
-
-	case IROp::MemoryCheck:
-		if (regs_.IsGPRImm(inst.src1)) {
-			uint32_t iaddr = regs_.GetGPRImm(inst.src1) + inst.constant;
-			uint32_t checkedPC = lastConstPC_ + inst.dest;
-			int size = MIPSAnalyst::OpMemoryAccessSize(checkedPC);
-			if (size == 0) {
-				checkedPC += 4;
-				size = MIPSAnalyst::OpMemoryAccessSize(checkedPC);
-			}
-			bool isWrite = MIPSAnalyst::IsOpMemoryWrite(checkedPC);
-
-			MemCheck check;
-			if (g_breakpoints.GetMemCheckInRange(iaddr, size, &check)) {
-				if (!(check.cond & MEMCHECK_READ) && !isWrite)
-					break;
-				if (!(check.cond & (MEMCHECK_WRITE | MEMCHECK_WRITE_ONCHANGE)) && isWrite)
-					break;
-
-				// We need to flush, or conditions and log expressions will see old register values.
-				FlushAll();
-
-				MOVI2R(W0, checkedPC);
-				MOVI2R(W1, iaddr);
-				QuickCallFunction(SCRATCH2_64, &IRRunMemCheck);
-
-				ptrdiff_t distance = dispatcherCheckCoreState_ - GetCodePointer();
-				if (distance >= -0x100000 && distance < 0x100000) {
-					CBNZ(W0, dispatcherCheckCoreState_);
-				} else {
-					FixupBranch keepOnKeepingOn = CBZ(W0);
-					B(dispatcherCheckCoreState_);
-					SetJumpTarget(keepOnKeepingOn);
-				}
-			}
-		} else {
-			uint32_t checkedPC = lastConstPC_ + inst.dest;
-			int size = MIPSAnalyst::OpMemoryAccessSize(checkedPC);
-			if (size == 0) {
-				checkedPC += 4;
-				size = MIPSAnalyst::OpMemoryAccessSize(checkedPC);
-			}
-			bool isWrite = MIPSAnalyst::IsOpMemoryWrite(checkedPC);
-
-			const auto memchecks = g_breakpoints.GetMemCheckRanges(isWrite);
-			// We can trivially skip if there are no checks for this type (i.e. read vs write.)
-			if (memchecks.empty())
-				break;
-
-			ARM64Reg addrBase = regs_.MapGPR(inst.src1);
-			ADDI2R(SCRATCH1, addrBase, inst.constant, SCRATCH2);
-
-			// We need to flush, or conditions and log expressions will see old register values.
-			FlushAll();
-
-			std::vector<FixupBranch> hitChecks;
-			for (auto it : memchecks) {
-				if (it.end != 0) {
-					CMPI2R(SCRATCH1, it.start - size, SCRATCH2);
-					MOVI2R(SCRATCH2, it.end);
-					CCMP(SCRATCH1, SCRATCH2, 0xF, CC_HI);
-					hitChecks.push_back(B(CC_LO));
-				} else {
-					CMPI2R(SCRATCH1, it.start, SCRATCH2);
-					hitChecks.push_back(B(CC_EQ));
-				}
-			}
-
-			FixupBranch noHits = B();
-
-			// Okay, now land any hit here.
-			for (auto &fixup : hitChecks)
-				SetJumpTarget(fixup);
-			hitChecks.clear();
-
-			MOVI2R(W0, checkedPC);
-			MOV(W1, SCRATCH1);
-			QuickCallFunction(SCRATCH2_64, &IRRunMemCheck);
-
-			ptrdiff_t distance = dispatcherCheckCoreState_ - GetCodePointer();
-			if (distance >= -0x100000 && distance < 0x100000) {
-				CBNZ(W0, dispatcherCheckCoreState_);
-			} else {
-				FixupBranch keepOnKeepingOn = CBZ(W0);
-				B(dispatcherCheckCoreState_);
-				SetJumpTarget(keepOnKeepingOn);
-			}
-
-			SetJumpTarget(noHits);
-		}
 		break;
 
 	default:

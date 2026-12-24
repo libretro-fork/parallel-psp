@@ -34,6 +34,3 @@ void Thread::detach() {
 	thread_ = nullptr;
 }
 
-uintptr_t CurrentThreadId() {
-	return sthread_get_current_thread_id();
-}

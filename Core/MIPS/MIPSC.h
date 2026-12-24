@@ -70,6 +70,10 @@ extern MIPSState *currentMIPS;
 /* The code in a range has changed: the jit forgets it before execution begins again. */
 void mips_invalidate_icache(u32 address, u32 length);
 
+u32 mips_pc(void);
+/* Runs the CPU until that tick, or until the core state changes. */
+void mips_run_until(u64 ticks);
+
 #ifdef __cplusplus
 }
 #endif

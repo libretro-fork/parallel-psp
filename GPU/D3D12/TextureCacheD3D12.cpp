@@ -232,20 +232,3 @@ unsigned TextureCacheD3D12::GetDestFormat(GETextureFormat format, GEPaletteForma
 	}
 }
 
-bool TextureCacheD3D12::GetCurrentTextureDebug(GPUDebugBuffer &buffer, int level, bool *isFramebuffer) {
-	TextureApplyResult textureResult = ApplyTexture(false);
-	if (textureResult.framebuffer) {
-		*isFramebuffer = true;
-		return GetFramebufferTextureDebug(textureResult.framebuffer, textureResult.framebufferTextureChannel, buffer);
-	}
-	const TexCacheEntry *entry = textureResult.texCacheEntry;
-	pd3d12_texture_t *texture = entry ? (pd3d12_texture_t *)entry->texturePtr : nullptr;
-	// (level 0 of an 8888 texture: what the device core reads back)
-	unsigned w, h;
-	if (!texture || level != 0 || GetDestFormat(GETextureFormat(entry->format), gstate.getClutPaletteFormat()) != FMT_RGBA8)
-		return false;
-	pd3d12_texture_size(texture, &w, &h);
-	buffer.Allocate(w, h, GPU_DBG_FORMAT_8888);
-	*isFramebuffer = false;
-	return pd3d12_texture_read(device_, texture, 0, 0, 0, w, h, buffer.GetData(), w * 4);
-}

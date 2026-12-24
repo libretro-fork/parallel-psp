@@ -81,7 +81,6 @@ void Arm64Jit::Comp_FPU3op(MIPSOpcode op) {
 void Arm64Jit::Comp_FPULS(MIPSOpcode op)
 {
 	CONDITIONAL_DISABLE(LSU_FPU);
-	CheckMemoryBreakpoint();
 
 	if (js.kernelMode) {
 		// Send all memory accesses to the interpreter in kernel mode.

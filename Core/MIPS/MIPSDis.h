@@ -20,6 +20,9 @@
 #include "Common/CommonTypes.h"
 #include "Core/MIPS/MIPS.h"
 
+const char *MIPSGPRName(int reg);
+const char *MIPSFPRName(int reg);
+
 namespace MIPSDis
 {
 	void Dis_Unknown(MIPSOpcode op, uint32_t pc, char *out, size_t outSize);

@@ -2274,49 +2274,4 @@ void DrawLine(const VertexData &v0, const VertexData &v1, const BinCoords &range
 	}
 }
 
-bool GetCurrentTexture(GPUDebugBuffer &buffer, int level)
-{
-	if (!gstate.isTextureMapEnabled()) {
-		return false;
-	}
-
-	GETextureFormat texfmt = gstate.getTextureFormat();
-	u32 texaddr = gstate.getTextureAddress(level);
-	u32 texbufw = GetTextureBufw(level, texaddr, texfmt);
-	int w = gstate.getTextureWidth(level);
-	int h = gstate.getTextureHeight(level);
-
-	u32 sizeInBits = textureBitsPerPixel[texfmt] * (texbufw * (h - 1) + w);
-	if (!texaddr || !Memory::IsValidRange(texaddr, sizeInBits / 8))
-		return false;
-	// We'll break trying to allocate this much.
-	if (w >= 0x8000 && h >= 0x8000)
-		return false;
-
-	buffer.Allocate(w, h, GE_FORMAT_8888, false);
-
-	SamplerID id;
-	ComputeSamplerID(&id);
-	id.cached.clut = clut;
-
-	// Slight annoyance, we may have to force a compile.
-	Sampler::FetchFunc sampler = Sampler::GetFetchFunc(id, nullptr);
-	if (!sampler) {
-		Sampler::FlushJit();
-		sampler = Sampler::GetFetchFunc(id, nullptr);
-		if (!sampler)
-			return false;
-	}
-
-	u8 *texptr = Memory::GetPointerWriteOrException(texaddr);
-	u32 *row = (u32 *)buffer.GetData();
-	for (int y = 0; y < h; ++y) {
-		for (int x = 0; x < w; ++x) {
-			row[x] = Vec4<int>(sampler(x, y, texptr, texbufw, level, id)).ToRGBA();
-		}
-		row += w;
-	}
-	return true;
-}
-
 } // namespace

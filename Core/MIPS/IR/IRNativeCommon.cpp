@@ -18,7 +18,6 @@
 #include <climits>
 #include "Common/StringUtils.h"
 #include "Core/Core.h"
-#include "Core/Debugger/SymbolMap.h"
 #include "Core/MemMap.h"
 #include "Core/MIPS/MIPSTables.h"
 #include "Core/MIPS/IR/IRNativeCommon.h"
@@ -315,11 +314,6 @@ void IRNativeBackend::CompileIRInst(IRInst inst) {
 		CompIR_System(inst);
 		break;
 
-	case IROp::Breakpoint:
-	case IROp::MemoryCheck:
-		CompIR_Breakpoint(inst);
-		break;
-
 	case IROp::ValidateAddress8:
 	case IROp::ValidateAddress16:
 	case IROp::ValidateAddress32:
@@ -351,11 +345,10 @@ void IRNativeBackend::CompileIRInst(IRInst inst) {
 }
 
 IRNativeJit::IRNativeJit(MIPSState *mipsState)
-	: IRJit(mipsState, true), debugInterface_(blocks_) {}
+	: IRJit(mipsState, true) {}
 
 void IRNativeJit::Init(IRNativeBackend &backend) {
 	backend_ = &backend;
-	debugInterface_.Init(backend_);
 	backend_->GenerateFixedCode(mips_);
 
 	// Wanted this to be a reference, but vtbls get in the way.  Shouldn't change.
@@ -422,12 +415,7 @@ bool IRNativeJit::DescribeCodePtr(const u8 *ptr, std::string &name) {
 		u32 start = 0, size = 0;
 		block->GetRange(&start, &size);
 
-		// It helps to know which func this block is inside.
-		const std::string label = g_symbolMap ? g_symbolMap->GetDescription(start) : "";
-		if (!label.empty())
-			name = StringFromFormat("block%d_%08x_%s_0x%x", block_num, start, label.c_str(), block_offset);
-		else
-			name = StringFromFormat("block%d_%08x_0x%x", block_num, start, block_offset);
+		name = StringFromFormat("block%d_%08x_0x%x", block_num, start, block_offset);
 		return true;
 	}
 	return false;
@@ -455,10 +443,6 @@ const u8 *IRNativeJit::GetCrashHandler() const {
 
 void IRNativeJit::UpdateFCR31() {
 	backend_->UpdateFCR31(mips_);
-}
-
-JitBlockCacheDebugInterface *IRNativeJit::GetBlockCacheDebugInterface() {
-	return &debugInterface_;
 }
 
 bool IRNativeBackend::CodeInRange(const u8 *ptr) const {
@@ -551,109 +535,6 @@ void IRNativeBackend::EraseAllLinks(int block_num) {
 		if (block_num < (int)nativeBlocks_.size())
 			nativeBlocks_[block_num].exits.clear();
 	}
-}
-
-IRNativeBlockCacheDebugInterface::IRNativeBlockCacheDebugInterface(const IRBlockCache &irBlocks)
-	: irBlocks_(irBlocks) {}
-
-void IRNativeBlockCacheDebugInterface::Init(const IRNativeBackend *backend) {
-	codeBlock_ = &backend->CodeBlock();
-	backend_ = backend;
-}
-
-bool IRNativeBlockCacheDebugInterface::IsValidBlock(int blockNum) const {
-	return irBlocks_.IsValidBlock(blockNum);
-}
-
-JitBlockMeta IRNativeBlockCacheDebugInterface::GetBlockMeta(int blockNum) const {
-	return irBlocks_.GetBlockMeta(blockNum);
-}
-
-int IRNativeBlockCacheDebugInterface::GetNumBlocks() const {
-	return irBlocks_.GetNumBlocks();
-}
-
-int IRNativeBlockCacheDebugInterface::GetBlockNumberFromStartAddress(u32 em_address) const {
-	return irBlocks_.GetBlockNumberFromStartAddress(em_address);
-}
-
-JitBlockProfileStats IRNativeBlockCacheDebugInterface::GetBlockProfileStats(int blockNum) const {
-	return irBlocks_.GetBlockProfileStats(blockNum);
-}
-
-void IRNativeBlockCacheDebugInterface::GetBlockCodeRange(int blockNum, int *startOffset, int *size) const {
-	int blockOffset = irBlocks_.GetBlock(blockNum)->GetNativeOffset();
-	int endOffset = backend_->GetNativeBlock(blockNum)->checkedOffset;
-
-	// If endOffset is before, the checked entry is before the block start.
-	if (endOffset < blockOffset) {
-		// We assume linear allocation.  Maybe a bit dangerous, should always be right.
-		if (blockNum + 1 >= GetNumBlocks()) {
-			// Last block, get from current code pointer.
-			endOffset = (int)codeBlock_->GetOffset(codeBlock_->GetCodePtr());
-		} else {
-			endOffset = irBlocks_.GetBlock(blockNum + 1)->GetNativeOffset();
-		}
-	}
-
-	*startOffset = blockOffset;
-	*size = endOffset - blockOffset;
-}
-
-JitBlockDebugInfo IRNativeBlockCacheDebugInterface::GetBlockDebugInfo(int blockNum) const {
-	JitBlockDebugInfo debugInfo = irBlocks_.GetBlockDebugInfo(blockNum);
-
-	int blockOffset, codeSize;
-	GetBlockCodeRange(blockNum, &blockOffset, &codeSize);
-
-	const u8 *blockStart = codeBlock_->GetBasePtr() + blockOffset;
-#if PPSSPP_ARCH(ARM)
-	debugInfo.targetDisasm = DisassembleArm2(blockStart, codeSize);
-#elif PPSSPP_ARCH(ARM64)
-	debugInfo.targetDisasm = DisassembleArm64(blockStart, codeSize);
-#elif PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
-	debugInfo.targetDisasm = DisassembleX86(blockStart, codeSize);
-#elif PPSSPP_ARCH(RISCV64)
-	debugInfo.targetDisasm = DisassembleRV64(blockStart, codeSize);
-#elif PPSSPP_ARCH(LOONGARCH64)
-	debugInfo.targetDisasm = DisassembleLA64(blockStart, codeSize);
-#endif
-	return debugInfo;
-}
-
-void IRNativeBlockCacheDebugInterface::ComputeStats(BlockCacheStats &bcStats) const {
-	double totalBloat = 0.0;
-	double maxBloat = 0.0;
-	double minBloat = 1000000000.0;
-	int numBlocks = GetNumBlocks();
-	for (int i = 0; i < numBlocks; ++i) {
-		const IRBlock &b = *irBlocks_.GetBlock(i);
-
-		// Native size, not IR size.
-		int blockOffset, codeSize;
-		GetBlockCodeRange(i, &blockOffset, &codeSize);
-		if (codeSize == 0)
-			continue;
-
-		// MIPS (PSP) size.
-		u32 origAddr, origSize;
-		b.GetRange(&origAddr, &origSize);
-
-		double bloat = (double)codeSize / (double)origSize;
-		if (bloat < minBloat) {
-			minBloat = bloat;
-			bcStats.minBloatBlock = origAddr;
-		}
-		if (bloat > maxBloat) {
-			maxBloat = bloat;
-			bcStats.maxBloatBlock = origAddr;
-		}
-		totalBloat += bloat;
-	}
-	bcStats.numBlocks = numBlocks;
-	bcStats.minBloat = (float)minBloat;
-	bcStats.maxBloat = (float)maxBloat;
-	bcStats.avgBloat = (float)(totalBloat / (double)numBlocks);
 }
 
 } // namespace MIPSComp

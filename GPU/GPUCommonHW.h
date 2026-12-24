@@ -24,15 +24,6 @@ public:
 
 	u32 CheckGPUFeatures() const override;
 
-	// From GPUDebugInterface.
-	bool GetCurrentFramebuffer(GPUDebugBuffer &buffer, GPUDebugFramebufferType type, int maxRes) override;
-	bool GetCurrentDepthbuffer(GPUDebugBuffer &buffer) override;
-	bool GetCurrentStencilbuffer(GPUDebugBuffer &buffer) override;
-	bool GetOutputFramebuffer(GPUDebugBuffer &buffer) override;
-	std::vector<const VirtualFramebuffer *> GetFramebufferList() const override;
-	bool GetCurrentTexture(GPUDebugBuffer &buffer, int level, bool *isFramebuffer) override;
-	bool GetCurrentClut(GPUDebugBuffer &buffer) override;
-
 	FramebufferManagerCommon *GetFramebufferManagerCommon() override {
 		return framebufferManager_;
 	}
@@ -41,8 +32,6 @@ public:
 	}
 
 	// Using string because it's generic - makes no assumptions on the size of the shader IDs of this backend.
-	std::vector<std::string> DebugGetShaderIDs(DebugShaderType shader) override;
-	std::string DebugGetShaderString(std::string id, DebugShaderType shader, DebugShaderStringType stringType) override;
 
 	void SetDisplayFramebuffer(u32 framebuf, u32 stride, GEBufferFormat format) override;
 	void InvalidateCache(u32 addr, int size, GPUInvalidationType type) override;

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <boolean.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -9,6 +11,7 @@ extern "C" {
 int config_psp_model(void);
 /* PSP_SYSTEMPARAM_BUTTON_* */
 int config_button_preference(void);
+bool config_ignore_bad_memory_access(void);
 
 #ifdef __cplusplus
 }

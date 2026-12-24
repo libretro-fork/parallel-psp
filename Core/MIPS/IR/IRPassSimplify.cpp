@@ -901,8 +901,6 @@ bool PropagateConstants(const IRWriter &in, IRWriter &out, const IROptions &opts
 		case IROp::Interpret:
 		case IROp::ExitToConstIfFpFalse:
 		case IROp::ExitToConstIfFpTrue:
-		case IROp::Breakpoint:
-		case IROp::MemoryCheck:
 		default:
 		{
 			gpr.FlushAll();

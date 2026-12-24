@@ -141,10 +141,6 @@ struct ShaderID {
 		dest->resize(sizeof(d));
 		memcpy(&(*dest)[0], &d, sizeof(d));
 	}
-	// Note: This is a binary copy from string-as-bytes, not a human-readable representation.
-	void FromString(std::string src) {
-		memcpy(&d, &(src)[0], sizeof(d));
-	}
 
 	uint64_t ToUint64() const {
 		return d;
@@ -249,5 +245,3 @@ void ComputeFragmentShaderID(FShaderID *id, const ComputedPipelineState &pipelin
 // For sanity checking.
 bool FragmentIdNeedsFramebufferRead(const FShaderID &id);
 
-// For the shader viewer.
-std::vector<std::string> ToSortedDebugShaderIdVec(std::vector<uint64_t> ids);

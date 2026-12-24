@@ -91,7 +91,6 @@ bool Arm64JitBackend::CompileBlock(IRBlockCache *irBlockCache, int block_num) {
 	const u8 *blockStart = GetCodePointer();
 	block->SetNativeOffset((int)GetOffset(blockStart));
 	compilingBlockNum_ = block_num;
-	lastConstPC_ = 0;
 
 	regs_.Start(irBlockCache, block_num);
 

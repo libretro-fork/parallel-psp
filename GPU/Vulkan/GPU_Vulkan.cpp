@@ -260,14 +260,6 @@ void GPU_Vulkan::BeginHostFrame(const DisplayLayoutConfig &config) {
 		framebufferManager_->ClearAllDepthBuffers();
 		gstate_c.useFlagsChanged = false;
 	}
-
-	if (dumpNextFrame_) {
-		NOTICE_LOG(Log::G3D, "DUMPING THIS FRAME");
-		dumpThisFrame_ = true;
-		dumpNextFrame_ = false;
-	} else if (dumpThisFrame_) {
-		dumpThisFrame_ = false;
-	}
 }
 
 void GPU_Vulkan::EndHostFrame() {
@@ -361,24 +353,3 @@ void GPU_Vulkan::DeviceRestore(Draw::DrawContext *draw) {
 	}
 }
 
-std::vector<std::string> GPU_Vulkan::DebugGetShaderIDs(DebugShaderType type) {
-	switch (type) {
-	case SHADER_TYPE_PIPELINE:
-		return pipelineManager_->DebugGetObjectIDs(type);
-	case SHADER_TYPE_SAMPLER:
-		return textureCacheVulkan_->DebugGetSamplerIDs();
-	default:
-		return GPUCommonHW::DebugGetShaderIDs(type);
-	}
-}
-
-std::string GPU_Vulkan::DebugGetShaderString(std::string id, DebugShaderType type, DebugShaderStringType stringType) {
-	switch (type) {
-	case SHADER_TYPE_PIPELINE:
-		return pipelineManager_->DebugGetObjectString(id, type, stringType);
-	case SHADER_TYPE_SAMPLER:
-		return textureCacheVulkan_->DebugGetSamplerString(id, stringType);
-	default:
-		return GPUCommonHW::DebugGetShaderString(id, type, stringType);
-	}
-}

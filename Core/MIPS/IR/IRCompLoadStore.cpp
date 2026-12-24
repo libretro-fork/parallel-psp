@@ -52,7 +52,6 @@ namespace MIPSComp {
 		MIPSGPReg rs = _RS;
 		int o = op >> 26;
 
-		CheckMemoryBreakpoint(rs, offset);
 
 		if (js.kernelMode) {
 			// Send all memory accesses to the interpreter in kernel mode.
@@ -121,7 +120,6 @@ namespace MIPSComp {
 		MIPSGPReg rs = _RS;
 		// Note: still does something even if loading to zero.
 
-		CheckMemoryBreakpoint(rs, offset);
 
 		if (js.kernelMode) {
 			// Send all memory accesses to the interpreter in kernel mode.

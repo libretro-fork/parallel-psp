@@ -44,19 +44,6 @@ namespace MIPSCodeUtils
 		}
 	}
 
-	u32 GetBranchTarget(u32 addr) {
-		MIPSOpcode op = Memory::Read_Instruction(addr, true);
-		if (op != 0) {
-			MIPSInfo info = MIPSGetInfo(op);
-			if (info & IS_CONDBRANCH)
-				return addr + 4 + TARGET16;
-			else
-				return INVALIDTARGET;
-		} else {
-			return INVALIDTARGET;
-		}
-	}
-
 	u32 GetBranchTargetNoRA(u32 addr) {
 		MIPSOpcode op = Memory::Read_Instruction(addr, true);
 		return GetBranchTargetNoRA(addr, op);

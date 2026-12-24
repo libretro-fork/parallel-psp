@@ -91,8 +91,6 @@ add_library(Common STATIC
 	Data/Format/PNGLoad.h
 	Data/Format/ZIMLoad.cpp
 	Data/Format/ZIMLoad.h
-	Data/Text/Demangle.cpp
-	Data/Text/Demangle.h
 	Data/Text/I18n.cpp
 	Data/Text/I18n.h
 	Data/Text/Parsers.cpp
@@ -194,8 +192,6 @@ add_library(Common STATIC
 	Input/KeyCodes.h
 	Math/SIMDHeaders.h
 	Math/SIMDHeaders.h
-	Math/expression_parser.cpp
-	Math/expression_parser.h
 	Math/lin/matrix4x4.cpp
 	Math/lin/matrix4x4.h
 	Math/lin/vec3.cpp

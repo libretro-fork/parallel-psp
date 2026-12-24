@@ -168,10 +168,3 @@ void GPU_D3D12::DeviceRestore(Draw::DrawContext *draw) {
 		LoadCache(shaderCachePath_);
 }
 
-std::vector<std::string> GPU_D3D12::DebugGetShaderIDs(DebugShaderType type) {
-	return shaderManagerD3D12_->DebugGetShaderIDs(type);
-}
-
-std::string GPU_D3D12::DebugGetShaderString(std::string id, DebugShaderType type, DebugShaderStringType stringType) {
-	return shaderManagerD3D12_->DebugGetShaderString(id, type, stringType);
-}

@@ -139,7 +139,7 @@ add_library(Core STATIC
 	ConfigSettings.cpp
 	ConfigSettings.h
 	ConfigValues.h
-	Core.cpp
+	Core.c
 	Core.h
 	Compatibility.cpp
 	Compatibility.h
@@ -152,13 +152,6 @@ add_library(Core STATIC
 	HDRemaster.h
 	Instance.cpp
 	Instance.h
-	Debugger/Breakpoints.cpp
-	Debugger/Breakpoints.h
-	Debugger/DebugInterface.h
-	Debugger/LineInfo.cpp
-	Debugger/LineInfo.h
-	Debugger/SymbolMap.cpp
-	Debugger/SymbolMap.h
 	Dialog/PSPDialog.cpp
 	Dialog/PSPDialog.h
 	Dialog/PSPGamedataInstallDialog.cpp
@@ -213,6 +206,7 @@ add_library(Core STATIC
 	HLE/HLE.cpp
 	HLE/HLE.h
 	HLE/HLEUtil.h
+	HLE/FuncHashes.c
 	HLE/ReplaceTables.cpp
 	HLE/ReplaceTables.h
 	HLE/HLEHelperThread.cpp
@@ -460,8 +454,6 @@ add_library(Core STATIC
 	MIPS/MIPSAnalyst.h
 	MIPS/MIPSCodeUtils.cpp
 	MIPS/MIPSCodeUtils.h
-	MIPS/MIPSDebugInterface.cpp
-	MIPS/MIPSDebugInterface.h
 	MIPS/MIPSDis.cpp
 	MIPS/MIPSDis.h
 	MIPS/MIPSDisVFPU.cpp
@@ -472,8 +464,6 @@ add_library(Core STATIC
 	MIPS/InterpreterDispatch.h
 	MIPS/InterpreterVFPU.cpp
 	MIPS/InterpreterVFPU.h
-	MIPS/MIPSStackWalk.cpp
-	MIPS/MIPSStackWalk.h
 	MIPS/MIPSTables.cpp
 	MIPS/MIPSTables.h
 	MIPS/MIPSVFPUUtils.cpp

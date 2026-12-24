@@ -398,7 +398,6 @@ void DrawEngineDX9::Flush() {
 bail:
 	ResetAfterDrawInline();
 	framebufferManager_->SetColorUpdated(gstate_c.skipDrawReason);
-	gpuCommon_->NotifyFlush();
 }
 
 void DrawEngineDX9::DeviceLost() {

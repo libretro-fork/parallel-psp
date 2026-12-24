@@ -68,7 +68,6 @@ struct ReplacementTableEntry {
 void Replacement_Init();
 void Replacement_Shutdown();
 
-std::vector<int> GetReplacementFuncIndexes(u64 hash, int funcSize);
 const ReplacementTableEntry *GetReplacementFunc(size_t index);
 
 void WriteReplaceInstructions(u32 address, u64 hash, int size);

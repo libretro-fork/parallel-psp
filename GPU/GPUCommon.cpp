@@ -9,7 +9,6 @@
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/Serialize/SerializeList.h"
-#include "GPU/GeDisasm.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/GPUC.h"
@@ -32,9 +31,6 @@
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/TextureCacheCommon.h"
 #include "GPU/Common/SoftwareTransformCommon.h"
-#include "GPU/Debugger/Debugger.h"
-#include "GPU/Debugger/Record.h"
-#include "GPU/Debugger/Stepping.h"
 
 bool __KernelIsDispatchEnabled();
 
@@ -780,55 +776,6 @@ u32 GPUCommon::Break(int mode) {
 void GPUCommon::PSPFrame() {
 	immCount_ = 0;
 	DecimateVideos();
-	if (dumpNextFrame_) {
-		NOTICE_LOG(Log::G3D, "DUMPING THIS FRAME");
-		dumpThisFrame_ = true;
-		dumpNextFrame_ = false;
-	} else if (dumpThisFrame_) {
-		dumpThisFrame_ = false;
-	}
-
-	if (breakNext_ == GPUDebug::BreakNext::VSYNC) {
-		// Just start stepping as soon as we can once the vblank finishes.
-		breakNext_ = GPUDebug::BreakNext::OP;
-	}
-	recorder_.NotifyBeginFrame();
-}
-
-// Returns false on breakpoint.
-bool GPUCommon::SlowRunLoop(DisplayList &list) {
-	const bool dumpThisFrame = dumpThisFrame_;
-	while (downcount > 0) {
-		GPUDebug::NotifyResult result = NotifyCommand(list.pc, &breakpoints_);
-		if (result == GPUDebug::NotifyResult::Break) {
-			return false;
-		}
-
-		recorder_.NotifyCommand(list.pc);
-		u32 op = Memory::ReadUnchecked_U32(list.pc);
-		u32 cmd = op >> 24;
-
-		u32 diff = op ^ gstate.cmdmem[cmd];
-		PreExecuteOp(op, diff);
-		if (dumpThisFrame) {
-			char temp[256];
-			u32 prev;
-			if (Memory::IsValidAddress(list.pc - 4)) {
-				prev = Memory::ReadUnchecked_U32(list.pc - 4);
-			} else {
-				prev = 0;
-			}
-			GeDisassembleOp(list.pc, op, prev, temp, 256);
-			NOTICE_LOG(Log::G3D, "%08x: %s", op, temp);
-		}
-		gstate.cmdmem[cmd] = op;
-
-		ExecuteOp(op, diff);
-
-		list.pc += 4;
-		--downcount;
-	}
-	return true;
 }
 
 // The newPC parameter is used for jumps, we don't count cycles between.
@@ -886,10 +833,6 @@ uint32_t GPUCommon::SetAddrTranslation(uint32_t value) {
 	return value;
 }
 
-uint32_t GPUCommon::GetAddrTranslation() {
-	return edramTranslation_;
-}
-
 inline void GPUCommon::UpdateState(GPURunState state) {
 	gpuState = state;
 	if (state != GPUSTATE_RUNNING)
@@ -898,18 +841,15 @@ inline void GPUCommon::UpdateState(GPURunState state) {
 
 // This is now called when coreState == CORE_RUNNING_GE, in addition to from the various sceGe commands.
 DLResult GPUCommon::ProcessDLQueue() {
-	if (!resumingFromDebugBreak_) {
-		startingTicks = CoreTiming::GetTicks(currentMIPS);
-		cyclesExecuted = 0;
+	startingTicks = CoreTiming::GetTicks(currentMIPS);
+	cyclesExecuted = 0;
 
-		// Still busy with earlier work (e.g. the part of a list before its stall address): run the
-		// list now, but account for its time from when the GE gets free.
-		if (startingTicks < busyTicks) {
-			DEBUG_LOG(Log::G3D, "Starting a list while still busy for %lld ticks", busyTicks - startingTicks);
-			cyclesExecuted = (int)(busyTicks - startingTicks);
-		}
+	// Still busy with earlier work (e.g. the part of a list before its stall address): run the
+	// list now, but account for its time from when the GE gets free.
+	if (startingTicks < busyTicks) {
+		DEBUG_LOG(Log::G3D, "Starting a list while still busy for %lld ticks", busyTicks - startingTicks);
+		cyclesExecuted = (int)(busyTicks - startingTicks);
 	}
-
 
 	auto GetNextListIndex = [&]() -> int {
 		if (dlQueue.empty())
@@ -920,66 +860,46 @@ DLResult GPUCommon::ProcessDLQueue() {
 	for (int listIndex = GetNextListIndex(); listIndex != -1; listIndex = GetNextListIndex()) {
 		DisplayList &list = dls[listIndex];
 
-		if (!resumingFromDebugBreak_) {
-			if (list.state == PSP_GE_DL_STATE_PAUSED) {
-				return DLResult::Done;
-			}
+		if (list.state == PSP_GE_DL_STATE_PAUSED) {
+			return DLResult::Done;
+		}
 
-			// A SIGNAL or FINISH stops the hardware, and it's the interrupt handler that gets it going again:
-			// on the same list after a signal, or on the next one after running the finish callback.
-			// So until we've delivered that interrupt, nothing runs, whoever asks.  See docs/sceGe.md.
-			if (list.pendingInterrupt) {
-				return DLResult::Done;
-			}
+		// A SIGNAL or FINISH stops the hardware, and it's the interrupt handler that gets it going again:
+		// on the same list after a signal, or on the next one after running the finish callback.
+		// So until we've delivered that interrupt, nothing runs, whoever asks.  See docs/sceGe.md.
+		if (list.pendingInterrupt) {
+			return DLResult::Done;
 		}
 
 		DEBUG_LOG(Log::G3D, "%s DL execution at %08x - stall = %08x (startingTicks=%lld)",
 			list.pc == list.startpc ? "Starting" : "Resuming", list.pc, list.stall, startingTicks);
 
-		if (!resumingFromDebugBreak_) {
-			// TODO: Need to be careful when *resuming* a list (when it wasn't from a stall...)
-			currentList = &list;
+		// TODO: Need to be careful when *resuming* a list (when it wasn't from a stall...)
+		currentList = &list;
 
-			if (!list.started && list.context.IsValid()) {
-				gstate.Save(list.context);
-			}
-			list.started = true;
+		if (!list.started && list.context.IsValid()) {
+			gstate.Save(list.context);
+		}
+		list.started = true;
 
-			gstate_c.offsetAddr = list.offsetAddr;
+		gstate_c.offsetAddr = list.offsetAddr;
 
-			if (!Memory::IsValidAddress(list.pc)) {
-				// Nothing to execute here, and leaving it at the head of the queue would block everything
-				// behind it for good.  Treat it like a list that ran into an error.
-				ERROR_LOG(Log::G3D, "Display list %d has a bad pc %08x (state %d), dropping it", listIndex, list.pc, (int)list.state);
-				CompleteFailedList(list);
-				dlQueue.erase(std::remove(dlQueue.begin(), dlQueue.end(), listIndex), dlQueue.end());
-				continue;
-			}
-
-			cycleLastPC = list.pc;
-			cyclesExecuted += 60;
-			downcount = list.stall == 0 ? 0x0FFFFFFF : (list.stall - list.pc) / 4;
-			list.state = PSP_GE_DL_STATE_RUNNING;
-			list.interrupted = false;
-
-			gpuState = list.pc == list.stall ? GPUSTATE_STALL : GPUSTATE_RUNNING;
-
-			// To enable breakpoints, we don't do fast matrix loads while debugger active.
-			debugRecording_ = recorder_.IsActive();
-			useFastRunLoop_ = !(dumpThisFrame_ || debugRecording_ || NeedsSlowInterpreter() || breakpoints_.HasBreakpoints());
-		} else {
-			resumingFromDebugBreak_ = false;
-			// The bottom part of the gpuState loop below, that wasn't executed
-			// when we bailed.
-			downcount = list.stall == 0 ? 0x0FFFFFFF : (list.stall - list.pc) / 4;
-			if (gpuState == GPUSTATE_STALL && list.pc != list.stall) {
-				// Unstalled (Can this happen?)
-				gpuState = GPUSTATE_RUNNING;
-			}
-			// Proceed...
+		if (!Memory::IsValidAddress(list.pc)) {
+			// Nothing to execute here, and leaving it at the head of the queue would block everything
+			// behind it for good.  Treat it like a list that ran into an error.
+			ERROR_LOG(Log::G3D, "Display list %d has a bad pc %08x (state %d), dropping it", listIndex, list.pc, (int)list.state);
+			CompleteFailedList(list);
+			dlQueue.erase(std::remove(dlQueue.begin(), dlQueue.end(), listIndex), dlQueue.end());
+			continue;
 		}
 
-		const bool useFastRunLoop = useFastRunLoop_;
+		cycleLastPC = list.pc;
+		cyclesExecuted += 60;
+		downcount = list.stall == 0 ? 0x0FFFFFFF : (list.stall - list.pc) / 4;
+		list.state = PSP_GE_DL_STATE_RUNNING;
+		list.interrupted = false;
+
+		gpuState = list.pc == list.stall ? GPUSTATE_STALL : GPUSTATE_RUNNING;
 
 		while (gpuState == GPUSTATE_RUNNING) {
 			if (list.pc == list.stall) {
@@ -987,21 +907,7 @@ DLResult GPUCommon::ProcessDLQueue() {
 				downcount = 0;
 			}
 
-			if (useFastRunLoop) {
-				// When no Ge debugger is active, we go full speed.
-				FastRunLoop(list);
-			} else {
-				// When a Ge debugger is active (or similar), we do more checking.
-				if (!SlowRunLoop(list)) {
-					// Hit a breakpoint, so we set the state and bail. We can resume later.
-					// TODO: Cycle counting might need some more care?
-					FinishDeferred();
-					_dbg_assert_(!recorder_.IsActive());
-
-					resumingFromDebugBreak_ = true;
-					return DLResult::DebugBreak;
-				}
-			}
+			FastRunLoop(list);
 
 			downcount = list.stall == 0 ? 0x0FFFFFFF : (list.stall - list.pc) / 4;
 			if (gpuState == GPUSTATE_STALL && list.pc != list.stall) {
@@ -1011,8 +917,6 @@ DLResult GPUCommon::ProcessDLQueue() {
 		}
 
 		FinishDeferred();
-		if (debugRecording_)
-			recorder_.NotifyCPU();
 
 		// We haven't run the op at list.pc, so it shouldn't count.
 		if (cycleLastPC != list.pc) {
@@ -1065,12 +969,6 @@ DLResult GPUCommon::ProcessDLQueue() {
 	__GeTriggerSync(GPU_SYNC_DRAW, 1, drawCompleteTicks);
 	// Since the event is in CoreTiming, we're in sync.  Just set 0 now.
 	return DLResult::Done;
-}
-
-bool GPUCommon::ShouldSplitOverGe() const {
-	// Check for debugger active.
-	// We only need to do this if we want to be able to step through Ge display lists using the Ge debuggers.
-	return NeedsSlowInterpreter() || breakpoints_.HasBreakpoints();
 }
 
 void GPUCommon::Execute_OffsetAddr(u32 op, u32 diff) {
@@ -1134,8 +1032,7 @@ void GPUCommon::DoExecuteCall(u32 target) {
 	DisplayList *currentList = this->currentList;
 
 	// Bone matrix optimization - many games will CALL a bone matrix (!).
-	// We don't optimize during recording or debugging - so the matrix data gets recorded.
-	if (useFastRunLoop_ && Memory::IsValidRange(target, 13 * 4) && (Memory::ReadUnchecked_U32(target) >> 24) == GE_CMD_BONEMATRIXDATA) {
+	if (Memory::IsValidRange(target, 13 * 4) && (Memory::ReadUnchecked_U32(target) >> 24) == GE_CMD_BONEMATRIXDATA) {
 		// Check for the end
 		if ((Memory::ReadUnchecked_U32(target + 11 * 4) >> 24) == GE_CMD_BONEMATRIXDATA &&
 			(Memory::ReadUnchecked_U32(target + 12 * 4) >> 24) == GE_CMD_RET &&
@@ -1838,53 +1735,6 @@ void GPUCommon::SyncEnd(GPUSyncType waitType, int listid, bool wokeThreads) {
 	}
 }
 
-bool GPUCommon::GetCurrentDisplayList(DisplayList &list) const {
-	if (!currentList) {
-		return false;
-	}
-	list = *currentList;
-	return true;
-}
-
-GPUDebugOp GPUCommon::DisassembleOp(u32 pc, u32 op) {
-	char buffer[1024];
-	u32 prev = Memory::IsValidAddress(pc - 4) ? Memory::ReadUnchecked_U32(pc - 4) : 0;
-	GeDisassembleOp(pc, op, prev, buffer, sizeof(buffer));
-
-	GPUDebugOp info;
-	info.pc = pc;
-	info.cmd = op >> 24;
-	info.op = op;
-	info.desc = buffer;
-	return info;
-}
-
-u32 GPUCommon::GetRelativeAddress(u32 data) {
-	return gstate_c.getRelativeAddress(data);
-}
-
-u32 GPUCommon::GetVertexAddress() {
-	return gstate_c.vertexAddr;
-}
-
-u32 GPUCommon::GetIndexAddress() {
-	return gstate_c.indexAddr;
-}
-
-const GEState &GPUCommon::GetGState() {
-	return gstate;
-}
-
-void GPUCommon::SetCmdValue(u32 op) {
-	u32 cmd = op >> 24;
-	u32 diff = op ^ gstate.cmdmem[cmd];
-
-	PreExecuteOp(op, diff);
-	gstate.cmdmem[cmd] = op;
-	ExecuteOp(op, diff);
-	downcount = 0;
-}
-
 void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 	u32 srcBasePtr = gstate.getTransferSrcAddress();
 	u32 srcStride = gstate.getTransferSrcStride();
@@ -2093,8 +1943,6 @@ bool GPUCommon::PerformMemoryCopy(u32 dest, u32 src, int size, GPUCopyFlag flags
 	}
 
 	InvalidateCache(dest, size, GPU_INVALIDATE_HINT);
-	if (!(flags & GPUCopyFlag::DEBUG_NOTIFIED))
-		recorder_.NotifyMemcpy(dest, src, size);
 	return false;
 }
 
@@ -2127,7 +1975,6 @@ bool GPUCommon::PerformMemorySet(u32 dest, u8 v, int size) {
 
 	// Or perhaps a texture, let's invalidate.
 	InvalidateCache(dest, size, GPU_INVALIDATE_HINT);
-	recorder_.NotifyMemset(dest, v, size);
 	return false;
 }
 
@@ -2140,8 +1987,7 @@ bool GPUCommon::PerformReadbackToMemory(u32 dest, int size) {
 
 bool GPUCommon::PerformWriteColorFromMemory(u32 dest, int size) {
 	if (Memory::IsVRAMAddress(dest)) {
-		recorder_.NotifyUpload(dest, size);
-		return PerformMemoryCopy(dest, dest, size, GPUCopyFlag::FORCE_SRC_MATCH_MEM | GPUCopyFlag::DEBUG_NOTIFIED);
+		return PerformMemoryCopy(dest, dest, size, GPUCopyFlag::FORCE_SRC_MATCH_MEM);
 	}
 	return false;
 }
@@ -2173,161 +2019,6 @@ bool GPUCommon::PerformWriteStencilFromMemory(u32 dest, int size, WriteStencil f
 		return true;
 	}
 	return false;
-}
-
-bool GPUCommon::GetCurrentDrawAsDebugVertices(GECommand cmd, GEPrimitiveType prim, GEPrimitiveType *outPrim, int count, std::vector<GPUDebugVertex> *vertices, std::vector<u16> *indices, int *lowerIndexBound, TransformStats *stats, DebugVertexFlags flags) const {
-	return ::GetCurrentDrawAsDebugVertices(drawEngineCommon_, cmd, prim, outPrim, count, vertices, indices, lowerIndexBound, stats, flags);
-}
-
-bool GPUCommon::DescribeCodePtr(const u8 *ptr, std::string &name) {
-	// The only part of GPU emulation (other than software) that jits is the vertex decoder, currently,
-	// which is owned by the drawengine.
-	return drawEngineCommon_->DescribeCodePtr(ptr, name);
-}
-
-bool GPUCommon::NeedsSlowInterpreter() const {
-	return breakNext_ != GPUDebug::BreakNext::NONE;
-}
-
-void GPUCommon::SetBreakNext(GPUDebug::BreakNext next) {
-	breakNext_ = next;
-	breakAtCount_ = -1;
-	// Drop the ones from a previous step that didn't get there, before adding this one's.
-	breakpoints_.ClearTempBreakpoints();
-	switch (next) {
-	case GPUDebug::BreakNext::TEX:
-		breakpoints_.AddTextureChangeTempBreakpoint();
-		break;
-	case GPUDebug::BreakNext::PRIM:
-	case GPUDebug::BreakNext::COUNT:
-		breakpoints_.AddCmdBreakpoint(GE_CMD_BOUNDINGBOX, true);
-		breakpoints_.AddCmdBreakpoint(GE_CMD_PRIM, true);
-		breakpoints_.AddCmdBreakpoint(GE_CMD_BEZIER, true);
-		breakpoints_.AddCmdBreakpoint(GE_CMD_SPLINE, true);
-		breakpoints_.AddCmdBreakpoint(GE_CMD_VAP, true);
-		breakpoints_.AddCmdBreakpoint(GE_CMD_TRANSFERSTART, true);  // We count block transfers as prims, too.
-		break;
-	case GPUDebug::BreakNext::CURVE:
-		breakpoints_.AddCmdBreakpoint(GE_CMD_BEZIER, true);
-		breakpoints_.AddCmdBreakpoint(GE_CMD_SPLINE, true);
-		break;
-	case GPUDebug::BreakNext::DRAW:
-		// This is now handled by switching to BreakNext::PRIM when we encounter a flush.
-		// This will take us to the following actual draw.
-		primAfterDraw_ = true;
-		break;
-	case GPUDebug::BreakNext::BLOCK_TRANSFER:
-		breakpoints_.AddCmdBreakpoint(GE_CMD_TRANSFERSTART, true);
-		break;
-	default:
-		break;
-	}
-
-	if (GPUStepping::IsStepping()) {
-		GPUStepping::ResumeFromStepping();
-	}
-}
-
-GPUDebug::NotifyResult GPUCommon::NotifyCommand(u32 pc, GPUBreakpoints *breakpoints) {
-	using namespace GPUDebug;
-
-	u32 op = Memory::ReadUnchecked_U32(pc);
-	u32 cmd = op >> 24;
-	if (thisFlipNum_ != gpuStats.totals.numFlips) {
-		primsLastFrame_ = primsThisFrame_;
-		primsThisFrame_ = 0;
-		thisFlipNum_ = gpuStats.totals.numFlips;
-	}
-
-	bool isPrim = false;
-
-	bool process = true;  // Process is only for the restrictPrimRanges functionality
-
-	// NOTE: We now consider BBOX a PRIM command.
-	if (cmd == GE_CMD_PRIM || cmd == GE_CMD_BEZIER || cmd == GE_CMD_SPLINE || cmd == GE_CMD_VAP || cmd == GE_CMD_TRANSFERSTART || cmd == GE_CMD_BOUNDINGBOX) {  // VAP is immediate mode prims.
-		isPrim = true;
-		primsThisFrame_++;
-
-		// TODO: Should restricted prim ranges also avoid breakpoints?
-
-		if (!restrictPrimRanges_.empty()) {
-			process = false;
-			for (const auto &range : restrictPrimRanges_) {
-				if ((primsThisFrame_ + 1) >= range.first && (primsThisFrame_ + 1) <= range.second) {
-					process = true;
-					break;
-				}
-			}
-		}
-	}
-
-	bool debugBreak = false;
-	if (breakNext_ == BreakNext::OP) {
-		debugBreak = true;
-	} else if (breakNext_ == BreakNext::COUNT) {
-		debugBreak = primsThisFrame_ == breakAtCount_;
-	} else if (breakpoints->HasBreakpoints()) {
-		debugBreak = breakpoints->IsBreakpoint(pc, op);
-	}
-
-	if (debugBreak && pc == skipPcOnce_) {
-		INFO_LOG(Log::GeDebugger, "Skipping GE break at %08x (last break was here)", skipPcOnce_);
-		skipPcOnce_ = 0;
-		if (isPrim)
-			primsThisFrame_--;  // Compensate for the wrong increment above - we didn't run anything.
-		return process ? NotifyResult::Execute : NotifyResult::Skip;
-	}
-	skipPcOnce_ = 0;
-
-	if (debugBreak) {
-		breakpoints->ClearTempBreakpoints();
-
-		GPUDebugOp info;
-		if (Memory::IsValid4AlignedAddress(pc)) {
-			op = Memory::ReadUnchecked_U32(pc);
-			info = DisassembleOp(pc, op);
-		} else {
-			op = 0;
-			info.pc = pc;
-			info.cmd = 0;
-			info.op = 0;
-			info.desc = "(invalid address)";
-		}
-		NOTICE_LOG(Log::GeDebugger, "Waiting at %08x, %s", pc, info.desc.c_str());
-
-		skipPcOnce_ = pc;
-		breakNext_ = BreakNext::NONE;
-		// Not incrementing the prim counter!
-		return NotifyResult::Break;  // caller will call GPUStepping::EnterStepping().
-	}
-
-	return process ? NotifyResult::Execute : NotifyResult::Skip;
-}
-
-void GPUCommon::NotifyFlush() {
-	using namespace GPUDebug;
-	if (breakNext_ == BreakNext::DRAW && !GPUStepping::IsStepping()) {
-		// Break on the first PRIM after a flush.
-		if (primAfterDraw_) {
-			NOTICE_LOG(Log::GeDebugger, "Flush detected, breaking at next PRIM");
-			primAfterDraw_ = false;
-
-			// We've got one to rewind.
-			primsThisFrame_--;
-
-			// Switch to PRIM mode.
-			SetBreakNext(BreakNext::PRIM);
-		}
-	}
-}
-
-void GPUCommon::NotifyDisplay(u32 framebuf, u32 stride, int format) {
-	using namespace GPUDebug;
-	if (breakNext_ == BreakNext::FRAME) {
-		// Start stepping at the first op of the new frame.
-		breakNext_ = BreakNext::OP;
-	}
-	recorder_.NotifyDisplay(framebuf, stride, format);
 }
 
 void GPUCommon::UpdateMatrixProducts() {
@@ -2419,4 +2110,8 @@ void gpu_notify_video_copy(u32 dest, u32 src, int size) {
 
 void gpu_wrote_8888(u32 dest, int size, int stride) {
 	gpu->PerformWriteFormattedFromMemory(dest, size, stride, GE_FORMAT_8888);
+}
+
+void gpu_process_lists() {
+	gpu->ProcessDLQueue();
 }

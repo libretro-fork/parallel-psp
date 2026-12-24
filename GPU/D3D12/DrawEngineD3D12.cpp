@@ -679,7 +679,6 @@ void DrawEngineD3D12::Flush() {
 
 	ResetAfterDrawInline();
 	framebufferManager_->SetColorUpdated(gstate_c.skipDrawReason);
-	gpuCommon_->NotifyFlush();
 }
 
 // What the motion vector pass draws this draw with: GPU/Vulkan/DrawEngineVulkan.cpp's

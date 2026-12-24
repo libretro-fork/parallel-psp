@@ -22,7 +22,6 @@
 
 #include "Common/CommonTypes.h"
 #include "Common/File/Path.h"
-#include "Core/Debugger/DebugInterface.h"
 #include "Core/MIPS/MIPS.h"
 
 namespace MIPSAnalyst {
@@ -58,36 +57,23 @@ namespace MIPSAnalyst {
 		u32 end = 0;
 		u64 hash = 0;
 		u32 size = 0;
-		bool isStraightLeaf = false;
 		bool hasHash = false;
 		bool usesVFPU = false;
-		bool foundInSymbolMap = false;
-		char name[64] = {};
 	};
 
 	struct ReplacementTableEntry;
 
 	void Reset();
 
-	// This will not only create a database of "AnalyzedFunction" structs, it also
-	// will insert all the functions it finds into the symbol map, if insertSymbols is true.
-
-	// Returns new insertSymbols value for FinalizeScan().
-	bool ScanForFunctions(u32 startAddr, u32 endAddr, bool insertSymbols);
-	void FinalizeScan(bool insertSymbols);
+	// Finds the functions in a range of code. endAddr is exclusive.
+	void ScanForFunctions(u32 startAddr, u32 endAddr);
+	// Hashes them, and puts the hooks and replacements in.
+	void FinalizeScan();
 	void ForgetFunctions(u32 startAddr, u32 endAddr);
 
-	void LoadBuiltinHashMap();
-	void LoadHashMap(const Path &filename);
-	void StoreHashMap(Path filename = Path());
-
-	const char *LookupHash(u64 hash, u32 funcSize);
 	// Hashes the known functions again, from what memory holds now (after a savestate load.)
 	void RehashFunctions();
 	void ReplaceFunctions();
-
-	void UpdateHashMap();
-	void ApplyHashMap();
 
 
 	MIPSGPReg GetOutGPReg(MIPSOpcode op);
@@ -97,37 +83,5 @@ namespace MIPSAnalyst {
 	bool IsDelaySlotNiceFPU(MIPSOpcode branchOp, MIPSOpcode op);
 	bool IsSyscall(MIPSOpcode op);
 
-	bool OpWouldChangeMemory(MIPSState *mips, u32 pc, u32 addr, u32 size);
-	int OpMemoryAccessSize(u32 pc);
-	bool IsOpMemoryWrite(u32 pc);
-	bool OpHasDelaySlot(u32 pc);
-
-	struct MipsOpcodeInfo {
-		DebugInterface *cpu;
-		u32 opcodeAddress;
-		MIPSOpcode encodedOpcode;
-
-		// shared between branches and conditional moves
-		bool isConditional;
-		bool conditionMet;
-
-		// branches
-		u32 branchTarget;
-		bool isBranch;
-		bool isLinkedBranch;
-		bool isLikelyBranch;
-		bool isBranchToRegister;
-		int branchRegisterNum;
-
-		// data access
-		bool isDataAccess;
-		int dataSize;
-		u32 dataAddress;
-
-		bool hasRelevantAddress;
-		u32 relevantAddress;
-	};
-
-	MipsOpcodeInfo GetOpcodeInfo(DebugInterface* cpu, u32 address);
 
 }	// namespace MIPSAnalyst

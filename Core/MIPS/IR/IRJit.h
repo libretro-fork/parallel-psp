@@ -32,16 +32,6 @@
 #include "stddef.h"
 #endif
 
-// Very expensive, time-profiles every block.
-// Not to be released with this enabled.
-//
-// #define IR_PROFILING
-
-// Try to catch obvious misses of be above rule.
-#if defined(IR_PROFILING) && defined(GOLD)
-#error
-#endif
-
 struct IRInst;
 
 namespace MIPSComp {
@@ -93,10 +83,6 @@ public:
 	void Finalize(int number);
 	void Destroy(int number);
 
-#ifdef IR_PROFILING
-	JitBlockProfileStats profileStats_{};
-#endif
-
 private:
 	u64 CalculateHash() const;
 
@@ -111,7 +97,7 @@ private:
 	u32 numIRInstructions_ = 0;
 };
 
-class IRBlockCache : public JitBlockCacheDebugInterface {
+class IRBlockCache {
 public:
 	IRBlockCache(bool compileToNative);
 	~IRBlockCache() {
@@ -121,7 +107,7 @@ public:
 	void Clear();
 	std::vector<int> FindInvalidatedBlockNumbers(u32 address, u32 length);
 	void FinalizeBlock(int blockNum);
-	int GetNumBlocks() const override { return (int)blocks_.size(); }
+	int GetNumBlocks() const { return (int)blocks_.size(); }
 	int AllocateBlock(int emAddr, u32 origSize, const std::vector<IRInst> &inst);
 	IRBlock *GetBlock(int blockNum) {
 		if (blockNum >= 0 && blockNum < (int)blocks_.size()) {
@@ -141,9 +127,6 @@ public:
 	const IRInst *GetArenaPtr() const {
 		return arena_.data();
 	}
-	bool IsValidBlock(int blockNum) const override {
-		return blockNum >= 0 && blockNum < (int)blocks_.size() && blocks_[blockNum].IsValid();
-	}
 	IRBlock *GetBlockUnchecked(int blockNum) {
 		return &blocks_[blockNum];
 	}
@@ -161,32 +144,7 @@ public:
 	std::vector<u32> SaveAndClearEmuHackOps();
 	void RestoreSavedEmuHackOps(const std::vector<u32> &saved);
 
-	JitBlockDebugInfo GetBlockDebugInfo(int blockNum) const override;
-	JitBlockMeta GetBlockMeta(int blockNum) const override {
-		JitBlockMeta meta{};
-		if (IsValidBlock(blockNum)) {
-			meta.valid = true;
-			blocks_[blockNum].GetRange(&meta.addr, &meta.sizeInBytes);
-		}
-		return meta;
-	}
-	JitBlockProfileStats GetBlockProfileStats(int blockNum) const override {
-#ifdef IR_PROFILING
-		return blocks_[blockNum].profileStats_;
-#else
-		return JitBlockProfileStats{};
-#endif
-	}
-	void ComputeStats(BlockCacheStats &bcStats) const override;
-	int GetBlockNumberFromStartAddress(u32 em_address) const override;
-
-	bool SupportsProfiling() const override {
-#ifdef IR_PROFILING
-		return true;
-#else
-		return false;
-#endif
-	}
+	int GetBlockNumberFromStartAddress(u32 em_address) const;
 
 private:
 	u32 AddressToPage(u32 addr) const;
@@ -212,7 +170,6 @@ public:
 	bool DescribeCodePtr(const u8 *ptr, std::string &name) override;
 	// Not using a regular block cache.
 	JitBlockCache *GetBlockCache() override { return nullptr; }
-	JitBlockCacheDebugInterface *GetBlockCacheDebugInterface() override { return &blocks_; }
 	MIPSOpcode GetOriginalOp(MIPSOpcode op) override;
 
 	std::vector<u32> SaveAndClearEmuHackOps() override { return blocks_.SaveAndClearEmuHackOps(); }

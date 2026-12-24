@@ -47,8 +47,6 @@ public:
 	void DeviceLost();
 	void DeviceRestore(VulkanContext *vulkan);
 
-	std::vector<std::string> DebugGetSamplerIDs() const;
-	static std::string DebugGetSamplerString(const std::string &id, DebugShaderStringType stringType);
 
 private:
 	VulkanContext *vulkan_;
@@ -78,11 +76,8 @@ public:
 		sampler = curSampler_;
 	}
 
-	bool GetCurrentTextureDebug(GPUDebugBuffer &buffer, int level, bool *isFramebuffer) override;
 
 
-	std::vector<std::string> DebugGetSamplerIDs() const;
-	std::string DebugGetSamplerString(const std::string &id, DebugShaderStringType stringType);
 
 	void *GetNativeTextureView(const TexCacheEntry *entry, bool flat) const override;
 

@@ -44,7 +44,6 @@
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/PresentationCommon.h"
 #include "GPU/Common/SplineCommon.h"
-#include "GPU/Debugger/Record.h"
 
 constexpr int FB_WIDTH = 480;
 constexpr int FB_HEIGHT = 272;
@@ -491,7 +490,6 @@ void SoftGPU::SetDisplayFramebuffer(u32 framebuf, u32 stride, GEBufferFormat for
 	displayStride_ = stride;
 	displayFormat_ = format;
 
-	NotifyDisplay(framebuf, stride, format);
 }
 
 DSStretch g_DarkStalkerStretch;
@@ -1345,8 +1343,6 @@ bool SoftGPU::PerformMemoryCopy(u32 dest, u32 src, int size, GPUCopyFlag flags) 
 	drawEngine_->transformUnit.FlushIfOverlap(this, "memcpy", false, src, size, size, 1);
 	drawEngine_->transformUnit.FlushIfOverlap(this, "memcpy", true, dest, size, size, 1);
 	InvalidateCache(dest, size, GPU_INVALIDATE_HINT);
-	if (!(flags & GPUCopyFlag::DEBUG_NOTIFIED))
-		recorder_.NotifyMemcpy(dest, src, size);
 	// Let's just be safe.
 	MarkDirty(dest, size, SoftGPUVRAMDirty::DIRTY | SoftGPUVRAMDirty::REALLY_DIRTY);
 	return false;
@@ -1356,7 +1352,6 @@ bool SoftGPU::PerformMemorySet(u32 dest, u8 v, int size)
 {
 	drawEngine_->transformUnit.FlushIfOverlap(this, "memset", true, dest, size, size, 1);
 	InvalidateCache(dest, size, GPU_INVALIDATE_HINT);
-	recorder_.NotifyMemset(dest, v, size);
 	// Let's just be safe.
 	MarkDirty(dest, size, SoftGPUVRAMDirty::DIRTY | SoftGPUVRAMDirty::REALLY_DIRTY);
 	return false;
@@ -1373,7 +1368,6 @@ bool SoftGPU::PerformWriteColorFromMemory(u32 dest, int size)
 {
 	drawEngine_->transformUnit.FlushIfOverlap(this, "upload", true, dest, size, size, 1);
 	InvalidateCache(dest, size, GPU_INVALIDATE_HINT);
-	recorder_.NotifyUpload(dest, size);
 	return false;
 }
 
@@ -1396,56 +1390,25 @@ bool SoftGPU::FramebufferReallyDirty() {
 	return true;
 }
 
-static DrawingCoords GetTargetSize(int stride) {
-	int w = std::min(stride, std::max(gstate.getRegionX2(), gstate.getScissorX2()) + 1);
-	int h = std::max(gstate.getRegionY2(), gstate.getScissorY2()) + 1;
-	if (gstate.getRegionX2() == 1023 && gstate.getRegionY2() == 1023) {
-		// Some games max out region, but always scissor to an appropriate size.
-		// Both values always scissor, we just prefer region as it's usually a more stable size.
-		w = std::max(stride, gstate.getScissorX2() + 1);
-		h = std::max(272, gstate.getScissorY2() + 1);
-	}
-
-	return DrawingCoords((s16)w, (s16)h);
-}
-
-bool SoftGPU::GetCurrentFramebuffer(GPUDebugBuffer &buffer, GPUDebugFramebufferType type, int maxRes) {
-	int stride = gstate.FrameBufStride();
-	DrawingCoords size = GetTargetSize(stride);
-	GEBufferFormat fmt = gstate.FrameBufFormat();
-	const u8 *src = fb.data;
-
+bool SoftGPU::GetOutputFramebuffer(GPUDebugBuffer &buffer) {
 	if (!Memory::IsValidAddress(displayFramebuf_))
 		return false;
 
-	if (type == GPU_DBG_FRAMEBUF_DISPLAY && DarkStalkersStretchActive()) {
+	if (DarkStalkersStretchActive()) {
 		GetDarkStalkersDisplay(buffer);
 		return true;
 	}
 
-	if (type == GPU_DBG_FRAMEBUF_DISPLAY) {
-		size.x = 480;
-		size.y = 272;
-		stride = displayStride_;
-		fmt = displayFormat_;
-		src = Memory::GetPointerOrException(displayFramebuf_);
-	}
-
-	buffer.Allocate(size.x, size.y, fmt);
-
-	const int depth = fmt == GE_FORMAT_8888 ? 4 : 2;
+	const int depth = displayFormat_ == GE_FORMAT_8888 ? 4 : 2;
+	const u8 *src = Memory::GetPointerOrException(displayFramebuf_);
+	buffer.Allocate(480, 272, displayFormat_);
 	u8 *dst = buffer.GetData();
-	const int byteWidth = size.x * depth;
-	for (int16_t y = 0; y < size.y; ++y) {
-		memcpy(dst, src, byteWidth);
-		dst += byteWidth;
-		src += stride * depth;
+	for (int y = 0; y < 272; ++y) {
+		memcpy(dst, src, 480 * depth);
+		dst += 480 * depth;
+		src += displayStride_ * depth;
 	}
 	return true;
-}
-
-bool SoftGPU::GetOutputFramebuffer(GPUDebugBuffer &buffer) {
-	return GetCurrentFramebuffer(buffer, GPU_DBG_FRAMEBUF_DISPLAY, 1);
 }
 
 bool SoftGPU::LendDisplayPixels(const u8 **pixels, int *stride, GEBufferFormat *fmt) {
@@ -1460,71 +1423,3 @@ bool SoftGPU::LendDisplayPixels(const u8 **pixels, int *stride, GEBufferFormat *
 	return true;
 }
 
-bool SoftGPU::GetCurrentDepthbuffer(GPUDebugBuffer &buffer) {
-	DrawingCoords size = GetTargetSize(gstate.DepthBufStride());
-	buffer.Allocate(size.x, size.y, GPU_DBG_FORMAT_16BIT);
-
-	const int depth = 2;
-	const u8 *src = depthbuf.data;
-	u8 *dst = buffer.GetData();
-	for (int16_t y = 0; y < size.y; ++y) {
-		memcpy(dst, src, size.x * depth);
-		dst += size.x * depth;
-		src += gstate.DepthBufStride() * depth;
-	}
-	return true;
-}
-
-static inline u8 GetPixelStencil(GEBufferFormat fmt, int fbStride, int x, int y) {
-	if (fmt == GE_FORMAT_565) {
-		// Always treated as 0 for comparison purposes.
-		return 0;
-	} else if (fmt == GE_FORMAT_5551) {
-		return ((fb.Get16(x, y, fbStride) & 0x8000) != 0) ? 0xFF : 0;
-	} else if (fmt == GE_FORMAT_4444) {
-		return Convert4To8(fb.Get16(x, y, fbStride) >> 12);
-	} else {
-		return fb.Get32(x, y, fbStride) >> 24;
-	}
-}
-
-bool SoftGPU::GetCurrentStencilbuffer(GPUDebugBuffer &buffer) {
-	DrawingCoords size = GetTargetSize(gstate.FrameBufStride());
-	buffer.Allocate(size.x, size.y, GPU_DBG_FORMAT_8BIT);
-
-	u8 *row = buffer.GetData();
-	for (int16_t y = 0; y < size.y; ++y) {
-		for (int16_t x = 0; x < size.x; ++x) {
-			row[x] = GetPixelStencil(gstate.FrameBufFormat(), gstate.FrameBufStride(), x, y);
-		}
-		row += size.x;
-	}
-	return true;
-}
-
-bool SoftGPU::GetCurrentTexture(GPUDebugBuffer &buffer, int level, bool *isFramebuffer) {
-	*isFramebuffer = false;
-	return Rasterizer::GetCurrentTexture(buffer, level);
-}
-
-bool SoftGPU::GetCurrentClut(GPUDebugBuffer &buffer) {
-	const u32 bpp = gstate.getClutPaletteFormat() == GE_CMODE_32BIT_ABGR8888 ? 4 : 2;
-	const u32 pixels = 1024 / bpp;
-
-	buffer.Allocate(pixels, 1, (GEBufferFormat)gstate.getClutPaletteFormat());
-	memcpy(buffer.GetData(), clut, 1024);
-	return true;
-}
-
-bool SoftGPU::DescribeCodePtr(const u8 *ptr, std::string &name) {
-	std::string subname;
-	if (Sampler::DescribeCodePtr(ptr, subname)) {
-		name = "SamplerJit:" + subname;
-		return true;
-	}
-	if (Rasterizer::DescribeCodePtr(ptr, subname)) {
-		name = "RasterizerJit:" + subname;
-		return true;
-	}
-	return GPUCommon::DescribeCodePtr(ptr, name);
-}

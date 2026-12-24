@@ -93,7 +93,6 @@ extern int logBlocks;
 void ArmJit::Comp_FPULS(MIPSOpcode op)
 {
 	CONDITIONAL_DISABLE(LSU_FPU);
-	CheckMemoryBreakpoint();
 
 	if (js.kernelMode) {
 		// Send all memory accesses to the interpreter in kernel mode.

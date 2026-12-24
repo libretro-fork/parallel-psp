@@ -40,7 +40,6 @@
 #include "GPU/Common/TextureDecoder.h"
 #include "GPU/Common/GPUStateUtils.h"
 #include "GPU/ge_constants.h"
-#include "GPU/Debugger/Record.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/GPUState.h"
 #include "Core/Util/PPGeDraw.h"
@@ -1457,38 +1456,6 @@ VirtualFramebuffer *TextureCacheCommon::SetTextureFramebuffer(const AttachCandid
 	return framebuffer;
 }
 
-bool TextureCacheCommon::GetFramebufferTextureDebug(const VirtualFramebuffer *vfb, RasterChannel channel, GPUDebugBuffer &buffer) {
-	u8 sf = vfb->renderScaleFactor;
-	int x = gstate_c.curTextureXOffset * sf;
-	int y = gstate_c.curTextureYOffset * sf;
-	int desiredW = gstate.getTextureWidth(0) * sf;
-	int desiredH = gstate.getTextureHeight(0) * sf;
-	int w = std::min(desiredW, vfb->bufferWidth * sf - x);
-	int h = std::min(desiredH, vfb->bufferHeight * sf - y);
-
-	bool retval;
-	if (channel == RASTER_DEPTH) {
-		buffer.Allocate(desiredW, desiredH, GPU_DBG_FORMAT_FLOAT, false);
-		if (w < desiredW || h < desiredH)
-			buffer.ZeroBytes();
-		retval = draw_->CopyFramebufferToMemory(vfb->fbo, Draw::Aspect::DEPTH_BIT, x, y, w, h, Draw::DataFormat::D32F, buffer.GetData(), desiredW, Draw::ReadbackMode::BLOCK, "GetCurrentTextureDebug");
-	} else {
-		buffer.Allocate(desiredW, desiredH, GPU_DBG_FORMAT_8888, false);
-		if (w < desiredW || h < desiredH)
-			buffer.ZeroBytes();
-		retval = draw_->CopyFramebufferToMemory(vfb->fbo, Draw::Aspect::COLOR_BIT, x, y, w, h, Draw::DataFormat::R8G8B8A8_UNORM, buffer.GetData(), desiredW, Draw::ReadbackMode::BLOCK, "GetCurrentTextureDebug");
-	}
-
-	// Vulkan requires us to re-apply all dynamic state for each command buffer, and the above will cause us to start a new cmdbuf.
-	// So let's dirty the things that are involved in Vulkan dynamic state. Readbacks are not frequent so this won't hurt other backends.
-	gstate_c.Dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE);
-	// We may have blitted to a temp FBO.
-	framebufferManager_->RebindFramebuffer("RebindFramebuffer - GetCurrentTextureDebug");
-	if (!retval)
-		ERROR_LOG(Log::TexCache, "Failed to get debug texture: copy to memory failed");
-	return retval;
-}
-
 void TextureCacheCommon::NotifyConfigChanged() {
 	int scaleFactor = g_Config.iTexScalingLevel;
 
@@ -1502,7 +1469,7 @@ void TextureCacheCommon::NotifyConfigChanged() {
 	replacer_.NotifyConfigChanged();
 }
 
-void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes, GPURecord::Recorder *recorder) {
+void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes) {
 	if (loadBytes == 0) {
 		// Don't accidentally overwrite clutTotalBytes_ with a zero.
 		return;
@@ -1619,9 +1586,7 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes, GPURecord::Record
 
 	// It's possible for a game to load CLUT outside valid memory without crashing, should result in zeroes.
 	u32 bytes = Memory::ClampValidSizeAt(clutAddr, loadBytes);
-	bool performDownload = PSP_CoreParameter().compat.flags().AllowDownloadCLUT;
-	if (recorder->IsActive())
-		performDownload = true;
+	const bool performDownload = PSP_CoreParameter().compat.flags().AllowDownloadCLUT;
 	if (clutRenderAddress_ != 0xFFFFFFFF && performDownload) {
 		framebufferManager_->DownloadFramebufferForClut(clutRenderAddress_, clutRenderOffset_ + bytes);
 		Memory::MemcpyUnchecked(clutBufRaw_, clutAddr, bytes);
@@ -1697,15 +1662,6 @@ void TextureCacheCommon::UnswizzleFromMem(u32 *dest, u32 destPitch, const u8 *te
 	int byc = (height + 7) / 8;
 
 	DoUnswizzleTex16(texptr, dest, bxc, byc, destPitch);
-}
-
-bool TextureCacheCommon::GetCurrentClutBuffer(GPUDebugBuffer &buffer) {
-	const u32 bpp = gstate.getClutPaletteFormat() == GE_CMODE_32BIT_ABGR8888 ? 4 : 2;
-	const u32 pixels = 1024 / bpp;
-
-	buffer.Allocate(pixels, 1, (GEBufferFormat)gstate.getClutPaletteFormat());
-	memcpy(buffer.GetData(), clutBufRaw_, 1024);
-	return true;
 }
 
 // Host memory usage, not PSP memory usage.

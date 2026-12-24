@@ -154,8 +154,7 @@ public:
 			DEBUG_LOG(Log::sceGe, "Ignoring interrupt for display list %d, already been released.", intrdata.listid);
 		}
 
-		DLResult result = gpu->ProcessDLQueue();
-		_dbg_assert_(result != DLResult::DebugBreak);
+		gpu->ProcessDLQueue();
 		return false;
 	}
 
@@ -194,16 +193,7 @@ public:
 
 		// TODO: This is called from __KernelReturnFromInterrupt which does a bunch of stuff afterwards.
 		// Using hleSplitSyscallOverGe here breaks the gpu/signals/suspend.prx test, for that reason.
-		// However, it's still useful when debugging, and I believe the scheduling difference is quite insignificant -
-		// we are already being extremely inaccurate by blasting the full display list here instead of running
-		// it in the background in parallel with the CPU.
-		// So, when debugging is active, we'll just use hleSplitSyscallOverGe.
-		if (gpu->ShouldSplitOverGe()) {
-			hleSplitSyscallOverGe();
-		} else {
-			DLResult result = gpu->ProcessDLQueue();
-			_dbg_assert_(result != DLResult::DebugBreak);
-		}
+		gpu->ProcessDLQueue();
 	}
 };
 
@@ -386,11 +376,7 @@ u32 sceGeListEnQueue(u32 listAddress, u32 stallAddress, int callbackId, u32 optP
 	if ((int)listID >= 0)
 		listID = LIST_ID_MAGIC ^ listID;
 	if (runList) {
-		if (gpu->ShouldSplitOverGe()) {
-			hleSplitSyscallOverGe();
-		} else {
-			gpu->ProcessDLQueue();
-		}
+		gpu->ProcessDLQueue();
 	}
 	hleEatCycles(490);
 	hleCoreTimingForceCheck();
@@ -411,11 +397,7 @@ u32 sceGeListEnQueueHead(u32 listAddress, u32 stallAddress, int callbackId, u32 
 	if ((int)listID >= 0)
 		listID = LIST_ID_MAGIC ^ listID;
 	if (runList) {
-		if (gpu->ShouldSplitOverGe()) {
-			hleSplitSyscallOverGe();
-		} else {
-			gpu->ProcessDLQueue();
-		}
+		gpu->ProcessDLQueue();
 	}
 	hleEatCycles(480);
 	hleCoreTimingForceCheck();
@@ -439,11 +421,7 @@ static int sceGeListUpdateStallAddr(u32 displayListID, u32 stallAddress) {
 	bool runList;
 	int retval = gpu->UpdateStall(LIST_ID_MAGIC ^ displayListID, stallAddress, &runList);
 	if (runList) {
-		if (gpu->ShouldSplitOverGe()) {
-			hleSplitSyscallOverGe();
-		} else {
-			gpu->ProcessDLQueue();
-		}
+		gpu->ProcessDLQueue();
 	}
 	return hleNoLog(retval);
 }
@@ -469,11 +447,7 @@ static int sceGeContinue() {
 	bool runList;
 	int ret = gpu->Continue(&runList);
 	if (runList) {
-		if (gpu->ShouldSplitOverGe()) {
-			hleSplitSyscallOverGe();
-		} else {
-			gpu->ProcessDLQueue();
-		}
+		gpu->ProcessDLQueue();
 	}
 	hleEatCycles(220);
 	hleReSchedule("ge continue");

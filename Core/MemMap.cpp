@@ -400,11 +400,9 @@ bool Init(MemMapSetupFlags flags) {
 // Returns false if the new map couldn't be set up - in which case there is no memory map at all,
 // and base is null. Callers must not carry on writing to guest memory.
 bool Reinit() {
-	Core_NotifyLifecycle(CoreLifecycle::MEMORY_REINITING);
 	MemMapSetupFlags flags = g_setupFlags;
 	Shutdown();
 	const bool success = Init(flags);
-	Core_NotifyLifecycle(CoreLifecycle::MEMORY_REINITED);
 	return success;
 }
 

@@ -8,6 +8,7 @@
 #include "Common/Data/Format/SnappyDecode.h"
 #include "Common/Data/Hash/CityHash64.h"
 #include "Common/Data/Random/MersenneTwister.h"
+#include "Core/HLE/FuncHashes.h"
 #include "Core/HW/SasReverb.h"
 #include "ext/xbrz/xbrz.h"
 
@@ -212,6 +213,40 @@ static void test_mt19937(void)
    }
 }
 
+static void test_func_hashes(void)
+{
+   /* The first, the last, some the table used to have out of order, and what isn't in it. */
+   static const struct
+   {
+      uint32_t hi, lo, size;
+      const char *name;
+   } want[] = {
+      { 0x006b5700U, 0x08068310U, 184, "strtok_r" },
+      { 0x0f1e7533U, 0xa546f6a1U, 228, "dl_write_bone_matrix_4" },
+      { 0x505ad207U, 0x3e4381d7U, 428, "takuyo_2_download_frame" },
+      { 0x9b76c7f2U, 0xa41aa805U, 1752, "marvelalliance1_copy" },
+      { 0xa1c9b0a2U, 0xc71235bfU, 1752, "marvelalliance1_copy" },
+      { 0xde4286b2U, 0xe7f6d3c1U, 304, "persona2_download_frame" },
+      { 0xffc8f5f8U, 0xf946152cU, 192, "dl_write_light_color" },
+      { 0xa1c9b0a2U, 0xc71235bfU, 0, NULL },
+      { 0x006b5700U, 0x08068310U, 188, NULL },
+      { 0xffffffffU, 0xffffffffU, 4, NULL },
+      { 0, 0, 0, NULL }
+   };
+   size_t i;
+
+   for (i = 0; i < sizeof(want) / sizeof(want[0]); i++)
+   {
+      const char *name = func_hash_name(((uint64_t)want[i].hi << 32) | want[i].lo, want[i].size);
+
+      if (name ? !want[i].name || strcmp(name, want[i].name) : want[i].name != NULL)
+      {
+         printf("FAIL: func_hash_name %d: %s\n", (int)i, name ? name : "none");
+         failures++;
+      }
+   }
+}
+
 int main(void)
 {
    test_city();
@@ -220,6 +255,7 @@ int main(void)
    test_reverb();
    test_snappy();
    test_mt19937();
+   test_func_hashes();
    if (failures)
       return 1;
    printf("leaftest: the C89 modules give what the C++ ones gave\n");

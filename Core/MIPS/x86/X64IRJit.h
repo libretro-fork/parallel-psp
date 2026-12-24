@@ -83,7 +83,6 @@ private:
 	void CompIR_Assign(IRInst inst) override;
 	void CompIR_Basic(IRInst inst) override;
 	void CompIR_Bits(IRInst inst) override;
-	void CompIR_Breakpoint(IRInst inst) override;
 	void CompIR_Compare(IRInst inst) override;
 	void CompIR_CondAssign(IRInst inst) override;
 	void CompIR_CondStore(IRInst inst) override;
@@ -161,8 +160,6 @@ private:
 	int jitStartOffset_ = 0;
 	int compilingBlockNum_ = -1;
 	int logBlocks_ = 0;
-	// Only useful in breakpoints, where it's set immediately prior.
-	uint32_t lastConstPC_ = 0;
 };
 
 class X64IRJit : public IRNativeJit {

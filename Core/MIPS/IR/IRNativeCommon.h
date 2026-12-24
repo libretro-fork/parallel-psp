@@ -93,7 +93,6 @@ protected:
 	virtual void CompIR_Assign(IRInst inst) = 0;
 	virtual void CompIR_Basic(IRInst inst) = 0;
 	virtual void CompIR_Bits(IRInst inst) = 0;
-	virtual void CompIR_Breakpoint(IRInst inst) = 0;
 	virtual void CompIR_Compare(IRInst inst) = 0;
 	virtual void CompIR_CondAssign(IRInst inst) = 0;
 	virtual void CompIR_CondStore(IRInst inst) = 0;
@@ -147,26 +146,6 @@ protected:
 	std::unordered_multimap<uint32_t, int> linksTo_;
 };
 
-class IRNativeBlockCacheDebugInterface : public JitBlockCacheDebugInterface {
-public:
-	IRNativeBlockCacheDebugInterface(const MIPSComp::IRBlockCache &irBlocks);
-	void Init(const IRNativeBackend *backend);
-	int GetNumBlocks() const override;
-	int GetBlockNumberFromStartAddress(u32 em_address) const override;
-	JitBlockDebugInfo GetBlockDebugInfo(int blockNum) const override;
-	JitBlockMeta GetBlockMeta(int blockNum) const override;
-	JitBlockProfileStats GetBlockProfileStats(int blockNum) const override;
-	void ComputeStats(BlockCacheStats &bcStats) const override;
-	bool IsValidBlock(int blockNum) const override;
-
-private:
-	void GetBlockCodeRange(int blockNum, int *startOffset, int *size) const;
-
-	const MIPSComp::IRBlockCache &irBlocks_;
-	const CodeBlockCommon *codeBlock_ = nullptr;
-	const IRNativeBackend *backend_ = nullptr;
-};
-
 class IRNativeJit : public IRJit {
 public:
 	IRNativeJit(MIPSState *mipsState);
@@ -183,8 +162,6 @@ public:
 
 	void UpdateFCR31() override;
 
-	JitBlockCacheDebugInterface *GetBlockCacheDebugInterface() override;
-
 	const u8 *GetCodeBase() const override;
 
 protected:
@@ -194,7 +171,6 @@ protected:
 
 	IRNativeBackend *backend_ = nullptr;
 	IRNativeHooks hooks_;
-	IRNativeBlockCacheDebugInterface debugInterface_;
 };
 
 } // namespace MIPSComp

@@ -156,7 +156,6 @@ public:
 	void UpdateRoundingMode(u32 fcr31 = -1);
 
 	JitBlockCache *GetBlockCache() override { return &blocks; }
-	JitBlockCacheDebugInterface *GetBlockCacheDebugInterface() override { return &blocks; }
 
 	MIPSOpcode GetOriginalOp(MIPSOpcode op) override;
 
@@ -202,8 +201,6 @@ private:
 
 //	void WriteRfiExitDestInEAX();
 	void WriteSyscallExit();
-	bool CheckJitBreakpoint(u32 addr, int downcountOffset);
-	void CheckMemoryBreakpoint(int instructionOffset, MIPSGPReg rs, int offset);
 
 	// Utility compilation functions
 	void BranchFPFlag(MIPSOpcode op, Gen::CCFlags cc, bool likely);

@@ -129,32 +129,6 @@ Draw2DPipeline *TextureShaderCache::GetDepalettizeShader(uint32_t clutMode, GETe
 	return ts->pipeline ? ts : nullptr;
 }
 
-std::vector<std::string> TextureShaderCache::DebugGetShaderIDs(DebugShaderType type) const {
-	std::vector<std::string> ids;
-	for (auto &entry : pipelineCache_) {
-		ids.push_back(StringFromFormat("%016llx", (unsigned long long)entry.first));
-	}
-	return ids;
-}
-
-std::string TextureShaderCache::DebugGetShaderString(const std::string &idstr, DebugShaderType type, DebugShaderStringType stringType) const {
-	unsigned long long id = 0;
-	if (sscanf(idstr.c_str(), "%llx", &id) != 1) {
-		return "";
-	}
-	auto iter = pipelineCache_.find(id);
-	if (iter == pipelineCache_.end())
-		return "";
-	switch (stringType) {
-	case SHADER_STRING_SHORT_DESC:
-		return idstr;
-	case SHADER_STRING_SOURCE_CODE:
-		return iter->second->code;
-	default:
-		return "";
-	}
-}
-
 void ClutTextureCache::DeviceRestore(Draw::DrawContext *draw) {
 	draw_ = draw;
 }

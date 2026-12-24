@@ -12,7 +12,6 @@
 #include "Common/Math/SIMDHeaders.h"
 #include "Core/Core.h"
 #include "Core/CoreTiming.h"
-#include "Core/Debugger/Breakpoints.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/ReplaceTables.h"
 #include "Core/MemMap.h"
@@ -50,34 +49,6 @@ alignas(16) static const uint32_t noSignMask[4] = {
 alignas(16) static const uint32_t lowBytesMask[4] = {
 	0x000000FF, 0x000000FF, 0x000000FF, 0x000000FF,
 };
-
-u32 IRRunBreakpoint(u32 pc) {
-	// Should we skip this breakpoint?
-	uint32_t skipFirst = g_breakpoints.CheckSkipFirst();
-	if (skipFirst == pc || skipFirst == currentMIPS->pc)
-		return 0;
-
-	// Did we already hit one?
-	if (coreState != CORE_RUNNING_CPU && coreState != CORE_NEXTFRAME)
-		return 1;
-
-	g_breakpoints.ExecBreakPoint(pc);
-	return coreState != CORE_RUNNING_CPU ? 1 : 0;
-}
-
-u32 IRRunMemCheck(u32 pc, u32 addr) {
-	// Should we skip this breakpoint?
-	uint32_t skipFirst = g_breakpoints.CheckSkipFirst();
-	if (skipFirst == pc || skipFirst == currentMIPS->pc)
-		return 0;
-
-	// Did we already hit one?
-	if (coreState != CORE_RUNNING_CPU && coreState != CORE_NEXTFRAME)
-		return 1;
-
-	g_breakpoints.ExecOpMemCheck(addr, pc);
-	return coreState != CORE_RUNNING_CPU ? 1 : 0;
-}
 
 // With GCC and Clang, each op jumps straight to the next op's handler through a table ("threaded"
 // dispatch), which predicts much better than the one shared indirect jump of a switch. Other
@@ -271,8 +242,6 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 		dispatch[(int)IROp::RestoreRoundingMode] = &&L_RestoreRoundingMode;
 		dispatch[(int)IROp::UpdateRoundingMode] = &&L_UpdateRoundingMode;
 		dispatch[(int)IROp::Break] = &&L_Break;
-		dispatch[(int)IROp::Breakpoint] = &&L_Breakpoint;
-		dispatch[(int)IROp::MemoryCheck] = &&L_MemoryCheck;
 		dispatch[(int)IROp::ValidateAddress8] = &&L_ValidateAddress8;
 		dispatch[(int)IROp::ValidateAddress16] = &&L_ValidateAddress16;
 		dispatch[(int)IROp::ValidateAddress32] = &&L_ValidateAddress32;
@@ -1358,20 +1327,6 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 		IR_CASE(Break)
 			Core_BreakException(mips->pc);
 			return mips->pc + 4;
-
-		IR_CASE(Breakpoint)
-			if (IRRunBreakpoint(inst->constant)) {
-				CoreTiming::ForceCheck(mips);
-				return mips->pc;
-			}
-			IR_NEXT;
-
-		IR_CASE(MemoryCheck)
-			if (IRRunMemCheck(mips->pc + inst->dest, mips->r[inst->src1] + inst->constant)) {
-				CoreTiming::ForceCheck(mips);
-				return mips->pc;
-			}
-			IR_NEXT;
 
 		IR_CASE(ValidateAddress8)
 			if (RunValidateAddress<1>(mips->pc, mips->r[inst->src1] + inst->constant, inst->src2)) {

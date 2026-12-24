@@ -452,23 +452,3 @@ void ComputeFragmentShaderID(FShaderID *id_out, const ComputedPipelineState &pip
 	*id_out = id;
 }
 
-std::vector<std::string> ToSortedDebugShaderIdVec(std::vector<uint64_t> ids) {
-	// Reverse the bits so that the sort order matches the importance order.
-	for (auto &id : ids) {
-		id = ReverseBits64(id);
-	}
-	std::sort(ids.begin(), ids.end());
-	// Reverse the bits back to get the original IDs.
-	for (auto &id : ids) {
-		id = ReverseBits64(id);
-	}
-	std::vector<std::string> strIds;
-	for (auto &id : ids) {
-		ShaderID shaderId;
-		shaderId.FromUint64(id);
-		std::string idStr;
-		shaderId.ToString(&idStr);
-		strIds.push_back(idStr);
-	}
-	return strIds;
-}

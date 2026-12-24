@@ -12,8 +12,6 @@ for it:
 | Doc | When you need it |
 |---|---|
 | [docs/building.md](docs/building.md) | Build commands for the libretro core and the headless tools, unit tests, pspautotests |
-| [docs/debugging.md](docs/debugging.md) | Driving the WebSocket debugger and PPSSPPHeadless from a script, measuring a commercial game with headless, comparing binaries' speed (`Tools/headless_bench.py`), breakpoint reliability per CPU backend, debugging a game that works on hardware |
-| [docs/DebuggerThreading.md](docs/DebuggerThreading.md) | Debugger thread ownership: `Core_RunOnCPUThread`, per-connection mailboxes, no locks - required reading before touching debugger code |
 | [docs/HLEModules.md](docs/HLEModules.md) | Adding an HLE module or function, and the seven build files a new source file goes in |
 | [docs/translations.md](docs/translations.md) | Translating UI strings with Tools/langtool |
 | [docs/pspautotests.md](docs/pspautotests.md) | Workflow for improving PPSSPP using pspautotests |
@@ -21,7 +19,6 @@ for it:
 | [docs/frametest.md](docs/frametest.md) | Framedump rendering tests, and replaying a dump on a real PSP |
 | [docs/sceGe.md](docs/sceGe.md) | How the firmware queues display lists, what SIGNAL and FINISH interrupts do and in which order, and how `ProcessDLQueue()` keeps that order |
 | [docs/sceAudio.md](docs/sceAudio.md) | How the audio output calls block, how deep they buffer, and what each error means |
-| [docs/WebSocketDebugger.md](docs/WebSocketDebugger.md) | WebSocket debugger protocol reference |
 | [docs/reverse-engineering.md](docs/reverse-engineering.md) | Disassembling a firmware PRX with `--re-module`, to find out what the hardware actually does |
 | [docs/command-line.md](docs/command-line.md) | Adding a command-line option - the `g_autoParams` table, per-mode options, `ApplyToConfig()` |
 | [docs/patching-files.md](docs/patching-files.md) | Editing files from a script without wrecking the diff: line endings, and heredoc backslash escaping |
@@ -223,7 +220,6 @@ zero `sceDisplaySetFramebuf` calls and a handful of cached textures. Count flips
 about a game's behaviour. A run configured
 differently from what you asked for, or one that never reached the code, produces the same all-zero counts as
 a clean one, so assert the exit code and a positive "we got here" counter before believing any error count.
-The traps in full: [docs/debugging.md](docs/debugging.md).
 
 Unresolved-import errors early in a game run, for `scePsmfPlayer` in particular, are expected and not a
 problem: many games ship libpsmfplayer (and similar libraries) on the disc, and the imports resolve when the
@@ -313,21 +309,6 @@ the user to check the English wording before translating anything.
 Don't hand-edit the ~47 language files, and don't run langtool's own AI commands either - do the
 translating yourself and let `Tools/langtool` do the file surgery. The workflow is in
 [docs/translations.md](docs/translations.md).
-
-## Debugging
-
-PPSSPP has a JSON/WebSocket debugger and automation API (read/write memory, breakpoints, stepping, GPU
-state, input injection, log tailing), served at `/debugger` and enabled with `--debugger=PORT` on the
-headless build. `Tools/wsdbg/` is a CLI client for it.
-
-Read [docs/WebSocketDebugger.md](docs/WebSocketDebugger.md) before changing the interface, and update
-it when you add a command.
-
-- Breakpoints are most reliable on the interpreter (`-i`): under the JITs, memory breakpoints only work
-  for constant addresses and register breakpoints never trip at all.
-- **Debugger code off the CPU thread touches emulator state only inside `Core_RunOnCPUThread()`**;
-  events the emulator produces are pushed to per-connection mailboxes, never polled, and there are
-  no locks. Read [docs/DebuggerThreading.md](docs/DebuggerThreading.md) before touching it.
 
 ## Commit message style
 

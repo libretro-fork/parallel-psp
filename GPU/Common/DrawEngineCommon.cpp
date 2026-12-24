@@ -81,31 +81,6 @@ void DrawEngineCommon::Init() {
 	NotifyConfigChanged();
 }
 
-std::vector<std::string> DrawEngineCommon::DebugGetVertexLoaderIDs() {
-	std::vector<std::string> ids;
-	decoderMap_.Iterate([&](const uint32_t vtype, VertexDecoder *decoder) {
-		std::string id;
-		id.resize(sizeof(vtype));
-		memcpy(&id[0], &vtype, sizeof(vtype));
-		ids.push_back(id);
-	});
-	return ids;
-}
-
-std::string DrawEngineCommon::DebugGetVertexLoaderString(std::string_view id, DebugShaderStringType stringType) {
-	if (id.size() < sizeof(u32)) {
-		return "N/A";
-	}
-	u32 mapId;
-	memcpy(&mapId, &id[0], sizeof(mapId));
-	VertexDecoder *dec;
-	if (decoderMap_.Get(mapId, &dec)) {
-		return dec->GetString(stringType);
-	} else {
-		return "N/A";
-	}
-}
-
 void DrawEngineCommon::NotifyConfigChanged() {
 	if (decJitCache_)
 		decJitCache_->Clear();

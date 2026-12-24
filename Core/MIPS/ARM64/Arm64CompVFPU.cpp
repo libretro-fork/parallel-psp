@@ -231,7 +231,6 @@ namespace MIPSComp {
 
 	void Arm64Jit::Comp_SV(MIPSOpcode op) {
 		CONDITIONAL_DISABLE(LSU_VFPU);
-		CheckMemoryBreakpoint();
 
 		if (js.kernelMode) {
 			// Send all memory accesses to the interpreter in kernel mode.
@@ -321,7 +320,6 @@ namespace MIPSComp {
 
 	void Arm64Jit::Comp_SVQ(MIPSOpcode op) {
 		CONDITIONAL_DISABLE(LSU_VFPU);
-		CheckMemoryBreakpoint();
 
 		if (js.kernelMode) {
 			// Send all memory accesses to the interpreter in kernel mode.

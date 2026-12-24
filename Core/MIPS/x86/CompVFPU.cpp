@@ -276,7 +276,6 @@ void Jit::Comp_SV(MIPSOpcode op) {
 	int vt = ((op >> 16) & 0x1f) | ((op & 3) << 5);
 	MIPSGPReg rs = _RS;
 
-	CheckMemoryBreakpoint(0, rs, imm);
 
 	switch (op >> 26) {
 	case 50: // lv.s
@@ -340,7 +339,6 @@ void Jit::Comp_SVQ(MIPSOpcode op) {
 	int vt = (((op >> 16) & 0x1f)) | ((op&1) << 5);
 	MIPSGPReg rs = _RS;
 
-	CheckMemoryBreakpoint(0, rs, imm);
 
 	switch (op >> 26) {
 	case 53: //lvl.q/lvr.q

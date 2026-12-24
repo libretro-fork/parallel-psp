@@ -579,7 +579,6 @@ void DrawEngineVulkan::Flush() {
 
 	framebufferManager_->SetColorUpdated(gstate_c.skipDrawReason);
 
-	gpuCommon_->NotifyFlush();
 }
 
 void DrawEngineVulkan::ResetAfterSkippedDraw() {

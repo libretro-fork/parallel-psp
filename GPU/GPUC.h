@@ -10,6 +10,8 @@
 extern "C" {
 #endif
 
+/* Runs the display lists that are ready. */
+void gpu_process_lists(void);
 /* A copy that may touch framebuffers: true if the GPU did all of it. */
 bool gpu_memory_copy(u32 dest, u32 src, int size);
 /* A copy the CPU makes of what may be a decoded video frame. */

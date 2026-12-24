@@ -665,54 +665,6 @@ std::string Shader::GetShaderString(DebugShaderStringType type, ShaderID id) con
 	}
 }
 
-std::vector<std::string> ShaderManagerGLES::DebugGetShaderIDs(DebugShaderType type) {
-	std::string id;
-	std::vector<uint64_t> ids;
-	switch (type) {
-	case SHADER_TYPE_VERTEX:
-		vsCache_.Iterate([&](const VShaderID &id, Shader *shader) {
-			ids.push_back(id.ToUint64());
-		});
-		break;
-	case SHADER_TYPE_FRAGMENT:
-		fsCache_.Iterate([&](const FShaderID &id, Shader *shader) {
-			ids.push_back(id.ToUint64());
-		});
-		break;
-	default:
-		break;
-	}
-	return ToSortedDebugShaderIdVec(ids);
-}
-
-std::string ShaderManagerGLES::DebugGetShaderString(std::string id, DebugShaderType type, DebugShaderStringType stringType) {
-	ShaderID shaderId;
-	shaderId.FromString(id);
-	switch (type) {
-	case SHADER_TYPE_VERTEX:
-	{
-		Shader *vs;
-		if (vsCache_.Get(VShaderID(shaderId), &vs) && vs) {
-			return vs->GetShaderString(stringType, shaderId);
-		} else {
-			return "";
-		}
-	}
-
-	case SHADER_TYPE_FRAGMENT:
-	{
-		Shader *fs;
-		if (fsCache_.Get(FShaderID(shaderId), &fs) && fs) {
-			return fs->GetShaderString(stringType, shaderId);
-		} else {
-			return "";
-		}
-	}
-	default:
-		return "N/A";
-	}
-}
-
 // Shader pseudo-cache.
 //
 // We simply store the IDs of the shaders used during gameplay. On next startup of

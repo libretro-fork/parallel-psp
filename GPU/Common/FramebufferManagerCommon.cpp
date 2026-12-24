@@ -1717,7 +1717,7 @@ void FramebufferManagerCommon::PrepareCopyDisplayToOutput(const DisplayLayoutCon
 
 	if (displayFramebufPtr_ == 0) {
 		if (GetUIState() != UISTATE_PAUSEMENU) {
-			if (Core_IsStepping())
+			if (Core_IsStopped())
 				VERBOSE_LOG(Log::FrameBuf, "Display disabled, displaying only black");
 			else
 				DEBUG_LOG(Log::FrameBuf, "Display disabled, displaying only black");
@@ -1824,7 +1824,7 @@ void FramebufferManagerCommon::PrepareCopyDisplayToOutput(const DisplayLayoutCon
 	if (vfb->fbo) {
 		_dbg_assert_(useBufferedRendering_);
 		if (GetUIState() != UISTATE_PAUSEMENU) {
-			if (Core_IsStepping())
+			if (Core_IsStopped())
 				VERBOSE_LOG(Log::FrameBuf, "Displaying FBO %08x", vfb->fb_address);
 			else
 				DEBUG_LOG(Log::FrameBuf, "Displaying FBO %08x", vfb->fb_address);
@@ -3158,177 +3158,6 @@ void FramebufferManagerCommon::ClearAllDepthBuffers() {
 	for (auto vfb : vfbs_) {
 		vfb->usageFlags |= FB_USAGE_INVALIDATE_DEPTH;
 	}
-}
-
-// We might also want to implement an asynchronous callback-style version of this. Would probably
-// only be possible to implement optimally on Vulkan, but on GL and D3D11 we could do pixel buffers
-// and read on the next frame, then call the callback.
-//
-// The main use cases for this are:
-// * GE debugging(in practice async will not matter because it will stall anyway.)
-// * Video file recording(would probably be great if it was async.)
-// * Screenshots(benefit slightly from async.)
-// * Save state screenshots(could probably be async but need to manage the stall.)
-bool FramebufferManagerCommon::GetFramebuffer(u32 fb_address, int fb_stride, GEBufferFormat format, GPUDebugBuffer &buffer, int maxScaleFactor) {
-	VirtualFramebuffer *vfb = currentRenderVfb_;
-	if (!vfb || vfb->fb_address != fb_address) {
-		vfb = ResolveVFB(fb_address, fb_stride, format);
-	}
-
-	if (!vfb) {
-		if (!Memory::IsValidAddress(fb_address))
-			return false;
-		// If there's no vfb and we're drawing there, must be memory?
-		buffer = GPUDebugBuffer(Memory::GetPointerWriteUnchecked(fb_address), fb_stride, 512, format);
-		buffer.SetScaleFactor(1);
-		return true;
-	}
-
-	int w = vfb->renderWidth, h = vfb->renderHeight;
-
-	Draw::Framebuffer *bound = nullptr;
-
-	if (vfb->fbo) {
-		if (maxScaleFactor > 0 && vfb->renderWidth > vfb->width * maxScaleFactor) {
-			w = vfb->width * maxScaleFactor;
-			h = vfb->height * maxScaleFactor;
-
-			Draw::Framebuffer *tempFBO = GetTempFBO(TempFBO::COPY, w, h);
-			VirtualFramebuffer tempVfb = *vfb;
-			tempVfb.fbo = tempFBO;
-			tempVfb.bufferWidth = vfb->width;
-			tempVfb.bufferHeight = vfb->height;
-			tempVfb.renderWidth = w;
-			tempVfb.renderHeight = h;
-			tempVfb.renderScaleFactor = maxScaleFactor;
-			BlitFramebuffer(&tempVfb, 0, 0, vfb, 0, 0, vfb->width, vfb->height, 0, RASTER_COLOR, "Blit_GetFramebuffer");
-
-			bound = tempFBO;
-		} else {
-			bound = vfb->fbo;
-		}
-	}
-
-	if (!useBufferedRendering_) {
-		// In this mode, we can only screenshot the backbuffer, and we can't resize with a simple blit (well technically we could, but complicated)
-		w = PSP_CoreParameter().pixelWidth;
-		h = PSP_CoreParameter().pixelHeight;
-		buffer.SetIsBackbuffer(true);
-	}
-
-	// TODO: Maybe should handle flipY inside CopyFramebufferToMemorySync somehow?
-	bool flipY = (GetGPUBackend() == GPUBackend::OPENGL && !useBufferedRendering_) ? true : false;
-	buffer.Allocate(w, h, GE_FORMAT_8888, flipY);
-	bool retval = draw_->CopyFramebufferToMemory(bound, Draw::Aspect::COLOR_BIT, 0, 0, w, h, Draw::DataFormat::R8G8B8A8_UNORM, buffer.GetData(), w, Draw::ReadbackMode::BLOCK, "GetFramebuffer");
-
-	buffer.SetScaleFactor(vfb->renderScaleFactor);
-	// Don't need to increment gpu stats for readback count here, this is a debugger-only function.
-
-	// After a readback we'll have flushed and started over, need to dirty a bunch of things to be safe.
-	gstate_c.Dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
-	// We may have blitted to a temp FBO.
-	RebindFramebuffer("RebindFramebuffer - GetFramebuffer");
-	return retval;
-}
-
-bool FramebufferManagerCommon::GetDepthbuffer(u32 fb_address, int fb_stride, u32 z_address, int z_stride, GPUDebugBuffer &buffer) {
-	VirtualFramebuffer *vfb = currentRenderVfb_;
-	if (!vfb) {
-		vfb = GetVFBAt(fb_address);
-	}
-
-	if (!vfb) {
-		if (!Memory::IsValidAddress(z_address))
-			return false;
-		// If there's no vfb and we're drawing there, must be memory?
-		buffer = GPUDebugBuffer(Memory::GetPointerWriteUnchecked(z_address), z_stride, 512, GPU_DBG_FORMAT_16BIT);
-		buffer.SetScaleFactor(1);
-		return true;
-	}
-
-	int w = vfb->renderWidth;
-	int h = vfb->renderHeight;
-	if (!useBufferedRendering_) {
-		// Safety check.
-		w = std::min(w, PSP_CoreParameter().pixelWidth);
-		h = std::min(h, PSP_CoreParameter().pixelHeight);
-	}
-
-	bool flipY = (GetGPUBackend() == GPUBackend::OPENGL && !useBufferedRendering_) ? true : false;
-
-	buffer.Allocate(w, h, GPU_DBG_FORMAT_FLOAT, flipY);
-	// No need to free on failure, that's the caller's job (it likely will reuse a buffer.)
-	bool retval = draw_->CopyFramebufferToMemory(vfb->fbo, Draw::Aspect::DEPTH_BIT, 0, 0, w, h, Draw::DataFormat::D32F, buffer.GetData(), w, Draw::ReadbackMode::BLOCK, "GetDepthBuffer");
-	if (!retval) {
-		// Try ReadbackDepthbufferSync, in case GLES.
-		buffer.Allocate(w, h, GPU_DBG_FORMAT_16BIT, flipY);
-		retval = ReadbackDepthbuffer(vfb->fbo, 0, 0, w, h, (uint16_t *)buffer.GetData(), w, w, h, Draw::ReadbackMode::BLOCK);
-	}
-
-	// After a readback we'll have flushed and started over, need to dirty a bunch of things to be safe.
-	gstate_c.Dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
-	// That may have unbound the framebuffer, rebind to avoid crashes when debugging.
-	RebindFramebuffer("RebindFramebuffer - GetDepthbuffer");
-	buffer.SetScaleFactor(vfb->renderScaleFactor);
-	return retval;
-}
-
-bool FramebufferManagerCommon::GetStencilbuffer(u32 fb_address, int fb_stride, GPUDebugBuffer &buffer) {
-	VirtualFramebuffer *vfb = currentRenderVfb_;
-	if (!vfb) {
-		vfb = GetVFBAt(fb_address);
-	}
-
-	if (!vfb) {
-		if (!Memory::IsValidAddress(fb_address))
-			return false;
-		// If there's no vfb and we're drawing there, must be memory?
-		// TODO: Actually get the stencil.
-		buffer = GPUDebugBuffer(Memory::GetPointerWriteOrException(fb_address), fb_stride, 512, GPU_DBG_FORMAT_8888);
-		return true;
-	}
-
-	int w = vfb->renderWidth;
-	int h = vfb->renderHeight;
-	if (!useBufferedRendering_) {
-		// Safety check.
-		w = std::min(w, PSP_CoreParameter().pixelWidth);
-		h = std::min(h, PSP_CoreParameter().pixelHeight);
-	}
-
-	bool flipY = (GetGPUBackend() == GPUBackend::OPENGL && !useBufferedRendering_) ? true : false;
-	// No need to free on failure, the caller/destructor will do that.  Usually this is a reused buffer, anyway.
-	buffer.Allocate(w, h, GPU_DBG_FORMAT_8BIT, flipY);
-	bool retval = draw_->CopyFramebufferToMemory(vfb->fbo, Draw::Aspect::STENCIL_BIT, 0, 0, w,h, Draw::DataFormat::S8, buffer.GetData(), w, Draw::ReadbackMode::BLOCK, "GetStencilbuffer");
-	if (!retval) {
-		retval = ReadbackStencilbuffer(vfb->fbo, 0, 0, w, h, buffer.GetData(), w, Draw::ReadbackMode::BLOCK);
-	}
-	// That may have unbound the framebuffer, rebind to avoid crashes when debugging.
-	RebindFramebuffer("RebindFramebuffer - GetStencilbuffer");
-	return retval;
-}
-
-bool GetOutputFramebuffer(Draw::DrawContext *draw, GPUDebugBuffer &buffer) {
-	int w, h;
-	draw->GetFramebufferDimensions(nullptr, &w, &h);
-	Draw::DataFormat fmt = draw->PreferredFramebufferReadbackFormat(nullptr);
-	// Ignore preferred formats other than BGRA.
-	_dbg_assert_(fmt == Draw::DataFormat::B8G8R8A8_UNORM || fmt == Draw::DataFormat::R8G8B8A8_UNORM);
-	if (fmt != Draw::DataFormat::B8G8R8A8_UNORM)
-		fmt = Draw::DataFormat::R8G8B8A8_UNORM;
-
-	bool flipY = g_Config.iGPUBackend == (int)GPUBackend::OPENGL;
-
-	buffer.Allocate(w, h, fmt == Draw::DataFormat::R8G8B8A8_UNORM ? GPU_DBG_FORMAT_8888 : GPU_DBG_FORMAT_8888_BGRA, flipY);
-	buffer.SetIsBackbuffer(true);
-	return draw->CopyFramebufferToMemory(nullptr, Draw::Aspect::COLOR_BIT, 0, 0, w, h, fmt, buffer.GetData(), w, Draw::ReadbackMode::BLOCK, "GetOutputFramebuffer");
-}
-
-bool FramebufferManagerCommon::GetOutputFramebuffer(GPUDebugBuffer &buffer) {
-	bool retval = ::GetOutputFramebuffer(draw_, buffer);
-	// That may have unbound the framebuffer, rebind to avoid crashes when debugging.
-	RebindFramebuffer("RebindFramebuffer - GetOutputFramebuffer");
-	return retval;
 }
 
 // This reads a channel of a framebuffer into emulated PSP VRAM, taking care of scaling down as needed.

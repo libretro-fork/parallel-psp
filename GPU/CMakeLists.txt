@@ -163,26 +163,12 @@ set(GPU_SOURCES
 	Common/TextureReplacer.h
 	Common/ReplacedTexture.cpp
 	Common/ReplacedTexture.h
-	Debugger/Breakpoints.cpp
-	Debugger/Breakpoints.h
-	Debugger/Debugger.cpp
-	Debugger/Debugger.h
-	Debugger/GECommandTable.cpp
-	Debugger/GECommandTable.h
 	Debugger/Playback.cpp
 	Debugger/Playback.h
-	Debugger/Record.cpp
-	Debugger/Record.h
 	Debugger/RecordFormat.h
-	Debugger/State.cpp
-	Debugger/State.h
-	Debugger/Stepping.cpp
-	Debugger/Stepping.h
 	ge_constants.h
 	GeConstants.cpp
 	GPUDefinitions.h
-	GeDisasm.cpp
-	GeDisasm.h
 	GPU.cpp
 	GPU.h
 	GPUCommon.cpp

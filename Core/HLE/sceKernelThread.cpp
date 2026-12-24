@@ -34,7 +34,6 @@
 #include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/MIPSDebugInterface.h"
 #include "Core/Core.h"
 #include "Core/CoreTiming.h"
 #include "Core/MemMapHelpers.h"
@@ -47,7 +46,6 @@
 #include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceKernelModule.h"
 #include "Core/HLE/sceKernelInterrupt.h"
-#include "Core/HLE/KernelThreadDebugInterface.h"
 #include "Core/HLE/KernelWaitHelpers.h"
 #include "Core/HLE/ThreadQueueList.h"
 
@@ -1171,7 +1169,7 @@ u32 sceKernelReferThreadStatus(u32 threadID, u32 statusPtr) {
 	}
 
 	if (!Memory::IsValid4AlignedAddress(statusPtr)) {
-		Core_MemoryExceptionHLE(currentMIPS, statusPtr, 0, MemoryExceptionType::HLE_READ);
+		Core_MemoryExceptionHLE(statusPtr, 0, MemoryExceptionType::HLE_READ);
 		return hleNoLog(0);
 	}
 
@@ -3114,7 +3112,7 @@ void __KernelReturnFromExtendStack() {
 	}
 
 	if (!Memory::IsValid4AlignedRange(thread->currentStack.end - 12, 12)) {
-		Core_MemoryExceptionHLE(currentMIPS, thread->currentStack.end, 12, MemoryExceptionType::HLE_READ);
+		Core_MemoryExceptionHLE(thread->currentStack.end, 12, MemoryExceptionType::HLE_READ);
 		hleNoLogVoid();
 		return;
 	}
@@ -3511,7 +3509,7 @@ void __KernelReturnFromMipsCall() {
 	u32 sp = currentMIPS->r[MIPS_REG_SP];
 	if (!Memory::IsValid4AlignedRange(sp, 32 * 4)) {
 		// We're really screwed.
-		Core_MemoryExceptionHLE(currentMIPS, sp, 4, MemoryExceptionType::HLE_READ);
+		Core_MemoryExceptionHLE(sp, 4, MemoryExceptionType::HLE_READ);
 		return hleNoLogVoid();
 	}
 
@@ -3820,37 +3818,6 @@ void __KernelRegisterWaitTypeFuncs(WaitType type, WaitBeginCallbackFunc beginFun
 	waitTypeFuncs[type].beginFunc = beginFunc;
 	waitTypeFuncs[type].endFunc = endFunc;
 	waitTypeFuncs[type].timeoutFunc = timeoutFunc;
-}
-
-std::vector<DebugThreadInfo> GetThreadsInfo() {
-	std::vector<DebugThreadInfo> threadList;
-
-	u32 error;
-	for (const auto uid : threadqueue) {
-		PSPThread *t = kernelObjects.Get<PSPThread>(uid, error);
-		if (!t)
-			continue;
-
-		DebugThreadInfo info;
-		info.id = uid;
-		strncpy(info.name,t->GetName(),KERNELOBJECT_MAX_NAME_LENGTH);
-		info.name[KERNELOBJECT_MAX_NAME_LENGTH] = 0;
-		info.status = (ThreadStatus)t->nt.status;
-		info.entrypoint = t->nt.entrypoint;
-		info.initialStack = t->nt.initialStack;
-		info.stackSize = (u32)t->nt.stackSize;
-		info.priority = t->nt.currentPriority;
-		info.waitType = (WaitType)(u32)t->nt.waitType;
-		info.waitID = t->nt.waitID;
-		info.isCurrent = uid == currentThread;
-		if (info.isCurrent)
-			info.curPC = currentMIPS->pc;
-		else
-			info.curPC = t->context.pc;
-		threadList.push_back(info);
-	}
-
-	return threadList;
 }
 
 void __KernelChangeThreadState(SceUID threadId, ThreadStatus newStatus) {

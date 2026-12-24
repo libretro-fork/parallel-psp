@@ -1251,7 +1251,7 @@ namespace MIPSInt {
 					// is a developer opt-in. The fcr31 bits above are updated either way, so what
 					// the game sees when it reads the register doesn't depend on the setting.
 					if (g_Config.bEnableFPUExceptionTraps) {
-						Core_FPUException(PC, FPUExceptionType::DIVIDE_BY_ZERO);
+						Core_FPUException(PC);
 						break;
 					}
 				} else {

@@ -228,7 +228,6 @@ public:
 
 	bool HasDefaultPrefix() const;
 
-	void SingleStep();
 	int RunLoopUntil(u64 globalTicks);
 
 	// To clear jit caches, etc.
@@ -250,11 +249,9 @@ private:
 	void ResetRegisters();
 };
 
-class MIPSDebugInterface;
 
 // The one we are compiling or running currently
 // TODO: These globals should be refactored away.
-extern MIPSDebugInterface *currentDebugMIPS;
 extern MIPSState mipsr4k;
 
 extern const float cst_constants[32];

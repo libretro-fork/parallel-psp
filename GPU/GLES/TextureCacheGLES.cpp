@@ -387,44 +387,6 @@ Draw::DataFormat TextureCacheGLES::GetDestFormat(GETextureFormat format, GEPalet
 	}
 }
 
-bool TextureCacheGLES::GetCurrentTextureDebug(GPUDebugBuffer &buffer, int level, bool *isFramebuffer) {
-	ForgetLastTexture();
-
-	// Apply texture may need to rebuild the texture if we're about to render, or bind a framebuffer.
-	// We might need a render pass to set the sampling params, unfortunately.  Otherwise BuildTexture may crash.
-	framebufferManagerGL_->RebindFramebuffer("RebindFramebuffer - GetCurrentTextureDebug");
-	TextureApplyResult textureResult = ApplyTexture(false);
-	if (textureResult.framebuffer) {
-		*isFramebuffer = true;
-		return GetFramebufferTextureDebug(textureResult.framebuffer, textureResult.framebufferTextureChannel, buffer);
-	}
-
-	TexCacheEntry *entry = textureResult.texCacheEntry;
-	if (!entry) {
-		return false;
-	}
-
-	GLRenderManager *renderManager = (GLRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
-
-	// Not a framebuffer, so let's assume these are right.
-	// TODO: But they may definitely not be, if the texture was scaled.
-	int w = gstate.getTextureWidth(level);
-	int h = gstate.getTextureHeight(level);
-
-	bool result = entry->textureName != nullptr;
-	if (result) {
-		buffer.Allocate(w, h, GE_FORMAT_8888, false);
-		renderManager->CopyImageToMemorySync(entry->textureName, level, 0, 0, w, h, Draw::DataFormat::R8G8B8A8_UNORM, (uint8_t *)buffer.GetData(), w, "GetCurrentTextureDebug");
-	} else {
-		ERROR_LOG(Log::G3D, "Failed to get debug texture: texture is null");
-	}
-	gstate_c.Dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
-	framebufferManager_->RebindFramebuffer("RebindFramebuffer - GetCurrentTextureDebug");
-
-	*isFramebuffer = false;
-	return result;
-}
-
 void TextureCacheGLES::StartFrame() {
 	TextureCacheCommon::StartFrame();
 	recycled_.NextFrame();

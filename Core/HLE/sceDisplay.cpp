@@ -54,7 +54,6 @@
 #include "GPU/GPUState.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
-#include "GPU/Debugger/Record.h"
 
 struct FrameBufferState {
 	u32 topaddr;
@@ -446,7 +445,7 @@ void __DisplayFlip(int cyclesLate) {
 	}
 
 	// Fixed frameskip is a rendering choice, independent of host time and speed.
-	const bool skipFrame = numSkippedFrames < g_Config.iFrameSkip && !gpu->GetRecorder()->IsActivePending();
+	const bool skipFrame = numSkippedFrames < g_Config.iFrameSkip;
 	if (skipFrame) {
 		// Tell the emulated GPU to skip the next frame.
 		gstate_c.skipDrawReason |= SKIPDRAW_SKIPFRAME;

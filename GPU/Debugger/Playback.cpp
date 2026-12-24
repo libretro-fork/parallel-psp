@@ -47,7 +47,6 @@
 #include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"
 #include "GPU/Debugger/Playback.h"
-#include "GPU/Debugger/Record.h"
 #include "GPU/Debugger/RecordFormat.h"
 #include "Common/Thread/Thread.h"
 

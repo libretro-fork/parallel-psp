@@ -402,7 +402,6 @@ namespace MIPSComp {
 		int vt = ((op >> 16) & 0x1f) | ((op & 3) << 5);
 		MIPSGPReg rs = _RS;
 
-		CheckMemoryBreakpoint(rs, offset);
 
 		if (js.kernelMode) {
 			// Send all memory accesses to the interpreter in kernel mode.
@@ -434,7 +433,6 @@ namespace MIPSComp {
 		u8 vregs[4];
 		GetVectorRegs(vregs, V_Quad, vt);
 
-		CheckMemoryBreakpoint(rs, imm);
 
 		if (js.kernelMode) {
 			// Send all memory accesses to the interpreter in kernel mode.

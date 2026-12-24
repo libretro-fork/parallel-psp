@@ -172,7 +172,7 @@ void IRJit::RunLoopUntil(u64 globalticks) {
 			if (opcode == MIPS_EMUHACK_OPCODE) {
 				u32 offset = inst & 0x00FFFFFF; // Alternatively, inst - opcode
 				const IRInst *instPtr = blocks_.GetArenaPtr() + offset;
-				// First op is always, except when using breakpoints, downcount, to save one dispatch inside IRInterpret.
+				// First op is always downcount, to save one dispatch inside IRInterpret.
 				// This branch is very cpu-branch-predictor-friendly so this still beats the dispatch.
 				if (instPtr->op == IROp::Downcount) {
 					mips->downcount -= instPtr->constant;
@@ -407,63 +407,6 @@ void IRBlockCache::RestoreSavedEmuHackOps(const std::vector<u32> &saved) {
 			b.Finalize(cookie);
 		}
 	}
-}
-
-JitBlockDebugInfo IRBlockCache::GetBlockDebugInfo(int blockNum) const {
-	const IRBlock &ir = blocks_[blockNum];
-	JitBlockDebugInfo debugInfo{};
-	uint32_t start, size;
-	ir.GetRange(&start, &size);
-	debugInfo.originalAddress = start;  // TODO
-	if (!Memory::IsValid4AlignedAddress(start)) {
-		return debugInfo;
-	}
-
-	debugInfo.origDisasm.reserve(((start + size) - start) / 4);
-	for (u32 addr = start; addr < start + size; addr += 4) {
-		char temp[256];
-		MIPSDisAsm(Memory::Read_Instruction(addr), addr, temp, sizeof(temp), true);
-		std::string mipsDis = temp;
-		debugInfo.origDisasm.push_back(mipsDis);
-	}
-
-	debugInfo.irDisasm.reserve(ir.GetNumIRInstructions());
-	const IRInst *instructions = GetBlockInstructionPtr(ir);
-	for (int i = 0; i < ir.GetNumIRInstructions(); i++) {
-		IRInst inst = instructions[i];
-		char buffer[256];
-		DisassembleIR(buffer, sizeof(buffer), inst);
-		debugInfo.irDisasm.push_back(buffer);
-	}
-	return debugInfo;
-}
-
-void IRBlockCache::ComputeStats(BlockCacheStats &bcStats) const {
-	double totalBloat = 0.0;
-	double maxBloat = 0.0;
-	double minBloat = 1000000000.0;
-	for (const auto &b : blocks_) {
-		double codeSize = (double)b.GetNumIRInstructions() * 4;  // We count bloat in instructions, not bytes. sizeof(IRInst);
-		if (codeSize == 0)
-			continue;
-		u32 origAddr, mipsBytes;
-		b.GetRange(&origAddr, &mipsBytes);
-		double origSize = (double)mipsBytes;
-		double bloat = codeSize / origSize;
-		if (bloat < minBloat) {
-			minBloat = bloat;
-			bcStats.minBloatBlock = origAddr;
-		}
-		if (bloat > maxBloat) {
-			maxBloat = bloat;
-			bcStats.maxBloatBlock = origAddr;
-		}
-		totalBloat += bloat;
-	}
-	bcStats.numBlocks = (int)blocks_.size();
-	bcStats.minBloat = minBloat;
-	bcStats.maxBloat = maxBloat;
-	bcStats.avgBloat = totalBloat / (double)blocks_.size();
 }
 
 int IRBlockCache::GetBlockNumberFromStartAddress(u32 em_address) const {

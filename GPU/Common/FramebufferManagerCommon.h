@@ -294,7 +294,6 @@ struct DrawPixelsEntry {
 	int frameNumber;
 };
 
-struct GPUDebugBuffer;
 class DrawEngineCommon;
 class PresentationCommon;
 class ShaderManagerCommon;
@@ -396,15 +395,6 @@ public:
 		return displayFramebuf_ ? displayFramebuf_->fb_address : 0;
 	}
 
-	u32 DisplayFramebufAddr() const {
-		return displayFramebufPtr_;
-	}
-	u32 DisplayFramebufStride() const {
-		return displayStride_;
-	}
-	GEBufferFormat DisplayFramebufFormat() const {
-		return displayFormat_;
-	}
 
 	bool UseBufferedRendering() const {
 		return useBufferedRendering_;
@@ -470,10 +460,6 @@ public:
 	Draw::Framebuffer *GetTempFBO(TempFBO reason, u16 w, u16 h);
 
 	// Debug features
-	virtual bool GetFramebuffer(u32 fb_address, int fb_stride, GEBufferFormat format, GPUDebugBuffer &buffer, int maxRes);
-	virtual bool GetDepthbuffer(u32 fb_address, int fb_stride, u32 z_address, int z_stride, GPUDebugBuffer &buffer);
-	virtual bool GetStencilbuffer(u32 fb_address, int fb_stride, GPUDebugBuffer &buffer);
-	virtual bool GetOutputFramebuffer(GPUDebugBuffer &buffer);
 
 	const std::vector<VirtualFramebuffer *> &Framebuffers() const {
 		return vfbs_;
@@ -681,4 +667,3 @@ protected:
 };
 
 // Should probably live elsewhere.
-bool GetOutputFramebuffer(Draw::DrawContext *draw, GPUDebugBuffer &buffer);

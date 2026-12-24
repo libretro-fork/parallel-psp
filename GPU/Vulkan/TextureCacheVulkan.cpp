@@ -187,20 +187,6 @@ VkSampler SamplerCache::GetOrCreateSampler(const SamplerCacheKey &key) {
 	return sampler;
 }
 
-std::string SamplerCache::DebugGetSamplerString(const std::string &id, DebugShaderStringType stringType) {
-	SamplerCacheKey key;
-	key.FromString(id);
-	return StringFromFormat("%s/%s mag:%s min:%s mip:%s maxLod:%f minLod:%f bias:%f",
-		key.sClamp ? "Clamp" : "Wrap",
-		key.tClamp ? "Clamp" : "Wrap",
-		key.magFilt ? "Linear" : "Nearest",
-		key.minFilt ? "Linear" : "Nearest",
-		key.mipFilt ? "Linear" : "Nearest",
-		key.maxLevel / 256.0f,
-		key.minLevel / 256.0f,
-		key.lodBias / 256.0f);
-}
-
 void SamplerCache::DeviceLost() {
 	cache_.Iterate([&](const SamplerCacheKey &key, VkSampler sampler) {
 		vulkan_->Delete().QueueDeleteSampler(sampler);
@@ -211,16 +197,6 @@ void SamplerCache::DeviceLost() {
 
 void SamplerCache::DeviceRestore(VulkanContext *vulkan) {
 	vulkan_ = vulkan;
-}
-
-std::vector<std::string> SamplerCache::DebugGetSamplerIDs() const {
-	std::vector<std::string> ids;
-	cache_.Iterate([&](const SamplerCacheKey &id, VkSampler sampler) {
-		std::string idstr;
-		id.ToString(&idstr);
-		ids.push_back(idstr);
-	});
-	return ids;
 }
 
 static void DestroyVulkanTexture(VulkanTexture *tex) {
@@ -1070,73 +1046,6 @@ void TextureCacheVulkan::LoadVulkanTextureLevel(TexCacheEntry &entry, uint8_t *w
 
 void TextureCacheVulkan::BoundFramebufferTexture() {
 	imageView_ = (VkImageView)draw_->GetNativeObject(Draw::NativeObject::BOUND_TEXTURE0_IMAGEVIEW);
-}
-
-bool TextureCacheVulkan::GetCurrentTextureDebug(GPUDebugBuffer &buffer, int level, bool *isFramebuffer) {
-	// Apply texture may need to rebuild the texture if we're about to render, or bind a framebuffer.
-	TextureApplyResult textureResult = ApplyTexture(false);
-	if (textureResult.framebuffer) {
-		*isFramebuffer = true;
-		return GetFramebufferTextureDebug(textureResult.framebuffer, textureResult.framebufferTextureChannel, buffer);
-	}
-
-	TexCacheEntry *entry = textureResult.texCacheEntry;
-	if (!entry || !entry->vkTex) {
-		return false;
-	}
-
-	VulkanTexture *texture = entry->vkTex;
-	VulkanRenderManager *renderManager = (VulkanRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
-
-	GPUDebugBufferFormat bufferFormat;
-	Draw::DataFormat drawFormat;
-	switch (texture->GetFormat()) {
-	case VULKAN_565_FORMAT:
-		bufferFormat = GPU_DBG_FORMAT_565;
-		drawFormat = Draw::DataFormat::B5G6R5_UNORM_PACK16;
-		break;
-	case VULKAN_1555_FORMAT:
-		bufferFormat = GPU_DBG_FORMAT_5551;
-		drawFormat = Draw::DataFormat::B5G5R5A1_UNORM_PACK16;
-		break;
-	case VULKAN_4444_FORMAT:
-		bufferFormat = GPU_DBG_FORMAT_4444;
-		drawFormat = Draw::DataFormat::B4G4R4A4_UNORM_PACK16;
-		break;
-	case VULKAN_8888_FORMAT:
-	default:
-		bufferFormat = GPU_DBG_FORMAT_8888;
-		drawFormat = Draw::DataFormat::R8G8B8A8_UNORM;
-		break;
-	}
-
-	int w = texture->GetWidth();
-	int h = texture->GetHeight();
-	if (level > 0) {
-		// In the future, maybe this could do something for 3D textures...
-		if (level >= texture->GetNumMips())
-			return false;
-		w >>= level;
-		h >>= level;
-	}
-	buffer.Allocate(w, h, bufferFormat);
-
-	renderManager->CopyImageToMemorySync(texture->GetImage(), level, 0, 0, w, h, drawFormat, (uint8_t *)buffer.GetData(), w, "GetCurrentTextureDebug");
-
-	// Vulkan requires us to re-apply all dynamic state for each command buffer, and the above will cause us to start a new cmdbuf.
-	// So let's dirty the things that are involved in Vulkan dynamic state. Readbacks are not frequent so this won't hurt other backends.
-	gstate_c.Dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE);
-	framebufferManager_->RebindFramebuffer("RebindFramebuffer - GetCurrentTextureDebug");
-	*isFramebuffer = false;
-	return true;
-}
-
-std::vector<std::string> TextureCacheVulkan::DebugGetSamplerIDs() const {
-	return samplerCache_.DebugGetSamplerIDs();
-}
-
-std::string TextureCacheVulkan::DebugGetSamplerString(const std::string &id, DebugShaderStringType stringType) {
-	return samplerCache_.DebugGetSamplerString(id, stringType);
 }
 
 void *TextureCacheVulkan::GetNativeTextureView(const TexCacheEntry *entry, bool flat) const {

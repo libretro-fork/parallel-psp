@@ -34,7 +34,6 @@
 #include "Core/MIPS/MIPS.h"
 #include "Core/MIPS/Interpreter.h"
 #include "Core/MIPS/MIPSTables.h"
-#include "Core/MIPS/MIPSDebugInterface.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
 #include "Core/MIPS/IR/IRJit.h"
 #include "Common/LogOnce.h"
@@ -47,11 +46,17 @@ MIPSState mipsr4k;
 MIPSState *currentMIPS = &mipsr4k;
 static_assert(offsetof(MIPSState, r) == 0 && offsetof(MIPSState, f) == 32 * 4, "MIPSC.h has the start of this");
 
+u32 mips_pc() {
+	return currentMIPS->pc;
+}
+
+void mips_run_until(u64 ticks) {
+	mipsr4k.RunLoopUntil(ticks);
+}
+
 void mips_invalidate_icache(u32 address, u32 length) {
 	currentMIPS->InvalidateICacheRangeDeferred(address, length);
 }
-MIPSDebugInterface debugr4k(&mipsr4k);
-MIPSDebugInterface *currentDebugMIPS = &debugr4k;
 
 #if PPSSPP_ARCH(ARM64)
 
@@ -424,12 +429,6 @@ void MIPSState::DoState(PointerWrap &p) {
 		// Now that we've loaded fcr31, update any jit state associated.
 		MIPSComp::jit->UpdateFCR31();
 	}
-}
-
-void MIPSState::SingleStep() {
-	ProcessPendingInvalidates();
-	int cycles = MIPS_InterpretSingleStep(this);
-	downcount -= cycles;
 }
 
 // returns 1 if reached ticks limit

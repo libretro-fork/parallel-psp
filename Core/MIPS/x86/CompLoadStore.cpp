@@ -307,7 +307,6 @@ namespace MIPSComp {
 			return;
 		}
 
-		CheckMemoryBreakpoint(0, rs, offset);
 
 		switch (o)
 		{
@@ -350,7 +349,6 @@ namespace MIPSComp {
 				u32 desiredOp = ((op & 0xFFFF0000) + (4 << 26)) + (offset - 3);
 				if (!js.inDelaySlot && nextOp == desiredOp && !jo.Disabled(JitDisable::LSU_UNALIGNED))
 				{
-					CheckMemoryBreakpoint(1, rs, offset - 3);
 					EatInstruction(nextOp);
 					// nextOp has the correct address.
 					CompITypeMemRead(nextOp, 32, &XEmitter::MOVZX, safeMemFuncs.readU32);
@@ -367,7 +365,6 @@ namespace MIPSComp {
 				u32 desiredOp = ((op & 0xFFFF0000) - (4 << 26)) + (offset + 3);
 				if (!js.inDelaySlot && nextOp == desiredOp && !jo.Disabled(JitDisable::LSU_UNALIGNED))
 				{
-					CheckMemoryBreakpoint(1, rs, offset + 3);
 					EatInstruction(nextOp);
 					// op has the correct address.
 					CompITypeMemRead(op, 32, &XEmitter::MOVZX, safeMemFuncs.readU32);
@@ -384,7 +381,6 @@ namespace MIPSComp {
 				u32 desiredOp = ((op & 0xFFFF0000) + (4 << 26)) + (offset - 3);
 				if (!js.inDelaySlot && nextOp == desiredOp && !jo.Disabled(JitDisable::LSU_UNALIGNED))
 				{
-					CheckMemoryBreakpoint(1, rs, offset - 3);
 					EatInstruction(nextOp);
 					// nextOp has the correct address.
 					CompITypeMemWrite(nextOp, 32, safeMemFuncs.writeU32);
@@ -401,7 +397,6 @@ namespace MIPSComp {
 				u32 desiredOp = ((op & 0xFFFF0000) - (4 << 26)) + (offset + 3);
 				if (!js.inDelaySlot && nextOp == desiredOp && !jo.Disabled(JitDisable::LSU_UNALIGNED))
 				{
-					CheckMemoryBreakpoint(1, rs, offset + 3);
 					EatInstruction(nextOp);
 					// op has the correct address.
 					CompITypeMemWrite(op, 32, safeMemFuncs.writeU32);
@@ -433,7 +428,6 @@ namespace MIPSComp {
 		MIPSGPReg rs = _RS;
 		// Note: still does something even if loading to zero.
 
-		CheckMemoryBreakpoint(0, rs, offset);
 
 		FixupBranch skipStore;
 		FixupBranch finish;

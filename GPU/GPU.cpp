@@ -25,7 +25,6 @@
 
 #include "GPU/GPU.h"
 #include "GPU/GPUCommon.h"
-#include "GPU/Debugger/Stepping.h"
 
 #if PPSSPP_API(ANY_GL)
 #include "GPU/GLES/GPU_GLES.h"
@@ -118,7 +117,6 @@ void GPU_Shutdown() {
 	ResolveAllVideoMemory();
 	ClearTiledVideoSurfaces();
 	MediaEngine::ReleaseGpuFrames();
-	GPUStepping::Reset();
 	delete gpu;
 	gpu = nullptr;
 }

@@ -43,12 +43,8 @@
 #include "Core/MemFault.h"
 #include "Core/MemMap.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
-#include "Core/Debugger/LineInfo.h"
-#include "Core/Debugger/SymbolMap.h"
 
 // Stack walking stuff
-#include "Core/MIPS/MIPSStackWalk.h"
-#include "Core/MIPS/MIPSDebugInterface.h"
 #include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceKernelModule.h"
 
@@ -257,7 +253,7 @@ bool HandleFault(uintptr_t hostAddress, void *ctx) {
 		uint32_t approximatePC = currentMIPS->pc;
 		// TODO: Determine access size from the disassembled native instruction. We have some partial info already,
 		// just need to clean it up.
-		Core_MemoryException(guestAddress, info.OperandSizeInBytes(), approximatePC, type, infoString);
+		Core_MemoryException(guestAddress, info.OperandSizeInBytes(), approximatePC, type, infoString.c_str());
 
 		// There's a small chance we can resume from this type of crash.
 		g_lastCrashAddress = codePtr;
@@ -287,43 +283,3 @@ bool HandleFault(uintptr_t hostAddress, void *ctx) {
 #endif
 
 }  // namespace Memory
-
-std::vector<MIPSStackWalk::StackFrame> WalkCurrentStack(int threadID, uint32_t startPC) {
-	DebugInterface *cpuDebug = currentDebugMIPS;
-	if (startPC == 0)
-		startPC = cpuDebug->GetPC();
-
-	auto threads = GetThreadsInfo();
-	uint32_t entry = startPC;
-	uint32_t stackTop = 0;
-	for (const DebugThreadInfo &th : threads) {
-		if ((threadID == -1 && th.isCurrent) || th.id == threadID) {
-			entry = th.entrypoint;
-			stackTop = th.initialStack;
-			break;
-		}
-	}
-
-	uint32_t ra = cpuDebug->GetRegValue(0, MIPS_REG_RA);
-	uint32_t sp = cpuDebug->GetRegValue(0, MIPS_REG_SP);
-	return MIPSStackWalk::Walk(startPC, ra, sp, entry, stackTop);
-}
-
-std::string FormatStackTrace(const std::vector<MIPSStackWalk::StackFrame> &frames) {
-	std::stringstream str;
-	for (const auto &frame : frames) {
-		const u32 frameEntry = frame.entry == 0xFFFFFFFF ? 0 : frame.entry;
-		std::string desc = g_symbolMap->GetDescription(frame.entry);
-		// Empty unless the game shipped an unstripped ELF - see Core/Debugger/LineInfo.h. A crash
-		// report is the single place this is worth the most, so it goes first on the line.
-		const std::string source = g_lineInfo.LookupString(frame.pc);
-		const std::string at = source.empty() ? std::string() : " at " + source;
-		char moduleDesc[96];
-		if (DescribeModuleAddress(frame.entry, moduleDesc, sizeof(moduleDesc))) {
-			str << StringFromFormat("%s%s [%s] (%08x+%03x, pc: %08x sp: %08x)\n", desc.c_str(), at.c_str(), moduleDesc, frameEntry, frame.pc - frameEntry, frame.pc, frame.sp);
-		} else {
-			str << StringFromFormat("%s%s (%08x+%03x, pc: %08x sp: %08x)\n", desc.c_str(), at.c_str(), frameEntry, frame.pc - frameEntry, frame.pc, frame.sp);
-		}
-	}
-	return str.str();
-}

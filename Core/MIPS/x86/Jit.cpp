@@ -31,7 +31,6 @@
 #include "Core/CoreTiming.h"
 #include "Core/Config.h"
 #include "Common/LogOnce.h"
-#include "Core/Debugger/SymbolMap.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/MIPS/MIPSCodeUtils.h"
@@ -41,8 +40,6 @@
 
 #include "RegCache.h"
 #include "Jit.h"
-
-#include "Core/Debugger/Breakpoints.h"
 
 namespace MIPSComp
 {
@@ -54,54 +51,6 @@ static std::map<std::string, u32> notJitOps;
 template<typename A, typename B>
 std::pair<B,A> flip_pair(const std::pair<A,B> &p) {
 	return std::pair<B, A>(p.second, p.first);
-}
-
-// This is called when Jit hits a breakpoint.  Returns 1 when hit.
-u32 JitBreakpoint(uint32_t addr)
-{
-	// Should we skip this breakpoint?
-	if (g_breakpoints.CheckSkipFirst() == currentMIPS->pc || g_breakpoints.CheckSkipFirst() == addr)
-		return 0;
-
-	BreakAction result = g_breakpoints.ExecBreakPoint(addr);
-	if ((result & BREAK_ACTION_PAUSE) == 0)
-		return 0;
-
-	// There's probably a better place for this.
-	if (USE_JIT_MISSMAP) {
-		std::map<u32, std::string> notJitSorted;
-		std::transform(notJitOps.begin(), notJitOps.end(), std::inserter(notJitSorted, notJitSorted.begin()), flip_pair<std::string, u32>);
-
-		std::string message;
-		char temp[256];
-		int remaining = 15;
-		for (auto it = notJitSorted.rbegin(), end = notJitSorted.rend(); it != end && --remaining >= 0; ++it)
-		{
-			snprintf(temp, 256, " (%d), ", it->first);
-			message += it->second + temp;
-		}
-
-		if (message.size() > 2)
-			message.resize(message.size() - 2);
-
-		NOTICE_LOG(Log::JIT, "Top ops compiled to interpreter: %s", message.c_str());
-	}
-
-	return 1;
-}
-
-static u32 JitMemCheck(u32 addr, u32 pc) {
-	// Should we skip this breakpoint?
-	if (g_breakpoints.CheckSkipFirst() == currentMIPS->pc)
-		return 0;
-
-	// Did we already hit one?
-	if (coreState != CORE_RUNNING_CPU && coreState != CORE_NEXTFRAME)
-		return 1;
-
-	// Note: pc may be the delay slot.
-	g_breakpoints.ExecOpMemCheck(addr, pc);
-	return coreState == CORE_RUNNING_CPU || coreState == CORE_NEXTFRAME ? 0 : 1;
 }
 
 static void JitLogMiss(MIPSOpcode op)
@@ -128,10 +77,6 @@ Jit::Jit(MIPSState *mipsState)
 	safeMemFuncs.Init(&thunks);
 
 	js.startDefaultPrefix = mips_->HasDefaultPrefix();
-
-	// The debugger sets this so that "go" on a breakpoint will actually... go.
-	// But if they reset, we can end up hitting it by mistake, since it's based on PC and ticks.
-	g_breakpoints.SetSkipFirst(0);
 }
 
 Jit::~Jit() {
@@ -154,10 +99,6 @@ void Jit::DoState(PointerWrap &p) {
 	} else {
 		js.hasSetRounding = 1;
 	}
-
-	// The debugger sets this so that "go" on a breakpoint will actually... go.
-	// But if they load a state, we can end up hitting it by mistake, since it's based on PC and ticks.
-	g_breakpoints.SetSkipFirst(0);
 }
 
 void Jit::UpdateFCR31() {
@@ -261,9 +202,6 @@ void Jit::LoadFlags() {
 }
 
 void Jit::CompileDelaySlot(int flags, RegCacheState *state) {
-	// Need to offset the downcount which was already incremented for the branch + delay slot.
-	CheckJitBreakpoint(GetCompilerPC() + 4, -2);
-
 	if (flags & DELAYSLOT_SAFE)
 		SaveFlags(); // preserve flag around the delay slot!
 
@@ -291,7 +229,6 @@ void Jit::EatInstruction(MIPSOpcode op) {
 		ERROR_LOG_ONCE(ateInDelaySlot, Log::JIT, "Ate an instruction inside a delay slot.");
 	}
 
-	CheckJitBreakpoint(GetCompilerPC() + 4, 0);
 	js.numInstructions++;
 	js.compilerPC += 4;
 	js.downcountAmount += MIPSGetInstructionCycleEstimate(op);
@@ -377,9 +314,6 @@ void Jit::DoJit(u32 em_address, JitBlock *b) {
 
 	js.numInstructions = 0;
 	while (js.compiling) {
-		// Jit breakpoints are quite fast, so let's do them in release too.
-		CheckJitBreakpoint(GetCompilerPC(), 0);
-
 		MIPSOpcode inst = Memory::Read_Opcode_JIT(GetCompilerPC());
 		js.downcountAmount += MIPSGetInstructionCycleEstimate(inst);
 
@@ -457,11 +391,7 @@ bool Jit::DescribeCodePtr(const u8 *ptr, std::string &name) {
 			name = "UnknownOrDeletedBlock";
 		} else if (jitAddr != (u32)-1) {
 			char temp[1024];
-			const std::string label = g_symbolMap ? g_symbolMap->GetDescription(jitAddr) : "";
-			if (!label.empty())
-				snprintf(temp, sizeof(temp), "%08x_%s", jitAddr, label.c_str());
-			else
-				snprintf(temp, sizeof(temp), "%08x", jitAddr);
+			snprintf(temp, sizeof(temp), "%08x", jitAddr);
 			name = temp;
 		} else if (IsInSpace(ptr)) {
 			if (ptr < endOfPregeneratedCode) {
@@ -537,16 +467,7 @@ void Jit::Comp_ReplacementFunc(MIPSOpcode op) {
 		return;
 	}
 
-	u32 funcSize = g_symbolMap->GetFunctionSize(GetCompilerPC());
-	bool disabled = (entry->flags & REPFLAG_DISABLED) != 0;
-	if (!disabled && funcSize != SymbolMap::INVALID_ADDRESS && funcSize > sizeof(u32)) {
-		// We don't need to disable hooks, the code will still run.
-		if ((entry->flags & (REPFLAG_HOOKENTER | REPFLAG_HOOKEXIT)) == 0) {
-			// Any breakpoint at the func entry was already tripped, so we can still run the replacement.
-			// That's a common case - just to see how often the replacement hits.
-			disabled = g_breakpoints.RangeContainsBreakPoint(GetCompilerPC() + sizeof(u32), funcSize - sizeof(u32));
-		}
-	}
+	const bool disabled = (entry->flags & REPFLAG_DISABLED) != 0;
 
 	// Hack for old savestates: Avoid stack overflow (MIPSCompileOp/CompReplacementFunc)
 	// Not sure about the cause.
@@ -765,121 +686,6 @@ void Jit::WriteExitDestInReg(X64Reg reg) {
 void Jit::WriteSyscallExit() {
 	WriteDowncount();
 	JMP(dispatcherCheckCoreState, true);
-}
-
-bool Jit::CheckJitBreakpoint(u32 addr, int downcountOffset) {
-	if (g_breakpoints.NeedsBreakCheckAt(addr)) {
-		SaveFlags();
-		FlushAll();
-		MOV(32, MIPSSTATE_VAR(pc), Imm32(GetCompilerPC()));
-		RestoreRoundingMode();
-		ABI_CallFunctionC(&JitBreakpoint, addr);
-
-		// If 0, the conditional breakpoint wasn't taken.
-		CMP(32, R(EAX), Imm32(0));
-		FixupBranch skip = J_CC(CC_Z);
-		WriteDowncount(downcountOffset);
-		ApplyRoundingMode();
-		// Just to fix the stack.
-		LoadFlags();
-		JMP(dispatcherCheckCoreState, true);
-		SetJumpTarget(skip);
-
-		ApplyRoundingMode();
-		LoadFlags();
-		return true;
-	}
-
-	return false;
-}
-
-void Jit::CheckMemoryBreakpoint(int instructionOffset, MIPSGPReg rs, int offset) {
-	if (!g_breakpoints.HasMemChecks())
-		return;
-
-	int totalInstructionOffset = instructionOffset + (js.inDelaySlot ? 1 : 0);
-	uint32_t checkedPC = GetCompilerPC() + totalInstructionOffset * 4;
-	int size = MIPSAnalyst::OpMemoryAccessSize(checkedPC);
-	bool isWrite = MIPSAnalyst::IsOpMemoryWrite(checkedPC);
-
-	// 0 because we normally execute before increasing.
-	int downcountOffset = js.inDelaySlot ? -2 : -1;
-	// TODO: In likely branches, downcount will be incorrect.  This might make resume fail.
-	if (js.downcountAmount + downcountOffset < 0) {
-		downcountOffset = 0;
-	}
-
-	if (gpr.IsImm(rs)) {
-		uint32_t iaddr = gpr.GetImm(rs) + offset;
-		MemCheck check;
-		if (g_breakpoints.GetMemCheckInRange(iaddr, size, &check)) {
-			if (!(check.cond & MEMCHECK_READ) && !isWrite)
-				return;
-			if (!(check.cond & MEMCHECK_WRITE) && isWrite)
-				return;
-
-			// We need to flush, or conditions and log expressions will see old register values.
-			FlushAll();
-
-			MOV(32, MIPSSTATE_VAR(pc), Imm32(GetCompilerPC()));
-			CallProtectedFunction(&JitMemCheck, iaddr, checkedPC);
-
-			CMP(32, R(RAX), Imm32(0));
-			FixupBranch skipCheck = J_CC(CC_E);
-			WriteDowncount(downcountOffset);
-			JMP(dispatcherCheckCoreState, true);
-
-			SetJumpTarget(skipCheck);
-		}
-	} else {
-		const auto memchecks = g_breakpoints.GetMemCheckRanges(isWrite);
-		bool possible = !memchecks.empty();
-		if (!possible)
-			return;
-
-		gpr.Lock(rs);
-		gpr.MapReg(rs, true, false);
-		LEA(32, RAX, MDisp(gpr.RX(rs), offset));
-		gpr.UnlockAll();
-
-		// We need to flush, or conditions and log expressions will see old register values.
-		FlushAll();
-
-		std::vector<FixupBranch> hitChecks;
-		hitChecks.reserve(memchecks.size());
-		for (auto it = memchecks.begin(), end = memchecks.end(); it != end; ++it) {
-			if (it->end != 0) {
-				CMP(32, R(RAX), Imm32(it->start - size));
-				FixupBranch skipNext = J_CC(CC_BE);
-
-				CMP(32, R(RAX), Imm32(it->end));
-				hitChecks.push_back(J_CC(CC_B, true));
-
-				SetJumpTarget(skipNext);
-			} else {
-				CMP(32, R(RAX), Imm32(it->start));
-				hitChecks.push_back(J_CC(CC_E, true));
-			}
-		}
-
-		FixupBranch noHits = J(true);
-
-		// Okay, now land any hit here.
-		for (auto &fixup : hitChecks)
-			SetJumpTarget(fixup);
-		hitChecks.clear();
-
-		MOV(32, MIPSSTATE_VAR(pc), Imm32(GetCompilerPC()));
-		CallProtectedFunction(&JitMemCheck, R(RAX), checkedPC);
-
-		CMP(32, R(RAX), Imm32(0));
-		FixupBranch skipCheck = J_CC(CC_E);
-		WriteDowncount(downcountOffset);
-		JMP(dispatcherCheckCoreState, true);
-
-		SetJumpTarget(skipCheck);
-		SetJumpTarget(noHits);
-	}
 }
 
 void Jit::CallProtectedFunction(const void *func, const OpArg &arg1) {

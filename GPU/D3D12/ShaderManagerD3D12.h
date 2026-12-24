@@ -41,8 +41,6 @@ public:
 	int GetNumVertexShaders() const { return (int)vsCache_.size(); }
 	int GetNumFragmentShaders() const { return (int)fsCache_.size(); }
 
-	std::vector<std::string> DebugGetShaderIDs(DebugShaderType type) override;
-	std::string DebugGetShaderString(std::string id, DebugShaderType type, DebugShaderStringType stringType) override;
 
 	// The dirty uniforms, into the blocks below.
 	uint64_t UpdateUniforms(bool useBufferedRendering, bool pixelMapped);

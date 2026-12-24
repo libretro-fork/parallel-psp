@@ -22,7 +22,6 @@
 #include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/MIPSDis.h"
 #include "Core/MIPS/MIPSTables.h"
-#include "Core/MIPS/MIPSDebugInterface.h"
 
 #define _RS   ((op>>21) & 0x1F)
 #define _RT   ((op>>16) & 0x1F)
@@ -33,9 +32,34 @@
 #define _POS  ((op>>6 ) & 0x1F)
 #define _SIZE ((op>>11) & 0x1F)
 
-#define RN(i) (currentDebugMIPS->GetRegName(0, i).c_str())
-#define FN(i) (currentDebugMIPS->GetRegName(1, i).c_str())
-//#define VN(i) (currentDebugMIPS->GetRegName(2, i).c_str())
+#define RN(i) MIPSGPRName(i)
+#define FN(i) MIPSFPRName(i)
+
+const char *MIPSGPRName(int reg)
+{
+	static const char * const regName[32] = {
+		"zero",  "at",    "v0",    "v1",
+		"a0",    "a1",    "a2",    "a3",
+		"t0",    "t1",    "t2",    "t3",
+		"t4",    "t5",    "t6",    "t7",
+		"s0",    "s1",    "s2",    "s3",
+		"s4",    "s5",    "s6",    "s7",
+		"t8",    "t9",    "k0",    "k1",
+		"gp",    "sp",    "fp",    "ra"
+	};
+	return regName[reg & 31];
+}
+
+const char *MIPSFPRName(int reg)
+{
+	static const char * const fpRegName[32] = {
+		"f0", "f1", "f2", "f3", "f4", "f5", "f6", "f7",
+		"f8", "f9", "f10", "f11", "f12", "f13", "f14", "f15",
+		"f16", "f17", "f18", "f19", "f20", "f21", "f22", "f23",
+		"f24", "f25", "f26", "f27", "f28", "f29", "f30", "f31",
+	};
+	return fpRegName[reg & 31];
+}
 
 namespace MIPSDis
 {

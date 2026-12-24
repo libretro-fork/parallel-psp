@@ -24,10 +24,7 @@ class PointerWrap;
 class StringWriter;
 
 typedef void (*FlipCallback)(void *userdata);
-void __DisplayListenFlip(FlipCallback callback, void *userdata);
-void __DisplayForgetFlip(FlipCallback callback, void *userdata);
 
-int __DisplayGetFlipCount();
 int __DisplayGetNumVblanks();
 int __DisplayGetVCount();
 bool DisplayIsVblank();

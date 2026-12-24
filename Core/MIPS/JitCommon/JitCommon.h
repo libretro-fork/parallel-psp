@@ -35,7 +35,6 @@ std::vector<std::string> DisassembleLA64(const u8 *data, int size);
 
 struct JitBlock;
 class JitBlockCache;
-class JitBlockCacheDebugInterface;
 class PointerWrap;
 
 class MIPSState;
@@ -131,7 +130,6 @@ namespace MIPSComp {
 		virtual const u8 *GetDispatcher() const = 0;
 		virtual const u8 *GetCrashHandler() const = 0;
 		virtual JitBlockCache *GetBlockCache() = 0;
-		virtual JitBlockCacheDebugInterface *GetBlockCacheDebugInterface() = 0;
 		virtual void InvalidateCacheAt(u32 em_address, int length = 4) = 0;
 		virtual void DoState(PointerWrap &p) = 0;
 		virtual void RunLoopUntil(u64 globalticks) = 0;

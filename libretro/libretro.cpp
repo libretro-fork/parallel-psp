@@ -1456,7 +1456,7 @@ bool retro_load_game(const struct retro_game_info *game) {
 
    INFO_LOG(Log::System, "Using %s backend", ctx->Ident());
 
-   Core_SetGraphicsContext(ctx);
+   PSP_CoreParameter().graphicsContext = ctx;
    SetGPUBackend((GPUBackend)g_Config.iGPUBackend);
 
    useEmuThread              = ctx->GetGPUCore() == GPUCORE_GLES;
@@ -1468,7 +1468,6 @@ bool retro_load_game(const struct retro_game_info *game) {
    CoreParameter coreParam   = {};
    coreParam.enableSound     = true;
    coreParam.fileToStart     = Path(game->path);
-   coreParam.startBreak      = false;
    coreParam.graphicsContext = ctx;
    coreParam.gpuCore         = ctx->GetGPUCore();
    psplink_load(environ_cb, Libretro::log_cb);
@@ -1869,6 +1868,9 @@ bool retro_unserialize(const void *data, size_t size) {
    bool retVal = CChunkFileReader::LoadPtr((u8 *)data, size, state, &errorString)
       == CChunkFileReader::ERROR_NONE;
    ctx->UnlockGPU();
+   // What stopped the game is not in the state.
+   if (retVal && coreState == CORE_RUNTIME_ERROR)
+      coreState = CORE_RUNNING_CPU;
    // What is drawn next does not follow what was shown last.
    tu_reset();
 

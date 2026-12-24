@@ -1172,13 +1172,9 @@ void SanitizeControlChars(std::string &buf) {
 	}
 }
 
-// Output the emulated program wrote to stdout, stderr or a tty. A host that wants it (headless)
-// gets the bytes exactly as written, so its stdout is a faithful copy of the program's. Otherwise
-// it goes in the log, sanitized and with the trailing newline trimmed, since the log adds one.
-static void __IoWriteToHostOutput(DebugOutputChannel channel, const char *str, u32 validSize, int size, const char *name) {
-	if (Core_SendHostOutput(channel, std::string_view(str, validSize))) {
-		return;
-	}
+// Output the emulated program wrote to stdout, stderr or a tty goes in the log, sanitized and with
+// the trailing newline trimmed, since the log adds one.
+static void __IoWriteToHostOutput(const char *str, u32 validSize, int size, const char *name) {
 	const int str_size = size <= 0 || validSize == 0 ? 0 : (str[validSize - 1] == '\n' ? validSize - 1 : validSize);
 	// buffer so we can edit the string.
 	std::string buf(str, str_size);
@@ -1197,8 +1193,7 @@ static bool __IoWrite(int &result, int id, u32 data_addr, int size, int &us) {
 	const u32 validSize = Memory::ClampValidSizeAt(data_addr, size);
 	// Let's handle stdout/stderr specially.
 	if (id == PSP_STDOUT || id == PSP_STDERR) {
-		__IoWriteToHostOutput(id == PSP_STDERR ? DebugOutputChannel::StdErr : DebugOutputChannel::StdOut,
-			(const char *)data_ptr, validSize, size, id == PSP_STDOUT ? "stdout" : "stderr");
+		__IoWriteToHostOutput((const char *)data_ptr, validSize, size, id == PSP_STDOUT ? "stdout" : "stderr");
 		result = validSize;
 		return true;
 	}
@@ -1221,7 +1216,7 @@ static bool __IoWrite(int &result, int id, u32 data_addr, int size, int &us) {
 		const std::string tag = "IoWrite/" + IODetermineFilename(f);
 
 		if (f->isTTY) {
-			__IoWriteToHostOutput(DebugOutputChannel::StdOut, (const char *)data_ptr, validSize, size, "tty");
+			__IoWriteToHostOutput((const char *)data_ptr, validSize, size, "tty");
 			result = validSize;
 			return true;
 		}
@@ -2044,7 +2039,7 @@ static u32 sceIoDevctl(const char *name, int cmd, u32 argAddr, int argLen, u32 o
 		case EMULATOR_DEVCTL__SEND_OUTPUT:
 			if (Memory::IsValidRange(argAddr, argLen)) {
 				// pspautotests: libretro/test/expected.sh looks for this name.
-				__IoWriteToHostOutput(DebugOutputChannel::Debug, Memory::GetCharPointerUnchecked(argAddr), argLen, argLen, "test");
+				__IoWriteToHostOutput(Memory::GetCharPointerUnchecked(argAddr), argLen, argLen, "test");
 			}
 			return hleNoLog(0);
 		case EMULATOR_DEVCTL__IS_EMULATOR:
@@ -2056,17 +2051,8 @@ static u32 sceIoDevctl(const char *name, int cmd, u32 argAddr, int argLen, u32 o
 			return hleLogDebug(Log::sceIo, 0);
 
 		case EMULATOR_DEVCTL__EMIT_SCREENSHOT:
-		{
-			// TODO: Add a high-res path for screenshots, and maybe a way to specify the filename.
-			// TODO: Convert based on pixel format / mode / something?
-			DebugScreenshotDesc desc;
-			PSPPointer<u8> topaddr;
-			__DisplayGetFramebuf(&topaddr, &desc.stride, &desc.format, 0);
-			desc.data = &topaddr[0];
-			desc.height = 272;
-			Core_SendDebugScreenshot(desc);
+			// The frontend takes the pictures.
 			return hleLogDebug(Log::sceIo, 0);
-		}
 		case EMULATOR_DEVCTL__TOGGLE_FASTFORWARD:
 			// Legacy test command: execution speed belongs to the host.
 			return hleLogDebug(Log::sceIo, 0);

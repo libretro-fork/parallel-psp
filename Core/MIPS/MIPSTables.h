@@ -144,7 +144,6 @@ MIPSInterpretFunc MIPSGetInterpretFunc(MIPSOpcode op);
 void CDECL MIPSInterpretTrampoline(MIPSOpcode op);
 
 int MIPSGetInstructionCycleEstimate(MIPSOpcode op);
-int MIPSGetMemoryAccessSize(MIPSOpcode op);
 const char *MIPSGetName(MIPSOpcode op);
 std::string MIPSDisasmAt(u32 compilerPC);
 

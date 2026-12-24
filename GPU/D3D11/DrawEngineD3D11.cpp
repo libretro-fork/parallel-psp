@@ -531,5 +531,4 @@ void DrawEngineD3D11::Flush() {
 bail:
 	ResetAfterDrawInline();
 	framebufferManager_->SetColorUpdated(gstate_c.skipDrawReason);
-	gpuCommon_->NotifyFlush();
 }

@@ -48,7 +48,6 @@ public:
 		lastBoundTexture_ = nullptr;
 	}
 
-	bool GetCurrentTextureDebug(GPUDebugBuffer &buffer, int level, bool *isFramebuffer) override;
 
 	void StartFrame() override;
 	void DeviceLost() override;

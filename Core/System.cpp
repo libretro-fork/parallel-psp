@@ -43,9 +43,6 @@
 #include "Core/MIPS/MIPS.h"
 #include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
-#include "Core/Debugger/DisassemblyManager.h"
-#include "Core/Debugger/LineInfo.h"
-#include "Core/Debugger/SymbolMap.h"
 #include "Core/System.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/Plugins.h"
@@ -122,65 +119,6 @@ GPUBackend GetGPUBackend() {
 }
 
 void CPU_Shutdown(bool success);
-
-static Path SymbolMapFilename(const Path &currentFilename, const char *ext) {
-	File::FileInfo info{};
-	// can't fail, definitely exists if it gets this far
-	File::GetFileInfo(currentFilename, &info);
-	if (info.isDirectory) {
-		return currentFilename / (std::string(".ppsspp-symbols") + ext);
-	}
-	return currentFilename.WithReplacedExtension(ext);
-};
-
-static bool LoadSymbolsIfSupported() {
-	if (System_GetPropertyBool(SYSPROP_HAS_DEBUGGER)) {
-		if (!g_symbolMap)
-			return false;
-
-		if (PSP_CoreParameter().fileToStart.Type() == PathType::HTTP) {
-			// We don't support loading symbols over HTTP.
-			g_symbolMap->Clear();
-			return true;
-		}
-
-		bool result1 = g_symbolMap->LoadSymbolMap(SymbolMapFilename(PSP_CoreParameter().fileToStart, ".ppmap"));
-		// Load the old-style map file.
-		if (!result1)
-			result1 = g_symbolMap->LoadSymbolMap(SymbolMapFilename(PSP_CoreParameter().fileToStart, ".map"));
-		bool result2 = g_symbolMap->LoadNocashSym(SymbolMapFilename(PSP_CoreParameter().fileToStart, ".sym"));
-		return result1 || result2;
-	} else {
-		g_symbolMap->Clear();
-		return true;
-	}
-}
-
-static bool SaveSymbolMapIfSupported() {
-	if (g_symbolMap) {
-		return g_symbolMap->SaveSymbolMap(SymbolMapFilename(PSP_CoreParameter().fileToStart, ".ppmap"));
-	}
-	return false;
-}
-
-// The counterparts to the per-module symbol auto-load/save in Core/HLE/sceKernelModule.cpp, for
-// the symbols that don't belong to any module - see SymbolMap::GetGameSymbolsPath. Gated on the
-// same config setting as the module ones and, like them, deliberately not on SYSPROP_HAS_DEBUGGER
-// (which only the Windows port reports true for, so LoadSymbolsIfSupported above does nothing at
-// all on headless).
-static void LoadGameSymbolsIfEnabled() {
-	if (!g_symbolMap || !g_Config.bAutoSaveLoadSymbols)
-		return;
-	g_symbolMap->LoadModuleSymbols(0, SymbolMap::GetGameSymbolsPath(g_paramSFO.GetDiscID()));
-}
-
-static void SaveGameSymbolsIfEnabled() {
-	if (!g_symbolMap || !g_Config.bAutoSaveLoadSymbols)
-		return;
-	// Writes nothing (and cleans up any previous file) if there are no such symbols.
-	g_symbolMap->SaveModuleSymbols(0, SymbolMap::GetGameSymbolsPath(g_paramSFO.GetDiscID()),
-		g_paramSFO.GetDiscID(), g_paramSFO.GetValueString("TITLE"));
-}
 
 bool DiscIDFromGEDumpPath(const Path &path, FileLoader *fileLoader, std::string *id) {
 	using namespace GPURecord;
@@ -412,7 +350,7 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 	{
 		// Trying to boot other things lands us here. We need to return a sensible error string.
 		ERROR_LOG(Log::Loader, "CPU_Init didn't recognize file: %s. %s", fileLoader->GetPath().c_str(), errorString->c_str());
-		Core_SendDebugOutput(LogLevel::LINFO, StringFromFormat("File not recognized: %s. %s", fileLoader->GetPath().c_str(), errorString->c_str()));
+		INFO_LOG(Log::Loader, "File not recognized: %s. %s", fileLoader->GetPath().c_str(), errorString->c_str());
 		auto sy = GetI18NCategory(I18NCat::SYSTEM);
 		if (errorString->empty()) {
 			*errorString = sy->T("Not a PSP game");
@@ -432,9 +370,6 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 	System_SetWindowTitle(windowTitle);
 
 	auto sc = GetI18NCategory(I18NCat::SCREEN);
-
-	_dbg_assert_(!g_symbolMap);
-	g_symbolMap = new SymbolMap();
 
 	MIPSAnalyst::Reset();
 	Replacement_Init();
@@ -477,8 +412,6 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 		}
 	}
 
-	LoadSymbolsIfSupported();
-	LoadGameSymbolsIfEnabled();
 
 	mipsr4k.Reset();
 
@@ -582,13 +515,6 @@ void CPU_Shutdown(bool success) {
 
 	GPURecord::Replay_Unload();
 
-	if (g_Config.bAutoSaveSymbolMap && success) {
-		SaveSymbolMapIfSupported();
-	}
-	if (success) {
-		SaveGameSymbolsIfEnabled();
-	}
-
 	Replacement_Shutdown();
 
 	CoreTiming::Shutdown();
@@ -599,10 +525,6 @@ void CPU_Shutdown(bool success) {
 
 	pspFileSystem.Shutdown();  // This unmounts all filesystems.
 
-	// Everything the disassembly cache describes - emulated memory and the symbol map - is about
-	// to go away, so drop it here rather than leaving it to whichever debugger UI closes last.
-	ClearDisassemblyCache();
-
 	mipsr4k.Shutdown();
 	Memory::Shutdown();
 	HLEPlugins::Shutdown();
@@ -612,17 +534,12 @@ void CPU_Shutdown(bool success) {
 
 	delete g_CoreParameter.mountIsoLoader;
 	g_CoreParameter.mountIsoLoader = nullptr;
-	delete g_symbolMap;
-	g_symbolMap = nullptr;
-	// Line info outlives individual modules on purpose (see ~PSPModule), so the game going away is
-	// what ends it.
-	g_lineInfo.Clear();
 
 	g_logManager.EnableOutput(LogOutput::File, g_fileLoggingWasEnabled);
 }
 
 void PSP_BeginFrameStats() {
-	if (!PSP_CoreParameter().frozen && !Core_IsStepping())
+	if (!Core_IsStopped())
 		gpuStats.ResetFrame();
 }
 
@@ -674,7 +591,6 @@ bool PSP_InitStart(const CoreParameter &coreParam) {
 	INFO_LOG(Log::Loader, "Starting loader thread...");
 
 
-	Core_NotifyLifecycle(CoreLifecycle::STARTING);
 
 	g_loadingThread = Thread([errorString]() {
 		SetCurrentThreadName("ExecLoader");
@@ -731,7 +647,6 @@ static BootState PSP_InitFinish(std::string *error_string) {
 
 	if (bootState == BootState::Failed) {
 		// Failed! (Note: PSP_Shutdown was already called on the loader thread).
-		Core_NotifyLifecycle(CoreLifecycle::START_COMPLETE);
 		*error_string = g_CoreParameter.errorString;
 		SetBootState(BootState::Off);
 		return BootState::Failed;
@@ -739,7 +654,6 @@ static BootState PSP_InitFinish(std::string *error_string) {
 
 	if (!InitGPU(error_string)) {
 		// Same as the Failed branch above - the core is already gone.
-		Core_NotifyLifecycle(CoreLifecycle::START_COMPLETE);
 		*error_string = g_CoreParameter.errorString;
 		SetBootState(BootState::Off);
 		return BootState::Failed;
@@ -752,7 +666,6 @@ static BootState PSP_InitFinish(std::string *error_string) {
 		_dbg_assert_(gpu);
 	}
 
-	Core_NotifyLifecycle(CoreLifecycle::START_COMPLETE);
 	// The thread should have set it at this point.
 	_dbg_assert_(bootState == BootState::Complete);
 	return BootState::Complete;
@@ -797,7 +710,6 @@ void PSP_Shutdown(bool success) {
 	// failure. Finish its accesses before destroying memory or filesystem state.
 	if (g_loadingThread.joinable()) {
 		g_loadingThread.join();
-		Core_NotifyLifecycle(CoreLifecycle::START_COMPLETE);
 	}
 
 	// Do nothing if we never inited.
@@ -811,16 +723,10 @@ void PSP_Shutdown(bool success) {
 
 	Core_Stop();
 
-	if (cpuInitialized && g_Config.bFuncHashMap) {
-		MIPSAnalyst::StoreHashMap();
-	}
-
 	if (GetBootState() == BootState::Booting) {
 		// This should only happen during failures.
-		Core_NotifyLifecycle(CoreLifecycle::START_COMPLETE);
 	}
 
-	Core_NotifyLifecycle(CoreLifecycle::STOPPING);
 
 	if (cpuInitialized)
 		CPU_Shutdown(success);
@@ -835,7 +741,6 @@ void PSP_Shutdown(bool success) {
 		g_Config.UnloadGameConfig();
 	}
 
-	Core_NotifyLifecycle(CoreLifecycle::STOPPED);
 
 	if (success || !cpuInitialized) {
 		SetBootState(BootState::Off);

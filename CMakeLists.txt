@@ -575,7 +575,6 @@ if(UNITTEST)
 		unittest/TestMpegCsc.cpp
 		unittest/TestSplineTessellation.cpp
 		unittest/TestGEMath.cpp
-		unittest/TestDemangle.cpp
 		unittest/TestTextureReplacer.cpp
 		unittest/TestKtx2Transcode.cpp
 		unittest/TestRiscVEmitter.cpp

@@ -380,25 +380,6 @@ VulkanPipeline *PipelineManagerVulkan::GetOrCreatePipeline(VulkanRenderManager *
 	}
 }
 
-std::vector<std::string> PipelineManagerVulkan::DebugGetObjectIDs(DebugShaderType type) const {
-	std::vector<std::string> ids;
-	switch (type) {
-	case SHADER_TYPE_PIPELINE:
-	{
-		ids.reserve(pipelines_.size());
-		pipelines_.Iterate([&](const VulkanPipelineKey &key, VulkanPipeline *value) {
-			std::string id;
-			key.ToString(&id);
-			ids.push_back(id);
-		});
-	}
-	break;
-	default:
-		break;
-	}
-	return ids;
-}
-
 static constexpr const char * topologies[8] = {
 	"POINTS",
 	"LINES",
@@ -478,103 +459,6 @@ static constexpr const char * blendFactors[19] = {
 	"SRC1_A",
 	"INV_SRC1_A",
 };
-
-std::string PipelineManagerVulkan::DebugGetObjectString(const std::string &id, DebugShaderType type, DebugShaderStringType stringType) {
-	if (type != SHADER_TYPE_PIPELINE)
-		return "N/A";
-
-	VulkanPipelineKey pipelineKey;
-	pipelineKey.FromString(id);
-
-	VulkanPipeline *pipeline;
-	if (!pipelines_.Get(pipelineKey, &pipeline)) {
-		return "N/A (missing)";
-	}
-	u32 variants = pipeline->GetVariantsBitmask();
-
-	std::string keyDescription = pipelineKey.GetDescription(stringType);
-	return StringFromFormat("%s. v: %08x", keyDescription.c_str(), variants);
-}
-
-std::string VulkanPipelineKey::GetRasterStateDesc(bool lineBreaks) const {
-	char temp[512];
-	StringWriter str(temp);
-	str.W(topologies[raster.topology]).C(" ");
-	if (useHWTransform) {
-		str.C("HWX ");
-	}
-	if (vtxFmtId) {
-		str.F("Vfmt(%08x) ", vtxFmtId);  // TODO: Format nicer.
-	} else {
-		str.C("SWX ");
-	}
-	if (lineBreaks) str.endl();
-	if (raster.blendEnable) {
-		str.W("Blend(C:").W(blendOps[raster.blendOpColor]).W("/").W(blendFactors[raster.srcColor]).W(":").W(blendFactors[raster.destColor]).W(" ");
-		if (raster.blendOpAlpha != VK_BLEND_OP_ADD ||
-			raster.srcAlpha != VK_BLEND_FACTOR_ONE ||
-			raster.destAlpha != VK_BLEND_FACTOR_ZERO) {
-			str.C("A:").W(blendOps[raster.blendOpAlpha]).C("/").W(blendFactors[raster.srcAlpha]).C(":").W(blendFactors[raster.destAlpha]).W(" ");
-		}
-		str.C(") ");
-		if (lineBreaks) str.endl();
-	}
-	if (raster.colorWriteMask != 0xF) {
-		str.C("Mask(");
-		for (int i = 0; i < 4; i++) {
-			if (raster.colorWriteMask & (1 << i)) {
-				str.F("%c", "RGBA"[i]);
-			} else {
-				str.C("_");
-			}
-		}
-		str.C(") ");
-		if (lineBreaks) str.endl();
-	}
-	if (raster.depthTestEnable) {
-		str.C("Z(");
-		if (raster.depthWriteEnable)
-			str.C("W, ");
-		if (raster.depthCompareOp)
-			str.W(compareOps[raster.depthCompareOp & 7]);
-		str.C(") ");
-		if (lineBreaks) str.endl();
-	}
-	if (raster.stencilTestEnable) {
-		str.C("Stenc(");
-		str.W(compareOps[raster.stencilCompareOp & 7]).C(" ");
-		str.W(stencilOps[raster.stencilPassOp & 7]).C("/");
-		str.W(stencilOps[raster.stencilFailOp & 7]).C("/");
-		str.W(stencilOps[raster.stencilDepthFailOp & 7]);
-		str.C(") ");
-		if (lineBreaks) str.endl();
-	}
-	if (raster.logicOpEnable) {
-		str.C("Logic(").W(logicOps[raster.logicOp & 15]).C(") ");
-		if (lineBreaks) str.endl();
-	}
-	return str.as_string();
-}
-
-std::string VulkanPipelineKey::GetDescription(DebugShaderStringType stringType) const {
-	switch (stringType) {
-	case SHADER_STRING_SHORT_DESC:
-		// Just show the raster state. Also show brief VS/FS IDs?
-		return GetRasterStateDesc(false);
-
-	case SHADER_STRING_SOURCE_CODE:
-	{
-		std::string str;
-		str += "VS: " + vid.Description() + "\n";
-		str += "FS: " + fid.Description() + "\n";
-		str += GetRasterStateDesc(true);
-		return str;
-	}
-
-	default:
-		return "N/A";
-	}
-}
 
 // For some reason this struct is only defined in the spec, not in the headers.
 struct VkPipelineCacheHeader {

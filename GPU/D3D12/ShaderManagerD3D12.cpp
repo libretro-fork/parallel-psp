@@ -167,24 +167,3 @@ void ShaderManagerD3D12::GetShaderIDs(int prim, u32 vertexType, VShaderID *vshad
 	*fshader = lastFSID_;
 }
 
-std::vector<std::string> ShaderManagerD3D12::DebugGetShaderIDs(DebugShaderType type) {
-	std::vector<uint64_t> ids;
-	if (type == SHADER_TYPE_VERTEX) {
-		vsCache_.Iterate([&](const VShaderID &id, D3D12GameShader *) { ids.push_back(id.ToUint64()); });
-	} else if (type == SHADER_TYPE_FRAGMENT) {
-		fsCache_.Iterate([&](const FShaderID &id, D3D12GameShader *) { ids.push_back(id.ToUint64()); });
-	}
-	return ToSortedDebugShaderIdVec(ids);
-}
-
-std::string ShaderManagerD3D12::DebugGetShaderString(std::string id, DebugShaderType type, DebugShaderStringType stringType) {
-	ShaderID shaderId;
-	shaderId.FromString(id);
-	if (stringType != SHADER_STRING_SHORT_DESC)
-		return "N/A";
-	if (type == SHADER_TYPE_VERTEX)
-		return VShaderID(shaderId).Description();
-	if (type == SHADER_TYPE_FRAGMENT)
-		return FShaderID(shaderId).Description();
-	return "N/A";
-}

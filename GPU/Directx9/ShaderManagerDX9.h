@@ -90,8 +90,6 @@ public:
 	void DeviceLost() override { Clear(); draw_ = nullptr; device_ = nullptr; }
 	void DeviceRestore(Draw::DrawContext *draw) override { draw_ = draw; device_ = (LPDIRECT3DDEVICE9)draw->GetNativeObject(Draw::NativeObject::DEVICE); DirtyLastShader(); }
 
-	std::vector<std::string> DebugGetShaderIDs(DebugShaderType type) override;
-	std::string DebugGetShaderString(std::string id, DebugShaderType type, DebugShaderStringType stringType) override;
 
 private:
 	void PSUpdateUniforms(u64 dirtyUniforms);

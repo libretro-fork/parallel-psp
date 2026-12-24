@@ -419,8 +419,7 @@ the scissor by intersecting `[child+0x43c..+0x448]` with a parent clip rect.
 
 - Everything useful works on a live session: `hle.thread.list`, `hle.eventflag.list`,
   `hle.backtrace`, `memory.disasm`, `memory.readString`, `gpu.displaylist.disasm`, `cpu.evaluate`
-  (expressions like `[s0+0x438]` read guest memory), and memory breakpoints. See
-  `docs/WebSocketDebugger.md` for the catalog.
+  (expressions like `[s0+0x438]` read guest memory), and memory breakpoints.
 - `cpu.runUntilTime us=N` is what makes a script reproducible - it stops on the requested emulated
   microsecond, so every run reaches the same instruction. Ask for the time you need and no more;
   the red screen locks in around 6 emulated seconds.

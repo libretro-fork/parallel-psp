@@ -63,7 +63,6 @@ struct CoreParameter {
 	std::string errorString;
 	bool loadGameConfigs = true;
 
-	bool startBreak = false;
 
 	// Internal PSP rendering resolution and scale factor.
 	int renderScaleFactor = 1;
@@ -76,7 +75,6 @@ struct CoreParameter {
 
 	// Freeze-frame. For nvidia perfhud profiling. Developers only.
 	bool freezeNext = false;
-	bool frozen = false;
 
 	FileLoader *mountIsoLoader = nullptr;
 	IdentifiedFileType fileType = IdentifiedFileType::UNKNOWN;

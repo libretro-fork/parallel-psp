@@ -27,13 +27,12 @@
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/PSPThreadContext.h"
-#include "Core/HLE/KernelThreadDebugInterface.h"
+#include "Core/HLE/PSPThreadContext.h"
 
 // There's a good description of the thread scheduling rules in:
 // http://code.google.com/p/jpcsp/source/browse/trunk/src/jpcsp/HLE/modules150/ThreadManForUser.java
 
 class PSPThread;
-class DebugInterface;
 class BlockAllocator;
 
 int sceKernelChangeThreadPriority(SceUID threadID, int priority);
@@ -260,7 +259,6 @@ enum ThreadStatus : u32 {
 
 class PSPThread : public KernelObject {
 public:
-	PSPThread() : debug(&context) {}
 	const char *GetName() override { return nt.name; }
 	const char *GetTypeName() override { return GetStaticTypeName(); }
 	static const char *GetStaticTypeName() { return "Thread"; }
@@ -302,7 +300,6 @@ public:
 
 	ThreadWaitInfo waitInfo{};
 	SceUID moduleId = -1;
-	KernelThreadDebugInterface debug;
 
 	bool isProcessingCallbacks = false;
 	// False until the thread first waits after being started (see __KernelDelayReturnsAtOnce).
@@ -495,22 +492,6 @@ void __KernelChangeThreadState(PSPThread *thread, ThreadStatus newStatus);
 typedef void (*ThreadCallback)(SceUID threadID);
 void __KernelListenThreadEnd(ThreadCallback callback);
 
-struct DebugThreadInfo
-{
-	SceUID id;
-	char name[KERNELOBJECT_MAX_NAME_LENGTH+1];
-	ThreadStatus status;
-	u32 curPC;
-	u32 entrypoint;
-	u32 initialStack;
-	int stackSize;
-	int priority;
-	WaitType waitType;
-	SceUID waitID;
-	bool isCurrent;
-};
-
-std::vector<DebugThreadInfo> GetThreadsInfo();
 void __KernelChangeThreadState(SceUID threadId, ThreadStatus newStatus);
 
 int LoadExecForUser_362A956B();

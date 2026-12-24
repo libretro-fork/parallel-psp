@@ -63,7 +63,6 @@ SOURCES_CXX += \
 	$(COMMONDIR)/Data/Format/PNGLoad.cpp \
 	$(COMMONDIR)/Data/Format/ZIMLoad.cpp \
 	$(COMMONDIR)/Data/Text/I18n.cpp \
-	$(COMMONDIR)/Data/Text/Demangle.cpp \
 	$(COMMONDIR)/Data/Text/Parsers.cpp \
 	$(COMMONDIR)/Data/Text/WrapText.cpp \
 	$(COMMONDIR)/File/VFS/VFS.cpp \
@@ -104,7 +103,6 @@ SOURCES_CXX += \
 	$(COMMONDIR)/GPU/Vulkan/VulkanDescSet.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanBarrier.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanGraphicsContext.cpp \
-	$(COMMONDIR)/Math/expression_parser.cpp \
 	$(COMMONDIR)/Math/math_util.cpp \
 	$(COMMONDIR)/Math/lin/vec3.cpp \
 	$(COMMONDIR)/Math/lin/matrix4x4.cpp \
@@ -163,12 +161,7 @@ SOURCES_CXX += \
 	$(GPUCOMMONDIR)/TextureDecoder.cpp \
 	$(GPUCOMMONDIR)/TextureReplacer.cpp \
 	$(GPUCOMMONDIR)/ReplacedTexture.cpp \
-	$(GPUDIR)/Debugger/Breakpoints.cpp \
-	$(GPUDIR)/Debugger/Debugger.cpp \
-	$(GPUDIR)/Debugger/GECommandTable.cpp \
 	$(GPUDIR)/Debugger/Playback.cpp \
-	$(GPUDIR)/Debugger/Record.cpp \
-	$(GPUDIR)/Debugger/Stepping.cpp \
 	$(GPUDIR)/Common/FragmentShaderGenerator.cpp \
 	$(GPUDIR)/Common/VertexShaderGenerator.cpp \
 	$(GPUDIR)/Common/TextureCacheCommon.cpp \
@@ -182,7 +175,6 @@ SOURCES_CXX += \
 	$(GPUDIR)/Software/SoftGpu.cpp \
 	$(GPUDIR)/Software/Sampler.cpp \
 	$(GPUDIR)/GeConstants.cpp \
-	$(GPUDIR)/GeDisasm.cpp \
 	$(GPUDIR)/GPUCommon.cpp \
 	$(GPUDIR)/GPUCommonHW.cpp \
 	$(GPUDIR)/GPU.cpp \
@@ -235,7 +227,7 @@ endif
 SOURCES_CXX += \
 	       $(COREDIR)/Config.cpp \
 	       $(COREDIR)/ConfigSettings.cpp \
-	       $(COREDIR)/Core.cpp \
+	       $(COREDIR)/Core.c \
 	       $(COREDIR)/FileLoaders/HTTPFileLoader.cpp \
 	       $(COREDIR)/FileLoaders/CachingFileLoader.cpp \
 	       $(COREDIR)/FileLoaders/RetryingFileLoader.cpp \
@@ -246,9 +238,6 @@ SOURCES_CXX += \
 	       $(COREDIR)/CwCheat.cpp \
 	       $(COREDIR)/HDRemaster.cpp \
 	       $(COREDIR)/Instance.cpp \
-	       $(COREDIR)/Debugger/Breakpoints.cpp \
-	       $(COREDIR)/Debugger/SymbolMap.cpp \
-	       $(COREDIR)/Debugger/LineInfo.cpp \
 	       $(COREDIR)/Dialog/PSPDialog.cpp \
 	       $(COREDIR)/Dialog/PSPGamedataInstallDialog.cpp \
 	       $(COREDIR)/Dialog/PSPMsgDialog.cpp \
@@ -283,6 +272,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceSircs.c \
 	       $(COREDIR)/HLE/sceG729.c \
 	       $(COREDIR)/HLE/sceSfmt19937.c \
+	       $(COREDIR)/HLE/FuncHashes.c \
 	       $(COREDIR)/HLE/ReplaceTables.cpp \
 	       $(COREDIR)/HLE/HLEHelperThread.cpp \
 	       $(COREDIR)/HLE/HLETables.cpp \
@@ -402,14 +392,12 @@ SOURCES_CXX += \
 	       $(COREDIR)/MIPS/MIPS.cpp \
 	       $(COREDIR)/MIPS/MIPSAnalyst.cpp \
 	       $(COREDIR)/MIPS/MIPSCodeUtils.cpp \
-	       $(COREDIR)/MIPS/MIPSDebugInterface.cpp \
 	       $(COREDIR)/MIPS/MIPSDis.cpp \
 	       $(COREDIR)/MIPS/MIPSDisVFPU.cpp \
 	       $(COREDIR)/MIPS/Interpreter.cpp \
 	       $(COREDIR)/MIPS/InterpreterDispatch.cpp \
 	       $(COREDIR)/MIPS/InterpreterVFPU.cpp \
 	       $(COREDIR)/MIPS/MIPSTables.cpp \
-	       $(COREDIR)/MIPS/MIPSStackWalk.cpp \
 	       $(COREDIR)/MIPS/MIPSVFPUUtils.cpp \
 	       $(COREDIR)/MemFault.cpp \
 	       $(COREDIR)/MemMap.cpp \

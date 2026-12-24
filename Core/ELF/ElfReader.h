@@ -152,10 +152,6 @@ public:
 		return firstSegAlign;
 	}
 
-	bool DidRelocate() const {
-		return bRelocate;
-	}
-
 	u32 GetVaddr() const {
 		return vaddr;
 	}
@@ -179,7 +175,6 @@ public:
 		return loadError_;
 	}
 
-	bool LoadSymbols();
 	bool LoadRelocations(const Elf32_Rel *rels, int numRelocs);
 	void LoadRelocations2(int rel_seg);
 
@@ -203,16 +198,3 @@ private:
 	u32 firstSegAlign = 0;
 	std::string loadError_;
 };
-
-// Homebrew usually ships the unstripped ELF it was built from next to the EBOOT (app.elf beside
-// app.prx, and similar) - prxgen strips the symbol table on the way to the PRX, so the module
-// PPSSPP actually loads has no names in it and every function ends up called z_un_<address>.
-// This looks for such a companion in the game's own directory and, if one plausibly belongs to
-// this module, adds its function and data symbols at the module's load address.
-//
-// Symbols and DWARF line info both come out of that file, and both load unconditionally -
-// bAutoSaveLoadSymbols governs writing .ppsym files back out, not reading debug info that's
-// already sitting next to the game. Same reason the main ELF's own symbols aren't gated either.
-//
-// Returns the number of symbols added, 0 if none were or no matching ELF was found.
-int LoadCompanionElfDebugInfo(const Path &gameFile, u32 moduleBase, u32 moduleSize);

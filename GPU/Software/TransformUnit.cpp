@@ -1171,7 +1171,6 @@ void TransformUnit::Flush(GPUCommon *common, const char *reason) {
 		return;
 
 	binner_->Flush(reason);
-	common->NotifyFlush();
 	hasDraws_ = false;
 }
 

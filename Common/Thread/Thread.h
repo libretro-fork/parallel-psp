@@ -30,5 +30,3 @@ private:
 	struct sthread *thread_ = nullptr;
 };
 
-// An id for the calling thread, comparable with what another thread got from it.
-uintptr_t CurrentThreadId();

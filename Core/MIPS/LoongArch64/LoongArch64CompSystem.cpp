@@ -257,21 +257,6 @@ void LoongArch64JitBackend::CompIR_System(IRInst inst) {
 	}
 }
 
-void LoongArch64JitBackend::CompIR_Breakpoint(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
-	switch (inst.op) {
-	case IROp::Breakpoint:
-	case IROp::MemoryCheck:
-		CompIR_Generic(inst);
-		break;
-
-	default:
-		INVALIDOP;
-		break;
-	}
-}
-
 void LoongArch64JitBackend::CompIR_ValidateAddress(IRInst inst) {
 	CONDITIONAL_DISABLE;
 

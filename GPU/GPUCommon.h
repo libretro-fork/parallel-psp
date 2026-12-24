@@ -10,11 +10,8 @@
 #include "Core/MemMap.h"
 #include "Common/MemoryUtil.h"
 #include "GPU/GPU.h"
-#include "GPU/Debugger/Record.h"
-#include "GPU/Debugger/Breakpoints.h"
 #include "GPU/GPUDefinitions.h"
 #include "GPU/Common/GPUDebugInterface.h"
-#include "GPU/Debugger/Debugger.h"
 #include "GPU/ge_constants.h"
 
 // X11, sigh.
@@ -60,22 +57,8 @@ public:
 	GPUCommon(GraphicsContext *gfxCtx, Draw::DrawContext *draw);
 	virtual ~GPUCommon() = default;
 
-	virtual std::vector<const VirtualFramebuffer *> GetFramebufferList() const = 0;
-		
-	// Needs to be called from the GPU thread, so on the same thread as a notification is fine.
-	// Calling from a separate thread (e.g. UI) may fail.
-	virtual bool GetCurrentFramebuffer(GPUDebugBuffer &buffer, GPUDebugFramebufferType type, int maxRes = -1) {
-		// False means unsupported.
-		return false;
-	}
-	virtual bool GetCurrentDepthbuffer(GPUDebugBuffer &buffer) { return false; }
-	virtual bool GetCurrentStencilbuffer(GPUDebugBuffer &buffer) { return false; }
-	virtual bool GetCurrentTexture(GPUDebugBuffer &buffer, int level, bool *isFramebuffer) { return false; }
-	virtual bool GetCurrentClut(GPUDebugBuffer &buffer) { return false;}
+	// Of the software renderer: the picture on the screen, copied.
 	virtual bool GetOutputFramebuffer(GPUDebugBuffer &buffer) { return false; }
-
-	bool GetCurrentDisplayList(DisplayList &list) const;
-	bool GetCurrentDrawAsDebugVertices(GECommand cmd, GEPrimitiveType prim, GEPrimitiveType *outPrim, int count, std::vector<GPUDebugVertex> *vertices, std::vector<u16> *indices, int *lowerIndexBound, TransformStats *stats, DebugVertexFlags flags) const;
 
 	// FinishInitOnMainThread runs on the main thread, of course.
 	virtual void FinishInitOnMainThread() {}
@@ -155,10 +138,8 @@ public:
 
 	// Returns true if we should split the call across GE execution.
 	// For example, a debugger is active.
-	bool ShouldSplitOverGe() const;
 
 	uint32_t SetAddrTranslation(uint32_t value);
-	uint32_t GetAddrTranslation();
 
 	virtual void SetDisplayFramebuffer(u32 framebuf, u32 stride, GEBufferFormat format) = 0;
 	virtual void SetCurFramebufferDirty(bool dirty) = 0;
@@ -241,22 +222,6 @@ public:
 	virtual FramebufferManagerCommon *GetFramebufferManagerCommon() { return nullptr; }
 	virtual TextureCacheCommon *GetTextureCacheCommon() { return nullptr; }
 
-	virtual std::vector<std::string> DebugGetShaderIDs(DebugShaderType shader) { return std::vector<std::string>(); };
-	virtual std::string DebugGetShaderString(std::string id, DebugShaderType shader, DebugShaderStringType stringType) {
-		return "N/A";
-	}
-
-	virtual bool DescribeCodePtr(const u8 *ptr, std::string &name);
-
-
-	GPUDebugOp DisassembleOp(u32 pc, u32 op);
-
-	u32 GetRelativeAddress(u32 data);
-	u32 GetVertexAddress();
-	u32 GetIndexAddress();
-	const GEState &GetGState();
-	void SetCmdValue(u32 op);
-
 	DisplayList* getList(int listid) {
 		return &dls[listid];
 	}
@@ -271,32 +236,8 @@ public:
 
 	void PSPFrame();
 
-	GPURecord::Recorder *GetRecorder() {
-		return &recorder_;
-	}
-	GPUBreakpoints *GetBreakpoints() {
-		return &breakpoints_;
-	}
-
-	void SetBreakNext(GPUDebug::BreakNext next);
-
-	int PrimsThisFrame() const {
-		return primsThisFrame_;
-	}
-	int PrimsLastFrame() const {
-		return primsLastFrame_;
-	}
-
-	void NotifyFlush();
-
 protected:
-	// While debugging is active, these may block.
-	void NotifyDisplay(u32 framebuf, u32 stride, int format);
-
 	void UpdateMatrixProducts();
-
-	bool NeedsSlowInterpreter() const;
-	GPUDebug::NotifyResult NotifyCommand(u32 pc, GPUBreakpoints *breakpoints);
 
 	virtual void ClearCacheNextFrame() {}
 
@@ -320,7 +261,6 @@ protected:
 	virtual void CheckDepthUsage(VirtualFramebuffer *vfb) {}
 	virtual void FastRunLoop(DisplayList &list) = 0;
 
-	bool SlowRunLoop(DisplayList &list);  // Returns false on breakpoint.
 	void UpdatePC(u32 currentPC, u32 newPC);
 	void UpdateState(GPURunState state);
 	void FastLoadBoneMatrix(u32 target);
@@ -372,10 +312,6 @@ protected:
 	u32 cycleLastPC;
 	int cyclesExecuted;
 
-	bool resumingFromDebugBreak_ = false;
-	bool dumpNextFrame_ = false;
-	bool dumpThisFrame_ = false;
-	bool useFastRunLoop_ = false;
 	bool interruptsEnabled_ = false;
 	bool displayResized_ = false;
 	bool renderResized_ = false;
@@ -413,26 +349,6 @@ protected:
 		u32 all[12 * 8 + 12 + 12 + 16 + 12];
 	} matrixVisible;
 
-
-	// Debugging state
-	bool debugRecording_ = false;
-
-	GPURecord::Recorder recorder_;
-	GPUBreakpoints breakpoints_;
-
-	GPUDebug::BreakNext breakNext_ = GPUDebug::BreakNext::NONE;
-	int breakAtCount_ = -1;
-
-	int primsLastFrame_ = 0;
-	int primsThisFrame_ = 0;
-	int thisFlipNum_ = 0;
-
-	bool primAfterDraw_ = false;
-
-	uint32_t skipPcOnce_ = 0;
-
-	std::vector<std::pair<int, int>> restrictPrimRanges_;
-	std::string restrictPrimRule_;
 
 private:
 	void DoExecuteCall(u32 target);

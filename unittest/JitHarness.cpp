@@ -23,11 +23,9 @@
 #include "Common/System/NativeApp.h"
 #include "Common/System/System.h"
 #include "Core/ConfigValues.h"
-#include "Core/Debugger/SymbolMap.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
 #include "Core/MIPS/JitCommon/JitBlockCache.h"
 #include "Core/MIPS/MIPSCodeUtils.h"
-#include "Core/MIPS/MIPSDebugInterface.h"
 #include "Core/MIPS/MIPSTables.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
 #include "Core/MemMap.h"
@@ -66,12 +64,6 @@ double ExecCPUTest(bool clearCache = true) {
 	}, 0.5, 1000);
 
 	if (MIPSComp::jit) {
-		JitBlockCacheDebugInterface *cache = MIPSComp::jit->GetBlockCacheDebugInterface();
-		if (cache) {
-			JitBlockDebugInfo block = cache->GetBlockDebugInfo(0);
-			WARN_LOG(Log::JIT, "Executed %d target instrs, %d IR, for %d orig", (int)block.targetDisasm.size(), (int)block.irDisasm.size(), (int)block.origDisasm.size());
-		}
-
 		if (clearCache)
 			MIPSComp::jit->ClearCache();
 	}
@@ -86,7 +78,6 @@ static void SetupJitHarness() {
 	// This is pretty much the bare minimum required to setup jit.
 	coreState = CORE_RUNNING_CPU;
 	currentMIPS = &mipsr4k;
-	g_symbolMap = new SymbolMap();
 	Memory::g_MemorySize = Memory::RAM_NORMAL_SIZE;
 	PSP_CoreParameter().cpuCore = CPUCore::INTERPRETER;
 
@@ -103,8 +94,6 @@ static void DestroyJitHarness() {
 	Memory::Shutdown();
 	coreState = CORE_POWERDOWN;
 	currentMIPS = nullptr;
-	delete g_symbolMap;
-	g_symbolMap = nullptr;
 }
 
 bool TestJit() {
@@ -164,20 +153,6 @@ bool TestJit() {
 		mipsr4k.UpdateCore(CPUCore::JIT_IR);
 		jit_ir_speed = ExecCPUTest(false);  // not clearing, so the below can do things.
 #endif
-
-		// Disassemble
-		JitBlockCacheDebugInterface *cache = MIPSComp::jit->GetBlockCacheDebugInterface();
-		if (cache) {
-			JitBlockDebugInfo block = cache->GetBlockDebugInfo(0);  // Should only be one block.
-			std::vector<std::string> &lines = block.targetDisasm;
-			// Cut off at 25 due to the repetition above. Might need tweaking for large instructions.
-			const int cutoff = 50;
-			for (int i = 0; i < std::min((int)lines.size(), cutoff); i++) {
-				printf("%s\n", lines[i].c_str());
-			}
-			if (lines.size() > cutoff)
-				printf("...\n");
-		}
 		printf("Jit was %fx faster than interp, IR was %fx faster, JIT IR %fx.\n\n", jit_speed / interp_speed, ir_speed / interp_speed, jit_ir_speed / interp_speed);
 	}
 

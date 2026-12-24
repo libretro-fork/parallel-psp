@@ -35,15 +35,6 @@ public:
 	}
 	~Atrac();
 
-	uint32_t CurBufferAddress(int adjust = 0) const {
-		u32 off = track_.FileOffsetBySample(currentSample_ + adjust);
-		if (off < first_.size && ignoreDataBuf_) {
-			return first_.addr + off;
-		}
-		// If it's in dataBug, it's not in PSP memory.
-		return 0;
-	}
-
 	u8 *BufferStart();
 
 	AtracStatus BufferState() const override {

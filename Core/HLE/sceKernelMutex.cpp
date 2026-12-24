@@ -271,7 +271,7 @@ int sceKernelCreateMutex(const char *name, u32 attr, int initialCount, u32 optio
 			if (size > 4)
 				WARN_LOG(Log::sceKernel, "sceKernelCreateMutex(%s) unsupported options parameter, size = %d", name, size);
 		} else {
-			Core_MemoryExceptionHLE(currentMIPS, optionsPtr, 4, MemoryExceptionType::HLE_READ);
+			Core_MemoryExceptionHLE(optionsPtr, 4, MemoryExceptionType::HLE_READ);
 		}
 	}
 	if ((attr & ~PSP_MUTEX_ATTR_KNOWN) != 0)
@@ -631,7 +631,7 @@ int sceKernelCreateLwMutex(u32 workareaPtr, const char *name, u32 attr, int init
 			if (size > 4)
 				WARN_LOG(Log::sceKernel, "sceKernelCreateLwMutex(%s) unsupported options parameter, size = %d", name, size);
 		} else {
-			Core_MemoryExceptionHLE(currentMIPS, optionsPtr, 4, MemoryExceptionType::HLE_READ);
+			Core_MemoryExceptionHLE(optionsPtr, 4, MemoryExceptionType::HLE_READ);
 		}
 	}
 	if ((attr & ~PSP_MUTEX_ATTR_KNOWN) != 0)

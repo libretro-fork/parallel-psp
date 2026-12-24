@@ -3,7 +3,7 @@
 #include "Common/CommonFuncs.h"
 #include "Common/Log.h"
 #include "Core/MIPS/IR/IRInst.h"
-#include "Core/MIPS/MIPSDebugInterface.h"
+#include "Core/MIPS/MIPSDis.h"
 #include "Core/HLE/ReplaceTables.h"
 
 // Legend
@@ -189,8 +189,6 @@ static const IRMeta irMeta[] = {
 	{ IROp::SetPC, "SetPC", "_G" },
 	{ IROp::SetPCConst, "SetPC", "_C" },
 	{ IROp::CallReplacement, "CallRepl", "Gr", IRFLAG_BARRIER },
-	{ IROp::Breakpoint, "Breakpoint", "_C", IRFLAG_BARRIER },
-	{ IROp::MemoryCheck, "MemoryCheck", "IGC", IRFLAG_BARRIER },
 
 	{ IROp::ValidateAddress8, "ValidAddr8", "_GC", IRFLAG_BARRIER },
 	{ IROp::ValidateAddress16, "ValidAddr16", "_GC", IRFLAG_BARRIER },
@@ -252,7 +250,7 @@ void IRWriter::ReplaceConstant(size_t instNumber, u32 newConstant) {
 
 static std::string GetGPRName(int r) {
 	if (r < 32) {
-		return currentDebugMIPS->GetRegName(0, r);
+		return MIPSGPRName(r);
 	}
 	switch (r) {
 	case IRTEMP_0: return "irtemp0";

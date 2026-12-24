@@ -61,8 +61,6 @@
 #include "Core/PSPLoaders.h"
 #include "Core/System.h"
 #include "Core/MemMapHelpers.h"
-#include "Core/Debugger/LineInfo.h"
-#include "Core/Debugger/SymbolMap.h"
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/sceKernelModule.h"
 #include "Core/HLE/sceKernelThread.h"
@@ -189,31 +187,12 @@ struct PspLibStubEntry {
 
 PSPModule::~PSPModule() {
 	if (memoryBlockAddr) {
-		if (g_Config.bAutoSaveLoadSymbols) {
-			// Must happen before UnloadModule() below, while this module's symbols are still
-			// active (SaveModuleSymbols itself doesn't care, but GetModuleIndexByName's
-			// active-module lookup does).
-			char moduleName[29] = { 0 };
-			truncate_cpy(moduleName, nm.name);
-			int idx = g_symbolMap->GetModuleIndexByName(moduleName);
-			if (idx > 0) {
-				Path path = SymbolMap::GetModuleSymbolsPath(moduleName, g_symbolMap->GetModuleCrc(idx));
-				g_symbolMap->SaveModuleSymbols(idx, path, g_paramSFO.GetDiscID(), g_paramSFO.GetValueString("TITLE"));
-			}
-		}
-
 		// If it's either below user memory, or using a high kernel bit, it's in kernel.
 		if (memoryBlockAddr < PSP_GetUserMemoryBase() || memoryBlockAddr > PSP_GetUserMemoryEnd()) {
 			kernelMemory.Free(memoryBlockAddr);
 		} else {
 			userMemory.Free(memoryBlockAddr);
 		}
-		g_symbolMap->UnloadModule(memoryBlockAddr, memoryBlockSize);
-		// Deliberately *not* dropping this module's line info here. Loading a savestate deletes
-		// every kernel object and rebuilds it (KernelObjectPool::Clear), so removing on destruction
-		// threw the line table away every time a state was loaded - and for an ELF launched
-		// directly there's no file left to read it back from. Same as SymbolMap: keep what you have,
-		// and let the module that next claims the address range replace it.
 	}
 
 	if (modulePtr.ptr) {
@@ -305,22 +284,6 @@ void PSPModule::DoState(PointerWrap &p) {
 				ERROR_LOG(Log::Loader, "Broken stub import data while loading state");
 			}
 		}
-
-		char moduleName[29] = { 0 };
-		truncate_cpy(moduleName, nm.name);
-		if (memoryBlockAddr != 0) {
-			// Re-registering is enough to bring both back: SymbolMap keeps every symbol it has ever
-			// seen and just rebuilds its active view from the loaded modules, and line info is no
-			// longer dropped when a module is destroyed (see ~PSPModule). So there's nothing to
-			// re-read here, and a state load doesn't pay for re-parsing the companion ELF.
-			g_symbolMap->AddModule(moduleName, memoryBlockAddr, memoryBlockSize, crc);
-			if (g_Config.bAutoSaveLoadSymbols) {
-				int idx = g_symbolMap->GetModuleIndexByName(moduleName);
-				if (idx > 0) {
-					g_symbolMap->LoadModuleSymbols(idx, SymbolMap::GetModuleSymbolsPath(moduleName, crc));
-				}
-			}
-		}
 	}
 
 	HLEPlugins::DoState(p);
@@ -334,18 +297,7 @@ void PSPModule::ImportFunc(const FuncSymbolImport &func, bool reimporting) {
 		return;
 	}
 
-	const char *funcName = GetHLEFuncName(func.moduleName, func.nid);
-	char temp[256];
-	if (funcName) {
-		snprintf(temp, sizeof(temp), "zz_%s", funcName);
-	} else {
-		snprintf(temp, sizeof(temp), "zz_%s_%08x", func.moduleName, func.nid);
-	}
-
-	DEBUG_LOG(Log::Loader, "Importing %s : %08x", temp, func.stubAddr);
-
-	// Add the symbol to the symbol map for debugging.
-	g_symbolMap->AddFunction(temp, func.stubAddr, 8);
+	DEBUG_LOG(Log::Loader, "Importing %s_%08x : %08x", func.moduleName, func.nid, func.stubAddr);
 
 	// Keep track and actually hook it up if possible.
 	importedFuncs.push_back(func);
@@ -1666,34 +1618,6 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 		}
 	}
 
-	// Let's also get a truncated version.
-	char moduleName[29] = {0};
-	strncpy(moduleName, modinfo->name, ARRAY_SIZE(module->nm.name));
-
-	if (module->memoryBlockAddr != 0) {
-		g_symbolMap->AddModule(moduleName, module->memoryBlockAddr, module->memoryBlockSize, module->crc);
-
-		// Line info out of the module we just loaded, where the debug sections are right here in the file.
-		// A PRX or EBOOT.PBP has none (prxgen strips .debug sections), so this doesn't do anything - instead,
-		// see LoadCompanionElfDebugInfo.
-		// A relocated module's ELF addresses are relative to where it ended up; one loaded at the
-		// addresses it asked for already has final ones.
-		const u32 lineDelta = reader.DidRelocate() ? reader.GetVaddr() : 0;
-		g_lineInfo.AddModule(std::string_view((const char *)ptr, elfSize), module->memoryBlockAddr, module->memoryBlockSize, lineDelta);
-
-		// When developing with the homebrew PSPSDK you usually end up with the unstripped ELF next to the EBOOT;
-		// so without this every function in it is just z_un_<address>.
-		LoadCompanionElfDebugInfo(PSP_CoreParameter().fileToStart, module->memoryBlockAddr, module->memoryBlockSize);
-
-		// Load any .ppsym files where the user has renamed functions.
-		if (g_Config.bAutoSaveLoadSymbols) {
-			int idx = g_symbolMap->GetModuleIndexByName(moduleName);
-			if (idx > 0) {
-				g_symbolMap->LoadModuleSymbols(idx, SymbolMap::GetModuleSymbolsPath(moduleName, module->crc));
-			}
-		}
-	}
-
 	SectionID textSection = reader.GetSectionByName(".text");
 
 	if (textSection != -1) {
@@ -1731,9 +1655,6 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 	}
 
 	if (!module->isFake) {
-		bool scan = true;
-		// If the ELF has debug symbols, don't add entries to the symbol table.
-		bool insertSymbols = scan && !reader.LoadSymbols();
 		std::vector<SectionID> codeSections = reader.GetCodeSections();
 		for (SectionID id : codeSections) {
 			const u32 start = reader.GetSectionAddr(id);
@@ -1754,13 +1675,11 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 			if (end > module->textEnd)
 				module->textEnd = end;
 
-			if (scan) {
-				insertSymbols = MIPSAnalyst::ScanForFunctions(start, end, insertSymbols);
-			}
+			MIPSAnalyst::ScanForFunctions(start, end);
 		}
 
 		// Some games don't have any sections at all.
-		if (scan && codeSections.empty()) {
+		if (codeSections.empty()) {
 			u32 scanStart = module->textStart;
 			u32 scanEnd = module->textEnd;
 
@@ -1773,9 +1692,9 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 				auto clampToText = [textStart, scanEnd](u32 addr) {
 					return std::min(std::max(addr, textStart), scanEnd);
 				};
-				auto scanRange = [&insertSymbols](u32 from, u32 to) {
+				auto scanRange = [](u32 from, u32 to) {
 					if (from < to) {
-						insertSymbols = MIPSAnalyst::ScanForFunctions(from, to, insertSymbols);
+						MIPSAnalyst::ScanForFunctions(from, to);
 					}
 				};
 				// Skip the exports and imports sections, they're not code.
@@ -1793,11 +1712,9 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 			}
 		}
 
-		if (scan) {
-			// TODO: Limit this to the newly loaded range! This is expensive, well, at least in debug builds
-			// and the cause of stutter during Wipeout Pure initialization.
-			MIPSAnalyst::FinalizeScan(insertSymbols);
-		}
+		// TODO: Limit this to the newly loaded range! This is expensive, well, at least in debug builds
+		// and the cause of stutter during Wipeout Pure initialization.
+		MIPSAnalyst::FinalizeScan();
 	}
 
 	// Look at the exports, too.
@@ -1996,7 +1913,6 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 		}
 	}
 
-	System_Notify(SystemNotification::SYMBOL_MAP_UPDATED);
 
 	u32 moduleSize = sizeof(module->nm);
 	char tag[32];
@@ -2363,7 +2279,7 @@ int sceKernelLoadExec(const char *filename, u32 paramPtr) {
 	DEBUG_LOG(Log::sceModule, "sceKernelLoadExec(name=%s,...): loading %s", filename, exec_filename.c_str());
 	std::string error_string;
 	if (!__KernelLoadExec(currentMIPS, exec_filename.c_str(), paramPtr, &error_string)) {
-		Core_UpdateState(CORE_RUNTIME_ERROR);
+		coreState = CORE_RUNTIME_ERROR;
 		return hleLogError(Log::sceModule, -1, "failed: %s", error_string.c_str());;
 	}
 	if (gpu) {

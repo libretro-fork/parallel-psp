@@ -73,6 +73,13 @@ extern "C" {
 /* The name is kept, not copied. */
 void RegisterHLEModule(const char *name, int numFunctions, const HLEFunction *funcTable);
 
+/* After hleSplitSyscallOverGe, once the display lists have run. */
+void hleFinishSyscallAfterGe(void);
+/* NULL outside of a system call. */
+const HLEFunction *HLEGetFunctionBeingCalled(void);
+/* The arguments as argmask has them, for a log. */
+size_t HLEFormatLogArgs(const MIPSState *mips, char *message, size_t sz, const char *argmask);
+
 /* Every system call ends with one of these, once: the log macros below do it. */
 void hleLeave(void);
 void hleEatCycles(int cycles);
@@ -94,7 +101,6 @@ u32 hle_delay_result(u32 result, const char *reason, int usec);
 #define HLE_LOG_IF_ERROR 0x100
 /* Ends the call and says what it returns, in the log if that is on. */
 u32 hle_log(int type, int level, const char *file, int line, u32 res, const char *fmt, ...);
-u64 hle_log64(int type, int level, const char *file, int line, u64 res, const char *fmt, ...);
 
 #ifdef __cplusplus
 }

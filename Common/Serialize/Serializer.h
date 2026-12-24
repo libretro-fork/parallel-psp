@@ -138,7 +138,6 @@ public:
 	// Just the version, 0 or less without one: state_section() is this for C.
 	int BeginSection(const char *title, int minVer, int ver);
 
-	void SetMode(Mode mode_) { mode = mode_; }
 	Mode GetMode() const { return mode; }
 	u8 **GetPPtr() { return ptr; }
 	void SetError(Error error_);

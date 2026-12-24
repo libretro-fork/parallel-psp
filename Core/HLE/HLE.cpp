@@ -57,8 +57,6 @@ enum {
 	HLE_AFTER_RESCHED_CALLBACKS = 0x08,
 	// Run interrupts (and probably reschedule) after the syscall.
 	HLE_AFTER_RUN_INTERRUPTS    = 0x10,
-	// Switch to CORE_STEPPING after the syscall (for debugging.)
-	HLE_AFTER_DEBUG_BREAK       = 0x20,
 	// Don't fill temp regs with 0xDEADBEEF.
 	HLE_AFTER_SKIP_DEADBEEF     = 0x40,
 	// Execute pending mips calls.
@@ -88,7 +86,6 @@ static int g_idleOp;
 static int splitSyscallEatCycles = 0;
 
 // Stats
-static double hleSteppingTime = 0.0;
 
 struct HLEMipsCallInfo {
 	u32 func;
@@ -697,28 +694,6 @@ void hleCoreTimingForceCheck() {
 	hleAfterSyscall |= HLE_AFTER_CORETIMING_FORCE_CHECK;
 }
 
-// Pauses execution after an HLE call.
-static bool hleExecuteDebugBreak(const HLEFunction *func) {
-	if (!func || coreState == CORE_RUNNING_GE) {
-		// Let's break on the next one.
-		return false;
-	}
-
-	const u32 NID_SUSPEND_INTR = 0x092968F4, NID_RESUME_INTR = 0x5F10D406;
-
-	// Never break on these, they're noise.
-	u32 blacklistedNIDs[] = {NID_SUSPEND_INTR, NID_RESUME_INTR, NID_IDLE};
-	for (size_t i = 0; i < ARRAY_SIZE(blacklistedNIDs); ++i)
-	{
-		if (func->ID == blacklistedNIDs[i])
-			return false;
-	}
-
-	INFO_LOG(Log::CPU, "Broke after syscall: %s", func->name);
-	Core_Break(BreakReason::HLEDebugBreak, g_syscallPC);
-	return true;
-}
-
 // Should be used *outside* hleLogError for example. Not the other way around.
 u32 hle_delay_result(u32 result, const char *reason, int usec) {
 	return hleDelayResult(result, reason, usec);
@@ -855,7 +830,7 @@ void HLEReturnFromMipsCall() {
 
 	if ((stackData->nextOff & 0x0000000F) != 0 || !Memory::IsValidAddress(sp + stackData->nextOff)) {
 		ERROR_LOG(Log::HLE, "Corrupt stack on HLE mips call return: %08x", stackData->nextOff);
-		Core_UpdateState(CORE_RUNTIME_ERROR);
+		coreState = CORE_RUNTIME_ERROR;
 		hleNoLogVoid();
 		return;
 	}
@@ -872,7 +847,7 @@ void HLEReturnFromMipsCall() {
 
 		if (finalMarker->nextOff != 0xFFFFFFFF) {
 			ERROR_LOG(Log::HLE, "Corrupt stack on HLE mips call return action: %08x", finalMarker->nextOff);
-			Core_UpdateState(CORE_RUNTIME_ERROR);
+			coreState = CORE_RUNTIME_ERROR;
 			hleNoLogVoid();
 			return;
 		}
@@ -978,15 +953,6 @@ static void hleFinishSyscall(const HLEFunction *info) {
 		__KernelReSchedule(true, hleAfterSyscallReschedReason);
 	else if ((hleAfterSyscall & HLE_AFTER_RESCHED) != 0)
 		__KernelReSchedule(hleAfterSyscallReschedReason);
-
-	if ((hleAfterSyscall & HLE_AFTER_DEBUG_BREAK) != 0) {
-		if (!hleExecuteDebugBreak(info)) {
-			// We'll do it next syscall.
-			hleAfterSyscall = HLE_AFTER_DEBUG_BREAK;
-			hleAfterSyscallReschedReason = 0;
-			return;
-		}
-	}
 
 	hleAfterSyscall = HLE_AFTER_NOTHING;
 	hleAfterSyscallReschedReason = 0;
@@ -1536,10 +1502,3 @@ u32 hle_log(int type, int level, const char *file, int line, u32 res, const char
 	return res;
 }
 
-u64 hle_log64(int type, int level, const char *file, int line, u64 res, const char *fmt, ...) {
-	va_list args;
-	va_start(args, fmt);
-	LogAndLeave(type, level, file, line, res, fmt, args);
-	va_end(args);
-	return res;
-}

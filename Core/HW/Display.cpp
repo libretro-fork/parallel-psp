@@ -50,10 +50,6 @@ static constexpr int hCountPerVblank = 286;
 
 static int actualFlips = 0;
 
-int __DisplayGetFlipCount() {
-	return actualFlips;
-}
-
 int __DisplayGetNumVblanks() {
 	return retro_atomic_load_relaxed_int(&numVBlanks);
 }
@@ -127,16 +123,6 @@ void DisplayFireFlip() {
 
 void DisplayFireActualFlip() {
 	actualFlips++;
-}
-
-void __DisplayListenFlip(FlipCallback callback, void *userdata) {
-	flipListeners.emplace_back(callback, userdata);
-}
-
-void __DisplayForgetFlip(FlipCallback callback, void *userdata) {
-	flipListeners.erase(std::remove_if(flipListeners.begin(), flipListeners.end(), [&](FlipListener item) {
-		return item.first == callback && item.second == userdata;
-	}), flipListeners.end());
 }
 
 // This is called on game bootup.

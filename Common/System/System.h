@@ -241,12 +241,7 @@ enum SystemProperty {
 // NOTE: Unlike requests or UIMessage, these are synchronous!
 enum class SystemNotification {
 	UI,
-	MEM_VIEW,
-	DISASSEMBLY,
-	DISASSEMBLY_AFTERSTEP,
-	DEBUG_MODE_CHANGE,
 	BOOT_DONE,  // this is sent from EMU thread! Make sure that Host handles it properly!
-	SYMBOL_MAP_UPDATED,
 	SWITCH_UMD_UPDATED,
 	ROTATE_UPDATED,
 	FORCE_RECREATE_ACTIVITY,

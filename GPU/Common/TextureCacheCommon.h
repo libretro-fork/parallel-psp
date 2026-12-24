@@ -65,10 +65,6 @@ class DrawContext;
 class Texture;
 }
 
-namespace GPURecord {
-class Recorder;
-}
-
 // Used by D3D11 and Vulkan, could be used by modern GL
 struct SamplerCacheKey {
 	union {
@@ -97,9 +93,6 @@ struct SamplerCacheKey {
 	void ToString(std::string *str) const {
 		str->resize(sizeof(*this));
 		memcpy(&(*str)[0], this, sizeof(*this));
-	}
-	void FromString(const std::string &str) {
-		memcpy(this, &str[0], sizeof(*this));
 	}
 };
 
@@ -357,8 +350,7 @@ public:
 	TextureCacheCommon(Draw::DrawContext *draw, Draw2D *draw2D);
 	virtual ~TextureCacheCommon();
 
-	void LoadClut(u32 clutAddr, u32 loadBytes, GPURecord::Recorder *recorder);
-	bool GetCurrentClutBuffer(GPUDebugBuffer &buffer);
+	void LoadClut(u32 clutAddr, u32 loadBytes);
 
 	void SetShaderManager(ShaderManagerCommon *sm) {
 		shaderManager_ = sm;
@@ -371,8 +363,6 @@ public:
 	void InvalidateAll(GPUInvalidationType type);
 	void ClearNextFrame();
 
-	const TextureShaderCache &GetTextureShaderCache() const { return textureShaderCache_; }
-
 	virtual void ForgetLastTexture() = 0;
 	virtual void Clear(bool delete_them);
 	virtual void NotifyConfigChanged();
@@ -384,7 +374,6 @@ public:
 	bool IsFakeMipmapChange() {
 		return PSP_CoreParameter().compat.flags().FakeMipmapChange && gstate.getTexLevelMode() == GE_TEXLEVEL_MODE_CONST;
 	}
-	virtual bool GetCurrentTextureDebug(GPUDebugBuffer &buffer, int level, bool *isFramebuffer) { return false; }
 
 	virtual void StartFrame();
 
@@ -448,7 +437,6 @@ protected:
 
 	void UpdateMaxSeenV(TexCacheEntry *entry, bool throughMode);
 
-	bool GetFramebufferTextureDebug(const VirtualFramebuffer *vfb, RasterChannel channel, GPUDebugBuffer &buffer);
 
 	virtual void BoundFramebufferTexture() {}
 

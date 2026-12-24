@@ -100,8 +100,6 @@
 #include <list>
 #include "Common/Data/Collections/Hashmaps.h"
 #include "Core/Util/BlockAllocator.h"
-#include "Core/Debugger/Breakpoints.h"
-#include "Core/Debugger/SymbolMap.h"
 #include "Core/FileLoaders/CachingFileLoader.h"
 #include "Core/FileSystems/FileSystem.h"
 #include "Core/FileSystems/ISOFileSystem.h"
@@ -928,123 +926,6 @@ bool TestOldMemBlockInfoSkipped() {
 	return true;
 }
 
-// Covers BreakpointManager::ChangeBreakPointAddress(), which the ImDebugger uses to relocate a
-// breakpoint the user is editing. Only the pure bookkeeping is exercised here - there's no JIT in
-// this build, so the cache invalidation it also does is a no-op.
-bool TestBreakpoints() {
-	const u32 kAddrA = 0x08804000;
-	const u32 kAddrB = 0x08804100;
-	const u32 kAddrC = 0x08804200;
-
-	g_breakpoints.AddBreakPoint(kAddrA);
-	g_breakpoints.ChangeBreakPoint(kAddrA, BreakAction(BREAK_ACTION_PAUSE | BREAK_ACTION_LOG));
-	// Pretend it tripped a few times, so the reset below is actually testing something.
-	g_breakpoints.GetBreakpointRefs()[0].numHits = 7;
-
-	// A plain move: gone from the old address, present at the new one, action carried over, and the
-	// hit count (which belonged to the old address) reset.
-	EXPECT_TRUE(g_breakpoints.ChangeBreakPointAddress(kAddrA, kAddrB));
-	EXPECT_FALSE(g_breakpoints.IsAddressBreakPoint(kAddrA));
-	EXPECT_TRUE(g_breakpoints.IsAddressBreakPoint(kAddrB));
-	{
-		std::vector<BreakPoint> bps = g_breakpoints.GetBreakpoints();
-		EXPECT_EQ_INT((int)bps.size(), 1);
-		EXPECT_EQ_INT((int)bps[0].action, (int)(BREAK_ACTION_PAUSE | BREAK_ACTION_LOG));
-		EXPECT_EQ_INT((int)bps[0].numHits, 0);
-	}
-
-	// Moving onto an address that already has a breakpoint must be refused rather than creating a
-	// duplicate - FindBreakpoint() only ever returns one entry per address, so the other would be
-	// silently dead. Neither breakpoint should move.
-	g_breakpoints.AddBreakPoint(kAddrC);
-	EXPECT_FALSE(g_breakpoints.ChangeBreakPointAddress(kAddrB, kAddrC));
-	EXPECT_TRUE(g_breakpoints.IsAddressBreakPoint(kAddrB));
-	EXPECT_TRUE(g_breakpoints.IsAddressBreakPoint(kAddrC));
-	EXPECT_EQ_INT((int)g_breakpoints.GetBreakpoints().size(), 2);
-
-	// Nothing to move.
-	EXPECT_FALSE(g_breakpoints.ChangeBreakPointAddress(kAddrA, 0x08804300));
-	EXPECT_FALSE(g_breakpoints.IsAddressBreakPoint(0x08804300));
-
-	// Moving somewhere it already is succeeds and does nothing.
-	EXPECT_TRUE(g_breakpoints.ChangeBreakPointAddress(kAddrB, kAddrB));
-	EXPECT_TRUE(g_breakpoints.IsAddressBreakPoint(kAddrB));
-	EXPECT_EQ_INT((int)g_breakpoints.GetBreakpoints().size(), 2);
-
-	g_breakpoints.RemoveBreakPoint(kAddrB);
-	g_breakpoints.RemoveBreakPoint(kAddrC);
-	EXPECT_EQ_INT((int)g_breakpoints.GetBreakpoints().size(), 0);
-	return true;
-}
-
-// The one-shot breakpoint behind step-over/step-out/run-until. It deliberately lives outside the
-// user's breakpoint list, so the two must not be able to see or clobber each other.
-bool TestTempBreakpoints() {
-	const u32 kAddrA = 0x08804000;
-	const u32 kAddrB = 0x08804100;
-
-	// ExecBreakPoint's log path asks the symbol map to describe the address, and the unit test
-	// build leaves g_symbolMap null (the emulator always creates one at boot).
-	SymbolMap symbolMap;
-	g_symbolMap = &symbolMap;
-
-	g_breakpoints.SetTempBreakPoint(kAddrA);
-	EXPECT_TRUE(g_breakpoints.HasTempBreakPoint());
-	// Invisible to the user's list, but the interpreter and JIT still have to check the address.
-	EXPECT_EQ_INT((int)g_breakpoints.GetBreakpoints().size(), 0);
-	EXPECT_FALSE(g_breakpoints.IsAddressBreakPoint(kAddrA));
-	EXPECT_TRUE(g_breakpoints.NeedsBreakCheckAt(kAddrA));
-	EXPECT_TRUE(g_breakpoints.RangeContainsBreakPoint(kAddrA - 4, 16));
-	// This one is the trap: with no user breakpoints at all, the run loops and the JIT skip
-	// breakpoint checking entirely unless HasBreakPoints() accounts for the temporary one.
-	EXPECT_TRUE(g_breakpoints.HasBreakPoints());
-
-	// Only one at a time - a second request replaces rather than accumulating.
-	g_breakpoints.SetTempBreakPoint(kAddrB);
-	EXPECT_FALSE(g_breakpoints.NeedsBreakCheckAt(kAddrA));
-	EXPECT_TRUE(g_breakpoints.NeedsBreakCheckAt(kAddrB));
-
-	// A log-only user breakpoint at the same address is the case that used to break stepping: the
-	// user breakpoint must log without stopping, and the pending step must still complete.
-	g_breakpoints.AddBreakPoint(kAddrB);
-	g_breakpoints.ChangeBreakPoint(kAddrB, BREAK_ACTION_LOG);
-	EXPECT_TRUE(g_breakpoints.HasTempBreakPoint());
-	{
-		std::vector<BreakPoint> bps = g_breakpoints.GetBreakpoints();
-		EXPECT_EQ_INT((int)bps.size(), 1);
-		EXPECT_EQ_INT((int)bps[0].action, (int)BREAK_ACTION_LOG);
-	}
-	{
-		// Both fire: the log from the user breakpoint, the pause from the temporary one.
-		BreakAction action = g_breakpoints.ExecBreakPoint(kAddrB);
-		EXPECT_TRUE((action & BREAK_ACTION_LOG) != 0);
-		EXPECT_TRUE((action & BREAK_ACTION_PAUSE) != 0);
-		EXPECT_EQ_INT((int)g_breakpoints.GetBreakpoints()[0].numHits, 1);
-	}
-
-	// Removing the user breakpoint must not take the temporary one with it, and vice versa.
-	EXPECT_TRUE(g_breakpoints.HasTempBreakPoint());
-	g_breakpoints.RemoveBreakPoint(kAddrB);
-	EXPECT_EQ_INT((int)g_breakpoints.GetBreakpoints().size(), 0);
-	EXPECT_TRUE(g_breakpoints.HasTempBreakPoint());
-	EXPECT_TRUE(g_breakpoints.NeedsBreakCheckAt(kAddrB));
-
-	g_breakpoints.ClearTempBreakPoint();
-	EXPECT_FALSE(g_breakpoints.HasTempBreakPoint());
-	EXPECT_FALSE(g_breakpoints.NeedsBreakCheckAt(kAddrB));
-	EXPECT_FALSE(g_breakpoints.HasBreakPoints());
-
-	// A user breakpoint alone still behaves normally after all that.
-	g_breakpoints.AddBreakPoint(kAddrA);
-	EXPECT_TRUE(g_breakpoints.IsAddressBreakPoint(kAddrA));
-	EXPECT_TRUE((g_breakpoints.ExecBreakPoint(kAddrA) & BREAK_ACTION_PAUSE) != 0);
-	g_breakpoints.RemoveBreakPoint(kAddrA);
-	EXPECT_FALSE(g_breakpoints.HasBreakPoints());
-
-	g_symbolMap = nullptr;
-	return true;
-}
-
 // BlockAllocator backs sceKernelAllocPartitionMemory and friends. It's pure address bookkeeping -
 // no real memory involved - which makes it cheap to check hard: after any sequence of operations
 // the blocks must still tile the range exactly, and the free-space accessors must match reality.
@@ -1461,227 +1342,6 @@ bool TestBlockAllocator() {
 		EXPECT_TRUE(b.Free(a1));
 		EXPECT_TRUE(b.Free(a2));
 		EXPECT_EQ_INT((int)b.GetLargestFreeBlockSize(), (int)kSize);
-	}
-
-	return true;
-}
-
-// SymbolMap holds the function/data/label tables the debugger and disassembler read. Symbols are
-// stored relative to a module so they survive that module being unloaded and reloaded elsewhere,
-// and only symbols belonging to a currently-loaded module count as "active". That indirection is
-// where the surprises live, so most of this is about module lifetime and the shared label table.
-bool TestSymbolMap() {
-	const u32 kModStart = 0x08804000;
-	const u32 kModSize = 0x00010000;
-
-	// Functions are found by containing address, not just by their start.
-	{
-		SymbolMap map;
-		map.AddModule("TEST", kModStart, kModSize);
-		map.AddFunction("func_a", kModStart + 0x100, 0x40);
-		map.AddFunction("func_b", kModStart + 0x200, 0x80);
-		map.SortSymbols();
-
-		EXPECT_EQ_INT((int)map.GetFunctionStart(kModStart + 0x100), (int)(kModStart + 0x100));
-		EXPECT_EQ_INT((int)map.GetFunctionStart(kModStart + 0x120), (int)(kModStart + 0x100));
-		EXPECT_EQ_INT((int)map.GetFunctionStart(kModStart + 0x13C), (int)(kModStart + 0x100));
-		// One past the end belongs to nobody.
-		EXPECT_EQ_INT((int)map.GetFunctionStart(kModStart + 0x140), (int)SymbolMap::INVALID_ADDRESS);
-		EXPECT_EQ_INT((int)map.GetFunctionSize(kModStart + 0x100), 0x40);
-		EXPECT_EQ_INT((int)map.GetFunctionStart(kModStart + 0x27F), (int)(kModStart + 0x200));
-
-		// AddFunction doubles as a label, so the name is reachable both ways.
-		EXPECT_EQ_STR(map.GetLabelString(kModStart + 0x100), std::string("func_a"));
-		u32 value = 0;
-		EXPECT_TRUE(map.GetLabelValue("func_b", value));
-		EXPECT_EQ_INT((int)value, (int)(kModStart + 0x200));
-	}
-
-	// SetFunctionSize and RemoveFunction.
-	{
-		SymbolMap map;
-		map.AddModule("TEST", kModStart, kModSize);
-		map.AddFunction("func", kModStart + 0x100, 0x40);
-		map.SortSymbols();
-
-		EXPECT_TRUE(map.SetFunctionSize(kModStart + 0x100, 0x80));
-		EXPECT_EQ_INT((int)map.GetFunctionSize(kModStart + 0x100), 0x80);
-		EXPECT_EQ_INT((int)map.GetFunctionStart(kModStart + 0x170), (int)(kModStart + 0x100));
-
-		EXPECT_TRUE(map.RemoveFunction(kModStart + 0x100, true));
-		map.SortSymbols();
-		EXPECT_EQ_INT((int)map.GetFunctionStart(kModStart + 0x100), (int)SymbolMap::INVALID_ADDRESS);
-		// Removing something that isn't there fails rather than doing damage.
-		EXPECT_FALSE(map.RemoveFunction(kModStart + 0x100, true));
-	}
-
-	// Data symbols work the same way, and carry a type.
-	{
-		SymbolMap map;
-		map.AddModule("TEST", kModStart, kModSize);
-		map.AddData(kModStart + 0x400, 0x20, DATATYPE_WORD);
-		map.SortSymbols();
-
-		EXPECT_EQ_INT((int)map.GetDataStart(kModStart + 0x400), (int)(kModStart + 0x400));
-		EXPECT_EQ_INT((int)map.GetDataStart(kModStart + 0x41F), (int)(kModStart + 0x400));
-		EXPECT_EQ_INT((int)map.GetDataStart(kModStart + 0x420), (int)SymbolMap::INVALID_ADDRESS);
-		EXPECT_EQ_INT((int)map.GetDataSize(kModStart + 0x400), 0x20);
-		EXPECT_EQ_INT((int)map.GetDataType(kModStart + 0x400), (int)DATATYPE_WORD);
-	}
-
-	// Symbols only count as active while their module is loaded, and they come back - at the new
-	// address - when it is loaded somewhere else. This is the whole point of storing them
-	// module-relative.
-	{
-		SymbolMap map;
-		map.AddModule("TEST", kModStart, kModSize);
-		map.AddFunction("func", kModStart + 0x100, 0x40);
-		map.SortSymbols();
-		EXPECT_EQ_INT((int)map.GetAllActiveSymbols(ST_FUNCTION).size(), 1);
-
-		map.UnloadModule(kModStart, kModSize);
-		EXPECT_EQ_INT((int)map.GetAllActiveSymbols(ST_FUNCTION).size(), 0);
-		EXPECT_EQ_INT((int)map.GetFunctionStart(kModStart + 0x100), (int)SymbolMap::INVALID_ADDRESS);
-
-		// Same module, different load address - the symbol should follow it.
-		const u32 newStart = kModStart + 0x100000;
-		map.AddModule("TEST", newStart, kModSize);
-		map.SortSymbols();
-		EXPECT_EQ_INT((int)map.GetAllActiveSymbols(ST_FUNCTION).size(), 1);
-		EXPECT_EQ_INT((int)map.GetFunctionStart(newStart + 0x100), (int)(newStart + 0x100));
-		EXPECT_EQ_INT((int)map.GetFunctionStart(kModStart + 0x100), (int)SymbolMap::INVALID_ADDRESS);
-	}
-
-	// Symbols outside any module are stored against module index 0 ("absolute"), which is always
-	// considered loaded - that's what makes labelling a heap or stack address work.
-	{
-		SymbolMap map;
-		map.AddModule("TEST", kModStart, kModSize);
-		const u32 outside = 0x0BFBF800;  // stack, well outside the module
-		EXPECT_EQ_INT(map.GetModuleIndex(outside), -1);
-		map.AddData(outside, 0x10, DATATYPE_BYTE, 0);
-		map.AddLabel("stackthing", outside, 0);
-		map.SortSymbols();
-
-		EXPECT_EQ_INT((int)map.GetDataStart(outside), (int)outside);
-		EXPECT_EQ_STR(map.GetLabelString(outside), std::string("stackthing"));
-		// Unloading the module must not take an unrelated absolute symbol with it.
-		map.UnloadModule(kModStart, kModSize);
-		EXPECT_EQ_INT((int)map.GetDataStart(outside), (int)outside);
-	}
-
-	// Labels are one table shared by functions and data, and AddLabel deliberately leaves an
-	// existing one alone. Pinning this down because it surprises people: hle.data.add reports the
-	// name you asked for while the map keeps the old one, unless the caller forces it.
-	{
-		SymbolMap map;
-		map.AddModule("TEST", kModStart, kModSize);
-		const u32 addr = kModStart + 0x100;
-		map.AddFunction("original", addr, 0x40);
-		map.SortSymbols();
-		EXPECT_EQ_STR(map.GetLabelString(addr), std::string("original"));
-
-		map.AddLabel("replacement", addr);
-		EXPECT_EQ_STR(map.GetLabelString(addr), std::string("original"));
-
-		// SetLabelName is the way to actually change it...
-		map.SetLabelName("replacement", addr);
-		EXPECT_EQ_STR(map.GetLabelString(addr), std::string("replacement"));
-		// ...and because the table is shared, that renamed the function too.
-		std::vector<SymbolEntry> funcs = map.GetAllActiveSymbols(ST_FUNCTION);
-		EXPECT_EQ_INT((int)funcs.size(), 1);
-		EXPECT_EQ_STR(funcs[0].name, std::string("replacement"));
-	}
-
-	// Likewise, removing a data symbol with removeName drops the shared label, which is why
-	// hle.data.remove has to check whether a function is using it first.
-	{
-		SymbolMap map;
-		map.AddModule("TEST", kModStart, kModSize);
-		const u32 addr = kModStart + 0x100;
-		map.AddFunction("shared", addr, 0x40);
-		map.AddData(addr, 0x10, DATATYPE_BYTE);
-		map.SortSymbols();
-		EXPECT_EQ_STR(map.GetLabelString(addr), std::string("shared"));
-
-		EXPECT_TRUE(map.RemoveData(addr, true));
-		map.SortSymbols();
-		// The function is still there, but its name is gone with the label.
-		EXPECT_EQ_INT((int)map.GetFunctionStart(addr), (int)addr);
-		EXPECT_TRUE(map.GetLabelString(addr).empty());
-
-		// Whereas removeName=false leaves the label for the function that still needs it.
-		SymbolMap map2;
-		map2.AddModule("TEST", kModStart, kModSize);
-		map2.AddFunction("kept", addr, 0x40);
-		map2.AddData(addr, 0x10, DATATYPE_BYTE);
-		map2.SortSymbols();
-		EXPECT_TRUE(map2.RemoveData(addr, false));
-		map2.SortSymbols();
-		EXPECT_EQ_STR(map2.GetLabelString(addr), std::string("kept"));
-	}
-
-	// GetSymbolInfo / GetDescription round out what the disassembler asks for.
-	{
-		SymbolMap map;
-		map.AddModule("TEST", kModStart, kModSize);
-		map.AddFunction("described", kModStart + 0x100, 0x40);
-		map.SortSymbols();
-
-		SymbolInfo info{};
-		EXPECT_TRUE(map.GetSymbolInfo(&info, kModStart + 0x110, ST_FUNCTION));
-		EXPECT_EQ_INT((int)info.address, (int)(kModStart + 0x100));
-		EXPECT_EQ_INT((int)info.size, 0x40);
-		EXPECT_FALSE(map.GetSymbolInfo(&info, kModStart + 0x900, ST_FUNCTION));
-		EXPECT_EQ_STR(map.GetDescription(kModStart + 0x100), std::string("described"));
-	}
-
-	// Clear really clears, including the module table.
-	{
-		SymbolMap map;
-		map.AddModule("TEST", kModStart, kModSize);
-		map.AddFunction("func", kModStart + 0x100, 0x40);
-		map.AddData(kModStart + 0x400, 0x20, DATATYPE_WORD);
-		map.SortSymbols();
-		EXPECT_EQ_INT((int)map.GetAllActiveSymbols(ST_FUNCTION).size(), 1);
-
-		map.Clear();
-		EXPECT_EQ_INT((int)map.GetAllActiveSymbols(ST_FUNCTION).size(), 0);
-		EXPECT_EQ_INT((int)map.GetAllActiveSymbols(ST_DATA).size(), 0);
-		EXPECT_EQ_INT((int)map.getAllModules().size(), 0);
-		EXPECT_EQ_INT((int)map.GetFunctionStart(kModStart + 0x100), (int)SymbolMap::INVALID_ADDRESS);
-	}
-
-	// Version() is what the ImDebugger's symbol list uses to notice its cached copy went stale.
-	{
-		SymbolMap map;
-		const uint32_t v0 = map.Version();
-		map.AddModule("TEST", kModStart, kModSize);
-		const uint32_t v1 = map.Version();
-		EXPECT_TRUE(v0 != v1);
-		map.AddFunction("func", kModStart + 0x100, 0x40);
-		const uint32_t v2 = map.Version();
-		EXPECT_TRUE(v1 != v2);
-		map.SetLabelName("renamed", kModStart + 0x100);
-		const uint32_t v3 = map.Version();
-		EXPECT_TRUE(v2 != v3);
-		// Reads don't count as changes.
-		map.SortSymbols();
-		map.GetAllActiveSymbols(ST_FUNCTION);
-		EXPECT_EQ_INT((int)map.Version(), (int)v3);
-		map.UnloadModule(kModStart, kModSize);
-		EXPECT_TRUE(v3 != map.Version());
-		map.Clear();
-		EXPECT_TRUE(v3 != map.Version());
-
-		// The emulator throws the whole map away and builds a new one on every boot, so a fresh
-		// map must never hand out a version a previous one already used - otherwise a cache built
-		// from the last game's symbols looks current for the next game.
-		SymbolMap map2;
-		EXPECT_TRUE(map.Version() != map2.Version());
-		map2.AddModule("TEST", kModStart, kModSize);
-		map2.AddFunction("func", kModStart + 0x100, 0x40);
-		EXPECT_TRUE(map.Version() != map2.Version());
 	}
 
 	return true;
@@ -2940,7 +2600,6 @@ bool TestLzrc();
 bool TestMpegCsc();
 bool TestSplineTessellation();
 bool TestGEMath();
-bool TestDemangle();
 
 // The 8.3 short names games read out of d_private. These aren't verified against hardware yet (no
 // pspautotest covers d_private), so this pins down the behavior we chose - notably that the counter
@@ -3140,11 +2799,8 @@ TestItem availableTests[] = {
 	TEST_ITEM(TruncateCpy),
 	TEST_ITEM(Serializer),
 	TEST_ITEM(BlockAllocator),
-	TEST_ITEM(SymbolMap),
 	TEST_ITEM(Hashmaps),
 	TEST_ITEM(OldMemBlockInfoSkipped),
-	TEST_ITEM(Breakpoints),
-	TEST_ITEM(TempBreakpoints),
 	TEST_ITEM(D3D12ShaderBank),
 	TEST_ITEM(TemporalUpscaler),
 	TEST_ITEM(IndexGenerator),
@@ -3198,7 +2854,6 @@ TestItem availableTests[] = {
 	TEST_ITEM(MpegCsc),
 	TEST_ITEM(SplineTessellation),
 	TEST_ITEM(GEMath),
-	TEST_ITEM(Demangle),
 	TEST_ITEM(TextureReplacer),
 	TEST_ITEM(Ktx2Transcode),
 	TEST_ITEM(FatShortNames),

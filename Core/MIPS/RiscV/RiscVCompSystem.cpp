@@ -261,21 +261,6 @@ void RiscVJitBackend::CompIR_System(IRInst inst) {
 	}
 }
 
-void RiscVJitBackend::CompIR_Breakpoint(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
-	switch (inst.op) {
-	case IROp::Breakpoint:
-	case IROp::MemoryCheck:
-		CompIR_Generic(inst);
-		break;
-
-	default:
-		INVALIDOP;
-		break;
-	}
-}
-
 void RiscVJitBackend::CompIR_ValidateAddress(IRInst inst) {
 	CONDITIONAL_DISABLE;
 

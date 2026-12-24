@@ -242,7 +242,6 @@ bool __KernelLoadExecFromBuffer(MIPSState *mips, const u8 *data, size_t size, u3
 bool KernelFindImportByStubAddr(u32 stubAddr, std::string *importModuleName, u32 *nid, std::string *importingModuleName);
 // Describes which loaded module (and section within it) an address falls in, e.g. "EBOOT.BIN.text+1234".
 // Returns an empty string if the address isn't inside any currently loaded module.
-bool DescribeModuleAddress(u32 address, char *buffer, size_t bufferSize);
 int __KernelGPUReplay();
 void __KernelReturnFromModuleFunc();
 // fromTop puts the module at the top of the user partition instead of the bottom. Use it for

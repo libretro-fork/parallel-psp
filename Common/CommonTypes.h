@@ -41,17 +41,7 @@ typedef signed __int64 s64;
 #define NO_INLINE __attribute__((noinline))
 
 #ifdef __SWITCH__
-/* Other conflicts */
-#define Event _Event
-#define Framebuffer _Framebuffer
-#define Waitable _Waitable
-#define ThreadContext _ThreadContext
-#include <switch.h>
-/* Cleanup */
-#undef Event
-#undef Framebuffer
-#undef Waitable
-#undef ThreadContext
+#include "Common/SwitchHeader.h"
 
 /* Conflicting types with libnx */
 #ifndef _u64

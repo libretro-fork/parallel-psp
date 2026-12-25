@@ -12,7 +12,7 @@
 
 #if PPSSPP_PLATFORM(SWITCH)
 #include <cstdio>
-#include <switch.h>
+#include "Common/SwitchHeader.h"
 #endif // PPSSPP_PLATFORM(SWITCH)
 
 // Everything that needs to generate code should inherit from this.

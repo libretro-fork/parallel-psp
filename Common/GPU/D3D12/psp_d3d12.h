@@ -14,7 +14,11 @@
  *
  * Formats, comparison functions, blend factors and the like are Direct3D 12's
  * own values (DXGI_FORMAT, D3D12_BLEND, ...) as plain integers, so this header
- * needs no Windows header. C89. */
+ * needs no Windows header.
+ *
+ * The Nintendo Switch's deko3d has a device core of its own behind this header
+ * (Common/GPU/Deko3D/psp_deko3d.c, docs/deko3d.md), which takes Direct3D's
+ * values as they are here: a build has the one or the other. C89. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -23,7 +27,17 @@
 
 RETRO_BEGIN_DECLS
 
-struct retro_hw_render_interface_d3d12;
+#ifdef HAVE_DEKO3D
+#define PD3D12_INTERFACE struct retro_hw_render_interface_deko3d
+#define PD3D12_NAME "deko3d"
+/* a flat triangle has its last vertex's colour, as on the PSP */
+#define PD3D12_PROVOKING_LAST 1
+#else
+#define PD3D12_INTERFACE struct retro_hw_render_interface_d3d12
+#define PD3D12_NAME "D3D12"
+#define PD3D12_PROVOKING_LAST 0
+#endif
+PD3D12_INTERFACE;
 
 typedef struct pd3d12 pd3d12_t;
 typedef struct pd3d12_texture pd3d12_texture_t;
@@ -56,7 +70,7 @@ typedef struct pd3d12_stats
 } pd3d12_stats_t;
 
 /* On the frontend's device and queue. NULL when something cannot be made. */
-pd3d12_t *pd3d12_create(const struct retro_hw_render_interface_d3d12 *iface, pd3d12_log_t log, void *user);
+pd3d12_t *pd3d12_create(const PD3D12_INTERFACE *iface, pd3d12_log_t log, void *user);
 /* Waits for the queue, then releases everything, whatever is still held. */
 void pd3d12_destroy(pd3d12_t *d);
 const pd3d12_stats_t *pd3d12_stats(const pd3d12_t *d);

@@ -172,7 +172,7 @@ void TextureCacheD3D12::BuildTexture(TexCacheEntry *const entry) {
 		desc.mapping = MAPPING_BGRA;
 	pd3d12_texture_t *texture = pd3d12_texture_create(device_, &desc);
 	if (!texture) {
-		ERROR_LOG(Log::G3D, "D3D12: no %dx%d texture", tw, th);
+		ERROR_LOG(Log::G3D, PD3D12_NAME ": no %dx%d texture", tw, th);
 		return;
 	}
 

@@ -63,12 +63,15 @@ GPU_D3D12::GPU_D3D12(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 	// The root signature of the draws: needed for the pipeline states of the cache.
 	drawEngine_.InitDeviceObjects();
 
+	// (deko3d has no pipeline states to make again)
+#ifndef HAVE_DEKO3D
 	std::string discID = g_paramSFO.GetDiscID();
 	if (discID.size()) {
 		File::CreateFullPath(GetSysDirectory(DIRECTORY_APP_CACHE));
 		shaderCachePath_ = GetSysDirectory(DIRECTORY_APP_CACHE) / (discID + ".d3d12cache");
 		LoadCache(shaderCachePath_);
 	}
+#endif
 }
 
 GPU_D3D12::~GPU_D3D12() {
@@ -94,10 +97,10 @@ void GPU_D3D12::LoadCache(const Path &filename) {
 	int made = pd3d12_game_cache_load(device, f, layouts, 2);
 	fclose(f);
 	if (made < 0) {
-		WARN_LOG(Log::G3D, "D3D12: the pipeline cache is of another build: starting a new one");
+		WARN_LOG(Log::G3D, PD3D12_NAME ": the pipeline cache is of another build: starting a new one");
 		File::Delete(filename);
 	} else {
-		NOTICE_LOG(Log::G3D, "D3D12: %d pipeline states made from the cache", made);
+		NOTICE_LOG(Log::G3D, PD3D12_NAME ": %d pipeline states made from the cache", made);
 	}
 }
 
@@ -109,7 +112,7 @@ void GPU_D3D12::SaveCache(const Path &filename) {
 		return;
 	pd3d12_t *device = (pd3d12_t *)draw_->GetNativeObject(Draw::NativeObject::DEVICE_EX);
 	if (!pd3d12_game_cache_save(device, f))
-		ERROR_LOG(Log::G3D, "D3D12: the pipeline cache could not be written");
+		ERROR_LOG(Log::G3D, PD3D12_NAME ": the pipeline cache could not be written");
 	fclose(f);
 }
 

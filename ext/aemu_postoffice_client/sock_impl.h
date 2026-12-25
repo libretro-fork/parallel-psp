@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 
-#if defined(__unix) || defined(__APPLE__) || defined(__PSP__)
+#if defined(__unix) || defined(__APPLE__) || defined(__PSP__) || defined(__SWITCH__)
 #include <netinet/in.h>
 #endif
 

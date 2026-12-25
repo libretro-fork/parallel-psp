@@ -85,8 +85,8 @@ extern u32 g_ppgeAtlasFakeSize;
 
 #if PPSSPP_VIDEO_MEMORY_FAULTS
 extern retro_atomic_int_t g_videoMemoryPending;
-bool ResolveVideoMemory(u32 address, u32 size);
 #endif
+bool ResolveVideoMemory(u32 address, u32 size);
 
 /* These stop the game or log (see Core_MemoryException) where the address isn't valid. */
 u8  ReadOrException_U8(u32 address);

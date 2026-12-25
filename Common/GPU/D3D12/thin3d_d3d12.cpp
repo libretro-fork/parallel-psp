@@ -11,8 +11,12 @@
 #include <utility>
 #include <vector>
 
+#ifdef HAVE_DEKO3D
+#include "Common/GPU/Deko3D/d3d12_values.h"
+#else
 #include "Common/CommonWindows.h"
 #include <d3d12.h>
+#endif
 
 #include "Common/Log.h"
 #include "Common/GPU/thin3d.h"
@@ -363,7 +367,7 @@ D3D12Context::D3D12Context(pd3d12_t *device, pd3d12_layout_t *layout) : device_(
 	caps_.textureDepthSupported = true;
 	caps_.blendMinMaxSupported = true;
 	caps_.samplerLodControl = true;
-	caps_.provokingVertexLast = false;
+	caps_.provokingVertexLast = PD3D12_PROVOKING_LAST != 0;
 	caps_.multiSampleLevelsMask = 1;
 	caps_.vendor = GPUVendor::VENDOR_UNKNOWN;
 	// The generators emit what the Vulkan bank, and so the Direct3D 12 one, matches.
@@ -462,7 +466,7 @@ ShaderModule *D3D12Context::CreateShaderModule(ShaderStage stage, ShaderLanguage
 	if (!entry || entry->count == 0) {
 		// Nothing compiles shaders here: a source the bank has not is a shader there is not.
 		if (!warnedShader_)
-			ERROR_LOG(Log::G3D, "D3D12: shader '%s' is not in the shader bank", tag ? tag : "");
+			ERROR_LOG(Log::G3D, PD3D12_NAME ": shader '%s' is not in the shader bank", tag ? tag : "");
 		warnedShader_ = true;
 		return nullptr;
 	}
@@ -495,7 +499,7 @@ Pipeline *D3D12Context::CreateGraphicsPipeline(const PipelineDesc &desc, const c
 			fs = (D3D12ShaderModule *)module;
 	}
 	if (!vs || !fs || !desc.inputLayout || !desc.blend || !desc.depthStencil || !desc.raster) {
-		ERROR_LOG(Log::G3D, "D3D12: pipeline '%s' lacks a shader or a state", tag ? tag : "");
+		ERROR_LOG(Log::G3D, PD3D12_NAME ": pipeline '%s' lacks a shader or a state", tag ? tag : "");
 		return nullptr;
 	}
 	const D3D12InputLayout *input = (const D3D12InputLayout *)desc.inputLayout;
@@ -522,7 +526,7 @@ Pipeline *D3D12Context::CreateGraphicsPipeline(const PipelineDesc &desc, const c
 	pd.ps = d3d12_bank_container(fs->Index(), 0, &pd.ps_size);
 	pd.vs = d3d12_bank_container(vs->Index(), d3d12_bank_entry(fs->Index())->mask[0], &pd.vs_size);
 	if (!pd.vs || !pd.ps) {
-		ERROR_LOG(Log::G3D, "D3D12: pipeline '%s': the shader bank does not link modules %u and %u", tag ? tag : "", vs->Index(), fs->Index());
+		ERROR_LOG(Log::G3D, PD3D12_NAME ": pipeline '%s': the shader bank does not link modules %u and %u", tag ? tag : "", vs->Index(), fs->Index());
 		delete pipeline;
 		return nullptr;
 	}
@@ -570,7 +574,7 @@ Pipeline *D3D12Context::CreateGraphicsPipeline(const PipelineDesc &desc, const c
 
 	// The pipeline states are made here, ahead of every draw that uses them.
 	if (!pipeline->Get(0xff, 0xff)) {
-		ERROR_LOG(Log::G3D, "D3D12: pipeline '%s' could not be made", tag ? tag : "");
+		ERROR_LOG(Log::G3D, PD3D12_NAME ": pipeline '%s' could not be made", tag ? tag : "");
 		delete pipeline;
 		return nullptr;
 	}
@@ -610,7 +614,7 @@ Texture *D3D12Context::CreateTexture(const TextureDesc &desc) {
 	default: break;
 	}
 	if (td.format == DXGI_FORMAT_UNKNOWN || desc.width <= 0 || desc.height <= 0) {
-		ERROR_LOG(Log::G3D, "D3D12: no texture of format %d, %dx%d", (int)desc.format, desc.width, desc.height);
+		ERROR_LOG(Log::G3D, PD3D12_NAME ": no texture of format %d, %dx%d", (int)desc.format, desc.width, desc.height);
 		return nullptr;
 	}
 	pd3d12_texture_t *texture = pd3d12_texture_create(device_, &td);
@@ -670,7 +674,7 @@ Framebuffer *D3D12Context::CreateFramebuffer(const FramebufferDesc &desc) {
 		fb->depth = pd3d12_texture_create(device_, &td);
 	}
 	if (!fb->color || (desc.z_stencil && !fb->depth)) {
-		ERROR_LOG(Log::G3D, "D3D12: no %dx%d framebuffer", desc.width, desc.height);
+		ERROR_LOG(Log::G3D, PD3D12_NAME ": no %dx%d framebuffer", desc.width, desc.height);
 		fb->Release();
 		return nullptr;
 	}
@@ -872,9 +876,15 @@ void D3D12Context::DrawIndexedClippedBatchUP(const void *vdata, int vertexCount,
 
 std::string D3D12Context::GetInfoString(InfoField info) const {
 	switch (info) {
+#ifdef HAVE_DEKO3D
+	case InfoField::APINAME: return "deko3d";
+	case InfoField::APIVERSION: return "deko3d";
+	case InfoField::SHADELANGVERSION: return "DKSH";
+#else
 	case InfoField::APINAME: return "Direct3D 12";
 	case InfoField::APIVERSION: return "Direct3D 12";
 	case InfoField::SHADELANGVERSION: return "DXIL";
+#endif
 	case InfoField::VENDORSTRING:
 	case InfoField::VENDOR:
 	case InfoField::DRIVER:
@@ -905,7 +915,7 @@ void D3D12Context::HandleEvent(Event ev, int width, int height, void *param1, vo
 		backbufferWidth_ = width;
 		backbufferHeight_ = height;
 		if (!pd3d12_backbuffer_size(device_, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, PD3D12_BACKBUFFER_DEPTH))
-			ERROR_LOG(Log::G3D, "D3D12: no %dx%d backbuffer", width, height);
+			ERROR_LOG(Log::G3D, PD3D12_NAME ": no %dx%d backbuffer", width, height);
 		break;
 	default:
 		break;
@@ -921,7 +931,7 @@ static void LogFromDevice(void *user, int level, const char *text) {
 		INFO_LOG(Log::G3D, "%s", text);
 }
 
-DrawContext *T3DCreateD3D12Context(const struct retro_hw_render_interface_d3d12 *iface) {
+DrawContext *T3DCreateD3D12Context(const PD3D12_INTERFACE *iface) {
 	static const pd3d12_binding_t bindings[PARAM_COUNT] = {
 		{ PD3D12_BIND_CONSTANTS, 0, 0, PD3D12_STAGE_VERTEX | PD3D12_STAGE_PIXEL },
 		{ PD3D12_BIND_TEXTURE, 1, 0, PD3D12_STAGE_PIXEL },
@@ -933,7 +943,7 @@ DrawContext *T3DCreateD3D12Context(const struct retro_hw_render_interface_d3d12 
 		{ PD3D12_BIND_CONSTANTS, 0, 2, PD3D12_STAGE_VERTEX | PD3D12_STAGE_PIXEL },
 	};
 	if (!d3d12_bank_open()) {
-		ERROR_LOG(Log::G3D, "D3D12: the shader bank could not be unpacked");
+		ERROR_LOG(Log::G3D, PD3D12_NAME ": the shader bank could not be unpacked");
 		return nullptr;
 	}
 	pd3d12_t *device = pd3d12_create(iface, LogFromDevice, nullptr);

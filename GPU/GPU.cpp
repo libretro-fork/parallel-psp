@@ -36,7 +36,7 @@
 #include "GPU/Directx9/GPU_DX9.h"
 #endif
 
-#if PPSSPP_PLATFORM(WINDOWS) && !PPSSPP_PLATFORM(UWP)
+#if (PPSSPP_PLATFORM(WINDOWS) && !PPSSPP_PLATFORM(UWP)) || defined(HAVE_DEKO3D)
 #include "GPU/D3D12/GPU_D3D12.h"
 #endif
 #if PPSSPP_API(D3D11)
@@ -74,7 +74,7 @@ static GPUCommon *CreateGPUCore(GPUCore gpuCore, GraphicsContext *ctx, Draw::Dra
 		return nullptr;
 #endif
 	case GPUCORE_DIRECTX12:
-#if PPSSPP_PLATFORM(WINDOWS) && !PPSSPP_PLATFORM(UWP)
+#if (PPSSPP_PLATFORM(WINDOWS) && !PPSSPP_PLATFORM(UWP)) || defined(HAVE_DEKO3D)
 		return new GPU_D3D12(ctx, draw);
 #else
 		return nullptr;

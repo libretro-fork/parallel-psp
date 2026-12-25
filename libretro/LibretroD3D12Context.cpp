@@ -6,7 +6,14 @@
 #include "Common/GPU/D3D12/psp_d3d12.h"
 #include "GPU/Common/temporal_upscaler.h"
 
+#ifdef HAVE_DEKO3D
+#include "Common/GPU/Deko3D/psp_deko3d_library.h"
+#define PSP_HW_INTERFACE_TYPE RETRO_HW_RENDER_INTERFACE_DEKO3D
+#define PSP_HW_INTERFACE_VERSION RETRO_HW_RENDER_INTERFACE_DEKO3D_VERSION
+#else
 #include <libretro_d3d12.h>
+#define PSP_HW_INTERFACE_TYPE RETRO_HW_RENDER_INTERFACE_D3D12
+#define PSP_HW_INTERFACE_VERSION RETRO_HW_RENDER_INTERFACE_D3D12_VERSION
 
 /* Alive until retro_deinit, as the frontend keeps the pointer. */
 static const struct retro_hw_render_context_negotiation_interface_d3d12 d3d12_negotiation = {
@@ -14,8 +21,15 @@ static const struct retro_hw_render_context_negotiation_interface_d3d12 d3d12_ne
    RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12_VERSION,
    RETRO_HW_RENDER_INTERFACE_D3D12_VERSION_2,
 };
+#endif
 
 bool LibretroD3D12Context::InitAPI(void *wnd, std::string *deviceName, std::string *error_message) {
+#ifdef HAVE_DEKO3D
+   /* The library is the frontend's: one built without it is not asked. */
+   if (!pdk3d_library_there() || !LibretroHWRenderContext::InitHW(false)) {
+      return false;
+   }
+#else
    retro_hw_render_context_negotiation_interface probe;
    const retro_hw_render_upscaler_interface *upscaler = nullptr;
    if (!LibretroHWRenderContext::InitHW(false)) {
@@ -32,6 +46,7 @@ bool LibretroD3D12Context::InitAPI(void *wnd, std::string *deviceName, std::stri
          && probe.interface_version >= 1) {
       Libretro::environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void *)&d3d12_negotiation);
    }
+#endif
    g_Config.iGPUBackend = (int)GPUBackend::DIRECT3D12;
    return true;
 }
@@ -39,14 +54,13 @@ bool LibretroD3D12Context::InitAPI(void *wnd, std::string *deviceName, std::stri
 /* The interface is fetched at every context reset: a frontend that rebuilt
  * its driver hands out another device, queue or version. */
 void LibretroD3D12Context::CreateDrawContext() {
-   const retro_hw_render_interface_d3d12 *iface = nullptr;
+   const PD3D12_INTERFACE *iface = nullptr;
    if (!Libretro::environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void **)&iface) || !iface) {
       ERROR_LOG(Log::G3D, "Failed to get HW rendering interface!\n");
       return;
    }
-   if (iface->interface_type != RETRO_HW_RENDER_INTERFACE_D3D12
-         || iface->interface_version < RETRO_HW_RENDER_INTERFACE_D3D12_VERSION) {
-      ERROR_LOG(Log::G3D, "HW render interface is not D3D12 (type %d, version %u)!\n", (int)iface->interface_type, iface->interface_version);
+   if (iface->interface_type != PSP_HW_INTERFACE_TYPE || iface->interface_version < PSP_HW_INTERFACE_VERSION) {
+      ERROR_LOG(Log::G3D, "HW render interface is not " PD3D12_NAME " (type %d, version %u)!\n", (int)iface->interface_type, iface->interface_version);
       return;
    }
    draw_ = Draw::T3DCreateD3D12Context(iface);
@@ -71,7 +85,7 @@ void LibretroD3D12Context::ContextReset() {
    tu_set_interface(upscaler);
    CreateDrawContext();
    if (!draw_ || !draw_->CreatePresets()) {
-      ERROR_LOG(Log::G3D, "The Direct3D 12 draw context could not be made\n");
+      ERROR_LOG(Log::G3D, "The " PD3D12_NAME " draw context could not be made\n");
       DestroyDrawContext();
       return;
    }
@@ -87,7 +101,7 @@ void LibretroD3D12Context::ContextReset() {
 void LibretroD3D12Context::ContextDestroy() {
    INFO_LOG(Log::G3D, "Context destroy");
    if (Libretro::runsBehind)
-      INFO_LOG(Log::G3D, "D3D12: %lu runs began no frame, the queue being behind", Libretro::runsBehind);
+      INFO_LOG(Log::G3D, PD3D12_NAME ": %lu runs began no frame, the queue being behind", Libretro::runsBehind);
    Libretro::runsBehind = 0;
    if (gpu && lostGpu_ != gpu) {
       gpu->DeviceLost();

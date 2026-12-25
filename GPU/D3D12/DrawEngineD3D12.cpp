@@ -36,7 +36,7 @@ void DrawEngineD3D12::InitDeviceObjects() {
 	device_ = (pd3d12_t *)draw_->GetNativeObject(Draw::NativeObject::DEVICE_EX);
 	layout_ = pd3d12_game_layout(device_);
 	if (!layout_)
-		ERROR_LOG(Log::G3D, "D3D12: no root signature for the draws");
+		ERROR_LOG(Log::G3D, PD3D12_NAME ": no root signature for the draws");
 
 	// For the framebuffer copy and the palette: clamped, without mip levels.
 	pd3d12_sampler_desc_t samp{};
@@ -47,6 +47,7 @@ void DrawEngineD3D12::InitDeviceObjects() {
 	samp.filter = 0x14;  // D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT
 	samplerLinear_ = pd3d12_sampler(device_, &samp);
 
+#ifndef HAVE_DEKO3D
 	// Only with a frontend that has a temporal upscaler: its pipeline states are made here.
 	if (tu_has_interface()) {
 		motionPass_ = pd3d12_motion_create(device_);
@@ -54,6 +55,7 @@ void DrawEngineD3D12::InitDeviceObjects() {
 			WARN_LOG(Log::G3D, "The temporal upscaler's motion vectors cannot be drawn on this device");
 		tu_set_supported(motionPass_ != nullptr);
 	}
+#endif
 }
 
 void DrawEngineD3D12::DestroyDeviceObjects() {
@@ -62,7 +64,9 @@ void DrawEngineD3D12::DestroyDeviceObjects() {
 	draw_->SetInvalidationCallback(InvalidationCallback());
 	invalidationCallbackInstalled_ = false;
 	tu_set_supported(false);
+#ifndef HAVE_DEKO3D
 	pd3d12_motion_destroy(device_, motionPass_);
+#endif
 	motionPass_ = nullptr;
 	if (layout_)
 		pd3d12_layout_release(device_, layout_);
@@ -463,7 +467,7 @@ void DrawEngineD3D12::Flush() {
 
 	// Direct3D's flat colour is the first vertex's and the PSP's the last: a flat
 	// shaded draw is always indexed, and its indices are turned round.
-	const bool flatShaded = gstate.getShadeMode() == GE_SHADE_FLAT;
+	const bool flatShaded = !PD3D12_PROVOKING_LAST && gstate.getShadeMode() == GE_SHADE_FLAT;
 	bool useHWTransform = CanUseHardwareTransform(prim);
 	if ((clipInfoFlags_ & ClipInfoFlags::Valid) && (clipInfoFlags_ & ClipInfoFlags::SoftClipCull))
 		useHWTransform = false;
@@ -602,7 +606,7 @@ void DrawEngineD3D12::Flush() {
 			DepthRasterPredecoded(prim, decoded_, numDecodedVerts_, dec_, vertexCount);
 
 		u16 *inds = decIndex_;
-		if (gstate.getShadeMode() == GE_SHADE_FLAT) {
+		if (flatShaded) {
 			// The provoking vertex is the first here: the indices are turned round, before lines are expanded.
 			IndexBufferProvokingLastToFirst(prim, inds, vertexCount);
 		}
@@ -744,7 +748,9 @@ void DrawEngineD3D12::DrawMotionVectors(Draw::Framebuffer *fbo, const tu_frame_t
 	if (!motionPass_ || !fbo)
 		return;
 	pd3d12_texture_t *depth = (pd3d12_texture_t *)(uintptr_t)draw_->GetNativeObject(Draw::NativeObject::BACKBUFFER_DEPTH_TEX, fbo);
+#ifndef HAVE_DEKO3D
 	pd3d12_motion_draw(device_, motionPass_, depth, &frame);
+#endif
 	// The pass leaves what was bound as it found it; what this keeps of the list is looked at again.
 	gstate_c.Dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_BLEND_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 	lastPipeline_ = nullptr;

@@ -125,7 +125,7 @@
 #else
 #define PPSSPP_API_ANY_GL 1
 #endif
-#elif PPSSPP_PLATFORM(IOS_APP_STORE)
+#elif PPSSPP_PLATFORM(IOS_APP_STORE) || PPSSPP_PLATFORM(SWITCH)
 /* No GL */
 #else
 /* All other platforms support GL. */

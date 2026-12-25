@@ -343,6 +343,27 @@ static void vk_picture(unsigned w, unsigned h)
    fnv(&frames_digest, &vk_image.create_info.format, sizeof(vk_image.create_info.format));
    for (y = 0; y < h; y++)
       fnv(&frames_digest, (const unsigned char *)vk_map + (size_t)y * w * 4, (size_t)w * 4);
+   /* VKN_RAW: the frame shown last to a file, its texels alone, red first. */
+   if (getenv("VKN_RAW"))
+   {
+      FILE *raw = fopen(getenv("VKN_RAW"), "wb");
+      if (raw)
+      {
+         const int bgr = vk_image.create_info.format == VK_FORMAT_B8G8R8A8_UNORM || vk_image.create_info.format == VK_FORMAT_B8G8R8A8_SRGB;
+         size_t k;
+         for (k = 0; k < (size_t)w * h; k++)
+         {
+            const unsigned char *t = (const unsigned char *)vk_map + k * 4;
+            unsigned char px[4];
+            px[0] = t[bgr ? 2 : 0];
+            px[1] = t[1];
+            px[2] = t[bgr ? 0 : 2];
+            px[3] = t[3];
+            fwrite(px, 4, 1, raw);
+         }
+         fclose(raw);
+      }
+   }
    /* VKN_PIXELS: pixels the frame shown last must have (expect.h). */
    if (getenv("VKN_PIXELS"))
       expect_wrong = expect_pixels(getenv("VKN_PIXELS"), (const unsigned char *)vk_map, w, h, (size_t)w * 4,

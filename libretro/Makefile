@@ -216,6 +216,40 @@ else ifneq (,$(findstring android,$(platform)))
 
 	PLATFORM_EXT = android
 
+# Nintendo Switch (libnx) and Switch 2 (libounce): an archive for a RetroArch linked
+# with one core, or for the Switch 2, with HAVE_DYNAMIC=1, the .nro that one with
+# dynamic cores loads. The renderer is deko3d's (docs/deko3d.md), whose library is
+# the frontend's; HAVE_DEKO3D=0 leaves it out.
+else ifneq (,$(filter libnx libounce,$(platform)))
+	ifeq ($(platform), libounce)
+		include $(DEVKITPRO)/libounce/switch2_rules
+		PLATCFLAGS += -D__SWITCH2__=1
+		CPUFLAGS += $(SWITCH2_CPU)
+		DEKO3D_HEADER := drako3d.h
+	else
+		include $(DEVKITPRO)/libnx/switch_rules
+		CPUFLAGS += -march=armv8-a+crc+crypto -mtune=cortex-a57
+		DEKO3D_HEADER := deko3d.h
+	endif
+	TARGET_ARCH = arm64
+	CPUFLAGS += -D__arm64__ -DARM64_ASM -D__NEON_OPT
+	PLATCFLAGS += -DSWITCH=1 -D__SWITCH__=1 -DHAVE_LIBNX=1 -D_GNU_SOURCE $(CPPFLAGS)
+	INCFLAGS_PLATFORM := -I$(LIBNX)/include -I$(PORTLIBS)/include
+	PLATFORM_EXT = libnx
+	HAVE_DEKO3D ?= $(if $(wildcard $(LIBNX)/include/$(DEKO3D_HEADER)),1,0)
+	ifeq ($(HAVE_DYNAMIC), 1)
+		TARGET_NRO := $(TARGET_NAME)_libretro_$(platform).nro
+		TARGET := $(TARGET_NRO:.nro=.elf)
+		fpic = -fPIC
+		CPUFLAGS += $(SWITCH2_SHARED_ARCH)
+		LDFLAGS += -shared -specs=$(SWITCH2_SHARED_SPECS) $(SWITCH2_SHARED_LIBPATHS) -Wl,--version-script=link.T -Wl,-soname,$(TARGET_NRO)
+	else
+		TARGET := $(TARGET_NAME)_libretro_$(platform).a
+		STATIC_LINKING = 1
+		fpic = -fPIE
+		CPUFLAGS += -mtp=soft -ftls-model=local-exec
+	endif
+
 # QNX
 else ifeq ($(platform), qnx)
 	fpic = -fPIC
@@ -383,6 +417,14 @@ endif
 
 include Makefile.common
 
+# The Switch has deko3d and the software renderer: no OpenGL, no Vulkan. (The Vulkan
+# renderer's shader sources stay: they are what a deko3d shader is looked up by.)
+ifeq ($(PLATFORM_EXT), libnx)
+SOURCES_CXX := $(filter-out $(addprefix $(CORE_DIR)/, Common/GPU/OpenGL/% Common/GPU/Vulkan/% GPU/GLES/% GPU/Vulkan/% libretro/LibretroGL% libretro/LibretroVulkan%), $(SOURCES_CXX))
+SOURCES_CXX += $(COMMONDIR)/GPU/OpenGL/GLFeatures.cpp $(COMMONDIR)/GPU/Vulkan/BuiltinVulkanShaders.cpp
+SOURCES_C := $(filter-out $(addprefix $(CORE_DIR)/, Common/GPU/OpenGL/% Common/GPU/Vulkan/% libretro/libretro-common/glsym/%), $(SOURCES_C))
+endif
+
 ifeq ($(GLES), 1)
 	GLFLAGS += -DGLES -DUSING_GLES2
 else
@@ -456,7 +498,7 @@ else
    LDFLAGS += -Wl,--gc-sections
 endif
 
-all: $(TARGET)
+all: $(TARGET) $(TARGET_NRO)
 
 # Keep translation units consistent after shared header/layout changes.
 ifneq (,$(findstring msvc,$(platform)))

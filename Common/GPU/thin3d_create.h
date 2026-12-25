@@ -19,8 +19,9 @@ struct ID3D11DeviceContext;
 struct ID3D11Device1;
 struct ID3D11DeviceContext1;
 struct IDXGISwapChain;
-struct retro_hw_render_interface_d3d12;
 #endif
+struct retro_hw_render_interface_d3d12;
+struct retro_hw_render_interface_deko3d;
 
 class VulkanContext;
 
@@ -33,6 +34,10 @@ DrawContext *T3DCreateDX9Context(IDirect3D9 *d3d, IDirect3D9Ex *d3dEx, int adapt
 DrawContext *T3DCreateD3D11Context(Microsoft::WRL::ComPtr<ID3D11Device> device, Microsoft::WRL::ComPtr<ID3D11DeviceContext> context, Microsoft::WRL::ComPtr<ID3D11Device1> device1, Microsoft::WRL::ComPtr<ID3D11DeviceContext1> context1, Microsoft::WRL::ComPtr<IDXGISwapChain> swapChain, D3D_FEATURE_LEVEL featureLevel, HWND hWnd, const std::vector<std::string> &adapterNames);
 // On the frontend's device and queue, as its libretro interface gives them.
 DrawContext *T3DCreateD3D12Context(const struct retro_hw_render_interface_d3d12 *iface);
+#endif
+#ifdef HAVE_DEKO3D
+// The same on the Nintendo Switch: docs/deko3d.md.
+DrawContext *T3DCreateD3D12Context(const struct retro_hw_render_interface_deko3d *iface);
 #endif
 
 DrawContext *T3DCreateVulkanContext(VulkanContext *context, bool useRenderThread);

@@ -16,14 +16,24 @@
 #if PPSSPP_PLATFORM(SWITCH)
 
 #include <malloc.h> // memalign
-#include <switch.h>
 
+#include "Common/SwitchHeader.h"
 #include "Common/Log.h"
 #include "Common/MemArena.h"
 
 static uintptr_t memoryBase = 0;
 static uintptr_t memoryCodeBase = 0;
 static uintptr_t memorySrcBase = 0;
+
+// Address space that nothing else of the process is given.
+static uintptr_t Reserve(size_t size) {
+	virtmemLock();
+	void *address = virtmemFindAslr(size, 0x1000);
+	if (address)
+		virtmemAddReservation(address, size);
+	virtmemUnlock();
+	return (uintptr_t)address;
+}
 
 size_t MemArena::roundup(size_t x) {
 	return x;
@@ -67,10 +77,10 @@ u8 *MemArena::Find4GBBase() {
 	memorySrcBase = (uintptr_t)memalign(0x1000, 0x10000000);
 
 	if (!memoryBase)
-		memoryBase = (uintptr_t)virtmemReserve(0x10000000);
+		memoryBase = Reserve(0x10000000);
 
 	if (!memoryCodeBase)
-		memoryCodeBase = (uintptr_t)virtmemReserve(0x10000000);
+		memoryCodeBase = Reserve(0x10000000);
 
 	if (R_FAILED(svcMapProcessCodeMemory(envGetOwnProcessHandle(), (u64)memoryCodeBase, (u64)memorySrcBase, 0x10000000)))
 		ERROR_LOG(Log::MemMap, "Failed to map memory");

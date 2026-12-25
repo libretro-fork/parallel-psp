@@ -21,7 +21,7 @@
 #ifndef __SWITCH__
 #include <sys/mman.h>
 #else
-#include <switch.h>
+#include "Common/SwitchHeader.h"
 #endif // !__SWITCH__
 #endif
 #include <stdint.h>

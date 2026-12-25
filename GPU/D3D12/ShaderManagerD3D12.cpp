@@ -98,7 +98,7 @@ D3D12GameShader *ShaderManagerD3D12::Lookup(uint32_t stage, const char *what, co
 		entry = d3d12_bank_entry((unsigned)index);
 	if (!entry || entry->count == 0) {
 		if (!warned_)
-			ERROR_LOG(Log::G3D, "D3D12: %s shader %s is not in the shader bank", what, description.c_str());
+			ERROR_LOG(Log::G3D, PD3D12_NAME ": %s shader %s is not in the shader bank", what, description.c_str());
 		warned_ = true;
 		return shader;
 	}
@@ -130,7 +130,7 @@ const D3D12GameShader *ShaderManagerD3D12::GetVertexShaderFromID(VShaderID id) {
 	if (GenerateVertexShader(id, codeBuffer_, compat_, draw_->GetBugs(), &attributeMask, &uniformMask, &flags, &error, true)) {
 		vs = Lookup(D3D12_BANK_STAGE_VERTEX, "vertex", id.Description());
 	} else {
-		ERROR_LOG(Log::G3D, "D3D12: vertex shader generation failed: %s", error.c_str());
+		ERROR_LOG(Log::G3D, PD3D12_NAME ": vertex shader generation failed: %s", error.c_str());
 		vs = new D3D12GameShader();
 	}
 	vsCache_.Insert(id, vs);
@@ -147,7 +147,7 @@ const D3D12GameShader *ShaderManagerD3D12::GetFragmentShaderFromID(FShaderID id)
 	if (GenerateFragmentShader(id, codeBuffer_, compat_, draw_->GetBugs(), &uniformMask, &flags, &error, true)) {
 		fs = Lookup(D3D12_BANK_STAGE_PIXEL, "fragment", id.Description());
 	} else {
-		ERROR_LOG(Log::G3D, "D3D12: fragment shader generation failed: %s", error.c_str());
+		ERROR_LOG(Log::G3D, PD3D12_NAME ": fragment shader generation failed: %s", error.c_str());
 		fs = new D3D12GameShader();
 	}
 	fsCache_.Insert(id, fs);

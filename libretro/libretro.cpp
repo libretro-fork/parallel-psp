@@ -977,7 +977,16 @@ static void check_variables(CoreParameter &coreParam)
    /* Must reset context to resize render area properly while running,
     * but not necessary with software, and not working with Vulkan.. (TODO) */
    if (resetHWContext)
+#ifdef HAVE_DEKO3D
+   {
+      // The frontend may be showing the pictures made so far: they go when it is done with them.
+      ctx->SetOutputSize(PSP_CoreParameter().pixelWidth, PSP_CoreParameter().pixelHeight);
+      if (gpu)
+         gpu->NotifyRenderResized(g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation()));
+   }
+#else
       ((LibretroHWRenderContext *)ctx)->ContextReset();
+#endif
 
    set_variable_visibility();
 }
@@ -1439,6 +1448,8 @@ static void retro_check_backend(void) {
          backend = RETRO_HW_CONTEXT_D3D11;
       else if (!strcmp(var.value, "d3d12"))
          backend = RETRO_HW_CONTEXT_D3D12;
+      else if (!strcmp(var.value, "deko3d"))
+         backend = RETRO_HW_CONTEXT_DEKO3D;
       else if (!strcmp(var.value, "none"))
          backend = RETRO_HW_CONTEXT_NONE;
    }

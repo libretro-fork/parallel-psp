@@ -2,12 +2,17 @@
 
 #include "libretro/LibretroGraphicsContext.h"
 
-/* The frontend's Direct3D 12 device and queue (RETRO_HW_CONTEXT_D3D12). The
+/* The frontend's Direct3D 12 device and queue (RETRO_HW_CONTEXT_D3D12), or on the
+ * Nintendo Switch its deko3d device (RETRO_HW_CONTEXT_DEKO3D). The
  * frames are drawn into textures the device core (Common/GPU/D3D12/psp_d3d12.h)
  * keeps, one per sync index, and handed over through the libretro interface. */
 class LibretroD3D12Context : public LibretroHWRenderContext {
 public:
+#ifdef HAVE_DEKO3D
+   LibretroD3D12Context() : LibretroHWRenderContext(RETRO_HW_CONTEXT_DEKO3D, 1) {}
+#else
    LibretroD3D12Context() : LibretroHWRenderContext(RETRO_HW_CONTEXT_D3D12, 12) {}
+#endif
    bool InitAPI(void *wnd, std::string *deviceName, std::string *error_message) override;
 
    void SwapBuffers() override;
@@ -18,7 +23,11 @@ public:
    void SetOutputSize(int width, int height) override;
 
    GPUCore GetGPUCore() override { return GPUCORE_DIRECTX12; }
+#ifdef HAVE_DEKO3D
+   const char *Ident() override { return "deko3d"; }
+#else
    const char *Ident() override { return "DirectX 12"; }
+#endif
 
 private:
    /* The gpu that was told its device is lost, until it is restored. */

@@ -80,6 +80,9 @@ def check_c89(files):
         inc = INCLUDES + (["-isystem", "."] if f == "Common/GPU/Vulkan/VulkanHeap.c" else [])
         if f == "Common/GPU/Vulkan/VulkanHeap.c":
             inc = ["-isystem", "."]
+        # The console's library, by the header the checks have of it.
+        if f.startswith("Common/GPU/Deko3D/"):
+            inc = ["-DHAVE_DEKO3D", "-Dinline=__inline__", "-isystem", "Tools/deko3d/include"] + INCLUDES
         r = subprocess.run(cc + FLAGS + inc + [f], stderr=subprocess.PIPE, universal_newlines=True)
         if r.returncode:
             print("%s: not C89\n%s" % (f, r.stderr[:2000]))

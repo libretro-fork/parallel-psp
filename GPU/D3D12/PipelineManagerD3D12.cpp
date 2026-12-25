@@ -117,7 +117,7 @@ D3D12GamePipeline *PipelineManagerD3D12::GetOrCreatePipeline(pd3d12_layout_t *la
 	unsigned stride = useHwTransform ? decFmt->stride : (unsigned)sizeof(TransformedVertex);
 	pd3d12_pipeline_t *state = pd3d12_game_pipeline(device_, layout, &rasterKey, key.vsId, key.psId, attrs, count, stride);
 	if (!state) {
-		ERROR_LOG(Log::G3D, "D3D12: no pipeline for bank modules %u and %u", D3D12_BANK_ID_INDEX(key.vsId), D3D12_BANK_ID_INDEX(key.psId));
+		ERROR_LOG(Log::G3D, PD3D12_NAME ": no pipeline for bank modules %u and %u", D3D12_BANK_ID_INDEX(key.vsId), D3D12_BANK_ID_INDEX(key.psId));
 		// (kept, so that it is tried and reported once)
 		pipelines_.Insert(key, nullptr);
 		return nullptr;

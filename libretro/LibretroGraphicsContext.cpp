@@ -1,8 +1,13 @@
 
 #include "libretro/LibretroGraphicsContext.h"
+#ifndef __SWITCH__
 #include "libretro/LibretroGLContext.h"
 #include "libretro/LibretroGLCoreContext.h"
 #include "libretro/LibretroVulkanContext.h"
+#endif
+#ifdef HAVE_DEKO3D
+#include "libretro/LibretroD3D12Context.h"
+#endif
 #ifdef _WIN32
 #include "libretro/LibretroD3D11Context.h"
 #include "libretro/LibretroD3D12Context.h"
@@ -112,6 +117,7 @@ LibretroGraphicsContext *LibretroGraphicsContext::CreateGraphicsContext() {
 		preferred = Libretro::backend;
 
    std::string errorMessage;
+#ifndef __SWITCH__
 #ifndef USING_GLES2
 	if (preferred == RETRO_HW_CONTEXT_DUMMY || preferred == RETRO_HW_CONTEXT_OPENGL_CORE) {
 		ctx = new LibretroGLCoreContext();
@@ -135,7 +141,6 @@ LibretroGraphicsContext *LibretroGraphicsContext::CreateGraphicsContext() {
       delete ctx;
 	}
 
-#ifndef HAVE_LIBNX
 	if (preferred == RETRO_HW_CONTEXT_DUMMY || preferred == RETRO_HW_CONTEXT_VULKAN) {
 		ctx = new LibretroVulkanContext();
 
@@ -145,6 +150,15 @@ LibretroGraphicsContext *LibretroGraphicsContext::CreateGraphicsContext() {
 
       // Failed? Try next.
       delete ctx;
+	}
+#endif
+
+#ifdef HAVE_DEKO3D
+	if (preferred == RETRO_HW_CONTEXT_DUMMY || preferred == RETRO_HW_CONTEXT_DEKO3D) {
+		ctx = new LibretroD3D12Context();
+		if (ctx->InitAPI(nullptr, nullptr, &errorMessage))
+			return ctx;
+		delete ctx;
 	}
 #endif
 

@@ -1,34 +1,36 @@
-// Copyright (c) 2026- PPSSPP Project.
+/* Copyright (c) 2026- PPSSPP Project. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
+/* This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions. */
 
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
+/* This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details. */
 
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
+/* A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/ */
 
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 #pragma once
 
-// The Media Engine's YCbCr to RGB conversion over a run of a row, 16 pixels at a time with SSE2
-// or NEON, bit for bit what the scalar conversion gives:
-//   r = (298 (y - 16) + 409 (cr - 128) + 128) >> 8
-//   g = (298 (y - 16) - 100 (cb - 128) - 208 (cr - 128) + 128) >> 8
-//   b = (298 (y - 16) + 516 (cb - 128) + 128) >> 8
-// each clamped to 0..255, then packed with alpha zero. Kept to C so it can be tested on its own.
-//
-// yrow holds the run's luma, starting on the first pixel of a chroma sample; cbrow and crrow its
-// chroma. Returns how many pixels it did, a multiple of 16; the caller does the rest.
+/* The Media Engine's YCbCr to RGB conversion over a run of a row, 16 pixels at a time with SSE2
+ * or NEON, bit for bit what the scalar conversion gives:
+ * r = (298 (y - 16) + 409 (cr - 128) + 128) >> 8
+ * g = (298 (y - 16) - 100 (cb - 128) - 208 (cr - 128) + 128) >> 8
+ * b = (298 (y - 16) + 516 (cb - 128) + 128) >> 8
+ * each clamped to 0..255, then packed with alpha zero. Kept to C so it can be tested on its own.
+ *
+ * yrow holds the run's luma, starting on the first pixel of a chroma sample; cbrow and crrow its
+ * chroma. Returns how many pixels it did, a multiple of 16; the caller does the rest. */
 
 #include <stdint.h>
 #include <string.h>
+
+#include <retro_inline.h>
 
 #if defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
 #include <emmintrin.h>
@@ -42,23 +44,23 @@ enum {
 	MPEGCSC_5650 = 0,
 	MPEGCSC_5551 = 1,
 	MPEGCSC_4444 = 2,
-	MPEGCSC_8888 = 3,
+	MPEGCSC_8888 = 3
 };
 
 #if defined(MPEGCSC_SSE2)
 
-// Four 32-bit sums, shifted, for 4 pixels each in a..d, to 16 clamped bytes.
-static inline __m128i MpegCsc_Clamp16(__m128i a, __m128i b, __m128i c, __m128i d) {
+/* Four 32-bit sums, shifted, for 4 pixels each in a..d, to 16 clamped bytes. */
+static INLINE __m128i MpegCsc_Clamp16(__m128i a, __m128i b, __m128i c, __m128i d) {
 	return _mm_packus_epi16(_mm_packs_epi32(_mm_srai_epi32(a, 8), _mm_srai_epi32(b, 8)),
 		_mm_packs_epi32(_mm_srai_epi32(c, 8), _mm_srai_epi32(d, 8)));
 }
 
-static inline int MpegCscRow(uint8_t *out, int mode, const uint8_t *yrow, const uint8_t *cbrow,
+static INLINE int MpegCscRow(uint8_t *out, int mode, const uint8_t *yrow, const uint8_t *cbrow,
 	const uint8_t *crrow, int n) {
 	const __m128i zero = _mm_setzero_si128();
 	const __m128i k16 = _mm_set1_epi16(16), k128 = _mm_set1_epi16(128);
 	const __m128i k298 = _mm_set1_epi16(298), round = _mm_set1_epi32(128);
-	// (cb, cr) pairs against these: 409 cr, -100 cb - 208 cr, 516 cb.
+	/* (cb, cr) pairs against these: 409 cr, -100 cb - 208 cr, 516 cb. */
 	const __m128i kr = _mm_set1_epi32(409 << 16), kg = _mm_set1_epi32((int)(((uint32_t)(uint16_t)-208 << 16) | (uint16_t)-100));
 	const __m128i kb = _mm_set1_epi32(516);
 	int x;
@@ -70,7 +72,7 @@ static inline int MpegCscRow(uint8_t *out, int mode, const uint8_t *yrow, const 
 		__m128i yhi = _mm_sub_epi16(_mm_unpackhi_epi8(yv, zero), k16);
 		__m128i plo = _mm_mullo_epi16(ylo, k298), phi = _mm_mulhi_epi16(ylo, k298);
 		__m128i qlo = _mm_mullo_epi16(yhi, k298), qhi = _mm_mulhi_epi16(yhi, k298);
-		// 298 (y - 16) + 128 for the 16 pixels, four at a time.
+		/* 298 (y - 16) + 128 for the 16 pixels, four at a time. */
 		__m128i y0 = _mm_add_epi32(_mm_unpacklo_epi16(plo, phi), round);
 		__m128i y1 = _mm_add_epi32(_mm_unpackhi_epi16(plo, phi), round);
 		__m128i y2 = _mm_add_epi32(_mm_unpacklo_epi16(qlo, qhi), round);
@@ -81,7 +83,7 @@ static inline int MpegCscRow(uint8_t *out, int mode, const uint8_t *yrow, const 
 		__m128i r0 = _mm_madd_epi16(de0, kr), r1 = _mm_madd_epi16(de1, kr);
 		__m128i g0 = _mm_madd_epi16(de0, kg), g1 = _mm_madd_epi16(de1, kg);
 		__m128i b0 = _mm_madd_epi16(de0, kb), b1 = _mm_madd_epi16(de1, kb);
-		// Each chroma term twice, for its two pixels.
+		/* Each chroma term twice, for its two pixels. */
 		__m128i r = MpegCsc_Clamp16(_mm_add_epi32(y0, _mm_unpacklo_epi32(r0, r0)), _mm_add_epi32(y1, _mm_unpackhi_epi32(r0, r0)),
 			_mm_add_epi32(y2, _mm_unpacklo_epi32(r1, r1)), _mm_add_epi32(y3, _mm_unpackhi_epi32(r1, r1)));
 		__m128i g = MpegCsc_Clamp16(_mm_add_epi32(y0, _mm_unpacklo_epi32(g0, g0)), _mm_add_epi32(y1, _mm_unpackhi_epi32(g0, g0)),
@@ -123,12 +125,12 @@ static inline int MpegCscRow(uint8_t *out, int mode, const uint8_t *yrow, const 
 
 #elif defined(MPEGCSC_NEON)
 
-// 32-bit sums for 4 pixels each, shifted, to 8 clamped bytes.
-static inline uint8x8_t MpegCsc_Clamp8(int32x4_t a, int32x4_t b) {
+/* 32-bit sums for 4 pixels each, shifted, to 8 clamped bytes. */
+static INLINE uint8x8_t MpegCsc_Clamp8(int32x4_t a, int32x4_t b) {
 	return vqmovun_s16(vcombine_s16(vqshrn_n_s32(a, 8), vqshrn_n_s32(b, 8)));
 }
 
-static inline int MpegCscRow(uint8_t *out, int mode, const uint8_t *yrow, const uint8_t *cbrow,
+static INLINE int MpegCscRow(uint8_t *out, int mode, const uint8_t *yrow, const uint8_t *cbrow,
 	const uint8_t *crrow, int n) {
 	const int16x8_t k16 = vdupq_n_s16(16), k128 = vdupq_n_s16(128);
 	const int32x4_t round = vdupq_n_s32(128);
@@ -147,7 +149,7 @@ static inline int MpegCscRow(uint8_t *out, int mode, const uint8_t *yrow, const 
 		int32x4_t g0 = vmlal_n_s16(vmull_n_s16(vget_low_s16(d), -100), vget_low_s16(e), -208);
 		int32x4_t g1 = vmlal_n_s16(vmull_n_s16(vget_high_s16(d), -100), vget_high_s16(e), -208);
 		int32x4_t b0 = vmull_n_s16(vget_low_s16(d), 516), b1 = vmull_n_s16(vget_high_s16(d), 516);
-		// Each chroma term twice, for its two pixels.
+		/* Each chroma term twice, for its two pixels. */
 		int32x4x2_t rz0 = vzipq_s32(r0, r0), rz1 = vzipq_s32(r1, r1);
 		int32x4x2_t gz0 = vzipq_s32(g0, g0), gz1 = vzipq_s32(g1, g1);
 		int32x4x2_t bz0 = vzipq_s32(b0, b0), bz1 = vzipq_s32(b1, b1);
@@ -191,7 +193,7 @@ static inline int MpegCscRow(uint8_t *out, int mode, const uint8_t *yrow, const 
 
 #else
 
-static inline int MpegCscRow(uint8_t *out, int mode, const uint8_t *yrow, const uint8_t *cbrow,
+static INLINE int MpegCscRow(uint8_t *out, int mode, const uint8_t *yrow, const uint8_t *cbrow,
 	const uint8_t *crrow, int n) {
 	(void)out; (void)mode; (void)yrow; (void)cbrow; (void)crrow; (void)n;
 	return 0;

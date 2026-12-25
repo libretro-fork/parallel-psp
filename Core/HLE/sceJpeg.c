@@ -260,7 +260,7 @@ static int sceJpegMJpegCsc(u32 imageAddr, u32 yCbCrAddr, int widthHeight, int bu
 	width = (widthHeight >> 16) & 0xFFF;
 	height = widthHeight & 0xFFF;
 	if (result >= 0)
-		gpu_wrote_8888(imageAddr, width * height * 4, width);
+		gpu_wrote_pixels(imageAddr, width * height * 4, width, GE_CMODE_32BIT_ABGR8888);
 
 	if (usec != 0)
 		return hleDelayResult(result, "jpeg csc", usec);

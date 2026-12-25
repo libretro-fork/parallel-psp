@@ -272,26 +272,29 @@ bool TestVulkanVideoSurface() {
 		const u32 bytes = VideocodecFrameBufferLayout(32, 16, nullptr, offsets);
 		for (int i = 0; i < 8; ++i) buffers[i] = 0x08900000 + offsets[i];
 		memset(Memory::GetPointerWriteUnchecked(buffers[0]), 0xA5, bytes);
-		EXPECT_TRUE(RememberTiledVideoSurface(tiled, buffers, 32, 16, false));
-		EXPECT_TRUE(RememberTiledVideoSurface(tiled, buffers, 32, 16, false));
-		EXPECT_TRUE(FindTiledVideoSurface(buffers, 32, 16) == tiled);
+		EXPECT_TRUE(tiled_video_remember((gpu_video_t *)tiled, buffers, 32, 16, false));
+		EXPECT_TRUE(tiled_video_remember((gpu_video_t *)tiled, buffers, 32, 16, false));
+		EXPECT_TRUE(tiled_video_find(buffers, 32, 16) == (gpu_video_t *)tiled);
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 0);
 		// One CPU component read must make all eight components coherent together.
-		const u8 *luma, *cb, *cr;
-		EXPECT_TRUE(ReadTiledYCbCr(buffers, 32, 16, &luma, &cb, &cr));
+		const u8 *src[8];
+		int sizes[8];
+		u8 luma[32 * 16], cb[16 * 8], cr[16 * 8];
+		EXPECT_TRUE(MpegBaseFrame(buffers, 32, 16, src, sizes));
+		UntileYCbCr(luma, cb, cr, src, sizes, 32, 16);
 		for (int row = 0; row < 16; ++row) EXPECT_EQ_MEM(luma + row * 32, y.data() + row * width, 32);
 		for (int row = 0; row < 8; ++row) for (int x = 0; x < 16; ++x) {
 			EXPECT_EQ_HEX(cb[row * 16 + x], uv[row * width + x * 2]);
 			EXPECT_EQ_HEX(cr[row * 16 + x], uv[row * width + x * 2 + 1]);
 		}
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 1);
-		EXPECT_TRUE(!FindTiledVideoSurface(buffers, 32, 16));
-		EXPECT_TRUE(RememberTiledVideoSurface(tiled, buffers, 32, 16, false));
+		EXPECT_TRUE(!tiled_video_find(buffers, 32, 16));
+		EXPECT_TRUE(tiled_video_remember((gpu_video_t *)tiled, buffers, 32, 16, false));
 		Memory::WriteUnchecked_U8(0x69, buffers[7] | 0x40000000);
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 2);
 		EXPECT_EQ_HEX(Memory::ReadUnchecked_U8(buffers[7]), 0x69);
 		EXPECT_EQ_HEX(Memory::ReadUnchecked_U8(buffers[0]), y[0]);
-		ClearTiledVideoSurfaces();
+		tiled_video_clear();
 		tiled->Release();
 		printf("Video surfaces: GPU replacements avoid readback; RGB/YUV RAM aliases, CPU writes, padding and between-frame materialization pass\n");
 		EXPECT_TRUE(gpu->GetVideoDrawContext() == context.draw);

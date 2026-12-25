@@ -1,191 +1,90 @@
-// Copyright (c) 2012- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
-
-
-
-// Simulation of the hardware video/audio decoders.
-// High level emulation: the PSMF demuxed with libretro-common's rpsmf, the video decoded by
-// AvcDecoder (rh264), the audio by MpegDemux and the audio decoders.
+/* Simulation of the hardware video/audio decoders.
+ * High level emulation: the PSMF demuxed with libretro-common's rpsmf, the video decoded by
+ * AvcDecoder (rh264), the audio by MpegDemux and the audio decoders. */
 
 #pragma once
 
-// An approximation of what the interface will look like. Similar to JPCSP's.
+#include "Common/Serialize/SerializeC.h"
 
-#include <vector>
-#include "Common/CommonTypes.h"
-#include "Core/HLE/sceMpeg.h"
-#include "Core/HW/MpegDemux.h"
-#include "Core/HW/AudioDecoder.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-namespace Draw { class Texture; }
-class PointerWrap;
-class AvcDecoder;
-struct rpsmf;
+typedef struct media_engine media_engine_t;
 
-inline s64 getMpegTimeStamp(const u8 *buf) {
-	return (s64)buf[5] | ((s64)buf[4] << 8) | ((s64)buf[3] << 16) | ((s64)buf[2] << 24) 
-		| ((s64)buf[1] << 32) | ((s64)buf[0] << 36);
+media_engine_t *media_engine_new(void);
+void media_engine_free(media_engine_t *e);
+/* Resolves device-owned frames before a graphics context is destroyed. */
+void media_engines_release_gpu(void);
+void media_engine_state(PointerWrap *p, media_engine_t *e);
+
+/* A movie whose first size bytes, with its header, are at data. ring_size is how much of it is held. */
+bool media_engine_load(media_engine_t *e, const u8 *data, int size, int ring_size);
+/* From the start again. */
+void media_engine_reload(media_engine_t *e);
+/* What there is of the video stream is decoded from now on. */
+bool media_engine_open(media_engine_t *e);
+/* Returns how much was added: all, or nothing if the ring is too full. */
+int media_engine_add(media_engine_t *e, const u8 *data, int size);
+/* How much can be. */
+int media_engine_space(const media_engine_t *e);
+int media_engine_audio_space(const media_engine_t *e);
+
+/* A video stream the game says there is. */
+void media_engine_add_video_stream(media_engine_t *e, int number);
+bool media_engine_set_video_stream(media_engine_t *e, int number);
+void media_engine_set_audio_stream(media_engine_t *e, int number);
+
+/* The next frame, in one of GE_CMODE_*. With skip its pixels aren't wanted. False if there is none. */
+bool media_engine_step(media_engine_t *e, int pixel_mode, bool skip);
+/* The last step ended because the decoder wants more time. */
+bool media_engine_is_busy(const media_engine_t *e);
+/* False if it isn't there yet. */
+bool media_engine_seek(media_engine_t *e, s64 time_stamp, int pixel_mode);
+/* PMP (homebrew) video: one access unit decoded. True when there is a new frame. */
+bool media_engine_decode_unit(media_engine_t *e, const u8 *data, int size, int pixel_mode);
+/* Sets the time stamps to 0, for such a video. */
+void media_engine_start_pmp(media_engine_t *e);
+
+/* The current frame, in the pixel mode it was last converted to, and its size. NULL without one. */
+const u8 *media_engine_frame(media_engine_t *e, int *width, int *height);
+int media_engine_width(const media_engine_t *e);
+/* Writes it to the game's memory, and tells the GPU. stride is in pixels. */
+void media_engine_write(media_engine_t *e, u32 address, int stride, int pixel_mode);
+void media_engine_write_range(media_engine_t *e, u32 address, int stride, int pixel_mode,
+	int x, int y, int width, int height);
+/* The clipped rectangle of a frame as rows of a PSP's picture, swizzled if asked. Returns the bytes at
+ * dest the caller must own: a line's times height, and if it's swizzled of whole blocks of 8 lines. */
+int media_engine_write_rows(u8 *dest, bool swizzle, int stride, int pixel_mode, const u8 *src,
+	int src_width, int src_height, int x, int y, int width, int height);
+
+/* A frame of audio, 2048 samples in stereo. Returns the bytes, 0 if there is none. */
+int media_engine_audio(media_engine_t *e, u32 address);
+
+/* From the start of the movie. The video's is after the current frame. */
+s64 media_engine_video_time(const media_engine_t *e);
+s64 media_engine_audio_time(const media_engine_t *e);
+s64 media_engine_duration(const media_engine_t *e);
+bool media_engine_video_ended(const media_engine_t *e);
+bool media_engine_audio_ended(media_engine_t *e);
+
+#ifdef __cplusplus
 }
-
-class MediaEngine {
-public:
-	MediaEngine();
-	~MediaEngine();
-
-	// Resolve device-owned frames before a graphics context is destroyed.
-	static void ReleaseGpuFrames();
-	void closeMedia();
-	bool loadStream(const u8 *buffer, int readSize, int RingbufferSize);
-	bool reloadStream();
-	bool addVideoStream(int streamNum, int streamId = -1);
-	// open the mpeg context
-	bool openContext(bool keepReadPos = false);
-	bool IsVideoDecodeBusy() const { return m_videoBusy; }
-	void closeContext();
-
-	// Returns number of packets actually added. I guess the buffer might be full.
-	int addStreamData(const u8 *buffer, int addSize);
-	bool seekTo(s64 timestamp, int videoPixelMode);
-
-	bool setVideoStream(int streamNum, bool force = false);
-	// TODO: Return false if the stream doesn't exist.
-	bool setAudioStream(int streamNum);
-
-	u8 *getFrameImage();
-	bool WasGpuVideoWrite() const { return m_gpuVideoWrite; }
-	int getRemainSize();
-	int getAudioRemainSize();
-
-	bool stepVideo(int videoPixelMode, bool skipFrame = false);
-	int writeVideoImage(u32 bufferPtr, int frameWidth = 512, int videoPixelMode = 3);
-	int writeVideoImageWithRange(u32 bufferPtr, int frameWidth, int videoPixelMode,
-	                             int xpos, int ypos, int width, int height);
-	// Writes the clipped rect of a decoded frame as PSP rows, swizzled if asked. Returns the
-	// destination bytes the caller must own: (frameWidth * bpp) * height.
-	static int WriteVideoRows(u8 *dest, bool swizzle, int frameWidth, int videoPixelMode,
-		const u8 *src, int srcWidth, int srcHeight, int xpos, int ypos, int width, int height);
-	int getAudioSamples(u32 bufferPtr);
-
-	// PMP (homebrew) video: one access unit decoded, and the frame it gave, if any, converted
-	// into the image writeVideoImage hands out. True when there is a new frame.
-	bool decodeAccessUnit(const u8 *data, int size, int videoPixelMode);
-
-	s64 getVideoTimeStamp();
-	s64 getAudioTimeStamp();
-	s64 getLastTimeStamp();
-
-	bool IsVideoEnd() { return m_isVideoEnd; }
-	bool IsNoAudioData();
-	bool IsActuallyPlayingAudio();
-	int VideoWidth() { return m_desWidth; }
-
-	void DoState(PointerWrap &p);
-
-private:
-	int writeVideoRect(u32 bufferPtr, int frameWidth, int videoPixelMode,
-		int xpos, int ypos, int width, int height, const char *tag);
-	bool SetupStreams();
-	int getNextAudioFrame(const u8 **buf, int *headerCode1, int *headerCode2);
-
-	// The program stream, fed from the ring a pack at a time; false when the ring has nothing.
-	bool demuxMore();
-	// The next whole access unit of the selected video stream, where it lies in m_au: valid
-	// until the next demuxMore().
-	bool takeAccessUnit(bool streamEnded, const u8 **unit, size_t *size, s64 *pts);
-	size_t auSize() const { return m_au.size() - m_auHead; }
-	// A decoded frame: the time it stands for, and its pixels unless skipped.
-	bool frameDecoded(int videoPixelMode, bool skipFrame);
-	// Whether the whole program stream the header promised has gone to the demuxer.
-	bool streamFed() const;
-	void clearUnits();
-	bool ensureFramePixels();
-	void DoVideoState(PointerWrap &p, bool open);
-	void dropOldestPts();
-
-public:  // TODO: Very little of this below should be public.
-	// The current frame, in the pixel mode it was last converted to, m_desWidth wide.
-	u8 *m_buffer = nullptr;
-
-	int m_desWidth = 0;
-	int m_desHeight = 0;
-	s64 m_videopts = 0;
-
-	s64 m_firstTimeStamp = 0;
-	s64 m_lastTimeStamp = 0;
-
-	bool m_isVideoEnd = false;
-
-private:
-	// The video side: the demuxer over the program stream, the decoder of the selected stream,
-	// and that stream's bytes as they come, until they make an access unit. Where in them each
-	// packet with a time stamp began, and the stamps of units decoded but not yet shown.
-	bool m_contextOpen = false;
-	struct rpsmf *m_psmf = nullptr;
-	AvcDecoder *m_avc = nullptr;
-	Draw::Texture *m_gpuVideoFrame = nullptr;
-	bool m_cpuFrameReady = true;
-	bool m_gpuVideoWrite = false;
-	// The stream's bytes from m_auHead on; what is before it was taken, and goes when demuxMore
-	// next appends, so a unit is decoded where it lies and the rest moved once, not per unit.
-	std::vector<u8> m_au;
-	size_t m_auHead = 0;
-	// The unit a busy decoder is offered again: it wants the same bytes at the same address
-	// (retro_video_decode_interface). They stay in m_au, which only demuxMore() moves, and that
-	// waits until the unit is taken. After a load they are in m_decodeUnit.
-	const u8 *m_retryUnit = nullptr;
-	size_t m_retrySize = 0;
-	std::vector<u8> m_decodeUnit;
-	bool m_retryDecode = false;
-	bool m_videoBusy = false;
-	s64 m_retryPts = -1;
-	size_t m_auBase = 0;  // video bytes taken before m_au[0]
-	size_t m_auScan = 0;
-	bool m_auHasSlice = false;
-	std::vector<std::pair<size_t, s64>> m_auPts;
-	std::vector<s64> m_pendingPts;
-	std::vector<size_t> m_packEnds;  // packs read but not used up: where their video ends
-	bool m_packPending = false;
-	s64 m_psFed = 0;     // program stream bytes given to the demuxer
-	s64 m_psSize = 0;    // and how many the header says there are; 0 unknown
-	u8 m_videoStreamIds[16]{};
-
-	int m_videoStream = -1;
-	int m_expectedVideoStreams = 0;
-
-	// Used by the demuxer.
-	int m_audioStream = -1;
-
-	int m_decodingsize = 0;
-	buffer_queue_t m_pdata{};
-
-	s64 m_lastPts = -1;
-
-	mpeg_demux_t *m_demux = nullptr;
-	audio_decoder_t m_audioContext{};
-	s64 m_audiopts = 0;
-
-	// used for audio type 
-	int m_audioType = 0;
-
-	int m_ringbuffersize = 0;
-
-	// Saved whole, so zeroed past what a header fills in rather than holding whatever the heap had.
-	u8 m_mpegheader[0x10000]{};  // TODO: Allocate separately
-	int m_mpegheaderReadPos = 0;
-	int m_mpegheaderSize = 0;
-};
-
+#endif

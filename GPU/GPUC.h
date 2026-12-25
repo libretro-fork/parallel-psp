@@ -6,6 +6,17 @@
 
 #include "Common/CommonTypes.h"
 
+#ifndef __cplusplus
+/* GEBufferFormat, and with the same numbers what sceMpeg and scePsmf have for pixels: GPU/ge_constants.h */
+enum
+{
+	GE_CMODE_16BIT_BGR5650 = 0,
+	GE_CMODE_16BIT_ABGR5551,
+	GE_CMODE_16BIT_ABGR4444,
+	GE_CMODE_32BIT_ABGR8888
+};
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -18,8 +29,27 @@ bool gpu_memory_copy(u32 dest, u32 src, int size);
 bool gpu_memory_set(u32 dest, u8 value, int size);
 /* A copy the CPU makes of what may be a decoded video frame. */
 void gpu_notify_video_copy(u32 dest, u32 src, int size);
-/* The CPU wrote 32-bit pixels, stride of them to a line, over what may be a framebuffer. */
-void gpu_wrote_8888(u32 dest, int size, int stride);
+/* The CPU wrote pixels of a GEBufferFormat, stride of them to a line, over what may be a framebuffer. */
+void gpu_wrote_pixels(u32 dest, int size, int stride, int format);
+/* Guest memory changed, and what the GPU has of it is probably old. */
+void gpu_memory_changed(u32 address, int size);
+
+/* A decoded picture that stays on the GPU: a Draw::Texture. */
+typedef struct gpu_video gpu_video_t;
+struct video_hw_frame;
+
+bool gpu_video_supported(void);
+/* Takes the frame's lease with it, but not if it returns NULL. */
+gpu_video_t *gpu_video_import(const struct video_hw_frame *frame);
+void gpu_video_add_ref(gpu_video_t *video);
+void gpu_video_release(gpu_video_t *video);
+/* To 32-bit pixels, or as Y, Cb, Cr and nothing for each of them. stride is in pixels. */
+bool gpu_video_read(gpu_video_t *video, u8 *pixels, int stride);
+bool gpu_video_read_planes(gpu_video_t *video, u8 *pixels, int stride);
+/* Makes it what is at the address, in 32-bit pixels. */
+bool gpu_video_write(gpu_video_t *video, u32 address, int stride, int width, int height);
+/* Closes a decoder once the GPU has done with its pictures. False if nothing does that. */
+bool gpu_video_close_decoder(void (*close)(void *), void *decoder);
 
 #ifdef __cplusplus
 }

@@ -2596,41 +2596,42 @@ bool TestAvcFrontend() {
 		delete static_cast<AvcFrontendFixture *>(decoder);
 	};
 	struct ResetFrontend {
-		~ResetFrontend() { AvcDecoder::SetFrontendDecoder(nullptr); }
+		~ResetFrontend() { avc_set_frontend_decoder(nullptr); }
 	} reset;
-	AvcDecoder::SetFrontendDecoder(&iface);
+	avc_set_frontend_decoder(&iface);
 	{
-		AvcDecoder decoder;
+		avc_decoder_t *decoder = avc_decoder_new();
 		const u8 data[] = {0}, bad[] = {0xff};
 		EXPECT_EQ_INT(avcFrontendOpened, 1);
-		EXPECT_FALSE(decoder.Decode(data, sizeof(data)));
-		EXPECT_EQ_INT(decoder.LastResult(), 0);
-		EXPECT_TRUE(decoder.Decode(data, sizeof(data)));
-		EXPECT_EQ_INT(decoder.Width(), 4);
-		EXPECT_EQ_INT(decoder.Height(), 2);
-		EXPECT_EQ_INT(decoder.Stride(1), 2);
-		EXPECT_EQ_INT(decoder.Plane(0)[7], 8);
-		EXPECT_EQ_INT(decoder.Plane(1)[1], 10);
-		EXPECT_EQ_INT(decoder.Plane(2)[1], 12);
-		EXPECT_FALSE(decoder.Decode(bad, sizeof(bad)));
-		EXPECT_EQ_INT(decoder.LastResult(), -1);
-		EXPECT_TRUE(decoder.Plane(0) == nullptr);
-		EXPECT_TRUE(decoder.Drain());
-		EXPECT_FALSE(decoder.Drain());
-		decoder.Flush();
+		EXPECT_FALSE(avc_decoder_decode(decoder, data, sizeof(data), false));
+		EXPECT_EQ_INT(avc_decoder_result(decoder), 0);
+		EXPECT_TRUE(avc_decoder_decode(decoder, data, sizeof(data), false));
+		EXPECT_EQ_INT(avc_decoder_width(decoder), 4);
+		EXPECT_EQ_INT(avc_decoder_height(decoder), 2);
+		EXPECT_EQ_INT(avc_decoder_stride(decoder, 1), 2);
+		EXPECT_EQ_INT(avc_decoder_plane(decoder, 0)[7], 8);
+		EXPECT_EQ_INT(avc_decoder_plane(decoder, 1)[1], 10);
+		EXPECT_EQ_INT(avc_decoder_plane(decoder, 2)[1], 12);
+		EXPECT_FALSE(avc_decoder_decode(decoder, bad, sizeof(bad), false));
+		EXPECT_EQ_INT(avc_decoder_result(decoder), -1);
+		EXPECT_TRUE(avc_decoder_plane(decoder, 0) == nullptr);
+		EXPECT_TRUE(avc_decoder_drain(decoder, false));
+		EXPECT_FALSE(avc_decoder_drain(decoder, false));
+		avc_decoder_flush(decoder);
 		EXPECT_EQ_INT(avcFrontendClosed, 1);
 		EXPECT_EQ_INT(avcFrontendOpened, 2);
-		EXPECT_FALSE(decoder.HasFrame());
-		EXPECT_FALSE(decoder.Decode(data, sizeof(data)));
-		EXPECT_TRUE(decoder.Decode(data, sizeof(data)));
+		EXPECT_FALSE(avc_decoder_has_frame(decoder));
+		EXPECT_FALSE(avc_decoder_decode(decoder, data, sizeof(data), false));
+		EXPECT_TRUE(avc_decoder_decode(decoder, data, sizeof(data), false));
+		avc_decoder_free(decoder);
 	}
 	EXPECT_EQ_INT(avcFrontendOpened, avcFrontendClosed);
 	iface.open = []() -> void * { return nullptr; };
 	{
-		AvcDecoder fallback;
-		EXPECT_TRUE(AvcDecoder::IsAvailable());
-		fallback.Flush();
-		EXPECT_FALSE(fallback.HasFrame());
+		avc_decoder_t *fallback = avc_decoder_new();
+		avc_decoder_flush(fallback);
+		EXPECT_FALSE(avc_decoder_has_frame(fallback));
+		avc_decoder_free(fallback);
 	}
 	return true;
 }

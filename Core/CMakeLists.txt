@@ -311,11 +311,11 @@ add_library(Core STATIC
 	HLE/sceKernelTime.h
 	HLE/sceKernelVTimer.c
 	HLE/sceKernelVTimer.h
-	HLE/sceVideocodec.cpp
+	HLE/sceVideocodec.c
 	HLE/sceVideocodec.h
-	HLE/sceMpeg.cpp
+	HLE/sceMpeg.c
 	HLE/sceMpeg.h
-	HLE/sceMpegbase.cpp
+	HLE/sceMpegbase.c
 	HLE/sceMpegbase.h
 	HLE/MpegCscRow.h
 	HLE/sceNet.cpp
@@ -368,7 +368,7 @@ add_library(Core STATIC
 	HLE/sceParseUri.h
 	HLE/scePower.c
 	HLE/scePower.h
-	HLE/scePsmf.cpp
+	HLE/scePsmf.c
 	HLE/scePsmf.h
 	HLE/sceReg.c
 	HLE/sceReg.h
@@ -421,14 +421,14 @@ add_library(Core STATIC
 	HW/Display.h
 	HW/GpioMMIO.c
 	HW/GpioMMIO.h
-	HW/VideoMemoryHost.cpp
-	HW/TiledVideoSurface.cpp
+	HW/VideoMemoryHost.c
+	HW/TiledVideoSurface.c
 	HW/TiledVideoSurface.h
-	HW/VideoMemory.cpp
+	HW/VideoMemory.c
 	HW/VideoMemory.h
-	HW/AvcDecoder.cpp
+	HW/AvcDecoder.c
 	HW/AvcDecoder.h
-	HW/MediaEngine.cpp
+	HW/MediaEngine.c
 	HW/MediaEngine.h
 	HW/MpegDemux.c
 	HW/MpegDemux.h

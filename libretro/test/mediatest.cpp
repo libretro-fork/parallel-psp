@@ -4,17 +4,25 @@
  * the Free Software Foundation, version 2.0 or later versions.
  */
 
-/* MediaEngine::WriteVideoRows against a scalar reference: every pixel mode,
+/* media_engine_write_rows against a scalar reference: every pixel mode,
  * clipped and offset ranges, destination lines narrower than the frame and
  * heights that are not a multiple of the 8-row swizzle block. Guard bytes
- * around each destination catch any write past what the caller owns. */
+ * around each destination catch any write past what the caller owns.
+ * Then PSMF headers that promise more streams and entry points than there is memory. */
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
 
+#include "Core/CoreParameter.h"
+#include "Core/HLE/ErrorCodes.h"
+#include "Core/HLE/HLE.h"
+#include "Core/HLE/scePsmf.h"
 #include "Core/HW/MediaEngine.h"
+#include "Core/MIPS/MIPS.h"
+#include "Core/MemMap.h"
+#include "Core/System.h"
 #include "GPU/Common/TextureDecoder.h"
 #include "GPU/ge_constants.h"
 
@@ -58,7 +66,7 @@ static void RunCase(int mode, bool swizzle, int frameWidth, int srcW, int srcH,
 		unsigned char guard[GUARD];
 		memset(guard, GUARD_BYTE, sizeof(guard));
 		std::vector<unsigned char> src0((size_t)srcW * srcH * bpp, 1);
-		const int ret0 = MediaEngine::WriteVideoRows(guard, swizzle, frameWidth, mode,
+		const int ret0 = media_engine_write_rows(guard, swizzle, frameWidth, mode,
 			src0.data(), srcW, srcH, x, y, w, h);
 		CHECK(ret0 == 0, "empty write returned %d", ret0);
 		for (int i = 0; i < GUARD; i++)
@@ -75,7 +83,7 @@ static void RunCase(int mode, bool swizzle, int frameWidth, int srcW, int srcH,
 	unsigned char *dest = buf.data() + GUARD;
 	std::vector<unsigned char> before(dest, dest + owned);
 
-	const int ret = MediaEngine::WriteVideoRows(dest, swizzle, frameWidth, mode,
+	const int ret = media_engine_write_rows(dest, swizzle, frameWidth, mode,
 		src.data(), srcW, srcH, x, y, w, h);
 	CHECK(ret == line * h, "mode %d swz %d fw %d (%d,%d %dx%d): returned %d, want %d",
 		mode, swizzle, frameWidth, x, y, w, h, ret, line * h);
@@ -120,6 +128,66 @@ static void RunCase(int mode, bool swizzle, int frameWidth, int srcW, int srcH,
 		mode, swizzle, frameWidth, x, y, w, h);
 }
 
+static u32 Call(u32 nid, u32 a0, u32 a1) {
+	const HLEFunction *func = GetHLEFunc("scePsmf", nid);
+	currentMIPS->r[MIPS_REG_A0] = a0;
+	currentMIPS->r[MIPS_REG_A1] = a1;
+	func->func();
+	return currentMIPS->r[MIPS_REG_V0];
+}
+
+/* A movie's header in the last size bytes of RAM, with one video stream and its entry points at
+ * ep_offset, saying it has streams and ep_count of them. */
+static void RunHeader(u32 size, int streams, u32 ep_offset, u32 ep_count, u32 want, u32 want_streams, u32 want_ep) {
+	const u32 psmf = 0x08900000, header = 0x08000000 + Memory::g_MemorySize - size;
+	unsigned char *data = Memory::GetPointerWriteUnchecked(header);
+	const u32 fields[4] = { 0x464D5350, 0x35313030, 0x00080000, 0x00100000 };
+	memset(data, 0, size);
+	memcpy(data, fields, size < 16 ? size : 16);
+	if (size >= 0x82) {
+		data[0x80] = (unsigned char)(streams >> 8);
+		data[0x81] = (unsigned char)streams;
+	}
+	if (size >= 0x92) {
+		data[0x82] = 0xE0;
+		for (int i = 0; i < 4; i++) {
+			data[0x86 + i] = (unsigned char)(ep_offset >> (24 - i * 8));
+			data[0x8A + i] = (unsigned char)(ep_count >> (24 - i * 8));
+		}
+		data[0x8E] = 480 / 16;
+		data[0x8F] = 272 / 16;
+	}
+	const u32 got = Call(0xC22C8327, psmf, header);
+	CHECK(got == want, "header of %u bytes: %08x, want %08x", size, got, want);
+	if (got != 0)
+		return;
+	const u32 got_streams = Call(0xEAED89CD, psmf, 0), got_ep = Call(0x7491C438, psmf, 0);
+	CHECK(got_streams == want_streams, "header of %u bytes: %u streams, want %u", size, got_streams, want_streams);
+	CHECK(got_ep == want_ep, "header of %u bytes: %u entry points, want %u", size, got_ep, want_ep);
+}
+
+static void RunHeaders() {
+	Memory::g_MemorySize = Memory::RAM_NORMAL_SIZE;
+	PSP_CoreParameter().cpuCore = CPUCore::INTERPRETER;
+	if (!Memory::Init(Memory::MemMapSetupFlags::Default)) {
+		CHECK(false, "no guest memory");
+		return;
+	}
+	currentMIPS = &mipsr4k;
+	Register_scePsmf();
+	__PsmfInit();
+	RunHeader(0x800, 1, 0x100, 5, 0, 1, 5);
+	/* Cut off: what there is room for. */
+	RunHeader(0x800, 1, 0x100, 0x20000000, 0, 1, (0x800 - 0x100) / 10);
+	RunHeader(0x800, 1, 0xFFFFFFF0, 5, 0, 1, 0);
+	RunHeader(0x92 + 16, 0xFFFF, 0x92, 1, 0, 2, 1);
+	RunHeader(0x82, 3, 0, 0, 0, 0, 0);
+	/* Not even the fixed part. */
+	RunHeader(0x40, 0, 0, 0, SCE_KERNEL_ERROR_ILLEGAL_ADDRESS, 0, 0);
+	__PsmfShutdown();
+	Memory::Shutdown();
+}
+
 int main() {
 	static const int modes[] = {
 		GE_CMODE_16BIT_BGR5650, GE_CMODE_16BIT_ABGR5551,
@@ -146,10 +214,11 @@ int main() {
 			RunCase(mode, swz, 512, 480, 272, 0, 0, 0, 0);
 		}
 	}
+	RunHeaders();
 	if (failures) {
 		printf("mediatest: %d failures\n", failures);
 		return 1;
 	}
-	printf("mediatest: all video row writes match the reference\n");
+	printf("mediatest: all video row writes match the reference, and broken headers stay inside memory\n");
 	return 0;
 }

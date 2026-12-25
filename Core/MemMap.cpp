@@ -121,9 +121,9 @@ static MemoryView views[] = {
 	// implement those.
 };
 
-bool ProtectVideoPages(uint32_t address, uint32_t size, bool protect) {
+extern "C" bool ProtectVideoPages(uint32_t address, uint32_t size, bool protect) {
 #if PPSSPP_VIDEO_MEMORY_FAULTS
-	address = VideoMemory::CanonicalAddress(address);
+	address = video_memory_canonical(address);
 	const bool vram = address >= 0x04000000 && (uint64_t)address + size <= 0x04200000;
 	const bool ram = address >= 0x08000000 && (uint64_t)address + size <= (uint64_t)0x08000000 + g_MemorySize;
 	if (!ram && !vram) return false;
@@ -133,7 +133,7 @@ bool ProtectVideoPages(uint32_t address, uint32_t size, bool protect) {
 		if (!(view.flags & (MV_IS_PRIMARY_RAM | MV_IS_EXTRA1_RAM | MV_IS_EXTRA2_RAM)) && !vramView)
 			continue;
 		if (!*view.out_ptr || !view.size) continue;
-		const uint32_t start = VideoMemory::CanonicalAddress(view.virtual_address);
+		const uint32_t start = video_memory_canonical(view.virtual_address);
 		const uint64_t lo = std::max((uint64_t)address, (uint64_t)start);
 		const uint64_t hi = std::min((uint64_t)address + size, (uint64_t)start + view.size);
 		if (hi <= lo) continue;
@@ -154,14 +154,14 @@ bool ProtectVideoPages(uint32_t address, uint32_t size, bool protect) {
 #endif
 }
 
-bool VideoGuestAddress(uintptr_t hostAddress, uint32_t *guestAddress) {
+extern "C" bool VideoGuestAddress(uintptr_t hostAddress, uint32_t *guestAddress) {
 	for (const auto &view : views) {
 		const bool vramView = (view.virtual_address & 0x3F800000) == 0x04000000;
 		if ((!(view.flags & (MV_IS_PRIMARY_RAM | MV_IS_EXTRA1_RAM | MV_IS_EXTRA2_RAM)) && !vramView) || !*view.out_ptr)
 			continue;
 		const uintptr_t start = (uintptr_t)*view.out_ptr;
 		if (hostAddress >= start && hostAddress - start < view.size) {
-			*guestAddress = VideoMemory::CanonicalAddress(view.virtual_address + (uint32_t)(hostAddress - start));
+			*guestAddress = video_memory_canonical(view.virtual_address + (uint32_t)(hostAddress - start));
 			return true;
 		}
 	}

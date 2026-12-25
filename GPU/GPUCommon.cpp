@@ -2112,8 +2112,58 @@ void gpu_notify_video_copy(u32 dest, u32 src, int size) {
 	gpu->NotifyVideoCopy(dest, src, size);
 }
 
-void gpu_wrote_8888(u32 dest, int size, int stride) {
-	gpu->PerformWriteFormattedFromMemory(dest, size, stride, GE_FORMAT_8888);
+void gpu_wrote_pixels(u32 dest, int size, int stride, int format) {
+	gpu->PerformWriteFormattedFromMemory(dest, size, stride, (GEBufferFormat)format);
+}
+
+void gpu_memory_changed(u32 address, int size) {
+	gpu->InvalidateCache(address, size, GPU_INVALIDATE_HINT);
+}
+
+bool gpu_video_supported() {
+	Draw::DrawContext *draw = gpu ? gpu->GetVideoDrawContext() : nullptr;
+	return draw && draw->SupportsVideoImport();
+}
+
+gpu_video_t *gpu_video_import(const video_hw_frame *frame) {
+	return (gpu_video_t *)gpu->GetVideoDrawContext()->ImportVideoFrame(*frame);
+}
+
+void gpu_video_add_ref(gpu_video_t *video) {
+	((Draw::Texture *)video)->AddRef();
+}
+
+void gpu_video_release(gpu_video_t *video) {
+	((Draw::Texture *)video)->Release();
+}
+
+bool gpu_video_read(gpu_video_t *video, u8 *pixels, int stride) {
+	Draw::DrawContext *draw = gpu ? gpu->GetDrawContext() : nullptr;
+	return draw && draw->ReadVideoTexture((Draw::Texture *)video, pixels, stride);
+}
+
+bool gpu_video_read_planes(gpu_video_t *video, u8 *pixels, int stride) {
+	Draw::DrawContext *draw = gpu ? gpu->GetDrawContext() : nullptr;
+	if (!draw)
+		return false;
+	const bool temporaryFrame = draw->BeginVideoMemoryAccess();
+	const bool copied = draw->ReadVideoPlanes((Draw::Texture *)video, pixels, stride);
+	draw->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
+	gpu->GetFramebufferManagerCommon()->RebindFramebuffer("Tiled video CPU access");
+	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
+	draw->EndVideoMemoryAccess(temporaryFrame);
+	if (copied)
+		++gpuStats.perFrame.numVideoReadbacks;
+	return copied;
+}
+
+bool gpu_video_write(gpu_video_t *video, u32 address, int stride, int width, int height) {
+	return gpu && gpu->WriteVideoTexture(address, stride, width, height, (Draw::Texture *)video);
+}
+
+bool gpu_video_close_decoder(void (*close)(void *), void *decoder) {
+	Draw::DrawContext *draw = gpu ? gpu->GetDrawContext() : nullptr;
+	return draw && draw->DeferVideoDecoderClose(close, decoder);
 }
 
 void gpu_process_lists() {

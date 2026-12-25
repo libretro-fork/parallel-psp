@@ -156,8 +156,8 @@ void GPU_D3D12::FinishDeferred() {
 
 void GPU_D3D12::DeviceLost() {
 	ResolveAllVideoMemory();
-	ClearTiledVideoSurfaces();
-	MediaEngine::ReleaseGpuFrames();
+	tiled_video_clear();
+	media_engines_release_gpu();
 	if (shaderCachePath_.Valid())
 		SaveCache(shaderCachePath_);
 	pipelineManager_->DeviceLost();

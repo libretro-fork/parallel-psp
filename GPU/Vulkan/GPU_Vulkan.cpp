@@ -314,8 +314,8 @@ void GPU_Vulkan::CheckRenderResized(const DisplayLayoutConfig &config) {
 
 void GPU_Vulkan::DeviceLost() {
 	ResolveAllVideoMemory();
-	ClearTiledVideoSurfaces();
-	MediaEngine::ReleaseGpuFrames();
+	tiled_video_clear();
+	media_engines_release_gpu();
 	// draw_ is normally actually still valid here in Vulkan. But we null it out in GPUCommonHW::DeviceLost so we don't try to use it again.
 	// So, we have to save it here to be able to call ReleaseCompileQueue().
 	Draw::DrawContext *draw = draw_;

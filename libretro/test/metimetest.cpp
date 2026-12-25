@@ -11,11 +11,11 @@
 static std::vector<u8> Save() {
 	u8 *ptr = nullptr;
 	PointerWrap measure(&ptr, PointerWrap::MODE_MEASURE);
-	__VideocodecDoState(measure);
+	__VideocodecDoState(&measure);
 	std::vector<u8> buf(measure.Offset());
 	ptr = buf.data();
 	PointerWrap write(&ptr, PointerWrap::MODE_WRITE);
-	__VideocodecDoState(write);
+	__VideocodecDoState(&write);
 	return buf;
 }
 
@@ -35,7 +35,7 @@ int main() {
 	u8 *ptr = state.data();
 	PointerWrap read(&ptr, PointerWrap::MODE_READ);
 	read.SetReadEnd(state.data() + state.size());
-	__VideocodecDoState(read);
+	__VideocodecDoState(&read);
 	const int loaded = read.Failed() ? -1 : MEScheduleJob(1000);
 
 	printf("first job %dus; a 1ms job 2ms later waits %dus, and after a load %dus\n", first, straight, loaded);

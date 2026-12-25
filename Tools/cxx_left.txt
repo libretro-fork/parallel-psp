@@ -121,8 +121,6 @@ Core/HLE/sceGe.cpp
 Core/HLE/sceHttp.cpp
 Core/HLE/sceKernel.cpp
 Core/HLE/sceKernelModule.cpp
-Core/HLE/sceMpeg.cpp
-Core/HLE/sceMpegbase.cpp
 Core/HLE/sceNet.cpp
 Core/HLE/sceNetAdhoc.cpp
 Core/HLE/sceNetAdhocMatching.cpp
@@ -131,14 +129,7 @@ Core/HLE/sceNetInet.cpp
 Core/HLE/sceNetResolver.cpp
 Core/HLE/sceNp.cpp
 Core/HLE/sceNp2.cpp
-Core/HLE/scePsmf.cpp
 Core/HLE/sceUtility.cpp
-Core/HLE/sceVideocodec.cpp
-Core/HW/AvcDecoder.cpp
-Core/HW/MediaEngine.cpp
-Core/HW/TiledVideoSurface.cpp
-Core/HW/VideoMemory.cpp
-Core/HW/VideoMemoryHost.cpp
 Core/Instance.cpp
 Core/MIPS/ARM/ArmAsm.cpp
 Core/MIPS/ARM/ArmCompALU.cpp

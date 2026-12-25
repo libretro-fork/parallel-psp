@@ -1203,7 +1203,7 @@ bool FramebufferManagerCommon::WriteVideoTexture(u32 address, int stride, int wi
 		|| width <= 0 || height <= 0 || stride < width || stride > 2048 || height > 2048)
 		return false;
 	const u32 size = (u32)stride * height * 4;
-	if (!Memory::IsValidRange(address, size) || (linearVram && (uint64_t)VideoMemory::CanonicalAddress(address) + size > 0x04200000)) return false;
+	if (!Memory::IsValidRange(address, size) || (linearVram && (uint64_t)video_memory_canonical(address) + size > 0x04200000)) return false;
 	VirtualFramebuffer *vfb = ResolveVFB(address, stride, GE_FORMAT_8888);
 	if (vfb && (vfb->renderScaleFactor != 1 || vfb->fb_stride != stride || vfb->height != height || vfb->width < width || vfb->width > stride))
 		return false;

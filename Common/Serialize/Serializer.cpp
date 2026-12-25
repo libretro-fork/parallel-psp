@@ -394,3 +394,7 @@ bool state_failed(const PointerWrap *p) {
 bool state_loading(const PointerWrap *p) {
 	return p->mode == PointerWrap::MODE_READ;
 }
+
+bool state_writing(const PointerWrap *p) {
+	return p->mode == PointerWrap::MODE_WRITE;
+}

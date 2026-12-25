@@ -160,7 +160,6 @@ void __KernelInit()
 	__DmacInit();
 	__AudioCodecInit();
 	__VideocodecInit();
-	__VideoPmpInit();
 	__UsbGpsInit();
 	__UsbCamInit();
 	__UsbMicInit();
@@ -199,7 +198,6 @@ void __KernelShutdown()
 
 	__AudioCodecShutdown();
 	__VideocodecShutdown();
-	__VideoPmpShutdown();
 	__AACShutdown();
 	__NetAdhocShutdown();
 	__NetAdhocMatchingShutdown();
@@ -208,7 +206,6 @@ void __KernelShutdown()
 
 	__Mp3Shutdown();
 	__MpegShutdown();
-	__MpegBaseShutdown();
 	__PsmfShutdown();
 	__PPGeShutdown();
 
@@ -290,14 +287,14 @@ void __KernelDoState(PointerWrap &p)
 		__IoDoState(&p);
 		__JpegDoState(&p);
 		__Mp3DoState(&p);
-		__MpegDoState(p);
-		__MpegBaseDoState(p);
-		__VideocodecDoState(p);
+		__MpegDoState(&p);
+		__MpegBaseDoState(&p);
+		__VideocodecDoState(&p);
 		__NetDoState(p);
 		__NetAdhocDoState(p);
 		__PowerDoState(&p);
-		__PsmfDoState(p);
-		__PsmfPlayerDoState(p);
+		__PsmfDoState(&p);
+		__PsmfPlayerDoState(&p);
 		__RtcDoState(&p);
 		__SasDoState(&p);
 		__SslDoState(&p);
@@ -310,7 +307,7 @@ void __KernelDoState(PointerWrap &p)
 		__PPGeDoState(p);
 		__CheatDoState(p);
 		__sceAudiocodecDoState(&p);
-		__VideoPmpDoState(p);
+		__VideoPmpDoState(&p);
 		__AACDoState(&p);
 		__UsbGpsDoState(&p);
 		__UsbMicDoState(&p);

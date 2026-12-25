@@ -1,162 +1,77 @@
-// Copyright (c) 2012- PPSSPP Project.
-
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 #pragma once
 
-#include <map>
+#include "Common/Serialize/SerializeC.h"
 
-#include "Common/CommonTypes.h"
-#include "Common/Swap.h"
+/* The header of a PSMF, which is at the start of a movie. */
+#define PSMF_MAGIC                  0x464D5350u
+#define PSMF_STREAM_VERSION_OFFSET  0x4
+#define PSMF_STREAM_OFFSET_OFFSET   0x8
+#define PSMF_STREAM_SIZE_OFFSET     0xC
+#define PSMF_FIRST_TIMESTAMP_OFFSET 0x54
+#define PSMF_LAST_TIMESTAMP_OFFSET  0x5A
+#define PSMF_STREAM_COUNT_OFFSET    0x80
+#define PSMF_STREAMS_OFFSET         0x82
 
-class PointerWrap;
+#define PSMF_VIDEO_STREAM_ID        0xE0
+#define PSMF_AUDIO_STREAM_ID        0xBD
 
-// MPEG statics.
-static const u32 PSMF_MAGIC = 0x464D5350;
-static const int PSMF_STREAM_VERSION_OFFSET = 0x4;
-static const int PSMF_STREAM_OFFSET_OFFSET = 0x8;
-static const int PSMF_STREAM_SIZE_OFFSET = 0xC;
-static const int PSMF_FIRST_TIMESTAMP_OFFSET = 0x54;
-static const int PSMF_LAST_TIMESTAMP_OFFSET = 0x5A;
+/* In the host's order, and as mpeg_au_read() gives it: a game's has the halves of the time stamps
+ * the other way around. */
+typedef struct
+{
+	s64 pts;         /* presentation time stamp */
+	s64 dts;         /* decode time stamp */
+	u32 es_buffer;   /* WARNING: We abuse this to keep track of the stream number! */
+	u32 es_size;
+} mpeg_au_t;
 
-static const int PSMF_VIDEO_STREAM_ID = 0xE0;
-static const int PSMF_AUDIO_STREAM_ID = 0xBD;
-
-struct SceMpegAu {
-	s64_le pts;  // presentation time stamp
-	s64_le dts;  // decode time stamp
-	u32_le esBuffer;  // WARNING: We abuse this to keep track of the stream number!
-	u32_le esSize;
-
-	void read(u32 addr);
-	void write(u32 addr);
-};
-
-// As native in PSP ram
-struct SceMpegRingBuffer {
-	// PSP info
-	s32_le packets;
-	// Misused: this is used as total read, but should be read offset (within ring.)
-	s32_le packetsRead;
-	s32_le packetsWritePos;
-	s32_le packetsAvail; // pspsdk: unk2, noxa: iUnk0
-	s32_le packetSize; // 2048
-	u32_le data; // address, ring buffer
-	u32_le callback_addr; // see sceMpegRingbufferPut
-	s32_le callback_args;
-	s32_le dataUpperBound;
-	s32_le semaID; // unused? No, probably not, see #20084. Though when should we signal it? create it?
-	u32_le mpeg; // pointer to mpeg struct, fixed up in sceMpegCreate
-	// Note: not available in all versions.
-	u32_le gp;
-};
-
-// Internal structure
-struct AvcContext {
-	int avcDetailFrameWidth;
-	int avcDetailFrameHeight;
-	int avcDecodeResult;
-	int avcFrameStatus;
-};
-
-struct StreamInfo {
-	int type;
-	int num;
-	int sid;
-	bool needsReset;
-	u8 padding[3];  // in savestates
-};
-
-static const int MPEG_DATA_ES_BUFFERS = 2;
-typedef std::map<u32, StreamInfo> StreamInfoMap;
-class MediaEngine;
-
-// Internal structure
-struct MpegContext {
-	MpegContext();
-	~MpegContext();
-
-	MpegContext(const MpegContext &) = delete;
-	void operator=(const MpegContext &) = delete;
-
-	void DoState(PointerWrap &p);
-
-	u8 mpegheader[2048];
-	// Everything starts zeroed: a context is saved whole before the stream analysis fills it in,
-	// and what's saved has to be the same every time.
-	u32 defaultFrameWidth = 0;
-	int videoFrameCount = 0;
-	int audioFrameCount = 0;
-	bool endOfAudioReached = false;
-	bool endOfVideoReached = false;
-	int videoPixelMode = 0;
-	u32 mpegMagic = 0;
-	int mpegVersion = 0;
-	u32 mpegRawVersion = 0;
-	u32 mpegOffset = 0;
-	u32 mpegStreamSize = 0;
-	s64 mpegFirstTimestamp = 0;
-	s64 mpegLastTimestamp = 0;
-	u32 mpegFirstDate = 0;
-	u32 mpegLastDate = 0;
-	u32 mpegRingbufferAddr = 0;
-	int mpegwarmUp = 0;
-	bool esBuffers[MPEG_DATA_ES_BUFFERS]{};
-	AvcContext avc{};
-
-	bool avcRegistered = false;
-	bool atracRegistered = false;
-	bool pcmRegistered = false;
-	bool dataRegistered = false;
-
-	bool ignoreAtrac = false;
-	bool ignorePcm = false;
-	bool ignoreAvc = false;
-
-	bool isAnalyzed = false;
-	bool ringbufferNeedsReverse = false;
-
-	StreamInfoMap streamMap;
-	std::map<u32, bool> streamIgnoreMap;
-	MediaEngine *mediaengine = nullptr;
-};
-
-void __MpegInit();
-void __MpegDoState(PointerWrap &p);
-void __MpegShutdown();
-
-void __MpegLoadModule(int version, u32 crc);
-
-void Register_sceMpeg();
-
-// One block of the scatter-gather list sceMpegBasePESpacketCopy walks. Shared because the PMP
-// video path reads the same list back.
-struct SceMpegLLI {
+/* One block of the scatter-gather list sceMpegBasePESpacketCopy walks. Shared because the PMP
+ * video path reads the same list back. */
+typedef struct
+{
 	u32 pSrc;
 	u32 pDst;
 	u32 Next;
-	int iSize;
-};
+	s32 iSize;
+} SceMpegLLI;
 
-// sceMpegBasePESpacketCopy hands the list it just walked to the PMP path, which decodes from it.
-// The two values live in sceMpeg.cpp rather than with the copy itself because __VideoPmpDoState
-// serializes them as part of sceMpeg's savestate section.
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+void __MpegInit(void);
+void __MpegDoState(PointerWrap *p);
+void __MpegShutdown(void);
+void __MpegLoadModule(int version, u32 crc);
+
+void Register_sceMpeg(void);
+
+/* sceMpegBasePESpacketCopy hands the list it just walked to the PMP path, which decodes from it. */
 void MpegSetPmpVideoSource(u32 addr, int blocks);
 
-void __VideoPmpInit();
-void __VideoPmpDoState(PointerWrap &p);
-void __VideoPmpShutdown();
+void __VideoPmpDoState(PointerWrap *p);
 
+/* These numbers are big endian in a PSMF. */
+u32 psmf_u32(const u8 *p);
+s64 psmf_time_stamp(const u8 *p);
+
+#ifdef __cplusplus
+}
+#endif

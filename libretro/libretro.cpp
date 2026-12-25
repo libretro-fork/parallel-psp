@@ -263,7 +263,7 @@ void retro_set_environment(retro_environment_t cb)
       videoDecodeInterface.interface_version = version;
       videoDecodeAvailable = environ_cb(RETRO_ENVIRONMENT_GET_VIDEO_DECODE_INTERFACE, &videoDecodeInterface);
    }
-   AvcDecoder::SetFrontendDecoder(videoDecodeAvailable
+   avc_set_frontend_decoder(videoDecodeAvailable
          && videoDecodeInterface.interface_version >= 1
          && videoDecodeInterface.interface_version <= RETRO_VIDEO_DECODE_INTERFACE_VERSION
          && videoDecodeInterface.open && videoDecodeInterface.decode && videoDecodeInterface.drain

@@ -115,8 +115,8 @@ bool GPU_Init(GPUCore gpuCore, GraphicsContext *ctx, Draw::DrawContext *draw) {
 
 void GPU_Shutdown() {
 	ResolveAllVideoMemory();
-	ClearTiledVideoSurfaces();
-	MediaEngine::ReleaseGpuFrames();
+	tiled_video_clear();
+	media_engines_release_gpu();
 	delete gpu;
 	gpu = nullptr;
 }

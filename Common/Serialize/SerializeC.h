@@ -71,6 +71,8 @@ bool state_failed(const PointerWrap *p);
 
 /* True while a state is being loaded. */
 bool state_loading(const PointerWrap *p);
+/* True while one is written, and not when it is only measured. */
+bool state_writing(const PointerWrap *p);
 
 #ifdef __cplusplus
 }

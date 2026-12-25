@@ -47,7 +47,7 @@ static u32 ReferencePixel(int y, int cbv, int crv, int pixelMode) {
 	r = r < 0 ? 0 : (r > 255 ? 255 : r);
 	g = g < 0 ? 0 : (g > 255 ? 255 : g);
 	b = b < 0 ? 0 : (b > 255 ? 255 : b);
-	// Alpha zero, matching the hardware - see the note in sceMpegbase.cpp.
+	// Alpha zero, matching the hardware - see the note in sceMpegbase.c.
 	switch (pixelMode) {
 	case GE_CMODE_16BIT_BGR5650:
 		return ((b >> 3) << 11) | ((g >> 2) << 5) | (r >> 3);
@@ -108,6 +108,63 @@ struct TestFrame {
 	}
 };
 
+// The eight buffers the Media Engine would have produced, laid out as UntileYCbCr expects. The
+// contents do not matter for speed and the de-tiling is a pure shuffle, so any pattern will do -
+// but make it vary so a broken copy is visible.
+struct TiledFrame {
+	std::vector<u8> storage[8];
+	const u8 *src[8]{};
+	int sizes[8]{};
+
+	TiledFrame(int width, int height) {
+		VideocodecFrameBufferLayout(width, height, sizes, nullptr);
+		for (int i = 0; i < 8; i++) {
+			storage[i].resize(sizes[i] > 0 ? sizes[i] : 1);
+			for (int j = 0; j < sizes[i]; j++) {
+				storage[i][j] = (u8)((j * 7 + i * 31) & 0xFF);
+			}
+			src[i] = sizes[i] > 0 ? storage[i].data() : nullptr;
+		}
+	}
+
+	// The same of a frame, sample by sample from the description of the layout.
+	explicit TiledFrame(const TestFrame &frame) : TiledFrame(frame.width, frame.height) {
+		for (int y = 0; y < frame.height; y++) {
+			for (int x = 0; x < frame.width; x++) {
+				const int buffer = ((x / 16) & 1) + (y & 1) * 2;
+				storage[buffer][((x / 32) * (frame.height / 2) + y / 2) * 16 + (x & 15)] = frame.luma[(size_t)y * frame.width + x];
+			}
+		}
+		for (int y = 0; y < frame.height / 2; y++) {
+			for (int x = 0; x < frame.width / 2; x++) {
+				const int buffer = 4 + ((x / 8) & 1) + (y & 1) * 2;
+				const int at = ((x / 16) * (frame.height / 4) + y / 2) * 16 + (x & 7) * 2;
+				storage[buffer][at] = frame.cb[(size_t)y * (frame.width / 2) + x];
+				storage[buffer][at + 1] = frame.cr[(size_t)y * (frame.width / 2) + x];
+			}
+		}
+	}
+};
+
+// From planes, and from the Media Engine's buffers.
+static void MpegCscRange(u8 *dest, int destStride, int pixelMode, const TestFrame &frame, const TiledFrame &,
+	int x, int y, int width, int height) {
+	MpegCscPlanes(dest, destStride, pixelMode, frame.luma.data(), frame.width, frame.cb.data(), frame.cr.data(),
+		frame.width / 2, x, y, width, height);
+}
+
+static void MpegCscTiledRange(u8 *dest, int destStride, int pixelMode, const TestFrame &frame, const TiledFrame &tiled,
+	int x, int y, int width, int height) {
+	MpegCscTiled(dest, destStride, pixelMode, tiled.src, frame.width, frame.height, x, y, width, height);
+}
+
+static void MpegCscUntiled(u8 *dest, int destStride, int pixelMode, const TestFrame &frame, const TiledFrame &tiled,
+	int x, int y, int width, int height) {
+	static TestFrame planes(frame.width, frame.height);
+	UntileYCbCr(planes.luma.data(), planes.cb.data(), planes.cr.data(), tiled.src, tiled.sizes, frame.width, frame.height);
+	MpegCscRange(dest, destStride, pixelMode, planes, tiled, x, y, width, height);
+}
+
 static const int pixelModes[4] = {
 	GE_CMODE_16BIT_BGR5650,
 	GE_CMODE_16BIT_ABGR5551,
@@ -134,16 +191,16 @@ static bool CompareAgainstReference(const TestFrame &frame, int pixelMode,
 
 	ReferenceCscRange(want.data(), destStride, pixelMode, frame.luma.data(), frame.cb.data(),
 		frame.cr.data(), frame.width, rangeX, rangeY, rangeWidth, rangeHeight);
-	// The scalar path, and the fast one every caller gets, must both be the reference to the bit.
+	// From planes and from tiles, it must be the reference to the bit.
+	static const TiledFrame tiled(frame);
 	for (int impl = 0; impl < 2; impl++) {
 		std::fill(got.begin(), got.end(), 0xCD);
-		(impl ? &MpegCscRange : &MpegCscRangeScalar)(got.data(), destStride, pixelMode,
-			frame.luma.data(), frame.cb.data(), frame.cr.data(), frame.width,
+		(impl ? &MpegCscTiledRange : &MpegCscRange)(got.data(), destStride, pixelMode, frame, tiled,
 			rangeX, rangeY, rangeWidth, rangeHeight);
 		for (size_t i = 0; i < destSize; i++) {
 			if (got[i] != want[i]) {
 				printf("  %s %s %dx%d at %d,%d stride %d: byte %d is %02x, should be %02x\n",
-					impl ? "fast" : "scalar", PixelModeName(pixelMode), rangeWidth, rangeHeight,
+					impl ? "tiled" : "planes", PixelModeName(pixelMode), rangeWidth, rangeHeight,
 					rangeX, rangeY, destStride, (int)i, got[i], want[i]);
 				return false;
 			}
@@ -152,15 +209,15 @@ static bool CompareAgainstReference(const TestFrame &frame, int pixelMode,
 	return true;
 }
 
-typedef void (*CscFunc)(u8 *, int, int, const u8 *, const u8 *, const u8 *, int, int, int, int, int);
+typedef void (*CscFunc)(u8 *, int, int, const TestFrame &, const TiledFrame &, int, int, int, int);
 
 static double MeasureMegapixelsPerSecond(const TestFrame &frame, int pixelMode, std::vector<u8> &dest,
-	CscFunc fn = &MpegCscRange) {
+	CscFunc fn) {
 	const int destStride = 512;
+	const TiledFrame tiled(frame);
 	// Long enough to swamp the clock's own resolution, short enough not to pad the test run.
 	const double framesPerSecond = CallsPerSecond([&] {
-		fn(dest.data(), destStride, pixelMode, frame.luma.data(), frame.cb.data(),
-			frame.cr.data(), frame.width, 0, 0, frame.width, frame.height);
+		fn(dest.data(), destStride, pixelMode, frame, tiled, 0, 0, frame.width, frame.height);
 	}, 0.2, 4);
 	return framesPerSecond * frame.width * frame.height / 1000000.0;
 }
@@ -212,26 +269,6 @@ static void ReferenceUntile(u8 *luma, u8 *cb, u8 *cr, const u8 *const src[8], co
 		}
 	}
 }
-
-// The eight buffers the Media Engine would have produced, laid out as UntileYCbCr expects. The
-// contents do not matter for speed and the de-tiling is a pure shuffle, so any pattern will do -
-// but make it vary so a broken copy is visible.
-struct TiledFrame {
-	std::vector<u8> storage[8];
-	const u8 *src[8]{};
-	int sizes[8]{};
-
-	TiledFrame(int width, int height) {
-		VideocodecFrameBufferLayout(width, height, sizes, nullptr);
-		for (int i = 0; i < 8; i++) {
-			storage[i].resize(sizes[i] > 0 ? sizes[i] : 1);
-			for (int j = 0; j < sizes[i]; j++) {
-				storage[i][j] = (u8)((j * 7 + i * 31) & 0xFF);
-			}
-			src[i] = sizes[i] > 0 ? storage[i].data() : nullptr;
-		}
-	}
-};
 
 typedef void (*UntileFunc)(u8 *, u8 *, u8 *, const u8 *const[8], const int[8], int, int);
 
@@ -305,12 +342,13 @@ bool TestMpegCsc() {
 	std::vector<u8> dest((size_t)512 * 272 * 4, 0);
 	printf("MpegCscRange, 480x272:\n");
 	for (int pixelMode : pixelModes) {
-		const double mps = MeasureMegapixelsPerSecond(frame, pixelMode, dest, &MpegCscRangeScalar);
-		const double fastMps = MeasureMegapixelsPerSecond(frame, pixelMode, dest, &MpegCscRange);
+		const double mps = MeasureMegapixelsPerSecond(frame, pixelMode, dest, &MpegCscRange);
+		const double untiledMps = MeasureMegapixelsPerSecond(frame, pixelMode, dest, &MpegCscUntiled);
+		const double tiledMps = MeasureMegapixelsPerSecond(frame, pixelMode, dest, &MpegCscTiledRange);
 		// A movie is 480*272 at ~30fps, so 3.9 MPix/s is what playback needs of it.
-		printf("  %s: scalar %6.1f MPix/s (%5.2f ms), fast %6.1f MPix/s (%5.2f ms)\n",
+		printf("  %s: planes %6.1f MPix/s (%5.2f ms), untiled first %6.1f (%5.2f ms), tiled %6.1f (%5.2f ms)\n",
 			PixelModeName(pixelMode), mps, 480.0 * 272.0 / mps / 1000.0,
-			fastMps, 480.0 * 272.0 / fastMps / 1000.0);
+			untiledMps, 480.0 * 272.0 / untiledMps / 1000.0, tiledMps, 480.0 * 272.0 / tiledMps / 1000.0);
 	}
 
 	return true;

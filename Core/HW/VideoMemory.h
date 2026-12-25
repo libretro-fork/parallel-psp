@@ -1,69 +1,95 @@
-// Copyright (c) 2012- PPSSPP Project.
-// SPDX-License-Identifier: GPL-2.0-or-later
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-//
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-// GNU General Public License 2.0 for more details.
-//
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
+/* Guest memory whose contents are still on the GPU. Its pages are protected, and filled when something
+ * reads or writes them. */
 
 #pragma once
 
-#include <array>
-#include <cstddef>
-#include <cstdint>
+#include <stddef.h>
+#include <stdint.h>
+#include <boolean.h>
 
-// One CPU-thread owner. Protection covers every alias, including page padding.
-class VideoMemory {
-public:
-	using Protect = bool (*)(void *, uint32_t, uint32_t, bool);
-	using Materialize = bool (*)(void *);
+#include "Common/CommonTypes.h"
 
-	VideoMemory(Protect protect, void *context, uint32_t pageSize);
-	bool Track(uint32_t address, uint32_t size, void *owner, Materialize materialize);
-	bool Resolve(uint32_t address, uint32_t size);
-	bool ResolveAll();
-	bool ResolveOwner(void *owner);
-	bool DiscardOwner(void *owner);
-	// Only a full overwrite can discard old pixels; partial writes resolve first.
-	bool PrepareOverwrite(uint32_t address, uint32_t size);
-	void ForgetAll();
-	bool Contains(uint32_t address, uint32_t size) const;
-	bool ContainsOwner(void *owner) const;
-	size_t Count() const { return count_; }
-	// The protection granularity, a power of two; only while nothing is tracked.
-	bool SetPageSize(uint32_t pageSize);
-	uint32_t PageSize() const { return pageSize_; }
-	static uint32_t CanonicalAddress(uint32_t address);
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-private:
-	struct Entry {
-		uint32_t address, size, pageAddress, pageSize;
-		void *owner;
-		Materialize materialize;
-	};
-	bool Remove(size_t index, bool materialize);
-	std::array<Entry, 64> entries_{};
-	size_t count_ = 0;
-	Protect protect_;
-	void *context_;
-	uint32_t pageSize_;
-};
+#define VIDEO_MEMORY_ENTRIES 64
 
-// The host's page size, or for tests a larger one to protect with: 0 for the host's own.
-extern uint32_t g_videoMemoryPageSizeOverride;
-bool CanDeferVideoMemory();
-bool TrackVideoMemory(uint32_t address, uint32_t size, void *owner, VideoMemory::Materialize materialize);
-bool ResolveAllVideoMemory();
+/* Writes the pixels to guest memory. False if it can't. */
+typedef bool (*video_memory_fill_t)(void *owner);
+typedef bool (*video_memory_protect_t)(void *context, u32 address, u32 size, bool protect);
+
+typedef struct
+{
+	u32 address;
+	u32 size;
+	u32 page_address;
+	u32 page_bytes;
+	void *owner;
+	video_memory_fill_t fill;
+} video_memory_entry_t;
+
+/* One CPU-thread owner. Protection covers every alias, including page padding. */
+typedef struct
+{
+	video_memory_entry_t entries[VIDEO_MEMORY_ENTRIES];
+	int count;
+	video_memory_protect_t protect;
+	void *context;
+	u32 page_size;                  /* a power of two */
+} video_memory_t;
+
+void video_memory_init(video_memory_t *m, video_memory_protect_t protect, void *context, u32 page_size);
+/* Only while nothing is tracked. */
+bool video_memory_set_page_size(video_memory_t *m, u32 page_size);
+bool video_memory_track(video_memory_t *m, u32 address, u32 size, void *owner, video_memory_fill_t fill);
+/* Fills what is there of the range, or all, or all of an owner. False if something could not be. */
+bool video_memory_resolve(video_memory_t *m, u32 address, u32 size);
+bool video_memory_resolve_all(video_memory_t *m);
+bool video_memory_resolve_owner(video_memory_t *m, void *owner);
+/* Without filling it. */
+bool video_memory_discard_owner(video_memory_t *m, void *owner);
+/* Only a full overwrite can discard old pixels; partial writes resolve first. */
+bool video_memory_prepare_overwrite(video_memory_t *m, u32 address, u32 size);
+void video_memory_forget_all(video_memory_t *m);
+bool video_memory_contains(const video_memory_t *m, u32 address, u32 size);
+bool video_memory_contains_owner(const video_memory_t *m, const void *owner);
+/* Without the bits that only say which alias or mirror it is. */
+u32 video_memory_canonical(u32 address);
+
+/* The guest's own. The host's page size, or for tests a larger one to protect with: 0 for the host's own. */
+extern u32 g_videoMemoryPageSizeOverride;
+bool CanDeferVideoMemory(void);
+bool TrackVideoMemory(u32 address, u32 size, void *owner, video_memory_fill_t fill);
+bool ResolveAllVideoMemory(void);
 bool ResolveVideoMemoryOwner(void *owner);
 bool DiscardVideoMemoryOwner(void *owner);
-bool PrepareVideoMemoryOverwrite(uint32_t address, uint32_t size);
-bool HasVideoMemory(uint32_t address, uint32_t size);
-bool HasVideoMemoryOwner(void *owner);
-void ResetVideoMemory();
+bool PrepareVideoMemoryOverwrite(u32 address, u32 size);
+bool HasVideoMemory(u32 address, u32 size);
+bool HasVideoMemoryOwner(const void *owner);
+void ResetVideoMemory(void);
+
+/* Core/MemMap.cpp, which knows the views of it. */
+bool ProtectVideoPages(u32 address, u32 size, bool protect);
+bool VideoGuestAddress(uintptr_t host_address, u32 *guest_address);
+
+#ifdef __cplusplus
+}
+#endif

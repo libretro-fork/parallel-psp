@@ -299,6 +299,10 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceIo.c \
 	       $(COREDIR)/HLE/sceUsbMic.c \
 	       $(COREDIR)/HLE/sceJpeg.c \
+	       $(COREDIR)/HLE/sceMpeg.c \
+	       $(COREDIR)/HLE/sceMpegbase.c \
+	       $(COREDIR)/HLE/scePsmf.c \
+	       $(COREDIR)/HLE/sceVideocodec.c \
 	       $(COREDIR)/HLE/sceKernel.cpp \
 	       $(COREDIR)/HLE/UidList.c \
 	       $(COREDIR)/HLE/ThreadQueue.c \
@@ -316,9 +320,6 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceKernelThread.c \
 	       $(COREDIR)/HLE/sceKernelTime.c \
 	       $(COREDIR)/HLE/sceKernelVTimer.c \
-	       $(COREDIR)/HLE/sceVideocodec.cpp \
-	       $(COREDIR)/HLE/sceMpeg.cpp \
-	       $(COREDIR)/HLE/sceMpegbase.cpp \
 	       $(COREDIR)/HLE/sceNet.cpp \
 	       $(COREDIR)/HLE/sceNet_lib.c \
 	       $(COREDIR)/HLE/NetAdhocCommon.cpp \
@@ -341,7 +342,6 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceParseHttp.c \
 	       $(COREDIR)/HLE/sceParseUri.c \
 	       $(COREDIR)/HLE/scePower.c \
-	       $(COREDIR)/HLE/scePsmf.cpp \
 	       $(COREDIR)/HLE/sceReg.c \
 	       $(COREDIR)/HLE/sceRtc.c \
 	       $(COREDIR)/HLE/sceSas.c \
@@ -363,12 +363,12 @@ SOURCES_CXX += \
 	       $(COREDIR)/HW/GpioMMIO.c \
 	       $(COREDIR)/HW/AudioDecoder.c \
 	       $(COREDIR)/HW/AudioStream.c \
-	       $(COREDIR)/HW/VideoMemoryHost.cpp \
-	       $(COREDIR)/HW/TiledVideoSurface.cpp \
-	       $(COREDIR)/HW/VideoMemory.cpp \
-	       $(COREDIR)/HW/AvcDecoder.cpp \
-	       $(COREDIR)/HW/MediaEngine.cpp \
 	       $(COREDIR)/HW/MpegDemux.c \
+	       $(COREDIR)/HW/AvcDecoder.c \
+	       $(COREDIR)/HW/MediaEngine.c \
+	       $(COREDIR)/HW/TiledVideoSurface.c \
+	       $(COREDIR)/HW/VideoMemory.c \
+	       $(COREDIR)/HW/VideoMemoryHost.c \
 	       $(COREDIR)/HW/MemoryStick.c \
 	       $(COREDIR)/HW/SasAudio.c \
 	       $(COREDIR)/Compatibility.cpp \

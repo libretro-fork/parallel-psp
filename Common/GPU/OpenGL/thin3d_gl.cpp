@@ -644,7 +644,7 @@ OpenGLContext::OpenGLContext() : renderManager_() {
 #if PPSSPP_PLATFORM(ANDROID)
 		// The bug seems to affect Adreno 3xx and 5xx, and appeared in Android 8.0 Oreo, so API 26.
 		// See https://github.com/hrydgard/ppsspp/issues/16015#issuecomment-1328316080.
-		if (gl_extensions.modelNumber < 600 && System_GetPropertyInt(SYSPROP_SYSTEMVERSION) >= 26)
+		if (gl_extensions.modelNumber < 600 && system_android_version() >= 26)
 			bugs_.Infest(Bugs::ADRENO_RESOURCE_DEADLOCK);
 #endif
 	}

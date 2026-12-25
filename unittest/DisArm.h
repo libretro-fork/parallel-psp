@@ -15,14 +15,16 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
-#include "ppsspp_config.h"
-#include "Common/Common.h"
-#include "Common/CPUDetect.h"
-#include "Core/Util/AudioFormat.h"
-#include "Common/Math/SIMDHeaders.h"
+#pragma once
 
-// TODO: This shouldn't be a global.
-#if PPSSPP_ARCH(ARM_NEON)
-alignas(16) static s16 volumeValues[4] = {};
-#endif
+#include <cstdint>
 
+// This stuff used to only disassemble very old ARM but has now
+// been extended to support most (but not all) modern instructions, including NEON.
+
+// Disarm itself has the license you can see in the cpp file.
+// I'm not entirely sure it's 100% gpl compatible but it's nearly
+// public domain so meh.
+
+const char *ArmRegName(int r);
+void ArmDis(unsigned int addr, unsigned int w, char *output, int bufsize, bool includeWord);

@@ -549,7 +549,7 @@ void ConvertViewportAndScissor(const DisplayLayoutConfig &config, bool useBuffer
 		// Hacky path for non-buffered rendering.
 		float pixelW = PSP_CoreParameter().pixelWidth;
 		float pixelH = PSP_CoreParameter().pixelHeight;
-		FRect frame = GetScreenFrame(config.bIgnoreScreenInsets, pixelW, pixelH);
+		FRect frame = GetScreenFrame(pixelW, pixelH);
 		FRect rc;
 		CalculateDisplayOutputRect(config, &rc, 480, 272, frame, ROTATION_LOCKED_HORIZONTAL);
 		const float displayOffsetX = rc.x;

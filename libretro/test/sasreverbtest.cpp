@@ -23,11 +23,11 @@ static void Feed(sas_reverb_t &r, int grain, int16_t *out) {
 static std::vector<u8> Save(sas_reverb_t &r) {
 	u8 *ptr = nullptr;
 	PointerWrap measure(&ptr, PointerWrap::MODE_MEASURE);
-	SasReverbDoState(measure, &r);
+	sas_reverb_do_state(&measure, &r);
 	std::vector<u8> buf(measure.Offset());
 	ptr = buf.data();
 	PointerWrap write(&ptr, PointerWrap::MODE_WRITE);
-	SasReverbDoState(write, &r);
+	sas_reverb_do_state(&write, &r);
 	return buf;
 }
 
@@ -48,7 +48,7 @@ static void Preset(int preset) {
 	u8 *ptr = state.data();
 	PointerWrap read(&ptr, PointerWrap::MODE_READ);
 	read.SetReadEnd(state.data() + state.size());
-	SasReverbDoState(read, &b);
+	sas_reverb_do_state(&read, &b);
 	if (read.Failed()) {
 		printf("FAIL: preset %d: load refused\n", preset);
 		failures++;
@@ -91,7 +91,7 @@ int main() {
 	u8 *ptr = state.data();
 	PointerWrap read(&ptr, PointerWrap::MODE_READ);
 	read.SetReadEnd(state.data() + state.size());
-	SasReverbDoState(read, &room);
+	sas_reverb_do_state(&read, &room);
 	if (!read.Failed()) {
 		printf("FAIL: a hall state loaded into a room reverb\n");
 		failures++;

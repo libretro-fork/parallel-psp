@@ -49,7 +49,6 @@ void Shutdown();
 
 bool CheckDepthTestPassed(GEComparison func, int x, int y, int stride, u16 z);
 
-bool DescribeCodePtr(const u8 *ptr, std::string &name);
 
 struct PixelBlendState {
 	bool usesFactors = false;
@@ -73,7 +72,6 @@ public:
 	// Changes whenever the code space is cleared, which frees all previously returned functions.
 	static int ClearGeneration() { return retro_atomic_load_relaxed_int(&clearGen_); }
 
-	std::string DescribeCodePtr(const u8 *ptr) override;
 
 private:
 	void Compile(const PixelFuncID &id);

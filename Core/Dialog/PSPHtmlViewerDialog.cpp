@@ -19,7 +19,6 @@
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/StringUtils.h"
-#include "Common/System/System.h"
 #include "Core/Dialog/PSPHtmlViewerDialog.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/sceCtrl.h"
@@ -126,7 +125,6 @@ int PSPHtmlViewerDialog::Update(int animSpeed) {
 
 	auto di = GetI18NCategory(I18NCat::DIALOG);
 	const bool hasUrl = IsWebUrl(url_);
-	const bool canOpen = hasUrl && System_GetPropertyBool(SYSPROP_CAN_LAUNCH_URL);
 
 	UpdateButtons();
 	UpdateCommon();
@@ -140,23 +138,12 @@ int PSPHtmlViewerDialog::Update(int animSpeed) {
 		DisplayMessage2(di->T("The game wants to open a web page, but gave no address."));
 	}
 
-	// Fixed buttons, whatever the game's confirm button is: X opens, O backs out.
+	// A fixed button, whatever the game's confirm button is: O backs out.
 	PPGeStyle textStyle = FadedStyle(PPGeAlign::BOX_LEFT, 0.55f);
-	if (canOpen) {
-		PPGeDrawImage(ImageID("I_CROSS"), 183.5f, 256, 11.5f, 11.5f, textStyle);
-		PPGeDrawText(di->T("Open in browser"), 183.5f + 14.5f, 252, textStyle);
-	}
 	PPGeDrawImage(ImageID("I_CIRCLE"), 321.5f, 256, 11.5f, 11.5f, textStyle);
 	PPGeDrawText(di->T("Back"), 321.5f + 14.5f, 252, textStyle);
 
-	bool done = false;
-	if (canOpen && IsButtonPressed(CTRL_CROSS)) {
-		System_LaunchUrl(LaunchUrlType::BROWSER_URL, url_);
-		done = true;
-	} else if (IsButtonPressed(CTRL_CIRCLE)) {
-		done = true;
-	}
-	if (done) {
+	if (IsButtonPressed(CTRL_CIRCLE)) {
 		// As if the player had browsed and then left the browser.
 		params_->result = 0;
 		StartFade(false);

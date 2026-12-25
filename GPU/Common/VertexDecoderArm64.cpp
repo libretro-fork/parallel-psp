@@ -155,8 +155,6 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
 	bool skinning = false;
 	bool updateTexBounds = false;
 
-	bool log = false;
-
 	// Look for prescaled texcoord steps
 	for (int i = 0; i < dec.numSteps_; i++) {
 		if (dec.steps_[i] == &VertexDecoder::Step_TcU8Prescale ||
@@ -179,8 +177,6 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
 
 	// Not used below, but useful for logging.
 	(void)skinning;
-
-	// if (skinning) log = true;
 
 	bool updateFullAlpha = dec.col;
 	if (updateFullAlpha && (dec.VertexType() & GE_VTYPE_COL_MASK) == GE_VTYPE_COL_565)
@@ -294,16 +290,6 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
 
 	FlushIcache();
 
-	if (log) {
-		char temp[1024] = { 0 };
-		dec.ToString(temp, sizeof(temp), true);
-		INFO_LOG(Log::JIT, "=== %s (%d bytes) ===", temp, (int)(GetCodePtr() - start));
-		std::vector<std::string> lines = DisassembleArm64(start, (int)(GetCodePtr() - start));
-		for (auto line : lines) {
-			INFO_LOG(Log::JIT, "%s", line.c_str());
-		}
-		INFO_LOG(Log::JIT, "==========");
-	}
 
 	*jittedSize = (int)(GetCodePtr() - start);
 	EndWrite();

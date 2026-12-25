@@ -25,7 +25,6 @@
 #include "Common/StringUtils.h"
 #include "Common/Data/Encoding/Utf8.h"
 #include "Common/Thread/ThreadUtil.h"
-#include "Common/System/System.h"
 
 #if PPSSPP_PLATFORM(ANDROID)
 #include <android/log.h>

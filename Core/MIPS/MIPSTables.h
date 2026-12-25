@@ -121,7 +121,6 @@ struct MIPSInfo {
 	u64 cycles : 16;
 };
 
-typedef void (CDECL *MIPSDisFunc)(MIPSOpcode opcode, uint32_t pc, char *out, size_t outSize);
 typedef void (CDECL *MIPSInterpretFunc)(MIPSState *mips, MIPSOpcode opcode);
 
 namespace MIPSComp {
@@ -129,7 +128,6 @@ namespace MIPSComp {
 }
 
 void MIPSCompileOp(MIPSOpcode op, MIPSComp::MIPSFrontendInterface *jit);
-void MIPSDisAsm(MIPSOpcode op, u32 pc, char *out, size_t outSize, bool tabsToSpaces = false);
 MIPSInfo MIPSGetInfo(MIPSOpcode op);
 void MIPSInterpret(MIPSState *mips, MIPSOpcode op); //only for those rare ones
 int MIPSInterpret_RunUntil(MIPSState *mips, u64 globalTicks);
@@ -144,6 +142,4 @@ MIPSInterpretFunc MIPSGetInterpretFunc(MIPSOpcode op);
 void CDECL MIPSInterpretTrampoline(MIPSOpcode op);
 
 int MIPSGetInstructionCycleEstimate(MIPSOpcode op);
-const char *MIPSGetName(MIPSOpcode op);
-std::string MIPSDisasmAt(u32 compilerPC);
 

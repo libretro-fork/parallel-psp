@@ -17,6 +17,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include "Core/HLE/ReplaceTables.h"
 #include "Core/MIPS/IR/IRInst.h"
 #include "Core/Config.h"
 #include "Core/MIPS/IR/IRPassSimplify.h"
@@ -31,6 +32,154 @@ struct IRVerification {
 	// ApplyMemoryValidation only runs without fast memory.
 	bool slowMemory = false;
 };
+
+static std::string GetGPRName(int r) {
+	if (r < 32) {
+		static const char * const names[32] = {
+			"zero",  "at",    "v0",    "v1",    "a0",    "a1",    "a2",    "a3",
+			"t0",    "t1",    "t2",    "t3",    "t4",    "t5",    "t6",    "t7",
+			"s0",    "s1",    "s2",    "s3",    "s4",    "s5",    "s6",    "s7",
+			"t8",    "t9",    "k0",    "k1",    "gp",    "sp",    "fp",    "ra",
+		};
+		return names[r];
+	}
+	switch (r) {
+	case IRTEMP_0: return "irtemp0";
+	case IRTEMP_1: return "irtemp1";
+	case IRTEMP_2: return "irtemp2";
+	case IRTEMP_3: return "irtemp3";
+	case IRTEMP_LHS: return "irtemp_lhs";
+	case IRTEMP_RHS: return "irtemp_rhs";
+	case IRTEMP_LR_ADDR: return "irtemp_addr";
+	case IRTEMP_LR_VALUE: return "irtemp_value";
+	case IRTEMP_LR_MASK: return "irtemp_mask";
+	case IRTEMP_LR_SHIFT: return "irtemp_shift";
+	default: return "(unk)";
+	}
+}
+
+static void DisassembleParam(char *buf, int bufSize, u8 param, char type, u32 constant) {
+	static const char * const vfpuCtrlNames[VFPU_CTRL_MAX] = {
+		"SPFX",
+		"TPFX",
+		"DPFX",
+		"CC",
+		"INF4",
+		"RSV5",
+		"RSV6",
+		"REV",
+		"RCX0",
+		"RCX1",
+		"RCX2",
+		"RCX3",
+		"RCX4",
+		"RCX5",
+		"RCX6",
+		"RCX7",
+	};
+	static const char * const initVec4Names[8] = {
+		"[0 0 0 0]",
+		"[1 1 1 1]",
+		"[-1 -1 -1 -1]",
+		"[1 0 0 0]",
+		"[0 1 0 0]",
+		"[0 0 1 0]",
+		"[0 0 0 1]",
+	};
+	static const char * const xyzw = "xyzw";
+
+	switch (type) {
+	case 'G':
+		snprintf(buf, bufSize, "%s", GetGPRName(param).c_str());
+		break;
+	case 'F':
+		if (param >= 32) {
+			snprintf(buf, bufSize, "vf%d", param - 32);
+		} else {
+			snprintf(buf, bufSize, "f%d", param);
+		}
+		break;
+	case 'V':
+		if (param >= 32) {
+			snprintf(buf, bufSize, "vf%d..vf%d", param - 32, param - 32 + 3);
+		} else {
+			snprintf(buf, bufSize, "f%d..f%d", param, param + 3);
+		}
+		break;
+	case '2':
+		if (param >= 32) {
+			snprintf(buf, bufSize, "vf%d,vf%d", param - 32, param - 32 + 1);
+		} else {
+			snprintf(buf, bufSize, "f%d,f%d", param, param + 1);
+		}
+		break;
+	case 'C':
+		snprintf(buf, bufSize, "0x%08x", constant);
+		break;
+	case 'c':
+		snprintf(buf, bufSize, "0x%02x", constant);
+		break;
+	case 'I':
+		snprintf(buf, bufSize, "0x%02x", param);
+		break;
+	case 'm':
+		snprintf(buf, bufSize, "%d", param);
+		break;
+	case 'T':
+		snprintf(buf, bufSize, "%s", vfpuCtrlNames[param]);
+		break;
+	case 'v':
+		snprintf(buf, bufSize, "%s", initVec4Names[param]);
+		break;
+	case 's':
+		snprintf(buf, bufSize, "%c%c%c%c", xyzw[param & 3], xyzw[(param >> 2) & 3], xyzw[(param >> 4) & 3], xyzw[(param >> 6) & 3]);
+		break;
+	case 'r':
+	{
+		const ReplacementTableEntry *entry = GetReplacementFunc(constant);
+		if (entry) {
+			snprintf(buf, bufSize, "%s", entry->name);
+		} else {
+			snprintf(buf, bufSize, "(unkn. repl %d)", constant);
+		}
+		break;
+	}
+	case '_':
+	case '\0':
+		buf[0] = 0;
+		break;
+	default:
+		snprintf(buf, bufSize, "?");
+		break;
+	}
+}
+
+static void DisassembleIR(char *buf, size_t bufsize, IRInst inst) {
+	const IRMeta *meta = GetIRMeta(inst.op);
+	if (!meta) {
+		snprintf(buf, bufsize, "Unknown %d", (int)inst.op);
+		return;
+	}
+	char bufDst[16];
+	char bufSrc1[16];
+	char bufSrc2[16];
+	// Only really used for constant.
+	char bufSrc3[16];
+	DisassembleParam(bufDst, sizeof(bufDst) - 2, inst.dest, meta->types[0], inst.constant);
+	DisassembleParam(bufSrc1, sizeof(bufSrc1) - 2, inst.src1, meta->types[1], inst.constant);
+	DisassembleParam(bufSrc2, sizeof(bufSrc2), inst.src2, meta->types[2], inst.constant);
+	DisassembleParam(bufSrc3, sizeof(bufSrc3), inst.src3, meta->types[3], inst.constant);
+	if (meta->types[1] && meta->types[0] != '_') {
+		strcat(bufDst, ", ");
+	}
+	if (meta->types[2] && meta->types[1] != '_') {
+		strcat(bufSrc1, ", ");
+	}
+	if (meta->types[3] && meta->types[2] != '_') {
+		strcat(bufSrc2, ", ");
+	}
+	snprintf(buf, bufsize, "%s %s%s%s%s", meta->name, bufDst, bufSrc1, bufSrc2, bufSrc3);
+}
 
 static void LogInstructions(const std::vector<IRInst> &insts) {
 	for (size_t i = 0; i < insts.size(); ++i) {
@@ -50,13 +199,8 @@ static bool VerifyPass(const IRVerification &v) {
 		in.Write(inst);
 	const bool fastMemory = g_Config.bFastMemory;
 	g_Config.bFastMemory = !v.slowMemory;
-	bool logged = IRApplyPasses(v.passes.data(), v.passes.size(), in, out, opts);
+	IRApplyPasses(v.passes.data(), v.passes.size(), in, out, opts);
 	g_Config.bFastMemory = fastMemory;
-	if (logged) {
-		printf("%s FAILED: Unable to apply passes (or wanted to log)\n", v.name);
-		return false;
-	}
-
 	const std::vector<IRInst> actual = out.GetInstructions();
 	if (actual.size() != v.expected.size()) {
 		printf("%s FAILED: produced %d instructions, expected %d\n", v.name, (int)actual.size(), (int)v.expected.size());

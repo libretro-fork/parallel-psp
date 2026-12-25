@@ -48,15 +48,6 @@ void Shutdown() {
 	jitCache = nullptr;
 }
 
-bool DescribeCodePtr(const u8 *ptr, std::string &name) {
-	if (!jitCache->IsInSpace(ptr)) {
-		return false;
-	}
-
-	name = jitCache->DescribeCodePtr(ptr);
-	return true;
-}
-
 static inline u8 GetPixelStencil(GEBufferFormat fmt, int fbStride, int x, int y) {
 	if (fmt == GE_FORMAT_565) {
 		// Always treated as 0 for comparison purposes.
@@ -852,25 +843,6 @@ void PixelJitCache::Clear() {
 
 	constBlendHalf_11_4s_ = nullptr;
 	constBlendInvert_11_4s_ = nullptr;
-}
-
-std::string PixelJitCache::DescribeCodePtr(const u8 *ptr) {
-	constexpr bool USE_IDS = false;
-	ptrdiff_t dist = 0x7FFFFFFF;
-	if (USE_IDS) {
-		PixelFuncID found{};
-		for (const auto &it : addresses_) {
-			ptrdiff_t it_dist = ptr - it.second;
-			if (it_dist >= 0 && it_dist < dist) {
-				found = it.first;
-				dist = it_dist;
-			}
-		}
-
-		return DescribePixelFuncID(found);
-	}
-
-	return CodeBlock::DescribeCodePtr(ptr);
 }
 
 // GPU thread.

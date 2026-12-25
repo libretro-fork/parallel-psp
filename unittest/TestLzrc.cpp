@@ -4,8 +4,7 @@
 #include "Common/CommonTypes.h"
 #include "UnitTest.h"
 
-// No header exists for the LZRC decompressor; it's declared locally by callers.
-int lzrc_decompress(void *out, int out_len, void *in, int in_len);
+#include "Core/FileSystems/tlzrc.h"
 
 // The plain-text path (lc bit 0x80 set) must clamp the copy size to both the
 // output buffer and the remaining input, not read past the end of input.

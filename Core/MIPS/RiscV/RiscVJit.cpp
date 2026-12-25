@@ -83,12 +83,10 @@ bool RiscVJitBackend::CompileBlock(IRBlockCache *irBlockCache, int block_num) {
 
 	regs_.Start(irBlockCache, block_num);
 
-	std::vector<const u8 *> addresses;
 	const IRInst *instructions = irBlockCache->GetBlockInstructionPtr(*block);
 	for (int i = 0; i < block->GetNumIRInstructions(); ++i) {
 		const IRInst &inst = instructions[i];
 		regs_.SetIRIndex(i);
-		addresses.push_back(GetCodePtr());
 
 		CompileIRInst(inst);
 
@@ -129,36 +127,6 @@ bool RiscVJitBackend::CompileBlock(IRBlockCache *irBlockCache, int block_num) {
 		QuickJ(R_RA, outerLoopPCInSCRATCH1_);
 	}
 
-	if (logBlocks_ > 0) {
-		--logBlocks_;
-
-		std::map<const u8 *, int> addressesLookup;
-		for (int i = 0; i < (int)addresses.size(); ++i)
-			addressesLookup[addresses[i]] = i;
-
-		INFO_LOG(Log::JIT, "=============== RISCV (%08x, %d bytes) ===============", startPC, len);
-		const IRInst *instructions = irBlockCache->GetBlockInstructionPtr(*block);
-		for (const u8 *p = blockStart; p < GetCodePointer(); ) {
-			auto it = addressesLookup.find(p);
-			if (it != addressesLookup.end()) {
-				const IRInst &inst = instructions[it->second];
-
-				char temp[512];
-				DisassembleIR(temp, sizeof(temp), inst);
-				INFO_LOG(Log::JIT, "IR: #%d %s", it->second, temp);
-			}
-
-			auto next = std::next(it);
-			const u8 *nextp = next == addressesLookup.end() ? GetCodePointer() : next->first;
-
-#if PPSSPP_ARCH(RISCV64)
-			auto lines = DisassembleRV64(p, (int)(nextp - p));
-			for (const auto &line : lines)
-				INFO_LOG(Log::JIT, "RV: %s", line.c_str());
-#endif
-			p = nextp;
-		}
-	}
 
 	EndWrite();
 	FlushIcache();

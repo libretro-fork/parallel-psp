@@ -18,6 +18,11 @@
 #include "Core/HLE/sceKernelInterrupt.h"
 #include "Core/HLE/sceKernelMemory.h"
 #include "Core/HLE/sceKernelVTimer.h"
+#include "Core/CompatFlags.h"
+#include "Core/ConfigC.h"
+#include "Core/HLE/MediaEngineC.h"
+#include "Core/HLE/scePower.h"
+#include "Core/HLE/sceSas.h"
 #include "Core/HLE/sceUsbMic.h"
 
 #define HANDLER_A 0x08900000
@@ -36,7 +41,7 @@ static u64 now;
 static SceUID thread;
 static ThreadCallback thread_end;
 static const intr_ops_t *handlers[PSP_NUMBER_INTERRUPTS];
-static coretiming_callback_t events[4];
+static coretiming_callback_t events[8];
 static int event_count;
 
 MIPSState *currentMIPS = &cpu;
@@ -74,6 +79,7 @@ SceUID __KernelGetWaitID(SceUID id, WaitType type, u32 *error) { (void)id; (void
 u32 __KernelGetWaitValue(SceUID id, u32 *error) { (void)id; *error = 0; return 0; }
 u32 __KernelGetWaitTimeoutPtr(SceUID id, u32 *error) { (void)id; *error = 0; return 0; }
 u32 __KernelResumeThreadFromWait(SceUID id, u32 result) { (void)id; (void)result; return 0; }
+u32 __KernelResumeThreadFromWait64(SceUID id, u64 result) { (void)id; (void)result; return 0; }
 void __KernelWaitCurThread(WaitType type, SceUID id, u32 value, u32 timeout, bool callbacks, const char *reason) { (void)type; (void)id; (void)value; (void)timeout; (void)callbacks; (void)reason; }
 void __KernelWaitCurThreadWithTimeout(WaitType type, SceUID id, u32 value, u32 timeout, bool callbacks, const char *reason) { (void)type; (void)id; (void)value; (void)timeout; (void)callbacks; (void)reason; }
 bool __KernelWaitTimesOutAtOnce(u32 timeout, int base, int step) { (void)timeout; (void)base; (void)step; return false; }
@@ -92,7 +98,8 @@ bool ResolveVideoMemory(u32 address, u32 size) { (void)address; (void)size; retu
 bool IsRAMAddress(u32 address) { return address >= 0x08000000 && address < 0x0A000000; }
 u32 ReadOrException_U32(u32 address) { return ReadUnchecked_U32(address); }
 void WriteOrException_U32(u32 data, u32 address) { WriteUnchecked_U32(data, address); }
-u8 *GetPointerWriteRangeOrException(u32 address, u32 size) { (void)size; return GetPointerWriteUnchecked(address); }
+u8 *GetPointerWriteRangeOrException(u32 address, u32 size) { return IsValidRange(address, size) ? GetPointerWriteUnchecked(address) : NULL; }
+const u8 *GetPointerRangeOrException(u32 address, u32 size) { return IsValidRange(address, size) ? GetPointerUnchecked(address) : NULL; }
 
 static bool log_enabled;
 bool *g_bLogEnabledSetting = &log_enabled;
@@ -474,6 +481,128 @@ static void test_text_at_the_end(void)
 	CHECK(ReadUnchecked_U16(dst + 16) == 0);
 }
 
+#define MIXER_HASH 0x236ff55eu
+
+/* What the Media Engine has for the sound mixer: frames of 1000 samples that count up. */
+static int atrac_frames;
+static int atrac_length;
+int AtracSasBindContextAndGetID(u32 address) { (void)address; atrac_frames = 0; return 0; }
+u32 AtracSasAddStreamData(int id, u32 address, u32 size) { (void)id; (void)address; (void)size; return 0; }
+void AtracSasDecodeData(int id, u8 *out, int *samples, int *finish)
+{
+	int i;
+
+	(void)id;
+	*samples = atrac_frames < atrac_length ? 1000 : 0;
+	for (i = 0; i < *samples; i++)
+		((s16 *)out)[i] = (s16)(atrac_frames * 1000 + i);
+	atrac_frames++;
+	if (atrac_frames == atrac_length)
+		*finish = 1;
+}
+int MEScheduleJob(int us) { return us; }
+int PowerScaleFromDefaultClock(int us) { return us; }
+float config_reverb_gain(void) { return 0.75f; }
+static bool sas_threaded;
+bool config_separate_sas_thread(void) { return sas_threaded; }
+void SetCurrentThreadName(const char *name) { (void)name; }
+const CompatFlags *psp_compat_flags(void) { static CompatFlags flags; return &flags; }
+
+static u32 call_mixer(const char *name, u32 a, u32 b, u32 c, u32 d, u32 e)
+{
+	cpu.r[MIPS_REG_A0 + 3] = c;
+	cpu.r[MIPS_REG_A0 + 4] = d;
+	cpu.r[MIPS_REG_A0 + 5] = e;
+	return call(name, 0x08800000, a, b);
+}
+
+static void test_mixer(void)
+{
+	const u32 end = 0x0A000000;
+	const u32 out = 0x09000000;
+	const s16 *mixed = (const s16 *)GetPointerUnchecked(out);
+	u32 seed = 1, hash = 0;
+	int i, v;
+
+	__SasInit();
+	Register_sceSasCore();
+	CHECK(call_mixer("__sceSasInit", 256, 32, 0, 44100, 0) == 0);
+
+	/* The raw mode writes four channels, and none of it past the memory. */
+	CHECK(call_mixer("__sceSasSetOutputmode", 1, 0, 0, 0, 0) == 0);
+	call_mixer("__sceSasCore", end - 256 * 4, 0, 0, 0, 0);
+	call_mixer("__sceSasCore", end - 256 * 8, 0, 0, 0, 0);
+	CHECK(call_mixer("__sceSasSetOutputmode", 0, 0, 0, 0, 0) == 0);
+
+	/* ATRAC3 goes on where it was, and is silent after its end. */
+	atrac_length = 2;
+	CHECK(call_mixer("__sceSasSetVoiceATRAC3", 3, out + 0x10000, 0, 0, 0) == 0);
+	CHECK(call_mixer("__sceSasSetSimpleADSR", 3, 0x00FF, 0x1FC0, 0, 0) == 0);
+	CHECK(call_mixer("__sceSasSetKeyOn", 3, 0, 0, 0, 0) == 0);
+	call_mixer("__sceSasCore", out, 0, 0, 0, 0);
+	__SasWaitForMix();
+	call_mixer("__sceSasCore", out, 0, 0, 0, 0);
+	__SasWaitForMix();
+	/* 224 were in the first mix, after 32 that are always silent. */
+	for (i = 1; i < 256; i++)
+		CHECK(mixed[i * 2] >= mixed[i * 2 - 2] && mixed[i * 2] == mixed[i * 2 + 1]);
+	for (i = 0; i < 8; i++)
+		call_mixer("__sceSasCore", out, 0, 0, 0, 0);
+	CHECK((call_mixer("__sceSasGetEndFlag", 0, 0, 0, 0, 0) >> 3) & 1);
+	CHECK(call_mixer("__sceSasUnsetATRAC3", 3, 0, 0, 0, 0) == 0);
+
+	/* All kinds of voices, as the mixer in C++ had them. */
+	for (i = 0; i < 0x20000; i++)
+	{
+		seed = seed * 1664525u + 1013904223u;
+		WriteUnchecked_U8((u8)(seed >> 16), out + 0x20000 + i);
+	}
+	for (i = 0; i < 0x10000; i += 16)
+	{
+		const u8 b = ReadUnchecked_U8(out + 0x20000 + i);
+
+		WriteUnchecked_U8((u8)(((b >> 4) % 5) << 4 | (b & 0xF) % 13), out + 0x20000 + i);
+		WriteUnchecked_U8((u8)(i % 0x700 == 0 ? 6 : i % 0x700 == 0x6F0 ? 3 : 0), out + 0x20001 + i);
+	}
+	call_mixer("__sceSasRevType", 5, 0, 0, 0, 0);
+	call_mixer("__sceSasRevEVOL", 0x1000, 0x800, 0, 0, 0);
+	call_mixer("__sceSasRevVON", 1, 1, 0, 0, 0);
+	for (i = 0; i < 400; i++)
+	{
+		seed = seed * 1664525u + 1013904223u;
+		v    = (seed >> 8) & 31;
+		switch (i % 4)
+		{
+		case 0:
+			if (v & 1)
+				call_mixer("__sceSasSetVoice", v, out + 0x20000 + ((seed >> 13) & 0x7000), 0x700, v >> 1 & 1, 0);
+			else
+				call_mixer("__sceSasSetVoicePCM", v, out + 0x30000 + (seed >> 17), 100 + ((seed >> 5) & 0x3FF), v & 2 ? 50 : (u32)-1, 0);
+			break;
+		case 1:
+			call_mixer("__sceSasSetPitch", v, (seed >> 11) & 0x3FFF, 0, 0, 0);
+			call_mixer("__sceSasSetVolume", v, (seed >> 9) & 0xFFF, (seed >> 15) & 0xFFF, (seed >> 12) & 0xFFF, (seed >> 18) & 0xFFF);
+			break;
+		case 2:
+			call_mixer("__sceSasSetSimpleADSR", v, (seed >> 7) & 0xFFFF, (seed >> 13) & 0xDFFF, 0, 0);
+			break;
+		case 3:
+			call_mixer(seed & 0x10000000 ? "__sceSasSetKeyOff" : "__sceSasSetKeyOn", v, 0, 0, 0, 0);
+			break;
+		}
+		if (i & 1)
+			continue;
+		call_mixer("__sceSasCore", out, 0, 0, 0, 0);
+		__SasWaitForMix();
+		for (v = 0; v < 512; v++)
+			hash = hash * 31 + (u16)mixed[v];
+	}
+	CHECK(hash == MIXER_HASH);
+	if (hash != MIXER_HASH)
+		printf("mixer: %08x\n", hash);
+	__SasShutdown();
+}
+
 int main(void)
 {
 	u8 *memory = (u8 *)calloc(1, g_MemorySize);
@@ -491,6 +620,9 @@ int main(void)
 	test_calls();
 	test_microphone();
 	test_text_at_the_end();
+	test_mixer();
+	sas_threaded = true;
+	test_mixer();
 
 	kernel_object_clear();
 	__KernelMemoryShutdown();

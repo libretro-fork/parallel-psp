@@ -10,7 +10,7 @@
 #include "Core/MIPS/JitCommon/JitState.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
-#include "ext/disarm.h"
+#include "unittest/X86Disasm.h"
 
 #include "UnitTest.h"
 

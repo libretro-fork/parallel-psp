@@ -1,4 +1,8 @@
 #pragma once
 
-// Gives DisassembleX86() its disassembler (udis86, which only the tests carry).
-void InstallX86Disassembler();
+#include <string>
+#include <vector>
+
+#include "Common/CommonTypes.h"
+
+std::vector<std::string> DisassembleX86(const u8 *data, int size);

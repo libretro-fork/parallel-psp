@@ -1458,7 +1458,9 @@ void VertexDecoder::SetVertexType(u32 fmt, const VertexDecoderOptions &options, 
 		}
 		jitted_ = jitCache->Compile(*this, &jittedSize_);
 		if (!jitted_) {
-			WARN_LOG(Log::G3D, "Vertex decoder JIT failed! fmt = %08x (%s)", fmt_, GetString(SHADER_STRING_SHORT_DESC).c_str());
+			char desc[256];
+			ToString(desc, sizeof(desc), true);
+			WARN_LOG(Log::G3D, "Vertex decoder JIT failed! fmt = %08x (%s)", fmt_, desc);
 		}
 	}
 }
@@ -1542,43 +1544,6 @@ int VertexDecoder::ToString(char *buf, int bufSize, bool spaces) const {
 	w.F(" (%llu)", (long long)decodedCount);
 #endif
 	return (int)w.size();
-}
-
-std::string VertexDecoder::GetString(DebugShaderStringType stringType) const {
-	char buffer[256];
-	switch (stringType) {
-	case SHADER_STRING_SHORT_DESC:
-		ToString(buffer, sizeof(buffer), true);
-		return std::string(buffer);
-	case SHADER_STRING_SOURCE_CODE:
-		{
-			if (!jitted_)
-				return "Not compiled";
-			std::vector<std::string> lines;
-#if PPSSPP_ARCH(ARM64)
-			lines = DisassembleArm64((const u8 *)jitted_, jittedSize_);
-#elif PPSSPP_ARCH(ARM)
-			lines = DisassembleArm2((const u8 *)jitted_, jittedSize_);
-#elif PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
-			lines = DisassembleX86((const u8 *)jitted_, jittedSize_);
-#elif PPSSPP_ARCH(RISCV64)
-			lines = DisassembleRV64((const u8 *)jitted_, jittedSize_);
-#elif PPSSPP_ARCH(LOONGARCH64)
-			lines= DisassembleLA64((const u8 *)jitted_, jittedSize_);
-#else
-			// No disassembler defined
-#endif
-			std::string buffer;
-			for (const auto &line : lines) {
-				buffer += line;
-				buffer += "\n";
-			}
-			return buffer;
-		}
-
-	default:
-		return "N/A";
-	}
 }
 
 VertexDecoderJitCache::VertexDecoderJitCache()

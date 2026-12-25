@@ -24,7 +24,6 @@
 #include "Common/File/DiskFree.h"
 #include "Common/File/FileUtil.h"
 #include "Common/File/DirListing.h"
-#include "Common/System/System.h"
 #include "Core/Config.h"
 #include "Core/CoreTiming.h"
 #include "Core/Compatibility.h"
@@ -155,7 +154,7 @@ u64 MemoryStick_FreeSpace(std::string gameID) {
 			realFreeSpace = memstickInitialFree - currentUse;
 		}
 		space = std::min(simulatedFreeSpace, realFreeSpace);
-	} else if (System_GetPropertyBool(SYSPROP_CAN_GET_FREE_SPACE_FAST) || g_Config.bReportAccurateFreeStorageSpace) {
+	} else if (g_Config.bReportAccurateFreeStorageSpace) {
 		u64 realFreeSpace = pspFileSystem.FreeDiskSpace("ms0:/");
 		space = std::min(simulatedFreeSpace, realFreeSpace);
 		INFO_LOG(Log::IO, "Done calculating free disk space: %llu", (unsigned long long)space);

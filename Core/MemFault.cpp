@@ -26,20 +26,12 @@
 
 #if PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(X86)
 #include "Common/x64Analyzer.h"
-
-#elif PPSSPP_ARCH(ARM64)
-#include "Core/Util/DisArm64.h"
-#elif PPSSPP_ARCH(ARM)
-#include "ext/disarm.h"
-#elif PPSSPP_ARCH(RISCV64)
-#include "ext/riscv-disas.h"
-#elif PPSSPP_ARCH(LOONGARCH64)
-#include "ext/loongarch-disasm.h"
 #endif
 
 #include "Common/Log.h"
 #include "Core/Config.h"
 #include "Core/Core.h"
+#include "Core/LoadStore.h"
 #include "Core/MemFault.h"
 #include "Core/MemMap.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
@@ -66,39 +58,12 @@ void MemFault_Init() {
 
 #ifdef MACHINE_CONTEXT_SUPPORTED
 
-static bool DisassembleNativeAt(const uint8_t *codePtr, int instructionSize, std::string *dest) {
-#if PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(X86)
-	auto lines = DisassembleX86(codePtr, instructionSize);
-	if (!lines.empty()) {
-		*dest = lines[0];
-		return true;
-	}
-#elif PPSSPP_ARCH(ARM64)
-	auto lines = DisassembleArm64(codePtr, instructionSize);
-	if (!lines.empty()) {
-		*dest = lines[0];
-		return true;
-	}
-#elif PPSSPP_ARCH(ARM)
-	auto lines = DisassembleArm2(codePtr, instructionSize);
-	if (!lines.empty()) {
-		*dest = lines[0];
-		return true;
-	}
-#elif PPSSPP_ARCH(RISCV64)
-	auto lines = DisassembleRV64(codePtr, instructionSize);
-	if (!lines.empty()) {
-		*dest = lines[0];
-		return true;
-	}
-#elif PPSSPP_ARCH(LOONGARCH64)
-	auto lines = DisassembleLA64(codePtr, instructionSize);
-	if (!lines.empty()) {
-		*dest = lines[0];
-		return true;
-	}
-#endif
-	return false;
+// For who has the binary at hand.
+static std::string InstructionBytes(const uint8_t *codePtr, int size) {
+	std::string bytes;
+	for (int i = 0; i < size; i++)
+		bytes += StringFromFormat(i == 0 ? "%02x" : " %02x", codePtr[i]);
+	return bytes;
 }
 
 bool HandleFault(uintptr_t hostAddress, void *ctx) {
@@ -149,45 +114,26 @@ bool HandleFault(uintptr_t hostAddress, void *ctx) {
 
 	MemoryExceptionType type = MemoryExceptionType::NONE;
 
-	int instructionSize = 4;
+	// To ignore the access, we need to know the instruction and modify context->CTX_PC
+	load_store_t info{ 4, 1, false };
 #if PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(X86)
 	// X86, X86-64. Variable instruction size so need to analyze the mov instruction in detail.
-	instructionSize = 15;
-
-	// To ignore the access, we need to disassemble the instruction and modify context->CTX_PC
-	LSInstructionInfo info{};
-	success = X86AnalyzeMOV(codePtr, info);
-	if (success)
-		instructionSize = info.instructionSize;
-#elif PPSSPP_ARCH(ARM64)
+	LSInstructionInfo mov{};
+	success = X86AnalyzeMOV(codePtr, mov);
+	info.instruction_size = success ? mov.instructionSize : 15;
+	info.size = mov.OperandSizeInBytes();
+	info.is_write = mov.isMemoryWrite;
+#else
 	uint32_t word;
 	memcpy(&word, codePtr, 4);
-	// To ignore the access, we need to disassemble the instruction and modify context->CTX_PC
-	Arm64LSInstructionInfo info{};
-	success = Arm64AnalyzeLoadStore((uint64_t)codePtr, word, &info);
-#elif PPSSPP_ARCH(ARM)
-	uint32_t word;
-	memcpy(&word, codePtr, 4);
-	// To ignore the access, we need to disassemble the instruction and modify context->CTX_PC
-	ArmLSInstructionInfo info{};
-	success = ArmAnalyzeLoadStore((uint32_t)codePtr, word, &info);
+#if PPSSPP_ARCH(ARM64)
+	success = load_store_arm64(word, &info);
 #elif PPSSPP_ARCH(RISCV64)
-	uint32_t word;
-	memcpy(&word, codePtr, 4);
-	// To ignore the access, we need to disassemble the instruction and modify context->CTX_PC
-	RiscVLSInstructionInfo info{};
-	success = RiscVAnalyzeLoadStore((uint64_t)codePtr, word, &info);
-	instructionSize = info.instructionSize;
+	success = load_store_riscv(word, &info);
 #elif PPSSPP_ARCH(LOONGARCH64)
-	uint32_t word;
-	memcpy(&word, codePtr, 4);
-	// To ignore the access, we need to disassemble the instruction and modify context->CTX_PC
-	LoongArch64LSInstructionInfo info{};
-	success = LoongArch64AnalyzeLoadStore((uint64_t)codePtr, word, &info);
-	if (success)
-		instructionSize = info.instructionSize;
 	// It's quite pointless to ignore bad memory access on LoongArch because we could not handle it correctly.
-	success = false;
+	load_store_loongarch(word, &info);
+#endif
 #endif
 
 	if (MIPSComp::jit && MIPSComp::jit->IsAtDispatchFetch(codePtr)) {
@@ -209,7 +155,7 @@ bool HandleFault(uintptr_t hostAddress, void *ctx) {
 
 		type = MemoryExceptionType::UNKNOWN;
 	} else if (success) {
-		if (info.isMemoryWrite) {
+		if (info.is_write) {
 			type = MemoryExceptionType::WRITE_WORD;
 		} else {
 			type = MemoryExceptionType::READ_WORD;
@@ -222,12 +168,12 @@ bool HandleFault(uintptr_t hostAddress, void *ctx) {
 
 	bool handled = true;
 	if (success && (g_Config.bIgnoreBadMemAccess || g_ignoredAddresses.find(codePtr) != g_ignoredAddresses.end())) {
-		if (!info.isMemoryWrite) {
+		if (!info.is_write) {
 			// It was a read. Fill the destination register with 0.
 			// TODO
 		}
 		// Move on to the next instruction. Note that handling bad accesses like this is pretty slow.
-		context->CTX_PC += info.instructionSize;
+		context->CTX_PC += info.instruction_size;
 		g_numReportedBadAccesses++;
 		if (g_numReportedBadAccesses < 100) {
 			std::string temp;
@@ -243,17 +189,14 @@ bool HandleFault(uintptr_t hostAddress, void *ctx) {
 		if (MIPSComp::jit && MIPSComp::jit->DescribeCodePtr(codePtr, temp)) {
 			infoString += temp + " ";
 		}
-		temp.clear();
-		if (DisassembleNativeAt(codePtr, instructionSize, &temp)) {
-			infoString += "(" + temp + ") ";
-		}
+		infoString += "(" + InstructionBytes(codePtr, info.instruction_size) + ") ";
 
 		// Either bIgnoreBadMemAccess is off, or we failed recovery analysis.
 		// We can't ignore this memory access.
 		uint32_t approximatePC = currentMIPS->pc;
 		// TODO: Determine access size from the disassembled native instruction. We have some partial info already,
 		// just need to clean it up.
-		Core_MemoryException(guestAddress, info.OperandSizeInBytes(), approximatePC, type, infoString.c_str());
+		Core_MemoryException(guestAddress, info.size, approximatePC, type, infoString.c_str());
 
 		// There's a small chance we can resume from this type of crash.
 		g_lastCrashAddress = codePtr;

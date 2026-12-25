@@ -1,7 +1,6 @@
 
 #include "Common/GPU/thin3d.h"
 #include "Common/Serialize/Serializer.h"
-#include "Common/System/System.h"
 #include "Common/Data/Text/StringWriter.h"
 
 #include "Core/System.h"

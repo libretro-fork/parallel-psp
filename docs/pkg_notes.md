@@ -147,7 +147,7 @@ disc before deciding to boot the patch.
 - All are content type 7, `CATEGORY=PP`. Some are for digital NP\* titles, others for UMD UL\*/UC\*
   titles. `PSP_SYSTEM_VER` ranges 6.10 to 6.60.
 - **Every single `PBOOT.PBP` uses PRX tag `0x2E5E10F0`** in its `DATA.PSP`. PPSSPP already has
-  that key - `Core/ELF/PrxDecrypter.cpp`, in the `TAG_INFO2` table, commented
+  that key - `Core/ELF/PrxDecrypter.c`, in the `tags_0x10` table, commented
   "5.00 PSP-2000 (Game PSN Update 2 LBP)". So **no new crypto is needed to run these**.
 - Verified end to end rather than assumed: extract Hatsune Miku Project DIVA 2nd's update, rename
   `PBOOT.PBP` to `EBOOT.PBP`, and boot it headless with the UMD mounted -
@@ -319,7 +319,7 @@ Decrypting is only half the job. Shiren 4 Plus's `f5psp.sprx` decrypts to bytes 
 `(comp_attribute & 0xF00) != 0` means KL4E/KL3E rather than gzip. So decryption alone would just
 move the failure from "unsupported PRX type" to "decompression failed".
 
-`Core/Util/KL4E.cpp` already handles that - it went in for firmware modules that use the same
+`Core/Util/KL4E.c` already handles that - it went in for firmware modules that use the same
 compression, and these get it for free. It's worth knowing the two halves are independent, because
 each one on its own leaves the module unloadable and the error doesn't say which is missing.
 

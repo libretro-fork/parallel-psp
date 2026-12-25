@@ -1,13 +1,16 @@
 #pragma once
 
 
-// Note that the string pointed to must have a lifetime until the end of the thread,
-// for AssertCurrentThreadName to work.
+/* Note that the string pointed to must have a lifetime until the end of the thread,
+ * for AssertCurrentThreadName to work. */
+#ifdef __cplusplus
+extern "C"
+#endif
 void SetCurrentThreadName(const char *threadName);
 
-// If TLS is not supported, this will return an empty string.
+/* If TLS is not supported, this will return an empty string. */
 const char *GetCurrentThreadName();
 
-// Just gets a cheap thread identifier so that you can see different threads in debug output,
-// exactly what it is is badly specified and not useful for anything.
+/* Just gets a cheap thread identifier so that you can see different threads in debug output,
+ * exactly what it is is badly specified and not useful for anything. */
 int GetCurrentThreadIdForDebug();

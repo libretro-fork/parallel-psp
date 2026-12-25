@@ -194,7 +194,6 @@ add_library(Common STATIC
 	Math/SIMDHeaders.h
 	Math/lin/matrix4x4.cpp
 	Math/lin/matrix4x4.h
-	Math/lin/vec3.cpp
 	Math/lin/vec3.h
 	Math/math_util.cpp
 	Math/math_util.h
@@ -215,12 +214,8 @@ add_library(Common STATIC
 	Render/TextureAtlas.h
 	System/Display.cpp
 	System/Display.h
-	System/Application.h
 	System/AudioOutput.h
 	System/System.h
-	System/NativeApp.h
-	System/Request.cpp
-	System/Request.h
 	System/OSD.cpp
 	System/OSD.h
 	Thread/Channel.h
@@ -252,7 +247,7 @@ add_library(Common STATIC
 	Log.cpp
 	Log/LogManager.cpp
 	Log/LogManager.h
-	LogOnce.cpp
+	LogOnce.c
 	LogOnce.h
 	MemArenaAndroid.cpp
 	MemArenaDarwin.cpp

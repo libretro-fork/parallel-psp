@@ -171,7 +171,7 @@ void __KernelInit()
 	__NpDrmInit();
 	
 	SaveState::Init();
-	LocalLog::ResetCounts();
+	log_n_times_reset();
 
 	// "Internal" PSP libraries
 	__PPGeInit();
@@ -194,7 +194,6 @@ void __KernelShutdown()
 	__RegShutdown();
 	__HttpShutdown();
 	__OpenPSIDShutdown();
-	__UsbCamShutdown();
 	__UsbMicShutdown();
 	__UsbGpsShutdown();
 
@@ -297,7 +296,7 @@ void __KernelDoState(PointerWrap &p)
 		__PsmfDoState(p);
 		__PsmfPlayerDoState(p);
 		__RtcDoState(&p);
-		__SasDoState(p);
+		__SasDoState(&p);
 		__SslDoState(&p);
 		__UmdDoState(&p);
 		__UtilityDoState(p);
@@ -315,7 +314,7 @@ void __KernelDoState(PointerWrap &p)
 		__RegDoState(p);
 		// These two were written long ago but never called, so older states lack them.
 		__DmacDoState(&p);
-		__UsbCamDoState(p);
+		__UsbCamDoState(&p);
 		__NpDrmDoState(p);
 
 		// IMPORTANT! Add new sections last!

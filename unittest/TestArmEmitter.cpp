@@ -4,7 +4,7 @@
 #include "Core/MIPS/JitCommon/JitState.h"
 #include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
-#include "ext/disarm.h"
+#include "unittest/DisArm.h"
 
 #include <string.h>
 

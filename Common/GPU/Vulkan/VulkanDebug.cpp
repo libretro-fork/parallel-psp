@@ -20,7 +20,6 @@
 #include <retro_atomic.h>
 
 #include "Common/Log.h"
-#include "Common/System/System.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
 #include "Common/GPU/Vulkan/VulkanDebug.h"
 

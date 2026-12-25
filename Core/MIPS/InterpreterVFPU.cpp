@@ -144,7 +144,7 @@ static void ApplyPrefixST(MIPSState *mips, float *r, u32 data, VectorSize size, 
 		if (!constants) {
 			if (regnum >= n) {
 				// We mostly handle this now, but still worth reporting.
-				ERROR_LOG(Log::CPU, "Invalid VFPU swizzle: %08x: %i / %d at PC = %08x (%s)", data, regnum, n, mips->pc, MIPSDisasmAt(mips->pc).c_str());
+				ERROR_LOG(Log::CPU, "Invalid VFPU swizzle: %08x: %i / %d at PC = %08x (%08x)", data, regnum, n, mips->pc, Memory::Read_Instruction(mips->pc).encoding);
 			}
 			r[i] = origV[regnum];
 			if (abs)

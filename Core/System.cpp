@@ -26,8 +26,6 @@
 
 #include <retro_atomic.h>
 
-#include "Common/System/System.h"
-#include "Common/System/Request.h"
 #include "Common/System/OSD.h"
 #include "Common/Data/Text/I18n.h"
 #include "Common/File/Path.h"
@@ -367,7 +365,6 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 	const std::string id = g_paramSFO.GetValueString("DISC_ID");
 	const std::string windowTitle = id.empty() ? gameTitle : id + " : " + gameTitle;
 	INFO_LOG(Log::Loader, "%s", windowTitle.c_str());
-	System_SetWindowTitle(windowTitle);
 
 	auto sc = GetI18NCategory(I18NCat::SCREEN);
 
@@ -408,8 +405,6 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 		Path logPath = g_logManager.GetLogFilePath();
 
 		OSDMessage(OSDType::MESSAGE_INFO, ApplySafeSubstitutions("%1: %2", dev->T("Log to file"), g_logManager.GetLogFilePath().ToVisualString()));
-		if (System_GetPropertyBool(SYSPROP_CAN_SHOW_FILE)) {
-		}
 	}
 
 
@@ -603,19 +598,18 @@ bool PSP_InitStart(const CoreParameter &coreParam) {
 		IdentifiedFileType fileType;
 		FileLoader *loadedFile = ResolveFileLoaderTarget(ConstructFileLoader(filename), &fileType, errorString);
 
-		if (System_GetPropertyBool(SYSPROP_ENOUGH_RAM_FOR_FULL_ISO)) {
-			if (g_Config.bCacheFullIsoInRam) {
-				switch (fileType) {
-				case IdentifiedFileType::PSP_ISO:
-				case IdentifiedFileType::PSP_ISO_NP:
-					loadedFile = new RamCachingFileLoader(loadedFile);
-					break;
-				default:
-					INFO_LOG(Log::Loader, "RAM caching is on, but file is not an ISO, so ignoring");
-					break;
-				}
+		if (g_Config.bCacheFullIsoInRam) {
+			switch (fileType) {
+			case IdentifiedFileType::PSP_ISO:
+			case IdentifiedFileType::PSP_ISO_NP:
+				loadedFile = new RamCachingFileLoader(loadedFile);
+				break;
+			default:
+				INFO_LOG(Log::Loader, "RAM caching is on, but file is not an ISO, so ignoring");
+				break;
 			}
 		}
+
 
 		g_CoreParameter.fileType = fileType;
 
@@ -733,7 +727,6 @@ void PSP_Shutdown(bool success) {
 	GPU_Shutdown();
 	g_paramSFO.Clear();
 	g_paramSFORaw.Clear();
-	System_SetWindowTitle("");
 
 	currentMIPS = nullptr;
 
@@ -813,8 +806,6 @@ void DumpFileIfEnabled(const u8 *dataPtr, const u32 length, std::string_view nam
 		INFO_LOG(Log::sceModule, "%s already exists for this game, skipping dump.", filenameToDumpTo.c_str());
 
 		OSDMessage(OSDType::MESSAGE_INFO, titleStr, fullPath.ToVisualString());
-		if (System_GetPropertyBool(SYSPROP_CAN_SHOW_FILE)) {
-		}
 		return;
 	}
 
@@ -841,8 +832,6 @@ void DumpFileIfEnabled(const u8 *dataPtr, const u32 length, std::string_view nam
 
 	// Re-using the translation string here.
 	OSDMessage(OSDType::MESSAGE_SUCCESS, titleStr, fullPath.ToVisualString());
-	if (System_GetPropertyBool(SYSPROP_CAN_SHOW_FILE)) {
-	}
 }
 
 const CompatFlags *psp_compat_flags() {

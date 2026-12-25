@@ -237,7 +237,6 @@ private:
 
 class CodeBlock : public BaseCodeBlock {
 public:
-	virtual std::string DescribeCodePtr(const u8 *ptr);
 	virtual void Clear();
 
 protected:
@@ -245,7 +244,6 @@ protected:
 
 	RegCache::Reg GetZeroVec();
 
-	void Describe(const std::string &message);
 	// Returns amount of stack space used.
 	int WriteProlog(int extraStack, const std::vector<RegCache::Reg> &vec, const std::vector<RegCache::Reg> &gen);
 	// Returns updated function start position, modifies prolog and finishes writing.
@@ -262,7 +260,6 @@ protected:
 	Arm64Gen::ARM64FloatEmitter fp;
 #endif
 
-	std::unordered_map<const u8 *, std::string> descriptions_;
 	Rasterizer::RegCache regCache_;
 
 private:

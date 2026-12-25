@@ -28,8 +28,6 @@
 #include "Common/Serialize/SerializeSet.h"
 #include "Common/File/FileUtil.h"
 #include "Common/StringUtils.h"
-#include "Common/System/Request.h"
-#include "Common/System/System.h"
 #include "Common/System/OSD.h"
 #include "Common/Data/Text/I18n.h"
 #include "Common/Data/Text/StringWriter.h"
@@ -1266,10 +1264,10 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 			bool isKL3E = false;
 			int outBytes;
 			const char *scheme;
-			if (IsKL4EMagic(temp, decryptedSize, &isKL3E)) {
+			if (kl4e_is_magic(temp, decryptedSize, &isKL3E)) {
 				scheme = isKL3E ? "KL3E" : "KL4E";
 				// The decompressor is handed the stream header, i.e. past the four-byte magic.
-				outBytes = DecompressKL4E((u8 *)ptr, maxElfSize, temp + 4, (size_t)decryptedSize - 4, nullptr, isKL3E);
+				outBytes = kl4e_decompress((u8 *)ptr, maxElfSize, temp + 4, (size_t)decryptedSize - 4, nullptr, isKL3E);
 				if (outBytes < 0) {
 					// A PSP error code, not a byte count.
 					outBytes = -1;

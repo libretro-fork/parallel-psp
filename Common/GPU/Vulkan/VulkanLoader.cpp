@@ -25,7 +25,6 @@
 #include "Common/GPU/Vulkan/VulkanLoader.h"
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
-#include "Common/System/System.h"
 #include "Common/File/FileUtil.h"
 
 #if !PPSSPP_PLATFORM(WINDOWS) && !PPSSPP_PLATFORM(SWITCH)
@@ -256,8 +255,6 @@ typedef void *VulkanLibraryHandle;
 static VulkanLibraryHandle vulkanLibrary;
 #endif
 
-bool g_vulkanAvailabilityChecked = false;
-bool g_vulkanMayBeAvailable = false;
 static std::string g_nativeLibDir;
 
 static PFN_vkVoidFunction LoadInstanceFunc(VkInstance instance, const char *name) {
@@ -306,28 +303,6 @@ static PFN_vkVoidFunction LoadDeviceFuncCore(VkDevice device, const char *name, 
     x = (PFN_ ## x)LoadDeviceFuncCore(device, #x, #ext_x, min_core, vulkanDeviceApiVersion);
 
 #define LOAD_GLOBAL_FUNC(x) x = (PFN_ ## x)dlsym(vulkanLibrary, #x); if (!x) {INFO_LOG(Log::G3D,"Missing (global): %s", #x);}
-#define LOAD_GLOBAL_FUNC_LOCAL(lib, x) (PFN_ ## x)dlsym(lib, #x);
-
-static const char * const g_deviceNameBlacklist[] = {
-	"NVIDIA:SHIELD Tablet K1",
-	"SDL:Horizon",
-};
-
-struct DriverBlackListEntry {
-	std::string_view deviceNamePrefix;
-	std::string_view gpuDeviceName;
-	uint32_t minOkDriverVersion;
-};
-
-static constexpr DriverBlackListEntry g_gpuNameBlacklist[] = {
-	{"motorola:moto g", "PowerVR BXM-8-256", 0x005d9576},  // avoid an empty array
-#if PPSSPP_PLATFORM(MAC)
-	{"", "Intel(R) Iris(TM) Graphics 6000"},
-	{"", "Intel(R) Iris(TM) Graphics 6100"},
-	{"", "Intel(R) Iris(TM) Pro Graphics 6200"},
-	{"", "Intel Iris Pro Graphics"},
-#endif
-};
 
 #ifndef _WIN32
 static const char * const so_names[] = {
@@ -395,229 +370,6 @@ static void VulkanFreeLibrary(VulkanLibraryHandle &h) {
 	}
 }
 #endif
-
-void VulkanSetAvailable(bool available) {
-	INFO_LOG(Log::G3D, "Setting Vulkan availability to true");
-	g_vulkanAvailabilityChecked = true;
-	g_vulkanMayBeAvailable = available;
-}
-
-bool VulkanMayBeAvailable() {
-#if PPSSPP_PLATFORM(IOS)
-	g_vulkanAvailabilityChecked = true;
-	// MoltenVK does no longer seem to support iOS <= 12, despite what the docs say.
-	g_vulkanMayBeAvailable = System_GetPropertyInt(SYSPROP_SYSTEMVERSION) >= 13;
-	return g_vulkanMayBeAvailable;
-#else
-	if (g_vulkanAvailabilityChecked) {
-		return g_vulkanMayBeAvailable;
-	}
-
-	// Note: Here it's device name as in the entire physical device, not GPU device.
-	const std::string hwDeviceName = System_GetProperty(SYSPROP_NAME);
-	for (std::string_view blacklisted_name : g_deviceNameBlacklist) {
-		if (equals(hwDeviceName, blacklisted_name)) {
-			INFO_LOG(Log::G3D, "VulkanMayBeAvailable: Device blacklisted ('%s')", hwDeviceName.c_str());
-			g_vulkanAvailabilityChecked = true;
-			g_vulkanMayBeAvailable = false;
-			return false;
-		}
-	}
-
-	INFO_LOG(Log::G3D, "VulkanMayBeAvailable: Device allowed ('%s')", hwDeviceName.c_str());
-
-	std::string errorStr;
-	VulkanLibraryHandle lib = VulkanLoadLibrary(&errorStr);
-	if (!lib) {
-		INFO_LOG(Log::G3D, "Vulkan loader: Library not available: %s", errorStr.c_str());
-		g_vulkanAvailabilityChecked = true;
-		g_vulkanMayBeAvailable = false;
-		return false;
-	}
-
-	// Do a hyper minimal initialization and teardown to figure out if there's any chance
-	// that any sort of Vulkan will be usable.
-	PFN_vkEnumerateInstanceExtensionProperties localEnumerateInstanceExtensionProperties = LOAD_GLOBAL_FUNC_LOCAL(lib, vkEnumerateInstanceExtensionProperties);
-	PFN_vkCreateInstance localCreateInstance = LOAD_GLOBAL_FUNC_LOCAL(lib, vkCreateInstance);
-	PFN_vkEnumeratePhysicalDevices localEnumerate = LOAD_GLOBAL_FUNC_LOCAL(lib, vkEnumeratePhysicalDevices);
-	PFN_vkDestroyInstance localDestroyInstance = LOAD_GLOBAL_FUNC_LOCAL(lib, vkDestroyInstance);
-	PFN_vkGetPhysicalDeviceProperties localGetPhysicalDeviceProperties = LOAD_GLOBAL_FUNC_LOCAL(lib, vkGetPhysicalDeviceProperties);
-
-	// Need to predeclare all this because of the gotos...
-	VkInstanceCreateInfo ci{ VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
-	VkApplicationInfo info{ VK_STRUCTURE_TYPE_APPLICATION_INFO };
-	std::vector<VkPhysicalDevice> devices;
-	bool anyGood = false;
-	const char *instanceExtensions[10]{};
-	VkInstance instance = VK_NULL_HANDLE;
-	VkResult res = VK_SUCCESS;
-	uint32_t physicalDeviceCount = 0;
-	uint32_t instanceExtCount = 0;
-	bool surfaceExtensionFound = false;
-	bool platformSurfaceExtensionFound = false;
-	std::vector<VkExtensionProperties> instanceExts;
-	ci.enabledExtensionCount = 0;  // Should have been reset by struct initialization anyway, just paranoia.
-
-#ifdef _WIN32
-	const char * const platformSurfaceExtension = VK_KHR_WIN32_SURFACE_EXTENSION_NAME;
-#elif defined(__ANDROID__)
-	const char *platformSurfaceExtension = VK_KHR_ANDROID_SURFACE_EXTENSION_NAME;
-#elif defined(VK_USE_PLATFORM_METAL_EXT)
-	const char * const platformSurfaceExtension = VK_EXT_METAL_SURFACE_EXTENSION_NAME;
-#else
-	const char *platformSurfaceExtension = nullptr;
-#endif
-
-	if (!localEnumerateInstanceExtensionProperties || !localCreateInstance || !localEnumerate || !localDestroyInstance || !localGetPhysicalDeviceProperties) {
-		WARN_LOG(Log::G3D, "VulkanMayBeAvailable: Function pointer missing, bailing");
-		goto bail;
-	}
-
-	INFO_LOG(Log::G3D, "VulkanMayBeAvailable: Enumerating instance extensions");
-	res = localEnumerateInstanceExtensionProperties(nullptr, &instanceExtCount, nullptr);
-	// Maximum paranoia.
-	if (res != VK_SUCCESS) {
-		ERROR_LOG(Log::G3D, "Enumerating VK extensions failed (%s)", VulkanResultToString(res));
-		goto bail;
-	}
-	if (instanceExtCount == 0) {
-		ERROR_LOG(Log::G3D, "No VK instance extensions - won't be able to present.");
-		goto bail;
-	}
-	INFO_LOG(Log::G3D, "VulkanMayBeAvailable: Instance extension count: %d", instanceExtCount);
-	instanceExts.resize(instanceExtCount);
-	res = localEnumerateInstanceExtensionProperties(nullptr, &instanceExtCount, instanceExts.data());
-	if (res != VK_SUCCESS) {
-		ERROR_LOG(Log::G3D, "Enumerating VK extensions failed (%s)", VulkanResultToString(res));
-		goto bail;
-	}
-	for (const auto &iter : instanceExts) {
-		INFO_LOG(Log::G3D, "VulkanMaybeAvailable: Instance extension found: %s (%08x)", iter.extensionName, iter.specVersion);
-		if (platformSurfaceExtension && !strcmp(iter.extensionName, platformSurfaceExtension)) {
-			INFO_LOG(Log::G3D, "VulkanMayBeAvailable: Found platform surface extension '%s'", platformSurfaceExtension);
-			instanceExtensions[ci.enabledExtensionCount++] = platformSurfaceExtension;
-			platformSurfaceExtensionFound = true;
-			// Note: Can't stop here - the enumeration order isn't specified anywhere, so VK_KHR_surface
-			// may well come after the platform one, and we need both.
-		} else if (!strcmp(iter.extensionName, VK_KHR_SURFACE_EXTENSION_NAME)) {
-			instanceExtensions[ci.enabledExtensionCount++] = VK_KHR_SURFACE_EXTENSION_NAME;
-			surfaceExtensionFound = true;
-		}
-	}
-	if (platformSurfaceExtension) {
-		if (!platformSurfaceExtensionFound || !surfaceExtensionFound) {
-			ERROR_LOG(Log::G3D, "Platform surface extension not found");
-			goto bail;
-		}
-	} else {
-		if (!surfaceExtensionFound) {
-			ERROR_LOG(Log::G3D, "Surface extension not found");
-			goto bail;
-		}
-	}
-
-	// This can't happen unless the driver is double-reporting a surface extension.
-	if (ci.enabledExtensionCount > 2) {
-		ERROR_LOG(Log::G3D, "Unexpected number of enabled instance extensions");
-		goto bail;
-	}
-
-	ci.ppEnabledExtensionNames = instanceExtensions;
-	ci.enabledLayerCount = 0;
-	info.apiVersion = VK_API_VERSION_1_0;
-	info.applicationVersion = 1;
-	info.engineVersion = 1;
-	info.pApplicationName = "VulkanChecker";
-	info.pEngineName = "VulkanCheckerEngine";
-	ci.pApplicationInfo = &info;
-	ci.flags = 0;
-	INFO_LOG(Log::G3D, "VulkanMayBeAvailable: Calling vkCreateInstance");
-	res = localCreateInstance(&ci, nullptr, &instance);
-	if (res != VK_SUCCESS) {
-		instance = nullptr;
-		ERROR_LOG(Log::G3D, "VulkanMayBeAvailable: Failed to create vulkan instance (%s)", VulkanResultToString(res));
-		goto bail;
-	}
-	INFO_LOG(Log::G3D, "VulkanMayBeAvailable: Vulkan test instance created successfully.");
-	res = localEnumerate(instance, &physicalDeviceCount, nullptr);
-	if (res != VK_SUCCESS) {
-		ERROR_LOG(Log::G3D, "VulkanMayBeAvailable: Failed to count physical devices (%s)", VulkanResultToString(res));
-		goto bail;
-	}
-	if (physicalDeviceCount == 0) {
-		ERROR_LOG(Log::G3D, "VulkanMayBeAvailable: No physical Vulkan devices (count = 0).");
-		goto bail;
-	}
-	devices.resize(physicalDeviceCount);
-	res = localEnumerate(instance, &physicalDeviceCount, devices.data());
-	if (res != VK_SUCCESS) {
-		ERROR_LOG(Log::G3D, "VulkanMayBeAvailable: Failed to enumerate physical devices (%s)", VulkanResultToString(res));
-		goto bail;
-	}
-	anyGood = false;
-	for (auto device : devices) {
-		VkPhysicalDeviceProperties props;
-		localGetPhysicalDeviceProperties(device, &props);
-		switch (props.deviceType) {
-		case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
-		case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
-		case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
-		case VK_PHYSICAL_DEVICE_TYPE_CPU:
-		{
-			// Check with the device blacklist.
-			bool blacklisted = false;
-			for (size_t i = 0; i < ARRAY_SIZE(g_gpuNameBlacklist); i++) {
-				if (startsWith(hwDeviceName, g_gpuNameBlacklist[i].deviceNamePrefix)) {
-					if (equals(props.deviceName, g_gpuNameBlacklist[i].gpuDeviceName)) {
-						if (g_gpuNameBlacklist[i].minOkDriverVersion != 0) {
-							if (props.driverVersion < g_gpuNameBlacklist[i].minOkDriverVersion) {
-								blacklisted = true;
-							}
-						} else {
-							blacklisted = true;
-						}
-					}
-				}
-			}
-			// Note: Must not overwrite the verdict from a previously seen device, one good one is enough.
-			anyGood = anyGood || !blacklisted;
-			if (!blacklisted) {
-				INFO_LOG(Log::G3D, "VulkanMayBeAvailable: Eligible device found: '%s'", props.deviceName);
-			} else {
-				INFO_LOG(Log::G3D, "VulkanMayBeAvailable: Blacklisted device found and ignored: '%s'", props.deviceName);
-			}
-			break;
-		}
-		default:
-			INFO_LOG(Log::G3D, "VulkanMayBeAvailable: Ineligible device found and ignored: '%s'", props.deviceName);
-			break;
-		}
-		// TODO: Should also check queuefamilyproperties for a GRAPHICS queue family? Oh well.
-	}
-
-	if (!anyGood) {
-		WARN_LOG(Log::G3D, "VulkanMayBeAvailable: Found Vulkan API, but no good Vulkan device!");
-		g_vulkanMayBeAvailable = false;
-	} else {
-		INFO_LOG(Log::G3D, "VulkanMayBeAvailable: Found working Vulkan API!");
-		g_vulkanMayBeAvailable = true;
-	}
-
-bail:
-	g_vulkanAvailabilityChecked = true;
-	if (instance) {
-		INFO_LOG(Log::G3D, "VulkanMayBeAvailable: Destroying instance");
-		localDestroyInstance(instance, nullptr);
-	}
-	if (lib) {
-		VulkanFreeLibrary(lib);
-	}
-	if (!g_vulkanMayBeAvailable) {
-		WARN_LOG(Log::G3D, "Vulkan with working device not detected.");
-	}
-	return g_vulkanMayBeAvailable;
-#endif
-}
 
 bool VulkanLoad(std::string *errorStr) {
 #if PPSSPP_PLATFORM(IOS_APP_STORE)

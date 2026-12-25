@@ -3,7 +3,6 @@
 #include "Common/File/AndroidStorage.h"
 #include "Common/StringUtils.h"
 #include "Common/Log.h"
-#include "Common/System/System.h"
 
 
 // These strings should never appear except on Android.

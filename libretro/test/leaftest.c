@@ -8,9 +8,24 @@
 #include "Common/Data/Format/SnappyDecode.h"
 #include "Common/Data/Hash/CityHash64.h"
 #include "Common/Data/Random/MersenneTwister.h"
+#include "Common/LogC.h"
+#include "Core/ELF/PrxDecrypter.h"
+#include "Core/FileSystems/tlzrc.h"
 #include "Core/HLE/FuncHashes.h"
 #include "Core/HW/SasReverb.h"
+#include "Core/LoadStore.h"
+#include "Core/Util/KL4E.h"
 #include "ext/xbrz/xbrz.h"
+
+/* Nothing is logged. */
+static bool        log_enabled;
+bool              *g_bLogEnabledSetting = &log_enabled;
+retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
+void GenericLog(int type, int level, const char *file, int line,
+      const char *fmt, ...)
+{
+   (void)type; (void)level; (void)file; (void)line; (void)fmt;
+}
 
 static uint32_t seed;
 static int      failures;
@@ -247,8 +262,91 @@ static void test_func_hashes(void)
    }
 }
 
+/* Streams of anything: how far they get, and what comes out on the way. */
+static void test_decompress(void)
+{
+   static uint8_t  in[512];
+   static uint8_t  out[600];
+   static uint64_t hashes[20000][2];
+   int             i, k;
+   seed = 11;
+   for (i = 0; i < 20000; i++)
+   {
+      const int  size  = 1 + (int)(next_random() % 200);
+      const int  room  = 1 + (int)(next_random() % 599);
+      const bool kl3e  = (i & 1) != 0;
+      int        result;
+      for (k = 0; k < size; k++)
+         in[k] = (uint8_t)next_random();
+      if (i % 8)
+         in[0] &= 0x1F;
+      if (i % 32 == 7)
+         in[1] = in[2] = 0;
+      memset(out, 0, sizeof(out));
+      result       = kl4e_decompress(out, room, in, size, NULL, kl3e);
+      hashes[i][0] = city_hash64(out, sizeof(out)) + (uint32_t)result;
+      memset(out, 0, sizeof(out));
+      result       = lzrc_decompress(out, room, in, size);
+      hashes[i][1] = city_hash64(out, sizeof(out)) + (uint32_t)result;
+   }
+   check("kl4e and lzrc", hashes, sizeof(hashes),
+         0x5adaa4dbU, 0xa6c574b3U);
+}
+
+/* What a faulting instruction did, of any kind there is. */
+static void test_load_store(void)
+{
+   static int      found[100000][3];
+   load_store_t    info;
+   int             i;
+   seed = 12;
+   for (i = 0; i < 100000; i++)
+   {
+      const uint32_t op = next_random();
+      if (load_store_arm64(op, &info))
+         found[i][0] = info.size * 2 + info.is_write;
+      if (load_store_riscv(op, &info))
+         found[i][1] = info.size * 2 + info.is_write + info.instruction_size * 256;
+      if (load_store_loongarch(op, &info))
+         found[i][2] = info.size * 2 + info.is_write;
+   }
+   check("load_store", found, sizeof(found),
+         0x516d4ec8U, 0x6e1cff02U);
+   if (  !load_store_arm64(0xF9400021U, &info) || info.size != 8 || info.is_write   /* ldr x1, [x1] */
+      || !load_store_riscv(0x00112023U, &info) || info.size != 4 || !info.is_write  /* sw ra, 0(sp) */
+      || !load_store_loongarch(0x29C00021U, &info) || info.size != 8 || !info.is_write /* st.d ra, ra, 0 */
+      ||  load_store_arm64(0x8B010021U, &info))                                      /* add */
+   {
+      printf("FAIL: load_store\n");
+      failures++;
+   }
+}
+
+/* A header that is as it should be up to the KIRK block, in place: what is left of it is the
+ * KIRK header with the module's behind it. */
+static void test_prx(void)
+{
+   static uint8_t prx[0x400];
+   static uint8_t copy[0x400];
+   int            i, a, b;
+   seed = 13;
+   for (i = 0; i < (int)sizeof(prx); i++)
+      prx[i] = (uint8_t)next_random();
+   memcpy(copy, prx, sizeof(copy));
+   a = pspDecryptPRX(prx, copy, sizeof(prx), NULL);
+   b = pspDecryptPRX(prx, copy, 0x14F, NULL);
+   if (a >= 0 || b != -1 || memcmp(prx, copy, sizeof(prx)) != 0)
+   {
+      printf("FAIL: pspDecryptPRX: %d %d\n", a, b);
+      failures++;
+   }
+}
+
 int main(void)
 {
+   test_decompress();
+   test_load_store();
+   test_prx();
    test_city();
    test_xbrz();
    test_colors();

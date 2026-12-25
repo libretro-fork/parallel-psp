@@ -44,22 +44,6 @@
 
 using namespace Arm64JitConstants;
 
-static void DisassembleArm64Print(const u8 *data, int size) {
-	std::vector<std::string> lines = DisassembleArm64(data, size);
-	for (auto s : lines) {
-		INFO_LOG(Log::JIT, "%s", s.c_str());
-	}
-	/*
-	INFO_LOG(Log::JIT, "+++");
-	// A format friendly to Online Disassembler which gets endianness wrong
-	for (size_t i = 0; i < lines.size(); i++) {
-		uint32_t opcode = ((const uint32_t *)data)[i];
-		INFO_LOG(Log::JIT, "%d/%d: %08x", (int)(i+1), (int)lines.size(), swap32(opcode));
-	}
-	INFO_LOG(Log::JIT, "===");
-	INFO_LOG(Log::JIT, "===");*/
-}
-
 namespace MIPSComp
 {
 using namespace Arm64Gen;
@@ -75,8 +59,6 @@ Arm64Jit::Arm64Jit(MIPSState *mipsState) : blocks(mipsState, this), gpr(mipsStat
 	jo.enablePointerify = false;
 #endif
 
-	logBlocks = 0;
-	dontLogBlocks = 0;
 	blocks.Init();
 	gpr.SetEmitter(this);
 	fpr.SetEmitter(this, &fp);
@@ -335,25 +317,7 @@ void Arm64Jit::DoJit(u32 em_address, JitBlock *b) {
 		B((const void *)outerLoopPCInSCRATCH1);
 	}
 
-	char temp[256];
-	if (logBlocks > 0 && dontLogBlocks == 0) {
-		INFO_LOG(Log::JIT, "=============== mips %d ===============", blocks.GetNumBlocks());
-		for (u32 cpc = b->originalAddress; cpc != GetCompilerPC() + 4; cpc += 4) {
-			MIPSDisAsm(Memory::Read_Opcode_JIT(cpc), cpc, temp, sizeof(temp), true);
-			INFO_LOG(Log::JIT, "M: %08x   %s", cpc, temp);
-		}
-	}
-
 	b->codeSize = GetCodePtr() - b->normalEntry;
-	if (logBlocks > 0 && dontLogBlocks == 0) {
-		INFO_LOG(Log::JIT, "=============== ARM (%d instructions -> %d bytes) ===============", js.numInstructions, b->codeSize);
-		DisassembleArm64Print(b->normalEntry, GetCodePtr() - b->normalEntry);
-	}
-	if (logBlocks > 0)
-		logBlocks--;
-	if (dontLogBlocks > 0)
-		dontLogBlocks--;
-
 	b->originalSize = js.numInstructions;
 }
 

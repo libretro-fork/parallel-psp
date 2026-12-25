@@ -30,7 +30,6 @@ using namespace RiscVGen;
 using namespace RiscVJitConstants;
 
 static const bool enableDebug = false;
-static const bool enableDisasm = false;
 
 static void ShowPC(u32 downcount, void *membase, void *jitbase) {
 	static int count = 0;
@@ -47,7 +46,7 @@ static void ShowPC(u32 downcount, void *membase, void *jitbase) {
 void RiscVJitBackend::GenerateFixedCode(MIPSState *mipsState) {
 	// This will be used as a writable scratch area, always 32-bit accessible.
 	const u8 *start = AlignCodePage();
-	const u8 *disasmStart = AlignCodePage();
+	AlignCodePage();
 	BeginWrite(GetMemoryProtectPageSize());
 
 	if (jo.useStaticAlloc) {
@@ -224,16 +223,6 @@ void RiscVJitBackend::GenerateFixedCode(MIPSState *mipsState) {
 	LI(SCRATCH2, CORE_RUNTIME_ERROR);
 	SW(SCRATCH2, SCRATCH1, 0);
 	J(quitLoop);
-
-	// Leave this at the end, add more stuff above.
-	if (enableDisasm) {
-#if PPSSPP_ARCH(RISCV64)
-		std::vector<std::string> lines = DisassembleRV64(start, GetCodePtr() - start);
-		for (auto s : lines) {
-			INFO_LOG(Log::JIT, "%s", s.c_str());
-		}
-#endif
-	}
 
 	// Let's spare the pre-generated code from unprotect-reprotect.
 	AlignCodePage();

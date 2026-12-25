@@ -1,69 +1,59 @@
+/* tlzrc.c: LZRC decodeer
+ *   based on benhur's code, rewrite by tpu
+ *
+ * Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// tlzrc.c: LZRC decodeer
-//   based on benhur's code, rewrite by tpu
-
-// Copyright (c) 2012- PPSSPP Project.
-
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
-
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
-#include "Common/Common.h"
-#include "Common/Log.h"
-
-/*************************************************************/
-
-typedef unsigned int   u32;
-typedef unsigned short u16;
-typedef unsigned char  u8;
-
-/*************************************************************/
+#include "Common/CommonTypes.h"
+#include "Common/LogC.h"
+#include "Core/FileSystems/tlzrc.h"
 
 typedef struct{
 
-	// input stream
-	u8 *input;
+	/* input stream */
+	const u8 *input;
 	int in_ptr;
 	int in_len;
 
-	// output stream
+	/* output stream */
 	u8 *output;
 	int out_ptr;
 	int out_len;
 
-	// Set when input/output bounds are exceeded; decompression should abort.
+	/* Set when input/output bounds are exceeded; decompression should abort. */
 	int error;
 
-	// range decode
+	/* range decode */
 	u32 range;
 	u32 code;
 	u32 out_code;
 	u8 lc;
 
 	u8 bm_literal[8][256];
-	// rc_bittree() is called on &bm_dist_bits[len_bits][dist_state] with a limit of up
-	// to 44 (dist_state can be 7), and can index up to limit-1 past that base - i.e.
-	// column index up to 7+43=50, so the second dimension must be at least 51 (39 was
-	// too small and let a crafted stream corrupt adjacent probability tables).
+	/* rc_bittree() is called on &bm_dist_bits[len_bits][dist_state] with a limit of up
+	 * to 44 (dist_state can be 7), and can index up to limit-1 past that base - i.e.
+	 * column index up to 7+43=50, so the second dimension must be at least 51 (39 was
+	 * too small and let a crafted stream corrupt adjacent probability tables). */
 	u8 bm_dist_bits[8][51];
-	// rc_number() is called with &bm_dist[dist_bits][0] where dist_bits can reach 43
-	// (see bm_dist_bits above), so the first dimension must be at least 44 (18 was too
-	// small).
+	/* rc_number() is called with &bm_dist[dist_bits][0] where dist_bits can reach 43
+	 * (see bm_dist_bits above), so the first dimension must be at least 44 (18 was too
+	 * small). */
 	u8 bm_dist[44][8];
 	u8 bm_match[8][8];
 	u8 bm_len[8][31];
@@ -91,9 +81,12 @@ static void rc_putbyte(LZRC_DECODE *rc, u8 byte)
 	rc->output[rc->out_ptr++] = byte;
 }
 
-static void rc_init(LZRC_DECODE *rc, void *out, int out_len, void *in, int in_len)
+static void rc_init(LZRC_DECODE *rc, void *out, int out_len, const void *in, int in_len)
 {
-	rc->input = (u8*)in;
+	u32 code = 0;
+	int i;
+
+	rc->input = (const u8 *)in;
 	rc->in_len = in_len;
 	rc->in_ptr = 0;
 
@@ -105,10 +98,9 @@ static void rc_init(LZRC_DECODE *rc, void *out, int out_len, void *in, int in_le
 
 	rc->range = 0xffffffff;
 	rc->lc = rc_getbyte(rc);
-	rc->code =  (rc_getbyte(rc)<<24) |
-				(rc_getbyte(rc)<<16) | 
-				(rc_getbyte(rc)<< 8) |
-				(rc_getbyte(rc)<< 0) ;
+	for (i = 0; i < 4; i++)
+		code = (code << 8) | rc_getbyte(rc);
+	rc->code = code;
 	rc->out_code = 0xffffffff;
 
 	memset(rc->bm_literal,   0x80, sizeof(rc->bm_literal));
@@ -184,7 +176,7 @@ static int rc_number(LZRC_DECODE *rc, u8 *prob, int n)
 		if(n>4){
 			number = (number<<1)+rc_bit(rc, prob+3);
 			if(n>5){
-				// direct bits
+				/* direct bits */
 				normalize(rc);
 
 				for(i=0; i<n-5; i++){
@@ -207,14 +199,14 @@ static int rc_number(LZRC_DECODE *rc, u8 *prob, int n)
 			if(n>2){
 				number = (number<<1)+rc_bit(rc, prob+2);
 			}
-		}	
+		}
 	}
 
 	return number;
 }
 
 
-int lzrc_decompress(void *out, int out_len, void *in, int in_len)
+int lzrc_decompress(void *out, int out_len, const void *in, int in_len)
 {
 	LZRC_DECODE rc;
 	int match_step, rc_state, len_state, dist_state;
@@ -222,7 +214,6 @@ int lzrc_decompress(void *out, int out_len, void *in, int in_len)
 	int match_len, len_bits;
 	int match_dist, dist_bits, limit;
 	u8 *match_src;
-	int round = -1;
 
 	rc_init(&rc, out, out_len, in, in_len);
 
@@ -249,7 +240,6 @@ int lzrc_decompress(void *out, int out_len, void *in, int in_len)
 		if(rc.error)
 			return -1;
 
-		round += 1;
 		match_step = 0;
 
 		bit = rc_bit(&rc, &rc.bm_match[rc_state][match_step]);
@@ -258,11 +248,11 @@ int lzrc_decompress(void *out, int out_len, void *in, int in_len)
 			if(rc_state>0)
 				rc_state -= 1;
 
-			byte = rc_bittree(&rc, &rc.bm_literal[((last_byte>>rc.lc)&0x07)][0], 0x100);
+			byte = rc_bittree(&rc, &rc.bm_literal[((last_byte>>(rc.lc&31))&0x07)][0], 0x100);
 			byte -= 0x100;
 
 			rc_putbyte(&rc, byte);
-		} else {                       
+		} else {
 			/* 1 -> a match */
 
 			/* find bits of match length */
@@ -282,7 +272,7 @@ int lzrc_decompress(void *out, int out_len, void *in, int in_len)
 				len_state = ((len_bits-1)<<2)+((rc.out_ptr<<(len_bits-1))&0x03);
 				match_len = rc_number(&rc, &rc.bm_len[rc_state][len_state], len_bits);
 				if (match_len == 0xFF){
-					//end of stream
+					/* end of stream */
 					return rc.out_ptr;
 				}
 			}
@@ -306,7 +296,7 @@ int lzrc_decompress(void *out, int out_len, void *in, int in_len)
 
 			/* copy match bytes */
 			if(match_dist>rc.out_ptr || match_dist<0){
-				ERROR_LOG(Log::Loader, "tlzrc: match_dist out of range! %08x", match_dist);
+				ERROR_LOG(LOG_Loader, "tlzrc: match_dist out of range! %08x", match_dist);
 				return -1;
 			}
 			match_src = rc.output+rc.out_ptr-match_dist;

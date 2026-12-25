@@ -1315,7 +1315,7 @@ void FramebufferManagerCommon::DrawPixels(VirtualFramebuffer *vfb, int dstX, int
 			std::swap(v0, v1);
 		flags = config.iDisplayFilter == SCALE_LINEAR ? DRAWTEX_LINEAR : DRAWTEX_NEAREST;
 		flags = flags | DRAWTEX_TO_BACKBUFFER;
-		FRect frame = GetScreenFrame(config.bIgnoreScreenInsets, pixelWidth_, pixelHeight_);
+		FRect frame = GetScreenFrame(pixelWidth_, pixelHeight_);
 		FRect rc;
 		CalculateDisplayOutputRect(config, &rc, 480.0f, 272.0f, frame, ROTATION_LOCKED_HORIZONTAL);
 		SetViewport2D(rc.x, rc.y, rc.w, rc.h);
@@ -2261,7 +2261,7 @@ bool FramebufferManagerCommon::NotifyFramebufferCopy(u32 src, u32 dst, int size,
 	}
 
 	if (srcCandidates.size() > 1) {
-		if (LocalLog::ShouldLogNTimes("mulblock", 5)) {
+		if (should_log_n_times("mulblock", 5)) {
 			std::string log;
 			for (size_t i = 0; i < srcCandidates.size(); i++) {
 				log += " - " + srcCandidates[i].ToString(channel);
@@ -2276,7 +2276,7 @@ bool FramebufferManagerCommon::NotifyFramebufferCopy(u32 src, u32 dst, int size,
 	}
 
 	if (dstCandidates.size() > 1) {
-		if (LocalLog::ShouldLogNTimes("mulblock", 5)) {
+		if (should_log_n_times("mulblock", 5)) {
 			std::string log;
 			for (size_t i = 0; i < dstCandidates.size(); i++) {
 				log += " - " + dstCandidates[i].ToString(channel);
@@ -2508,7 +2508,7 @@ bool FramebufferManagerCommon::FindTransferFramebuffer(u32 basePtr, int stride_p
 	}
 
 	if (candidates.size() > 1) {
-		if (LocalLog::ShouldLogNTimes("mulblock", 5)) {
+		if (should_log_n_times("mulblock", 5)) {
 			std::string log;
 			for (size_t i = 0; i < candidates.size(); i++) {
 				log += " - " + candidates[i].ToString() + "\n";

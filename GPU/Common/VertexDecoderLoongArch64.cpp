@@ -169,7 +169,6 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
     int saveSize = (64 / 8) * (int)ARRAY_SIZE(regs_to_save_fp);
     int saveOffset = 0;
 
-	bool log = false;
 	bool prescaleStep = false;
     bool updateTexBounds = false;
 	bool posThroughStep = false;
@@ -333,16 +332,6 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
 
 	FlushIcache();
 
-	if (log) {
-		char temp[1024]{};
-		dec.ToString(temp, sizeof(temp), true);
-		INFO_LOG(Log::JIT, "=== %s (%d bytes) ===", temp, (int)(GetCodePtr() - start));
-		std::vector<std::string> lines = DisassembleLA64(start, (int)(GetCodePtr() - start));
-		for (auto line : lines) {
-			INFO_LOG(Log::JIT, "%s", line.c_str());
-		}
-		INFO_LOG(Log::JIT, "==========");
-	}
 
 	*jittedSize = (int)(GetCodePtr() - start);
 	EndWrite();

@@ -522,18 +522,21 @@ test/lrgltest: test/lrgltest.c
 # The Vulkan heap against a stub driver, built as the C89 it is.
 LEAF_SOURCES = ../Common/Data/Convert/ColorConv.c ../Common/Data/Format/SnappyDecode.c \
 	../Common/Data/Hash/CityHash64.c ../Core/HW/SasReverb.c ../ext/xbrz/xbrz.c \
-	../Common/Data/Random/MersenneTwister.c ../Core/HLE/FuncHashes.c
-test/leaftest: test/leaftest.c $(LEAF_SOURCES)
-	$(CC) -O2 -std=c89 $(SOFTGPU_SANITIZE) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lm
+	../Common/Data/Random/MersenneTwister.c ../Core/HLE/FuncHashes.c \
+	../Core/LoadStore.c ../Core/Util/KL4E.c ../Core/FileSystems/tlzrc.c ../Core/ELF/PrxDecrypter.c
+test/leaftest: test/leaftest.c $(LEAF_SOURCES) $(wildcard ../ext/libkirk/*.c)
+	$(CC) -O2 -std=gnu89 $(SOFTGPU_SANITIZE) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lm
 
 # Kernel objects against threads, a clock and interrupts of the test's own.
 KERNEL_SOURCES = ../Core/HLE/HLECalls.c ../Core/HLE/KernelObject.c ../Core/HLE/KernelWait.c \
 	../Core/HLE/ThreadQueue.c ../Core/HLE/UidList.c \
 	../Core/HLE/sceCcc.c ../Core/HLE/sceKernelAlarm.c ../Core/HLE/sceKernelMemory.c \
 	../Core/HLE/sceKernelVTimer.c ../Core/HLE/sceUsbMic.c ../Core/Util/BlockAllocator.c \
-	../Common/Data/Encoding/Utf8Char.c
+	../Common/Data/Encoding/Utf8Char.c ../Common/LogOnce.c \
+	../Core/HLE/sceSas.c ../Core/HW/SasAudio.c ../Core/HW/SasReverb.c \
+	$(LIBRETROCOMMONDIR)/rthreads/rthreads.c $(LIBRETROCOMMONDIR)/rthreads/retro_eventcount.c
 test/kerneltest: test/kerneltest.c $(KERNEL_SOURCES)
-	$(CC) -O2 $(SOFTGPU_SANITIZE) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^
+	$(CC) -O2 $(SOFTGPU_SANITIZE) -DHAVE_THREADS -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lpthread -lm
 
 test/vkheaptest: test/vkheaptest.c ../Common/GPU/Vulkan/VulkanHeap.c ../Common/GPU/Vulkan/VulkanHeap.h
 	$(CC) -O2 -std=c89 -isystem .. -o $@ test/vkheaptest.c ../Common/GPU/Vulkan/VulkanHeap.c

@@ -35,8 +35,5 @@ constexpr int PSP_MAX_ATRAC_IDS = 6;
 
 class AtracBase;
 
-// External interface used by sceSas, see ATRAC_STATUS_FOR_SCESAS.
-u32 AtracSasAddStreamData(int atracID, u32 bufPtr, u32 bytesToAdd);
-void AtracSasDecodeData(int atracID, u8* outbuf, int *SamplesNum, int *finish);
-int AtracSasBindContextAndGetID(u32 contextAddr);
+#include "Core/HLE/MediaEngineC.h"
 

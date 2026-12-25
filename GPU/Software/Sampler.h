@@ -51,7 +51,6 @@ void FlushJit();
 int JitClearGeneration();
 void Shutdown();
 
-bool DescribeCodePtr(const u8 *ptr, std::string &name);
 
 class SamplerJitCache : public Rasterizer::CodeBlock {
 public:
@@ -66,7 +65,6 @@ public:
 	// Changes whenever the code space is cleared, which frees all previously returned functions.
 	static int ClearGeneration() { return retro_atomic_load_relaxed_int(&clearGen_); }
 
-	std::string DescribeCodePtr(const u8 *ptr) override;
 
 private:
 	void Compile(const SamplerID &id);

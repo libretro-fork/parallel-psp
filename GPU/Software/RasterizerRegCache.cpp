@@ -486,26 +486,8 @@ RegCache::Reg CodeBlock::GetZeroVec() {
 	return regCache_.Find(RegCache::VEC_ZERO);
 }
 
-void CodeBlock::Describe(const std::string &message) {
-	descriptions_[GetCodePointer()] = message;
-}
-
-std::string CodeBlock::DescribeCodePtr(const u8 *ptr) {
-	ptrdiff_t dist = 0x7FFFFFFF;
-	std::string found;
-	for (const auto &it : descriptions_) {
-		ptrdiff_t it_dist = ptr - it.first;
-		if (it_dist >= 0 && it_dist < dist) {
-			found = it.second;
-			dist = it_dist;
-		}
-	}
-	return found;
-}
-
 void CodeBlock::Clear() {
 	ClearCodeSpace(0);
-	descriptions_.clear();
 }
 
 void CodeBlock::WriteSimpleConst16x8(const u8 *&ptr, uint8_t value) {

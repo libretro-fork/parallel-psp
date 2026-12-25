@@ -39,7 +39,7 @@ struct FRect {
 struct Bounds;  // from geom2d
 struct DisplayLayoutConfig;
 
-FRect GetScreenFrame(bool ignoreInsets, float pixelWidth, float pixelHeight);
+FRect GetScreenFrame(float pixelWidth, float pixelHeight);
 struct DisplayLayoutConfig;
 void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, float origW, float origH, const FRect &frame, int rotation);
 

@@ -32,7 +32,6 @@
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/Serialize/SerializeMap.h"
 #include "Common/System/OSD.h"
-#include "Common/System/System.h"
 #include "Common/File/VFS/VFS.h"
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/Net/HTTPRequest.h"
@@ -198,7 +197,6 @@ static bool ParseServerListEntriesJSON(std::string_view json) {
 	if (old) {
 		g_retiredServerLists.lists.Push(old);
 	}
-	System_PostUIMessage(UIMessage::ADHOC_SERVER_LIST_CHANGED);
 	return true;
 }
 

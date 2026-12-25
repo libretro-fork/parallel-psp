@@ -857,9 +857,6 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 
 	INFO_LOG(Log::G3D, "Vulkan Device created: %s", physicalDeviceProperties_[physical_device_].properties.deviceName);
 
-	// Since we successfully created a device (however we got here, might be interesting in debug), we force the choice to be visible in the menu.
-	VulkanSetAvailable(true);
-
 	// Only the thread that records frames allocates and frees (the render thread hands readbacks to
 	// it, deletes are queued), so the heap takes no locks.
 	vk_heap_fns_t heapFns{};
@@ -911,7 +908,7 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		devicePerfClass_ = PerfClass::SLOW;
 #if PPSSPP_PLATFORM(ANDROID)
 		// The roughest heuristic ever, this needs improvement.
-		if (System_GetPropertyInt(SYSPROP_SYSTEMVERSION) >= 30) {
+		if (system_android_version() >= 30) {
 			devicePerfClass_ = PerfClass::FAST;
 		}
 #elif PPSSPP_PLATFORM(WINDOWS)

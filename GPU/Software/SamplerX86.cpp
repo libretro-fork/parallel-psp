@@ -45,7 +45,6 @@ FetchFunc SamplerJitCache::CompileFetch(const SamplerID &id) {
 	regCache_.ChangeReg(XMM0, RegCache::VEC_RESULT);
 
 	BeginWrite(2048);
-	Describe("Init");
 	const u8 *start = AlignCode16();
 
 #if PPSSPP_PLATFORM(WINDOWS)
@@ -91,7 +90,6 @@ FetchFunc SamplerJitCache::CompileFetch(const SamplerID &id) {
 	}
 	regCache_.Unlock(vecResultReg, RegCache::VEC_RESULT);
 
-	Describe("Init");
 
 	RET();
 
@@ -103,7 +101,6 @@ FetchFunc SamplerJitCache::CompileFetch(const SamplerID &id) {
 
 NearestFunc SamplerJitCache::CompileNearest(const SamplerID &id) {
 	BeginWrite(2048);
-	Describe("Init");
 
 	// Let's drop some helpful constants here.
 	WriteConstantPool(id);
@@ -314,7 +311,6 @@ NearestFunc SamplerJitCache::CompileNearest(const SamplerID &id) {
 	regCache_.ForceRelease(RegCache::GEN_RESULT);
 
 	if (id.hasAnyMips) {
-		Describe("BlendMips");
 		if (!regCache_.Has(RegCache::GEN_ARG_LEVELFRAC)) {
 			X64Reg levelFracReg = regCache_.Alloc(RegCache::GEN_ARG_LEVELFRAC);
 			MOVZX(32, 8, levelFracReg, MDisp(RSP, stackArgPos_ + 16));
@@ -363,7 +359,6 @@ NearestFunc SamplerJitCache::CompileNearest(const SamplerID &id) {
 	success = success && Jit_ApplyTextureFunc(id);
 
 	// Last of all, convert to 32-bit channels.
-	Describe("Init");
 	if (cpu_info.bSSE4_1) {
 		PMOVZXWD(XMM0, R(XMM0));
 	} else {
@@ -399,7 +394,6 @@ NearestFunc SamplerJitCache::CompileNearest(const SamplerID &id) {
 
 LinearFunc SamplerJitCache::CompileLinear(const SamplerID &id) {
 	BeginWrite(2048);
-	Describe("Init");
 
 	// We don't use stackArgPos_ here, this is just for DXT.
 	stackArgPos_ = -1;
@@ -450,7 +444,6 @@ LinearFunc SamplerJitCache::CompileLinear(const SamplerID &id) {
 			return nullptr;
 		}
 
-		Describe("Init");
 		RET();
 
 		regCache_.ForceRelease(RegCache::GEN_RESULT);
@@ -477,7 +470,6 @@ LinearFunc SamplerJitCache::CompileLinear(const SamplerID &id) {
 
 	// Now the actual linear func, which is exposed externally.
 	const u8 *linearResetPos = GetCodePointer();
-	Describe("Init");
 
 	regCache_.SetupABI({
 		RegCache::VEC_ARG_S,
@@ -595,7 +587,6 @@ LinearFunc SamplerJitCache::CompileLinear(const SamplerID &id) {
 		regCache_.Unlock(vReg, vPurpose);
 	};
 
-	Describe("DataOffsets");
 	prepareDataOffsets(RegCache::VEC_ARG_U, RegCache::VEC_ARG_V, false);
 	if (id.hasAnyMips)
 		prepareDataOffsets(RegCache::VEC_U1, RegCache::VEC_V1, true);
@@ -681,7 +672,6 @@ LinearFunc SamplerJitCache::CompileLinear(const SamplerID &id) {
 	};
 
 	if (nearest != nullptr) {
-		Describe("Calls");
 		doNearestCall(0, false);
 		doNearestCall(4, false);
 		doNearestCall(8, false);
@@ -697,7 +687,6 @@ LinearFunc SamplerJitCache::CompileLinear(const SamplerID &id) {
 	}
 
 	if (id.hasAnyMips) {
-		Describe("MipsCalls");
 		if (regCache_.Has(RegCache::GEN_ARG_LEVELFRAC)) {
 			X64Reg levelFracReg = regCache_.Find(RegCache::GEN_ARG_LEVELFRAC);
 			CMP(8, R(levelFracReg), Imm8(0));
@@ -718,7 +707,6 @@ LinearFunc SamplerJitCache::CompileLinear(const SamplerID &id) {
 		}
 
 		if (nearest != nullptr) {
-			Describe("MipsCalls");
 			doNearestCall(0, true);
 			doNearestCall(4, true);
 			doNearestCall(8, true);
@@ -750,7 +738,6 @@ LinearFunc SamplerJitCache::CompileLinear(const SamplerID &id) {
 	success = success && Jit_DecodeQuad(id, false);
 	success = success && Jit_BlendQuad(id, false);
 	if (id.hasAnyMips) {
-		Describe("BlendMips");
 		if (!regCache_.Has(RegCache::GEN_ARG_LEVELFRAC)) {
 			X64Reg levelFracReg = regCache_.Alloc(RegCache::GEN_ARG_LEVELFRAC);
 			MOVZX(32, 8, levelFracReg, MDisp(RSP, stackArgPos_ + 16));
@@ -765,7 +752,6 @@ LinearFunc SamplerJitCache::CompileLinear(const SamplerID &id) {
 		success = success && Jit_DecodeQuad(id, true);
 		success = success && Jit_BlendQuad(id, true);
 
-		Describe("BlendMips");
 		// First, broadcast the levelFrac value into an XMM.
 		X64Reg fracReg = regCache_.Alloc(RegCache::VEC_TEMP0);
 		MOVD_xmm(fracReg, R(levelFracReg));
@@ -805,7 +791,6 @@ LinearFunc SamplerJitCache::CompileLinear(const SamplerID &id) {
 	success = success && Jit_ApplyTextureFunc(id);
 
 	// Last of all, convert to 32-bit channels.
-	Describe("Init");
 	if (cpu_info.bSSE4_1) {
 		PMOVZXWD(XMM0, R(XMM0));
 	} else {
@@ -966,7 +951,6 @@ bool SamplerJitCache::Jit_FetchQuad(const SamplerID &id, bool level1) {
 }
 
 bool SamplerJitCache::Jit_GetDataQuad(const SamplerID &id, bool level1, int bitsPerTexel) {
-	Describe("DataQuad");
 	bool success = true;
 
 	X64Reg baseReg = regCache_.Alloc(RegCache::GEN_ARG_TEXPTR);
@@ -1072,7 +1056,6 @@ bool SamplerJitCache::Jit_GetDataQuad(const SamplerID &id, bool level1, int bits
 }
 
 bool SamplerJitCache::Jit_TransformClutIndexQuad(const SamplerID &id, int bitsPerIndex) {
-	Describe("TrCLUTQuad");
 	GEPaletteFormat fmt = id.ClutFmt();
 	if (!id.hasClutShift && !id.hasClutMask && !id.hasClutOffset) {
 		// This is simple - just mask.
@@ -1152,7 +1135,6 @@ bool SamplerJitCache::Jit_TransformClutIndexQuad(const SamplerID &id, int bitsPe
 }
 
 bool SamplerJitCache::Jit_ReadClutQuad(const SamplerID &id, bool level1) {
-	Describe("ReadCLUTQuad");
 	X64Reg indexReg = regCache_.Find(RegCache::VEC_INDEX);
 
 	if (!id.useSharedClut) {
@@ -1269,7 +1251,6 @@ bool SamplerJitCache::Jit_ReadClutQuad(const SamplerID &id, bool level1) {
 }
 
 bool SamplerJitCache::Jit_BlendQuad(const SamplerID &id, bool level1) {
-	Describe(level1 ? "BlendQuadMips" : "BlendQuad");
 
 	if (cpu_info.bSSE4_1 && cpu_info.bSSSE3) {
 		// Like the GE, lerp horizontally first, truncating to 8 bits, then vertically (gpu/probe exp52).
@@ -1469,7 +1450,6 @@ bool SamplerJitCache::Jit_ApplyTextureFunc(const SamplerID &id) {
 	// Note: color is in DWORDs, but result is in WORDs.
 	switch (id.TexFunc()) {
 	case GE_TEXFUNC_MODULATE:
-		Describe("Modulate");
 		PACKSSDW(primColorReg, R(primColorReg));
 		if (cpu_info.bAVX) {
 			VPADDW(128, tempReg, primColorReg, M(constOnes16_));
@@ -1498,7 +1478,6 @@ bool SamplerJitCache::Jit_ApplyTextureFunc(const SamplerID &id) {
 		break;
 
 	case GE_TEXFUNC_DECAL:
-		Describe("Decal");
 		PACKSSDW(primColorReg, R(primColorReg));
 		if (id.useTextureAlpha) {
 			// Get alpha into the tempReg.
@@ -1531,7 +1510,6 @@ bool SamplerJitCache::Jit_ApplyTextureFunc(const SamplerID &id) {
 
 	case GE_TEXFUNC_BLEND:
 	{
-		Describe("EnvBlend");
 		PACKSSDW(primColorReg, R(primColorReg));
 
 		// First off, let's grab the color value.
@@ -1609,7 +1587,6 @@ bool SamplerJitCache::Jit_ApplyTextureFunc(const SamplerID &id) {
 	}
 
 	case GE_TEXFUNC_REPLACE:
-		Describe("Replace");
 		if (id.useColorDoubling && id.useTextureAlpha) {
 			// We can abuse primColorReg as a temp.
 			MOVDQA(primColorReg, R(resultReg));
@@ -1633,7 +1610,6 @@ bool SamplerJitCache::Jit_ApplyTextureFunc(const SamplerID &id) {
 	case GE_TEXFUNC_UNKNOWN1:
 	case GE_TEXFUNC_UNKNOWN2:
 	case GE_TEXFUNC_UNKNOWN3:
-		Describe("Add");
 		PACKSSDW(primColorReg, R(primColorReg));
 		if (id.useTextureAlpha) {
 			MOVDQA(tempReg, M(constOnes16_));
@@ -1748,7 +1724,6 @@ bool SamplerJitCache::Jit_ReadTextureFormat(const SamplerID &id) {
 
 // Note: afterward, srcReg points at the block, and uReg/vReg have offset into block.
 bool SamplerJitCache::Jit_GetDXT1Color(const SamplerID &id, int blockSize, int alpha) {
-	Describe("DXT1");
 	// Like Jit_GetTexData, this gets the color into resultReg.
 	// Note: color low bits are red, high bits are blue.
 
@@ -2062,7 +2037,6 @@ bool SamplerJitCache::Jit_ApplyDXTAlpha(const SamplerID &id) {
 
 	bool success = false;
 	if (fmt == GE_TFMT_DXT3) {
-		Describe("DXT3A");
 		X64Reg srcReg = regCache_.Find(RegCache::GEN_ARG_TEXPTR);
 		X64Reg vReg = regCache_.Find(RegCache::GEN_ARG_V);
 
@@ -2120,7 +2094,6 @@ bool SamplerJitCache::Jit_ApplyDXTAlpha(const SamplerID &id) {
 		regCache_.Unlock(vReg, RegCache::GEN_ARG_V);
 		regCache_.ForceRelease(RegCache::GEN_ARG_V);
 	} else if (fmt == GE_TFMT_DXT5) {
-		Describe("DXT5A");
 
 		X64Reg vReg = regCache_.Find(RegCache::GEN_ARG_V);
 		X64Reg srcReg = regCache_.Find(RegCache::GEN_ARG_TEXPTR);
@@ -2272,7 +2245,6 @@ bool SamplerJitCache::Jit_GetTexData(const SamplerID &id, int bitsPerTexel) {
 		return Jit_GetTexDataSwizzled(id, bitsPerTexel);
 	}
 
-	Describe("TexData");
 	X64Reg temp1Reg = regCache_.Alloc(RegCache::GEN_TEMP1);
 	X64Reg temp2Reg = regCache_.Alloc(RegCache::GEN_TEMP2);
 
@@ -2368,7 +2340,6 @@ bool SamplerJitCache::Jit_GetTexData(const SamplerID &id, int bitsPerTexel) {
 }
 
 bool SamplerJitCache::Jit_GetTexDataSwizzled4(const SamplerID &id) {
-	Describe("TexDataS4");
 	X64Reg temp1Reg = regCache_.Alloc(RegCache::GEN_TEMP1);
 	X64Reg temp2Reg = regCache_.Alloc(RegCache::GEN_TEMP2);
 	X64Reg uReg = regCache_.Find(RegCache::GEN_ARG_U);
@@ -2433,7 +2404,6 @@ bool SamplerJitCache::Jit_GetTexDataSwizzled(const SamplerID &id, int bitsPerTex
 
 	bool success = true;
 
-	Describe("TexDataS");
 	X64Reg resultReg = regCache_.Find(RegCache::GEN_RESULT);
 	X64Reg temp1Reg = regCache_.Alloc(RegCache::GEN_TEMP1);
 	X64Reg temp2Reg = regCache_.Alloc(RegCache::GEN_TEMP2);
@@ -2515,7 +2485,6 @@ bool SamplerJitCache::Jit_GetTexDataSwizzled(const SamplerID &id, int bitsPerTex
 }
 
 bool SamplerJitCache::Jit_GetTexelCoords(const SamplerID &id) {
-	Describe("Texel");
 
 	X64Reg uReg = regCache_.Alloc(RegCache::GEN_ARG_U);
 	X64Reg vReg = regCache_.Alloc(RegCache::GEN_ARG_V);
@@ -2683,7 +2652,6 @@ bool SamplerJitCache::Jit_GetTexelCoords(const SamplerID &id) {
 }
 
 bool SamplerJitCache::Jit_GetTexelCoordsQuad(const SamplerID &id) {
-	Describe("TexelQuad");
 
 	X64Reg sReg = regCache_.Find(RegCache::VEC_ARG_S);
 	X64Reg tReg = regCache_.Find(RegCache::VEC_ARG_T);
@@ -2918,7 +2886,6 @@ bool SamplerJitCache::Jit_PrepareDataOffsets(const SamplerID &id, RegCache::Reg 
 }
 
 bool SamplerJitCache::Jit_PrepareDataDirectOffsets(const SamplerID &id, RegCache::Reg uReg, RegCache::Reg vReg, bool level1, int bitsPerTexel) {
-	Describe("DataOff");
 	X64Reg bufwVecReg = regCache_.Alloc(RegCache::VEC_TEMP0);
 	if (!id.useStandardBufw || id.hasAnyMips) {
 		// Spread bufw into each lane.
@@ -2992,7 +2959,6 @@ bool SamplerJitCache::Jit_PrepareDataDirectOffsets(const SamplerID &id, RegCache
 }
 
 bool SamplerJitCache::Jit_PrepareDataSwizzledOffsets(const SamplerID &id, RegCache::Reg uReg, RegCache::Reg vReg, bool level1, int bitsPerTexel) {
-	Describe("DataOffS");
 	// See Jit_GetTexDataSwizzled() for usage of this offset.
 
 	X64Reg bufwVecReg = regCache_.Alloc(RegCache::VEC_TEMP0);
@@ -3077,7 +3043,6 @@ bool SamplerJitCache::Jit_PrepareDataSwizzledOffsets(const SamplerID &id, RegCac
 }
 
 bool SamplerJitCache::Jit_PrepareDataDXTOffsets(const SamplerID &id, Rasterizer::RegCache::Reg uReg, Rasterizer::RegCache::Reg vReg, bool level1, int blockSize) {
-	Describe("DataOffDXT");
 	// Wwe need to get the block's offset, which is:
 	// blockPos = src + (v/4 * bufw/4 + u/4) * blockSize
 	// We distribute the blockSize constant for convenience:
@@ -3217,7 +3182,6 @@ bool SamplerJitCache::Jit_DecodeQuad(const SamplerID &id, bool level1) {
 }
 
 bool SamplerJitCache::Jit_Decode5650Quad(const SamplerID &id, Rasterizer::RegCache::Reg quadReg) {
-	Describe("5650Quad");
 	X64Reg temp1Reg = regCache_.Alloc(RegCache::VEC_TEMP1);
 	X64Reg temp2Reg = regCache_.Alloc(RegCache::VEC_TEMP2);
 
@@ -3263,7 +3227,6 @@ bool SamplerJitCache::Jit_Decode5650Quad(const SamplerID &id, Rasterizer::RegCac
 }
 
 bool SamplerJitCache::Jit_Decode5650(const SamplerID &id) {
-	Describe("5650");
 	X64Reg resultReg = regCache_.Find(RegCache::GEN_RESULT);
 	X64Reg temp1Reg = regCache_.Alloc(RegCache::GEN_TEMP1);
 	X64Reg temp2Reg = regCache_.Alloc(RegCache::GEN_TEMP2);
@@ -3324,7 +3287,6 @@ bool SamplerJitCache::Jit_Decode5650(const SamplerID &id) {
 }
 
 bool SamplerJitCache::Jit_Decode5551Quad(const SamplerID &id, Rasterizer::RegCache::Reg quadReg) {
-	Describe("5551Quad");
 	X64Reg temp1Reg = regCache_.Alloc(RegCache::VEC_TEMP1);
 	X64Reg temp2Reg = regCache_.Alloc(RegCache::VEC_TEMP2);
 
@@ -3359,7 +3321,6 @@ bool SamplerJitCache::Jit_Decode5551Quad(const SamplerID &id, Rasterizer::RegCac
 }
 
 bool SamplerJitCache::Jit_Decode5551(const SamplerID &id) {
-	Describe("5551");
 	X64Reg resultReg = regCache_.Find(RegCache::GEN_RESULT);
 	X64Reg temp1Reg = regCache_.Alloc(RegCache::GEN_TEMP1);
 	X64Reg temp2Reg = regCache_.Alloc(RegCache::GEN_TEMP2);
@@ -3421,7 +3382,6 @@ bool SamplerJitCache::Jit_Decode5551(const SamplerID &id) {
 }
 
 bool SamplerJitCache::Jit_Decode4444Quad(const SamplerID &id, Rasterizer::RegCache::Reg quadReg) {
-	Describe("4444Quad");
 	X64Reg temp1Reg = regCache_.Alloc(RegCache::VEC_TEMP1);
 	X64Reg temp2Reg = regCache_.Alloc(RegCache::VEC_TEMP2);
 
@@ -3463,7 +3423,6 @@ bool SamplerJitCache::Jit_Decode4444Quad(const SamplerID &id, Rasterizer::RegCac
 alignas(16) static constexpr u32 color4444mask[4] = { 0xf00ff00f, 0xf00ff00f, 0xf00ff00f, 0xf00ff00f, };
 
 bool SamplerJitCache::Jit_Decode4444(const SamplerID &id) {
-	Describe("4444");
 	X64Reg resultReg = regCache_.Find(RegCache::GEN_RESULT);
 
 	if (cpu_info.bBMI2_fast) {
@@ -3510,7 +3469,6 @@ bool SamplerJitCache::Jit_Decode4444(const SamplerID &id) {
 }
 
 bool SamplerJitCache::Jit_TransformClutIndex(const SamplerID &id, int bitsPerIndex) {
-	Describe("TrCLUT");
 	GEPaletteFormat fmt = id.ClutFmt();
 	if (!id.hasClutShift && !id.hasClutMask && !id.hasClutOffset) {
 		// This is simple - just mask if necessary.
@@ -3578,7 +3536,6 @@ bool SamplerJitCache::Jit_TransformClutIndex(const SamplerID &id, int bitsPerInd
 }
 
 bool SamplerJitCache::Jit_ReadClutColor(const SamplerID &id) {
-	Describe("ReadCLUT");
 	X64Reg resultReg = regCache_.Find(RegCache::GEN_RESULT);
 
 	if (!id.useSharedClut) {

@@ -65,7 +65,6 @@ list(APPEND CoreExtra
 	MIPS/ARM64/Arm64IRJit.h
 	MIPS/ARM64/Arm64IRRegCache.cpp
 	MIPS/ARM64/Arm64IRRegCache.h
-	Util/DisArm64.cpp
 )
 
 list(APPEND CoreExtra
@@ -148,7 +147,7 @@ add_library(Core STATIC
 	CoreTiming.h
 	CwCheat.cpp
 	CwCheat.h
-	HDRemaster.cpp
+	HDRemaster.c
 	HDRemaster.h
 	Instance.cpp
 	Instance.h
@@ -181,11 +180,12 @@ add_library(Core STATIC
 	ELF/PSPElfTypes.h
 	ELF/PBPReader.cpp
 	ELF/PBPReader.h
-	ELF/PrxDecrypter.cpp
+	ELF/PrxDecrypter.c
 	ELF/PrxDecrypter.h
 	ELF/ParamSFO.cpp
 	ELF/ParamSFO.h
-	FileSystems/tlzrc.cpp
+	FileSystems/tlzrc.c
+	FileSystems/tlzrc.h
 	FileSystems/BlobFileSystem.cpp
 	FileSystems/BlobFileSystem.h
 	FileSystems/BlockDevices.cpp
@@ -372,8 +372,9 @@ add_library(Core STATIC
 	HLE/sceReg.h
 	HLE/sceRtc.c
 	HLE/sceRtc.h
-	HLE/sceSas.cpp
+	HLE/sceSas.c
 	HLE/sceSas.h
+	HLE/MediaEngineC.h
 	HLE/sceSfmt19937.c
 	HLE/sceSfmt19937.h
 	HLE/sceSha256.c
@@ -388,7 +389,7 @@ add_library(Core STATIC
 	HLE/sceUsb.h
 	HLE/sceUsbAcc.c
 	HLE/sceUsbAcc.h
-	HLE/sceUsbCam.cpp
+	HLE/sceUsbCam.c
 	HLE/sceUsbCam.h
 	HLE/sceUsbGps.c
 	HLE/sceUsbGps.h
@@ -417,11 +418,9 @@ add_library(Core STATIC
 	HW/AsyncIOManager.h
 	HW/BufferQueue.cpp
 	HW/BufferQueue.h
-	HW/Camera.cpp
-	HW/Camera.h
 	HW/Display.cpp
 	HW/Display.h
-	HW/GpioMMIO.cpp
+	HW/GpioMMIO.c
 	HW/GpioMMIO.h
 	HW/VideoMemoryHost.cpp
 	HW/TiledVideoSurface.cpp
@@ -436,7 +435,7 @@ add_library(Core STATIC
 	HW/MpegDemux.h
 	HW/MemoryStick.cpp
 	HW/MemoryStick.h
-	HW/SasAudio.cpp
+	HW/SasAudio.c
 	HW/SasAudio.h
 	HW/SasReverb.c
 	HW/SasReverb.h
@@ -460,10 +459,6 @@ add_library(Core STATIC
 	MIPS/MIPSAnalyst.h
 	MIPS/MIPSCodeUtils.cpp
 	MIPS/MIPSCodeUtils.h
-	MIPS/MIPSDis.cpp
-	MIPS/MIPSDis.h
-	MIPS/MIPSDisVFPU.cpp
-	MIPS/MIPSDisVFPU.h
 	MIPS/Interpreter.cpp
 	MIPS/Interpreter.h
 	MIPS/InterpreterDispatch.cpp
@@ -480,8 +475,8 @@ add_library(Core STATIC
 	MIPS/JitCommon/JitBlockCache.h
 	MIPS/JitCommon/JitState.cpp
 	MIPS/JitCommon/JitState.h
-	Util/DisArm64.h
-	Util/DisArm64.cpp
+	LoadStore.c
+	LoadStore.h
 	MemFault.cpp
 	MemFault.h
 	MemMap.cpp
@@ -496,7 +491,6 @@ add_library(Core STATIC
 	System.h
 	Util/AtracTrack.cpp
 	Util/AtracTrack.h
-	Util/AudioFormat.cpp
 	Util/AudioFormat.h
 	Util/PathUtil.cpp
 	Util/PathUtil.h
@@ -504,16 +498,10 @@ add_library(Core STATIC
 	Util/BlockAllocator.h
 	Util/PPGeDraw.cpp
 	Util/PPGeDraw.h
-	Util/KL4E.cpp
+	Util/KL4E.c
 	Util/KL4E.h
 	Util/PSARUnpack.cpp
 	Util/PSARUnpack.h
-	${CMAKE_SOURCE_DIR}/ext/disarm.cpp
-	${CMAKE_SOURCE_DIR}/ext/disarm.h
-	${CMAKE_SOURCE_DIR}/ext/riscv-disas.cpp
-	${CMAKE_SOURCE_DIR}/ext/riscv-disas.h
-	${CMAKE_SOURCE_DIR}/ext/loongarch-disasm.cpp
-	${CMAKE_SOURCE_DIR}/ext/loongarch-disasm.h
 	${CMAKE_BINARY_DIR}/git-version.cpp
 )
 

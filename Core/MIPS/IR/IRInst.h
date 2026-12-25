@@ -411,5 +411,4 @@ struct IROptions {
 };
 
 const IRMeta *GetIRMeta(IROp op);
-void DisassembleIR(char *buf, size_t bufsize, IRInst inst);
 void InitIR();

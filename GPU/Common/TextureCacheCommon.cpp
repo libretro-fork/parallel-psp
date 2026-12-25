@@ -1003,7 +1003,7 @@ static bool GetBestFramebufferCandidate(FramebufferManagerCommon *fbManager, con
 		return true;
 	}
 
-	bool logging = LocalLog::ShouldLogNTimes("multifbcandidate", 5);
+	bool logging = should_log_n_times("multifbcandidate", 5);
 
 	// OK, multiple possible candidates. Will need to figure out which one is the most relevant.
 	int bestRelevancy = -1;

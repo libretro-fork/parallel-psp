@@ -86,13 +86,10 @@ bool X64JitBackend::CompileBlock(IRBlockCache *irBlockCache, int block_num) {
 
 	regs_.Start(irBlockCache, block_num);
 
-	std::vector<const u8 *> addresses;
-	addresses.reserve(block->GetNumIRInstructions());
 	const IRInst *instructions = irBlockCache->GetBlockInstructionPtr(*block);
 	for (int i = 0; i < block->GetNumIRInstructions(); ++i) {
 		const IRInst &inst = instructions[i];
 		regs_.SetIRIndex(i);
-		addresses.push_back(GetCodePtr());
 
 		CompileIRInst(inst);
 
@@ -133,34 +130,6 @@ bool X64JitBackend::CompileBlock(IRBlockCache *irBlockCache, int block_num) {
 		JMP(outerLoopPCInSCRATCH1_, true);
 	}
 
-	if (logBlocks_ > 0) {
-		--logBlocks_;
-
-		std::map<const u8 *, int> addressesLookup;
-		for (int i = 0; i < (int)addresses.size(); ++i)
-			addressesLookup[addresses[i]] = i;
-
-		INFO_LOG(Log::JIT, "=============== x86 (%08x, %d bytes) ===============", startPC, len);
-		const IRInst *instructions = irBlockCache->GetBlockInstructionPtr(*block);
-		for (const u8 *p = blockStart; p < GetCodePointer(); ) {
-			auto it = addressesLookup.find(p);
-			if (it != addressesLookup.end()) {
-				const IRInst &inst = instructions[it->second];
-
-				char temp[512];
-				DisassembleIR(temp, sizeof(temp), inst);
-				INFO_LOG(Log::JIT, "IR: #%d %s", it->second, temp);
-			}
-
-			auto next = std::next(it);
-			const u8 *nextp = next == addressesLookup.end() ? GetCodePointer() : next->first;
-
-			auto lines = DisassembleX86(p, (int)(nextp - p));
-			for (const auto &line : lines)
-				INFO_LOG(Log::JIT, " X: %s", line.c_str());
-			p = nextp;
-		}
-	}
 
 	compilingBlockNum_ = -1;
 

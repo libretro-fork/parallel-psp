@@ -137,8 +137,6 @@ private:
 	IRWriter ir;
 	IROptions opts{};
 
-	int dontLogBlocks = 0;
-	int logBlocks = 0;
 };
 
 }  // namespace

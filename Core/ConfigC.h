@@ -15,6 +15,9 @@ bool config_sound_enabled(void);
 /* PSP_SYSTEMPARAM_BUTTON_* */
 int config_button_preference(void);
 bool config_ignore_bad_memory_access(void);
+bool config_separate_sas_thread(void);
+/* What the reverb is multiplied with. */
+float config_reverb_gain(void);
 
 #ifdef __cplusplus
 }

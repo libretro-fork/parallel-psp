@@ -216,7 +216,7 @@ The "Fonts" column above counts files in `flash0:/font`, not PGFs specifically.
 ## See also
 
 - `Core/Util/PSARUnpack.{cpp,h}` - the implementation, and the only consumer of most of this.
-- `Core/ELF/PrxDecrypter.cpp` - the PRX layer every block goes through.
+- `Core/ELF/PrxDecrypter.c` - the PRX layer every block goes through.
 - `ext/libkirk` - `kirk7()` is the demangle step.
 - `PPSSPPHeadless --unpack-updater=DIR <updater|disc|PSAR>` unpacks one from the command line;
   `--unpack-updater-model=01g..12g` picks a model.

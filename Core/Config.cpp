@@ -43,7 +43,6 @@
 #include "Common/System/System.h"
 #include "Common/StringUtils.h"
 #include "Common/GPU/Vulkan/VulkanLoader.h"
-#include "Common/System/Request.h"
 #include "Core/Config.h"
 #include "Core/ConfigC.h"
 #include "Core/ConfigSettings.h"
@@ -95,33 +94,7 @@ GPUBackend GPUBackendFromString(std::string_view backend) {
 }
 
 std::string DefaultLangRegion() {
-	// Unfortunate default.  There's no need to use bFirstRun, since this is only a default.
-	static std::string defaultLangRegion = "en_US";
-	std::string langRegion = System_GetProperty(SYSPROP_LANGREGION);
-	if (!langRegion.empty() && g_i18nrepo.IniExists(langRegion)) {
-		defaultLangRegion = langRegion;
-	} else if (langRegion.length() >= 3) {
-		// Don't give up.  Let's try a fuzzy match - so nl_BE can match nl_NL.
-		IniFile mapping;
-		mapping.LoadFromVFS(g_VFS, "langregion.ini");
-		std::vector<std::string> keys;
-		Section *section = mapping.GetSection("LangRegionNames");
-		if (section) {
-			section->GetKeys(&keys);
-		}
-		for (const std::string &key : keys) {
-			if (startsWithNoCase(key, langRegion)) {
-				// Exact submatch, or different case.  Let's use it.
-				defaultLangRegion = key;
-				break;
-			} else if (startsWithNoCase(key, langRegion.substr(0, 3))) {
-				// Best so far.
-				defaultLangRegion = key;
-			}
-		}
-	}
-
-	return defaultLangRegion;
+	return "en_US";
 }
 
 int DefaultDepthRaster() {
@@ -170,7 +143,7 @@ std::string CreateRandMAC() {
 
 static int DefaultCpuCore() {
 #if PPSSPP_ARCH(ARM) || PPSSPP_ARCH(ARM64) || PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(RISCV64) || PPSSPP_ARCH(LOONGARCH64)
-	if (System_GetPropertyBool(SYSPROP_CAN_JIT))
+	if (system_can_jit())
 		return (int)CPUCore::JIT;
 	return (int)CPUCore::IR_INTERPRETER;
 #else
@@ -349,110 +322,12 @@ static const ConfigSetting cpuSettings[] = {
 static int DefaultInternalResolution() {
 	// Auto on Windows and Linux, 2x on large screens and iOS, 1x elsewhere.
 #if PPSSPP_PLATFORM(ANDROID)
-	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_VR) {
-		return 4;
-	}
-	int longestDisplaySide = std::max(System_GetPropertyInt(SYSPROP_DISPLAY_XRES), System_GetPropertyInt(SYSPROP_DISPLAY_YRES));
-	int scale = longestDisplaySide >= 1000 ? 2 : 1;
-	INFO_LOG(Log::Config, "Longest display side: %d pixels. Choosing scale %d", longestDisplaySide, scale);
-	return scale;
+	return 1;
 #elif PPSSPP_PLATFORM(IOS)
 	return 2;
 #else
 	return 0;
 #endif
-}
-
-// See issue 14439. Should possibly even block these devices from selecting VK.
-const char * const vulkanDefaultBlacklist[] = {
-	"Sony:BRAVIA VH1",
-};
-
-static int DefaultGPUBackend() {
-#if PPSSPP_PLATFORM(UWP)
-	return (int)GPUBackend::DIRECT3D11;
-#elif PPSSPP_PLATFORM(WINDOWS)
-	// On Win10, there's a good chance Vulkan will work by default.
-	if (IsWin10OrHigher()) {
-		return (int)GPUBackend::VULKAN;
-	}
-	// On older Windows, to be safe, use Direct3D 11.
-	if (IsWin8OrHigher()) {
-		return (int)GPUBackend::DIRECT3D11;
-	}
-#elif PPSSPP_PLATFORM(ANDROID)
-	// Check blacklist.
-	for (size_t i = 0; i < ARRAY_SIZE(vulkanDefaultBlacklist); i++) {
-		if (System_GetProperty(SYSPROP_NAME) == vulkanDefaultBlacklist[i]) {
-			return (int)GPUBackend::OPENGL;
-		}
-	}
-
-	// Default to Vulkan only on Oreo 8.1 (level 27) devices or newer, and only
-	// on ARM64 and x86-64. Drivers before, and on other archs, are generally too
-	// unreliable to default to (with some exceptions, of course).
-#if PPSSPP_ARCH(64BIT)
-	if (System_GetPropertyInt(SYSPROP_SYSTEMVERSION) >= 27) {
-		return (int)GPUBackend::VULKAN;
-	}
-#else
-	// There are some newer devices that benefit from Vulkan as default, but are 32-bit. Example: Redmi 9A.
-	// Let's only allow the very newest generation though.
-	if (System_GetPropertyInt(SYSPROP_SYSTEMVERSION) >= 30) {
-		return (int)GPUBackend::VULKAN;
-	}
-#endif
-
-#elif PPSSPP_PLATFORM(MAC)
-
-#if PPSSPP_ARCH(ARM64)
-	return (int)GPUBackend::VULKAN;
-#else
-	// On Intel (generally older Macs) default to OpenGL.
-	return (int)GPUBackend::OPENGL;
-#endif
-
-#elif PPSSPP_PLATFORM(IOS_APP_STORE)
-	return (int)GPUBackend::VULKAN;
-#endif
-
-	// TODO: On some additional Linux platforms, we should also default to Vulkan.
-	return (int)GPUBackend::OPENGL;
-}
-
-bool Config::IsBackendEnabled(GPUBackend backend) {
-	std::vector<std::string> split;
-
-	SplitString(sDisabledGPUBackends, ',', split);
-	for (const auto &str : split) {
-		if (str.empty())
-			continue;
-		auto match = GPUBackendFromString(str);
-		if (match == backend)
-			return false;
-	}
-
-#if PPSSPP_PLATFORM(UWP)
-	if (backend != GPUBackend::DIRECT3D11)
-		return false;
-#elif PPSSPP_PLATFORM(SWITCH)
-	if (backend != GPUBackend::OPENGL)
-		return false;
-#elif PPSSPP_PLATFORM(WINDOWS)
-	if (backend == GPUBackend::DIRECT3D11 && !IsVistaOrHigher())
-		return false;
-#else
-	if (backend == GPUBackend::DIRECT3D11)
-		return false;
-#endif
-
-#if !PPSSPP_API(ANY_GL)
-	if (backend == GPUBackend::OPENGL)
-		return false;
-#endif
-	if (backend == GPUBackend::VULKAN && !VulkanMayBeAvailable())
-		return false;
-	return true;
 }
 
 template <typename T, std::string (*FTo)(T), T (*FFrom)(std::string_view)>
@@ -544,11 +419,10 @@ static const ConfigSetting gestureControlSettings[] = {
 
 static const ConfigSetting graphicsSettings[] = {
 	ConfigSetting("iShowStatusFlags", SETTING(g_Config, iShowStatusFlags), 0, CfgFlag::PER_GAME),
-	ConfigSetting("GraphicsBackend", SETTING(g_Config, iGPUBackend), &DefaultGPUBackend, &GPUBackendTranslator::To, &GPUBackendTranslator::From, CfgFlag::DEFAULT),
+	ConfigSetting("GraphicsBackend", SETTING(g_Config, iGPUBackend), (int)GPUBackend::OPENGL, &GPUBackendTranslator::To, &GPUBackendTranslator::From, CfgFlag::DEFAULT),
 #if PPSSPP_PLATFORM(ANDROID) && PPSSPP_ARCH(ARM64)
 	ConfigSetting("CustomDriver", SETTING(g_Config, sCustomDriver), "", CfgFlag::DEFAULT),
 #endif
-	ConfigSetting("DisabledGraphicsBackends", SETTING(g_Config, sDisabledGPUBackends), "", CfgFlag::DEFAULT),
 	ConfigSetting("VulkanDevice", SETTING(g_Config, sVulkanDevice), "", CfgFlag::DEFAULT),
 #ifdef _WIN32
 	ConfigSetting("D3D11Device", SETTING(g_Config, sD3D11Device), "", CfgFlag::DEFAULT),
@@ -648,12 +522,7 @@ static const ConfigSetting soundSettings[] = {
 };
 
 static bool DefaultShowTouchControls() {
-	switch (System_GetPropertyInt(SYSPROP_DEVICE_TYPE)) {
-	case DEVICE_TYPE_MOBILE:
-		return true;
-	default:
-		return false;
-	}
+	return false;
 }
 
 static const float defaultControlScale = 1.15f;
@@ -663,17 +532,6 @@ static const ConfigTouchPos defaultTouchPosHide = { -1.0f, -1.0f, defaultControl
 bool TouchControlConfig::ResetToDefault(std::string_view blockName) {
 	static const TouchControlConfig defaults = TouchControlConfig();
 	*this = defaults;
-
-	switch (System_GetPropertyInt(SYSPROP_DEVICE_TYPE)) {
-	case DEVICE_TYPE_MOBILE:
-	case DEVICE_TYPE_DESKTOP:
-		touchPauseKey.show = true;
-		break;
-	case DEVICE_TYPE_VR:
-	case DEVICE_TYPE_TV:
-		touchPauseKey.show = false;
-		break;
-	}
 
 	return true;
 }
@@ -987,7 +845,7 @@ void Config::Load(const char *iniFileName, const char *controllerIniFilename) {
 		iMaxRecent = 60;
 
 	// Fix JIT setting if no longer available.
-	if (!System_GetPropertyBool(SYSPROP_CAN_JIT)) {
+	if (!system_can_jit()) {
 		if (iCpuCore == (int)CPUCore::JIT || iCpuCore == (int)CPUCore::JIT_IR) {
 			WARN_LOG(Log::Config, "Forcing JIT off due to unavailablility");
 			iCpuCore = (int)CPUCore::IR_INTERPRETER;
@@ -1010,7 +868,7 @@ void Config::Load(const char *iniFileName, const char *controllerIniFilename) {
 	mHostToAlias = hostOverrideSetting->ToMap();
 
 	// Force JIT setting to a valid value for the current system configuration.
-	if (!System_GetPropertyBool(SYSPROP_CAN_JIT)) {
+	if (!system_can_jit()) {
 		if (g_Config.iCpuCore == (int)CPUCore::JIT || g_Config.iCpuCore == (int)CPUCore::JIT_IR) {
 			g_Config.iCpuCore = (int)CPUCore::IR_INTERPRETER;
 		}
@@ -1033,22 +891,6 @@ void Config::PostLoadCleanup() {
 
 	// This caps the aniso level exponent to 4 (so 16x.). No hardware supports more anyway.
 	iAnisotropyLevel = std::clamp(iAnisotropyLevel, 0, 4);
-
-	if (iGPUBackend == 1) {  // d3d9, no longer supported. Fall back to D3D11.
-		iGPUBackend = (int)GPUBackend::DIRECT3D11;
-	} else if (iGPUBackend < 0 || iGPUBackend > 3) {
-		iGPUBackend = (int)DefaultGPUBackend();
-	}
-
-#if PPSSPP_PLATFORM(UWP)
-	// Enforce D3D11.
-	iGPUBackend = (int)GPUBackend::DIRECT3D11;
-#endif
-
-	if (!IsBackendEnabled((GPUBackend)iGPUBackend)) {
-		ERROR_LOG(Log::G3D, "Backend %d not enabled - switching to platform default", iGPUBackend);
-		iGPUBackend = (int)DefaultGPUBackend();
-	}
 
 	// Set a default MAC, and correct if it's an old format.
 	if (sMACAddress.length() != 17)
@@ -1173,6 +1015,14 @@ bool config_sound_enabled() {
 
 int config_button_preference() {
 	return g_Config.iButtonPreference;
+}
+
+bool config_separate_sas_thread() {
+	return g_Config.bSeparateSASThread;
+}
+
+float config_reverb_gain() {
+	return Volume100ToMultiplier(g_Config.iReverbVolume);
 }
 
 bool config_ignore_bad_memory_access() {

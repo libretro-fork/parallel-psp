@@ -272,8 +272,6 @@ struct VulkanExtensions {
 	// bool EXT_depth_range_unrestricted;  // Allows depth outside [0.0, 1.0] in 32-bit float depth buffers.
 };
 
-bool VulkanMayBeAvailable();
-void VulkanSetAvailable(bool available);
 
 bool VulkanLoad(std::string *errorStr);
 // Alternative to VulkanLoad() for adopting a Vulkan loader that a host application (e.g. a libretro

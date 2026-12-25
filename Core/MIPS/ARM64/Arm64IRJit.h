@@ -155,7 +155,6 @@ private:
 	int compilingIndex_ = 0;
 	int compilingCount_ = 0;
 	bool skipNextInst_ = false;
-	int logBlocks_ = 0;
 };
 
 class Arm64IRJit : public IRNativeJit {

@@ -31,7 +31,6 @@
 #include "Common/Serialize/SerializeDeque.h"
 #include "Common/Serialize/SerializeMap.h"
 #include "Common/Data/Format/JSONReader.h"
-#include "Common/System/System.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/FunctionWrappers.h"
@@ -332,12 +331,7 @@ bool LoadAutoDNS(std::string_view json) {
 
 std::shared_ptr<http::Request> g_infraDL;
 
-static constexpr std::string_view jsonUrlHttp = "http://metadata.ppsspp.org/infra-dns.json";
-static constexpr std::string_view jsonUrlHttps = "https://metadata.ppsspp.org/infra-dns.json";
-
-static std::string_view GetInfraDNSUrl() {
-	return System_GetPropertyBool(SYSPROP_SUPPORTS_HTTPS) ? jsonUrlHttps : jsonUrlHttp;
-}
+static constexpr std::string_view infraDNSUrl = "http://metadata.ppsspp.org/infra-dns.json";
 
 void StartInfraJsonDownload() {
 	if (!g_Config.bInfrastructureAutoDNS) {
@@ -350,7 +344,7 @@ void StartInfraJsonDownload() {
 
 	if (!g_Config.bDontDownloadInfraJson) {
 		const char * const acceptMime = "application/json, text/*; q=0.9, */*; q=0.8";
-		g_infraDL = g_DownloadManager.StartDownload(GetInfraDNSUrl(), Path(), http::RequestFlags::Default, acceptMime);
+		g_infraDL = g_DownloadManager.StartDownload(infraDNSUrl, Path(), http::RequestFlags::Default, acceptMime);
 	}
 }
 

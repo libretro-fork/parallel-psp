@@ -13,7 +13,6 @@
 #include "Common/Log.h"
 #include "Common/Log/LogManager.h"
 #include "Common/System/Display.h"
-#include "Common/System/NativeApp.h"
 #include "Common/System/AudioOutput.h"
 #include "Common/System/System.h"
 #include "Common/File/FileUtil.h"
@@ -438,7 +437,7 @@ static void check_variables(CoreParameter &coreParam)
          g_Config.iCpuCore = (int)CPUCore::INTERPRETER;
    }
 
-   if (System_GetPropertyBool(SYSPROP_CAN_JIT) == false && g_Config.iCpuCore == (int)CPUCore::JIT) {
+   if (!system_can_jit() && g_Config.iCpuCore == (int)CPUCore::JIT) {
        // Just gonna force it to the IR interpreter on startup.
        // We don't hide the option, but we make sure it's off on bootup. In case someone wants
        // to experiment in future iOS versions or something...
@@ -1484,7 +1483,7 @@ bool retro_load_game(const struct retro_game_info *game) {
 
    // set cpuCore from libretro setting variable
    coreParam.cpuCore         =  (CPUCore)g_Config.iCpuCore;
-   coreParam.bUseVertexDecoderJit = System_GetPropertyBool(SYSPROP_CAN_JIT);
+   coreParam.bUseVertexDecoderJit = system_can_jit();
 
    g_pendingBoot = true;
 
@@ -2001,65 +2000,23 @@ static void ApplyCheatSet(unsigned index, bool enabled, const char *code) {
    }
 }
 
-int64_t System_GetPropertyInt(SystemProperty prop) {
-   switch (prop) {
-      case SYSPROP_AUDIO_SAMPLE_RATE:
-         return SAMPLERATE;
+int system_android_version(void) {
 #if PPSSPP_PLATFORM(ANDROID)
-      case SYSPROP_SYSTEMVERSION: {
-         char sdk[PROP_VALUE_MAX] = {0};
-         if (__system_property_get("ro.build.version.sdk", sdk) != 0) {
-            return atoi(sdk);
-         }
-         return -1;
-      }
+   char sdk[PROP_VALUE_MAX] = {0};
+   if (__system_property_get("ro.build.version.sdk", sdk) != 0)
+      return atoi(sdk);
 #endif
-      default:
-         break;
-   }
-
    return -1;
 }
 
-float System_GetPropertyFloat(SystemProperty prop) {
-   switch (prop) {
-      case SYSPROP_DISPLAY_REFRESH_RATE:
-         return 60.0f / 1.001f;
-      case SYSPROP_DISPLAY_SAFE_INSET_LEFT:
-      case SYSPROP_DISPLAY_SAFE_INSET_RIGHT:
-      case SYSPROP_DISPLAY_SAFE_INSET_TOP:
-      case SYSPROP_DISPLAY_SAFE_INSET_BOTTOM:
-         return 0.0f;
-      default:
-         break;
-   }
-
-   return -1;
-}
-
-bool System_GetPropertyBool(SystemProperty prop) {
-   switch (prop) {
-   case SYSPROP_CAN_JIT:
+bool system_can_jit(void) {
 #if PPSSPP_PLATFORM(IOS)
-      bool can_jit;
-      return (environ_cb(RETRO_ENVIRONMENT_GET_JIT_CAPABLE, &can_jit) && can_jit);
+   bool can_jit;
+   return (environ_cb(RETRO_ENVIRONMENT_GET_JIT_CAPABLE, &can_jit) && can_jit);
 #else
-      return true;
+   return true;
 #endif
-   default:
-      return false;
-   }
 }
-
-std::string System_GetProperty(SystemProperty prop) { return ""; }
-std::vector<std::string> System_GetPropertyStringVec(SystemProperty prop) { return std::vector<std::string>(); }
-
-bool System_MakeRequest(SystemRequestType type, int requestId, const std::string &param1, const std::string &param2, int64_t param3, int64_t param4) { return false; }
-void System_PostUIMessage(UIMessage message, std::string_view param) {}
-void System_RunOnMainThread(std::function<void()>) {}
-void NativeFrame(GraphicsContext *graphicsContext) {}
-void NativeResized() {}
-void System_LaunchUrl(LaunchUrlType urlType, std::string_view url) {}
 
 inline int16_t Clamp16(int32_t sample) {
    if (sample < -32767) return -32767;
@@ -2098,12 +2055,4 @@ void audio_output_clear() {
    retro_atomic_store_release_size(&output_audio_discard_until,
       retro_atomic_load_acquire_size(&output_audio_ring.head));
    retro_atomic_store_release_int(&output_audio_clear_requested, 1);
-}
-// Stub for now.
-std::vector<std::string> System_GetCameraDeviceList() { return std::vector<std::string>(); }
-
-// TODO: To avoid having to define these here, these should probably be turned into system "requests".
-bool NativeSaveSecret(std::string_view nameOfSecret, std::string_view data) { return false; }
-std::string NativeLoadSecret(std::string_view nameOfSecret) {
-   return "";
 }

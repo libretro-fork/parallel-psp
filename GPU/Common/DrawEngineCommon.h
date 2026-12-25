@@ -140,7 +140,6 @@ public:
 	// A position to the PSP's screen, the drawing offset taken off, as 16 floats.
 	static void ScreenMatrix(float out[16]);
 
-	bool DescribeCodePtr(const u8 *ptr, std::string &name) const;
 	int GetNumDrawCalls() const {
 		return numDrawVerts_;
 	}

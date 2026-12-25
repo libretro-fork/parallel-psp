@@ -32,8 +32,6 @@
 #include "GPU/GPUState.h"
 #include "GPU/Common/VertexDecoderCommon.h"
 
-extern void DisassembleArm(const u8 *data, int size);
-
 alignas(16) static float bones[16 * 8];  // First two are kept in registers
 alignas(16) static float boneMask[4] = {1.0f, 1.0f, 1.0f, 0.0f};
 
@@ -280,13 +278,6 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
 
 	FlushLitPool();
 	FlushIcache();
-
-	/*
-	DisassembleArm(start, GetCodePtr() - start);
-	char temp[1024] = {0};
-	dec.ToString(temp, sizeof(temp), true);
-	INFO_LOG(Log::G3D, "%s", temp);
-	*/
 
 	*jittedSize = GetCodePtr() - start;
 	EndWrite();

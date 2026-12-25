@@ -281,7 +281,7 @@ gets it for free. How to declare one: [docs/command-line.md](docs/command-line.m
 Before implementing any file format handler, decompressor, codec, or similar from scratch, search the
 codebase first - PPSSPP already has implementations of many formats (CSO, LZRC, zlib-based loaders, ISO
 handlers, PBP, SevenZip, etc.), possibly in several places. Reuse or extend an existing one instead of
-writing a new one (e.g. there is an LZRC decompressor in Core/FileSystems/tlzrc.cpp).
+writing a new one (e.g. there is an LZRC decompressor in Core/FileSystems/tlzrc.c).
 
 For string sanitation, we already have SanitizeString in StringUtils.cpp - add new modes if needed.
 

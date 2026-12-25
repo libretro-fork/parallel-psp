@@ -70,7 +70,7 @@ void ArmJit::Comp_FPU3op(MIPSOpcode op)
 		// Optimization possible if destination is the same
 		if (fd == (int)((nextOp>>6) & 0x1F)) {
 			// VMUL + VNEG -> VNMUL
-			if (!strcmp(MIPSGetName(nextOp), "neg.s")) {
+			if ((nextOp & 0xFFE0003F) == 0x46000007) {	// neg.s
 				if (fd == (int)((nextOp>>11) & 0x1F)) {
 					VNMUL(fpr.R(fd), fpr.R(fs), fpr.R(ft));
 					EatInstruction(nextOp);
@@ -88,7 +88,6 @@ void ArmJit::Comp_FPU3op(MIPSOpcode op)
 	}
 }
 
-extern int logBlocks;
 
 void ArmJit::Comp_FPULS(MIPSOpcode op)
 {

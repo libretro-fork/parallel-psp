@@ -1021,36 +1021,6 @@ bool DrawEngineCommon::CanUseHardwareTransform(int prim) const {
 	return !gstate.isModeThrough() && prim != GE_PRIM_RECTANGLES && prim > GE_PRIM_LINE_STRIP;
 }
 
-bool DrawEngineCommon::DescribeCodePtr(const u8 *ptr, std::string &name) const {
-	if (!decJitCache_ || !decJitCache_->IsInSpace(ptr)) {
-		return false;
-	}
-
-	// Loop through all the decoders and see if we have a match.
-	VertexDecoder *found = nullptr;
-	u32 foundKey;
-
-	decoderMap_.Iterate([&](u32 key, VertexDecoder *value) {
-		if (!found) {
-			if (value->IsInSpace(ptr)) {
-				foundKey = key;
-				found = value;
-			}
-		}
-	});
-
-	if (found) {
-		char temp[256];
-		found->ToString(temp, sizeof(temp), false);
-		name = temp;
-		snprintf(temp, sizeof(temp), "_%08X", foundKey);
-		name += temp;
-		return true;
-	} else {
-		return false;
-	}
-}
-
 enum {
 	DEPTH_TRANSFORMED_MAX_VERTS = VERTEX_BUFFER_MAX,
 	DEPTH_TRANSFORMED_BYTES = DEPTH_TRANSFORMED_MAX_VERTS * 4 * sizeof(float),

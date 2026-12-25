@@ -72,7 +72,6 @@
 #include <immintrin.h>
 #endif
 #include "Common/Math/math_util.h"
-#include "Common/System/NativeApp.h"
 #include "Common/System/AudioOutput.h"
 #include "Common/System/System.h"
 #include "Common/Thread/ThreadUtil.h"
@@ -116,7 +115,6 @@
 #include "Common/File/AndroidContentURI.h"
 
 #include "unittest/JitHarness.h"
-#include "unittest/X86Disasm.h"
 #include "unittest/TestVertexJit.h"
 #include "unittest/UnitTest.h"
 
@@ -128,42 +126,10 @@
 // Set to true for more verbose unit tests.
 bool g_testLog = false;
 
-std::string System_GetProperty(SystemProperty prop) { return ""; }
-std::vector<std::string> System_GetPropertyStringVec(SystemProperty prop) { return std::vector<std::string>(); }
-int64_t System_GetPropertyInt(SystemProperty prop) {
-	return -1;
-}
-float System_GetPropertyFloat(SystemProperty prop) {
-	return -1;
-}
-bool System_GetPropertyBool(SystemProperty prop) {
-	switch (prop) {
-	case SYSPROP_CAN_JIT:
-		return true;
-	default:
-		return false;
-	}
-}
-void System_PostUIMessage(UIMessage message, std::string_view param) {}
-void System_RunOnMainThread(std::function<void()>) {}
+bool system_can_jit(void) { return true; }
+int system_android_version(void) { return -1; }
 void audio_output_clear() {}
 void audio_output_push(const s32 *samples, int frames) {}
-std::vector<std::string> System_GetCameraDeviceList() { return std::vector<std::string>(); }
-
-// Temporary hacks around annoying linking errors.  Copied from Headless.
-void NativeFrame(GraphicsContext *graphicsContext) {}
-void NativeResized() {}
-
-bool System_MakeRequest(SystemRequestType type, int requestId, const std::string &param1, const std::string &param2, int64_t param3, int64_t param4) { return false; }
-void System_LaunchUrl(LaunchUrlType urlType, std::string_view url) {}
-void System_InputBoxGetString(const std::string &title, const std::string &defaultValue, std::function<void(bool, const std::string &)> cb) { cb(false, ""); }
-void System_AskForPermission(SystemPermission permission) {}
-PermissionStatus System_GetPermissionStatus(SystemPermission permission) { return PERMISSION_STATUS_GRANTED; }
-
-// TODO: To avoid having to define these here, these should probably be turned into system "requests".
-// To clear the secret entirely, just save an empty string.
-bool NativeSaveSecret(std::string_view nameOfSecret, std::string_view data) { return false; }
-std::string NativeLoadSecret(std::string_view nameOfSecret) { return ""; }
 
 #if PPSSPP_PLATFORM(ANDROID)
 JNIEnv *getEnv() {
@@ -2884,7 +2850,6 @@ int main(int argc, const char *argv[]) {
 	// Never block on a modal dialog - these get run from CI and from tooling.
 	SetupCRT(true);
 	SetCurrentThreadName("UnitTest");
-	InstallX86Disassembler();
 
 	printf("CPU name: %s\n", cpu_info.cpu_string);
 	printf("ABI: %s\n", GetCompilerABI());

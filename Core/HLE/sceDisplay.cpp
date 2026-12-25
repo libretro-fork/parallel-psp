@@ -28,7 +28,6 @@
 
 #include "Common/Data/Text/I18n.h"
 #include "Common/Data/Text/StringWriter.h"
-#include "Common/System/System.h"
 #include "Common/System/OSD.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"

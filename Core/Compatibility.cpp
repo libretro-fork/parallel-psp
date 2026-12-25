@@ -23,7 +23,6 @@
 #include "Common/File/VFS/VFS.h"
 #include "Common/StringUtils.h"
 #include "Common/System/OSD.h"
-#include "Common/System/System.h"
 #include "Core/Compatibility.h"
 #include "Core/Config.h"
 #include "Core/System.h"

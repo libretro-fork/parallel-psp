@@ -28,7 +28,6 @@
 #include "Common/Log.h"
 #include "Common/Thread/ParkingLot.h"
 #include "Common/Thread/ThreadUtil.h"
-#include "Common/System/Request.h"
 #include "Core/Config.h"
 #include "Core/Core.h"
 #include "Core/CoreTiming.h"
@@ -1090,10 +1089,6 @@ static u32 LoadReplay(const std::string &filename) {
 	// The ID picks the texture pack directory, among other things.
 	if (IsSafePathComponent(gameID)) {
 		g_paramSFO.SetValue("DISC_ID", gameID, (int)sizeof(header.gameID));
-		std::string gameTitle = "(unknown title)";
-		System_SetWindowTitle(g_paramSFO.GetValueString("DISC_ID") + " : " + gameTitle + " (GE frame dump)");
-	} else {
-		System_SetWindowTitle("(GE frame dump: old format, missing DISC_ID)");
 	}
 
 	u32 sz = 0;

@@ -72,7 +72,7 @@
 #include <cstring>
 
 #include "Common/ArmEmitter.h"
-#include "ext/disarm.h"
+#include "unittest/DisArm.h"
 
 static const char *CCFlagsStr[] = {
 	"EQ", // Equal
@@ -757,15 +757,6 @@ static bool DisasmNeon(uint32_t op, char *text) {
 	case 0xF3:
 		return DisasmNeonF2F3(op, text);
 	}
-	return false;
-}
-
-bool ArmAnalyzeLoadStore(uint32_t addr, uint32_t op, ArmLSInstructionInfo *info) {
-	*info = {};
-	info->instructionSize = 4;
-
-	// TODO
-
 	return false;
 }
 

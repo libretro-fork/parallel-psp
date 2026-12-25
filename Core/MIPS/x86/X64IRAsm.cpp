@@ -33,7 +33,6 @@ using namespace Gen;
 using namespace X64IRJitConstants;
 
 static const bool enableDebug = false;
-static const bool enableDisasm = false;
 
 static void ShowPC(void *membase, void *jitbase) {
 	static int count = 0;
@@ -55,7 +54,7 @@ void X64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 	EmitFPUConstants();
 	EmitVecConstants();
 
-	const u8 *disasmStart = AlignCodePage();
+	AlignCodePage();
 	BeginWrite(GetMemoryProtectPageSize());
 
 	jo.downcountInRegister = false;
@@ -291,16 +290,6 @@ void X64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 	}
 	JMP(quitLoop, true);
 
-
-	// Leave this at the end, add more stuff above.
-	if (enableDisasm) {
-#if PPSSPP_ARCH(AMD64)
-		std::vector<std::string> lines = DisassembleX86(disasmStart, (int)(GetCodePtr() - disasmStart));
-		for (const auto &s : lines) {
-			INFO_LOG(Log::JIT, "%s", s.c_str());
-		}
-#endif
-	}
 
 	// Let's spare the pre-generated code from unprotect-reprotect.
 	AlignCodePage();

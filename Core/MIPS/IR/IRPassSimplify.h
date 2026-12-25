@@ -2,16 +2,16 @@
 
 #include "Core/MIPS/IR/IRInst.h"
 
-typedef bool (*IRPassFunc)(const IRWriter &in, IRWriter &out, const IROptions &opts);
-bool IRApplyPasses(const IRPassFunc *passes, size_t c, const IRWriter &in, IRWriter &out, const IROptions &opts);
+typedef void (*IRPassFunc)(const IRWriter &in, IRWriter &out, const IROptions &opts);
+void IRApplyPasses(const IRPassFunc *passes, size_t c, const IRWriter &in, IRWriter &out, const IROptions &opts);
 
 // Block optimizer passes of varying usefulness.
-bool RemoveLoadStoreLeftRight(const IRWriter &in, IRWriter &out, const IROptions &opts);
-bool PropagateConstants(const IRWriter &in, IRWriter &out, const IROptions &opts);
-bool PurgeTemps(const IRWriter &in, IRWriter &out, const IROptions &opts);
-bool OptimizeFPMoves(const IRWriter &in, IRWriter &out, const IROptions &opts);
-bool ApplyMemoryValidation(const IRWriter &in, IRWriter &out, const IROptions &opts);
-bool ReduceVec4Flush(const IRWriter &in, IRWriter &out, const IROptions &opts);
+void RemoveLoadStoreLeftRight(const IRWriter &in, IRWriter &out, const IROptions &opts);
+void PropagateConstants(const IRWriter &in, IRWriter &out, const IROptions &opts);
+void PurgeTemps(const IRWriter &in, IRWriter &out, const IROptions &opts);
+void OptimizeFPMoves(const IRWriter &in, IRWriter &out, const IROptions &opts);
+void ApplyMemoryValidation(const IRWriter &in, IRWriter &out, const IROptions &opts);
+void ReduceVec4Flush(const IRWriter &in, IRWriter &out, const IROptions &opts);
 
-bool OptimizeLoadsAfterStores(const IRWriter &in, IRWriter &out, const IROptions &opts);
-bool OptimizeForInterpreter(const IRWriter &in, IRWriter &out, const IROptions &opts);
+void OptimizeLoadsAfterStores(const IRWriter &in, IRWriter &out, const IROptions &opts);
+void OptimizeForInterpreter(const IRWriter &in, IRWriter &out, const IROptions &opts);

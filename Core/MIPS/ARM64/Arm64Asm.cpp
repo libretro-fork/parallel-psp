@@ -35,7 +35,6 @@ using namespace Arm64Gen;
 //static int temp32; // unused?
 
 static const bool enableDebug = false;
-static const bool enableDisasm = false;
 
 //static bool enableStatistics = false; //unused?
 
@@ -84,8 +83,6 @@ void ShowPC(u32 downcount, void *membase, void *jitbase) {
 	//	exit(0);
 	count++;
 }
-
-void DisassembleArm(const u8 *data, int size);
 
 // PLAN: no more block numbers - crazy opcodes just contain offset within
 // dynarec buffer
@@ -307,14 +304,6 @@ void Arm64Jit::GenerateFixedCode(const JitOptions &jo) {
 		SetJumpTarget(skip);
 
 		RET();
-	}
-
-	// Leave this at the end, add more stuff above.
-	if (enableDisasm) {
-		std::vector<std::string> lines = DisassembleArm64(start, (int)(GetCodePtr() - start));
-		for (auto s : lines) {
-			INFO_LOG(Log::JIT, "%s", s.c_str());
-		}
 	}
 
 	// Let's spare the pre-generated code from unprotect-reprotect.

@@ -105,7 +105,6 @@ SOURCES_CXX += \
 	$(COMMONDIR)/GPU/Vulkan/VulkanBarrier.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanGraphicsContext.cpp \
 	$(COMMONDIR)/Math/math_util.cpp \
-	$(COMMONDIR)/Math/lin/vec3.cpp \
 	$(COMMONDIR)/Math/lin/matrix4x4.cpp \
 	$(COMMONDIR)/Net/HTTPClient.cpp \
 	$(COMMONDIR)/Net/HTTPRequest.cpp \
@@ -121,7 +120,6 @@ SOURCES_CXX += \
 	$(COMMONDIR)/Thread/Thread.cpp \
 	$(COMMONDIR)/Thread/ThreadManager.cpp \
 	$(COMMONDIR)/System/Display.cpp \
-	$(COMMONDIR)/System/Request.cpp \
 	$(COMMONDIR)/System/OSD.cpp \
 	$(COMMONDIR)/ArmCPUDetect.cpp \
 	$(COMMONDIR)/CPUDetect.cpp \
@@ -133,7 +131,7 @@ SOURCES_CXX += \
 	$(COMMONDIR)/OSVersion.cpp \
 	$(COMMONDIR)/MemoryUtil.cpp \
 	$(COMMONDIR)/RiscVCPUDetect.cpp \
-	$(COMMONDIR)/LogOnce.cpp \
+	$(COMMONDIR)/LogOnce.c \
 	$(COMMONDIR)/SysError.cpp \
 	$(COMMONDIR)/StringUtils.cpp \
 
@@ -237,7 +235,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/FileLoaders/ZipFileLoader.cpp \
 	       $(COREDIR)/CoreTiming.cpp \
 	       $(COREDIR)/CwCheat.cpp \
-	       $(COREDIR)/HDRemaster.cpp \
+	       $(COREDIR)/HDRemaster.c \
 	       $(COREDIR)/Instance.cpp \
 	       $(COREDIR)/Dialog/PSPDialog.cpp \
 	       $(COREDIR)/Dialog/PSPGamedataInstallDialog.cpp \
@@ -253,9 +251,9 @@ SOURCES_CXX += \
 	       $(COREDIR)/Dialog/SavedataParam.cpp \
 	       $(COREDIR)/ELF/ElfReader.cpp \
 	       $(COREDIR)/ELF/PBPReader.cpp \
-	       $(COREDIR)/ELF/PrxDecrypter.cpp \
+	       $(COREDIR)/ELF/PrxDecrypter.c \
 	       $(COREDIR)/ELF/ParamSFO.cpp \
-	       $(COREDIR)/FileSystems/tlzrc.cpp \
+	       $(COREDIR)/FileSystems/tlzrc.c \
 	       $(COREDIR)/FileSystems/BlockDevices.cpp \
 	       $(COREDIR)/FileSystems/BlobFileSystem.cpp \
 	       $(COREDIR)/FileSystems/DirectoryFileSystem.cpp \
@@ -349,12 +347,12 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/scePsmf.cpp \
 	       $(COREDIR)/HLE/sceReg.cpp \
 	       $(COREDIR)/HLE/sceRtc.c \
-	       $(COREDIR)/HLE/sceSas.cpp \
+	       $(COREDIR)/HLE/sceSas.c \
 	       $(COREDIR)/HLE/sceSsl.c \
 	       $(COREDIR)/HLE/sceUmd.c \
 	       $(COREDIR)/HLE/sceUsb.c \
 	       $(COREDIR)/HLE/sceUsbAcc.c \
-	       $(COREDIR)/HLE/sceUsbCam.cpp \
+	       $(COREDIR)/HLE/sceUsbCam.c \
 	       $(COREDIR)/HLE/sceUtility.cpp \
 	       $(COREDIR)/HLE/sceVaudio.c \
 	       $(COREDIR)/HLE/sceVshBridge.c \
@@ -364,9 +362,8 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/scePauth.c \
 	       $(COREDIR)/HLE/sceUsbGps.c \
 	       $(COREDIR)/HW/BufferQueue.cpp \
-	       $(COREDIR)/HW/Camera.cpp \
 	       $(COREDIR)/HW/Display.cpp \
-	       $(COREDIR)/HW/GpioMMIO.cpp \
+	       $(COREDIR)/HW/GpioMMIO.c \
 	       $(COREDIR)/HW/SimpleAudioDec.cpp \
 	       $(COREDIR)/HW/Atrac3Standalone.cpp \
 	       $(COREDIR)/HW/AsyncIOManager.cpp \
@@ -377,7 +374,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HW/MediaEngine.cpp \
 	       $(COREDIR)/HW/MpegDemux.cpp \
 	       $(COREDIR)/HW/MemoryStick.cpp \
-	       $(COREDIR)/HW/SasAudio.cpp \
+	       $(COREDIR)/HW/SasAudio.c \
 	       $(COREDIR)/Compatibility.cpp \
 	       $(COREDIR)/Loaders.cpp \
 	       $(COREDIR)/MIPS/JitCommon/JitCommon.cpp \
@@ -399,13 +396,12 @@ SOURCES_CXX += \
 	       $(COREDIR)/MIPS/MIPS.cpp \
 	       $(COREDIR)/MIPS/MIPSAnalyst.cpp \
 	       $(COREDIR)/MIPS/MIPSCodeUtils.cpp \
-	       $(COREDIR)/MIPS/MIPSDis.cpp \
-	       $(COREDIR)/MIPS/MIPSDisVFPU.cpp \
 	       $(COREDIR)/MIPS/Interpreter.cpp \
 	       $(COREDIR)/MIPS/InterpreterDispatch.cpp \
 	       $(COREDIR)/MIPS/InterpreterVFPU.cpp \
 	       $(COREDIR)/MIPS/MIPSTables.cpp \
 	       $(COREDIR)/MIPS/MIPSVFPUUtils.cpp \
+	       $(COREDIR)/LoadStore.c \
 	       $(COREDIR)/MemFault.cpp \
 	       $(COREDIR)/MemMap.cpp \
 	       $(COREDIR)/MemMapFunctions.cpp \
@@ -415,9 +411,8 @@ SOURCES_CXX += \
 	       $(COREDIR)/Util/AtracTrack.cpp \
 	       $(COREDIR)/Util/BlockAllocator.c \
 	       $(COREDIR)/Util/PPGeDraw.cpp \
-	       $(COREDIR)/Util/KL4E.cpp \
+	       $(COREDIR)/Util/KL4E.c \
 	       $(COREDIR)/Util/PSARUnpack.cpp \
-	       $(COREDIR)/Util/AudioFormat.cpp \
 	       $(COREDIR)/Util/PathUtil.cpp
 
 
@@ -437,7 +432,6 @@ ifeq ($(WITH_DYNAREC),1)
 			       $(COREDIR)/MIPS/ARM/ArmJit.cpp \
 			       $(COREDIR)/MIPS/ARM/ArmRegCache.cpp \
 			       $(COREDIR)/MIPS/ARM/ArmRegCacheFPU.cpp \
-			       $(EXTDIR)/disarm.cpp \
 			       $(GPUCOMMONDIR)/VertexDecoderArm.cpp
 	else ifeq ($(TARGET_ARCH),arm64)
       DYNAFLAGS += -D_ARCH_64
@@ -461,7 +455,6 @@ ifeq ($(WITH_DYNAREC),1)
 		     $(COREDIR)/MIPS/ARM64/Arm64IRCompVec.cpp \
 		     $(COREDIR)/MIPS/ARM64/Arm64IRJit.cpp \
 		     $(COREDIR)/MIPS/ARM64/Arm64IRRegCache.cpp \
-		     $(COREDIR)/Util/DisArm64.cpp \
 		     $(GPUCOMMONDIR)/VertexDecoderArm64.cpp
    else
 	ifneq (,$(findstring msvc,$(platform)))

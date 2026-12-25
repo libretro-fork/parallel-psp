@@ -4,7 +4,6 @@
 #include "Common/StringUtils.h"
 #include "Common/Log.h"
 #include "Common/System/OSD.h"
-#include "Common/System/System.h"
 
 namespace http {
 
@@ -32,16 +31,8 @@ Request::Request(RequestMethod method, std::string_view url, std::string_view na
 	};
 }
 
-static bool IsHttpsUrl(std::string_view url) {
-	return startsWith(url, "https:");
-}
-
 static std::shared_ptr<Request> CreateRequest(RequestMethod method, std::string_view url, std::string_view postdata, std::string_view postMime, const Path &outfile, RequestFlags flags, net::ResolveFunc customResolve, std::string_view name) {
-	if (IsHttpsUrl(url) && System_GetPropertyBool(SYSPROP_SUPPORTS_HTTPS)) {
-		return std::shared_ptr<Request>();
-	} else {
-		return std::make_shared<HTTPRequest>(method, url, postdata, postMime, outfile, flags, customResolve, name);
-	}
+	return std::make_shared<HTTPRequest>(method, url, postdata, postMime, outfile, flags, customResolve, name);
 }
 
 std::shared_ptr<Request> RequestManager::StartDownload(std::string_view url, const Path &outfile, RequestFlags flags, const char *acceptMime, std::string_view name, RequestCompletionCallback completionCallback) {

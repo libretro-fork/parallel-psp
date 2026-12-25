@@ -41,41 +41,13 @@
 #include "ArmJit.h"
 #include "CPUDetect.h"
 
-#include "ext/disarm.h"
-
 using namespace ArmJitConstants;
-
-void DisassembleArm(const u8 *data, int size) {
-	char temp[256];
-	for (int i = 0; i < size; i += 4) {
-		const u32 *codePtr = (const u32 *)(data + i);
-		u32 inst = codePtr[0];
-		u32 next = (i < size - 4) ? codePtr[1] : 0;
-		// MAGIC SPECIAL CASE for MOVW/MOVT readability!
-		if ((inst & 0x0FF00000) == 0x03000000 && (next & 0x0FF00000) == 0x03400000) {
-			u32 low = ((inst & 0x000F0000) >> 4) | (inst & 0x0FFF);
-			u32 hi = ((next & 0x000F0000) >> 4) | (next	 & 0x0FFF);
-			int reg0 = (inst & 0x0000F000) >> 12;
-			int reg1 = (next & 0x0000F000) >> 12;
-			if (reg0 == reg1) {
-				snprintf(temp, sizeof(temp), "%08x MOV32 %s, %04x%04x", (u32)inst, ArmRegName(reg0), hi, low);
-				INFO_LOG(Log::JIT, "A:   %s", temp);
-				i += 4;
-				continue;
-			}
-		}
-		ArmDis((u32)codePtr, inst, temp, sizeof(temp), true);
-		INFO_LOG(Log::JIT, "A:   %s", temp);
-	}
-}
 
 namespace MIPSComp {
 using namespace ArmGen;
 using namespace ArmJitConstants;
 
 ArmJit::ArmJit(MIPSState *mipsState) : blocks(mipsState, this), gpr(mipsState, &js, &jo), fpr(mipsState, &js, &jo), mips_(mipsState) {
-	logBlocks = 0;
-	dontLogBlocks = 0;
 	blocks.Init();
 	gpr.SetEmitter(this);
 	fpr.SetEmitter(this);
@@ -303,7 +275,6 @@ void ArmJit::DoJit(u32 em_address, JitBlock *b) {
 		MIPSOpcode inst = Memory::Read_Opcode_JIT(GetCompilerPC());
 		//MIPSInfo info = MIPSGetInfo(inst);
 		//if (info & IS_VFPU) {
-		//	logBlocks = 1;
 		//}
 
 		js.downcountAmount += MIPSGetInstructionCycleEstimate(inst);
@@ -338,25 +309,7 @@ void ArmJit::DoJit(u32 em_address, JitBlock *b) {
 
 	FlushLitPool();
 
-	char temp[256];
-	if (logBlocks > 0 && dontLogBlocks == 0) {
-		INFO_LOG(Log::JIT, "=============== mips ===============");
-		for (u32 cpc = em_address; cpc != GetCompilerPC() + 4; cpc += 4) {
-			MIPSDisAsm(Memory::Read_Opcode_JIT(cpc), cpc, temp, sizeof(temp), true);
-			INFO_LOG(Log::JIT, "M: %08x   %s", cpc, temp);
-		}
-	}
-
 	b->codeSize = GetCodePtr() - b->normalEntry;
-
-	if (logBlocks > 0 && dontLogBlocks == 0) {
-		INFO_LOG(Log::JIT, "=============== ARM ===============");
-		DisassembleArm(b->normalEntry, GetCodePtr() - b->normalEntry);
-	}
-	if (logBlocks > 0)
-		logBlocks--;
-	if (dontLogBlocks > 0)
-		dontLogBlocks--;
 
 	// Don't forget to zap the newly written instructions in the instruction cache!
 	FlushIcache();

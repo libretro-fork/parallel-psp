@@ -47,7 +47,6 @@
 #include "Common/File/FileUtil.h"
 #include "Common/StringUtils.h"
 #include "Common/SysError.h"
-#include "Common/System/Request.h"
 
 #ifdef _WIN32
 #include "Common/CommonWindows.h"

@@ -201,7 +201,6 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
 	const u8 *start = AlignCode16();
 	SetAutoCompress(true);
 
-	bool log = false;
 	bool prescaleStep = false;
 	bool posThroughStep = false;
 
@@ -348,16 +347,6 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
 
 	FlushIcache();
 
-	if (log) {
-		char temp[1024]{};
-		dec.ToString(temp, sizeof(temp), true);
-		INFO_LOG(Log::JIT, "=== %s (%d bytes) ===", temp, (int)(GetCodePtr() - start));
-		std::vector<std::string> lines = DisassembleRV64(start, (int)(GetCodePtr() - start));
-		for (auto line : lines) {
-			INFO_LOG(Log::JIT, "%s", line.c_str());
-		}
-		INFO_LOG(Log::JIT, "==========");
-	}
 
 	*jittedSize = (int)(GetCodePtr() - start);
 	EndWrite();

@@ -258,8 +258,6 @@ private:
 
 	MIPSState *mips_;
 
-	int dontLogBlocks;
-	int logBlocks;
 
 public:
 	// Code pointers

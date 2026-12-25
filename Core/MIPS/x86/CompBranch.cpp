@@ -105,9 +105,7 @@ static void JitBranchLog(MIPSOpcode op, u32 pc) {
 
 static void JitBranchLogMismatch(MIPSOpcode op, u32 pc)
 {
-	char temp[256];
-	MIPSDisAsm(op, pc, temp, sizeof(temp), true);
-	ERROR_LOG(Log::JIT, "Bad jump: %s - int:%08x jit:%08x", temp, currentMIPS->intBranchExit, currentMIPS->jitBranchExit);
+	ERROR_LOG(Log::JIT, "Bad jump: %08x at %08x - int:%08x jit:%08x", op.encoding, pc, currentMIPS->intBranchExit, currentMIPS->jitBranchExit);
 }
 
 void Jit::BranchLog(MIPSOpcode op)

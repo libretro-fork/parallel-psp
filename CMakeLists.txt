@@ -583,6 +583,8 @@ if(UNITTEST)
 		unittest/TestThreadManager.cpp
 		unittest/TestNetWait.cpp
 		unittest/JitHarness.cpp
+		unittest/DisArm.cpp
+		unittest/DisArm64.cpp
 		unittest/X86Disasm.cpp
 		unittest/udis86/decode.c
 		unittest/udis86/itab.c

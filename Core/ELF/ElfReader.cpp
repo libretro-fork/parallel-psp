@@ -238,12 +238,8 @@ bool ElfReader::LoadRelocations(const Elf32_Rel *rels, int numRelocs) {
 				break;
 
 			default:
-			{
-				char temp[256];
-				MIPSDisAsm(MIPSOpcode(op), 0, temp, sizeof(temp));
-				ERROR_LOG(Log::Loader, "ARGH IT'S AN UNKNOWN RELOCATION!!!!!!!! %08x, type=%d : %s", addr, type, temp);
-			}
-			break;
+				ERROR_LOG(Log::Loader, "Unknown relocation at %08x, type=%d : %08x", addr, type, op);
+				break;
 			}
 
 			Memory::WriteUnchecked_U32(op, addr);

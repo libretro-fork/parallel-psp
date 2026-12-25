@@ -111,7 +111,7 @@ Five distinct causes, each of which stopped a whole band of versions:
   The keys are in each firmware's own `mesg_led*.prx`, in a table of 24-byte entries - 4-byte tag,
   16-byte key, 4 bytes of padding. Search the decrypted module for the tag as a little-endian word
   and read the next 16 bytes. **Validate the hit before believing it**: locate a tag that
-  `PrxDecrypter.cpp` already has a key for and check it matches byte for byte. Extracting the 6.6x
+  `PrxDecrypter.c` already has a key for and check it matches byte for byte. Extracting the 6.6x
   triple this way reproduces `keys_9DC14891_1/2/3` exactly, which is what established the layout in
   the first place. Don't try to walk the table blind - guessing the grid alignment produces
   plausible-looking garbage out of ordinary MIPS code, and the 2.5x-era table isn't on that grid
@@ -275,7 +275,7 @@ import unresolved the call trapped, the index stayed encrypted, and the job thre
 shell that has loaded every resource successfully and still has nothing to show.
 
 **Fixed.** `Core/HLE/sceResmgr.cpp` implements the call, the three tags it needs
-(`0x0B2B90F0/91F0/92F0`, keys and code `0x5C` from JPCSP) are in `Core/ELF/PrxDecrypter.cpp`, and
+(`0x0B2B90F0/91F0/92F0`, keys and code `0x5C` from JPCSP) are in `Core/ELF/PrxDecrypter.c`, and
 `pspDecryptType9()` there decrypts it - 496 bytes in, 159 out, starting `release:`, which is the
 check `sceResmgr` logs on every call.
 

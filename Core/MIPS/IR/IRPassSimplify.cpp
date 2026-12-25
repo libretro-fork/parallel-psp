@@ -14,7 +14,7 @@
 
 // #define CONDITIONAL_DISABLE { for (IRInst inst : in.GetInstructions()) { out.Write(inst); } return false; }
 #define CONDITIONAL_DISABLE
-#define DISABLE { for (IRInst inst : in.GetInstructions()) { out.Write(inst); } return false; }
+#define DISABLE { for (IRInst inst : in.GetInstructions()) { out.Write(inst); } return; }
 
 u32 Evaluate(u32 a, u32 b, IROp op) {
 	switch (op) {
@@ -83,23 +83,20 @@ IROp ShiftToShiftImm(IROp op) {
 	}
 }
 
-bool IRApplyPasses(const IRPassFunc *passes, size_t c, const IRWriter &in, IRWriter &out, const IROptions &opts) {
+void IRApplyPasses(const IRPassFunc *passes, size_t c, const IRWriter &in, IRWriter &out, const IROptions &opts) {
 	out.Reserve(in.GetInstructions().size());
 
 	if (c == 1) {
-		return passes[0](in, out, opts);
+		passes[0](in, out, opts);
+		return;
 	}
-
-	bool logBlocks = false;
 
 	IRWriter temp[2];
 	const IRWriter *nextIn = &in;
 	IRWriter *nextOut = &temp[1];
 	temp[1].Reserve(nextIn->GetInstructions().size());
 	for (size_t i = 0; i < c - 1; ++i) {
-		if (passes[i](*nextIn, *nextOut, opts)) {
-			logBlocks = true;
-		}
+		passes[i](*nextIn, *nextOut, opts);
 
 		temp[0] = std::move(temp[1]);
 		nextIn = &temp[0];
@@ -109,17 +106,12 @@ bool IRApplyPasses(const IRPassFunc *passes, size_t c, const IRWriter &in, IRWri
 	}
 
 	out.Reserve(nextIn->GetInstructions().size());
-	if (passes[c - 1](*nextIn, out, opts)) {
-		logBlocks = true;
-	}
-
-	return logBlocks;
+	passes[c - 1](*nextIn, out, opts);
 }
 
-bool OptimizeFPMoves(const IRWriter &in, IRWriter &out, const IROptions &opts) {
+void OptimizeFPMoves(const IRWriter &in, IRWriter &out, const IROptions &opts) {
 	CONDITIONAL_DISABLE;
 
-	bool logBlocks = false;
 	IRInst prev{ IROp::Nop };
 
 	for (int i = 0; i < (int)in.GetInstructions().size(); i++) {
@@ -154,7 +146,6 @@ bool OptimizeFPMoves(const IRWriter &in, IRWriter &out, const IROptions &opts) {
 			if (prev.op == IROp::AddConst && prev.dest == inst.src1 && prev.dest != prev.src1 && prev.src1 == MIPS_REG_SP) {
 				inst.constant += prev.constant;
 				inst.src1 = prev.src1;
-				logBlocks = 1;
 			} else {
 				goto doDefault;
 			}
@@ -167,13 +158,10 @@ bool OptimizeFPMoves(const IRWriter &in, IRWriter &out, const IROptions &opts) {
 		}
 		prev = inst;
 	}
-	return logBlocks;
 }
 
-bool RemoveLoadStoreLeftRight(const IRWriter &in, IRWriter &out, const IROptions &opts) {
+void RemoveLoadStoreLeftRight(const IRWriter &in, IRWriter &out, const IROptions &opts) {
 	CONDITIONAL_DISABLE;
-
-	bool logBlocks = false;
 
 	bool letThroughHalves = false;
 	if (opts.optimizeForInterpreter) {
@@ -394,15 +382,12 @@ bool RemoveLoadStoreLeftRight(const IRWriter &in, IRWriter &out, const IROptions
 			break;
 		}
 	}
-
-	return logBlocks;
 }
 
-bool PropagateConstants(const IRWriter &in, IRWriter &out, const IROptions &opts) {
+void PropagateConstants(const IRWriter &in, IRWriter &out, const IROptions &opts) {
 	CONDITIONAL_DISABLE;
 	IRImmRegCache gpr(&out);
 
-	bool logBlocks = false;
 	// Set once a conditional exit is known to be taken, making the rest of the block dead.
 	bool unreachable = false;
 	for (int i = 0; i < (int)in.GetInstructions().size() && !unreachable; i++) {
@@ -914,7 +899,6 @@ bool PropagateConstants(const IRWriter &in, IRWriter &out, const IROptions &opts
 		}
 	}
 	gpr.FlushAll();
-	return logBlocks;
 }
 
 IRInstMeta IRReplaceSrcGPR(const IRInstMeta &inst, int fromReg, int toReg) {
@@ -945,7 +929,7 @@ bool IRMutatesDestGPR(const IRInstMeta &inst, int reg) {
 	return (inst.m.flags & IRFLAG_SRC3DST) != 0 && inst.m.types[0] == 'G' && inst.src3 == reg;
 }
 
-bool PurgeTemps(const IRWriter &in, IRWriter &out, const IROptions &opts) {
+void PurgeTemps(const IRWriter &in, IRWriter &out, const IROptions &opts) {
 	CONDITIONAL_DISABLE;
 	std::vector<IRInstMeta> insts;
 	insts.reserve(in.GetInstructions().size());
@@ -1008,7 +992,6 @@ bool PurgeTemps(const IRWriter &in, IRWriter &out, const IROptions &opts) {
 		return result;
 	};
 
-	bool logBlocks = false;
 	size_t firstCheck = 0;
 	for (int i = 0, n = (int)in.GetInstructions().size(); i < n; i++) {
 		IRInstMeta inst = GetIRMeta(in.GetInstructions()[i]);
@@ -1284,8 +1267,6 @@ bool PurgeTemps(const IRWriter &in, IRWriter &out, const IROptions &opts) {
 			out.Write(inst.i);
 		}
 	}
-
-	return logBlocks;
 }
 
 struct IRMemoryOpInfo {
@@ -1331,7 +1312,7 @@ static IRMemoryOpInfo IROpMemoryAccessSize(IROp op) {
 	}
 }
 
-bool ApplyMemoryValidation(const IRWriter &in, IRWriter &out, const IROptions &opts) {
+void ApplyMemoryValidation(const IRWriter &in, IRWriter &out, const IROptions &opts) {
 	CONDITIONAL_DISABLE;
 	if (g_Config.bFastMemory)
 		DISABLE;
@@ -1392,7 +1373,6 @@ bool ApplyMemoryValidation(const IRWriter &in, IRWriter &out, const IROptions &o
 		}
 	};
 
-	bool logBlocks = false;
 	for (IRInst inst : in.GetInstructions()) {
 		IRMemoryOpInfo info = IROpMemoryAccessSize(inst.op);
 		IROp validateOp = IROp::Nop;
@@ -1423,10 +1403,9 @@ bool ApplyMemoryValidation(const IRWriter &in, IRWriter &out, const IROptions &o
 		// Always write out the original.  We're only adding.
 		out.Write(inst);
 	}
-	return logBlocks;
 }
 
-bool ReduceVec4Flush(const IRWriter &in, IRWriter &out, const IROptions &opts) {
+void ReduceVec4Flush(const IRWriter &in, IRWriter &out, const IROptions &opts) {
 	CONDITIONAL_DISABLE;
 	// Only do this when using a SIMD backend. The interpreter has no flushes to avoid, and would
 	// only get more instructions to dispatch.
@@ -1498,7 +1477,6 @@ bool ReduceVec4Flush(const IRWriter &in, IRWriter &out, const IROptions &opts) {
 		return false;
 	};
 
-	bool logBlocks = false;
 	int inCount = (int)in.GetInstructions().size();
 	for (int i = 0; i < inCount; ++i) {
 		IRInst inst = in.GetInstructions()[i];
@@ -1704,13 +1682,12 @@ bool ReduceVec4Flush(const IRWriter &in, IRWriter &out, const IROptions &opts) {
 		if (!skip)
 			out.Write(inst);
 	}
-	return logBlocks;
 }
 
 // This optimizes away redundant loads-after-stores, which are surprisingly not that uncommon.
 // Replaces a load of what the block stored or loaded earlier with a register move, as long as
 // nothing in between may have changed the memory, the address reg, or the reg holding the value.
-bool OptimizeLoadsAfterStores(const IRWriter &in, IRWriter &out, const IROptions &opts) {
+void OptimizeLoadsAfterStores(const IRWriter &in, IRWriter &out, const IROptions &opts) {
 	CONDITIONAL_DISABLE;
 
 	// The value reg's kind: G = GPR, F = FPR, V = Vec4 of FPRs.
@@ -1810,16 +1787,14 @@ bool OptimizeLoadsAfterStores(const IRWriter &in, IRWriter &out, const IROptions
 			known.push_back({ inst.src1, inst.constant, info.size, kindOf(inst.op), inst.dest });
 		}
 	}
-	return false;
 }
 
-bool OptimizeForInterpreter(const IRWriter &in, IRWriter &out, const IROptions &opts) {
+void OptimizeForInterpreter(const IRWriter &in, IRWriter &out, const IROptions &opts) {
 	CONDITIONAL_DISABLE;
 	// This tells us to skip an AND op that has been optimized out.
 	// Maybe we could skip multiple, but that'd slow things down and is pretty uncommon.
 	int nextSkip = -1;
 
-	bool logBlocks = false;
 	// We also move the downcount to the top so the interpreter can assume that it's there.
 	bool foundDowncount = false;
 	out.Write(IROp::Downcount);
@@ -1898,6 +1873,4 @@ bool OptimizeForInterpreter(const IRWriter &in, IRWriter &out, const IROptions &
 			break;
 		}
 	}
-
-	return logBlocks;
 }

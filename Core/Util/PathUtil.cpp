@@ -4,7 +4,6 @@
 #include "Common/File/Path.h"
 #include "Common/File/FileUtil.h"
 #include "Common/StringUtils.h"
-#include "Common/System/System.h"
 #include "Common/Log.h"
 #include "Core/Util/PathUtil.h"
 #include "Core/Config.h"

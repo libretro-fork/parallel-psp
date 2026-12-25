@@ -56,15 +56,6 @@ void Shutdown() {
 	jitCache = nullptr;
 }
 
-bool DescribeCodePtr(const u8 *ptr, std::string &name) {
-	if (!jitCache->IsInSpace(ptr)) {
-		return false;
-	}
-
-	name = jitCache->DescribeCodePtr(ptr);
-	return true;
-}
-
 NearestFunc GetNearestFunc(SamplerID id, BinManager *binner) {
 	id.linear = false;
 	NearestFunc jitted = jitCache->GetNearest(id, binner);
@@ -129,25 +120,6 @@ void SamplerJitCache::Clear() {
 
 	const5551Swizzle_ = nullptr;
 	const5650Swizzle_ = nullptr;
-}
-
-std::string SamplerJitCache::DescribeCodePtr(const u8 *ptr) {
-	constexpr bool USE_IDS = false;
-	ptrdiff_t dist = 0x7FFFFFFF;
-	if (USE_IDS) {
-		SamplerID found{};
-		for (const auto &it : addresses_) {
-			ptrdiff_t it_dist = ptr - it.second;
-			if (it_dist >= 0 && it_dist < dist) {
-				found = it.first;
-				dist = it_dist;
-			}
-		}
-
-		return DescribeSamplerID(found);
-	}
-
-	return CodeBlock::DescribeCodePtr(ptr);
 }
 
 void SamplerJitCache::Flush() {

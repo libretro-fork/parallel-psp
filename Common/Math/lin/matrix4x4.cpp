@@ -15,6 +15,12 @@
 
 namespace Lin {
 
+Vec3 Vec3::operator *(const Matrix4x4 &m) const {
+	return Vec3(x*m.xx + y*m.yx + z*m.zx + m.wx,
+		x*m.xy + y*m.yy + z*m.zy + m.wy,
+		x*m.xz + y*m.yz + z*m.zz + m.wz);
+}
+
 Matrix4x4 Matrix4x4::transpose() const
 {
 	Matrix4x4 out;

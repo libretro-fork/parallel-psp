@@ -1018,7 +1018,7 @@ NPDRMDemoBlockDevice::~NPDRMDemoBlockDevice() {
 	delete [] blockBuf_;
 }
 
-int lzrc_decompress(void *out, int out_len, void *in, int in_len);
+#include "Core/FileSystems/tlzrc.h"
 
 bool NPDRMDemoBlockDevice::ReadBlock(int blockNumber, u8 *outPtr, bool uncached) {
 	FileLoader::Flags flags = uncached ? FileLoader::Flags::HINT_UNCACHED : FileLoader::Flags::NONE;

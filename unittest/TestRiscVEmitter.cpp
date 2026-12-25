@@ -19,7 +19,6 @@
 #include "Common/CPUDetect.h"
 #include "Common/RiscVEmitter.h"
 #include "UnitTest.h"
-#include "ext/riscv-disas.h"
 
 bool TestRiscVEmitter() {
 	using namespace RiscVGen;

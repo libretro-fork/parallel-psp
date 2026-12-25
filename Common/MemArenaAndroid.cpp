@@ -103,7 +103,7 @@ bool MemArena::GrabMemSpace(size_t size) {
 	const char* name = "PPSSPP_RAM";
 
 	// Since version 26 Android provides a new api for accessing SharedMemory.
-	if (System_GetPropertyInt(SYSPROP_SYSTEMVERSION) >= 26) {
+	if (system_android_version() >= 26) {
 		fd = ashmem_create_region(name, size);
 	} else {
 		fd = legacy_ashmem_create_region(name, size);

@@ -34,7 +34,6 @@ using namespace Arm64Gen;
 using namespace Arm64IRJitConstants;
 
 static const bool enableDebug = false;
-static const bool enableDisasm = false;
 
 static void ShowPC(void *membase, void *jitbase) {
 	static int count = 0;
@@ -52,7 +51,7 @@ static void ShowPC(void *membase, void *jitbase) {
 void Arm64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 	// This will be used as a writable scratch area, always 32-bit accessible.
 	const u8 *start = AlignCodePage();
-	const u8 *disasmStart = AlignCodePage();
+	AlignCodePage();
 	BeginWrite(GetMemoryProtectPageSize());
 
 	if (jo.useStaticAlloc) {
@@ -255,14 +254,6 @@ void Arm64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 		fp_.FCSEL(S0, S0, SCRATCHF2, CC_VC);
 
 		RET();
-	}
-
-	// Leave this at the end, add more stuff above.
-	if (enableDisasm) {
-		std::vector<std::string> lines = DisassembleArm64(disasmStart, (int)(GetCodePtr() - disasmStart));
-		for (auto s : lines) {
-			INFO_LOG(Log::JIT, "%s", s.c_str());
-		}
 	}
 
 	// Let's spare the pre-generated code from unprotect-reprotect.

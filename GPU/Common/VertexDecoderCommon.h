@@ -164,8 +164,6 @@ public:
 
 	int VertexSize() const { return size; }  // PSP format size
 
-	std::string GetString(DebugShaderStringType stringType) const;
-
 	void ComputeSkinMatrix(const float weights[8]) const;
 
 	static void Step_WeightsU8Skin(const VertexDecoder *dec, const u8 *ptr, u8 *decoded);

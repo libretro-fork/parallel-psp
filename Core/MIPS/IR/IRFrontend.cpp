@@ -118,7 +118,6 @@ bool IRFrontend::CheckRounding(u32 blockAddress) {
 	// Drat.  The VFPU hit an uneaten prefix at the end of a block.
 	if (js.startDefaultPrefix && js.MayHavePrefix()) {
 		WARN_LOG(Log::JIT, "An uneaten prefix at end of block for %08x", blockAddress);
-		logBlocks = 1;
 		js.LogPrefix();
 
 		// Let's try that one more time.  We won't get back here because we toggled the value.
@@ -267,45 +266,9 @@ void IRFrontend::DoJit(u32 em_address, std::vector<IRInst> &instructions, u32 &m
 
 	IRWriter simplified;
 	IRWriter *code = &simplified;
-	if (IRApplyPasses(passes, numPasses, ir, simplified, opts))
-		logBlocks = 1;
+	IRApplyPasses(passes, numPasses, ir, simplified, opts);
 
 	instructions = code->GetInstructions();
-
-	if (logBlocks > 0 && dontLogBlocks == 0) {
-		char temp2[256];
-		NOTICE_LOG(Log::JIT, "=============== mips %08x ===============", em_address);
-		for (u32 cpc = em_address; cpc != GetCompilerPC(); cpc += 4) {
-			temp2[0] = 0;
-			MIPSDisAsm(Memory::Read_Opcode_JIT(cpc), cpc, temp2, sizeof(temp2), true);
-			NOTICE_LOG(Log::JIT, "M: %08x   %s", cpc, temp2);
-		}
-	}
-
-	if (logBlocks > 0 && dontLogBlocks == 0) {
-		NOTICE_LOG(Log::JIT, "=============== Original IR (%d instructions) ===============", (int)ir.GetInstructions().size());
-		for (size_t i = 0; i < ir.GetInstructions().size(); i++) {
-			char buf[256];
-			DisassembleIR(buf, sizeof(buf), ir.GetInstructions()[i]);
-			NOTICE_LOG(Log::JIT, "%s", buf);
-		}
-		NOTICE_LOG(Log::JIT, "===============        end         =================");
-	}
-
-	if (logBlocks > 0 && dontLogBlocks == 0) {
-		NOTICE_LOG(Log::JIT, "=============== IR (%d instructions) ===============", (int)code->GetInstructions().size());
-		for (size_t i = 0; i < code->GetInstructions().size(); i++) {
-			char buf[256];
-			DisassembleIR(buf, sizeof(buf), code->GetInstructions()[i]);
-			NOTICE_LOG(Log::JIT, "%s", buf);
-		}
-		NOTICE_LOG(Log::JIT, "===============        end         =================");
-	}
-
-	if (logBlocks > 0)
-		logBlocks--;
-	if (dontLogBlocks > 0)
-		dontLogBlocks--;
 }
 
 void IRFrontend::Comp_RunBlock(MIPSOpcode op) {

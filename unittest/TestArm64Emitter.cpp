@@ -2,7 +2,7 @@
 #include "Core/MIPS/JitCommon/JitState.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
-#include "Core/Util/DisArm64.h"
+#include "unittest/DisArm64.h"
 
 #include <cfloat>
 #include <string.h>

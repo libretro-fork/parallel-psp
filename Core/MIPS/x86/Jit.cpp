@@ -45,23 +45,6 @@ namespace MIPSComp
 {
 using namespace Gen;
 
-const bool USE_JIT_MISSMAP = false;
-static std::map<std::string, u32> notJitOps;
-
-template<typename A, typename B>
-std::pair<B,A> flip_pair(const std::pair<A,B> &p) {
-	return std::pair<B, A>(p.second, p.first);
-}
-
-static void JitLogMiss(MIPSOpcode op)
-{
-	if (USE_JIT_MISSMAP)
-		notJitOps[MIPSGetName(op)]++;
-
-	MIPSInterpretFunc func = MIPSGetInterpretFunc(op);
-	func(currentMIPS, op);
-}
-
 #ifdef _MSC_VER
 // JitBlockCache doesn't use this, just stores it.
 #pragma warning(disable:4355)
@@ -540,10 +523,7 @@ void Jit::Comp_Generic(MIPSOpcode op) {
 		// TODO: Maybe we'd be better off keeping the rounding mode within interp?
 		RestoreRoundingMode();
 		MOV(32, MIPSSTATE_VAR(pc), Imm32(GetCompilerPC()));
-		if (USE_JIT_MISSMAP)
-			ABI_CallFunctionC(&JitLogMiss, op.encoding);
-		else
-			ABI_CallFunctionC(&MIPSInterpretTrampoline, op.encoding);
+		ABI_CallFunctionC(&MIPSInterpretTrampoline, op.encoding);
 		ApplyRoundingMode();
 	} else {
 		// These are basically always due to some kind of crash or corruption now.

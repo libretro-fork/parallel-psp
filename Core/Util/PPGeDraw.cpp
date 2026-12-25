@@ -18,7 +18,6 @@
 #include <algorithm>  // std::remove
 
 
-#include "Common/System/System.h"
 #include "Common/Data/Color/RGBAUtil.h"
 #include "Common/File/VFS/VFS.h"
 #include "Common/Data/Format/ZIMLoad.h"

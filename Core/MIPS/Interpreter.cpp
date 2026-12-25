@@ -128,11 +128,11 @@ static u32 ReadMMIO_U32(MIPSState *mips, u32 addr) {
 		Core_MemoryException(addr, 4, mips->pc, MemoryExceptionType::READ_WORD, "Kernel mode only");
 		return UNKNOWN_MMIO_POISON;
 	}
-	if (GpioMMIO::IsGpioAddress(addr)) {
-		return GpioMMIO::Read32(addr);
+	if (IS_GPIO_MMIO(addr)) {
+		return gpio_mmio_read(addr);
 	}
-	if (SysconSerialMMIO::IsSysconSerialAddress(addr)) {
-		return SysconSerialMMIO::Read32(addr);
+	if (IS_SYSCON_MMIO(addr)) {
+		return syscon_mmio_read(addr);
 	}
 	WARN_LOG(Log::CPU, "Unhandled MMIO Read32 at %08x", addr);
 	return UNKNOWN_MMIO_POISON;
@@ -159,12 +159,12 @@ void WriteMMIO_U32(MIPSState *mips, u32 addr, u32 value) {
 		Core_MemoryException(addr, 4, mips->pc, MemoryExceptionType::WRITE_WORD, "Kernel mode only");
 		return;
 	}
-	if (GpioMMIO::IsGpioAddress(addr)) {
-		GpioMMIO::Write32(addr, value);
+	if (IS_GPIO_MMIO(addr)) {
+		gpio_mmio_write(addr, value);
 		return;
 	}
-	if (SysconSerialMMIO::IsSysconSerialAddress(addr)) {
-		SysconSerialMMIO::Write32(addr, value);
+	if (IS_SYSCON_MMIO(addr)) {
+		syscon_mmio_write(addr, value);
 		return;
 	}
 	WARN_LOG(Log::CPU, "Unhandled MMIO Write32 at %08x = %08x", addr, value);

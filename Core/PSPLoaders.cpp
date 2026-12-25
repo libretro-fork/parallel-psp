@@ -17,7 +17,6 @@
 
 
 #include "Core/Core.h"
-#include "Common/System/Request.h"
 
 #include "Common/File/AndroidContentURI.h"
 #include "Common/File/FileUtil.h"
@@ -87,8 +86,6 @@ void DumpBlockDeviceAsync(std::shared_ptr<BlockDevice> bd, Path destPath, std::s
 			}
 			fclose(dest);
 			OSDMessage(OSDType::MESSAGE_SUCCESS, title, GetFriendlyPath(destPath));
-			if (System_GetPropertyBool(SYSPROP_CAN_SHOW_FILE)) {
-			}
 			INFO_LOG(Log::System, "Finished dumping NPDRM demo ISO... (%s)", title.c_str());
 		});
 		dumpThread.detach();
@@ -147,7 +144,7 @@ void InitMemorySizeForGame() {
 		gameID = g_paramSFO.GetValueString("DISC_ID");
 	}
 
-	for (size_t i = 0; i < g_HDRemastersCount; i++) {
+	for (size_t i = 0; g_HDRemasters[i].gameID; i++) {
 		const auto &entry = g_HDRemasters[i];
 		if (entry.gameID != gameID) {
 			continue;
@@ -388,7 +385,6 @@ bool Load_PSP_ISO(FileLoader *fileLoader, std::string *error_string) {
 	// If there's a game-specific config, load it.
 	g_Config.LoadGameConfig(id);
 
-	System_PostUIMessage(UIMessage::CONFIG_LOADED);
 	INFO_LOG(Log::Loader, "Loading %s...", bootpath.c_str());
 	// TODO: We can't use the initial error_string pointer.
 	return __KernelLoadExec(currentMIPS, bootpath.c_str(), 0, &PSP_CoreParameter().errorString);

@@ -105,27 +105,6 @@ bool ConfigSetting::ReadFromIniSection(ConfigBlock *configBlock, const Section *
 		MakeUnique(*ptr);
 		return true;
 	}
-	case Type::TYPE_TOUCH_POS:
-	{
-		ConfigTouchPos defaultTouchPos = defaultCallback_.touchPos ? defaultCallback_.touchPos() : default_.touchPos;
-
-		ConfigTouchPos *touchPos = ((ConfigTouchPos *)(owner + offset_));
-		if (!section || (!section->Get(iniKey_, &touchPos->x) && applyDefaultIfMissing)) {
-			touchPos->x = defaultTouchPos.x;
-		}
-		if (!section || (!section->Get(ini2_, &touchPos->y) && applyDefaultIfMissing)) {
-			touchPos->y = defaultTouchPos.y;
-		}
-		if (!section || (!section->Get(ini3_, &touchPos->scale) && applyDefaultIfMissing)) {
-			touchPos->scale = defaultTouchPos.scale;
-		}
-		if (ini4_ && section && section->Get(ini4_, &touchPos->show)) {
-			// do nothing, succeeded.
-		} else if (applyDefaultIfMissing) {
-			touchPos->show = defaultTouchPos.show;
-		}
-		return true;
-	}
 	case Type::TYPE_PATH:
 	{
 		Path *target = (Path *)(owner + offset_);
@@ -141,28 +120,6 @@ bool ConfigSetting::ReadFromIniSection(ConfigBlock *configBlock, const Section *
 			return false;
 		}
 		*target = Path(tmp);
-		return true;
-	}
-	case Type::TYPE_CUSTOM_BUTTON:
-	{
-		ConfigCustomButton defaultCustomButton = defaultCallback_.customButton ? defaultCallback_.customButton() : default_.customButton;
-
-		ConfigCustomButton *customButton = ((ConfigCustomButton *)(owner + offset_));
-		if (!section || (!section->Get(iniKey_, &customButton->key) && applyDefaultIfMissing)) {
-			customButton->key = defaultCustomButton.key;
-		}
-		if (!section || (!section->Get(ini2_, &customButton->image) && applyDefaultIfMissing)) {
-			customButton->image = defaultCustomButton.image;
-		}
-		if (!section || (!section->Get(ini3_, &customButton->shape) && applyDefaultIfMissing)) {
-			customButton->shape = defaultCustomButton.shape;
-		}
-		if (!section || (!section->Get(ini4_, &customButton->toggle) && applyDefaultIfMissing)) {
-			customButton->toggle = defaultCustomButton.toggle;
-		}
-		if (!section || (!section->Get(ini5_, &customButton->repeat) && applyDefaultIfMissing)) {
-			customButton->repeat = defaultCustomButton.repeat;
-		}
 		return true;
 	}
 	default:

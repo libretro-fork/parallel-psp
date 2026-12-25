@@ -34,6 +34,13 @@ cc -std=c89 -ansi -pedantic -Werror=pedantic -Werror=declaration-after-statement
 for img in test.iso test.cso test16k.cso test_align.cso test_pad.cso test.chd test_zstd.chd test_zlib.chd test_lzma.chd test_huff.chd test_big.chd stored.zip deflated.zip; do
 	"$here/blocktest" "$data/test.iso" "$data/$img"
 done
+"$here/blocktest" "$data/test.iso" "$data/test.iso" ram
+"$here/blocktest" "$data/test.iso" "$data/deflated.zip" ram
+mkdir -p "$data/disc"
+"$here/disctest" "$data/disc"
+for img in wrap1.iso wrap2.iso udf8.iso udf16.iso plain.cso demo.pbp; do
+	"$here/blocktest" "$data/disc/ref.iso" "$data/disc/$img"
+done
 
 # Every container boots to the same exit, frames and output as the ISO.
 sys=$(mktemp -d)

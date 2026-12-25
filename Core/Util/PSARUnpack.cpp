@@ -36,7 +36,6 @@
 #include "Core/FileSystems/BlockDevices.h"
 #include "Core/FileSystems/ISOFileSystem.h"
 #include "Core/FileSystems/MetaFileSystem.h"
-#include "Core/Loaders.h"
 #include "Core/System.h"
 #include "Core/Util/PSARUnpack.h"
 
@@ -916,9 +915,9 @@ static std::string VersionFromSFO(const std::vector<u8> &sfo) {
 
 // Opens filename as a disc image, if it is one. Returns null otherwise, which is the normal
 // outcome for a PBP or a loose DATA.BIN.
-static ISOFileSystem *OpenDisc(const Path &filename, FileLoader *loader, IHandleAllocator *hAlloc) {
-	std::string blockError;
-	std::shared_ptr<BlockDevice> device(ConstructBlockDevice(loader, &blockError));
+static ISOFileSystem *OpenDisc(file_loader_t *loader, IHandleAllocator *hAlloc) {
+	char error[512];
+	block_device_t *device = block_device_open(loader, error, sizeof(error));
 	if (!device) {
 		return nullptr;
 	}
@@ -951,15 +950,15 @@ static bool ReadWholeFile(IFileSystem *fs, const char *path, std::vector<u8> *ou
 
 // Pulls the archive out of whatever this is - see the header for the shapes we accept.
 static bool ReadUpdaterPSAR(const Path &filename, std::vector<u8> *psar, std::string *sfoVersion, std::string *error) {
-	FileLoader *loader = ConstructFileLoader(filename);
-	if (!loader || !loader->Exists()) {
+	file_loader_t *loader = local_file_loader_open(filename.c_str());
+	if (!loader || !loader->exists) {
 		*error = "Couldn't open " + filename.ToString();
-		delete loader;
+		file_loader_close(loader);
 		return false;
 	}
 
 	SequentialHandleAllocator hAlloc;
-	if (ISOFileSystem *disc = OpenDisc(filename, loader, &hAlloc)) {
+	if (ISOFileSystem *disc = OpenDisc(loader, &hAlloc)) {
 		// A game disc with an updater on it.
 		std::vector<u8> sfo;
 		if (sfoVersion && ReadWholeFile(disc, ("/" + std::string(UPDATE_SFO_SUFFIX)).c_str(), &sfo)) {
@@ -967,7 +966,7 @@ static bool ReadUpdaterPSAR(const Path &filename, std::vector<u8> *psar, std::st
 		}
 		const bool ok = ReadWholeFile(disc, ("/" + std::string(UPDATE_PSAR_SUFFIX)).c_str(), psar);
 		delete disc;
-		delete loader;
+		file_loader_close(loader);
 		if (!ok) {
 			*error = "No updater on the disc " + filename.ToString();
 			return false;
@@ -977,17 +976,22 @@ static bool ReadUpdaterPSAR(const Path &filename, std::vector<u8> *psar, std::st
 	}
 
 	u8 magic[4]{};
-	loader->ReadAt(0, sizeof(magic), magic);
+	file_loader_read(loader, 0, magic, sizeof(magic));
 
 	if (!memcmp(magic, "\0PBP", 4)) {
 		// A downloaded updater.
-		PBPReader pbp(loader);
-		std::vector<u8> sfo;
-		if (sfoVersion && pbp.IsValid() && pbp.GetSubFile(PBP_PARAM_SFO, &sfo)) {
-			*sfoVersion = VersionFromSFO(sfo);
+		pbp_reader_t pbp;
+		const bool ok = pbp_reader_open(&pbp, loader);
+		if (ok) {
+			if (sfoVersion) {
+				std::vector<u8> sfo(pbp_file_size(&pbp, PBP_PARAM_SFO));
+				sfo.resize(pbp_read_file(&pbp, PBP_PARAM_SFO, sfo.data()));
+				*sfoVersion = VersionFromSFO(sfo);
+			}
+			psar->resize(pbp_file_size(&pbp, PBP_UNKNOWN_PSAR));
+			psar->resize(pbp_read_file(&pbp, PBP_UNKNOWN_PSAR, psar->data()));
 		}
-		const bool ok = pbp.IsValid() && pbp.GetSubFile(PBP_UNKNOWN_PSAR, psar);
-		delete loader;
+		file_loader_close(loader);
 		if (!ok || psar->size() < 0x40) {
 			*error = "No DATA.PSAR in " + filename.ToString();
 			return false;
@@ -998,15 +1002,15 @@ static bool ReadUpdaterPSAR(const Path &filename, std::vector<u8> *psar, std::st
 
 	if (ReadU32(magic) == PSAR_MAGIC) {
 		// A disc updater's DATA.BIN, or an archive someone already pulled out.
-		const s64 size = loader->FileSize();
+		const s64 size = loader->size;
 		if (size < 0x40 || size > PSAR_MAX_DISC_FILE_BYTES) {
 			*error = "Bad PSAR size in " + filename.ToString();
-			delete loader;
+			file_loader_close(loader);
 			return false;
 		}
 		psar->resize((size_t)size);
-		const size_t read = loader->ReadAt(0, psar->size(), psar->data());
-		delete loader;
+		const size_t read = file_loader_read(loader, 0, psar->data(), psar->size());
+		file_loader_close(loader);
 		if (read != psar->size()) {
 			*error = "Couldn't read " + filename.ToString();
 			return false;
@@ -1015,7 +1019,7 @@ static bool ReadUpdaterPSAR(const Path &filename, std::vector<u8> *psar, std::st
 		return true;
 	}
 
-	delete loader;
+	file_loader_close(loader);
 	*error = filename.ToString() + " isn't an updater, a PSAR or a disc with one on it";
 	return false;
 }

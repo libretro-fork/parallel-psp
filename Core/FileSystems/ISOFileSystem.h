@@ -22,13 +22,12 @@
 
 #include "FileSystem.h"
 
-#include "BlockDevices.h"
-
-bool parseLBN(const std::string &filename, u32 *sectorStart, u32 *readSize);
+#include "IsoImage.h"
 
 class ISOFileSystem : public IFileSystem {
 public:
-	ISOFileSystem(IHandleAllocator *_hAlloc, std::shared_ptr<BlockDevice> _blockDevice);
+	// Takes ownership of the device.
+	ISOFileSystem(IHandleAllocator *hAlloc, block_device_t *device);
 	~ISOFileSystem();
 
 	void DoState(PointerWrap &p) override;
@@ -57,37 +56,9 @@ public:
 	bool ComputeRecursiveDirSizeIfFast(const std::string &path, int64_t *size) override { return false; }
 	void Describe(char *buf, size_t size) const override { snprintf(buf, size, "ISO"); }  // TODO: Ask the fileLoader about the origins
 
-	std::shared_ptr<BlockDevice> GetBlockDevice() override { return blockDevice; }
-
-	const std::string &Error() const { return errorString_; }
 private:
-	struct TreeEntry {
-		~TreeEntry();
-
-		// Recursive function that reconstructs the path by looking at the parent pointers.
-		std::string BuildPath();
-
-		std::string name;
-		u32 flags = 0;
-		u32 startingPosition = 0;
-		s64 size = 0;
-		bool isDirectory = false;
-		// The date/time from the ISO9660 directory record, as Unix UTC seconds (0 if there
-		// wasn't a usable one). ISO9660 only has the one timestamp per file, so it gets
-		// reported as all three of atime/ctime/mtime.
-		s64 recordTime = 0;
-
-		u32 startsector = 0;
-		u32 dirsize = 0;
-
-		TreeEntry *parent = nullptr;
-
-		bool valid = false;
-		std::vector<TreeEntry *> children;
-	};
-
 	struct OpenFileEntry {
-		const TreeEntry *file;
+		const iso_entry_t *file;
 		unsigned int seekPos;  // TODO: Make 64-bit?
 		bool isRawSector;   // "/sce_lbn" mode
 		bool isBlockSectorMode;  // "umd:" mode: all sizes and offsets are in 2048 byte chunks
@@ -98,16 +69,12 @@ private:
 	typedef std::map<u32, OpenFileEntry> EntryMap;
 	EntryMap entries;
 	IHandleAllocator *hAlloc = nullptr;
-	TreeEntry *treeroot = nullptr;
-	std::shared_ptr<BlockDevice> blockDevice;
-	mutable u32 lastReadBlock_ = 0;
+	block_device_t *device_;
+	iso_image_t *iso_;  // null for a disc in another format
 
-	TreeEntry entireISO{};
-	std::string errorString_;
-
-	void ReadDirectory(TreeEntry *root) const;
-	const TreeEntry *GetFromPath(std::string_view path, bool catchError = true);
-	std::string EntryFullPath(const TreeEntry *e);
+	const iso_entry_t *Find(std::string_view path) const {
+		return iso_ ? iso_image_find(iso_, path.data(), path.size()) : nullptr;
+	}
 };
 
 // On the "umd0:" device, any file you open is the entire ISO.
@@ -174,7 +141,6 @@ public:
 	bool ComputeRecursiveDirSizeIfFast(const std::string &path, int64_t *size) override { return false; }
 
 	void Describe(char *buf, size_t size) const override { snprintf(buf, size, "ISOBlock"); }
-	std::shared_ptr<BlockDevice> GetBlockDevice() override { return isoFileSystem_->GetBlockDevice(); }
 
 private:
 	std::shared_ptr<IFileSystem> isoFileSystem_;

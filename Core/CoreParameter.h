@@ -21,7 +21,7 @@
 
 #include "Common/File/Path.h"
 #include "Core/Compatibility.h"
-#include "Core/Loaders.h"
+#include "Common/File/Path.h"
 
 enum GPUCore : int {
 	GPUCORE_GLES,
@@ -32,7 +32,6 @@ enum GPUCore : int {
 	GPUCORE_DIRECTX12,
 };
 
-class FileLoader;
 
 class GraphicsContext;
 namespace Draw {
@@ -55,9 +54,6 @@ struct CoreParameter {
 
 	Path fileToStart;
 
-	Path mountIso;  // If non-empty, and fileToStart is an ELF or PBP, will mount this ISO in the background to umd1:.
-	Path mountRoot;  // If non-empty, and fileToStart is an ELF or PBP, mount this as host0:.
-
 	Path nandRoot;  // If non-empty, use this directory as the root above flash0:-flash3: (which are hosted in subdirectories flash0-flash3 of it).
 
 	std::string errorString;
@@ -75,9 +71,6 @@ struct CoreParameter {
 
 	// Freeze-frame. For nvidia perfhud profiling. Developers only.
 	bool freezeNext = false;
-
-	FileLoader *mountIsoLoader = nullptr;
-	IdentifiedFileType fileType = IdentifiedFileType::UNKNOWN;
 
 	Compatibility compat;
 };

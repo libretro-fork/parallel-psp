@@ -26,7 +26,6 @@ Common/File/DiskFree.cpp
 Common/File/FileDescriptor.cpp
 Common/File/FileUtil.cpp
 Common/File/Path.cpp
-Common/File/PositionalFile.cpp
 Common/File/VFS/DirectoryReader.cpp
 Common/File/VFS/VFS.cpp
 Common/File/VFS/ZipFileReader.cpp
@@ -118,16 +117,8 @@ Core/Dialog/PSPSaveDialog.cpp
 Core/Dialog/PSPScreenshotDialog.cpp
 Core/Dialog/SavedataParam.cpp
 Core/ELF/ElfReader.cpp
-Core/ELF/PBPReader.cpp
 Core/ELF/ParamSFO.cpp
-Core/FileLoaders/CachingFileLoader.cpp
-Core/FileLoaders/HTTPFileLoader.cpp
-Core/FileLoaders/LocalFileLoader.cpp
-Core/FileLoaders/RamCachingFileLoader.cpp
-Core/FileLoaders/RetryingFileLoader.cpp
-Core/FileLoaders/ZipFileLoader.cpp
 Core/FileSystems/BlobFileSystem.cpp
-Core/FileSystems/BlockDevices.cpp
 Core/FileSystems/DirectoryFileSystem.cpp
 Core/FileSystems/FileSystem.cpp
 Core/FileSystems/ISOFileSystem.cpp
@@ -187,7 +178,6 @@ Core/HW/TiledVideoSurface.cpp
 Core/HW/VideoMemory.cpp
 Core/HW/VideoMemoryHost.cpp
 Core/Instance.cpp
-Core/Loaders.cpp
 Core/MIPS/ARM/ArmAsm.cpp
 Core/MIPS/ARM/ArmCompALU.cpp
 Core/MIPS/ARM/ArmCompBranch.cpp

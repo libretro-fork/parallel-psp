@@ -183,6 +183,11 @@ static void umd_end_callback(SceUID threadID, SceUID prevCallbackId)
 	DEBUG_LOG(LOG_sceIo, "sceUmdWaitDriveStatCB: Resuming lock wait for callback");
 }
 
+void __UmdShutdown(void)
+{
+	wait_list_free(&waits);
+}
+
 void __UmdInit(void)
 {
 	umdStatTimeoutEvent  = coretiming_register("UmdTimeout", stat_timeout);

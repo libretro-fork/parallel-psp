@@ -415,7 +415,8 @@ int main(int argc, char **argv)
    printf("@@ frames=%d video=%lu audio_frames=%lu video_digest=%016llx lit=%lu gl_errors=%lu debug_groups=%lu\n",
          ran, frames_video, audio_frames, (unsigned long long)video_digest, lit_frames, gl_errors,
          __atomic_load_n(&debug_groups, __ATOMIC_RELAXED));
-   dlclose(h);
+   if (!getenv("LRTEST_KEEP_CORE"))
+      dlclose(h);
    if (expect_wrong)
       printf("FAIL: %d of the expected pixels are not in the last frame\n", expect_wrong);
    return ran == frames && gl_errors == 0 && expect_wrong == 0 ? 0 : 1;

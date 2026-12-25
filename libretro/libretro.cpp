@@ -1085,7 +1085,7 @@ void retro_init(void)
    if (environ_cb(RETRO_ENVIRONMENT_GET_INPUT_BITMASKS, NULL))
       libretro_supports_bitmasks = true;
 
-   g_Config.Load("", "");
+   g_Config.Load();
    g_Config.iInternalResolution = 0;
 
    // Log levels must be set after g_Config.Load

@@ -13,18 +13,13 @@
 #include "Common/File/Path.h"
 
 struct rzip_archive;
-struct ZipFileSource;
+struct positional_file;
 
-// A zip archive read with libretro-common's rzip_archive. The bytes come through
-// a positioned read: from a file opened here, or from the caller's own source.
+// A zip archive read with libretro-common's rzip_archive, from any thread.
 class ZipContainer {
 public:
-	// Positioned read of len bytes at off; returns bytes read, or negative on error.
-	typedef int64_t (*ReadFunc)(void *userdata, uint64_t off, void *dst, size_t len);
-
 	ZipContainer() noexcept {}
 	explicit ZipContainer(const Path &path);
-	ZipContainer(ReadFunc read, void *userdata, uint64_t size);
 	~ZipContainer();
 	ZipContainer(const ZipContainer &) = delete;
 	ZipContainer(ZipContainer &&other) noexcept;
@@ -33,7 +28,6 @@ public:
 	void close() noexcept;
 
 	explicit operator bool() const noexcept { return zip_ != nullptr; }
-	rzip_archive *Raw() const noexcept { return zip_; }
 
 	int NumEntries() const;
 	const char *Name(int index) const;
@@ -45,13 +39,8 @@ public:
 	bool ExtractInto(int index, uint8_t *dst, size_t dstSize) const;
 
 private:
-	void Open(uint64_t size);
-	static int64_t FileRead(void *userdata, uint64_t off, void *dst, size_t len);
-
 	rzip_archive *zip_ = nullptr;
-	ZipFileSource *source_ = nullptr;
-	ReadFunc read_ = nullptr;
-	void *userdata_ = nullptr;
+	positional_file *file_ = nullptr;
 	std::unordered_map<std::string, int> lowerIndex_;
 };
 

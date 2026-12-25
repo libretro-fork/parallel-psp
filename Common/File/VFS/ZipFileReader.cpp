@@ -28,41 +28,22 @@ static std::string AsciiLower(std::string_view s) {
 	return out;
 }
 
-// Heap-allocated so the context rzip holds survives moves of the container.
-// Reads come from any thread; each reads through a handle of its own.
-struct ZipFileSource {
-	explicit ZipFileSource(const Path &path) : file(path) {}
-	PositionalFile file;
-};
+static int64_t FileRead(void *userdata, uint64_t off, void *dst, size_t len) {
+	return (int64_t)positional_file_read((positional_file_t *)userdata, off, dst, len);
+}
 
 ZipContainer::ZipContainer(const Path &path) {
-	source_ = new ZipFileSource(path);
-	read_ = &FileRead;
-	userdata_ = source_;
-	if (source_->file.Size() > 0)
-		Open((uint64_t)source_->file.Size());
-	if (!zip_)
+	file_ = positional_file_open(path.c_str());
+	if (!file_ || rzip_archive_open(&zip_, nullptr, (uint64_t)positional_file_size(file_), &FileRead, file_) != RZIP_OK) {
+		zip_ = nullptr;
 		close();
-}
-
-ZipContainer::ZipContainer(ReadFunc read, void *userdata, uint64_t size) : read_(read), userdata_(userdata) {
-	Open(size);
-}
-
-void ZipContainer::Open(uint64_t size) {
-	rzip_archive_t *zip = nullptr;
-	if (rzip_archive_open(&zip, nullptr, size, read_, userdata_) != RZIP_OK)
 		return;
-	zip_ = zip;
+	}
 	// One pass to make name lookups cheap. First of any duplicates wins, like libzip.
 	const uint32_t count = rzip_archive_num_entries(zip_);
 	lowerIndex_.reserve(count);
 	for (uint32_t i = 0; i < count; i++)
 		lowerIndex_.emplace(AsciiLower(rzip_archive_entry(zip_, i)->name), (int)i);
-}
-
-int64_t ZipContainer::FileRead(void *userdata, uint64_t off, void *dst, size_t len) {
-	return (int64_t)((ZipFileSource *)userdata)->file.ReadAt(off, dst, len);
 }
 
 ZipContainer::ZipContainer(ZipContainer &&other) noexcept {
@@ -74,9 +55,7 @@ ZipContainer &ZipContainer::operator=(ZipContainer &&other) noexcept {
 		return *this;
 	close();
 	std::swap(zip_, other.zip_);
-	std::swap(source_, other.source_);
-	std::swap(read_, other.read_);
-	std::swap(userdata_, other.userdata_);
+	std::swap(file_, other.file_);
 	lowerIndex_ = std::move(other.lowerIndex_);
 	return *this;
 }
@@ -90,10 +69,8 @@ void ZipContainer::close() noexcept {
 		rzip_archive_close(zip_);
 		zip_ = nullptr;
 	}
-	delete source_;
-	source_ = nullptr;
-	read_ = nullptr;
-	userdata_ = nullptr;
+	positional_file_close(file_);
+	file_ = nullptr;
 	lowerIndex_.clear();
 }
 

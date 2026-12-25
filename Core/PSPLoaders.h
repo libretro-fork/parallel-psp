@@ -20,15 +20,18 @@
 #include <string>
 #include <memory>
 
-class FileLoader;
-class BlockDevice;
+#include "Common/File/Path.h"
+#include "Core/FileSystems/BlockDevices.h"
 
-bool Load_PSP_ISO(FileLoader *fileLoader, std::string *error_string);
-bool Load_PSP_ELF_PBP(FileLoader *fileLoader, std::string_view discId, bool loadGameConfigs, std::string *error_string);
-bool Load_PSP_GE_Dump(FileLoader *fileLoader, std::string *error_string);
+bool Load_PSP_ISO(file_loader_t *fileLoader, std::string *error_string);
+bool Load_PSP_ELF_PBP(file_loader_t *fileLoader, std::string_view discId, bool loadGameConfigs, std::string *error_string);
+bool Load_PSP_GE_Dump(file_loader_t *fileLoader, std::string *error_string);
 
-bool MountGameISO(FileLoader *fileLoader, std::string *errorString);
+// Takes ownership of the device, which may be null.
+bool MountGameISO(file_loader_t *fileLoader, block_device_t *device, std::string *errorString);
 bool LoadParamSFOFromDisc();
-bool LoadParamSFOFromPBP(FileLoader *fileLoader);
+bool LoadParamSFOFromPBP(file_loader_t *fileLoader);
 void InitMemorySizeForGame();
-void DumpBlockDeviceAsync(std::shared_ptr<BlockDevice> bd, Path destPath, std::string title);
+// Writes the disc image that source has within it to destPath.
+void DumpDiscAsync(const Path &source, const Path &destPath, const std::string &title);
+void DumpDiscCancel();

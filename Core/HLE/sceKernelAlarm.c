@@ -159,6 +159,11 @@ static void alarm_trigger(u64 userdata, int cyclesLate)
 	}
 }
 
+void __KernelAlarmShutdown(void)
+{
+	uid_list_free(&triggeredAlarm);
+}
+
 void __KernelAlarmInit(void)
 {
 	triggeredAlarm.count = 0;

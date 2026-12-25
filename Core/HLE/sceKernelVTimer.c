@@ -218,6 +218,11 @@ void __KernelVTimerDoState(PointerWrap *p)
 	state_section_end(p, "sceKernelVTimer");
 }
 
+void __KernelVTimerShutdown(void)
+{
+	uid_list_free(&vtimers);
+}
+
 void __KernelVTimerInit(void)
 {
 	vtimers.count = 0;

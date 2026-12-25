@@ -25,12 +25,12 @@
 #include <string>
 
 #include "Common/File/Path.h"
-#include "Core/Loaders.h"
+#include "Core/FileLoaders/FileLoader.h"
 #include "Core/FileSystems/FileSystem.h"
 
 class BlobFileSystem : public IFileSystem {
 public:
-	BlobFileSystem(IHandleAllocator *hAlloc, FileLoader *fileLoader, std::string alias);
+	BlobFileSystem(IHandleAllocator *hAlloc, file_loader_t *fileLoader, std::string alias);
 	~BlobFileSystem();
 
 	void DoState(PointerWrap &p) override;
@@ -63,6 +63,6 @@ private:
 	std::map<u32, s64> entries_;
 
 	IHandleAllocator *alloc_;
-	FileLoader *fileLoader_;
+	file_loader_t *fileLoader_;
 	std::string alias_;
 };

@@ -265,6 +265,7 @@ void __GeDoState(PointerWrap &p) {
 }
 
 void __GeShutdown() {
+	ge_pending_cb.clear();
 }
 
 bool __GeTriggerSync(GPUSyncType type, int id, u64 atTicks) {

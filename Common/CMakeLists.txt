@@ -116,7 +116,7 @@ add_library(Common STATIC
 	File/Path.h
 	File/Path.cpp
 	File/FileUtil.cpp
-	File/PositionalFile.cpp
+	File/PositionalFile.c
 	File/PositionalFile.h
 	File/FileUtil.h
 	File/DirListing.cpp

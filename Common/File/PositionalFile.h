@@ -1,29 +1,27 @@
+/* Positioned reads of one file from any number of threads, without a lock: a read takes a
+ * handle of the file that is free, or opens one more. One reader has one handle, and reading
+ * on from where it was doesn't seek, which keeps what the stream buffers. */
+
 #pragma once
 
-#include <cstdint>
-#include <cstddef>
+#include <stddef.h>
+#include <stdint.h>
 
-#include "Common/File/Path.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-// Positioned reads of one file from any number of threads, without a lock: each thread
-// reads through a handle of its own, opened on first use and cached. A thread reading
-// sequentially doesn't seek, which keeps whatever the stream buffers.
-class PositionalFile {
-public:
-	explicit PositionalFile(const Path &path);
-	~PositionalFile();
-	PositionalFile(const PositionalFile &) = delete;
-	PositionalFile &operator=(const PositionalFile &) = delete;
+typedef struct positional_file positional_file_t;
 
-	bool IsOpen() const { return size_ >= 0; }
-	int64_t Size() const { return size_; }
-	const Path &GetPath() const { return path_; }
+/* NULL if it can't be opened. */
+positional_file_t *positional_file_open(const char *path);
+/* Not with a read in progress. */
+void positional_file_close(positional_file_t *file);
 
-	// Returns the bytes read, 0 at the end or on error.
-	size_t ReadAt(uint64_t offset, void *dst, size_t len);
+int64_t positional_file_size(const positional_file_t *file);
+/* The bytes read, 0 at the end or on error. */
+size_t positional_file_read(positional_file_t *file, uint64_t offset, void *dst, size_t len);
 
-private:
-	Path path_;
-	uint32_t id_;
-	int64_t size_ = -1;
-};
+#ifdef __cplusplus
+}
+#endif

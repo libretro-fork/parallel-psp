@@ -20,8 +20,8 @@ typedef struct
 } CIPHER_KEY;
 
 typedef struct {
-	u8  vkey[16];   // key to decrypt PGD header
-	u8  dkey[16];   // key to decrypt PGD data
+	u8  vkey[16];   /* key to decrypt PGD header */
+	u8  dkey[16];   /* key to decrypt PGD data */
 
 	u32 open_flag;
 	u32 key_index;
@@ -42,24 +42,24 @@ typedef struct {
 }PGD_DESC;
 
 
-// type:
-//      2: use fuse id
-//      3: use fixed key. MAC need encrypt again
+/* type: */
+/*      2: use fuse id */
+/*      3: use fixed key. MAC need encrypt again */
 int sceDrmBBMacInit(MAC_KEY *mkey, int type);
 int sceDrmBBMacUpdate(KirkState *kirk, MAC_KEY *mkey, u8 *buf, int size);
 int sceDrmBBMacFinal(KirkState *kirk, MAC_KEY *mkey, u8 *buf, u8 *vkey);
 int sceDrmBBMacFinal2(KirkState *kirk, MAC_KEY *mkey, u8 *out, u8 *vkey);
 int bbmac_getkey(KirkState *kirk, MAC_KEY *mkey, u8 *bbmac, u8 *vkey);
 
-// type: 1 use fixed key
-//       2 use fuse id
-// mode: 1 for encrypt
-//       2 for decrypt
+/* type: 1 use fixed key */
+/*       2 use fuse id */
+/* mode: 1 for encrypt */
+/*       2 for decrypt */
 int sceDrmBBCipherInit(KirkState *kirk, CIPHER_KEY *ckey, int type, int mode, u8 *header_key, u8 *version_key, u32 seed);
 int sceDrmBBCipherUpdate(KirkState *kirk, CIPHER_KEY *ckey, u8 *data, int size);
 int sceDrmBBCipherFinal(CIPHER_KEY *ckey);
 
-// npdrm.prx
+/* npdrm.prx */
 int sceNpDrmGetFixedKey(KirkState *kirk, u8 *key, char *npstr, int type);
 
 PGD_DESC *pgd_open(KirkState *kirk, u8 *pgd_buf, int pgd_flag, u8 *pgd_vkey);

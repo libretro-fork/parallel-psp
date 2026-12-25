@@ -19,6 +19,7 @@
 #include "Core/Core.h"
 
 #include "Common/File/AndroidContentURI.h"
+#include "Common/Data/Text/I18n.h"
 #include "Common/File/FileUtil.h"
 #include "Common/StringUtils.h"
 #ifdef _WIN32
@@ -63,50 +64,87 @@ static void UseLargeMem(int memsize) {
 	}
 }
 
-void DumpBlockDeviceAsync(std::shared_ptr<BlockDevice> bd, Path destPath, std::string title) {
-	NPDRMDemoBlockDevice *npdrmDemoBD = dynamic_cast<NPDRMDemoBlockDevice *>(bd.get());
-	if (npdrmDemoBD) {
-		INFO_LOG(Log::System, "Dumping NPDRM demo ISO... (%s)", destPath.c_str());
-		Thread dumpThread([bd, title, destPath]() {
-			File::CreateFullPath(destPath.NavigateUp());
-			if (File::Exists(destPath)) {
-				INFO_LOG(Log::System, "Dump file already exists, skipping: %s", destPath.c_str());
-				return;
-			}
-			FILE *dest = File::OpenCFile(destPath, "wb");
-			if (!dest) {
-				ERROR_LOG(Log::System, "Failed to open destination for NPDRM demo ISO dump: %s", destPath.c_str());
-				return;
-			}
-			int blocks = bd->GetNumBlocks();
-			std::vector<u8> blockBuf(bd->GetBlockSize());
-			for (int i = 0; i < blocks; i++) {
-				bd->ReadBlock(i, blockBuf.data());
-				fwrite(blockBuf.data(), 1, blockBuf.size(), dest);
-			}
-			fclose(dest);
-			OSDMessage(OSDType::MESSAGE_SUCCESS, title, GetFriendlyPath(destPath));
-			INFO_LOG(Log::System, "Finished dumping NPDRM demo ISO... (%s)", title.c_str());
-		});
-		dumpThread.detach();
+void notify_disc_read_error(const char *path) {
+	auto err = GetI18NCategory(I18NCat::ERRORS);
+	OSDMessage(OSDType::MESSAGE_WARNING, err->T("Game disc read error - ISO corrupt"), GetFriendlyPath(Path(path)));
+}
+
+static Thread g_dumpThread;
+static retro_atomic_int_t g_dumpCancel;
+
+static void DumpDisc(const Path &source, const Path &destPath, const std::string &title) {
+	enum { SECTORS = 64 };
+	if (File::Exists(destPath)) {
+		INFO_LOG(Log::System, "Dump file already exists, skipping: %s", destPath.c_str());
+		return;
+	}
+	// The game goes on reading through its own loader and device.
+	content_t content;
+	content_open(&content, source.c_str());
+	FILE *dest = nullptr;
+	if (content.device) {
+		File::CreateFullPath(destPath.NavigateUp());
+		dest = File::OpenCFile(destPath, "wb");
+	}
+	bool ok = dest != nullptr;
+	if (dest) {
+		std::vector<u8> buf(SECTORS * BLOCK_DEVICE_SECTOR);
+		const u32 total = content.device->num_blocks;
+		for (u32 i = 0; i < total && ok; i += SECTORS) {
+			const u32 count = std::min<u32>(SECTORS, total - i);
+			block_device_read_blocks(content.device, i, count, buf.data());
+			ok = fwrite(buf.data(), BLOCK_DEVICE_SECTOR, count, dest) == count && !retro_atomic_load_acquire_int(&g_dumpCancel);
+		}
+		fclose(dest);
+		if (!ok) {
+			File::Delete(destPath);
+		}
+	}
+	block_device_close(content.device);
+	file_loader_close(content.loader);
+	if (ok) {
+		OSDMessage(OSDType::MESSAGE_SUCCESS, title, GetFriendlyPath(destPath));
+		INFO_LOG(Log::System, "Finished dumping NPDRM demo ISO... (%s)", title.c_str());
+	} else {
+		ERROR_LOG(Log::System, "Failed to dump NPDRM demo ISO: %s", destPath.c_str());
 	}
 }
 
-bool MountGameISO(FileLoader *fileLoader, std::string *errorString) {
+void DumpDiscAsync(const Path &source, const Path &destPath, const std::string &title) {
+	INFO_LOG(Log::System, "Dumping NPDRM demo ISO... (%s)", destPath.c_str());
+	DumpDiscCancel();
+	retro_atomic_store_release_int(&g_dumpCancel, 0);
+	g_dumpThread = Thread([source, title, destPath]() {
+		DumpDisc(source, destPath, title);
+	});
+}
+
+void DumpDiscCancel() {
+	retro_atomic_store_release_int(&g_dumpCancel, 1);
+	if (g_dumpThread.joinable()) {
+		g_dumpThread.join();
+	}
+}
+
+bool MountGameISO(file_loader_t *fileLoader, block_device_t *device, std::string *errorString) {
 	std::shared_ptr<IFileSystem> fileSystem;
 	std::shared_ptr<IFileSystem> blockSystem;
 
-	if (fileLoader->IsDirectory()) {
-		fileSystem = std::make_shared<VirtualDiscFileSystem>(&pspFileSystem, fileLoader->GetPath());
+	if (fileLoader->is_directory) {
+		fileSystem = std::make_shared<VirtualDiscFileSystem>(&pspFileSystem, Path(fileLoader->path));
 		blockSystem = fileSystem;
 	} else {
-		std::shared_ptr<BlockDevice> bd(ConstructBlockDevice(fileLoader, errorString));
-		if (!bd) {
-			// Can only fail if the ISO is bad.
-			return false;
+		if (!device) {
+			char error[512];
+			device = block_device_open(fileLoader, error, sizeof(error));
+			if (!device) {
+				// Can only fail if the ISO is bad.
+				*errorString = error;
+				return false;
+			}
 		}
 
-		auto iso = std::make_shared<ISOFileSystem>(&pspFileSystem, bd);
+		auto iso = std::make_shared<ISOFileSystem>(&pspFileSystem, device);
 		fileSystem = iso;
 		blockSystem = std::make_shared<ISOBlockSystem>(iso);
 	}
@@ -183,11 +221,12 @@ void InitMemorySizeForGame() {
 	}
 }
 
-bool LoadParamSFOFromPBP(FileLoader *fileLoader) {
-	PBPReader pbp(fileLoader);
-	if (pbp.IsValid() && !pbp.IsELF()) {
-		std::vector<u8> sfoData;
-		if (pbp.GetSubFile(PBP_PARAM_SFO, &sfoData)) {
+bool LoadParamSFOFromPBP(file_loader_t *fileLoader) {
+	pbp_reader_t pbp;
+	if (pbp_reader_open(&pbp, fileLoader)) {
+		std::vector<u8> sfoData(pbp_file_size(&pbp, PBP_PARAM_SFO));
+		if (!sfoData.empty()) {
+			sfoData.resize(pbp_read_file(&pbp, PBP_PARAM_SFO, sfoData.data()));
 			// Carefully parse param SFO for PBP files.
 			ParamSFOData paramSFO;
 			if (paramSFO.ReadSFO(sfoData)) {
@@ -320,7 +359,7 @@ static std::string FindGameUpdatePBOOT(const std::string &discId, const std::str
 	return path;
 }
 
-bool Load_PSP_ISO(FileLoader *fileLoader, std::string *error_string) {
+bool Load_PSP_ISO(file_loader_t *fileLoader, std::string *error_string) {
 	const std::string id = g_paramSFO.GetValueString("DISC_ID");
 
 	// An installed game update replaces the disc's executable - see FindGameUpdatePBOOT above.
@@ -424,23 +463,8 @@ static Path NormalizePath(const Path &path) {
 #endif
 }
 
-bool Load_PSP_ELF_PBP(FileLoader *fileLoader, std::string_view discId, bool loadGameConfigs, std::string *error_string) {
-	// This is really just for headless, might need tweaking later.
-	if (PSP_CoreParameter().mountIsoLoader != nullptr) {
-		std::shared_ptr<BlockDevice> bd(ConstructBlockDevice(PSP_CoreParameter().mountIsoLoader, error_string));
-		if (bd) {
-			auto umd2 = std::make_shared<ISOFileSystem>(&pspFileSystem, bd);
-			auto blockSystem = std::make_shared<ISOBlockSystem>(umd2);
-
-			pspFileSystem.Mount("umd1:", blockSystem);
-			pspFileSystem.Mount("disc0:", umd2);
-			pspFileSystem.Mount("umd:", blockSystem);
-		} else {
-			ERROR_LOG(Log::Loader, "mountIso failed: %s", error_string->c_str());
-		}
-	}
-
-	Path full_path = fileLoader->GetPath();
+bool Load_PSP_ELF_PBP(file_loader_t *fileLoader, std::string_view discId, bool loadGameConfigs, std::string *error_string) {
+	Path full_path(fileLoader->path);
 	std::string path = full_path.GetDirectory();
 	std::string file = full_path.GetFilename();
 
@@ -458,54 +482,8 @@ bool Load_PSP_ELF_PBP(FileLoader *fileLoader, std::string_view discId, bool load
 		ms_path = "host0:/";
 	}
 
-	Path host0Dir;
-	if (!PSP_CoreParameter().mountRoot.empty()) {
-		// We don't want to worry about .. and cwd and such.
-		const Path rootNorm = NormalizePath(PSP_CoreParameter().mountRoot);
-		Path pathNorm = NormalizePath(Path(path));
-
-		if (full_path.Type() == PathType::CONTENT_URI) {
-			pathNorm = full_path.NavigateUp();
-		}
-
-		// Path::StartsWith() returns true for an empty argument, so an unresolvable mountRoot would
-		// make the containment check below pass for any path at all.
-		if (rootNorm.empty() || pathNorm.empty()) {
-			*error_string = "Cannot boot ELF - couldn't resolve its path or mountRoot.";
-			return false;
-		}
-
-		// If root is not a subpath of path, we can't boot the game.
-		if (!pathNorm.StartsWith(rootNorm)) {
-			*error_string = "Cannot boot ELF located outside mountRoot.";
-			return false;
-		}
-
-		std::string filepath;
-		if (full_path.Type() == PathType::CONTENT_URI) {
-			const std::string rootFilePath = AndroidContentURI(rootNorm.c_str()).FilePath();
-			const std::string pathFilePath = AndroidContentURI(pathNorm.c_str()).FilePath();
-			// StartsWith above compared the URIs. That doesn't mean the decoded file paths have the
-			// same prefix relationship, and substr() throws when they don't.
-			if (!startsWith(pathFilePath, rootFilePath)) {
-				*error_string = "Cannot boot ELF located outside mountRoot.";
-				return false;
-			}
-			filepath = pathFilePath.substr(rootFilePath.size());
-		} else {
-			filepath = ReplaceAll(pathNorm.ToString().substr(rootNorm.ToString().size()), "\\", "/");
-		}
-
-		file = filepath + "/" + file;
-		path = rootNorm.ToString();
-		pspFileSystem.SetStartingDirectory(filepath);
-		host0Dir = Path(path);
-	} else {
-		pspFileSystem.SetStartingDirectory(ms_path);
-		host0Dir = full_path.NavigateUp();
-	}
-
-	auto fs = std::make_shared<DirectoryFileSystem>(&pspFileSystem, host0Dir, FileSystemFlags::SIMULATE_FAT32 | FileSystemFlags::CARD);
+	pspFileSystem.SetStartingDirectory(ms_path);
+	auto fs = std::make_shared<DirectoryFileSystem>(&pspFileSystem, full_path.NavigateUp(), FileSystemFlags::SIMULATE_FAT32 | FileSystemFlags::CARD);
 	pspFileSystem.Mount("host0:", fs);
 
 	std::string finalName = ms_path + file;
@@ -555,7 +533,7 @@ bool Load_PSP_ELF_PBP(FileLoader *fileLoader, std::string_view discId, bool load
 	return __KernelLoadExec(currentMIPS, finalName.c_str(), 0, error_string);
 }
 
-bool Load_PSP_GE_Dump(FileLoader *fileLoader, std::string *error_string) {
+bool Load_PSP_GE_Dump(file_loader_t *fileLoader, std::string *error_string) {
 	auto umd = std::make_shared<BlobFileSystem>(&pspFileSystem, fileLoader, "data.ppdmp");
 	pspFileSystem.Mount("disc0:", umd);
 

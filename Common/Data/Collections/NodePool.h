@@ -6,7 +6,8 @@
 
 // Allocator for the small std::lists the emulated kernel pushes to every frame (GE interrupts,
 // display lists): a freed node is kept and handed out again, so a list in steady state takes
-// nothing from the heap. Nodes are carved from blocks that are never returned.
+// nothing from the heap. Nodes are carved from blocks that go with the core itself: a list has
+// to be empty by then.
 //
 // Each Tag has its own pool and no lock: give every list its own Tag, and the pool is touched
 // by the same thread as the list.
@@ -27,16 +28,18 @@ public:
 	T *allocate(size_t n) {
 		if (n != 1)
 			return static_cast<T *>(::operator new(n * sizeof(T)));
-		if (!free_) {
-			// One block: every node in it goes on the free list.
-			Node *block = static_cast<Node *>(::operator new(BlockNodes * sizeof(Node)));
-			for (size_t i = 0; i < BlockNodes; i++) {
-				block[i].next = free_;
-				free_ = &block[i];
+		if (!pool_.free) {
+			// The first node links the blocks, the others go on the free list.
+			Node *block = static_cast<Node *>(::operator new((BlockNodes + 1) * sizeof(Node)));
+			block[0].next = pool_.blocks;
+			pool_.blocks = block;
+			for (size_t i = 1; i <= BlockNodes; i++) {
+				block[i].next = pool_.free;
+				pool_.free = &block[i];
 			}
 		}
-		Node *node = free_;
-		free_ = node->next;
+		Node *node = pool_.free;
+		pool_.free = node->next;
 		return reinterpret_cast<T *>(node);
 	}
 
@@ -46,8 +49,8 @@ public:
 			return;
 		}
 		Node *node = reinterpret_cast<Node *>(p);
-		node->next = free_;
-		free_ = node;
+		node->next = pool_.free;
+		pool_.free = node;
 	}
 
 	template <class U>
@@ -60,7 +63,18 @@ private:
 		Node *next;
 		alignas(T) unsigned char storage[sizeof(T)];
 	};
-	static inline Node *free_ = nullptr;
+	struct Pool {
+		Node *free = nullptr;
+		Node *blocks = nullptr;
+		~Pool() {
+			while (blocks) {
+				Node *next = blocks->next;
+				::operator delete(blocks);
+				blocks = next;
+			}
+		}
+	};
+	static inline Pool pool_;
 };
 
 template <class T, class Tag>

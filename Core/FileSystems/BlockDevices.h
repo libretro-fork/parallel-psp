@@ -1,221 +1,67 @@
-// Copyright (c) 2012- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Read-only block devices, such as PSP UMD discs: plain images, images wrapped in a DVD-R image,
+ * CSO, CHD, and the encrypted ones in PBP files. */
 
 #pragma once
 
-// Abstractions around read-only blockdevices, such as PSP UMD discs.
-// CISOFileBlockDevice implements compressed iso images, CISO format.
-//
-// The ISOFileSystemReader reads from a BlockDevice, so it automatically works
-// with CISO images.
-
-#include <memory>
-#include <vector>
+#include <stddef.h>
+#include <boolean.h>
 
 #include "Common/CommonTypes.h"
+#include "Core/FileLoaders/FileLoader.h"
 
-#include "ext/libkirk/kirk_engine.h"
+/* A device that uses bigger blocks internally caches and virtualizes. */
+#define BLOCK_DEVICE_SECTOR 2048
 
-class FileLoader;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-class BlockDevice {
-public:
-	BlockDevice(FileLoader *fileLoader) : fileLoader_(fileLoader) {}
-	virtual ~BlockDevice() {}
-	virtual bool ReadBlock(int blockNumber, u8 *outPtr, bool uncached = false) = 0;
-	virtual bool ReadBlocks(u32 minBlock, int count, u8 *outPtr) {
-		for (int b = 0; b < count; ++b) {
-			if (!ReadBlock(minBlock + b, outPtr)) {
-				return false;
-			}
-			outPtr += GetBlockSize();
-		}
-		return true;
-	}
-	// Bytes [offset, offset + len) of the image, at any alignment. The default reads the
-	// partial blocks at either end through a sector buffer; devices that can address bytes
-	// read straight into out instead.
-	virtual bool ReadBytes(u64 offset, size_t len, u8 *out);
-	int constexpr GetBlockSize() const { return 2048;}  // forced, it cannot be changed by subclasses. If a subclass uses bigger blocks internally, it must cache and virtualize.
-	virtual u32 GetNumBlocks() const = 0;
-	virtual u64 GetUncompressedSize() const {
-		return (u64)GetNumBlocks() * (u64)GetBlockSize();
-	}
-	virtual bool IsDisc() const = 0;
+typedef struct block_device block_device_t;
 
-	void NotifyReadError();
-
-	bool IsOK() const { return errorString_.empty(); }
-	const std::string &ErrorString() { return errorString_; }
-
-protected:
-	FileLoader *fileLoader_;
-	bool reportedError_ = false;
-
-	std::string errorString_;
+/* Reads come from one thread at a time. What can't be read is zeroes, and makes them false. */
+struct block_device {
+	bool (*read_blocks)(block_device_t *device, u32 first, u32 count, u8 *out);
+	/* At any alignment. Straight into out where the device can address bytes. */
+	bool (*read_bytes)(block_device_t *device, u64 offset, size_t len, u8 *out);
+	void (*close)(block_device_t *device);
+	file_loader_t *loader;  /* not owned */
+	u64 size;               /* uncompressed */
+	u32 num_blocks;
+	bool is_disc;
+	bool reported_error;
 };
 
-class CISOFileBlockDevice : public BlockDevice {
-public:
-	CISOFileBlockDevice(FileLoader *fileLoader);
-	~CISOFileBlockDevice();
-	bool ReadBlock(int blockNumber, u8 *outPtr, bool uncached = false) override;
-	bool ReadBlocks(u32 minBlock, int count, u8 *outPtr) override;
-	u32 GetNumBlocks() const override { return numBlocks; }
-	bool IsDisc() const override { return true; }
+#define block_device_read_blocks(device, first, count, out)  ((device)->read_blocks((device), (first), (count), (out)))
+#define block_device_read_bytes(device, offset, len, out)    ((device)->read_bytes((device), (offset), (len), (out)))
+/* NULL is fine. */
+void block_device_close(block_device_t *device);
 
-private:
-	bool IsPlainFrame(u32 frame) const;
+/* NULL if it can't be one, with the reason in error. */
+block_device_t *block_device_open(file_loader_t *loader, char *error, size_t error_size);
 
-	u32 *index = nullptr;
-	u8 *readBuffer = nullptr;
-	size_t readBufferSize = 0;
-	u8 *zlibBuffer = nullptr;
-	u32 zlibBufferFrame = 0;
-	void *inflate_ = nullptr;  // one rinflate stream, reset per frame
-	u8 indexShift = 0;
-	u8 blockShift = 0;
-	u32 frameSize = 0;
-	u32 numBlocks = 0;
-	u32 numFrames = 0;
-	int ver_ = 0;
-};
+/* Tells the user that the disc is bad, once. */
+void block_device_report_error(block_device_t *device);
 
-class FileBlockDevice : public BlockDevice {
-public:
-	FileBlockDevice(FileLoader *fileLoader);
-	~FileBlockDevice();
-	bool ReadBlock(int blockNumber, u8 *outPtr, bool uncached = false) override;
-	bool ReadBlocks(u32 minBlock, int count, u8 *outPtr) override;
-	bool ReadBytes(u64 offset, size_t len, u8 *out) override;
-	u32 GetNumBlocks() const override {return (u32)(filesize_ / GetBlockSize());}
-	bool IsDisc() const override { return true; }
-	u64 GetUncompressedSize() const override {
-		return filesize_;
-	}
-private:
-	u64 filesize_;
-};
+/* In Core/PSPLoaders.cpp. */
+void notify_disc_read_error(const char *path);
 
-class UDFFileBlockDevice : public BlockDevice {
-public:
-	UDFFileBlockDevice(FileLoader *fileLoader);
-	~UDFFileBlockDevice();
-	bool ReadBlock(int blockNumber, u8 *outPtr, bool uncached = false) override;
-	bool ReadBlocks(u32 minBlock, int count, u8 *outPtr) override;
-	u32 GetNumBlocks() const override { return numBlocks_; }
-	bool IsDisc() const override { return true; }
-	u64 GetUncompressedSize() const override {
-		return (u64)numBlocks_ * (u64)GetBlockSize();
-	}
-
-private:
-	struct Extent {
-		u32 startBlock = 0;
-		u32 numBlocks = 0;
-	};
-
-	Extent layer0_{};
-	Extent layer1_{};
-	u32 numBlocks_ = 0;
-};
-
-class ISOContainerFileBlockDevice : public BlockDevice {
-public:
-	ISOContainerFileBlockDevice(FileLoader *fileLoader);
-	~ISOContainerFileBlockDevice();
-	bool ReadBlock(int blockNumber, u8 *outPtr, bool uncached = false) override;
-	bool ReadBlocks(u32 minBlock, int count, u8 *outPtr) override;
-	u32 GetNumBlocks() const override { return numBlocks_; }
-	bool IsDisc() const override { return true; }
-	u64 GetUncompressedSize() const override {
-		return (u64)numBlocks_ * (u64)GetBlockSize();
-	}
-
-private:
-	struct Extent {
-		u32 startBlock = 0;
-		u32 numBlocks = 0;
-	};
-
-	std::shared_ptr<BlockDevice> outerBlockDevice_;
-	Extent layer0_{};
-	Extent layer1_{};
-	u32 numBlocks_ = 0;
-};
-
-
-// For encrypted ISOs in PBP files.
-
-struct table_info {
-	u8 mac[16];
-	u32 offset;
-	int size;
-	int flag;
-	int unk_1c;
-};
-
-class NPDRMDemoBlockDevice : public BlockDevice {
-public:
-	NPDRMDemoBlockDevice(FileLoader *fileLoader);
-	~NPDRMDemoBlockDevice();
-
-	bool ReadBlock(int blockNumber, u8 *outPtr, bool uncached = false) override;
-	u32 GetNumBlocks() const override {return (u32)lbaSize_;}
-	bool IsDisc() const override { return false; }
-
-private:
-	// Used from one thread at a time (the emulation thread, or the loader thread before it).
-	u32 lbaSize_ = 0;
-
-	u32 psarOffset = 0;
-	int blockSize_ = 0;
-	int blockLBAs_ = 0;
-	u32 numBlocks_ = 0;
-
-	u8 vkey[16]{};
-	u8 hkey[16]{};
-	struct table_info *table_ = nullptr;
-
-	int currentBlock_ = 0;
-	u8 *blockBuf_ = nullptr;
-	u8 *tempBuf_ = nullptr;
-
-	// Each block device gets its own private kirk. Multiple ones can be in flight
-	// to load metadata.
-	KirkState kirk_{};
-};
-
-struct rchd;
-
-class CHDFileBlockDevice : public BlockDevice {
-public:
-	CHDFileBlockDevice(FileLoader *fileLoader);
-	~CHDFileBlockDevice();
-	bool ReadBlock(int blockNumber, u8 *outPtr, bool uncached = false) override;
-	bool ReadBlocks(u32 minBlock, int count, u8 *outPtr) override;
-	bool ReadBytes(u64 offset, size_t len, u8 *out) override;
-	u32 GetNumBlocks() const override { return numBlocks; }
-	bool IsDisc() const override { return true; }
-private:
-	bool ReadRange(u64 offset, size_t len, u8 *out);
-	struct rchd *chd_ = nullptr;
-	std::vector<u8> scratch_;  // compressed bytes, borrowed by the decoder
-	u32 numBlocks = 0;
-};
-
-BlockDevice *ConstructBlockDevice(FileLoader *fileLoader, std::string *errorString);
+#ifdef __cplusplus
+}
+#endif

@@ -24,7 +24,7 @@
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/SysError.h"
 #include "Core/FileSystems/VirtualDiscFileSystem.h"
-#include "Core/FileSystems/ISOFileSystem.h"
+#include "Core/FileSystems/IsoImage.h"
 #include "Core/HLE/sceKernel.h"
 #include "Common/LogOnce.h"
 #include "Core/Util/PathUtil.h"
@@ -364,7 +364,7 @@ int VirtualDiscFileSystem::OpenFile(std::string filename, FileAccess access, con
 	if (filename.compare(0, 8, "/sce_lbn") == 0)
 	{
 		u32 sectorStart = 0xFFFFFFFF, readSize = 0xFFFFFFFF;
-		parseLBN(filename, &sectorStart, &readSize);
+		iso_parse_lbn(filename.c_str(), &sectorStart, &readSize);
 
 		entry.type = VFILETYPE_LBN;
 		entry.size = readSize;
@@ -594,7 +594,7 @@ PSPFileInfo VirtualDiscFileSystem::GetFileInfo(std::string filename) {
 
 	if (filename.compare(0,8,"/sce_lbn") == 0) {
 		u32 sectorStart = 0xFFFFFFFF, readSize = 0xFFFFFFFF;
-		parseLBN(filename, &sectorStart, &readSize);
+		iso_parse_lbn(filename.c_str(), &sectorStart, &readSize);
 
 		PSPFileInfo fileInfo;
 		fileInfo.name = filename;

@@ -17,13 +17,12 @@
 
 #include "Core/FileSystems/BlobFileSystem.h"
 
-BlobFileSystem::BlobFileSystem(IHandleAllocator *hAlloc, FileLoader *fileLoader, std::string alias)
+BlobFileSystem::BlobFileSystem(IHandleAllocator *hAlloc, file_loader_t *fileLoader, std::string alias)
 : alloc_(hAlloc), fileLoader_(fileLoader), alias_(alias) {
-	NOTICE_LOG(Log::FileSystem, "%s", fileLoader->GetPath().c_str());
+	NOTICE_LOG(Log::FileSystem, "%s", fileLoader->path);
 }
 
 BlobFileSystem::~BlobFileSystem() {
-	// TODO: Who deletes fileLoader?
 }
 
 void BlobFileSystem::DoState(PointerWrap &p) {
@@ -52,7 +51,7 @@ void BlobFileSystem::CloseFile(u32 handle) {
 size_t BlobFileSystem::ReadFile(u32 handle, u8 *pointer, s64 size) {
 	auto entry = entries_.find(handle);
 	if (entry != entries_.end()) {
-		s64 readSize = (s64)fileLoader_->ReadAt(entry->second, (size_t)size, pointer);
+		s64 readSize = (s64)file_loader_read(fileLoader_, entry->second, pointer, (size_t)size);
 		entry->second += readSize;
 		return (size_t)readSize;
 	}
@@ -83,7 +82,7 @@ size_t BlobFileSystem::SeekFile(u32 handle, s32 position, FileMove type) {
 			entry->second += position;
 			break;
 		case FILEMOVE_END:
-			entry->second = fileLoader_->FileSize() + position;
+			entry->second = fileLoader_->size + position;
 			break;
 		}
 		return (size_t)entry->second;
@@ -94,7 +93,7 @@ size_t BlobFileSystem::SeekFile(u32 handle, s32 position, FileMove type) {
 PSPFileInfo BlobFileSystem::GetFileInfo(std::string filename) {
 	PSPFileInfo info{};
 	info.name = alias_;
-	info.size = fileLoader_->FileSize();
+	info.size = fileLoader_->size;
 	info.access = 0666;
 	info.exists = true;
 	info.type = FILETYPE_NORMAL;

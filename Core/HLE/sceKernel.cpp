@@ -223,6 +223,9 @@ void __KernelShutdown()
 	__IoShutdown();
 	__HeapShutdown();
 	__KernelMutexShutdown();
+	__UmdShutdown();
+	__KernelVTimerShutdown();
+	__KernelAlarmShutdown();
 	__KernelThreadingShutdown();
 	__KernelMemoryShutdown();
 	__InterruptsShutdown();

@@ -55,9 +55,7 @@
 #include "Core/Util/PSARUnpack.h"
 #include "Core/CoreTiming.h"
 #include "Core/CoreParameter.h"
-#include "Core/FileLoaders/RamCachingFileLoader.h"
 #include "Core/FileSystems/MetaFileSystem.h"
-#include "Core/FileSystems/ISOFileSystem.h"
 #include "Core/FileSystems/DirectoryFileSystem.h"
 #include "Core/Loaders.h"
 #include "Core/PSPLoaders.h"
@@ -79,7 +77,7 @@ ParamSFOData g_paramSFO;
 ParamSFOData g_paramSFORaw;
 static GlobalUIState globalUIState;
 CoreParameter g_CoreParameter;
-static FileLoader *g_loadedFile;
+static file_loader_t *g_loadedFile;
 // For background loading thread.
 static Thread g_loadingThread;
 
@@ -118,12 +116,12 @@ GPUBackend GetGPUBackend() {
 
 void CPU_Shutdown(bool success);
 
-bool DiscIDFromGEDumpPath(const Path &path, FileLoader *fileLoader, std::string *id) {
+bool DiscIDFromGEDumpPath(const Path &path, file_loader_t *fileLoader, std::string *id) {
 	using namespace GPURecord;
 
 	// For newer files, it's stored in the dump.
 	Header header;
-	if (fileLoader->ReadAt(0, sizeof(header), &header) == sizeof(header)) {
+	if (file_loader_read(fileLoader, 0, &header, sizeof(header)) == sizeof(header)) {
 		const bool magicMatch = memcmp(header.magic, HEADER_MAGIC, sizeof(header.magic)) == 0;
 		if (magicMatch && header.version <= VERSION && header.version >= 4) {
 			size_t gameIDLength = strnlen(header.gameID, sizeof(header.gameID));
@@ -145,9 +143,9 @@ bool DiscIDFromGEDumpPath(const Path &path, FileLoader *fileLoader, std::string 
 	}
 }
 
-static void GetBootError(IdentifiedFileType type, std::string *errorString) {
+static void GetBootError(content_type_t type, std::string *errorString) {
 	switch (type) {
-	case IdentifiedFileType::ARCHIVE_RAR:
+	case CONTENT_ARCHIVE_RAR:
 #ifdef WIN32
 		*errorString = "RAR file detected (Require WINRAR)";
 #else
@@ -155,7 +153,7 @@ static void GetBootError(IdentifiedFileType type, std::string *errorString) {
 #endif
 		break;
 
-	case IdentifiedFileType::ARCHIVE_ZIP:
+	case CONTENT_ARCHIVE_ZIP:
 #ifdef WIN32
 		*errorString = "ZIP file detected (Require WINRAR)";
 #else
@@ -163,21 +161,21 @@ static void GetBootError(IdentifiedFileType type, std::string *errorString) {
 #endif
 		break;
 
-	case IdentifiedFileType::ARCHIVE_7Z: *errorString = "7z file detected (Require 7-Zip)"; break;
-	case IdentifiedFileType::PSP_PKG: *errorString = "PKG game updates need to be installed, not booted."; break;
-	case IdentifiedFileType::PSX_ISO:  *errorString = "PSX game image detected."; break;
-	case IdentifiedFileType::PS2_ISO:  *errorString = "PS2 game image detected."; break;
-	case IdentifiedFileType::PS3_ISO:  *errorString = "PS2 game image detected."; break;
-	case IdentifiedFileType::NORMAL_DIRECTORY: *errorString = "Just a directory."; break;
-	case IdentifiedFileType::PPSSPP_SAVESTATE: *errorString = "This is a saved state, not a game."; break; // Actually, we could make it load it...
-	case IdentifiedFileType::PSP_SAVEDATA_DIRECTORY: *errorString = "This is save data, not a game."; break;
-	case IdentifiedFileType::PSP_PS1_PBP: *errorString = "PS1 EBOOTs are not supported by PPSSPP."; break;
-	case IdentifiedFileType::PSP_UMD_VIDEO_ISO: *errorString = "UMD Video ISOs are not supported by PPSSPP."; break;
-	case IdentifiedFileType::UNKNOWN_BIN:
-	case IdentifiedFileType::UNKNOWN_ELF:
-	case IdentifiedFileType::UNKNOWN_ISO:
-	case IdentifiedFileType::UNKNOWN: *errorString = "Unknown executable file type."; break;
-	case IdentifiedFileType::ERROR_IDENTIFYING: *errorString = "Error identifying file."; break;
+	case CONTENT_ARCHIVE_7Z: *errorString = "7z file detected (Require 7-Zip)"; break;
+	case CONTENT_PSP_PKG: *errorString = "PKG game updates need to be installed, not booted."; break;
+	case CONTENT_PSX_ISO:  *errorString = "PSX game image detected."; break;
+	case CONTENT_PS2_ISO:  *errorString = "PS2 game image detected."; break;
+	case CONTENT_PS3_ISO:  *errorString = "PS2 game image detected."; break;
+	case CONTENT_NORMAL_DIRECTORY: *errorString = "Just a directory."; break;
+	case CONTENT_SAVESTATE: *errorString = "This is a saved state, not a game."; break; // Actually, we could make it load it...
+	case CONTENT_PSP_SAVEDATA_DIRECTORY: *errorString = "This is save data, not a game."; break;
+	case CONTENT_PSP_PS1_PBP: *errorString = "PS1 EBOOTs are not supported by PPSSPP."; break;
+	case CONTENT_PSP_UMD_VIDEO_ISO: *errorString = "UMD Video ISOs are not supported by PPSSPP."; break;
+	case CONTENT_UNKNOWN_BIN:
+	case CONTENT_UNKNOWN_ELF:
+	case CONTENT_UNKNOWN_ISO:
+	case CONTENT_UNKNOWN: *errorString = "Unknown executable file type."; break;
+	case CONTENT_ERROR: *errorString = "Error identifying file."; break;
 	default:
 		*errorString = StringFromFormat("Unhandled identified file type %d", (int)type);
 		break;
@@ -245,8 +243,14 @@ static void MountFileSystems() {
 	}
 }
 
-// NOTE: The loader has already been fully resolved (ResolveFileLoaderTarget) and identified here.
-static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::string *errorString) {
+// Takes ownership of what is in content.
+static bool CPU_Init(const content_t &content, std::string *errorString) {
+	file_loader_t *fileLoader = content.loader;
+	const content_type_t type = content.type;
+
+	// If they shut down early, we'll catch it when load completes.
+	g_loadedFile = fileLoader;
+
 	// Default memory settings
 	// Seems to be the safest place currently..
 	Memory::g_MemorySize = Memory::RAM_NORMAL_SIZE; // 32 MB of ram by default
@@ -256,18 +260,16 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 	g_DoubleTextureCoordinates = false;
 	Memory::g_PSPModel = g_Config.iPSPModel;
 
-	g_CoreParameter.fileType = type;
-
 	std::string geDumpDiscID;
 
 	std::string gameTitle = "Unidentified PSP title";
 
 	switch (type) {
-	case IdentifiedFileType::PSP_ISO:
-	case IdentifiedFileType::PSP_ISO_NP:
-	case IdentifiedFileType::PSP_DISC_DIRECTORY:
+	case CONTENT_PSP_ISO:
+	case CONTENT_PSP_ISO_NP:
+	case CONTENT_PSP_DISC_DIRECTORY:
 		// Doesn't take ownership of fileLoader. We store it in g_loadedFile later.
-		if (!MountGameISO(fileLoader, errorString)) {
+		if (!MountGameISO(fileLoader, content.device, errorString)) {
 			*errorString = "Failed to mount ISO file: " + *errorString;
 			return false;
 		}
@@ -275,19 +277,12 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 			InitMemorySizeForGame();
 		}
 
-		if (type == IdentifiedFileType::PSP_ISO_NP && ((DumpFileType)g_Config.iDumpFileTypes & DumpFileType::PBP_ISO)) {
-			// We have to fetch the block device again, because we want to do this after loading PARAM.SFO.
+		if (type == CONTENT_PSP_ISO_NP && ((DumpFileType)g_Config.iDumpFileTypes & DumpFileType::PBP_ISO)) {
 			std::string title = SanitizeString(g_paramSFO.GetValueString("TITLE"), StringRestriction::AlphaNumDashUnderscore, 0, 100);
 			std::string filename = title + "-" + g_paramSFO.GetDiscID() + ".iso";
 			Path path = GetSysDirectory(DIRECTORY_DUMP) / filename;
-			IFileSystem *fs = pspFileSystem.GetSystem("umd0:");
-			if (fs) {
-				std::shared_ptr<BlockDevice> bd = fs->GetBlockDevice();
-				if (bd) {
-					DumpBlockDeviceAsync(bd, path, title);
-				}
-			}
-		} else if (type == IdentifiedFileType::PSP_DISC_DIRECTORY) {
+			DumpDiscAsync(g_CoreParameter.fileToStart, path, title);
+		} else if (type == CONTENT_PSP_DISC_DIRECTORY) {
 			// Check for existence of ppsspp-index.lst - if it exists, the user likely knows what they're doing.
 			// TODO: Better would be to check that it was loaded successfully.
 			if (!File::Exists(g_CoreParameter.fileToStart / INDEX_FILENAME)) {
@@ -298,8 +293,8 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 			}
 		}
 		break;
-	case IdentifiedFileType::PSP_PBP:
-	case IdentifiedFileType::PSP_PBP_DIRECTORY:
+	case CONTENT_PSP_PBP:
+	case CONTENT_PSP_PBP_DIRECTORY:
 		// This is normal for homebrew.
 		// ERROR_LOG(Log::Loader, "PBP directory resolution failed.");
 	{
@@ -323,13 +318,13 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 		}
 		break;
 	}
-	case IdentifiedFileType::PSP_ELF:
+	case CONTENT_PSP_ELF:
 		if (Memory::g_PSPModel != PSP_MODEL_FAT) {
 			INFO_LOG(Log::Loader, "ELF, using full PSP-2000 memory access");
 			Memory::g_MemorySize = Memory::RAM_DOUBLE_SIZE;
 		}
 		break;
-	case IdentifiedFileType::PPSSPP_GE_DUMP:
+	case CONTENT_GE_DUMP:
 		// Try to grab the disc ID from the filename or GE dump.
 		if (DiscIDFromGEDumpPath(g_CoreParameter.fileToStart, fileLoader, &geDumpDiscID)) {
 			// Store in SFO, otherwise it'll generate a fake disc ID.
@@ -337,7 +332,7 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 			gameTitle = g_CoreParameter.fileToStart.GetFilename();
 		}
 		break;
-	case IdentifiedFileType::PSP_UMD_VIDEO_ISO:
+	case CONTENT_PSP_UMD_VIDEO_ISO:
 	{
 		ERROR_LOG(Log::Loader, "PPSSPP doesn't support UMD Video.");
 		auto er = GetI18NCategory(I18NCat::ERRORS);
@@ -347,8 +342,8 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 	default:
 	{
 		// Trying to boot other things lands us here. We need to return a sensible error string.
-		ERROR_LOG(Log::Loader, "CPU_Init didn't recognize file: %s. %s", fileLoader->GetPath().c_str(), errorString->c_str());
-		INFO_LOG(Log::Loader, "File not recognized: %s. %s", fileLoader->GetPath().c_str(), errorString->c_str());
+		ERROR_LOG(Log::Loader, "CPU_Init didn't recognize file: %s. %s", fileLoader ? fileLoader->path : "", errorString->c_str());
+		INFO_LOG(Log::Loader, "File not recognized: %s. %s", fileLoader ? fileLoader->path : "", errorString->c_str());
 		auto sy = GetI18NCategory(I18NCat::SYSTEM);
 		if (errorString->empty()) {
 			*errorString = sy->T("Not a PSP game");
@@ -379,7 +374,7 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 	ShowCompatWarnings(g_CoreParameter.compat);
 
 	// This must be before Memory::Init because plugins can override the memory size.
-	if (type != IdentifiedFileType::PPSSPP_GE_DUMP) {
+	if (type != CONTENT_GE_DUMP) {
 		HLEPlugins::Init();
 	}
 
@@ -418,11 +413,6 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 	// CoreTiming event needed by savestates, but does not inspect any filesystem paths.
 	HLEInit();
 
-	// TODO: Put this somewhere better?
-	if (!g_CoreParameter.mountIso.empty()) {
-		g_CoreParameter.mountIsoLoader = ConstructFileLoader(g_CoreParameter.mountIso);
-	}
-
 	// Most game discs carry a firmware updater, so this is where a NAND with nothing (or only the
 	// fonts) in it gets filled in. Has to happen before the mount below: the install erases and
 	// rewrites the very directory flash0:/flash1: point at.
@@ -438,20 +428,15 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 	// We can't do things that depend on these before the below switch. So for example, the adjustment of the GPU core
 	// to software has now been moved below it.
 
-	// If they shut down early, we'll catch it when load completes.
-	// Note: this may return before init is complete, which is checked if CPU_IsReady().
-	g_loadedFile = fileLoader;
-
 	switch (type) {
-	case IdentifiedFileType::PSP_PBP_DIRECTORY:
+	case CONTENT_PSP_PBP_DIRECTORY:
 	{
-		std::string dir = fileLoader->GetPath().GetDirectory();
-		if (fileLoader->GetPath().Type() == PathType::CONTENT_URI) {
+		std::string dir = Path(fileLoader->path).GetDirectory();
+		if (Path(fileLoader->path).Type() == PathType::CONTENT_URI) {
 			dir = AndroidContentURI(dir).FilePath();
 		}
 		size_t pos = dir.find("PSP/GAME/");
 		if (pos != std::string::npos) {
-			dir = ResolvePBPDirectory(Path(dir)).ToString();
 			pspFileSystem.SetStartingDirectory("ms0:/" + dir.substr(pos));
 		}
 		if (!Load_PSP_ELF_PBP(fileLoader, discId, g_CoreParameter.loadGameConfigs, errorString)) {
@@ -461,10 +446,10 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 	}
 	// Looks like a wrong fall through but is not, both paths are handled above.
 
-	case IdentifiedFileType::PSP_PBP:
-	case IdentifiedFileType::PSP_ELF:
+	case CONTENT_PSP_PBP:
+	case CONTENT_PSP_ELF:
 	{
-		INFO_LOG(Log::Loader, "File is an ELF or loose PBP %s", fileLoader->GetPath().c_str());
+		INFO_LOG(Log::Loader, "File is an ELF or loose PBP %s", fileLoader ? fileLoader->path : "");
 		if (!Load_PSP_ELF_PBP(fileLoader, discId, g_CoreParameter.loadGameConfigs, errorString)) {
 			ERROR_LOG(Log::Loader, "Failed to load ELF or loose PBP: %s", errorString->c_str());
 			return false;
@@ -472,16 +457,16 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 		break;
 	}
 
-	case IdentifiedFileType::PSP_ISO:
-	case IdentifiedFileType::PSP_ISO_NP:
-	case IdentifiedFileType::PSP_DISC_DIRECTORY:	// behaves the same as the mounting is already done by now
+	case CONTENT_PSP_ISO:
+	case CONTENT_PSP_ISO_NP:
+	case CONTENT_PSP_DISC_DIRECTORY:	// behaves the same as the mounting is already done by now
 		pspFileSystem.SetStartingDirectory("disc0:/PSP_GAME/USRDIR");
 		if (!Load_PSP_ISO(fileLoader, errorString)) {
 			return false;
 		}
 		break;
 
-	case IdentifiedFileType::PPSSPP_GE_DUMP:
+	case CONTENT_GE_DUMP:
 		if (!Load_PSP_GE_Dump(fileLoader, errorString)) {
 			return false;
 		}
@@ -524,11 +509,9 @@ void CPU_Shutdown(bool success) {
 	Memory::Shutdown();
 	HLEPlugins::Shutdown();
 
-	delete g_loadedFile;
+	DumpDiscCancel();
+	file_loader_close(g_loadedFile);
 	g_loadedFile = nullptr;
-
-	delete g_CoreParameter.mountIsoLoader;
-	g_CoreParameter.mountIsoLoader = nullptr;
 
 	g_logManager.EnableOutput(LogOutput::File, g_fileLoggingWasEnabled);
 }
@@ -595,27 +578,24 @@ bool PSP_InitStart(const CoreParameter &coreParam) {
 
 		Path filename = g_CoreParameter.fileToStart;
 
-		IdentifiedFileType fileType;
-		FileLoader *loadedFile = ResolveFileLoaderTarget(ConstructFileLoader(filename), &fileType, errorString);
+		content_t content;
+		content_open(&content, filename.c_str());
+		*errorString = content.error;
 
 		if (g_Config.bCacheFullIsoInRam) {
-			switch (fileType) {
-			case IdentifiedFileType::PSP_ISO:
-			case IdentifiedFileType::PSP_ISO_NP:
-				loadedFile = new RamCachingFileLoader(loadedFile);
-				break;
-			default:
+			if (content.type == CONTENT_PSP_ISO || content.type == CONTENT_PSP_ISO_NP) {
+				content.loader = ram_file_loader_open(content.loader);
+				if (content.device) {
+					content.device->loader = content.loader;
+				}
+			} else {
 				INFO_LOG(Log::Loader, "RAM caching is on, but file is not an ISO, so ignoring");
-				break;
 			}
 		}
 
-
-		g_CoreParameter.fileType = fileType;
-
 		// TODO: The reason we pass in g_CoreParameter.errorString here is that it's persistent -
 		// it gets written to from the loader thread that gets spawned.
-		if (!CPU_Init(loadedFile, fileType, &g_CoreParameter.errorString)) {
+		if (!CPU_Init(content, &g_CoreParameter.errorString)) {
 			CPU_Shutdown(false);
 			g_CoreParameter.fileToStart.clear();
 			*errorString = g_CoreParameter.errorString;

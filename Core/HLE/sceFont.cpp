@@ -4,6 +4,7 @@
 #include <map>
 #include <algorithm>
 
+#include "Common/File/VFS/VFS.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/Serialize/SerializeMap.h"

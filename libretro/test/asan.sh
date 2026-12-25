@@ -14,6 +14,10 @@ mkdir -p "$work/system" "$work/save"
 export ASAN_OPTIONS=use_sigaltstack=0:detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 LRTEST_SYSTEM="$work/system"
 run() {
 	save=$(mktemp -d -p "$work/save")
+	# The core is unloaded at the end, and what only it knew of leaks then. libretro-common's
+	# H.264 decoder keeps its picture memory for the next one.
+	unset LRTEST_KEEP_CORE
+	case $1 in */tests/video/*) export LRTEST_KEEP_CORE=1;; esac
 	out=$(cd "$(dirname "$1")" && LRTEST_SAVE=$save timeout -k 5 300 "$here/lrtest" "$root/libretro/parallel_psp_libretro.so" "$1" 60 20 2>&1)
 	rm -rf "$save"
 	name=${1#$root/pspautotests/tests/}
@@ -32,7 +36,7 @@ find "$root/pspautotests/tests" -name '*.prx' | sort | xargs -P"$(nproc)" -I{} b
 hw() {
 	name=$1; shift
 	save=$(mktemp -d -p "$work/save")
-	out=$(cd "$root/pspautotests/demos" && LRTEST_SAVE=$save VKN_DIR=$save LSAN_OPTIONS=max_leaks=1000 timeout -k 5 900 env "$@" 2>&1)
+	out=$(cd "$root/pspautotests/demos" && LRTEST_KEEP_CORE=1 LRTEST_SAVE=$save VKN_DIR=$save LSAN_OPTIONS=max_leaks=1000 timeout -k 5 900 env "$@" 2>&1)
 	rm -rf "$save"
 	if echo "$out" | grep -q "runtime error\|ERROR: AddressSanitizer"; then
 		echo "FAIL: $name"; echo "$out" | grep -A12 "runtime error\|ERROR: AddressSanitizer" | head -16

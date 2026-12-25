@@ -74,7 +74,7 @@ SOURCES_CXX += \
 	$(COMMONDIR)/File/DiskFree.cpp \
 	$(COMMONDIR)/File/Path.cpp \
 	$(COMMONDIR)/File/FileUtil.cpp \
-	$(COMMONDIR)/File/PositionalFile.cpp \
+	$(COMMONDIR)/File/PositionalFile.c \
 	$(COMMONDIR)/File/FileDescriptor.cpp \
 	$(COMMONDIR)/File/DirListing.cpp \
 	$(COMMONDIR)/GPU/thin3d.cpp \
@@ -227,12 +227,9 @@ SOURCES_CXX += \
 	       $(COREDIR)/Config.cpp \
 	       $(COREDIR)/ConfigSettings.cpp \
 	       $(COREDIR)/Core.c \
-	       $(COREDIR)/FileLoaders/HTTPFileLoader.cpp \
-	       $(COREDIR)/FileLoaders/CachingFileLoader.cpp \
-	       $(COREDIR)/FileLoaders/RetryingFileLoader.cpp \
-	       $(COREDIR)/FileLoaders/RamCachingFileLoader.cpp \
-	       $(COREDIR)/FileLoaders/LocalFileLoader.cpp \
-	       $(COREDIR)/FileLoaders/ZipFileLoader.cpp \
+	       $(COREDIR)/FileLoaders/RamCachingFileLoader.c \
+	       $(COREDIR)/FileLoaders/LocalFileLoader.c \
+	       $(COREDIR)/FileLoaders/ZipFileLoader.c \
 	       $(COREDIR)/CoreTiming.cpp \
 	       $(COREDIR)/CwCheat.cpp \
 	       $(COREDIR)/HDRemaster.c \
@@ -250,11 +247,13 @@ SOURCES_CXX += \
 	       $(COREDIR)/Dialog/PSPScreenshotDialog.cpp \
 	       $(COREDIR)/Dialog/SavedataParam.cpp \
 	       $(COREDIR)/ELF/ElfReader.cpp \
-	       $(COREDIR)/ELF/PBPReader.cpp \
+	       $(COREDIR)/ELF/PBPReader.c \
+	       $(COREDIR)/ELF/SfoFind.c \
 	       $(COREDIR)/ELF/PrxDecrypter.c \
 	       $(COREDIR)/ELF/ParamSFO.cpp \
 	       $(COREDIR)/FileSystems/tlzrc.c \
-	       $(COREDIR)/FileSystems/BlockDevices.cpp \
+	       $(COREDIR)/FileSystems/BlockDevices.c \
+	       $(COREDIR)/FileSystems/IsoImage.c \
 	       $(COREDIR)/FileSystems/BlobFileSystem.cpp \
 	       $(COREDIR)/FileSystems/DirectoryFileSystem.cpp \
 	       $(COREDIR)/FileSystems/FileSystem.cpp \
@@ -376,7 +375,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HW/MemoryStick.cpp \
 	       $(COREDIR)/HW/SasAudio.c \
 	       $(COREDIR)/Compatibility.cpp \
-	       $(COREDIR)/Loaders.cpp \
+	       $(COREDIR)/Loaders.c \
 	       $(COREDIR)/MIPS/JitCommon/JitCommon.cpp \
 	       $(COREDIR)/MIPS/JitCommon/JitState.cpp \
 	       $(COREDIR)/MIPS/JitCommon/JitBlockCache.cpp \

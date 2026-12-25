@@ -599,6 +599,7 @@ int main(int argc, char **argv)
       fclose(audio_out);
    if (video_out)
       fclose(video_out);
-   dlclose(h);
+   if (!getenv("LRTEST_KEEP_CORE"))
+      dlclose(h);
    return state_errors ? 4 : 0;
 }

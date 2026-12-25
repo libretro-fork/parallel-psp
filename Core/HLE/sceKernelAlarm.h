@@ -30,6 +30,7 @@ int sceKernelCancelAlarm(SceUID uid);
 int sceKernelReferAlarmStatus(SceUID uid, u32 infoPtr);
 
 void __KernelAlarmInit(void);
+void __KernelAlarmShutdown(void);
 void __KernelAlarmDoState(PointerWrap *p);
 
 #ifdef __cplusplus

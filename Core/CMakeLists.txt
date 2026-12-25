@@ -178,8 +178,10 @@ add_library(Core STATIC
 	ELF/ElfReader.cpp
 	ELF/ElfReader.h
 	ELF/PSPElfTypes.h
-	ELF/PBPReader.cpp
+	ELF/PBPReader.c
 	ELF/PBPReader.h
+	ELF/SfoFind.c
+	ELF/SfoFind.h
 	ELF/PrxDecrypter.c
 	ELF/PrxDecrypter.h
 	ELF/ParamSFO.cpp
@@ -188,8 +190,10 @@ add_library(Core STATIC
 	FileSystems/tlzrc.h
 	FileSystems/BlobFileSystem.cpp
 	FileSystems/BlobFileSystem.h
-	FileSystems/BlockDevices.cpp
+	FileSystems/BlockDevices.c
 	FileSystems/BlockDevices.h
+	FileSystems/IsoImage.c
+	FileSystems/IsoImage.h
 	FileSystems/DirectoryFileSystem.cpp
 	FileSystems/DirectoryFileSystem.h
 	FileSystems/FileSystem.h
@@ -439,20 +443,12 @@ add_library(Core STATIC
 	HW/SasAudio.h
 	HW/SasReverb.c
 	HW/SasReverb.h
-	Loaders.cpp
+	Loaders.c
 	Loaders.h
-	FileLoaders/CachingFileLoader.cpp
-	FileLoaders/CachingFileLoader.h
-	FileLoaders/HTTPFileLoader.cpp
-	FileLoaders/HTTPFileLoader.h
-	FileLoaders/LocalFileLoader.cpp
-	FileLoaders/LocalFileLoader.h
-	FileLoaders/RamCachingFileLoader.cpp
-	FileLoaders/RamCachingFileLoader.h
-	FileLoaders/RetryingFileLoader.cpp
-	FileLoaders/RetryingFileLoader.h
-	FileLoaders/ZipFileLoader.cpp
-	FileLoaders/ZipFileLoader.h
+	FileLoaders/FileLoader.h
+	FileLoaders/LocalFileLoader.c
+	FileLoaders/RamCachingFileLoader.c
+	FileLoaders/ZipFileLoader.c
 	MIPS/MIPS.cpp
 	MIPS/MIPS.h
 	MIPS/MIPSAnalyst.cpp

@@ -100,7 +100,10 @@ void mips_action_restore(int id, const mips_action_type_t *type)
 
 void mips_action_clear(void)
 {
-	type_count = 0;
+	free((void *)types);
+	types         = NULL;
+	type_count    = 0;
+	type_capacity = 0;
 }
 
 static const mips_action_type_t *type_of(const action_t *action)

@@ -61,7 +61,7 @@ public:
 			T *value = item->Value();
 			f(std::move(*value));
 			value->~T();
-			mpsc_stack_push(&freeNodes_, &item->link);
+			mpsc_stack_push(&freeNodes_.stack, &item->link);
 			node = next;
 		}
 		return any;
@@ -90,7 +90,7 @@ private:
 	static Node *TakeNode() {
 		static thread_local LocalNodes local;
 		if (!local.head) {
-			local.head = mpsc_stack_drain(&freeNodes_);
+			local.head = mpsc_stack_drain(&freeNodes_.stack);
 		}
 		if (!local.head) {
 			return new Node();
@@ -100,10 +100,23 @@ private:
 		return node;
 	}
 
+	// Goes with the core, whose threads are gone by then.
+	struct FreeNodes {
+		mpsc_stack_t stack;
+		~FreeNodes() {
+			mpsc_stack_node_t *node = mpsc_stack_drain(&stack);
+			while (node) {
+				mpsc_stack_node_t *next = node->next;
+				delete (Node *)node;
+				node = next;
+			}
+		}
+	};
+
 	mpsc_stack_t stack_;
 	// Zero-initialized, which is an empty stack.
-	static mpsc_stack_t freeNodes_;
+	static FreeNodes freeNodes_;
 };
 
 template <class T>
-mpsc_stack_t MpscQueue<T>::freeNodes_;
+typename MpscQueue<T>::FreeNodes MpscQueue<T>::freeNodes_;

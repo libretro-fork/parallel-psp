@@ -169,7 +169,9 @@ static int rc_bittree(LZRC_DECODE *rc, u8 *probs, int limit)
  */
 static int rc_number(LZRC_DECODE *rc, u8 *prob, int n)
 {
-	int i, number = 1;
+	/* Unsigned: a damaged stream has more bits than there are. */
+	u32 number = 1;
+	int i;
 
 	if(n>3){
 		number = (number<<1)+rc_bit(rc, prob+3);
@@ -202,7 +204,7 @@ static int rc_number(LZRC_DECODE *rc, u8 *prob, int n)
 		}
 	}
 
-	return number;
+	return (int)number;
 }
 
 
@@ -300,7 +302,10 @@ int lzrc_decompress(void *out, int out_len, const void *in, int in_len)
 				return -1;
 			}
 			match_src = rc.output+rc.out_ptr-match_dist;
+			/* The source ends where the output does. */
 			for(i=0; i<match_len+1; i++){
+				if (rc.out_ptr >= rc.out_len)
+					return -1;
 				rc_putbyte(&rc, *match_src++);
 			}
 			rc_state = 6+((rc.out_ptr+1)&1);

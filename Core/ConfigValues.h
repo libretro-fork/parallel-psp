@@ -29,7 +29,6 @@
 
 struct ConfigBlock {
 	virtual ~ConfigBlock() = default;
-	virtual bool CanResetToDefault() const { return false; }
 	// If a block returns false here (like Config itself does), resetting to default will happen by the old per-setting mechanism.
 	virtual bool ResetToDefault(std::string_view blockName) { return false; }
 	virtual size_t Size() const { return sizeof(ConfigBlock); }  // For sanity checks
@@ -55,22 +54,6 @@ float Volume100ToMultiplier(int volume);
 
 // Used for migration from the old settings.
 int MultiplierToVolume100(float multiplier);
-
-struct ConfigTouchPos {
-	float x = -1.0f;
-	float y = -1.0f;
-	float scale = 1.0f;
-	// Note: Show is not used for all settings.
-	bool show = true;
-};
-
-struct ConfigCustomButton {
-	uint64_t key;
-	int image;
-	int shape;
-	bool toggle;
-	bool repeat;
-};
 
 enum class CPUCore {
 	INTERPRETER = 0,
@@ -101,13 +84,6 @@ enum TextureFiltering {
 	TEX_FILTER_AUTO_MAX_QUALITY = 4,
 };
 
-// Can't be named WindowState due to collision with SDL.
-enum class WindowSizeState {
-	Normal = 0,
-	Minimized = 1,
-	Maximized = 2,
-};
-
 enum ReplacementTextureLoadSpeed {
 	SLOW = 0,
 	MEDIUM = 1,
@@ -118,11 +94,6 @@ enum ReplacementTextureLoadSpeed {
 enum BufferFilter {
 	SCALE_LINEAR = 1,
 	SCALE_NEAREST = 2,
-};
-
-enum class ScreenshotMode {
-	FinalOutput = 0,
-	GameImage = 1,
 };
 
 // Software is not among these because it will have one of these perform the blit to display.
@@ -140,14 +111,6 @@ enum class DepthRasterMode {
 	OFF = 2,
 	FORCE_ON = 3,
 };
-
-// TODO: We can make this more fine-grained.
-enum class RestoreSettingsBits : int {
-	SETTINGS = 1,
-	CONTROLS = 2,
-	RECENT = 4,
-};
-ENUM_CLASS_BITOPS(RestoreSettingsBits);
 
 // Modules that are candidates for disabling HLE of, and just running the modules directly.
 enum class DisableHLEFlags : int {
@@ -187,47 +150,6 @@ enum IOTimingMethods {
 	IOTIMING_UMDSLOWREALISTIC = 3,
 };
 
-enum class ExceptionAction {
-	Default = 0,  // Obey the value of "Ignore bad memory accesses" (that corresponds to Ignore vs Crash)
-	Ignore = 1,
-	Log = 2,  // Ignore, but log details
-	Break = 3, // Break execution in the PPSSPP debuggers
-};
-
-enum class AutoLoadSaveState {
-	OFF = 0,
-	OLDEST = 1,
-	NEWEST = 2,
-};
-
-enum class FastForwardMode {
-	CONTINUOUS = 0,
-	SKIP_FLIP = 2,
-};
-
-enum class BackgroundAnimation {
-	OFF = 0,
-	FLOATING_SYMBOLS = 1,
-	RECENT_GAMES = 2,
-	WAVE = 3,
-	MOVING_BACKGROUND = 4,
-	BOUNCING_ICON = 5,
-	FLOATING_SYMBOLS_COLORED = 6,
-};
-
-// iOS only
-enum class AppSwitchMode {
-	SINGLE_SWIPE_NO_INDICATOR = 0,
-	DOUBLE_SWIPE_INDICATOR = 1,
-};
-
-// for Config.iShowStatusFlags
-enum class ShowStatusFlags {
-	FPS_COUNTER = 1 << 1,
-	SPEED_COUNTER = 1 << 2,
-	BATTERY_PERCENT = 1 << 3,
-};
-
 enum class SplineQuality {
 	LOW_QUALITY = 0,
 	MEDIUM_QUALITY = 1,
@@ -242,50 +164,9 @@ enum class DumpFileType {
 };
 ENUM_CLASS_BITOPS(DumpFileType);
 
-// for iTiltInputType
-enum TiltTypes {
-	TILT_NULL = 0,
-	TILT_ANALOG,
-	TILT_DPAD,
-	TILT_ACTION_BUTTON,
-	TILT_TRIGGER_BUTTONS,
-};
-
-enum class ScreenEdgePosition {
-	BOTTOM_LEFT = 0,
-	BOTTOM_CENTER = 1,
-	BOTTOM_RIGHT = 2,
-	TOP_LEFT = 3,
-	TOP_CENTER = 4,
-	TOP_RIGHT = 5,
-	CENTER_LEFT = 6,
-	CENTER_RIGHT = 7,
-	CENTER = 8,  // Used for REALLY important messages! Not RetroAchievements notifications.
-	VALUE_COUNT,
-};
-
-enum class DebugOverlay : int {
-	OFF,
-	DEBUG_STATS,
-	FRAME_GRAPH,
-	FRAME_TIMING,
-#ifdef USE_PROFILER
-	FRAME_PROFILE,
-#endif
-	CONTROL,
-	Audio,
-	GPU_PROFILE,
-	GPU_ALLOCATOR,
-	FRAMEBUFFER_LIST,
-};
-
 enum class SkipGPUReadbackMode : int {
 	NO_SKIP,
 	SKIP,
 	COPY_TO_TEXTURE,
 };
 
-enum class RemoteISOShareType : int {
-	RECENT,
-	LOCAL_FOLDER,
-};

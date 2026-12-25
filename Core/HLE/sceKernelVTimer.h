@@ -42,6 +42,7 @@ u64 sceKernelSetVTimerTimeWide(SceUID uid, u64 timeClock);
 void _sceKernelReturnFromTimerHandler(void);
 
 void __KernelVTimerInit(void);
+void __KernelVTimerShutdown(void);
 void __KernelVTimerDoState(PointerWrap *p);
 
 #ifdef __cplusplus

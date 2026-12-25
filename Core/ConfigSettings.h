@@ -28,9 +28,7 @@ struct ConfigSetting {
 		TYPE_FLOAT,
 		TYPE_STRING,
 		TYPE_STRING_VECTOR,
-		TYPE_TOUCH_POS,
-		TYPE_PATH,
-		TYPE_CUSTOM_BUTTON
+		TYPE_PATH
 	};
 	union DefaultValue {
 		bool b;
@@ -41,8 +39,6 @@ struct ConfigSetting {
 		const char *s;
 		const char *p;  // not sure how much point..
 		const std::vector<std::string_view> *v;
-		ConfigTouchPos touchPos;
-		ConfigCustomButton customButton;
 	};
 
 	typedef bool (*BoolDefaultCallback)();
@@ -51,9 +47,7 @@ struct ConfigSetting {
 	typedef uint64_t (*Uint64DefaultCallback)();
 	typedef float (*FloatDefaultCallback)();
 	typedef std::string (*StringDefaultCallback)();
-	typedef ConfigTouchPos (*TouchPosDefaultCallback)();
 	typedef Path (*PathDefaultCallback)();
-	typedef ConfigCustomButton (*CustomButtonDefaultCallback)();
 
 	union DefaultCallback {
 		BoolDefaultCallback b;
@@ -63,8 +57,6 @@ struct ConfigSetting {
 		FloatDefaultCallback f;
 		StringDefaultCallback s;
 		PathDefaultCallback p;
-		TouchPosDefaultCallback touchPos;
-		CustomButtonDefaultCallback customButton;
 	};
 
 	// The configBlock you pass in here is just to be able to calculate the offset of the setting within the block so it can be
@@ -140,18 +132,6 @@ struct ConfigSetting {
 		default_.p = def;
 	}
 
-	ConfigSetting(const char *iniX, const char *iniY, const char *iniScale, const char *iniShow, ConfigBlock *configBlock, ConfigTouchPos *v, ConfigTouchPos def, CfgFlag flags) noexcept
-		: iniKey_(iniX), ini2_(iniY), ini3_(iniScale), ini4_(iniShow), type_(Type::TYPE_TOUCH_POS), flags_(flags), offset_((const char *)v - (const char *)configBlock) {
-		defaultCallback_.touchPos = nullptr;
-		default_.touchPos = def;
-	}
-
-	ConfigSetting(const char *iniKey, const char *iniImage, const char *iniShape, const char *iniToggle, const char *iniRepeat, ConfigBlock *configBlock, ConfigCustomButton *v, ConfigCustomButton def, CfgFlag flags) noexcept
-		: iniKey_(iniKey), ini2_(iniImage), ini3_(iniShape), ini4_(iniToggle), ini5_(iniRepeat), type_(Type::TYPE_CUSTOM_BUTTON), flags_(flags), offset_((const char *)v - (const char *)configBlock) {
-		defaultCallback_.customButton = nullptr;
-		default_.customButton = def;
-	}
-
 	ConfigSetting(std::string_view ini, ConfigBlock *configBlock, bool *v, BoolDefaultCallback def, CfgFlag flags) noexcept
 		: iniKey_(ini), type_(Type::TYPE_BOOL), flags_(flags), offset_((const char *)v - (const char *)configBlock) {
 		defaultCallback_.b = def;
@@ -182,28 +162,9 @@ struct ConfigSetting {
 		defaultCallback_.s = def;
 	}
 
-	ConfigSetting(std::string_view iniX, const char *iniY, const char *iniScale, const char *iniShow, ConfigBlock *configBlock, ConfigTouchPos *v, TouchPosDefaultCallback def, CfgFlag flags) noexcept
-		: iniKey_(iniX), ini2_(iniY), ini3_(iniScale), ini4_(iniShow), type_(Type::TYPE_TOUCH_POS), flags_(flags), offset_((const char *)v - (const char *)configBlock) {
-		defaultCallback_.touchPos = def;
-	}
-
 	bool ReadFromIniSection(ConfigBlock *configBlock, const Section *section, bool applyDefaultIfMissing) const;
 
-
-	// Easy flag accessors.
-	CfgFlag Flags() const { return flags_; }
-
-	const char *ini2_ = nullptr;
-	const char *ini3_ = nullptr;
-	const char *ini4_ = nullptr;
-	const char *ini5_ = nullptr;
-
 	const Type type_;
-
-	const void *GetVoidPtr(ConfigBlock *configBlock) const {
-		char *configBlockBase = (char *)configBlock;
-		return (const void *)(configBlockBase + offset_);
-	}
 
 private:
 	std::string_view iniKey_;

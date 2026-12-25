@@ -26,7 +26,6 @@
 #include "Core/HLE/FunctionWrappers.h"
 #include "Core/HLE/sceAtrac.h"
 #include "Core/HLE/AtracCtx.h"
-#include "Core/HW/Atrac3Standalone.h"
 #include "Core/HLE/sceKernelMemory.h"
 
 
@@ -149,12 +148,11 @@ void Atrac::DoState(PointerWrap &p) {
 		Do(p, oldResetBuffer);
 	}
 	if (s >= 10)
-		DoAudioDecoderState(p, decoder_);
+		audio_decoder_state(&p, &decoder_);
 }
 
 void Atrac::ResetData() {
-	delete decoder_;
-	decoder_ = nullptr;
+	audio_decoder_close(&decoder_);
 
 	if (dataBuf_)
 		delete[] dataBuf_;
@@ -171,7 +169,7 @@ u8 *Atrac::BufferStart() {
 }
 
 AtracBase::~AtracBase() {
-	delete decoder_;
+	audio_decoder_close(&decoder_);
 }
 
 void Atrac::UpdateContextFromPSPMem() {
@@ -303,10 +301,6 @@ void Atrac::CalculateStreamInfo(u32 *outReadOffset) {
 }
 
 void AtracBase::CreateDecoder(int codecType, int bytesPerFrame, int channels, bool jointStereo) {
-	if (decoder_) {
-		delete decoder_;
-	}
-
 	// First, init the standalone decoder.
 	if (codecType == PSP_CODEC_AT3) {
 		// The layout comes from the frame size and the joint stereo flag, as on hardware. A mono
@@ -315,16 +309,9 @@ void AtracBase::CreateDecoder(int codecType, int bytesPerFrame, int channels, bo
 		if (!Atrac3DecoderChannels(bytesPerFrame, jointStereo, &decoderChannels)) {
 			WARN_LOG(Log::ME, "Atrac3: %d-byte frames with joint stereo %d aren't in libatrac3plus's table, decoding as %d channels", bytesPerFrame, (int)jointStereo, channels);
 		}
-		// Built here rather than taken from the RIFF, so that OMA works too.
-		uint8_t extraData[14]{};
-		extraData[0] = 1;
-		extraData[3] = decoderChannels << 3;
-		extraData[6] = jointStereo;
-		extraData[8] = jointStereo;
-		extraData[10] = 1;
-		decoder_ = CreateAtrac3Audio(decoderChannels, bytesPerFrame, extraData, sizeof(extraData));
+		audio_decoder_open(&decoder_, PSP_CODEC_AT3, 44100, decoderChannels, bytesPerFrame, jointStereo);
 	} else {
-		decoder_ = CreateAtrac3PlusAudio(channels, bytesPerFrame);
+		audio_decoder_open(&decoder_, PSP_CODEC_AT3PLUS, 44100, channels, bytesPerFrame, false);
 	}
 }
 
@@ -609,9 +596,9 @@ void Atrac::SeekToSample(int sample) {
 	const u32 offsetSamples = track_.FirstSampleOffsetFull();
 	const u32 unalignedSamples = (offsetSamples + sample) % track_.SamplesPerFrame();
 
-	if ((sample != currentSample_ || sample == 0) && decoder_ != nullptr) {
+	if ((sample != currentSample_ || sample == 0) && decoder_.codec != 0) {
 		// Prefill the decode buffer with packets before the first sample offset.
-		decoder_->FlushBuffers();
+		audio_decoder_reset(&decoder_);
 
 		int adjust = 0;
 		if (sample == 0) {
@@ -623,7 +610,7 @@ void Atrac::SeekToSample(int sample) {
 		const u32 start = off - track_.dataByteOffset < backfill ? track_.dataByteOffset : off - backfill;
 
 		for (u32 pos = start; pos < off; pos += track_.bytesPerFrame) {
-			decoder_->Decode(BufferStart() + pos, track_.bytesPerFrame, nullptr, 2, nullptr, nullptr);
+			audio_decoder_decode(&decoder_, BufferStart() + pos, track_.bytesPerFrame, nullptr, 2, nullptr, nullptr);
 		}
 	}
 
@@ -741,7 +728,7 @@ u32 Atrac::DecodeData(u8 *outbuf, u32 outbufPtr, int *SamplesNum, int *finish, i
 		numSamples = std::min(maxSamples, numSamples);
 
 		outSamples = numSamples;
-		if (!decoder_->Decode(indata, track_.bytesPerFrame, &bytesConsumed, outputChannels_, (int16_t *)outbuf, &outSamples)) {
+		if (!audio_decoder_decode(&decoder_, indata, track_.bytesPerFrame, &bytesConsumed, outputChannels_, (int16_t *)outbuf, &outSamples)) {
 			// Decode failed.
 			*SamplesNum = 0;
 			*finish = 1;
@@ -932,7 +919,7 @@ void Atrac::InitLowLevel(const Atrac3LowLevelParams &params, int codecType) {
 int Atrac::DecodeLowLevel(const u8 *srcData, int *bytesConsumed, s16 *dstData, int *bytesWritten) {
 	const int channels = outputChannels_;
 	int outSamples = 0;
-	decoder_->Decode(srcData, track_.BytesPerFrame(), bytesConsumed, channels, dstData, &outSamples);
+	audio_decoder_decode(&decoder_, srcData, track_.BytesPerFrame(), bytesConsumed, channels, dstData, &outSamples);
 	*bytesWritten = outSamples * channels * sizeof(int16_t);
 	// TODO: Possibly return a decode error on bad data.
 	return 0;

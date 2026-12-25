@@ -370,6 +370,15 @@ void state_skip(PointerWrap *p, size_t size) {
 		p->SkipBytes(size);
 }
 
+u8 *state_lend(PointerWrap *p, size_t size) {
+	u8 *data = *p->ptr;
+	if (p->mode == PointerWrap::MODE_READ && size > p->Remaining())
+		p->SetError(PointerWrap::ERROR_FAILURE);
+	else
+		p->SkipBytes(size);
+	return p->mode == PointerWrap::MODE_READ || p->mode == PointerWrap::MODE_WRITE ? data : nullptr;
+}
+
 size_t state_remaining(const PointerWrap *p) {
 	return p->Remaining();
 }

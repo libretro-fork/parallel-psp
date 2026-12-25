@@ -289,7 +289,7 @@ void __KernelDoState(PointerWrap &p)
 		__ImposeDoState(&p);
 		__IoDoState(&p);
 		__JpegDoState(&p);
-		__Mp3DoState(p);
+		__Mp3DoState(&p);
 		__MpegDoState(p);
 		__MpegBaseDoState(p);
 		__VideocodecDoState(p);
@@ -309,9 +309,9 @@ void __KernelDoState(PointerWrap &p)
 
 		__PPGeDoState(p);
 		__CheatDoState(p);
-		__sceAudiocodecDoState(p);
+		__sceAudiocodecDoState(&p);
 		__VideoPmpDoState(p);
-		__AACDoState(p);
+		__AACDoState(&p);
 		__UsbGpsDoState(&p);
 		__UsbMicDoState(&p);
 		__RegDoState(&p);

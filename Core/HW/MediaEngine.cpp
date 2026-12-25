@@ -32,7 +32,6 @@
 #include "Common/LogOnce.h"
 #include "GPU/GPUState.h"  // Used by TextureDecoder.h when templates get instanced
 #include "GPU/Common/TextureDecoder.h"
-#include "Core/HW/SimpleAudioDec.h"
 
 #include <formats/rpsmf.h>
 
@@ -71,11 +70,10 @@ MediaEngine::~MediaEngine() {
 
 void MediaEngine::closeMedia() {
 	closeContext();
-	delete m_pdata;
-	delete m_demux;
-	m_pdata = nullptr;
+	buffer_queue_free(&m_pdata);
+	mpeg_demux_free(m_demux);
 	m_demux = nullptr;
-	AudioClose(&m_audioContext);
+	audio_decoder_close(&m_audioContext);
 	m_isVideoEnd = false;
 }
 
@@ -106,16 +104,16 @@ void MediaEngine::DoState(PointerWrap &p) {
 
 	Do(p, m_ringbuffersize);
 
-	u32 hasloadStream = m_pdata != nullptr;
+	u32 hasloadStream = m_pdata.data != nullptr;
 	Do(p, hasloadStream);
 	if (hasloadStream && p.mode == p.MODE_READ)
 		reloadStream();
 	u32 hasopencontext = m_contextOpen;
 	Do(p, hasopencontext);
-	if (m_pdata)
-		m_pdata->DoState(p);
+	if (m_pdata.data)
+		buffer_queue_state(&p, &m_pdata);
 	if (m_demux)
-		m_demux->DoState(p);
+		mpeg_demux_state(&p, m_demux);
 
 	Do(p, m_videopts);
 	if (s >= 7) {
@@ -281,7 +279,7 @@ bool MediaEngine::SetupStreams() {
 }
 
 bool MediaEngine::openContext(bool keepReadPos) {
-	if (m_contextOpen || !m_pdata)
+	if (m_contextOpen || !m_pdata.data)
 		return false;
 	if (!keepReadPos) {
 		m_mpegheaderReadPos = 0;
@@ -312,7 +310,7 @@ bool MediaEngine::openContext(bool keepReadPos) {
 		m_videoStream = 0;
 	setVideoStream(m_videoStream, true);
 
-	m_audioContext = CreateAudioDecoder((PSPAudioType)m_audioType);
+	audio_decoder_open(&m_audioContext, m_audioType, 44100, 2, 0, false);
 	m_isVideoEnd = false;
 	return true;
 }
@@ -341,13 +339,14 @@ bool MediaEngine::loadStream(const u8 *buffer, int readSize, int RingbufferSize)
 	m_lastPts = -1;
 	m_audiopts = 0;
 	m_ringbuffersize = RingbufferSize;
-	m_pdata = new BufferQueue(RingbufferSize + 2048);
-	m_pdata->push(buffer, readSize);
+	buffer_queue_init(&m_pdata, RingbufferSize + 2048);
+	buffer_queue_push(&m_pdata, buffer, readSize, 0);
 	m_firstTimeStamp = getMpegTimeStamp(buffer + PSMF_FIRST_TIMESTAMP_OFFSET);
 	m_lastTimeStamp = getMpegTimeStamp(buffer + PSMF_LAST_TIMESTAMP_OFFSET);
 	int mpegoffset = (int)(*(s32_be*)(buffer + 8));
-	m_demux = new MpegDemux(RingbufferSize + 2048, mpegoffset);
-	m_demux->addStreamData(buffer, readSize);
+	m_demux = mpeg_demux_new(RingbufferSize + 2048, mpegoffset);
+	if (m_demux)
+		mpeg_demux_add(m_demux, buffer, readSize);
 	return true;
 }
 
@@ -367,18 +366,18 @@ bool MediaEngine::addVideoStream(int streamNum, int streamId) {
 
 int MediaEngine::addStreamData(const u8 *buffer, int addSize) {
 	int size = addSize;
-	if (size > 0 && m_pdata) {
-		if (!m_pdata->push(buffer, size))
+	if (size > 0 && m_pdata.data) {
+		if (!buffer_queue_push(&m_pdata, buffer, size, 0))
 			size  = 0;
 		if (m_demux) {
-			m_demux->addStreamData(buffer, addSize);
+			mpeg_demux_add(m_demux, buffer, addSize);
 		}
-		if (!m_contextOpen && m_pdata->getQueueSize() >= 2048) {
-			m_mpegheaderSize = m_pdata->get_front(m_mpegheader, sizeof(m_mpegheader));
+		if (!m_contextOpen && m_pdata.filled >= 2048) {
+			m_mpegheaderSize = buffer_queue_peek(&m_pdata, m_mpegheader, sizeof(m_mpegheader));
 			int streamOffset = (int)(*(s32_be *)(m_mpegheader + 8));
 			if (streamOffset <= m_mpegheaderSize) {
 				m_mpegheaderSize = streamOffset;
-				m_pdata->pop_front(0, m_mpegheaderSize);
+				buffer_queue_pop(&m_pdata, nullptr, m_mpegheaderSize, nullptr);
 				openContext();
 			}
 		}
@@ -444,7 +443,7 @@ bool MediaEngine::setAudioStream(int streamNum) {
 
 	m_audioStream = streamNum;
 	if (m_demux) {
-		m_demux->setAudioChannel(streamNum);
+		mpeg_demux_set_channel(m_demux, streamNum);
 	}
 	return true;
 }
@@ -498,7 +497,7 @@ bool MediaEngine::demuxMore() {
 		if (any)
 			return true;
 		// The ring a pack at a time, as the hardware reads it.
-		const int got = m_pdata->pop_front(pack, PS_PACK_BYTES);
+		const int got = buffer_queue_pop(&m_pdata, pack, PS_PACK_BYTES, nullptr);
 		if (got <= 0)
 			return false;
 		m_decodingsize = got;
@@ -684,7 +683,7 @@ bool MediaEngine::stepVideo(int videoPixelMode, bool skipFrame) {
 				break;
 			dropOldestPts();
 		}
-		m_isVideoEnd = m_pdata->getQueueSize() == 0;
+		m_isVideoEnd = m_pdata.filled == 0;
 		if (m_isVideoEnd)
 			m_decodingsize = 0;
 		return false;
@@ -885,13 +884,13 @@ u8 *MediaEngine::getFrameImage() {
 }
 
 int MediaEngine::getRemainSize() {
-	if (!m_pdata)
+	if (!m_pdata.data)
 		return 0;
 	// Free space as the game sees it: the packs read whose video is not all taken yet are
 	// still held, as are two more the decoder reads ahead once it has started (pspautotests
 	// video/mpeg/basic).
 	const int held = (int)m_packEnds.size() + (int)std::min<s64>(2, m_psFed / PS_PACK_BYTES);
-	return std::max(m_pdata->getRemainSize() - held * PS_PACK_BYTES, 0);
+	return std::max(m_pdata.size - m_pdata.filled - held * PS_PACK_BYTES, 0);
 }
 
 int MediaEngine::getAudioRemainSize() {
@@ -900,18 +899,18 @@ int MediaEngine::getAudioRemainSize() {
 		return getRemainSize();
 	}
 
-	return m_demux->getRemainSize();
+	return mpeg_demux_space(m_demux);
 }
 
-int MediaEngine::getNextAudioFrame(u8 **buf, int *headerCode1, int *headerCode2) {
+int MediaEngine::getNextAudioFrame(const u8 **buf, int *headerCode1, int *headerCode2) {
 	// When getting a frame, increment pts
 	m_audiopts += 4180;
 
 	// Demux now (rather than on add data) so that we select the right stream.
-	m_demux->demux(m_audioStream);
+	mpeg_demux_run(m_demux, m_audioStream);
 
 	s64 pts = 0;
-	int result = m_demux->getNextAudioFrame(buf, headerCode1, headerCode2, &pts);
+	int result = mpeg_demux_next_frame(m_demux, buf, headerCode1, headerCode2, &pts);
 	if (pts != 0) {
 		// m_audiopts is supposed to be after the returned frame.
 		m_audiopts = pts - m_firstTimeStamp + 4180;
@@ -928,7 +927,7 @@ int MediaEngine::getAudioSamples(u32 bufferPtr) {
 		return 0;
 	}
 
-	u8 *audioFrame = nullptr;
+	const u8 *audioFrame = nullptr;
 	int headerCode1, headerCode2;
 	int frameSize = getNextAudioFrame(&audioFrame, &headerCode1, &headerCode2);
 	if (frameSize == 0) {
@@ -936,16 +935,16 @@ int MediaEngine::getAudioSamples(u32 bufferPtr) {
 	}
 	int outSamples = 0;
 
-	if (m_audioContext != nullptr) {
+	if (m_audioContext.codec != 0) {
 		if (headerCode1 == 0x24) {
 			// This means mono audio - tell the decoder to expect it before the first frame.
 			// Note that it will always send us back stereo audio.
-			m_audioContext->SetChannels(1);
+			audio_decoder_set_channels(&m_audioContext, 1);
 		}
 
 		int inbytesConsumed = 0;
-		if (!m_audioContext->Decode(audioFrame, frameSize, &inbytesConsumed, 2, buffer, &outSamples)) {
-			ERROR_LOG(Log::ME, "Audio (%s) decode failed during video playback", GetCodecName(m_audioType));
+		if (!audio_decoder_decode(&m_audioContext, audioFrame, frameSize, &inbytesConsumed, 2, buffer, &outSamples)) {
+			ERROR_LOG(Log::ME, "Audio (%s) decode failed during video playback", audio_codec_name(m_audioType));
 		}
 	}
 
@@ -958,8 +957,8 @@ bool MediaEngine::IsNoAudioData() {
 	}
 
 	// Let's double check.  Here should be a safe enough place to demux.
-	m_demux->demux(m_audioStream);
-	return !m_demux->hasNextAudioFrame(NULL, NULL, NULL, NULL);
+	mpeg_demux_run(m_demux, m_audioStream);
+	return !mpeg_demux_has_frame(m_demux);
 }
 
 bool MediaEngine::IsActuallyPlayingAudio() {
@@ -975,7 +974,7 @@ s64 MediaEngine::getAudioTimeStamp() {
 }
 
 s64 MediaEngine::getLastTimeStamp() {
-	if (!m_pdata)
+	if (!m_pdata.data)
 		return 0;
 	return m_lastTimeStamp - m_firstTimeStamp;
 }

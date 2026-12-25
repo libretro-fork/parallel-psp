@@ -1166,19 +1166,20 @@ static void PostPutRun(const u32 *data, mips_result_t *result) {
 	// It seems validation is done only by older mpeg libs.
 	if (mpegLibVersion < 0x0105 && packetsAddedThisRound > 0) {
 		// TODO: Faster / less wasteful validation.
-		auto demuxer = std::make_unique<MpegDemux>(packetsAddedThisRound * 2048, 0);
+		mpeg_demux_t *demuxer = mpeg_demux_new(packetsAddedThisRound * 2048, 0);
 		int readOffset = ringbuffer->packetsRead % (s32)ringbuffer->packets;
 		uint32_t bufSize = Memory::ClampValidSizeAt(ringbuffer->data + readOffset * 2048, packetsAddedThisRound * 2048);
 		const u8 *buf = Memory::GetPointerOrException(ringbuffer->data + readOffset * 2048);
 		bool invalid = false;
-		for (uint32_t i = 0; i < bufSize / 2048; ++i) {
-			demuxer->addStreamData(buf, 2048);
+		for (uint32_t i = 0; demuxer && i < bufSize / 2048; ++i) {
+			mpeg_demux_add(demuxer, buf, 2048);
 			buf += 2048;
 
-			if (!demuxer->demux(0xFFFF)) {
+			if (!mpeg_demux_run(demuxer, 0xFFFF)) {
 				invalid = true;
 			}
 		}
+		mpeg_demux_free(demuxer);
 		if (invalid) {
 			// Bail out early - don't accept any of the packets, even the good ones.
 			// This happens during legit playback at the Burnout Legends menu!

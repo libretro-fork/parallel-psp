@@ -1,89 +1,35 @@
-// This is a simple version MpegDemux that can get media's audio stream.
-// Thanks to JPCSP project.
+/* This is a simple version MpegDemux that can get media's audio stream.
+ * Thanks to JPCSP project. */
 
 #pragma once
 
-#include "Common/CommonTypes.h"
 #include "Core/HW/BufferQueue.h"
 
-class PointerWrap;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-class MpegDemux
-{
-public:
-	MpegDemux(int size, int offset);
-	~MpegDemux();
+typedef struct mpeg_demux mpeg_demux_t;
 
-	bool addStreamData(const u8 *buf, int addSize);
-	bool demux(int audioChannel);
-	void setAudioChannel(int audioChannel);
+/* For size bytes at a time, of which the first offset are no packets. NULL without memory. */
+mpeg_demux_t *mpeg_demux_new(int size, int offset);
+void mpeg_demux_free(mpeg_demux_t *d);
 
-	// return its framesize
-	int getNextAudioFrame(u8 **buf, int *headerCode1, int *headerCode2, s64 *pts = NULL);
-	bool hasNextAudioFrame(int *gotsizeOut, int *frameSizeOut, int *headerCode1, int *headerCode2);
+/* All of it, or if there isn't the space nothing and false. */
+bool mpeg_demux_add(mpeg_demux_t *d, const u8 *data, int size);
+/* How much can be added. */
+int mpeg_demux_space(const mpeg_demux_t *d);
+/* Takes the audio out of what was added. False if nothing in it looks like a stream. */
+bool mpeg_demux_run(mpeg_demux_t *d, int channel);
+void mpeg_demux_set_channel(mpeg_demux_t *d, int channel);
 
-	int getRemainSize() const {
-		return m_len - m_readSize;
-	}
+/* The size of the next frame, 0 if there is none, and what it says of itself. The frame lies in the
+ * queue until more is demuxed. */
+int mpeg_demux_next_frame(mpeg_demux_t *d, const u8 **frame, int *code1, int *code2, s64 *pts);
+bool mpeg_demux_has_frame(mpeg_demux_t *d);
 
-	void DoState(PointerWrap &p);
+void mpeg_demux_state(PointerWrap *p, mpeg_demux_t *d);
 
-private:
-	struct PesHeader {
-		s64 pts;
-		s64 dts;
-		int channel;
-
-		PesHeader(int chan) {
-			pts = 0;
-			dts = 0;
-			channel = chan;
-		}
-	};
-
-	int read8() {
-		// PES header field lengths (e.g. readPesHeader()'s headerLength byte) are
-		// only cross-checked against the outer packet length, not against how much
-		// data is actually available - a crafted stream can claim more than that,
-		// so guard the actual buffer access here rather than in every caller.
-		if (m_index >= m_len) {
-			return 0;
-		}
-		return m_buf[m_index++];
-	}
-	int read16() {
-		return (read8() << 8) | read8();
-	}
-	int read24() {
-		return (read8() << 16) | (read8() << 8) | read8();
-	}
-	s64 readPts() {
-		return readPts(read8());
-	}
-	s64 readPts(int c) {
-		return (((s64) (c & 0x0E)) << 29) | ((read16() >> 1) << 15) | (read16() >> 1);
-	}
-	bool isEOF() const {
-		return m_index >= m_readSize;
-	}
-	void skip(int n) {
-		if (n > 0) {
-			m_index += n;
-			if (m_index > m_len) {
-				m_index = m_len;
-			}
-		}
-	}
-	int readPesHeader(PesHeader &pesHeader, int length, int startCode);
-	int demuxStream(bool bdemux, int startCode, int length, int channel);
-	bool skipPackHeader();
-
-	int m_index;
-	int m_len;
-	u8 *m_buf;
-	BufferQueue m_audioStream;
-	u8  m_audioFrame[0x2000];
-	int m_audioChannel;
-	int m_readSize;
-};
-
+#ifdef __cplusplus
+}
+#endif

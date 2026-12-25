@@ -29,11 +29,10 @@
 #include "Common/CommonTypes.h"
 #include "Core/HLE/sceMpeg.h"
 #include "Core/HW/MpegDemux.h"
-#include "Core/HW/SimpleAudioDec.h"
+#include "Core/HW/AudioDecoder.h"
 
 namespace Draw { class Texture; }
 class PointerWrap;
-class AudioDecoder;
 class AvcDecoder;
 struct rpsmf;
 
@@ -100,7 +99,7 @@ private:
 	int writeVideoRect(u32 bufferPtr, int frameWidth, int videoPixelMode,
 		int xpos, int ypos, int width, int height, const char *tag);
 	bool SetupStreams();
-	int getNextAudioFrame(u8 **buf, int *headerCode1, int *headerCode2);
+	int getNextAudioFrame(const u8 **buf, int *headerCode1, int *headerCode2);
 
 	// The program stream, fed from the ring a pack at a time; false when the ring has nothing.
 	bool demuxMore();
@@ -171,12 +170,12 @@ private:
 	int m_audioStream = -1;
 
 	int m_decodingsize = 0;
-	BufferQueue *m_pdata = nullptr;
+	buffer_queue_t m_pdata{};
 
 	s64 m_lastPts = -1;
 
-	MpegDemux *m_demux = nullptr;
-	AudioDecoder *m_audioContext = nullptr;
+	mpeg_demux_t *m_demux = nullptr;
+	audio_decoder_t m_audioContext{};
 	s64 m_audiopts = 0;
 
 	// used for audio type 

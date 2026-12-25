@@ -27,7 +27,6 @@
 #include "Core/MemMapHelpers.h"
 #include "Common/LogOnce.h"
 #include "Core/Config.h"
-#include "Core/HW/BufferQueue.h"
 
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/sceUtility.h"

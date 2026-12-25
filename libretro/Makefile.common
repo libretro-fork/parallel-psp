@@ -282,7 +282,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceAtrac.cpp \
 	       $(COREDIR)/HLE/__sceAudio.c \
 	       $(COREDIR)/HLE/sceAudio.c \
-	       $(COREDIR)/HLE/sceAudiocodec.cpp \
+	       $(COREDIR)/HLE/sceAudiocodec.c \
 	       $(COREDIR)/HLE/sceAudioRouting.c \
 	       $(COREDIR)/HLE/sceCcc.c \
 	       $(COREDIR)/HLE/sceChkreg.c \
@@ -337,9 +337,9 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceP3da.c \
 	       $(COREDIR)/HLE/sceMt19937.c \
 	       $(COREDIR)/HLE/sceMd5.c \
-	       $(COREDIR)/HLE/sceAac.cpp \
+	       $(COREDIR)/HLE/sceAac.c \
 	       $(COREDIR)/HLE/sceMp4.c \
-	       $(COREDIR)/HLE/sceMp3.cpp \
+	       $(COREDIR)/HLE/sceMp3.c \
 	       $(COREDIR)/HLE/sceParseHttp.c \
 	       $(COREDIR)/HLE/sceParseUri.c \
 	       $(COREDIR)/HLE/scePower.c \
@@ -360,17 +360,17 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceNp2.cpp \
 	       $(COREDIR)/HLE/scePauth.c \
 	       $(COREDIR)/HLE/sceUsbGps.c \
-	       $(COREDIR)/HW/BufferQueue.cpp \
+	       $(COREDIR)/HW/BufferQueue.c \
 	       $(COREDIR)/HW/Display.c \
 	       $(COREDIR)/HW/GpioMMIO.c \
-	       $(COREDIR)/HW/SimpleAudioDec.cpp \
-	       $(COREDIR)/HW/Atrac3Standalone.cpp \
+	       $(COREDIR)/HW/AudioDecoder.c \
+	       $(COREDIR)/HW/AudioStream.c \
 	       $(COREDIR)/HW/VideoMemoryHost.cpp \
 	       $(COREDIR)/HW/TiledVideoSurface.cpp \
 	       $(COREDIR)/HW/VideoMemory.cpp \
 	       $(COREDIR)/HW/AvcDecoder.cpp \
 	       $(COREDIR)/HW/MediaEngine.cpp \
-	       $(COREDIR)/HW/MpegDemux.cpp \
+	       $(COREDIR)/HW/MpegDemux.c \
 	       $(COREDIR)/HW/MemoryStick.c \
 	       $(COREDIR)/HW/SasAudio.c \
 	       $(COREDIR)/Compatibility.cpp \

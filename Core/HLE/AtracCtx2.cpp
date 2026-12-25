@@ -10,7 +10,6 @@
 #include "Core/System.h"
 #include "Core/HLE/AtracCtx2.h"
 #include "Core/Util/AtracTrack.h"
-#include "Core/HW/Atrac3Standalone.h"
 #include "Core/Config.h"
 #include "Core/MemMap.h"
 #include "Common/File/FileUtil.h"
@@ -372,7 +371,7 @@ void Atrac2::DoState(PointerWrap &p) {
 		CreateDecoder(info.codec, info.sampleSize, info.numChan, jointStereo_);
 	}
 	if (s >= 5)
-		DoAudioDecoderState(p, decoder_);
+		audio_decoder_state(&p, &decoder_);
 }
 
 bool Atrac2::HasSecondBuffer() const {
@@ -886,7 +885,7 @@ u32 Atrac2::DecodeInternal(u32 outbufAddr, int *SamplesNum, int *finish) {
 
 	int bytesConsumed = 0;
 	int outSamples = 0;
-	if (!decoder_->Decode(Memory::GetPointerUnchecked(inAddr), info.sampleSize, &bytesConsumed, outputChannels_, outPtr, &outSamples)) {
+	if (!audio_decoder_decode(&decoder_, Memory::GetPointerUnchecked(inAddr), info.sampleSize, &bytesConsumed, outputChannels_, outPtr, &outSamples)) {
 		// Decode failed.
 		*finish = 0;
 		// TODO: The error code here varies based on what the problem is, but not sure of the right values.
@@ -1159,7 +1158,7 @@ int Atrac2::DecodeLowLevel(const u8 *srcData, int *bytesConsumed, s16 *dstData, 
 
 	const int channels = outputChannels_;
 	int outSamples = 0;
-	bool success = decoder_->Decode(srcData, info.sampleSize, bytesConsumed, channels, dstData, &outSamples);
+	bool success = audio_decoder_decode(&decoder_, srcData, info.sampleSize, bytesConsumed, channels, dstData, &outSamples);
 	if (!success) {
 		ERROR_LOG(Log::Atrac, "Low level decoding failed: sampleSize: %d bytesConsumed: %d", info.sampleSize, *bytesConsumed);
 		// We proceed anyway, see issue #20452
@@ -1230,7 +1229,7 @@ void Atrac2::DecodeForSas(s16 *dstData, int *bytesWritten, int *finish) {
 		// Just decode.
 		const u8 *srcData = Memory::GetPointerOrException(sas_.bufPtr[sas_.curBuffer] + sas_.streamOffset);
 		int bytesConsumed = 0;
-		bool decodeResult = decoder_->Decode(srcData, info.sampleSize, &bytesConsumed, 1, dstData, bytesWritten);
+		bool decodeResult = audio_decoder_decode(&decoder_, srcData, info.sampleSize, &bytesConsumed, 1, dstData, bytesWritten);
 		if (!decodeResult) {
 			ERROR_LOG(Log::Atrac, "SAS failed to decode regular packet");
 		}
@@ -1309,7 +1308,7 @@ void Atrac2::DecodeForSas(s16 *dstData, int *bytesWritten, int *finish) {
 		// Decode the packet from the assembly, whether it's was assembled from two or one.
 		const u8 *srcData = assembly;
 		int bytesConsumed = 0;
-		bool decodeResult = decoder_->Decode(srcData, info.sampleSize, &bytesConsumed, 1, dstData, bytesWritten);
+		bool decodeResult = audio_decoder_decode(&decoder_, srcData, info.sampleSize, &bytesConsumed, 1, dstData, bytesWritten);
 		if (!decodeResult) {
 			ERROR_LOG(Log::Atrac, "SAS failed to decode assembled packet");
 		}

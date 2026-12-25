@@ -4,7 +4,7 @@
 #include "Common/Swap.h"
 
 #include "Core/MemMap.h"
-#include "Core/HLE/sceAudiocodec.h"
+#include "Core/HW/AudioDecoder.h"
 
 constexpr u32 ATRAC3_MAX_SAMPLES = 0x400;  // 1024
 constexpr u32 ATRAC3PLUS_MAX_SAMPLES = 0x800;   // 2048
@@ -159,7 +159,6 @@ struct InputBuffer {
 	u32 fileoffset;
 };
 
-class AudioDecoder;
 class PointerWrap;
 struct Track;
 
@@ -236,5 +235,5 @@ protected:
 	int setDataSkippedFrames_ = 0;
 
 	// TODO: Save the internal state of this, now technically possible.
-	AudioDecoder *decoder_ = nullptr;
+	audio_decoder_t decoder_{};
 };

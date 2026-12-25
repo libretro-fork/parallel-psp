@@ -60,6 +60,9 @@ void state_string(PointerWrap *p, char *text, size_t size);
 void state_time(PointerWrap *p, struct tm *t);
 /* Leaves out what is in a state that is loaded, and nothing uses anymore. */
 void state_skip(PointerWrap *p, size_t size);
+/* The next size bytes of the state itself, to read or to write them there. NULL if it is only measured,
+ * or can't be used. */
+u8 *state_lend(PointerWrap *p, size_t size);
 /* How much is left of the one being loaded. */
 size_t state_remaining(const PointerWrap *p);
 /* The state can't be used. */

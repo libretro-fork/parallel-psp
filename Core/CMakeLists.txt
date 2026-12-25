@@ -244,7 +244,7 @@ add_library(Core STATIC
 	HLE/sceAtrac.cpp
 	HLE/sceAtrac.h
 	HLE/sceAudio.c
-	HLE/sceAudiocodec.cpp
+	HLE/sceAudiocodec.c
 	HLE/sceAudiocodec.h
 	HLE/sceAudioRouting.c
 	HLE/sceAudioRouting.h
@@ -358,11 +358,11 @@ add_library(Core STATIC
 	HLE/sceMt19937.h
 	HLE/sceMd5.c
 	HLE/sceMd5.h
-	HLE/sceAac.cpp
+	HLE/sceAac.c
 	HLE/sceAac.h
 	HLE/sceMp4.c
 	HLE/sceMp4.h
-	HLE/sceMp3.cpp
+	HLE/sceMp3.c
 	HLE/sceMp3.h
 	HLE/sceParseHttp.c
 	HLE/sceParseHttp.h
@@ -413,12 +413,11 @@ add_library(Core STATIC
 	HLE/sceNp2.h
 	HLE/scePauth.c
 	HLE/scePauth.h
-	HW/SimpleAudioDec.cpp
-	HW/SimpleAudioDec.h
-	HW/Atrac3Standalone.cpp
-	HW/Atrac3Standalone.h
-	HW/SimpleAudioDec.h
-	HW/BufferQueue.cpp
+	HW/AudioDecoder.c
+	HW/AudioDecoder.h
+	HW/AudioStream.c
+	HW/AudioStream.h
+	HW/BufferQueue.c
 	HW/BufferQueue.h
 	HW/Display.c
 	HW/Display.h
@@ -433,7 +432,7 @@ add_library(Core STATIC
 	HW/AvcDecoder.h
 	HW/MediaEngine.cpp
 	HW/MediaEngine.h
-	HW/MpegDemux.cpp
+	HW/MpegDemux.c
 	HW/MpegDemux.h
 	HW/MemoryStick.c
 	HW/MemoryStick.h

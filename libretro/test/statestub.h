@@ -3,7 +3,10 @@
 #include <string.h>
 #include "Common/Serialize/SerializeC.h"
 
-static u8 state[65536];
+#ifndef STATE_BYTES
+#define STATE_BYTES 65536
+#endif
+static u8 state[STATE_BYTES];
 static size_t state_at;
 static size_t state_size;
 static bool loading, state_bad;
@@ -45,6 +48,17 @@ int state_count(PointerWrap *p, int count, size_t elem_size)
 	}
 	return count;
 }
+u8 *state_lend(PointerWrap *p, size_t size)
+{
+	(void)p;
+	if (state_bad || size > (loading ? state_size : sizeof(state)) - state_at)
+	{
+		state_bad = true;
+		return NULL;
+	}
+	state_at += size;
+	return state + state_at - size;
+}
 void state_string(PointerWrap *p, char *text, size_t size)
 {
 	const int len = state_count(p, loading ? 0 : (int)strlen(text) + 1, 1);
@@ -67,3 +81,4 @@ void state_skip(PointerWrap *p, size_t size)
 	else
 		state_at += size;
 }
+size_t state_remaining(const PointerWrap *p) { (void)p; return state_size - state_at; }

@@ -25,10 +25,6 @@
 #include "Core/Util/PathUtil.h"
 
 class MetaFileSystem;
-class ParamSFOData;
-
-extern ParamSFOData g_paramSFO;
-extern ParamSFOData g_paramSFORaw;
 
 // To synchronize the two UIs, we need to know which state we're in.
 enum GlobalUIState {

@@ -23,6 +23,7 @@
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/System/OSD.h"
 #include "Common/StringUtils.h"
+#include "Core/Util/SafePath.h"
 #include "Core/Config.h"
 #include "Common/LogOnce.h"
 #include "Core/System.h"
@@ -59,9 +60,9 @@ namespace
 		return ((int)((size + sizeCluster - 1) / sizeCluster)) * sizeCluster;
 	}
 
-	void SetStringFromSFO(ParamSFOData &sfoFile, const char *name, char *str, int strLength)
+	void SetStringFromSFO(const param_sfo_t *sfoFile, const char *name, char *str, int strLength)
 	{
-		truncate_cpy(str, strLength, sfoFile.GetValueString(name));
+		truncate_cpy(str, strLength, sfo_text(sfoFile, name));
 	}
 
 	bool ReadPSPFile(const std::string &filename, u8 **data, s64 dataSize, s64 *readSize)
@@ -371,11 +372,11 @@ int SavedataParam::DeleteData(SceUtilitySavedataParam* param) {
 	pspfs_remove(filePath.c_str());
 
 	// Update PARAM.SFO to remove the file, if it was in the list.
-	std::shared_ptr<ParamSFOData> sfoFile = LoadCachedSFO(sfoPath);
+	param_sfo_t *sfoFile = LoadCachedSFO(sfoPath);
 	if (sfoFile) {
 		// Note: do not update values such as TITLE in this operation.
 		u32 fileListSize = 0;
-		SaveSFOFileListEntry *fileList = (SaveSFOFileListEntry *)sfoFile->GetValueData("SAVEDATA_FILE_LIST", &fileListSize);
+		SaveSFOFileListEntry *fileList = (SaveSFOFileListEntry *)sfo_data(sfoFile, "SAVEDATA_FILE_LIST", &fileListSize);
 		size_t fileListCount = fileListSize / sizeof(SaveSFOFileListEntry);
 		bool changed = false;
 		for (size_t i = 0; i < fileListCount; ++i) {
@@ -391,15 +392,15 @@ int SavedataParam::DeleteData(SceUtilitySavedataParam* param) {
 		if (changed) {
 			auto updatedList = std::make_unique<u8[]> (fileListSize);
 			memcpy(updatedList.get(), fileList, fileListSize);
-			sfoFile->SetValue("SAVEDATA_FILE_LIST", updatedList.get(), fileListSize, (int)FILE_LIST_TOTAL_SIZE);
+			sfo_set_data(sfoFile, "SAVEDATA_FILE_LIST", updatedList.get(), fileListSize, (int)FILE_LIST_TOTAL_SIZE);
 
-			u8 *sfoData;
 			size_t sfoSize;
-			sfoFile->WriteSFO(&sfoData, &sfoSize);
+			u8 *sfoData = sfo_write(sfoFile, &sfoSize);
 
 			ClearSFOCache();
-			WritePSPFile(sfoPath, sfoData, (SceSize)sfoSize);
-			delete[] sfoData;
+			if (sfoData)
+				WritePSPFile(sfoPath, sfoData, (SceSize)sfoSize);
+			free(sfoData);
 		}
 	}
 
@@ -486,7 +487,7 @@ int SavedataParam::Save(SceUtilitySavedataParam* param, const std::string &saveD
 
 	// SAVE PARAM.SFO
 	std::string sfopath = dirPath + "/" + SFO_FILENAME;
-	std::shared_ptr<ParamSFOData> sfoFile = LoadCachedSFO(sfopath, true);
+	param_sfo_t *sfoFile = LoadCachedSFO(sfopath, true);
 
 	// This was added in #18430, see below.
 	bool subWrite = param->mode == SCE_UTILITY_SAVEDATA_TYPE_WRITEDATASECURE || param->mode == SCE_UTILITY_SAVEDATA_TYPE_WRITEDATA;
@@ -495,18 +496,19 @@ int SavedataParam::Save(SceUtilitySavedataParam* param, const std::string &saveD
 	// Update values. NOTE! #18430 made this conditional on !subWrite, but this is not correct, as it causes #18687.
 	// So now we do a hacky trick and just check for a valid title before we proceed with updating the sfoFile.
 	if (strnlen(param->sfoParam.title, sizeof(param->sfoParam.title)) > 0) {
-		sfoFile->SetValue("TITLE", StringViewFromFixedSizeField(param->sfoParam.title), 128);
-		sfoFile->SetValue("SAVEDATA_TITLE", StringViewFromFixedSizeField(param->sfoParam.savedataTitle), 128);
-		sfoFile->SetValue("SAVEDATA_DETAIL", StringViewFromFixedSizeField(param->sfoParam.detail), 1024);
-		sfoFile->SetValue("PARENTAL_LEVEL", param->sfoParam.parentalLevel, 4);
-		sfoFile->SetValue("CATEGORY", "MS", 4);
-		sfoFile->SetValue("SAVEDATA_DIRECTORY", GetSaveDir(param, saveDirName), 64);
+		sfo_set_text(sfoFile, "TITLE", param->sfoParam.title, strnlen(param->sfoParam.title, sizeof(param->sfoParam.title)), 128);
+		sfo_set_text(sfoFile, "SAVEDATA_TITLE", param->sfoParam.savedataTitle, strnlen(param->sfoParam.savedataTitle, sizeof(param->sfoParam.savedataTitle)), 128);
+		sfo_set_text(sfoFile, "SAVEDATA_DETAIL", param->sfoParam.detail, strnlen(param->sfoParam.detail, sizeof(param->sfoParam.detail)), 1024);
+		sfo_set_int(sfoFile, "PARENTAL_LEVEL", param->sfoParam.parentalLevel, 4);
+		sfo_set_text(sfoFile, "CATEGORY", "MS", 2, 4);
+		const std::string directory = GetSaveDir(param, saveDirName);
+		sfo_set_text(sfoFile, "SAVEDATA_DIRECTORY", directory.data(), directory.size(), 64);
 	}
 
 	// Always write and update the file list.
 	// For each file, 13 bytes for filename, 16 bytes for file hash (0 in PPSSPP), 3 byte for padding
 	u32 tmpDataSize = 0;
-	SaveSFOFileListEntry *tmpDataOrig = (SaveSFOFileListEntry *)sfoFile->GetValueData("SAVEDATA_FILE_LIST", &tmpDataSize);
+	SaveSFOFileListEntry *tmpDataOrig = (SaveSFOFileListEntry *)sfo_data(sfoFile, "SAVEDATA_FILE_LIST", &tmpDataSize);
 	SaveSFOFileListEntry *updatedList = new SaveSFOFileListEntry[FILE_LIST_COUNT_MAX];
 	if (tmpDataSize != 0)
 		memcpy(updatedList, tmpDataOrig, std::min(tmpDataSize, FILE_LIST_TOTAL_SIZE));
@@ -527,28 +529,27 @@ int SavedataParam::Save(SceUtilitySavedataParam* param, const std::string &saveD
 		}
 	}
 
-	sfoFile->SetValue("SAVEDATA_FILE_LIST", (u8 *)updatedList, FILE_LIST_TOTAL_SIZE, (int)FILE_LIST_TOTAL_SIZE);
+	sfo_set_data(sfoFile, "SAVEDATA_FILE_LIST", updatedList, FILE_LIST_TOTAL_SIZE, (int)FILE_LIST_TOTAL_SIZE);
 	delete[] updatedList;
 
 	// Init param with 0. This will be used to detect crypted save or not on loading
 	u8 zeroes[128]{};
-	sfoFile->SetValue("SAVEDATA_PARAMS", zeroes, 128, 128);
+	sfo_set_data(sfoFile, "SAVEDATA_PARAMS", zeroes, 128, 128);
 
-	u8 *sfoData;
 	size_t sfoSize;
-	sfoFile->WriteSFO(&sfoData, &sfoSize);
+	u8 *sfoData = sfo_write(sfoFile, &sfoSize);
 
 	// Calc SFO hash for PSP.
-	if (cryptedData != 0 || (subWrite && wasCrypted)) {
+	if (sfoData && (cryptedData != 0 || (subWrite && wasCrypted))) {
 		int offset = sfo_find(sfoData, sfoSize, "SAVEDATA_PARAMS");
 		if (offset >= 0)
 			UpdateHash(sfoData, (int)sfoSize, offset, DetermineCryptMode(param));
 	}
 
 	ClearSFOCache();
-	WritePSPFile(sfopath, sfoData, (SceSize)sfoSize);
-	delete[] sfoData;
-	sfoData = nullptr;
+	if (sfoData)
+		WritePSPFile(sfopath, sfoData, (SceSize)sfoSize);
+	free(sfoData);
 
 	if(param->dataBuf.IsValid())	// Can launch save without save data in mode 13
 	{
@@ -841,13 +842,13 @@ u32 SavedataParam::LoadNotCryptedSave(SceUtilitySavedataParam *param, u8 *data, 
 
 bool SavedataParam::LoadSFO(SceUtilitySavedataParam *param, const std::string& dirPath) {
 	std::string sfopath = dirPath + "/" + SFO_FILENAME;
-	std::shared_ptr<ParamSFOData> sfoFile = LoadCachedSFO(sfopath);
+	param_sfo_t *sfoFile = LoadCachedSFO(sfopath);
 	if (sfoFile) {
 		// copy back info in request
-		strncpy(param->sfoParam.title, sfoFile->GetValueString("TITLE").c_str(), 128);
-		strncpy(param->sfoParam.savedataTitle, sfoFile->GetValueString("SAVEDATA_TITLE").c_str(), 128);
-		strncpy(param->sfoParam.detail, sfoFile->GetValueString("SAVEDATA_DETAIL").c_str(), 1024);
-		param->sfoParam.parentalLevel = sfoFile->GetValueInt("PARENTAL_LEVEL");
+		strncpy(param->sfoParam.title, sfo_text(sfoFile, "TITLE"), 128);
+		strncpy(param->sfoParam.savedataTitle, sfo_text(sfoFile, "SAVEDATA_TITLE"), 128);
+		strncpy(param->sfoParam.detail, sfo_text(sfoFile, "SAVEDATA_DETAIL"), 1024);
+		param->sfoParam.parentalLevel = sfo_int(sfoFile, "PARENTAL_LEVEL");
 		return true;
 	}
 	return false;
@@ -857,13 +858,13 @@ std::vector<SaveSFOFileListEntry> SavedataParam::GetSFOEntries(const std::string
 	std::vector<SaveSFOFileListEntry> result;
 	const std::string sfoPath = dirPath + "/" + SFO_FILENAME;
 
-	std::shared_ptr<ParamSFOData> sfoFile = LoadCachedSFO(sfoPath);
+	param_sfo_t *sfoFile = LoadCachedSFO(sfoPath);
 	if (!sfoFile) {
 		return result;
 	}
 
 	u32 sfoFileListSize = 0;
-	SaveSFOFileListEntry *sfoFileList = (SaveSFOFileListEntry *)sfoFile->GetValueData("SAVEDATA_FILE_LIST", &sfoFileListSize);
+	SaveSFOFileListEntry *sfoFileList = (SaveSFOFileListEntry *)sfo_data(sfoFile, "SAVEDATA_FILE_LIST", &sfoFileListSize);
 	const u32 count = std::min((u32)FILE_LIST_COUNT_MAX, sfoFileListSize / (u32)sizeof(SaveSFOFileListEntry));
 
 	for (u32 i = 0; i < count; ++i) {
@@ -1532,7 +1533,7 @@ int SavedataParam::SetPspParam(SceUtilitySavedataParam *param) {
 			// saveName entries become part of host filesystem paths; reject
 			// path separators and bare dot components (path traversal).
 			const std::string_view entry = StringViewFromFixedSizeField(saveNameListData[saveDataListCount]);
-			if (HasPathTraversal(entry)) {
+			if (path_has_separator(entry.data(), entry.size())) {
 				ERROR_LOG(Log::sceUtility, "SavedataParam: invalid saveName in list: %s", std::string(entry).c_str());
 				return SCE_ERROR_UTILITY_INVALID_PARAM_SIZE;
 			}
@@ -1664,11 +1665,11 @@ void SavedataParam::SetFileInfo(SaveFileInfo &saveInfo, const PSPFileInfo &info,
 
 	// Load info in PARAM.SFO
 	std::string sfoFilename = savePath + saveDir + "/" + SFO_FILENAME;
-	std::shared_ptr<ParamSFOData> sfoFile = LoadCachedSFO(sfoFilename);
+	param_sfo_t *sfoFile = LoadCachedSFO(sfoFilename);
 	if (sfoFile) {
-		SetStringFromSFO(*sfoFile, "TITLE", saveInfo.title, sizeof(saveInfo.title));
-		SetStringFromSFO(*sfoFile, "SAVEDATA_TITLE", saveInfo.saveTitle, sizeof(saveInfo.saveTitle));
-		SetStringFromSFO(*sfoFile, "SAVEDATA_DETAIL", saveInfo.saveDetail, sizeof(saveInfo.saveDetail));
+		SetStringFromSFO(sfoFile, "TITLE", saveInfo.title, sizeof(saveInfo.title));
+		SetStringFromSFO(sfoFile, "SAVEDATA_TITLE", saveInfo.saveTitle, sizeof(saveInfo.saveTitle));
+		SetStringFromSFO(sfoFile, "SAVEDATA_DETAIL", saveInfo.saveDetail, sizeof(saveInfo.saveDetail));
 	} else {
 		saveInfo.broken = true;
 		truncate_cpy(saveInfo.title, saveDir);
@@ -1985,38 +1986,35 @@ void SavedataParam::ClearSFOCache() {
 	sfoCache_.clear();
 }
 
-std::shared_ptr<ParamSFOData> SavedataParam::LoadCachedSFO(const std::string &path, bool orCreate) {
-	if (sfoCache_.find(path) == sfoCache_.end()) {
+param_sfo_t *SavedataParam::LoadCachedSFO(const std::string &path, bool orCreate) {
+	auto [it, inserted] = sfoCache_.try_emplace(path);
+	SFOFile &file = it->second;
+	if (inserted) {
 		size_t size;
 		u8 *data = pspfs_read_file(path.c_str(), &size, true);
-		if (!data) {
-			// Mark as not existing for later.
-			sfoCache_[path].reset();
-		} else {
-			sfoCache_.emplace(path, new ParamSFOData());
-			// If it fails to load, also keep it to indicate failed.
-			if (!size || !sfoCache_.at(path)->ReadSFO(data, size))
-				sfoCache_.at(path).reset();
-			free(data);
-		}
+		// If it isn't there or fails to load, also keep it to indicate that.
+		file.exists = data && sfo_read(&file.sfo, data, size);
+		if (!file.exists)
+			sfo_clear(&file.sfo);
+		free(data);
 	}
 
-	if (!sfoCache_.at(path)) {
+	if (!file.exists) {
 		if (!orCreate)
 			return nullptr;
-		sfoCache_.at(path).reset(new ParamSFOData());
+		file.exists = true;
 	}
-	return sfoCache_.at(path);
+	return &file.sfo;
 }
 
 int SavedataParam::GetSaveCryptMode(const SceUtilitySavedataParam *param, const std::string &saveDirName) {
 	std::string dirPath = GetSaveFilePath(param, GetSaveDir(param, saveDirName));
 	std::string sfopath = dirPath + "/" + SFO_FILENAME;
-	std::shared_ptr<ParamSFOData> sfoFile = LoadCachedSFO(sfopath);
+	param_sfo_t *sfoFile = LoadCachedSFO(sfopath);
 	if (sfoFile) {
 		// save created in PPSSPP and not encrypted has '0' in SAVEDATA_PARAMS
 		u32 tmpDataSize = 0;
-		const u8 *tmpDataOrig = sfoFile->GetValueData("SAVEDATA_PARAMS", &tmpDataSize);
+		const u8 *tmpDataOrig = sfo_data(sfoFile, "SAVEDATA_PARAMS", &tmpDataSize);
 		if (tmpDataSize == 0 || !tmpDataOrig) {
 			return 0;
 		}

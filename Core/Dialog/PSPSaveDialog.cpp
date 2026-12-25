@@ -26,6 +26,7 @@
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/StringUtils.h"
 #include "Common/File/HostFile.h"
+#include "Core/Util/SafePath.h"
 #include "Core/Dialog/PSPSaveDialog.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/Util/PathUtil.h"
@@ -120,9 +121,10 @@ int PSPSaveDialog::Init(int paramAddr) {
 	// gameName/saveName/fileName become parts of host filesystem paths.
 	// Reject path separators and bare dot components so a crafted request
 	// can't escape the save directory (path traversal).
-	if (HasPathTraversal(StringViewFromFixedSizeField(request.gameName)) ||
-		HasPathTraversal(StringViewFromFixedSizeField(request.saveName)) ||
-		HasPathTraversal(StringViewFromFixedSizeField(request.fileName))) {
+	const std::string_view names[] = { StringViewFromFixedSizeField(request.gameName), StringViewFromFixedSizeField(request.saveName), StringViewFromFixedSizeField(request.fileName) };
+	for (std::string_view name : names) {
+		if (!path_has_separator(name.data(), name.size()))
+			continue;
 		ERROR_LOG(Log::sceUtility, "sceUtilitySavedataInitStart: path separator in name fields");
 		return SCE_ERROR_UTILITY_INVALID_PARAM_SIZE;
 	}

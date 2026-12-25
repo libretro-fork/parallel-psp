@@ -212,32 +212,33 @@ void PSPGamedataInstallDialog::CloseCurrentFile() {
 }
 
 void PSPGamedataInstallDialog::WriteSfoFile() {
-	ParamSFOData sfoFile;
+	param_sfo_t sfoFile{};
 	std::string sfopath = GetGameDataInstallFileName(&request, SFO_FILENAME);
 	size_t oldSize;
 	u8 *oldData = pspfs_read_file(sfopath.c_str(), &oldSize, false);
-	if (oldSize) {
-		sfoFile.ReadSFO(oldData, oldSize);
+	if (oldData) {
+		sfo_read(&sfoFile, oldData, oldSize);
 	}
 	free(oldData);
 
 	// Update based on the just-saved data.
-	sfoFile.SetValue("TITLE", StringViewFromFixedSizeField(request.sfoParam.title), 128);
-	sfoFile.SetValue("SAVEDATA_TITLE", StringViewFromFixedSizeField(request.sfoParam.savedataTitle), 128);
-	sfoFile.SetValue("SAVEDATA_DETAIL", StringViewFromFixedSizeField(request.sfoParam.detail), 1024);
-	sfoFile.SetValue("PARENTAL_LEVEL", request.sfoParam.parentalLevel, 4);
+	sfo_set_text(&sfoFile, "TITLE", request.sfoParam.title, strnlen(request.sfoParam.title, sizeof(request.sfoParam.title)), 128);
+	sfo_set_text(&sfoFile, "SAVEDATA_TITLE", request.sfoParam.savedataTitle, strnlen(request.sfoParam.savedataTitle, sizeof(request.sfoParam.savedataTitle)), 128);
+	sfo_set_text(&sfoFile, "SAVEDATA_DETAIL", request.sfoParam.detail, strnlen(request.sfoParam.detail, sizeof(request.sfoParam.detail)), 1024);
+	sfo_set_int(&sfoFile, "PARENTAL_LEVEL", request.sfoParam.parentalLevel, 4);
 	// TODO: Verify category.
-	sfoFile.SetValue("CATEGORY", "MS", 4);
-	sfoFile.SetValue("SAVEDATA_DIRECTORY", std::string(StringViewFromFixedSizeField(request.gameName)) + std::string(StringViewFromFixedSizeField(request.dataName)), 64);
+	sfo_set_text(&sfoFile, "CATEGORY", "MS", 2, 4);
+	const std::string directory = join(StringViewFromFixedSizeField(request.gameName), StringViewFromFixedSizeField(request.dataName));
+	sfo_set_text(&sfoFile, "SAVEDATA_DIRECTORY", directory.data(), directory.size(), 64);
 
 	// TODO: Maybe there should be other things in the SFO file?  Needs testing.
 
-	u8 *sfoData;
 	size_t sfoSize;
-	sfoFile.WriteSFO(&sfoData,&sfoSize);
-
-	pspfs_write_file(sfopath.c_str(), sfoData, sfoSize);
-	delete[] sfoData;
+	u8 *sfoData = sfo_write(&sfoFile, &sfoSize);
+	if (sfoData)
+		pspfs_write_file(sfopath.c_str(), sfoData, sfoSize);
+	free(sfoData);
+	sfo_clear(&sfoFile);
 }
 
 int PSPGamedataInstallDialog::Abort() {

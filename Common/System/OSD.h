@@ -1,18 +1,28 @@
+/* What the core has to say to the player goes to the frontend's log. */
+
 #pragma once
 
+#ifdef __cplusplus
 #include <string_view>
+extern "C" {
+#endif
 
-// What the core has to say to the player goes to the frontend's log.
+/* detail can be "". */
+void osd_message(const char *text, const char *detail);
+void osd_message_n(const char *text, int len, const char *detail, int detail_len);
+
+#ifdef __cplusplus
+}
+
 enum class OSDType {
 	MESSAGE_INFO,
 	MESSAGE_SUCCESS,
 	MESSAGE_WARNING,
 	MESSAGE_ERROR,
-	MESSAGE_ERROR_DUMP,
-	MESSAGE_FILE_LINK,
-	MESSAGE_CENTERED_WARNING,
-	MESSAGE_CENTERED_ERROR,
 	STATUS_ICON,
 };
 
-void OSDMessage(OSDType type, std::string_view text, std::string_view text2 = std::string_view());
+inline void OSDMessage(OSDType type, std::string_view text, std::string_view text2 = std::string_view()) {
+	osd_message_n(text.data(), (int)text.size(), text2.data(), (int)text2.size());
+}
+#endif

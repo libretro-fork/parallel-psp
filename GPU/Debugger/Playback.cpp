@@ -28,10 +28,11 @@
 #include "Common/Log.h"
 #include "Common/Thread/ParkingLot.h"
 #include "Common/Thread/ThreadUtil.h"
+#include "Core/Util/SafePath.h"
 #include "Core/Config.h"
 #include "Core/Core.h"
 #include "Core/CoreTiming.h"
-#include "Core/ELF/ParamSFO.h"
+#include "Core/PSPLoaders.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/sceDisplay.h"
@@ -1087,8 +1088,8 @@ static u32 LoadReplay(const std::string &filename) {
 
 	const std::string gameID(header.gameID, strnlen(header.gameID, sizeof(header.gameID)));
 	// The ID picks the texture pack directory, among other things.
-	if (IsSafePathComponent(gameID)) {
-		g_paramSFO.SetValue("DISC_ID", gameID, (int)sizeof(header.gameID));
+	if (path_is_safe_name(gameID.data(), gameID.size())) {
+		sfo_set_text(&game_sfo, "DISC_ID", gameID.data(), gameID.size(), (int)sizeof(header.gameID));
 	}
 
 	u32 sz = 0;

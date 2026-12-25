@@ -15,7 +15,7 @@
 #include "Core/Config.h"
 #include "Core/MemMapHelpers.h"
 #include "Core/MIPS/MIPS.h"
-#include "Core/ELF/ParamSFO.h"
+#include "Core/PSPLoaders.h"
 #include "Core/System.h"
 #include "Core/HLE/sceCtrl.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
@@ -217,9 +217,9 @@ static void __CheatStop() {
 static void __CheatStart() {
 	__CheatStop();
 
-	cheatEngine = new CWCheatEngine(g_paramSFO.GetDiscID());
+	cheatEngine = new CWCheatEngine(game_id());
 	// This only generates ini files on boot, let's leave homebrew ini file for UI.
-	std::string realGameID = g_paramSFO.GetValueString("DISC_ID");
+	std::string realGameID = sfo_text(&game_sfo, "DISC_ID");
 	if (!realGameID.empty()) {
 		cheatEngine->CreateCheatFile();
 	}
@@ -304,7 +304,7 @@ void hleCheat(u64 userdata, int cyclesLate) {
 	CoreTiming::ScheduleEvent(msToCycles(GetRefreshMs()), CheatEvent, 0);
 
 	if (PSP_CoreParameter().compat.flags().JitInvalidationHack) {
-		std::string gameTitle = g_paramSFO.GetValueString("DISC_ID");
+		std::string gameTitle = sfo_text(&game_sfo, "DISC_ID");
 
 		// Horrible hack for Tony Hawk - Underground 2. See #3854. Avoids crashing somehow
 		// but still causes regular JIT invalidations which causes stutters.

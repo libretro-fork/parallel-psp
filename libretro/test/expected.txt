@@ -98,6 +98,9 @@ misc/reg
 misc/testgp
 modules/unresolved/unresolved
 mstick/mstick
+net/parseuri/edge
+net/parseuri/escape
+net/parseuri/parse
 power/cpu
 power/freq
 power/power

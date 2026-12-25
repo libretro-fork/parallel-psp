@@ -7,6 +7,8 @@
 
 #include "Common/LogC.h"
 #include "Common/File/HostFile.h"
+#include "Common/Data/Text/Translate.h"
+#include "Common/System/OSD.h"
 #include "Core/CompatFlags.h"
 #include "Core/ConfigC.h"
 #include "Core/FileSystems/DirectoryFileSystem.h"
@@ -14,7 +16,11 @@
 #include "Core/FileSystems/VirtualDiscFileSystem.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/KernelThreadC.h"
+#include "Core/HLE/KernelC.h"
 #include "Core/HW/MemoryStick.h"
+#include "Core/HDRemaster.h"
+#include "Core/MemMapC.h"
+#include "Core/PSPLoaders.h"
 
 /* What they need of the rest. */
 
@@ -23,13 +29,25 @@ bool              *g_bLogEnabledSetting = &log_enabled;
 retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
 void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...) { (void)type; (void)level; (void)file; (void)line; (void)fmt; }
 void SetCurrentThreadName(const char *name) { (void)name; }
-void notify_disc_read_error(const char *path) { (void)path; }
+const char *translate_error(const char *text) { return text; }
+void osd_message(const char *text, const char *detail) { (void)text; (void)detail; }
+u8 *g_memBase;
+u32 g_MemorySize, g_PSPModel, g_UserPartitionSize, g_ppgeAtlasFakeSize;
+retro_atomic_int_t g_videoMemoryPending;
+bool ResolveVideoMemory(u32 address, u32 size) { (void)address; (void)size; return true; }
+u8 *GetPointerWriteRangeOrException(u32 address, u32 size) { (void)address; (void)size; return NULL; }
+static const char *boot_path = "";
+const char *psp_boot_path(void) { return boot_path; }
+/* What was to run. */
+static char loaded[PSP_PATH_SIZE], loaded_config[64];
+void config_load_game(const char *id) { strcpy(loaded_config, id); }
+bool kernel_load_exec(const char *path, char *error, size_t size) { (void)error; (void)size; strcpy(loaded, path); return true; }
+void kernel_load_ge_dump(const char *path) { strcpy(loaded, path); }
 
 static SceUID thread = 1;
 SceUID __KernelGetCurThread(void) { return thread; }
 static CompatFlags compat;
 const CompatFlags *psp_compat_flags(void) { return &compat; }
-void psp_disc_id(char *out, size_t size) { strncpy(out, "ULUS12345", size); }
 static int writes;
 void MemoryStick_NotifyWrite(void) { writes++; }
 
@@ -283,6 +301,156 @@ static void test_disc(void)
 	CHECK(!pspfs_make_dir("disc0:/x") && !pspfs_remove("disc0:/README.TXT") && pspfs_rename("disc0:/README.TXT", "x") == -1);
 }
 
+/* PARAM.SFO as text would have it. Returns its size. */
+static size_t make_sfo(u8 *out, const char *id, const char *version, const char *category)
+{
+	param_sfo_t sfo;
+	size_t size;
+	u8 *file;
+
+	memset(&sfo, 0, sizeof(sfo));
+	sfo_set_text(&sfo, "DISC_ID", id, strlen(id), 16);
+	sfo_set_text(&sfo, "DISC_VERSION", version, strlen(version), 8);
+	sfo_set_text(&sfo, "CATEGORY", category, strlen(category), 4);
+	sfo_set_text(&sfo, "TITLE", "A title", 7, 128);
+	sfo_set_int(&sfo, "MEMSIZE", 1, 4);
+	file = sfo_write(&sfo, &size);
+	memcpy(out, file, size);
+	free(file);
+	sfo_clear(&sfo);
+	return size;
+}
+
+static size_t make_pbp(u8 *out, const char *id, const char *version, const char *category)
+{
+	const u32 size = (u32)make_sfo(out + 40, id, version, category);
+	u32 offsets[8];
+	int i;
+
+	for (i = 0; i < 8; i++)
+		offsets[i] = i ? 40 + size : 40;
+	memcpy(out, "\0PBP\0\0\1\0", 8);
+	memcpy(out + 8, offsets, sizeof(offsets));
+	return 40 + size;
+}
+
+static void test_sfo(void)
+{
+	static u8 file[1024];
+	param_sfo_t sfo, again;
+	size_t size;
+	u32 length;
+	u8 *data;
+	int i;
+
+	memset(&sfo, 0, sizeof(sfo));
+	memset(&again, 0, sizeof(again));
+	CHECK(!sfo_has(&sfo, "TITLE") && !*sfo_text(&sfo, "TITLE") && sfo_int(&sfo, "TITLE") == 0 && !sfo_data(&sfo, "TITLE", &length) && !length);
+	sfo_set_text(&sfo, "TITLE", "one", 3, 8);
+	sfo_set_int(&sfo, "MEMSIZE", 7, 4);
+	sfo_set_data(&sfo, "DATA", "\1\0\2", 3, 5);
+	/* Of another type, longer and shorter, out of its own values. */
+	sfo_set_text(&sfo, "APP_VER", sfo_text(&sfo, "TITLE"), 3, 4);
+	for (i = 0; i < 200; i++)
+		sfo_set_text(&sfo, "TITLE", sfo_text(&sfo, "APP_VER"), 3, 8);
+	sfo_set_text(&sfo, "MEMSIZE", "text", 4, 5);
+	CHECK(sfo_int(&sfo, "MEMSIZE") == 0 && !strcmp(sfo_text(&sfo, "MEMSIZE"), "text") && sfo.count == 4 && sfo.pool_used < 100);
+	sfo_set_int(&sfo, "MEMSIZE", 7, 4);
+	sfo_set_text(&sfo, "TITLE", "too long for it", 15, 8);
+	data = sfo_write(&sfo, &size);
+	CHECK(data && size == 20 + 4 * 16 + 28 + 21);
+	CHECK(sfo_read(&again, data, size) && !strcmp(sfo_text(&again, "TITLE"), "too lon") && !strcmp(sfo_text(&again, "APP_VER"), "one"));
+	CHECK(sfo_int(&again, "MEMSIZE") == 7 && !memcmp(sfo_data(&again, "DATA", &length), "\1\0\2", 3) && length == 3);
+	/* Cut off anywhere. */
+	for (i = 0; i < (int)size; i++)
+	{
+		u8 *part = (u8 *)malloc(i + 1);
+
+		sfo_clear(&again);
+		memcpy(part, data, i);
+		sfo_read(&again, part, i);
+		free(part);
+	}
+	free(data);
+	sfo_clear(&again);
+	/* More than any file has. */
+	sfo_set_int(&sfo, "MEMSIZE", 7, 0x7FFFFFFF);
+	CHECK(!sfo_write(&sfo, &size));
+	sfo_clear(&sfo);
+
+	/* An ID that isn't the name of a file is none. */
+	size = make_sfo(file, "../../x", "1.00", "UG");
+	CHECK(sfo_read(&sfo, file, size) && !sfo_has(&sfo, "DISC_ID") && sfo_has(&sfo, "TITLE"));
+	sfo_clear(&sfo);
+	CHECK(sfo_version_number("2.60") == 260 && sfo_version_number("6.6x") == 606 && sfo_version_number("x") == 0);
+}
+
+static void test_loading(void)
+{
+	static u8 file[2048];
+	char error[128];
+	file_loader_t *loader;
+	bool homebrew;
+	size_t size;
+
+	/* A disc. */
+	pspfs_mount("ms0:", directory_file_system(at("/disc"), 0));
+	size = make_sfo(file, " ULUS10001 ", "1.01", "UG");
+	CHECK(pspfs_make_dir("ms0:/PSP_GAME/SYSDIR") && pspfs_write_file("ms0:/PSP_GAME/PARAM.SFO", file, size));
+	CHECK(pspfs_write_file("ms0:/PSP_GAME/SYSDIR/EBOOT.BIN", "~PSP", 4) && pspfs_write_file("ms0:/PSP_GAME/SYSDIR/BOOT.BIN", "\177ELF", 4));
+	pspfs_mount("ms0:", directory_file_system(at("/ms"), 0));
+	loader = local_file_loader_open(at("/disc"));
+	CHECK(mount_disc(loader, NULL, error, sizeof(error)) && load_disc_sfo() && !strcmp(game_id(), "ULUS10001"));
+	g_PSPModel   = PSP_MODEL_SLIM;
+	g_MemorySize = RAM_NORMAL_SIZE;
+	set_memory_size();
+	CHECK(g_MemorySize == RAM_DOUBLE_SIZE && !g_RemasterMode);
+	CHECK(load_disc(error, sizeof(error)) && !strcmp(loaded, "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN") && !strcmp(loaded_config, "ULUS10001"));
+
+	/* An update, for another game and for this one. */
+	size = make_pbp(file, "ULUS10002", "1.01", "PG");
+	CHECK(pspfs_make_dir("ms0:/PSP/GAME/ULUS10001") && pspfs_write_file("ms0:/PSP/GAME/ULUS10001/PBOOT.PBP", file, size));
+	CHECK(load_disc(error, sizeof(error)) && !strcmp(loaded, "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN"));
+	size = make_pbp(file, "ULUS10001", "1.00", "PG");
+	CHECK(pspfs_write_file("ms0:/PSP/GAME/ULUS10001/PBOOT.PBP", file, size));
+	CHECK(load_disc(error, sizeof(error)) && !strcmp(loaded, "ms0:/PSP/GAME/ULUS10001/PBOOT.PBP"));
+	CHECK(pspfs_remove("ms0:/PSP/GAME/ULUS10001/PBOOT.PBP"));
+
+	/* Neither encrypted nor an ELF, renamed, and nothing to run. */
+	pspfs_mount("ms0:", directory_file_system(at("/disc"), 0));
+	CHECK(pspfs_write_file("ms0:/PSP_GAME/SYSDIR/EBOOT.BIN", "stub", 4));
+	CHECK(load_disc(error, sizeof(error)) && !strcmp(loaded, "disc0:/PSP_GAME/SYSDIR/BOOT.BIN"));
+	CHECK(pspfs_write_file("ms0:/PSP_GAME/SYSDIR/EBOOT.OLD", "~PSP", 4));
+	CHECK(load_disc(error, sizeof(error)) && !strcmp(loaded, "disc0:/PSP_GAME/SYSDIR/EBOOT.OLD"));
+	CHECK(pspfs_remove("ms0:/PSP_GAME/SYSDIR/EBOOT.OLD") && pspfs_remove("ms0:/PSP_GAME/SYSDIR/BOOT.BIN"));
+	CHECK(!load_disc(error, sizeof(error)) && strstr(error, "couldn't be found"));
+	file_loader_close(loader);
+	sfo_clear(&game_sfo);
+
+	/* Homebrew: with an ID of its own, with that of a game, and with none. */
+	size = make_pbp(file, "ULUS10001", "1.00", "MG");
+	CHECK(pspfs_make_dir("ms0:/PSP/GAME/my demo") && pspfs_write_file("ms0:/PSP/GAME/my demo/EBOOT.PBP", file, size));
+	loader    = local_file_loader_open(at("/disc/PSP/GAME/my demo/EBOOT.PBP"));
+	boot_path = "/games/my demo";
+	CHECK(load_pbp_sfo(loader, &homebrew) && homebrew && !strcmp(sfo_text(&game_sfo, "TITLE"), "A title"));
+	CHECK(!strcmp(game_id(), "MYXD00683") && load_file(loader->path, error, sizeof(error)));
+	CHECK(!strcmp(loaded, "ms0:/PSP/GAME/my demo/EBOOT.PBP") && !strcmp(loaded_config, "MYXD00683"));
+	CHECK(pspfs_exists("host0:/EBOOT.PBP"));
+	file_loader_close(loader);
+	sfo_clear(&game_sfo);
+	size = make_pbp(file, "HOME00001", "", "EG");
+	CHECK(pspfs_write_file("ms0:/x.pbp", file, size));
+	loader = local_file_loader_open(at("/disc/x.pbp"));
+	CHECK(load_pbp_sfo(loader, &homebrew) && !homebrew && !strcmp(game_id(), "HOME00001") && !strcmp(sfo_text(&game_sfo, "DISC_VERSION"), "1.00"));
+	CHECK(load_file(loader->path, error, sizeof(error)) && !strcmp(loaded, "host0:/x.pbp"));
+	file_loader_close(loader);
+	sfo_clear(&game_sfo);
+	boot_path = "ab";
+	CHECK(!strcmp(game_id(), "ABHO00195"));
+	sfo_clear(&game_sfo);
+	pspfs_shutdown();
+}
+
 int main(int argc, char **argv)
 {
 	static const char index[] = "\xEF\xBB\xBF; sectors\n000020 /PSP_GAME/DATA.BIN\r\n10 ../../x\nnothing\n";
@@ -321,6 +489,9 @@ int main(int argc, char **argv)
 		CHECK(!load());
 	}
 	pspfs_shutdown();
+
+	test_sfo();
+	test_loading();
 
 	/* One that has the PSP's own directory for its root. */
 	pspfs_mount("ms0:", directory_file_system(at("/ms/PSP"), FS_FLAG_SIMULATE_FAT32 | FS_FLAG_STRIP_PSP));

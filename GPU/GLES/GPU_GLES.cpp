@@ -27,7 +27,7 @@
 #include "Core/Config.h"
 #include "Common/LogOnce.h"
 #include "Core/Core.h"
-#include "Core/ELF/ParamSFO.h"
+#include "Core/PSPLoaders.h"
 
 #include "GPU/GPUState.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
@@ -79,7 +79,7 @@ GPU_GLES::GPU_GLES(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 	textureCache_->NotifyConfigChanged();
 
 	// Load shader cache.
-	std::string discID = g_paramSFO.GetDiscID();
+	std::string discID = game_id();
 	if (discID.size()) {
 		if (g_Config.bShaderCache) {
 			File::CreateFullPath(GetSysDirectory(DIRECTORY_APP_CACHE));

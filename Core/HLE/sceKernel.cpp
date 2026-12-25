@@ -314,7 +314,7 @@ void __KernelDoState(PointerWrap &p)
 		__AACDoState(p);
 		__UsbGpsDoState(&p);
 		__UsbMicDoState(&p);
-		__RegDoState(p);
+		__RegDoState(&p);
 		// These two were written long ago but never called, so older states lack them.
 		__DmacDoState(&p);
 		__UsbCamDoState(&p);

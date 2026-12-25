@@ -51,6 +51,10 @@
 #define PPGE_ATLAS_FAKE_ADDRESS 0x03000000u
 
 enum {
+	/* g_PSPModel */
+	PSP_MODEL_FAT   = 0,
+	PSP_MODEL_SLIM  = 1,
+
 	/* This may be adjusted by remaster games. */
 	RAM_NORMAL_SIZE = 0x02000000,
 	/* Used if the PSP model is PSP-2000 (Slim). */

@@ -30,6 +30,7 @@
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
 #include "Common/System/OSD.h"
+#include "Core/MemMapC.h"
 #include "Core/Config.h"
 #include "Core/ELF/ParamSFO.h"
 #include "Core/ELF/PBPReader.h"
@@ -900,11 +901,13 @@ std::string VersionFromUpdaterTitle(std::string_view title) {
 }
 
 static std::string TitleFromSFO(const std::vector<u8> &sfo) {
-	ParamSFOData paramSFO;
-	if (sfo.empty() || !paramSFO.ReadSFO(sfo)) {
-		return std::string();
+	param_sfo_t values{};
+	std::string title;
+	if (sfo_read(&values, sfo.data(), sfo.size())) {
+		title = sfo_text(&values, "TITLE");
 	}
-	return paramSFO.GetValueString("TITLE");
+	sfo_clear(&values);
+	return title;
 }
 
 static std::string VersionFromSFO(const std::vector<u8> &sfo) {

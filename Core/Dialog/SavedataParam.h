@@ -387,7 +387,8 @@ private:
 	std::set<std::string> GetSecureFileNames(const std::string &dirPath);
 	bool GetExpectedHash(const std::string &dirPath, const std::string &filename, u8 hash[16]);
 
-	std::shared_ptr<ParamSFOData> LoadCachedSFO(const std::string &path, bool orCreate = false);
+	// Good until the cache is cleared.
+	param_sfo_t *LoadCachedSFO(const std::string &path, bool orCreate = false);
 
 	SceUtilitySavedataParam* pspParam = nullptr;
 	int selectedSave = 0;
@@ -398,5 +399,13 @@ private:
 	bool ignoreTextures_ = false;
 
 	// Cleared before returning to PSP, no need to save state.
-	std::unordered_map<std::string, std::shared_ptr<ParamSFOData>> sfoCache_;
+	struct SFOFile {
+		SFOFile() {}
+		~SFOFile() { sfo_clear(&sfo); }
+		SFOFile(const SFOFile &) = delete;
+		void operator=(const SFOFile &) = delete;
+		param_sfo_t sfo{};
+		bool exists = false;
+	};
+	std::unordered_map<std::string, SFOFile> sfoCache_;
 };

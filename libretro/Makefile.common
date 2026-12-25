@@ -118,7 +118,7 @@ SOURCES_CXX += \
 	$(COMMONDIR)/Thread/Thread.cpp \
 	$(COMMONDIR)/Thread/ThreadManager.cpp \
 	$(COMMONDIR)/System/Display.cpp \
-	$(COMMONDIR)/System/OSD.cpp \
+	$(COMMONDIR)/System/OSD.c \
 	$(COMMONDIR)/ArmCPUDetect.cpp \
 	$(COMMONDIR)/CPUDetect.cpp \
 	$(COMMONDIR)/Buffer.cpp \
@@ -250,7 +250,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/ELF/PBPReader.c \
 	       $(COREDIR)/ELF/SfoFind.c \
 	       $(COREDIR)/ELF/PrxDecrypter.c \
-	       $(COREDIR)/ELF/ParamSFO.cpp \
+	       $(COREDIR)/ELF/ParamSFO.c \
 	       $(COREDIR)/FileSystems/tlzrc.c \
 	       $(COREDIR)/FileSystems/BlockDevices.c \
 	       $(COREDIR)/FileSystems/IsoImage.c \
@@ -340,11 +340,11 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceAac.cpp \
 	       $(COREDIR)/HLE/sceMp4.c \
 	       $(COREDIR)/HLE/sceMp3.cpp \
-	       $(COREDIR)/HLE/sceParseHttp.cpp \
-	       $(COREDIR)/HLE/sceParseUri.cpp \
+	       $(COREDIR)/HLE/sceParseHttp.c \
+	       $(COREDIR)/HLE/sceParseUri.c \
 	       $(COREDIR)/HLE/scePower.c \
 	       $(COREDIR)/HLE/scePsmf.cpp \
-	       $(COREDIR)/HLE/sceReg.cpp \
+	       $(COREDIR)/HLE/sceReg.c \
 	       $(COREDIR)/HLE/sceRtc.c \
 	       $(COREDIR)/HLE/sceSas.c \
 	       $(COREDIR)/HLE/sceSsl.c \
@@ -403,7 +403,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/MemFault.cpp \
 	       $(COREDIR)/MemMap.cpp \
 	       $(COREDIR)/MemMapFunctions.cpp \
-	       $(COREDIR)/PSPLoaders.cpp \
+	       $(COREDIR)/PSPLoaders.c \
 	       $(COREDIR)/SaveState.cpp \
 	       $(COREDIR)/System.cpp \
 	       $(COREDIR)/Util/AtracTrack.cpp \
@@ -411,6 +411,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/Util/PPGeDraw.cpp \
 	       $(COREDIR)/Util/KL4E.c \
 	       $(COREDIR)/Util/PSARUnpack.cpp \
+	       $(COREDIR)/Util/SafePath.c \
 	       $(COREDIR)/Util/PathUtil.cpp
 
 

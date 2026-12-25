@@ -59,7 +59,7 @@ block_device_t *block_device_open(file_loader_t *loader, char *error, size_t err
 /* Tells the user that the disc is bad, once. */
 void block_device_report_error(block_device_t *device);
 
-/* In Core/PSPLoaders.cpp. */
+/* In Core/PSPLoaders.c. */
 void notify_disc_read_error(const char *path);
 
 #ifdef __cplusplus

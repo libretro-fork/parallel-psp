@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "Common/Data/Text/I18n.h"
+#include "Common/Data/Text/Translate.h"
 #include "Common/Data/Format/IniFile.h"
 #include "Common/File/VFS/VFS.h"
 #include "Common/Log.h"
@@ -222,4 +223,8 @@ I18NCategory *GetI18NCategory(I18NCat category) {
 	I18NCategory *cat = g_i18nrepo.GetCategory(category);
 	_dbg_assert_(cat);
 	return cat;
+}
+
+const char *translate_error(const char *text) {
+	return T_cstr(I18NCat::ERRORS, text, nullptr);
 }

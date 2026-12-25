@@ -60,7 +60,6 @@
 #include "Core/FileSystems/VirtualDiscFileSystem.h"
 #include "Core/Loaders.h"
 #include "Core/PSPLoaders.h"
-#include "Core/ELF/ParamSFO.h"
 #include "Core/SaveState.h"
 #include "Common/ExceptionHandlerSetup.h"
 #include "GPU/GPUCommon.h"
@@ -73,8 +72,6 @@ enum CPUThreadState {
 	CPU_THREAD_RUNNING,
 };
 
-ParamSFOData g_paramSFO;
-ParamSFOData g_paramSFORaw;
 static GlobalUIState globalUIState;
 CoreParameter g_CoreParameter;
 static file_loader_t *g_loadedFile;
@@ -223,10 +220,10 @@ static void MountFileSystems() {
 	pspfs_mount("flash0:", directory_file_system((g_Config.nandRootDirectory / "flash0").c_str(), FS_FLAG_FLASH));
 	pspfs_mount("flash1:", directory_file_system((g_Config.nandRootDirectory / "flash1").c_str(), FS_FLAG_FLASH));
 
-	// NOTE: We don't handle the host0: mount here, it's in Load_PSP_ELF_PBP.
+	// NOTE: We don't handle the host0: mount here, it's in load_file().
 
 	if (g_RemasterMode) {
-		const std::string gameId = g_paramSFO.GetDiscID();
+		const std::string gameId = game_id();
 		const Path exdataPath = GetSysDirectory(DIRECTORY_EXDATA) / gameId;
 		if (File::Exists(exdataPath)) {
 			pspfs_mount("exdata0:", directory_file_system(exdataPath.c_str(), FS_FLAG_SIMULATE_FAT32 | FS_FLAG_CARD));
@@ -249,6 +246,7 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 	// Seems to be the safest place currently..
 	Memory::g_MemorySize = Memory::RAM_NORMAL_SIZE; // 32 MB of ram by default
 	Memory::g_UserPartitionSize = 0;
+	char error[512] = "";
 
 	g_RemasterMode = false;
 	g_DoubleTextureCoordinates = false;
@@ -263,19 +261,19 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 	case CONTENT_PSP_ISO_NP:
 	case CONTENT_PSP_DISC_DIRECTORY:
 		// Doesn't take ownership of fileLoader. We store it in g_loadedFile later.
-		if (!MountGameISO(fileLoader, content.device, errorString)) {
-			*errorString = "Failed to mount ISO file: " + *errorString;
+		if (!mount_disc(fileLoader, content.device, error, sizeof(error))) {
+			*errorString = std::string("Failed to mount ISO file: ") + error;
 			return false;
 		}
-		if (LoadParamSFOFromDisc()) {
-			InitMemorySizeForGame();
+		if (load_disc_sfo()) {
+			set_memory_size();
 		}
 
 		if (type == CONTENT_PSP_ISO_NP && ((DumpFileType)g_Config.iDumpFileTypes & DumpFileType::PBP_ISO)) {
-			std::string title = SanitizeString(g_paramSFO.GetValueString("TITLE"), StringRestriction::AlphaNumDashUnderscore, 0, 100);
-			std::string filename = title + "-" + g_paramSFO.GetDiscID() + ".iso";
+			std::string title = SanitizeString(sfo_text(&game_sfo, "TITLE"), StringRestriction::AlphaNumDashUnderscore, 0, 100);
+			std::string filename = title + "-" + game_id() + ".iso";
 			Path path = GetSysDirectory(DIRECTORY_DUMP) / filename;
-			DumpDiscAsync(g_CoreParameter.fileToStart, path, title);
+			dump_disc(g_CoreParameter.fileToStart.c_str(), path.c_str());
 		} else if (type == CONTENT_PSP_DISC_DIRECTORY) {
 			// Check for existence of ppsspp-index.lst - if it exists, the user likely knows what they're doing.
 			// TODO: Better would be to check that it was loaded successfully.
@@ -292,9 +290,9 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 		// This is normal for homebrew.
 		// ERROR_LOG(Log::Loader, "PBP directory resolution failed.");
 	{
-		const bool hasSFO = LoadParamSFOFromPBP(fileLoader);
-		if (hasSFO) {
-			InitMemorySizeForGame();
+		bool homebrew;
+		if (load_pbp_sfo(fileLoader, &homebrew)) {
+			set_memory_size();
 		}
 		// Homebrew written for a PSP-2000+ under custom firmware (e.g. 3.71 M33) can use the top
 		// 32MB of RAM (0x0A000000-0x0C000000) directly, without MEMSIZE=1 in its PARAM.SFO. There
@@ -303,8 +301,6 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 		// work this way (#8925). Map the memory, but don't grow the partition into it: MEMSIZE=1
 		// would, and the program would then overwrite its own heap and stacks.
 		// Homebrew is identified by the MG ("memory stick game") category, or no PARAM.SFO at all.
-		// (g_paramSFO only gets a few keys copied over for a PBP, so the category is in the raw copy.)
-		const bool homebrew = !hasSFO || g_paramSFORaw.GetValueString("CATEGORY") == "MG";
 		if (homebrew && Memory::g_PSPModel != PSP_MODEL_FAT && Memory::g_MemorySize == Memory::RAM_NORMAL_SIZE) {
 			INFO_LOG(Log::Loader, "Homebrew PBP: mapping the PSP-2000 extra RAM, outside the user partition");
 			Memory::g_MemorySize = Memory::RAM_DOUBLE_SIZE;
@@ -322,7 +318,7 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 		// Try to grab the disc ID from the filename or GE dump.
 		if (DiscIDFromGEDumpPath(g_CoreParameter.fileToStart, fileLoader, &geDumpDiscID)) {
 			// Store in SFO, otherwise it'll generate a fake disc ID.
-			g_paramSFO.SetValue("DISC_ID", geDumpDiscID, 16);
+			sfo_set_text(&game_sfo, "DISC_ID", geDumpDiscID.data(), geDumpDiscID.size(), 16);
 			gameTitle = g_CoreParameter.fileToStart.GetFilename();
 		}
 		break;
@@ -347,11 +343,11 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 	}
 
 	// OK, pretty confident we have a PSP game.
-	if (g_paramSFO.IsValid()) {
-		gameTitle = SanitizeString(g_paramSFO.GetValueString("TITLE"), StringRestriction::NoLineBreaksOrSpecials);
+	if (game_sfo.count) {
+		gameTitle = SanitizeString(sfo_text(&game_sfo, "TITLE"), StringRestriction::NoLineBreaksOrSpecials);
 	}
 
-	const std::string id = g_paramSFO.GetValueString("DISC_ID");
+	const std::string id = sfo_text(&game_sfo, "DISC_ID");
 	const std::string windowTitle = id.empty() ? gameTitle : id + " : " + gameTitle;
 	INFO_LOG(Log::Loader, "%s", windowTitle.c_str());
 
@@ -363,7 +359,7 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 	// Here we have read the PARAM.SFO, let's see if we need any compatibility overrides.
 	// Homebrew get fake disc IDs assigned to the global paramSFO, so they shouldn't clash with real games.
 
-	std::string discId = g_paramSFO.GetDiscID();
+	std::string discId = game_id();
 	g_CoreParameter.compat.Load(discId);
 	ShowCompatWarnings(g_CoreParameter.compat);
 
@@ -418,49 +414,34 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 	// above. Keep them after the mount, before any kernel or game module can be loaded.
 	HLECheckModuleAvailability();
 
-	// Game-specific settings are load from for example Load_PSP_ISO (which calls g_Config.LoadGameConfig).
+	// Game-specific settings are load from for example load_disc() (which calls config_load_game).
 	// We can't do things that depend on these before the below switch. So for example, the adjustment of the GPU core
 	// to software has now been moved below it.
 
 	switch (type) {
 	case CONTENT_PSP_PBP_DIRECTORY:
-	{
-		const std::string dir = Path(fileLoader->path).GetDirectory();
-		size_t pos = dir.find("PSP/GAME/");
-		if (pos != std::string::npos) {
-			pspfs_set_starting_directory(("ms0:/" + dir.substr(pos)).c_str());
-		}
-		if (!Load_PSP_ELF_PBP(fileLoader, discId, g_CoreParameter.loadGameConfigs, errorString)) {
-			return false;
-		}
-		break;
-	}
-	// Looks like a wrong fall through but is not, both paths are handled above.
-
 	case CONTENT_PSP_PBP:
 	case CONTENT_PSP_ELF:
-	{
-		INFO_LOG(Log::Loader, "File is an ELF or loose PBP %s", fileLoader ? fileLoader->path : "");
-		if (!Load_PSP_ELF_PBP(fileLoader, discId, g_CoreParameter.loadGameConfigs, errorString)) {
-			ERROR_LOG(Log::Loader, "Failed to load ELF or loose PBP: %s", errorString->c_str());
+		INFO_LOG(Log::Loader, "File is an ELF or loose PBP %s", fileLoader->path);
+		if (!load_file(fileLoader->path, error, sizeof(error))) {
+			*errorString = error;
+			ERROR_LOG(Log::Loader, "Failed to load ELF or loose PBP: %s", error);
 			return false;
 		}
 		break;
-	}
 
 	case CONTENT_PSP_ISO:
 	case CONTENT_PSP_ISO_NP:
 	case CONTENT_PSP_DISC_DIRECTORY:	// behaves the same as the mounting is already done by now
 		pspfs_set_starting_directory("disc0:/PSP_GAME/USRDIR");
-		if (!Load_PSP_ISO(fileLoader, errorString)) {
+		if (!load_disc(error, sizeof(error))) {
+			*errorString = error;
 			return false;
 		}
 		break;
 
 	case CONTENT_GE_DUMP:
-		if (!Load_PSP_GE_Dump(fileLoader, errorString)) {
-			return false;
-		}
+		load_ge_dump(fileLoader);
 		break;
 
 	default:
@@ -498,7 +479,7 @@ void CPU_Shutdown(bool success) {
 	Memory::Shutdown();
 	HLEPlugins::Shutdown();
 
-	DumpDiscCancel();
+	dump_disc_stop();
 	file_loader_close(g_loadedFile);
 	g_loadedFile = nullptr;
 
@@ -694,8 +675,7 @@ void PSP_Shutdown(bool success) {
 	if (cpuInitialized)
 		CPU_Shutdown(success);
 	GPU_Shutdown();
-	g_paramSFO.Clear();
-	g_paramSFORaw.Clear();
+	sfo_clear(&game_sfo);
 
 	currentMIPS = nullptr;
 
@@ -756,7 +736,7 @@ void DumpFileIfEnabled(const u8 *dataPtr, const u32 length, std::string_view nam
 	}
 
 	const char *extension = DumpFileTypeToFileExtension(type);
-	std::string filenameToDumpTo = g_paramSFO.GetDiscID() + "_" + std::string(name);
+	std::string filenameToDumpTo = std::string(game_id()) + "_" + std::string(name);
 	if (!endsWithNoCase(filenameToDumpTo, extension)) {
 		filenameToDumpTo += extension;
 	}
@@ -807,6 +787,6 @@ const CompatFlags *psp_compat_flags() {
 	return &PSP_CoreParameter().compat.flags();
 }
 
-void psp_disc_id(char *out, size_t size) {
-	truncate_cpy(out, size, g_paramSFO.GetDiscID());
+const char *psp_boot_path() {
+	return PSP_CoreParameter().fileToStart.c_str();
 }

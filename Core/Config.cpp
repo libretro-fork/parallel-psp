@@ -658,6 +658,10 @@ float config_display_aspect() {
 	return (layout.bDisplayStretch ? 1.0f : layout.fDisplayAspectRatio) * (480.0f / 272.0f);
 }
 
+void config_load_game(const char *id) {
+	g_Config.LoadGameConfig(id);
+}
+
 int config_io_timing() {
 	return g_Config.iIOTimingMethod;
 }

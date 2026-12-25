@@ -28,7 +28,7 @@
 #include "Core/HW/MediaEngine.h"
 #include "Common/LogOnce.h"
 #include "Core/System.h"
-#include "Core/ELF/ParamSFO.h"
+#include "Core/PSPLoaders.h"
 
 #include "GPU/GPUState.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
@@ -80,7 +80,7 @@ GPU_Vulkan::GPU_Vulkan(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 	drawEngine_.InitDeviceObjects();  // Creates important things like the pipeline layout. Required for loading the disk cache.
 
 	// Load shader cache.
-	std::string discID = g_paramSFO.GetDiscID();
+	std::string discID = game_id();
 	if (discID.size()) {
 		File::CreateFullPath(GetSysDirectory(DIRECTORY_APP_CACHE));
 		shaderCachePath_ = GetSysDirectory(DIRECTORY_APP_CACHE) / (discID + ".vkshadercache");

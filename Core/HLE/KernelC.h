@@ -34,6 +34,9 @@ extern "C" {
 void sceKernelExitGame(void);
 u32 sceKernelLoadModule(const char *name, u32 flags, u32 optionAddr);
 int sceKernelLoadModuleBufferUsbWlan(u32 size, u32 bufPtr, u32 flags, u32 lmoptionPtr);
+/* Loads the program and has it run. False, with an error, if it can't. */
+bool kernel_load_exec(const char *path, char *error, size_t size);
+void kernel_load_ge_dump(const char *path);
 /* Which loaded module and section the address falls in, as "EBOOT.BIN.text+1234". */
 bool DescribeModuleAddress(u32 address, char *buffer, size_t bufferSize);
 

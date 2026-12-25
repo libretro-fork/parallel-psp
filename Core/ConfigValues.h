@@ -34,8 +34,6 @@ struct ConfigBlock {
 	virtual size_t Size() const { return sizeof(ConfigBlock); }  // For sanity checks
 };
 
-constexpr int PSP_MODEL_FAT = 0;
-constexpr int PSP_MODEL_SLIM = 1;
 constexpr int PSP_DEFAULT_FIRMWARE = 660;
 constexpr int VOLUME_OFF = 0;
 constexpr int VOLUME_FULL = 10;

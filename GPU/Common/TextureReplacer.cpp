@@ -33,13 +33,14 @@
 #include "Common/File/VFS/ZipFileReader.h"
 #include "Common/File/FileUtil.h"
 #include "Common/File/VFS/VFS.h"
+#include "Core/Util/SafePath.h"
 #include "Core/Util/PathUtil.h"
 #include "Common/StringUtils.h"
 #include "Common/System/OSD.h"
 #include "Common/Thread/ThreadManager.h"
 #include "Core/Config.h"
 #include "Core/System.h"
-#include "Core/ELF/ParamSFO.h"
+#include "Core/PSPLoaders.h"
 #include "GPU/Common/TextureReplacer.h"
 #include "GPU/Common/TextureDecoder.h"
 
@@ -89,7 +90,7 @@ bool TextureReplacer::LoadPackForTesting(const Path &basePath, std::string *erro
 }
 
 void TextureReplacer::NotifyConfigChanged() {
-	gameID_ = g_paramSFO.GetDiscID();
+	gameID_ = game_id();
 
 	bool wasReplaceEnabled = replaceEnabled_;
 	replaceEnabled_ = g_Config.bReplaceTextures;
@@ -189,7 +190,7 @@ bool TextureReplacer::LoadIni(std::string *error, bool notify) {
 		if (ini.GetOrCreateSection("games")->Get(gameID_.c_str(), &overrideFilename)) {
 			if (overrideFilename == "true") {
 				// Ignore it
-			} else if (HasParentDirComponent(overrideFilename)) {
+			} else if (path_has_parent(overrideFilename.data(), overrideFilename.size())) {
 				// Same reason the [hashes] filenames are checked: for a directory-backed pack,
 				// DirectoryReader resolves this against the pack directory, so "../.." reaches
 				// anything on disk. Third-party packs are just downloads.
@@ -392,7 +393,7 @@ bool TextureReplacer::LoadIniValues(IniFile &ini, VFSBackend *dir, bool isOverri
 			if (sscanf(k, "%16llx%8x_%d", &key.cachekey, &key.hash, &level) >= 1) {
 				// Reject path traversal: a "../" component could make us read
 				// or write files outside the texture pack directory.
-				if (HasParentDirComponent(v)) {
+				if (path_has_parent(v.data(), v.size())) {
 					ERROR_LOG(Log::TexReplacement, "Ignoring texture filename with parent dir component: %s", std::string(v).c_str());
 					continue;
 				}

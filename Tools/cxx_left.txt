@@ -87,7 +87,6 @@ Common/Serialize/Serializer.cpp
 Common/StringUtils.cpp
 Common/SysError.cpp
 Common/System/Display.cpp
-Common/System/OSD.cpp
 Common/Thread/ParallelLoop.cpp
 Common/Thread/ParkingLot.cpp
 Common/Thread/Thread.cpp
@@ -113,7 +112,6 @@ Core/Dialog/PSPPlaceholderDialog.cpp
 Core/Dialog/PSPSaveDialog.cpp
 Core/Dialog/PSPScreenshotDialog.cpp
 Core/Dialog/SavedataParam.cpp
-Core/ELF/ParamSFO.cpp
 Core/Font/PGF.cpp
 Core/HLE/AdhocLinkState.cpp
 Core/HLE/AtracCtx.cpp
@@ -147,10 +145,7 @@ Core/HLE/sceNetInet.cpp
 Core/HLE/sceNetResolver.cpp
 Core/HLE/sceNp.cpp
 Core/HLE/sceNp2.cpp
-Core/HLE/sceParseHttp.cpp
-Core/HLE/sceParseUri.cpp
 Core/HLE/scePsmf.cpp
-Core/HLE/sceReg.cpp
 Core/HLE/sceUtility.cpp
 Core/HLE/sceVideocodec.cpp
 Core/HW/Atrac3Standalone.cpp
@@ -257,7 +252,6 @@ Core/MIPS/x86/X64IRRegCache.cpp
 Core/MemFault.cpp
 Core/MemMap.cpp
 Core/MemMapFunctions.cpp
-Core/PSPLoaders.cpp
 Core/SaveState.cpp
 Core/System.cpp
 Core/Util/AtracTrack.cpp

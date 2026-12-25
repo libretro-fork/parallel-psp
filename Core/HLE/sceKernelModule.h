@@ -207,7 +207,6 @@ void __KernelModuleShutdown();
 
 class MIPSState;
 
-bool __KernelLoadGEDump(MIPSState *mips, std::string_view base_filename, std::string *error_string);
 bool __KernelLoadExec(MIPSState *mips, const char *filename, u32 paramPtr, std::string *error_string);
 // Exposed so sceVshBridge can reuse it directly for vshKernelLoadModuleBufferVSH, matching JPCSP.
 bool __KernelLoadExecFromBuffer(MIPSState *mips, const u8 *data, size_t size, u32 paramPtr, std::string *error_string);

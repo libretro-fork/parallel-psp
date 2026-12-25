@@ -26,6 +26,7 @@
 
 #include "GPU/Common/ReplacedTexture.h"
 #include "GPU/Common/TextureReplacer.h"
+#include "Core/Util/SafePath.h"
 #include "Core/Util/PathUtil.h"
 
 #include "Common/Data/Format/DDSLoad.h"
@@ -246,7 +247,7 @@ void ReplacedTexture::Prepare(VFSBackend *vfs) {
 
 		std::string path(desc_.filenames[i]);
 		// Defense in depth: skip filenames that could escape the pack dir.
-		if (HasParentDirComponent(path)) {
+		if (path_has_parent(path.data(), path.size())) {
 			SetState(ReplacementState::CANCEL_INIT);
 			return;
 		}

@@ -160,7 +160,7 @@ disc before deciding to boot the patch.
 
   It logs `Decrypting tag 2E5E10F0`, loads the ELF (`tag=ELF/PdvApp`), resolves its imports, and
   reads `Diva2Data.cpk` / `Diva2Script.cpk` / `Diva2Sound.cpk` off `disc0:`. Runs without error.
-  (`--mount` is what makes that work: `Load_PSP_ELF_PBP` in `Core/PSPLoaders.cpp` mounts the ISO
+  (`--mount` is what makes that work: `load_file()` in `Core/PSPLoaders.c` mounts the ISO
   on `disc0:`, `umd:` and `umd1:` when booting an ELF or PBP.)
 
 **pkg2zip cannot extract update packages**, so it is not an alternative here. Its PSP path only
@@ -184,7 +184,7 @@ Four pieces:
   its context menu. Deleting takes the whole `PSP/GAME/<DISC_ID>` folder when the update is all
   that's in it, and only `PBOOT.PBP` when a digital game shares the folder - nothing records what
   an install wrote, so the executable is the only part still identifiable afterwards.
-- **`FindGameUpdatePBOOT()` in `Core/PSPLoaders.cpp`** is the boot-time half. Starting a disc looks
+- **`find_update()` in `Core/PSPLoaders.c`** is the boot-time half. Starting a disc looks
   for `ms0:/PSP/GAME/<DISC_ID>/PBOOT.PBP`, and boots that instead of `disc0:/PSP_GAME/SYSDIR/EBOOT.BIN`
   if it's there, leaving the disc mounted.
 

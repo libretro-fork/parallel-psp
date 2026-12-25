@@ -10,7 +10,7 @@
 
 #include "Core/Config.h"
 #include "Core/System.h"
-#include "Core/ELF/ParamSFO.h"
+#include "Core/PSPLoaders.h"
 #include "Core/HW/MediaEngine.h"
 #include "Core/HW/VideoMemory.h"
 #include "Core/HW/TiledVideoSurface.h"
@@ -65,7 +65,7 @@ GPU_D3D12::GPU_D3D12(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 
 	// (deko3d has no pipeline states to make again)
 #ifndef HAVE_DEKO3D
-	std::string discID = g_paramSFO.GetDiscID();
+	std::string discID = game_id();
 	if (discID.size()) {
 		File::CreateFullPath(GetSysDirectory(DIRECTORY_APP_CACHE));
 		shaderCachePath_ = GetSysDirectory(DIRECTORY_APP_CACHE) / (discID + ".d3d12cache");

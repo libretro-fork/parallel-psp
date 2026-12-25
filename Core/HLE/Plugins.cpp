@@ -27,7 +27,7 @@
 #include "Core/Config.h"
 #include "Core/MemMap.h"
 #include "Core/System.h"
-#include "Core/ELF/ParamSFO.h"
+#include "Core/PSPLoaders.h"
 #include "Core/HLE/Plugins.h"
 #include "Core/HLE/sceKernelModule.h"
 
@@ -161,7 +161,7 @@ void Init() {
 		return;
 	}
 
-	std::vector<PluginInfo> plugins = FindPlugins(g_paramSFO.GetDiscID(), g_Config.sLanguageIni);
+	std::vector<PluginInfo> plugins = FindPlugins(game_id(), g_Config.sLanguageIni);
 	prxPlugins.clear();
 	for (auto &plugin : plugins) {
 		if (plugin.memory << 20 > Memory::g_MemorySize) {

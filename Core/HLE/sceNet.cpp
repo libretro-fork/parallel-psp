@@ -38,7 +38,7 @@
 #include "Core/MIPS/MIPS.h"
 #include "Core/Config.h"
 #include "Core/System.h"
-#include "Core/ELF/ParamSFO.h"
+#include "Core/PSPLoaders.h"
 #include "Core/MemMapHelpers.h"
 #include "Common/LogOnce.h"
 #include "Core/CoreTiming.h"
@@ -275,7 +275,7 @@ bool LoadAutoDNS(std::string_view json) {
 	}
 
 	// Load the automatic DNS config for this game - or the defaults.
-	std::string discID = g_paramSFO.GetDiscID();
+	std::string discID = game_id();
 	if (!LoadDNSForGameID(discID, json, &g_infraDNSConfig)) {
 		return false;
 	}
@@ -1172,7 +1172,7 @@ static int sceNetApctlInit(int stackSize, int initPriority) {
 	if (prodCode) {
 		memset(prodCode, 0, structsz);
 		// TODO: Use a 9-characters product id instead of disc id (ie. not null-terminated(VT_UTF8_SPE) and shouldn't be variable size?)
-		std::string discID = g_paramSFO.GetDiscID();
+		std::string discID = game_id();
 		prodCode->type = 1; // VT_UTF8 since we're using DiscID instead of product id
 		memcpy(prodCode->data, discID.c_str(), std::min(ADHOCCTL_ADHOCID_LEN, (int)discID.size()));
 	}

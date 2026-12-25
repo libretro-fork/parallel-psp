@@ -22,7 +22,7 @@
 #include "Common/LogOnce.h"
 #include "Core/Core.h"
 #include "Core/System.h"
-#include "Core/ELF/ParamSFO.h"
+#include "Core/PSPLoaders.h"
 #include "Core/Font/PGF.h"
 #include "Core/Util/PathUtil.h"
 #include "Core/Util/PSARUnpack.h"
@@ -806,9 +806,9 @@ static const char *const g_nandFontPath = "flash0:/font/";
 // all discs declare it in PARAM.SFO, and the version of the updater they carry stands in for the
 // rest. Zero when we can't tell, which asks for nothing beyond the fonts every firmware has.
 static int GameFirmwareVersion() {
-	int version = g_paramSFO.GetSystemVersion();
+	int version = sfo_version_number(sfo_text(&game_sfo, "PSP_SYSTEM_VER"));
 	if (version == 0) {
-		version = ParamSFOData::VersionToInt(ReadMountedDiscUpdaterVersion());
+		version = sfo_version_number(ReadMountedDiscUpdaterVersion().c_str());
 	}
 	return version;
 }

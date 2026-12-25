@@ -67,7 +67,6 @@
 #include "Core/HLE/sceAtrac.h"
 #include "Core/HLE/sceIo.h"
 #include "Core/HLE/KernelWait.h"
-#include "Core/ELF/ParamSFO.h"
 
 #include "GPU/Debugger/Playback.h"
 #include "GPU/GPU.h"
@@ -2153,15 +2152,22 @@ bool __KernelLoadExec(MIPSState *mips, const char *filename, u32 paramPtr, std::
 	return success;
 }
 
+bool kernel_load_exec(const char *path, char *error, size_t size) {
+	std::string error_string;
+	const bool success = __KernelLoadExec(currentMIPS, path, 0, &error_string);
+	truncate_cpy(error, size, error_string);
+	return success;
+}
+
 bool __KernelLoadExecFromBuffer(MIPSState *mips, const u8 *data, size_t size, u32 paramPtr, std::string *error_string) {
 	return __KernelLoadExecFromPtr(mips, data, size, "vshbuffer", paramPtr, error_string);
 }
 
-bool __KernelLoadGEDump(MIPSState *mips, std::string_view base_filename, std::string *error_string) {
+void kernel_load_ge_dump(const char *path) {
 	__KernelLoadReset();
 
 	const u32 codeStartAddr = PSP_GetUserMemoryBase();
-	mips->pc = codeStartAddr;
+	currentMIPS->pc = codeStartAddr;
 
 	GPURecord::WriteRunDumpCode(codeStartAddr);
 
@@ -2173,11 +2179,10 @@ bool __KernelLoadGEDump(MIPSState *mips, std::string_view base_filename, std::st
 	module->nm.entry_addr = codeStartAddr;
 	module->nm.gp_value = -1;
 
-	SceUID threadID = __KernelSetupRootThread(module->GetUID(), (int)base_filename.size(), base_filename.data(), 0x20, 0x1000, 0);
+	SceUID threadID = __KernelSetupRootThread(module->GetUID(), (int)strlen(path), path, 0x20, 0x1000, 0);
 	__KernelSetThreadRA(threadID, NID_MODULERETURN);
 
 	__KernelStartIdleThreads(module->GetUID());
-	return true;
 }
 
 int __KernelGPUReplay() {

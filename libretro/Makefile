@@ -594,11 +594,13 @@ test/disctest: test/disctest.c $(DISC_SOURCES)
 FS_SOURCES = $(DISC_SOURCES) ../Common/File/HostFile.c ../Core/FileSystems/FileSystem.c \
 	../Core/FileSystems/MetaFileSystem.c ../Core/FileSystems/DirectoryFileSystem.c \
 	../Core/FileSystems/VirtualDiscFileSystem.c
-test/fstest: test/fstest.c $(FS_SOURCES)
-	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lpthread -lm -ldl
+test/fstest: test/fstest.c test/statestub.h $(FS_SOURCES) ../Core/PSPLoaders.c ../Core/ELF/ParamSFO.c \
+	../Core/FileSystems/BlobFileSystem.c ../Core/FileSystems/ISOFileSystem.c ../Core/HDRemaster.c ../Core/Util/SafePath.c
+	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -lpthread -lm -ldl
 
 # System calls on files.
 test/iotest: test/iotest.c test/statestub.h $(FS_SOURCES) ../Core/HLE/sceIo.c \
+	../Core/HLE/sceParseHttp.c ../Core/HLE/sceParseUri.c ../Core/HLE/sceReg.c \
 	../Core/HLE/KernelObject.c ../Core/HLE/KernelWait.c ../Core/HLE/UidList.c
 	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -lpthread -lm -ldl
 

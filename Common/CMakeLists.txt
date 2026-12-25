@@ -93,6 +93,7 @@ add_library(Common STATIC
 	Data/Format/ZIMLoad.h
 	Data/Text/I18n.cpp
 	Data/Text/I18n.h
+	Data/Text/Translate.h
 	Data/Text/Parsers.cpp
 	Data/Text/Parsers.h
 	Data/Text/StringWriter.h
@@ -211,7 +212,7 @@ add_library(Common STATIC
 	System/Display.h
 	System/AudioOutput.h
 	System/System.h
-	System/OSD.cpp
+	System/OSD.c
 	System/OSD.h
 	Thread/Channel.h
 	Thread/ParallelLoop.cpp

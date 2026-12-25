@@ -37,6 +37,10 @@ int config_memstick_size_gb(void);
 bool config_accurate_free_space(void);
 /* The host's directory with the save data of all games. False if it doesn't fit. */
 bool config_savedata_dir(char *out, size_t size);
+/* The settings of one game on top of those for all, if there are any. */
+void config_load_game(const char *id);
+/* What the frontend was told to run. */
+const char *psp_boot_path(void);
 /* The ID of the game that runs, "ULUS12345". */
 void psp_disc_id(char *out, size_t size);
 

@@ -129,7 +129,7 @@ Five distinct causes, each of which stopped a whole band of versions:
   booting - which is what 1.50 through 5.50 did. The check is one-directional, older is always
   accepted, and nothing tried to migrate anything, so we report 1.
 
-- **`sceRegCloseRegistry` dropping categories another opener still owned.** See `sceReg.cpp`; the
+- **`sceRegCloseRegistry` dropping categories another opener still owned.** See `sceReg.c`; the
   VSH's alarm scan nests registry opens and this cost it its own open category.
 
 ### Sony renumbered the kernel NIDs, and that is what blocked everything below 6.60
@@ -325,7 +325,7 @@ had been missed on two earlier passes because it logs as `: error 8002012e` rath
 - **`sceHprm_driver/sceHprmReadLatch` (0xE9B776BE)** implemented and its output struct actually
   zeroed, matching JPCSP. Correct, but did not affect the blank screen.
 - **flash1 is now mounted** when a dump sits next to the flash0 one. `sceReg` serves a compiled-in
-  snapshot of some real PSP's registry (`Core/HLE/sceReg.cpp`) rather than reading the volume, and
+  snapshot of some real PSP's registry (`Core/HLE/sceReg.c`) rather than reading the volume, and
   a genuine dump has only `registry/system.dreg` and `.ireg`. **`flash1:/registry/init.dat` must
   stay absent** - an earlier note here said creating one "changes nothing", which is wrong. VSH
   stats it twice during startup, and *finding* it means "reinitialize the registry": it then calls

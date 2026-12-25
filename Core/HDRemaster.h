@@ -34,7 +34,7 @@ extern "C" {
 #endif
 
 /* This bool is the key to having the HD remasters work.
- * We keep it set to false by default in PSPLoaders.cpp
+ * We keep it set to false by default in PSPLoaders.c
  * in order to keep the 99% of other PSP games working happily. */
 extern bool g_RemasterMode;
 extern bool g_DoubleTextureCoordinates;

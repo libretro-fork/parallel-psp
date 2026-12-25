@@ -1,113 +1,85 @@
-// Copyright (c) 2012- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* PARAM.SFO: what a disc, a package or saved data says about itself, as values with names. To look one up
+ * in a file as it is there is sfo_find() in SfoFind.h. */
 
 #pragma once
 
-#include <string_view>
-#include <map>
-#include <vector>
+#include <stddef.h>
+#include <boolean.h>
 
 #include "Common/CommonTypes.h"
-#include "Common/Log.h"
 
-class Path;
+typedef enum
+{
+	SFO_INT,
+	SFO_TEXT,
+	SFO_DATA
+} sfo_type_t;
 
-class ParamSFOData {
-public:
-	void SetValue(std::string_view key, unsigned int value, int max_size);
-	void SetValue(std::string_view key, std::string_view value, int max_size);
-	void SetValue(std::string_view key, const u8 *value, unsigned int size, int max_size);
+typedef struct
+{
+	sfo_type_t type;
+	u32 key;       /* where it is in pool, as is what follows */
+	u32 value;     /* text and data, with a NUL after it */
+	u32 size;      /* without the NUL */
+	u32 room;
+	int number;
+	int max_size;  /* what it gets in the file */
+} sfo_entry_t;
 
-	int GetValueInt(std::string_view key) const;
-	std::string GetValueString(std::string_view key) const;  // Common keys: "TITLE", "DISC_VERSION"
-	bool HasKey(std::string_view key) const;
-	const u8 *GetValueData(std::string_view key, unsigned int *size) const;
+/* Starts as zeroes. */
+typedef struct
+{
+	sfo_entry_t *entries;  /* by name */
+	int count;
+	int capacity;
+	char *pool;
+	u32 pool_used;
+	u32 pool_size;
+} param_sfo_t;
 
-	std::vector<std::string> GetKeys() const;
-	std::string GenerateFakeID(const Path &filename) const;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-	std::string GetDiscID();
+void sfo_clear(param_sfo_t *sfo);
+/* Adds what is in the file. False if it isn't one, or is damaged. */
+bool sfo_read(param_sfo_t *sfo, const u8 *file, size_t size);
+/* The file, to be freed, with zeroes after it up to a multiple of 16 bytes: the hash of saved data
+ * needs those. NULL without memory for it. */
+u8 *sfo_write(const param_sfo_t *sfo, size_t *size);
 
-	// PSP_SYSTEM_VER, the firmware a disc says it needs, as major * 100 + minor - "2.60" gives
-	// 260, which sorts the way you'd want. Zero if the key is missing or unparseable; homebrew
-	// often leaves it out, but retail discs practically always set it.
-	int GetSystemVersion() const;
+/* The value may be one of sfo's own. Without memory for it nothing changes. */
+void sfo_set_int(param_sfo_t *sfo, const char *key, int value, int max_size);
+void sfo_set_text(param_sfo_t *sfo, const char *key, const char *text, size_t len, int max_size);
+void sfo_set_data(param_sfo_t *sfo, const char *key, const void *data, u32 size, int max_size);
+void sfo_remove(param_sfo_t *sfo, const char *key);
 
-	// The same conversion on its own, for versions that come from somewhere other than this SFO.
-	static int VersionToInt(std::string_view version);
+bool sfo_has(const param_sfo_t *sfo, const char *key);
+/* 0, "" and NULL if there is no value of that type. The others are good until sfo changes. */
+int sfo_int(const param_sfo_t *sfo, const char *key);
+const char *sfo_text(const param_sfo_t *sfo, const char *key);
+const u8 *sfo_data(const param_sfo_t *sfo, const char *key, u32 *size);
 
-	// This allocates a buffer (*paramsfo) using new[], whose size is zero-filled up to a multiple of 16 bytes.
-	// This is required for SavedataParam::BuildHash.
-	void WriteSFO(u8 **paramsfo, size_t *size) const;
+/* "2.60" gives 260, which sorts the way you'd want. 0 if it isn't a version. */
+int sfo_version_number(const char *version);
 
-	bool ReadSFO(const u8 *paramsfo, size_t size);
-	bool ReadSFO(const std::vector<u8> &paramsfo) {
-		if (!paramsfo.empty()) {
-			return ReadSFO(&paramsfo[0], paramsfo.size());
-		} else {
-			return false;
-		}
-	}
-
-	bool IsValid() const { return !values.empty(); }
-	void Clear();
-
-	enum ValueType {
-		VT_INT,
-		VT_UTF8,
-		VT_UTF8_SPE	// raw data in u8
-	};
-
-	class ValueData {
-	public:
-		ValueType type = VT_INT;
-		int max_size = 0;  // Is this meaningful for non-strings?
-		std::string s_value;
-		int i_value = 0;
-
-		std::vector<u8> u_value;
-
-		void SetData(const u8* data, int size) {
-			u_value = std::vector<u8>(data, data + size);
-		}
-	};
-
-private:
-	std::map<std::string, ValueData, std::less<>> values;
-};
-
-// Utilities for parsing the information.
-
-// Guessed from GameID, not necessarily accurate
-// Can't change the order of these.
-enum class GameRegion {
-	JAPAN,
-	USA,
-	EUROPE,
-	HONGKONG,
-	ASIA,
-	KOREA,
-	COUNT,
-	HOMEBREW = COUNT,
-	UNKNOWN,
-	INTERNAL,
-	TEST,
-	DIAGNOSTIC,
-	FIRMWARE,
-	VSH,
-};
-
+#ifdef __cplusplus
+}
+#endif

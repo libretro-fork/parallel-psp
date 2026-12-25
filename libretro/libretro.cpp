@@ -45,7 +45,7 @@
 #include "Core/CoreTiming.h"
 #include "Core/HW/Display.h"
 #include "Core/CwCheat.h"
-#include "Core/ELF/ParamSFO.h"
+#include "Core/PSPLoaders.h"
 
 #include "GPU/GPUState.h"
 #include "GPU/GPUCommon.h"
@@ -1919,14 +1919,14 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code) {
 
 static void ApplyCheatReset() {
    // Init Cheat Engine
-   CWCheatEngine cheatEngineObj(g_paramSFO.GetDiscID());
+   CWCheatEngine cheatEngineObj(game_id());
    CWCheatEngine *cheatEngine = &cheatEngineObj;
    Path file=cheatEngine->CheatFilename();
 
    // Output cheats to cheat file
    FILE *outFile = File::OpenCFile(file, "wb");
    if (outFile != nullptr) {
-      fprintf(outFile, "_S %s\n", g_paramSFO.GetDiscID().c_str());
+      fprintf(outFile, "_S %s\n", game_id());
       fclose(outFile);
    }
 
@@ -1942,7 +1942,7 @@ static void ApplyCheatReset() {
 
 static void ApplyCheatSet(unsigned index, bool enabled, const char *code) {
    // Initialize Cheat Engine
-   CWCheatEngine cheatEngineObj(g_paramSFO.GetDiscID());
+   CWCheatEngine cheatEngineObj(game_id());
    CWCheatEngine *cheatEngine = &cheatEngineObj;
    cheatEngine->CreateCheatFile();
    Path file=cheatEngine->CheatFilename();
@@ -1996,7 +1996,7 @@ static void ApplyCheatSet(unsigned index, bool enabled, const char *code) {
    // Output cheats to cheat file
    FILE *outFile = File::OpenCFile(file, "wb");
    if (outFile != nullptr) {
-      fprintf(outFile, "_S %s\n", g_paramSFO.GetDiscID().c_str());
+      fprintf(outFile, "_S %s\n", game_id());
       for (const std::string &cheat : cheats) {
          fprintf(outFile, "_C%s\n", cheat.c_str());
       }

@@ -20,6 +20,9 @@
 #include "Core/HLE/KernelObject.h"
 #include "Core/HLE/KernelWait.h"
 #include "Core/HLE/sceIo.h"
+#include "Core/HLE/sceParseHttp.h"
+#include "Core/HLE/sceParseUri.h"
+#include "Core/HLE/sceReg.h"
 #include "Core/HW/MemoryStick.h"
 #include "ext/libkirk/amctrl.h"
 
@@ -497,6 +500,134 @@ static void test_encrypted(void)
 	CHECK(CALL1("sceIoClose", fd) == 0);
 }
 
+/* The registry: what a program gets is never more than it asked for. */
+static void test_registry(void)
+{
+	u8 *out = GetPointerWriteUnchecked(OUT);
+	int category, count, version;
+
+	Register_sceReg();
+	__RegInit();
+	CHECK(CALL3("sceRegOpenRegistry", DATA, 2, OUT) == 0);
+	CHECK(call("sceRegOpenCategory", 0, path("/CONFIG/SYSTEM"), 1, OUT, 0, 0) == 0);
+	category = ReadUnchecked_U32(OUT);
+	CHECK(category == 1337);
+	CHECK(CALL2("sceRegGetKeysNum", category, OUT) == 0);
+	count = ReadUnchecked_U32(OUT);
+	CHECK(count > 3);
+	memset(out, 0xEE, 27 * (count + 2));
+	CHECK(CALL3("sceRegGetKeys", category, OUT, 2) == 0);
+	CHECK(!strcmp((char *)out, "owner_name") && !strcmp((char *)out + 27, "backlight_brightness") && out[54] == 0xEE);
+	CHECK(CALL3("sceRegGetKeys", category, OUT, count + 1) == 0);
+	CHECK(!strcmp((char *)out + 27 * (count - 1), "CHARACTER_SET") && out[27 * count] == 0xEE);
+
+	/* Bytes and text are cut off, a number is there or it isn't. */
+	memset(out, 0xEE, 16);
+	CHECK(call("sceRegGetKeyValueByName", category, path("first_boot_tick"), OUT, 4, 0, 0) == 0);
+	CHECK(!memcmp(out, "\307\216\216\266\356", 5));
+	memset(out, 0xEE, 16);
+	CHECK(call("sceRegGetKeyValueByName", category, path("umd_autoboot"), OUT, 2, 0, 0) == 0 && out[0] == 0xEE);
+	CHECK(call("sceRegGetKeyValueByName", category, path("umd_autoboot"), OUT, 4, 0, 0) == 0 && ReadUnchecked_U32(OUT) == 1);
+	CHECK(call("sceRegGetKeyValueByName", category, path("nothing"), OUT, 4, 0, 0) < 0);
+	CHECK(call("sceRegGetKeyValue", category, count, OUT, 4, 0, 0) < 0 && call("sceRegGetKeyValue", category, -1, OUT, 4, 0, 0) < 0);
+
+	/* One slash too many at the end is fine, more aren't. */
+	CHECK(call("sceRegOpenCategory", 0, path("CONFIG/"), 1, OUT, 0, 0) == 0 && ReadUnchecked_U32(OUT) == 1338);
+	CHECK(call("sceRegOpenCategory", 0, path("//CONFIG"), 1, OUT, 0, 0) < 0 && ReadUnchecked_U32(OUT) == 0xFFFFFFFF);
+	CHECK(call("sceRegOpenCategory", 0, path("/CONFIG/SYSTEM/owner_name"), 1, OUT, 0, 0) < 0);
+	CHECK(call("sceRegOpenCategory", 0, path("/CONFIG/SYST"), 1, OUT, 0, 0) < 0);
+
+	/* A state, and the ones from before it had the number of times the registry is open and the next handle. */
+	loading   = false;
+	state_bad = false;
+	state_at  = 0;
+	__RegDoState(NULL);
+	CHECK(!state_bad);
+	for (version = 3; version; version--)
+	{
+		state_size = state_at - 4 * (3 - version);
+		memcpy(state + 16, &version, sizeof(version));
+		__RegShutdown();
+		loading  = true;
+		state_at = 0;
+		__RegDoState(NULL);
+		CHECK(!state_bad && state_at == state_size);
+		CHECK(CALL2("sceRegGetKeysNum", category, OUT) == 0 && (int)ReadUnchecked_U32(OUT) == count);
+		CHECK(call("sceRegOpenCategory", 0, path("/DATA"), 1, OUT, 0, 0) == 0 && ReadUnchecked_U32(OUT) == 1339);
+		state_at += 4 * (3 - version);
+	}
+	state_size = state_at;
+	version    = 3;
+	memcpy(state + 16, &version, sizeof(version));
+	while (state_size--)
+	{
+		state_at  = 0;
+		state_bad = false;
+		__RegDoState(NULL);
+		CHECK(state_bad);
+	}
+	state_bad = false;
+	__RegShutdown();
+}
+
+/* The answer of a web server: the length of what is found of it, which has to be there as text. */
+static bool http_value(const char *headers, const char *name, const char *want)
+{
+	const int len = (int)strlen(headers);
+	int result;
+
+	memcpy(GetPointerWriteUnchecked(DATA), headers, len);
+	WriteUnchecked_U32(0, OUT + 4);
+	result = call("sceParseHttpResponseHeader", DATA, len, path(name), OUT, OUT + 4, 0);
+	if (!want)
+		return result < 0 && ReadUnchecked_U32(OUT) == 0;
+	return result == (int)strlen(want) && ReadUnchecked_U32(OUT + 4) == (u32)result && !memcmp(GetPointerUnchecked(ReadUnchecked_U32(OUT)), want, result);
+}
+
+static bool http_status(const char *headers, int code, const char *comment)
+{
+	const int len = (int)strlen(headers);
+	int result;
+
+	memcpy(GetPointerWriteUnchecked(DATA), headers, len);
+	cpu.r[MIPS_REG_T2] = OUT + 16;
+	result = call("sceParseHttpStatusLine", DATA, len, OUT, OUT + 4, OUT + 8, OUT + 12);
+	if (!comment)
+		return result < 0;
+	return result == 0 && ReadUnchecked_U32(OUT) == 1 && ReadUnchecked_U32(OUT + 4) == 0 && (int)ReadUnchecked_U32(OUT + 8) == code &&
+		ReadUnchecked_U32(OUT + 16) == strlen(comment) && !memcmp(GetPointerUnchecked(ReadUnchecked_U32(OUT + 12)), comment, strlen(comment));
+}
+
+static void test_web(void)
+{
+	static const char answer[] = "HTTP/1.0 200 OK\r\nContent-Length:  12 \r\n Server : x:y\r\nEmpty:\r\nAlone\r\nLast: z";
+
+	Register_sceParseHttp();
+	CHECK(http_value(answer, "content-length", "12 "));
+	CHECK(http_value(answer, " Server ", "x:y"));
+	CHECK(http_value(answer, "Empty", ""));
+	CHECK(http_value(answer, "Alone", ""));
+	CHECK(http_value(answer, "Last", "z"));
+	CHECK(http_value(answer, "Las", NULL));
+	CHECK(http_value("", "Last", NULL));
+	CHECK(http_status(answer, 200, " OK"));
+	CHECK(http_status("junk HTTP/1.0  404", 404, ""));
+	/* The comment, and not the same text somewhere before it. */
+	CHECK(http_status("0 HTTP/1.0 500 0 HTTP/1.0\n", 500, " 0 HTTP/1.0"));
+	CHECK(http_status("HTTP/1.0 \n200 OK", 0, NULL));
+	CHECK(http_status("HTTP/1.0 99999999999 OK", 0, NULL));
+	CHECK(http_status("HTTP/1.0", 0, NULL));
+
+	/* An address is put together as it was taken apart. */
+	Register_sceParseUri();
+	CHECK(call("sceUriParse", OUT, path("ftp://me:pw@host:2121/a/b?q#f"), DATA, OUT + 64, 256, 0) == 0);
+	CHECK(call("sceUriBuild", DATA + 512, OUT + 64, 256, OUT, 0xFF, 0) == 0);
+	CHECK(!strcmp((const char *)GetPointerUnchecked(DATA + 512), "ftp://me:pw@host:2121/a/b?q#f") && ReadUnchecked_U32(OUT + 64) == 30);
+	CHECK(call("sceUriBuild", DATA + 512, OUT + 64, 29, OUT, 0xFF, 0) < 0);
+	CHECK(call("sceUriBuild", DATA + 512, OUT + 64, 256, OUT, 0x8A, 0) == 0);
+	CHECK(!strcmp((const char *)GetPointerUnchecked(DATA + 512), "//host/a/b#f"));
+}
+
 int main(int argc, char **argv)
 {
 	u8 *memory;
@@ -532,6 +663,9 @@ int main(int argc, char **argv)
 		state_size = i;
 		CHECK(!load());
 	}
+
+	test_registry();
+	test_web();
 
 	kernel_object_clear();
 	pspfs_shutdown();

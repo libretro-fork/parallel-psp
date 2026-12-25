@@ -184,7 +184,7 @@ add_library(Core STATIC
 	ELF/SfoFind.h
 	ELF/PrxDecrypter.c
 	ELF/PrxDecrypter.h
-	ELF/ParamSFO.cpp
+	ELF/ParamSFO.c
 	ELF/ParamSFO.h
 	FileSystems/tlzrc.c
 	FileSystems/tlzrc.h
@@ -364,15 +364,15 @@ add_library(Core STATIC
 	HLE/sceMp4.h
 	HLE/sceMp3.cpp
 	HLE/sceMp3.h
-	HLE/sceParseHttp.cpp
+	HLE/sceParseHttp.c
 	HLE/sceParseHttp.h
-	HLE/sceParseUri.cpp
+	HLE/sceParseUri.c
 	HLE/sceParseUri.h
 	HLE/scePower.c
 	HLE/scePower.h
 	HLE/scePsmf.cpp
 	HLE/scePsmf.h
-	HLE/sceReg.cpp
+	HLE/sceReg.c
 	HLE/sceReg.h
 	HLE/sceRtc.c
 	HLE/sceRtc.h
@@ -477,7 +477,7 @@ add_library(Core STATIC
 	MemMap.h
 	MemMapFunctions.cpp
 	MemMapHelpers.h
-	PSPLoaders.cpp
+	PSPLoaders.c
 	PSPLoaders.h
 	SaveState.cpp
 	SaveState.h
@@ -488,6 +488,8 @@ add_library(Core STATIC
 	Util/AudioFormat.h
 	Util/PathUtil.cpp
 	Util/PathUtil.h
+	Util/SafePath.c
+	Util/SafePath.h
 	Util/BlockAllocator.c
 	Util/BlockAllocator.h
 	Util/PPGeDraw.cpp

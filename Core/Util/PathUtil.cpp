@@ -8,38 +8,6 @@
 #include "Core/Util/PathUtil.h"
 #include "Core/Config.h"
 
-bool HasParentDirComponent(std::string_view path) {
-	for (size_t i = 0; i < path.size(); ) {
-		size_t end = path.find_first_of("/\\", i);
-		size_t len = end == std::string_view::npos ? path.size() - i : end - i;
-		if (len == 2 && path[i] == '.' && path[i + 1] == '.')
-			return true;
-		if (end == std::string_view::npos)
-			break;
-		i = end + 1;
-	}
-	return false;
-}
-
-bool HasPathTraversal(std::string_view path) {
-	if (path.find_first_of("/\\") != std::string_view::npos)
-		return true;
-	return path == "." || path == "..";
-}
-
-bool IsSafePathComponent(std::string_view name) {
-	// The trailing dot check also catches "." and "..".
-	if (name.empty() || name.back() == ' ' || name.back() == '.') {
-		return false;
-	}
-	for (unsigned char c : name) {
-		if (c < 0x20 || c == 0x7F || c == '/' || c == '\\' || c == ':') {
-			return false;
-		}
-	}
-	return true;
-}
-
 Path FindConfigFile(const Path &searchPath, std::string_view baseFilename, bool *exists) {
 	// Don't search for an absolute path.
 	if (baseFilename.size() > 1 && baseFilename[0] == '/') {
@@ -117,8 +85,6 @@ Path GetSysDirectory(PSPDirectories directoryType) {
 		return memStickDirectory / "EXDATA";  // This one's traditionally at the root...
 	case DIRECTORY_DUMP:
 		return pspDirectory / "SYSTEM/DUMP";
-	case DIRECTORY_SAVESTATE:
-		return pspDirectory / "PPSSPP_STATE";
 	case DIRECTORY_CACHE:
 		return pspDirectory / "SYSTEM/CACHE";
 	case DIRECTORY_TEXTURES:

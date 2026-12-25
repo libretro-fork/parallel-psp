@@ -57,7 +57,6 @@ struct CoreParameter {
 	Path nandRoot;  // If non-empty, use this directory as the root above flash0:-flash3: (which are hosted in subdirectories flash0-flash3 of it).
 
 	std::string errorString;
-	bool loadGameConfigs = true;
 
 
 	// Internal PSP rendering resolution and scale factor.

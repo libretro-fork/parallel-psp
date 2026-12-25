@@ -53,14 +53,20 @@ typedef struct tu_target
 	uint32_t near_less, near_greater;
 	uint32_t jitter_index;
 	uint32_t last_use;
-	uint32_t generation;
 	tu_buf_t recs;            /* tu_rec_t */
 	tu_buf_t positions;       /* float */
 	tu_buf_t indices;         /* uint16_t */
-	tu_buf_t kept;            /* tu_kept_t */
-	tu_buf_t kept_positions;  /* float */
-	tu_buf_t table;           /* tu_slot_t */
 } tu_target_t;
+
+/* What the frame shown last drew, whichever framebuffer it was in: games flip between two. */
+typedef struct tu_shown
+{
+	uint32_t address;
+	uint32_t generation;
+	tu_buf_t kept;            /* tu_kept_t */
+	tu_buf_t positions;       /* float */
+	tu_buf_t table;           /* tu_slot_t */
+} tu_shown_t;
 
 static const struct retro_hw_render_upscaler_interface *tu_iface;
 static struct retro_hw_upscaler_request tu_request;
@@ -74,6 +80,7 @@ static double tu_elapsed_ms;
 static float tu_jitter_now[2];
 static tu_target_t *tu_target;
 static tu_target_t tu_targets[TU_MAX_TARGETS];
+static tu_shown_t tu_shown;
 static tu_buf_t tu_draws;           /* tu_draw_t */
 static tu_buf_t tu_prev_first;      /* uint32_t a draw: where its vertices were the frame before */
 /* What tu_frame_vertices() and tu_frame_indices() write from. */
@@ -116,8 +123,6 @@ static void tu_target_clear(tu_target_t *t)
 	t->recs.count = 0;
 	t->positions.count = 0;
 	t->indices.count = 0;
-	t->kept.count = 0;
-	t->kept_positions.count = 0;
 }
 
 void tu_reset(void)
@@ -126,6 +131,7 @@ void tu_reset(void)
 	tu_reset_pending = true;
 	tu_target = NULL;
 	tu_jitter_now[0] = tu_jitter_now[1] = 0.0f;
+	tu_shown.kept.count = 0;
 	for (i = 0; i < TU_MAX_TARGETS; i++)
 	{
 		tu_targets[i].used = false;
@@ -377,6 +383,7 @@ static uint32_t tu_slot_index(uint64_t signature, uint32_t mask)
 
 bool tu_resolve(uint32_t fb_address, int scale, int src_x, int src_y, int width, int height, tu_frame_t *out)
 {
+	tu_shown_t *shown = &tu_shown;
 	tu_target_t *t;
 	tu_slot_t *table;
 	tu_kept_t *kept_list;
@@ -431,47 +438,50 @@ bool tu_resolve(uint32_t fb_address, int scale, int src_x, int src_y, int width,
 	out->scale_x = out->scale_y = 1.0f;
 	out->draws = (const tu_draw_t *)tu_draws.data;
 
-	/* The frame shown before, shown again: nothing moved. */
+	/* An old frame shown again: nothing moved, and if another was shown since, what that drew is
+	 * not where the next one's draws were. */
+	if (reset || (!t->drawn && shown->address != fb_address))
+		shown->kept.count = 0;
+	shown->address = fb_address;
 	if (!t->drawn)
 		return true;
 	t->drawn = false;
 
 	/* The kept draws by signature, in the order sent. */
-	if (reset)
-		t->kept.count = 0;
-	while (table_size < t->kept.count * 2)
+	while (table_size < shown->kept.count * 2)
 		table_size *= 2;
-	if (t->table.capacity < table_size)
+	if (shown->table.capacity < table_size)
 	{
-		if (!tu_buf_reserve(&t->table, table_size, sizeof(tu_slot_t)))
-			t->kept.count = 0;
-		memset(t->table.data, 0, t->table.capacity * sizeof(tu_slot_t));
-		t->generation = 0;
+		if (!tu_buf_reserve(&shown->table, table_size, sizeof(tu_slot_t)))
+			shown->kept.count = 0;
+		if (shown->table.data)
+			memset(shown->table.data, 0, shown->table.capacity * sizeof(tu_slot_t));
+		shown->generation = 0;
 	}
-	if (!t->table.data || !tu_buf_reserve(&tu_draws, t->recs.count ? t->recs.count : 1, sizeof(tu_draw_t))
+	if (!shown->table.data || !tu_buf_reserve(&tu_draws, t->recs.count ? t->recs.count : 1, sizeof(tu_draw_t))
 		|| !tu_buf_reserve(&tu_prev_first, t->recs.count ? t->recs.count : 1, sizeof(uint32_t))
-		|| !tu_buf_reserve(&t->kept, t->recs.count ? t->recs.count : 1, sizeof(tu_kept_t)))
+		|| !tu_buf_reserve(&shown->kept, t->recs.count ? t->recs.count : 1, sizeof(tu_kept_t)))
 	{
 		/* Out of memory: this frame brings no vectors and the next starts over. */
 		tu_target_clear(t);
 		tu_reset_pending = true;
 		return false;
 	}
-	mask = (uint32_t)t->table.capacity - 1;
-	if (++t->generation == 0)
+	mask = (uint32_t)shown->table.capacity - 1;
+	if (++shown->generation == 0)
 	{
-		memset(t->table.data, 0, t->table.capacity * sizeof(tu_slot_t));
-		t->generation = 1;
+		memset(shown->table.data, 0, shown->table.capacity * sizeof(tu_slot_t));
+		shown->generation = 1;
 	}
-	table = (tu_slot_t *)t->table.data;
-	kept_list = (tu_kept_t *)t->kept.data;
-	for (k = (int32_t)t->kept.count - 1; k >= 0; k--)
+	table = (tu_slot_t *)shown->table.data;
+	kept_list = (tu_kept_t *)shown->kept.data;
+	for (k = (int32_t)shown->kept.count - 1; k >= 0; k--)
 	{
 		uint32_t s = tu_slot_index(kept_list[k].signature, mask);
-		while (table[s].generation == t->generation && table[s].signature != kept_list[k].signature)
+		while (table[s].generation == shown->generation && table[s].signature != kept_list[k].signature)
 			s = (s + 1) & mask;
-		kept_list[k].next = table[s].generation == t->generation ? table[s].next : -1;
-		table[s].generation = t->generation;
+		kept_list[k].next = table[s].generation == shown->generation ? table[s].next : -1;
+		table[s].generation = shown->generation;
 		table[s].signature = kept_list[k].signature;
 		table[s].next = k;
 	}
@@ -500,9 +510,9 @@ bool tu_resolve(uint32_t fb_address, int scale, int src_x, int src_y, int width,
 		if (d->viewport[2] != viewport_w || d->viewport[3] != viewport_h)
 			continue;
 		s = tu_slot_index(d->signature, mask);
-		while (table[s].generation == t->generation && table[s].signature != d->signature)
+		while (table[s].generation == shown->generation && table[s].signature != d->signature)
 			s = (s + 1) & mask;
-		if (table[s].generation == t->generation && table[s].next >= 0)
+		if (table[s].generation == shown->generation && table[s].next >= 0)
 		{
 			kept = &kept_list[table[s].next];
 			table[s].next = kept->next;
@@ -544,7 +554,6 @@ bool tu_resolve(uint32_t fb_address, int scale, int src_x, int src_y, int width,
 	}
 
 	/* This frame's draws are the next one's kept ones. */
-	kept_list = (tu_kept_t *)t->kept.data;
 	for (i = 0; i < t->recs.count; i++)
 	{
 		kept_list[i].signature = recs[i].desc.signature;
@@ -553,10 +562,10 @@ bool tu_resolve(uint32_t fb_address, int scale, int src_x, int src_y, int width,
 		kept_list[i].vertex_count = recs[i].desc.vertex_count;
 		kept_list[i].next = -1;
 	}
-	t->kept.count = t->recs.count;
+	shown->kept.count = t->recs.count;
 	{
-		const tu_buf_t swap = t->kept_positions;
-		t->kept_positions = t->positions;
+		const tu_buf_t swap = shown->positions;
+		shown->positions = t->positions;
 		t->positions = swap;
 	}
 	n = (uint32_t)t->indices.count;
@@ -569,8 +578,8 @@ bool tu_resolve(uint32_t fb_address, int scale, int src_x, int src_y, int width,
 	out->num_draws = num_draws;
 	out->num_vertices = (uint32_t)num_vertices;
 	out->num_indices = n;
-	/* (after the swap: this frame's in kept_positions, the one before's in positions) */
-	tu_out_cur = (const float *)t->kept_positions.data;
+	/* (after the swap: this frame's are the shown one's, the one before's in positions) */
+	tu_out_cur = (const float *)shown->positions.data;
 	tu_out_old = (const float *)t->positions.data;
 	tu_out_indices = (const uint16_t *)t->indices.data;
 	tu_out_draws = num_draws;

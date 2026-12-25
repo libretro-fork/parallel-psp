@@ -176,6 +176,40 @@ bool TestTemporalUpscaler() {
 	ToPixels(frame.draws[1].prev, first, &px, &py);
 	EXPECT_TRUE(fabsf((px - x) + 4.0f) < 0.01f);
 
+	// Games draw into two framebuffers in turn: a draw was where the frame shown before
+	// had it, in the other, not where this one had it two frames ago.
+	const uint32_t back = 0x04088000;
+	tu_reset();
+	for (int i = 0; i < 6; i++) {
+		const uint32_t target = i & 1 ? back : fb;
+		tu_begin_draw(target, true, 2);
+		const tu_draw_desc_t d = Triangle(i & 1 ? second : first, 5.0f * i, 7);
+		tu_record(&d);
+		EXPECT_TRUE(tu_resolve(target, 2, 0, 0, 960, 544, &frame));
+		EXPECT_EQ_INT(frame.num_draws, 1);
+		if (i == 0)
+			continue;
+		tu_frame_vertices(written, 8 * sizeof(float), written + 4, 8 * sizeof(float));
+		ToPixels(frame.draws[0].cur, written, &x, &y);
+		ToPixels(frame.draws[0].prev, written + 4, &px, &py);
+		// Right and down by 5 and 10 PSP pixels: the way back is to the left and up.
+		EXPECT_TRUE(fabsf((px - x) + 10.0f) < 0.01f);
+		EXPECT_TRUE(fabsf((py - y) - (i & 1 ? -20.0f : 20.0f)) < 0.01f);
+		// Shown for a second frame, as at 30 a second.
+		EXPECT_TRUE(tu_resolve(target, 2, 0, 0, 960, 544, &frame));
+		EXPECT_EQ_INT(frame.num_draws, 0);
+	}
+	// Back to the other without drawing it, then a new one: nothing says where that was.
+	EXPECT_TRUE(tu_resolve(fb, 2, 0, 0, 960, 544, &frame));
+	EXPECT_EQ_INT(frame.num_draws, 0);
+	tu_begin_draw(back, true, 2);
+	{ const tu_draw_desc_t d = Triangle(first, 60.0f, 7); tu_record(&d); }
+	EXPECT_TRUE(tu_resolve(back, 2, 0, 0, 960, 544, &frame));
+	tu_frame_vertices(written, 8 * sizeof(float), written + 4, 8 * sizeof(float));
+	ToPixels(frame.draws[0].cur, written, &x, &y);
+	ToPixels(frame.draws[0].prev, written + 4, &px, &py);
+	EXPECT_TRUE(fabsf(px - x) < 0.001f && fabsf(py - y) < 0.001f);
+
 	// A reset starts the history over; a frame shown from an offset moves its scissor.
 	tu_reset();
 	tu_begin_draw(fb, true, 2);

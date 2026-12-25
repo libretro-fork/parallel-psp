@@ -1017,7 +1017,8 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 					mips->fs[inst->dest] = std::min(mips->fs[inst->src1], mips->fs[inst->src2]);
 				}
 			} else {
-				mips->f[inst->dest] = std::min(mips->f[inst->src1], mips->f[inst->src2]);
+				// Of two zeroes the second is taken, whatever its sign.
+				mips->f[inst->dest] = std::min(mips->f[inst->src2], mips->f[inst->src1]);
 			}
 			IR_NEXT;
 		IR_CASE(FMax)
@@ -1029,7 +1030,7 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 					mips->fs[inst->dest] = std::max(mips->fs[inst->src1], mips->fs[inst->src2]);
 				}
 			} else {
-				mips->f[inst->dest] = std::max(mips->f[inst->src1], mips->f[inst->src2]);
+				mips->f[inst->dest] = std::max(mips->f[inst->src2], mips->f[inst->src1]);
 			}
 			IR_NEXT;
 

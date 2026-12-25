@@ -335,13 +335,14 @@ void Arm64JitBackend::CompIR_FCondAssign(IRInst inst) {
 	fp_.FCMP(regs_.F(inst.src1), regs_.F(inst.src2));
 	FixupBranch unordered = B(CC_VS);
 
+	// Not FMIN and FMAX: of two zeroes the second is taken, whatever its sign.
 	switch (inst.op) {
 	case IROp::FMin:
-		fp_.FMIN(regs_.F(inst.dest), regs_.F(inst.src1), regs_.F(inst.src2));
+		fp_.FCSEL(regs_.F(inst.dest), regs_.F(inst.src1), regs_.F(inst.src2), CC_MI);
 		break;
 
 	case IROp::FMax:
-		fp_.FMAX(regs_.F(inst.dest), regs_.F(inst.src1), regs_.F(inst.src2));
+		fp_.FCSEL(regs_.F(inst.dest), regs_.F(inst.src1), regs_.F(inst.src2), CC_GT);
 		break;
 
 	default:

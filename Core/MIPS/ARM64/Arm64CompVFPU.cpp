@@ -721,14 +721,14 @@ namespace MIPSComp {
 					DISABLE;
 				}
 				break;
-				// Fortunately there is FMIN/FMAX on ARM64!
+				// Not FMIN and FMAX: of two zeroes the second is taken, whatever its sign.
 			case 27: //VFPU3
 				switch ((op >> 23) & 7) {
 				case 2:  // vmin
 				{
 					fp.FCMP(fpr.V(sregs[i]), fpr.V(tregs[i]));
 					FixupBranch unordered = B(CC_VS);
-					fp.FMIN(fpr.V(tempregs[i]), fpr.V(sregs[i]), fpr.V(tregs[i]));
+					fp.FCSEL(fpr.V(tempregs[i]), fpr.V(sregs[i]), fpr.V(tregs[i]), CC_MI);
 					FixupBranch skip = B();
 
 					SetJumpTarget(unordered);
@@ -756,7 +756,7 @@ namespace MIPSComp {
 				{
 					fp.FCMP(fpr.V(sregs[i]), fpr.V(tregs[i]));
 					FixupBranch unordered = B(CC_VS);
-					fp.FMAX(fpr.V(tempregs[i]), fpr.V(sregs[i]), fpr.V(tregs[i]));
+					fp.FCSEL(fpr.V(tempregs[i]), fpr.V(sregs[i]), fpr.V(tregs[i]), CC_GT);
 					FixupBranch skip = B();
 
 					SetJumpTarget(unordered);

@@ -26,8 +26,8 @@ int switch_code_available(void);
 /* Where it runs, or NULL. *rw is where to write it. */
 void *switch_code_alloc(size_t size, void **rw);
 void switch_code_free(void *rx);
-/* Of where it runs, in memory from switch_code_alloc() */
-void switch_code_publish(const void *start, const void *end);
+/* Of where it runs, in memory from switch_code_alloc(). 0 if what was there before stays. */
+int switch_code_publish(const void *start, const void *end);
 
 /* One block of zeroes that is seen at several addresses of a 4 GB range. */
 

@@ -73,6 +73,12 @@
  * @param b[in] The second bit array.
  * @param count The length of each bit array, in 32-bit words.
  */
+static INLINE void bits_or_bits(uint32_t *a, uint32_t *b, uint32_t count)
+{
+   uint32_t i;
+   for (i = 0; i < count;i++)
+      a[i] |= b[i];
+}
 
 /**
  * Clears every bit in \c a that is set in \c b.
@@ -82,6 +88,12 @@
  * @param count The length of each bit array, in 32-bit words
  * (\em not bits or bytes).
  */
+static INLINE void bits_clear_bits(uint32_t *a, uint32_t *b, uint32_t count)
+{
+   uint32_t i;
+   for (i = 0; i < count;i++)
+      a[i] &= ~b[i];
+}
 
 /**
  * Checks if any bits in \c ptr are set.
@@ -92,6 +104,16 @@
  * @return \c true if any bit in \c ptr is set,
  * \c false if all bits are clear (zero).
  */
+static INLINE bool bits_any_set(uint32_t* ptr, uint32_t count)
+{
+   uint32_t i;
+   for (i = 0; i < count; i++)
+   {
+      if (ptr[i] != 0)
+         return true;
+   }
+   return false;
+}
 
 /**
  * Checks if any bits in \c a are different from those in \c b.
@@ -103,6 +125,16 @@
  * @return \c true if \c and \c differ by at least one bit,
  * \c false if they're both identical.
  */
+static INLINE bool bits_any_different(uint32_t *a, uint32_t *b, uint32_t count)
+{
+   uint32_t i;
+   for (i = 0; i < count; i++)
+   {
+      if (a[i] != b[i])
+         return true;
+   }
+   return false;
+}
 
 /**
  * An upper limit for the length of a path (including the filename).

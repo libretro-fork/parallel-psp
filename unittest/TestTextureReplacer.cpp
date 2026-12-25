@@ -5,7 +5,7 @@
 #include "Common/Data/Format/PNGLoad.h"
 #include "Common/File/FileUtil.h"
 #include "Common/File/Path.h"
-#include "Common/Thread/ThreadManager.h"
+#include "Common/Thread/Workers.h"
 #include "GPU/Common/TextureReplacer.h"
 
 #include "UnitTest.h"
@@ -121,7 +121,7 @@ static bool TestLookups(TextureReplacer *replacer) {
 	}
 
 	// Load the actual textures using the thread manager.
-	g_threadManager.Init(1, 1);
+	workers_start(1);
 
 	// Key A: 64x64 single level, nearest filtering.
 	EXPECT_TRUE(texA->Poll(1, true));
@@ -162,7 +162,7 @@ static bool TestLookups(TextureReplacer *replacer) {
 	EXPECT_TRUE(texE->Poll(1, true));
 	EXPECT_TRUE(texE->State() == ReplacementState::NOT_FOUND);
 
-	g_threadManager.Teardown();
+	workers_stop();
 	return true;
 }
 
@@ -197,13 +197,13 @@ static bool TestIgnoreAddress(const Path &packDir) {
 	}
 	EXPECT_TRUE(replacer.FindReplacement(key, 512, 512) == texG);
 
-	g_threadManager.Init(1, 1);
+	workers_start(1);
 	EXPECT_TRUE(texG->Poll(1, true));
 	int w = 0, h = 0;
 	texG->GetSize(0, &w, &h);
 	EXPECT_EQ_INT(w, 512);
 	EXPECT_EQ_INT(h, 512);
-	g_threadManager.Teardown();
+	workers_stop();
 	return true;
 }
 

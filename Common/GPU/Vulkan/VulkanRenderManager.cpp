@@ -249,25 +249,18 @@ struct SinglePipelineTask {
 	int countToCompile;
 };
 
-class CreateMultiPipelinesTask : public Task {
+class CreateMultiPipelinesTask {
 public:
 	CreateMultiPipelinesTask(VulkanContext *vulkan, std::vector<SinglePipelineTask> tasks) : vulkan_(vulkan), tasks_(std::move(tasks)) {
 		retro_atomic_fetch_add_int(&tasksInFlight_, 1);
 	}
-	~CreateMultiPipelinesTask() = default;
 
-	TaskType Type() const override {
-		return TaskType::CPU_COMPUTE;
-	}
-
-	TaskPriority Priority() const override {
-		return TaskPriority::HIGH;
-	}
-
-	void Run() override {
-		for (auto &task : tasks_) {
-			task.pipeline->Create(vulkan_, task.promise, task.compatibleRenderPass, task.rpType, task.sampleCount, task.countToCompile);
+	static void Run(void *arg) {
+		CreateMultiPipelinesTask *self = (CreateMultiPipelinesTask *)arg;
+		for (auto &task : self->tasks_) {
+			task.pipeline->Create(self->vulkan_, task.promise, task.compatibleRenderPass, task.rpType, task.sampleCount, task.countToCompile);
 		}
+		delete self;
 		if (retro_atomic_fetch_sub_int(&tasksInFlight_, 1) == 1)
 			ParkingLotNotify(&tasksInFlight_);
 	}
@@ -622,8 +615,7 @@ void VulkanRenderManager::CompileThreadFunc() {
 
 			// NOTICE_LOG(Log::G3D, "For this shader pair, we have %d pipelines to create", (int)entries.size());
 
-			Task *task = new CreateMultiPipelinesTask(vulkan_, entries);
-			g_threadManager.EnqueueTask(task);
+			workers_compute(CreateMultiPipelinesTask::Run, new CreateMultiPipelinesTask(vulkan_, entries));
 		}
 
 		// The tasks are counted in flight now, so WaitForPipelines() can stop waiting on the queue.

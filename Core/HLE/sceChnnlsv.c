@@ -20,10 +20,6 @@
 
 static KirkState g_kirk;
 
-KirkState *__ChnnlsvKirkState(void) {
-	return &g_kirk;
-}
-
 static u8 dataBuf[2048+20];
 static u8 *dataBuf2 = dataBuf + 20;
 
@@ -564,21 +560,30 @@ void Register_sceChnnlsv(void)
  * exposed through the confusingly named "sceUtilsBufferCopyWithRange" name, which Sony placed in the
  * not-at-all-suspicious "semaphore" library, which has nothing to do with semaphores. */
 
-static u32 sceUtilsBufferCopyWithRange(u32 outAddr, int outSize, u32 inAddr, int inSize, int cmd) {
-	u8 *outAddress = IsValidRange(outAddr, outSize) ? GetPointerWriteUnchecked(outAddr) : NULL;
-	u8 *inAddress = IsValidRange(inAddr, inSize) ? GetPointerWriteUnchecked(inAddr) : NULL;
-	int temp = kirk_sceUtilsBufferCopyWithRange(&g_kirk, outAddress, outSize, inAddress, inSize, cmd);
-	if (temp != 0) {
-		ERROR_LOG(LOG_sceKernel, "hleUtilsBufferCopyWithRange: Failed with %d", temp);
-	}
+static int run_kirk(u32 outAddr, int outSize, u32 inAddr, int inSize, int cmd)
+{
+	u8 *out = IsValidRange(outAddr, outSize) ? GetPointerWriteUnchecked(outAddr) : NULL;
+	u8 *in  = IsValidRange(inAddr, inSize) ? GetPointerWriteUnchecked(inAddr) : NULL;
+
+	/* The sizes that are passed can be smaller than what the data says: some leave out its header. */
+	if (!kirk_fits(cmd, in, in ? MaxSizeAtAddress(inAddr) : 0, out ? MaxSizeAtAddress(outAddr) : 0))
+		return KIRK_INVALID_SIZE;
+	return kirk_sceUtilsBufferCopyWithRange(&g_kirk, out, outSize, in, inSize, cmd);
+}
+
+static u32 sceUtilsBufferCopyWithRange(u32 outAddr, int outSize, u32 inAddr, int inSize, int cmd)
+{
+	const int result = run_kirk(outAddr, outSize, inAddr, inSize, cmd);
+
+	if (result != 0)
+		ERROR_LOG(LOG_sceKernel, "hleUtilsBufferCopyWithRange: Failed with %d", result);
 	return hleNoLog(0);
 }
 
 /* Note sure what difference there is between this and sceUtilsBufferCopyWithRange. */
-static int sceUtilsBufferCopyByPollingWithRange(u32 outAddr, int outSize, u32 inAddr, int inSize, int cmd) {
-	u8 *outAddress = IsValidRange(outAddr, outSize) ? GetPointerWriteUnchecked(outAddr) : NULL;
-	u8 *inAddress = IsValidRange(inAddr, inSize) ? GetPointerWriteUnchecked(inAddr) : NULL;
-	return hleNoLog(kirk_sceUtilsBufferCopyWithRange(&g_kirk, outAddress, outSize, inAddress, inSize, cmd));
+static int sceUtilsBufferCopyByPollingWithRange(u32 outAddr, int outSize, u32 inAddr, int inSize, int cmd)
+{
+	return hleNoLog(run_kirk(outAddr, outSize, inAddr, inSize, cmd));
 }
 
 HLE_WRAP5(HLE_RET, sceUtilsBufferCopyWithRange, N, N, N, N, N)

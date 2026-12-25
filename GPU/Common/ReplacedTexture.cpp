@@ -32,9 +32,8 @@
 #include "Common/Data/Format/DDSLoad.h"
 #include "Common/Data/Format/ZIMLoad.h"
 #include "Common/Data/Format/PNGLoad.h"
-#include "Common/Thread/ParallelLoop.h"
-#include "Common/Thread/Waitable.h"
-#include "Common/Thread/ThreadManager.h"
+#include "Common/Thread/ParkingLot.h"
+#include "Common/Thread/Workers.h"
 #include "Common/Log.h"
 
 #define MK_FOURCC(str) (str[0] | ((uint8_t)str[1] << 8) | ((uint8_t)str[2] << 16) | ((uint8_t)str[3] << 24))
@@ -75,34 +74,26 @@ static ReplacedImageType Identify(VFSBackend *vfs, VFSOpenFile *openFile, std::s
 	return IdentifyMagic(magic);
 }
 
-class ReplacedTextureTask : public Task {
-public:
-	ReplacedTextureTask(VFSBackend *vfs, ReplacedTexture &tex, LimitedWaitable *w) : vfs_(vfs), tex_(tex), waitable_(w) {}
+void ReplacedTexture::Load(void *arg) {
+	ReplacedTexture *texture = (ReplacedTexture *)arg;
+	texture->Prepare(texture->vfs_);
+	// The last thing done with the texture: whoever waits may delete it at once.
+	retro_atomic_store_release_int(&texture->loading_, 0);
+	ParkingLotNotify(&texture->loading_);
+}
 
-	TaskType Type() const override { return TaskType::IO_BLOCKING; }
-	TaskPriority Priority() const override { return TaskPriority::NORMAL; }
-
-	void Run() override {
-		tex_.Prepare(vfs_);
-		waitable_->Notify();
-	}
-
-private:
-	VFSBackend *vfs_;
-	ReplacedTexture &tex_;
-	LimitedWaitable *waitable_;
-};
+void ReplacedTexture::WaitForLoad() {
+	ParkingLotWait(&loading_, [this] { return !Loading(); });
+}
 
 ReplacedTexture::ReplacedTexture(VFSBackend *vfs, const ReplacementDesc &desc) : vfs_(vfs), desc_(desc) {
 	logId_ = desc.logId;
 }
 
 ReplacedTexture::~ReplacedTexture() {
-	if (threadWaitable_) {
+	if (Loading()) {
 		SetState(ReplacementState::CANCEL_INIT);
-
-		threadWaitable_->WaitAndRelease();
-		threadWaitable_ = nullptr;
+		WaitForLoad();
 	}
 
 	ReleaseLevels();
@@ -120,11 +111,8 @@ void ReplacedTexture::ReleaseLevels() {
 }
 
 void ReplacedTexture::Unload() {
-	if (threadWaitable_) {
-		// The task holds its own copy of the VFS pointer, so it has to finish first.
-		threadWaitable_->WaitAndRelease();
-		threadWaitable_ = nullptr;
-	}
+	// It uses the VFS, so it has to finish first.
+	WaitForLoad();
 
 	ReleaseLevels();
 	data_.clear();
@@ -141,16 +129,9 @@ void ReplacedTexture::PurgeIfUnusedFor(uint32_t frame, uint32_t frames) {
 		return;
 	}
 
-	// If there's some leftover threadWaitable, get rid of it.
-	if (threadWaitable_) {
-		if (threadWaitable_->Ready()) {
-			delete threadWaitable_;
-			threadWaitable_ = nullptr;
-			// Continue with purging.
-		} else {
-			// Try next time.
-			return;
-		}
+	// It has set the state but isn't quite done. Try next time.
+	if (Loading()) {
+		return;
 	}
 
 	// This is the only place except shutdown where a texture can transition
@@ -174,19 +155,10 @@ bool ReplacedTexture::Poll(uint32_t frame, bool wait) {
 	switch (State()) {
 	case ReplacementState::ACTIVE:
 	case ReplacementState::NOT_FOUND:
-		if (threadWaitable_) {
-			if (wait)
-				threadWaitable_->Wait();
-			if (!threadWaitable_->Ready()) {
-				lastUsed_ = frame;
-				return false;
-			}
-			// Successfully waited! Can get rid of it.
-			threadWaitable_->WaitAndRelease();
-			threadWaitable_ = nullptr;
-		}
+		if (wait)
+			WaitForLoad();
 		lastUsed_ = frame;
-		return true;
+		return !Loading();
 	case ReplacementState::CANCEL_INIT:
 	case ReplacementState::PENDING:
 		return false;
@@ -199,19 +171,13 @@ bool ReplacedTexture::Poll(uint32_t frame, bool wait) {
 
 	lastUsed_ = frame;
 
-	threadWaitable_ = new LimitedWaitable();
 	SetState(ReplacementState::PENDING);
-	g_threadManager.EnqueueTask(new ReplacedTextureTask(vfs_, *this, threadWaitable_));
+	retro_atomic_store_relaxed_int(&loading_, 1);
+	workers_wait_for_files(Load, this);
 	if (wait)
-		threadWaitable_->Wait();
-	if (threadWaitable_->Ready()) {
-		// If we successfully wait here, we're done. The thread will set state accordingly.
-		delete threadWaitable_;
-		threadWaitable_ = nullptr;
-		return true;
-	}
-	// Still pending on thread.
-	return false;
+		WaitForLoad();
+	// Otherwise still pending on the thread, which will set the state accordingly.
+	return !Loading();
 }
 
 inline uint32_t RoundUpTo4(uint32_t value) {
@@ -323,7 +289,7 @@ void ReplacedTexture::Prepare(VFSBackend *vfs) {
 
 	SetState(ReplacementState::ACTIVE);
 
-	// the caller calls threadWaitable->notify().
+	// Load() lets go of the texture.
 }
 
 // Returns true if Prepare should keep calling this to load more levels.
@@ -805,21 +771,28 @@ bool ReplacedTexture::CopyLevelTo(int level, uint8_t *out, size_t outDataSize, i
 
 		if (rowPitch == info.w * 4) {
 #ifdef PARALLEL_COPY
-			ParallelMemcpy(&g_threadManager, out, data.data(), info.w * 4 * info.h);
+			parallel_memcpy(out, data.data(), info.w * 4 * info.h);
 #else
 			memcpy(out, data.data(), info.w * 4 * info.h);
 #endif
 		} else {
 #ifdef PARALLEL_COPY
 			const int MIN_LINES_PER_THREAD = 4;
-			ParallelRangeLoop(&g_threadManager, [&](int l, int h) {
-				int extraPixels = outW - info.w;
+			struct Rows {
+				uint8_t *out;
+				const uint8_t *in;
+				int pitch;
+				int size;
+				int extra;
+			} rows{ out, data.data(), rowPitch, info.w * 4, (outW - info.w) * 4 };
+			parallel_range([](void *arg, int l, int h) {
+				const Rows *rows = (const Rows *)arg;
 				for (int y = l; y < h; ++y) {
-					memcpy((uint8_t *)out + rowPitch * y, data.data() + info.w * 4 * y, info.w * 4);
+					memcpy(rows->out + rows->pitch * y, rows->in + rows->size * y, rows->size);
 					// Fill the rest of the line with black.
-					memset((uint8_t *)out + rowPitch * y + info.w * 4, 0, extraPixels * 4);
+					memset(rows->out + rows->pitch * y + rows->size, 0, rows->extra);
 				}
-				}, 0, info.h, MIN_LINES_PER_THREAD);
+			}, &rows, 0, info.h, MIN_LINES_PER_THREAD);
 #else
 			int extraPixels = outW - info.w;
 			for (int y = 0; y < info.h; ++y) {
@@ -838,7 +811,7 @@ bool ReplacedTexture::CopyLevelTo(int level, uint8_t *out, size_t outDataSize, i
 		// Only parallel copy in the simple case for now.
 		if (info.w == outW && info.h == outH) {
 			// TODO: Add sanity checks here for other formats?
-			ParallelMemcpy(&g_threadManager, out, data.data(), data.size());
+			parallel_memcpy(out, data.data(), data.size());
 			return true;
 		}
 #endif

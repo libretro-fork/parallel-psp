@@ -1041,7 +1041,6 @@ static u32 sceIoChstat(const char *filename, u32 iostatptr, u32 changebits)
 static u32 npdrm_read(FileNode *f, u8 *data, int size)
 {
 	PGD_DESC *pgd = f->pgd;
-	KirkState *kirk;
 	u32 block, offset, remain;
 
 	if (!pgd)
@@ -1051,7 +1050,6 @@ static u32 npdrm_read(FileNode *f, u8 *data, int size)
 		return (u32)pspfs_read(f->handle, data, size, NULL);
 	}
 
-	kirk   = __ChnnlsvKirkState();
 	block  = pgd->file_offset / pgd->block_size;
 	offset = pgd->file_offset % pgd->block_size;
 	if (size > (int)pgd->data_size)
@@ -1067,7 +1065,7 @@ static u32 npdrm_read(FileNode *f, u8 *data, int size)
 		{
 			pspfs_seek(f->handle, (s32)(pgd->data_offset + block * pgd->block_size), FILEMOVE_BEGIN);
 			pspfs_read(f->handle, pgd->block_buf, pgd->block_size, NULL);
-			pgd_decrypt_block(kirk, pgd, block);
+			pgd_decrypt_block(pgd, block);
 			pgd->current_block = block;
 		}
 		memcpy(data, pgd->block_buf + offset, count);
@@ -2438,7 +2436,7 @@ static u32 start_decryption(FileNode *f, u32 key_addr, u32 key_size)
 	pspfs_seek(f->handle, (s32)f->pgd_offset, FILEMOVE_BEGIN);
 	pspfs_read(f->handle, header, sizeof(header), NULL);
 	pgd_close(f->pgd);
-	f->pgd = pgd_open(__ChnnlsvKirkState(), header, 2, has_key ? key : NULL);
+	f->pgd = pgd_open(header, 2, has_key ? key : NULL);
 	if (f->pgd)
 	{
 		f->npdrm             = true;

@@ -451,6 +451,7 @@ add_library(libretro-common STATIC
 	libretro/libretro-common/compat/compat_posix_string.c
 	libretro/libretro-common/compat/fopen_utf8.c
 	libretro/libretro-common/compat/compat_strl.c
+	libretro/libretro-common/crypto/crypto.c
 	libretro/libretro-common/encodings/encoding_crc32.c
 	libretro/libretro-common/encodings/encoding_deflate.c
 	libretro/libretro-common/encodings/encoding_huffman.c
@@ -481,6 +482,7 @@ add_library(libretro-common STATIC
 	libretro/libretro-common/formats/png/rpng.c
 	libretro/libretro-common/formats/png/rpng_encode.c
 	libretro/libretro-common/formats/zip/rzip_archive.c
+	libretro/libretro-common/memmap/memmap.c
 	libretro/libretro-common/queues/retro_spsc.c
 	libretro/libretro-common/queues/retro_waitable_spsc.c
 	libretro/libretro-common/rthreads/retro_asym_eventcount.c

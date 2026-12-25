@@ -28,10 +28,7 @@ endif
 SOURCES_C += $(GPUCOMMONDIR)/temporal_upscaler.c
 
 SOURCES_C += \
-	$(EXTDIR)/libkirk/AES.c \
 	$(EXTDIR)/libkirk/amctrl.c \
-	$(EXTDIR)/libkirk/SHA1.c \
-	$(EXTDIR)/libkirk/bn.c \
 	$(EXTDIR)/libkirk/ec.c \
 	$(EXTDIR)/libkirk/kirk_engine.c
 
@@ -112,10 +109,9 @@ SOURCES_CXX += \
 	$(COMMONDIR)/Render/TextureAtlas.cpp \
 	$(COMMONDIR)/Serialize/Serializer.cpp \
 	$(COMMONDIR)/Thread/ThreadUtil.cpp \
-	$(COMMONDIR)/Thread/ParallelLoop.cpp \
 	$(COMMONDIR)/Thread/ParkingLot.cpp \
 	$(COMMONDIR)/Thread/Thread.cpp \
-	$(COMMONDIR)/Thread/ThreadManager.cpp \
+	$(COMMONDIR)/Thread/Workers.c \
 	$(COMMONDIR)/System/Display.cpp \
 	$(COMMONDIR)/System/OSD.c \
 	$(COMMONDIR)/ArmCPUDetect.cpp \
@@ -193,25 +189,20 @@ SOURCES_CXX += \
 	$(GPUDIR)/GLES/ShaderManagerGLES.cpp \
 	$(GPUDIR)/GLES/StateMappingGLES.cpp
 
-ifeq ($(PLATFORM_EXT), win32)
-SOURCES_CXX += $(COMMONDIR)/MemArenaWin32.cpp
-else ifeq ($(PLATFORM_EXT), darwin)
-SOURCES_CXX += $(COMMONDIR)/MemArenaDarwin.cpp
-else ifeq ($(PLATFORM_EXT), android)
-SOURCES_CXX += $(COMMONDIR)/MemArenaAndroid.cpp
+ifeq ($(PLATFORM_EXT), darwin)
+SOURCES_C += $(COMMONDIR)/MemArenaDarwin.c
 else ifeq ($(PLATFORM_EXT), libnx)
-SOURCES_CXX += $(COMMONDIR)/MemArenaHorizon.cpp $(COMMONDIR)/MemoryUtilHorizon.cpp
-SOURCES_C += $(COMMONDIR)/SwitchMemory.c
-else
-COREFLAGS += -DVK_USE_PLATFORM_XLIB_KHR
+SOURCES_C += $(COMMONDIR)/MemArenaHorizon.c $(COMMONDIR)/SwitchMemory.c
+SOURCES_CXX += $(COMMONDIR)/MemoryUtilHorizon.cpp
 # The consoles' memory, on Linux (Tools/switchmem/run.sh)
-ifeq ($(SWITCH_MEMORY_TEST), 1)
+else ifeq ($(SWITCH_MEMORY_TEST), 1)
 COREFLAGS += -DSWITCH_MEMORY_TEST -I$(CORE_DIR)/Tools/switchmem/sdk
-SOURCES_CXX += $(COMMONDIR)/MemArenaHorizon.cpp
-SOURCES_C += $(COMMONDIR)/SwitchMemory.c $(CORE_DIR)/Tools/switchmem/system.c
+SOURCES_C += $(COMMONDIR)/MemArenaHorizon.c $(COMMONDIR)/SwitchMemory.c $(CORE_DIR)/Tools/switchmem/system.c
 else
-SOURCES_CXX += $(COMMONDIR)/MemArenaPosix.cpp
+SOURCES_C += $(COMMONDIR)/MemArena.c
 endif
+ifeq ($(filter win32 darwin android libnx,$(PLATFORM_EXT)),)
+COREFLAGS += -DVK_USE_PLATFORM_XLIB_KHR
 endif
 
 
@@ -608,7 +599,8 @@ SOURCES_C += $(LIBRETROCOMMONDIR)/compat/compat_posix_string.c \
 # Codecs: zlib-format deflate, zstd, CHD (including rlzma), zip and PNG.
 # HAVE_RCHD_LZMA enables the CHD consumer; rlzma needs no separate define.
 COREFLAGS += -DHAVE_THREADS -DHAVE_RZSTD -DHAVE_RFLAC -DHAVE_RCHD_DEFLATE -DHAVE_RCHD_LZMA -DHAVE_RCHD_FLAC -DHAVE_RCHD_ZSTD
-SOURCES_C += $(LIBRETROCOMMONDIR)/encodings/encoding_crc32.c \
+SOURCES_C += $(LIBRETROCOMMONDIR)/crypto/crypto.c \
+             $(LIBRETROCOMMONDIR)/encodings/encoding_crc32.c \
              $(LIBRETROCOMMONDIR)/encodings/encoding_xxh3.c \
              $(LIBRETROCOMMONDIR)/encodings/encoding_xxh32.c \
              $(LIBRETROCOMMONDIR)/encodings/encoding_xxh64.c \
@@ -643,6 +635,7 @@ SOURCES_C += $(LIBRETROCOMMONDIR)/formats/aac/raac.c \
              $(LIBRETROCOMMONDIR)/formats/psmf/rpsmf.c
 
 SOURCES_C += $(LIBRETROCOMMONDIR)/features/features_cpu.c \
+             $(LIBRETROCOMMONDIR)/memmap/memmap.c \
              $(LIBRETROCOMMONDIR)/queues/retro_spsc.c \
              $(LIBRETROCOMMONDIR)/queues/retro_waitable_spsc.c \
              $(LIBRETROCOMMONDIR)/rthreads/retro_asym_eventcount.c \

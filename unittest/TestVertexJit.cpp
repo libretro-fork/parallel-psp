@@ -15,11 +15,18 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#include "ppsspp_config.h"
+
+#if PPSSPP_ARCH(AMD64) && !defined(_WIN32)
+#include <sys/mman.h>
+#endif
+
 #include <math.h>
 #include <cmath>
 #include <cstring>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "Common/CommonTypes.h"
 #include "Common/MemoryUtil.h"
@@ -1060,6 +1067,37 @@ struct JitMismatch {
 }
 
 
+// With the code too far from the constants it uses to address them directly.
+static bool TestVertexJitFarAway() {
+#if PPSSPP_ARCH(AMD64) && !defined(_WIN32)
+	// Takes every free piece of memory that is near.
+	static const char here = 0;
+	const intptr_t PIECE = 0x40000;
+	const intptr_t REACH = 0x80000000LL + 0x1000000;
+	const intptr_t start = ((intptr_t)&here & ~(PIECE - 1)) - REACH;
+	std::vector<void *> taken;
+	for (intptr_t p = start; p < start + 2 * REACH; p += PIECE) {
+		void *piece = mmap((void *)p, PIECE, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+		if (piece == (void *)p) {
+			taken.push_back(piece);
+		} else if (piece != MAP_FAILED) {
+			munmap(piece, PIECE);
+		}
+	}
+	VertexDecoderJitCache *cache = new VertexDecoderJitCache();
+	const bool isFar = !cache->RipAccessible(&here);
+	delete cache;
+	const bool pass = TestVertexJitMatchesSteps();
+	for (void *piece : taken) {
+		munmap(piece, PIECE);
+	}
+	EXPECT_TRUE(isFar);
+	return pass;
+#else
+	return true;
+#endif
+}
+
 typedef bool (*VertexTestFunc)();
 
 static VertexTestFunc vertdecTestFuncs[] = {
@@ -1081,6 +1119,7 @@ static VertexTestFunc vertdecTestFuncs[] = {
 	&TestVertexFloatSkin,
 
 	&TestVertexJitMatchesSteps,
+	&TestVertexJitFarAway,
 };
 
 bool TestVertexJit() {

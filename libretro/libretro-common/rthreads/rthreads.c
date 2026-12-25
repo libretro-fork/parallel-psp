@@ -221,7 +221,13 @@ static INLINE int rthreads_gk_cond_broadcast(gk_cond_t *c)
 #define USE_SWITCH_THREADS
 #include <switch.h>
 #include <retro_horizon.h>
+#ifdef __SWITCH2__
+/* the memory is all taken at create, and there is enough of it: what a
+ * core's threads count on elsewhere (shader compilers, TLS) */
+#define STACKSIZE (2 * 1024 * 1024)
+#else
 #define STACKSIZE (128 * 1024)
+#endif
 #elif defined(VITA)
 #define USE_VITA_THREADS
 #include <psp2/kernel/threadmgr.h>
@@ -4065,13 +4071,24 @@ bool scond_wait_timeout(scond_t *cond, slock_t *lock, int64_t timeout_us)
 #endif /* RETRO_DISABLE_HOST_CLOCK */
 
 #ifdef HAVE_THREAD_STORAGE
+sthread_tls_t *sthread_tls_get_key(sthread_tls_once_t *slot)
+{
+   while (retro_atomic_load_acquire_int(&slot->state) != 2)
+   {
+      if (retro_atomic_cas_int(&slot->state, 0, 1))
+      {
+         bool ok = sthread_tls_create(&slot->key);
+         retro_atomic_store_release_int(&slot->state, ok ? 2 : 0);
+         return ok ? &slot->key : NULL;
+      }
+      sthread_yield();
+   }
+   return &slot->key;
+}
+
 bool sthread_tls_create(sthread_tls_t *tls)
 {
-#ifdef USE_WIN32_THREADS
-   return (*tls = TlsAlloc()) != TLS_OUT_OF_INDEXES;
-#else
-   return pthread_key_create((pthread_key_t*)tls, NULL) == 0;
-#endif
+   return sthread_tls_create_with_dtor(tls, NULL);
 }
 
 bool sthread_tls_create_with_dtor(sthread_tls_t *tls,
@@ -4082,7 +4099,17 @@ bool sthread_tls_create_with_dtor(sthread_tls_t *tls,
    (void)destructor;
    return (*tls = TlsAlloc()) != TLS_OUT_OF_INDEXES;
 #else
-   return pthread_key_create((pthread_key_t*)tls, destructor) == 0;
+   /* Darwin's pthread_key_t can be wider than our public handle. */
+   pthread_key_t key;
+   if (pthread_key_create(&key, destructor) != 0)
+      return false;
+   if ((pthread_key_t)(sthread_tls_t)key != key)
+   {
+      pthread_key_delete(key);
+      return false;
+   }
+   *tls = (sthread_tls_t)key;
+   return true;
 #endif
 }
 

@@ -14,7 +14,6 @@ template<class T>
 struct Mailbox {
 	Mailbox() {
 		retro_atomic_int_init(&state_, EMPTY);
-		retro_atomic_int_init(&cancelled_, 0);
 		retro_atomic_int_init(&refcount_, 1);
 	}
 
@@ -41,16 +40,6 @@ struct Mailbox {
 		return true;
 	}
 
-	// Asks the producer to stop and releases waiters with a default value.
-	void CancelAndRelease() {
-		retro_atomic_store_release_int(&cancelled_, 1);
-		Send(T{});
-	}
-
-	bool Cancelled() const {
-		return retro_atomic_load_acquire_int(const_cast<retro_atomic_int_t *>(&cancelled_)) != 0;
-	}
-
 	void AddRef() {
 		retro_atomic_fetch_add_int(&refcount_, 1);
 	}
@@ -66,6 +55,5 @@ private:
 
 	T data_{};
 	retro_atomic_int_t state_;
-	retro_atomic_int_t cancelled_;
 	retro_atomic_int_t refcount_;
 };

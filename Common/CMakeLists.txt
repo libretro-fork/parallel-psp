@@ -213,8 +213,6 @@ add_library(Common STATIC
 	System/OSD.c
 	System/OSD.h
 	Thread/Channel.h
-	Thread/ParallelLoop.cpp
-	Thread/ParallelLoop.h
 	Thread/ParkingLot.cpp
 	Thread/ParkingLot.h
 	Thread/Thread.cpp
@@ -222,8 +220,7 @@ add_library(Common STATIC
 	Thread/Promise.h
 	Thread/ThreadUtil.cpp
 	Thread/ThreadUtil.h
-	Thread/ThreadManager.cpp
-	Thread/ThreadManager.h
+	Thread/Workers.c
 	BitScan.h
 	BitSet.h
 	Buffer.h
@@ -243,12 +240,9 @@ add_library(Common STATIC
 	Log/LogManager.h
 	LogOnce.c
 	LogOnce.h
-	MemArenaAndroid.cpp
-	MemArenaDarwin.cpp
-	MemArenaPosix.cpp
-	MemArenaWin32.cpp
-	MemArenaHorizon.cpp
-	MemArena.h
+	MemArena.c
+	MemArenaDarwin.c
+	MemArenaHorizon.c
 	MemoryUtil.cpp
 	MemoryUtilHorizon.cpp
 	SwitchMemory.c

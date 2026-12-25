@@ -18,7 +18,7 @@
 #include "Common/File/FileUtil.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Thread/ThreadUtil.h"
-#include "Common/Thread/ThreadManager.h"
+#include "Common/Thread/Workers.h"
 #include "Common/Thread/MpscQueue.h"
 #include "Common/File/VFS/VFS.h"
 #include "Common/File/VFS/DirectoryReader.h"
@@ -1163,14 +1163,14 @@ void retro_init(void)
 
    g_VFS.Register("", new DirectoryReader(retro_base_dir));
 
-   g_threadManager.Init(cpu_info.num_cores, cpu_info.logical_cpu_count);
+   workers_start(cpu_info.num_cores * cpu_info.logical_cpu_count);
 
    init_output_audio_buffer();
 }
 
 void retro_deinit(void)
 {
-   g_threadManager.Teardown();
+   workers_stop();
    g_logManager.Shutdown();
    log_cb = NULL;
 

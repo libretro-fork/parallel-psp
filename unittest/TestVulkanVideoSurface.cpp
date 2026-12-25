@@ -38,7 +38,7 @@
 #include "GPU/GPUCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 
-#include "Common/Thread/ThreadManager.h"
+#include "Common/Thread/Workers.h"
 #include <formats/image.h>
 #include <memory>
 #include <vector>
@@ -69,7 +69,7 @@ struct Context : GraphicsContext {
 	Draw::Texture *converted = nullptr;
 	bool device = false, frame = false, ownsThreads = false;
 	Context() {
-		if (!g_threadManager.IsInitialized()) { g_threadManager.Init(2, 1); ownsThreads = true; }
+		if (!workers_count()) { workers_start(2); ownsThreads = true; }
 	}
 	void Resize() override {}
 	void *GetAPIContext() override { return &vulkan; }
@@ -97,7 +97,7 @@ struct Context : GraphicsContext {
 		}
 		vulkan.DestroyInstance();
 		if (Memory::IsActive()) Memory::Shutdown();
-		if (ownsThreads) g_threadManager.Teardown();
+		if (ownsThreads) workers_stop();
 	}
 };
 

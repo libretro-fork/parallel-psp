@@ -6,7 +6,6 @@
 #include "Core/HLE/sceChnnlsv.h"
 #include "Core/HLE/sceIo.h"
 #include "Core/HLE/scePspNpDrm_user.h"
-#include "ext/libkirk/AES.h"
 #include "ext/libkirk/amctrl.h"
 
 #define LICENSEE_KEY_SIZE 16
@@ -119,13 +118,13 @@ bool NpDrmDeriveModuleKey(const u8 *header, u8 *key)
 	};
 	const u8 flags = header[0x0F];
 	char content_id[0x31];
-	AES_ctx ctx;
+	struct aes_ctx aes;
 	int i;
 
 	/* The low byte of the u32 at 0x08 picks which fixed key to derive from the content ID at 0x10. */
 	memcpy(content_id, header + 0x10, 0x30);
 	content_id[0x30] = '\0';
-	if (sceNpDrmGetFixedKey(__ChnnlsvKirkState(), key, content_id, 0x01000000 | header[0x08]) != 0)
+	if (sceNpDrmGetFixedKey(key, content_id, 0x01000000 | header[0x08]) != 0)
 		return false;
 
 	if (flags & 1)
@@ -143,8 +142,8 @@ bool NpDrmDeriveModuleKey(const u8 *header, u8 *key)
 	}
 
 	/* JPCSP does this as CBC with an all-zero IV, which over a single block is a plain decrypt. */
-	AES_set_key(&ctx, module_key, 128);
-	AES_decrypt(&ctx, key, key);
+	aes_init(&aes, module_key, 16);
+	aes_decrypt_block(&aes, key, key);
 	return true;
 }
 

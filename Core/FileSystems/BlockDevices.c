@@ -657,8 +657,6 @@ typedef struct {
 	u32 buffered_block;    /* num_blocks for none */
 	u8 version_key[16];
 	u8 header_key[16];
-	/* Each block device gets its own private kirk. Multiple ones can be in flight. */
-	KirkState kirk;
 } np_device_t;
 
 /* A whole block to out. */
@@ -690,9 +688,8 @@ static bool np_read_block(np_device_t *device, u32 index, u8 *out)
 	if ((block->flag & 4) == 0)
 	{
 		CIPHER_KEY key;
-		sceDrmBBCipherInit(&device->kirk, &key, 1, 2, device->header_key, device->version_key, block->offset >> 4);
-		sceDrmBBCipherUpdate(&device->kirk, &key, data, (int)block->size);
-		sceDrmBBCipherFinal(&key);
+		sceDrmBBCipherInit(&key, 1, device->header_key, device->version_key, block->offset >> 4);
+		sceDrmBBCipherUpdate(&key, data, (int)block->size);
 	}
 	if (data != out)
 	{
@@ -756,7 +753,6 @@ static block_device_t *np_open(file_loader_t *loader, u32 psar_offset, char *err
 {
 	MAC_KEY mac_key;
 	CIPHER_KEY cipher_key;
-	KirkState kirk;
 	u8 version_key[16];
 	u8 header_key[16];
 	u8 header[256];
@@ -777,15 +773,13 @@ static block_device_t *np_open(file_loader_t *loader, u32 psar_offset, char *err
 		return NULL;
 	}
 
-	kirk_init(&kirk);
 	sceDrmBBMacInit(&mac_key, 3);
-	sceDrmBBMacUpdate(&kirk, &mac_key, header, 0xc0);
-	bbmac_getkey(&kirk, &mac_key, header + 0xc0, version_key);
+	sceDrmBBMacUpdate(&mac_key, header, 0xc0);
+	bbmac_getkey(&mac_key, header + 0xc0, version_key);
 
 	memcpy(header_key, header + 0xa0, 0x10);
-	sceDrmBBCipherInit(&kirk, &cipher_key, 1, 2, header_key, version_key, 0);
-	sceDrmBBCipherUpdate(&kirk, &cipher_key, header + 0x40, 0x60);
-	sceDrmBBCipherFinal(&cipher_key);
+	sceDrmBBCipherInit(&cipher_key, 1, header_key, version_key, 0);
+	sceDrmBBCipherUpdate(&cipher_key, header + 0x40, 0x60);
 
 	start         = read_le32(header + 0x54);
 	end           = read_le32(header + 0x64);
@@ -835,7 +829,6 @@ static block_device_t *np_open(file_loader_t *loader, u32 psar_offset, char *err
 	device->block_sectors    = block_sectors;
 	device->num_blocks       = num_blocks;
 	device->buffered_block   = num_blocks;
-	device->kirk             = kirk;
 	memcpy(device->version_key, version_key, sizeof(version_key));
 	memcpy(device->header_key, header_key, sizeof(header_key));
 

@@ -1,415 +1,370 @@
-// Copyright 2007-2022  Segher Boessenkool  <segher@kernel.crashing.org>
-// Licensed under the terms of the GNU GPL, either version 2 or version 3
-// https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
-// https://www.gnu.org/licenses/gpl-3.0.html
-
-// Modified for Kirk engine by setting single curve and internal function
-// to support Kirk elliptic curve options.- July 2011
+/* Copyright 2007-2022  Segher Boessenkool  <segher@kernel.crashing.org>
+ * Licensed under the terms of the GNU GPL, either version 2 or version 3
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
+ * https://www.gnu.org/licenses/gpl-3.0.html
+ * Updated and simplified for use by Kirk Engine - July 2011 */
 
 #include <string.h>
-#include <stdio.h>
 
-// Include definitions from kirk header
 #include "kirk_engine.h"
 
-struct point {
-  u8 x[20];
-  u8 y[20];
+/* The largest number: N has 21 bytes. libretro-common's curves have other fields, and its big numbers
+ * come with RSA and the rest, for more than this. */
+#define MAX_BYTES 21
+
+/* All of the curves have a = p - 3. */
+static const u8 ec_p[20] =
+{
+	0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00,
+	0x00, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF
 };
-// Simplified for use by Kirk Engine since it has only 1 curve
-
-u8 ec_p[20];
-u8 ec_a[20];
-u8 ec_b[20];
-u8 ec_N[21];
-struct point ec_G;  // mon
-struct point ec_Q;  // mon
-u8 ec_k[21];
-
-static void elt_copy(u8 *d, const u8 *a)
+/* In Montgomery form */
+static const u8 ec_a[20] =
 {
-  memcpy(d, a, 20);
+	0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFC, 0x00, 0x00,
+	0x00, 0x07, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFC
+};
+
+typedef struct
+{
+	u8 x[20];
+	u8 y[20];
+} point_t;
+
+/* Numbers below n, big endian and of size bytes */
+
+static int bn_compare(const u8 *a, const u8 *b, int size)
+{
+	return memcmp(a, b, size);
 }
 
-static void elt_zero(u8 *d)
+static int bn_add_raw(u8 *d, const u8 *a, const u8 *b, int size)
 {
-  memset(d, 0, 20);
+	int carry = 0;
+	int i;
+
+	for (i = size - 1; i >= 0; i--)
+	{
+		carry += a[i] + b[i];
+		d[i]   = (u8)carry;
+		carry >>= 8;
+	}
+	return carry;
 }
 
-static int elt_is_zero(const u8 *d)
+static int bn_sub_raw(u8 *d, const u8 *a, const u8 *b, int size)
 {
-  u32 i;
+	int carry = 1;
+	int i;
 
-  for (i = 0; i < 20; i++)
-    if (d[i] != 0)
-      return 0;
-
-  return 1;
+	for (i = size - 1; i >= 0; i--)
+	{
+		carry += a[i] + 255 - b[i];
+		d[i]   = (u8)carry;
+		carry >>= 8;
+	}
+	return 1 - carry;
 }
 
-static void elt_add(u8 *d, const u8 *a, const u8 *b)
+static void bn_reduce(u8 *d, const u8 *n, int size)
 {
-  bn_add(d, a, b, ec_p, 20);
+	if (bn_compare(d, n, size) >= 0)
+		bn_sub_raw(d, d, n, size);
 }
 
-static void elt_sub(u8 *d, const u8 *a, const u8 *b)
+static void bn_add(u8 *d, const u8 *a, const u8 *b, const u8 *n, int size)
 {
-  bn_sub(d, a, b, ec_p, 20);
+	if (bn_add_raw(d, a, b, size))
+		bn_sub_raw(d, d, n, size);
+	bn_reduce(d, n, size);
 }
 
-static void elt_mul(u8 *d, const u8 *a, const u8 *b)
+static void bn_sub(u8 *d, const u8 *a, const u8 *b, const u8 *n, int size)
 {
-  bn_mon_mul(d, a, b, ec_p, 20);
+	if (bn_sub_raw(d, a, b, size))
+		bn_add_raw(d, d, n, size);
 }
 
-static void elt_square(u8 *d, const u8 *a)
+/* -1 / n, modulo 256 */
+static u8 bn_inverse_byte(const u8 *n, int size)
 {
-  elt_mul(d, a, a);
+	const u32 last = n[size - 1];
+	u32 inverse    = last;  /* good for 3 bits, and twice as many every time */
+
+	inverse *= 2 - last * inverse;
+	inverse *= 2 - last * inverse;
+	return (u8)(0 - inverse);
 }
 
-static void elt_inv(u8 *d, const u8 *a)
+static void bn_mon_mul(u8 *d, const u8 *a, const u8 *b, const u8 *n, int size)
 {
-  u8 s[20];
-  elt_copy(s, a);
-  bn_mon_inv(d, s, ec_p, 20);
+	const u8 inverse = bn_inverse_byte(n, size);
+	u8 t[MAX_BYTES];
+	int i, k;
+
+	memset(t, 0, size);
+	for (i = size - 1; i >= 0; i--)
+	{
+		const u32 z = (u8)((t[size - 1] + a[size - 1] * b[i]) * inverse);
+		u32 carry   = (t[size - 1] + (u32)a[size - 1] * b[i] + n[size - 1] * z) >> 8;
+
+		for (k = size - 2; k >= 0; k--)
+		{
+			carry   += t[k] + (u32)a[k] * b[i] + n[k] * z;
+			t[k + 1] = (u8)carry;
+			carry  >>= 8;
+		}
+		t[0] = (u8)carry;
+		if (carry >> 8)
+			bn_sub_raw(t, t, n, size);
+		bn_reduce(t, n, size);
+	}
+	memcpy(d, t, size);
 }
 
-static void point_to_mon(struct point *p)
+static void bn_to_mon(u8 *d, const u8 *n, int size)
 {
-  bn_to_mon(p->x, ec_p, 20);
-  bn_to_mon(p->y, ec_p, 20);
+	int i;
+
+	for (i = 0; i < 8 * size; i++)
+		bn_add(d, d, d, n, size);
 }
 
-static void point_from_mon(struct point *p)
+static void bn_from_mon(u8 *d, const u8 *n, int size)
 {
-  bn_from_mon(p->x, ec_p, 20);
-  bn_from_mon(p->y, ec_p, 20);
+	u8 one[MAX_BYTES];
+
+	memset(one, 0, size);
+	one[size - 1] = 1;
+	bn_mon_mul(d, d, one, n, size);
 }
 
-#if 0
-static int point_is_on_curve(u8 *p)
+/* a to the power of n - 2 */
+static void bn_mon_inv(u8 *d, const u8 *a, const u8 *n, int size)
 {
-  u8 s[20], t[20];
-  u8 *x, *y;
+	u8 power[MAX_BYTES];
+	u8 result[MAX_BYTES];
+	int i;
 
-  x = p;
-  y = p + 20;
-
-  elt_square(t, x);
-  elt_mul(s, t, x);
-
-  elt_mul(t, x, ec_a);
-  elt_add(s, s, t);
-
-  elt_add(s, s, ec_b);
-
-  elt_square(t, y);
-  elt_sub(s, s, t);
-
-  return elt_is_zero(s);
-}
-#endif
-
-static void point_zero(struct point *p)
-{
-  elt_zero(p->x);
-  elt_zero(p->y);
+	/* n is odd and doesn't end in 01. */
+	memcpy(power, n, size);
+	power[size - 1] -= 2;
+	memset(result, 0, size);
+	result[size - 1] = 1;
+	bn_to_mon(result, n, size);
+	for (i = 0; i < size * 8; i++)
+	{
+		bn_mon_mul(result, result, result, n, size);
+		if (power[i / 8] & (0x80 >> (i % 8)))
+			bn_mon_mul(result, result, a, n, size);
+	}
+	memcpy(d, result, size);
 }
 
-static int point_is_zero(struct point *p)
+/* The field of the points, all in Montgomery form */
+
+static bool elt_is_zero(const u8 *d)
 {
-  return elt_is_zero(p->x) && elt_is_zero(p->y);
+	int i;
+
+	for (i = 0; i < 20; i++)
+		if (d[i] != 0)
+			return false;
+	return true;
 }
 
-static void point_double(struct point *r, struct point *p)
+static void elt_add(u8 *d, const u8 *a, const u8 *b) { bn_add(d, a, b, ec_p, 20); }
+static void elt_sub(u8 *d, const u8 *a, const u8 *b) { bn_sub(d, a, b, ec_p, 20); }
+static void elt_mul(u8 *d, const u8 *a, const u8 *b) { bn_mon_mul(d, a, b, ec_p, 20); }
+
+static void point_load(point_t *p, const u8 *from)
 {
-  u8 s[20], t[20];
-  struct point pp;
-  u8 *px, *py, *rx, *ry;
-
-  pp = *p;
-
-  px = pp.x;
-  py = pp.y;
-  rx = r->x;
-  ry = r->y;
-
-  if (elt_is_zero(py)) {
-    point_zero(r);
-    return;
-  }
-
-  elt_square(t, px);  // t = px*px
-  elt_add(s, t, t); // s = 2*px*px
-  elt_add(s, s, t); // s = 3*px*px
-  elt_add(s, s, ec_a);  // s = 3*px*px + a
-  elt_add(t, py, py); // t = 2*py
-  elt_inv(t, t);    // t = 1/(2*py)
-  elt_mul(s, s, t); // s = (3*px*px+a)/(2*py)
-
-  elt_square(rx, s);  // rx = s*s
-  elt_add(t, px, px); // t = 2*px
-  elt_sub(rx, rx, t); // rx = s*s - 2*px
-
-  elt_sub(t, px, rx); // t = -(rx-px)
-  elt_mul(ry, s, t);  // ry = -s*(rx-px)
-  elt_sub(ry, ry, py);  // ry = -s*(rx-px) - py
+	memcpy(p->x, from, 20);
+	memcpy(p->y, from + 20, 20);
+	bn_to_mon(p->x, ec_p, 20);
+	bn_to_mon(p->y, ec_p, 20);
 }
 
-static void point_add(struct point *r, struct point *p, struct point *q)
+static void point_from_mon(point_t *p)
 {
-  u8 s[20], t[20], u[20];
-  u8 *px, *py;
-  u8 *qx, *qy;
-  u8 *rx, *ry;
-  struct point pp, qq;
-
-  pp = *p;
-  qq = *q;
-
-  px = pp.x;
-  py = pp.y;
-  qx = qq.x;
-  qy = qq.y;
-  rx = r->x;
-  ry = r->y;
-
-  if (point_is_zero(&pp)) {
-    elt_copy(rx, qx);
-    elt_copy(ry, qy);
-    return;
-  }
-
-  if (point_is_zero(&qq)) {
-    elt_copy(rx, px);
-    elt_copy(ry, py);
-    return;
-  }
-
-  elt_sub(u, qx, px);
-
-  if (elt_is_zero(u)) {
-    elt_sub(u, qy, py);
-    if (elt_is_zero(u))
-      point_double(r, &pp);
-    else
-      point_zero(r);
-
-    return;
-  }
-
-  elt_inv(t, u);    // t = 1/(qx-px)
-  elt_sub(u, qy, py); // u = qy-py
-  elt_mul(s, t, u); // s = (qy-py)/(qx-px)
-
-  elt_square(rx, s);  // rx = s*s
-  elt_add(t, px, qx); // t = px+qx
-  elt_sub(rx, rx, t); // rx = s*s - (px+qx)
-
-  elt_sub(t, px, rx); // t = -(rx-px)
-  elt_mul(ry, s, t);  // ry = -s*(rx-px)
-  elt_sub(ry, ry, py);  // ry = -s*(rx-px) - py
+	bn_from_mon(p->x, ec_p, 20);
+	bn_from_mon(p->y, ec_p, 20);
 }
 
-static void point_mul(struct point *d, u8 *a, struct point *b)  // a is bignum
+static bool point_is_zero(const point_t *p)
 {
-  u32 i;
-  u8 mask;
-
-  point_zero(d);
-
-  for (i = 0; i < 21; i++)
-    for (mask = 0x80; mask != 0; mask >>= 1) {
-      point_double(d, d);
-      if ((a[i] & mask) != 0)
-        point_add(d, d, b);
-    }
-}
-// Modified from original to support kirk engine use - July 2011
-// Added call to Kirk Random number generator rather than /dev/random
-
-static void generate_ecdsa(KirkState *kirk, u8 *outR, u8 *outS, const u8 *k, const u8 *hash)
-{
-  u8 e[21];
-  u8 kk[21];
-  u8 m[21];
-  u8 R[21];
-  u8 S[21];
-  u8 minv[21];
-  struct point mG;
-
-  e[0] = 0;R[0] = 0;S[0] = 0;
-  memcpy(e + 1, hash, 20);
-  bn_reduce(e, ec_N, 21);
-
-  // Original removed for portability
-//try_again:
-  //fp = fopen("/dev/random", "rb");
-  //if (fread(m, sizeof m, 1, fp) != 1)
-    //fail("reading random");
-  //fclose(fp);
-  //m[0] = 0;
-  //if (bn_compare(m, ec_N, 21) >= 0)
-    //goto try_again;
-
-  //  R = (mG).x
-  
-  // Added call back to kirk PRNG - July 2011
-  kirk_CMD14(kirk, m+1, 20);
-  m[0] = 0;
-  
-  point_mul(&mG, m, &ec_G);
-  point_from_mon(&mG);
-  R[0] = 0;
-  elt_copy(R+1, mG.x);
-
-  //  S = m**-1*(e + Rk) (mod N)
-
-  bn_copy(kk, k, 21);
-  bn_reduce(kk, ec_N, 21);
-  bn_to_mon(m, ec_N, 21);
-  bn_to_mon(e, ec_N, 21);
-  bn_to_mon(R, ec_N, 21);
-  bn_to_mon(kk, ec_N, 21);
-
-  bn_mon_mul(S, R, kk, ec_N, 21);
-  bn_add(kk, S, e, ec_N, 21);
-  bn_mon_inv(minv, m, ec_N, 21);
-  bn_mon_mul(S, minv, kk, ec_N, 21);
-
-  bn_from_mon(R, ec_N, 21);
-  bn_from_mon(S, ec_N, 21);
-  memcpy(outR,R+1,20);
-  memcpy(outS,S+1,20);
+	return elt_is_zero(p->x) && elt_is_zero(p->y);
 }
 
-    // Signing = 
-    // r = k *G;
-    // s = x*r+m / k
-    
-    // Verify =
-    // r/s * P = m/s * G
-
-// Slightly modified to support kirk compatible signature input - July 2011
-static int check_ecdsa(struct point *Q, const u8 *inR, const u8 *inS, const u8 *hash)
+/* r gets the third point of the line of slope s through p and one with the x of q, mirrored. */
+static void point_on_line(point_t *r, const u8 *s, const point_t *p, const u8 *qx)
 {
-  u8 Sinv[21];
-  u8 e[21], R[21], S[21];
-  u8 w1[21], w2[21];
-  struct point r1, r2;
-  u8 rr[21];
+	point_t result;
+	u8 t[20];
 
-  e[0] = 0;
-  memcpy(e + 1, hash, 20);
-  bn_reduce(e, ec_N, 21);
-  R[0] = 0;
-  memcpy(R + 1, inR, 20);
-  bn_reduce(R, ec_N, 21);
-  S[0] = 0;
-  memcpy(S + 1, inS, 20);
-  bn_reduce(S, ec_N, 21);
-
-  bn_to_mon(R, ec_N, 21);
-  bn_to_mon(S, ec_N, 21);
-  bn_to_mon(e, ec_N, 21);
-  // make Sinv = 1/S
-  bn_mon_inv(Sinv, S, ec_N, 21);
-  // w1 = m * Sinv
-  bn_mon_mul(w1, e, Sinv, ec_N, 21);
-  // w2 = r * Sinv
-  bn_mon_mul(w2, R, Sinv, ec_N, 21);
-
-  // mod N both
-  bn_from_mon(w1, ec_N, 21);
-  bn_from_mon(w2, ec_N, 21);
-
-  // r1 = m/s * G
-  point_mul(&r1, w1, &ec_G);
-  // r2 = r/s * P
-  point_mul(&r2, w2, Q);
-
-  //r1 = r1 + r2
-  point_add(&r1, &r1, &r2);
-
-  point_from_mon(&r1);
-
-  rr[0] = 0;
-  memcpy(rr + 1, r1.x, 20);
-  bn_reduce(rr, ec_N, 21);
-
-  bn_from_mon(R, ec_N, 21);
-  bn_from_mon(S, ec_N, 21);
-
-  return (bn_compare(rr, R, 21) == 0);
+	elt_mul(result.x, s, s);
+	elt_add(t, p->x, qx);
+	elt_sub(result.x, result.x, t);  /* s * s - (px + qx) */
+	elt_sub(t, p->x, result.x);
+	elt_mul(result.y, s, t);
+	elt_sub(result.y, result.y, p->y);  /* -s * (rx - px) - py */
+	*r = result;
 }
 
-
-// Modified from original to support kirk engine use - July 2011
-void ec_priv_to_pub(u8 *k, u8 *Q)
+static void point_double(point_t *r, const point_t *p)
 {
-  struct point ec_temp;
-  bn_to_mon(k, ec_N, 21);
-  point_mul(&ec_temp, k, &ec_G);
-  point_from_mon(&ec_temp); 
-  //bn_from_mon(k, ec_N, 21);
-  memcpy(Q,ec_temp.x,20);
-  memcpy(Q+20,ec_temp.y,20);
+	u8 s[20], t[20];
+
+	if (elt_is_zero(p->y))
+	{
+		memset(r, 0, sizeof(*r));
+		return;
+	}
+	elt_mul(t, p->x, p->x);
+	elt_add(s, t, t);
+	elt_add(s, s, t);
+	elt_add(s, s, ec_a);
+	elt_add(t, p->y, p->y);
+	bn_mon_inv(t, t, ec_p, 20);
+	elt_mul(s, s, t);  /* (3 * px * px + a) / (2 * py) */
+	point_on_line(r, s, p, p->x);
 }
 
-// Modified from original to support kirk engine use - July 2011
-void ec_pub_mult(u8 *k, u8 *Q)
+static void point_add(point_t *r, const point_t *p, const point_t *q)
 {
-  struct point ec_temp;
-  //bn_to_mon(k, ec_N, 21);
-  point_mul(&ec_temp, k, &ec_Q);
-  point_from_mon(&ec_temp);
-  //bn_from_mon(k, ec_N, 21);
-  memcpy(Q,ec_temp.x,20);
-  memcpy(Q+20,ec_temp.y,20);
+	u8 s[20], t[20];
+
+	if (point_is_zero(p))
+	{
+		*r = *q;
+		return;
+	}
+	if (point_is_zero(q))
+	{
+		*r = *p;
+		return;
+	}
+	elt_sub(t, q->x, p->x);
+	if (elt_is_zero(t))
+	{
+		elt_sub(t, q->y, p->y);
+		if (elt_is_zero(t))
+			point_double(r, p);
+		else
+			memset(r, 0, sizeof(*r));
+		return;
+	}
+	bn_mon_inv(t, t, ec_p, 20);
+	elt_sub(s, q->y, p->y);
+	elt_mul(s, t, s);  /* (qy - py) / (qx - px) */
+	point_on_line(r, s, p, q->x);
 }
 
-// Simplified for use by Kirk Engine - NO LONGER COMPATIABLE WITH ORIGINAL VERSION - July 2011
-int ecdsa_set_curve(const u8* p, const u8* a, const u8* b, const u8* N, const u8* Gx, const u8* Gy)
+/* factor has 21 bytes. */
+static void point_mul(point_t *r, const u8 *factor, const point_t *p)
 {
-	memcpy(ec_p,p,20);
-	memcpy(ec_a,a,20);
-	memcpy(ec_b,b,20);
-	memcpy(ec_N,N,21);
-	
-  bn_to_mon(ec_a, ec_p, 20);
-  bn_to_mon(ec_b, ec_p, 20);
+	point_t result;
+	int i;
 
-  memcpy(ec_G.x, Gx, 20);
-  memcpy(ec_G.y, Gy, 20);
-  point_to_mon(&ec_G);
-  
-  return 0;
+	memset(&result, 0, sizeof(result));
+	for (i = 0; i < 21 * 8; i++)
+	{
+		point_double(&result, &result);
+		if (factor[i / 8] & (0x80 >> (i % 8)))
+			point_add(&result, &result, p);
+	}
+	*r = result;
 }
 
-void ecdsa_set_pub(u8 *Q)
+/* 20 bytes to 21, below the order of the curve */
+static void load_scalar(u8 *d, const u8 *from, const u8 *n)
 {
-  memcpy(ec_Q.x, Q, 20);
-  memcpy(ec_Q.y, Q+20, 20);
-  point_to_mon(&ec_Q);
+	d[0] = 0;
+	memcpy(d + 1, from, 20);
+	bn_reduce(d, n, 21);
 }
 
-void ecdsa_set_priv(u8 *ink)
+bool ecdsa_verify(const kirk_curve_t *curve, const u8 *public_key, const u8 *hash, const u8 *r, const u8 *s)
 {
+	const u8 *n = curve->n;
+	point_t base, key;
+	u8 e[21], inverse[21], w[21], expected[21], result[21];
+
+	load_scalar(e, hash, n);
+	load_scalar(expected, r, n);
+	load_scalar(inverse, s, n);
+	bn_to_mon(inverse, n, 21);
+	bn_mon_inv(inverse, inverse, n, 21);
+
+	/* hash / s * G + r / s * Q. With one factor in Montgomery form, the product isn't in it. */
+	bn_mon_mul(w, e, inverse, n, 21);
+	point_load(&base, curve->g);
+	point_mul(&base, w, &base);
+	bn_mon_mul(w, expected, inverse, n, 21);
+	point_load(&key, public_key);
+	point_mul(&key, w, &key);
+	point_add(&base, &base, &key);
+	point_from_mon(&base);
+	load_scalar(result, base.x, n);
+	return bn_compare(result, expected, 21) == 0;
+}
+
+void ecdsa_sign(const kirk_curve_t *curve, const u8 *private_key, const u8 *random, const u8 *hash, u8 *r, u8 *s)
+{
+	const u8 *n = curve->n;
+	point_t point;
+	u8 e[21], k[21], m[21], rr[21], ss[21];
+
+	load_scalar(e, hash, n);
+	load_scalar(k, private_key, n);
+	m[0] = 0;
+	memcpy(m + 1, random, 20);
+
+	point_load(&point, curve->g);
+	point_mul(&point, m, &point);
+	point_from_mon(&point);
+	rr[0] = 0;
+	memcpy(rr + 1, point.x, 20);
+
+	/* s = (hash + r * k) / m */
+	bn_to_mon(m, n, 21);
+	bn_to_mon(e, n, 21);
+	bn_to_mon(rr, n, 21);
+	bn_to_mon(k, n, 21);
+	bn_mon_mul(ss, rr, k, n, 21);
+	bn_add(ss, ss, e, n, 21);
+	bn_mon_inv(m, m, n, 21);
+	bn_mon_mul(ss, m, ss, n, 21);
+	bn_from_mon(rr, n, 21);
+	bn_from_mon(ss, n, 21);
+	memcpy(r, rr + 1, 20);
+	memcpy(s, ss + 1, 20);
+}
+
+void ec_make_keys(const kirk_curve_t *curve, const u8 *random, u8 *private_key, u8 *public_key)
+{
+	point_t point;
 	u8 k[21];
-	k[0]=0;
-	memcpy(k+1,ink,20);
-	bn_reduce(k, ec_N, 21);
-	
-  memcpy(ec_k, k, sizeof ec_k);
+
+	k[0] = 0;
+	memcpy(k + 1, random, 20);
+	bn_to_mon(k, curve->n, 21);
+	memcpy(private_key, k + 1, 20);
+	point_load(&point, curve->g);
+	point_mul(&point, k, &point);
+	point_from_mon(&point);
+	memcpy(public_key, &point, 40);
 }
 
-int ecdsa_verify(u8 *hash, u8 *R, u8 *S)
+void ec_multiply(const u8 *factor, const u8 *point, u8 *out)
 {
-  return check_ecdsa(&ec_Q, R, S, hash);
-}
+	point_t p;
+	u8 k[21];
 
-void ecdsa_sign(KirkState *kirk, u8 *hash, u8 *R, u8 *S)
-{
-  generate_ecdsa(kirk, R, S, ec_k, hash);
+	k[0] = 0;
+	memcpy(k + 1, factor, 20);
+	point_load(&p, point);
+	point_mul(&p, k, &p);
+	point_from_mon(&p);
+	memcpy(out, &p, 40);
 }
-

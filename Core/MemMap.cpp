@@ -17,10 +17,6 @@
 
 #include "ppsspp_config.h"
 
-#if PPSSPP_PLATFORM(UWP)
-#include "Common/CommonWindows.h"
-#endif
-
 #include <algorithm>
 
 #include "Common/CommonTypes.h"
@@ -43,7 +39,7 @@
 #endif
 #include "Core/MIPS/MIPS.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
-#include "Common/Thread/ParallelLoop.h"
+#include "Common/Thread/Workers.h"
 
 // The base pointer to the auto-mirrored arena.
 u8 *g_memBase;
@@ -55,10 +51,6 @@ u32 g_UserPartitionSize;
 
 namespace Memory {
 
-
-// The MemArena class
-MemArena g_arena;
-// ==============
 
 u8 *m_pNullPage;
 u8 *m_pPhysicalScratchPad;
@@ -197,174 +189,107 @@ static bool SkipView(MemMapSetupFlags flags, u32 viewFlags) {
 	return false;
 }
 
-static bool Memory_TryBase(MemMapSetupFlags flags) {
-	// OK, we know where to find free space. Now grab it!
-	// We just mimic the popular BAT setup.
+static u8 *ViewAddress(const MemoryView &view) {
+#ifdef MASKED_PSP_MEMORY
+	return g_memBase + (view.virtual_address & MEMVIEW32_MASK);
+#else
+	return g_memBase + view.virtual_address;
+#endif
+}
 
+// Calls fn with each view that is mapped, and its offset in the arena. Stops when that returns false.
+template <class F>
+static bool ForEachView(MemMapSetupFlags flags, F fn) {
 	size_t position = 0;
 	size_t last_position = 0;
-
-	// Zero all the pointers to be sure.
-	for (int i = 0; i < ARRAY_SIZE(views); i++) {
-		if (views[i].out_ptr) {
-			*views[i].out_ptr = 0;
-		}
-	}
-
-	int i;  // the final value of i is used in the next loop
-	for (i = 0; i < ARRAY_SIZE(views); i++) {
-		const MemoryView &view = views[i];
-		if (view.size == 0)
+	for (size_t i = 0; i < ARRAY_SIZE(views); i++) {
+		MemoryView &view = views[i];
+		if (view.size == 0 || SkipView(flags, view.flags))
 			continue;
-		if (SkipView(flags, view.flags))
-			continue;
-		
-		if (view.flags & MV_MIRROR_PREVIOUS) {
+		if (view.flags & MV_MIRROR_PREVIOUS)
 			position = last_position;
-		}
-#ifndef MASKED_PSP_MEMORY
-		*view.out_ptr = (u8*)g_arena.CreateView(
-			position, view.size, g_memBase + view.virtual_address);
-		if (!*view.out_ptr) {
-			ERROR_LOG(Log::MemMap, "Failed at view %d", i);
-			goto bail;
-		}
-#else
 		if (CanIgnoreView(view)) {
 			// This is handled by address masking in 32-bit, no view needs to be created.
 			*view.out_ptr = *views[i - 1].out_ptr;
-		} else {
-			*view.out_ptr = (u8*)g_arena.CreateView(
-				position, view.size, g_memBase + (view.virtual_address & MEMVIEW32_MASK));
-			if (!*view.out_ptr) {
-				ERROR_LOG(Log::MemMap, "Failed at view %d", i);
-				goto bail;
-			}
+		} else if (!fn(view, position)) {
+			return false;
 		}
-#endif
 		last_position = position;
-		position += g_arena.roundup(view.size);
+		position += mem_arena_round(view.size);
 	}
-
 	return true;
-bail:
-	// Argh! ERROR! Free what we grabbed so far so we can try again.
-	for (int j = 0; j <= i; j++) {
-		if (views[i].size == 0)
-			continue;
-		if (SkipView(flags, views[i].flags))
-			continue;
-		if (views[j].out_ptr && *views[j].out_ptr) {
-			if (!CanIgnoreView(views[j])) {
-				g_arena.ReleaseView(0, *views[j].out_ptr, views[j].size);
-			}
-			*views[j].out_ptr = nullptr;
-		}
-	}
-	return false;
+}
+
+static void UnmapViews(MemMapSetupFlags flags) {
+	ForEachView(flags, [](MemoryView &view, size_t offset) {
+		if (*view.out_ptr)
+			mem_arena_unmap(offset, view.size, *view.out_ptr);
+		return true;
+	});
+	for (auto &view : views)
+		*view.out_ptr = nullptr;
+}
+
+// Maps everything, or nothing.
+static bool MapViews(MemMapSetupFlags flags) {
+	for (auto &view : views)
+		*view.out_ptr = nullptr;
+	const bool mapped = ForEachView(flags, [](MemoryView &view, size_t offset) {
+		u8 *address = ViewAddress(view);
+		if (!mem_arena_map(offset, view.size, address))
+			return false;
+		*view.out_ptr = address;
+		return true;
+	});
+	if (!mapped)
+		UnmapViews(flags);
+	return mapped;
 }
 
 bool MemoryMap_Setup(MemMapSetupFlags flags) {
 	g_setupFlags = flags;
-#if PPSSPP_PLATFORM(UWP)
-	// We reserve the memory, then simply commit in TryBase.
-	g_memBase = (u8*)VirtualAllocFromApp(0, 0x10000000, MEM_RESERVE, PAGE_READWRITE);
-#else
 
 	// Figure out how much memory we need to allocate in total.
 	size_t total_mem = 0;
-	for (int i = 0; i < ARRAY_SIZE(views); i++) {
-		if (views[i].size == 0)
-			continue;
-		if (SkipView(flags, views[i].flags))
-			continue;
-		// A mirror is the memory of the view before it.
-		if (!(views[i].flags & MV_MIRROR_PREVIOUS))
-			total_mem += g_arena.roundup(views[i].size);
-	}
-
-	// Grab some pagefile backed memory out of the void ...
-	if (!g_arena.GrabMemSpace(total_mem)) {
+	ForEachView(flags, [&](MemoryView &view, size_t offset) {
+		total_mem = std::max(total_mem, offset + mem_arena_round(view.size));
+		return true;
+	});
+	if (!mem_arena_open(total_mem)) {
 		// It'll already have logged.
 		return false;
 	}
-#endif
 
-#if !PPSSPP_PLATFORM(ANDROID)
-	if (g_arena.NeedsProbing()) {
-		int base_attempts = 0;
-#if PPSSPP_PLATFORM(WINDOWS) && PPSSPP_ARCH(32BIT)
-		// Try a whole range of possible bases. Return once we got a valid one.
-		uintptr_t max_base_addr = 0x7FFF0000 - 0x10000000;
-		uintptr_t min_base_addr = 0x01000000;
-		uintptr_t stride = 0x400000;
-#elif PPSSPP_ARCH(ARM64) && PPSSPP_PLATFORM(IOS)
-		// iOS
-		uintptr_t max_base_addr = 0x1FFFF0000ULL - 0x80000000ULL;
-		uintptr_t min_base_addr = 0x100000000ULL;
-		uintptr_t stride = 0x800000;
-#else
-		uintptr_t max_base_addr = 0;
-		uintptr_t min_base_addr = 0;
-		uintptr_t stride = 0;
-		ERROR_LOG(Log::MemMap, "MemoryMap_Setup: Hit a wrong path, should not be needed on this platform.");
-		return false;
-#endif
-		for (uintptr_t base_addr = min_base_addr; base_addr < max_base_addr; base_addr += stride) {
-			base_attempts++;
-			g_memBase = (u8 *)base_addr;
-			if (Memory_TryBase(flags)) {
-				INFO_LOG(Log::MemMap, "Found valid memory base at %p after %i tries.", g_memBase, base_attempts);
+	g_memBase = mem_arena_base();
+	if (g_memBase) {
+		if (MapViews(flags))
+			return true;
+	} else {
+#if PPSSPP_ARCH(ARM64) && PPSSPP_PLATFORM(IOS)
+		// Try a whole range of possible bases, until we get a valid one.
+		for (uintptr_t address = 0x100000000ULL; address < 0x1FFFF0000ULL - 0x80000000ULL; address += 0x800000) {
+			g_memBase = (u8 *)address;
+			if (MapViews(flags)) {
+				INFO_LOG(Log::MemMap, "Found valid memory base at %p", g_memBase);
 				return true;
 			}
 		}
-		ERROR_LOG(Log::MemMap, "MemoryMap_Setup: Failed finding a memory base.");
-		return false;
-	}
-	else
-#endif
-	{
-#if !PPSSPP_PLATFORM(UWP)
-		g_memBase = g_arena.Find4GBBase();
-		if (!g_memBase) {
-			return false;
-		}
 #endif
 	}
-
-	// Should return true...
-	return Memory_TryBase(flags);
+	ERROR_LOG(Log::MemMap, "MemoryMap_Setup: Failed finding a memory base.");
+	mem_arena_close();
+	g_memBase = nullptr;
+	return false;
 }
 
 void MemoryMap_Shutdown() {
 	ResetVideoMemory();
-	size_t position = 0;
-	size_t last_position = 0;
 	const MemMapSetupFlags flags = g_setupFlags;
 	g_setupFlags = MemMapSetupFlags::Default;
-
-	for (int i = 0; i < ARRAY_SIZE(views); i++) {
-		if (views[i].size == 0)
-			continue;
-		if (SkipView(flags, views[i].flags))
-			continue;
-
-		if (views[i].flags & MV_MIRROR_PREVIOUS) {
-			position = last_position;
-		}
-
-		if (*views[i].out_ptr)
-			g_arena.ReleaseView(position, *views[i].out_ptr, views[i].size);
-		*views[i].out_ptr = nullptr;
-
-		last_position = position;
-		position += g_arena.roundup(views[i].size);
-	}
-	g_arena.ReleaseSpace();
-
-#if PPSSPP_PLATFORM(UWP)
-	VirtualFree(g_memBase, 0, MEM_RELEASE);
-#endif
+	if (!g_memBase)
+		return;
+	UnmapViews(flags);
+	mem_arena_close();
 }
 
 // On some 32 bit platforms (like old Android, old iOS, etc.), there are/were restrictions on memory map sizes.
@@ -421,19 +346,15 @@ static void DoMemoryVoid(PointerWrap &p, uint32_t start, uint32_t size) {
 
 	switch (p.mode) {
 	case PointerWrap::MODE_READ:
-		ParallelMemcpy(&g_threadManager, d, storage, size);
+		parallel_memcpy(d, storage, size);
 		break;
 	case PointerWrap::MODE_WRITE:
-		ParallelMemcpy(&g_threadManager, storage, d, size);
+		parallel_memcpy(storage, d, size);
 		break;
 	case PointerWrap::MODE_MEASURE:
 		// Nothing to do here.
 		break;
 	case PointerWrap::MODE_VERIFY:
-		ParallelRangeLoop(&g_threadManager, [&](int l, int h) {
-			for (int i = l; i < h; i++)
-				_dbg_assert_msg_(d[i] == storage[i], "Savestate verification failure: %d (0x%X) (at %p) != %d (0x%X) (at %p).\n", d[i], d[i], &d[i], storage[i], storage[i], &storage[i]);
-		}, 0, size, 128);
 		break;
 	case PointerWrap::MODE_NOOP:
 		break;

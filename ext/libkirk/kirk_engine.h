@@ -26,50 +26,69 @@
 
 #pragma once
 
-/* kirk4()/kirk7() below take a size_t, and nothing here provided it - the header only ever
- * compiled because whatever included it had pulled in a definition first. Core/HLE/scePspNpDrm_user.c
- * includes libkirk before anything else, so it doesn't. */
 #include <stddef.h>
 
-#include "kirk_common.h"
-#include "SHA1.h"
-#include "AES.h"
+#include <boolean.h>
+#include <crypto/crypto.h>
+
+#include "Common/CommonTypes.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /* Kirk return values */
-#define KIRK_OPERATION_SUCCESS 0
-#define KIRK_NOT_ENABLED 1
-#define KIRK_INVALID_MODE 2
+#define KIRK_OPERATION_SUCCESS   0
+#define KIRK_NOT_ENABLED         1
+#define KIRK_INVALID_MODE        2
 #define KIRK_HEADER_HASH_INVALID 3
-#define KIRK_DATA_HASH_INVALID 4
-#define KIRK_SIG_CHECK_INVALID 5
-#define KIRK_UNK_1 6
-#define KIRK_UNK_2 7
-#define KIRK_UNK_3 8
-#define KIRK_UNK_4 9
-#define KIRK_UNK_5 0xA
-#define KIRK_UNK_6 0xB
-#define KIRK_NOT_INITIALIZED 0xC
-#define KIRK_INVALID_OPERATION 0xD
-#define KIRK_INVALID_SEED_CODE 0xE
-#define KIRK_INVALID_SIZE 0xF
-#define KIRK_DATA_SIZE_ZERO 0x10
+#define KIRK_DATA_HASH_INVALID   4
+#define KIRK_SIG_CHECK_INVALID   5
+#define KIRK_NOT_INITIALIZED     0xC
+#define KIRK_INVALID_OPERATION   0xD
+#define KIRK_INVALID_SEED_CODE   0xE
+#define KIRK_INVALID_SIZE        0xF
+#define KIRK_DATA_SIZE_ZERO      0x10
 
+/* The commands. The ones that aren't implemented are left out. */
+#define KIRK_CMD_DECRYPT_PRIVATE      1
+#define KIRK_CMD_ENCRYPT_IV_0         4
+#define KIRK_CMD_ENCRYPT_IV_FUSE      5   /* fails */
+#define KIRK_CMD_DECRYPT_IV_0         7
+#define KIRK_CMD_DECRYPT_IV_FUSE      8   /* fails */
+#define KIRK_CMD_PRIV_SIGN_CHECK      10
+#define KIRK_CMD_SHA1_HASH            11
+#define KIRK_CMD_ECDSA_GEN_KEYS       12
+#define KIRK_CMD_ECDSA_MULTIPLY_POINT 13
+#define KIRK_CMD_PRNG                 14
+#define KIRK_CMD_ECDSA_SIGN           16
+#define KIRK_CMD_ECDSA_VERIFY         17
+
+/* "mode" in header */
+#define KIRK_MODE_CMD1        1
+#define KIRK_MODE_CMD2        2
+#define KIRK_MODE_CMD3        3
+#define KIRK_MODE_ENCRYPT_CBC 4
+#define KIRK_MODE_DECRYPT_CBC 5
+
+/* How many there are for KIRK_CMD_ENCRYPT_IV_0 and KIRK_CMD_DECRYPT_IV_0. */
+#define KIRK_KEYS 0x80
+
+/* In front of the data for KIRK_CMD_ENCRYPT_IV_0 and KIRK_CMD_DECRYPT_IV_0 */
 typedef struct
 {
-	int mode;    /* 0 */
-	int unk_4;   /* 4 */
-	int unk_8;   /* 8 */
-	int keyseed; /* C */
-	int data_size;   /* 10 */
-} KIRK_AES128CBC_HEADER; /* 0x14 */
+	int mode;
+	int unk_4;
+	int unk_8;
+	int keyseed;
+	int data_size;
+} KIRK_AES128CBC_HEADER;
 
+/* In front of the data for KIRK_CMD_DECRYPT_PRIVATE and KIRK_CMD_PRIV_SIGN_CHECK */
 typedef struct
 {
 	u8  AES_key[16];            /* 0 */
+	/* With ecdsa_hash set, two signatures of 40 bytes are here instead. */
 	u8  CMAC_key[16];           /* 10 */
 	u8  CMAC_header_hash[16];   /* 20 */
 	u8  CMAC_data_hash[16];     /* 30 */
@@ -81,191 +100,40 @@ typedef struct
 	u32 data_offset;            /* 74 */
 	u8  unk4[8];                /* 78 */
 	u8  unk5[16];               /* 80 */
-} KIRK_CMD1_HEADER; /* 0x90 */
+} KIRK_CMD1_HEADER;
 
-typedef struct
+typedef struct KirkState
 {
-	u8  AES_key[16];            /* 0 */
-	u8  header_sig_r[20];           /* 10 */
-	u8  header_sig_s[20];   /* 24 */
-	u8  data_sig_r[20];     /* 38 */
-	u8  data_sig_s[20];     /* 4C */
-	u32 mode;                   /* 60 */
-	u8  ecdsa_hash;             /* 64 */
-	u8  unk3[11];               /* 65 */
-	u32 data_size;              /* 70 */
-	u32 data_offset;            /* 74 */
-	u8  unk4[8];                /* 78 */
-	u8  unk5[16];               /* 80 */
-} KIRK_CMD1_ECDSA_HEADER; /* 0x90 */
-
-
-typedef struct
-{
-	u8 r[0x14];
-	u8 s[0x14];
-} ECDSA_SIG; /* 0x28 */
-typedef struct
-{
-	u8 x[0x14];
-	u8 y[0x14];
-} ECDSA_POINT; /* 0x28 */
-
-typedef struct
-{
-    u32 data_size;             /* 0 */
-} KIRK_SHA1_HEADER;            /* 4 */
-
-typedef struct
-{
-	u8 private_key[0x14];
-	ECDSA_POINT public_key;
-} KIRK_CMD12_BUFFER;
-
-typedef struct
-{
-	u8 multiplier[0x14];
-	ECDSA_POINT public_key;
-} KIRK_CMD13_BUFFER;
-
-
-typedef struct
-{
-	u8 enc_private[0x20];					/* 0 */
-	u8 message_hash[0x14];				/* 20 */
-} KIRK_CMD16_BUFFER;/* 0x34 */
-
-typedef struct
-{
-	ECDSA_POINT public_key;					/* 0 */
-	u8 message_hash[0x14];				/* 28 */
-	ECDSA_SIG signature;					/* 3C */
-} KIRK_CMD17_BUFFER;/* 0x64 */
-
-/* mode passed to sceUtilsBufferCopyWithRange */
-#define KIRK_CMD_DECRYPT_PRIVATE 1
-#define KIRK_CMD_2 2
-#define KIRK_CMD_3 3
-#define KIRK_CMD_ENCRYPT_IV_0 4
-#define KIRK_CMD_ENCRYPT_IV_FUSE 5
-#define KIRK_CMD_ENCRYPT_IV_USER 6
-#define KIRK_CMD_DECRYPT_IV_0 7
-#define KIRK_CMD_DECRYPT_IV_FUSE 8
-#define KIRK_CMD_DECRYPT_IV_USER 9
-#define KIRK_CMD_PRIV_SIGN_CHECK 10
-#define KIRK_CMD_SHA1_HASH 11
-#define KIRK_CMD_ECDSA_GEN_KEYS 12
-#define KIRK_CMD_ECDSA_MULTIPLY_POINT 13
-#define KIRK_CMD_PRNG 14
-#define KIRK_CMD_15 15
-#define KIRK_CMD_ECDSA_SIGN 16
-#define KIRK_CMD_ECDSA_VERIFY 17
-
-/* "mode" in header */
-#define KIRK_MODE_CMD1 1
-#define KIRK_MODE_CMD2 2
-#define KIRK_MODE_CMD3 3
-#define KIRK_MODE_ENCRYPT_CBC 4
-#define KIRK_MODE_DECRYPT_CBC 5
-
-/* sceUtilsBufferCopyWithRange errors */
-#define SUBCWR_NOT_16_ALGINED 0x90A
-#define SUBCWR_HEADER_HASH_INVALID 0x920
-#define SUBCWR_BUFFER_TOO_SMALL 0x1000
-
-/*
-      // Private Sig + Cipher
-      0x01: Super-Duper decryption (no inverse)
-      0x02: Encrypt Operation (inverse of 0x03)
-      0x03: Decrypt Operation (inverse of 0x02)
-
-      // Cipher
-      0x04: Encrypt Operation (inverse of 0x07) (IV=0)
-      0x05: Encrypt Operation (inverse of 0x08) (IV=FuseID)
-      0x06: Encrypt Operation (inverse of 0x09) (IV=UserDefined)
-      0x07: Decrypt Operation (inverse of 0x04)
-      0x08: Decrypt Operation (inverse of 0x05)
-      0x09: Decrypt Operation (inverse of 0x06)
-
-      // Sig Gens
-      0x0A: Private Signature Check (checks for private SCE sig)
-      0x0B: SHA1 Hash
-      0x0C: Mul1
-      0x0D: Mul2
-      0x0E: Random Number Gen
-      0x0F: (absolutely no idea ?could be KIRK initialization)
-      0x10: Signature Gen
-      // Sig Checks
-      0x11: Signature Check (checks for generated sigs)
-      0x12: Certificate Check (idstorage signatures)
-*/
-
-typedef struct KirkState {
-	u32 g_fuse90;  /* This is to match FuseID HW at BC100090 and BC100094 */
-	u32 g_fuse94;
-
-	AES_ctx aes_kirk1; /* global */
-	u8 PRNG_DATA[0x14];
-	u8 kirk_buf[0x0814]; /* 1DC0 1DD4 */
-
-	char is_kirk_initialized; /* "init" emulation */
+	u32 fuse90;         /* This is to match FuseID HW at BC100090 and BC100094 */
+	u32 fuse94;
+	struct aes_ctx block_key;
+	u8 random[20];      /* The last random number, which the next is made from */
 } KirkState;
 
-/* kirk-like funcs */
-int kirk_CMD0(KirkState *kirk, u8* outbuff, const u8* inbuff, int size, int generate_trash);
-int kirk_CMD1(KirkState *kirk, u8* outbuff, u8* inbuff, int size);
+void kirk_init(KirkState *kirk);
 
-int kirk_CMD4(KirkState *kirk, u8* outbuff, const u8* inbuff, int size);
-int kirk_CMD7(KirkState *kirk, u8* outbuff, const u8* inbuff, int size);
-int kirk_CMD10(KirkState *kirk, u8* inbuff, int insize);
-int kirk_CMD11(KirkState *kirk, u8* outbuff, const u8* inbuff, int size);
-int kirk_CMD12(KirkState *kirk, u8* outbuff, int outsize);
-int kirk_CMD13(KirkState *kirk, u8* outbuff, int outsize,u8* inbuff, int insize);
-int kirk_CMD14(KirkState *kirk, u8* outbuff, int outsize);
-int kirk_CMD16(KirkState *kirk, u8* outbuff, int outsize,u8* inbuff, int insize);
-int kirk_CMD17(KirkState *kirk, const u8* inbuff, int insize);
+/* With one of the numbered keys below KIRK_KEYS, and size rounded up to 16. out may be in, or start in
+ * front of it. */
+void kirk4(u8 *out, const u8 *in, size_t size, int key);
+void kirk7(u8 *out, const u8 *in, size_t size, int key);
+void kirk_key(struct aes_ctx *aes, int key);
 
-int kirk_init(KirkState *kirk); /* CMD 0xF? */
-int kirk_init2(KirkState *kirk, u8 *, u32, u32, u32);
+/* sceUtilsBufferCopyWithRange is clearly intentionally confusingly named. */
+int kirk_sceUtilsBufferCopyWithRange(KirkState *kirk, u8 *out, int out_size, u8 *in, int in_size, int cmd);
+/* Whether the command would stay within so much memory, for what the header of in says. */
+bool kirk_fits(int cmd, const u8 *in, size_t in_room, size_t out_room);
 
-/* overhead free functions */
-void kirk4(u8* outbuff, const u8* inbuff, size_t size, int keyId);
-void kirk7(u8* outbuff, const u8* inbuff, size_t size, int keyId);
+/* ec.c. Points are x and then y, and all numbers are big endian. */
+typedef struct
+{
+	u8 n[21];    /* the order */
+	u8 g[40];    /* the base point */
+} kirk_curve_t;
 
-/* helper funcs */
-const u8* kirk_4_7_get_key(int key_type);
-
-/* kirk "ex" functions */
-int kirk_CMD1_ex(KirkState *kirk, u8* outbuff, u8* inbuff, int size, KIRK_CMD1_HEADER* header);
-
-/* sce-like func. sceUtilsBufferCopyWithRange is clearly intentionally confusingly named.
- * Also, some commands do write to inbuff! */
-int kirk_sceUtilsBufferCopyWithRange(KirkState *kirk, u8* outbuff, int outsize, u8* inbuff, int insize, int cmd);
-void decrypt_kirk16_private(KirkState *kirk, u8 *dA_out, u8 *dA_enc);
-void encrypt_kirk16_private(KirkState *kirk, u8 *dA_out, u8 *dA_dec);
-
-/* Prototypes for the Elliptic Curve and Big Number functions */
-int ecdsa_set_curve(const u8* p, const u8* a, const u8* b, const u8* N, const u8* Gx, const u8* Gy);
-void ecdsa_set_pub(u8 *Q);
-void ecdsa_set_priv(u8 *k);
-int ecdsa_verify(u8 *hash, u8 *R, u8 *S);
-void ecdsa_sign(KirkState *kirk, u8 *hash, u8 *R, u8 *S);
-void ec_priv_to_pub(u8 *k, u8 *Q);
-void ec_pub_mult(u8 *k, u8 *Q);
-
-void bn_copy(u8 *d, const u8 *a, u32 n);
-int bn_compare(const u8 *a, const u8 *b, u32 n);
-void bn_reduce(u8 *d, const u8 *N, u32 n);
-void bn_add(u8 *d, const u8 *a, const u8 *b, const u8 *N, u32 n);
-void bn_sub(u8 *d, const u8 *a, const u8 *b, const u8 *N, u32 n);
-void bn_to_mon(u8 *d, const u8 *N, u32 n);
-void bn_from_mon(u8 *d, const u8 *N, u32 n);
-void bn_mon_mul(u8 *d, const u8 *a, const u8 *b, const u8 *N, u32 n);
-void bn_mon_inv(u8 *d, const u8 *a, const u8 *N, u32 n);
-
-#define		round_up(x,n)	(-(-(x) & -(n)))
-
-#define		array_size(x)	(sizeof(x) / sizeof(*(x)))
+bool ecdsa_verify(const kirk_curve_t *curve, const u8 *public_key, const u8 *hash, const u8 *r, const u8 *s);
+void ecdsa_sign(const kirk_curve_t *curve, const u8 *private_key, const u8 *random, const u8 *hash, u8 *r, u8 *s);
+void ec_make_keys(const kirk_curve_t *curve, const u8 *random, u8 *private_key, u8 *public_key);
+void ec_multiply(const u8 *factor, const u8 *point, u8 *out);
 
 #ifdef __cplusplus
 }

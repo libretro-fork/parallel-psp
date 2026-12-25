@@ -1,25 +1,31 @@
 #pragma once
+
 #include "kirk_engine.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-typedef struct {
+/* type 2 is for data that belongs to one PSP. Neither these nor the ciphers below can do that: it fails.
+ * With type 3, the MAC itself is encrypted again. */
+typedef struct
+{
 	int type;
-	u8 key[16];
-	u8 pad[16];
-	int pad_size;
+	struct aes_ctx aes;
+	struct aes_cmac_ctx cmac;
 } MAC_KEY;
 
 typedef struct
 {
-	u32 type;
+	int type;
 	u32 seed;
-	u8 key[16];
+	struct aes_ctx aes;
+	u8 counter[16];
 } CIPHER_KEY;
 
-typedef struct {
+/* Part of save states */
+typedef struct
+{
 	u8  vkey[16];   /* key to decrypt PGD header */
 	u8  dkey[16];   /* key to decrypt PGD data */
 
@@ -39,32 +45,29 @@ typedef struct {
 	u8  *block_buf;
 	u32 current_block;
 	u32 file_offset;
-}PGD_DESC;
+} PGD_DESC;
 
+/* These return 0 or an error. A MAC_KEY has to stay where it was made. */
+void sceDrmBBMacInit(MAC_KEY *mac, int type);
+void sceDrmBBMacUpdate(MAC_KEY *mac, const u8 *data, int size);
+/* version_key can be NULL. */
+int sceDrmBBMacFinal(MAC_KEY *mac, u8 *out, const u8 *version_key);
+/* Compares it to the expected one instead. */
+int sceDrmBBMacFinal2(MAC_KEY *mac, const u8 *expected, const u8 *version_key);
+/* The version key that makes it the expected one */
+int bbmac_getkey(MAC_KEY *mac, const u8 *expected, u8 *version_key);
 
-/* type: */
-/*      2: use fuse id */
-/*      3: use fixed key. MAC need encrypt again */
-int sceDrmBBMacInit(MAC_KEY *mkey, int type);
-int sceDrmBBMacUpdate(KirkState *kirk, MAC_KEY *mkey, u8 *buf, int size);
-int sceDrmBBMacFinal(KirkState *kirk, MAC_KEY *mkey, u8 *buf, u8 *vkey);
-int sceDrmBBMacFinal2(KirkState *kirk, MAC_KEY *mkey, u8 *out, u8 *vkey);
-int bbmac_getkey(KirkState *kirk, MAC_KEY *mkey, u8 *bbmac, u8 *vkey);
-
-/* type: 1 use fixed key */
-/*       2 use fuse id */
-/* mode: 1 for encrypt */
-/*       2 for decrypt */
-int sceDrmBBCipherInit(KirkState *kirk, CIPHER_KEY *ckey, int type, int mode, u8 *header_key, u8 *version_key, u32 seed);
-int sceDrmBBCipherUpdate(KirkState *kirk, CIPHER_KEY *ckey, u8 *data, int size);
-int sceDrmBBCipherFinal(CIPHER_KEY *ckey);
+/* For data from block seed of 16 bytes on. version_key can be NULL. */
+int sceDrmBBCipherInit(CIPHER_KEY *cipher, int type, const u8 *header_key, const u8 *version_key, u32 seed);
+void sceDrmBBCipherUpdate(CIPHER_KEY *cipher, u8 *data, int size);
 
 /* npdrm.prx */
-int sceNpDrmGetFixedKey(KirkState *kirk, u8 *key, char *npstr, int type);
+int sceNpDrmGetFixedKey(u8 *key, const char *name, int type);
 
-PGD_DESC *pgd_open(KirkState *kirk, u8 *pgd_buf, int pgd_flag, u8 *pgd_vkey);
-int pgd_decrypt_block(KirkState *kirk, PGD_DESC *pgd, int block);
-int pgd_close(PGD_DESC *pgd);
+/* The header is decrypted in place. NULL if it can't be. */
+PGD_DESC *pgd_open(u8 *header, int flags, const u8 *version_key);
+void pgd_decrypt_block(PGD_DESC *pgd, int block);
+void pgd_close(PGD_DESC *pgd);
 
 #ifdef __cplusplus
 }

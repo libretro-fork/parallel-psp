@@ -1,7 +1,8 @@
 #include <string.h>
 
+#include <lrc_hash.h>
+
 #include "ext/libkirk/kirk_engine.h"
-#include "ext/libkirk/SHA1.h"
 #include "Common/LogC.h"
 #include "Core/ELF/PrxDecrypter.h"
 
@@ -603,7 +604,7 @@ static int decrypt_0x90(KirkState *kirk, const u8 *inbuf, u8 *outbuf, u32 size, 
 	u8 head[0x150];
 	u8 sha1[0x14];
 	u8 *header = outbuf + KIRK_OFFSET;
-	SHA_CTX ctx;
+	struct sha1_state sha;
 
 	if (!info)
 		return -1;
@@ -619,10 +620,10 @@ static int decrypt_0x90(KirkState *kirk, const u8 *inbuf, u8 *outbuf, u32 size, 
 	if (type1)
 		kirk7(&head[0x10], &head[0x10], 0xA0, info->code);
 
-	SHAInit(&ctx);
-	SHAUpdate(&ctx, xorbuf, 0x14);
-	SHAUpdate(&ctx, &head[0x18], sizeof(head) - 0x18);
-	SHAFinal(sha1, &ctx);
+	sha1_stream_init(&sha);
+	sha1_stream_update(&sha, xorbuf, 0x14);
+	sha1_stream_update(&sha, &head[0x18], sizeof(head) - 0x18);
+	sha1_stream_final(&sha, sha1);
 	if (memcmp(sha1, &head[4], sizeof(sha1)) != 0)
 		return -3;
 
@@ -651,7 +652,7 @@ static int decrypt_0x10(KirkState *kirk, const u8 *inbuf, u8 *outbuf, u32 size, 
 	u8 sha1[0x14];
 	u8 *header = outbuf + KIRK_OFFSET;
 	KIRK_CMD1_HEADER *kirk_header = (KIRK_CMD1_HEADER *)header;
-	SHA_CTX ctx;
+	struct sha1_state sha;
 	int i;
 
 	if (!info)
@@ -703,12 +704,12 @@ static int decrypt_0x10(KirkState *kirk, const u8 *inbuf, u8 *outbuf, u32 size, 
 	}
 	kirk7(&head[0x5C], &head[0x5C], 0x60, info->code);
 
-	SHAInit(&ctx);
-	SHAUpdate(&ctx, &head[0x00], 4);
-	SHAUpdate(&ctx, xorbuf, 0x10);
-	SHAUpdate(&ctx, &head[0x04], 0x68);
-	SHAUpdate(&ctx, &head[0x80], sizeof(head) - 0x80);
-	SHAFinal(sha1, &ctx);
+	sha1_stream_init(&sha);
+	sha1_stream_update(&sha, &head[0x00], 4);
+	sha1_stream_update(&sha, xorbuf, 0x10);
+	sha1_stream_update(&sha, &head[0x04], 0x68);
+	sha1_stream_update(&sha, &head[0x80], sizeof(head) - 0x80);
+	sha1_stream_final(&sha, sha1);
 	if (memcmp(sha1, &head[0x6C], sizeof(sha1)) != 0)
 		return -3;
 
@@ -746,7 +747,6 @@ int pspDecryptPRX(const u8 *inbuf, u8 *outbuf, u32 size, const u8 *seed)
 	}
 
 	INFO_LOG(LOG_Loader, "Decrypting tag %02X", get_u32(&inbuf[0xD0]));
-	memset(&kirk, 0, sizeof(kirk));
 	kirk_init(&kirk);
 
 	/* this would be significantly better if we had a log of the tags

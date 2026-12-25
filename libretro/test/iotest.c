@@ -73,8 +73,6 @@ MemStickFatState MemoryStick_FatState(void) { return stick_fat; }
 void MemoryStick_SetState(MemStickState s) { stick = s; }
 void MemoryStick_SetFatState(MemStickFatState s) { stick_fat = s; }
 
-static KirkState kirk;
-KirkState *__ChnnlsvKirkState(void) { return &kirk; }
 
 /* The guest. */
 static MIPSState cpu;
@@ -460,19 +458,19 @@ static void test_encrypted(void)
 	words[1] = 1024;
 	words[2] = 0x90;
 	memcpy(pgd + 0x44, words, sizeof(words));
-	sceDrmBBCipherInit(&kirk, &cipher, 1, 2, pgd + 0x10, key, 0);
-	sceDrmBBCipherUpdate(&kirk, &cipher, pgd + 0x30, 0x30);
+	sceDrmBBCipherInit(&cipher, 1, pgd + 0x10, key, 0);
+	sceDrmBBCipherUpdate(&cipher, pgd + 0x30, 0x30);
 	sceDrmBBMacInit(&mac, 1);
-	sceDrmBBMacUpdate(&kirk, &mac, pgd, 0x70);
-	sceDrmBBMacFinal(&kirk, &mac, pgd + 0x70, key);
+	sceDrmBBMacUpdate(&mac, pgd, 0x70);
+	sceDrmBBMacFinal(&mac, pgd + 0x70, key);
 	sceDrmBBMacInit(&mac, 1);
-	sceDrmBBMacUpdate(&kirk, &mac, pgd, 0x80);
-	sceDrmBBMacFinal(&kirk, &mac, pgd + 0x80, (u8 *)fixed_key);
+	sceDrmBBMacUpdate(&mac, pgd, 0x80);
+	sceDrmBBMacFinal(&mac, pgd + 0x80, (u8 *)fixed_key);
 	memcpy(pgd + 0x90, plain, sizeof(plain));
 	for (i = 0; i < 5; i++)
 	{
-		sceDrmBBCipherInit(&kirk, &cipher, 1, 2, data_key, key, (i * 1024) >> 4);
-		sceDrmBBCipherUpdate(&kirk, &cipher, pgd + 0x90 + i * 1024, 1024);
+		sceDrmBBCipherInit(&cipher, 1, data_key, key, (i * 1024) >> 4);
+		sceDrmBBCipherUpdate(&cipher, pgd + 0x90 + i * 1024, 1024);
 	}
 	CHECK(pspfs_write_file("ms0:/pgd", file, sizeof(file)));
 
@@ -643,7 +641,6 @@ int main(int argc, char **argv)
 	g_memBase = memory - RAM;
 	for (i = 0; i < LOG_NUMBER_OF_LOGS; i++)
 		retro_atomic_store_release_int(&g_log[i], LOG_CHANNEL_LEVEL);
-	kirk_init(&kirk);
 	Register_IoFileMgrForUser();
 	pspfs_mount("ms0:", directory_file_system(argv[1], FS_FLAG_SIMULATE_FAT32 | FS_FLAG_CARD));
 	__IoInit();

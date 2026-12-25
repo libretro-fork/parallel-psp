@@ -47,7 +47,6 @@ int sceSdCipherUpdate(pspChnnlsvContext2 *ctx, u8* data, int alignedLen);
 int sceSdCipherFinal(pspChnnlsvContext2 *ctx);
 int sceSdMacFinal(pspChnnlsvContext1 *ctx, u8* in_hash, const u8* in_key);
 
-KirkState *__ChnnlsvKirkState(void);
 
 /* deceptively named. */
 void Register_sceChnnlsv(void);

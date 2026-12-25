@@ -332,7 +332,8 @@ void ARM64XEmitter::FlushIcache()
 void ARM64XEmitter::FlushIcacheSection(const u8 *start, const u8 *end)
 {
 #ifdef HAVE_SWITCH_CODE
-	switch_code_publish(start, end);
+	if (!switch_code_publish(start, end))
+		ERROR_LOG(Log::JIT, "The system did not take %d bytes of code at %p", (int)(end - start), start);
 #elif PPSSPP_PLATFORM(IOS) || PPSSPP_PLATFORM(MAC)
 	// Header file says this is equivalent to: sys_icache_invalidate(start, end - start);
 	sys_cache_control(kCacheFunctionPrepareForExecution, (void *)start, end - start);

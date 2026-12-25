@@ -1,17 +1,14 @@
 #include <vector>
 #include <cstdio>
+#include <cstring>
 
 #include "Common/Log.h"
-#include "Common/Thread/Barrier.h"
-#include "Common/Thread/Event.h"
 #include "Common/Thread/MpscQueue.h"
 #include "Common/Thread/ParkingLot.h"
-#include "Common/Thread/ThreadManager.h"
 #include "Common/Thread/Channel.h"
 #include "Common/Thread/Promise.h"
-#include "Common/Thread/ParallelLoop.h"
 #include "Common/Thread/ThreadUtil.h"
-#include "Common/Thread/Waitable.h"
+#include "Common/Thread/Workers.h"
 
 #include "UnitTest.h"
 #include "Common/Thread/Thread.h"
@@ -20,111 +17,145 @@ struct ResultObject {
 	bool ok;
 };
 
-// Holds the result back until the parallel loop test is done, so BlockUntilReady really waits.
-static Event *g_resultGate;
-
-ResultObject *ResultProducer() {
-	g_resultGate->Wait();
-	printf("result produced: thread %d\n", GetCurrentThreadIdForDebug());
-	return new ResultObject{ true };
-}
-
-bool TestMailbox() {
+static bool TestMailbox() {
 	Mailbox<ResultObject *> *mailbox = new Mailbox<ResultObject *>();
-	mailbox->Send(new ResultObject{ true });
-	ResultObject *data;
-	data = mailbox->Wait();
-	delete data;
+	ResultObject object{ true };
+	EXPECT_TRUE(mailbox->Send(&object));
+	EXPECT_FALSE(mailbox->Send(nullptr));
+	EXPECT_TRUE(mailbox->Wait() == &object);
 	mailbox->Release();
 	return true;
 }
 
-void rangeFunc(int lower, int upper) {
-	printf(" - range %d-%d (thread %d)\n", lower, upper, GetCurrentThreadIdForDebug());
-}
-
-// This always passes unless something is badly broken, the interesting thing is the
-// logged output.
-bool TestParallelLoop(ThreadManager *threadMan) {
-	printf("tester thread ID: %d\n", GetCurrentThreadIdForDebug());
-
-	printf("waitable test\n");
-	WaitableCounter *waitable = ParallelRangeLoopWaitable(threadMan, rangeFunc, 0, 7, 1, TaskPriority::HIGH);
-	// Can do stuff here if we like.
-	waitable->WaitAndRelease();
-	// Now it's done.
-
-	// Try a loop with stragglers.
-	printf("blocking test #1 [0-65)\n");
-	ParallelRangeLoop(threadMan, rangeFunc, 0, 65, 1);
-	// Try a loop with a relatively large minimum size.
-	printf("blocking test #2 [0-100)\n");
-	ParallelRangeLoop(threadMan, rangeFunc, 0, 100, 40);
-	// Try a loop with minimum size larger than range.
-	printf("waitable test [10-30)\n");
-	WaitableCounter *waitable2 = ParallelRangeLoopWaitable(threadMan, rangeFunc, 10, 30, 40, TaskPriority::LOW);
-	waitable2->WaitAndRelease();
-	return true;
-}
-
-const size_t THREAD_COUNT = 9;
-const size_t ITERATIONS = 40000;
-
-static retro_atomic_int_t g_atomicCounter{ 0 };
-static ThreadManager *g_threadMan;
-static CountingBarrier g_barrier(THREAD_COUNT + 1);
-
-class IncrementTask : public Task {
-public:
-	IncrementTask(TaskType type, LimitedWaitable *waitable) : type_(type), waitable_(waitable) {}
-	~IncrementTask() {}
-	TaskType Type() const override { return type_; }
-	TaskPriority Priority() const override {
-		return TaskPriority::NORMAL;
-	}
-	void Run() override {
-		retro_atomic_fetch_add_int(&g_atomicCounter, 1);
-		waitable_->Notify();
-	}
-private:
-	TaskType type_;
-	LimitedWaitable *waitable_;
+struct RangeTest {
+	retro_atomic_int_t hits[1000];
+	retro_atomic_int_t smallest;
+	RangeTest *inner;  // another loop inside of every piece
 };
 
-void ThreadFunc() {
-	for (int i = 0; i < ITERATIONS; i++) {
-		auto threadWaitable = new LimitedWaitable();
-		g_threadMan->EnqueueTask(new IncrementTask((i & 1) ? TaskType::CPU_COMPUTE : TaskType::IO_BLOCKING, threadWaitable));
-		threadWaitable->WaitAndRelease();
-	}
-	g_barrier.Arrive();
+static void CountRange(void *arg, int lower, int upper) {
+	RangeTest *test = (RangeTest *)arg;
+	for (int i = lower; i < upper; i++)
+		retro_atomic_fetch_add_int(&test->hits[i], 1);
+	int smallest = retro_atomic_load_relaxed_int(&test->smallest);
+	while (upper - lower < smallest && !retro_atomic_cas_int(&test->smallest, smallest, upper - lower))
+		smallest = retro_atomic_load_relaxed_int(&test->smallest);
+	if (test->inner)
+		parallel_range(CountRange, test->inner, 0, 1000, 10);
 }
 
-bool TestMultithreadedScheduling() {
-	retro_atomic_store_release_int(&g_atomicCounter, 0);
+// Everything in the range exactly once, in pieces that aren't too small.
+static bool TestParallelRange() {
+	static RangeTest test, inner;
+	for (int round = 0; round < 3000; round++) {
+		const int lower = round % 7;
+		const int upper = lower + round * 37 % 990;
+		const int minSize = 1 + round % 50;
+		memset(&test, 0, sizeof(test));
+		retro_atomic_int_init(&test.smallest, 100000);
+		if (round % 100 == 0) {
+			memset(&inner, 0, sizeof(inner));
+			retro_atomic_int_init(&inner.smallest, 100000);
+			test.inner = &inner;
+		}
+		parallel_range(CountRange, &test, lower, upper, minSize);
+		for (int i = 0; i < 1000; i++) {
+			EXPECT_EQ_INT(retro_atomic_load_relaxed_int(&test.hits[i]), i >= lower && i < upper);
+			if (test.inner && upper > lower)
+				EXPECT_TRUE(retro_atomic_load_relaxed_int(&inner.hits[i]) == retro_atomic_load_relaxed_int(&inner.hits[0]) && retro_atomic_load_relaxed_int(&inner.hits[i]) > 0);
+		}
+		if (upper - lower >= minSize)
+			EXPECT_TRUE(retro_atomic_load_relaxed_int(&test.smallest) >= minSize);
+	}
+	return true;
+}
 
-	const uint64_t start = HOST_CLOCK_USEC();
+static bool TestParallelMemcpy() {
+	std::vector<uint8_t> src(5000001), dst;
+	for (size_t i = 0; i < src.size(); i++)
+		src[i] = (uint8_t)(i * 7 + (i >> 9));
+	for (size_t size : { (size_t)0, (size_t)1, (size_t)524287, (size_t)524288, (size_t)524289, (size_t)5000000 }) {
+		dst.assign(src.size(), 0xEE);
+		parallel_memcpy(dst.data(), src.data(), size);
+		EXPECT_TRUE(memcmp(dst.data(), src.data(), size) == 0);
+		EXPECT_EQ_INT(dst[size], 0xEE);
+	}
+	return true;
+}
 
+static const int THREAD_COUNT = 9;
+static const int ITERATIONS = 40000;
+
+struct WorkTest {
+	retro_atomic_int_t done;
+	retro_atomic_int_t *total;
+};
+
+static void DoWork(void *arg) {
+	WorkTest *test = (WorkTest *)arg;
+	retro_atomic_fetch_add_int(test->total, 1);
+	retro_atomic_store_release_int(&test->done, 1);
+	ParkingLotNotify(test);
+}
+
+static void WorkProducer(retro_atomic_int_t *total) {
+	for (int i = 0; i < ITERATIONS; i++) {
+		WorkTest test;
+		retro_atomic_int_init(&test.done, 0);
+		test.total = total;
+		if (i & 1)
+			workers_compute(DoWork, &test);
+		else
+			workers_wait_for_files(DoWork, &test);
+		ParkingLotWait(&test, [&] { return retro_atomic_load_acquire_int(&test.done) != 0; });
+	}
+}
+
+static bool TestManyProducers() {
+	static retro_atomic_int_t total;
+	retro_atomic_int_init(&total, 0);
 	std::vector<Thread> threads;
 	for (int i = 0; i < THREAD_COUNT; i++) {
-		threads.push_back(Thread(ThreadFunc));
+		threads.push_back(Thread(WorkProducer, &total));
 	}
-
-	// Just testing the barrier
-	g_barrier.Arrive();
-	// OK, all are done.
-
-	EXPECT_EQ_INT(retro_atomic_load_acquire_int(&g_atomicCounter), THREAD_COUNT * ITERATIONS);
-
-	for (int i = 0; i < THREAD_COUNT; i++) {
-		threads[i].join();
+	for (auto &t : threads) {
+		t.join();
 	}
-
-	threads.clear();
-
-	printf("Stress test elapsed: %0.2f", (HOST_CLOCK_USEC() - start) * 0.000001);
-
+	EXPECT_EQ_INT(retro_atomic_load_acquire_int(&total), THREAD_COUNT * ITERATIONS);
 	return true;
+}
+
+static void AddOne(void *arg) {
+	retro_atomic_fetch_add_int((retro_atomic_int_t *)arg, 1);
+}
+
+static void AddFromAlone(void *arg) {
+	workers_compute(AddOne, arg);
+	workers_wait_for_files(AddOne, arg);
+}
+
+// Everything that was handed in is done by the time they have stopped.
+static bool TestStop() {
+	static retro_atomic_int_t total;
+	for (int round = 0; round < 20; round++) {
+		retro_atomic_int_init(&total, 0);
+		workers_start(4);
+		EXPECT_EQ_INT(workers_count(), 4);
+		for (int i = 0; i < 2000; i++) {
+			workers_compute(AddOne, &total);
+			workers_wait_for_files(AddOne, &total);
+		}
+		for (int i = 0; i < 10; i++)
+			workers_run_alone(AddFromAlone, &total);
+		workers_stop();
+		EXPECT_EQ_INT(retro_atomic_load_acquire_int(&total), 4020);
+	}
+	// Without them, it is done right here.
+	EXPECT_EQ_INT(workers_count(), 0);
+	workers_compute(AddOne, &total);
+	workers_wait_for_files(AddOne, &total);
+	EXPECT_EQ_INT(retro_atomic_load_acquire_int(&total), 4022);
+	return TestParallelMemcpy();
 }
 
 struct QueueItem {
@@ -179,39 +210,23 @@ bool TestMpscQueue() {
 }
 
 bool TestThreadManager() {
-	ThreadManager manager;
-	manager.Init(8, 1);
+	workers_start(8);
 
-	g_threadMan = &manager;
+	retro_atomic_int_t gate{ 0 };
+	ResultObject object{ true };
+	// Held back until the loops are done, so that BlockUntilReady really waits.
+	Promise<ResultObject *> *promise = Promise<ResultObject *>::Spawn([&] {
+		ParkingLotWait(&gate, [&] { return retro_atomic_load_acquire_int(&gate) != 0; });
+		return &object;
+	});
+	const bool loopOk = TestParallelRange() && TestParallelMemcpy();
+	const bool pending = promise->Poll() == nullptr;
+	retro_atomic_store_release_int(&gate, 1);
+	ParkingLotNotify(&gate);
+	const bool resultOk = promise->BlockUntilReady() == &object;
+	delete promise;
 
-	Event resultGate;
-	g_resultGate = &resultGate;
-	Promise<ResultObject *> *object(Promise<ResultObject *>::Spawn(&manager, &ResultProducer, TaskType::IO_BLOCKING));
-
-	const bool loopOk = TestParallelLoop(&manager);
-	resultGate.Notify();
-
-	ResultObject *result = object->BlockUntilReady();
-	if (result) {
-		printf("Got result back!\n");
-	}
-
-	delete object;
-	if (!loopOk) {
-		return false;
-	}
-
-	if (!TestMailbox()) {
-		return false;
-	}
-
-	if (!TestMultithreadedScheduling()) {
-		return false;
-	}
-
-	if (!TestMpscQueue()) {
-		return false;
-	}
-
-	return true;
+	const bool workOk = TestManyProducers();
+	workers_stop();
+	return loopOk && pending && resultOk && workOk && TestStop() && TestMailbox() && TestMpscQueue();
 }

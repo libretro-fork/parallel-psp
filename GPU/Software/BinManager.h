@@ -24,7 +24,6 @@
 #include "GPU/Software/Rasterizer.h"
 
 struct BinWaitable;
-class DrawBinItemsTask;
 
 enum class BinItemType : uint8_t {
 	TRIANGLE,
@@ -182,17 +181,11 @@ union BinClut {
 	uint8_t readable[1024];
 };
 
-struct BinTaskList {
-	// We shouldn't ever need more than two at once, since we use an atomic to run one at a time.
-	// A second could run due to overlap during teardown.
-	static constexpr int N = 2;
-
-	DrawBinItemsTask *tasks[N]{};
-	int count = 0;
-
-	DrawBinItemsTask *Next() {
-		return tasks[count % N];
-	}
+class BinManager;
+// What a thread that draws is handed.
+struct BinTask {
+	BinManager *binner;
+	int index;
 };
 
 struct BinDirtyRange {
@@ -294,7 +287,7 @@ private:
 	SoftDirty dirty_ = SoftDirty::NONE;
 
 	int maxTasks_ = 1;
-	BinTaskList taskLists_[MAX_POSSIBLE_TASKS];
+	BinTask tasks_[MAX_POSSIBLE_TASKS];
 	retro_atomic_int_t taskStatus_[MAX_POSSIBLE_TASKS];
 	// Threads whose tasks the first one woken enqueues: waking a thread is a system call, kept off this one.
 	// A bitmask, 32 tasks per word.
@@ -409,9 +402,9 @@ private:
 	bool NeedsOrder(const BinItem &item);
 	void ReclaimItems();
 	void WakeTasks();
+	static void DrawTask(void *arg);
 	void WakeChained();
 	bool ProcessTiles(int start);
 	bool HasIdleTileWithWork() const;
 
-	friend class DrawBinItemsTask;
 };

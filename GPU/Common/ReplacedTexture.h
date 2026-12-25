@@ -26,7 +26,6 @@
 #include "GPU/Common/ImageCommon.h"
 
 class TextureReplacer;
-class LimitedWaitable;
 
 // For forward compatibility, we specify the hash.
 enum class ReplacedTextureHash {
@@ -206,6 +205,11 @@ private:
 		DONE = 2,
 	};
 
+	static void Load(void *arg);
+	bool Loading() const {
+		return retro_atomic_load_acquire_int(const_cast<retro_atomic_int_t *>(&loading_)) != 0;
+	}
+	void WaitForLoad();
 	void Prepare(VFSBackend *vfs);
 	// Waits for any load task, then drops all data and file references, and detaches from the VFS.
 	// The texture reloads from scratch once it gets a VFS again. Must run before the VFS is deleted.
@@ -221,7 +225,7 @@ private:
 	ReplacedImageType firstImageType_ = ReplacedImageType::INVALID;
 
 	uint32_t lastUsed_ = 0;  // The frame of the replacer.
-	LimitedWaitable *threadWaitable_ = nullptr;
+	retro_atomic_int_t loading_{ 0 };  // a thread has it
 	Draw::DataFormat fmt = Draw::DataFormat::UNDEFINED;
 	TextureAlpha alphaStatus_ = TextureAlpha::Any;
 
@@ -231,5 +235,4 @@ private:
 	ReplacementDesc desc_;
 
 	friend class TextureReplacer;
-	friend class ReplacedTextureTask;
 };

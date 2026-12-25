@@ -65,11 +65,6 @@ Common/LoongArch64Emitter.cpp
 Common/LoongArchCPUDetect.cpp
 Common/Math/lin/matrix4x4.cpp
 Common/Math/math_util.cpp
-Common/MemArenaAndroid.cpp
-Common/MemArenaDarwin.cpp
-Common/MemArenaHorizon.cpp
-Common/MemArenaPosix.cpp
-Common/MemArenaWin32.cpp
 Common/MemoryUtil.cpp
 Common/MemoryUtilHorizon.cpp
 Common/Net/Cancel.cpp
@@ -86,10 +81,8 @@ Common/Serialize/Serializer.cpp
 Common/StringUtils.cpp
 Common/SysError.cpp
 Common/System/Display.cpp
-Common/Thread/ParallelLoop.cpp
 Common/Thread/ParkingLot.cpp
 Common/Thread/Thread.cpp
-Common/Thread/ThreadManager.cpp
 Common/Thread/ThreadUtil.cpp
 Common/Thunk.cpp
 Common/x64Analyzer.cpp

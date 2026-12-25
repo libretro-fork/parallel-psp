@@ -26,7 +26,7 @@
 #include "Common/Common.h"
 #include "Common/Log.h"
 #include "Common/Math/SIMDHeaders.h"
-#include "Common/Thread/ParallelLoop.h"
+#include "Common/Thread/Workers.h"
 #include "ext/xbrz/xbrz.h"
 
 // Report the time and throughput for each larger scaling operation in the log
@@ -635,25 +635,60 @@ bool TextureScalerCommon::Scale(u32* &data, int width, int height, int *scaledWi
 
 const int MIN_LINES_PER_THREAD = 4;
 
+// Lines of a texture
+struct ScaleJob {
+	const u32 *source;
+	const u32 *mask;
+	u32 *dest;
+	int factor;
+	int width;
+	int height;
+};
+
+static void ScaleLines(range_work_t work, const u32 *source, u32 *dest, int factor, int width, int height, const u32 *mask = nullptr) {
+	ScaleJob job{ source, mask, dest, factor, width, height };
+	parallel_range(work, &job, 0, height, MIN_LINES_PER_THREAD);
+}
+
+#define SCALE_WORK(name, call) \
+	static void name(void *arg, int l, int h) { \
+		const ScaleJob *j = (const ScaleJob *)arg; \
+		call; \
+	}
+
+static const int KERNEL_SPLAT[3][3] = {
+	{ 1, 1, 1 }, { 1, 1, 1 }, { 1, 1, 1 }
+};
+
+SCALE_WORK(XBRZLines, xbrz_scale(j->factor, j->source, j->dest, j->width, j->height, l, h))
+SCALE_WORK(BilinearHLines, bilinearH(j->factor, j->source, j->dest, j->width, l, h))
+SCALE_WORK(BilinearVLines, bilinearV(j->factor, j->source, j->dest, j->width, 0, j->height, l, h))
+SCALE_WORK(BSplineLines, scaleBicubicBSpline(j->factor, j->source, j->dest, j->width, j->height, l, h))
+SCALE_WORK(MitchellLines, scaleBicubicMitchell(j->factor, j->source, j->dest, j->width, j->height, l, h))
+SCALE_WORK(DistanceMaskLines, generateDistanceMask(j->source, j->dest, j->width, j->height, l, h))
+SCALE_WORK(SplatLines, convolve3x3(j->source, j->dest, KERNEL_SPLAT, j->width, j->height, l, h))
+// The factor 8192 was found through practical testing on a variety of textures
+SCALE_WORK(MixLines, mix(j->dest, j->source, j->mask, 8192, j->width, l, h))
+SCALE_WORK(DeposterizeHLines, deposterizeH(j->source, j->dest, j->width, l, h))
+SCALE_WORK(DeposterizeVLines, deposterizeV(j->source, j->dest, j->width, j->height, l, h))
+
 void TextureScalerCommon::ScaleXBRZ(int factor, u32* source, u32* dest, int width, int height) {
-	ParallelRangeLoop(&g_threadManager, [=](int l, int h) {
-		xbrz_scale(factor, source, dest, width, height, l, h);
-	}, 0, height, MIN_LINES_PER_THREAD);
+	ScaleLines(XBRZLines, source, dest, factor, width, height);
 }
 
 void TextureScalerCommon::ScaleBilinear(int factor, u32* source, u32* dest, int width, int height) {
 	bufTmp1.resize(width * height * factor);
 	u32 *tmpBuf = bufTmp1.data();
-	ParallelRangeLoop(&g_threadManager, std::bind(&bilinearH, factor, source, tmpBuf, width, std::placeholders::_1, std::placeholders::_2), 0, height, MIN_LINES_PER_THREAD);
-	ParallelRangeLoop(&g_threadManager, std::bind(&bilinearV, factor, tmpBuf, dest, width, 0, height, std::placeholders::_1, std::placeholders::_2), 0, height, MIN_LINES_PER_THREAD);
+	ScaleLines(BilinearHLines, source, tmpBuf, factor, width, height);
+	ScaleLines(BilinearVLines, tmpBuf, dest, factor, width, height);
 }
 
 void TextureScalerCommon::ScaleBicubicBSpline(int factor, u32* source, u32* dest, int width, int height) {
-	ParallelRangeLoop(&g_threadManager,std::bind(&scaleBicubicBSpline, factor, source, dest, width, height, std::placeholders::_1, std::placeholders::_2), 0, height, MIN_LINES_PER_THREAD);
+	ScaleLines(BSplineLines, source, dest, factor, width, height);
 }
 
 void TextureScalerCommon::ScaleBicubicMitchell(int factor, u32* source, u32* dest, int width, int height) {
-	ParallelRangeLoop(&g_threadManager,std::bind(&scaleBicubicMitchell, factor, source, dest, width, height, std::placeholders::_1, std::placeholders::_2), 0, height, MIN_LINES_PER_THREAD);
+	ScaleLines(MitchellLines, source, dest, factor, width, height);
 }
 
 void TextureScalerCommon::ScaleHybrid(int factor, u32* source, u32* dest, int width, int height, bool bicubic) {
@@ -662,16 +697,12 @@ void TextureScalerCommon::ScaleHybrid(int factor, u32* source, u32* dest, int wi
 	// 2) generate 2 scaled images: A - using Bilinear filtering, B - using xBRZ
 	// 3) output = A*C + B*(1-C)
 
-	const static int KERNEL_SPLAT[3][3] = {
-		{ 1, 1, 1 }, { 1, 1, 1 }, { 1, 1, 1 }
-	};
-
 	bufTmp1.resize(width*height);
 	bufTmp2.resize(width*height*factor*factor);
 	bufTmp3.resize(width*height*factor*factor);
 
-	ParallelRangeLoop(&g_threadManager,std::bind(&generateDistanceMask, source, bufTmp1.data(), width, height, std::placeholders::_1, std::placeholders::_2), 0, height, MIN_LINES_PER_THREAD);
-	ParallelRangeLoop(&g_threadManager,std::bind(&convolve3x3, bufTmp1.data(), bufTmp2.data(), KERNEL_SPLAT, width, height, std::placeholders::_1, std::placeholders::_2), 0, height, MIN_LINES_PER_THREAD);
+	ScaleLines(DistanceMaskLines, source, bufTmp1.data(), factor, width, height);
+	ScaleLines(SplatLines, bufTmp1.data(), bufTmp2.data(), factor, width, height);
 	ScaleBilinear(factor, bufTmp2.data(), bufTmp3.data(), width, height);
 	// mask C is now in bufTmp3
 
@@ -683,14 +714,13 @@ void TextureScalerCommon::ScaleHybrid(int factor, u32* source, u32* dest, int wi
 	// Upscaled source is in dest
 
 	// Now we can mix it all together
-	// The factor 8192 was found through practical testing on a variety of textures
-	ParallelRangeLoop(&g_threadManager,std::bind(&mix, dest, bufTmp2.data(), bufTmp3.data(), 8192, width*factor, std::placeholders::_1, std::placeholders::_2), 0, height*factor, MIN_LINES_PER_THREAD);
+	ScaleLines(MixLines, bufTmp2.data(), dest, factor, width * factor, height * factor, bufTmp3.data());
 }
 
 void TextureScalerCommon::DePosterize(u32* source, u32* dest, int width, int height) {
 	bufTmp3.resize(width*height);
-	ParallelRangeLoop(&g_threadManager,std::bind(&deposterizeH, source, bufTmp3.data(), width, std::placeholders::_1, std::placeholders::_2), 0, height, MIN_LINES_PER_THREAD);
-	ParallelRangeLoop(&g_threadManager,std::bind(&deposterizeV, bufTmp3.data(), dest, width, height, std::placeholders::_1, std::placeholders::_2), 0, height, MIN_LINES_PER_THREAD);
-	ParallelRangeLoop(&g_threadManager,std::bind(&deposterizeH, dest, bufTmp3.data(), width, std::placeholders::_1, std::placeholders::_2), 0, height, MIN_LINES_PER_THREAD);
-	ParallelRangeLoop(&g_threadManager,std::bind(&deposterizeV, bufTmp3.data(), dest, width, height, std::placeholders::_1, std::placeholders::_2), 0, height, MIN_LINES_PER_THREAD);
+	ScaleLines(DeposterizeHLines, source, bufTmp3.data(), 1, width, height);
+	ScaleLines(DeposterizeVLines, bufTmp3.data(), dest, 1, width, height);
+	ScaleLines(DeposterizeHLines, dest, bufTmp3.data(), 1, width, height);
+	ScaleLines(DeposterizeVLines, bufTmp3.data(), dest, 1, width, height);
 }

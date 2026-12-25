@@ -99,7 +99,8 @@ for it:
 6. **No locks, no sleeps.** Code built into the core and the headless tools uses no mutexes,
    condition variables, spinlocks, semaphores, `std::atomic`, `std::thread` or `volatile` for
    synchronization, and never sleeps or polls on a timer. Use `retro_atomic.h`, and in
-   `Common/Thread/`: `Thread`, `MpscQueue` (any thread pushes, one drains), `ParkingLotWait` /
+   `Common/Thread/`: `Workers.h` (thread pools and `parallel_range`), `Thread`, `MpscQueue` (any thread
+   pushes, one drains), `ParkingLotWait` /
    `ParkingLotNotify` and `EventCounter` for blocking waits, `ReaderGate` for read-mostly data
    (copy, swap, drain, free). Prefer giving state a single owning thread and sending it messages.
    The PSP filesystem, sceIo and the utility dialogs belong to the emulation thread.

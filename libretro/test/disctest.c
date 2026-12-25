@@ -457,7 +457,7 @@ static size_t lzrc_compress(uint8_t *out, size_t max, const uint8_t *in, size_t 
 }
 
 /* An encrypted image in a PBP: blocks as they are or compressed, and either encrypted or not */
-static size_t make_np(KirkState *kirk)
+static size_t make_np(void)
 {
    enum { PSAR = 0x400, BLOCK = 16, BLOCKS = SECTORS / BLOCK };
    static uint8_t packed[BLOCK * SECTOR];
@@ -485,14 +485,13 @@ static size_t make_np(KirkState *kirk)
    put32(header + 0x64, SECTORS - 1);
    put32(header + 0x6c, 0x100);
    memcpy(header_key, header + 0xa0, 16);
-   sceDrmBBCipherInit(kirk, &key, 1, 2, header_key, version_key, 0);
-   sceDrmBBCipherUpdate(kirk, &key, header + 0x40, 0x60);
-   sceDrmBBCipherFinal(&key);
+   sceDrmBBCipherInit(&key, 1, header_key, version_key, 0);
+   sceDrmBBCipherUpdate(&key, header + 0x40, 0x60);
 
    /* What of the header makes for that version key */
    sceDrmBBMacInit(&mac_key, 3);
-   sceDrmBBMacUpdate(kirk, &mac_key, header, 0xc0);
-   sceDrmBBMacFinal(kirk, &mac_key, mac, NULL);
+   sceDrmBBMacUpdate(&mac_key, header, 0xc0);
+   sceDrmBBMacFinal(&mac_key, mac, NULL);
    for (i = 0; i < 16; i++)
       buf[i] = mac[i] ^ version_key[i];
    kirk4(buf + 0x14, buf, 16, 0x38);
@@ -511,9 +510,8 @@ static size_t make_np(KirkState *kirk)
          compressed++;
       if (!flag)
       {
-         sceDrmBBCipherInit(kirk, &key, 1, 2, header_key, version_key, pos >> 4);
-         sceDrmBBCipherUpdate(kirk, &key, packed, (int)size);
-         sceDrmBBCipherFinal(&key);
+         sceDrmBBCipherInit(&key, 1, header_key, version_key, pos >> 4);
+         sceDrmBBCipherUpdate(&key, packed, (int)size);
       }
       memcpy(header + pos, packed, size);
       for (j = 0; j < 4; j++)
@@ -785,7 +783,6 @@ static void test_lbn(void)
 
 int main(int argc, char **argv)
 {
-   KirkState kirk;
    size_t    size;
 
    if (argc < 2)
@@ -794,7 +791,6 @@ int main(int argc, char **argv)
       return 2;
    }
    dir = argv[1];
-   kirk_init(&kirk);
    make_image();
    test_iso();
    test_lbn();
@@ -812,7 +808,7 @@ int main(int argc, char **argv)
    size = make_plain_cso();
    check_image("plain.cso", work, size, true);
    test_damage(work, size, 0x18 + 104 * 4, 3000);
-   size = make_np(&kirk);
+   size = make_np();
    check_image("np.iso", work, size, false);
    check_type("demo.pbp", work, size, CONTENT_PSP_ISO_NP);
    test_damage(work, size, 0x400 + 0x100 + 25 * 32, 150);

@@ -37,7 +37,7 @@
 #include "Core/Util/PathUtil.h"
 #include "Common/StringUtils.h"
 #include "Common/System/OSD.h"
-#include "Common/Thread/ThreadManager.h"
+#include "Common/Thread/Workers.h"
 #include "Core/Config.h"
 #include "Core/System.h"
 #include "Core/PSPLoaders.h"
@@ -745,7 +745,7 @@ ReplacedTexture *TextureReplacer::FindReplacement(ReplacementCacheKey replacemen
 
 // We save textures on threadpool tasks since it's a fire-and-forget task, and both I/O and png compression
 // can be pretty slow.
-class SaveTextureTask : public Task {
+class SaveTextureTask {
 public:
 	// malloc'd
 	u8 *rgbaData = nullptr;
@@ -763,14 +763,7 @@ public:
 		free(rgbaData);
 	}
 
-	// This must be set to I/O blocking because of Android storage (so we attach the thread to JNI), while being CPU heavy too.
-	TaskType Type() const override { return TaskType::IO_BLOCKING; }
-
-	TaskPriority Priority() const override {
-		return TaskPriority::LOW;
-	}
-
-	void Run() override {
+	void Run() {
 		// Should we skip writing if the newly saved data already exists?
 		if (File::Exists(saveFilename)) {
 			return;
@@ -897,7 +890,10 @@ void TextureReplacer::NotifyTextureDecoded(ReplacedTexture *texture, const Repla
 	task->w = w;
 	task->h = h;
 	task->replacedInfoHash = replacedInfo.hash;
-	g_threadManager.EnqueueTask(task);  // We don't care about waiting for the task. It'll be fine.
+	workers_wait_for_files([](void *arg) {
+		((SaveTextureTask *)arg)->Run();
+		delete (SaveTextureTask *)arg;
+	}, task);  // We don't care about waiting for the task. It'll be fine.
 
 	// Remember that we've saved this for next time.
 	// Should be OK that the actual disk write may not be finished yet.

@@ -26,13 +26,14 @@ static void code_test(size_t size)
       return;
    memcpy(rw, "abcdefgh", 8);
    memcpy((char *)rw + last, "last", 4);
-   switch_code_publish(rx, rx + 8);
-   switch_code_publish(rx + last, rx + size);
-   switch_code_publish(rx + 4, rx + 4);
+   CHECK(switch_code_publish(rx, rx + 8));
+   CHECK(switch_code_publish(rx + last, rx + size));
+   CHECK(switch_code_publish(rx + 4, rx + 4));
+   CHECK(!switch_code_publish(rx + last, rx + size + 1) && !switch_code_publish(&last, &last + 1));
    CHECK(!memcmp(rx, "abcdefgh", 8) && !memcmp(rx + last, "last", 4));
    /* A jump that is changed */
    memcpy((char *)rw + 4, "EFGH", 4);
-   switch_code_publish(rx + 4, rx + 8);
+   CHECK(switch_code_publish(rx + 4, rx + 8));
    CHECK(!memcmp(rx, "abcdEFGH", 8));
    switch_code_free(rx);
 }

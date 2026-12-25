@@ -39,7 +39,6 @@ class IniFile;
 class TextureCacheCommon;
 class TextureReplacer;
 class ReplacedTextureTask;
-class LimitedWaitable;
 class VFSBackend;
 
 struct SavedTextureCacheData {

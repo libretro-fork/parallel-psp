@@ -18,9 +18,8 @@
 #include <retro_atomic.h>
 
 #include "Common/BitSet.h"
-#include "Common/Thread/ParallelLoop.h"
 #include "Common/Thread/ParkingLot.h"
-#include "Common/Thread/ThreadManager.h"
+#include "Common/Thread/Workers.h"
 #include "Common/Data/Text/StringWriter.h"
 #include "Core/System.h"
 #include "GPU/Common/TextureDecoder.h"
@@ -40,7 +39,7 @@ static constexpr int WAKE_ENTRIES = 48;
 
 using namespace Rasterizer;
 
-struct BinWaitable : public Waitable {
+struct BinWaitable {
 public:
 	BinWaitable() {
 		retro_atomic_int_init(&count_, 0);
@@ -60,7 +59,7 @@ public:
 		}
 	}
 
-	void Wait() override {
+	void Wait() {
 		ParkingLotWait(this, [this] { return retro_atomic_load_acquire_int(&count_) == 0; });
 	}
 
@@ -99,44 +98,21 @@ static inline void DrawBinItem(const BinItem &item, const RasterizerState &state
 	DrawBinItem(item, item.range, state);
 }
 
-class DrawBinItemsTask : public Task {
-public:
-	DrawBinItemsTask(BinWaitable *notify, BinManager *binner, int index, retro_atomic_int_t &status)
-		: notify_(notify), binner_(binner), index_(index), status_(status) {
-	}
+void BinManager::DrawTask(void *arg) {
+	const BinTask *task = (const BinTask *)arg;
+	BinManager *binner = task->binner;
+	BinWaitable *notify = binner->waitable_;
 
-	TaskType Type() const override {
-		return TaskType::CPU_COMPUTE;
-	}
-
-	TaskPriority Priority() const override {
-		// Let priority emulation tasks win over this.
-		return TaskPriority::NORMAL;
-	}
-
-	void Run() override {
-		binner_->WakeChained();
-		binner_->ProcessTiles(index_);
-		retro_atomic_store_release_int(&status_, 0);
-		// Work queued after the last look, but before status_ said we were done, would otherwise wait.
-		// Paired with the fence in WakeTasks().
-		retro_atomic_thread_fence_seq_cst();
-		binner_->ProcessTiles(index_);
-	}
-
-	void Release() override {
-		// Not deleted: the binner owns it. Draining is the last thing done with the task, as the
-		// binner may delete it the moment the count reaches zero. A task dropped unrun drains too.
-		BinWaitable *notify = notify_;
-		notify->Drain();
-	}
-
-private:
-	BinWaitable *notify_;
-	BinManager *binner_;
-	int index_;
-	retro_atomic_int_t &status_;
-};
+	binner->WakeChained();
+	binner->ProcessTiles(task->index);
+	retro_atomic_store_release_int(&binner->taskStatus_[task->index], 0);
+	// Work queued after the last look, but before the status said we were done, would otherwise wait.
+	// Paired with the fence in WakeTasks().
+	retro_atomic_thread_fence_seq_cst();
+	binner->ProcessTiles(task->index);
+	// The last thing done with the binner, as it may be deleted the moment the count reaches zero.
+	notify->Drain();
+}
 
 constexpr int BinManager::MAX_POSSIBLE_TASKS;
 
@@ -147,12 +123,10 @@ BinManager::BinManager() {
 	for (auto &c : chainWake_)
 		retro_atomic_int_init(&c, 0);
 
-	int maxInitTasks = std::min(g_threadManager.GetNumLooperThreads(), MAX_POSSIBLE_TASKS);
+	int maxInitTasks = std::clamp(workers_count(), 1, MAX_POSSIBLE_TASKS);
 	maxTasks_ = FORCE_SINGLE_THREAD ? 1 : maxInitTasks;
-	for (int i = 0; i < maxInitTasks; ++i) {
-		for (DrawBinItemsTask *&task : taskLists_[i].tasks)
-			task = new DrawBinItemsTask(waitable_, this, i, taskStatus_[i]);
-	}
+	for (int i = 0; i < MAX_POSSIBLE_TASKS; ++i)
+		tasks_[i] = BinTask{ this, i };
 	PickTileSize(maxInitTasks);
 	tiles_ = (Tile *)AllocateAlignedMemory(sizeof(Tile) * tilesX_ * tilesY_, 64);
 	for (int i = 0; i < tilesX_ * tilesY_; ++i) {
@@ -174,11 +148,6 @@ BinManager::~BinManager() {
 	delete waitable_;
 	FreeAlignedMemory(tiles_);
 	free(stateNotes_);
-
-	for (int i = 0; i < MAX_POSSIBLE_TASKS; ++i) {
-		for (DrawBinItemsTask *task : taskLists_[i].tasks)
-			delete task;
-	}
 }
 
 static int JitGeneration() {
@@ -631,12 +600,18 @@ void BinManager::DrawSplit(const BinItem &item, const RasterizerState &state) {
 		return;
 	}
 	// Bands start an even number of rows from the top, so the 2x2 quads are the same as unsplit.
-	ParallelRangeLoop(&g_threadManager, [&](int lower, int upper) {
+	struct Split {
+		const BinItem &item;
+		const RasterizerState &state;
+	} split{ item, state };
+	parallel_range([](void *arg, int lower, int upper) {
+		const Split *split = (const Split *)arg;
+		const BinCoords &range = split->item.range;
 		BinCoords band = range;
 		band.y1 = range.y1 + lower * SCREEN_SCALE_FACTOR * 2;
 		band.y2 = std::min(range.y1 + upper * SCREEN_SCALE_FACTOR * 2 - 1, range.y2);
-		DrawBinItem(item, band, state);
-	}, 0, rowPairs, SPLIT_MIN_ROW_PAIRS, TaskPriority::HIGH);
+		DrawBinItem(split->item, band, split->state);
+	}, &split, 0, rowPairs, SPLIT_MIN_ROW_PAIRS);
 }
 
 void BinManager::DistributeItems() {
@@ -701,7 +676,7 @@ void BinManager::ReclaimItems() {
 void BinManager::WakeTasks() {
 	// No more threads than tiles with work.
 	int pending = 0;
-	// Paired with the fence in DrawBinItemsTask::Run(): either it sees the new items or we see it running.
+	// Paired with the fence in DrawTask(): either it sees the new items or we see it running.
 	retro_atomic_thread_fence_seq_cst();
 	const int count = retro_atomic_load_relaxed_int(&activeCount_);
 	for (int n = 0; n < count && pending < maxTasks_; ++n) {
@@ -734,7 +709,7 @@ void BinManager::WakeTasks() {
 			retro_atomic_fetch_or_int(&chainWake_[w], (int)bits);
 		}
 	}
-	g_threadManager.EnqueueTaskOnThread(first, taskLists_[first].Next());
+	workers_compute(DrawTask, &tasks_[first]);
 }
 
 void BinManager::WakeChained() {
@@ -746,7 +721,7 @@ void BinManager::WakeChained() {
 		while (chain != 0) {
 			const int i = w * 32 + LeastSignificantSetBit(chain);
 			chain &= chain - 1;
-			g_threadManager.EnqueueTaskOnThread(i, taskLists_[i].Next());
+			workers_compute(DrawTask, &tasks_[i]);
 		}
 	}
 }

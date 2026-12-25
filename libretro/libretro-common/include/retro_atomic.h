@@ -2973,6 +2973,12 @@ static RETRO_ATOMIC_INLINE void retro_atomic_store_release_128(retro_atomic_128_
 }
 #endif
 
+static RETRO_ATOMIC_INLINE int retro_atomic_cas_128(retro_atomic_128_t *p,
+      retro_u128_t expected, retro_u128_t desired)
+{
+   return retro_atomic_cas_seen_128(p, &expected, desired);
+}
+
 /* One aligned eight-byte half: single-copy atomic on both processors */
 #if defined(RETRO_ATOMIC_128_MSVC_)
 static RETRO_ATOMIC_INLINE uint64_t retro_atomic_128_half_(const retro_atomic_128_t *p,

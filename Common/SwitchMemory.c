@@ -161,14 +161,14 @@ void switch_code_free(void *rx)
    }
 }
 
-void switch_code_publish(const void *start, const void *end)
+int switch_code_publish(const void *start, const void *end)
 {
    const uintptr_t first = (uintptr_t)start;
    const size_t size     = (size_t)((uintptr_t)end - first);
    unsigned i;
 
    if (!size)
-      return;
+      return 1;
    for (i = 0; i < CODE_SLOTS; i++)
    {
       code_t *code        = &s_code[i];
@@ -190,10 +190,9 @@ void switch_code_publish(const void *start, const void *end)
 #endif
          armDCacheFlush(from, size);
       armICacheInvalidate((void *)first, size);
-      return;
+      return 1;
    }
-   /* To run what was there before would be worse */
-   abort();
+   return 0;
 }
 
 /*

@@ -21,6 +21,7 @@
 
 #include "Common/LogOnce.h"
 #include "Common/StringUtils.h"
+#include "Common/SwitchMemory.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
 
@@ -99,6 +100,10 @@ namespace MIPSComp {
 }
 
 	JitInterface *CreateNativeJit(MIPSState *mipsState, bool useIR) {
+#ifdef HAVE_SWITCH_CODE
+		if (!switch_code_available())
+			return new MIPSComp::IRJit(mipsState, false);
+#endif
 #if PPSSPP_ARCH(ARM)
 		return new MIPSComp::ArmJit(mipsState);
 #elif PPSSPP_ARCH(ARM64)

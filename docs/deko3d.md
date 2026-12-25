@@ -63,6 +63,20 @@ On Linux, with no console: a stand-in for the library that runs the Switch's mac
 code (`gm20b.c`) and counts what the API, the GPU or the frontend's interface does
 not allow. `dk_host` draws any frame dump. Nothing runs the Switch 2's code.
 
+## Memory
+
+`Common/SwitchMemory.c` has what the system must be asked for.
+
+- Code is written at one address and run at another, and has to be published before it
+  is run: the Switch 2's loader copies it. `FlushIcacheSection()` does that. Without
+  memory for code the core uses the IR interpreter.
+- The guest's memory is mapped at each of its mirrors, in 4 GB of reserved addresses.
+  That takes system calls that not every loader gives a program. Without them no content
+  loads, and the log says so.
+
+`sh Tools/switchmem/run.sh` checks both on Linux, on a system of its own, and with a
+core for 64-bit ARM runs the pspautotests programs through the recompiler on it.
+
 ## Not there
 
 - A temporal upscaler's inputs: RetroArch's deko3d driver has no such interface.

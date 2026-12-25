@@ -278,7 +278,8 @@ bool MemoryMap_Setup(MemMapSetupFlags flags) {
 			continue;
 		if (SkipView(flags, views[i].flags))
 			continue;
-		if (!CanIgnoreView(views[i]))
+		// A mirror is the memory of the view before it.
+		if (!(views[i].flags & MV_MIRROR_PREVIOUS))
 			total_mem += g_arena.roundup(views[i].size);
 	}
 

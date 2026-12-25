@@ -331,7 +331,9 @@ void ARM64XEmitter::FlushIcache()
 
 void ARM64XEmitter::FlushIcacheSection(const u8 *start, const u8 *end)
 {
-#if PPSSPP_PLATFORM(IOS) || PPSSPP_PLATFORM(MAC)
+#ifdef HAVE_SWITCH_CODE
+	switch_code_publish(start, end);
+#elif PPSSPP_PLATFORM(IOS) || PPSSPP_PLATFORM(MAC)
 	// Header file says this is equivalent to: sys_icache_invalidate(start, end - start);
 	sys_cache_control(kCacheFunctionPrepareForExecution, (void *)start, end - start);
 #elif PPSSPP_PLATFORM(WINDOWS)

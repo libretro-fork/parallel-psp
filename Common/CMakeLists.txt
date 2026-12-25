@@ -251,6 +251,8 @@ add_library(Common STATIC
 	MemArena.h
 	MemoryUtil.cpp
 	MemoryUtilHorizon.cpp
+	SwitchMemory.c
+	SwitchMemory.h
 	MemoryUtil.h
 	OSVersion.cpp
 	OSVersion.h

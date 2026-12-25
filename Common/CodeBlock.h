@@ -10,10 +10,7 @@
 #include "Common/Log.h"
 #include "Common/MemoryUtil.h"
 
-#if PPSSPP_PLATFORM(SWITCH)
-#include <cstdio>
-#include "Common/SwitchHeader.h"
-#endif // PPSSPP_PLATFORM(SWITCH)
+#include "Common/SwitchMemory.h"
 
 // Everything that needs to generate code should inherit from this.
 // You get memory management for free, plus, you can use all emitter functions without
@@ -70,19 +67,19 @@ public:
 	// Call this before you generate any code.
 	void AllocCodeSpace(int size) {
 		region_size = size;
-#if PPSSPP_PLATFORM(SWITCH)
-		Result rc = jitCreate(&jitController, size);
-		if(R_FAILED(rc)) {
-			ERROR_LOG(Log::JIT, "Failed to create a JIT buffer of size 0x%x: 0x%x", size, rc);
+#ifdef HAVE_SWITCH_CODE
+		void *rw;
+		region = (u8 *)switch_code_alloc(size, &rw);
+		writableRegion = (u8 *)rw;
+		if (!region) {
+			ERROR_LOG(Log::JIT, "No memory for 0x%x bytes of code", size);
+			region_size = 0;
 		}
-
-		region = (u8 *)jitController.rx_addr;
-		writableRegion = (u8 *)jitController.rw_addr;
-#else // PPSSPP_PLATFORM(SWITCH)
+#else
 		// The protection will be set to RW if PlatformIsWXExclusive.
 		region = (u8 *)AllocateExecutableMemory(region_size);
 		writableRegion = region;
-#endif // !PPSSPP_PLATFORM(SWITCH)
+#endif
 		T::SetCodePointer(region, writableRegion);
 	}
 
@@ -150,12 +147,12 @@ public:
 
 	// Call this when shutting down. Don't rely on the destructor, even though it'll do the job.
 	void FreeCodeSpace() {
-#if !PPSSPP_PLATFORM(SWITCH)
+#ifdef HAVE_SWITCH_CODE
+		switch_code_free(region);
+#else
 		ProtectMemoryPages(region, region_size, MEM_PROT_READ | MEM_PROT_WRITE);
 		FreeExecutableMemory(region, region_size);
-#else // !PPSSPP_PLATFORM(SWITCH)
-		jitClose(&jitController);
-#endif // PPSSPP_PLATFORM(SWITCH)
+#endif
 		region = nullptr;
 		writableRegion = nullptr;
 		region_size = 0;
@@ -195,7 +192,4 @@ private:
 	const uint8_t *writeStart_ = nullptr;
 	uint8_t *writableRegion = nullptr;
 	size_t writeEstimated_ = 0;
-#if PPSSPP_PLATFORM(SWITCH)
-	Jit jitController;
-#endif // PPSSPP_PLATFORM(SWITCH)
 };

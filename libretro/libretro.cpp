@@ -24,6 +24,7 @@
 #include "Common/File/VFS/DirectoryReader.h"
 #include "Common/Data/Text/I18n.h"
 #include "Common/StringUtils.h"
+#include "Common/SwitchMemory.h"
 
 #include "Common/Thread/ParkingLot.h"
 #include "Common/Thread/Thread.h"
@@ -1175,8 +1176,10 @@ void retro_deinit(void)
 
    libretro_supports_bitmasks = false;
 
-
    free_output_audio_buffer();
+#ifdef HAVE_SWITCH_CODE
+   switch_memory_release();
+#endif
 }
 
 void retro_set_controller_port_device(unsigned port, unsigned device)
@@ -2025,6 +2028,8 @@ bool system_can_jit(void) {
 #if PPSSPP_PLATFORM(IOS)
    bool can_jit;
    return (environ_cb(RETRO_ENVIRONMENT_GET_JIT_CAPABLE, &can_jit) && can_jit);
+#elif defined(HAVE_SWITCH_CODE)
+   return switch_code_available() != 0;
 #else
    return true;
 #endif

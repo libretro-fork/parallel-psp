@@ -73,8 +73,6 @@ add_library(Common STATIC
 	Data/Encoding/Utf8Char.h
 	Data/Encoding/Utf8.h
 	Data/Encoding/Utf16.h
-	Data/Format/RIFF.cpp
-	Data/Format/RIFF.h
 	Data/Format/IniFile.cpp
 	Data/Format/IniFile.h
 	Data/Format/JSONReader.h

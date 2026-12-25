@@ -27,6 +27,8 @@ bool config_ignore_bad_memory_access(void);
 bool config_separate_sas_thread(void);
 /* What the reverb is multiplied with. */
 float config_reverb_gain(void);
+/* The older way to play Atrac3 and Atrac3+, see AtracBase.h. */
+bool config_use_old_atrac(void);
 /* What the display is shown as. */
 float config_display_aspect(void);
 /* IOTIMING_* */

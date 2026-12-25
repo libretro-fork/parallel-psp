@@ -604,9 +604,10 @@ test/iotest: test/iotest.c test/statestub.h $(FS_SOURCES) ../Core/HLE/sceIo.c \
 	../Core/HLE/KernelObject.c ../Core/HLE/KernelWait.c ../Core/HLE/UidList.c
 	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -lpthread -lm -ldl
 
-# The audio decoders and what is in front of them.
+# The audio decoders and what is in front of them, up to the contexts of sceAtrac.
 test/audiotest: test/audiotest.c test/statestub.h ../Core/HW/AudioDecoder.c ../Core/HW/AudioStream.c \
-	../Core/HW/BufferQueue.c ../Core/HW/MpegDemux.c $(addprefix $(LIBRETROCOMMONDIR)/formats/, \
+	../Core/HW/BufferQueue.c ../Core/HW/MpegDemux.c ../Core/HLE/AtracCtx.c ../Core/HLE/AtracCtx2.c \
+	../Core/Util/AtracTrack.c $(addprefix $(LIBRETROCOMMONDIR)/formats/, \
 	aac/raac.c atrac3/ratrac3.c atrac3p/ratrac3p.c mp3/rmp3.c)
 	$(CC) -O2 $(SOFTGPU_SANITIZE) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -lm
 

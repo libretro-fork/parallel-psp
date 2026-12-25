@@ -674,6 +674,10 @@ int config_memstick_size_gb() {
 	return g_Config.iMemStickSizeGB;
 }
 
+bool config_use_old_atrac() {
+	return g_Config.bUseOldAtrac;
+}
+
 bool config_accurate_free_space() {
 	return g_Config.bReportAccurateFreeStorageSpace;
 }

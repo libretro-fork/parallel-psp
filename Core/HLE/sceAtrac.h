@@ -1,39 +1,37 @@
-// Copyright (c) 2012- PPSSPP Project.
-
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 #pragma once
 
-#include "Core/HLE/sceAudiocodec.h"
-#include "Core/Util/AtracTrack.h"
-#include "Core/HLE/AtracCtx.h"
+#include "Common/Serialize/SerializeC.h"
 
-class PointerWrap;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-void Register_sceAtrac3plus();
-void __AtracInit();
-void __AtracDoState(PointerWrap &p);
-void __AtracShutdown();
+void Register_sceAtrac3plus(void);
+void __AtracInit(void);
+void __AtracDoState(PointerWrap *p);
+void __AtracShutdown(void);
 
-void __AtracNotifyLoadModule(int version, u32 crc, u32 bssAddr, int bssSize);
-void __AtracNotifyUnloadModule();
+/* bss is the library's own memory, or 0 if it has none. */
+void __AtracNotifyLoadModule(int version, u32 crc, u32 bss, int bss_size);
+void __AtracNotifyUnloadModule(void);
 
-constexpr int PSP_MAX_ATRAC_IDS = 6;
-
-class AtracBase;
-
-#include "Core/HLE/MediaEngineC.h"
-
+#ifdef __cplusplus
+}
+#endif

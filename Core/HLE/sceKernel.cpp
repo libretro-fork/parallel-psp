@@ -279,7 +279,7 @@ void __KernelDoState(PointerWrap &p)
 		if (!s)
 			return;
 
-		__AtracDoState(p);
+		__AtracDoState(&p);
 		__AudioDoState(&p);
 		__CccDoState(&p);
 		__CtrlDoState(&p);

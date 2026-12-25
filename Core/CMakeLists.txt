@@ -233,15 +233,13 @@ add_library(Core STATIC
 	HLE/sceAdler.c
 	HLE/sceAdler.h
 	HLE/AtracBase.h
-	HLE/AtracCtx.cpp
-	HLE/AtracCtx.h
-	HLE/AtracCtx2.cpp
-	HLE/AtracCtx2.h
+	HLE/AtracCtx.c
+	HLE/AtracCtx2.c
 	HLE/NetInetConstants.cpp
 	HLE/NetInetConstants.h
 	HLE/SocketManager.cpp
 	HLE/SocketManager.h
-	HLE/sceAtrac.cpp
+	HLE/sceAtrac.c
 	HLE/sceAtrac.h
 	HLE/sceAudio.c
 	HLE/sceAudiocodec.c
@@ -482,7 +480,7 @@ add_library(Core STATIC
 	SaveState.h
 	System.cpp
 	System.h
-	Util/AtracTrack.cpp
+	Util/AtracTrack.c
 	Util/AtracTrack.h
 	Util/AudioFormat.h
 	Util/PathUtil.cpp

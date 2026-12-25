@@ -1,125 +1,85 @@
+/* What the headers of Atrac3 and Atrac3+ files say: RIFF, or OMA (also called AA3). */
+
 #pragma once
+
+#include <boolean.h>
 
 #include "Common/CommonTypes.h"
 
-#include <vector>
-#include <string>
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-#include "Core/HLE/sceAudiocodec.h"
-#include "Core/HLE/AtracBase.h"
+#define ATRAC3_MAX_SAMPLES     0x400
+#define ATRAC3PLUS_MAX_SAMPLES 0x800
 
-struct AtracLoopInfo {
-	int cuePointID;
-	int type;
-	int startSample;
-	int endSample;
-	int fraction;
-	int playCount;
-};
+/* By PSP_CODEC_*: the samples of a frame, the ones that are skipped at the start of a track, after first
+ * possibly skipping 0-2 full frames, and the bits a second of the frames in kbps. */
+int atrac_frame_samples(int codec);
+int atrac_skip_samples(int codec);
+int atrac_bitrate(int codec, int frame_bytes);
 
-// This is (mostly) constant info, once a track has been loaded.
-struct Track {
-	// This both does and doesn't belong in Track - it's fixed for an Atrac instance. Oh well.
-	u32 codecType = 0;
+/* A track as AtracCtx.c, the older of the two, wants it. */
+typedef struct
+{
+	u32 codec;            /* PSP_CODEC_AT3 or PSP_CODEC_AT3PLUS */
+	/* Size of the full track being streamed or played. Can be a lot larger than the in-memory buffer in the streaming modes. */
+	u32 file_size;
+	/* As the file says it, just metadata. */
+	u32 bitrate;
+	/* A more efficient coding mode with less stereo separation. */
+	int joint_stereo;
+	u16 channels;
+	/* The size of an encoded frame in bytes. */
+	u16 frame_bytes;
+	/* Byte offset of the first encoded frame in the input buffer. Note: Some samples may be skipped according to first_sample. */
+	int data_offset;
+	/* How many samples to skip from the beginning of a track when decoding.
+	 * Actually, the real number is this added to atrac_skip_samples(codec).
+	 * Some use of these offsets around the code seem to be inconsistent, sometimes the extra is included,
+	 * sometimes not. */
+	int first_sample;
+	/* Last sample number. Inclusive. Though, we made it so that in analyze, it's exclusive in the file.
+	 * Does not take first_sample into account. */
+	int end_sample;
 
-	// Size of the full track being streamed or played. Can be a lot larger than the in-memory buffer in the streaming modes.
-	u32 fileSize = 0;
+	/* A loop as the file has it: cue point, type, start, end, fraction, play count. The PSP only
+	 * supports the first. */
+	bool has_loop;
+	int loop[6];
+	/* The actual used loop offsets, or -1. These appear to be raw offsets, not taking the first
+	 * samples into account. */
+	int loop_start;
+	int loop_end;
+} atrac_track_t;
 
-	// Not really used for much except queries, this keeps track of the bitrate of the track (kbps).
-	u32 bitrate = 64;
+/* Both return 0 or an error, for which error says more. data is NULL if it is at no good address, and
+ * size is how much of the file is there. After that there can be more that may be looked at, up to
+ * mapped. */
+int atrac_analyze_riff(const u8 *data, u32 size, u32 mapped, atrac_track_t *track, const char **error);
+int atrac_analyze_aa3(const u8 *data, u32 size, u32 file_size, atrac_track_t *track, const char **error);
 
-	// Signifies whether to use a more efficient coding mode with less stereo separation. For our purposes, just metadata,
-	// not actually used in decoding.
-	int jointStereo = 0;
+/* The same as the PSP's library has it, for AtracCtx2.c. */
+typedef struct
+{
+	u16 channels;
+	u16 frame_bytes;
+	/* The two bytes that Atrac3+ frames are described with, or for Atrac3 the first is the joint
+	 * stereo flag. */
+	u8 format1;
+	u8 format2;
+	u32 data_offset;
+	u32 end_sample;
+	u32 data_size;
+	u32 first_sample;
+	u32 loop_start;
+	u32 loop_end;
+} atrac_info_t;
 
-	// Number of audio channels in the track.
-	u16 channels = 2;
+/* These return the codec, or an error. */
+int atrac_parse_riff(const u8 *data, u32 size, atrac_info_t *info);
+int atrac_parse_aa3(const u8 *data, u32 size, u32 file_size, atrac_info_t *info);
 
-	// The size of an encoded frame in bytes.
-	u16 bytesPerFrame = 0;
-
-	// Byte offset of the first encoded frame in the input buffer. Note: Some samples may be skipped according to firstSampleOffset.
-	int dataByteOffset = 0;
-
-	// How many samples to skip from the beginning of a track when decoding.
-	// Actually, the real number is this added to FirstOffsetExtra(codecType). You can call
-	// FirstSampleOffset2() to get that.
-	// Some use of these offsets around the code seem to be inconsistent, sometimes the extra is included,
-	// sometimes not.
-	int firstSampleOffset = 0;
-
-	// Last sample number. Inclusive. Though, we made it so that in Analyze, it's exclusive in the file.
-	// Does not take firstSampleOffset into account.
-	int endSample = -1;
-
-	// NOTE: The below CAN be written.
-	// Loop configuration. The PSP only supports one loop but we store them all.
-	std::vector<AtracLoopInfo> loopinfo;
-	// The actual used loop offsets. These appear to be raw offsets, not taking FirstSampleOffset2() into account.
-	int loopStartSample = -1;
-	int loopEndSample = -1;
-
-	// Input frame size
-	int BytesPerFrame() const {
-		return bytesPerFrame;
-	}
-
-	inline int FirstOffsetExtra() const {
-		// These first samples are skipped, after first possibly skipping 0-2 full frames, it seems.
-		return codecType == PSP_CODEC_AT3PLUS ? 0x170 : 0x45;
-	}
-
-	// Includes the extra offset. See firstSampleOffset comment above.
-	int FirstSampleOffsetFull() const {
-		return FirstOffsetExtra() + firstSampleOffset;
-	}
-
-	// Output frame size, different between the two supported codecs.
-	int SamplesPerFrame() const {
-		return codecType == PSP_CODEC_AT3PLUS ? ATRAC3PLUS_MAX_SAMPLES : ATRAC3_MAX_SAMPLES;
-	}
-
-	int Bitrate() const {
-		int bitrate = (bytesPerFrame * 352800) / 1000;
-		if (codecType == PSP_CODEC_AT3PLUS)
-			bitrate = ((bitrate >> 11) + 8) & 0xFFFFFFF0;
-		else
-			bitrate = (bitrate + 511) >> 10;
-		return bitrate;
-	}
-
-	// This appears to be buggy, should probably include FirstOffsetExtra?
-	// Actually the units don't even make sense here.
-	int DecodePosBySample(int sample) const {
-		return (u32)(firstSampleOffset + sample / (int)SamplesPerFrame() * bytesPerFrame);
-	}
-
-	// This appears to be buggy, should probably include FirstOffsetExtra?
-	int FileOffsetBySample(int sample) const {
-		int offsetSample = sample + firstSampleOffset;
-		int frameOffset = offsetSample / (int)SamplesPerFrame();
-		return (u32)(dataByteOffset + bytesPerFrame + frameOffset * bytesPerFrame);
-	}
-
-	void DebugLog() const;
-};
-
-int AnalyzeAA3Track(const u8 *buffer, u32 size, u32 filesize, Track *track, std::string *error);
-int AnalyzeAtracTrack(const u8 *buffer, u32 size, Track *track, std::string *error);
-
-struct TrackInfo {
-	u16 numChans;
-	u16 blockAlign;
-	u8 sampleSizeMaybe;
-	u8 tailFlag;
-	u8 unused[2];
-	u32 dataOff;
-	u32 endSample;
-	u32 waveDataSize;
-	u32 firstSampleOffset;
-	u32 loopStart;
-	u32 loopEnd;
-};
-
-int ParseWaveAT3(const u8 *data, u32 length, TrackInfo *track);
-int ParseAA3(const u8 *data, u32 readSize, u32 fileSize, TrackInfo *track);
+#ifdef __cplusplus
+}
+#endif

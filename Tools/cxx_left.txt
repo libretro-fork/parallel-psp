@@ -12,7 +12,6 @@ Common/Data/Format/DDSLoad.cpp
 Common/Data/Format/IniFile.cpp
 Common/Data/Format/JSONReader.cpp
 Common/Data/Format/PNGLoad.cpp
-Common/Data/Format/RIFF.cpp
 Common/Data/Format/ZIMLoad.cpp
 Common/Data/Text/I18n.cpp
 Common/Data/Text/Parsers.cpp
@@ -114,8 +113,6 @@ Core/Dialog/PSPScreenshotDialog.cpp
 Core/Dialog/SavedataParam.cpp
 Core/Font/PGF.cpp
 Core/HLE/AdhocLinkState.cpp
-Core/HLE/AtracCtx.cpp
-Core/HLE/AtracCtx2.cpp
 Core/HLE/HLE.cpp
 Core/HLE/HLETables.cpp
 Core/HLE/NetAdhocCommon.cpp
@@ -125,7 +122,6 @@ Core/HLE/ReplaceTables.cpp
 Core/HLE/SocketManager.cpp
 Core/HLE/proAdhoc.cpp
 Core/HLE/proAdhocServer.cpp
-Core/HLE/sceAtrac.cpp
 Core/HLE/sceDisplay.cpp
 Core/HLE/sceFont.cpp
 Core/HLE/sceGe.cpp
@@ -247,7 +243,6 @@ Core/MemMap.cpp
 Core/MemMapFunctions.cpp
 Core/SaveState.cpp
 Core/System.cpp
-Core/Util/AtracTrack.cpp
 Core/Util/PPGeDraw.cpp
 Core/Util/PSARUnpack.cpp
 Core/Util/PathUtil.cpp

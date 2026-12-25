@@ -708,7 +708,6 @@ const char *DumpFileTypeToString(DumpFileType type) {
 	switch (type) {
 	case DumpFileType::EBOOT: return "EBOOT";
 	case DumpFileType::PRX: return "PRX";
-	case DumpFileType::Atrac3: return "AT3";
 	default: return "N/A";
 	}
 }
@@ -717,7 +716,6 @@ const char *DumpFileTypeToFileExtension(DumpFileType type) {
 	switch (type) {
 	case DumpFileType::EBOOT: return ".BIN";
 	case DumpFileType::PRX: return ".prx";
-	case DumpFileType::Atrac3: return ".at3";
 	default: return "N/A";
 	}
 }

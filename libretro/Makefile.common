@@ -57,7 +57,6 @@ SOURCES_CXX += \
 	$(COMMONDIR)/Data/Random/MersenneTwister.c \
 	$(COMMONDIR)/Data/Encoding/Utf8.cpp \
 	$(COMMONDIR)/Data/Encoding/Utf8Char.c \
-	$(COMMONDIR)/Data/Format/RIFF.cpp \
 	$(COMMONDIR)/Data/Format/IniFile.cpp \
 	$(COMMONDIR)/Data/Format/JSONReader.cpp \
 	$(COMMONDIR)/Data/Format/DDSLoad.cpp \
@@ -276,10 +275,10 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/ReplaceTables.cpp \
 	       $(COREDIR)/HLE/HLEHelperThread.c \
 	       $(COREDIR)/HLE/HLETables.cpp \
-	       $(COREDIR)/HLE/AtracCtx.cpp \
-	       $(COREDIR)/HLE/AtracCtx2.cpp \
+	       $(COREDIR)/HLE/AtracCtx.c \
+	       $(COREDIR)/HLE/AtracCtx2.c \
 	       $(COREDIR)/HLE/sceAdler.c \
-	       $(COREDIR)/HLE/sceAtrac.cpp \
+	       $(COREDIR)/HLE/sceAtrac.c \
 	       $(COREDIR)/HLE/__sceAudio.c \
 	       $(COREDIR)/HLE/sceAudio.c \
 	       $(COREDIR)/HLE/sceAudiocodec.c \
@@ -406,7 +405,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/PSPLoaders.c \
 	       $(COREDIR)/SaveState.cpp \
 	       $(COREDIR)/System.cpp \
-	       $(COREDIR)/Util/AtracTrack.cpp \
+	       $(COREDIR)/Util/AtracTrack.c \
 	       $(COREDIR)/Util/BlockAllocator.c \
 	       $(COREDIR)/Util/PPGeDraw.cpp \
 	       $(COREDIR)/Util/KL4E.c \

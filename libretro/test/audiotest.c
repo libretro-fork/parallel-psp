@@ -1,11 +1,14 @@
-/* The audio decoders, the queue and the demuxer in front of them, and the streams of sceMp3 and sceAac,
- * on the files of pspautotests: audiotest <pspautotests/tests/audio> */
+/* The audio decoders, the queue and the demuxer in front of them, the streams of sceMp3 and sceAac, and
+ * the files and contexts of sceAtrac, on the files of pspautotests: audiotest <pspautotests/tests/audio> */
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "Common/LogC.h"
+#include "Core/CompatFlags.h"
+#include "Core/HLE/AtracBase.h"
+#include "Core/HLE/KernelC.h"
 #include "Core/HW/AudioStream.h"
 #include "Core/HW/MpegDemux.h"
 #include "Core/MemMapC.h"
@@ -19,6 +22,8 @@
 #define OUT    0x08920000u
 #define FRAMES 120
 #define SAMPLES 2048
+#define CONTEXT 0x08980000u
+#define STREAM  0x08c00000u
 
 static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL: audiotest: line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
@@ -491,6 +496,246 @@ static void test_stream(const char *dir, const char *name, int codec)
 	free(file);
 }
 
+/* sceAtrac */
+
+BlockAllocator kernelMemory;
+const CompatFlags *psp_compat_flags(void) { static CompatFlags flags; return &flags; }
+const u8 *GetPointerRangeOrException(u32 address, u32 size) { return IsValidRange(address, size) ? GetPointerUnchecked(address) : NULL; }
+bool IsAtrac3StreamJointStereo(int codec, int bytes, int channels) { (void)codec; (void)bytes; (void)channels; return false; }
+u32 block_alloc(BlockAllocator *b, u32 *size, bool from_top, const char *tag) { (void)b; (void)size; (void)from_top; (void)tag; return CONTEXT; }
+bool block_free(BlockAllocator *b, u32 position) { (void)b; (void)position; return true; }
+void atrac_open_decoder(atrac_t *a, int codec, int frame_bytes, int channels, bool joint_stereo)
+{
+	audio_decoder_open(&a->decoder, codec, 44100, channels, frame_bytes, joint_stereo);
+}
+
+/* All of the readers of a header, with nothing to read behind it */
+static int parse_all(const u8 *data, u32 size, u32 file_size, bool aa3)
+{
+	u8 *copy = (u8 *)malloc(size ? size : 1);
+	const char *error;
+	atrac_track_t track;
+	atrac_info_t info;
+	int result;
+
+	memcpy(copy, data, size);
+	if (aa3)
+	{
+		result = atrac_analyze_aa3(copy, size, file_size, &track, &error);
+		atrac_parse_aa3(copy, size, file_size, &info);
+	}
+	else
+	{
+		result = atrac_analyze_riff(copy, size, size, &track, &error);
+		atrac_parse_riff(copy, size, &info);
+	}
+	free(copy);
+	return result;
+}
+
+static void test_headers(const char *dir)
+{
+	u8 aa3[256];
+	u8 riff[256];
+	int size = 0;
+	u8 *file = read_file(dir, "atrac/sample.at3", &size);
+	u32 at;
+	int i;
+
+	if (!file)
+		return;
+	CHECK(parse_all(file, size, 0, false) == 0);
+	for (at = 0; at < 256; at++)
+		parse_all(file, at, 0, false);
+	/* A chunk whose size wraps around to the chunk itself: this never ended. */
+	for (at = 12; at + 8 < 96; at += 4)
+	{
+		memcpy(riff, file, sizeof(riff));
+		memset(riff + at, 0xFF, 8);
+		riff[at + 4] = 0xF8;
+		parse_all(riff, sizeof(riff), 0, false);
+	}
+	for (i = 0; i < 100000; i++)
+	{
+		memcpy(riff, file, sizeof(riff));
+		for (at = next_random() % 4 + 1; at > 0; at--)
+			riff[12 + next_random() % 100] = next_random() % 3 ? (u8)next_random() : 0xFF;
+		parse_all(riff, next_random() % sizeof(riff), 0, false);
+	}
+	free(file);
+
+	memset(aa3, 0, sizeof(aa3));
+	memcpy(aa3, "ea3\3", 4);
+	memcpy(aa3 + 10, "EA3\2\0\x60\xFF\xFF", 8);
+	aa3[10 + 32] = 1;
+	aa3[10 + 34] = 0x28;
+	aa3[10 + 35] = 0x5C;
+	CHECK(parse_all(aa3, sizeof(aa3), 40000, true) == 0);
+	for (at = 0; at < sizeof(aa3); at++)
+		parse_all(aa3, at, 40000, true);
+	/* Atrac3 with no bytes in a frame: this divided by them. */
+	aa3[10 + 32] = 0;
+	aa3[10 + 34] = 0x20;
+	aa3[10 + 35] = 0;
+	CHECK(parse_all(aa3, sizeof(aa3), 40000, true) != 0);
+}
+
+static void atrac_through_state(atrac_t *a)
+{
+	PointerWrap *p = NULL;
+
+	state_bad = false;
+	state_at  = 0;
+	loading   = false;
+	a->ops->state(p, a);
+	state_size = state_at;
+	state_at   = 0;
+	loading    = true;
+	a->ops->state(p, a);
+	CHECK(!state_bad && state_at == state_size);
+}
+
+static atrac_t *open_atrac(int version, const atrac_track_t *track)
+{
+	MemsetGuest(CONTEXT, 0, sizeof(SceAtracContext));
+	return version == 1 ? atrac1_new(0, track->codec) : atrac2_new(CONTEXT, track->codec);
+}
+
+/* Decodes a file with a buffer of the size. The samples of all of it, and how many there are. */
+static int play_atrac(int version, const u8 *file, u32 size, u32 buffer_size, s16 *pcm, int max)
+{
+	atrac_track_t track;
+	atrac_source_t source;
+	const char *error;
+	atrac_t *a;
+	int total  = 0;
+	int finish = 0;
+	int frames = 0;
+
+	memset(&source, 0, sizeof(source));
+	source.buffer       = STREAM;
+	source.read_size    = buffer_size;
+	source.buffer_size  = buffer_size;
+	source.out_channels = 2;
+	MemcpyToGuestUnchecked(STREAM, file, buffer_size);
+	CHECK(atrac_analyze_riff(GetPointerUnchecked(STREAM), buffer_size, buffer_size, &track, &error) == 0);
+	a = open_atrac(version, &track);
+	CHECK(a->ops->set_data(a, &track, &source) == 0);
+	while (!finish && total + SAMPLES <= max)
+	{
+		/* At the end of the memory that it may write to */
+		s16 *out    = (s16 *)malloc(SAMPLES * 2 * sizeof(s16));
+		int samples = 0;
+		int remains = 0;
+		u32 address, writable, offset;
+
+		a->ops->refresh(a);
+		if (buffer_size < size)
+		{
+			a->ops->stream_info(a, &address, &writable, &offset);
+			if (writable > size - offset)
+				writable = size - offset;
+			if (writable)
+			{
+				MemcpyToGuestUnchecked(address, file + offset, writable);
+				CHECK(a->ops->add_data(a, writable) == 0);
+			}
+		}
+		if (a->ops->decode(a, out, OUT, &samples, &finish, &remains) != 0)
+		{
+			free(out);
+			break;
+		}
+		memcpy(pcm + total * 2, out, samples * 2 * sizeof(s16));
+		total += samples;
+		free(out);
+		if (++frames % 16 == 5)
+			atrac_through_state(a);
+	}
+	CHECK(finish);
+	CHECK(total == track.end_sample + 1);
+	a->ops->free(a);
+	return total;
+}
+
+static void test_atrac(const char *dir, const char *name)
+{
+	int size = 0;
+	u8 *file = read_file(dir, name, &size);
+	s16 *all, *some;
+	int version;
+
+	if (!file)
+		return;
+	all  = (s16 *)malloc(400000 * sizeof(s16) * 2);
+	some = (s16 *)malloc(400000 * sizeof(s16) * 2);
+	for (version = 1; version <= 2; version++)
+	{
+		const int total = play_atrac(version, file, size, size, all, 400000);
+
+		/* The same in pieces */
+		CHECK(play_atrac(version, file, size, size / 3, some, 400000) == total);
+		CHECK(!memcmp(all, some, total * 2 * sizeof(s16)));
+	}
+	free(all);
+	free(some);
+	free(file);
+}
+
+/* As a voice of sceSas. The older one never said how much it had decoded, which ended the voice. */
+static void test_atrac_voice(const char *dir)
+{
+	int size = 0;
+	u8 *file = read_file(dir, "atrac/test_mono.at3", &size);
+	int version;
+
+	if (!file)
+		return;
+	for (version = 1; version <= 2; version++)
+	{
+		atrac_track_t track;
+		atrac_source_t source;
+		const char *error;
+		atrac_t *a;
+		int total  = 0;
+		int finish = 0;
+		int i;
+
+		memset(&source, 0, sizeof(source));
+		source.buffer       = STREAM;
+		source.read_size    = size;
+		source.buffer_size  = size;
+		source.out_channels = 2;
+		MemcpyToGuestUnchecked(STREAM, file, size);
+		CHECK(atrac_analyze_riff(GetPointerUnchecked(STREAM), size, size, &track, &error) == 0);
+		a = open_atrac(version, &track);
+		CHECK(a->ops->set_data(a, &track, &source) == 0);
+		if (version == 2)
+		{
+			/* What a game has to do to the context */
+			SceAtracIdInfo *info = &GUEST_PTR(SceAtracContext, CONTEXT)->info;
+
+			info->state        = ATRAC_STATUS_FOR_SCESAS;
+			info->buffer      += info->streamOff;
+			info->secondBuffer = 0xFFFFFFFF;
+		}
+		a->ops->sas_start(a);
+		for (i = 0; i < 1000 && !finish; i++)
+		{
+			s16 out[SAMPLES];
+			int samples = 0;
+
+			a->ops->sas_decode(a, out, &samples, &finish);
+			total += samples;
+			if (samples == 0)
+				break;
+		}
+		CHECK(total > track.end_sample - 2048);
+		a->ops->free(a);
+	}
+	free(file);
+}
+
 int main(int argc, char **argv)
 {
 	const char *dir = argc > 1 ? argv[1] : "pspautotests/tests/audio";
@@ -511,6 +756,10 @@ int main(int argc, char **argv)
 	test_demux();
 	test_stream(dir, "audiocodec/mp3_128k.mp3", PSP_CODEC_MP3);
 	test_stream(dir, "audiocodec/aac_64k.aac", PSP_CODEC_AAC);
+	test_headers(dir);
+	test_atrac(dir, "atrac/sample.at3");
+	test_atrac(dir, "atrac/test_mono.at3");
+	test_atrac_voice(dir);
 	free(ram);
 	printf("audiotest: %d failures\n", failures);
 	return failures ? 1 : 0;

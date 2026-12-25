@@ -528,6 +528,8 @@ static uint32_t cb_read(const struct gm_env *env, unsigned cb, uint32_t off)
    uint32_t v = 0;
    if (cb < 18 && env->cb[cb] && off + 4 <= env->cb_size[cb] && off < 0x10000)
       memcpy(&v, env->cb[cb] + off, 4);
+   else if (env->cb_missing)
+      (*env->cb_missing)++;
    return v;
 }
 

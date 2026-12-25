@@ -56,6 +56,7 @@ struct gm_env
    void *ud;
    const uint8_t *cb[18];
    uint32_t cb_size[18];
+   unsigned *cb_missing;  /* reads where no constant buffer is, counted */
    /* an attribute as IPA (mode 0 pass, 1 perspective: over w, 2 constant) or ALD reads it */
    uint32_t (*attr)(void *ud, unsigned lane, uint32_t addr, unsigned mode);
    void (*out)(void *ud, unsigned lane, uint32_t addr, uint32_t value);

@@ -43,6 +43,7 @@ struct draw
    struct mock_gfx       *g;
    const struct program  *vs, *fs;
    struct gm_env          env[2];
+   unsigned               cb_missing;
    uint32_t               cb0[2][0x1000 / 4];
    struct mock_texture_desc tex[2][DK_NUM_TEXTURE_BINDINGS];
    struct target          color, depth;
@@ -1353,6 +1354,11 @@ static bool setup_draw(struct mock_gfx *g, struct draw *d)
       struct gm_env *e = &d->env[s];
       const uint32_t at = bases[s] / 4;
       e->ud         = d;
+      e->cb_missing = &d->cb_missing;
+      /* the shader's own constants, beside its code */
+      e->cb_size[1] = g->shaders[s].program[4];
+      e->cb[1]      = !e->cb_size[1] ? NULL
+         : mock_memory(g->shaders[s].address + g->shaders[s].program[3], e->cb_size[1]);
       e->attr       = draw_attr;
       e->out        = draw_out;
       e->tex        = draw_tex;
@@ -1391,6 +1397,7 @@ static void run_draw(struct mock_gfx *g, const struct mock_cmd *cmd)
    const uint8_t *from = NULL;
    uint32_t i;
    mock.num_draws++;
+   d.cb_missing = 0;
    if (!n || !setup_draw(g, &d))
       return;
    if (g->has_color)
@@ -1440,6 +1447,7 @@ static void run_draw(struct mock_gfx *g, const struct mock_cmd *cmd)
    }
    free(index);
    free(v);
+   MOCK_CHECK(!d.cb_missing, ("a shader reads where no constant buffer is"));
 }
 
 static void run_clear(struct mock_gfx *g, bool color, const float *value, uint32_t mask)

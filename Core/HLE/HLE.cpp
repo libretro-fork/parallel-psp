@@ -952,6 +952,10 @@ void hlePushFuncDesc(std::string_view module, std::string_view funcName) {
 	}
 }
 
+void hle_push_call(const char *module, const char *func) {
+	hlePushFuncDesc(module, func);
+}
+
 // Fetches one word of a variadic argument list. Note that this is not the o32 layout - psp-gcc
 // builds for the MIPS EABI, where the first eight arguments go in a0-a3 and t0-t3, and the rest
 // on the stack starting at sp+0 (o32 would pass four in registers and start the stack at sp+16).

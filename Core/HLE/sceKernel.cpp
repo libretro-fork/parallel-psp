@@ -287,7 +287,7 @@ void __KernelDoState(PointerWrap &p)
 		__FontDoState(p);
 		__GeDoState(p);
 		__ImposeDoState(&p);
-		__IoDoState(p);
+		__IoDoState(&p);
 		__JpegDoState(&p);
 		__Mp3DoState(p);
 		__MpegDoState(p);
@@ -318,7 +318,7 @@ void __KernelDoState(PointerWrap &p)
 		// These two were written long ago but never called, so older states lack them.
 		__DmacDoState(&p);
 		__UsbCamDoState(&p);
-		__NpDrmDoState(p);
+		__NpDrmDoState(&p);
 
 		// IMPORTANT! Add new sections last!
 	}

@@ -528,7 +528,7 @@ test/leaftest: test/leaftest.c $(LEAF_SOURCES) $(wildcard ../ext/libkirk/*.c)
 	$(CC) -O2 -std=gnu89 $(SOFTGPU_SANITIZE) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lm
 
 # Kernel objects against threads, a clock and interrupts of the test's own.
-KERNEL_SOURCES = ../Core/HLE/HLECalls.c ../Core/HLE/KernelObject.c ../Core/HLE/KernelWait.c \
+KERNEL_SOURCES = ../Core/ELF/ElfReader.c ../Core/HLE/HLECalls.c ../Core/HLE/KernelObject.c ../Core/HLE/KernelWait.c \
 	../Core/HLE/ThreadQueue.c ../Core/HLE/UidList.c \
 	../Core/HLE/sceCcc.c ../Core/HLE/sceKernelAlarm.c ../Core/HLE/sceKernelMemory.c \
 	../Core/HLE/sceKernelVTimer.c ../Core/HLE/sceUsbMic.c ../Core/Util/BlockAllocator.c \
@@ -555,13 +555,18 @@ FS_SOURCES = $(DISC_SOURCES) ../Common/File/HostFile.c ../Core/FileSystems/FileS
 test/fstest: test/fstest.c $(FS_SOURCES)
 	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lpthread -lm -ldl
 
+# System calls on files.
+test/iotest: test/iotest.c test/statestub.h $(FS_SOURCES) ../Core/HLE/sceIo.c \
+	../Core/HLE/KernelObject.c ../Core/HLE/KernelWait.c ../Core/HLE/UidList.c
+	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -lpthread -lm -ldl
+
 test/vkheaptest: test/vkheaptest.c ../Common/GPU/Vulkan/VulkanHeap.c ../Common/GPU/Vulkan/VulkanHeap.h
 	$(CC) -O2 -std=c89 -isystem .. -o $@ test/vkheaptest.c ../Common/GPU/Vulkan/VulkanHeap.c
 
 test/vk_negotiate: test/vk_negotiate.c
 	$(CC) -O2 $(SANITIZE) -I$(LIBRETROCOMMONDIR)/include -I../ext -o $@ $< -ldl
 
-test-tools: $(TARGET) test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/aacstatetest test/metimetest test/swmathtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/kerneltest test/disctest test/fstest test/vk_negotiate
+test-tools: $(TARGET) test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/aacstatetest test/metimetest test/swmathtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/kerneltest test/disctest test/fstest test/iotest test/vk_negotiate
 
 # Native Windows make cannot spawn one command containing every object and
 # dependency sidecar. Static pattern targets keep each deletion command short.
@@ -571,7 +576,7 @@ $(CLEAN_OBJECT_TARGETS): %.clean:
 	@rm -f $* $*.d $*.deps.json
 
 clean: $(CLEAN_OBJECT_TARGETS)
-	rm -f $(TARGET) ../unittest/TestVideoMemoryHost.o ../unittest/TestVulkanVideoSurface.o $(CURVE_ASAN_OBJECTS) $(addsuffix .d,$(CURVE_ASAN_OBJECTS)) ../unittest/*.o.d test/*.o test/*.o.d test/*.o.deps.json test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/aacstatetest test/metimetest test/swmathtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/kerneltest test/disctest test/fstest test/vk_negotiate
+	rm -f $(TARGET) ../unittest/TestVideoMemoryHost.o ../unittest/TestVulkanVideoSurface.o $(CURVE_ASAN_OBJECTS) $(addsuffix .d,$(CURVE_ASAN_OBJECTS)) ../unittest/*.o.d test/*.o test/*.o.d test/*.o.deps.json test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/aacstatetest test/metimetest test/swmathtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/kerneltest test/disctest test/fstest test/iotest test/vk_negotiate
 
 .PHONY: clean test-tools
 

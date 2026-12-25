@@ -175,7 +175,7 @@ add_library(Core STATIC
 	Dialog/PSPScreenshotDialog.h
 	Dialog/SavedataParam.cpp
 	Dialog/SavedataParam.h
-	ELF/ElfReader.cpp
+	ELF/ElfReader.c
 	ELF/ElfReader.h
 	ELF/PSPElfTypes.h
 	ELF/PBPReader.c
@@ -279,7 +279,7 @@ add_library(Core STATIC
 	HLE/sceHttp.h
 	HLE/sceImpose.c
 	HLE/sceImpose.h
-	HLE/sceIo.cpp
+	HLE/sceIo.c
 	HLE/sceIo.h
 	HLE/sceJpeg.c
 	HLE/sceJpeg.h
@@ -405,7 +405,7 @@ add_library(Core STATIC
 	HLE/sceVaudio.h
 	HLE/sceVshBridge.c
 	HLE/sceVshBridge.h
-	HLE/scePspNpDrm_user.cpp
+	HLE/scePspNpDrm_user.c
 	HLE/scePspNpDrm_user.h
 	HLE/sceNp.cpp
 	HLE/sceNp.h
@@ -418,11 +418,9 @@ add_library(Core STATIC
 	HW/Atrac3Standalone.cpp
 	HW/Atrac3Standalone.h
 	HW/SimpleAudioDec.h
-	HW/AsyncIOManager.cpp
-	HW/AsyncIOManager.h
 	HW/BufferQueue.cpp
 	HW/BufferQueue.h
-	HW/Display.cpp
+	HW/Display.c
 	HW/Display.h
 	HW/GpioMMIO.c
 	HW/GpioMMIO.h

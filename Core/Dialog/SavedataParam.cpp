@@ -1235,9 +1235,9 @@ bool SavedataParam::GetList(SceUtilitySavedataParam *param)
 					info.ctime = {};
 				}
 			}
-			ConvertTmToPspDateTime(entry.st_ctime, info.ctime, info.ctimeUs);
-			ConvertTmToPspDateTime(entry.st_atime, info.atime, info.atimeUs);
-			ConvertTmToPspDateTime(entry.st_mtime, info.mtime, info.mtimeUs);
+			ConvertTmToPspDateTime(&entry.st_ctime, &info.ctime, info.ctimeUs);
+			ConvertTmToPspDateTime(&entry.st_atime, &info.atime, info.atimeUs);
+			ConvertTmToPspDateTime(&entry.st_mtime, &info.mtime, info.mtimeUs);
 
 			// folder name without gamename (max 20 u8)
 			memset(entry.name, 0, sizeof(entry.name));
@@ -1364,9 +1364,9 @@ int SavedataParam::GetFilesList(SceUtilitySavedataParam *param, u32 requestAddr,
 			ctime = {};
 		}
 
-		ConvertTmToPspDateTime(entry->st_ctime, ctime, file.ctimeUs);
-		ConvertTmToPspDateTime(entry->st_atime, file.atime, file.atimeUs);
-		ConvertTmToPspDateTime(entry->st_mtime, file.mtime, file.mtimeUs);
+		ConvertTmToPspDateTime(&entry->st_ctime, &ctime, file.ctimeUs);
+		ConvertTmToPspDateTime(&entry->st_atime, &file.atime, file.atimeUs);
+		ConvertTmToPspDateTime(&entry->st_mtime, &file.mtime, file.mtimeUs);
 
 		// TODO: Probably actually 13 + 3 pad...
 		strncpy(entry->name, file.name, 16);

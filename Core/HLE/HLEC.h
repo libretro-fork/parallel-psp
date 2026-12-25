@@ -97,6 +97,9 @@ const HLEFunction *HLEGetFunctionBeingCalled(void);
 /* The arguments as argmask has them, for a log. */
 size_t HLEFormatLogArgs(const MIPSState *mips, char *message, size_t sz, const char *argmask);
 
+/* Before a call of another module's function, or of one that is in a table twice: the log has its
+ * name until it ends. */
+void hle_push_call(const char *module, const char *func);
 /* Every system call ends with one of these, once: the log macros below do it. */
 void hleLeave(void);
 void hleEatCycles(int cycles);

@@ -1,7 +1,7 @@
 # PPSSPP Emulator API
 
 `ppsspp_emu_api.h` is a small, header-only C wrapper around the emulator-only tricks PPSSPP exposes
-to homebrew through the `"emulator:"` device of `sceIoDevctl` (implemented in `Core/HLE/sceIo.cpp`,
+to homebrew through the `"emulator:"` device of `sceIoDevctl` (implemented in `Core/HLE/sceIo.c`,
 search for `"emulator:"`).
 
 None of this works on real PSP hardware - always check `ppsspp_is_emulator()` before relying on

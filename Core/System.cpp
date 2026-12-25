@@ -492,8 +492,6 @@ void CPU_Shutdown(bool success) {
 	__KernelShutdown();
 	HLEShutdown();
 
-	DisplayHWShutdown();
-
 	pspfs_shutdown();  // This unmounts all filesystems.
 
 	mipsr4k.Shutdown();

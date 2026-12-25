@@ -117,7 +117,7 @@ encrypted - a decoder can tell what it is holding before looking at it:
 
 Both flags 5 and 8 give you a `\0PSPEDAT`, but they are not the same thing inside. A flags-5 data
 file wraps a PGD, which PPSSPP decrypts at runtime through `sceNpDrmEdataSetupKey()` in
-`Core/HLE/scePspNpDrm_user.cpp`. A flags-8 `.sprx` wraps an encrypted PRX instead, and goes through
+`Core/HLE/scePspNpDrm_user.c`. A flags-8 `.sprx` wraps an encrypted PRX instead, and goes through
 the module loader - see "NPDRM `.sprx` modules" below. The byte at 0x0E of the header tells them apart
 (3 for the PGD kind, 1 for the PRX kind).
 
@@ -259,7 +259,7 @@ exact-match case, disc 1.01 against an update for 1.01, and it boots without a w
 ### NPDRM `.sprx` modules
 
 Package payloads are full of `\0PSPEDAT` files. That's fine for
-*data*: `sceNpDrmEdataSetupKey()` in `Core/HLE/scePspNpDrm_user.cpp` wraps an open file descriptor
+*data*: `sceNpDrmEdataSetupKey()` in `Core/HLE/scePspNpDrm_user.c` wraps an open file descriptor
 with the `0x04100002`/`0x04100001` ioctl pair, and the game reads plaintext.
 
 A few packages wrap **executables** that way - `.sprx` modules the game loads with
@@ -284,7 +284,7 @@ into that, both worked out from JPCSP (`ModuleMgrForUser.sceKernelLoadModuleNpDr
 `crypto/PRX.java`, `crypto/KeyVault.java`), and both feed `pspDecryptType5()`, which already had a
 slot for each.
 
-**xor2, the per-content key** - `NpDrmDeriveModuleKey()` in `Core/HLE/scePspNpDrm_user.cpp`, four
+**xor2, the per-content key** - `NpDrmDeriveModuleKey()` in `Core/HLE/scePspNpDrm_user.c`, four
 steps in order:
 
 1. `sceNpDrmGetFixedKey(kirk, key, edat+0x10, 0x01000000 | edat[0x08])` - already in

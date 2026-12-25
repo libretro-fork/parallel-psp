@@ -123,6 +123,8 @@ extern MIPSState *currentMIPS;
 
 /* The code in a range has changed: the jit forgets it before execution begins again. */
 void mips_invalidate_icache(u32 address, u32 length);
+/* The same right away, for when none of it is running. */
+void mips_invalidate_icache_now(u32 address, u32 length);
 
 u32 mips_pc(void);
 void mips_set_pc(u32 pc);

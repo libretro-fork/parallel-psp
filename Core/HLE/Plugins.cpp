@@ -33,9 +33,6 @@
 
 namespace HLEPlugins {
 
-float PluginDataAxis[JOYSTICK_AXIS_MAX];
-std::map<int, uint8_t> PluginDataKeys;
-
 static bool anyEnabled = false;
 
 static std::vector<PluginInfo> prxPlugins;
@@ -212,7 +209,6 @@ bool Load(PSPModule *pluginWaitingModule, SceUID threadID) {
 		INFO_LOG(Log::System, "Loaded plugin: '%s'", plugin.name.c_str());
 	}
 
-	PluginDataKeys.clear();
 	return started;
 }
 
@@ -223,7 +219,6 @@ void Unload() {
 void Shutdown() {
 	prxPlugins.clear();
 	anyEnabled = false;
-	PluginDataKeys.clear();
 }
 
 void DoState(PointerWrap &p) {
@@ -233,10 +228,6 @@ void DoState(PointerWrap &p) {
 
 	// Remember if any were enabled.
 	Do(p, anyEnabled);
-}
-
-uint8_t GetKey(int key) {
-	return PluginDataKeys[key];
 }
 
 }  // namespace

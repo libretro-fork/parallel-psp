@@ -19,7 +19,6 @@
 
 #include <cstdint>
 #include <string>
-#include "Common/Input/KeyCodes.h"
 #include "Core/HLE/sceKernelModule.h"
 
 class PointerWrap;
@@ -48,9 +47,5 @@ struct PluginInfo {
 };
 
 std::vector<PluginInfo> FindPlugins(const std::string &gameID, const std::string &lang);
-
-uint8_t GetKey(int key);
-
-extern float PluginDataAxis[JOYSTICK_AXIS_MAX];
 
 }  // namespace

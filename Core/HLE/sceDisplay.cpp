@@ -194,7 +194,7 @@ void __DisplayDoState(PointerWrap &p) {
 	Do(p, framebuf);
 	Do(p, latchedFramebuf);
 	Do(p, framebufIsLatched);
-	DisplayHWDoState(p, s <= 2);
+	DisplayHWDoState(&p, s <= 2);
 	Do(p, hasSetMode);
 	Do(p, mode);
 	Do(p, resumeMode);
@@ -416,8 +416,6 @@ void __DisplayFlip(int cyclesLate) {
 		return;
 	}
 
-	DisplayFireFlip();
-
 	// Setting CORE_NEXTFRAME (which Core_NextFrame does) causes a swap.
 	const bool fbReallyDirty = gpu->FramebufferReallyDirty();
 
@@ -433,9 +431,6 @@ void __DisplayFlip(int cyclesLate) {
 		}
 		if (nextFrame) {
 			gpu->SetCurFramebufferDirty(fbReallyDirty);
-			if (fbReallyDirty) {
-				DisplayFireActualFlip();
-			}
 		}
 	}
 

@@ -110,6 +110,10 @@ void mips_invalidate_icache(u32 address, u32 length) {
 	currentMIPS->InvalidateICacheRangeDeferred(address, length);
 }
 
+void mips_invalidate_icache_now(u32 address, u32 length) {
+	currentMIPS->InvalidateICacheRangeImmediate(address, length);
+}
+
 #if PPSSPP_ARCH(ARM64)
 
 static inline u64 ARM64ReadFPCR() {

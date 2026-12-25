@@ -37,7 +37,6 @@
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/sceUtility.h"
 #include "Core/HLE/sceSas.h"
-#include "Core/HLE/sceIo.h"
 #include "Core/MemMap.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUCommon.h"

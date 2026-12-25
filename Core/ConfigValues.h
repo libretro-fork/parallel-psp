@@ -142,14 +142,6 @@ ENUM_CLASS_BITOPS(DisableHLEFlags);
 std::string GPUBackendToString(GPUBackend backend);
 GPUBackend GPUBackendFromString(std::string_view backend);
 
-// For iIOTimingMethod.
-enum IOTimingMethods {
-	IOTIMING_FAST = 0,
-	IOTIMING_HOST = 1,
-	IOTIMING_REALISTIC = 2,
-	IOTIMING_UMDSLOWREALISTIC = 3,
-};
-
 enum class SplineQuality {
 	LOW_QUALITY = 0,
 	MEDIUM_QUALITY = 1,

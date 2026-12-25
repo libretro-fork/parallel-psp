@@ -8,7 +8,7 @@
 // C API docs: https://www.ppsspp.org/docs/development/ppsspp-internals/emu-api/
 //
 // Raw sceIoDevctl protocol this wraps (cmd numbers, layouts, quirks): see protocol.md
-// in this same directory, or Core/HLE/sceIo.cpp (search for "emulator:") in the main
+// in this same directory, or Core/HLE/sceIo.c (search for "emulator:") in the main
 // PPSSPP source tree, which is the source of truth.
 //
 // Usage: just #include this file in a PSPSDK-based homebrew project. It's
@@ -101,7 +101,7 @@ static inline float ppsspp_get_scale(void) {
 }
 
 // Reads an analog axis value injected by a PPSSPP-side input plugin, by
-// JOYSTICK_AXIS_* index (see PPSSPP's Common/Input/KeyCodes.h). This is NOT
+// Android's AXIS_* index. This is NOT
 // normal controller input - use sceCtrl* for that. Returns 0 if no plugin
 // has set this axis.
 static inline float ppsspp_get_axis(int axisIndex) {
@@ -111,8 +111,7 @@ static inline float ppsspp_get_axis(int axisIndex) {
 }
 
 // Reads whether a virtual key injected by a PPSSPP-side input plugin is
-// currently pressed, by NKCODE_* value (see PPSSPP's Common/Input/KeyCodes.h,
-// codes mostly mirror Android's). This is NOT normal controller input - use
+// currently pressed, by Android's KEYCODE_* value. This is NOT normal controller input - use
 // sceCtrl* for that. Returns 0 if no plugin has set this key.
 static inline unsigned char ppsspp_get_vkey(int keyCode) {
 	unsigned char value = 0;

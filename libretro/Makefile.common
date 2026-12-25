@@ -244,7 +244,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/Dialog/PSPSaveDialog.cpp \
 	       $(COREDIR)/Dialog/PSPScreenshotDialog.cpp \
 	       $(COREDIR)/Dialog/SavedataParam.cpp \
-	       $(COREDIR)/ELF/ElfReader.cpp \
+	       $(COREDIR)/ELF/ElfReader.c \
 	       $(COREDIR)/ELF/PBPReader.c \
 	       $(COREDIR)/ELF/SfoFind.c \
 	       $(COREDIR)/ELF/PrxDecrypter.c \
@@ -296,7 +296,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceHprm.c \
 	       $(COREDIR)/HLE/sceHttp.cpp \
 	       $(COREDIR)/HLE/sceImpose.c \
-	       $(COREDIR)/HLE/sceIo.cpp \
+	       $(COREDIR)/HLE/sceIo.c \
 	       $(COREDIR)/HLE/sceUsbMic.c \
 	       $(COREDIR)/HLE/sceJpeg.c \
 	       $(COREDIR)/HLE/sceKernel.cpp \
@@ -353,17 +353,16 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceUtility.cpp \
 	       $(COREDIR)/HLE/sceVaudio.c \
 	       $(COREDIR)/HLE/sceVshBridge.c \
-	       $(COREDIR)/HLE/scePspNpDrm_user.cpp \
+	       $(COREDIR)/HLE/scePspNpDrm_user.c \
 	       $(COREDIR)/HLE/sceNp.cpp \
 	       $(COREDIR)/HLE/sceNp2.cpp \
 	       $(COREDIR)/HLE/scePauth.c \
 	       $(COREDIR)/HLE/sceUsbGps.c \
 	       $(COREDIR)/HW/BufferQueue.cpp \
-	       $(COREDIR)/HW/Display.cpp \
+	       $(COREDIR)/HW/Display.c \
 	       $(COREDIR)/HW/GpioMMIO.c \
 	       $(COREDIR)/HW/SimpleAudioDec.cpp \
 	       $(COREDIR)/HW/Atrac3Standalone.cpp \
-	       $(COREDIR)/HW/AsyncIOManager.cpp \
 	       $(COREDIR)/HW/VideoMemoryHost.cpp \
 	       $(COREDIR)/HW/TiledVideoSurface.cpp \
 	       $(COREDIR)/HW/VideoMemory.cpp \

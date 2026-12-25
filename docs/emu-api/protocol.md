@@ -19,7 +19,7 @@ two special, fake device names that don't correspond to any real device:
 
 Both names are currently handled identically (there's no user/kernel distinction enforced), so
 either works from a user-mode homebrew app. The implementation lives in `sceIoDevctl()` in
-[`Core/HLE/sceIo.cpp`](https://github.com/hrydgard/ppsspp/blob/master/Core/HLE/sceIo.cpp) - search
+`Core/HLE/sceIo.c` - search
 for `"emulator:"` if you want to see exactly what each command does, or if you're adding a new one.
 
 The standard `sceIoDevctl` signature is used, just with PPSSPP-specific `cmd` numbers and
@@ -56,7 +56,7 @@ A couple of notes on quirks that are easy to trip over:
 
 * For `GET_AXIS` and `GET_VKEY`, the "input" isn't the `indata` buffer contents - it's the `indata` pointer value itself, used directly as an integer index. This matches how the current PPSSPP implementation reads it (`argAddr` is compared against the axis/key range and used directly), so pass the index as if it were a pointer, e.g. `sceIoDevctl("emulator:", EMULATOR_DEVCTL__GET_AXIS, (void *)JOYSTICK_AXIS_X, 0, &value, sizeof(value))`.
 * `GET_AXIS` and `GET_VKEY` don't read normal controller input (`sceCtrl*` already does that) - they read state from PPSSPP's HLE plugin system, i.e. values that a native PPSSPP-side plugin PRX has explicitly set for your homebrew to pick up. If no plugin is active, expect these to just come back as 0/unpressed.
-* The axis index matches PPSSPP's internal `JOYSTICK_AXIS_*` enum (`Common/Input/KeyCodes.h`), and the key code matches PPSSPP's internal `NKCODE_*` enum (same file), not any PSP SDK enum. These mostly mirror Android's key/axis codes. A handful of the more useful ones: `NKCODE_DPAD_UP/DOWN/LEFT/RIGHT`, `NKCODE_BUTTON_CROSS/CIRCLE/SQUARE/TRIANGLE`, `JOYSTICK_AXIS_X/Y`. See the header for the full list if you need something more obscure.
+* The axis index and the key code are Android's `AXIS_*` and `KEYCODE_*`, not any PSP SDK enum. This core has no such plugins, so here both always come back as 0.
 * You'll sometimes see an `EMULATOR_DEVCTL__SEND_CTRLDATA` (0x10) constant referenced in older test code. It is not currently implemented by PPSSPP - calling it just gets you the generic "unknown parameters" error. Don't rely on it.
 
 ## Raw example

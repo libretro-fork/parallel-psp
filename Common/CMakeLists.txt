@@ -185,7 +185,6 @@ add_library(Common STATIC
 	GPU/Vulkan/VulkanFrameData.h
 	GPU/Vulkan/VulkanPresentation.h
 	GPU/Vulkan/VulkanGraphicsContext.cpp
-	Input/KeyCodes.h
 	Math/SIMDHeaders.h
 	Math/SIMDHeaders.h
 	Math/lin/matrix4x4.cpp

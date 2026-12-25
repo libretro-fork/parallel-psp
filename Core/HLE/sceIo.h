@@ -1,50 +1,54 @@
-// Copyright (c) 2012- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Files and directories, as games have them. */
 
 #pragma once
 
-class PointerWrap;
-class KernelObject;
+#include <time.h>
 
-void __IoInit();
-void __IoDoState(PointerWrap &p);
-void __IoShutdown();
-// Waits for async reads and writes still accessing PSP memory on the IO thread.
-void __IoVblank();
+#include "Common/CommonTypes.h"
+#include "Common/Serialize/SerializeC.h"
+#include "Core/HLE/sceRtc.h"
 
-struct ScePspDateTime;
-struct tm;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-u32 sceIoIoctl(u32 id, u32 cmd, u32 indataPtr, u32 inlen, u32 outdataPtr, u32 outlen);
+void __IoInit(void);
+void __IoDoState(PointerWrap *p);
+void __IoShutdown(void);
+void __IoVblank(void);
 
-// Called by sceIoIoctl, which normally applies the delay this function writes to usec.
-// If you need to call sceIoIoctl from a HLE function implementation more than once, use
-// __IoIoctl directly to avoid double-delays.
-int __IoIoctl(u32 id, u32 cmd, u32 indataPtr, u32 inlen, u32 outdataPtr, u32 outlen, int &usec);
+/* What sceIoIoctl does, but for the delay: that is added to usec. */
+int __IoIoctl(u32 id, u32 cmd, u32 in, u32 in_size, u32 out, u32 out_size, int *usec);
 
-u32 __IoGetFileHandleFromId(u32 id, u32 &outError);
-// What sceIoOpen and sceIoRead charge, for loaders that read whole files without going through them.
+/* -1 with an error if there is none. */
+u32 __IoGetFileHandleFromId(u32 id, u32 *error);
+/* What sceIoOpen and sceIoRead charge, for loaders that read whole files without going through them. */
 int __IoOpenDelayUs(const char *filename);
 int __IoReadDelayUs(int size);
-void ConvertTmToPspDateTime(ScePspDateTime& date_out, const tm& date_in, int microSeconds);
+void ConvertTmToPspDateTime(ScePspDateTime *out, const struct tm *in, int microseconds);
 
+void Register_IoFileMgrForKernel(void);
+void Register_IoFileMgrForUser(void);
+void Register_StdioForKernel(void);
+void Register_StdioForUser(void);
 
-void Register_IoFileMgrForKernel();
-void Register_IoFileMgrForUser();
-void Register_StdioForKernel();
-void Register_StdioForUser();
-
+#ifdef __cplusplus
+}
+#endif

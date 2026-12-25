@@ -277,7 +277,7 @@ compiled SDK version is unset or below 3.08. The real layouts are
 | unset, or <= 3.07 | short name at byte 0 (13 bytes), long name at byte 13 - no size field |
 | >= 3.08 | caller-supplied size at byte 0, short name at byte 4 (16 bytes), long name at byte 20 |
 
-which is what `Core/HLE/sceIo.cpp` implements, now confirmed on hardware rather than inherited from
+which is what `Core/HLE/sceIo.c` implements, now confirmed on hardware rather than inherited from
 JPCSP. Decoding with the SDK struct instead would have produced strings truncated at the front and
 an `.expected` that silently enshrined the mistake.
 

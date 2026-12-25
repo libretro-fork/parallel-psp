@@ -113,7 +113,6 @@ Core/Dialog/PSPPlaceholderDialog.cpp
 Core/Dialog/PSPSaveDialog.cpp
 Core/Dialog/PSPScreenshotDialog.cpp
 Core/Dialog/SavedataParam.cpp
-Core/ELF/ElfReader.cpp
 Core/ELF/ParamSFO.cpp
 Core/Font/PGF.cpp
 Core/HLE/AdhocLinkState.cpp
@@ -135,7 +134,6 @@ Core/HLE/sceDisplay.cpp
 Core/HLE/sceFont.cpp
 Core/HLE/sceGe.cpp
 Core/HLE/sceHttp.cpp
-Core/HLE/sceIo.cpp
 Core/HLE/sceKernel.cpp
 Core/HLE/sceKernelModule.cpp
 Core/HLE/sceMp3.cpp
@@ -152,15 +150,12 @@ Core/HLE/sceNp2.cpp
 Core/HLE/sceParseHttp.cpp
 Core/HLE/sceParseUri.cpp
 Core/HLE/scePsmf.cpp
-Core/HLE/scePspNpDrm_user.cpp
 Core/HLE/sceReg.cpp
 Core/HLE/sceUtility.cpp
 Core/HLE/sceVideocodec.cpp
-Core/HW/AsyncIOManager.cpp
 Core/HW/Atrac3Standalone.cpp
 Core/HW/AvcDecoder.cpp
 Core/HW/BufferQueue.cpp
-Core/HW/Display.cpp
 Core/HW/MediaEngine.cpp
 Core/HW/MpegDemux.cpp
 Core/HW/SimpleAudioDec.cpp

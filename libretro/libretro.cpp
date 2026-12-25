@@ -28,6 +28,7 @@
 #include "Common/Thread/ParkingLot.h"
 #include "Common/Thread/Thread.h"
 #include "Core/Config.h"
+#include "Core/ConfigC.h"
 #include "Core/ConfigValues.h"
 #include "Core/Core.h"
 #include "Core/HW/AvcDecoder.h"

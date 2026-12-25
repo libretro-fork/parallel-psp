@@ -653,6 +653,15 @@ float config_reverb_gain() {
 	return Volume100ToMultiplier(g_Config.iReverbVolume);
 }
 
+float config_display_aspect() {
+	const DisplayLayoutConfig &layout = g_Config.displayLayoutLandscape;
+	return (layout.bDisplayStretch ? 1.0f : layout.fDisplayAspectRatio) * (480.0f / 272.0f);
+}
+
+int config_io_timing() {
+	return g_Config.iIOTimingMethod;
+}
+
 bool config_memstick_inserted() {
 	return g_Config.bMemStickInserted;
 }

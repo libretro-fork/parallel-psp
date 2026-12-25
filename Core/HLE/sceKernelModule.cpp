@@ -1402,13 +1402,12 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 	}
 
 	// Open ELF reader
-	ElfReader reader((const void *)ptr, elfSize);
-
-	int result = reader.LoadInto(loadAddress, fromTop);
+	elf_reader_t elf;
+	const int result = elf_load(&elf, ptr, elfSize, loadAddress, fromTop);
 	if (result != SCE_KERNEL_ERROR_OK) {
 		// Carry the reader's reason up, so what the user is shown says more than an error code.
-		if (!reader.LoadError().empty()) {
-			*error_string = reader.LoadError();
+		if (elf.error[0]) {
+			*error_string = elf.error;
 		} else {
 			*error_string = StringFromFormat("ELF load failed (%08x)", result);
 		}
@@ -1419,20 +1418,20 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 		error = result;
 		return nullptr;
 	}
-	module->memoryBlockAddr = reader.GetVaddr();
-	module->memoryBlockSize = reader.GetTotalSize();
+	module->memoryBlockAddr = elf.vaddr;
+	module->memoryBlockSize = elf.total_size;
 
 	currentMIPS->InvalidateICacheRangeDeferred(module->memoryBlockAddr, module->memoryBlockSize);
 
-	SectionID sceModuleInfoSection = reader.GetSectionByName(".rodata.sceModuleInfo");
+	const int sceModuleInfoSection = elf_find_section(&elf, ".rodata.sceModuleInfo");
 	const PspModuleInfo *modinfo;
 
 	u32 modinfoaddr;
 
 	if (sceModuleInfoSection != -1)
-		modinfoaddr = reader.GetSectionAddr(sceModuleInfoSection);
+		modinfoaddr = elf_section_addr(&elf, sceModuleInfoSection);
 	else
-		modinfoaddr = reader.GetSegmentVaddr(0) + (reader.GetSegmentPaddr(0) & 0x7FFFFFFF) - reader.GetSegmentOffset(0);
+		modinfoaddr = elf_segment_addr(&elf, 0) + (elf.segments[0].p_paddr & 0x7FFFFFFF) - elf.segments[0].p_offset;
 
 	if (!Memory::IsValidAddress(modinfoaddr)) {
 		*error_string = StringFromFormat("Bad module info address %08x", modinfoaddr);
@@ -1446,7 +1445,7 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 
 	modinfo = (const PspModuleInfo *)Memory::GetPointerUnchecked(modinfoaddr);
 
-	module->nm.nsegment = reader.GetNumSegments();
+	module->nm.nsegment = elf.num_segments;
 	module->nm.attribute = modinfo->moduleAttrs;
 	// Used by the PSP's Visual Shell (VSH/XMB) and modules it loads, such as vshmain.prx. The
 	// name check is for firmware 1.50, whose vshmain.prx declares no attributes at all - Sony
@@ -1468,16 +1467,16 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 	module->nm.version[1] = modinfo->moduleVersion >> 8;
 	module->nm.data_size = 0;
 	// TODO: Is summing them up correct?  Must not be since the numbers aren't exactly right.
-	for (int i = 0; i < reader.GetNumSegments(); ++i) {
+	for (int i = 0; i < elf.num_segments; ++i) {
 		if (i < (int)ARRAY_SIZE(module->nm.segmentaddr)) {
-			module->nm.segmentsize[i] = reader.GetSegmentMemSize(i);
+			module->nm.segmentsize[i] = elf.segments[i].p_memsz;
 			if (module->nm.segmentsize[i] != 0) {
-				module->nm.segmentaddr[i] = reader.GetSegmentVaddr(i);
+				module->nm.segmentaddr[i] = elf_segment_addr(&elf, i);
 			} else {
 				module->nm.segmentaddr[i] = 0;
 			}
 		}
-		module->nm.data_size += reader.GetSegmentDataSize(i);
+		module->nm.data_size += elf.segments[i].p_filesz;
 	}
 	module->nm.gp_value = modinfo->gp;
 	strncpy(module->nm.name, modinfo->name, ARRAY_SIZE(module->nm.name));
@@ -1561,22 +1560,22 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 		}
 	}
 
-	SectionID textSection = reader.GetSectionByName(".text");
+	const int textSection = elf_find_section(&elf, ".text");
 
 	if (textSection != -1) {
-		module->textStart = reader.GetSectionAddr(textSection);
-		u32 textSize = reader.GetSectionSize(textSection);
+		module->textStart = elf_section_addr(&elf, textSection);
+		u32 textSize = elf.sections[textSection].sh_size;
 		module->textEnd = module->textStart + textSize - 4;
 
 		module->nm.text_addr = module->textStart;
-		module->nm.text_size = reader.GetTotalTextSize();
+		module->nm.text_size = elf_text_size(&elf);
 	} else {
 		module->nm.text_addr = 0;
 		module->nm.text_size = 0;
 	}
 
-	module->nm.bss_size = reader.GetTotalSectionSizeByPrefix(".bss");
-	module->nm.data_size = reader.GetTotalDataSize() - module->nm.bss_size;
+	module->nm.bss_size = elf_size_by_prefix(&elf, ".bss");
+	module->nm.data_size = elf_data_size(&elf) - module->nm.bss_size;
 	module->libstub = modinfo->libstub;
 	module->libstubend = modinfo->libstubend;
 
@@ -1587,22 +1586,25 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 	KernelImportModuleFuncs(module, &firstImportStubAddr);
 
 	if (textSection == -1) {
-		module->textStart = reader.GetVaddr();
-		module->textEnd = firstImportStubAddr == 0 ? reader.GetVaddr() : firstImportStubAddr - 4;
+		module->textStart = elf.vaddr;
+		module->textEnd = firstImportStubAddr == 0 ? elf.vaddr : firstImportStubAddr - 4;
 		// Reference Jpcsp.
-		if (reader.GetFirstSegmentAlign() > 0)
-			module->textStart &= ~(reader.GetFirstSegmentAlign() - 1);
+		if (elf.align > 0)
+			module->textStart &= ~(elf.align - 1);
 		// PSP set these values even if no section.
 		module->nm.text_addr = module->textStart;
-		module->nm.text_size = reader.GetTotalTextSizeFromSeg();
+		module->nm.text_size = elf_text_size_of_segments(&elf);
 	}
 
 	if (!module->isFake) {
-		std::vector<SectionID> codeSections = reader.GetCodeSections();
-		for (SectionID id : codeSections) {
-			const u32 start = reader.GetSectionAddr(id);
+		bool anyCode = false;
+		for (int id = 0; id < elf.num_sections; id++) {
+			if (!elf_section_is_code(&elf, id))
+				continue;
+			anyCode = true;
+			const u32 start = elf_section_addr(&elf, id);
 			// Note: scan end is inclusive.
-			const u32 end = start + reader.GetSectionSize(id) - 4;
+			const u32 end = start + elf.sections[id].sh_size - 4;
 			const u32 len = end + 4 - start;
 			if (len == 0) {
 				// Seen in WWE: Smackdown vs Raw 2009. See #17435.
@@ -1622,7 +1624,7 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 		}
 
 		// Some games don't have any sections at all.
-		if (codeSections.empty()) {
+		if (!anyCode) {
 			u32 scanStart = module->textStart;
 			u32 scanEnd = module->textEnd;
 
@@ -1831,7 +1833,7 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 	}
 
 	if (!module->isFake) {
-		module->nm.entry_addr = reader.GetEntryPoint();
+		module->nm.entry_addr = elf.entry;
 	
 		// use module_start_func instead of entry_addr if entry_addr is 0
 		if (module->nm.entry_addr == 0)
@@ -2911,7 +2913,7 @@ u32 sceKernelFindModuleByName(const char *name)
 // passes. Whether a disc0:/umd0: fd passes is untested, so we let every device through.
 static u32 sceKernelLoadModuleByID(u32 id, u32 flags, u32 lmoptionPtr) {
 	u32 error;
-	u32 handle = __IoGetFileHandleFromId(id, error);
+	u32 handle = __IoGetFileHandleFromId(id, &error);
 	if (handle == (u32)-1) {
 		return hleLogError(Log::sceModule, error, "couldn't open file");
 	}

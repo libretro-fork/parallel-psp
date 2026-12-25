@@ -7,6 +7,8 @@
 
 #include "Core/CoreC.h"
 #include "Core/CoreTimingC.h"
+#include "Core/ELF/ElfReader.h"
+#include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLECalls.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/KernelC.h"
@@ -603,6 +605,119 @@ static void test_mixer(void)
 	__SasShutdown();
 }
 
+#define W(offset, value) do { const u32 v = (value); memcpy(module_file + (offset), &v, 4); } while (0)
+static u8 module_file[0x400];
+
+/* Code at 0x100 of the file, data at 0x180 and relocations at 0x200. */
+static void make_module(u32 rel_type, u32 rel_size)
+{
+	static const u32 segments[3][8] = {
+		{ PT_LOAD, 0x100, 0x000, 0x110, 0x80, 0x080, 5, 0x100 },
+		{ PT_LOAD, 0x180, 0x100, 0x000, 0x20, 0x100, 6, 0x100 },
+		{ 0,       0x200, 0x000, 0x000, 0x00, 0x000, 0, 0 }
+	};
+
+	memset(module_file, 0, sizeof(module_file));
+	memcpy(module_file, "\177ELF\1\1\1", 7);
+	W(16, 0xFFA0);
+	W(24, 0x40);
+	W(28, 0x34);
+	W(44, 3);
+	memcpy(module_file + 0x34, segments, sizeof(segments));
+	W(0x34 + 64, rel_type);
+	W(0x34 + 64 + 16, rel_size);
+	strcpy((char *)module_file + 0x114, "test");
+	W(0x140, 0x3C020000);  /* lui   v0, 0x0000 */
+	W(0x144, 0x2442FFF0);  /* addiu v0, v0, -16 */
+	W(0x148, 0x0C000010);  /* jal   0x40 */
+	W(0x180, 0x00000104);
+	W(0x18A, 0x00000108);  /* not aligned */
+}
+
+static void test_modules(void)
+{
+	/* One table, of which the third names a segment that isn't loaded. */
+	static const u32 rels[][2] = { { 0x40, 0x00100 | R_MIPS_HI16 }, { 0x44, 0x10000 | R_MIPS_LO16 }, { 0x40, 0x10200 | R_MIPS_32 },
+		{ 0x48, R_MIPS_26 }, { 0x00, 0x00100 | R_MIPS_32 }, { 0x0A, 0x00100 | R_MIPS_32 } };
+	elf_reader_t elf;
+	u32 base;
+	int i;
+
+	block_alloc_init(&userMemory, 0x08800000, 0x01800000);
+	/* What was there before. */
+	memset(GetPointerWriteUnchecked(0x08800000), 0xAA, 0x1000);
+
+	make_module(PT_PSPREL1, sizeof(rels));
+	memcpy(module_file + 0x200, rels, sizeof(rels));
+	module_file[0x200 + 4 + 1] = 0;    /* the lui is in segment 0 */
+	module_file[0x200 + 12 + 2] = 0;
+	CHECK(elf_load(&elf, module_file, sizeof(module_file), 0x08808000, false) == 0);
+	base = 0x08808000;
+	CHECK(elf.vaddr == base && elf.total_size == 0x200 && elf.entry == base + 0x40 && elf_segment_addr(&elf, 2) == 0);
+	CHECK(ReadUnchecked_U32(base + 0x40) == 0x3C020880 && ReadUnchecked_U32(base + 0x44) == 0x24427FF0);
+	CHECK(ReadUnchecked_U32(base + 0x48) == (0x0C000000 | ((base + 0x40) >> 2)));
+	CHECK(ReadUnchecked_U32(base + 0x100) == base + 0x104);
+	CHECK(ReadUnchecked_U16(base + 0x10A) == 0x8108 && ReadUnchecked_U16(base + 0x10C) == 0x0880);
+	CHECK(ReadUnchecked_U32(base + 0x120) == 0 && ReadUnchecked_U32(base + 0x1FC) == 0);
+	CHECK(block_free(&userMemory, base));
+
+	/* All of the second segment is bss, at the end of the file. */
+	make_module(0, 0);
+	W(0x34 + 32 + 4, sizeof(module_file));
+	W(0x34 + 32 + 16, 0);
+	memset(GetPointerWriteUnchecked(0x08800000), 0xAA, 0x1000);
+	CHECK(elf_load(&elf, module_file, sizeof(module_file), 0, false) == 0 && elf.vaddr == 0x08800000);
+	CHECK(ReadUnchecked_U32(elf.vaddr + 0x100) == 0 && ReadUnchecked_U32(elf.vaddr + 0x1FC) == 0);
+	CHECK(block_free(&userMemory, elf.vaddr));
+
+	/* A packed one: 2 bits of flags, 3 of types, 1 for the segment. */
+	make_module(PT_PSPREL2, 13 + 14);
+	{
+		static const u8 table[] = { 0, 0, 2, 3, 4, 0x00, 0x01, 0x11, 5, 2, 3, 4, 5 };
+		/* flag, segment, type, distance */
+		static const u16 commands[][4] = { { 1, 0, 1, 0x40 }, { 3, 0, 3, 0 }, { 2, 0, 4, 4 }, { 2, 0, 2, 4 }, { 1, 1, 1, 0x0A }, { 2, 0, 1, 0 } };
+		u8 *to = module_file + 0x200;
+
+		memcpy(to, table, sizeof(table));
+		to += sizeof(table);
+		for (i = 0; i < 6; i++)
+		{
+			/* Where the next ones start from has no type. */
+			const u32 cmd = commands[i][0] | (commands[i][1] << 2) | (commands[i][0] == 1 ? commands[i][3] << 3 : (commands[i][2] << 3) | (commands[i][3] << 6));
+
+			*to++ = (u8)cmd;
+			*to++ = (u8)(cmd >> 8);
+			if (commands[i][0] == 3)
+			{
+				*to++ = 0xF0;
+				*to++ = 0xFF;
+			}
+		}
+	}
+	CHECK(elf_load(&elf, module_file, sizeof(module_file), 0x08808000, false) == 0);
+	CHECK(ReadUnchecked_U32(base + 0x40) == 0x3C020880 && ReadUnchecked_U32(base + 0x44) == 0x24427FF0);
+	CHECK(ReadUnchecked_U32(base + 0x48) == (0x0C000000 | ((base + 0x40) >> 2)));
+	CHECK(ReadUnchecked_U16(base + 0x10A) == 0x8108 && ReadUnchecked_U16(base + 0x10C) == 0x0880);
+	CHECK(block_free(&userMemory, base));
+
+	/* Widths that no command has, and files that end anywhere. */
+	module_file[0x202] = 200;
+	CHECK(elf_load(&elf, module_file, sizeof(module_file), 0x08808000, false) == 0 && ReadUnchecked_U32(base + 0x40) == 0x3C020000);
+	CHECK(block_free(&userMemory, base));
+	for (i = 0; i < (int)sizeof(module_file); i++)
+	{
+		u8 *part        = (u8 *)malloc(i + 1);
+		const int error = part ? (memcpy(part, module_file, i), elf_load(&elf, part, i, 0, false)) : 0;
+
+		CHECK((error == 0) == (i >= 0x94));
+		if (!error)
+			block_free(&userMemory, elf.vaddr);
+		free(part);
+	}
+	CHECK(block_total_free(&userMemory) == 0x01800000);
+	block_alloc_shutdown(&userMemory);
+}
+
 int main(void)
 {
 	u8 *memory = (u8 *)calloc(1, g_MemorySize);
@@ -620,6 +735,7 @@ int main(void)
 	test_calls();
 	test_microphone();
 	test_text_at_the_end();
+	test_modules();
 	test_mixer();
 	sas_threaded = true;
 	test_mixer();

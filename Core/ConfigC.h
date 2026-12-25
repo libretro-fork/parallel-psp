@@ -5,6 +5,14 @@
 #include <stddef.h>
 #include <boolean.h>
 
+/* How long files take. */
+enum {
+	IOTIMING_FAST = 0,
+	IOTIMING_HOST = 1,
+	IOTIMING_REALISTIC = 2,
+	IOTIMING_UMDSLOWREALISTIC = 3
+};
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -19,6 +27,10 @@ bool config_ignore_bad_memory_access(void);
 bool config_separate_sas_thread(void);
 /* What the reverb is multiplied with. */
 float config_reverb_gain(void);
+/* What the display is shown as. */
+float config_display_aspect(void);
+/* IOTIMING_* */
+int config_io_timing(void);
 bool config_memstick_inserted(void);
 int config_memstick_size_gb(void);
 /* What the host has free counts too. */

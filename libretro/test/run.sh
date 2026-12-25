@@ -37,6 +37,7 @@ done
 "$here/blocktest" "$data/test.iso" "$data/test.iso" ram
 "$here/blocktest" "$data/test.iso" "$data/deflated.zip" ram
 "$here/fstest" "$data/fs"
+"$here/iotest" "$data/io"
 mkdir -p "$data/disc"
 "$here/disctest" "$data/disc"
 for img in wrap1.iso wrap2.iso udf8.iso udf16.iso plain.cso demo.pbp; do

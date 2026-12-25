@@ -34,6 +34,7 @@
 
 #include "Core/Config.h"
 #include "Core/Core.h"
+#include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/FunctionWrappers.h"
 #include "Core/HLE/HLETables.h"
@@ -1096,7 +1097,7 @@ static std::string ResolveVshModelModule(const char *path) {
 	candidates.push_back(std::string(stem) + ".prx");
 
 	for (const std::string &candidate : candidates) {
-		if (pspFileSystem.GetFileInfo(candidate).exists) {
+		if (pspfs_exists(candidate.c_str())) {
 			return candidate;
 		}
 	}
@@ -1123,7 +1124,7 @@ static void LoadAndStartVshKernelModules() {
 	};
 	for (const char *path : vshSmallKernelModulePaths) {
 		const std::string resolved = ResolveVshModelModule(path);
-		if (!pspFileSystem.GetFileInfo(resolved).exists) {
+		if (!pspfs_exists(resolved.c_str())) {
 			// Older firmwares don't have all of these - lowio.prx only appears around 3.52 - and a
 			// driver that isn't in the dump isn't a failure to report.
 			INFO_LOG(Log::sceModule, "LoadAndStartVshKernelModules: %s isn't in this firmware, skipping", resolved.c_str());
@@ -1137,7 +1138,7 @@ static void LoadAndStartVshKernelModules() {
 	// it into paf.prx and dropped the module, so this is absent (and unwanted) on those - hence
 	// the existence check rather than a warning from the loader. heaparea1 and heaparea2 are the
 	// same code with different compiled-in pool sizes; the first is the one the shell asks for.
-	if (pspFileSystem.GetFileInfo("flash0:/vsh/module/heaparea1.prx").exists) {
+	if (pspfs_exists("flash0:/vsh/module/heaparea1.prx")) {
 		LoadAndStartVshKernelModule("flash0:/vsh/module/heaparea1.prx", nullptr);
 	}
 
@@ -1897,13 +1898,15 @@ bool KernelModuleIsLoaded(std::string_view name) {
 }
 
 SceUID KernelLoadModule(const std::string &filename, std::string *error_string, bool fromTop) {
-	std::vector<uint8_t> buffer;
-	if (pspFileSystem.ReadEntireFile(filename, buffer) < 0)
+	size_t size;
+	u8 *data = pspfs_read_file(filename.c_str(), &size, false);
+	if (!data)
 		return SCE_KERNEL_ERROR_NOFILE;
 
 	u32 error = SCE_KERNEL_ERROR_ILLEGAL_OBJECT;
 	u32 magic;
-	PSPModule *module = __KernelLoadELFFromPtr(&buffer[0], buffer.size(), 0, fromTop, error_string, &magic, filename, error);
+	PSPModule *module = __KernelLoadELFFromPtr(data, size, 0, fromTop, error_string, &magic, filename, error);
+	free(data);
 
 	if (module == nullptr)
 		return error;
@@ -2134,15 +2137,18 @@ static bool __KernelLoadExecFromPtr(MIPSState * mips, const u8 *data, size_t siz
 }
 
 bool __KernelLoadExec(MIPSState *mips, const char *filename, u32 paramPtr, std::string *error_string) {
-	std::vector<uint8_t> fileData;
-	if (pspFileSystem.ReadEntireFile(filename, fileData) < 0) {
+	size_t size;
+	u8 *data = pspfs_read_file(filename, &size, false);
+	if (!data) {
 		ERROR_LOG(Log::Loader, "Failed to load executable %s - file doesn't exist", filename);
 		*error_string = StringFromFormat("Could not find executable %s", filename);
 		__KernelShutdown();
 		return false;
 	}
 
-	return __KernelLoadExecFromPtr(mips, fileData.data(), fileData.size(), filename, paramPtr, error_string);
+	const bool success = __KernelLoadExecFromPtr(mips, data, size, filename, paramPtr, error_string);
+	free(data);
+	return success;
 }
 
 bool __KernelLoadExecFromBuffer(MIPSState *mips, const u8 *data, size_t size, u32 paramPtr, std::string *error_string) {
@@ -2196,14 +2202,15 @@ int __KernelGPUReplay() {
 
 int sceKernelLoadExec(const char *filename, u32 paramPtr) {
 	std::string exec_filename = filename;
-	PSPFileInfo info = pspFileSystem.GetFileInfo(exec_filename);
+	PSPFileInfo info;
+	pspfs_info(exec_filename.c_str(), &info);
 
 	// If there's an EBOOT.BIN, redirect to that instead.
 	if (info.exists && endsWith(exec_filename, "/BOOT.BIN")) {
 		std::string eboot_filename = exec_filename.substr(0, exec_filename.length() - strlen("BOOT.BIN")) + "EBOOT.BIN";
 
-		PSPFileInfo eboot_info = pspFileSystem.GetFileInfo(eboot_filename);
-		if (eboot_info.exists) {
+		PSPFileInfo eboot_info;
+		if (pspfs_info(eboot_filename.c_str(), &eboot_info)) {
 			exec_filename = eboot_filename;
 			info = eboot_info;
 		}
@@ -2261,16 +2268,20 @@ u32 sceKernelLoadModule(const char *name, u32 flags, u32 optionAddr) {
 		}
 	}
 
-	std::vector<uint8_t> fileData;
-	if (pspFileSystem.ReadEntireFile(name, fileData) < 0) {
+	size_t dataSize;
+	u8 *fileData = pspfs_read_file(name, &dataSize, false);
+	if (!fileData) {
 		const u32 error = hleLogError(Log::Loader, SCE_KERNEL_ERROR_ERRNO_FILE_NOT_FOUND, "file does not exist");
 		return hleDelayResult(error, "module loaded", 500);
 	}
-	if (fileData.empty()) {
+	if (!dataSize) {
+		free(fileData);
 		const u32 error = hleLogError(Log::Loader, SCE_KERNEL_ERROR_FILEERR, "module file size is 0");
 		return hleDelayResult(error, "module loaded", 500);
 	}
-	const int fileSize = (int)fileData.size();
+	const int fileSize = (int)dataSize;
+	// What is loaded of it.
+	const u8 *moduleData = fileData;
 
 	// A .sprx installed by a PKG game update comes wrapped in an NPDRM "\0PSPEDAT" container: a
 	// 0x90-byte header naming the content ID, then the payload at the offset in its u16 at 0x0C.
@@ -2286,17 +2297,18 @@ u32 sceKernelLoadModule(const char *name, u32 flags, u32 optionAddr) {
 	// costs nothing: an unwrapped module never has it. See docs/pkg_notes.md.
 	u8 prxSeed[16];
 	bool havePrxSeed = false;
-	if (fileData.size() > 0x90 && !memcmp(fileData.data(), "\0PSPEDAT", 8)) {
+	if (dataSize > 0x90 && !memcmp(fileData, "\0PSPEDAT", 8)) {
 		const size_t payloadOffset = fileData[0x0C] | (fileData[0x0D] << 8);
-		if (payloadOffset >= 0x90 && payloadOffset < fileData.size()) {
-			havePrxSeed = NpDrmDeriveModuleKey(fileData.data(), prxSeed);
+		if (payloadOffset >= 0x90 && payloadOffset < dataSize) {
+			havePrxSeed = NpDrmDeriveModuleKey(fileData, prxSeed);
 			if (!havePrxSeed) {
 				// Not fatal on its own - a module that needs no seed decrypts without one, and one
 				// that does will fail below with the same error as any other undecryptable module.
 				WARN_LOG(Log::Loader, "Couldn't derive the NPDRM key for '%s'", name);
 			}
 			DEBUG_LOG(Log::Loader, "Unwrapping NPDRM module '%s' (%d bytes of EDAT header)", name, (int)payloadOffset);
-			fileData.erase(fileData.begin(), fileData.begin() + payloadOffset);
+			moduleData += payloadOffset;
+			dataSize -= payloadOffset;
 		} else {
 			// Fall through - the magic check further down reports it like any other bad module.
 			WARN_LOG(Log::Loader, "'%s' has an EDAT header with a bad payload offset %d", name, (int)payloadOffset);
@@ -2314,14 +2326,17 @@ u32 sceKernelLoadModule(const char *name, u32 flags, u32 optionAddr) {
 		lmoption = (const SceKernelLMOption *)Memory::GetPointerOrException(optionAddr);
 		if (lmoption->position < PSP_SMEM_Low || lmoption->position > PSP_SMEM_HighAligned) {
 			ERROR_LOG(Log::Loader, "sceKernelLoadModule(%s): invalid position (%i)", name, (int)lmoption->position);
+			free(fileData);
 			return hleDelayResult(SCE_KERNEL_ERROR_ILLEGAL_MEMBLOCKTYPE, "module loaded", 500);
 		}
 		if (lmoption->position == PSP_SMEM_LowAligned || lmoption->position == PSP_SMEM_HighAligned) {
 			ERROR_LOG(Log::Loader, "sceKernelLoadModule(%s): invalid position (aligned)", name);
+			free(fileData);
 			return hleDelayResult(SCE_KERNEL_ERROR_ILLEGAL_ALIGNMENT_SIZE, "module loaded", 500);
 		}
 		if (lmoption->position == PSP_SMEM_Addr) {
 			ERROR_LOG(Log::Loader, "sceKernelLoadModule(%s): invalid position (fixed)", name);
+			free(fileData);
 			return hleDelayResult(SCE_KERNEL_ERROR_MEMBLOCK_ALLOC_FAILED, "module loaded", 500);
 		}
 		WARN_LOG(Log::Loader, "sceKernelLoadModule: unsupported options size=%08x, flags=%08x, pos=%d, access=%d, data=%d, text=%d", lmoption->size, lmoption->flags, lmoption->position, lmoption->access, lmoption->mpiddata, lmoption->mpidtext);
@@ -2331,7 +2346,8 @@ u32 sceKernelLoadModule(const char *name, u32 flags, u32 optionAddr) {
 	u32 magic;
 	u32 error;
 	std::string error_string;
-	module = __KernelLoadELFFromPtr(fileData.data(), fileData.size(), 0, lmoption ? lmoption->position == PSP_SMEM_High : false, &error_string, &magic, name, error, havePrxSeed ? prxSeed : nullptr);
+	module = __KernelLoadELFFromPtr(moduleData, dataSize, 0, lmoption ? lmoption->position == PSP_SMEM_High : false, &error_string, &magic, name, error, havePrxSeed ? prxSeed : nullptr);
+	free(fileData);
 
 	if (!module) {
 		if (magic == 0x46535000) {
@@ -2340,8 +2356,8 @@ u32 sceKernelLoadModule(const char *name, u32 flags, u32 optionAddr) {
 			return hleDelayResult(hleLogError(Log::Loader, error, "Game tried to load an SFO as a module. Go figure? Magic = %08x", magic), "module loaded", 500);
 		}
 
-		PSPFileInfo info = pspFileSystem.GetFileInfo(name);
-		if (info.name == "BOOT.BIN") {
+		// One on a disc.
+		if (endsWith(name, "/BOOT.BIN") && !(pspfs_flags(name) & (FS_FLAG_SIMULATE_FAT32 | FS_FLAG_FLASH)) && pspfs_exists(name)) {
 			NOTICE_LOG(Log::Loader, "Module %s is blacklisted or undecryptable - we try __KernelLoadExec", name);
 			// Name might get deleted.
 			const std::string safeName = name;
@@ -2907,13 +2923,13 @@ static u32 sceKernelLoadModuleByID(u32 id, u32 flags, u32 lmoptionPtr) {
 		lmoption = (const SceKernelLMOption *)Memory::GetPointerOrException(lmoptionPtr);
 		WARN_LOG(Log::Loader, "sceKernelLoadModuleByID: unsupported options size=%08x, flags=%08x, pos=%d, access=%d, data=%d, text=%d", lmoption->size, lmoption->flags, lmoption->position, lmoption->access, lmoption->mpiddata, lmoption->mpidtext);
 	}
-	u32 pos = (u32)pspFileSystem.SeekFile(handle, 0, FILEMOVE_CURRENT);
-	size_t size = pspFileSystem.SeekFile(handle, 0, FILEMOVE_END);
+	const u32 pos = (u32)pspfs_tell(handle);
+	const size_t size = (size_t)pspfs_seek(handle, 0, FILEMOVE_END);
 	std::string error_string;
-	pspFileSystem.SeekFile(handle, pos, FILEMOVE_BEGIN);
+	pspfs_seek(handle, pos, FILEMOVE_BEGIN);
 	PSPModule *module = nullptr;
-	u8 *temp = new u8[size - pos];
-	pspFileSystem.ReadFile(handle, temp, size - pos);
+	u8 *temp = new u8[size - pos]{};
+	pspfs_read(handle, temp, size - pos, NULL);
 
 	u32 magic;
 	module = __KernelLoadELFFromPtr(temp, size - pos, 0, lmoption ? lmoption->position == PSP_SMEM_High : false, &error_string, &magic, "", error);

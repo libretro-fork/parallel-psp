@@ -20,73 +20,24 @@
 #include <cstdio>
 #include <string>
 #include <string_view>
-#include <time.h>
 #include <cstdint>
 
 #include "Common/File/Path.h"
 
-// Some functions here support Android content URIs. These are marked as such.
-
-#ifdef _WIN32
-inline struct tm* localtime_r(const time_t *clock, struct tm *result) {
-	if (localtime_s(result, clock) == 0)
-		return result;
-	return NULL;
-}
-#endif
-
 namespace File {
 
-// Mostly to handle UTF-8 filenames better on Windows.
+// Of the frontend, as all of these are.
 FILE *OpenCFile(const Path &filename, const char *mode);
 
-// Reminiscent of PSP's FileAccess enum, due to its use in emulating it.
-enum OpenFlag {
-	OPEN_NONE = 0,
-	OPEN_READ = 1,
-	OPEN_WRITE = 2,
-	OPEN_APPEND = 4,
-	OPEN_CREATE = 8,
-	OPEN_TRUNCATE = 16,
-	// EXCL?
-};
-
-// TODO: This currently only handles Android Content URIs, but might port the rest
-// of DirectoryFileSystem::Open here eventually for symmetry.
-int OpenFD(const Path &filename, OpenFlag flags);
-
-// Resolves symlinks and similar.
-std::string ResolvePath(std::string_view path);
-
-// Returns true if file filename exists
 bool Exists(const Path &path);
-
-// Returns true if filename exists, and is a directory
-// Supports Android content URIs.
 bool IsDirectory(const Path &path);
 
-// Returns the size of filename (64bit)
-uint64_t GetFileSize(const Path &filename);
-
-// Overloaded GetSize, accepts FILE*
-uint64_t GetFileSize(FILE *f);
-
-// Computes the recursive size of a directory. Warning: Might be slow!
-uint64_t ComputeRecursiveDirectorySize(const Path &path);
-
-// Returns true if successful, or path already exists.
-bool CreateDir(const Path &filename, bool quiet = false);
-
-// Creates the full path of fullPath returns true on success
+// Creates the full path of fullPath returns true on success, or if it was there.
 bool CreateFullPath(const Path &fullPath);
 
-// Deletes a given file by name, return true on success
-// Doesn't support deleting a directory (although it will work on some platforms - ideally shouldn't)
-bool Delete(const Path &filename, bool quiet = false);
-
-// Deletes a directory by name, returns true on success
-// Directory must be empty.
-bool DeleteDir(const Path &filename);
+// Deletes a given file by name, return true on success, or if it wasn't there.
+// Doesn't support deleting a directory.
+bool Delete(const Path &filename);
 
 // Deletes the given directory and anything under it. Returns true on success.
 bool DeleteDirRecursively(const Path &directory);
@@ -96,35 +47,7 @@ bool DeleteDirRecursively(const Path &directory);
 // so you might have to fall back to copy/delete.
 bool Rename(const Path &srcFilename, const Path &destFilename);
 
-// copies file srcFilename to destFilename, returns true on success 
-bool Copy(const Path &srcFilename, const Path &destFilename);
-
-// Tries to rename srcFilename to destFilename, if that fails,
-// it tries to copy and delete the src if succeeded. If that fails too,
-// returns false, otherwise returns true.
-bool Move(const Path &srcFilename, const Path &destFilename);
-
-// Move file, but only if it can be done quickly (rename or similar).
-bool MoveIfFast(const Path &srcFilename, const Path &destFilename);
-
-// creates an empty file filename, returns true on success 
-bool CreateEmptyFile(const Path &filename);
-
-// Set or clear a file's read-only-ness, which is what a FAT read-only attribute maps onto.
-// Returns false where the platform can't express it - notably Android content URIs.
-bool SetFileWritable(const Path &filename, bool writable);
-
-// Portable version of fseek() that works with 64-bit offsets if supported by
-// the operating system.
 int Fseek(FILE *file, int64_t offset, int whence);
-
-// Portable version of fseek() that works with 64-bit offsets if supported by
-// the operating system, and returns the new offset from the start of the file
-// or -1 if it failed.
-int64_t Fseektell(FILE *file, int64_t offset, int whence);
-
-// Portable version of ftell() that works with 64-bit offsets if supported by
-// the operating system.
 int64_t Ftell(FILE *file);
 
 // simple wrapper for cstdlib file functions to
@@ -174,18 +97,10 @@ public:
 
 	bool Seek(int64_t off, int origin);
 	uint64_t GetSize();
-	bool Resize(uint64_t size);
-	bool Flush();
 
 	// clear error state
 	void Clear() {
 		m_good = true;
-#ifndef HAVE_LIBRETRO_VFS
-#undef clearerr
-		if (m_file) {
-			std::clearerr(m_file);
-		}
-#endif
 	}
 
 private:
@@ -193,11 +108,9 @@ private:
 	bool m_good = true;
 };
 
-#ifdef HAVE_LIBRETRO_VFS
 // Call this on libretro core initialization with the libretro virtual file
 // system interface.
 void InitLibretroVFS(const struct retro_vfs_interface_info *vfs) noexcept;
-#endif
 
 // TODO: Refactor, this was moved from the old file_util.cpp.
 

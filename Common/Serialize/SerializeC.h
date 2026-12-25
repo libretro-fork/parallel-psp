@@ -31,6 +31,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <time.h>
 #include <boolean.h>
 
 #include "Common/CommonTypes.h"
@@ -55,6 +56,8 @@ void state_do(PointerWrap *p, void *data, size_t size);
 int state_count(PointerWrap *p, int count, size_t elem_size);
 /* Text, with its length in front. What does not fit is dropped when it is read. */
 void state_string(PointerWrap *p, char *text, size_t size);
+/* The parts of it that every platform has. */
+void state_time(PointerWrap *p, struct tm *t);
 /* Leaves out what is in a state that is loaded, and nothing uses anymore. */
 void state_skip(PointerWrap *p, size_t size);
 /* How much is left of the one being loaded. */

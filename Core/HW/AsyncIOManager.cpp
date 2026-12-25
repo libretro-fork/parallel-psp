@@ -85,13 +85,13 @@ u64 AsyncIOManager::ResultFinishTicks(u32 handle) {
 
 void AsyncIOManager::Read(u32 handle, u8 *buf, size_t bytes, u32 invalidateAddr) {
 	int usec = 0;
-	s64 result = pspFileSystem.ReadFile(handle, buf, bytes, usec);
+	s64 result = pspfs_read(handle, buf, bytes, &usec);
 	EventResult(handle, AsyncIOResult(result, usec, invalidateAddr));
 }
 
 void AsyncIOManager::Write(u32 handle, const u8 *buf, size_t bytes) {
 	int usec = 0;
-	s64 result = pspFileSystem.WriteFile(handle, buf, bytes, usec);
+	s64 result = pspfs_write(handle, buf, bytes);
 	EventResult(handle, AsyncIOResult(result, usec));
 }
 

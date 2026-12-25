@@ -157,7 +157,6 @@ public:
 	bool bEnableCheats;
 	bool bReloadCheats;
 	bool bEnablePlugins;
-	bool bEnableFileHandlerPlugins;
 	int iCwCheatRefreshIntervalMs;
 	bool bReportAccurateFreeStorageSpace;
 	int iBloomHack; //0 = off, 1 = safe, 2 = balanced, 3 = aggressive

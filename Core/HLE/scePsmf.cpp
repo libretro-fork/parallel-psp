@@ -206,7 +206,7 @@ public:
 	~PsmfPlayer() {
 		AbortFinish();
 		delete mediaengine;
-		pspFileSystem.CloseFile(filehandle);
+		pspfs_close(filehandle);
 	}
 	void DoState(PointerWrap &p);
 
@@ -1194,7 +1194,7 @@ static int _PsmfPlayerFillRingbuffer(PsmfPlayer *psmfplayer) {
 		size = std::min(psmfplayer->streamSize - psmfplayer->readSize, size);
 		if (size <= 0)
 			break;
-		size = (int)pspFileSystem.ReadFile(psmfplayer->filehandle, buf, size);
+		size = (int)pspfs_read(psmfplayer->filehandle, buf, size, NULL);
 		psmfplayer->readSize += size;
 		psmfplayer->mediaengine->addStreamData(buf, size);
 		addMax -= size;
@@ -1206,7 +1206,7 @@ static int _PsmfPlayerFillRingbuffer(PsmfPlayer *psmfplayer) {
 		// Start looping, but only if we've finished.
 		if (psmfplayer->HasReachedEnd()) {
 			psmfplayer->readSize = 0;
-			pspFileSystem.SeekFile(psmfplayer->filehandle, psmfplayer->fileoffset, FILEMOVE_BEGIN);
+			pspfs_seek(psmfplayer->filehandle, psmfplayer->fileoffset, FILEMOVE_BEGIN);
 			psmfplayer->mediaengine->reloadStream();
 		}
 	}
@@ -1224,7 +1224,7 @@ static int _PsmfPlayerSetPsmfOffset(u32 psmfPlayer, const char *filename, int of
 
 	int delayUs = 1100;
 
-	psmfplayer->filehandle = pspFileSystem.OpenFile(filename, (FileAccess) FILEACCESS_READ);
+	psmfplayer->filehandle = pspfs_open(filename, FILEACCESS_READ);
 	if (psmfplayer->filehandle < 0) {
 		return hleDelayResult(hleLogError(Log::ME, SCE_KERNEL_ERROR_ILLEGAL_ARGUMENT, "invalid file data or does not exist"), "psmfplayer set", delayUs);
 	}
@@ -1233,11 +1233,11 @@ static int _PsmfPlayerSetPsmfOffset(u32 psmfPlayer, const char *filename, int of
 		return hleDelayResult(hleLogError(Log::ME, SCE_KERNEL_ERROR_ILLEGAL_ARGUMENT, "invalid file data or does not exist"), "psmfplayer set", delayUs);
 	}
 
-	pspFileSystem.SeekFile(psmfplayer->filehandle, offset, FILEMOVE_BEGIN);
+	pspfs_seek(psmfplayer->filehandle, offset, FILEMOVE_BEGIN);
 
 	u8 *buf = psmfplayer->tempbuf;
 	int tempbufSize = (int)sizeof(psmfplayer->tempbuf);
-	int size = (int)pspFileSystem.ReadFile(psmfplayer->filehandle, buf, 2048);
+	int size = (int)pspfs_read(psmfplayer->filehandle, buf, 2048, NULL);
 	delayUs += 2000;
 
 	const u32 magic = *(u32_le *)buf;
@@ -1285,7 +1285,8 @@ static int _PsmfPlayerSetPsmfOffset(u32 psmfPlayer, const char *filename, int of
 		psmfplayer->streamSize = *(s32_be *)(buf + PSMF_STREAM_SIZE_OFFSET);
 	} else {
 		// Older versions just read until the end of the file.
-		PSPFileInfo info = pspFileSystem.GetFileInfo(filename);
+		PSPFileInfo info;
+		pspfs_info(filename, &info);
 		psmfplayer->streamSize = info.size - offset - mpegoffset;
 	}
 	psmfplayer->fileoffset = offset + mpegoffset;
@@ -1437,11 +1438,11 @@ static int scePsmfPlayerStart(u32 psmfPlayer, u32 psmfPlayerData, int initPts)
 	s64 dist = initPts - psmfplayer->mediaengine->getVideoTimeStamp();
 	if (dist < 0 || dist > static_cast<long long>(VIDEO_FRAME_DURATION_TS) * 60) {
 		// When seeking backwards, we just start populating the stream from the start.
-		pspFileSystem.SeekFile(psmfplayer->filehandle, 0, FILEMOVE_BEGIN);
+		pspfs_seek(psmfplayer->filehandle, 0, FILEMOVE_BEGIN);
 
 		u8 *buf = psmfplayer->tempbuf;
 		int tempbufSize = (int)sizeof(psmfplayer->tempbuf);
-		int size = (int)pspFileSystem.ReadFile(psmfplayer->filehandle, buf, tempbufSize);
+		int size = (int)pspfs_read(psmfplayer->filehandle, buf, tempbufSize, NULL);
 		psmfplayer->mediaengine->loadStream(buf, size, std::max(2048 * 500, tempbufSize));
 
 		int mpegoffset = *(s32_be *)(buf + PSMF_STREAM_OFFSET_OFFSET);
@@ -1458,7 +1459,7 @@ static int scePsmfPlayerStart(u32 psmfPlayer, u32 psmfPlayerData, int initPts)
 		}
 
 		psmfplayer->readSize = lastOffset * 2048;
-		pspFileSystem.SeekFile(psmfplayer->filehandle, psmfplayer->fileoffset + psmfplayer->readSize, FILEMOVE_BEGIN);
+		pspfs_seek(psmfplayer->filehandle, psmfplayer->fileoffset + psmfplayer->readSize, FILEMOVE_BEGIN);
 
 		_PsmfPlayerFillRingbuffer(psmfplayer);
 	}

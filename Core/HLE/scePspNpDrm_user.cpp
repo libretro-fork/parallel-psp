@@ -5,13 +5,12 @@
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Core/HLE/scePspNpDrm_user.h"
 #include "Core/MemMapHelpers.h"
+#include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/FunctionWrappers.h"
 #include "Core/HLE/sceChnnlsv.h"
 #include "Core/HLE/sceIo.h"
 #include "Core/FileSystems/MetaFileSystem.h"
-
-extern MetaFileSystem pspFileSystem;
 
 // PSP NpDrm licensee key tracking
 static const int PSP_NPDRM_LICENSEE_KEY_LENGTH = 0x10;
@@ -52,17 +51,17 @@ static bool isEncrypted(u32 edataFd) {
 	}
 	
 	// Save the current file position
-	s64 originalPos = pspFileSystem.GetSeekPos(fileHandle);
+	s64 originalPos = pspfs_tell(fileHandle);
 	
 	// Seek to the beginning of the file
-	pspFileSystem.SeekFile(fileHandle, 0, FILEMOVE_BEGIN);
+	pspfs_seek(fileHandle, 0, FILEMOVE_BEGIN);
 	
 	// Read 8 bytes from the file
 	u8 header[8];
-	size_t bytesRead = pspFileSystem.ReadFile(fileHandle, header, 8);
+	size_t bytesRead = pspfs_read(fileHandle, header, 8, NULL);
 	
 	// Restore the original file position
-	pspFileSystem.SeekFile(fileHandle, (s32)originalPos, FILEMOVE_BEGIN);
+	pspfs_seek(fileHandle, (s32)originalPos, FILEMOVE_BEGIN);
 	
 	// Check if we read enough bytes
 	if (bytesRead < 8) {

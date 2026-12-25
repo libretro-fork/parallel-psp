@@ -32,7 +32,6 @@
 #include "Common/StringUtils.h"
 #include "Common/File/FileUtil.h"
 #include "Common/File/DirListing.h"
-#include "Common/File/AndroidContentURI.h"
 #include "Common/Log/LogManager.h"
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/GPU/GraphicsContext.h"
@@ -56,7 +55,9 @@
 #include "Core/CoreTiming.h"
 #include "Core/CoreParameter.h"
 #include "Core/FileSystems/MetaFileSystem.h"
+#include "Core/ConfigC.h"
 #include "Core/FileSystems/DirectoryFileSystem.h"
+#include "Core/FileSystems/VirtualDiscFileSystem.h"
 #include "Core/Loaders.h"
 #include "Core/PSPLoaders.h"
 #include "Core/ELF/ParamSFO.h"
@@ -72,7 +73,6 @@ enum CPUThreadState {
 	CPU_THREAD_RUNNING,
 };
 
-MetaFileSystem pspFileSystem;
 ParamSFOData g_paramSFO;
 ParamSFOData g_paramSFORaw;
 static GlobalUIState globalUIState;
@@ -203,30 +203,25 @@ static void ShowCompatWarnings(const Compatibility &compat) {
 	}
 }
 
-extern const std::string INDEX_FILENAME;
-
 static void MountFileSystems() {
-	FileSystemFlags memstickFlags = FileSystemFlags::SIMULATE_FAT32 | FileSystemFlags::CARD;
+	u32 memstickFlags = FS_FLAG_SIMULATE_FAT32 | FS_FLAG_CARD;
 
 	Path pspDir = GetSysDirectory(DIRECTORY_PSP);
 	if (pspDir == g_Config.memStickDirectory) {
 		// Initially tried to do this with dual mounts, but failed due to save state compatibility issues.
 		INFO_LOG(Log::sceIo, "Enabling /PSP compatibility mode");
-		memstickFlags |= FileSystemFlags::STRIP_PSP;
+		memstickFlags |= FS_FLAG_STRIP_PSP;
 	}
 
-	auto memstickSystem = std::make_shared<DirectoryFileSystem>(&pspFileSystem, g_Config.memStickDirectory, memstickFlags);
-
-	pspFileSystem.Mount("ms0:", memstickSystem);
-	pspFileSystem.Mount("fatms0:", memstickSystem);
-	pspFileSystem.Mount("fatms:", memstickSystem);
-	pspFileSystem.Mount("pfat0:", memstickSystem);
+	file_system_t *memstick = directory_file_system(g_Config.memStickDirectory.c_str(), memstickFlags);
+	pspfs_mount("ms0:", memstick);
+	pspfs_mount("fatms0:", memstick);
+	pspfs_mount("fatms:", memstick);
+	pspfs_mount("pfat0:", memstick);
 
 	// TODO: These should be made "lazy" mounts.
-	auto flash0System = std::make_shared<DirectoryFileSystem>(&pspFileSystem, g_Config.nandRootDirectory / "flash0", FileSystemFlags::FLASH);
-	auto flash1System = std::make_shared<DirectoryFileSystem>(&pspFileSystem, g_Config.nandRootDirectory / "flash1", FileSystemFlags::FLASH);
-	pspFileSystem.Mount("flash0:", flash0System);
-	pspFileSystem.Mount("flash1:", flash1System);
+	pspfs_mount("flash0:", directory_file_system((g_Config.nandRootDirectory / "flash0").c_str(), FS_FLAG_FLASH));
+	pspfs_mount("flash1:", directory_file_system((g_Config.nandRootDirectory / "flash1").c_str(), FS_FLAG_FLASH));
 
 	// NOTE: We don't handle the host0: mount here, it's in Load_PSP_ELF_PBP.
 
@@ -234,8 +229,7 @@ static void MountFileSystems() {
 		const std::string gameId = g_paramSFO.GetDiscID();
 		const Path exdataPath = GetSysDirectory(DIRECTORY_EXDATA) / gameId;
 		if (File::Exists(exdataPath)) {
-			auto exdataSystem = std::make_shared<DirectoryFileSystem>(&pspFileSystem, exdataPath, FileSystemFlags::SIMULATE_FAT32 | FileSystemFlags::CARD);
-			pspFileSystem.Mount("exdata0:", exdataSystem);
+			pspfs_mount("exdata0:", directory_file_system(exdataPath.c_str(), FS_FLAG_SIMULATE_FAT32 | FS_FLAG_CARD));
 			INFO_LOG(Log::sceIo, "Mounted exdata/%s/ under memstick for exdata0:/", gameId.c_str());
 		} else {
 			INFO_LOG(Log::sceIo, "Did not find exdata/%s/ under memstick for exdata0:/", gameId.c_str());
@@ -285,11 +279,11 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 		} else if (type == CONTENT_PSP_DISC_DIRECTORY) {
 			// Check for existence of ppsspp-index.lst - if it exists, the user likely knows what they're doing.
 			// TODO: Better would be to check that it was loaded successfully.
-			if (!File::Exists(g_CoreParameter.fileToStart / INDEX_FILENAME)) {
+			if (!File::Exists(g_CoreParameter.fileToStart / VIRTUAL_DISC_INDEX)) {
 				auto sc = GetI18NCategory(I18NCat::SCREEN);
 				OSDMessage(OSDType::MESSAGE_WARNING, sc->T("ExtractedIsoWarning", "Extracted ISOs often don't work.\nPlay the ISO file directly."), GetFriendlyPath(g_CoreParameter.fileToStart));
 			} else {
-				INFO_LOG(Log::Loader, "Extracted ISO loaded without warning - %s is present.", INDEX_FILENAME.c_str());
+				INFO_LOG(Log::Loader, "Extracted ISO loaded without warning - %s is present.", VIRTUAL_DISC_INDEX);
 			}
 		}
 		break;
@@ -431,13 +425,10 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 	switch (type) {
 	case CONTENT_PSP_PBP_DIRECTORY:
 	{
-		std::string dir = Path(fileLoader->path).GetDirectory();
-		if (Path(fileLoader->path).Type() == PathType::CONTENT_URI) {
-			dir = AndroidContentURI(dir).FilePath();
-		}
+		const std::string dir = Path(fileLoader->path).GetDirectory();
 		size_t pos = dir.find("PSP/GAME/");
 		if (pos != std::string::npos) {
-			pspFileSystem.SetStartingDirectory("ms0:/" + dir.substr(pos));
+			pspfs_set_starting_directory(("ms0:/" + dir.substr(pos)).c_str());
 		}
 		if (!Load_PSP_ELF_PBP(fileLoader, discId, g_CoreParameter.loadGameConfigs, errorString)) {
 			return false;
@@ -460,7 +451,7 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 	case CONTENT_PSP_ISO:
 	case CONTENT_PSP_ISO_NP:
 	case CONTENT_PSP_DISC_DIRECTORY:	// behaves the same as the mounting is already done by now
-		pspFileSystem.SetStartingDirectory("disc0:/PSP_GAME/USRDIR");
+		pspfs_set_starting_directory("disc0:/PSP_GAME/USRDIR");
 		if (!Load_PSP_ISO(fileLoader, errorString)) {
 			return false;
 		}
@@ -503,7 +494,7 @@ void CPU_Shutdown(bool success) {
 
 	DisplayHWShutdown();
 
-	pspFileSystem.Shutdown();  // This unmounts all filesystems.
+	pspfs_shutdown();  // This unmounts all filesystems.
 
 	mipsr4k.Shutdown();
 	Memory::Shutdown();
@@ -791,7 +782,7 @@ void DumpFileIfEnabled(const u8 *dataPtr, const u32 length, std::string_view nam
 
 	// Make sure the dump directory exists before continuing.
 	if (!File::Exists(dumpDirectory)) {
-		if (!File::CreateDir(dumpDirectory)) {
+		if (!File::CreateFullPath(dumpDirectory)) {
 			ERROR_LOG(Log::sceModule, "Unable to create directory for EBOOT dumping, aborting.");
 			return;
 		}
@@ -816,4 +807,8 @@ void DumpFileIfEnabled(const u8 *dataPtr, const u32 length, std::string_view nam
 
 const CompatFlags *psp_compat_flags() {
 	return &PSP_CoreParameter().compat.flags();
+}
+
+void psp_disc_id(char *out, size_t size) {
+	truncate_cpy(out, size, g_paramSFO.GetDiscID());
 }

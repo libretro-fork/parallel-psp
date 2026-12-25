@@ -1068,14 +1068,16 @@ bool PPGeImage::Load() {
 		}
 		success = pngLoadPtr(srcPtr, size_, &width_, &height_, &textureData);
 	} else {
-		std::vector<u8> pngData;
-		if (pspFileSystem.ReadEntireFile(filename_, pngData) < 0) {
+		size_t pngSize;
+		u8 *pngData = pspfs_read_file(filename_.c_str(), &pngSize, false);
+		if (!pngData) {
 			WARN_LOG(Log::sceGe, "PPGeImage cannot load file %s", filename_.c_str());
 			loadFailed_ = true;
 			return false;
 		}
 
-		success = pngLoadPtr((const unsigned char *)&pngData[0], pngData.size(), &width_, &height_, &textureData);
+		success = pngLoadPtr(pngData, pngSize, &width_, &height_, &textureData);
+		free(pngData);
 	}
 	if (!success) {
 		WARN_LOG(Log::sceGe, "Bad PPGeImage - not a valid png");

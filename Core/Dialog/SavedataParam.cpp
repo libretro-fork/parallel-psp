@@ -30,7 +30,9 @@
 #include "Core/Dialog/PSPSaveDialog.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/Util/PathUtil.h"
+#include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/sceIo.h"
+#include "Core/HLE/sceKernel.h"
 #include "Core/HLE/sceKernelMemory.h"
 #include "Core/HLE/sceChnnlsv.h"
 #include "Core/ELF/ParamSFO.h"
@@ -53,7 +55,7 @@ namespace
 {
 	int getSizeNormalized(int size)
 	{
-		int sizeCluster = (int)MemoryStick_SectorSize();
+		int sizeCluster = MEMORY_STICK_SECTOR_SIZE;
 		return ((int)((size + sizeCluster - 1) / sizeCluster)) * sizeCluster;
 	}
 
@@ -64,21 +66,21 @@ namespace
 
 	bool ReadPSPFile(const std::string &filename, u8 **data, s64 dataSize, s64 *readSize)
 	{
-		int handle = pspFileSystem.OpenFile(filename, (FileAccess)((int)FILEACCESS_READ | (int)FILEACCESS_PPSSPP_QUIET));
+		int handle = pspfs_open(filename.c_str(), FILEACCESS_READ | FILEACCESS_PPSSPP_QUIET);
 		if (handle < 0)
 			return false;
 
 		if (dataSize == -1) {
 			// Determine the size through seeking instead of querying.
-			pspFileSystem.SeekFile(handle, 0, FILEMOVE_END);
-			dataSize = pspFileSystem.GetSeekPos(handle);
-			pspFileSystem.SeekFile(handle, 0, FILEMOVE_BEGIN);
+			pspfs_seek(handle, 0, FILEMOVE_END);
+			dataSize = pspfs_tell(handle);
+			pspfs_seek(handle, 0, FILEMOVE_BEGIN);
 
 			*data = new u8[(size_t)dataSize];
 		}
 
-		size_t result = pspFileSystem.ReadFile(handle, *data, dataSize);
-		pspFileSystem.CloseFile(handle);
+		size_t result = pspfs_read(handle, *data, dataSize, NULL);
+		pspfs_close(handle);
 		if (readSize)
 			*readSize = result;
 
@@ -87,26 +89,21 @@ namespace
 
 	bool WritePSPFile(const std::string &filename, const u8 *data, SceSize dataSize)
 	{
-		int handle = pspFileSystem.OpenFile(filename, (FileAccess)(FILEACCESS_WRITE | FILEACCESS_CREATE | FILEACCESS_TRUNCATE));
-		if (handle < 0)
-			return false;
-
-		size_t result = pspFileSystem.WriteFile(handle, data, dataSize);
-		pspFileSystem.CloseFile(handle);
-
-		return result == dataSize;
+		return pspfs_write_file(filename.c_str(), data, dataSize);
 	}
 
-	static PSPFileInfo FileFromListing(const std::vector<PSPFileInfo> &listing, std::string_view filename) {
-		for (const PSPFileInfo &sub : listing) {
-			if (sub.name == filename)
-				return sub;
+	// Null if it isn't there.
+	static const PSPFileInfo *FileFromListing(const psp_dir_list_t &listing, std::string_view filename) {
+		for (int i = 0; i < listing.count; i++) {
+			if (listing.entries[i].name == filename)
+				return &listing.entries[i];
 		}
+		return nullptr;
+	}
 
-		PSPFileInfo info;
-		info.name = filename;
-		info.exists = false;
-		return info;
+	static s64 SizeFromListing(const psp_dir_list_t &listing, std::string_view filename) {
+		const PSPFileInfo *info = FileFromListing(listing, filename);
+		return info ? info->size : 0;
 	}
 
 	bool PSPMatch(std::string_view text, std::string_view regexp) {
@@ -212,12 +209,12 @@ SavedataParam::SavedataParam() { }
 
 void SavedataParam::Init() {
 	// If the folder already exists, this is a no-op.
-	pspFileSystem.MkDir(savePath);
+	pspfs_make_dir(savePath.c_str());
 	// Create a nomedia file to hide save icons form Android image viewer
 #if PPSSPP_PLATFORM(ANDROID)
-	int handle = pspFileSystem.OpenFile(savePath + ".nomedia", (FileAccess)(FILEACCESS_CREATE | FILEACCESS_WRITE), 0);
+	int handle = pspfs_open((savePath + ".nomedia").c_str(), FILEACCESS_CREATE | FILEACCESS_WRITE);
 	if (handle >= 0) {
-		pspFileSystem.CloseFile(handle);
+		pspfs_close(handle);
 	} else {
 		INFO_LOG(Log::IO, "Failed to create .nomedia file (might be ok if it already exists)");
 	}
@@ -330,12 +327,12 @@ bool SavedataParam::Delete(SceUtilitySavedataParam* param, const std::string &sa
 		return false;
 	}
 
-	if (!pspFileSystem.GetFileInfo(dirPath).exists) {
+	if (!pspfs_exists(dirPath.c_str())) {
 		return false;
 	}
 
 	ClearSFOCache();
-	pspFileSystem.RmDir(dirPath);
+	pspfs_remove_dir(dirPath.c_str());
 	return true;
 }
 
@@ -350,14 +347,14 @@ int SavedataParam::DeleteData(SceUtilitySavedataParam* param) {
 	std::string filePath = dirPath + "/" + fileName;
 	std::string sfoPath = dirPath + "/" + SFO_FILENAME;
 
-	if (!pspFileSystem.GetFileInfo(dirPath).exists) {
+	if (!pspfs_exists(dirPath.c_str())) {
 		return SCE_UTILITY_SAVEDATA_ERROR_RW_NO_DATA;
 	}
 
-	if (!pspFileSystem.GetFileInfo(sfoPath).exists)
+	if (!pspfs_exists(sfoPath.c_str()))
 		return SCE_UTILITY_SAVEDATA_ERROR_RW_DATA_BROKEN;
 
-	if (!fileName.empty() && !pspFileSystem.GetFileInfo(filePath).exists) {
+	if (!fileName.empty() && !pspfs_exists(filePath.c_str())) {
 		return SCE_UTILITY_SAVEDATA_ERROR_RW_FILE_NOT_FOUND;
 	}
 
@@ -371,7 +368,7 @@ int SavedataParam::DeleteData(SceUtilitySavedataParam* param) {
 	}
 
 	ClearSFOCache();
-	pspFileSystem.RemoveFile(filePath);
+	pspfs_remove(filePath.c_str());
 
 	// Update PARAM.SFO to remove the file, if it was in the list.
 	std::shared_ptr<ParamSFOData> sfoFile = LoadCachedSFO(sfoPath);
@@ -440,8 +437,8 @@ int SavedataParam::Save(SceUtilitySavedataParam* param, const std::string &saveD
 
 	std::string dirPath = GetSaveFilePath(param, GetSaveDir(param, saveDirName));
 
-	if (!pspFileSystem.GetFileInfo(dirPath).exists) {
-		if (!pspFileSystem.MkDir(dirPath)) {
+	if (!pspfs_exists(dirPath.c_str())) {
+		if (!pspfs_make_dir(dirPath.c_str())) {
 			auto err = GetI18NCategory(I18NCat::ERRORS);
 			OSDMessage(OSDType::MESSAGE_ERROR, err->T("Unable to write savedata, disk may be full"));
 		}
@@ -626,11 +623,11 @@ int SavedataParam::Load(SceUtilitySavedataParam *param, const std::string &saveD
 	std::string fileName = GetFileName(param);
 	std::string filePath = dirPath + "/" + fileName;
 
-	if (!pspFileSystem.GetFileInfo(dirPath).exists) {
+	if (!pspfs_exists(dirPath.c_str())) {
 		return isRWMode ? SCE_UTILITY_SAVEDATA_ERROR_RW_NO_DATA : SCE_UTILITY_SAVEDATA_ERROR_LOAD_NO_DATA;
 	}
 
-	if (!fileName.empty() && !pspFileSystem.GetFileInfo(filePath).exists) {
+	if (!fileName.empty() && !pspfs_exists(filePath.c_str())) {
 		return isRWMode ? SCE_UTILITY_SAVEDATA_ERROR_RW_FILE_NOT_FOUND : SCE_UTILITY_SAVEDATA_ERROR_LOAD_FILE_NOT_FOUND;
 	}
 
@@ -1118,9 +1115,9 @@ int SavedataParam::GetSizes(SceUtilitySavedataParam *param) {
 	int ret = 0;
 	if (param->msFree.IsValid())
 	{
-		const u64 freeBytes = MemoryStick_FreeSpace(GetGameName(param));
-		param->msFree->clusterSize = (u32)MemoryStick_SectorSize();
-		param->msFree->freeClusters = (u32)(freeBytes / MemoryStick_SectorSize());
+		const u64 freeBytes = MemoryStick_FreeSpace(GetGameName(param).c_str());
+		param->msFree->clusterSize = (u32)MEMORY_STICK_SECTOR_SIZE;
+		param->msFree->freeClusters = (u32)(freeBytes / MEMORY_STICK_SECTOR_SIZE);
 		param->msFree->freeSpaceKB = (u32)(freeBytes / 0x400);
 		const std::string spaceTxt = SavedataParam::GetSpaceText(freeBytes, false);
 		memset(param->msFree->freeSpaceStr, 0, sizeof(param->msFree->freeSpaceStr));
@@ -1133,17 +1130,16 @@ int SavedataParam::GetSizes(SceUtilitySavedataParam *param) {
 		const std::string saveName(msData->saveName, strnlen(msData->saveName, sizeof(msData->saveName)));
 		// TODO: How should <> be handled?
 		std::string path = GetSaveFilePath(param, gameName + (saveName == "<>" ? "" : saveName));
-		bool listingExists = false;
-		auto listing = pspFileSystem.GetDirListing(path, &listingExists);
-		if (listingExists) {
+		psp_dir_list_t listing;
+		if (pspfs_list(path.c_str(), &listing)) {
 			param->msData->info.usedClusters = 0;
-			for (auto &item : listing) {
-				param->msData->info.usedClusters += (item.size + (u32)MemoryStick_SectorSize() - 1) / (u32)MemoryStick_SectorSize();
+			for (int i = 0; i < listing.count; i++) {
+				param->msData->info.usedClusters += (listing.entries[i].size + (u32)MEMORY_STICK_SECTOR_SIZE - 1) / (u32)MEMORY_STICK_SECTOR_SIZE;
 			}
 
 			// The usedSpaceKB value is definitely based on clusters, not bytes or even KB.
 			// Fieldrunners expects 736 KB, even though the files add up to ~600 KB.
-			int total_size = param->msData->info.usedClusters * (u32)MemoryStick_SectorSize();
+			int total_size = param->msData->info.usedClusters * (u32)MEMORY_STICK_SECTOR_SIZE;
 			param->msData->info.usedSpaceKB = total_size / 0x400;
 			std::string spaceTxt = SavedataParam::GetSpaceText(total_size, true);
 			strncpy(param->msData->info.usedSpaceStr, spaceTxt.c_str(), sizeof(param->msData->info.usedSpaceStr));
@@ -1185,7 +1181,7 @@ int SavedataParam::GetSizes(SceUtilitySavedataParam *param) {
 		total_size += getSizeNormalized(param->pic1FileData.size);
 		total_size += getSizeNormalized(param->snd0FileData.size);
 
-		param->utilityData->usedClusters = total_size / (u32)MemoryStick_SectorSize();
+		param->utilityData->usedClusters = total_size / (u32)MEMORY_STICK_SECTOR_SIZE;
 		param->utilityData->usedSpaceKB = total_size / 0x400;
 		std::string spaceTxt = SavedataParam::GetSpaceText(total_size, true);
 		memset(param->utilityData->usedSpaceStr, 0, sizeof(param->utilityData->usedSpaceStr));
@@ -1214,58 +1210,46 @@ bool SavedataParam::GetList(SceUtilitySavedataParam *param)
 	{
 		u32 maxFileCount = param->idList->maxCount;
 
-		std::vector<PSPFileInfo> validDir;
-		std::vector<PSPFileInfo> sfoFiles;
-
 		// TODO: Here we can filter by prefix - only the savename in param is likely to be a regex.
-		std::vector<PSPFileInfo> allDir = pspFileSystem.GetDirListing(savePath);
+		psp_dir_list_t allDir;
+		pspfs_list(savePath.c_str(), &allDir);
 
-		std::string searchString = GetGameName(param) + GetSaveName(param);
-		for (size_t i = 0; i < allDir.size() && validDir.size() < maxFileCount; i++) {
-			std::string dirName = allDir[i].name;
-			if (PSPMatch(dirName, searchString)) {
-				validDir.push_back(allDir[i]);
+		const std::string searchString = GetGameName(param) + GetSaveName(param);
+		const size_t gameNameLength = GetGameName(param).size();
+		SceUtilitySavedataIdListEntry *entries = param->idList->entries;
+		u32 count = 0;
+		for (int i = 0; i < allDir.count && count < maxFileCount; i++) {
+			PSPFileInfo info = allDir.entries[i];
+			const std::string name = info.name;
+			if (!PSPMatch(name, searchString)) {
+				continue;
 			}
-		}
-
-		PSPFileInfo sfoFile;
-		for (size_t i = 0; i < validDir.size(); ++i) {
+			SceUtilitySavedataIdListEntry &entry = entries[count++];
+			entry.st_mode = 0x11FF;
 			// GetFileName(param) == null here
 			// so use sfo files to set the date.
-			sfoFile = pspFileSystem.GetFileInfo(savePath + validDir[i].name + "/" + SFO_FILENAME);
-			sfoFiles.push_back(sfoFile);
-		}
-
-		SceUtilitySavedataIdListEntry *entries = param->idList->entries;
-		for (u32 i = 0; i < (u32)validDir.size(); i++)
-		{
-			entries[i].st_mode = 0x11FF;
-			if (sfoFiles[i].exists) {
-				tm ctime = sfoFiles[i].ctime;
+			PSPFileInfo sfoInfo;
+			if (pspfs_info((savePath + name + "/" + SFO_FILENAME).c_str(), &sfoInfo)) {
+				info = sfoInfo;
 				if (PSP_CoreParameter().compat.flags().FileCreatedTimeHack) {
-					ctime = {};
+					info.ctime = {};
 				}
-				ConvertTmToPspDateTime(entries[i].st_ctime, ctime, sfoFiles[i].ctimeUs);
-				ConvertTmToPspDateTime(entries[i].st_atime, sfoFiles[i].atime, sfoFiles[i].atimeUs);
-				ConvertTmToPspDateTime(entries[i].st_mtime, sfoFiles[i].mtime, sfoFiles[i].mtimeUs);
-			} else {
-				// What?
-				ConvertTmToPspDateTime(entries[i].st_ctime, validDir[i].ctime, validDir[i].ctimeUs);
-				ConvertTmToPspDateTime(entries[i].st_atime, validDir[i].atime, validDir[i].atimeUs);
-				ConvertTmToPspDateTime(entries[i].st_mtime, validDir[i].mtime, validDir[i].mtimeUs);
 			}
+			ConvertTmToPspDateTime(entry.st_ctime, info.ctime, info.ctimeUs);
+			ConvertTmToPspDateTime(entry.st_atime, info.atime, info.atimeUs);
+			ConvertTmToPspDateTime(entry.st_mtime, info.mtime, info.mtimeUs);
 
 			// folder name without gamename (max 20 u8)
-			std::string outName = validDir[i].name.substr(GetGameName(param).size());
-			memset(entries[i].name, 0, sizeof(entries[i].name));
-			strncpy(entries[i].name, outName.c_str(), sizeof(entries[i].name));
+			memset(entry.name, 0, sizeof(entry.name));
+			strncpy(entry.name, name.c_str() + std::min(gameNameLength, name.size()), sizeof(entry.name));
 		}
+		psp_dir_list_free(&allDir);
 		// Save num of folder found
-		param->idList->resultCount = (u32)validDir.size();
+		param->idList->resultCount = count;
 		// Log out the listing.
 		if (GenericLogEnabled(Log::sceUtility, LogLevel::LINFO)) {
 			INFO_LOG(Log::sceUtility, "LIST (searchstring=%s): %d files (max: %d)", searchString.c_str(), param->idList->resultCount, maxFileCount);
-			for (size_t i = 0; i < validDir.size(); i++) {
+			for (u32 i = 0; i < count; i++) {
 				NOTICE_LOG(Log::sceUtility, "LIST %s: mode %08x, ctime: %s, atime: %s, mtime: %s",
 					entries[i].name, entries[i].st_mode, FmtPspTime(entries[i].st_ctime).c_str(), FmtPspTime(entries[i].st_atime).c_str(), FmtPspTime(entries[i].st_mtime).c_str());
 			}
@@ -1302,9 +1286,8 @@ int SavedataParam::GetFilesList(SceUtilitySavedataParam *param, u32 requestAddr,
 	}
 
 	std::string dirPath = savePath + GetGameName(param) + GetSaveName(param);
-	bool dirPathExists = false;
-	auto files = pspFileSystem.GetDirListing(dirPath, &dirPathExists);
-	if (!dirPathExists) {
+	psp_dir_list_t files;
+	if (!pspfs_list(dirPath.c_str(), &files)) {
 		DEBUG_LOG(Log::sceUtility, "SavedataParam::GetFilesList(): directory %s does not exist", dirPath.c_str());
 		return SCE_UTILITY_SAVEDATA_ERROR_RW_NO_DATA;
 	}
@@ -1315,12 +1298,12 @@ int SavedataParam::GetFilesList(SceUtilitySavedataParam *param, u32 requestAddr,
 	fileList->resultNumSystemEntries = 0;
 
 	// We need PARAM.SFO's SAVEDATA_FILE_LIST to determine which entries are secure.
-	PSPFileInfo sfoFileInfo = FileFromListing(files, SFO_FILENAME);
 	std::set<std::string> secureFilenames;
 
-	if (sfoFileInfo.exists) {
+	if (FileFromListing(files, SFO_FILENAME)) {
 		secureFilenames = GetSecureFileNames(dirPath);
 	} else {
+		psp_dir_list_free(&files);
 		return SCE_UTILITY_SAVEDATA_ERROR_RW_DATA_BROKEN;
 	}
 
@@ -1333,18 +1316,20 @@ int SavedataParam::GetFilesList(SceUtilitySavedataParam *param, u32 requestAddr,
 
 	// Does not list directories, nor recurse into them, and ignores files not ALL UPPERCASE.
 	bool isCrypted = GetSaveCryptMode(param, saveDirName) != 0;
-	for (const auto &file : files) {
+	for (int i = 0; i < files.count; i++) {
+		const PSPFileInfo &file = files.entries[i];
+		const std::string_view name = file.name;
 		if (file.type == FILETYPE_DIRECTORY) {
 			continue;
 		}
 		// TODO: What are the exact rules?  It definitely skips lowercase, and allows FILE or FILE.EXT.
-		if (file.name.find_first_of("abcdefghijklmnopqrstuvwxyz") != file.name.npos) {
-			DEBUG_LOG(Log::sceUtility, "SavedataParam::GetFilesList(): skipping file %s with lowercase", file.name.c_str());
+		if (name.find_first_of("abcdefghijklmnopqrstuvwxyz") != name.npos) {
+			DEBUG_LOG(Log::sceUtility, "SavedataParam::GetFilesList(): skipping file %s with lowercase", file.name);
 			continue;
 		}
 
-		bool isSystemFile = file.name == ICON0_FILENAME || file.name == ICON1_FILENAME || file.name == PIC1_FILENAME;
-		isSystemFile = isSystemFile || file.name == SND0_FILENAME || file.name == SFO_FILENAME;
+		bool isSystemFile = name == ICON0_FILENAME || name == ICON1_FILENAME || name == PIC1_FILENAME;
+		isSystemFile = isSystemFile || name == SND0_FILENAME || name == SFO_FILENAME;
 
 		SceUtilitySavedataFileListEntry *entry = NULL;
 		int sizeOffset = 0;
@@ -1384,9 +1369,10 @@ int SavedataParam::GetFilesList(SceUtilitySavedataParam *param, u32 requestAddr,
 		ConvertTmToPspDateTime(entry->st_mtime, file.mtime, file.mtimeUs);
 
 		// TODO: Probably actually 13 + 3 pad...
-		strncpy(entry->name, file.name.c_str(), 16);
+		strncpy(entry->name, file.name, 16);
 		entry->name[15] = '\0';
 	}
+	psp_dir_list_free(&files);
 
 	if (GenericLogEnabled(Log::sceUtility, LogLevel::LINFO)) {
 		INFO_LOG(Log::sceUtility, "FILES: %d files listed (+ %d system, %d secure)", fileList->resultNumNormalEntries, fileList->resultNumSystemEntries, fileList->resultNumSecureEntries);
@@ -1414,24 +1400,26 @@ bool SavedataParam::GetSize(SceUtilitySavedataParam *param) {
 	bool exists = false;
 
 	if (param->sizeInfo.IsValid()) {
-		auto listing = pspFileSystem.GetDirListing(saveDir, &exists);
-		const u64 freeBytes = MemoryStick_FreeSpace(GetGameName(param));
+		psp_dir_list_t listing;
+		exists = pspfs_list(saveDir.c_str(), &listing);
+		const u64 freeBytes = MemoryStick_FreeSpace(GetGameName(param).c_str());
 
 		s64 overwriteBytes = 0;
 		s64 writeBytes = 0;
 		for (int i = 0; i < param->sizeInfo->numNormalEntries; ++i) {
 			const auto &entry = param->sizeInfo->normalEntries[i];
-			overwriteBytes += FileFromListing(listing, StringViewFromFixedSizeField(entry.name)).size;
+			overwriteBytes += SizeFromListing(listing, StringViewFromFixedSizeField(entry.name));
 			writeBytes += entry.size;
 		}
 		for (int i = 0; i < param->sizeInfo->numSecureEntries; ++i) {
 			const auto &entry = param->sizeInfo->secureEntries[i];
-			overwriteBytes += FileFromListing(listing, StringViewFromFixedSizeField(entry.name)).size;
+			overwriteBytes += SizeFromListing(listing, StringViewFromFixedSizeField(entry.name));
 			writeBytes += entry.size + 0x10;
 		}
+		psp_dir_list_free(&listing);
 
-		param->sizeInfo->sectorSize = (int)MemoryStick_SectorSize();
-		param->sizeInfo->freeSectors = (int)(freeBytes / MemoryStick_SectorSize());
+		param->sizeInfo->sectorSize = MEMORY_STICK_SECTOR_SIZE;
+		param->sizeInfo->freeSectors = (int)(freeBytes / MEMORY_STICK_SECTOR_SIZE);
 
 		// TODO: Is this after the specified files?  Probably before?
 		param->sizeInfo->freeKB = (int)(freeBytes / 1024);
@@ -1503,23 +1491,25 @@ int SavedataParam::SetPspParam(SceUtilitySavedataParam *param) {
 
 	std::string gameName = GetGameName(param);
 	if (!gameName.empty()) {
-		MemoryStick_NotifyGameName(gameName);
+		MemoryStick_NotifyGameName(gameName.c_str());
 	}
 
 	if (param->mode == SCE_UTILITY_SAVEDATA_TYPE_LISTALLDELETE) {
 		Clear();
 		int realCount = 0;
-		auto allSaves = pspFileSystem.GetDirListing(savePath);
-		saveDataListCount = (int)allSaves.size();
+		psp_dir_list_t allSaves;
+		pspfs_list(savePath.c_str(), &allSaves);
+		saveDataListCount = allSaves.count;
 		saveDataList = new SaveFileInfo[saveDataListCount];
-		for (auto save : allSaves) {
-			if (save.type != FILETYPE_DIRECTORY || save.name == "." || save.name == "..")
+		for (int i = 0; i < allSaves.count; i++) {
+			const PSPFileInfo &save = allSaves.entries[i];
+			if (save.type != FILETYPE_DIRECTORY || !strcmp(save.name, ".") || !strcmp(save.name, ".."))
 				continue;
-			std::string fileDataDir = savePath + save.name;
-			PSPFileInfo info = GetSaveInfo(fileDataDir);
+			PSPFileInfo info = GetSaveInfo(savePath + save.name);
 			SetFileInfo(realCount, info, "", save.name);
 			realCount++;
 		}
+		psp_dir_list_free(&allSaves);
 		saveNameListDataCount = realCount;
 		return 0;
 	}
@@ -1557,7 +1547,8 @@ int SavedataParam::SetPspParam(SceUtilitySavedataParam *param) {
 			int realCount = 0;
 
 			// TODO: Filter away non-directories directly?
-			std::vector<PSPFileInfo> allSaves = pspFileSystem.GetDirListing(savePath);
+			psp_dir_list_t allSaves;
+			pspfs_list(savePath.c_str(), &allSaves);
 
 			std::string gameName = GetGameName(param);
 
@@ -1565,23 +1556,16 @@ int SavedataParam::SetPspParam(SceUtilitySavedataParam *param) {
 				// "<>" means saveName can be anything...
 				if (strncmp(saveNameListData[i], "<>", ARRAY_SIZE(saveNameListData[i])) == 0) {
 					// TODO: Maybe we need a way to reorder the files?
-					for (auto it = allSaves.begin(); it != allSaves.end(); ++it) {
-						if (it->name.compare(0, gameName.length(), gameName) == 0) {
-							std::string saveName = it->name.substr(gameName.length());
-							
+					for (int j = 0; j < allSaves.count; j++) {
+						const PSPFileInfo &save = allSaves.entries[j];
+						if (startsWith(save.name, gameName)) {
+							const std::string saveName = save.name + gameName.length();
+
 							if (IsInSaveDataList(saveName, realCount)) // Already in SaveDataList, skip...
 								continue;
 
-							std::string fileDataPath = savePath + it->name;
-							if (it->exists) {
-								SetFileInfo(realCount, *it, saveName);
-								++realCount;
-							} else {
-								if (listEmptyFile) {
-									// If file doesn't exist,we only skip...
-									continue;
-								}
-							}
+							SetFileInfo(realCount, save, saveName);
+							++realCount;
 							break;
 						}
 					}
@@ -1594,12 +1578,7 @@ int SavedataParam::SetPspParam(SceUtilitySavedataParam *param) {
 
 				// Check if thisSaveName is in the list before processing.
 				// This is hopefully faster than doing file I/O.
-				bool found = false;
-				for (size_t i = 0; i < allSaves.size(); i++) {
-					if (allSaves[i].name == folderName) {
-						found = true;
-					}
-				}
+				bool found = FileFromListing(allSaves, folderName) != nullptr;
 
 				const std::string fileDataDir = savePath + gameName + thisSaveName;
 				if (found) {
@@ -1623,6 +1602,7 @@ int SavedataParam::SetPspParam(SceUtilitySavedataParam *param) {
 					}
 				}
 			}
+			psp_dir_list_free(&allSaves);
 			saveNameListDataCount = realCount;
 		}
 	}
@@ -1655,7 +1635,7 @@ int SavedataParam::SetPspParam(SceUtilitySavedataParam *param) {
 	return 0;
 }
 
-void SavedataParam::SetFileInfo(SaveFileInfo &saveInfo, PSPFileInfo &info, const std::string &saveName, const std::string &savrDir)
+void SavedataParam::SetFileInfo(SaveFileInfo &saveInfo, const PSPFileInfo &info, const std::string &saveName, const std::string &savrDir)
 {
 	saveInfo.size = info.size;
 	saveInfo.saveName = saveName;
@@ -1695,7 +1675,7 @@ void SavedataParam::SetFileInfo(SaveFileInfo &saveInfo, PSPFileInfo &info, const
 	}
 }
 
-void SavedataParam::SetFileInfo(int idx, PSPFileInfo &info, const std::string &saveName, const std::string &saveDir)
+void SavedataParam::SetFileInfo(int idx, const PSPFileInfo &info, const std::string &saveName, const std::string &saveDir)
 {
 	SetFileInfo(saveDataList[idx], info, saveName, saveDir);
 	saveDataList[idx].idx = idx;
@@ -1730,25 +1710,26 @@ void SavedataParam::ClearFileInfo(SaveFileInfo &saveInfo, const std::string &sav
 }
 
 PSPFileInfo SavedataParam::GetSaveInfo(const std::string &saveDir) {
-	PSPFileInfo info = pspFileSystem.GetFileInfo(saveDir);
-	if (info.exists) {
+	PSPFileInfo info;
+	if (pspfs_info(saveDir.c_str(), &info)) {
 		info.access = 0777;
-		auto allFiles = pspFileSystem.GetDirListing(saveDir);
+		psp_dir_list_t allFiles;
+		pspfs_list(saveDir.c_str(), &allFiles);
 		bool firstFile = true;
-		for (auto file : allFiles) {
-			if (file.type == FILETYPE_DIRECTORY || file.name == "." || file.name == "..")
+		for (int i = 0; i < allFiles.count; i++) {
+			const PSPFileInfo &file = allFiles.entries[i];
+			if (file.type == FILETYPE_DIRECTORY)
 				continue;
 			// Use PARAM.SFO to determine save date, like the savedata manager does, or else the first file.
 			if (firstFile || file.name == SFO_FILENAME) {
 				info.ctime = file.ctime;
 				info.mtime = file.mtime;
 				info.atime = file.atime;
-				info.size += file.size;
 				firstFile = false;
-			} else {
-				info.size += file.size;
 			}
+			info.size += file.size;
 		}
+		psp_dir_list_free(&allFiles);
 	}
 	return info;
 }
@@ -2006,15 +1987,17 @@ void SavedataParam::ClearSFOCache() {
 
 std::shared_ptr<ParamSFOData> SavedataParam::LoadCachedSFO(const std::string &path, bool orCreate) {
 	if (sfoCache_.find(path) == sfoCache_.end()) {
-		std::vector<u8> data;
-		if (pspFileSystem.ReadEntireFile(path, data, true) < 0) {
+		size_t size;
+		u8 *data = pspfs_read_file(path.c_str(), &size, true);
+		if (!data) {
 			// Mark as not existing for later.
 			sfoCache_[path].reset();
 		} else {
 			sfoCache_.emplace(path, new ParamSFOData());
 			// If it fails to load, also keep it to indicate failed.
-			if (!sfoCache_.at(path)->ReadSFO(data))
+			if (!size || !sfoCache_.at(path)->ReadSFO(data, size))
 				sfoCache_.at(path).reset();
+			free(data);
 		}
 	}
 

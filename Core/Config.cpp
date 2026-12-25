@@ -173,7 +173,6 @@ static const ConfigSetting generalSettings[] = {
 
 	ConfigSetting("EnableCheats", SETTING(g_Config, bEnableCheats), false, CfgFlag::PER_GAME),
 	ConfigSetting("EnablePlugins", SETTING(g_Config, bEnablePlugins), true, CfgFlag::PER_GAME),
-	ConfigSetting("EnableFileHandlerPlugins", SETTING(g_Config, bEnableFileHandlerPlugins), false, CfgFlag::DEFAULT),
 	ConfigSetting("CwCheatRefreshRate", SETTING(g_Config, iCwCheatRefreshIntervalMs), 77, CfgFlag::PER_GAME),
 	ConfigSetting("DisableHLEFlags", SETTING(g_Config, iDisableHLE), 0, CfgFlag::PER_GAME),
 	ConfigSetting("ForceEnableHLEFlags", SETTING(g_Config, iForceEnableHLE), 0, CfgFlag::PER_GAME),
@@ -652,6 +651,24 @@ bool config_separate_sas_thread() {
 
 float config_reverb_gain() {
 	return Volume100ToMultiplier(g_Config.iReverbVolume);
+}
+
+bool config_memstick_inserted() {
+	return g_Config.bMemStickInserted;
+}
+
+int config_memstick_size_gb() {
+	return g_Config.iMemStickSizeGB;
+}
+
+bool config_accurate_free_space() {
+	return g_Config.bReportAccurateFreeStorageSpace;
+}
+
+bool config_savedata_dir(char *out, size_t size) {
+	const Path dir = GetSysDirectory(DIRECTORY_SAVEDATA);
+	truncate_cpy(out, size, dir.c_str());
+	return dir.size() < size;
 }
 
 bool config_ignore_bad_memory_access() {

@@ -337,21 +337,20 @@ static bool DiscHasModule(std::string_view filename) {
 			if (depth > 8 || budget <= 0) {
 				return false;
 			}
-			std::vector<PSPFileInfo> entries = pspFileSystem.GetDirListing(dir);
-			budget -= (int)entries.size();
-			for (const PSPFileInfo &entry : entries) {
-				if (entry.name == "." || entry.name == "..") {
-					continue;
-				}
-				if (entry.type == FILETYPE_DIRECTORY) {
-					if (Search(dir + entry.name + "/", depth + 1)) {
-						return true;
-					}
-				} else if (equalsNoCase(entry.name, wanted)) {
-					return true;
+			psp_dir_list_t list;
+			bool found = false;
+			pspfs_list(dir.c_str(), &list);
+			budget -= list.count;
+			for (int i = 0; i < list.count && !found; i++) {
+				const PSPFileInfo &entry = list.entries[i];
+				if (entry.type != FILETYPE_DIRECTORY) {
+					found = equalsNoCase(entry.name, wanted);
+				} else if (strcmp(entry.name, ".") != 0 && strcmp(entry.name, "..") != 0) {
+					found = Search(dir + entry.name + "/", depth + 1);
 				}
 			}
-			return false;
+			psp_dir_list_free(&list);
+			return found;
 		}
 	};
 	Walker walker{ filename };
@@ -379,8 +378,8 @@ void HLECheckModuleAvailability() {
 	// every boot would be noise; NotifyLoadStatusMp4 says it instead, when something actually asks.
 	if (AlwaysDisableHLEFlags() & DisableHLEFlags::sceMp4) {
 		const Path kd = g_Config.nandRootDirectory / "flash0" / "kd";
-		if (!pspFileSystem.GetFileInfo("flash0:/kd/libmp4.prx").exists ||
-			!pspFileSystem.GetFileInfo("flash0:/kd/mp4msv.prx").exists) {
+		if (!pspfs_exists("flash0:/kd/libmp4.prx") ||
+			!pspfs_exists("flash0:/kd/mp4msv.prx")) {
 			g_unavailableDisableFlags |= DisableHLEFlags::sceMp4;
 			INFO_LOG(Log::HLE, "%s doesn't have libmp4.prx and mp4msv.prx - using the HLE sceMp4.",
 				kd.c_str());
@@ -391,7 +390,7 @@ void HLECheckModuleAvailability() {
 	// something to interrupt the player over. Worth a line in the log, since it explains why a
 	// video looks different from how it looks with the real module.
 	if (AlwaysDisableHLEFlags() & DisableHLEFlags::sceMpeg) {
-		if (!pspFileSystem.GetFileInfo("flash0:/kd/mpeg.prx").exists && !DiscHasModule("mpeg.prx")) {
+		if (!pspfs_exists("flash0:/kd/mpeg.prx") && !DiscHasModule("mpeg.prx")) {
 			g_unavailableDisableFlags |= DisableHLEFlags::sceMpeg;
 			INFO_LOG(Log::HLE, "Neither flash0:/kd nor the disc has mpeg.prx - using the HLE sceMpeg.");
 		}

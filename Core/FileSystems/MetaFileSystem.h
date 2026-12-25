@@ -1,152 +1,81 @@
-// Copyright (c) 2012- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* The devices of the PSP, "ms0:" or "disc0:", and the files on them. Everything that touches
+ * these runs on the emulation thread: sceIo, the utility dialogs, save states, boot. */
 
 #pragma once
 
-#include <string>
-#include <string_view>
-#include <vector>
-#include <memory>
-
 #include "Core/FileSystems/FileSystem.h"
 
-// The emulation thread's view of the PSP devices. Not thread safe: everything that touches it runs
-// on the emulation thread (sceIo, the utility dialogs, savestates, boot).
-class MetaFileSystem : public IHandleAllocator, public IFileSystem {
-private:
-	s32 current;
-	struct MountPoint {
-		std::string prefix;
-		std::shared_ptr<IFileSystem> system;
-		// Optional subdirectory inside the filesystem to treat as the root for this mount.
-		// Example: mounting "ms0:" with subDir "/PSP/GAME" will map "ms0:/file"
-		// to the underlying filesystem path "/PSP/GAME/file".
-		std::string subDir;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-		bool operator == (const MountPoint &other) const {
-			return prefix == other.prefix && system == other.system && subDir == other.subDir;
-		}
-	};
+/* The devices share fs, which goes with the last of them. Another one of that name goes. The
+ * order of the first mounts is what a save state has, see pspfs_do_state(). */
+void pspfs_mount(const char *device, file_system_t *fs);
+/* Where any file is the whole disc. */
+void pspfs_mount_whole(const char *device, file_system_t *fs);
+void pspfs_shutdown(void);  /* unmounts them */
+void pspfs_do_state(PointerWrap *p);
 
-	// The order of this vector is meaningful - lookups are always a linear search from the start.
-	std::vector<MountPoint> fileSystems;
+/* For the file systems. */
+u32 pspfs_new_handle(void);
 
-	std::map<int, std::string> currentDir;
+/* The directory of a thread that hasn't set one. */
+void pspfs_set_starting_directory(const char *path);
+int pspfs_change_dir(const char *path);
+void pspfs_thread_ended(int thread);
 
-	std::string startingDirectory;
+/* FS_FLAG_*, 0 without a mounted device in path. */
+u32 pspfs_flags(const char *path);
+bool pspfs_has_device(const char *path);
+bool pspfs_is_host(const char *path);  /* it is on host0: */
 
-	// For the UMD host0 hack.
-	bool host0Mapped_ = false;
+/* A handle, or an error below 0. */
+int pspfs_open(const char *path, int access);
+void pspfs_close(u32 handle);
+/* usec is how long it takes on a PSP, is left alone if that isn't known, and can be NULL. */
+s64 pspfs_read(u32 handle, void *data, s64 size, int *usec);
+s64 pspfs_write(u32 handle, const void *data, s64 size);
+s64 pspfs_seek(u32 handle, s32 position, FileMove whence);
+#define pspfs_tell(handle) pspfs_seek((handle), 0, FILEMOVE_CURRENT)
+u32 pspfs_dev_type(u32 handle);  /* PSP_DEV_*, 0 if it isn't open */
+int pspfs_ioctl(u32 handle, u32 cmd, u32 out, u32 out_len);
 
-		void Reset() {
-		// This used to be 6, probably an attempt to replicate PSP handles.
-		// However, that's an artifact of using psplink anyway...
-		current = 1;
-		startingDirectory.clear();
-	}
+/* False if there is no such file: info is zeroes then. */
+bool pspfs_info(const char *path, PSPFileInfo *info);
+bool pspfs_exists(const char *path);
+/* False if there is no such directory. list is to be freed either way. */
+bool pspfs_list(const char *path, psp_dir_list_t *list);
 
-public:
-	MetaFileSystem() {
-		Reset();
-	}
+bool pspfs_make_dir(const char *path);
+bool pspfs_remove_dir(const char *path);
+int pspfs_rename(const char *from, const char *to);
+bool pspfs_remove(const char *path);
+bool pspfs_set_writable(const char *path, bool writable);
+u64 pspfs_free_space(const char *path);
 
-	// Will replace the existing mount if already exists. Mount with an optional sub-directory inside the filesystem to treat as the root.
-	void Mount(std::string_view prefix, std::shared_ptr<IFileSystem> system, std::string_view subDir = std::string_view());
-	void UnmountAll();
+/* A whole file, to be freed, with a NUL after it. NULL if that fails. */
+u8 *pspfs_read_file(const char *path, size_t *size, bool quiet);
+/* False if not all of it was written. */
+bool pspfs_write_file(const char *path, const void *data, size_t size);
 
-	// The pointer returned from these are for temporary usage only. Do not store.
-	IFileSystem *GetSystem(std::string_view prefix);
-	IFileSystem *GetSystemFromFilename(std::string_view filename);
-	IFileSystem *GetHandleOwner(u32 handle) const;
-	FileSystemFlags FlagsFromFilename(std::string_view filename) {
-		IFileSystem *sys = GetSystemFromFilename(filename);
-		return sys ? sys->Flags() : FileSystemFlags::NONE;
-	}
-
-	void ThreadEnded(int threadID);
-	void Shutdown();
-
-	u32 GetNewHandle() override {
-		u32 res = current++;
-		if (current < 0) {
-			// Some code assumes it'll never become 0.
-			current = 1;
-		}
-		return res;
-	}
-	void FreeHandle(u32 handle) override {}
-
-	void DoState(PointerWrap &p) override;
-
-	int MapFilePath(std::string_view inpath, std::string *outpath, MountPoint **system);
-
-	inline int MapFilePath(std::string_view inpath, std::string *outpath, IFileSystem **system) {
-		MountPoint *mountPoint = nullptr;
-		int error = MapFilePath(inpath, outpath, &mountPoint);
-		if (error == 0) {
-			*system = mountPoint->system.get();
-			return error;
-		}
-
-		return error;
-	}
-
-	std::string_view NormalizePrefix(std::string_view prefix) const;
-
-	std::vector<PSPFileInfo> GetDirListing(std::string_view path, bool *exists = nullptr) override;
-	int      OpenFile(std::string filename, FileAccess access, const char *devicename = nullptr) override;
-	void     CloseFile(u32 handle) override;
-	size_t   ReadFile(u32 handle, u8 *pointer, s64 size) override;
-	size_t   ReadFile(u32 handle, u8 *pointer, s64 size, int &usec) override;
-	size_t   WriteFile(u32 handle, const u8 *pointer, s64 size) override;
-	size_t   WriteFile(u32 handle, const u8 *pointer, s64 size, int &usec) override;
-	size_t   SeekFile(u32 handle, s32 position, FileMove type) override;
-	PSPFileInfo GetFileInfo(std::string filename) override;
-	PSPFileInfo GetFileInfoByHandle(u32 handle) override;
-	bool     OwnsHandle(u32 handle) override { return false; }
-	inline size_t GetSeekPos(u32 handle) {
-		return SeekFile(handle, 0, FILEMOVE_CURRENT);
-	}
-
-	virtual int ChDir(const std::string &dir);
-
-	bool MkDir(const std::string &dirname) override;
-	bool RmDir(const std::string &dirname) override;
-	int  RenameFile(const std::string &from, const std::string &to) override;
-	bool RemoveFile(const std::string &filename) override;
-	bool SetFileWritable(const std::string &filename, bool writable) override;
-	int  Ioctl(u32 handle, u32 cmd, u32 indataPtr, u32 inlen, u32 outdataPtr, u32 outlen, int &usec) override;
-	PSPDevType DevType(u32 handle) override;
-	FileSystemFlags Flags() const override { return FileSystemFlags::NONE; }
-	u64  FreeDiskSpace(const std::string &path) override;
-
-	// Convenience helper - returns < 0 on failure.
-	int ReadEntireFile(const std::string &filename, std::vector<u8> &data, bool quiet = false);
-
-	void SetStartingDirectory(std::string_view dir) {
-		startingDirectory = dir;
-	}
-
-	int64_t ComputeRecursiveDirectorySize(std::string_view dirPath);
-
-	bool ComputeRecursiveDirSizeIfFast(const std::string &path, int64_t *size) override;
-
-	void Describe(char *buf, size_t size) const override { snprintf(buf, size, "Meta"); }
-
-private:
-	int64_t RecursiveSize(std::string_view dirPath);
-};
+#ifdef __cplusplus
+}
+#endif

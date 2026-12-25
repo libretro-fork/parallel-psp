@@ -113,7 +113,7 @@ static void LoadFirmwareModules(int utilityModule, const char *library, const Fi
 				modules[i].moduleName, modules[i].path);
 			continue;
 		}
-		if (!pspFileSystem.GetFileInfo(modules[i].path).exists) {
+		if (!pspfs_exists(modules[i].path)) {
 			// Nothing to fall back to: the game's imports were resolved against the real module
 			// when it loaded, so putting our HLE back now is not an option.
 			ERROR_LOG(Log::sceUtility, "%s HLE is disabled, but %s isn't in the firmware and the "
@@ -213,8 +213,8 @@ static void NotifyLoadStatusMp4(int state, u32 loadAddr, u32 totalSize) {
 		// here rather than with the other firmware checks at boot: our HLE is nearly all stubs, so
 		// whatever just asked for MP4 is not going to work, and this is the one moment where
 		// saying so is neither noise nor too late.
-		if (!pspFileSystem.GetFileInfo("flash0:/kd/libmp4.prx").exists ||
-			!pspFileSystem.GetFileInfo("flash0:/kd/mp4msv.prx").exists) {
+		if (!pspfs_exists("flash0:/kd/libmp4.prx") ||
+			!pspfs_exists("flash0:/kd/mp4msv.prx")) {
 			auto sy = GetI18NCategory(I18NCat::SYSTEM);
 			OSDMessage(OSDType::MESSAGE_WARNING, sy->T("MP4 playback needs PSP firmware 6.00 or later to be installed"));
 		}

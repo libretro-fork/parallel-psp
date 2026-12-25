@@ -171,7 +171,8 @@ for it:
    is not slower, and allocates less: `libretro/test/leaftest.c` holds digests made with both,
    and `libretro/test/expected.sh` what the pspautotests programs print against what a PSP
    printed. `libretro/test/kerneltest.c` runs kernel modules against threads, a clock and
-   interrupts of its own, for what no PSP program gets into. A system call module in C includes `Core/HLE/HLEC.h`: the guest's memory
+   interrupts of its own, for what no PSP program gets into, and
+   `libretro/test/fstest.c` the devices of the PSP on directories of the host. A system call module in C includes `Core/HLE/HLEC.h`: the guest's memory
    (`Core/MemMapC.h`), the log (`LOG_HLE` for `Log::HLE`), save states (`state_section`), the
    `hleLog*` macros and `HLE_WRAPn`, which take the arguments out of the guest's registers. What
    has a SceUID starts with a `KernelObject` (`Core/HLE/KernelObject.h`), and the threads that

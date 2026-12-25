@@ -188,21 +188,21 @@ add_library(Core STATIC
 	ELF/ParamSFO.h
 	FileSystems/tlzrc.c
 	FileSystems/tlzrc.h
-	FileSystems/BlobFileSystem.cpp
+	FileSystems/BlobFileSystem.c
 	FileSystems/BlobFileSystem.h
 	FileSystems/BlockDevices.c
 	FileSystems/BlockDevices.h
 	FileSystems/IsoImage.c
 	FileSystems/IsoImage.h
-	FileSystems/DirectoryFileSystem.cpp
+	FileSystems/DirectoryFileSystem.c
 	FileSystems/DirectoryFileSystem.h
 	FileSystems/FileSystem.h
-	FileSystems/FileSystem.cpp
-	FileSystems/ISOFileSystem.cpp
+	FileSystems/FileSystem.c
+	FileSystems/ISOFileSystem.c
 	FileSystems/ISOFileSystem.h
-	FileSystems/MetaFileSystem.cpp
+	FileSystems/MetaFileSystem.c
 	FileSystems/MetaFileSystem.h
-	FileSystems/VirtualDiscFileSystem.cpp
+	FileSystems/VirtualDiscFileSystem.c
 	FileSystems/VirtualDiscFileSystem.h
 	Font/PGF.cpp
 	Font/PGF.h
@@ -437,7 +437,7 @@ add_library(Core STATIC
 	HW/MediaEngine.h
 	HW/MpegDemux.cpp
 	HW/MpegDemux.h
-	HW/MemoryStick.cpp
+	HW/MemoryStick.c
 	HW/MemoryStick.h
 	HW/SasAudio.c
 	HW/SasAudio.h

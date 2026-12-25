@@ -359,6 +359,10 @@ void state_string(PointerWrap *p, char *text, size_t size) {
 	text[size - 1] = 0;
 }
 
+void state_time(PointerWrap *p, struct tm *t) {
+	Do(*p, *t);
+}
+
 void state_skip(PointerWrap *p, size_t size) {
 	if (size > p->Remaining())
 		p->SetError(PointerWrap::ERROR_FAILURE);

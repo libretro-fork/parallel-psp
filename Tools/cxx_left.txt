@@ -19,10 +19,7 @@ Common/Data/Text/Parsers.cpp
 Common/Data/Text/WrapText.cpp
 Common/ExceptionHandlerSetup.cpp
 Common/FakeCPUDetect.cpp
-Common/File/AndroidContentURI.cpp
-Common/File/AndroidStorage.cpp
 Common/File/DirListing.cpp
-Common/File/DiskFree.cpp
 Common/File/FileDescriptor.cpp
 Common/File/FileUtil.cpp
 Common/File/Path.cpp
@@ -118,12 +115,6 @@ Core/Dialog/PSPScreenshotDialog.cpp
 Core/Dialog/SavedataParam.cpp
 Core/ELF/ElfReader.cpp
 Core/ELF/ParamSFO.cpp
-Core/FileSystems/BlobFileSystem.cpp
-Core/FileSystems/DirectoryFileSystem.cpp
-Core/FileSystems/FileSystem.cpp
-Core/FileSystems/ISOFileSystem.cpp
-Core/FileSystems/MetaFileSystem.cpp
-Core/FileSystems/VirtualDiscFileSystem.cpp
 Core/Font/PGF.cpp
 Core/HLE/AdhocLinkState.cpp
 Core/HLE/AtracCtx.cpp
@@ -171,7 +162,6 @@ Core/HW/AvcDecoder.cpp
 Core/HW/BufferQueue.cpp
 Core/HW/Display.cpp
 Core/HW/MediaEngine.cpp
-Core/HW/MemoryStick.cpp
 Core/HW/MpegDemux.cpp
 Core/HW/SimpleAudioDec.cpp
 Core/HW/TiledVideoSurface.cpp

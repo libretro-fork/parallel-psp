@@ -1045,12 +1045,12 @@ ReplayResult DumpExecute::Run() {
 
 static bool ReadCompressed(u32 fp, void *dest, size_t sz, uint32_t version) {
 	u32 compressed_size = 0;
-	if (pspFileSystem.ReadFile(fp, (u8 *)&compressed_size, sizeof(compressed_size)) != sizeof(compressed_size)) {
+	if (pspfs_read(fp, &compressed_size, sizeof(compressed_size), NULL) != sizeof(compressed_size)) {
 		return false;
 	}
 
 	u8 *compressed = new u8[compressed_size];
-	if (pspFileSystem.ReadFile(fp, compressed, compressed_size) != compressed_size) {
+	if (pspfs_read(fp, compressed, compressed_size, NULL) != compressed_size) {
 		delete[] compressed;
 		return false;
 	}
@@ -1070,18 +1070,18 @@ static u32 LoadReplay(const std::string &filename) {
 
 	retro_atomic_store_release_int(&g_cancelled, 0);
 
-	u32 fp = pspFileSystem.OpenFile(filename, FILEACCESS_READ);
+	u32 fp = pspfs_open(filename.c_str(), FILEACCESS_READ);
 	Header header;
-	pspFileSystem.ReadFile(fp, (u8 *)&header, sizeof(header));
+	pspfs_read(fp, &header, sizeof(header), NULL);
 	u32 version = header.version;
 
 	if (memcmp(header.magic, HEADER_MAGIC, sizeof(header.magic)) != 0 || header.version > VERSION || header.version < MIN_VERSION) {
 		ERROR_LOG(Log::GeDebugger, "Invalid GE dump or unsupported version");
-		pspFileSystem.CloseFile(fp);
+		pspfs_close(fp);
 		return 0;
 	}
 	if (header.version <= 3) {
-		pspFileSystem.SeekFile(fp, 12, FILEMOVE_BEGIN);
+		pspfs_seek(fp, 12, FILEMOVE_BEGIN);
 		memset(header.gameID, 0, sizeof(header.gameID));
 	}
 
@@ -1092,9 +1092,9 @@ static u32 LoadReplay(const std::string &filename) {
 	}
 
 	u32 sz = 0;
-	pspFileSystem.ReadFile(fp, (u8 *)&sz, sizeof(sz));
+	pspfs_read(fp, &sz, sizeof(sz), NULL);
 	u32 bufsz = 0;
-	pspFileSystem.ReadFile(fp, (u8 *)&bufsz, sizeof(bufsz));
+	pspfs_read(fp, &bufsz, sizeof(bufsz), NULL);
 
 	lastExecCommands.resize(sz);
 	lastExecPushbuf.resize(bufsz);
@@ -1103,7 +1103,7 @@ static u32 LoadReplay(const std::string &filename) {
 	truncated = truncated || !ReadCompressed(fp, lastExecCommands.data(), sizeof(Command) * sz, header.version);
 	truncated = truncated || !ReadCompressed(fp, lastExecPushbuf.data(), bufsz, header.version);
 
-	pspFileSystem.CloseFile(fp);
+	pspfs_close(fp);
 
 	if (truncated) {
 		ERROR_LOG(Log::GeDebugger, "Truncated GE dump detected - can't replay");

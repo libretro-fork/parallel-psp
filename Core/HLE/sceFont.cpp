@@ -169,14 +169,6 @@ public:
 		Init(data, dataSize, entry);
 	}
 
-	Font(const std::vector<u8> &data) {
-		Init(&data[0], data.size());
-	}
-
-	Font(const std::vector<u8> &data, const FontRegistryEntry &entry) {
-		Init(&data[0], data.size(), entry);
-	}
-
 	const PGFFontStyle &GetFontStyle() const { return style_; }
 
 	MatchQuality MatchesStyle(const PGFFontStyle &style) const {
@@ -830,14 +822,8 @@ static int GameFirmwareVersion() {
 bool NandFontsComplete() {
 	const int firmware = GameFirmwareVersion();
 
-	std::string_view fontDir(g_nandFontPath);
-	fontDir.remove_suffix(1);  // GetDirListing doesn't want the trailing slash.
-
-	bool dirExists = false;
-	const std::vector<PSPFileInfo> listing = pspFileSystem.GetDirListing(fontDir, &dirExists);
-	if (!dirExists) {
-		return false;
-	}
+	psp_dir_list_t listing;
+	bool complete = pspfs_list(g_nandFontPath, &listing);
 
 	for (const FontRegistryEntry &entry : fontRegistry) {
 		if (entry.ignoreIfMissing) {
@@ -850,18 +836,16 @@ bool NandFontsComplete() {
 			continue;
 		}
 		bool found = false;
-		for (const PSPFileInfo &file : listing) {
-			if (equalsNoCase(file.name, entry.fileName)) {
-				found = true;
-				break;
-			}
+		for (int i = 0; i < listing.count && !found; i++) {
+			found = !strcasecmp(listing.entries[i].name, entry.fileName);
 		}
-		if (!found) {
+		if (complete && !found) {
 			DEBUG_LOG(Log::sceFont, "%s missing from NAND (game wants firmware %d)", entry.fileName, firmware);
-			return false;
+			complete = false;
 		}
 	}
-	return true;
+	psp_dir_list_free(&listing);
+	return complete;
 }
 
 // Most UMDs carry a firmware updater, so if we're missing real fonts we can pull them out of
@@ -907,24 +891,26 @@ static void __LoadInternalFonts() {
 	const std::string fontOverridePath = "ms0:/PSP/flash0/font/";
 	const std::string gameFontPath = "disc0:/PSP_GAME/USRDIR/";
 
-	const bool checkClassicOverrides = pspFileSystem.GetFileInfo(fontOverridePath).exists;
+	const bool checkClassicOverrides = pspfs_exists(fontOverridePath.c_str());
 	if (checkClassicOverrides) {
 		WARN_LOG(Log::sceFont, "Classic font overrides active, ignoring NAND: %s", fontOverridePath.c_str());
 	} else if (!NandFontsComplete()) {
 		InstallFontsFromDiscUpdater();
 	}
 
-	if ((pspFileSystem.GetFileInfo("disc0:/PSP_GAME/USRDIR/zh_gb.pgf").exists) && (pspFileSystem.GetFileInfo("disc0:/PSP_GAME/USRDIR/oldfont.prx").exists)) {
+	if ((pspfs_exists("disc0:/PSP_GAME/USRDIR/zh_gb.pgf")) && (pspfs_exists("disc0:/PSP_GAME/USRDIR/oldfont.prx"))) {
 		for (size_t i = 0; i < ARRAY_SIZE(fontRegistry); i++) {
 			const FontRegistryEntry &entry = fontRegistry[i];
 			std::string fontFilename = gameFontPath + entry.fileName;
-			std::vector<u8> buffer;
-			if (pspFileSystem.ReadEntireFile(fontFilename, buffer) < 0) {
+			size_t size;
+			u8 *data = pspfs_read_file(fontFilename.c_str(), &size, false);
+			if (!data) {
 				ERROR_LOG(Log::sceFont, "Failed opening font %s", fontFilename.c_str());
 				continue;
 			}
-			DEBUG_LOG(Log::sceFont, "Loading internal font %s (%i bytes)", fontFilename.c_str(), (int)buffer.size());
-			internalFonts.push_back(new Font(buffer, entry));
+			DEBUG_LOG(Log::sceFont, "Loading internal font %s (%i bytes)", fontFilename.c_str(), (int)size);
+			internalFonts.push_back(new Font(data, size, entry));
+			free(data);
 			DEBUG_LOG(Log::sceFont, "Loaded font %s", fontFilename.c_str());
 			return;
 		}
@@ -932,32 +918,35 @@ static void __LoadInternalFonts() {
 
 	for (size_t i = 0; i < ARRAY_SIZE(fontRegistry); i++) {
 		const FontRegistryEntry &entry = fontRegistry[i];
-		std::vector<u8> buffer;
-		bool bufferRead = false;
-
+		size_t size;
 		std::string fontFilename = gameFontPath + entry.fileName;
-		bufferRead = pspFileSystem.ReadEntireFile(fontFilename, buffer, true) >= 0;
+		u8 *data = pspfs_read_file(fontFilename.c_str(), &size, true);
 
-		if (checkClassicOverrides && !bufferRead) {
+		if (checkClassicOverrides && !data) {
 			// No game font, let's try classic override path. NOTE: This is not recommended - use flash0.
 			fontFilename = fontOverridePath + entry.fileName;
-			bufferRead = pspFileSystem.ReadEntireFile(fontFilename, buffer, true) >= 0;
-		} else if (!bufferRead) {
+			data = pspfs_read_file(fontFilename.c_str(), &size, true);
+		} else if (!data) {
 			// The real fonts, from a firmware the user installed or that we took off a disc.
 			fontFilename = std::string(g_nandFontPath) + entry.fileName;
-			bufferRead = pspFileSystem.ReadEntireFile(fontFilename, buffer, true) >= 0;
+			data = pspfs_read_file(fontFilename.c_str(), &size, true);
 		}
 
-		if (!bufferRead) {
-			// No override, let's read fonts from assets from VFS.
-			fontFilename = std::string("flash0/font/") + entry.fileName;
-			bufferRead = g_VFS.ReadFileInto(fontFilename, &buffer);
+		if (data) {
+			DEBUG_LOG(Log::sceFont, "Loading internal font %s (%i bytes)", fontFilename.c_str(), (int)size);
+			internalFonts.push_back(new Font(data, size, entry));
+			free(data);
+			DEBUG_LOG(Log::sceFont, "Loaded font %s", fontFilename.c_str());
+			continue;
 		}
 
-		if (bufferRead) {
-			DEBUG_LOG(Log::sceFont, "Loading internal font %s (%i bytes)", fontFilename.c_str(), (int)buffer.size());
-			internalFonts.push_back(new Font(buffer, entry));
-
+		// No override, let's read fonts from assets from VFS.
+		fontFilename = std::string("flash0/font/") + entry.fileName;
+		data = g_VFS.ReadFile(fontFilename, &size);
+		if (data) {
+			DEBUG_LOG(Log::sceFont, "Loading internal font %s (%i bytes)", fontFilename.c_str(), (int)size);
+			internalFonts.push_back(new Font(data, size, entry));
+			delete[] data;
 			DEBUG_LOG(Log::sceFont, "Loaded font %s", fontFilename.c_str());
 		} else if (!entry.ignoreIfMissing) {
 			WARN_LOG(Log::sceFont, "Font file not found: %s", fontFilename.c_str());
@@ -1179,13 +1168,15 @@ static u32 sceFontOpenUserFile(u32 libHandle, const char *fileName, u32 mode, u3
 		WARN_LOG(Log::sceFont, "Loading file directly instead of using handlers: %s", fileName);
 	}
 
-	std::vector<u8> buffer;
-	if (pspFileSystem.ReadEntireFile(fileName, buffer) != 0) {
+	size_t size;
+	u8 *data = pspfs_read_file(fileName, &size, false);
+	if (!data) {
 		*errorCode = SCE_FONT_ERROR_HANDLER_OPEN_FAILED;
 		return hleLogError(Log::sceFont, 0, "file does not exist");
 	}
 
-	Font *f = new Font(buffer);
+	Font *f = new Font(data, size);
+	free(data);
 	FontOpenMode openMode = mode == 0 ? FONT_OPEN_USERFILE_HANDLERS : FONT_OPEN_USERFILE_FULL;
 	LoadedFont *font = fontLib->OpenFont(f, openMode, *errorCode);
 	if (font) {

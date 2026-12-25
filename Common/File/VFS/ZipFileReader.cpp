@@ -203,7 +203,6 @@ bool ZipFileReader::GetFileListing(std::string_view orig_path, std::vector<File:
 		// Remove the "inzip" part of the fullname.
 		info.fullName = Path(relativePath + dir);
 		info.exists = true;
-		info.isWritable = false;
 		info.isDirectory = true;
 		listing->push_back(info);
 	}
@@ -213,7 +212,6 @@ bool ZipFileReader::GetFileListing(std::string_view orig_path, std::vector<File:
 		info.name = fiter;
 		info.fullName = Path(relativePath + fiter);
 		info.exists = true;
-		info.isWritable = false;
 		info.isDirectory = false;
 		std::string ext = info.fullName.GetFileExtension();
 		if (filter) {
@@ -268,7 +266,6 @@ bool ZipFileReader::GetFileInfo(std::string_view path, File::FileInfo *info) {
 
 	// Clear some things to start.
 	info->isDirectory = false;
-	info->isWritable = false;
 	info->size = 0;
 
 	const int index = zip_file_.Find(temp_path);

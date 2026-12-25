@@ -26,7 +26,6 @@
 #include "Common/CommonTypes.h"
 
 class Path;
-class IFileSystem;
 
 // Unpacks the firmware image inside an official PSP updater (PSP/GAME/UPDATE/EBOOT.PBP).
 //

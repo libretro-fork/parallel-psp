@@ -33,6 +33,7 @@
 #include "Core/System.h"
 #include "Core/HDRemaster.h"
 #include "Core/SaveState.h"
+#include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/HLEHelperThread.h"
 #include "Core/HLE/FunctionWrappers.h"
@@ -48,7 +49,6 @@
 
 #include "Core/FileSystems/FileSystem.h"
 #include "Core/FileSystems/MetaFileSystem.h"
-#include "Core/FileSystems/DirectoryFileSystem.h"
 
 #include "ext/libkirk/amctrl.h"
 
@@ -209,10 +209,10 @@ extern const wait_kind_t asyncWaits;
 class FileNode : public KernelObject {
 public:
 	static const kernel_type_t *Type() { return &kernel_file_type; }
-	FileNode() {}
+	FileNode() { info.type = FILETYPE_NORMAL; }
 	~FileNode() {
 		if (handle != -1)
-			pspFileSystem.CloseFile(handle);
+			pspfs_close(handle);
 		pgd_close(pgdInfo);
 		wait_list_free(&waits);
 		uid_list_free(&syncWaits);
@@ -225,8 +225,7 @@ public:
 
 	const PSPFileInfo &FileInfo() {
 		if (!infoReady) {
-			info = pspFileSystem.GetFileInfo(fullpath);
-			if (!info.exists) {
+			if (!pspfs_info(fullpath.c_str(), &info)) {
 				ERROR_LOG(Log::IO, "File %s no longer exists when reading info", fullpath.c_str());
 			}
 			infoReady = true;
@@ -248,7 +247,8 @@ public:
 		Do(p, pendingAsyncResult);
 		Do(p, sectorBlockMode);
 		Do(p, closePending);
-		Do(p, info);
+		char infoName[PSP_PATH_SIZE]{};
+		psp_file_info_do_state(&p, &info, infoName, sizeof(infoName));
 		Do(p, openMode);
 		if (p.mode == p.MODE_READ) {
 			infoReady = info.exists;
@@ -294,7 +294,7 @@ public:
 	bool closePending = false;
 
 	bool infoReady = false;
-	PSPFileInfo info;
+	PSPFileInfo info{};
 	u32 openMode = 0;
 
 	u32 npdrm = 0;
@@ -339,7 +339,7 @@ static int GetIOTimingMethod() {
 }
 
 static void TellFsThreadEnded (SceUID threadID) {
-	pspFileSystem.ThreadEnded(threadID);
+	pspfs_thread_ended(threadID);
 }
 
 static FileNode *__IoGetFd(int fd, u32 &error) {
@@ -720,14 +720,6 @@ void __IoDoState(PointerWrap &p) {
 	}
 }
 
-static std::string IODetermineFilename(const FileNode *f) {
-	uint64_t offset = pspFileSystem.GetSeekPos(f->handle);
-	if ((pspFileSystem.DevType(f->handle) & PSPDevType::BLOCK) != 0) {
-		return StringFromFormat("%s offset 0x%08llx", f->fullpath.c_str(), offset * 2048);
-	}
-	return StringFromFormat("%s offset 0x%08llx", f->fullpath.c_str(), offset);
-}
-
 u32 __IoGetFileHandleFromId(u32 id, u32 &outError)
 {
 	FileNode *f = __IoGetFd(id, outError);
@@ -901,10 +893,10 @@ static u32 sceIoGetstat(const char *filename, u32 addr) {
 		}
 	}
 
-	const bool isFAT = pspFileSystem.FlagsFromFilename(filename) & FileSystemFlags::SIMULATE_FAT32;
+	const bool isFAT = pspfs_flags(filename) & FS_FLAG_SIMULATE_FAT32;
 	auto stat = PSPPointer<SceIoStat>::Create(addr);
-	PSPFileInfo info = pspFileSystem.GetFileInfo(filename);
-	if (info.exists) {
+	PSPFileInfo info;
+	if (pspfs_info(filename, &info)) {
 		if (stat.IsValid()) {
 			__IoGetStat(stat, info, isFAT);
 			return hleDelayResult(hleLogDebug(Log::sceIo, 0, "sector = %08x", info.startSector), "io getstat", usec);
@@ -936,7 +928,7 @@ static u32 sceIoChstat(const char *filename, u32 iostatptr, u32 changebits) {
 		haveWritable = true;
 	}
 	if (haveWritable) {
-		if (!pspFileSystem.SetFileWritable(filename, writable)) {
+		if (!pspfs_set_writable(filename, writable)) {
 			// Nothing to be done on a host that can't express it - Android content URIs, or a
 			// read-only filesystem. Hardware would have succeeded, so don't fail the call.
 			WARN_LOG(Log::sceIo, "sceIoChstat: could not make %s %s", filename, writable ? "writable" : "read-only");
@@ -960,7 +952,7 @@ static u32 npdrmRead(FileNode *f, u8 *data, int size) {
 	if (!pgd) {
 		// When pgdInfo is null, fall back to reading the file in non-encrypted mode
 		DEBUG_LOG(Log::IO, "npdrmRead: pgdInfo is null for file %s, reading as non-encrypted", f->fullpath.c_str());
-		return (u32)pspFileSystem.ReadFile(f->handle, data, size);
+		return (u32)pspfs_read(f->handle, data, size, NULL);
 	}
 	u32 block, offset, blockPos;
 	u32 remain_size, copy_size;
@@ -978,8 +970,8 @@ static u32 npdrmRead(FileNode *f, u8 *data, int size) {
 	
 		if(pgd->current_block!=block){
 			blockPos = block*pgd->block_size;
-			pspFileSystem.SeekFile(f->handle, (s32)pgd->data_offset+blockPos, FILEMOVE_BEGIN);
-			pspFileSystem.ReadFile(f->handle, pgd->block_buf, pgd->block_size);
+			pspfs_seek(f->handle, (s32)pgd->data_offset+blockPos, FILEMOVE_BEGIN);
+			pspfs_read(f->handle, pgd->block_buf, pgd->block_size, NULL);
 			pgd_decrypt_block(kirk, pgd, block);
 			pgd->current_block = block;
 		}
@@ -1005,20 +997,14 @@ static u32 npdrmRead(FileNode *f, u8 *data, int size) {
 // With dispatch suspended, a call fails in the driver when it tries to wait. The memory stick driver
 // returns SCE_KERNEL_ERROR_CAN_NOT_WAIT, while usbhostfs (host0: under PSPLink, what homebrew
 // developers run from) returns -1, which is what host0: does here too.
-static u32 IoDispatchDisabledError(const std::string &filename) {
-	std::string outPath;
-	IFileSystem *system = nullptr;
-	IFileSystem *host = pspFileSystem.GetSystem("host0:");
-	if (host && pspFileSystem.MapFilePath(filename, &outPath, &system) == 0 && system == host) {
-		return (u32)-1;
-	}
-	return SCE_KERNEL_ERROR_CAN_NOT_WAIT;
+static u32 IoDispatchDisabledError(const char *filename) {
+	return pspfs_is_host(filename) ? (u32)-1 : SCE_KERNEL_ERROR_CAN_NOT_WAIT;
 }
 
 int __IoOpenDelayUs(const char *filename) {
 	// UMD: Speed varies from 1-6ms.
 	// Card: Path depth matters, but typically between 10-13ms on a standard Pro Duo.
-	return pspFileSystem.FlagsFromFilename(filename) & FileSystemFlags::UMD ? 4000 : 10000;
+	return pspfs_flags(filename) & FS_FLAG_UMD ? 4000 : 10000;
 }
 
 int __IoReadDelayUs(int size) {
@@ -1055,7 +1041,6 @@ static bool __IoRead(int &result, int id, u32 data_addr, int size, int &us) {
 			result = SCE_KERNEL_ERROR_ILLEGAL_ADDR;
 			return true;
 		} else if (Memory::IsValidAddress(data_addr)) {
-			const std::string tag = "IoRead/" + IODetermineFilename(f);
 			u8 *data = (u8 *)Memory::GetPointerUnchecked(data_addr);
 			u32 validSize = Memory::ClampValidSizeAt(data_addr, size);
 			if (f->npdrm) {
@@ -1078,11 +1063,7 @@ static bool __IoRead(int &result, int id, u32 data_addr, int size, int &us) {
 				ioManager.ScheduleOperation(ev);
 				return false;
 			} else {
-				if (GetIOTimingMethod() != IOTIMING_REALISTIC) {
-					result = (int)pspFileSystem.ReadFile(f->handle, data, validSize);
-				} else {
-					result = (int)pspFileSystem.ReadFile(f->handle, data, validSize, us);
-				}
+				result = (int)pspfs_read(f->handle, data, validSize, GetIOTimingMethod() == IOTIMING_REALISTIC ? &us : nullptr);
 				currentMIPS->InvalidateICacheRangeDeferred(data_addr, validSize);
 				return true;
 			}
@@ -1114,7 +1095,7 @@ static u32 sceIoRead(int id, u32 data_addr, int size) {
 			return hleLogWarning(Log::sceIo, SCE_KERNEL_ERROR_ASYNC_BUSY, "async busy");
 		}
 		if (!__KernelIsDispatchEnabled()) {
-			return hleLogError(Log::sceIo, IoDispatchDisabledError(f->fullpath), "dispatch disabled");
+			return hleLogError(Log::sceIo, IoDispatchDisabledError(f->fullpath.c_str()), "dispatch disabled");
 		}
 		if (__IsInInterrupt()) {
 			return hleLogError(Log::sceIo, SCE_KERNEL_ERROR_ILLEGAL_CONTEXT, "inside interrupt");
@@ -1205,8 +1186,6 @@ static bool __IoWrite(int &result, int id, u32 data_addr, int size, int &us) {
 			return true;
 		}
 
-		const std::string tag = "IoWrite/" + IODetermineFilename(f);
-
 		if (f->isTTY) {
 			__IoWriteToHostOutput((const char *)data_ptr, validSize, size, "tty");
 			result = validSize;
@@ -1227,11 +1206,7 @@ static bool __IoWrite(int &result, int id, u32 data_addr, int size, int &us) {
 			ioManager.ScheduleOperation(ev);
 			return false;
 		} else {
-			if (GetIOTimingMethod() != IOTIMING_REALISTIC) {
-				result = (int)pspFileSystem.WriteFile(f->handle, (u8 *) data_ptr, validSize);
-			} else {
-				result = (int)pspFileSystem.WriteFile(f->handle, (u8 *) data_ptr, validSize, us);
-			}
+			result = (int)pspfs_write(f->handle, data_ptr, validSize);
 		}
 		return true;
 	} else {
@@ -1246,7 +1221,7 @@ static u32 sceIoWrite(int id, u32 data_addr, int size) {
 	FileNode *f = __IoGetFd(id, error);
 	if (id > 2 && f != NULL) {
 		if (!__KernelIsDispatchEnabled()) {
-			return hleLogError(Log::sceIo, IoDispatchDisabledError(f->fullpath), "dispatch disabled");
+			return hleLogError(Log::sceIo, IoDispatchDisabledError(f->fullpath.c_str()), "dispatch disabled");
 		}
 		if (__IsInInterrupt()) {
 			return hleLogError(Log::sceIo, SCE_KERNEL_ERROR_ILLEGAL_CONTEXT, "inside interrupt");
@@ -1306,7 +1281,7 @@ static u32 sceIoWriteAsync(int id, u32 data_addr, int size) {
 static u32 sceIoGetDevType(int id) {
 	if (id == PSP_STDOUT || id == PSP_STDERR || id == PSP_STDIN) {
 		DEBUG_LOG(Log::sceIo, "sceIoGetDevType(%d)", id);
-		return (u32)PSPDevType::FILE;
+		return PSP_DEV_FILE;
 	}
 
 	u32 error;
@@ -1316,9 +1291,9 @@ static u32 sceIoGetDevType(int id) {
 		// TODO: When would this return PSP_DEV_TYPE_ALIAS?
 		WARN_LOG(Log::sceIo, "sceIoGetDevType(%d - %s)", id, f->fullpath.c_str());
 		if (f->isTTY)
-			result = (u32)PSPDevType::FILE;
+			result = PSP_DEV_FILE;
 		else
-			result = (u32)pspFileSystem.DevType(f->handle) & (u32)PSPDevType::EMU_MASK;
+			result = (u32)pspfs_dev_type(f->handle) & PSP_DEV_EMU_MASK;
 	} else {
 		ERROR_LOG(Log::sceIo, "sceIoGetDevType: unknown id %d", id);
 		result = SCE_KERNEL_ERROR_BADF;
@@ -1345,7 +1320,7 @@ static u32 npdrmLseek(FileNode *f, s32 where, FileMove whence)
 
 	if (!f->pgdInfo) {
 		//WARN_LOG(Log::IO, "npdrmLseek: pgdInfo is null for file %s, seeking as non-encrypted", f->fullpath.c_str());
-		return (u32)pspFileSystem.SeekFile(f->handle, where, whence);
+		return (u32)pspfs_seek(f->handle, where, whence);
 	}
 	if(whence==FILEMOVE_BEGIN){
 		newPos = where;
@@ -1360,7 +1335,7 @@ static u32 npdrmLseek(FileNode *f, s32 where, FileMove whence)
 
 	f->pgdInfo->file_offset = newPos;
 	blockPos = newPos&~(f->pgdInfo->block_size-1);
-	pspFileSystem.SeekFile(f->handle, (s32)f->pgdInfo->data_offset+blockPos, whence);
+	pspfs_seek(f->handle, (s32)f->pgdInfo->data_offset+blockPos, whence);
 
 	return newPos;
 }
@@ -1374,7 +1349,7 @@ static s64 __IoLseekDest(FileNode *f, s64 offset, int whence, FileMove &seek) {
 		newPos = offset;
 		break;
 	case 1:
-		newPos = pspFileSystem.GetSeekPos(f->handle) + offset;
+		newPos = pspfs_tell(f->handle) + offset;
 		seek = FILEMOVE_CURRENT;
 		break;
 	case 2:
@@ -1407,7 +1382,7 @@ static s64 __IoLseek(SceUID id, s64 offset, int whence) {
 
 		if (newPos < 0)
 			return newPos;
-		return pspFileSystem.SeekFile(f->handle, (s32) offset, seek);
+		return pspfs_seek(f->handle, (s32) offset, seek);
 	} else {
 		return (s32) error;
 	}
@@ -1507,24 +1482,24 @@ static FileNode *__IoOpen(int &error, const char *filename, int flags, int mode)
 	// Characters FAT can't store make the memory stick driver reject the path outright rather than
 	// report a missing file (utility/savedata/idlist opens a file under "TEST99901A?C").
 	const char *colon = strchr(filename, ':');
-	if (colon && (pspFileSystem.FlagsFromFilename(filename) & FileSystemFlags::SIMULATE_FAT32) &&
+	if (colon && (pspfs_flags(filename) & FS_FLAG_SIMULATE_FAT32) &&
 		strpbrk(colon + 1, "?*<>|\"") != nullptr) {
 		error = SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT;
 		return nullptr;
 	}
 
-	PSPFileInfo info;
+	PSPFileInfo info{};
 	int h = -1;
 	bool isTTY = false;
 	// TODO: Technically, tty1, etc. too and space doesn't matter.
 	if (startsWithNoCase(filename, "tty0:")) {
-		info.name = filename;
+		info.type = FILETYPE_NORMAL;
 		info.access = 0777;
 		info.exists = true;
 
 		isTTY = true;
 	} else {
-		h = pspFileSystem.OpenFile(filename, (FileAccess)(access | (int)FileAccess::FILEACCESS_PPSSPP_QUIET));
+		h = pspfs_open(filename, access | FILEACCESS_PPSSPP_QUIET);
 		if (h < 0) {
 			error = h;
 			return nullptr;
@@ -1576,7 +1551,7 @@ static u32 sceIoOpen(const char *filename, int flags, int mode) {
 			//      TODO: Bad filename at root (disc0:/no.exist) should take ~200us.
 			// Card: Path depth matters, but typically between 10-13ms on a standard Pro Duo.
 			// TODO: If a UMD and spun down, this can easily take 1s+.
-			int delay = pspFileSystem.FlagsFromFilename(filename) & FileSystemFlags::UMD ? 6000 : 10000;
+			int delay = pspfs_flags(filename) & FS_FLAG_UMD ? 6000 : 10000;
 			return hleDelayResult(hleLogWarning(Log::sceIo, error, "file not found"), "file opened", delay);
 		} else {
 			return hleDelayResult(hleLogError(Log::sceIo, error), "file opened", 10000);
@@ -1589,8 +1564,7 @@ static u32 sceIoOpen(const char *filename, int flags, int mode) {
 		return hleDelayResult(hleLogError(Log::sceIo, id, "out of fds"), "file opened", 1000);
 	} else {
 		asyncParams[id].priority = asyncDefaultPriority;
-		IFileSystem *sys = pspFileSystem.GetSystemFromFilename(filename);
-		if (sys && !f->isTTY && (sys->DevType(f->handle) & (PSPDevType::BLOCK | PSPDevType::EMU_LBN))) {
+		if (!f->isTTY && pspfs_has_device(filename) && (pspfs_dev_type(f->handle) & (PSP_DEV_BLOCK | PSP_DEV_EMU_LBN))) {
 			// These are fast to open, no delay or even rescheduling happens.
 			return hleLogDebug(Log::sceIo, id);
 		}
@@ -1606,18 +1580,18 @@ static u32 sceIoClose(int id) {
 }
 
 static u32 sceIoRemove(const char *filename) {
-	if (!pspFileSystem.GetFileInfo(filename).exists) {
+	if (!pspfs_exists(filename)) {
 		return hleDelayResult(hleLogWarning(Log::sceIo, SCE_KERNEL_ERROR_ERRNO_FILE_NOT_FOUND), "file removed", 100);
 	}
 
-	pspFileSystem.RemoveFile(filename);
+	pspfs_remove(filename);
 	// TODO: This timing isn't necessarily accurate, low end for now.
 	return hleDelayResult(hleLogDebug(Log::sceIo, 0), "file removed", 100);
 }
 
 static u32 sceIoMkdir(const char *dirname, int mode) {
 	// TODO: Improve timing.
-	if (pspFileSystem.MkDir(dirname))
+	if (pspfs_make_dir(dirname))
 		return hleDelayResult(hleLogDebug(Log::sceIo, 0), "mkdir", 1000);
 	else
 		return hleDelayResult(hleLogWarning(Log::sceIo, SCE_KERNEL_ERROR_ERRNO_FILE_ALREADY_EXISTS), "mkdir", 1000);
@@ -1625,7 +1599,7 @@ static u32 sceIoMkdir(const char *dirname, int mode) {
 
 static u32 sceIoRmdir(const char *dirname) {
 	// TODO: Improve timing.
-	if (pspFileSystem.RmDir(dirname))
+	if (pspfs_remove_dir(dirname))
 		return hleDelayResult(hleLogDebug(Log::sceIo, 0), "rmdir", 1000);
 	else
 		return hleDelayResult(hleLogError(Log::sceIo, SCE_KERNEL_ERROR_ERRNO_FILE_NOT_FOUND), "rmdir", 1000);
@@ -1682,7 +1656,8 @@ static u32 sceIoDevctl(const char *name, int cmd, u32 argAddr, int argLen, u32 o
 		break;
 	case 0x01F20003:
 		if (Memory::IsValid4AlignedRange(argAddr, 4) && argLen >= 4) {
-			PSPFileInfo info = pspFileSystem.GetFileInfo("umd1:");
+			PSPFileInfo info;
+			pspfs_info("umd1:", &info);
 			Memory::WriteUnchecked_U32((u32) (info.size) - 1, outPtr);
 			return hleLogDebug(Log::sceIo, 0);
 		} else {
@@ -2107,15 +2082,15 @@ static u32 sceIoRename(const char *from, const char *to) {
 		return hleDelayResult(hleLogError(Log::sceIo, SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT, "wildcard in path"), "file renamed", 1000);
 	}
 
-	if (!pspFileSystem.GetFileInfo(from).exists)
+	if (!pspfs_exists(from))
 		return hleDelayResult(hleLogError(Log::sceIo, SCE_KERNEL_ERROR_ERRNO_FILE_NOT_FOUND), "file renamed", 1000);
 
 	// The PSP won't rename onto something that already exists, and renaming a file onto itself
 	// counts. Host rename() would happily replace the destination.
-	if (pspFileSystem.GetFileInfo(to).exists)
+	if (pspfs_exists(to))
 		return hleDelayResult(hleLogError(Log::sceIo, SCE_KERNEL_ERROR_ERRNO_FILE_ALREADY_EXISTS, "destination exists"), "file renamed", 1000);
 
-	int result = pspFileSystem.RenameFile(from, to);
+	int result = pspfs_rename(from, to);
 	if (result == (int)SCE_KERNEL_ERROR_XDEV) {
 		// Renaming across devices is refused up front, without the wait the other errors take.
 		return hleLogError(Log::sceIo, result, "cannot rename across devices");
@@ -2126,7 +2101,7 @@ static u32 sceIoRename(const char *from, const char *to) {
 }
 
 static u32 sceIoChdir(const char *dirname) {
-	return hleLogDebug(Log::sceIo, pspFileSystem.ChDir(dirname));
+	return hleLogDebug(Log::sceIo, pspfs_change_dir(dirname));
 }
 
 static int sceIoChangeAsyncPriority(int id, int priority) {
@@ -2390,15 +2365,23 @@ class DirListing : public KernelObject {
 public:
 	static const kernel_type_t *Type() { return &kernel_dir_listing_type; }
 	const char *GetName() { return name.c_str(); }
+	~DirListing() {
+		psp_dir_list_free(&listing);
+		free(shortNames_);
+	}
 
 	// The FAT short name for an entry, which games read out of d_private. Derived from the listing
 	// rather than stored, so it needs no savestate of its own - it's rebuilt on first use, which
 	// includes after loading a state.
-	const std::string &ShortName(int i) {
-		if (shortNames_.size() != listing.size()) {
-			GenerateFatShortNames(listing, &shortNames_);
+	const char *ShortName(int i) {
+		if (!shortNames_) {
+			shortNames_ = (fat_short_name_t *)malloc(listing.count * sizeof(fat_short_name_t));
+			if (shortNames_ && !fat_short_names(listing.entries, listing.count, shortNames_)) {
+				free(shortNames_);
+				shortNames_ = nullptr;
+			}
 		}
-		return shortNames_[i];
+		return shortNames_ ? shortNames_[i].text : "";
 	}
 
 	void DoState(PointerWrap &p) {
@@ -2408,22 +2391,17 @@ public:
 
 		Do(p, name);
 		Do(p, index);
-
-		// TODO: Is this the right way for it to wake up?
-		int count = (int) listing.size();
-		Do(p, count);
-		listing.resize(count);
-		for (int i = 0; i < count; ++i) {
-			listing[i].DoState(p);
-		}
+		psp_dir_list_do_state(&p, &listing);
+		if (p.mode == p.MODE_READ && (index < 0 || index > listing.count))
+			index = listing.count;
 	}
 
 	std::string name;
-	std::vector<PSPFileInfo> listing;
-	int index;
+	psp_dir_list_t listing{};
+	int index = 0;
 
 private:
-	std::vector<std::string> shortNames_;
+	fat_short_name_t *shortNames_ = nullptr;
 };
 
 static u32 sceIoDopen(const char *path) {
@@ -2432,18 +2410,15 @@ static u32 sceIoDopen(const char *path) {
 		return hleLogError(Log::sceIo, SCE_KERNEL_ERROR_ERRNO_FILE_NOT_FOUND, "nullptr file not found");
 	}
 
-	bool listingExists = false;
-	auto listing = pspFileSystem.GetDirListing(path, &listingExists);
-
-	if (!listingExists)
+	psp_dir_list_t listing;
+	if (!pspfs_list(path, &listing))
 		return hleLogWarning(Log::sceIo, SCE_KERNEL_ERROR_ERRNO_FILE_NOT_FOUND);
 
 	DirListing *dir = new DirListing();
 	SceUID id = kernelObjects.Create(dir);
 
 	dir->listing = listing;
-	dir->index = 0;
-	dir->name = std::string(path);
+	dir->name = path;
 
 	// Blacklist some directories that games should not be able to find out about.
 	// Speeds up directory iteration on slow Android Scoped Storage implementations :(
@@ -2463,28 +2438,21 @@ static u32 sceIoDopen(const char *path) {
 			"SHADERS",
 			"DRIVERS",
 		};
-		std::vector<PSPFileInfo> filtered;
-		for (const auto &entry : dir->listing) {
-			bool blacklisted = false;
-			for (auto black : pspFolderBlacklist) {
-				if (!strcasecmp(entry.name.c_str(), black)) {
-					blacklisted = true;
-					break;
-				}
-			}
+		int kept = 0;
+		for (int i = 0; i < dir->listing.count; i++) {
+			const PSPFileInfo &entry = dir->listing.entries[i];
 			// Also don't let games see a GAME directory in the root. This confuses Wipeout...
-			if (!strcasecmp(entry.name.c_str(), "GAME") && !strcmp(path, "ms0:")) {
-				blacklisted = true;
+			bool blacklisted = !strcasecmp(entry.name, "GAME") && !strcmp(path, "ms0:");
+			for (auto black : pspFolderBlacklist) {
+				blacklisted = blacklisted || !strcasecmp(entry.name, black);
 			}
-
 			if (!blacklisted) {
-				filtered.push_back(entry);
+				dir->listing.entries[kept++] = entry;
 			}
 		}
-
-		dir->listing = filtered;
+		dir->listing.count = kept;
 	}
-	
+
 	// TODO: The result is delayed only from the memstick, it seems.
 	return hleLogDebug(Log::sceIo, id);
 }
@@ -2512,21 +2480,21 @@ static u32 sceIoDread(int id, u32 dirent_addr) {
 		}
 		SceIoDirEnt *entry = (SceIoDirEnt*) Memory::GetPointerOrException(dirent_addr);
 
-		if (dir->index == (int) dir->listing.size()) {
+		if (dir->index == dir->listing.count) {
 			entry->d_name[0] = '\0';
 			return hleLogDebug(Log::sceIo, 0, "end");
 		}
 
-		PSPFileInfo &info = dir->listing[dir->index];
-		const bool isFATDir = pspFileSystem.FlagsFromFilename(dir->name) & FileSystemFlags::SIMULATE_FAT32;
+		const PSPFileInfo &info = dir->listing.entries[dir->index];
+		const bool isFATDir = pspfs_flags(dir->name.c_str()) & FS_FLAG_SIMULATE_FAT32;
 		__IoGetStat(&entry->d_stat, info, isFATDir);
 
-		strncpy(entry->d_name, info.name.c_str(), 256);
+		strncpy(entry->d_name, info.name, 256);
 		entry->d_name[255] = '\0';
 
 		// Only write d_private for memory stick
 		if (isFATDir) {
-			const std::string &shortName = dir->ShortName(dir->index);
+			const char *shortName = dir->ShortName(dir->index);
 			// write d_private for supporting Custom BGM
 			// ref JPCSP https://code.google.com/p/jpcsp/source/detail?r=3468
 			if (Memory::IsValidAddress(entry->d_private)){
@@ -2535,7 +2503,7 @@ static u32 sceIoDread(int id, u32 dirent_addr) {
 					// - [0..12] "8.3" file name (null-terminated), could be empty.
 					// - [13..???] long file name (null-terminated)
 
-					strcpy_limit((char*)Memory::GetPointerUnchecked(entry->d_private), shortName.c_str(), 13);
+					strcpy_limit((char*)Memory::GetPointerUnchecked(entry->d_private), shortName, 13);
 					strcpy_limit((char*)Memory::GetPointerUnchecked(entry->d_private + 13), (const char*)entry->d_name, ARRAY_SIZE(entry->d_name));
 				}
 				else {
@@ -2545,7 +2513,7 @@ static u32 sceIoDread(int id, u32 dirent_addr) {
 					// - [20..???] long file name (null-terminated)
 					auto size = Memory::ReadUnchecked_U32(entry->d_private);
 					if (size >= 1044) {
-						strcpy_limit((char*)Memory::GetPointerUnchecked(entry->d_private + 4), shortName.c_str(), 16);
+						strcpy_limit((char*)Memory::GetPointerUnchecked(entry->d_private + 4), shortName, 16);
 						strcpy_limit((char*)Memory::GetPointerUnchecked(entry->d_private + 20), (const char*)entry->d_name, ARRAY_SIZE(entry->d_name));
 					}
 				}
@@ -2603,14 +2571,14 @@ int __IoIoctl(u32 id, u32 cmd, u32 indataPtr, u32 inlen, u32 outdataPtr, u32 out
 		}
 
 		INFO_LOG(Log::sceIo, "ioctl: Decrypting PGD DRM files from '%s'", f->fullpath.c_str());
-		pspFileSystem.SeekFile(f->handle, (s32)f->pgd_offset, FILEMOVE_BEGIN);
-		pspFileSystem.ReadFile(f->handle, pgd_header, 0x90);
+		pspfs_seek(f->handle, (s32)f->pgd_offset, FILEMOVE_BEGIN);
+		pspfs_read(f->handle, pgd_header, 0x90, NULL);
 		KirkState *kirk = __ChnnlsvKirkState();
 		f->pgdInfo = pgd_open(kirk, pgd_header, 2, key_ptr);
 		if (!f->pgdInfo) {
 			f->npdrm = false;
 			f->pgd_offset = 0;  // Reset PGD offset so file can be read as regular file
-			pspFileSystem.SeekFile(f->handle, (s32)0, FILEMOVE_BEGIN);
+			pspfs_seek(f->handle, (s32)0, FILEMOVE_BEGIN);
 			if (memcmp(pgd_header, pgd_magic, 4) == 0) {
 				// File is PGD file, but key mismatch
 				ERROR_LOG(Log::sceIo, "%s is PGD file, but there's likely a key mismatch. Returning error.", f->fullpath.c_str());
@@ -2661,7 +2629,7 @@ int __IoIoctl(u32 id, u32 cmd, u32 indataPtr, u32 inlen, u32 outdataPtr, u32 out
 		// TODO: Should probably move this to something common between ISOFileSystem and VirtualDiscSystem.
 		DEBUG_LOG(Log::sceIo, "sceIoIoctl: Asked for file offset of file %d", id);
 		if (Memory::IsValidRange(outdataPtr, 4) && outlen >= 4) {
-			u32 offset = (u32)pspFileSystem.GetSeekPos(f->handle);
+			u32 offset = (u32)pspfs_tell(f->handle);
 			Memory::WriteUnchecked_U32(offset, outdataPtr);
 		} else {
 			return SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT;
@@ -2687,7 +2655,7 @@ int __IoIoctl(u32 id, u32 cmd, u32 indataPtr, u32 inlen, u32 outdataPtr, u32 out
 				// Not allowed to seek past the end of the file with this API.
 				return SCE_KERNEL_ERROR_ERRNO_IO_ERROR;
 			}
-			pspFileSystem.SeekFile(f->handle, (s32)seekInfo->offset, seek);
+			pspfs_seek(f->handle, (s32)seekInfo->offset, seek);
 		} else {
 			return SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT;
 		}
@@ -2743,7 +2711,7 @@ int __IoIoctl(u32 id, u32 cmd, u32 indataPtr, u32 inlen, u32 outdataPtr, u32 out
 		// TODO: Should probably move this to something common between ISOFileSystem and VirtualDiscSystem.
 		INFO_LOG(Log::sceIo, "sceIoIoctl: Sector tell from file %i", id);
 		if (Memory::IsValidRange(outdataPtr, 4) && outlen >= 4) {
-			Memory::WriteUnchecked_U32((u32)pspFileSystem.GetSeekPos(f->handle), outdataPtr);
+			Memory::WriteUnchecked_U32((u32)pspfs_tell(f->handle), outdataPtr);
 		} else {
 			return SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT;
 		}
@@ -2793,7 +2761,7 @@ int __IoIoctl(u32 id, u32 cmd, u32 indataPtr, u32 inlen, u32 outdataPtr, u32 out
 				// Not allowed to seek past the end of the file with this API.
 				return SCE_KERNEL_ERROR_ERRNO_INVALID_FILE_SIZE;
 			}
-			pspFileSystem.SeekFile(f->handle, (s32)seekInfo->offset, seek);
+			pspfs_seek(f->handle, (s32)seekInfo->offset, seek);
 		} else {
 			return SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT;
 		}
@@ -2801,7 +2769,7 @@ int __IoIoctl(u32 id, u32 cmd, u32 indataPtr, u32 inlen, u32 outdataPtr, u32 out
 
 	default:
 		{
-			int result = pspFileSystem.Ioctl(f->handle, cmd, indataPtr, inlen, outdataPtr, outlen, usec);
+			int result = pspfs_ioctl(f->handle, cmd, outdataPtr, outlen);
 			if (result == (int)SCE_KERNEL_ERROR_ERRNO_FUNCTION_NOT_SUPPORTED) {
 				ERROR_LOG(Log::sceIo, "UNIMPL 0=sceIoIoctl id: %08x, cmd %08x, indataPtr %08x, inlen %08x, outdataPtr %08x, outLen %08x", id,cmd,indataPtr,inlen,outdataPtr,outlen);
 			}
@@ -2941,16 +2909,15 @@ static int IoAsyncFinish(int id) {
 				us = 80;
 				break;
 			}
-			const std::string filename = Memory::GetCharPointerUnchecked(params.open.filenameAddr);
-			IFileSystem *sys = pspFileSystem.GetSystemFromFilename(filename);
-			if (sys) {
+			const char *filename = Memory::GetCharPointerUnchecked(params.open.filenameAddr);
+			if (pspfs_has_device(filename)) {
 				if (f->asyncResult == (int)SCE_KERNEL_ERROR_ERRNO_FILE_NOT_FOUND) {
-					us = sys->Flags() & FileSystemFlags::UMD ? 6000 : 10000;
-				} else if (sys->DevType(f->handle) & (PSPDevType::BLOCK | PSPDevType::EMU_LBN)) {
+					us = pspfs_flags(filename) & FS_FLAG_UMD ? 6000 : 10000;
+				} else if (pspfs_dev_type(f->handle) & (PSP_DEV_BLOCK | PSP_DEV_EMU_LBN)) {
 					// These are fast to open, no delay or even rescheduling happens.
 					us = 80;
 				} else {
-					us = sys->Flags() & FileSystemFlags::UMD ? 4000 : 10000;
+					us = pspfs_flags(filename) & FS_FLAG_UMD ? 4000 : 10000;
 				}
 			} else {
 				us = 80;

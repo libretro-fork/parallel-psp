@@ -18,7 +18,6 @@
 
 #include "Core/Core.h"
 
-#include "Common/File/AndroidContentURI.h"
 #include "Common/Data/Text/I18n.h"
 #include "Common/File/FileUtil.h"
 #include "Common/StringUtils.h"
@@ -127,12 +126,14 @@ void DumpDiscCancel() {
 }
 
 bool MountGameISO(file_loader_t *fileLoader, block_device_t *device, std::string *errorString) {
-	std::shared_ptr<IFileSystem> fileSystem;
-	std::shared_ptr<IFileSystem> blockSystem;
+	static const char *const blockDevices[] = { "umd0:", "umd1:", "umd:" };
 
 	if (fileLoader->is_directory) {
-		fileSystem = std::make_shared<VirtualDiscFileSystem>(&pspFileSystem, Path(fileLoader->path));
-		blockSystem = fileSystem;
+		file_system_t *disc = virtual_disc_file_system(fileLoader->path);
+		for (const char *name : blockDevices) {
+			pspfs_mount(name, disc);
+		}
+		pspfs_mount("disc0:", disc);
 	} else {
 		if (!device) {
 			char error[512];
@@ -144,30 +145,25 @@ bool MountGameISO(file_loader_t *fileLoader, block_device_t *device, std::string
 			}
 		}
 
-		auto iso = std::make_shared<ISOFileSystem>(&pspFileSystem, device);
-		fileSystem = iso;
-		blockSystem = std::make_shared<ISOBlockSystem>(iso);
+		file_system_t *iso = iso_file_system(device);
+		for (const char *name : blockDevices) {
+			pspfs_mount_whole(name, iso);
+		}
+		pspfs_mount("disc0:", iso);
 	}
-
-	pspFileSystem.Mount("umd0:", blockSystem);
-	pspFileSystem.Mount("umd1:", blockSystem);
-	pspFileSystem.Mount("umd:", blockSystem);
-	pspFileSystem.Mount("disc0:", fileSystem);
 	return true;
 }
 
 bool LoadParamSFOFromDisc() {
-	std::string sfoPath("disc0:/PSP_GAME/PARAM.SFO");
-	PSPFileInfo fileInfo = pspFileSystem.GetFileInfo(sfoPath.c_str());
-	if (fileInfo.exists) {
-		std::vector<u8> paramsfo;
-		pspFileSystem.ReadEntireFile(sfoPath, paramsfo);
-		if (g_paramSFO.ReadSFO(paramsfo)) {
-			g_paramSFORaw = g_paramSFO;
-			return true;
-		}
+	static const char *const sfoPath = "disc0:/PSP_GAME/PARAM.SFO";
+	size_t size;
+	u8 *sfo = pspfs_exists(sfoPath) ? pspfs_read_file(sfoPath, &size, false) : nullptr;
+	const bool success = sfo && size && g_paramSFO.ReadSFO(sfo, size);
+	free(sfo);
+	if (success) {
+		g_paramSFORaw = g_paramSFO;
 	}
-	return false;
+	return success;
 }
 
 // We gather the game info before actually loading/booting the ISO
@@ -191,18 +187,18 @@ void InitMemorySizeForGame() {
 		if (umdData.empty()) {
 			// A real UMD_DATA.BIN is a few dozen bytes - it's just the disc ID line matched below.
 			// Check the size first: this comes off the disc image, which is not something we trust,
-			// and ReadEntireFile has no limit of its own - it would resize a vector to whatever the
-			// image claims, and the string copy after it doubles that.
+			// and pspfs_read_file has no limit of its own.
 			const s64 MAX_UMD_DATA_SIZE = 4096;
-			const PSPFileInfo info = pspFileSystem.GetFileInfo("disc0:/UMD_DATA.BIN");
+			PSPFileInfo info;
+			pspfs_info("disc0:/UMD_DATA.BIN", &info);
 			if (info.exists && info.size > MAX_UMD_DATA_SIZE) {
 				WARN_LOG(Log::Loader, "Ignoring implausibly large UMD_DATA.BIN (%lld bytes)", (long long)info.size);
 			} else if (info.exists) {
-				std::vector<u8> umdDataBin;
-				// .data() rather than &umdDataBin[0] - the file can legitimately be empty, and
-				// indexing an empty vector is undefined.
-				if (pspFileSystem.ReadEntireFile("disc0:/UMD_DATA.BIN", umdDataBin) >= 0) {
-					umdData = std::string((const char *)umdDataBin.data(), umdDataBin.size());
+				size_t size;
+				u8 *data = pspfs_read_file("disc0:/UMD_DATA.BIN", &size, false);
+				if (data) {
+					umdData = std::string((const char *)data, size);
+					free(data);
 				}
 			}
 		}
@@ -296,7 +292,7 @@ static const char * const altBootNames[] = {
 // everything else.
 
 static bool ReadPBPParamSFO(const std::string &path, ParamSFOData *sfo) {
-	const int fd = pspFileSystem.OpenFile(path, FILEACCESS_READ);
+	const int fd = pspfs_open(path.c_str(), FILEACCESS_READ);
 	if (fd < 0) {
 		return false;
 	}
@@ -305,20 +301,20 @@ static bool ReadPBPParamSFO(const std::string &path, ParamSFOData *sfo) {
 	// A PBP starts with its magic, a version, and eight little-endian subfile offsets. PARAM.SFO
 	// is the first subfile, so it runs from its own offset to ICON0.PNG's.
 	u8 header[0x28];
-	if (pspFileSystem.ReadFile(fd, header, sizeof(header)) == sizeof(header) && !memcmp(header, "\0PBP", 4)) {
+	if (pspfs_read(fd, header, sizeof(header), NULL) == sizeof(header) && !memcmp(header, "\0PBP", 4)) {
 		u32_le sfoOffset, iconOffset;
 		memcpy(&sfoOffset, header + 0x08, sizeof(sfoOffset));
 		memcpy(&iconOffset, header + 0x0C, sizeof(iconOffset));
 		const u32 sfoSize = iconOffset - sfoOffset;
 		if (sfoOffset >= sizeof(header) && iconOffset > sfoOffset && sfoSize <= 64 * 1024) {
 			std::vector<u8> sfoData(sfoSize);
-			if (pspFileSystem.SeekFile(fd, sfoOffset, FILEMOVE_BEGIN) >= 0 &&
-				pspFileSystem.ReadFile(fd, sfoData.data(), sfoSize) == sfoSize) {
+			if (pspfs_seek(fd, sfoOffset, FILEMOVE_BEGIN) >= 0 &&
+				pspfs_read(fd, sfoData.data(), sfoSize, NULL) == sfoSize) {
 				success = sfo->ReadSFO(sfoData);
 			}
 		}
 	}
-	pspFileSystem.CloseFile(fd);
+	pspfs_close(fd);
 	return success;
 }
 
@@ -328,7 +324,7 @@ static std::string FindGameUpdatePBOOT(const std::string &discId, const std::str
 		return std::string();
 	}
 	const std::string path = "ms0:/PSP/GAME/" + discId + "/PBOOT.PBP";
-	if (!pspFileSystem.GetFileInfo(path).exists) {
+	if (!pspfs_exists(path.c_str())) {
 		return std::string();
 	}
 
@@ -369,7 +365,7 @@ bool Load_PSP_ISO(file_loader_t *fileLoader, std::string *error_string) {
 
 		// Bypass Chinese translation patches, see comment above.
 		for (size_t i = 0; i < ARRAY_SIZE(altBootNames); i++) {
-			if (pspFileSystem.GetFileInfo(altBootNames[i]).exists) {
+			if (pspfs_exists(altBootNames[i])) {
 				WARN_LOG(Log::Boot, "Bypassing suspected translation patch. Booting '%s' instead of '%s'.", altBootNames[i], bootpath.c_str());
 				bootpath = altBootNames[i];
 				// break;  // should have a break here, but it would effectively reverse the evaluation order.
@@ -377,25 +373,25 @@ bool Load_PSP_ISO(file_loader_t *fileLoader, std::string *error_string) {
 		}
 
 		// Bypass another more dangerous one where the file is in USRDIR - this could collide with files in some game.
-		if (id == "NPJH50624" && pspFileSystem.GetFileInfo("disc0:/PSP_GAME/USRDIR/PAKFILE2.BIN").exists) {
+		if (id == "NPJH50624" && pspfs_exists("disc0:/PSP_GAME/USRDIR/PAKFILE2.BIN")) {
 			bootpath = "disc0:/PSP_GAME/USRDIR/PAKFILE2.BIN";
 		}
-		if (id == "NPJH00100" && pspFileSystem.GetFileInfo("disc0:/PSP_GAME/USRDIR/DATA/GIM/GBL").exists) {
+		if (id == "NPJH00100" && pspfs_exists("disc0:/PSP_GAME/USRDIR/DATA/GIM/GBL")) {
 			bootpath = "disc0:/PSP_GAME/USRDIR/DATA/GIM/GBL";
 		}
 
 		bool hasEncrypted = false;
 		int fd;
-		if ((fd = pspFileSystem.OpenFile(bootpath, FILEACCESS_READ)) >= 0) {
+		if ((fd = pspfs_open(bootpath.c_str(), FILEACCESS_READ)) >= 0) {
 			u8 head[4]{};
 			// A file shorter than the magic used to leave head partly uninitialized, and then decided
 			// which boot file to use by comparing against it.
-			if (pspFileSystem.ReadFile(fd, head, sizeof(head)) == sizeof(head)) {
+			if (pspfs_read(fd, head, sizeof(head), NULL) == sizeof(head)) {
 				if (memcmp(head, "~PSP", 4) == 0 || memcmp(head, "\x7F""ELF", 4) == 0) {
 					hasEncrypted = true;
 				}
 			}
-			pspFileSystem.CloseFile(fd);
+			pspfs_close(fd);
 		}
 
 		if (!hasEncrypted) {
@@ -405,18 +401,19 @@ bool Load_PSP_ISO(file_loader_t *fileLoader, std::string *error_string) {
 	}
 
 	// Fail early with a clearer message for some types of ISOs.
-	if (!pspFileSystem.GetFileInfo(bootpath).exists) {
+	if (!pspfs_exists(bootpath.c_str())) {
 		// Can't tell for sure if it's PS1 or PS2, but doesn't much matter.
-		if (pspFileSystem.GetFileInfo("disc0:/SYSTEM.CNF;1").exists || pspFileSystem.GetFileInfo("disc0:/PSX.EXE;1").exists) {
+		if (pspfs_exists("disc0:/SYSTEM.CNF;1") || pspfs_exists("disc0:/PSX.EXE;1")) {
 			*error_string = "PPSSPP plays PSP games, not PlayStation 1 or 2 games.";
-		} else if (pspFileSystem.GetFileInfo("disc0:/UMD_VIDEO/PLAYLIST.UMD").exists) {
+		} else if (pspfs_exists("disc0:/UMD_VIDEO/PLAYLIST.UMD")) {
 			*error_string = "PPSSPP doesn't support UMD Video.";
-		} else if (pspFileSystem.GetFileInfo("disc0:/UMD_AUDIO/PLAYLIST.UMD").exists) {
+		} else if (pspfs_exists("disc0:/UMD_AUDIO/PLAYLIST.UMD")) {
 			*error_string = "PPSSPP doesn't support UMD Music.";
-		} else if (pspFileSystem.GetDirListing("disc0:/").empty()) {
-			*error_string = "Not a valid disc image.";
 		} else {
-			*error_string = "A PSP game couldn't be found on the disc.";
+			psp_dir_list_t listing;
+			pspfs_list("disc0:/", &listing);
+			*error_string = listing.count ? "A PSP game couldn't be found on the disc." : "Not a valid disc image.";
+			psp_dir_list_free(&listing);
 		}
 		return false;
 	}
@@ -429,13 +426,7 @@ bool Load_PSP_ISO(file_loader_t *fileLoader, std::string *error_string) {
 	return __KernelLoadExec(currentMIPS, bootpath.c_str(), 0, &PSP_CoreParameter().errorString);
 }
 
-// TODO: Move this to common. Merge with ResolvePath?
 static Path NormalizePath(const Path &path) {
-	if (path.Type() != PathType::NATIVE) {
-		// Nothing to do - these can't be non-normalized.
-		return path;
-	}
-
 #ifdef _WIN32
 	const std::wstring wpath = path.ToWString();
 	std::wstring buf;
@@ -468,10 +459,6 @@ bool Load_PSP_ELF_PBP(file_loader_t *fileLoader, std::string_view discId, bool l
 	std::string path = full_path.GetDirectory();
 	std::string file = full_path.GetFilename();
 
-	if (full_path.Type() == PathType::CONTENT_URI) {
-		path = AndroidContentURI(full_path.GetDirectory()).FilePath();
-	}
-
 	// TODO: More robust check.
 	size_t pos = path.find("PSP/GAME/");
 	std::string ms_path;
@@ -482,9 +469,8 @@ bool Load_PSP_ELF_PBP(file_loader_t *fileLoader, std::string_view discId, bool l
 		ms_path = "host0:/";
 	}
 
-	pspFileSystem.SetStartingDirectory(ms_path);
-	auto fs = std::make_shared<DirectoryFileSystem>(&pspFileSystem, full_path.NavigateUp(), FileSystemFlags::SIMULATE_FAT32 | FileSystemFlags::CARD);
-	pspFileSystem.Mount("host0:", fs);
+	pspfs_set_starting_directory(ms_path.c_str());
+	pspfs_mount("host0:", directory_file_system(full_path.NavigateUp().c_str(), FS_FLAG_SIMULATE_FAT32 | FS_FLAG_CARD));
 
 	std::string finalName = ms_path + file;
 
@@ -534,8 +520,7 @@ bool Load_PSP_ELF_PBP(file_loader_t *fileLoader, std::string_view discId, bool l
 }
 
 bool Load_PSP_GE_Dump(file_loader_t *fileLoader, std::string *error_string) {
-	auto umd = std::make_shared<BlobFileSystem>(&pspFileSystem, fileLoader, "data.ppdmp");
-	pspFileSystem.Mount("disc0:", umd);
+	pspfs_mount("disc0:", blob_file_system(fileLoader, "data.ppdmp"));
 
 	return __KernelLoadGEDump(currentMIPS, "disc0:/data.ppdmp", &PSP_CoreParameter().errorString);
 }

@@ -24,6 +24,7 @@
 
 #include "Common/CommonTypes.h"
 #include "Core/ELF/ParamSFO.h"
+#include "Core/FileSystems/FileSystem.h"
 #include "Core/MemMap.h"
 #include "Core/HLE/sceRtc.h"
 #include "Core/Dialog/PSPDialog.h"
@@ -33,7 +34,6 @@
 #undef st_mtime
 
 class PPGeImage;
-struct PSPFileInfo;
 typedef u32_le SceSize_le;
 
 enum SceUtilitySavedataType
@@ -362,8 +362,8 @@ public:
 
 private:
 	void Clear();
-	void SetFileInfo(int idx, PSPFileInfo &info, const std::string &saveName, const std::string &saveDir = "");
-	void SetFileInfo(SaveFileInfo &saveInfo, PSPFileInfo &info, const std::string &saveName, const std::string &saveDir = "");
+	void SetFileInfo(int idx, const PSPFileInfo &info, const std::string &saveName, const std::string &saveDir = "");
+	void SetFileInfo(SaveFileInfo &saveInfo, const PSPFileInfo &info, const std::string &saveName, const std::string &saveDir = "");
 	void ClearFileInfo(SaveFileInfo &saveInfo, const std::string &saveName);
 	PSPFileInfo GetSaveInfo(const std::string &saveDir);
 

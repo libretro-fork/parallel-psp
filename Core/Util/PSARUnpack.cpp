@@ -25,6 +25,7 @@
 #include "Common/Data/Text/I18n.h"
 #include "Common/File/DirListing.h"
 #include "Common/File/FileUtil.h"
+#include "Common/File/HostFile.h"
 #include "Common/File/Path.h"
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
@@ -34,7 +35,8 @@
 #include "Core/ELF/PBPReader.h"
 #include "Core/ELF/PrxDecrypter.h"
 #include "Core/FileSystems/BlockDevices.h"
-#include "Core/FileSystems/ISOFileSystem.h"
+#include "Core/FileSystems/IsoImage.h"
+#include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/System.h"
 #include "Core/Util/PSARUnpack.h"
@@ -915,36 +917,29 @@ static std::string VersionFromSFO(const std::vector<u8> &sfo) {
 
 // Opens filename as a disc image, if it is one. Returns null otherwise, which is the normal
 // outcome for a PBP or a loose DATA.BIN.
-static ISOFileSystem *OpenDisc(file_loader_t *loader, IHandleAllocator *hAlloc) {
+static iso_image_t *OpenDisc(file_loader_t *loader) {
 	char error[512];
+	const char *isoError;
 	block_device_t *device = block_device_open(loader, error, sizeof(error));
 	if (!device) {
 		return nullptr;
 	}
-	ISOFileSystem *iso = new ISOFileSystem(hAlloc, device);
-	if (!iso->GetFileInfo("/" + std::string(UPDATE_DIR_SUFFIX)).exists) {
-		delete iso;
+	iso_image_t *iso = iso_image_open(device, &isoError);
+	if (!iso || !iso_image_find_str(iso, UPDATE_DIR_SUFFIX)) {
+		iso_image_close(iso);
+		block_device_close(device);
 		return nullptr;
 	}
 	return iso;
 }
 
-static bool ReadWholeFile(IFileSystem *fs, const char *path, std::vector<u8> *out) {
-	const PSPFileInfo info = fs->GetFileInfo(path);
-	if (!info.exists || info.size == 0 || info.size > PSAR_MAX_DISC_FILE_BYTES) {
+static bool ReadWholeFile(iso_image_t *iso, const char *path, std::vector<u8> *out) {
+	const iso_entry_t *entry = iso_image_find_str(iso, path);
+	if (!entry || entry->size <= 0 || entry->size > PSAR_MAX_DISC_FILE_BYTES) {
 		return false;
 	}
-	const int handle = fs->OpenFile(path, FILEACCESS_READ);
-	if (handle < 0) {
-		return false;
-	}
-	out->resize((size_t)info.size);
-	const size_t read = fs->ReadFile(handle, out->data(), info.size);
-	fs->CloseFile(handle);
-	if (read != (size_t)info.size) {
-		out->clear();
-		return false;
-	}
+	out->resize((size_t)entry->size);
+	block_device_read_bytes(iso->device, (u64)entry->first_sector * BLOCK_DEVICE_SECTOR, out->size(), out->data());
 	return true;
 }
 
@@ -957,15 +952,16 @@ static bool ReadUpdaterPSAR(const Path &filename, std::vector<u8> *psar, std::st
 		return false;
 	}
 
-	SequentialHandleAllocator hAlloc;
-	if (ISOFileSystem *disc = OpenDisc(loader, &hAlloc)) {
+	if (iso_image_t *disc = OpenDisc(loader)) {
 		// A game disc with an updater on it.
 		std::vector<u8> sfo;
-		if (sfoVersion && ReadWholeFile(disc, ("/" + std::string(UPDATE_SFO_SUFFIX)).c_str(), &sfo)) {
+		if (sfoVersion && ReadWholeFile(disc, UPDATE_SFO_SUFFIX, &sfo)) {
 			*sfoVersion = VersionFromSFO(sfo);
 		}
-		const bool ok = ReadWholeFile(disc, ("/" + std::string(UPDATE_PSAR_SUFFIX)).c_str(), psar);
-		delete disc;
+		const bool ok = ReadWholeFile(disc, UPDATE_PSAR_SUFFIX, psar);
+		block_device_t *device = disc->device;
+		iso_image_close(disc);
+		block_device_close(device);
 		file_loader_close(loader);
 		if (!ok) {
 			*error = "No updater on the disc " + filename.ToString();
@@ -1174,36 +1170,35 @@ std::string BundledUpdateInfo::Describe() const {
 	}
 	std::string desc = version.empty() ? "?" : version;
 	if (mtime != 0) {
-		const time_t t = (time_t)mtime;
 		tm local{};
-		localtime_r(&t, &local);
+		host_local_time(mtime, &local);
 		desc += StringFromFormat(" (%04d-%02d-%02d)", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday);
 	}
 	return desc;
 }
 
-// The mounted disc, i.e. the game that's running. Everything here goes through pspFileSystem
+// The mounted disc, i.e. the game that's running. Everything here goes through its files
 // rather than opening the image again - it's already open, and for a folder-based or otherwise
 // unusual "disc" there may be no image to open.
 static bool ReadFromMountedDisc(const char *suffix, std::vector<u8> *out) {
-	if (pspFileSystem.ReadEntireFile(std::string("disc0:/") + suffix, *out, true) < 0) {
-		out->clear();
-		return false;
-	}
-	return !out->empty();
+	size_t size;
+	u8 *data = pspfs_read_file((std::string("disc0:/") + suffix).c_str(), &size, true);
+	out->assign(data, data + size);
+	free(data);
+	return size != 0;
 }
 
 // Just the front of a file on the mounted disc. DATA.BIN is around a hundred MB, and the version
 // we're after lives in its first record.
 static bool ReadHeadFromMountedDisc(const char *suffix, size_t bytes, std::vector<u8> *out) {
-	const int fd = pspFileSystem.OpenFile(std::string("disc0:/") + suffix, FILEACCESS_READ);
+	const int fd = pspfs_open((std::string("disc0:/") + suffix).c_str(), FILEACCESS_READ);
 	if (fd < 0) {
 		return false;
 	}
 	out->resize(bytes);
-	const size_t read = pspFileSystem.ReadFile(fd, out->data(), (s64)bytes);
-	pspFileSystem.CloseFile(fd);
-	out->resize(std::min(read, bytes));
+	const s64 read = std::max(pspfs_read(fd, out->data(), (s64)bytes, NULL), (s64)0);
+	pspfs_close(fd);
+	out->resize(std::min((size_t)read, bytes));
 	return !out->empty();
 }
 
@@ -1231,7 +1226,7 @@ static std::string ReadUpdaterVersionFromArchiveHeader() {
 }
 
 bool MountedDiscHasUpdater() {
-	return pspFileSystem.GetFileInfo(std::string("disc0:/") + UPDATE_PSAR_SUFFIX).exists;
+	return pspfs_exists((std::string("disc0:/") + UPDATE_PSAR_SUFFIX).c_str());
 }
 
 std::string ReadMountedDiscUpdaterVersion() {
@@ -1307,9 +1302,7 @@ static bool SwapStagingIntoPlace(const Path &nandRoot, const Path &staging, std:
 				return false;
 			}
 		}
-		// MoveIfFast rather than Rename: the two are in different directories, which plain
-		// Rename refuses for content URIs, and this is the same-name case MoveIfFast handles.
-		if (!File::MoveIfFast(entry.fullName, destination)) {
+		if (!File::Rename(entry.fullName, destination)) {
 			*error = "Couldn't move " + entry.fullName.ToString() + " into place";
 			return false;
 		}

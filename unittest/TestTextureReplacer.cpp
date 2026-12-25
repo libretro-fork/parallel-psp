@@ -50,7 +50,7 @@ static bool WriteIni(const Path &packDir, const char *iniContent) {
 
 static bool CreateTestPack(const Path &packDir) {
 	File::DeleteDirRecursively(packDir);
-	if (!File::CreateDir(packDir)) {
+	if (!File::CreateFullPath(packDir)) {
 		return false;
 	}
 

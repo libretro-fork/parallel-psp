@@ -43,15 +43,16 @@ const u32 PSP_UTILITY_GAMEDATA_MODE_SHOW_PROGRESS = 1;
 
 static const std::string SFO_FILENAME = "PARAM.SFO";
 
-static std::vector<std::string> GetPSPFileList(std::string_view dirpath) {
+static std::vector<std::string> GetPSPFileList(const char *dirpath) {
 	std::vector<std::string> FileList;
-	auto Fileinfos = pspFileSystem.GetDirListing(dirpath);
-	FileList.reserve(Fileinfos.size());
+	psp_dir_list_t list;
+	pspfs_list(dirpath, &list);
+	FileList.reserve(list.count);
 
-	for (auto it = Fileinfos.begin(); it != Fileinfos.end(); ++it) {
-		std::string info = (*it).name;
-		FileList.push_back(info);
+	for (int i = 0; i < list.count; i++) {
+		FileList.push_back(list.entries[i].name);
 	}
+	psp_dir_list_free(&list);
 	return FileList;
 }
 
@@ -77,8 +78,10 @@ int PSPGamedataInstallDialog::Init(u32 paramAddr) {
 	currentInputFile = 0;
 	currentOutputFile = 0;
 
-	for (std::string filename : inFileNames) {
-		allFilesSize += pspFileSystem.GetFileInfo("disc0:/PSP_GAME/INSDIR/" + filename).size;
+	for (const std::string &filename : inFileNames) {
+		PSPFileInfo info;
+		pspfs_info(("disc0:/PSP_GAME/INSDIR/" + filename).c_str(), &info);
+		allFilesSize += info.size;
 	}
 
 	if (allFilesSize == 0) {
@@ -146,7 +149,7 @@ void PSPGamedataInstallDialog::OpenNextFile() {
 	std::string inputFileName = "disc0:/PSP_GAME/INSDIR/" + inFileNames[readFiles];
 	std::string outputFileName = GetGameDataInstallFileName(&request, inFileNames[readFiles]);
 
-	currentInputFile = pspFileSystem.OpenFile(inputFileName, FILEACCESS_READ);
+	currentInputFile = pspfs_open(inputFileName.c_str(), FILEACCESS_READ);
 	if (currentInputFile < 0) {
 		// TODO: Generate an error code?
 		ERROR_LOG(Log::sceUtility, "Unable to read from install file: %s", inFileNames[readFiles].c_str());
@@ -154,18 +157,20 @@ void PSPGamedataInstallDialog::OpenNextFile() {
 		currentInputFile = 0;
 		return;
 	}
-	currentOutputFile = pspFileSystem.OpenFile(outputFileName, (FileAccess)(FILEACCESS_WRITE | FILEACCESS_CREATE | FILEACCESS_TRUNCATE));
+	currentOutputFile = pspfs_open(outputFileName.c_str(), FILEACCESS_WRITE | FILEACCESS_CREATE | FILEACCESS_TRUNCATE);
 	if (currentOutputFile < 0) {
 		// TODO: Generate an error code?
 		ERROR_LOG(Log::sceUtility, "Unable to write to install file: %s", inFileNames[readFiles].c_str());
-		pspFileSystem.CloseFile(currentInputFile);
+		pspfs_close(currentInputFile);
 		currentInputFile = 0;
 		currentOutputFile = 0;
 		++readFiles;
 		return;
 	}
 
-	currentInputBytesLeft = (u32)pspFileSystem.GetFileInfo(inputFileName).size;
+	PSPFileInfo info;
+	pspfs_info(inputFileName.c_str(), &info);
+	currentInputBytesLeft = (u32)info.size;
 }
 
 void PSPGamedataInstallDialog::CopyCurrentFileData() {
@@ -176,9 +181,9 @@ void PSPGamedataInstallDialog::CopyCurrentFileData() {
 		}
 
 		const u32 bytesToRead = std::min(GAMEDATA_BYTES_PER_READ, currentInputBytesLeft);
-		size_t readSize = pspFileSystem.ReadFile(currentInputFile, buffer, bytesToRead);
+		const s64 readSize = pspfs_read(currentInputFile, buffer, bytesToRead, NULL);
 		if (readSize > 0) {
-			pspFileSystem.WriteFile(currentOutputFile, buffer, readSize);
+			pspfs_write(currentOutputFile, buffer, readSize);
 			currentInputBytesLeft -= (u32)readSize;
 			allReadSize += readSize;
 		} else {
@@ -196,11 +201,11 @@ void PSPGamedataInstallDialog::CopyCurrentFileData() {
 
 void PSPGamedataInstallDialog::CloseCurrentFile() {
 	if (currentOutputFile >= 0)
-		pspFileSystem.CloseFile(currentOutputFile);
+		pspfs_close(currentOutputFile);
 	currentOutputFile = 0;
 
 	if (currentInputFile >= 0)
-		pspFileSystem.CloseFile(currentInputFile);
+		pspfs_close(currentInputFile);
 	currentInputFile = 0;
 
 	++readFiles;
@@ -209,10 +214,12 @@ void PSPGamedataInstallDialog::CloseCurrentFile() {
 void PSPGamedataInstallDialog::WriteSfoFile() {
 	ParamSFOData sfoFile;
 	std::string sfopath = GetGameDataInstallFileName(&request, SFO_FILENAME);
-	std::vector<u8> sfoFileData;
-	if (pspFileSystem.ReadEntireFile(sfopath, sfoFileData) >= 0) {
-		sfoFile.ReadSFO(sfoFileData);
+	size_t oldSize;
+	u8 *oldData = pspfs_read_file(sfopath.c_str(), &oldSize, false);
+	if (oldSize) {
+		sfoFile.ReadSFO(oldData, oldSize);
 	}
+	free(oldData);
 
 	// Update based on the just-saved data.
 	sfoFile.SetValue("TITLE", StringViewFromFixedSizeField(request.sfoParam.title), 128);
@@ -229,12 +236,7 @@ void PSPGamedataInstallDialog::WriteSfoFile() {
 	size_t sfoSize;
 	sfoFile.WriteSFO(&sfoData,&sfoSize);
 
-	int handle = pspFileSystem.OpenFile(sfopath, (FileAccess)(FILEACCESS_WRITE | FILEACCESS_CREATE | FILEACCESS_TRUNCATE));
-	if (handle >= 0) {
-		pspFileSystem.WriteFile(handle, sfoData, sfoSize);
-		pspFileSystem.CloseFile(handle);
-	}
-
+	pspfs_write_file(sfopath.c_str(), sfoData, sfoSize);
 	delete[] sfoData;
 }
 
@@ -261,8 +263,8 @@ std::string PSPGamedataInstallDialog::GetGameDataInstallFileName(const SceUtilit
 	if (!param)
 		return "";
 	std::string GameDataInstallPath = saveBasePath + std::string(StringViewFromFixedSizeField(param->gameName)) + std::string(StringViewFromFixedSizeField(param->dataName)) + "/";
-	if (!pspFileSystem.GetFileInfo(GameDataInstallPath).exists)
-		pspFileSystem.MkDir(GameDataInstallPath);
+	if (!pspfs_exists(GameDataInstallPath.c_str()))
+		pspfs_make_dir(GameDataInstallPath.c_str());
 
 	return GameDataInstallPath + filename;
 }

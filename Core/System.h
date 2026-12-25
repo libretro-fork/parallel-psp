@@ -27,7 +27,6 @@
 class MetaFileSystem;
 class ParamSFOData;
 
-extern MetaFileSystem pspFileSystem;
 extern ParamSFOData g_paramSFO;
 extern ParamSFOData g_paramSFORaw;
 

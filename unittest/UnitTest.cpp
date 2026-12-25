@@ -111,7 +111,6 @@
 #include "GPU/Common/GPUStateUtils.h"
 #include "GPU/Math3D.h"
 
-#include "Common/File/AndroidContentURI.h"
 
 #include "unittest/JitHarness.h"
 #include "unittest/TestVertexJit.h"
@@ -2040,58 +2039,6 @@ static bool TestPath() {
 	return true;
 }
 
-static bool TestAndroidContentURI() {
-	static const char *treeURIString = "content://com.android.externalstorage.documents/tree/primary%3APSP%20ISO";
-	static const char *directoryURIString = "content://com.android.externalstorage.documents/tree/primary%3APSP%20ISO/document/primary%3APSP%20ISO";
-	static const char *fileTreeURIString = "content://com.android.externalstorage.documents/tree/primary%3APSP%20ISO/document/primary%3APSP%20ISO%2FTekken%206.iso";
-	static const char *fileNonTreeString = "content://com.android.externalstorage.documents/document/primary%3APSP%2Fcrash_bad_execaddr.prx";
-	static const char *downloadURIString = "content://com.android.providers.downloads.documents/document/msf%3A10000000006";
-
-	AndroidContentURI treeURI;
-	EXPECT_TRUE(treeURI.Parse(treeURIString));
-	AndroidContentURI dirURI;
-	EXPECT_TRUE(dirURI.Parse(directoryURIString));
-	AndroidContentURI fileTreeURI;
-	EXPECT_TRUE(fileTreeURI.Parse(fileTreeURIString));
-	AndroidContentURI fileTreeURICopy;
-	EXPECT_TRUE(fileTreeURICopy.Parse(fileTreeURIString));
-	AndroidContentURI fileURI;
-	EXPECT_TRUE(fileURI.Parse(fileNonTreeString));
-
-	EXPECT_EQ_STR(fileTreeURI.GetLastPart(), std::string("Tekken 6.iso"));
-
-	EXPECT_TRUE(treeURI.TreeContains(fileTreeURI));
-
-	EXPECT_TRUE(fileTreeURI.CanNavigateUp());
-	fileTreeURI.NavigateUp();
-	EXPECT_FALSE(fileTreeURI.CanNavigateUp());
-
-	EXPECT_EQ_STR(fileTreeURI.FilePath(), fileTreeURI.RootPath());
-
-	EXPECT_EQ_STR(fileTreeURI.ToString(), std::string(directoryURIString));
-
-	std::string diff;
-	EXPECT_TRUE(dirURI.ComputePathTo(fileTreeURICopy, diff));
-	EXPECT_EQ_STR(diff, std::string("Tekken 6.iso"));
-
-	EXPECT_EQ_STR(fileURI.GetFileExtension(), std::string(".prx"));
-	EXPECT_TRUE(fileURI.CanNavigateUp());  // Can now virtually navigate up one step from these.
-
-	// These are annoying because they hide the actual filename, and we can't get at a parent folder.
-	// Decided to handle the ':' as a directory separator for navigation purposes, which fixes the problem (though not the extension thing).
-	AndroidContentURI downloadURI;
-	EXPECT_TRUE(downloadURI.Parse(std::string(downloadURIString)));
-	EXPECT_EQ_STR(downloadURI.GetLastPart(), std::string("10000000006"));
-	EXPECT_TRUE(downloadURI.CanNavigateUp());
-	EXPECT_TRUE(downloadURI.NavigateUp());
-	// While this is not an openable valid content URI, we can still get something that we can concatenate a filename on top of.
-	EXPECT_EQ_STR(downloadURI.ToString(), std::string("content://com.android.providers.downloads.documents/document/msf%3A"));
-	EXPECT_EQ_STR(downloadURI.GetLastPart(), std::string("msf:"));
-	downloadURI = downloadURI.WithComponent("myfile");
-	EXPECT_EQ_STR(downloadURI.ToString(), std::string("content://com.android.providers.downloads.documents/document/msf%3Amyfile"));
-	return true;
-}
-
 class UnitTestWordWrapper : public WordWrapper {
 public:
 	UnitTestWordWrapper(std::string_view str, float maxW, int flags)
@@ -2527,14 +2474,17 @@ bool TestGEMath();
 // keeps going past ~4 rather than switching to a hash the way Windows does.
 bool TestFatShortNames() {
 	auto shortNamesFor = [](const std::vector<std::string> &names) {
-		std::vector<PSPFileInfo> listing;
+		psp_dir_list_t listing{};
 		for (const std::string &name : names) {
-			PSPFileInfo info;
-			info.name = name;
-			listing.push_back(info);
+			psp_dir_list_add(&listing, name.c_str());
 		}
+		std::vector<fat_short_name_t> generated(names.size());
+		fat_short_names(listing.entries, listing.count, generated.data());
+		psp_dir_list_free(&listing);
 		std::vector<std::string> shortNames;
-		GenerateFatShortNames(listing, &shortNames);
+		for (const fat_short_name_t &name : generated) {
+			shortNames.push_back(name.text);
+		}
 		return shortNames;
 	};
 
@@ -2748,7 +2698,6 @@ TestItem availableTests[] = {
 	TEST_ITEM(GLReadback),
 	TEST_ITEM(SoftwareGPUJit),
 	TEST_ITEM(Path),
-	TEST_ITEM(AndroidContentURI),
 	TEST_ITEM(ThreadManager),
 	TEST_ITEM(NetWait),
 	TEST_ITEM(WrapText),

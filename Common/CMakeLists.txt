@@ -107,12 +107,8 @@ add_library(Common STATIC
 	File/VFS/ZipFileReader.h
 	File/VFS/DirectoryReader.cpp
 	File/VFS/DirectoryReader.h
-	File/AndroidStorage.h
-	File/AndroidStorage.cpp
-	File/AndroidContentURI.h
-	File/AndroidContentURI.cpp
-	File/DiskFree.h
-	File/DiskFree.cpp
+	File/HostFile.c
+	File/HostFile.h
 	File/Path.h
 	File/Path.cpp
 	File/FileUtil.cpp

@@ -3,7 +3,6 @@
 #include "Common/Log.h"
 #include "Common/File/VFS/VFS.h"
 #include "Common/File/FileUtil.h"
-#include "Common/File/AndroidStorage.h"
 #include "Common/StringUtils.h"
 
 VFS g_VFS;
@@ -34,8 +33,7 @@ static bool IsLocalAbsolutePath(std::string_view path) {
 #else
 	bool isWindowsLocal = false;
 #endif
-	bool isContentURI = Android_IsContentUri(path);
-	return isUnixLocal || isWindowsLocal || isContentURI;
+	return isUnixLocal || isWindowsLocal;
 }
 
 // This allows empty prefixes for multiple systems, which effectively becomes a union mount.

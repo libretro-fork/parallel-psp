@@ -69,9 +69,7 @@ SOURCES_CXX += \
 	$(COMMONDIR)/File/VFS/VFS.cpp \
 	$(COMMONDIR)/File/VFS/DirectoryReader.cpp \
 	$(COMMONDIR)/File/VFS/ZipFileReader.cpp \
-	$(COMMONDIR)/File/AndroidStorage.cpp \
-	$(COMMONDIR)/File/AndroidContentURI.cpp \
-	$(COMMONDIR)/File/DiskFree.cpp \
+	$(COMMONDIR)/File/HostFile.c \
 	$(COMMONDIR)/File/Path.cpp \
 	$(COMMONDIR)/File/FileUtil.cpp \
 	$(COMMONDIR)/File/PositionalFile.c \
@@ -254,12 +252,12 @@ SOURCES_CXX += \
 	       $(COREDIR)/FileSystems/tlzrc.c \
 	       $(COREDIR)/FileSystems/BlockDevices.c \
 	       $(COREDIR)/FileSystems/IsoImage.c \
-	       $(COREDIR)/FileSystems/BlobFileSystem.cpp \
-	       $(COREDIR)/FileSystems/DirectoryFileSystem.cpp \
-	       $(COREDIR)/FileSystems/FileSystem.cpp \
-	       $(COREDIR)/FileSystems/ISOFileSystem.cpp \
-	       $(COREDIR)/FileSystems/MetaFileSystem.cpp \
-	       $(COREDIR)/FileSystems/VirtualDiscFileSystem.cpp \
+	       $(COREDIR)/FileSystems/BlobFileSystem.c \
+	       $(COREDIR)/FileSystems/DirectoryFileSystem.c \
+	       $(COREDIR)/FileSystems/FileSystem.c \
+	       $(COREDIR)/FileSystems/ISOFileSystem.c \
+	       $(COREDIR)/FileSystems/MetaFileSystem.c \
+	       $(COREDIR)/FileSystems/VirtualDiscFileSystem.c \
 	       $(COREDIR)/Font/PGF.cpp \
 	       $(COREDIR)/HLE/HLE.cpp \
 	       $(COREDIR)/HLE/KUBridge.c \
@@ -372,7 +370,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HW/AvcDecoder.cpp \
 	       $(COREDIR)/HW/MediaEngine.cpp \
 	       $(COREDIR)/HW/MpegDemux.cpp \
-	       $(COREDIR)/HW/MemoryStick.cpp \
+	       $(COREDIR)/HW/MemoryStick.c \
 	       $(COREDIR)/HW/SasAudio.c \
 	       $(COREDIR)/Compatibility.cpp \
 	       $(COREDIR)/Loaders.c \

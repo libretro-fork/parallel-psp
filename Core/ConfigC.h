@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <stddef.h>
 #include <boolean.h>
 
 #ifdef __cplusplus
@@ -18,6 +19,14 @@ bool config_ignore_bad_memory_access(void);
 bool config_separate_sas_thread(void);
 /* What the reverb is multiplied with. */
 float config_reverb_gain(void);
+bool config_memstick_inserted(void);
+int config_memstick_size_gb(void);
+/* What the host has free counts too. */
+bool config_accurate_free_space(void);
+/* The host's directory with the save data of all games. False if it doesn't fit. */
+bool config_savedata_dir(char *out, size_t size);
+/* The ID of the game that runs, "ULUS12345". */
+void psp_disc_id(char *out, size_t size);
 
 #ifdef __cplusplus
 }

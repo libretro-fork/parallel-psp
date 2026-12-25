@@ -32,7 +32,6 @@
 #endif
 
 #if PPSSPP_PLATFORM(ANDROID) && PPSSPP_ARCH(ARM64)
-#include "File/AndroidStorage.h"
 #endif
 
 namespace PPSSPP_VK {

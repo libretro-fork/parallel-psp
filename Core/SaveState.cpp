@@ -138,7 +138,7 @@ static std::string saveStateInitialGitVersion;
 			RestoreSavedReplacements(savedReplacements);
 		}
 
-		MemoryStick_DoState(p);
+		MemoryStick_DoState(&p);
 		currentMIPS->DoState(p);
 		HLEDoState(p);
 		__KernelDoState(p);
@@ -153,7 +153,7 @@ static std::string saveStateInitialGitVersion;
 			}
 		}
 		// Kernel object destructors might close open files, so do the filesystem last.
-		pspFileSystem.DoState(p);
+		pspfs_do_state(&p);
 
 		if (keptBlocks) {
 			currentMIPS->SetKeepJitOnLoad(false);

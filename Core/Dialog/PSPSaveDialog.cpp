@@ -25,6 +25,7 @@
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/StringUtils.h"
+#include "Common/File/HostFile.h"
 #include "Core/Dialog/PSPSaveDialog.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/Util/PathUtil.h"
@@ -566,8 +567,7 @@ void PSPSaveDialog::DisplaySaveDataInfo2(bool showNewData) {
 	if (showNewData || param.GetFileInfo(currentSelectedSave).size == 0) {
 		PSPTimeval tv;
 		__RtcTimeOfDay(&tv);
-		const time_t t = (time_t)tv.tv_sec;
-		localtime_r(&t, &modif_time);
+		host_local_time(tv.tv_sec, &modif_time);
 		save_title = param.GetPspParam()->sfoParam.savedataTitle;
 		// TODO: Account for icon, etc., etc.
 		data_size = param.GetPspParam()->dataSize;

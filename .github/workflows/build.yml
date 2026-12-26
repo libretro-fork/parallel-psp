@@ -112,6 +112,12 @@ jobs:
       shell: msys2 {0}
       run: sh Tools/d3d12/check.sh libretro/parallel_psp_libretro.dll
 
+    # The Direct3D 9 renderer on shader models 3 and 2, with no shader compiler. Says SKIP and
+    # passes where the runner has no Direct3D 9 device.
+    - name: Check the Direct3D 9 renderer
+      shell: msys2 {0}
+      run: sh libretro/test/lrd3d9test.sh libretro/parallel_psp_libretro.dll
+
   # Reads the same disc image as ISO, CSO (two frame sizes), CHD (every codec and two hunk sizes)
   # and zipped (stored and deflated) through the core's own block devices and compares every
   # block, boots each one, and checks the deflate, zstd, PNG and zip code against vectors made by

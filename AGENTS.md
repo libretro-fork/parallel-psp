@@ -26,6 +26,7 @@ for it:
 | [docs/PsarFileFormat.md](docs/PsarFileFormat.md) | The PSAR archive inside a firmware updater - the format `Core/Util/PSARUnpack.cpp` walks |
 | [docs/pkg_notes.md](docs/pkg_notes.md) | The NPDRM `.pkg` format PSP game updates ship in, and how PPSSPP installs them |
 | [docs/kernel-hle-review.md](docs/kernel-hle-review.md) | Findings from a review pass over `Core/HLE/sceKernel*.cpp`, and what was verified clean |
+| [docs/d3d9.md](docs/d3d9.md) | The Direct3D 9 renderer: its shaders, which are written as bytecode for shader models 2 and 3, and what a model 2 device goes without |
 | [docs/deko3d.md](docs/deko3d.md) | The deko3d renderer of the Switch and the Switch 2: its parts, its shader banks, its checks, what it lacks |
 | [docs/metal-backend.md](docs/metal-backend.md) | What a native Metal backend would take, and why programmable blending is the reason to want one |
 
@@ -149,8 +150,10 @@ for it:
    image. Direct3D 12 takes its shaders from the DXIL bank only
    (no HLSL, no compiler at run time), and its device core is C89. After touching a renderer run
    its host: `libretro/test/run.sh` covers OpenGL and Vulkan, `sh Tools/d3d12/check.sh` Direct3D 12,
-   `sh Tools/deko3d/check.sh` deko3d (the Direct3D 12 renderer's C++ on a device core of its own).
-   Both draw the pictures of `Tools/MakeTestDumps.py`, whose pixels are known: a change to how some
+   `sh Tools/deko3d/check.sh` deko3d (the Direct3D 12 renderer's C++ on a device core of its own),
+   `sh libretro/test/lrd3d9test.sh` Direct3D 9 (its shaders are written as bytecode, with no
+   compiler either: [docs/d3d9.md](docs/d3d9.md)).
+   All draw the pictures of `Tools/MakeTestDumps.py`, whose pixels are known: a change to how some
    render state, texture function or light is drawn gets a cell there.
 8. **The core reports through the log and carries on.** Nothing in it writes to stdout or stderr,
    ends the process, raises a trap or opens a dialog: no `printf`, `abort`, `exit`, `assert`,

@@ -1,24 +1,32 @@
 /* Native D3D9 contract and reset fixture for the libretro core.
- * Build from the repo root with MinGW:
- * g++ -std=c++17 -O2 -Ilibretro/libretro-common/include libretro/test/lrd3d9test.cpp -o lrd3d9test.exe -ld3d9 -ld3dcompiler
+ * lrd3d9test.sh builds it, with d3d9sm2.c beside it, and runs it.
  * Usage: lrd3d9test core.dll content frames [ex]
  * LRTEST_SYSTEM and LRTEST_SAVE select isolated frontend directories.
- * LRTEST_REJECT_COMPILER tests failed startup without a drawing context.
+ * LRTEST_SM2 makes the device one of shader model 2.0 (d3d9sm2.c), LRTEST_SM1 one of 1.4,
+ * which is to be refused: a failed startup without a drawing context.
+ * LRTEST_OPTIONS sets core options ("key=value;..."), LRTEST_PIXELS lists pixels of the
+ * last frame (expect.h) and LRTEST_IMAGE names a file for it. LRTEST_PLAIN leaves out
+ * the lifecycle changes, and hashes every frame to LRTEST_HASHES if that is set.
+ * The frontend offers no working shader compiler, and none is to be loaded: with
+ * LRTEST_COMPILER it offers the one in that file, for a core that wants one.
  * LRTEST_BENCH skips readbacks and lifecycle changes, timing after 30 warmup frames.
  * The window stays hidden. Tests three sync slots, state contamination,
  * savestate round trips, a resolution change and a device reset.
  */
 #include <windows.h>
+#include <initguid.h>
 #include <d3d9.h>
-#include <d3dcompiler.h>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstdarg>
 #include <cstring>
+#include <string>
 #include <vector>
 #include "libretro.h"
 #include "libretro_d3d9.h"
+#include "d3d9sm2.h"
+#include "expect.h"
 
 static IDirect3D9 *d3d;
 static IDirect3DDevice9 *device;
@@ -31,7 +39,9 @@ static retro_hw_render_interface_d3d9 iface{};
 static D3DPRESENT_PARAMETERS pp{};
 static unsigned index_;
 static int held, errors, videos, lit, waits, resets;
-static bool changed = true, update, shutdownRequested, rejectCompiler, benchmark;
+static bool changed = true, update, shutdownRequested, refused, benchmark, plain;
+static std::string options;
+static FILE *hashes;
 static const char *resolution = "480x272";
 static const char *systemDir;
 static const char *saveDir;
@@ -76,6 +86,7 @@ static uint64_t hash(IDirect3DTexture9 *texture) {
 	return value;
 }
 static HRESULT WINAPI rejectCompile(const void *, SIZE_T, const char *, const void *, void *, const char *, const char *, UINT, UINT, void **code, void **messages) {
+	fail("the core compiles a shader");
 	if (code) *code = nullptr;
 	if (messages) *messages = nullptr;
 	return E_FAIL;
@@ -108,6 +119,7 @@ static void video(const void *data, unsigned, unsigned, size_t) {
 		if (retained[index_]) fail("slot was not waited");
 		retained[index_] = handed; handed->AddRef();
 		if (!benchmark) lastHash = retainedHash[index_] = hash(handed);
+		if (hashes) fprintf(hashes, "%016llx\n", (unsigned long long)lastHash);
 		videos++;
 		handed = nullptr; index_ = (index_ + 1) % 3;
 	}
@@ -135,6 +147,14 @@ static bool environment(unsigned command, void *data) {
 	case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE: *(const retro_hw_render_interface **)data = (const retro_hw_render_interface *)&iface; return true;
 	case RETRO_ENVIRONMENT_GET_VARIABLE: {
 		auto *v = (retro_variable *)data;
+		const size_t at = options.find(";" + std::string(v->key) + "=");
+		if (at != std::string::npos) {
+			static std::string value;
+			const size_t from = at + strlen(v->key) + 2;
+			value = options.substr(from, options.find(';', from) - from);
+			v->value = value.c_str();
+			return true;
+		}
 		if (!strcmp(v->key, "ppsspp_backend")) v->value = "d3d9";
 		else if (!strcmp(v->key, "ppsspp_internal_resolution")) v->value = resolution;
 		else if (!strcmp(v->key, "ppsspp_fast_memory")) v->value = "disabled";
@@ -162,7 +182,10 @@ static int16_t input(unsigned, unsigned, unsigned, unsigned) { return 0; }
 int main(int argc, char **argv) {
 	if (argc < 4) return 2;
 	benchmark = getenv("LRTEST_BENCH") != nullptr;
-	rejectCompiler = getenv("LRTEST_REJECT_COMPILER") != nullptr;
+	plain = benchmark || getenv("LRTEST_PLAIN") != nullptr;
+	refused = getenv("LRTEST_SM1") != nullptr;
+	if (const char *o = getenv("LRTEST_OPTIONS")) options = std::string(";") + o + ";";
+	if (const char *path = getenv("LRTEST_HASHES")) hashes = fopen(path, "wb");
 	systemDir = getenv("LRTEST_SYSTEM"); saveDir = getenv("LRTEST_SAVE");
 	if (!systemDir || !saveDir) return 2;
 	HWND window = CreateWindowA("STATIC", "PSP D3D9 test", WS_OVERLAPPEDWINDOW, 0, 0, 64, 64, nullptr, nullptr, GetModuleHandle(nullptr), nullptr);
@@ -171,16 +194,17 @@ int main(int argc, char **argv) {
 	const DWORD flags = D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE;
 	if (argc > 4) {
 		IDirect3D9Ex *ex = nullptr; IDirect3DDevice9Ex *devEx = nullptr;
-		if (FAILED(Direct3DCreate9Ex(D3D_SDK_VERSION, &ex)) || FAILED(ex->CreateDeviceEx(0, D3DDEVTYPE_HAL, window, flags, &pp, nullptr, &devEx))) return 4;
+		if (FAILED(Direct3DCreate9Ex(D3D_SDK_VERSION, &ex)) || FAILED(ex->CreateDeviceEx(0, D3DDEVTYPE_HAL, window, flags, &pp, nullptr, &devEx))) { printf("SKIP: no Direct3D 9 device\n"); return 77; }
 		d3d = ex; device = devEx;
 	} else {
 		d3d = Direct3DCreate9(D3D_SDK_VERSION);
-		if (!d3d || FAILED(d3d->CreateDevice(0, D3DDEVTYPE_HAL, window, flags, &pp, &device))) return 4;
+		if (!d3d || FAILED(d3d->CreateDevice(0, D3DDEVTYPE_HAL, window, flags, &pp, &device))) { printf("SKIP: no Direct3D 9 device\n"); return 77; }
 	}
+	if (getenv("LRTEST_SM2") || refused) d3d9sm2_wrap(device, refused);
 	device->GetRenderTarget(0, &backbuffer);
 	iface.interface_type = RETRO_HW_RENDER_INTERFACE_D3D9; iface.interface_version = RETRO_HW_RENDER_INTERFACE_D3D9_VERSION;
-	iface.handle = &iface; iface.device = device; iface.D3DCompile = reinterpret_cast<retro_d3d9_compile_t>(D3DCompile);
-	if (rejectCompiler) iface.D3DCompile = rejectCompile;
+	iface.handle = &iface; iface.device = device; iface.D3DCompile = rejectCompile;
+	if (const char *path = getenv("LRTEST_COMPILER")) iface.D3DCompile = reinterpret_cast<retro_d3d9_compile_t>(GetProcAddress(LoadLibraryA(path), "D3DCompile"));
 	iface.lock_context = lock_; iface.unlock_context = unlock_; iface.set_texture = setTexture;
 	iface.get_sync_index = getIndex; iface.get_sync_index_mask = getMask; iface.wait_sync_index = wait_;
 	HMODULE module = LoadLibraryA(argv[1]); if (!module) { fprintf(stderr, "LoadLibrary: %lu\n", GetLastError()); return 3; }
@@ -205,12 +229,12 @@ int main(int argc, char **argv) {
 			i--;
 			continue;
 		}
-		if (!benchmark && i == frames / 3) {
+		if (!plain && i == frames / 3) {
 			size_t size = retro_serialize_size(); void *state = malloc(size);
 			if (!state || !retro_serialize(state, size) || !retro_unserialize(state, size)) fail("savestate round trip");
 			free(state); resolution = "960x544"; update = true;
 		}
-		if (!benchmark && i == 2 * frames / 3) {
+		if (!plain && i == 2 * frames / 3) {
 			hw.context_destroy(); releaseFrames();
 			device->SetRenderTarget(0, backbuffer); device->SetDepthStencilSurface(nullptr);
 			device->SetStreamSource(0, nullptr, 0, 0); device->SetIndices(nullptr);
@@ -228,11 +252,17 @@ int main(int argc, char **argv) {
 			fclose(out);
 		}
 	}
+	if (const char *list = getenv("LRTEST_PIXELS")) {
+		const int wrong = expect_pixels(list, image.data(), imageWidth, imageHeight, imageWidth * 4, 0, 0, 1);
+		if (wrong) fail("the picture is not the one expected");
+	}
+	if (!getenv("LRTEST_COMPILER") && GetModuleHandleA("d3dcompiler_47.dll")) fail("a shader compiler was loaded");
+	errors += (int)d3d9sm2_faults();
 	hw.context_destroy(); releaseFrames(); retro_unload_game(); retro_deinit();
 	if (held) fail("device ownership leaked");
-	if (rejectCompiler) {
-		if (!shutdownRequested || videos) fail("compiler rejection did not shut down cleanly");
-	} else if (!videos || (!benchmark && (!lit || !resets))) {
+	if (refused) {
+		if (!shutdownRequested || videos) fail("the refusal of the device did not shut down cleanly");
+	} else if (!videos || (!benchmark && !lit) || (!plain && !resets)) {
 		fail("fixture did not reach rendering and reset");
 	}
 	printf("@@ frames=%d video=%d lit=%d waits=%d resets=%d errors=%d last=%016llx seconds=%.3f\n", frames, videos, lit, waits, resets, errors, (unsigned long long)lastHash, (double)(end.QuadPart-start.QuadPart)/frequency.QuadPart);

@@ -23,9 +23,7 @@
 #include "Common/CommonTypes.h"
 #include "Common/Net/NetWait.h"
 
-/* HTTP for games and for this core's own two downloads. libretro-common's net_http always connects to
- * the host in the URL and drops the status line; a game's DNS can lead somewhere else, and
- * sceHttpGetAllHeader hands out the header as it came. */
+/* HTTP on libretro-common's net_http, for threads that can wait. */
 
 #ifdef __cplusplus
 extern "C" {
@@ -38,30 +36,26 @@ typedef struct
 	char scheme[16];
 	char host[HTTP_HOST_SIZE];
 	int port;
-	const char *resource;      /* in the URL, from the / on */
+	const char *resource;      /* in the URL, from after the host and port on */
 } http_url_t;
 
 /* url has to live as long as out. */
 bool http_url_parse(http_url_t *out, const char *url);
-/* Where a Location header of what is at base leads. */
-bool http_url_join(char *out, size_t size, const char *base, const char *location, size_t location_size);
 
 /* All of it is borrowed until http_perform() returns. */
 typedef struct
 {
 	const char *method;
-	const char *version;       /* "1.1" if NULL */
-	const char *host;
-	const char *address;       /* to connect to, if not host */
-	int port;
-	const char *resource;
+	const char *url;           /* http:// only */
+	const char *address;       /* to connect to, or NULL for the URL's host */
 	const char *user_agent;
 	const char *accept;        /* anything if NULL */
 	const char *headers;       /* more lines, each with its end, or NULL */
 	const void *body;
-	size_t body_size;
-	int connect_tries;
-	int connect_ms;
+	size_t body_size;          /* It says so itself. */
+	bool http10;
+	bool follow;               /* redirects */
+	int connect_ms;            /* over all tries */
 	int data_ms;               /* for each time it waits for the server */
 	const cancel_token_t *cancel;
 } http_request_t;
@@ -69,28 +63,27 @@ typedef struct
 typedef struct
 {
 	int code;
-	bool complete;             /* The connection didn't end before the body did. */
-	char *head;                /* As it came, with the empty line. No NUL. */
+	const char *head;          /* As it came, with the empty line. No NUL. */
 	size_t head_size;
-	u8 *body;                  /* Unpacked */
+	const u8 *body;
 	size_t body_size;
-	void *memory[2];
+	struct http_t *transfer;
 } http_response_t;
 
 enum
 {
-	HTTP_OK         = 0,       /* There is a response, whatever its code. */
-	HTTP_UNRESOLVED = -1,
+	HTTP_OK            = 0,    /* There is a response, whatever its code, and all of it. */
+	HTTP_UNRESOLVED    = -1,
 	HTTP_NO_CONNECTION = -2,
-	HTTP_NO_RESPONSE = -3,
-	HTTP_CANCELLED  = -4
+	HTTP_NO_RESPONSE   = -3,
+	HTTP_CANCELLED     = -4
 };
 
 /* Blocks. */
 int http_perform(const http_request_t *request, http_response_t *response);
 void http_response_free(http_response_t *response);
 /* The value of a header's line, NULL if there is none. */
-const char *http_header(const http_response_t *response, const char *name, size_t *size);
+const char *http_header(const http_response_t *response, const char *name);
 
 /* A file, on a thread of its own. accept is borrowed until it is done. */
 typedef struct download download_t;

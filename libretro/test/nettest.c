@@ -416,7 +416,7 @@ static void test_http(void)
 	thread = sthread_create(serve, &server);
 	CHECK(wait_for_it() == 0);
 	sthread_join(thread);
-	CHECK(!strncmp(server.request, "POST /path HTTP/1.1\r\nHost: game.example\r\nUser-Agent: agent\r\n", 60));
+	CHECK(!strncmp(server.request, "POST /path HTTP/1.1\r\nHost: game.example:", 40) && strstr(server.request, "\r\nUser-Agent: agent\r\n"));
 	CHECK(strstr(server.request, "X-Two: 2\r\n") && !strstr(server.request, "X-One") && strstr(server.request, "Content-Length: 6\r\n"));
 	CHECK(call2("sceHttpGetStatusCode", request, DATA) == 0 && ReadUnchecked_U32(DATA) == 201);
 	CHECK(call2("sceHttpGetContentLength", request, DATA) == 0 && ReadUnchecked_U64(DATA) == 4);

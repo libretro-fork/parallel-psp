@@ -584,11 +584,13 @@ SOURCES_C += $(LIBRETROCOMMONDIR)/compat/compat_posix_string.c \
              $(LIBRETROCOMMONDIR)/compat/fopen_utf8.c \
              $(LIBRETROCOMMONDIR)/compat/compat_strl.c \
              $(LIBRETROCOMMONDIR)/encodings/encoding_utf.c \
+             $(LIBRETROCOMMONDIR)/encodings/encoding_base64.c \
              $(LIBRETROCOMMONDIR)/file/file_path.c \
              $(LIBRETROCOMMONDIR)/file/file_path_io.c \
              $(LIBRETROCOMMONDIR)/streams/file_stream.c \
              $(LIBRETROCOMMONDIR)/streams/file_stream_transforms.c \
              $(LIBRETROCOMMONDIR)/string/rstrtod.c \
+             $(LIBRETROCOMMONDIR)/string/stdstring.c \
              $(LIBRETROCOMMONDIR)/vfs/vfs_implementation.c
 
 # Codecs: zlib-format deflate, zstd, CHD (including rlzma), zip and PNG.
@@ -632,6 +634,7 @@ SOURCES_C += $(LIBRETROCOMMONDIR)/formats/aac/raac.c \
 SOURCES_C += $(LIBRETROCOMMONDIR)/features/features_cpu.c \
              $(LIBRETROCOMMONDIR)/memmap/memmap.c \
              $(LIBRETROCOMMONDIR)/net/net_compat.c \
+             $(LIBRETROCOMMONDIR)/net/net_http.c \
              $(LIBRETROCOMMONDIR)/net/net_socket.c \
              $(LIBRETROCOMMONDIR)/queues/retro_spsc.c \
              $(LIBRETROCOMMONDIR)/queues/retro_waitable_spsc.c \

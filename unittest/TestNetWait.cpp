@@ -84,21 +84,17 @@ struct Server {
 };
 
 static int Get(int port, http_response_t *response, const char *method = "GET", const std::string &body = "", const cancel_token_t *cancel = nullptr) {
-	char length[48];
-	snprintf(length, sizeof(length), "Content-Length: %d\r\n", (int)body.size());
+	char url[64];
+	snprintf(url, sizeof(url), "http://game.example:%d/a?b", port);
 	http_request_t request{};
 	request.method = method;
 	// The name is for the server, the address for the connection.
-	request.host = "game.example";
+	request.url = url;
 	request.address = "127.0.0.1";
-	request.port = port;
-	request.resource = "/a?b";
 	request.user_agent = "test";
-	request.headers = body.empty() ? nullptr : length;
 	request.body = body.data();
 	request.body_size = body.size();
-	request.connect_tries = 1;
-	request.connect_ms = 5000;
+	request.connect_ms = 1000;
 	request.data_ms = 5000;
 	request.cancel = cancel;
 	return http_perform(&request, response);
@@ -110,9 +106,6 @@ static std::string Body(const http_response_t &r) {
 
 static bool TestHttpAnswers() {
 	http_response_t r;
-	// "hello hello hello hello\n"
-	static const char packed[] = "\037\213\010\000\000\000\000\000\002\377\313\110\315\311\311\127\310\100\047\271\000\000\210\131\013\030\000\000\000";
-
 	{
 		Server server({
 			// The header in three pieces, the middle of its end between two of them, and more than was promised.
@@ -127,54 +120,45 @@ static bool TestHttpAnswers() {
 			// The length is of what GET would get.
 			{ "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n" },
 			{ "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n" },
-			{ "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n\r\n", std::string(packed, sizeof(packed) - 1) },
 			{ "nonsense\r\n\r\n" },
 			{},
 		});
-		size_t size = 0;
 		EXPECT_EQ_INT(Get(server.port, &r), HTTP_OK);
 		EXPECT_EQ_INT(r.code, 200);
-		EXPECT_TRUE(r.complete && Body(r) == "hello");
+		EXPECT_TRUE(Body(r) == "hello");
 		EXPECT_TRUE(std::string(r.head, r.head_size) == "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nX-A:  b \r\n\r\n");
-		const char *value = http_header(&r, "x-a", &size);
-		EXPECT_TRUE(value && std::string(value, size) == "b");
-		EXPECT_TRUE(http_header(&r, "X", &size) == nullptr);
+		const char *value = http_header(&r, "x-a");
+		EXPECT_TRUE(value && value[0] == 'b');
+		EXPECT_TRUE(http_header(&r, "X") == nullptr);
 		http_response_free(&r);
 
 		EXPECT_EQ_INT(Get(server.port, &r), HTTP_OK);
 		EXPECT_EQ_INT(r.code, 200);
-		EXPECT_TRUE(r.complete && Body(r) == "hello!");
+		EXPECT_TRUE(Body(r) == "hello!");
 		http_response_free(&r);
 
 		EXPECT_EQ_INT(Get(server.port, &r), HTTP_OK);
 		EXPECT_EQ_INT(r.code, 404);
-		EXPECT_TRUE(r.complete && Body(r) == "nope");
+		EXPECT_TRUE(Body(r) == "nope");
 		http_response_free(&r);
 
-		EXPECT_EQ_INT(Get(server.port, &r), HTTP_OK);
-		EXPECT_TRUE(!r.complete && Body(r) == "abc");
-		http_response_free(&r);
-
-		EXPECT_EQ_INT(Get(server.port, &r), HTTP_OK);
-		EXPECT_TRUE(!r.complete && r.body_size <= 3);
-		http_response_free(&r);
+		EXPECT_EQ_INT(Get(server.port, &r), HTTP_NO_RESPONSE);
+		EXPECT_EQ_INT(Get(server.port, &r), HTTP_NO_RESPONSE);
 
 		EXPECT_EQ_INT(Get(server.port, &r, "HEAD"), HTTP_OK);
-		EXPECT_TRUE(r.complete && r.body_size == 0);
+		EXPECT_TRUE(r.body_size == 0);
 		http_response_free(&r);
 
 		const std::string body(300000, 'x');
 		EXPECT_EQ_INT(Get(server.port, &r, "POST", body), HTTP_OK);
 		http_response_free(&r);
 
-		EXPECT_EQ_INT(Get(server.port, &r), HTTP_OK);
-		EXPECT_TRUE(Body(r) == "hello hello hello hello\n");
-		http_response_free(&r);
-
 		EXPECT_EQ_INT(Get(server.port, &r), HTTP_NO_RESPONSE);
 		EXPECT_EQ_INT(Get(server.port, &r), HTTP_NO_RESPONSE);
 		server.thread.join();
-		EXPECT_TRUE(server.requests[0] == "GET /a?b HTTP/1.1\r\nHost: game.example\r\nUser-Agent: test\r\nAccept: */*\r\nConnection: close\r\n\r\n");
+		EXPECT_TRUE(server.requests[0].find("GET /a?b HTTP/1.1\r\nHost: game.example:") == 0);
+		EXPECT_TRUE(server.requests[0].find("\r\nUser-Agent: test\r\n") != std::string::npos);
+		EXPECT_TRUE(server.requests[0].find("\r\nAccept: */*\r\nConnection: close\r\n") != std::string::npos);
 		EXPECT_TRUE(server.requests[6].size() > body.size() && server.requests[6].substr(server.requests[6].size() - body.size()) == body);
 	}
 
@@ -216,16 +200,10 @@ static bool TestHttpAnswers() {
 	// URLs
 	{
 		http_url_t url;
-		char joined[64];
 		EXPECT_TRUE(http_url_parse(&url, "http://a.b:8080/c?d=http://e") && !strcmp(url.host, "a.b") && url.port == 8080 && !strcmp(url.resource, "/c?d=http://e"));
-		EXPECT_TRUE(http_url_parse(&url, "https://a.b") && url.port == 443 && !strcmp(url.resource, "/"));
+		EXPECT_TRUE(http_url_parse(&url, "https://a.b") && url.port == 443 && !strcmp(url.resource, ""));
 		EXPECT_FALSE(http_url_parse(&url, "a.b/c"));
 		EXPECT_FALSE(http_url_parse(&url, ("http://" + std::string(300, 'a')).c_str()));
-		EXPECT_TRUE(http_url_join(joined, sizeof(joined), "http://a.b/c/d", "/e", 2) && !strcmp(joined, "http://a.b/e"));
-		EXPECT_TRUE(http_url_join(joined, sizeof(joined), "http://a.b/c/d", "e", 1) && !strcmp(joined, "http://a.b/c/e"));
-		EXPECT_TRUE(http_url_join(joined, sizeof(joined), "http://a.b", "e", 1) && !strcmp(joined, "http://a.b/e"));
-		EXPECT_TRUE(http_url_join(joined, sizeof(joined), "http://a.b/c", "//d.e/f", 7) && !strcmp(joined, "http://d.e/f"));
-		EXPECT_TRUE(http_url_join(joined, sizeof(joined), "http://a.b/c", "https://d.e", 11) && !strcmp(joined, "https://d.e"));
 	}
 	return true;
 }

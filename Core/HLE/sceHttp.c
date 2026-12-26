@@ -74,7 +74,6 @@ typedef struct
 	int result;
 	int id;
 	u32 serial;
-	char length[48];
 	char text[1];
 } http_job_t;
 
@@ -503,9 +502,10 @@ static http_job_t *new_job(const object_t *o, u32 body, u32 body_size)
 	 * the rest comes from the connection. */
 	const bool path      = o->url[0] == '/';
 	const size_t agent   = strlen(o->user_agent) + 1;
-	const size_t headers = strlen(o->headers) + sizeof(((http_job_t *)0)->length);
-	const size_t url     = strlen(o->url) + strlen(o->scheme) + strlen(o->host) + 16;
-	http_job_t *h        = (http_job_t *)calloc(1, sizeof(*h) + agent + headers + url);
+	const size_t headers = strlen(o->headers) + 1;
+	/* The URL as the game has it, and then the one it goes to */
+	const size_t url     = strlen(o->url) + strlen(o->scheme) + strlen(o->host) + 24;
+	http_job_t *h        = (http_job_t *)calloc(1, sizeof(*h) + agent + headers + url * 2);
 	http_request_t *request;
 	char *text;
 
@@ -518,13 +518,9 @@ static http_job_t *new_job(const object_t *o, u32 body, u32 body_size)
 	text                += agent;
 	request->headers     = text;
 	strlcpy(text, o->headers, headers);
+	remove_header(text, "Content-Length");
 	if (body_size > 0)
 	{
-		size_t used;
-
-		remove_header(text, "Content-Length");
-		used = strlen(text);
-		snprintf(text + used, headers - used, "Content-Length: %u\r\n", body_size);
 		request->body      = GetPointerUnchecked(body);
 		request->body_size = body_size;
 	}
@@ -538,13 +534,12 @@ static http_job_t *new_job(const object_t *o, u32 body, u32 body_size)
 		free(h);
 		return NULL;
 	}
+	/* There is no TLS here, but there are servers that do without. */
+	snprintf(text + url, url, "http://%s:%d%s", h->url.host, h->url.port, h->url.resource);
+	request->url           = text + url;
 	request->method        = methods[o->method];
-	request->version       = o->version == VERSION_1_0 ? "1.0" : "1.1";
-	request->host          = h->url.host;
-	request->port          = h->url.port;
-	request->resource      = h->url.resource;
-	request->connect_tries = o->tries;
-	request->connect_ms    = (int)(o->connect_us / 1000);
+	request->http10        = o->version == VERSION_1_0;
+	request->connect_ms    = (int)MIN(o->connect_us / 1000, 60000) * MAX(MIN(o->tries, 10), 1);
 	request->data_ms       = (int)(o->receive_us / 1000);
 	request->cancel        = &h->job.cancel;
 	h->job.run             = http_run;
@@ -670,13 +665,12 @@ static int sceHttpGetContentLength(int id, u32 out)
 {
 	const object_t *o = find_object(id, KIND_REQUEST);
 	const char *length;
-	size_t size;
 
 	if (!o)
 		return invalid_id();
 	if (!IsValidRange(out, 8))
 		return hleLogError(LOG_sceNet, -1, "invalid arg");
-	length = http_header(&o->response, "Content-Length", &size);
+	length = http_header(&o->response, "Content-Length");
 	if (!length)
 		return hleLogError(LOG_sceNet, SCE_HTTP_ERROR_NO_CONTENT_LENGTH, "no content length");
 	WriteUnchecked_U64(strtoul(length, NULL, 10), out);

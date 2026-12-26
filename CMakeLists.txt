@@ -457,6 +457,7 @@ add_library(libretro-common STATIC
 	libretro/libretro-common/encodings/encoding_huffman.c
 	libretro/libretro-common/encodings/encoding_rzstd.c
 	libretro/libretro-common/encodings/encoding_utf.c
+	libretro/libretro-common/encodings/encoding_base64.c
 	libretro/libretro-common/encodings/encoding_xxh3.c
 	libretro/libretro-common/encodings/encoding_xxh32.c
 	libretro/libretro-common/encodings/encoding_xxh64.c
@@ -484,6 +485,7 @@ add_library(libretro-common STATIC
 	libretro/libretro-common/formats/zip/rzip_archive.c
 	libretro/libretro-common/memmap/memmap.c
 	libretro/libretro-common/net/net_compat.c
+	libretro/libretro-common/net/net_http.c
 	libretro/libretro-common/net/net_socket.c
 	libretro/libretro-common/queues/retro_spsc.c
 	libretro/libretro-common/queues/retro_waitable_spsc.c
@@ -500,6 +502,7 @@ add_library(libretro-common STATIC
 	libretro/libretro-common/streams/trans_stream_deflate.c
 	libretro/libretro-common/streams/trans_stream_pipe.c
 	libretro/libretro-common/string/rstrtod.c
+	libretro/libretro-common/string/stdstring.c
 	libretro/libretro-common/time/rtime.c
 	libretro/libretro-common/vfs/vfs_implementation.c)
 target_include_directories(libretro-common PUBLIC libretro/libretro-common/include)

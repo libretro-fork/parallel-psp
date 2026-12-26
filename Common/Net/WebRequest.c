@@ -17,33 +17,29 @@
 
 #include <retro_posix_source.h>
 
-#include "ppsspp_config.h"
-
-#include "Common/Net/SocketCompat.h"
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <compat/msvc.h>
-#include <compat/posix_string.h>
 #include <compat/strl.h>
+#include <net/net_http.h>
 #include <rthreads/rthreads.h>
 #include <string/stdstring.h>
 
-#include "Common/Data/Encoding/Inflate.h"
 #include "Common/LogC.h"
 #include "Common/Net/WebRequest.h"
-#include "Common/Net/Resolve.h"
 
-#define FIRST_BYTES   4096
-#define MOST_HEAD     0x10000
-#define MOST_BYTES    0x10000000
-#define MOST_UNPACKED 1032         /* times: deflate can't do more */
-#define REDIRECTS     8
-#define URL_SIZE      2048
+#define URL_SIZE       2048
+/* What net_http takes for an address that doesn't answer */
+#define CONNECT_TRY_MS 5000
 
-/* --- URLs --- */
+typedef struct
+{
+	const u8 *data;
+	size_t size;
+	size_t at;
+} body_t;
 
 bool http_url_parse(http_url_t *out, const char *url)
 {
@@ -54,11 +50,9 @@ bool http_url_parse(http_url_t *out, const char *url)
 	if (!host || (size_t)(host - url) >= sizeof(out->scheme) || host - url < 2)
 		return false;
 	strlcpy(out->scheme, url, host - url + 1);
-	host += 3;
-	end   = strchr(host, '/');
-	if (!end)
-		end = host + strlen(host);
-	out->resource = *end ? end : "/";
+	host         += 3;
+	end           = host + strcspn(host, "/?#");
+	out->resource = end;
 	out->port     = string_is_equal(out->scheme, "https") ? 443 : 80;
 	for (port = end; port > host && *port != ':'; port--)
 		;
@@ -74,377 +68,112 @@ bool http_url_parse(http_url_t *out, const char *url)
 	return true;
 }
 
-bool http_url_join(char *out, size_t size, const char *base, const char *location, size_t location_size)
+/* The body goes out from where it is, a run at a time. */
+static int64_t read_body(void *userdata, void *out, size_t size)
 {
-	const char *host = strstr(base, "://");
-	const char *path;
-	size_t keep, i;
+	body_t *body = (body_t *)userdata;
 
-	if (!host || !location_size)
-		return false;
-	host += 3;
-	path  = strchr(host, '/');
-	for (i = 0; i + 3 <= location_size && memcmp(location + i, "://", 3); i++)
-		;
-	if (i + 3 <= location_size)
-		keep = 0;                                     /* all of one */
-	else if (location_size > 2 && location[0] == '/' && location[1] == '/')
-		keep = host - 2 - base;                       /* another host */
-	else if (location[0] == '/')
-		keep = path ? (size_t)(path - base) : strlen(base);
-	else
-		keep = path ? (size_t)(strrchr(path, '/') + 1 - base) : strlen(base);
-	if (keep + location_size + 2 > size)
-		return false;
-	memcpy(out, base, keep);
-	if (keep && !path && location[0] != '/')
-		out[keep++] = '/';
-	memcpy(out + keep, location, location_size);
-	out[keep + location_size] = '\0';
+	if (size > body->size - body->at)
+		size = body->size - body->at;
+	memcpy(out, body->data + body->at, size);
+	body->at += size;
+	return (int64_t)size;
+}
+
+static bool rewind_body(void *userdata)
+{
+	((body_t *)userdata)->at = 0;
 	return true;
 }
 
-/* --- the connection --- */
-
-static bool send_all(uintptr_t s, const char *data, size_t size, const http_request_t *request)
+static struct http_t *start(const http_request_t *request, body_t *body)
 {
-	while (size > 0)
-	{
-		const int most = size > 0x100000 ? 0x100000 : (int)size;
-		int sent;
+	static const char format[]      = "Accept: %s\r\nConnection: close\r\n%s";
+	const char *accept              = request->accept ? request->accept : "*/*";
+	const char *more                = request->headers ? request->headers : "";
+	const size_t size               = sizeof(format) + strlen(accept) + strlen(more);
+	struct http_connection_t *conn  = net_http_connection_new(request->url, request->method, NULL);
+	char *headers                   = conn ? (char *)malloc(size) : NULL;
+	struct http_t *transfer         = NULL;
 
-		if (net_wait(&s, NULL, 1, true, request->data_ms, NULL, request->cancel) != NET_WAIT_READY)
-			return false;
-		sent = (int)send((SOCKET)s, data, most, MSG_NOSIGNAL);
-		if (sent < 0)
-		{
-			if (socket_errno == EAGAIN || socket_errno == EWOULDBLOCK || socket_errno == EINTR)
-				continue;
-			return false;
-		}
-		data += sent;
-		size -= sent;
+	if (headers && net_http_connection_iterate(conn) && net_http_connection_done(conn)
+			&& net_http_connection_set_address(conn, request->address))
+	{
+		snprintf(headers, size, format, accept, more);
+		net_http_connection_take_headers(conn, headers);
+		headers = NULL;
+		net_http_connection_set_user_agent(conn, request->user_agent);
+		net_http_connection_set_http10(conn, request->http10);
+		net_http_connection_set_redirects(conn, request->follow);
+		net_http_connection_keep_head(conn, true);
+		if (request->cancel)
+			net_http_connection_set_cancel(conn, (int)request->cancel->wake.fd);
+		if (body->size > 0)
+			net_http_connection_set_content_source(conn, NULL, body->size, read_body, rewind_body, body);
+		/* This thread's alone, with no part in what other transfers share */
+		transfer = net_http_new_isolated(conn);
 	}
-	return true;
+	free(headers);
+	net_http_connection_free(conn);
+	return transfer;
 }
 
-static bool send_request(uintptr_t s, const http_request_t *request)
+/* The transfer if there is a whole response, or NULL and why. */
+static struct http_t *try_once(const http_request_t *request, body_t *body, int *why)
 {
-	static const char format[] = "%s %s HTTP/%s\r\nHost: %s\r\nUser-Agent: %s\r\nAccept: %s\r\nConnection: close\r\n%s\r\n";
-	const char *version  = request->version ? request->version : "1.1";
-	const char *accept   = request->accept ? request->accept : "*/*";
-	const char *headers  = request->headers ? request->headers : "";
-	const size_t size    = sizeof(format) + strlen(request->method) + strlen(request->resource) + strlen(version)
-		+ strlen(request->host) + strlen(request->user_agent) + strlen(accept) + strlen(headers);
-	char *text           = (char *)malloc(size);
-	bool sent;
+	struct http_t *transfer = start(request, body);
+	const char *stage;
+	bool done;
 
-	if (!text)
-		return false;
-	snprintf(text, size, format, request->method, request->resource, version, request->host,
-		request->user_agent, accept, headers);
-	sent = send_all(s, text, strlen(text), request) && send_all(s, (const char *)request->body, request->body_size, request);
-	free(text);
-	return sent;
-}
-
-/* What has been received. The parts of a chunked body are moved together where they are. */
-typedef struct
-{
-	uintptr_t s;
-	const http_request_t *request;
-	u8 *data;
-	size_t size;
-	size_t capacity;
-} reader_t;
-
-/* The bytes there are more now: 0 at the end, < 0 if there won't be any more. */
-static int receive(reader_t *r, size_t expected)
-{
-	for (;;)
-	{
-		int got;
-
-		if (r->size + 1024 > r->capacity || expected > r->capacity)
-		{
-			size_t capacity = r->capacity ? r->capacity * 2 : FIRST_BYTES;
-			u8 *grown;
-
-			if (capacity < expected)
-				capacity = expected;
-			if (capacity > MOST_BYTES)
-				return -1;
-			grown = (u8 *)realloc(r->data, capacity);
-			if (!grown)
-				return -1;
-			r->data     = grown;
-			r->capacity = capacity;
-		}
-		if (net_wait(&r->s, NULL, 1, false, r->request->data_ms, NULL, r->request->cancel) != NET_WAIT_READY)
-			return -1;
-		got = (int)recv((SOCKET)r->s, (char *)r->data + r->size, r->capacity - r->size, 0);
-		if (got >= 0)
-		{
-			r->size += got;
-			return got;
-		}
-		if (socket_errno != EAGAIN && socket_errno != EWOULDBLOCK && socket_errno != EINTR)
-			return -1;
-	}
-}
-
-/* Where the empty line ends, from from on, 0 if it isn't there yet. */
-static size_t find_head_end(const u8 *data, size_t from, size_t size)
-{
-	size_t i;
-
-	for (i = from; i < size; i++)
-		if (data[i] == '\n' && i > from && (data[i - 1] == '\n' || (i > from + 1 && data[i - 1] == '\r' && data[i - 2] == '\n')))
-			return i + 1;
-	return 0;
-}
-
-static const char *find_header(const char *head, size_t head_size, const char *name, size_t *size)
-{
-	const char *end    = head + head_size;
-	const size_t chars = strlen(name);
-
-	while (head < end)
-	{
-		const char *line = (const char *)memchr(head, '\n', end - head);
-
-		if (!line)
+	*why = HTTP_UNRESOLVED;
+	if (!transfer)
+		return NULL;
+	while (!(done = net_http_update(transfer, NULL, NULL)))
+		if (!net_http_wait(transfer, request->data_ms))
 			break;
-		line++;
-		if ((size_t)(line - head) > chars && head[chars] == ':' && !strncasecmp(head, name, chars))
-		{
-			const char *last = line;
-
-			head += chars + 1;
-			while (head < last && (*head == ' ' || *head == '\t'))
-				head++;
-			while (last > head && (last[-1] == '\n' || last[-1] == '\r' || last[-1] == ' '))
-				last--;
-			*size = last - head;
-			return head;
-		}
-		head = line;
-	}
+	if (done && net_http_status(transfer) > 0)
+		return transfer;
+	stage = net_http_failure(transfer, NULL);
+	if (cancel_token_is_cancelled(request->cancel))
+		*why = HTTP_CANCELLED;
+	else if (!stage || !string_is_equal(stage, "dns_lookup_failed"))
+		*why = stage && string_starts_with(stage, "socket_c") ? HTTP_NO_CONNECTION : HTTP_NO_RESPONSE;
+	net_http_delete(transfer);
 	return NULL;
-}
-
-static bool header_has(const char *head, size_t head_size, const char *name, const char *what)
-{
-	const size_t chars = strlen(what);
-	size_t size        = 0;
-	const char *value  = find_header(head, head_size, name, &size);
-
-	for (; value && size >= chars; value++, size--)
-		if (!strncasecmp(value, what, chars))
-			return true;
-	return false;
-}
-
-/* A line's end from from on, or 0 */
-static size_t find_line_end(const reader_t *r, size_t from)
-{
-	const u8 *end = from < r->size ? (const u8 *)memchr(r->data + from, '\n', r->size - from) : NULL;
-
-	return end ? (size_t)(end - r->data) + 1 : 0;
-}
-
-/* The body from start on, in chunks. Returns where it ends. */
-static size_t read_chunks(reader_t *r, size_t start, bool *complete)
-{
-	size_t out = start;
-	size_t in  = start;
-
-	for (;;)
-	{
-		unsigned long chunk;
-		size_t line;
-
-		while ((line = find_line_end(r, in)) == 0)
-			if (r->size - in > FIRST_BYTES || receive(r, 0) <= 0)
-				return out;
-		if (r->data[in] == '\r' || r->data[in] == '\n')
-			return out;
-		chunk = strtoul((const char *)r->data + in, NULL, 16);
-		in    = line;
-		if (chunk == 0)
-		{
-			*complete = true;
-			return out;
-		}
-		if (chunk > MOST_BYTES)
-			return out;
-		while (chunk > 0)
-		{
-			size_t there = r->size - in;
-
-			if (there > chunk)
-				there = chunk;
-			memmove(r->data + out, r->data + in, there);
-			out   += there;
-			in    += there;
-			chunk -= (unsigned long)there;
-			if (in == r->size)
-				in = r->size = out;
-			if (chunk > 0 && receive(r, 0) <= 0)
-				return out;
-		}
-		/* The line end after it */
-		while ((line = find_line_end(r, in)) == 0)
-			if (r->size - in > 2 || receive(r, 0) <= 0)
-				return out;
-		in = line;
-	}
-}
-
-static void unpack(http_response_t *response)
-{
-	const u8 *end = response->body + response->body_size;
-	size_t size;
-	u8 *plain;
-	s64 got;
-
-	if (response->body_size < 18)
-		return;
-	/* A gzip file ends with its size. */
-	size = end[-4] | end[-3] << 8 | end[-2] << 16 | (size_t)end[-1] << 24;
-	if (size > MOST_BYTES || size / MOST_UNPACKED > response->body_size)
-		return;
-	plain = (u8 *)malloc(size + 1);
-	if (!plain)
-		return;
-	got = InflateBuffer(31, response->body, response->body_size, plain, size, NULL);
-	if (got < 0)
-	{
-		ERROR_LOG(LOG_HTTP, "Error decompressing using zlib");
-		free(plain);
-		return;
-	}
-	response->memory[1] = plain;
-	response->body      = plain;
-	response->body_size = (size_t)got;
-}
-
-static bool read_response(reader_t *r, http_response_t *response)
-{
-	size_t head = 0;
-	size_t end, length_size, body;
-	const char *text, *length;
-
-	do
-	{
-		int code;
-
-		while ((end = find_head_end(r->data, head, r->size)) == 0)
-			if (r->size - head > MOST_HEAD || receive(r, 0) <= 0)
-				return false;
-		/* "HTTP/1.1 200 OK" */
-		text = (const char *)memchr(r->data + head, ' ', end - head);
-		code = text ? atoi(text) : 0;
-		if (code < 100)
-		{
-			ERROR_LOG(LOG_HTTP, "Could not parse HTTP status code");
-			return false;
-		}
-		response->code = code;
-		if (code >= 200 || code == 101)
-			break;
-		/* 100 Continue is not it yet. */
-		head = end;
-	} while (true);
-
-	text = (const char *)r->data + head;
-	body = end;
-	if (string_is_equal(r->request->method, "HEAD") || response->code == 204 || response->code == 304)
-	{
-		response->complete = true;
-		end                = r->size = body;
-	}
-	else if (header_has(text, body - head, "Transfer-Encoding", "chunked"))
-		end = read_chunks(r, body, &response->complete);
-	else if ((length = find_header(text, body - head, "Content-Length", &length_size)) != NULL)
-	{
-		const unsigned long wanted = strtoul(length, NULL, 10);
-
-		while (r->size - body < wanted && receive(r, wanted <= MOST_BYTES ? body + wanted + 1024 : 0) > 0)
-			;
-		response->complete = r->size - body >= wanted;
-		end                = response->complete ? body + wanted : r->size;
-	}
-	else
-	{
-		int got;
-
-		while ((got = receive(r, 0)) > 0)
-			;
-		response->complete = got == 0;
-		end                = r->size;
-	}
-	response->head      = (char *)r->data + head;
-	response->head_size = body - head;
-	response->body      = r->data + body;
-	response->body_size = end - body;
-	if (header_has(response->head, response->head_size, "Content-Encoding", "gzip"))
-		unpack(response);
-	return true;
 }
 
 int http_perform(const http_request_t *request, http_response_t *response)
 {
-	const char *error = "";
-	const char *host  = request->address ? request->address : request->host;
-	char service[16];
-	struct addrinfo *addresses;
-	reader_t reader;
-	intptr_t s = -1;
-	int tries;
+	int tries = request->connect_ms / CONNECT_TRY_MS + 1;
+	int why;
+	body_t body;
 
 	memset(response, 0, sizeof(*response));
-	snprintf(service, sizeof(service), "%d", request->port);
-	addresses = request->port > 0 && request->port < 0x10000 ? net_resolve(host, service, AF_UNSPEC, &error) : NULL;
-	if (!addresses)
+	body.data = (const u8 *)request->body;
+	body.size = request->body_size;
+	do
 	{
-		WARN_LOG(LOG_Net, "Failed to resolve host '%s': '%s'", host, error);
-		return HTTP_UNRESOLVED;
-	}
-	for (tries = 0; s == -1 && tries < request->connect_tries && !cancel_token_is_cancelled(request->cancel); tries++)
-		s = net_connect(addresses, request->connect_ms, request->cancel);
-	net_resolve_free(addresses);
-	if (s != -1)
-	{
-		memset(&reader, 0, sizeof(reader));
-		reader.s       = (uintptr_t)s;
-		reader.request = request;
-		if (!send_request((uintptr_t)s, request) || !read_response(&reader, response))
-		{
-			free(reader.data);
-			reader.data = NULL;
-		}
-		response->memory[0] = reader.data;
-		closesocket((SOCKET)s);
-		if (reader.data && !cancel_token_is_cancelled(request->cancel))
-			return HTTP_OK;
-		http_response_free(response);
-	}
-	if (cancel_token_is_cancelled(request->cancel))
-		return HTTP_CANCELLED;
-	return s == -1 ? HTTP_NO_CONNECTION : HTTP_NO_RESPONSE;
+		body.at            = 0;
+		response->transfer = try_once(request, &body, &why);
+	} while (!response->transfer && why == HTTP_NO_CONNECTION && --tries > 0);
+	if (!response->transfer)
+		return why;
+	response->code = net_http_status(response->transfer);
+	response->head = net_http_head(response->transfer, &response->head_size);
+	response->body = net_http_data(response->transfer, &response->body_size, true);
+	return HTTP_OK;
 }
 
 void http_response_free(http_response_t *response)
 {
-	free(response->memory[0]);
-	free(response->memory[1]);
+	free((void *)response->body);
+	net_http_delete(response->transfer);
 	memset(response, 0, sizeof(*response));
 }
 
-const char *http_header(const http_response_t *response, const char *name, size_t *size)
+const char *http_header(const http_response_t *response, const char *name)
 {
-	return find_header(response->head, response->head_size, name, size);
+	return net_http_header(response->transfer, name);
 }
 
 /* --- downloads --- */
@@ -459,54 +188,25 @@ struct download
 	http_response_t response;
 	char user_agent[64];
 	char url[URL_SIZE];
-	char next[URL_SIZE];
 };
-
-static bool download_try(download_t *d)
-{
-	http_request_t request;
-	http_url_t url;
-	int redirects;
-
-	for (redirects = 0; redirects < REDIRECTS; redirects++)
-	{
-		const char *location;
-		size_t size;
-
-		if (!http_url_parse(&url, d->url))
-			return false;
-		memset(&request, 0, sizeof(request));
-		request.method        = "GET";
-		request.host          = url.host;
-		request.port          = url.port;
-		request.resource      = url.resource;
-		request.user_agent    = d->user_agent;
-		request.accept        = d->accept;
-		request.headers       = "Accept-Encoding: gzip\r\n";
-		request.connect_tries = 2;
-		request.connect_ms    = 20000;
-		request.data_ms       = 60000;
-		request.cancel        = &d->cancel;
-		if (http_perform(&request, &d->response) != HTTP_OK)
-			return false;
-		if (d->response.code == 200)
-			return d->response.complete;
-		location = d->response.code / 100 == 3 ? http_header(&d->response, "Location", &size) : NULL;
-		if (!location || !http_url_join(d->next, sizeof(d->next), d->url, location, size))
-			break;
-		INFO_LOG(LOG_HTTP, "Download of %s redirected to %s", d->url, d->next);
-		strlcpy(d->url, d->next, sizeof(d->url));
-		http_response_free(&d->response);
-	}
-	ERROR_LOG(LOG_HTTP, "Error requesting '%s': %i", d->url, d->response.code);
-	return false;
-}
 
 static void download_run(void *arg)
 {
 	download_t *d = (download_t *)arg;
+	http_request_t request;
 
-	d->failed = !download_try(d);
+	memset(&request, 0, sizeof(request));
+	request.method     = "GET";
+	request.url        = d->url;
+	request.user_agent = d->user_agent;
+	request.accept     = d->accept;
+	request.follow     = true;
+	request.connect_ms = 20000;
+	request.data_ms    = 60000;
+	request.cancel     = &d->cancel;
+	d->failed          = http_perform(&request, &d->response) != HTTP_OK || d->response.code != 200;
+	if (d->failed)
+		ERROR_LOG(LOG_HTTP, "Error requesting '%s': %i", d->url, d->response.code);
 	retro_atomic_store_release_int(&d->done, 1);
 }
 

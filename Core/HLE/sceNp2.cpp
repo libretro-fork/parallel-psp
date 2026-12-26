@@ -148,7 +148,7 @@ struct NpServerJob {
 	host_lookup_t lookup;
 	http_response_t response;
 	int result;
-	char resource[128];
+	char url[192];
 };
 
 static const char *const npResourceHost = "static-resource.np.community.playstation.net";
@@ -254,14 +254,11 @@ static int sceNpMatching2ContextStart(int ctxId)
 	if (!j)
 		return hleLogError(Log::sceNet, SCE_NP_COMMUNITY_SERVER_ERROR_NO_SUCH_TITLE);
 	const std::string title(npTitleId.data, strnlen(npTitleId.data, sizeof(npTitleId.data)));
-	snprintf(j->resource, sizeof(j->resource), "/np/resource/psp-title/%s_00/matching/%s_00-matching.xml", title.c_str(), title.c_str());
+	snprintf(j->url, sizeof(j->url), "http://%s/np/resource/psp-title/%s_00/matching/%s_00-matching.xml", npResourceHost, title.c_str(), title.c_str());
 	host_lookup_start(&j->lookup, npResourceHost);
 	j->request.method = "GET";
-	j->request.host = npResourceHost;
-	j->request.port = 80;
-	j->request.resource = j->resource;
+	j->request.url = j->url;
 	j->request.user_agent = "PS3Community-agent/1.0.0 libhttp/1.0.0";
-	j->request.connect_tries = 2;
 	j->request.connect_ms = 20000;
 	j->request.data_ms = 20000;
 	j->request.cancel = &j->job.cancel;

@@ -10,6 +10,8 @@ extern "C" {
 /* detail can be "". */
 void osd_message(const char *text, const char *detail);
 void osd_message_n(const char *text, int len, const char *detail, int detail_len);
+/* One of those about the network, in the player's language. */
+void osd_message_translated(const char *text);
 
 #ifdef __cplusplus
 }

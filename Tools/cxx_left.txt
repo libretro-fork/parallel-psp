@@ -110,12 +110,8 @@ Core/HLE/sceFont.cpp
 Core/HLE/sceGe.cpp
 Core/HLE/sceKernel.cpp
 Core/HLE/sceKernelModule.cpp
-Core/HLE/sceNet.cpp
 Core/HLE/sceNetAdhoc.cpp
 Core/HLE/sceNetAdhocMatching.cpp
-Core/HLE/sceNetApctl.cpp
-Core/HLE/sceNp.cpp
-Core/HLE/sceNp2.cpp
 Core/HLE/sceUtility.cpp
 Core/Instance.cpp
 Core/MIPS/ARM/ArmAsm.cpp

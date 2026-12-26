@@ -30,6 +30,7 @@
 #include <ctime>
 
 #include "Common/Net/Resolve.h"
+#include "Core/HLE/AdhocC.h"
 #include "Common/Serialize/Serializer.h"
 #include "Core/MemMap.h"
 #include "Core/HLE/HLECalls.h"
@@ -147,7 +148,6 @@
 #pragma pack(push, 1)
 #endif
 // Ethernet Address
-#define ETHER_ADDR_LEN 6
 typedef struct SceNetEtherAddr {
   uint8_t data[ETHER_ADDR_LEN];
 } PACK SceNetEtherAddr;

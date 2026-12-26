@@ -17,17 +17,27 @@
 #include <rthreads/rthreads.h>
 
 #include "Common/HostClock.h"
+#include "Common/File/VFS/AssetC.h"
 #include "Common/Net/NetWait.h"
+#include "Common/System/OSD.h"
+#include "Core/ConfigC.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLEC.h"
+#include "Core/HLE/HLECalls.h"
+#include "Core/HLE/InfraDNS.h"
 #include "Core/HLE/KernelC.h"
 #include "Core/HLE/KernelThreadC.h"
 #include "Core/HLE/NetInetConstants.h"
 #include "Core/HLE/NetWaits.h"
 #include "Core/HLE/sceHttp.h"
+#include "Core/HLE/sceKernelThread.h"
+#include "Core/HLE/sceNet.h"
+#include "Core/HLE/sceNetApctl.h"
 #include "Core/HLE/sceNetInet.h"
 #include "Core/HLE/sceNetResolver.h"
+#include "Core/HLE/sceNp.h"
+#include "Core/HLE/sceRtc.h"
 #include "Core/MemMapC.h"
 #include "Core/Util/BlockAllocator.h"
 
@@ -47,28 +57,53 @@ static MIPSState cpu;
 static u64 now;
 static bool waiting;
 static u32 result;
+static u32 wait_value;
 static coretiming_callback_t event;
+static coretiming_callback_t callbacks[4];
+static int callback_count;
 static u64 event_data;
 static u64 event_at;           /* 0 if there is none */
 
 MIPSState *currentMIPS = &cpu;
 int CPU_HZ             = 222000000;
 BlockAllocator userMemory     = BLOCK_ALLOC_INIT(256);
+BlockAllocator kernelMemory   = BLOCK_ALLOC_INIT(256);
 u64 coretiming_ticks(void) { return now * 222; }
 u64 coretiming_us(void) { return now; }
-int coretiming_register(const char *name, coretiming_callback_t callback) { (void)name; event = callback; return 1; }
-void coretiming_restore(int id, const char *name, coretiming_callback_t callback) { (void)id; (void)name; event = callback; }
-void coretiming_schedule(s64 cycles, int id, u64 userdata) { (void)id; event_at = now + (u64)CYCLES_TO_US(cycles) + 1; event_data = userdata; }
+int coretiming_register(const char *name, coretiming_callback_t callback)
+{
+	(void)name;
+	callback_count            = (callback_count + 1) % 4;
+	callbacks[callback_count] = callback;
+	return callback_count;
+}
+void coretiming_restore(int id, const char *name, coretiming_callback_t callback) { (void)name; callbacks[id & 3] = callback; }
+void coretiming_schedule(s64 cycles, int id, u64 userdata) { event = callbacks[id & 3]; event_at = now + (u64)CYCLES_TO_US(cycles) + 1; event_data = userdata; }
 s64 coretiming_unschedule(int id, u64 userdata) { (void)id; (void)userdata; event_at = 0; return 0; }
 SceUID __KernelGetCurThread(void) { return THREAD; }
 SceUID __KernelGetWaitID(SceUID id, WaitType type, u32 *error) { (void)type; *error = 0; return waiting && id == THREAD; }
 void __KernelWaitCurThread(WaitType type, SceUID id, u32 value, u32 timeout, bool callbacks, const char *reason)
 {
-	(void)type; (void)id; (void)value; (void)timeout; (void)callbacks; (void)reason;
+	(void)type; (void)id; (void)timeout;
+	(void)callbacks; (void)reason;
+	wait_value = value;
 	waiting = true;
 }
 u32 __KernelResumeThreadFromWait(SceUID id, u32 value) { (void)id; waiting = false; result = value; return 0; }
+u32 __KernelResumeThreadFromWait64(SceUID id, u64 value) { return __KernelResumeThreadFromWait(id, (u32)value); }
+u32 __KernelGetWaitValue(SceUID id, u32 *error) { (void)id; *error = 0; return wait_value; }
 void __KernelReSchedule(const char *reason) { (void)reason; }
+SceUID __KernelCreateThread(const char *name, SceUID module, u32 entry, u32 priority, int stack, u32 attr, u32 option, bool kernel, int *busy, BlockAllocator *allocator)
+{
+	(void)name; (void)module; (void)entry; (void)priority; (void)stack; (void)attr; (void)option; (void)kernel; (void)busy; (void)allocator;
+	return THREAD;
+}
+int __KernelStartThread(SceUID id, int size, u32 block, bool force) { (void)id; (void)size; (void)block; (void)force; return 0; }
+void __KernelStopThread(SceUID id, int status, const char *reason) { (void)id; (void)status; (void)reason; }
+u32 __KernelDeleteThread(SceUID id, int status, const char *reason) { (void)id; (void)status; (void)reason; return 0; }
+SceUID __KernelGetCurThreadModuleId(void) { return 1; }
+int sceKernelDelayThread(u32 us) { (void)us; return 0; }
+void __RtcTimeOfDay(PSPTimeval *tv) { tv->tv_sec = 1766700000; tv->tv_usec = 123456; }
 
 u8 *g_memBase;
 u32 g_MemorySize = 0x02000000;
@@ -76,35 +111,100 @@ retro_atomic_int_t g_videoMemoryPending;
 bool ResolveVideoMemory(u32 address, u32 size) { (void)address; (void)size; return true; }
 u8 *GetPointerWriteRangeOrException(u32 address, u32 size) { return IsValidRange(address, size) ? GetPointerWriteUnchecked(address) : NULL; }
 
+const u8 *GetPointerRangeOrException(u32 address, u32 size) { return IsValidRange(address, size) ? GetPointerUnchecked(address) : NULL; }
+void WriteOrException_U32(u32 data, u32 address) { if (IsValidRange(address, 4)) WriteUnchecked_U32(data, address); }
+
 static bool log_enabled;
 bool *g_bLogEnabledSetting = &log_enabled;
 retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
 void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...) { (void)type; (void)level; (void)file; (void)line; (void)fmt; }
 void hleLeave(void) {}
+void hleEatMicro(int us) { (void)us; }
+void hleSkipDeadbeef(void) {}
+void hle_push_call(const char *module, const char *func) { (void)module; (void)func; }
+u32 hle_syscall_op_by_name(const char *module, const char *func) { (void)module; (void)func; return 12; }
+int mips_action_register(const mips_action_type_t *type) { (void)type; return 1; }
+void mips_action_restore(int id, const mips_action_type_t *type) { (void)id; (void)type; }
+
+/* What the game's handlers were called with */
+static struct
+{
+	u32 func;
+	int count;
+	u32 args[8];
+} calls[16];
+static int call_count;
+void hleEnqueueCall(u32 func, int count, const u32 *args, int action, const u32 *data)
+{
+	(void)action; (void)data;
+	calls[call_count].func  = func;
+	calls[call_count].count = count;
+	memcpy(calls[call_count].args, args, count * sizeof(u32));
+	call_count = (call_count + 1) % 16;
+}
 u32 hle_delay_result(u32 value, const char *reason, int usec) { (void)reason; (void)usec; return value; }
 u32 hle_log(int type, int level, const char *file, int line, u32 value, const char *fmt, ...) { (void)type; (void)level; (void)file; (void)line; (void)fmt; return value; }
 
 static bool loading;
-void state_do(PointerWrap *p, void *data, size_t size) { (void)p; (void)data; (void)size; }
+/* A state, if there is one */
+static u8 state[0x8000];
+static size_t state_at;
+static bool state_used;
+void state_do(PointerWrap *p, void *data, size_t size)
+{
+	(void)p;
+	if (!state_used)
+		return;
+	if (loading)
+		memcpy(data, state + state_at, size);
+	else
+		memcpy(state + state_at, data, size);
+	state_at += size;
+}
 bool state_loading(const PointerWrap *p) { (void)p; return loading; }
-int state_section(PointerWrap *p, const char *title, int min_ver, int ver) { (void)p; (void)title; (void)min_ver; (void)ver; return 0; }
+int state_section(PointerWrap *p, const char *title, int min_ver, int ver) { (void)p; (void)title; (void)min_ver; return state_used ? ver : 0; }
 void state_section_end(PointerWrap *p, const char *title) { (void)p; (void)title; }
-int state_count(PointerWrap *p, int count, size_t size) { (void)p; (void)count; (void)size; return 0; }
+int state_count(PointerWrap *p, int count, size_t size) { (void)size; if (!state_used) return 0; state_do(p, &count, sizeof(count)); return count; }
 void state_fail(PointerWrap *p) { (void)p; }
 
 bool adhoc_server_is_local(void) { return false; }
 bool adhoc_server_enabled(void) { return false; }
 bool adhoc_local_ip(u32 *ip) { (void)ip; return false; }
 int adhoc_peers(u32 *ips, int most) { (void)ips; (void)most; return 0; }
-/* The game's host is this machine. */
-void infra_dns_rules(const char *host, char *name, size_t name_size, char *server, size_t server_size)
-{
-	strlcpy(name, !strcmp(host, "game.example") ? "127.0.0.1" : host, name_size);
-	strlcpy(server, "", server_size);
-}
+void adhoc_init(void) {}
+void adhoc_init_callbacks(void) {}
+void adhoc_shutdown(void) {}
+void adhoc_term(void) {}
+void adhoc_close_sockets(void) {}
+void adhoc_clear_sockets(void) {}
+bool adhoc_over_link(void) { return false; }
+bool adhoc_group_tried(void) { return false; }
+int adhoc_wlan_channel(void) { return 11; }
+void adhoc_grouping_init(int stack, int priority, u32 product) { (void)stack; (void)priority; (void)product; }
+int adhoc_grouping_connect(void) { return 0; }
+void adhoc_grouping_disconnect(void) {}
+void adhoc_grouping_term(void) {}
+void net_local_mac(u8 mac[6]) { memset(mac, 0x12, 6); }
 
-static const HLEFunction *functions[4];
-static int counts[4];
+static bool auto_dns;
+static const char *asset;
+static const char *user = "Some_One-1";
+static int messages;
+bool config_wlan_enabled(void) { return true; }
+bool config_infra_auto_dns(void) { return auto_dns; }
+bool config_infra_download(void) { return false; }
+const char *config_infra_dns_server(void) { return ""; }
+const char *config_infra_username(void) { return user; }
+/* The game's host is this machine. */
+const char *config_host_alias(const char *host) { return !strcmp(host, "game.example") ? "127.0.0.1" : NULL; }
+const char *config_version(void) { return "test"; }
+void psp_disc_id(char *out, size_t size) { strlcpy(out, "ULUS00002", size); }
+u8 *asset_read(const char *name, size_t *size) { (void)name; *size = asset ? strlen(asset) : 0; return (u8 *)asset; }
+void asset_free(u8 *data) { (void)data; }
+void osd_message_translated(const char *text) { (void)text; messages++; }
+
+static const HLEFunction *functions[16];
+static int counts[16];
 static int modules;
 void RegisterHLEModule(const char *name, int count, const HLEFunction *table) { (void)name; functions[modules] = table; counts[modules++] = count; }
 
@@ -473,6 +573,212 @@ static void test_resolver(void)
 	__NetWaitsShutdown();
 }
 
+/* infra-dns.json */
+
+static bool infra_gives(const char *host, const char *name, const char *server)
+{
+	char got_name[256], got_server[64];
+
+	infra_dns_rules(host, got_name, sizeof(got_name), got_server, sizeof(got_server));
+	return !strcmp(got_name, name) && !strcmp(got_server, server);
+}
+
+static bool load_infra(const char *json, const char *game)
+{
+	return infra_dns_load(json, strlen(json), game);
+}
+
+static void test_infra(void)
+{
+	static const char json[] =
+		"{ \"comment\": [ { \"dns\": \"no\" }, 3, null ],"
+		"  \"default\": { \"dns\": \"1.1.1.1\", \"revival_credits\": { \"group\": \"x\", \"url\": \"y\" } },"
+		"  \"games\": ["
+		"    { \"name\": \"None\", \"dns\": \"9.9.9.9\" },"
+		"    { \"name\": \"One\", \"dns\": \"2.2.2.2\", \"score\": 4, \"domains\": { \"a.b\": \"3.3.3.3\", \"c.d\": \"4.4.4.4\" },"
+		"      \"comment\": { \"en_US\": \"dns\" }, \"connect_adhoc_for_grouping\": true, \"known_working_ids\": [ \"ULUS00000\", \"ULUS00001\" ] },"
+		"    { \"name\": \"Two\", \"other_ids\": [ \"ULUS00002\" ], \"dyn_dns\": \"localhost\", \"domains\": { \"a.b\": \"5.5.5.5\" } },"
+		"    { \"name\": \"Three\", \"not_working_ids\": [ \"ULUS00001\", \"ULUS00003\" ], \"dns\": \"6.6.6.6\" } ] }";
+	u64 before;
+	bool ready = false;
+
+	auto_dns = true;
+	CHECK(load_infra(json, "ULUS00001"));
+	CHECK(infra_gives("a.b", "3.3.3.3", "2.2.2.2") && infra_gives("c.d", "4.4.4.4", "2.2.2.2") && infra_gives("a", "a", "2.2.2.2"));
+	CHECK(infra_dns_grouping());
+	CHECK(load_infra(json, "ULUS00003"));
+	CHECK(infra_gives("a.b", "a.b", "6.6.6.6") && !infra_dns_grouping());
+	/* The rest of the default is for all, and a game that isn't there has only that. */
+	CHECK(load_infra(json, "ULUS00002"));
+	CHECK(infra_gives("a.b", "5.5.5.5", "1.1.1.1"));
+	CHECK(load_infra(json, "ULUS0000"));
+	CHECK(infra_gives("a.b", "a.b", "1.1.1.1"));
+	auto_dns = false;
+	CHECK(infra_gives("a.b", "a.b", ""));
+	auto_dns = true;
+	/* Not all of it, or not what it has to be */
+	CHECK(!infra_dns_load(json, sizeof(json) - 20, "ULUS00001"));
+	CHECK(infra_gives("a.b", "a.b", ""));
+	CHECK(!load_infra("", "ULUS00001"));
+	CHECK(!load_infra("[]", "ULUS00001"));
+	CHECK(!load_infra("{ \"default\": { \"dns\": \"1.1.1.1\" } }", "ULUS00001"));
+	CHECK(!load_infra("{ \"games\": [] }", "ULUS00001"));
+	CHECK(load_infra("{ \"default\": {}, \"games\": [ 1, [ {} ], { \"known_working_ids\": 5, \"domains\": [ 1 ], \"dns\": {} } ] }", "ULUS00001"));
+
+	/* The server's name is looked up while the emulator goes on, and the fixed addresses go with the old one. */
+	asset = json;
+	infra_dns_start();
+	before = HOST_CLOCK_USEC();
+	while (!ready && HOST_CLOCK_USEC() - before < MOST_US)
+	{
+		const u64 start = HOST_CLOCK_USEC();
+
+		ready = infra_dns_ready();
+		CHECK(HOST_CLOCK_USEC() - start < 2000000);
+	}
+	CHECK(ready && infra_gives("a.b", "a.b", "127.0.0.1"));
+	infra_dns_shutdown();
+	CHECK(infra_gives("a.b", "a.b", ""));
+	asset    = NULL;
+	auto_dns = false;
+}
+
+/* The event's end sets the state. */
+static void apctl_step(void)
+{
+	call1("__NetApctlCallbacks", 0);
+	CHECK(waiting);
+	wait_for_it();
+}
+
+static bool called(int i, u32 func, u32 old_state, u32 new_state, u32 what, u32 argument)
+{
+	return i < call_count && calls[i].func == func && calls[i].count == 5 && calls[i].args[0] == old_state && calls[i].args[1] == new_state
+		&& calls[i].args[2] == what && calls[i].args[3] == 0 && calls[i].args[4] == argument;
+}
+
+static void test_apctl(void)
+{
+	const u32 one = 0x08800100;
+	const u32 two = 0x08800200;
+
+	__NetInit();
+	CHECK(call5("sceNetInit", 0x10000, 0x20, 0x1000, 0x20, 0x1000) == 0);
+	CHECK(call2("sceNetApctlInit", 0x1000, 0x20) == 0);
+	CHECK(call2("sceNetApctlAddHandler", one, 7) == 0);
+	CHECK(call2("sceNetApctlAddHandler", two, 8) == 1);
+	CHECK(call2("sceNetApctlAddHandler", two, 9) == 2);
+	CHECK(call2("sceNetApctlGetInfo", PSP_NET_APCTL_INFO_IP, DATA) == 0 && !strcmp(GetCharPointer(DATA), "0.0.0.0"));
+
+	/* Each event comes once, in order, to every handler. */
+	call_count = 0;
+	CHECK(call1("sceNetApctlConnect", 3) == 0);
+	apctl_step();
+	CHECK(call_count == 2 && called(0, one, 0, PSP_NET_APCTL_STATE_JOINING, PSP_NET_APCTL_EVENT_CONNECT_REQUEST, 7));
+	CHECK(called(1, two, 0, PSP_NET_APCTL_STATE_JOINING, PSP_NET_APCTL_EVENT_CONNECT_REQUEST, 8));
+	CHECK(call1("sceNetApctlGetState", DATA) == 0 && ReadUnchecked_U32(DATA) == PSP_NET_APCTL_STATE_JOINING);
+	CHECK(call1("sceNetApctlConnect", 3) == SCE_NET_APCTL_ERROR_NOT_DISCONNECTED);
+	CHECK(call1("sceNetApctlDelHandler", 1) == 0 && (int)call1("sceNetApctlDelHandler", 1) == -1);
+
+	/* A state in the middle of it has the rest. */
+	state_used = true;
+	state_at   = 0;
+	__NetDoState(NULL);
+	call2("sceNetApctlAddHandler", two, 8);
+	call1("sceNetApctlDisconnect", 0);
+	netApctlState = 0;
+	loading  = true;
+	state_at = 0;
+	__NetDoState(NULL);
+	loading    = false;
+	state_used = false;
+	apctl_step();
+	apctl_step();
+	CHECK(call_count == 4 && called(2, one, 0, PSP_NET_APCTL_STATE_GETTING_IP, PSP_NET_APCTL_EVENT_ESTABLISHED, 7));
+	CHECK(called(3, one, 0, PSP_NET_APCTL_STATE_GOT_IP, PSP_NET_APCTL_EVENT_GET_IP, 7));
+	CHECK(netApctlState == PSP_NET_APCTL_STATE_GOT_IP);
+	call1("__NetApctlCallbacks", 0);
+	CHECK(call_count == 4 && !waiting);
+	CHECK(call2("sceNetApctlGetInfo", PSP_NET_APCTL_INFO_PROFILE_NAME, DATA) == 0 && !strcmp(GetCharPointer(DATA), "NetConf3"));
+	CHECK(call2("sceNetApctlGetInfo", PSP_NET_APCTL_INFO_GATEWAY, DATA) == 0 && !strcmp(GetCharPointer(DATA), "127.0.0.1"));
+	CHECK(call2("sceNetApctlGetInfo", PSP_NET_APCTL_INFO_CHANNEL, DATA) == 0 && ReadUnchecked_U8(DATA) == 11);
+	CHECK(call2("sceNetApctlGetInfo", 19, DATA) == SCE_NET_APCTL_ERROR_INVALID_CODE);
+
+	CHECK(call1("sceNetApctlDisconnect", 0) == 0);
+	apctl_step();
+	CHECK(called(4, one, PSP_NET_APCTL_STATE_GOT_IP, 0, PSP_NET_APCTL_EVENT_DISCONNECT_REQUEST, 7));
+	CHECK(call1("sceNetApctlScanUser", 0) == 0);
+	apctl_step();
+	apctl_step();
+	apctl_step();
+	CHECK(called(5, one, 0, PSP_NET_APCTL_STATE_SCANNING, PSP_NET_APCTL_EVENT_SCAN_REQUEST, 7));
+	CHECK(called(6, one, 0, 0, PSP_NET_APCTL_EVENT_SCAN_COMPLETE, 7) && called(7, one, 0, 0, PSP_NET_APCTL_EVENT_SCAN_STOP, 7));
+
+	/* As many as there is room for */
+	WriteUnchecked_U32(20, LENGTH);
+	WriteUnchecked_U32(0x55, DATA + 16);
+	CHECK(call2("sceNetApctlGetBSSDescIDListUser", LENGTH, DATA) == 0 && ReadUnchecked_U32(LENGTH) == 32);
+	CHECK(ReadUnchecked_U32(DATA) == DATA + 8 && ReadUnchecked_U32(DATA + 4) == 0 && ReadUnchecked_U32(DATA + 8) == 0
+			&& ReadUnchecked_U32(DATA + 12) == 1 && ReadUnchecked_U32(DATA + 16) == 0x55);
+	CHECK(call3("sceNetApctlGetBSSDescEntryUser", 2, PSP_NET_APCTL_DESC_SSID_NAME, DATA) == 0 && !strcmp(GetCharPointer(DATA), "WifiAP2"));
+
+	/* Text and addresses */
+	string_at(TEXT, "0a:1B:2c:3D:4e:5F");
+	call2("sceNetEtherStrton", TEXT, DATA);
+	CHECK(!memcmp(GetPointerUnchecked(DATA), "\x0a\x1b\x2c\x3d\x4e\x5f", 6));
+	call2("sceNetEtherNtostr", DATA, TEXT);
+	CHECK(!strcmp(GetCharPointer(TEXT), "0a:1b:2c:3d:4e:5f"));
+	CHECK(call1("sceNetApctlTerm", 0) == 0 && call1("sceNetTerm", 0) == 0);
+	__NetShutdown();
+}
+
+static void test_np(void)
+{
+	static const u8 known[] = {
+		0x21, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x30, 0x00, 0x00, 0xa4, 0x00, 0x08, 0x00, 0x14,
+		0x4c, 0x47, 0x56, 0x3b, 0x81, 0x39, 0x4a, 0x22, 0xd8, 0x6b, 0xc1, 0x57, 0x71, 0x6e, 0xfd, 0xb8,
+		0xab, 0x63, 0xcc, 0x51, 0x00, 0x01, 0x00, 0x04, 0x00, 0x00, 0x01, 0x00, 0x00, 0x07, 0x00, 0x08,
+		0x00, 0x00, 0x01, 0x9b, 0x57, 0x86, 0xa3, 0x7b, 0x00, 0x07, 0x00, 0x08, 0x00, 0x00, 0x01, 0x9b,
+		0x57, 0x8f, 0xcb, 0x3b, 0x00, 0x02, 0x00, 0x08, 0x59, 0x2e, 0x71, 0xc5, 0x46, 0xe8, 0x68, 0x59,
+		0x00, 0x04, 0x00, 0x20, 0x53, 0x6f, 0x6d, 0x65, 0x5f, 0x4f, 0x6e, 0x65, 0x2d, 0x31, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x04, 0x75, 0x73, 0x00, 0x00, 0x00, 0x04, 0x00, 0x04,
+		0x63, 0x39, 0x00, 0x00, 0x00, 0x08, 0x00, 0x18, 0x45, 0x50, 0x39, 0x30, 0x30, 0x30, 0x2d, 0x55,
+		0x43, 0x45, 0x53, 0x30, 0x31, 0x34, 0x32, 0x31, 0x5f, 0x30, 0x30, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0x00, 0x01, 0x00, 0x04, 0x18, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0x30, 0x02, 0x00, 0x20, 0x00, 0x08, 0x00, 0x04, 0x34, 0xcd, 0x3c, 0xa9, 0x00, 0x08, 0x00, 0x14,
+		0x3a, 0x4b, 0x42, 0x66, 0x92, 0xda, 0x6b, 0x7c, 0xb7, 0x4c, 0xe8, 0xd9, 0x4f, 0x2b, 0x77, 0x15,
+		0x91, 0xb8, 0xa4, 0xa9, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+	};
+	const u32 handler = 0x08800300;
+	u32 id;
+
+	__NpInit();
+	call1("sceNpInit", 0);
+	call3("sceNpAuthInit", 0x10000, 0x1000, 0x20);
+	memset(GetPointerWriteUnchecked(NAME), 0, 36);
+	WriteUnchecked_U32(36, NAME);
+	WriteUnchecked_U32(string_at(TEXT, "EP9000-UCES01421_00"), NAME + 8);
+	WriteUnchecked_U32(handler, NAME + 28);
+	WriteUnchecked_U32(0x1234, NAME + 32);
+	id = call1("sceNpAuthCreateStartRequest", NAME);
+	CHECK(id == 1 && call1("sceNpAuthCreateStartRequest", NAME) == 1);
+	call_count = 0;
+	CHECK(NpAuthProcessEvents());
+	CHECK(call_count == 1 && calls[0].func == handler && calls[0].count == 3 && calls[0].args[0] == 1 && calls[0].args[1] == 248 && calls[0].args[2] == 0x1234);
+	CHECK(call1("sceNpAuthAbortRequest", id) == 0 && !NpAuthProcessEvents());
+
+	CHECK(call3("sceNpAuthGetTicket", id, DATA, 248) == 248);
+	CHECK(!memcmp(GetPointerUnchecked(DATA), known, sizeof(known)));
+	CHECK(call1("sceNpGetNpId", NAME) == 0 && !strcmp(GetCharPointer(NAME), "Some_One-1"));
+	CHECK(call1("sceNpAuthDestroyRequest", id) == 0);
+	user = "no good name";
+	call1("sceNpInit", 0);
+	CHECK(call3("sceNpAuthGetTicket", id, DATA, 248) == SCE_NP_AUTH_ERROR_UNKNOWN && messages == 1);
+}
+
 int main(void)
 {
 	/* Aligned as the guest's is not: only the addresses matter. */
@@ -482,9 +788,14 @@ int main(void)
 		return 1;
 	g_memBase = memory - 0x08000000;
 	block_alloc_init(&userMemory, 0x09000000, 0x00100000);
+	block_alloc_init(&kernelMemory, 0x08000000, 0x00100000);
 	Register_sceNetInet();
 	Register_sceHttp();
 	Register_sceNetResolver();
+	Register_sceNet();
+	Register_sceNetApctl();
+	Register_sceNp();
+	Register_sceNpAuth();
 	__NetWaitsInit();
 	CHECK(call1("sceNetInetInit", 0) == 0);
 	test_streams();
@@ -494,6 +805,10 @@ int main(void)
 	call1("sceNetInetTerm", 0);
 	test_http();
 	test_resolver();
+	test_infra();
+	test_apctl();
+	test_np();
+	block_alloc_shutdown(&kernelMemory);
 	block_alloc_shutdown(&userMemory);
 	free(memory);
 	printf("nettest: %d failures\n", failures);

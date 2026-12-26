@@ -239,6 +239,9 @@ add_library(Core STATIC
 	HLE/NetInetConstants.h
 	HLE/NetWaits.c
 	HLE/NetWaits.h
+	HLE/AdhocC.h
+	HLE/InfraDNS.c
+	HLE/InfraDNS.h
 	HLE/sceAtrac.c
 	HLE/sceAtrac.h
 	HLE/sceAudio.c
@@ -318,7 +321,7 @@ add_library(Core STATIC
 	HLE/sceMpegbase.c
 	HLE/sceMpegbase.h
 	HLE/MpegCscRow.h
-	HLE/sceNet.cpp
+	HLE/sceNet.c
 	HLE/sceNet.h
 	HLE/sceNet_lib.c
 	HLE/sceNet_lib.h
@@ -330,7 +333,6 @@ add_library(Core STATIC
 	HLE/sceNetAdhocMatching.h
 	HLE/sceNetInet.c
 	HLE/sceNetInet.h
-	HLE/sceNetApctl.cpp
 	HLE/sceNetApctl.h
 	HLE/sceNetResolver.c
 	HLE/sceNetResolver.h
@@ -405,10 +407,8 @@ add_library(Core STATIC
 	HLE/sceVshBridge.h
 	HLE/scePspNpDrm_user.c
 	HLE/scePspNpDrm_user.h
-	HLE/sceNp.cpp
+	HLE/sceNp.c
 	HLE/sceNp.h
-	HLE/sceNp2.cpp
-	HLE/sceNp2.h
 	HLE/scePauth.c
 	HLE/scePauth.h
 	HW/AudioDecoder.c

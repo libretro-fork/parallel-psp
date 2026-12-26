@@ -44,7 +44,7 @@ void host_lookup_run(host_lookup_t *lookup, const cancel_token_t *cancel);
 /* Emulator thread: keeps the answer. */
 void host_lookup_finish(const host_lookup_t *lookup);
 
-/* sceNet.cpp: the name after aliases and fixed addresses, and the DNS server for it. */
+/* InfraDNS.c: the name after aliases and fixed addresses, and the DNS server for it. */
 void infra_dns_rules(const char *host, char *name, size_t name_size, char *server, size_t server_size);
 
 void __NetResolverShutdown(void);

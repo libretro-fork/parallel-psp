@@ -1,6 +1,7 @@
 #include <cstring>
 #include "Common/Common.h"
 #include "Common/Log.h"
+#include "Common/File/VFS/AssetC.h"
 #include "Common/File/VFS/VFS.h"
 #include "Common/File/FileUtil.h"
 #include "Common/StringUtils.h"
@@ -106,4 +107,12 @@ bool VFS::Exists(std::string_view path) {
 	return RouteVFSOperation<bool>(entries_, path, [](VFSBackend *reader, std::string_view path) {
 		return reader->Exists(path);
 	});
+}
+
+u8 *asset_read(const char *name, size_t *size) {
+	return g_VFS.ReadFile(name, size);
+}
+
+void asset_free(u8 *data) {
+	delete[] data;
 }

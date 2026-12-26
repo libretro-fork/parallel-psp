@@ -9,6 +9,7 @@
 #include "Common/Log.h"
 
 #include "Common/StringUtils.h"
+#include "Common/System/OSD.h"
 
 // Don't forget to update the constants in the header file if you change this.
 static const char * const g_categoryNames[(size_t)I18NCat::CATEGORY_COUNT] = {
@@ -227,4 +228,8 @@ I18NCategory *GetI18NCategory(I18NCat category) {
 
 const char *translate_error(const char *text) {
 	return T_cstr(I18NCat::ERRORS, text, nullptr);
+}
+
+void osd_message_translated(const char *text) {
+	OSDMessage(OSDType::MESSAGE_ERROR, T(I18NCat::NETWORKING, text));
 }

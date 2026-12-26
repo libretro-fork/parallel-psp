@@ -29,6 +29,7 @@
 #include "Core/HLE/sceKernelMemory.h"
 #include "Core/HLE/sceCtrl.h"
 #include "Core/HLE/sceUtility.h"
+#include "Core/HLE/InfraDNS.h"
 #include "Core/HLE/sceNet.h"
 #include "Core/HLE/sceNetAdhoc.h"
 #include "Core/HLE/sceNetApctl.h"
@@ -73,7 +74,7 @@ int PSPNetconfDialog::Init(u32 paramAddr) {
 	NOTICE_LOG(Log::sceUtility, "PSPNetConfDialog Init");
 	jsonReady_ = false;
 	// Kick off a request to the infra-dns.json since we'll need it later.
-	StartInfraJsonDownload();
+	infra_dns_start();
 	// Connected, unless it's cancelled.
 	request.common.result = 0;
 
@@ -120,21 +121,8 @@ int PSPNetconfDialog::Update(int animSpeed) {
 	auto di = GetI18NCategory(I18NCat::DIALOG);
 	u64 now = CoreTiming::GetGlobalTimeUs();
 	
-	std::string json;
-	if (!jsonReady_ && PollInfraJsonDownload(&json)) {
-		if (!json.empty()) {
-			if (!LoadAutoDNS(json)) {
-				// If the JSON parse fails, throw away the cache file at least.
-				ERROR_LOG(Log::sceNet, "Failed to parse bad json. Deleting cache file.");
-			} else {
-				DEBUG_LOG(Log::sceNet, "Got and processed the AutoDNS json.");
-			}
-		} else {
-			// TODO: Show a notice?
-			WARN_LOG(Log::sceNet, "Failed to get json file. Autoconfig will not work.");
-		}
-		jsonReady_ = true;
-	}
+	if (!jsonReady_)
+		jsonReady_ = infra_dns_ready();
 
 	// It seems JPCSP doesn't check for NETCONF_STATUS_APNET
 	if (request.netAction == NETCONF_CONNECT_APNET || request.netAction == NETCONF_STATUS_APNET || request.netAction == NETCONF_CONNECT_APNET_LAST) {
@@ -171,7 +159,7 @@ int PSPNetconfDialog::Update(int animSpeed) {
 				request.common.result = SCE_UTILITY_DIALOG_RESULT_ABORT;
 			}
 		} else {
-			int state = NetApctl_GetState();
+			const u32 state = netApctlState;
 			PPGeDrawRect(0, 0, 480, 272, CalcFadedColor(0xC0C8B2AC));
 			DrawBanner();
 			DrawIndicator();
@@ -408,7 +396,7 @@ void PSPNetconfDialog::DoState(PointerWrap &p) {
 		startTime = CoreTiming::GetGlobalTimeUs();
 		jsonReady_ = false;
 		if (ReadStatus() != SCE_UTILITY_STATUS_NONE) {
-			StartInfraJsonDownload();
+			infra_dns_start();
 		}
 	}
 }

@@ -154,7 +154,7 @@ int NetAdhocctl_Create(const char* groupName);
 
 int NetAdhoc_Term();
 
-// May need to use these from sceNet.cpp
+// May need to use these from sceNet.c
 extern bool netAdhocInited; // TODO: keep here
 extern bool netAdhocctlInited; // TODO: move to sceNetAdhocctl
 

@@ -162,7 +162,6 @@ int PSPNpSigninDialog::Update(int animSpeed) {
 	const bool finished = ReadStatus() == SCE_UTILITY_STATUS_FINISHED || pendingStatus == SCE_UTILITY_STATUS_FINISHED;
 	if (finished && request.npSigninStatus != NP_SIGNIN_STATUS_CANCELED) {
 		npSigninState = NP_SIGNIN_STATUS_SUCCESS;
-		__RtcTimeOfDay(&npSigninTimestamp);
 		request.npSigninStatus = npSigninState;
 	}
 	return 0;

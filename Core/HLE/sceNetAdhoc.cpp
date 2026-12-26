@@ -52,8 +52,11 @@
 #include "Core/HLE/sceKernelInterrupt.h"
 #include "Core/HLE/sceNetAdhoc.h"
 #include "Core/HLE/sceNet.h"
+#include "Core/HLE/sceNetAdhocMatching.h"
+#include "Core/Instance.h"
 #include "Core/HLE/proAdhocServer.h"
 #include "Core/HLE/NetAdhocCommon.h"
+#include "Core/HLE/NetInetConstants.h"
 
 #include "ext/aemu_postoffice_client/postoffice_client.h"
 #include "Core/HLE/adhoc_link.h"
@@ -66,7 +69,7 @@
 #define errno WSAGetLastError()
 #endif
 
-// shared in sceNetAdhoc.h since it need to be used from sceNet.cpp also
+// shared in sceNetAdhoc.h since it need to be used from sceNet.c also
 // TODO: Make accessor functions instead, and throw all this state in a struct.
 bool netAdhocInited;
 bool netAdhocctlInited;
@@ -6465,4 +6468,86 @@ void Register_sceNetAdhocDiscover() {
 
 void Register_sceNetAdhocctl() {
 	RegisterHLEModule("sceNetAdhocctl", ARRAY_SIZE(sceNetAdhocctl), sceNetAdhocctl);
+}
+
+// For the C modules (AdhocC.h).
+
+void adhoc_init() {
+	portOffset = g_Config.iPortOffset;
+	minSocketTimeoutUS = g_Config.iMinTimeout * 1000UL;
+
+	// Init Default AdhocServer struct
+	g_adhocServerIP.in.sin_family = AF_INET;
+	g_adhocServerIP.in.sin_port = htons(SERVER_PORT); //27312 // Maybe read this from config too
+	g_adhocServerIP.in.sin_addr.s_addr = INADDR_NONE;
+
+	dummyPeekBuf64k = (char *)malloc(dummyPeekBuf64kSize);
+
+	// The entire 127.*.*.* is reserved for loopback.
+	g_localhostIP.in.sin_family = AF_INET;
+	g_localhostIP.in.sin_addr.s_addr = htonl(0x7F000001 + PPSSPP_ID - 1);
+	g_localhostIP.in.sin_port = 0;
+
+	const std::string server(StripSpaces(g_Config.sProAdhocServer));
+	isLocalServer = !strcasecmp(server.c_str(), "localhost") || server.find("127.") == 0;
+
+	SceNetEtherAddr mac;
+	getLocalMac(&mac);
+	INFO_LOG(Log::sceNet, "LocalHost IP will be %s [%s]", ip2str(g_localhostIP.in.sin_addr).c_str(), mac2str(&mac).c_str());
+	memset(&parameter, 0, sizeof(parameter));
+}
+
+void adhoc_init_callbacks() {
+	dummyThreadHackAddr = net_make_loop(dummyThreadCode, "sceNetAdhoc", "__NetTriggerCallbacks", "dummythreadhack");
+	matchingThreadHackAddr = net_make_loop(matchingThreadCode, "sceNetAdhocMatching", "__NetMatchingCallbacks", "matchingThreadHack");
+	actionAfterMatchingMipsCall = mips_action_register(&afterMatchingType);
+	actionAfterAdhocMipsCall = mips_action_register(&afterAdhocType);
+}
+
+void adhoc_shutdown() {
+	memset(&parameter, 0, sizeof(parameter));
+	free(dummyPeekBuf64k);
+	dummyPeekBuf64k = nullptr;
+}
+
+void adhoc_term() {
+	NetAdhocctl_Term();
+	NetAdhocMatching_Term();
+	NetAdhoc_Term();
+}
+
+void adhoc_close_sockets() {
+	deleteAllAdhocSockets();
+}
+
+void adhoc_clear_sockets() {
+	memset(&adhocSockets, 0, sizeof(adhocSockets));
+}
+
+bool adhoc_over_link() {
+	return adhocOverLink;
+}
+
+bool adhoc_group_tried() {
+	return adhocctlCurrentMode != ADHOCCTL_MODE_NONE;
+}
+
+int adhoc_wlan_channel() {
+	return g_Config.iWlanAdhocChannel == PSP_SYSTEMPARAM_ADHOC_CHANNEL_AUTOMATIC ? defaultWlanChannel : g_Config.iWlanAdhocChannel;
+}
+
+void adhoc_grouping_init(int stackSize, int priority, u32 product) {
+	hleCall(sceNetAdhocctl, int, sceNetAdhocctlInit, stackSize, priority, product);
+}
+
+int adhoc_grouping_connect() {
+	return hleCall(sceNetAdhocctl, int, sceNetAdhocctlConnect, "INFRA");
+}
+
+void adhoc_grouping_disconnect() {
+	hleCall(sceNetAdhocctl, int, sceNetAdhocctlDisconnect);
+}
+
+void adhoc_grouping_term() {
+	hleCall(sceNetAdhocctl, int, sceNetAdhocctlTerm);
 }

@@ -89,7 +89,6 @@
 #include "KUBridge.h"
 #include "sceNetInet.h"
 #include "sceNetResolver.h"
-// #include "sceNp2.h"
 #include "sceNet_lib.h"
 #include "sceVideocodec.h"
 
@@ -351,7 +350,4 @@ void RegisterAllModules() {
 
 	// add new modules here.
 	Register_SystemCtrlForKernel();
-
-	// Not ready to enable this due to apparent softlocks in Patapon 3.
-	// Register_sceNpMatching2();
 }

@@ -39,6 +39,16 @@ int config_memstick_size_gb(void);
 bool config_accurate_free_space(void);
 /* The host's directory with the save data of all games. False if it doesn't fit. */
 bool config_savedata_dir(char *out, size_t size);
+bool config_wlan_enabled(void);
+/* Infrastructure mode. A string is good until the settings change. */
+bool config_infra_auto_dns(void);
+bool config_infra_download(void);
+const char *config_infra_dns_server(void);
+const char *config_infra_username(void);
+/* What the player has in place of a host, or NULL. */
+const char *config_host_alias(const char *host);
+/* The core's */
+const char *config_version(void);
 /* The settings of one game on top of those for all, if there are any. */
 void config_load_game(const char *id);
 /* What the frontend was told to run. */

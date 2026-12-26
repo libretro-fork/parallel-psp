@@ -100,6 +100,7 @@ add_library(Common STATIC
 	Data/Random/MersenneTwister.c
 	Data/Random/MersenneTwister.h
 	Data/Random/Rng.h
+	File/VFS/AssetC.h
 	File/VFS/VFS.h
 	File/VFS/VFS.cpp
 	File/VFS/ZipFileReader.cpp

@@ -684,6 +684,35 @@ bool config_savedata_dir(char *out, size_t size) {
 	return dir.size() < size;
 }
 
+bool config_wlan_enabled() {
+	return g_Config.bEnableWlan;
+}
+
+bool config_infra_auto_dns() {
+	return g_Config.bInfrastructureAutoDNS;
+}
+
+bool config_infra_download() {
+	return !g_Config.bDontDownloadInfraJson;
+}
+
+const char *config_infra_dns_server() {
+	return g_Config.sInfrastructureDNSServer.c_str();
+}
+
+const char *config_infra_username() {
+	return g_Config.sInfrastructureUsername.c_str();
+}
+
+const char *config_host_alias(const char *host) {
+	const auto it = g_Config.mHostToAlias.find(host);
+	return it != g_Config.mHostToAlias.end() ? it->second.c_str() : nullptr;
+}
+
+const char *config_version() {
+	return PPSSPP_GIT_VERSION;
+}
+
 bool config_ignore_bad_memory_access() {
 	return g_Config.bIgnoreBadMemAccess;
 }

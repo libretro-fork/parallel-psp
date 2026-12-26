@@ -296,6 +296,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceNetResolver.c \
 	       $(COREDIR)/HLE/NetInetConstants.c \
 	       $(COREDIR)/HLE/NetWaits.c \
+	       $(COREDIR)/HLE/InfraDNS.c \
 	       $(COREDIR)/HLE/sceMpeg.c \
 	       $(COREDIR)/HLE/sceMpegbase.c \
 	       $(COREDIR)/HLE/scePsmf.c \
@@ -317,12 +318,11 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceKernelThread.c \
 	       $(COREDIR)/HLE/sceKernelTime.c \
 	       $(COREDIR)/HLE/sceKernelVTimer.c \
-	       $(COREDIR)/HLE/sceNet.cpp \
+	       $(COREDIR)/HLE/sceNet.c \
 	       $(COREDIR)/HLE/sceNet_lib.c \
 	       $(COREDIR)/HLE/NetAdhocCommon.cpp \
 	       $(COREDIR)/HLE/sceNetAdhoc.cpp \
 	       $(COREDIR)/HLE/sceNetAdhocMatching.cpp \
-	       $(COREDIR)/HLE/sceNetApctl.cpp \
 	       $(COREDIR)/HLE/proAdhocServer.cpp \
 	       $(COREDIR)/HLE/proAdhoc.cpp \
 	       $(COREDIR)/HLE/AdhocLinkState.cpp \
@@ -349,8 +349,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceVaudio.c \
 	       $(COREDIR)/HLE/sceVshBridge.c \
 	       $(COREDIR)/HLE/scePspNpDrm_user.c \
-	       $(COREDIR)/HLE/sceNp.cpp \
-	       $(COREDIR)/HLE/sceNp2.cpp \
+	       $(COREDIR)/HLE/sceNp.c \
 	       $(COREDIR)/HLE/scePauth.c \
 	       $(COREDIR)/HLE/sceUsbGps.c \
 	       $(COREDIR)/HW/BufferQueue.c \

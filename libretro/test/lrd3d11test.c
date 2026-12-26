@@ -26,6 +26,10 @@
  * and reset with a new handle, a reset alone with a new handle (a driver
  * rebuilt over a cached context), and retro_reset.
  *
+ * With LRTEST_PIXELS (expect.h) it only runs the frames, and the last one
+ * must have those pixels. LRTEST_RESOLUTION is the internal resolution
+ * asked for at first.
+ *
  * Windows only; lrd3d11test.sh builds it with mingw-w64 and runs it under
  * Wine, whose wined3d implements D3D11 over OpenGL. */
 #ifndef CINTERFACE
@@ -43,6 +47,7 @@
 #include <d3dcompiler.h>
 #include "libretro.h"
 #include "libretro_d3d11.h"
+#include "expect.h"
 
 #define SLOTS   3
 #define QMAX    64
@@ -106,6 +111,8 @@ static unsigned long audio_frames;
 static int update_pending;
 static int shutdown_requested;
 static const char *resolution = "480x272";
+static const char *known_pixels;
+static int pixels_wrong;
 static const char *system_dir;
 static const char *save_dir;
 static int verbose;
@@ -319,6 +326,9 @@ static void fe_read_frame(ID3D11Texture2D *tex, unsigned w, unsigned h)
                break;
             }
    }
+   if (known_pixels)
+      pixels_wrong = expect_pixels(known_pixels, (const unsigned char *)m.pData, w, h, m.RowPitch,
+            d.Format == DXGI_FORMAT_B8G8R8A8_UNORM, 0, 0);
    ID3D11DeviceContext_Unmap(imm, (ID3D11Resource *)staging, 0);
    if (lit)
       frames_lit++;
@@ -435,6 +445,9 @@ static const char *option_value(const char *key)
       return "d3d11";
    if (!strcmp(key, "ppsspp_internal_resolution"))
       return resolution;
+   /* (the pixels known are a whole picture's) */
+   if (known_pixels && !strcmp(key, "ppsspp_cropto16x9"))
+      return "disabled";
    return NULL;
 }
 
@@ -694,6 +707,9 @@ int main(int argc, char **argv)
    save_dir   = getenv("LRTEST_SAVE") ? getenv("LRTEST_SAVE") : ".";
    verbose    = getenv("LRTEST_VERBOSE") != NULL;
    trace      = getenv("LRTEST_TRACE") != NULL;
+   known_pixels = getenv("LRTEST_PIXELS");
+   if (getenv("LRTEST_RESOLUTION"))
+      resolution = getenv("LRTEST_RESOLUTION");
    core_thread = GetCurrentThreadId();
    InitializeCriticalSection(&lock);
    InitializeCriticalSection(&qlock);
@@ -757,6 +773,8 @@ int main(int argc, char **argv)
       }
       booted = 1;
       ran++;
+      if (known_pixels)
+         continue;
 
       if (i == frames / 6)
       {
@@ -811,6 +829,11 @@ int main(int argc, char **argv)
    }
    if (core_depth != 0)
       fail("the core still holds the lock at exit (%d)", core_depth);
+
+   if (pixels_wrong)
+      fail("%d of the pixels known are not in the last frame", pixels_wrong);
+   if (known_pixels && !frames_lit)
+      fail("nothing was drawn");
 
    printf("@@ mode=%s frames=%d video=%lu dupe=%lu lit=%lu errors=%ld video_digest=%016llx last=%016llx\n",
          mode_names[mode], ran, frames_video, frames_dupe, frames_lit, (long)errors,

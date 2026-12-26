@@ -55,3 +55,23 @@ for mode in v1 v2 v2-threaded; do
 	[ "$digest" = "$ref" ] || { echo "FAIL: $mode ends on another frame than v1"; exit 1; }
 done
 echo "D3D11 v1, v2 and threaded v2 agree."
+
+# Pictures whose pixels are known (Tools/MakeTestDumps.py). Wine's own HLSL compiler has no
+# SV_ClipDistance: there, D3DCOMPILER_47 is to name Microsoft's d3dcompiler_47.dll.
+case "$(uname -s)" in
+	MINGW*|MSYS*) ;;
+	*)
+		[ -n "${D3DCOMPILER_47:-}" ] || { echo "SKIP: the known pictures (no D3DCOMPILER_47)"; exit 0; }
+		cp "$D3DCOMPILER_47" "$here/d3dcompiler_47.dll"
+		trap 'rm -f "$here/d3dcompiler_47.dll"; [ -z "${xpid:-}" ] || kill $xpid 2>/dev/null || true' EXIT
+		export WINEDLLOVERRIDES="d3dcompiler_47=n"
+		;;
+esac
+for scene in flatshade renderstate shading stencilload widestate; do
+	save=$(mktemp -d)
+	line=$(LRTEST_PIXELS=$(cat "$here/data/$scene.pixels") LRTEST_SYSTEM=$sys LRTEST_SAVE=$save \
+		run "$core" "$here/data/$scene.ppdmp" 20 v2 | tr -d '\r' | tee /dev/stderr | grep '^@@') || true
+	rm -rf "$save"
+	case "$line" in *errors=0*) ;; *) echo "FAIL: $scene"; exit 1;; esac
+done
+echo "D3D11 draws the known pictures."

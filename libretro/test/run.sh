@@ -353,7 +353,7 @@ if command -v nm >/dev/null 2>&1; then
 		grep -xE 'abort|exit|_exit|_Exit|quick_exit|printf|puts|putchar|perror|__assert_fail' | sort -u | tr '\n' ' ')
 	[ -z "$bad" ] || { echo "FAIL: the core imports $bad"; exit 1; }
 fi
-for scene in flatshade renderstate shading; do
+for scene in flatshade renderstate shading stencilload widestate; do
 	pixels=$(cat "$here/data/$scene.pixels")
 	save=$(mktemp -d)
 	out=$(LRGL_PIXELS=$pixels LRGL_PLAIN=1 LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 "$here/lrgltest" \

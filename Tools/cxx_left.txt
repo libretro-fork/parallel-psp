@@ -6,8 +6,6 @@ Common/ArmEmitter.cpp
 Common/CPUDetect.cpp
 Common/Data/Encoding/Utf8.cpp
 Common/Data/Format/IniFile.cpp
-Common/Data/Format/PNGLoad.cpp
-Common/Data/Format/ZIMLoad.cpp
 Common/Data/Text/I18n.cpp
 Common/Data/Text/Parsers.cpp
 Common/Data/Text/WrapText.cpp
@@ -57,7 +55,6 @@ Common/LoongArchCPUDetect.cpp
 Common/Math/lin/matrix4x4.cpp
 Common/MemoryUtil.cpp
 Common/MemoryUtilHorizon.cpp
-Common/Render/TextureAtlas.cpp
 Common/RiscVCPUDetect.cpp
 Common/RiscVEmitter.cpp
 Common/Serialize/Serializer.cpp
@@ -73,17 +70,7 @@ Core/Config.cpp
 Core/ConfigSettings.cpp
 Core/CoreTiming.cpp
 Core/CwCheat.cpp
-Core/Dialog/PSPDialog.cpp
-Core/Dialog/PSPGamedataInstallDialog.cpp
-Core/Dialog/PSPHtmlViewerDialog.cpp
-Core/Dialog/PSPMsgDialog.cpp
-Core/Dialog/PSPNetconfDialog.cpp
-Core/Dialog/PSPNpSigninDialog.cpp
-Core/Dialog/PSPOskConstants.cpp
-Core/Dialog/PSPOskDialog.cpp
-Core/Dialog/PSPPlaceholderDialog.cpp
 Core/Dialog/PSPSaveDialog.cpp
-Core/Dialog/PSPScreenshotDialog.cpp
 Core/Dialog/SavedataParam.cpp
 Core/Font/PGF.cpp
 Core/HLE/HLE.cpp
@@ -191,7 +178,6 @@ Core/MemFault.cpp
 Core/MemMap.cpp
 Core/SaveState.cpp
 Core/System.cpp
-Core/Util/PPGeDraw.cpp
 Core/Util/PSARUnpack.cpp
 Core/Util/PathUtil.cpp
 GPU/Common/DepalettizeShaderCommon.cpp
@@ -258,7 +244,6 @@ GPU/GPU.cpp
 GPU/GPUCommon.cpp
 GPU/GPUCommonHW.cpp
 GPU/GPUState.cpp
-GPU/GeConstants.cpp
 GPU/Math3D.cpp
 GPU/Software/BinManager.cpp
 GPU/Software/Clipper.cpp

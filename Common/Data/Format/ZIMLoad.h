@@ -1,47 +1,37 @@
 #pragma once
 
-#include <cstdint>
+#include <stddef.h>
+#include <boolean.h>
 
-// LoadZIM's responsibility:
-// * Parse the ZIM format
-// * Extract all mip levels so they can be uploaded to GPU
-//
-// * NOT convert formats to anything, except converting ETC1 to RGBA8888 when running on the PC
+#include "Common/CommonTypes.h"
 
-// ZIM format:
-// 4 byte ZIMG
-// 4 byte width
-// 4 byte height
-// 4 byte flags
-// Uncompressed or ZLibbed data. If multiple mips, zlibbed separately.
+/* The core's own image format, with all of its mip levels: "ZIMG", the width, height and flags in 32 bits each, and the
+ * data, compressed or not. */
 
-// Defined flags:
-
-enum {
-	ZIM_RGBA8888 = 0,	// Assumed format if no other format is set
-	ZIM_RGBA4444 = 1,	// GL_UNSIGNED_SHORT_4_4_4_4
-	ZIM_RGB565 = 2,		// GL_UNSIGNED_SHORT_5_6_5
-	// There's space for plenty more formats.
+enum
+{
+	ZIM_RGBA8888 = 0,          /* Assumed format if no other format is set */
+	ZIM_RGBA4444 = 1,          /* GL_UNSIGNED_SHORT_4_4_4_4 */
+	ZIM_RGB565 = 2,            /* GL_UNSIGNED_SHORT_5_6_5 */
 	ZIM_FORMAT_MASK = 15,
-	ZIM_HAS_MIPS = 16,	// If set, assumes that a full mip chain is present. Mips are zlib-compressed individually and stored in sequence. Always half sized.
-	ZIM_GEN_MIPS = 32,	// If set, the caller is advised to automatically generate mips. (maybe later, the ZIM lib will generate the mips for you).
-	ZIM_DITHER = 64,	// If set, dithers during save if color reduction is necessary.
-	ZIM_CLAMP = 128,	// Texture should default to clamp instead of wrap.
+	ZIM_HAS_MIPS = 16,         /* A full mip chain, in sequence. Always half sized. */
 	ZIM_ZLIB_COMPRESSED = 256,
-	ZIM_ETC1_LOW = 512,
-	ZIM_ETC1_MEDIUM = 1024,
-	ZIM_ETC1_HIGH = 0, // default
-	ZIM_ETC1_DITHER = 2048,
-	ZIM_ZSTD_COMPRESSED = 4096,
+	ZIM_ZSTD_COMPRESSED = 4096
 };
 
-// ZIM will only ever support up to 12 levels (4096x4096 max).
-enum {
-	ZIM_MAX_MIP_LEVELS = 12,
-};
+/* 4096x4096 at most */
+#define ZIM_MAX_MIP_LEVELS 12
 
-// Delete the returned pointer using free()
-// Watch out! If the image has mipmaps, multiple values will be written
-// to width, height, and image, as if they were arrays, up to 12 (max texture size is 4096 which is 2^12).
-int LoadZIM(const char *filename, int *width, int *height, int *flags, uint8_t **image);
-int LoadZIMPtr(const uint8_t *zim, size_t datasize, int *width, int *height, int *flags, uint8_t **image);
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Returns the number of levels, 0 if it can't be read. width, height and image have ZIM_MAX_MIP_LEVELS entries, of which
+ * those of the levels are written. All of the levels are in image[0], which is to be freed. */
+int LoadZIMPtr(const u8 *zim, size_t size, int *width, int *height, int *flags, u8 **image);
+/* The same for one of the core's own files */
+int LoadZIM(const char *name, int *width, int *height, int *flags, u8 **image);
+
+#ifdef __cplusplus
+}
+#endif

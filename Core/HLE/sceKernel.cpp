@@ -303,7 +303,7 @@ void __KernelDoState(PointerWrap &p)
 		__VaudioDoState(&p);
 		__HeapDoState(&p);
 
-		__PPGeDoState(p);
+		__PPGeDoState(&p);
 		__CheatDoState(p);
 		__sceAudiocodecDoState(&p);
 		__VideoPmpDoState(&p);

@@ -441,11 +441,9 @@ ReplacedTexture::LoadLevelResult ReplacedTexture::LoadLevelData(VFSFileReference
 		good = good && (header.flags & ZIM_FORMAT_MASK) == ZIM_RGBA8888;
 		*pixelFormat = Draw::DataFormat::R8G8B8A8_UNORM;
 	} else if (imageType == ReplacedImageType::PNG) {
-		PNGHeaderPeek headerPeek;
+		png_header_t headerPeek;
 		good = vfs_->Read(openFile, &headerPeek, sizeof(headerPeek)) == sizeof(headerPeek);
-		if (good && headerPeek.IsValidPNGHeader()) {
-			level.w = headerPeek.Width();
-			level.h = headerPeek.Height();
+		if (good && png_header_size(&headerPeek, &level.w, &level.h)) {
 			good = true;
 		} else {
 			ERROR_LOG(Log::TexReplacement, "Could not get PNG dimensions: %s (zip)", filename.c_str());

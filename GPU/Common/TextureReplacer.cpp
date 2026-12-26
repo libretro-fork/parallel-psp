@@ -785,7 +785,7 @@ public:
 		// going to write to to .png.
 		saveFilename = saveFilename.WithReplacedExtension(".png");
 
-		bool success = pngSave(saveFilename, rgbaData, w, h, 4);
+		bool success = pngSave(saveFilename.c_str(), rgbaData, w, h, 4);
 		if (!success) {
 			ERROR_LOG(Log::TexReplacement, "Saving texture to PNG produced errors.");
 		} else {

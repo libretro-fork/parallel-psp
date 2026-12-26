@@ -151,28 +151,19 @@ add_library(Core STATIC
 	HDRemaster.h
 	Instance.c
 	Instance.h
-	Dialog/PSPDialog.cpp
+	Dialog/PSPDialog.c
 	Dialog/PSPDialog.h
-	Dialog/PSPGamedataInstallDialog.cpp
-	Dialog/PSPGamedataInstallDialog.h
-	Dialog/PSPMsgDialog.cpp
-	Dialog/PSPMsgDialog.h
-	Dialog/PSPNetconfDialog.cpp
-	Dialog/PSPNetconfDialog.h
-	Dialog/PSPNpSigninDialog.cpp
-	Dialog/PSPHtmlViewerDialog.cpp
-	Dialog/PSPNpSigninDialog.h
-	Dialog/PSPHtmlViewerDialog.h
-	Dialog/PSPOskDialog.cpp
-	Dialog/PSPOskDialog.h
-	Dialog/PSPOskConstants.cpp
-	Dialog/PSPOskConstants.h
-	Dialog/PSPPlaceholderDialog.cpp
-	Dialog/PSPPlaceholderDialog.h
+	Dialog/PSPGamedataInstallDialog.c
+	Dialog/PSPMsgDialog.c
+	Dialog/PSPNetconfDialog.c
+	Dialog/PSPNpSigninDialog.c
+	Dialog/PSPHtmlViewerDialog.c
+	Dialog/PSPOskDialog.c
+	Dialog/OskText.c
+	Dialog/OskText.h
+	Dialog/PSPPlaceholderDialog.c
 	Dialog/PSPSaveDialog.cpp
-	Dialog/PSPSaveDialog.h
-	Dialog/PSPScreenshotDialog.cpp
-	Dialog/PSPScreenshotDialog.h
+	Dialog/PSPScreenshotDialog.c
 	Dialog/SavedataParam.cpp
 	Dialog/SavedataParam.h
 	ELF/ElfReader.c
@@ -496,7 +487,7 @@ add_library(Core STATIC
 	Util/SafePath.h
 	Util/BlockAllocator.c
 	Util/BlockAllocator.h
-	Util/PPGeDraw.cpp
+	Util/PPGeDraw.c
 	Util/PPGeDraw.h
 	Util/KL4E.c
 	Util/KL4E.h

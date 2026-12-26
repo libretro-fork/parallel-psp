@@ -79,9 +79,9 @@ add_library(Common STATIC
 	Data/Hash/CityHash64.c
 	Data/Hash/CityHash64.h
 	Data/Format/JPEG.h
-	Data/Format/PNGLoad.cpp
+	Data/Format/PNGLoad.c
 	Data/Format/PNGLoad.h
-	Data/Format/ZIMLoad.cpp
+	Data/Format/ZIMLoad.c
 	Data/Format/ZIMLoad.h
 	Data/Text/I18n.cpp
 	Data/Text/I18n.h
@@ -190,8 +190,6 @@ add_library(Common STATIC
 	Net/Resolve.c
 	Net/Resolve.h
 	Net/SocketCompat.h
-	Render/TextureAtlas.cpp
-	Render/TextureAtlas.h
 	System/Display.cpp
 	System/Display.h
 	System/AudioOutput.h

@@ -32,7 +32,6 @@
 #include "Core/System.h"
 #include "Core/MemMap.h"
 #include "Core/MIPS/MIPS.h"
-#include "Core/Util/PPGeDraw.h"
 #include "Common/GPU/thin3d.h"
 
 #include "GPU/GPUCommon.h"
@@ -464,7 +463,6 @@ void SoftGPU::DeviceRestore(Draw::DrawContext *draw) {
 	draw_ = draw;
 	if (presentation_)
 		presentation_->DeviceRestore(draw_);
-	PPGeSetDrawContext(draw_);
 }
 
 SoftGPU::~SoftGPU() {

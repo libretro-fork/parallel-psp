@@ -145,22 +145,24 @@ int main(int argc, char **argv) {
 		std::string want = Read(dir + "/png/" + n + ".png.rgba");
 		int w = 0, h = 0;
 		unsigned char *img = nullptr;
-		int ok = pngLoadPtr((const unsigned char *)p.data(), p.size(), &w, &h, &img);
-		CHECK(ok == 1 && (size_t)w * h * 4 == want.size() && !memcmp(img, want.data(), want.size()), "png decode %s (%d %dx%d)", n, ok, w, h);
-		if (ok == 1) {
-			std::vector<uint8_t> enc;
-			CHECK(pngEncode(&enc, img, w, h), "png encode %s", n);
+		bool ok = pngLoadPtr((const unsigned char *)p.data(), p.size(), &w, &h, &img, PNG_MAX_SIZE, PNG_MAX_SIZE);
+		CHECK(ok && (size_t)w * h * 4 == want.size() && !memcmp(img, want.data(), want.size()), "png decode %s (%d %dx%d)", n, ok, w, h);
+		if (ok) {
+			size_t encSize = 0;
+			unsigned char *enc = pngEncode(img, w, h, 4, &encSize);
+			CHECK(enc != nullptr, "png encode %s", n);
 			int w2 = 0, h2 = 0;
 			unsigned char *img2 = nullptr;
-			CHECK(pngLoadPtr(enc.data(), enc.size(), &w2, &h2, &img2) == 1 && w2 == w && h2 == h && !memcmp(img, img2, (size_t)w * h * 4), "png roundtrip %s", n);
-			std::ofstream(dir + "/out_" + n + ".png", std::ios::binary).write((const char *)enc.data(), enc.size());
+			CHECK(pngLoadPtr(enc, encSize, &w2, &h2, &img2, PNG_MAX_SIZE, PNG_MAX_SIZE) && w2 == w && h2 == h && !memcmp(img, img2, (size_t)w * h * 4), "png roundtrip %s", n);
+			std::ofstream(dir + "/out_" + n + ".png", std::ios::binary).write((const char *)enc, encSize);
+			free(enc);
 			free(img2);
 			// Too large for the caller's limits is refused.
-			CHECK(pngLoadPtr((const unsigned char *)p.data(), p.size(), &w2, &h2, &img2, w - 1, h) == 0, "png limit %s", n);
+			CHECK(!pngLoadPtr((const unsigned char *)p.data(), p.size(), &w2, &h2, &img2, w - 1, h), "png limit %s", n);
 		}
 		free(img);
 		// Truncated file fails cleanly.
-		CHECK(pngLoadPtr((const unsigned char *)p.data(), p.size() / 2, &w, &h, &img) == 0, "png truncated %s", n);
+		CHECK(!pngLoadPtr((const unsigned char *)p.data(), p.size() / 2, &w, &h, &img, PNG_MAX_SIZE, PNG_MAX_SIZE), "png truncated %s", n);
 	}
 	{
 		ZipFileReader *z = ZipFileReader::Create(Path(dir + "/vfs.zip"), "", true);

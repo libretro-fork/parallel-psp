@@ -230,6 +230,14 @@ const char *translate_error(const char *text) {
 	return T_cstr(I18NCat::ERRORS, text, nullptr);
 }
 
+const char *translate_error_named(const char *name, const char *text) {
+	return T_cstr(I18NCat::ERRORS, name, text);
+}
+
+const char *translate_dialog(const char *name, const char *text) {
+	return T_cstr(I18NCat::DIALOG, name, text);
+}
+
 void osd_message_translated(const char *text, const char *detail) {
 	OSDMessage(OSDType::MESSAGE_ERROR, T(I18NCat::NETWORKING, text), detail);
 }

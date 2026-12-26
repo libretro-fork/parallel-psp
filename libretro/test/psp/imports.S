@@ -61,7 +61,16 @@ stub_\name:
 
 	library io, IoFileMgrForUser, 1
 	import sceIoWrite, 0x42EC03AC
-	library display, sceDisplay, 1
+	library ge, sceGe_user, 2
+	import sceGeListEnQueue, 0xAB49E76A
+	import sceGeDrawSync, 0xB287BD61
+	library util, sceUtility, 4
+	import sceUtilityMsgDialogInitStart, 0x2AD8E239
+	import sceUtilityMsgDialogShutdownStart, 0x67AF3428
+	import sceUtilityMsgDialogUpdate, 0x95FC253B
+	import sceUtilityMsgDialogGetStatus, 0x9A1C91D7
+	library display, sceDisplay, 2
+	import sceDisplaySetFrameBuf, 0x289D82FE
 	import sceDisplayWaitVblankStart, 0x984C27E7
 	library net, sceNet, 2
 	import sceNetInit, 0x39AF39A6
@@ -121,6 +130,7 @@ stub_\name:
 matching_called:
 	addiu $sp, $sp, -24
 	sw $ra, 20($sp)
+	.weak matching_event
 	jal matching_event
 	sw $8, 16($sp)
 	lw $ra, 20($sp)

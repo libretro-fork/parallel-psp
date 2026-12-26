@@ -54,8 +54,8 @@ SOURCES_CXX += \
 	$(COMMONDIR)/Data/Encoding/Utf8Char.c \
 	$(COMMONDIR)/Data/Format/IniFile.cpp \
 	$(COMMONDIR)/Data/Format/JsonRead.c \
-	$(COMMONDIR)/Data/Format/PNGLoad.cpp \
-	$(COMMONDIR)/Data/Format/ZIMLoad.cpp \
+	$(COMMONDIR)/Data/Format/PNGLoad.c \
+	$(COMMONDIR)/Data/Format/ZIMLoad.c \
 	$(COMMONDIR)/Data/Text/I18n.cpp \
 	$(COMMONDIR)/Data/Text/Parsers.cpp \
 	$(COMMONDIR)/Data/Text/WrapText.cpp \
@@ -95,7 +95,6 @@ SOURCES_CXX += \
 	$(COMMONDIR)/GPU/Vulkan/VulkanBarrier.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanGraphicsContext.cpp \
 	$(COMMONDIR)/Math/lin/matrix4x4.cpp \
-	$(COMMONDIR)/Render/TextureAtlas.cpp \
 	$(COMMONDIR)/Serialize/Serializer.cpp \
 	$(COMMONDIR)/Thread/ThreadUtil.c \
 	$(COMMONDIR)/Thread/ParkingLot.cpp \
@@ -154,7 +153,7 @@ SOURCES_CXX += \
 	$(GPUDIR)/Software/GEMath.cpp \
 	$(GPUDIR)/Software/SoftGpu.cpp \
 	$(GPUDIR)/Software/Sampler.cpp \
-	$(GPUDIR)/GeConstants.cpp \
+	$(GPUDIR)/GeConstants.c \
 	$(GPUDIR)/GPUCommon.cpp \
 	$(GPUDIR)/GPUCommonHW.cpp \
 	$(GPUDIR)/GPU.cpp \
@@ -220,17 +219,17 @@ SOURCES_CXX += \
 	       $(COREDIR)/CwCheat.cpp \
 	       $(COREDIR)/HDRemaster.c \
 	       $(COREDIR)/Instance.c \
-	       $(COREDIR)/Dialog/PSPDialog.cpp \
-	       $(COREDIR)/Dialog/PSPGamedataInstallDialog.cpp \
-	       $(COREDIR)/Dialog/PSPMsgDialog.cpp \
-	       $(COREDIR)/Dialog/PSPNetconfDialog.cpp \
-	       $(COREDIR)/Dialog/PSPNpSigninDialog.cpp \
-	       $(COREDIR)/Dialog/PSPHtmlViewerDialog.cpp \
-	       $(COREDIR)/Dialog/PSPOskDialog.cpp \
-	       $(COREDIR)/Dialog/PSPOskConstants.cpp \
-	       $(COREDIR)/Dialog/PSPPlaceholderDialog.cpp \
+	       $(COREDIR)/Dialog/PSPDialog.c \
+	       $(COREDIR)/Dialog/PSPGamedataInstallDialog.c \
+	       $(COREDIR)/Dialog/PSPMsgDialog.c \
+	       $(COREDIR)/Dialog/PSPNetconfDialog.c \
+	       $(COREDIR)/Dialog/PSPNpSigninDialog.c \
+	       $(COREDIR)/Dialog/PSPHtmlViewerDialog.c \
+	       $(COREDIR)/Dialog/PSPOskDialog.c \
+	       $(COREDIR)/Dialog/OskText.c \
+	       $(COREDIR)/Dialog/PSPPlaceholderDialog.c \
 	       $(COREDIR)/Dialog/PSPSaveDialog.cpp \
-	       $(COREDIR)/Dialog/PSPScreenshotDialog.cpp \
+	       $(COREDIR)/Dialog/PSPScreenshotDialog.c \
 	       $(COREDIR)/Dialog/SavedataParam.cpp \
 	       $(COREDIR)/ELF/ElfReader.c \
 	       $(COREDIR)/ELF/PBPReader.c \
@@ -398,7 +397,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/System.cpp \
 	       $(COREDIR)/Util/AtracTrack.c \
 	       $(COREDIR)/Util/BlockAllocator.c \
-	       $(COREDIR)/Util/PPGeDraw.cpp \
+	       $(COREDIR)/Util/PPGeDraw.c \
 	       $(COREDIR)/Util/KL4E.c \
 	       $(COREDIR)/Util/PSARUnpack.cpp \
 	       $(COREDIR)/Util/SafePath.c \

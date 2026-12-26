@@ -8,6 +8,10 @@ extern "C" {
 
 /* Of the category for errors. text itself if there is no other. Good until the language changes. */
 const char *translate_error(const char *text);
+/* The same for a text that has a name. */
+const char *translate_error_named(const char *name, const char *text);
+/* The dialogs a game opens. text may be NULL if it's the name. */
+const char *translate_dialog(const char *name, const char *text);
 
 #ifdef __cplusplus
 }

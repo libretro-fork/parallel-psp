@@ -5,17 +5,7 @@
 #include <boolean.h>
 
 #include "Common/CommonTypes.h"
-
-#ifndef __cplusplus
-/* GEBufferFormat, and with the same numbers what sceMpeg and scePsmf have for pixels: GPU/ge_constants.h */
-enum
-{
-	GE_CMODE_16BIT_BGR5650 = 0,
-	GE_CMODE_16BIT_ABGR5551,
-	GE_CMODE_16BIT_ABGR4444,
-	GE_CMODE_32BIT_ABGR8888
-};
-#endif
+#include "GPU/ge_constants.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,6 +23,10 @@ void gpu_notify_video_copy(u32 dest, u32 src, int size);
 void gpu_wrote_pixels(u32 dest, int size, int stride, int format);
 /* Guest memory changed, and what the GPU has of it is probably old. */
 void gpu_memory_changed(u32 address, int size);
+/* Runs a display list of the core's own, with no interrupts for the game. args is a PspGeListArgs of the guest's. */
+void gpu_run_own_list(u32 list, u32 end, u32 args);
+/* The frames there were. */
+int gpu_flip_count(void);
 
 /* A decoded picture that stays on the GPU: a Draw::Texture. */
 typedef struct gpu_video gpu_video_t;

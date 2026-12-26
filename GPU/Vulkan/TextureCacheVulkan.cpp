@@ -744,7 +744,7 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 	}
 
 	char texName[64];
-	snprintf(texName, sizeof(texName), "tex_%08x_%s_%s", entry->addr, GeTextureFormatToString((GETextureFormat)entry->format, gstate.getClutPaletteFormat()), gstate.isTextureSwizzled() ? "swz" : "lin");
+	snprintf(texName, sizeof(texName), "tex_%08x_%s_%s", entry->addr, GeClutFormatToString((GETextureFormat)entry->format, gstate.getClutPaletteFormat()), gstate.isTextureSwizzled() ? "swz" : "lin");
 	// An image a dropped texture left behind does as well as a new one, when it is the same in
 	// every respect: no image, view or memory to make on the draw path.
 	VulkanTexture *image = nullptr;

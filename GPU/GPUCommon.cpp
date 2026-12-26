@@ -26,7 +26,6 @@
 #include "Core/HLE/sceKernelInterrupt.h"
 #include "Core/HLE/sceGe.h"
 #include "Core/HLE/scePower.h"
-#include "Core/Util/PPGeDraw.h"
 #include "Core/MemMapHelpers.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
@@ -53,7 +52,6 @@ GPUCommon::GPUCommon(GraphicsContext *gfxCtx, Draw::DrawContext *draw) :
 	gstate_c.Reset();
 	gpuStats.ResetFrame();
 
-	PPGeSetDrawContext(draw);
 	ResetMatrices();
 }
 
@@ -2118,6 +2116,16 @@ void gpu_wrote_pixels(u32 dest, int size, int stride, int format) {
 
 void gpu_memory_changed(u32 address, int size) {
 	gpu->InvalidateCache(address, size, GPU_INVALIDATE_HINT);
+}
+
+void gpu_run_own_list(u32 list, u32 end, u32 args) {
+	gpu->EnableInterrupts(false);
+	hleCall(sceGe_user, u32, sceGeListEnQueue, list, end, -1, args);
+	gpu->EnableInterrupts(true);
+}
+
+int gpu_flip_count() {
+	return gpuStats.totals.numFlips;
 }
 
 bool gpu_video_supported() {

@@ -19,7 +19,7 @@
 #include <ctime>
 
 #include "Common/Data/Encoding/Utf8.h"
-#include "Common/Data/Text/I18n.h"
+#include "Common/Data/Text/Translate.h"
 #include "Common/System/OSD.h"
 #include "Common/File/FileUtil.h"
 #include "Common/Serialize/Serializer.h"
@@ -27,7 +27,8 @@
 #include "Common/StringUtils.h"
 #include "Common/File/HostFile.h"
 #include "Core/Util/SafePath.h"
-#include "Core/Dialog/PSPSaveDialog.h"
+#include "Core/Dialog/PSPDialog.h"
+#include "Core/Dialog/SavedataParam.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/Util/PathUtil.h"
 #include "Core/Util/PPGeDraw.h"
@@ -41,7 +42,7 @@
 #include "Core/HLE/sceRtc.h"
 #include "Core/SaveState.h"
 
-void ShowSaveLoadIndicator(bool save) {
+static void ShowSaveLoadIndicator(bool save) {
 	if (g_Config.bShowSaveLoadIndicator) {
 		OSDMessage(OSDType::STATUS_ICON, "");
 	}
@@ -56,9 +57,100 @@ const static int SAVEDATA_SHUTDOWN_DELAY_US = 2000;
 
 // These are the only sizes which are allowed.
 // TODO: We should test what the different behavior is for each.
-const static int SAVEDATA_DIALOG_SIZE_V1 = 1480;
-const static int SAVEDATA_DIALOG_SIZE_V2 = 1500;
-const static int SAVEDATA_DIALOG_SIZE_V3 = 1536;
+static const u32 SAVEDATA_DIALOG_SIZES[] = { 1480, 1500, 1536 };
+
+// What the dialog has for a game.
+class PSPSaveDialog {
+public:
+	PSPSaveDialog();
+
+	int Init(int paramAddr);
+	int Update(int animSpeed);
+	int Shutdown(bool force);
+	void DoState(PointerWrap &p);
+	pspUtilityDialogCommon *GetCommonParam();
+
+private:
+	void DisplayBanner(int which);
+	void DisplaySaveList(bool canMove = true);
+	void DisplaySaveIcon(bool checkExists);
+	void DisplaySaveDataInfo1();
+	void DisplaySaveDataInfo2(bool showNewData = false);
+	void DisplayMessage(const char *text, bool hasYesNo = false);
+	std::string GetSelectedSaveDirName() const;
+
+	void StartIO();
+	bool FinishIO();
+	void ExecuteIOAction();
+	void ExecuteNotVisibleIOAction();
+
+	enum DisplayState {
+		DS_NONE,
+
+		DS_SAVE_LIST_CHOICE,
+		DS_SAVE_CONFIRM,
+		DS_SAVE_CONFIRM_OVERWRITE,
+		DS_SAVE_SAVING,
+		DS_SAVE_DONE,
+
+		DS_LOAD_LIST_CHOICE,
+		DS_LOAD_CONFIRM,
+		DS_LOAD_LOADING,
+		DS_LOAD_DONE,
+		DS_LOAD_NODATA,
+
+		DS_DELETE_LIST_CHOICE,
+		DS_DELETE_CONFIRM,
+		DS_DELETE_DELETING,
+		DS_DELETE_DONE,
+		DS_DELETE_NODATA,
+
+		DS_SAVE_FAILED,
+		DS_LOAD_FAILED,
+		DS_DELETE_FAILED,
+	};
+
+	enum DialogBanner {
+		DB_NONE,
+		DB_SAVE,
+		DB_LOAD,
+		DB_DELETE
+	};
+
+	DisplayState display = DS_NONE;
+
+	SavedataParam param;
+	SceUtilitySavedataParam request{};
+	// For detecting changes made by the game.
+	SceUtilitySavedataParam originalRequest{};
+	u32 requestAddr = 0;
+	int currentSelectedSave = 0;
+
+	enum SaveIOStatus {
+		SAVEIO_NONE,
+		SAVEIO_PENDING,
+		// Finished, and the results taken.
+		SAVEIO_DONE,
+		// Finished, but the request changes and bookkeeping haven't been taken yet.
+		SAVEIO_READY,
+	};
+
+	SaveIOStatus ioStatus_ = SAVEIO_NONE;
+
+	// The IO runs on these instead of the dialog's own state (it writes its results to PSP memory
+	// directly). StartIO sets them up and runs it, and FinishIO takes the results back on a later
+	// update, as the game would see it finish.
+	DisplayState ioAction_ = DS_NONE;
+	DisplayState ioDisplay_ = DS_NONE;
+	SceUtilitySavedataParam ioRequest_{};
+	// The request when the IO started, to tell what the IO changed.
+	SceUtilitySavedataParam ioRequestStart_{};
+	SavedataParam ioParam_;
+	int ioSaveId_ = 0;
+	std::string ioSaveDirName_;
+	std::string ioListSaveDirName_;
+	std::string ioDeleteDir_;
+};
 
 static bool IsNotVisibleAction(SceUtilitySavedataType type) {
 	switch (type) {
@@ -86,16 +178,13 @@ static bool IsNotVisibleAction(SceUtilitySavedataType type) {
 	return false;
 }
 
-PSPSaveDialog::PSPSaveDialog(UtilityDialogType type) : PSPDialog(type) {
+PSPSaveDialog::PSPSaveDialog() {
 	param.SetPspParam(0);
-}
-
-PSPSaveDialog::~PSPSaveDialog() {
 }
 
 int PSPSaveDialog::Init(int paramAddr) {
 	// Ignore if already running
-	if (GetStatus() != SCE_UTILITY_STATUS_NONE) {
+	if (dialog_get_status(&save_dialog) != SCE_UTILITY_STATUS_NONE) {
 		ERROR_LOG(Log::sceUtility, "A save request is already running, not starting a new one");
 		return SCE_ERROR_UTILITY_INVALID_STATUS;
 	}
@@ -103,7 +192,7 @@ int PSPSaveDialog::Init(int paramAddr) {
 	ioStatus_ = SAVEIO_NONE;
 
 	requestAddr = 0;
-	const int check = CheckRequest(paramAddr, { SAVEDATA_DIALOG_SIZE_V1, SAVEDATA_DIALOG_SIZE_V2, SAVEDATA_DIALOG_SIZE_V3 });
+	const int check = dialog_check_request(paramAddr, SAVEDATA_DIALOG_SIZES, ARRAY_SIZE(SAVEDATA_DIALOG_SIZES));
 	if (check < 0) {
 		ERROR_LOG(Log::sceUtility, "sceUtilitySavedataInitStart: bad request at %08x: %08x", paramAddr, check);
 		return check;
@@ -138,7 +227,7 @@ int PSPSaveDialog::Init(int paramAddr) {
 	INFO_LOG(Log::sceUtility,"sceUtilitySavedataInitStart(%08x) - %s (%d)", paramAddr, modeName, mode);
 	INFO_LOG(Log::sceUtility,"sceUtilitySavedataInitStart(%08x) : Game key (hex): %s", paramAddr, param.GetKey(param.GetPspParam()).c_str());
 
-	yesnoChoice = 1;
+	save_dialog.yes_no_choice = 1;
 	switch ((SceUtilitySavedataFocus)(u32)param.GetPspParam()->focus) {
 	case SCE_UTILITY_SAVEDATA_FOCUS_NAME:
 		currentSelectedSave = param.GetSaveNameIndex(param.GetPspParam());
@@ -206,7 +295,7 @@ int PSPSaveDialog::Init(int paramAddr) {
 		case SCE_UTILITY_SAVEDATA_TYPE_SAVE:
 			DEBUG_LOG(Log::sceUtility, "Saving. Title: %s Save: %s File: %s", param.GetGameName(param.GetPspParam()).c_str(), param.GetGameName(param.GetPspParam()).c_str(), param.GetFileName(param.GetPspParam()).c_str());
 			if (param.GetFileInfo(0).size != 0) {
-				yesnoChoice = 0;
+				save_dialog.yes_no_choice = 0;
 				display = DS_SAVE_CONFIRM_OVERWRITE;
 			}
 			else
@@ -248,7 +337,7 @@ int PSPSaveDialog::Init(int paramAddr) {
 		case SCE_UTILITY_SAVEDATA_TYPE_DELETE:
 			DEBUG_LOG(Log::sceUtility, "Delete. Title: %s Save: %s File: %s", param.GetGameName(param.GetPspParam()).c_str(), param.GetGameName(param.GetPspParam()).c_str(), param.GetFileName(param.GetPspParam()).c_str());
 			if (param.GetFileInfo(0).size != 0) {
-				yesnoChoice = 0;
+				save_dialog.yes_no_choice = 0;
 				display = DS_DELETE_CONFIRM;
 			} else
 				display = DS_DELETE_NODATA;
@@ -270,7 +359,7 @@ int PSPSaveDialog::Init(int paramAddr) {
 		{
 			ERROR_LOG(Log::sceUtility, "Load/Save function %d not coded. Title: %s Save: %s File: %s", (SceUtilitySavedataType)(u32)param.GetPspParam()->mode, param.GetGameName(param.GetPspParam()).c_str(), param.GetGameName(param.GetPspParam()).c_str(), param.GetFileName(param.GetPspParam()).c_str());
 			param.GetPspParam()->common.result = 0;
-			ChangeStatusInit(SAVEDATA_INIT_DELAY_US);
+			dialog_start_init(&save_dialog, SAVEDATA_INIT_DELAY_US);
 			display = DS_NONE;
 			return 0; // Return 0 should allow the game to continue, but missing function must be implemented and returning the right value or the game can block.
 		}
@@ -278,15 +367,15 @@ int PSPSaveDialog::Init(int paramAddr) {
 	}
 
 	if (retval < 0) {
-		ChangeStatusShutdown(SAVEDATA_SHUTDOWN_DELAY_US);
+		dialog_start_shutdown(&save_dialog, SAVEDATA_SHUTDOWN_DELAY_US);
 	} else {
-		ChangeStatusInit(SAVEDATA_INIT_DELAY_US);
+		dialog_start_init(&save_dialog, SAVEDATA_INIT_DELAY_US);
 	}
 
 	param.ClearSFOCache();
-	InitCommon();
-	UpdateButtons();
-	StartFade(true);
+	dialog_init_common(&save_dialog);
+	dialog_update_buttons(&save_dialog);
+	dialog_start_fade(&save_dialog, true);
 
 	/*INFO_LOG(Log::sceUtility,"Dump Param :");
 	INFO_LOG(Log::sceUtility,"size : %d",param.GetPspParam()->common.size);
@@ -356,30 +445,30 @@ std::string PSPSaveDialog::GetSelectedSaveDirName() const
 
 void PSPSaveDialog::DisplayBanner(int which)
 {
-	auto di = GetI18NCategory(I18NCat::DIALOG);
-	PPGeDrawRect(0, 0, 480, 23, CalcFadedColor(0x65636358));
+	PPGeDrawRect(0, 0, 480, 23, dialog_color(&save_dialog, 0x65636358));
 
-	PPGeStyle textStyle = FadedStyle(PPGeAlign::BOX_VCENTER, 0.6f);
-	textStyle.hasShadow = false;
+	ppge_style_t textStyle;
+	dialog_text_style(&save_dialog, &textStyle, PPGE_ALIGN_VCENTER, 0.6f);
+	textStyle.has_shadow = false;
 
-	std::string_view title;
+	const char *title;
 	switch (which) {
 	case DB_SAVE:
-		title = di->T("Save");
+		title = translate_dialog("Save", nullptr);
 		break;
 	case DB_LOAD:
-		title = di->T("Load");
+		title = translate_dialog("Load", nullptr);
 		break;
 	case DB_DELETE:
-		title = di->T("Delete");
+		title = translate_dialog("Delete", nullptr);
 		break;
 	default:
 		title = "";
 		break;
 	}
 	// TODO: Draw a hexagon icon
-	PPGeDrawImage(10, 6, 12.0f, 12.0f, 1, 10, 1, 10, 10, 10, FadedImageStyle());
-	PPGeDrawText(title, 30, 11, textStyle);
+	PPGeDrawImage(10, 6, 12.0f, 12.0f, 1, 10, 1, 10, 10, 10, dialog_color(&save_dialog, 0xFFFFFFFF));
+	PPGeDrawText(title, 30, 11, &textStyle);
 }
 
 void PSPSaveDialog::DisplaySaveList(bool canMove) {
@@ -387,11 +476,11 @@ void PSPSaveDialog::DisplaySaveList(bool canMove) {
 	static int downFramesHeld = 0;
 
 	for (int displayCount = 0; displayCount < param.GetFilenameCount(); displayCount++) {
-		PPGeImageStyle imageStyle = FadedImageStyle();
+		u32 imageColor = dialog_color(&save_dialog, 0xFFFFFFFF);
 		auto fileInfo = param.GetFileInfo(displayCount);
 
-		if (fileInfo.size == 0 && fileInfo.texture && fileInfo.texture->IsValid())
-			imageStyle.color = CalcFadedColor(0xFF777777);
+		if (fileInfo.size == 0 && fileInfo.texture && ppge_image_valid(fileInfo.texture))
+			imageColor = dialog_color(&save_dialog, 0xFF777777);
 
 		// Calc save image position on screen
 		float w, h, x;
@@ -415,24 +504,24 @@ void PSPSaveDialog::DisplaySaveList(bool canMove) {
 			continue;
 
 		int pad = 0;
-		if (fileInfo.texture != nullptr && fileInfo.texture->IsValid()) {
-			fileInfo.texture->SetTexture();
-			int tw = fileInfo.texture->Width();
-			int th = fileInfo.texture->Height();
+		if (fileInfo.texture != nullptr && ppge_image_valid(fileInfo.texture)) {
+			ppge_image_set_texture(fileInfo.texture);
+			int tw = fileInfo.texture->width;
+			int th = fileInfo.texture->height;
 			float scale = (float)h / (float)th;
 			int scaledW = (int)(tw * scale);
 			pad = (w - scaledW) / 2;
 			w = scaledW;
 
 			// The PSP draws save icons over black, so their transparent parts come out black (#22280).
-			PPGeDrawRect(x + pad, y, x + pad + w, y + h, CalcFadedColor(0xFF000000));
-			PPGeDrawImage(x + pad, y, w, h, 0, 0, 1, 1, tw, th, imageStyle);
+			PPGeDrawRect(x + pad, y, x + pad + w, y + h, dialog_color(&save_dialog, 0xFF000000));
+			PPGeDrawImage(x + pad, y, w, h, 0, 0, 1, 1, tw, th, imageColor);
 		} else {
 			PPGeDrawRect(x, y, x + w, y + h, 0x88666666);
 		}
 		if (displayCount == currentSelectedSave) {
 			float b = 1.2f;
-			uint32_t bc = CalcFadedColor(0xD0FFFFFF);
+			uint32_t bc = dialog_color(&save_dialog, 0xD0FFFFFF);
 			PPGeDrawRect(x + pad - b, y - b, x + pad + w + b, y, bc); // top border
 			PPGeDrawRect(x + pad - b, y, x + pad, y + h, bc); // left border
 			PPGeDrawRect(x + pad - b, y + h, x + pad + w + b, y + h + b, bc); //bottom border
@@ -442,20 +531,20 @@ void PSPSaveDialog::DisplaySaveList(bool canMove) {
 	}
 
 	if (canMove) {
-		if ( (IsButtonPressed(CTRL_UP) || IsButtonHeld(CTRL_UP, upFramesHeld)) && currentSelectedSave > 0)
+		if ( (dialog_pressed(&save_dialog, CTRL_UP) || dialog_held(&save_dialog, CTRL_UP, &upFramesHeld, 30, 10)) && currentSelectedSave > 0)
 			currentSelectedSave--;
 
-		else if ( (IsButtonPressed(CTRL_DOWN) || IsButtonHeld(CTRL_DOWN, downFramesHeld)) && currentSelectedSave < (param.GetFilenameCount() - 1))
+		else if ( (dialog_pressed(&save_dialog, CTRL_DOWN) || dialog_held(&save_dialog, CTRL_DOWN, &downFramesHeld, 30, 10)) && currentSelectedSave < (param.GetFilenameCount() - 1))
 			currentSelectedSave++;
 	}
 }
 
 void PSPSaveDialog::DisplaySaveIcon(bool checkExists) {
-	PPGeImageStyle imageStyle = FadedImageStyle();
+	u32 imageColor = dialog_color(&save_dialog, 0xFFFFFFFF);
 	auto curSave = param.GetFileInfo(currentSelectedSave);
 
 	if (curSave.size == 0 && checkExists)
-		imageStyle.color = CalcFadedColor(0xFF777777);
+		imageColor = dialog_color(&save_dialog, 0xFF777777);
 
 	// Calc save image position on screen
 	float w = 144;
@@ -465,20 +554,20 @@ void PSPSaveDialog::DisplaySaveIcon(bool checkExists) {
 
 	int tw = 256;
 	int th = 256;
-	if (curSave.texture != nullptr && curSave.texture->IsValid()) {
-		curSave.texture->SetTexture();
-		tw = curSave.texture->Width();
-		th = curSave.texture->Height();
+	if (curSave.texture != nullptr && ppge_image_valid(curSave.texture)) {
+		ppge_image_set_texture(curSave.texture);
+		tw = curSave.texture->width;
+		th = curSave.texture->height;
 		float scale = (float)h / (float)th;
 		int scaledW = (int)(tw * scale);
 		x += (w - scaledW) / 2;
 		w = scaledW;
 		// Over black, as in DisplaySaveList.
-		PPGeDrawRect(x, y, x + w, y + h, CalcFadedColor(0xFF000000));
+		PPGeDrawRect(x, y, x + w, y + h, dialog_color(&save_dialog, 0xFF000000));
 	} else {
 		PPGeDisableTexture();
 	}
-	PPGeDrawImage(x, y, w, h, 0, 0, 1, 1, tw, th, imageStyle);
+	PPGeDrawImage(x, y, w, h, 0, 0, 1, 1, tw, th, imageColor);
 	PPGeSetDefaultTexture();
 }
 
@@ -523,17 +612,18 @@ static void FormatSaveDate(char *date, size_t sz, const tm &t) {
 
 void PSPSaveDialog::DisplaySaveDataInfo1() {
 	const SaveFileInfo &saveInfo = param.GetFileInfo(currentSelectedSave);
-	PPGeStyle saveTitleStyle = FadedStyle(PPGeAlign::BOX_LEFT, 0.55f);
+	ppge_style_t saveTitleStyle;
+	dialog_text_style(&save_dialog, &saveTitleStyle, PPGE_ALIGN_LEFT, 0.55f);
 
 	if (saveInfo.broken) {
-		auto di = GetI18NCategory(I18NCat::DIALOG);
-		PPGeStyle textStyle = FadedStyle(PPGeAlign::BOX_VCENTER, 0.6f);
-		PPGeDrawText(di->T("Corrupted Data"), 180, 136, textStyle);
-		PPGeDrawText(saveInfo.title, 175, 159, saveTitleStyle);
+		ppge_style_t textStyle;
+		dialog_text_style(&save_dialog, &textStyle, PPGE_ALIGN_VCENTER, 0.6f);
+		PPGeDrawText(translate_dialog("Corrupted Data", nullptr), 180, 136, &textStyle);
+		PPGeDrawText(saveInfo.title, 175, 159, &saveTitleStyle);
 	} else if (saveInfo.size == 0) {
-		auto di = GetI18NCategory(I18NCat::DIALOG);
-		PPGeStyle textStyle = FadedStyle(PPGeAlign::BOX_VCENTER, 0.6f);
-		PPGeDrawText(di->T("NEW DATA"), 180, 136, textStyle);
+		ppge_style_t textStyle;
+		dialog_text_style(&save_dialog, &textStyle, PPGE_ALIGN_VCENTER, 0.6f);
+		PPGeDrawText(translate_dialog("NEW DATA", nullptr), 180, 136, &textStyle);
 	} else {
 		char hour_time[32];
 		FormatSaveHourMin(hour_time, sizeof(hour_time), saveInfo.modif_time);
@@ -543,20 +633,20 @@ void PSPSaveDialog::DisplaySaveDataInfo1() {
 
 		s64 sizeK = saveInfo.size / 1024;
 
-		PPGeDrawRect(180, 136, 480, 137, CalcFadedColor(0xFFFFFFFF));
-		std::string titleTxt = saveInfo.title;
-		std::string timeTxt = StringFromFormat("%s   %s  %lld KB", date_year, hour_time, sizeK);
-		std::string saveTitleTxt = saveInfo.saveTitle;
-		std::string saveDetailTxt = saveInfo.saveDetail;
+		PPGeDrawRect(180, 136, 480, 137, dialog_color(&save_dialog, 0xFFFFFFFF));
+		char timeTxt[96];
+		snprintf(timeTxt, sizeof(timeTxt), "%s   %s  %lld KB", date_year, hour_time, (long long)sizeK);
 
-		PPGeStyle titleStyle = FadedStyle(PPGeAlign::BOX_BOTTOM, 0.6f);
-		titleStyle.color = CalcFadedColor(0xFFC0C0C0);
-		PPGeStyle textStyle = FadedStyle(PPGeAlign::BOX_LEFT, 0.5f);
+		ppge_style_t titleStyle;
+		dialog_text_style(&save_dialog, &titleStyle, PPGE_ALIGN_BOTTOM, 0.6f);
+		titleStyle.color = dialog_color(&save_dialog, 0xFFC0C0C0);
+		ppge_style_t textStyle;
+		dialog_text_style(&save_dialog, &textStyle, PPGE_ALIGN_LEFT, 0.5f);
 
-		PPGeDrawText(titleTxt, 180, 136, titleStyle);
-		PPGeDrawText(timeTxt, 180, 137, textStyle);
-		PPGeDrawText(saveTitleTxt, 175, 159, saveTitleStyle);
-		PPGeDrawTextWrapped(saveDetailTxt, 175, 181, 480 - 175, 250 - 181, textStyle);
+		PPGeDrawText(saveInfo.title, 180, 136, &titleStyle);
+		PPGeDrawText(timeTxt, 180, 137, &textStyle);
+		PPGeDrawText(saveInfo.saveTitle, 175, 159, &saveTitleStyle);
+		PPGeDrawTextWrapped(saveInfo.saveDetail, 175, 181, 480 - 175, 250 - 181, &textStyle);
 	}
 }
 
@@ -587,15 +677,17 @@ void PSPSaveDialog::DisplaySaveDataInfo2(bool showNewData) {
 
 	s64 sizeK = data_size / 1024;
 
-	PPGeStyle textStyle = FadedStyle(PPGeAlign::BOX_LEFT, 0.5f);
+	ppge_style_t textStyle;
+	dialog_text_style(&save_dialog, &textStyle, PPGE_ALIGN_LEFT, 0.5f);
 	std::string title = SanitizeUTF8(std::string(save_title, strnlen(save_title, 128)));
 	std::string saveinfoTxt = StringFromFormat("%s\n%s  %s\n%lld KB", title.c_str(), date_year, hour_time, sizeK);
-	PPGeDrawText(saveinfoTxt.c_str(), 8, 200, textStyle);
+	PPGeDrawText(saveinfoTxt.c_str(), 8, 200, &textStyle);
 }
 
-void PSPSaveDialog::DisplayMessage(std::string_view text, bool hasYesNo)
+void PSPSaveDialog::DisplayMessage(const char *text, bool hasYesNo)
 {
-	PPGeStyle textStyle = FadedStyle(PPGeAlign::BOX_CENTER, FONT_SCALE);
+	ppge_style_t textStyle;
+	dialog_text_style(&save_dialog, &textStyle, PPGE_ALIGN_CENTER, FONT_SCALE);
 
 	const float WRAP_WIDTH = 254.0f;
 	float y = 136.0f, h;
@@ -603,49 +695,48 @@ void PSPSaveDialog::DisplayMessage(std::string_view text, bool hasYesNo)
 	float h2 = h / 2.0f;
 	if (hasYesNo)
 	{
-		auto di = GetI18NCategory(I18NCat::DIALOG);
-		std::string_view choiceText;
+		const char *choiceText;
 		float x, w;
-		if (yesnoChoice == 1) {
-			choiceText = di->T("Yes");
+		if (save_dialog.yes_no_choice == 1) {
+			choiceText = translate_dialog("Yes", nullptr);
 			x = 302.0f;
 		}
 		else {
-			choiceText = di->T("No");
+			choiceText = translate_dialog("No", nullptr);
 			x = 366.0f;
 		}
-		PPGeMeasureText(&w, &h, choiceText, FONT_SCALE);
+		PPGeMeasureText(&w, &h, choiceText, FONT_SCALE, PPGE_LINE_NONE, 0);
 		w = w / 2.0f + 5.5f;
 		h /= 2.0f;
 		float y2 = y + h2 + 4.0f;
 		h2 += h + 4.0f;
 		y = 132.0f - h;
-		PPGeDrawRect(x - w, y2 - h, x + w, y2 + h, CalcFadedColor(0x40C0C0C0));
-		PPGeDrawText(di->T("Yes"), 302.0f, y2, textStyle);
-		PPGeDrawText(di->T("No"), 366.0f, y2, textStyle);
-		if (IsButtonPressed(CTRL_LEFT) && yesnoChoice == 0) {
-			yesnoChoice = 1;
+		PPGeDrawRect(x - w, y2 - h, x + w, y2 + h, dialog_color(&save_dialog, 0x40C0C0C0));
+		PPGeDrawText(translate_dialog("Yes", nullptr), 302.0f, y2, &textStyle);
+		PPGeDrawText(translate_dialog("No", nullptr), 366.0f, y2, &textStyle);
+		if (dialog_pressed(&save_dialog, CTRL_LEFT) && save_dialog.yes_no_choice == 0) {
+			save_dialog.yes_no_choice = 1;
 		}
-		else if (IsButtonPressed(CTRL_RIGHT) && yesnoChoice == 1) {
-			yesnoChoice = 0;
+		else if (dialog_pressed(&save_dialog, CTRL_RIGHT) && save_dialog.yes_no_choice == 1) {
+			save_dialog.yes_no_choice = 0;
 		}
 	}
-	PPGeDrawTextWrapped(text, 334.0f, y, WRAP_WIDTH, 0, textStyle);
+	PPGeDrawTextWrapped(text, 334.0f, y, WRAP_WIDTH, 0, &textStyle);
 	float sy = 122.0f - h2, ey = 150.0f + h2;
-	PPGeDrawRect(202.0f, sy, 466.0f, sy + 1.0f, CalcFadedColor(0xFFFFFFFF));
-	PPGeDrawRect(202.0f, ey, 466.0f, ey + 1.0f, CalcFadedColor(0xFFFFFFFF));
+	PPGeDrawRect(202.0f, sy, 466.0f, sy + 1.0f, dialog_color(&save_dialog, 0xFFFFFFFF));
+	PPGeDrawRect(202.0f, ey, 466.0f, ey + 1.0f, dialog_color(&save_dialog, 0xFFFFFFFF));
 }
 
 int PSPSaveDialog::Update(int animSpeed) {
-	if (GetStatus() != SCE_UTILITY_STATUS_RUNNING)
+	if (dialog_get_status(&save_dialog) != SCE_UTILITY_STATUS_RUNNING)
 		return SCE_ERROR_UTILITY_INVALID_STATUS;
 
 	if (!param.GetPspParam()) {
-		ChangeStatusShutdown(SAVEDATA_SHUTDOWN_DELAY_US);
+		dialog_start_shutdown(&save_dialog, SAVEDATA_SHUTDOWN_DELAY_US);
 		return 0;
 	}
 
-	if (pendingStatus != SCE_UTILITY_STATUS_RUNNING) {
+	if (save_dialog.pending_status != SCE_UTILITY_STATUS_RUNNING) {
 		// We're actually done, we're just waiting to tell the game that.
 		return 0;
 	}
@@ -663,344 +754,343 @@ int PSPSaveDialog::Update(int animSpeed) {
 	}
 
 	param.ClearSFOCache();
-	UpdateButtons();
-	UpdateFade(animSpeed);
+	dialog_update_buttons(&save_dialog);
+	dialog_update_fade(&save_dialog, animSpeed);
 
-	UpdateCommon();
+	dialog_update_common(&save_dialog);
 
-	auto di = GetI18NCategory(I18NCat::DIALOG);
 
 	switch (display)
 	{
 		case DS_SAVE_LIST_CHOICE:
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 
 			DisplaySaveList();
 			DisplaySaveDataInfo1();
 
-			DisplayButtons(DS_BUTTON_OK | DS_BUTTON_CANCEL);
+			dialog_draw_buttons(&save_dialog, DS_BUTTON_OK | DS_BUTTON_CANCEL, nullptr);
 			DisplayBanner(DB_SAVE);
 
-			if (IsButtonPressed(cancelButtonFlag)) {
+			if (dialog_pressed(&save_dialog, save_dialog.cancel_button)) {
 				param.GetPspParam()->common.result = SCE_UTILITY_DIALOG_RESULT_CANCEL;
-				StartFade(false);
-			} else if (IsButtonPressed(okButtonFlag)) {
+				dialog_start_fade(&save_dialog, false);
+			} else if (dialog_pressed(&save_dialog, save_dialog.ok_button)) {
 				// Save exist, ask user confirm
 				if (param.GetFileInfo(currentSelectedSave).size > 0) {
-					yesnoChoice = 0;
+					save_dialog.yes_no_choice = 0;
 					display = DS_SAVE_CONFIRM_OVERWRITE;
 				} else {
 					display = DS_SAVE_SAVING;
 					StartIO();
 				}
 			}
-			EndDraw();
+			PPGeEnd();
 		break;
 		case DS_SAVE_CONFIRM:
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 
 			DisplaySaveIcon(false);
 			DisplaySaveDataInfo2(true);
 
-			DisplayMessage(di->T("Confirm Save", "Do you want to save this data?"), true);
+			DisplayMessage(translate_dialog("Confirm Save", "Do you want to save this data?"), true);
 
-			DisplayButtons(DS_BUTTON_OK | DS_BUTTON_CANCEL);
+			dialog_draw_buttons(&save_dialog, DS_BUTTON_OK | DS_BUTTON_CANCEL, nullptr);
 			DisplayBanner(DB_SAVE);
 
-			if (IsButtonPressed(cancelButtonFlag) || (IsButtonPressed(okButtonFlag) && yesnoChoice == 0)) {
+			if (dialog_pressed(&save_dialog, save_dialog.cancel_button) || (dialog_pressed(&save_dialog, save_dialog.ok_button) && save_dialog.yes_no_choice == 0)) {
 				param.GetPspParam()->common.result = SCE_UTILITY_DIALOG_RESULT_CANCEL;
-				StartFade(false);
-			} else if (IsButtonPressed(okButtonFlag)) {
+				dialog_start_fade(&save_dialog, false);
+			} else if (dialog_pressed(&save_dialog, save_dialog.ok_button)) {
 				display = DS_SAVE_SAVING;
 				StartIO();
 			}
 
-			EndDraw();
+			PPGeEnd();
 		break;
 		case DS_SAVE_CONFIRM_OVERWRITE:
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 
 			DisplaySaveIcon(true);
 			DisplaySaveDataInfo2();
 
-			DisplayMessage(di->T("Confirm Overwrite","Do you want to overwrite the data?"), true);
+			DisplayMessage(translate_dialog("Confirm Overwrite","Do you want to overwrite the data?"), true);
 
-			DisplayButtons(DS_BUTTON_OK | DS_BUTTON_CANCEL);
+			dialog_draw_buttons(&save_dialog, DS_BUTTON_OK | DS_BUTTON_CANCEL, nullptr);
 			DisplayBanner(DB_SAVE);
 
-			if (IsButtonPressed(cancelButtonFlag) || (IsButtonPressed(okButtonFlag) && yesnoChoice == 0)) {
+			if (dialog_pressed(&save_dialog, save_dialog.cancel_button) || (dialog_pressed(&save_dialog, save_dialog.ok_button) && save_dialog.yes_no_choice == 0)) {
 				if (param.GetPspParam()->mode != SCE_UTILITY_SAVEDATA_TYPE_SAVE)
 					display = DS_SAVE_LIST_CHOICE;
 				else {
 					param.GetPspParam()->common.result = SCE_UTILITY_DIALOG_RESULT_CANCEL;
-					StartFade(false);
+					dialog_start_fade(&save_dialog, false);
 				}
-			} else if (IsButtonPressed(okButtonFlag)) {
+			} else if (dialog_pressed(&save_dialog, save_dialog.ok_button)) {
 				display = DS_SAVE_SAVING;
 				StartIO();
 			}
 
-			EndDraw();
+			PPGeEnd();
 		break;
 		case DS_SAVE_SAVING:
 			// The dialog keeps drawing while the IO runs, and takes the results once it's done.
 			FinishIO();
 
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 
 			DisplaySaveIcon(true);
 			DisplaySaveDataInfo2(true);
 
-			DisplayMessage(di->T("Saving","Saving\nPlease Wait..."));
+			DisplayMessage(translate_dialog("Saving","Saving\nPlease Wait..."));
 
 			DisplayBanner(DB_SAVE);
 
-			EndDraw();
+			PPGeEnd();
 		break;
 		case DS_SAVE_FAILED:
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 
 			DisplaySaveIcon(true);
 			DisplaySaveDataInfo2(true);
 
-			DisplayMessage(di->T("SavingFailed", "Unable to save data."));
+			DisplayMessage(translate_dialog("SavingFailed", "Unable to save data."));
 
-			DisplayButtons(DS_BUTTON_CANCEL);
+			dialog_draw_buttons(&save_dialog, DS_BUTTON_CANCEL, nullptr);
 			DisplayBanner(DB_SAVE);
 
-			if (IsButtonPressed(cancelButtonFlag)) {
+			if (dialog_pressed(&save_dialog, save_dialog.cancel_button)) {
 				// Go back to the list so they can try again.
 				if (param.GetPspParam()->mode != SCE_UTILITY_SAVEDATA_TYPE_SAVE) {
 					display = DS_SAVE_LIST_CHOICE;
 				} else {
 					param.GetPspParam()->common.result = SCE_UTILITY_DIALOG_RESULT_CANCEL;
-					StartFade(false);
+					dialog_start_fade(&save_dialog, false);
 				}
 			}
 
-			EndDraw();
+			PPGeEnd();
 		break;
 		case DS_SAVE_DONE:
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 
 			DisplaySaveIcon(true);
 			DisplaySaveDataInfo2();
 
-			DisplayMessage(di->T("Save completed"));
+			DisplayMessage(translate_dialog("Save completed", nullptr));
 
-			DisplayButtons(DS_BUTTON_CANCEL);
+			dialog_draw_buttons(&save_dialog, DS_BUTTON_CANCEL, nullptr);
 			DisplayBanner(DB_SAVE);
 
-			if (IsButtonPressed(cancelButtonFlag)) {
+			if (dialog_pressed(&save_dialog, save_dialog.cancel_button)) {
 				param.GetPspParam()->common.result = SCE_UTILITY_DIALOG_RESULT_SUCCESS;
 				// Set the save to use for autosave and autoload
 				param.SetSelectedSave(param.GetFileInfo(currentSelectedSave).idx);
-				StartFade(false);
+				dialog_start_fade(&save_dialog, false);
 			}
 
-			EndDraw();
+			PPGeEnd();
 		break;
 
 		case DS_LOAD_LIST_CHOICE:
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 			
 			DisplaySaveList();
 			DisplaySaveDataInfo1();
 
-			DisplayButtons(DS_BUTTON_OK | DS_BUTTON_CANCEL);
+			dialog_draw_buttons(&save_dialog, DS_BUTTON_OK | DS_BUTTON_CANCEL, nullptr);
 			DisplayBanner(DB_LOAD);
 
-			if (IsButtonPressed(cancelButtonFlag)) {
+			if (dialog_pressed(&save_dialog, save_dialog.cancel_button)) {
 				param.GetPspParam()->common.result = SCE_UTILITY_DIALOG_RESULT_CANCEL;
-				StartFade(false);
-			} else if (IsButtonPressed(okButtonFlag)) {
+				dialog_start_fade(&save_dialog, false);
+			} else if (dialog_pressed(&save_dialog, save_dialog.ok_button)) {
 				display = DS_LOAD_LOADING;
 				StartIO();
 			}
 
-			EndDraw();
+			PPGeEnd();
 		break;
 		case DS_LOAD_CONFIRM:
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 
 			DisplaySaveIcon(true);
 			DisplaySaveDataInfo2();
 
-			DisplayMessage(di->T("ConfirmLoad", "Load this data?"), true);
+			DisplayMessage(translate_dialog("ConfirmLoad", "Load this data?"), true);
 
-			DisplayButtons(DS_BUTTON_OK | DS_BUTTON_CANCEL);
+			dialog_draw_buttons(&save_dialog, DS_BUTTON_OK | DS_BUTTON_CANCEL, nullptr);
 			DisplayBanner(DB_LOAD);
 
-			if (IsButtonPressed(cancelButtonFlag) || (IsButtonPressed(okButtonFlag) && yesnoChoice == 0)) {
+			if (dialog_pressed(&save_dialog, save_dialog.cancel_button) || (dialog_pressed(&save_dialog, save_dialog.ok_button) && save_dialog.yes_no_choice == 0)) {
 				param.GetPspParam()->common.result = SCE_UTILITY_DIALOG_RESULT_CANCEL;
-				StartFade(false);
-			} else if (IsButtonPressed(okButtonFlag)) {
+				dialog_start_fade(&save_dialog, false);
+			} else if (dialog_pressed(&save_dialog, save_dialog.ok_button)) {
 				display = DS_LOAD_LOADING;
 				StartIO();
 			}
 
-			EndDraw();
+			PPGeEnd();
 		break;
 		case DS_LOAD_LOADING:
 			// The dialog keeps drawing while the IO runs, and takes the results once it's done.
 			FinishIO();
 
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 
 			DisplaySaveIcon(true);
 			DisplaySaveDataInfo2();
 
-			DisplayMessage(di->T("Loading","Loading\nPlease Wait..."));
+			DisplayMessage(translate_dialog("Loading","Loading\nPlease Wait..."));
 
 			DisplayBanner(DB_LOAD);
 
-			EndDraw();
+			PPGeEnd();
 		break;
 		case DS_LOAD_FAILED:
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 
 			DisplaySaveIcon(true);
 			DisplaySaveDataInfo2();
 
-			DisplayMessage(di->T("LoadingFailed", "Load failed\nThe data is corrupted."));
+			DisplayMessage(translate_dialog("LoadingFailed", "Load failed\nThe data is corrupted."));
 
-			DisplayButtons(DS_BUTTON_CANCEL);
+			dialog_draw_buttons(&save_dialog, DS_BUTTON_CANCEL, nullptr);
 			DisplayBanner(DB_LOAD);
 
-			if (IsButtonPressed(cancelButtonFlag)) {
+			if (dialog_pressed(&save_dialog, save_dialog.cancel_button)) {
 				// Go back to the list so they can try again.
 				if (param.GetPspParam()->mode != SCE_UTILITY_SAVEDATA_TYPE_LOAD) {
 					display = DS_LOAD_LIST_CHOICE;
 				} else {
-					StartFade(false);
+					dialog_start_fade(&save_dialog, false);
 				}
 			}
 
-			EndDraw();
+			PPGeEnd();
 		break;
 		case DS_LOAD_DONE:
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 			
 			DisplaySaveIcon(true);
 			DisplaySaveDataInfo2();
 
-			DisplayMessage(di->T("Load completed"));
+			DisplayMessage(translate_dialog("Load completed", nullptr));
 
-			DisplayButtons(DS_BUTTON_CANCEL);
+			dialog_draw_buttons(&save_dialog, DS_BUTTON_CANCEL, nullptr);
 			DisplayBanner(DB_LOAD);
 
 			// Allow OK to be pressed as well to confirm the save.
 			// The PSP only allows cancel, but that's generally not great UX.
 			// Allowing this here makes it quicker for most users to get into the actual game.
-			if (IsButtonPressed(cancelButtonFlag) || IsButtonPressed(okButtonFlag)) {
+			if (dialog_pressed(&save_dialog, save_dialog.cancel_button) || dialog_pressed(&save_dialog, save_dialog.ok_button)) {
 				param.GetPspParam()->common.result = SCE_UTILITY_DIALOG_RESULT_SUCCESS;
 				// Set the save to use for autosave and autoload
 				param.SetSelectedSave(param.GetFileInfo(currentSelectedSave).idx);
-				StartFade(false);
+				dialog_start_fade(&save_dialog, false);
 			}
 
-			EndDraw();
+			PPGeEnd();
 		break;
 		case DS_LOAD_NODATA:
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 
-			DisplayMessage(di->T("There is no data"));
+			DisplayMessage(translate_dialog("There is no data", nullptr));
 
-			DisplayButtons(DS_BUTTON_CANCEL);
+			dialog_draw_buttons(&save_dialog, DS_BUTTON_CANCEL, nullptr);
 			DisplayBanner(DB_LOAD);
 
-			if (IsButtonPressed(cancelButtonFlag)) {
+			if (dialog_pressed(&save_dialog, save_dialog.cancel_button)) {
 				param.GetPspParam()->common.result = SCE_UTILITY_SAVEDATA_ERROR_LOAD_NO_DATA;
-				StartFade(false);
+				dialog_start_fade(&save_dialog, false);
 			}
 
-			EndDraw();
+			PPGeEnd();
 		break;
 
 		case DS_DELETE_LIST_CHOICE:
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 			
 			DisplaySaveList();
 			DisplaySaveDataInfo1();
 
-			DisplayButtons(DS_BUTTON_OK | DS_BUTTON_CANCEL);
+			dialog_draw_buttons(&save_dialog, DS_BUTTON_OK | DS_BUTTON_CANCEL, nullptr);
 			DisplayBanner(DB_DELETE);
 
-			if (IsButtonPressed(cancelButtonFlag)) {
+			if (dialog_pressed(&save_dialog, save_dialog.cancel_button)) {
 				param.GetPspParam()->common.result = SCE_UTILITY_DIALOG_RESULT_CANCEL;
-				StartFade(false);
-			} else if (IsButtonPressed(okButtonFlag)) {
-				yesnoChoice = 0;
+				dialog_start_fade(&save_dialog, false);
+			} else if (dialog_pressed(&save_dialog, save_dialog.ok_button)) {
+				save_dialog.yes_no_choice = 0;
 				display = DS_DELETE_CONFIRM;
 			}
 
-			EndDraw();
+			PPGeEnd();
 		break;
 		case DS_DELETE_CONFIRM:
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 
 			DisplaySaveIcon(true);
 			DisplaySaveDataInfo2();
 
-			DisplayMessage(di->T("DeleteConfirm", 
+			DisplayMessage(translate_dialog("DeleteConfirm", 
 						"This save data will be deleted.\nAre you sure you want to continue?"), 
 						true);
 
-			DisplayButtons(DS_BUTTON_OK | DS_BUTTON_CANCEL);
+			dialog_draw_buttons(&save_dialog, DS_BUTTON_OK | DS_BUTTON_CANCEL, nullptr);
 			DisplayBanner(DB_DELETE);
 
-			if (IsButtonPressed(cancelButtonFlag) || (IsButtonPressed(okButtonFlag) && yesnoChoice == 0)) {
+			if (dialog_pressed(&save_dialog, save_dialog.cancel_button) || (dialog_pressed(&save_dialog, save_dialog.ok_button) && save_dialog.yes_no_choice == 0)) {
 				if (param.GetPspParam()->mode == SCE_UTILITY_SAVEDATA_TYPE_LISTDELETE || param.GetPspParam()->mode == SCE_UTILITY_SAVEDATA_TYPE_LISTALLDELETE)
 					display = DS_DELETE_LIST_CHOICE;
 				else {
 					param.GetPspParam()->common.result = SCE_UTILITY_DIALOG_RESULT_CANCEL;
-					StartFade(false);
+					dialog_start_fade(&save_dialog, false);
 				}
-			} else if (IsButtonPressed(okButtonFlag)) {
+			} else if (dialog_pressed(&save_dialog, save_dialog.ok_button)) {
 				display = DS_DELETE_DELETING;
 				StartIO();
 			}
 
-			EndDraw();
+			PPGeEnd();
 		break;
 		case DS_DELETE_DELETING:
 			// The dialog keeps drawing while the IO runs, and takes the results once it's done.
 			FinishIO();
 
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 
-			DisplayMessage(di->T("Deleting","Deleting\nPlease Wait..."));
+			DisplayMessage(translate_dialog("Deleting","Deleting\nPlease Wait..."));
 
 			DisplayBanner(DB_DELETE);
 
-			EndDraw();
+			PPGeEnd();
 		break;
 		case DS_DELETE_FAILED:
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 
-			DisplayMessage(di->T("DeleteFailed", "Unable to delete data."));
+			DisplayMessage(translate_dialog("DeleteFailed", "Unable to delete data."));
 
-			DisplayButtons(DS_BUTTON_CANCEL);
+			dialog_draw_buttons(&save_dialog, DS_BUTTON_CANCEL, nullptr);
 			DisplayBanner(DB_DELETE);
 
-			if (IsButtonPressed(cancelButtonFlag)) {
+			if (dialog_pressed(&save_dialog, save_dialog.cancel_button)) {
 				if (param.GetPspParam()->mode == SCE_UTILITY_SAVEDATA_TYPE_LISTDELETE || param.GetPspParam()->mode == SCE_UTILITY_SAVEDATA_TYPE_LISTALLDELETE)
 					display = DS_DELETE_LIST_CHOICE;
 				else
-					StartFade(false);
+					dialog_start_fade(&save_dialog, false);
 			}
 
-			EndDraw();
+			PPGeEnd();
 		break;
 		case DS_DELETE_DONE:
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 			
-			DisplayMessage(di->T("Delete completed"));
+			DisplayMessage(translate_dialog("Delete completed", nullptr));
 
-			DisplayButtons(DS_BUTTON_CANCEL);
+			dialog_draw_buttons(&save_dialog, DS_BUTTON_CANCEL, nullptr);
 			DisplayBanner(DB_DELETE);
 
-			if (IsButtonPressed(cancelButtonFlag)) {
+			if (dialog_pressed(&save_dialog, save_dialog.cancel_button)) {
 				if (param.GetFilenameCount() == 0)
 					display = DS_DELETE_NODATA;
 				else if (param.GetPspParam()->mode == SCE_UTILITY_SAVEDATA_TYPE_LISTDELETE || param.GetPspParam()->mode == SCE_UTILITY_SAVEDATA_TYPE_LISTALLDELETE) {
@@ -1009,42 +1099,42 @@ int PSPSaveDialog::Update(int animSpeed) {
 					display = DS_DELETE_LIST_CHOICE;
 				} else {
 					param.GetPspParam()->common.result = SCE_UTILITY_DIALOG_RESULT_SUCCESS;
-					StartFade(false);
+					dialog_start_fade(&save_dialog, false);
 				}
 			}
 
-			EndDraw();
+			PPGeEnd();
 		break;
 		case DS_DELETE_NODATA:
-			StartDraw();
+			dialog_start_draw(&save_dialog);
 			
-			DisplayMessage(di->T("There is no data"));
+			DisplayMessage(translate_dialog("There is no data", nullptr));
 
-			DisplayButtons(DS_BUTTON_CANCEL);
+			dialog_draw_buttons(&save_dialog, DS_BUTTON_CANCEL, nullptr);
 			DisplayBanner(DB_DELETE);
 
-			if (IsButtonPressed(cancelButtonFlag)) {
+			if (dialog_pressed(&save_dialog, save_dialog.cancel_button)) {
 				param.GetPspParam()->common.result = SCE_UTILITY_SAVEDATA_ERROR_DELETE_NO_DATA;
-				StartFade(false);
+				dialog_start_fade(&save_dialog, false);
 			}
 
-			EndDraw();
+			PPGeEnd();
 		break;
 
 		case DS_NONE: // For action which display nothing
 			if (ioStatus_ == SAVEIO_NONE) {
 				StartIO();
 			} else if (FinishIO()) {
-				ChangeStatus(SCE_UTILITY_STATUS_FINISHED, 0);
+				dialog_change_status(&save_dialog, SCE_UTILITY_STATUS_FINISHED, 0);
 			}
 		break;
 
 		default:
-			ChangeStatus(SCE_UTILITY_STATUS_FINISHED, 0);
+			dialog_change_status(&save_dialog, SCE_UTILITY_STATUS_FINISHED, 0);
 		break;
 	}
 
-	if (ReadStatus() == SCE_UTILITY_STATUS_FINISHED || pendingStatus == SCE_UTILITY_STATUS_FINISHED)
+	if (save_dialog.status == SCE_UTILITY_STATUS_FINISHED || save_dialog.pending_status == SCE_UTILITY_STATUS_FINISHED)
 		Memory::Memcpy(requestAddr, &request, request.common.size);
 	param.ClearSFOCache();
 	
@@ -1266,14 +1356,14 @@ bool PSPSaveDialog::FinishIO() {
 }
 
 int PSPSaveDialog::Shutdown(bool force) {
-	if (GetStatus() != SCE_UTILITY_STATUS_FINISHED && !force)
+	if (dialog_get_status(&save_dialog) != SCE_UTILITY_STATUS_FINISHED && !force)
 		return SCE_ERROR_UTILITY_INVALID_STATUS;
 
 	ioStatus_ = SAVEIO_NONE;
 
-	PSPDialog::Shutdown(force);
+	dialog_shut_down(&save_dialog, force);
 	if (!force) {
-		ChangeStatusShutdown(SAVEDATA_SHUTDOWN_DELAY_US);
+		dialog_start_shutdown(&save_dialog, SAVEDATA_SHUTDOWN_DELAY_US);
 	}
 	param.SetPspParam(0);
 	param.ClearSFOCache();
@@ -1304,7 +1394,7 @@ static void DoStateOldPendingWrites(PointerWrap &p) {
 }
 
 void PSPSaveDialog::DoState(PointerWrap &p) {
-	PSPDialog::DoState(p);
+	dialog_do_state(&p, &save_dialog);
 
 	// Version 3 activates the s > 2 branch below, so ioStatus_ survives
 	// a savestate. The IO runs to completion when it starts, so the value is
@@ -1329,7 +1419,7 @@ void PSPSaveDialog::DoState(PointerWrap &p) {
 	}
 	Do(p, requestAddr);
 	Do(p, currentSelectedSave);
-	Do(p, yesnoChoice);
+	Do(p, save_dialog.yes_no_choice);
 	SaveIOStatus ioStatus = ioStatus_;
 	if (s > 2) {
 		Do(p, ioStatus);
@@ -1363,3 +1453,50 @@ void PSPSaveDialog::DoState(PointerWrap &p) {
 pspUtilityDialogCommon *PSPSaveDialog::GetCommonParam() {
 	return &param.GetPspParam()->common;
 }
+
+static PSPSaveDialog *dialog;
+
+static void SaveDialogReset() {
+	delete dialog;
+	dialog = new PSPSaveDialog();
+}
+
+static int SaveDialogInit(u32 paramAddr) {
+	return dialog->Init(paramAddr);
+}
+
+static int SaveDialogUpdate(int animSpeed) {
+	return dialog->Update(animSpeed);
+}
+
+static int SaveDialogShutdown(bool force) {
+	const int result = dialog->Shutdown(force);
+	// It's only forced when the game ends.
+	if (force) {
+		delete dialog;
+		dialog = nullptr;
+	}
+	return result;
+}
+
+static void SaveDialogDoState(PointerWrap *p) {
+	dialog->DoState(*p);
+}
+
+static pspUtilityDialogCommon *SaveDialogCommon() {
+	return dialog ? dialog->GetCommonParam() : nullptr;
+}
+
+static const psp_dialog_ops_t ops = {
+	UTILITY_DIALOG_SAVEDATA,
+	false,
+	SaveDialogReset,
+	SaveDialogInit,
+	SaveDialogUpdate,
+	SaveDialogShutdown,
+	SaveDialogDoState,
+	SaveDialogCommon,
+	nullptr,
+};
+
+psp_dialog_t save_dialog = { &ops };

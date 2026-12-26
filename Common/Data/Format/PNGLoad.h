@@ -1,42 +1,39 @@
 #pragma once
 
-#include <cstdint>
-#include <vector>
+#include <stddef.h>
+#include <boolean.h>
 
-#include "Common/BitSet.h"
-#include "Common/File/Path.h"
+#include "Common/CommonTypes.h"
 
-int pngLoadPtr(const unsigned  char *input_ptr, size_t input_len, int *pwidth,
-            int *pheight, unsigned char **image_data_ptr,
-            int maxWidth = 8192, int maxHeight = 8192);
+/* Larger ones aren't decoded. */
+#define PNG_MAX_SIZE 8192
 
-// PNG peeker - just read the start of a PNG straight into this struct, in order to
-// look at basic parameters like width and height. Note that while PNG is a chunk-based
-// format, the IHDR chunk is REQUIRED to be the first one, so this will work.
-// Does not handle Apple's weirdo extension CgBI. http://iphonedevwiki.net/index.php/CgBI_file_format
-// That should not be an issue.
-struct PNGHeaderPeek {
-	uint32_t magic;
-	uint32_t ignore0;
-	uint32_t ignore1;
-	uint32_t ihdrTag;
-	uint32_t be_width;  // big endian
-	uint32_t be_height;
-	uint8_t bitDepth;   // bits per channel, can be 1, 2, 4, 8, 16
-	uint8_t colorType;  // really, pixel format. 0 = grayscale, 2 = rgb, 3 = palette index, 4 = gray+alpha, 6 = rgba
+/* What a PNG file begins with: the IHDR chunk has to be the first one. Not for Apple's own kind (CgBI). */
+typedef struct
+{
+	u32 magic;
+	u32 ignore0;
+	u32 ignore1;
+	u32 ihdr_tag;
+	u32 be_width;              /* big endian */
+	u32 be_height;
+	u8 bit_depth;              /* per channel, can be 1, 2, 4, 8, 16 */
+	u8 color_type;             /* 0 = grayscale, 2 = rgb, 3 = palette index, 4 = gray+alpha, 6 = rgba */
+} png_header_t;
 
-	bool IsValidPNGHeader() const;
-	int Width() const { return swap32(be_width); }
-	int Height() const { return swap32(be_height); }
-};
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-// bytesPerPixel 4 is RGBA8888, 3 is RGB888.
-bool pngSave(const Path &filename, const void *buffer, int w, int h, int bytesPerPixel);
+/* False if it is none, or too large. */
+bool png_header_size(const png_header_t *header, int *width, int *height);
 
-enum class PNGFormat {
-	RGBA8888,
-	BGRA8888,
-	RGB888,
-};
-// Tightly packed pixels in, a complete PNG file out.
-bool pngEncode(std::vector<uint8_t> *out, const void *buffer, int w, int h, PNGFormat format = PNGFormat::RGBA8888);
+/* To RGBA, in memory to be freed. False if the file is damaged, or larger than the limits. */
+bool pngLoadPtr(const u8 *file, size_t size, int *width, int *height, u8 **pixels, int max_width, int max_height);
+/* The whole file, to be freed, or NULL. Pixels are RGBA with 4 bytes each, or RGB with 3. */
+u8 *pngEncode(const void *pixels, int width, int height, int bytes_per_pixel, size_t *size);
+bool pngSave(const char *path, const void *pixels, int width, int height, int bytes_per_pixel);
+
+#ifdef __cplusplus
+}
+#endif

@@ -45,6 +45,7 @@
 #include "Core/ConfigSettings.h"
 #include "Core/ConfigValues.h"
 #include "Core/HLE/sceUtility.h"
+#include "Core/System.h"
 #include "Core/Instance.h"
 #include "Core/Util/PathUtil.h"
 
@@ -725,6 +726,14 @@ int config_adhoc_min_timeout_ms() {
 
 bool config_adhoc_forced_connect() {
 	return g_Config.bForcedFirstConnect;
+}
+
+int config_render_zoom() {
+	return std::min((PSP_CoreParameter().pixelHeight + 479) / 480, PSP_CoreParameter().renderScaleFactor);
+}
+
+bool config_software_rendering() {
+	return g_Config.bSoftwareRendering || PSP_CoreParameter().gpuCore == GPUCORE_SOFTWARE;
 }
 
 int config_adhoc_channel() {

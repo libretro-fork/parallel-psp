@@ -5,7 +5,6 @@
 
 #include "Core/System.h"
 #include "Core/Config.h"
-#include "Core/Util/PPGeDraw.h"
 
 #include "GPU/GPUCommonHW.h"
 #include "GPU/Common/SplineCommon.h"
@@ -453,7 +452,6 @@ void GPUCommonHW::DeviceRestore(Draw::DrawContext *draw) {
 	shaderManager_->DeviceRestore(draw_);
 	drawEngineCommon_->DeviceRestore(draw_);
 
-	PPGeSetDrawContext(draw_);
 
 	gstate_c.SetUseFlags(CheckGPUFeatures());
 	UpdateCmdInfo();

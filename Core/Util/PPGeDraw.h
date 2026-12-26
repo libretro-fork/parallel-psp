@@ -1,161 +1,120 @@
-// Copyright (c) 2012- PPSSPP Project.
-
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
+/* A small drawing API for what the core shows over a game: message boxes, the keyboard, the list of saved
+ * data. It goes through the GE, so that it doesn't need to care about backends. */
 
 #pragma once
 
-#include <vector>
-#include <string>
-#include <string_view>
+#include <stddef.h>
+#include <boolean.h>
 
-#include "Common/Render/TextureAtlas.h"
+#include "Common/CommonTypes.h"
+#include "Common/Serialize/SerializeC.h"
 
-#include "Common/Common.h"
+enum
+{
+	PPGE_ALIGN_LEFT    = 0x00,
+	PPGE_ALIGN_RIGHT   = 0x01,
+	PPGE_ALIGN_HCENTER = 0x02,
 
-class PointerWrap;
+	PPGE_ALIGN_TOP     = 0x00,
+	PPGE_ALIGN_BOTTOM  = 0x10,
+	PPGE_ALIGN_VCENTER = 0x20,
 
-/////////////////////////////////////////////////////////////////////////////////////////////
-// PPGeDraw: Super simple internal drawing API for 2D overlays like sceUtility messageboxes
-// etc. Goes through the Ge emulation so that it doesn't need to care about backends.
-//
-// It does need a thin3d Draw-context but only for text rendering.
-
-namespace Draw {
-class DrawContext;
-}
-
-void PPGeSetDrawContext(Draw::DrawContext *draw);
-
-// Uploads the necessary texture atlas and other data to kernel RAM, and reserves
-// space for the display list. The PSP must be inited.
-void __PPGeInit();
-
-// Saves to and restores from savestates (kernel RAM pointers, etc.)
-void __PPGeDoState(PointerWrap &p);
-
-// Just frees up the allocated kernel memory.
-void __PPGeShutdown();
-
-// Save and restore the Ge context. PPGeEnd() kicks off the generated display list.
-void PPGeBegin();
-void PPGeEnd();
-
-enum class PPGeAlign {
-	BOX_LEFT = 0x00,
-	BOX_RIGHT = 0x01,
-	BOX_HCENTER = 0x02,
-
-	BOX_TOP = 0x00,
-	BOX_BOTTOM = 0x10,
-	BOX_VCENTER = 0x20,
-
-	BOX_CENTER = 0x22,
-
-	ANY = 0xFF,
+	PPGE_ALIGN_CENTER  = 0x22
 };
-ENUM_CLASS_BITOPS(PPGeAlign);
 
-enum {
+enum
+{
 	PPGE_LINE_NONE         = 0,
-	PPGE_LINE_USE_ELLIPSIS = 1, // use ellipses in too long words
-	PPGE_LINE_WRAP_WORD    = 2,
-	PPGE_LINE_WRAP_CHAR    = 4,
+	PPGE_LINE_USE_ELLIPSIS = 1,  /* for what is too long */
+	PPGE_LINE_WRAP_WORD    = 2
 };
 
-struct PPGeStyle {
-	PPGeAlign align = PPGeAlign::BOX_LEFT;
-	float scale = 1.0f;
-	uint32_t color = 0xFFFFFFFF;
-	bool hasShadow = false;
-	uint32_t shadowColor = 0x80000000;
-};
+typedef struct
+{
+	int align;         /* PPGE_ALIGN_* */
+	float scale;
+	u32 color;
+	bool has_shadow;
+	u32 shadow_color;
+} ppge_style_t;
 
-struct PPGeImageStyle {
-	uint32_t color = 0xFFFFFFFF;
-};
+/* A PNG that is a texture while it's drawn, and a while after. */
+typedef struct ppge_image
+{
+	struct ppge_image *next;  /* the loaded ones */
+	char path[256];           /* "" if it's in guest memory: */
+	u32 png;
+	size_t size;
+	u32 texture;              /* 0 while it isn't loaded */
+	int width;
+	int height;
+	int last_frame;
+	bool load_failed;
+} ppge_image_t;
 
-// Get the metrics of the bounding box of the text without changing the buffer or state.
-void PPGeMeasureText(float *w, float *h, std::string_view text, float scale, int WrapType = PPGE_LINE_NONE, int wrapWidth = 0);
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-// Draws some text using the one font we have.
-// Clears the text buffer when done.
-void PPGeDrawText(std::string_view text, float x, float y, const PPGeStyle &style);
-void PPGeDrawTextWrapped(std::string_view text, float x, float y, float wrapWidth, float wrapHeight, const PPGeStyle &style);
+/* Takes the guest's kernel memory for the display list, and loads the atlas with the font. */
+void __PPGeInit(void);
+void __PPGeDoState(PointerWrap *p);
+void __PPGeShutdown(void);
 
-// Just blits an image to the screen, multiplied with the color.
-void PPGeDrawImage(ImageID atlasImage, float x, float y, const PPGeStyle &style);
-void PPGeDrawImage(ImageID atlasImage, float x, float y, float w, float h, const PPGeStyle &style);
-void PPGeDrawImage(float x, float y, float w, float h, float u1, float v1, float u2, float v2, int tw, int th, const PPGeImageStyle &style);
+/* All the drawing goes between these two. PPGeEnd() has the GE run it. */
+void PPGeBegin(void);
+void PPGeEnd(void);
 
-// Note: x2/y2 are exclusive.
-void PPGeScissor(int x1, int y1, int x2, int y2);
-void PPGeScissorReset();
+/* The size of the text. w and h may be NULL. */
+void PPGeMeasureText(float *w, float *h, const char *text, float scale, int wrap_type, int wrap_width);
+void PPGeDrawText(const char *text, float x, float y, const ppge_style_t *style);
+/* Text that doesn't fit wrap_height, if that isn't 0, gets smaller, and loses its end if that isn't enough. */
+void PPGeDrawTextWrapped(const char *text, float x, float y, float wrap_width, float wrap_height, const ppge_style_t *style);
 
-void PPGeNotifyFrame();
-const u8 *PPGeAtlasGetData();
-
-class PPGeImage {
-public:
-	PPGeImage(std::string_view pspFilename);
-	PPGeImage(u32 pngPointer, size_t pngSize);
-	~PPGeImage();
-
-	void SetTexture();
-
-	// Does not normally need to be called (except to force preloading.)
-	bool Load();
-	void Free();
-	// Drops the texture without freeing its memory, which a savestate load has already replaced.
-	void Forget();
-	bool IsValid();
-
-	void DoState(PointerWrap &p);
-
-	// Do not use, only for savestate upgrading.
-	void CompatLoad(u32 texture, int width, int height);
-
-	int Width() const {
-		return width_;
-	}
-
-	int Height() const {
-		return height_;
-	}
-
-	static void Decimate(int age = 30);
-
-private:
-	static std::vector<PPGeImage *> loadedTextures_;
-
-	std::string filename_;
-
-	// Only valid if filename_.empty().
-	u32 png_ = 0;
-	size_t size_ = 0;
-
-	u32 texture_ = 0;
-	int width_ = 0;
-	int height_ = 0;
-
-	int lastFrame_ = 0;
-	bool loadFailed_ = false;
-};
-
+/* One of the atlas, "I_CROSS" */
+void PPGeDrawAtlasImage(const char *name, float x, float y, float w, float h, const ppge_style_t *style);
+/* The texture that is set, of tw x th pixels */
+void PPGeDrawImage(float x, float y, float w, float h, float u1, float v1, float u2, float v2, int tw, int th, u32 color);
 void PPGeDrawRect(float x1, float y1, float x2, float y2, u32 color);
 
-void PPGeSetDefaultTexture();
-void PPGeDisableTexture();
+/* x2 and y2 are exclusive. */
+void PPGeScissor(int x1, int y1, int x2, int y2);
+void PPGeScissorReset(void);
 
+void PPGeSetDefaultTexture(void);
+void PPGeDisableTexture(void);
+
+void PPGeNotifyFrame(void);
+/* What is at PPGE_ATLAS_FAKE_ADDRESS */
+const u8 *PPGeAtlasGetData(void);
+
+/* NULL without memory for it */
+ppge_image_t *ppge_image_from_file(const char *path);
+ppge_image_t *ppge_image_from_memory(u32 png, size_t size);
+void ppge_image_free(ppge_image_t *image);
+/* Without giving back the texture's memory, which a state that was loaded has replaced. */
+void ppge_image_forget(ppge_image_t *image);
+/* Loads it if it isn't. */
+bool ppge_image_valid(ppge_image_t *image);
+void ppge_image_set_texture(ppge_image_t *image);
+void ppge_image_do_state(PointerWrap *p, ppge_image_t *image);
+
+#ifdef __cplusplus
+}
+#endif

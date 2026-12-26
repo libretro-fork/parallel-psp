@@ -35,7 +35,7 @@ static bool CreateTestPNG(const Path &filename, int w, int h, u32 color) {
 		buf[i * 4 + 2] = (color >> 8) & 0xFF;
 		buf[i * 4 + 3] = color & 0xFF;
 	}
-	return pngSave(filename, buf.data(), w, h, 4);
+	return pngSave(filename.c_str(), buf.data(), w, h, 4);
 }
 
 static bool WriteIni(const Path &packDir, const char *iniContent) {

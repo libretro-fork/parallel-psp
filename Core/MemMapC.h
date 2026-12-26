@@ -84,7 +84,7 @@ extern u32 g_PSPModel;
  * (see CPU_Init). */
 extern u32 g_UserPartitionSize;
 
-/* The size of the atlas, or 0 when PPGe isn't initialized. Set up by PPGeDraw.cpp. */
+/* The size of the atlas, or 0 when PPGe isn't initialized. Set up by PPGeDraw.c. */
 extern u32 g_ppgeAtlasFakeSize;
 
 #if PPSSPP_VIDEO_MEMORY_FAULTS

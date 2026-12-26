@@ -165,7 +165,7 @@ set(GPU_SOURCES
 	Debugger/Playback.h
 	Debugger/RecordFormat.h
 	ge_constants.h
-	GeConstants.cpp
+	GeConstants.c
 	GPUDefinitions.h
 	GPU.cpp
 	GPU.h

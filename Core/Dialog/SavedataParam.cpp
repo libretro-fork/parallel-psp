@@ -28,7 +28,6 @@
 #include "Common/LogOnce.h"
 #include "Core/System.h"
 #include "Core/Dialog/SavedataParam.h"
-#include "Core/Dialog/PSPSaveDialog.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/Util/PathUtil.h"
 #include "Core/HLE/ErrorCodes.h"
@@ -188,19 +187,23 @@ void SaveFileInfo::DoState(PointerWrap &p)
 
 		if (textureData != 0) {
 			// Must be MODE_READ.
-			texture = new PPGeImage("");
-			texture->CompatLoad(textureData, textureWidth, textureHeight);
+			texture = ppge_image_from_file("");
+			if (texture) {
+				texture->texture = textureData;
+				texture->width = textureWidth;
+				texture->height = textureHeight;
+			}
 		}
 	} else {
 		bool hasTexture = texture != NULL;
 		Do(p, hasTexture);
 		if (hasTexture) {
 			if (p.mode == p.MODE_READ) {
-				delete texture;
-				texture = new PPGeImage("");
+				ppge_image_free(texture);
+				texture = ppge_image_from_file("");
 			}
 			if (texture) {
-				texture->DoState(p);
+				ppge_image_do_state(&p, texture);
 			}
 		}
 	}
@@ -1465,7 +1468,7 @@ void SavedataParam::Clear() {
 	if (saveDataList) {
 		for (int i = 0; i < saveNameListDataCount; i++) {
 			if (saveDataList[i].texture && (!noSaveIcon || saveDataList[i].texture != noSaveIcon->texture)) {
-				delete saveDataList[i].texture;
+				ppge_image_free(saveDataList[i].texture);
 			}
 			saveDataList[i].texture = NULL;
 		}
@@ -1476,7 +1479,7 @@ void SavedataParam::Clear() {
 	}
 	if (noSaveIcon)
 	{
-		delete noSaveIcon->texture;
+		ppge_image_free(noSaveIcon->texture);
 		noSaveIcon->texture = NULL;
 		delete noSaveIcon;
 		noSaveIcon = NULL;
@@ -1649,7 +1652,7 @@ void SavedataParam::SetFileInfo(SaveFileInfo &saveInfo, const PSPFileInfo &info,
 	// Start with a blank slate.
 	if (saveInfo.texture != NULL) {
 		if (!noSaveIcon || saveInfo.texture != noSaveIcon->texture) {
-			delete saveInfo.texture;
+			ppge_image_free(saveInfo.texture);
 		}
 		saveInfo.texture = NULL;
 	}
@@ -1660,7 +1663,7 @@ void SavedataParam::SetFileInfo(SaveFileInfo &saveInfo, const PSPFileInfo &info,
 	// Search save image icon0
 	// TODO : If icon0 don't exist, need to use icon1 which is a moving icon. Also play sound
 	if (!ignoreTextures_) {
-		saveInfo.texture = new PPGeImage(savePath + saveDir + "/" + ICON0_FILENAME);
+		saveInfo.texture = ppge_image_from_file((savePath + saveDir + "/" + ICON0_FILENAME).c_str());
 	}
 
 	// Load info in PARAM.SFO
@@ -1689,7 +1692,7 @@ void SavedataParam::ClearFileInfo(SaveFileInfo &saveInfo, const std::string &sav
 	saveInfo.broken = false;
 	if (saveInfo.texture != NULL) {
 		if (!noSaveIcon || saveInfo.texture != noSaveIcon->texture) {
-			delete saveInfo.texture;
+			ppge_image_free(saveInfo.texture);
 		}
 		saveInfo.texture = NULL;
 	}
@@ -1700,13 +1703,13 @@ void SavedataParam::ClearFileInfo(SaveFileInfo &saveInfo, const std::string &sav
 			noSaveIcon = new SaveFileInfo();
 			PspUtilitySavedataFileData *newData = GetPspParam()->newData;
 			if (Memory::IsValidRange(newData->buf.ptr, newData->size)) {
-				noSaveIcon->texture = new PPGeImage(newData->buf.ptr, (SceSize)newData->size);
+				noSaveIcon->texture = ppge_image_from_memory(newData->buf.ptr, (SceSize)newData->size);
 			}
 		}
 		saveInfo.texture = noSaveIcon->texture;
 	} else if ((u32)GetPspParam()->mode == SCE_UTILITY_SAVEDATA_TYPE_SAVE && GetPspParam()->icon0FileData.buf.IsValid()) {
 		const PspUtilitySavedataFileData &icon0FileData = GetPspParam()->icon0FileData;
-		saveInfo.texture = new PPGeImage(icon0FileData.buf.ptr, (SceSize)icon0FileData.size);
+		saveInfo.texture = ppge_image_from_memory(icon0FileData.buf.ptr, (SceSize)icon0FileData.size);
 	}
 }
 
@@ -1927,7 +1930,7 @@ void SavedataParam::DoState(PointerWrap &p) {
 	if (p.mode == p.MODE_READ) {
 		// The load replaces kernel memory, so the icons' texture addresses now belong to whatever
 		// the loaded state allocated there. Drop them without freeing those.
-		std::vector<PPGeImage *> oldTextures;
+		std::vector<ppge_image_t *> oldTextures;
 		for (int i = 0; saveDataList && i < saveDataListCount; i++) {
 			if (saveDataList[i].texture) {
 				oldTextures.push_back(saveDataList[i].texture);
@@ -1942,10 +1945,10 @@ void SavedataParam::DoState(PointerWrap &p) {
 		// Entries may share noSaveIcon's image.
 		std::sort(oldTextures.begin(), oldTextures.end());
 		oldTextures.erase(std::unique(oldTextures.begin(), oldTextures.end()), oldTextures.end());
-		for (PPGeImage *texture : oldTextures) {
+		for (ppge_image_t *texture : oldTextures) {
 			if (texture) {
-				texture->Forget();
-				delete texture;
+				ppge_image_forget(texture);
+				ppge_image_free(texture);
 			}
 		}
 	}

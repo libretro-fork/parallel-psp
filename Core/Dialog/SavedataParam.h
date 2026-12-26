@@ -17,6 +17,9 @@
 
 #pragma once
 
+#include <string>
+#include <vector>
+
 #include <memory>
 #include <set>
 #include <unordered_map>
@@ -33,7 +36,6 @@
 #undef st_atime
 #undef st_mtime
 
-class PPGeImage;
 typedef u32_le SceSize_le;
 
 enum SceUtilitySavedataType
@@ -114,15 +116,6 @@ typedef char SceUtilitySavedataSaveName[20];
 
 // title, savedataTitle, detail: parts of the unencrypted SFO
 // data, it contains what the VSH and standard load screen shows
-struct PspUtilitySavedataSFOParam
-{
-	char title[0x80];
-	char savedataTitle[0x80];
-	char detail[0x400];
-	unsigned char parentalLevel;
-	unsigned char unknown[3];
-};
-
 struct PspUtilitySavedataFileData {
 	PSPPointer<u8> buf;
 	SceSize_le bufSize;     // Size of the buffer pointed to by buf
@@ -288,7 +281,7 @@ struct SaveFileInfo
 
 	tm modif_time{};
 
-	PPGeImage *texture = nullptr;
+	ppge_image_t *texture = nullptr;
 
 	void DoState(PointerWrap &p);
 };

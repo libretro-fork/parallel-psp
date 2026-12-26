@@ -60,6 +60,8 @@ int sceKernelGetTlsAddr(int uid);
 
 /* sceUtility: one of PSP_SYSTEMPARAM_LANGUAGE_*. */
 int GetPSPLanguage(void);
+/* "en_US" gives what the language calls itself, "" if it isn't known. */
+const char *language_name(const char *code);
 
 /* proAdhoc: the console's MAC address. */
 void net_local_mac(u8 mac[6]);

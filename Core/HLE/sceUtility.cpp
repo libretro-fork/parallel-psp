@@ -53,15 +53,7 @@
 #include "Core/HLE/proAdhoc.h"
 
 #include "Core/Dialog/PSPDialog.h"
-#include "Core/Dialog/PSPSaveDialog.h"
-#include "Core/Dialog/PSPMsgDialog.h"
-#include "Core/Dialog/PSPHtmlViewerDialog.h"
-#include "Core/Dialog/PSPPlaceholderDialog.h"
-#include "Core/Dialog/PSPOskDialog.h"
-#include "Core/Dialog/PSPGamedataInstallDialog.h"
-#include "Core/Dialog/PSPNetconfDialog.h"
-#include "Core/Dialog/PSPNpSigninDialog.h"
-#include "Core/Dialog/PSPScreenshotDialog.h"
+#include "Core/Dialog/SavedataParam.h"
 
 #define PSP_AV_MODULE_AVCODEC     0
 #define PSP_AV_MODULE_SASCORE     1
@@ -316,18 +308,8 @@ static const ModuleLoadInfo moduleLoadInfo[] = {
 };
 
 // Only a single dialog is allowed at a time.
-static UtilityDialogType currentDialogType;
+static utility_dialog_type_t currentDialogType;
 bool currentDialogActive;
-static PSPSaveDialog *saveDialog;
-static PSPMsgDialog *msgDialog;
-static PSPOskDialog *oskDialog;
-static PSPNetconfDialog *netDialog;
-static PSPScreenshotDialog *screenshotDialog;
-static PSPGamedataInstallDialog *gamedataInstallDialog;
-static PSPNpSigninDialog *npSigninDialog;
-static PSPPlaceholderDialog *gameSharingDialog;
-// Not one of the dialogs above: it has its own state on a PSP, and doesn't count as the current dialog.
-static PSPHtmlViewerDialog *htmlViewerDialog;
 
 // A lot of state seems to be shared between the various dialog types.
 static int oldStatus = -1;
@@ -362,7 +344,7 @@ static void CleanupDialogThreads(bool force = false) {
 	}
 }
 
-static void ActivateDialog(UtilityDialogType type) {
+static void ActivateDialog(utility_dialog_type_t type) {
 	CleanupDialogThreads();
 	if (!currentDialogActive) {
 		currentDialogType = type;
@@ -379,59 +361,37 @@ static void DeactivateDialog() {
 	}
 }
 
-static PSPDialog *CurrentDialog(UtilityDialogType type) {
-	switch (type) {
-	case UtilityDialogType::NONE:
-		break;
-	case UtilityDialogType::SAVEDATA:
-		return saveDialog;
-	case UtilityDialogType::MSG:
-		return msgDialog;
-	case UtilityDialogType::OSK:
-		return oskDialog;
-	case UtilityDialogType::NET:
-		return netDialog;
-	case UtilityDialogType::SCREENSHOT:
-		return screenshotDialog;
-	case UtilityDialogType::GAMESHARING:
-		return gameSharingDialog;
-	case UtilityDialogType::GAMEDATAINSTALL:
-		return gamedataInstallDialog;
-	case UtilityDialogType::NPSIGNIN:
-		return npSigninDialog;
-	case UtilityDialogType::HTMLVIEWER:
-		return htmlViewerDialog;
-	}
-	return nullptr;
+static psp_dialog_t *CurrentDialog(int type) {
+	return type > UTILITY_DIALOG_NONE && type < UTILITY_DIALOG_COUNT ? psp_dialogs[type] : nullptr;
 }
 
 static bool UtilityDialogBusy() {
-	PSPDialog *current = CurrentDialog(currentDialogType);
-	return current && current->IsBusy();
+	psp_dialog_t *current = CurrentDialog(currentDialogType);
+	return current && dialog_is_busy(current);
 }
 
 // A PSP runs one dialog at a time whatever its type. Until the last one started is back at NONE,
 // every InitStart fails with INVALID_STATUS, before its params are looked at. An InitStart that
 // fails leaves the current type alone (utility/dialog/status).
-template <typename T>
-static int UtilityInitStart(UtilityDialogType type, T *dialog, u32 paramAddr) {
+static int UtilityInitStart(utility_dialog_type_t type, u32 paramAddr) {
 	if (UtilityDialogBusy()) {
 		return SCE_ERROR_UTILITY_INVALID_STATUS;
 	}
-	PSPDialog *current = CurrentDialog(currentDialogType);
+	psp_dialog_t *dialog = psp_dialogs[type];
+	psp_dialog_t *current = CurrentDialog(currentDialogType);
 	// One that's only waiting for its SHUTDOWN to be seen gives volatile memory up for the new one
 	// either way, but keeps that report unless the new one does start.
 	if (current) {
-		current->FinishVolatile();
+		dialog_finish_volatile(current);
 	}
 	// This one can only start again from NONE.
-	dialog->FinishAutoShutdown();
-	const bool wasBusy = dialog->IsBusy();
-	int result = dialog->Init(paramAddr);
+	dialog_finish_auto_shutdown(dialog);
+	const bool wasBusy = dialog_is_busy(dialog);
+	int result = dialog->ops->init(paramAddr);
 	// Some of ours fail after starting to shut down, and the game may still poll that one's status.
-	if (result >= 0 || (!wasBusy && dialog->IsBusy())) {
+	if (result >= 0 || (!wasBusy && dialog_is_busy(dialog))) {
 		if (current && current != dialog) {
-			current->FinishAutoShutdown();
+			dialog_finish_auto_shutdown(current);
 		}
 		currentDialogActive = false;
 		ActivateDialog(type);
@@ -440,9 +400,9 @@ static int UtilityInitStart(UtilityDialogType type, T *dialog, u32 paramAddr) {
 }
 
 static void UtilityVolatileUnlock(u64 userdata, int cyclesLate) {
-	PSPDialog *dialog = CurrentDialog(currentDialogType);
+	psp_dialog_t *dialog = CurrentDialog(currentDialogType);
 	if (dialog)
-		dialog->FinishVolatile();
+		dialog_finish_volatile(dialog);
 }
 
 // Applies the Auto setting if set. Returns an enum value from PSP_SYSTEMPARAM_LANGUAGE_*.
@@ -499,6 +459,12 @@ const std::map<std::string, std::pair<std::string, int>, std::less<>> &GetLangVa
 	return langValuesMapping_;
 }
 
+const char *language_name(const char *code) {
+	const auto &mapping = GetLangValuesMapping();
+	const auto iter = mapping.find(code);
+	return iter == mapping.end() ? "" : iter->second.first.c_str();
+}
+
 int GetPSPLanguage() {
 	if (g_Config.iLanguage == -1) {
 		const auto &langValuesMapping = GetLangValuesMapping();
@@ -515,17 +481,12 @@ int GetPSPLanguage() {
 }
 
 void __UtilityInit() {
-	saveDialog = new PSPSaveDialog(UtilityDialogType::SAVEDATA);
-	msgDialog = new PSPMsgDialog(UtilityDialogType::MSG);
-	oskDialog = new PSPOskDialog(UtilityDialogType::OSK);
-	netDialog = new PSPNetconfDialog(UtilityDialogType::NET);
-	screenshotDialog = new PSPScreenshotDialog(UtilityDialogType::SCREENSHOT);
-	gamedataInstallDialog = new PSPGamedataInstallDialog(UtilityDialogType::GAMEDATAINSTALL);
-	npSigninDialog = new PSPNpSigninDialog(UtilityDialogType::NPSIGNIN);
-	gameSharingDialog = new PSPPlaceholderDialog(UtilityDialogType::GAMESHARING);
-	htmlViewerDialog = new PSPHtmlViewerDialog(UtilityDialogType::HTMLVIEWER);
+	for (int i = 0; i < UTILITY_DIALOG_COUNT; i++) {
+		if (psp_dialogs[i])
+			dialog_reset(psp_dialogs[i]);
+	}
 
-	currentDialogType = UtilityDialogType::NONE;
+	currentDialogType = UTILITY_DIALOG_NONE;
 	DeactivateDialog();
 	SavedataParam::Init();
 	currentlyLoadedModules.clear();
@@ -541,12 +502,12 @@ void __UtilityDoState(PointerWrap &p) {
 
 	Do(p, currentDialogType);
 	Do(p, currentDialogActive);
-	saveDialog->DoState(p);
-	msgDialog->DoState(p);
-	oskDialog->DoState(p);
-	netDialog->DoState(p);
-	screenshotDialog->DoState(p);
-	gamedataInstallDialog->DoState(p);
+	save_dialog.ops->do_state(&p);
+	msg_dialog.ops->do_state(&p);
+	osk_dialog.ops->do_state(&p);
+	netconf_dialog.ops->do_state(&p);
+	screenshot_dialog.ops->do_state(&p);
+	gamedata_install_dialog.ops->do_state(&p);
 
 	if (s >= 2) {
 		Do(p, currentlyLoadedModules);
@@ -589,25 +550,25 @@ void __UtilityDoState(PointerWrap &p) {
 		Do(p, accessThreadFinished);
 
 	if (s >= 6) {
-		npSigninDialog->DoState(p);
+		np_signin_dialog.ops->do_state(&p);
 		lastSaveStateVersion = -1;
 	} else {
 		lastSaveStateVersion = s.Version();
 		if (p.mode == PointerWrap::MODE_READ) {
-			npSigninDialog->ResetState();
+			dialog_reset(&np_signin_dialog);
 		}
 	}
 
 	// Dialogs an older state doesn't have mustn't keep this session's state.
 	if (s >= 8) {
-		gameSharingDialog->DoState(p);
+		game_sharing_dialog.ops->do_state(&p);
 	} else if (p.mode == PointerWrap::MODE_READ) {
-		gameSharingDialog->ResetState();
+		dialog_reset(&game_sharing_dialog);
 	}
 	if (s >= 9) {
-		htmlViewerDialog->DoState(p);
+		html_viewer_dialog.ops->do_state(&p);
 	} else if (p.mode == PointerWrap::MODE_READ) {
-		htmlViewerDialog->ResetState();
+		dialog_reset(&html_viewer_dialog);
 	}
 
 	if (!hasAccessThread && accessThread.entry) {
@@ -617,15 +578,10 @@ void __UtilityDoState(PointerWrap &p) {
 }
 
 void __UtilityShutdown() {
-	saveDialog->Shutdown(true);
-	msgDialog->Shutdown(true);
-	oskDialog->Shutdown(true);
-	netDialog->Shutdown(true);
-	screenshotDialog->Shutdown(true);
-	gamedataInstallDialog->Shutdown(true);
-	npSigninDialog->Shutdown(true);
-	gameSharingDialog->Shutdown(true);
-	htmlViewerDialog->Shutdown(true);
+	for (int i = 0; i < UTILITY_DIALOG_COUNT; i++) {
+		if (psp_dialogs[i])
+			psp_dialogs[i]->ops->shutdown(true);
+	}
 
 	if (accessThread.entry) {
 		// Don't need to free it during shutdown, may have already been freed.
@@ -634,17 +590,6 @@ void __UtilityShutdown() {
 	}
 	accessThreadFinished = true;
 	lastSaveStateVersion = -1;
-
-	delete saveDialog;
-	saveDialog = nullptr;
-	delete msgDialog;
-	delete oskDialog;
-	delete netDialog;
-	delete screenshotDialog;
-	delete gamedataInstallDialog;
-	delete npSigninDialog;
-	delete gameSharingDialog;
-	delete htmlViewerDialog;
 }
 
 // On a PSP, dialog init and shutdown happen partly at the accessThread priority and partly at the
@@ -664,7 +609,7 @@ static int HelperPriority(int priority) {
 	return priority >= 0 && priority <= 0x7F ? priority : 0x20;
 }
 
-void UtilityDialogInitialize(UtilityDialogType type, int delayUs, int accessPriority, int graphicsPriority) {
+void utility_start_init_thread(utility_dialog_type_t type, int delayUs, int accessPriority, int graphicsPriority) {
 	int partDelay = delayUs / 4;
 	accessPriority = HelperPriority(accessPriority);
 	const int dialogPriority = PhasePriority(graphicsPriority, accessPriority);
@@ -704,7 +649,7 @@ void UtilityDialogInitialize(UtilityDialogType type, int delayUs, int accessPrio
 	accessThreadState = "initializing";
 }
 
-void UtilityDialogShutdown(UtilityDialogType type, int delayUs, int accessPriority, int graphicsPriority) {
+void utility_start_shutdown_thread(utility_dialog_type_t type, int delayUs, int accessPriority, int graphicsPriority) {
 	accessPriority = HelperPriority(accessPriority);
 	// Break it up so better-priority rescheduling happens.
 	// The windows aren't this regular, but close.
@@ -714,7 +659,7 @@ void UtilityDialogShutdown(UtilityDialogType type, int delayUs, int accessPriori
 	// 0x20 gets the CPU back first and sees SHUTDOWN, one at 0x21 or worse only NONE
 	// (pspautotests utility/savedata/shutdownstatus). Freak Out calls ShutdownStart from 0x20 and
 	// waits for SHUTDOWN; NFL Street 3 calls it from 111 and then InitStart straight away.
-	const int finalPriority = type == UtilityDialogType::SAVEDATA ? 0x20 : accessPriority;
+	const int finalPriority = type == UTILITY_DIALOG_SAVEDATA ? 0x20 : accessPriority;
 	const u32 insts[] = {
 		// Make sure we don't discard/deadbeef 'em.
 		(u32)MIPS_MAKE_ORI(MIPS_REG_S0, MIPS_REG_A0, 0),
@@ -769,29 +714,29 @@ static int UtilityWorkUs(int us) {
 }
 
 static int UtilityInitDialog(int type) {
-	PSPDialog *dialog = CurrentDialog((UtilityDialogType)type);
+	psp_dialog_t *dialog = CurrentDialog(type);
 	accessThreadFinished = true;
 	accessThreadState = "init finished";
 	if (dialog)
-		return hleLogDebug(Log::sceUtility, dialog->FinishInit());
+		return hleLogDebug(Log::sceUtility, dialog_finish_init(dialog));
 	return hleLogError(Log::sceUtility, 0, "invalid dialog type?");
 }
 
 static int UtilityFinishDialog(int type) {
-	PSPDialog *dialog = CurrentDialog((UtilityDialogType)type);
+	psp_dialog_t *dialog = CurrentDialog(type);
 	accessThreadFinished = true;
 	accessThreadState = "shutdown finished";
 	if (dialog)
-		return hleLogDebug(Log::sceUtility, dialog->FinishShutdown());
+		return hleLogDebug(Log::sceUtility, dialog_finish_shutdown(dialog));
 	return hleLogError(Log::sceUtility, 0, "invalid dialog type?");
 }
 
 static int sceUtilitySavedataInitStart(u32 paramAddr) {
-	if (UtilityDialogBusy() && currentDialogType != UtilityDialogType::SAVEDATA && PSP_CoreParameter().compat.flags().YugiohSaveFix) {
+	if (UtilityDialogBusy() && currentDialogType != UTILITY_DIALOG_SAVEDATA && PSP_CoreParameter().compat.flags().YugiohSaveFix) {
 		WARN_LOG(Log::sceUtility, "Yugioh Savedata Correction (state=%d)", lastSaveStateVersion);
-		PSPDialog *other = CurrentDialog(currentDialogType);
+		psp_dialog_t *other = CurrentDialog(currentDialogType);
 		// Its own lock first, so the unlock below only takes one its thread held.
-		other->FinishVolatile();
+		dialog_finish_volatile(other);
 		if (accessThread.entry) {
 			helper_thread_terminate(&accessThread);
 			helper_thread_destroy(&accessThread);
@@ -800,44 +745,44 @@ static int sceUtilitySavedataInitStart(u32 paramAddr) {
 			// Try to unlock in case other dialog was shutting down.
 			KernelVolatileMemUnlock(0);
 		}
-		other->Shutdown(true);
+		other->ops->shutdown(true);
 	}
 
-	return hleLogDebug(Log::sceUtility, UtilityInitStart(UtilityDialogType::SAVEDATA, saveDialog, paramAddr));
+	return hleLogDebug(Log::sceUtility, UtilityInitStart(UTILITY_DIALOG_SAVEDATA, paramAddr));
 }
 
 static int sceUtilitySavedataShutdownStart() {
-	if (currentDialogType != UtilityDialogType::SAVEDATA)
+	if (currentDialogType != UTILITY_DIALOG_SAVEDATA)
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 
 	DeactivateDialog();
-	int ret = saveDialog->Shutdown();
+	int ret = save_dialog.ops->shutdown(false);
 	hleEatCycles(30000);
 	return hleLogDebug(Log::sceUtility, ret);
 }
 
 static int sceUtilitySavedataGetStatus() {
-	if (currentDialogType != UtilityDialogType::SAVEDATA) {
+	if (currentDialogType != UTILITY_DIALOG_SAVEDATA) {
 		hleEatCycles(200);
 		return hleLogDebug(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
-	const PSPDialog::DialogStatus status = saveDialog->GetStatus();
+	const dialog_status_t status = dialog_get_status(&save_dialog);
 	hleEatCycles(200);
 	CleanupDialogThreads();
 	if (oldStatus != status) {
 		oldStatus = status;
-		return hleLogDebug(Log::sceUtility, status, "status changed: %s", UtilityDialogStatusToString(status));
+		return hleLogDebug(Log::sceUtility, status, "status changed: %s", dialog_status_name(status));
 	}
-	return hleLogVerbose(Log::sceUtility, status, "status: %s", UtilityDialogStatusToString(status));
+	return hleLogVerbose(Log::sceUtility, status, "status: %s", dialog_status_name(status));
 }
 
 static int sceUtilitySavedataUpdate(int animSpeed) {
-	if (currentDialogType != UtilityDialogType::SAVEDATA || !saveDialog) {
+	if (currentDialogType != UTILITY_DIALOG_SAVEDATA) {
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
-	int result = hleLogDebug(Log::sceUtility, saveDialog->Update(animSpeed));
+	int result = hleLogDebug(Log::sceUtility, save_dialog.ops->update(animSpeed));
 	if (result >= 0)
 		return hleDelayResult(result, "savedata update", 300);
 	return result;
@@ -974,24 +919,24 @@ static int UnloadModuleInternal(u32 module, bool av) {
 }
 
 static int sceUtilityMsgDialogInitStart(u32 paramAddr) {
-	return hleLogInfo(Log::sceUtility, UtilityInitStart(UtilityDialogType::MSG, msgDialog, paramAddr));
+	return hleLogInfo(Log::sceUtility, UtilityInitStart(UTILITY_DIALOG_MSG, paramAddr));
 }
 
 static int sceUtilityMsgDialogShutdownStart() {
-	if (currentDialogType != UtilityDialogType::MSG) {
+	if (currentDialogType != UTILITY_DIALOG_MSG) {
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
 	DeactivateDialog();
-	return hleLogDebug(Log::sceUtility, msgDialog->Shutdown());
+	return hleLogDebug(Log::sceUtility, msg_dialog.ops->shutdown(false));
 }
 
 static int sceUtilityMsgDialogUpdate(int animSpeed) {
-	if (currentDialogType != UtilityDialogType::MSG) {
+	if (currentDialogType != UTILITY_DIALOG_MSG) {
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
-	int ret = msgDialog->Update(animSpeed);
+	int ret = msg_dialog.ops->update(animSpeed);
 	if (ret >= 0)
 		return hleDelayResult(hleLogDebug(Log::sceUtility, ret), "msgdialog update", 800);
 	else
@@ -999,102 +944,102 @@ static int sceUtilityMsgDialogUpdate(int animSpeed) {
 }
 
 static int sceUtilityMsgDialogGetStatus() {
-	if (currentDialogType != UtilityDialogType::MSG) {
+	if (currentDialogType != UTILITY_DIALOG_MSG) {
 		return hleLogDebug(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
-	const PSPDialog::DialogStatus status = msgDialog->GetStatus();
+	const dialog_status_t status = dialog_get_status(&msg_dialog);
 	CleanupDialogThreads();
 	if (oldStatus != status) {
 		oldStatus = status;
-		return hleLogDebug(Log::sceUtility, status, "status changed: %s", UtilityDialogStatusToString(status));
+		return hleLogDebug(Log::sceUtility, status, "status changed: %s", dialog_status_name(status));
 	}
-	return hleLogVerbose(Log::sceUtility, status, "status: %s", UtilityDialogStatusToString(status));
+	return hleLogVerbose(Log::sceUtility, status, "status: %s", dialog_status_name(status));
 }
 
 static int sceUtilityMsgDialogAbort() {
-	if (currentDialogType != UtilityDialogType::MSG) {
+	if (currentDialogType != UTILITY_DIALOG_MSG) {
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
-	return hleLogDebug(Log::sceUtility, msgDialog->Abort());
+	return hleLogDebug(Log::sceUtility, msg_dialog_abort());
 }
 
 
 // On screen keyboard
 static int sceUtilityOskInitStart(u32 oskPtr) {
-	return hleLogInfo(Log::sceUtility, UtilityInitStart(UtilityDialogType::OSK, oskDialog, oskPtr));
+	return hleLogInfo(Log::sceUtility, UtilityInitStart(UTILITY_DIALOG_OSK, oskPtr));
 }
 
 static int sceUtilityOskShutdownStart() {
-	if (currentDialogType != UtilityDialogType::OSK) {
+	if (currentDialogType != UTILITY_DIALOG_OSK) {
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
 	DeactivateDialog();
-	return hleLogDebug(Log::sceUtility, oskDialog->Shutdown());
+	return hleLogDebug(Log::sceUtility, osk_dialog.ops->shutdown(false));
 }
 
 static int sceUtilityOskUpdate(int animSpeed) {
-	if (currentDialogType != UtilityDialogType::OSK) {
+	if (currentDialogType != UTILITY_DIALOG_OSK) {
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
 	// This is the vblank period, plus a little slack. Needed to fix timing bug in Ghost Recon: Predator.
 	// See issue #12044.
 	hleEatCycles(msToCycles(0.7315 + 0.1));
-	return hleLogDebug(Log::sceUtility, oskDialog->Update(animSpeed));
+	return hleLogDebug(Log::sceUtility, osk_dialog.ops->update(animSpeed));
 }
 
 static int sceUtilityOskGetStatus() {
-	if (currentDialogType != UtilityDialogType::OSK) {
+	if (currentDialogType != UTILITY_DIALOG_OSK) {
 		return hleLogDebug(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
-	const PSPDialog::DialogStatus status = oskDialog->GetStatus();
+	const dialog_status_t status = dialog_get_status(&osk_dialog);
 	CleanupDialogThreads();
 	if (oldStatus != status) {
 		oldStatus = status;
-		return hleLogDebug(Log::sceUtility, status, "status changed: %s", UtilityDialogStatusToString(status));
+		return hleLogDebug(Log::sceUtility, status, "status changed: %s", dialog_status_name(status));
 	}
-	return hleLogVerbose(Log::sceUtility, status, "status: %s", UtilityDialogStatusToString(status));
+	return hleLogVerbose(Log::sceUtility, status, "status: %s", dialog_status_name(status));
 }
 
 
 static int sceUtilityNetconfInitStart(u32 paramsAddr) {
-	return hleLogInfo(Log::sceUtility, UtilityInitStart(UtilityDialogType::NET, netDialog, paramsAddr));
+	return hleLogInfo(Log::sceUtility, UtilityInitStart(UTILITY_DIALOG_NET, paramsAddr));
 }
 
 static int sceUtilityNetconfShutdownStart() {
-	if (currentDialogType != UtilityDialogType::NET) {
+	if (currentDialogType != UTILITY_DIALOG_NET) {
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
 	DeactivateDialog();
-	return hleLogDebug(Log::sceUtility, netDialog->Shutdown());
+	return hleLogDebug(Log::sceUtility, netconf_dialog.ops->shutdown(false));
 }
 
 static int sceUtilityNetconfUpdate(int animSpeed) {
-	if (currentDialogType != UtilityDialogType::NET) {
+	if (currentDialogType != UTILITY_DIALOG_NET) {
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
-	return hleLogDebug(Log::sceUtility, netDialog->Update(animSpeed));
+	return hleLogDebug(Log::sceUtility, netconf_dialog.ops->update(animSpeed));
 }
 
 static int sceUtilityNetconfGetStatus() {
-	if (currentDialogType != UtilityDialogType::NET) {
+	if (currentDialogType != UTILITY_DIALOG_NET) {
 		// Spam in Danball Senki BOOST.
 		return hleLogDebug(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
-	const PSPDialog::DialogStatus status = netDialog->GetStatus();
+	const dialog_status_t status = dialog_get_status(&netconf_dialog);
 	CleanupDialogThreads();
 	if (oldStatus != status) {
 		oldStatus = status;
-		return hleLogDebug(Log::sceUtility, status, "status changed: %s", UtilityDialogStatusToString(status));
+		return hleLogDebug(Log::sceUtility, status, "status changed: %s", dialog_status_name(status));
 	}
-	return hleLogVerbose(Log::sceUtility, status, "status: %s", UtilityDialogStatusToString(status));
+	return hleLogVerbose(Log::sceUtility, status, "status: %s", dialog_status_name(status));
 }
 
 /**
@@ -1326,88 +1271,88 @@ static int sceUtilityGetNetParamLatestID(u32 idAddr) {
 //TODO: Implement all sceUtilityScreenshot* for real, it doesn't seem to be complex
 //but it requires more investigation
 static int sceUtilityScreenshotInitStart(u32 paramAddr) {
-	return hleLogWarning(Log::sceUtility, UtilityInitStart(UtilityDialogType::SCREENSHOT, screenshotDialog, paramAddr));
+	return hleLogWarning(Log::sceUtility, UtilityInitStart(UTILITY_DIALOG_SCREENSHOT, paramAddr));
 }
 
 static int sceUtilityScreenshotShutdownStart() {
-	if (currentDialogType != UtilityDialogType::SCREENSHOT) {
+	if (currentDialogType != UTILITY_DIALOG_SCREENSHOT) {
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
 	DeactivateDialog();
-	return hleLogWarning(Log::sceUtility, screenshotDialog->Shutdown());
+	return hleLogWarning(Log::sceUtility, screenshot_dialog.ops->shutdown(false));
 }
 
 static int sceUtilityScreenshotUpdate(u32 animSpeed) {
-	if (currentDialogType != UtilityDialogType::SCREENSHOT) {
+	if (currentDialogType != UTILITY_DIALOG_SCREENSHOT) {
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
-	return hleLogWarning(Log::sceUtility, screenshotDialog->Update(animSpeed));
+	return hleLogWarning(Log::sceUtility, screenshot_dialog.ops->update(animSpeed));
 }
 
 static int sceUtilityScreenshotGetStatus() {
-	if (currentDialogType != UtilityDialogType::SCREENSHOT) {
+	if (currentDialogType != UTILITY_DIALOG_SCREENSHOT) {
 		return hleLogDebug(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
-	const PSPDialog::DialogStatus status = screenshotDialog->GetStatus();
+	const dialog_status_t status = dialog_get_status(&screenshot_dialog);
 	CleanupDialogThreads();
 	if (oldStatus != status) {
 		oldStatus = status;
-		return hleLogWarning(Log::sceUtility, status, "status changed: %s", UtilityDialogStatusToString(status));
+		return hleLogWarning(Log::sceUtility, status, "status changed: %s", dialog_status_name(status));
 	}
-	return hleLogVerbose(Log::sceUtility, status, "status: %s", UtilityDialogStatusToString(status));
+	return hleLogVerbose(Log::sceUtility, status, "status: %s", dialog_status_name(status));
 }
 
 static int sceUtilityScreenshotContStart(u32 paramAddr) {
-	if (currentDialogType != UtilityDialogType::SCREENSHOT) {
+	if (currentDialogType != UTILITY_DIALOG_SCREENSHOT) {
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
-	return hleLogWarning(Log::sceUtility, screenshotDialog->ContStart());
+	return hleLogWarning(Log::sceUtility, screenshot_cont_start());
 }
 
 static int sceUtilityGamedataInstallInitStart(u32 paramsAddr) {
-	return hleLogInfo(Log::sceUtility, UtilityInitStart(UtilityDialogType::GAMEDATAINSTALL, gamedataInstallDialog, paramsAddr));
+	return hleLogInfo(Log::sceUtility, UtilityInitStart(UTILITY_DIALOG_GAMEDATAINSTALL, paramsAddr));
 }
 
 static int sceUtilityGamedataInstallShutdownStart() {
-	if (currentDialogType != UtilityDialogType::GAMEDATAINSTALL) {
+	if (currentDialogType != UTILITY_DIALOG_GAMEDATAINSTALL) {
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
 	DeactivateDialog();
-	return hleLogDebug(Log::sceUtility, gamedataInstallDialog->Shutdown());
+	return hleLogDebug(Log::sceUtility, gamedata_install_dialog.ops->shutdown(false));
 }
 
 static int sceUtilityGamedataInstallUpdate(int animSpeed) {
-	if (currentDialogType != UtilityDialogType::GAMEDATAINSTALL) {
+	if (currentDialogType != UTILITY_DIALOG_GAMEDATAINSTALL) {
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
-	return hleLogDebug(Log::sceUtility, gamedataInstallDialog->Update(animSpeed));
+	return hleLogDebug(Log::sceUtility, gamedata_install_dialog.ops->update(animSpeed));
 }
 
 static int sceUtilityGamedataInstallGetStatus() {
-	if (currentDialogType != UtilityDialogType::GAMEDATAINSTALL) {
+	if (currentDialogType != UTILITY_DIALOG_GAMEDATAINSTALL) {
 		// This is called incorrectly all the time by some games. So let's not bother warning.
 		hleEatCycles(200);
 		return hleLogDebug(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
-	const PSPDialog::DialogStatus status = gamedataInstallDialog->GetStatus();
+	const dialog_status_t status = dialog_get_status(&gamedata_install_dialog);
 	CleanupDialogThreads();
-	return hleLogDebug(Log::sceUtility, status, "status: %s", UtilityDialogStatusToString(status));
+	return hleLogDebug(Log::sceUtility, status, "status: %s", dialog_status_name(status));
 }
 
 static int sceUtilityGamedataInstallAbort() {
-	if (currentDialogType != UtilityDialogType::GAMEDATAINSTALL) {
+	if (currentDialogType != UTILITY_DIALOG_GAMEDATAINSTALL) {
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
 	DeactivateDialog();
-	return hleLogDebug(Log::sceUtility, gamedataInstallDialog->Abort());
+	return hleLogDebug(Log::sceUtility, gamedata_install_abort());
 }
 
 static const char *SystemParamToString(int param) {
@@ -1566,38 +1511,38 @@ static u32 sceUtilityUnloadNetModule(u32 module) {
 }
 
 static int sceUtilityNpSigninInitStart(u32 paramsPtr) {
-	return hleLogInfo(Log::sceUtility, UtilityInitStart(UtilityDialogType::NPSIGNIN, npSigninDialog, paramsPtr));
+	return hleLogInfo(Log::sceUtility, UtilityInitStart(UTILITY_DIALOG_NPSIGNIN, paramsPtr));
 }
 
 static int sceUtilityNpSigninShutdownStart() {
-	if (currentDialogType != UtilityDialogType::NPSIGNIN) {
+	if (currentDialogType != UTILITY_DIALOG_NPSIGNIN) {
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
 	DeactivateDialog();
-	return hleLogDebug(Log::sceUtility, npSigninDialog->Shutdown());
+	return hleLogDebug(Log::sceUtility, np_signin_dialog.ops->shutdown(false));
 }
 
 static int sceUtilityNpSigninUpdate(int animSpeed) {
-	if (currentDialogType != UtilityDialogType::NPSIGNIN) {
+	if (currentDialogType != UTILITY_DIALOG_NPSIGNIN) {
 		return hleLogWarning(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
-	return hleLogDebug(Log::sceUtility, npSigninDialog->Update(animSpeed));
+	return hleLogDebug(Log::sceUtility, np_signin_dialog.ops->update(animSpeed));
 }
 
 static int sceUtilityNpSigninGetStatus() {
-	if (currentDialogType != UtilityDialogType::NPSIGNIN) {
+	if (currentDialogType != UTILITY_DIALOG_NPSIGNIN) {
 		return hleLogDebug(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
-	const PSPDialog::DialogStatus status = npSigninDialog->GetStatus();
+	const dialog_status_t status = dialog_get_status(&np_signin_dialog);
 	CleanupDialogThreads();
 	if (oldStatus != status) {
 		oldStatus = status;
-		return hleLogDebug(Log::sceUtility, status, "status changed: %s", UtilityDialogStatusToString(status));
+		return hleLogDebug(Log::sceUtility, status, "status changed: %s", dialog_status_name(status));
 	}
-	return hleLogVerbose(Log::sceUtility, status, "status: %s", UtilityDialogStatusToString(status));
+	return hleLogVerbose(Log::sceUtility, status, "status: %s", dialog_status_name(status));
 }
 
 static void sceUtilityInstallInitStart(u32 unknown) {
@@ -1625,65 +1570,65 @@ static int sceUtilityStoreCheckoutGetStatus() {
 // the user cancelled. Outside it, WRONG_TYPE is the normal answer (a PSP gives it for any type
 // other than the last one started), and games like Sega Rally poll GetStatus every frame.
 static int sceUtilityGameSharingShutdownStart() {
-	if (currentDialogType != UtilityDialogType::GAMESHARING) {
+	if (currentDialogType != UTILITY_DIALOG_GAMESHARING) {
 		return hleLogDebug(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
 	DeactivateDialog();
-	return hleLogDebug(Log::sceUtility, gameSharingDialog->Shutdown());
+	return hleLogDebug(Log::sceUtility, game_sharing_dialog.ops->shutdown(false));
 }
 
 static int sceUtilityGameSharingInitStart(u32 paramsPtr) {
-	return hleLogWarning(Log::sceUtility, UtilityInitStart(UtilityDialogType::GAMESHARING, gameSharingDialog, paramsPtr), "not implemented, will report cancelled");
+	return hleLogWarning(Log::sceUtility, UtilityInitStart(UTILITY_DIALOG_GAMESHARING, paramsPtr), "not implemented, will report cancelled");
 }
 
 static int sceUtilityGameSharingUpdate(int animSpeed) {
-	if (currentDialogType != UtilityDialogType::GAMESHARING) {
+	if (currentDialogType != UTILITY_DIALOG_GAMESHARING) {
 		return hleLogDebug(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
-	return hleLogDebug(Log::sceUtility, gameSharingDialog->Update(animSpeed));
+	return hleLogDebug(Log::sceUtility, game_sharing_dialog.ops->update(animSpeed));
 }
 
 static int sceUtilityGameSharingGetStatus() {
-	if (currentDialogType != UtilityDialogType::GAMESHARING) {
+	if (currentDialogType != UTILITY_DIALOG_GAMESHARING) {
 		return hleLogDebug(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
 
-	const PSPDialog::DialogStatus status = gameSharingDialog->GetStatus();
+	const dialog_status_t status = dialog_get_status(&game_sharing_dialog);
 	CleanupDialogThreads();
 	if (oldStatus != status) {
 		oldStatus = status;
-		return hleLogDebug(Log::sceUtility, status, "status changed: %s", UtilityDialogStatusToString(status));
+		return hleLogDebug(Log::sceUtility, status, "status changed: %s", dialog_status_name(status));
 	}
-	return hleLogVerbose(Log::sceUtility, status, "status: %s", UtilityDialogStatusToString(status));
+	return hleLogVerbose(Log::sceUtility, status, "status: %s", dialog_status_name(status));
 }
 
 // The HtmlViewer keeps its own state on a PSP: other dialogs don't make it busy or change its type,
 // and until one has been started its calls return WRONG_TYPE (utility/dialog/htmlviewer).
 static int sceUtilityHtmlViewerInitStart(u32 paramsPtr) {
-	return hleLogInfo(Log::sceUtility, htmlViewerDialog->Init(paramsPtr));
+	return hleLogInfo(Log::sceUtility, html_viewer_dialog.ops->init(paramsPtr));
 }
 
 static int sceUtilityHtmlViewerShutdownStart() {
-	if (!htmlViewerDialog->HasStarted()) {
+	if (!html_viewer_has_started()) {
 		return hleLogDebug(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
-	return hleLogDebug(Log::sceUtility, htmlViewerDialog->Shutdown());
+	return hleLogDebug(Log::sceUtility, html_viewer_dialog.ops->shutdown(false));
 }
 
 static int sceUtilityHtmlViewerUpdate(int animSpeed) {
-	if (!htmlViewerDialog->HasStarted()) {
+	if (!html_viewer_has_started()) {
 		return hleLogDebug(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
-	return hleLogDebug(Log::sceUtility, htmlViewerDialog->Update(animSpeed));
+	return hleLogDebug(Log::sceUtility, html_viewer_dialog.ops->update(animSpeed));
 }
 
 static int sceUtilityHtmlViewerGetStatus() {
-	if (!htmlViewerDialog->HasStarted()) {
+	if (!html_viewer_has_started()) {
 		return hleLogDebug(Log::sceUtility, SCE_ERROR_UTILITY_WRONG_TYPE, "wrong dialog type");
 	}
-	return hleLogVerbose(Log::sceUtility, htmlViewerDialog->GetStatus());
+	return hleLogVerbose(Log::sceUtility, dialog_get_status(&html_viewer_dialog));
 }
 
 static u32 sceUtilityLoadUsbModule(u32 module) {

@@ -36,6 +36,9 @@ bool config_separate_sas_thread(void);
 float config_reverb_gain(void);
 /* The older way to play Atrac3 and Atrac3+, see AtracBase.h. */
 bool config_use_old_atrac(void);
+/* How many times the size of a PSP's a dialog may be drawn, and shown, at. */
+int config_render_zoom(void);
+bool config_software_rendering(void);
 /* What the display is shown as. */
 float config_display_aspect(void);
 /* IOTIMING_* */

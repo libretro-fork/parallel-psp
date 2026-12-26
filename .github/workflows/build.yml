@@ -149,6 +149,9 @@ jobs:
     - name: Consoles on a link bus
       run: libretro/test/link.sh
 
+    - name: Dialogs with the software renderer
+      run: libretro/test/dialog.sh
+
   # Every pspautotests gpu test through the software renderer with GPU/Software built under UBSan:
   # no undefined behaviour, which other compilers and CPUs (ARM's saturating float conversions)
   # would turn into different pixels.

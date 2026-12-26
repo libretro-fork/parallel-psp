@@ -54,26 +54,9 @@ class PointerWrap;
 // X-Men Legends 2, and some homebrew may support up to 10 net config entries, but we currently only have 1 faked net config
 #define PSP_NETPARAM_MAX_NUMBER_DUMMY_ENTRIES   1
 
-enum class UtilityDialogType {
-	NONE,
-	SAVEDATA,
-	MSG,
-	OSK,
-	NET,
-	SCREENSHOT,
-	GAMESHARING,
-	GAMEDATAINSTALL,
-	NPSIGNIN,
-	HTMLVIEWER,
-};
-
 void __UtilityInit();
 void __UtilityDoState(PointerWrap &p);
 void __UtilityShutdown();
-// Before a savestate saves or loads memory: the savedata IO thread reads and writes it directly.
-
-void UtilityDialogInitialize(UtilityDialogType type, int delayUs, int accessPriority, int graphicsPriority);
-void UtilityDialogShutdown(UtilityDialogType type, int delayUs, int accessPriority, int graphicsPriority);
 
 typedef void (*ModuleLoadCallback)(int state, u32 loadAddr, u32 loadSize);
 
@@ -91,5 +74,5 @@ const ModuleLoadInfo *__UtilityModuleInfo(int moduleID);
 
 void Register_sceUtility();
 
-// Return value is one of PSP_SYSTEMPARAM_LANGUAGE_*.
+// The name and PSP_SYSTEMPARAM_LANGUAGE_* of each, by code.
 const std::map<std::string, std::pair<std::string, int>, std::less<>> &GetLangValuesMapping();

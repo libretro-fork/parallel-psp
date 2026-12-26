@@ -1,25 +1,34 @@
-// Copyright (c) 2012- PPSSPP Project.
-
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 #pragma once
 
-#include <cstdint>
+#include <stdint.h>
+#include <boolean.h>
+#include <retro_inline.h>
 
-enum GECommand : uint8_t {
+/* An enumeration that takes no more than it has to. In C only its type is that small. */
+#ifdef __cplusplus
+#define GE_ENUM(name, type) enum name : type
+#else
+#define GE_ENUM(name, type) typedef type name; enum
+#endif
+
+GE_ENUM(GECommand, uint8_t) {
 	GE_CMD_NOP = 0,
 	GE_CMD_VADDR = 0x1,
 	GE_CMD_IADDR = 0x2,
@@ -91,11 +100,11 @@ enum GECommand : uint8_t {
 	GE_CMD_TEXOFFSETV = 0x4B,
 	GE_CMD_OFFSETX = 0x4C,
 	GE_CMD_OFFSETY = 0x4D,
-	GE_CMD_SHADEMODE = 0x50,  // flat or gouraud
+	GE_CMD_SHADEMODE = 0x50,  /* flat or gouraud */
 	GE_CMD_REVERSENORMAL = 0x51,
 	GE_CMD_MATERIALUPDATE = 0x53,
-	GE_CMD_MATERIALEMISSIVE = 0x54, //not sure about these but this makes sense
-	GE_CMD_MATERIALAMBIENT = 0x55,  //gotta try enabling lighting and check :)
+	GE_CMD_MATERIALEMISSIVE = 0x54, /* not sure about these but this makes sense */
+	GE_CMD_MATERIALAMBIENT = 0x55,  /* gotta try enabling lighting and check :) */
 	GE_CMD_MATERIALDIFFUSE = 0x56,
 	GE_CMD_MATERIALSPECULAR = 0x57,
 	GE_CMD_MATERIALALPHA = 0x58,
@@ -275,10 +284,10 @@ enum GECommand : uint8_t {
 	GE_CMD_UNKNOWN_FC = 0xFC,
 	GE_CMD_UNKNOWN_FD = 0xFD,
 	GE_CMD_UNKNOWN_FE = 0xFE,
-	GE_CMD_NOP_FF = 0xFF,
+	GE_CMD_NOP_FF = 0xFF
 };
 
-enum GEVertexType : uint32_t {
+GE_ENUM(GEVertexType, uint32_t) {
 	GE_VTYPE_TRANSFORM = (0<<23),
 	GE_VTYPE_THROUGH   = (1<<23),
 	GE_VTYPE_THROUGH_MASK = (1<<23),
@@ -305,7 +314,7 @@ enum GEVertexType : uint32_t {
 	GE_VTYPE_NRM_MASK  = (3<<5),
 	GE_VTYPE_NRM_SHIFT = 5,
 
-		// No NONE, there is always a position.
+		/* No NONE, there is always a position. */
 	GE_VTYPE_POS_8BIT  = (1<<7),
 	GE_VTYPE_POS_16BIT = (2<<7),
 	GE_VTYPE_POS_FLOAT = (3<<7),
@@ -328,13 +337,13 @@ enum GEVertexType : uint32_t {
 	GE_VTYPE_IDX_NONE  = (0<<11),
 	GE_VTYPE_IDX_8BIT  = (1<<11),
 	GE_VTYPE_IDX_16BIT = (2<<11),
-	GE_VTYPE_IDX_32BIT = (3<<11),  // In name only: the hardware ignores the upper 16 bits of each index.
-	GE_VTYPE_IDX_MASK  = (3<<11),
+	GE_VTYPE_IDX_32BIT = (3<<11),  /* In name only: the hardware ignores the upper 16 bits of each index. */
+	GE_VTYPE_IDX_MASK  = (3<<11)
 #define GE_VTYPE_IDX_SHIFT 11
 };
 
 #define GE_CLEARMODE_COLOR (1<<8)
-#define GE_CLEARMODE_ALPHA (1<<9) // and stencil
+#define GE_CLEARMODE_ALPHA (1<<9) /* and stencil */
 #define GE_CLEARMODE_Z     (1<<10)
 #define GE_CLEARMODE_ALL (GE_CLEARMODE_COLOR|GE_CLEARMODE_ALPHA|GE_CLEARMODE_Z)
 
@@ -348,7 +357,7 @@ enum GEVertexType : uint32_t {
 #define GE_IMM_DITHER      0x00800000
 
 
-enum GEMatrixType {
+typedef enum GEMatrixType {
 	GE_MTX_BONE0 = 0,
 	GE_MTX_BONE1,
 	GE_MTX_BONE2,
@@ -360,10 +369,10 @@ enum GEMatrixType {
 	GE_MTX_WORLD,
 	GE_MTX_VIEW,
 	GE_MTX_PROJECTION,
-	GE_MTX_TEXGEN,
-};
+	GE_MTX_TEXGEN
+} GEMatrixType;
 
-enum GEComparison : uint8_t {
+GE_ENUM(GEComparison, uint8_t) {
 	GE_COMP_NEVER = 0,
 	GE_COMP_ALWAYS = 1,
 	GE_COMP_EQUAL = 2,
@@ -371,41 +380,37 @@ enum GEComparison : uint8_t {
 	GE_COMP_LESS = 4,
 	GE_COMP_LEQUAL = 5,
 	GE_COMP_GREATER = 6,
-	GE_COMP_GEQUAL = 7,
+	GE_COMP_GEQUAL = 7
 };
 
-enum GEShadeMode
-{
+typedef enum GEShadeMode {
 	GE_SHADE_FLAT = 0,
-	GE_SHADE_GOURAUD = 1,
-};
+	GE_SHADE_GOURAUD = 1
+} GEShadeMode;
 
-enum GELightType
-{
+typedef enum GELightType {
 	GE_LIGHTTYPE_DIRECTIONAL = 0,
 	GE_LIGHTTYPE_POINT = 1,
 	GE_LIGHTTYPE_SPOT = 2,
-	GE_LIGHTTYPE_UNKNOWN = 3,
-};
+	GE_LIGHTTYPE_UNKNOWN = 3
+} GELightType;
 
-enum GELightColorSetting
-{
+typedef enum GELightColorSetting {
 	GE_LIGHTCOLOR_AMBIENT = 0,
 	GE_LIGHTCOLOR_DIFFUSE = 1,
-	GE_LIGHTCOLOR_SPECULAR = 2,
-};
+	GE_LIGHTCOLOR_SPECULAR = 2
+} GELightColorSetting;
 
-enum GELightComputation
-{
+typedef enum GELightComputation {
 	GE_LIGHTCOMP_ONLYDIFFUSE = 0,
 	GE_LIGHTCOMP_BOTH = 1,
-	GE_LIGHTCOMP_ONLYPOWDIFFUSE = 2,
-};
+	GE_LIGHTCOMP_ONLYPOWDIFFUSE = 2
+} GELightComputation;
 
-// TODO: Consolidate the below three to one enum? The first four are the same in all,
-// and we sometimes need to interpret back and forth between them.
+/* TODO: Consolidate the below three to one enum? The first four are the same in all, */
+/* and we sometimes need to interpret back and forth between them. */
 
-enum GETextureFormat : uint8_t {
+GE_ENUM(GETextureFormat, uint8_t) {
 	GE_TFMT_5650 = 0,
 	GE_TFMT_5551 = 1,
 	GE_TFMT_4444 = 2,
@@ -416,93 +421,96 @@ enum GETextureFormat : uint8_t {
 	GE_TFMT_CLUT32 = 7,
 	GE_TFMT_DXT1 = 8,
 	GE_TFMT_DXT3 = 9,
-	GE_TFMT_DXT5 = 10,
+	GE_TFMT_DXT5 = 10
 };
 
-enum GEBufferFormat : uint8_t {
+GE_ENUM(GEBufferFormat, uint8_t) {
 	GE_FORMAT_565 = 0,
 	GE_FORMAT_5551 = 1,
 	GE_FORMAT_4444 = 2,
 	GE_FORMAT_8888 = 3,
-	GE_FORMAT_DEPTH16 = 4,  // Virtual format, just used to pass into Depal
-	GE_FORMAT_CLUT8 = 5,    // Virtual format, for pre-decoded static textures with dynamic CLUT
-	GE_FORMAT_INVALID = 0xFF,
+	GE_FORMAT_DEPTH16 = 4,  /* Virtual format, just used to pass into Depal */
+	GE_FORMAT_CLUT8 = 5,    /* Virtual format, for pre-decoded static textures with dynamic CLUT */
+	GE_FORMAT_INVALID = 0xFF
 };
 
-enum GEPaletteFormat : uint8_t {
+GE_ENUM(GEPaletteFormat, uint8_t) {
 	GE_CMODE_16BIT_BGR5650,
 	GE_CMODE_16BIT_ABGR5551,
 	GE_CMODE_16BIT_ABGR4444,
-	GE_CMODE_32BIT_ABGR8888,
+	GE_CMODE_32BIT_ABGR8888
 };
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 const char *GeTextureFormatToString(GETextureFormat tfmt);
-const char *GeTextureFormatToString(GETextureFormat tfmt, GEPaletteFormat pfmt);
-
+/* With the palette's format, if it has one */
+const char *GeClutFormatToString(GETextureFormat tfmt, GEPaletteFormat pfmt);
 const char *GeBufferFormatToString(GEBufferFormat fmt);
+#ifdef __cplusplus
+}
+#endif
 
-inline bool IsClutFormat(GETextureFormat tfmt) {
+static INLINE bool IsClutFormat(GETextureFormat tfmt) {
 	return tfmt == GE_TFMT_CLUT4 || tfmt == GE_TFMT_CLUT8 || tfmt == GE_TFMT_CLUT16 || tfmt == GE_TFMT_CLUT32;
 }
-inline bool IsDXTFormat(GETextureFormat tfmt) {
+static INLINE bool IsDXTFormat(GETextureFormat tfmt) {
 	return tfmt == GE_TFMT_DXT1 || tfmt == GE_TFMT_DXT3 || tfmt == GE_TFMT_DXT5;
 }
-inline bool IsTextureFormatBufferCompatible(GETextureFormat tfmt) {
+static INLINE bool IsTextureFormatBufferCompatible(GETextureFormat tfmt) {
 	return (int)tfmt < 4;
 }
-inline bool IsBufferFormat16Bit(GEBufferFormat bfmt) {
+static INLINE bool IsBufferFormat16Bit(GEBufferFormat bfmt) {
 	return (int)bfmt < 3;
 }
 
-inline int BufferFormatBytesPerPixel(GEBufferFormat format) {
+static INLINE int BufferFormatBytesPerPixel(GEBufferFormat format) {
 	switch (format) {
 	case GE_FORMAT_8888: return 4;
 	case GE_FORMAT_CLUT8: return 1;
 	default:
-		return 2;  // works for depth as well as the 16-bit color formats.
+		return 2;  /* works for depth as well as the 16-bit color formats. */
 	}
 }
 
-inline bool TextureFormatMatchesBufferFormat(GETextureFormat fmt, GEBufferFormat bfmt) {
-	// First four matches perfectly.
+static INLINE bool TextureFormatMatchesBufferFormat(GETextureFormat fmt, GEBufferFormat bfmt) {
+	/* First four matches perfectly. */
 	if ((int)fmt < 4) {
 		return (int)fmt == (int)bfmt;
 	} else {
 		return false;
 	}
 }
-// only applicable if IsTextureFormatBufferCompatible(fmt)
-inline GEBufferFormat TextureFormatToBufferFormat(GETextureFormat bfmt) {
+/* only applicable if IsTextureFormatBufferCompatible(fmt) */
+static INLINE GEBufferFormat TextureFormatToBufferFormat(GETextureFormat bfmt) {
 	return (GEBufferFormat)(int)bfmt;
 }
 
-enum GETexLevelMode {
+typedef enum GETexLevelMode {
 	GE_TEXLEVEL_MODE_AUTO = 0,
 	GE_TEXLEVEL_MODE_CONST = 1,
 	GE_TEXLEVEL_MODE_SLOPE = 2,
-	GE_TEXLEVEL_MODE_UNKNOWN = 3,  // Behaves like CONST.
-};
+	GE_TEXLEVEL_MODE_UNKNOWN = 3  /* Behaves like CONST. */
+} GETexLevelMode;
 
-enum GEMaterialColorSetting
-{
+typedef enum GEMaterialColorSetting {
 	GE_MATERIALCOLOR_EMISSIVE = 0,
 	GE_MATERIALCOLOR_AMBIENT = 1,
 	GE_MATERIALCOLOR_DIFFUSE = 2,
-	GE_MATERIALCOLOR_SPECULAR = 3,
-};
+	GE_MATERIALCOLOR_SPECULAR = 3
+} GEMaterialColorSetting;
 
-enum GEBlendMode
-{
+typedef enum GEBlendMode {
 	GE_BLENDMODE_MUL_AND_ADD = 0,
 	GE_BLENDMODE_MUL_AND_SUBTRACT = 1,
 	GE_BLENDMODE_MUL_AND_SUBTRACT_REVERSE = 2,
 	GE_BLENDMODE_MIN = 3,
 	GE_BLENDMODE_MAX = 4,
-	GE_BLENDMODE_ABSDIFF = 5,
-};
+	GE_BLENDMODE_ABSDIFF = 5
+} GEBlendMode;
 
-enum GEBlendSrcFactor
-{
+typedef enum GEBlendSrcFactor {
 	GE_SRCBLEND_DSTCOLOR,
 	GE_SRCBLEND_INVDSTCOLOR,
 	GE_SRCBLEND_SRCALPHA,
@@ -513,11 +521,10 @@ enum GEBlendSrcFactor
 	GE_SRCBLEND_DOUBLEINVSRCALPHA,
 	GE_SRCBLEND_DOUBLEDSTALPHA,
 	GE_SRCBLEND_DOUBLEINVDSTALPHA,
-	GE_SRCBLEND_FIXA,
-};
+	GE_SRCBLEND_FIXA
+} GEBlendSrcFactor;
 
-enum GEBlendDstFactor
-{
+typedef enum GEBlendDstFactor {
 	GE_DSTBLEND_SRCCOLOR,
 	GE_DSTBLEND_INVSRCCOLOR,
 	GE_DSTBLEND_SRCALPHA,
@@ -528,11 +535,10 @@ enum GEBlendDstFactor
 	GE_DSTBLEND_DOUBLEINVSRCALPHA,
 	GE_DSTBLEND_DOUBLEDSTALPHA,
 	GE_DSTBLEND_DOUBLEINVDSTALPHA,
-	GE_DSTBLEND_FIXB,
-};
+	GE_DSTBLEND_FIXB
+} GEBlendDstFactor;
 
-enum GETexFunc
-{
+typedef enum GETexFunc {
 	GE_TEXFUNC_MODULATE = 0,
 	GE_TEXFUNC_DECAL = 1,
 	GE_TEXFUNC_BLEND = 2,
@@ -540,46 +546,42 @@ enum GETexFunc
 	GE_TEXFUNC_ADD = 4,
 	GE_TEXFUNC_UNKNOWN1 = 5,
 	GE_TEXFUNC_UNKNOWN2 = 6,
-	GE_TEXFUNC_UNKNOWN3 = 7,
-};
+	GE_TEXFUNC_UNKNOWN3 = 7
+} GETexFunc;
 
-enum GEStencilOp
-{
+typedef enum GEStencilOp {
 	GE_STENCILOP_KEEP = 0,
 	GE_STENCILOP_ZERO = 1,
 	GE_STENCILOP_REPLACE = 2,
 	GE_STENCILOP_INVERT = 3,
 	GE_STENCILOP_INCR = 4,
-	GE_STENCILOP_DECR = 5,
-};
+	GE_STENCILOP_DECR = 5
+} GEStencilOp;
 
-enum GETextureFiltering
-{
+typedef enum GETextureFiltering {
 	GE_TFILT_NEAREST = 0,
 	GE_TFILT_LINEAR = 1,
 	GE_TFILT_NEAREST_MIPMAP_NEAREST = 4,
 	GE_TFILT_LINEAR_MIPMAP_NEAREST = 5,
 	GE_TFILT_NEAREST_MIPMAP_LINEAR = 6,
-	GE_TFILT_LINEAR_MIPMAP_LINEAR = 7,
-};
+	GE_TFILT_LINEAR_MIPMAP_LINEAR = 7
+} GETextureFiltering;
 
-enum GETexMapMode
-{
+typedef enum GETexMapMode {
 	GE_TEXMAP_TEXTURE_COORDS = 0,
 	GE_TEXMAP_TEXTURE_MATRIX = 1,
 	GE_TEXMAP_ENVIRONMENT_MAP = 2,
-	GE_TEXMAP_UNKNOWN = 3,
-};
+	GE_TEXMAP_UNKNOWN = 3
+} GETexMapMode;
 
-enum GETexProjMapMode
-{
+typedef enum GETexProjMapMode {
 	GE_PROJMAP_POSITION = 0,
 	GE_PROJMAP_UV = 1,
 	GE_PROJMAP_NORMALIZED_NORMAL = 2,
-	GE_PROJMAP_NORMAL = 3,
-};
+	GE_PROJMAP_NORMAL = 3
+} GETexProjMapMode;
 
-enum GEPrimitiveType : int8_t {
+GE_ENUM(GEPrimitiveType, int8_t) {
 	GE_PRIM_POINTS = 0,
 	GE_PRIM_LINES = 1,
 	GE_PRIM_LINE_STRIP = 2,
@@ -588,10 +590,10 @@ enum GEPrimitiveType : int8_t {
 	GE_PRIM_TRIANGLE_FAN = 5,
 	GE_PRIM_RECTANGLES = 6,
 	GE_PRIM_KEEP_PREVIOUS = 7,
-	GE_PRIM_INVALID = -1,
+	GE_PRIM_INVALID = -1
 };
 
-enum GELogicOp : uint8_t {
+GE_ENUM(GELogicOp, uint8_t) {
 	GE_LOGIC_CLEAR = 0,
 	GE_LOGIC_AND = 1,
 	GE_LOGIC_AND_REVERSE = 2,
@@ -607,28 +609,27 @@ enum GELogicOp : uint8_t {
 	GE_LOGIC_COPY_INVERTED = 12,
 	GE_LOGIC_OR_INVERTED = 13,
 	GE_LOGIC_NAND = 14,
-	GE_LOGIC_SET = 15,
+	GE_LOGIC_SET = 15
 };
 
-enum GEPatchPrimType
-{
+typedef enum GEPatchPrimType {
 	GE_PATCHPRIM_TRIANGLES = 0,
 	GE_PATCHPRIM_LINES = 1,
 	GE_PATCHPRIM_POINTS = 2,
-	// Treated as points.
-	GE_PATCHPRIM_UNKNOWN = 3,
-};
+	/* Treated as points. */
+	GE_PATCHPRIM_UNKNOWN = 3
+} GEPatchPrimType;
 
-enum GECullMode {
+typedef enum GECullMode {
 	GE_CULL_CW = 0,
-	GE_CULL_CCW = 1,
-};
+	GE_CULL_CCW = 1
+} GECullMode;
 
-inline GEPrimitiveType PatchPrimToPrim(GEPatchPrimType type) {
+static INLINE GEPrimitiveType PatchPrimToPrim(GEPatchPrimType type) {
 	switch (type) {
 	case GE_PATCHPRIM_TRIANGLES: return GE_PRIM_TRIANGLES;
 	case GE_PATCHPRIM_LINES: return GE_PRIM_LINES;
 	case GE_PATCHPRIM_POINTS: return GE_PRIM_POINTS;
-	case GE_PATCHPRIM_UNKNOWN: default: return GE_PRIM_POINTS; // Treated as points.
+	case GE_PATCHPRIM_UNKNOWN: default: return GE_PRIM_POINTS; /* Treated as points. */
 	}
 }

@@ -371,7 +371,7 @@ static int sceNpAuthGetTicket(u32 id, u32 addr, u32 length)
 	/* We have validated, and this will be empty if the ID is bad. */
 	if (!online_id[0])
 	{
-		osd_message_translated("To play in Infrastructure Mode, you must enter a username");
+		osd_message_translated("To play in Infrastructure Mode, you must enter a username", "");
 		return hleLogError(LOG_sceNet, SCE_NP_AUTH_ERROR_UNKNOWN, "Missing npOnlineId");
 	}
 	MemsetGuest(addr, 0, length);

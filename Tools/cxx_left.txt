@@ -9,7 +9,6 @@ Common/Data/Encoding/Compression.cpp
 Common/Data/Encoding/Utf8.cpp
 Common/Data/Format/DDSLoad.cpp
 Common/Data/Format/IniFile.cpp
-Common/Data/Format/JSONReader.cpp
 Common/Data/Format/PNGLoad.cpp
 Common/Data/Format/ZIMLoad.cpp
 Common/Data/Text/I18n.cpp
@@ -100,11 +99,9 @@ Core/Font/PGF.cpp
 Core/HLE/AdhocLinkState.cpp
 Core/HLE/HLE.cpp
 Core/HLE/HLETables.cpp
-Core/HLE/NetAdhocCommon.cpp
 Core/HLE/Plugins.cpp
 Core/HLE/ReplaceTables.cpp
 Core/HLE/proAdhoc.cpp
-Core/HLE/proAdhocServer.cpp
 Core/HLE/sceDisplay.cpp
 Core/HLE/sceFont.cpp
 Core/HLE/sceGe.cpp

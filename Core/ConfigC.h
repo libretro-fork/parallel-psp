@@ -47,6 +47,10 @@ const char *config_infra_dns_server(void);
 const char *config_infra_username(void);
 /* What the player has in place of a host, or NULL. */
 const char *config_host_alias(const char *host);
+/* A URL, or the path of a file of the player's */
+const char *config_adhoc_server_list(void);
+/* A server that the player added: 1 with a relay, 0 without, -1 if it is none. */
+int config_custom_adhoc_server(const char *host);
 /* The core's */
 const char *config_version(void);
 /* The settings of one game on top of those for all, if there are any. */

@@ -327,7 +327,7 @@ add_library(Core STATIC
 	HLE/sceNet.h
 	HLE/sceNet_lib.c
 	HLE/sceNet_lib.h
-	HLE/NetAdhocCommon.cpp
+	HLE/NetAdhocCommon.c
 	HLE/NetAdhocCommon.h
 	HLE/sceNetAdhoc.cpp
 	HLE/sceNetAdhoc.h
@@ -348,8 +348,8 @@ add_library(Core STATIC
 	../libretro/libretro_clock.h
 	../libretro/libretro_link.c
 	../libretro/libretro_link.h
-	HLE/proAdhocServer.h
-	HLE/proAdhocServer.cpp
+	HLE/AdhocServer.h
+	HLE/AdhocServer.c
 	HLE/sceOpenPSID.c
 	HLE/sceOpenPSID.h
 	HLE/sceResmgr.c

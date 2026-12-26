@@ -30,6 +30,7 @@
 #include <rthreads/rthreads.h>
 #include <string/stdstring.h>
 
+#include "Common/Data/Format/JsonRead.h"
 #include "Common/File/VFS/AssetC.h"
 #include "Common/LogC.h"
 #include "Common/Net/Resolve.h"
@@ -108,41 +109,19 @@ static void clear_entry(entry_t *entry)
 	entry->fixed_size = size;
 }
 
-/* What is in it goes by. */
-static void skip_value(rjson_t *json, enum rjson_type type)
-{
-	const unsigned depth = rjson_get_context_depth(json);
-
-	if (type != RJSON_OBJECT && type != RJSON_ARRAY)
-		return;
-	do
-		type = rjson_next(json);
-	while (type != RJSON_ERROR && type != RJSON_DONE && rjson_get_context_depth(json) >= depth);
-}
-
-static void read_text(rjson_t *json, char *out, size_t size)
-{
-	const enum rjson_type type = rjson_next(json);
-
-	if (type == RJSON_STRING)
-		strlcpy(out, rjson_get_string(json, NULL), size);
-	else
-		skip_value(json, type);
-}
-
 static void read_ids(rjson_t *json, entry_t *entry, const char *game, int state)
 {
 	enum rjson_type type = rjson_next(json);
 
 	if (type != RJSON_ARRAY)
 	{
-		skip_value(json, type);
+		json_skip(json, type);
 		return;
 	}
 	while ((type = rjson_next(json)) != RJSON_ARRAY_END && type != RJSON_ERROR)
 	{
 		if (type != RJSON_STRING)
-			skip_value(json, type);
+			json_skip(json, type);
 		else if (state > entry->state && string_is_equal(rjson_get_string(json, NULL), game))
 			entry->state = state;
 	}
@@ -154,7 +133,7 @@ static void read_domains(rjson_t *json, entry_t *entry)
 
 	if (type != RJSON_OBJECT)
 	{
-		skip_value(json, type);
+		json_skip(json, type);
 		return;
 	}
 	while (rjson_next(json) == RJSON_STRING)
@@ -177,7 +156,7 @@ static void read_domains(rjson_t *json, entry_t *entry)
 		fixed             = &entry->fixed[entry->fixed_count];
 		fixed->address[0] = '\0';
 		strlcpy(fixed->name, rjson_get_string(json, NULL), sizeof(fixed->name));
-		read_text(json, fixed->address, sizeof(fixed->address));
+		json_text(json, fixed->address, sizeof(fixed->address));
 		if (fixed->address[0])
 			entry->fixed_count++;
 	}
@@ -192,19 +171,19 @@ static void read_entry(rjson_t *json, entry_t *entry, const char *game)
 		const char *key = rjson_get_string(json, NULL);
 
 		if (string_is_equal(key, "dns"))
-			read_text(json, entry->dns, sizeof(entry->dns));
+			json_text(json, entry->dns, sizeof(entry->dns));
 		else if (string_is_equal(key, "connect_adhoc_for_grouping"))
 		{
 			const enum rjson_type type = rjson_next(json);
 
-			skip_value(json, type);
+			json_skip(json, type);
 			entry->has_grouping = type == RJSON_TRUE || type == RJSON_FALSE;
 			entry->grouping     = type == RJSON_TRUE;
 		}
 		else if (string_is_equal(key, "name"))
-			read_text(json, entry->name, sizeof(entry->name));
+			json_text(json, entry->name, sizeof(entry->name));
 		else if (string_is_equal(key, "dyn_dns"))
-			read_text(json, entry->dyn_dns, sizeof(entry->dyn_dns));
+			json_text(json, entry->dyn_dns, sizeof(entry->dyn_dns));
 		else if (string_is_equal(key, "domains"))
 			read_domains(json, entry);
 		else if (string_is_equal(key, "known_working_ids"))
@@ -214,7 +193,7 @@ static void read_entry(rjson_t *json, entry_t *entry, const char *game)
 		else if (string_is_equal(key, "other_ids"))
 			read_ids(json, entry, game, GAME_UNKNOWN);
 		else
-			skip_value(json, rjson_next(json));
+			json_skip(json, rjson_next(json));
 	}
 }
 
@@ -229,7 +208,7 @@ static void read_games(rjson_t *json, const char *game)
 	{
 		if (type != RJSON_OBJECT || infra.state != GAME_NOT_FOUND)
 		{
-			skip_value(json, type);
+			json_skip(json, type);
 			continue;
 		}
 		read_entry(json, &entry, game);
@@ -275,7 +254,7 @@ bool infra_dns_load(const char *json, size_t size, const char *game)
 				has_games = true;
 			}
 			else
-				skip_value(reader, type);
+				json_skip(reader, type);
 		}
 		/* At the end of the object */
 		ok = rjson_get_context_depth(reader) == 0 && !*rjson_get_error(reader);

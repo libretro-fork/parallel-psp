@@ -55,7 +55,7 @@ SOURCES_CXX += \
 	$(COMMONDIR)/Data/Encoding/Utf8.cpp \
 	$(COMMONDIR)/Data/Encoding/Utf8Char.c \
 	$(COMMONDIR)/Data/Format/IniFile.cpp \
-	$(COMMONDIR)/Data/Format/JSONReader.cpp \
+	$(COMMONDIR)/Data/Format/JsonRead.c \
 	$(COMMONDIR)/Data/Format/DDSLoad.cpp \
 	$(COMMONDIR)/Data/Format/PNGLoad.cpp \
 	$(COMMONDIR)/Data/Format/ZIMLoad.cpp \
@@ -321,10 +321,10 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceKernelVTimer.c \
 	       $(COREDIR)/HLE/sceNet.c \
 	       $(COREDIR)/HLE/sceNet_lib.c \
-	       $(COREDIR)/HLE/NetAdhocCommon.cpp \
+	       $(COREDIR)/HLE/NetAdhocCommon.c \
 	       $(COREDIR)/HLE/sceNetAdhoc.cpp \
 	       $(COREDIR)/HLE/sceNetAdhocMatching.cpp \
-	       $(COREDIR)/HLE/proAdhocServer.cpp \
+	       $(COREDIR)/HLE/AdhocServer.c \
 	       $(COREDIR)/HLE/proAdhoc.cpp \
 	       $(COREDIR)/HLE/AdhocLinkState.cpp \
 	       $(COREDIR)/HLE/sceOpenPSID.c \

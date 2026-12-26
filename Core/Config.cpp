@@ -709,6 +709,22 @@ const char *config_host_alias(const char *host) {
 	return it != g_Config.mHostToAlias.end() ? it->second.c_str() : nullptr;
 }
 
+const char *config_adhoc_server_list() {
+	return g_Config.sAdhocServerListUrl.c_str();
+}
+
+int config_custom_adhoc_server(const char *host) {
+	for (const std::string &item : g_Config.vCustomAdhocServerList) {
+		if (item == host)
+			return 0;
+	}
+	for (const std::string &item : g_Config.vCustomAdhocServerListWithRelay) {
+		if (item == host)
+			return 1;
+	}
+	return -1;
+}
+
 const char *config_version() {
 	return PPSSPP_GIT_VERSION;
 }

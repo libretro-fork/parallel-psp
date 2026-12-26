@@ -98,27 +98,6 @@ enum AdhocDiscoverResult : int
 	NET_ADHOC_DISCOVER_RESULT_ABORTED = 3, // Internal Error occured?
 };
 
-enum class AdhocDataMode {
-	P2P = 0,
-	AemuPostoffice,
-};
-
-struct AdhocServerListEntry {
-	std::string name;
-	std::string host;
-	std::string web;
-	std::string ip;  // could be used as a fallback if DNS resolution fails. Currently unused.
-	std::string discord;
-	std::string location;
-	std::string description;
-	std::string dataJsonUrl;
-	std::string statusXmlUrl;
-	std::string statusWebUrl;
-	bool hidden = false;
-	AdhocDataMode mode = AdhocDataMode::P2P;
-};
-
-
 class PointerWrap;
 
 void Register_sceNetAdhoc();

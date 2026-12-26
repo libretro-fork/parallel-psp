@@ -614,7 +614,7 @@ test/audiotest: test/audiotest.c test/statestub.h ../Core/HW/AudioDecoder.c ../C
 
 # Games on the network, against this machine.
 test/nettest: test/nettest.c ../Core/HLE/sceNetInet.c ../Core/HLE/sceHttp.c ../Core/HLE/sceNetResolver.c \
-	../Core/HLE/sceNet.c ../Core/HLE/sceNp.c ../Core/HLE/InfraDNS.c ../Core/HLE/GameMode.c ../Core/HLE/NetInetConstants.c ../Core/HLE/NetWaits.c ../Core/Util/BlockAllocator.c \
+	../Core/HLE/sceNet.c ../Core/HLE/sceNp.c ../Core/HLE/InfraDNS.c ../Core/HLE/GameMode.c ../Core/HLE/AdhocServer.c ../Common/Data/Format/JsonRead.c ../Core/HLE/NetInetConstants.c ../Core/HLE/NetWaits.c ../Core/Util/BlockAllocator.c \
 	../Common/Net/WebRequest.c ../Common/Net/NetWait.c ../Common/Net/Resolve.c \
 	$(filter-out %/glsym_gl.c %/glsym_es2.c %/rglgen.c,$(filter $(LIBRETROCOMMONDIR)/%.c,$(SOURCES_C)))
 	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lpthread -lm $(if $(filter win%,$(platform)),-lws2_32,-ldl)

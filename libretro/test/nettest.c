@@ -22,6 +22,7 @@
 #include "Common/System/OSD.h"
 #include "Core/ConfigC.h"
 #include "Core/CoreTimingC.h"
+#include "Core/HLE/AdhocServer.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/GameMode.h"
 #include "Core/HLE/HLEC.h"
@@ -45,7 +46,7 @@
 #define DATA    0x08900000
 #define NAME    0x08901000
 #define LENGTH  0x08902000
-#define TEXT    0x08903000
+#define SAMPLE_TEXT    0x08903000
 #define THREAD  7
 #define MOST_US 20000000
 
@@ -204,7 +205,10 @@ const char *config_version(void) { return "test"; }
 void psp_disc_id(char *out, size_t size) { strlcpy(out, "ULUS00002", size); }
 u8 *asset_read(const char *name, size_t *size) { (void)name; *size = asset ? strlen(asset) : 0; return (u8 *)asset; }
 void asset_free(u8 *data) { (void)data; }
-void osd_message_translated(const char *text) { (void)text; messages++; }
+void osd_message_translated(const char *text, const char *detail) { (void)text; (void)detail; messages++; }
+const char *config_adhoc_server_list(void) { return "http://example.com/list.json"; }
+int config_custom_adhoc_server(const char *host) { return !strcmp(host, "mine") ? 1 : -1; }
+void SetCurrentThreadName(const char *name) { (void)name; }
 
 static const HLEFunction *functions[16];
 static int counts[16];
@@ -358,8 +362,8 @@ static void test_streams(void)
 	CHECK(server > 0 && guest_port() == bound_port(client));
 
 	/* Data in both directions; three pieces are one. */
-	string_at(TEXT, "hello world");
-	CHECK(call6("sceNetInetSend", client, TEXT, 5, 0, 0, 0) == 5);
+	string_at(SAMPLE_TEXT, "hello world");
+	CHECK(call6("sceNetInetSend", client, SAMPLE_TEXT, 5, 0, 0, 0) == 5);
 	WriteUnchecked_U32(server, DATA);
 	WriteUnchecked_U32(INET_POLLIN | INET_POLLOUT, DATA + 4);
 	WriteUnchecked_U32(9999, DATA + 8);
@@ -379,11 +383,11 @@ static void test_streams(void)
 	WriteUnchecked_U32(DATA + 0x100, DATA + 8);
 	WriteUnchecked_U32(3, DATA + 12);
 	MemsetGuest(DATA + 16, 0, 12);
-	WriteUnchecked_U32(TEXT + 6, DATA + 0x100);
+	WriteUnchecked_U32(SAMPLE_TEXT + 6, DATA + 0x100);
 	WriteUnchecked_U32(5, DATA + 0x104);
 	WriteUnchecked_U32(0, DATA + 0x108);
 	WriteUnchecked_U32(0, DATA + 0x10C);
-	WriteUnchecked_U32(TEXT, DATA + 0x110);
+	WriteUnchecked_U32(SAMPLE_TEXT, DATA + 0x110);
 	WriteUnchecked_U32(1, DATA + 0x114);
 	CHECK(call3("sceNetInetSendmsg", server, DATA, 0) == 6);
 	if (select_on(client, 0, 5000000) == 0)
@@ -459,8 +463,8 @@ static void test_high_numbers(void)
 	CHECK(select_on(id, 1, 0) == 1 && is_set(id, 1));
 	/* To itself */
 	bound_port(id);
-	string_at(TEXT, "x");
-	CHECK(call6("sceNetInetSendto", id, TEXT, 1, 0, NAME, 16) == 1);
+	string_at(SAMPLE_TEXT, "x");
+	CHECK(call6("sceNetInetSendto", id, SAMPLE_TEXT, 1, 0, NAME, 16) == 1);
 	if (select_on(id, 0, 5000000) == 0)
 		CHECK(wait_for_it() == 1);
 	CHECK(is_set(id, 0));
@@ -504,12 +508,12 @@ static void test_http(void)
 	memset(&server, 0, sizeof(server));
 	server.listener = listen_here(&port);
 	CHECK(call1("sceHttpInit", 0) == 0);
-	id = call3("sceHttpCreateTemplate", string_at(TEXT, "agent"), 2, 0);
-	CHECK(call6("sceHttpAddExtraHeader", id, string_at(TEXT, "X-One"), string_at(TEXT + 0x100, "1"), 0, 0, 0) == 0);
-	CHECK(call6("sceHttpAddExtraHeader", id, string_at(TEXT, "X-Two"), string_at(TEXT + 0x100, "2"), 0, 0, 0) == 0);
-	connection = call5("sceHttpCreateConnection", id, string_at(TEXT, "game.example"), string_at(TEXT + 0x100, "http"), port, 0);
-	CHECK(call2("sceHttpDeleteHeader", connection, string_at(TEXT, "x-one")) == 0);
-	request = call3("sceHttpCreateRequest", connection, 1, string_at(TEXT, "/path"));
+	id = call3("sceHttpCreateTemplate", string_at(SAMPLE_TEXT, "agent"), 2, 0);
+	CHECK(call6("sceHttpAddExtraHeader", id, string_at(SAMPLE_TEXT, "X-One"), string_at(SAMPLE_TEXT + 0x100, "1"), 0, 0, 0) == 0);
+	CHECK(call6("sceHttpAddExtraHeader", id, string_at(SAMPLE_TEXT, "X-Two"), string_at(SAMPLE_TEXT + 0x100, "2"), 0, 0, 0) == 0);
+	connection = call5("sceHttpCreateConnection", id, string_at(SAMPLE_TEXT, "game.example"), string_at(SAMPLE_TEXT + 0x100, "http"), port, 0);
+	CHECK(call2("sceHttpDeleteHeader", connection, string_at(SAMPLE_TEXT, "x-one")) == 0);
+	request = call3("sceHttpCreateRequest", connection, 1, string_at(SAMPLE_TEXT, "/path"));
 	CHECK(id > 0 && connection > 0 && request > 0);
 	CHECK(call3("sceHttpSendRequest", connection, 0, 0) == SCE_HTTP_ERROR_INVALID_ID);
 
@@ -540,7 +544,7 @@ static void test_http(void)
 	CHECK(wait_for_it() == SCE_HTTP_ERROR_ABORTED);
 
 	/* A state that was made while a thread waited: it gets no answer, and what is still going on ends. */
-	request = call3("sceHttpCreateRequest", connection, 0, string_at(TEXT, "/"));
+	request = call3("sceHttpCreateRequest", connection, 0, string_at(SAMPLE_TEXT, "/"));
 	call3("sceHttpSendRequest", request, 0, 0);
 	loading = true;
 	__NetWaitsDoState(NULL, true);
@@ -548,7 +552,7 @@ static void test_http(void)
 	CHECK(waiting && wait_for_it() == 0);
 
 	/* The core ends in the middle of one. */
-	request = call3("sceHttpCreateRequest", connection, 0, string_at(TEXT, "/"));
+	request = call3("sceHttpCreateRequest", connection, 0, string_at(SAMPLE_TEXT, "/"));
 	call3("sceHttpSendRequest", request, 0, 0);
 	waiting = false;
 	__HttpShutdown();
@@ -565,9 +569,9 @@ static void test_resolver(void)
 	CHECK(call1("sceNetResolverInit", 0) == 0);
 	CHECK(call3("sceNetResolverCreate", DATA, 0, 0) == 0);
 	id = (int)ReadUnchecked_U32(DATA);
-	call5("sceNetResolverStartNtoA", id, string_at(TEXT, "game.example"), DATA, 1, 2);
+	call5("sceNetResolverStartNtoA", id, string_at(SAMPLE_TEXT, "game.example"), DATA, 1, 2);
 	CHECK(waiting && wait_for_it() == 0 && ReadUnchecked_U32(DATA) == 0x0100007F);
-	call5("sceNetResolverStartNtoAAsync", id, string_at(TEXT, "."), DATA, 1, 2);
+	call5("sceNetResolverStartNtoAAsync", id, string_at(SAMPLE_TEXT, "."), DATA, 1, 2);
 	CHECK(waiting && wait_for_it() == SCE_NET_RESOLVER_ERROR_INVALID_HOST);
 	CHECK((int)call5("sceNetResolverStartNtoA", id, 0, DATA, 1, 2) == -1);
 	CHECK(call1("sceNetResolverDelete", id) == 0);
@@ -726,11 +730,11 @@ static void test_apctl(void)
 	CHECK(call3("sceNetApctlGetBSSDescEntryUser", 2, PSP_NET_APCTL_DESC_SSID_NAME, DATA) == 0 && !strcmp(GetCharPointer(DATA), "WifiAP2"));
 
 	/* Text and addresses */
-	string_at(TEXT, "0a:1B:2c:3D:4e:5F");
-	call2("sceNetEtherStrton", TEXT, DATA);
+	string_at(SAMPLE_TEXT, "0a:1B:2c:3D:4e:5F");
+	call2("sceNetEtherStrton", SAMPLE_TEXT, DATA);
 	CHECK(!memcmp(GetPointerUnchecked(DATA), "\x0a\x1b\x2c\x3d\x4e\x5f", 6));
-	call2("sceNetEtherNtostr", DATA, TEXT);
-	CHECK(!strcmp(GetCharPointer(TEXT), "0a:1b:2c:3d:4e:5f"));
+	call2("sceNetEtherNtostr", DATA, SAMPLE_TEXT);
+	CHECK(!strcmp(GetCharPointer(SAMPLE_TEXT), "0a:1b:2c:3d:4e:5f"));
 	CHECK(call1("sceNetApctlTerm", 0) == 0 && call1("sceNetTerm", 0) == 0);
 	__NetShutdown();
 }
@@ -763,7 +767,7 @@ static void test_np(void)
 	call3("sceNpAuthInit", 0x10000, 0x1000, 0x20);
 	memset(GetPointerWriteUnchecked(NAME), 0, 36);
 	WriteUnchecked_U32(36, NAME);
-	WriteUnchecked_U32(string_at(TEXT, "EP9000-UCES01421_00"), NAME + 8);
+	WriteUnchecked_U32(string_at(SAMPLE_TEXT, "EP9000-UCES01421_00"), NAME + 8);
 	WriteUnchecked_U32(handler, NAME + 28);
 	WriteUnchecked_U32(0x1234, NAME + 32);
 	id = call1("sceNpAuthCreateStartRequest", NAME);
@@ -850,6 +854,118 @@ static void test_gamemode(void)
 	gamemode_clear_ports();
 }
 
+/* The ad hoc server and its clients */
+
+static uintptr_t client_at(u32 ip, int port)
+{
+	struct sockaddr_in address;
+	const u64 start = HOST_CLOCK_USEC();
+
+	/* It takes a moment to be there. */
+	while (HOST_CLOCK_USEC() - start < MOST_US)
+	{
+		const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+
+		memset(&address, 0, sizeof(address));
+		address.sin_family      = AF_INET;
+		address.sin_addr.s_addr = htonl(ip);
+		CHECK(bind(s, (struct sockaddr *)&address, sizeof(address)) == 0);
+		address.sin_addr.s_addr = htonl(0x7F000001);
+		address.sin_port        = htons((u16)port);
+		if (connect(s, (struct sockaddr *)&address, sizeof(address)) == 0)
+			return (uintptr_t)s;
+		closesocket(s);
+	}
+	CHECK(!"no server");
+	return (uintptr_t)-1;
+}
+
+/* The next size bytes, in text */
+static bool client_gets(uintptr_t s, char *out, int size)
+{
+	int got = 0;
+
+	while (got < size)
+	{
+		int n;
+
+		if (net_wait(&s, NULL, 1, false, 5000, NULL, NULL) != NET_WAIT_READY)
+			return false;
+		n = (int)recv((SOCKET)s, out + got, size - got, 0);
+		if (n <= 0)
+			return false;
+		got += n;
+	}
+	return true;
+}
+
+static void client_login(uintptr_t s, const char *name, u8 mac, const char *game)
+{
+	char packet[144];
+
+	memset(packet, 0, sizeof(packet));
+	packet[0] = 1;
+	packet[1] = 2;
+	packet[6] = (char)mac;
+	strcpy(packet + 7, name);
+	memcpy(packet + 135, game, 9);
+	/* In two, and a ping behind it */
+	CHECK(send((SOCKET)s, packet, 100, MSG_NOSIGNAL) == 100 && send((SOCKET)s, packet + 100, 44, MSG_NOSIGNAL) == 44);
+	CHECK(send((SOCKET)s, "\0", 1, MSG_NOSIGNAL) == 1);
+}
+
+static void test_adhoc_server(void)
+{
+	static const char list[] = "{ \"x\": [ {} ], \"servers\": [ { \"name\": \"a\", \"data_mode\": \"AemuPostoffice\" },"
+		" { \"host\": \"a.b\", \"tags\": [ \"host\" ], \"data_mode\": \"AemuPostoffice\" }, { \"host\": \"c.d\" } ] }";
+	uintptr_t one, two, three;
+	char in[256];
+	int port;
+
+	asset = list;
+	CHECK(adhoc_server_has_relay("a.b") && !adhoc_server_has_relay("c.d") && !adhoc_server_has_relay("e.f") && adhoc_server_has_relay("mine"));
+	asset = "{ \"servers\": [ { \"host\": \"a.b\", \"data_mode\": \"AemuPostoffice\" }";
+	CHECK(!adhoc_server_has_relay("a.b"));
+	asset = NULL;
+
+	/* A port that was free just now */
+	one = listen_here(&port);
+	closesocket((SOCKET)one);
+	adhoc_server_start("127.0.0.1", port);
+	one = client_at(0x7F000002, port);
+	client_login(one, "one", 1, "ULES01408");
+	CHECK(send((SOCKET)one, "\2Group\0\0\0", 9, MSG_NOSIGNAL) == 9);
+	CHECK(client_gets(one, in, 7) && !memcmp(in, "\6\2\0\0\0\0\1", 7));
+	/* The same game from another region sees the group. */
+	two = client_at(0x7F000003, port);
+	client_login(two, "two", 2, "ULUS10511");
+	CHECK(send((SOCKET)two, "\4", 1, MSG_NOSIGNAL) == 1);
+	CHECK(client_gets(two, in, 16) && !memcmp(in, "\4Group\0\0\0\2\0\0\0\0\1\5", 16));
+	CHECK(send((SOCKET)two, "\2Group\0\0\0", 9, MSG_NOSIGNAL) == 9);
+	CHECK(client_gets(one, in, 139) && in[0] == 2 && !strcmp(in + 1, "two") && in[134] == 2 && !memcmp(in + 135, "\177\0\0\3", 4));
+	CHECK(client_gets(two, in, 146) && !strcmp(in + 1, "one") && !memcmp(in + 135, "\177\0\0\2\6\2\0\0\0\0\1", 11));
+	/* Another game does not. */
+	three = client_at(0x7F000004, port);
+	client_login(three, "three", 3, "ULUS99999");
+	CHECK(send((SOCKET)three, "\4", 1, MSG_NOSIGNAL) == 1 && client_gets(three, in, 1) && in[0] == 5);
+	/* What is said goes to the others. */
+	memset(in, 0, 65);
+	in[0] = 7;
+	strcpy(in + 1, "hello");
+	CHECK(send((SOCKET)two, in, 65, MSG_NOSIGNAL) == 65);
+	CHECK(client_gets(one, in, 193) && in[0] == 7 && !strcmp(in + 1, "hello") && !strcmp(in + 65, "two"));
+	/* One that is gone has left. */
+	closesocket((SOCKET)two);
+	CHECK(client_gets(one, in, 5) && !memcmp(in, "\3\177\0\0\3", 5));
+	/* A leave without a group ends it. */
+	CHECK(send((SOCKET)three, "\3", 1, MSG_NOSIGNAL) == 1 && !client_gets(three, in, 1));
+	closesocket((SOCKET)three);
+	adhoc_server_stop();
+	CHECK(client_gets(one, in, 193) && in[0] == 7 && strstr(in + 1, "SHUTTING DOWN") && !client_gets(one, in, 1));
+	closesocket((SOCKET)one);
+	adhoc_server_stop();
+}
+
 int main(void)
 {
 	/* Aligned as the guest's is not: only the addresses matter. */
@@ -880,6 +996,10 @@ int main(void)
 	test_apctl();
 	test_np();
 	test_gamemode();
+	/* Macs have only one loopback address. */
+#ifndef __APPLE__
+	test_adhoc_server();
+#endif
 	block_alloc_shutdown(&kernelMemory);
 	block_alloc_shutdown(&userMemory);
 	free(memory);

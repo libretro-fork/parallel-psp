@@ -230,6 +230,6 @@ const char *translate_error(const char *text) {
 	return T_cstr(I18NCat::ERRORS, text, nullptr);
 }
 
-void osd_message_translated(const char *text) {
-	OSDMessage(OSDType::MESSAGE_ERROR, T(I18NCat::NETWORKING, text));
+void osd_message_translated(const char *text, const char *detail) {
+	OSDMessage(OSDType::MESSAGE_ERROR, T(I18NCat::NETWORKING, text), detail);
 }

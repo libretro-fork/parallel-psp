@@ -25,7 +25,6 @@
 
 #include "Common/HostClock.h"
 #include "Common/Net/SocketCompat.h"
-#include "Common/Data/Format/JSONReader.h"
 #include "Common/Data/Text/I18n.h"
 #include "Common/File/FileUtil.h"
 #include "Common/Serialize/Serializer.h"
@@ -54,7 +53,7 @@
 #include "Core/HLE/sceNet.h"
 #include "Core/HLE/sceNetAdhocMatching.h"
 #include "Core/Instance.h"
-#include "Core/HLE/proAdhocServer.h"
+#include "Core/HLE/AdhocServer.h"
 #include "Core/HLE/NetAdhocCommon.h"
 #include "Core/HLE/NetInetConstants.h"
 
@@ -100,164 +99,11 @@ static int64_t relayLastFailure;
 bool trackingRelayFailure = false;
 bool relayDisabled = false;
 bool relayFirstConnect = true;
-static retro_atomic_int_t g_serverListLoadedFlag{ 0 };
-
-static void MarkServerListLoaded() {
-	retro_atomic_store_release_int(&g_serverListLoadedFlag, 1);
-}
-
 int gameModeNotifyEvent = -1;
 
 #define AEMU_POSTOFFICE_PORT 27313
 #define AEMU_POSTOFFICE_ID_BASE 2048
 #define RELAY_FAILURE_DISABLE_THRESHOLD_SEC 15
-
-static const char *AdhocDataModeToString(AdhocDataMode mode) {
-	switch (mode) {
-	case AdhocDataMode::P2P:
-		return "AdhocDataMode::P2P";
-	case AdhocDataMode::AemuPostoffice:
-		return "AdhocDataMode::AemuPostoffice";
-	default:
-		break;
-	}
-	return "unknown";
-}
-
-// The current list, replaced whole by whoever parses a new one. A replaced list is kept until exit
-// instead of freed, since readers copy it without any grace period and it changes a few times
-// per session at most.
-typedef std::vector<AdhocServerListEntry> AdhocServerList;
-static retro_atomic_ptr_t g_proAdhocServerList{};
-struct RetiredServerLists {
-	~RetiredServerLists() {
-		lists.Drain([](AdhocServerList *&&list) { delete list; });
-		delete (AdhocServerList *)retro_atomic_exchange_ptr(&g_proAdhocServerList, nullptr);
-	}
-	MpscQueue<AdhocServerList *> lists;
-};
-static RetiredServerLists g_retiredServerLists;
-
-static const AdhocServerList *CurrentServerList() {
-	return (const AdhocServerList *)retro_atomic_load_acquire_ptr(&g_proAdhocServerList);
-}
-
-static bool ParseServerListEntriesJSON(std::string_view json) {
-	using namespace json;
-
-	// Use our JSONReader to parse json into a list of AdhocServerListEntry.
-	json::JsonReader reader(json.data(), json.length());
-
-	if (!reader.ok() || !reader.root()) {
-		ERROR_LOG(Log::IO, "Error parsing adhoc server list JSON");
-		return false;
-	}
-
-	const JsonGet root = reader.root();
-
-	const JsonNode *servers = root.getArray("servers");
-
-	std::vector<AdhocServerListEntry> newList;
-
-	for (const JsonNode *iter : servers->value) {
-		JsonGet server = iter->value;
-		AdhocServerListEntry entry;
-		entry.hidden = server.getBoolOr("hidden", false);
-		entry.name = server.getStringOr("name", "");
-		entry.discord = server.getStringOr("discord", "");
-		entry.host = server.getStringOr("host", "");
-		entry.web = server.getStringOr("web", "");
-		entry.ip = server.getStringOr("ip", "");
-		entry.location = server.getStringOr("location", "");
-		if (entry.location == "Unknown") {
-			entry.location.clear();
-		}
-		entry.description = server.getStringOr("description", "");
-		entry.mode = equals(server.getStringOr("data_mode", ""), "AemuPostoffice") ? AdhocDataMode::AemuPostoffice : AdhocDataMode::P2P;
-		entry.dataJsonUrl = server.getStringOr("status_data_json", "");
-		if (entry.dataJsonUrl.empty()) {
-			// This second field has a different name because it's more tolerant of int vs string in the json.
-			// Allowing these to get into old clients causes a crash. This will be removed after a while.
-			entry.dataJsonUrl = server.getStringOr("status_data_json_2", "");
-		}
-		entry.statusXmlUrl = server.getStringOr("status_xml", "");
-		entry.statusWebUrl = server.getStringOr("status_web", "");
-
-		if (entry.host.empty()) {
-			// Skipping invalid entry.
-			continue;
-		}
-		newList.push_back(entry);
-	}
-
-	AdhocServerList *old = (AdhocServerList *)retro_atomic_exchange_ptr(&g_proAdhocServerList, (void *)new AdhocServerList(std::move(newList)));
-	if (old) {
-		g_retiredServerLists.lists.Push(old);
-	}
-	return true;
-}
-
-static void LoadFallbackServerList() {
-	// Fall back to the asset file. Don't bother doing it on a thread.
-	size_t jsonSize;
-	std::unique_ptr<uint8_t[]> jsonStr(g_VFS.ReadFile("adhoc-servers.json", &jsonSize));
-	if (!jsonStr) {
-		ERROR_LOG(Log::sceNet, "Failed to load adhoc server list from assets! Something is badly wrong.");
-		_dbg_assert_(false);
-		// Something went wrong. This shouldn't happen.
-		return;
-	}
-	ParseServerListEntriesJSON(std::string_view((char*)jsonStr.get(), jsonSize));
-	MarkServerListLoaded();
-}
-
-// The list comes with the assets, or from a local file if the setting has its path. Nothing is downloaded in-game.
-static void AdhocLoadServerList() {
-	std::string json;
-	Path path(g_Config.sAdhocServerListUrl);
-	if (path.empty() || startsWith(g_Config.sAdhocServerListUrl, "http")) {
-		LoadFallbackServerList();
-	} else if (!File::ReadTextFileToString(path, &json)) {
-		ERROR_LOG(Log::sceNet, "Failed to load list from %s, falling back.", path.ToVisualString().c_str());
-		LoadFallbackServerList();
-	} else if (!ParseServerListEntriesJSON(json)) {
-		LoadFallbackServerList();
-	}
-}
-
-static std::vector<AdhocServerListEntry> AdhocGetServerList() {
-	if (!retro_atomic_load_acquire_int(&g_serverListLoadedFlag))
-		AdhocLoadServerList();
-	const AdhocServerList *list = CurrentServerList();
-	return list ? *list : AdhocServerList();
-}
-
-static AdhocDataMode AdhocGetServerDataMode(std::string_view server) {
-	std::vector<AdhocServerListEntry> list = AdhocGetServerList();
-	for (const auto &item : list) {
-		if (equals(server, item.host)) {
-			INFO_LOG(Log::sceNet, "server %.*s is in known list, using data mode %s", STR_VIEW(server), AdhocDataModeToString(item.mode));
-			return item.mode;
-		}
-	}
-
-	for (const auto &item : g_Config.vCustomAdhocServerList) {
-		if (equals(server, item)) {
-			INFO_LOG(Log::sceNet, "server %.*s is in custom list without relay, using data mode %s", STR_VIEW(server), AdhocDataModeToString(AdhocDataMode::P2P));
-			return AdhocDataMode::P2P;
-		}
-	}
-
-	for (const auto &item : g_Config.vCustomAdhocServerListWithRelay) {
-		if (equals(server, item)) {
-			INFO_LOG(Log::sceNet, "server %.*s is in custom list with relay, using data mode %s", STR_VIEW(server), AdhocDataModeToString(AdhocDataMode::AemuPostoffice));
-			return AdhocDataMode::AemuPostoffice;
-		}
-	}
-
-	INFO_LOG(Log::sceNet, "server %.*s is not in known list, using data mode %s", STR_VIEW(server), AdhocDataModeToString(AdhocDataMode::P2P));
-	return AdhocDataMode::P2P;
-}
 
 int AcceptPtpSocket(int ptpId, int newsocket, sockaddr_in& peeraddr, SceNetEtherAddr* addr, u16_le* port);
 int PollAdhocSocket(SceNetAdhocPollSd* sds, int count, int timeout, int nonblock);
@@ -279,11 +125,7 @@ void RestoreNetAdhocMatchingInited();
 
 void __NetAdhocShutdown() {
 	// Kill AdhocServer Thread
-	retro_atomic_store_release_int(&adhocServerRunning, 0);
-	AdhocServerWake();
-	if (adhocServerThread.joinable()) {
-		adhocServerThread.join();
-	}
+	adhoc_server_stop();
 
 	NetAdhocctl_Term();
 
@@ -1991,20 +1833,10 @@ void __NetAdhocInit() {
 	adhoclink_reset();
 	adhocctlHandlers.clear();
 	__AdhocNotifInit();
-	__AdhocServerInit();
 
-	// Create built-in AdhocServer Thread. The flag is set here rather than by the thread, so that a
-	// shutdown that clears it before the thread gets going can't be undone (see friendFinder).
-	retro_atomic_store_release_int(&adhocServerRunning, 0);
-	AdhocServerWake();
-	if (adhocServerThread.joinable()) {
-		adhocServerThread.join();
-	}
-	if (g_Config.bEnableWlan && g_Config.bEnableAdhocServer && !adhoclink_active()) {
-		AdhocServerPrepare();
-		retro_atomic_store_release_int(&adhocServerRunning, 1);
-		adhocServerThread = Thread(proAdhocServerThread, SERVER_PORT);
-	}
+	adhoc_server_stop();
+	if (g_Config.bEnableWlan && g_Config.bEnableAdhocServer && !adhoclink_active())
+		adhoc_server_start(g_Config.sProAdhocServer.c_str(), SERVER_PORT);
 }
 
 u32 sceNetAdhocInit() {
@@ -2022,7 +1854,7 @@ u32 sceNetAdhocInit() {
 		case AdhocServerRelayMode::Auto:
 			serverHasRelay = false;
 			// Fetch data mode from server list
-			if (AdhocGetServerDataMode(g_Config.sProAdhocServer) == AdhocDataMode::AemuPostoffice) {
+			if (adhoc_server_has_relay(g_Config.sProAdhocServer.c_str())) {
 				serverHasRelay = true;
 				trackingRelayFailure = false;
 				relayDisabled = false;

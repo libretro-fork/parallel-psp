@@ -513,7 +513,7 @@ VirtualFramebuffer *FramebufferManagerCommon::DoSetRenderFrameBuffer(Framebuffer
 			vfb->lastFrameNewSize = gpuStats.totals.numFlips;
 		}
 
-		if (!resized && renderScaleFactor_ != 1 && vfb->renderScaleFactor == 1 && !ShouldDownloadFramebufferColor(vfb)) {
+		if (!resized && vfb->renderScaleFactor == 1 && RenderScaleFor(vfb->width, vfb->height) != 1 && !ShouldDownloadFramebufferColor(vfb)) {
 			// Might be time to change this framebuffer - have we used depth?
 			if ((vfb->usageFlags & FB_USAGE_COLOR_MIXED_DEPTH) && !PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOn) {
 				ResizeFramebufFBO(vfb, vfb->width, vfb->height, true);
@@ -1932,6 +1932,16 @@ void FramebufferManagerCommon::DecimateFBOs() {
 	}
 }
 
+// A framebuffer that the device has no textures large enough for at the scale of the others gets less.
+int FramebufferManagerCommon::RenderScaleFor(int width, int height) const {
+	const int largest = (int)draw_->GetDeviceCaps().maxTextureSize;
+	int scale = renderScaleFactor_;
+	while (largest > 0 && scale > 1 && std::max(width, height) * scale > largest) {
+		scale--;
+	}
+	return scale;
+}
+
 // Requires width/height to be set already.
 void FramebufferManagerCommon::ResizeFramebufFBO(VirtualFramebuffer *vfb, int w, int h, bool force, bool skipCopy) {
 	ResolveVideoMemoryOwner(vfb);
@@ -1981,9 +1991,9 @@ void FramebufferManagerCommon::ResizeFramebufFBO(VirtualFramebuffer *vfb, int w,
 		vfb->renderWidth = vfb->bufferWidth;
 		vfb->renderHeight = vfb->bufferHeight;
 	} else {
-		vfb->renderScaleFactor = renderScaleFactor_;
-		vfb->renderWidth = (u16)(vfb->bufferWidth * renderScaleFactor_);
-		vfb->renderHeight = (u16)(vfb->bufferHeight * renderScaleFactor_);
+		vfb->renderScaleFactor = RenderScaleFor(vfb->bufferWidth, vfb->bufferHeight);
+		vfb->renderWidth = (u16)(vfb->bufferWidth * vfb->renderScaleFactor);
+		vfb->renderHeight = (u16)(vfb->bufferHeight * vfb->renderScaleFactor);
 	}
 
 	bool creating = old.bufferWidth == 0;
@@ -2556,9 +2566,9 @@ VirtualFramebuffer *FramebufferManagerCommon::CreateRAMFramebuffer(uint32_t fbAd
 	vfb->newWidth = vfb->width;
 	vfb->newHeight = vfb->height;
 	vfb->lastFrameNewSize = gpuStats.totals.numFlips;
-	vfb->renderScaleFactor = renderScaleFactor_;
-	vfb->renderWidth = (u16)(vfb->width * renderScaleFactor_);
-	vfb->renderHeight = (u16)(vfb->height * renderScaleFactor_);
+	vfb->renderScaleFactor = RenderScaleFor(vfb->width, vfb->height);
+	vfb->renderWidth = (u16)(vfb->width * vfb->renderScaleFactor);
+	vfb->renderHeight = (u16)(vfb->height * vfb->renderScaleFactor);
 	vfb->bufferWidth = vfb->width;
 	vfb->bufferHeight = vfb->height;
 	vfb->fb_format = format == GE_FORMAT_DEPTH16 ? GE_FORMAT_8888 : format;

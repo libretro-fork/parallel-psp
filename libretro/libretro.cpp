@@ -385,6 +385,15 @@ static void NameLinkedConsole() {
    g_Config.sNickName = digits.empty() ? g_userName : g_userName + " " + digits;
 }
 
+// The largest internal resolution whose picture the device can hold, or 0 where that isn't known
+// (yet: there is no device before the context's reset).
+static int max_internal_resolution()
+{
+   Draw::DrawContext *draw = ctx && backend != RETRO_HW_CONTEXT_NONE ? ctx->GetDrawContext() : nullptr;
+   const int size = draw ? (int)draw->GetDeviceCaps().maxTextureSize : 0;
+   return size > 0 ? std::max(1, size / NATIVEWIDTH) : 0;
+}
+
 static void check_variables(CoreParameter &coreParam)
 {
 
@@ -579,6 +588,14 @@ static void check_variables(CoreParameter &coreParam)
    // default, 0 (auto) on desktops: that would size the output images 0x0.
    if (g_Config.iInternalResolution < 1 || g_Config.iInternalResolution > 10)
       g_Config.iInternalResolution = 1;
+   {
+      const int largest = max_internal_resolution();
+      if (largest != 0 && g_Config.iInternalResolution > largest)
+      {
+         WARN_LOG(Log::G3D, "The device's textures are too small for %dx the PSP's resolution: %dx", g_Config.iInternalResolution, largest);
+         g_Config.iInternalResolution = largest;
+      }
+   }
 
    var.key = "ppsspp_software_rendering";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -1750,7 +1767,10 @@ void retro_run(void) {
 
    // Update setting if any have changed.
    bool updated = false;
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated) {
+   environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated);
+   // Or if the context turns out to have a device that can't hold the picture asked for.
+   const int largest = upscalerFactor == 0 ? max_internal_resolution() : 0;
+   if (updated || (largest != 0 && g_Config.iInternalResolution > largest)) {
       // The emu thread reads g_Config mid-frame; it is resumed below.
       if (useEmuThread)
          EmuThreadPause();

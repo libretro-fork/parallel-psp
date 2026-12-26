@@ -91,5 +91,11 @@ for model in 3 2; do
 	check "depth for every pixel, model $model" depth 12 $device LRTEST_PLAIN=1 LRTEST_PIXELS="240,80,c50505;236,130,ff0505;200,50,bce5f9"
 	check "state, size and reset, model $model" shading 36 $device
 done
+# (a device whose textures end at 2048: the picture asked for is 2400 wide, and it gets the 1920 of 4x)
+for scene in renderstate stencilload widestate; do
+	check "$scene, too large for the device" $scene 12 LRTEST_SM2=1 LRTEST_PLAIN=1 \
+		LRTEST_OPTIONS="ppsspp_cropto16x9=disabled;ppsspp_internal_resolution=2400x1360" \
+		LRTEST_PIXELS="$(pixels $scene | tr ';' '\n' | awk -F, 'NF == 3 { printf "%d,%d,%s;", $1 * 4 + 1, $2 * 4 + 1, $3 }')"
+done
 check "a device below model 2" shading 12 LRTEST_SM1=1
 echo "Direct3D 9: shader models 3 and 2 agree with what is known."

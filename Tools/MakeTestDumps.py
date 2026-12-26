@@ -18,6 +18,9 @@ bit texture formats, colour doubling, scaled and moved texture coordinates
 repeating and clamped, lights and materials, fog, and the colour and alpha
 tests.
 
+widestate: renderstate in the left of a framebuffer 1000 pixels wide, which a device may
+have no texture for at the scale of the others.
+
 stencilload: what alpha there is in memory where the first picture is drawn
 becomes the stencil, to the pixel.
 
@@ -74,15 +77,15 @@ def init_state():
     return struct.pack('<512I', *words)
 
 
-def setup():
+def setup(stride=512, width=480):
     identity3 = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
     identity4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
     w = [
-        cmd(0x9C, 0x000000), cmd(0x9D, 512),        # the framebuffer at the start of VRAM
-        cmd(0x9E, 0x110000), cmd(0x9F, 512),        # depth
+        cmd(0x9C, 0x000000), cmd(0x9D, stride),        # the framebuffer at the start of VRAM
+        cmd(0x9E, 0x110000), cmd(0x9F, stride),        # depth
         cmd(0xD2, 3),                               # 8888
-        cmd(0x15, 0), cmd(0x16, (271 << 10) | 479),  # region
-        cmd(0xD4, 0), cmd(0xD5, (271 << 10) | 479),  # scissor
+        cmd(0x15, 0), cmd(0x16, (271 << 10) | (width - 1)),  # region
+        cmd(0xD4, 0), cmd(0xD5, (271 << 10) | (width - 1)),  # scissor
         cmd(0x4C, (2048 - 240) << 4), cmd(0x4D, (2048 - 136) << 4),
         float24(0x42, 240.0), float24(0x43, -136.0), float24(0x44, 32767.0),
         float24(0x45, 2048.0), float24(0x46, 2048.0), float24(0x47, 32767.0),
@@ -229,10 +232,11 @@ STATE_OFF = [cmd(0x1D, 0), cmd(0x21, 0), cmd(0x22, 0), cmd(0x23, 0), cmd(0x24, 0
              cmd(0xE7, 0), cmd(0xE8, 0), cmd(0xE9, 0), cmd(0xD4, 0), cmd(0xD5, (271 << 10) | 479)]
 
 
-def renderstate():
+def renderstate(stride=512, width=480):
     d = Dump(b'RENDSTATE')
     d.add(0, init_state())
-    d.registers(setup())
+    d.registers(setup(stride, width))
+    off = STATE_OFF[:-1] + [cmd(0xD5, (271 << 10) | (width - 1))]
 
     def quad(r, colour, z=0.0, state=(), other_way=False):
         x0, y0, x1, y1 = r
@@ -259,7 +263,7 @@ def renderstate():
     quad(r, rgba(0, 0, 255))
     quad(r, rgba(255, 0, 0, 128), state=blend(2, 3, 0))
     look(r, 128, 0, 127)
-    d.registers(STATE_OFF)
+    d.registers(off)
 
     # 1 to 5: the equations with both factors fixed at one - add, target minus source, the
     # lesser, the greater and the difference.
@@ -269,7 +273,7 @@ def renderstate():
         quad(r, rgba(200, 100, 100))
         quad(r, rgba(50, 50, 0), state=blend(10, 10, equation))
         look(r, *want)
-        d.registers(STATE_OFF)
+        d.registers(off)
 
     # 6: the alpha test, greater than 128 - 100 is not drawn, 200 is.
     alpha_test = [cmd(0x22, 1), cmd(0xDB, 6 | (128 << 8) | (0xFF << 16))]
@@ -278,7 +282,7 @@ def renderstate():
     quad(state_cell(6, 'right'), rgba(0, 255, 0, 200), state=alpha_test)
     look(state_cell(6, 'left'), 0, 0, 255)
     look(state_cell(6, 'right'), 0, 255, 0)
-    d.registers(STATE_OFF)
+    d.registers(off)
 
     # 7 and 8: the depth test, greater or equal then less - on the left the second quad is
     # behind the first, on the right before it.
@@ -291,14 +295,14 @@ def renderstate():
         quad(state_cell(index, 'right'), rgba(0, 255, 0), z=0.5)
         look(state_cell(index, 'left'), *left)
         look(state_cell(index, 'right'), *right)
-        d.registers(STATE_OFF)
+        d.registers(off)
 
     # 9: depth writes disabled - the first quad leaves no depth for the second to fail on.
     r = state_cell(9)
     quad(r, rgba(255, 0, 0), z=0.5, state=[cmd(0x23, 1), cmd(0xDE, 1), cmd(0xE7, 1)])
     quad(r, rgba(0, 255, 0), z=-0.5, state=[cmd(0xDE, 7), cmd(0xE7, 0)])
     look(r, 0, 255, 0)
-    d.registers(STATE_OFF)
+    d.registers(off)
 
     # 10: the stencil - the left half is written 0x80, then only where it is 0x80 is drawn.
     quad(state_cell(10, 'left'), rgba(0, 0, 255),
@@ -306,13 +310,13 @@ def renderstate():
     quad(state_cell(10), rgba(0, 255, 0), state=[cmd(0xDC, 2 | (0x80 << 8) | (0xFF << 16)), cmd(0xDD, 0)])
     look(state_cell(10, 'left'), 0, 255, 0)
     look(state_cell(10, 'right'), 0, 0, 0)
-    d.registers(STATE_OFF)
+    d.registers(off)
 
     # 11: green masked out of a white quad.
     r = state_cell(11)
     quad(r, rgba(255, 255, 255), state=[cmd(0xE8, 0x00FF00)])
     look(r, 255, 0, 255)
-    d.registers(STATE_OFF)
+    d.registers(off)
 
     # 12 and 13: culling, either face - the left quad winds one way, the right the other.
     for index, face, left, right in ((12, 0, CULL_SHOWN[0][0], CULL_SHOWN[0][1]), (13, 1, CULL_SHOWN[1][0], CULL_SHOWN[1][1])):
@@ -321,7 +325,7 @@ def renderstate():
         quad(state_cell(index, 'right'), rgba(255, 255, 0), other_way=True)
         look(state_cell(index, 'left'), *((255, 255, 0) if left else (0, 0, 0)))
         look(state_cell(index, 'right'), *((255, 255, 0) if right else (0, 0, 0)))
-        d.registers(STATE_OFF)
+        d.registers(off)
 
     # 14 and 15: logic operations, exclusive or and and.
     for index, op, want in ((14, 6, (0x0F, 0xF0, 0xAA)), (15, 1, (0xF0, 0x0F, 0x00))):
@@ -329,7 +333,7 @@ def renderstate():
         quad(r, rgba(0xF0, 0x0F, 0xAA))
         quad(r, rgba(0xFF, 0xFF, 0x00), state=[cmd(0x28, 1), cmd(0xE6, op)])
         look(r, *want)
-        d.registers(STATE_OFF)
+        d.registers(off)
 
     # 16: the scissor around the left half.
     r = state_cell(16)
@@ -339,7 +343,7 @@ def renderstate():
     quad(r, rgba(0, 255, 255), state=[cmd(0xD4, (y0 << 10) | x0), cmd(0xD5, ((y1 - 1) << 10) | (x1 - 1))])
     look(left, 0, 255, 255)
     look(state_cell(16, 'right'), 0, 0, 0)
-    d.registers(STATE_OFF)
+    d.registers(off)
 
     # 17: a rectangle in screen coordinates.
     r = state_cell(17)
@@ -348,8 +352,12 @@ def renderstate():
     d.draw(6, [((float(x0), float(y0)), rgba(255, 128, 0)), ((float(x1), float(y1)), rgba(255, 128, 0))], smooth=True, through=True)
     look(r, 255, 128, 0)
 
-    d.add(9, struct.pack('<Iii', 0x04000000, 512, 3))
+    d.add(9, struct.pack('<Iii', 0x04000000, stride, 3))
     return d
+
+
+def widestate():
+    return renderstate(1024, 1000)
 
 
 def stencilload():
@@ -603,7 +611,8 @@ def read_ppm(path):
 def main():
     status = 0
     recorded = dict(a.split('=', 1) for a in sys.argv[1:] if '=' in a)
-    for name, scene in (('flatshade', flatshade), ('renderstate', renderstate), ('shading', shading), ('stencilload', stencilload)):
+    for name, scene in (('flatshade', flatshade), ('renderstate', renderstate), ('shading', shading), ('stencilload', stencilload),
+                        ('widestate', widestate)):
         d = scene()
         out = DATA / (name + '.ppdmp')
         listed = out.with_suffix('.pixels')

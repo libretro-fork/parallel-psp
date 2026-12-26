@@ -238,8 +238,8 @@ static DisableHLEFlags GetDisableHLEFlags() {
 	return g_effectiveDisableHLE;
 }
 
-DisableHLEFlags GetEffectiveDisableHLEFlags() {
-	return GetDisableHLEFlags();
+bool hle_library_disabled(int library) {
+	return ((int)GetDisableHLEFlags() & library) != 0;
 }
 
 // Note: name is the modname from prx, not the export module name!

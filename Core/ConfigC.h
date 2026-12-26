@@ -20,6 +20,14 @@ enum {
 	ADHOC_RELAY_OFF = 2
 };
 
+/* Of DisableHLEFlags, those of the libraries that sceUtility loads */
+enum {
+	HLE_LIB_ATRAC = 1 << 1,
+	HLE_LIB_MPEG  = 1 << 4,
+	HLE_LIB_MP3   = 1 << 5,
+	HLE_LIB_MP4   = 1 << 8
+};
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -69,6 +77,18 @@ bool config_adhoc_forced_connect(void);
 /* 0 for what the console chooses */
 int config_adhoc_channel(void);
 const char *config_nickname(void);
+/* As sceUtility has them: PSP_SYSTEMPARAM_* */
+int config_time_format(void);
+int config_date_format(void);
+int config_time_zone(void);
+bool config_daylight_savings(void);
+int config_parental_level(void);
+bool config_wlan_power_save(void);
+/* -1 for the frontend's, which is what the code is: "en_US" */
+int config_language(void);
+const char *config_language_code(void);
+/* Save data as a PSP has it */
+bool config_encrypt_save(void);
 /* "01:23:45:67:89:ab" */
 const char *config_mac_address(void);
 /* What the player has in place of a host, or NULL. */

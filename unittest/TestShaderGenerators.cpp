@@ -8,6 +8,7 @@
 #include <cerrno>
 #endif
 
+#include <encodings/utf.h>
 #include "Common/StringUtils.h"
 #include "Common/File/FileUtil.h"
 
@@ -111,7 +112,9 @@ static bool ValidateGLSL(const char *source, ShaderLanguage language, ShaderStag
 		*error = "Cannot create temporary shader file";
 		return false;
 	}
-	bool written = File::WriteStringToFile(false, source, Path(std::wstring(filename)));
+	char *utf8Name = utf16_to_utf8_string_alloc(filename);
+	bool written = utf8Name && File::WriteStringToFile(false, source, Path(utf8Name));
+	free(utf8Name);
 #else
 	char filename[] = "/tmp/ppsspp-shader-XXXXXX";
 	int fd = mkstemp(filename);

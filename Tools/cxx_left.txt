@@ -4,11 +4,9 @@ Common/Arm64Emitter.cpp
 Common/ArmCPUDetect.cpp
 Common/ArmEmitter.cpp
 Common/CPUDetect.cpp
-Common/Data/Encoding/Utf8.cpp
 Common/Data/Format/IniFile.cpp
 Common/Data/Text/I18n.cpp
 Common/Data/Text/Parsers.cpp
-Common/Data/Text/WrapText.cpp
 Common/ExceptionHandlerSetup.cpp
 Common/FakeCPUDetect.cpp
 Common/File/DirListing.cpp
@@ -69,8 +67,6 @@ Core/Config.cpp
 Core/ConfigSettings.cpp
 Core/CoreTiming.cpp
 Core/CwCheat.cpp
-Core/Dialog/PSPSaveDialog.cpp
-Core/Dialog/SavedataParam.cpp
 Core/Font/PGF.cpp
 Core/HLE/HLE.cpp
 Core/HLE/HLETables.cpp
@@ -81,7 +77,6 @@ Core/HLE/sceFont.cpp
 Core/HLE/sceGe.cpp
 Core/HLE/sceKernel.cpp
 Core/HLE/sceKernelModule.cpp
-Core/HLE/sceUtility.cpp
 Core/MIPS/ARM/ArmAsm.cpp
 Core/MIPS/ARM/ArmCompALU.cpp
 Core/MIPS/ARM/ArmCompBranch.cpp

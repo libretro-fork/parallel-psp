@@ -8,7 +8,7 @@
 #include "libretro/LibretroFileStreamTransforms.h"
 
 // Windows paths are always stored with '/' slashes in a Path.
-// On .ToWString(), they are flipped back to '\'.
+// On .ToCString(), they are flipped back to '\'.
 
 class Path {
 private:
@@ -17,10 +17,6 @@ private:
 public:
 	Path() {}
 	explicit Path(std::string_view str);
-
-#if PPSSPP_PLATFORM(WINDOWS)
-	explicit Path(const std::wstring &str);
-#endif
 
 	bool Valid() const { return !path_.empty(); }
 
@@ -64,7 +60,6 @@ public:
 	const std::string &ToString() const;
 
 #if PPSSPP_PLATFORM(WINDOWS)
-	std::wstring ToWString() const;
 	std::string ToCString() const;  // Flips the slashes back to Windows standard, but string still UTF-8.
 #else
 	std::string ToCString() const {

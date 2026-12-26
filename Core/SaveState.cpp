@@ -35,7 +35,6 @@
 #include "Core/HLE/ReplaceTables.h"
 #include "Core/HLE/sceDisplay.h"
 #include "Core/HLE/sceKernel.h"
-#include "Core/HLE/sceUtility.h"
 #include "Core/HLE/sceSas.h"
 #include "Core/MemMap.h"
 #include "GPU/GPU.h"
@@ -50,7 +49,6 @@
 namespace SaveState {
 
 static int saveStateGeneration = 0;
-static int saveDataGeneration = 0;
 static std::string saveStateInitialGitVersion;
 
 	// The jit's own state, as a savestate holds it.
@@ -86,10 +84,9 @@ static std::string saveStateInitialGitVersion;
 			saveStateGeneration = 1;
 		}
 		if (s >= 3) {
-			// Keep track of savedata (not save states) too.
-			Do(p, saveDataGeneration);
-		} else {
-			saveDataGeneration = 0;
+			// This was how often savedata was written. Nothing used it.
+			int unused = 0;
+			Do(p, unused);
 		}
 
 		// Gotta do CoreTiming before HLE, but from v3 we've moved it after the memory stuff.
@@ -172,13 +169,8 @@ static std::string saveStateInitialGitVersion;
 		}
 	}
 
-	void NotifySaveData() {
-		saveDataGeneration++;
-	}
-
 	void Init() {
 		saveStateGeneration = 0;
-		saveDataGeneration = 0;
 		saveStateInitialGitVersion.clear();
 	}
 

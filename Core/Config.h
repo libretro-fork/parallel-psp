@@ -75,7 +75,6 @@ public:
 	bool bUpdatedInstanceCounter = false;
 
 	// General
-	bool bShowSaveLoadIndicator;
 	bool bEnableLogging;
 	bool bEnableFileLogging;
 	int iDumpFileTypes;  // DumpFileType bitflag enum

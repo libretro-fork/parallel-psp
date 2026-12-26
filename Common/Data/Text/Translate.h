@@ -12,6 +12,8 @@ const char *translate_error(const char *text);
 const char *translate_error_named(const char *name, const char *text);
 /* The dialogs a game opens. text may be NULL if it's the name. */
 const char *translate_dialog(const char *name, const char *text);
+/* About the core itself */
+const char *translate_system(const char *text);
 
 #ifdef __cplusplus
 }

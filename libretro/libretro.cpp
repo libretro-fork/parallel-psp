@@ -35,7 +35,7 @@
 #include "Core/HW/AvcDecoder.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/HLE/sceCtrl.h"
-#include "Core/HLE/sceUtility.h"
+#include "Core/HLE/SystemParam.h"
 #include "Core/HLE/__sceAudio.h"
 #include "Core/HLE/proAdhoc.h"
 #include "Core/HLE/adhoc_link.h"

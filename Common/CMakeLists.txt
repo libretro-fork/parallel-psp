@@ -64,11 +64,8 @@ add_library(Common STATIC
 	Data/Convert/SmallDataConvert.h
 	Data/Encoding/Inflate.c
 	Data/Encoding/Inflate.h
-	Data/Encoding/Utf8.cpp
 	Data/Encoding/Utf8Char.c
 	Data/Encoding/Utf8Char.h
-	Data/Encoding/Utf8.h
-	Data/Encoding/Utf16.h
 	Data/Format/IniFile.cpp
 	Data/Format/IniFile.h
 	Data/Format/JsonRead.h
@@ -90,8 +87,6 @@ add_library(Common STATIC
 	Data/Text/Parsers.cpp
 	Data/Text/Parsers.h
 	Data/Text/StringWriter.h
-	Data/Text/WrapText.cpp
-	Data/Text/WrapText.h
 	Data/Random/MersenneTwister.c
 	Data/Random/MersenneTwister.h
 	Data/Random/Rng.h

@@ -13,7 +13,7 @@
 
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/Data/Convert/SmallDataConvert.h"
-#include "Common/Data/Encoding/Utf8.h"
+#include <encodings/utf.h>
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
 
@@ -359,7 +359,11 @@ D3D11DrawContext::D3D11DrawContext(ComPtr<ID3D11Device> device, ComPtr<ID3D11Dev
 		if (SUCCEEDED(hr)) {
 			DXGI_ADAPTER_DESC desc;
 			adapter->GetDesc(&desc);
-			adapterDesc_ = ConvertWStringToUTF8(desc.Description);
+			char name[sizeof(desc.Description) / sizeof(wchar_t) * 3 + 1];
+			char *description = utf16_to_utf8_string_buf_or_alloc(desc.Description, name, sizeof(name));
+			adapterDesc_ = description ? description : "";
+			if (description != name)
+				free(description);
 			switch (desc.VendorId) {
 			case 0x10DE: caps_.vendor = GPUVendor::VENDOR_NVIDIA; break;
 			case 0x1002:

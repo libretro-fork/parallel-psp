@@ -81,6 +81,8 @@ void __PPGeShutdown(void);
 void PPGeBegin(void);
 void PPGeEnd(void);
 
+/* How much of the text, which is at most max_size bytes, comes before anything that isn't UTF-8 */
+int PPGeTextLength(const char *text, size_t max_size);
 /* The size of the text. w and h may be NULL. */
 void PPGeMeasureText(float *w, float *h, const char *text, float scale, int wrap_type, int wrap_width);
 void PPGeDrawText(const char *text, float x, float y, const ppge_style_t *style);

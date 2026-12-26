@@ -26,6 +26,7 @@
 #endif
 #include "Common/Common.h"
 #include "Common/CommonFuncs.h"
+#include "Core/ConfigC.h"
 
 struct ConfigBlock {
 	virtual ~ConfigBlock() = default;
@@ -107,15 +108,15 @@ enum class DepthRasterMode {
 // Modules that are candidates for disabling HLE of, and just running the modules directly.
 enum class DisableHLEFlags : int {
 	sceFont = (1 << 0),
-	sceAtrac = (1 << 1),
+	sceAtrac = HLE_LIB_ATRAC,
 	scePsmf = (1 << 2),
 	scePsmfPlayer = (1 << 3),
-	sceMpeg = (1 << 4),
-	sceMp3 = (1 << 5),
+	sceMpeg = HLE_LIB_MPEG,
+	sceMp3 = HLE_LIB_MP3,
 	sceParseHttp = (1 << 6),
 	sceCcc = (1 << 7),  // character conversion library.
 	// Swaps in flash0:/kd/libmp4.prx and mp4msv.prx, which then decode through our sceAudiocodec.
-	sceMp4 = (1 << 8),
+	sceMp4 = HLE_LIB_MP4,
 	// Small leaf libraries games carry on the disc themselves - see AlwaysDisableHLEFlags. None of
 	// them is provided in any firmware version.
 	sceDeflt = (1 << 9),

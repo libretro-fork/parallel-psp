@@ -73,9 +73,6 @@ int GetHLEModuleIndex(std::string_view modulename);
 u32 GetNibByName(std::string_view module, std::string_view function);
 
 DisableHLEFlags AlwaysDisableHLEFlags();
-// The flags actually in effect for this boot - latched at the first module load and restored from
-// savestates, so it can differ from what g_Config says if the setting changed since.
-DisableHLEFlags GetEffectiveDisableHLEFlags();
 
 // Reschedule after the syscall finishes.
 void hleReSchedule(const char *reason);

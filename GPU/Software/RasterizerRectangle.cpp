@@ -15,11 +15,11 @@
 #include "GPU/Software/Rasterizer.h"
 #include "GPU/Software/Sampler.h"
 #include "GPU/Software/SoftGpu.h"
+#include "Core/HLE/sceUtility.h"
 #include "Common/Math/SIMDHeaders.h"
 
-extern DSStretch g_DarkStalkerStretch;
 // For Darkstalkers hack. Ugh.
-extern bool currentDialogActive;
+extern DSStretch g_DarkStalkerStretch;
 
 namespace Rasterizer {
 

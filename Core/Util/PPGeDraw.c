@@ -672,10 +672,9 @@ static bool is_clingy(u32 ch)
 	}
 }
 
-/* How much of the text comes before anything that isn't UTF-8 */
-static int sane_length(const char *text)
+int PPGeTextLength(const char *text, size_t max_size)
 {
-	const size_t size = strlen(text);
+	const size_t size = strnlen(text, max_size);
 	int i             = 0;
 
 	while ((size_t)i < size)
@@ -863,7 +862,7 @@ void PPGeMeasureText(float *w, float *h, const char *text, float scale, int wrap
 
 	memset(&size, 0, sizeof(size));
 	if (atlas.memory)
-		size = break_lines(text, sane_length(text), 0.0f, 0.0f, PPGE_ALIGN_LEFT, scale, scale, wrap_type, (float)wrap_width, true);
+		size = break_lines(text, PPGeTextLength(text, (size_t)-1), 0.0f, 0.0f, PPGE_ALIGN_LEFT, scale, scale, wrap_type, (float)wrap_width, true);
 	if (w)
 		*w = size.max_width;
 	if (h)
@@ -944,7 +943,7 @@ static void draw_text(u32 color)
 
 void PPGeDrawText(const char *text, float x, float y, const ppge_style_t *style)
 {
-	const int size = sane_length(text);
+	const int size = PPGeTextLength(text, (size_t)-1);
 
 	if (size == 0)
 		return;
@@ -986,7 +985,7 @@ void PPGeDrawTextWrapped(const char *text, float x, float y, float wrap_width, f
 	const int width         = (int)wrap_width;
 	float scale             = style->scale;
 	float line_height_scale = style->scale;
-	int size                = sane_length(text);
+	int size                = PPGeTextLength(text, (size_t)-1);
 	float height;
 
 	if (wrap_height != 0.0f)

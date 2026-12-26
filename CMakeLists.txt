@@ -551,7 +551,6 @@ set(NativeAssets
 	assets/compat.ini
 	assets/adhoc-servers.json
 	assets/infra-dns.json
-	assets/langregion.ini
 	assets/ppge_atlas.zim
 	assets/ppge_atlas.meta
 )

@@ -26,7 +26,4 @@ namespace SaveState {
 	};
 
 	void Init();
-
-	// The game has written savedata.
-	void NotifySaveData();
 }  // namespace SaveState

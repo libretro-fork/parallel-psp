@@ -6,23 +6,16 @@
 #include "Common/File/Path.h"
 #include "Common/StringUtils.h"
 #include "Common/Log.h"
-#include "Common/Data/Encoding/Utf8.h"
 
 Path::Path(std::string_view str) {
 	Init(str);
 }
 
-#if PPSSPP_PLATFORM(WINDOWS)
-Path::Path(const std::wstring &str) {
-	Init(ConvertWStringToUTF8(str));
-}
-#endif
-
 void Path::Init(std::string_view str) {
 	path_ = str;
 
 #if PPSSPP_PLATFORM(WINDOWS)
-	// Flip all the slashes around. We flip them back on ToWString().
+	// Flip all the slashes around. We flip them back on ToCString().
 	for (size_t i = 0; i < path_.size(); i++) {
 		if (path_[i] == '\\') {
 			path_[i] = '/';
@@ -148,15 +141,6 @@ const std::string &Path::ToString() const {
 }
 
 #if PPSSPP_PLATFORM(WINDOWS)
-std::wstring Path::ToWString() const {
-	std::wstring w = ConvertUTF8ToWString(path_);
-	for (size_t i = 0; i < w.size(); i++) {
-		if (w[i] == '/') {
-			w[i] = '\\';
-		}
-	}
-	return w;
-}
 std::string Path::ToCString() const {
 	std::string w = path_;
 	for (size_t i = 0; i < w.size(); i++) {

@@ -41,10 +41,10 @@
 #include "Common/StringUtils.h"
 #include "Common/GPU/Vulkan/VulkanLoader.h"
 #include "Core/Config.h"
+#include "Core/HLE/SystemParam.h"
 #include "Core/ConfigC.h"
 #include "Core/ConfigSettings.h"
 #include "Core/ConfigValues.h"
-#include "Core/HLE/sceUtility.h"
 #include "Core/System.h"
 #include "Core/Instance.h"
 #include "Core/Util/PathUtil.h"
@@ -174,7 +174,6 @@ static const ConfigSetting generalSettings[] = {
 	ConfigSetting("DisableHLEFlags", SETTING(g_Config, iDisableHLE), 0, CfgFlag::PER_GAME),
 	ConfigSetting("ForceEnableHLEFlags", SETTING(g_Config, iForceEnableHLE), 0, CfgFlag::PER_GAME),
 
-	ConfigSetting("ShowSaveLoadIndicator", SETTING(g_Config, bShowSaveLoadIndicator), false, CfgFlag::DEFAULT),
 	ConfigSetting("ReportAccurateFreeStorageSpace", SETTING(g_Config, bReportAccurateFreeStorageSpace), false, CfgFlag::DEFAULT),
 
 	// "default" means let emulator decide, "" means disable.
@@ -742,6 +741,42 @@ int config_adhoc_channel() {
 
 const char *config_nickname() {
 	return g_Config.sNickName.c_str();
+}
+
+int config_time_format() {
+	return g_Config.iTimeFormat;
+}
+
+int config_date_format() {
+	return g_Config.iDateFormat;
+}
+
+int config_time_zone() {
+	return g_Config.iTimeZone;
+}
+
+bool config_daylight_savings() {
+	return g_Config.bDayLightSavings;
+}
+
+int config_parental_level() {
+	return g_Config.iLockParentalLevel;
+}
+
+bool config_wlan_power_save() {
+	return g_Config.bWlanPowerSave;
+}
+
+int config_language() {
+	return g_Config.iLanguage;
+}
+
+const char *config_language_code() {
+	return g_Config.sLanguageIni.c_str();
+}
+
+bool config_encrypt_save() {
+	return g_Config.bEncryptSave;
 }
 
 const char *config_mac_address() {

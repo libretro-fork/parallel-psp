@@ -50,7 +50,6 @@ SOURCES_CXX += \
 SOURCES_CXX += \
 	$(COMMONDIR)/Data/Encoding/Inflate.c \
 	$(COMMONDIR)/Data/Random/MersenneTwister.c \
-	$(COMMONDIR)/Data/Encoding/Utf8.cpp \
 	$(COMMONDIR)/Data/Encoding/Utf8Char.c \
 	$(COMMONDIR)/Data/Format/IniFile.cpp \
 	$(COMMONDIR)/Data/Format/JsonRead.c \
@@ -58,7 +57,6 @@ SOURCES_CXX += \
 	$(COMMONDIR)/Data/Format/ZIMLoad.c \
 	$(COMMONDIR)/Data/Text/I18n.cpp \
 	$(COMMONDIR)/Data/Text/Parsers.cpp \
-	$(COMMONDIR)/Data/Text/WrapText.cpp \
 	$(COMMONDIR)/File/VFS/VFS.cpp \
 	$(COMMONDIR)/File/VFS/DirectoryReader.cpp \
 	$(COMMONDIR)/File/VFS/ZipFileReader.cpp \
@@ -228,9 +226,9 @@ SOURCES_CXX += \
 	       $(COREDIR)/Dialog/PSPOskDialog.c \
 	       $(COREDIR)/Dialog/OskText.c \
 	       $(COREDIR)/Dialog/PSPPlaceholderDialog.c \
-	       $(COREDIR)/Dialog/PSPSaveDialog.cpp \
+	       $(COREDIR)/Dialog/PSPSaveDialog.c \
 	       $(COREDIR)/Dialog/PSPScreenshotDialog.c \
-	       $(COREDIR)/Dialog/SavedataParam.cpp \
+	       $(COREDIR)/Dialog/SavedataParam.c \
 	       $(COREDIR)/ELF/ElfReader.c \
 	       $(COREDIR)/ELF/PBPReader.c \
 	       $(COREDIR)/ELF/SfoFind.c \
@@ -342,7 +340,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceUsb.c \
 	       $(COREDIR)/HLE/sceUsbAcc.c \
 	       $(COREDIR)/HLE/sceUsbCam.c \
-	       $(COREDIR)/HLE/sceUtility.cpp \
+	       $(COREDIR)/HLE/sceUtility.c \
 	       $(COREDIR)/HLE/sceVaudio.c \
 	       $(COREDIR)/HLE/sceVshBridge.c \
 	       $(COREDIR)/HLE/scePspNpDrm_user.c \

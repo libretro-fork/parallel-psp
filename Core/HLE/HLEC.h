@@ -114,6 +114,9 @@ void hleCheckCurrentCallbacks(void);
 void hleRunInterrupts(void);
 /* Don't set temp regs to 0xDEADBEEF. */
 void hleSkipDeadbeef(void);
+/* Whether a module of the firmware's is to run in place of ours for any of these HLE_LIB_* (ConfigC.h). It
+ * stays the same from the first module that is loaded on, and is in save states. */
+bool hle_library_disabled(int library);
 /* Check if the current syscall context is kernel. */
 bool hleIsKernelMode(void);
 

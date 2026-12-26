@@ -1872,7 +1872,7 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 	return module;
 }
 
-bool KernelUnloadModuleByID(SceUID moduleId) {
+bool kernel_unload_module(int moduleId) {
 	u32 error;
 	PSPModule *module = kernelObjects.Get<PSPModule>(moduleId, error);
 	if (!module) {
@@ -1883,7 +1883,7 @@ bool KernelUnloadModuleByID(SceUID moduleId) {
 	return true;
 }
 
-bool KernelModuleIsLoaded(std::string_view name) {
+bool kernel_module_is_loaded(const char *name) {
 	u32 error;
 	for (SceUID moduleId : loadedModules) {
 		PSPModule *module = kernelObjects.Get<PSPModule>(moduleId, error);
@@ -1891,11 +1891,26 @@ bool KernelModuleIsLoaded(std::string_view name) {
 		if (!module || module->isFake) {
 			continue;
 		}
-		if (equals(name, module->nm.name)) {
+		if (!strncmp(name, module->nm.name, sizeof(module->nm.name))) {
 			return true;
 		}
 	}
 	return false;
+}
+
+int kernel_run_module(const char *path) {
+	std::string error;
+	const SceUID id = KernelLoadModule(path, &error, false);
+	if (id < 0) {
+		ERROR_LOG(Log::sceUtility, "Couldn't load %s: %s", path, error.c_str());
+		return id;
+	}
+	const int result = __KernelStartModule(id, 0, 0, 0, nullptr, nullptr);
+	if (result < 0) {
+		ERROR_LOG(Log::sceUtility, "Failed to start %s (%08x)", path, result);
+		return result;
+	}
+	return id;
 }
 
 SceUID KernelLoadModule(const std::string &filename, std::string *error_string, bool fromTop) {

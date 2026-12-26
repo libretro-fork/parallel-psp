@@ -60,8 +60,7 @@
 #include "Common/Data/Collections/CharQueue.h"
 #include "Common/Data/Convert/SmallDataConvert.h"
 #include "Common/Data/Text/Parsers.h"
-#include "Common/Data/Text/WrapText.h"
-#include "Common/Data/Encoding/Utf8.h"
+#include "Common/Data/Encoding/Utf8Char.h"
 #include "Common/File/Path.h"
 #include "Common/Log/LogManager.h"
 #include "Common/Math/SIMDHeaders.h"
@@ -354,10 +353,6 @@ bool TestTruncateCpy() {
 }
 
 bool TestUtf8() {
-	// Valid multi-byte UTF-8 (ASCII + 2-byte 'é' + 3-byte '€') round-trips unchanged.
-	const std::string valid = "abc \xC3\xA9 \xE2\x82\xAC";
-	EXPECT_TRUE(SanitizeUTF8(valid) == valid);
-
 	// u8_nextchar must stop at the end of the buffer instead of reading past a
 	// truncated multi-byte sequence (a lead byte with no continuation bytes).
 	{
@@ -380,60 +375,6 @@ bool TestUtf8() {
 		EXPECT_TRUE(index > 0 && index <= size);
 	}
 
-	// SanitizeUTF8 on a string that ends mid-sequence must not read or write past
-	// the buffer, and must preserve the well-formed leading portion.
-	{
-		std::string truncated = "abc";
-		truncated += (char)0xF4;
-		std::string sanitized = SanitizeUTF8(truncated);
-		EXPECT_TRUE(sanitized.substr(0, 3) == "abc");
-	}
-
-	// ConvertUTF8ToJavaModifiedUTF8 must simply drop an incomplete trailing
-	// sequence rather than asserting or crashing.
-	{
-		std::string input = "abc";
-		input += (char)0xF0;
-		std::string output;
-		ConvertUTF8ToJavaModifiedUTF8(&output, input);
-		EXPECT_TRUE(output == "abc");
-	}
-
-	// ReplaceInvalidUTF8 must always return well-formed UTF-8, keeping the good parts.  This one
-	// guards a WebSocket text frame (memory.readString reads arbitrary emulated memory), where a
-	// single bad byte getting through disconnects conforming clients.
-	{
-		const std::string replacement = "\xEF\xBF\xBD";  // U+FFFD
-
-		// Valid input is returned untouched, including 1/2/3/4-byte sequences.
-		const std::string allValid = "abc \xC3\xA9 \xE2\x82\xAC \xF0\x9F\x8E\xAE";
-		EXPECT_TRUE(ReplaceInvalidUTF8(allValid) == allValid);
-		EXPECT_TRUE(ReplaceInvalidUTF8("") == "");
-
-		// Unlike SanitizeUTF8, it keeps going past the bad byte instead of truncating there.
-		EXPECT_TRUE(ReplaceInvalidUTF8(std::string("ab\xFF" "cd")) == "ab" + replacement + "cd");
-
-		// One replacement per bad byte, and resynchronization on the next valid sequence.
-		EXPECT_TRUE(ReplaceInvalidUTF8(std::string("\x80\x80")) == replacement + replacement);
-		EXPECT_TRUE(ReplaceInvalidUTF8(std::string("\xC3")) == replacement);
-		EXPECT_TRUE(ReplaceInvalidUTF8(std::string("\xC3?")) == replacement + "?");
-
-		// Sequences that lenient decoders accept but that aren't legal UTF-8: overlong encodings,
-		// surrogates, and anything past U+10FFFF.
-		EXPECT_TRUE(ReplaceInvalidUTF8(std::string("\xC0\xAF")) == replacement + replacement);
-		EXPECT_TRUE(ReplaceInvalidUTF8(std::string("\xE0\x80\xAF")) == replacement + replacement + replacement);
-		EXPECT_TRUE(ReplaceInvalidUTF8(std::string("\xED\xA0\x80")) == replacement + replacement + replacement);
-		EXPECT_TRUE(ReplaceInvalidUTF8(std::string("\xF4\x90\x80\x80")) == replacement + replacement + replacement + replacement);
-
-		// Whatever the input, the output must itself survive a re-run unchanged - i.e. be valid.
-		for (int b = 0; b < 256; ++b) {
-			std::string input = "a";
-			input += (char)b;
-			input += "b";
-			const std::string once = ReplaceInvalidUTF8(input);
-			EXPECT_TRUE(ReplaceInvalidUTF8(once) == once);
-		}
-	}
 
 	return true;
 }
@@ -717,20 +658,6 @@ bool TestSerializer() {
 				}
 			}
 		}
-		// u16strings are measured in bytes, so on top of the above they can also claim a length
-		// that isn't a whole number of characters.
-		{
-			const int lengths[] = { -1, 0x7FFFFFFF, 0, 1, 3, 1000 };
-			for (size_t i = 0; i < ARRAY_SIZE(lengths); ++i) {
-				std::vector<u8> buf = SerializerBufferWithCount(lengths[i], 64);
-				std::u16string out = u"untouched";
-				const PointerWrap::Error err = SerializerRead(buf, [&](PointerWrap &p) { Do(p, out); });
-				if (err != PointerWrap::ERROR_FAILURE) {
-					printf("u16string byte length %d was accepted\n", lengths[i]);
-					return false;
-				}
-			}
-		}
 	}
 
 	// Maps of pointers, which is how most HLE contexts are savestated. Loading deletes whatever
@@ -761,24 +688,6 @@ bool TestSerializer() {
 
 		for (const std::pair<const u32, SerializerTestObj *> &entry : ptrMap)
 			delete entry.second;
-	}
-
-	// Valid u16strings still round trip, including the empty one.
-	{
-		std::u16string empty;
-		std::u16string text = u"unicode";
-		std::vector<u8> buf;
-		EXPECT_TRUE(SerializerWrite(&buf, [&](PointerWrap &p) {
-			Do(p, empty);
-			Do(p, text);
-		}));
-		std::u16string outEmpty = u"junk", outText;
-		EXPECT_EQ_INT((int)SerializerRead(buf, [&](PointerWrap &p) {
-			Do(p, outEmpty);
-			Do(p, outText);
-		}), (int)PointerWrap::ERROR_NONE);
-		EXPECT_TRUE(outEmpty.empty());
-		EXPECT_TRUE(outText == text);
 	}
 
 	// Once a failure is latched the serializer drops to MODE_NOOP and stops touching the caller's
@@ -2038,85 +1947,6 @@ static bool TestPath() {
 	return true;
 }
 
-class UnitTestWordWrapper : public WordWrapper {
-public:
-	UnitTestWordWrapper(std::string_view str, float maxW, int flags)
-		: WordWrapper(str, maxW, flags) {
-	}
-
-protected:
-	float MeasureWidth(std::string_view str) override {
-		// Simple case for unit testing.
-		int w = 0;
-		for (UTF8 utf(str); !utf.end(); ) {
-			uint32_t c = utf.next();
-			switch (c) {
-			case ' ':
-			case '.':
-				w += 1;
-				break;
-			case 0x00AD:
-				// No width for soft hyphens.
-				break;
-			default:
-				w += 2;
-				break;
-			}
-		}
-
-		return w;
-	}
-};
-
-#define EXPECT_WORDWRAP_EQ_STR(a, l, f, b) if (UnitTestWordWrapper(a, l, f).Wrapped() != b) { printf("%s: Test Fail (%d, %s)\n%s\nvs\n%s\n", __FUNCTION__, l, #f, UnitTestWordWrapper(a, l, f).Wrapped().c_str(), std::string(b).c_str()); return false; }
-
-static bool TestWrapText() {
-	// If there's enough space, it shouldn't wrap.  This is exactly enough.
-	EXPECT_WORDWRAP_EQ_STR("Hello", 10, 0, "Hello");
-	EXPECT_WORDWRAP_EQ_STR("Hello", 10, FLAG_WRAP_TEXT, "Hello");
-	EXPECT_WORDWRAP_EQ_STR("Hello", 10, FLAG_ELLIPSIZE_TEXT, "Hello");
-	EXPECT_WORDWRAP_EQ_STR("Hello", 10, FLAG_WRAP_TEXT | FLAG_ELLIPSIZE_TEXT, "Hello");
-
-	// Try a single word that doesn't fit in the space.
-	EXPECT_WORDWRAP_EQ_STR("Hello", 6, 0, "Hello");
-	EXPECT_WORDWRAP_EQ_STR("Hello", 6, FLAG_WRAP_TEXT, "Hel\nlo");
-	EXPECT_WORDWRAP_EQ_STR("Hello", 6, FLAG_ELLIPSIZE_TEXT, "H...");
-	EXPECT_WORDWRAP_EQ_STR("Hello", 6, FLAG_WRAP_TEXT | FLAG_ELLIPSIZE_TEXT, "H...");
-
-	// Now, multiple words.
-	EXPECT_WORDWRAP_EQ_STR("Hello goodbye", 14, 0, "Hello goodbye");
-	EXPECT_WORDWRAP_EQ_STR("Hello goodbye", 14, FLAG_WRAP_TEXT, "Hello \ngoodbye");
-	EXPECT_WORDWRAP_EQ_STR("Hello goodbye", 14, FLAG_ELLIPSIZE_TEXT, "Hello...");
-	EXPECT_WORDWRAP_EQ_STR("Hello goodbye", 14, FLAG_WRAP_TEXT | FLAG_ELLIPSIZE_TEXT, "Hello \ngoodbye");
-
-	// Multiple words with something short after...
-	EXPECT_WORDWRAP_EQ_STR("Hello goodbye yes", 14, 0, "Hello goodbye ");
-	EXPECT_WORDWRAP_EQ_STR("Hello goodbye yes", 14, FLAG_WRAP_TEXT, "Hello \ngoodbye \nyes");
-	EXPECT_WORDWRAP_EQ_STR("Hello goodbye yes", 14, FLAG_ELLIPSIZE_TEXT, "Hello...");
-	EXPECT_WORDWRAP_EQ_STR("Hello goodbye yes", 14, FLAG_WRAP_TEXT | FLAG_ELLIPSIZE_TEXT, "Hello \ngoodbye \nyes");
-
-	// Now, multiple words, but only the first fits.
-	EXPECT_WORDWRAP_EQ_STR("Hello goodbye", 10, 0, "Hello ");
-	EXPECT_WORDWRAP_EQ_STR("Hello goodbye", 10, FLAG_WRAP_TEXT, "Hello \ngoodb\nye");
-	EXPECT_WORDWRAP_EQ_STR("Hello goodbye", 10, FLAG_ELLIPSIZE_TEXT, "Hel...");
-	EXPECT_WORDWRAP_EQ_STR("Hello goodbye", 10, FLAG_WRAP_TEXT | FLAG_ELLIPSIZE_TEXT, "Hello \ngoo...");
-
-	// How about the shy character?
-	const std::string shyTestString = StringFromFormat("Very%c%clong", 0xC2, 0xAD);
-	EXPECT_WORDWRAP_EQ_STR(shyTestString.c_str(), 10, 0, shyTestString);
-	EXPECT_WORDWRAP_EQ_STR(shyTestString.c_str(), 10, FLAG_WRAP_TEXT, "Very-\nlong");
-	EXPECT_WORDWRAP_EQ_STR(shyTestString.c_str(), 10, FLAG_ELLIPSIZE_TEXT, "Very...");
-	EXPECT_WORDWRAP_EQ_STR(shyTestString.c_str(), 10, FLAG_WRAP_TEXT | FLAG_ELLIPSIZE_TEXT, "Very-\nlong");
-
-	// Newlines should not be removed and should influence wrapping.
-	EXPECT_WORDWRAP_EQ_STR("Hello\ngoodbye yes\nno", 14, 0, "Hello\ngoodbye ");
-	EXPECT_WORDWRAP_EQ_STR("Hello\ngoodbye yes\nno", 14, FLAG_WRAP_TEXT, "Hello\ngoodbye \nyes\nno");
-	EXPECT_WORDWRAP_EQ_STR("Hello\ngoodbye yes\nno", 14, FLAG_ELLIPSIZE_TEXT, "Hello\ngoodb...\nno");
-	EXPECT_WORDWRAP_EQ_STR("Hello\ngoodbye yes\nno", 14, FLAG_WRAP_TEXT | FLAG_ELLIPSIZE_TEXT, "Hello\ngoodbye \nyes\nno");
-
-	return true;
-}
-
 static bool TestSmallDataConvert() {
 	float f[4] = { 1.0f / 255.0f, 2.0f / 255.0f, 3.0f / 255.0f, 4.0f / 255.f };
 	uint32_t result = Float4ToUint8x4_NoClamp(f);
@@ -2690,7 +2520,6 @@ TestItem availableTests[] = {
 	TEST_ITEM(Path),
 	TEST_ITEM(ThreadManager),
 	TEST_ITEM(NetWait),
-	TEST_ITEM(WrapText),
 	TEST_ITEM(TinySet),
 	TEST_ITEM(FastVec),
 	TEST_ITEM(SmallDataConvert),

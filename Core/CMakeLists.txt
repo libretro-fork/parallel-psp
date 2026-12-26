@@ -162,9 +162,9 @@ add_library(Core STATIC
 	Dialog/OskText.c
 	Dialog/OskText.h
 	Dialog/PSPPlaceholderDialog.c
-	Dialog/PSPSaveDialog.cpp
+	Dialog/PSPSaveDialog.c
 	Dialog/PSPScreenshotDialog.c
-	Dialog/SavedataParam.cpp
+	Dialog/SavedataParam.c
 	Dialog/SavedataParam.h
 	ELF/ElfReader.c
 	ELF/ElfReader.h
@@ -397,7 +397,7 @@ add_library(Core STATIC
 	HLE/sceUsbGps.h
 	HLE/sceUsbMic.c
 	HLE/sceUsbMic.h
-	HLE/sceUtility.cpp
+	HLE/sceUtility.c
 	HLE/sceUtility.h
 	HLE/sceVaudio.c
 	HLE/sceVaudio.h

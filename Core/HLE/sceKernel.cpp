@@ -298,7 +298,7 @@ void __KernelDoState(PointerWrap &p)
 		__SasDoState(&p);
 		__SslDoState(&p);
 		__UmdDoState(&p);
-		__UtilityDoState(p);
+		__UtilityDoState(&p);
 		__UsbDoState(&p);
 		__VaudioDoState(&p);
 		__HeapDoState(&p);

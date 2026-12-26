@@ -24,8 +24,6 @@
 #include "Common/Swap.h"
 
 void Do(PointerWrap &p, std::string &x);
-void Do(PointerWrap &p, std::wstring &x);  // DEPRECATED, do not save wstrings
-void Do(PointerWrap &p, std::u16string &x);
 
 void Do(PointerWrap &p, tm &t);
 

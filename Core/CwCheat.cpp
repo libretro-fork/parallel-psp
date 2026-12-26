@@ -21,7 +21,6 @@
 #include "Core/MIPS/JitCommon/JitCommon.h"
 
 #ifdef _WIN32
-#include "Common/Data/Encoding/Utf8.h"
 #endif
 
 // Cache invalidation

@@ -20,7 +20,6 @@
 #include <algorithm>
 #include <cstring>
 
-#include "Common/Data/Encoding/Utf8.h"
 #include "Common/Log/LogManager.h"
 
 #if PPSSPP_PLATFORM(WINDOWS)

@@ -34,7 +34,6 @@
 #include "Common/CPUDetect.h"
 #include "Common/StringUtils.h"
 #include "Common/File/FileUtil.h"
-#include "Common/Data/Encoding/Utf8.h"
 
 #if PPSSPP_PLATFORM(WINDOWS) 
 #if PPSSPP_PLATFORM(UWP)
@@ -47,16 +46,14 @@ std::string GetCPUBrandString() {
 	std::string cpu_string;
 	
 	HKEY key;
-	LSTATUS result = RegOpenKeyEx(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", 0, KEY_READ, &key);
+	LSTATUS result = RegOpenKeyExA(HKEY_LOCAL_MACHINE, "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", 0, KEY_READ, &key);
 	if (result == ERROR_SUCCESS) {
-		DWORD size = 0;
+		char name[256];
+		DWORD size = sizeof(name) - 1;
 		DWORD type = REG_SZ;
-		RegQueryValueEx(key, L"ProcessorNameString", NULL, &type, NULL, &size);
-		LPBYTE buff = (LPBYTE)malloc(size);
-		if (buff != NULL) {
-			RegQueryValueEx(key, L"ProcessorNameString", NULL, &type, buff, &size);
-			cpu_string = ConvertWStringToUTF8((wchar_t*)buff);
-			free(buff);
+		if (RegQueryValueExA(key, "ProcessorNameString", NULL, &type, (LPBYTE)name, &size) == ERROR_SUCCESS) {
+			name[size] = '\0';
+			cpu_string = name;
 		}
 		RegCloseKey(key);
 	}

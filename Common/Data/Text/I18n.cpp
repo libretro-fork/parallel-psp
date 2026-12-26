@@ -238,6 +238,10 @@ const char *translate_dialog(const char *name, const char *text) {
 	return T_cstr(I18NCat::DIALOG, name, text);
 }
 
+const char *translate_system(const char *text) {
+	return T_cstr(I18NCat::SYSTEM, text, nullptr);
+}
+
 void osd_message_translated(const char *text, const char *detail) {
 	OSDMessage(OSDType::MESSAGE_ERROR, T(I18NCat::NETWORKING, text), detail);
 }

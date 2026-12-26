@@ -33,10 +33,18 @@ extern "C" {
 /* sceKernel, sceKernelModule */
 void sceKernelExitGame(void);
 u32 sceKernelLoadModule(const char *name, u32 flags, u32 optionAddr);
+u32 sceKernelStartModule(u32 moduleId, u32 argsize, u32 argAddr, u32 returnValueAddr, u32 optionAddr);
 int sceKernelLoadModuleBufferUsbWlan(u32 size, u32 bufPtr, u32 flags, u32 lmoptionPtr);
 /* Loads the program and has it run. False, with an error, if it can't. */
 bool kernel_load_exec(const char *path, char *error, size_t size);
 void kernel_load_ge_dump(const char *path);
+/* Whether a real module, not one of ours, calls itself this. */
+bool kernel_module_is_loaded(const char *name);
+/* Loads and starts one from a file. Its number, or an error, which is in the log. */
+int kernel_run_module(const char *path);
+/* Takes one out again that we brought in, which gives its memory back: a game that unloads its video
+ * libraries before it loads a level counts on that. */
+bool kernel_unload_module(int module);
 /* Which loaded module and section the address falls in, as "EBOOT.BIN.text+1234". */
 bool DescribeModuleAddress(u32 address, char *buffer, size_t bufferSize);
 

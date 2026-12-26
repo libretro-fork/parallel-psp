@@ -21,7 +21,6 @@ enum class OSDType {
 	MESSAGE_SUCCESS,
 	MESSAGE_WARNING,
 	MESSAGE_ERROR,
-	STATUS_ICON,
 };
 
 inline void OSDMessage(OSDType type, std::string_view text, std::string_view text2 = std::string_view()) {

@@ -18,6 +18,9 @@ bit texture formats, colour doubling, scaled and moved texture coordinates
 repeating and clamped, lights and materials, fog, and the colour and alpha
 tests.
 
+stencilload: what alpha there is in memory where the first picture is drawn
+becomes the stencil, to the pixel.
+
     python3 Tools/MakeTestDumps.py [--check] [shading=frame.ppm]
 
 Beside each dump it writes <name>.pixels, the pixels to look at as
@@ -349,6 +352,37 @@ def renderstate():
     return d
 
 
+def stencilload():
+    d = Dump(b'STENCLOAD')
+    d.add(0, init_state())
+    # What is in VRAM before anything is drawn there: black, and 0x80 for alpha in four
+    # rectangles. The renderer makes its stencil of that, and must have it at every edge.
+    rectangles = ((40, 30, 41, 31), (100, 50, 203, 121), (240, 136, 480, 200), (0, 201, 77, 272))
+    memory = bytearray(512 * 272 * 4)
+    for x0, y0, x1, y1 in rectangles:
+        for y in range(y0, y1):
+            memory[(y * 512 + x0) * 4:(y * 512 + x1) * 4] = b'\0\0\0\x80' * (x1 - x0)
+    d.add(7, struct.pack('<I', 0x04000000))
+    d.add(8, bytes(memory))
+    d.registers(setup())
+    d.registers([cmd(0x24, 1), cmd(0xDC, 2 | (0x80 << 8) | (0xFF << 16)), cmd(0xDD, 0)])
+    d.draw(6, [((0.0, 0.0), rgba(0, 255, 0)), ((480.0, 272.0), rgba(0, 255, 0))], smooth=True, through=True)
+    d.registers(STATE_OFF)
+
+    def look(x, y):
+        if 0 <= x < 480 and 0 <= y < 272:
+            within = any(x0 <= x < x1 and y0 <= y < y1 for x0, y0, x1, y1 in rectangles)
+            d.expect.append((x, y, 0x00FF00 if within else 0))
+
+    for x0, y0, x1, y1 in rectangles:
+        x, y = (x0 + x1) // 2, (y0 + y1) // 2
+        for at in ((x0 - 1, y), (x0, y), (x1 - 1, y), (x1, y), (x, y0 - 1), (x, y0), (x, y1 - 1), (x, y1)):
+            if at not in [e[:2] for e in d.expect]:
+                look(*at)
+    d.add(9, struct.pack('<Iii', 0x04000000, 512, 3))
+    return d
+
+
 def shading_cell(index):
     x0 = -0.97 + (index % 8) * 0.245
     y0 = 0.94 - (index // 8) * 0.48
@@ -569,7 +603,7 @@ def read_ppm(path):
 def main():
     status = 0
     recorded = dict(a.split('=', 1) for a in sys.argv[1:] if '=' in a)
-    for name, scene in (('flatshade', flatshade), ('renderstate', renderstate), ('shading', shading)):
+    for name, scene in (('flatshade', flatshade), ('renderstate', renderstate), ('shading', shading), ('stencilload', stencilload)):
         d = scene()
         out = DATA / (name + '.ppdmp')
         listed = out.with_suffix('.pixels')

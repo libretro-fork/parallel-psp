@@ -1309,6 +1309,8 @@ void D3D9Context::SetViewport(const Viewport &viewport) {
 	int w = (int)viewport.Width;
 	int h = (int)viewport.Height;
 	dxstate.viewport.set(x, y, w, h, viewport.MinDepth, viewport.MaxDepth);
+	const float screen[4] = { -1.0f - 1.0f / (float)w, -1.0f - 1.0f / (float)h, 0.0f, 0.0f };
+	device_->SetVertexShaderConstantF(D3D9SC_VS_SCREEN, screen, 1);
 }
 
 void D3D9Context::SetBlendFactor(float color[4]) {

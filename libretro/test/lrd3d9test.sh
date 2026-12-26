@@ -83,7 +83,7 @@ pixels() { sed 's/197,216,[0-9a-f]*;\{0,1\}//; s/274,216,[0-9a-f]*;\{0,1\}//' "$
 for model in 3 2; do
 	device=LRTEST_MODEL=3
 	[ $model = 3 ] || device=LRTEST_SM2=1
-	for scene in flatshade renderstate shading; do
+	for scene in flatshade renderstate shading stencilload; do
 		# (wined3d shades a ps_3_0's colors smooth whatever the state)
 		[ "$scene$model$native" != flatshade3 ] || continue
 		check "$scene, model $model" $scene 12 $device LRTEST_PLAIN=1 LRTEST_OPTIONS=ppsspp_cropto16x9=disabled LRTEST_PIXELS="$(pixels $scene)"

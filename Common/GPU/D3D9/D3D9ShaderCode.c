@@ -1324,10 +1324,11 @@ static void sc_utility_vertex(sc_writer_t *w, const sc_line_t *l, bool bgra)
 	}
 	else if (!strcmp(l->word, "screen"))
 	{
-		/* 0 to 2 across the picture, from 0 to 1 */
+		/* 0 to 2 across the picture, from 0 to 1. A pixel's middle is where its corner is
+		 * elsewhere: the position is moved by the half pixel, and the coordinates not. */
 		sc_op2(w, SC_ADD, SC_RD(0, SC_MXY), position, position);
 		sc_op1(w, SC_MOV, sc_vs_out(w, SC_USAGE_TEXCOORD, 0, SC_MXY), r);
-		sc_op3(w, SC_MAD, SC_RD(0, SC_MXY), r, sc_lit(w, 2.0f), sc_lit(w, -1.0f));
+		sc_op3(w, SC_MAD, SC_RD(0, SC_MXY), r, sc_lit(w, 2.0f), SC_C(D3D9SC_VS_SCREEN));
 		sc_op1(w, SC_MOV, SC_RD(0, SC_MZ), sc_lit(w, 0.0f));
 		sc_op1(w, SC_MOV, SC_RD(0, SC_MW), sc_lit(w, 1.0f));
 	}

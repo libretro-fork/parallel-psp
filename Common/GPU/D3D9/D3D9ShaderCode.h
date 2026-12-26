@@ -56,6 +56,7 @@ enum d3d9sc_model d3d9sc_pick_model(uint32_t vertex_version, uint32_t pixel_vers
 #define D3D9SC_VS_MATAMBIENT       18
 #define D3D9SC_VS_FOGCOEF          21   /* z: the middle of the depth range, 0 to 1 */
 #define D3D9SC_VS_HALFPIXEL        27   /* zw: xywh.xy less the drawing's offset */
+#define D3D9SC_VS_SCREEN           31   /* xy: where "screen" puts the top left, -1 less half a pixel */
 #define D3D9SC_VS_AMBIENT          32
 #define D3D9SC_VS_MATDIFFUSE       33   /* w: 1 where the specular exponent is 0, else 0 */
 #define D3D9SC_VS_MATSPECULAR      34

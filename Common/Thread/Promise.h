@@ -43,7 +43,7 @@ public:
 			rx_->Release();
 	}
 
-	// Returns T if the data is ready, nullptr if it's not.
+	// Returns T if the data is ready, a null one if it's not.
 	// Obviously, can only be used if T is nullable, otherwise it won't compile.
 	T Poll() {
 		if (!rx_)
@@ -51,7 +51,7 @@ public:
 		T data;
 		if (rx_->Poll(&data))
 			return data;
-		return nullptr;
+		return T();
 	}
 
 	T BlockUntilReady() {

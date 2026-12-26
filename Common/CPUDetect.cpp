@@ -43,6 +43,10 @@
 
 #include "Common/CommonWindows.h"
 
+#endif
+
+#if defined(_MSC_VER)
+
 #define _interlockedbittestandset workaround_ms_header_bug_platform_sdk6_set
 #define _interlockedbittestandreset workaround_ms_header_bug_platform_sdk6_reset
 #define _interlockedbittestandset64 workaround_ms_header_bug_platform_sdk6_set64
@@ -60,7 +64,7 @@ void do_cpuid(u32 regs[4], u32 cpuid_leaf) {
 	__cpuid((int *)regs, cpuid_leaf);
 }
 
-#else  // !_WIN32
+#else  // !_MSC_VER
 
 void do_cpuidex(u32 regs[4], u32 cpuid_leaf, u32 ecxval) {
 #if defined(__i386__) && defined(__PIC__)
@@ -82,7 +86,7 @@ void do_cpuid(u32 regs[4], u32 cpuid_leaf)
 	do_cpuidex(regs, cpuid_leaf, 0);
 }
 
-#endif  // !win32
+#endif  // _MSC_VER
 
 // (GCC and clang only give _xgetbv to code built with -mxsave)
 #if defined(__GNUC__) || defined(__clang__)

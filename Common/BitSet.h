@@ -24,7 +24,7 @@ inline u32 ReverseBits32(u32 v) {
 	return v;
 }
 
-#ifdef _WIN32
+#ifdef _MSC_VER
 #include <intrin.h>
 template <typename T>
 inline int CountSetBits(T v) {

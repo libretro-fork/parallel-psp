@@ -54,6 +54,8 @@
 #include "Core/HLE/sceNp2.h"
 #include "Core/HLE/sceNetInet.h"
 #include "Core/HLE/sceNetResolver.h"
+#include "Core/HLE/NetWaits.h"
+#include "Common/Net/WebRequest.h"
 #include "Core/HLE/NetAdhocCommon.h"
 
 #include "Core/MIPS/MIPSCodeUtils.h" // for macros to implement __CreateHLELoop
@@ -289,8 +291,7 @@ bool LoadAutoDNS(std::string_view json) {
 		// Try to look it up in system DNS
 		INFO_LOG(Log::sceNet, "DynDNS requested, trying to resolve '%s'...", dyn_dns.c_str());
 		addrinfo *resolved = nullptr;
-		std::string err;
-		if (!net::DNSResolve(dyn_dns, "", &resolved, err)) {
+		if (!(resolved = net_resolve(dyn_dns.c_str(), nullptr, AF_INET, nullptr))) {
 			ERROR_LOG(Log::sceNet, "Error resolving, falling back to '%s'", dns.c_str());
 		} else if (resolved) {
 			bool found = false;
@@ -316,7 +317,7 @@ bool LoadAutoDNS(std::string_view json) {
 				}
 				}
 			}
-			net::DNSResolveFree(resolved);
+			net_resolve_free(resolved);
 		}
 	}
 
@@ -329,9 +330,14 @@ bool LoadAutoDNS(std::string_view json) {
 	return true;
 }
 
-std::shared_ptr<http::Request> g_infraDL;
+static download_t *g_infraDL;
 
-static constexpr std::string_view infraDNSUrl = "http://metadata.ppsspp.org/infra-dns.json";
+static void DropInfraDownload() {
+	download_free(g_infraDL);
+	g_infraDL = nullptr;
+}
+
+static const char *const infraDNSUrl = "http://metadata.ppsspp.org/infra-dns.json";
 
 void StartInfraJsonDownload() {
 	if (!g_Config.bInfrastructureAutoDNS) {
@@ -343,8 +349,8 @@ void StartInfraJsonDownload() {
 	}
 
 	if (!g_Config.bDontDownloadInfraJson) {
-		const char * const acceptMime = "application/json, text/*; q=0.9, */*; q=0.8";
-		g_infraDL = g_DownloadManager.StartDownload(infraDNSUrl, Path(), http::RequestFlags::Default, acceptMime);
+		DropInfraDownload();
+		g_infraDL = download_start(infraDNSUrl, "application/json, text/*; q=0.9, */*; q=0.8", StringFromFormat("PPSSPP/%s", PPSSPP_GIT_VERSION).c_str());
 	}
 }
 
@@ -353,7 +359,7 @@ bool PollInfraJsonDownload(std::string *jsonOutput) {
 		INFO_LOG(Log::sceNet, "Auto DNS disabled, returning success");
 		jsonOutput->clear();
 		// In case there's an old request, get rid of it.
-		g_infraDL.reset();
+		DropInfraDownload();
 		return true;
 	}
 
@@ -367,7 +373,7 @@ bool PollInfraJsonDownload(std::string *jsonOutput) {
 		}
 		*jsonOutput = std::string((const char *)jsonStr.get(), jsonSize);
 		// In case there's an old request, get rid of it.
-		g_infraDL.reset();
+		DropInfraDownload();
 		return true;
 	}
 
@@ -376,39 +382,26 @@ bool PollInfraJsonDownload(std::string *jsonOutput) {
 		return false;
 	}
 
-	if (!g_infraDL->Done()) {
+	if (!download_done(g_infraDL)) {
 		return false;
 	}
 
-	// Steal the contents of the global.
-	std::shared_ptr<http::Request> infraDL;
-	infraDL.swap(g_infraDL);
-
-	// The request is done, but did it fail?
-	if (infraDL->Failed()) {
-		// Then the assets file it is. Because later this will mean that we didn't even get the cached copy.
-		size_t jsonSize = 0;
-		std::unique_ptr<uint8_t[]> jsonStr(g_VFS.ReadFile("infra-dns.json", &jsonSize));
-		if (!jsonStr) {
-			jsonOutput->clear();
-			return true;  // A clear output but returning true means something vent very wrong.
-		}
-		*jsonOutput = std::string((const char *)jsonStr.get(), jsonSize);
-		return true;
+	// The request is done, but did it fail? Then the assets file it is.
+	size_t size = 0;
+	const char *data = download_data(g_infraDL, &size);
+	if (data && size) {
+		*jsonOutput = std::string(data, size);
+	} else {
+		std::unique_ptr<uint8_t[]> jsonStr(g_VFS.ReadFile("infra-dns.json", &size));
+		// A clear output but returning true means something went very wrong.
+		*jsonOutput = jsonStr ? std::string((const char *)jsonStr.get(), size) : std::string();
 	}
-
-	// OK, we actually got data. Load it!
-	infraDL->buffer().TakeAll(jsonOutput);
-	if (jsonOutput->empty()) {
-		_dbg_assert_msg_(false, "Json output is empty!");
-		ERROR_LOG(Log::sceNet, "JSON output is empty! Something went wrong.");
-	}
-
-	// The stolen download falls out of scope and gets destroyed here.
+	DropInfraDownload();
 	return true;
 }
 
-std::string ProcessHostnameWithInfraDNS(const std::string &hostname) {
+extern "C" void infra_dns_rules(const char *host, char *name, size_t nameSize, char *server, size_t serverSize) {
+	const std::string hostname = host;
 	std::string resolvedHostname = hostname;
 
 	// Resolve any aliases. First check the ini file, then check the hardcoded DNS config.
@@ -429,15 +422,7 @@ std::string ProcessHostnameWithInfraDNS(const std::string &hostname) {
 		}
 	}
 
-	// Check if hostname is already an IPv4 address, if so we do not need further lookup. This usually happens
-	// after the mHostToAlias or fixedDNSIter lookups, which effectively both are hardcoded DNS.
-	uint32_t resolvedAddr;
-	if (inet_pton(AF_INET, resolvedHostname.c_str(), &resolvedAddr)) {
-		INFO_LOG(Log::sceNet, "Not looking up '%s', already an IP address.", resolvedHostname.c_str());
-		return resolvedHostname;
-	}
-
-	// Now use the configured primary DNS server to do a lookup.
+	// The configured primary DNS server is to do the lookup, if it is no address yet.
 	// If auto DNS, use the server from that config.
 	std::string dnsServer;
 	if (g_Config.bInfrastructureAutoDNS && !GetInfraDNSConfig().dns.empty()) {
@@ -446,15 +431,8 @@ std::string ProcessHostnameWithInfraDNS(const std::string &hostname) {
 		dnsServer = g_Config.sInfrastructureDNSServer;
 	}
 
-	if (net::DirectDNSLookupIPV4(dnsServer.c_str(), resolvedHostname.c_str(), &resolvedAddr)) {
-		char temp[32];
-		inet_ntop(AF_INET, &resolvedAddr, temp, sizeof(temp));
-		INFO_LOG(Log::sceNet, "Direct lookup of '%s' from '%s' succeeded: %s", resolvedHostname.c_str(), dnsServer.c_str(), temp);
-		return std::string(temp);
-	}
-
-	WARN_LOG(Log::sceNet, "Direct DNS lookup of '%s' at DNS server '%s' failed. Will try OS DNS...", resolvedHostname.c_str(), dnsServer.c_str());
-	return resolvedHostname;
+	truncate_cpy(name, nameSize, resolvedHostname);
+	truncate_cpy(server, serverSize, dnsServer);
 }
 
 void InitLocalhostIP() {
@@ -567,7 +545,7 @@ void __NetInit() {
 	__ResetInitNetLib();
 	__NetApctlInit();
 	__NetCallbackInit();
-	__NetInetInit();
+	__NetWaitsInit();
 }
 
 void __NetApctlShutdown() {
@@ -581,16 +559,14 @@ void __NetApctlShutdown() {
 
 void __NetShutdown() {
 	// A Netconf dialog may have started the json download. Don't leave it running past us.
-	if (g_infraDL) {
-		g_infraDL->Cancel();
-		g_infraDL.reset();
-	}
+	DropInfraDownload();
 
 	// Network Cleanup
 	Net_Term();
 
 	__NetResolverShutdown();
 	__NetInetShutdown();
+	__NetWaitsShutdown();
 	__NetApctlShutdown();
 	__ResetInitNetLib();
 
@@ -683,7 +659,7 @@ void __NetDoState(PointerWrap &p) {
 		apctlProdCodeAddr = 0;
 	}
 
-	__NetInetDoWaitEvent(p, s >= 8);
+	__NetWaitsDoState(&p, s >= 8);
 
 	if (p.mode == p.MODE_READ) {
 		// Let's not change "Inited" value when Loading SaveState in the middle of multiplayer to prevent memory & port leaks

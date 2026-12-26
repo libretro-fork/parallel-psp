@@ -39,7 +39,7 @@
 #include "Core/HLE/sceUtility.h"
 #include "Common/Thread/Thread.h"
 
-namespace net { class CancelToken; }
+#include "Common/Net/NetWait.h"
 
 #define IsMatch(buf1, buf2)	(memcmp(&buf1, &buf2, sizeof(buf1)) == 0)
 
@@ -334,7 +334,7 @@ typedef struct AdhocSocket {
 	void *postofficeHandle; // aemu_postoffice mode handle
 	Thread *connectThread;
 	// Cancelled before a join, so closing doesn't wait out a connect.
-	net::CancelToken *connectCancel;
+	cancel_token_t *connectCancel;
 	// What the connect thread hands back, or null when no attempt was made yet.
 	struct PostofficeConnectState *connectState;
 	void *linkConnect; // a stream over the link that isn't there yet

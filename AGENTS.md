@@ -175,8 +175,9 @@ for it:
    and `libretro/test/expected.sh` what the pspautotests programs print against what a PSP
    printed. `libretro/test/kerneltest.c` runs kernel modules against threads, a clock and
    interrupts of its own, for what no PSP program gets into, and
-   `libretro/test/fstest.c` the devices of the PSP on directories of the host, and `libretro/test/iotest.c` sceIo
-   on those. A system call module in C includes `Core/HLE/HLEC.h`: the guest's memory
+   `libretro/test/fstest.c` the devices of the PSP on directories of the host, `libretro/test/iotest.c` sceIo
+   on those, and `libretro/test/nettest.c` sceNetInet and sceHttp against sockets of the host. What blocks on a
+   network makes the guest's thread wait (`Core/HLE/NetWaits.h`), never the emulator. A system call module in C includes `Core/HLE/HLEC.h`: the guest's memory
    (`Core/MemMapC.h`), the log (`LOG_HLE` for `Log::HLE`), save states (`state_section`), the
    `hleLog*` macros and `HLE_WRAPn`, which take the arguments out of the guest's registers. What
    has a SceUID starts with a `KernelObject` (`Core/HLE/KernelObject.h`), and the threads that

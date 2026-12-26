@@ -483,6 +483,8 @@ add_library(libretro-common STATIC
 	libretro/libretro-common/formats/png/rpng_encode.c
 	libretro/libretro-common/formats/zip/rzip_archive.c
 	libretro/libretro-common/memmap/memmap.c
+	libretro/libretro-common/net/net_compat.c
+	libretro/libretro-common/net/net_socket.c
 	libretro/libretro-common/queues/retro_spsc.c
 	libretro/libretro-common/queues/retro_waitable_spsc.c
 	libretro/libretro-common/rthreads/retro_asym_eventcount.c

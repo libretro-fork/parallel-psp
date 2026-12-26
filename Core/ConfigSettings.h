@@ -7,7 +7,6 @@
 
 class Path;
 class Section;  // ini file section
-struct UrlEncoder;
 
 enum class CfgFlag : u8 {
 	DEFAULT = 0,

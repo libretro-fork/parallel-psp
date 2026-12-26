@@ -94,11 +94,12 @@ jobs:
     - name: Check the software renderer jit
       shell: msys2 {0}
       run: |
-        make -C libretro -f Makefile -j4 platform=win test/softjitabitest test/texdecodetest test/gluploadtest test/videomemtest test/indexboundstest test/tesscachetest test/extlibtest
+        make -C libretro -f Makefile -j4 platform=win test/softjitabitest test/texdecodetest test/gluploadtest test/videomemtest test/indexboundstest test/tesscachetest test/extlibtest test/nettest
         libretro/test/softjitabitest.exe
         libretro/test/texdecodetest.exe
         libretro/test/gluploadtest.exe
         libretro/test/videomemtest.exe
+        libretro/test/nettest.exe
         libretro/test/indexboundstest.exe
         libretro/test/tesscachetest.exe
         libretro/test/extlibtest.exe

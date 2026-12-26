@@ -69,7 +69,6 @@ SOURCES_CXX += \
 	$(COMMONDIR)/File/Path.cpp \
 	$(COMMONDIR)/File/FileUtil.cpp \
 	$(COMMONDIR)/File/PositionalFile.c \
-	$(COMMONDIR)/File/FileDescriptor.cpp \
 	$(COMMONDIR)/File/DirListing.cpp \
 	$(COMMONDIR)/GPU/thin3d.cpp \
 	$(COMMONDIR)/GPU/Shader.cpp \
@@ -100,23 +99,19 @@ SOURCES_CXX += \
 	$(COMMONDIR)/GPU/Vulkan/VulkanGraphicsContext.cpp \
 	$(COMMONDIR)/Math/math_util.cpp \
 	$(COMMONDIR)/Math/lin/matrix4x4.cpp \
-	$(COMMONDIR)/Net/HTTPClient.cpp \
-	$(COMMONDIR)/Net/HTTPRequest.cpp \
-	$(COMMONDIR)/Net/Cancel.cpp \
-	$(COMMONDIR)/Net/NetBuffer.cpp \
-	$(COMMONDIR)/Net/Resolve.cpp \
-	$(COMMONDIR)/Net/URL.cpp \
 	$(COMMONDIR)/Render/TextureAtlas.cpp \
 	$(COMMONDIR)/Serialize/Serializer.cpp \
 	$(COMMONDIR)/Thread/ThreadUtil.cpp \
 	$(COMMONDIR)/Thread/ParkingLot.cpp \
 	$(COMMONDIR)/Thread/Thread.cpp \
+	$(COMMONDIR)/Net/WebRequest.c \
+	$(COMMONDIR)/Net/NetWait.c \
+	$(COMMONDIR)/Net/Resolve.c \
 	$(COMMONDIR)/Thread/Workers.c \
 	$(COMMONDIR)/System/Display.cpp \
 	$(COMMONDIR)/System/OSD.c \
 	$(COMMONDIR)/ArmCPUDetect.cpp \
 	$(COMMONDIR)/CPUDetect.cpp \
-	$(COMMONDIR)/Buffer.cpp \
 	$(COMMONDIR)/ExceptionHandlerSetup.cpp \
 	$(COMMONDIR)/FakeCPUDetect.cpp \
 	$(COMMONDIR)/Log.cpp \
@@ -261,8 +256,6 @@ SOURCES_CXX += \
 	       $(COREDIR)/Font/PGF.cpp \
 	       $(COREDIR)/HLE/HLE.cpp \
 	       $(COREDIR)/HLE/KUBridge.c \
-	       $(COREDIR)/HLE/NetInetConstants.cpp \
-	       $(COREDIR)/HLE/SocketManager.cpp \
 	       $(COREDIR)/HLE/Plugins.cpp \
 	       $(COREDIR)/HLE/sceSha256.c \
 	       $(COREDIR)/HLE/sceSircs.c \
@@ -294,11 +287,15 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceFont.cpp \
 	       $(COREDIR)/HLE/sceHeap.c \
 	       $(COREDIR)/HLE/sceHprm.c \
-	       $(COREDIR)/HLE/sceHttp.cpp \
 	       $(COREDIR)/HLE/sceImpose.c \
 	       $(COREDIR)/HLE/sceIo.c \
 	       $(COREDIR)/HLE/sceUsbMic.c \
 	       $(COREDIR)/HLE/sceJpeg.c \
+	       $(COREDIR)/HLE/sceHttp.c \
+	       $(COREDIR)/HLE/sceNetInet.c \
+	       $(COREDIR)/HLE/sceNetResolver.c \
+	       $(COREDIR)/HLE/NetInetConstants.c \
+	       $(COREDIR)/HLE/NetWaits.c \
 	       $(COREDIR)/HLE/sceMpeg.c \
 	       $(COREDIR)/HLE/sceMpegbase.c \
 	       $(COREDIR)/HLE/scePsmf.c \
@@ -326,8 +323,6 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceNetAdhoc.cpp \
 	       $(COREDIR)/HLE/sceNetAdhocMatching.cpp \
 	       $(COREDIR)/HLE/sceNetApctl.cpp \
-	       $(COREDIR)/HLE/sceNetInet.cpp \
-	       $(COREDIR)/HLE/sceNetResolver.cpp \
 	       $(COREDIR)/HLE/proAdhocServer.cpp \
 	       $(COREDIR)/HLE/proAdhoc.cpp \
 	       $(COREDIR)/HLE/AdhocLinkState.cpp \
@@ -636,6 +631,8 @@ SOURCES_C += $(LIBRETROCOMMONDIR)/formats/aac/raac.c \
 
 SOURCES_C += $(LIBRETROCOMMONDIR)/features/features_cpu.c \
              $(LIBRETROCOMMONDIR)/memmap/memmap.c \
+             $(LIBRETROCOMMONDIR)/net/net_compat.c \
+             $(LIBRETROCOMMONDIR)/net/net_socket.c \
              $(LIBRETROCOMMONDIR)/queues/retro_spsc.c \
              $(LIBRETROCOMMONDIR)/queues/retro_waitable_spsc.c \
              $(LIBRETROCOMMONDIR)/rthreads/retro_asym_eventcount.c \

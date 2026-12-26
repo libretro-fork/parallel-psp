@@ -235,10 +235,10 @@ add_library(Core STATIC
 	HLE/AtracBase.h
 	HLE/AtracCtx.c
 	HLE/AtracCtx2.c
-	HLE/NetInetConstants.cpp
+	HLE/NetInetConstants.c
 	HLE/NetInetConstants.h
-	HLE/SocketManager.cpp
-	HLE/SocketManager.h
+	HLE/NetWaits.c
+	HLE/NetWaits.h
 	HLE/sceAtrac.c
 	HLE/sceAtrac.h
 	HLE/sceAudio.c
@@ -273,7 +273,7 @@ add_library(Core STATIC
 	HLE/sceHeap.h
 	HLE/sceHprm.c
 	HLE/sceHprm.h
-	HLE/sceHttp.cpp
+	HLE/sceHttp.c
 	HLE/sceHttp.h
 	HLE/sceImpose.c
 	HLE/sceImpose.h
@@ -328,11 +328,11 @@ add_library(Core STATIC
 	HLE/sceNetAdhoc.h
 	HLE/sceNetAdhocMatching.cpp
 	HLE/sceNetAdhocMatching.h
-	HLE/sceNetInet.cpp
+	HLE/sceNetInet.c
 	HLE/sceNetInet.h
 	HLE/sceNetApctl.cpp
 	HLE/sceNetApctl.h
-	HLE/sceNetResolver.cpp
+	HLE/sceNetResolver.c
 	HLE/sceNetResolver.h
 	HLE/proAdhoc.h
 	HLE/proAdhoc.cpp

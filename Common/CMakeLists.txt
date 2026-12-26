@@ -116,8 +116,6 @@ add_library(Common STATIC
 	File/FileUtil.h
 	File/DirListing.cpp
 	File/DirListing.h
-	File/FileDescriptor.cpp
-	File/FileDescriptor.h
 	GPU/GraphicsContext.h
 	GPU/DataFormat.h
 	GPU/MiscTypes.h
@@ -191,19 +189,13 @@ add_library(Common STATIC
 	Math/lin/vec3.h
 	Math/math_util.cpp
 	Math/math_util.h
-	Net/HTTPClient.cpp
-	Net/HTTPClient.h
-	Net/HTTPRequest.cpp
-	Net/HTTPRequest.h
-	Net/Cancel.cpp
-	Net/Cancel.h
-	Net/NetBuffer.cpp
-	Net/NetBuffer.h
-	Net/Resolve.cpp
+	Net/WebRequest.c
+	Net/WebRequest.h
+	Net/NetWait.c
+	Net/NetWait.h
+	Net/Resolve.c
 	Net/Resolve.h
 	Net/SocketCompat.h
-	Net/URL.cpp
-	Net/URL.h
 	Render/TextureAtlas.cpp
 	Render/TextureAtlas.h
 	System/Display.cpp
@@ -223,8 +215,6 @@ add_library(Common STATIC
 	Thread/Workers.c
 	BitScan.h
 	BitSet.h
-	Buffer.h
-	Buffer.cpp
 	CodeBlock.h
 	Common.h
 	CommonFuncs.h

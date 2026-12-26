@@ -38,7 +38,7 @@
 
 #include "Common/File/FileUtil.h"
 #include "Common/Net/Resolve.h"
-#include "Common/Net/Cancel.h"
+#include "Common/Net/NetWait.h"
 #include "Core/Instance.h"
 #include "Core/Core.h"
 #include "Core/Config.h"
@@ -63,17 +63,17 @@ SceNetAdhocctlGameNode * _db_game = NULL;
 retro_atomic_int_t adhocServerRunning{ 0 };
 Thread adhocServerThread;
 // Made once before the first start and kept, so a wake never races a free.
-static net::WakeSocket *adhocServerWake;
+static wake_socket_t adhocServerWake;
+static retro_atomic_int_t adhocServerCanWake{ 0 };
 
 void AdhocServerPrepare() {
-	if (!adhocServerWake)
-		adhocServerWake = new net::WakeSocket();
+	if (!retro_atomic_load_acquire_int(&adhocServerCanWake) && wake_socket_open(&adhocServerWake))
+		retro_atomic_store_release_int(&adhocServerCanWake, 1);
 }
 
 void AdhocServerWake() {
-	net::WakeSocket *wake = adhocServerWake;
-	if (wake)
-		wake->Wake();
+	if (retro_atomic_load_acquire_int(&adhocServerCanWake))
+		wake_socket_wake(&adhocServerWake);
 }
 
 // Crosslink database for cross region Adhoc play
@@ -1675,7 +1675,7 @@ int proAdhocServerThread(int port) // (int argc, char * argv[])
 	// Result
 	int result = 0;
 
-	if (net::HostPortExists(g_Config.sProAdhocServer, SERVER_PORT, 200)) {
+	if (net_host_port_exists(g_Config.sProAdhocServer.c_str(), SERVER_PORT, 200)) {
 		INFO_LOG(Log::sceNet, "AdhocServer: Skipped starting because the server is already available");
 		return 0;
 	}
@@ -2089,14 +2089,14 @@ int server_loop(int server)
 			continue;
 
 		// Wait for a login, data from a user, the stop wake, or the first user timeout.
-		const double timeout = nextTimeout > 0 ? (double)nextTimeout : -1.0;
-		const net::WaitResult wait = net::WaitSocketsOrWake(socks.data(), nullptr, (int)socks.size(), false, timeout, adhocServerWake);
-		if (wait == net::WaitResult::FAILED) {
+		const int timeout = nextTimeout > 0 ? (int)nextTimeout * 1000 : NET_WAIT_FOREVER;
+		const wake_socket_t *wake = retro_atomic_load_acquire_int(&adhocServerCanWake) ? &adhocServerWake : nullptr;
+		if (net_wait(socks.data(), nullptr, (int)socks.size(), false, timeout, wake, nullptr) == NET_WAIT_FAILED) {
 			ERROR_LOG(Log::sceNet, "AdhocServer: wait failed, stopping");
 			break;
 		}
-		if (adhocServerWake)
-			adhocServerWake->Drain();
+		if (wake)
+			wake_socket_drain(&adhocServerWake);
 	}
 
 	// Free User Database Memory

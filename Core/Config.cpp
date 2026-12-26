@@ -25,8 +25,6 @@
 #include "ppsspp_config.h"
 
 #include "Common/GPU/OpenGL/GLFeatures.h"
-#include "Common/Net/HTTPClient.h"
-#include "Common/Net/URL.h"
 
 #include "Common/Log.h"
 #include "Common/Thread/ThreadUtil.h"
@@ -54,7 +52,6 @@
 #include "GPU/Common/FramebufferManagerCommon.h"
 
 // TODO: Find a better place for this.
-http::RequestManager g_DownloadManager;
 
 Config g_Config;
 
@@ -476,7 +473,6 @@ void Config::Load() {
 		bUpdatedInstanceCounter = true;
 	}
 
-	g_DownloadManager.SetUserAgent(StringFromFormat("PPSSPP/%s", PPSSPP_GIT_VERSION));
 
 	bool exists;
 	iniFilename_ = FindConfigFile(Path(), "ppsspp.ini", &exists);

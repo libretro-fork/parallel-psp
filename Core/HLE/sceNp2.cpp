@@ -24,6 +24,9 @@
 #include "Core/HLE/sceNet.h"
 #include "Core/HLE/sceNp.h"
 #include "Core/HLE/sceNp2.h"
+#include "Core/HLE/NetWaits.h"
+#include "Core/HLE/sceNetResolver.h"
+#include "Common/Net/WebRequest.h"
 
 bool npMatching2Inited = false;
 SceNpAuthMemoryStat npMatching2MemStat = {};
@@ -138,123 +141,134 @@ static int sceNpMatching2CreateContext(u32 communicationIdPtr, u32 passPhrasePtr
 	return hleLogError(Log::sceNet, 0, "UNIMPL");
 }
 
+// Whether the game's server is there: the matching service has a file for each title.
+struct NpServerJob {
+	net_job_t job;
+	http_request_t request;
+	host_lookup_t lookup;
+	http_response_t response;
+	int result;
+	char resource[128];
+};
+
+static const char *const npResourceHost = "static-resource.np.community.playstation.net";
+
+static int NoSuchTitle(const char *why) {
+	ERROR_LOG(Log::sceNet, "sceNpMatching2ContextStart: %s", why);
+	return SCE_NP_COMMUNITY_SERVER_ERROR_NO_SUCH_TITLE;
+}
+
+static void NpServerRun(net_job_t *job) {
+	NpServerJob *j = (NpServerJob *)job;
+	host_lookup_run(&j->lookup, &job->cancel);
+	j->request.address = j->lookup.known ? j->lookup.text : j->lookup.name;
+	j->result = http_perform(&j->request, &j->response);
+}
+
+static int NpServerFinish(net_job_t *job, SceUID thread) {
+	NpServerJob *j = (NpServerJob *)job;
+	host_lookup_finish(&j->lookup);
+	// As before: it goes on if there is no server at all.
+	if (j->result == HTTP_NO_CONNECTION)
+		return 0;
+	if (j->result != HTTP_OK || j->response.code != 200)
+		return NoSuchTitle("no matching file");
+	const std::string entity((const char *)j->response.body, j->response.body_size);
+
+	// TODO: Use XML Parser to get the Tag and it's attributes instead of searching for keywords on the string
+	std::string text;
+	size_t ofs = entity.find("titleid=");
+	if (ofs == std::string::npos)
+		return NoSuchTitle("titleid not found");
+
+	ofs += 9;
+	size_t ofs2 = entity.find('"', ofs);
+	text = entity.substr(ofs, ofs2-ofs);
+	INFO_LOG(Log::sceNet, "%s - Title ID: %s", "sceNpMatching2ContextStart", text.c_str());
+
+	int i = 1;
+	while (true) {
+		ofs = entity.find("<agent-fqdn", ++ofs2);
+		if (ofs == std::string::npos) {
+			if (i == 1)
+				return NoSuchTitle("agent-fqdn not found");
+			else
+				break;
+		}
+
+		size_t frontPos = ++ofs;
+		ofs = entity.find("id=", frontPos);
+		if (ofs == std::string::npos)
+			return NoSuchTitle("agent id not found");
+
+		ofs += 4;
+		ofs2 = entity.find('"', ofs);
+		text = entity.substr(ofs, ofs2 - ofs);
+		INFO_LOG(Log::sceNet, "%s - Agent-FQDN#%d ID: %s", "sceNpMatching2ContextStart", i, text.c_str());
+
+		ofs = entity.find("port=", frontPos);
+		if (ofs == std::string::npos)
+			return NoSuchTitle("agent port not found");
+
+		ofs += 6;
+		ofs2 = entity.find('"', ofs);
+		text = entity.substr(ofs, ofs2 - ofs);
+		INFO_LOG(Log::sceNet, "%s - Agent-FQDN#%d Port: %s", "sceNpMatching2ContextStart", i, text.c_str());
+
+		ofs = entity.find("status=", frontPos);
+		if (ofs == std::string::npos)
+			return NoSuchTitle("agent status not found");
+
+		ofs += 8;
+		ofs2 = entity.find('"', ofs);
+		text = entity.substr(ofs, ofs2 - ofs);
+		INFO_LOG(Log::sceNet, "%s - Agent-FQDN#%d Status: %s", "sceNpMatching2ContextStart", i, text.c_str());
+
+		ofs = entity.find('>', ++ofs2);
+		if (ofs == std::string::npos)
+			return NoSuchTitle("agent host not found");
+
+		ofs2 = entity.find("</agent-fqdn", ++ofs);
+		text = entity.substr(ofs, ofs2 - ofs);
+		INFO_LOG(Log::sceNet, "%s - Agent-FQDN#%d Host: %s", "sceNpMatching2ContextStart", i, text.c_str());
+
+		i++;
+	}
+	return 0;
+}
+
+static void NpServerRelease(net_job_t *job) {
+	http_response_free(&((NpServerJob *)job)->response);
+	free(job);
+}
+
 static int sceNpMatching2ContextStart(int ctxId)
 {
 	ERROR_LOG(Log::sceNet, "UNIMPL %s(%d) at %08x", __FUNCTION__, ctxId, currentMIPS->pc);
 	if (!npMatching2Inited)
 		return hleLogError(Log::sceNet, SCE_NP_MATCHING2_ERROR_NOT_INITIALIZED);
 
-	//if (!npMatching2Ctx)
-	//	return hleLogError(Log::sceNet, SCE_NP_MATCHING2_ERROR_CONTEXT_NOT_FOUND); //SCE_NP_MATCHING2_ERROR_INVALID_CONTEXT_ID
-
-	//if (npMatching2Ctx.started)
-	//	return hleLogError(Log::sceNet, SCE_NP_MATCHING2_ERROR_CONTEXT_ALREADY_STARTED);
-
 	// TODO: use sceNpGetUserProfile and check server availability using sceNpService_76867C01
-	//npMatching2Ctx.started = true;
-	Url url("http://static-resource.np.community.playstation.net/np/resource/psp-title/" + std::string(npTitleId.data) + "_00/matching/" + std::string(npTitleId.data) + "_00-matching.xml");
-	http::Client client(&ProcessHostnameWithInfraDNS);
-	net::RequestProgress progress(nullptr);
-	if (!client.Resolve(url.Host().c_str(), url.Port())) {
-		return hleLogError(Log::sceNet, SCE_NP_COMMUNITY_SERVER_ERROR_NO_SUCH_TITLE, "HTTP failed to resolve %s", url.Resource().c_str());
-	}
-
-	client.SetDataTimeout(20.0);
-	if (client.Connect()) {
-		char requestHeaders[4096];
-		snprintf(requestHeaders, sizeof(requestHeaders),
-			"User-Agent: PS3Community-agent/1.0.0 libhttp/1.0.0\r\n");
-
-		DEBUG_LOG(Log::sceNet, "GET URI: %s", url.ToString().c_str());
-		http::RequestParams req(url.Resource(), "*/*");
-		int err = client.SendRequest("GET", req, requestHeaders, &progress);
-		if (err < 0) {
-			client.Disconnect();
-			return hleLogError(Log::sceNet, SCE_NP_COMMUNITY_SERVER_ERROR_NO_SUCH_TITLE, "HTTP GET Error = %d", err);
-		}
-
-		net::Buffer readbuf;
-		std::vector<std::string> responseHeaders;
-		int code = client.ReadResponseHeaders(&readbuf, responseHeaders, &progress);
-		if (code != 200) {
-			client.Disconnect();
-			return hleLogError(Log::sceNet, SCE_NP_COMMUNITY_SERVER_ERROR_NO_SUCH_TITLE, "HTTP Error Code = %d", code);
-		}
-
-		net::Buffer output;
-		int res = client.ReadResponseEntity(&readbuf, responseHeaders, &output, &progress);
-		if (res != 0) {
-			WARN_LOG(Log::sceNet, "Unable to read HTTP response entity: %d", res);
-		}
-		client.Disconnect();
-
-		std::string entity;
-		size_t readBytes = output.size();
-		output.Take(readBytes, &entity);
-
-		// TODO: Use XML Parser to get the Tag and it's attributes instead of searching for keywords on the string
-		std::string text;
-		size_t ofs = entity.find("titleid=");
-		if (ofs == std::string::npos) 
-			return hleLogError(Log::sceNet, SCE_NP_COMMUNITY_SERVER_ERROR_NO_SUCH_TITLE, "titleid not found");
-
-		ofs += 9;
-		size_t ofs2 = entity.find('"', ofs);
-		text = entity.substr(ofs, ofs2-ofs);
-		INFO_LOG(Log::sceNet, "%s - Title ID: %s", __FUNCTION__, text.c_str());
-
-		int i = 1;
-		while (true) {
-			ofs = entity.find("<agent-fqdn", ++ofs2);
-			if (ofs == std::string::npos) {
-				if (i == 1)
-					return hleLogError(Log::sceNet, SCE_NP_COMMUNITY_SERVER_ERROR_NO_SUCH_TITLE, "agent-fqdn not found");
-				else
-					break;
-			}
-
-			size_t frontPos = ++ofs;
-			ofs = entity.find("id=", frontPos);
-			if (ofs == std::string::npos)
-				return hleLogError(Log::sceNet, SCE_NP_COMMUNITY_SERVER_ERROR_NO_SUCH_TITLE, "agent id not found");
-
-			ofs += 4;
-			ofs2 = entity.find('"', ofs);
-			text = entity.substr(ofs, ofs2 - ofs);
-			INFO_LOG(Log::sceNet, "%s - Agent-FQDN#%d ID: %s", __FUNCTION__, i, text.c_str());
-
-			ofs = entity.find("port=", frontPos);
-			if (ofs == std::string::npos)
-				return hleLogError(Log::sceNet, SCE_NP_COMMUNITY_SERVER_ERROR_NO_SUCH_TITLE, "agent port not found");
-
-			ofs += 6;
-			ofs2 = entity.find('"', ofs);
-			text = entity.substr(ofs, ofs2 - ofs);
-			INFO_LOG(Log::sceNet, "%s - Agent-FQDN#%d Port: %s", __FUNCTION__, i, text.c_str());
-
-			ofs = entity.find("status=", frontPos);
-			if (ofs == std::string::npos)
-				return hleLogError(Log::sceNet, SCE_NP_COMMUNITY_SERVER_ERROR_NO_SUCH_TITLE, "agent status not found");
-
-			ofs += 8;
-			ofs2 = entity.find('"', ofs);
-			text = entity.substr(ofs, ofs2 - ofs);
-			INFO_LOG(Log::sceNet, "%s - Agent-FQDN#%d Status: %s", __FUNCTION__, i, text.c_str());
-
-			ofs = entity.find('>', ++ofs2);
-			if (ofs == std::string::npos)
-				return hleLogError(Log::sceNet, SCE_NP_COMMUNITY_SERVER_ERROR_NO_SUCH_TITLE, "agent host not found");
-
-			ofs2 = entity.find("</agent-fqdn", ++ofs);
-			text = entity.substr(ofs, ofs2 - ofs);
-			INFO_LOG(Log::sceNet, "%s - Agent-FQDN#%d Host: %s", __FUNCTION__, i, text.c_str());
-
-			i++;
-		}
-	}
-	hleEatMicro(1000000);
-	// Returning 0x805508A6 (error code inherited from sceNpService_76867C01 which check server availability) if can't check server availability (ie. Fat Princess (US) through http://static-resource.np.community.playstation.net/np/resource/psp-title/NPWR00670_00/matching/NPWR00670_00-matching.xml using User-Agent: "PS3Community-agent/1.0.0 libhttp/1.0.0")
-	return 0;
+	// (ie. Fat Princess (US) through http://static-resource.np.community.playstation.net/np/resource/psp-title/NPWR00670_00/matching/NPWR00670_00-matching.xml)
+	NpServerJob *j = (NpServerJob *)calloc(1, sizeof(NpServerJob));
+	if (!j)
+		return hleLogError(Log::sceNet, SCE_NP_COMMUNITY_SERVER_ERROR_NO_SUCH_TITLE);
+	const std::string title(npTitleId.data, strnlen(npTitleId.data, sizeof(npTitleId.data)));
+	snprintf(j->resource, sizeof(j->resource), "/np/resource/psp-title/%s_00/matching/%s_00-matching.xml", title.c_str(), title.c_str());
+	host_lookup_start(&j->lookup, npResourceHost);
+	j->request.method = "GET";
+	j->request.host = npResourceHost;
+	j->request.port = 80;
+	j->request.resource = j->resource;
+	j->request.user_agent = "PS3Community-agent/1.0.0 libhttp/1.0.0";
+	j->request.connect_tries = 2;
+	j->request.connect_ms = 20000;
+	j->request.data_ms = 20000;
+	j->request.cancel = &j->job.cancel;
+	j->job.run = NpServerRun;
+	j->job.finish = NpServerFinish;
+	j->job.release = NpServerRelease;
+	return hleLogDebug(Log::sceNet, net_job_wait(&j->job, "np matching server"), "waiting");
 }
 
 static int sceNpMatching2ContextStop(int ctxId)

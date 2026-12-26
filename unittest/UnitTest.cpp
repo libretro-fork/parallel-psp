@@ -62,7 +62,6 @@
 #include "Common/Data/Text/Parsers.h"
 #include "Common/Data/Text/WrapText.h"
 #include "Common/Data/Encoding/Utf8.h"
-#include "Common/Buffer.h"
 #include "Common/File/Path.h"
 #include "Common/Log/LogManager.h"
 #include "Common/Math/SIMDHeaders.h"
@@ -2249,16 +2248,6 @@ bool TestCharQueue() {
 	return true;
 }
 
-bool TestBuffer() {
-	Buffer b = Buffer::Void();
-	b.Append("hello");
-	b.Append("world");
-	std::string temp;
-	b.Take(10, &temp);
-	EXPECT_EQ_STR(temp, std::string("helloworld"));
-	return true;
-}
-
 #if PPSSPP_ARCH(SSE2) && (defined(__GNUC__) || defined(__clang__) || defined(__INTEL_COMPILER))
 [[gnu::target("sse4.1")]]
 #endif
@@ -2711,7 +2700,6 @@ TestItem availableTests[] = {
 	TEST_ITEM(IniFile),
 	TEST_ITEM(ColorConv),
 	TEST_ITEM(CharQueue),
-	TEST_ITEM(Buffer),
 	TEST_ITEM(SIMD),
 	TEST_ITEM(CrossSIMD),
 	TEST_ITEM(VolumeFunc),

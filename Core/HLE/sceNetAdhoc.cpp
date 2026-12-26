@@ -34,7 +34,6 @@
 #include "Common/System/OSD.h"
 #include "Common/File/VFS/VFS.h"
 #include "Common/Thread/ThreadUtil.h"
-#include "Common/Net/HTTPRequest.h"
 
 #include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/Config.h"
@@ -56,7 +55,6 @@
 #include "Core/HLE/proAdhocServer.h"
 #include "Core/HLE/NetAdhocCommon.h"
 
-#include "Common/Net/Cancel.h"
 #include "ext/aemu_postoffice_client/postoffice_client.h"
 #include "Core/HLE/adhoc_link.h"
 #include "Core/HLE/AdhocLinkState.h"
@@ -99,7 +97,6 @@ static int64_t relayLastFailure;
 bool trackingRelayFailure = false;
 bool relayDisabled = false;
 bool relayFirstConnect = true;
-// Set by whichever thread loaded the list (the download callback can run elsewhere).
 static retro_atomic_int_t g_serverListLoadedFlag{ 0 };
 
 static void MarkServerListLoaded() {
@@ -124,9 +121,6 @@ static const char *AdhocDataModeToString(AdhocDataMode mode) {
 	return "unknown";
 }
 
-// We download the list and cache it on disk.
-// The URL can also be a local file path, in which case the download doesn't happen. This is only
-// for power users / debugging.
 // The current list, replaced whole by whoever parses a new one. A replaced list is kept until exit
 // instead of freed, since readers copy it without any grace period and it changes a few times
 // per session at most.
@@ -214,71 +208,29 @@ static void LoadFallbackServerList() {
 	MarkServerListLoaded();
 }
 
-void AdhocLoadServerList(AdhocLoadListMode loadMode) {
-	if (loadMode == AdhocLoadListMode::CacheOnlySync) {
-		const AdhocServerList *list = CurrentServerList();
-		if (list && !list->empty()) {
-			return;
-		}
-	}
-
-	// NOTE: If you want to load from a local file, set g_Config.sAdhocServerListUrl directly to the local path.
-	// There's currently no file:// support, as far as I remember.
-
-	if (startsWith(g_Config.sAdhocServerListUrl, "http")) {
-		if (loadMode == AdhocLoadListMode::CacheOnlySync) {
-			LoadFallbackServerList();
-			return;
-		}
-
-		// Download the list.
-		auto dl = g_DownloadManager.StartDownload(g_Config.sAdhocServerListUrl, Path(), http::RequestFlags::Default, nullptr, "adhoc-servers", [url = g_Config.sAdhocServerListUrl](http::Request &request) {
-			if (request.Failed()) {
-				ERROR_LOG(Log::sceNet, "Failed to download adhoc server list from %s, falling back.", url.c_str());
-				LoadFallbackServerList();
-				return;
-			}
-
-			INFO_LOG(Log::sceNet, "Successfully downloaded adhoc server list from %s", url.c_str());
-
-			std::string json;
-			request.buffer().TakeAll(&json);
-			if (!ParseServerListEntriesJSON(std::string_view(json.data(), json.size()))) {
-				LoadFallbackServerList();
-				return;
-			}
-		});
-		MarkServerListLoaded();
-	} else if (!g_Config.sAdhocServerListUrl.empty()) {
-		// Try to read local file.
-		std::string json;
-		Path path(g_Config.sAdhocServerListUrl);
-		if (!File::ReadTextFileToString(path, &json)) {
-			ERROR_LOG(Log::sceNet, "Failed to load list from %s, falling back.", path.ToVisualString().c_str());
-			LoadFallbackServerList();
-			return;
-		}
-		if (!ParseServerListEntriesJSON(std::string_view(json.data(), json.size()))) {
-			LoadFallbackServerList();
-		}
-	} else {
+// The list comes with the assets, or from a local file if the setting has its path. Nothing is downloaded in-game.
+static void AdhocLoadServerList() {
+	std::string json;
+	Path path(g_Config.sAdhocServerListUrl);
+	if (path.empty() || startsWith(g_Config.sAdhocServerListUrl, "http")) {
+		LoadFallbackServerList();
+	} else if (!File::ReadTextFileToString(path, &json)) {
+		ERROR_LOG(Log::sceNet, "Failed to load list from %s, falling back.", path.ToVisualString().c_str());
+		LoadFallbackServerList();
+	} else if (!ParseServerListEntriesJSON(json)) {
 		LoadFallbackServerList();
 	}
 }
 
-std::vector<AdhocServerListEntry> AdhocGetServerList(AdhocLoadListMode loadMode) {
-	if (!retro_atomic_load_acquire_int(&g_serverListLoadedFlag)) {
-		// We're probably in-game - so we don't want to do a download and risk blocking.
-		// Instead we read out of cache, it should be good enough.
-		AdhocLoadServerList(loadMode);
-	}
-
+static std::vector<AdhocServerListEntry> AdhocGetServerList() {
+	if (!retro_atomic_load_acquire_int(&g_serverListLoadedFlag))
+		AdhocLoadServerList();
 	const AdhocServerList *list = CurrentServerList();
 	return list ? *list : AdhocServerList();
 }
 
 static AdhocDataMode AdhocGetServerDataMode(std::string_view server) {
-	std::vector<AdhocServerListEntry> list = AdhocGetServerList(AdhocLoadListMode::CacheOnlySync);
+	std::vector<AdhocServerListEntry> list = AdhocGetServerList();
 	for (const auto &item : list) {
 		if (equals(server, item.host)) {
 			INFO_LOG(Log::sceNet, "server %.*s is in known list, using data mode %s", STR_VIEW(server), AdhocDataModeToString(item.mode));
@@ -1532,8 +1484,9 @@ static int ptp_connect_postoffice(int idx, const char *caller) {
 		// The last attempt is over, so this join returns at once.
 		JoinPostofficeConnect(internal, false);
 
-		internal->connectCancel = new net::CancelToken();
-		const int cancelFd = (int)internal->connectCancel->WakeFd();
+		internal->connectCancel = new cancel_token_t;
+		cancel_token_init(internal->connectCancel);
+		const int cancelFd = (int)internal->connectCancel->wake.fd;
 		PostofficeConnectState *st = new PostofficeConnectState();
 		internal->connectState = st;
 		// The thread only reads the socket's addresses, which don't change while it connects.

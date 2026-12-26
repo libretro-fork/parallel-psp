@@ -164,7 +164,6 @@ void __KernelInit()
 	__UsbCamInit();
 	__UsbMicInit();
 	__OpenPSIDInit();
-	__HttpInit();
 	__NpInit();
 	__RegInit();
 	__NpDrmInit();

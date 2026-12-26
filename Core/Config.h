@@ -31,13 +31,6 @@
 
 extern const char *PPSSPP_GIT_VERSION;
 
-namespace http {
-	class Request;
-	class RequestManager;
-}
-
-struct UrlEncoder;
-
 class Section;
 class IniFile;
 
@@ -271,5 +264,4 @@ std::string CreateRandMAC();
 std::string DefaultProAdhocServer();
 
 // TODO: Find a better place for this.
-extern http::RequestManager g_DownloadManager;
 extern Config g_Config;

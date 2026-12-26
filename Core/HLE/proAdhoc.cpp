@@ -54,7 +54,8 @@
 #include "Core/HLE/sceNetAdhoc.h"
 #include "Core/Instance.h"
 #include "proAdhoc.h"
-#include "Common/Net/Cancel.h"
+#include "Common/Net/NetWait.h"
+#include "Core/HLE/sceNetInet.h"
 
 #include "Core/HLE/NetAdhocCommon.h"
 
@@ -126,17 +127,21 @@ SceNetAdhocctlAdhocId product_code;
 Thread friendFinderThread;
 // Wakes the friend finder's wait when the game side changes something it acts on.
 // Made once before the first start and kept, so a wake never races a free.
-static net::WakeSocket *friendFinderWake;
+static wake_socket_t friendFinderWake;
+static retro_atomic_int_t friendFinderCanWake{ 0 };
 
 void FriendFinderPrepare() {
-	if (!friendFinderWake)
-		friendFinderWake = new net::WakeSocket();
+	if (!retro_atomic_load_acquire_int(&friendFinderCanWake) && wake_socket_open(&friendFinderWake))
+		retro_atomic_store_release_int(&friendFinderCanWake, 1);
 }
 
 void FriendFinderWake() {
-	net::WakeSocket *wake = friendFinderWake;
-	if (wake)
-		wake->Wake();
+	if (retro_atomic_load_acquire_int(&friendFinderCanWake))
+		wake_socket_wake(&friendFinderWake);
+}
+
+static wake_socket_t *FriendFinderWakeSocket() {
+	return retro_atomic_load_acquire_int(&friendFinderCanWake) ? &friendFinderWake : nullptr;
 }
 
 bool PostofficeConnectFinished(AdhocSocket *sock, int *result) {
@@ -170,7 +175,7 @@ bool PostofficeConnectFinished(AdhocSocket *sock, int *result) {
 void JoinPostofficeConnect(AdhocSocket *sock, bool cancel) {
 	if (sock->connectThread != NULL) {
 		if (cancel && sock->connectCancel != NULL)
-			sock->connectCancel->Cancel();
+			cancel_token_cancel(sock->connectCancel);
 		sock->connectThread->join();
 		delete sock->connectThread;
 		sock->connectThread = NULL;
@@ -183,6 +188,8 @@ void JoinPostofficeConnect(AdhocSocket *sock, bool cancel) {
 	PostofficeConnectFinished(sock);
 	delete sock->connectState;
 	sock->connectState = NULL;
+	if (sock->connectCancel)
+		cancel_token_free(sock->connectCancel);
 	delete sock->connectCancel;
 	sock->connectCancel = NULL;
 }
@@ -1376,9 +1383,9 @@ static int FriendFinderConnect(const FriendFinderLogin &login, const SockAddrIN4
 			// Writable, the timeout, or a wake to recheck the above.
 			const u64 waited = HOST_CLOCK_USEC() - startTime;
 			uintptr_t waitSock = (uintptr_t)(intptr_t)sock;
-			const double left = waited < (u64)adhocDefaultTimeout ? (adhocDefaultTimeout - waited) / 1000000.0 : 0.0;
-			if (net::WaitSocketsOrWake(&waitSock, nullptr, 1, true, left, friendFinderWake) == net::WaitResult::CANCELLED) {
-				friendFinderWake->Drain();
+			const int left = waited < (u64)adhocDefaultTimeout ? (int)((adhocDefaultTimeout - waited + 999) / 1000) : 0;
+			if (net_wait(&waitSock, nullptr, 1, true, left, FriendFinderWakeSocket(), nullptr) == NET_WAIT_CANCELLED) {
+				wake_socket_drain(&friendFinderWake);
 				continue;
 			}
 			done = (IsSocketReady(sock, false, true) > 0);
@@ -1456,11 +1463,10 @@ int friendFinder() {
 
 	// Resolve and cache AdhocServer DNS
 	addrinfo* resolved = nullptr;
-	std::string err;
 	SockAddrIN4 serverIP{};
 	serverIP.in.sin_family = AF_INET;
 	serverIP.in.sin_addr.s_addr = INADDR_NONE;
-	if (g_Config.bEnableWlan && !net::DNSResolve(g_Config.sProAdhocServer, "", &resolved, err)) {
+	if (g_Config.bEnableWlan && !(resolved = net_resolve(g_Config.sProAdhocServer.c_str(), nullptr, AF_UNSPEC, nullptr))) {
 		ERROR_LOG(Log::sceNet, "DNS Error Resolving %s\n", g_Config.sProAdhocServer.c_str());
 		OSDMessage(OSDType::MESSAGE_ERROR, std::string(n->T("DNS Error Resolving")) + g_Config.sProAdhocServer);
 	}
@@ -1472,7 +1478,7 @@ int friendFinder() {
 				break;
 			}
 		}
-		net::DNSResolveFree(resolved);
+		net_resolve_free(resolved);
 	}
 	serverIP.in.sin_port = htons(SERVER_PORT);
 	{
@@ -1571,22 +1577,22 @@ int friendFinder() {
 		// Wait for the server, the game side (FriendFinderWake), or the next ping.
 		uintptr_t sock = (uintptr_t)(intptr_t)-1;
 		bool forWrite = false;
-		double timeout = -1.0;
+		int timeout = NET_WAIT_FOREVER;
 		if (connected && MetaSocket() != (int)INVALID_SOCKET) {
 			sock = (uintptr_t)(intptr_t)MetaSocket();
 			const u64 t = HOST_CLOCK_USEC();
 			s64 left = PSP_ADHOCCTL_PING_TIMEOUT - static_cast<s64>(t - lastping);
 			// A ping that is due but couldn't go out waits for the socket to take it.
 			forWrite = left <= 0;
-			timeout = forWrite ? -1.0 : std::max(left, (s64)0) / 1000000.0;
+			timeout = forWrite ? NET_WAIT_FOREVER : (int)((left + 999) / 1000);
 		}
-		const net::WaitResult wait = net::WaitSocketsOrWake(&sock, nullptr, 1, forWrite, timeout, friendFinderWake);
-		if (wait == net::WaitResult::FAILED && sock == (uintptr_t)(intptr_t)-1) {
+		const int wait = net_wait(&sock, nullptr, 1, forWrite, timeout, FriendFinderWakeSocket(), nullptr);
+		if (wait == NET_WAIT_FAILED && sock == (uintptr_t)(intptr_t)-1) {
 			ERROR_LOG(Log::sceNet, "FriendFinder: nothing to wait on (no wake socket), stopping");
 			break;
 		}
-		if (friendFinderWake)
-			friendFinderWake->Drain();
+		if (FriendFinderWakeSocket())
+			wake_socket_drain(&friendFinderWake);
 	}
 
 	// Log Shutdown
@@ -2098,6 +2104,32 @@ bool isLoopbackIP(uint32_t ip) {
 
 bool isBroadcastIP(uint32_t ip, const uint32_t subnetmask) {
 	return (ip == (ip | (~subnetmask)));
+}
+
+extern "C" bool adhoc_server_is_local(void) {
+	return isLocalServer;
+}
+
+extern "C" bool adhoc_server_enabled(void) {
+	return g_Config.bEnableAdhocServer;
+}
+
+extern "C" bool adhoc_local_ip(u32 *ip) {
+	sockaddr_in addr{};
+	if (getLocalIp(&addr) != 0)
+		return false;
+	*ip = addr.sin_addr.s_addr;
+	return true;
+}
+
+extern "C" int adhoc_peers(u32 *ips, int most) {
+	int count = 0;
+	// Does skipping timed out friends cause desync when players move group at the time an MP game started?
+	for (SceNetAdhocctlPeerInfo *peer = friends; peer && count < most; peer = peer->next) {
+		if (peer->last_recv != 0)
+			ips[count++] = peer->ip_addr;
+	}
+	return count;
 }
 
 void getLocalMac(SceNetEtherAddr * addr){

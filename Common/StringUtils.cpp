@@ -37,7 +37,6 @@
 #include <iomanip>
 #include <cctype>
 
-#include "Common/Buffer.h"
 #include "Common/StringUtils.h"
 
 size_t truncate_cpy(char *dest, size_t destSize, const char *src) {
@@ -201,43 +200,24 @@ std::string_view KeepIncludingLast(std::string_view s, char c) {
 }
 
 void DataToHexString(const uint8_t *data, size_t size, std::string *output, bool lineBreaks) {
-	Buffer buffer;
+	output->clear();
 	for (size_t i = 0; i < size; i++) {
 		if (i && !(i & 15) && lineBreaks)
-			buffer.Printf("\n");
-		buffer.Printf("%02x ", data[i]);
+			*output += '\n';
+		*output += StringFromFormat("%02x ", data[i]);
 	}
-	buffer.TakeAll(output);
 }
 
 void DataToHexString(int indent, uint32_t startAddr, const uint8_t* data, size_t size, std::string *output) {
-	Buffer buffer;
-	size_t i = 0;
-	for (; i < size; i++) {
-		if (i && !(i & 15)) {
-			buffer.Printf(" ");
-			for (size_t j = i - 16; j < i; j++) {
-				buffer.Printf("%c", ((data[j] < 0x20) || (data[j] > 0x7e)) ? 0x2e : data[j]);
-			}
-			buffer.Printf("\n");
-		}
-		if (!(i & 15))
-			buffer.Printf("%*s%08x  ", indent, "", (u32)(startAddr + i));
-		buffer.Printf("%02x ", data[i]);
+	output->clear();
+	for (size_t row = 0; row < size; row += 16) {
+		*output += StringFromFormat("%s%*s%08x  ", row ? "\n" : "", indent, "", (uint32_t)(startAddr + row));
+		for (size_t i = row; i < row + 16; i++)
+			*output += i < size ? StringFromFormat("%02x ", data[i]) : "   ";
+		*output += ' ';
+		for (size_t i = row; i < row + 16 && i < size; i++)
+			*output += data[i] < 0x20 || data[i] > 0x7e ? '.' : (char)data[i];
 	}
-	if (size & 15) {
-		size_t padded_size = ((size - 1) | 15) + 1;
-		for (size_t j = size; j < padded_size; j++) {
-			buffer.Printf("   ");
-		}
-	}
-	if (size > 0) {
-		buffer.Printf(" ");
-		for (size_t j = (size - 1ULL) & ~UINT64_C(0xF); j < size; j++) {
-			buffer.Printf("%c", ((data[j] < 0x20) || (data[j] > 0x7e)) ? 0x2e : data[j]);
-		}
-	}
-	buffer.TakeAll(output);
 }
 
 std::string StringFromFormat(const char* format, ...) {

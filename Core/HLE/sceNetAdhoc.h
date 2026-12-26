@@ -118,13 +118,6 @@ struct AdhocServerListEntry {
 	AdhocDataMode mode = AdhocDataMode::P2P;
 };
 
-enum class AdhocLoadListMode {
-	CacheOnlySync,
-	AllSourcesAsync,
-};
-
-void AdhocLoadServerList(AdhocLoadListMode loadMode);
-std::vector<AdhocServerListEntry> AdhocGetServerList(AdhocLoadListMode loadMode);
 
 class PointerWrap;
 

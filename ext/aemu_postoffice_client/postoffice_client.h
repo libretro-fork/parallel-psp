@@ -1,10 +1,10 @@
 #ifndef __POSTOFFICE_CLIENT_H
 #define __POSTOFFICE_CLIENT_H
 
-#include <stdbool.h>
+#include <boolean.h>
 #include <stdint.h>
 
-// current limits on send/recv calls
+/* current limits on send/recv calls */
 #define AEMU_POSTOFFICE_PDP_BLOCK_MAX (10 * 1024)
 #define AEMU_POSTOFFICE_PTP_BLOCK_MAX (50 * 1024)
 
@@ -19,13 +19,13 @@ enum aemu_postoffice_client_errors {
 };
 
 struct aemu_post_office_sock_addr{
-	uint32_t addr; // network order
-	uint16_t port; // network order
+	uint32_t addr; /* network order */
+	uint16_t port; /* network order */
 };
 
 struct aemu_post_office_sock6_addr{
-	uint8_t addr[16]; // network order
-	uint16_t port; // network order
+	uint8_t addr[16]; /* network order */
+	uint16_t port; /* network order */
 };
 
 #ifdef __cplusplus

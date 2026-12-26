@@ -28,7 +28,6 @@ u32 matchingThreadHackAddr;
 u32 matchingThreadCode[3];
 
 int netAdhocEnterGameModeTimeout = 15000000; /* 15 sec as default timeout, to wait for all players to join */
-int IsAdhocctlInCB;
 bool g_adhocServerConnected;
 bool g_adhocServerLoginFailed;
 

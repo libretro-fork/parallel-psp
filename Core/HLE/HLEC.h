@@ -100,6 +100,10 @@ size_t HLEFormatLogArgs(const MIPSState *mips, char *message, size_t sz, const c
 /* Before a call of another module's function, or of one that is in a table twice: the log has its
  * name until it ends. */
 void hle_push_call(const char *module, const char *func);
+/* The same where a timed event can be the caller, which has no end that puts the log right: what the
+ * first returns goes to the second, after the call. */
+int hle_begin_call(const char *module, const char *func);
+void hle_end_call(int depth);
 /* Every system call ends with one of these, once: the log macros below do it. */
 void hleLeave(void);
 void hleEatCycles(int cycles);

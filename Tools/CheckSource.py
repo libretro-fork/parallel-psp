@@ -26,7 +26,7 @@ NOT_C89 = ("ext/libkirk/", "ext/sfmt19937/", "ext/aemu_postoffice_client/",
 # How long a socket on a real network has been silent, and where the calendar
 # starts when the frontend has none. Nothing else asks the host what time it is.
 CLOCKS_ALLOWED = ("Common/HostClock.h", "Common/Net/NetWait.c",
-                  "Core/HLE/proAdhoc.cpp", "Core/HLE/AdhocServer.c",
+                  "Core/HLE/proAdhoc.c", "Core/HLE/AdhocServer.c",
                   "Core/HLE/sceNetAdhoc.cpp", "Core/HLE/sceRtc.c")
 CLOCKS = re.compile(r"\b(time\s*\(\s*(?:NULL|nullptr|0|&\w+)\s*\)|gettimeofday|clock_gettime|clock\s*\(\s*\)"
                     r"|QueryPerformanceCounter|GetTickCount(?:64)?|GetSystemTime\w*|GetLocalTime|timeGetTime"

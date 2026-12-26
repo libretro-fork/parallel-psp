@@ -1,12 +1,14 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
+#include <map>
 
 #include "Common/Serialize/Serializer.h"
-#include "Common/Serialize/SerializeDeque.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/Serialize/SerializeMap.h"
 #include "Core/HLE/AdhocLinkState.h"
+#include "Core/HLE/GameMode.h"
 #include "Core/HLE/NetAdhocCommon.h"
 #include "Core/HLE/adhoc_link.h"
 #include "Core/HLE/proAdhoc.h"
@@ -18,17 +20,7 @@
 extern std::map<u64, AdhocSocketRequest> adhocSocketRequests;
 extern std::map<u64, AdhocSendTargets> sendTargetPeers;
 extern std::deque<std::pair<u32, u32>> adhocctlEvents;
-extern std::deque<MatchingArgs> matchingEvents;
-extern bool netAdhocMatchingInited;
-extern bool netAdhocInited;
-extern bool netAdhocctlInited;
-extern bool serverHasRelay;
 extern bool relayDisabled;
-extern SceNetAdhocctlScanInfo *newnetworks;
-extern int netAdhocMatchingStarted;
-extern int gameModeSocket;
-extern int gameModeBuffSize;
-extern u8 *gameModeBuffer;
 
 // Bytes as they are: many of the structures are packed, so no references into them.
 #define DO_BYTES(field) p.DoVoid((void *)&(field), (int)sizeof(field))
@@ -186,27 +178,6 @@ static void DoBlockedCalls(PointerWrap &p) {
 	}
 }
 
-static void DoPorts(PointerWrap &p, std::map<SceNetEtherAddr, u16_le> &ports) {
-	u32 count = (u32)ports.size();
-	Do(p, count);
-	if (p.mode == p.MODE_READ)
-		ports.clear();
-	auto it = ports.begin();
-	for (u32 i = 0; i < count && p.error != p.ERROR_FAILURE; i++) {
-		SceNetEtherAddr mac{};
-		u16_le port = 0;
-		if (p.mode != p.MODE_READ) {
-			mac = it->first;
-			port = it->second;
-			++it;
-		}
-		DO_BYTES(mac);
-		DO_BYTES(port);
-		if (p.mode == p.MODE_READ)
-			ports[mac] = port;
-	}
-}
-
 static void DoGameMode(PointerWrap &p) {
 	Do(p, adhocctlCurrentMode);
 	Do(p, gameModeSocket);
@@ -219,120 +190,6 @@ static void DoGameMode(PointerWrap &p) {
 	gamemode_do_state(&p);
 }
 
-static void FreeMessages(ThreadMessage *msg) {
-	while (msg) {
-		ThreadMessage *next = msg->next;
-		free(msg);
-		msg = next;
-	}
-}
-
-static void DoMessages(PointerWrap &p, ThreadMessage *&list) {
-	u32 count = 0;
-	for (ThreadMessage *msg = list; msg; msg = msg->next)
-		count++;
-	Do(p, count);
-	ThreadMessage **link = &list;
-	if (p.mode == p.MODE_READ)
-		list = nullptr;
-	for (u32 i = 0; i < count && p.error != p.ERROR_FAILURE; i++) {
-		int optlen = p.mode == p.MODE_READ ? 0 : (int)(*link)->optlen;
-		Do(p, optlen);
-		if (p.mode == p.MODE_READ) {
-			*link = optlen < 0 ? nullptr : (ThreadMessage *)calloc(1, sizeof(ThreadMessage) + optlen);
-			if (!*link) {
-				p.SetError(p.ERROR_FAILURE);
-				return;
-			}
-			(*link)->optlen = optlen;
-		}
-		ThreadMessage *msg = *link;
-		DO_BYTES(msg->opcode);
-		DO_BYTES(msg->mac);
-		if (optlen > 0)
-			p.DoVoid(msg + 1, optlen);
-		link = &msg->next;
-	}
-}
-
-static void FreeContexts() {
-	while (contexts) {
-		SceNetAdhocMatchingContext *context = contexts;
-		contexts = context->next;
-		while (context->peerlist) {
-			auto next = context->peerlist->next;
-			free(context->peerlist);
-			context->peerlist = next;
-		}
-		FreeMessages(context->event_stack);
-		FreeMessages(context->input_stack);
-		delete context->peerPort;
-		free(context->rxbuf);
-		free(context->hello);
-		delete context;
-	}
-}
-
-static void DoContext(PointerWrap &p, SceNetAdhocMatchingContext *c) {
-	DO_BYTES(c->id);
-	DO_BYTES(c->mode);
-	DO_BYTES(c->running);
-	DO_BYTES(c->maxpeers);
-	DoList(p, c->peerlist);
-	bool ports = c->peerPort != nullptr;
-	Do(p, ports);
-	if (ports) {
-		if (p.mode == p.MODE_READ)
-			c->peerPort = new std::map<SceNetEtherAddr, u16_le>();
-		DoPorts(p, *c->peerPort);
-	}
-	DO_BYTES(c->mac);
-	DO_BYTES(c->port);
-	DO_BYTES(c->socket);
-	DO_BYTES(c->rxbuflen);
-	DoBlock(p, c->rxbuf, c->rxbuflen);
-	DO_BYTES(c->hello_int);
-	DO_BYTES(c->keepalive_int);
-	DO_BYTES(c->resend_int);
-	DO_BYTES(c->resendcounter);
-	DO_BYTES(c->keepalivecounter);
-	DO_BYTES(c->handler);
-	DO_BYTES(c->handlerArgs);
-	DO_BYTES(c->hellolen);
-	DO_BYTES(c->helloAddr);
-	DoBlock(p, c->hello, c->hellolen);
-	DO_BYTES(c->timeout);
-	Do(p, c->matching_thid);
-	Do(p, c->eventRunning);
-	Do(p, c->IsMatchingInCB);
-	Do(p, c->inputRunning);
-	DO_BYTES(c->inputLastPing);
-	DO_BYTES(c->inputLastHello);
-	DoMessages(p, c->event_stack);
-	DoMessages(p, c->input_stack);
-}
-
-static void DoMatching(PointerWrap &p) {
-	Do(p, netAdhocMatchingInited);
-	Do(p, netAdhocMatchingStarted);
-	Do(p, matchingEvents);
-	u32 count = 0;
-	for (SceNetAdhocMatchingContext *context = contexts; context; context = context->next)
-		count++;
-	Do(p, count);
-	SceNetAdhocMatchingContext **link = &contexts;
-	if (p.mode == p.MODE_READ)
-		contexts = nullptr;
-	for (u32 i = 0; i < count && p.error != p.ERROR_FAILURE; i++) {
-		if (p.mode == p.MODE_READ) {
-			*link = new SceNetAdhocMatchingContext();
-		}
-		DoContext(p, *link);
-		link = &(*link)->next;
-	}
-}
-
-// Whatever a state holds of the above, let go of. The link's sockets are not told.
 static void Forget() {
 	for (int i = 0; i < MAX_SOCKET; i++) {
 		free(adhocSockets[i]);
@@ -341,24 +198,15 @@ static void Forget() {
 	adhoclink_reset();
 	adhocSocketRequests.clear();
 	sendTargetPeers.clear();
-	int32_t count = 0;
-	freeFriendsRecursive(friends, &count);
-	friends = nullptr;
-	if (newnetworks != networks)
-		freeGroupsRecursive(newnetworks);
-	freeGroupsRecursive(networks);
-	networks = nullptr;
-	newnetworks = nullptr;
+	friends_free();
+	networks_free(true);
 	deleteAllGMB();
-	FreeContexts();
-	matchingEvents.clear();
+	matching_forget();
 	adhocctlEvents.clear();
 }
 
 void DoAdhocLinkState(PointerWrap &p, bool netInited, bool ctlInited) {
 	const bool reading = p.mode == p.MODE_READ;
-	const bool matchingInited = netAdhocMatchingInited;
-	const int matchingStarted = netAdhocMatchingStarted;
 	if (reading)
 		Forget();
 
@@ -367,7 +215,7 @@ void DoAdhocLinkState(PointerWrap &p, bool netInited, bool ctlInited) {
 	DoBlockedCalls(p);
 	DoList(p, friends);
 	DoList(p, networks);
-	bool scanning = newnetworks != nullptr && newnetworks != networks;
+	bool scanning = newnetworks != nullptr;
 	Do(p, scanning);
 	if (scanning)
 		DoList(p, newnetworks);
@@ -390,9 +238,10 @@ void DoAdhocLinkState(PointerWrap &p, bool netInited, bool ctlInited) {
 	Do(p, isAdhocctlNeedLogin);
 	Do(p, g_adhocServerConnected);
 	Do(p, g_adhocServerLoginFailed);
-	Do(p, IsAdhocctlInCB);
+	int unused = 0;
+	Do(p, unused);
 	DoGameMode(p);
-	DoMatching(p);
+	matching_state_link(&p);
 
 	if (!reading)
 		return;
@@ -401,13 +250,12 @@ void DoAdhocLinkState(PointerWrap &p, bool netInited, bool ctlInited) {
 		adhocctlCurrentMode = ADHOCCTL_MODE_NONE;
 		isAdhocctlNeedLogin = false;
 		g_adhocServerConnected = false;
-		netAdhocMatchingInited = matchingInited;
-		netAdhocMatchingStarted = matchingStarted;
+		matching_state_undo();
 		return;
 	}
 	netAdhocInited = netInited;
 	netAdhocctlInited = ctlInited;
-	retro_atomic_store_release_int(&friendFinderRunning, ctlInited ? 1 : 0);
+	FriendFinderSetRunning(ctlInited);
 	serverHasRelay = true;
 	relayDisabled = false;
 	portOffset = 0;

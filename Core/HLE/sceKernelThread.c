@@ -15,6 +15,8 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
+#include <retro_posix_source.h>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -546,7 +548,7 @@ static BlockAllocator *stack_allocator(const PSPThread *t)
 
 static u32 alloc_stack(BlockAllocator *allocator, u32 *size, bool from_top, const char *kind, const char *name)
 {
-	char tag[32];
+	char tag[48];
 
 	snprintf(tag, sizeof(tag), "%s/%s", kind, name);
 	return block_alloc(allocator, size, from_top, tag);

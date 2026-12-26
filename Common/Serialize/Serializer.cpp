@@ -332,6 +332,9 @@ void state_section_end(PointerWrap *p, const char *title) {
 }
 
 void state_do(PointerWrap *p, void *data, size_t size) {
+	// An empty list can have no memory.
+	if (size == 0)
+		return;
 	p->DoVoid(data, (int)size);
 }
 

@@ -28,11 +28,15 @@
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/HLECalls.h"
 #include "Core/HLE/InfraDNS.h"
+#include "Core/HLE/NetAdhocCommon.h"
 #include "Core/HLE/KernelC.h"
 #include "Core/HLE/KernelThreadC.h"
 #include "Core/HLE/NetInetConstants.h"
 #include "Core/HLE/NetWaits.h"
+#include "Core/HLE/adhoc_link.h"
+#include "Core/HLE/proAdhoc.h"
 #include "Core/HLE/sceHttp.h"
+#include "Core/HLE/sceKernelInterrupt.h"
 #include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceNet.h"
 #include "Core/HLE/sceNetApctl.h"
@@ -42,12 +46,18 @@
 #include "Core/HLE/sceRtc.h"
 #include "Core/MemMapC.h"
 #include "Core/Util/BlockAllocator.h"
+#include "Core/CoreC.h"
+#include "Core/Instance.h"
+#include "ext/aemu_postoffice_client/postoffice_client.h"
 
 #define DATA    0x08900000
 #define NAME    0x08901000
 #define LENGTH  0x08902000
 #define SAMPLE_TEXT    0x08903000
 #define THREAD  7
+#ifndef SD_SEND
+#define SD_SEND SHUT_WR
+#endif
 #define MOST_US 20000000
 
 static int failures;
@@ -171,10 +181,6 @@ void state_fail(PointerWrap *p) { (void)p; }
 bool state_failed(const PointerWrap *p) { (void)p; return false; }
 size_t state_remaining(const PointerWrap *p) { (void)p; return sizeof(state) - state_at; }
 
-bool adhoc_server_is_local(void) { return false; }
-bool adhoc_server_enabled(void) { return false; }
-bool adhoc_local_ip(u32 *ip) { (void)ip; return false; }
-int adhoc_peers(u32 *ips, int most) { (void)ips; (void)most; return 0; }
 void adhoc_init(void) {}
 void adhoc_init_callbacks(void) {}
 void adhoc_shutdown(void) {}
@@ -188,7 +194,46 @@ void adhoc_grouping_init(int stack, int priority, u32 product) { (void)stack; (v
 int adhoc_grouping_connect(void) { return 0; }
 void adhoc_grouping_disconnect(void) {}
 void adhoc_grouping_term(void) {}
-void net_local_mac(u8 mac[6]) { memset(mac, 0x12, 6); }
+
+/* What proAdhoc.c has of the rest */
+uint8_t PPSSPP_ID;
+retro_atomic_int_t coreState;
+bool netAdhocInited;
+bool netAdhocctlInited;
+bool netAdhocGameModeEntered;
+bool serverHasRelay;
+bool adhocOverLink;
+static u32 handler_flag;
+static int handler_calls;
+void __UpdateAdhocctlHandlers(u32 flag, u32 error) { (void)error; handler_flag = flag; handler_calls++; }
+static int relay_streams;
+void PdpDelete(void *pdp) { (void)pdp; }
+void PtpListenClose(void *listener) { (void)listener; }
+void PtpClose(void *ptp) { (void)ptp; relay_streams--; }
+bool __IsInInterrupt(void) { return false; }
+/* A peer port of 1 answers at once, and no other does. */
+void *ptp_connect_v4(const struct aemu_post_office_sock_addr *relay, const char *mac, int port, const char *peer, int peer_port, int *error, int cancel_fd)
+{
+	const uintptr_t cancel = (uintptr_t)(intptr_t)cancel_fd;
+
+	(void)relay; (void)mac; (void)port; (void)peer;
+	if (peer_port != 1)
+	{
+		net_wait(&cancel, NULL, 1, false, 30000, NULL, NULL);
+		*error = -1;
+		return NULL;
+	}
+	relay_streams++;
+	return &relay_streams;
+}
+int adhoclink_next_event(struct adhoclink_event *news) { (void)news; return 0; }
+int adhoclink_ptp_connected(void *ptp) { (void)ptp; return 0; }
+void adhoclink_ptp_close(void *ptp) { (void)ptp; }
+void adhoclink_login(const uint8_t *product) { (void)product; }
+void adhoclink_join(const uint8_t *group) { (void)group; }
+void adhoclink_leave(void) {}
+void adhoclink_scan(void) {}
+void adhoclink_frame(void) {}
 
 static bool auto_dns;
 static const char *asset;
@@ -206,6 +251,11 @@ void psp_disc_id(char *out, size_t size) { strlcpy(out, "ULUS00002", size); }
 u8 *asset_read(const char *name, size_t *size) { (void)name; *size = asset ? strlen(asset) : 0; return (u8 *)asset; }
 void asset_free(u8 *data) { (void)data; }
 void osd_message_translated(const char *text, const char *detail) { (void)text; (void)detail; messages++; }
+const char *config_adhoc_server(void) { return "127.0.0.1"; }
+bool config_adhoc_server_enabled(void) { return false; }
+int config_adhoc_channel(void) { return 0; }
+const char *config_nickname(void) { return "Tester"; }
+const char *config_mac_address(void) { return "12:12:12:12:12:12"; }
 const char *config_adhoc_server_list(void) { return "http://example.com/list.json"; }
 int config_custom_adhoc_server(const char *host) { return !strcmp(host, "mine") ? 1 : -1; }
 void SetCurrentThreadName(const char *name) { (void)name; }
@@ -966,6 +1016,154 @@ static void test_adhoc_server(void)
 	adhoc_server_stop();
 }
 
+/* The friend finder, with this as its server */
+
+/* Never woken */
+static wake_socket_t nap;
+
+/* Applies what it has until ready is so. */
+#define FINDER_UNTIL(ready) \
+	do \
+	{ \
+		const u64 start = HOST_CLOCK_USEC(); \
+		while (!(ready) && HOST_CLOCK_USEC() - start < MOST_US) \
+		{ \
+			net_wait(NULL, NULL, 0, false, 1, &nap, NULL); \
+			FriendFinderProcess(); \
+		} \
+		CHECK(ready); \
+	} while (0)
+
+static uintptr_t finder_logs_in(uintptr_t s)
+{
+	char in[144];
+	uintptr_t client;
+
+	isAdhocctlNeedLogin      = true;
+	g_adhocServerLoginFailed = false;
+	FriendFinderProcess();
+	CHECK(net_wait(&s, NULL, 1, false, 20000, NULL, NULL) == NET_WAIT_READY);
+	client = (uintptr_t)accept((SOCKET)s, NULL, NULL);
+	CHECK(client_gets(client, in, sizeof(in)) && in[0] == 1 && !memcmp(in + 1, "\22\22\22\22\22\22", 6));
+	CHECK(!strcmp(in + 7, "Tester") && !memcmp(in + 135, "ULUS10511", 9));
+	FINDER_UNTIL(g_adhocServerConnected);
+	CHECK(!isAdhocctlNeedLogin && !g_adhocServerLoginFailed);
+	return client;
+}
+
+static bool finder_told(uintptr_t client, const char *packet, int size)
+{
+	return send((SOCKET)client, packet, size, MSG_NOSIGNAL) == size;
+}
+
+static void test_friend_finder(void)
+{
+	static const SceNetEtherAddr one = { { 1, 1, 1, 1, 1, 1 } };
+	static const SceNetEtherAddr changed = { { 0, 1, 1, 1, 1, 1 } };
+	struct aemu_post_office_sock_addr relay;
+	struct sockaddr_in address;
+	AdhocSocket stream;
+	SceNetEtherAddr mac;
+	const int on = 1;
+	char packet[193];
+	uintptr_t s, client;
+	int error, i;
+	u32 ip = 0;
+	u64 before;
+
+	CHECK(wake_socket_open(&nap));
+	memset(&address, 0, sizeof(address));
+	address.sin_family      = AF_INET;
+	address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	address.sin_port        = htons(SERVER_PORT);
+	s = (uintptr_t)socket(AF_INET, SOCK_STREAM, 0);
+	setsockopt((SOCKET)s, SOL_SOCKET, SO_REUSEADDR, (const char *)&on, sizeof(on));
+	CHECK(bind((SOCKET)s, (struct sockaddr *)&address, sizeof(address)) == 0 && listen((SOCKET)s, 4) == 0);
+
+	g_localhostIP          = address;
+	g_localhostIP.sin_port = 0;
+	memcpy(product_code.data, "ULUS10511", 9);
+	netAdhocctlInited = true;
+	FriendFinderStart();
+	CHECK(FriendFinderIsRunning());
+	client = finder_logs_in(s);
+	CHECK(parameter.channel == defaultWlanChannel && !strcmp((const char *)parameter.nickname.data, "Tester"));
+
+	/* One joins, in two parts, and we are in. */
+	memset(packet, 0, sizeof(packet));
+	packet[0] = 2;
+	strcpy(packet + 1, "one");
+	memset(packet + 129, 1, 6);
+	memcpy(packet + 135, "\12\0\0\5", 4);
+	CHECK(finder_told(client, packet, 50) && finder_told(client, packet + 50, 89) && finder_told(client, "\6\1\1\1\1\1\1", 7));
+	now = 5000;
+	FINDER_UNTIL(handler_calls == 1);
+	CHECK(handler_flag == ADHOCCTL_EVENT_CONNECT && !memcmp(&parameter.bssid.mac_addr, &one, 6));
+	CHECK(count_active_friends() == 1 && findFriend(&changed) == friends && friends->last_recv == 5000);
+	CHECK(getNicknameCount("one") == 1 && getNicknameCount("Tester") == 1 && getNicknameCount("two") == 0);
+	mac = changed;
+	fixGameMac(&mac);
+	CHECK(mac.data[0] == 1 && resolveMAC(&changed, &ip, NULL) && !memcmp(&ip, "\12\0\0\5", 4));
+	CHECK(resolveIP(ip, &mac) && isMacMatch(&mac, &one) && !resolveIP(ip ^ htonl(1), &mac));
+	/* It leaves, but games may still ask for it. */
+	CHECK(finder_told(client, "\3\12\0\0\5", 5));
+	FINDER_UNTIL(count_active_friends() == 0);
+	CHECK(findFriend(&one) != NULL);
+
+	/* More than there is room for, while nobody looks: nothing gets lost. The last one ends the scan. */
+	for (i = 0; i < 6000; i++)
+	{
+		packet[0] = 4;
+		memset(packet + 1, 0, 14);
+		sprintf(packet + 1, "%d", i);
+		CHECK(finder_told(client, packet, 15));
+	}
+	CHECK(finder_told(client, "\5", 1));
+	FINDER_UNTIL(handler_calls == 2);
+	CHECK(handler_flag == ADHOCCTL_EVENT_SCAN && count_networks() == 6000 && !memcmp(networks->group_name.data, "5999", 5));
+	networks_free(true);
+	CHECK(count_networks() == 0);
+
+	/* The server goes, after one last word. */
+	packet[0] = 2;
+	memset(packet + 129, 1, 6);
+	memcpy(packet + 135, "\12\0\0\6", 4);
+	i = messages;
+	CHECK(finder_told(client, packet, 139));
+	/* Closing it with pings that weren't read could drop that. */
+	shutdown((SOCKET)client, SD_SEND);
+	FINDER_UNTIL(!g_adhocServerConnected);
+	closesocket((SOCKET)client);
+	CHECK(messages == i + 1 && count_active_friends() == 0 && !memcmp(&findFriend(&one)->ip_addr, "\12\0\0\6", 4));
+	/* It logs in again when asked, and is there no server, it says so. */
+	client = finder_logs_in(s);
+	closesocket((SOCKET)client);
+	FINDER_UNTIL(!g_adhocServerConnected);
+	closesocket((SOCKET)s);
+	isAdhocctlNeedLogin = true;
+	FINDER_UNTIL(g_adhocServerLoginFailed);
+	before = HOST_CLOCK_USEC();
+	FriendFinderFree();
+	CHECK(!FriendFinderIsRunning() && HOST_CLOCK_USEC() - before < 2000000);
+	friends_free();
+
+	/* A stream over a relay */
+	memset(&relay, 0, sizeof(relay));
+	memset(&stream, 0, sizeof(stream));
+	stream.type = SOCK_PTP;
+	CHECK(PostofficeConnectFinished(&stream, NULL) && !stream.postofficeHandle);
+	CHECK(postoffice_connect(&stream, &relay, 5, 1));
+	JoinPostofficeConnect(&stream, false);
+	CHECK(stream.postofficeHandle && !stream.connecting && relay_streams == 1);
+	stream.postofficeHandle = NULL;
+	CHECK(postoffice_connect(&stream, &relay, 5, 2) && !PostofficeConnectFinished(&stream, &error));
+	before = HOST_CLOCK_USEC();
+	JoinPostofficeConnect(&stream, true);
+	CHECK(!stream.postofficeHandle && !stream.connecting && HOST_CLOCK_USEC() - before < 5000000);
+	netAdhocctlInited = false;
+	wake_socket_close(&nap);
+}
+
 int main(void)
 {
 	/* Aligned as the guest's is not: only the addresses matter. */
@@ -993,9 +1191,14 @@ int main(void)
 	test_http();
 	test_resolver();
 	test_infra();
+	/* Its address is that of this machine then. */
+	g_localhostIP.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	isLocalServer                 = true;
 	test_apctl();
+	isLocalServer = false;
 	test_np();
 	test_gamemode();
+	test_friend_finder();
 	/* Macs have only one loopback address. */
 #ifndef __APPLE__
 	test_adhoc_server();

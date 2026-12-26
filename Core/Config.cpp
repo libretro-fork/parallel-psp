@@ -704,6 +704,26 @@ const char *config_infra_username() {
 	return g_Config.sInfrastructureUsername.c_str();
 }
 
+const char *config_adhoc_server() {
+	return g_Config.sProAdhocServer.c_str();
+}
+
+bool config_adhoc_server_enabled() {
+	return g_Config.bEnableAdhocServer;
+}
+
+int config_adhoc_channel() {
+	return g_Config.iWlanAdhocChannel;
+}
+
+const char *config_nickname() {
+	return g_Config.sNickName.c_str();
+}
+
+const char *config_mac_address() {
+	return g_Config.sMACAddress.c_str();
+}
+
 const char *config_host_alias(const char *host) {
 	const auto it = g_Config.mHostToAlias.find(host);
 	return it != g_Config.mHostToAlias.end() ? it->second.c_str() : nullptr;

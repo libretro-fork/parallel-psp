@@ -40,8 +40,6 @@ extern u32 matchingThreadCode[3];
 void netAdhocValidateLoopMemory(void);
 
 extern int netAdhocEnterGameModeTimeout;
-/* TODO: this one is broken, perhaps delete it entirely? */
-extern int IsAdhocctlInCB;
 extern bool g_adhocServerConnected;
 /* Set by the friend finder when its attempt to connect and log in for the latest login request
  * failed, so a caller waiting on that login can stop waiting. */

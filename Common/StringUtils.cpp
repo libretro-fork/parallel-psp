@@ -199,27 +199,6 @@ std::string_view KeepIncludingLast(std::string_view s, char c) {
 	}
 }
 
-void DataToHexString(const uint8_t *data, size_t size, std::string *output, bool lineBreaks) {
-	output->clear();
-	for (size_t i = 0; i < size; i++) {
-		if (i && !(i & 15) && lineBreaks)
-			*output += '\n';
-		*output += StringFromFormat("%02x ", data[i]);
-	}
-}
-
-void DataToHexString(int indent, uint32_t startAddr, const uint8_t* data, size_t size, std::string *output) {
-	output->clear();
-	for (size_t row = 0; row < size; row += 16) {
-		*output += StringFromFormat("%s%*s%08x  ", row ? "\n" : "", indent, "", (uint32_t)(startAddr + row));
-		for (size_t i = row; i < row + 16; i++)
-			*output += i < size ? StringFromFormat("%02x ", data[i]) : "   ";
-		*output += ' ';
-		for (size_t i = row; i < row + 16 && i < size; i++)
-			*output += data[i] < 0x20 || data[i] > 0x7e ? '.' : (char)data[i];
-	}
-}
-
 std::string StringFromFormat(const char* format, ...) {
 	va_list args;
 	std::string temp;

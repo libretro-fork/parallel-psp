@@ -15,8 +15,7 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-/* What the C modules of the network need of ad hoc mode, which is still C++: proAdhoc.cpp and
- * sceNetAdhoc.cpp. */
+/* What the C modules of the network need of ad hoc mode, which is still C++: sceNetAdhoc.cpp. */
 
 #pragma once
 
@@ -30,6 +29,21 @@ typedef struct SceNetEtherAddr
 {
 	u8 data[ETHER_ADDR_LEN];
 } SceNetEtherAddr;
+
+/* For a log */
+#define MAC_FORMAT "%02x:%02x:%02x:%02x:%02x:%02x"
+#define MAC_ARGS(mac) (mac)->data[0], (mac)->data[1], (mac)->data[2], (mac)->data[3], (mac)->data[4], (mac)->data[5]
+
+/* Nonblocking Flag for Adhoc socket API */
+#define ADHOC_F_NONBLOCK     0x0001
+/* Alert Flags */
+#define ADHOC_F_ALERTSEND    0x0010
+#define ADHOC_F_ALERTRECV    0x0020
+#define ADHOC_F_ALERTPOLL    0x0040
+#define ADHOC_F_ALERTCONNECT 0x0080
+#define ADHOC_F_ALERTACCEPT  0x0100
+#define ADHOC_F_ALERTFLUSH   0x0200
+#define ADHOC_F_ALERTALL     (ADHOC_F_ALERTSEND | ADHOC_F_ALERTRECV | ADHOC_F_ALERTPOLL | ADHOC_F_ALERTCONNECT | ADHOC_F_ALERTACCEPT | ADHOC_F_ALERTFLUSH)
 
 /* In emulated microseconds */
 enum
@@ -74,6 +88,14 @@ void adhoc_grouping_init(int stack_size, int priority, u32 product);
 int adhoc_grouping_connect(void);
 void adhoc_grouping_disconnect(void);
 void adhoc_grouping_term(void);
+
+/* System calls: these need hle_begin_call() (HLEC.h). */
+int sceNetAdhocPdpCreate(const char *mac, int port, int size, u32 flag);
+int sceNetAdhocPdpSend(int id, const char *mac, u32 port, void *data, int len, int timeout, int flag);
+int sceNetAdhocPdpRecv(int id, void *mac, void *port, void *buf, void *size, u32 timeout, int flag);
+/* And what others stand on */
+int NetAdhoc_SetSocketAlert(int id, s32 flag);
+int NetAdhocPdp_Delete(int id, int unknown);
 
 #ifdef __cplusplus
 }

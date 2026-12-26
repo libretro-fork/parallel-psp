@@ -331,7 +331,7 @@ add_library(Core STATIC
 	HLE/NetAdhocCommon.h
 	HLE/sceNetAdhoc.cpp
 	HLE/sceNetAdhoc.h
-	HLE/sceNetAdhocMatching.cpp
+	HLE/sceNetAdhocMatching.c
 	HLE/sceNetAdhocMatching.h
 	HLE/sceNetInet.c
 	HLE/sceNetInet.h
@@ -339,7 +339,7 @@ add_library(Core STATIC
 	HLE/sceNetResolver.c
 	HLE/sceNetResolver.h
 	HLE/proAdhoc.h
-	HLE/proAdhoc.cpp
+	HLE/proAdhoc.c
 	HLE/adhoc_link.c
 	HLE/adhoc_link.h
 	HLE/AdhocLinkState.cpp

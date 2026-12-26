@@ -31,7 +31,7 @@ void __NetInetShutdown(void);
 
 void Register_sceNetInet(void);
 
-/* proAdhoc.cpp: what infrastructure sockets have to do with ad hoc mode. Addresses are in network order. */
+/* proAdhoc.c: what infrastructure sockets have to do with ad hoc mode. Addresses are in network order. */
 bool adhoc_server_is_local(void);
 bool adhoc_server_enabled(void);
 /* False if it can't be found out. */

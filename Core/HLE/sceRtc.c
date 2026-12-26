@@ -15,6 +15,8 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
+#include <retro_posix_source.h>
+
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -771,7 +773,7 @@ static int format_tick(u32 outPtr, u32 srcTickPtr, int tz, bool rfc3339)
 	const unsigned zone               = tz < 0 ? 0u - (unsigned)tz : (unsigned)tz;
 	ScePspDateTime pt;
 	ScePspDateTime local;
-	char text[32];
+	char text[64];
 	u64 ticks;
 
 	/* TODO: Not well tested. */

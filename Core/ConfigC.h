@@ -45,6 +45,14 @@ bool config_infra_auto_dns(void);
 bool config_infra_download(void);
 const char *config_infra_dns_server(void);
 const char *config_infra_username(void);
+/* Ad hoc mode */
+const char *config_adhoc_server(void);
+bool config_adhoc_server_enabled(void);
+/* 0 for what the console chooses */
+int config_adhoc_channel(void);
+const char *config_nickname(void);
+/* "01:23:45:67:89:ab" */
+const char *config_mac_address(void);
 /* What the player has in place of a host, or NULL. */
 const char *config_host_alias(const char *host);
 /* A URL, or the path of a file of the player's */

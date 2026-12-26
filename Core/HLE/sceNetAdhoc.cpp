@@ -30,6 +30,7 @@
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/Serialize/SerializeMap.h"
+#include <net/net_socket.h>
 #include "Common/System/OSD.h"
 #include "Common/File/VFS/VFS.h"
 #include "Common/Thread/ThreadUtil.h"
@@ -54,14 +55,14 @@
 #include "Core/HLE/sceNetAdhocMatching.h"
 #include "Core/Instance.h"
 #include "Core/HLE/AdhocServer.h"
+#include "Core/HLE/GameMode.h"
+#include "Core/HLE/SystemParam.h"
 #include "Core/HLE/NetAdhocCommon.h"
 #include "Core/HLE/NetInetConstants.h"
 
 #include "ext/aemu_postoffice_client/postoffice_client.h"
 #include "Core/HLE/adhoc_link.h"
 #include "Core/HLE/AdhocLinkState.h"
-#include "Common/Thread/Thread.h"
-#include "Common/Thread/MpscQueue.h"
 
 #ifdef _WIN32
 #undef errno
@@ -81,6 +82,10 @@ SceNetAdhocDiscoverParam* netAdhocDiscoverParam = nullptr;
 u32 netAdhocDiscoverBufAddr = 0;
 
 bool netAdhocGameModeEntered = false;
+
+// A datagram is looked at before it is taken.
+static char *dummyPeekBuf64k;
+static int dummyPeekBuf64kSize = 65536;
 
 SceUID threadAdhocID;
 
@@ -113,15 +118,17 @@ int NetAdhocGameMode_DeleteMaster();
 int NetAdhocctl_ExitGameMode();
 int NetAdhocPtp_Connect(int id, int timeout, int flag, bool allowForcedConnect = true);
 
-// Forward declarations for the savestate mechanism (the matching is sadly not inside its own section)
-void deleteMatchingEvents(const int matchingId = -1);
-void discardMatchingEvents();
-void DoNetAdhocMatchingInited(PointerWrap &p);
-void DoNetAdhocMatchingThreads(PointerWrap &p);
-void DoNetAdhocMatchingTick(PointerWrap &p, bool present);
-void ZeroNetAdhocMatchingThreads();
-void SaveNetAdhocMatchingInited();
-void RestoreNetAdhocMatchingInited();
+static std::string ip2str(in_addr in) {
+	char text[16];
+	return ip_text(in.s_addr, text);
+}
+
+static std::string mac2str(const SceNetEtherAddr *mac) {
+	char text[18] = ":::::";
+	if (mac)
+		snprintf(text, sizeof(text), MAC_FORMAT, MAC_ARGS(mac));
+	return text;
+}
 
 void __NetAdhocShutdown() {
 	// Kill AdhocServer Thread
@@ -187,7 +194,7 @@ static void __GameModeNotify(u64 userdata, int cyclesLate) {
 				int sentcount = 0;
 				for (int i = 0; i < gamemode_replica_count; i++) {
 					gamemode_area_t &gma = gamemode_replicas[i];
-					if (!gma.dataSent && (serverHasRelay || IsSocketReady(sock->data.pdp.id, false, true) > 0)) {
+					if (!gma.dataSent && (serverHasRelay || IsSocketReady(sock->data.pdp.id, false, true, nullptr, 0) > 0)) {
 						const int port = gamemode_port(&gma.mac, ADHOC_GAMEMODE_PORT);
 
 						int sent = hleCall(sceNetAdhoc, int, sceNetAdhocPdpSend, gameModeSocket, (const char*)&gma.mac, port, gamemode_master.data, gamemode_master.size, 0, ADHOC_F_NONBLOCK);
@@ -246,7 +253,7 @@ static void __GameModeNotify(u64 userdata, int cyclesLate) {
 			}
 
 			// Recv new Replica data when available
-			if (serverHasRelay || IsSocketReady(sock->data.pdp.id, true, false) > 0) {
+			if (serverHasRelay || IsSocketReady(sock->data.pdp.id, true, false, nullptr, 0) > 0) {
 				SceNetEtherAddr sendermac;
 				s32_le senderport = ADHOC_GAMEMODE_PORT;
 				s32_le bufsz = gameModeBuffSize;
@@ -312,10 +319,10 @@ static void __AdhocctlNotify(u64 userdata, int cyclesLate) {
 	AdhocctlRequest& req = adhocctlRequests[uid];
 	int len = 0;
 
-	SceNetAdhocctlConnectPacketC2S packet;
-	memset(&packet, 0, sizeof(packet));
-	packet.base.opcode = req.opcode;
-	packet.group = req.group;
+	// The opcode, and the group's name
+	u8 packet[1 + ADHOCCTL_GROUPNAME_LEN];
+	packet[0] = req.opcode;
+	memcpy(packet + 1, req.group.data, ADHOCCTL_GROUPNAME_LEN);
 
 	// Don't send any packets not in these cases (by setting the len to 0)
 	switch (req.opcode)
@@ -337,13 +344,13 @@ static void __AdhocctlNotify(u64 userdata, int cyclesLate) {
 			ret = SOCKET_ERROR;
 			sockerr = EAGAIN;
 			if (adhocOverLink) {
-				ret = isAdhocctlNeedLogin ? SOCKET_ERROR : SendToRoom((const u8 *)&packet, len);
+				ret = isAdhocctlNeedLogin ? SOCKET_ERROR : SendToRoom(packet, len);
 				if (ret >= 0)
 					req.opcode = 0;
 			}
 			// Don't send anything yet if connection to Adhoc Server is still in progress
-			else if (!isAdhocctlNeedLogin && IsSocketReady(MetaSocket(), false, true) > 0) {
-				ret = send(MetaSocket(), (const char*)&packet, len, MSG_NOSIGNAL);
+			else if (!isAdhocctlNeedLogin && IsSocketReady(MetaSocket(), false, true, nullptr, 0) > 0) {
+				ret = send(MetaSocket(), (const char*)packet, len, MSG_NOSIGNAL);
 				sockerr = socket_errno;
 				// Successfully Sent or Connection has been closed or Connection failure occurred
 				if (ret >= 0 || (ret == SOCKET_ERROR && sockerr != EAGAIN && sockerr != EWOULDBLOCK)) {
@@ -595,7 +602,7 @@ static void *pdp_postoffice_recover(int idx) {
 	INFO_LOG(Log::sceNet, "%s: recovering pdp socket id %d", __func__, idx + 1);
 
 	struct aemu_post_office_sock_addr addr;
-	addr.addr = g_adhocServerIP.in.sin_addr.s_addr;
+	addr.addr = g_adhocServerIP.sin_addr.s_addr;
 	addr.port = htons(AEMU_POSTOFFICE_PORT);
 
 	SceNetEtherAddr local_mac;
@@ -1134,7 +1141,7 @@ static void *ptp_listen_postoffice_recover(int idx) {
 	INFO_LOG(Log::sceNet, "%s: recovering ptp listen socket id %d", __func__, idx + 1);
 
 	struct aemu_post_office_sock_addr addr;
-	addr.addr = g_adhocServerIP.in.sin_addr.s_addr;
+	addr.addr = g_adhocServerIP.sin_addr.s_addr;
 	addr.port = htons(AEMU_POSTOFFICE_PORT);
 
 	int state;
@@ -1198,9 +1205,7 @@ static int ptp_accept_postoffice(int idx, SceNetEtherAddr *saddr, uint16_t *spor
 	internal->data.ptp.snd_sb_cc = adhocSockets[idx]->data.ptp.snd_sb_cc;
 	internal->data.ptp.id = AEMU_POSTOFFICE_ID_BASE + idx;
 	internal->flags = 0;
-	internal->connectThread = NULL;
-	internal->connectCancel = NULL;
-	internal->connectState = NULL;
+	internal->connecting = NULL;
 	internal->linkConnect = NULL;
 
 	AdhocSocket **slot = NULL;
@@ -1261,7 +1266,7 @@ int DoBlockingPtpAccept(AdhocSocketRequest& req, s64& result) {
 		}
 	} else {
 		// Check if listening socket is ready to accept
-		ret = IsSocketReady(ptpsocket.id, true, false, &sockerr);
+		ret = IsSocketReady(ptpsocket.id, true, false, &sockerr, 0);
 		if (ret > 0) {
 			// Accept Connection
 			ret = accept(ptpsocket.id, (struct sockaddr*)&sin, &sinlen);
@@ -1301,10 +1306,10 @@ static int ptp_connect_postoffice(int idx, const char *caller) {
 	AdhocSocket *internal = adhocSockets[idx];
 
 	struct aemu_post_office_sock_addr addr;
-	addr.addr = g_adhocServerIP.in.sin_addr.s_addr;
+	addr.addr = g_adhocServerIP.sin_addr.s_addr;
 	addr.port = htons(AEMU_POSTOFFICE_PORT);
 
-	const bool finished = PostofficeConnectFinished(internal);
+	const bool finished = PostofficeConnectFinished(internal, NULL);
 	if (internal->postofficeHandle != NULL) {
 		return 0;
 	}
@@ -1323,33 +1328,8 @@ static int ptp_connect_postoffice(int idx, const char *caller) {
 		// The last attempt is over, so this join returns at once.
 		JoinPostofficeConnect(internal, false);
 
-		internal->connectCancel = new cancel_token_t;
-		cancel_token_init(internal->connectCancel);
-		const int cancelFd = (int)internal->connectCancel->wake.fd;
-		PostofficeConnectState *st = new PostofficeConnectState();
-		internal->connectState = st;
-		// The thread only reads the socket's addresses, which don't change while it connects.
-		internal->connectThread = new Thread([internal, st, addr, idx, cancelFd] {
-			int state;
-			SceNetEtherAddr fixed_daddr = internal->data.ptp.paddr;
-			fixGameMac(&fixed_daddr);
-			void *ptp_socket = ptp_connect_v4(&addr, (const char *)&internal->data.ptp.laddr, offset_port_simple(internal->data.ptp.lport), (const char *)&fixed_daddr, offset_port_simple(internal->data.ptp.pport), &state, cancelFd);
-			if (ptp_socket == NULL) {
-				st->result = SCE_NET_ADHOC_ERROR_CONNECTION_REFUSED;
-				ERROR_LOG(Log::sceNet, "%s: failed connecting to ptp socket, %d", __func__, state);
-				// do not count ptp connect failure as relay failure, since it could be the other client not accepting the connection
-				//handle_relay_connect_failure();
-				retro_atomic_store_release_int(&st->done, 1);
-				return;
-			}
-			// see above, ptp connect result is not used for checking if relay is working
-			//handle_relay_connect_success();
-			st->handle = ptp_socket;
-			st->result = 0;
-			INFO_LOG(Log::sceNet, "%s: connected ptp socket with id %d %p", __func__, idx + 1, ptp_socket);
-			retro_atomic_store_release_int(&st->done, 1);
-			return;
-		});;
+		if (!postoffice_connect(internal, &addr, offset_port_simple(internal->data.ptp.lport), offset_port_simple(internal->data.ptp.pport)))
+			return SCE_NET_ADHOC_ERROR_CONNECTION_REFUSED;
 
 		DEBUG_LOG(Log::sceNet, "%s: started connect thread on id %d", __func__, idx + 1);
 		return SCE_NET_ADHOC_ERROR_WOULD_BLOCK;
@@ -1414,7 +1394,7 @@ int DoBlockingPtpConnect(AdhocSocketRequest& req, s64& result, AdhocSendTargets&
 				sockerr = 0;
 			}
 		} else {
-			ret = IsSocketReady(ptpsocket.id, false, true, &sockerr);
+			ret = IsSocketReady(ptpsocket.id, false, true, &sockerr, 0);
 		}
 		DEBUG_LOG(Log::sceNet, "sceNetAdhocPtpConnect[%i:%u]: Select(%i) = %i, error = %i", req.id, ptpsocket.lport, ptpsocket.id, ret, sockerr);
 		if (sockerr != 0) {
@@ -1666,8 +1646,6 @@ int WaitBlockingAdhocSocket(u64 threadSocketId, int type, int pspSocketId, void*
 		return SCE_NET_ADHOC_ERROR_BUSY; // SCE_NET_ADHOC_ERROR_TIMEOUT
 	}
 
-	//changeBlockingMode(socketId, 1);
-
 	u32 tmout = timeoutUS;
 	if (tmout > 0)
 		tmout = std::max(tmout, minSocketTimeoutUS);
@@ -1689,47 +1667,33 @@ void __NetAdhocDoState(PointerWrap &p) {
 
 	auto cur_netAdhocInited = netAdhocInited;
 	auto cur_netAdhocctlInited = netAdhocctlInited;
-	SaveNetAdhocMatchingInited();
 	bool savedNetAdhocInited = netAdhocInited;
 	bool savedNetAdhocctlInited = netAdhocctlInited;
 
 	Do(p, netAdhocInited);
 	Do(p, netAdhocctlInited);
-	DoNetAdhocMatchingInited(p);
+	matching_state_inited(&p);
 	Do(p, adhocctlHandlers);
 
+	matching_state_action(&p, s >= 2);
 	if (s >= 2) {
-		Do(p, actionAfterMatchingMipsCall);
-		if (actionAfterMatchingMipsCall != -1) {
-			mips_action_restore(actionAfterMatchingMipsCall, &afterMatchingType);
-		}
-
 		Do(p, dummyThreadHackAddr);
 	}
 	else {
-		actionAfterMatchingMipsCall = -1;
 		dummyThreadHackAddr = 0;
 	}
-	if (s >= 3) {
-		Do(p, actionAfterAdhocMipsCall);
-		if (actionAfterAdhocMipsCall != -1) {
-			mips_action_restore(actionAfterAdhocMipsCall, &afterAdhocType);
-		}
-
-		Do(p, matchingThreadHackAddr);
-	}
-	else {
-		actionAfterAdhocMipsCall = -1;
-		matchingThreadHackAddr = 0;
-	}
+	int action = s >= 3 ? adhocctl_action() : -1;
+	if (s >= 3)
+		Do(p, action);
+	adhocctl_action_restore(action);
+	matching_state_loop(&p, s >= 3);
 	if (s >= 4) {
 		Do(p, threadAdhocID);
-		DoNetAdhocMatchingThreads(p);
 	}
 	else {
 		threadAdhocID = 0;
-		ZeroNetAdhocMatchingThreads();
 	}
+	matching_state_threads(&p, s >= 4);
 	if (s >= 5) {
 		Do(p, adhocConnectionType);
 		Do(p, adhocctlState);
@@ -1775,7 +1739,7 @@ void __NetAdhocDoState(PointerWrap &p) {
 	} else if (p.mode == p.MODE_READ) {
 		adhocctlRequests.clear();
 	}
-	DoNetAdhocMatchingTick(p, s >= 10);
+	matching_state_tick(&p, s >= 10);
 
 	if (p.mode == p.MODE_READ) {
 		// Discard leftover events
@@ -1785,11 +1749,9 @@ void __NetAdhocDoState(PointerWrap &p) {
 		adhocSocketRequests.clear();
 		sendTargetPeers.clear();
 		deleteAllAdhocSockets();
-		discardMatchingEvents();
+		matching_state_loaded();
 
 		// Let's not change "Inited" value when Loading SaveState to prevent memory & port leaks
-		RestoreNetAdhocMatchingInited();
-
 		netAdhocctlInited = cur_netAdhocctlInited;
 		netAdhocInited = cur_netAdhocInited;
 
@@ -1826,7 +1788,7 @@ void __AdhocNotifInit() {
 }
 
 void __NetAdhocInit() {
-	retro_atomic_store_release_int(&friendFinderRunning, 0);
+	FriendFinderSetRunning(false);
 	netAdhocInited = false;
 	netAdhocctlInited = false;
 	adhocOverLink = adhoclink_active() != 0;
@@ -1929,19 +1891,7 @@ int sceNetAdhocctlInit(int stackSize, int prio, u32 productAddr) {
 	}
 
 	// TODO: Merging friendFinder (real) thread to AdhocThread (fake) thread on PSP side
-	if (!FriendFinderIsRunning()) {
-		// Set before the thread starts, not by it: shutting down before it got going used to clear
-		// the flag first, and then the thread set it again and never stopped, hanging the join.
-		if (friendFinderThread.joinable()) {
-			friendFinderThread.join();
-			FriendFinderStopped();
-		}
-		FriendFinderPrepare();
-		retro_atomic_store_release_int(&friendFinderRunning, 1);
-		// The link's news comes with the frame (AdhocLinkFrame).
-		if (!adhocOverLink)
-			friendFinderThread = Thread(friendFinder);
-	}
+	FriendFinderStart();
 
 	// Need to make sure to be connected to Adhoc Server (indicated by networkInited) before returning to prevent GTA VCS failed to create/join a group and unable to see any game room
 	int us = adhocDefaultDelay;
@@ -2102,7 +2052,7 @@ int sceNetAdhocPdpCreate(const char *mac, int port, int bufferSize, u32 flag) {
 
 					if (iResult == 0) {
 						// Workaround: Send a dummy 0 size message to AdhocServer IP to make sure the socket actually bound to an address when binded with INADDR_ANY before using getsockname, seems to fix sending from incorrect port issue on MGS:PW on Android
-						addr.sin_addr.s_addr = g_adhocServerIP.in.sin_addr.s_addr;
+						addr.sin_addr.s_addr = g_adhocServerIP.sin_addr.s_addr;
 						addr.sin_port = 0;
 						sendto(usocket, dummyPeekBuf64k, 0, MSG_NOSIGNAL, (struct sockaddr*)&addr, sizeof(addr));
 						// Update sport with the port assigned internal->lport = ntohs(local.sin_port)
@@ -2145,7 +2095,7 @@ int sceNetAdhocPdpCreate(const char *mac, int port, int bufferSize, u32 flag) {
 
 
 								// Switch to non-blocking for futher usage
-								changeBlockingMode(usocket, 1);
+								socket_nonblock(usocket);
 
 								// Success
 								INFO_LOG(Log::sceNet, "sceNetAdhocPdpCreate - PSP Socket id: %i, Host Socket id: %i", i + 1, usocket);
@@ -2319,7 +2269,6 @@ int sceNetAdhocPdpSend(int id, const char *mac, u32 port, void *data, int len, i
 
 										DEBUG_LOG(Log::sceNet, "Socket Error (%i) on sceNetAdhocPdpSend[%i:%u->%u] (size=%i)", error, id, getLocalPort(pdpsocket.id), ntohs(target.sin_port), len);
 									}
-									//changeBlockingMode(socket->id, 0);
 
 									// Free Network Lock
 									//_freeNetworkLock();
@@ -2422,8 +2371,6 @@ int sceNetAdhocPdpSend(int id, const char *mac, u32 port, void *data, int len, i
 										}
 									}
 								}
-
-								//changeBlockingMode(socket->id, 0);
 
 								// Free Network Lock
 								//_freeNetworkLock();
@@ -3094,7 +3041,7 @@ int sceNetAdhocctlScan() {
 		// FIXME: When tested with JPCSP + official prx files it seems when adhocctl in a connected state (ie. joined to a group) attempting to create/connect/join/scan will return a success (without doing anything?)
 		if ((adhocctlState == ADHOCCTL_STATE_CONNECTED) || (adhocctlState == ADHOCCTL_STATE_GAMEMODE)) {
 			// TODO: Valhalla Knights 2 need handler notification, but need to test this on games that doesn't use Adhocctl Handler too (not sure if there are games like that tho)
-			notifyAdhocctlHandlers(ADHOCCTL_EVENT_ERROR, SCE_NET_ADHOCCTL_ERROR_ALREADY_CONNECTED);
+			__UpdateAdhocctlHandlers(ADHOCCTL_EVENT_ERROR, SCE_NET_ADHOCCTL_ERROR_ALREADY_CONNECTED);
 			hleEatMicro(500);
 			return hleLogDebug(Log::sceNet, 0);
 		}
@@ -3109,8 +3056,7 @@ int sceNetAdhocctlScan() {
 			adhocctlCurrentMode = ADHOCCTL_MODE_NORMAL;
 
 			// Reset Networks/Group list to prevent other threads from using these soon to be replaced networks
-			freeGroupsRecursive(networks);
-			networks = NULL;
+			networks_free(false);
 
 			if (FriendFinderIsRunning()) {
 				AdhocctlRequest req = { OPCODE_SCAN, {0} };
@@ -3157,8 +3103,6 @@ int sceNetAdhocctlGetScanInfo(u32 sizeAddr, u32 bufAddr) {
 
 		// Minimum Argument Requirements
 		if (buflen != NULL) {
-			// FIXME: Do we need to exclude Groups created by this device it's self?
-			bool excludeSelf = false;
 
 
 			// FIXME: When already connected to a group GetScanInfo will return size = 0 ? or may be only hides the group created by it's self?
@@ -3168,7 +3112,7 @@ int sceNetAdhocctlGetScanInfo(u32 sizeAddr, u32 bufAddr) {
 			}
 			// Length Returner Mode
 			else if (buf == NULL) {
-				int availNetworks = countAvailableNetworks(excludeSelf);
+				int availNetworks = count_networks();
 				*buflen = availNetworks * sizeof(SceNetAdhocctlScanInfoEmu);
 				DEBUG_LOG(Log::sceNet, "NetworkList [Available: %i]", availNetworks);
 			}
@@ -3189,7 +3133,7 @@ int sceNetAdhocctlGetScanInfo(u32 sizeAddr, u32 bufAddr) {
 					SceNetAdhocctlScanInfo * group = networks;
 
 					// Iterate Group List
-					for (; group != NULL && (!excludeSelf || !isLocalMAC(&group->bssid.mac_addr)) && discovered < requestcount; group = group->next) {
+					for (; group != NULL && discovered < requestcount; group = group->next) {
 						// Copy Group Information
 						//buf[discovered] = *group;
 						buf[discovered].group_name = group->group_name;
@@ -3336,24 +3280,14 @@ u32 NetAdhocctl_Disconnect() {
 
 		//
 		// Clear Peer List, since games are moving to a different a group when the mission started may be we shouldn't free all peers yet
-		int32_t peercount = 0;
-		timeoutFriendsRecursive(friends, &peercount);
-		INFO_LOG(Log::sceNet, "Marked for Timedout Peer List (%i)", peercount);
-		// Delete Peer Reference
-		//friends = NULL;
-
-		// Clear Group List
-		//freeGroupsRecursive(networks);
-
-		// Delete Group Reference
-		//networks = NULL;
+		friends_time_out();
 
 		//
 		adhocctlCurrentMode = ADHOCCTL_MODE_NONE;
 		// Notify Event Handlers (even if we weren't connected, not doing this will freeze games like God Eater, which expect this behaviour)
 		// FIXME: When there are no handler the state will immediately became ADHOCCTL_STATE_DISCONNECTED ?
 		// Note: Metal Gear Acid [2] never register a handler until it's successfully connected to a group and have a connected socket to other player, thus adhocctlHandlers is always empty here.
-		notifyAdhocctlHandlers(ADHOCCTL_EVENT_DISCONNECT, 0);
+		__UpdateAdhocctlHandlers(ADHOCCTL_EVENT_DISCONNECT, 0);
 
 		// Return Success, some games might ignore returned value and always treat it as success, otherwise repeatedly calling this function
 		return 0;
@@ -3394,12 +3328,7 @@ int NetAdhocctl_Term() {
 		}
 
 		// Terminate Adhoc Threads
-		retro_atomic_store_release_int(&friendFinderRunning, 0);
-		FriendFinderWake();
-		if (friendFinderThread.joinable()) {
-			friendFinderThread.join();
-		}
-		FriendFinderStopped();
+		FriendFinderStop();
 		// The ad hoc server would tell the others when the connection closes, whatever state we are in.
 		if (adhocOverLink)
 			adhoclink_logout();
@@ -3411,11 +3340,7 @@ int NetAdhocctl_Term() {
 		deleteAllGMB();
 
 		// Clear Peer List
-		int32_t peercount = 0;
-		freeFriendsRecursive(friends, &peercount);
-		INFO_LOG(Log::sceNet, "Cleared Peer List (%i)", peercount);
-		// Delete Peer Reference
-		friends = NULL;
+		friends_free();
 		//May also need to clear Handlers
 		adhocctlHandlers.clear();
 		// Free stuff here
@@ -3577,7 +3502,7 @@ int NetAdhocctl_Create(const char *groupName) {
 			// FIXME: When tested with JPCSP + official prx files it seems when adhocctl in a connected state (ie. joined to a group) attempting to create/connect/join/scan will return a success (without doing anything?)
 			if ((adhocctlState == ADHOCCTL_STATE_CONNECTED) || (adhocctlState == ADHOCCTL_STATE_GAMEMODE)) {
 				// TODO: Need to test this on games that doesn't use Adhocctl Handler too (not sure if there are games like that tho)
-				notifyAdhocctlHandlers(ADHOCCTL_EVENT_ERROR, SCE_NET_ADHOCCTL_ERROR_ALREADY_CONNECTED);
+				__UpdateAdhocctlHandlers(ADHOCCTL_EVENT_ERROR, SCE_NET_ADHOCCTL_ERROR_ALREADY_CONNECTED);
 				hleEatMicro(500);
 				return 0;
 			}
@@ -3611,13 +3536,13 @@ int NetAdhocctl_Create(const char *groupName) {
 					FriendFinderWake();
 					if (adhocctlCurrentMode == ADHOCCTL_MODE_GAMEMODE) {
 						adhocctlState = ADHOCCTL_STATE_GAMEMODE;
-						notifyAdhocctlHandlers(ADHOCCTL_EVENT_GAME, 0);
+						__UpdateAdhocctlHandlers(ADHOCCTL_EVENT_GAME, 0);
 					}
 					else {
 						adhocctlState = ADHOCCTL_STATE_CONNECTED;
 						// Notify Event Handlers, Needed for the Nickname to be shown on the screen when success is faked
 						// Connected Event's mipscall need be executed before returning from sceNetAdhocctlCreate (or before the next sceNet function?)
-						notifyAdhocctlHandlers(ADHOCCTL_EVENT_CONNECT, 0); //CoreTiming::ScheduleEvent_Threadsafe_Immediate(eventAdhocctlHandlerUpdate, join32(ADHOCCTL_EVENT_CONNECT, 0));
+						__UpdateAdhocctlHandlers(ADHOCCTL_EVENT_CONNECT, 0); //CoreTiming::ScheduleEvent_Threadsafe_Immediate(eventAdhocctlHandlerUpdate, join32(ADHOCCTL_EVENT_CONNECT, 0));
 					}
 				}
 
@@ -3880,7 +3805,7 @@ static int sceNetAdhocGetPdpStat(u32 structSize, u32 structAddr) {
 		if (Memory::IsValidAddress(structAddr)) buf = (SceNetAdhocPdpStat *)Memory::GetPointerOrException(structAddr);
 
 		// Socket Count
-		int socketcount = getPDPSocketCount();
+		int socketcount = count_sockets(SOCK_PDP);
 
 		// Length Returner Mode
 		if (buflen != NULL && buf == NULL)
@@ -3918,7 +3843,7 @@ static int sceNetAdhocGetPdpStat(u32 structSize, u32 structAddr) {
 							sock->data.pdp.rcv_sb_cc = PdpBuffered(postofficeHandle);
 						}
 					} else {
-						sock->data.pdp.rcv_sb_cc = getAvailToRecv(sock->data.pdp.id, sock->buffer_size);
+						sock->data.pdp.rcv_sb_cc = getAvailToRecv(sock->data.pdp.id);
 						// There might be a possibility for the data to be taken by the OS, thus FIONREAD returns 0, but can be Received
 						if (sock->data.pdp.rcv_sb_cc == 0) {
 							// Let's try to peek the data size
@@ -3988,7 +3913,7 @@ static int sceNetAdhocGetPtpStat(u32 structSize, u32 structAddr) {
 	// Library is initialized
 	if (netAdhocInited) {
 		// Socket Count
-		int socketcount = getPTPSocketCount();
+		int socketcount = count_sockets(SOCK_PTP);
 
 		// Length Returner Mode
 		if (buflen != NULL && buf == NULL) {
@@ -4024,7 +3949,7 @@ static int sceNetAdhocGetPtpStat(u32 structSize, u32 structAddr) {
 								sock->data.ptp.state = ADHOC_PTP_STATE_ESTABLISHED;
 							}
 						} else {
-							if (IsSocketReady(sock->data.ptp.id, true, true) > 0) {
+							if (IsSocketReady(sock->data.ptp.id, true, true, nullptr, 0) > 0) {
 								struct sockaddr_in sin;
 								socklen_t sinlen = sizeof(sin);
 								memset(&sin, 0, sinlen);
@@ -4176,7 +4101,7 @@ int RecreatePtpSocket(int ptpId) {
 	}
 
 	// Switch to non-blocking for further usage
-	changeBlockingMode(tcpsocket, 1);
+	socket_nonblock(tcpsocket);
 
 	return 0;
 }
@@ -4219,9 +4144,7 @@ static int ptp_open_postoffice(const SceNetEtherAddr *saddr, uint16_t sport, con
 	internal->data.ptp.rcv_sb_cc = bufsize;
 	internal->data.ptp.snd_sb_cc = 0;
 	internal->flags = 0;
-	internal->connectThread = NULL;
-	internal->connectCancel = NULL;
-	internal->connectState = NULL;
+	internal->connecting = NULL;
 	internal->linkConnect = NULL;
 	internal->lastAttempt = 0;
 	internal->internalLastAttempt = 0;
@@ -4391,7 +4314,7 @@ static int sceNetAdhocPtpOpen(const char *srcmac, int sport, const char *dstmac,
 								adhocSockets[i] = internal;
 
 								// Switch to non-blocking for futher usage
-								changeBlockingMode(tcpsocket, 1);
+								socket_nonblock(tcpsocket);
 
 								// Initiate PtpConnect (ie. The Warriors seems to try to PtpSend right after PtpOpen without trying to PtpConnect first)
 								// TODO: Need to handle ECONNREFUSED better on non-Windows, if there are games that never called PtpConnect and only relies on [blocking?] PtpOpen to get connected
@@ -4525,7 +4448,7 @@ int AcceptPtpSocket(int ptpId, int newsocket, sockaddr_in& peeraddr, SceNetEther
 
 
 					// Switch to non-blocking for futher usage
-					changeBlockingMode(newsocket, 1);
+					socket_nonblock(newsocket);
 
 					// Return Socket
 					return hleLogDebug(Log::sceNet, i + 1, "Established (%s:%u) - state: %d", ip2str(peeraddr.sin_addr).c_str(), internal->data.ptp.pport, internal->data.ptp.state);
@@ -4609,7 +4532,7 @@ static int sceNetAdhocPtpAccept(int id, u32 peerMacAddrPtr, u32 peerPortPtr, int
 						}
 					} else {
 						// Check if listening socket is ready to accept
-						newsocket = IsSocketReady(ptpsocket.id, true, false, &error);
+						newsocket = IsSocketReady(ptpsocket.id, true, false, &error, 0);
 						if (newsocket > 0) {
 							// Accept Connection
 							newsocket = accept(ptpsocket.id, (struct sockaddr*)&peeraddr, &peeraddrlen);
@@ -4903,9 +4826,7 @@ static int ptp_listen_postoffice(const SceNetEtherAddr *saddr, uint16_t sport, u
 	internal->data.ptp.rcv_sb_cc = bufsize;
 	internal->data.ptp.snd_sb_cc = 0;
 	internal->flags = 0;
-	internal->connectThread = NULL;
-	internal->connectCancel = NULL;
-	internal->connectState = NULL;
+	internal->connecting = NULL;
 	internal->linkConnect = NULL;
 	internal->lastAttempt = 0;
 	internal->internalLastAttempt = 0;
@@ -4960,7 +4881,7 @@ static int sceNetAdhocPtpListen(const char *srcmac, int sport, int bufsize, int 
 		// Valid Address. FIXME: MAC only valid after successful attempt to Create/Connect/Join a Group? (ie. adhocctlCurrentMode != ADHOCCTL_MODE_NONE)
 		if ((adhocctlCurrentMode != ADHOCCTL_MODE_NONE) && saddr != NULL && isLocalMAC(saddr)) {
 			// It's allowed to Listen and Open the same PTP port, But it's not allowed to Listen or Open the same PTP port twice.
-			if (isPTPPortInUse(sport, true)) {
+			if (isPTPPortInUse(sport, true, NULL, 0)) {
 				// FIXME: When PORT_IN_USE error occured it seems the index to the socket id also increased, which means it tries to create & bind the socket first and then closes it due to failed to bind
 				return hleLogDebug(Log::sceNet, SCE_NET_ADHOC_ERROR_PORT_IN_USE, "port in use");
 			}
@@ -5074,7 +4995,7 @@ static int sceNetAdhocPtpListen(const char *srcmac, int sport, int bufsize, int 
 
 
 									// Switch to non-blocking for futher usage
-									changeBlockingMode(tcpsocket, 1);
+									socket_nonblock(tcpsocket);
 
 									// Return PTP Socket id
 									return hleLogDebug(Log::sceNet, i + 1, "sceNetAdhocPtpListen - PSP Socket id: %i, Host Socket id: %i", i + 1, tcpsocket);
@@ -5382,10 +5303,8 @@ int FlushPtpSocket(int socketId) {
 	setSockNoDelay(socketId, 1);
 
 	// Send Empty Data just to trigger Nagle on/off effect to flush the send buffer, Do we need to trigger this at all or is it automatically flushed?
-	//changeBlockingMode(socket->id, nonblock);
 	int ret = send(socketId, "", 0, MSG_NOSIGNAL);
 	if (ret == SOCKET_ERROR) ret = socket_errno;
-	//changeBlockingMode(socket->id, 1);
 
 	// Restore/Enable Nagle Algo
 	setSockNoDelay(socketId, n);
@@ -5696,12 +5615,9 @@ void __NetTriggerCallbacks()
 		u64 now = AdhocNowUs();
 
 		// FIXME: When Joining a group, Do we need to wait for group creator's peer data before triggering the callback to make sure the game not to thinks we're the group creator?
-		if ((flags != ADHOCCTL_EVENT_CONNECT && flags != ADHOCCTL_EVENT_GAME) || adhocConnectionType != ADHOC_JOIN || getActivePeerCount() > 0 || static_cast<s64>(now - adhocctlStartTime) > adhocDefaultTimeout)
+		if ((flags != ADHOCCTL_EVENT_CONNECT && flags != ADHOCCTL_EVENT_GAME) || adhocConnectionType != ADHOC_JOIN || count_active_friends() > 0 || static_cast<s64>(now - adhocctlStartTime) > adhocDefaultTimeout)
 		{
 			// Since 0 is a valid number we use -1 to detects if it was loaded from an old save state
-			if (actionAfterAdhocMipsCall < 0) {
-				actionAfterAdhocMipsCall = mips_action_register(&afterAdhocType);
-			}
 
 			delayus = adhocEventPollDelay; // May need to add an extra delay if a certain I/O Timing method causing disconnection issue
 			switch (flags) {
@@ -5749,7 +5665,7 @@ void __NetTriggerCallbacks()
 				DEBUG_LOG(Log::sceNet, "AdhocctlCallback: [ID=%i][EVENT=%i][Error=%08x]", it->first, flags, error);
 				args[2] = it->second.argument;
 				const u32 data[MIPS_ACTION_DATA] = { (u32)it->first, (u32)flags, args[2] };
-				hleEnqueueCall(it->second.entryPoint, 3, args, actionAfterAdhocMipsCall, data);
+				hleEnqueueCall(it->second.entryPoint, 3, args, adhocctl_action(), data);
 			}
 			adhocctlEvents.pop_front();
 			// Since we don't have beforeAction, simulate it using ScheduleEvent
@@ -5856,11 +5772,9 @@ static int sceNetAdhocctlGetPeerList(u32 sizeAddr, u32 bufAddr) {
 		if (buflen != NULL) {
 			// FIXME: Sometimes returing 0x80410682 when Adhocctl is still BUSY or before AdhocctlGetState became ADHOCCTL_STATE_CONNECTED or related to Auth/Library ?
 
-
-			bool excludeTimedout = true;
 			// Length Calculation Mode
 			if (buf == NULL) {
-				int activePeers = getActivePeerCount(excludeTimedout);
+				int activePeers = count_active_friends();
 				*buflen = activePeers * sizeof(SceNetAdhocctlPeerInfoEmu);
 				DEBUG_LOG(Log::sceNet, "PeerList [Active: %i]", activePeers);
 			}
@@ -5885,10 +5799,9 @@ static int sceNetAdhocctlGetPeerList(u32 sizeAddr, u32 bufAddr) {
 					// Iterate Peers
 					for (; peer != NULL && discovered < requestcount; peer = peer->next) {
 						// Exclude Soon to be timedout peers?
-						if (!excludeTimedout || peer->last_recv != 0) {
+						if (peer->last_recv != 0) {
 							// Faking Last Receive Time
-							if (peer->last_recv != 0)
-								peer->last_recv = std::max(peer->last_recv, CoreTiming::GetGlobalTimeUsScaled() - defaultLastRecvDelta);
+							peer->last_recv = std::max(peer->last_recv, CoreTiming::GetGlobalTimeUsScaled() - defaultLastRecvDelta);
 
 							// Copy Peer Info
 							buf[discovered].nickname = peer->nickname;
@@ -6260,31 +6173,30 @@ void adhoc_init() {
 	minSocketTimeoutUS = g_Config.iMinTimeout * 1000UL;
 
 	// Init Default AdhocServer struct
-	g_adhocServerIP.in.sin_family = AF_INET;
-	g_adhocServerIP.in.sin_port = htons(SERVER_PORT); //27312 // Maybe read this from config too
-	g_adhocServerIP.in.sin_addr.s_addr = INADDR_NONE;
+	g_adhocServerIP.sin_family = AF_INET;
+	g_adhocServerIP.sin_port = htons(SERVER_PORT); //27312 // Maybe read this from config too
+	g_adhocServerIP.sin_addr.s_addr = INADDR_NONE;
 
 	dummyPeekBuf64k = (char *)malloc(dummyPeekBuf64kSize);
 
 	// The entire 127.*.*.* is reserved for loopback.
-	g_localhostIP.in.sin_family = AF_INET;
-	g_localhostIP.in.sin_addr.s_addr = htonl(0x7F000001 + PPSSPP_ID - 1);
-	g_localhostIP.in.sin_port = 0;
+	g_localhostIP.sin_family = AF_INET;
+	g_localhostIP.sin_addr.s_addr = htonl(0x7F000001 + PPSSPP_ID - 1);
+	g_localhostIP.sin_port = 0;
 
 	const std::string server(StripSpaces(g_Config.sProAdhocServer));
 	isLocalServer = !strcasecmp(server.c_str(), "localhost") || server.find("127.") == 0;
 
 	SceNetEtherAddr mac;
 	getLocalMac(&mac);
-	INFO_LOG(Log::sceNet, "LocalHost IP will be %s [%s]", ip2str(g_localhostIP.in.sin_addr).c_str(), mac2str(&mac).c_str());
+	INFO_LOG(Log::sceNet, "LocalHost IP will be %s [%s]", ip2str(g_localhostIP.sin_addr).c_str(), mac2str(&mac).c_str());
 	memset(&parameter, 0, sizeof(parameter));
 }
 
 void adhoc_init_callbacks() {
 	dummyThreadHackAddr = net_make_loop(dummyThreadCode, "sceNetAdhoc", "__NetTriggerCallbacks", "dummythreadhack");
-	matchingThreadHackAddr = net_make_loop(matchingThreadCode, "sceNetAdhocMatching", "__NetMatchingCallbacks", "matchingThreadHack");
-	actionAfterMatchingMipsCall = mips_action_register(&afterMatchingType);
-	actionAfterAdhocMipsCall = mips_action_register(&afterAdhocType);
+	matching_init_callbacks();
+	adhocctl_action_init();
 }
 
 void adhoc_shutdown() {
@@ -6295,7 +6207,7 @@ void adhoc_shutdown() {
 
 void adhoc_term() {
 	NetAdhocctl_Term();
-	NetAdhocMatching_Term();
+	matching_term();
 	NetAdhoc_Term();
 }
 

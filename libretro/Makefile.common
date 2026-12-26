@@ -323,9 +323,9 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceNet_lib.c \
 	       $(COREDIR)/HLE/NetAdhocCommon.c \
 	       $(COREDIR)/HLE/sceNetAdhoc.cpp \
-	       $(COREDIR)/HLE/sceNetAdhocMatching.cpp \
+	       $(COREDIR)/HLE/sceNetAdhocMatching.c \
 	       $(COREDIR)/HLE/AdhocServer.c \
-	       $(COREDIR)/HLE/proAdhoc.cpp \
+	       $(COREDIR)/HLE/proAdhoc.c \
 	       $(COREDIR)/HLE/AdhocLinkState.cpp \
 	       $(COREDIR)/HLE/sceOpenPSID.c \
 	       $(COREDIR)/HLE/sceResmgr.c \

@@ -101,14 +101,12 @@ Core/HLE/HLE.cpp
 Core/HLE/HLETables.cpp
 Core/HLE/Plugins.cpp
 Core/HLE/ReplaceTables.cpp
-Core/HLE/proAdhoc.cpp
 Core/HLE/sceDisplay.cpp
 Core/HLE/sceFont.cpp
 Core/HLE/sceGe.cpp
 Core/HLE/sceKernel.cpp
 Core/HLE/sceKernelModule.cpp
 Core/HLE/sceNetAdhoc.cpp
-Core/HLE/sceNetAdhocMatching.cpp
 Core/HLE/sceUtility.cpp
 Core/Instance.cpp
 Core/MIPS/ARM/ArmAsm.cpp

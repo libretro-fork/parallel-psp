@@ -28,7 +28,7 @@
 typedef struct ProductStruct { // Similar to SceNetAdhocctlAdhocId ?
 	s32_le unknown; // Unknown, set to 0 // Product Type ?
 	char product[PRODUCT_CODE_LENGTH]; // Game ID (Example: ULUS10000)
-} PACK ProductStruct;
+} ProductStruct;
 
 #ifdef _MSC_VER
 #pragma pack(pop)
@@ -81,7 +81,7 @@ typedef struct SceNetAdhocDiscoverParam {
     char   groupName[ADHOCCTL_GROUPNAME_LEN];
     u32_le unknown2; // size of something? (ie. 0x3c on Legend Of The Dragon, 0x14 on Dissidia 012) // Note: the param size is 0x14 may be it can contains extra data too?
     u32_le result; // inited to 0?
-} PACK SceNetAdhocDiscoverParam;
+} SceNetAdhocDiscoverParam;
 
 enum AdhocDiscoverStatus : int
 {
@@ -112,8 +112,6 @@ void __NetAdhocShutdown();
 void __NetAdhocDoState(PointerWrap &p);
 
 // TODO: expose it via "sceNetAdhocctl.h"
-void __UpdateAdhocctlHandlers(u32 flags, u32 error);
-
 // TODO: expose these via "sceNetAdhocctl.h"
 // Called from netdialog (and from sceNetApctl)
 // NOTE: use hleCall for sceNet* ones!
@@ -134,17 +132,7 @@ int NetAdhocctl_Create(const char* groupName);
 int NetAdhoc_Term();
 
 // May need to use these from sceNet.c
-extern bool netAdhocInited; // TODO: keep here
-extern bool netAdhocctlInited; // TODO: move to sceNetAdhocctl
-
-extern bool netAdhocGameModeEntered;
 extern s32 netAdhocDiscoverStatus; // TODO: maybe move to sceNetAdhocDiscover?
 
 // Exposing those for the matching routines
-// NOTE: use hleCall for sceNet* ones!
-int sceNetAdhocPdpSend(int id, const char* mac, u32 port, void* data, int len, int timeout, int flag);
-int sceNetAdhocPdpRecv(int id, void* addr, void* port, void* buf, void* dataLength, u32 timeout, int flag);
-int sceNetAdhocPdpCreate(const char* mac, int port, int bufferSize, u32 flag);
 
-int NetAdhoc_SetSocketAlert(int id, s32_le flag);
-int NetAdhocPdp_Delete(int id, int unknown);

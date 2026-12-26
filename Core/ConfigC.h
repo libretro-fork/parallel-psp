@@ -13,6 +13,13 @@ enum {
 	IOTIMING_UMDSLOWREALISTIC = 3
 };
 
+/* Between consoles that don't reach each other */
+enum {
+	ADHOC_RELAY_AUTO = 0,      /* where the ad hoc server has one */
+	ADHOC_RELAY_ON = 1,
+	ADHOC_RELAY_OFF = 2
+};
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -48,6 +55,14 @@ const char *config_infra_username(void);
 /* Ad hoc mode */
 const char *config_adhoc_server(void);
 bool config_adhoc_server_enabled(void);
+/* ADHOC_RELAY_* */
+int config_adhoc_relay(void);
+/* What the host's ports are above the game's */
+int config_adhoc_port_offset(void);
+/* The least that a socket's timeout is */
+int config_adhoc_min_timeout_ms(void);
+/* The first attempt to connect waits, whatever the game wants. */
+bool config_adhoc_forced_connect(void);
 /* 0 for what the console chooses */
 int config_adhoc_channel(void);
 const char *config_nickname(void);

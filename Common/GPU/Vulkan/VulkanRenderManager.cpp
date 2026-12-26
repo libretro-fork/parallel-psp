@@ -137,8 +137,8 @@ bool VKRGraphicsPipeline::Create(VulkanContext *vulkan, Promise<VkPipeline> *pro
 	VkPipeline vkpipeline;
 	VkResult result = vkCreateGraphicsPipelines(vulkan->GetDevice(), desc->pipelineCache, 1, &pipe, nullptr, &vkpipeline);
 
-	DEBUG_LOG(Log::G3D, "Pipeline (x/%d) made on %s, rpType: %04x sampleBits: %d (%s)",
-		countToCompile, GetCurrentThreadName(), (u32)rpType, (u32)sampleCount, tag_.c_str());
+	DEBUG_LOG(Log::G3D, "Pipeline (x/%d) made, rpType: %04x sampleBits: %d (%s)",
+		countToCompile, (u32)rpType, (u32)sampleCount, tag_.c_str());
 
 	bool success = true;
 	if (result == VK_INCOMPLETE) {

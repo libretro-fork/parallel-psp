@@ -2,12 +2,10 @@ if(WIN32)
 	set(CommonD3D9
 		GPU/D3D9/D3D9ShaderCompiler.cpp
 		GPU/D3D9/D3D9StateCache.cpp
-		GPU/D3D9/D3DCompilerLoader.cpp
+		GPU/D3D9/D3DCompilerLoader.c
 		GPU/D3D9/thin3d_d3d9.cpp)
 	set(CommonD3D
 		GPU/D3D11/thin3d_d3d11.cpp
-		GPU/D3D11/D3D11Loader.cpp
-		GPU/D3D11/D3D11Loader.h
 		GPU/D3D12/D3D12ShaderBank.c
 		GPU/D3D12/D3D12ShaderBank.h
 		GPU/D3D12/psp_d3d12.c
@@ -62,12 +60,9 @@ add_library(Common STATIC
 	Data/Color/RGBAUtil.h
 	Data/Convert/ColorConv.c
 	Data/Convert/ColorConv.h
-	Data/Convert/SmallDataConvert.cpp
 	Data/Convert/SmallDataConvert.h
-	Data/Encoding/Compression.cpp
 	Data/Encoding/Inflate.c
 	Data/Encoding/Inflate.h
-	Data/Encoding/Compression.h
 	Data/Encoding/Utf8.cpp
 	Data/Encoding/Utf8Char.c
 	Data/Encoding/Utf8Char.h
@@ -77,7 +72,6 @@ add_library(Common STATIC
 	Data/Format/IniFile.h
 	Data/Format/JsonRead.h
 	Data/Format/JsonRead.c
-	Data/Format/DDSLoad.cpp
 	Data/Format/DDSLoad.h
 	Data/Format/JPEG.c
 	Data/Format/SnappyDecode.c
@@ -188,7 +182,6 @@ add_library(Common STATIC
 	Math/lin/matrix4x4.cpp
 	Math/lin/matrix4x4.h
 	Math/lin/vec3.h
-	Math/math_util.cpp
 	Math/math_util.h
 	Net/WebRequest.c
 	Net/WebRequest.h
@@ -211,7 +204,7 @@ add_library(Common STATIC
 	Thread/Thread.cpp
 	Thread/Thread.h
 	Thread/Promise.h
-	Thread/ThreadUtil.cpp
+	Thread/ThreadUtil.c
 	Thread/ThreadUtil.h
 	Thread/Workers.c
 	BitScan.h
@@ -226,7 +219,7 @@ add_library(Common STATIC
 	ExceptionHandlerSetup.h
 	HostClock.h
 	Log.h
-	Log.cpp
+	Log.c
 	Log/LogManager.cpp
 	Log/LogManager.h
 	LogOnce.c
@@ -239,12 +232,8 @@ add_library(Common STATIC
 	SwitchMemory.c
 	SwitchMemory.h
 	MemoryUtil.h
-	OSVersion.cpp
-	OSVersion.h
 	StringUtils.cpp
 	StringUtils.h
-	SysError.h
-	SysError.cpp
 	${CommonNonLibretro}
 )
 

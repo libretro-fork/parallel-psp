@@ -522,7 +522,7 @@ bool PSP_InitStart(const CoreParameter &coreParam) {
 		return false;
 	}
 
-	IncrementDebugCounter(DebugCounter::GAME_BOOT);
+	IncrementDebugCounter(DEBUG_COUNTER_GAME_BOOT);
 
 	SetBootState(BootState::Booting);
 
@@ -688,7 +688,7 @@ void PSP_Shutdown(bool success) {
 		SetBootState(BootState::Off);
 	}
 
-	IncrementDebugCounter(DebugCounter::GAME_SHUTDOWN);
+	IncrementDebugCounter(DEBUG_COUNTER_GAME_SHUTDOWN);
 }
 
 void PSP_RunLoopWhileState() {

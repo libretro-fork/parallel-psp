@@ -149,7 +149,7 @@ add_library(Core STATIC
 	CwCheat.h
 	HDRemaster.c
 	HDRemaster.h
-	Instance.cpp
+	Instance.c
 	Instance.h
 	Dialog/PSPDialog.cpp
 	Dialog/PSPDialog.h
@@ -329,8 +329,15 @@ add_library(Core STATIC
 	HLE/sceNet_lib.h
 	HLE/NetAdhocCommon.c
 	HLE/NetAdhocCommon.h
-	HLE/sceNetAdhoc.cpp
+	HLE/AdhocInternal.h
+	HLE/AdhocSockets.c
+	HLE/AdhocSockets.h
+	HLE/AdhocState.c
+	HLE/sceNetAdhoc.c
 	HLE/sceNetAdhoc.h
+	HLE/sceNetAdhocDiscover.c
+	HLE/sceNetAdhocGameMode.c
+	HLE/sceNetAdhocctl.c
 	HLE/sceNetAdhocMatching.c
 	HLE/sceNetAdhocMatching.h
 	HLE/sceNetInet.c
@@ -342,8 +349,6 @@ add_library(Core STATIC
 	HLE/proAdhoc.c
 	HLE/adhoc_link.c
 	HLE/adhoc_link.h
-	HLE/AdhocLinkState.cpp
-	HLE/AdhocLinkState.h
 	../libretro/libretro_clock.c
 	../libretro/libretro_clock.h
 	../libretro/libretro_link.c
@@ -474,7 +479,7 @@ add_library(Core STATIC
 	MemFault.h
 	MemMap.cpp
 	MemMap.h
-	MemMapFunctions.cpp
+	MemMapFunctions.c
 	MemMapHelpers.h
 	PSPLoaders.c
 	PSPLoaders.h

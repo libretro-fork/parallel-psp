@@ -52,6 +52,7 @@ s64 coretiming_unschedule(int event, u64 userdata);
 void coretiming_advance(void);
 /* Skips the time to the next one. */
 void coretiming_idle(void);
+bool coretiming_is_scheduled(int event);
 /* All there are of that event. */
 void coretiming_remove(int event);
 

@@ -102,23 +102,6 @@ extern "C" ATTR_FORMAT_PRINTF(5, 6) void GenericLog(Log type, LogLevel level, co
 #define DEBUG_LOG(t,...)   do { GENERIC_LOG(t, LogLevel::LDEBUG,   __VA_ARGS__) } while (false)
 #define VERBOSE_LOG(t,...) do { GENERIC_LOG(t, LogLevel::LVERBOSE, __VA_ARGS__) } while (false)
 
-// Currently only actually shows a dialog box on Windows.
-ATTR_FORMAT_PRINTF(6, 7) bool HandleAssert(bool isDebugAssert, const char *function, const char *file, int line, const char *expression, MSVC_FORMAT_PRINTF const char *format, ...);
-
-// These allow us to get a small amount of information into assert messages.
-// They can have a value between 0 and 15.
-enum class DebugCounter {
-	APP_BOOT = 0,
-	GAME_BOOT = 1,
-	GAME_SHUTDOWN = 2,
-	CPUCORE_SWITCHES = 3,
-};
-
-bool HitAnyAsserts();
-void ResetHitAnyAsserts();
-void IncrementDebugCounter(DebugCounter counter);
-typedef void (*AssertNoCallbackFunc)(const char *message, void *userdata);
-
 #if defined(__ANDROID__)
 // Tricky macro to get the basename, that also works if *built* on Win32.
 // Doesn't mean this macro can be used on Win32 though.

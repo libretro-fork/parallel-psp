@@ -515,6 +515,10 @@ void coretiming_restore(int event, const char *name, coretiming_callback_t callb
 	CoreTiming::RestoreRegisterEvent(event, name, callback);
 }
 
+bool coretiming_is_scheduled(int event) {
+	return CoreTiming::IsScheduled(event);
+}
+
 void coretiming_remove(int event) {
 	CoreTiming::RemoveEvent(event);
 }

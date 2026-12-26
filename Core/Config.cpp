@@ -36,7 +36,6 @@
 #include "Common/File/VFS/VFS.h"
 #include "Common/Log/LogManager.h"
 #include "Common/Math/CrossSIMD.h"
-#include "Common/OSVersion.h"
 #include "Common/System/Display.h"
 #include "Common/System/System.h"
 #include "Common/StringUtils.h"
@@ -387,7 +386,7 @@ static const ConfigSetting networkSettings[] = {
 	ConfigSetting("EnableWlan", SETTING(g_Config, bEnableWlan), false, CfgFlag::PER_GAME),
 	ConfigSetting("EnableAdhocServer", SETTING(g_Config, bEnableAdhocServer), false, CfgFlag::PER_GAME),
 	ConfigSetting("proAdhocServer", SETTING(g_Config, sProAdhocServer), &DefaultProAdhocServer, CfgFlag::PER_GAME),
-	ConfigSetting("AdhocServerRelayMode", SETTING(g_Config, iAdhocServerRelayMode), (int)AdhocServerRelayMode::Auto, CfgFlag::PER_GAME),
+	ConfigSetting("AdhocServerRelayMode", SETTING(g_Config, iAdhocServerRelayMode), ADHOC_RELAY_AUTO, CfgFlag::PER_GAME),
 	ConfigSetting("PortOffset", SETTING(g_Config, iPortOffset), 10000, CfgFlag::PER_GAME),
 	ConfigSetting("PrimaryDNSServer", SETTING(g_Config, sInfrastructureDNSServer), "67.222.156.250", CfgFlag::PER_GAME),
 	ConfigSetting("MinTimeout", SETTING(g_Config, iMinTimeout), 0, CfgFlag::PER_GAME),
@@ -710,6 +709,22 @@ const char *config_adhoc_server() {
 
 bool config_adhoc_server_enabled() {
 	return g_Config.bEnableAdhocServer;
+}
+
+int config_adhoc_relay() {
+	return g_Config.iAdhocServerRelayMode;
+}
+
+int config_adhoc_port_offset() {
+	return g_Config.iPortOffset;
+}
+
+int config_adhoc_min_timeout_ms() {
+	return g_Config.iMinTimeout;
+}
+
+bool config_adhoc_forced_connect() {
+	return g_Config.bForcedFirstConnect;
 }
 
 int config_adhoc_channel() {

@@ -316,7 +316,7 @@ extern int gameModeSocket;
 extern int gameModeBuffSize;
 extern u8 *gameModeBuffer;
 
-/* sceNetAdhoc.cpp */
+/* sceNetAdhoc.c and what is beside it */
 extern bool netAdhocInited;
 extern bool netAdhocctlInited;
 extern bool netAdhocGameModeEntered;

@@ -90,6 +90,24 @@ extern "C" {
 #endif
 /* The guest's thread that runs, for the log to name. NULL if there is none. Copied. */
 void SetHLECurrentThreadName(const char *name);
+
+/* An assertion that failed. True to carry on, which it always is. */
+bool HandleAssert(bool is_debug, const char *function, const char *file, int line, const char *expression, const char *format, ...)
+#ifdef __GNUC__
+	__attribute__((format(printf, 6, 7)))
+#endif
+	;
+bool HitAnyAsserts(void);
+void ResetHitAnyAsserts(void);
+
+/* What had happened by then is in its message: these count to 15. */
+enum
+{
+	DEBUG_COUNTER_GAME_BOOT = 1,
+	DEBUG_COUNTER_GAME_SHUTDOWN = 2,
+	DEBUG_COUNTER_CPUCORE_SWITCHES = 3
+};
+void IncrementDebugCounter(int counter);
 #ifdef __cplusplus
 }
 #endif

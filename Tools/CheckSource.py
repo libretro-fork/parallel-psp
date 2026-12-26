@@ -21,13 +21,14 @@ SKIP = ("libretro/libretro-common", "libretro/test", "ext/vulkan", "ext/glext")
 
 # C from elsewhere, and what needs a platform's own headers to compile.
 NOT_C89 = ("ext/libkirk/", "ext/sfmt19937/", "ext/aemu_postoffice_client/",
-           "Common/GPU/OpenGL/gl3stub.c", "Common/GPU/D3D12/psp_d3d12.c")
+           "Common/GPU/OpenGL/gl3stub.c", "Common/GPU/D3D12/psp_d3d12.c",
+           "Common/GPU/D3D9/D3DCompilerLoader.c")
 
 # How long a socket on a real network has been silent, and where the calendar
 # starts when the frontend has none. Nothing else asks the host what time it is.
 CLOCKS_ALLOWED = ("Common/HostClock.h", "Common/Net/NetWait.c",
                   "Core/HLE/proAdhoc.c", "Core/HLE/AdhocServer.c",
-                  "Core/HLE/sceNetAdhoc.cpp", "Core/HLE/sceRtc.c")
+                  "Core/HLE/AdhocSockets.c", "Core/HLE/sceRtc.c")
 CLOCKS = re.compile(r"\b(time\s*\(\s*(?:NULL|nullptr|0|&\w+)\s*\)|gettimeofday|clock_gettime|clock\s*\(\s*\)"
                     r"|QueryPerformanceCounter|GetTickCount(?:64)?|GetSystemTime\w*|GetLocalTime|timeGetTime"
                     r"|steady_clock|system_clock|high_resolution_clock|cpu_features_get_time_usec"

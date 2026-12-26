@@ -119,7 +119,7 @@ for it:
    another. While others are in the air every `retro_run` is a frame, and nothing the link
    does may depend on the host's clock or threads. `Core/HLE/adhoc_link.c` has the ad hoc
    sockets and groups on it, where the relay and the ad hoc server are otherwise. A console's
-   save state holds all of this (`Core/HLE/AdhocLinkState.cpp`), so that a room goes on from its
+   save state holds all of this (`Core/HLE/AdhocState.c`), so that a room goes on from its
    states as if nothing had happened: what the ad hoc libraries come to keep goes in there too.
    RetroArch gives the consoles of a session the same options and user name: their folders for
    saves tell them apart (`NameLinkedConsole`). A console sends 16 KB a frame at most, what

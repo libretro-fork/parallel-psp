@@ -145,11 +145,3 @@ inline FP32 half_to_float_fast5(FP16 h)
 	return o;
 }
 
-// FPU control.
-void EnableFZ();
-
-// Enable both FZ and Default-NaN. Is documented to flip some ARM implementation into a "run-fast" mode
-// where they can schedule VFP instructions on the NEON unit (these implementations have
-// very slow VFP units).
-// http://infocenter.arm.com/help/index.jsp?topic=/com.arm.doc.ddi0274h/Babffifj.html
-void FPU_SetFastMode();

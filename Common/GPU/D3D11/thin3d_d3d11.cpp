@@ -4,7 +4,10 @@
 #if PPSSPP_PLATFORM(UWP)
 #define ptr_D3DCompile D3DCompile
 #else
-#include "Common/GPU/D3D11/D3D11Loader.h"
+#include "Common/GPU/D3D9/D3DCompilerLoader.h"
+#include <initguid.h>
+#include <dxgi.h>
+#include <d3d11.h>
 #endif
 #include "Common/System/Display.h"
 

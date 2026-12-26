@@ -403,7 +403,7 @@ void MIPSState::UpdateCore(CPUCore desired) {
 		return;
 	}
 
-	IncrementDebugCounter(DebugCounter::CPUCORE_SWITCHES);
+	IncrementDebugCounter(DEBUG_COUNTER_CPUCORE_SWITCHES);
 
 	// Get rid of the old JIT first, before switching.
 	if (MIPSComp::jit) {

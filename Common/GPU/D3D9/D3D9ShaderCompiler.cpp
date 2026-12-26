@@ -6,7 +6,6 @@
 #include "Common/GPU/D3D9/D3DCompilerLoader.h"
 #include "Common/GPU/D3D9/D3D9ShaderCompiler.h"
 #include "Common/CommonFuncs.h"
-#include "Common/SysError.h"
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
 #include <wrl/client.h>
@@ -17,7 +16,7 @@ HRESULT CompileShaderToByteCodeD3D9(const char *code, const char *target, std::s
 	ComPtr<ID3DBlob> pErrorMsg;
 
 	// Compile pixel shader.
-	HRESULT hr = dyn_D3DCompile(code,
+	HRESULT hr = ptr_D3DCompile(code,
 		(UINT)strlen(code),
 		nullptr,
 		nullptr,
@@ -35,7 +34,7 @@ HRESULT CompileShaderToByteCodeD3D9(const char *code, const char *target, std::s
 		OutputDebugStringUTF8(LineNumberString(std::string(code)).c_str());
 		OutputDebugStringUTF8(errorMessage->c_str());
 	} else if (FAILED(hr)) {
-		*errorMessage = GetStringErrorMsg(hr);
+		*errorMessage = StringFromFormat("error %08x", (unsigned)hr);
 	} else {
 		errorMessage->clear();
 	}

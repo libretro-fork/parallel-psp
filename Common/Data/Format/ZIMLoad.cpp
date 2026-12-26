@@ -4,7 +4,7 @@
 #include <limits>
 #include <encodings/rzstd.h>
 
-#include "Common/Data/Encoding/Compression.h"
+#include "Common/Data/Encoding/Inflate.h"
 
 #include "Common/Log.h"
 #include "Common/Data/Format/ZIMLoad.h"

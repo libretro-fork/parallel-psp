@@ -20,7 +20,7 @@
 
 #include <encodings/crc32.h>
 
-#include "Common/Data/Encoding/Compression.h"
+#include "Common/Data/Encoding/Inflate.h"
 
 #include "Common/Data/Convert/SmallDataConvert.h"
 #include "Common/Serialize/Serializer.h"

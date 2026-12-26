@@ -48,15 +48,12 @@ SOURCES_CXX += \
 	$(EXTDIR)/basis_universal/basisu_transcoder.cpp
 
 SOURCES_CXX += \
-	$(COMMONDIR)/Data/Convert/SmallDataConvert.cpp \
-	$(COMMONDIR)/Data/Encoding/Compression.cpp \
 	$(COMMONDIR)/Data/Encoding/Inflate.c \
 	$(COMMONDIR)/Data/Random/MersenneTwister.c \
 	$(COMMONDIR)/Data/Encoding/Utf8.cpp \
 	$(COMMONDIR)/Data/Encoding/Utf8Char.c \
 	$(COMMONDIR)/Data/Format/IniFile.cpp \
 	$(COMMONDIR)/Data/Format/JsonRead.c \
-	$(COMMONDIR)/Data/Format/DDSLoad.cpp \
 	$(COMMONDIR)/Data/Format/PNGLoad.cpp \
 	$(COMMONDIR)/Data/Format/ZIMLoad.cpp \
 	$(COMMONDIR)/Data/Text/I18n.cpp \
@@ -97,11 +94,10 @@ SOURCES_CXX += \
 	$(COMMONDIR)/GPU/Vulkan/VulkanDescSet.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanBarrier.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanGraphicsContext.cpp \
-	$(COMMONDIR)/Math/math_util.cpp \
 	$(COMMONDIR)/Math/lin/matrix4x4.cpp \
 	$(COMMONDIR)/Render/TextureAtlas.cpp \
 	$(COMMONDIR)/Serialize/Serializer.cpp \
-	$(COMMONDIR)/Thread/ThreadUtil.cpp \
+	$(COMMONDIR)/Thread/ThreadUtil.c \
 	$(COMMONDIR)/Thread/ParkingLot.cpp \
 	$(COMMONDIR)/Thread/Thread.cpp \
 	$(COMMONDIR)/Net/WebRequest.c \
@@ -114,13 +110,11 @@ SOURCES_CXX += \
 	$(COMMONDIR)/CPUDetect.cpp \
 	$(COMMONDIR)/ExceptionHandlerSetup.cpp \
 	$(COMMONDIR)/FakeCPUDetect.cpp \
-	$(COMMONDIR)/Log.cpp \
+	$(COMMONDIR)/Log.c \
 	$(COMMONDIR)/Log/LogManager.cpp \
-	$(COMMONDIR)/OSVersion.cpp \
 	$(COMMONDIR)/MemoryUtil.cpp \
 	$(COMMONDIR)/RiscVCPUDetect.cpp \
 	$(COMMONDIR)/LogOnce.c \
-	$(COMMONDIR)/SysError.cpp \
 	$(COMMONDIR)/StringUtils.cpp \
 
 SOURCES_C += \
@@ -137,7 +131,6 @@ SOURCES_CXX += \
 	$(GPUCOMMONDIR)/PresentationCommon.cpp \
 	$(GPUCOMMONDIR)/ReinterpretFramebuffer.cpp \
 	$(GPUCOMMONDIR)/ShaderId.cpp \
-	$(GPUCOMMONDIR)/ShaderCommon.cpp \
 	$(GPUCOMMONDIR)/ShaderUniforms.cpp \
 	$(GPUCOMMONDIR)/GPUDebugInterface.cpp \
 	$(GPUCOMMONDIR)/TextureShaderInfo.cpp \
@@ -206,7 +199,7 @@ SOURCES_C += \
 	       $(EXTDIR)/aemu_postoffice_client/postoffice_mem_stdc.c
 
 SOURCES_CXX += \
-	       $(EXTDIR)/aemu_postoffice_client/log_impl_ppsspp.cpp
+	       $(EXTDIR)/aemu_postoffice_client/log_impl_ppsspp.c
 
 ifeq ($(PLATFORM_EXT), win32)
 SOURCES_C += \
@@ -226,7 +219,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/CoreTiming.cpp \
 	       $(COREDIR)/CwCheat.cpp \
 	       $(COREDIR)/HDRemaster.c \
-	       $(COREDIR)/Instance.cpp \
+	       $(COREDIR)/Instance.c \
 	       $(COREDIR)/Dialog/PSPDialog.cpp \
 	       $(COREDIR)/Dialog/PSPGamedataInstallDialog.cpp \
 	       $(COREDIR)/Dialog/PSPMsgDialog.cpp \
@@ -322,11 +315,15 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceNet.c \
 	       $(COREDIR)/HLE/sceNet_lib.c \
 	       $(COREDIR)/HLE/NetAdhocCommon.c \
-	       $(COREDIR)/HLE/sceNetAdhoc.cpp \
+	       $(COREDIR)/HLE/AdhocSockets.c \
+	       $(COREDIR)/HLE/AdhocState.c \
+	       $(COREDIR)/HLE/sceNetAdhoc.c \
+	       $(COREDIR)/HLE/sceNetAdhocDiscover.c \
+	       $(COREDIR)/HLE/sceNetAdhocGameMode.c \
+	       $(COREDIR)/HLE/sceNetAdhocctl.c \
 	       $(COREDIR)/HLE/sceNetAdhocMatching.c \
 	       $(COREDIR)/HLE/AdhocServer.c \
 	       $(COREDIR)/HLE/proAdhoc.c \
-	       $(COREDIR)/HLE/AdhocLinkState.cpp \
 	       $(COREDIR)/HLE/sceOpenPSID.c \
 	       $(COREDIR)/HLE/sceResmgr.c \
 	       $(COREDIR)/HLE/sceP3da.c \
@@ -395,7 +392,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/LoadStore.c \
 	       $(COREDIR)/MemFault.cpp \
 	       $(COREDIR)/MemMap.cpp \
-	       $(COREDIR)/MemMapFunctions.cpp \
+	       $(COREDIR)/MemMapFunctions.c \
 	       $(COREDIR)/PSPLoaders.c \
 	       $(COREDIR)/SaveState.cpp \
 	       $(COREDIR)/System.cpp \
@@ -517,7 +514,7 @@ SOURCES_CXX += \
 	$(GPUDIR)/Directx9/TextureCacheDX9.cpp \
 	$(COMMONDIR)/GPU/D3D9/D3D9ShaderCompiler.cpp \
 	$(COMMONDIR)/GPU/D3D9/D3D9StateCache.cpp \
-	$(COMMONDIR)/GPU/D3D9/D3DCompilerLoader.cpp \
+	$(COMMONDIR)/GPU/D3D9/D3DCompilerLoader.c \
 	$(COMMONDIR)/GPU/D3D9/thin3d_d3d9.cpp \
 	$(LIBRETRODIR)/LibretroD3D9Context.cpp \
 	$(GPUDIR)/D3D11/DrawEngineD3D11.cpp \
@@ -530,13 +527,11 @@ SOURCES_CXX += \
    $(LIBRETRODIR)/LibretroD3D11Context.cpp
 
 SOURCES_CXX += \
-	$(COMMONDIR)/GPU/D3D11/D3D11Loader.cpp \
 	$(COMMONDIR)/GPU/D3D11/thin3d_d3d11.cpp
 
 SOURCES_CXX += \
 	$(COMMONDIR)/GPU/D3D12/thin3d_d3d12.cpp \
 	$(GPUDIR)/D3D12/DrawEngineD3D12.cpp \
-	$(GPUDIR)/D3D12/FramebufferManagerD3D12.cpp \
 	$(GPUDIR)/D3D12/GPU_D3D12.cpp \
 	$(GPUDIR)/D3D12/PipelineManagerD3D12.cpp \
 	$(GPUDIR)/D3D12/ShaderManagerD3D12.cpp \
@@ -560,7 +555,6 @@ endif
 SOURCES_CXX += \
 	$(COMMONDIR)/GPU/D3D12/thin3d_d3d12.cpp \
 	$(GPUDIR)/D3D12/DrawEngineD3D12.cpp \
-	$(GPUDIR)/D3D12/FramebufferManagerD3D12.cpp \
 	$(GPUDIR)/D3D12/GPU_D3D12.cpp \
 	$(GPUDIR)/D3D12/PipelineManagerD3D12.cpp \
 	$(GPUDIR)/D3D12/ShaderManagerD3D12.cpp \

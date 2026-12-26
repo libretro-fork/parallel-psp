@@ -426,7 +426,7 @@ void __NetDoState(PointerWrap *p)
 		 * port leaks */
 		g_netApctlInited = apctl_inited;
 		netInetInited    = inet_inited;
-		/* On a link nothing leaks: the state has it all (DoAdhocLinkState). */
+		/* On a link nothing leaks: the state has it all (AdhocState.c). */
 		if (!adhoc_over_link())
 			g_netInited = net_inited;
 		/* Discard created resolvers for now (since i'm not sure whether the information in the struct is sufficient

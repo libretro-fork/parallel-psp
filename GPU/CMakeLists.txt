@@ -69,7 +69,6 @@ set(GPU_D3D11
 set(GPU_D3D12
 	D3D12/DrawEngineD3D12.cpp
 	D3D12/DrawEngineD3D12.h
-	D3D12/FramebufferManagerD3D12.cpp
 	D3D12/FramebufferManagerD3D12.h
 	D3D12/GPU_D3D12.cpp
 	D3D12/GPU_D3D12.h
@@ -135,7 +134,6 @@ set(GPU_SOURCES
 	Common/ShaderUniforms.h
 	Common/temporal_upscaler.c
 	Common/temporal_upscaler.h
-	Common/ShaderCommon.cpp
 	Common/ShaderCommon.h
 	Common/SplineCommon.cpp
 	Common/SplineCommon.h

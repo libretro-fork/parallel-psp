@@ -29,7 +29,7 @@
 #if PPSSPP_PLATFORM(WINDOWS)
 #include <wrl/client.h>
 #include "GPU/D3D11/D3D11Util.h"
-#include "GPU/D3D11/D3D11Loader.h"
+#include "Common/GPU/D3D9/D3DCompilerLoader.h"
 #endif
 
 static constexpr size_t CODE_BUFFER_SIZE = 32768;
@@ -575,7 +575,7 @@ bool TestFragmentShaders() {
 
 bool TestShaderGenerators() {
 #if PPSSPP_PLATFORM(WINDOWS)
-	LoadD3D11();
+	LoadD3DCompilerDynamic();
 #else
 #endif
 

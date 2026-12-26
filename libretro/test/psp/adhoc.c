@@ -17,6 +17,7 @@ typedef unsigned int   u32;
 #define GAMEMODE   3
 #define ROUNDS     120
 #define WOULD_BLOCK ((int)0x80410709)
+#define TIMED_OUT   ((int)0x80410715)
 
 int sceIoWrite(int fd, const void *data, u32 size);
 int sceDisplayWaitVblankStart(void);
@@ -240,6 +241,17 @@ static void meet(void)
    }
 }
 
+/* A stream to a port where nobody listens: each attempt waits, and ends. */
+static void refused(void)
+{
+   int id = sceNetAdhocPtpOpen(self, 0x301, macs[self[5] == 1 ? 1 : 0], PTP_PORT + 1, 0x2000, 200000, 5, 0);
+   int i;
+
+   for (i = 0; i < 2; i++)
+      say("nobody listens ", sceNetAdhocPtpConnect(id, 100000, 0) == TIMED_OUT);
+   sceNetAdhocPtpClose(id, 0);
+}
+
 /* Everybody to everybody, short and long: more than one message on the bus */
 static void datagrams(void)
 {
@@ -248,8 +260,9 @@ static void datagrams(void)
    int i, got;
 
    say("pdp ", id > 0);
+   refused();
    /* until every other one's socket is there */
-   for (i = 0; i < 240; i++)
+   for (i = 0; i < 228; i++)
       sceDisplayWaitVblankStart();
    got = sizeof(data);
    {

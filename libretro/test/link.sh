@@ -112,6 +112,8 @@ for c in 0 1 2; do
 		said adhoc "console $c says datagram from $((o + 1)) port 256 right 6000"
 	done
 	said adhoc "console $c says nothing there 1"
+	# a call that has timed out doesn't leave the socket busy
+	[ "$(grep -c "console $c says nobody listens 1" "$work/adhoc.log")" = 2 ] || fail "adhoc: console $c connects to nobody"
 	said adhoc "console $c says done"
 done
 for c in 1 2; do

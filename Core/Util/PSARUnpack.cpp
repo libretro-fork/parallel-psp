@@ -20,7 +20,7 @@
 #include <map>
 #include <string_view>
 
-#include "Common/Data/Encoding/Compression.h"
+#include "Common/Data/Encoding/Inflate.h"
 
 #include "Common/Data/Text/I18n.h"
 #include "Common/File/DirListing.h"

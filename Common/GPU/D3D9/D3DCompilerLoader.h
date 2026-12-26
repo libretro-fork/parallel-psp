@@ -1,17 +1,21 @@
 #pragma once
+
 #include "ppsspp_config.h"
 
 #include "Common/CommonWindows.h"
-#include <D3Dcompiler.h>
+#include <d3dcompiler.h>
+
+/* The shader compiler for Direct3D 9 and 11: the frontend's, or the system's. */
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 extern pD3DCompile ptr_D3DCompile;
 
-bool LoadD3DCompilerDynamic();
+/* False if there is none. */
+bool LoadD3DCompilerDynamic(void);
 
-HRESULT dyn_D3DCompile(LPCSTR pSrcData, UINT SrcDataSize, LPCSTR pFileName, CONST D3D_SHADER_MACRO* pDefines,
-	LPD3DINCLUDE pInclude, LPCSTR pEntrypoint, LPCSTR pTarget,
-	UINT Flags1, UINT Flags2, LPD3DBLOB* ppShader, LPD3DBLOB* ppErrorMsgs);
-
-bool UnloadD3DCompiler();
-
-int GetD3DCompilerVersion();
+#ifdef __cplusplus
+}
+#endif

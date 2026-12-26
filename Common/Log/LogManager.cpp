@@ -201,23 +201,10 @@ void LogManager::LogLine(LogLevel level, Log type, const char *file, int line, c
 			file = fileshort + 1;
 	}
 
-	const char *threadName;
-#if PPSSPP_PLATFORM(WINDOWS) || PPSSPP_PLATFORM(MAC)
-	const char *hostThreadName = GetCurrentThreadName();
-	if ((hostThreadName && strcmp(hostThreadName, "EmuThread") != 0) || !hleCurrentThreadName) {
-		// Use the host thread name.
-		threadName = hostThreadName ? hostThreadName : "unknown";
-	} else {
-		// Use the PSP HLE thread name.
-		threadName = hleCurrentThreadName;
-	}
-#else
-	threadName = hleCurrentThreadName;
-#endif
 
-	if (threadName) {
+	if (hleCurrentThreadName) {
 		snprintf(message.header, sizeof(message.header), "%-12.12s %c[%s]: %s:%d",
-			threadName, level_to_char[(int)level],
+			hleCurrentThreadName, level_to_char[(int)level],
 			message.log,
 			file, line);
 	} else {

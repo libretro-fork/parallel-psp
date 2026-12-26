@@ -6,7 +6,10 @@
 #include "Core/ConfigValues.h"
 #include "GPU/GPUCommon.h"
 #include "libretro/LibretroD3D11Context.h"
-#include "Common/GPU/D3D11/D3D11Loader.h"
+#include "Common/GPU/D3D9/D3DCompilerLoader.h"
+#include <initguid.h>
+#include <dxgi.h>
+#include <d3d11.h>
 
 #include <d3d11_1.h>
 

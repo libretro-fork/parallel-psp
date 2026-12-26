@@ -15,7 +15,7 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-/* What the C modules of the network need of ad hoc mode, which is still C++: sceNetAdhoc.cpp. */
+/* What the C modules of the network need of ad hoc mode, from sceNetAdhoc.c and sceNetAdhocctl.c. */
 
 #pragma once
 

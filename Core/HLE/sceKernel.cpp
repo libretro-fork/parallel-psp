@@ -290,7 +290,7 @@ void __KernelDoState(PointerWrap &p)
 		__MpegBaseDoState(&p);
 		__VideocodecDoState(&p);
 		__NetDoState(&p);
-		__NetAdhocDoState(p);
+		__NetAdhocDoState(&p);
 		__PowerDoState(&p);
 		__PsmfDoState(&p);
 		__PsmfPlayerDoState(&p);

@@ -9,9 +9,6 @@
 #include "Common/Math/SIMDHeaders.h"
 
 
-extern const float one_over_255_x4[4];
-extern const float exactly_255_x4[4];
-
 // Utilities useful for filling in std140-layout uniform buffers, and similar.
 // NEON intrinsics: https://developer.arm.com/documentation/den0018/a/NEON-Intrinsics?lang=en
 
@@ -21,7 +18,7 @@ inline void Uint8x4ToFloat4(float f[4], uint32_t u) {
 	__m128i zero = _mm_setzero_si128();
 	__m128i value = _mm_set1_epi32(u);
 	__m128i value32 = _mm_unpacklo_epi16(_mm_unpacklo_epi8(value, zero), zero);
-	__m128 fvalues = _mm_mul_ps(_mm_cvtepi32_ps(value32), _mm_load_ps(one_over_255_x4));
+	__m128 fvalues = _mm_mul_ps(_mm_cvtepi32_ps(value32), _mm_set1_ps(1.0f / 255.0f));
 	_mm_storeu_ps(f, fvalues);
 #elif PPSSPP_ARCH(ARM_NEON)
 	const uint8x8_t value = (uint8x8_t)vdup_n_u32(u);
@@ -41,7 +38,7 @@ inline void Uint8x4ToFloat4(float f[4], uint32_t u) {
 inline uint32_t Float4ToUint8x4(const float f[4]) {
 #ifdef _M_SSE
 	__m128i zero = _mm_setzero_si128();
-	__m128 value = _mm_mul_ps(_mm_loadu_ps(f), _mm_load_ps(exactly_255_x4));
+	__m128 value = _mm_mul_ps(_mm_loadu_ps(f), _mm_set1_ps(255.0f));
 	__m128i ivalue = _mm_packus_epi16(_mm_packs_epi32(_mm_cvtps_epi32(value), zero), zero);
 	return _mm_cvtsi128_si32(ivalue);
 #elif PPSSPP_ARCH(ARM_NEON)
@@ -70,7 +67,7 @@ inline uint32_t Float4ToUint8x4_NoClamp(const float f[4]) {
 #ifdef _M_SSE
 	// Does actually clamp, no way to avoid it with the pack ops!
 	__m128i zero = _mm_setzero_si128();
-	__m128 value = _mm_mul_ps(_mm_loadu_ps(f), _mm_load_ps(exactly_255_x4));
+	__m128 value = _mm_mul_ps(_mm_loadu_ps(f), _mm_set1_ps(255.0f));
 	__m128i ivalue = _mm_packus_epi16(_mm_packs_epi32(_mm_cvtps_epi32(value), zero), zero);
 	return _mm_cvtsi128_si32(ivalue);
 #elif PPSSPP_ARCH(ARM_NEON)

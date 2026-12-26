@@ -26,6 +26,11 @@
 
 #define ETHER_ADDR_LEN 6
 
+typedef struct SceNetEtherAddr
+{
+	u8 data[ETHER_ADDR_LEN];
+} SceNetEtherAddr;
+
 /* In emulated microseconds */
 enum
 {

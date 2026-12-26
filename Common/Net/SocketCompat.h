@@ -10,6 +10,7 @@
 #endif
 #include "Common/CommonWindows.h"
 #include <io.h>
+#include <time.h>
 #endif
 #include <net/net_compat.h>
 #if !PPSSPP_PLATFORM(WINDOWS)
@@ -49,15 +50,37 @@ struct hostent *gethostbyname(const char *name);
 #ifdef ESHUTDOWN
 #error This should not be defined. _CRT_NO_POSIX_ERROR_CODES not set in your project?
 #endif
+/* The C library's own numbers. Its headers that have them are included above. */
+#undef ESHUTDOWN
+#undef ECONNABORTED
+#undef ECONNRESET
+#undef ECONNREFUSED
+#undef ENETUNREACH
+#undef ENOTCONN
 #undef EBADF
+#undef EAGAIN
+#undef ENOBUFS
+#undef EWOULDBLOCK
+#undef EINPROGRESS
+#undef EISCONN
+#undef EALREADY
+#undef ETIMEDOUT
+#undef EOPNOTSUPP
+#undef ENOTSOCK
+#undef EPROTONOSUPPORT
+#undef ESOCKTNOSUPPORT
+#undef EPFNOSUPPORT
+#undef EAFNOSUPPORT
+#undef EINTR
 #undef EACCES
 #undef EFAULT
 #undef EINVAL
-#undef EINTR
 #undef ENOSPC
+#undef EHOSTDOWN
 #undef EADDRINUSE
 #undef EADDRNOTAVAIL
-#undef EAGAIN
+#undef EHOSTUNREACH
+#undef ENETDOWN
 #define socket_errno WSAGetLastError()
 #define ESHUTDOWN WSAESHUTDOWN
 #define ECONNABORTED WSAECONNABORTED
@@ -87,7 +110,6 @@ struct hostent *gethostbyname(const char *name);
 #define EHOSTDOWN WSAEHOSTDOWN
 #define EADDRINUSE WSAEADDRINUSE
 #define EADDRNOTAVAIL WSAEADDRNOTAVAIL
-#define ENETUNREACH WSAENETUNREACH
 #define EHOSTUNREACH WSAEHOSTUNREACH
 #define ENETDOWN WSAENETDOWN
 static INLINE bool connectInProgress(int errcode) { return (errcode == WSAEWOULDBLOCK || errcode == WSAEINPROGRESS || errcode == WSAEALREADY || errcode == WSAEINVAL); } /* WSAEINVAL should be treated as WSAEALREADY during connect for backward-compatibility with Winsock 1.1 */

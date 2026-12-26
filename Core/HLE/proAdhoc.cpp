@@ -97,11 +97,7 @@ int gameModeSocket                    = (int)INVALID_SOCKET; // UDP/PDP socket? 
 int gameModeBuffSize                  = 0;
 u8* gameModeBuffer                    = nullptr;
 extern bool serverHasRelay;
-GameModeArea masterGameModeArea;
-std::vector<GameModeArea> replicaGameModeAreas;
-std::vector<SceNetEtherAddr> requiredGameModeMacs;
-std::vector<SceNetEtherAddr> gameModeMacs;
-std::map<SceNetEtherAddr, u16_le> gameModePeerPorts;
+
 
 int actionAfterAdhocMipsCall;
 int actionAfterMatchingMipsCall;
@@ -525,19 +521,7 @@ void deleteAllGMB() {
 		gameModeBuffer = nullptr;
 		gameModeBuffSize = 0;
 	}
-	if (masterGameModeArea.data) {
-		free(masterGameModeArea.data);
-		masterGameModeArea = { 0 };
-	}
-	for (auto& it : replicaGameModeAreas) {
-		if (it.data) {
-			free(it.data);
-			it.data = nullptr;
-		}
-	}
-	replicaGameModeAreas.clear();
-	gameModeMacs.clear();
-	requiredGameModeMacs.clear();
+	gamemode_clear();
 }
 
 void deleteFriendByIP(uint32_t ip) {
@@ -1618,15 +1602,12 @@ static void ApplyServerPacket(uint8_t *rx) {
 		if (adhocctlCurrentMode == ADHOCCTL_MODE_GAMEMODE) {
 			SceNetEtherAddr localMac;
 			getLocalMac(&localMac);
-			if (std::find_if(gameModeMacs.begin(), gameModeMacs.end(),
-				[localMac](SceNetEtherAddr const& e) {
-					return isMacMatch(&e, &localMac);
-				}) == gameModeMacs.end()) {
+			if (mac_list_find(&gamemode_joined, &localMac) < 0) {
 				// Arrange the order to be consistent on all players (Host on top), Starting from our self the rest of new players will be added to the back
-				gameModeMacs.push_back(localMac);
+				mac_list_add(&gamemode_joined, &localMac);
 
 				// FIXME: OPCODE_CONNECT_BSSID only triggered once, but the timing of ADHOCCTL_EVENT_GAME notification could be too soon, since there could be more players that need to join before the event should be notified
-				if (netAdhocGameModeEntered && gameModeMacs.size() >= requiredGameModeMacs.size()) {
+				if (netAdhocGameModeEntered && gamemode_joined.count >= gamemode_required.count) {
 					notifyAdhocctlHandlers(ADHOCCTL_EVENT_GAME, 0);
 				}
 			} else {
@@ -1667,29 +1648,19 @@ static void ApplyServerPacket(uint8_t *rx) {
 
 		// Make sure GameMode participants are all joined (including self MAC)
 		if (adhocctlCurrentMode == ADHOCCTL_MODE_GAMEMODE) {
-			if (std::find_if(gameModeMacs.begin(), gameModeMacs.end(),
-				[packet](SceNetEtherAddr const& e) {
-					return isMacMatch(&e, &packet->mac);
-				}) == gameModeMacs.end()) {
+			if (mac_list_find(&gamemode_joined, &packet->mac) < 0) {
 				// Arrange the order to be consistent on all players (Host on top), Existing players are sent in reverse by AdhocServer
 				SceNetEtherAddr localMac;
 				getLocalMac(&localMac);
-				auto it = std::find_if(gameModeMacs.begin(), gameModeMacs.end(),
-					[localMac](SceNetEtherAddr const& e) {
-						return isMacMatch(&e, &localMac);
-					});
 				// Starting from our self the rest of new players will be added to the back
-				if (it != gameModeMacs.end()) {
-					gameModeMacs.push_back(packet->mac);
-				} else {
-					it = gameModeMacs.begin() + 1;
-					gameModeMacs.insert(it, packet->mac);
-				}
+				if (mac_list_find(&gamemode_joined, &localMac) >= 0)
+					mac_list_add(&gamemode_joined, &packet->mac);
+				else
+					mac_list_insert(&gamemode_joined, 1, &packet->mac);
 
 				// From JPCSP: Join complete when all the required MACs have joined
-				if (netAdhocGameModeEntered && requiredGameModeMacs.size() > 0 && gameModeMacs.size() == requiredGameModeMacs.size()) {
-					// TODO: Should we replace gameModeMacs contents with requiredGameModeMacs contents to make sure they are in the same order with macs from sceNetAdhocctlCreateEnterGameMode? But may not be consistent with the list on client side!
-					//gameModeMacs = requiredGameModeMacs;
+				if (netAdhocGameModeEntered && gamemode_required.count > 0 && gamemode_joined.count == gamemode_required.count) {
+					// TODO: Should we replace gamemode_joined contents with gamemode_required contents to make sure they are in the same order with macs from sceNetAdhocctlCreateEnterGameMode? But may not be consistent with the list on client side!
 					notifyAdhocctlHandlers(ADHOCCTL_EVENT_GAME, 0);
 				}
 			} else {
@@ -1713,12 +1684,9 @@ static void ApplyServerPacket(uint8_t *rx) {
 		if (adhocctlCurrentMode == ADHOCCTL_MODE_GAMEMODE) {
 			auto peer = findFriendByIP(packet->ip);
 			if (peer) {
-				for (auto& gma : replicaGameModeAreas) {
-					if (isMacMatch(&gma.mac, &peer->mac_addr)) {
-						gma.updateTimestamp = 0;
-						break;
-					}
-				}
+				gamemode_area_t *area = gamemode_find_mac(&peer->mac_addr);
+				if (area)
+					area->updateTimestamp = 0;
 			}
 		}
 

@@ -23,6 +23,7 @@
 #include "Core/ConfigC.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/ErrorCodes.h"
+#include "Core/HLE/GameMode.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/HLECalls.h"
 #include "Core/HLE/InfraDNS.h"
@@ -166,6 +167,8 @@ int state_section(PointerWrap *p, const char *title, int min_ver, int ver) { (vo
 void state_section_end(PointerWrap *p, const char *title) { (void)p; (void)title; }
 int state_count(PointerWrap *p, int count, size_t size) { (void)size; if (!state_used) return 0; state_do(p, &count, sizeof(count)); return count; }
 void state_fail(PointerWrap *p) { (void)p; }
+bool state_failed(const PointerWrap *p) { (void)p; return false; }
+size_t state_remaining(const PointerWrap *p) { (void)p; return sizeof(state) - state_at; }
 
 bool adhoc_server_is_local(void) { return false; }
 bool adhoc_server_enabled(void) { return false; }
@@ -779,6 +782,74 @@ static void test_np(void)
 	CHECK(call3("sceNpAuthGetTicket", id, DATA, 248) == SCE_NP_AUTH_ERROR_UNKNOWN && messages == 1);
 }
 
+static void test_gamemode(void)
+{
+	SceNetEtherAddr mac[GAMEMODE_MEMBERS + 2];
+	SceNetEtherAddr tampered;
+	gamemode_area_t *area;
+	int i;
+
+	memset(mac, 0, sizeof(mac));
+	for (i = 0; i < GAMEMODE_MEMBERS + 2; i++)
+		mac[i].data[5] = (u8)(i + 1);
+	/* The host first, then in the order they are to have */
+	mac_list_add(&gamemode_joined, &mac[0]);
+	mac_list_insert(&gamemode_joined, 1, &mac[2]);
+	mac_list_insert(&gamemode_joined, 1, &mac[1]);
+	CHECK(gamemode_joined.count == 3 && mac_list_find(&gamemode_joined, &mac[1]) == 1 && mac_list_find(&gamemode_joined, &mac[2]) == 2);
+	CHECK(mac_list_find(&gamemode_joined, &mac[3]) == -1);
+	tampered = mac[2];
+	tampered.data[0] = 2;
+	CHECK(mac_list_find(&gamemode_joined, &tampered) == 2);
+
+	string_at(DATA, "one");
+	area = gamemode_add_replica(&mac[1], DATA, 4, 5);
+	CHECK(area && area->id == 1 && !strcmp((char *)area->data, "one") && !gamemode_complete());
+	area = gamemode_add_replica(&mac[2], DATA, 4, 6);
+	CHECK(area && area->id == 2 && gamemode_complete());
+	CHECK(gamemode_find_mac(&mac[1]) == &gamemode_replicas[0] && gamemode_find_id(2) == &gamemode_replicas[1] && !gamemode_find_id(3));
+	CHECK(gamemode_port(&mac[1], 31000) == 31000);
+	gamemode_set_port(&mac[1], 40000);
+	gamemode_set_port(&mac[2], 40001);
+	gamemode_set_port(&mac[1], 40002);
+
+	/* A state has all of it. */
+	state_used = true;
+	state_at   = 0;
+	gamemode_do_state(NULL);
+	i = (int)state_at;
+	gamemode_clear();
+	gamemode_clear_ports();
+	CHECK(gamemode_replica_count == 0 && gamemode_joined.count == 0 && gamemode_port(&mac[1], 1) == 1);
+	loading  = true;
+	state_at = 0;
+	gamemode_do_state(NULL);
+	loading    = false;
+	state_used = false;
+	CHECK((int)state_at == i && gamemode_complete() && !gamemode_master.data);
+	CHECK(gamemode_port(&mac[1], 1) == 40002 && gamemode_port(&mac[2], 1) == 40001);
+	area = gamemode_find_mac(&mac[2]);
+	CHECK(area && area->id == 2 && area->updateTimestamp == 6 && !strcmp((char *)area->data, "one"));
+
+	gamemode_remove_replica(gamemode_find_id(1));
+	CHECK(gamemode_replica_count == 1 && gamemode_replicas[0].id == 2 && !gamemode_find_mac(&mac[1]));
+	gamemode_forget_port(&mac[1]);
+	CHECK(gamemode_port(&mac[1], 1) == 1 && gamemode_port(&mac[2], 1) == 40001);
+	/* No more than there is room for */
+	for (i = 0; i < GAMEMODE_MEMBERS + 2; i++)
+	{
+		gamemode_set_port(&mac[i], i + 1);
+		mac_list_add(&gamemode_required, &mac[i]);
+		if (i > 2)
+			gamemode_add_replica(&mac[i], DATA, 0, 0);
+	}
+	CHECK(gamemode_required.count == GAMEMODE_MEMBERS && gamemode_replica_count == GAMEMODE_MEMBERS);
+	CHECK(gamemode_port(&mac[GAMEMODE_MEMBERS + 1], 0) == GAMEMODE_MEMBERS + 2 && gamemode_port(&mac[0], 0) == 0);
+	CHECK(!gamemode_add_replica(&mac[0], DATA, 4, 0));
+	gamemode_clear();
+	gamemode_clear_ports();
+}
+
 int main(void)
 {
 	/* Aligned as the guest's is not: only the addresses matter. */
@@ -808,6 +879,7 @@ int main(void)
 	test_infra();
 	test_apctl();
 	test_np();
+	test_gamemode();
 	block_alloc_shutdown(&kernelMemory);
 	block_alloc_shutdown(&userMemory);
 	free(memory);

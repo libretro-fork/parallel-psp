@@ -31,6 +31,7 @@
 
 #include "Common/Net/Resolve.h"
 #include "Core/HLE/AdhocC.h"
+#include "Core/HLE/GameMode.h"
 #include "Common/Serialize/Serializer.h"
 #include "Core/MemMap.h"
 #include "Core/HLE/HLECalls.h"
@@ -147,11 +148,6 @@
 #ifdef _MSC_VER
 #pragma pack(push, 1)
 #endif
-// Ethernet Address
-typedef struct SceNetEtherAddr {
-  uint8_t data[ETHER_ADDR_LEN];
-} PACK SceNetEtherAddr;
-
 inline bool operator<(const SceNetEtherAddr& lhs, const SceNetEtherAddr& rhs) {
 	uint64_t l = 0;
 	uint64_t r = 0;
@@ -269,19 +265,6 @@ typedef struct GameModeUpdateInfo {
 	s32_le updated;
 	u64_le timeStamp;
 } PACK GameModeUpdateInfo;
-
-// GameModeArea (Internal use only)
-typedef struct GameModeArea {
-	int id; // started from 1 for replica? master = 0 or -1?
-	int size;
-	u32 addr;
-	//int socket; // PDP socket?
-	u64 updateTimestamp;
-	int dataUpdated;
-	int dataSent;
-	SceNetEtherAddr mac;
-	u8* data;  // upto "size" bytes started from "addr" ?
-} PACK GameModeArea;
 
 // Socket Polling Event Listener
 typedef struct SceNetAdhocPollSd{
@@ -813,11 +796,6 @@ extern int adhocConnectionType;
 extern int gameModeSocket;
 extern int gameModeBuffSize;
 extern u8* gameModeBuffer;
-extern GameModeArea masterGameModeArea;
-extern std::vector<GameModeArea> replicaGameModeAreas;
-extern std::vector<SceNetEtherAddr> requiredGameModeMacs;
-extern std::vector<SceNetEtherAddr> gameModeMacs;
-extern std::map<SceNetEtherAddr, u16_le> gameModePeerPorts;
 // End of Aux vars
 
 enum AdhocConnectionType : int

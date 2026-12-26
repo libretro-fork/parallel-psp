@@ -19,6 +19,7 @@
 #include "Common/CommonWindows.h"
 #endif
 
+#include <limits>
 #include <cmath>
 #include <cstdio>
 #include <map>

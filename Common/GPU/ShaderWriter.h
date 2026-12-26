@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string_view>
 #include <cstring>
 
 #include "Common/GPU/Shader.h"

@@ -301,7 +301,7 @@ void __NetAdhocShutdown() {
 }
 
 bool IsGameModeActive() {
-	return netAdhocGameModeEntered && masterGameModeArea.data;
+	return netAdhocGameModeEntered && gamemode_master.data;
 }
 
 static void __GameModeNotify(u64 userdata, int cyclesLate) {
@@ -310,14 +310,14 @@ static void __GameModeNotify(u64 userdata, int cyclesLate) {
 
 	if (IsGameModeActive()) {
 		// Need to make sure all replicas have been created before we start syncing data
-		if (replicaGameModeAreas.size() == (gameModeMacs.size() - 1)) {
+		if (gamemode_complete()) {
 			// Socket's buffer size should fit the largest size from master/replicas, so we waited until Master & all Replicas to be created first before creating the socket, since there are games (ie. Fading Shadows) that use different buffer size for Master and Replica.
-			if (gameModeSocket < 0 && !isZeroMAC(&masterGameModeArea.mac)) {
+			if (gameModeSocket < 0 && !isZeroMAC(&gamemode_master.mac)) {
 				u8* buf = (u8*)realloc(gameModeBuffer, gameModeBuffSize);
 				if (buf)
 					gameModeBuffer = buf;
 
-				if ((gameModeSocket = sceNetAdhocPdpCreate((const char*)&masterGameModeArea.mac, ADHOC_GAMEMODE_PORT, gameModeBuffSize, 0)) < 0) {
+				if ((gameModeSocket = sceNetAdhocPdpCreate((const char*)&gamemode_master.mac, ADHOC_GAMEMODE_PORT, gameModeBuffSize, 0)) < 0) {
 					ERROR_LOG(Log::sceNet, "GameMode: Failed to create socket (Error %08x)", gameModeSocket);
 					__KernelResumeThreadFromWait(threadID, gameModeSocket);
 					return;
@@ -341,26 +341,24 @@ static void __GameModeNotify(u64 userdata, int cyclesLate) {
 			}
 
 			// Send Master data
-			if (masterGameModeArea.dataUpdated) {
+			if (gamemode_master.dataUpdated) {
 				int sentcount = 0;
-				for (auto& gma : replicaGameModeAreas) {
+				for (int i = 0; i < gamemode_replica_count; i++) {
+					gamemode_area_t &gma = gamemode_replicas[i];
 					if (!gma.dataSent && (serverHasRelay || IsSocketReady(sock->data.pdp.id, false, true) > 0)) {
-						u16_le port = ADHOC_GAMEMODE_PORT;
-						auto it = gameModePeerPorts.find(gma.mac);
-						if (it != gameModePeerPorts.end())
-							port = it->second;
+						const int port = gamemode_port(&gma.mac, ADHOC_GAMEMODE_PORT);
 
-						int sent = hleCall(sceNetAdhoc, int, sceNetAdhocPdpSend, gameModeSocket, (const char*)&gma.mac, port, masterGameModeArea.data, masterGameModeArea.size, 0, ADHOC_F_NONBLOCK);
+						int sent = hleCall(sceNetAdhoc, int, sceNetAdhocPdpSend, gameModeSocket, (const char*)&gma.mac, port, gamemode_master.data, gamemode_master.size, 0, ADHOC_F_NONBLOCK);
 						if (sent != SCE_NET_ADHOC_ERROR_WOULD_BLOCK) {
 							gma.dataSent = 1;
-							DEBUG_LOG(Log::sceNet, "GameMode: Master data Sent %d bytes to Area #%d [%s]", masterGameModeArea.size, gma.id, mac2str(&gma.mac).c_str());
+							DEBUG_LOG(Log::sceNet, "GameMode: Master data Sent %d bytes to Area #%d [%s]", gamemode_master.size, gma.id, mac2str(&gma.mac).c_str());
 							sentcount++;
 						}
 					}
 					else if (gma.dataSent) sentcount++;
 				}
-				if (sentcount == replicaGameModeAreas.size())
-					masterGameModeArea.dataUpdated = 0;
+				if (sentcount == gamemode_replica_count)
+					gamemode_master.dataUpdated = 0;
 			}
 			// Need to sync (send + recv) all players initial data (data from CreateMaster) after Master + All Replicas are created, and before the first UpdateMaster / UpdateReplica is called for Star Wars The Force Unleashed to show the correct players color on minimap (also prevent Starting issue on other GameMode games)
 			else {
@@ -368,24 +366,22 @@ static void __GameModeNotify(u64 userdata, int cyclesLate) {
 				if (error == 0 && waitID == GAMEMODE_WAITID) {
 					// Resume thread after all replicas data have been received
 					int recvd = 0;
-					for (auto& gma : replicaGameModeAreas) {
+					for (int i = 0; i < gamemode_replica_count; i++) {
+						gamemode_area_t &gma = gamemode_replicas[i];
 						// Either replicas new data has been received or that player has been disconnected
 						if (gma.dataUpdated || gma.updateTimestamp == 0) {
 							recvd++;
 							// Since we're able to receive data, now we're certain that remote player is listening and ready to receive data, so we send initial data one more time in case they're not listening yet on previous attempt (ie. Pocket Pool)
 							if (gma.dataUpdated) {
-								u16_le port = ADHOC_GAMEMODE_PORT;
-								auto it = gameModePeerPorts.find(gma.mac);
-								if (it != gameModePeerPorts.end())
-									port = it->second;
+								const int port = gamemode_port(&gma.mac, ADHOC_GAMEMODE_PORT);
 
-								hleCall(sceNetAdhoc, int, sceNetAdhocPdpSend, gameModeSocket, (const char*)&gma.mac, port, masterGameModeArea.data, masterGameModeArea.size, 0, ADHOC_F_NONBLOCK);
+								hleCall(sceNetAdhoc, int, sceNetAdhocPdpSend, gameModeSocket, (const char*)&gma.mac, port, gamemode_master.data, gamemode_master.size, 0, ADHOC_F_NONBLOCK);
 							}
 						}
 					}
 					// Resume blocked thread
 					u64 now = CoreTiming::GetGlobalTimeUsScaled();
-					if (recvd == replicaGameModeAreas.size()) {
+					if (recvd == gamemode_replica_count) {
 						u32 waitVal = __KernelGetWaitValue(threadID, &error);
 						if (error == 0) {
 							DEBUG_LOG(Log::sceNet, "GameMode: Resuming Thread %d after Master data Synced (Result = %08x)", threadID, waitVal);
@@ -395,14 +391,14 @@ static void __GameModeNotify(u64 userdata, int cyclesLate) {
 							ERROR_LOG(Log::sceNet, "GameMode: Error (%08x) on WaitValue %d ThreadID %d", error, waitVal, threadID);
 					}
 					// Attempt to Re-Send initial Master data (in case previous packets were lost)
-					else if (static_cast<s64>(now - masterGameModeArea.updateTimestamp) > GAMEMODE_SYNC_TIMEOUT) {
+					else if (static_cast<s64>(now - gamemode_master.updateTimestamp) > GAMEMODE_SYNC_TIMEOUT) {
 						DEBUG_LOG(Log::sceNet, "GameMode: Attempt to Re-Send Master data after Sync Timeout (%d us)", GAMEMODE_SYNC_TIMEOUT);
 						// Reset Sent marker on players who haven't replied yet (except disconnected players)
-						for (auto& gma : replicaGameModeAreas)
-							if (!gma.dataUpdated && gma.updateTimestamp != 0)
-								gma.dataSent = 0;
-						masterGameModeArea.updateTimestamp = now;
-						masterGameModeArea.dataUpdated = 1;
+						for (int i = 0; i < gamemode_replica_count; i++)
+							if (!gamemode_replicas[i].dataUpdated && gamemode_replicas[i].updateTimestamp != 0)
+								gamemode_replicas[i].dataSent = 0;
+						gamemode_master.updateTimestamp = now;
+						gamemode_master.dataUpdated = 1;
 					}
 				}
 			}
@@ -415,7 +411,7 @@ static void __GameModeNotify(u64 userdata, int cyclesLate) {
 				int ret = sceNetAdhocPdpRecv(gameModeSocket, &sendermac, &senderport, gameModeBuffer, &bufsz, 0, ADHOC_F_NONBLOCK);
 				if (ret >= 0 && bufsz > 0) {
 					// Shows a warning if the sender/source port is different than what it supposed to be.
-					if (senderport != ADHOC_GAMEMODE_PORT && senderport != gameModePeerPorts[sendermac]) {
+					if (senderport != ADHOC_GAMEMODE_PORT && senderport != gamemode_port(&sendermac, 0)) {
 						char name[9] = {};
 						auto n = GetI18NCategory(I18NCat::NETWORKING);
 						SceNetAdhocctlPeerInfo* peer = findFriend(&sendermac);
@@ -425,16 +421,14 @@ static void __GameModeNotify(u64 userdata, int cyclesLate) {
 						OSDMessage(OSDType::MESSAGE_WARNING, std::string(n->T("GM: Data from Unknown Port")) + std::string(" [") + std::string(name) + std::string("]:") + std::to_string(senderport) + std::string(" -> ") + std::to_string(ADHOC_GAMEMODE_PORT) + std::string(" (") + std::to_string(portOffset) + std::string(")"));
 					}
 					// Keeping track of the source port for further communication, in case it was re-mapped by router or ISP for some reason.
-					gameModePeerPorts[sendermac] = senderport;
+					gamemode_set_port(&sendermac, senderport);
 
-					for (auto& gma : replicaGameModeAreas) {
-						if (IsMatch(gma.mac, sendermac)) {
-							DEBUG_LOG(Log::sceNet, "GameMode: Replica data Received %d bytes for Area #%d [%s]", bufsz, gma.id, mac2str(&sendermac).c_str());
-							memcpy(gma.data, gameModeBuffer, std::min(gma.size, bufsz));
-							gma.dataUpdated = 1;
-							gma.updateTimestamp = CoreTiming::GetGlobalTimeUsScaled();
-							break;
-						}
+					gamemode_area_t *area = gamemode_find_mac(&sendermac);
+					if (area) {
+						DEBUG_LOG(Log::sceNet, "GameMode: Replica data Received %d bytes for Area #%d [%s]", bufsz, area->id, mac2str(&sendermac).c_str());
+						memcpy(area->data, gameModeBuffer, std::min(area->size, bufsz));
+						area->dataUpdated = 1;
+						area->updateTimestamp = CoreTiming::GetGlobalTimeUsScaled();
 					}
 				}
 			}
@@ -3890,18 +3884,18 @@ int NetAdhocctl_CreateEnterGameMode(const char* group_name, int game_type, int n
 		return SCE_NET_ADHOCCTL_ERROR_INVALID_ARG;
 
 	deleteAllGMB();
-	gameModePeerPorts.clear();
+	gamemode_clear_ports();
 
 	SceNetEtherAddr* addrs = PSPPointer<SceNetEtherAddr>::Create(membersAddr); // List of participating MAC addresses (started from host)
 	for (int i = 0; i < num_members; i++) {
-		requiredGameModeMacs.push_back(*addrs);
+		mac_list_add(&gamemode_required, addrs);
 		DEBUG_LOG(Log::sceNet, "GameMode macAddress#%d=%s", i, mac2str(addrs).c_str());
 		addrs++;
 	}
 	// Add local MAC (Host) first
 	SceNetEtherAddr localMac;
 	getLocalMac(&localMac);
-	gameModeMacs.push_back(localMac);
+	mac_list_add(&gamemode_joined, &localMac);
 
 	// FIXME: There seems to be an internal Adhocctl Handler on official prx (running on "SceNetAdhocctl" thread) that will try to sync GameMode timings, by using blocking PTP socket:
 	// 1). PtpListen (srcMacAddress=0x09F20CB4, srcPort=0x8001, bufSize=0x2000, retryDelay=0x30D40, retryCount=0x33, queue=0x1, unk1=0x0)
@@ -3966,7 +3960,7 @@ static int sceNetAdhocctlJoinEnterGameMode(const char * group_name, const char *
 	deleteAllGMB();
 
 	// Add host mac first
-	gameModeMacs.push_back(*(SceNetEtherAddr*)hostMac);
+	mac_list_add(&gamemode_joined, (const SceNetEtherAddr *)hostMac);
 
 	// FIXME: There seems to be an internal Adhocctl Handler on official prx (running on "SceNetAdhocctl" thread) that will try to sync GameMode timings, by using blocking PTP socket:
 	// 1). PtpOpen (srcMacAddress=0x09FE2080, srcPort=0x8001, destMacAddress=0x09F20CB4, destPort=0x8001, bufSize=0x2000, retryDelay=0x30D40, retryCount=0x33, unk1=0x0)
@@ -5648,7 +5642,7 @@ static int sceNetAdhocGameModeCreateMaster(u32 dataAddr, int size) {
 	if (size < 0 || !Memory::IsValidAddress(dataAddr))
 		return hleLogError(Log::sceNet, SCE_NET_ADHOCCTL_ERROR_INVALID_ARG, "invalid arg");
 
-	if (masterGameModeArea.data)
+	if (gamemode_master.data)
 		return hleLogError(Log::sceNet, SCE_NET_ADHOC_ERROR_ALREADY_CREATED, "already created"); // FIXME: Should we return a success instead? (need to test this on a homebrew)
 
 	hleEatMicro(1000);
@@ -5662,11 +5656,11 @@ static int sceNetAdhocGameModeCreateMaster(u32 dataAddr, int size) {
 	u8* data = (u8*)malloc(size);
 	if (data) {
 		Memory::Memcpy(data, dataAddr, size);
-		masterGameModeArea = { 0, size, dataAddr, CoreTiming::GetGlobalTimeUsScaled(), 1, 0, localMac, data };
+		gamemode_master = { 0, size, dataAddr, CoreTiming::GetGlobalTimeUsScaled(), 1, 0, localMac, data };
 		StartGameModeScheduler();
 
 		// Block current thread to sync initial master data after Master and all Replicas have been created
-		if (replicaGameModeAreas.size() == (gameModeMacs.size() - 1)) {
+		if (gamemode_complete()) {
 			if (CoreTiming::IsScheduled(gameModeNotifyEvent)) {
 				__KernelWaitCurThread(WAITTYPE_NET, GAMEMODE_WAITID, 0, 0, false, "syncing master data");
 				DEBUG_LOG(Log::sceNet, "GameMode: Blocking Thread %d to Sync initial Master data", __KernelGetCurThread());
@@ -5702,16 +5696,11 @@ static int sceNetAdhocGameModeCreateReplica(const char *mac, u32 dataAddr, int s
 		return hleLogError(Log::sceNet, SCE_NET_ADHOCCTL_ERROR_INVALID_ARG, "invalid arg");
 
 	hleEatMicro(1000);
-	int maxid = 0;
-	auto it = std::find_if(replicaGameModeAreas.begin(), replicaGameModeAreas.end(),
-		[mac, &maxid](GameModeArea const& e) {
-			if (e.id > maxid) maxid = e.id;
-			return IsMatch(e.mac, mac);
-		});
 	// MAC address already existed!
-	if (it != replicaGameModeAreas.end()) {
-		WARN_LOG(Log::sceNet, "sceNetAdhocGameModeCreateReplica - [%s] is already existed (id: %d)", mac2str((SceNetEtherAddr*)mac).c_str(), it->id);
-		return it->id; // SCE_NET_ADHOC_ERROR_ALREADY_CREATED
+	const gamemode_area_t *known = gamemode_find_mac((const SceNetEtherAddr *)mac);
+	if (known) {
+		WARN_LOG(Log::sceNet, "sceNetAdhocGameModeCreateReplica - [%s] is already existed (id: %d)", mac2str((SceNetEtherAddr*)mac).c_str(), known->id);
+		return known->id; // SCE_NET_ADHOC_ERROR_ALREADY_CREATED
 	}
 
 	int ret = 0;
@@ -5720,20 +5709,16 @@ static int sceNetAdhocGameModeCreateReplica(const char *mac, u32 dataAddr, int s
 	if (buf)
 		gameModeBuffer = buf;
 
-	u8* data = (u8*)malloc(size);
-	if (data) {
-		Memory::Memcpy(data, dataAddr, size);
-		//int sock = sceNetAdhocPdpCreate(mac, ADHOC_GAMEMODE_PORT, size, 0);
-		GameModeArea gma = { maxid + 1, size, dataAddr, CoreTiming::GetGlobalTimeUsScaled(), 0, 0, *(SceNetEtherAddr*)mac, data };
+	gamemode_area_t *area = gamemode_add_replica((const SceNetEtherAddr *)mac, dataAddr, size, CoreTiming::GetGlobalTimeUsScaled());
+	if (area) {
 		// One that has left already sends nothing to wait for
-		SceNetAdhocctlPeerInfo *peer = findFriend(&gma.mac);
+		SceNetAdhocctlPeerInfo *peer = findFriend(&area->mac);
 		if (peer && peer->last_recv == 0)
-			gma.updateTimestamp = 0;
-		replicaGameModeAreas.push_back(gma);
-		ret = gma.id; // Valid id for replica is higher than 0?
+			area->updateTimestamp = 0;
+		ret = area->id; // Valid id for replica is higher than 0?
 
 		// Block current thread to sync initial master data after Master and all Replicas have been created
-		if (masterGameModeArea.data != NULL && replicaGameModeAreas.size() == (gameModeMacs.size() - 1)) {
+		if (gamemode_master.data != NULL && gamemode_complete()) {
 			if (CoreTiming::IsScheduled(gameModeNotifyEvent)) {
 				__KernelWaitCurThread(WAITTYPE_NET, GAMEMODE_WAITID, ret, 0, false, "syncing master data");
 				DEBUG_LOG(Log::sceNet, "GameMode: Blocking Thread %d to Sync initial Master data", __KernelGetCurThread());
@@ -5756,13 +5741,13 @@ static int sceNetAdhocGameModeUpdateMaster() {
 	if (!netAdhocGameModeEntered)
 		return hleLogError(Log::sceNet, SCE_NET_ADHOCCTL_ERROR_NOT_ENTER_GAMEMODE, "not enter gamemode");
 
-	if (masterGameModeArea.data) {
-		Memory::Memcpy(masterGameModeArea.data, masterGameModeArea.addr, masterGameModeArea.size);
-		masterGameModeArea.dataUpdated = 1;
-		masterGameModeArea.updateTimestamp = CoreTiming::GetGlobalTimeUsScaled();
+	if (gamemode_master.data) {
+		Memory::Memcpy(gamemode_master.data, gamemode_master.addr, gamemode_master.size);
+		gamemode_master.dataUpdated = 1;
+		gamemode_master.updateTimestamp = CoreTiming::GetGlobalTimeUsScaled();
 		// Reset sent marker
-		for (auto& gma : replicaGameModeAreas)
-			gma.dataSent = 0;
+		for (int i = 0; i < gamemode_replica_count; i++)
+			gamemode_replicas[i].dataSent = 0;
 	}
 
 	hleEatMicro(100);
@@ -5775,15 +5760,15 @@ int NetAdhocGameMode_DeleteMaster() {
 		DEBUG_LOG(Log::sceNet, "GameMode: Blocking Thread %d to End GameMode Scheduler", __KernelGetCurThread());
 	}
 
-	if (masterGameModeArea.data) {
-		free(masterGameModeArea.data);
-		masterGameModeArea.data = nullptr;
+	if (gamemode_master.data) {
+		free(gamemode_master.data);
+		gamemode_master.data = nullptr;
 	}
-	//NetAdhocPdp_Delete(masterGameModeArea.socket, 0);
-	gameModePeerPorts.erase(masterGameModeArea.mac);
-	masterGameModeArea = { 0 };
+	//NetAdhocPdp_Delete(gamemode_master.socket, 0);
+	gamemode_forget_port(&gamemode_master.mac);
+	gamemode_master = { 0 };
 
-	if (replicaGameModeAreas.size() <= 0) {
+	if (gamemode_replica_count == 0) {
 		NetAdhocPdp_Delete(gameModeSocket, 0);
 		gameModeSocket = (int)INVALID_SOCKET;
 	}
@@ -5793,7 +5778,7 @@ int NetAdhocGameMode_DeleteMaster() {
 
 static int sceNetAdhocGameModeDeleteMaster() {
 	WARN_LOG(Log::sceNet, "UNTESTED sceNetAdhocGameModeDeleteMaster() at %08x", currentMIPS->pc);
-	if (isZeroMAC(&masterGameModeArea.mac))
+	if (isZeroMAC(&gamemode_master.mac))
 		return hleLogError(Log::sceNet, SCE_NET_ADHOC_ERROR_NOT_CREATED, "not created");
 
 	return NetAdhocGameMode_DeleteMaster();
@@ -5810,12 +5795,8 @@ static int sceNetAdhocGameModeUpdateReplica(int id, u32 infoAddr) {
 	if (!netAdhocGameModeEntered)
 		return hleLogError(Log::sceNet, SCE_NET_ADHOCCTL_ERROR_NOT_ENTER_GAMEMODE, "not enter gamemode");
 
-	auto it = std::find_if(replicaGameModeAreas.begin(), replicaGameModeAreas.end(),
-		[id](GameModeArea const& e) {
-			return e.id == id;
-		});
-
-	if (it == replicaGameModeAreas.end())
+	gamemode_area_t *area = gamemode_find_id(id);
+	if (!area)
 		return hleLogError(Log::sceNet, SCE_NET_ADHOC_ERROR_NOT_CREATED, "not created");
 
 	// Bomberman Panic Bomber is using 0/null on infoAddr, so i guess it's optional.
@@ -5824,24 +5805,16 @@ static int sceNetAdhocGameModeUpdateReplica(int id, u32 infoAddr) {
 		gmuinfo = (GameModeUpdateInfo*)Memory::GetPointerOrException(infoAddr);
 	}
 
-	for (auto& gma : replicaGameModeAreas) {
-		if (gma.id == id) {
-			if (gma.data && gma.dataUpdated) {
-				Memory::Memcpy(gma.addr, gma.data, gma.size);
-				gma.dataUpdated = 0;
-				if (gmuinfo != NULL) {
-					gmuinfo->length = sizeof(GameModeUpdateInfo);
-					gmuinfo->updated = 1;
-					gmuinfo->timeStamp = std::max(gma.updateTimestamp, CoreTiming::GetGlobalTimeUsScaled() - defaultLastRecvDelta);
-				}
-			}
-			else {
-				if (gmuinfo != NULL) {
-					gmuinfo->updated = 0;
-				}
-			}
-			break;
+	if (area->data && area->dataUpdated) {
+		Memory::Memcpy(area->addr, area->data, area->size);
+		area->dataUpdated = 0;
+		if (gmuinfo != NULL) {
+			gmuinfo->length = sizeof(GameModeUpdateInfo);
+			gmuinfo->updated = 1;
+			gmuinfo->timeStamp = std::max(area->updateTimestamp, CoreTiming::GetGlobalTimeUsScaled() - defaultLastRecvDelta);
 		}
+	} else if (gmuinfo != NULL) {
+		gmuinfo->updated = 0;
 	}
 
 	hleEatMicro(100);
@@ -5850,27 +5823,12 @@ static int sceNetAdhocGameModeUpdateReplica(int id, u32 infoAddr) {
 
 static int sceNetAdhocGameModeDeleteReplica(int id) {
 	WARN_LOG(Log::sceNet, "UNTESTED sceNetAdhocGameModeDeleteReplica(%i) at %08x", id, currentMIPS->pc);
-	auto it = std::find_if(replicaGameModeAreas.begin(), replicaGameModeAreas.end(),
-		[id](GameModeArea const& e) {
-			return e.id == id;
-		});
-
-	if (it == replicaGameModeAreas.end())
+	gamemode_area_t *area = gamemode_find_id(id);
+	if (!area)
 		return hleLogError(Log::sceNet, SCE_NET_ADHOC_ERROR_NOT_CREATED, "not created");
 
-	if (it->data) {
-		free(it->data);
-		it->data = nullptr;
-	}
-	//sceNetAdhocPdpDelete(it->socket, 0);
-	gameModePeerPorts.erase(it->mac);
-	replicaGameModeAreas.erase(it);
-
-	if (replicaGameModeAreas.size() <= 0 && isZeroMAC(&masterGameModeArea.mac)) {
-		//sceNetAdhocPdpDelete(gameModeSocket, 0);
-		//gameModeSocket = (int)INVALID_SOCKET;
-	}
-
+	gamemode_forget_port(&area->mac);
+	gamemode_remove_replica(area);
 	return hleLogDebug(Log::sceNet, 0);
 }
 
@@ -5940,12 +5898,8 @@ void __NetTriggerCallbacks()
 					delayus += adhocExtraDelay * 3;
 				// Shows player list
 				INFO_LOG(Log::sceNet, "GameMode - All players have joined:");
-				int i = 0;
-				for (auto& mac : gameModeMacs) {
-					INFO_LOG(Log::sceNet, "GameMode macAddress#%d=%s", i++, mac2str(&mac).c_str());
-					if (i >= ADHOCCTL_GAMEMODE_MAX_MEMBERS)
-						break;
-				}
+				for (int i = 0; i < gamemode_joined.count; i++)
+					INFO_LOG(Log::sceNet, "GameMode macAddress#%d=%s", i, mac2str(&gamemode_joined.macs[i]).c_str());
 			}
 			break;
 			case ADHOCCTL_EVENT_DISCOVER:
@@ -6016,7 +5970,7 @@ int NetAdhocctl_ExitGameMode() {
 	}
 
 	deleteAllGMB();
-	gameModePeerPorts.clear();
+	gamemode_clear_ports();
 
 	adhocctlCurrentMode = ADHOCCTL_MODE_NONE;
 	netAdhocGameModeEntered = false;
@@ -6039,13 +5993,10 @@ static int sceNetAdhocctlGetGameModeInfo(u32 infoAddr) {
 
 	SceNetAdhocctlGameModeInfo* gmInfo = (SceNetAdhocctlGameModeInfo*)Memory::GetPointerOrException(infoAddr);
 	// Writes number of participants and each participating MAC address into infoAddr/gmInfo
-	gmInfo->num = static_cast<s32_le>(gameModeMacs.size());
-	int i = 0;
-	for (auto& mac : gameModeMacs) {
-		VERBOSE_LOG(Log::sceNet, "GameMode macAddress#%d=%s", i, mac2str(&mac).c_str());
-		gmInfo->members[i++] = mac;
-		if (i >= ADHOCCTL_GAMEMODE_MAX_MEMBERS)
-			break;
+	gmInfo->num = gamemode_joined.count;
+	for (int i = 0; i < gamemode_joined.count; i++) {
+		VERBOSE_LOG(Log::sceNet, "GameMode macAddress#%d=%s", i, mac2str(&gamemode_joined.macs[i]).c_str());
+		gmInfo->members[i] = gamemode_joined.macs[i];
 	}
 
 	hleEatMicro(100);

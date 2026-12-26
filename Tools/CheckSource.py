@@ -34,6 +34,16 @@ CLOCKS = re.compile(r"\b(time\s*\(\s*(?:NULL|nullptr|0|&\w+)\s*\)|gettimeofday|c
                     r"|HOST_CLOCK_\w+|mach_absolute_time|usleep|nanosleep|retro_sleep|Sleep\s*\(|sleep_for)")
 BLANK = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"', re.S)
 
+# What in std:: is in which header, as far as it has gone wrong or is likely to.
+STD = [(h, re.compile(r"\bstd::(?:%s)\b" % n)) for h, n in (
+    ("algorithm", r"find_if|find_if_not|sort|stable_sort|partial_sort|nth_element|any_of|all_of|none_of|count_if|remove_if"
+                  r"|remove|reverse|unique|copy_if|transform|lower_bound|upper_bound|binary_search|for_each|replace|rotate"
+                  r"|max_element|min_element|minmax|clamp|find(?=\s*\()"),
+    ("functional", r"function|bind|hash"), ("memory", r"unique_ptr|shared_ptr|weak_ptr|make_unique|make_shared"),
+    ("limits", r"numeric_limits"), ("vector", r"vector"), ("map", r"map|multimap"), ("set", r"set|multiset"),
+    ("unordered_map", r"unordered_map"), ("unordered_set", r"unordered_set"), ("deque", r"deque"), ("list", r"list"),
+    ("array", r"array"), ("atomic", r"atomic"), ("string", r"string|to_string"), ("string_view", r"string_view"))]
+
 FLAGS = ["-fsyntax-only", "-std=c89", "-ansi", "-pedantic", "-Werror=pedantic",
          "-Werror=declaration-after-statement", "-Wno-long-long", "-Wno-variadic-macros",
          "-DHAVE_THREADS", "-D_M_X64", "-D_ARCH_64", "-msse2"]
@@ -103,16 +113,49 @@ def check_clocks(files):
     return bad
 
 
+def check_includes(files):
+    """Which standard headers bring in others differs from one compiler to the next: a file has the
+    ones it needs, itself or in one of this tree's headers."""
+    known = {}
+
+    def headers(f):
+        if f not in known:
+            known[f] = found = set()
+            with open(f, encoding="utf-8", errors="replace") as h:
+                text = h.read()
+            for kind, name in re.findall(r'^[ \t]*#[ \t]*include[ \t]*([<"])([^>"]+)[>"]', text, re.M):
+                paths = [os.path.normpath(os.path.join(d, name)) for d in (os.path.dirname(f), ".", "Common", "ext", "libretro")]
+                path = next((p for p in paths if os.path.isfile(p)), None) if kind == '"' else None
+                found.add(name)
+                if path:
+                    found |= headers(path)
+        return known[f]
+
+    bad = False
+    for f in files:
+        if not f.endswith((".cpp", ".h", ".mm")) or f.startswith("ext/"):
+            continue
+        with open(f, encoding="utf-8", errors="replace") as h:
+            text = BLANK.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), h.read())
+        for header, names in STD:
+            m = names.search(text)
+            if m and header not in headers(f):
+                print("%s:%d: %s needs #include <%s>" % (f, text.count("\n", 0, m.start()) + 1, m.group(0).strip(), header))
+                bad = True
+    return bad
+
+
 def main():
     os.chdir(ROOT)
     files = sources()
     bad = check_cxx(files, "--update" in sys.argv[1:])
     bad = check_c89(files) or bad
     bad = check_clocks(files) or bad
+    bad = check_includes(files) or bad
     if bad:
         print("FAIL: see above")
         return 1
-    print("New code is C89, and nothing reads the host's clock but sockets.")
+    print("New code is C89, nothing reads the host's clock but sockets, and all have their includes.")
     return 0
 
 

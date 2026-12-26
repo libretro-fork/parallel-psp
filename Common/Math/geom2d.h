@@ -76,8 +76,6 @@ struct Bounds {
 	Bounds Offset(float xAmount, float yAmount) const {
 		return Bounds(x + xAmount, y + yAmount, w, h);
 	}
-	[[nodiscard]]
-	[[nodiscard]]
 
 	float x;
 	float y;

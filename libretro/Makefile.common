@@ -297,6 +297,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/NetInetConstants.c \
 	       $(COREDIR)/HLE/NetWaits.c \
 	       $(COREDIR)/HLE/InfraDNS.c \
+	       $(COREDIR)/HLE/GameMode.c \
 	       $(COREDIR)/HLE/sceMpeg.c \
 	       $(COREDIR)/HLE/sceMpegbase.c \
 	       $(COREDIR)/HLE/scePsmf.c \

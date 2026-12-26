@@ -17,6 +17,7 @@
 
 #include "ppsspp_config.h"
 
+#include <limits>
 #include <algorithm>
 #include <vector>
 #include <string>

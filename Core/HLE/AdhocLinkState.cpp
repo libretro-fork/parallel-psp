@@ -186,21 +186,6 @@ static void DoBlockedCalls(PointerWrap &p) {
 	}
 }
 
-static void DoMacs(PointerWrap &p, std::vector<SceNetEtherAddr> &macs) {
-	u32 count = (u32)macs.size();
-	Do(p, count);
-	if (p.mode == p.MODE_READ)
-		macs.clear();
-	for (u32 i = 0; i < count && p.error != p.ERROR_FAILURE; i++) {
-		SceNetEtherAddr mac{};
-		if (p.mode != p.MODE_READ)
-			mac = macs[i];
-		DO_BYTES(mac);
-		if (p.mode == p.MODE_READ)
-			macs.push_back(mac);
-	}
-}
-
 static void DoPorts(PointerWrap &p, std::map<SceNetEtherAddr, u16_le> &ports) {
 	u32 count = (u32)ports.size();
 	Do(p, count);
@@ -222,13 +207,6 @@ static void DoPorts(PointerWrap &p, std::map<SceNetEtherAddr, u16_le> &ports) {
 	}
 }
 
-static void DoGameModeArea(PointerWrap &p, GameModeArea &area) {
-	p.DoVoid(&area, (int)offsetof(GameModeArea, data));
-	u8 *data = area.data;
-	DoBlock(p, data, area.size);
-	area.data = data;
-}
-
 static void DoGameMode(PointerWrap &p) {
 	Do(p, adhocctlCurrentMode);
 	Do(p, gameModeSocket);
@@ -238,17 +216,7 @@ static void DoGameMode(PointerWrap &p) {
 	Do(p, buffer);
 	if (p.mode == p.MODE_READ)
 		gameModeBuffer = buffer && gameModeBuffSize > 0 ? (u8 *)calloc(1, gameModeBuffSize) : nullptr;
-	DoGameModeArea(p, masterGameModeArea);
-	u32 count = (u32)replicaGameModeAreas.size();
-	Do(p, count);
-	for (u32 i = 0; i < count && p.error != p.ERROR_FAILURE; i++) {
-		if (p.mode == p.MODE_READ)
-			replicaGameModeAreas.push_back(GameModeArea{});
-		DoGameModeArea(p, replicaGameModeAreas[i]);
-	}
-	DoMacs(p, requiredGameModeMacs);
-	DoMacs(p, gameModeMacs);
-	DoPorts(p, gameModePeerPorts);
+	gamemode_do_state(&p);
 }
 
 static void FreeMessages(ThreadMessage *msg) {

@@ -245,6 +245,16 @@ const float cst_constants[32] = {
 	sqrtf(3.0f)/2.0f,
 };
 
+// Ranges of code that have changed, which the jit hasn't been told of yet. Not in states.
+#define PENDING_INVALIDATES 1024
+static struct {
+	u32 addr;
+	u32 size;
+} pendingInvalidates[PENDING_INVALIDATES];
+static int pendingInvalidateCount;
+static bool invalidateAll;
+static bool keepJitOnLoad;
+
 MIPSState::MIPSState() {
 	MIPSComp::jit = nullptr;
 
@@ -323,8 +333,8 @@ void MIPSState::Shutdown() {
 		MIPSComp::jit = nullptr;
 		delete oldjit;
 	}
-	pendingInvalidates_.clear();
-	invalidateAll_ = false;
+	pendingInvalidateCount = 0;
+	invalidateAll = false;
 }
 
 void MIPSState::Reset() {
@@ -342,6 +352,10 @@ void MIPSState::Init() {
 	} else {
 		MIPSComp::jit = nullptr;
 	}
+}
+
+void MIPSState::SetKeepJitOnLoad(bool keep) {
+	keepJitOnLoad = keep;
 }
 
 void MIPSState::ResetRegisters() {
@@ -433,9 +447,9 @@ void MIPSState::DoState(PointerWrap &p) {
 	// Reset the jit if we're loading, unless the load keeps it (see SetKeepJitOnLoad). Pending
 	// invalidations were for the memory being replaced; the load checks every block instead.
 	if (p.mode == p.MODE_READ) {
-		if (keepJitOnLoad_ && MIPSComp::jit) {
-			pendingInvalidates_.clear();
-			invalidateAll_ = false;
+		if (keepJitOnLoad && MIPSComp::jit) {
+			pendingInvalidateCount = 0;
+			invalidateAll = false;
 			ResetRegisters();
 		} else {
 			Reset();
@@ -522,23 +536,20 @@ void MIPSState::InvalidateICacheRangeImmediate(u32 address, u32 length) {
 void MIPSState::ProcessPendingInvalidates() {
 	if (!MIPSComp::jit) {
 		// Nothing to do. Clear any old state from CPU core switching.
-		pendingInvalidates_.clear();
+		pendingInvalidateCount = 0;
 		return;
 	}
 
-	if (invalidateAll_) {
+	if (invalidateAll) {
 		MIPSComp::jit->ClearCache();
-		pendingInvalidates_.clear();
-		invalidateAll_ = false;
+		pendingInvalidateCount = 0;
+		invalidateAll = false;
 		return;
 	}
 
-	if (!pendingInvalidates_.empty()) {
-		for (const auto &p : pendingInvalidates_) {
-			MIPSComp::jit->InvalidateCacheAt(p.addr, p.size);
-		}
-		pendingInvalidates_.clear();
-	}
+	for (int i = 0; i < pendingInvalidateCount; i++)
+		MIPSComp::jit->InvalidateCacheAt(pendingInvalidates[i].addr, pendingInvalidates[i].size);
+	pendingInvalidateCount = 0;
 }
 
 void MIPSState::InvalidateICacheRangeDeferred(u32 address, u32 length) {
@@ -548,7 +559,13 @@ void MIPSState::InvalidateICacheRangeDeferred(u32 address, u32 length) {
 	}
 
 	// TODO: We can try to merge the invalidate with the previous one.
-	pendingInvalidates_.push_back(PendingCacheOperation{address, length});
+	// More than there is room for: all of it, then.
+	if (pendingInvalidateCount == PENDING_INVALIDATES) {
+		invalidateAll = true;
+	} else {
+		pendingInvalidates[pendingInvalidateCount].addr = address;
+		pendingInvalidates[pendingInvalidateCount++].size = length;
+	}
 	Core_ReenterDispatcher();
 }
 

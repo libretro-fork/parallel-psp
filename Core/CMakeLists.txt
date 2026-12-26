@@ -240,6 +240,8 @@ add_library(Core STATIC
 	HLE/NetWaits.c
 	HLE/NetWaits.h
 	HLE/AdhocC.h
+	HLE/GameMode.c
+	HLE/GameMode.h
 	HLE/InfraDNS.c
 	HLE/InfraDNS.h
 	HLE/sceAtrac.c

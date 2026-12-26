@@ -20,7 +20,6 @@
 #include "ppsspp_config.h"
 
 #include <cstddef>
-#include <vector>
 
 #include "Common/CommonTypes.h"
 #include "Core/MIPS/MIPSC.h"
@@ -104,12 +103,6 @@ enum class CPUCore;
 
 #endif
 
-// Only icache invalidations currently, so no type field.
-struct PendingCacheOperation {
-	u32 addr;
-	u32 size;
-};
-
 class MIPSState {
 public:
 	MIPSState();
@@ -120,7 +113,7 @@ public:
 	void Reset();
 	// A savestate load sets this around DoState to keep the jit's blocks: it checks them
 	// against the loaded memory itself once the whole state is in.
-	void SetKeepJitOnLoad(bool keep) { keepJitOnLoad_ = keep; }
+	void SetKeepJitOnLoad(bool keep);
 	void UpdateCore(CPUCore desired);
 
 	void DoState(PointerWrap &p);
@@ -219,11 +212,7 @@ public:
 
 	void ProcessPendingInvalidates();
 
-private:
-	// Doesn't need save stating.
-	std::vector<PendingCacheOperation> pendingInvalidates_;
-	bool invalidateAll_ = false;
-	bool keepJitOnLoad_ = false;
+	// Nothing private, and no members with constructors: the jits take offsets into this.
 	void ResetRegisters();
 };
 

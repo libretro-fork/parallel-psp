@@ -9,6 +9,8 @@
 // The pipelines are made when the device is, never at a draw. The images are made for
 // a size, one set per image the frame is presented in, and follow the same rotation.
 
+#include <vector>
+
 #include "Common/GPU/Vulkan/VulkanLoader.h"
 #include "GPU/Common/temporal_upscaler.h"
 

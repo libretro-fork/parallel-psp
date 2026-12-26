@@ -19,7 +19,6 @@ Common/File/VFS/VFS.cpp
 Common/File/VFS/ZipFileReader.cpp
 Common/GPU/D3D11/thin3d_d3d11.cpp
 Common/GPU/D3D12/thin3d_d3d12.cpp
-Common/GPU/D3D9/D3D9ShaderCompiler.cpp
 Common/GPU/D3D9/D3D9StateCache.cpp
 Common/GPU/D3D9/thin3d_d3d9.cpp
 Common/GPU/GPUBackendCommon.cpp

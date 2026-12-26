@@ -14,7 +14,7 @@ enum ShaderLanguage {
 	GLSL_1xx = 1,
 	GLSL_3xx = 2,
 	GLSL_VULKAN = 4,
-	HLSL_D3D9 = 8,
+	D3D9_TOKENS = 8,  // Not a language: Common/GPU/D3D9/D3D9ShaderCode.h writes the shaders.
 	HLSL_D3D11 = 16,
 };
 

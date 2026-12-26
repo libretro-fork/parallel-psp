@@ -23,56 +23,22 @@
 #include <wrl/client.h>
 
 #include "Common/CommonTypes.h"
-#include "GPU/Common/VertexShaderGenerator.h"
-#include "GPU/Common/FragmentShaderGenerator.h"
+#include "Common/GPU/D3D9/D3D9ShaderCode.h"
 #include "GPU/Common/ShaderCommon.h"
 #include "GPU/Common/ShaderUniforms.h"
 #include "GPU/Common/ShaderId.h"
-#include "Common/Math/lin/matrix4x4.h"
 
-class PSShader;
-class VSShader;
+// What an ID asks of Common/GPU/D3D9/D3D9ShaderCode.c. (The rest of a description is of the device and of
+// the game's settings.)
+void DescribeVertexShaderDX9(const VShaderID &id, d3d9sc_vertex_desc_t *desc);
+void DescribeFragmentShaderDX9(const FShaderID &id, d3d9sc_pixel_desc_t *desc);
 
-// Real public interface
-
-class PSShader {
-public:
-	PSShader(LPDIRECT3DDEVICE9 device, FShaderID id, const char *code);
-	~PSShader();
-
-	const std::string &source() const { return source_; }
-
-	bool Failed() const { return failed_; }
-
-	std::string GetShaderString(DebugShaderStringType type) const;
-
+struct PSShader {
 	Microsoft::WRL::ComPtr<IDirect3DPixelShader9> shader;
-
-protected:
-	std::string source_;
-	bool failed_ = false;
-	FShaderID id_;
 };
 
-class VSShader {
-public:
-	VSShader(LPDIRECT3DDEVICE9 device, VShaderID id, const char *code, bool useHWTransform);
-	~VSShader();
-
-	const std::string &source() const { return source_; }
-
-	bool Failed() const { return failed_; }
-	bool UseHWTransform() const { return useHWTransform_; }
-
-	std::string GetShaderString(DebugShaderStringType type) const;
-
+struct VSShader {
 	Microsoft::WRL::ComPtr<IDirect3DVertexShader9> shader;
-
-protected:
-	std::string source_;
-	bool failed_ = false;
-	bool useHWTransform_;
-	VShaderID id_;
 };
 
 class ShaderManagerDX9 : public ShaderManagerCommon {
@@ -88,28 +54,18 @@ public:
 	int GetNumFragmentShaders() const { return (int)fsCache_.size(); }
 
 	void DeviceLost() override { Clear(); draw_ = nullptr; device_ = nullptr; }
-	void DeviceRestore(Draw::DrawContext *draw) override { draw_ = draw; device_ = (LPDIRECT3DDEVICE9)draw->GetNativeObject(Draw::NativeObject::DEVICE); DirtyLastShader(); }
-
+	void DeviceRestore(Draw::DrawContext *draw) override;
 
 private:
 	void PSUpdateUniforms(u64 dirtyUniforms);
 	void VSUpdateUniforms(u64 dirtyUniforms);
-	inline void PSSetColorUniform3Alpha255(int creg, u32 color, u8 alpha);
 	inline void PSSetColorUniform3(int creg, u32 color);
-	inline void PSSetFloat(int creg, float value);
-	inline void PSSetFloatArray(int creg, const float *value, int count);
+	inline void PSSetFloats(int creg, float x, float y = 0.0f, float z = 0.0f, float w = 0.0f);
 
-	void VSSetMatrix4x3_3(int creg, const float *m4x3);
-	inline void VSSetColorUniform3(int creg, u32 color);
-	inline void VSSetColorUniform3ExtraFloat(int creg, u32 color, float extra);
-	inline void VSSetColorUniform3Alpha(int creg, u32 color, u8 alpha);
-	void VSSetMatrix(int creg, const float* pMatrix);
-	void VSSetFloat(int creg, float value);
-	void VSSetFloatArray(int creg, const float *value, int count);
-	void VSSetFloat24Uniform3(int creg, const u32 data[3]);
-	void VSSetFloat24Uniform3Normalized(int creg, const u32 data[3]);
-	void VSSetFloatUniform4(int creg, const float data[4]);
+	VSShader *CreateVertexShader(const VShaderID &id, bool screenVarying);
+	PSShader *CreatePixelShader(const FShaderID &id);
 
+	void InitDevice();
 	void Clear();
 
 	struct {
@@ -121,10 +77,15 @@ private:
 	bool useBufferedRendering_ = true;
 	LPDIRECT3DDEVICE9 device_;
 
+	// What the device draws with: shaders of this model, and vertices with (or without) these types.
+	enum d3d9sc_model model_ = D3D9SC_MODEL_NONE;
+	bool bgraColors_ = false;
+	bool shortNormals_ = false;
+
 	FShaderID lastFSID_;
 	VShaderID lastVSID_;
 
-	char *codeBuffer_;
+	d3d9sc_code_t code_;
 
 	VSShader *lastVShader_ = nullptr;
 	PSShader *lastPShader_ = nullptr;

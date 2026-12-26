@@ -13,11 +13,9 @@
 #undef new
 #endif
 
-#include <D3Dcompiler.h>
-#include "Common/GPU/D3D9/D3DCompilerLoader.h"
-
 #include "Common/Math/lin/matrix4x4.h"
 #include "Common/GPU/thin3d.h"
+#include "Common/GPU/D3D9/D3D9ShaderCode.h"
 #include "Common/GPU/D3D9/D3D9StateCache.h"
 #include "Common/StringUtils.h"
 
@@ -130,13 +128,13 @@ static D3DFORMAT FormatToD3DFMT(DataFormat fmt) {
 	}
 }
 
-static int FormatToD3DDeclType(DataFormat type) {
+static int FormatToD3DDeclType(DataFormat type, bool bgraColors) {
 	switch (type) {
 	case DataFormat::R32_FLOAT: return D3DDECLTYPE_FLOAT1;
 	case DataFormat::R32G32_FLOAT: return D3DDECLTYPE_FLOAT2;
 	case DataFormat::R32G32B32_FLOAT: return D3DDECLTYPE_FLOAT3;
 	case DataFormat::R32G32B32A32_FLOAT: return D3DDECLTYPE_FLOAT4;
-	case DataFormat::R8G8B8A8_UNORM: return D3DDECLTYPE_UBYTE4N;  // D3DCOLOR has a different byte ordering.
+	case DataFormat::R8G8B8A8_UNORM: return bgraColors ? D3DDECLTYPE_D3DCOLOR : D3DDECLTYPE_UBYTE4N;  // D3DCOLOR has a different byte ordering, which the shader sees to.
 	default: return D3DDECLTYPE_UNUSED;
 	}
 }
@@ -222,7 +220,7 @@ public:
 
 class D3D9InputLayout : public InputLayout {
 public:
-	D3D9InputLayout(LPDIRECT3DDEVICE9 device, const InputLayoutDesc &desc);
+	D3D9InputLayout(LPDIRECT3DDEVICE9 device, const InputLayoutDesc &desc, bool bgraColors);
 	~D3D9InputLayout() {
 	}
 	int GetStride() const { return stride_; }
@@ -240,7 +238,7 @@ public:
 	D3D9ShaderModule(ShaderStage stage, const std::string &tag) : stage_(stage), tag_(tag) {}
 	~D3D9ShaderModule() {
 	}
-	bool Compile(LPDIRECT3DDEVICE9 device, const uint8_t *data, size_t size);
+	bool Create(LPDIRECT3DDEVICE9 device, enum d3d9sc_model model, bool bgraColors, const char *line);
 	void Apply(LPDIRECT3DDEVICE9 device) {
 		if (stage_ == ShaderStage::Fragment) {
 			device->SetPixelShader(pshader_.Get());
@@ -498,7 +496,7 @@ public:
 		return caps_;
 	}
 	uint32_t GetSupportedShaderLanguages() const override {
-		return (uint32_t)ShaderLanguage::HLSL_D3D9;
+		return (uint32_t)ShaderLanguage::D3D9_TOKENS;
 	}
 	uint32_t GetDataFormatSupport(DataFormat fmt) const override;
 
@@ -645,6 +643,8 @@ private:
 	ComPtr<IDirect3DSurface9> readbackSurface_;
 	D3DSURFACE_DESC readbackDesc_{};
 	bool supportsINTZ = false;
+	enum d3d9sc_model model_ = D3D9SC_MODEL_NONE;
+	bool bgraColors_ = false;  // no D3DDECLTYPE_UBYTE4N
 
 	// Dynamic state
 	uint8_t stencilRef_ = 0;
@@ -758,24 +758,29 @@ D3D9Context::D3D9Context(IDirect3D9 *d3d, IDirect3D9Ex *d3dEx, int adapterId, ID
 	caps_.preferredDepthBufferFormat = DataFormat::D24_S8;
 	caps_.dualSourceBlend = false;
 	caps_.tesselationShaderSupported = false;
-	caps_.framebufferBlitSupported = true;
+	// (StretchRect from a render target that is a texture)
+	caps_.framebufferBlitSupported = (caps.DevCaps2 & D3DDEVCAPS2_CAN_STRETCHRECT_FROM_TEXTURES) != 0;
 	caps_.framebufferCopySupported = false;
 	caps_.framebufferDepthBlitSupported = false;
 	caps_.framebufferStencilBlitSupported = false;
 	caps_.framebufferDepthCopySupported = false;
 	caps_.framebufferSeparateDepthCopySupported = false;
-	caps_.texture3DSupported = true;
+	caps_.texture3DSupported = (caps.TextureCaps & D3DPTEXTURECAPS_VOLUMEMAP) != 0;
+	caps_.repeatNeedsPowerOfTwo = (caps.TextureCaps & D3DPTEXTURECAPS_POW2) != 0;
 	caps_.fragmentShaderDepthWriteSupported = true;
 	caps_.fragmentShaderFullPrecisionFloat = true;
 	caps_.requiresHalfPixelOffset = true;
 	caps_.fragmentShaderStencilWriteSupported = false;
-	caps_.blendMinMaxSupported = true;
+	caps_.blendMinMaxSupported = (caps.PrimitiveMiscCaps & D3DPMISCCAPS_BLENDOP) != 0;
 	caps_.isTilingGPU = false;
 	caps_.multiSampleLevelsMask = 1;  // More could be supported with some work.
 
 	caps_.clipPlanesSupported = 0;
 	caps_.maxTextureSize = std::min(caps.MaxTextureWidth, caps.MaxTextureHeight);
 	d3dCaps_ = caps;
+	model_ = d3d9sc_pick_model(caps.VertexShaderVersion, caps.PixelShaderVersion);
+	bgraColors_ = !(caps.DeclTypes & D3DDTCAPS_UBYTE4N);
+	INFO_LOG(Log::G3D, "Direct3D 9 (%s): shader model %d", shadeLangVersion_, (int)model_);
 
 	caps_.provokingVertexLast = false;  // D3D has it first, unfortunately (and no way to change it).
 
@@ -789,7 +794,10 @@ D3D9Context::D3D9Context(IDirect3D9 *d3d, IDirect3D9Ex *d3dEx, int adapterId, ID
 	}
 
 	// VS range culling (killing triangles in the vertex shader using NaN) causes problems on Intel.
-	// Also causes problems on old NVIDIA.
+	// Also causes problems on old NVIDIA. Shader model 2 promises no NaN, nor a branch to write one in.
+	if (model_ != D3D9SC_MODEL_3) {
+		bugs_.Infest(Bugs::BROKEN_NAN_IN_CONDITIONAL);
+	}
 	switch (caps_.vendor) {
 	case Draw::GPUVendor::VENDOR_INTEL:
 		bugs_.Infest(Bugs::BROKEN_NAN_IN_CONDITIONAL);
@@ -827,7 +835,7 @@ D3D9Context::D3D9Context(IDirect3D9 *d3d, IDirect3D9Ex *d3dEx, int adapterId, ID
 	}
 	caps_.textureDepthSupported = supportsINTZ;
 
-	shaderLanguageDesc_.Init(HLSL_D3D9);
+	shaderLanguageDesc_.Init(D3D9_TOKENS);
 
 	dxstate.Restore();
 }
@@ -838,7 +846,7 @@ D3D9Context::~D3D9Context() {
 
 ShaderModule *D3D9Context::CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t size, const char *tag) {
 	D3D9ShaderModule *shader = new D3D9ShaderModule(stage, tag);
-	if (shader->Compile(device_, data, size)) {
+	if (shader->Create(device_, model_, bgraColors_, (const char *)data)) {
 		return shader;
 	} else {
 		delete shader;
@@ -891,7 +899,7 @@ DepthStencilState *D3D9Context::CreateDepthStencilState(const DepthStencilStateD
 }
 
 InputLayout *D3D9Context::CreateInputLayout(const InputLayoutDesc &desc) {
-	D3D9InputLayout *fmt = new D3D9InputLayout(device_, desc);
+	D3D9InputLayout *fmt = new D3D9InputLayout(device_, desc, bgraColors_);
 	return fmt;
 }
 
@@ -1039,7 +1047,7 @@ public:
 	ComPtr<IDirect3DTexture9> depthstenciltex;
 };
 
-D3D9InputLayout::D3D9InputLayout(LPDIRECT3DDEVICE9 device, const InputLayoutDesc &desc) : decl_(NULL) {
+D3D9InputLayout::D3D9InputLayout(LPDIRECT3DDEVICE9 device, const InputLayoutDesc &desc, bool bgraColors) : decl_(NULL) {
 	D3DVERTEXELEMENT9 *elements = new D3DVERTEXELEMENT9[desc.attributes.size() + 1];
 	size_t i;
 	for (i = 0; i < desc.attributes.size(); i++) {
@@ -1047,7 +1055,7 @@ D3D9InputLayout::D3D9InputLayout(LPDIRECT3DDEVICE9 device, const InputLayoutDesc
 		elements[i].Offset = desc.attributes[i].offset;
 		elements[i].Method = D3DDECLMETHOD_DEFAULT;
 		SemanticToD3D9UsageAndIndex(desc.attributes[i].location, &elements[i].Usage, &elements[i].UsageIndex);
-		elements[i].Type = FormatToD3DDeclType(desc.attributes[i].format);
+		elements[i].Type = FormatToD3DDeclType(desc.attributes[i].format, bgraColors);
 	}
 	D3DVERTEXELEMENT9 end = D3DDECL_END();
 	// Zero the last one.
@@ -1317,41 +1325,19 @@ void D3D9Context::SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t 
 	stencilCompareMask_ = compareMask;
 }
 
-bool D3D9ShaderModule::Compile(LPDIRECT3DDEVICE9 device, const uint8_t *data, size_t size) {
-	LPD3D_SHADER_MACRO defines = nullptr;
-	LPD3DINCLUDE includes = nullptr;
-	ComPtr<ID3DBlob> codeBuffer;
-	ComPtr<ID3DBlob> errorBuffer;
-	const char *source = (const char *)data;
-	auto compile = [&](const char *profile) -> HRESULT {
-		return ptr_D3DCompile(source, (UINT)strlen(source), nullptr, defines, includes, "main", profile, 0, 0, &codeBuffer, &errorBuffer);
-	};
-	HRESULT hr = compile(stage_ == ShaderStage::Fragment ? "ps_3_0" : "vs_3_0");
+// The "source" is a line that names the shader: see D3D9ShaderCode.h.
+bool D3D9ShaderModule::Create(LPDIRECT3DDEVICE9 device, enum d3d9sc_model model, bool bgraColors, const char *line) {
+	d3d9sc_code_t code;
+	const bool pixel = stage_ == ShaderStage::Fragment;
+	HRESULT hr = E_FAIL;
+	if (d3d9sc_utility(&code, model, pixel, bgraColors, line)) {
+		hr = pixel ? device->CreatePixelShader((const DWORD *)code.words, &pshader_) : device->CreateVertexShader((const DWORD *)code.words, &vshader_);
+	}
 	if (FAILED(hr)) {
-		const char *error = errorBuffer ? (const char *)errorBuffer->GetBufferPointer() : "(no errorbuffer returned)";
-		if (hr == ERROR_MOD_NOT_FOUND) {
-			// No D3D9-compatible shader compiler installed.
-			error = "D3D9 shader compiler not installed";
-		}
-
-		ERROR_LOG(Log::G3D, "Compile error: %s", error);
-		ERROR_LOG(Log::G3D, "%s", LineNumberString(std::string((const char *)data)).c_str());
-
-		OutputDebugStringA(source);
-		OutputDebugStringA(error);
+		ERROR_LOG(Log::G3D, "D3D9 shader '%s' failed: %s", tag_.c_str(), line);
 		return false;
 	}
-
-	bool success = false;
-	if (stage_ == ShaderStage::Fragment) {
-		HRESULT result = device->CreatePixelShader((DWORD *)codeBuffer->GetBufferPointer(), &pshader_);
-		success = SUCCEEDED(result);
-	} else {
-		HRESULT result = device->CreateVertexShader((DWORD *)codeBuffer->GetBufferPointer(), &vshader_);
-		success = SUCCEEDED(result);
-	}
-
-	return success;
+	return true;
 }
 
 Framebuffer *D3D9Context::CreateFramebuffer(const FramebufferDesc &desc) {
@@ -1660,9 +1646,14 @@ void D3D9Context::HandleEvent(Event ev, int width, int height, void *param1, voi
 }
 
 DrawContext *T3DCreateDX9Context(IDirect3D9 *d3d, IDirect3D9Ex *d3dEx, int adapterId, IDirect3DDevice9 *device, IDirect3DDevice9Ex *deviceEx) {
-	bool result = LoadD3DCompilerDynamic();
-	if (!result) {
-		ERROR_LOG(Log::G3D,  "Failed to load D3DCompiler!");
+	D3DCAPS9 caps{};
+	if (FAILED(device->GetDeviceCaps(&caps)) || d3d9sc_pick_model(caps.VertexShaderVersion, caps.PixelShaderVersion) == D3D9SC_MODEL_NONE) {
+		ERROR_LOG(Log::G3D, "Direct3D 9: the device has vertex shaders %04x and pixel shaders %04x, and 2.0 is the least of both",
+			(unsigned)(caps.VertexShaderVersion & 0xFFFF), (unsigned)(caps.PixelShaderVersion & 0xFFFF));
+		return nullptr;
+	}
+	if ((caps.TextureCaps & (D3DPTEXTURECAPS_POW2 | D3DPTEXTURECAPS_NONPOW2CONDITIONAL)) == D3DPTEXTURECAPS_POW2) {
+		ERROR_LOG(Log::G3D, "Direct3D 9: the device has only textures whose sizes are powers of two");
 		return nullptr;
 	}
 	return new D3D9Context(d3d, d3dEx, adapterId, device, deviceEx);

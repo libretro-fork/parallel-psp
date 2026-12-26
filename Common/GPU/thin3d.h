@@ -609,6 +609,7 @@ struct DeviceCaps {
 	bool provokingVertexLast;  // GL behavior, what the PSP does
 	bool verySlowShaderCompiler;
 	bool samplerLodControl;
+	bool repeatNeedsPowerOfTwo;  // Direct3D 9: textures of other sizes can only be clamped.
 
 	// From the other backends, we can detect if D3D9 support is known bad (like on Xe) and disable it.
 	bool supportsD3D9;

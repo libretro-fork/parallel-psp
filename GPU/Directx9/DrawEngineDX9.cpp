@@ -91,7 +91,16 @@ DrawEngineDX9::~DrawEngineDX9() {
 }
 
 void DrawEngineDX9::InitDeviceObjects() {
-	device_->CreateVertexDeclaration(TransformedVertexElements, &transformedVertexDecl_);
+	D3DCAPS9 caps{};
+	device_->GetDeviceCaps(&caps);
+	declTypes_ = caps.DeclTypes;
+
+	D3DVERTEXELEMENT9 elements[ARRAY_SIZE(TransformedVertexElements)];
+	memcpy(elements, TransformedVertexElements, sizeof(elements));
+	for (D3DVERTEXELEMENT9 &element : elements) {
+		element.Type = SupportedDeclType(element.Type);
+	}
+	device_->CreateVertexDeclaration(elements, &transformedVertexDecl_);
 	draw_->SetInvalidationCallback(std::bind(&DrawEngineDX9::Invalidate, this, std::placeholders::_1));
 }
 
@@ -104,6 +113,18 @@ void DrawEngineDX9::DestroyDeviceObjects() {
 	if (draw_) {
 		draw_->SetInvalidationCallback(InvalidationCallback());
 	}
+}
+
+// The types a device of shader model 2 may lack, as ones every device has: blue and red change places
+// in the first, and the second isn't normalized. The vertex shader makes up for either.
+BYTE DrawEngineDX9::SupportedDeclType(BYTE type) const {
+	if (type == D3DDECLTYPE_UBYTE4N && !(declTypes_ & D3DDTCAPS_UBYTE4N)) {
+		return D3DDECLTYPE_D3DCOLOR;
+	}
+	if (type == D3DDECLTYPE_SHORT4N && !(declTypes_ & D3DDTCAPS_SHORT4N)) {
+		return D3DDECLTYPE_SHORT4;
+	}
+	return type;
 }
 
 struct DeclTypeInfo {
@@ -131,10 +152,10 @@ static const DeclTypeInfo VComp[] = {
 	{D3DDECLTYPE_USHORT4N	,"D3DDECLTYPE_USHORT4N "}, // DEC_U16_4,
 };
 
-static void VertexAttribSetup(D3DVERTEXELEMENT9 * VertexElement, u8 fmt, u8 offset, u8 usage, u8 usage_index = 0) {
+void DrawEngineDX9::VertexAttribSetup(D3DVERTEXELEMENT9 *VertexElement, u8 fmt, u8 offset, u8 usage, u8 usage_index) const {
 	memset(VertexElement, 0, sizeof(D3DVERTEXELEMENT9));
 	VertexElement->Offset = offset;
-	VertexElement->Type = VComp[fmt].type;
+	VertexElement->Type = SupportedDeclType((BYTE)VComp[fmt].type);
 	VertexElement->Usage = usage;
 	VertexElement->UsageIndex = usage_index;
 }
@@ -435,14 +456,19 @@ bool DrawEngineDX9::Submit(D3DPRIMITIVETYPE prim, const void *vertices, int vert
 			return false;
 		}
 	}
-	vertexOffset_ = (vertexOffset_ + 15) & ~15u;
-	if (vertexOffset_ + vertexBytes > vertexCapacity_) vertexOffset_ = 0;
+	// At a whole vertex, to be drawn from there: not every device takes a stream with an offset.
+	unsigned firstVertex = (vertexOffset_ + stride - 1) / stride;
+	vertexOffset_ = firstVertex * stride;
+	if (vertexOffset_ + vertexBytes > vertexCapacity_) {
+		vertexOffset_ = 0;
+		firstVertex = 0;
+	}
 	if (indexOffset_ + indexBytes > indexCapacity_) indexOffset_ = 0;
 	void *dest;
 	if (FAILED(vertexBuffer_->Lock(vertexOffset_, vertexBytes, &dest, vertexOffset_ ? D3DLOCK_NOOVERWRITE : D3DLOCK_DISCARD))) return false;
 	memcpy(dest, vertices, vertexBytes);
 	vertexBuffer_->Unlock();
-	device_->SetStreamSource(0, vertexBuffer_.Get(), vertexOffset_, stride);
+	device_->SetStreamSource(0, vertexBuffer_.Get(), 0, stride);
 	vertexOffset_ += vertexBytes;
 	HRESULT result;
 	if (indices) {
@@ -450,10 +476,10 @@ bool DrawEngineDX9::Submit(D3DPRIMITIVETYPE prim, const void *vertices, int vert
 		memcpy(dest, indices, indexBytes);
 		indexBuffer_->Unlock();
 		device_->SetIndices(indexBuffer_.Get());
-		result = device_->DrawIndexedPrimitive(prim, 0, 0, vertexCount, indexOffset_ / sizeof(u16), primitiveCount);
+		result = device_->DrawIndexedPrimitive(prim, firstVertex, 0, vertexCount, indexOffset_ / sizeof(u16), primitiveCount);
 		indexOffset_ += indexBytes;
 	} else {
-		result = device_->DrawPrimitive(prim, 0, primitiveCount);
+		result = device_->DrawPrimitive(prim, firstVertex, primitiveCount);
 	}
 	return SUCCEEDED(result);
 }

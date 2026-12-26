@@ -70,6 +70,8 @@ private:
 	void ApplyDrawState(int prim);
 	void ApplyDrawStateLate(bool setStencil, uint8_t stencilValue);
 
+	BYTE SupportedDeclType(BYTE type) const;
+	void VertexAttribSetup(D3DVERTEXELEMENT9 *VertexElement, u8 fmt, u8 offset, u8 usage, u8 usage_index = 0) const;
 	HRESULT SetupDecFmtForDraw(const DecVtxFormat &decFmt, u32 pspFmt, IDirect3DVertexDeclaration9 **ppVertexDeclaration);
 
 	Microsoft::WRL::ComPtr<IDirect3DVertexBuffer9> vertexBuffer_;
@@ -80,6 +82,7 @@ private:
 	unsigned indexCapacity_ = 0;
 	LPDIRECT3DDEVICE9 device_ = nullptr;
 	Draw::DrawContext *draw_;
+	DWORD declTypes_ = 0;  // D3DDTCAPS_*
 
 	DenseHashMap<u32, Microsoft::WRL::ComPtr<IDirect3DVertexDeclaration9>> vertexDeclMap_;
 

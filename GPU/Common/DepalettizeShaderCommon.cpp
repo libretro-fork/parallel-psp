@@ -251,14 +251,21 @@ void GenerateDepalShader300(ShaderWriter &writer, const DepalConfig &config) {
 	writer.C("  vec4 outColor = ").SampleTexture2D("pal", "uv").C(";\n");
 }
 
-// FP only, to suit GL(ES) 2.0 and DX9
+// FP only, to suit GL(ES) 2.0. What a D3D9 shader looks up is worked out here too.
 void GenerateDepalShaderFloat(ShaderWriter &writer, const DepalConfig &config) {
-	char lookupMethod[128] = "index.r";
+	// The index is a channel of the color times the scale, of which modulus (if there is one) is the end.
+	char channel = 'r';
+	float scale = 1.0f;
+	int modulus = 0;
+	bool upperByte5551 = false;
 
+	const bool d3d9 = writer.Lang().shaderLanguage == D3D9_TOKENS;
 	const int shift = config.shift;
 	const int mask = config.mask;
 
-	writer.C("  vec4 index = ").SampleTexture2D("tex", "v_texcoord").C(";\n");
+	if (!d3d9) {
+		writer.C("  vec4 index = ").SampleTexture2D("tex", "v_texcoord").C(";\n");
+	}
 
 	float index_multiplier = 1.0f;
 	// pixelformat is the format of the texture we are sampling.
@@ -267,10 +274,7 @@ void GenerateDepalShaderFloat(ShaderWriter &writer, const DepalConfig &config) {
 	case GE_FORMAT_CLUT8:
 		if (shift == 0 && mask == 0xFF) {
 			// Easy peasy.
-			if (writer.Lang().shaderLanguage == HLSL_D3D9)
-				snprintf(lookupMethod, sizeof(lookupMethod), "index.a");
-			else
-				snprintf(lookupMethod, sizeof(lookupMethod), "index.r");
+			channel = d3d9 ? 'a' : 'r';
 			formatOK = true;
 		} else {
 			// Deal with this if we find it.
@@ -283,9 +287,11 @@ void GenerateDepalShaderFloat(ShaderWriter &writer, const DepalConfig &config) {
 			const char *rgba = "rrrrrrrrggggggggbbbbbbbbaaaaaaaa";
 			const u8 rgba_shift = shift & 7;
 			if (rgba_shift == 0 && mask == 0xFF) {
-				snprintf(lookupMethod, sizeof(lookupMethod), "index.%c", rgba[shift]);
+				channel = rgba[shift];
 			} else {
-				snprintf(lookupMethod, sizeof(lookupMethod), "mod(index.%c * %f, %d.0)", rgba[shift], 255.99f / (1 << rgba_shift), mask + 1);
+				channel = rgba[shift];
+				scale = 255.99f / (1 << rgba_shift);
+				modulus = mask + 1;
 				index_multiplier = 1.0f / 256.0f;
 				// Format was OK if there weren't bits from another component.
 				formatOK = mask <= 255 - (1 << rgba_shift);
@@ -299,11 +305,13 @@ void GenerateDepalShaderFloat(ShaderWriter &writer, const DepalConfig &config) {
 			const char *rgba = "rrrrggggbbbbaaaa";
 			const u8 rgba_shift = shift & 3;
 			if (rgba_shift == 0 && mask == 0xF) {
-				snprintf(lookupMethod, sizeof(lookupMethod), "index.%c", rgba[shift]);
+				channel = rgba[shift];
 				index_multiplier = 15.0f / 256.0f;
 			} else {
 				// Let's divide and mod to get the right bits.  A common case is shift=0, mask=01.
-				snprintf(lookupMethod, sizeof(lookupMethod), "mod(index.%c * %f, %d.0)", rgba[shift], 15.99f / (1 << rgba_shift), mask + 1);
+				channel = rgba[shift];
+				scale = 15.99f / (1 << rgba_shift);
+				modulus = mask + 1;
 				index_multiplier = 1.0f / 256.0f;
 				formatOK = mask <= 15 - (1 << rgba_shift);
 			}
@@ -318,12 +326,14 @@ void GenerateDepalShaderFloat(ShaderWriter &writer, const DepalConfig &config) {
 			const char *rgba = "rrrrrggggggbbbbb";
 			const u8 rgba_shift = shifts[shift];
 			if (rgba_shift == 0 && mask == multipliers[shift]) {
-				snprintf(lookupMethod, sizeof(lookupMethod), "index.%c", rgba[shift]);
+				channel = rgba[shift];
 				index_multiplier = multipliers[shift] / 256.0f;
 			} else {
 				// We just need to divide the right component by the right value, and then mod against the mask.
 				// A common case is shift=1, mask=0f.
-				snprintf(lookupMethod, sizeof(lookupMethod), "mod(index.%c * %f, %d.0)", rgba[shift], ((float)multipliers[shift] + 0.99f) / (1 << rgba_shift), mask + 1);
+				channel = rgba[shift];
+				scale = ((float)multipliers[shift] + 0.99f) / (1 << rgba_shift);
+				modulus = mask + 1;
 				index_multiplier = 1.0f / 256.0f;
 				formatOK = mask <= multipliers[shift] - (1 << rgba_shift);
 			}
@@ -334,21 +344,23 @@ void GenerateDepalShaderFloat(ShaderWriter &writer, const DepalConfig &config) {
 	case GE_FORMAT_5551:
 		if (config.textureFormat == GE_TFMT_CLUT8 && mask == 0xFF && shift == 0) {
 			// Follow the intent here, and ignore g (and let's not round unnecessarily).
-			snprintf(lookupMethod, sizeof(lookupMethod), "floor(floor(index.a) * 128.0 + index.b * 64.0)");
+			upperByte5551 = true;
 			index_multiplier = 1.0f / 256.0f;
 			// SOCOM case. #16210
 		} else if ((mask & (mask + 1)) == 0 && shift < 16) {
 			const char *rgba = "rrrrrgggggbbbbba";
 			const u8 rgba_shift = shift % 5;
 			if (rgba_shift == 0 && mask == 0x1F) {
-				snprintf(lookupMethod, sizeof(lookupMethod), "index.%c", rgba[shift]);
+				channel = rgba[shift];
 				index_multiplier = 31.0f / 256.0f;
 			} else if (shift == 15 && mask == 1) {
-				snprintf(lookupMethod, sizeof(lookupMethod), "index.%c", rgba[shift]);
+				channel = rgba[shift];
 				index_multiplier = 1.0f / 256.0f;
 			} else {
 				// A isn't possible here.
-				snprintf(lookupMethod, sizeof(lookupMethod), "mod(index.%c * %f, %d.0)", rgba[shift], 31.99f / (1 << rgba_shift), mask + 1);
+				channel = rgba[shift];
+				scale = 31.99f / (1 << rgba_shift);
+				modulus = mask + 1;
 				index_multiplier = 1.0f / 256.0f;
 				formatOK = mask <= 31 - (1 << rgba_shift);
 			}
@@ -361,6 +373,10 @@ void GenerateDepalShaderFloat(ShaderWriter &writer, const DepalConfig &config) {
 		// TODO: I think we can handle most scenarios here, but texturing from depth buffers requires an extension on ES 2.0 anyway.
 		if (config.bufferFormat == GE_FORMAT_DEPTH16 && config.textureFormat == GE_TFMT_5650) {
 			// Convert depth to 565, without going through a CLUT.
+			if (d3d9) {
+				writer.C("depal_depth_565");
+				return;
+			}
 			writer.C("  float depth = index.x * 65535.0;\n");
 			writer.C("  float idepth = floor(clamp(depth, 0.0, 65535.0));\n");  // clamping should no longer be necessary.
 			writer.C("  float r = mod(idepth, 32.0) / 31.0;\n");
@@ -372,7 +388,7 @@ void GenerateDepalShaderFloat(ShaderWriter &writer, const DepalConfig &config) {
 
 		if (shift < 16) {
 			index_multiplier = 1.0f / (float)(1 << shift);
-			truncate_cpy(lookupMethod, "(index.x * 65535.0)");
+			scale = 65535.0f;
 
 			if ((mask & (mask + 1)) != 0) {
 				// But we'll try with the above anyway.
@@ -402,6 +418,25 @@ void GenerateDepalShaderFloat(ShaderWriter &writer, const DepalConfig &config) {
 	// Technically, the clutBase should be |'d, not added, but that's hard with floats.
 	float texel_offset = ((float)config.startPos + 0.5f) / texturePixels;
 
+	if (d3d9) {
+		if (upperByte5551) {
+			writer.F("depal_5551_clut8 %f %f", index_multiplier, texel_offset);
+		} else {
+			writer.F("depal %c %f %d %f %f", channel, scale, modulus, index_multiplier, texel_offset);
+		}
+		return;
+	}
+
+	char lookupMethod[128];
+	if (upperByte5551) {
+		truncate_cpy(lookupMethod, "floor(floor(index.a) * 128.0 + index.b * 64.0)");
+	} else if (modulus) {
+		snprintf(lookupMethod, sizeof(lookupMethod), "mod(index.%c * %f, %d.0)", channel, scale, modulus);
+	} else if (scale != 1.0f) {
+		snprintf(lookupMethod, sizeof(lookupMethod), "(index.%c * %0.1f)", channel, scale);
+	} else {
+		snprintf(lookupMethod, sizeof(lookupMethod), "index.%c", channel);
+	}
 	writer.F("  float coord = (%s * %f) + %f;\n", lookupMethod, index_multiplier, texel_offset);
 	writer.C("  vec4 outColor = ").SampleTexture2D("pal", "vec2(coord, 0.0)").C(";\n");
 }
@@ -430,8 +465,12 @@ void GenerateDepalSmoothed(ShaderWriter &writer, const DepalConfig &config) {
 		_dbg_assert_(false);
 	}
 
+	const float texturePixels = 512.f;
+	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
+		writer.F("depal %s %0.1f 0 %f %0.7f", sourceChannel, indexMultiplier, 1.0 / texturePixels, 0.5 / texturePixels);
+		return;
+	}
 	writer.C("  float index = ").SampleTexture2D("tex", "v_texcoord").F(".%s * %0.1f;\n", sourceChannel, indexMultiplier);
-	float texturePixels = 512.f;
 	writer.F("  float coord = (index + 0.5) * %f;\n", 1.0 / texturePixels);
 	writer.C("  vec4 outColor = ").SampleTexture2D("pal", "vec2(coord, 0.0)").C(";\n");
 }
@@ -439,6 +478,14 @@ void GenerateDepalSmoothed(ShaderWriter &writer, const DepalConfig &config) {
 void GenerateDepalFs(ShaderWriter &writer, const DepalConfig &config) {
 	if (writer.Lang().shaderLanguage == GLSL_VULKAN) {
 		GenerateVulkanDepalFs(writer, config);
+		return;
+	}
+	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
+		if (config.smoothedDepal) {
+			GenerateDepalSmoothed(writer, config);
+		} else {
+			GenerateDepalShaderFloat(writer, config);
+		}
 		return;
 	}
 	writer.DeclareSamplers(samplers);
@@ -450,7 +497,6 @@ void GenerateDepalFs(ShaderWriter &writer, const DepalConfig &config) {
 		GenerateDepalSmoothed(writer, config);
 	} else {
 		switch (writer.Lang().shaderLanguage) {
-		case HLSL_D3D9:
 		case GLSL_1xx:
 			GenerateDepalShaderFloat(writer, config);
 			break;

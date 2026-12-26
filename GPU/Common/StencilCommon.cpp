@@ -115,6 +115,10 @@ void GenerateStencilFs(char *buffer, const ShaderLanguageDesc &lang, const Draw:
 		extensions.push_back("#extension GL_ARB_shader_stencil_export : require");
 
 	ShaderWriter writer(buffer, lang, ShaderStage::Fragment, extensions);
+	if (lang.shaderLanguage == D3D9_TOKENS) {
+		writer.C("stencil");
+		return;
+	}
 	writer.HighPrecisionFloat();
 	writer.DeclareSamplers(samplers);
 
@@ -146,6 +150,10 @@ void GenerateStencilFs(char *buffer, const ShaderLanguageDesc &lang, const Draw:
 // This can probably be shared with some other shaders, like reinterpret or the future depth upload.
 void GenerateStencilVs(char *buffer, const ShaderLanguageDesc &lang) {
 	ShaderWriter writer(buffer, lang, ShaderStage::Vertex);
+	if (lang.shaderLanguage == D3D9_TOKENS) {
+		writer.C("screen");
+		return;
+	}
 
 	writer.BeginVSMain(lang.vertexIndex ? Slice<InputDef>::empty() : inputs, Slice<UniformDef>::empty(), varyings);
 
@@ -261,6 +269,9 @@ bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size,
 		stencilUploadVs->Release();
 
 		SamplerStateDesc descNearest{};
+		descNearest.wrapU = TextureAddressMode::CLAMP_TO_EDGE;
+		descNearest.wrapV = TextureAddressMode::CLAMP_TO_EDGE;
+		descNearest.wrapW = TextureAddressMode::CLAMP_TO_EDGE;
 		stencilWriteSampler_ = draw_->CreateSamplerState(descNearest);
 	}
 

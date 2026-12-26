@@ -3,9 +3,9 @@
 // it under the terms of the GNU General Public License as published by
 // the Free Software Foundation, version 2.0 or later versions.
 #include <cstring>
+#include <initguid.h>
 #include "Common/Log.h"
 #include "Common/GPU/D3D9/D3D9StateCache.h"
-#include "Common/GPU/D3D9/D3DCompilerLoader.h"
 #include "Core/ConfigValues.h"
 #include "GPU/GPUCommon.h"
 #include "libretro/LibretroD3D9Context.h"
@@ -34,7 +34,6 @@ void LibretroD3D9Context::CreateDrawContext() {
 	iface_.device->GetCreationParameters(&params);
 	pD3Ddevice9 = iface_.device;
 	pD3DdeviceEx9 = deviceEx_;
-	ptr_D3DCompile = reinterpret_cast<pD3DCompile>(iface_.D3DCompile);
 	draw_ = Draw::T3DCreateDX9Context(d3d_, d3dEx_, params.AdapterOrdinal, iface_.device, deviceEx_);
 }
 
@@ -127,7 +126,6 @@ void LibretroD3D9Context::DestroyDrawContext() {
 	deviceEx_ = nullptr;
 	d3dEx_ = nullptr;
 	d3d_ = nullptr;
-	ptr_D3DCompile = nullptr;
 }
 
 void LibretroD3D9Context::ContextDestroy() {

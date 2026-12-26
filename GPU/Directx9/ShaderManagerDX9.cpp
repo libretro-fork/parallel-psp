@@ -15,129 +15,77 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
-#ifdef _WIN32
-//#define SHADERLOG
-#endif
-
-#include <cmath>
+#include <algorithm>
 #include <map>
 
 #include "Common/Data/Convert/SmallDataConvert.h"
-#include "Common/Data/Encoding/Utf8.h"
-#include "Common/Data/Text/I18n.h"
-#include "Common/Math/lin/matrix4x4.h"
-#include "Common/Math/math_util.h"
-#include "Common/GPU/D3D9/D3D9ShaderCompiler.h"
 #include "Common/GPU/thin3d.h"
-#include "Common/System/OSD.h"
-#include "Common/System/Display.h"
-
 #include "Common/CommonTypes.h"
 #include "Common/Log.h"
-#include "Common/StringUtils.h"
 
-#include "Core/Config.h"
 #include "GPU/Math3D.h"
 #include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"
 #include "GPU/Common/ShaderUniforms.h"
-#include "GPU/Common/FragmentShaderGenerator.h"
 #include "GPU/Directx9/ShaderManagerDX9.h"
-#include "GPU/Directx9/ShaderConstantsDX9.h"
 #include "GPU/Directx9/DrawEngineDX9.h"
 #include "GPU/Directx9/FramebufferManagerDX9.h"
 
-using namespace Lin;
+// Marks a vertex shader that tells the pixel shader where the target is under it. (IDs leave it free.)
+static constexpr uint64_t VS_KEY_SCREEN_VARYING = 1ULL << 63;
 
-PSShader::PSShader(LPDIRECT3DDEVICE9 device, FShaderID id, const char *code) : id_(id) {
-	source_ = code;
-#ifdef SHADERLOG
-	OutputDebugString(ConvertUTF8ToWString(code).c_str());
-#endif
-	bool success;
-	std::string errorMessage;
-
-	success = CompilePixelShaderD3D9(device, code, &shader, &errorMessage);
-
-	if (!errorMessage.empty()) {
-		if (success) {
-			ERROR_LOG(Log::G3D, "Warnings in shader compilation!");
-		} else {
-			ERROR_LOG(Log::G3D, "Error in shader compilation!");
-		}
-		ERROR_LOG(Log::G3D, "Messages: %s", errorMessage.c_str());
-		ERROR_LOG(Log::G3D, "Shader source:\n%s", LineNumberString(code).c_str());
-		OutputDebugStringUTF8("Messages:\n");
-		OutputDebugStringUTF8(errorMessage.c_str());
-
+void DescribeVertexShaderDX9(const VShaderID &id, d3d9sc_vertex_desc_t *desc) {
+	memset(desc, 0, sizeof(*desc));
+	desc->through = id.Bit(VS_BIT_IS_THROUGH);
+	desc->transform = id.Bit(VS_BIT_USE_HW_TRANSFORM);
+	desc->normal = id.Bit(VS_BIT_HAS_NORMAL);
+	desc->texcoord = id.Bit(VS_BIT_HAS_TEXCOORD);
+	desc->color = id.Bit(VS_BIT_HAS_COLOR);
+	desc->secondary = id.Bit(VS_BIT_LMODE);
+	desc->flip_normal = id.Bit(VS_BIT_NORM_REVERSE);
+	desc->material_update = id.Bits(VS_BIT_MATERIAL_UPDATE, 3);
+	desc->uv_mode = id.Bits(VS_BIT_UVGEN_MODE, 2);
+	desc->uv_source = id.Bits(VS_BIT_UVPROJ_MODE, 2);
+	desc->shade_light[0] = id.Bits(VS_BIT_LS0, 2);
+	desc->shade_light[1] = id.Bits(VS_BIT_LS1, 2);
+	desc->lighting = id.Bit(VS_BIT_LIGHTING_ENABLE);
+	for (int i = 0; i < 4; i++) {
+		desc->light[i].enabled = id.Bit(VS_BIT_LIGHT0_ENABLE + i);
+		desc->light[i].computation = id.Bits(VS_BIT_LIGHT0_COMP + 4 * i, 2);
+		desc->light[i].type = id.Bits(VS_BIT_LIGHT0_TYPE + 4 * i, 2);
 	}
-
-	if (!success) {
-		failed_ = true;
-		shader = nullptr;
-		return;
-	} else {
-		VERBOSE_LOG(Log::G3D, "Compiled pixel shader:\n%s\n", (const char *)code);
-	}
+	desc->range_cull = id.Bit(VS_BIT_VERTEX_RANGE_CULLING);
+	desc->depth_clamp = id.Bit(VS_BIT_FS_DEPTH_CLAMP);
+	desc->depth_varying = desc->depth_clamp || id.Bit(VS_BIT_FS_MINMAX_DISCARD);
 }
 
-PSShader::~PSShader() {
-}
-
-std::string PSShader::GetShaderString(DebugShaderStringType type) const {
-	switch (type) {
-	case SHADER_STRING_SOURCE_CODE:
-		return source_;
-	case SHADER_STRING_SHORT_DESC:
-		return id_.Description();
-	default:
-		return "N/A";
-	}
-}
-
-VSShader::VSShader(LPDIRECT3DDEVICE9 device, VShaderID id, const char *code, bool useHWTransform) : useHWTransform_(useHWTransform), id_(id) {
-	source_ = code;
-#ifdef SHADERLOG
-	OutputDebugString(ConvertUTF8ToWString(code).c_str());
-#endif
-	bool success;
-	std::string errorMessage;
-
-	success = CompileVertexShaderD3D9(device, code, &shader, &errorMessage);
-	if (!errorMessage.empty()) {
-		if (success) {
-			ERROR_LOG(Log::G3D, "Warnings in shader compilation!");
-		} else {
-			ERROR_LOG(Log::G3D, "Error in shader compilation!");
-		}
-		ERROR_LOG(Log::G3D, "Messages: %s", errorMessage.c_str());
-		ERROR_LOG(Log::G3D, "Shader source:\n%s", code);
-		OutputDebugStringUTF8("Messages:\n");
-		OutputDebugStringUTF8(errorMessage.c_str());
-
-	}
-
-	if (!success) {
-		failed_ = true;
-		shader = nullptr;
-		return;
-	} else {
-		VERBOSE_LOG(Log::G3D, "Compiled vertex shader:\n%s\n", (const char *)code);
-	}
-}
-
-VSShader::~VSShader() {
-}
-
-std::string VSShader::GetShaderString(DebugShaderStringType type) const {
-	switch (type) {
-	case SHADER_STRING_SOURCE_CODE:
-		return source_;
-	case SHADER_STRING_SHORT_DESC:
-		return id_.Description();
-	default:
-		return "N/A";
-	}
+void DescribeFragmentShaderDX9(const FShaderID &id, d3d9sc_pixel_desc_t *desc) {
+	memset(desc, 0, sizeof(*desc));
+	desc->clear = id.Bit(FS_BIT_CLEARMODE);
+	desc->texture = !id.Bit(FS_BIT_DO_TEXTURE) ? 0 : id.Bit(FS_BIT_3D_TEXTURE) ? 3 : 2;
+	desc->project = id.Bit(FS_BIT_DO_TEXTURE_PROJ);
+	desc->function = id.Bits(FS_BIT_TEXFUNC, 3);
+	desc->wrap = id.Bit(FS_BIT_SHADER_TEX_CLAMP);
+	desc->clamp_s = id.Bit(FS_BIT_CLAMP_S);
+	desc->clamp_t = id.Bit(FS_BIT_CLAMP_T);
+	desc->secondary = id.Bit(FS_BIT_LMODE);
+	desc->fog = id.Bit(FS_BIT_ENABLE_FOG);
+	desc->alpha_test = id.Bit(FS_BIT_ALPHA_TEST);
+	desc->alpha_func = id.Bits(FS_BIT_ALPHA_TEST_FUNC, 3);
+	desc->alpha_zero = id.Bit(FS_BIT_ALPHA_AGAINST_ZERO);
+	desc->color_test = id.Bit(FS_BIT_COLOR_TEST);
+	desc->color_func = id.Bits(FS_BIT_COLOR_TEST_FUNC, 2);
+	desc->color_zero = id.Bit(FS_BIT_COLOR_AGAINST_ZERO);
+	desc->fail_to_zero = id.Bit(FS_BIT_TEST_DISCARD_TO_ZERO);
+	desc->blend = id.Bits(FS_BIT_REPLACE_BLEND, 3);
+	desc->blend_eq = id.Bits(FS_BIT_BLENDEQ, 3);
+	desc->blend_a = id.Bits(FS_BIT_BLENDFUNC_A, 4);
+	desc->blend_b = id.Bits(FS_BIT_BLENDFUNC_B, 4);
+	desc->replace_alpha = id.Bits(FS_BIT_STENCIL_TO_ALPHA, 2) != REPLACE_ALPHA_NO;
+	desc->stencil_value = id.Bits(FS_BIT_REPLACE_ALPHA_WITH_STENCIL_TYPE, 4);
+	desc->logic = id.Bits(FS_BIT_SIMULATE_LOGIC_OP_TYPE, 2);
+	desc->depth_test = id.Bit(FS_BIT_MINMAX_DISCARD);
+	desc->depth_clamp = id.Bit(FS_BIT_DEPTH_CLAMP);
 }
 
 void ShaderManagerDX9::PSSetColorUniform3(int creg, u32 color) {
@@ -146,111 +94,37 @@ void ShaderManagerDX9::PSSetColorUniform3(int creg, u32 color) {
 	device_->SetPixelShaderConstantF(creg, f, 1);
 }
 
-void ShaderManagerDX9::PSSetColorUniform3Alpha255(int creg, u32 color, u8 alpha) {
-	const float col[4] = {
-		(float)((color & 0xFF)),
-		(float)((color & 0xFF00) >> 8),
-		(float)((color & 0xFF0000) >> 16),
-		(float)alpha,
-	};
-	device_->SetPixelShaderConstantF(creg, col, 1);
-}
-
-void ShaderManagerDX9::PSSetFloat(int creg, float value) {
-	const float f[4] = { value, 0.0f, 0.0f, 0.0f };
+void ShaderManagerDX9::PSSetFloats(int creg, float x, float y, float z, float w) {
+	const float f[4] = { x, y, z, w };
 	device_->SetPixelShaderConstantF(creg, f, 1);
 }
 
-void ShaderManagerDX9::PSSetFloatArray(int creg, const float *value, int count) {
-	float f[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-	for (int i = 0; i < count; i++) {
-		f[i] = value[i];
-	}
-	device_->SetPixelShaderConstantF(creg, f, 1);
-}
-
-void ShaderManagerDX9::VSSetFloat(int creg, float value) {
-	const float f[4] = { value, 0.0f, 0.0f, 0.0f };
-	device_->SetVertexShaderConstantF(creg, f, 1);
-}
-
-void ShaderManagerDX9::VSSetFloatArray(int creg, const float *value, int count) {
-	float f[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-	for (int i = 0; i < count; i++) {
-		f[i] = value[i];
-	}
-	device_->SetVertexShaderConstantF(creg, f, 1);
-}
-
-// Utility
-void ShaderManagerDX9::VSSetColorUniform3(int creg, u32 color) {
-	float f[4];
-	Uint8x3ToFloat4(f, color);
-	device_->SetVertexShaderConstantF(creg, f, 1);
-}
-
-void ShaderManagerDX9::VSSetFloatUniform4(int creg, const float data[4]) {
-	device_->SetVertexShaderConstantF(creg, data, 1);
-}
-
-void ShaderManagerDX9::VSSetFloat24Uniform3(int creg, const u32 data[3]) {
-	float f[4];
-	ExpandFloat24x3ToFloat4(f, data);
-	device_->SetVertexShaderConstantF(creg, f, 1);
-}
-
-void ShaderManagerDX9::VSSetFloat24Uniform3Normalized(int creg, const u32 data[3]) {
-	float f[4];
-	ExpandFloat24x3ToFloat4AndNormalize(f, data);
-	device_->SetVertexShaderConstantF(creg, f, 1);
-}
-
-void ShaderManagerDX9::VSSetColorUniform3Alpha(int creg, u32 color, u8 alpha) {
-	float f[4];
-	Uint8x3ToFloat4_AlphaUint8(f, color, alpha);
-	device_->SetVertexShaderConstantF(creg, f, 1);
-}
-
-void ShaderManagerDX9::VSSetColorUniform3ExtraFloat(int creg, u32 color, float extra) {
-	const float col[4] = {
-		((color & 0xFF)) / 255.0f,
-		((color & 0xFF00) >> 8) / 255.0f,
-		((color & 0xFF0000) >> 16) / 255.0f,
-		extra
-	};
-	device_->SetVertexShaderConstantF(creg, col, 1);
-}
-
-void ShaderManagerDX9::VSSetMatrix4x3_3(int creg, const float *m4x3) {
-	float m3x4[12];
-	ConvertMatrix4x3To3x4Transposed(m3x4, m4x3);
-	device_->SetVertexShaderConstantF(creg, m3x4, 3);
-}
-
-void ShaderManagerDX9::VSSetMatrix(int creg, const float* pMatrix) {
-	device_->SetVertexShaderConstantF(creg, pMatrix, 4);
-}
-
-// Depth in ogl is between -1;1 we need between 0;1 and optionally reverse it
 const uint64_t psUniforms = DIRTY_TEXENV | DIRTY_TEX_ALPHA_MUL | DIRTY_ALPHACOLORREF | DIRTY_ALPHACOLORMASK | DIRTY_FOGCOLOR | DIRTY_STENCILREPLACEVALUE | DIRTY_SHADERBLEND | DIRTY_TEXCLAMP | DIRTY_MIPBIAS | DIRTY_RASTER_OFFSET;
 
 void ShaderManagerDX9::PSUpdateUniforms(u64 dirtyUniforms) {
-	const float minmax[4] = { (float)gstate.getDepthRangeMin(), (float)gstate.getDepthRangeMax(), 0, 0 };
-	device_->SetPixelShaderConstantF(12, minmax, 1);
+	if (dirtyUniforms & DIRTY_RASTER_OFFSET) {
+		float range[4];
+		d3d9sc_depth_range(range, gstate.getDepthRangeMin(), gstate.getDepthRangeMax());
+		device_->SetPixelShaderConstantF(D3D9SC_PS_DEPTHRANGE, range, 1);
+	}
 	if (dirtyUniforms & DIRTY_TEXENV) {
-		PSSetColorUniform3(CONST_PS_TEXENV, gstate.texenvcolor);
+		PSSetColorUniform3(D3D9SC_PS_TEXENV, gstate.texenvcolor);
 	}
 	if (dirtyUniforms & DIRTY_ALPHACOLORREF) {
-		PSSetColorUniform3Alpha255(CONST_PS_ALPHACOLORREF, (gstate.getColorTestRef() & gstate.getColorTestMask()), gstate.getAlphaTestRef() & gstate.getAlphaTestMask());
+		const u32 ref = gstate.getColorTestRef() & gstate.getColorTestMask();
+		PSSetFloats(D3D9SC_PS_ALPHACOLORREF, (float)(ref & 0xFF), (float)((ref >> 8) & 0xFF), (float)((ref >> 16) & 0xFF),
+			(float)(gstate.getAlphaTestRef() & gstate.getAlphaTestMask()));
 	}
 	if (dirtyUniforms & DIRTY_ALPHACOLORMASK) {
-		PSSetColorUniform3Alpha255(CONST_PS_ALPHACOLORMASK, gstate.colortestmask, gstate.getAlphaTestMask());
+		float weights[D3D9SC_PS_ALPHAMASK_COUNT][4];
+		d3d9sc_color_mask(weights, (gstate.colortestmask & 0xFFFFFF) | ((u32)gstate.getAlphaTestMask() << 24));
+		device_->SetPixelShaderConstantF(D3D9SC_PS_ALPHAMASK, &weights[0][0], D3D9SC_PS_ALPHAMASK_COUNT);
 	}
 	if (dirtyUniforms & DIRTY_FOGCOLOR) {
-		PSSetColorUniform3(CONST_PS_FOGCOLOR, gstate.fogcolor);
+		PSSetColorUniform3(D3D9SC_PS_FOGCOLOR, gstate.fogcolor);
 	}
 	if (dirtyUniforms & DIRTY_STENCILREPLACEVALUE) {
-		PSSetFloat(CONST_PS_STENCILREPLACE, (float)gstate.getStencilTestRef() * (1.0f / 255.0f));
+		PSSetFloats(D3D9SC_PS_STENCILREPLACE, (float)gstate.getStencilTestRef() * (1.0f / 255.0f));
 	}
 	if (dirtyUniforms & DIRTY_TEX_ALPHA_MUL) {
 		bool doTextureAlpha = gstate.isTextureAlphaUsed();
@@ -258,49 +132,27 @@ void ShaderManagerDX9::PSUpdateUniforms(u64 dirtyUniforms) {
 			doTextureAlpha = false;
 		}
 		// NOTE: Reversed value, more efficient in shader.
-		float noAlphaMul[2] = { doTextureAlpha ? 0.0f : 1.0f, gstate.isColorDoublingEnabled() ? 2.0f : 1.0f };
-		PSSetFloatArray(CONST_PS_TEX_NO_ALPHA_MUL, noAlphaMul, 2);
+		PSSetFloats(D3D9SC_PS_TEXNOALPHAMUL, doTextureAlpha ? 0.0f : 1.0f, gstate.isColorDoublingEnabled() ? 2.0f : 1.0f);
 	}
 	if (dirtyUniforms & DIRTY_SHADERBLEND) {
-		PSSetColorUniform3(CONST_PS_BLENDFIXA, gstate.getFixA());
-		PSSetColorUniform3(CONST_PS_BLENDFIXB, gstate.getFixB());
+		PSSetColorUniform3(D3D9SC_PS_BLENDFIXA, gstate.getFixA());
+		PSSetColorUniform3(D3D9SC_PS_BLENDFIXB, gstate.getFixB());
 
-		const float fbotexSize[2] = {
-			1.0f / (float)gstate_c.curRTRenderWidth,
-			1.0f / (float)gstate_c.curRTRenderHeight,
-		};
-		PSSetFloatArray(CONST_PS_FBOTEXSIZE, fbotexSize, 2);
+		const float w = 1.0f / (float)gstate_c.curRTRenderWidth;
+		const float h = 1.0f / (float)gstate_c.curRTRenderHeight;
+		PSSetFloats(D3D9SC_PS_FBOTEXSIZE, w, h, 0.5f * w, 0.5f * h);
 	}
-
-	if (dirtyUniforms & DIRTY_TEXCLAMP) {
-		const float invW = 1.0f / (float)gstate_c.curTextureWidth;
-		const float invH = 1.0f / (float)gstate_c.curTextureHeight;
-		const int w = gstate.getTextureWidth(0);
-		const int h = gstate.getTextureHeight(0);
-		const float widthFactor = (float)w * invW;
-		const float heightFactor = (float)h * invH;
-
-		// First wrap xy, then half texel xy (for clamp.)
-		const float texclamp[4] = {
-			widthFactor,
-			heightFactor,
-			invW * 0.5f,
-			invH * 0.5f,
-		};
-		const float texclampoff[2] = {
-			gstate_c.curTextureXOffset * invW,
-			gstate_c.curTextureYOffset * invH,
-		};
-		PSSetFloatArray(CONST_PS_TEXCLAMP, texclamp, 4);
-		PSSetFloatArray(CONST_PS_TEXCLAMPOFF, texclampoff, 2);
-	}
-
-	if (dirtyUniforms & DIRTY_MIPBIAS) {
-		float mipBias = (float)gstate.getTexLevelOffset16() * (1.0 / 16.0f);
+	if (dirtyUniforms & (DIRTY_TEXCLAMP | DIRTY_MIPBIAS)) {
+		float size[4], offset[2];
+		CalcTexClamp(size, offset);
 
 		// NOTE: This equation needs some adjustment in D3D9. Can't get it to look completely smooth :(
+		float mipBias = (float)gstate.getTexLevelOffset16() * (1.0 / 16.0f);
 		mipBias = (mipBias + 0.25f) / (float)(gstate.getTextureMaxLevel() + 1);
-		PSSetFloatArray(CONST_PS_MIPBIAS, &mipBias, 1);
+
+		PSSetFloats(D3D9SC_PS_TEXSIZEOFF, size[0], size[1], offset[1], offset[0]);
+		PSSetFloats(D3D9SC_PS_TEXCLAMP, size[2], size[3], 1.0f / size[1], 1.0f / size[0]);
+		PSSetFloats(D3D9SC_PS_MIPBIAS, mipBias, 0.0f, size[1] - size[3], size[0] - size[2]);
 	}
 }
 
@@ -312,22 +164,76 @@ void ShaderManagerDX9::VSUpdateUniforms(u64 dirtyUniforms) {
 		BaseUpdateUniforms(&baseUniforms_.base, dirtyUniforms, useBufferedRendering_, pixelMapped_);
 		baseUniforms_.halfPixel[0] = -1.0f / gstate_c.curRTRenderWidth;
 		baseUniforms_.halfPixel[1] = 1.0f / gstate_c.curRTRenderHeight;
+		// What the shaders would work out for every vertex, in the constants' free places.
+		baseUniforms_.halfPixel[2] = baseUniforms_.base.xywh[0] - baseUniforms_.base.rasterOffset[0];
+		baseUniforms_.halfPixel[3] = baseUniforms_.base.xywh[1] - baseUniforms_.base.rasterOffset[1];
+		baseUniforms_.base.padding4[0] = (baseUniforms_.base.minZmaxZ[0] + baseUniforms_.base.minZmaxZ[1]) * (0.5f / 65536.0f);
 		device_->SetVertexShaderConstantF(0, reinterpret_cast<const float *>(&baseUniforms_), sizeof(baseUniforms_) / 16);
 	}
 	if (dirtyUniforms & DIRTY_LIGHT_UNIFORMS) {
 		LightUpdateUniforms(&lightUniforms_, dirtyUniforms);
-		device_->SetVertexShaderConstantF(32, reinterpret_cast<const float *>(&lightUniforms_), sizeof(lightUniforms_) / 16);
+		// Anything to the power of what is not over 0 is 1.
+		float &shine = lightUniforms_.materialSpecular[3];
+		shine = std::max(shine, 0.0f);
+		lightUniforms_.materialDiffuse[3] = shine == 0.0f ? 1.0f : 0.0f;
+		for (float (&spot)[4] : lightUniforms_.lightAngle_SpotCoef) {
+			spot[1] = std::max(spot[1], 0.0f);
+			spot[2] = spot[1] == 0.0f ? 1.0f : 0.0f;
+		}
+		device_->SetVertexShaderConstantF(D3D9SC_VS_AMBIENT, reinterpret_cast<const float *>(&lightUniforms_), sizeof(lightUniforms_) / 16);
 	}
 }
 
 ShaderManagerDX9::ShaderManagerDX9(Draw::DrawContext *draw, LPDIRECT3DDEVICE9 device)
 	: ShaderManagerCommon(draw), device_(device) {
-	codeBuffer_ = new char[32768];
+	InitDevice();
 }
 
 ShaderManagerDX9::~ShaderManagerDX9() {
 	Clear();
-	delete [] codeBuffer_;
+}
+
+void ShaderManagerDX9::InitDevice() {
+	D3DCAPS9 caps{};
+	device_->GetDeviceCaps(&caps);
+	model_ = d3d9sc_pick_model(caps.VertexShaderVersion, caps.PixelShaderVersion);
+	bgraColors_ = !(caps.DeclTypes & D3DDTCAPS_UBYTE4N);
+	shortNormals_ = !(caps.DeclTypes & D3DDTCAPS_SHORT4N);
+}
+
+void ShaderManagerDX9::DeviceRestore(Draw::DrawContext *draw) {
+	draw_ = draw;
+	device_ = (LPDIRECT3DDEVICE9)draw->GetNativeObject(Draw::NativeObject::DEVICE);
+	InitDevice();
+	DirtyLastShader();
+}
+
+VSShader *ShaderManagerDX9::CreateVertexShader(const VShaderID &id, bool screenVarying) {
+	d3d9sc_vertex_desc_t desc;
+	DescribeVertexShaderDX9(id, &desc);
+	desc.round_depth = gstate_c.Use(GPU_ROUND_DEPTH_TO_16BIT);
+	desc.depth_varying |= gstate_c.Use(GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT);
+	desc.screen_varying = screenVarying;
+	desc.bgra = bgraColors_;
+	desc.short_normal = shortNormals_;
+
+	VSShader *vs = new VSShader();
+	if (!d3d9sc_vertex(&code_, model_, &desc) || FAILED(device_->CreateVertexShader((const DWORD *)code_.words, &vs->shader))) {
+		ERROR_LOG(Log::G3D, "D3D9 vertex shader failed: %s", id.Description().c_str());
+	}
+	return vs;
+}
+
+PSShader *ShaderManagerDX9::CreatePixelShader(const FShaderID &id) {
+	d3d9sc_pixel_desc_t desc;
+	DescribeFragmentShaderDX9(id, &desc);
+	desc.round_depth = gstate_c.Use(GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT);
+
+	PSShader *fs = new PSShader();
+	if (!d3d9sc_pixel(&code_, model_, &desc) || FAILED(device_->CreatePixelShader((const DWORD *)code_.words, &fs->shader))) {
+		ERROR_LOG(Log::G3D, "D3D9 pixel shader failed: %s", id.Description().c_str());
+	}
+	return fs;
 }
 
 void ShaderManagerDX9::Clear() {
@@ -392,58 +298,21 @@ VSShader *ShaderManagerDX9::ApplyShader(bool useHWTransform, u32 vertexType, con
 
 	lastVSID_ = VSID;
 	lastFSID_ = FSID;
-	VSCache::iterator vsIter = vsCache_.find(VSID);
-	VSShader *vs = nullptr;
-	if (vsIter == vsCache_.end())	{
-		// Vertex shader not in cache. Let's compile it.
-		std::string genErrorString;
-		uint32_t attrMask;
-		uint64_t uniformMask;
-		VertexShaderFlags flags;
-		if (GenerateVertexShader(VSID, codeBuffer_, draw_->GetShaderLanguageDesc(), draw_->GetBugs(), &attrMask, &uniformMask, &flags, &genErrorString)) {
-			vs = new VSShader(device_, VSID, codeBuffer_, useHWTransform);
-		}
-		if (!vs || vs->Failed()) {
-			vsCache_[VSID] = vs;
-			lastVShader_ = nullptr;
-			lastPShader_ = nullptr;
-			ERROR_LOG(Log::G3D, "D3D9 vertex shader failed: %s", genErrorString.c_str());
-			return nullptr;
-		}
 
-		vsCache_[VSID] = vs;
-	} else {
-		vs = vsIter->second;
+	// Shader model 2 has no pixel position to read the target with.
+	const bool screenVarying = model_ == D3D9SC_MODEL_2 && FSID.Bits(FS_BIT_REPLACE_BLEND, 3) == REPLACE_BLEND_READ_FRAMEBUFFER;
+	VShaderID vsKey = VSID;
+	if (screenVarying) {
+		vsKey.d |= VS_KEY_SCREEN_VARYING;
 	}
-	if (!vs || vs->Failed()) {
-		lastVShader_ = nullptr;
-		lastPShader_ = nullptr;
-		return nullptr;
+	VSShader *&vs = vsCache_[vsKey];
+	if (!vs) {
+		vs = CreateVertexShader(VSID, screenVarying);
 	}
-	lastVSID_ = VSID;
-
-	FSCache::iterator fsIter = fsCache_.find(FSID);
-	PSShader *fs;
-	if (fsIter == fsCache_.end())	{
-		// Fragment shader not in cache. Let's compile it.
-		std::string errorString;
-		uint64_t uniformMask;
-		FragmentShaderFlags flags;
-		bool success = GenerateFragmentShader(FSID, codeBuffer_, draw_->GetShaderLanguageDesc(), draw_->GetBugs(), &uniformMask, &flags, &errorString);
-		if (!success) {
-			ERROR_LOG(Log::G3D, "D3D9 fragment shader generation failed: %s", errorString.c_str());
-			fsCache_[FSID] = nullptr;
-			lastVShader_ = nullptr;
-			lastPShader_ = nullptr;
-			return nullptr;
-		}
-		fs = new PSShader(device_, FSID, codeBuffer_);
-		fsCache_[FSID] = fs;
-	} else {
-		fs = fsIter->second;
+	PSShader *&fs = fsCache_[FSID];
+	if (!fs) {
+		fs = CreatePixelShader(FSID);
 	}
-
-	lastFSID_ = FSID;
 
 	uint64_t dirtyUniforms = gstate_c.GetDirtyUniforms();
 	if (dirtyUniforms) {
@@ -454,7 +323,7 @@ VSShader *ShaderManagerDX9::ApplyShader(bool useHWTransform, u32 vertexType, con
 		gstate_c.CleanUniforms();
 	}
 
-	if (!fs || fs->Failed()) {
+	if (!vs->shader || !fs->shader) {
 		lastVShader_ = nullptr;
 		lastPShader_ = nullptr;
 		return nullptr;

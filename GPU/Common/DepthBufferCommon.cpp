@@ -54,6 +54,10 @@ static const VaryingDef varyings[] = {
 };
 
 void GenerateDepthDownloadFs(ShaderWriter &writer) {
+	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
+		writer.C("depth_encode");
+		return;
+	}
 	writer.DeclareSamplers(samplers);
 	writer.BeginFSMain(depthUniforms, varyings);
 	writer.C("  float depth = ").SampleTexture2D("tex", "v_texcoord").C(".r;\n");
@@ -66,6 +70,10 @@ void GenerateDepthDownloadFs(ShaderWriter &writer) {
 }
 
 void GenerateDepthDownloadVs(ShaderWriter &writer) {
+	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
+		writer.C("screen");
+		return;
+	}
 	writer.BeginVSMain(vs_inputs, Slice<UniformDef>::empty(), varyings);
 	writer.C("v_texcoord = a_position * 2.0;\n");
 	writer.C("gl_Position = vec4(v_texcoord * 2.0 - vec2(1.0, 1.0), 0.0, 1.0);");
@@ -192,7 +200,7 @@ bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x
 			GenerateDepthDownloadFs(fsWriter);
 			GenerateDepthDownloadVs(vsWriter);
 			depthReadbackPipeline_ = CreateReadbackPipeline(draw_, "depth_dl", &depthUBDesc, depth_dl_fs, "depth_dl_fs", depth_dl_vs, "depth_dl_vs");
-			depthReadbackSampler_ = draw_->CreateSamplerState({});
+			depthReadbackSampler_ = draw_->CreateSamplerState({ TextureFilter::NEAREST, TextureFilter::NEAREST, TextureFilter::NEAREST, 0.0f, TextureAddressMode::CLAMP_TO_EDGE, TextureAddressMode::CLAMP_TO_EDGE, TextureAddressMode::CLAMP_TO_EDGE });
 		}
 
 		auto *blitFBO = GetTempFBO(TempFBO::Z_COPY, fbo->Width() * scaleX, fbo->Height() * scaleY);

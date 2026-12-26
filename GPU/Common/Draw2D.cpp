@@ -57,10 +57,14 @@ const UniformBufferDesc draw2DUBDesc{ sizeof(Draw2DUB), {
 } };
 
 Draw2DPipelineInfo GenerateDraw2DCopyColorFs(ShaderWriter &writer) {
-	writer.DeclareSamplers(samplers);
-	writer.BeginFSMain(Slice<UniformDef>::empty(), varyings);
-	writer.C("  vec4 outColor = ").SampleTexture2D("tex", "v_texcoord.xy").C(";\n");
-	writer.EndFSMain("outColor");
+	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
+		writer.C("copy");
+	} else {
+		writer.DeclareSamplers(samplers);
+		writer.BeginFSMain(Slice<UniformDef>::empty(), varyings);
+		writer.C("  vec4 outColor = ").SampleTexture2D("tex", "v_texcoord.xy").C(";\n");
+		writer.EndFSMain("outColor");
+	}
 
 	return Draw2DPipelineInfo{
 		"draw2d_copy_color",
@@ -70,14 +74,18 @@ Draw2DPipelineInfo GenerateDraw2DCopyColorFs(ShaderWriter &writer) {
 }
 
 Draw2DPipelineInfo GenerateDraw2DCopyColorRect2LinFs(ShaderWriter &writer) {
-	writer.DeclareSamplers(samplers);
-	writer.BeginFSMain(g_draw2Duniforms, varyings);
-	writer.C("  vec2 tSize = texSize / scaleFactor;\n");
-	writer.C("  vec2 pixels = v_texcoord * tSize;\n");
-	writer.C("  float u = mod(pixels.x, tSize.x);\n");
-	writer.C("  float v = floor(pixels.x / tSize.x);\n");
-	writer.C("  vec4 outColor = ").SampleTexture2D("tex", "vec2(u, v) / tSize").C(";\n");
-	writer.EndFSMain("outColor");
+	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
+		writer.C("rect_to_line");
+	} else {
+		writer.DeclareSamplers(samplers);
+		writer.BeginFSMain(g_draw2Duniforms, varyings);
+		writer.C("  vec2 tSize = texSize / scaleFactor;\n");
+		writer.C("  vec2 pixels = v_texcoord * tSize;\n");
+		writer.C("  float u = mod(pixels.x, tSize.x);\n");
+		writer.C("  float v = floor(pixels.x / tSize.x);\n");
+		writer.C("  vec4 outColor = ").SampleTexture2D("tex", "vec2(u, v) / tSize").C(";\n");
+		writer.EndFSMain("outColor");
+	}
 
 	return Draw2DPipelineInfo{
 		"draw2d_copy_color_rect2lin",
@@ -87,12 +95,16 @@ Draw2DPipelineInfo GenerateDraw2DCopyColorRect2LinFs(ShaderWriter &writer) {
 }
 
 Draw2DPipelineInfo GenerateDraw2DCopyDepthFs(ShaderWriter &writer) {
-	writer.SetFlags(ShaderWriterFlags::FS_WRITE_DEPTH);
-	writer.DeclareSamplers(samplers);
-	writer.BeginFSMain(Slice<UniformDef>::empty(), varyings);
-	writer.C("  vec4 outColor = vec4(0.0, 0.0, 0.0, 0.0);\n");
-	writer.C("  gl_FragDepth = ").SampleTexture2D("tex", "v_texcoord.xy").C(".x;\n");
-	writer.EndFSMain("outColor");
+	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
+		writer.C("copy_depth");
+	} else {
+		writer.SetFlags(ShaderWriterFlags::FS_WRITE_DEPTH);
+		writer.DeclareSamplers(samplers);
+		writer.BeginFSMain(Slice<UniformDef>::empty(), varyings);
+		writer.C("  vec4 outColor = vec4(0.0, 0.0, 0.0, 0.0);\n");
+		writer.C("  gl_FragDepth = ").SampleTexture2D("tex", "v_texcoord.xy").C(".x;\n");
+		writer.EndFSMain("outColor");
+	}
 
 	return Draw2DPipelineInfo{
 		"draw2d_copy_depth",
@@ -102,14 +114,18 @@ Draw2DPipelineInfo GenerateDraw2DCopyDepthFs(ShaderWriter &writer) {
 }
 
 Draw2DPipelineInfo GenerateDraw2DEncodeDepthFs(ShaderWriter &writer) {
-	writer.SetFlags(ShaderWriterFlags::FS_WRITE_DEPTH);
-	writer.HighPrecisionFloat();
-	writer.DeclareSamplers(samplers);
-	writer.BeginFSMain(g_draw2Duniforms, varyings);
-	writer.C("  vec4 outColor = vec4(0.0, 0.0, 0.0, 0.0);\n");
-	writer.C("  float depthValue = ").SampleTexture2D("tex", "v_texcoord.xy").C(".x;\n");
-	writer.C("  gl_FragDepth = depthValue;\n");
-	writer.EndFSMain("outColor");
+	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
+		writer.C("copy_depth");
+	} else {
+		writer.SetFlags(ShaderWriterFlags::FS_WRITE_DEPTH);
+		writer.HighPrecisionFloat();
+		writer.DeclareSamplers(samplers);
+		writer.BeginFSMain(g_draw2Duniforms, varyings);
+		writer.C("  vec4 outColor = vec4(0.0, 0.0, 0.0, 0.0);\n");
+		writer.C("  float depthValue = ").SampleTexture2D("tex", "v_texcoord.xy").C(".x;\n");
+		writer.C("  gl_FragDepth = depthValue;\n");
+		writer.EndFSMain("outColor");
+	}
 
 	return Draw2DPipelineInfo{
 		"draw2d_copy_r16_to_depth",
@@ -119,17 +135,21 @@ Draw2DPipelineInfo GenerateDraw2DEncodeDepthFs(ShaderWriter &writer) {
 }
 
 Draw2DPipelineInfo GenerateDraw2D565ToDepthFs(ShaderWriter &writer) {
-	writer.SetFlags(ShaderWriterFlags::FS_WRITE_DEPTH);
-	writer.HighPrecisionFloat();
-	writer.DeclareSamplers(samplers);
-	writer.BeginFSMain(g_draw2Duniforms, varyings);
-	writer.C("  vec4 outColor = vec4(0.0, 0.0, 0.0, 0.0);\n");
-	// Unlike when just copying a depth buffer, here we're generating new depth values so we'll
-	// have to apply the scaling.
-	writer.C("  vec3 rgb = ").SampleTexture2D("tex", "v_texcoord.xy").C(".xyz;\n");
-	writer.F("  float depthValue = ((floor(rgb.x * 31.99) + floor(rgb.y * 63.99) * 32.0 + floor(rgb.z * 31.99) * 2048.0)); \n");
-	writer.C("  gl_FragDepth = depthValue / 65535.0;\n");
-	writer.EndFSMain("outColor");
+	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
+		writer.C("565_to_depth");
+	} else {
+		writer.SetFlags(ShaderWriterFlags::FS_WRITE_DEPTH);
+		writer.HighPrecisionFloat();
+		writer.DeclareSamplers(samplers);
+		writer.BeginFSMain(g_draw2Duniforms, varyings);
+		writer.C("  vec4 outColor = vec4(0.0, 0.0, 0.0, 0.0);\n");
+		// Unlike when just copying a depth buffer, here we're generating new depth values so we'll
+		// have to apply the scaling.
+		writer.C("  vec3 rgb = ").SampleTexture2D("tex", "v_texcoord.xy").C(".xyz;\n");
+		writer.F("  float depthValue = ((floor(rgb.x * 31.99) + floor(rgb.y * 63.99) * 32.0 + floor(rgb.z * 31.99) * 2048.0)); \n");
+		writer.C("  gl_FragDepth = depthValue / 65535.0;\n");
+		writer.EndFSMain("outColor");
+	}
 
 	return Draw2DPipelineInfo{
 		"draw2d_565_to_depth",
@@ -139,21 +159,25 @@ Draw2DPipelineInfo GenerateDraw2D565ToDepthFs(ShaderWriter &writer) {
 }
 
 Draw2DPipelineInfo GenerateDraw2D565ToDepthDeswizzleFs(ShaderWriter &writer) {
-	writer.SetFlags(ShaderWriterFlags::FS_WRITE_DEPTH);
-	writer.HighPrecisionFloat();
-	writer.DeclareSamplers(samplers);
-	writer.BeginFSMain(g_draw2Duniforms, varyings);
-	writer.C("  vec4 outColor = vec4(0.0, 0.0, 0.0, 0.0);\n");
-	writer.C("  vec2 tsize = texSize;\n");
-	writer.C("  vec2 coord = v_texcoord * tsize;\n");
-	writer.F("  float strip = 4.0 * scaleFactor;\n");
-	writer.C("  float in_strip = mod(coord.y, strip);\n");
-	writer.C("  coord.y = coord.y - in_strip + strip - in_strip;\n");
-	writer.C("  coord /= tsize;\n");
-	writer.C("  highp vec3 rgb = ").SampleTexture2D("tex", "coord").C(".xyz;\n");
-	writer.F("  highp float depthValue = floor(rgb.x * 31.99) + floor(rgb.y * 63.99) * 32.0 + floor(rgb.z * 31.99) * 2048.0; \n");
-	writer.C("  gl_FragDepth = depthValue / 65535.0;\n");
-	writer.EndFSMain("outColor");
+	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
+		writer.C("565_to_depth_deswizzle");
+	} else {
+		writer.SetFlags(ShaderWriterFlags::FS_WRITE_DEPTH);
+		writer.HighPrecisionFloat();
+		writer.DeclareSamplers(samplers);
+		writer.BeginFSMain(g_draw2Duniforms, varyings);
+		writer.C("  vec4 outColor = vec4(0.0, 0.0, 0.0, 0.0);\n");
+		writer.C("  vec2 tsize = texSize;\n");
+		writer.C("  vec2 coord = v_texcoord * tsize;\n");
+		writer.F("  float strip = 4.0 * scaleFactor;\n");
+		writer.C("  float in_strip = mod(coord.y, strip);\n");
+		writer.C("  coord.y = coord.y - in_strip + strip - in_strip;\n");
+		writer.C("  coord /= tsize;\n");
+		writer.C("  highp vec3 rgb = ").SampleTexture2D("tex", "coord").C(".xyz;\n");
+		writer.F("  highp float depthValue = floor(rgb.x * 31.99) + floor(rgb.y * 63.99) * 32.0 + floor(rgb.z * 31.99) * 2048.0; \n");
+		writer.C("  gl_FragDepth = depthValue / 65535.0;\n");
+		writer.EndFSMain("outColor");
+	}
 
 	return Draw2DPipelineInfo{
 		"draw2d_565_to_depth_deswizzle",
@@ -163,6 +187,10 @@ Draw2DPipelineInfo GenerateDraw2D565ToDepthDeswizzleFs(ShaderWriter &writer) {
 }
 
 void GenerateDraw2DVS(ShaderWriter &writer) {
+	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
+		writer.C("quad");
+		return;
+	}
 	writer.BeginVSMain(inputs, Slice<UniformDef>::empty(), varyings);
 
 	writer.C("  v_texcoord = a_texcoord0;\n");    // yes, this should be right. Should be 2.0 in the far corners.

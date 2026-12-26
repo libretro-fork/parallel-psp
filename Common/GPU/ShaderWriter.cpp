@@ -46,10 +46,6 @@ static const char * const hlsl_d3d11_preamble_fs =
 "#define DISCARD_BELOW(x) clip(x);\n"
 "\n";
 
-static const char * const hlsl_d3d9_preamble_fs =
-"#define DISCARD clip(-1)\n"
-"#define DISCARD_BELOW(x) clip(x)\n";
-
 static const char * const vulkan_glsl_preamble_vs =
 "#extension GL_ARB_separate_shader_objects : enable\n"
 "#extension GL_ARB_shading_language_420pack : enable\n"
@@ -125,22 +121,20 @@ void ShaderWriter::Preamble(Slice<const char *> extensions) {
 		}
 		break;
 	case HLSL_D3D11:
-	case HLSL_D3D9:
 		switch (stage_) {
 		case ShaderStage::Vertex:
 			W(hlsl_preamble_vs);
 			break;
 		case ShaderStage::Fragment:
 			W(hlsl_preamble_fs);
-			if (lang_.shaderLanguage == HLSL_D3D9) {
-				W(hlsl_d3d9_preamble_fs);
-			} else {
-				W(hlsl_d3d11_preamble_fs);
-			}
+			W(hlsl_d3d11_preamble_fs);
 			break;
 		default:
 			break;
 		}
+		break;
+	case D3D9_TOKENS:
+		// (all that is written is the line that names the shader: D3D9ShaderCode.h)
 		break;
 	default:  // OpenGL
 		F("#version %d%s\n", lang_.glslVersionNumber, lang_.gles && lang_.glslES30 ? " es" : "");
@@ -184,15 +178,6 @@ void ShaderWriter::Preamble(Slice<const char *> extensions) {
 
 void ShaderWriter::DeclareUniforms(const Slice<UniformDef> &uniforms) {
 	switch (lang_.shaderLanguage) {
-	case HLSL_D3D9:
-	{
-		int reg = 0;
-		for (auto &uniform : uniforms) {
-			F("uniform %s %s : register(c%d);\n", uniform.type, uniform.name, reg);
-			reg += !strcmp(uniform.type, "mat4") ? 4 : 1;
-		}
-		break;
-	}
 	case HLSL_D3D11:
 		if (!uniforms.is_empty()) {
 			C("cbuffer base : register(b0) {\n");
@@ -227,19 +212,16 @@ void ShaderWriter::BeginVSMain(Slice<InputDef> inputs, Slice<UniformDef> uniform
 
 	switch (lang_.shaderLanguage) {
 	case HLSL_D3D11:
-	case HLSL_D3D9:
 	{
 		C("struct VS_OUTPUT {\n");
 		for (auto &varying : varyings) {
 			F("  %s %s : %s;\n", varying.type, varying.name, semanticNames[varying.semantic]);
 		}
-		F("  vec4 pos : %s;\n", lang_.shaderLanguage == HLSL_D3D11 ? "SV_Position" : "POSITION");
+		C("  vec4 pos : SV_Position;\n");
 		C("};\n");
 
 		C("VS_OUTPUT main(  ");  // 2 spaces for the rewind
-		if (lang_.shaderLanguage == HLSL_D3D11) {
-			C("uint gl_VertexIndex : SV_VertexID, ");
-		}
+		C("uint gl_VertexIndex : SV_VertexID, ");
 		// List the inputs.
 		for (auto &input : inputs) {
 			F("in %s %s : %s, ", input.type, input.name, semanticNames[input.semantic]);
@@ -280,16 +262,15 @@ void ShaderWriter::BeginVSMain(Slice<InputDef> inputs, Slice<UniformDef> uniform
 void ShaderWriter::BeginFSMain(Slice<UniformDef> uniforms, Slice<VaryingDef> varyings) {
 	DeclareUniforms(uniforms);
 	switch (lang_.shaderLanguage) {
-	case HLSL_D3D9:
 	case HLSL_D3D11:
 		if (flags_ & ShaderWriterFlags::FS_WRITE_DEPTH) {
 			C("float gl_FragDepth;\n");
 		}
 
 		C("struct PS_OUT {\n");
-		F("  vec4 target : %s;\n", lang_.shaderLanguage == HLSL_D3D9 ? "COLOR0" : "SV_Target0");
+		C("  vec4 target : SV_Target0;\n");
 		if (flags_ & ShaderWriterFlags::FS_WRITE_DEPTH) {
-			F("  float depth : %s;\n", lang_.shaderLanguage == HLSL_D3D9 ? "DEPTH" : "SV_Depth");
+			C("  float depth : SV_Depth;\n");
 		}
 		C("};\n");
 
@@ -330,7 +311,6 @@ void ShaderWriter::BeginFSMain(Slice<UniformDef> uniforms, Slice<VaryingDef> var
 void ShaderWriter::EndVSMain(Slice<VaryingDef> varyings) {
 	switch (lang_.shaderLanguage) {
 	case HLSL_D3D11:
-	case HLSL_D3D9:
 		C("  VS_OUTPUT vs_out;\n");
 		if (strlen(lang_.viewportYSign)) {
 			F("  gl_Position.y *= %s1.0;\n", lang_.viewportYSign);
@@ -354,7 +334,6 @@ void ShaderWriter::EndVSMain(Slice<VaryingDef> varyings) {
 void ShaderWriter::EndFSMain(const char *vec4_color_variable) {
 	switch (lang_.shaderLanguage) {
 	case HLSL_D3D11:
-	case HLSL_D3D9:
 		F("  ps_out.target = %s;\n", vec4_color_variable);
 		if (flags_ & ShaderWriterFlags::FS_WRITE_DEPTH) {
 			C("  ps_out.depth = gl_FragDepth;\n");
@@ -392,9 +371,6 @@ void ShaderWriter::DeclareTexture2D(const SamplerDef &def) {
 	case HLSL_D3D11:
 		F("Texture2D<float4> %s : register(t%d);\n", def.name, def.binding);
 		break;
-	case HLSL_D3D9:
-		F("sampler %s: register(s%d);\n", def.name, def.binding);
-		break;
 	case GLSL_VULKAN:
 		// texBindingBase_ is used for the thin3d descriptor set layout, where they start at 1.
 		if (def.flags & SamplerFlags::ARRAY_ON_VULKAN) {
@@ -426,9 +402,6 @@ ShaderWriter &ShaderWriter::SampleTexture2D(const char *sampName, const char *uv
 	case HLSL_D3D11:
 		F("%s.Sample(%sSamp, %s)", sampName, sampName, uv);
 		break;
-	case HLSL_D3D9:
-		F("tex2D(%s, %s)", sampName, uv);
-		break;
 	default:
 		// Note: we ignore the sampler. make sure you bound samplers to the textures correctly.
 		if (samp && (samp->flags & SamplerFlags::ARRAY_ON_VULKAN) && lang_.shaderLanguage == GLSL_VULKAN) {
@@ -449,10 +422,6 @@ ShaderWriter &ShaderWriter::SampleTexture2DOffset(const char *sampName, const ch
 	case HLSL_D3D11:
 		F("%s.Sample(%sSamp, %s, int2(%d, %d))", sampName, sampName, uv, offX, offY);
 		break;
-	case HLSL_D3D9:
-		// Not supported, we do a normal sample here to not crash or something
-		F("tex2D(%s, %s)", sampName, uv);
-		break;
 	default:
 		// Note: we ignore the sampler. make sure you bound samplers to the textures correctly.
 		if (samp && (samp->flags & SamplerFlags::ARRAY_ON_VULKAN) && lang_.shaderLanguage == GLSL_VULKAN) {
@@ -472,10 +441,6 @@ ShaderWriter &ShaderWriter::LoadTexture2D(const char *sampName, const char *uv, 
 	switch (lang_.shaderLanguage) {
 	case HLSL_D3D11:
 		F("%s.Load(ivec3(%s, %d))", sampName, uv, level);
-		break;
-	case HLSL_D3D9:
-		// Not supported, we return a bad value
-		C("float4(1.0, 0.0, 1.0, 1.0)");
 		break;
 	default:
 		// Note: we ignore the sampler. make sure you bound samplers to the textures correctly.

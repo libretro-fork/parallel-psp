@@ -70,22 +70,20 @@ void ShaderLanguageDesc::Init(ShaderLanguage lang) {
 		vertexIndex = true;
 		depthMinusOneToOne = false;
 		break;
-	case HLSL_D3D9:
+	case D3D9_TOKENS:
+		bitwiseOps = false;
+		break;
 	case HLSL_D3D11:
-		if (lang == HLSL_D3D11) {
-			fragColor0 = "outfragment.target";
-			fragColor1 = "outfragment.target1";
-			vertexIndex = true;  // if declared as a semantic input
-		} else {
-			fragColor0 = "outfragment.target";
-		}
+		fragColor0 = "outfragment.target";
+		fragColor1 = "outfragment.target1";
+		vertexIndex = true;  // if declared as a semantic input
 		varying_fs = "in";
 		varying_vs = "out";
 		attribute = "in";
-		bitwiseOps = lang == HLSL_D3D11;
+		bitwiseOps = true;
 		framebufferFetchExtension = nullptr;
 		gles = false;
-		glslES30 = true;  // Hm, D3D9 too?
+		glslES30 = true;
 		glslVersionNumber = 0;
 		lastFragData = nullptr;
 		texture = "texture";

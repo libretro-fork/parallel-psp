@@ -43,7 +43,6 @@ def dumper():
 #include "Common/GPU/OpenGL/GLFeatures.h"
 #include "GPU/Common/ShaderId.h"
 #include "GPU/Common/FragmentShaderGenerator.h"
-#include "GPU/Directx9/ShaderConstantsDX9.h"
 #define WRITE(p, ...) p.F(__VA_ARGS__)
 static uint32_t useFlags;
 static bool Use(uint32_t f) { return (useFlags & f) != 0; }

@@ -1,9 +1,10 @@
 #pragma once
 
 #include <cstring>
-#include <wrl/client.h>
 
-#include "Common/GPU/D3D9/D3D9ShaderCompiler.h"
+#include "Common/CommonWindows.h"
+#include <d3d9.h>
+#include <wrl/client.h>
 
 // TODO: Get rid of these somehow.
 extern Microsoft::WRL::ComPtr<IDirect3DDevice9> pD3Ddevice9;

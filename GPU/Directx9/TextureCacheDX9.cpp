@@ -148,8 +148,9 @@ void TextureCacheDX9::ApplySamplerByKey(const SamplerCacheKey &key) {
 		dxstate.texMaxMipLevel.set(key.minLevel / 256);
 	}
 
-	dxstate.texAddressU.set(key.sClamp ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
-	dxstate.texAddressV.set(key.tClamp ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
+	const bool clamp = draw_->GetDeviceCaps().repeatNeedsPowerOfTwo && gstate_c.textureIsFramebuffer && gstate_c.needShaderTexClamp;  // the shader repeats it
+	dxstate.texAddressU.set(key.sClamp || clamp ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
+	dxstate.texAddressV.set(key.tClamp || clamp ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
 }
 
 void TextureCacheDX9::StartFrame() {

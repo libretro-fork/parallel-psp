@@ -179,8 +179,11 @@ static ShaderModule *GenerateVShader(DrawContext *draw, VertexShaderPreset prese
 	const bool texCoords = preset != VS_COLOR_2D;
 	const bool tint = tintSupported && (preset == VS_TEXTURE_COLOR_2D || preset == VS_COLOR_2D);
 
-	if (tint) {
-		vsWriter.C(R"(
+	if (shaderLanguageDesc.shaderLanguage == D3D9_TOKENS) {
+		vsWriter.F("preset %d %d", texCoords, tint);
+	} else {
+		if (tint) {
+			vsWriter.C(R"(
 vec3 rgb2hsv(vec3 c) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
 	vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
@@ -195,24 +198,25 @@ vec3 hsv2rgb(vec3 c) {
 	return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
 }
 )");
-	}
+		}
 
-	vsWriter.BeginVSMain(g_inputs, g_uniforms, texCoords ? Slice(g_varyingsTex) : Slice(g_varyings));
-	vsWriter.C("gl_Position = mul(WorldViewProj, vec4(Position, 1.0));\n");
-	if (tint) {
-		vsWriter.C(R"(
+		vsWriter.BeginVSMain(g_inputs, g_uniforms, texCoords ? Slice(g_varyingsTex) : Slice(g_varyings));
+		vsWriter.C("gl_Position = mul(WorldViewProj, vec4(Position, 1.0));\n");
+		if (tint) {
+			vsWriter.C(R"(
 		vec3 hsv = rgb2hsv(Color0.xyz);
 		hsv.x += TintSaturation.x;
 		hsv.y *= TintSaturation.y;
 		oColor0 = vec4(hsv2rgb(hsv), Color0.w);
 )");
-	} else {
-		vsWriter.C("oColor0 = Color0;\n");
+		} else {
+			vsWriter.C("oColor0 = Color0;\n");
+		}
+		if (texCoords) {
+			vsWriter.C("oTexCoord0 = TexCoord0;\n");
+		}
+		vsWriter.EndVSMain(texCoords ? Slice(g_varyingsTex) : Slice(g_varyings));
 	}
-	if (texCoords) {
-		vsWriter.C("oTexCoord0 = TexCoord0;\n");
-	}
-	vsWriter.EndVSMain(texCoords ? Slice(g_varyingsTex) : Slice(g_varyings));
 	return draw->CreateShaderModule(ShaderStage::Vertex, shaderLanguageDesc.shaderLanguage, (const uint8_t *)code, strlen(code));
 }
 
@@ -224,28 +228,33 @@ static ShaderModule *GenerateFShader(DrawContext *draw, FragmentShaderPreset pre
 	const bool texturing = preset != FS_COLOR_2D;
 	const bool rbSwizzle = preset == FS_TEXTURE_COLOR_2D_RB_SWIZZLE;
 
-	fsWriter.DeclareSamplers(g_samplers);
-
-	// NOTE (first argument): We do not declare the uniforms here, as they aren't used in any of the preset shaders.
-	// Declaring them currently causes a precision clash with some GLSL compilers, see issue #21904.
-	// So if we need them in the future, that needs to be dealt with.
-	fsWriter.BeginFSMain(Slice<UniformDef>::empty(), texturing ? Slice(g_varyingsTex) : Slice(g_varyings));
-	if (texturing) {
-		fsWriter.C("vec4 col = ");
-		fsWriter.SampleTexture2D("tex", "oTexCoord0");
-		if (rbSwizzle) {
-			fsWriter.C(".zyxw * oColor0;\n");
-		} else {
-			fsWriter.C(" * oColor0;\n");
-		}
-		if (preset == FS_TEXTURE_COLOR_2D_ALPHA_TO_GRAY) {
-			fsWriter.C("col.rgb = splat3(col.a);\n");
-		}
+	if (shaderLanguageDesc.shaderLanguage == D3D9_TOKENS) {
+		static const char * const lines[FS_MAX_PRESET] = { "color", "texture", "texture_swizzled", "texture_alpha" };
+		fsWriter.W(lines[preset]);
 	} else {
-		fsWriter.C("vec4 col = oColor0;\n");
+		fsWriter.DeclareSamplers(g_samplers);
+
+		// NOTE (first argument): We do not declare the uniforms here, as they aren't used in any of the preset shaders.
+		// Declaring them currently causes a precision clash with some GLSL compilers, see issue #21904.
+		// So if we need them in the future, that needs to be dealt with.
+		fsWriter.BeginFSMain(Slice<UniformDef>::empty(), texturing ? Slice(g_varyingsTex) : Slice(g_varyings));
+		if (texturing) {
+			fsWriter.C("vec4 col = ");
+			fsWriter.SampleTexture2D("tex", "oTexCoord0");
+			if (rbSwizzle) {
+				fsWriter.C(".zyxw * oColor0;\n");
+			} else {
+				fsWriter.C(" * oColor0;\n");
+			}
+			if (preset == FS_TEXTURE_COLOR_2D_ALPHA_TO_GRAY) {
+				fsWriter.C("col.rgb = splat3(col.a);\n");
+			}
+		} else {
+			fsWriter.C("vec4 col = oColor0;\n");
+		}
+		fsWriter.C("col.rgb *= oColor0.a;\n");  // premultiply alpha
+		fsWriter.EndFSMain("col");
 	}
-	fsWriter.C("col.rgb *= oColor0.a;\n");  // premultiply alpha
-	fsWriter.EndFSMain("col");
 	return draw->CreateShaderModule(ShaderStage::Fragment, shaderLanguageDesc.shaderLanguage, (const uint8_t *)code, strlen(code));
 }
 

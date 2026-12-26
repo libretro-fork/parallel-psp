@@ -17,6 +17,17 @@ static const SamplerDef samplers[1] = {
 // Requires full size integer math. It would be possible to make a floating point-only version with lots of
 // modulo and stuff, might do it one day.
 Draw2DPipelineInfo GenerateReinterpretFragmentShader(ShaderWriter &writer, GEBufferFormat from, GEBufferFormat to) {
+	const Draw2DPipelineInfo info{
+		"reinterpret",
+		RASTER_COLOR,
+		RASTER_COLOR,
+	};
+
+	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
+		writer.F("reinterpret %d %d", (int)from, (int)to);
+		return info;
+	}
+
 	writer.HighPrecisionFloat();
 	writer.DeclareSamplers(samplers);
 
@@ -174,11 +185,6 @@ Draw2DPipelineInfo GenerateReinterpretFragmentShader(ShaderWriter &writer, GEBuf
 	}
 
 	writer.EndFSMain("outColor");
-
-	return Draw2DPipelineInfo{
-		"reinterpret",
-		RASTER_COLOR,
-		RASTER_COLOR,
-	};
+	return info;
 }
 

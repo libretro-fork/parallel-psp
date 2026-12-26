@@ -14,7 +14,6 @@
 
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
-#include "Common/GPU/D3D9/D3D9ShaderCompiler.h"
 #include "Common/GPU/D3D9/D3D9StateCache.h"
 
 #include "Core/System.h"
@@ -101,6 +100,8 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 			// If we are rendering at a higher resolution, linear is probably best for the dest color.
 			device_->SetSamplerState(1, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
 			device_->SetSamplerState(1, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+			device_->SetSamplerState(1, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+			device_->SetSamplerState(1, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
 			fboTexBound_ = true;
 			fboTexBindState_ = FBO_TEX_NONE;
 		}
@@ -139,6 +140,8 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 					// If we are rendering at a higher resolution, linear is probably best for the dest color.
 					device_->SetSamplerState(1, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
 					device_->SetSamplerState(1, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+					device_->SetSamplerState(1, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+					device_->SetSamplerState(1, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
 					fboTexBound_ = true;
 					fboTexBindState_ = FBO_TEX_NONE;
 					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE;

@@ -511,6 +511,7 @@ SOURCES_CXX += \
 	$(GPUDIR)/Directx9/ShaderManagerDX9.cpp \
 	$(GPUDIR)/Directx9/StateMappingDX9.cpp \
 	$(GPUDIR)/Directx9/TextureCacheDX9.cpp \
+	$(COMMONDIR)/GPU/D3D9/D3D9ShaderCode.c \
 	$(COMMONDIR)/GPU/D3D9/D3D9ShaderCompiler.cpp \
 	$(COMMONDIR)/GPU/D3D9/D3D9StateCache.cpp \
 	$(COMMONDIR)/GPU/D3D9/D3DCompilerLoader.c \

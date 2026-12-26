@@ -1,5 +1,7 @@
 if(WIN32)
 	set(CommonD3D9
+		GPU/D3D9/D3D9ShaderCode.c
+		GPU/D3D9/D3D9ShaderCode.h
 		GPU/D3D9/D3D9ShaderCompiler.cpp
 		GPU/D3D9/D3D9StateCache.cpp
 		GPU/D3D9/D3DCompilerLoader.c

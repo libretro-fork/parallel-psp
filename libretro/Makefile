@@ -570,6 +570,18 @@ LEAF_SOURCES = ../Common/Data/Convert/ColorConv.c ../Common/Data/Format/SnappyDe
 test/leaftest: test/leaftest.c $(LEAF_SOURCES) $(wildcard ../ext/libkirk/*.c)
 	$(CC) -O2 -std=gnu89 $(SOFTGPU_SANITIZE) -ffunction-sections -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -Wl,--gc-sections -lm
 
+# The Direct3D 9 renderer's shaders: written, held to their rules and run, without Direct3D.
+test/d3d9shadertest: test/d3d9shadertest.c test/d3d9run.h ../Common/GPU/D3D9/D3D9ShaderCode.c ../Common/GPU/D3D9/D3D9ShaderCode.h
+	$(CC) -O2 -std=c89 -ffp-contract=off -I.. -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -lm
+
+test-tools: test/d3d9shadertest
+
+.PHONY: clean-d3d9shadertest
+clean-d3d9shadertest:
+	rm -f test/d3d9shadertest
+
+clean: clean-d3d9shadertest
+
 # Kernel objects against threads, a clock and interrupts of the test's own.
 KERNEL_SOURCES = ../Core/ELF/ElfReader.c ../Core/HLE/HLECalls.c ../Core/HLE/KernelObject.c ../Core/HLE/KernelWait.c \
 	../Core/HLE/ThreadQueue.c ../Core/HLE/UidList.c \

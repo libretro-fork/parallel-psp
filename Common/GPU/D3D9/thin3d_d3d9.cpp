@@ -1424,9 +1424,8 @@ void D3D9Context::BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect
 	D3D9Framebuffer *fb = (D3D9Framebuffer *)fbo;
 	switch (channelBit) {
 	case Aspect::DEPTH_BIT:
-		if (fb->depthstenciltex) {
-			device_->SetTexture(binding, fb->depthstenciltex.Get());
-		}
+		// (none where it is no texture, rather than what was there before)
+		device_->SetTexture(binding, fb->depthstenciltex.Get());
 		break;
 	case Aspect::COLOR_BIT:
 	default:

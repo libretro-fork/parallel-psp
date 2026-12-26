@@ -41,8 +41,8 @@ const UniformDef depthUniforms[] = {
 };
 
 const UniformBufferDesc depthUBDesc{ sizeof(DepthUB), {
-	{ "u_depthShift", -1, -1, UniformType::FLOAT4, 0 },
-	{ "u_depthTo8", -1, -1, UniformType::FLOAT4, 16 },
+	{ "u_depthShift", -1, 0, UniformType::FLOAT4, 0 },
+	{ "u_depthTo8", -1, 1, UniformType::FLOAT4, 16 },
 } };
 
 static const SamplerDef samplers[] = {
@@ -173,6 +173,11 @@ bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x
 	}
 	// Old desktop GL can download depth, but not upload.
 	if (gl_extensions.IsGLES && !SupportsDepthTexturing()) {
+		return false;
+	}
+
+	// Nor can Direct3D 9 where a depth buffer is no texture: the game's own depth in memory stays.
+	if (!gl_extensions.IsGLES && !draw_->GetDeviceCaps().textureDepthSupported) {
 		return false;
 	}
 

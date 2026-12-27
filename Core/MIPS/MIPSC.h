@@ -106,16 +106,32 @@ enum {
 #define MIPS_MAKE_LUI(reg, immval) (0x3c000000 | ((reg) << 16) | (immval))
 #define MIPS_MAKE_ORI(rt, rs, immval) (0x34000000 | ((rs) << 21) | ((rt) << 16) | (immval))
 #define MIPS_MAKE_LW(rt, rs, immval) (0x8c000000 | ((rs) << 21) | ((rt) << 16) | (immval))
+#define MIPS_MAKE_SW(rt, rs, immval) (0xac000000 | ((rs) << 21) | ((rt) << 16) | (immval))
 #define MIPS_MAKE_BREAK(n) (((n) << 6) | 13)
 
 #ifdef __cplusplus
 class MIPSState;
 extern "C" {
 #else
-/* The start of the class in MIPS.h. */
+/* The start of the class in MIPS.h, which checks it. */
 typedef struct MIPSState {
 	u32 r[32];
 	float f[32];
+	float v[128];
+	u32 t[16];
+	u32 vfpuCtrl[16];
+	float vt[16];
+	u32 padLoHi;
+	u32 pc;
+	u32 lo;
+	u32 hi;
+	u32 fcr31;
+	u32 fpcond;
+	u32 other;
+	u32 nextPC;
+	int downcount;
+	bool inDelaySlot;
+	int llBit;
 } MIPSState;
 #endif
 
@@ -125,6 +141,21 @@ extern MIPSState *currentMIPS;
 void mips_invalidate_icache(u32 address, u32 length);
 /* The same right away, for when none of it is running. */
 void mips_invalidate_icache_now(u32 address, u32 length);
+
+/* The instruction of the guest's at an address, and not what the jit has there. With original, not
+ * what a function was replaced with either. The address has to be good. */
+u32 mips_instruction_at(u32 address, bool original);
+
+/* The functions in memory that are known, to replace some by ours. */
+void mips_functions_reset(void);
+/* Finds those in code. to isn't part of it. */
+void mips_functions_scan(u32 from, u32 to);
+/* The same range is something else now. */
+void mips_functions_forget(u32 from, u32 to);
+/* Replaces all there are, if the player has that on. */
+void mips_functions_replace(void);
+void Replacement_Init(void);
+void Replacement_Shutdown(void);
 
 u32 mips_pc(void);
 void mips_set_pc(u32 pc);

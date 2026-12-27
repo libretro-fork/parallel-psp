@@ -223,7 +223,7 @@ namespace MIPSAnalyst {
 		return DetermineRegisterUsage(reg, addr, instrs) == USAGE_CLOBBERED;
 	}
 
-	void HashFunctions() {
+	static void HashFunctions() {
 		std::vector<u32> buffer;
 
 		for (auto iter = functions.begin(), end = functions.end(); iter != end; iter++) {
@@ -451,12 +451,6 @@ skip:
 		functions.insert(functions.end(), new_functions.begin(), new_functions.end());
 	}
 
-	void FinalizeScan() {
-		HashFunctions();
-		if (g_Config.bFuncReplacements)
-			ReplaceFunctions();
-	}
-
 	// endAddr is exclusive.
 	void ForgetFunctions(u32 startAddr, u32 endAddr) {
 
@@ -483,16 +477,24 @@ skip:
 
 		RestoreReplacedInstructions(startAddr, endAddr);
 	}
+}
 
-	void RehashFunctions() {
-		HashFunctions();
-	}
+void mips_functions_reset() {
+	MIPSAnalyst::Reset();
+}
 
-	void ReplaceFunctions() {
+void mips_functions_scan(u32 from, u32 to) {
+	MIPSAnalyst::ScanForFunctions(from, to);
+}
 
-		for (size_t i = 0; i < functions.size(); i++) {
-			WriteReplaceInstructions(functions[i].start, functions[i].hash, functions[i].size);
-		}
-	}
+void mips_functions_forget(u32 from, u32 to) {
+	MIPSAnalyst::ForgetFunctions(from, to);
+}
 
+void mips_functions_replace() {
+	MIPSAnalyst::HashFunctions();
+	if (!g_Config.bFuncReplacements)
+		return;
+	for (const auto &f : functions)
+		WriteReplaceInstructions(f.start, f.hash, f.size);
 }

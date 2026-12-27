@@ -61,20 +61,11 @@ namespace MIPSAnalyst {
 		bool usesVFPU = false;
 	};
 
-	struct ReplacementTableEntry;
-
 	void Reset();
 
 	// Finds the functions in a range of code. endAddr is exclusive.
 	void ScanForFunctions(u32 startAddr, u32 endAddr);
-	// Hashes them, and puts the hooks and replacements in.
-	void FinalizeScan();
 	void ForgetFunctions(u32 startAddr, u32 endAddr);
-
-	// Hashes the known functions again, from what memory holds now (after a savestate load.)
-	void RehashFunctions();
-	void ReplaceFunctions();
-
 
 	MIPSGPReg GetOutGPReg(MIPSOpcode op);
 	bool ReadsFromGPReg(MIPSOpcode op, MIPSGPReg reg);

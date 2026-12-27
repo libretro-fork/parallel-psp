@@ -18,6 +18,7 @@
 #pragma once
 
 #include "GPU/GPUDefinitions.h"
+#include "Core/HLE/KernelC.h"
 #include "Core/MemMap.h"
 
 #define SCE_GE_LIST_COMPLETED  0
@@ -45,11 +46,6 @@ struct PspGeListArgs
 	u32_le stackAddr;
 };
 
-void Register_sceGe_user();
-
-void __GeInit();
-void __GeDoState(PointerWrap &p);
-void __GeShutdown();
 bool __GeTriggerSync(GPUSyncType waitType, int id, u64 atTicks);
 bool __GeTriggerInterrupt(int listid, u32 pc, u64 atTicks);
 // Forgets the GE interrupts that have been raised but not taken, as resetting the GE does.

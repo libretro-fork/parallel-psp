@@ -1,233 +1,59 @@
-// Copyright (c) 2012- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Programs and libraries of the game and the firmware in the guest's memory, and the modules
+ * ModuleMgrForUser, ModuleMgrForKernel and SystemCtrlForKernel. More of it is in KernelC.h. */
 
 #pragma once
 
 #include "Core/HLE/KernelC.h"
-#include <string>
-#include <string_view>
-#include <vector>
-#include <set>
+#include "Core/HLE/KernelObject.h"
 
-#include "Core/ELF/PSPElfTypes.h"
-#include "Core/HLE/sceKernel.h"
-#include "Core/MemMap.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-class PointerWrap;
-struct SceKernelSMOption;
+void __KernelModuleDoState(PointerWrap *p);
+void __KernelModuleShutdown(void);
 
-enum NativeModuleStatus {
-	MODULE_STATUS_STARTING = 4,
-	MODULE_STATUS_STARTED = 5,
-	MODULE_STATUS_STOPPING = 6,
-	MODULE_STATUS_STOPPED = 7,
-	MODULE_STATUS_UNLOADING = 8,
-};
+/* The same as kernel_load_exec() for a program that is in memory. param is the guest's
+ * SceKernelLoadExecParam, or 0. */
+bool kernel_load_exec_from(const u8 *data, size_t size, u32 param, char *error, size_t error_size);
 
-struct NativeModule {
-	u32_le next;
-	u16_le attribute;
-	u8 version[2];
-	char name[28];
-	u32_le status;
-	u32_le unk1;
-	u32_le modid; // 0x2C
-	u32_le usermod_thid;
-	u32_le memid;
-	u32_le mpidtext;
-	u32_le mpiddata;
-	u32_le ent_top;
-	u32_le ent_size;
-	u32_le stub_top;
-	u32_le stub_size;
-	u32_le module_start_func;
-	u32_le module_stop_func;
-	u32_le module_bootstart_func;
-	u32_le module_reboot_before_func;
-	u32_le module_reboot_phase_func;
-	u32_le entry_addr;
-	u32_le gp_value;
-	u32_le text_addr;
-	u32_le text_size;
-	u32_le data_size;
-	u32_le bss_size;
-	u32_le nsegment;
-	u32_le segmentaddr[4];
-	u32_le segmentsize[4];
-	u32_le module_start_thread_priority;
-	u32_le module_start_thread_stacksize;
-	u32_le module_start_thread_attr;
-	u32_le module_stop_thread_priority;
-	u32_le module_stop_thread_stacksize;
-	u32_le module_stop_thread_attr;
-	u32_le module_reboot_before_thread_priority;
-	u32_le module_reboot_before_thread_stacksize;
-	u32_le module_reboot_before_thread_attr;
-};
-
-struct VarSymbolImport {
-	char moduleName[KERNELOBJECT_MAX_NAME_LENGTH + 1];
+typedef struct
+{
+	const char *library;    /* good until the module that imports it is unloaded */
+	const char *importer;
 	u32 nid;
-	u32 stubAddr;
-	u8 type;
-};
+} kernel_import_t;
+/* What the call at that address was to go to, if a module imports it there. */
+bool kernel_find_import(u32 stub_address, kernel_import_t *import);
 
-struct VarSymbolExport {
-	bool Matches(const VarSymbolImport &other) const {
-		return nid == other.nid && !strncmp(moduleName, other.moduleName, KERNELOBJECT_MAX_NAME_LENGTH);
-	}
-
-	char moduleName[KERNELOBJECT_MAX_NAME_LENGTH + 1];
-	u32 nid;
-	u32 symAddr;
-};
-
-struct FuncSymbolImport {
-	char moduleName[KERNELOBJECT_MAX_NAME_LENGTH + 1];
-	u32 stubAddr;
-	u32 nid;
-};
-
-struct FuncSymbolExport {
-	bool Matches(const FuncSymbolImport &other) const {
-		return nid == other.nid && !strncmp(moduleName, other.moduleName, KERNELOBJECT_MAX_NAME_LENGTH);
-	}
-
-	char moduleName[KERNELOBJECT_MAX_NAME_LENGTH + 1];
-	u32 symAddr;
-	u32 nid;
-};
-
-struct WriteVarSymbolState;
-
-struct ModuleWaitingThread {
-	SceUID threadID;
-	u32 statusPtr;
-};
-
-class PSPModule : public KernelObject {
-public:
-	static const kernel_type_t *Type() { return &kernel_module_type; }
-	~PSPModule();
-	const char *GetName() { return nm.name; }
-
-	u32 GetDataAddr() const {
-		return nm.text_addr + nm.text_size;
-	}
-	u32 GetBSSAddr() const {
-		return nm.text_addr + nm.text_size + nm.data_size;
-	}
-
-	void DoState(PointerWrap &p);
-
-	// We don't do this in the destructor to avoid annoying messages on game shutdown.
-	void Cleanup();
-
-	void ImportFunc(const FuncSymbolImport &func, bool reimporting);
-	void ImportVar(WriteVarSymbolState &state, const VarSymbolImport &var);
-	void ExportFunc(const FuncSymbolExport &func);
-	void ExportVar(const VarSymbolExport &var);
-
-	template <typename T>
-	void RebuildExpList(const std::vector<T> &list) {
-		for (size_t i = 0; i < list.size(); ++i) {
-			expModuleNames.insert(list[i].moduleName);
-		}
-	}
-
-	template <typename T>
-	void RebuildImpList(const std::vector<T> &list) {
-		for (size_t i = 0; i < list.size(); ++i) {
-			impModuleNames.insert(list[i].moduleName);
-		}
-	}
-
-	void RebuildImpExpModuleNames() {
-		impModuleNames.clear();
-		expModuleNames.clear();
-		RebuildExpList(exportedFuncs);
-		RebuildImpList(importedFuncs);
-		RebuildExpList(exportedVars);
-		RebuildImpList(importedVars);
-	}
-
-	bool ImportsOrExportsModuleName(const std::string &moduleName) {
-		return impModuleNames.find(moduleName) != impModuleNames.end() ||
-			expModuleNames.find(moduleName) != expModuleNames.end();
-	}
-
-	NativeModule nm{};
-	std::vector<ModuleWaitingThread> waitingThreads;
-
-	// From the plugin's perspective, this is the reference to the thread started by LoadExec
-	SceUID pluginWaitingThread = 0;
-	// Thread started by LoadExec is waiting for these plugins
-	std::vector<SceUID> startingPlugins;
-
-	// TODO: Should we store these grouped by moduleName instead? Seems more reasonable.
-	std::vector<FuncSymbolExport> exportedFuncs;
-	std::vector<FuncSymbolImport> importedFuncs;
-	std::vector<VarSymbolExport> exportedVars;
-	std::vector<VarSymbolImport> importedVars;
-	std::set<std::string> impModuleNames;
-	std::set<std::string> expModuleNames;
-
-	// Keep track of the code region so we can throw out analysis results
-	// when unloaded.
-	u32 textStart = 0;
-	u32 textEnd = 0;
-
-	// Keep track of the libstub pointers so we can recheck on load state.
-	u32 libstub = 0;
-	u32 libstubend = 0;
-
-	u32 memoryBlockAddr = 0;
-	u32 memoryBlockSize = 0;
-	u32 crc = 0;
-	PSPPointer<NativeModule> modulePtr{};
-	bool isFake = false;
-};
-
-void __KernelModuleDoState(PointerWrap &p);
-void __KernelModuleShutdown();
-
-class MIPSState;
-
-bool __KernelLoadExec(MIPSState *mips, const char *filename, u32 paramPtr, std::string *error_string);
-// Exposed so sceVshBridge can reuse it directly for vshKernelLoadModuleBufferVSH, matching JPCSP.
-bool __KernelLoadExecFromBuffer(MIPSState *mips, const u8 *data, size_t size, u32 paramPtr, std::string *error_string);
-// Exposed for HLE.cpp's "Unknown syscall" diagnostic - see the definition for details.
-bool KernelFindImportByStubAddr(u32 stubAddr, std::string *importModuleName, u32 *nid, std::string *importingModuleName);
-// Describes which loaded module (and section within it) an address falls in, e.g. "EBOOT.BIN.text+1234".
-// Returns an empty string if the address isn't inside any currently loaded module.
-int __KernelGPUReplay();
-void __KernelReturnFromModuleFunc();
-// fromTop puts the module at the top of the user partition instead of the bottom. Use it for
-// firmware modules we inject before the game loads - taking the bottom pushes the game's own ELF
-// up, which shifts every address in it and invalidates cheats and achievements, and outright
-// fails for a game like Tekken 6 whose EBOOT must load at a fixed low address.
-SceUID KernelLoadModule(const std::string &filename, std::string *error_string, bool fromTop = false);
-
-int __KernelStartModule(SceUID moduleId, u32 argsize, u32 argAddr, u32 returnValueAddr, SceKernelSMOption *smoption, bool *needsWait);
-u32 __KernelStopUnloadSelfModuleWithOrWithoutStatus(u32 exitCode, u32 argSize, u32 argp, u32 statusAddr, u32 optionAddr, bool WithStatus);
+/* In tables of other files */
+int sceKernelLoadExec(const char *filename, u32 paramPtr);
 u32 sceKernelFindModuleByUID(u32 uid);
+u32 sceKernelFindModuleByName(const char *name);
+int __KernelGPUReplay(void);
+void __KernelReturnFromModuleFunc(void);
 
-void Register_ModuleMgrForUser();
-void Register_ModuleMgrForKernel();
-void Register_SystemCtrlForKernel();
+void Register_ModuleMgrForUser(void);
+void Register_ModuleMgrForKernel(void);
+void Register_SystemCtrlForKernel(void);
 
-// Expose for use by KUBridge.
+#ifdef __cplusplus
+}
+#endif

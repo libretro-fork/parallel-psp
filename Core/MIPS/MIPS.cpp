@@ -45,7 +45,9 @@
 
 MIPSState mipsr4k;
 MIPSState *currentMIPS = &mipsr4k;
-static_assert(offsetof(MIPSState, r) == 0 && offsetof(MIPSState, f) == 32 * 4, "MIPSC.h has the start of this");
+static_assert(offsetof(MIPSState, r) == 0 && offsetof(MIPSState, f) == 32 * 4 && offsetof(MIPSState, pc) == 241 * 4 &&
+	offsetof(MIPSState, lo) == 242 * 4 && offsetof(MIPSState, hi) == 243 * 4 && offsetof(MIPSState, downcount) == 248 * 4 &&
+	offsetof(MIPSState, llBit) == 250 * 4, "MIPSC.h has the start of this");
 
 u32 mips_pc() {
 	return currentMIPS->pc;

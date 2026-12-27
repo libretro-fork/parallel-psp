@@ -1,51 +1,47 @@
-// Copyright (c) 2020- PPSSPP Project.
+/* Copyright (c) 2020- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* The player's plugins: PRX files in PSP/PLUGINS of the memory stick that run along with a game. */
 
 #pragma once
 
-#include <cstdint>
-#include <string>
-#include "Core/HLE/sceKernelModule.h"
+#include <boolean.h>
 
-class PointerWrap;
+#include "Common/CommonTypes.h"
+#include "Common/Serialize/SerializeC.h"
 
-namespace HLEPlugins {
+typedef struct plugin
+{
+	char name[128];
+	char path[384];  /* the guest's */
+} plugin_t;
 
-void Init();
-void Shutdown();
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-bool Load(PSPModule *pluginWaitingModule, SceUID threadID);
-void Unload();
+/* Finds those for the game. Before the memory is there: they can ask for more of it. */
+void plugins_init(void);
+void plugins_shutdown(void);
+void plugins_do_state(PointerWrap *p);
 
-void DoState(PointerWrap &p);
+/* The next one that is to run, or the first after NULL. */
+const plugin_t *plugins_next(const plugin_t *plugin);
 
-enum class PluginType {
-	INVALID = 0,
-	PRX,
-};
-
-struct PluginInfo {
-	PluginType type;
-	std::string name;
-	std::string filename;  // PSP-space path. So we can't use a Path object.
-	int version;
-	uint32_t memory;
-};
-
-std::vector<PluginInfo> FindPlugins(const std::string &gameID, const std::string &lang);
-
-}  // namespace
+#ifdef __cplusplus
+}
+#endif

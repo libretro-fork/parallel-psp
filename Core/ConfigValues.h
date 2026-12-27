@@ -105,33 +105,6 @@ enum class DepthRasterMode {
 	FORCE_ON = 3,
 };
 
-// Modules that are candidates for disabling HLE of, and just running the modules directly.
-enum class DisableHLEFlags : int {
-	sceFont = (1 << 0),
-	sceAtrac = HLE_LIB_ATRAC,
-	scePsmf = (1 << 2),
-	scePsmfPlayer = (1 << 3),
-	sceMpeg = HLE_LIB_MPEG,
-	sceMp3 = HLE_LIB_MP3,
-	sceParseHttp = (1 << 6),
-	sceCcc = (1 << 7),  // character conversion library.
-	// Swaps in flash0:/kd/libmp4.prx and mp4msv.prx, which then decode through our sceAudiocodec.
-	sceMp4 = HLE_LIB_MP4,
-	// Small leaf libraries games carry on the disc themselves - see AlwaysDisableHLEFlags. None of
-	// them is provided in any firmware version.
-	sceDeflt = (1 << 9),
-	sceAdler = (1 << 10),
-	sceMd5 = (1 << 11),
-	sceSha256 = (1 << 12),
-	sceMt19937 = (1 << 13),
-	sceSfmt19937 = (1 << 14),
-	sceHeap = (1 << 15),
-	sceParseUri = (1 << 16),
-	Count = 17,
-	// TODO: Some of the networking libraries may be interesting candidates, like HTTP.
-};
-ENUM_CLASS_BITOPS(DisableHLEFlags);
-
 std::string GPUBackendToString(GPUBackend backend);
 GPUBackend GPUBackendFromString(std::string_view backend);
 
@@ -140,13 +113,6 @@ enum class SplineQuality {
 	MEDIUM_QUALITY = 1,
 	HIGH_QUALITY = 2,
 };
-
-enum class DumpFileType {
-	EBOOT = (1 << 0),
-	PRX = (1 << 1),
-	PBP_ISO = (1 << 3),
-};
-ENUM_CLASS_BITOPS(DumpFileType);
 
 enum class SkipGPUReadbackMode : int {
 	NO_SKIP,

@@ -244,17 +244,9 @@ static void load_firmware_modules(int id, const char *library, const firmware_mo
 		{
 			/* Nothing to fall back to: the game's imports were resolved against the real module
 			 * when it loaded, so putting our HLE back now is not an option. */
-			const char *text  = translate_system("%1 needs a firmware installed to run without HLE. Install one, or re-enable HLE for it.");
-			const char *place = strstr(text, "%1");
-			char message[512];
-
 			ERROR_LOG(LOG_sceUtility, "%s HLE is disabled, but %s isn't in the firmware and the "
 				"game didn't bring its own - it will get unresolved imports", library, files[i].path);
-			if (place)
-				snprintf(message, sizeof(message), "%.*s%s%s", (int)(place - text), text, library, place + 2);
-			else
-				strlcpy(message, text, sizeof(message));
-			osd_message(message, "");
+			osd_message_about(translate_system("%1 needs a firmware installed to run without HLE. Install one, or re-enable HLE for it."), library);
 			return;
 		}
 		uid = kernel_run_module(files[i].path);

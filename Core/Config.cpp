@@ -683,6 +683,46 @@ bool config_savedata_dir(char *out, size_t size) {
 	return dir.size() < size;
 }
 
+bool config_plugins_dir(char *out, size_t size) {
+	const Path dir = GetSysDirectory(DIRECTORY_PLUGINS);
+	truncate_cpy(out, size, dir.c_str());
+	return dir.size() < size;
+}
+
+int config_dump_types() {
+	return g_Config.iDumpFileTypes;
+}
+
+bool config_dump_dir(char *out, size_t size) {
+	const Path dir = GetSysDirectory(DIRECTORY_DUMP);
+	truncate_cpy(out, size, dir.c_str());
+	return dir.size() < size;
+}
+
+bool config_load_plugins() {
+	return g_Config.bLoadPlugins;
+}
+
+bool config_enable_plugins() {
+	return g_Config.bEnablePlugins;
+}
+
+int config_disabled_hle() {
+	return g_Config.iDisableHLE;
+}
+
+int config_forced_hle() {
+	return g_Config.iForceEnableHLE;
+}
+
+bool config_replace_functions() {
+	return g_Config.bFuncReplacements;
+}
+
+int config_firmware_version() {
+	return g_Config.iFirmwareVersion;
+}
+
 bool config_wlan_enabled() {
 	return g_Config.bEnableWlan;
 }

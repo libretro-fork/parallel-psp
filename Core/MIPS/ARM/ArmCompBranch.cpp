@@ -618,9 +618,9 @@ void ArmJit::Comp_Syscall(MIPSOpcode op)
 	QuickCallFunction(R1, (void *)&CallSyscall);
 #else
 	// Skip the CallSyscall where possible.
-	const HLEFunction *func = GetSyscallFunctionData(op, js.compilerPC);
+	const HLEFunction *func = GetSyscallFunctionData(op.encoding, js.compilerPC);
 	if (func) {
-		void *quickFunc = GetQuickSyscallFunc(func, op);
+		void *quickFunc = (void *)GetQuickSyscallFunc(func, op.encoding);
 		if (quickFunc) {
 			gpr.SetRegImm(R0, (uintptr_t)func);
 			// Already flushed, so R1 is safe.

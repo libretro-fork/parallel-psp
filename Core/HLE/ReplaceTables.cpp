@@ -31,7 +31,7 @@
 #include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/HLE/ReplaceTables.h"
-#include "Core/HLE/FunctionWrappers.h"
+#include "Core/HLE/HLE.h"
 #include "Core/HLE/sceDisplay.h"
 
 #include "GPU/Math3D.h"

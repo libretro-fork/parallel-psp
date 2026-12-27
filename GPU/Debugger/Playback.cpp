@@ -44,6 +44,7 @@
 #include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/System.h"
 #include "Core/Util/PathUtil.h"
+#include "GPU/GPUC.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"
@@ -349,7 +350,7 @@ public:
 	}
 	~DumpExecute();
 
-	ReplayResult Run();
+	int Run();
 
 private:
 	void SyncStall();
@@ -948,7 +949,7 @@ DumpExecute::~DumpExecute() {
 	mapping_.Reset();
 }
 
-ReplayResult DumpExecute::Run() {
+int DumpExecute::Run() {
 	// Start with the default value.
 	if (gpu)
 		gpu->SetAddrTranslation(0x400);
@@ -1037,12 +1038,12 @@ ReplayResult DumpExecute::Run() {
 
 		default:
 			ERROR_LOG(Log::GeDebugger, "Unsupported GE dump command: %d", (int)cmd.type);
-			return ReplayResult::Error;
+			return GPU_REPLAY_ERROR;
 		}
 	}
 
 	SubmitListEnd();
-	return ReplayResult::Done;
+	return GPU_REPLAY_DONE;
 }
 
 static bool ReadCompressed(u32 fp, void *dest, size_t sz, uint32_t version) {
@@ -1139,24 +1140,26 @@ void Replay_Unload() {
 	g_retVal = 0;
 }
 
-void WriteRunDumpCode(u32 codeStart) {
-	// NOTE: Not static, since parts are run-time computed (MIPS_MAKE_SYSCALL etc)
+}  // namespace GPURecord
+
+void gpu_replay_write_code(u32 codeStart) {
+	// NOTE: Not static, since parts are run-time computed (the syscalls)
 	const u32 runDumpCode[] = {
 		// Save the filename.
 		MIPS_MAKE_ORI(MIPS_REG_S0, MIPS_REG_A0, 0),
 		MIPS_MAKE_ORI(MIPS_REG_S1, MIPS_REG_A1, 0),
 		// Call the actual render. Jump here to start over.
-		MIPS_MAKE_SYSCALL("FakeSysCalls", "__KernelGPUReplay"),
+		hle_syscall_op_by_name("FakeSysCalls", "__KernelGPUReplay"),
 		MIPS_MAKE_NOP(),
 		// Re-run immediately if requested by the return value from __KernelGPUReplay
 		MIPS_MAKE_BNEZ(codeStart + 4 * 4, codeStart + 8, MIPS_REG_V0),
 		MIPS_MAKE_NOP(),
 		// When done (__KernelGPUReplay returned 0), make sure we don't get out of sync (is this needed?)
 		MIPS_MAKE_LUI(MIPS_REG_A0, 0),
-		MIPS_MAKE_SYSCALL("sceGe_user", "sceGeDrawSync"),
+		hle_syscall_op_by_name("sceGe_user", "sceGeDrawSync"),
 		MIPS_MAKE_NOP(),
 		// Wait for the next vblank to render again, then (through the delay slot) jump right back up to __KernelGPUReplay.
-		MIPS_MAKE_SYSCALL("sceDisplay", "sceDisplayWaitVblankStart"),
+		hle_syscall_op_by_name("sceDisplay", "sceDisplayWaitVblankStart"),
 		MIPS_MAKE_NOP(),
 		MIPS_MAKE_J(codeStart + 8),
 		MIPS_MAKE_NOP(),
@@ -1168,10 +1171,12 @@ void WriteRunDumpCode(u32 codeStart) {
 	}
 }
 
+namespace GPURecord {
+
 // This is called by the syscall. It spawns a "replayThread" which parses the file and sends the commands.
 // A long term goal is inversion of control here, but it's tricky for a number of reasons that you'll find
 // out if you try.
-ReplayResult RunMountedReplay(const std::string &filename) {
+static int RunMountedReplay(const char *filename) {
 
 	uint32_t version = lastExecVersion;
 	if (lastExecFilename != filename) {
@@ -1182,7 +1187,7 @@ ReplayResult RunMountedReplay(const std::string &filename) {
 		version = LoadReplay(filename);
 		if (!version) {
 			ERROR_LOG(Log::GeDebugger, "bad version %08x", version);
-			return ReplayResult::Error;
+			return GPU_REPLAY_ERROR;
 		}
 	}
 
@@ -1196,7 +1201,7 @@ ReplayResult RunMountedReplay(const std::string &filename) {
 		replayThread = Thread([version]() {
 			SetCurrentThreadName("Replay");
 			DumpExecute executor(lastExecPushbuf, lastExecCommands, version);
-			GPURecord::ReplayResult retval = executor.Run();
+			int retval = executor.Run();
 			// Finish up
 			ExecuteOnMain(Operation{ OpType::Done });
 		});
@@ -1216,7 +1221,7 @@ ReplayResult RunMountedReplay(const std::string &filename) {
 			hleSplitSyscallOverGe();
 		}
 		// We're not done yet, request another go.
-		return ReplayResult::Break;
+		return GPU_REPLAY_BREAK;
 	}
 	case OpType::EnqueueList:
 	{
@@ -1231,13 +1236,13 @@ ReplayResult RunMountedReplay(const std::string &filename) {
 		// We're not done yet, request another go.
 		hleEatCycles(490);
 		hleCoreTimingForceCheck();
-		return ReplayResult::Break;
+		return GPU_REPLAY_BREAK;
 	}
 	case OpType::ReapplyGfxState:
 	{
 		// try again but no need to split the sys call
 		gpu->ReapplyGfxState();
-		return ReplayResult::Break;
+		return GPU_REPLAY_BREAK;
 	}
 	case OpType::ListSync:
 	{
@@ -1246,7 +1251,7 @@ ReplayResult RunMountedReplay(const std::string &filename) {
 		// try again but no need to split the sys call
 		hleEatCycles(220);
 		gpu->ListSync(execListID, mode);
-		return ReplayResult::Break;
+		return GPU_REPLAY_BREAK;
 	}
 	case OpType::Done:
 	{
@@ -1258,7 +1263,11 @@ ReplayResult RunMountedReplay(const std::string &filename) {
 	case OpType::None:
 		break;
 	}
-	return ReplayResult::Done;
+	return GPU_REPLAY_DONE;
 }
 
 }  // namespace GPURecord
+
+int gpu_replay_run(const char *path) {
+	return GPURecord::RunMountedReplay(path);
+}

@@ -23,6 +23,21 @@ void gpu_notify_video_copy(u32 dest, u32 src, int size);
 void gpu_wrote_pixels(u32 dest, int size, int stride, int format);
 /* Guest memory changed, and what the GPU has of it is probably old. */
 void gpu_memory_changed(u32 address, int size);
+/* All of it may have. */
+void gpu_all_memory_changed(void);
+/* For a new program, if there is a GPU. */
+void gpu_reinitialize(void);
+
+/* Frames that were recorded, run by the guest's code from that address on, which calls
+ * __KernelGPUReplay. */
+void gpu_replay_write_code(u32 address);
+enum {
+	GPU_REPLAY_DONE,   /* with the frame */
+	GPU_REPLAY_ERROR,
+	GPU_REPLAY_BREAK   /* to be called again right away */
+};
+int gpu_replay_run(const char *path);
+
 /* Runs a display list of the core's own, with no interrupts for the game. args is a PspGeListArgs of the guest's. */
 void gpu_run_own_list(u32 list, u32 end, u32 args);
 /* The frames there were. */

@@ -197,8 +197,9 @@ add_library(Core STATIC
 	FileSystems/VirtualDiscFileSystem.h
 	Font/PGF.cpp
 	Font/PGF.h
-	HLE/FunctionWrappers.h
-	HLE/HLE.cpp
+	HLE/HLE.c
+	HLE/HLEC.h
+	HLE/HLEFormat.c
 	HLE/HLE.h
 	HLE/HLEUtil.h
 	HLE/FuncHashes.c
@@ -208,13 +209,13 @@ add_library(Core STATIC
 	HLE/ReplaceTables.h
 	HLE/HLEHelperThread.c
 	HLE/HLEHelperThread.h
-	HLE/HLETables.cpp
+	HLE/HLETables.c
 	HLE/HLETables.h
 	HLE/PSPThreadContext.h
 	HLE/KUBridge.h
 	HLE/KUBridge.c
 	HLE/Plugins.h
-	HLE/Plugins.cpp
+	HLE/Plugins.c
 	HLE/ThreadQueue.c
 	HLE/ThreadQueue.h
 	HLE/HLECalls.c
@@ -277,7 +278,7 @@ add_library(Core STATIC
 	HLE/sceIo.h
 	HLE/sceJpeg.c
 	HLE/sceJpeg.h
-	HLE/sceKernel.cpp
+	HLE/sceKernel.c
 	HLE/sceKernel.h
 	HLE/UidList.c
 	HLE/UidList.h
@@ -293,7 +294,7 @@ add_library(Core STATIC
 	HLE/sceKernelMbx.h
 	HLE/sceKernelMemory.c
 	HLE/sceKernelMemory.h
-	HLE/sceKernelModule.cpp
+	HLE/sceKernelModule.c
 	HLE/sceKernelModule.h
 	HLE/sceKernelMsgPipe.c
 	HLE/sceKernelMsgPipe.h

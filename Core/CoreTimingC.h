@@ -50,6 +50,10 @@ void coretiming_schedule(s64 cycles, int event, u64 userdata);
 s64 coretiming_unschedule(int event, u64 userdata);
 /* Runs the events that are due. */
 void coretiming_advance(void);
+/* Those are looked for right away, whatever is left of the slice. */
+void coretiming_force_check(void);
+/* No events, and no kinds of them */
+void coretiming_reset(void);
 /* Skips the time to the next one. */
 void coretiming_idle(void);
 bool coretiming_is_scheduled(int event);

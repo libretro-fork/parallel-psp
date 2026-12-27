@@ -17,21 +17,15 @@
 
 #pragma once
 
+#include "Core/HLE/KernelC.h"
 #include "Core/MemMap.h"
 
 enum GEBufferFormat : uint8_t;
-
-void __DisplayInit();
-void __DisplayDoState(PointerWrap &p);
-void __DisplayShutdown();
-
-void Register_sceDisplay();
 
 // Get information about the current framebuffer.
 bool __DisplayGetFramebuf(PSPPointer<u8> *topaddr, u32 *linesize, GEBufferFormat *pixelFormat, int mode);
 void __DisplaySetFramebuf(u32 topaddr, int linesize, int pixelformat, int sync);
 
-void Register_sceDisplay_driver();
 void __DisplayWaitForVblanks(const char* reason, int vblanks, bool callbacks = false);
 
 // Kinda hacky, but what can you do... we can't pass it through the jit etc.

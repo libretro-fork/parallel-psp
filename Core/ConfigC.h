@@ -20,12 +20,36 @@ enum {
 	ADHOC_RELAY_OFF = 2
 };
 
-/* Of DisableHLEFlags, those of the libraries that sceUtility loads */
+/* The libraries that can run for real in place of ours. These are in save states and settings. */
 enum {
-	HLE_LIB_ATRAC = 1 << 1,
-	HLE_LIB_MPEG  = 1 << 4,
-	HLE_LIB_MP3   = 1 << 5,
-	HLE_LIB_MP4   = 1 << 8
+	HLE_LIB_FONT       = 1 << 0,
+	HLE_LIB_ATRAC      = 1 << 1,
+	HLE_LIB_PSMF       = 1 << 2,
+	HLE_LIB_PSMFPLAYER = 1 << 3,
+	HLE_LIB_MPEG       = 1 << 4,
+	HLE_LIB_MP3        = 1 << 5,
+	HLE_LIB_PARSEHTTP  = 1 << 6,
+	HLE_LIB_CCC        = 1 << 7,   /* character conversion */
+	/* Swaps in flash0:/kd/libmp4.prx and mp4msv.prx, which then decode through our sceAudiocodec. */
+	HLE_LIB_MP4        = 1 << 8,
+	/* Small leaf libraries games carry on the disc themselves. None of them is provided in any
+	 * firmware version. */
+	HLE_LIB_DEFLT      = 1 << 9,
+	HLE_LIB_ADLER      = 1 << 10,
+	HLE_LIB_MD5        = 1 << 11,
+	HLE_LIB_SHA256     = 1 << 12,
+	HLE_LIB_MT19937    = 1 << 13,
+	HLE_LIB_SFMT19937  = 1 << 14,
+	HLE_LIB_HEAP       = 1 << 15,
+	HLE_LIB_PARSEURI   = 1 << 16
+	/* TODO: Some of the networking libraries may be interesting candidates, like HTTP. */
+};
+
+/* What of the game's is written to the host's directory for dumps */
+enum {
+	DUMP_EBOOT   = 1 << 0,
+	DUMP_PRX     = 1 << 1,
+	DUMP_PBP_ISO = 1 << 3
 };
 
 #ifdef __cplusplus
@@ -57,6 +81,19 @@ int config_memstick_size_gb(void);
 bool config_accurate_free_space(void);
 /* The host's directory with the save data of all games. False if it doesn't fit. */
 bool config_savedata_dir(char *out, size_t size);
+/* And with the plugins */
+bool config_plugins_dir(char *out, size_t size);
+bool config_load_plugins(void);
+bool config_enable_plugins(void);
+/* DUMP_* that the player wants, and where they go. */
+int config_dump_types(void);
+bool config_dump_dir(char *out, size_t size);
+/* HLE_LIB_* that the player wants to run for real, and those they don't. */
+int config_disabled_hle(void);
+int config_forced_hle(void);
+bool config_replace_functions(void);
+/* 660 for 6.60 */
+int config_firmware_version(void);
 bool config_wlan_enabled(void);
 /* Infrastructure mode. A string is good until the settings change. */
 bool config_infra_auto_dns(void);

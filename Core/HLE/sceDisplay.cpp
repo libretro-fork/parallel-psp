@@ -40,7 +40,6 @@
 #include "Core/System.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/ErrorCodes.h"
-#include "Core/HLE/FunctionWrappers.h"
 #include "Core/HLE/sceDisplay.h"
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/sceKernelThread.h"
@@ -185,7 +184,8 @@ struct GPUStatistics_v0 {
 	int moreInts[15];
 };
 
-void __DisplayDoState(PointerWrap &p) {
+void __DisplayDoState(PointerWrap *wrap) {
+	PointerWrap &p = *wrap;
 	auto s = p.Section("sceDisplay", 1, 8);
 	if (!s)
 		return;
@@ -772,7 +772,7 @@ static int sceDisplayGetAccumulatedHcount() {
 
 static float sceDisplayGetFramePerSec() {
 	const static float framePerSec = 59.9400599f;
-	return hleLogVerbose(Log::sceDisplay, framePerSec);	// (9MHz * 1)/(525 * 286)
+	return hleNoLog(framePerSec);	// (9MHz * 1)/(525 * 286)
 }
 
 static u32 sceDisplayIsForeground() {
@@ -835,30 +835,55 @@ static u32 sceDisplaySetHoldMode(u32 hMode) {
 	return hleLogWarning(Log::sceDisplay, 0, "UNIMPL");
 }
 
-const HLEFunction sceDisplay[] = {
-	{0X0E20F177, &WrapU_III<sceDisplaySetMode>,               "sceDisplaySetMode",                 'x', "iii" },
-	{0X289D82FE, &WrapI_UIII<sceDisplaySetFramebuf>,          "sceDisplaySetFrameBuf",             'i', "xiii"},
-	{0XEEDA2E54, &WrapU_UUUI<sceDisplayGetFramebuf>,          "sceDisplayGetFrameBuf",             'x', "pppi"},
-	{0X36CDFADE, &WrapI_V<sceDisplayWaitVblank>,              "sceDisplayWaitVblank",              'i', "",   HLE_NOT_DISPATCH_SUSPENDED },
-	{0X984C27E7, &WrapI_V<sceDisplayWaitVblankStart>,         "sceDisplayWaitVblankStart",         'i', "",   HLE_NOT_IN_INTERRUPT | HLE_NOT_DISPATCH_SUSPENDED },
-	{0X40F1469C, &WrapI_I<sceDisplayWaitVblankStartMulti>,    "sceDisplayWaitVblankStartMulti",    'i', "i"   },
-	{0X8EB9EC49, &WrapI_V<sceDisplayWaitVblankCB>,            "sceDisplayWaitVblankCB",            'i', "",   HLE_NOT_DISPATCH_SUSPENDED },
-	{0X46F186C3, &WrapI_V<sceDisplayWaitVblankStartCB>,       "sceDisplayWaitVblankStartCB",       'i', "",   HLE_NOT_IN_INTERRUPT | HLE_NOT_DISPATCH_SUSPENDED },
-	{0X77ED8B3A, &WrapI_I<sceDisplayWaitVblankStartMultiCB>,  "sceDisplayWaitVblankStartMultiCB",  'i', "i"   },
-	{0XDBA6C4C4, &WrapF_V<sceDisplayGetFramePerSec>,          "sceDisplayGetFramePerSec",          'f', ""    },
-	{0X773DD3A3, &WrapI_V<sceDisplayGetCurrentHcount>,        "sceDisplayGetCurrentHcount",        'i', ""    },
-	{0X210EAB3A, &WrapI_V<sceDisplayGetAccumulatedHcount>,    "sceDisplayGetAccumulatedHcount",    'i', ""    },
-	{0XA83EF139, &WrapI_I<sceDisplayAdjustAccumulatedHcount>, "sceDisplayAdjustAccumulatedHcount", 'i', "i"   },
-	{0X9C6EAAD7, &WrapI_V<sceDisplayGetVcount>,               "sceDisplayGetVcount",               'i', ""    },
-	{0XDEA197D4, &WrapU_UUU<sceDisplayGetMode>,               "sceDisplayGetMode",                 'x', "ppp" },
-	{0X7ED59BC4, &WrapU_U<sceDisplaySetHoldMode>,             "sceDisplaySetHoldMode",             'x', "x"   },
-	{0XA544C486, &WrapU_U<sceDisplaySetResumeMode>,           "sceDisplaySetResumeMode",           'x', "x"   },
-	{0XBF79F646, &WrapU_U<sceDisplayGetResumeMode>,           "sceDisplayGetResumeMode",           'x', "p"   },
-	{0XB4F378FA, &WrapU_V<sceDisplayIsForeground>,            "sceDisplayIsForeground",            'x', ""    },
-	{0X31C4BAA8, &WrapU_UU<sceDisplayGetBrightness>,          "sceDisplayGetBrightness",           'x', "pp"  },
-	{0X9E3C6DC6, &WrapU_II<sceDisplaySetBrightness>,          "sceDisplaySetBrightness",           'x', "ii"  },
-	{0X4D4E10EC, &WrapU_V<sceDisplayIsVblank>,                "sceDisplayIsVblank",                'x', ""    },
-	{0X21038913, &WrapU_V<sceDisplayIsVsync>,                 "sceDisplayIsVsync",                 'x', ""    },
+HLE_WRAP3(HLE_RET, sceDisplaySetMode, N, N, N)
+HLE_WRAP4(HLE_RET, sceDisplaySetFramebuf, N, N, N, N)
+HLE_WRAP4(HLE_RET, sceDisplayGetFramebuf, N, N, N, N)
+HLE_WRAP0(HLE_RET, sceDisplayWaitVblank)
+HLE_WRAP0(HLE_RET, sceDisplayWaitVblankStart)
+HLE_WRAP1(HLE_RET, sceDisplayWaitVblankStartMulti, N)
+HLE_WRAP0(HLE_RET, sceDisplayWaitVblankCB)
+HLE_WRAP0(HLE_RET, sceDisplayWaitVblankStartCB)
+HLE_WRAP1(HLE_RET, sceDisplayWaitVblankStartMultiCB, N)
+HLE_WRAP0(HLE_RETF, sceDisplayGetFramePerSec)
+HLE_WRAP0(HLE_RET, sceDisplayGetCurrentHcount)
+HLE_WRAP0(HLE_RET, sceDisplayGetAccumulatedHcount)
+HLE_WRAP1(HLE_RET, sceDisplayAdjustAccumulatedHcount, N)
+HLE_WRAP0(HLE_RET, sceDisplayGetVcount)
+HLE_WRAP3(HLE_RET, sceDisplayGetMode, N, N, N)
+HLE_WRAP1(HLE_RET, sceDisplaySetHoldMode, N)
+HLE_WRAP1(HLE_RET, sceDisplaySetResumeMode, N)
+HLE_WRAP1(HLE_RET, sceDisplayGetResumeMode, N)
+HLE_WRAP0(HLE_RET, sceDisplayIsForeground)
+HLE_WRAP2(HLE_RET, sceDisplayGetBrightness, N, N)
+HLE_WRAP2(HLE_RET, sceDisplaySetBrightness, N, N)
+HLE_WRAP0(HLE_RET, sceDisplayIsVblank)
+HLE_WRAP0(HLE_RET, sceDisplayIsVsync)
+
+static const HLEFunction sceDisplay[] =
+{
+	{ 0x0E20F177, &Wrap_sceDisplaySetMode, "sceDisplaySetMode", 'x', "iii" },
+	{ 0x289D82FE, &Wrap_sceDisplaySetFramebuf, "sceDisplaySetFrameBuf", 'i', "xiii" },
+	{ 0xEEDA2E54, &Wrap_sceDisplayGetFramebuf, "sceDisplayGetFrameBuf", 'x', "pppi" },
+	{ 0x36CDFADE, &Wrap_sceDisplayWaitVblank, "sceDisplayWaitVblank", 'i', "", HLE_NOT_DISPATCH_SUSPENDED },
+	{ 0x984C27E7, &Wrap_sceDisplayWaitVblankStart, "sceDisplayWaitVblankStart", 'i', "", HLE_NOT_IN_INTERRUPT | HLE_NOT_DISPATCH_SUSPENDED },
+	{ 0x40F1469C, &Wrap_sceDisplayWaitVblankStartMulti, "sceDisplayWaitVblankStartMulti", 'i', "i" },
+	{ 0x8EB9EC49, &Wrap_sceDisplayWaitVblankCB, "sceDisplayWaitVblankCB", 'i', "", HLE_NOT_DISPATCH_SUSPENDED },
+	{ 0x46F186C3, &Wrap_sceDisplayWaitVblankStartCB, "sceDisplayWaitVblankStartCB", 'i', "", HLE_NOT_IN_INTERRUPT | HLE_NOT_DISPATCH_SUSPENDED },
+	{ 0x77ED8B3A, &Wrap_sceDisplayWaitVblankStartMultiCB, "sceDisplayWaitVblankStartMultiCB", 'i', "i" },
+	{ 0xDBA6C4C4, &Wrap_sceDisplayGetFramePerSec, "sceDisplayGetFramePerSec", 'f', "" },
+	{ 0x773DD3A3, &Wrap_sceDisplayGetCurrentHcount, "sceDisplayGetCurrentHcount", 'i', "" },
+	{ 0x210EAB3A, &Wrap_sceDisplayGetAccumulatedHcount, "sceDisplayGetAccumulatedHcount", 'i', "" },
+	{ 0xA83EF139, &Wrap_sceDisplayAdjustAccumulatedHcount, "sceDisplayAdjustAccumulatedHcount", 'i', "i" },
+	{ 0x9C6EAAD7, &Wrap_sceDisplayGetVcount, "sceDisplayGetVcount", 'i', "" },
+	{ 0xDEA197D4, &Wrap_sceDisplayGetMode, "sceDisplayGetMode", 'x', "ppp" },
+	{ 0x7ED59BC4, &Wrap_sceDisplaySetHoldMode, "sceDisplaySetHoldMode", 'x', "x" },
+	{ 0xA544C486, &Wrap_sceDisplaySetResumeMode, "sceDisplaySetResumeMode", 'x', "x" },
+	{ 0xBF79F646, &Wrap_sceDisplayGetResumeMode, "sceDisplayGetResumeMode", 'x', "p" },
+	{ 0xB4F378FA, &Wrap_sceDisplayIsForeground, "sceDisplayIsForeground", 'x', "" },
+	{ 0x31C4BAA8, &Wrap_sceDisplayGetBrightness, "sceDisplayGetBrightness", 'x', "pp" },
+	{ 0x9E3C6DC6, &Wrap_sceDisplaySetBrightness, "sceDisplaySetBrightness", 'x', "ii" },
+	{ 0x4D4E10EC, &Wrap_sceDisplayIsVblank, "sceDisplayIsVblank", 'x', "" },
+	{ 0x21038913, &Wrap_sceDisplayIsVsync, "sceDisplayIsVsync", 'x', "" }
 };
 
 void Register_sceDisplay() {

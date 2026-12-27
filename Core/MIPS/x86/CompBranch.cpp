@@ -651,9 +651,9 @@ void Jit::Comp_Syscall(MIPSOpcode op)
 	ABI_CallFunctionC(&CallSyscall, op.encoding);
 #else
 	// Skip the CallSyscall where possible.
-	const HLEFunction *func = GetSyscallFunctionData(op, js.compilerPC);
+	const HLEFunction *func = GetSyscallFunctionData(op.encoding, js.compilerPC);
 	if (func) {
-		void *quickFunc = GetQuickSyscallFunc(func, op);
+		void *quickFunc = (void *)GetQuickSyscallFunc(func, op.encoding);
 		if (quickFunc) {
 			ABI_CallFunctionP(quickFunc, (void *)func);
 		} else {

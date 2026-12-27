@@ -534,3 +534,12 @@ void coretiming_advance() {
 void coretiming_idle() {
 	CoreTiming::Idle(currentMIPS);
 }
+
+void coretiming_force_check() {
+	CoreTiming::ForceCheck(currentMIPS);
+}
+
+void coretiming_reset() {
+	CoreTiming::ClearPendingEvents();
+	CoreTiming::UnregisterAllEvents();
+}

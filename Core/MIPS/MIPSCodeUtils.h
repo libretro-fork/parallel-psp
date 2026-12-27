@@ -25,8 +25,6 @@
 #define INVALIDTARGET 0xFFFFFFFF
 
 // The other instructions that MIPS_MAKE_ has are in MIPSC.h.
-#define MIPS_MAKE_SYSCALL(module, function) GetSyscallOp(module, GetNibByName(module, function))
-
 #define MIPS_GET_OP(op)   ((op>>26) & 0x3F)
 #define MIPS_GET_FUNC(op) (op & 0x3F)
 #define MIPS_GET_SA(op)   ((op>>6) & 0x1F)

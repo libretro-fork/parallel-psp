@@ -52,7 +52,7 @@ typedef struct HLEFunction {
 	/* This is the id, or nid, of the function (which is how it's linked.)
 	 * Generally, the truncated least significant 32 bits of a SHA-1 hash. */
 	u32 ID;
-	/* A pointer to the C++ handler; see FunctionWrappers.h for helpers. */
+	/* What takes the arguments from the registers and puts the result there: see HLE_WRAP0. */
 	HLEFunc func;
 	/* Name of the function.  Often the same as func, this should match the PSP func's name and hash. */
 	const char *name;
@@ -90,12 +90,29 @@ extern "C" {
 /* The name is kept, not copied. */
 void RegisterHLEModule(const char *name, int numFunctions, const HLEFunction *funcTable);
 
+void HLEInit(void);
+/* Which libraries can run for real depends on what files there are. */
+void HLECheckModuleAvailability(void);
+void HLEDoState(PointerWrap *p);
+void HLEShutdown(void);
+
+/* What a syscall instruction does. pc is its address if that is known, for the log. */
+void CallSyscall(u32 op);
+void CallSyscallWithPC(u32 op, u32 pc);
+/* For one that has no function */
+void CallSyscallUnresolvedAtPC(u32 pc);
+/* For the jits: what an instruction calls, or NULL, and what to call with that as its argument instead of
+ * CallSyscall. NULL for one that isn't implemented. */
+const HLEFunction *GetSyscallFunctionData(u32 op, u32 pc);
+typedef void (*hle_call_t)(const HLEFunction *info);
+hle_call_t GetQuickSyscallFunc(const HLEFunction *info, u32 op);
+
 /* After hleSplitSyscallOverGe, once the display lists have run. */
 void hleFinishSyscallAfterGe(void);
 /* NULL outside of a system call. */
 const HLEFunction *HLEGetFunctionBeingCalled(void);
 /* The arguments as argmask has them, for a log. */
-size_t HLEFormatLogArgs(const MIPSState *mips, char *message, size_t sz, const char *argmask);
+void HLEFormatLogArgs(const MIPSState *mips, char *message, size_t sz, const char *argmask);
 
 /* Before a call of another module's function, or of one that is in a table twice: the log has its
  * name until it ends. */
@@ -112,11 +129,22 @@ void hleEatMicro(int usec);
 void hleCheckCurrentCallbacks(void);
 /* Run interrupts after the syscall finishes. */
 void hleRunInterrupts(void);
+/* Look for events that are due after the syscall finishes. */
+void hleCoreTimingForceCheck(void);
+/* Causes the syscall to not fully execute immediately, instead give the Ge a chance to
+ * execute display lists. */
+void hleSplitSyscallOverGe(void);
 /* Don't set temp regs to 0xDEADBEEF. */
 void hleSkipDeadbeef(void);
 /* Whether a module of the firmware's is to run in place of ours for any of these HLE_LIB_* (ConfigC.h). It
  * stays the same from the first module that is loaded on, and is in save states. */
 bool hle_library_disabled(int library);
+/* Whether we have our own of a module that calls itself this in its header, and don't run it. If not, whether
+ * that is because the player has said so. */
+bool hle_replaces_module(const char *name, bool *disabled_manually);
+/* Our implementation of what a module imports, with the instruction that calls it. NULL if there is none:
+ * is_ours is whether the library is one of ours nevertheless. */
+const HLEFunction *hle_find_import(const char *library, u32 nid, bool *is_ours, u32 *op);
 /* Check if the current syscall context is kernel. */
 bool hleIsKernelMode(void);
 
@@ -131,8 +159,16 @@ u32 hle_syscall_op(const char *module, u32 nid);
 u32 hle_syscall_op_by_name(const char *module, const char *func);
 /* That and a return, at the address. */
 void hle_write_syscall(const char *module, u32 nid, u32 address);
-/* printf for the guest: the format's arguments are the call's from firstVarArg on. Writes at most
- * limit bytes to dst if limit is above 0, and returns the length without a limit. */
+/* That and the one after it, at the address of a call to a library. */
+void hle_write_stub(u32 address, u32 op, u32 delay_slot_op);
+/* For a call to what isn't there (yet). */
+void hle_write_missing_stub(u32 address);
+/* printf for the guest: the format's arguments are the call's from first_arg on, with a0 as 0. Good until the
+ * next one. NULL if it can't be done, which is in the log. length can be NULL. */
+const char *hle_format(u32 fmt, int first_arg, size_t *length);
+void hle_format_free(void);
+/* The same into the guest's memory: at most limit bytes to dst if limit is above 0. Returns the length without
+ * a limit. */
 int hle_sprintf(u32 dst, int limit, u32 fmt, int firstVarArg);
 /* Delays the result for usec microseconds, allowing other threads to run during this time. */
 u32 hle_delay_result(u32 result, const char *reason, int usec);
@@ -163,12 +199,14 @@ static INLINE u64 hleNoLog64(u64 res) { hleLeave(); return res; }
 #define hleLogVerbose(t, ...)      hle_log(t, VERBOSE_LEVEL, __FILE__, __LINE__, __VA_ARGS__, NULL)
 #define hleLogDebugOrWarn(t, ...)  hle_log(t, WARNING_LEVEL | HLE_LOG_IF_ERROR, __FILE__, __LINE__, __VA_ARGS__, NULL)
 #define hleLogDebugOrError(t, ...) hle_log(t, ERROR_LEVEL | HLE_LOG_IF_ERROR, __FILE__, __LINE__, __VA_ARGS__, NULL)
+#endif
 
 /* HLE_WRAPn(ret, func, kinds of the n arguments) makes Wrap_func for the module's table, which
  * takes the arguments out of the guest's registers and puts the result back.
  *   ret: HLE_RET, or HLE_RET64 (u64), or HLE_RETF (float), or HLE_VOID.
  *   kinds: N a number of 32 bits, S a string (NULL if the address is no good), P a pointer. */
 #define HLE_ARG_N(n) PARAM(n)
+#define HLE_ARG_L(n) PARAM64(n)
 #define HLE_ARG_S(n) GetCharPointer(PARAM(n))
 #define HLE_ARG_P(n) GetPointerWriteOrException(PARAM(n))
 #define HLE_RET(call) RETURN(call)
@@ -177,6 +215,16 @@ static INLINE u64 hleNoLog64(u64 res) { hleLeave(); return res; }
 #define HLE_VOID(call) call;
 #define HLE_WRAP0(ret, func) \
 	static void Wrap_##func(void) { ret(func()) }
+/* A number, a float, and another one of either: they have registers of their own. */
+#define HLE_WRAP_NFN(ret, func) \
+	static void Wrap_##func(void) { ret(func(HLE_ARG_N(0), PARAMF(0), HLE_ARG_N(1))) }
+#define HLE_WRAP_NFF(ret, func) \
+	static void Wrap_##func(void) { ret(func(HLE_ARG_N(0), PARAMF(0), PARAMF(1))) }
+/* The first a number, and then one of 64 bits at the third register, and what follows it. */
+#define HLE_WRAP64_2(ret, func) \
+	static void Wrap_##func(void) { ret(func(HLE_ARG_N(0), HLE_ARG_L(2))) }
+#define HLE_WRAP64_4(ret, func) \
+	static void Wrap_##func(void) { ret(func(HLE_ARG_N(0), HLE_ARG_L(2), HLE_ARG_N(4), HLE_ARG_N(5))) }
 #define HLE_WRAP1(ret, func, a) \
 	static void Wrap_##func(void) { ret(func(HLE_ARG_##a(0))) }
 #define HLE_WRAP2(ret, func, a, b) \
@@ -195,4 +243,3 @@ static INLINE u64 hleNoLog64(u64 res) { hleLeave(); return res; }
 	static void Wrap_##func(void) { ret(func(HLE_ARG_##a(0), HLE_ARG_##b(1), HLE_ARG_##c(2), HLE_ARG_##d(3), HLE_ARG_##e(4), HLE_ARG_##f(5), HLE_ARG_##g(6), HLE_ARG_##h(7))) }
 #define HLE_WRAP9(ret, func, a, b, c, d, e, f, g, h, i) \
 	static void Wrap_##func(void) { ret(func(HLE_ARG_##a(0), HLE_ARG_##b(1), HLE_ARG_##c(2), HLE_ARG_##d(3), HLE_ARG_##e(4), HLE_ARG_##f(5), HLE_ARG_##g(6), HLE_ARG_##h(7), HLE_ARG_##i(8))) }
-#endif

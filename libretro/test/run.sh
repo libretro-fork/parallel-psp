@@ -31,6 +31,7 @@ ASAN_OPTIONS=detect_leaks=1 "$here/tesscachetest-asan"
 "$here/kerneltest"
 "$here/nettest"
 "$here/osktest"
+"$here/moduletest" "$data/mod"
 # The Vulkan heap is C89 for MSVC: no C99 in it.
 cc -std=c89 -ansi -pedantic -Werror=pedantic -Werror=declaration-after-statement -Wno-long-long \
 	-Wall -Wextra -Werror -isystem "$root" -fsyntax-only "$root/Common/GPU/Vulkan/VulkanHeap.c"

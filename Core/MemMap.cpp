@@ -506,3 +506,7 @@ void Write_Opcode_JIT(const u32 address, const Opcode& _Value) {
 }
 
 } // namespace
+
+u32 mips_instruction_at(u32 address, bool original) {
+	return Memory::Read_Instruction(address, original).encoding;
+}

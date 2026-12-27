@@ -268,7 +268,7 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 			set_memory_size();
 		}
 
-		if (type == CONTENT_PSP_ISO_NP && ((DumpFileType)g_Config.iDumpFileTypes & DumpFileType::PBP_ISO)) {
+		if (type == CONTENT_PSP_ISO_NP && (g_Config.iDumpFileTypes & DUMP_PBP_ISO)) {
 			std::string title = SanitizeString(sfo_text(&game_sfo, "TITLE"), StringRestriction::AlphaNumDashUnderscore, 0, 100);
 			std::string filename = title + "-" + game_id() + ".iso";
 			Path path = GetSysDirectory(DIRECTORY_DUMP) / filename;
@@ -364,7 +364,7 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 
 	// This must be before Memory::Init because plugins can override the memory size.
 	if (type != CONTENT_GE_DUMP) {
-		HLEPlugins::Init();
+		plugins_init();
 	}
 
 	Memory::MemMapSetupFlags memMapFlags = Memory::MemMapSetupFlags::Default;
@@ -476,7 +476,7 @@ void CPU_Shutdown(bool success) {
 
 	mipsr4k.Shutdown();
 	Memory::Shutdown();
-	HLEPlugins::Shutdown();
+	plugins_shutdown();
 
 	dump_disc_stop();
 	file_loader_close(g_loadedFile);
@@ -701,83 +701,6 @@ void PSP_RunLoopWhileState() {
 
 void PSP_RunLoopFor(int cycles) {
 	Core_RunLoopUntil(CoreTiming::GetTicks(currentMIPS) + cycles);
-}
-
-const char *DumpFileTypeToString(DumpFileType type) {
-	switch (type) {
-	case DumpFileType::EBOOT: return "EBOOT";
-	case DumpFileType::PRX: return "PRX";
-	default: return "N/A";
-	}
-}
-
-const char *DumpFileTypeToFileExtension(DumpFileType type) {
-	switch (type) {
-	case DumpFileType::EBOOT: return ".BIN";
-	case DumpFileType::PRX: return ".prx";
-	default: return "N/A";
-	}
-}
-
-void DumpFileIfEnabled(const u8 *dataPtr, const u32 length, std::string_view name, DumpFileType type) {
-	if (!(g_Config.iDumpFileTypes & (int)type)) {
-		return;
-	}
-	if (!dataPtr) {
-		ERROR_LOG(Log::Loader, "Error dumping %s: invalid pointer", DumpFileTypeToString(DumpFileType::EBOOT));
-		return;
-	}
-	if (length == 0) {
-		ERROR_LOG(Log::Loader, "Error dumping %s: invalid length", DumpFileTypeToString(DumpFileType::EBOOT));
-		return;
-	}
-
-	const char *extension = DumpFileTypeToFileExtension(type);
-	std::string filenameToDumpTo = std::string(game_id()) + "_" + std::string(name);
-	if (!endsWithNoCase(filenameToDumpTo, extension)) {
-		filenameToDumpTo += extension;
-	}
-	const Path dumpDirectory = GetSysDirectory(DIRECTORY_DUMP);
-	const Path fullPath = dumpDirectory / filenameToDumpTo;
-
-	auto s = GetI18NCategory(I18NCat::SYSTEM);
-
-	std::string_view titleStr = "Dump Decrypted Eboot";
-	if (type != DumpFileType::EBOOT) {
-		titleStr = s->T(DumpFileTypeToString(type));
-	}
-
-	// If the file already exists, don't dump it again.
-	if (File::Exists(fullPath)) {
-		INFO_LOG(Log::sceModule, "%s already exists for this game, skipping dump.", filenameToDumpTo.c_str());
-
-		OSDMessage(OSDType::MESSAGE_INFO, titleStr, fullPath.ToVisualString());
-		return;
-	}
-
-	// Make sure the dump directory exists before continuing.
-	if (!File::Exists(dumpDirectory)) {
-		if (!File::CreateFullPath(dumpDirectory)) {
-			ERROR_LOG(Log::sceModule, "Unable to create directory for EBOOT dumping, aborting.");
-			return;
-		}
-	}
-
-	FILE *file = File::OpenCFile(fullPath, "wb");
-	if (!file) {
-		ERROR_LOG(Log::sceModule, "Unable to write decrypted EBOOT.");
-		return;
-	}
-
-	const size_t lengthToWrite = length;
-
-	fwrite(dataPtr, sizeof(u8), lengthToWrite, file);
-	fclose(file);
-
-	INFO_LOG(Log::sceModule, "Successfully wrote %s to %s", DumpFileTypeToString(type), fullPath.ToVisualString().c_str());
-
-	// Re-using the translation string here.
-	OSDMessage(OSDType::MESSAGE_SUCCESS, titleStr, fullPath.ToVisualString());
 }
 
 const CompatFlags *psp_compat_flags() {

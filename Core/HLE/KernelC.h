@@ -15,8 +15,7 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-/* System calls and helpers of modules that are still C++, for the C ones. The headers of those
- * modules include this. */
+/* What modules have for each other, and those that are still C++ for the ones in C. */
 
 #pragma once
 
@@ -24,6 +23,7 @@
 #include <boolean.h>
 
 #include "Common/CommonTypes.h"
+#include "Common/Serialize/SerializeC.h"
 #include "Core/Util/BlockAllocator.h"
 
 #ifdef __cplusplus
@@ -73,6 +73,21 @@ const char *language_name(const char *code);
 
 /* proAdhoc: the console's MAC address. */
 void net_local_mac(u8 mac[6]);
+
+/* sceDisplay, sceGe, cheats and save states */
+void __DisplayInit(void);
+void __DisplayDoState(PointerWrap *p);
+void __DisplayShutdown(void);
+void Register_sceDisplay(void);
+void Register_sceDisplay_driver(void);
+void __GeInit(void);
+void __GeDoState(PointerWrap *p);
+void __GeShutdown(void);
+void Register_sceGe_user(void);
+void __CheatInit(void);
+void __CheatDoState(PointerWrap *p);
+void __CheatShutdown(void);
+void save_state_init(void);
 
 #ifdef __cplusplus
 }

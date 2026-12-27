@@ -183,9 +183,9 @@ void LoongArch64JitBackend::CompIR_System(IRInst inst) {
 		// Skip the CallSyscall where possible.
 		{
 			MIPSOpcode op(inst.constant);
-			const HLEFunction *func = GetSyscallFunctionData(op, 0);
+			const HLEFunction *func = GetSyscallFunctionData(op.encoding, 0);
 			if (func) {
-				void *quickFunc = GetQuickSyscallFunc(func, op);
+				void *quickFunc = (void *)GetQuickSyscallFunc(func, op.encoding);
 				if (quickFunc) {
 					LI(R4, func);
 					QuickCallFunction((const u8 *)quickFunc, SCRATCH2);

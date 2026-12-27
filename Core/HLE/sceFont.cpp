@@ -12,7 +12,6 @@
 #include "Common/StringUtils.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/ErrorCodes.h"
-#include "Core/HLE/FunctionWrappers.h"
 #include "Core/HLE/sceFont.h"
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/sceKernelThread.h"
@@ -996,7 +995,8 @@ void __FontShutdown() {
 	internalFonts.clear();
 }
 
-void __FontDoState(PointerWrap &p) {
+void __FontDoState(PointerWrap *wrap) {
+	PointerWrap &p = *wrap;
 	auto s = p.Section("sceFont", 1, 3);
 	if (!s)
 		return;
@@ -1654,35 +1654,65 @@ static int sceFontGetShadowGlyphImage_Clip(u32 fontHandle, u32 charCode, u32 gly
 
 // sceLibFont is a user level library so it can touch the stack. Some games appear to rely a bit of stack
 // being wiped - although in reality, it won't be wiped with just zeroes..
-const HLEFunction sceLibFont[] = {
-	{0X67F17ED7, &WrapU_UU<sceFontNewLib>,                        "sceFontNewLib",                   'x', "xx",      HLE_CLEAR_STACK_BYTES, 0x5A0 },
-	{0X574B6FBC, &WrapI_U<sceFontDoneLib>,                        "sceFontDoneLib",                  'i', "x",       HLE_CLEAR_STACK_BYTES, 0x2C  },
-	{0X48293280, &WrapI_UFF<sceFontSetResolution>,                "sceFontSetResolution",            'i', "xff"      },
-	{0X27F6E642, &WrapI_UU<sceFontGetNumFontList>,                "sceFontGetNumFontList",           'i', "xx"       },
-	{0XBC75D85B, &WrapI_UUI<sceFontGetFontList>,                  "sceFontGetFontList",              'i', "xxi",     HLE_CLEAR_STACK_BYTES, 0x31C },
-	{0X099EF33C, &WrapI_UUU<sceFontFindOptimumFont>,              "sceFontFindOptimumFont",          'i', "xxx",     HLE_CLEAR_STACK_BYTES, 0xF0  },
-	{0X681E61A7, &WrapI_UUU<sceFontFindFont>,                     "sceFontFindFont",                 'i', "xxx",     HLE_CLEAR_STACK_BYTES, 0x40  },
-	{0X2F67356A, &WrapI_V<sceFontCalcMemorySize>,                 "sceFontCalcMemorySize",           'i', ""         },
-	{0X5333322D, &WrapI_UUU<sceFontGetFontInfoByIndexNumber>,     "sceFontGetFontInfoByIndexNumber", 'i', "xxx",     HLE_CLEAR_STACK_BYTES, 0x20  },
-	{0XA834319D, &WrapU_UUUU<sceFontOpen>,                        "sceFontOpen",                     'x', "xxxp",    HLE_CLEAR_STACK_BYTES, 0x460 },
-	{0X57FCB733, &WrapU_UCUU<sceFontOpenUserFile>,                "sceFontOpenUserFile",             'x', "xsxp"     },
-	{0XBB8E7FE6, &WrapU_UUUU<sceFontOpenUserMemory>,              "sceFontOpenUserMemory",           'x', "xxxp",    HLE_CLEAR_STACK_BYTES, 0x440 /*from JPCSP*/ },
-	{0X3AEA8CB6, &WrapI_U<sceFontClose>,                          "sceFontClose",                    'i', "x",       HLE_CLEAR_STACK_BYTES, 0x54  },
-	{0X0DA7535E, &WrapI_UU<sceFontGetFontInfo>,                   "sceFontGetFontInfo",              'i', "xx"       },
-	{0XDCC80C2F, &WrapI_UUU<sceFontGetCharInfo>,                  "sceFontGetCharInfo",              'i', "xxx",     HLE_CLEAR_STACK_BYTES, 0x110 },
-	{0XAA3DE7B5, &WrapI_UUU<sceFontGetShadowInfo>,                "sceFontGetShadowInfo",            'i', "xxx",     HLE_CLEAR_STACK_BYTES, 0x150 },
-	{0X5C3E4A9E, &WrapI_UUU<sceFontGetCharImageRect>,             "sceFontGetCharImageRect",         'i', "xxx",     HLE_CLEAR_STACK_BYTES, 0x120 },
-	{0X48B06520, &WrapI_UUU<sceFontGetShadowImageRect>,           "sceFontGetShadowImageRect",       'i', "xxx",     HLE_CLEAR_STACK_BYTES, 0x150 },
-	{0X980F4895, &WrapI_UUU<sceFontGetCharGlyphImage>,            "sceFontGetCharGlyphImage",        'i', "xxx",     HLE_CLEAR_STACK_BYTES, 0x120 },
-	{0XCA1E6945, &WrapI_UUUIIII<sceFontGetCharGlyphImage_Clip>,   "sceFontGetCharGlyphImage_Clip",   'i', "xxxiiii", HLE_CLEAR_STACK_BYTES, 0x130 },
-	{0X74B21701, &WrapF_IFU<sceFontPixelToPointH>,                "sceFontPixelToPointH",            'f', "ifx",     HLE_CLEAR_STACK_BYTES, 0x10  },
-	{0XF8F0752E, &WrapF_IFU<sceFontPixelToPointV>,                "sceFontPixelToPointV",            'f', "ifx",     HLE_CLEAR_STACK_BYTES, 0x10  },
-	{0X472694CD, &WrapF_IFU<sceFontPointToPixelH>,                "sceFontPointToPixelH",            'f', "ifx"      },
-	{0X3C4B7E82, &WrapF_IFU<sceFontPointToPixelV>,                "sceFontPointToPixelV",            'f', "ifx"      },
-	{0XEE232411, &WrapI_UU<sceFontSetAltCharacterCode>,           "sceFontSetAltCharacterCode",      'i', "xx"       },
-	{0X568BE516, &WrapI_UUU<sceFontGetShadowGlyphImage>,          "sceFontGetShadowGlyphImage",      'i', "xxx",     HLE_CLEAR_STACK_BYTES, 0x160 },
-	{0X5DCF6858, &WrapI_UUUIIII<sceFontGetShadowGlyphImage_Clip>, "sceFontGetShadowGlyphImage_Clip", 'i', "xxxiiii", HLE_CLEAR_STACK_BYTES, 0x170 },
-	{0X02D7F94B, &WrapI_U<sceFontFlush>,                          "sceFontFlush",                    'i', "x"        },
+HLE_WRAP2(HLE_RET, sceFontNewLib, N, N)
+HLE_WRAP1(HLE_RET, sceFontDoneLib, N)
+HLE_WRAP_NFF(HLE_RET, sceFontSetResolution)
+HLE_WRAP2(HLE_RET, sceFontGetNumFontList, N, N)
+HLE_WRAP3(HLE_RET, sceFontGetFontList, N, N, N)
+HLE_WRAP3(HLE_RET, sceFontFindOptimumFont, N, N, N)
+HLE_WRAP3(HLE_RET, sceFontFindFont, N, N, N)
+HLE_WRAP0(HLE_RET, sceFontCalcMemorySize)
+HLE_WRAP3(HLE_RET, sceFontGetFontInfoByIndexNumber, N, N, N)
+HLE_WRAP4(HLE_RET, sceFontOpen, N, N, N, N)
+HLE_WRAP4(HLE_RET, sceFontOpenUserFile, N, S, N, N)
+HLE_WRAP4(HLE_RET, sceFontOpenUserMemory, N, N, N, N)
+HLE_WRAP1(HLE_RET, sceFontClose, N)
+HLE_WRAP2(HLE_RET, sceFontGetFontInfo, N, N)
+HLE_WRAP3(HLE_RET, sceFontGetCharInfo, N, N, N)
+HLE_WRAP3(HLE_RET, sceFontGetShadowInfo, N, N, N)
+HLE_WRAP3(HLE_RET, sceFontGetCharImageRect, N, N, N)
+HLE_WRAP3(HLE_RET, sceFontGetShadowImageRect, N, N, N)
+HLE_WRAP3(HLE_RET, sceFontGetCharGlyphImage, N, N, N)
+HLE_WRAP7(HLE_RET, sceFontGetCharGlyphImage_Clip, N, N, N, N, N, N, N)
+HLE_WRAP_NFN(HLE_RETF, sceFontPixelToPointH)
+HLE_WRAP_NFN(HLE_RETF, sceFontPixelToPointV)
+HLE_WRAP_NFN(HLE_RETF, sceFontPointToPixelH)
+HLE_WRAP_NFN(HLE_RETF, sceFontPointToPixelV)
+HLE_WRAP2(HLE_RET, sceFontSetAltCharacterCode, N, N)
+HLE_WRAP3(HLE_RET, sceFontGetShadowGlyphImage, N, N, N)
+HLE_WRAP7(HLE_RET, sceFontGetShadowGlyphImage_Clip, N, N, N, N, N, N, N)
+HLE_WRAP1(HLE_RET, sceFontFlush, N)
+
+static const HLEFunction sceLibFont[] =
+{
+	{ 0x67F17ED7, &Wrap_sceFontNewLib, "sceFontNewLib", 'x', "xx", HLE_CLEAR_STACK_BYTES, 0x5A0 },
+	{ 0x574B6FBC, &Wrap_sceFontDoneLib, "sceFontDoneLib", 'i', "x", HLE_CLEAR_STACK_BYTES, 0x2C },
+	{ 0x48293280, &Wrap_sceFontSetResolution, "sceFontSetResolution", 'i', "xff" },
+	{ 0x27F6E642, &Wrap_sceFontGetNumFontList, "sceFontGetNumFontList", 'i', "xx" },
+	{ 0xBC75D85B, &Wrap_sceFontGetFontList, "sceFontGetFontList", 'i', "xxi", HLE_CLEAR_STACK_BYTES, 0x31C },
+	{ 0x099EF33C, &Wrap_sceFontFindOptimumFont, "sceFontFindOptimumFont", 'i', "xxx", HLE_CLEAR_STACK_BYTES, 0xF0 },
+	{ 0x681E61A7, &Wrap_sceFontFindFont, "sceFontFindFont", 'i', "xxx", HLE_CLEAR_STACK_BYTES, 0x40 },
+	{ 0x2F67356A, &Wrap_sceFontCalcMemorySize, "sceFontCalcMemorySize", 'i', "" },
+	{ 0x5333322D, &Wrap_sceFontGetFontInfoByIndexNumber, "sceFontGetFontInfoByIndexNumber", 'i', "xxx", HLE_CLEAR_STACK_BYTES, 0x20 },
+	{ 0xA834319D, &Wrap_sceFontOpen, "sceFontOpen", 'x', "xxxp", HLE_CLEAR_STACK_BYTES, 0x460 },
+	{ 0x57FCB733, &Wrap_sceFontOpenUserFile, "sceFontOpenUserFile", 'x', "xsxp" },
+	{ 0xBB8E7FE6, &Wrap_sceFontOpenUserMemory, "sceFontOpenUserMemory", 'x', "xxxp", HLE_CLEAR_STACK_BYTES, 0x440 /*from JPCSP*/ },
+	{ 0x3AEA8CB6, &Wrap_sceFontClose, "sceFontClose", 'i', "x", HLE_CLEAR_STACK_BYTES, 0x54 },
+	{ 0x0DA7535E, &Wrap_sceFontGetFontInfo, "sceFontGetFontInfo", 'i', "xx" },
+	{ 0xDCC80C2F, &Wrap_sceFontGetCharInfo, "sceFontGetCharInfo", 'i', "xxx", HLE_CLEAR_STACK_BYTES, 0x110 },
+	{ 0xAA3DE7B5, &Wrap_sceFontGetShadowInfo, "sceFontGetShadowInfo", 'i', "xxx", HLE_CLEAR_STACK_BYTES, 0x150 },
+	{ 0x5C3E4A9E, &Wrap_sceFontGetCharImageRect, "sceFontGetCharImageRect", 'i', "xxx", HLE_CLEAR_STACK_BYTES, 0x120 },
+	{ 0x48B06520, &Wrap_sceFontGetShadowImageRect, "sceFontGetShadowImageRect", 'i', "xxx", HLE_CLEAR_STACK_BYTES, 0x150 },
+	{ 0x980F4895, &Wrap_sceFontGetCharGlyphImage, "sceFontGetCharGlyphImage", 'i', "xxx", HLE_CLEAR_STACK_BYTES, 0x120 },
+	{ 0xCA1E6945, &Wrap_sceFontGetCharGlyphImage_Clip, "sceFontGetCharGlyphImage_Clip", 'i', "xxxiiii", HLE_CLEAR_STACK_BYTES, 0x130 },
+	{ 0x74B21701, &Wrap_sceFontPixelToPointH, "sceFontPixelToPointH", 'f', "ifx", HLE_CLEAR_STACK_BYTES, 0x10 },
+	{ 0xF8F0752E, &Wrap_sceFontPixelToPointV, "sceFontPixelToPointV", 'f', "ifx", HLE_CLEAR_STACK_BYTES, 0x10 },
+	{ 0x472694CD, &Wrap_sceFontPointToPixelH, "sceFontPointToPixelH", 'f', "ifx" },
+	{ 0x3C4B7E82, &Wrap_sceFontPointToPixelV, "sceFontPointToPixelV", 'f', "ifx" },
+	{ 0xEE232411, &Wrap_sceFontSetAltCharacterCode, "sceFontSetAltCharacterCode", 'i', "xx" },
+	{ 0x568BE516, &Wrap_sceFontGetShadowGlyphImage, "sceFontGetShadowGlyphImage", 'i', "xxx", HLE_CLEAR_STACK_BYTES, 0x160 },
+	{ 0x5DCF6858, &Wrap_sceFontGetShadowGlyphImage_Clip, "sceFontGetShadowGlyphImage_Clip", 'i', "xxxiiii", HLE_CLEAR_STACK_BYTES, 0x170 },
+	{ 0x02D7F94B, &Wrap_sceFontFlush, "sceFontFlush", 'i', "x" }
 };
 
 void Register_sceFont() {

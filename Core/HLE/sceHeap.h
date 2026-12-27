@@ -19,7 +19,7 @@
  * on the disc themselves and that appears in no firmware dump, so we let the game's own module run
  * and this HLE is only a fallback for the rare game that imports it without shipping it, and for
  * old savestates - whose syscall opcodes index these tables, which is why nothing here is removed.
- * See AlwaysDisableHLEFlags in Core/HLE/HLE.cpp. */
+ * See REAL_LIBRARIES in Core/HLE/HLE.c. */
 
 #pragma once
 

@@ -2118,6 +2118,15 @@ void gpu_memory_changed(u32 address, int size) {
 	gpu->InvalidateCache(address, size, GPU_INVALIDATE_HINT);
 }
 
+void gpu_all_memory_changed() {
+	gpu->InvalidateCache(0, -1, GPU_INVALIDATE_ALL);
+}
+
+void gpu_reinitialize() {
+	if (gpu)
+		gpu->Reinitialize();
+}
+
 void gpu_run_own_list(u32 list, u32 end, u32 args) {
 	gpu->EnableInterrupts(false);
 	hleCall(sceGe_user, u32, sceGeListEnQueue, list, end, -1, args);

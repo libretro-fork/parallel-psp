@@ -9,19 +9,13 @@
 #include <sstream>
 
 #include "Common/File/Path.h"
+#include "Core/HLE/KernelC.h"
 #include "Core/MemMap.h"
-
-class PointerWrap;
-
-void __CheatInit();
-void __CheatShutdown();
-void __CheatDoState(PointerWrap &p);
 
 struct CheatLine {
 	uint32_t part1;
 	uint32_t part2;
 };
-
 
 struct CheatCode {
 	std::string name;

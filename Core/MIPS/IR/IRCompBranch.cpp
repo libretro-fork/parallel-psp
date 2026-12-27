@@ -445,7 +445,7 @@ void IRFrontend::Comp_Syscall(MIPSOpcode op) {
 	FlushAll();
 
 	RestoreRoundingMode();
-	const HLEFunction *func = GetSyscallFunctionData(op, js.compilerPC);
+	const HLEFunction *func = GetSyscallFunctionData(op.encoding, js.compilerPC);
 	if (func) {
 		ir.Write(IROp::Syscall, 0, 0, 0, op.encoding);
 	} else {

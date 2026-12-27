@@ -24,6 +24,4 @@ namespace SaveState {
 	struct SaveStart {
 		void DoState(PointerWrap &p);
 	};
-
-	void Init();
 }  // namespace SaveState

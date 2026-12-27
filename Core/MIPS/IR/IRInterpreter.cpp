@@ -1264,7 +1264,7 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 		{
 			// If we get here, the syscall is valid.
 			MIPSOpcode op(inst->constant);
-			CallSyscall(op);
+			CallSyscall(op.encoding);
 			if (coreState != CORE_RUNNING_CPU) {
 				CoreTiming::ForceCheck(mips);
 			}

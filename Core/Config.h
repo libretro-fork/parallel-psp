@@ -77,7 +77,7 @@ public:
 	// General
 	bool bEnableLogging;
 	bool bEnableFileLogging;
-	int iDumpFileTypes;  // DumpFileType bitflag enum
+	int iDumpFileTypes;  // DUMP_*
 
 	// Core
 	bool bIgnoreBadMemAccess;

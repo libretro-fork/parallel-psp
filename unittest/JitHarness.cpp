@@ -121,7 +121,7 @@ bool TestJit() {
 			*p++ = lines[j].op;
 	}
 
-	*p++ = MIPS_MAKE_SYSCALL("UnitTestFakeSyscalls", "UnitTestTerminator");
+	*p++ = hle_syscall_op_by_name("UnitTestFakeSyscalls", "UnitTestTerminator");
 	*p++ = MIPS_MAKE_BREAK(1);
 	*p++ = MIPS_MAKE_JR_RA();
 

@@ -65,9 +65,6 @@ struct ReplacementTableEntry {
 	s32 hookOffset;
 };
 
-void Replacement_Init();
-void Replacement_Shutdown();
-
 const ReplacementTableEntry *GetReplacementFunc(size_t index);
 
 void WriteReplaceInstructions(u32 address, u64 hash, int size);

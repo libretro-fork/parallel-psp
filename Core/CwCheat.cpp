@@ -259,7 +259,8 @@ void __CheatShutdown() {
 	__CheatStop();
 }
 
-void __CheatDoState(PointerWrap &p) {
+void __CheatDoState(PointerWrap *wrap) {
+	PointerWrap &p = *wrap;
 	auto s = p.Section("CwCheat", 0, 2);
 	if (!s) {
 		// A savestate from before this section existed. Registering the event type isn't enough -

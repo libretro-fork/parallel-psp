@@ -52,6 +52,7 @@ SOURCES_CXX += \
 	$(COMMONDIR)/Data/Random/MersenneTwister.c \
 	$(COMMONDIR)/Data/Encoding/Utf8Char.c \
 	$(COMMONDIR)/Data/Format/IniFile.cpp \
+	$(COMMONDIR)/Data/Format/IniRead.c \
 	$(COMMONDIR)/Data/Format/JsonRead.c \
 	$(COMMONDIR)/Data/Format/PNGLoad.c \
 	$(COMMONDIR)/Data/Format/ZIMLoad.c \
@@ -244,9 +245,10 @@ SOURCES_CXX += \
 	       $(COREDIR)/FileSystems/MetaFileSystem.c \
 	       $(COREDIR)/FileSystems/VirtualDiscFileSystem.c \
 	       $(COREDIR)/Font/PGF.cpp \
-	       $(COREDIR)/HLE/HLE.cpp \
+	       $(COREDIR)/HLE/HLE.c \
+	       $(COREDIR)/HLE/HLEFormat.c \
 	       $(COREDIR)/HLE/KUBridge.c \
-	       $(COREDIR)/HLE/Plugins.cpp \
+	       $(COREDIR)/HLE/Plugins.c \
 	       $(COREDIR)/HLE/sceSha256.c \
 	       $(COREDIR)/HLE/sceSircs.c \
 	       $(COREDIR)/HLE/sceG729.c \
@@ -256,7 +258,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/KernelWait.c \
 	       $(COREDIR)/HLE/ReplaceTables.cpp \
 	       $(COREDIR)/HLE/HLEHelperThread.c \
-	       $(COREDIR)/HLE/HLETables.cpp \
+	       $(COREDIR)/HLE/HLETables.c \
 	       $(COREDIR)/HLE/AtracCtx.c \
 	       $(COREDIR)/HLE/AtracCtx2.c \
 	       $(COREDIR)/HLE/sceAdler.c \
@@ -292,7 +294,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceMpegbase.c \
 	       $(COREDIR)/HLE/scePsmf.c \
 	       $(COREDIR)/HLE/sceVideocodec.c \
-	       $(COREDIR)/HLE/sceKernel.cpp \
+	       $(COREDIR)/HLE/sceKernel.c \
 	       $(COREDIR)/HLE/UidList.c \
 	       $(COREDIR)/HLE/ThreadQueue.c \
 	       $(COREDIR)/HLE/HLECalls.c \
@@ -302,7 +304,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceKernelInterrupt.c \
 	       $(COREDIR)/HLE/sceKernelMbx.c \
 	       $(COREDIR)/HLE/sceKernelMemory.c \
-	       $(COREDIR)/HLE/sceKernelModule.cpp \
+	       $(COREDIR)/HLE/sceKernelModule.c \
 	       $(COREDIR)/HLE/sceKernelMsgPipe.c \
 	       $(COREDIR)/HLE/sceKernelMutex.c \
 	       $(COREDIR)/HLE/sceKernelSemaphore.c \

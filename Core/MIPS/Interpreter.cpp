@@ -242,7 +242,7 @@ namespace MIPSInt {
 		mips->inDelaySlot = false;
 		// HLE code is host code - it must not run under the guest's rounding mode.
 		RestoreHostRoundingMode();
-		CallSyscallWithPC(op, syscallPC);
+		CallSyscallWithPC(op.encoding, syscallPC);
 		ApplyHostRoundingMode(mips);
 	}
 

@@ -136,8 +136,8 @@ static std::string saveStateInitialGitVersion;
 
 		MemoryStick_DoState(&p);
 		currentMIPS->DoState(p);
-		HLEDoState(p);
-		__KernelDoState(p);
+		HLEDoState(&p);
+		__KernelDoState(&p);
 		// RetroArch owns achievements. Consume old client data without restoring it.
 		{
 			auto achievements = p.Section("Achievements", 0, 1);
@@ -169,9 +169,9 @@ static std::string saveStateInitialGitVersion;
 		}
 	}
 
-	void Init() {
-		saveStateGeneration = 0;
-		saveStateInitialGitVersion.clear();
-	}
-
 }  // namespace SaveState
+
+void save_state_init() {
+	SaveState::saveStateGeneration = 0;
+	SaveState::saveStateInitialGitVersion.clear();
+}

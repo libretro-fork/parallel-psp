@@ -129,7 +129,7 @@ static void RunCase(int mode, bool swizzle, int frameWidth, int srcW, int srcH,
 }
 
 static u32 Call(u32 nid, u32 a0, u32 a1) {
-	const HLEFunction *func = GetHLEFunc("scePsmf", nid);
+	const HLEFunction *func = GetSyscallFunctionData(hle_syscall_op("scePsmf", nid), 0);
 	currentMIPS->r[MIPS_REG_A0] = a0;
 	currentMIPS->r[MIPS_REG_A1] = a1;
 	func->func();

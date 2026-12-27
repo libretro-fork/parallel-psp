@@ -67,6 +67,8 @@ add_library(Common STATIC
 	Data/Encoding/Utf8Char.c
 	Data/Encoding/Utf8Char.h
 	Data/Format/IniFile.cpp
+	Data/Format/IniRead.c
+	Data/Format/IniRead.h
 	Data/Format/IniFile.h
 	Data/Format/JsonRead.h
 	Data/Format/JsonRead.c

@@ -26,7 +26,6 @@
 #include "Common/Serialize/SerializeMap.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/ErrorCodes.h"
-#include "Core/HLE/FunctionWrappers.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/CoreParameter.h"
 #include "Core/CoreTiming.h"
@@ -230,7 +229,8 @@ struct GeInterruptData_v1 {
 	u32 pc;
 };
 
-void __GeDoState(PointerWrap &p) {
+void __GeDoState(PointerWrap *wrap) {
+	PointerWrap &p = *wrap;
 	auto s = p.Section("sceGe", 1, 2);
 	if (!s)
 		return;
@@ -622,25 +622,45 @@ static u32 sceGeEdramSetAddrTranslation(u32 new_size) {
 	return hleLogDebug(Log::sceGe, gpu->SetAddrTranslation(new_size));
 }
 
-const HLEFunction sceGe_user[] = {
-	{0XE47E40E4, &WrapU_V<sceGeEdramGetAddr>,            "sceGeEdramGetAddr",            'x', ""    },
-	{0XAB49E76A, &WrapU_UUIU<sceGeListEnQueue>,          "sceGeListEnQueue",             'x', "xxip"},
-	{0X1C0D95A6, &WrapU_UUIU<sceGeListEnQueueHead>,      "sceGeListEnQueueHead",         'x', "xxip"},
-	{0XE0D68148, &WrapI_UU<sceGeListUpdateStallAddr>,    "sceGeListUpdateStallAddr",     'i', "xx"  },
-	{0X03444EB4, &WrapI_UU<sceGeListSync>,               "sceGeListSync",                'x', "xx"  },
-	{0XB287BD61, &WrapU_U<sceGeDrawSync>,                "sceGeDrawSync",                'x', "x"   },
-	{0XB448EC0D, &WrapI_UU<sceGeBreak>,                  "sceGeBreak",                   'i', "xx"  },
-	{0X4C06E472, &WrapI_V<sceGeContinue>,                "sceGeContinue",                'i', ""    },
-	{0XA4FC06A4, &WrapU_U<sceGeSetCallback>,             "sceGeSetCallback",             'i', "p"   },
-	{0X05DB22CE, &WrapI_U<sceGeUnsetCallback>,           "sceGeUnsetCallback",           'i', "x"   },
-	{0X1F6752AD, &WrapU_V<sceGeEdramGetSize>,            "sceGeEdramGetSize",            'x', ""    },
-	{0XB77905EA, &WrapU_U<sceGeEdramSetAddrTranslation>, "sceGeEdramSetAddrTranslation", 'x', "x"   },
-	{0XDC93CFEF, &WrapU_I<sceGeGetCmd>,                  "sceGeGetCmd",                  'x', "i"   },
-	{0X57C8945B, &WrapI_IU<sceGeGetMtx>,                 "sceGeGetMtx",                  'i', "ip"  },
-	{0X438A385A, &WrapU_U<sceGeSaveContext>,             "sceGeSaveContext",             'x', "x"   },
-	{0X0BF608FB, &WrapU_U<sceGeRestoreContext>,          "sceGeRestoreContext",          'x', "x"   },
-	{0X5FB86AB0, &WrapI_U<sceGeListDeQueue>,             "sceGeListDeQueue",             'i', "x"   },
-	{0XE66CB92E, &WrapI_IU<sceGeGetStack>,               "sceGeGetStack",                'i', "ix"  },
+HLE_WRAP0(HLE_RET, sceGeEdramGetAddr)
+HLE_WRAP4(HLE_RET, sceGeListEnQueue, N, N, N, N)
+HLE_WRAP4(HLE_RET, sceGeListEnQueueHead, N, N, N, N)
+HLE_WRAP2(HLE_RET, sceGeListUpdateStallAddr, N, N)
+HLE_WRAP2(HLE_RET, sceGeListSync, N, N)
+HLE_WRAP1(HLE_RET, sceGeDrawSync, N)
+HLE_WRAP2(HLE_RET, sceGeBreak, N, N)
+HLE_WRAP0(HLE_RET, sceGeContinue)
+HLE_WRAP1(HLE_RET, sceGeSetCallback, N)
+HLE_WRAP1(HLE_RET, sceGeUnsetCallback, N)
+HLE_WRAP0(HLE_RET, sceGeEdramGetSize)
+HLE_WRAP1(HLE_RET, sceGeEdramSetAddrTranslation, N)
+HLE_WRAP1(HLE_RET, sceGeGetCmd, N)
+HLE_WRAP2(HLE_RET, sceGeGetMtx, N, N)
+HLE_WRAP1(HLE_RET, sceGeSaveContext, N)
+HLE_WRAP1(HLE_RET, sceGeRestoreContext, N)
+HLE_WRAP1(HLE_RET, sceGeListDeQueue, N)
+HLE_WRAP2(HLE_RET, sceGeGetStack, N, N)
+
+static const HLEFunction sceGe_user[] =
+{
+	{ 0xE47E40E4, &Wrap_sceGeEdramGetAddr, "sceGeEdramGetAddr", 'x', "" },
+	{ 0xAB49E76A, &Wrap_sceGeListEnQueue, "sceGeListEnQueue", 'x', "xxip" },
+	{ 0x1C0D95A6, &Wrap_sceGeListEnQueueHead, "sceGeListEnQueueHead", 'x', "xxip" },
+	{ 0xE0D68148, &Wrap_sceGeListUpdateStallAddr, "sceGeListUpdateStallAddr", 'i', "xx" },
+	{ 0x03444EB4, &Wrap_sceGeListSync, "sceGeListSync", 'x', "xx" },
+	{ 0xB287BD61, &Wrap_sceGeDrawSync, "sceGeDrawSync", 'x', "x" },
+	{ 0xB448EC0D, &Wrap_sceGeBreak, "sceGeBreak", 'i', "xx" },
+	{ 0x4C06E472, &Wrap_sceGeContinue, "sceGeContinue", 'i', "" },
+	{ 0xA4FC06A4, &Wrap_sceGeSetCallback, "sceGeSetCallback", 'i', "p" },
+	{ 0x05DB22CE, &Wrap_sceGeUnsetCallback, "sceGeUnsetCallback", 'i', "x" },
+	{ 0x1F6752AD, &Wrap_sceGeEdramGetSize, "sceGeEdramGetSize", 'x', "" },
+	{ 0xB77905EA, &Wrap_sceGeEdramSetAddrTranslation, "sceGeEdramSetAddrTranslation", 'x', "x" },
+	{ 0xDC93CFEF, &Wrap_sceGeGetCmd, "sceGeGetCmd", 'x', "i" },
+	{ 0x57C8945B, &Wrap_sceGeGetMtx, "sceGeGetMtx", 'i', "ip" },
+	{ 0x438A385A, &Wrap_sceGeSaveContext, "sceGeSaveContext", 'x', "x" },
+	{ 0x0BF608FB, &Wrap_sceGeRestoreContext, "sceGeRestoreContext", 'x', "x" },
+	{ 0x5FB86AB0, &Wrap_sceGeListDeQueue, "sceGeListDeQueue", 'i', "x" },
+	{ 0xE66CB92E, &Wrap_sceGeGetStack, "sceGeGetStack", 'i', "ix" }
 };
 
 void Register_sceGe_user() {

@@ -68,15 +68,10 @@ Core/ConfigSettings.cpp
 Core/CoreTiming.cpp
 Core/CwCheat.cpp
 Core/Font/PGF.cpp
-Core/HLE/HLE.cpp
-Core/HLE/HLETables.cpp
-Core/HLE/Plugins.cpp
 Core/HLE/ReplaceTables.cpp
 Core/HLE/sceDisplay.cpp
 Core/HLE/sceFont.cpp
 Core/HLE/sceGe.cpp
-Core/HLE/sceKernel.cpp
-Core/HLE/sceKernelModule.cpp
 Core/MIPS/ARM/ArmAsm.cpp
 Core/MIPS/ARM/ArmCompALU.cpp
 Core/MIPS/ARM/ArmCompBranch.cpp

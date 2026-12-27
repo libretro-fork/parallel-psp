@@ -89,7 +89,7 @@ int coretiming_register(const char *name, coretiming_callback_t callback)
 	callbacks[callback_count] = callback;
 	return callback_count;
 }
-void coretiming_restore(int id, const char *name, coretiming_callback_t callback) { (void)name; callbacks[id & 3] = callback; }
+int coretiming_restore(int id, const char *name, coretiming_callback_t callback) { (void)name; callbacks[id & 3] = callback; return id; }
 void coretiming_schedule(s64 cycles, int id, u64 userdata) { event = callbacks[id & 3]; event_at = now + (u64)CYCLES_TO_US(cycles) + 1; event_data = userdata; }
 s64 coretiming_unschedule(int id, u64 userdata) { (void)id; (void)userdata; event_at = 0; return 0; }
 SceUID __KernelGetCurThread(void) { return THREAD; }

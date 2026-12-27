@@ -4,7 +4,7 @@
 #include <vector>
 
 #include "Common/Serialize/Serializer.h"
-#include "Core/CoreTiming.h"
+#include "Core/CoreTimingC.h"
 #include "Core/HLE/sceVideocodec.h"
 #include "Core/MIPS/MIPS.h"
 
@@ -21,12 +21,12 @@ static std::vector<u8> Save() {
 
 int main() {
 	int failures = 0;
-	CoreTiming::Init(currentMIPS);
+	coretiming_init();
 	__VideocodecInit();
 
 	// A 5ms job, then 2ms on: 3ms of it left.
 	const int first = MEScheduleJob(5000);
-	currentMIPS->downcount -= (int)usToCycles(2000);
+	currentMIPS->downcount -= (int)US_TO_CYCLES(2000);
 	std::vector<u8> state = Save();
 	const int straight = MEScheduleJob(1000);
 

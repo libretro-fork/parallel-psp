@@ -200,7 +200,7 @@ void __SasDoState(PointerWrap *p)
 		mix_event = -1;
 		stop_thread();
 	}
-	coretiming_restore(mix_event, "SasMix", mix_finish);
+	mix_event = coretiming_restore(mix_event, "SasMix", mix_finish);
 	state_section_end(p, "sceSas");
 }
 

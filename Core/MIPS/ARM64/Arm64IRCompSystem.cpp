@@ -19,10 +19,9 @@
 // In other words, PPSSPP_ARCH(ARM64) || DISASM_ALL.
 #if PPSSPP_ARCH(ARM64)
 #include "Core/Core.h"
-#include "Core/HLE/HLE.h"
+#include "Core/HLE/HLEC.h"
 #include "Core/HLE/ReplaceTables.h"
 #include "Core/MemMap.h"
-#include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/MIPS/IR/IRInterpreter.h"
 #include "Core/MIPS/ARM64/Arm64IRJit.h"
 #include "Core/MIPS/ARM64/Arm64IRRegCache.h"

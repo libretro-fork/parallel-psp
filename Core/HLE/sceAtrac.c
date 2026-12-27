@@ -312,7 +312,7 @@ void __AtracDoState(PointerWrap *p)
 		/* The state doesn't have it, so the id it got at boot may belong to another event in there. */
 		output_event = -1;
 	}
-	coretiming_restore(output_event, "AtracOutput", write_output);
+	output_event = coretiming_restore(output_event, "AtracOutput", write_output);
 	state_section_end(p, "sceAtrac");
 }
 

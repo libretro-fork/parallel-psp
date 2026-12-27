@@ -104,7 +104,6 @@ namespace MIPSComp {
 		virtual void Comp_Vbfy(MIPSOpcode op) = 0;
 		virtual void Comp_DoNothing(MIPSOpcode op) = 0;
 
-		virtual int Replace_fabsf() = 0;
 	};
 
 	class JitInterface {
@@ -140,7 +139,6 @@ namespace MIPSComp {
 	};
 
 	typedef void (MIPSFrontendInterface::*MIPSCompileFunc)(MIPSOpcode opcode);
-	typedef int (MIPSFrontendInterface::*MIPSReplaceFunc)();
 
 	struct BranchInfo {
 		BranchInfo(u32 pc, MIPSOpcode op, MIPSOpcode delaySlotOp, bool andLink, bool likely);

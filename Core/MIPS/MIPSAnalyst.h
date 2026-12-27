@@ -1,78 +1,45 @@
-// Copyright (c) 2012- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* What code does, for the jits and for replacing functions (see MIPSC.h). Instructions are as they are in memory. */
 
 #pragma once
 
-#include <string>
-#include <vector>
+#include <boolean.h>
 
-#include "Common/CommonTypes.h"
-#include "Common/File/Path.h"
-#include "Core/MIPS/MIPS.h"
+#include "Core/MIPS/MIPSC.h"
 
-namespace MIPSAnalyst {
-	const int MIPS_NUM_GPRS = 32;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-	struct RegisterAnalysisResults {
-		bool used;
-		int firstRead;
-		int lastRead;
-		int firstWrite;
-		int lastWrite;
-		int firstReadAsAddr;
-		int lastReadAsAddr;
+/* This tells us if the reg is used within intrs of addr (also includes likely delay slots.) */
+bool mips_is_register_used(enum MIPSGPReg reg, u32 addr, int instrs);
+/* This tells us if the reg is clobbered within intrs of addr (e.g. it is surely not used.) */
+bool mips_is_register_clobbered(enum MIPSGPReg reg, u32 addr, int instrs);
 
-		int readCount;
-		int writeCount;
-		int readAsAddrCount;
+/* Whether the instruction in a branch's delay slot may run before it. Not if it changes one of
+ * those registers, or is a branch. */
+bool mips_delay_slot_nice_reg(u32 branch, u32 op, enum MIPSGPReg reg1, enum MIPSGPReg reg2);
+/* The same for a branch on the VFPU's or FPU's condition. */
+bool mips_delay_slot_nice_vfpu(u32 op);
+bool mips_delay_slot_nice_fpu(u32 op);
+bool mips_is_syscall(u32 op);
 
-
-	};
-
-	struct AnalysisResults {
-		RegisterAnalysisResults r[MIPS_NUM_GPRS];
-	};
-
-	// This tells us if the reg is used within intrs of addr (also includes likely delay slots.)
-	bool IsRegisterUsed(MIPSGPReg reg, u32 addr, int instrs);
-	// This tells us if the reg is clobbered within intrs of addr (e.g. it is surely not used.)
-	bool IsRegisterClobbered(MIPSGPReg reg, u32 addr, int instrs);
-
-	struct AnalyzedFunction {
-		u32 start = 0;
-		u32 end = 0;
-		u64 hash = 0;
-		u32 size = 0;
-		bool hasHash = false;
-		bool usesVFPU = false;
-	};
-
-	void Reset();
-
-	// Finds the functions in a range of code. endAddr is exclusive.
-	void ScanForFunctions(u32 startAddr, u32 endAddr);
-	void ForgetFunctions(u32 startAddr, u32 endAddr);
-
-	MIPSGPReg GetOutGPReg(MIPSOpcode op);
-	bool ReadsFromGPReg(MIPSOpcode op, MIPSGPReg reg);
-	bool IsDelaySlotNiceReg(MIPSOpcode branchOp, MIPSOpcode op, MIPSGPReg reg1, MIPSGPReg reg2 = MIPS_REG_ZERO);
-	bool IsDelaySlotNiceVFPU(MIPSOpcode branchOp, MIPSOpcode op);
-	bool IsDelaySlotNiceFPU(MIPSOpcode branchOp, MIPSOpcode op);
-	bool IsSyscall(MIPSOpcode op);
-
-
-}	// namespace MIPSAnalyst
+#ifdef __cplusplus
+}
+#endif

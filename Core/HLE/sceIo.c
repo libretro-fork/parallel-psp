@@ -780,9 +780,9 @@ void __IoDoState(PointerWrap *p)
 	results_do_state(p);
 	STATE_DO(p, fds);
 	STATE_DO(p, asyncNotifyEvent);
-	coretiming_restore(asyncNotifyEvent, "IoAsyncNotify", async_notify);
+	asyncNotifyEvent = coretiming_restore(asyncNotifyEvent, "IoAsyncNotify", async_notify);
 	STATE_DO(p, syncNotifyEvent);
-	coretiming_restore(syncNotifyEvent, "IoSyncNotify", sync_notify);
+	syncNotifyEvent = coretiming_restore(syncNotifyEvent, "IoSyncNotify", sync_notify);
 	uid_list_do_state(p, &stickCallbacks);
 	uid_list_do_state(p, &stickFatCallbacks);
 

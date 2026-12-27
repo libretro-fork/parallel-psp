@@ -27,7 +27,7 @@
 #include "Core/MemMap.h"
 #include "Core/System.h"
 #include "Core/MIPS/MIPS.h"
-#include "Core/CoreTiming.h"
+#include "Core/CoreTimingC.h"
 #include "Common/MemoryUtil.h"
 
 #include "Core/MIPS/JitCommon/JitCommon.h"
@@ -120,8 +120,7 @@ void Jit::GenerateFixedCode(JitOptions &jo) {
 
 	outerLoop = GetCodePtr();
 		RestoreRoundingMode(true);
-		LEA(PTRBITS, ECX, MDisp(CTXREG, -(s32)offsetof(MIPSState, f[0])));  // Adjust to get the real pointer.
-		ABI_CallFunctionR(reinterpret_cast<void *>(&CoreTiming::Advance), ECX);
+		ABI_CallFunction(reinterpret_cast<void *>(&coretiming_advance));
 		ApplyRoundingMode(true);
 		FixupBranch skipToCoreStateCheck = J();  //skip the downcount check
 

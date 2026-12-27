@@ -689,6 +689,31 @@ bool config_plugins_dir(char *out, size_t size) {
 	return dir.size() < size;
 }
 
+bool config_cheats() {
+	return g_Config.bEnableCheats;
+}
+
+int config_cheat_refresh_ms() {
+	return g_Config.iCwCheatRefreshIntervalMs;
+}
+
+int config_frame_skip() {
+	return g_Config.iFrameSkip;
+}
+
+bool config_skip_buffer_effects() {
+	return g_Config.bSkipBufferEffects;
+}
+
+bool config_every_frame() {
+	return !g_Config.bSkipBufferEffects &&
+		((g_Config.bRenderDuplicateFrames && g_Config.iFrameSkip == 0) || g_Config.bShaderChainRequires60FPS);
+}
+
+int config_refresh_rate() {
+	return g_Config.iDisplayRefreshRate;
+}
+
 int config_dump_types() {
 	return g_Config.iDumpFileTypes;
 }

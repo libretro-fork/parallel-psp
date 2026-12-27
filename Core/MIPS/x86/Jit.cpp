@@ -28,11 +28,9 @@
 #include "Core/Core.h"
 #include "Core/MemMap.h"
 #include "Core/System.h"
-#include "Core/CoreTiming.h"
 #include "Core/Config.h"
 #include "Common/LogOnce.h"
 #include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/Interpreter.h"
 #include "Core/MIPS/MIPSTables.h"
@@ -450,8 +448,6 @@ void Jit::Comp_ReplacementFunc(MIPSOpcode op) {
 		return;
 	}
 
-	const bool disabled = (entry->flags & REPFLAG_DISABLED) != 0;
-
 	// Hack for old savestates: Avoid stack overflow (MIPSCompileOp/CompReplacementFunc)
 	// Not sure about the cause.
 	Memory::Opcode origInstruction = Memory::Read_Instruction(GetCompilerPC(), true);
@@ -460,56 +456,36 @@ void Jit::Comp_ReplacementFunc(MIPSOpcode op) {
 		return;
 	}
 
-	if (disabled) {
-		MIPSCompileOp(origInstruction, this);
-	} else if (entry->jitReplaceFunc) {
-		MIPSReplaceFunc repl = entry->jitReplaceFunc;
-		int cycles = (this->*repl)();
+	FlushAll();
 
-		if (entry->flags & (REPFLAG_HOOKENTER | REPFLAG_HOOKEXIT)) {
-			// Compile the original instruction at this address.  We ignore cycles for hooks.
-			MIPSCompileOp(origInstruction, this);
-		} else {
-			FlushAll();
-			MOV(32, R(ECX), MIPSSTATE_VAR(r[MIPS_REG_RA]));
-			js.downcountAmount += cycles;
-			WriteExitDestInReg(ECX);
-			js.compiling = false;
-		}
-	} else if (entry->replaceFunc) {
-		FlushAll();
+	// Standard function call, nothing fancy.
+	// The function returns the number of cycles it took in EAX.
+	MOV(32, MIPSSTATE_VAR(pc), Imm32(GetCompilerPC()));
+	RestoreRoundingMode();
+	ABI_CallFunction(entry->replaceFunc);
 
-		// Standard function call, nothing fancy.
-		// The function returns the number of cycles it took in EAX.
-		MOV(32, MIPSSTATE_VAR(pc), Imm32(GetCompilerPC()));
-		RestoreRoundingMode();
-		ABI_CallFunction(entry->replaceFunc);
-
-		if (entry->flags & (REPFLAG_HOOKENTER | REPFLAG_HOOKEXIT)) {
-			// Compile the original instruction at this address.  We ignore cycles for hooks.
-			ApplyRoundingMode();
-			MIPSCompileOp(Memory::Read_Instruction(GetCompilerPC(), true), this);
-		} else {
-			CMP(32, R(EAX), Imm32(0));
-			FixupBranch positive = J_CC(CC_GE);
-
-			MOV(32, R(ECX), MIPSSTATE_VAR(pc));
-			ADD(32, MIPSSTATE_VAR(downcount), R(EAX));
-			FixupBranch done = J();
-
-			SetJumpTarget(positive);
-			MOV(32, R(ECX), MIPSSTATE_VAR(r[MIPS_REG_RA]));
-			SUB(32, MIPSSTATE_VAR(downcount), R(EAX));
-
-			SetJumpTarget(done);
-			ApplyRoundingMode();
-			// Need to set flags again, ApplyRoundingMode destroyed them (and EAX.)
-			SUB(32, MIPSSTATE_VAR(downcount), Imm8(0));
-			WriteExitDestInReg(ECX);
-			js.compiling = false;
-		}
+	if (entry->flags & (REPFLAG_HOOKENTER | REPFLAG_HOOKEXIT)) {
+		// Compile the original instruction at this address.  We ignore cycles for hooks.
+		ApplyRoundingMode();
+		MIPSCompileOp(Memory::Read_Instruction(GetCompilerPC(), true), this);
 	} else {
-		ERROR_LOG(Log::HLE, "Replacement function %s has neither jit nor regular impl", entry->name);
+		CMP(32, R(EAX), Imm32(0));
+		FixupBranch positive = J_CC(CC_GE);
+
+		MOV(32, R(ECX), MIPSSTATE_VAR(pc));
+		ADD(32, MIPSSTATE_VAR(downcount), R(EAX));
+		FixupBranch done = J();
+
+		SetJumpTarget(positive);
+		MOV(32, R(ECX), MIPSSTATE_VAR(r[MIPS_REG_RA]));
+		SUB(32, MIPSSTATE_VAR(downcount), R(EAX));
+
+		SetJumpTarget(done);
+		ApplyRoundingMode();
+		// Need to set flags again, ApplyRoundingMode destroyed them (and EAX.)
+		SUB(32, MIPSSTATE_VAR(downcount), Imm8(0));
+		WriteExitDestInReg(ECX);
+		js.compiling = false;
 	}
 }
 

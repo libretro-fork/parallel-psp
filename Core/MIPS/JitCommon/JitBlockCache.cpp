@@ -28,13 +28,11 @@
 
 #include "Core/Core.h"
 #include "Core/MemMap.h"
-#include "Core/CoreTiming.h"
 #include "Common/LogOnce.h"
 #include "Core/Config.h"
 
 #include "Core/MIPS/MIPS.h"
 #include "Core/MIPS/MIPSTables.h"
-#include "Core/MIPS/MIPSAnalyst.h"
 
 #include "Core/MIPS/JitCommon/JitBlockCache.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"

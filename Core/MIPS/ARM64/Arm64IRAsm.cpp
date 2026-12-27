@@ -20,7 +20,7 @@
 #if PPSSPP_ARCH(ARM64)
 
 #include "Common/Log.h"
-#include "Core/CoreTiming.h"
+#include "Core/CoreTimingC.h"
 #include "Core/MemMap.h"
 #include "Core/MIPS/ARM64/Arm64IRJit.h"
 #include "Core/MIPS/ARM64/Arm64IRRegCache.h"
@@ -160,7 +160,7 @@ void Arm64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 		SaveStaticRegisters();  // Advance can change the downcount, so must save/restore
 		RestoreRoundingMode(true);
 		WriteDebugProfilerStatus(IRProfilerStatus::TIMER_ADVANCE);
-		QuickCallFunctionR(SCRATCH1_64, &CoreTiming::Advance, CTXREG);
+		QuickCallFunction(SCRATCH1_64, &coretiming_advance);
 		WriteDebugProfilerStatus(IRProfilerStatus::IN_JIT);
 		ApplyRoundingMode(true);
 		LoadStaticRegisters();

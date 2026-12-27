@@ -43,7 +43,6 @@
 #include "Core/MemMap.h"
 #include "Core/SaveState.h"
 #include "Core/System.h"
-#include "Core/CoreTiming.h"
 #include "Core/HW/Display.h"
 #include "Core/CwCheat.h"
 #include "Core/PSPLoaders.h"
@@ -96,8 +95,6 @@ struct CheatChange {
    std::string code;
 };
 static MpscQueue<CheatChange> pendingCheats;
-static void ApplyCheatReset();
-static void ApplyCheatSet(unsigned index, bool enabled, const char *code);
 
 static bool libretro_supports_bitmasks = false;
 static bool show_ip_address_options = true;
@@ -1305,9 +1302,9 @@ namespace Libretro {
       // touched here, on the same owner that executes PSP code.
       pendingCheats.Drain([](CheatChange &&change) {
          if (change.reset)
-            ApplyCheatReset();
+            cheats_reset();
          else
-            ApplyCheatSet(change.index, change.enabled, change.code.c_str());
+            cheats_set(change.index, change.enabled, change.code.c_str());
       });
       ctx->SetRenderTarget();
       Draw::DrawContext *draw = ctx->GetDrawContext();
@@ -1938,101 +1935,6 @@ void retro_cheat_reset(void) {
 void retro_cheat_set(unsigned index, bool enabled, const char *code) {
    if (code)
       pendingCheats.Push(CheatChange{ false, index, enabled, code });
-}
-
-static void ApplyCheatReset() {
-   // Init Cheat Engine
-   CWCheatEngine cheatEngineObj(game_id());
-   CWCheatEngine *cheatEngine = &cheatEngineObj;
-   Path file=cheatEngine->CheatFilename();
-
-   // Output cheats to cheat file
-   FILE *outFile = File::OpenCFile(file, "wb");
-   if (outFile != nullptr) {
-      fprintf(outFile, "_S %s\n", game_id());
-      fclose(outFile);
-   }
-
-   g_Config.bReloadCheats = true;
-
-   // Parse and Run the Cheats
-   cheatEngine->ParseCheats();
-   if (cheatEngine->HasCheats()) {
-      cheatEngine->Run();
-   }
-
-}
-
-static void ApplyCheatSet(unsigned index, bool enabled, const char *code) {
-   // Initialize Cheat Engine
-   CWCheatEngine cheatEngineObj(game_id());
-   CWCheatEngine *cheatEngine = &cheatEngineObj;
-   cheatEngine->CreateCheatFile();
-   Path file=cheatEngine->CheatFilename();
-
-   // Read cheats file
-   std::vector<std::string> cheats;
-   std::string cheat_content;
-   FILE *inFile = File::OpenCFile(file, "rb");
-   if (inFile != nullptr) {
-      std::array<uint8_t, 4096> buffer;
-      for (;;) {
-         size_t n = fread(buffer.data(), 1, buffer.size(), inFile);
-         cheat_content.append((const char *)buffer.data(), n);
-         if (n < buffer.size()) {
-            break;
-         }
-      }
-      fclose(inFile);
-   }
-   std::string existing_cheats=ReplaceAll(cheat_content, std::string("\n_C"), std::string("|"));
-   SplitString(existing_cheats, '|', cheats);
-
-   // Generate Cheat String
-   std::stringstream cheat("");
-   cheat << (enabled ? "1 " : "0 ") << index << std::endl;
-   std::string code_str(code);
-   std::vector<std::string> codes;
-   code_str=ReplaceAll(code_str, std::string(" "), std::string("+"));
-   SplitString(code_str, '+', codes);
-   int part=0;
-   for (int i=0; i < codes.size(); i++) {
-      if (codes[i].size() <= 2) {
-         // _L _M ..etc
-         // Assume _L
-      } else if (part == 0) {
-         cheat << "_L " << codes[i] << " ";
-         part++;
-      } else {
-         cheat << codes[i] << std::endl;
-         part=0;
-      }
-   }
-
-   // Add or Replace the Cheat
-   if (index + 1 < cheats.size()) {
-      cheats[index + 1]=cheat.str();
-   } else {
-      cheats.push_back(cheat.str());
-   }
-
-   // Output cheats to cheat file
-   FILE *outFile = File::OpenCFile(file, "wb");
-   if (outFile != nullptr) {
-      fprintf(outFile, "_S %s\n", game_id());
-      for (const std::string &cheat : cheats) {
-         fprintf(outFile, "_C%s\n", cheat.c_str());
-      }
-      fclose(outFile);
-   }
-
-   g_Config.bReloadCheats = true;
-
-   // Parse and Run the Cheats
-   cheatEngine->ParseCheats();
-   if (cheatEngine->HasCheats()) {
-      cheatEngine->Run();
-   }
 }
 
 int system_android_version(void) {

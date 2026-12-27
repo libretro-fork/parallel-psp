@@ -38,10 +38,9 @@
 #include "Core/MemFault.h"
 #include "Core/HDRemaster.h"
 #include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
 #include "Core/System.h"
-#include "Core/HLE/HLE.h"
+#include "Core/HLE/HLEC.h"
 #include "Core/HLE/Plugins.h"
 #include "Core/HLE/ReplaceTables.h"
 #include "Core/HLE/sceDisplay.h"
@@ -51,7 +50,7 @@
 #include "Core/Core.h"
 #include "Core/Util/PathUtil.h"
 #include "Core/Util/PSARUnpack.h"
-#include "Core/CoreTiming.h"
+#include "Core/CoreTimingC.h"
 #include "Core/CoreParameter.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/ConfigC.h"
@@ -352,7 +351,7 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 
 	auto sc = GetI18NCategory(I18NCat::SCREEN);
 
-	MIPSAnalyst::Reset();
+	mips_functions_reset();
 	Replacement_Init();
 
 	// Here we have read the PARAM.SFO, let's see if we need any compatibility overrides.
@@ -394,7 +393,7 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 
 	mipsr4k.Reset();
 
-	CoreTiming::Init(&mipsr4k);
+	coretiming_init();
 
 	DisplayHWInit();
 
@@ -468,7 +467,7 @@ void CPU_Shutdown(bool success) {
 
 	Replacement_Shutdown();
 
-	CoreTiming::Shutdown();
+	coretiming_shutdown();
 	__KernelShutdown();
 	HLEShutdown();
 
@@ -506,11 +505,10 @@ static bool InitGPU(std::string *error_string) {
 			return false;
 		}
 		// The display starts out on sceDisplay's framebuffer, as it is after a savestate load.
-		PSPPointer<u8> topaddr;
-		u32 linesize = 512;
-		GEBufferFormat format = GE_FORMAT_8888;
-		__DisplayGetFramebuf(&topaddr, &linesize, &format, 0);  // The current one, not the latched.
-		gpu->SetDisplayFramebuffer(topaddr.ptr, linesize, format);
+		u32 topaddr;
+		int linesize, format;
+		__DisplayGetFramebuf(&topaddr, &linesize, &format);  // The current one, not the latched.
+		gpu->SetDisplayFramebuffer(topaddr, linesize, (GEBufferFormat)format);
 	}
 	return true;
 }
@@ -693,14 +691,14 @@ void PSP_Shutdown(bool success) {
 void PSP_RunLoopWhileState() {
 	// We just run the CPU until we get to vblank. This will quickly sync up pretty nicely.
 	// The actual number of cycles doesn't matter so much here as we will break due to CORE_NEXTFRAME, most of the time hopefully...
-	int blockTicks = usToCycles(1000000 / 10);
+	int blockTicks = US_TO_CYCLES(1000000 / 10);
 	// Run until CORE_NEXTFRAME
 	PSP_RunLoopFor(blockTicks);
 	// TODO: Check for frame timeout?
 }
 
 void PSP_RunLoopFor(int cycles) {
-	Core_RunLoopUntil(CoreTiming::GetTicks(currentMIPS) + cycles);
+	Core_RunLoopUntil(coretiming_ticks() + cycles);
 }
 
 const CompatFlags *psp_compat_flags() {

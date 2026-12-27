@@ -6,6 +6,7 @@
 #include "Common/StringUtils.h"
 #include "Common/Log.h"
 #include "Core/Util/PathUtil.h"
+#include "Core/Util/PathC.h"
 #include "Core/Config.h"
 
 Path FindConfigFile(const Path &searchPath, std::string_view baseFilename, bool *exists) {
@@ -154,4 +155,8 @@ std::string GetFriendlyPath(Path path, const Path &rootMatch, std::string_view r
 	}
 #endif
 	return path.ToVisualString();
+}
+
+bool psp_directory(const char *name, char *path, size_t size) {
+	return (size_t)snprintf(path, size, "%s", (GetSysDirectory(DIRECTORY_PSP) / name).c_str()) < size;
 }

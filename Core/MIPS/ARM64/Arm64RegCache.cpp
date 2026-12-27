@@ -282,11 +282,11 @@ ARM64Reg Arm64RegCache::FindBestToSpill(bool unusedOnly, bool *clobbered) {
 		// As it's in alloc-order, we know it's not static so we don't need to check for that.
 
 		// Awesome, a clobbered reg.  Let's use it.
-		if (MIPSAnalyst::IsRegisterClobbered(ar[reg].mipsReg, compilerPC_, UNUSED_LOOKAHEAD_OPS)) {
+		if (mips_is_register_clobbered(ar[reg].mipsReg, compilerPC_, UNUSED_LOOKAHEAD_OPS)) {
 			bool canClobber = true;
 			// HI is stored inside the LO reg.  They both have to clobber at the same time.
 			if (ar[reg].mipsReg == MIPS_REG_LO) {
-				canClobber = MIPSAnalyst::IsRegisterClobbered(MIPS_REG_HI, compilerPC_, UNUSED_LOOKAHEAD_OPS);
+				canClobber = mips_is_register_clobbered(MIPS_REG_HI, compilerPC_, UNUSED_LOOKAHEAD_OPS);
 			}
 			if (canClobber) {
 				*clobbered = true;
@@ -295,7 +295,7 @@ ARM64Reg Arm64RegCache::FindBestToSpill(bool unusedOnly, bool *clobbered) {
 		}
 
 		// Not awesome.  A used reg.  Let's try to avoid spilling.
-		if (unusedOnly && MIPSAnalyst::IsRegisterUsed(ar[reg].mipsReg, compilerPC_, UNUSED_LOOKAHEAD_OPS)) {
+		if (unusedOnly && mips_is_register_used(ar[reg].mipsReg, compilerPC_, UNUSED_LOOKAHEAD_OPS)) {
 			continue;
 		}
 

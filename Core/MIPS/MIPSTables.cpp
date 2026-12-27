@@ -27,7 +27,7 @@
 #include "Core/MIPS/InterpreterVFPU.h"
 #include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/MIPSTables.h"
-#include "Core/CoreTiming.h"
+#include "Core/CoreTimingC.h"
 #include "Common/LogOnce.h"
 
 #include "JitCommon/JitCommon.h"
@@ -1001,14 +1001,14 @@ static void RunUntilTicks(MIPSState *mips, u64 globalTicks) {
 			}
 		} while (mips->inDelaySlot);
 
-		if (CoreTiming::GetTicks(currentMIPS) > globalTicks)
+		if (coretiming_ticks() > globalTicks)
 			return;
 	}
 }
 
 int MIPSInterpret_RunUntil(MIPSState *mips, u64 globalTicks) {
 	while (coreState == CORE_RUNNING_CPU) {
-		CoreTiming::Advance(mips);
+		coretiming_advance();
 
 		// The emulated instructions below do their float math with plain host float ops, so the
 		// host FPU has to be in the guest's rounding mode while they run - and back in the normal
@@ -1016,7 +1016,7 @@ int MIPSInterpret_RunUntil(MIPSState *mips, u64 globalTicks) {
 		// inside the run loops (syscalls, replacement functions) restore it themselves.
 		ApplyHostRoundingMode(mips);
 
-		uint64_t ticksLeft = globalTicks - CoreTiming::GetTicks(mips);
+		uint64_t ticksLeft = globalTicks - coretiming_ticks();
 		if (ticksLeft <= mips->downcount) {
 			RunUntilTicks(mips, globalTicks);
 		} else {
@@ -1025,8 +1025,8 @@ int MIPSInterpret_RunUntil(MIPSState *mips, u64 globalTicks) {
 
 		RestoreHostRoundingMode();
 
-		if (CoreTiming::GetTicks(mips) > globalTicks) {
-			// DEBUG_LOG(Log::CPU, "Hit the max ticks, bailing 1 : %llu, %llu", globalTicks, CoreTiming::GetTicks(mips));
+		if (coretiming_ticks() > globalTicks) {
+			// DEBUG_LOG(Log::CPU, "Hit the max ticks, bailing 1 : %llu, %llu", globalTicks, coretiming_ticks());
 			return 1;
 		}
 	}
@@ -1041,6 +1041,10 @@ MIPSInfo MIPSGetInfo(MIPSOpcode op) {
 	} else {
 		return MIPSInfo(BAD_INSTRUCTION);
 	}
+}
+
+u64 mips_op_flags(u32 op) {
+	return MIPSGetInfo(MIPSOpcode(op)).value;
 }
 
 MIPSInterpretFunc MIPSGetInterpretFunc(MIPSOpcode op) {

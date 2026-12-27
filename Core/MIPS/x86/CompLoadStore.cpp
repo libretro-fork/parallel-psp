@@ -19,7 +19,6 @@
 #if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
 
 #include "Core/MemMap.h"
-#include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/Config.h"
 #include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/x86/Jit.h"

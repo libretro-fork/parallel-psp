@@ -19,7 +19,7 @@
 #if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
 
 #include "Common/Log.h"
-#include "Core/CoreTiming.h"
+#include "Core/CoreTimingC.h"
 #include "Core/MemMap.h"
 #include "Core/MIPS/x86/X64IRJit.h"
 #include "Core/MIPS/x86/X64IRRegCache.h"
@@ -159,8 +159,7 @@ void X64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 		SaveStaticRegisters();
 		RestoreRoundingMode(true);
 		WriteDebugProfilerStatus(IRProfilerStatus::TIMER_ADVANCE);
-		LEA(PTRBITS, ECX, MDisp(CTXREG, -(s32)offsetof(MIPSState, f[0])));  // Adjust to get the real pointer.
-		ABI_CallFunctionR(reinterpret_cast<void *>(&CoreTiming::Advance), ECX);
+		ABI_CallFunction(reinterpret_cast<void *>(&coretiming_advance));
 		WriteDebugProfilerStatus(IRProfilerStatus::IN_JIT);
 		ApplyRoundingMode(true);
 		LoadStaticRegisters();

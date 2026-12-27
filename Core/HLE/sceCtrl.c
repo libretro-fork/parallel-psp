@@ -314,7 +314,7 @@ void __CtrlDoState(PointerWrap *p)
 	uid_list_do_state(p, &waitingThreads);
 
 	STATE_DO(p, ctrlTimer);
-	coretiming_restore(ctrlTimer, "CtrlSampleTimer", timer_update);
+	ctrlTimer = coretiming_restore(ctrlTimer, "CtrlSampleTimer", timer_update);
 	state_section_end(p, "sceCtrl");
 }
 

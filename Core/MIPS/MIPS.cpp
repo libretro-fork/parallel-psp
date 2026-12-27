@@ -41,7 +41,6 @@
 #include "Core/Core.h"
 #include "Core/System.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
-#include "Core/CoreTiming.h"
 
 MIPSState mipsr4k;
 MIPSState *currentMIPS = &mipsr4k;

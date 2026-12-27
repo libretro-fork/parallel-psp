@@ -15,11 +15,11 @@
 #include "GPU/GPUState.h"
 #include "Core/Config.h"
 #include "Core/Core.h"
-#include "Core/CoreTiming.h"
+#include "Core/CoreTimingC.h"
 #include "Core/MemMap.h"
 #include "Core/HW/VideoMemory.h"
 #include "Common/LogOnce.h"
-#include "Core/HLE/HLE.h"
+#include "Core/HLE/HLEC.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/sceKernelMemory.h"
 #include "Core/HLE/KernelThreadC.h"
@@ -228,7 +228,7 @@ int GPUCommon::EstimateFillCycles(GEPrimitiveType prim, const void *verts, const
 		}
 	}
 	// Measured at the default clocks; the GE speeds up with the rest of the system.
-	return (int)((float)usToCycles(PowerScaleFromDefaultClock(1000)) * ns / 1000000.0f);
+	return (int)((float)US_TO_CYCLES(PowerScaleFromDefaultClock(1000)) * ns / 1000000.0f);
 }
 
 // How many flips a video range stays known after the last frame written to it.
@@ -330,7 +330,7 @@ u32 GPUCommon::DrawSync(int mode) {
 			return SCE_KERNEL_ERROR_ILLEGAL_CONTEXT;
 		}
 
-		if (drawCompleteTicks > CoreTiming::GetTicks(currentMIPS)) {
+		if (drawCompleteTicks > coretiming_ticks()) {
 			__GeWaitCurrentThread(GPU_SYNC_DRAW, 1, "GeDrawSync");
 		} else {
 			for (int i = 0; i < DisplayListMaxCount; ++i) {
@@ -401,7 +401,7 @@ int GPUCommon::ListSync(int listid, int mode) {
 		return SCE_KERNEL_ERROR_ILLEGAL_CONTEXT;
 	}
 
-	if (dl.waitUntilTicks > CoreTiming::GetTicks(currentMIPS)) {
+	if (dl.waitUntilTicks > coretiming_ticks()) {
 		__GeWaitCurrentThread(GPU_SYNC_LIST, listid, "GeListSync");
 	}
 
@@ -487,7 +487,7 @@ void GPUCommon::ResetMatrices() {
 	gstate_c.Dirty(DIRTY_WORLDMATRIX | DIRTY_VIEWMATRIX | DIRTY_PROJMATRIX | DIRTY_TEXMATRIX | DIRTY_FRAGMENTSHADER_STATE);
 }
 
-u32 GPUCommon::EnqueueList(u32 listpc, u32 stall, int subIntrBase, PSPPointer<PspGeListArgs> args, bool head, bool *runList) {
+u32 GPUCommon::EnqueueList(u32 listpc, u32 stall, int subIntrBase, const PspGeListArgs *args, bool head, bool *runList) {
 	*runList = false;
 
 	// TODO Check the stack values in missing arg and ajust the stack depth
@@ -500,14 +500,14 @@ u32 GPUCommon::EnqueueList(u32 listpc, u32 stall, int subIntrBase, PSPPointer<Ps
 	}
 
 	// If args->size is below 16, it's the old struct without stack info.
-	if (args.IsValid() && args->size >= 16 && args->numStacks >= 256) {
+	if (args && args->size >= 16 && args->numStacks >= 256) {
 		ERROR_LOG(Log::G3D, "invalid stack depth %d", args->numStacks);
 		return SCE_KERNEL_ERROR_INVALID_SIZE;
 	}
 
 	int id = -1;
-	u64 currentTicks = CoreTiming::GetTicks(currentMIPS);
-	u32 stackAddr = args.IsValid() && args->size >= 16 ? (u32)args->stackAddr : 0;
+	u64 currentTicks = coretiming_ticks();
+	u32 stackAddr = args && args->size >= 16 ? (u32)args->stackAddr : 0;
 	// The firmware walks the queue looking for the same list or the same stack, but only minds for newer SDKs.
 	// See docs/sceGe.md.
 	if (sceKernelGetCompiledSdkVersion() > 0x01FFFFFF) {
@@ -574,7 +574,7 @@ u32 GPUCommon::EnqueueList(u32 listpc, u32 stall, int subIntrBase, PSPPointer<Ps
 	dl.bboxResult = false;
 	dl.stackAddr = stackAddr;
 
-	if (args.IsValid() && args->context.IsValid())
+	if (args && Memory::IsValidRange(args->context, 512 * sizeof(u32)))
 		dl.context = args->context;
 	else
 		dl.context = 0;
@@ -839,7 +839,7 @@ inline void GPUCommon::UpdateState(GPURunState state) {
 
 // This is now called when coreState == CORE_RUNNING_GE, in addition to from the various sceGe commands.
 DLResult GPUCommon::ProcessDLQueue() {
-	startingTicks = CoreTiming::GetTicks(currentMIPS);
+	startingTicks = coretiming_ticks();
 	cyclesExecuted = 0;
 
 	// Still busy with earlier work (e.g. the part of a list before its stall address): run the
@@ -875,8 +875,8 @@ DLResult GPUCommon::ProcessDLQueue() {
 		// TODO: Need to be careful when *resuming* a list (when it wasn't from a stall...)
 		currentList = &list;
 
-		if (!list.started && list.context.IsValid()) {
-			gstate.Save(list.context);
+		if (!list.started && Memory::IsValidRange(list.context, 512 * sizeof(u32))) {
+			gstate.Save((u32_le *)Memory::GetPointerWriteUnchecked(list.context));
 		}
 		list.started = true;
 
@@ -1217,10 +1217,9 @@ void GPUCommon::Execute_End(u32 op, u32 diff) {
 			}
 			// TODO: Technically, jump/call/ret should generate an interrupt, but before the pc change maybe?
 			if (currentList->interruptsEnabled && trigger) {
-				if (__GeTriggerInterrupt(currentList->id, currentList->pc, startingTicks + cyclesExecuted)) {
-					currentList->pendingInterrupt = true;
-					UpdateState(GPUSTATE_INTERRUPT);
-				}
+				__GeTriggerInterrupt(currentList->id, currentList->pc, startingTicks + cyclesExecuted);
+				currentList->pendingInterrupt = true;
+				UpdateState(GPUSTATE_INTERRUPT);
 			}
 		}
 		break;
@@ -1229,10 +1228,9 @@ void GPUCommon::Execute_End(u32 op, u32 diff) {
 		case PSP_GE_SIGNAL_HANDLER_PAUSE:
 			currentList->state = PSP_GE_DL_STATE_PAUSED;
 			if (currentList->interruptsEnabled) {
-				if (__GeTriggerInterrupt(currentList->id, currentList->pc, startingTicks + cyclesExecuted)) {
-					currentList->pendingInterrupt = true;
-					UpdateState(GPUSTATE_INTERRUPT);
-				}
+				__GeTriggerInterrupt(currentList->id, currentList->pc, startingTicks + cyclesExecuted);
+				currentList->pendingInterrupt = true;
+				UpdateState(GPUSTATE_INTERRUPT);
 			}
 			break;
 
@@ -1246,14 +1244,15 @@ void GPUCommon::Execute_End(u32 op, u32 diff) {
 			currentList->subIntrToken = prev & 0xFFFF;
 			UpdateState(GPUSTATE_DONE);
 
-			if (currentList->interruptsEnabled && __GeTriggerInterrupt(currentList->id, currentList->pc, startingTicks + cyclesExecuted)) {
+			if (currentList->interruptsEnabled) {
+				__GeTriggerInterrupt(currentList->id, currentList->pc, startingTicks + cyclesExecuted);
 				// The context is restored once the finish callback has run, which gets to see the state
 				// the list left behind.  Nothing else runs before then, see InterruptEnd().
 				currentList->pendingInterrupt = true;
 			} else {
 				// No interrupt to wait for, so this is it.
-				if (currentList->started && currentList->context.IsValid()) {
-					gstate.Restore(currentList->context);
+				if (currentList->started && Memory::IsValidRange(currentList->context, 512 * sizeof(u32))) {
+					gstate.Restore((u32_le *)Memory::GetPointerWriteUnchecked(currentList->context));
 					ReapplyGfxState();
 					// Don't restore the context again.
 					currentList->started = false;
@@ -1275,8 +1274,8 @@ void GPUCommon::Execute_End(u32 op, u32 diff) {
 // A list dropped on an error still has to complete like a finished one, or its ID is never freed and
 // sceGeListSync on it never returns.
 void GPUCommon::CompleteFailedList(DisplayList &list) {
-	if (list.started && list.context.IsValid()) {
-		gstate.Restore(list.context);
+	if (list.started && Memory::IsValidRange(list.context, 512 * sizeof(u32))) {
+		gstate.Restore((u32_le *)Memory::GetPointerWriteUnchecked(list.context));
 		ReapplyGfxState();
 		list.started = false;
 	}
@@ -1697,8 +1696,8 @@ void GPUCommon::InterruptEnd(int listid) {
 	dl.pendingInterrupt = false;
 	// TODO: Unless the signal handler could change it?
 	if (dl.state == PSP_GE_DL_STATE_COMPLETED || dl.state == PSP_GE_DL_STATE_NONE) {
-		if (dl.started && dl.context.IsValid()) {
-			gstate.Restore(dl.context);
+		if (dl.started && Memory::IsValidRange(dl.context, 512 * sizeof(u32))) {
+			gstate.Restore((u32_le *)Memory::GetPointerWriteUnchecked(dl.context));
 			ReapplyGfxState();
 		}
 		// Make sure the list isn't still queued since it's now completed.
@@ -2106,6 +2105,34 @@ bool gpu_memory_set(u32 dest, u8 value, int size) {
 	return gpu->PerformMemorySet(dest, value, size);
 }
 
+void gpu_read_back(u32 address, int size) {
+	gpu->PerformReadbackToMemory(address, size);
+}
+
+void gpu_copy_onto_itself(u32 address, int size, bool depth) {
+	gpu->PerformMemoryCopy(address, address, size, GPUCopyFlag::FORCE_DST_MATCH_MEM | (depth ? GPUCopyFlag::DEPTH_REQUESTED : GPUCopyFlag::DISALLOW_CREATE_VFB));
+}
+
+void gpu_write_color(u32 address, int size) {
+	gpu->PerformWriteColorFromMemory(address, size);
+}
+
+void gpu_write_stencil(u32 address, int size) {
+	gpu->PerformWriteStencilFromMemory(address, size, WriteStencil::IGNORE_ALPHA);
+}
+
+void gpu_flush() {
+	gpu->Flush();
+}
+
+void gpu_memory_written(u32 address, int size) {
+	gpu->InvalidateCache(address, size, GPU_INVALIDATE_SAFE);
+}
+
+void gpu_texture_rewritten(u32 address, int size) {
+	gpu->InvalidateCache(address, size, GPU_INVALIDATE_FORCE);
+}
+
 void gpu_notify_video_copy(u32 dest, u32 src, int size) {
 	gpu->NotifyVideoCopy(dest, src, size);
 }
@@ -2129,8 +2156,154 @@ void gpu_reinitialize() {
 
 void gpu_run_own_list(u32 list, u32 end, u32 args) {
 	gpu->EnableInterrupts(false);
-	hleCall(sceGe_user, u32, sceGeListEnQueue, list, end, -1, args);
+	hle_push_call("sceGe_user", "sceGeListEnQueue");
+	sceGeListEnQueue(list, end, -1, args);
 	gpu->EnableInterrupts(true);
+}
+
+DisplayList *gpu_list(int list) {
+	return gpu->getList(list);
+}
+
+u32 gpu_list_enqueue(u32 list, u32 stall, int sub_intr_base, const PspGeListArgs *args, bool head) {
+	bool run;
+	const u32 id = gpu->EnqueueList(list, stall, sub_intr_base, args, head, &run);
+	if (run)
+		gpu->ProcessDLQueue();
+	return id;
+}
+
+u32 gpu_list_dequeue(int list) {
+	return gpu->DequeueList(list);
+}
+
+u32 gpu_list_update_stall(int list, u32 stall) {
+	bool run;
+	const u32 result = gpu->UpdateStall(list, stall, &run);
+	if (run)
+		gpu->ProcessDLQueue();
+	return result;
+}
+
+int gpu_list_sync(int list, int mode) {
+	return gpu->ListSync(list, mode);
+}
+
+u32 gpu_draw_sync(int mode) {
+	return gpu->DrawSync(mode);
+}
+
+void gpu_synced() {
+	gstate_c.textureSyncTimeDomain++;
+}
+
+u32 gpu_continue() {
+	bool run;
+	const u32 result = gpu->Continue(&run);
+	if (run)
+		gpu->ProcessDLQueue();
+	return result;
+}
+
+u32 gpu_break(int mode) {
+	return gpu->Break(mode);
+}
+
+void gpu_interrupt_start(int list) {
+	gpu->InterruptStart(list);
+}
+
+void gpu_interrupt_end(int list) {
+	gpu->InterruptEnd(list);
+}
+
+void gpu_sync_end(int type, int list, bool woke_threads) {
+	gpu->SyncEnd((GPUSyncType)type, list, woke_threads);
+}
+
+void gpu_waiters_done() {
+	gpu_synced();
+	gpuStats.perFrame.numGEInterrupts++;
+}
+
+bool gpu_busy() {
+	return gpu->BusyDrawing();
+}
+
+void gpu_save_context(u32 *context) {
+	gstate.Save((u32_le *)context);
+}
+
+void gpu_restore_context(const u32 *context) {
+	if (context)
+		gstate.Restore((const u32_le *)context);
+	gpu->ReapplyGfxState();
+}
+
+bool gpu_get_matrix(int type, u32 *matrix) {
+	return gpu->GetMatrix24((GEMatrixType)type, (u32_le *)matrix, 0);
+}
+
+u32 gpu_get_command(int cmd) {
+	return gstate.cmdmem[cmd];
+}
+
+int gpu_get_stack(int index, u32 stack) {
+	return gpu->GetStack(index, stack);
+}
+
+u32 gpu_set_address_translation(u32 value) {
+	return gpu->SetAddrTranslation(value);
+}
+
+void gpu_show_framebuffer(u32 address, int stride, int format) {
+	gpu->SetDisplayFramebuffer(address, stride, (GEBufferFormat)format);
+}
+
+bool gpu_framebuffer_dirty() {
+	return gpu->FramebufferDirty();
+}
+
+bool gpu_framebuffer_really_dirty() {
+	return gpu->FramebufferReallyDirty();
+}
+
+void gpu_set_framebuffer_dirty(bool dirty) {
+	gpu->SetCurFramebufferDirty(dirty);
+}
+
+void gpu_count_flip() {
+	gpuStats.totals.numFlips++;
+}
+
+void gpu_skip_frame(bool skip) {
+	if (skip) {
+		gstate_c.skipDrawReason |= SKIPDRAW_SKIPFRAME;
+		return;
+	}
+	gstate_c.skipDrawReason &= ~SKIPDRAW_SKIPFRAME;
+
+	// NOTE!! It can happen that if we just toggled frameskip (especially auto), we are still in a state
+	// where we don't have a framebuffer bound, from the last frame. But framebuffermanager still might think
+	// that we're in non-buffered mode.
+	FramebufferManagerCommon *framebuffers = gpu->GetFramebufferManagerCommon();
+	if (framebuffers && !framebuffers->UseBufferedRendering() && !g_Config.bSkipBufferEffects) {
+		framebuffers->ForceUseBufferedRendering(true);
+		gstate_c.skipDrawReason &= ~SKIPDRAW_NON_DISPLAYED_FB;
+	}
+}
+
+void gpu_psp_frame() {
+	gpu->PSPFrame();
+}
+
+void gpu_state_do_state(PointerWrap *p) {
+	Do(*p, gstate);
+	gstate_c.DoState(*p);
+}
+
+void gpu_do_state(PointerWrap *p) {
+	gpu->DoState(*p);
 }
 
 int gpu_flip_count() {

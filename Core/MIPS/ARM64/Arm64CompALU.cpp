@@ -24,12 +24,10 @@
 #include "Common/CPUDetect.h"
 #include "Common/Data/Convert/SmallDataConvert.h"
 #include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/ARM64/Arm64Jit.h"
 #include "Core/MIPS/ARM64/Arm64RegCache.h"
 
-using namespace MIPSAnalyst;
 
 #define _RS MIPS_GET_RS(op)
 #define _RT MIPS_GET_RT(op)

@@ -24,7 +24,7 @@
 #include "Core/Core.h"
 #include "Common/LogOnce.h"
 #include "Core/MemMap.h"
-#include "Core/HLE/HLE.h"
+#include "Core/HLE/HLEC.h"
 #include "Core/HLE/HLETables.h"
 
 #include "Core/MIPS/MIPS.h"
@@ -57,7 +57,6 @@
 // #define CONDITIONAL_NICE_DELAYSLOT branchInfo.delaySlotIsNice = false;
 #define CONDITIONAL_NICE_DELAYSLOT ;
 
-using namespace MIPSAnalyst;
 
 namespace MIPSComp
 {
@@ -76,7 +75,7 @@ void ArmJit::BranchRSRTComp(MIPSOpcode op, CCFlags cc, bool likely)
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
 	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), false, likely);
-	branchInfo.delaySlotIsNice = IsDelaySlotNiceReg(op, branchInfo.delaySlotOp, rt, rs);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, branchInfo.delaySlotOp.encoding, rt, rs);
 	CONDITIONAL_NICE_DELAYSLOT;
 
 	bool immBranch = false;
@@ -184,7 +183,7 @@ void ArmJit::BranchRSZeroComp(MIPSOpcode op, CCFlags cc, bool andLink, bool like
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
 	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), andLink, likely);
-	branchInfo.delaySlotIsNice = IsDelaySlotNiceReg(op, branchInfo.delaySlotOp, rs);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, branchInfo.delaySlotOp.encoding, rs, MIPS_REG_ZERO);
 	CONDITIONAL_NICE_DELAYSLOT;
 
 	bool immBranch = false;
@@ -320,7 +319,7 @@ void ArmJit::BranchFPFlag(MIPSOpcode op, CCFlags cc, bool likely)
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
 	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), false, likely);
-	branchInfo.delaySlotIsNice = IsDelaySlotNiceFPU(op, branchInfo.delaySlotOp);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_fpu(branchInfo.delaySlotOp.encoding);
 	CONDITIONAL_NICE_DELAYSLOT;
 
 	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
@@ -394,7 +393,7 @@ void ArmJit::BranchVFPUFlag(MIPSOpcode op, CCFlags cc, bool likely)
 	// Sometimes there's a VFPU branch in a delay slot (Disgaea 2: Dark Hero Days, Zettai Hero Project, La Pucelle)
 	// The behavior is undefined - the CPU may take the second branch even if the first one passes.
 	// However, it does consistently try each branch, which these games seem to expect.
-	branchInfo.delaySlotIsNice = IsDelaySlotNiceVFPU(op, branchInfo.delaySlotOp);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_vfpu(branchInfo.delaySlotOp.encoding);
 	CONDITIONAL_NICE_DELAYSLOT;
 
 	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
@@ -518,13 +517,13 @@ void ArmJit::Comp_JumpReg(MIPSOpcode op)
 
 	MIPSOpcode delaySlotOp = GetOffsetInstruction(1);
 	js.downcountAmount += MIPSGetInstructionCycleEstimate(delaySlotOp);
-	bool delaySlotIsNice = IsDelaySlotNiceReg(op, delaySlotOp, rs);
+	bool delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, delaySlotOp.encoding, rs, MIPS_REG_ZERO);
 	if (andLink && rs == rd)
 		delaySlotIsNice = false;
 	CONDITIONAL_NICE_DELAYSLOT;
 
 	ARMReg destReg = R8;
-	if (IsSyscall(delaySlotOp)) {
+	if (mips_is_syscall(delaySlotOp.encoding)) {
 		gpr.MapReg(rs);
 		MovToPC(gpr.R(rs));  // For syscall to be able to return.
 		if (andLink)

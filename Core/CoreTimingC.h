@@ -15,19 +15,34 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-/* The emulated machine's clock, for C and C++ alike. Core/CoreTiming.h has the events. */
+/* The emulated machine's clock, for C and C++ alike, and the events that are to come. Time is measured
+ * in main CPU clock cycles.
+ *
+ * A callback gets how many cycles late it is, so it goes on with:
+ *
+ *	coretiming_schedule(period - cycles_late, event, userdata);
+ */
 
 #pragma once
 
 #include <boolean.h>
 
 #include "Common/CommonTypes.h"
+#include "Common/Serialize/SerializeC.h"
+
+/* Far more than there are. */
+#define CORETIMING_MAX_TYPES 4096
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 extern int CPU_HZ;
+
+/* For the program that starts, whose CPU is there, and after it. */
+void coretiming_init(void);
+void coretiming_shutdown(void);
+void coretiming_do_state(PointerWrap *p);
 
 /* False if that was it already. */
 bool coretiming_set_clock(int hz);
@@ -41,8 +56,9 @@ u64 coretiming_us(void);
 typedef void (*coretiming_callback_t)(u64 userdata, int cycles_late);
 /* The number of the event. The name is kept, not copied. */
 int coretiming_register(const char *name, coretiming_callback_t callback);
-/* The same for a number out of a state. */
-void coretiming_restore(int event, const char *name, coretiming_callback_t callback);
+/* The same for a number out of a state, or -1 for an event that the state doesn't have. The number that
+ * it has from then on. */
+int coretiming_restore(int event, const char *name, coretiming_callback_t callback);
 
 /* userdata gets written to states, so no pointers. */
 void coretiming_schedule(s64 cycles, int event, u64 userdata);

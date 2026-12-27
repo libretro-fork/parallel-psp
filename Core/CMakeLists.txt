@@ -31,7 +31,6 @@ list(APPEND CoreExtra
 	MIPS/ARM/ArmCompFPU.cpp
 	MIPS/ARM/ArmCompLoadStore.cpp
 	MIPS/ARM/ArmCompVFPU.cpp
-	MIPS/ARM/ArmCompReplace.cpp
 	MIPS/ARM/ArmJit.cpp
 	MIPS/ARM/ArmJit.h
 	MIPS/ARM/ArmRegCache.cpp
@@ -47,7 +46,6 @@ list(APPEND CoreExtra
 	MIPS/ARM64/Arm64CompFPU.cpp
 	MIPS/ARM64/Arm64CompLoadStore.cpp
 	MIPS/ARM64/Arm64CompVFPU.cpp
-	MIPS/ARM64/Arm64CompReplace.cpp
 	MIPS/ARM64/Arm64Jit.cpp
 	MIPS/ARM64/Arm64Jit.h
 	MIPS/ARM64/Arm64RegCache.cpp
@@ -74,7 +72,6 @@ list(APPEND CoreExtra
 	MIPS/x86/CompFPU.cpp
 	MIPS/x86/CompLoadStore.cpp
 	MIPS/x86/CompVFPU.cpp
-	MIPS/x86/CompReplace.cpp
 	MIPS/x86/Jit.cpp
 	MIPS/x86/Jit.h
 	MIPS/x86/JitSafeMem.cpp
@@ -143,9 +140,8 @@ add_library(Core STATIC
 	Compatibility.cpp
 	Compatibility.h
 	CoreParameter.h
-	CoreTiming.cpp
-	CoreTiming.h
-	CwCheat.cpp
+	CoreTiming.c
+	CwCheat.c
 	CwCheat.h
 	HDRemaster.c
 	HDRemaster.h
@@ -195,17 +191,15 @@ add_library(Core STATIC
 	FileSystems/MetaFileSystem.h
 	FileSystems/VirtualDiscFileSystem.c
 	FileSystems/VirtualDiscFileSystem.h
-	Font/PGF.cpp
+	Font/PGF.c
 	Font/PGF.h
 	HLE/HLE.c
 	HLE/HLEC.h
 	HLE/HLEFormat.c
-	HLE/HLE.h
-	HLE/HLEUtil.h
 	HLE/FuncHashes.c
 	HLE/KernelObject.c
 	HLE/KernelWait.c
-	HLE/ReplaceTables.cpp
+	HLE/ReplaceTables.c
 	HLE/ReplaceTables.h
 	HLE/HLEHelperThread.c
 	HLE/HLEHelperThread.h
@@ -254,7 +248,7 @@ add_library(Core STATIC
 	HLE/sceCtrl.h
 	HLE/sceDeflt.c
 	HLE/sceDeflt.h
-	HLE/sceDisplay.cpp
+	HLE/sceDisplay.c
 	HLE/sceDisplay.h
 	HLE/sceDmac.c
 	HLE/sceDmac.h
@@ -262,9 +256,9 @@ add_library(Core STATIC
 	HLE/sceG729.h
 	HLE/sceGameUpdate.c
 	HLE/sceGameUpdate.h
-	HLE/sceGe.cpp
+	HLE/sceGe.c
 	HLE/sceGe.h
-	HLE/sceFont.cpp
+	HLE/sceFont.c
 	HLE/sceFont.h
 	HLE/sceHeap.c
 	HLE/sceHeap.h
@@ -445,9 +439,9 @@ add_library(Core STATIC
 	FileLoaders/ZipFileLoader.c
 	MIPS/MIPS.cpp
 	MIPS/MIPS.h
-	MIPS/MIPSAnalyst.cpp
+	MIPS/MIPSAnalyst.c
 	MIPS/MIPSAnalyst.h
-	MIPS/MIPSCodeUtils.cpp
+	MIPS/MIPSCode.h
 	MIPS/MIPSCodeUtils.h
 	MIPS/Interpreter.cpp
 	MIPS/Interpreter.h
@@ -483,6 +477,7 @@ add_library(Core STATIC
 	Util/AtracTrack.h
 	Util/AudioFormat.h
 	Util/PathUtil.cpp
+	Util/PathC.h
 	Util/PathUtil.h
 	Util/SafePath.c
 	Util/SafePath.h
@@ -494,6 +489,7 @@ add_library(Core STATIC
 	Util/KL4E.h
 	Util/PSARUnpack.cpp
 	Util/PSARUnpack.h
+	Util/UpdaterC.h
 	${CMAKE_BINARY_DIR}/git-version.cpp
 )
 

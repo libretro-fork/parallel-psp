@@ -20,7 +20,7 @@
 #include "Common/LogOnce.h"
 #include "Core/Config.h"
 #include "Core/MemMap.h"
-#include "Core/HLE/HLE.h"
+#include "Core/HLE/HLEC.h"
 #include "Core/HLE/HLETables.h"
 
 #include "Core/MIPS/MIPS.h"
@@ -48,7 +48,6 @@
 
 #define MIPS_IS_BREAK(op) (((op) & 0xFC00003F) == 13)
 
-using namespace MIPSAnalyst;
 
 namespace MIPSComp
 {
@@ -64,7 +63,7 @@ void IRFrontend::BranchRSRTComp(MIPSOpcode op, IRComparison cc, bool likely) {
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
 	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), false, likely);
-	branchInfo.delaySlotIsNice = IsDelaySlotNiceReg(op, branchInfo.delaySlotOp, rt, rs);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, branchInfo.delaySlotOp.encoding, rt, rs);
 
 	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
 
@@ -130,7 +129,7 @@ void IRFrontend::BranchRSZeroComp(MIPSOpcode op, IRComparison cc, bool andLink, 
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
 	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), andLink, likely);
-	branchInfo.delaySlotIsNice = IsDelaySlotNiceReg(op, branchInfo.delaySlotOp, rs);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, branchInfo.delaySlotOp.encoding, rs, MIPS_REG_ZERO);
 
 	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
 
@@ -376,12 +375,12 @@ void IRFrontend::Comp_JumpReg(MIPSOpcode op) {
 
 	MIPSOpcode delaySlotOp = GetOffsetInstruction(1);
 	js.downcountAmount += MIPSGetInstructionCycleEstimate(delaySlotOp);
-	bool delaySlotIsNice = IsDelaySlotNiceReg(op, delaySlotOp, rs);
+	bool delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, delaySlotOp.encoding, rs, MIPS_REG_ZERO);
 	if (andLink && rs == rd)
 		delaySlotIsNice = false;
 
 	int destReg;
-	if (IsSyscall(delaySlotOp)) {
+	if (mips_is_syscall(delaySlotOp.encoding)) {
 		ir.Write(IROp::SetPC, 0, rs);
 		if (andLink)
 			ir.WriteSetConstant(rd, GetCompilerPC() + 8);

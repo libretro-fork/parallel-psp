@@ -11,8 +11,8 @@
 #include "Common/Math/math_util.h"
 #include "Common/Math/SIMDHeaders.h"
 #include "Core/Core.h"
-#include "Core/CoreTiming.h"
-#include "Core/HLE/HLE.h"
+#include "Core/CoreTimingC.h"
+#include "Core/HLE/HLEC.h"
 #include "Core/HLE/ReplaceTables.h"
 #include "Core/MemMap.h"
 #include "Core/MIPS/MIPS.h"
@@ -1266,7 +1266,7 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 			MIPSOpcode op(inst->constant);
 			CallSyscall(op.encoding);
 			if (coreState != CORE_RUNNING_CPU) {
-				CoreTiming::ForceCheck(mips);
+				coretiming_force_check();
 			}
 			IR_NEXT;
 		}
@@ -1278,7 +1278,7 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 			CallSyscallUnresolvedAtPC(pc);
 			if (coreState != CORE_RUNNING_CPU) {
 				// hm, what's this for?
-				CoreTiming::ForceCheck(mips);
+				coretiming_force_check();
 			}
 			IR_NEXT;
 		}
@@ -1331,25 +1331,25 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 
 		IR_CASE(ValidateAddress8)
 			if (RunValidateAddress<1>(mips->pc, mips->r[inst->src1] + inst->constant, inst->src2)) {
-				CoreTiming::ForceCheck(mips);
+				coretiming_force_check();
 				return mips->pc;
 			}
 			IR_NEXT;
 		IR_CASE(ValidateAddress16)
 			if (RunValidateAddress<2>(mips->pc, mips->r[inst->src1] + inst->constant, inst->src2)) {
-				CoreTiming::ForceCheck(mips);
+				coretiming_force_check();
 				return mips->pc;
 			}
 			IR_NEXT;
 		IR_CASE(ValidateAddress32)
 			if (RunValidateAddress<4>(mips->pc, mips->r[inst->src1] + inst->constant, inst->src2)) {
-				CoreTiming::ForceCheck(mips);
+				coretiming_force_check();
 				return mips->pc;
 			}
 			IR_NEXT;
 		IR_CASE(ValidateAddress128)
 			if (RunValidateAddress<16>(mips->pc, mips->r[inst->src1] + inst->constant, inst->src2)) {
-				CoreTiming::ForceCheck(mips);
+				coretiming_force_check();
 				return mips->pc;
 			}
 			IR_NEXT;

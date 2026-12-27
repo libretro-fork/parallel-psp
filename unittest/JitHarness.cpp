@@ -29,9 +29,9 @@
 #include "Core/MemMap.h"
 #include "Core/Core.h"
 #include "Core/System.h"
-#include "Core/CoreTiming.h"
+#include "Core/CoreTimingC.h"
 #include "Core/Config.h"
-#include "Core/HLE/HLE.h"
+#include "Core/HLE/HLEC.h"
 #include "unittest/UnitTest.h"
 
 void UnitTestTerminator() {
@@ -81,13 +81,13 @@ static void SetupJitHarness() {
 
 	Memory::Init(Memory::MemMapSetupFlags::Default);
 	mipsr4k.Reset();
-	CoreTiming::Init(currentMIPS);
+	coretiming_init();
 }
 
 static void DestroyJitHarness() {
 	// Clear our custom module out to be safe.
 	HLEShutdown();
-	CoreTiming::Shutdown();
+	coretiming_shutdown();
 	mipsr4k.Shutdown();
 	Memory::Shutdown();
 	coreState = CORE_POWERDOWN;

@@ -21,26 +21,6 @@
 #include "Common/Data/Convert/SmallDataConvert.h"
 #include "Core/MIPS/MIPS.h"
 
-// Invalid branch target address
-#define INVALIDTARGET 0xFFFFFFFF
-
-// The other instructions that MIPS_MAKE_ has are in MIPSC.h.
-#define MIPS_GET_OP(op)   ((op>>26) & 0x3F)
-#define MIPS_GET_FUNC(op) (op & 0x3F)
-#define MIPS_GET_SA(op)   ((op>>6) & 0x1F)
-
-#define MIPS_GET_RS(op) MIPSGPReg((op>>21) & 0x1F)
-#define MIPS_GET_RT(op) MIPSGPReg((op>>16) & 0x1F)
-#define MIPS_GET_RD(op) MIPSGPReg((op>>11) & 0x1F)
-
-#define MIPS_GET_FS(op) ((op>>11) & 0x1F)
-#define MIPS_GET_FT(op) ((op>>16) & 0x1F)
-#define MIPS_GET_FD(op) ((op>>6 ) & 0x1F)
-
-#define MIPS_GET_VD(op) (op & 0x7F)
-#define MIPS_GET_VS(op) ((op>>8) & 0x7F)
-#define MIPS_GET_VT(op) ((op>>16) & 0x7F)
-
 inline int32_t SignExtend8ToS32(MIPSOpcode op) {
 	return SignExtend8ToS32(op.encoding);
 }
@@ -55,14 +35,4 @@ inline int32_t SignExtend16ToS32(MIPSOpcode op) {
 
 inline uint32_t SignExtend16ToU32(MIPSOpcode op) {
 	return SignExtend16ToU32(op.encoding);
-}
-
-namespace MIPSCodeUtils
-{
-	u32 GetCallTarget(u32 addr);
-	// Ignores bltzal/etc. instructions that change RA.
-	u32 GetBranchTargetNoRA(u32 addr);
-	u32 GetBranchTargetNoRA(u32 addr, MIPSOpcode op);
-	u32 GetJumpTarget(u32 addr);
-	u32 GetSureBranchTarget(u32 addr);
 }

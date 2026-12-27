@@ -3844,9 +3844,9 @@ void __KernelThreadingDoState(PointerWrap *p)
 	thread_queue_do_state(p, &readyQueue);
 
 	STATE_DO(p, eventScheduledWakeup);
-	coretiming_restore(eventScheduledWakeup, "ScheduledWakeup", scheduled_wakeup);
+	eventScheduledWakeup = coretiming_restore(eventScheduledWakeup, "ScheduledWakeup", scheduled_wakeup);
 	STATE_DO(p, eventWaitTimeout);
-	coretiming_restore(eventWaitTimeout, "WaitTimeout", wait_timeout_fired);
+	eventWaitTimeout = coretiming_restore(eventWaitTimeout, "WaitTimeout", wait_timeout_fired);
 	STATE_DO(p, actionAfterMipsCall);
 	mips_action_restore(actionAfterMipsCall, NULL);
 	STATE_DO(p, actionAfterCallback);
@@ -3875,7 +3875,7 @@ void __KernelThreadingDoState(PointerWrap *p)
 		eventBusySyscallDone = -1;
 		busyCount            = 0;
 	}
-	coretiming_restore(eventBusySyscallDone, "BusySyscallDone", busy_syscall_done);
+	eventBusySyscallDone = coretiming_restore(eventBusySyscallDone, "BusySyscallDone", busy_syscall_done);
 	if (ver >= 7)
 		STATE_DO(p, chanceAccumulator);
 	else

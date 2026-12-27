@@ -23,7 +23,7 @@
 #include "Core/Config.h"
 #include "Core/Core.h"
 #include "Common/LogOnce.h"
-#include "Core/HLE/HLE.h"
+#include "Core/HLE/HLEC.h"
 #include "Core/HLE/HLETables.h"
 #include "Core/MemMap.h"
 
@@ -51,7 +51,6 @@
 
 #define LOOPOPTIMIZATION 0
 
-using namespace MIPSAnalyst;
 
 // NOTE: Can't use CONDITIONAL_DISABLE in this file, branches are so special
 // that they cannot be interpreted in the context of the Jit.
@@ -249,7 +248,7 @@ void Jit::BranchRSRTComp(MIPSOpcode op, Gen::CCFlags cc, bool likely)
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
 	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), false, likely);
-	branchInfo.delaySlotIsNice = IsDelaySlotNiceReg(op, branchInfo.delaySlotOp, rt, rs);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, branchInfo.delaySlotOp.encoding, rt, rs);
 	CONDITIONAL_NICE_DELAYSLOT;
 
 	bool immBranch = false;
@@ -307,7 +306,7 @@ void Jit::BranchRSZeroComp(MIPSOpcode op, Gen::CCFlags cc, bool andLink, bool li
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
 	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), andLink, likely);
-	branchInfo.delaySlotIsNice = IsDelaySlotNiceReg(op, branchInfo.delaySlotOp, rs);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, branchInfo.delaySlotOp.encoding, rs, MIPS_REG_ZERO);
 	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
 	CONDITIONAL_NICE_DELAYSLOT;
 
@@ -401,7 +400,7 @@ void Jit::BranchFPFlag(MIPSOpcode op, Gen::CCFlags cc, bool likely)
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
 	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), false, likely);
-	branchInfo.delaySlotIsNice = IsDelaySlotNiceFPU(op, branchInfo.delaySlotOp);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_fpu(branchInfo.delaySlotOp.encoding);
 	CONDITIONAL_NICE_DELAYSLOT;
 
 	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
@@ -447,7 +446,7 @@ void Jit::BranchVFPUFlag(MIPSOpcode op, Gen::CCFlags cc, bool likely)
 	// Sometimes there's a VFPU branch in a delay slot (Disgaea 2: Dark Hero Days, Zettai Hero Project, La Pucelle)
 	// The behavior is undefined - the CPU may take the second branch even if the first one passes.
 	// However, it does consistently try each branch, which these games seem to expect.
-	branchInfo.delaySlotIsNice = IsDelaySlotNiceVFPU(op, branchInfo.delaySlotOp);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_vfpu(branchInfo.delaySlotOp.encoding);
 	CONDITIONAL_NICE_DELAYSLOT;
 
 	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
@@ -545,13 +544,13 @@ void Jit::Comp_JumpReg(MIPSOpcode op) {
 
 	MIPSOpcode delaySlotOp = GetOffsetInstruction(1);
 	js.downcountAmount += MIPSGetInstructionCycleEstimate(delaySlotOp);
-	bool delaySlotIsNice = IsDelaySlotNiceReg(op, delaySlotOp, rs);
+	bool delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, delaySlotOp.encoding, rs, MIPS_REG_ZERO);
 	if (andLink && rs == rd)
 		delaySlotIsNice = false;
 	CONDITIONAL_NICE_DELAYSLOT;
 
 	X64Reg destReg = EAX;
-	if (IsSyscall(delaySlotOp))
+	if (mips_is_syscall(delaySlotOp.encoding))
 	{
 		// If this is a syscall, write the pc (for thread switching and other good reasons.)
 		gpr.MapReg(rs, true, false);

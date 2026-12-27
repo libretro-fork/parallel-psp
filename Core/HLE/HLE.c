@@ -442,7 +442,7 @@ void HLEDoState(PointerWrap *p)
 	call_depth = 0;
 
 	STATE_DO(p, delayedResultEvent);
-	coretiming_restore(delayedResultEvent, "HLEDelayedResult", delayed_result);
+	delayedResultEvent = coretiming_restore(delayedResultEvent, "HLEDelayedResult", delayed_result);
 
 	if (ver >= 2)
 		hle_calls_do_state(p);

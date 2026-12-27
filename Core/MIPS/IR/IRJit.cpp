@@ -27,7 +27,7 @@
 
 #include "Core/Config.h"
 #include "Core/Core.h"
-#include "Core/CoreTiming.h"
+#include "Core/CoreTimingC.h"
 #include "Core/HLE/sceKernelMemory.h"
 #include "Core/MemMap.h"
 #include "Core/MIPS/MIPS.h"
@@ -157,7 +157,7 @@ void IRJit::RunLoopUntil(u64 globalticks) {
 	MIPSState *mips = mips_;
 	while (true) {
 		// RestoreRoundingMode(true);
-		CoreTiming::Advance(currentMIPS);
+		coretiming_advance();
 		// ApplyRoundingMode(true);
 		if (coreState != 0) {
 			break;

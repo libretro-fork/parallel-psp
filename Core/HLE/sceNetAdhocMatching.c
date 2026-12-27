@@ -1802,7 +1802,7 @@ void matching_state_tick(PointerWrap *p, bool there)
 		STATE_DO(p, tick_event);
 	else
 		tick_event = -1;
-	coretiming_restore(tick_event, "__AdhocMatchingTick", tick);
+	tick_event = coretiming_restore(tick_event, "__AdhocMatchingTick", tick);
 }
 
 /* The memory of the calls was that of before the load. */

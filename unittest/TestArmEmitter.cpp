@@ -2,7 +2,6 @@
 #include "Core/MIPS/ARM/ArmRegCacheFPU.h"
 #include "Core/MIPS/ARM/ArmJit.h"
 #include "Core/MIPS/JitCommon/JitState.h"
-#include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
 #include "unittest/DisArm.h"
 
@@ -264,9 +263,6 @@ bool TestArmEmitter() {
 		printf("Row 003: %s\n", GetVectorNotation(R003, V_Quad).c_str());
 	}
 	
-	MIPSAnalyst::AnalysisResults results;
-	memset(&results, 0, sizeof(results));
-
 	using namespace ArmJitConstants;
 
 	fpr.Start();

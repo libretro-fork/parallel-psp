@@ -610,7 +610,7 @@ void __UtilityDoState(PointerWrap *p)
 		STATE_DO(p, volatile_unlock_event);
 	else
 		volatile_unlock_event = -1;
-	coretiming_restore(volatile_unlock_event, "UtilityVolatileUnlock", volatile_unlock);
+	volatile_unlock_event = coretiming_restore(volatile_unlock_event, "UtilityVolatileUnlock", volatile_unlock);
 
 	has_thread = access_thread.entry != 0;
 	if (version >= 4)

@@ -27,11 +27,9 @@
 #include "Common/LogOnce.h"
 #include "Core/Config.h"
 #include "Core/Core.h"
-#include "Core/CoreTiming.h"
 #include "Core/MemMap.h"
 
 #include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/Interpreter.h"
 #include "Core/MIPS/MIPSTables.h"
@@ -418,62 +416,39 @@ void Arm64Jit::Comp_ReplacementFunc(MIPSOpcode op)
 		return;
 	}
 
-	const bool disabled = (entry->flags & REPFLAG_DISABLED) != 0;
+	FlushAll();
+	SaveStaticRegisters();
+	RestoreRoundingMode();
+	MOVI2R(SCRATCH1, GetCompilerPC());
+	MovToPC(SCRATCH1);
 
-	if (disabled) {
+	// Standard function call, nothing fancy.
+	// The function returns the number of cycles it took in EAX.
+	QuickCallFunction(SCRATCH1_64, (const void *)(entry->replaceFunc));
+
+	if (entry->flags & (REPFLAG_HOOKENTER | REPFLAG_HOOKEXIT)) {
+		// Compile the original instruction at this address.  We ignore cycles for hooks.
+		ApplyRoundingMode();
+		LoadStaticRegisters();
 		MIPSCompileOp(Memory::Read_Instruction(GetCompilerPC(), true), this);
-	} else if (entry->jitReplaceFunc) {
-		MIPSReplaceFunc repl = entry->jitReplaceFunc;
-		int cycles = (this->*repl)();
-
-		if (entry->flags & (REPFLAG_HOOKENTER | REPFLAG_HOOKEXIT)) {
-			// Compile the original instruction at this address.  We ignore cycles for hooks.
-			MIPSCompileOp(Memory::Read_Instruction(GetCompilerPC(), true), this);
-		} else {
-			FlushAll();
-			// Flushed, so R1 is safe.
-			LDR(INDEX_UNSIGNED, SCRATCH1, CTXREG, MIPS_REG_RA * 4);
-			js.downcountAmount += cycles;
-			WriteExitDestInR(SCRATCH1);
-			js.compiling = false;
-		}
-	} else if (entry->replaceFunc) {
-		FlushAll();
-		SaveStaticRegisters();
-		RestoreRoundingMode();
-		MOVI2R(SCRATCH1, GetCompilerPC());
-		MovToPC(SCRATCH1);
-
-		// Standard function call, nothing fancy.
-		// The function returns the number of cycles it took in EAX.
-		QuickCallFunction(SCRATCH1_64, (const void *)(entry->replaceFunc));
-
-		if (entry->flags & (REPFLAG_HOOKENTER | REPFLAG_HOOKEXIT)) {
-			// Compile the original instruction at this address.  We ignore cycles for hooks.
-			ApplyRoundingMode();
-			LoadStaticRegisters();
-			MIPSCompileOp(Memory::Read_Instruction(GetCompilerPC(), true), this);
-		} else {
-			ApplyRoundingMode();
-			LoadStaticRegisters();
-
-			CMPI2R(W0, 0);
-			FixupBranch positive = B(CC_GE);
-
-			NEG(W0, W0);
-			MovFromPC(W1);
-			FixupBranch done = B();
-
-			SetJumpTarget(positive);
-			LDR(INDEX_UNSIGNED, W1, CTXREG, MIPS_REG_RA * 4);
-
-			SetJumpTarget(done);
-			WriteDownCountR(W0);
-			WriteExitDestInR(W1);
-			js.compiling = false;
-		}
 	} else {
-		ERROR_LOG(Log::HLE, "Replacement function %s has neither jit nor regular impl", entry->name);
+		ApplyRoundingMode();
+		LoadStaticRegisters();
+
+		CMPI2R(W0, 0);
+		FixupBranch positive = B(CC_GE);
+
+		NEG(W0, W0);
+		MovFromPC(W1);
+		FixupBranch done = B();
+
+		SetJumpTarget(positive);
+		LDR(INDEX_UNSIGNED, W1, CTXREG, MIPS_REG_RA * 4);
+
+		SetJumpTarget(done);
+		WriteDownCountR(W0);
+		WriteExitDestInR(W1);
+		js.compiling = false;
 	}
 }
 

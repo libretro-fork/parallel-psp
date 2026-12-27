@@ -17,7 +17,7 @@
 
 #include "Core/CoreParameter.h"
 #include "Core/HLE/ErrorCodes.h"
-#include "Core/HLE/HLE.h"
+#include "Core/HLE/HLEC.h"
 #include "Core/HLE/scePsmf.h"
 #include "Core/HW/MediaEngine.h"
 #include "Core/MIPS/MIPS.h"

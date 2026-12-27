@@ -395,7 +395,7 @@ void __NetDoState(PointerWrap *p)
 		STATE_DO(p, state_event);
 	else
 		state_event = -1;
-	coretiming_restore(state_event, "__ApctlState", set_state);
+	state_event = coretiming_restore(state_event, "__ApctlState", set_state);
 	if (ver >= 6)
 	{
 		STATE_DO(p, apctl_config);

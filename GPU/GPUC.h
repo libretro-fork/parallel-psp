@@ -5,6 +5,8 @@
 #include <boolean.h>
 
 #include "Common/CommonTypes.h"
+#include "Common/Serialize/SerializeC.h"
+#include "GPU/DisplayList.h"
 #include "GPU/ge_constants.h"
 
 #ifdef __cplusplus
@@ -17,6 +19,19 @@ void gpu_process_lists(void);
 bool gpu_memory_copy(u32 dest, u32 src, int size);
 /* A fill that may be of a framebuffer: true if the GPU did all of it. */
 bool gpu_memory_set(u32 dest, u8 value, int size);
+/* What framebuffers have there, into the guest's memory. */
+void gpu_read_back(u32 address, int size);
+/* The same for what is a framebuffer already, or its depth. */
+void gpu_copy_onto_itself(u32 address, int size, bool depth);
+/* The guest's memory into a framebuffer: its colors, or the stencil only. */
+void gpu_write_color(u32 address, int size);
+void gpu_write_stencil(u32 address, int size);
+/* What there is to draw yet with what is in memory now. */
+void gpu_flush(void);
+/* The CPU changed memory for sure. */
+void gpu_memory_written(u32 address, int size);
+/* A texture changed for sure, even if it looks the same. */
+void gpu_texture_rewritten(u32 address, int size);
 /* A copy the CPU makes of what may be a decoded video frame. */
 void gpu_notify_video_copy(u32 dest, u32 src, int size);
 /* The CPU wrote pixels of a GEBufferFormat, stride of them to a line, over what may be a framebuffer. */
@@ -37,6 +52,50 @@ enum {
 	GPU_REPLAY_BREAK   /* to be called again right away */
 };
 int gpu_replay_run(const char *path);
+
+/* Display lists, by their number: what sceGe is made of. The queue goes on after those that let it. The same
+ * errors as sceGe's. */
+struct PspGeListArgs;
+DisplayList *gpu_list(int list);
+u32 gpu_list_enqueue(u32 list, u32 stall, int sub_intr_base, const struct PspGeListArgs *args, bool head);
+u32 gpu_list_dequeue(int list);
+u32 gpu_list_update_stall(int list, u32 stall);
+int gpu_list_sync(int list, int mode);
+u32 gpu_draw_sync(int mode);
+u32 gpu_continue(void);
+u32 gpu_break(int mode);
+void gpu_interrupt_start(int list);
+void gpu_interrupt_end(int list);
+/* type is one of GPU_SYNC_*. */
+void gpu_sync_end(int type, int list, bool woke_threads);
+/* The game knows that it's done with drawing: textures may have changed since. */
+void gpu_synced(void);
+/* That, and the threads that waited for it go on. */
+void gpu_waiters_done(void);
+bool gpu_busy(void);
+/* The commands and matrices, 512 words. NULL only makes the ones there are count again. */
+void gpu_save_context(u32 *context);
+void gpu_restore_context(const u32 *context);
+/* As the game sees them. False for no GE_MTX_*. */
+bool gpu_get_matrix(int type, u32 *matrix);
+u32 gpu_get_command(int cmd);
+int gpu_get_stack(int index, u32 stack);
+u32 gpu_set_address_translation(u32 value);
+
+/* What sceDisplay shows. */
+void gpu_show_framebuffer(u32 address, int stride, int format);
+/* Whether there is something new in it, or in the one that is drawn to. */
+bool gpu_framebuffer_dirty(void);
+bool gpu_framebuffer_really_dirty(void);
+void gpu_set_framebuffer_dirty(bool dirty);
+void gpu_count_flip(void);
+/* Whether the next frame isn't drawn. */
+void gpu_skip_frame(bool skip);
+/* The end of a frame of the guest's. */
+void gpu_psp_frame(void);
+/* The registers, and what the rest of the GPU has. */
+void gpu_state_do_state(PointerWrap *p);
+void gpu_do_state(PointerWrap *p);
 
 /* Runs a display list of the core's own, with no interrupts for the game. args is a PspGeListArgs of the guest's. */
 void gpu_run_own_list(u32 list, u32 end, u32 args);

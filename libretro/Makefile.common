@@ -214,8 +214,8 @@ SOURCES_CXX += \
 	       $(COREDIR)/FileLoaders/RamCachingFileLoader.c \
 	       $(COREDIR)/FileLoaders/LocalFileLoader.c \
 	       $(COREDIR)/FileLoaders/ZipFileLoader.c \
-	       $(COREDIR)/CoreTiming.cpp \
-	       $(COREDIR)/CwCheat.cpp \
+	       $(COREDIR)/CoreTiming.c \
+	       $(COREDIR)/CwCheat.c \
 	       $(COREDIR)/HDRemaster.c \
 	       $(COREDIR)/Instance.c \
 	       $(COREDIR)/Dialog/PSPDialog.c \
@@ -244,7 +244,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/FileSystems/ISOFileSystem.c \
 	       $(COREDIR)/FileSystems/MetaFileSystem.c \
 	       $(COREDIR)/FileSystems/VirtualDiscFileSystem.c \
-	       $(COREDIR)/Font/PGF.cpp \
+	       $(COREDIR)/Font/PGF.c \
 	       $(COREDIR)/HLE/HLE.c \
 	       $(COREDIR)/HLE/HLEFormat.c \
 	       $(COREDIR)/HLE/KUBridge.c \
@@ -256,7 +256,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/FuncHashes.c \
 	       $(COREDIR)/HLE/KernelObject.c \
 	       $(COREDIR)/HLE/KernelWait.c \
-	       $(COREDIR)/HLE/ReplaceTables.cpp \
+	       $(COREDIR)/HLE/ReplaceTables.c \
 	       $(COREDIR)/HLE/HLEHelperThread.c \
 	       $(COREDIR)/HLE/HLETables.c \
 	       $(COREDIR)/HLE/AtracCtx.c \
@@ -272,11 +272,11 @@ SOURCES_CXX += \
 	       $(COREDIR)/HLE/sceChnnlsv.c \
 	       $(COREDIR)/HLE/sceCtrl.c \
 	       $(COREDIR)/HLE/sceDeflt.c \
-	       $(COREDIR)/HLE/sceDisplay.cpp \
+	       $(COREDIR)/HLE/sceDisplay.c \
 	       $(COREDIR)/HLE/sceDmac.c \
 	       $(COREDIR)/HLE/sceGameUpdate.c \
-	       $(COREDIR)/HLE/sceGe.cpp \
-	       $(COREDIR)/HLE/sceFont.cpp \
+	       $(COREDIR)/HLE/sceGe.c \
+	       $(COREDIR)/HLE/sceFont.c \
 	       $(COREDIR)/HLE/sceHeap.c \
 	       $(COREDIR)/HLE/sceHprm.c \
 	       $(COREDIR)/HLE/sceImpose.c \
@@ -381,8 +381,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/MIPS/IR/IRRegCache.cpp \
 	       $(COREDIR)/MIPS/IR/IRFrontend.cpp \
 	       $(COREDIR)/MIPS/MIPS.cpp \
-	       $(COREDIR)/MIPS/MIPSAnalyst.cpp \
-	       $(COREDIR)/MIPS/MIPSCodeUtils.cpp \
+	       $(COREDIR)/MIPS/MIPSAnalyst.c \
 	       $(COREDIR)/MIPS/Interpreter.cpp \
 	       $(COREDIR)/MIPS/InterpreterDispatch.cpp \
 	       $(COREDIR)/MIPS/InterpreterVFPU.cpp \
@@ -416,7 +415,6 @@ ifeq ($(WITH_DYNAREC),1)
 			       $(COREDIR)/MIPS/ARM/ArmCompFPU.cpp \
 			       $(COREDIR)/MIPS/ARM/ArmCompLoadStore.cpp \
 			       $(COREDIR)/MIPS/ARM/ArmCompVFPU.cpp \
-			       $(COREDIR)/MIPS/ARM/ArmCompReplace.cpp \
 			       $(COREDIR)/MIPS/ARM/ArmJit.cpp \
 			       $(COREDIR)/MIPS/ARM/ArmRegCache.cpp \
 			       $(COREDIR)/MIPS/ARM/ArmRegCacheFPU.cpp \
@@ -430,7 +428,6 @@ ifeq ($(WITH_DYNAREC),1)
 		     $(COREDIR)/MIPS/ARM64/Arm64CompFPU.cpp \
 		     $(COREDIR)/MIPS/ARM64/Arm64CompLoadStore.cpp \
 		     $(COREDIR)/MIPS/ARM64/Arm64CompVFPU.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64CompReplace.cpp \
 		     $(COREDIR)/MIPS/ARM64/Arm64Jit.cpp \
 		     $(COREDIR)/MIPS/ARM64/Arm64RegCache.cpp \
 		     $(COREDIR)/MIPS/ARM64/Arm64RegCacheFPU.cpp \
@@ -466,7 +463,6 @@ ifeq ($(WITH_DYNAREC),1)
 						$(COMMONDIR)/x64Analyzer.cpp \
 						$(COMMONDIR)/ABI.cpp \
 						$(COMMONDIR)/Thunk.cpp \
-						$(COREDIR)/MIPS/x86/CompReplace.cpp \
 						$(COREDIR)/MIPS/x86/CompBranch.cpp \
 						$(COREDIR)/MIPS/x86/Asm.cpp \
 						$(COREDIR)/MIPS/x86/CompALU.cpp \

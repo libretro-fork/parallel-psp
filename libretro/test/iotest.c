@@ -101,7 +101,7 @@ static struct { u64 at; u64 userdata; int event; } events[16];
 static int event_count;
 u64 coretiming_ticks(void) { return now; }
 int coretiming_register(const char *name, coretiming_callback_t callback) { (void)name; callbacks[callback_count] = callback; return callback_count++; }
-void coretiming_restore(int event, const char *name, coretiming_callback_t callback) { (void)name; callbacks[event] = callback; }
+int coretiming_restore(int event, const char *name, coretiming_callback_t callback) { (void)name; callbacks[event] = callback; return event; }
 void coretiming_schedule(s64 cycles, int event, u64 userdata)
 {
 	events[event_count].at       = now + cycles;

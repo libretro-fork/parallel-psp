@@ -59,7 +59,7 @@ int coretiming_register(const char *name, coretiming_callback_t callback)
 	events[event_count] = callback;
 	return event_count++;
 }
-void coretiming_restore(int event, const char *name, coretiming_callback_t callback) { (void)event; (void)name; (void)callback; }
+int coretiming_restore(int event, const char *name, coretiming_callback_t callback) { (void)event; (void)name; (void)callback; return event; }
 static s64 scheduled;
 void coretiming_schedule(s64 cycles, int event, u64 userdata) { scheduled = cycles; (void)event; (void)userdata; }
 s64 coretiming_unschedule(int event, u64 userdata) { (void)event; (void)userdata; return 0; }

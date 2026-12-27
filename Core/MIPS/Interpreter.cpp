@@ -25,16 +25,17 @@
 #include "Common/CommonTypes.h"
 #include "Core/Config.h"
 #include "Core/Core.h"
-#include "Core/CoreTiming.h"
+#include "Core/CoreTimingC.h"
 #include "Core/MemMap.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/Interpreter.h"
 #include "Core/MIPS/MIPSTables.h"
 #include "Common/LogOnce.h"
-#include "Core/HLE/HLE.h"
+#include "Core/HLE/HLEC.h"
 #include "Core/HLE/HLETables.h"
 #include "Core/HLE/ReplaceTables.h"
+#include "Core/MIPS/JitCommon/JitCommon.h"
 #include "Core/HLE/sceKernelInterrupt.h"
 #include "Core/HW/GpioMMIO.h"
 
@@ -787,7 +788,7 @@ namespace MIPSInt {
 				// still not real COP0 semantics (no Compare-triggered interrupt), just a
 				// closer approximation. See docs/VSHBootInvestigation.md "Attempt 9".
 				if (rd == 9)
-					R(rt) = (u32)CoreTiming::GetTicks(mips);
+					R(rt) = (u32)coretiming_ticks();
 				else
 					R(rt) = g_cop0Regs[rd];
 			}
@@ -1293,7 +1294,7 @@ namespace MIPSInt {
 		// It's a replacement func!
 		int index = op.encoding & 0xFFFFFF;
 		const ReplacementTableEntry *entry = GetReplacementFunc(index);
-		if (entry && entry->replaceFunc && (entry->flags & REPFLAG_DISABLED) == 0) {
+		if (entry) {
 			// Like a syscall, a replacement function is host code - see Int_Syscall.
 			RestoreHostRoundingMode();
 			int cycles = entry->replaceFunc();
@@ -1310,9 +1311,7 @@ namespace MIPSInt {
 				mips->downcount -= cycles;
 			}
 		} else {
-			if (!entry || !entry->replaceFunc) {
-				ERROR_LOG(Log::CPU, "Bad replacement function index %i", index);
-			}
+			ERROR_LOG(Log::CPU, "Bad replacement function index %i", index);
 			// Interpret the original instruction under it.
 			MIPSInterpret(mips, Memory::Read_Instruction(PC, true));
 		}

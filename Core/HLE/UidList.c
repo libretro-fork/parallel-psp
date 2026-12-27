@@ -69,11 +69,19 @@ void uid_list_do_state(PointerWrap *p, uid_list_t *list)
 
 int uid_pairs_find(const uid_list_t *list, SceUID key)
 {
-	int i = 0;
+	int from = 0;
+	int to   = list->count / 2;
 
-	while (i < list->count && list->ids[i] < key)
-		i += 2;
-	return i;
+	while (from < to)
+	{
+		const int middle = (from + to) / 2;
+
+		if (list->ids[middle * 2] < key)
+			from = middle + 1;
+		else
+			to = middle;
+	}
+	return from * 2;
 }
 
 bool uid_pairs_is(const uid_list_t *list, int i, SceUID key)

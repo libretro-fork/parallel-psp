@@ -65,19 +65,11 @@ Common/x64Emitter.cpp
 Core/Compatibility.cpp
 Core/Config.cpp
 Core/ConfigSettings.cpp
-Core/CoreTiming.cpp
-Core/CwCheat.cpp
-Core/Font/PGF.cpp
-Core/HLE/ReplaceTables.cpp
-Core/HLE/sceDisplay.cpp
-Core/HLE/sceFont.cpp
-Core/HLE/sceGe.cpp
 Core/MIPS/ARM/ArmAsm.cpp
 Core/MIPS/ARM/ArmCompALU.cpp
 Core/MIPS/ARM/ArmCompBranch.cpp
 Core/MIPS/ARM/ArmCompFPU.cpp
 Core/MIPS/ARM/ArmCompLoadStore.cpp
-Core/MIPS/ARM/ArmCompReplace.cpp
 Core/MIPS/ARM/ArmCompVFPU.cpp
 Core/MIPS/ARM/ArmJit.cpp
 Core/MIPS/ARM/ArmRegCache.cpp
@@ -87,7 +79,6 @@ Core/MIPS/ARM64/Arm64CompALU.cpp
 Core/MIPS/ARM64/Arm64CompBranch.cpp
 Core/MIPS/ARM64/Arm64CompFPU.cpp
 Core/MIPS/ARM64/Arm64CompLoadStore.cpp
-Core/MIPS/ARM64/Arm64CompReplace.cpp
 Core/MIPS/ARM64/Arm64CompVFPU.cpp
 Core/MIPS/ARM64/Arm64IRAsm.cpp
 Core/MIPS/ARM64/Arm64IRCompALU.cpp
@@ -130,8 +121,6 @@ Core/MIPS/LoongArch64/LoongArch64CompVec.cpp
 Core/MIPS/LoongArch64/LoongArch64Jit.cpp
 Core/MIPS/LoongArch64/LoongArch64RegCache.cpp
 Core/MIPS/MIPS.cpp
-Core/MIPS/MIPSAnalyst.cpp
-Core/MIPS/MIPSCodeUtils.cpp
 Core/MIPS/MIPSTables.cpp
 Core/MIPS/MIPSVFPUUtils.cpp
 Core/MIPS/RiscV/RiscVAsm.cpp
@@ -148,7 +137,6 @@ Core/MIPS/x86/CompALU.cpp
 Core/MIPS/x86/CompBranch.cpp
 Core/MIPS/x86/CompFPU.cpp
 Core/MIPS/x86/CompLoadStore.cpp
-Core/MIPS/x86/CompReplace.cpp
 Core/MIPS/x86/CompVFPU.cpp
 Core/MIPS/x86/Jit.cpp
 Core/MIPS/x86/JitSafeMem.cpp

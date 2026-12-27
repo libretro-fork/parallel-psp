@@ -180,7 +180,7 @@ void __KernelAlarmDoState(PointerWrap *p)
 		return;
 	STATE_DO(p, alarmTimer);
 	uid_list_do_state(p, &triggeredAlarm);
-	coretiming_restore(alarmTimer, "Alarm", alarm_trigger);
+	alarmTimer = coretiming_restore(alarmTimer, "Alarm", alarm_trigger);
 	state_section_end(p, "sceKernelAlarm");
 }
 

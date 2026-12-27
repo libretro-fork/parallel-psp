@@ -244,7 +244,7 @@ void __NetWaitsDoState(PointerWrap *p, bool present)
 		STATE_DO(p, check_event);
 	else
 		check_event = -1;
-	coretiming_restore(check_event, "__InetWaitCheck", check_thread);
+	check_event = coretiming_restore(check_event, "__InetWaitCheck", check_thread);
 	if (state_loading(p))
 		drop_all();
 }

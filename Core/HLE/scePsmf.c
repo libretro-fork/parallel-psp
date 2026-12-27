@@ -807,7 +807,7 @@ void __PsmfPlayerDoState(PointerWrap *p)
 		STATE_DO(p, event_status_change);
 	else
 		event_status_change = -1;
-	coretiming_restore(event_status_change, "PsmfPlayerStatusChangeEvent", change_status);
+	event_status_change = coretiming_restore(event_status_change, "PsmfPlayerStatusChangeEvent", change_status);
 	if (version >= 4)
 		STATE_DO(p, lib_crc);
 	else

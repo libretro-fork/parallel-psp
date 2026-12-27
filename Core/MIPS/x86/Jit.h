@@ -136,8 +136,6 @@ public:
 
 	void Comp_DoNothing(MIPSOpcode op) override;
 
-	int Replace_fabsf() override;
-
 	void ApplyPrefixST(u8 *vregs, u32 prefix, VectorSize sz);
 	void ApplyPrefixD(const u8 *vregs, VectorSize sz);
 	void GetVectorRegsPrefixS(u8 *regs, VectorSize sz, int vectorReg) {

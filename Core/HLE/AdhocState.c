@@ -497,7 +497,7 @@ static void event_state(PointerWrap *p, bool there, int *event, const char *name
 		STATE_DO(p, *event);
 	else
 		*event = -1;
-	coretiming_restore(*event, name, callback);
+	*event = coretiming_restore(*event, name, callback);
 }
 
 void __NetAdhocDoState(PointerWrap *p)

@@ -41,6 +41,8 @@
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/System.h"
 #include "Core/Util/PSARUnpack.h"
+#include "Core/Util/PathUtil.h"
+#include "Core/Util/UpdaterC.h"
 
 #include "ext/libkirk/kirk_engine.h"
 
@@ -1258,6 +1260,37 @@ bool UnpackUpdaterFromMountedDisc(const Path &outputDir, const PSARUnpackOptions
 
 	INFO_LOG(Log::Loader, "Found a %d byte updater on the mounted disc", (int)psar.size());
 	return UnpackPSAR(psar.data(), psar.size(), outputDir, options, stats, error);
+}
+
+int disc_updater_version() {
+	return sfo_version_number(ReadMountedDiscUpdaterVersion().c_str());
+}
+
+bool disc_updater_install(const char *prefix) {
+	if (!MountedDiscHasUpdater()) {
+		return false;
+	}
+
+	INFO_LOG(Log::Loader, "Nothing for %s in NAND, trying the firmware updater on the disc (%s)", prefix, ReadMountedDiscUpdaterVersion().c_str());
+
+	PSARUnpackOptions options;
+	options.model = EmulatedModelGeneration();
+	options.prefixFilter = prefix;
+
+	PSARUnpackStats stats;
+	std::string error;
+	if (!UnpackUpdaterFromMountedDisc(GetSysDirectory(DIRECTORY_NAND), options, &stats, &error)) {
+		WARN_LOG(Log::Loader, "Couldn't unpack %s from the disc's updater: %s", prefix, error.c_str());
+		return false;
+	}
+	if (stats.written == 0) {
+		// The updater has no list of them for the model we're emulating.
+		WARN_LOG(Log::Loader, "The disc's updater had none of %s for this PSP model", prefix);
+		return false;
+	}
+
+	INFO_LOG(Log::Loader, "Installed %d files of %s from the disc's %s updater", stats.written, prefix, stats.firmwareVersion.c_str());
+	return true;
 }
 
 bool UnpackUpdater(const Path &filename, const Path &outputDir, const PSARUnpackOptions &options, PSARUnpackStats *stats, std::string *error) {

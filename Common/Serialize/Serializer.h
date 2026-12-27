@@ -39,7 +39,6 @@
 #include "Common/Log.h"
 #include "Common/Serialize/SerializeC.h"
 #include "Common/File/Path.h"
-#include "Common/Data/Collections/LinkedList.h"
 
 namespace File {
 class IOFile;

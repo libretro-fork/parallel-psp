@@ -147,7 +147,6 @@ public:
 	bool bTexDeposterize;
 	bool bTexHardwareScaling;
 	bool bEnableCheats;
-	bool bReloadCheats;
 	bool bEnablePlugins;
 	int iCwCheatRefreshIntervalMs;
 	bool bReportAccurateFreeStorageSpace;

@@ -210,7 +210,7 @@ void __KernelVTimerDoState(PointerWrap *p)
 		return;
 	STATE_DO(p, vtimerTimer);
 	uid_list_do_state(p, &vtimers);
-	coretiming_restore(vtimerTimer, "VTimer", vtimer_trigger);
+	vtimerTimer = coretiming_restore(vtimerTimer, "VTimer", vtimer_trigger);
 	if (ver >= 2)
 		STATE_DO(p, runningVTimer);
 	else

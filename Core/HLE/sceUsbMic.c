@@ -133,7 +133,7 @@ void __UsbMicDoState(PointerWrap *p)
 		{
 			mic_reset();
 			eventMicBlockingResume = -1;
-			coretiming_restore(eventMicBlockingResume, "MicBlockingResume", mic_resume);
+			eventMicBlockingResume = coretiming_restore(eventMicBlockingResume, "MicBlockingResume", mic_resume);
 		}
 		return;
 	}
@@ -155,7 +155,7 @@ void __UsbMicDoState(PointerWrap *p)
 		STATE_DO(p, eventMicBlockingResume);
 	else
 		eventMicBlockingResume = -1;
-	coretiming_restore(eventMicBlockingResume, "MicBlockingResume", mic_resume);
+	eventMicBlockingResume = coretiming_restore(eventMicBlockingResume, "MicBlockingResume", mic_resume);
 
 	if (ver > 2)
 	{

@@ -107,7 +107,7 @@ public:
 	DLResult ProcessDLQueue();
 
 	u32 UpdateStall(int listid, u32 newstall, bool *runList);
-	u32 EnqueueList(u32 listpc, u32 stall, int subIntrBase, PSPPointer<PspGeListArgs> args, bool head, bool *runList);
+	u32 EnqueueList(u32 listpc, u32 stall, int subIntrBase, const PspGeListArgs *args, bool head, bool *runList);
 	u32 DequeueList(int listid);
 	virtual int ListSync(int listid, int mode);
 	virtual u32 DrawSync(int mode);

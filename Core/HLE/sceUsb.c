@@ -150,7 +150,7 @@ void __UsbDoState(PointerWrap *p)
 		waitingThreads.count = 0;
 		usbWaitTimer         = -1;
 	}
-	coretiming_restore(usbWaitTimer, "UsbWaitTimeout", wait_timed_out);
+	usbWaitTimer = coretiming_restore(usbWaitTimer, "UsbWaitTimeout", wait_timed_out);
 	state_section_end(p, "sceUsb");
 }
 

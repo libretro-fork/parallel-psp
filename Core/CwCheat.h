@@ -1,98 +1,36 @@
-// Rough and ready CwCheats implementation, disabled by default.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
+
+/* Rough and ready CwCheats implementation, disabled by default: the file PSP/Cheats/<game>.ini, which
+ * also has the frontend's. The CPU thread's. KernelC.h has the rest. */
 
 #pragma once
 
-#include <string>
-#include <string_view>
-#include <vector>
-#include <iostream>
-#include <sstream>
+#include <boolean.h>
 
-#include "Common/File/Path.h"
-#include "Core/HLE/KernelC.h"
-#include "Core/MemMap.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-struct CheatLine {
-	uint32_t part1;
-	uint32_t part2;
-};
+/* None of the file's. */
+void cheats_reset(void);
+/* One of the file's, by where it is there. code is the numbers, with spaces or '+' between them. */
+void cheats_set(unsigned index, bool enabled, const char *code);
 
-struct CheatCode {
-	std::string name;
-	std::vector<CheatLine> lines;
-};
-
-struct CheatFileInfo {
-	int lineNum;
-	std::string name;
-	bool enabled;
-
-};
-
-struct CheatOperation;
-
-class CWCheatEngine {
-public:
-	CWCheatEngine(std::string_view gameID);
-	std::vector<CheatFileInfo> FileInfo() const;
-	void ParseCheats();
-	void CreateCheatFile();
-	const Path &CheatFilename() const {
-		return filename_;
-	}
-	void Run();
-	bool HasCheats();
-	static u32 GetAddress(u32 value) {
-		// TODO: This comment is weird:
-		// Returns static address used by ppsspp. Some games may not like this, and causes cheats to not work without offset
-		u32 address = (value + 0x08800000) & 0x3FFFFFFF;
-		return address;
-	}
-
-private:
-	void InvalidateICache(u32 addr, int size) const;
-
-	CheatOperation InterpretNextCwCheat(const CheatCode &cheat, size_t &i);
-
-	void ExecuteOp(const CheatOperation &op, const CheatCode &cheat, size_t &i);
-	inline void ApplyMemoryOperator(const CheatOperation &op, uint32_t(*oper)(uint32_t, uint32_t));
-	inline bool TestIf(const CheatOperation &op, bool(*oper)(int a, int b)) const;
-	inline bool TestIfAddr(const CheatOperation &op, bool(*oper)(int a, int b)) const;
-
-	std::vector<CheatCode> cheats_;
-	std::string gameID_;
-	Path filename_;
-};
-
-class CheatFileParser {
-public:
-	CheatFileParser(const Path &filename, std::string_view gameID = "");
-	~CheatFileParser();
-
-	bool Parse();
-
-	const std::vector<std::string> &GetErrors() const { return errors_; }
-	const std::vector<CheatCode> &GetCheats() const { return cheats_; }
-	const std::vector<CheatFileInfo> &GetFileInfo() const { return cheatInfo_; }
-
-protected:
-	void Flush();
-	void FlushCheatInfo();
-	void AddError(const std::string &msg, int lineNumber);
-	void ParseLine(const std::string &line, int lineNumber);
-	void ParseDataLine(const std::string &line, int lineNumber);
-	bool ValidateGameID(std::string_view gameID);
-
-	FILE *fp_ = nullptr;
-	std::string validGameID_;
-
-	int games_ = 0;
-	std::vector<std::string> errors_;
-	std::vector<CheatFileInfo> cheatInfo_;
-	std::vector<CheatCode> cheats_;
-	std::vector<CheatLine> pendingLines_;
-	CheatFileInfo lastCheatInfo_;
-	bool gameEnabled_ = true;
-	bool gameRiskyEnabled_ = false;
-	bool cheatEnabled_ = false;
-};
+#ifdef __cplusplus
+}
+#endif

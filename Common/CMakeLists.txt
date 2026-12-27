@@ -48,7 +48,6 @@ add_library(Common STATIC
 	${CommonNonLibretro}
 	Serialize/Serializer.cpp
 	Serialize/Serializer.h
-	Serialize/SerializeDeque.h
 	Serialize/SerializeFuncs.h
 	Serialize/SerializeList.h
 	Serialize/SerializeMap.h

@@ -136,31 +136,23 @@ void IRFrontend::Comp_ReplacementFunc(MIPSOpcode op) {
 		return;
 	}
 
-	const bool disabled = (entry->flags & REPFLAG_DISABLED) != 0;
+	FlushAll();
+	RestoreRoundingMode();
+	ir.Write(IROp::SetPCConst, 0, 0, 0, GetCompilerPC());
+	ir.Write(IROp::CallReplacement, IRTEMP_0, 0, 0, index);
 
-	if (disabled) {
+	if (entry->flags & (REPFLAG_HOOKENTER | REPFLAG_HOOKEXIT)) {
+		// Compile the original instruction at this address.  We ignore cycles for hooks.
+		ApplyRoundingMode();
 		MIPSCompileOp(Memory::Read_Instruction(GetCompilerPC(), true), this);
-	} else if (entry->replaceFunc) {
-		FlushAll();
-		RestoreRoundingMode();
-		ir.Write(IROp::SetPCConst, 0, 0, 0, GetCompilerPC());
-		ir.Write(IROp::CallReplacement, IRTEMP_0, 0, 0, index);
-
-		if (entry->flags & (REPFLAG_HOOKENTER | REPFLAG_HOOKEXIT)) {
-			// Compile the original instruction at this address.  We ignore cycles for hooks.
-			ApplyRoundingMode();
-			MIPSCompileOp(Memory::Read_Instruction(GetCompilerPC(), true), this);
-		} else {
-			ApplyRoundingMode();
-			// If IRTEMP_0 was set to 1, it means the replacement needs to run again (sliced.)
-			// This is necessary for replacements that take a lot of cycles.
-			ir.Write(IROp::Downcount, 0, 0, 0, js.downcountAmount);
-			ir.Write(IROp::ExitToConstIfNeq, 0, IRTEMP_0, MIPS_REG_ZERO, GetCompilerPC());
-			ir.Write(IROp::ExitToReg, 0, MIPS_REG_RA, 0);
-			js.compiling = false;
-		}
 	} else {
-		ERROR_LOG(Log::HLE, "Replacement function %s has neither jit nor regular impl", entry->name);
+		ApplyRoundingMode();
+		// If IRTEMP_0 was set to 1, it means the replacement needs to run again (sliced.)
+		// This is necessary for replacements that take a lot of cycles.
+		ir.Write(IROp::Downcount, 0, 0, 0, js.downcountAmount);
+		ir.Write(IROp::ExitToConstIfNeq, 0, IRTEMP_0, MIPS_REG_ZERO, GetCompilerPC());
+		ir.Write(IROp::ExitToReg, 0, MIPS_REG_RA, 0);
+		js.compiling = false;
 	}
 }
 
@@ -203,11 +195,6 @@ void IRFrontend::UpdateRoundingMode() {
 }
 
 void IRFrontend::Comp_DoNothing(MIPSOpcode op) {
-}
-
-int IRFrontend::Replace_fabsf() {
-	ERROR_LOG(Log::JIT, "Replace_fabsf is not used by the IR frontend");
-	return 0;
 }
 
 u32 IRFrontend::GetCompilerPC() {

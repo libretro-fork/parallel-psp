@@ -71,6 +71,17 @@ bool config_use_old_atrac(void);
 /* How many times the size of a PSP's a dialog may be drawn, and shown, at. */
 int config_render_zoom(void);
 bool config_software_rendering(void);
+/* Whether there are any, and how often they run. */
+bool config_cheats(void);
+int config_cheat_refresh_ms(void);
+/* Frames that aren't drawn after each one that is. */
+int config_frame_skip(void);
+/* Framebuffers aren't kept: what is drawn goes to the screen. */
+bool config_skip_buffer_effects(void);
+/* A frame of the host's for each vblank, whether there is something new or not. */
+bool config_every_frame(void);
+/* In Hz: what the PSP's 59.94 are taken for */
+int config_refresh_rate(void);
 /* What the display is shown as. */
 float config_display_aspect(void);
 /* IOTIMING_* */

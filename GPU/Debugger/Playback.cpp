@@ -32,10 +32,10 @@
 #include "Core/Util/SafePath.h"
 #include "Core/Config.h"
 #include "Core/Core.h"
-#include "Core/CoreTiming.h"
+#include "Core/CoreTimingC.h"
 #include "Core/PSPLoaders.h"
 #include "Core/FileSystems/MetaFileSystem.h"
-#include "Core/HLE/HLE.h"
+#include "Core/HLE/HLEC.h"
 #include "Core/HLE/sceDisplay.h"
 #include "Core/HLE/sceKernelMemory.h"
 #include "Core/MemMap.h"
@@ -433,7 +433,7 @@ void DumpExecute::SyncStall() {
 
 	s64 listTicks = gpu->GetListTicks(execListID);
 	if (listTicks != -1) {
-		s64 nowTicks = CoreTiming::GetTicks(currentMIPS);
+		s64 nowTicks = coretiming_ticks();
 		if (listTicks > nowTicks) {
 			currentMIPS->downcount -= listTicks - nowTicks;
 		}
@@ -442,7 +442,7 @@ void DumpExecute::SyncStall() {
 	// Make sure downcount doesn't overflow. (can this even happen?)
 	// Also this doesn't do anything in this context, we don't reschedule... or at least
 	// aren't supposed to.
-	// CoreTiming::ForceCheck();
+	// coretiming_force_check();
 }
 
 void DumpExecute::Registers(u32 ptr, u32 sz) {
@@ -1228,8 +1228,7 @@ static int RunMountedReplay(const char *filename) {
 		bool runList;
 		u32 listPC = g_opToExec.listID;
 		u32 execListPos = g_opToExec.param;
-		auto optParam = PSPPointer<PspGeListArgs>::Create(0);
-		g_retVal = gpu->EnqueueList(listPC, execListPos, -1, optParam, false, &runList);
+		g_retVal = gpu->EnqueueList(listPC, execListPos, -1, nullptr, false, &runList);
 		if (runList) {
 			hleSplitSyscallOverGe();
 		}

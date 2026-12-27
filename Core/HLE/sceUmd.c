@@ -214,9 +214,9 @@ void __UmdDoState(PointerWrap *p)
 	STATE_DO(p, umdErrorStat);
 	STATE_DO(p, driveCBId);
 	STATE_DO(p, umdStatTimeoutEvent);
-	coretiming_restore(umdStatTimeoutEvent, "UmdTimeout", stat_timeout);
+	umdStatTimeoutEvent = coretiming_restore(umdStatTimeoutEvent, "UmdTimeout", stat_timeout);
 	STATE_DO(p, umdStatChangeEvent);
-	coretiming_restore(umdStatChangeEvent, "UmdChange", stat_change);
+	umdStatChangeEvent = coretiming_restore(umdStatChangeEvent, "UmdChange", stat_change);
 	wait_list_do_state(p, &umd_waits, &waits);
 
 	if (ver > 1)
@@ -233,7 +233,7 @@ void __UmdDoState(PointerWrap *p)
 		umdInsertChangeEvent = -1;
 		umdInserted          = true;
 	}
-	coretiming_restore(umdInsertChangeEvent, "UmdInsertChange", insert_change);
+	umdInsertChangeEvent = coretiming_restore(umdInsertChangeEvent, "UmdInsertChange", insert_change);
 	state_section_end(p, "sceUmd");
 }
 

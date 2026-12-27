@@ -28,11 +28,12 @@
 #include "Core/SaveState.h"
 #include "Core/Config.h"
 #include "Core/Core.h"
-#include "Core/CoreTiming.h"
+#include "Core/CoreTimingC.h"
 #include "Core/System.h"
 #include "Core/FileSystems/MetaFileSystem.h"
-#include "Core/HLE/HLE.h"
+#include "Core/HLE/HLEC.h"
 #include "Core/HLE/ReplaceTables.h"
+#include "Core/MIPS/JitCommon/JitCommon.h"
 #include "Core/HLE/sceDisplay.h"
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/sceSas.h"
@@ -91,21 +92,24 @@ static std::string saveStateInitialGitVersion;
 
 		// Gotta do CoreTiming before HLE, but from v3 we've moved it after the memory stuff.
 		if (s <= 2) {
-			CoreTiming::DoState(p);
+			coretiming_do_state(&p);
 		}
 
 		// Memory is a bit tricky when jit is enabled, since there's emuhacks in it.
 		// These must be saved before copying out memory and restored after.
 		// Measuring reads no RAM.
-		std::map<u32, u32> savedReplacements;
+		const uid_list_t *replacements = nullptr;
 		if (p.mode != p.MODE_MEASURE)
-			savedReplacements = SaveAndClearReplacements();
+			replacements = replacements_take_out();
 		// A load keeps the jit blocks whose code it leaves as it was, where the jit has a block
 		// cache: they are hashed over memory with no emuhacks here, and again once it is all in.
 		JitBlockCache *keptBlocks = p.mode == p.MODE_READ && MIPSComp::jit ? MIPSComp::jit->GetBlockCache() : nullptr;
 		std::vector<uint64_t> codeHashes;
 		std::vector<u8> jitAssumptions;
+		std::vector<u32> replaced;
 		if (keptBlocks) {
+			for (int i = 0; i < replacements->count; i += 2)
+				replaced.push_back(replacements->ids[i]);
 			MIPSComp::jit->SaveAndClearEmuHackOps();
 			codeHashes = keptBlocks->HashCodeForLoad();
 			jitAssumptions = JitStateBytes();
@@ -125,13 +129,13 @@ static std::string saveStateInitialGitVersion;
 		}
 
 		if (s >= 3) {
-			CoreTiming::DoState(p);
+			coretiming_do_state(&p);
 		}
 
 		// Don't bother restoring if reading, we'll deal with that in KernelModuleDoState.
 		// In theory, different functions might have been runtime loaded in the state.
 		if (p.mode != p.MODE_READ) {
-			RestoreSavedReplacements(savedReplacements);
+			replacements_put_back();
 		}
 
 		MemoryStick_DoState(&p);
@@ -153,19 +157,16 @@ static std::string saveStateInitialGitVersion;
 
 		if (keptBlocks) {
 			currentMIPS->SetKeepJitOnLoad(false);
-			const std::map<u32, u32> replacements = SaveAndClearReplacements();
+			replacements = replacements_take_out();
 			// All blocks go if the jit's own state (VFPU prefixes, rounding) changed, as do
 			// those over an address replaced before or after the load.
-			std::vector<u32> replaced;
-			for (const auto &[addr, op] : savedReplacements)
-				replaced.push_back(addr);
-			for (const auto &[addr, op] : replacements)
-				replaced.push_back(addr);
+			for (int i = 0; i < replacements->count; i += 2)
+				replaced.push_back(replacements->ids[i]);
 			std::sort(replaced.begin(), replaced.end());
 			if (p.error != PointerWrap::ERROR_NONE || JitStateBytes() != jitAssumptions
 				|| !keptBlocks->KeepUnchangedAfterLoad(codeHashes, replaced))
 				MIPSComp::jit->ClearCache();
-			RestoreSavedReplacements(replacements);
+			replacements_put_back();
 		}
 	}
 

@@ -128,9 +128,9 @@ void __AudioDoState(PointerWrap *p)
 		return;
 
 	STATE_DO(p, eventAudioUpdate);
-	coretiming_restore(eventAudioUpdate, "AudioUpdate", audio_event);
+	eventAudioUpdate = coretiming_restore(eventAudioUpdate, "AudioUpdate", audio_event);
 	STATE_DO(p, eventHostAudioUpdate);
-	coretiming_restore(eventHostAudioUpdate, "AudioUpdateHost", host_audio_event);
+	eventHostAudioUpdate = coretiming_restore(eventHostAudioUpdate, "AudioUpdateHost", host_audio_event);
 
 	STATE_DO(p, mixFrequency);
 	if (ver >= 2)

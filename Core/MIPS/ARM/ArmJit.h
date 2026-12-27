@@ -128,7 +128,6 @@ public:
 	void Comp_ColorConv(MIPSOpcode op) override;
 	void Comp_Vbfy(MIPSOpcode op) override;
 
-	int Replace_fabsf() override;
 
 	JitBlockCache *GetBlockCache() override { return &blocks; }
 

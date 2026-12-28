@@ -253,7 +253,7 @@ void TextureCacheD3D11::BuildTexture(TexCacheEntry *const entry) {
 	DXGI_FORMAT dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate.getClutPaletteFormat());
 	if (plan.doReplace) {
 		dstFmt = ToDXGIFormat(plan.replaced->Format());
-	} else if (plan.scaleFactor > 1 || plan.saveTexture) {
+	} else if (plan.scaleFactor > 1) {
 		dstFmt = DXGI_FORMAT_R8G8B8A8_UNORM;
 	} else if (plan.decodeToClut8) {
 		dstFmt = DXGI_FORMAT_R8_UNORM;

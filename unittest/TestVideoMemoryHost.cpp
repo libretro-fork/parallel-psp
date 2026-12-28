@@ -16,7 +16,7 @@
 #include "ppsspp_config.h"
 #include "Core/HW/VideoMemory.h"
 #include "Core/MemMapC.h"
-#include "Core/CoreParameter.h"
+#include "Core/System.h"
 #include "Core/System.h"
 #include "Core/MIPS/MIPS.h"
 #include "unittest/UnitTest.h"

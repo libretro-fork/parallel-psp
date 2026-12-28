@@ -216,7 +216,7 @@ void Jit::EatInstruction(MIPSOpcode op) {
 
 void Jit::Compile(u32 em_address) {
 	if (!IsValid4AlignedAddress(em_address)) {
-		Core_ExecException(em_address, em_address, ExecExceptionType::JUMP);
+		Core_ExecException(em_address, em_address, EXEC_EXCEPTION_JUMP);
 		return;
 	}
 
@@ -519,7 +519,7 @@ void Jit::Comp_Generic(MIPSOpcode op) {
 }
 
 static void HitInvalidBranch(uint32_t dest) {
-	Core_ExecException(dest, currentMIPS->pc, ExecExceptionType::JUMP);
+	Core_ExecException(dest, currentMIPS->pc, EXEC_EXCEPTION_JUMP);
 }
 
 void Jit::WriteExit(u32 destination, int exit_num) {
@@ -580,7 +580,7 @@ static u32 IsValidJumpTarget(uint32_t addr) {
 }
 
 static void HitInvalidJumpReg(uint32_t source) {
-	Core_ExecException(currentMIPS->pc, source, ExecExceptionType::JUMP);
+	Core_ExecException(currentMIPS->pc, source, EXEC_EXCEPTION_JUMP);
 	currentMIPS->pc = source + 8;
 }
 

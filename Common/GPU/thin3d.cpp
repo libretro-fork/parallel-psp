@@ -5,7 +5,6 @@
 #include "Common/GPU/thin3d.h"
 #include "Common/GPU/ShaderWriter.h"
 #include "Common/Log.h"
-#include "Common/System/Display.h"
 
 namespace Draw {
 

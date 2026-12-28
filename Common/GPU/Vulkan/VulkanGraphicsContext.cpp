@@ -49,7 +49,7 @@
 #include <sstream>
 
 #include "Core/Config.h"
-#include "Core/ConfigValues.h"
+#include "Core/Config.h"
 #include "Core/System.h"
 #include "Common/GPU/Vulkan/VulkanLoader.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
@@ -59,7 +59,6 @@
 #include "Common/GPU/thin3d_create.h"
 #include "Common/GPU/Vulkan/VulkanRenderManager.h"
 #include "Common/GPU/Vulkan/VulkanGraphicsContext.h"
-#include "Common/Data/Text/Parsers.h"
 #include "Common/StringUtils.h"
 #include "GPU/Vulkan/VulkanUtil.h"
 
@@ -237,12 +236,7 @@ bool VulkanGraphicsContext::InitSurface(WindowSystem winsys, void *data1, void *
 		}
 	}
 
-	bool useMultiThreading = g_Config.bRenderMultiThreading;
-	if (g_Config.iInflightFrames == 1) {
-		useMultiThreading = false;
-	}
-
-	draw_ = Draw::T3DCreateVulkanContext(vulkan_, useMultiThreading);
+	draw_ = Draw::T3DCreateVulkanContext(vulkan_, g_Config.iInflightFrames != 1);
 
 	if (offscreenWidth_ == 0) {
 		VkPresentModeKHR presentMode = VK_PRESENT_MODE_IMMEDIATE_KHR;
@@ -253,7 +247,7 @@ bool VulkanGraphicsContext::InitSurface(WindowSystem winsys, void *data1, void *
 		}
 	}
 
-	SetGPUBackend(GPUBackend::VULKAN, vulkan_->GetPhysicalDeviceProperties().properties.deviceName);
+	g_Config.iGPUBackend = GPU_BACKEND_VULKAN;
 	bool success = draw_->CreatePresets();
 	draw_->HandleEvent(Draw::Event::GOT_BACKBUFFER, vulkan_->GetBackbufferWidth(), vulkan_->GetBackbufferHeight());
 

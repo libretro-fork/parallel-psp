@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <cstring>
 
-#include "Common/GPU/GPUBackendCommon.h"
 #include "Common/GPU/OpenGL/GLCommon.h"
 #include "Common/Log.h"
 
@@ -64,7 +63,7 @@ class GLRenderManager;
 // trouble.
 // We need to manage the lifetime of this together with the other resources so its destructor
 // runs on the render thread.
-class GLPushBuffer : public GPUMemoryManager {
+class GLPushBuffer {
 public:
 	friend class GLRenderManager;
 
@@ -83,9 +82,7 @@ public:
 
 	void Reset() { offset_ = 0; }
 
-	void GetDebugString(char *buffer, size_t bufSize) const override;
 
-	const char *Name() const override { return tag_; };  // for sorting
 
 	// Utility for users of this class, not used internally.
 	enum { INVALID_OFFSET = 0xFFFFFFFF };

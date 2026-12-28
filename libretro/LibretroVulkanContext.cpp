@@ -6,11 +6,10 @@
 #include "Common/GPU/Vulkan/VulkanDebug.h"
 #include "Common/Log.h"
 #include "Core/Config.h"
-#include "Core/ConfigValues.h"
+#include "Core/Config.h"
 #include "Core/System.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/Common/temporal_upscaler.h"
-#include "Common/Data/Text/Parsers.h"
 
 #include "libretro/LibretroVulkanContext.h"
 #include "libretro/LibretroVulkanPresentation.h"
@@ -132,7 +131,7 @@ static bool create_device2(retro_vulkan_context *context, VkInstance instance, V
 static const VkApplicationInfo *GetApplicationInfo(void) {
 	static VkApplicationInfo app_info{ VK_STRUCTURE_TYPE_APPLICATION_INFO };
 	app_info.pApplicationName = "PPSSPP";
-	app_info.applicationVersion = Version(PPSSPP_GIT_VERSION).ToInteger();
+	app_info.applicationVersion = 1;
 	app_info.pEngineName = "PPSSPP";
 	app_info.engineVersion = 2;
 	app_info.apiVersion = VK_API_VERSION_1_0;
@@ -173,7 +172,7 @@ bool LibretroVulkanContext::InitAPI(void *wnd, std::string *deviceName, std::str
 	Libretro::environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE,
 		(void *)(support.interface_version >= 2 ? &iface : &iface_v1));
 
-	g_Config.iGPUBackend = (int)GPUBackend::VULKAN;
+	g_Config.iGPUBackend = GPU_BACKEND_VULKAN;
 	return true;
 }
 
@@ -234,14 +233,9 @@ void LibretroVulkanContext::CreateDrawContext() {
    presentation = libretroPresentation.get();
    vk->SetPresentation(std::move(libretroPresentation));
 
-   bool useMultiThreading = g_Config.bRenderMultiThreading;
-   if (g_Config.iInflightFrames == 1) {
-      useMultiThreading = false;
-   }
-   draw_ = Draw::T3DCreateVulkanContext(vk, useMultiThreading);
+   draw_ = Draw::T3DCreateVulkanContext(vk, g_Config.iInflightFrames != 1);
 
    ((VulkanRenderManager*)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER))->SetInflightFrames(g_Config.iInflightFrames);
-   SetGPUBackend(GPUBackend::VULKAN);
 }
 
 void LibretroVulkanContext::ShutdownAPI() {

@@ -14,7 +14,6 @@
 
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
-#include "Common/Data/Text/I18n.h"
 
 #include "Common/Log.h"
 #include "Common/Serialize/Serializer.h"
@@ -24,6 +23,7 @@
 #include "Common/System/OSD.h"
 #include "Common/StringUtils.h"
 
+#include "Core/CompatFlags.h"
 #include "Core/Config.h"
 #include "Common/LogOnce.h"
 #include "Core/Core.h"
@@ -79,25 +79,19 @@ GPU_GLES::GPU_GLES(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 	textureCache_->NotifyConfigChanged();
 
 	// Load shader cache.
-	std::string discID = game_id();
-	if (discID.size()) {
-		if (g_Config.bShaderCache) {
-			File::CreateFullPath(GetSysDirectory(DIRECTORY_APP_CACHE));
-			shaderCachePath_ = GetSysDirectory(DIRECTORY_APP_CACHE) / (discID + ".glshadercache");
-			// Actually precompiled by IsReady() since we're single-threaded.
-			File::IOFile f(shaderCachePath_, "rb");
-			if (f.IsOpen()) {
-				if (shaderManagerGL_->LoadCacheFlags(f, &drawEngine_)) {
-					gstate_c.SetUseFlags(CheckGPUFeatures());
-					// We're compiling now, clear if they changed.
-					gstate_c.useFlagsChanged = false;
+	shaderCachePath_ = ShaderCachePath("glshadercache");
+	if (shaderCachePath_.Valid()) {
+		// Actually precompiled by IsReady() since we're single-threaded.
+		File::IOFile f(shaderCachePath_, "rb");
+		if (f.IsOpen()) {
+			if (shaderManagerGL_->LoadCacheFlags(f, &drawEngine_)) {
+				gstate_c.SetUseFlags(CheckGPUFeatures());
+				// We're compiling now, clear if they changed.
+				gstate_c.useFlagsChanged = false;
 
-					if (shaderManagerGL_->LoadCache(f))
-						NOTICE_LOG(Log::G3D, "Precompiling the shader cache from '%s'", shaderCachePath_.c_str());
-				}
+				if (shaderManagerGL_->LoadCache(f))
+					NOTICE_LOG(Log::G3D, "Precompiling the shader cache from '%s'", shaderCachePath_.c_str());
 			}
-		} else {
-			INFO_LOG(Log::G3D, "Shader cache disabled. Not loading.");
 		}
 	}
 }
@@ -107,11 +101,7 @@ GPU_GLES::~GPU_GLES() {
 	// everything should already be cleared since DeviceLost has been run.
 
 	if (shaderCachePath_.Valid() && draw_) {
-		if (g_Config.bShaderCache) {
-			shaderManagerGL_->SaveCache(shaderCachePath_, &drawEngine_);
-		} else {
-			INFO_LOG(Log::G3D, "Shader cache disabled. Not saving.");
-		}
+		shaderManagerGL_->SaveCache(shaderCachePath_, &drawEngine_);
 	}
 	fragmentTestCache_.Clear();
 }
@@ -134,8 +124,8 @@ u32 GPU_GLES::CheckGPUFeatures() const {
 
 	features = CheckGPUFeaturesLate(features);
 
-	if (draw_->GetBugs().Has(Draw::Bugs::ADRENO_RESOURCE_DEADLOCK) && g_Config.bVendorBugChecksEnabled) {
-		if (PSP_CoreParameter().compat.flags().OldAdrenoPixelDepthRoundingGL) {
+	if (draw_->GetBugs().Has(Draw::Bugs::ADRENO_RESOURCE_DEADLOCK)) {
+		if (psp_compat_flags()->OldAdrenoPixelDepthRoundingGL) {
 			features |= GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT;
 		}
 	}
@@ -174,8 +164,8 @@ void GPU_GLES::DeviceRestore(Draw::DrawContext *draw) {
 	fragmentTestCache_.DeviceRestore(draw_);
 }
 
-void GPU_GLES::BeginHostFrame(const DisplayLayoutConfig &config) {
-	GPUCommonHW::BeginHostFrame(config);
+void GPU_GLES::BeginHostFrame() {
+	GPUCommonHW::BeginHostFrame();
 	drawEngine_.BeginFrame();
 
 	textureCache_->StartFrame();
@@ -183,13 +173,13 @@ void GPU_GLES::BeginHostFrame(const DisplayLayoutConfig &config) {
 	// Save the cache from time to time. TODO: How often? We save on exit, so shouldn't need to do this all that often.
 
 	constexpr int saveShaderCacheFrameInterval = 32767;  // power of 2 - 1. About every 10 minutes at 60fps.
-	if (shaderCachePath_.Valid() && !(gpuStats.totals.numFlips & saveShaderCacheFrameInterval) && coreState == CORE_RUNNING_CPU) {
+	if (shaderCachePath_.Valid() && !(gpuStats.totals.numFlips & saveShaderCacheFrameInterval) && CORE_STATE() == CORE_RUNNING_CPU) {
 		shaderManagerGL_->SaveCache(shaderCachePath_, &drawEngine_);
 	}
 
 	gstate_c.Dirty(DIRTY_ALL_UNIFORMS | DIRTY_FRAGMENTSHADER_STATE | DIRTY_VERTEXSHADER_STATE);
 
-	framebufferManager_->BeginFrame(config);
+	framebufferManager_->BeginFrame();
 
 	fragmentTestCache_.Decimate();
 	if (gstate_c.useFlagsChanged) {

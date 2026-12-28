@@ -9,7 +9,6 @@
 
 #include <retro_atomic.h>
 #include "Common/Thread/Promise.h"
-#include "Common/System/Display.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
 #include "Common/GPU/Vulkan/VulkanBarrier.h"
 #include "Common/Data/Convert/SmallDataConvert.h"

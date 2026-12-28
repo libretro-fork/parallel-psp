@@ -24,6 +24,7 @@
 #include "Common/File/HostFile.h"
 #include "Core/CompatFlags.h"
 #include "Core/ConfigC.h"
+#include "Core/Util/PathC.h"
 #include "Core/CoreTimingC.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/HW/MemoryStick.h"
@@ -78,7 +79,7 @@ static void count_free(void *userdata)
 	INFO_LOG(LOG_System, "Calculating initial savedata size for %s...", free_thread_game);
 	/* NOTE: We only really need to sum up the diskspace for subfolders related to this game, and add it to the actual free space,
 	 * to obtain the free space with the save data removed. */
-	if (!config_savedata_dir(path, sizeof(path)))
+	if (!psp_directory("SAVEDATA", path, sizeof(path)))
 		return;
 	host_free_space(path, &space);
 	counted_free = space + savedata_size(path, sizeof(path), free_thread_game);
@@ -138,7 +139,7 @@ u64 MemoryStick_FreeSpace(const char *game)
 	/* Cap the memory stick size to avoid math errors when old games get sizes that were
 	 * not planned for back then (even though 2GB cards were available.)
 	 * We have a compat setting to make it even smaller for Harry Potter : Goblet of Fire, see #13266. */
-	const u64 size = compat->ReportSmallMemstick ? GIGABYTE : config_memstick_size_gb() * GIGABYTE;
+	const u64 size = compat->ReportSmallMemstick ? GIGABYTE : 16 * GIGABYTE;
 	u64 space      = 0;
 	u64 real;
 
@@ -148,7 +149,7 @@ u64 MemoryStick_FreeSpace(const char *game)
 	if (current_use_generation != write_generation)
 	{
 		char path[HOST_PATH_SIZE];
-		current_use            = config_savedata_dir(path, sizeof(path)) ? savedata_size(path, sizeof(path), game) : 0;
+		current_use            = psp_directory("SAVEDATA", path, sizeof(path)) ? savedata_size(path, sizeof(path), game) : 0;
 		current_use_generation = write_generation;
 	}
 
@@ -167,14 +168,7 @@ u64 MemoryStick_FreeSpace(const char *game)
 		real = current_use <= initial_free ? initial_free - current_use : 0;
 		return real < space ? real : space;
 	}
-	if (config_accurate_free_space())
-	{
-		real  = pspfs_free_space("ms0:/");
-		space = real < space ? real : space;
-		INFO_LOG(LOG_IO, "Done calculating free disk space: %llu", (unsigned long long)space);
-	}
-	else
-		INFO_LOG(LOG_IO, "Reporting simulated free disk space: %llu", (unsigned long long)space);
+	INFO_LOG(LOG_IO, "Reporting simulated free disk space: %llu", (unsigned long long)space);
 	return space;
 }
 

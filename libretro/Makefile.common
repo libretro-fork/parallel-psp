@@ -51,14 +51,12 @@ SOURCES_CXX += \
 	$(COMMONDIR)/Data/Encoding/Inflate.c \
 	$(COMMONDIR)/Data/Random/MersenneTwister.c \
 	$(COMMONDIR)/Data/Encoding/Utf8Char.c \
-	$(COMMONDIR)/Data/Format/IniFile.cpp \
 	$(COMMONDIR)/Data/Format/IniRead.c \
 	$(COMMONDIR)/Data/Format/JsonRead.c \
 	$(COMMONDIR)/Data/Format/PNGLoad.c \
 	$(COMMONDIR)/Data/Format/ZIMLoad.c \
-	$(COMMONDIR)/Data/Text/I18n.cpp \
-	$(COMMONDIR)/Data/Text/Parsers.cpp \
-	$(COMMONDIR)/File/VFS/VFS.cpp \
+	$(COMMONDIR)/Data/Text/Translate.c \
+	$(COMMONDIR)/File/VFS/Asset.c \
 	$(COMMONDIR)/File/VFS/DirectoryReader.cpp \
 	$(COMMONDIR)/File/VFS/ZipFileReader.cpp \
 	$(COMMONDIR)/File/HostFile.c \
@@ -69,7 +67,6 @@ SOURCES_CXX += \
 	$(COMMONDIR)/GPU/thin3d.cpp \
 	$(COMMONDIR)/GPU/Shader.cpp \
 	$(COMMONDIR)/GPU/Vulkan/BuiltinVulkanShaders.cpp \
-	$(COMMONDIR)/GPU/GPUBackendCommon.cpp \
 	$(COMMONDIR)/GPU/ShaderWriter.cpp \
 	$(COMMONDIR)/GPU/OpenGL/thin3d_gl.cpp \
 	$(COMMONDIR)/GPU/OpenGL/GLDebugLog.cpp \
@@ -102,14 +99,12 @@ SOURCES_CXX += \
 	$(COMMONDIR)/Net/NetWait.c \
 	$(COMMONDIR)/Net/Resolve.c \
 	$(COMMONDIR)/Thread/Workers.c \
-	$(COMMONDIR)/System/Display.cpp \
 	$(COMMONDIR)/System/OSD.c \
 	$(COMMONDIR)/ArmCPUDetect.cpp \
 	$(COMMONDIR)/CPUDetect.cpp \
-	$(COMMONDIR)/ExceptionHandlerSetup.cpp \
+	$(COMMONDIR)/ExceptionHandler.c \
 	$(COMMONDIR)/FakeCPUDetect.cpp \
 	$(COMMONDIR)/Log.c \
-	$(COMMONDIR)/Log/LogManager.cpp \
 	$(COMMONDIR)/MemoryUtil.cpp \
 	$(COMMONDIR)/RiscVCPUDetect.cpp \
 	$(COMMONDIR)/LogOnce.c \
@@ -131,7 +126,7 @@ SOURCES_CXX += \
 	$(GPUCOMMONDIR)/ShaderId.cpp \
 	$(GPUCOMMONDIR)/ShaderUniforms.cpp \
 	$(GPUCOMMONDIR)/GPUDebugInterface.cpp \
-	$(GPUCOMMONDIR)/TextureShaderInfo.cpp \
+	$(GPUCOMMONDIR)/TextureShaderInfo.c \
 	$(GPUCOMMONDIR)/TextureShaderCommon.cpp \
 	$(GPUCOMMONDIR)/DepalettizeShaderCommon.cpp \
 	$(GPUCOMMONDIR)/TransformCommon.cpp \
@@ -208,8 +203,7 @@ SOURCES_C += \
 endif
 
 SOURCES_CXX += \
-	       $(COREDIR)/Config.cpp \
-	       $(COREDIR)/ConfigSettings.cpp \
+	       $(COREDIR)/Config.c \
 	       $(COREDIR)/Core.c \
 	       $(COREDIR)/FileLoaders/RamCachingFileLoader.c \
 	       $(COREDIR)/FileLoaders/LocalFileLoader.c \
@@ -362,7 +356,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/HW/VideoMemoryHost.c \
 	       $(COREDIR)/HW/MemoryStick.c \
 	       $(COREDIR)/HW/SasAudio.c \
-	       $(COREDIR)/Compatibility.cpp \
+	       $(COREDIR)/CompatFlags.c \
 	       $(COREDIR)/Loaders.c \
 	       $(COREDIR)/MIPS/JitCommon/JitCommon.cpp \
 	       $(COREDIR)/MIPS/JitCommon/JitState.cpp \
@@ -390,17 +384,17 @@ SOURCES_CXX += \
 	       $(COREDIR)/SaveState.c \
 	       $(COREDIR)/MIPS/MIPSAnalyst.c \
 	       $(COREDIR)/LoadStore.c \
-	       $(COREDIR)/MemFault.cpp \
+	       $(COREDIR)/MemFault.c \
 	       $(COREDIR)/MemMapFunctions.c \
 	       $(COREDIR)/PSPLoaders.c \
-	       $(COREDIR)/System.cpp \
+	       $(COREDIR)/System.c \
 	       $(COREDIR)/Util/AtracTrack.c \
 	       $(COREDIR)/Util/BlockAllocator.c \
 	       $(COREDIR)/Util/PPGeDraw.c \
 	       $(COREDIR)/Util/KL4E.c \
 	       $(COREDIR)/Util/PSARUnpack.cpp \
 	       $(COREDIR)/Util/SafePath.c \
-	       $(COREDIR)/Util/PathUtil.cpp
+	       $(COREDIR)/Util/Path.c
 
 
 ### DYNAREC ###
@@ -460,7 +454,6 @@ ifeq ($(WITH_DYNAREC),1)
       endif
 	   SOURCES_CXX += $(GPUDIR)/Software/DrawPixelX86.cpp $(GPUDIR)/Software/SamplerX86.cpp
 	   SOURCES_CXX += $(COMMONDIR)/x64Emitter.cpp \
-						$(COMMONDIR)/x64Analyzer.cpp \
 						$(COMMONDIR)/ABI.cpp \
 						$(COMMONDIR)/Thunk.cpp \
 						$(COREDIR)/MIPS/x86/CompBranch.cpp \

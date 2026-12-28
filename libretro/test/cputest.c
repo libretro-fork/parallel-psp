@@ -9,7 +9,7 @@
 #include "Common/LogC.h"
 #include "Core/CompatFlags.h"
 #include "Core/ConfigC.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/PSPThreadContext.h"
@@ -37,9 +37,6 @@ static int failures;
 
 /* The rest of the core. */
 
-static bool log_enabled;
-bool *g_bLogEnabledSetting = &log_enabled;
-retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
 void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...) { (void)type; (void)level; (void)file; (void)line; (void)fmt; }
 bool should_log_n_times(const char *identifier, int n) { (void)identifier; (void)n; return false; }
 void IncrementDebugCounter(int counter) { (void)counter; }
@@ -59,7 +56,6 @@ static int exceptions;
 void Core_MemoryException(u32 address, u32 size, u32 pc, int type, const char *info) { (void)address; (void)size; (void)pc; (void)type; (void)info; exceptions++; }
 void Core_ExecException(u32 address, u32 pc, int type) { (void)address; (void)pc; (void)type; exceptions++; }
 void Core_BreakException(u32 pc) { (void)pc; exceptions++; }
-void Core_FPUException(u32 pc) { (void)pc; exceptions++; }
 void Core_ReenterDispatcher(void) {}
 void CallSyscallWithPC(u32 op, u32 pc) { (void)op; (void)pc; SET_CORE_STATE(CORE_POWERDOWN); }
 static bool interrupts = true;
@@ -70,7 +66,6 @@ u64 coretiming_ticks(void) { return 1; }
 void coretiming_advance(void) { mipsr4k.downcount = 1000; }
 static CompatFlags compat;
 const CompatFlags *psp_compat_flags(void) { return &compat; }
-bool config_fpu_exception_traps(void) { return false; }
 const ReplacementTableEntry *GetReplacementFunc(size_t index) { (void)index; return NULL; }
 bool replaced_instruction(u32 address, u32 *op) { (void)address; *op = 0; return true; }
 u32 gpio_mmio_read(u32 address) { return address; }

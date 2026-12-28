@@ -24,7 +24,7 @@
 #include "Common/Data/Convert/SmallDataConvert.h"
 #include "Common/Math/math_util.h"
 
-#include "Core/Compatibility.h"
+#include "Core/CompatFlags.h"
 #include "Core/Config.h"
 #include "Core/MemMapC.h"
 #include "Common/LogOnce.h"
@@ -1448,7 +1448,7 @@ namespace MIPSComp
 			DISABLE;
 		}
 
-		if (PSP_CoreParameter().compat.flags().MoreAccurateVMMUL) {
+		if (psp_compat_flags()->MoreAccurateVMMUL) {
 			// Fall back to interpreter, which has the accurate implementation.
 			// Later we might do something more optimized here.
 			DISABLE;

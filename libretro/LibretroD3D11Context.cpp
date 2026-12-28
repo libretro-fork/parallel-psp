@@ -3,7 +3,7 @@
 
 #include "Common/Log.h"
 #include "Core/Config.h"
-#include "Core/ConfigValues.h"
+#include "Core/Config.h"
 #include "GPU/GPUCommon.h"
 #include "libretro/LibretroD3D11Context.h"
 #include "Common/GPU/D3D9/D3DCompilerLoader.h"
@@ -71,7 +71,7 @@ bool LibretroD3D11Context::InitAPI(void *wnd, std::string *deviceName, std::stri
       Libretro::environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void *)&d3d11_negotiation);
    }
 
-   g_Config.iGPUBackend = (int)GPUBackend::DIRECT3D11;
+   g_Config.iGPUBackend = GPU_BACKEND_DIRECT3D11;
    return true;
 }
 
@@ -217,8 +217,8 @@ void LibretroD3D11Context::GotBackbuffer() {
 
    LostBackbuffer();
 
-   desc.Width = PSP_CoreParameter().pixelWidth;
-   desc.Height = PSP_CoreParameter().pixelHeight;
+   desc.Width = g_CoreParameter.pixelWidth;
+   desc.Height = g_CoreParameter.pixelHeight;
    desc.MipLevels = 1;
    desc.ArraySize = 1;
    desc.Format = format_;
@@ -293,8 +293,8 @@ void LibretroD3D11Context::FrameBegin() {
    }
    frameSlot_ = (int)idx;
 
-   w = (UINT)PSP_CoreParameter().pixelWidth;
-   h = (UINT)PSP_CoreParameter().pixelHeight;
+   w = (UINT)g_CoreParameter.pixelWidth;
+   h = (UINT)g_CoreParameter.pixelHeight;
    s = &slots_[idx];
    if (!s->tex || s->width != w || s->height != h) {
       if ((int)idx == boundSlot_) {
@@ -338,14 +338,14 @@ void LibretroD3D11Context::SwapBuffers() {
       int idx = frameSlot_;
       if (idx < 0) {
          /* No frame was drawn: the frontend shows the last one again. */
-         video_cb(nullptr, PSP_CoreParameter().pixelWidth, PSP_CoreParameter().pixelHeight, 0);
+         video_cb(nullptr, g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight, 0);
          return;
       }
       frameSlot_ = -1;
       if (boundSlot_ != idx) {
          /* The texture could not be made; nothing is handed over. */
          hwInterface_.unlock_context(hwInterface_.handle);
-         video_cb(nullptr, PSP_CoreParameter().pixelWidth, PSP_CoreParameter().pixelHeight, 0);
+         video_cb(nullptr, g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight, 0);
          return;
       }
       hwInterface_.context->OMSetRenderTargets(1, &nullView, nullptr);

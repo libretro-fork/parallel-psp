@@ -1,8 +1,13 @@
 
+#include <set>
 #include "Common/GPU/thin3d.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Data/Text/StringWriter.h"
 
+#include "Common/File/HostFile.h"
+#include "Core/PSPLoaders.h"
+#include "Core/Util/PathC.h"
+#include "Core/CompatFlags.h"
 #include "Core/System.h"
 #include "Core/Config.h"
 
@@ -403,7 +408,7 @@ GPUCommonHW::~GPUCommonHW() {
 
 // Called once per frame. Might also get called during the pause screen
 // if "transparent".
-void GPUCommonHW::CheckConfigChanged(const DisplayLayoutConfig &config) {
+void GPUCommonHW::CheckConfigChanged() {
 	if (configChanged_) {
 		ClearCacheNextFrame();
 		gstate_c.SetUseFlags(CheckGPUFeatures());
@@ -420,9 +425,9 @@ void GPUCommonHW::CheckDisplayResized() {
 	}
 }
 
-void GPUCommonHW::CheckRenderResized(const DisplayLayoutConfig &config) {
+void GPUCommonHW::CheckRenderResized() {
 	if (renderResized_) {
-		framebufferManager_->NotifyRenderResized(config, msaaLevel_);
+		framebufferManager_->NotifyRenderResized(msaaLevel_);
 		renderResized_ = false;
 	}
 }
@@ -497,17 +502,17 @@ void GPUCommonHW::PreExecuteOp(u32 op, u32 diff) {
 	CheckFlushOp(op >> 24, diff);
 }
 
-void GPUCommonHW::PrepareCopyDisplayToOutput(const DisplayLayoutConfig &config) {
+void GPUCommonHW::PrepareCopyDisplayToOutput() {
 	drawEngineCommon_->FlushQueuedDepth();
 	// Flush anything left over.
 	drawEngineCommon_->Flush();
 
 	// after this, render pass is active.
-	framebufferManager_->PrepareCopyDisplayToOutput(config, curFramebufferDirty_);
+	framebufferManager_->PrepareCopyDisplayToOutput(curFramebufferDirty_);
 }
 
-void GPUCommonHW::CopyDisplayToOutput(const DisplayLayoutConfig &config) {
-	framebufferManager_->CopyDisplayToOutput(config);
+void GPUCommonHW::CopyDisplayToOutput() {
+	framebufferManager_->CopyDisplayToOutput();
 	curFramebufferDirty_ = false;
 }
 
@@ -564,6 +569,15 @@ void GPUCommonHW::ClearCacheNextFrame() {
 
 // Needs to be called on GPU thread, not reporting thread.
 
+Path GPUCommonHW::ShaderCachePath(const char *extension) {
+	char directory[2048];
+	const std::string discID = game_id();
+	if (discID.empty() || !psp_directory(CACHE_DIRECTORY, directory, sizeof(directory)))
+		return Path();
+	host_make_dir(directory);
+	return Path(directory) / (discID + "." + extension);
+}
+
 u32 GPUCommonHW::CheckGPUFeatures() const {
 	u32 features = 0;
 	if (draw_->GetDeviceCaps().logicOpSupported) {
@@ -573,7 +587,7 @@ u32 GPUCommonHW::CheckGPUFeatures() const {
 		features |= GPU_USE_ANISOTROPY;
 	}
 	if (draw_->GetDeviceCaps().dualSourceBlend) {
-		if (!g_Config.bVendorBugChecksEnabled || !draw_->GetBugs().Has(Draw::Bugs::DUAL_SOURCE_BLENDING_BROKEN)) {
+		if (!draw_->GetBugs().Has(Draw::Bugs::DUAL_SOURCE_BLENDING_BROKEN)) {
 			features |= GPU_USE_DUALSOURCE_BLEND;
 		}
 	}
@@ -616,15 +630,15 @@ u32 GPUCommonHW::CheckGPUFeatures() const {
 		}
 	}
 
-	if (draw_->GetShaderLanguageDesc().bitwiseOps && g_Config.bUberShaderVertex) {
+	if (draw_->GetShaderLanguageDesc().bitwiseOps) {
 		features |= GPU_USE_LIGHT_UBERSHADER;
 	}
 
-	if (PSP_CoreParameter().compat.flags().ClearToRAM) {
+	if (psp_compat_flags()->ClearToRAM) {
 		features |= GPU_USE_CLEAR_RAM_HACK;
 	}
 
-	if (!PSP_CoreParameter().compat.flags().DisableRangeCulling && !draw_->GetBugs().Has(Draw::Bugs::BROKEN_NAN_IN_CONDITIONAL)) {
+	if (!psp_compat_flags()->DisableRangeCulling && !draw_->GetBugs().Has(Draw::Bugs::BROKEN_NAN_IN_CONDITIONAL)) {
 		features |= GPU_USE_VS_RANGE_CULLING;
 	}
 
@@ -642,10 +656,10 @@ u32 GPUCommonHW::CheckGPUFeaturesLate(u32 features) const {
 	// If we already have a 16-bit depth buffer, we don't need to round.
 	bool prefer16 = draw_->GetDeviceCaps().preferredDepthBufferFormat == Draw::DataFormat::D16;
 	if (!prefer16) {
-		if (PSP_CoreParameter().compat.flags().PixelDepthRounding) {
+		if (psp_compat_flags()->PixelDepthRounding) {
 			// Use fragment rounding on where available otherwise.
 			features |= GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT;
-		} else if (PSP_CoreParameter().compat.flags().VertexDepthRounding) {
+		} else if (psp_compat_flags()->VertexDepthRounding) {
 			features |= GPU_ROUND_DEPTH_TO_16BIT;
 		}
 	}
@@ -825,7 +839,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 
 	// See the documentation for gstate_c.blueToAlpha.
 	bool blueToAlpha = false;
-	if (PSP_CoreParameter().compat.flags().BlueToAlpha) {
+	if (psp_compat_flags()->BlueToAlpha) {
 		if (gstate_c.framebufFormat == GEBufferFormat::GE_FORMAT_565 && gstate.getColorMask() == 0x0FFFFF && !gstate.isLogicOpEnabled()) {
 			blueToAlpha = true;
 			gstate_c.framebufFormat = GEBufferFormat::GE_FORMAT_4444;
@@ -836,7 +850,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 		}
 	}
 
-	if (PSP_CoreParameter().compat.flags().SplitFramebufferMargin) {
+	if (psp_compat_flags()->SplitFramebufferMargin) {
 		switch (gstate.vertType & 0xFFFFFF) {
 		case 0x00800102:  // through, u16 uv, u16 pos (used for the framebuffer effect in-game)
 		case 0x0080011c:  // through, 8888 color, s16 pos (used for clearing in the margin of the title screen)
@@ -1188,7 +1202,7 @@ bail:
 	int cycles = vertexCost_ * totalVertCount;
 	gpuStats.perFrame.vertexGPUCycles += cycles;
 
-	if (!PSP_CoreParameter().compat.flags().FastEmulatedGPU) {
+	if (!psp_compat_flags()->FastEmulatedGPU) {
 		cyclesExecuted += cycles;
 	}
 }

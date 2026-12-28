@@ -413,29 +413,12 @@ static void draw_selected_icon(bool as_new)
 
 static void format_time(char out[TIME_SIZE], const struct tm *t)
 {
-	if (config_time_format() == 1)
-		snprintf(out, TIME_SIZE, "%02d:%02d %s", t->tm_hour % 12 == 0 ? 12 : t->tm_hour % 12, t->tm_min, t->tm_hour >= 12 ? "PM" : "AM");
-	else
-		snprintf(out, TIME_SIZE, "%02d:%02d", t->tm_hour, t->tm_min);
+	snprintf(out, TIME_SIZE, "%02d:%02d", t->tm_hour, t->tm_min);
 }
 
 static void format_date(char out[TIME_SIZE], const struct tm *t)
 {
-	const int year  = t->tm_year + 1900;
-	const int month = t->tm_mon + 1;
-
-	switch (config_date_format())
-	{
-		case 1:
-			snprintf(out, TIME_SIZE, "%02d/%02d/%04d", month, t->tm_mday, year);
-			break;
-		case 2:
-			snprintf(out, TIME_SIZE, "%02d/%02d/%04d", t->tm_mday, month, year);
-			break;
-		default:
-			snprintf(out, TIME_SIZE, "%04d/%02d/%02d", year, month, t->tm_mday);
-			break;
-	}
+	snprintf(out, TIME_SIZE, "%04d/%02d/%02d", t->tm_year + 1900, t->tm_mon + 1, t->tm_mday);
 }
 
 /* Next to the list */

@@ -29,7 +29,7 @@
 #include "Common/Math/SIMDHeaders.h"
 #include "Common/Log.h"
 #include "Common/Data/Convert/SmallDataConvert.h"
-#include "Core/Compatibility.h"
+#include "Core/CompatFlags.h"
 #include "Core/Config.h"
 #include "Core/MemMapC.h"
 #include "Common/LogOnce.h"
@@ -3001,7 +3001,7 @@ void Jit::Comp_Vmmul(MIPSOpcode op) {
 		DISABLE;
 	}
 
-	if (PSP_CoreParameter().compat.flags().MoreAccurateVMMUL) {
+	if (psp_compat_flags()->MoreAccurateVMMUL) {
 		// Fall back to interpreter, which has the accurate implementation.
 		// Later we might do something more optimized here.
 		DISABLE;

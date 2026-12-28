@@ -35,7 +35,6 @@ class Texture;
 }
 
 class StringWriter;
-struct DisplayLayoutConfig;
 
 inline bool IsTrianglePrim(GEPrimitiveType prim) {
 	// TODO: KEEP_PREVIOUS is mistakenly treated as TRIANGLE here... This isn't new.
@@ -82,7 +81,7 @@ public:
 
 	virtual void Reinitialize();
 
-	virtual void BeginHostFrame(const DisplayLayoutConfig &config);
+	virtual void BeginHostFrame();
 	virtual void EndHostFrame();
 	// The host frame stays open over another run (its end would wait for a pipeline): what is
 	// bound is bound again, as after anything else that ended the render pass.
@@ -96,10 +95,10 @@ public:
 	}
 
 	virtual void CheckDisplayResized() = 0;
-	virtual void CheckConfigChanged(const DisplayLayoutConfig &config) = 0;
+	virtual void CheckConfigChanged() = 0;
 
 	virtual void NotifyDisplayResized();
-	virtual void NotifyRenderResized(const DisplayLayoutConfig &config);
+	virtual void NotifyRenderResized();
 	virtual void NotifyConfigChanged();
 
 	virtual void PreExecuteOp(u32 op, u32 diff) {}
@@ -143,8 +142,8 @@ public:
 
 	virtual void SetDisplayFramebuffer(u32 framebuf, u32 stride, GEBufferFormat format) = 0;
 	virtual void SetCurFramebufferDirty(bool dirty) = 0;
-	virtual void PrepareCopyDisplayToOutput(const DisplayLayoutConfig &config) = 0;
-	virtual void CopyDisplayToOutput(const DisplayLayoutConfig &config) = 0;
+	virtual void PrepareCopyDisplayToOutput() = 0;
+	virtual void CopyDisplayToOutput() = 0;
 	virtual bool PresentedThisFrame() const = 0;
 
 	// Invalidate any cached content sourced from the specified range.
@@ -241,7 +240,7 @@ protected:
 
 	virtual void ClearCacheNextFrame() {}
 
-	virtual void CheckRenderResized(const DisplayLayoutConfig &config) {}
+	virtual void CheckRenderResized() {}
 
 	void SetDrawType(DrawType type, GEPrimitiveType prim) {
 		if (type != lastDraw_) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Common/File/Path.h"
 #include "GPUCommon.h"
 
 class StringWriter;
@@ -13,8 +14,8 @@ public:
 
 	// This can fail, and if so no render pass is active.
 	void SetCurFramebufferDirty(bool dirty) override { curFramebufferDirty_ = dirty; }
-	void PrepareCopyDisplayToOutput(const DisplayLayoutConfig &config) override;
-	void CopyDisplayToOutput(const DisplayLayoutConfig &config) override;
+	void PrepareCopyDisplayToOutput() override;
+	void CopyDisplayToOutput() override;
 	void DoState(PointerWrap &p) override;
 	std::vector<DrawnFramebuffer> GetDrawnFramebuffers() const override;
 	void SetLostFramebuffers(const std::vector<DrawnFramebuffer> &lost) override;
@@ -79,6 +80,9 @@ private:
 	void CheckFlushOp(int cmd, u32 diff);
 
 protected:
+	// Where the shaders of the running game are kept. Not Valid() if it has no ID. Makes the directory.
+	static Path ShaderCachePath(const char *extension);
+
 	void UpdateCmdInfo() override;
 
 	void PreExecuteOp(u32 op, u32 diff) override;
@@ -88,8 +92,8 @@ protected:
 	void UpdateMSAALevel(Draw::DrawContext *draw) override;
 
 	void CheckDisplayResized() override;
-	void CheckRenderResized(const DisplayLayoutConfig &config) override;
-	void CheckConfigChanged(const DisplayLayoutConfig &config) override;
+	void CheckRenderResized() override;
+	void CheckConfigChanged() override;
 
 	u32 CheckGPUFeaturesLate(u32 features) const;
 

@@ -43,12 +43,6 @@ inline bool startsWith(std::string_view str, std::string_view key) {
 	return key.empty() || !memcmp(str.data(), key.data(), key.size());
 }
 
-inline bool endsWith(std::string_view str, std::string_view what) {
-	if (str.size() < what.size())
-		return false;
-	return str.substr(str.size() - what.size()) == what;
-}
-
 // Only use on strings where you're only concerned about ASCII.
 inline bool startsWithNoCase(std::string_view str, std::string_view key) {
 	if (str.size() < key.size())
@@ -77,34 +71,10 @@ inline bool equalsNoCase(std::string_view str, std::string_view key) {
 
 bool containsNoCase(std::string_view haystack, std::string_view needle);
 
-// Sigh
-#ifdef None
-#undef None
-#endif
-
-enum class StringRestriction {
-	None,
-	AlphaNumDashUnderscore,  // Used for infrastructure usernames
-	// For deriving a filename from untrusted data (an ELF's module name, a disc ID). Unlike the
-	// above, disallowed characters become '_' rather than disappearing, so two different names
-	// can't silently collapse onto the same filename.
-	FileName,
-	NoLineBreaksOrSpecials,  // Used for savedata UI. Removes line breaks, backslashes and similar.
-	ConvertToUnixEndings,
-};
-
-std::string SanitizeString(std::string_view username, StringRestriction restriction, int minLength = 0, int maxLength = -1);
-
 std::string StringFromFormat(const char* format, ...);
-std::string StringFromInt(int value);
-
-std::string_view KeepAfterLast(std::string_view s, char c);
-std::string_view KeepIncludingLast(std::string_view s, char c);
 
 std::string_view StripSpaces(std::string_view s);
 std::string_view StripQuotes(std::string_view s);
-
-std::string_view StripPrefix(std::string_view prefix, std::string_view s);
 
 // NOTE: str must live at least as long as all uses of output.
 void SplitString(std::string_view str, const char delim, std::vector<std::string_view> &output);
@@ -112,10 +82,6 @@ void SplitString(std::string_view str, const char delim, std::vector<std::string
 void SplitString(std::string_view str, const char delim, std::vector<std::string> &output, bool trimOutput = false);
 
 std::string ReplaceAll(std::string_view input, std::string_view src, std::string_view dest);
-
-// Takes something like R&eplace and returns Replace, plus writes 'e' to *shortcutChar
-// if not nullptr. Useful for Windows menu strings.
-std::string UnescapeMenuString(std::string_view input, char *shortcutChar);
 
 size_t truncate_cpy(char *dest, size_t destSize, const char *src);
 
@@ -138,72 +104,6 @@ inline std::string join(std::string_view a, std::string_view b) {
 	result.append(b);
 	return result;
 }
-
-inline const char *safe_string(const char *s) {
-	return s ? s : "(null)";
-}
-
-template<size_t Count>
-inline size_t truncate_cpy_len(char(&out)[Count], const char *src, size_t srcLen) {
-	if (srcLen >= Count) {
-		memcpy(out, src, Count - 1);
-		out[Count - 1] = '\0';
-		return Count - 1;
-	} else {
-		memcpy(out, src, srcLen);
-		out[srcLen] = '\0';
-		return srcLen;
-	}
-}
-
-inline size_t truncate_cat(char *out, size_t outLen, const char *src1, size_t src1Len, const char *src2, size_t src2Len) {
-	if (src1Len >= outLen) {
-		memcpy(out, src1, outLen);
-		out[outLen - 1] = '\0';
-		return outLen - 1;
-	}
-	memcpy(out, src1, src1Len);
-	size_t pos = src1Len;
-	size_t remaining = outLen - src1Len;
-	if (src2Len >= remaining) {
-		memcpy(out + pos, src2, remaining);
-		out[outLen - 1] = '\0';
-		return outLen - 1;
-	}
-	memcpy(out + pos, src2, src2Len);
-	out[pos + src2Len] = '\0';
-	return src1Len + src2Len;
-}
-
-// Cheap!
-bool CharArrayFromFormatV(char* out, int outsize, const char* format, va_list args);
-
-template<size_t Count>
-inline void CharArrayFromFormat(char (& out)[Count], const char* format, ...)
-{
-	va_list args;
-	va_start(args, format);
-	CharArrayFromFormatV(out, Count, format, args);
-	va_end(args);
-}
-
-inline void CopyStrings(std::vector<std::string> *output, const std::vector<std::string_view> &input) {
-	output->clear();
-	output->reserve(input.size());
-	for (auto str : input) {
-		output->emplace_back(str);
-	}
-}
-
-void MakeUnique(std::vector<std::string> &vec);
-
-size_t SplitSearch(std::string_view needle, std::string_view part1, std::string_view part2);
-
-// Replaces %1, %2, %3 in format with arg1, arg2, arg3.
-// Much safer than snprintf and friends.
-// For mixes of strings and ints, manually convert the ints to strings.
-std::string ApplySafeSubstitutions(std::string_view format, std::string_view string1, std::string_view string2 = "", std::string_view string3 = "", std::string_view string4 = "");
-std::string ApplySafeSubstitutions(std::string_view format, int i1, int i2 = 0, int i3 = 0, int i4 = 0);
 
 // Not really a string util.
 template<class T>

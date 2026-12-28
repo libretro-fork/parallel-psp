@@ -22,7 +22,7 @@
 #endif
 
 #include "Core/ConfigC.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/KernelC.h"
 #include "GPU/GPUC.h"
@@ -188,18 +188,5 @@ void Core_BreakException(u32 pc) {
 		return;
 	}
 	ERROR_LOG(LOG_CPU, "CPU exception: break instruction hit at %s", DescribeAddress(&at, pc));
-	Halt();
-}
-
-/* We can't actually deliver the trap to the game's exception handler - nothing here emulates
- * the FPU exception vector - so all we can do is tell the user about it. Execution continues after
- * this returns, just without the destination register having been written (as on hardware). */
-void Core_FPUException(u32 pc) {
-	AddressText at;
-	if (config_ignore_bad_memory_access()) {
-		INFO_LOG(LOG_CPU, "Ignoring FPU exception: Divide by zero at %s", DescribeAddress(&at, pc));
-		return;
-	}
-	ERROR_LOG(LOG_CPU, "FPU exception: Divide by zero at %s, unmasked in fcr31", DescribeAddress(&at, pc));
 	Halt();
 }

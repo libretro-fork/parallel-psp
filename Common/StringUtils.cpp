@@ -16,7 +16,6 @@
 // http://code.google.com/p/dolphin-emu/
 
 #include <cstring>
-#include <unordered_set>
 #include "ppsspp_config.h"
 
 #ifdef _WIN32
@@ -69,97 +68,6 @@ bool containsNoCase(std::string_view haystack, std::string_view needle) {
 	return found != haystack.end();
 }
 
-std::string SanitizeString(std::string_view input, StringRestriction restriction, int minLength, int maxLength) {
-	if (restriction == StringRestriction::None) {
-		return std::string(input);
-	}
-	// First, remove any chars not in A-Za-z0-9_-. This will effectively get rid of any Unicode char, emojis etc too.
-	std::string sanitized;
-	sanitized.reserve(input.size());
-	bool lastWasLineBreak = false;
-	for (char c : input) {
-		switch (restriction) {
-		case StringRestriction::None:
-			sanitized.push_back(c);
-			break;
-		case StringRestriction::AlphaNumDashUnderscore:
-			if ((c >= 'A' && c <= 'Z') ||
-				(c >= 'a' && c <= 'z') ||
-				(c >= '0' && c <= '9') || c == '-' || c == '_') {
-				// Allowed chars.
-				sanitized.push_back(c);
-			}
-			break;
-		case StringRestriction::FileName:
-			if ((c >= 'A' && c <= 'Z') ||
-				(c >= 'a' && c <= 'z') ||
-				(c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.') {
-				sanitized.push_back(c);
-			} else {
-				sanitized.push_back('_');
-			}
-			break;
-		case StringRestriction::NoLineBreaksOrSpecials:
-			if ((uint8_t)c >= 32) {
-				sanitized.push_back(c);
-				lastWasLineBreak = false;
-			} else if (c == 10 || c == 13) {
-				// Collapse line breaks/feeds to single spaces.
-				if (!lastWasLineBreak) {
-					sanitized.push_back(' ');
-					lastWasLineBreak = true;
-				}
-			}
-			break;
-		case StringRestriction::ConvertToUnixEndings:  // Strips off carriage returns, keeps line feeds.
-			if (c != '\r') {
-				sanitized.push_back(c);
-			}
-			break;
-		}
-	}
-
-	if (minLength > 0) {
-		if ((int)sanitized.size() < minLength) {
-			// Just reject it by returning an empty string, as we can't really
-			// conjure up new characters here.
-			return std::string();
-		}
-	}
-
-	if (maxLength >= 0) {
-		// TODO: Cut at whole UTF-8 chars!
-		if ((int)sanitized.size() > maxLength) {
-			sanitized.resize(maxLength);
-		}
-	}
-
-	if (restriction == StringRestriction::NoLineBreaksOrSpecials) {
-		// Additionally, cut off the string if we find an overlong UTF-8 character, such as in Jak & Daxter's title.
-		size_t pos = sanitized.find("\xc0\x80");
-		if (pos != (size_t)std::string::npos) {
-			sanitized.resize(pos);
-		}
-	}
-	return sanitized;
-}
-
-bool CharArrayFromFormatV(char* out, int outsize, const char* format, va_list args)
-{
-	int writtenCount = vsnprintf(out, outsize, format, args);
-
-	if (writtenCount > 0 && writtenCount < outsize)
-	{
-		out[writtenCount] = '\0';
-		return true;
-	}
-	else
-	{
-		out[outsize - 1] = '\0';
-		return false;
-	}
-}
-
 std::string LineNumberString(const std::string &str) {
 	std::stringstream input(str);
 	std::stringstream output;
@@ -171,32 +79,6 @@ std::string LineNumberString(const std::string &str) {
 	}
 
 	return output.str();
-}
-
-std::string_view StripPrefix(std::string_view prefix, std::string_view s) {
-	if (startsWith(s, prefix)) {
-		return s.substr(prefix.size(), s.size() - prefix.size());
-	} else {
-		return s;
-	}
-}
-
-std::string_view KeepAfterLast(std::string_view s, char c) {
-	size_t pos = s.rfind(c);
-	if (pos != std::string_view::npos) {
-		return s.substr(pos + 1);
-	} else {
-		return s;
-	}
-}
-
-std::string_view KeepIncludingLast(std::string_view s, char c) {
-	size_t pos = s.rfind(c);
-	if (pos != std::string_view::npos) {
-		return s.substr(pos);
-	} else {
-		return s;
-	}
 }
 
 std::string StringFromFormat(const char* format, ...) {
@@ -229,12 +111,6 @@ std::string StringFromFormat(const char* format, ...) {
 		free(buf);
 	}
 #endif
-	return temp;
-}
-
-std::string StringFromInt(int value) {
-	char temp[16];
-	snprintf(temp, sizeof(temp), "%d", value);
 	return temp;
 }
 
@@ -320,130 +196,4 @@ std::string ReplaceAll(std::string_view input, std::string_view src, std::string
 		pos += dest.size();
 	}
 	return result;
-}
-
-std::string UnescapeMenuString(std::string_view input, char *shortcutChar) {
-	size_t len = input.length();
-	std::string output;
-	output.reserve(len);
-	bool escaping = false;
-	bool escapeFound = false;
-	for (size_t i = 0; i < len; i++) {
-		if (input[i] == '&') {
-			if (escaping) {
-				output.push_back(input[i]);
-				escaping = false;
-			} else {
-				escaping = true;
-			}
-		} else {
-			output.push_back(input[i]);
-			if (escaping && shortcutChar && !escapeFound) {
-				*shortcutChar = input[i];
-				escapeFound = true;
-			}
-			escaping = false;
-		}
-	}
-	return output;
-}
-
-std::string ApplySafeSubstitutions(std::string_view format, std::string_view string1, std::string_view string2, std::string_view string3, std::string_view string4) {
-	size_t formatLen = format.length();
-	std::string output;
-	output.reserve(formatLen + 20);
-	for (size_t i = 0; i < formatLen; i++) {
-		char c = format[i];
-		if (c != '%') {
-			output.push_back(c);
-			continue;
-		}
-		if (i >= formatLen - 1) {
-			break;
-		}
-		switch (format[i + 1]) {
-		case '1':
-			output += string1; i++;
-			break;
-		case '2':
-			output += string2; i++;
-			break;
-		case '3':
-			output += string3; i++;
-			break;
-		case '4':
-			output += string4; i++;
-			break;
-		}
-	}
-	return output;
-}
-
-std::string ApplySafeSubstitutions(std::string_view format, int i1, int i2, int i3, int i4) {
-	size_t formatLen = format.length();
-	std::string output;
-	output.reserve(formatLen + 20);
-	for (size_t i = 0; i < formatLen; i++) {
-		char c = format[i];
-		if (c != '%') {
-			output.push_back(c);
-			continue;
-		}
-		if (i >= formatLen - 1) {
-			break;
-		}
-		switch (format[i + 1]) {
-		case '1':
-			output += StringFromInt(i1); i++;
-			break;
-		case '2':
-			output += StringFromInt(i2); i++;
-			break;
-		case '3':
-			output += StringFromInt(i3); i++;
-			break;
-		case '4':
-			output += StringFromInt(i4); i++;
-			break;
-		}
-	}
-	return output;
-}
-
-void MakeUnique(std::vector<std::string> &v) {
-	std::unordered_set<std::string> seen;
-	std::vector<std::string> result;
-	result.reserve(v.size()); // minimize reallocations
-	for (const auto &s : v) {
-		if (seen.insert(s).second) {
-			// insert returns {iterator, bool}
-			// bool == true if it was newly inserted (didn't already exist)
-			result.push_back(s);
-		}
-	}
-	v.swap(result);
-}
-
-size_t SplitSearch(std::string_view needle, std::string_view part1, std::string_view part2) {
-	if (part1.find(needle) != std::string_view::npos) {
-		// Easy case, found in part1.
-		return part1.find(needle);
-	}
-	size_t part1Size = part1.size();
-	size_t maxOverlap = std::min(needle.size() - 1, part1Size);
-	for (size_t overlap = maxOverlap; overlap > 0; overlap--) {
-		if (part1.substr(part1Size - overlap) == needle.substr(0, overlap)) {
-			// Found an overlap.
-			size_t remaining = needle.size() - overlap;
-			if (part2.substr(0, remaining) == needle.substr(overlap)) {
-				return part1Size - overlap;
-			}
-		}
-	}
-	// Now, check if it's found in part2 instead.
-	size_t posInPart2 = part2.find(needle);
-	if (posInPart2 != std::string_view::npos) {
-		return part1Size + posInPart2;
-	}
-	return std::string_view::npos;
 }

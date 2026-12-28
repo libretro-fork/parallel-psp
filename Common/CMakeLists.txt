@@ -26,8 +26,6 @@ add_library(Common STATIC
 	CPUDetect.h
 	Thunk.cpp
 	Thunk.h
-	x64Analyzer.cpp
-	x64Analyzer.h
 	x64Emitter.cpp
 	x64Emitter.h
 	ArmCPUDetect.cpp
@@ -55,7 +53,6 @@ add_library(Common STATIC
 	Data/Collections/Hashmaps.h
 	Data/Collections/TinySet.h
 	Data/Collections/FastVec.h
-	Data/Collections/CharQueue.h
 	Data/Color/RGBAUtil.c
 	Data/Color/RGBAUtil.h
 	Data/Convert/ColorConv.c
@@ -65,10 +62,8 @@ add_library(Common STATIC
 	Data/Encoding/Inflate.h
 	Data/Encoding/Utf8Char.c
 	Data/Encoding/Utf8Char.h
-	Data/Format/IniFile.cpp
 	Data/Format/IniRead.c
 	Data/Format/IniRead.h
-	Data/Format/IniFile.h
 	Data/Format/JsonRead.h
 	Data/Format/JsonRead.c
 	Data/Format/DDSLoad.h
@@ -82,18 +77,15 @@ add_library(Common STATIC
 	Data/Format/PNGLoad.h
 	Data/Format/ZIMLoad.c
 	Data/Format/ZIMLoad.h
-	Data/Text/I18n.cpp
-	Data/Text/I18n.h
+	Data/Text/Translate.c
 	Data/Text/Translate.h
-	Data/Text/Parsers.cpp
-	Data/Text/Parsers.h
 	Data/Text/StringWriter.h
 	Data/Random/MersenneTwister.c
 	Data/Random/MersenneTwister.h
 	Data/Random/Rng.h
 	File/VFS/AssetC.h
 	File/VFS/VFS.h
-	File/VFS/VFS.cpp
+	File/VFS/Asset.c
 	File/VFS/ZipFileReader.cpp
 	File/VFS/ZipFileReader.h
 	File/VFS/DirectoryReader.cpp
@@ -111,8 +103,6 @@ add_library(Common STATIC
 	GPU/GraphicsContext.h
 	GPU/DataFormat.h
 	GPU/MiscTypes.h
-	GPU/GPUBackendCommon.cpp
-	GPU/GPUBackendCommon.h
 	GPU/thin3d.cpp
 	GPU/thin3d.h
 	GPU/thin3d_create.h
@@ -188,8 +178,6 @@ add_library(Common STATIC
 	Net/Resolve.c
 	Net/Resolve.h
 	Net/SocketCompat.h
-	System/Display.cpp
-	System/Display.h
 	System/AudioOutput.h
 	System/System.h
 	System/OSD.c
@@ -211,13 +199,11 @@ add_library(Common STATIC
 	CommonTypes.h
 	FakeEmitter.h
 	FakeCPUDetect.cpp
-	ExceptionHandlerSetup.cpp
-	ExceptionHandlerSetup.h
+	ExceptionHandler.c
+	ExceptionHandler.h
 	HostClock.h
 	Log.h
 	Log.c
-	Log/LogManager.cpp
-	Log/LogManager.h
 	LogOnce.c
 	LogOnce.h
 	MemArena.c

@@ -280,7 +280,8 @@ int state_count(PointerWrap *p, int count, size_t elem_size) {
 }
 
 void state_string(PointerWrap *p, char *text, size_t size) {
-	const int length = state_count(p, (int)strlen(text) + 1, 1);
+	// What is in text is nothing yet when it's loaded.
+	const int length = state_count(p, p->mode == PointerWrap::MODE_READ ? 0 : (int)strlen(text) + 1, 1);
 	if (p->mode != PointerWrap::MODE_READ) {
 		p->DoVoid(text, length);
 		return;

@@ -1000,37 +1000,12 @@ void VulkanQueueRunner::PerformRenderPass(const VKRStep &step, VkCommandBuffer c
 		}
 
 		case VKRRenderCommand::VIEWPORT:
-			if (fb != nullptr) {
-				vkCmdSetViewport(cmd, 0, 1, &c.viewport.vp);
-			} else {
-				const VkViewport &vp = c.viewport.vp;
-				DisplayRect<float> rc{ vp.x, vp.y, vp.width, vp.height };
-				RotateRectToDisplay(rc, (float)vulkan_->GetBackbufferWidth(), (float)vulkan_->GetBackbufferHeight());
-				VkViewport final_vp;
-				final_vp.x = rc.x;
-				final_vp.y = rc.y;
-				final_vp.width = rc.w;
-				final_vp.height = rc.h;
-				final_vp.maxDepth = vp.maxDepth;
-				final_vp.minDepth = vp.minDepth;
-				vkCmdSetViewport(cmd, 0, 1, &final_vp);
-			}
+			vkCmdSetViewport(cmd, 0, 1, &c.viewport.vp);
 			break;
 
 		case VKRRenderCommand::SCISSOR:
 		{
-			if (fb != nullptr) {
-				vkCmdSetScissor(cmd, 0, 1, &c.scissor.scissor);
-			} else {
-				// Rendering to backbuffer. Might need to rotate.
-				const VkRect2D &rc = c.scissor.scissor;
-				DisplayRect<int> rotated_rc{ rc.offset.x, rc.offset.y, (int)rc.extent.width, (int)rc.extent.height };
-				RotateRectToDisplay(rotated_rc, vulkan_->GetBackbufferWidth(), vulkan_->GetBackbufferHeight());
-				_dbg_assert_(rotated_rc.x >= 0);
-				_dbg_assert_(rotated_rc.y >= 0);
-				VkRect2D finalRect = VkRect2D{ { rotated_rc.x, rotated_rc.y }, { (uint32_t)rotated_rc.w, (uint32_t)rotated_rc.h} };
-				vkCmdSetScissor(cmd, 0, 1, &finalRect);
-			}
+			vkCmdSetScissor(cmd, 0, 1, &c.scissor.scissor);
 			break;
 		}
 
@@ -1249,21 +1224,9 @@ VKRRenderPass *VulkanQueueRunner::PerformBindFramebufferAsRenderTarget(const VKR
 	rp_begin.renderPass = renderPass->Get(vulkan_, step.render.renderPassType, sampleCount);
 	rp_begin.framebuffer = framebuf;
 
-	VkRect2D rc = step.render.renderArea;
-	if (!step.render.framebuffer) {
-		// Rendering to backbuffer, must rotate, just like scissors.
-		DisplayRect<int> rotated_rc{ rc.offset.x, rc.offset.y, (int)rc.extent.width, (int)rc.extent.height };
-		RotateRectToDisplay(rotated_rc, vulkan_->GetBackbufferWidth(), vulkan_->GetBackbufferHeight());
-
-		rc.offset.x = rotated_rc.x;
-		rc.offset.y = rotated_rc.y;
-		rc.extent.width = rotated_rc.w;
-		rc.extent.height = rotated_rc.h;
-	}
-
 	recordBarrier_.Flush(cmd);
 
-	rp_begin.renderArea = rc;
+	rp_begin.renderArea = step.render.renderArea;
 	rp_begin.clearValueCount = numClearVals;
 	rp_begin.pClearValues = numClearVals ? clearVal : nullptr;
 	vkCmdBeginRenderPass(cmd, &rp_begin, VK_SUBPASS_CONTENTS_INLINE);

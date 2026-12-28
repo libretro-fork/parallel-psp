@@ -23,7 +23,6 @@
 
 #include "Common/Log.h"
 #include "Common/GPU/Vulkan/VulkanMemory.h"
-#include "Common/Data/Text/Parsers.h"
 
 using namespace PPSSPP_VK;
 
@@ -33,7 +32,6 @@ static const uint32_t PUSH_GARBAGE_COLLECTION_FRAMES = 600;
 
 VulkanPushPool::VulkanPushPool(VulkanContext *vulkan, const char *name, size_t originalBlockSize, size_t slack, VkBufferUsageFlags usage)
 	: vulkan_(vulkan), name_(name), originalBlockSize_(originalBlockSize), usage_(usage), slack_(slack) {
-	RegisterGPUMemoryManager(this);
 
 	for (int i = 0; i < VulkanContext::MAX_INFLIGHT_FRAMES; i++) {
 		blocks_.push_back(CreateBlock(originalBlockSize));
@@ -43,7 +41,6 @@ VulkanPushPool::VulkanPushPool(VulkanContext *vulkan, const char *name, size_t o
 }
 
 VulkanPushPool::~VulkanPushPool() {
-	UnregisterGPUMemoryManager(this);
 	_dbg_assert_(blocks_.empty());
 }
 
@@ -111,7 +108,7 @@ void VulkanPushPool::BeginFrame() {
 		size_t size = last.size;
 		last.Destroy(vulkan_);
 		blocks_.pop_back();
-		DEBUG_LOG(Log::G3D, "%s: Garbage collected block of size %s", name_, NiceSizeFormat(size).c_str());
+		DEBUG_LOG(Log::G3D, "%s: Garbage collected block of %d bytes", name_, (int)size);
 	}
 }
 
@@ -141,7 +138,7 @@ void VulkanPushPool::NextBlock(VkDeviceSize allocationSize) {
 	newBlock.used = allocationSize;
 	newBlock.lastUsed = frame_;
 	// curBlockIndex_ is already set correctly here.
-	DEBUG_LOG(Log::G3D, "%s: Created new block of size %s", name_, NiceSizeFormat(newBlockSize).c_str());
+	DEBUG_LOG(Log::G3D, "%s: Created new block of %d bytes", name_, (int)newBlockSize);
 }
 
 size_t VulkanPushPool::GetUsedThisFrame() const {
@@ -152,17 +149,6 @@ size_t VulkanPushPool::GetUsedThisFrame() const {
 		}
 	}
 	return used;
-}
-
-void VulkanPushPool::GetDebugString(char *buffer, size_t bufSize) const {
-	size_t used = 0;
-	size_t capacity = 0;
-	for (auto &block : blocks_) {
-		used += block.used;
-		capacity += block.size;
-	}
-
-	snprintf(buffer, bufSize, "Pool %s: %s / %s (%d extra blocks)", name_, NiceSizeFormat(used).c_str(), NiceSizeFormat(capacity).c_str(), (int)blocks_.size() - 3);
 }
 
 void VulkanBuffer::Create(VulkanContext *vulkan, const char *name, VkDeviceSize size, VkBufferUsageFlags usage) {

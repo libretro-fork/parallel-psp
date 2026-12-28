@@ -3,7 +3,6 @@
 #include <cmath>
 
 #include "ShaderUniforms.h"
-#include "Common/System/Display.h"
 #include "Common/Data/Convert/SmallDataConvert.h"
 #include "Common/Math/lin/matrix4x4.h"
 #include "Common/Math/math_util.h"
@@ -66,7 +65,7 @@ void BaseUpdateUniforms(UB_VS_FS_Base *ub, uint64_t dirtyUniforms, bool useBuffe
 
 	if (dirtyUniforms & DIRTY_PROJMATRIX) {
 		CopyMatrix4x4(ub->proj, gstate.projMatrix);
-		ub->rotation = useBufferedRendering ? 0 : (float)g_display.rotation;
+		ub->rotation = 0.0f;
 	}
 
 	if (dirtyUniforms & DIRTY_FRAMEBUFFER_DIM) {
@@ -78,7 +77,7 @@ void BaseUpdateUniforms(UB_VS_FS_Base *ub, uint64_t dirtyUniforms, bool useBuffe
 		ub->xywh[2] = (float)(2.0 / gstate_c.curRTWidth);  // intentionally do double precision here.
 		ub->xywh[3] = (float)(2.0 / gstate_c.curRTHeight);
 
-		ub->rotation = useBufferedRendering ? 0 : (float)g_display.rotation;
+		ub->rotation = 0.0f;
 	}
 
 	if (dirtyUniforms & DIRTY_RASTER_OFFSET) {

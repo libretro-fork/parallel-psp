@@ -93,13 +93,13 @@ void GPU_D3D11::DeviceRestore(Draw::DrawContext *draw) {
 	GPUCommonHW::DeviceRestore(draw);
 }
 
-void GPU_D3D11::BeginHostFrame(const DisplayLayoutConfig &config) {
-	GPUCommonHW::BeginHostFrame(config);
+void GPU_D3D11::BeginHostFrame() {
+	GPUCommonHW::BeginHostFrame();
 
 	textureCache_->StartFrame();
 	drawEngine_.BeginFrame();
 
-	framebufferManager_->BeginFrame(config);
+	framebufferManager_->BeginFrame();
 
 	if (gstate_c.useFlagsChanged) {
 		// TODO: It'd be better to recompile them in the background, probably?

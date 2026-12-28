@@ -823,7 +823,7 @@ static void apply_effect(sas_t *sas)
 
 	/* Volume max is 0x1000, while our factor is up to 0x8000. Shifting left by 3 fixes that. */
 	sas_reverb_process(&sas->reverb, sas->send_processed, sas->send_downsampled, frames,
-		(uint16_t)(sas->effect.left_vol << 3), (uint16_t)(sas->effect.right_vol << 3), config_reverb_gain());
+		(uint16_t)(sas->effect.left_vol << 3), (uint16_t)(sas->effect.right_vol << 3));
 }
 
 static void write_mixed(sas_t *sas, s16 *out, const s16 *in, int left_vol, int right_vol)

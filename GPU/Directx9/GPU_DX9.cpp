@@ -21,7 +21,6 @@
 #include "Common/Serialize/Serializer.h"
 #include "Common/GPU/GraphicsContext.h"
 #include "Common/System/OSD.h"
-#include "Common/Data/Text/I18n.h"
 #include "Core/Config.h"
 
 #include "Common/GPU/D3D9/D3D9StateCache.h"
@@ -110,15 +109,15 @@ void GPU_DX9::ReapplyGfxState() {
 	GPUCommonHW::ReapplyGfxState();
 }
 
-void GPU_DX9::BeginHostFrame(const DisplayLayoutConfig &config) {
-	GPUCommonHW::BeginHostFrame(config);
+void GPU_DX9::BeginHostFrame() {
+	GPUCommonHW::BeginHostFrame();
 
 	textureCache_->StartFrame();
 	drawEngine_.BeginFrame();
 
 	shaderManagerDX9_->DirtyLastShader();
 
-	framebufferManager_->BeginFrame(config);
+	framebufferManager_->BeginFrame();
 
 	if (gstate_c.useFlagsChanged) {
 		// TODO: It'd be better to recompile them in the background, probably?

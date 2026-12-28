@@ -41,7 +41,7 @@ public:
 	void NotifyEmuThreadPaused() override { renderManager_->NotifyEmuThreadPaused(); }
 	void ThreadEnd() override { renderManager_->ThreadEnd(); }
 
-	GPUCore GetGPUCore() override { return GPUCORE_GLES; }
+	int GetGPUCore() override { return GPUCORE_GLES; }
 	const char *Ident() override { return "OpenGL"; }
 
    // Call from emu thread

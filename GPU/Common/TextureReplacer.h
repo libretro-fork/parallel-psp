@@ -35,17 +35,10 @@
 #include "GPU/Common/ReplacedTexture.h"
 #include "GPU/ge_constants.h"
 
-class IniFile;
 class TextureCacheCommon;
 class TextureReplacer;
 class ReplacedTextureTask;
 class VFSBackend;
-
-struct SavedTextureCacheData {
-	int levelW[8]{};
-	int levelH[8]{};
-	bool levelSaved[8]{};
-};
 
 namespace std {
 	template <>
@@ -55,15 +48,6 @@ namespace std {
 		}
 	};
 }
-
-struct ReplacedTextureDecodeInfo {
-	u64 cachekey;
-	u32 hash;
-	u32 addr;
-	bool isVideo;
-	bool isFinal;
-	Draw::DataFormat fmt;
-};
 
 enum class ReplacerDecimateMode {
 	NEW_FRAME,
@@ -81,9 +65,8 @@ public:
 
 	void NotifyConfigChanged();
 
-	bool Enabled() const { return replaceEnabled_ || saveEnabled_; }  // used to check hashing method etc.
+	bool Enabled() const { return replaceEnabled_; }  // used to check hashing method etc.
 	bool ReplaceEnabled() const { return replaceEnabled_; }
-	bool SaveEnabled() const { return saveEnabled_; }
 
 	u32 ComputeHash(u32 addr, int bufw, int w, int h, bool swizzled, GETextureFormat fmt, u16 maxSeenV);
 
@@ -94,19 +77,10 @@ public:
 	// ini, without touching the global config. Returns true on success.
 	bool LoadPackForTesting(const Path &basePath, std::string *error);
 
-	// Check if a NotifyTextureDecoded for this texture is desired (used to avoid reads from write-combined memory.)
-	bool WillSave(const ReplacedTextureDecodeInfo &replacedInfo) const;
-
-	// Notify that a new texture was decoded. May already be upscaled, saves the data passed.
-	// If the replacer knows about this one already, texture will be passed in, otherwise nullptr.
-	void NotifyTextureDecoded(ReplacedTexture *texture, const ReplacedTextureDecodeInfo &replacedInfo, const void *data, int pitch, int level, int origW, int origH, int scaledW, int scaledH);
-
 	// Ages are counted in frames of the texture cache.
 	void NewFrame() { frame_++; }
 	uint32_t Frame() const { return frame_; }
 	void Decimate(ReplacerDecimateMode mode);
-
-	static bool IniExists(const std::string &gameID);
 
 	int GetNumTrackedTextures() const { return (int)cache_.size(); }
 
@@ -117,19 +91,17 @@ protected:
 
 	bool LoadIni(std::string *error, bool notify = true);
 	void DeleteVFS();
-	bool LoadIniValues(IniFile &ini, VFSBackend *dir, bool isOverride, std::string *error);
-	void ParseHashRange(const std::string &key, const std::string &value);
-	void ParseFiltering(const std::string &key, const std::string &value);
-	void ParseReduceHashRange(const std::string& key, const std::string& value);
+	bool LoadIniValues(const char *ini, VFSBackend *dir, bool isOverride, std::string *error);
+	void ParseHashRange(const char *key, const char *value);
+	void ParseFiltering(const char *key, const char *value);
+	void ParseReduceHashRange(const char *key, const char *value);
 	bool LookupHashRange(u32 addr, int w, int h, int *newW, int *newH);
 	float LookupReduceHashRange(int w, int h);
 	std::string LookupHashFile(ReplacementCacheKey key, bool *foundAlias, bool *ignored);
 
 	bool replaceEnabled_ = false;
-	bool saveEnabled_ = false;
 	bool ignoreAddress_ = false;
 	bool reduceHash_ = false;
-	bool ignoreMipmap_ = false;
 	int skipLastDXT1Blocks128x64_ = 0;
 	int skipLastDXT1Blocks128x128_ = 0;
 
@@ -139,7 +111,6 @@ protected:
 	uint32_t frame_ = 0;
 	std::string gameID_;
 	Path basePath_;
-	Path newTextureDir_;
 	ReplacedTextureHash textureHash_ = ReplacedTextureHash::QUICK;
 
 	VFSBackend *vfs_ = nullptr;
@@ -155,7 +126,6 @@ protected:
 	std::unordered_map<ReplacementCacheKey, TextureFiltering> filtering_;
 
 	std::unordered_map<ReplacementCacheKey, ReplacedTextureRef> cache_;
-	std::unordered_map<ReplacementCacheKey, SavedTextureCacheData> savedCache_;
 
 	// the key is either from aliases_, in which case it's a |-separated sequence of texture filenames of the levels of a texture.
 	// alternatively the key is from the generated texture filename.

@@ -28,9 +28,6 @@
 static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL: audiotest: line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
 
-static bool        log_enabled = false;
-bool              *g_bLogEnabledSetting = &log_enabled;
-retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
 void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...) { (void)type; (void)level; (void)file; (void)line; (void)fmt; }
 bool should_log_n_times(const char *identifier, int n) { (void)identifier; (void)n; return false; }
 

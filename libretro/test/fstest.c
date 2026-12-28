@@ -24,9 +24,6 @@
 
 /* What they need of the rest. */
 
-static bool        log_enabled;
-bool              *g_bLogEnabledSetting = &log_enabled;
-retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
 void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...) { (void)type; (void)level; (void)file; (void)line; (void)fmt; }
 void SetCurrentThreadName(const char *name) { (void)name; }
 const char *translate_error(const char *text) { return text; }
@@ -39,8 +36,7 @@ u8 *GetPointerWriteRangeOrException(u32 address, u32 size) { (void)address; (voi
 static const char *boot_path = "";
 const char *psp_boot_path(void) { return boot_path; }
 /* What was to run. */
-static char loaded[PSP_PATH_SIZE], loaded_config[64];
-void config_load_game(const char *id) { strcpy(loaded_config, id); }
+static char loaded[PSP_PATH_SIZE];
 bool kernel_load_exec(const char *path, char *error, size_t size) { (void)error; (void)size; strcpy(loaded, path); return true; }
 void kernel_load_ge_dump(const char *path) { strcpy(loaded, path); }
 
@@ -405,7 +401,7 @@ static void test_loading(void)
 	g_MemorySize = RAM_NORMAL_SIZE;
 	set_memory_size();
 	CHECK(g_MemorySize == RAM_DOUBLE_SIZE && !g_RemasterMode);
-	CHECK(load_disc(error, sizeof(error)) && !strcmp(loaded, "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN") && !strcmp(loaded_config, "ULUS10001"));
+	CHECK(load_disc(error, sizeof(error)) && !strcmp(loaded, "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN"));
 
 	/* An update, for another game and for this one. */
 	size = make_pbp(file, "ULUS10002", "1.01", "PG");
@@ -434,7 +430,7 @@ static void test_loading(void)
 	boot_path = "/games/my demo";
 	CHECK(load_pbp_sfo(loader, &homebrew) && homebrew && !strcmp(sfo_text(&game_sfo, "TITLE"), "A title"));
 	CHECK(!strcmp(game_id(), "MYXD00683") && load_file(loader->path, error, sizeof(error)));
-	CHECK(!strcmp(loaded, "ms0:/PSP/GAME/my demo/EBOOT.PBP") && !strcmp(loaded_config, "MYXD00683"));
+	CHECK(!strcmp(loaded, "ms0:/PSP/GAME/my demo/EBOOT.PBP"));
 	CHECK(pspfs_exists("host0:/EBOOT.PBP"));
 	file_loader_close(loader);
 	sfo_clear(&game_sfo);

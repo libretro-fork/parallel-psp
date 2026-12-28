@@ -23,7 +23,7 @@ public:
 	~GPU_D3D12();
 
 	u32 CheckGPUFeatures() const override;
-	void BeginHostFrame(const DisplayLayoutConfig &config) override;
+	void BeginHostFrame() override;
 	void EndHostFrame() override;
 	void DeviceLost() override;
 	void DeviceRestore(Draw::DrawContext *draw) override;

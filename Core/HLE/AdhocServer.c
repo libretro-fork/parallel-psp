@@ -882,42 +882,24 @@ static int find_in_list(const char *json, size_t size, const char *host)
 	if (!list || *rjson_get_error(reader))
 	{
 		ERROR_LOG(LOG_sceNet, "Error parsing adhoc server list JSON: %s", rjson_get_error(reader));
-		found = -2;
+		found = -1;
 	}
 	rjson_free(reader);
 	return found;
 }
 
-/* The list comes with the assets, or from a local file if the setting has its path. Nothing is downloaded in-game. */
+/* The list comes with the assets. Nothing is downloaded in-game. */
 bool adhoc_server_has_relay(const char *host)
 {
-	const char *path = config_adhoc_server_list();
-	int found        = -2;
+	size_t size;
+	u8 *text  = asset_read("adhoc-servers.json", &size);
+	int found = -1;
 
-	if (path[0] && !string_starts_with(path, "http"))
-	{
-		void *text   = NULL;
-		int64_t size = 0;
-
-		if (filestream_read_file(path, &text, &size) && text)
-			found = find_in_list((const char *)text, (size_t)size, host);
-		else
-			ERROR_LOG(LOG_sceNet, "Failed to load list from %s, falling back.", path);
-		free(text);
-	}
-	if (found == -2)
-	{
-		size_t size;
-		u8 *text = asset_read("adhoc-servers.json", &size);
-
-		if (text)
-			found = find_in_list((const char *)text, size, host);
-		else
-			ERROR_LOG(LOG_sceNet, "Failed to load adhoc server list from assets! Something is badly wrong.");
-		asset_free(text);
-	}
-	if (found < 0)
-		found = config_custom_adhoc_server(host);
+	if (text)
+		found = find_in_list((const char *)text, size, host);
+	else
+		ERROR_LOG(LOG_sceNet, "Failed to load adhoc server list from assets! Something is badly wrong.");
+	asset_free(text);
 	INFO_LOG(LOG_sceNet, "server %s is %s, %s", host, found < 0 ? "not in known list" : "known", found > 0 ? "with a relay" : "without relay");
 	return found > 0;
 }

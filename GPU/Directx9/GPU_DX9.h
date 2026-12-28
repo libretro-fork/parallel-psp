@@ -47,7 +47,7 @@ protected:
 	void FinishDeferred() override;
 
 private:
-	void BeginHostFrame(const DisplayLayoutConfig &config) override;
+	void BeginHostFrame() override;
 
 	LPDIRECT3DDEVICE9 device_;
 	LPDIRECT3DDEVICE9EX deviceEx_;

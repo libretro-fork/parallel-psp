@@ -42,6 +42,10 @@ void gpu_wrote_pixels(u32 dest, int size, int stride, int format);
 void gpu_memory_changed(u32 address, int size);
 /* All of it may have. */
 void gpu_all_memory_changed(void);
+/* The one that draws, a GPUCORE_*, with what sceDisplay shows. False if the frontend's context isn't good for it. From
+ * the thread that goes on to draw. */
+bool gpu_start(int core);
+void gpu_stop(void);
 /* For a new program, if there is a GPU. */
 void gpu_reinitialize(void);
 
@@ -54,6 +58,7 @@ enum {
 	GPU_REPLAY_BREAK   /* to be called again right away */
 };
 int gpu_replay_run(const char *path);
+void gpu_replay_unload(void);
 
 /* Display lists, by their number: what sceGe is made of. The queue goes on after those that let it. The same
  * errors as sceGe's. */

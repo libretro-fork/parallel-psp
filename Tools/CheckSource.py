@@ -24,9 +24,9 @@ NOT_C89 = ("ext/libkirk/", "ext/sfmt19937/", "ext/aemu_postoffice_client/",
            "Common/GPU/OpenGL/gl3stub.c", "Common/GPU/D3D12/psp_d3d12.c",
            "Common/GPU/D3D9/D3DCompilerLoader.c")
 
-# How long a socket on a real network has been silent, and where the calendar
-# starts when the frontend has none. Nothing else asks the host what time it is.
-CLOCKS_ALLOWED = ("Common/HostClock.h", "Common/Net/NetWait.c",
+# How long a socket on a real network has been silent, where the calendar starts
+# when the frontend has none, and the seed of the MAC address a new console gets. Nothing else asks the host what time it is.
+CLOCKS_ALLOWED = ("Common/HostClock.h", "Common/Net/NetWait.c", "Core/Config.c",
                   "Core/HLE/proAdhoc.c", "Core/HLE/AdhocServer.c",
                   "Core/HLE/AdhocSockets.c", "Core/HLE/sceRtc.c")
 CLOCKS = re.compile(r"\b(time\s*\(\s*(?:NULL|nullptr|0|&\w+)\s*\)|gettimeofday|clock_gettime|clock\s*\(\s*\)"

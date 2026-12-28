@@ -130,16 +130,11 @@ endif()
 add_library(Core STATIC
 	${CoreExtra}
 
-	Config.cpp
+	Config.c
 	Config.h
-	ConfigSettings.cpp
-	ConfigSettings.h
-	ConfigValues.h
 	Core.c
 	Core.h
-	Compatibility.cpp
-	Compatibility.h
-	CoreParameter.h
+	CompatFlags.c
 	CoreTiming.c
 	CwCheat.c
 	CwCheat.h
@@ -459,7 +454,7 @@ add_library(Core STATIC
 	MIPS/JitCommon/JitState.h
 	LoadStore.c
 	LoadStore.h
-	MemFault.cpp
+	MemFault.c
 	MemFault.h
 	MemMap.c
 	MemMapFunctions.c
@@ -467,14 +462,13 @@ add_library(Core STATIC
 	PSPLoaders.h
 	SaveState.c
 	SaveState.h
-	System.cpp
+	System.c
 	System.h
 	Util/AtracTrack.c
 	Util/AtracTrack.h
 	Util/AudioFormat.h
-	Util/PathUtil.cpp
+	Util/Path.c
 	Util/PathC.h
-	Util/PathUtil.h
 	Util/SafePath.c
 	Util/SafePath.h
 	Util/BlockAllocator.c

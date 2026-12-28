@@ -43,6 +43,8 @@
 
 #define INFRA_DNS_URL  "http://metadata.ppsspp.org/infra-dns.json"
 #define INFRA_DNS_FILE "infra-dns.json"
+/* Until that names another */
+#define INFRA_DNS_SERVER "67.222.156.250"
 
 /* What is known of a game there, the most certain last */
 enum
@@ -89,7 +91,7 @@ static lookup_t lookup;
 
 const char *infra_dns_server(void)
 {
-	return infra.dns;
+	return infra.dns[0] ? infra.dns : INFRA_DNS_SERVER;
 }
 
 bool infra_dns_grouping(void)
@@ -367,7 +369,7 @@ void infra_dns_start(void)
 	char agent[64];
 
 	/* One lookup is as good as the next, and it can't be stopped. */
-	if (!config_infra_auto_dns() || !config_infra_download() || lookup.thread)
+	if (lookup.thread)
 		return;
 	drop_download();
 	snprintf(agent, sizeof(agent), "PPSSPP/%s", config_version());
@@ -378,11 +380,6 @@ bool infra_dns_ready(void)
 {
 	char game[32];
 
-	if (!config_infra_auto_dns())
-	{
-		drop_download();
-		return true;
-	}
 	if (!lookup.thread)
 	{
 		if (download && !download_done(download))
@@ -434,25 +431,17 @@ void infra_dns_shutdown(void)
 
 void infra_dns_rules(const char *host, char *name, size_t name_size, char *server, size_t server_size)
 {
-	/* Resolve any aliases. First check the ini file, then check the hardcoded DNS config. */
-	const char *alias = config_host_alias(host);
-	const char *found = alias ? alias : host;
 	int i;
 
-	if (alias)
-		INFO_LOG(LOG_sceNet, "Alias %s for hostname %s", alias, host);
-	if (config_infra_auto_dns())
+	for (i = infra.fixed_count - 1; i >= 0; i--)
 	{
-		for (i = infra.fixed_count - 1; i >= 0; i--)
-		{
-			if (!string_is_equal(infra.fixed[i].name, found))
-				continue;
-			INFO_LOG(LOG_sceNet, "Fixed address %s for '%s'", infra.fixed[i].address, found);
-			found = infra.fixed[i].address;
-			break;
-		}
+		if (!string_is_equal(infra.fixed[i].name, host))
+			continue;
+		INFO_LOG(LOG_sceNet, "Fixed address %s for '%s'", infra.fixed[i].address, host);
+		host = infra.fixed[i].address;
+		break;
 	}
-	strlcpy(name, found, name_size);
+	strlcpy(name, host, name_size);
 	/* This one is to do the lookup, if it is no address yet. */
-	strlcpy(server, config_infra_auto_dns() && infra.dns[0] ? infra.dns : config_infra_dns_server(), server_size);
+	strlcpy(server, infra_dns_server(), server_size);
 }

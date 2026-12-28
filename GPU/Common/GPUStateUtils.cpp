@@ -19,7 +19,8 @@
 #include <algorithm>
 #include <limits>
 
-#include "Core/ConfigValues.h"
+#include "Core/CompatFlags.h"
+#include "Core/Config.h"
 #include "Core/System.h"
 #include "Core/Config.h"
 #include "Common/LogOnce.h"
@@ -518,7 +519,7 @@ ReplaceBlendType ReplaceBlendWithShader(GEBufferFormat bufferFormat) {
 }
 
 // Viewport and scissor really could be treated entirely separately, but the non-buffered case is nicer by doing them "together".
-void ConvertViewportAndScissor(const DisplayLayoutConfig &config, bool useBufferedRendering, float renderWidth, float renderHeight, int bufferWidth, int bufferHeight, ViewportAndScissor &out) {
+void ConvertViewportAndScissor(bool useBufferedRendering, float renderWidth, float renderHeight, int bufferWidth, int bufferHeight, ViewportAndScissor &out) {
 	// Scissor. The scissor needs to be offset by the framebuffer offset.
 	const int scissorX1 = gstate.getScissorX1();
 	const int scissorY1 = gstate.getScissorY1();
@@ -547,11 +548,10 @@ void ConvertViewportAndScissor(const DisplayLayoutConfig &config, bool useBuffer
 		out.viewportH = gstate_c.curRTHeight * renderHeightFactor;
 	} else {
 		// Hacky path for non-buffered rendering.
-		float pixelW = PSP_CoreParameter().pixelWidth;
-		float pixelH = PSP_CoreParameter().pixelHeight;
-		FRect frame = GetScreenFrame(pixelW, pixelH);
+		float pixelW = g_CoreParameter.pixelWidth;
+		float pixelH = g_CoreParameter.pixelHeight;
 		FRect rc;
-		CalculateDisplayOutputRect(config, &rc, 480, 272, frame, ROTATION_LOCKED_HORIZONTAL);
+		CalculateDisplayOutputRect(&rc, pixelW, pixelH);
 		const float displayOffsetX = rc.x;
 		const float displayOffsetY = rc.y;
 		renderWidth = rc.w;
@@ -864,7 +864,7 @@ static void ConvertMaskState(GenericMaskState &maskState, FBReadSetting useShade
 			maskState.channelMask |= 1 << i;
 			break;
 		default:
-			if (useShader != FBReadSetting::Disallowed && PSP_CoreParameter().compat.flags().ShaderColorBitmask) {
+			if (useShader != FBReadSetting::Disallowed && psp_compat_flags()->ShaderColorBitmask) {
 				// Shaders can emulate masking accurately. Let's make use of that.
 				maskState.applyFramebufferRead = true;
 				maskState.channelMask |= 1 << i;

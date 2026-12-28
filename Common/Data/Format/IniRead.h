@@ -15,7 +15,7 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-/* Reads INI files, by the rules of IniFile.h. */
+/* Reads INI files. */
 
 #pragma once
 
@@ -33,6 +33,24 @@ extern "C" {
 bool ini_get(const char *text, const char *section, const char *key, char *out, size_t size);
 /* 0 if it isn't there or no number. */
 int ini_get_int(const char *text, const char *section, const char *key);
+
+/* All the keys of all sections, in one go. The strings are those of the last line, and good until the next one.
+ *
+ *	ini_start(&ini, text);
+ *	while (ini_next(&ini))
+ *		use(ini.section, ini.key, ini.value);
+ *
+ * What is longer than there is room for is cut off. */
+typedef struct
+{
+	const char *at;
+	char section[128];
+	char key[256];
+	char value[2048];
+} ini_reader_t;
+
+void ini_start(ini_reader_t *ini, const char *text);
+bool ini_next(ini_reader_t *ini);
 
 #ifdef __cplusplus
 }

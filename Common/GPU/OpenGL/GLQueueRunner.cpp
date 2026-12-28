@@ -284,13 +284,6 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 				ERROR_LOG(Log::G3D, "VS:\n%s\n", LineNumberString(vsCode).c_str());
 				ERROR_LOG(Log::G3D, "FS:\n%s\n", LineNumberString(fsCode).c_str());
 
-#ifdef _WIN32
-				OutputDebugStringUTF8(infoLog.c_str());
-				if (vsCode)
-					OutputDebugStringUTF8(LineNumberString(vsCode).c_str());
-				if (fsCode)
-					OutputDebugStringUTF8(LineNumberString(fsCode).c_str());
-#endif
 				CHECK_GL_ERROR_IF_DEBUG();
 				break;
 			}
@@ -353,9 +346,6 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 					std::string desc = StringFromFormat("Shader compilation failed: %s", step.create_shader.stage == GL_VERTEX_SHADER ? "vertex" : "fragment");
 					errorCallback_(desc.c_str(), errorString.c_str(), errorCallbackUserData_);
 				}
-#ifdef SHADERLOG
-				OutputDebugStringUTF8(infoLog.c_str());
-#endif
 				step.create_shader.shader->failed = true;
 				step.create_shader.shader->error = infoLog;  // Hm, we never use this.
 			}

@@ -24,6 +24,7 @@
 #include "Common/CommonTypes.h"
 #include "Common/Data/Collections/NodePool.h"
 #include "Common/MemoryUtil.h"
+#include "Core/CompatFlags.h"
 #include "Core/System.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUCommon.h"
@@ -314,7 +315,6 @@ struct BuildTexturePlan {
 	ReplacedTexture *replaced;
 	// Need to only check once since it can change during the load!
 	bool doReplace;
-	bool saveTexture;
 
 	// TODO: Expand32 should probably also be decided in PrepareBuildTexture.
 	bool decodeToClut8;
@@ -372,7 +372,7 @@ public:
 	void NotifyFramebuffer(VirtualFramebuffer *framebuffer, FramebufferNotification msg);
 
 	bool IsFakeMipmapChange() {
-		return PSP_CoreParameter().compat.flags().FakeMipmapChange && gstate.getTexLevelMode() == GE_TEXLEVEL_MODE_CONST;
+		return psp_compat_flags()->FakeMipmapChange && gstate.getTexLevelMode() == GE_TEXLEVEL_MODE_CONST;
 	}
 
 	virtual void StartFrame();

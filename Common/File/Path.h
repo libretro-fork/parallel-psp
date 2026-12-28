@@ -33,8 +33,6 @@ public:
 		return path_.c_str();
 	}
 
-	bool IsAbsolute() const;
-
 	// Returns a path extended with a subdirectory.
 	Path operator /(std::string_view subdir) const;
 
@@ -43,15 +41,6 @@ public:
 
 	// File extension manipulation.
 	Path WithExtraExtension(std::string_view ext) const;
-	// Swaps one known extension for another, e.g. ".ppst" -> ".jpg". Returns false and leaves *out
-	// alone if the path doesn't actually end in oldExtension. That case has to be handled: this
-	// used to return the path unchanged, so a caller that guessed the extension wrong quietly
-	// carried on with the original file - and "delete the screenshot next to this savestate" then
-	// means "delete the savestate".
-	[[nodiscard]] bool WithReplacedExtension(const std::string &oldExtension, const std::string &newExtension, Path *out) const;
-	// Replaces whatever extension is there, so there's nothing to fail on.
-	Path WithReplacedExtension(const std::string &newExtension) const;
-
 	std::string GetFilename() const;  // Really, GetLastComponent. Could be a file or directory. Includes the extension.
 	std::string GetFileExtension() const;  // Always lowercase return. Includes the dot.
 	// Removes the last component.
@@ -71,12 +60,6 @@ public:
 	std::string ToVisualString(const char *relativeRoot = nullptr) const;
 
 	Path NavigateUp() const;
-
-	// Navigates as far up as possible from this path. If not possible to navigate upwards, returns the same path.
-	// Not actually always the root of the volume, especially on systems like Mac and Linux where things are often mounted.
-	Path GetRootVolume() const;
-
-	bool ComputePathTo(const Path &other, std::string &path) const;
 
 	bool operator ==(const Path &other) const {
 		return path_ == other.path_;

@@ -46,7 +46,7 @@
 #include "Core/HLE/sceRtc.h"
 #include "Core/MemMapC.h"
 #include "Core/Util/BlockAllocator.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/Instance.h"
 #include "ext/aemu_postoffice_client/postoffice_client.h"
 
@@ -126,9 +126,6 @@ u8 *GetPointerWriteRangeOrException(u32 address, u32 size) { return IsValidRange
 const u8 *GetPointerRangeOrException(u32 address, u32 size) { return IsValidRange(address, size) ? GetPointerUnchecked(address) : NULL; }
 void WriteOrException_U32(u32 data, u32 address) { if (IsValidRange(address, 4)) WriteUnchecked_U32(data, address); }
 
-static bool log_enabled;
-bool *g_bLogEnabledSetting = &log_enabled;
-retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
 void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...) { (void)type; (void)level; (void)file; (void)line; (void)fmt; }
 void hleLeave(void) {}
 void hleEatMicro(int us) { (void)us; }
@@ -235,17 +232,10 @@ void adhoclink_leave(void) {}
 void adhoclink_scan(void) {}
 void adhoclink_frame(void) {}
 
-static bool auto_dns;
 static const char *asset;
-static const char *user = "Some_One-1";
+static const char *user = "Tester";
 static int messages;
 bool config_wlan_enabled(void) { return true; }
-bool config_infra_auto_dns(void) { return auto_dns; }
-bool config_infra_download(void) { return false; }
-const char *config_infra_dns_server(void) { return ""; }
-const char *config_infra_username(void) { return user; }
-/* The game's host is this machine. */
-const char *config_host_alias(const char *host) { return !strcmp(host, "game.example") ? "127.0.0.1" : NULL; }
 const char *config_version(void) { return "test"; }
 void psp_disc_id(char *out, size_t size) { strlcpy(out, "ULUS00002", size); }
 u8 *asset_read(const char *name, size_t *size) { (void)name; *size = asset ? strlen(asset) : 0; return (u8 *)asset; }
@@ -254,10 +244,8 @@ void osd_message_translated(const char *text, const char *detail) { (void)text; 
 const char *config_adhoc_server(void) { return "127.0.0.1"; }
 bool config_adhoc_server_enabled(void) { return false; }
 int config_adhoc_channel(void) { return 0; }
-const char *config_nickname(void) { return "Tester"; }
+const char *config_nickname(void) { return user; }
 const char *config_mac_address(void) { return "12:12:12:12:12:12"; }
-const char *config_adhoc_server_list(void) { return "http://example.com/list.json"; }
-int config_custom_adhoc_server(const char *host) { return !strcmp(host, "mine") ? 1 : -1; }
 void SetCurrentThreadName(const char *name) { (void)name; }
 
 static const HLEFunction *functions[16];
@@ -632,6 +620,9 @@ static void test_resolver(void)
 
 /* infra-dns.json */
 
+/* Until it has been read */
+#define FIRST_SERVER "67.222.156.250"
+
 static bool infra_gives(const char *host, const char *name, const char *server)
 {
 	char got_name[256], got_server[64];
@@ -659,7 +650,6 @@ static void test_infra(void)
 	u64 before;
 	bool ready = false;
 
-	auto_dns = true;
 	CHECK(load_infra(json, "ULUS00001"));
 	CHECK(infra_gives("a.b", "3.3.3.3", "2.2.2.2") && infra_gives("c.d", "4.4.4.4", "2.2.2.2") && infra_gives("a", "a", "2.2.2.2"));
 	CHECK(infra_dns_grouping());
@@ -670,12 +660,9 @@ static void test_infra(void)
 	CHECK(infra_gives("a.b", "5.5.5.5", "1.1.1.1"));
 	CHECK(load_infra(json, "ULUS0000"));
 	CHECK(infra_gives("a.b", "a.b", "1.1.1.1"));
-	auto_dns = false;
-	CHECK(infra_gives("a.b", "a.b", ""));
-	auto_dns = true;
 	/* Not all of it, or not what it has to be */
 	CHECK(!infra_dns_load(json, sizeof(json) - 20, "ULUS00001"));
-	CHECK(infra_gives("a.b", "a.b", ""));
+	CHECK(infra_gives("a.b", "a.b", FIRST_SERVER));
 	CHECK(!load_infra("", "ULUS00001"));
 	CHECK(!load_infra("[]", "ULUS00001"));
 	CHECK(!load_infra("{ \"default\": { \"dns\": \"1.1.1.1\" } }", "ULUS00001"));
@@ -684,7 +671,6 @@ static void test_infra(void)
 
 	/* The server's name is looked up while the emulator goes on, and the fixed addresses go with the old one. */
 	asset = json;
-	infra_dns_start();
 	before = HOST_CLOCK_USEC();
 	while (!ready && HOST_CLOCK_USEC() - before < MOST_US)
 	{
@@ -695,9 +681,8 @@ static void test_infra(void)
 	}
 	CHECK(ready && infra_gives("a.b", "a.b", "127.0.0.1"));
 	infra_dns_shutdown();
-	CHECK(infra_gives("a.b", "a.b", ""));
+	CHECK(infra_gives("a.b", "a.b", FIRST_SERVER));
 	asset    = NULL;
-	auto_dns = false;
 }
 
 /* The event's end sets the state. */
@@ -813,6 +798,7 @@ static void test_np(void)
 	u32 id;
 
 	__NpInit();
+	user = "Some_One-1";
 	call1("sceNpInit", 0);
 	call3("sceNpAuthInit", 0x10000, 0x1000, 0x20);
 	memset(GetPointerWriteUnchecked(NAME), 0, 36);
@@ -834,6 +820,7 @@ static void test_np(void)
 	user = "no good name";
 	call1("sceNpInit", 0);
 	CHECK(call3("sceNpAuthGetTicket", id, DATA, 248) == SCE_NP_AUTH_ERROR_UNKNOWN && messages == 1);
+	user = "Tester";
 }
 
 static void test_gamemode(void)
@@ -973,7 +960,7 @@ static void test_adhoc_server(void)
 	int port;
 
 	asset = list;
-	CHECK(adhoc_server_has_relay("a.b") && !adhoc_server_has_relay("c.d") && !adhoc_server_has_relay("e.f") && adhoc_server_has_relay("mine"));
+	CHECK(adhoc_server_has_relay("a.b") && !adhoc_server_has_relay("c.d") && !adhoc_server_has_relay("e.f"));
 	asset = "{ \"servers\": [ { \"host\": \"a.b\", \"data_mode\": \"AemuPostoffice\" }";
 	CHECK(!adhoc_server_has_relay("a.b"));
 	asset = NULL;
@@ -1188,6 +1175,9 @@ int main(void)
 	test_high_numbers();
 #endif
 	call1("sceNetInetTerm", 0);
+	/* The game's host is this machine. */
+	CHECK(load_infra("{ \"default\": { \"dns\": \"127.0.0.1\" }, \"games\": [ { \"known_working_ids\": [ \"ULUS00002\" ],"
+		" \"domains\": { \"game.example\": \"127.0.0.1\" } } ] }", "ULUS00002"));
 	test_http();
 	test_resolver();
 	test_infra();

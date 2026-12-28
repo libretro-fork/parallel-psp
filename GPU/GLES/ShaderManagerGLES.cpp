@@ -25,7 +25,7 @@
 #include <map>
 
 #include "Common/Data/Convert/SmallDataConvert.h"
-#include "Common/Data/Text/I18n.h"
+#include "Common/Data/Text/Translate.h"
 #include "Common/GPU/OpenGL/GLDebugLog.h"
 #include "Common/GPU/OpenGL/GLFeatures.h"
 #include "Common/LogOnce.h"
@@ -34,7 +34,6 @@
 #include "Common/GPU/Shader.h"
 #include "Common/GPU/thin3d.h"
 #include "Common/GPU/OpenGL/GLRenderManager.h"
-#include "Common/System/Display.h"
 #include "Common/System/OSD.h"
 
 #include "Common/Log.h"
@@ -561,8 +560,7 @@ Shader *ShaderManagerGLES::ApplyVertexShader(bool useHWTransform, u32 vertexType
 	vs = CompileVertexShader(*VSID);
 	if (!vs) {
 		ERROR_LOG(Log::G3D, "Vertex shader generation failed, falling back to software transform");
-		auto gr = GetI18NCategory(I18NCat::GRAPHICS);
-		OSDMessage(OSDType::MESSAGE_ERROR, gr->T("hardware transform error - falling back to software"));
+		osd_message(translate_graphics("hardware transform error - falling back to software", NULL), "");
 
 		// TODO: Look for existing shader with the appropriate ID, use that instead of generating a new one - however, need to make sure
 		// that that shader ID is not used when computing the linked shader ID below, because then IDs won't match

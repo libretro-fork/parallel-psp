@@ -28,7 +28,7 @@
 #include "Common/Math/CrossSIMD.h"
 #include "Common/Log.h"
 #include "Common/LogOnce.h"
-#include "Core/ConfigValues.h"
+#include "Core/Config.h"
 #include "Core/HDRemaster.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
 #include "Core/Util/AudioFormat.h"  // for clamp_u8

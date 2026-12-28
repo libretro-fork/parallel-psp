@@ -31,7 +31,7 @@
 
 #include "Core/CompatFlags.h"
 #include "Core/ConfigC.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/HLE/ErrorCodes.h"
@@ -202,11 +202,10 @@ static int unavailable_libraries;
 static int choose_disabled(int always)
 {
 	const CompatFlags *compat = psp_compat_flags();
-	int flags = config_disabled_hle() | always;
+	int flags = always;
 
 	if (compat->DisableHLESceFont)
 		flags |= HLE_LIB_FONT;
-	flags &= ~config_forced_hle();
 	flags &= ~unavailable_libraries;
 
 	/* Our psmf and psmfPlayer HLE plays video by calling our sceMpeg HLE, so it has nothing to talk

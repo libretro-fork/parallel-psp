@@ -26,7 +26,7 @@ public:
 	~LibretroGraphicsContext() override { ShutdownAPI(); }
 
 	virtual void SetRenderTarget() {}
-	virtual GPUCore GetGPUCore() = 0;
+	virtual int GetGPUCore() = 0;
 	virtual const char *Ident() = 0;
 
 	void ShutdownAPI() override {
@@ -77,7 +77,7 @@ public:
 	bool InitHW(bool cache_context);
 	void SetRenderTarget() override {}
 	void SwapBuffers() override {
-		video_cb(RETRO_HW_FRAME_BUFFER_VALID, PSP_CoreParameter().pixelWidth, PSP_CoreParameter().pixelHeight, 0);
+		video_cb(RETRO_HW_FRAME_BUFFER_VALID, g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight, 0);
 	}
 	virtual void ContextReset();
 	virtual void ContextDestroy();
@@ -92,7 +92,7 @@ class LibretroSoftwareContext : public LibretroGraphicsContext {
 public:
 	LibretroSoftwareContext() {}
 	void SwapBuffers() override;
-	GPUCore GetGPUCore() override { return GPUCORE_SOFTWARE; }
+	int GetGPUCore() override { return GPUCORE_SOFTWARE; }
 	const char *Ident() override { return "Software"; }
 private:
 	std::vector<u32> pixels_;

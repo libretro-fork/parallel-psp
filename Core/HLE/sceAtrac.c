@@ -358,7 +358,7 @@ static int alloc_atrac(u32 codec)
 	{
 		if (types[i] != codec || atracs[i])
 			continue;
-		if (lib_bss != 0 && !config_use_old_atrac() && IsValidRange(lib_bss + i * sizeof(SceAtracContext), sizeof(SceAtracContext)))
+		if (lib_bss != 0 && IsValidRange(lib_bss + i * sizeof(SceAtracContext), sizeof(SceAtracContext)))
 			atracs[i] = atrac2_new(lib_bss + i * sizeof(SceAtracContext), codec);
 		else
 			atracs[i] = atrac1_new(i, codec);

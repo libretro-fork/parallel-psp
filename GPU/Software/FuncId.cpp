@@ -68,7 +68,7 @@ void ComputePixelFuncID(PixelFuncID *id) {
 	// TODO: Could this be minz > 0x0000 || maxz < 0xFFFF?  Maybe unsafe, depending on verts...
 	id->applyDepthRange = !gstate.isModeThrough();
 	// Dither happens even in clear mode.
-	id->dithering = gstate.isDitherEnabled() && !g_Config.bSoftwareDisableDithering;
+	id->dithering = gstate.isDitherEnabled();
 	id->fbFormat = gstate.FrameBufFormat();
 	id->useStandardStride = gstate.FrameBufStride() == 512;
 	id->applyColorWriteMask = gstate.getColorMask() != 0;

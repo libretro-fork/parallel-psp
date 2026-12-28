@@ -25,7 +25,7 @@
 #include "Common/LogOnce.h"
 #include "Common/Math/float_util.h"
 #include "Core/ConfigC.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/ReplaceTables.h"
@@ -1472,25 +1472,11 @@ void Int_FPU3op(MIPSState *mips, u32 op)
 		if (F(ft) == 0.0f && F(fs) != 0.0f && !my_isnanorinf(F(fs)))
 		{
 			mips->fcr31 |= FCR31_CAUSE_DIV_BY_ZERO;
-			if (mips->fcr31 & FCR31_ENABLE_DIV_BY_ZERO)
-			{
-				/* Unmasked. Hardware takes the trap here, leaving fd alone and not setting the
-				 * sticky flag - the handler is expected to deal with it. We can't run the
-				 * guest's handler, and PSP threads start with this trap enabled (fcr31 =
-				 * 0x00000e00) while games divide by zero all the time, so acting on it at all
-				 * is a developer opt-in. The fcr31 bits above are updated either way, so what
-				 * the game sees when it reads the register doesn't depend on the setting. */
-				if (config_fpu_exception_traps())
-				{
-					Core_FPUException(PC);
-					break;
-				}
-			}
-			else
-			{
-				/* Masked: sticky flag, and the default result (a correctly signed infinity). */
+			/* Unmasked, hardware takes the trap here, leaving fd alone and not setting the sticky flag. We can't run the
+			 * guest's handler, and PSP threads start with this trap enabled (fcr31 = 0x00000e00) while games divide by
+			 * zero all the time. So the result is the default one, a correctly signed infinity, either way. */
+			if (!(mips->fcr31 & FCR31_ENABLE_DIV_BY_ZERO))
 				mips->fcr31 |= FCR31_FLAG_DIV_BY_ZERO;
-			}
 		}
 		F(fd) = F(fs) / F(ft);
 		break;

@@ -22,7 +22,7 @@
 
 #include "Common/Data/Encoding/Inflate.h"
 
-#include "Common/Data/Text/I18n.h"
+#include "Common/Data/Text/Translate.h"
 #include "Common/File/DirListing.h"
 #include "Common/File/FileUtil.h"
 #include "Common/File/HostFile.h"
@@ -41,7 +41,7 @@
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/System.h"
 #include "Core/Util/PSARUnpack.h"
-#include "Core/Util/PathUtil.h"
+#include "Core/Util/PathC.h"
 #include "Core/Util/UpdaterC.h"
 
 #include "ext/libkirk/kirk_engine.h"
@@ -1262,6 +1262,12 @@ bool UnpackUpdaterFromMountedDisc(const Path &outputDir, const PSARUnpackOptions
 	return UnpackPSAR(psar.data(), psar.size(), outputDir, options, stats, error);
 }
 
+static Path NandRoot() {
+	char path[2048];
+	psp_directory(NAND_DIRECTORY, path, sizeof(path));
+	return Path(path);
+}
+
 int disc_updater_version() {
 	return sfo_version_number(ReadMountedDiscUpdaterVersion().c_str());
 }
@@ -1279,7 +1285,7 @@ bool disc_updater_install(const char *prefix) {
 
 	PSARUnpackStats stats;
 	std::string error;
-	if (!UnpackUpdaterFromMountedDisc(GetSysDirectory(DIRECTORY_NAND), options, &stats, &error)) {
+	if (!UnpackUpdaterFromMountedDisc(NandRoot(), options, &stats, &error)) {
 		WARN_LOG(Log::Loader, "Couldn't unpack %s from the disc's updater: %s", prefix, error.c_str());
 		return false;
 	}
@@ -1403,12 +1409,9 @@ bool InstallFirmware(const Path &updater, const Path &nandRoot, const PSARUnpack
 	return ok;
 }
 
-// The OSD id for the automatic install, so the progress bar updates in place.
-static const char *AUTO_INSTALL_OSD_ID = "firmware_install";
-
-bool AutoInstallFirmwareFromDisc() {
-	if (!g_Config.bAutoUpgradeFirmware || !MountedDiscHasUpdater()) {
-		return false;
+void updater_auto_install() {
+	if (!MountedDiscHasUpdater()) {
+		return;
 	}
 
 	const std::string discVersion = ReadMountedDiscUpdaterVersion();
@@ -1418,23 +1421,23 @@ bool AutoInstallFirmwareFromDisc() {
 		// usually because there's no real archive there, just a zero-filled placeholder. Without
 		// a version there's no telling an upgrade from a downgrade, so leave the NAND alone.
 		INFO_LOG(Log::Loader, "The disc has an updater, but no version to compare against ('%s')", discVersion.c_str());
-		return false;
+		return;
 	}
 
-	const Path nandRoot = GetSysDirectory(DIRECTORY_NAND);
+	const Path nandRoot = NandRoot();
 	InstalledFirmwareInfo installed;
 	ReadInstalledFirmwareInfo(nandRoot, &installed, false);
 
 	const int installedVersion = FirmwareVersionToInt(installed.version);
 	if (installedVersion != 0) {
 		if (discVersionNumber <= installedVersion) {
-			return false;
+			return;
 		}
 	} else if (installed.kernelModuleCount > 0) {
 		// A real firmware whose version.txt we couldn't read. Replacing it on every single boot,
 		// on the off chance that the disc's is newer, isn't worth it.
 		WARN_LOG(Log::Loader, "A firmware is installed but doesn't say which version it is. Leaving it alone.");
-		return false;
+		return;
 	}
 	// Otherwise there's either nothing installed or only a partial install like the fonts, and
 	// the disc's firmware is an upgrade either way.
@@ -1442,13 +1445,8 @@ bool AutoInstallFirmwareFromDisc() {
 	INFO_LOG(Log::Loader, "Auto-installing firmware %s from the disc (installed: '%s')",
 		discVersion.c_str(), installed.version.c_str());
 
-	auto sy = GetI18NCategory(I18NCat::SYSTEM);
-	const std::string message = std::string(sy->T("Installing firmware")) + " " + discVersion;
-
 	PSARUnpackOptions options;
 	options.model = EmulatedModelGeneration();
-	options.progress = [&message](float progress) {
-	};
 
 	PSARUnpackStats stats;
 	std::string error;
@@ -1456,12 +1454,11 @@ bool AutoInstallFirmwareFromDisc() {
 
 	if (!success) {
 		ERROR_LOG(Log::Loader, "Failed to install the firmware from the disc: %s", error.c_str());
-		OSDMessage(OSDType::MESSAGE_ERROR, sy->T("Firmware installation failed"), error);
-		return false;
+		osd_message(translate_system("Firmware installation failed"), error.c_str());
+		return;
 	}
 
 	INFO_LOG(Log::Loader, "Installed firmware %s from the disc: %d files, %d failed",
 		stats.firmwareVersion.c_str(), stats.written, stats.failed);
-	OSDMessage(OSDType::MESSAGE_SUCCESS, sy->T("Installed firmware"), stats.firmwareVersion);
-	return true;
+	osd_message(translate_system("Installed firmware"), stats.firmwareVersion.c_str());
 }

@@ -22,6 +22,7 @@
 #include "Common/StringUtils.h"
 #include "Common/Data/Text/StringWriter.h"
 
+#include "Core/CompatFlags.h"
 #include "Core/Config.h"
 #include "Core/HW/VideoMemory.h"
 #include "Core/HW/TiledVideoSurface.h"
@@ -80,12 +81,9 @@ GPU_Vulkan::GPU_Vulkan(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 	drawEngine_.InitDeviceObjects();  // Creates important things like the pipeline layout. Required for loading the disk cache.
 
 	// Load shader cache.
-	std::string discID = game_id();
-	if (discID.size()) {
-		File::CreateFullPath(GetSysDirectory(DIRECTORY_APP_CACHE));
-		shaderCachePath_ = GetSysDirectory(DIRECTORY_APP_CACHE) / (discID + ".vkshadercache");
+	shaderCachePath_ = ShaderCachePath("vkshadercache");
+	if (shaderCachePath_.Valid())
 		LoadCache(shaderCachePath_, true);
-	}
 
 	InitDeviceObjects();
 }
@@ -99,11 +97,6 @@ void GPU_Vulkan::FinishInitOnMainThread() {
 
 void GPU_Vulkan::LoadCache(const Path &filename, bool waitForPipelines) {
 	_dbg_assert_(draw_);
-	if (!g_Config.bShaderCache) {
-		WARN_LOG(Log::G3D, "Shader cache disabled. Not loading.");
-		return;
-	}
-
 	// Actually precompiled by IsReady() since we're single-threaded.
 	FILE *f = File::OpenCFile(filename, "rb");
 	if (!f)
@@ -147,11 +140,6 @@ void GPU_Vulkan::LoadCache(const Path &filename, bool waitForPipelines) {
 }
 
 void GPU_Vulkan::SaveCache(const Path &filename) {
-	if (!g_Config.bShaderCache) {
-		INFO_LOG(Log::G3D, "Shader cache disabled. Not saving.");
-		return;
-	}
-
 	if (!draw_) {
 		// Already got the lost message, we're in shutdown.
 		WARN_LOG(Log::G3D, "Not saving shaders - shutting down from in-game.");
@@ -220,11 +208,6 @@ u32 GPU_Vulkan::CheckGPUFeatures() const {
 		}
 	}
 
-	if (g_Config.bStereoRendering && draw_->GetDeviceCaps().multiViewSupported) {
-		features |= GPU_USE_SINGLE_PASS_STEREO;
-		features |= GPU_USE_SIMPLE_STEREO_PERSPECTIVE;
-	}
-
 	// Attempt to workaround #17386
 	if (draw_->GetBugs().Has(Draw::Bugs::UNIFORM_INDEXING_BROKEN)) {
 		features &= ~GPU_USE_LIGHT_UBERSHADER;
@@ -234,8 +217,8 @@ u32 GPU_Vulkan::CheckGPUFeatures() const {
 	return CheckGPUFeaturesLate(features);
 }
 
-void GPU_Vulkan::BeginHostFrame(const DisplayLayoutConfig &config) {
-	GPUCommonHW::BeginHostFrame(config);
+void GPU_Vulkan::BeginHostFrame() {
+	GPUCommonHW::BeginHostFrame();
 
 	drawEngine_.BeginFrame();
 	textureCache_->StartFrame();
@@ -243,7 +226,7 @@ void GPU_Vulkan::BeginHostFrame(const DisplayLayoutConfig &config) {
 	VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
 	int curFrame = vulkan->GetCurFrame();
 
-	framebufferManager_->BeginFrame(config);
+	framebufferManager_->BeginFrame();
 
 	gstate_c.Dirty(DIRTY_ALL);
 
@@ -280,9 +263,9 @@ void GPU_Vulkan::InitDeviceObjects() {
 	INFO_LOG(Log::G3D, "GPU_Vulkan::InitDeviceObjects");
 
 	uint32_t hacks = 0;
-	if (PSP_CoreParameter().compat.flags().MGS2AcidHack)
+	if (psp_compat_flags()->MGS2AcidHack)
 		hacks |= QUEUE_HACK_MGS2_ACID;
-	if (PSP_CoreParameter().compat.flags().SonicRivalsHack)
+	if (psp_compat_flags()->SonicRivalsHack)
 		hacks |= QUEUE_HACK_SONIC;
 
 	// Always on.
@@ -304,9 +287,9 @@ void GPU_Vulkan::DestroyDeviceObjects() {
 	}
 }
 
-void GPU_Vulkan::CheckRenderResized(const DisplayLayoutConfig &config) {
+void GPU_Vulkan::CheckRenderResized() {
 	if (renderResized_) {
-		GPUCommonHW::CheckRenderResized(config);
+		GPUCommonHW::CheckRenderResized();
 		pipelineManager_->InvalidateMSAAPipelines();
 		framebufferManager_->ReleasePipelines();
 	}

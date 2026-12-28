@@ -102,7 +102,7 @@ void LibretroHWRenderContext::ContextDestroy() {
 	}
 }
 
-void LibretroGraphicsContext::GotBackbuffer() { draw_->HandleEvent(Draw::Event::GOT_BACKBUFFER, PSP_CoreParameter().pixelWidth, PSP_CoreParameter().pixelHeight); }
+void LibretroGraphicsContext::GotBackbuffer() { draw_->HandleEvent(Draw::Event::GOT_BACKBUFFER, g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight); }
 
 void LibretroGraphicsContext::LostBackbuffer() { draw_->HandleEvent(Draw::Event::LOST_BACKBUFFER, -1, -1); }
 

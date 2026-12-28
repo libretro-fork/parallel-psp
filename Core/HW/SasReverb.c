@@ -281,7 +281,7 @@ int sas_reverb_pos_valid(const sas_reverb_t *r, int pos)
         + (int64_t)comb3 * p[c][i] + (int64_t)comb4 * p[d][i]) >> 15))
 
 void sas_reverb_process(sas_reverb_t *r, int16_t *out, const int16_t *in,
-      size_t frames, int vol_left, int vol_right, float gain)
+      size_t frames, int vol_left, int vol_right)
 {
    size_t i;
 
@@ -296,17 +296,10 @@ void sas_reverb_process(sas_reverb_t *r, int16_t *out, const int16_t *in,
       return;
    }
 
-   /* Muted, which isn't the same as off. */
-   if (gain <= 0.0f)
-   {
-      memset(out, 0, frames * 4 * sizeof(*out));
-      return;
-   }
-
    /* The ME returns (evol * out) >> 11, and the caller's volumes pair with
     * a shift of 12, as the loop above has. */
-   vol_left  = (int)((float)(vol_left * 2) * gain);
-   vol_right = (int)((float)(vol_right * 2) * gain);
+   vol_left  = vol_left * 2;
+   vol_right = vol_right * 2;
 
    /* At 22 kHz. Runs end where a tap reaches the end of the lines, so nothing
     * inside of one has to look for it. */

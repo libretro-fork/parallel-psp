@@ -17,6 +17,7 @@
 
 #include <retro_posix_source.h>
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -201,7 +202,7 @@ void GetMatrixColumns(int matrixReg, MatrixSize msize, u8 vecs[4])
 	int transpose = (matrixReg >> 5) & 1;
 	int i;
 
-	for (i = 0; i < n; i++)
+	for (i = 0; i < n && i < 4; i++)
 		vecs[i] = (transpose << 5) | (row << 5) | (matrixReg & 0x1C) | (i + col);
 }
 
@@ -216,7 +217,7 @@ void GetMatrixRows(int matrixReg, MatrixSize msize, u8 vecs[4])
 	int transpose = ((matrixReg >> 5) & 1) ^ 1;
 	int i;
 
-	for (i = 0; i < n; i++)
+	for (i = 0; i < n && i < 4; i++)
 		vecs[i] = (transpose << 5) | (swappedRow << 5) | (matrixReg & 0x1C) | (i + swappedCol);
 }
 

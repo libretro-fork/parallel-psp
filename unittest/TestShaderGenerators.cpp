@@ -113,7 +113,7 @@ static bool ValidateGLSL(const char *source, ShaderLanguage language, ShaderStag
 		return false;
 	}
 	char *utf8Name = utf16_to_utf8_string_alloc(filename);
-	bool written = utf8Name && File::WriteStringToFile(false, source, Path(utf8Name));
+	bool written = utf8Name && File::WriteDataToFile(false, source, strlen(source), Path(utf8Name));
 	free(utf8Name);
 #else
 	char filename[] = "/tmp/ppsspp-shader-XXXXXX";
@@ -121,7 +121,7 @@ static bool ValidateGLSL(const char *source, ShaderLanguage language, ShaderStag
 	bool written = false;
 	if (fd >= 0) {
 		close(fd);
-		written = File::WriteStringToFile(false, source, Path(filename));
+		written = File::WriteDataToFile(false, source, strlen(source), Path(filename));
 	}
 #endif
 	if (written) {

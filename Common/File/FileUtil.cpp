@@ -208,20 +208,6 @@ uint8_t *ReadLocalFile(const Path &filename, size_t *size) {
 	return contents;
 }
 
-bool WriteStringToFile(bool text_file, std::string_view str, const Path &filename) {
-	FILE *f = File::OpenCFile(filename, text_file ? "w" : "wb");
-	if (!f)
-		return false;
-	size_t len = str.size();
-	if (len != fwrite(str.data(), 1, str.size(), f))
-	{
-		fclose(f);
-		return false;
-	}
-	fclose(f);
-	return true;
-}
-
 bool WriteDataToFile(bool text_file, const void* data, size_t size, const Path &filename) {
 	FILE *f = File::OpenCFile(filename, text_file ? "w" : "wb");
 	if (!f)

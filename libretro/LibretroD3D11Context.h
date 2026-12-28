@@ -28,7 +28,7 @@ public:
    void LockGPU() override;
    void UnlockGPU() override;
 
-   GPUCore GetGPUCore() override { return GPUCORE_DIRECTX11; }
+   int GetGPUCore() override { return GPUCORE_DIRECTX11; }
    const char *Ident() override { return "DirectX 11"; }
 
    struct Slot {

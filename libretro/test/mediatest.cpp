@@ -15,7 +15,7 @@
 #include <cstring>
 #include <vector>
 
-#include "Core/CoreParameter.h"
+#include "Core/System.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/scePsmf.h"

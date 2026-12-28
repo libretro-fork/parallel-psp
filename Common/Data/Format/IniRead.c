@@ -76,6 +76,46 @@ static const char *find(const char *at, const char *end, char a, char b)
 	return end;
 }
 
+/* The end of the line that text starts, and where its section's name or its key and value are. */
+enum { LINE_NOTHING, LINE_SECTION, LINE_KEY };
+
+static int read_line(const char *text, const char *end, part_t *key, part_t *value)
+{
+	const char *equals;
+	part_t part;
+
+	/* The byte order mark */
+	if (!strncmp(text, "\xEF\xBB\xBF", 3))
+		text += 3;
+
+	if (*text == '[' && (equals = (const char *)memchr(text, ']', end - text)))
+	{
+		key->at  = text + 1;
+		key->end = equals;
+		return LINE_SECTION;
+	}
+
+	part = strip(text, end);
+	if (part.end - part.at < 2 || *part.at == ';' || *part.at == '#')
+		return LINE_NOTHING;
+	equals = find(part.at, part.end, '=', '#');
+	if (equals == part.end || equals == part.at || *equals != '=')
+		return LINE_NOTHING;
+	*key = strip(part.at, equals);
+
+	/* There can be a comment, unless it's all in quotes. */
+	part = strip(equals + 1, part.end);
+	if (part.end - part.at < 2 || *part.at != '"' || part.end[-1] != '"')
+		part = strip(part.at, find(part.at, part.end, '#', '#'));
+	if (part.end - part.at >= 2 && *part.at == '"' && part.end[-1] == '"')
+	{
+		part.at++;
+		part.end--;
+	}
+	*value = part;
+	return LINE_KEY;
+}
+
 bool ini_get(const char *text, const char *section, const char *key, char *out, size_t size)
 {
 	bool in_section = !*section;
@@ -85,49 +125,62 @@ bool ini_get(const char *text, const char *section, const char *key, char *out, 
 	for (; *text; text = next)
 	{
 		const char *end = text + strcspn(text, "\n");
-		const char *equals;
-		part_t part;
+		part_t name_at, value;
 		char name[128];
 
 		next = *end ? end + 1 : end;
-		/* The byte order mark */
-		if (!strncmp(text, "\xEF\xBB\xBF", 3))
-			text += 3;
-
-		if (*text == '[' && (equals = (const char *)memchr(text, ']', end - text)))
+		switch (read_line(text, end, &name_at, &value))
 		{
+		case LINE_SECTION:
 			if (in_section)
 				return false;
-			part.at  = text + 1;
-			part.end = equals;
-			unescape(part, name, sizeof(name));
+			unescape(name_at, name, sizeof(name));
 			in_section = string_is_equal_noncase(name, section);
-			continue;
+			break;
+		case LINE_KEY:
+			if (!in_section)
+				break;
+			unescape(name_at, name, sizeof(name));
+			if (!string_is_equal_noncase(name, key))
+				break;
+			unescape(value, out, size);
+			return true;
+		default:
+			break;
 		}
-		if (!in_section)
-			continue;
+	}
+	return false;
+}
 
-		part = strip(text, end);
-		if (part.end - part.at < 2 || *part.at == ';' || *part.at == '#')
-			continue;
-		equals = find(part.at, part.end, '=', '#');
-		if (equals == part.end || equals == part.at || *equals != '=')
-			continue;
-		unescape(strip(part.at, equals), name, sizeof(name));
-		if (!string_is_equal_noncase(name, key))
-			continue;
+void ini_start(ini_reader_t *ini, const char *text)
+{
+	ini->at         = text;
+	ini->section[0] = '\0';
+	ini->key[0]     = '\0';
+	ini->value[0]   = '\0';
+}
 
-		/* There can be a comment, unless it's all in quotes. */
-		part = strip(equals + 1, part.end);
-		if (part.end - part.at < 2 || *part.at != '"' || part.end[-1] != '"')
-			part = strip(part.at, find(part.at, part.end, '#', '#'));
-		if (part.end - part.at >= 2 && *part.at == '"' && part.end[-1] == '"')
+bool ini_next(ini_reader_t *ini)
+{
+	while (*ini->at)
+	{
+		const char *text = ini->at;
+		const char *end  = text + strcspn(text, "\n");
+		part_t key, value;
+
+		ini->at = *end ? end + 1 : end;
+		switch (read_line(text, end, &key, &value))
 		{
-			part.at++;
-			part.end--;
+		case LINE_SECTION:
+			unescape(key, ini->section, sizeof(ini->section));
+			break;
+		case LINE_KEY:
+			unescape(key, ini->key, sizeof(ini->key));
+			unescape(value, ini->value, sizeof(ini->value));
+			return true;
+		default:
+			break;
 		}
-		unescape(part, out, size);
-		return true;
 	}
 	return false;
 }

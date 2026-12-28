@@ -58,27 +58,6 @@ Path Path::WithExtraExtension(std::string_view ext) const {
 	return Path(path_ + std::string(ext));
 }
 
-bool Path::WithReplacedExtension(const std::string &oldExtension, const std::string &newExtension, Path *out) const {
-	_dbg_assert_(!oldExtension.empty() && oldExtension[0] == '.');
-	_dbg_assert_(!newExtension.empty() && newExtension[0] == '.');
-
-	if (!endsWithNoCase(path_, oldExtension)) {
-		return false;
-	}
-	*out = Path(path_.substr(0, path_.size() - oldExtension.size()) + newExtension);
-	return true;
-}
-
-Path Path::WithReplacedExtension(const std::string &newExtension) const {
-	_dbg_assert_(!newExtension.empty() && newExtension[0] == '.');
-	if (path_.empty()) {
-		return Path(*this);
-	}
-	std::string extension = GetFileExtension();
-	std::string newPath = path_.substr(0, path_.size() - extension.size()) + newExtension;
-	return Path(newPath);
-}
-
 std::string Path::GetFilename() const {
 	size_t pos = path_.rfind('/');
 	if (pos != std::string::npos) {
@@ -171,59 +150,4 @@ std::string Path::ToVisualString(const char *relativeRoot) const {
 Path Path::NavigateUp() const {
 	std::string dir = GetDirectory();
 	return Path(dir);
-}
-
-Path Path::GetRootVolume() const {
-	if (!IsAbsolute()) {
-		// Can't do anything
-		return Path(path_);
-	}
-
-#if PPSSPP_PLATFORM(WINDOWS)
-	if (path_[1] == ':') {
-		// Windows path with drive letter
-		std::string path = path_.substr(0, 2);
-		return Path(path);
-	}
-	// Support UNC and device paths.
-	if (path_[0] == '/' && path_[1] == '/') {
-		size_t next = 2;
-		if ((path_[2] == '.' || path_[2] == '?') && path_[3] == '/') {
-			// Device path, or "\\.\UNC" path, skip the dot and consider the device the root.
-			next = 4;
-		}
-
-		size_t len = path_.find_first_of('/', next);
-		return Path(path_.substr(0, len));
-	}
-#endif
-	return Path("/");
-}
-
-bool Path::IsAbsolute() const {
-	if (path_.empty())
-		return true;
-	else if (path_.front() == '/')
-		return true;
-#if PPSSPP_PLATFORM(WINDOWS)
-	else if (path_.size() > 3 && path_[1] == ':')
-		return true; // Windows path with drive letter
-#endif
-	else
-		return false;
-}
-
-bool Path::ComputePathTo(const Path &other, std::string &path) const {
-	if (other == *this) {
-		path.clear();
-		return true;
-	}
-
-	if (!other.StartsWith(*this)) {
-		// Can't do this. Should return an error.
-		return false;
-	}
-
-	path = other.path_.substr(path_ == "/" ? 1 : path_.size() + 1);
-	return true;
 }

@@ -32,9 +32,6 @@ static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL: savetest: line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
 
 /* What is around it */
-static bool log_enabled;
-bool *g_bLogEnabledSetting = &log_enabled;
-retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
 void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...) { (void)type; (void)level; (void)file; (void)line; (void)fmt; }
 void SetCurrentThreadName(const char *name) { (void)name; }
 void osd_message(const char *text, const char *detail) { (void)text; (void)detail; }

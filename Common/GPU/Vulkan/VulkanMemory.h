@@ -7,7 +7,6 @@
 
 #include "Common/Data/Collections/FastVec.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
-#include "Common/GPU/GPUBackendCommon.h"
 
 
 // VulkanMemory
@@ -17,7 +16,7 @@
 // Simple memory pushbuffer pool that can share blocks between the "frames", to reduce the impact of push memory spikes -
 // a later frame can gobble up redundant buffers from an earlier frame even if they don't share frame index.
 // NOT thread safe! Can only be used from one thread (our main thread).
-class VulkanPushPool : public GPUMemoryManager {
+class VulkanPushPool {
 public:
 	// Slack is reserved space at the end of each block, which can be useful if you do things like writing a vec3 with a vec4 store,
 	// which can be faster when using SIMD, or decode two vertices in parallel.
@@ -26,11 +25,6 @@ public:
 
 	void Destroy();
 	void BeginFrame();
-
-	const char *Name() const override {
-		return name_;
-	}
-	void GetDebugString(char *buffer, size_t bufSize) const override;
 
 	// When using the returned memory, make sure to bind the returned vkbuf.
 	// It is okay to allocate 0 bytes.

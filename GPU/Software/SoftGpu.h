@@ -138,8 +138,8 @@ public:
 
 	void SetDisplayFramebuffer(u32 framebuf, u32 stride, GEBufferFormat format) override;
 	void SetCurFramebufferDirty(bool dirty) override {}
-	void PrepareCopyDisplayToOutput(const DisplayLayoutConfig &config) override;
-	void CopyDisplayToOutput(const DisplayLayoutConfig &config) override;
+	void PrepareCopyDisplayToOutput() override;
+	void CopyDisplayToOutput() override;
 	void InvalidateCache(u32 addr, int size, GPUInvalidationType type) override;
 	void PerformWriteFormattedFromMemory(u32 addr, int size, int width, GEBufferFormat format) override;
 	bool PerformMemoryCopy(u32 dest, u32 src, int size, GPUCopyFlag flags = GPUCopyFlag::NONE) override;
@@ -151,11 +151,11 @@ public:
 	void DeviceLost() override;
 	void DeviceRestore(Draw::DrawContext *draw) override;
 
-	void NotifyRenderResized(const DisplayLayoutConfig &config) override;
+	void NotifyRenderResized() override;
 	void NotifyDisplayResized() override;
 
 	void CheckDisplayResized() override;
-	void CheckConfigChanged(const DisplayLayoutConfig &config) override;
+	void CheckConfigChanged() override;
 
 
 	bool FramebufferDirty() override;
@@ -200,12 +200,12 @@ public:
 
 	typedef void (SoftGPU::*CmdFunc)(u32 op, u32 diff);
 
-	void BeginHostFrame(const DisplayLayoutConfig &config) override;
+	void BeginHostFrame() override;
 	bool PresentedThisFrame() const override;
 
 protected:
 	void FastRunLoop(DisplayList &list) override;
-	void CopyToCurrentFboFromDisplayRam(const DisplayLayoutConfig &config, int srcwidth, int srcheight);
+	void CopyToCurrentFboFromDisplayRam(int srcwidth, int srcheight);
 	void ConvertTextureDescFrom16(Draw::TextureDesc &desc, int srcwidth, int srcheight, const uint16_t *overrideData = nullptr);
 	bool DarkStalkersStretchActive() const;
 	void GetDarkStalkersDisplay(GPUDebugBuffer &buffer);

@@ -111,7 +111,7 @@ static int unimplemented(void)
 
 /* --- sceNp --- */
 
-/* PSN's rules, just to be safe from ini modifications: 3 to 16 of A-Za-z0-9_- */
+/* PSN's rules, for the name that the frontend has: 3 to 16 of A-Za-z0-9_- */
 static bool name_is_good(const char *name)
 {
 	const size_t length = strlen(name);
@@ -122,7 +122,7 @@ static bool name_is_good(const char *name)
 
 static int sceNpInit(void)
 {
-	const char *name = config_infra_username();
+	const char *name = config_nickname();
 
 	memset(online_id, 0, sizeof(online_id));
 	if (name_is_good(name))

@@ -10,7 +10,7 @@
 #include "Common/File/HostFile.h"
 #include "Common/LogC.h"
 #include "Core/ConfigC.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/ELF/PSPElfTypes.h"
 #include "Core/FileSystems/MetaFileSystem.h"
@@ -66,23 +66,15 @@ BlockAllocator userMemory     = BLOCK_ALLOC_INIT(0x100);
 BlockAllocator kernelMemory   = BLOCK_ALLOC_INIT(0x100);
 BlockAllocator volatileMemory = BLOCK_ALLOC_INIT(0x100);
 
-static bool log_enabled;
-bool *g_bLogEnabledSetting = &log_enabled;
-retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
 void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...) { (void)type; (void)level; (void)file; (void)line; (void)fmt; }
 void osd_message(const char *text, const char *detail) { (void)text; (void)detail; }
 void osd_message_about(const char *text, const char *what) { (void)text; (void)what; }
 const char *translate_system(const char *text) { return text; }
 
 int config_psp_model(void) { return PSP_MODEL_SLIM; }
-int config_dump_types(void) { return 0; }
-bool config_dump_dir(char *out, size_t size) { (void)out; (void)size; return false; }
 void psp_disc_id(char *out, size_t size) { (void)size; strcpy(out, "TEST00000"); }
 static const char *plugins_dir;
-static bool plugins_enabled = true;
-bool config_plugins_dir(char *out, size_t size) { strncpy(out, plugins_dir, size); return true; }
-bool config_load_plugins(void) { return true; }
-bool config_enable_plugins(void) { return plugins_enabled; }
+bool psp_directory(const char *name, char *out, size_t size) { (void)name; strncpy(out, plugins_dir, size); return true; }
 const char *config_language_code(void) { return "en_US"; }
 
 void hleLeave(void) {}
@@ -726,9 +718,8 @@ static void test_plugins(void)
    }
    CHECK(!strcmp(plugin->name, "Bee") && !plugins_next(plugin));
    CHECK(g_MemorySize == 64 << 20);
-   plugins_enabled = false;
-   CHECK(!plugins_next(NULL));
    plugins_shutdown();
+   CHECK(!plugins_next(NULL));
    g_MemorySize = memory;
 }
 

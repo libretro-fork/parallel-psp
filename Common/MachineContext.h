@@ -1,9 +1,9 @@
-// Copyright 2008 Dolphin Emulator Project
-// Licensed under GPLv2+
-// Refer to the license.txt file included.
+/* Copyright 2008 Dolphin Emulator Project
+ * Licensed under GPLv2+
+ * Refer to the license.txt file included. */
 
-// Note: If MACHINE_CONTEXT_SUPPORTED is not set after including this,
-// there is no access to the context from exception handlers (and possibly no exception handling support).
+/* Note: If MACHINE_CONTEXT_SUPPORTED is not set after including this,
+ * there is no access to the context from exception handlers (and possibly no exception handling support). */
 
 #pragma once
 
@@ -11,17 +11,15 @@
 
 #if PPSSPP_PLATFORM(WINDOWS) && !PPSSPP_PLATFORM(UWP)
 
-#include "Common/CommonWindows.h"
+#include <windows.h>
 
 typedef CONTEXT SContext;
 
-
-
-// Not tvOS or watchOS: sigaltstack(), which the handler runs on, is unavailable there.
+/* Not tvOS or watchOS. */
 #elif (PPSSPP_PLATFORM(MAC) || PPSSPP_PLATFORM(IOS)) && !(defined(TARGET_OS_TV) && TARGET_OS_TV) && !(defined(TARGET_OS_WATCH) && TARGET_OS_WATCH)
 
-// The context handed to the fault handler is the thread state inside the signal's mcontext
-// (uc_mcontext->__ss). <sys/ucontext.h> gives us that without the _XOPEN_SOURCE that <ucontext.h> demands.
+/* The context handed to the fault handler is the thread state inside the signal's mcontext
+ * (uc_mcontext->__ss). <sys/ucontext.h> gives us that without the _XOPEN_SOURCE that <ucontext.h> demands. */
 #include <sys/ucontext.h>
 
 #if PPSSPP_ARCH(AMD64)
@@ -49,25 +47,25 @@ typedef _STRUCT_X86_THREAD_STATE64 SContext;
 
 #elif PPSSPP_ARCH(ARM64) && !__DARWIN_OPAQUE_ARM_THREAD_STATE64
 
-// (The opaque, pointer-authenticated thread state is arm64e only.)
+/* (The opaque, pointer-authenticated thread state is arm64e only.) */
 #define MACHINE_CONTEXT_SUPPORTED
 
 typedef _STRUCT_ARM_THREAD_STATE64 SContext;
 
-// Only valid for x0-x28. x29 and x30 are __fp and __lr.
+/* Only valid for x0-x28. x29 and x30 are __fp and __lr. */
 #define CTX_REG(x) __x[x]
 #define CTX_SP __sp
 #define CTX_PC __pc
 
 #else
 
-// No context definition for architecture
+/* No context definition for architecture */
 
 #endif
 
 #elif defined(__linux__)
 
-#include <csignal>
+#include <signal.h>
 
 #if PPSSPP_ARCH(AMD64)
 
@@ -115,7 +113,7 @@ typedef mcontext_t SContext;
 
 #define MACHINE_CONTEXT_SUPPORTED
 
-typedef sigcontext SContext;
+typedef struct sigcontext SContext;
 
 #define CTX_REG(x) regs[x]
 #define CTX_SP sp
@@ -125,7 +123,7 @@ typedef sigcontext SContext;
 
 #define MACHINE_CONTEXT_SUPPORTED
 
-typedef sigcontext SContext;
+typedef struct sigcontext SContext;
 #define CTX_PC arm_pc
 #define CTX_REG(x) regs[x]
 
@@ -153,7 +151,7 @@ typedef mcontext_t SContext;
 
 #else
 
-// No context definition for architecture
+/* No context definition for architecture */
 
 #endif
 
@@ -186,7 +184,7 @@ typedef ucontext_t SContext;
 
 #else
 
-// No context definition for architecture
+/* No context definition for architecture */
 
 #endif
 
@@ -219,7 +217,7 @@ typedef mcontext_t SContext;
 
 #else
 
-// No context definition for architecture
+/* No context definition for architecture */
 
 #endif
 
@@ -252,7 +250,7 @@ typedef mcontext_t SContext;
 
 #else
 
-// No context definition for architecture
+/* No context definition for architecture */
 
 #endif
 
@@ -285,48 +283,16 @@ typedef mcontext_t SContext;
 
 #else
 
-// No context definition for machine
+/* No context definition for machine */
 
 #endif
 
 #else
 
-// No context definition for OS
+/* No context definition for OS */
 
 #endif
 
-#ifdef MACHINE_CONTEXT_SUPPORTED
-
-#if PPSSPP_ARCH(AMD64)
-
-#include <cstdint>
-#include <stddef.h>
+#if defined(MACHINE_CONTEXT_SUPPORTED) && (PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(X86))
 #define CTX_PC CTX_RIP
-static inline uint64_t *ContextRN(SContext* ctx, int n) {
-	static const uint8_t offsets[] = {
-		offsetof(SContext, CTX_RAX), offsetof(SContext, CTX_RCX), offsetof(SContext, CTX_RDX),
-		offsetof(SContext, CTX_RBX), offsetof(SContext, CTX_RSP), offsetof(SContext, CTX_RBP),
-		offsetof(SContext, CTX_RSI), offsetof(SContext, CTX_RDI), offsetof(SContext, CTX_R8),
-		offsetof(SContext, CTX_R9),  offsetof(SContext, CTX_R10), offsetof(SContext, CTX_R11),
-		offsetof(SContext, CTX_R12), offsetof(SContext, CTX_R13), offsetof(SContext, CTX_R14),
-		offsetof(SContext, CTX_R15)};
-	return (uint64_t *)((char *)ctx + offsets[n]);
-}
-
-#elif PPSSPP_ARCH(X86)
-
-#include <cstdint>
-#include <stddef.h>
-#define CTX_PC CTX_RIP
-
-static inline uint32_t *ContextRN(SContext* ctx, int n) {
-	static const uint8_t offsets[] = {
-	  offsetof(SContext, CTX_RAX), offsetof(SContext, CTX_RCX), offsetof(SContext, CTX_RDX),
-	  offsetof(SContext, CTX_RBX), offsetof(SContext, CTX_RSP), offsetof(SContext, CTX_RBP),
-	  offsetof(SContext, CTX_RSI), offsetof(SContext, CTX_RDI)};
-	return (uint32_t *)((char*)ctx + offsets[n]);
-}
-
-#endif  // arch
-
-#endif  // MACHINE_CONTEXT_SUPPORTED
+#endif

@@ -41,7 +41,7 @@
 #include "Common/System/OSD.h"
 #include "Common/Thread/ThreadUtil.h"
 #include "Core/ConfigC.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/GameMode.h"

@@ -2,7 +2,9 @@
 
 #include <string_view>
 #include <string>
-#include <cstring>  // for memcpy
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
 
 #include "Common/CommonFuncs.h"
 
@@ -66,8 +68,18 @@ public:
 	}
 
 	// F: Formats into the buffer.
-	// This one is implemented in Parsers.cpp.
-	StringWriter &F(MSVC_FORMAT_PRINTF const char *format, ...) ATTR_FORMAT_PRINTF(2, 3);
+	StringWriter &F(MSVC_FORMAT_PRINTF const char *format, ...) ATTR_FORMAT_PRINTF(2, 3) {
+		const size_t remainder = bufSize_ - (p_ - start_);
+		if (remainder < 3) {
+			return *this;
+		}
+		va_list args;
+		va_start(args, format);
+		const int length = vsnprintf(p_, remainder, format, args);
+		p_ += length < (int)remainder ? length : (int)remainder;
+		va_end(args);
+		return *this;
+	}
 
 	// Adds a line ending, sometimes convenient.
 	StringWriter &endl() {

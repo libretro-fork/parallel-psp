@@ -478,7 +478,7 @@ void Jit::Comp_VBranch(MIPSOpcode op)
 }
 
 static void HitInvalidJump(uint32_t dest) {
-	Core_ExecException(dest, currentMIPS->pc - 8, ExecExceptionType::JUMP);
+	Core_ExecException(dest, currentMIPS->pc - 8, EXEC_EXCEPTION_JUMP);
 }
 
 void Jit::Comp_Jump(MIPSOpcode op) {
@@ -567,18 +567,6 @@ void Jit::Comp_JumpReg(MIPSOpcode op) {
 		if (andLink)
 			gpr.SetImm(rd, GetCompilerPC() + 8);
 		CompileDelaySlot(DELAYSLOT_NICE);
-
-		if (!andLink && rs == MIPS_REG_RA && g_Config.bDiscardRegsOnJRRA) {
-			// According to the MIPS ABI, there are some regs we don't need to preserve.
-			// Let's discard them so we don't need to write them back.
-			// NOTE: Not all games follow the MIPS ABI! Tekken 6, for example, will crash
-			// with this enabled.
-			gpr.DiscardRegContentsIfCached(MIPS_REG_COMPILER_SCRATCH);
-			for (int i = MIPS_REG_A0; i <= MIPS_REG_T7; i++)
-				gpr.DiscardRegContentsIfCached((MIPSGPReg)i);
-			gpr.DiscardRegContentsIfCached(MIPS_REG_T8);
-			gpr.DiscardRegContentsIfCached(MIPS_REG_T9);
-		}
 
 		if (gpr.R(rs).IsSimpleReg()) {
 			destReg = gpr.R(rs).GetSimpleReg();

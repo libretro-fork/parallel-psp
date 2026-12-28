@@ -24,7 +24,7 @@
 #include "Common/LogOnce.h"
 #include "Common/System/OSD.h"
 #include "Core/ConfigC.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLEC.h"
@@ -164,7 +164,6 @@ void __KernelShutdown(void)
 		return;
 	}
 	INFO_LOG(LOG_sceKernel, "Shutting down kernel - %i kernel objects alive", kernel_object_count());
-	SetHLECurrentThreadName(NULL);
 	kernel_object_clear();
 
 	__RegShutdown();
@@ -219,8 +218,6 @@ static bool do_kernel(PointerWrap *p)
 		return false;
 
 	STATE_DO(p, is_running);
-	if (state_loading(p))
-		SetHLECurrentThreadName(NULL);
 	kernel_object_do_state(p);
 
 	if (ver >= 2)
@@ -380,12 +377,7 @@ static int sceKernelLoadExecBufferVSHUsbWlan(int bufferSize, u32 bufferAddr, u32
 
 u32 sceKernelDevkitVersion(void)
 {
-	const int version  = config_firmware_version();
-	const int major    = version / 100;
-	const int minor    = (version / 10) % 10;
-	const int revision = version % 10;
-
-	return hleLogDebug(LOG_sceKernel, (major << 24) | (minor << 16) | (revision << 8) | 0x10, "%d.%d.%d", major, minor, revision);
+	return hleLogDebug(LOG_sceKernel, 0x06060010);
 }
 
 /* The LEDs are on development hardware only: some games do interesting stuff with this, like a metronome in

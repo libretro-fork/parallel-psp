@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <retro_atomic.h>
 #include <rthreads/rthreads.h>
 
 #include "Common/File/PositionalFile.h"
@@ -17,9 +18,6 @@
 #include "ext/libkirk/amctrl.h"
 
 /* Nothing is logged. */
-static bool        log_enabled;
-bool              *g_bLogEnabledSetting = &log_enabled;
-retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
 void GenericLog(int type, int level, const char *file, int line,
       const char *fmt, ...)
 {

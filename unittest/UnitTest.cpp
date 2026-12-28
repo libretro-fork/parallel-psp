@@ -57,12 +57,9 @@
 #include "ext/basis_universal/basisu_transcoder.h"
 #include "Common/Data/Collections/TinySet.h"
 #include "Common/Data/Collections/FastVec.h"
-#include "Common/Data/Collections/CharQueue.h"
 #include "Common/Data/Convert/SmallDataConvert.h"
-#include "Common/Data/Text/Parsers.h"
 #include "Common/Data/Encoding/Utf8Char.h"
 #include "Common/File/Path.h"
-#include "Common/Log/LogManager.h"
 #include "Common/Math/SIMDHeaders.h"
 #include "Common/Math/CrossSIMD.h"
 // Get some more instructions for testing
@@ -73,20 +70,16 @@
 #include "Common/System/AudioOutput.h"
 #include "Common/System/System.h"
 #include "Common/Thread/ThreadUtil.h"
-#include "Common/Data/Format/IniFile.h"
 
 #include "Common/ArmEmitter.h"
 #include "Common/BitScan.h"
 #include "Common/CPUDetect.h"
-#include "Common/ExceptionHandlerSetup.h"
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
 #include "Core/Config.h"
 #include "Core/HW/AvcDecoder.h"
 #include <libretro.h>
 #include "Common/Data/Convert/ColorConv.h"
-#include "Common/File/VFS/VFS.h"
-#include "Common/File/VFS/DirectoryReader.h"
 #include "Common/Math/fast/fast_matrix.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
@@ -103,7 +96,6 @@
 #include "Core/MemMapC.h"
 #include "Core/HLE/sceKernelMemory.h"
 #include "Core/HLE/sceCtrl.h"
-#include "Core/Util/PathUtil.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
 #include "GPU/Common/TextureDecoder.h"
 #include "GPU/Common/GPUStateUtils.h"
@@ -289,66 +281,6 @@ bool TestAssertCarriesOn() {
 	EXPECT_TRUE(HitAnyAsserts());
 	EXPECT_EQ_INT(after, 2);
 	ResetHitAnyAsserts();
-	return true;
-}
-
-bool TestParsers() {
-	const char *macstr = "01:02:03:ff:fe:fd";
-	uint8_t mac[6];
-	ParseMacAddress(macstr, mac);
-	EXPECT_TRUE(mac[0] == 1);
-	EXPECT_TRUE(mac[1] == 2);
-	EXPECT_TRUE(mac[2] == 3);
-	EXPECT_TRUE(mac[3] == 255);
-	EXPECT_TRUE(mac[4] == 254);
-	EXPECT_TRUE(mac[5] == 253);
-	return true;
-}
-
-bool TestTruncateCpy() {
-	// Normal in-bounds copy.
-	char buf[8];
-	size_t len = truncate_cpy_len(buf, "abc", 3);
-	EXPECT_EQ_INT((int)len, 3);
-	EXPECT_TRUE(strcmp(buf, "abc") == 0);
-
-	// Exact fit (source length is Count - 1).
-	len = truncate_cpy_len(buf, "abcdefg", 7);
-	EXPECT_EQ_INT((int)len, 7);
-	EXPECT_TRUE(strcmp(buf, "abcdefg") == 0);
-
-	// Overflow - truncated to Count - 1 chars.
-	len = truncate_cpy_len(buf, "abcdefghij", 10);
-	EXPECT_EQ_INT((int)len, 7);
-	EXPECT_TRUE(strcmp(buf, "abcdefg") == 0);
-
-	// Zero-length source used to underflow to out[-1].
-	buf[0] = 'X';
-	len = truncate_cpy_len(buf, "", 0);
-	EXPECT_EQ_INT((int)len, 0);
-	EXPECT_EQ_INT((int)buf[0], 0);
-
-	// Simple concatenation.
-	char catBuf[16];
-	len = truncate_cat(catBuf, sizeof(catBuf), "abc", 3, "def", 3);
-	EXPECT_EQ_INT((int)len, 6);
-	EXPECT_TRUE(strcmp(catBuf, "abcdef") == 0);
-
-	// Truncation when the combined length exceeds the buffer.
-	len = truncate_cat(catBuf, 8, "abcd", 4, "efghij", 6);
-	EXPECT_EQ_INT((int)len, 7);
-	EXPECT_TRUE(strcmp(catBuf, "abcdefg") == 0);
-
-	// src1 alone already fills/overflows the buffer.
-	len = truncate_cat(catBuf, 4, "abcdefg", 7, "xyz", 3);
-	EXPECT_EQ_INT((int)len, 3);
-	EXPECT_TRUE(strcmp(catBuf, "abc") == 0);
-
-	// Both empty used to underflow to out[-1].
-	catBuf[0] = 'X';
-	len = truncate_cat(catBuf, sizeof(catBuf), "", 0, "", 0);
-	EXPECT_EQ_INT((int)len, 0);
-	EXPECT_EQ_INT((int)catBuf[0], 0);
 	return true;
 }
 
@@ -1910,15 +1842,6 @@ static bool TestPath() {
 	EXPECT_EQ_INT((Path("") / "/etc/passwd").empty(), false);
 
 	EXPECT_EQ_STR(Path("foo.bar/hello").GetFileExtension(), std::string());
-	Path replaced("unset");
-	EXPECT_EQ_INT(Path("foo.bar/hello.txt").WithReplacedExtension(".txt", ".html", &replaced), true);
-	EXPECT_EQ_STR(replaced.ToString(), std::string("foo.bar/hello.html"));
-	// The extension has to actually be there. This used to hand back "foo.bar/hello.txt", so a
-	// caller asking for the .html next to it would have been pointed at the .txt itself.
-	EXPECT_EQ_INT(Path("foo.bar/hello.txt").WithReplacedExtension(".png", ".html", &replaced), false);
-	EXPECT_EQ_STR(replaced.ToString(), std::string("foo.bar/hello.html"));  // Untouched by the failure.
-	// Only the trailing extension counts - a dot earlier in the name isn't one.
-	EXPECT_EQ_INT(Path("foo.txt/hello").WithReplacedExtension(".txt", ".html", &replaced), false);
 
 	EXPECT_EQ_STR(Path("C:\\Yo").NavigateUp().ToString(), std::string("C:"));
 #if PPSSPP_PLATFORM(WINDOWS)
@@ -1928,23 +1851,7 @@ static bool TestPath() {
 	EXPECT_EQ_STR(Path("C:\\Yo").GetFilename(), std::string("Yo"));
 	EXPECT_EQ_STR(Path("C:\\Yo\\Lo").GetDirectory(), std::string("C:/Yo"));
 	EXPECT_EQ_STR(Path("C:\\Yo\\Lo").GetFilename(), std::string("Lo"));
-
-	EXPECT_EQ_STR(Path(R"(\\host\share\filename)").GetRootVolume().ToString(), std::string("//host"));
-	EXPECT_EQ_STR(Path(R"(\\?\UNC\share\filename)").GetRootVolume().ToString(), std::string("//?/UNC"));
-	EXPECT_EQ_STR(Path(R"(\\?\C:\share\filename)").GetRootVolume().ToString(), std::string("//?/C:"));
 #endif
-
-	std::string computedPath;
-
-	EXPECT_TRUE(Path("/a/b").ComputePathTo(Path("/a/b/c/d/e"), computedPath));
-
-	EXPECT_EQ_STR(computedPath, std::string("c/d/e"));
-
-	EXPECT_TRUE(Path("/").ComputePathTo(Path("/home/foo/bar"), computedPath));
-	EXPECT_EQ_STR(computedPath, std::string("home/foo/bar"));
-
-	EXPECT_TRUE(Path("/a/b").ComputePathTo(Path("/a/b"), computedPath));
-	EXPECT_EQ_STR(computedPath, std::string());
 
 	return true;
 }
@@ -1955,47 +1862,6 @@ static bool TestSmallDataConvert() {
 	EXPECT_EQ_HEX(result, 0x04030201);
 	result = Float4ToUint8x4(f);
 	EXPECT_EQ_HEX(result, 0x04030201);
-	return true;
-}
-
-bool TestEscapeMenuString() {
-	char c;
-	std::string temp = UnescapeMenuString("&File", &c);
-	EXPECT_EQ_INT((int)c, (int)'F');
-	EXPECT_EQ_STR(temp, std::string("File"));
-	temp = UnescapeMenuString("U&til", &c);
-	EXPECT_EQ_INT((int)c, (int)'t');
-	EXPECT_EQ_STR(temp, std::string("Util"));
-	temp = UnescapeMenuString("Ed&it", nullptr);
-	EXPECT_EQ_STR(temp, std::string("Edit"));
-	temp = UnescapeMenuString("Cut && Paste", nullptr);
-	EXPECT_EQ_STR(temp, std::string("Cut & Paste"));
-	temp = UnescapeMenuString("&A&B", &c);
-	EXPECT_EQ_STR(temp, std::string("AB"));
-	EXPECT_EQ_INT((int)c, (int)'A');
-	return true;
-}
-
-bool TestSubstitutions() {
-	std::string output = ApplySafeSubstitutions("%3 %2 %1", "a", "b", "c");
-	EXPECT_EQ_STR(output, std::string("c b a"));
-	return true;
-}
-
-bool TestIniFile() {
-	const std::string testLine = "adsf\\#asdf = jkl\\# # comment";
-	const std::string testLine2 = "# Just a comment";
-
-	std::string temp;
-	ParsedIniLine line(testLine);
-	line.Reconstruct(&temp);
-	EXPECT_EQ_STR(testLine, temp);
-
-	temp.clear();
-	ParsedIniLine line2(testLine2);
-	line2.Reconstruct(&temp);
-
-	EXPECT_EQ_STR(testLine2, temp);
 	return true;
 }
 
@@ -2030,53 +1896,6 @@ bool TestColorConv() {
 		EXPECT_EQ_INT(reference, value);
 	}
 
-	return true;
-}
-
-CharQueue GetQueue() {
-	CharQueue queue(5);
-	return queue;
-}
-
-bool TestCharQueue() {
-	// We use a tiny block size for testing.
-	CharQueue queue = GetQueue();
-
-	// Add 16 chars.
-	queue.push_back("abcdefghijkl");
-	queue.push_back("mnop");
-
-	std::string testStr;
-	queue.iterate_blocks([&](const char *buf, size_t sz) {
-		testStr.append(buf, sz);
-		return true;
-	});
-	EXPECT_EQ_STR(testStr, std::string("abcdefghijklmnop"));
-
-	EXPECT_EQ_CHAR(queue.peek(11), 'l');
-	EXPECT_EQ_CHAR(queue.peek(12), 'm');
-	EXPECT_EQ_CHAR(queue.peek(15), 'p');
-	EXPECT_EQ_INT(queue.block_count(), 3);  // Didn't fit in the first block, so the two pushes above should have each created one additional block.
-	EXPECT_EQ_INT(queue.size(), 16);
-	char dest[15];
-	EXPECT_EQ_INT(queue.pop_front_bulk(dest, 4), 4);
-	EXPECT_EQ_INT(queue.size(), 12);
-	EXPECT_EQ_MEM(dest, "abcd", 4);
-	EXPECT_EQ_INT(queue.pop_front_bulk(dest, 6), 6);
-	EXPECT_EQ_INT(queue.size(), 6);
-	EXPECT_EQ_MEM(dest, "efghij", 6);
-	queue.push_back("qr");
-	EXPECT_EQ_INT(queue.pop_front_bulk(dest, 4), 4);  // should pop off klmn
-	EXPECT_EQ_MEM(dest, "klmn", 4);
-	EXPECT_EQ_INT(queue.size(), 4);
-	EXPECT_EQ_CHAR(queue.peek(3), 'r');
-	queue.pop_front_bulk(dest, 4);
-	EXPECT_EQ_MEM(dest, "opqr", 4);
-	EXPECT_TRUE(queue.empty());
-	queue.push_back("asdf");
-	EXPECT_EQ_INT(queue.next_crlf_offset(), -1);
-	queue.push_back("\r\r\n");
-	EXPECT_EQ_INT(queue.next_crlf_offset(), 5);
 	return true;
 }
 
@@ -2120,20 +1939,6 @@ bool TestSIMD() {
 		EXPECT_EQ_INT(square[1], square16[1]);
 		EXPECT_EQ_INT(square[2], square16[2]);
 		EXPECT_EQ_INT(square[3], square16[3]);
-	}
-	return true;
-}
-
-bool TestVolumeFunc() {
-	for (int i = 0; i <= 20; i++) {
-		float mul = Volume10ToMultiplier(i);
-
-		int vol100 = MultiplierToVolume100(mul);
-		float mul2 = Volume100ToMultiplier(vol100);
-
-		bool smaller = (fabsf(mul2 - mul) < 0.02f);
-		EXPECT_TRUE(smaller);
-		// printf("%d -> %f -> %d -> %f\n", i, mul, vol100, mul2);
 	}
 	return true;
 }
@@ -2210,33 +2015,6 @@ bool TestLinAlg() {
 	// TODO: Add direct 4x3 x 4x3 multiplication
 	return true;
 }
-
-bool TestSplitSearch() {
-	std::string part1 = "The quick brown fox jumps";
-	std::string part2 = " over the lazy dog.";
-
-	size_t offset = SplitSearch("jumps over", part1, part2);
-	EXPECT_EQ_INT(offset, 20);
-	offset = SplitSearch("quick", part1, part2);
-	EXPECT_EQ_INT(offset, 4);
-	offset = SplitSearch(" over", part1, part2);
-	EXPECT_EQ_INT(offset, 25);
-	offset = SplitSearch("fox jumps", part1, part2);
-	EXPECT_EQ_INT(offset, 16);
-	offset = SplitSearch("dog.", part1, part2);
-	EXPECT_EQ_INT(offset, 40);
-	return true;
-}
-
-bool TestFriendlyPath() {
-	Path path("/home/user/PPSSPP/games/My Game (USA)/EBOOT.PBP");
-	Path baseDir("/home/user/PPSSPP/games/");
-	std::string friendlyPath = GetFriendlyPath(path, baseDir, "ms:/");
-	EXPECT_EQ_STR(friendlyPath, std::string("ms:/My Game (USA)/EBOOT.PBP"));
-	return true;
-}
-
-
 
 // Check that RTTI is working.
 bool TestLang() {
@@ -2488,8 +2266,6 @@ TestItem availableTests[] = {
 	TEST_ITEM(BasisVectorAllocFails),
 	TEST_ITEM(TextureRecycler),
 	TEST_ITEM(NodePool),
-	TEST_ITEM(Parsers),
-	TEST_ITEM(TruncateCpy),
 	TEST_ITEM(Serializer),
 	TEST_ITEM(BlockAllocator),
 	TEST_ITEM(Hashmaps),
@@ -2525,17 +2301,10 @@ TestItem availableTests[] = {
 	TEST_ITEM(TinySet),
 	TEST_ITEM(FastVec),
 	TEST_ITEM(SmallDataConvert),
-	TEST_ITEM(EscapeMenuString),
 	TEST_ITEM(VFS),
-	TEST_ITEM(Substitutions),
-	TEST_ITEM(IniFile),
 	TEST_ITEM(ColorConv),
-	TEST_ITEM(CharQueue),
 	TEST_ITEM(SIMD),
 	TEST_ITEM(CrossSIMD),
-	TEST_ITEM(VolumeFunc),
-	TEST_ITEM(SplitSearch),
-	TEST_ITEM(FriendlyPath),
 	TEST_ITEM(LinAlg),
 	TEST_ITEM(Lang),
 	TEST_ITEM(ZipSlip),
@@ -2556,7 +2325,6 @@ int main(int argc, const char *argv[]) {
 	setvbuf(stdout, nullptr, _IONBF, 0);
 #endif
 	// Never block on a modal dialog - these get run from CI and from tooling.
-	SetupCRT(true);
 	SetCurrentThreadName("UnitTest");
 
 	printf("CPU name: %s\n", cpu_info.cpu_string);
@@ -2567,8 +2335,6 @@ int main(int argc, const char *argv[]) {
 	cpu_info.bVFP = true;
 	cpu_info.bVFPv3 = true;
 	cpu_info.bVFPv4 = true;
-	g_Config.bEnableLogging = true;
-	g_logManager.DisableOutput(LogOutput::DebugString);  // not really needed
 
 	// Collect the set of tests to run: "all", or one or more test names by
 	// (case-insensitive) name. Every non-"all" argument must match a known test name, or we

@@ -30,6 +30,7 @@
 #include "Common/Math/SIMDHeaders.h"
 #include "Common/Math/math_util.h"
 #include "Common/GPU/thin3d.h"
+#include "Core/CompatFlags.h"
 #include "Core/HDRemaster.h"
 #include "Core/Config.h"
 #include "Core/HW/VideoMemory.h"
@@ -125,20 +126,7 @@ void TextureCacheCommon::StartFrame() {
 	replacementBytesThisFrame_ = 0;
 
 	// How much replacement texture data a frame may copy, whatever the host's speed.
-	switch (g_Config.iReplacementTextureLoadSpeed) {
-	case (int)ReplacementTextureLoadSpeed::MEDIUM:
-		replacementFrameBudgetBytes_ = 48 * 1024 * 1024;
-		break;
-	case (int)ReplacementTextureLoadSpeed::FAST:
-		replacementFrameBudgetBytes_ = 64 * 1024 * 1024;
-		break;
-	case (int)ReplacementTextureLoadSpeed::INSTANT:
-		replacementFrameBudgetBytes_ = SIZE_MAX;
-		break;
-	default:
-		replacementFrameBudgetBytes_ = 32 * 1024 * 1024;
-		break;
-	}
+	replacementFrameBudgetBytes_ = 32 * 1024 * 1024;
 
 	gpuStats.perFrame.numVideoTextures = (int)gpu->Videos().size();
 
@@ -548,7 +536,7 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 	u32 cluthash;
 	if (gstate.isTextureFormatIndexed()) {
 		// Check if we should use dynamic CLUT in shader or some other tricks.
-		if (PSP_CoreParameter().compat.flags().TextureCLUTInShader && !replacer_.Enabled() && (texFormat == GE_TFMT_CLUT8 || texFormat == GE_TFMT_CLUT4)) {
+		if (psp_compat_flags()->TextureCLUTInShader && !replacer_.Enabled() && (texFormat == GE_TFMT_CLUT8 || texFormat == GE_TFMT_CLUT4)) {
 			if (clutLastFormat_ != gstate.clutformat) {
 				// We update here because the clut format can be specified after the load.
 				// TODO: Unify this as far as possible (I think only GLES backend really needs its own implementation due to different component order).
@@ -638,11 +626,6 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 					// Didn't find a replacement, so stop looking.
 					DEBUG_LOG(Log::TexReplacement, "No replacement for texture %dx%d", w0, h0);
 					entry->status &= ~TexStatus::TO_REPLACE;
-					if (g_Config.bSaveNewTextures) {
-						// Load it once more to actually save it. Since we don't set STATUS_TO_REPLACE, we won't end up looping.
-						match = false;
-						reason = "replacing";
-					}
 					break;
 				case ReplacementState::ACTIVE:
 					// There is now replacement data available!
@@ -1009,7 +992,7 @@ static bool GetBestFramebufferCandidate(FramebufferManagerCommon *fbManager, con
 	int bestRelevancy = -1;
 	size_t bestIndex = -1;
 
-	bool kzCompat = PSP_CoreParameter().compat.flags().SplitFramebufferMargin;
+	bool kzCompat = psp_compat_flags()->SplitFramebufferMargin;
 
 	// We simply use the sequence counter as relevancy nowadays.
 
@@ -1025,12 +1008,12 @@ static bool GetBestFramebufferCandidate(FramebufferManagerCommon *fbManager, con
 			relevancy -= 2;
 		}
 
-		if (candidate.fb->fb_address == entry.addr && PSP_CoreParameter().compat.flags().BoostExactFramebufferMatch) {
+		if (candidate.fb->fb_address == entry.addr && psp_compat_flags()->BoostExactFramebufferMatch) {
 			// Perfect match, prefer this one heavily. Works around an overlapping framebuffer problem in Tales of Phantasia X: #21162
 			relevancy += 3;
 		}
 
-		if (candidate.match.xOffset != 0 && PSP_CoreParameter().compat.flags().DisallowFramebufferAtOffset) {
+		if (candidate.match.xOffset != 0 && psp_compat_flags()->DisallowFramebufferAtOffset) {
 			continue;
 		}
 
@@ -1284,7 +1267,7 @@ static bool MatchFramebuffer(const TextureDefinition &entry,
 			(fb_format == GE_FORMAT_8888 && entry.format == GE_TFMT_CLUT32) ||
 			(fb_format != GE_FORMAT_8888 && entry.format == GE_TFMT_CLUT16) ||
 			(fb_format == GE_FORMAT_8888 && entry.format == GE_TFMT_CLUT8) ||
-			(fb_format == GE_FORMAT_5551 && entry.format == GE_TFMT_CLUT8 && PSP_CoreParameter().compat.flags().SOCOMClut8Replacement);
+			(fb_format == GE_FORMAT_5551 && entry.format == GE_TFMT_CLUT8 && psp_compat_flags()->SOCOMClut8Replacement);
 
 		const int texBitsPerPixel = TextureFormatBitsPerPixel(entry.format);
 		const int byteOffset = texaddr - addr;
@@ -1301,13 +1284,13 @@ static bool MatchFramebuffer(const TextureDefinition &entry,
 		} else if (byteOffset < 0) {
 			int texelOffset = 8 * byteOffset / texBitsPerPixel;
 			// We don't support negative Y offsets, and negative X offsets are only for the Killzone workaround.
-			if (texelOffset < -(int)entry.bufw || !PSP_CoreParameter().compat.flags().SplitFramebufferMargin) {
+			if (texelOffset < -(int)entry.bufw || !psp_compat_flags()->SplitFramebufferMargin) {
 				return false;
 			}
 			matchInfo->xOffset = entry.bufw == 0 ? 0 : -(-texelOffset % (int)entry.bufw);
 		}
 
-		if (matchInfo->yOffset >= 512 && !PSP_CoreParameter().compat.flags().AllowLargeFBTextureOffsets) {
+		if (matchInfo->yOffset >= 512 && !psp_compat_flags()->AllowLargeFBTextureOffsets) {
 			// Reject unreasonably large y offsets. 512 is the largest texture size.
 			return false;
 		}
@@ -1327,7 +1310,7 @@ static bool MatchFramebuffer(const TextureDefinition &entry,
 
 		// Trying to play it safe.  Below 0x04110000 is almost always framebuffers.
 		// TODO: Maybe we can reduce this check and find a better way above 0x04110000?
-		if (matchInfo->yOffset > MAX_SUBAREA_Y_OFFSET_SAFE && addr > 0x04110000 && !PSP_CoreParameter().compat.flags().AllowLargeFBTextureOffsets) {
+		if (matchInfo->yOffset > MAX_SUBAREA_Y_OFFSET_SAFE && addr > 0x04110000 && !psp_compat_flags()->AllowLargeFBTextureOffsets) {
 			WARN_LOG_ONCE(subareaIgnored, Log::TexCache, "Ignoring possible texturing from framebuffer at %08x +%dx%d / %dx%d", fb_address, matchInfo->xOffset, matchInfo->yOffset, framebuffer->width, framebuffer->height);
 			return false;
 		}
@@ -1408,7 +1391,7 @@ VirtualFramebuffer *TextureCacheCommon::SetTextureFramebuffer(const AttachCandid
 		// We need to force it, since we may have set it on a texture before attaching.
 		int texWidth = framebuffer->bufferWidth;
 		int texHeight = framebuffer->bufferHeight;
-		if (candidate.channel == RASTER_COLOR && gstate.getTextureFormat() == GE_TFMT_CLUT8 && framebuffer->fb_format == GE_FORMAT_5551 && PSP_CoreParameter().compat.flags().SOCOMClut8Replacement) {
+		if (candidate.channel == RASTER_COLOR && gstate.getTextureFormat() == GE_TFMT_CLUT8 && framebuffer->fb_format == GE_FORMAT_5551 && psp_compat_flags()->SOCOMClut8Replacement) {
 			// See #16210. UV must be adjusted as if the texture was twice the width.
 			texWidth *= 2.0f;
 		}
@@ -1527,7 +1510,7 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes) {
 				// the framebuffer with the smallest offset. This is yet another framebuffer matching
 				// loop with its own rules, eventually we'll probably want to do something
 				// more systematic.
-				bool okAge = !PSP_CoreParameter().compat.flags().LoadCLUTFromCurrentFrameOnly || framebuffer->last_frame_render == gpuStats.totals.numFlips;  // Here we can try heuristics.
+				bool okAge = !psp_compat_flags()->LoadCLUTFromCurrentFrameOnly || framebuffer->last_frame_render == gpuStats.totals.numFlips;  // Here we can try heuristics.
 				if (matchRange && !inMargin && offset < (int)clutRenderOffset_) {
 					if (okAge) {
 						WARN_LOG_N_TIMES(clutfb, 5, Log::TexCache, "Detected LoadCLUT(%d bytes) from framebuffer %08x (%s), last render %d frames ago, byte offset %d, pixel offset %d",
@@ -1588,7 +1571,7 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes) {
 
 	// It's possible for a game to load CLUT outside valid memory without crashing, should result in zeroes.
 	u32 bytes = ClampValidSizeAt(clutAddr, loadBytes);
-	const bool performDownload = PSP_CoreParameter().compat.flags().AllowDownloadCLUT;
+	const bool performDownload = psp_compat_flags()->AllowDownloadCLUT;
 	if (clutRenderAddress_ != 0xFFFFFFFF && performDownload) {
 		framebufferManager_->DownloadFramebufferForClut(clutRenderAddress_, clutRenderOffset_ + bytes);
 		MemcpyFromGuestUnchecked(clutBufRaw_, clutAddr, bytes);
@@ -1745,8 +1728,8 @@ ReplacedTexture *TextureCacheCommon::FindReplacement(TexCacheEntry *entry, int *
 }
 
 void TextureCacheCommon::PollReplacement(TexCacheEntry *entry, int *w, int *h, int *d) {
-	// Only Instant waits for each texture to load; the others pick it up on a later frame.
-	if (entry->replacedTexture->Poll(replacer_.Frame(), g_Config.iReplacementTextureLoadSpeed == ReplacementTextureLoadSpeed::INSTANT)) {
+	// A texture that is still loading is picked up on a later frame.
+	if (entry->replacedTexture->Poll(replacer_.Frame())) {
 		if (entry->replacedTexture->State() == ReplacementState::ACTIVE) {
 			entry->replacedTexture->GetSize(0, w, h);
 			// Consider it already "scaled.".
@@ -2290,7 +2273,7 @@ static bool CanDepalettizeBufferAs(GETextureFormat texFormat, GEBufferFormat buf
 			if (texFormat == GE_TFMT_CLUT16) {
 				return true;
 			}
-			if (texFormat == GE_TFMT_CLUT8 && bufferFormat == GE_FORMAT_5551 && PSP_CoreParameter().compat.flags().SOCOMClut8Replacement) {
+			if (texFormat == GE_TFMT_CLUT8 && bufferFormat == GE_FORMAT_5551 && psp_compat_flags()->SOCOMClut8Replacement) {
 				// Wacky case from issue #16210 (SOCOM etc).
 				return true;
 			}
@@ -2821,7 +2804,7 @@ bool TextureCacheCommon::PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEnt
 		}
 	}
 
-	if (PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOn && gstate.FrameBufStride() < 0x1E0) {
+	if (psp_compat_flags()->ForceLowerResolutionForEffectsOn && gstate.FrameBufStride() < 0x1E0) {
 		// A bit of an esoteric workaround - force off upscaling for static textures that participate directly in small-resolution framebuffer effects.
 		// This fixes the water in Outrun/DiRT 2 with upscaling enabled.
 		plan.scaleFactor = 1;
@@ -2862,7 +2845,6 @@ bool TextureCacheCommon::PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEnt
 		plan.levelsToLoad = 1;
 		plan.maxPossibleLevels = 1;
 		plan.scaleFactor = 1;
-		plan.saveTexture = false;  // Can't yet save these properly.
 		canReplace = false;
 	} else {
 		plan.decodeToClut8 = false;
@@ -2879,7 +2861,6 @@ bool TextureCacheCommon::PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEnt
 
 	// NOTE! Last chance to change scale factor here!
 
-	plan.saveTexture = false;
 	if (plan.doReplace) {
 		// We're replacing, so we won't scale.
 		plan.scaleFactor = 1;
@@ -2890,17 +2871,6 @@ bool TextureCacheCommon::PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEnt
 		// But, we still need to create the texture at a larger size.
 		plan.replaced->GetSize(0, &plan.createW, &plan.createH);
 	} else {
-		if (replacer_.SaveEnabled() && !plan.doReplace && plan.depth == 1 && canReplace) {
-			ReplacedTextureDecodeInfo replacedInfo;
-			// TODO: Do we handle the race where a replacement becomes valid AFTER this but before we save?
-			replacedInfo.cachekey = entry->CacheKey();
-			replacedInfo.hash = entry->fullhash;
-			replacedInfo.addr = entry->addr;
-			replacedInfo.isFinal = (entry->status & TexStatus::TO_SCALE) == 0;
-			replacedInfo.isVideo = plan.isVideo;
-			replacedInfo.fmt = Draw::DataFormat::R8G8B8A8_UNORM;
-			plan.saveTexture = replacer_.WillSave(replacedInfo);
-		}
 		plan.createW = plan.w * plan.scaleFactor;
 		plan.createH = plan.h * plan.scaleFactor;
 	}
@@ -2995,19 +2965,6 @@ void TextureCacheCommon::LoadTextureLevel(TexCacheEntry &entry, uint8_t *data, s
 				}
 				decPitch = stride;
 			}
-		}
-
-		if (plan.saveTexture) {
-			ReplacedTextureDecodeInfo replacedInfo;
-			replacedInfo.cachekey = entry.CacheKey();
-			replacedInfo.hash = entry.fullhash;
-			replacedInfo.addr = entry.addr;
-			replacedInfo.isVideo = IsVideo(entry.addr);
-			replacedInfo.isFinal = (entry.status & TexStatus::TO_SCALE) == 0;
-			replacedInfo.fmt = dstFmt;
-
-			// NOTE: Reading the decoded texture here may be very slow, if we just wrote it to write-combined memory.
-			replacer_.NotifyTextureDecoded(plan.replaced, replacedInfo, pixelData, decPitch, srcLevel, w, h, scaledW, scaledH);
 		}
 	}
 }

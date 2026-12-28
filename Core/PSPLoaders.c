@@ -295,92 +295,6 @@ bool mount_disc(file_loader_t *loader, block_device_t *device, char *error, size
 	return true;
 }
 
-#define DUMP_SECTORS 64
-
-static sthread_t *dump_thread;
-static retro_atomic_int_t dump_stopped;
-static char dump_source[HOST_PATH_SIZE];
-static char dump_dest[HOST_PATH_SIZE];
-
-/* Makes the directories the file is in. */
-static RFILE *create_file(const char *path)
-{
-	char dir[HOST_PATH_SIZE];
-	char *slash;
-
-	strlcpy(dir, path, sizeof(dir));
-	slash = strrchr(dir, '/');
-	if (slash)
-	{
-		*slash = '\0';
-		host_make_dir(dir);
-	}
-	return filestream_open(path, RETRO_VFS_FILE_ACCESS_WRITE, RETRO_VFS_FILE_ACCESS_HINT_NONE);
-}
-
-static void dump_main(void *userdata)
-{
-	content_t content;
-	u8 *sectors = (u8 *)malloc(DUMP_SECTORS * BLOCK_DEVICE_SECTOR);
-	RFILE *dest = NULL;
-	bool ok;
-	u32 i;
-
-	(void)userdata;
-	/* The game goes on reading through its own loader and device. */
-	content_open(&content, dump_source);
-	if (sectors && content.device)
-		dest = create_file(dump_dest);
-	ok = dest != NULL;
-	for (i = 0; ok && i < content.device->num_blocks; i += DUMP_SECTORS)
-	{
-		const u32 left  = content.device->num_blocks - i;
-		const u32 count = left < DUMP_SECTORS ? left : DUMP_SECTORS;
-		const s64 size  = (s64)count * BLOCK_DEVICE_SECTOR;
-
-		block_device_read_blocks(content.device, i, count, sectors);
-		ok = filestream_write(dest, sectors, size) == size && !retro_atomic_load_acquire_int(&dump_stopped);
-	}
-	if (dest)
-	{
-		filestream_close(dest);
-		if (!ok)
-			host_delete_file(dump_dest);
-	}
-	block_device_close(content.device);
-	file_loader_close(content.loader);
-	free(sectors);
-	if (ok)
-		osd_message("Finished dumping NPDRM demo ISO", dump_dest);
-	else
-		ERROR_LOG(LOG_System, "Failed to dump NPDRM demo ISO: %s", dump_dest);
-}
-
-void dump_disc(const char *source, const char *dest)
-{
-	host_file_info_t info;
-
-	dump_disc_stop();
-	if (host_file_info(dest, &info))
-	{
-		INFO_LOG(LOG_System, "Dump file already exists, skipping: %s", dest);
-		return;
-	}
-	INFO_LOG(LOG_System, "Dumping NPDRM demo ISO... (%s)", dest);
-	if (strlcpy(dump_source, source, sizeof(dump_source)) >= sizeof(dump_source) || strlcpy(dump_dest, dest, sizeof(dump_dest)) >= sizeof(dump_dest))
-		return;
-	retro_atomic_store_release_int(&dump_stopped, 0);
-	dump_thread = sthread_create(dump_main, NULL);
-}
-
-void dump_disc_stop(void)
-{
-	retro_atomic_store_release_int(&dump_stopped, 1);
-	if (dump_thread)
-		sthread_join(dump_thread);
-	dump_thread = NULL;
-}
-
 /* A game update installed from a .pkg lands in PSP/GAME/<DISC_ID>/, with the patched executable as
  * PBOOT.PBP. The PSP boots that instead of the disc's own EBOOT, leaving the disc mounted - so the
  * update overrides the files it ships and the disc supplies everything else. */
@@ -537,7 +451,6 @@ bool load_disc(char *error, size_t size)
 		strlcpy(error, what_disc_is(), size);
 		return false;
 	}
-	config_load_game(sfo_text(&game_sfo, "DISC_ID"));
 	INFO_LOG(LOG_Loader, "Loading %s...", path);
 	return kernel_load_exec(path, error, size);
 }
@@ -578,7 +491,6 @@ bool load_file(const char *path, char *error, size_t size)
 		return false;
 	}
 
-	config_load_game(game_id());
 	return kernel_load_exec(file, error, size);
 }
 

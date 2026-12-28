@@ -41,12 +41,10 @@
 #include "Core/MemMapC.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/System.h"
-#include "Core/Util/PathUtil.h"
 #include "GPU/GPUC.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"
-#include "GPU/Debugger/Playback.h"
 #include "GPU/Debugger/RecordFormat.h"
 #include "Common/Thread/Thread.h"
 
@@ -1116,7 +1114,7 @@ static u32 LoadReplay(const std::string &filename) {
 	return version;
 }
 
-void Replay_Unload() {
+static void Replay_Unload() {
 	// We might be paused inside a replay - in this case, the thread is still running and we need to tell it to stop.
 	if (replayThread.joinable()) {
 		// We just finish processing the commands until done.
@@ -1139,6 +1137,10 @@ void Replay_Unload() {
 }
 
 }  // namespace GPURecord
+
+void gpu_replay_unload() {
+	GPURecord::Replay_Unload();
+}
 
 void gpu_replay_write_code(u32 codeStart) {
 	// NOTE: Not static, since parts are run-time computed (the syscalls)

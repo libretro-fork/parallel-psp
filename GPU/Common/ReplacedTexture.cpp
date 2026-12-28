@@ -27,7 +27,6 @@
 #include "GPU/Common/ReplacedTexture.h"
 #include "GPU/Common/TextureReplacer.h"
 #include "Core/Util/SafePath.h"
-#include "Core/Util/PathUtil.h"
 
 #include "Common/Data/Format/DDSLoad.h"
 #include "Common/Data/Format/ZIMLoad.h"
@@ -150,13 +149,11 @@ void ReplacedTexture::PurgeIfUnusedFor(uint32_t frame, uint32_t frames) {
 }
 
 // This can only return true if ACTIVE or NOT_FOUND.
-bool ReplacedTexture::Poll(uint32_t frame, bool wait) {
+bool ReplacedTexture::Poll(uint32_t frame) {
 
 	switch (State()) {
 	case ReplacementState::ACTIVE:
 	case ReplacementState::NOT_FOUND:
-		if (wait)
-			WaitForLoad();
 		lastUsed_ = frame;
 		return !Loading();
 	case ReplacementState::CANCEL_INIT:
@@ -174,9 +171,7 @@ bool ReplacedTexture::Poll(uint32_t frame, bool wait) {
 	SetState(ReplacementState::PENDING);
 	retro_atomic_store_relaxed_int(&loading_, 1);
 	workers_wait_for_files(Load, this);
-	if (wait)
-		WaitForLoad();
-	// Otherwise still pending on the thread, which will set the state accordingly.
+	// Still pending on the thread, which will set the state accordingly.
 	return !Loading();
 }
 

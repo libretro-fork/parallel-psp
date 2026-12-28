@@ -178,7 +178,7 @@ void Arm64Jit::CompileDelaySlot(int flags) {
 
 void Arm64Jit::Compile(u32 em_address) {
 	if (!IsValid4AlignedAddress(em_address)) {
-		Core_ExecException(em_address, em_address, ExecExceptionType::JUMP);
+		Core_ExecException(em_address, em_address, EXEC_EXCEPTION_JUMP);
 		return;
 	}
 

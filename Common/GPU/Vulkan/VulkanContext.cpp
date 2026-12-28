@@ -6,7 +6,6 @@
 #include <iostream>
 
 #include "Common/System/System.h"
-#include "Common/System/Display.h"
 #include "Common/Log.h"
 #include "Common/GPU/Shader.h"
 #include "Common/GPU/MiscTypes.h"
@@ -120,19 +119,6 @@ VkResult VulkanContext::CreateInstance(const CreateInfo &info) {
 		return VK_ERROR_INITIALIZATION_FAILED;
 	}
 
-	if (info.flags & VulkanInitFlags::DISABLE_IMPLICIT_LAYERS) {
-		// https://github.com/KhronosGroup/Vulkan-Loader/blob/main/docs/LoaderDebugging.md
-#if PPSSPP_PLATFORM(WINDOWS)
-#if !PPSSPP_PLATFORM(UWP)
-		// Windows uses _putenv_s
-		_putenv_s("VK_LOADER_LAYERS_DISABLE", "~implicit~");
-#endif
-#else
-		// POSIX: use setenv
-		setenv("VK_LOADER_LAYERS_DISABLE", "~implicit~", 1);  // overwrite = 1
-#endif
-	}
-
 	DetectInstanceApiVersion();
 
 	instance_layer_names_.clear();
@@ -182,7 +168,7 @@ VkResult VulkanContext::CreateInstance(const CreateInfo &info) {
 #endif
 #endif
 
-	if ((createInfo_.flags & VulkanInitFlags::VALIDATE) && info.customDriver.empty()) {
+	if ((createInfo_.flags & VulkanInitFlags::VALIDATE)) {
 		if (IsInstanceExtensionAvailable(VK_EXT_DEBUG_UTILS_EXTENSION_NAME)) {
 			// Enable the validation layers
 			for (size_t i = 0; i < ARRAY_SIZE(validationLayers); i++) {
@@ -1303,47 +1289,10 @@ bool VulkanContext::InitSwapchain(VkPresentModeKHR desiredPresentMode) {
 		modes.c_str(), swapchainPresentMode, VulkanPresentModeToString(swapchainPresentMode),
 		desiredNumberOfSwapChainImages, surfCapabilities_.maxImageCount);
 
-	// We mostly follow the practices from
-	// https://arm-software.github.io/vulkan_best_practice_for_mobile_developers/samples/surface_rotation/surface_rotation_tutorial.html
-	//
-	VkSurfaceTransformFlagBitsKHR preTransform;
+	// The OS rotates the picture, if it has to be.
+	const VkSurfaceTransformFlagBitsKHR preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
 	std::string supportedTransforms = surface_transforms_to_string(surfCapabilities_.supportedTransforms);
 	std::string currentTransform = surface_transforms_to_string(surfCapabilities_.currentTransform);
-	g_display.rotation = DisplayRotation::ROTATE_0;
-	g_display.rot_matrix.setIdentity();
-
-	uint32_t allowedRotations = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR;
-	// Hack: Don't allow 270 degrees pretransform (inverse landscape), it creates bizarre issues on some devices (see #15773).
-	allowedRotations &= ~VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR;
-
-	if (surfCapabilities_.currentTransform & (VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR | VK_SURFACE_TRANSFORM_INHERIT_BIT_KHR)) {
-		preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
-	} else if (surfCapabilities_.currentTransform & allowedRotations) {
-		// Normal, sensible rotations. Let's handle it.
-		preTransform = surfCapabilities_.currentTransform;
-		g_display.rot_matrix.setIdentity();
-		switch (surfCapabilities_.currentTransform) {
-		case VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR:
-			g_display.rotation = DisplayRotation::ROTATE_90;
-			g_display.rot_matrix.setRotationZ90();
-			std::swap(swapChainExtent_.width, swapChainExtent_.height);
-			break;
-		case VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR:
-			g_display.rotation = DisplayRotation::ROTATE_180;
-			g_display.rot_matrix.setRotationZ180();
-			break;
-		case VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR:
-			g_display.rotation = DisplayRotation::ROTATE_270;
-			g_display.rot_matrix.setRotationZ270();
-			std::swap(swapChainExtent_.width, swapChainExtent_.height);
-			break;
-		default:
-			_dbg_assert_(false);
-		}
-	} else {
-		// Let the OS rotate the image (potentially slower on many Android devices)
-		preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
-	}
 
 	// Only log transforms if relevant.
 	if (surfCapabilities_.supportedTransforms != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) {

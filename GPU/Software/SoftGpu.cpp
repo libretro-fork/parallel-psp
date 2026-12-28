@@ -17,7 +17,6 @@
 
 #include <set>
 
-#include "Common/System/Display.h"
 #include "Common/GPU/OpenGL/GLFeatures.h"
 
 #include "GPU/GPUState.h"
@@ -26,8 +25,9 @@
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/GPU/GraphicsContext.h"
 #include "Common/LogOnce.h"
+#include "Core/CompatFlags.h"
 #include "Core/Config.h"
-#include "Core/ConfigValues.h"
+#include "Core/Config.h"
 #include "Core/Core.h"
 #include "Core/System.h"
 #include "Core/MemMapC.h"
@@ -440,8 +440,8 @@ SoftGPU::SoftGPU(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 
 	if (gfxCtx && draw) {
 		presentation_ = new PresentationCommon(draw_);
-		presentation_->UpdateDisplaySize(PSP_CoreParameter().pixelWidth, PSP_CoreParameter().pixelHeight);
-		presentation_->UpdateRenderSize(PSP_CoreParameter().renderWidth, PSP_CoreParameter().renderHeight);
+		presentation_->UpdateDisplaySize(g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight);
+		presentation_->UpdateRenderSize(g_CoreParameter.renderWidth, g_CoreParameter.renderHeight);
 	}
 
 	NotifyConfigChanged();
@@ -496,7 +496,7 @@ DSStretch g_DarkStalkerStretch;
 static const u32 DS_SOURCE_ADDR = 0x04088000;
 
 bool SoftGPU::DarkStalkersStretchActive() const {
-	return PSP_CoreParameter().compat.flags().DarkStalkersPresentHack && displayFormat_ == GE_FORMAT_5551 && g_DarkStalkerStretch != DSStretch::Off;
+	return psp_compat_flags()->DarkStalkersPresentHack && displayFormat_ == GE_FORMAT_5551 && g_DarkStalkerStretch != DSStretch::Off;
 }
 
 // Does the stretch blit we skipped, so screenshots see what the game would have displayed.
@@ -577,7 +577,7 @@ void SoftGPU::ConvertTextureDescFrom16(Draw::TextureDesc &desc, int srcwidth, in
 }
 
 // Copies RGBA8 data from RAM to the currently bound render target.
-void SoftGPU::CopyToCurrentFboFromDisplayRam(const DisplayLayoutConfig &config, int srcwidth, int srcheight) {
+void SoftGPU::CopyToCurrentFboFromDisplayRam(int srcwidth, int srcheight) {
 	if (!draw_ || !presentation_)
 		return;
 	float u0 = 0.0f;
@@ -606,7 +606,7 @@ void SoftGPU::CopyToCurrentFboFromDisplayRam(const DisplayLayoutConfig &config, 
 	desc.tag = "SoftGPU";
 	bool hasImage = true;
 
-	OutputFlags outputFlags = config.iDisplayFilter == SCALE_NEAREST ? OutputFlags::NEAREST : OutputFlags::LINEAR;
+	OutputFlags outputFlags = OutputFlags::LINEAR;
 
 	if (DarkStalkersStretchActive()) {
 		const u8 *data = GetPointerWriteOrException(DS_SOURCE_ADDR);
@@ -675,29 +675,29 @@ void SoftGPU::CopyToCurrentFboFromDisplayRam(const DisplayLayoutConfig &config, 
 
 	fbTex = draw_->CreateTexture(desc);
 
-	if (GetGPUBackend() == GPUBackend::OPENGL) {
+	if (g_Config.iGPUBackend == GPU_BACKEND_OPENGL) {
 		outputFlags |= OutputFlags::BACKBUFFER_FLIPPED;
 	}
 
 	presentation_->SourceTexture(fbTex, desc.width, desc.height);
-	presentation_->PrepareOutput(config, outputFlags, config.iInternalScreenRotation, u0, v0, u1, v1);
+	presentation_->PrepareOutput(outputFlags, u0, v0, u1, v1);
 }
 
-void SoftGPU::PrepareCopyDisplayToOutput(const DisplayLayoutConfig &config) {
+void SoftGPU::PrepareCopyDisplayToOutput() {
 	drawEngine_->transformUnit.Flush(this, "output");
 	// The display always shows 480x272.
-	CopyToCurrentFboFromDisplayRam(config, FB_WIDTH, FB_HEIGHT);
+	CopyToCurrentFboFromDisplayRam(FB_WIDTH, FB_HEIGHT);
 }
 
-void SoftGPU::CopyDisplayToOutput(const DisplayLayoutConfig &config) {
-	presentation_->CopyToOutput(config);
+void SoftGPU::CopyDisplayToOutput() {
+	presentation_->CopyToOutput();
 	MarkDirty(displayFramebuf_, displayStride_, 272, displayFormat_, SoftGPUVRAMDirty::CLEAR);
 }
 
-void SoftGPU::BeginHostFrame(const DisplayLayoutConfig &config) {
-	GPUCommon::BeginHostFrame(config);
+void SoftGPU::BeginHostFrame() {
+	GPUCommon::BeginHostFrame();
 	if (presentation_) {
-		presentation_->BeginFrame(config);
+		presentation_->BeginFrame();
 	}
 }
 
@@ -762,15 +762,10 @@ bool SoftGPU::ClearDirty(uint32_t addr, uint32_t bytes, SoftGPUVRAMDirty value) 
 	return result;
 }
 
-void SoftGPU::NotifyRenderResized(const DisplayLayoutConfig &config) {
+void SoftGPU::NotifyRenderResized() {
 	// Force the render params to 480x272 so other things work.
-	if (config.InternalRotationIsPortrait()) {
-		PSP_CoreParameter().renderWidth = 272;
-		PSP_CoreParameter().renderHeight = 480;
-	} else {
-		PSP_CoreParameter().renderWidth = 480;
-		PSP_CoreParameter().renderHeight = 272;
-	}
+	g_CoreParameter.renderWidth = 480;
+	g_CoreParameter.renderHeight = 272;
 }
 
 void SoftGPU::NotifyDisplayResized() {
@@ -779,13 +774,13 @@ void SoftGPU::NotifyDisplayResized() {
 
 void SoftGPU::CheckDisplayResized() {
 	if (displayResized_ && presentation_) {
-		presentation_->UpdateDisplaySize(PSP_CoreParameter().pixelWidth, PSP_CoreParameter().pixelHeight);
-		presentation_->UpdateRenderSize(PSP_CoreParameter().renderWidth, PSP_CoreParameter().renderHeight);
+		presentation_->UpdateDisplaySize(g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight);
+		presentation_->UpdateRenderSize(g_CoreParameter.renderWidth, g_CoreParameter.renderHeight);
 		displayResized_ = false;
 	}
 }
 
-void SoftGPU::CheckConfigChanged(const DisplayLayoutConfig &config) {
+void SoftGPU::CheckConfigChanged() {
 	if (configChanged_) {
 		drawEngineCommon_->NotifyConfigChanged();
 		configChanged_ = false;

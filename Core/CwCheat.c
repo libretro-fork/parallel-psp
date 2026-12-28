@@ -783,7 +783,7 @@ void cheats_set(unsigned index, bool enabled, const char *code)
 static s64 refresh_cycles(void)
 {
 	/* Only check once a second for cheats to be enabled. */
-	int ms = cheats_enabled ? config_cheat_refresh_ms() : 1000;
+	int ms = cheats_enabled ? 77 : 1000;
 
 	/* Horrible hack for Tony Hawk - Underground 2. See #3854. Avoids crashing somehow
 	 * but still causes regular JIT invalidations which causes stutters. */

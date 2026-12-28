@@ -21,7 +21,6 @@
 #include <cstring>
 #include <cstdint>
 
-enum GPUCore : int;
 
 class GPUCommon;
 class GPUCommon;
@@ -146,13 +145,7 @@ struct GPUStatistics {
 
 extern GPUStatistics gpuStats;
 extern GPUCommon *gpu;
-extern GPUCommon *gpu;
-
-namespace Draw {
-	class DrawContext;
-}
-
-bool GPU_Init(GPUCore gpuCore, GraphicsContext *ctx, Draw::DrawContext *draw);
-void GPU_Shutdown();
+// The frontend's, that gpu_start() makes it for.
+extern GraphicsContext *gpu_context;
 
 const char *RasterChannelToString(RasterChannel channel);

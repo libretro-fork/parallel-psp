@@ -72,6 +72,30 @@ alignas(16) static const uint32_t lowBytesMask[4] = {
 #define IR_NEXT { IR_CHECK_ZERO_REG(); inst++; continue; }
 #endif
 
+// The jit's generated code can be resumed after a fault, but not this function: a bad address has to be
+// caught here, whatever the fast memory setting says. A bad read gives zero, a bad write does nothing,
+// and the block ends where that isn't ignored. Accesses aren't checked for alignment, like in the jit.
+#define IR_CHECK_ACCESS(addr, size, kind, otherwise) \
+	if (!IsValidNAlignedAddress<size>(addr) && !IRIsValidUnaligned(addr, size)) { \
+		otherwise; \
+		if (IRBadAccess(mips, addr, size, (size) > 4 ? MEMORY_EXCEPTION_##kind##_BLOCK : MEMORY_EXCEPTION_##kind##_WORD)) \
+			return mips->pc; \
+		IR_NEXT; \
+	}
+
+static NO_INLINE bool IRIsValidUnaligned(u32 addr, u32 size) {
+	return IsValidAddress(addr) && IsValidAddress(addr + size - 1);
+}
+
+// True if the core has stopped because of it.
+static NO_INLINE bool IRBadAccess(MIPSState *mips, u32 addr, u32 size, int type) {
+	Core_MemoryException(addr, size, mips->pc, type, NULL);
+	if (CORE_STATE() == CORE_RUNNING_CPU)
+		return false;
+	coretiming_force_check();
+	return true;
+}
+
 u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 #if IR_THREADED_DISPATCH
 	static const void *dispatch[256];
@@ -322,101 +346,154 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 			IR_NEXT;
 
 		IR_CASE(Load8)
-			mips->r[inst->dest] = ReadUnchecked_U8(mips->r[inst->src1] + inst->constant);
+		{
+			const u32 addr = mips->r[inst->src1] + inst->constant;
+			IR_CHECK_ACCESS(addr, 1, READ, mips->r[inst->dest] = 0);
+			mips->r[inst->dest] = ReadUnchecked_U8(addr);
 			IR_NEXT;
+		}
 		IR_CASE(Load8Ext)
-			mips->r[inst->dest] = SignExtend8ToU32(ReadUnchecked_U8(mips->r[inst->src1] + inst->constant));
+		{
+			const u32 addr = mips->r[inst->src1] + inst->constant;
+			IR_CHECK_ACCESS(addr, 1, READ, mips->r[inst->dest] = 0);
+			mips->r[inst->dest] = SignExtend8ToU32(ReadUnchecked_U8(addr));
 			IR_NEXT;
+		}
 		IR_CASE(Load16)
-			mips->r[inst->dest] = ReadUnchecked_U16(mips->r[inst->src1] + inst->constant);
+		{
+			const u32 addr = mips->r[inst->src1] + inst->constant;
+			IR_CHECK_ACCESS(addr, 2, READ, mips->r[inst->dest] = 0);
+			mips->r[inst->dest] = ReadUnchecked_U16(addr);
 			IR_NEXT;
+		}
 		IR_CASE(Load16Ext)
-			mips->r[inst->dest] = SignExtend16ToU32(ReadUnchecked_U16(mips->r[inst->src1] + inst->constant));
+		{
+			const u32 addr = mips->r[inst->src1] + inst->constant;
+			IR_CHECK_ACCESS(addr, 2, READ, mips->r[inst->dest] = 0);
+			mips->r[inst->dest] = SignExtend16ToU32(ReadUnchecked_U16(addr));
 			IR_NEXT;
+		}
 		IR_CASE(Load32)
-			mips->r[inst->dest] = ReadUnchecked_U32(mips->r[inst->src1] + inst->constant);
+		{
+			const u32 addr = mips->r[inst->src1] + inst->constant;
+			IR_CHECK_ACCESS(addr, 4, READ, mips->r[inst->dest] = 0);
+			mips->r[inst->dest] = ReadUnchecked_U32(addr);
 			IR_NEXT;
+		}
 		IR_CASE(Load32Left)
 		{
-			u32 addr = mips->r[inst->src1] + inst->constant;
-			u32 shift = (addr & 3) * 8;
-			u32 mem = ReadUnchecked_U32(addr & 0xfffffffc);
-			u32 destMask = 0x00ffffff >> shift;
+			const u32 addr = mips->r[inst->src1] + inst->constant;
+			const u32 shift = (addr & 3) * 8;
+			const u32 destMask = 0x00ffffff >> shift;
+			IR_CHECK_ACCESS(addr & 0xfffffffc, 4, READ, mips->r[inst->dest] &= destMask);
+			const u32 mem = ReadUnchecked_U32(addr & 0xfffffffc);
 			mips->r[inst->dest] = (mips->r[inst->dest] & destMask) | (mem << (24 - shift));
 			IR_NEXT;
 		}
 		IR_CASE(Load32Right)
 		{
-			u32 addr = mips->r[inst->src1] + inst->constant;
-			u32 shift = (addr & 3) * 8;
-			u32 mem = ReadUnchecked_U32(addr & 0xfffffffc);
-			u32 destMask = 0xffffff00 << (24 - shift);
+			const u32 addr = mips->r[inst->src1] + inst->constant;
+			const u32 shift = (addr & 3) * 8;
+			const u32 destMask = 0xffffff00 << (24 - shift);
+			IR_CHECK_ACCESS(addr & 0xfffffffc, 4, READ, mips->r[inst->dest] &= destMask);
+			const u32 mem = ReadUnchecked_U32(addr & 0xfffffffc);
 			mips->r[inst->dest] = (mips->r[inst->dest] & destMask) | (mem >> shift);
 			IR_NEXT;
 		}
 		IR_CASE(Load32Linked)
-			if (inst->dest != MIPS_REG_ZERO)
-				mips->r[inst->dest] = ReadUnchecked_U32(mips->r[inst->src1] + inst->constant);
+		{
+			const u32 addr = mips->r[inst->src1] + inst->constant;
 			mips->llBit = 1;
+			if (inst->dest != MIPS_REG_ZERO) {
+				IR_CHECK_ACCESS(addr, 4, READ, mips->r[inst->dest] = 0);
+				mips->r[inst->dest] = ReadUnchecked_U32(addr);
+			}
 			IR_NEXT;
+		}
 		IR_CASE(LoadFloat)
-			mips->f[inst->dest] = ReadUnchecked_Float(mips->r[inst->src1] + inst->constant);
+		{
+			const u32 addr = mips->r[inst->src1] + inst->constant;
+			IR_CHECK_ACCESS(addr, 4, READ, mips->f[inst->dest] = 0);
+			mips->f[inst->dest] = ReadUnchecked_Float(addr);
 			IR_NEXT;
+		}
 
 		IR_CASE(Store8)
-			WriteUnchecked_U8(mips->r[inst->src3], mips->r[inst->src1] + inst->constant);
+		{
+			const u32 addr = mips->r[inst->src1] + inst->constant;
+			IR_CHECK_ACCESS(addr, 1, WRITE, );
+			WriteUnchecked_U8(mips->r[inst->src3], addr);
 			IR_NEXT;
+		}
 		IR_CASE(Store16)
-			WriteUnchecked_U16(mips->r[inst->src3], mips->r[inst->src1] + inst->constant);
+		{
+			const u32 addr = mips->r[inst->src1] + inst->constant;
+			IR_CHECK_ACCESS(addr, 2, WRITE, );
+			WriteUnchecked_U16(mips->r[inst->src3], addr);
 			IR_NEXT;
+		}
 		IR_CASE(Store32)
-			WriteUnchecked_U32(mips->r[inst->src3], mips->r[inst->src1] + inst->constant);
+		{
+			const u32 addr = mips->r[inst->src1] + inst->constant;
+			IR_CHECK_ACCESS(addr, 4, WRITE, );
+			WriteUnchecked_U32(mips->r[inst->src3], addr);
 			IR_NEXT;
+		}
 		IR_CASE(Store32Left)
 		{
-			u32 addr = mips->r[inst->src1] + inst->constant;
-			u32 shift = (addr & 3) * 8;
-			u32 mem = ReadUnchecked_U32(addr & 0xfffffffc);
-			u32 memMask = 0xffffff00 << shift;
-			u32 result = (mips->r[inst->src3] >> (24 - shift)) | (mem & memMask);
-			WriteUnchecked_U32(result, addr & 0xfffffffc);
+			const u32 addr = mips->r[inst->src1] + inst->constant;
+			const u32 shift = (addr & 3) * 8;
+			IR_CHECK_ACCESS(addr & 0xfffffffc, 4, WRITE, );
+			const u32 mem = ReadUnchecked_U32(addr & 0xfffffffc);
+			const u32 memMask = 0xffffff00 << shift;
+			WriteUnchecked_U32((mips->r[inst->src3] >> (24 - shift)) | (mem & memMask), addr & 0xfffffffc);
 			IR_NEXT;
 		}
 		IR_CASE(Store32Right)
 		{
-			u32 addr = mips->r[inst->src1] + inst->constant;
-			u32 shift = (addr & 3) * 8;
-			u32 mem = ReadUnchecked_U32(addr & 0xfffffffc);
-			u32 memMask = 0x00ffffff >> (24 - shift);
-			u32 result = (mips->r[inst->src3] << shift) | (mem & memMask);
-			WriteUnchecked_U32(result, addr & 0xfffffffc);
+			const u32 addr = mips->r[inst->src1] + inst->constant;
+			const u32 shift = (addr & 3) * 8;
+			IR_CHECK_ACCESS(addr & 0xfffffffc, 4, WRITE, );
+			const u32 mem = ReadUnchecked_U32(addr & 0xfffffffc);
+			const u32 memMask = 0x00ffffff >> (24 - shift);
+			WriteUnchecked_U32((mips->r[inst->src3] << shift) | (mem & memMask), addr & 0xfffffffc);
 			IR_NEXT;
 		}
 		IR_CASE(Store32Conditional)
-			if (mips->llBit) {
-				WriteUnchecked_U32(mips->r[inst->src3], mips->r[inst->src1] + inst->constant);
-				if (inst->dest != MIPS_REG_ZERO) {
-					mips->r[inst->dest] = 1;
-				}
-			} else if (inst->dest != MIPS_REG_ZERO) {
-				mips->r[inst->dest] = 0;
+		{
+			const u32 addr = mips->r[inst->src1] + inst->constant;
+			const u32 value = mips->r[inst->src3];
+			const bool store = mips->llBit != 0;
+			// Dropping a store is success too, or the usual retry loop would spin on the address forever.
+			if (inst->dest != MIPS_REG_ZERO)
+				mips->r[inst->dest] = store ? 1 : 0;
+			if (store) {
+				IR_CHECK_ACCESS(addr, 4, WRITE, );
+				WriteUnchecked_U32(value, addr);
 			}
 			IR_NEXT;
+		}
 		IR_CASE(StoreFloat)
-			WriteUnchecked_Float(mips->f[inst->src3], mips->r[inst->src1] + inst->constant);
+		{
+			const u32 addr = mips->r[inst->src1] + inst->constant;
+			IR_CHECK_ACCESS(addr, 4, WRITE, );
+			WriteUnchecked_Float(mips->f[inst->src3], addr);
 			IR_NEXT;
+		}
 
 		IR_CASE(LoadVec4)
 		{
-			u32 base = mips->r[inst->src1] + inst->constant;
+			const u32 base = mips->r[inst->src1] + inst->constant;
+			IR_CHECK_ACCESS(base, 16, READ, memset(&mips->f[inst->dest], 0, 4 * 4));
 			// This compiles to a nice SSE load/store on x86, and hopefully similar on ARM.
 			memcpy(&mips->f[inst->dest], GetPointerUnchecked(base), 4 * 4);
 			IR_NEXT;
 		}
 		IR_CASE(StoreVec4)
 		{
-			u32 base = mips->r[inst->src1] + inst->constant;
-			memcpy((float *)GetPointerUnchecked(base), &mips->f[inst->dest], 4 * 4);
+			const u32 base = mips->r[inst->src1] + inst->constant;
+			IR_CHECK_ACCESS(base, 16, WRITE, );
+			memcpy(GetPointerWriteUnchecked(base), &mips->f[inst->dest], 4 * 4);
 			IR_NEXT;
 		}
 
@@ -1265,7 +1342,7 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 			// If we get here, the syscall is valid.
 			MIPSOpcode op(inst->constant);
 			CallSyscall(op);
-			if (coreState != CORE_RUNNING_CPU) {
+			if (CORE_STATE() != CORE_RUNNING_CPU) {
 				coretiming_force_check();
 			}
 			IR_NEXT;
@@ -1276,7 +1353,7 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 			// If we get here, the syscall is invalid.
 			u32 pc = inst->constant;
 			CallSyscallUnresolvedAtPC(pc);
-			if (coreState != CORE_RUNNING_CPU) {
+			if (CORE_STATE() != CORE_RUNNING_CPU) {
 				// hm, what's this for?
 				coretiming_force_check();
 			}

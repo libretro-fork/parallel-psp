@@ -16,7 +16,7 @@
  * http://code.google.com/p/dolphin-emu/ */
 
 #include "Common/CommonTypes.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/MIPS/MIPSC.h"
 #include "Core/MemMapC.h"
 

@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <stddef.h>
 #include <boolean.h>
 
 #include "Common/CommonTypes.h"
@@ -43,6 +44,15 @@ void jit_clear(void);
 void jit_update_fcr31(void);
 /* What was in memory where the jit has an instruction of its own */
 u32 jit_original_op(u32 op);
+
+/* For a fault. Whether that is in its code, and whether it's where the next block is looked up, by an address that the
+ * game jumped to. */
+bool jit_has_code(const void *code);
+bool jit_is_dispatching(const void *code);
+/* Where it goes on to stop the core, NULL if it can't. */
+const void *jit_crash_handler(void);
+/* What that code is of. False if it isn't known. */
+bool jit_describe(const void *code, char *out, size_t size);
 
 /* What it assumes of the CPU, which states have without it as well */
 void jit_do_state(struct PointerWrap *p);

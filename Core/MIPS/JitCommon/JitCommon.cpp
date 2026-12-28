@@ -164,6 +164,26 @@ bool jit_exists() {
 	return jit != nullptr;
 }
 
+bool jit_has_code(const void *code) {
+	return jit && jit->CodeInRange((const u8 *)code);
+}
+
+bool jit_is_dispatching(const void *code) {
+	return jit && jit->IsAtDispatchFetch((const u8 *)code);
+}
+
+const void *jit_crash_handler() {
+	return jit ? jit->GetCrashHandler() : nullptr;
+}
+
+bool jit_describe(const void *code, char *out, size_t size) {
+	std::string name;
+	if (!jit || !jit->DescribeCodePtr((const u8 *)code, name))
+		return false;
+	snprintf(out, size, "%s", name.c_str());
+	return true;
+}
+
 void jit_create(int core) {
 	switch (core) {
 	case CPU_CORE_JIT:

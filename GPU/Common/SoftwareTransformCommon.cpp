@@ -22,6 +22,7 @@
 #include "Common/Math/math_util.h"
 #include "Common/GPU/OpenGL/GLFeatures.h"
 #include "Common/Math/CrossSIMD.h"
+#include "Core/CompatFlags.h"
 #include "Core/Config.h"
 #include "Core/System.h"
 #include "GPU/GPUState.h"
@@ -797,7 +798,7 @@ static SoftwareTransformAction ProjectClipAndExpand(SoftwareTransformParams &par
 
 		// Apply the sprite border fix, but only if pixel mapping was not detected!
 		if (flat) {
-			const float spriteBorderFix = ShouldApplySpriteBorderFix(gstate) ? PSP_CoreParameter().compat.flags().SpriteBorderFix : 0.0f;  // if != 0.0, apply border fix.
+			const float spriteBorderFix = ShouldApplySpriteBorderFix(gstate) ? psp_compat_flags()->SpriteBorderFix : 0.0f;  // if != 0.0, apply border fix.
 			if (spriteBorderFix != 0.0f) {
 				// This assumes that we have a list of two-triangle sprites. If not the position checks will fail anyway.
 				const u16 *indsIn = (const u16 *)inds;
@@ -988,7 +989,7 @@ static bool ExpandRectangles(int vertexCount, int &numDecodedVerts, int vertsSiz
 	float spriteBorderFixR = 0.0f;
 	float spriteBorderFixT = 0.0f;
 	float spriteBorderFixB = 0.0f;
-	const float spriteBorderFix = PSP_CoreParameter().compat.flags().SpriteBorderFix;
+	const float spriteBorderFix = psp_compat_flags()->SpriteBorderFix;
 	if (pixelMapped || (spriteBorderFix && !ShouldApplySpriteBorderFix(gstate))) {
 		// Don't apply spriteBorderFix if pixel mapped. 
 	} else {
@@ -1136,7 +1137,7 @@ static bool ExpandLines(int vertexCount, int &numDecodedVerts, int vertsSize, u1
 
 	numDecodedVerts = 4 * (vertexCount / 2);
 
-	if (PSP_CoreParameter().compat.flags().CenteredLines) {
+	if (psp_compat_flags()->CenteredLines) {
 		// Lines meant to be pretty in 3D like in Echochrome.
 
 		// We expand them in both directions for symmetry, so we need to halve the expansion.

@@ -38,7 +38,7 @@ public:
    // Call from emu thread
    void NotifyEmuThreadExit() override;
 
-	GPUCore GetGPUCore() override { return GPUCORE_GLES; }
+	int GetGPUCore() override { return GPUCORE_GLES; }
 	const char *Ident() override { return "OpenGL Core"; }
 
 private:

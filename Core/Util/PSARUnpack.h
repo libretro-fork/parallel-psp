@@ -178,11 +178,9 @@ int FirmwareVersionToInt(std::string_view version);
 // install from the disc mounted as disc0:, i.e. the running game's own disc.
 bool InstallFirmware(const Path &updater, const Path &nandRoot, const PSARUnpackOptions &options, PSARUnpackStats *stats, std::string *error);
 
-// Called while a game boots, with its disc mounted as disc0:. Most UMDs carry a firmware updater,
-// and having a real firmware is what the LLE modules want - so if the disc's is newer than what's
-// installed, or nothing identifiable is installed at all, unpack it. Shows progress on the OSD.
-// Does nothing unless g_Config.bAutoUpgradeFirmware is set. Returns true if it installed one.
-bool AutoInstallFirmwareFromDisc();
+// UpdaterC.h has the function that is called while a game boots, with its disc mounted as disc0:. Most UMDs carry a
+// firmware updater, and having a real firmware is what the LLE modules want - so if the disc's is newer than what's
+// installed, or nothing identifiable is installed at all, unpack it.
 
 // The same three, for the disc mounted as disc0: - i.e. the game that's running. These read
 // through the mounted filesystem instead of opening the image a second time, which also means

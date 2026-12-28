@@ -23,14 +23,14 @@
 #include "Common/Data/Collections/TinySet.h"
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/LogOnce.h"
-#include "Common/System/Display.h"
 #include "Common/CommonTypes.h"
 #include "Common/StringUtils.h"
+#include "Core/CompatFlags.h"
 #include "Core/Config.h"
 #include "Core/HW/VideoMemory.h"
-#include "Core/ConfigValues.h"
+#include "Core/Config.h"
 #include "Core/Core.h"
-#include "Core/CoreParameter.h"
+#include "Core/System.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/temporal_upscaler.h"
@@ -78,7 +78,7 @@ FramebufferManagerCommon::~FramebufferManagerCommon() {
 void FramebufferManagerCommon::Init(int msaaLevel) {
 	// We may need to override the render size if the shader is upscaling or SSAA.
 	NotifyDisplayResized();
-	NotifyRenderResized(displayLayoutConfigCopy_, msaaLevel);
+	NotifyRenderResized(msaaLevel);
 	Make2DPipelines();
 }
 
@@ -96,21 +96,21 @@ void FramebufferManagerCommon::Make2DPipelines() {
 
 // Returns true if we need to stop the render thread
 bool FramebufferManagerCommon::UpdateRenderSize(int msaaLevel) {
-	const bool newRender = renderWidth_ != (float)PSP_CoreParameter().renderWidth || renderHeight_ != (float)PSP_CoreParameter().renderHeight || msaaLevel_ != msaaLevel;
+	const bool newRender = renderWidth_ != (float)g_CoreParameter.renderWidth || renderHeight_ != (float)g_CoreParameter.renderHeight || msaaLevel_ != msaaLevel;
 
 	int effectiveBloomHack = g_Config.iBloomHack;
-	if (PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOn) {
+	if (psp_compat_flags()->ForceLowerResolutionForEffectsOn) {
 		effectiveBloomHack = 3;
-	} else if (PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOff) {
+	} else if (psp_compat_flags()->ForceLowerResolutionForEffectsOff) {
 		effectiveBloomHack = 0;
 	}
 
 	bool newBuffered = !g_Config.bSkipBufferEffects;
 	const bool newSettings = bloomHack_ != effectiveBloomHack || useBufferedRendering_ != newBuffered;
 
-	renderWidth_ = (float)PSP_CoreParameter().renderWidth;
-	renderHeight_ = (float)PSP_CoreParameter().renderHeight;
-	renderScaleFactor_ = (float)PSP_CoreParameter().renderScaleFactor;
+	renderWidth_ = (float)g_CoreParameter.renderWidth;
+	renderHeight_ = (float)g_CoreParameter.renderHeight;
+	renderScaleFactor_ = (float)g_CoreParameter.renderScaleFactor;
 	msaaLevel_ = msaaLevel;
 
 	bloomHack_ = effectiveBloomHack;
@@ -123,13 +123,10 @@ bool FramebufferManagerCommon::UpdateRenderSize(int msaaLevel) {
 	return newRender || newSettings;
 }
 
-void FramebufferManagerCommon::BeginFrame(const DisplayLayoutConfig &config) {
+void FramebufferManagerCommon::BeginFrame() {
 	DecimateFBOs();
-	presentation_->BeginFrame(config);
+	presentation_->BeginFrame();
 	currentRenderVfb_ = nullptr;
-
-	// Hack.
-	displayLayoutConfigCopy_ = config;
 }
 
 bool FramebufferManagerCommon::PresentedThisFrame() const {
@@ -397,7 +394,7 @@ VirtualFramebuffer *FramebufferManagerCommon::DoSetRenderFrameBuffer(Framebuffer
 	}
 
 	// Compatibility hack for Killzone, see issue #6207.
-	if (PSP_CoreParameter().compat.flags().SplitFramebufferMargin && params.fb_format == GE_FORMAT_8888) {
+	if (psp_compat_flags()->SplitFramebufferMargin && params.fb_format == GE_FORMAT_8888) {
 		ApplyKillzoneFramebufferSplit(&params, &drawing_width);
 	} else {
 		gstate_c.SetCurRTOffset(0, 0);
@@ -415,7 +412,7 @@ VirtualFramebuffer *FramebufferManagerCommon::DoSetRenderFrameBuffer(Framebuffer
 			if (!normal_vfb) {
 				normal_vfb = v;
 			}
-		} else if (!PSP_CoreParameter().compat.flags().DisallowFramebufferAtOffset && !PSP_CoreParameter().compat.flags().SplitFramebufferMargin &&
+		} else if (!psp_compat_flags()->DisallowFramebufferAtOffset && !psp_compat_flags()->SplitFramebufferMargin &&
 			v->fb_stride == params.fb_stride && v->fb_format == params.fb_format) {
 			u32 v_fb_first_line_end_ptr = v->fb_address + v->fb_stride * bpp;
 
@@ -431,7 +428,7 @@ VirtualFramebuffer *FramebufferManagerCommon::DoSetRenderFrameBuffer(Framebuffer
 					drawing_width += x_offset;
 					break;
 				}
-			} else if (PSP_CoreParameter().compat.flags().FramebufferAllowLargeVerticalOffset &&
+			} else if (psp_compat_flags()->FramebufferAllowLargeVerticalOffset &&
 				params.fb_address > v->fb_address && v->fb_stride > 0 && (params.fb_address - v->fb_address) % v->FbStrideInBytes() == 0 &&
 				params.fb_address != 0x04088000 && v->fb_address != 0x04000000) {  // Heuristic to avoid merging the main framebuffers.
 
@@ -515,7 +512,7 @@ VirtualFramebuffer *FramebufferManagerCommon::DoSetRenderFrameBuffer(Framebuffer
 
 		if (!resized && vfb->renderScaleFactor == 1 && RenderScaleFor(vfb->width, vfb->height) != 1 && !ShouldDownloadFramebufferColor(vfb)) {
 			// Might be time to change this framebuffer - have we used depth?
-			if ((vfb->usageFlags & FB_USAGE_COLOR_MIXED_DEPTH) && !PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOn) {
+			if ((vfb->usageFlags & FB_USAGE_COLOR_MIXED_DEPTH) && !psp_compat_flags()->ForceLowerResolutionForEffectsOn) {
 				ResizeFramebufFBO(vfb, vfb->width, vfb->height, true);
 			}
 		}
@@ -735,7 +732,7 @@ void FramebufferManagerCommon::CopyToDepthFromOverlappingFramebuffers(VirtualFra
 			// Really hate to do this, but tracking the depth swizzle state across multiple
 			// copies is not easy.
 			Draw2DShader shader = DRAW2D_565_TO_DEPTH;
-			if (PSP_CoreParameter().compat.flags().DeswizzleDepth) {
+			if (psp_compat_flags()->DeswizzleDepth) {
 				shader = DRAW2D_565_TO_DEPTH_DESWIZZLE;
 			}
 
@@ -824,7 +821,7 @@ void FramebufferManagerCommon::CopyToColorFromOverlappingFramebuffers(VirtualFra
 
 			// TODO: Get rid of the compatibility flag check.
 			if ((dstColorStart - srcColorStart) % strideInBytes == 0
-				&& PSP_CoreParameter().compat.flags().AllowLargeFBTextureOffsets) {
+				&& psp_compat_flags()->AllowLargeFBTextureOffsets) {
 				// Buffers are aligned.
 				yOffset = ((int)dstColorStart - (int)srcColorStart) / strideInBytes;
 				if (yOffset <= -(int)src->height) {
@@ -887,7 +884,7 @@ void FramebufferManagerCommon::CopyToColorFromOverlappingFramebuffers(VirtualFra
 				pipeline = Get2DPipeline(DRAW2D_COPY_COLOR);
 				pass_name = "copy_color";
 			} else {
-				if (PSP_CoreParameter().compat.flags().BlueToAlpha) {
+				if (psp_compat_flags()->BlueToAlpha) {
 					WARN_LOG_ONCE(bta, Log::FrameBuf, "WARNING: Reinterpret encountered with BlueToAlpha on");
 				}
 
@@ -1061,7 +1058,7 @@ void FramebufferManagerCommon::DownloadFramebufferOnSwitch(VirtualFramebuffer *v
 		// Saving each frame would be slow.
 
 		// TODO: This type of download could be made async, for less stutter on framebuffer creation.
-		if (GetSkipGPUReadbackMode() == SkipGPUReadbackMode::NO_SKIP && !PSP_CoreParameter().compat.flags().DisableFirstFrameReadback) {
+		if (GetSkipGPUReadbackMode() == READBACK_ALL && !psp_compat_flags()->DisableFirstFrameReadback) {
 			if (draw_->DrawsHeld()) {
 				// The read would wait for a pipeline state that is being made. It is not
 				// the frame's last word anyway: DecimateFBOs() saves it once nothing is held.
@@ -1078,16 +1075,16 @@ void FramebufferManagerCommon::DownloadFramebufferOnSwitch(VirtualFramebuffer *v
 }
 
 bool FramebufferManagerCommon::ShouldDownloadFramebufferColor(const VirtualFramebuffer *vfb) {
-	if (PSP_CoreParameter().compat.flags().ForceEnableGPUReadback) {
+	if (psp_compat_flags()->ForceEnableGPUReadback) {
 		return true;
 	}
 	// Dangan Ronpa hack
-	return PSP_CoreParameter().compat.flags().Force04154000Download && vfb->fb_address == 0x04154000;
+	return psp_compat_flags()->Force04154000Download && vfb->fb_address == 0x04154000;
 }
 
 bool FramebufferManagerCommon::ShouldDownloadFramebufferDepth(const VirtualFramebuffer *vfb) {
 	// Download depth buffer if compat flag set (previously used for Syphon Filter lens flares, now used for nothing)
-	if (!PSP_CoreParameter().compat.flags().ReadbackDepth || GetSkipGPUReadbackMode() != SkipGPUReadbackMode::NO_SKIP) {
+	if (!psp_compat_flags()->ReadbackDepth || GetSkipGPUReadbackMode() != READBACK_ALL) {
 		return false;
 	}
 	return (vfb->usageFlags & FB_USAGE_RENDER_DEPTH) != 0 && vfb->width >= 480 && vfb->height >= 272;
@@ -1228,7 +1225,7 @@ bool FramebufferManagerCommon::WriteVideoTexture(u32 address, int stride, int wi
 	draw_->SetScissorRect(0, 0, vfb->renderWidth, vfb->renderHeight);
 	draw_->BindTextures(0, 1, &texture, Draw::TextureBindFlags::VULKAN_BIND_ARRAY);
 	DrawActiveTexture(0, 0, width, height, vfb->width, height, 0, 0, 1, 1,
-		ROTATION_LOCKED_HORIZONTAL, DRAWTEX_NEAREST);
+		DRAWTEX_NEAREST);
 	vfb->videoOwner = this;
 	vfb->last_frame_render = gpuStats.totals.numFlips;
 	vfb->colorBindSeq = GetBindSeqCount();
@@ -1294,7 +1291,7 @@ void FramebufferManagerCommon::DrawPixels(VirtualFramebuffer *vfb, int dstX, int
 	if (useBufferedRendering_ && vfb) {
 		_dbg_assert_(vfb->fbo);
 		if (vfb->fbo) {
-			if (channel == RASTER_DEPTH || PSP_CoreParameter().compat.flags().NearestFilteringOnFramebufferCreate) {
+			if (channel == RASTER_DEPTH || psp_compat_flags()->NearestFilteringOnFramebufferCreate) {
 				flags = DRAWTEX_NEAREST;
 			} else {
 				flags = DRAWTEX_LINEAR;
@@ -1304,20 +1301,14 @@ void FramebufferManagerCommon::DrawPixels(VirtualFramebuffer *vfb, int dstX, int
 			draw_->SetScissorRect(0, 0, vfb->renderWidth, vfb->renderHeight);
 		}
 	} else {
-		// The hacky way to get the display layout config (normally we pass it down, but it would require a lot of plumbing here).
-		// This is only for non-buffered rendering.
-		const auto& config = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
-		// Here config is valid.
 		_dbg_assert_(channel == RASTER_COLOR);
 		// We are drawing directly to the back buffer so need to flip.
 		// Should more of this be handled by the presentation engine?
 		if (needBackBufferYSwap_)
 			std::swap(v0, v1);
-		flags = config.iDisplayFilter == SCALE_LINEAR ? DRAWTEX_LINEAR : DRAWTEX_NEAREST;
-		flags = flags | DRAWTEX_TO_BACKBUFFER;
-		FRect frame = GetScreenFrame(pixelWidth_, pixelHeight_);
+		flags = DRAWTEX_LINEAR | DRAWTEX_TO_BACKBUFFER;
 		FRect rc;
-		CalculateDisplayOutputRect(config, &rc, 480.0f, 272.0f, frame, ROTATION_LOCKED_HORIZONTAL);
+		CalculateDisplayOutputRect(&rc, pixelWidth_, pixelHeight_);
 		SetViewport2D(rc.x, rc.y, rc.w, rc.h);
 		draw_->SetScissorRect(0, 0, pixelWidth_, pixelHeight_);
 	}
@@ -1335,9 +1326,9 @@ void FramebufferManagerCommon::DrawPixels(VirtualFramebuffer *vfb, int dstX, int
 
 		// TODO: Replace with draw2D_.Blit() directly.
 		DrawActiveTexture(dstX, dstY, width, height,
-			vfb ? vfb->bufferWidth : g_display.pixel_xres,
-			vfb ? vfb->bufferHeight : g_display.pixel_yres,
-			u0, v0, u1, v1, ROTATION_LOCKED_HORIZONTAL, flags);
+			vfb ? vfb->bufferWidth : 480,
+			vfb ? vfb->bufferHeight : 272,
+			u0, v0, u1, v1, flags);
 
 		draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
 	}
@@ -1370,7 +1361,7 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 		// There's a special case we can handle here, where the game is texturing from the same pixels being read, in order to
 		// implement a DST*DST blending function, which the PSP can't do. However on the PC we can absolutely do this!
 		// TODO: Add more checks here.
-		if (PSP_CoreParameter().compat.flags().DetectDestBlendSquared &&
+		if (psp_compat_flags()->DetectDestBlendSquared &&
 			gstate.isAlphaBlendEnabled() && gstate.getBlendEq() == GE_BLENDMODE_MUL_AND_ADD && gstate.getBlendFuncA() == GE_SRCBLEND_DSTCOLOR && gstate.getBlendFuncB() == GE_DSTBLEND_FIXB && gstate.getFixB() == 0x0 &&
 			gstate.getMaterialAmbientRGBA() == 0xFFFFFFFF) {
 			// This is the pure DST*DST case, the SRC color is ignored.
@@ -1630,7 +1621,7 @@ Draw::Texture *FramebufferManagerCommon::MakePixelTexture(const u8 *srcPixels, G
 }
 
 // This is internal, called from CopyDisplayToOutput.
-bool FramebufferManagerCommon::DrawFramebufferToOutput(const DisplayLayoutConfig &config, const u8 *srcPixels, int srcStride, GEBufferFormat srcPixelFormat) {
+bool FramebufferManagerCommon::DrawFramebufferToOutput(const u8 *srcPixels, int srcStride, GEBufferFormat srcPixelFormat) {
 	textureCache_->ForgetLastTexture();
 
 	// Upload exactly the displayed 480x272, so that filtering clamp at the edge of the
@@ -1640,8 +1631,7 @@ bool FramebufferManagerCommon::DrawFramebufferToOutput(const DisplayLayoutConfig
 		return false;
 	}
 
-	int uvRotation = useBufferedRendering_ ? config.iInternalScreenRotation : ROTATION_LOCKED_HORIZONTAL;
-	OutputFlags flags = config.iDisplayFilter == SCALE_LINEAR ? OutputFlags::LINEAR : OutputFlags::NEAREST;
+	OutputFlags flags = OutputFlags::LINEAR;
 	if (needBackBufferYSwap_) {
 		flags |= OutputFlags::BACKBUFFER_FLIPPED;
 	}
@@ -1650,9 +1640,9 @@ bool FramebufferManagerCommon::DrawFramebufferToOutput(const DisplayLayoutConfig
 	constexpr float v0 = 0.0f, v1 = 1.0f;
 
 	presentation_->SourceTexture(pixelsTex, 480, 272);
-	presentation_->PrepareOutput(config, flags, uvRotation, u0, v0, u1, v1);
+	presentation_->PrepareOutput(flags, u0, v0, u1, v1);
 	if (!useBufferedRendering_) {
-		presentation_->CopyToOutput(config);
+		presentation_->CopyToOutput();
 	}
 
 	// PresentationCommon sets all kinds of state, we can't rely on anything.
@@ -1668,13 +1658,13 @@ void FramebufferManagerCommon::SetViewport2D(int x, int y, int w, int h) {
 	draw_->SetViewport(viewport);
 }
 
-void FramebufferManagerCommon::CopyDisplayToOutput(const DisplayLayoutConfig &config) {
+void FramebufferManagerCommon::CopyDisplayToOutput() {
 	// PresentationCommon sets all kinds of state, we can't rely on anything.
 	gstate_c.Dirty(DIRTY_ALL);
 	DiscardFramebufferCopy();
 	currentRenderVfb_ = nullptr;
 	if (useBufferedRendering_) {
-		presentation_->CopyToOutput(config);
+		presentation_->CopyToOutput();
 	} else {
 		presentation_->NotifyPresent();
 	}
@@ -1704,7 +1694,7 @@ bool FramebufferManagerCommon::ReplaceLostFramebuffer(u32 addr, VirtualFramebuff
 	return *vfb != nullptr || presentation_->HasSource();
 }
 
-void FramebufferManagerCommon::PrepareCopyDisplayToOutput(const DisplayLayoutConfig &config, bool reallyDirty) {
+void FramebufferManagerCommon::PrepareCopyDisplayToOutput(bool reallyDirty) {
 	DownloadFramebufferOnSwitch(currentRenderVfb_);
 
 	if (!lostFramebuffers_.empty()) {
@@ -1716,7 +1706,7 @@ void FramebufferManagerCommon::PrepareCopyDisplayToOutput(const DisplayLayoutCon
 	}
 
 	if (displayFramebufPtr_ == 0) {
-		if (GetUIState() != UISTATE_PAUSEMENU) {
+		{
 			if (Core_IsStopped())
 				VERBOSE_LOG(Log::FrameBuf, "Display disabled, displaying only black");
 			else
@@ -1792,7 +1782,7 @@ void FramebufferManagerCommon::PrepareCopyDisplayToOutput(const DisplayLayoutCon
 		if (IsValidAddress(fbaddr)) {
 			// The game is displaying something directly from RAM. In GTA, it's decoded video.
 			// If successful, this effectively calls presentation_->NotifyPresent();
-			if (!DrawFramebufferToOutput(config, GetPointerUnchecked(fbaddr), displayStride_, displayFormat_)) {
+			if (!DrawFramebufferToOutput(GetPointerUnchecked(fbaddr), displayStride_, displayFormat_)) {
 				// No framebuffer to display! Clear to black.
 				presentation_->SourceBlank();
 			}
@@ -1823,7 +1813,7 @@ void FramebufferManagerCommon::PrepareCopyDisplayToOutput(const DisplayLayoutCon
 
 	if (vfb->fbo) {
 		_dbg_assert_(useBufferedRendering_);
-		if (GetUIState() != UISTATE_PAUSEMENU) {
+		{
 			if (Core_IsStopped())
 				VERBOSE_LOG(Log::FrameBuf, "Displaying FBO %08x", vfb->fb_address);
 			else
@@ -1837,8 +1827,7 @@ void FramebufferManagerCommon::PrepareCopyDisplayToOutput(const DisplayLayoutCon
 
 		textureCache_->ForgetLastTexture();
 
-		int uvRotation = useBufferedRendering_ ? config.iInternalScreenRotation : ROTATION_LOCKED_HORIZONTAL;
-		OutputFlags flags = config.iDisplayFilter == SCALE_LINEAR ? OutputFlags::LINEAR : OutputFlags::NEAREST;
+		OutputFlags flags = OutputFlags::LINEAR;
 		if (needBackBufferYSwap_) {
 			flags |= OutputFlags::BACKBUFFER_FLIPPED;
 		}
@@ -1847,13 +1836,13 @@ void FramebufferManagerCommon::PrepareCopyDisplayToOutput(const DisplayLayoutCon
 		int actualHeight = (vfb->bufferHeight * vfb->renderHeight) / vfb->height;
 
 		presentation_->SourceFramebuffer(vfb->fbo, actualWidth, actualHeight);
-		presentation_->PrepareOutput(config, flags, uvRotation, u0, v0, u1, v1);
+		presentation_->PrepareOutput(flags, u0, v0, u1, v1);
 
 		if (tu_active() && drawEngine_) {
 			// The picture goes out pixel for pixel: the vectors and the depth are of the same pixels.
 			const int scale = vfb->renderScaleFactor;
 			tu_frame_t motion;
-			if (uvRotation == ROTATION_LOCKED_HORIZONTAL && pixelWidth_ == 480 * scale && pixelHeight_ == 272 * scale &&
+			if (pixelWidth_ == 480 * scale && pixelHeight_ == 272 * scale &&
 				tu_resolve(vfb->fb_address, scale, offsetX * scale, offsetY * scale, 480 * scale, 272 * scale, &motion)) {
 				drawEngine_->DrawMotionVectors(vfb->fbo, motion);
 			}
@@ -1870,7 +1859,7 @@ void FramebufferManagerCommon::DecimateFBOs() {
 	}
 	fbosToDelete_.clear();
 
-	const bool persistentFramebuffers = PSP_CoreParameter().compat.flags().PersistentFramebuffers;
+	const bool persistentFramebuffers = psp_compat_flags()->PersistentFramebuffers;
 
 	for (size_t i = 0; i < vfbs_.size(); ++i) {
 		VirtualFramebuffer *vfb = vfbs_[i];
@@ -1979,10 +1968,10 @@ void FramebufferManagerCommon::ResizeFramebufFBO(VirtualFramebuffer *vfb, int w,
 		break;
 	}
 
-	if ((vfb->usageFlags & FB_USAGE_COLOR_MIXED_DEPTH) && !PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOn) {
+	if ((vfb->usageFlags & FB_USAGE_COLOR_MIXED_DEPTH) && !psp_compat_flags()->ForceLowerResolutionForEffectsOn) {
 		force1x = false;
 	}
-	if (PSP_CoreParameter().compat.flags().Force04154000Download && vfb->fb_address == 0x04154000) {
+	if (psp_compat_flags()->Force04154000Download && vfb->fb_address == 0x04154000) {
 		force1x = true;
 	}
 
@@ -2310,7 +2299,7 @@ bool FramebufferManagerCommon::NotifyFramebufferCopy(u32 src, u32 dst, int size,
 	if (!dstBuffer && srcBuffer && channel != RASTER_DEPTH) {
 		// Note - if we're here, we're in a memcpy, not a block transfer. Not allowing IntraVRAMBlockTransferAllowCreateFB.
 		// Technically, that makes BlockTransferAllowCreateFB a bit of a misnomer.
-		bool allowCreateFB = (PSP_CoreParameter().compat.flags().BlockTransferAllowCreateFB || GetSkipGPUReadbackMode() == SkipGPUReadbackMode::COPY_TO_TEXTURE);
+		bool allowCreateFB = (psp_compat_flags()->BlockTransferAllowCreateFB || GetSkipGPUReadbackMode() == READBACK_TO_TEXTURE);
 		if (allowCreateFB && !(flags & GPUCopyFlag::DISALLOW_CREATE_VFB)) {
 			dstBuffer = CreateRAMFramebuffer(dst, srcBuffer->width, srcBuffer->height, srcBuffer->fb_stride, srcBuffer->fb_format);
 			dstY = 0;
@@ -2365,7 +2354,7 @@ bool FramebufferManagerCommon::NotifyFramebufferCopy(u32 src, u32 dst, int size,
 		// Again we have the problem though that it's doing a lot of small copies here, one for each line.
 		if (srcH == 0 || srcY + srcH > srcBuffer->bufferHeight) {
 			WARN_LOG_ONCE(btdcpyheight, Log::FrameBuf, "Memcpy fbo download %08x -> %08x skipped, %d+%d is taller than %d", src, dst, srcY, srcH, srcBuffer->bufferHeight);
-		} else if (GetSkipGPUReadbackMode() == SkipGPUReadbackMode::NO_SKIP && (!srcBuffer->memoryUpdated || channel == RASTER_DEPTH)) {
+		} else if (GetSkipGPUReadbackMode() == READBACK_ALL && (!srcBuffer->memoryUpdated || channel == RASTER_DEPTH)) {
 			ReadFramebufferToMemory(srcBuffer, 0, srcY, srcBuffer->width, srcH, channel, Draw::ReadbackMode::BLOCK, "BlockTransfer");
 			gstate_c.textureSyncTimeDomain++;
 			srcBuffer->usageFlags = (srcBuffer->usageFlags | FB_USAGE_DOWNLOAD) & ~FB_USAGE_DOWNLOAD_CLEAR;
@@ -2413,7 +2402,7 @@ bool FramebufferManagerCommon::FindTransferFramebuffer(u32 basePtr, int stride_p
 		// Two cases so far of games depending on depth copies: Iron Man in issue #16530 (buffer->buffer)
 		// and also #17878 where a game does ram->buffer to an auto-swizzling (|0x600000) address,
 		// to initialize Z with a pre-rendered depth buffer.
-		if (vfb->z_address == basePtr && vfb->BufferByteStride(RASTER_DEPTH) == byteStride && PSP_CoreParameter().compat.flags().BlockTransferDepth) {
+		if (vfb->z_address == basePtr && vfb->BufferByteStride(RASTER_DEPTH) == byteStride && psp_compat_flags()->BlockTransferDepth) {
 			WARN_LOG_N_TIMES(z_xfer, 5, Log::FrameBuf, "FindTransferFramebuffer: found matching depth buffer, %08x (dest=%d, bpp=%d)", basePtr, (int)destination, bpp);
 			candidate.channel = RASTER_DEPTH;
 			candidate.x_bytes = x_pixels * bpp;
@@ -2776,9 +2765,9 @@ bool FramebufferManagerCommon::NotifyBlockTransferBefore(u32 dstBasePtr, int dst
 
 	if (srcBuffer && !dstBuffer) {
 		// In here, we can't read from dstRect.
-		if (PSP_CoreParameter().compat.flags().BlockTransferAllowCreateFB ||
-			GetSkipGPUReadbackMode() == SkipGPUReadbackMode::COPY_TO_TEXTURE ||
-			(PSP_CoreParameter().compat.flags().IntraVRAMBlockTransferAllowCreateFB &&
+		if (psp_compat_flags()->BlockTransferAllowCreateFB ||
+			GetSkipGPUReadbackMode() == READBACK_TO_TEXTURE ||
+			(psp_compat_flags()->IntraVRAMBlockTransferAllowCreateFB &&
 				(srcRect.vfb && IsVRAMAddress(srcRect.vfb->fb_address)) && IsVRAMAddress(dstBasePtr))) {
 			GEBufferFormat ramFormat;
 			// Try to guess the appropriate format. We only know the bpp from the block transfer command (16 or 32 bit).
@@ -2950,7 +2939,7 @@ bool FramebufferManagerCommon::NotifyBlockTransferBefore(u32 dstBasePtr, int dst
 		// NotifyBlockTransferAfter will take care of the rest.
 		return false;
 	} else if (srcBuffer) {
-		if (width == 48 && height == 48 && srcY == 224 && srcX == 432 && PSP_CoreParameter().compat.flags().TacticsOgreEliminateDebugReadback) {
+		if (width == 48 && height == 48 && srcY == 224 && srcX == 432 && psp_compat_flags()->TacticsOgreEliminateDebugReadback) {
 			return false;
 		}
 
@@ -2959,7 +2948,7 @@ bool FramebufferManagerCommon::NotifyBlockTransferBefore(u32 dstBasePtr, int dst
 			srcBasePtr, srcRect.x_bytes / bpp, srcRect.y, srcStride,
 			dstBasePtr, dstRect.x_bytes / bpp, dstRect.y, dstStride);
 		FlushBeforeCopy();
-		if (GetSkipGPUReadbackMode() == SkipGPUReadbackMode::NO_SKIP && srcRect.vfb && !srcRect.vfb->memoryUpdated) {
+		if (GetSkipGPUReadbackMode() == READBACK_ALL && srcRect.vfb && !srcRect.vfb->memoryUpdated) {
 			const int srcBpp = BufferFormatBytesPerPixel(srcRect.vfb->fb_format);
 			const float srcXFactor = (float)bpp / srcBpp;
 			const bool tooTall = srcY + srcRect.h > srcRect.vfb->bufferHeight;
@@ -2980,11 +2969,11 @@ bool FramebufferManagerCommon::NotifyBlockTransferBefore(u32 dstBasePtr, int dst
 	}
 }
 
-SkipGPUReadbackMode FramebufferManagerCommon::GetSkipGPUReadbackMode() {
-	if (PSP_CoreParameter().compat.flags().ForceEnableGPUReadback) {
-		return SkipGPUReadbackMode::NO_SKIP;
+int FramebufferManagerCommon::GetSkipGPUReadbackMode() {
+	if (psp_compat_flags()->ForceEnableGPUReadback) {
+		return READBACK_ALL;
 	} else {
-		return (SkipGPUReadbackMode)g_Config.iSkipGPUReadbackMode;
+		return g_Config.iSkipGPUReadbackMode;
 	}
 }
 
@@ -2997,7 +2986,7 @@ void FramebufferManagerCommon::NotifyBlockTransferAfter(u32 dstBasePtr, int dstS
 		if (isPrevDisplayBuffer || isDisplayBuffer) {
 			FlushBeforeCopy();
 			// HACK
-			DrawFramebufferToOutput(displayLayoutConfigCopy_, GetPointerUnchecked(dstBasePtr), dstStride, displayFormat_);
+			DrawFramebufferToOutput(GetPointerUnchecked(dstBasePtr), dstStride, displayFormat_);
 			return;
 		}
 	}
@@ -3056,22 +3045,22 @@ void FramebufferManagerCommon::SetSafeSize(int w, int h) {
 }
 
 void FramebufferManagerCommon::NotifyDisplayResized() {
-	pixelWidth_ = PSP_CoreParameter().pixelWidth;
-	pixelHeight_ = PSP_CoreParameter().pixelHeight;
+	pixelWidth_ = g_CoreParameter.pixelWidth;
+	pixelHeight_ = g_CoreParameter.pixelHeight;
 	presentation_->UpdateDisplaySize(pixelWidth_, pixelHeight_);
 
 	INFO_LOG(Log::G3D, "FramebufferManagerCommon::NotifyDisplayResized: %dx%d", pixelWidth_, pixelHeight_);
 
 }
 
-void FramebufferManagerCommon::NotifyRenderResized(const DisplayLayoutConfig &config, int msaaLevel) {
+void FramebufferManagerCommon::NotifyRenderResized(int msaaLevel) {
 	gstate_c.skipDrawReason &= ~SKIPDRAW_NON_DISPLAYED_FB;
 
 	int w, h, scaleFactor;
-	presentation_->CalculateRenderResolution(config, &w, &h, &scaleFactor);
-	PSP_CoreParameter().renderWidth = w;
-	PSP_CoreParameter().renderHeight = h;
-	PSP_CoreParameter().renderScaleFactor = scaleFactor;
+	presentation_->CalculateRenderResolution(&w, &h, &scaleFactor);
+	g_CoreParameter.renderWidth = w;
+	g_CoreParameter.renderHeight = h;
+	g_CoreParameter.renderScaleFactor = scaleFactor;
 
 	if (draw_ && UpdateRenderSize(msaaLevel)) {
 		draw_->StopThreads();
@@ -3404,7 +3393,7 @@ void FramebufferManagerCommon::DeviceRestore(Draw::DrawContext *draw) {
 	Make2DPipelines();
 }
 
-void FramebufferManagerCommon::DrawActiveTexture(float x, float y, float w, float h, float destW, float destH, float u0, float v0, float u1, float v1, int uvRotation, int flags) {
+void FramebufferManagerCommon::DrawActiveTexture(float x, float y, float w, float h, float destW, float destH, float u0, float v0, float u1, float v1, int flags) {
 	// Will be drawn as a strip.
 	Draw2DVertex coord[4] = {
 		{x,     y,     u0, v0},
@@ -3413,40 +3402,11 @@ void FramebufferManagerCommon::DrawActiveTexture(float x, float y, float w, floa
 		{x,     y + h, u0, v1},
 	};
 
-	if (uvRotation != ROTATION_LOCKED_HORIZONTAL) {
-		float temp[8];
-		int rotation = 0;
-		switch (uvRotation) {
-		case ROTATION_LOCKED_HORIZONTAL180: rotation = 2; break;
-		case ROTATION_LOCKED_VERTICAL: rotation = 1; break;
-		case ROTATION_LOCKED_VERTICAL180: rotation = 3; break;
-		}
-		for (int i = 0; i < 4; i++) {
-			temp[i * 2] = coord[((i + rotation) & 3)].u;
-			temp[i * 2 + 1] = coord[((i + rotation) & 3)].v;
-		}
-
-		for (int i = 0; i < 4; i++) {
-			coord[i].u = temp[i * 2];
-			coord[i].v = temp[i * 2 + 1];
-		}
-	}
-
 	const float invDestW = 2.0f / destW;
 	const float invDestH = 2.0f / destH;
 	for (int i = 0; i < 4; i++) {
 		coord[i].x = coord[i].x * invDestW - 1.0f;
 		coord[i].y = coord[i].y * invDestH - 1.0f;
-	}
-
-	if ((flags & DRAWTEX_TO_BACKBUFFER) && g_display.rotation != DisplayRotation::ROTATE_0) {
-		for (int i = 0; i < 4; i++) {
-			// backwards notation, should fix that...
-			Lin::Vec3 pos = Lin::Vec3(coord[i].x, coord[i].y, 0.0);
-			pos = pos * g_display.rot_matrix;
-			coord[i].x = pos.x;
-			coord[i].y = pos.y;
-		}
 	}
 
 	// Rearrange to strip form.

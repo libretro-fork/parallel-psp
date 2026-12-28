@@ -22,11 +22,9 @@
 #include <cstring>
 #include "Common/GPU/thin3d.h"
 
-#include "Common/System/Display.h"
-#include "Common/Math/geom2d.h"
 #include "Common/Log.h"
 #include "Core/Config.h"
-#include "Core/ConfigValues.h"
+#include "Core/Config.h"
 #include "Core/System.h"
 #include "GPU/Common/PresentationCommon.h"
 #include "GPU/GPUState.h"
@@ -37,104 +35,27 @@ struct Vertex {
 	uint32_t rgba;
 };
 
-static bool g_overrideScreenBounds;
-static Bounds g_screenBounds;
-
-FRect GetScreenFrame(float pixelWidth, float pixelHeight) {
-	FRect rc = FRect{
-		0.0f,
-		0.0f,
-		pixelWidth,
-		pixelHeight,
-	};
-
-	if (g_overrideScreenBounds) {
-		// Set rectangle to match central node. Here we ignore bIgnoreScreenInsets.
-		rc.x = g_screenBounds.x;
-		rc.y = g_screenBounds.y;
-		rc.w = g_screenBounds.w;
-		rc.h = g_screenBounds.h;
-	}
-
-	return rc;
-}
-
-void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, float origW, float origH, const FRect &frame, int rotation) {
-	float outW;
-	float outH;
-
-	bool rotated = rotation == ROTATION_LOCKED_VERTICAL || rotation == ROTATION_LOCKED_VERTICAL180;
-
-	bool stretch = config.bDisplayStretch && !config.bDisplayIntegerScale;
-
-	float offsetX = config.fDisplayOffsetX;
-	float offsetY = config.fDisplayOffsetY;
-
-	float scale = config.fDisplayScale;
-	float aspectRatioAdjust = config.fDisplayAspectRatio;
-
-	float origRatio = !rotated ? origW / origH : origH / origW;
-	float frameRatio = frame.w / frame.h;
-
-	if (stretch) {
-		// Automatically set aspect ratio to match the display, IF the rotation matches the output display ratio! Otherwise, just
-		// ignore it because actually stretching will just look silly.
-		if (rotated == (g_display.GetDeviceOrientation() == DeviceOrientation::Portrait)) {
-			origRatio = frameRatio;
-		} else {
-			origRatio *= aspectRatioAdjust;
-		}
-	} else {
-		origRatio *= aspectRatioAdjust;
-	}
-
-	float scaledWidth = frame.w * scale;
-	float scaledHeight = frame.h * scale;
+// Where the picture goes in the frontend's: as large as it fits, in the middle.
+void CalculateDisplayOutputRect(FRect *rc, float pixelWidth, float pixelHeight) {
+	const float origRatio = 480.0f / 272.0f;
+	const float frameRatio = pixelWidth / pixelHeight;
+	float outW = pixelWidth;
+	float outH = pixelHeight;
 
 	if (origRatio > frameRatio) {
-		// Image is wider than frame. Center vertically.
-		outW = scaledWidth;
-		outH = scaledWidth / origRatio;
+		outH = pixelWidth / origRatio;
 	} else {
-		// Image is taller than frame. Center horizontally.
-		outW = scaledHeight * origRatio;
-		outH = scaledHeight;
+		outW = pixelHeight * origRatio;
 	}
 
-	// Ye olde 1080p hack: If everything is setup to exactly cover the screen (defaults), and the screen display aspect ratio is 16:9,
-	// cut off one line from the top and bottom.
-	if (scale == 1.0f && aspectRatioAdjust == 1.0f && offsetX == 0.5f && offsetY == 0.5f && g_Config.bDisplayCropTo16x9) {
-		if (fabsf(frame.w / frame.h - 16.0f / 9.0f) < 0.0001f) {
-			outW *= 272.0f / 270.0f;
-			outH *= 272.0f / 270.0f;
-		}
+	// Ye olde 1080p hack: If the display aspect ratio is 16:9, cut off one line from the top and bottom.
+	if (g_Config.bDisplayCropTo16x9 && fabsf(frameRatio - 16.0f / 9.0f) < 0.0001f) {
+		outW *= 272.0f / 270.0f;
+		outH *= 272.0f / 270.0f;
 	}
 
-	if (config.bDisplayIntegerScale) {
-		float wDim = 480.0f;
-		if (rotated) {
-			wDim = 272.0f;
-		}
-
-		int zoom = g_Config.iInternalResolution;
-		if (zoom == 0) {
-			// Auto (1:1) mode, not super meaningful with integer scaling, but let's do something that makes
-			// some sense. use the longest dimension, just to have something. round down.
-			if (!config.InternalRotationIsPortrait()) {
-				zoom = (PSP_CoreParameter().pixelWidth) / 480;
-			} else {
-				zoom = (PSP_CoreParameter().pixelHeight) / 480;
-			}
-		}
-		// If integer scaling, limit ourselves to even multiples of the rendered resolution,
-		// to make sure all the pixels are square.
-		wDim *= zoom;
-		outW = std::max(1.0f, floorf(outW / wDim)) * wDim;
-		outH = outW / origRatio;
-	}
-
-	rc->x = floorf(frame.x + frame.w * offsetX - outW * 0.5f);
-	rc->y = floorf(frame.y + frame.h * offsetY - outH * 0.5f);
+	rc->x = floorf(pixelWidth * 0.5f - outW * 0.5f);
+	rc->y = floorf(pixelHeight * 0.5f - outH * 0.5f);
 	rc->w = floorf(outW);
 	rc->h = floorf(outH);
 }
@@ -145,32 +66,6 @@ PresentationCommon::PresentationCommon(Draw::DrawContext *draw) : draw_(draw) {
 
 PresentationCommon::~PresentationCommon() {
 	DestroyDeviceObjects();
-}
-
-void PresentationCommon::GetCardboardSettings(const DisplayLayoutConfig &config, CardboardSettings *cardboardSettings) const {
-	if (!config.bEnableCardboardVR) {
-		cardboardSettings->enabled = false;
-		return;
-	}
-
-	// Calculate Cardboard Settings
-	float cardboardScreenScale = config.iCardboardScreenSize / 100.0f;
-	float cardboardScreenWidth = pixelWidth_ / 2.0f * cardboardScreenScale;
-	float cardboardScreenHeight = pixelHeight_ * cardboardScreenScale;
-	float cardboardMaxXShift = (pixelWidth_ / 2.0f - cardboardScreenWidth) / 2.0f;
-	float cardboardUserXShift = config.iCardboardXShift / 100.0f * cardboardMaxXShift;
-	float cardboardLeftEyeX = cardboardMaxXShift + cardboardUserXShift;
-	float cardboardRightEyeX = pixelWidth_ / 2.0f + cardboardMaxXShift - cardboardUserXShift;
-	float cardboardMaxYShift = pixelHeight_ / 2.0f - cardboardScreenHeight / 2.0f;
-	float cardboardUserYShift = config.iCardboardYShift / 100.0f * cardboardMaxYShift;
-	float cardboardScreenY = cardboardMaxYShift + cardboardUserYShift;
-
-	cardboardSettings->enabled = true;
-	cardboardSettings->leftEyeXPosition = cardboardLeftEyeX;
-	cardboardSettings->rightEyeXPosition = cardboardRightEyeX;
-	cardboardSettings->screenYPosition = cardboardScreenY;
-	cardboardSettings->screenWidth = cardboardScreenWidth;
-	cardboardSettings->screenHeight = cardboardScreenHeight;
 }
 
 void PresentationCommon::DeviceLost() {
@@ -293,30 +188,19 @@ void PresentationCommon::BindSource(int binding) {
 	}
 }
 
-void PresentationCommon::PrepareOutput(const DisplayLayoutConfig &config, OutputFlags flags, int uvRotation, float u0, float v0, float u1, float v1) {
+void PresentationCommon::PrepareOutput(OutputFlags flags, float u0, float v0, float u1, float v1) {
 	draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
 
 	outputFlags_ = flags;
 
-	int pixelWidth = pixelWidth_;
-	int pixelHeight = pixelHeight_;
-
-	// These are the output coordinates.
-	FRect frame = GetScreenFrame((float)pixelWidth, (float)pixelHeight);
-	// Note: In cardboard mode, we halve the width here to compensate
-	// for splitting the window in half, while still reusing normal centering.
-	if (config.bEnableCardboardVR) {
-		frame.w /= 2.0;
-		pixelWidth /= 2;
-	}
-	CalculateDisplayOutputRect(config, &rc_, 480.0f, 272.0f, frame, uvRotation);
+	CalculateDisplayOutputRect(&rc_, (float)pixelWidth_, (float)pixelHeight_);
 
 	if (!srcTexture_ && !srcFramebuffer_) {
 		// Presenting blank. We still computed the output rectangle.
 		return;
 	}
 
-	if (GetGPUBackend() == GPUBackend::DIRECT3D9) {
+	if (g_Config.iGPUBackend == GPU_BACKEND_DIRECT3D9) {
 		rc_.x -= 0.5f;
 		rc_.y -= 0.5f;
 	}
@@ -329,43 +213,11 @@ void PresentationCommon::PrepareOutput(const DisplayLayoutConfig &config, Output
 	};
 
 	// Rescale X, Y to normalized coordinate system.
-	float invDestW = 2.0f / pixelWidth;
-	float invDestH = 2.0f / pixelHeight;
+	float invDestW = 2.0f / pixelWidth_;
+	float invDestH = 2.0f / pixelHeight_;
 	for (int i = 0; i < 4; i++) {
 		verts[i].x = verts[i].x * invDestW - 1.0f;
 		verts[i].y = verts[i].y * invDestH - 1.0f;
-	}
-
-	if (uvRotation != ROTATION_LOCKED_HORIZONTAL) {
-		struct {
-			float u;
-			float v;
-		} temp[4];
-		int rotation = 0;
-		// Vertical and Vertical180 needed swapping after we changed the coordinate system.
-		switch (uvRotation) {
-		case ROTATION_LOCKED_HORIZONTAL180: rotation = 2; break;
-		case ROTATION_LOCKED_VERTICAL: rotation = 3; break;
-		case ROTATION_LOCKED_VERTICAL180: rotation = 1; break;
-		}
-
-		// If we flipped, we rotate the other way.
-		if ((flags & OutputFlags::BACKBUFFER_FLIPPED)) {
-			if ((rotation & 1) != 0)
-				rotation ^= 2;
-		}
-
-		static int rotLookup[4] = {0, 1, 3, 2};
-
-		for (int i = 0; i < 4; i++) {
-			int otherI = rotLookup[(rotLookup[i] + rotation) & 3];
-			temp[i].u = verts[otherI].u;
-			temp[i].v = verts[otherI].v;
-		}
-		for (int i = 0; i < 4; i++) {
-			verts[i].u = temp[i].u;
-			verts[i].v = temp[i].v;
-		}
 	}
 
 	if (flags & OutputFlags::PILLARBOX) {
@@ -392,7 +244,7 @@ void PresentationCommon::PrepareOutput(const DisplayLayoutConfig &config, Output
 	}
 }
 
-void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
+void PresentationCommon::CopyToOutput() {
 	bool useNearest = outputFlags_ & OutputFlags::NEAREST;
 	draw_->SetScissorRect(0, 0, pixelWidth_, pixelHeight_);
 
@@ -407,7 +259,7 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 	draw_->BindPipeline(pipeline);
 	BindSource(0);
 	Draw::VsTexColUB ub{};
-	memcpy(ub.WorldViewProj, g_display.rot_matrix.m, sizeof(float) * 16);
+	ub.WorldViewProj[0] = ub.WorldViewProj[5] = ub.WorldViewProj[10] = ub.WorldViewProj[15] = 1.0f;
 	draw_->UpdateDynamicUniformBuffer(&ub, sizeof(ub));
 
 	draw_->BindVertexBuffer(vdata_, 0);
@@ -415,25 +267,8 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 	Draw::SamplerState *sampler = useNearest ? samplerNearest_ : samplerLinear_;
 	draw_->BindSamplerStates(0, 1, &sampler);
 
-	auto setViewport = [&](float x, float y, float w, float h) {
-		Draw::Viewport viewport{ x, y, w, h, 0.0f, 1.0f };
-		draw_->SetViewport(viewport);
-	};
-
-	CardboardSettings cardboardSettings;
-	GetCardboardSettings(config, &cardboardSettings);
-	if (cardboardSettings.enabled) {
-		// This is what the left eye sees.
-		setViewport(cardboardSettings.leftEyeXPosition, cardboardSettings.screenYPosition, cardboardSettings.screenWidth, cardboardSettings.screenHeight);
-		draw_->Draw(4, 0);
-
-		// And this is the right eye, unless they're a pirate.
-		setViewport(cardboardSettings.rightEyeXPosition, cardboardSettings.screenYPosition, cardboardSettings.screenWidth, cardboardSettings.screenHeight);
-		draw_->Draw(4, 0);
-	} else {
-		setViewport(0.0f, 0.0f, (float)pixelWidth_, (float)pixelHeight_);
-		draw_->Draw(4, 0);
-	}
+	draw_->SetViewport(Draw::Viewport{ 0.0f, 0.0f, (float)pixelWidth_, (float)pixelHeight_, 0.0f, 1.0f });
+	draw_->Draw(4, 0);
 
 	DoRelease(srcFramebuffer_);
 	DoRelease(srcTexture_);
@@ -444,22 +279,15 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 	presentedThisFrame_ = true;
 }
 
-void PresentationCommon::CalculateRenderResolution(const DisplayLayoutConfig &config, int *width, int *height, int *scaleFactor) const {
+void PresentationCommon::CalculateRenderResolution(int *width, int *height, int *scaleFactor) const {
 	// In auto mode (zoom == 0), round up to an integer zoom factor for the render size.
 	int zoom = g_Config.iInternalResolution;
 	if (zoom == 0) {
-		// auto mode, use the longest dimension
-		if (!config.InternalRotationIsPortrait()) {
-			zoom = (PSP_CoreParameter().pixelWidth + 479) / 480;
-		} else {
-			zoom = (PSP_CoreParameter().pixelHeight + 479) / 480;
-		}
+		zoom = (g_CoreParameter.pixelWidth + 479) / 480;
 	}
 	if (zoom <= 1)
 		zoom = 1;
 
-	// Note: We previously checked g_Config.IsPortrait (internal rotation) here but that was wrong -
-	// we still render at 480x272 * zoom.
 	*width = 480 * zoom;
 	*height = 272 * zoom;
 

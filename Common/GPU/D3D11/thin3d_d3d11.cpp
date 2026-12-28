@@ -9,7 +9,6 @@
 #include <dxgi.h>
 #include <d3d11.h>
 #endif
-#include "Common/System/Display.h"
 
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/Data/Convert/SmallDataConvert.h"
@@ -509,28 +508,18 @@ void D3D11DrawContext::Present() {
 }
 
 void D3D11DrawContext::SetViewport(const Viewport &viewport) {
-	DisplayRect<float> rc{ viewport.TopLeftX , viewport.TopLeftY, viewport.Width, viewport.Height };
-	if (curRenderTargetView_.Get() == bbRenderTargetView_)  // Only the backbuffer is actually rotated wrong!
-		RotateRectToDisplay(rc, curRTWidth_, curRTHeight_);
 	D3D11_VIEWPORT vp;
-	vp.TopLeftX = rc.x;
-	vp.TopLeftY = rc.y;
-	vp.Width = rc.w;
-	vp.Height = rc.h;
+	vp.TopLeftX = viewport.TopLeftX;
+	vp.TopLeftY = viewport.TopLeftY;
+	vp.Width = viewport.Width;
+	vp.Height = viewport.Height;
 	vp.MinDepth = viewport.MinDepth;
 	vp.MaxDepth = viewport.MaxDepth;
 	context_->RSSetViewports(1, &vp);
 }
 
 void D3D11DrawContext::SetScissorRect(int left, int top, int width, int height) {
-	DisplayRect<float> frc{ (float)left, (float)top, (float)width, (float)height };
-	if (curRenderTargetView_.Get() == bbRenderTargetView_)  // Only the backbuffer is actually rotated wrong!
-		RotateRectToDisplay(frc, curRTWidth_, curRTHeight_);
-	D3D11_RECT rc{};
-	rc.left = (INT)frc.x;
-	rc.top = (INT)frc.y;
-	rc.right = (INT)(frc.x + frc.w);
-	rc.bottom = (INT)(frc.y + frc.h);
+	D3D11_RECT rc{ (LONG)left, (LONG)top, (LONG)(left + width), (LONG)(top + height) };
 	context_->RSSetScissorRects(1, &rc);
 }
 

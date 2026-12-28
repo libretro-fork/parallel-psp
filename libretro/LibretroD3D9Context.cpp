@@ -6,7 +6,7 @@
 #include <initguid.h>
 #include "Common/Log.h"
 #include "Common/GPU/D3D9/D3D9StateCache.h"
-#include "Core/ConfigValues.h"
+#include "Core/Config.h"
 #include "GPU/GPUCommon.h"
 #include "libretro/LibretroD3D9Context.h"
 
@@ -19,7 +19,7 @@ bool LibretroD3D9Context::InitAPI(void *, std::string *, std::string *) {
 	if (!InitHW(false)) {
 		return false;
 	}
-	g_Config.iGPUBackend = (int)GPUBackend::DIRECT3D9;
+	g_Config.iGPUBackend = GPU_BACKEND_DIRECT3D9;
 	return true;
 }
 
@@ -162,8 +162,8 @@ void LibretroD3D9Context::FrameBegin() {
 	LockGPU();
 	frameSlot_ = (int)index;
 	Slot &slot = slots_[index];
-	const unsigned width = PSP_CoreParameter().pixelWidth;
-	const unsigned height = PSP_CoreParameter().pixelHeight;
+	const unsigned width = g_CoreParameter.pixelWidth;
+	const unsigned height = g_CoreParameter.pixelHeight;
 	if ((slot.width != width || slot.height != height) && boundSlot_ == (int)index) {
 		LostBackbuffer();
 	}
@@ -193,5 +193,5 @@ void LibretroD3D9Context::SwapBuffers() {
 		frameSlot_ = -1;
 		UnlockGPU();
 	}
-	video_cb(presented ? RETRO_HW_FRAME_BUFFER_VALID : nullptr, PSP_CoreParameter().pixelWidth, PSP_CoreParameter().pixelHeight, 0);
+	video_cb(presented ? RETRO_HW_FRAME_BUFFER_VALID : nullptr, g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight, 0);
 }

@@ -27,7 +27,7 @@
 
 #include "Core/CompatFlags.h"
 #include "Core/ConfigC.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/HLE/ErrorCodes.h"
@@ -1949,7 +1949,7 @@ static u32 emulator_devctl(int cmd, u32 argAddr, int argLen, u32 outPtr)
 		return devctl_ok();
 	case EMULATOR_DEVCTL__GET_ASPECT_RATIO:
 		if (has_out)
-			WriteUnchecked_Float(config_display_aspect(), outPtr);
+			WriteUnchecked_Float(480.0f / 272.0f, outPtr);
 		return devctl_ok();
 	case EMULATOR_DEVCTL__GET_HAS_DISPLAY:
 	case EMULATOR_DEVCTL__GET_SCALE:

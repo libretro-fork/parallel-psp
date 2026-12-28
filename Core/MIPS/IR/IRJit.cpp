@@ -53,7 +53,6 @@ IRJit::IRJit(MIPSState *mipsState, bool actualJit) : frontend_(mips_has_default_
 	jo.optimizeForInterpreter = !actualJit;
 
 	IROptions opts{};
-	opts.disableFlags = g_Config.uJitDisableFlags;
 #if PPSSPP_ARCH(RISCV64)
 	// Assume RISC-V always has very slow unaligned memory accesses.
 	opts.unalignedLoadStore = false;
@@ -158,7 +157,7 @@ void IRJit::RunLoopUntil(u64 globalticks) {
 		// RestoreRoundingMode(true);
 		coretiming_advance();
 		// ApplyRoundingMode(true);
-		if (coreState != 0) {
+		if (CORE_STATE() != 0) {
 			break;
 		}
 
@@ -182,7 +181,7 @@ void IRJit::RunLoopUntil(u64 globalticks) {
 				if (!IsValid4AlignedAddress(mips->pc)) {
 					int blockNum = blocks_.GetBlockNumFromIRArenaOffset(offset);
 					IRBlock *block = blocks_.GetBlockUnchecked(blockNum);
-					Core_ExecException(mips->pc, block->GetOriginalStart(), ExecExceptionType::JUMP);
+					Core_ExecException(mips->pc, block->GetOriginalStart(), EXEC_EXCEPTION_JUMP);
 					break;
 				}
 			} else {

@@ -78,14 +78,12 @@ void adhoc_sockets_free(void)
 
 void adhoc_sockets_start(void)
 {
-	const int mode = config_adhoc_relay();
-
 	relay_failing  = false;
 	relay_disabled = false;
 	relay_first    = true;
 	portOffset     = (u16)config_adhoc_port_offset();
 	adhocOverLink  = adhoclink_active() != 0;
-	serverHasRelay = mode == ADHOC_RELAY_AUTO ? adhoc_server_has_relay(config_adhoc_server()) : mode == ADHOC_RELAY_ON;
+	serverHasRelay = adhoc_server_has_relay(config_adhoc_server());
 	/* Consoles that a frontend runs together are in one room: no server, no relay. */
 	if (adhocOverLink)
 	{

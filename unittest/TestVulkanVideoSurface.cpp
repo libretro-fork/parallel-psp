@@ -16,7 +16,6 @@
 #include "ppsspp_config.h"
 #include "unittest/UnitTest.h"
 #include "Common/GPU/GraphicsContext.h"
-#include "Common/System/Display.h"
 #include "Common/GPU/thin3d_create.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
 #include "Common/GPU/Vulkan/VulkanGraphicsContext.h"
@@ -25,8 +24,8 @@
 #include "Common/GPU/Vulkan/VulkanMemory.h"
 #include "Common/GPU/Vulkan/VulkanRenderManager.h"
 #include "Core/Config.h"
-#include "Core/ConfigValues.h"
-#include "Core/CoreParameter.h"
+#include "Core/Config.h"
+#include "Core/System.h"
 #include "Core/HW/VideoMemory.h"
 #include "Core/HW/TiledVideoSurface.h"
 #include "Core/HLE/sceVideocodec.h"
@@ -35,6 +34,7 @@
 #include "Core/MemMapC.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/System.h"
+#include "GPU/GPUC.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 
@@ -83,7 +83,7 @@ struct Context : GraphicsContext {
 			auto *manager = (VulkanRenderManager *)draw->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
 			manager->StopThreads();
 		}
-		if (gpu) GPU_Shutdown();
+		if (gpu) gpu_stop();
 		if (draw) draw->HandleEvent(Draw::Event::LOST_BACKBUFFER, 64, 32);
 		if (converted) converted->Release();
 		y.reset(); uv.reset();
@@ -124,15 +124,15 @@ bool TestVulkanVideoSurface() {
 	std::string error;
 	EXPECT_TRUE(VulkanLoad(&error));
 	Context context;
-	VulkanContext::CreateInfo info{"VideoSurfaceTest", 1, (VulkanInitFlags)0, ""};
+	VulkanContext::CreateInfo info{"VideoSurfaceTest", 1, (VulkanInitFlags)0};
 	EXPECT_TRUE(context.vulkan.CreateInstance(info) == VK_SUCCESS);
 	EXPECT_TRUE(context.vulkan.CreateDevice(context.vulkan.GetBestPhysicalDevice(),
 		{VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME}, nullptr, CreateDevice) == VK_SUCCESS);
 	context.device = true;
 	EXPECT_TRUE(context.vulkan.ChooseGraphicsQueueWithoutSurface());
-	SetGPUBackend(GPUBackend::VULKAN);
+	g_Config.iGPUBackend = GPU_BACKEND_VULKAN;
 	g_Config.iInflightFrames = 2;
-	PSP_CoreParameter().gpuCore = GPUCORE_VULKAN;
+	g_CoreParameter.gpuCore = GPUCORE_VULKAN;
 	EXPECT_TRUE(CreateVulkanOffscreenPresentation(&context.vulkan, 64, 32));
 	context.draw = Draw::T3DCreateVulkanContext(&context.vulkan, true);
 	EXPECT_TRUE(context.draw && context.draw->CreatePresets());
@@ -205,12 +205,12 @@ bool TestVulkanVideoSurface() {
 	if (CanDeferVideoMemory()) {
 		g_Config.iInternalResolution = 1;
 		g_Config.bSkipBufferEffects = false;
-		PSP_CoreParameter().renderWidth = 480;
-		PSP_CoreParameter().renderHeight = 272;
-		PSP_CoreParameter().renderScaleFactor = 1;
-		EXPECT_TRUE(GPU_Init(GPUCORE_VULKAN, &context, context.draw));
-		gpu->FinishInitOnMainThread();
-		gpu->BeginHostFrame(g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation()));
+		g_CoreParameter.renderWidth = 480;
+		g_CoreParameter.renderHeight = 272;
+		g_CoreParameter.renderScaleFactor = 1;
+		gpu_context = &context;
+		EXPECT_TRUE(gpu_start(GPUCORE_VULKAN));
+		gpu->BeginHostFrame();
 		EXPECT_TRUE(gpu->GetFramebufferManagerCommon()->UseBufferedRendering());
 		const u32 address = 0x08810080, size = stride * height * 4;
 		memset(GetPointerWriteUnchecked(address), 0xA5, size);
@@ -262,7 +262,7 @@ bool TestVulkanVideoSurface() {
 		EXPECT_EQ_MEM(GetPointerUnchecked(vram), expected.data(), width * 4);
 		context.draw->BeginFrame(Draw::DebugFlags::NONE);
 		context.frame = true;
-		gpu->BeginHostFrame(g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation()));
+		gpu->BeginHostFrame();
 		gpuStats.ResetFrame();
 		frame.width = 32; frame.height = 16; frame.done_value = 2;
 		Draw::Texture *tiled = context.draw->ImportVideoFrame(frame);
@@ -298,19 +298,19 @@ bool TestVulkanVideoSurface() {
 		printf("Video surfaces: GPU replacements avoid readback; RGB/YUV RAM aliases, CPU writes, padding and between-frame materialization pass\n");
 		EXPECT_TRUE(gpu->GetVideoDrawContext() == context.draw);
 		gpu->EndHostFrame();
-		GPU_Shutdown();
+		gpu_stop();
 	}
 	// The software renderer, on the same draw context, keeps video in RAM: it reads textures on its
 	// worker threads, where a page left to the GPU can't be filled. Taking frames to the GPU for it
 	// crashed games once their intro video played.
 	if (gpu) {
 		gpu->EndHostFrame();
-		GPU_Shutdown();
+		gpu_stop();
 	}
-	EXPECT_TRUE(GPU_Init(GPUCORE_SOFTWARE, &context, context.draw));
-	gpu->FinishInitOnMainThread();
+	gpu_context = &context;
+	EXPECT_TRUE(gpu_start(GPUCORE_SOFTWARE));
 	EXPECT_TRUE(!gpu->GetVideoDrawContext());
 	EXPECT_TRUE(gpu->GetDrawContext() == context.draw);
-	GPU_Shutdown();
+	gpu_stop();
 	return true;
 }

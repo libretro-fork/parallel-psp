@@ -23,7 +23,7 @@
 #include "Common/GPU/OpenGL/GLFeatures.h"
 #include "Common/GPU/ShaderWriter.h"
 #include "Common/GPU/thin3d.h"
-#include "Core/Compatibility.h"
+#include "Core/CompatFlags.h"
 #include "Core/Config.h"
 #include "Core/System.h"
 #include "GPU/Common/GPUStateUtils.h"
@@ -126,7 +126,7 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		return false;
 	}
 
-	bool flatBug = bugs.Has(Draw::Bugs::BROKEN_FLAT_IN_SHADER) && g_Config.bVendorBugChecksEnabled;
+	bool flatBug = bugs.Has(Draw::Bugs::BROKEN_FLAT_IN_SHADER);
 
 	bool doFlatShading = id.Bit(FS_BIT_FLATSHADE) && !flatBug;
 	if (doFlatShading) {

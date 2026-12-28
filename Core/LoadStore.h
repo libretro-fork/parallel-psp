@@ -35,7 +35,8 @@ typedef struct
 extern "C" {
 #endif
 
-/* False for any other instruction. */
+/* False for any other instruction. On x86 it can be of any length. */
+bool load_store_x86(const u8 *code, load_store_t *info);
 bool load_store_arm64(u32 op, load_store_t *info);
 bool load_store_riscv(u32 op, load_store_t *info);
 bool load_store_loongarch(u32 op, load_store_t *info);

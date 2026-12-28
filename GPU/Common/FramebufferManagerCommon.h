@@ -31,7 +31,7 @@
 #include "Common/Log.h"
 #include "Common/GPU/thin3d.h"
 #include "Core/Config.h"
-#include "Core/ConfigValues.h"
+#include "Core/Config.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUDefinitions.h"
 #include "GPU/ge_constants.h"
@@ -298,7 +298,6 @@ class DrawEngineCommon;
 class PresentationCommon;
 class ShaderManagerCommon;
 class TextureCacheCommon;
-struct DisplayLayoutConfig;
 
 class FramebufferManagerCommon {
 public:
@@ -318,7 +317,7 @@ public:
 	}
 
 	void Init(int msaaLevel);
-	virtual void BeginFrame(const DisplayLayoutConfig &config);
+	virtual void BeginFrame();
 	void SetDisplayFramebuffer(u32 framebuf, u32 stride, GEBufferFormat format);
 	void DestroyFramebuf(VirtualFramebuffer *v);
 
@@ -352,9 +351,9 @@ public:
 	std::vector<LostFramebuffer> &LostFramebuffers() {
 		return lostFramebuffers_;
 	}
-	void PrepareCopyDisplayToOutput(const DisplayLayoutConfig &config, bool reallyDirty);
+	void PrepareCopyDisplayToOutput(bool reallyDirty);
 	bool ReplaceLostFramebuffer(u32 addr, VirtualFramebuffer **vfb) const;
-	void CopyDisplayToOutput(const DisplayLayoutConfig &config);
+	void CopyDisplayToOutput();
 
 	bool NotifyFramebufferCopy(u32 src, u32 dest, int size, GPUCopyFlag flags, u32 skipDrawReason);
 	void PerformWriteFormattedFromMemory(u32 addr, int size, int width, GEBufferFormat fmt);
@@ -383,7 +382,7 @@ public:
 	void ReadFramebufferToMemory(VirtualFramebuffer *vfb, int x, int y, int w, int h, RasterChannel channel, Draw::ReadbackMode mode, const char *tag = "FramebufferMemoryRead");
 
 	void DownloadFramebufferForClut(u32 fb_address, u32 loadBytes);
-	bool DrawFramebufferToOutput(const DisplayLayoutConfig &config, const u8 *srcPixels, int srcStride, GEBufferFormat srcPixelFormat);
+	bool DrawFramebufferToOutput(const u8 *srcPixels, int srcStride, GEBufferFormat srcPixelFormat);
 
 	// TODO: Should split into one that uses config, and one that doesn't.
 	void DrawPixels(VirtualFramebuffer *vfb, int dstX, int dstY, const u8 *srcPixels, GEBufferFormat srcPixelFormat, int srcStride, int width, int height, RasterChannel channel, const char *tag);
@@ -448,7 +447,7 @@ public:
 	}
 	void SetSafeSize(int w, int h);
 
-	void NotifyRenderResized(const DisplayLayoutConfig &config, int msaaLevel);
+	void NotifyRenderResized(int msaaLevel);
 	virtual void NotifyDisplayResized();
 
 
@@ -500,11 +499,6 @@ public:
 
 	bool PresentedThisFrame() const;
 
-	// Hack, only needed for non-buffered rendering.
-	const DisplayLayoutConfig &GetDisplayLayoutConfigCopy() const {
-		return displayLayoutConfigCopy_;
-	}
-
 protected:
 	virtual void ReadbackFramebuffer(VirtualFramebuffer *vfb, int x, int y, int w, int h, RasterChannel channel, Draw::ReadbackMode mode, const char *tag = "FramebufferMemoryRead");
 	// Used for when a shader is required, such as GLES.
@@ -512,7 +506,7 @@ protected:
 	virtual bool ReadbackStencilbuffer(Draw::Framebuffer *fbo, int x, int y, int w, int h, uint8_t *pixels, int pixelsStride, Draw::ReadbackMode mode);
 	void SetViewport2D(int x, int y, int w, int h);
 	Draw::Texture *MakePixelTexture(const u8 *srcPixels, GEBufferFormat srcPixelFormat, int srcStride, int width, int height);
-	void DrawActiveTexture(float x, float y, float w, float h, float destW, float destH, float u0, float v0, float u1, float v1, int uvRotation, int flags);
+	void DrawActiveTexture(float x, float y, float w, float h, float destW, float destH, float u0, float v0, float u1, float v1, int flags);
 
 	void CopyToColorFromOverlappingFramebuffers(VirtualFramebuffer *dest);
 	void CopyToDepthFromOverlappingFramebuffers(VirtualFramebuffer *dest);
@@ -566,7 +560,7 @@ protected:
 	// For use when binding.
 	inline int GetBindSeqCount() { return fbBindSeqCount_++; }
 
-	static SkipGPUReadbackMode GetSkipGPUReadbackMode();
+	static int GetSkipGPUReadbackMode();
 
 	PresentationCommon *presentation_ = nullptr;
 
@@ -664,7 +658,6 @@ protected:
 	u8 *convBuf_ = nullptr;
 	u32 convBufSize_ = 0;
 
-	DisplayLayoutConfig displayLayoutConfigCopy_{};
 };
 
 // Should probably live elsewhere.

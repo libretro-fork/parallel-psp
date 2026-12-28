@@ -690,7 +690,7 @@ int savedata_save(SceUtilitySavedataParam *param, const char *save, bool secure)
 
 	/* TODO: Is this the correct difference between MAKEDATA and MAKEDATASECURE? */
 	memset(hash, 0, sizeof(hash));
-	if (has_data && config_encrypt_save() && secure)
+	if (has_data && secure)
 	{
 		const int mode = crypt_mode(param);
 
@@ -802,12 +802,6 @@ static bool load_encrypted(const SceUtilitySavedataParam *param, int handle, int
 		{
 			/* Backwards compat for a bug we used to have. */
 			WARN_LOG(LOG_sceUtility, "Savedata loading with hashmode %d instead of detected %d", saved_mode, detected);
-			/* Don't notify the user if we're not going to upgrade the save. */
-			if (!config_encrypt_save())
-			{
-				osd_message(translate_dialog("When you save, it will load on a PSP, but not an older PPSSPP", NULL), "");
-				osd_message(translate_dialog("Old savedata detected", NULL), "");
-			}
 		}
 		else
 		{
@@ -1055,7 +1049,7 @@ int savedata_get_sizes(SceUtilitySavedataParam *param)
 		/* Add the size of the data itself (don't forget encryption overhead.)
 		 * This is only added if a filename is specified. */
 		if (param->fileName[0] != '\0')
-			size += cluster_size(param->dataSize + (config_encrypt_save() ? 16 : 0));
+			size += cluster_size(param->dataSize + 16);
 		size += cluster_size(param->icon0FileData.size);
 		size += cluster_size(param->icon1FileData.size);
 		size += cluster_size(param->pic1FileData.size);

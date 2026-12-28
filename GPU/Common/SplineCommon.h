@@ -20,7 +20,7 @@
 
 #include "Common/CommonTypes.h"
 #include "Common/Swap.h"
-#include "Core/ConfigValues.h"
+#include "Core/Config.h"
 #include "GPU/Math3D.h"
 #include "GPU/ge_constants.h"
 #include "GPU/Common/TransformCommon.h"
@@ -54,12 +54,12 @@ struct SurfaceInfo {
 		if (tess_u < 1) tess_u = 1;
 		if (tess_v < 1) tess_v = 1;
 
-		switch ((SplineQuality)g_Config.iSplineBezierQuality) {
-		case SplineQuality::LOW_QUALITY:
+		switch (g_Config.iSplineBezierQuality) {
+		case SPLINE_QUALITY_LOW:
 			tess_u = 2;
 			tess_v = 2;
 			break;
-		case SplineQuality::MEDIUM_QUALITY:
+		case SPLINE_QUALITY_MEDIUM:
 			// Don't cut below 2, though.
 			if (tess_u > 2) tess_u = half_ceil(tess_u);
 			if (tess_v > 2) tess_v = half_ceil(tess_v);

@@ -141,7 +141,7 @@ void TextureCacheD3D12::BuildTexture(TexCacheEntry *const entry) {
 	unsigned dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate.getClutPaletteFormat());
 	if (plan.doReplace) {
 		dstFmt = ToDXGI(plan.replaced->Format());
-	} else if (plan.scaleFactor > 1 || plan.saveTexture) {
+	} else if (plan.scaleFactor > 1) {
 		dstFmt = FMT_RGBA8;
 	} else if (plan.decodeToClut8) {
 		dstFmt = FMT_R8;

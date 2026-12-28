@@ -123,8 +123,8 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 	GETexProjMapMode uvProjMode = static_cast<GETexProjMapMode>(id.Bits(VS_BIT_UVPROJ_MODE, 2));
 	bool doShadeMapping = uvGenMode == GE_TEXMAP_ENVIRONMENT_MAP;
 
-	bool flatBug = bugs.Has(Draw::Bugs::BROKEN_FLAT_IN_SHADER) && g_Config.bVendorBugChecksEnabled;
-	bool nanBug = bugs.Has(Draw::Bugs::BROKEN_NAN_IN_CONDITIONAL) && g_Config.bVendorBugChecksEnabled;
+	bool flatBug = bugs.Has(Draw::Bugs::BROKEN_FLAT_IN_SHADER);
+	bool nanBug = bugs.Has(Draw::Bugs::BROKEN_NAN_IN_CONDITIONAL);
 
 	bool doFlatShading = id.Bit(VS_BIT_FLATSHADE) && !flatBug;
 
@@ -775,7 +775,7 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 				WRITE(p, "  %sv_color0 = color0;\n", compat.vsOutPrefix);
 			} else {
 				WRITE(p, "  %sv_color0 = u_matambientalpha;\n", compat.vsOutPrefix);
-				if (bugs.Has(Draw::Bugs::MALI_CONSTANT_LOAD_BUG) && g_Config.bVendorBugChecksEnabled) {
+				if (bugs.Has(Draw::Bugs::MALI_CONSTANT_LOAD_BUG)) {
 					WRITE(p, "  %sv_color0.r += 0.000001;\n", compat.vsOutPrefix);
 				}
 			}
@@ -993,7 +993,7 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		if (fsDepthClamp) {
 			features |= 16;
 		}
-		if (bugs.Has(Draw::Bugs::MALI_CONSTANT_LOAD_BUG) && g_Config.bVendorBugChecksEnabled) {
+		if (bugs.Has(Draw::Bugs::MALI_CONSTANT_LOAD_BUG)) {
 			features |= 64;
 		}
 		uint32_t lights = uint32_t(matUpdate) << 20;

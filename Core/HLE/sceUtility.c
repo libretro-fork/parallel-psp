@@ -1415,19 +1415,19 @@ static u32 sceUtilityGetSystemParamInt(u32 id, u32 address)
 			}
 			break;
 		case PSP_SYSTEMPARAM_ID_INT_WLAN_POWERSAVE:
-			param = config_wlan_power_save() ? PSP_SYSTEMPARAM_WLAN_POWERSAVE_ON : PSP_SYSTEMPARAM_WLAN_POWERSAVE_OFF;
+			param = PSP_SYSTEMPARAM_WLAN_POWERSAVE_OFF;
 			break;
 		case PSP_SYSTEMPARAM_ID_INT_DATE_FORMAT:
-			param = config_date_format();
+			param = PSP_SYSTEMPARAM_DATE_FORMAT_YYYYMMDD;
 			break;
 		case PSP_SYSTEMPARAM_ID_INT_TIME_FORMAT:
-			param = config_time_format() == PSP_SYSTEMPARAM_TIME_FORMAT_12HR ? PSP_SYSTEMPARAM_TIME_FORMAT_12HR : PSP_SYSTEMPARAM_TIME_FORMAT_24HR;
+			param = PSP_SYSTEMPARAM_TIME_FORMAT_24HR;
 			break;
 		case PSP_SYSTEMPARAM_ID_INT_TIMEZONE:
-			param = config_time_zone();
+			param = 0;
 			break;
 		case PSP_SYSTEMPARAM_ID_INT_DAYLIGHTSAVINGS:
-			param = config_daylight_savings() ? PSP_SYSTEMPARAM_DAYLIGHTSAVINGS_SAVING : PSP_SYSTEMPARAM_DAYLIGHTSAVINGS_STD;
+			param = PSP_SYSTEMPARAM_DAYLIGHTSAVINGS_STD;
 			break;
 		case PSP_SYSTEMPARAM_ID_INT_LANGUAGE:
 			param = GetPSPLanguage();
@@ -1438,7 +1438,7 @@ static u32 sceUtilityGetSystemParamInt(u32 id, u32 address)
 			param = psp_compat_flags()->ForceCircleButtonConfirm ? PSP_SYSTEMPARAM_BUTTON_CIRCLE : config_button_preference();
 			break;
 		case PSP_SYSTEMPARAM_ID_INT_LOCK_PARENTAL_LEVEL:
-			param = config_parental_level();
+			param = 0;
 			break;
 		default:
 			return hleLogError(LOG_sceUtility, SCE_ERROR_UTILITY_INVALID_SYSTEM_PARAM_ID);

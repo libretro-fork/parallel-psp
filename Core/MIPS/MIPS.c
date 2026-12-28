@@ -34,7 +34,7 @@
 #include "Common/LogC.h"
 #include "Common/Serialize/SerializeC.h"
 #include "Core/ConfigC.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/HLE/PSPThreadContext.h"
 #include "Core/MIPS/JitCommon/JitC.h"
 #include "Core/MIPS/MIPSC.h"

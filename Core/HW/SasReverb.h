@@ -58,7 +58,7 @@ const char *sas_reverb_preset_name(int preset);
 /* in is the mix of all voices with an effect, at 22 kHz. out gets four
  * samples for each frame, at 44 kHz. gain is the user's volume. */
 void sas_reverb_process(sas_reverb_t *r, int16_t *out, const int16_t *in,
-      size_t frames, int vol_left, int vol_right, float gain);
+      size_t frames, int vol_left, int vol_right);
 
 /* The part of the delay lines that the preset uses, for a saved state. */
 int16_t *sas_reverb_history(sas_reverb_t *r, int *size);

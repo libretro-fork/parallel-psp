@@ -486,8 +486,6 @@ void mips_functions_replace(void)
 	int i;
 
 	hash_functions();
-	if (!config_replace_functions())
-		return;
 	for (i = 0; i < function_count; i++)
 		replace_function(functions[i].start, functions[i].hash, functions[i].size);
 }

@@ -22,7 +22,7 @@
 
 #include "Common/File/VFS/VFS.h"
 #include "Common/GPU/thin3d.h"
-#include "Core/ConfigValues.h"
+#include "Core/Config.h"
 #include "GPU/Common/ImageCommon.h"
 
 class TextureReplacer;
@@ -193,7 +193,7 @@ public:
 	}
 
 	// wait: block until a pending load is done, rather than checking on it.
-	bool Poll(uint32_t frame, bool wait);
+	bool Poll(uint32_t frame);
 	bool CopyLevelTo(int level, uint8_t *out, size_t outDataSize, int rowPitch);
 
 	std::string logId_;

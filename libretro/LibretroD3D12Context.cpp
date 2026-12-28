@@ -1,6 +1,6 @@
 #include "Common/Log.h"
 #include "Core/Config.h"
-#include "Core/ConfigValues.h"
+#include "Core/Config.h"
 #include "GPU/GPUCommon.h"
 #include "libretro/LibretroD3D12Context.h"
 #include "Common/GPU/D3D12/psp_d3d12.h"
@@ -47,7 +47,7 @@ bool LibretroD3D12Context::InitAPI(void *wnd, std::string *deviceName, std::stri
       Libretro::environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void *)&d3d12_negotiation);
    }
 #endif
-   g_Config.iGPUBackend = (int)GPUBackend::DIRECT3D12;
+   g_Config.iGPUBackend = GPU_BACKEND_DIRECT3D12;
    return true;
 }
 
@@ -89,8 +89,8 @@ void LibretroD3D12Context::ContextReset() {
       DestroyDrawContext();
       return;
    }
-   width_  = PSP_CoreParameter().pixelWidth;
-   height_ = PSP_CoreParameter().pixelHeight;
+   width_  = g_CoreParameter.pixelWidth;
+   height_ = g_CoreParameter.pixelHeight;
    GotBackbuffer();
    if (gpu && lostGpu_ == gpu) {
       gpu->DeviceRestore(draw_);
@@ -124,8 +124,8 @@ void LibretroD3D12Context::SetOutputSize(int width, int height) {
 }
 
 void LibretroD3D12Context::FrameBegin() {
-   int w = PSP_CoreParameter().pixelWidth;
-   int h = PSP_CoreParameter().pixelHeight;
+   int w = g_CoreParameter.pixelWidth;
+   int h = g_CoreParameter.pixelHeight;
    if (draw_ && (w != width_ || h != height_)) {
       width_  = w;
       height_ = h;
@@ -141,7 +141,7 @@ void LibretroD3D12Context::SwapBuffers() {
    }
    if (frames == framesShown_) {
       /* No frame was handed over: the frontend shows the last one again. */
-      video_cb(nullptr, PSP_CoreParameter().pixelWidth, PSP_CoreParameter().pixelHeight, 0);
+      video_cb(nullptr, g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight, 0);
       return;
    }
    framesShown_ = frames;

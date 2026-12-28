@@ -1,7 +1,7 @@
 
 #include "Common/Log.h"
 #include "Core/Config.h"
-#include "Core/ConfigValues.h"
+#include "Core/Config.h"
 #include "Core/System.h"
 #include "Common/GPU/OpenGL/GLFeatures.h"
 
@@ -11,7 +11,7 @@ bool LibretroGLContext::InitAPI(void *wnd, std::string *deviceName, std::string 
 	if (!LibretroHWRenderContext::InitHW(false))
 		return false;
 
-	g_Config.iGPUBackend = (int)GPUBackend::OPENGL;
+	g_Config.iGPUBackend = GPU_BACKEND_OPENGL;
 	return true;
 }
 
@@ -26,7 +26,6 @@ void LibretroGLContext::CreateDrawContext() {
     draw_ = Draw::T3DCreateGLContext();
     renderManager_ = (GLRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
     renderManager_->SetInflightFrames(g_Config.iInflightFrames);
-    SetGPUBackend(GPUBackend::OPENGL);
 }
 
 void LibretroGLContext::DestroyDrawContext() {

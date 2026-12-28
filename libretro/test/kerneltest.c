@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/ELF/ElfReader.h"
 #include "Core/HLE/ErrorCodes.h"
@@ -103,9 +103,6 @@ void WriteOrException_U32(u32 data, u32 address) { WriteUnchecked_U32(data, addr
 u8 *GetPointerWriteRangeOrException(u32 address, u32 size) { return IsValidRange(address, size) ? GetPointerWriteUnchecked(address) : NULL; }
 const u8 *GetPointerRangeOrException(u32 address, u32 size) { return IsValidRange(address, size) ? GetPointerUnchecked(address) : NULL; }
 
-static bool log_enabled;
-bool *g_bLogEnabledSetting = &log_enabled;
-retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
 void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...) { (void)type; (void)level; (void)file; (void)line; (void)fmt; }
 
 static const HLEFunction *module;
@@ -483,7 +480,7 @@ static void test_text_at_the_end(void)
 	CHECK(ReadUnchecked_U16(dst + 16) == 0);
 }
 
-#define MIXER_HASH 0x236ff55eu
+#define MIXER_HASH 0x46c74289U
 
 /* What the Media Engine has for the sound mixer: frames of 1000 samples that count up. */
 static int atrac_frames;
@@ -504,7 +501,6 @@ void AtracSasDecodeData(int id, u8 *out, int *samples, int *finish)
 }
 int MEScheduleJob(int us) { return us; }
 int PowerScaleFromDefaultClock(int us) { return us; }
-float config_reverb_gain(void) { return 0.75f; }
 static bool sas_threaded;
 bool config_separate_sas_thread(void) { return sas_threaded; }
 void SetCurrentThreadName(const char *name) { (void)name; }

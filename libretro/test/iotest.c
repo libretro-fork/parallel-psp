@@ -10,7 +10,7 @@
 #include "Common/File/HostFile.h"
 #include "Core/CompatFlags.h"
 #include "Core/ConfigC.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/FileSystems/DirectoryFileSystem.h"
 #include "Core/FileSystems/MetaFileSystem.h"
@@ -37,9 +37,6 @@ static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL: iotest: line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
 
 /* The log: the last line that a program wrote. */
-static bool        log_enabled = true;
-bool              *g_bLogEnabledSetting = &log_enabled;
-retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
 static char logged[8192];
 void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...)
 {
@@ -61,7 +58,6 @@ void psp_disc_id(char *out, size_t size) { strncpy(out, "ULUS12345", size); }
 static int timing;
 int config_io_timing(void) { return timing; }
 bool config_memstick_inserted(void) { return true; }
-float config_display_aspect(void) { return 480.0f / 272.0f; }
 
 static MemStickState stick        = PSP_MEMORYSTICK_STATE_INSERTED;
 static MemStickFatState stick_fat = PSP_FAT_MEMORYSTICK_STATE_ASSIGNED;
@@ -639,8 +635,6 @@ int main(int argc, char **argv)
 	/* The PSP's memory is not at the start of what the host has for it. */
 	memory    = (u8 *)calloc(1, g_MemorySize);
 	g_memBase = memory - RAM;
-	for (i = 0; i < LOG_NUMBER_OF_LOGS; i++)
-		retro_atomic_store_release_int(&g_log[i], LOG_CHANNEL_LEVEL);
 	Register_IoFileMgrForUser();
 	pspfs_mount("ms0:", directory_file_system(argv[1], FS_FLAG_SIMULATE_FAT32 | FS_FLAG_CARD));
 	__IoInit();

@@ -26,7 +26,7 @@
 #include "GPU/Vulkan/VulkanUtil.h"
 
 struct VirtualFramebuffer;
-struct TextureShaderInfo;
+#include "GPU/Common/TextureShaderInfo.h"
 class FramebufferManagerVulkan;
 class DepalShaderCacheVulkan;
 class ShaderManagerVulkan;
@@ -123,7 +123,7 @@ private:
 	void BuildTexture(TexCacheEntry *const entry) override;
 
 	void CompileScalingShader();
-	bool CompileMultipassShader(VulkanContext *vulkan, const TextureShaderInfo &shaderInfo, std::string *error);
+	bool CompileMultipassShader(VulkanContext *vulkan, const texture_shader_t &shaderInfo, std::string *error);
 	void ClearScalingShaders(VulkanContext *vulkan);
 	bool HasScalingShader() const;
 	bool RunMultipassCompute(VulkanContext *vulkan, VkCommandBuffer cmdInit, VkImageView dstView, VkBuffer texBuf, uint32_t bufferOffset, int srcSize, int srcWidth, int srcHeight, int dstWidth, int dstHeight);
@@ -151,7 +151,7 @@ private:
 
 	VkSampler samplerNearest_ = VK_NULL_HANDLE;
 
-	Path cbufferPath_;
+	std::string cbufferPath_;
 	VulkanBuffer textureScaleCBuffer_;
 	bool cbufferInited_ = true;
 };

@@ -3,9 +3,10 @@
  * or a native load, and on Windows, Linux and macOS alike, with pages up to 64 KiB. */
 #include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 
-#include "Common/ExceptionHandlerSetup.h"
-#include "Core/CoreParameter.h"
+#include "Common/ExceptionHandler.h"
+#include "Core/System.h"
 #include "Core/HW/VideoMemory.h"
 #include "Core/MemMapC.h"
 #include "Core/System.h"
@@ -50,9 +51,9 @@ int main() {
 	bool ok = TestVideoMemoryHost();
 	/* Again behind the JIT's fault handler, as in a running game: the video pages are still
 	 * filled, and none of their faults reach it. */
-	InstallExceptionHandler(&JitFault);
+	exception_handler_install(JitFault);
 	ok = ok && TestVideoMemoryHost() && jitFaults == 0;
-	UninstallExceptionHandler();
+	exception_handler_uninstall();
 	/* Protected in 16 KiB and 64 KiB pages, as on Apple silicon and some Android devices. */
 	for (uint32_t pageSize : { 16384u, 65536u }) {
 		g_videoMemoryPageSizeOverride = pageSize;

@@ -20,15 +20,6 @@
 #include "Common/Common.h"
 #include "Common/GPU/Shader.h"
 
-struct CardboardSettings {
-	bool enabled;
-	float leftEyeXPosition;
-	float rightEyeXPosition;
-	float screenYPosition;
-	float screenWidth;
-	float screenHeight;
-};
-
 struct FRect {
 	float x;
 	float y;
@@ -36,12 +27,7 @@ struct FRect {
 	float h;
 };
 
-struct Bounds;  // from geom2d
-struct DisplayLayoutConfig;
-
-FRect GetScreenFrame(float pixelWidth, float pixelHeight);
-struct DisplayLayoutConfig;
-void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, float origW, float origH, const FRect &frame, int rotation);
+void CalculateDisplayOutputRect(FRect *rc, float pixelWidth, float pixelHeight);
 
 namespace Draw {
 class Buffer;
@@ -82,7 +68,7 @@ public:
 		renderWidth_ = rw;
 		renderHeight_ = rh;
 	}
-	void BeginFrame(const DisplayLayoutConfig &config) {
+	void BeginFrame() {
 		presentedThisFrame_ = false;
 	}
 	bool PresentedThisFrame() const {
@@ -105,10 +91,10 @@ public:
 	void SourceTexture(Draw::Texture *texture, int bufferWidth, int bufferHeight);
 	void SourceFramebuffer(Draw::Framebuffer *fb, int bufferWidth, int bufferHeight);
 
-	void PrepareOutput(const DisplayLayoutConfig &config, OutputFlags flags, int uvRotation, float u0, float v0, float u1, float v1);
-	void CopyToOutput(const DisplayLayoutConfig &config);
+	void PrepareOutput(OutputFlags flags, float u0, float v0, float u1, float v1);
+	void CopyToOutput();
 
-	void CalculateRenderResolution(const DisplayLayoutConfig &config, int *width, int *height, int *scaleFactor) const;
+	void CalculateRenderResolution(int *width, int *height, int *scaleFactor) const;
 
 protected:
 	void CreateDeviceObjects();
@@ -117,8 +103,6 @@ protected:
 	void BindSource(int binding);
 
 	Draw::Pipeline *CreatePipeline(std::vector<Draw::ShaderModule *> shaders, const UniformBufferDesc *uniformDesc) const;
-
-	void GetCardboardSettings(const DisplayLayoutConfig &config, CardboardSettings *cardboardSettings) const;
 
 	Draw::DrawContext *draw_;
 	Draw::Pipeline *texColor_ = nullptr;

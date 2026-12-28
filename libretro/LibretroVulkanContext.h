@@ -17,6 +17,6 @@ public:
 	void ContextReset() override;
 	void ContextDestroy() override;
 
-	GPUCore GetGPUCore() override { return GPUCORE_VULKAN; }
+	int GetGPUCore() override { return GPUCORE_VULKAN; }
 	const char *Ident() override { return "Vulkan"; }
 };

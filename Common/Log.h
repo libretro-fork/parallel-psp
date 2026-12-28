@@ -31,76 +31,17 @@ enum class Log {
 };
 #undef LOG_TYPE_ENUM
 
-enum class LogLevel : int {
-	LNOTICE = NOTICE_LEVEL,
-	LERROR = ERROR_LEVEL,
-	LWARNING = WARNING_LEVEL,
-	LINFO = INFO_LEVEL,
-	LDEBUG = DEBUG_LEVEL,
-	LVERBOSE = VERBOSE_LEVEL,
-};
-
-// Level and enabled flag packed in one atomic word: any thread may log while
-// another changes the settings.
-struct LogChannel {
-	enum { DISABLED_BIT = LOG_CHANNEL_DISABLED, LEVEL_MASK = LOG_CHANNEL_LEVEL };
-
-	LogChannel() {
-		retro_atomic_int_init(&state_, (int)LogLevel::LDEBUG);
-	}
-
-	LogLevel Level() const {
-		return (LogLevel)(Load() & LEVEL_MASK);
-	}
-	bool Enabled() const {
-		return (Load() & DISABLED_BIT) == 0;
-	}
-	void SetLevel(LogLevel level) {
-		Store(level, Enabled());
-	}
-	void Set(LogLevel level, bool enabled) {
-		Store(level, enabled);
-	}
-
-	bool IsEnabled(LogLevel logLevel) const {
-		const int s = Load();
-		return (s & DISABLED_BIT) == 0 && (int)logLevel <= (s & LEVEL_MASK);
-	}
-
-private:
-	int Load() const {
-		return retro_atomic_load_relaxed_int(const_cast<retro_atomic_int_t *>(&state_));
-	}
-	void Store(LogLevel level, bool enabled) {
-		retro_atomic_store_relaxed_int(&state_, ((int)level & LEVEL_MASK) | (enabled ? 0 : DISABLED_BIT));
-	}
-	retro_atomic_int_t state_;
-};
-
-// C sees the channels as the words they are.
-static_assert(sizeof(LogChannel) == sizeof(retro_atomic_int_t), "LogChannel is one word");
-extern "C" bool *g_bLogEnabledSetting;
-extern "C" LogChannel g_log[(size_t)Log::NUMBER_OF_LOGS];
-
-inline bool GenericLogEnabled(Log type, LogLevel level) {
-	return g_log[(int)type].IsEnabled(level) && (*g_bLogEnabledSetting);
-}
-
-extern "C" ATTR_FORMAT_PRINTF(5, 6) void GenericLog(Log type, LogLevel level, const char *file, int line, MSVC_FORMAT_PRINTF const char *fmt, ...);
-
-// Let the compiler optimize this out.
-// TODO: Compute a dynamic max level as well that can be checked here.
 #define GENERIC_LOG(t, v, ...) \
-	if ((int)v <= MAX_LOGLEVEL && GenericLogEnabled(t, v)) { \
-		GenericLog(t, v, __FILE__, __LINE__, __VA_ARGS__); \
+	if ((int)v <= MAX_LOGLEVEL) { \
+		GenericLog((int)(t), v, __FILE__, __LINE__, __VA_ARGS__); \
 	}
 
-#define ERROR_LOG(t,...)   do { GENERIC_LOG(t, LogLevel::LERROR,   __VA_ARGS__) } while (false)
-#define WARN_LOG(t,...)    do { GENERIC_LOG(t, LogLevel::LWARNING, __VA_ARGS__) } while (false)
-#define NOTICE_LOG(t,...)  do { GENERIC_LOG(t, LogLevel::LNOTICE,  __VA_ARGS__) } while (false)
-#define INFO_LOG(t,...)    do { GENERIC_LOG(t, LogLevel::LINFO,    __VA_ARGS__) } while (false)
-#define DEBUG_LOG(t,...)   do { GENERIC_LOG(t, LogLevel::LDEBUG,   __VA_ARGS__) } while (false)
-#define VERBOSE_LOG(t,...) do { GENERIC_LOG(t, LogLevel::LVERBOSE, __VA_ARGS__) } while (false)
+#define ERROR_LOG(t,...)   do { GENERIC_LOG(t, ERROR_LEVEL, __VA_ARGS__) } while (false)
+#define WARN_LOG(t,...)    do { GENERIC_LOG(t, WARNING_LEVEL, __VA_ARGS__) } while (false)
+#define NOTICE_LOG(t,...)  do { GENERIC_LOG(t, NOTICE_LEVEL, __VA_ARGS__) } while (false)
+#define INFO_LOG(t,...)    do { GENERIC_LOG(t, INFO_LEVEL, __VA_ARGS__) } while (false)
+#define DEBUG_LOG(t,...)   do { GENERIC_LOG(t, DEBUG_LEVEL, __VA_ARGS__) } while (false)
+#define VERBOSE_LOG(t,...) do { GENERIC_LOG(t, VERBOSE_LEVEL, __VA_ARGS__) } while (false)
 
 #if defined(__ANDROID__)
 // Tricky macro to get the basename, that also works if *built* on Win32.
@@ -152,4 +93,3 @@ extern "C" ATTR_FORMAT_PRINTF(5, 6) void GenericLog(Log type, LogLevel level, co
 #endif // MAX_LOGLEVEL DEBUG
 
 // Just INFO_LOGs on nonWindows. On Windows it outputs to the VS output console.
-void OutputDebugStringUTF8(const char *p);

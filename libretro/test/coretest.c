@@ -11,7 +11,7 @@
 #include "Common/LogC.h"
 #include "Core/CompatFlags.h"
 #include "Core/ConfigC.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/CwCheat.h"
 #include "Core/ELF/ParamSFO.h"
@@ -58,9 +58,6 @@ u8 *GetPointerWriteRangeOrException(u32 address, u32 size) { return IsValidRange
 const u8 *GetPointerRangeOrException(u32 address, u32 size) { return GetPointerWriteRangeOrException(address, size); }
 bool IsRAMAddress(u32 address) { return (address & 0x3F000000) == 0x08000000 || (address & 0x3F000000) == 0x09000000; }
 
-static bool log_enabled;
-bool *g_bLogEnabledSetting = &log_enabled;
-retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
 void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...) { (void)type; (void)level; (void)file; (void)line; (void)fmt; }
 bool should_log_n_times(const char *identifier, int n) { (void)identifier; (void)n; return false; }
 void osd_message(const char *text, const char *detail) { (void)text; (void)detail; }
@@ -81,8 +78,6 @@ const char *sfo_text(const param_sfo_t *sfo, const char *key) { (void)sfo; (void
 const char *game_id(void) { return "TEST00001"; }
 static bool cheats_on;
 bool config_cheats(void) { return cheats_on; }
-int config_cheat_refresh_ms(void) { return 77; }
-bool config_replace_functions(void) { return true; }
 static const char *dir;
 bool psp_directory(const char *name, char *path, size_t size) { return (size_t)snprintf(path, size, "%s/%s", dir, name) < size; }
 

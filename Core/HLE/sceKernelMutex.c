@@ -18,7 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/KernelWait.h"

@@ -21,7 +21,6 @@
 #pragma once
 
 #include <boolean.h>
-#include <retro_atomic.h>
 
 #define	NOTICE_LEVEL  1  /* VERY important information that is NOT errors. Like startup and debugprintfs from the game itself. */
 #define	ERROR_LEVEL   2  /* Important errors. */
@@ -30,8 +29,10 @@
 #define	DEBUG_LEVEL   5  /* Detailed debugging - might make things slow. */
 #define	VERBOSE_LEVEL 6  /* Noisy debugging - sometimes needed but usually unimportant. */
 
-/* If you want to see verbose logs, change this to VERBOSE_LEVEL. */
-#define MAX_LOGLEVEL DEBUG_LEVEL
+/* What is above it isn't compiled in. For more detail, change this to DEBUG_LEVEL or VERBOSE_LEVEL. */
+#ifndef MAX_LOGLEVEL
+#define MAX_LOGLEVEL INFO_LEVEL
+#endif
 
 #define LOG_TYPE_LIST(X) \
 	X(System)  /* Catch-all for uncategorized things */ \
@@ -80,16 +81,19 @@
 	X(sceMisc) \
 	X(sceReg)
 
-/* A channel is one atomic word, its level and this: any thread may log while another changes
- * the settings. */
-#define LOG_CHANNEL_DISABLED 0x100
-#define LOG_CHANNEL_LEVEL    0xFF
-
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* The guest's thread that runs, for the log to name. NULL if there is none. Copied. */
-void SetHLECurrentThreadName(const char *name);
+/* Where the lines go: nowhere until it is set, or with NULL. channel is the name of a LogType, and text ends in a newline.
+ * They can come from any thread. */
+typedef void (*log_output_t)(int level, const char *channel, const char *text);
+void log_set_output(log_output_t output);
+
+void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...)
+#ifdef __GNUC__
+	__attribute__((format(printf, 5, 6)))
+#endif
+	;
 
 /* An assertion that failed. True to carry on, which it always is. */
 bool HandleAssert(bool is_debug, const char *function, const char *file, int line, const char *expression, const char *format, ...)
@@ -121,18 +125,7 @@ enum LogType {
 };
 #undef LOG_TYPE_ENUM
 
-extern bool *g_bLogEnabledSetting;
-extern retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
-
-void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...)
-#ifdef __GNUC__
-	__attribute__((format(printf, 5, 6)))
-#endif
-	;
-
-#define GENERIC_LOG_ENABLED(t, v) \
-	((v) <= MAX_LOGLEVEL && (v) <= (retro_atomic_load_relaxed_int(&g_log[t]) & LOG_CHANNEL_LEVEL) && \
-	!(retro_atomic_load_relaxed_int(&g_log[t]) & LOG_CHANNEL_DISABLED) && *g_bLogEnabledSetting)
+#define GENERIC_LOG_ENABLED(t, v) ((v) <= MAX_LOGLEVEL)
 
 #define GENERIC_LOG(t, v, ...) \
 	do { if (GENERIC_LOG_ENABLED(t, v)) GenericLog(t, v, __FILE__, __LINE__, __VA_ARGS__); } while (0)

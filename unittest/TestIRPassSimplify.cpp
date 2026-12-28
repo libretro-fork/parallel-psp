@@ -17,6 +17,8 @@
 
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <vector>
 #include "Core/HLE/ReplaceTables.h"
 #include "Core/MIPS/IR/IRInst.h"
 #include "Core/Config.h"

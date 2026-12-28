@@ -17,7 +17,7 @@ static void Feed(sas_reverb_t &r, int grain, int16_t *out) {
 		// A burst, then silence: what follows the burst is the reverb tail alone.
 		in[i] = grain < 4 ? (int16_t)(((i * 7919 + grain * 104729) & 0x3FFF) - 0x2000) : 0;
 	}
-	sas_reverb_process(&r, out, in, GRAIN, 0x8000, 0x8000, 1.0f);
+	sas_reverb_process(&r, out, in, GRAIN, 0x8000, 0x8000);
 }
 
 static std::vector<u8> Save(sas_reverb_t &r) {

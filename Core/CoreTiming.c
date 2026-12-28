@@ -26,7 +26,7 @@
 #include <retro_miscellaneous.h>
 
 #include "Common/LogC.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/__sceAudio.h"
 #include "Core/MIPS/MIPSC.h"

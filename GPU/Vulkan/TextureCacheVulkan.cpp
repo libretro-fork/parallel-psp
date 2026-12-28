@@ -19,8 +19,8 @@
 #include <cstring>
 #include <memory>
 
-#include "Common/File/VFS/VFS.h"
-#include "Common/Data/Text/I18n.h"
+#include "Common/File/VFS/AssetC.h"
+#include "Common/Data/Text/Translate.h"
 #include "Common/LogOnce.h"
 #include "Common/Math/math_util.h"
 #include "Common/GPU/thin3d.h"
@@ -50,21 +50,21 @@
 
 using namespace PPSSPP_VK;
 
-static VkShaderModule LoadTextureShaderModule(VulkanContext *vulkan, const Path &path, const char *source, std::string *error) {
+static VkShaderModule LoadTextureShaderModule(VulkanContext *vulkan, const char *path, const char *source, std::string *error) {
 	std::vector<uint32_t> words;
 	if (!LookupBuiltinVulkanShader(VK_SHADER_STAGE_COMPUTE_BIT, source, words)) {
 		size_t size = 0;
-		Path binary(path.ToString() + ".spv");
-		std::unique_ptr<uint8_t[]> data(g_VFS.ReadFile(binary.c_str(), &size));
+		const std::string binary = std::string(path) + ".spv";
+		std::unique_ptr<uint8_t, void (*)(uint8_t *)> data(asset_read(binary.c_str(), &size), asset_free);
 		if (!data || size < 20 || size % 4 != 0) {
-			*error = "Custom texture shader requires an offline SPIR-V sidecar: " + binary.ToString();
+			*error = "Custom texture shader requires an offline SPIR-V sidecar: " + binary;
 			ERROR_LOG(Log::G3D, "%s", error->c_str());
 			return VK_NULL_HANDLE;
 		}
 		words.resize(size / 4);
 		memcpy(words.data(), data.get(), size);
 		if (words[0] != 0x07230203) {
-			*error = "Invalid texture shader SPIR-V header: " + binary.ToString();
+			*error = "Invalid texture shader SPIR-V header: " + binary;
 			return VK_NULL_HANDLE;
 		}
 	}
@@ -265,14 +265,14 @@ void TextureCacheVulkan::NotifyConfigChanged() {
 	CompileScalingShader();
 }
 
-static std::string ReadShaderSrc(const Path &filename) {
+static std::string ReadShaderSrc(const char *filename) {
 	size_t sz = 0;
-	char *data = (char *)g_VFS.ReadFile(filename.c_str(), &sz);
+	uint8_t *data = asset_read(filename, &sz);
 	if (!data)
 		return std::string();
 
-	std::string src(data, sz);
-	delete[] data;
+	std::string src((const char *)data, sz);
+	asset_free(data);
 	return src;
 }
 
@@ -301,12 +301,8 @@ void TextureCacheVulkan::ClearScalingShaders(VulkanContext *vulkan) {
 	textureScaleCBuffer_.Destroy(vulkan);
 }
 
-bool TextureCacheVulkan::CompileMultipassShader(VulkanContext *vulkan, const TextureShaderInfo &shaderInfo, std::string *error) {
-	std::vector<Path> shaderFiles;
-	if (!shaderInfo.computeShaderFiles.empty()) {
-		shaderFiles = shaderInfo.computeShaderFiles;
-	}
-	if (shaderInfo.scaleFactor == 2) {
+bool TextureCacheVulkan::CompileMultipassShader(VulkanContext *vulkan, const texture_shader_t &shaderInfo, std::string *error) {
+	if (shaderInfo.scale == 2) {
 		multipassScratchDescs_ = {
 			{ "nnedi3_vertical", 1, 2 },
 			{ "nnedi3_horizontal", 2, 2 },
@@ -316,7 +312,7 @@ bool TextureCacheVulkan::CompileMultipassShader(VulkanContext *vulkan, const Tex
 			{ 1, 0, 1, 1, 2, 2, 2, false },
 			{ 2, 1, -1, 2, 2, 2, 2, false },
 		};
-	} else if (shaderInfo.scaleFactor == 4) {
+	} else if (shaderInfo.scale == 4) {
 		multipassScratchDescs_ = {
 			{ "nnedi3_vertical", 1, 2 },
 			{ "nnedi3_horizontal", 2, 2 },
@@ -331,18 +327,19 @@ bool TextureCacheVulkan::CompileMultipassShader(VulkanContext *vulkan, const Tex
 			{ 3, 3, -1, 4, 4, 4, 4, true },
 		};
 	} else {
-		ERROR_LOG(Log::G3D, "Unsupported multipass scale factor %d in section '%s'", shaderInfo.scaleFactor, shaderInfo.section.c_str());
+		ERROR_LOG(Log::G3D, "Unsupported multipass scale factor %d", shaderInfo.scale);
 		return false;
 	}
 
-	const size_t expectedShaderCount = shaderInfo.scaleFactor == 2 ? 3 : 4;
-	if (shaderFiles.size() != expectedShaderCount) {
-		ERROR_LOG(Log::G3D, "Expected %d compute shader stages in section '%s', got %d", (int)expectedShaderCount, shaderInfo.section.c_str(), (int)shaderFiles.size());
+	const int expectedShaderCount = shaderInfo.scale == 2 ? 3 : 4;
+	if (shaderInfo.pass_count != expectedShaderCount) {
+		ERROR_LOG(Log::G3D, "Expected %d compute shader stages, got %d", expectedShaderCount, shaderInfo.pass_count);
 		return false;
 	}
 
-	multipassCS_.reserve(shaderFiles.size());
-	for (const Path &shaderFile : shaderFiles) {
+	multipassCS_.reserve(shaderInfo.pass_count);
+	for (int i = 0; i < shaderInfo.pass_count; i++) {
+		const char *shaderFile = shaderInfo.passes[i];
 		std::string shaderSource = ReadShaderSrc(shaderFile);
 		if (shaderSource.empty()) {
 			ClearScalingShaders(vulkan);
@@ -388,31 +385,30 @@ void TextureCacheVulkan::CompileScalingShader() {
 		return;
 	}
 
-	ReloadAllTextureShaderInfo(draw_);
-	const TextureShaderInfo *shaderInfo = GetTextureShaderInfo(g_Config.sTextureShaderName);
-	if (!shaderInfo || shaderInfo->computeShaderFiles.empty())
+	static texture_shader_t shaderInfo;
+	if (!texture_shader_find(g_Config.sTextureShaderName, &shaderInfo))
 		return;
 
 	std::string error;
-	if (shaderInfo->computeShaderFiles.size() > 1) {
-		if (!CompileMultipassShader(vulkan, *shaderInfo, &error)) {
+	if (shaderInfo.pass_count > 1) {
+		if (!CompileMultipassShader(vulkan, shaderInfo, &error)) {
 			return;
 		}
 	} else {
-		std::string shaderSource = ReadShaderSrc(shaderInfo->computeShaderFiles[0]);
+		std::string shaderSource = ReadShaderSrc(shaderInfo.passes[0]);
 		std::string fullUploadShader = StringFromFormat(uploadShader, shaderSource.c_str());
-		singlePassCS_ = LoadTextureShaderModule(vulkan, shaderInfo->computeShaderFiles[0], fullUploadShader.c_str(), &error);
+		singlePassCS_ = LoadTextureShaderModule(vulkan, shaderInfo.passes[0], fullUploadShader.c_str(), &error);
 		if (singlePassCS_ == VK_NULL_HANDLE)
 			return;
 		textureScalePipeline_ = TextureScalePipelineType::SINGLE_PASS;
 	}
 
 	// if it's empty, we're already done. otherwise we need to load it on first use.
-	cbufferInited_ = shaderInfo->constantBuffer.empty();
-	cbufferPath_ = shaderInfo->constantBuffer;
+	cbufferInited_ = !shaderInfo.constants[0];
+	cbufferPath_ = shaderInfo.constants;
 
 	textureShader_ = g_Config.sTextureShaderName;
-	shaderScaleFactor_ = shaderInfo->scaleFactor;
+	shaderScaleFactor_ = shaderInfo.scale;
 }
 
 static void BarrierComputeImage(VkCommandBuffer cmd, VkImage image) {
@@ -439,7 +435,7 @@ bool TextureCacheVulkan::LoadConstantBuffer(VulkanContext *vulkan, VkCommandBuff
 
 	std::string temp;
 	size_t constantsSize;
-	uint8_t *contents = g_VFS.ReadFile(cbufferPath_.c_str(), &constantsSize);
+	uint8_t *contents = asset_read(cbufferPath_.c_str(), &constantsSize);
 	if (!contents) {
 		ERROR_LOG(Log::G3D, "Failed to read constant buffer file '%s' - disabling hardware scaling", cbufferPath_.c_str());
 		// The scaling shaders declare the constant buffer, so dispatching them without it would leave
@@ -458,7 +454,7 @@ bool TextureCacheVulkan::LoadConstantBuffer(VulkanContext *vulkan, VkCommandBuff
 	barrier.TransitionBufferToShaderRead(textureScaleCBuffer_.Buffer(), 0, constantsSize);
 	barrier.Flush(cmdInit);
 
-	delete[] contents;
+	asset_free(contents);
 
 	cbufferInited_ = true;
 	return true;
@@ -730,11 +726,6 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 		imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 	}
 
-	if (plan.saveTexture) {
-		DEBUG_LOG(Log::G3D, "About to save texture (%dx%d) (might not, if it already exists)", plan.createW, plan.createH);
-		actualFmt = VULKAN_8888_FORMAT;
-	}
-
 	const VkComponentMapping *mapping;
 	switch (actualFmt) {
 	case VULKAN_4444_FORMAT: mapping = &VULKAN_4444_SWIZZLE; break;
@@ -773,12 +764,11 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 		// TODO: We should stall the GPU here and wipe things out of memory.
 		// As is, it will almost definitely fail the second time, but next frame it may recover.
 
-		auto err = GetI18NCategory(I18NCat::ERRORS);
 		// TODO: These messages are not really accurate.
 		if (plan.scaleFactor > 1) {
-			OSDMessage(OSDType::MESSAGE_WARNING, err->T("Warning: Video memory FULL, reducing upscaling and switching to slow caching mode"));
+			osd_message(translate_error("Warning: Video memory FULL, reducing upscaling and switching to slow caching mode"), "");
 		} else {
-			OSDMessage(OSDType::MESSAGE_WARNING, err->T("Warning: Video memory FULL, switching to slow caching mode"));
+			osd_message(translate_error("Warning: Video memory FULL, switching to slow caching mode"), "");
 		}
 
 		// Turn off texture replacement for this texture. Both of these need to be reset, GetMipSize
@@ -839,19 +829,11 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 		// NVIDIA reports a min alignment of 1 but that can't be healthy... let's align by 16 as a minimum.
 		int pushAlignment = std::max(16, (int)vulkan->GetPhysicalDeviceProperties().properties.limits.optimalBufferCopyOffsetAlignment);
 		void *data;
-		std::vector<uint8_t> saveData;
 
 		// Simple wrapper to avoid reading back from VRAM (very, very expensive).
 		auto loadLevel = [&](int sz, int srcLevel, int lstride, int lfactor) {
-			if (plan.saveTexture) {
-				saveData.resize(sz);
-				data = &saveData[0];
-			} else {
-				data = pushBuffer->Allocate(sz, pushAlignment, &texBuf, &bufferOffset);
-			}
+			data = pushBuffer->Allocate(sz, pushAlignment, &texBuf, &bufferOffset);
 			LoadVulkanTextureLevel(*entry, (uint8_t *)data, lstride, srcLevel, lfactor, actualFmt);
-			if (plan.saveTexture)
-				bufferOffset = pushBuffer->Push(&saveData[0], sz, pushAlignment, &texBuf);
 		};
 
 		bool dataScaled = true;
@@ -900,21 +882,6 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 			} else {
 				loadLevel(uploadSize, i == 0 ? plan.baseLevelSrc : i, byteStride, plan.scaleFactor);
 				entry->vkTex->CopyBufferToMipLevel(cmdInit, &copyBatch, i, mipWidth, mipHeight, 0, texBuf, bufferOffset, pixelStride);
-			}
-			if (plan.saveTexture) {
-				// When hardware texture scaling is enabled, this saves the original.
-				const int w = dataScaled ? mipWidth : mipUnscaledWidth;
-				const int h = dataScaled ? mipHeight : mipUnscaledHeight;
-				const int stride = dataScaled ? byteStride : srcStride;
-				// At this point, data should be saveData, and not slow.
-				ReplacedTextureDecodeInfo replacedInfo;
-				replacedInfo.cachekey = entry->CacheKey();
-				replacedInfo.hash = entry->fullhash;
-				replacedInfo.addr = entry->addr;
-				replacedInfo.isVideo = IsVideo(entry->addr);
-				replacedInfo.isFinal = (entry->status & TexStatus::TO_SCALE) == 0;
-				replacedInfo.fmt = FromVulkanFormat(actualFmt);
-				replacer_.NotifyTextureDecoded(plan.replaced, replacedInfo, data, stride, plan.baseLevelSrc + i, mipUnscaledWidth, mipUnscaledHeight, w, h);
 			}
 		}
 	}

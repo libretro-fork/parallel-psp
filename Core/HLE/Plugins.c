@@ -31,6 +31,7 @@
 #include "Common/LogC.h"
 #include "Core/ConfigC.h"
 #include "Core/HLE/Plugins.h"
+#include "Core/Util/PathC.h"
 #include "Core/MemMapC.h"
 
 /* In megabytes. TODO: Why this specific limit? */
@@ -191,7 +192,7 @@ void plugins_init(void)
 	free(plugins);
 	plugins      = NULL;
 	plugin_count = 0;
-	if (!config_load_plugins() || !config_plugins_dir(root, sizeof(root)))
+	if (!psp_directory("PLUGINS", root, sizeof(root)))
 		return;
 
 	if (!host_dir_open(&dir, root, sizeof(root)))
@@ -257,10 +258,5 @@ const plugin_t *plugins_next(const plugin_t *plugin)
 
 	if (i >= plugin_count)
 		return NULL;
-	if (!config_enable_plugins())
-	{
-		WARN_LOG(LOG_System, "Plugins are disabled, ignoring %d of them", plugin_count);
-		return NULL;
-	}
 	return &plugins[i];
 }

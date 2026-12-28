@@ -44,6 +44,6 @@ void FramebufferManagerGLES::NotifyDisplayResized() {
 	FramebufferManagerCommon::NotifyDisplayResized();
 
 	GLRenderManager *render = (GLRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
-	render->Resize(PSP_CoreParameter().pixelWidth, PSP_CoreParameter().pixelHeight);
+	render->Resize(g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight);
 }
 

@@ -602,7 +602,7 @@ static void connected_info(void)
 {
 	static const u8 bssid[ETHER_ADDR_LEN] = { 1, 1, 2, 2, 3, 3 }; /* fake AP's mac address */
 	SceNetApctlInfoInternal *info         = &netApctlInfo;
-	const char *dns                       = config_infra_auto_dns() ? infra_dns_server() : config_infra_dns_server();
+	const char *dns                       = infra_dns_server();
 	u8 ip[4]                              = { 127, 0, 0, 1 };
 	u32 local;
 

@@ -27,7 +27,7 @@
 #include <retro_miscellaneous.h>
 
 #include "Common/File/VFS/AssetC.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/ELF/ParamSFO.h"
 #include "Core/FileSystems/FileSystem.h"
 #include "Core/FileSystems/MetaFileSystem.h"

@@ -19,7 +19,6 @@
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
-#include "Common/Data/Text/Parsers.h"
 #include "Core/Config.h"
 #include "GPU/Vulkan/VulkanUtil.h"
 
@@ -53,18 +52,13 @@ static VulkanInitFlags VulkanInitFlagsFromConfig() {
 	if (g_Validate) {
 		flags |= VulkanInitFlags::VALIDATE;
 	}
-	if (g_Config.bVulkanDisableImplicitLayers) {
-		flags |= VulkanInitFlags::DISABLE_IMPLICIT_LAYERS;
-	}
 	return flags;
 }
 
 void InitVulkanCreateInfoFromConfig(VulkanContext::CreateInfo *info) {
-	Version gitVer(PPSSPP_GIT_VERSION);
 	info->app_name = "PPSSPP";
-	info->app_ver = gitVer.ToInteger();
+	info->app_ver = 1;
 	info->flags = VulkanInitFlagsFromConfig();
-	info->customDriver = g_Config.sCustomDriver;
 }
 
 VulkanComputeShaderManager::VulkanComputeShaderManager(VulkanContext *vulkan) : vulkan_(vulkan), pipelines_(8) {}

@@ -54,7 +54,7 @@ GPUCommon::GPUCommon(GraphicsContext *gfxCtx, Draw::DrawContext *draw) :
 	ResetMatrices();
 }
 
-void GPUCommon::BeginHostFrame(const DisplayLayoutConfig &config) {
+void GPUCommon::BeginHostFrame() {
 	ReapplyGfxState();
 
 	// TODO: Assume config may have changed - maybe move to resize.
@@ -63,9 +63,9 @@ void GPUCommon::BeginHostFrame(const DisplayLayoutConfig &config) {
 	UpdateCmdInfo();
 
 	UpdateMSAALevel(draw_);
-	CheckConfigChanged(config);
+	CheckConfigChanged();
 	CheckDisplayResized();
-	CheckRenderResized(config);
+	CheckRenderResized();
 
 }
 
@@ -307,7 +307,7 @@ void GPUCommon::NotifyConfigChanged() {
 	configChanged_ = true;
 }
 
-void GPUCommon::NotifyRenderResized(const DisplayLayoutConfig &config) {
+void GPUCommon::NotifyRenderResized() {
 	renderResized_ = true;
 }
 
@@ -837,7 +837,7 @@ inline void GPUCommon::UpdateState(GPURunState state) {
 		downcount = 0;
 }
 
-// This is now called when coreState == CORE_RUNNING_GE, in addition to from the various sceGe commands.
+// This is now called when CORE_STATE() == CORE_RUNNING_GE, in addition to from the various sceGe commands.
 DLResult GPUCommon::ProcessDLQueue() {
 	startingTicks = coretiming_ticks();
 	cyclesExecuted = 0;

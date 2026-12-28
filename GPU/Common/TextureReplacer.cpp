@@ -25,16 +25,15 @@
 #include <encodings/xxh32.h>
 #include <encodings/xxh64.h>
 
-#include "Common/Data/Format/IniFile.h"
+#include "Common/Data/Format/IniRead.h"
 #include "Common/Data/Format/PNGLoad.h"
-#include "Common/Data/Text/I18n.h"
-#include "Common/Data/Text/Parsers.h"
+#include "Common/Data/Text/Translate.h"
 #include "Common/File/VFS/DirectoryReader.h"
 #include "Common/File/VFS/ZipFileReader.h"
 #include "Common/File/FileUtil.h"
 #include "Common/File/VFS/VFS.h"
 #include "Core/Util/SafePath.h"
-#include "Core/Util/PathUtil.h"
+#include "Core/Util/PathC.h"
 #include "Common/StringUtils.h"
 #include "Common/System/OSD.h"
 #include "Common/Thread/Workers.h"
@@ -44,9 +43,8 @@
 #include "GPU/Common/TextureReplacer.h"
 #include "GPU/Common/TextureDecoder.h"
 
-static const std::string INI_FILENAME = "textures.ini";
+static const char *const INI_FILENAME = "textures.ini";
 static const std::string ZIP_FILENAME = "textures.zip";
-static const std::string NEW_TEXTURE_DIR = "new/";
 static const int VERSION = 1;
 static const double MAX_CACHE_SIZE = 4.0;
 
@@ -84,7 +82,6 @@ bool TextureReplacer::LoadPackForTesting(const Path &basePath, std::string *erro
 	basePath_ = basePath;
 	gameID_ = "";
 	replaceEnabled_ = true;
-	saveEnabled_ = false;
 	replaceEnabled_ = LoadIni(error, false);
 	return replaceEnabled_;
 }
@@ -94,19 +91,11 @@ void TextureReplacer::NotifyConfigChanged() {
 
 	bool wasReplaceEnabled = replaceEnabled_;
 	replaceEnabled_ = g_Config.bReplaceTextures;
-	saveEnabled_ = g_Config.bSaveNewTextures;
-	if (replaceEnabled_ || saveEnabled_) {
-		basePath_ = GetSysDirectory(DIRECTORY_TEXTURES) / gameID_;
-		replaceEnabled_ = replaceEnabled_ && File::IsDirectory(basePath_);
-		newTextureDir_ = basePath_ / NEW_TEXTURE_DIR;
-
-		// If we're saving, auto-create the directory.
-		if (saveEnabled_ && !File::Exists(newTextureDir_)) {
-			INFO_LOG(Log::TexReplacement, "Creating new texture directory: '%s'", newTextureDir_.ToVisualString().c_str());
-			File::CreateFullPath(newTextureDir_);
-			// We no longer create a nomedia file here, since we put one
-			// in the TEXTURES root.
-		}
+	if (replaceEnabled_) {
+		char path[2048];
+		psp_directory("TEXTURES", path, sizeof(path));
+		basePath_ = Path(path) / gameID_;
+		replaceEnabled_ = File::IsDirectory(basePath_);
 	}
 
 	if (!replaceEnabled_ && wasReplaceEnabled) {
@@ -117,18 +106,7 @@ void TextureReplacer::NotifyConfigChanged() {
 		replaceEnabled_ = LoadIni(&error);
 		if (!error.empty() && !replaceEnabled_) {
 			ERROR_LOG(Log::G3D, "ERROR: %s", error.c_str());
-			OSDMessage(OSDType::MESSAGE_ERROR, error);
-		}
-	} else if (saveEnabled_) {
-		// Even if just saving is enabled, it makes sense to reload the ini to get the correct
-		// settings for saving. See issue #19086. This can be expensive though.
-		std::string error;
-		bool result = LoadIni(&error, false);
-		if (!result) {
-			// Ignore errors here, just log if we successfully loaded an ini. But the VFS is gone, so replacement is off.
-			replaceEnabled_ = false;
-		} else {
-			INFO_LOG(Log::G3D, "Loaded INI file for saving.");
+			osd_message(error.c_str(), "");
 		}
 	}
 }
@@ -151,13 +129,10 @@ bool TextureReplacer::LoadIni(std::string *error, bool notify) {
 	// These hold what the old ini said about each texture, including "no replacement" markers.
 	// Only references go, the textures stay in levelCache_.
 	cache_.clear();
-	savedCache_.clear();
 
 	ignoreAddress_ = false;
 	reduceHash_ = false;
 	reduceHashGlobalValue = 0.5;
-	// Prevents dumping the mipmaps.
-	ignoreMipmap_ = false;
 
 	DeleteVFS();
 
@@ -170,24 +145,22 @@ bool TextureReplacer::LoadIni(std::string *error, bool notify) {
 		vfsIsZip_ = false;
 		dir = new DirectoryReader(basePath_);
 	} else {
-		if (!replaceEnabled_ && saveEnabled_) {
-			WARN_LOG(Log::TexReplacement, "Found zip file even though only saving is enabled! This is weird.");
-		}
 		vfsIsZip_ = true;
 	}
 
-	IniFile ini;
-	bool iniLoaded = ini.LoadFromVFS(*dir, INI_FILENAME);
+	size_t iniSize = 0;
+	const std::unique_ptr<uint8_t[]> ini(dir->ReadFile(INI_FILENAME, &iniSize));
 
-	if (iniLoaded) {
-		if (!LoadIniValues(ini, dir, false, error)) {
+	if (ini) {
+		if (!LoadIniValues((const char *)ini.get(), dir, false, error)) {
 			delete dir;
 			return false;
 		}
 
 		// Allow overriding settings per game id.
-		std::string overrideFilename;
-		if (ini.GetOrCreateSection("games")->Get(gameID_.c_str(), &overrideFilename)) {
+		char overrideName[512];
+		if (ini_get((const char *)ini.get(), "games", gameID_.c_str(), overrideName, sizeof(overrideName))) {
+			const std::string overrideFilename = overrideName;
 			if (overrideFilename == "true") {
 				// Ignore it
 			} else if (path_has_parent(overrideFilename.data(), overrideFilename.size())) {
@@ -199,9 +172,8 @@ bool TextureReplacer::LoadIni(std::string *error, bool notify) {
 				delete dir;
 				return false;
 			} else if (!overrideFilename.empty() && overrideFilename != INI_FILENAME) {
-				IniFile overrideIni;
-				iniLoaded = overrideIni.LoadFromVFS(*dir, overrideFilename);
-				if (!iniLoaded) {
+				const std::unique_ptr<uint8_t[]> overrideIni(dir->ReadFile(overrideFilename, &iniSize));
+				if (!overrideIni) {
 					*error = "Loading override ini failed: '" + overrideFilename + "'";
 					ERROR_LOG(Log::TexReplacement, "Failed to load extra texture ini: '%s'", overrideFilename.c_str());
 					// Since this error is most likely to occure for texture pack creators, let's just bail here
@@ -211,7 +183,7 @@ bool TextureReplacer::LoadIni(std::string *error, bool notify) {
 				}
 
 				INFO_LOG(Log::TexReplacement, "Loading extra texture ini: %s", overrideFilename.c_str());
-				if (!LoadIniValues(overrideIni, nullptr, true, error)) {
+				if (!LoadIniValues((const char *)overrideIni.get(), nullptr, true, error)) {
 					*error = "Override: " + *error;
 					delete dir;
 					return false;
@@ -243,9 +215,8 @@ bool TextureReplacer::LoadIni(std::string *error, bool notify) {
 		}
 	}
 
-	auto gr = GetI18NCategory(I18NCat::GRAPHICS);
 	if (replaceEnabled_ && notify) {
-		OSDMessage(OSDType::MESSAGE_SUCCESS, gr->T("Texture replacement pack activated"));
+		osd_message(translate_graphics("Texture replacement pack activated", NULL), "");
 	}
 
 	vfs_ = dir;
@@ -323,32 +294,46 @@ static void ComputeAliasMap(std::unordered_map<ReplacementCacheKey, std::string>
 	}
 }
 
-bool TextureReplacer::LoadIniValues(IniFile &ini, VFSBackend *dir, bool isOverride, std::string *error) {
+static void ReadBool(const char *ini, const char *key, bool *value) {
+	char text[8];
+	if (!ini_get(ini, "options", key, text, sizeof(text)))
+		return;
+	if (!strcmp(text, "1") || !strcasecmp(text, "true"))
+		*value = true;
+	else if (!strcmp(text, "0") || !strcasecmp(text, "false"))
+		*value = false;
+}
+
+static void ReadInt(const char *ini, const char *key, int *value) {
+	char text[16];
+	if (ini_get(ini, "options", key, text, sizeof(text)))
+		sscanf(text, "%d", value);
+}
+
+bool TextureReplacer::LoadIniValues(const char *ini, VFSBackend *dir, bool isOverride, std::string *error) {
 	INFO_LOG(Log::G3D, "Loading ini values...");
 
-	auto options = ini.GetOrCreateSection("options");
-	std::string hash;
-	if (!options->Get("hash", &hash)) {
+	char hash[32];
+	if (!ini_get(ini, "options", "hash", hash, sizeof(hash))) {
 		*error = "textures.ini: Hash type not specified";
 		return false;
 	}
-	if (strcasecmp(hash.c_str(), "quick") == 0) {
+	if (strcasecmp(hash, "quick") == 0) {
 		textureHash_ = ReplacedTextureHash::QUICK;
-	} else if (strcasecmp(hash.c_str(), "xxh32") == 0) {
+	} else if (strcasecmp(hash, "xxh32") == 0) {
 		textureHash_ = ReplacedTextureHash::XXH32;
-	} else if (strcasecmp(hash.c_str(), "xxh64") == 0) {
+	} else if (strcasecmp(hash, "xxh64") == 0) {
 		textureHash_ = ReplacedTextureHash::XXH64;
-	} else if (!isOverride || !hash.empty()) {
-		*error = "textures.ini: Unsupported hash type: " + hash;
+	} else if (!isOverride || hash[0]) {
+		*error = std::string("textures.ini: Unsupported hash type: ") + hash;
 		return false;
 	}
 
-	options->Get("ignoreAddress", &ignoreAddress_);
+	ReadBool(ini, "ignoreAddress", &ignoreAddress_);
 	// Multiplies sizeInRAM/bytesPerLine in XXHASH by 0.5.
-	options->Get("reduceHash", &reduceHash_);
-	options->Get("ignoreMipmap", &ignoreMipmap_);
-	options->Get("skipLastDXT1Blocks128x64", &skipLastDXT1Blocks128x64_);
-	options->Get("skipLastDXT1Blocks128x128", &skipLastDXT1Blocks128x128_);
+	ReadBool(ini, "reduceHash", &reduceHash_);
+	ReadInt(ini, "skipLastDXT1Blocks128x64", &skipLastDXT1Blocks128x64_);
+	ReadInt(ini, "skipLastDXT1Blocks128x128", &skipLastDXT1Blocks128x128_);
 	if (reduceHash_ && textureHash_ == ReplacedTextureHash::QUICK) {
 		reduceHash_ = false;
 		ERROR_LOG(Log::TexReplacement, "Texture Replacement: reduceHash option requires safer hash, use xxh32 or xxh64 instead.");
@@ -360,145 +345,85 @@ bool TextureReplacer::LoadIniValues(IniFile &ini, VFSBackend *dir, bool isOverri
 	}
 
 	int version = 0;
-	if (options->Get("version", &version) && version > VERSION) {
+	ReadInt(ini, "version", &version);
+	if (version > VERSION) {
 		ERROR_LOG(Log::TexReplacement, "Unsupported texture replacement version %d, trying anyway", version);
 	}
 
-	int badFileNameCount = 0;
-
 	std::map<ReplacementCacheKey, std::map<int, std::string>> filenameMap;
-
 	if (dir) {
 		ScanForHashNamedFiles(dir, &filenameMap);
 	}
 
-	std::string badFilenames;
-	constexpr int MaxBadFilenameCount = 5;  // How many to list in the popup
-
-	if (ini.HasSection("hashes")) {
-		const Section *hashesSection = ini.GetOrCreateSection("hashes");
-		// Format: hashname = filename.png
-		const bool checkFilenames = saveEnabled_ && !g_Config.bIgnoreTextureFilenames && !vfsIsZip_;
-
-		for (const auto &line : hashesSection->Lines()) {
-			if (line.Key().empty())
-				continue;
+	ini_reader_t line;
+	ini_start(&line, ini);
+	while (ini_next(&line)) {
+		if (!strcasecmp(line.section, "hashes")) {
+			// Format: hashname = filename.png
 			ReplacementCacheKey key(0, 0);
 			// sscanf might fail to pluck the level if omitted from the line, but that's ok, we default level to 0.
 			// sscanf doesn't write to non-matched outputs.
 			int level = 0;
-			char k[128];
-			truncate_cpy(k, line.Key());
-			std::string_view v = line.Value();
-			if (sscanf(k, "%16llx%8x_%d", &key.cachekey, &key.hash, &level) >= 1) {
-				// Reject path traversal: a "../" component could make us read
-				// or write files outside the texture pack directory.
-				if (path_has_parent(v.data(), v.size())) {
-					ERROR_LOG(Log::TexReplacement, "Ignoring texture filename with parent dir component: %s", std::string(v).c_str());
-					continue;
-				}
-				// We allow empty filenames, to mark textures that we don't want to keep saving.
-				filenameMap[key][level] = v;
-				if (checkFilenames) {
-					// TODO: We should check for the union of these on all platforms, really.
-#if PPSSPP_PLATFORM(WINDOWS)
-					bool bad = v.find_first_of("\\ABCDEFGHIJKLMNOPQRSTUVWXYZ:<>|?*") != std::string::npos;
-					// Uppercase probably means the filenames don't match.
-					// Avoiding an actual check of the filenames to avoid performance impact.
-#else
-					bool bad = v.find_first_of("\\:<>|?*") != std::string::npos;
-#endif
-					if (bad) {
-						badFileNameCount++;
-						if (badFileNameCount == MaxBadFilenameCount) {
-							badFilenames.append("...");
-						} else if (badFileNameCount < MaxBadFilenameCount) {
-							badFilenames.append(v);
-							badFilenames.push_back('\n');
-						}
-					}
-				}
+			if (sscanf(line.key, "%16llx%8x_%d", &key.cachekey, &key.hash, &level) < 1) {
+				ERROR_LOG(Log::TexReplacement, "Unsupported syntax under [hashes], ignoring: %s = ", line.key);
+			} else if (path_has_parent(line.value, strlen(line.value))) {
+				// Reject path traversal: a "../" component could make us read files outside the texture pack directory.
+				ERROR_LOG(Log::TexReplacement, "Ignoring texture filename with parent dir component: %s", line.value);
 			} else {
-				ERROR_LOG(Log::TexReplacement, "Unsupported syntax under [hashes], ignoring: %s = ", k);
+				// We allow empty filenames, to mark textures that are to stay.
+				filenameMap[key][level] = line.value;
 			}
+		} else if (!strcasecmp(line.section, "hashranges")) {
+			// Format: addr,w,h = newW,newH
+			ParseHashRange(line.key, line.value);
+		} else if (!strcasecmp(line.section, "filtering")) {
+			// Format: hashname = nearest or linear
+			ParseFiltering(line.key, line.value);
+		} else if (!strcasecmp(line.section, "reducehashranges")) {
+			// Format: w,h = reducehashvalues
+			ParseReduceHashRange(line.key, line.value);
 		}
 	}
 
 	// Now, translate the filenameMap to the final aliasMap.
 	ComputeAliasMap(&aliases_, filenameMap);
-
-	if (badFileNameCount > 0) {
-		auto err = GetI18NCategory(I18NCat::ERRORS);
-		OSDMessage(OSDType::MESSAGE_WARNING, err->T("textures.ini filenames may not be cross - platform(banned characters)"), badFilenames);
-		WARN_LOG(Log::TexReplacement, "Potentially bad filenames: %s", badFilenames.c_str());
-	}
-
-	if (ini.HasSection("hashranges")) {
-		auto hashranges = ini.GetOrCreateSection("hashranges")->ToMap();
-		// Format: addr,w,h = newW,newH
-		for (const auto &[k, v] : hashranges) {
-			ParseHashRange(k, v);
-		}
-	}
-
-	if (ini.HasSection("filtering")) {
-		auto filters = ini.GetOrCreateSection("filtering")->ToMap();
-		// Format: hashname = nearest or linear
-		for (const auto &[k, v] : filters) {
-			ParseFiltering(k, v);
-		}
-	}
-
-	if (ini.HasSection("reducehashranges")) {
-		auto reducehashranges = ini.GetOrCreateSection("reducehashranges")->ToMap();
-		// Format: w,h = reducehashvalues
-		for (const auto &[k, v] : reducehashranges) {
-			ParseReduceHashRange(k, v);
-		}
-	}
-
 	return true;
 }
 
-void TextureReplacer::ParseHashRange(const std::string &key, const std::string &value) {
-	std::vector<std::string> keyParts;
-	SplitString(key, ',', keyParts);
-	std::vector<std::string> valueParts;
-	SplitString(value, ',', valueParts);
+// All of the text has to be numbers with a comma in between, exactly that many. Decimal, or hexadecimal with 0x.
+static bool ParseNumbers(const char *text, u32 *numbers, int count) {
+	for (int i = 0; i < count; i++) {
+		char *end;
+		errno = 0;
+		const unsigned long long number = strtoull(text, &end, 0);
+		if (end == text || errno == ERANGE || number > 0xFFFFFFFFULL || *end != (i + 1 < count ? ',' : '\0'))
+			return false;
+		numbers[i] = (u32)number;
+		text = end + 1;
+	}
+	return true;
+}
 
-	if (keyParts.size() != 3 || valueParts.size() != 2) {
-		ERROR_LOG(Log::TexReplacement, "Ignoring invalid hashrange %s = %s, expecting addr,w,h = w,h", key.c_str(), value.c_str());
+void TextureReplacer::ParseHashRange(const char *key, const char *value) {
+	// Allow addr not starting with 0x, for consistency.
+	char keyText[64];
+	snprintf(keyText, sizeof(keyText), "%s%s", key[0] == '0' && (key[1] == 'x' || key[1] == 'X') ? "" : "0x", key);
+
+	u32 from[3], to[2];
+	if (!ParseNumbers(keyText, from, 3) || !ParseNumbers(value, to, 2)) {
+		ERROR_LOG(Log::TexReplacement, "Ignoring invalid hashrange %s = %s, format is 0x12345678,512,512 = 512,512", key, value);
 		return;
 	}
-
-	// Allow addr not starting with 0x, for consistency. TryParse requires 0x to parse as hex.
-	if (!startsWith(keyParts[0], "0x") && !startsWith(keyParts[0], "0X")) {
-		keyParts[0] = "0x" + keyParts[0];
-	}
-
-	u32 addr;
-	u32 fromW;
-	u32 fromH;
-	if (!TryParse(keyParts[0], &addr) || !TryParse(keyParts[1], &fromW) || !TryParse(keyParts[2], &fromH)) {
-		ERROR_LOG(Log::TexReplacement, "Ignoring invalid hashrange %s = %s, key format is 0x12345678,512,512", key.c_str(), value.c_str());
-		return;
-	}
-
-	u32 toW;
-	u32 toH;
-	if (!TryParse(valueParts[0], &toW) || !TryParse(valueParts[1], &toH)) {
-		ERROR_LOG(Log::TexReplacement, "Ignoring invalid hashrange %s = %s, value format is 512,512", key.c_str(), value.c_str());
-		return;
-	}
+	const u32 addr = from[0], fromW = from[1], fromH = from[2], toW = to[0], toH = to[1];
 
 	if (toW > fromW || toH > fromH) {
-		ERROR_LOG(Log::TexReplacement, "Ignoring invalid hashrange %s = %s, range bigger than source", key.c_str(), value.c_str());
+		ERROR_LOG(Log::TexReplacement, "Ignoring invalid hashrange %s = %s, range bigger than source", key, value);
 		return;
 	}
 
 	if (toW == 0 || toH == 0) {
 		// These end up as desc_.newW/newH, which ReplacedTexture::Prepare divides by.
-		ERROR_LOG(Log::TexReplacement, "Ignoring invalid hashrange %s = %s, range is empty", key.c_str(), value.c_str());
+		ERROR_LOG(Log::TexReplacement, "Ignoring invalid hashrange %s = %s, range is empty", key, value);
 		return;
 	}
 
@@ -506,58 +431,43 @@ void TextureReplacer::ParseHashRange(const std::string &key, const std::string &
 	hashranges_[rangeKey] = WidthHeightPair(toW, toH);
 }
 
-void TextureReplacer::ParseFiltering(const std::string &key, const std::string &value) {
+void TextureReplacer::ParseFiltering(const char *key, const char *value) {
 	ReplacementCacheKey itemKey(0, 0);
-	if (sscanf(key.c_str(), "%16llx%8x", &itemKey.cachekey, &itemKey.hash) >= 1) {
-		if (!strcasecmp(value.c_str(), "nearest")) {
+	if (sscanf(key, "%16llx%8x", &itemKey.cachekey, &itemKey.hash) >= 1) {
+		if (!strcasecmp(value, "nearest")) {
 			filtering_[itemKey] = TEX_FILTER_FORCE_NEAREST;
-		} else if (!strcasecmp(value.c_str(), "linear")) {
+		} else if (!strcasecmp(value, "linear")) {
 			filtering_[itemKey] = TEX_FILTER_FORCE_LINEAR;
-		} else if (!strcasecmp(value.c_str(), "auto")) {
+		} else if (!strcasecmp(value, "auto")) {
 			filtering_[itemKey] = TEX_FILTER_AUTO;
 		} else {
-			ERROR_LOG(Log::TexReplacement, "Unsupported syntax under [filtering]: %s", value.c_str());
+			ERROR_LOG(Log::TexReplacement, "Unsupported syntax under [filtering]: %s", value);
 		}
 	} else {
-		ERROR_LOG(Log::TexReplacement, "Unsupported syntax under [filtering]: %s", key.c_str());
+		ERROR_LOG(Log::TexReplacement, "Unsupported syntax under [filtering]: %s", key);
 	}
 }
 
-void TextureReplacer::ParseReduceHashRange(const std::string& key, const std::string& value) {
-	std::vector<std::string> keyParts;
-	SplitString(key, ',', keyParts);
-	std::vector<std::string> valueParts;
-	SplitString(value, ',', valueParts);
-
-	if (keyParts.size() != 2 || valueParts.size() != 1) {
-		ERROR_LOG(Log::TexReplacement, "Ignoring invalid reducehashrange %s = %s, expecting w,h = reducehashvalue", key.c_str(), value.c_str());
-		return;
-	}
-
-	u32 forW;
-	u32 forH;
-	if (!TryParse(keyParts[0], &forW) || !TryParse(keyParts[1], &forH)) {
-		ERROR_LOG(Log::TexReplacement, "Ignoring invalid reducehashrange %s = %s, key format is 512,512", key.c_str(), value.c_str());
-		return;
-	}
-
-	float rhashvalue;
-	if (!TryParse(valueParts[0], &rhashvalue)) {
-		ERROR_LOG(Log::TexReplacement, "Ignoring invalid reducehashrange %s = %s, value format is 0.5", key.c_str(), value.c_str());
+void TextureReplacer::ParseReduceHashRange(const char *key, const char *value) {
+	u32 size[2];
+	char *end;
+	const float rhashvalue = strtof(value, &end);
+	if (!ParseNumbers(key, size, 2) || end == value) {
+		ERROR_LOG(Log::TexReplacement, "Ignoring invalid reducehashrange %s = %s, format is 512,512 = 0.5", key, value);
 		return;
 	}
 
 	if (rhashvalue == 0) {
-		ERROR_LOG(Log::TexReplacement, "Ignoring invalid reducehashrange %s = %s, reducehashvalue can't be 0", key.c_str(), value.c_str());
+		ERROR_LOG(Log::TexReplacement, "Ignoring invalid reducehashrange %s = %s, reducehashvalue can't be 0", key, value);
 		return;
 	}
 
-	const u64 reducerangeKey = ((u64)forW << 16) | forH;
+	const u64 reducerangeKey = ((u64)size[0] << 16) | size[1];
 	reducehashranges_[reducerangeKey] = rhashvalue;
 }
 
 u32 TextureReplacer::ComputeHash(u32 addr, int bufw, int w, int h, bool swizzled, GETextureFormat fmt, u16 maxSeenV) {
-	_dbg_assert_msg_(replaceEnabled_ || saveEnabled_, "Replacement not enabled");
+	_dbg_assert_msg_(replaceEnabled_, "Replacement not enabled");
 
 	// TODO: Take swizzled into account, like in ComputeTextureHash().
 	// Note: Currently, only the MLB games are known to need this.
@@ -657,7 +567,6 @@ u32 TextureReplacer::ComputeHash(u32 addr, int bufw, int w, int h, bool swizzled
 }
 
 ReplacedTexture *TextureReplacer::FindReplacement(ReplacementCacheKey replacementKey, int w, int h) {
-	// Only actually replace if we're replacing.  We might just be saving.
 	if (!replaceEnabled_) {
 		return nullptr;
 	}
@@ -741,166 +650,6 @@ ReplacedTexture *TextureReplacer::FindReplacement(ReplacementCacheKey replacemen
 
 	levelCache_.emplace(std::make_pair(levelKey, texture));
 	return texture;
-}
-
-// We save textures on threadpool tasks since it's a fire-and-forget task, and both I/O and png compression
-// can be pretty slow.
-class SaveTextureTask {
-public:
-	// malloc'd
-	u8 *rgbaData = nullptr;
-
-	int w = 0;
-	int h = 0;
-
-	Path filename;
-	Path saveFilename;
-
-	u32 replacedInfoHash = 0;
-
-	SaveTextureTask(u8 *_rgbaData) : rgbaData(_rgbaData) {}
-	~SaveTextureTask() {
-		free(rgbaData);
-	}
-
-	void Run() {
-		// Should we skip writing if the newly saved data already exists?
-		if (File::Exists(saveFilename)) {
-			return;
-		}
-
-		// And we always skip if the replace file already exists.
-		if (File::Exists(filename)) {
-			return;
-		}
-
-		Path saveDirectory = saveFilename.NavigateUp();
-		if (!File::Exists(saveDirectory)) {
-			// Previously, we created a .nomedia file here. This is unnecessary as they have recursive behavior.
-			// When initializing (see NotifyConfigChange above) we create one in the "root" of the "new" folder.
-			File::CreateFullPath(saveDirectory);
-		}
-
-		// Now that we've passed the checks, we change the file extension of the path we're actually
-		// going to write to to .png.
-		saveFilename = saveFilename.WithReplacedExtension(".png");
-
-		bool success = pngSave(saveFilename.c_str(), rgbaData, w, h, 4);
-		if (!success) {
-			ERROR_LOG(Log::TexReplacement, "Saving texture to PNG produced errors.");
-		} else {
-			NOTICE_LOG(Log::TexReplacement, "Saving texture for replacement: %08x / %dx%d in '%s'", replacedInfoHash, w, h, saveFilename.ToVisualString().c_str());
-		}
-	}
-};
-
-bool TextureReplacer::WillSave(const ReplacedTextureDecodeInfo &replacedInfo) const {
-	if (!saveEnabled_)
-		return false;
-	// Don't save the PPGe texture.
-	if (replacedInfo.addr > 0x05000000 && replacedInfo.addr < PSP_GetKernelMemoryEnd())
-		return false;
-	if (replacedInfo.isVideo)
-		return false;
-
-	return true;
-}
-
-void TextureReplacer::NotifyTextureDecoded(ReplacedTexture *texture, const ReplacedTextureDecodeInfo &replacedInfo, const void *data, int srcPitch, int level, int origW, int origH, int scaledW, int scaledH) {
-
-	if (!WillSave(replacedInfo)) {
-		// Ignore.
-		return;
-	}
-
-	if (ignoreMipmap_ && level > 0) {
-		// Not saving higher mips.
-		return;
-	}
-
-	u64 cachekey = replacedInfo.cachekey;
-	if (ignoreAddress_) {
-		cachekey = cachekey & 0xFFFFFFFFULL;
-	}
-
-	ReplacementCacheKey replacementKey(cachekey, replacedInfo.hash);
-
-	bool foundAlias = false;
-	bool ignored = false;
-	std::string replacedLevelNames = LookupHashFile(replacementKey, &foundAlias, &ignored);
-	if (ignored) {
-		// The ini file entry was set to empty string. We can early-out.
-		return;
-	}
-
-	// Alright, get the specified filename for the level.
-	std::string hashfile;
-	if (!replacedLevelNames.empty()) {
-		// If the user has specified a name before, we get it here.
-		std::vector<std::string> names;
-		SplitString(replacedLevelNames, '|', names);
-		hashfile = names[std::min(level, (int)(names.size() - 1))];
-	} else {
-		// Generate a new PNG filename, complete with level.
-		hashfile = HashName(replacementKey, level) + ".png";
-	}
-
-	auto it = savedCache_.find(replacementKey);
-	if (it != savedCache_.end()) {
-		// We've already saved this texture. Ignore it.
-		// We don't really care about changing the scale factor during runtime, only confusing.
-		return;
-	}
-
-	// Width/height of the image to save.
-	int w = scaledW;
-	int h = scaledH;
-
-	if (w == 0 || h == 0) {
-		return;
-	}
-
-	// Only save the hashed portion of the PNG, in case we have specified it in the ini file.
-	int lookupW;
-	int lookupH;
-	if (LookupHashRange(replacedInfo.addr, origW, origH, &lookupW, &lookupH)) {
-		w = lookupW * (scaledW / origW);
-		h = lookupH * (scaledH / origH);
-	}
-
-	constexpr int bpp = 4;
-	size_t saveBufSize = w * h * bpp;
-	u8 *saveBuf = (u8 *)malloc(saveBufSize);
-	if (!saveBuf) {
-		ERROR_LOG(Log::TexReplacement, "Failed to allocated %d bytes of memory for saving a texture", (int)saveBufSize);
-		return;
-	}
-
-	// Copy data to a buffer so we can send it to the thread. Might as well compact-away the pitch
-	// while we're at it.
-	for (int y = 0; y < h; y++) {
-		memcpy(saveBuf + y * w * bpp, (const u8 *)data + y * srcPitch, w * bpp);
-	}
-
-	SaveTextureTask *task = new SaveTextureTask(std::move(saveBuf));
-
-	task->filename = basePath_ / hashfile;
-	task->saveFilename = newTextureDir_ / hashfile;
-
-	task->w = w;
-	task->h = h;
-	task->replacedInfoHash = replacedInfo.hash;
-	workers_wait_for_files([](void *arg) {
-		((SaveTextureTask *)arg)->Run();
-		delete (SaveTextureTask *)arg;
-	}, task);  // We don't care about waiting for the task. It'll be fine.
-
-	// Remember that we've saved this for next time.
-	// Should be OK that the actual disk write may not be finished yet.
-	SavedTextureCacheData &saveData = savedCache_[replacementKey];
-	saveData.levelW[level] = w;
-	saveData.levelH[level] = h;
-	saveData.levelSaved[level] = true;
 }
 
 void TextureReplacer::Decimate(ReplacerDecimateMode mode) {
@@ -1060,13 +809,3 @@ float TextureReplacer::LookupReduceHashRange(int w, int h) {
 		return reduceHashGlobalValue;
 	}
 }
-
-bool TextureReplacer::IniExists(const std::string &gameID) {
-	if (gameID.empty())
-		return false;
-
-	Path texturesDirectory = GetSysDirectory(DIRECTORY_TEXTURES) / gameID;
-	Path generatedFilename = texturesDirectory / INI_FILENAME;
-	return File::Exists(generatedFilename);
-}
-

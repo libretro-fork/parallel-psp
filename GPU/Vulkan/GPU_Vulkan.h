@@ -44,7 +44,7 @@ public:
 	u32 CheckGPUFeatures() const override;
 
 	// These are where we can reset command buffers etc.
-	void BeginHostFrame(const DisplayLayoutConfig &config) override;
+	void BeginHostFrame() override;
 	void EndHostFrame() override;
 
 	void DeviceLost() override;  // Only happens on Android. Drop all textures and shaders.
@@ -55,7 +55,7 @@ public:
 
 protected:
 	void FinishDeferred() override;
-	void CheckRenderResized(const DisplayLayoutConfig &config) override;
+	void CheckRenderResized() override;
 
 private:
 

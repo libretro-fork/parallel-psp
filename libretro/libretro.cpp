@@ -11,8 +11,6 @@
 
 #include "Common/CPUDetect.h"
 #include "Common/Log.h"
-#include "Common/Log/LogManager.h"
-#include "Common/System/Display.h"
 #include "Common/System/AudioOutput.h"
 #include "Common/System/System.h"
 #include "Common/File/FileUtil.h"
@@ -20,17 +18,14 @@
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/Thread/Workers.h"
 #include "Common/Thread/MpscQueue.h"
-#include "Common/File/VFS/VFS.h"
-#include "Common/File/VFS/DirectoryReader.h"
-#include "Common/Data/Text/I18n.h"
+#include "Common/File/VFS/AssetC.h"
+#include "Common/Data/Text/Translate.h"
 #include "Common/StringUtils.h"
 #include "Common/SwitchMemory.h"
 
 #include "Common/Thread/ParkingLot.h"
 #include "Common/Thread/Thread.h"
 #include "Core/Config.h"
-#include "Core/ConfigC.h"
-#include "Core/ConfigValues.h"
 #include "Core/Core.h"
 #include "Core/HW/AvcDecoder.h"
 #include "Core/MIPS/MIPS.h"
@@ -42,7 +37,10 @@
 #include "Core/HW/MemoryStick.h"
 #include "Core/MemMapC.h"
 #include "Core/SaveState.h"
+#include "Core/Instance.h"
 #include "Core/System.h"
+#include "Core/Util/PathC.h"
+#include "GPU/GPU.h"
 #include "Core/HW/Display.h"
 #include "Core/CwCheat.h"
 #include "Core/PSPLoaders.h"
@@ -55,10 +53,13 @@
 #include "GPU/Common/temporal_upscaler.h"
 
 
+#include <compat/strl.h>
+#include <file/file_path.h>
 #include <libretro.h>
+#include <streams/file_stream.h>
+#include <string/stdstring.h>
 #include "libretro/LibretroGraphicsContext.h"
 #include "libretro/libretro_link.h"
-#include "Common/Data/Text/Parsers.h"
 #include "libretro/libretro_clock.h"
 #include "Core/HLE/sceRtc.h"
 #include "libretro/libretro_core_options.h"
@@ -103,7 +104,7 @@ static bool show_ip_address_options = true;
 static int upscalerFactor = 0;
 static int optionInternalResolution = 1;
 static bool optionCropTo16x9 = true;
-static std::string changeProAdhocServer;
+static char changeProAdhocServer[256];
 
 void* unserialize_data = NULL;
 size_t unserialize_size = 0;
@@ -119,7 +120,6 @@ namespace Libretro
    static retro_log_printf_t log_cb;
 
    bool g_pendingBoot = false;
-   std::string g_bootErrorString;
 
    static bool softwareRenderInitHack = false;
 
@@ -195,26 +195,27 @@ namespace Libretro
 
 using namespace Libretro;
 
-void RetroLogCallback(const LogMessage &message, void *userdata) {
-   retro_log_printf_t fn = (retro_log_printf_t)userdata;
-   switch (message.level) {
-   case LogLevel::LVERBOSE:
-   case LogLevel::LDEBUG:
-      (fn)(RETRO_LOG_DEBUG, "[%s] %s", message.log, message.msg);
-      break;
+static void LogToFrontend(int level, const char *channel, const char *text)
+{
+   enum retro_log_level retro_level;
 
-   case LogLevel::LERROR:
-      (fn)(RETRO_LOG_ERROR, "[%s] %s", message.log, message.msg);
-      break;
-   case LogLevel::LNOTICE:
-   case LogLevel::LWARNING:
-      (fn)(RETRO_LOG_WARN, "[%s] %s", message.log, message.msg);
-      break;
-   case LogLevel::LINFO:
-   default:
-      (fn)(RETRO_LOG_INFO, "[%s] %s", message.log, message.msg);
-      break;
+   switch (level)
+   {
+      case ERROR_LEVEL:
+         retro_level = RETRO_LOG_ERROR;
+         break;
+      case NOTICE_LEVEL:
+      case WARNING_LEVEL:
+         retro_level = RETRO_LOG_WARN;
+         break;
+      case INFO_LEVEL:
+         retro_level = RETRO_LOG_INFO;
+         break;
+      default:
+         retro_level = RETRO_LOG_DEBUG;
+         break;
    }
+   log_cb(retro_level, "[%s] %s", channel, text);
 }
 
 static bool set_variable_visibility(void)
@@ -315,7 +316,7 @@ static int get_language_auto(void)
    }
 }
 
-static std::string map_psp_language_to_i18n_locale(int val)
+static const char *map_psp_language_to_i18n_locale(int val)
 {
    switch (val)
    {
@@ -350,8 +351,17 @@ static std::string map_psp_language_to_i18n_locale(int val)
 // The consoles of a linked session have one set of options and one user name between them, but a
 // folder for saves each ("player2"). What tells them apart on the air comes from the last name in
 // that path: its number goes on the address and the nickname, and the rest of it into the address.
-static std::string g_userName;
-static std::string g_randomMac;
+static char g_userName[112];
+static char g_randomMac[18];
+
+static bool ReadMac(const char *text, uint8_t mac[6]) {
+   unsigned parts[6];
+   if (sscanf(text, "%02x:%02x:%02x:%02x:%02x:%02x", &parts[0], &parts[1], &parts[2], &parts[3], &parts[4], &parts[5]) != 6)
+      return false;
+   for (int i = 0; i < 6; i++)
+      mac[i] = (uint8_t)parts[i];
+   return true;
+}
 
 static void NameLinkedConsole() {
    uint8_t mac[6];
@@ -367,7 +377,7 @@ static void NameLinkedConsole() {
    const std::string digits = name.substr(name.find_last_not_of("0123456789") + 1);
    name.resize(name.size() - digits.size());
 
-   if (ParseMacAddress(g_Config.sMACAddress, mac)) {
+   if (ReadMac(g_Config.sMACAddress, mac)) {
       u32 hash = 2166136261u;
       for (char ch : name)
          hash = (hash ^ (u8)ch) * 16777619u;
@@ -375,11 +385,9 @@ static void NameLinkedConsole() {
       mac[4] ^= (u8)hash;
       // the second console is the first with a number
       mac[5] += (u8)std::max(atoi(digits.c_str()) - 1, 0);
-      char text[18];
-      snprintf(text, sizeof(text), "%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-      g_Config.sMACAddress = text;
+      snprintf(g_Config.sMACAddress, sizeof(g_Config.sMACAddress), "%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
    }
-   g_Config.sNickName = digits.empty() ? g_userName : g_userName + " " + digits;
+   snprintf(g_Config.sNickName, sizeof(g_Config.sNickName), "%s%s%.12s", g_userName, digits.empty() ? "" : " ", digits.c_str());
 }
 
 // The largest internal resolution whose picture the device can hold, or 0 where that isn't known
@@ -391,11 +399,11 @@ static int max_internal_resolution()
    return size > 0 ? std::max(1, size / NATIVEWIDTH) : 0;
 }
 
-static void check_variables(CoreParameter &coreParam)
+static void check_variables()
 {
 
    struct retro_variable var = {0};
-   std::string sTextureShaderName_prev = g_Config.sTextureShaderName;
+   const char *sTextureShaderName_prev = g_Config.sTextureShaderName;
    int iInternalResolution_prev = g_Config.iInternalResolution;
    int iTexScalingType_prev = g_Config.iTexScalingType;
    int iTexScalingLevel_prev = g_Config.iTexScalingLevel;
@@ -597,7 +605,7 @@ static void check_variables(CoreParameter &coreParam)
    var.key = "ppsspp_software_rendering";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
-      if (!PSP_IsInited())
+      if (psp_boot_state() != BOOT_COMPLETE)
       {
          if (!strcmp(var.value, "disabled") && backend != RETRO_HW_CONTEXT_NONE)
             g_Config.bSoftwareRendering = false;
@@ -671,9 +679,9 @@ static void check_variables(CoreParameter &coreParam)
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "disabled"))
-         g_Config.iSkipGPUReadbackMode = (int)SkipGPUReadbackMode::NO_SKIP;
+         g_Config.iSkipGPUReadbackMode = READBACK_ALL;
       else
-         g_Config.iSkipGPUReadbackMode = (int)SkipGPUReadbackMode::SKIP;
+         g_Config.iSkipGPUReadbackMode = READBACK_SKIP;
    }
 
    var.key = "ppsspp_spline_quality";
@@ -835,7 +843,7 @@ static void check_variables(CoreParameter &coreParam)
 
    var.key = "ppsspp_change_pro_ad_hoc_server_address";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-      changeProAdhocServer = var.value;
+      strlcpy(changeProAdhocServer, var.value, sizeof(changeProAdhocServer));
 
    var.key = "ppsspp_port_offset";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -854,72 +862,53 @@ static void check_variables(CoreParameter &coreParam)
          g_Config.bForcedFirstConnect = true;
    }
 
-   std::string ppsspp_change_mac_address[12];
-   int ppsspp_pro_ad_hoc_ipv4[12];
    char key[64] = {0};
+   int ipDigits[12] = {0};
+   size_t macLength = 0;
    var.key = key;
-   g_Config.sMACAddress = "";
-   g_Config.sProAdhocServer = "";
    for (int i = 0; i < 12; i++)
    {
       snprintf(key, sizeof(key), "ppsspp_change_mac_address%02d", i + 1);
-      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value && var.value[0])
       {
-         ppsspp_change_mac_address[i] = var.value;
-
          if (i && i % 2 == 0)
-             g_Config.sMACAddress += ":";
-
-         g_Config.sMACAddress += ppsspp_change_mac_address[i];
+            g_Config.sMACAddress[macLength++] = ':';
+         g_Config.sMACAddress[macLength++] = var.value[0];
       }
 
       snprintf(key, sizeof(key), "ppsspp_pro_ad_hoc_server_address%02d", i + 1);
       if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-         ppsspp_pro_ad_hoc_ipv4[i] = atoi(var.value);
+         ipDigits[i] = atoi(var.value);
    }
+   g_Config.sMACAddress[macLength] = '\0';
 
-   if (g_Config.sMACAddress == "00:00:00:00:00:00")
+   if (!strcmp(g_Config.sMACAddress, "00:00:00:00:00:00"))
    {
       // One for as long as the content is loaded: this runs again on every option change.
-      if (g_randomMac.empty())
-         g_randomMac = CreateRandMAC();
-      g_Config.sMACAddress = g_randomMac;
+      if (!g_randomMac[0])
+         config_random_mac(g_randomMac);
+      strlcpy(g_Config.sMACAddress, g_randomMac, sizeof(g_Config.sMACAddress));
 
       for (int i = 0; i < 12; i++)
       {
+         const char digit[2] = { g_Config.sMACAddress[i + i / 2], '\0' };
          snprintf(key, sizeof(key), "ppsspp_change_mac_address%02d", i + 1);
-         std::string digit = {g_Config.sMACAddress[i + i / 2]};
-         var.value = digit.c_str();
+         var.value = digit;
          environ_cb(RETRO_ENVIRONMENT_SET_VARIABLE, &var);
       }
    }
 
    NameLinkedConsole();
 
-   if (changeProAdhocServer == "IP address")
-   {
-      g_Config.sProAdhocServer = "";
-      bool leadingZero = true;
-      for (int i = 0; i < 12; i++)
-      {
-         if (i && i % 3 == 0)
-         {
-            g_Config.sProAdhocServer += '.';
-            leadingZero = true;
-         }
-
-         int addressPt = ppsspp_pro_ad_hoc_ipv4[i];
-         if (addressPt || i % 3 == 2)
-            leadingZero = false; // We are either non-zero or the last digit of a byte
-
-         if (! leadingZero)
-            g_Config.sProAdhocServer += static_cast<char>('0' + addressPt);
-      }
-   }
+   if (!strcmp(changeProAdhocServer, "IP address"))
+      // Three digits for each byte
+      snprintf(g_Config.sProAdhocServer, sizeof(g_Config.sProAdhocServer), "%d.%d.%d.%d",
+         ipDigits[0] * 100 + ipDigits[1] * 10 + ipDigits[2], ipDigits[3] * 100 + ipDigits[4] * 10 + ipDigits[5],
+         ipDigits[6] * 100 + ipDigits[7] * 10 + ipDigits[8], ipDigits[9] * 100 + ipDigits[10] * 10 + ipDigits[11]);
    else
-      g_Config.sProAdhocServer = changeProAdhocServer;
+      strlcpy(g_Config.sProAdhocServer, changeProAdhocServer, sizeof(g_Config.sProAdhocServer));
 
-   g_Config.bTexHardwareScaling = g_Config.sTextureShaderName != "Off";
+   g_Config.bTexHardwareScaling = strcmp(g_Config.sTextureShaderName, "Off") != 0;
 
    if (gpu && (g_Config.iTexScalingType != iTexScalingType_prev
          || g_Config.iTexScalingLevel != iTexScalingLevel_prev
@@ -932,7 +921,7 @@ static void check_variables(CoreParameter &coreParam)
       g_Config.iLanguage = get_language_auto();
 
    g_Config.sLanguageIni = map_psp_language_to_i18n_locale(g_Config.iLanguage);
-   g_i18nrepo.LoadIni(g_Config.sLanguageIni);
+   translate_load(g_Config.sLanguageIni);
 
    optionInternalResolution = g_Config.iInternalResolution;
    optionCropTo16x9 = g_Config.bDisplayCropTo16x9;
@@ -947,8 +936,8 @@ static void check_variables(CoreParameter &coreParam)
 
    if (g_Config.iInternalResolution != iInternalResolution_prev && backend != RETRO_HW_CONTEXT_NONE)
    {
-      coreParam.pixelWidth  = coreParam.renderWidth  = g_Config.iInternalResolution * NATIVEWIDTH;
-      coreParam.pixelHeight = coreParam.renderHeight = g_Config.iInternalResolution * NATIVEHEIGHT;
+      g_CoreParameter.pixelWidth  = g_CoreParameter.renderWidth  = g_Config.iInternalResolution * NATIVEWIDTH;
+      g_CoreParameter.pixelHeight = g_CoreParameter.renderHeight = g_Config.iInternalResolution * NATIVEHEIGHT;
 
       if (gpu)
       {
@@ -963,7 +952,7 @@ static void check_variables(CoreParameter &coreParam)
       }
    }
 
-   if (g_Config.bDisplayCropTo16x9 != bDisplayCropTo16x9_prev && PSP_IsInited())
+   if (g_Config.bDisplayCropTo16x9 != bDisplayCropTo16x9_prev && psp_boot_state() == BOOT_COMPLETE)
    {
       updateGeometry = true;
       if (gpu)
@@ -973,12 +962,11 @@ static void check_variables(CoreParameter &coreParam)
          resetHWContext = true;
    }
 
-   if (g_Config.iMultiSampleLevel != iMultiSampleLevel_prev && PSP_IsInited())
+   if (g_Config.iMultiSampleLevel != iMultiSampleLevel_prev && psp_boot_state() == BOOT_COMPLETE)
    {
       if (gpu)
       {
-         const DisplayLayoutConfig &config = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
-         gpu->NotifyRenderResized(config);
+         gpu->NotifyRenderResized();
       }
    }
 
@@ -995,9 +983,9 @@ static void check_variables(CoreParameter &coreParam)
 #ifdef HAVE_DEKO3D
    {
       // The frontend may be showing the pictures made so far: they go when it is done with them.
-      ctx->SetOutputSize(PSP_CoreParameter().pixelWidth, PSP_CoreParameter().pixelHeight);
+      ctx->SetOutputSize(g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight);
       if (gpu)
-         gpu->NotifyRenderResized(g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation()));
+         gpu->NotifyRenderResized();
    }
 #else
       ((LibretroHWRenderContext *)ctx)->ContextReset();
@@ -1008,7 +996,7 @@ static void check_variables(CoreParameter &coreParam)
 
 // Once a frame: what the frontend's temporal upscaler asks for, applied when it changes.
 // The frames only change size, so the frontend's video driver stays as it is.
-static void upscaler_poll(CoreParameter &coreParam)
+static void upscaler_poll()
 {
    if (!ctx || !gpu || (ctx->GetGPUCore() != GPUCORE_VULKAN && ctx->GetGPUCore() != GPUCORE_DIRECTX12))
       return;
@@ -1026,11 +1014,11 @@ static void upscaler_poll(CoreParameter &coreParam)
    {
       g_Config.iInternalResolution = resolution;
       g_Config.bDisplayCropTo16x9 = crop;
-      coreParam.pixelWidth = coreParam.renderWidth = resolution * NATIVEWIDTH;
-      coreParam.pixelHeight = coreParam.renderHeight = resolution * NATIVEHEIGHT - (crop ? resolution * 2 : 0);
-      ctx->SetOutputSize(coreParam.pixelWidth, coreParam.pixelHeight);
+      g_CoreParameter.pixelWidth = g_CoreParameter.renderWidth = resolution * NATIVEWIDTH;
+      g_CoreParameter.pixelHeight = g_CoreParameter.renderHeight = resolution * NATIVEHEIGHT - (crop ? resolution * 2 : 0);
+      ctx->SetOutputSize(g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight);
       gpu->NotifyDisplayResized();
-      gpu->NotifyRenderResized(g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation()));
+      gpu->NotifyRenderResized();
       if (cropChanged)
       {
          retro_system_av_info avInfo;
@@ -1073,17 +1061,8 @@ void retro_init(void)
    if (environ_cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &log))
    {
       log_cb = log.log;
-      g_logManager.Init(&g_Config.bEnableLogging);
-      // Also enable LogOutput::DebugString unconditionally (not just via Init()'s IsDebuggerPresent()
-      // auto-detection, which only fires if a debugger was already attached before Init() ran) so the
-      // log always shows up in the debugger's Output window when debugging the core in-process with
-      // RetroArch, regardless of where RetroArch itself routes the ExternalCallback log messages.
-      g_logManager.EnableOutput(LogOutput::DebugString);
-      // AddExternalLogCallback() enables LogOutput::ExternalCallback itself. Never removed - this
-      // callback lives as long as the core does.
-      g_logManager.AddExternalLogCallback(&RetroLogCallback, (void *)log_cb);
+      log_set_output(log_cb ? LogToFrontend : NULL);
    }
-
 
    struct retro_input_descriptor desc[] = {
       { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_LEFT, "D-Pad Left" },
@@ -1110,31 +1089,28 @@ void retro_init(void)
    if (environ_cb(RETRO_ENVIRONMENT_GET_INPUT_BITMASKS, NULL))
       libretro_supports_bitmasks = true;
 
-   g_Config.Load();
+   InitInstanceCounter();
+   config_defaults();
    g_Config.iInternalResolution = 0;
-
-   // Log levels must be set after g_Config.Load
-   g_logManager.SetAllLogLevels(LogLevel::LINFO);
 
    const char* nickname = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_USERNAME, &nickname) && nickname)
-      g_Config.sNickName = std::string(nickname);
-   g_userName = g_Config.sNickName;
+      strlcpy(g_Config.sNickName, nickname, sizeof(g_Config.sNickName));
+   strlcpy(g_userName, g_Config.sNickName, sizeof(g_userName));
 
-   Path retro_base_dir;
-   Path retro_save_dir;
-   const char* dir_ptr = NULL;
+   const char *dir_ptr = NULL;
+   char base_dir[2048];
    if (environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &dir_ptr) && dir_ptr)
-      retro_base_dir = Path(dir_ptr);
-
-   if (environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &dir_ptr) && dir_ptr)
-      retro_save_dir = Path(dir_ptr);
-
-   retro_base_dir /= "PPSSPP";
+      fill_pathname_join(base_dir, dir_ptr, "PPSSPP", sizeof(base_dir));
+   else
+      strlcpy(base_dir, "/PPSSPP", sizeof(base_dir));
+   asset_set_directory(base_dir);
+   memstick_set_directory(environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &dir_ptr) && dir_ptr ? dir_ptr : "");
 
    // Check if '<system_dir>/PPSSPP/compat.ini' exists, if not we can assume
    // the user is missing the assets entirely, so let's warn them about it.
-   if (!File::Exists(Path(retro_base_dir / "compat.ini")))
+   asset_path("compat.ini", base_dir, sizeof(base_dir));
+   if (!filestream_exists(base_dir))
    {
       const char* str = "Core system files missing, expect bugs.";
       unsigned msg_interface_version = 0;
@@ -1168,15 +1144,6 @@ void retro_init(void)
                             "the PPSSPP assets: https://docs.libretro.com/library/ppsspp/");
    }
 
-   g_Config.currentDirectory = retro_base_dir;
-   g_Config.defaultCurrentDirectory = retro_base_dir;
-   g_Config.memStickDirectory = retro_save_dir;
-   g_Config.internalDataDirectory = retro_base_dir;
-   g_Config.bEnableNetworkChat = false;
-   g_Config.nandRootDirectory = GetSysDirectory(PSPDirectories::DIRECTORY_NAND);
-
-   g_VFS.Register("", new DirectoryReader(retro_base_dir));
-
    workers_start(cpu_info.num_cores * cpu_info.logical_cpu_count);
 
    init_output_audio_buffer();
@@ -1185,8 +1152,10 @@ void retro_init(void)
 void retro_deinit(void)
 {
    workers_stop();
-   g_logManager.Shutdown();
-   log_cb = NULL;
+   translate_unload();
+   asset_set_directory(NULL);
+   ShutdownInstanceCounter();
+   log_set_output(NULL);
 
    libretro_supports_bitmasks = false;
 
@@ -1229,8 +1198,8 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
 
    info->geometry.aspect_ratio = (float)info->geometry.base_width / (float)info->geometry.base_height;
 
-   PSP_CoreParameter().pixelWidth  = PSP_CoreParameter().renderWidth  = info->geometry.base_width;
-   PSP_CoreParameter().pixelHeight = PSP_CoreParameter().renderHeight = info->geometry.base_height;
+   g_CoreParameter.pixelWidth  = g_CoreParameter.renderWidth  = info->geometry.base_width;
+   g_CoreParameter.pixelHeight = g_CoreParameter.renderHeight = info->geometry.base_height;
 }
 
 unsigned retro_api_version(void) { return RETRO_API_VERSION; }
@@ -1256,11 +1225,10 @@ namespace Libretro {
    unsigned long runsBehind = 0;
 
    static void EndHostFrameAndPresent(Draw::DrawContext *draw) {
-      const DisplayLayoutConfig &displayLayoutConfig = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
       if (gpu) {
          gpu->EndHostFrame();
          if (draw) {
-            gpu->PrepareCopyDisplayToOutput(displayLayoutConfig);
+            gpu->PrepareCopyDisplayToOutput();
          }
       }
 
@@ -1271,7 +1239,7 @@ namespace Libretro {
       }
 
       if (gpu && draw) {
-         gpu->CopyDisplayToOutput(displayLayoutConfig);
+         gpu->CopyDisplayToOutput();
       }
 
       if (draw) {
@@ -1297,7 +1265,8 @@ namespace Libretro {
 
    static void EmuFrame() {
       // The statistics are per frame: left alone they sum the whole session and overflow.
-      PSP_BeginFrameStats();
+      if (!Core_IsStopped())
+         gpuStats.ResetFrame();
       // Frontend callbacks only publish changes. Files and guest memory are
       // touched here, on the same owner that executes PSP code.
       pendingCheats.Drain([](CheatChange &&change) {
@@ -1308,7 +1277,6 @@ namespace Libretro {
       });
       ctx->SetRenderTarget();
       Draw::DrawContext *draw = ctx->GetDrawContext();
-      const DisplayLayoutConfig &displayLayoutConfig = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
       if (frameOpen && gpu && draw) {
          gpu->ContinueHostFrame();
       } else {
@@ -1327,19 +1295,19 @@ namespace Libretro {
             draw->BeginFrame(Draw::DebugFlags::NONE);
          }
          if (gpu) {
-            gpu->BeginHostFrame(displayLayoutConfig);
+            gpu->BeginHostFrame();
          }
       }
       frameOpen = true;
       frameHeld = false;
       AdhocLinkFrame();
 
-      PSP_RunLoopWhileState();
-      switch (coreState) {
+      psp_run_frame();
+      switch (CORE_STATE()) {
       case CORE_NEXTFRAME:
       case CORE_POWERDOWN:
          // Reached the end of the frame while running at full blast, all good. Set back to running for the next frame
-         coreState = CORE_RUNNING_CPU;
+         SET_CORE_STATE(CORE_RUNNING_CPU);
          break;
       default:
          // We're not handling the various states used for debugging in the libretro port.
@@ -1485,8 +1453,7 @@ bool retro_load_game(const struct retro_game_info *game) {
 
    INFO_LOG(Log::System, "Using %s backend", ctx->Ident());
 
-   PSP_CoreParameter().graphicsContext = ctx;
-   SetGPUBackend((GPUBackend)g_Config.iGPUBackend);
+   gpu_context = ctx;
 
    useEmuThread              = ctx->GetGPUCore() == GPUCORE_GLES;
 
@@ -1494,14 +1461,16 @@ bool retro_load_game(const struct retro_game_info *game) {
    // TODO: I guess we should auto detect? And also, default to IR Interpreter...
    g_Config.iCpuCore         = CPU_CORE_INTERPRETER;
 
-   CoreParameter coreParam   = {};
-   coreParam.enableSound     = true;
-   coreParam.fileToStart     = Path(game->path);
-   coreParam.graphicsContext = ctx;
-   coreParam.gpuCore         = ctx->GetGPUCore();
+   memset(&g_CoreParameter, 0, sizeof(g_CoreParameter));
+   g_CoreParameter.renderScaleFactor = 1;
+   strlcpy(g_CoreParameter.fileToStart, game->path, sizeof(g_CoreParameter.fileToStart));
+#ifdef _WIN32
+   string_replace_all_chars(g_CoreParameter.fileToStart, '\\', '/');
+#endif
+   g_CoreParameter.gpuCore = ctx->GetGPUCore();
    psplink_load(environ_cb, Libretro::log_cb);
-   g_randomMac.clear();
-   check_variables(coreParam);
+   g_randomMac[0] = '\0';
+   check_variables();
    pspclock_load(environ_cb);
 
    // TODO: OpenGL goes black when inited with software rendering,
@@ -1511,36 +1480,34 @@ bool retro_load_game(const struct retro_game_info *game) {
       g_Config.bSoftwareRendering = false;
 
    // set cpuCore from libretro setting variable
-   coreParam.cpuCore         =  g_Config.iCpuCore;
-   coreParam.bUseVertexDecoderJit = system_can_jit();
+   g_CoreParameter.cpuCore = g_Config.iCpuCore;
 
    g_pendingBoot = true;
 
    struct retro_core_option_display option_display;
 
    // Show/hide 'MSAA' and 'Texture Shader' options, Vulkan only
-   option_display.visible = (g_Config.iGPUBackend == (int)GPUBackend::VULKAN);
+   option_display.visible = (g_Config.iGPUBackend == GPU_BACKEND_VULKAN);
    option_display.key = "ppsspp_mulitsample_level";
    environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
    option_display.key = "ppsspp_texture_shader";
    environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
    // Show/hide 'Buffered Frames' option, Vulkan/GL only
-   option_display.visible = (g_Config.iGPUBackend == (int)GPUBackend::VULKAN ||
-      g_Config.iGPUBackend == (int)GPUBackend::OPENGL);
+   option_display.visible = (g_Config.iGPUBackend == GPU_BACKEND_VULKAN ||
+      g_Config.iGPUBackend == GPU_BACKEND_OPENGL);
    option_display.key = "ppsspp_inflight_frames";
    environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
    set_variable_visibility();
 
    // NOTE: At this point we haven't really booted yet, but "in-game" we'll just keep polling
-   // PSP_InitUpdate until done.
+   // psp_boot_update() until done.
 
    // Launch the init process.
-   if (!PSP_InitStart(coreParam)) {
-      g_bootErrorString = coreParam.errorString;
-      // Can't really fail, the errors normally happen later during InitUpdate
-      ERROR_LOG(Log::Boot, "%s", g_bootErrorString.c_str());
+   if (!psp_boot_start()) {
+      // Can't really fail, the errors normally happen later.
+      ERROR_LOG(Log::Boot, "%s", psp_boot_error());
       g_pendingBoot = false;
       return false;
    }
@@ -1558,20 +1525,18 @@ void retro_unload_game(void) {
    }
 
 	ctx->LockGPU();
-	PSP_Shutdown(true);
+	psp_shutdown();
 	ctx->UnlockGPU();
 	audio_output_clear();
 	pendingCheats.Drain([](CheatChange &&) {});
 	g_pendingBoot = false;
-	g_bootErrorString.clear();
 	free(unserialize_data);
 	unserialize_data = nullptr;
 	unserialize_size = 0;
-	g_VFS.Clear();
 
 	delete ctx;
 	ctx = nullptr;
-	PSP_CoreParameter().graphicsContext = nullptr;
+	gpu_context = nullptr;
 }
 
 void retro_reset(void) {
@@ -1588,7 +1553,7 @@ void retro_reset(void) {
    }
 
    ctx->LockGPU();
-   PSP_Shutdown(true);
+   psp_shutdown();
    tu_reset();
    audio_output_clear();
    g_pendingBoot = false;
@@ -1596,10 +1561,10 @@ void retro_reset(void) {
    unserialize_data = nullptr;
    unserialize_size = 0;
 
-   BootState state = PSP_Init(PSP_CoreParameter(), &g_bootErrorString);
+   const BootState state = psp_boot_start() ? psp_boot_wait() : BOOT_FAILED;
    ctx->UnlockGPU();
-   if (BootState::Complete != state) {
-      ERROR_LOG(Log::Boot, "%s", g_bootErrorString.c_str());
+   if (state != BOOT_COMPLETE) {
+      ERROR_LOG(Log::Boot, "%s", psp_boot_error());
       environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
    }
 }
@@ -1701,29 +1666,28 @@ namespace Libretro {
 // is not (unless told to wait for it), and when it failed: then g_pendingBoot is false too.
 static bool FinishBoot(bool wait) {
    ctx->LockGPU();
-   BootState state = wait ? PSP_InitWait(&g_bootErrorString) : PSP_InitUpdate(&g_bootErrorString);
+   const BootState state = wait ? psp_boot_wait() : psp_boot_update();
    ctx->UnlockGPU();
    switch (state) {
-   case BootState::Failed:
+   case BOOT_FAILED:
       g_pendingBoot = false;
-      ERROR_LOG(Log::Boot, "%s", g_bootErrorString.c_str());
+      ERROR_LOG(Log::Boot, "%s", psp_boot_error());
       environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
       return false;
-   case BootState::Booting:
+   case BOOT_BOOTING:
       return false;
-   case BootState::Off:
+   case BOOT_OFF:
       // shouldn't happen.
       _dbg_assert_(false);
       return false;
-   case BootState::Complete:
+   case BOOT_COMPLETE:
       // done, continue.
       break;
    }
 
-   // BootState is BootState::Complete.
+   // BootState is BOOT_COMPLETE.
    // Here's where we finish the boot process.
-   coreState = CORE_RUNNING_CPU;
-   g_bootErrorString.clear();
+   SET_CORE_STATE(CORE_RUNNING_CPU);
    g_pendingBoot = false;
 
    if (unserialize_data) {
@@ -1756,7 +1720,7 @@ void retro_run(void) {
 
    // TODO: This seems dubious.
    if (softwareRenderInitHack) {
-      log_cb(RETRO_LOG_DEBUG, "Software rendering init hack for opengl triggered.\n");
+      DEBUG_LOG(Log::System, "Software rendering init hack for opengl triggered.");
       softwareRenderInitHack = false;
       g_Config.bSoftwareRendering = true;
       retro_reset();
@@ -1771,10 +1735,10 @@ void retro_run(void) {
       // The emu thread reads g_Config mid-frame; it is resumed below.
       if (useEmuThread)
          EmuThreadPause();
-      check_variables(PSP_CoreParameter());
+      check_variables();
    }
 
-   upscaler_poll(PSP_CoreParameter());
+   upscaler_poll();
 
    // Process input.
    retro_input();
@@ -1783,7 +1747,7 @@ void retro_run(void) {
    {
       SceNetEtherAddr mac;
       getLocalMac(&mac);
-      psplink_begin_run(g_Config.bEnableWlan, mac.data, g_Config.sNickName.c_str());
+      psplink_begin_run(g_Config.bEnableWlan, mac.data, g_Config.sNickName);
    }
 
    // Handle thread pumping.
@@ -1809,7 +1773,7 @@ void retro_run(void) {
 
    if (!useEmuThread && Libretro::frameHeld) {
       /* The frame stays open: the frontend shows the last picture again. */
-      LibretroGraphicsContext::video_cb(nullptr, PSP_CoreParameter().pixelWidth, PSP_CoreParameter().pixelHeight, 0);
+      LibretroGraphicsContext::video_cb(nullptr, g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight, 0);
    } else {
       ctx->SwapBuffers();
    }
@@ -1905,8 +1869,8 @@ bool retro_unserialize(const void *data, size_t size) {
       == CChunkFileReader::ERROR_NONE;
    ctx->UnlockGPU();
    // What stopped the game is not in the state.
-   if (retVal && coreState == CORE_RUNTIME_ERROR)
-      coreState = CORE_RUNNING_CPU;
+   if (retVal && CORE_STATE() == CORE_RUNTIME_ERROR)
+      SET_CORE_STATE(CORE_RUNNING_CPU);
    // What is drawn next does not follow what was shown last.
    tu_reset();
 

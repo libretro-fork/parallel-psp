@@ -21,7 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLECalls.h"
@@ -524,7 +524,6 @@ static void set_current_thread(PSPThread *thread)
 {
 	currentThread    = thread ? thread->base.uid : 0;
 	currentThreadPtr = thread;
-	SetHLECurrentThreadName(thread ? thread->nt.name : NULL);
 }
 
 static void validate_target(u32 pc)

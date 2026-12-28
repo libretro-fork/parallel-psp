@@ -19,16 +19,92 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 #include <compat/msvc.h>
+#include <retro_atomic.h>
 #include <retro_miscellaneous.h>
 
 #include "Common/CommonTypes.h"
 #include "Common/LogC.h"
 
+#define LOG_TYPE_NAME(name) #name,
+static const char *const channels[] =
+{
+	LOG_TYPE_LIST(LOG_TYPE_NAME)
+};
+
+/* The function stays when it is turned off: another thread can be about to call it. */
+static log_output_t output;
+static retro_atomic_int_t has_output = RETRO_ATOMIC_INT_INITIALIZER(0);
+
 static bool hit_any_asserts;
 /* By DEBUG_COUNTER_*. They have a digit each. */
 static u8 debug_counters[8];
+
+void log_set_output(log_output_t function)
+{
+	if (function)
+		output = function;
+	retro_atomic_store_release_int(&has_output, function != NULL);
+}
+
+void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...)
+{
+	char buffer[1024];
+	char *text = buffer;
+	va_list args;
+	int length;
+
+	if (!retro_atomic_load_acquire_int(&has_output))
+		return;
+	va_start(args, fmt);
+	length = vsnprintf(buffer, sizeof(buffer) - 1, fmt, args);
+	va_end(args);
+	if (length < 0)
+		return;
+	/* Hardly ever: a shader that doesn't compile. */
+	if ((size_t)length >= sizeof(buffer) - 1)
+	{
+		text = (char *)malloc((size_t)length + 2);
+		if (text)
+		{
+			va_start(args, fmt);
+			vsnprintf(text, (size_t)length + 1, fmt, args);
+			va_end(args);
+		}
+		else
+		{
+			text   = buffer;
+			length = (int)strlen(buffer);
+		}
+	}
+	text[length]     = '\n';
+	text[length + 1] = '\0';
+
+	output(level, channels[type], text);
+#ifdef _WIN32
+	if (IsDebuggerPresent())
+	{
+		char place[512];
+
+		snprintf(place, sizeof(place), "%s:%d [%s]: ", file, line, channels[type]);
+		OutputDebugStringA(place);
+		OutputDebugStringA(text);
+	}
+#else
+	(void)file;
+	(void)line;
+#endif
+	if (text != buffer)
+		free(text);
+}
 
 void IncrementDebugCounter(int counter)
 {

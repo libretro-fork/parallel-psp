@@ -23,7 +23,7 @@ public:
 	void SwapBuffers() override;
 	void LockGPU() override;
 	void UnlockGPU() override;
-	GPUCore GetGPUCore() override { return GPUCORE_DIRECTX9; }
+	int GetGPUCore() override { return GPUCORE_DIRECTX9; }
 	const char *Ident() override { return "DirectX 9"; }
 
 private:

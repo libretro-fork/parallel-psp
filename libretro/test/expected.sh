@@ -36,6 +36,18 @@ if [ -n "$update" ]; then
 	echo "expected: $(wc -l < "$here/expected.txt") programs print what a PSP prints"
 	exit 0
 fi
+# Programs that read and write where a PSP has no memory: they mustn't take the core with them,
+# whatever runs the code.
+crashed=0
+for name in read_u32 read_f32 write_u32 write_f32; do
+	prx=$root/pspautotests/tests/cpu/crash/crash_$name.prx
+	[ -f "$prx" ] || { echo "FAIL: crash_$name.prx is missing"; crashed=1; continue; }
+	for cpu in JIT "IR JIT" Interpreter; do
+		LRTEST_OPT="ppsspp_cpu_core=$cpu" LRTEST_LOG=$work/log LRTEST_SYSTEM=$work/system LRTEST_SAVE=$work \
+			timeout -k 5 60 "$here/lrtest" "$root/libretro/parallel_psp_libretro.so" "$prx" 120 > /dev/null 2>&1 ||
+			{ echo "FAIL: crash_$name ends the core with $cpu"; crashed=1; }
+	done
+done
 comm -23 "$work/run" "$work/right" | sed 's/^/FAIL: does not print what a PSP prints: /'
 echo "expected: $(wc -l < "$work/right") of $(wc -l < "$work/run") programs print what a PSP prints"
-[ "$(wc -l < "$work/right")" = "$(wc -l < "$work/run")" ]
+[ "$crashed" = 0 ] && [ "$(wc -l < "$work/right")" = "$(wc -l < "$work/run")" ]

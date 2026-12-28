@@ -24,7 +24,6 @@ using namespace PPSSPP_VK;
 
 enum class VulkanInitFlags : uint32_t {
 	VALIDATE = (1 << 0),
-	DISABLE_IMPLICIT_LAYERS = (1 << 5),
 };
 ENUM_CLASS_BITOPS(VulkanInitFlags);
 
@@ -179,7 +178,6 @@ public:
 		const char *app_name;
 		int app_ver;
 		VulkanInitFlags flags;
-		std::string customDriver;
 	};
 
 	VkResult CreateInstance(const CreateInfo &info);

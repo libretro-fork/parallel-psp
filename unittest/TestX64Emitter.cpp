@@ -3,7 +3,7 @@
 #if PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(X86)
 
 #include "Common/CPUDetect.h"
-#include "Common/x64Analyzer.h"
+#include "Core/LoadStore.h"
 #include "Common/x64Emitter.h"
 #include "Core/MIPS/x86/RegCacheFPU.h"
 #include "Core/MIPS/x86/Jit.h"
@@ -25,16 +25,12 @@ static bool CheckLast(const Gen::XEmitter &emit, const char *comp) {
 // Emits nothing itself - runs the x64 crash-handler instruction analyzer (Common/x64Analyzer.cpp)
 // on the instruction most recently emitted (from prevStart to the emitter's current position),
 // and checks that it decoded it the way we expect.
-static bool CheckAnalyze(const Gen::XEmitter &emit, bool expectWrite, InstructionClass expectClass, int expectOperandSize, bool expectZeroExtend = false, bool expectSignExtend = false) {
-	LSInstructionInfo info{};
-	bool success = X86AnalyzeMOV(prevStart, info);
-	EXPECT_TRUE(success);
-	EXPECT_EQ_INT(info.instructionSize, (int)(emit.GetCodePointer() - prevStart));
-	EXPECT_EQ_INT(info.isMemoryWrite, expectWrite);
-	EXPECT_EQ_INT((int)info.instructionClass, (int)expectClass);
-	EXPECT_EQ_INT(info.operandSizeInBytes, expectOperandSize);
-	EXPECT_EQ_INT(info.zeroExtend, expectZeroExtend);
-	EXPECT_EQ_INT(info.signExtend, expectSignExtend);
+static bool CheckAnalyze(const Gen::XEmitter &emit, bool expectWrite, int expectOperandSize) {
+	load_store_t info;
+	EXPECT_TRUE(load_store_x86(prevStart, &info));
+	EXPECT_EQ_INT(info.instruction_size, (int)(emit.GetCodePointer() - prevStart));
+	EXPECT_EQ_INT(info.is_write, expectWrite);
+	EXPECT_EQ_INT(info.size, expectOperandSize);
 	return true;
 }
 
@@ -69,61 +65,61 @@ bool TestX64Emitter() {
 	// common memory access instructions.
 	prevStart = emitter.GetCodePointer();
 	emitter.MOV(32, R(EAX), MDisp(RCX, 4));
-	RET(CheckAnalyze(emitter, false, InstructionClass::GPR, 4));
+	RET(CheckAnalyze(emitter, false, 4));
 
 	prevStart = emitter.GetCodePointer();
 	emitter.MOV(32, MDisp(RCX, 4), R(EAX));
-	RET(CheckAnalyze(emitter, true, InstructionClass::GPR, 4));
+	RET(CheckAnalyze(emitter, true, 4));
 
 	// The 8-bit forms, which the JIT emits for a guest sb/lb. These used to fail to decode
 	// entirely, so MemFault couldn't skip or ignore a bad byte access the way it can a word one.
 	prevStart = emitter.GetCodePointer();
 	emitter.MOV(8, MDisp(RCX, 4), R(AL));
-	RET(CheckAnalyze(emitter, true, InstructionClass::GPR, 1));
+	RET(CheckAnalyze(emitter, true, 1));
 
 	prevStart = emitter.GetCodePointer();
 	emitter.MOV(8, R(AL), MDisp(RCX, 4));
-	RET(CheckAnalyze(emitter, false, InstructionClass::GPR, 1));
+	RET(CheckAnalyze(emitter, false, 1));
 
 	prevStart = emitter.GetCodePointer();
 	emitter.MOVZX(32, 8, EAX, MDisp(RCX, 4));
-	RET(CheckAnalyze(emitter, false, InstructionClass::GPR, 1, true, false));
+	RET(CheckAnalyze(emitter, false, 1));
 
 	prevStart = emitter.GetCodePointer();
 	emitter.MOVZX(32, 16, EAX, MDisp(RCX, 4));
-	RET(CheckAnalyze(emitter, false, InstructionClass::GPR, 2, true, false));
+	RET(CheckAnalyze(emitter, false, 2));
 
 	prevStart = emitter.GetCodePointer();
 	emitter.MOVSX(32, 8, EAX, MDisp(RCX, 4));
-	RET(CheckAnalyze(emitter, false, InstructionClass::GPR, 1, false, true));
+	RET(CheckAnalyze(emitter, false, 1));
 
 	prevStart = emitter.GetCodePointer();
 	emitter.MOVSX(32, 16, EAX, MDisp(RCX, 4));
-	RET(CheckAnalyze(emitter, false, InstructionClass::GPR, 2, false, true));
+	RET(CheckAnalyze(emitter, false, 2));
 
 	prevStart = emitter.GetCodePointer();
 	emitter.MOVSS(XMM0, MDisp(RCX, 4));
-	RET(CheckAnalyze(emitter, false, InstructionClass::FP, 4));
+	RET(CheckAnalyze(emitter, false, 4));
 
 	prevStart = emitter.GetCodePointer();
 	emitter.MOVSS(MDisp(RCX, 4), XMM0);
-	RET(CheckAnalyze(emitter, true, InstructionClass::FP, 4));
+	RET(CheckAnalyze(emitter, true, 4));
 
 	prevStart = emitter.GetCodePointer();
 	emitter.MOVUPS(XMM0, MDisp(RCX, 4));
-	RET(CheckAnalyze(emitter, false, InstructionClass::FP_SIMD, 16));
+	RET(CheckAnalyze(emitter, false, 16));
 
 	prevStart = emitter.GetCodePointer();
 	emitter.MOVUPS(MDisp(RCX, 4), XMM0);
-	RET(CheckAnalyze(emitter, true, InstructionClass::FP_SIMD, 16));
+	RET(CheckAnalyze(emitter, true, 16));
 
 	prevStart = emitter.GetCodePointer();
 	emitter.MOVAPS(XMM0, MDisp(RCX, 4));
-	RET(CheckAnalyze(emitter, false, InstructionClass::FP_SIMD, 16));
+	RET(CheckAnalyze(emitter, false, 16));
 
 	prevStart = emitter.GetCodePointer();
 	emitter.MOVAPS(MDisp(RCX, 4), XMM0);
-	RET(CheckAnalyze(emitter, true, InstructionClass::FP_SIMD, 16));
+	RET(CheckAnalyze(emitter, true, 16));
 
 	// Just for checking.
 	PrintLast(emitter);

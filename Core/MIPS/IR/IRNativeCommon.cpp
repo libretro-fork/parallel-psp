@@ -37,18 +37,18 @@ uint32_t IRNativeBackend::DoIRInst(uint64_t value) {
 }
 
 int IRNativeBackend::ReportBadAddress(uint32_t addr, uint32_t alignment, uint32_t isWrite) {
-	const auto toss = [&](MemoryExceptionType t) {
-		Core_MemoryException(addr, alignment, currentMIPS->pc, t);
-		return coreState != CORE_RUNNING_CPU ? 1 : 0;
+	const auto toss = [&](int t) {
+		Core_MemoryException(addr, alignment, currentMIPS->pc, t, NULL);
+		return CORE_STATE() != CORE_RUNNING_CPU ? 1 : 0;
 	};
 
 	if (!IsValidRange(addr, alignment)) {
-		MemoryExceptionType t = isWrite == 1 ? MemoryExceptionType::WRITE_WORD : MemoryExceptionType::READ_WORD;
+		int t = isWrite == 1 ? MEMORY_EXCEPTION_WRITE_WORD : MEMORY_EXCEPTION_READ_WORD;
 		if (alignment > 4)
-			t = isWrite ? MemoryExceptionType::WRITE_BLOCK : MemoryExceptionType::READ_BLOCK;
+			t = isWrite ? MEMORY_EXCEPTION_WRITE_BLOCK : MEMORY_EXCEPTION_READ_BLOCK;
 		return toss(t);
 	} else if (alignment > 1 && (addr & (alignment - 1)) != 0) {
-		return toss(MemoryExceptionType::ALIGNMENT);
+		return toss(MEMORY_EXCEPTION_ALIGNMENT);
 	}
 	return 0;
 }

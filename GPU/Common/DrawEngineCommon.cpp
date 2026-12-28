@@ -24,6 +24,7 @@
 #include "Common/Math/SIMDHeaders.h"
 #include "Common/Math/CrossSIMD.h"
 #include "Common/Math/lin/matrix4x4.h"
+#include "Core/CompatFlags.h"
 #include "Core/System.h"
 #include "Core/Config.h"
 #include "GPU/GPUCommon.h"
@@ -42,7 +43,7 @@ enum {
 };
 
 DrawEngineCommon::DrawEngineCommon() : decoderMap_(32) {
-	if (g_Config.bVertexDecoderJit && PSP_CoreParameter().bUseVertexDecoderJit) {
+	if (g_Config.bVertexDecoderJit) {
 		decJitCache_ = new VertexDecoderJitCache();
 	}
 	transformed_ = (TransformedVertex *)AllocateMemoryPages(TRANSFORMED_VERTEX_BUFFER_SIZE, MEM_PROT_READ | MEM_PROT_WRITE);
@@ -443,7 +444,7 @@ static bool TestBoundingBoxFast(const float *cullMatrix, const void *vdata, cons
 		}
 	}
 
-	if (AnyCompareBitsSet(anyOutsideMaskZ) && (!gstate_c.viewportNearPlaneMatchesOutput || PSP_CoreParameter().compat.flags().CorrectCullAfterClip)) {
+	if (AnyCompareBitsSet(anyOutsideMaskZ) && (!gstate_c.viewportNearPlaneMatchesOutput || psp_compat_flags()->CorrectCullAfterClip)) {
 		// Some vertices were outside the Z clipping planes. Clip againt Z=-W in software (and do culling, too).
 		// TODO: With a compat flag for Flatout/Sengoku, we'll be able to avoid this in many cases, unless
 		// GPU_USE_CULL_DISTANCE is missing, in which case we need it for culling.
@@ -1038,17 +1039,12 @@ enum {
 // (Alternatively, if drawing rectangles, they're just added linearly).
 // After that, we send these groups out for SIMD setup and rasterization.
 void DrawEngineCommon::InitDepthRaster() {
-	switch ((DepthRasterMode)g_Config.iDepthRasterMode) {
-	case DepthRasterMode::DEFAULT:
-	case DepthRasterMode::LOW_QUALITY:
-		useDepthRaster_ = PSP_CoreParameter().compat.flags().SoftwareRasterDepth;
-		break;
-	case DepthRasterMode::FORCE_ON:
-		useDepthRaster_ = true;
-		break;
-	case DepthRasterMode::OFF:
-		useDepthRaster_ = false;
-	}
+	// 32-bit ARM and hosts without SIMD are too slow for it.
+#if (PPSSPP_ARCH(ARM64_NEON) || PPSSPP_ARCH(SSE2)) && !defined(CROSSSIMD_SLOW)
+	useDepthRaster_ = psp_compat_flags()->SoftwareRasterDepth;
+#else
+	useDepthRaster_ = false;
+#endif
 
 	if (useDepthRaster_) {
 		depthDraws_.reserve(256);
@@ -1252,7 +1248,11 @@ void DrawEngineCommon::DepthRasterPredecoded(GEPrimitiveType prim, const void *i
 }
 
 void DrawEngineCommon::FlushQueuedDepth() {
-	const bool lowQ = g_Config.iDepthRasterMode == (int)DepthRasterMode::LOW_QUALITY;
+#if PPSSPP_PLATFORM(ANDROID) || PPSSPP_PLATFORM(IOS)
+	const bool lowQ = true;
+#else
+	const bool lowQ = false;
+#endif
 	for (const auto &draw : depthDraws_) {
 		int *tx = depthScreenVerts_;
 		int *ty = depthScreenVerts_ + DEPTH_SCREENVERTS_COMPONENT_COUNT;

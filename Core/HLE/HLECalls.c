@@ -18,7 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/HLE/HLECalls.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/KernelThreadC.h"

@@ -1,63 +1,47 @@
-// Copyright (c) 2013- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
 
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
-
-
-// Postprocessing shader manager
-// For FXAA, "Natural", bloom, B&W, cross processing and whatnot.
+/* The texture scaling shaders: sections of the INI files in the assets' shaders directory, and in the player's. */
 
 #pragma once
 
-#include <string_view>
-#include <string>
-#include <vector>
+#include <boolean.h>
 
-#include "Common/GPU/thin3d.h"
+#define TEXTURE_SHADER_PASSES 4
 
-struct TextureShaderInfo {
-	Path iniFile;
-	std::string section;
-	std::string name;
+typedef struct
+{
+	/* How many times larger it makes a texture: 2 to 7 */
+	int scale;
+	int pass_count;
+	/* For asset_read() */
+	char passes[TEXTURE_SHADER_PASSES][1024];
+	/* What it needs in a buffer, "" for nothing. It's up to the shader to interpret it. */
+	char constants[1024];
+} texture_shader_t;
 
-	Path computeShaderFile;
-	std::vector<Path> computeShaderFiles;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-	// Upscaling shaders have a fixed scale factor.
-	int scaleFactor;
+/* False if there is none with that section. */
+bool texture_shader_find(const char *section, texture_shader_t *shader);
 
-	// Some shaders need to pass some data to the shader, and this is the buffer for that. It's up to the shader to interpret it.
-	Path constantBuffer;
-	bool hidden = false;
-
-	bool operator == (const std::string &other) const {
-		return name == other;
-	}
-	bool operator == (const TextureShaderInfo &other) const {
-		return name == other.name;
-	}
-
-	bool operator < (const TextureShaderInfo &other) const {
-		if (name < other.name) return true;
-		if (name > other.name) return false;
-		// Tie breaker
-		if (iniFile < other.iniFile) return true;
-		if (iniFile > other.iniFile) return false;
-		return false;
-	}
-};
-
-void ReloadAllTextureShaderInfo(Draw::DrawContext *draw);
-const TextureShaderInfo *GetTextureShaderInfo(std::string_view name);
+#ifdef __cplusplus
+}
+#endif

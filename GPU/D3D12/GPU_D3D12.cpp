@@ -65,12 +65,9 @@ GPU_D3D12::GPU_D3D12(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 
 	// (deko3d has no pipeline states to make again)
 #ifndef HAVE_DEKO3D
-	std::string discID = game_id();
-	if (discID.size()) {
-		File::CreateFullPath(GetSysDirectory(DIRECTORY_APP_CACHE));
-		shaderCachePath_ = GetSysDirectory(DIRECTORY_APP_CACHE) / (discID + ".d3d12cache");
+	shaderCachePath_ = ShaderCachePath("d3d12cache");
+	if (shaderCachePath_.Valid())
 		LoadCache(shaderCachePath_);
-	}
 #endif
 }
 
@@ -83,7 +80,7 @@ GPU_D3D12::~GPU_D3D12() {
 }
 
 void GPU_D3D12::LoadCache(const Path &filename) {
-	if (!g_Config.bShaderCache || !draw_)
+	if (!draw_)
 		return;
 	FILE *f = File::OpenCFile(filename, "rb");
 	if (!f)
@@ -105,7 +102,7 @@ void GPU_D3D12::LoadCache(const Path &filename) {
 }
 
 void GPU_D3D12::SaveCache(const Path &filename) {
-	if (!g_Config.bShaderCache || !draw_ || !filename.Valid())
+	if (!draw_ || !filename.Valid())
 		return;
 	FILE *f = File::OpenCFile(filename, "wb");
 	if (!f)
@@ -126,12 +123,12 @@ u32 GPU_D3D12::CheckGPUFeatures() const {
 	return CheckGPUFeaturesLate(features);
 }
 
-void GPU_D3D12::BeginHostFrame(const DisplayLayoutConfig &config) {
-	GPUCommonHW::BeginHostFrame(config);
+void GPU_D3D12::BeginHostFrame() {
+	GPUCommonHW::BeginHostFrame();
 
 	drawEngine_.BeginFrame();
 	textureCache_->StartFrame();
-	framebufferManager_->BeginFrame(config);
+	framebufferManager_->BeginFrame();
 
 	gstate_c.Dirty(DIRTY_ALL);
 

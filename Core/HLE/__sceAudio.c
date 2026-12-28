@@ -636,6 +636,5 @@ static void audio_update(void)
 	if (woke)
 		reschedule_after_wake();
 
-	if (config_sound_enabled())
-		audio_output_push(mixBuffer, BLOCK_FRAMES);
+	audio_output_push(mixBuffer, BLOCK_FRAMES);
 }

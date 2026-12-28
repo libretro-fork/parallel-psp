@@ -6,7 +6,7 @@
 #include "GPU/Common/DepalettizeShaderCommon.h"
 #include <map>
 #include "unittest/UnitTest.h"
-#include "Common/Data/Format/IniFile.h"
+#include "Common/Data/Format/IniRead.h"
 #include "Common/File/FileUtil.h"
 #include "Common/StringUtils.h"
 #include <memory>
@@ -66,19 +66,21 @@ bool TestBuiltinVulkanShaders() {
 // newly shipped scaler cannot silently regress to runtime compilation.
 extern const char *uploadShader;
 bool TestBuiltinTextureShaders() {
-	IniFile manifest;
-	EXPECT_TRUE(manifest.Load(Path("assets/shaders/defaultshaders.ini")));
+	size_t manifestSize = 0;
+	std::unique_ptr<uint8_t[]> manifest(File::ReadLocalFile(Path("assets/shaders/defaultshaders.ini"), &manifestSize));
+	EXPECT_TRUE(manifest != nullptr);
+	const char *text = (const char *)manifest.get();
 	size_t checked = 0;
-	for (const auto &section : manifest.Sections()) {
-		std::string type;
-		section->Get("Type", &type);
-		if (!equalsNoCase(type, "texture")) {
+	ini_reader_t line;
+	ini_start(&line, text);
+	while (ini_next(&line)) {
+		if (strcasecmp(line.key, "Type") || strcasecmp(line.value, "texture")) {
 			continue;
 		}
 		std::vector<std::string> paths;
 		for (const char *key : {"Compute", "Compute2", "Compute3", "Compute4"}) {
-			std::string filename;
-			if (section->Get(key, &filename)) {
+			char filename[256];
+			if (ini_get(text, line.section, key, filename, sizeof(filename))) {
 				paths.push_back(filename);
 			}
 		}

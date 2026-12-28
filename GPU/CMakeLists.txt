@@ -106,7 +106,7 @@ set(GPU_SOURCES
 	Common/DepthBufferCommon.cpp
 	Common/DepthRaster.cpp
 	Common/DepthRaster.h
-	Common/TextureShaderInfo.cpp
+	Common/TextureShaderInfo.c
 	Common/TextureShaderInfo.h
 	Common/TextureShaderCommon.cpp
 	Common/TextureShaderCommon.h
@@ -162,7 +162,6 @@ set(GPU_SOURCES
 	Common/ReplacedTexture.cpp
 	Common/ReplacedTexture.h
 	Debugger/Playback.cpp
-	Debugger/Playback.h
 	Debugger/RecordFormat.h
 	ge_constants.h
 	GeConstants.c
@@ -205,7 +204,7 @@ set(GPU_SOURCES
 	Software/TransformUnit.h
 )
 
-# GPU has a genuine two-way dependency with Core (Core/System.cpp calls GPU_Init(), while
+# GPU has a genuine two-way dependency with Core (Core/System.c calls gpu_start(), while
 # all of GPU/ calls back into Core for Memory/Config/CoreTiming/etc). An OBJECT library's
 # object files are always included wherever it's consumed rather than being lazily pulled
 # from an archive, which sidesteps the GNU ld single-pass archive-ordering problem a normal

@@ -21,9 +21,11 @@
 #include "Core/HW/MediaEngine.h"
 #include "Common/GPU/GraphicsContext.h"
 #include "Core/Core.h"
+#include "Core/HLE/sceDisplay.h"
 #include "Core/System.h"
 
 #include "GPU/GPU.h"
+#include "GPU/GPUC.h"
 #include "GPU/GPUCommon.h"
 
 #if PPSSPP_API(ANY_GL)
@@ -45,12 +47,9 @@
 
 GPUStatistics gpuStats;
 GPUCommon *gpu;
+GraphicsContext *gpu_context;
 
-#ifdef USE_CRT_DBG
-#undef new
-#endif
-
-static GPUCommon *CreateGPUCore(GPUCore gpuCore, GraphicsContext *ctx, Draw::DrawContext *draw) {
+static GPUCommon *CreateGPUCore(int gpuCore, GraphicsContext *ctx, Draw::DrawContext *draw) {
 	switch (gpuCore) {
 	case GPUCORE_GLES:
 		// Disable GLES on ARM Windows (but leave it enabled on other ARM platforms).
@@ -93,27 +92,29 @@ static GPUCommon *CreateGPUCore(GPUCore gpuCore, GraphicsContext *ctx, Draw::Dra
 	}
 }
 
-bool GPU_Init(GPUCore gpuCore, GraphicsContext *ctx, Draw::DrawContext *draw) {
-	if (!draw && gpuCore != GPUCORE_SOFTWARE) {
+bool gpu_start(int core) {
+	GraphicsContext *ctx = gpu_context;
+	Draw::DrawContext *draw = ctx ? ctx->GetDrawContext() : nullptr;
+	u32 topaddr;
+	int linesize, format;
+
+	INFO_LOG(Log::G3D, "Starting graphics...");
+	if (!draw && core != GPUCORE_SOFTWARE) {
 		ERROR_LOG(Log::G3D, "Hardware drawing context is unavailable");
 		return false;
 	}
+	gpu = CreateGPUCore(core, ctx, draw);
+	if (!gpu)
+		return false;
 
-	_dbg_assert_(draw || gpuCore == GPUCORE_SOFTWARE);
-	_dbg_assert_(!gpu);
-
-	GPUCommon *createdGPU = CreateGPUCore(gpuCore, ctx, draw);
-
-	gpu = createdGPU;
-
-	return gpu != nullptr;
+	// The display starts out on sceDisplay's framebuffer, as it is after a savestate load.
+	__DisplayGetFramebuf(&topaddr, &linesize, &format);  // The current one, not the latched.
+	gpu->SetDisplayFramebuffer(topaddr, linesize, (GEBufferFormat)format);
+	gpu->FinishInitOnMainThread();
+	return true;
 }
 
-#ifdef USE_CRT_DBG
-#define new DBG_NEW
-#endif
-
-void GPU_Shutdown() {
+void gpu_stop() {
 	ResolveAllVideoMemory();
 	tiled_video_clear();
 	media_engines_release_gpu();

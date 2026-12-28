@@ -42,7 +42,7 @@ void JitState::Begin(JitBlock *block) {
 }
 
 	JitOptions::JitOptions() {
-		disableFlags = (JitDisable)g_Config.uJitDisableFlags;
+		disableFlags = (JitDisable)0;
 
 		// x86
 		enableVFPUSIMD = !Disabled(JitDisable::SIMD);

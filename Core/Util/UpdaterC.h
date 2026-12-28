@@ -30,6 +30,8 @@ extern "C" {
 int disc_updater_version(void);
 /* Puts the files whose path begins with that into the NAND: "flash0:/font/". */
 bool disc_updater_install(const char *prefix);
+/* Puts all of it there, if what is there is older. */
+void updater_auto_install(void);
 
 #ifdef __cplusplus
 }

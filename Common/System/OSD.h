@@ -3,7 +3,6 @@
 #pragma once
 
 #ifdef __cplusplus
-#include <string_view>
 extern "C" {
 #endif
 
@@ -16,16 +15,5 @@ void osd_message_n(const char *text, int len, const char *detail, int detail_len
 void osd_message_translated(const char *text, const char *detail);
 
 #ifdef __cplusplus
-}
-
-enum class OSDType {
-	MESSAGE_INFO,
-	MESSAGE_SUCCESS,
-	MESSAGE_WARNING,
-	MESSAGE_ERROR,
-};
-
-inline void OSDMessage(OSDType type, std::string_view text, std::string_view text2 = std::string_view()) {
-	osd_message_n(text.data(), (int)text.size(), text2.data(), (int)text2.size());
 }
 #endif

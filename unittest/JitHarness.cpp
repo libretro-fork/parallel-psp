@@ -20,7 +20,7 @@
 
 #include "ppsspp_config.h"
 
-#include "Core/ConfigValues.h"
+#include "Core/Config.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
 #include "Core/MIPS/JitCommon/JitBlockCache.h"
 #include "Core/MIPS/MIPSTables.h"
@@ -35,7 +35,7 @@
 
 void UnitTestTerminator() {
 	// Bails out of jit so we can time things.
-	coreState = CORE_POWERDOWN;
+	SET_CORE_STATE(CORE_POWERDOWN);
 	hleSkipDeadbeef();
 }
 
@@ -53,9 +53,9 @@ double ExecCPUTest(bool clearCache = true) {
 
 	const double callsPerSecond = CallsPerSecond([&] {
 		currentMIPS->pc = PSP_GetUserMemoryBase();
-		coreState = CORE_RUNNING_CPU;
+		SET_CORE_STATE(CORE_RUNNING_CPU);
 
-		while (coreState == CORE_RUNNING_CPU) {
+		while (CORE_STATE() == CORE_RUNNING_CPU) {
 			mips_run_until(blockTicks);
 		}
 	}, 0.5, 1000);
@@ -73,7 +73,7 @@ static void SetupJitHarness() {
 	RegisterHLEModule("UnitTestFakeSyscalls", ARRAY_SIZE(UnitTestFakeSyscalls), UnitTestFakeSyscalls);
 
 	// This is pretty much the bare minimum required to setup jit.
-	coreState = CORE_RUNNING_CPU;
+	SET_CORE_STATE(CORE_RUNNING_CPU);
 	currentMIPS = &mipsr4k;
 	g_MemorySize = RAM_NORMAL_SIZE;
 
@@ -88,7 +88,7 @@ static void DestroyJitHarness() {
 	coretiming_shutdown();
 	mips_shutdown();
 	mem_map_shutdown();
-	coreState = CORE_POWERDOWN;
+	SET_CORE_STATE(CORE_POWERDOWN);
 	currentMIPS = nullptr;
 }
 

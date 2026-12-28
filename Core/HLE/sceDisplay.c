@@ -21,7 +21,7 @@
 
 #include "Core/CompatFlags.h"
 #include "Core/ConfigC.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLEC.h"
@@ -38,6 +38,8 @@
 /* tests/display/vblanklen measures 730-770us from sceDisplayWaitVblankStart returning until
  * vblank ends, and an hcount of up to 14 inside it. The wait's own latency is in that, so this is
  * the upper end. */
+#define FRAMERATE 60 /* what 59.94 is taken for */
+#define FRAME_MS  (1001.0 / (double)FRAMERATE)
 #define VBLANK_MS 0.770
 /* These are guesses based on tests. */
 #define VSYNC_START_MS 0.5925
@@ -88,18 +90,10 @@ static int lastFlipsTooFrequent;
 static bool flipped_this_frame;
 static int skipped_frames;
 static int vblanks_since_flip;
-static int framerate;
-static double frame_ms;
 
 static s64 ms_to_cycles(double ms)
 {
 	return (s64)(CPU_HZ * ms * 0.001);
-}
-
-static void set_framerate(void)
-{
-	framerate = config_refresh_rate();
-	frame_ms  = 1001.0 / (double)framerate;
 }
 
 static void wait_for(SceUID thread, int vblanks)
@@ -164,7 +158,6 @@ static void flip(int cycles_late)
 	const bool every_frame = config_every_frame();
 	bool dirty, really_dirty, no_recent_flip, skip;
 
-	set_framerate();
 	flipped_this_frame = true;
 
 	/* We flip only if the framebuffer was dirty. This eliminates flicker when using
@@ -268,7 +261,7 @@ static void enter_vblank(u64 userdata, int cycles_late)
 static void leave_vblank(u64 userdata, int cycles_late)
 {
 	flipped_this_frame = false;
-	coretiming_schedule(ms_to_cycles(frame_ms - VBLANK_MS) - cycles_late, enterVblankEvent, userdata);
+	coretiming_schedule(ms_to_cycles(FRAME_MS - VBLANK_MS) - cycles_late, enterVblankEvent, userdata);
 	DisplayFireVblankEnd();
 }
 
@@ -301,7 +294,6 @@ static void lag_sync(u64 userdata, int cycles_late)
 
 void __DisplayInit(void)
 {
-	set_framerate();
 	has_set_mode         = false;
 	mode                 = 0;
 	resumeMode           = 0;
@@ -330,7 +322,7 @@ void __DisplayInit(void)
 	afterFlipEvent   = coretiming_register("AfterFlip", after_flip);
 	lagSyncEvent     = coretiming_register("LagSync", lag_sync);
 
-	coretiming_schedule(ms_to_cycles(frame_ms - VBLANK_MS), enterVblankEvent, 0);
+	coretiming_schedule(ms_to_cycles(FRAME_MS - VBLANK_MS), enterVblankEvent, 0);
 
 	__KernelRegisterWaitTypeFuncs(WAITTYPE_VBLANK, begin_callback, end_callback, NULL);
 }
@@ -478,7 +470,7 @@ void __DisplayWaitForVblanks(const char *reason, int vblanks, bool callbacks)
 
 	/* These syscalls take about 115 us, so if the next vblank is before then, we're waiting extra.
 	 * At least, on real firmware a wait >= 16500 into the frame will wait two. */
-	left = ms_to_cycles(frame_ms) - (s64)(coretiming_ticks() - DisplayFrameStartTicks());
+	left = ms_to_cycles(FRAME_MS) - (s64)(coretiming_ticks() - DisplayFrameStartTicks());
 	if (left <= US_TO_CYCLES(115))
 		vblanks++;
 
@@ -552,7 +544,7 @@ static s64 limit_flips(void)
 	/* Since we move nextFlipCycles forward a whole frame each time, we allow it to be a little ahead.
 	 * Otherwise it'll always be ahead if the game messes up even once.
 	 * 1001 to account for NTSC timing (59.94 fps.) */
-	const u64 expected  = (s64)(CPU_HZ / 1000 * 1001) / framerate - US_TO_CYCLES(10);
+	const u64 expected  = (s64)(CPU_HZ / 1000 * 1001) / FRAMERATE - US_TO_CYCLES(10);
 	const u64 now       = coretiming_ticks();
 	const s64 ahead     = nextFlipCycles - now;
 	s64 delay           = 0;

@@ -33,7 +33,7 @@
 #include "Common/File/HostFile.h"
 #include "Common/System/OSD.h"
 #include "Core/ConfigC.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/ELF/ElfReader.h"
 #include "Core/ELF/PrxDecrypter.h"
@@ -1353,38 +1353,6 @@ static u8 *unpack_prx(const u8 *data, size_t *size, const char *name, const u8 *
 	return out;
 }
 
-/* Writes it to the host's directory for dumps, if that is on and it isn't there. */
-static void dump_elf(const u8 *data, size_t size, const char *filename, const char *name, bool is_fake)
-{
-	const char *base = strrchr(filename, '/');
-	/* TODO: How do we determine if it's the eboot? */
-	const bool is_eboot = !is_fake && string_ends_with(filename, "BOOT.BIN");
-	host_file_info_t info;
-	char path[HOST_PATH_SIZE - 1024];
-	char game[32];
-	size_t length;
-
-	if (!(config_dump_types() & (is_eboot ? DUMP_EBOOT : DUMP_PRX)) || !config_dump_dir(path, sizeof(path)))
-		return;
-
-	base = base ? base + 1 : filename;
-	if (is_eboot)
-		name = "EBOOT.BIN";
-	else if (is_fake && *base && !string_starts_with(base, "sce_lbn"))
-		name = base;
-
-	host_make_dir(path);
-	psp_disc_id(game, sizeof(game));
-	length = strlen(path);
-	snprintf(path + length, sizeof(path) - length, "/%s_%s%s", game, name, is_eboot || string_ends_with(name, ".prx") ? "" : ".prx");
-	if (!host_file_info(path, &info) && !filestream_write_file(path, data, size))
-	{
-		ERROR_LOG(LOG_sceModule, "Unable to write %s", path);
-		return;
-	}
-	osd_message(is_eboot ? "Dump Decrypted Eboot" : translate_system("PRX"), path);
-}
-
 /* One we have our own implementation of. It gets memory, which that can use, like sceAtrac does for
  * contexts. */
 static bool load_fake(module_t *m, const PSP_Header *head, const char *name, bool from_top, load_error_t *error)
@@ -1794,9 +1762,6 @@ static module_t *load_module(const u8 *data, size_t size, bool from_top, const c
 		ok  = elf != NULL;
 		if (ok)
 		{
-			/* It's dumped even if we choose to fake it. */
-			if (is_ours || read_magic(elf, size) == ELF_MAGIC)
-				dump_elf(elf, size, filename, name, is_ours);
 			if (is_ours)
 				ok = load_fake(m, head, name, from_top, error);
 			else

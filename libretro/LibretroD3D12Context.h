@@ -22,7 +22,7 @@ public:
    void FrameBegin() override;
    void SetOutputSize(int width, int height) override;
 
-   GPUCore GetGPUCore() override { return GPUCORE_DIRECTX12; }
+   int GetGPUCore() override { return GPUCORE_DIRECTX12; }
 #ifdef HAVE_DEKO3D
    const char *Ident() override { return "deko3d"; }
 #else

@@ -14,9 +14,6 @@
 static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL: memarenatest: line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
 
-static bool        log_enabled = false;
-bool              *g_bLogEnabledSetting = &log_enabled;
-retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
 void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...) { (void)type; (void)level; (void)file; (void)line; (void)fmt; }
 
 static void test_arena(int number)

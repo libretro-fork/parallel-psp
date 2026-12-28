@@ -18,9 +18,6 @@
 #include "ext/xbrz/xbrz.h"
 
 /* Nothing is logged. */
-static bool        log_enabled;
-bool              *g_bLogEnabledSetting = &log_enabled;
-retro_atomic_int_t g_log[LOG_NUMBER_OF_LOGS];
 void GenericLog(int type, int level, const char *file, int line,
       const char *fmt, ...)
 {
@@ -175,7 +172,7 @@ static void test_reverb(void)
       {
          for (i = 0; i < 512; i++)
             in[i] = grain < 20 ? (int16_t)next_random() : 0;
-         sas_reverb_process(&reverb, out[grain], in, 256, 0x7000, 0x5000, 1.0f);
+         sas_reverb_process(&reverb, out[grain], in, 256, 0x7000, 0x5000);
       }
       check("sas_reverb_process", out, sizeof(out),
             want[preset + 1][0], want[preset + 1][1]);

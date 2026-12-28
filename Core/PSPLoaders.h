@@ -48,11 +48,6 @@ bool load_disc(char *error, size_t size);
 bool load_file(const char *path, char *error, size_t size);
 void load_ge_dump(file_loader_t *loader);
 
-/* Writes the disc image that source has within it to dest, while the game goes on. */
-void dump_disc(const char *source, const char *dest);
-/* Also if it isn't done. */
-void dump_disc_stop(void);
-
 #ifdef __cplusplus
 }
 #endif

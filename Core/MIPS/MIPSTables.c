@@ -18,7 +18,7 @@
 #include <stddef.h>
 
 #include "Common/LogC.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/MemMapC.h"
 #include "Core/MIPS/Interpreter.h"

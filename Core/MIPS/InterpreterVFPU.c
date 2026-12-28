@@ -24,7 +24,7 @@
 #include "Common/LogOnce.h"
 #include "Common/Math/float_util.h"
 #include "Core/CompatFlags.h"
-#include "Core/CoreC.h"
+#include "Core/Core.h"
 #include "Core/MemMapC.h"
 #include "Core/MIPS/Interpreter.h"
 #include "Core/MIPS/MIPSCode.h"

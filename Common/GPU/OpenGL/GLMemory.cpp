@@ -2,7 +2,6 @@
 #include "Common/GPU/OpenGL/GLMemory.h"
 #include "Common/GPU/OpenGL/GLRenderManager.h"
 #include "Common/GPU/OpenGL/GLFeatures.h"
-#include "Common/Data/Text/Parsers.h"
 
 void *GLRBuffer::Map(GLBufferStrategy strategy) {
 
@@ -57,11 +56,9 @@ bool GLRBuffer::Unmap() {
 GLPushBuffer::GLPushBuffer(GLRenderManager *render, GLuint target, size_t size, int slack, const char *tag)
 	: render_(render), nextBufferSize_(size), target_(target), slack_(slack), tag_(tag) {
 	AddBuffer();
-	RegisterGPUMemoryManager(this);
 }
 
 GLPushBuffer::~GLPushBuffer() {
-	UnregisterGPUMemoryManager(this);
 	Destroy(true);
 }
 
@@ -250,8 +247,4 @@ void GLPushBuffer::UnmapDevice() {
 			info.deviceMemory = nullptr;
 		}
 	}
-}
-
-void GLPushBuffer::GetDebugString(char *buffer, size_t bufSize) const {
-	snprintf(buffer, bufSize, "%s: %s/%s (%d)", tag_, NiceSizeFormat(this->offset_).c_str(), NiceSizeFormat(this->nextBufferSize_).c_str(), (int)buffers_.size());
 }

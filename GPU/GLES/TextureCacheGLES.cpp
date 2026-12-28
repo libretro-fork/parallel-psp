@@ -21,7 +21,6 @@
 #include <encodings/xxh32.h>
 #include "Common/Common.h"
 #include "Common/Data/Convert/ColorConv.h"
-#include "Common/Data/Text/I18n.h"
 #include "Common/System/OSD.h"
 #include "Common/GPU/OpenGL/GLRenderManager.h"
 
@@ -231,7 +230,7 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 	if (plan.doReplace) {
 		plan.replaced->GetSize(plan.baseLevelSrc, &tw, &th);
 		dstFmt = plan.replaced->Format();
-	} else if (plan.scaleFactor > 1 || plan.saveTexture) {
+	} else if (plan.scaleFactor > 1) {
 		dstFmt = Draw::DataFormat::R8G8B8A8_UNORM;
 	} else if (plan.decodeToClut8) {
 		dstFmt = Draw::DataFormat::R8_UNORM;

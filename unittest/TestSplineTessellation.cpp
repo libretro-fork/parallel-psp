@@ -28,7 +28,7 @@
 #include <vector>
 
 #include "Core/Config.h"
-#include "Core/ConfigValues.h"
+#include "Core/Config.h"
 #include "GPU/Common/SplineCommon.h"
 #include "GPU/ge_constants.h"
 
@@ -428,7 +428,7 @@ bool CheckCase(const TestCase &tc) {
 
 bool TestSplineTessellation() {
 	const int savedQuality = g_Config.iSplineBezierQuality;
-	g_Config.iSplineBezierQuality = (int)SplineQuality::HIGH_QUALITY;
+	g_Config.iSplineBezierQuality = SPLINE_QUALITY_HIGH;
 
 	const u32 posOnly = GE_VTYPE_POS_FLOAT;
 	const u32 posNrm = GE_VTYPE_POS_FLOAT | GE_VTYPE_NRM_FLOAT;

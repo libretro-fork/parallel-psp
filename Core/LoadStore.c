@@ -32,6 +32,106 @@ static bool none(load_store_t *info, int instruction_size)
 	return false;
 }
 
+bool load_store_x86(const u8 *code, load_store_t *info)
+{
+	const u8 *start = code;
+	bool has_f3     = false;
+	int size        = 4;
+	int operand     = 0;       /* bytes of a constant behind the address */
+	bool is_write   = false;
+	int mod, base;
+
+	/* That long an instruction can be. */
+	none(info, 15);
+	if (*code == 0x66)
+	{
+		size = 2;
+		code++;
+	}
+	else if (*code == 0x67)
+		code++;
+	else if (*code == 0xF3)
+	{
+		/* Of a pair of opcodes the scalar one */
+		has_f3 = true;
+		code++;
+	}
+	if ((*code & 0xF0) == 0x40)  /* REX, with W */
+	{
+		if (*code & 8)
+			size = 8;
+		code++;
+	}
+
+	switch (*code++)
+	{
+	case 0x88:                   /* mov of a register to memory, and the other way */
+		size     = 1;
+		is_write = true;
+		break;
+	case 0x89:
+		is_write = true;
+		break;
+	case 0x8A:
+		size = 1;
+		break;
+	case 0x8B:
+		break;
+	case 0xC6:                   /* mov of a constant to memory */
+		size     = 1;
+		operand  = 1;
+		is_write = true;
+		break;
+	case 0xC7:
+		operand  = size == 2 ? 2 : 4;
+		is_write = true;
+		break;
+	case 0x0F:
+		switch (*code++)
+		{
+		case 0xB6:               /* movzx, movsx */
+		case 0xBE:
+			size = 1;
+			break;
+		case 0xB7:
+		case 0xBF:
+			size = 2;
+			break;
+		case 0x10:               /* movups, movss */
+			size = has_f3 ? 4 : 16;
+			break;
+		case 0x11:
+			size     = has_f3 ? 4 : 16;
+			is_write = true;
+			break;
+		case 0x28:               /* movaps */
+			size = 16;
+			break;
+		case 0x29:
+			size     = 16;
+			is_write = true;
+			break;
+		default:
+			return false;
+		}
+		break;
+	default:
+		return false;
+	}
+
+	/* ModRM, SIB and the displacement */
+	mod  = *code >> 6;
+	base = *code++ & 7;
+	if (mod < 3 && base == 4)
+		base = *code++ & 7;
+	if (mod == 1)
+		code++;
+	else if (mod == 2 || (mod == 0 && base == 5))
+		code += 4;
+	info->instruction_size = (int)(code - start) + operand;
+	return found(info, size, is_write);
+}
+
 bool load_store_arm64(u32 op, load_store_t *info)
 {
 	const u32 kind = (op >> 25) & 0xF;

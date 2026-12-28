@@ -28,12 +28,12 @@
 #include "Common/CPUDetect.h"
 #include "Common/Math/SIMDHeaders.h"
 #include "Common/Log.h"
+#include "Common/Data/Convert/SmallDataConvert.h"
 #include "Core/Compatibility.h"
 #include "Core/Config.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Common/LogOnce.h"
 #include "Core/System.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
 #include "Core/MIPS/x86/Jit.h"
 #include "Core/MIPS/x86/RegCache.h"
@@ -354,7 +354,7 @@ void Jit::Comp_SVQ(MIPSOpcode op) {
 			MOV(32, R(EAX), gpr.R(rs));
 			ADD(32, R(EAX), Imm32(imm));
 #ifdef MASKED_PSP_MEMORY
-			AND(32, R(EAX), Imm32(Memory::MEMVIEW32_MASK));
+			AND(32, R(EAX), Imm32(MEMVIEW32_MASK));
 #endif
 			MOV(32, R(ECX), R(EAX));
 			SHR(32, R(EAX), Imm8(2));
@@ -2260,7 +2260,7 @@ typedef u32float SinCosArg;
 #endif
 
 void SinCos(SinCosArg angle, float *output) {
-	vfpu_sincos(angle, output[0], output[1]);
+	vfpu_sincos(angle, &output[0], &output[1]);
 }
 
 void SinOnly(SinCosArg angle, float *output) {
@@ -2280,7 +2280,7 @@ void ASinScaled(SinCosArg sine, float *output) {
 }
 
 void SinCosNegSin(SinCosArg angle, float *output) {
-	vfpu_sincos(angle, output[0], output[1]);
+	vfpu_sincos(angle, &output[0], &output[1]);
 	output[0] = -output[0];
 }
 

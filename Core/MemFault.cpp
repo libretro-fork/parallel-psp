@@ -18,8 +18,6 @@
 #include "ppsspp_config.h"
 
 #include <cstdint>
-#include <unordered_set>
-#include <sstream>
 
 #include "Common/StringUtils.h"
 #include "Common/MachineContext.h"
@@ -33,27 +31,18 @@
 #include "Core/Core.h"
 #include "Core/LoadStore.h"
 #include "Core/MemFault.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
 
 // Stack walking stuff
 #include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceKernelModule.h"
 
-namespace Memory {
-
 static int64_t g_numReportedBadAccesses = 0;
-const uint8_t *g_lastCrashAddress;
-MemoryExceptionType g_lastMemoryExceptionType;
 static bool inCrashHandler = false;
-
-std::unordered_set<const uint8_t *> g_ignoredAddresses;
 
 void MemFault_Init() {
 	g_numReportedBadAccesses = 0;
-	g_lastCrashAddress = nullptr;
-	g_lastMemoryExceptionType = MemoryExceptionType::NONE;
-	g_ignoredAddresses.clear();
 }
 
 #ifdef MACHINE_CONTEXT_SUPPORTED
@@ -73,9 +62,6 @@ bool HandleFault(uintptr_t hostAddress, void *ctx) {
 
 	SContext *context = (SContext *)ctx;
 	const uint8_t *codePtr = (uint8_t *)(context->CTX_PC);
-
-	// We set this later if we think it can be resumed from.
-	g_lastCrashAddress = nullptr;
 
 	// TODO: Check that codePtr is within the current JIT space.
 	bool inJitSpace = MIPSComp::jit && MIPSComp::jit->CodeInRange(codePtr);
@@ -164,10 +150,8 @@ bool HandleFault(uintptr_t hostAddress, void *ctx) {
 		type = MemoryExceptionType::UNKNOWN;
 	}
 
-	g_lastMemoryExceptionType = type;
-
 	bool handled = true;
-	if (success && (g_Config.bIgnoreBadMemAccess || g_ignoredAddresses.find(codePtr) != g_ignoredAddresses.end())) {
+	if (success && g_Config.bIgnoreBadMemAccess) {
 		if (!info.is_write) {
 			// It was a read. Fill the destination register with 0.
 			// TODO
@@ -198,9 +182,6 @@ bool HandleFault(uintptr_t hostAddress, void *ctx) {
 		// just need to clean it up.
 		Core_MemoryException(guestAddress, info.size, approximatePC, type, infoString.c_str());
 
-		// There's a small chance we can resume from this type of crash.
-		g_lastCrashAddress = codePtr;
-
 		// Redirect execution to a crash handler that will switch to CoreState::CORE_RUNTIME_ERROR immediately.
 		uintptr_t crashHandler = 0;
 		if (MIPSComp::jit)
@@ -224,5 +205,3 @@ bool HandleFault(uintptr_t hostAddress, void *ctx) {
 }
 
 #endif
-
-}  // namespace Memory

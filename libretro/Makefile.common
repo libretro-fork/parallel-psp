@@ -380,19 +380,19 @@ SOURCES_CXX += \
 	       $(COREDIR)/MIPS/IR/IRPassSimplify.cpp \
 	       $(COREDIR)/MIPS/IR/IRRegCache.cpp \
 	       $(COREDIR)/MIPS/IR/IRFrontend.cpp \
-	       $(COREDIR)/MIPS/MIPS.cpp \
+	       $(COREDIR)/MIPS/MIPSTables.c \
+	       $(COREDIR)/MIPS/MIPS.c \
+	       $(COREDIR)/MIPS/Interpreter.c \
+	       $(COREDIR)/MIPS/InterpreterVFPU.c \
+	       $(COREDIR)/MIPS/InterpreterDispatch.c \
+	       $(COREDIR)/MIPS/MIPSVFPUUtils.c \
+	       $(COREDIR)/MemMap.c \
+	       $(COREDIR)/SaveState.c \
 	       $(COREDIR)/MIPS/MIPSAnalyst.c \
-	       $(COREDIR)/MIPS/Interpreter.cpp \
-	       $(COREDIR)/MIPS/InterpreterDispatch.cpp \
-	       $(COREDIR)/MIPS/InterpreterVFPU.cpp \
-	       $(COREDIR)/MIPS/MIPSTables.cpp \
-	       $(COREDIR)/MIPS/MIPSVFPUUtils.cpp \
 	       $(COREDIR)/LoadStore.c \
 	       $(COREDIR)/MemFault.cpp \
-	       $(COREDIR)/MemMap.cpp \
 	       $(COREDIR)/MemMapFunctions.c \
 	       $(COREDIR)/PSPLoaders.c \
-	       $(COREDIR)/SaveState.cpp \
 	       $(COREDIR)/System.cpp \
 	       $(COREDIR)/Util/AtracTrack.c \
 	       $(COREDIR)/Util/BlockAllocator.c \

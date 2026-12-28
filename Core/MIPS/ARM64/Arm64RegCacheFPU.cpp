@@ -23,7 +23,7 @@
 #include "Common/CPUDetect.h"
 #include "Common/Log.h"
 #include "Common/LogOnce.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/MIPS/ARM64/Arm64RegCacheFPU.h"
 #include "Core/MIPS/ARM64/Arm64Jit.h"
@@ -502,11 +502,11 @@ ARM64Reg Arm64RegCacheFPU::R(int mipsReg) {
 		return (ARM64Reg)(mr[mipsReg].reg + S0);
 	} else {
 		if (mipsReg < 32) {
-			ERROR_LOG(Log::JIT, "FReg %i not in ARM reg. compilerPC = %08x : %08x", mipsReg, js_->compilerPC, Memory::Read_Instruction(js_->compilerPC).encoding);
+			ERROR_LOG(Log::JIT, "FReg %i not in ARM reg. compilerPC = %08x : %08x", mipsReg, js_->compilerPC, mips_instruction_at(js_->compilerPC, false));
 		} else if (mipsReg < 32 + 128) {
-			ERROR_LOG(Log::JIT, "VReg %i not in ARM reg. compilerPC = %08x : %08x", mipsReg - 32, js_->compilerPC, Memory::Read_Instruction(js_->compilerPC).encoding);
+			ERROR_LOG(Log::JIT, "VReg %i not in ARM reg. compilerPC = %08x : %08x", mipsReg - 32, js_->compilerPC, mips_instruction_at(js_->compilerPC, false));
 		} else {
-			ERROR_LOG(Log::JIT, "Tempreg %i not in ARM reg. compilerPC = %08x : %08x", mipsReg - 128 - 32, js_->compilerPC, Memory::Read_Instruction(js_->compilerPC).encoding);
+			ERROR_LOG(Log::JIT, "Tempreg %i not in ARM reg. compilerPC = %08x : %08x", mipsReg - 128 - 32, js_->compilerPC, mips_instruction_at(js_->compilerPC, false));
 		}
 		return INVALID_REG;  // BAAAD
 	}

@@ -16,9 +16,8 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include "Core/Config.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/MIPSTables.h"
 
 #include "Core/MIPS/IR/IRFrontend.h"
@@ -206,7 +205,7 @@ void IRFrontend::Comp_mxc1(MIPSOpcode op) {
 			// This needs to insert fpcond.
 			ir.Write(IROp::FpCtrlToReg, rt);
 		} else if (fs == 0) {
-			ir.WriteSetConstant(rt, MIPSState::FCR0_VALUE);
+			ir.WriteSetConstant(rt, MIPS_FCR0_VALUE);
 		} else {
 			// Unsupported regs are always 0.
 			ir.WriteSetConstant(rt, 0);

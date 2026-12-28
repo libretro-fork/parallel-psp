@@ -309,7 +309,7 @@ const RasterizerState &BinManager::SelfTextureSnapshot(const BinItem &item, cons
 	for (int i = 0; i <= state.maxTexLevel; ++i) {
 		const u8 *src = state.texptr[i];
 		const uint32_t bytes = state.texbufw[i] * bits / 8 * state.samplerID.cached.sizes[i].h;
-		if (!src || !Memory::IsValidRange(state.texaddr[i], bytes))
+		if (!src || !IsValidRange(state.texaddr[i], bytes))
 			continue;
 		std::vector<u8> &buf = selfTexBuf_[i];
 		if (!selfTexValid_ || selfTexAddr_[i] != state.texaddr[i] || buf.size() != bytes) {
@@ -877,7 +877,7 @@ void BinManager::OptimizePendingStates(uint16_t first, uint16_t last) {
 
 bool BinManager::HasPendingWrite(uint32_t start, uint32_t stride, uint32_t w, uint32_t h) {
 	// We can only write to VRAM.
-	if (!Memory::IsVRAMAddress(start))
+	if (!IsVRAMAddress(start))
 		return false;
 	// Ignore mirrors for overlap detection.
 	start &= 0x041FFFFF;
@@ -915,7 +915,7 @@ bool BinManager::PendingWriteIn(const BinDirtyRange &range, uint32_t start, uint
 }
 
 bool BinManager::HasPendingRead(uint32_t start, uint32_t stride, uint32_t w, uint32_t h) {
-	if (Memory::IsVRAMAddress(start)) {
+	if (IsVRAMAddress(start)) {
 		// Ignore VRAM mirrors.
 		start &= 0x041FFFFF;
 	} else {

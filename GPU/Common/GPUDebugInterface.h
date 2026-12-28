@@ -20,7 +20,7 @@
 #include <vector>
 #include <list>
 #include <string>
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUDefinitions.h"
 #include "GPU/GPUState.h"

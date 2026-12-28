@@ -38,10 +38,8 @@
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/sceDisplay.h"
 #include "Core/HLE/sceKernelMemory.h"
-#include "Core/MemMap.h"
-#include "Core/MemMapHelpers.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/System.h"
 #include "Core/Util/PathUtil.h"
 #include "GPU/GPUC.h"
@@ -312,7 +310,7 @@ bool BufMapping::ExtraInfo::Alloc(u32 bufpos, u32 sz, const std::vector<u8> &pus
 
 	buf_pointer_ = bufpos;
 	size_ = sz;
-	Memory::MemcpyUnchecked(psp_pointer_, pushbuf_.data() + bufpos, sz);
+	MemcpyToGuestUnchecked(psp_pointer_, pushbuf_.data() + bufpos, sz);
 	return true;
 }
 
@@ -334,7 +332,7 @@ bool BufMapping::SlabInfo::Setup(u32 bufpos, const std::vector<u8> &pushbuf_) {
 
 	buf_pointer_ = bufpos;
 	u32 sz = std::min((u32)SLAB_SIZE, (u32)pushbuf_.size() - bufpos);
-	Memory::MemcpyUnchecked(psp_pointer_, pushbuf_.data() + bufpos, sz);
+	MemcpyToGuestUnchecked(psp_pointer_, pushbuf_.data() + bufpos, sz);
 
 	slabGeneration_++;
 	last_used_ = slabGeneration_;
@@ -458,7 +456,7 @@ void DumpExecute::Registers(u32 ptr, u32 sz) {
 		}
 
 		execListPos = execListBuf;
-		Memory::WriteUnchecked_U32(GE_CMD_NOP << 24, execListPos);
+		WriteUnchecked_U32(GE_CMD_NOP << 24, execListPos);
 		execListPos += 4;
 
 		// TODO: Why do we disable interrupts here?
@@ -471,14 +469,14 @@ void DumpExecute::Registers(u32 ptr, u32 sz) {
 	// Validate space for jump.
 	u32 allocSize = pendingSize + sz + 8;
 	if (execListPos + allocSize >= execListBuf + LIST_BUF_SIZE) {
-		Memory::WriteUnchecked_U32((GE_CMD_BASE << 24) | ((execListBuf >> 8) & 0x00FF0000), execListPos);
-		Memory::WriteUnchecked_U32((GE_CMD_JUMP << 24) | (execListBuf & 0x00FFFFFF), execListPos + 4);
+		WriteUnchecked_U32((GE_CMD_BASE << 24) | ((execListBuf >> 8) & 0x00FF0000), execListPos);
+		WriteUnchecked_U32((GE_CMD_JUMP << 24) | (execListBuf & 0x00FFFFFF), execListPos + 4);
 
 		execListPos = execListBuf;
 		// The queued vertex, index and texture addresses were made for the previous base, which the jump
 		// just replaced (Tiger Woods ULUS10420 then read draw 21026's indices from 16 MB away).
 		if (lastBase_ != 0xFFFFFFFF && lastBase_ != (execListBuf & 0xFF000000)) {
-			Memory::WriteUnchecked_U32((GE_CMD_BASE << 24) | ((lastBase_ >> 8) & 0x00FF0000), execListPos);
+			WriteUnchecked_U32((GE_CMD_BASE << 24) | ((lastBase_ >> 8) & 0x00FF0000), execListPos);
 			execListPos += 4;
 		} else {
 			lastBase_ = execListBuf & 0xFF000000;
@@ -491,16 +489,16 @@ void DumpExecute::Registers(u32 ptr, u32 sz) {
 
 	// (an empty queue has no data to copy from)
 	if (pendingSize != 0)
-		Memory::MemcpyUnchecked(execListPos, execListQueue.data(), pendingSize);
+		MemcpyToGuestUnchecked(execListPos, execListQueue.data(), pendingSize);
 	execListPos += pendingSize;
 	u32 writePos = execListPos;
 	void *srcData = (void *)(pushbuf_.data() + ptr);
-	Memory::MemcpyUnchecked(execListPos, srcData, sz);
+	MemcpyToGuestUnchecked(execListPos, srcData, sz);
 	execListPos += sz;
 
 	// TODO: Unfortunate.  Maybe Texture commands should contain the bufw instead.
 	// The goal here is to realistically combine prims in dumps.  Stalling for the bufw flushes.
-	u32_le *ops = (u32_le *)Memory::GetPointerUnchecked(writePos);
+	u32_le *ops = (u32_le *)GetPointerUnchecked(writePos);
 
 	u32 lastTexHigh[8]{};
 	for (int i = 0; i < 8; ++i)
@@ -572,8 +570,8 @@ void DumpExecute::SubmitListEnd() {
 	}
 
 	// There's always space for the end, same size as a jump.
-	Memory::WriteUnchecked_U32(GE_CMD_FINISH << 24, execListPos);
-	Memory::WriteUnchecked_U32(GE_CMD_END << 24, execListPos + 4);
+	WriteUnchecked_U32(GE_CMD_FINISH << 24, execListPos);
+	WriteUnchecked_U32(GE_CMD_END << 24, execListPos + 4);
 	execListPos += 8;
 
 	for (int i = 0; i < 8; ++i)
@@ -751,9 +749,9 @@ void DumpExecute::Clut(u32 ptr, u32 sz) {
 		const bool isTarget = (execClutFlags & 1) != 0;
 
 		// Could potentially always skip if !isTarget, but playing it safe for offset texture behavior.
-		if (Memory::IsValidRange(execClutAddr, sz) && (!isTarget || !g_Config.bSoftwareRendering)) {
+		if (IsValidRange(execClutAddr, sz) && (!isTarget || !g_Config.bSoftwareRendering)) {
 			// Intentionally don't trigger an upload here.
-			Memory::MemcpyUnchecked(execClutAddr, pushbuf_.data() + ptr, sz);
+			MemcpyToGuestUnchecked(execClutAddr, pushbuf_.data() + ptr, sz);
 		}
 
 		execClutAddr = 0;
@@ -792,14 +790,14 @@ void DumpExecute::Memset(u32 ptr, u32 sz) {
 
 	const MemsetCommand *data = (const MemsetCommand *)(pushbuf_.data() + ptr);
 
-	if (Memory::IsVRAMAddress(data->dest)) {
+	if (IsVRAMAddress(data->dest)) {
 		SyncStall();
 		// Draws the software renderer still has queued come before the write.
 		gpu->Flush();
 		// TODO: should probably do this as an operation.
 		// The software renderer leaves the memset to the caller, like sceKernelMemset does.
 		if (!gpu->PerformMemorySet(data->dest, (u8)data->value, data->sz))
-			Memory::Memset(data->dest, (u8)data->value, data->sz);
+			MemsetGuest(data->dest, (u8)data->value, data->sz);
 	}
 }
 
@@ -808,10 +806,10 @@ void DumpExecute::MemcpyDest(u32 ptr, u32 sz) {
 }
 
 void DumpExecute::Memcpy(u32 ptr, u32 sz) {
-	if (Memory::IsVRAMAddress(execMemcpyDest)) {
+	if (IsVRAMAddress(execMemcpyDest)) {
 		SyncStall();
 		gpu->Flush();
-		Memory::MemcpyUnchecked(execMemcpyDest, pushbuf_.data() + ptr, sz);
+		MemcpyToGuestUnchecked(execMemcpyDest, pushbuf_.data() + ptr, sz);
 		gpu->PerformWriteColorFromMemory(execMemcpyDest, sz);
 	}
 }
@@ -858,7 +856,7 @@ void DumpExecute::Framebuf(int level, u32 ptr, u32 sz) {
 	const bool unchangedVRAM = version_ >= 6 && (framebuf->flags & 2) != 0;
 	// TODO: Could use drawnVRAM flag, but it can be wrong.
 	// Could potentially always skip if !isTarget, but playing it safe for offset texture behavior.
-	if (Memory::IsValidRange(framebuf->addr, pspSize) && !unchangedVRAM && (!isTarget || !g_Config.bSoftwareRendering)) {
+	if (IsValidRange(framebuf->addr, pspSize) && !unchangedVRAM && (!isTarget || !g_Config.bSoftwareRendering)) {
 		// After the draws before it, which the software renderer may still have queued.
 		SyncStall();
 		gpu->Flush();
@@ -876,7 +874,7 @@ void DumpExecute::Framebuf(int level, u32 ptr, u32 sz) {
 void DumpExecute::CopyAroundDrawn(u32 addr, const u8 *data, u32 size) {
 	// A texture recorded at its full size can run past the end of VRAM, into the depth swizzle mirror
 	// (Princess Maker 5's 1024x1024 one at 0x04000400). That isn't the game's data.
-	if (Memory::IsVRAMAddress(addr))
+	if (IsVRAMAddress(addr))
 		size = std::min(size, 0x00200000 - (addr & 0x001FFFFF));
 	std::vector<std::pair<int64_t, int64_t>> skip;
 	const int64_t start = addr & 0x001FFFFF, end = start + size;
@@ -901,7 +899,7 @@ void DumpExecute::CopyAroundDrawn(u32 addr, const u8 *data, u32 size) {
 	int64_t pos = start;
 	auto copyTo = [&](int64_t until) {
 		if (until > pos) {
-			Memory::MemcpyUnchecked(addr + (u32)(pos - start), data + (pos - start), (u32)(until - pos));
+			MemcpyToGuestUnchecked(addr + (u32)(pos - start), data + (pos - start), (u32)(until - pos));
 		}
 	};
 	for (const auto &s : skip) {
@@ -913,7 +911,7 @@ void DumpExecute::CopyAroundDrawn(u32 addr, const u8 *data, u32 size) {
 
 void DumpExecute::Display(u32 ptr, u32 sz, bool allowFlip) {
 	struct DisplayBufData {
-		PSPPointer<u8> topaddr;
+		u32_le topaddr;
 		int linesize, pixelFormat;
 	};
 
@@ -922,9 +920,9 @@ void DumpExecute::Display(u32 ptr, u32 sz, bool allowFlip) {
 	// Sync up drawing.
 	SyncStall();
 
-	__DisplaySetFramebuf(disp->topaddr.ptr, disp->linesize, disp->pixelFormat, 1);
+	__DisplaySetFramebuf(disp->topaddr, disp->linesize, disp->pixelFormat, 1);
 	if (allowFlip) {
-		__DisplaySetFramebuf(disp->topaddr.ptr, disp->linesize, disp->pixelFormat, 0);
+		__DisplaySetFramebuf(disp->topaddr, disp->linesize, disp->pixelFormat, 0);
 	}
 }
 
@@ -1167,7 +1165,7 @@ void gpu_replay_write_code(u32 codeStart) {
 		MIPS_MAKE_BREAK(0),
 	};
 	for (size_t i = 0; i < ARRAY_SIZE(runDumpCode); ++i) {
-		Memory::WriteUnchecked_U32(runDumpCode[i], codeStart + (u32)i * sizeof(u32_le));
+		WriteUnchecked_U32(runDumpCode[i], codeStart + (u32)i * sizeof(u32_le));
 	}
 }
 

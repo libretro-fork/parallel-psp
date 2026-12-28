@@ -21,7 +21,7 @@
 
 #include <algorithm>
 #include "Common/CPUDetect.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/ARM64/Arm64IRJit.h"
 #include "Core/MIPS/ARM64/Arm64IRRegCache.h"
 

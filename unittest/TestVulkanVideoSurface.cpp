@@ -32,7 +32,7 @@
 #include "Core/HLE/sceVideocodec.h"
 #include "Core/HLE/sceMpegbase.h"
 #include "Core/HLE/MpegCscRow.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/System.h"
 #include "GPU/GPUCommon.h"
@@ -96,7 +96,7 @@ struct Context : GraphicsContext {
 			vulkan.DestroyDevice();
 		}
 		vulkan.DestroyInstance();
-		if (Memory::IsActive()) Memory::Shutdown();
+		if (mem_map_active()) mem_map_shutdown();
 		if (ownsThreads) workers_stop();
 	}
 };
@@ -120,7 +120,7 @@ bool Upload(Context &context, VulkanTexture *texture, int width, int height, VkF
 }
 
 bool TestVulkanVideoSurface() {
-	EXPECT_TRUE(!gpu && !Memory::IsActive());
+	EXPECT_TRUE(!gpu && !mem_map_active());
 	std::string error;
 	EXPECT_TRUE(VulkanLoad(&error));
 	Context context;
@@ -200,9 +200,8 @@ bool TestVulkanVideoSurface() {
 	uint64_t done;
 	EXPECT_TRUE(counter && counter(context.vulkan.GetDevice(), context.done, &done) == VK_SUCCESS && done == 1);
 
-	Memory::g_MemorySize = Memory::RAM_NORMAL_SIZE;
-	PSP_CoreParameter().cpuCore = CPUCore::INTERPRETER;
-	EXPECT_TRUE(Memory::Init(Memory::MemMapSetupFlags::Default));
+	g_MemorySize = RAM_NORMAL_SIZE;
+	EXPECT_TRUE(mem_map_init(false));
 	if (CanDeferVideoMemory()) {
 		g_Config.iInternalResolution = 1;
 		g_Config.bSkipBufferEffects = false;
@@ -214,22 +213,22 @@ bool TestVulkanVideoSurface() {
 		gpu->BeginHostFrame(g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation()));
 		EXPECT_TRUE(gpu->GetFramebufferManagerCommon()->UseBufferedRendering());
 		const u32 address = 0x08810080, size = stride * height * 4;
-		memset(Memory::GetPointerWriteUnchecked(address), 0xA5, size);
+		memset(GetPointerWriteUnchecked(address), 0xA5, size);
 		gpuStats.ResetFrame();
 		EXPECT_TRUE(gpu->WriteVideoTexture(address, stride, width, height, context.converted));
 		EXPECT_TRUE(HasVideoMemory(address, size));
 		EXPECT_TRUE(gpu->WriteVideoTexture(address, stride, width, height, context.converted));
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 0);
-		const u32 first = Memory::ReadUnchecked_U32(address | 0x40000000);
+		const u32 first = ReadUnchecked_U32(address | 0x40000000);
 		EXPECT_EQ_MEM((const char *)&first, expected.data(), 4);
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 1);
 		for (int row = 0; row < height; ++row) {
-			EXPECT_EQ_MEM(Memory::GetPointerUnchecked(address + row * stride * 4), expected.data() + row * width * 4, width * 4);
+			EXPECT_EQ_MEM(GetPointerUnchecked(address + row * stride * 4), expected.data() + row * width * 4, width * 4);
 			for (int x = width; x < stride; ++x)
-				EXPECT_EQ_HEX(Memory::ReadUnchecked_U32(address + (row * stride + x) * 4), 0xA5A5A5A5);
+				EXPECT_EQ_HEX(ReadUnchecked_U32(address + (row * stride + x) * 4), 0xA5A5A5A5);
 		}
 		EXPECT_TRUE(gpu->WriteVideoTexture(address, stride, width, height, context.converted));
-		Memory::WriteUnchecked_U32(0x00123456, address | 0xC0000000);
+		WriteUnchecked_U32(0x00123456, address | 0xC0000000);
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 2);
 		auto *framebuffers = gpu->GetFramebufferManagerCommon();
 		const VirtualFramebuffer *video = nullptr;
@@ -244,7 +243,7 @@ bool TestVulkanVideoSurface() {
 		EXPECT_TRUE(ResolveAllVideoMemory());
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 3);
 		const u32 vram = 0x04010080;
-		memset(Memory::GetPointerWriteUnchecked(vram), 0xA5, size);
+		memset(GetPointerWriteUnchecked(vram), 0xA5, size);
 		EXPECT_TRUE(gpu->WriteVideoTexture(vram, stride, width, height, context.converted));
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 3);
 		// A generated JIT load bypasses Memory helpers. Exercise the real fault path.
@@ -260,7 +259,7 @@ bool TestVulkanVideoSurface() {
 		// Savestate serialization and CPU access can happen between frames.
 		EXPECT_TRUE(ResolveAllVideoMemory());
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 5);
-		EXPECT_EQ_MEM(Memory::GetPointerUnchecked(vram), expected.data(), width * 4);
+		EXPECT_EQ_MEM(GetPointerUnchecked(vram), expected.data(), width * 4);
 		context.draw->BeginFrame(Draw::DebugFlags::NONE);
 		context.frame = true;
 		gpu->BeginHostFrame(g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation()));
@@ -271,7 +270,7 @@ bool TestVulkanVideoSurface() {
 		u32 offsets[8], buffers[8];
 		const u32 bytes = VideocodecFrameBufferLayout(32, 16, nullptr, offsets);
 		for (int i = 0; i < 8; ++i) buffers[i] = 0x08900000 + offsets[i];
-		memset(Memory::GetPointerWriteUnchecked(buffers[0]), 0xA5, bytes);
+		memset(GetPointerWriteUnchecked(buffers[0]), 0xA5, bytes);
 		EXPECT_TRUE(tiled_video_remember((gpu_video_t *)tiled, buffers, 32, 16, false));
 		EXPECT_TRUE(tiled_video_remember((gpu_video_t *)tiled, buffers, 32, 16, false));
 		EXPECT_TRUE(tiled_video_find(buffers, 32, 16) == (gpu_video_t *)tiled);
@@ -290,10 +289,10 @@ bool TestVulkanVideoSurface() {
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 1);
 		EXPECT_TRUE(!tiled_video_find(buffers, 32, 16));
 		EXPECT_TRUE(tiled_video_remember((gpu_video_t *)tiled, buffers, 32, 16, false));
-		Memory::WriteUnchecked_U8(0x69, buffers[7] | 0x40000000);
+		WriteUnchecked_U8(0x69, buffers[7] | 0x40000000);
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 2);
-		EXPECT_EQ_HEX(Memory::ReadUnchecked_U8(buffers[7]), 0x69);
-		EXPECT_EQ_HEX(Memory::ReadUnchecked_U8(buffers[0]), y[0]);
+		EXPECT_EQ_HEX(ReadUnchecked_U8(buffers[7]), 0x69);
+		EXPECT_EQ_HEX(ReadUnchecked_U8(buffers[0]), y[0]);
 		tiled_video_clear();
 		tiled->Release();
 		printf("Video surfaces: GPU replacements avoid readback; RGB/YUV RAM aliases, CPU writes, padding and between-frame materialization pass\n");

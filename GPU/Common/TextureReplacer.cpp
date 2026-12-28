@@ -569,7 +569,7 @@ u32 TextureReplacer::ComputeHash(u32 addr, int bufw, int w, int h, bool swizzled
 		}
 	}
 
-	const u8 *checkp = Memory::GetPointerUnchecked(addr);
+	const u8 *checkp = GetPointerUnchecked(addr);
 
 	float reduceHashSize = 1.0f;
 	if (reduceHash_) {
@@ -585,7 +585,7 @@ u32 TextureReplacer::ComputeHash(u32 addr, int bufw, int w, int h, bool swizzled
 		u32 sizeInRAM = (textureBitsPerPixel[fmt] * totalPixels) / 8 * reduceHashSize;
 
 		// Sanity check: Ignore textures that are at the end of RAM.
-		if (Memory::MaxSizeAtAddress(addr) < sizeInRAM) {
+		if (MaxSizeAtAddress(addr) < sizeInRAM) {
 			ERROR_LOG(Log::G3D, "Can't hash a %d bytes textures at %08x - end point is outside memory", sizeInRAM, addr);
 			return 0;
 		}
@@ -617,7 +617,7 @@ u32 TextureReplacer::ComputeHash(u32 addr, int bufw, int w, int h, bool swizzled
 		// Same sanity check as the contiguous path above - the rows are strided, so this is the
 		// span we actually touch. Without it, a large h walks far past the end of the region.
 		const u32 sizeInRAM = h > 0 ? (h - 1) * stride + bytesPerLine : 0;
-		if (Memory::MaxSizeAtAddress(addr) < sizeInRAM) {
+		if (MaxSizeAtAddress(addr) < sizeInRAM) {
 			ERROR_LOG(Log::G3D, "Can't hash a %d bytes texture at %08x - end point is outside memory", sizeInRAM, addr);
 			return 0;
 		}

@@ -35,7 +35,7 @@ typedef int8_t IRNativeReg;  // invalid value is -1
 constexpr IRReg IRREG_INVALID = 255;
 
 class IRWriter;
-class MIPSState;
+struct MIPSState;
 
 namespace MIPSComp {
 class IRBlock;

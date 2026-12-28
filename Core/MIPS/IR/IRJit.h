@@ -60,7 +60,7 @@ public:
 	MIPSOpcode GetOriginalFirstOp() const { return origFirstOpcode_; }
 	bool HasOriginalFirstOp() const;
 	bool RestoreOriginalFirstOp(int number);
-	bool IsValid() const { return origAddr_ != 0 && origFirstOpcode_.encoding != 0x68FFFFFF; }
+	bool IsValid() const { return origAddr_ != 0 && origFirstOpcode_ != 0x68FFFFFF; }
 	void SetNativeOffset(int offset) {
 		nativeOffset_ = offset;
 	}
@@ -93,7 +93,7 @@ private:
 	u64 hash_ = 0;
 	u32 origAddr_ = 0;
 	u32 origSize_ = 0;
-	MIPSOpcode origFirstOpcode_ = MIPSOpcode(0x68FFFFFF);
+	MIPSOpcode origFirstOpcode_ = 0x68FFFFFF;
 	u32 numIRInstructions_ = 0;
 };
 

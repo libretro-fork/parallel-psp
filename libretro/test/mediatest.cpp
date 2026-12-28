@@ -21,7 +21,7 @@
 #include "Core/HLE/scePsmf.h"
 #include "Core/HW/MediaEngine.h"
 #include "Core/MIPS/MIPS.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/System.h"
 #include "GPU/Common/TextureDecoder.h"
 #include "GPU/ge_constants.h"
@@ -139,8 +139,8 @@ static u32 Call(u32 nid, u32 a0, u32 a1) {
 /* A movie's header in the last size bytes of RAM, with one video stream and its entry points at
  * ep_offset, saying it has streams and ep_count of them. */
 static void RunHeader(u32 size, int streams, u32 ep_offset, u32 ep_count, u32 want, u32 want_streams, u32 want_ep) {
-	const u32 psmf = 0x08900000, header = 0x08000000 + Memory::g_MemorySize - size;
-	unsigned char *data = Memory::GetPointerWriteUnchecked(header);
+	const u32 psmf = 0x08900000, header = 0x08000000 + g_MemorySize - size;
+	unsigned char *data = GetPointerWriteUnchecked(header);
 	const u32 fields[4] = { 0x464D5350, 0x35313030, 0x00080000, 0x00100000 };
 	memset(data, 0, size);
 	memcpy(data, fields, size < 16 ? size : 16);
@@ -167,9 +167,8 @@ static void RunHeader(u32 size, int streams, u32 ep_offset, u32 ep_count, u32 wa
 }
 
 static void RunHeaders() {
-	Memory::g_MemorySize = Memory::RAM_NORMAL_SIZE;
-	PSP_CoreParameter().cpuCore = CPUCore::INTERPRETER;
-	if (!Memory::Init(Memory::MemMapSetupFlags::Default)) {
+	g_MemorySize = RAM_NORMAL_SIZE;
+	if (!mem_map_init(false)) {
 		CHECK(false, "no guest memory");
 		return;
 	}
@@ -185,7 +184,7 @@ static void RunHeaders() {
 	/* Not even the fixed part. */
 	RunHeader(0x40, 0, 0, 0, SCE_KERNEL_ERROR_ILLEGAL_ADDRESS, 0, 0);
 	__PsmfShutdown();
-	Memory::Shutdown();
+	mem_map_shutdown();
 }
 
 int main() {

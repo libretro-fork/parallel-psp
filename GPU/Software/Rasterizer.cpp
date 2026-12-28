@@ -25,7 +25,7 @@
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/StringUtils.h"
 #include "Core/Config.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/Util/PPGeDraw.h"
 #include "GPU/GPUState.h"
 
@@ -135,12 +135,12 @@ void ComputeRasterizerState(RasterizerState *state, BinManager *binner) {
 			u32 texaddr = gstate.getTextureAddress(i);
 			state->texaddr[i] = texaddr;
 			state->texbufw[i] = (uint16_t)GetTextureBufw(i, texaddr, texfmt);
-			if (Memory::IsValidTextureAddress(texaddr)) {
+			if (IsValidTextureAddress(texaddr)) {
 				u32 offset;
 				if (IsPPGEAtlasFakeAddress(texaddr, &offset)) {
 					state->texptr[i] = PPGeAtlasGetData() + offset;
 				} else {
-					state->texptr[i] = Memory::GetPointerUnchecked(texaddr);
+					state->texptr[i] = GetPointerUnchecked(texaddr);
 				}
 			} else {
 				state->texptr[i] = nullptr;

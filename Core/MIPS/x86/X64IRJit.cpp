@@ -20,7 +20,7 @@
 
 #include <cstddef>
 #include "Common/StringUtils.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/MIPSTables.h"
 #include "Core/MIPS/x86/X64IRJit.h"
 #include "Core/MIPS/x86/X64IRRegCache.h"
@@ -214,7 +214,7 @@ void X64JitBackend::CompIR_Interpret(IRInst inst) {
 	FlushAll();
 	SaveStaticRegisters();
 	WriteDebugProfilerStatus(IRProfilerStatus::INTERPRET);
-	ABI_CallFunctionC((const void *)&MIPSInterpretTrampoline, inst.constant);
+	ABI_CallFunctionC((const void *)&mips_interpret_current, inst.constant);
 	WriteDebugProfilerStatus(IRProfilerStatus::IN_JIT);
 	LoadStaticRegisters();
 }

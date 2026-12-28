@@ -42,7 +42,7 @@ enum class CPUCore;
 
 // PSP_CoreParameter()
 struct CoreParameter {
-	CPUCore cpuCore;
+	int cpuCore;
 	GPUCore gpuCore;
 
 	// Independent of cpuCore. Standalone turns it on wherever the host can JIT; headless keeps it

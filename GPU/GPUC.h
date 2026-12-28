@@ -28,6 +28,8 @@ void gpu_write_color(u32 address, int size);
 void gpu_write_stencil(u32 address, int size);
 /* What there is to draw yet with what is in memory now. */
 void gpu_flush(void);
+/* What is drawn in the background goes to memory. Nothing before there is a GPU. */
+void gpu_flush_pending(void);
 /* The CPU changed memory for sure. */
 void gpu_memory_written(u32 address, int size);
 /* A texture changed for sure, even if it looks the same. */

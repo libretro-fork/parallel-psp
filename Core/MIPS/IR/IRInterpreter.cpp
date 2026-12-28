@@ -14,7 +14,7 @@
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/ReplaceTables.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/MIPS/MIPSTables.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
@@ -322,25 +322,25 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 			IR_NEXT;
 
 		IR_CASE(Load8)
-			mips->r[inst->dest] = Memory::ReadUnchecked_U8(mips->r[inst->src1] + inst->constant);
+			mips->r[inst->dest] = ReadUnchecked_U8(mips->r[inst->src1] + inst->constant);
 			IR_NEXT;
 		IR_CASE(Load8Ext)
-			mips->r[inst->dest] = SignExtend8ToU32(Memory::ReadUnchecked_U8(mips->r[inst->src1] + inst->constant));
+			mips->r[inst->dest] = SignExtend8ToU32(ReadUnchecked_U8(mips->r[inst->src1] + inst->constant));
 			IR_NEXT;
 		IR_CASE(Load16)
-			mips->r[inst->dest] = Memory::ReadUnchecked_U16(mips->r[inst->src1] + inst->constant);
+			mips->r[inst->dest] = ReadUnchecked_U16(mips->r[inst->src1] + inst->constant);
 			IR_NEXT;
 		IR_CASE(Load16Ext)
-			mips->r[inst->dest] = SignExtend16ToU32(Memory::ReadUnchecked_U16(mips->r[inst->src1] + inst->constant));
+			mips->r[inst->dest] = SignExtend16ToU32(ReadUnchecked_U16(mips->r[inst->src1] + inst->constant));
 			IR_NEXT;
 		IR_CASE(Load32)
-			mips->r[inst->dest] = Memory::ReadUnchecked_U32(mips->r[inst->src1] + inst->constant);
+			mips->r[inst->dest] = ReadUnchecked_U32(mips->r[inst->src1] + inst->constant);
 			IR_NEXT;
 		IR_CASE(Load32Left)
 		{
 			u32 addr = mips->r[inst->src1] + inst->constant;
 			u32 shift = (addr & 3) * 8;
-			u32 mem = Memory::ReadUnchecked_U32(addr & 0xfffffffc);
+			u32 mem = ReadUnchecked_U32(addr & 0xfffffffc);
 			u32 destMask = 0x00ffffff >> shift;
 			mips->r[inst->dest] = (mips->r[inst->dest] & destMask) | (mem << (24 - shift));
 			IR_NEXT;
@@ -349,52 +349,52 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 		{
 			u32 addr = mips->r[inst->src1] + inst->constant;
 			u32 shift = (addr & 3) * 8;
-			u32 mem = Memory::ReadUnchecked_U32(addr & 0xfffffffc);
+			u32 mem = ReadUnchecked_U32(addr & 0xfffffffc);
 			u32 destMask = 0xffffff00 << (24 - shift);
 			mips->r[inst->dest] = (mips->r[inst->dest] & destMask) | (mem >> shift);
 			IR_NEXT;
 		}
 		IR_CASE(Load32Linked)
 			if (inst->dest != MIPS_REG_ZERO)
-				mips->r[inst->dest] = Memory::ReadUnchecked_U32(mips->r[inst->src1] + inst->constant);
+				mips->r[inst->dest] = ReadUnchecked_U32(mips->r[inst->src1] + inst->constant);
 			mips->llBit = 1;
 			IR_NEXT;
 		IR_CASE(LoadFloat)
-			mips->f[inst->dest] = Memory::ReadUnchecked_Float(mips->r[inst->src1] + inst->constant);
+			mips->f[inst->dest] = ReadUnchecked_Float(mips->r[inst->src1] + inst->constant);
 			IR_NEXT;
 
 		IR_CASE(Store8)
-			Memory::WriteUnchecked_U8(mips->r[inst->src3], mips->r[inst->src1] + inst->constant);
+			WriteUnchecked_U8(mips->r[inst->src3], mips->r[inst->src1] + inst->constant);
 			IR_NEXT;
 		IR_CASE(Store16)
-			Memory::WriteUnchecked_U16(mips->r[inst->src3], mips->r[inst->src1] + inst->constant);
+			WriteUnchecked_U16(mips->r[inst->src3], mips->r[inst->src1] + inst->constant);
 			IR_NEXT;
 		IR_CASE(Store32)
-			Memory::WriteUnchecked_U32(mips->r[inst->src3], mips->r[inst->src1] + inst->constant);
+			WriteUnchecked_U32(mips->r[inst->src3], mips->r[inst->src1] + inst->constant);
 			IR_NEXT;
 		IR_CASE(Store32Left)
 		{
 			u32 addr = mips->r[inst->src1] + inst->constant;
 			u32 shift = (addr & 3) * 8;
-			u32 mem = Memory::ReadUnchecked_U32(addr & 0xfffffffc);
+			u32 mem = ReadUnchecked_U32(addr & 0xfffffffc);
 			u32 memMask = 0xffffff00 << shift;
 			u32 result = (mips->r[inst->src3] >> (24 - shift)) | (mem & memMask);
-			Memory::WriteUnchecked_U32(result, addr & 0xfffffffc);
+			WriteUnchecked_U32(result, addr & 0xfffffffc);
 			IR_NEXT;
 		}
 		IR_CASE(Store32Right)
 		{
 			u32 addr = mips->r[inst->src1] + inst->constant;
 			u32 shift = (addr & 3) * 8;
-			u32 mem = Memory::ReadUnchecked_U32(addr & 0xfffffffc);
+			u32 mem = ReadUnchecked_U32(addr & 0xfffffffc);
 			u32 memMask = 0x00ffffff >> (24 - shift);
 			u32 result = (mips->r[inst->src3] << shift) | (mem & memMask);
-			Memory::WriteUnchecked_U32(result, addr & 0xfffffffc);
+			WriteUnchecked_U32(result, addr & 0xfffffffc);
 			IR_NEXT;
 		}
 		IR_CASE(Store32Conditional)
 			if (mips->llBit) {
-				Memory::WriteUnchecked_U32(mips->r[inst->src3], mips->r[inst->src1] + inst->constant);
+				WriteUnchecked_U32(mips->r[inst->src3], mips->r[inst->src1] + inst->constant);
 				if (inst->dest != MIPS_REG_ZERO) {
 					mips->r[inst->dest] = 1;
 				}
@@ -403,20 +403,20 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 			}
 			IR_NEXT;
 		IR_CASE(StoreFloat)
-			Memory::WriteUnchecked_Float(mips->f[inst->src3], mips->r[inst->src1] + inst->constant);
+			WriteUnchecked_Float(mips->f[inst->src3], mips->r[inst->src1] + inst->constant);
 			IR_NEXT;
 
 		IR_CASE(LoadVec4)
 		{
 			u32 base = mips->r[inst->src1] + inst->constant;
 			// This compiles to a nice SSE load/store on x86, and hopefully similar on ARM.
-			memcpy(&mips->f[inst->dest], Memory::GetPointerUnchecked(base), 4 * 4);
+			memcpy(&mips->f[inst->dest], GetPointerUnchecked(base), 4 * 4);
 			IR_NEXT;
 		}
 		IR_CASE(StoreVec4)
 		{
 			u32 base = mips->r[inst->src1] + inst->constant;
-			memcpy((float *)Memory::GetPointerUnchecked(base), &mips->f[inst->dest], 4 * 4);
+			memcpy((float *)GetPointerUnchecked(base), &mips->f[inst->dest], 4 * 4);
 			IR_NEXT;
 		}
 
@@ -790,7 +790,7 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 		IR_CASE(FSinCos)
 		{
 			float s, c;
-			vfpu_sincos(mips->f[inst->src1], s, c);
+			vfpu_sincos(mips->f[inst->src1], &s, &c);
 			mips->f[inst->dest] = s;
 			mips->f[inst->dest + 1] = c;
 			IR_NEXT;
@@ -1264,7 +1264,7 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 		{
 			// If we get here, the syscall is valid.
 			MIPSOpcode op(inst->constant);
-			CallSyscall(op.encoding);
+			CallSyscall(op);
 			if (coreState != CORE_RUNNING_CPU) {
 				coretiming_force_check();
 			}
@@ -1289,7 +1289,7 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 		IR_CASE(Interpret)  // SLOW fallback. Can be made faster. Ideally should be removed but may be useful for debugging.
 		{
 			MIPSOpcode op(inst->constant);
-			MIPSInterpret(mips, op);
+			mips_interpret(mips, op);
 			IR_NEXT;
 		}
 
@@ -1316,10 +1316,10 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst) {
 			IR_NEXT;
 
 		IR_CASE(ApplyRoundingMode)
-			ApplyHostRoundingMode(mips);
+			mips_rounding_apply(mips);
 			IR_NEXT;
 		IR_CASE(RestoreRoundingMode)
-			RestoreHostRoundingMode();
+			mips_rounding_restore();
 			IR_NEXT;
 		IR_CASE(UpdateRoundingMode)
 			// TODO: Implement

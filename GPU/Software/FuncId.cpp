@@ -18,7 +18,7 @@
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/StringUtils.h"
 #include "Core/Config.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "GPU/Common/TextureDecoder.h"
 #include "GPU/GPUState.h"
 #include "GPU/Software/FuncId.h"
@@ -461,7 +461,7 @@ void ComputeSamplerID(SamplerID *id_out) {
 	GETextureFormat fmt = gstate.getTextureFormat();
 	for (int i = 0; i <= maxLevel; ++i) {
 		uint32_t addr = gstate.getTextureAddress(i);
-		if (!Memory::IsValidAddress(addr))
+		if (!IsValidAddress(addr))
 			id.hasInvalidPtr = true;
 
 		int bufw = GetTextureBufw(i, addr, fmt);
@@ -476,7 +476,7 @@ void ComputeSamplerID(SamplerID *id_out) {
 
 		int h = gstate.getTextureHeight(i);
 		int bytes = h * (bufw * bitspp) / 8;
-		if (bitspp < 32 && !Memory::IsValidAddress(addr + bytes + (32 - bitspp) / 8))
+		if (bitspp < 32 && !IsValidAddress(addr + bytes + (32 - bitspp) / 8))
 			id.overReadSafe = false;
 
 		id.cached.sizes[i].w = w;

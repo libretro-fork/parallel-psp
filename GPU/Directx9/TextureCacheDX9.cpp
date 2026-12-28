@@ -19,7 +19,7 @@
 #include <cstring>
 #include <wrl/client.h>
 #include "Common/Data/Convert/ColorConv.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "GPU/ge_constants.h"
 
 #include "GPU/GPUState.h"

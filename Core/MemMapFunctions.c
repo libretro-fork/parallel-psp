@@ -68,7 +68,7 @@ bool IsRAMAddress(u32 address)
 	return (address & 0x3E000000) == 0x08000000 || ((address & 0x3FFFFFFF) >= 0x08000000 && (address & 0x3FFFFFFF) < 0x08000000 + g_MemorySize);
 }
 
-/* It is mirrored with the kernel bit (0x80000000) and the uncached bit (0x40000000), as RAM is (see MemMap.cpp). */
+/* It is mirrored with the kernel bit (0x80000000) and the uncached bit (0x40000000), as RAM is (see MemMap.c). */
 bool IsScratchpadAddress(u32 address)
 {
 	return (address & ~(0xC0000000 | (SCRATCHPAD_SIZE - 1))) == 0x00010000;

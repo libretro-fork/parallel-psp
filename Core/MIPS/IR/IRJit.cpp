@@ -29,9 +29,8 @@
 #include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/sceKernelMemory.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/Interpreter.h"
 #include "Core/MIPS/MIPSTables.h"
 #include "Core/MIPS/IR/IRRegCache.h"
@@ -44,7 +43,7 @@
 
 namespace MIPSComp {
 
-IRJit::IRJit(MIPSState *mipsState, bool actualJit) : frontend_(mipsState->HasDefaultPrefix()), mips_(mipsState), blocks_(actualJit) {
+IRJit::IRJit(MIPSState *mipsState, bool actualJit) : frontend_(mips_has_default_prefix(mipsState)), mips_(mipsState), blocks_(actualJit) {
 	// u32 size = 128 * 1024;
 	InitIR();
 
@@ -167,7 +166,7 @@ void IRJit::RunLoopUntil(u64 globalticks) {
 		compilerEnabled_ = false;
 #endif
 		while (mips->downcount >= 0) {
-			u32 inst = Memory::ReadUnchecked_U32(mips->pc);
+			u32 inst = ReadUnchecked_U32(mips->pc);
 			u32 opcode = inst & 0xFF000000;
 			if (opcode == MIPS_EMUHACK_OPCODE) {
 				u32 offset = inst & 0x00FFFFFF; // Alternatively, inst - opcode
@@ -180,7 +179,7 @@ void IRJit::RunLoopUntil(u64 globalticks) {
 				}
 				mips->pc = IRInterpret(mips, instPtr);
 				// Note: this will "jump to zero" on a badly constructed block missing exits.
-				if (!Memory::IsValid4AlignedAddress(mips->pc)) {
+				if (!IsValid4AlignedAddress(mips->pc)) {
 					int blockNum = blocks_.GetBlockNumFromIRArenaOffset(offset);
 					IRBlock *block = blocks_.GetBlockUnchecked(blockNum);
 					Core_ExecException(mips->pc, block->GetOriginalStart(), ExecExceptionType::JUMP);
@@ -430,13 +429,13 @@ int IRBlockCache::GetBlockNumberFromStartAddress(u32 em_address) const {
 }
 
 bool IRBlock::HasOriginalFirstOp() const {
-	return Memory::ReadUnchecked_U32(origAddr_) == origFirstOpcode_.encoding;
+	return ReadUnchecked_U32(origAddr_) == origFirstOpcode_;
 }
 
 bool IRBlock::RestoreOriginalFirstOp(int cookie) {
 	const u32 emuhack = MIPS_EMUHACK_OPCODE | cookie;
-	if (Memory::ReadUnchecked_U32(origAddr_) == emuhack) {
-		Memory::Write_Opcode_JIT(origAddr_, origFirstOpcode_);
+	if (ReadUnchecked_U32(origAddr_) == emuhack) {
+		WriteUnchecked_U32(origFirstOpcode_, origAddr_);
 		return true;
 	}
 	return false;
@@ -445,24 +444,24 @@ bool IRBlock::RestoreOriginalFirstOp(int cookie) {
 void IRBlock::Finalize(int cookie) {
 	// Check it wasn't invalidated, in case this is after preload.
 	// TODO: Allow reusing blocks when the code matches hash_ again, instead.
-	if (origAddr_ && Memory::IsValid4AlignedAddress(origAddr_)) {
-		origFirstOpcode_ = Memory::Read_Opcode_JIT(origAddr_);
+	if (origAddr_ && IsValid4AlignedAddress(origAddr_)) {
+		origFirstOpcode_ = mips_instruction_at(origAddr_, false);
 		MIPSOpcode opcode = MIPSOpcode(MIPS_EMUHACK_OPCODE | cookie);
-		Memory::Write_Opcode_JIT(origAddr_, opcode);
+		WriteUnchecked_U32(opcode, origAddr_);
 	} else {
 		WARN_LOG(Log::JIT, "Finalizing invalid block (cookie: %d)", cookie);
 	}
 }
 
 void IRBlock::Destroy(int cookie) {
-	if (origAddr_ && Memory::IsValid4AlignedAddress(origAddr_)) {
+	if (origAddr_ && IsValid4AlignedAddress(origAddr_)) {
 		MIPSOpcode opcode = MIPSOpcode(MIPS_EMUHACK_OPCODE | cookie);
-		u32 memOp = Memory::ReadUnchecked_U32(origAddr_);
-		if (memOp == opcode.encoding) {
-			Memory::Write_Opcode_JIT(origAddr_, origFirstOpcode_);
+		u32 memOp = ReadUnchecked_U32(origAddr_);
+		if (memOp == opcode) {
+			WriteUnchecked_U32(origFirstOpcode_, origAddr_);
 		} else {
 			// NOTE: This is not an error. Just interesting to log.
-			DEBUG_LOG(Log::JIT, "IRBlock::Destroy: Note: Block at %08x was overwritten - checked for %08x, got %08x when restoring the MIPS op to %08x", origAddr_, opcode.encoding, memOp, origFirstOpcode_.encoding);
+			DEBUG_LOG(Log::JIT, "IRBlock::Destroy: Note: Block at %08x was overwritten - checked for %08x, got %08x when restoring the MIPS op to %08x", origAddr_, opcode, memOp, origFirstOpcode_);
 		}
 		// TODO: Also wipe the block in the IR opcode arena.
 		// Let's mark this invalid so we don't try to clear it again.
@@ -479,8 +478,8 @@ u64 IRBlock::CalculateHash() const {
 		size_t pos = 0;
 		for (u32 off = 0; off < origSize_; off += 4) {
 			// Let's actually hash the replacement, if any.
-			MIPSOpcode instr = Memory::ReadUnchecked_Instruction(origAddr_ + off, false);
-			buffer[pos++] = instr.encoding;
+			MIPSOpcode instr = mips_instruction_at(origAddr_ + off, false);
+			buffer[pos++] = instr;
 		}
 		return xxh3_64(&buffer[0], origSize_, 0);
 	}
@@ -494,7 +493,7 @@ bool IRBlock::OverlapsRange(u32 addr, u32 size) const {
 }
 
 MIPSOpcode IRJit::GetOriginalOp(MIPSOpcode op) {
-	IRBlock *b = blocks_.GetBlock(blocks_.FindByCookie(op.encoding & 0xFFFFFF));
+	IRBlock *b = blocks_.GetBlock(blocks_.FindByCookie(op & 0xFFFFFF));
 	if (b) {
 		return b->GetOriginalFirstOp();
 	}

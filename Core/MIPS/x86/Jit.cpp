@@ -26,12 +26,11 @@
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Core/Core.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/System.h"
 #include "Core/Config.h"
 #include "Common/LogOnce.h"
 #include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/Interpreter.h"
 #include "Core/MIPS/MIPSTables.h"
 #include "Core/HLE/ReplaceTables.h"
@@ -57,7 +56,7 @@ Jit::Jit(MIPSState *mipsState)
 
 	safeMemFuncs.Init(&thunks);
 
-	js.startDefaultPrefix = mips_->HasDefaultPrefix();
+	js.startDefaultPrefix = mips_has_default_prefix(mips_);
 }
 
 Jit::~Jit() {
@@ -202,7 +201,7 @@ void Jit::CompileDelaySlot(int flags, RegCacheState *state) {
 }
 
 void Jit::EatInstruction(MIPSOpcode op) {
-	MIPSInfo info = MIPSGetInfo(op);
+	u64 info = mips_op_flags(op);
 	if (info & DELAYSLOT) {
 		ERROR_LOG_ONCE(ateDelaySlot, Log::JIT, "Ate a branch op.");
 	}
@@ -212,11 +211,11 @@ void Jit::EatInstruction(MIPSOpcode op) {
 
 	js.numInstructions++;
 	js.compilerPC += 4;
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(op);
+	js.downcountAmount += mips_op_cycles(op);
 }
 
 void Jit::Compile(u32 em_address) {
-	if (!Memory::IsValid4AlignedAddress(em_address)) {
+	if (!IsValid4AlignedAddress(em_address)) {
 		Core_ExecException(em_address, em_address, ExecExceptionType::JUMP);
 		return;
 	}
@@ -274,7 +273,7 @@ u32 Jit::GetCompilerPC() {
 }
 
 MIPSOpcode Jit::GetOffsetInstruction(int offset) {
-	return Memory::Read_Instruction(GetCompilerPC() + 4 * offset);
+	return mips_instruction_at(GetCompilerPC() + 4 * offset, false);
 }
 
 void Jit::DoJit(u32 em_address, JitBlock *b) {
@@ -295,8 +294,8 @@ void Jit::DoJit(u32 em_address, JitBlock *b) {
 
 	js.numInstructions = 0;
 	while (js.compiling) {
-		MIPSOpcode inst = Memory::Read_Opcode_JIT(GetCompilerPC());
-		js.downcountAmount += MIPSGetInstructionCycleEstimate(inst);
+		MIPSOpcode inst = mips_instruction_at(GetCompilerPC(), false);
+		js.downcountAmount += mips_op_cycles(inst);
 
 		MIPSCompileOp(inst, this);
 
@@ -440,19 +439,19 @@ void Jit::Comp_ReplacementFunc(MIPSOpcode op) {
 
 	// Inlined function calls (caught in jal) are handled differently.
 
-	int index = op.encoding & MIPS_EMUHACK_VALUE_MASK;
+	int index = op & MIPS_EMUHACK_VALUE_MASK;
 
 	const ReplacementTableEntry *entry = GetReplacementFunc(index);
 	if (!entry) {
-		ERROR_LOG_ONCE(replFunc, Log::HLE, "Invalid replacement op %08x at %08x", op.encoding, js.compilerPC);
+		ERROR_LOG_ONCE(replFunc, Log::HLE, "Invalid replacement op %08x at %08x", op, js.compilerPC);
 		return;
 	}
 
 	// Hack for old savestates: Avoid stack overflow (MIPSCompileOp/CompReplacementFunc)
 	// Not sure about the cause.
-	Memory::Opcode origInstruction = Memory::Read_Instruction(GetCompilerPC(), true);
-	if (origInstruction.encoding == op.encoding) {
-		ERROR_LOG(Log::HLE, "Replacement broken (savestate problem?): %08x at %08x", op.encoding, GetCompilerPC());
+	MIPSOpcode origInstruction = mips_instruction_at(GetCompilerPC(), true);
+	if (origInstruction == op) {
+		ERROR_LOG(Log::HLE, "Replacement broken (savestate problem?): %08x at %08x", op, GetCompilerPC());
 		return;
 	}
 
@@ -467,7 +466,7 @@ void Jit::Comp_ReplacementFunc(MIPSOpcode op) {
 	if (entry->flags & (REPFLAG_HOOKENTER | REPFLAG_HOOKEXIT)) {
 		// Compile the original instruction at this address.  We ignore cycles for hooks.
 		ApplyRoundingMode();
-		MIPSCompileOp(Memory::Read_Instruction(GetCompilerPC(), true), this);
+		MIPSCompileOp(mips_instruction_at(GetCompilerPC(), true), this);
 	} else {
 		CMP(32, R(EAX), Imm32(0));
 		FixupBranch positive = J_CC(CC_GE);
@@ -491,22 +490,22 @@ void Jit::Comp_ReplacementFunc(MIPSOpcode op) {
 
 void Jit::Comp_Generic(MIPSOpcode op) {
 	FlushAll();
-	MIPSInterpretFunc func = MIPSGetInterpretFunc(op);
-	_dbg_assert_msg_((MIPSGetInfo(op) & DELAYSLOT) == 0, "Cannot use interpreter for branch ops.");
+	mips_op_function_t func = mips_op_function(op);
+	_dbg_assert_msg_((mips_op_flags(op) & DELAYSLOT) == 0, "Cannot use interpreter for branch ops.");
 
 	if (func)
 	{
 		// TODO: Maybe we'd be better off keeping the rounding mode within interp?
 		RestoreRoundingMode();
 		MOV(32, MIPSSTATE_VAR(pc), Imm32(GetCompilerPC()));
-		ABI_CallFunctionC(&MIPSInterpretTrampoline, op.encoding);
+		ABI_CallFunctionC(&mips_interpret_current, op);
 		ApplyRoundingMode();
 	} else {
 		// These are basically always due to some kind of crash or corruption now.
-		ERROR_LOG(Log::JIT, "Trying to compile instruction %08x that can't be interpreted", op.encoding);
+		ERROR_LOG(Log::JIT, "Trying to compile instruction %08x that can't be interpreted", op);
 	}
 
-	const MIPSInfo info = MIPSGetInfo(op);
+	const u64 info = mips_op_flags(op);
 	if ((info & IS_VFPU) != 0 && (info & VFPU_NO_PREFIX) == 0)
 	{
 		// If it does eat them, it'll happen in MIPSCompileOp().
@@ -525,7 +524,7 @@ static void HitInvalidBranch(uint32_t dest) {
 
 void Jit::WriteExit(u32 destination, int exit_num) {
 
-	if (!Memory::IsValidAddress(destination) || (destination & 3) != 0) {
+	if (!IsValidAddress(destination) || (destination & 3) != 0) {
 		ERROR_LOG(Log::JIT, "Trying to write block exit to illegal destination %08x: pc = %08x", destination, currentMIPS->pc);
 		MOV(32, MIPSSTATE_VAR(pc), Imm32(GetCompilerPC()));
 		ABI_CallFunctionC(&HitInvalidBranch, destination);
@@ -575,7 +574,7 @@ void Jit::WriteExit(u32 destination, int exit_num) {
 }
 
 static u32 IsValidJumpTarget(uint32_t addr) {
-	if (Memory::IsValidAddress(addr) && (addr & 3) == 0)
+	if (IsValidAddress(addr) && (addr & 3) == 0)
 		return 1;
 	return 0;
 }

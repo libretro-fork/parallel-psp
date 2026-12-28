@@ -21,7 +21,7 @@
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/Math/CrossSIMD.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "GPU/ge_constants.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/GPUState.h"
@@ -136,7 +136,7 @@ void GEState::Save(u32_le *ptr) {
 	}
 
 	if (savedContextVersion == 0) {
-		if (Memory::IsValidAddress(getClutAddress()))
+		if (IsValidAddress(getClutAddress()))
 			*cmds++ = loadclut;
 
 		// Seems like it actually writes commands to load the matrices and then reset the counts.
@@ -169,7 +169,7 @@ void GEState::Save(u32_le *ptr) {
 }
 
 void GEState::FastLoadBoneMatrix(u32 addr) {
-	const u32 *src = (const u32 *)Memory::GetPointerUnchecked(addr);
+	const u32 *src = (const u32 *)GetPointerUnchecked(addr);
 	u32 num = boneMatrixNumber;
 	u32 *dst = (u32 *)(boneMatrix + (num & 0x7F));
 
@@ -219,7 +219,7 @@ void GEState::Restore(const u32_le *ptr) {
 	}
 
 	if (savedContextVersion == 0) {
-		if (Memory::IsValidAddress(getClutAddress()))
+		if (IsValidAddress(getClutAddress()))
 			loadclut = *cmds++;
 		boneMatrixNumber = *cmds++;
 		worldmtxnum = *cmds++;

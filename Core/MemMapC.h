@@ -15,8 +15,7 @@
  * Official SVN repository and contact information can be found at
  * http://code.google.com/p/dolphin-emu/ */
 
-/* The guest's memory, for C and C++ alike. Core/MemMap.h has these in the Memory namespace
- * for C++, and the PSPPointer templates. */
+/* The guest's memory. */
 
 #pragma once
 
@@ -91,6 +90,14 @@ extern u32 g_ppgeAtlasFakeSize;
 extern retro_atomic_int_t g_videoMemoryPending;
 #endif
 bool ResolveVideoMemory(u32 address, u32 size);
+
+/* All of it, with g_MemorySize of RAM. With null_page there is something at address 0 too. */
+bool mem_map_init(bool null_page);
+void mem_map_shutdown(void);
+/* False when it has already been shut down. */
+bool mem_map_active(void);
+struct PointerWrap;
+void mem_map_do_state(struct PointerWrap *p);
 
 /* These stop the game or log (see Core_MemoryException) where the address isn't valid. */
 u8  ReadOrException_U8(u32 address);
@@ -462,7 +469,11 @@ static INLINE void *GuestStruct(u32 address, u32 size) {
 }
 #define GUEST_PTR(type, address) ((type *)GuestStruct((address), (u32)sizeof(type)))
 
-/* Where the kernel puts things. */
+/* Where things are. */
+static INLINE u32 PSP_GetScratchpadMemoryBase(void) { return 0x00010000; }
+static INLINE u32 PSP_GetScratchpadMemoryEnd(void) { return 0x00014000; }
+static INLINE u32 PSP_GetVidMemBase(void) { return 0x04000000; }
+static INLINE u32 PSP_GetVidMemEnd(void) { return 0x04800000; }
 static INLINE u32 PSP_GetKernelMemoryBase(void) { return 0x08000000; }
 static INLINE u32 PSP_GetKernelMemoryEnd(void) { return 0x08400000; }
 /* "Volatile" RAM can be requested by the game through sceKernelVolatileMemTryLock. */

@@ -7,7 +7,7 @@
 #include "Common/Common.h"
 #include "Common/Data/Collections/NodePool.h"
 #include "Common/Swap.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Common/MemoryUtil.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUDefinitions.h"

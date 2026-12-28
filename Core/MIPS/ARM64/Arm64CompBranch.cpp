@@ -23,12 +23,11 @@
 #include "Core/Config.h"
 #include "Core/Core.h"
 #include "Common/LogOnce.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/HLETables.h"
 
 #include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/MIPS/MIPSTables.h"
 
@@ -75,7 +74,7 @@ void Arm64Jit::BranchRSRTComp(MIPSOpcode op, CCFlags cc, bool likely)
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
 	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), false, likely);
-	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, branchInfo.delaySlotOp.encoding, rt, rs);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op, branchInfo.delaySlotOp, rt, rs);
 	CONDITIONAL_NICE_DELAYSLOT;
 
 	bool immBranch = false;
@@ -96,7 +95,7 @@ void Arm64Jit::BranchRSRTComp(MIPSOpcode op, CCFlags cc, bool likely)
 		immBranchTaken = !immBranchNotTaken;
 	}
 
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
+	js.downcountAmount += mips_op_cycles(branchInfo.delaySlotOp);
 
 	u32 notTakenTarget = ResolveNotTakenTarget(branchInfo);
 	if (immBranch) {
@@ -200,7 +199,7 @@ void Arm64Jit::BranchRSZeroComp(MIPSOpcode op, CCFlags cc, bool andLink, bool li
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
 	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), andLink, likely);
-	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, branchInfo.delaySlotOp.encoding, rs, MIPS_REG_ZERO);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op, branchInfo.delaySlotOp, rs, MIPS_REG_ZERO);
 	CONDITIONAL_NICE_DELAYSLOT;
 
 	bool immBranch = false;
@@ -222,7 +221,7 @@ void Arm64Jit::BranchRSZeroComp(MIPSOpcode op, CCFlags cc, bool andLink, bool li
 		immBranchTaken = !immBranchNotTaken;
 	}
 
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
+	js.downcountAmount += mips_op_cycles(branchInfo.delaySlotOp);
 
 	u32 notTakenTarget = ResolveNotTakenTarget(branchInfo);
 	if (immBranch) {
@@ -335,10 +334,10 @@ void Arm64Jit::BranchFPFlag(MIPSOpcode op, CCFlags cc, bool likely) {
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
 	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), false, likely);
-	branchInfo.delaySlotIsNice = mips_delay_slot_nice_fpu(branchInfo.delaySlotOp.encoding);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_fpu(branchInfo.delaySlotOp);
 	CONDITIONAL_NICE_DELAYSLOT;
 
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
+	js.downcountAmount += mips_op_cycles(branchInfo.delaySlotOp);
 	if (!likely && branchInfo.delaySlotIsNice && !branchInfo.delaySlotIsBranch)
 		CompileDelaySlot(DELAYSLOT_NICE);
 
@@ -408,10 +407,10 @@ void Arm64Jit::BranchVFPUFlag(MIPSOpcode op, CCFlags cc, bool likely) {
 	// Sometimes there's a VFPU branch in a delay slot (Disgaea 2: Dark Hero Days, Zettai Hero Project, La Pucelle)
 	// The behavior is undefined - the CPU may take the second branch even if the first one passes.
 	// However, it does consistently try each branch, which these games seem to expect.
-	branchInfo.delaySlotIsNice = mips_delay_slot_nice_vfpu(branchInfo.delaySlotOp.encoding);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_vfpu(branchInfo.delaySlotOp);
 	CONDITIONAL_NICE_DELAYSLOT;
 
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
+	js.downcountAmount += mips_op_cycles(branchInfo.delaySlotOp);
 	if (!likely && branchInfo.delaySlotIsNice)
 		CompileDelaySlot(DELAYSLOT_NICE);
 
@@ -482,7 +481,7 @@ void Arm64Jit::Comp_Jump(MIPSOpcode op) {
 	u32 targetAddr = (GetCompilerPC() & 0xF0000000) | off;
 
 	// Might be a stubbed address or something?
-	if (!Memory::IsValidAddress(targetAddr) || (targetAddr & 3) != 0) {
+	if (!IsValidAddress(targetAddr) || (targetAddr & 3) != 0) {
 		if (js.nextExit == 0) {
 			ERROR_LOG(Log::JIT, "Jump to invalid address: %08x", targetAddr);
 		} else {
@@ -531,14 +530,14 @@ void Arm64Jit::Comp_JumpReg(MIPSOpcode op)
 	bool andLink = (op & 0x3f) == 9 && rd != MIPS_REG_ZERO;
 
 	MIPSOpcode delaySlotOp = GetOffsetInstruction(1);
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(delaySlotOp);
-	bool delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, delaySlotOp.encoding, rs, MIPS_REG_ZERO);
+	js.downcountAmount += mips_op_cycles(delaySlotOp);
+	bool delaySlotIsNice = mips_delay_slot_nice_reg(op, delaySlotOp, rs, MIPS_REG_ZERO);
 	if (andLink && rs == rd)
 		delaySlotIsNice = false;
 	CONDITIONAL_NICE_DELAYSLOT;
 
 	ARM64Reg destReg = INVALID_REG;
-	if (mips_is_syscall(delaySlotOp.encoding)) {
+	if (mips_is_syscall(delaySlotOp)) {
 		gpr.MapReg(rs);
 		MovToPC(gpr.R(rs));  // For syscall to be able to return.
 		if (andLink)
@@ -594,8 +593,8 @@ void Arm64Jit::Comp_JumpReg(MIPSOpcode op)
 	
 void Arm64Jit::Comp_Syscall(MIPSOpcode op)
 {
-	if (op.encoding == 0x03FFFFcc) {
-		WARN_LOG(Log::JIT, "Encountered bad syscall instruction at %08x (%08x)", js.compilerPC, op.encoding);
+	if (op == 0x03FFFFcc) {
+		WARN_LOG(Log::JIT, "Encountered bad syscall instruction at %08x (%08x)", js.compilerPC, op);
 	}
 	{
 		// All of these will be overwritten with DEADBEEF anyway.
@@ -628,19 +627,19 @@ void Arm64Jit::Comp_Syscall(MIPSOpcode op)
 	SaveStaticRegisters();
 #ifdef USE_PROFILER
 	// When profiling, we can't skip CallSyscall, since it times syscalls.
-	MOVI2R(W0, op.encoding);
+	MOVI2R(W0, op);
 	QuickCallFunction(X1, (void *)&CallSyscall);
 #else
 	// Skip the CallSyscall where possible.
-	const HLEFunction *func = GetSyscallFunctionData(op.encoding, js.compilerPC);
+	const HLEFunction *func = GetSyscallFunctionData(op, js.compilerPC);
 	if (func) {
-		void *quickFunc = (void *)GetQuickSyscallFunc(func, op.encoding);
+		void *quickFunc = (void *)GetQuickSyscallFunc(func, op);
 		if (quickFunc) {
 			MOVI2R(X0, (uintptr_t)func);
 			// Already flushed, so X1 is safe.
 			QuickCallFunction(X1, quickFunc);
 		} else {
-			MOVI2R(W0, op.encoding);
+			MOVI2R(W0, op);
 			QuickCallFunction(X1, (void *)&CallSyscall);
 		}
 	} else {

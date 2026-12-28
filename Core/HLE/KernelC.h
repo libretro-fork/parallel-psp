@@ -87,7 +87,6 @@ void Register_sceGe_user(void);
 void __CheatInit(void);
 void __CheatDoState(PointerWrap *p);
 void __CheatShutdown(void);
-void save_state_init(void);
 
 #ifdef __cplusplus
 }

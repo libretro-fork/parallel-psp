@@ -20,7 +20,7 @@
 #include "Core/Core.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/ReplaceTables.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/IR/IRInterpreter.h"
 #include "Core/MIPS/x86/X64IRJit.h"
 #include "Core/MIPS/x86/X64IRRegCache.h"
@@ -112,9 +112,9 @@ void X64JitBackend::CompIR_System(IRInst inst) {
 		// Skip the CallSyscall where possible.
 		{
 			MIPSOpcode op(inst.constant);
-			const HLEFunction *func = GetSyscallFunctionData(op.encoding, 0);
+			const HLEFunction *func = GetSyscallFunctionData(op, 0);
 			if (func) {
-				void *quickFunc = (void *)GetQuickSyscallFunc(func, op.encoding);
+				void *quickFunc = (void *)GetQuickSyscallFunc(func, op);
 				if (quickFunc) {
 					ABI_CallFunctionP((const u8 *)quickFunc, (void *)func);
 				} else {

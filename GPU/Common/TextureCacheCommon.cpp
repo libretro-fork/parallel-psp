@@ -408,12 +408,12 @@ static u32 ComputeTextureHash(TextureReplacer &replacer, u32 addr, int bufw, int
 	} else {
 		sizeInRAM = (textureBitsPerPixel[format] * bufw * h) >> 3;
 	}
-	const u32 *checkp = (const u32 *)Memory::GetPointerOrException(addr);
+	const u32 *checkp = (const u32 *)GetPointerOrException(addr);
 
 	// NOTE: I'm not sure we want to align-check the end, so can't use IsValidTextureAddress here.
 	// IsValidAddress on the end address alone isn't enough - the end can land in a different valid
 	// region than the start, e.g. a VRAM texture whose computed end reaches the base of RAM.
-	if (Memory::IsValidRange(addr, sizeInRAM)) {
+	if (IsValidRange(addr, sizeInRAM)) {
 		gpuStats.perFrame.numTextureDataBytesHashed += sizeInRAM;
 
 		// XXH3 is faster than StableQuickTexHash on ARM64 and doesn't collide the way it did (#8249).
@@ -522,7 +522,7 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 		level = std::max(0, gstate.getTexLevelOffset16() / 16);
 	}
 	const u32 texaddr = gstate.getTextureAddress(level);
-	if (!Memory::IsValidTextureAddress(texaddr)) {
+	if (!IsValidTextureAddress(texaddr)) {
 		// Bind a null texture and return.
 		Unbind();
 		gstate_c.SetTextureIsVideo(false);
@@ -1233,8 +1233,8 @@ static bool MatchFramebuffer(const TextureDefinition &entry,
 	u32 addr = fb_address;
 	u32 texaddr = entry.addr + texaddrOffset;
 
-	bool texInVRAM = Memory::IsVRAMAddress(texaddr);
-	bool fbInVRAM = Memory::IsVRAMAddress(fb_address);
+	bool texInVRAM = IsVRAMAddress(texaddr);
+	bool fbInVRAM = IsVRAMAddress(fb_address);
 
 	if (texInVRAM != fbInVRAM) {
 		// Shortcut. Cannot possibly be a match.
@@ -1480,7 +1480,7 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes) {
 	clutTotalBytes_ = loadBytes;
 	clutRenderAddress_ = 0xFFFFFFFF;
 
-	if (!Memory::IsValidCLUTAddress(clutAddr)) {
+	if (!IsValidCLUTAddress(clutAddr)) {
 		memset(clutBufRaw_, 0x00, loadBytes);
 		// Reload the clut next time (should we really do it in this case?)
 		clutLastFormat_ = 0xFFFFFFFF;
@@ -1488,7 +1488,7 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes) {
 		return;
 	}
 
-	if (Memory::IsVRAMAddress(clutAddr)) {
+	if (IsVRAMAddress(clutAddr)) {
 		// If we're loading the CLUT from VRAM, it might be directly from a framebuffer. This is used for some fancy effects.
 
 		// Clear the uncached and mirror bits, etc. to match framebuffers.
@@ -1587,11 +1587,11 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes) {
 	}
 
 	// It's possible for a game to load CLUT outside valid memory without crashing, should result in zeroes.
-	u32 bytes = Memory::ClampValidSizeAt(clutAddr, loadBytes);
+	u32 bytes = ClampValidSizeAt(clutAddr, loadBytes);
 	const bool performDownload = PSP_CoreParameter().compat.flags().AllowDownloadCLUT;
 	if (clutRenderAddress_ != 0xFFFFFFFF && performDownload) {
 		framebufferManager_->DownloadFramebufferForClut(clutRenderAddress_, clutRenderOffset_ + bytes);
-		Memory::MemcpyUnchecked(clutBufRaw_, clutAddr, bytes);
+		MemcpyFromGuestUnchecked(clutBufRaw_, clutAddr, bytes);
 		if (bytes < loadBytes) {
 			memset((u8 *)clutBufRaw_ + bytes, 0x00, loadBytes - bytes);
 		}
@@ -1601,7 +1601,7 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes) {
 		// almost certainly going to be bogus.
 #ifdef _M_SSE
 		if (bytes == loadBytes) {
-			const __m128i *source = (const __m128i *)Memory::GetPointerUnchecked(clutAddr);
+			const __m128i *source = (const __m128i *)GetPointerUnchecked(clutAddr);
 			__m128i *dest = (__m128i *)clutBufRaw_;
 			int numBlocks = bytes / 32;
 			for (int i = 0; i < numBlocks; i++, source += 2, dest += 2) {
@@ -1611,14 +1611,14 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes) {
 				_mm_store_si128(dest + 1, data2);
 			}
 		} else {
-			Memory::MemcpyUnchecked(clutBufRaw_, clutAddr, bytes);
+			MemcpyFromGuestUnchecked(clutBufRaw_, clutAddr, bytes);
 			if (bytes < loadBytes) {
 				memset((u8 *)clutBufRaw_ + bytes, 0x00, loadBytes - bytes);
 			}
 		}
 #elif PPSSPP_ARCH(ARM_NEON)
 		if (bytes == loadBytes) {
-			const uint32_t *source = (const uint32_t *)Memory::GetPointerUnchecked(clutAddr);
+			const uint32_t *source = (const uint32_t *)GetPointerUnchecked(clutAddr);
 			uint32_t *dest = (uint32_t *)clutBufRaw_;
 			int numBlocks = bytes / 32;
 			for (int i = 0; i < numBlocks; i++, source += 8, dest += 8) {
@@ -1628,13 +1628,13 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes) {
 				vst1q_u32(dest + 4, data2);
 			}
 		} else {
-			Memory::MemcpyUnchecked(clutBufRaw_, clutAddr, bytes);
+			MemcpyFromGuestUnchecked(clutBufRaw_, clutAddr, bytes);
 			if (bytes < loadBytes) {
 				memset((u8 *)clutBufRaw_ + bytes, 0x00, loadBytes - bytes);
 			}
 		}
 #else
-		Memory::MemcpyUnchecked(clutBufRaw_, clutAddr, bytes);
+		MemcpyFromGuestUnchecked(clutBufRaw_, clutAddr, bytes);
 		if (bytes < loadBytes) {
 			memset((u8 *)clutBufRaw_ + bytes, 0x00, loadBytes - bytes);
 		}
@@ -1842,9 +1842,9 @@ static TextureAlpha DecodeDXTBlocks(uint8_t *out, int outPitch, uint32_t texaddr
 	const int rowBlocks = (w + 3) / 4;
 	const uint32_t neededBlocks = SourceExtent(rowBlocks, blocksPerRow, blockRows);
 
-	if (!Memory::IsValidRange(texaddr, neededBlocks * sizeof(DXTBlock))) {
+	if (!IsValidRange(texaddr, neededBlocks * sizeof(DXTBlock))) {
 		ERROR_LOG(Log::TexCache, "DXT%d texture extends beyond valid RAM: %08x + %d x %d (w=%d)", n, texaddr, bufw, h, w);
-		const uint32_t limited = Memory::ClampValidSizeAt(texaddr, neededBlocks * sizeof(DXTBlock));
+		const uint32_t limited = ClampValidSizeAt(texaddr, neededBlocks * sizeof(DXTBlock));
 		// Drop block rows until the last one's blocks fit too. This might land on 0, but try to
 		// decode what we can (might even be how the PSP behaves.)
 		const uint32_t availableBlocks = (uint32_t)(limited / sizeof(DXTBlock));
@@ -1964,7 +1964,7 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 	}
 
 	bool swizzled = gstate.isTextureSwizzled();
-	if ((texaddr & 0x00600000) != 0 && Memory::IsVRAMAddress(texaddr)) {
+	if ((texaddr & 0x00600000) != 0 && IsVRAMAddress(texaddr)) {
 		// This means it's in a mirror, possibly a swizzled mirror.  Let's report.
 		WARN_LOG_ONCE(texmirror, Log::TexCache, "Decoding texture from VRAM mirror at %08x swizzle=%d", texaddr, swizzled ? 1 : 0);
 		if ((texaddr & 0x00200000) == 0x00200000) {
@@ -1981,7 +1981,7 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 	u32 ppgeOffset;
 	const bool isPPGE = IsPPGEAtlasFakeAddress(texaddr, &ppgeOffset);
 
-	const u8 *texptr = isPPGE ? (PPGeAtlasGetData() + ppgeOffset) : Memory::GetPointerOrException(texaddr);
+	const u8 *texptr = isPPGE ? (PPGeAtlasGetData() + ppgeOffset) : GetPointerOrException(texaddr);
 
 	// Validate the texture data fits in mapped RAM, like the DXT path does.
 	// texaddr/bufw/w/h are all guest-controlled via the GE display list.
@@ -1990,9 +1990,9 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 	// Swizzled textures are read in 8-row blocks, rounding the height up.
 	const uint32_t rows = swizzled ? ((h + 7) & ~7) : h;
 	const uint32_t neededBytes = (bpp * SourceExtent(w, bufw, rows) + 7) / 8;
-	if (bytesPerRow > 0 && !isPPGE && !Memory::IsValidRange(texaddr, neededBytes)) {
+	if (bytesPerRow > 0 && !isPPGE && !IsValidRange(texaddr, neededBytes)) {
 		ERROR_LOG(Log::TexCache, "Texture extends beyond valid RAM: %08x + %d x %d (w=%d)", texaddr, bufw, h, w);
-		const uint32_t limited = Memory::ClampValidSizeAt(texaddr, neededBytes);
+		const uint32_t limited = ClampValidSizeAt(texaddr, neededBytes);
 		// Drop rows until the last one's w texels fit too, not just its bufw stride.
 		const uint32_t availableTexels = (limited * 8) / bpp;
 		const uint32_t lastRowTexels = std::max(w, bufw);
@@ -2722,7 +2722,7 @@ bool TextureCacheCommon::PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEnt
 	for (int i = 0; i < plan.levelsToLoad; i++) {
 		// If encountering levels pointing to nothing, adjust max level.
 		u32 levelTexaddr = gstate.getTextureAddress(i);
-		if (!Memory::IsValidTextureAddress(levelTexaddr)) {
+		if (!IsValidTextureAddress(levelTexaddr)) {
 			plan.levelsToLoad = i;
 			break;
 		}

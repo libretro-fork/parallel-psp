@@ -18,9 +18,9 @@
 #include "ppsspp_config.h"
 #if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
 
-#include "Core/MemMap.h"
+#include "Common/Data/Convert/SmallDataConvert.h"
+#include "Core/MemMapC.h"
 #include "Core/Config.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/x86/Jit.h"
 #include "Core/MIPS/x86/RegCache.h"
 

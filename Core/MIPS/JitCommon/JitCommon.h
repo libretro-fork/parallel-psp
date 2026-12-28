@@ -27,7 +27,7 @@ struct JitBlock;
 class JitBlockCache;
 class PointerWrap;
 
-class MIPSState;
+struct MIPSState;
 
 namespace MIPSComp {
 	void JitAt(MIPSState *mips);
@@ -163,3 +163,6 @@ namespace MIPSComp {
 
 	JitInterface *CreateNativeJit(MIPSState *mipsState, bool useIR);
 }
+
+// Has the instruction's function of the jit compile it.
+void MIPSCompileOp(MIPSOpcode op, MIPSComp::MIPSFrontendInterface *jit);

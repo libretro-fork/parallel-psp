@@ -15,7 +15,7 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/LoongArch64/LoongArch64Jit.h"
 #include "Core/MIPS/LoongArch64/LoongArch64RegCache.h"
 

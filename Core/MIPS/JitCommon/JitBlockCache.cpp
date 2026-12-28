@@ -27,7 +27,7 @@
 #endif
 
 #include "Core/Core.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Common/LogOnce.h"
 #include "Core/Config.h"
 
@@ -43,8 +43,8 @@ constexpr u32 SENTINEL_VAL = 0xc0ffeefe;
 static uint64_t HashJitBlock(const JitBlock &b) {
 	if (JIT_USE_COMPILEDHASH) {
 		// Includes the emuhack (or emuhacks) in memory.
-		if (Memory::IsValidRange(b.originalAddress, b.originalSize * 4)) {
-			return xxh3_64(Memory::GetPointerUnchecked(b.originalAddress), b.originalSize * 4, 0);
+		if (IsValidRange(b.originalAddress, b.originalSize * 4)) {
+			return xxh3_64(GetPointerUnchecked(b.originalAddress), b.originalSize * 4, 0);
 		} else {
 			// Hm, this would be bad.
 			return 0;
@@ -165,9 +165,9 @@ static void ExpandRange(std::pair<u32, u32> &range, u32 newStart, u32 newEnd) {
 void JitBlockCache::FinalizeBlock(int block_num, bool block_link) {
 	JitBlock &b = blocks_[block_num];
 
-	b.originalFirstOpcode = Memory::Read_Opcode_JIT(b.originalAddress);
+	b.originalFirstOpcode = mips_instruction_at(b.originalAddress, false);
 	MIPSOpcode opcode = GetEmuHackOpForBlock(block_num);
-	Memory::Write_Opcode_JIT(b.originalAddress, opcode);
+	WriteUnchecked_U32(opcode, b.originalAddress);
 
 	// Note that this hashes the emuhack too, which is intentional.
 	b.compiledHash = HashJitBlock(b);
@@ -186,7 +186,7 @@ void JitBlockCache::FinalizeBlock(int block_num, bool block_link) {
 	}
 
 	const u32 blockEnd = b.originalAddress + b.originalSize * 4 - 4;
-	if (Memory::IsScratchpadAddress(b.originalAddress)) {
+	if (IsScratchpadAddress(b.originalAddress)) {
 		ExpandRange(blockMemRanges_[JITBLOCK_RANGE_SCRATCH], b.originalAddress, blockEnd);
 	}
 	const u32 halfUserMemory = (PSP_GetUserMemoryEnd() - PSP_GetUserMemoryBase()) / 2;
@@ -231,7 +231,7 @@ int JitBlockCache::GetBlockNumberFromEmuHackOp(MIPSOpcode inst, bool ignoreBad) 
 	const u8 *baseoff = codeBlock_->GetBasePtr() + off;
 	if (baseoff < codeBlock_->GetBasePtr() || baseoff >= codeBlock_->GetCodePtr()) {
 		if (!ignoreBad) {
-			ERROR_LOG(Log::JIT, "JitBlockCache: Invalid Emuhack Op %08x", inst.encoding);
+			ERROR_LOG(Log::JIT, "JitBlockCache: Invalid Emuhack Op %08x", inst);
 		}
 		return -1;
 	}
@@ -250,10 +250,10 @@ MIPSOpcode JitBlockCache::GetEmuHackOpForBlock(int blockNum) const {
 }
 
 int JitBlockCache::GetBlockNumberFromStartAddress(u32 addr) const {
-	if (!blocks_ || !Memory::IsValid4AlignedAddress(addr))
+	if (!blocks_ || !IsValid4AlignedAddress(addr))
 		return -1;
 
-	MIPSOpcode inst = MIPSOpcode(Memory::ReadUnchecked_U32(addr));
+	MIPSOpcode inst = MIPSOpcode(ReadUnchecked_U32(addr));
 	int bl = GetBlockNumberFromEmuHackOp(inst);
 	if (bl < 0) {
 		return -1;
@@ -290,7 +290,7 @@ u32 JitBlockCache::GetAddressFromBlockPtr(const u8 *ptr) const {
 
 MIPSOpcode JitBlockCache::GetOriginalFirstOp(int block_num) const {
 	if (block_num >= num_blocks_ || block_num < 0) {
-		return MIPSOpcode(block_num);
+		return block_num;
 	}
 	return blocks_[block_num].originalFirstOpcode;
 }
@@ -361,11 +361,11 @@ std::vector<u32> JitBlockCache::SaveAndClearEmuHackOps() {
 		if (b.invalid)
 			continue;
 
-		const u32 emuhack = GetEmuHackOpForBlock(block_num).encoding;
-		if (Memory::ReadUnchecked_U32(b.originalAddress) == emuhack)
+		const u32 emuhack = GetEmuHackOpForBlock(block_num);
+		if (ReadUnchecked_U32(b.originalAddress) == emuhack)
 		{
 			result[block_num] = emuhack;
-			Memory::Write_Opcode_JIT(b.originalAddress, b.originalFirstOpcode);
+			WriteUnchecked_U32(b.originalFirstOpcode, b.originalAddress);
 		}
 		else
 			result[block_num] = 0;
@@ -375,10 +375,10 @@ std::vector<u32> JitBlockCache::SaveAndClearEmuHackOps() {
 }
 
 static uint64_t HashBlockCode(const JitBlock &b) {
-	if (!Memory::IsValidRange(b.originalAddress, b.originalSize * 4))
+	if (!IsValidRange(b.originalAddress, b.originalSize * 4))
 		return 0;
 	// Never 0, which marks a block not to keep.
-	return xxh3_64(Memory::GetPointerUnchecked(b.originalAddress), b.originalSize * 4, 0) | 1;
+	return xxh3_64(GetPointerUnchecked(b.originalAddress), b.originalSize * 4, 0) | 1;
 }
 
 std::vector<uint64_t> JitBlockCache::HashCodeForLoad() const {
@@ -401,8 +401,8 @@ bool JitBlockCache::KeepUnchangedAfterLoad(const std::vector<uint64_t> &hashes, 
 		const auto hook = std::lower_bound(replaced.begin(), replaced.end(), b.originalAddress);
 		const bool coversReplacement = hook != replaced.end() && *hook < b.originalAddress + b.originalSize * 4;
 		keep[block_num] = !b.invalid && hashes[block_num] != 0 && !coversReplacement
-			&& !MIPS_IS_REPLACEMENT(b.originalFirstOpcode.encoding)
-			&& Memory::ReadUnchecked_U32(b.originalAddress) == b.originalFirstOpcode.encoding
+			&& !MIPS_IS_REPLACEMENT(b.originalFirstOpcode)
+			&& ReadUnchecked_U32(b.originalAddress) == b.originalFirstOpcode
 			&& HashBlockCode(b) == hashes[block_num];
 	}
 	// With no emuhack in memory, destroying writes nothing and unlinks what jumps in.
@@ -412,7 +412,7 @@ bool JitBlockCache::KeepUnchangedAfterLoad(const std::vector<uint64_t> &hashes, 
 	}
 	for (int block_num = 0; block_num < num_blocks_; ++block_num) {
 		if (keep[block_num])
-			Memory::Write_Opcode_JIT(blocks_[block_num].originalAddress, GetEmuHackOpForBlock(block_num));
+			WriteUnchecked_U32(GetEmuHackOpForBlock(block_num), blocks_[block_num].originalAddress);
 	}
 	return true;
 }
@@ -429,8 +429,8 @@ void JitBlockCache::RestoreSavedEmuHackOps(const std::vector<u32> &saved) {
 			continue;
 
 		// Only if we restored it, write it back.
-		if (Memory::ReadUnchecked_U32(b.originalAddress) == b.originalFirstOpcode.encoding)
-			Memory::Write_Opcode_JIT(b.originalAddress, MIPSOpcode(saved[block_num]));
+		if (ReadUnchecked_U32(b.originalAddress) == b.originalFirstOpcode)
+			WriteUnchecked_U32(saved[block_num], b.originalAddress);
 	}
 }
 
@@ -457,9 +457,9 @@ void JitBlockCache::DestroyBlock(int block_num, DestroyType type) {
 	// Only restoring the original opcode needs a valid address. The unlinking below has to
 	// happen either way - otherwise other blocks go on jumping straight into this one, which
 	// we've just marked invalid.
-	if (Memory::IsValid4AlignedAddress(b->originalAddress)) {
-		if (Memory::ReadUnchecked_U32(b->originalAddress) == GetEmuHackOpForBlock(block_num).encoding) {
-			Memory::Write_Opcode_JIT(b->originalAddress, b->originalFirstOpcode);
+	if (IsValid4AlignedAddress(b->originalAddress)) {
+		if (ReadUnchecked_U32(b->originalAddress) == GetEmuHackOpForBlock(block_num)) {
+			WriteUnchecked_U32(b->originalFirstOpcode, b->originalAddress);
 		}
 	} else {
 		_dbg_assert_msg_(false, "Destroying block with invalid original address: %08x (block num: %d)", b->originalAddress, block_num);
@@ -530,8 +530,8 @@ void JitBlockCache::InvalidateChangedBlocks() {
 		if (JIT_USE_COMPILEDHASH) {
 			changed = b.compiledHash != HashJitBlock(b);
 		} else {
-			const u32 emuhack = GetEmuHackOpForBlock(block_num).encoding;
-			changed = Memory::ReadUnchecked_U32(b.originalAddress) != emuhack;
+			const u32 emuhack = GetEmuHackOpForBlock(block_num);
+			changed = ReadUnchecked_U32(b.originalAddress) != emuhack;
 		}
 
 		if (changed) {

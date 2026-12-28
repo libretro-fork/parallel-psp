@@ -740,7 +740,7 @@ void GPUCommonHW::ExecuteOp(u32 op, u32 diff) {
 }
 
 void GPUCommonHW::FastRunLoop(DisplayList &list) {
-	if (!Memory::IsValidAddress(list.pc)) {
+	if (!IsValidAddress(list.pc)) {
 		// We're having some serious problems here, just bail and try to limp along and not crash the app.
 		downcount = 0;
 		return;
@@ -818,7 +818,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	// We store it in the cache so it can be modified for blue-to-alpha, next.
 	gstate_c.framebufFormat = gstate.FrameBufFormat();
 
-	if (!Memory::IsValidAddress(gstate_c.vertexAddr)) {
+	if (!IsValidAddress(gstate_c.vertexAddr)) {
 		ERROR_LOG(Log::G3D, "Bad vertex address %08x!", gstate_c.vertexAddr);
 		return;
 	}
@@ -874,7 +874,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 
 	CheckDepthUsage(vfb);
 
-	const void *verts = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
+	const void *verts = GetPointerUnchecked(gstate_c.vertexAddr);
 	const void *inds = nullptr;
 
 	const bool isTriangle = IsTrianglePrim(prim);
@@ -884,11 +884,11 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	if ((vertexType & GE_VTYPE_IDX_MASK) != GE_VTYPE_IDX_NONE) {
 		u32 indexAddr = gstate_c.indexAddr;
 		const int indexShift = ((vertexType & GE_VTYPE_IDX_MASK) >> GE_VTYPE_IDX_SHIFT) - 1;
-		if (!Memory::IsValidRange(indexAddr, count << indexShift)) {
+		if (!IsValidRange(indexAddr, count << indexShift)) {
 			ERROR_LOG(Log::G3D, "Bad index address %08x (%d)!", indexAddr, count);
 			return;
 		}
-		inds = Memory::GetPointerUnchecked(indexAddr);
+		inds = GetPointerUnchecked(indexAddr);
 		canExtend = false;
 	}
 
@@ -901,7 +901,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	// This is the check from #21678 for Evangelion JO.
 	// TODO: Make this less specific.
 	if (gstate.isModeThrough() && gstate.isTextureMapEnabled() && gstate.getColorMask() != 0xFFFFFFFF &&
-		gstate.getScissorX1() == 0 && gstate.getScissorY1() == 0 && Memory::IsVRAMAddress(gstate.getFrameBufAddress())) {
+		gstate.getScissorX1() == 0 && gstate.getScissorY1() == 0 && IsVRAMAddress(gstate.getFrameBufAddress())) {
 		int safeWidth;
 		int safeHeight;
 		// First-frame readback can happen before queued draws reach backend transform.
@@ -975,9 +975,9 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	int totalVertCount = count;
 
 	// PRIMs are often followed by more PRIMs. Save some work and submit them immediately.
-	const u32_le *start = (const u32_le *)Memory::GetPointerUnchecked(currentList->pc + 4);
+	const u32_le *start = (const u32_le *)GetPointerUnchecked(currentList->pc + 4);
 	const u32_le *src = start;
-	const u32_le *stall = currentList->stall ? (const u32_le *)Memory::GetPointerUnchecked(currentList->stall) : 0;
+	const u32_le *stall = currentList->stall ? (const u32_le *)GetPointerUnchecked(currentList->stall) : 0;
 
 	// Optimized submission of sequences of PRIM. Allows us to avoid going through all the mess
 	// above for each one. This can be expanded to support additional games that intersperse
@@ -1011,16 +1011,16 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 				break;
 			}
 
-			verts = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
+			verts = GetPointerUnchecked(gstate_c.vertexAddr);
 			inds = nullptr;
 			if ((vertexType & GE_VTYPE_IDX_MASK) != GE_VTYPE_IDX_NONE) {
 				const u32 indexAddr = gstate_c.indexAddr;
 				const int indexShift = ((vertexType & GE_VTYPE_IDX_MASK) >> GE_VTYPE_IDX_SHIFT) - 1;
-				if (!Memory::IsValidRange(gstate_c.indexAddr, count << indexShift)) {
+				if (!IsValidRange(gstate_c.indexAddr, count << indexShift)) {
 					// Bad index range. Let's give up the fast loop.
 					goto bail;
 				}
-				inds = Memory::GetPointerUnchecked(indexAddr);
+				inds = GetPointerUnchecked(indexAddr);
 			} else {
 				// We can extend again after submitting a normal draw.
 				canExtend = isTriangle;
@@ -1138,9 +1138,9 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 		{
 			// A bone matrix probably. If not we bail.
 			const u32 target = gstate_c.getRelativeAddress(data & 0x00FFFFFC);
-			if ((Memory::ReadUnchecked_U32(target) >> 24) == GE_CMD_BONEMATRIXDATA &&
-				(Memory::ReadUnchecked_U32(target + 11 * 4) >> 24) == GE_CMD_BONEMATRIXDATA &&
-				(Memory::ReadUnchecked_U32(target + 12 * 4) >> 24) == GE_CMD_RET &&
+			if ((ReadUnchecked_U32(target) >> 24) == GE_CMD_BONEMATRIXDATA &&
+				(ReadUnchecked_U32(target + 11 * 4) >> 24) == GE_CMD_BONEMATRIXDATA &&
+				(ReadUnchecked_U32(target + 12 * 4) >> 24) == GE_CMD_RET &&
 				(target > currentList->stall || target + 12 * 4 < currentList->stall) &&
 				(gstate.boneMatrixNumber & 0x00FFFFFF) <= 96 - 12) {
 				drawEngineCommon_->FlushSkin();
@@ -1212,20 +1212,20 @@ void GPUCommonHW::Execute_Bezier(u32 op, u32 diff) {
 
 	CheckDepthUsage(vfb);
 
-	if (!Memory::IsValidAddress(gstate_c.vertexAddr)) {
+	if (!IsValidAddress(gstate_c.vertexAddr)) {
 		ERROR_LOG(Log::G3D, "Bad vertex address %08x!", gstate_c.vertexAddr);
 		return;
 	}
 
-	const void *control_points = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
+	const void *control_points = GetPointerUnchecked(gstate_c.vertexAddr);
 	const void *indices = NULL;
 	const u32 vertType = gstate.vertType;
 	if ((vertType & GE_VTYPE_IDX_MASK) != GE_VTYPE_IDX_NONE) {
-		if (!Memory::IsValidAddress(gstate_c.indexAddr)) {
+		if (!IsValidAddress(gstate_c.indexAddr)) {
 			ERROR_LOG(Log::G3D, "Bad index address %08x!", gstate_c.indexAddr);
 			return;
 		}
-		indices = Memory::GetPointerUnchecked(gstate_c.indexAddr);
+		indices = GetPointerUnchecked(gstate_c.indexAddr);
 	}
 
 	if (vertTypeIsSkinningEnabled(vertType)) {
@@ -1282,20 +1282,20 @@ void GPUCommonHW::Execute_Spline(u32 op, u32 diff) {
 
 	CheckDepthUsage(vfb);
 
-	if (!Memory::IsValidAddress(gstate_c.vertexAddr)) {
+	if (!IsValidAddress(gstate_c.vertexAddr)) {
 		ERROR_LOG(Log::G3D, "Bad vertex address %08x!", gstate_c.vertexAddr);
 		return;
 	}
 
-	const void *control_points = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
+	const void *control_points = GetPointerUnchecked(gstate_c.vertexAddr);
 	const void *indices = NULL;
 	const u32 vertType = gstate.vertType;
 	if ((vertType & GE_VTYPE_IDX_MASK) != GE_VTYPE_IDX_NONE) {
-		if (!Memory::IsValidAddress(gstate_c.indexAddr)) {
+		if (!IsValidAddress(gstate_c.indexAddr)) {
 			ERROR_LOG(Log::G3D, "Bad index address %08x!", gstate_c.indexAddr);
 			return;
 		}
-		indices = Memory::GetPointerUnchecked(gstate_c.indexAddr);
+		indices = GetPointerUnchecked(gstate_c.indexAddr);
 	}
 
 	if (vertTypeIsSkinningEnabled(vertType)) {
@@ -1389,7 +1389,7 @@ void GPUCommonHW::Execute_WorldMtxNum(u32 op, u32 diff) {
 	}
 
 	// This is almost always followed by GE_CMD_WORLDMATRIXDATA.
-	const u32_le *src = (const u32_le *)Memory::GetPointerUnchecked(currentList->pc + 4);
+	const u32_le *src = (const u32_le *)GetPointerUnchecked(currentList->pc + 4);
 	u32 *dst = (u32 *)(gstate.worldMatrix + (op & 0xF));
 	const int end = 12 - (op & 0xF);
 	int i = 0;
@@ -1443,7 +1443,7 @@ void GPUCommonHW::Execute_ViewMtxNum(u32 op, u32 diff) {
 	}
 
 	// This is almost always followed by GE_CMD_VIEWMATRIXDATA.
-	const u32_le *src = (const u32_le *)Memory::GetPointerUnchecked(currentList->pc + 4);
+	const u32_le *src = (const u32_le *)GetPointerUnchecked(currentList->pc + 4);
 	u32 *dst = (u32 *)(gstate.viewMatrix + (op & 0xF));
 	const int end = 12 - (op & 0xF);
 	int i = 0;
@@ -1496,7 +1496,7 @@ void GPUCommonHW::Execute_ProjMtxNum(u32 op, u32 diff) {
 	}
 
 	// This is almost always followed by GE_CMD_PROJMATRIXDATA.
-	const u32_le *src = (const u32_le *)Memory::GetPointerUnchecked(currentList->pc + 4);
+	const u32_le *src = (const u32_le *)GetPointerUnchecked(currentList->pc + 4);
 	u32 *dst = (u32 *)(gstate.projMatrix + (op & 0xF));
 	const int end = 16 - (op & 0xF);
 	int i = 0;
@@ -1550,7 +1550,7 @@ void GPUCommonHW::Execute_TgenMtxNum(u32 op, u32 diff) {
 	}
 
 	// This is almost always followed by GE_CMD_TGENMATRIXDATA.
-	const u32_le *src = (const u32_le *)Memory::GetPointerUnchecked(currentList->pc + 4);
+	const u32_le *src = (const u32_le *)GetPointerUnchecked(currentList->pc + 4);
 	u32 *dst = (u32 *)(gstate.tgenMatrix + (op & 0xF));
 	const int end = 12 - (op & 0xF);
 	int i = 0;
@@ -1604,7 +1604,7 @@ void GPUCommonHW::Execute_BoneMtxNum(u32 op, u32 diff) {
 	}
 
 	// This is almost always followed by GE_CMD_BONEMATRIXDATA.
-	const u32_le *src = (const u32_le *)Memory::GetPointerUnchecked(currentList->pc + 4);
+	const u32_le *src = (const u32_le *)GetPointerUnchecked(currentList->pc + 4);
 	u32 *dst = (u32 *)(gstate.boneMatrix + (op & 0x7F));
 	const int end = 12 * 8 - (op & 0x7F);
 	int i = 0;

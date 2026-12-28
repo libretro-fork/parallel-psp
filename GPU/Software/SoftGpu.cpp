@@ -30,7 +30,7 @@
 #include "Core/ConfigValues.h"
 #include "Core/Core.h"
 #include "Core/System.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/MIPS.h"
 #include "Common/GPU/thin3d.h"
 
@@ -391,8 +391,8 @@ const SoftwareCommandTableEntry softgpuCommandTable[] = {
 SoftGPU::SoftGPU(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 	: GPUCommon(gfxCtx, draw)
 {
-	fb.data = Memory::GetPointerWriteOrException(0x44000000); // TODO: correct default address?
-	depthbuf.data = Memory::GetPointerWriteOrException(0x44000000); // TODO: correct default address?
+	fb.data = GetPointerWriteOrException(0x44000000); // TODO: correct default address?
+	depthbuf.data = GetPointerWriteOrException(0x44000000); // TODO: correct default address?
 
 	memset(softgpuCmdInfo, 0, sizeof(softgpuCmdInfo));
 
@@ -501,7 +501,7 @@ bool SoftGPU::DarkStalkersStretchActive() const {
 
 // Does the stretch blit we skipped, so screenshots see what the game would have displayed.
 void SoftGPU::GetDarkStalkersDisplay(GPUDebugBuffer &buffer) {
-	const u16 *src = (const u16 *)Memory::GetPointerOrException(DS_SOURCE_ADDR);
+	const u16 *src = (const u16 *)GetPointerOrException(DS_SOURCE_ADDR);
 	const int srcStride = displayStride_ == 0 ? 512 : displayStride_;
 	const int srcX = 64, srcY = 16, srcW = 384, srcH = 224;
 	// Same rectangles as the game's own blits (see RectangleFastPath).
@@ -546,7 +546,7 @@ void SoftGPU::ConvertTextureDescFrom16(Draw::TextureDesc &desc, int srcwidth, in
 	fbTexBuffer_.resize(srcwidth * srcheight);
 	const uint16_t *displayBuffer = overrideData;
 	if (!displayBuffer)
-		displayBuffer = (const uint16_t *)Memory::GetPointerOrException(displayFramebuf_);
+		displayBuffer = (const uint16_t *)GetPointerOrException(displayFramebuf_);
 
 	for (int y = 0; y < srcheight; ++y) {
 		u32 *buf_line = &fbTexBuffer_[y * srcwidth];
@@ -609,7 +609,7 @@ void SoftGPU::CopyToCurrentFboFromDisplayRam(const DisplayLayoutConfig &config, 
 	OutputFlags outputFlags = config.iDisplayFilter == SCALE_NEAREST ? OutputFlags::NEAREST : OutputFlags::LINEAR;
 
 	if (DarkStalkersStretchActive()) {
-		const u8 *data = Memory::GetPointerWriteOrException(DS_SOURCE_ADDR);
+		const u8 *data = GetPointerWriteOrException(DS_SOURCE_ADDR);
 		bool fillDesc = true;
 		if (draw_->GetDataFormatSupport(Draw::DataFormat::A1B5G5R5_UNORM_PACK16) & Draw::FMT_TEXTURE) {
 			// The perfect one.
@@ -634,17 +634,17 @@ void SoftGPU::CopyToCurrentFboFromDisplayRam(const DisplayLayoutConfig &config, 
 		if (g_DarkStalkerStretch == DSStretch::Normal) {
 			outputFlags |= OutputFlags::PILLARBOX;
 		}
-	} else if (!Memory::IsValidAddress(displayFramebuf_) || srcwidth == 0 || srcheight == 0) {
+	} else if (!IsValidAddress(displayFramebuf_) || srcwidth == 0 || srcheight == 0) {
 		hasImage = false;
 		u1 = 1.0f;
 	} else if (displayFormat_ == GE_FORMAT_8888) {
-		const u8 *data = Memory::GetPointerOrException(displayFramebuf_);
+		const u8 *data = GetPointerOrException(displayFramebuf_);
 		desc.width = displayStride_ == 0 ? srcwidth : displayStride_;
 		desc.height = srcheight;
 		desc.initData.push_back(data);
 		desc.format = Draw::DataFormat::R8G8B8A8_UNORM;
 	} else if (displayFormat_ == GE_FORMAT_5551) {
-		const u8 *data = Memory::GetPointerOrException(displayFramebuf_);
+		const u8 *data = GetPointerOrException(displayFramebuf_);
 		bool fillDesc = true;
 		if (draw_->GetDataFormatSupport(Draw::DataFormat::A1B5G5R5_UNORM_PACK16) & Draw::FMT_TEXTURE) {
 			// The perfect one.
@@ -714,7 +714,7 @@ void SoftGPU::MarkDirty(uint32_t addr, uint32_t bytes, SoftGPUVRAMDirty value) {
 	// Only bother tracking if frameskipping.
 	if (g_Config.iFrameSkip == 0)
 		return;
-	if (!Memory::IsVRAMAddress(addr) || !Memory::IsVRAMAddress(addr + bytes - 1))
+	if (!IsVRAMAddress(addr) || !IsVRAMAddress(addr + bytes - 1))
 		return;
 	if (lastDirtyAddr_ == addr && lastDirtySize_ == bytes && lastDirtyValue_ == value)
 		return;
@@ -743,7 +743,7 @@ bool SoftGPU::ClearDirty(uint32_t addr, uint32_t stride, uint32_t height, GEBuff
 }
 
 bool SoftGPU::ClearDirty(uint32_t addr, uint32_t bytes, SoftGPUVRAMDirty value) {
-	if (!Memory::IsVRAMAddress(addr) || !Memory::IsVRAMAddress(addr + bytes - 1))
+	if (!IsVRAMAddress(addr) || !IsVRAMAddress(addr + bytes - 1))
 		return false;
 
 	uint32_t start = ((addr - PSP_GetVidMemBase()) & 0x001FFFFF) >> 10;
@@ -797,7 +797,7 @@ void SoftGPU::FastRunLoop(DisplayList &list) {
 	int dc = downcount;
 	SoftDirty dirty = dirtyFlags_;
 	for (; dc > 0; --dc) {
-		u32 op = Memory::ReadUnchecked_U32(list.pc);
+		u32 op = ReadUnchecked_U32(list.pc);
 		const u32 cmd = op >> 24;
 		const auto &info = cmdInfo[cmd];
 		const u32 diff = op ^ gstate.cmdmem[cmd];
@@ -865,7 +865,7 @@ void SoftGPU::Execute_BlockTransferStart(u32 op, u32 diff) {
 	const uint32_t dstSize = (height - 1) * (dstStride + width) * bpp;
 
 	// Need to flush both source and target, so we overwrite properly.
-	if (Memory::IsValidRange(src, srcSize) && Memory::IsValidRange(dst, dstSize)) {
+	if (IsValidRange(src, srcSize) && IsValidRange(dst, dstSize)) {
 		drawEngine_->transformUnit.FlushIfOverlap(this, "blockxfer", false, src, srcStride * bpp, width * bpp, height);
 		drawEngine_->transformUnit.FlushIfOverlap(this, "blockxfer", true, dst, dstStride * bpp, width * bpp, height);
 	} else {
@@ -886,21 +886,21 @@ void SoftGPU::Execute_Prim(u32 op, u32 diff) {
 		return;
 	FlushImm();
 
-	if (!Memory::IsValidAddress(gstate_c.vertexAddr)) {
+	if (!IsValidAddress(gstate_c.vertexAddr)) {
 		ERROR_LOG(Log::G3D, "Software: Bad vertex address %08x!", gstate_c.vertexAddr);
 		return;
 	}
 
-	const void *verts = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
+	const void *verts = GetPointerUnchecked(gstate_c.vertexAddr);
 	const void *indices = NULL;
 
 	const u32 vertType = gstate.vertType;
 	if ((vertType & GE_VTYPE_IDX_MASK) != GE_VTYPE_IDX_NONE) {
-		if (!Memory::IsValidAddress(gstate_c.indexAddr)) {
+		if (!IsValidAddress(gstate_c.indexAddr)) {
 			ERROR_LOG(Log::G3D, "Software: Bad index address %08x!", gstate_c.indexAddr);
 			return;
 		}
-		indices = Memory::GetPointerUnchecked(gstate_c.indexAddr);
+		indices = GetPointerUnchecked(gstate_c.indexAddr);
 	}
 
 	cyclesExecuted += EstimatePerVertexCost() * count;
@@ -928,20 +928,20 @@ void SoftGPU::Execute_Bezier(u32 op, u32 diff) {
 		return;
 	}
 
-	if (!Memory::IsValidAddress(gstate_c.vertexAddr)) {
+	if (!IsValidAddress(gstate_c.vertexAddr)) {
 		ERROR_LOG(Log::G3D, "Bad vertex address %08x!", gstate_c.vertexAddr);
 		return;
 	}
 
-	const void *control_points = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
+	const void *control_points = GetPointerUnchecked(gstate_c.vertexAddr);
 	const void *indices = NULL;
 	const u32 vertType = gstate.vertType;
 	if ((vertType & GE_VTYPE_IDX_MASK) != GE_VTYPE_IDX_NONE) {
-		if (!Memory::IsValidAddress(gstate_c.indexAddr)) {
+		if (!IsValidAddress(gstate_c.indexAddr)) {
 			ERROR_LOG(Log::G3D, "Bad index address %08x!", gstate_c.indexAddr);
 			return;
 		}
-		indices = Memory::GetPointerUnchecked(gstate_c.indexAddr);
+		indices = GetPointerUnchecked(gstate_c.indexAddr);
 	}
 
 	if ((vertType & GE_VTYPE_MORPHCOUNT_MASK) || vertTypeIsSkinningEnabled(vertType)) {
@@ -981,20 +981,20 @@ void SoftGPU::Execute_Spline(u32 op, u32 diff) {
 		return;
 	}
 
-	if (!Memory::IsValidAddress(gstate_c.vertexAddr)) {
+	if (!IsValidAddress(gstate_c.vertexAddr)) {
 		ERROR_LOG(Log::G3D, "Bad vertex address %08x!", gstate_c.vertexAddr);
 		return;
 	}
 
-	const void *control_points = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
+	const void *control_points = GetPointerUnchecked(gstate_c.vertexAddr);
 	const void *indices = NULL;
 	const u32 vertType = gstate.vertType;
 	if ((vertType & GE_VTYPE_IDX_MASK) != GE_VTYPE_IDX_NONE) {
-		if (!Memory::IsValidAddress(gstate_c.indexAddr)) {
+		if (!IsValidAddress(gstate_c.indexAddr)) {
 			ERROR_LOG(Log::G3D, "Bad index address %08x!", gstate_c.indexAddr);
 			return;
 		}
-		indices = Memory::GetPointerUnchecked(gstate_c.indexAddr);
+		indices = GetPointerUnchecked(gstate_c.indexAddr);
 	}
 
 	if ((vertType & GE_VTYPE_MORPHCOUNT_MASK) || vertTypeIsSkinningEnabled(vertType)) {
@@ -1040,11 +1040,11 @@ void SoftGPU::Execute_LoadClut(u32 op, u32 diff) {
 	drawEngine_->transformUnit.FlushIfOverlap(this, "loadclut", false, clutAddr, clutTotalBytes, clutTotalBytes, 1);
 
 	bool changed = false;
-	if (Memory::IsValidAddress(clutAddr)) {
-		u32 validSize = Memory::ClampValidSizeAt(clutAddr, clutTotalBytes);
-		changed = memcmp(clut, Memory::GetPointerUnchecked(clutAddr), validSize) != 0;
+	if (IsValidAddress(clutAddr)) {
+		u32 validSize = ClampValidSizeAt(clutAddr, clutTotalBytes);
+		changed = memcmp(clut, GetPointerUnchecked(clutAddr), validSize) != 0;
 		if (changed)
-			Memory::MemcpyUnchecked(clut, clutAddr, validSize);
+			MemcpyFromGuestUnchecked(clut, clutAddr, validSize);
 		if (validSize < clutTotalBytes) {
 			// Zero out the parts that were outside valid memory.
 			memset((u8 *)clut + validSize, 0x00, clutTotalBytes - validSize);
@@ -1066,7 +1066,7 @@ void SoftGPU::Execute_FramebufPtr(u32 op, u32 diff) {
 	// We assume fb.data won't change while we're drawing.
 	if (diff) {
 		drawEngine_->transformUnit.Flush(this, "framebuf");
-		fb.data = Memory::GetPointerWriteUnchecked(gstate.getFrameBufAddress());
+		fb.data = GetPointerWriteUnchecked(gstate.getFrameBufAddress());
 	}
 }
 
@@ -1086,7 +1086,7 @@ void SoftGPU::Execute_ZbufPtr(u32 op, u32 diff) {
 		drawEngine_->transformUnit.Flush(this, "depthbuf");
 		// For the pointer, ignore memory mirrors.  This also gives some buffer for draws that go outside.
 		// TODO: Confirm how wrapping is handled in drawing.  Adjust if we ever handle VRAM mirrors more accurately.
-		depthbuf.data = Memory::GetPointerWriteOrException(gstate.getDepthBufAddress() & 0x041FFFF0);
+		depthbuf.data = GetPointerWriteOrException(gstate.getDepthBufAddress() & 0x041FFFF0);
 	}
 }
 
@@ -1277,7 +1277,7 @@ void SoftGPU::Execute_ImmVertexAlphaPrim(u32 op, u32 diff) {
 
 void SoftGPU::Execute_Call(u32 op, u32 diff) {
 	const u32 target = gstate_c.getRelativeAddress(op & 0x00FFFFFC);
-	if (!Memory::IsValidAddress(target)) {
+	if (!IsValidAddress(target)) {
 		ERROR_LOG(Log::G3D, "CALL to illegal address %08x - ignoring! data=%06x", target, op & 0x00FFFFFF);
 		if (g_Config.bIgnoreBadMemAccess) {
 			return;
@@ -1389,7 +1389,7 @@ bool SoftGPU::FramebufferReallyDirty() {
 }
 
 bool SoftGPU::GetOutputFramebuffer(GPUDebugBuffer &buffer) {
-	if (!Memory::IsValidAddress(displayFramebuf_))
+	if (!IsValidAddress(displayFramebuf_))
 		return false;
 
 	if (DarkStalkersStretchActive()) {
@@ -1398,7 +1398,7 @@ bool SoftGPU::GetOutputFramebuffer(GPUDebugBuffer &buffer) {
 	}
 
 	const int depth = displayFormat_ == GE_FORMAT_8888 ? 4 : 2;
-	const u8 *src = Memory::GetPointerOrException(displayFramebuf_);
+	const u8 *src = GetPointerOrException(displayFramebuf_);
 	buffer.Allocate(480, 272, displayFormat_);
 	u8 *dst = buffer.GetData();
 	for (int y = 0; y < 272; ++y) {
@@ -1413,9 +1413,9 @@ bool SoftGPU::LendDisplayPixels(const u8 **pixels, int *stride, GEBufferFormat *
 	drawEngine_->transformUnit.Flush(this, "output");
 	const int bpp = displayFormat_ == GE_FORMAT_8888 ? 4 : 2;
 	if (DarkStalkersStretchActive() || displayStride_ < FB_WIDTH
-		|| !Memory::IsValidRange(displayFramebuf_, (u32)(displayStride_ * (FB_HEIGHT - 1) + FB_WIDTH) * bpp))
+		|| !IsValidRange(displayFramebuf_, (u32)(displayStride_ * (FB_HEIGHT - 1) + FB_WIDTH) * bpp))
 		return false;
-	*pixels = Memory::GetPointerUnchecked(displayFramebuf_);
+	*pixels = GetPointerUnchecked(displayFramebuf_);
 	*stride = displayStride_;
 	*fmt = displayFormat_;
 	return true;

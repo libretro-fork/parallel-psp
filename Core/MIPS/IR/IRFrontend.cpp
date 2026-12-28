@@ -20,7 +20,7 @@
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/LogOnce.h"
 #include "Core/HLE/ReplaceTables.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/MIPSTables.h"
 #include "Core/MIPS/IR/IRFrontend.h"
 #include "Core/MIPS/IR/IRRegCache.h"
@@ -86,7 +86,7 @@ void IRFrontend::FlushPrefixV() {
 }
 
 void IRFrontend::EatInstruction(MIPSOpcode op) {
-	MIPSInfo info = MIPSGetInfo(op);
+	u64 info = mips_op_flags(op);
 	if (info & DELAYSLOT) {
 		ERROR_LOG_ONCE(ateDelaySlot, Log::JIT, "Ate a branch op.");
 	}
@@ -96,7 +96,7 @@ void IRFrontend::EatInstruction(MIPSOpcode op) {
 
 	js.numInstructions++;
 	js.compilerPC += 4;
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(op);
+	js.downcountAmount += mips_op_cycles(op);
 }
 
 void IRFrontend::CompileDelaySlot() {
@@ -128,11 +128,11 @@ bool IRFrontend::CheckRounding(u32 blockAddress) {
 }
 
 void IRFrontend::Comp_ReplacementFunc(MIPSOpcode op) {
-	int index = op.encoding & MIPS_EMUHACK_VALUE_MASK;
+	int index = op & MIPS_EMUHACK_VALUE_MASK;
 
 	const ReplacementTableEntry *entry = GetReplacementFunc(index);
 	if (!entry) {
-		ERROR_LOG(Log::HLE, "Invalid replacement op %08x", op.encoding);
+		ERROR_LOG(Log::HLE, "Invalid replacement op %08x", op);
 		return;
 	}
 
@@ -144,7 +144,7 @@ void IRFrontend::Comp_ReplacementFunc(MIPSOpcode op) {
 	if (entry->flags & (REPFLAG_HOOKENTER | REPFLAG_HOOKEXIT)) {
 		// Compile the original instruction at this address.  We ignore cycles for hooks.
 		ApplyRoundingMode();
-		MIPSCompileOp(Memory::Read_Instruction(GetCompilerPC(), true), this);
+		MIPSCompileOp(mips_instruction_at(GetCompilerPC(), true), this);
 	} else {
 		ApplyRoundingMode();
 		// If IRTEMP_0 was set to 1, it means the replacement needs to run again (sliced.)
@@ -158,8 +158,8 @@ void IRFrontend::Comp_ReplacementFunc(MIPSOpcode op) {
 
 void IRFrontend::Comp_Generic(MIPSOpcode op) {
 	FlushAll();
-	ir.Write(IROp::Interpret, 0, 0, 0, op.encoding);
-	const MIPSInfo info = MIPSGetInfo(op);
+	ir.Write(IROp::Interpret, 0, 0, 0, op);
+	const u64 info = mips_op_flags(op);
 	if ((info & IS_VFPU) != 0 && (info & VFPU_NO_PREFIX) == 0) {
 		// If it does eat them, it'll happen in MIPSCompileOp().
 		if ((info & OUT_EAT_PREFIX) == 0)
@@ -202,7 +202,7 @@ u32 IRFrontend::GetCompilerPC() {
 }
 
 MIPSOpcode IRFrontend::GetOffsetInstruction(int offset) {
-	return Memory::Read_Instruction(GetCompilerPC() + 4 * offset);
+	return mips_instruction_at(GetCompilerPC() + 4 * offset, false);
 }
 
 void IRFrontend::DoJit(u32 em_address, std::vector<IRInst> &instructions, u32 &mipsBytes) {
@@ -216,7 +216,7 @@ void IRFrontend::DoJit(u32 em_address, std::vector<IRInst> &instructions, u32 &m
 	js.compiling = true;
 	js.blockWrotePrefixes = false;
 	js.inDelaySlot = false;
-	js.kernelMode = Memory::IsKernelCodeAddress(em_address);
+	js.kernelMode = IsKernelCodeAddress(em_address);
 
 	js.PrefixStart();
 	ir.Clear();
@@ -224,8 +224,8 @@ void IRFrontend::DoJit(u32 em_address, std::vector<IRInst> &instructions, u32 &m
 
 	js.numInstructions = 0;
 	while (js.compiling) {
-		MIPSOpcode inst = Memory::Read_Opcode_JIT(GetCompilerPC());
-		js.downcountAmount += MIPSGetInstructionCycleEstimate(inst);
+		MIPSOpcode inst = mips_instruction_at(GetCompilerPC(), false);
+		js.downcountAmount += mips_op_cycles(inst);
 		MIPSCompileOp(inst, this);
 		js.compilerPC += 4;
 		js.numInstructions++;

@@ -7,7 +7,7 @@
 #include "Common/ExceptionHandlerSetup.h"
 #include "Core/CoreParameter.h"
 #include "Core/HW/VideoMemory.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/System.h"
 
 bool TestVideoMemoryHost();
@@ -28,9 +28,8 @@ static bool Fill(void *owner) {
  * when the protection is that coarse. */
 static bool Granularity(uint32_t pageSize, bool expectFill) {
 	g_videoMemoryPageSizeOverride = pageSize;
-	Memory::g_MemorySize = Memory::RAM_NORMAL_SIZE;
-	PSP_CoreParameter().cpuCore = CPUCore::INTERPRETER;
-	if (!Memory::Init(Memory::MemMapSetupFlags::Default))
+	g_MemorySize = RAM_NORMAL_SIZE;
+	if (!mem_map_init(false))
 		return false;
 	bool ok = true;
 	if (CanDeferVideoMemory()) {
@@ -42,7 +41,7 @@ static bool Granularity(uint32_t pageSize, bool expectFill) {
 		ok = ok && (fills == 1) == expectFill;
 		ResolveAllVideoMemory();
 	}
-	Memory::Shutdown();
+	mem_map_shutdown();
 	g_videoMemoryPageSizeOverride = 0;
 	return ok;
 }

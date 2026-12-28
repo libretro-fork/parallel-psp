@@ -20,7 +20,7 @@
 #if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
 
 #include "Core/Config.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
 #include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/MIPS/x86/Jit.h"
@@ -60,7 +60,7 @@ bool JitSafeMem::PrepareWrite(OpArg &dest, int size)
 		{
 			u32 addr = (iaddr_ & alignMask_);
 #ifdef MASKED_PSP_MEMORY
-			addr &= Memory::MEMVIEW32_MASK;
+			addr &= MEMVIEW32_MASK;
 #endif
 
 #if PPSSPP_ARCH(32BIT)
@@ -88,7 +88,7 @@ bool JitSafeMem::PrepareRead(OpArg &src, int size)
 		{
 			u32 addr = (iaddr_ & alignMask_);
 #ifdef MASKED_PSP_MEMORY
-			addr &= Memory::MEMVIEW32_MASK;
+			addr &= MEMVIEW32_MASK;
 #endif
 
 #if PPSSPP_ARCH(32BIT)
@@ -112,7 +112,7 @@ OpArg JitSafeMem::NextFastAddress(int suboffset)
 	{
 		u32 addr = (iaddr_ + suboffset) & alignMask_;
 #ifdef MASKED_PSP_MEMORY
-		addr &= Memory::MEMVIEW32_MASK;
+		addr &= MEMVIEW32_MASK;
 #endif
 
 #if PPSSPP_ARCH(32BIT)
@@ -168,7 +168,7 @@ OpArg JitSafeMem::PrepareMemoryOpArg(MemoryOpType type)
 	{
 #ifdef MASKED_PSP_MEMORY
 		if (needMask) {
-			jit_->AND(32, R(EAX), Imm32(Memory::MEMVIEW32_MASK));
+			jit_->AND(32, R(EAX), Imm32(MEMVIEW32_MASK));
 		}
 #endif
 	}
@@ -296,7 +296,7 @@ void JitSafeMem::NextSlowRead(const void *safeFunc, int suboffset) {
 
 	if (jit_->gpr.IsImm(raddr_))
 	{
-		_dbg_assert_msg_(!Memory::IsValidAddress(iaddr_ + suboffset), "NextSlowRead() for an invalid immediate address?");
+		_dbg_assert_msg_(!IsValidAddress(iaddr_ + suboffset), "NextSlowRead() for an invalid immediate address?");
 
 		jit_->MOV(32, R(EAX), Imm32((iaddr_ + suboffset) & alignMask_));
 	}
@@ -322,7 +322,7 @@ void JitSafeMem::NextSlowRead(const void *safeFunc, int suboffset) {
 
 bool JitSafeMem::ImmValid()
 {
-	return iaddr_ != (u32) -1 && Memory::IsValidAddress(iaddr_) && Memory::IsValidAddress(iaddr_ + size_ - 1);
+	return iaddr_ != (u32) -1 && IsValidAddress(iaddr_) && IsValidAddress(iaddr_ + size_ - 1);
 }
 
 void JitSafeMem::IndirectCALL(const void *safeFunc) {
@@ -345,7 +345,7 @@ void JitSafeMem::IndirectCALL(const void *safeFunc) {
 
 void JitSafeMem::Finish()
 {
-	// Memory::ReadOrException_U32/etc. may have tripped coreState.
+	// ReadOrException_U32/etc. may have tripped coreState.
 	if (needsCheck_ && !g_Config.bIgnoreBadMemAccess)
 		jit_->js.afterOp |= JitState::AFTER_CORE_STATE;
 	if (needsSkip_)
@@ -364,18 +364,18 @@ void JitSafeMemFuncs::Init(ThunkManager *thunks) {
 
 	BeginWrite(1024);
 	readU32 = GetCodePtr();
-	CreateReadFunc(32, (const void *)&Memory::ReadOrException_U32);
+	CreateReadFunc(32, (const void *)&ReadOrException_U32);
 	readU16 = GetCodePtr();
-	CreateReadFunc(16, (const void *)&Memory::ReadOrException_U16);
+	CreateReadFunc(16, (const void *)&ReadOrException_U16);
 	readU8 = GetCodePtr();
-	CreateReadFunc(8, (const void *)&Memory::ReadOrException_U8);
+	CreateReadFunc(8, (const void *)&ReadOrException_U8);
 
 	writeU32 = GetCodePtr();
-	CreateWriteFunc(32, (const void *)&Memory::WriteOrException_U32);
+	CreateWriteFunc(32, (const void *)&WriteOrException_U32);
 	writeU16 = GetCodePtr();
-	CreateWriteFunc(16, (const void *)&Memory::WriteOrException_U16);
+	CreateWriteFunc(16, (const void *)&WriteOrException_U16);
 	writeU8 = GetCodePtr();
-	CreateWriteFunc(8, (const void *)&Memory::WriteOrException_U8);
+	CreateWriteFunc(8, (const void *)&WriteOrException_U8);
 	EndWrite();
 }
 

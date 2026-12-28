@@ -17,7 +17,7 @@ exact situation when a wait is satisfied around its own timeout. Nine of ten sit
 `(u32)cyclesToUs(cyclesLeft)` straight into the game's timeout variable. Now funnelled through
 `wait_resume` in `KernelWait.c`.
 
-**Addresses validated, extents not.** `Memory::IsValidAddress` checks a single byte.
+**Addresses validated, extents not.** `IsValidAddress` checks a single byte.
 `KernelImportModuleFuncs` used it for `nidData` and `varData` and then indexed those arrays
 `numFuncs` (u16) and `numVars` (u8) times; `sysclib_strcpy` used it for a destination it then wrote
 `strlen(src) + 1` bytes into. Use `IsValidRange` with the size you're actually going to touch.
@@ -25,7 +25,7 @@ exact situation when a wait is satisfied around its own timeout. Nine of ten sit
 **Unbounded walks over game-supplied data.** The module variable relocation list was scanned until
 it happened to hit a zero word; the mbx packet list was walked until it came back around to its
 head. Both follow only *valid* pointers, so nothing faults - they just run off the end of memory or
-spin forever. Bound them by what's mapped (`Memory::ClampValidSizeAt`) or by the count the object
+spin forever. Bound them by what's mapped (`ClampValidSizeAt`) or by the count the object
 already tracks.
 
 **Overflow checks that don't match the arithmetic they guard.** `sceKernelCreateFpl` and
@@ -77,7 +77,7 @@ call sites away from the loop that depends on it.
 
 - **`__KernelStartThread` doesn't bound `argSize`.** `sp -= (argSize + 0xf) & ~0xf` with `argSize`
   up to `INT_MAX` pushes the stack pointer below the thread's stack. The copy itself goes through
-  the validating `Memory::Memcpy`, so this is guest-side corruption only, and real hardware probably
+  the validating `MemcpyGuest`, so this is guest-side corruption only, and real hardware probably
   doesn't validate it either - changing it risks breaking games that depend on that. The
   `argSize + 0xf` signed overflow is UB regardless and deserves a cast.
 - **Three unchecked `__GetCurrentThread()` dereferences**: `__KernelCurHasReadyCallbacks`,

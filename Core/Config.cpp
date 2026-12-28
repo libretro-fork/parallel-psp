@@ -141,10 +141,10 @@ std::string CreateRandMAC() {
 static int DefaultCpuCore() {
 #if PPSSPP_ARCH(ARM) || PPSSPP_ARCH(ARM64) || PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(RISCV64) || PPSSPP_ARCH(LOONGARCH64)
 	if (system_can_jit())
-		return (int)CPUCore::JIT;
-	return (int)CPUCore::IR_INTERPRETER;
+		return CPU_CORE_JIT;
+	return CPU_CORE_IR_INTERPRETER;
 #else
-	return (int)CPUCore::IR_INTERPRETER;
+	return CPU_CORE_IR_INTERPRETER;
 #endif
 }
 
@@ -495,9 +495,9 @@ void Config::Load() {
 
 	// Fix JIT setting if no longer available.
 	if (!system_can_jit()) {
-		if (iCpuCore == (int)CPUCore::JIT || iCpuCore == (int)CPUCore::JIT_IR) {
+		if (iCpuCore == CPU_CORE_JIT || iCpuCore == CPU_CORE_JIT_IR) {
 			WARN_LOG(Log::Config, "Forcing JIT off due to unavailablility");
-			iCpuCore = (int)CPUCore::IR_INTERPRETER;
+			iCpuCore = CPU_CORE_IR_INTERPRETER;
 		}
 	}
 
@@ -506,8 +506,8 @@ void Config::Load() {
 
 	// Force JIT setting to a valid value for the current system configuration.
 	if (!system_can_jit()) {
-		if (g_Config.iCpuCore == (int)CPUCore::JIT || g_Config.iCpuCore == (int)CPUCore::JIT_IR) {
-			g_Config.iCpuCore = (int)CPUCore::IR_INTERPRETER;
+		if (g_Config.iCpuCore == CPU_CORE_JIT || g_Config.iCpuCore == CPU_CORE_JIT_IR) {
+			g_Config.iCpuCore = CPU_CORE_IR_INTERPRETER;
 		}
 	}
 
@@ -521,9 +521,9 @@ void Config::Load() {
 // A lot more cleanup tasks should be moved into here, and some of these are severely outdated.
 void Config::PostLoadCleanup() {
 	// Override ppsspp.ini JIT value to prevent crashing
-	jitForcedOff = DefaultCpuCore() != (int)CPUCore::JIT && (g_Config.iCpuCore == (int)CPUCore::JIT || g_Config.iCpuCore == (int)CPUCore::JIT_IR);
+	jitForcedOff = DefaultCpuCore() != CPU_CORE_JIT && (g_Config.iCpuCore == CPU_CORE_JIT || g_Config.iCpuCore == CPU_CORE_JIT_IR);
 	if (jitForcedOff) {
-		iCpuCore = (int)CPUCore::IR_INTERPRETER;
+		iCpuCore = CPU_CORE_IR_INTERPRETER;
 	}
 
 	// This caps the aniso level exponent to 4 (so 16x.). No hardware supports more anyway.
@@ -687,6 +687,10 @@ bool config_plugins_dir(char *out, size_t size) {
 	const Path dir = GetSysDirectory(DIRECTORY_PLUGINS);
 	truncate_cpy(out, size, dir.c_str());
 	return dir.size() < size;
+}
+
+bool config_fpu_exception_traps() {
+	return g_Config.bEnableFPUExceptionTraps;
 }
 
 bool config_cheats() {

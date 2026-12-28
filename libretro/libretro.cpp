@@ -40,7 +40,7 @@
 #include "Core/HLE/proAdhoc.h"
 #include "Core/HLE/adhoc_link.h"
 #include "Core/HW/MemoryStick.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/SaveState.h"
 #include "Core/System.h"
 #include "Core/HW/Display.h"
@@ -438,21 +438,21 @@ static void check_variables(CoreParameter &coreParam)
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       if (!strcmp(var.value, "JIT"))
-         g_Config.iCpuCore = (int)CPUCore::JIT;
+         g_Config.iCpuCore = CPU_CORE_JIT;
       else if (!strcmp(var.value, "IR JIT"))
-         g_Config.iCpuCore = (int)CPUCore::IR_INTERPRETER;
+         g_Config.iCpuCore = CPU_CORE_IR_INTERPRETER;
       else if (!strcmp(var.value, "Interpreter"))
-         g_Config.iCpuCore = (int)CPUCore::INTERPRETER;
+         g_Config.iCpuCore = CPU_CORE_INTERPRETER;
    }
 
-   if (!system_can_jit() && g_Config.iCpuCore == (int)CPUCore::JIT) {
+   if (!system_can_jit() && g_Config.iCpuCore == CPU_CORE_JIT) {
        // Just gonna force it to the IR interpreter on startup.
        // We don't hide the option, but we make sure it's off on bootup. In case someone wants
        // to experiment in future iOS versions or something...
-       g_Config.iCpuCore = (int)CPUCore::IR_INTERPRETER;
+       g_Config.iCpuCore = CPU_CORE_IR_INTERPRETER;
    }
 #else
-   g_Config.iCpuCore = (int)CPUCore::INTERPRETER;
+   g_Config.iCpuCore = CPU_CORE_INTERPRETER;
 #endif
 
    var.key = "ppsspp_fast_memory";
@@ -1492,7 +1492,7 @@ bool retro_load_game(const struct retro_game_info *game) {
 
    // default to interpreter to allow startup in platforms w/o JIT capability
    // TODO: I guess we should auto detect? And also, default to IR Interpreter...
-   g_Config.iCpuCore         = (int)CPUCore::INTERPRETER;
+   g_Config.iCpuCore         = CPU_CORE_INTERPRETER;
 
    CoreParameter coreParam   = {};
    coreParam.enableSound     = true;
@@ -1511,7 +1511,7 @@ bool retro_load_game(const struct retro_game_info *game) {
       g_Config.bSoftwareRendering = false;
 
    // set cpuCore from libretro setting variable
-   coreParam.cpuCore         =  (CPUCore)g_Config.iCpuCore;
+   coreParam.cpuCore         =  g_Config.iCpuCore;
    coreParam.bUseVertexDecoderJit = system_can_jit();
 
    g_pendingBoot = true;
@@ -1822,12 +1822,16 @@ unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
 
 bool retro_load_game_special(unsigned type, const struct retro_game_info *info, size_t num) { return false; }
 
+struct ConsoleState {
+   void DoState(PointerWrap &p) { save_state_do(&p); }
+};
+
 size_t retro_serialize_size(void)
 {
    if (!gpu) // The HW renderer isn't ready on first pass.
       return 134217728; // 128MB ought to be enough for anybody.
 
-   SaveState::SaveStart state;
+   ConsoleState state;
    // TODO: Libretro API extension to use the savestate queue
    if (useEmuThread)
       EmuThreadPause();
@@ -1851,7 +1855,7 @@ bool retro_serialize(void *data, size_t size) {
       EmuThreadPause(); // Does nothing if already paused
    }
 
-   SaveState::SaveStart state;
+   ConsoleState state;
    bool retVal = false;
 
    ctx->LockGPU();
@@ -1895,7 +1899,7 @@ bool retro_unserialize(const void *data, size_t size) {
       EmuThreadPause(); // Does nothing if already paused
 
    std::string errorString;
-   SaveState::SaveStart state;
+   ConsoleState state;
    ctx->LockGPU();
    bool retVal = CChunkFileReader::LoadPtr((u8 *)data, size, state, &errorString)
       == CChunkFileReader::ERROR_NONE;
@@ -1916,15 +1920,15 @@ void *retro_get_memory_data(unsigned id)
 {
    // Frontends query this right after retro_load_game(), before the
    // deferred boot in retro_run() has mapped PSP memory.
-   if (id == RETRO_MEMORY_SYSTEM_RAM && Memory::IsActive())
-      return Memory::GetPointerWriteUnchecked(PSP_GetKernelMemoryBase());
+   if (id == RETRO_MEMORY_SYSTEM_RAM && mem_map_active())
+      return GetPointerWriteUnchecked(PSP_GetKernelMemoryBase());
    return NULL;
 }
 
 size_t retro_get_memory_size(unsigned id)
 {
-	if (id == RETRO_MEMORY_SYSTEM_RAM && Memory::IsActive())
-		return Memory::g_MemorySize;
+	if (id == RETRO_MEMORY_SYSTEM_RAM && mem_map_active())
+		return g_MemorySize;
 	return 0;
 }
 

@@ -22,7 +22,7 @@
 #include <cstring>
 #include "Common/Log.h"
 #include "Common/LogOnce.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/IR/IRAnalysis.h"
 #include "Core/MIPS/IR/IRRegCache.h"
 #include "Core/MIPS/IR/IRInst.h"

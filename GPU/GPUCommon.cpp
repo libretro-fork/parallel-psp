@@ -16,7 +16,7 @@
 #include "Core/Config.h"
 #include "Core/Core.h"
 #include "Core/CoreTimingC.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/HW/VideoMemory.h"
 #include "Common/LogOnce.h"
 #include "Core/HLE/HLEC.h"
@@ -26,7 +26,6 @@
 #include "Core/HLE/sceKernelInterrupt.h"
 #include "Core/HLE/sceGe.h"
 #include "Core/HLE/scePower.h"
-#include "Core/MemMapHelpers.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/TextureCacheCommon.h"
@@ -195,7 +194,7 @@ int GPUCommon::EstimateFillCycles(GEPrimitiveType prim, const void *verts, const
 		}
 		static const Rate ramRates[2] = { { 34.9f, 253.0f }, { 66.3f, 503.5f } };
 		static const Rate vramRates[2] = { { 8.3f, 38.3f }, { 13.0f, 76.1f } };
-		if (Memory::IsVRAMAddress(texAddr)) {
+		if (IsVRAMAddress(texAddr)) {
 			rate = vramRates[is32Bit ? 1 : 0];
 		} else {
 			rate = ramRates[is32Bit ? 1 : 0];
@@ -419,8 +418,9 @@ int GPUCommon::GetStack(int index, u32 stackPtr) {
 	}
 
 	if (index >= 0) {
-		auto stack = PSPPointer<u32_le>::Create(stackPtr);
-		if (stack.IsValid()) {
+		// Eight words, but not all of them are written.
+		u32_le *stack = (u32_le *)GuestStruct(stackPtr, 8 * sizeof(u32));
+		if (stack) {
 			auto entry = currentList->stack[index];
 			// Not really sure what most of these values are.
 			stack[0] = 0;
@@ -494,7 +494,7 @@ u32 GPUCommon::EnqueueList(u32 listpc, u32 stall, int subIntrBase, const PspGeLi
 
 	// Check alignment
 	// TODO Check the context and stack alignement too
-	if (((listpc | stall) & 3) != 0 || !Memory::IsValidAddress(listpc)) {
+	if (((listpc | stall) & 3) != 0 || !IsValidAddress(listpc)) {
 		ERROR_LOG(Log::G3D, "sceGeListEnqueue: invalid address %08x", listpc);
 		return SCE_KERNEL_ERROR_INVALID_POINTER;
 	}
@@ -574,7 +574,7 @@ u32 GPUCommon::EnqueueList(u32 listpc, u32 stall, int subIntrBase, const PspGeLi
 	dl.bboxResult = false;
 	dl.stackAddr = stackAddr;
 
-	if (args && Memory::IsValidRange(args->context, 512 * sizeof(u32)))
+	if (args && IsValidRange(args->context, 512 * sizeof(u32)))
 		dl.context = args->context;
 	else
 		dl.context = 0;
@@ -875,14 +875,14 @@ DLResult GPUCommon::ProcessDLQueue() {
 		// TODO: Need to be careful when *resuming* a list (when it wasn't from a stall...)
 		currentList = &list;
 
-		if (!list.started && Memory::IsValidRange(list.context, 512 * sizeof(u32))) {
-			gstate.Save((u32_le *)Memory::GetPointerWriteUnchecked(list.context));
+		if (!list.started && IsValidRange(list.context, 512 * sizeof(u32))) {
+			gstate.Save((u32_le *)GetPointerWriteUnchecked(list.context));
 		}
 		list.started = true;
 
 		gstate_c.offsetAddr = list.offsetAddr;
 
-		if (!Memory::IsValidAddress(list.pc)) {
+		if (!IsValidAddress(list.pc)) {
 			// Nothing to execute here, and leaving it at the head of the queue would block everything
 			// behind it for good.  Treat it like a list that ran into an error.
 			ERROR_LOG(Log::G3D, "Display list %d has a bad pc %08x (state %d), dropping it", listIndex, list.pc, (int)list.state);
@@ -988,7 +988,7 @@ void GPUCommon::Execute_Origin(u32 op, u32 diff) {
 
 void GPUCommon::Execute_Jump(u32 op, u32 diff) {
 	const u32 target = gstate_c.getRelativeAddress(op & 0x00FFFFFC);
-	if (!Memory::IsValidAddress(target)) {
+	if (!IsValidAddress(target)) {
 		ERROR_LOG(Log::G3D, "JUMP to illegal address %08x - ignoring! data=%06x", target, op & 0x00FFFFFF);
 		UpdateState(GPUSTATE_ERROR);
 		return;
@@ -1002,7 +1002,7 @@ void GPUCommon::Execute_BJump(u32 op, u32 diff) {
 		// bounding box jump.
 		const u32 target = gstate_c.getRelativeAddress(op & 0x00FFFFFC);
 		gpuStats.perFrame.numBBOXJumps++;
-		if (Memory::IsValidAddress(target)) {
+		if (IsValidAddress(target)) {
 			UpdatePC(currentList->pc, target - 4);
 			currentList->pc = target - 4; // pc will be increased after we return, counteract that
 		} else {
@@ -1014,7 +1014,7 @@ void GPUCommon::Execute_BJump(u32 op, u32 diff) {
 
 void GPUCommon::Execute_Call(u32 op, u32 diff) {
 	const u32 target = gstate_c.getRelativeAddress(op & 0x00FFFFFC);
-	if (!Memory::IsValidAddress(target)) {
+	if (!IsValidAddress(target)) {
 		ERROR_LOG(Log::G3D, "CALL to illegal address %08x - ignoring! data=%06x", target, op & 0x00FFFFFF);
 		if (g_Config.bIgnoreBadMemAccess) {
 			return;
@@ -1030,10 +1030,10 @@ void GPUCommon::DoExecuteCall(u32 target) {
 	DisplayList *currentList = this->currentList;
 
 	// Bone matrix optimization - many games will CALL a bone matrix (!).
-	if (Memory::IsValidRange(target, 13 * 4) && (Memory::ReadUnchecked_U32(target) >> 24) == GE_CMD_BONEMATRIXDATA) {
+	if (IsValidRange(target, 13 * 4) && (ReadUnchecked_U32(target) >> 24) == GE_CMD_BONEMATRIXDATA) {
 		// Check for the end
-		if ((Memory::ReadUnchecked_U32(target + 11 * 4) >> 24) == GE_CMD_BONEMATRIXDATA &&
-			(Memory::ReadUnchecked_U32(target + 12 * 4) >> 24) == GE_CMD_RET &&
+		if ((ReadUnchecked_U32(target + 11 * 4) >> 24) == GE_CMD_BONEMATRIXDATA &&
+			(ReadUnchecked_U32(target + 12 * 4) >> 24) == GE_CMD_RET &&
 			(gstate.boneMatrixNumber & 0x00FFFFFF) <= 96 - 12) {
 			// Yep, pretty sure this is a bone matrix call.  Double check stall first.
 			if (target > currentList->stall || target + 12 * 4 < currentList->stall) {
@@ -1069,7 +1069,7 @@ void GPUCommon::Execute_Ret(u32 op, u32 diff) {
 		UpdatePC(currentList->pc, target - 4);
 		currentList->pc = target - 4;
 #ifdef _DEBUG
-		if (!Memory::IsValidAddress(currentList->pc)) {
+		if (!IsValidAddress(currentList->pc)) {
 			ERROR_LOG(Log::G3D, "Invalid DL PC %08x on return", currentList->pc);
 			UpdateState(GPUSTATE_ERROR);
 		}
@@ -1083,7 +1083,7 @@ void GPUCommon::Execute_End(u32 op, u32 diff) {
 		Flush();
 	}
 
-	const u32 prev = Memory::ReadUnchecked_U32(currentList->pc - 4);
+	const u32 prev = ReadUnchecked_U32(currentList->pc - 4);
 	UpdatePC(currentList->pc, currentList->pc);
 	// Count in a few extra cycles on END.
 	cyclesExecuted += 60;
@@ -1150,7 +1150,7 @@ void GPUCommon::Execute_End(u32 op, u32 diff) {
 						targetType = "origin";
 					}
 
-					if (!Memory::IsValidAddress(target)) {
+					if (!IsValidAddress(target)) {
 						ERROR_LOG(Log::G3D, "Signal with Jump (%s): bad address. signal/end: %04x %04x", targetType, signal, enddata);
 						UpdateState(GPUSTATE_ERROR);
 					} else {
@@ -1179,7 +1179,7 @@ void GPUCommon::Execute_End(u32 op, u32 diff) {
 
 					if (currentList->stackptr == ARRAY_SIZE(currentList->stack)) {
 						ERROR_LOG(Log::G3D, "Signal with Call (%s): stack full. signal/end: %04x %04x", targetType, signal, enddata);
-					} else if (!Memory::IsValidAddress(target)) {
+					} else if (!IsValidAddress(target)) {
 						ERROR_LOG(Log::G3D, "Signal with Call (%s): bad address. signal/end: %04x %04x", targetType, signal, enddata);
 						UpdateState(GPUSTATE_ERROR);
 					} else {
@@ -1251,8 +1251,8 @@ void GPUCommon::Execute_End(u32 op, u32 diff) {
 				currentList->pendingInterrupt = true;
 			} else {
 				// No interrupt to wait for, so this is it.
-				if (currentList->started && Memory::IsValidRange(currentList->context, 512 * sizeof(u32))) {
-					gstate.Restore((u32_le *)Memory::GetPointerWriteUnchecked(currentList->context));
+				if (currentList->started && IsValidRange(currentList->context, 512 * sizeof(u32))) {
+					gstate.Restore((u32_le *)GetPointerWriteUnchecked(currentList->context));
 					ReapplyGfxState();
 					// Don't restore the context again.
 					currentList->started = false;
@@ -1274,8 +1274,8 @@ void GPUCommon::Execute_End(u32 op, u32 diff) {
 // A list dropped on an error still has to complete like a finished one, or its ID is never freed and
 // sceGeListSync on it never returns.
 void GPUCommon::CompleteFailedList(DisplayList &list) {
-	if (list.started && Memory::IsValidRange(list.context, 512 * sizeof(u32))) {
-		gstate.Restore((u32_le *)Memory::GetPointerWriteUnchecked(list.context));
+	if (list.started && IsValidRange(list.context, 512 * sizeof(u32))) {
+		gstate.Restore((u32_le *)GetPointerWriteUnchecked(list.context));
 		ReapplyGfxState();
 		list.started = false;
 	}
@@ -1302,23 +1302,23 @@ void GPUCommon::Execute_BoundingBox(u32 op, u32 diff) {
 	const VertexDecoder *dec = drawEngineCommon_->GetVertexDecoder(vertType);
 	int bytesRead = (useInds ? 1 : dec->VertexSize()) * count;
 
-	if (!Memory::IsValidRange(gstate_c.vertexAddr, bytesRead)) {
+	if (!IsValidRange(gstate_c.vertexAddr, bytesRead)) {
 		ERROR_LOG_ONCE(boundingbox, Log::G3D, "Bad bounding box data: %06x", count);
 		// Data seems invalid. Let's assume the box test passed.
 		currentList->bboxResult = true;
 		return;
 	}
-	const void *control_points = Memory::GetPointerUnchecked(gstate_c.vertexAddr);  // we checked the range above.
+	const void *control_points = GetPointerUnchecked(gstate_c.vertexAddr);  // we checked the range above.
 
 	const void *inds = nullptr;
 	if (useInds) {
 		const int indexSizeShift = ((vertType & GE_VTYPE_IDX_MASK) >> GE_VTYPE_IDX_SHIFT) - 1;
-		if (!Memory::IsValidRange(gstate_c.indexAddr, count << indexSizeShift)) {
+		if (!IsValidRange(gstate_c.indexAddr, count << indexSizeShift)) {
 			ERROR_LOG_ONCE(boundingboxInds, Log::G3D, "Invalid inds in bounding box check");
 			currentList->bboxResult = true;
 			return;
 		}
-		inds = Memory::GetPointerUnchecked(gstate_c.indexAddr);
+		inds = GetPointerUnchecked(gstate_c.indexAddr);
 	}
 
 	UpdateMatrixProducts();
@@ -1528,7 +1528,7 @@ struct DisplayList_v2 {
 	bool interruptsEnabled;
 	bool pendingInterrupt;
 	bool started;
-	PSPPointer<u32_le> context;
+	u32 context;
 	u32 offsetAddr;
 	bool bboxResult;
 };
@@ -1696,8 +1696,8 @@ void GPUCommon::InterruptEnd(int listid) {
 	dl.pendingInterrupt = false;
 	// TODO: Unless the signal handler could change it?
 	if (dl.state == PSP_GE_DL_STATE_COMPLETED || dl.state == PSP_GE_DL_STATE_NONE) {
-		if (dl.started && Memory::IsValidRange(dl.context, 512 * sizeof(u32))) {
-			gstate.Restore((u32_le *)Memory::GetPointerWriteUnchecked(dl.context));
+		if (dl.started && IsValidRange(dl.context, 512 * sizeof(u32))) {
+			gstate.Restore((u32_le *)GetPointerWriteUnchecked(dl.context));
 			ReapplyGfxState();
 		}
 		// Make sure the list isn't still queued since it's now completed.
@@ -1767,10 +1767,10 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 	const uint32_t dstSize = ((height - 1) * dstStride) + width * bpp;
 
 	bool srcDstOverlap = src + srcSize > dst && dst + dstSize > src;
-	bool srcValid = Memory::IsValidRange(src, srcSize);
-	bool dstValid = Memory::IsValidRange(dst, dstSize);
-	bool srcWraps = Memory::IsVRAMAddress(srcBasePtr) && !srcValid;
-	bool dstWraps = Memory::IsVRAMAddress(dstBasePtr) && !dstValid;
+	bool srcValid = IsValidRange(src, srcSize);
+	bool dstValid = IsValidRange(dst, dstSize);
+	bool srcWraps = IsVRAMAddress(srcBasePtr) && !srcValid;
+	bool dstWraps = IsVRAMAddress(dstBasePtr) && !dstValid;
 
 	// Tell the framebuffer manager to take action if possible. If it does the entire thing, let's just return.
 	if (!framebufferManager_ || !framebufferManager_->NotifyBlockTransferBefore(dstBasePtr, dstStride, dstX, dstY, srcBasePtr, srcStride, srcX, srcY, width, height, bpp, skipDrawReason)) {
@@ -1784,8 +1784,8 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 			u32 dstLineStartAddr = dstBasePtr + (dstY * dstStride + dstX) * bpp;
 			u32 bytesToCopy = width * height * bpp;
 
-			const u8 *srcp = Memory::GetPointerOrException(srcLineStartAddr);
-			u8 *dstp = Memory::GetPointerWriteOrException(dstLineStartAddr);
+			const u8 *srcp = GetPointerOrException(srcLineStartAddr);
+			u8 *dstp = GetPointerWriteOrException(dstLineStartAddr);
 			memcpy(dstp, srcp, bytesToCopy);
 
 		} else if ((srcDstOverlap || srcWraps || dstWraps) && (srcValid || srcWraps) && (dstValid || dstWraps)) {
@@ -1793,8 +1793,8 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 			// This should be uncommon so it's the slowest path.
 			u32 bytesToCopy = width * bpp;
 			auto memmoveAt = [](u32 d, u32 s, u32 sz) {
-				const u8 *srcp = Memory::GetPointerOrException(s);
-				u8 *dstp = Memory::GetPointerWriteOrException(d);
+				const u8 *srcp = GetPointerOrException(s);
+				u8 *dstp = GetPointerWriteOrException(d);
 				memmove(dstp, srcp, sz);
 
 			};
@@ -1808,12 +1808,12 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 				if ((dstLineStartAddr & 0x04800000) == 0x04800000)
 					dstLineStartAddr &= ~0x00800000;
 				// These flags mean there's a wrap inside this line.
-				bool srcLineWrap = !Memory::IsValidRange(srcLineStartAddr, bytesToCopy);
-				bool dstLineWrap = !Memory::IsValidRange(dstLineStartAddr, bytesToCopy);
+				bool srcLineWrap = !IsValidRange(srcLineStartAddr, bytesToCopy);
+				bool dstLineWrap = !IsValidRange(dstLineStartAddr, bytesToCopy);
 
 				if (!srcLineWrap && !dstLineWrap) {
-					const u8 *srcp = Memory::GetPointerOrException(srcLineStartAddr);
-					u8 *dstp = Memory::GetPointerWriteOrException(dstLineStartAddr);
+					const u8 *srcp = GetPointerOrException(srcLineStartAddr);
+					u8 *dstp = GetPointerWriteOrException(dstLineStartAddr);
 					for (u32 i = 0; i < bytesToCopy; i += 64) {
 						u32 chunk = i + 64 > bytesToCopy ? bytesToCopy - i : 64;
 						memmove(dstp + i, srcp + i, chunk);
@@ -1826,8 +1826,8 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 					u32 dstLinePos = dstLineStartAddr;
 					for (u32 i = 0; i < bytesToCopy; i += 64) {
 						u32 chunk = i + 64 > bytesToCopy ? bytesToCopy - i : 64;
-						u32 srcValid = Memory::ClampValidSizeAt(srcLinePos, chunk);
-						u32 dstValid = Memory::ClampValidSizeAt(dstLinePos, chunk);
+						u32 srcValid = ClampValidSizeAt(srcLinePos, chunk);
+						u32 dstValid = ClampValidSizeAt(dstLinePos, chunk);
 
 						// First chunk, for which both are valid.
 						u32 bothSize = std::min(srcValid, dstValid);
@@ -1866,8 +1866,8 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 				u32 srcLineStartAddr = srcBasePtr + ((y + srcY) * srcStride + srcX) * bpp;
 				u32 dstLineStartAddr = dstBasePtr + ((y + dstY) * dstStride + dstX) * bpp;
 
-				const u8 *srcp = Memory::GetPointerOrException(srcLineStartAddr);
-				u8 *dstp = Memory::GetPointerWriteOrException(dstLineStartAddr);
+				const u8 *srcp = GetPointerOrException(srcLineStartAddr);
+				u8 *dstp = GetPointerWriteOrException(dstLineStartAddr);
 				memcpy(dstp, srcp, bytesToCopy);
 
 			}
@@ -1913,15 +1913,15 @@ bool GPUCommon::PerformMemoryCopy(u32 dest, u32 src, int size, GPUCopyFlag flags
 	}
 
 	// If dest is not a valid address, just ignore.
-	if (!Memory::IsValidAddress(dest)) {
+	if (!IsValidAddress(dest)) {
 		_dbg_assert_msg_(false, "Invalid address for PerformMemorySet: %08x, size %d", dest, size);
 		return false;
 	}
 
 	// Check for invalid memory range. Should we reject? For now, let's clamp it.
-	if (Memory::ClampValidSizeAt(dest, size) < (u32)size) {
+	if (ClampValidSizeAt(dest, size) < (u32)size) {
 		ERROR_LOG_ONCE(invalidmemset, Log::G3D, "PerformMemorySet with invalid range: %08x, size %d", dest, size);
-		size = Memory::ClampValidSizeAt(dest, size);
+		size = ClampValidSizeAt(dest, size);
 	}
 
 	// Track stray copies of a framebuffer in RAM. MotoGP does this.
@@ -1930,8 +1930,8 @@ bool GPUCommon::PerformMemoryCopy(u32 dest, u32 src, int size, GPUCopyFlag flags
 			// We use matching values in PerformReadbackToMemory/PerformWriteColorFromMemory.
 			// Since they're identical we don't need to copy.
 			if (dest != src) {
-				if (Memory::IsValidRange(dest, size) && Memory::IsValidRange(src, size)) {
-					memcpy(Memory::GetPointerWriteUnchecked(dest), Memory::GetPointerUnchecked(src), size);
+				if (IsValidRange(dest, size) && IsValidRange(src, size)) {
+					memcpy(GetPointerWriteUnchecked(dest), GetPointerUnchecked(src), size);
 				}
 			}
 		}
@@ -1950,20 +1950,20 @@ bool GPUCommon::PerformMemorySet(u32 dest, u8 v, int size) {
 	}
 
 	// If dest is not a valid address, just ignore.
-	if (!Memory::IsValidAddress(dest)) {
+	if (!IsValidAddress(dest)) {
 		_dbg_assert_msg_(false, "Invalid address for PerformMemorySet: %08x, size %d", dest, size);
 		return false;
 	}
 
 	// Check for invalid memory range. Should we reject? For now, let's clamp it.
-	if (Memory::ClampValidSizeAt(dest, size) < (u32)size) {
+	if (ClampValidSizeAt(dest, size) < (u32)size) {
 		ERROR_LOG_ONCE(invalidmemset, Log::G3D, "PerformMemorySet with invalid range: %08x, size %d", dest, size);
-		size = Memory::ClampValidSizeAt(dest, size);
+		size = ClampValidSizeAt(dest, size);
 	}
 
 	// This may indicate a memset, usually to 0, of a framebuffer.
 	if (framebufferManager_->MayIntersectFramebufferColor(dest)) {
-		Memory::Memset(dest, v, size);
+		MemsetGuest(dest, v, size);
 		if (!framebufferManager_->NotifyFramebufferCopy(dest, dest, size, GPUCopyFlag::MEMSET, gstate_c.skipDrawReason)) {
 			InvalidateCache(dest, size, GPU_INVALIDATE_HINT);
 		}
@@ -1976,14 +1976,14 @@ bool GPUCommon::PerformMemorySet(u32 dest, u8 v, int size) {
 }
 
 bool GPUCommon::PerformReadbackToMemory(u32 dest, int size) {
-	if (Memory::IsVRAMAddress(dest)) {
+	if (IsVRAMAddress(dest)) {
 		return PerformMemoryCopy(dest, dest, size, GPUCopyFlag::FORCE_DST_MATCH_MEM);
 	}
 	return false;
 }
 
 bool GPUCommon::PerformWriteColorFromMemory(u32 dest, int size) {
-	if (Memory::IsVRAMAddress(dest)) {
+	if (IsVRAMAddress(dest)) {
 		return PerformMemoryCopy(dest, dest, size, GPUCopyFlag::FORCE_SRC_MATCH_MEM);
 	}
 	return false;
@@ -2004,7 +2004,7 @@ bool GPUCommon::WriteVideoTexture(u32 address, int stride, int width, int height
 
 void GPUCommon::PerformWriteFormattedFromMemory(u32 addr, int size, int frameWidth, GEBufferFormat format) {
 	NoteVideoRange(addr, (u32)size);
-	if (Memory::IsVRAMAddress(addr)) {
+	if (IsVRAMAddress(addr)) {
 		framebufferManager_->PerformWriteFormattedFromMemory(addr, size, frameWidth, format);
 	}
 	InvalidateCache(addr, size, GPU_INVALIDATE_SAFE);
@@ -2123,6 +2123,11 @@ void gpu_write_stencil(u32 address, int size) {
 
 void gpu_flush() {
 	gpu->Flush();
+}
+
+void gpu_flush_pending() {
+	if (gpu)
+		gpu->FlushPendingDrawing();
 }
 
 void gpu_memory_written(u32 address, int size) {

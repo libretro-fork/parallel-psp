@@ -17,8 +17,8 @@
 
 #include <algorithm>
 
+#include "Common/Data/Convert/SmallDataConvert.h"
 #include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/IR/IRFrontend.h"
 #include "Common/CPUDetect.h"
 

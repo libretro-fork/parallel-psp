@@ -20,7 +20,7 @@
 #if PPSSPP_ARCH(ARM64)
 
 #include <cstddef>
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/MIPSTables.h"
 #include "Core/MIPS/ARM64/Arm64IRJit.h"
 #include "Core/MIPS/ARM64/Arm64IRRegCache.h"
@@ -242,7 +242,7 @@ void Arm64JitBackend::CompIR_Interpret(IRInst inst) {
 	SaveStaticRegisters();
 	WriteDebugProfilerStatus(IRProfilerStatus::INTERPRET);
 	MOVI2R(X0, inst.constant);
-	QuickCallFunction(SCRATCH2_64, &MIPSInterpretTrampoline);
+	QuickCallFunction(SCRATCH2_64, &mips_interpret_current);
 	WriteDebugProfilerStatus(IRProfilerStatus::IN_JIT);
 	LoadStaticRegisters();
 }

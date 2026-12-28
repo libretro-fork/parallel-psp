@@ -18,10 +18,10 @@
 #include "ppsspp_config.h"
 #if PPSSPP_ARCH(ARM)
 
-#include "Core/MemMap.h"
+#include "Common/Data/Convert/SmallDataConvert.h"
+#include "Core/MemMapC.h"
 #include "Core/Config.h"
 #include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/ARM/ArmJit.h"
 #include "Core/MIPS/ARM/ArmRegCache.h"
 
@@ -121,8 +121,8 @@ namespace MIPSComp
 			bool isLeft = (o == 34 || o == 42);
 			MIPSOpcode nextOp = GetOffsetInstruction(1);
 			// Find a matching shift in opposite direction with opposite offset.
-			if (nextOp == (isLeft ? (op.encoding + (4<<26) - 3)
-				                  : (op.encoding - (4<<26) + 3)))
+			if (nextOp == (isLeft ? (op + (4<<26) - 3)
+				                  : (op - (4<<26) + 3)))
 			{
 				EatInstruction(nextOp);
 				nextOp = MIPSOpcode(((load ? 35 : 43) << 26) | ((isLeft ? nextOp : op) & 0x03FFFFFF)); //lw, sw
@@ -135,7 +135,7 @@ namespace MIPSComp
 		bool doCheck = false;
 		FixupBranch skip;
 
-		if (gpr.IsImm(rs) && Memory::IsValidAddress(iaddr)) {
+		if (gpr.IsImm(rs) && IsValidAddress(iaddr)) {
 			u32 addr = iaddr & 0x3FFFFFFF;
 			// Need to initialize since this only loads part of the register.
 			// But rs no longer matters (even if rs == rt) since we have the address.
@@ -326,7 +326,7 @@ namespace MIPSComp
 				}
 			}
 
-			if (gpr.IsImm(rs) && Memory::IsValidAddress(iaddr)) {
+			if (gpr.IsImm(rs) && IsValidAddress(iaddr)) {
 				// TODO: Avoid mapping a register for the "zero" register, use R0 instead.
 
 				// We can compute the full address at compile time. Kickass.

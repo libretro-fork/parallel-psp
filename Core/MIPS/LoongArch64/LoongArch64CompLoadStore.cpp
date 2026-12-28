@@ -15,7 +15,7 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/LoongArch64/LoongArch64Jit.h"
 #include "Core/MIPS/LoongArch64/LoongArch64RegCache.h"
 
@@ -52,7 +52,7 @@ int32_t LoongArch64JitBackend::AdjustForAddressOffset(LoongArch64Gen::LoongArch6
 	if (constant < -2048 || constant + range > 2047) {
 #ifdef MASKED_PSP_MEMORY
 		if (constant > 0)
-			constant &= Memory::MEMVIEW32_MASK;
+			constant &= MEMVIEW32_MASK;
 #endif
 		// It can't be this negative, must be a constant with top bit set.
 		if ((constant & 0xC0000000) == 0x80000000) {
@@ -77,7 +77,7 @@ void LoongArch64JitBackend::CompIR_Load(IRInst inst) {
 		// This will get changed by AdjustForAddressOffset.
 		addrReg = MEMBASEREG;
 #ifdef MASKED_PSP_MEMORY
-		inst.constant &= Memory::MEMVIEW32_MASK;
+		inst.constant &= MEMVIEW32_MASK;
 #endif
 	} else if (jo.cachePointers || regs_.IsGPRMappedAsPointer(inst.src1)) {
 		addrReg = regs_.MapGPRAsPointer(inst.src1);
@@ -150,7 +150,7 @@ void LoongArch64JitBackend::CompIR_FLoad(IRInst inst) {
 		// This will get changed by AdjustForAddressOffset.
 		addrReg = MEMBASEREG;
 #ifdef MASKED_PSP_MEMORY
-		inst.constant &= Memory::MEMVIEW32_MASK;
+		inst.constant &= MEMVIEW32_MASK;
 #endif
 	} else if (jo.cachePointers || regs_.IsGPRMappedAsPointer(inst.src1)) {
 		addrReg = regs_.MapGPRAsPointer(inst.src1);
@@ -183,7 +183,7 @@ void LoongArch64JitBackend::CompIR_VecLoad(IRInst inst) {
 		// This will get changed by AdjustForAddressOffset.
 		addrReg = MEMBASEREG;
 #ifdef MASKED_PSP_MEMORY
-		inst.constant &= Memory::MEMVIEW32_MASK;
+		inst.constant &= MEMVIEW32_MASK;
 #endif
 	} else if (jo.cachePointers || regs_.IsGPRMappedAsPointer(inst.src1)) {
 		addrReg = regs_.MapGPRAsPointer(inst.src1);
@@ -226,7 +226,7 @@ void LoongArch64JitBackend::CompIR_Store(IRInst inst) {
 		// This will get changed by AdjustForAddressOffset.
 		addrReg = MEMBASEREG;
 #ifdef MASKED_PSP_MEMORY
-		inst.constant &= Memory::MEMVIEW32_MASK;
+		inst.constant &= MEMVIEW32_MASK;
 #endif
 	} else if ((jo.cachePointers || regs_.IsGPRMappedAsPointer(inst.src1)) && inst.src3 != inst.src1) {
 		addrReg = regs_.MapGPRAsPointer(inst.src1);
@@ -272,7 +272,7 @@ void LoongArch64JitBackend::CompIR_CondStore(IRInst inst) {
 		// This will get changed by AdjustForAddressOffset.
 		addrReg = MEMBASEREG;
 #ifdef MASKED_PSP_MEMORY
-		inst.constant &= Memory::MEMVIEW32_MASK;
+		inst.constant &= MEMVIEW32_MASK;
 #endif
 	} else if ((jo.cachePointers || regs_.IsGPRMappedAsPointer(inst.src1)) && inst.src3 != inst.src1) {
 		addrReg = regs_.MapGPRAsPointer(inst.src1);
@@ -326,7 +326,7 @@ void LoongArch64JitBackend::CompIR_FStore(IRInst inst) {
 		// This will get changed by AdjustForAddressOffset.
 		addrReg = MEMBASEREG;
 #ifdef MASKED_PSP_MEMORY
-		inst.constant &= Memory::MEMVIEW32_MASK;
+		inst.constant &= MEMVIEW32_MASK;
 #endif
 	} else if (jo.cachePointers || regs_.IsGPRMappedAsPointer(inst.src1)) {
 		addrReg = regs_.MapGPRAsPointer(inst.src1);
@@ -359,7 +359,7 @@ void LoongArch64JitBackend::CompIR_VecStore(IRInst inst) {
 		// This will get changed by AdjustForAddressOffset.
 		addrReg = MEMBASEREG;
 #ifdef MASKED_PSP_MEMORY
-		inst.constant &= Memory::MEMVIEW32_MASK;
+		inst.constant &= MEMVIEW32_MASK;
 #endif
 	} else if (jo.cachePointers || regs_.IsGPRMappedAsPointer(inst.src1)) {
 		addrReg = regs_.MapGPRAsPointer(inst.src1);

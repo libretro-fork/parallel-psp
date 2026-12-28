@@ -19,10 +19,9 @@
 #if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
 
 #include "Core/Config.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Common/CommonTypes.h"
 #include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/x86/Jit.h"
 #include "Core/MIPS/x86/RegCache.h"
 
@@ -444,7 +443,7 @@ void Jit::Comp_mxc1(MIPSOpcode op) {
 			}
 			gpr.UnlockAll();
 		} else if (fs == 0) {
-			gpr.SetImm(rt, MIPSState::FCR0_VALUE);
+			gpr.SetImm(rt, MIPS_FCR0_VALUE);
 		} else {
 			Comp_Generic(op);
 		}

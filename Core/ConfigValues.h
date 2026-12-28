@@ -54,13 +54,6 @@ float Volume100ToMultiplier(int volume);
 // Used for migration from the old settings.
 int MultiplierToVolume100(float multiplier);
 
-enum class CPUCore {
-	INTERPRETER = 0,
-	JIT = 1,
-	IR_INTERPRETER = 2,
-	JIT_IR = 3,
-};
-
 enum {
 	ROTATION_AUTO = 0,
 	ROTATION_LOCKED_HORIZONTAL = 1,

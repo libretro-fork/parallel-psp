@@ -23,7 +23,7 @@
 #endif
 
 #include "Common/CPUDetect.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/IR/IRInst.h"
 #include "Core/MIPS/IR/IRAnalysis.h"
 #include "Core/MIPS/x86/X64IRRegCache.h"
@@ -379,7 +379,7 @@ void X64IRRegCache::AdjustNativeRegAsPtr(IRNativeReg nreg, bool state) {
 #if defined(MASKED_PSP_MEMORY)
 		// This destroys the value...
 		_dbg_assert_(!nr[nreg].isDirty);
-		emit_->AND(PTRBITS, ::R(r), Imm32(Memory::MEMVIEW32_MASK));
+		emit_->AND(PTRBITS, ::R(r), Imm32(MEMVIEW32_MASK));
 		emit_->ADD(PTRBITS, ::R(r), ImmPtr(g_memBase));
 #else
 		emit_->ADD(PTRBITS, ::R(r), ::R(MEMBASEREG));

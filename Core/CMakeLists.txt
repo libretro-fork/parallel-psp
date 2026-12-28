@@ -437,23 +437,21 @@ add_library(Core STATIC
 	FileLoaders/LocalFileLoader.c
 	FileLoaders/RamCachingFileLoader.c
 	FileLoaders/ZipFileLoader.c
-	MIPS/MIPS.cpp
+	MIPS/MIPS.c
 	MIPS/MIPS.h
 	MIPS/MIPSAnalyst.c
 	MIPS/MIPSAnalyst.h
 	MIPS/MIPSCode.h
-	MIPS/MIPSCodeUtils.h
-	MIPS/Interpreter.cpp
+	MIPS/Interpreter.c
 	MIPS/Interpreter.h
-	MIPS/InterpreterDispatch.cpp
-	MIPS/InterpreterDispatch.h
-	MIPS/InterpreterVFPU.cpp
-	MIPS/InterpreterVFPU.h
-	MIPS/MIPSTables.cpp
+	MIPS/InterpreterDispatch.c
+	MIPS/InterpreterVFPU.c
+	MIPS/MIPSTables.c
 	MIPS/MIPSTables.h
-	MIPS/MIPSVFPUUtils.cpp
+	MIPS/MIPSVFPUUtils.c
 	MIPS/MIPSVFPUUtils.h
 	MIPS/JitCommon/JitCommon.cpp
+	MIPS/JitCommon/JitC.h
 	MIPS/JitCommon/JitCommon.h
 	MIPS/JitCommon/JitBlockCache.cpp
 	MIPS/JitCommon/JitBlockCache.h
@@ -463,13 +461,11 @@ add_library(Core STATIC
 	LoadStore.h
 	MemFault.cpp
 	MemFault.h
-	MemMap.cpp
-	MemMap.h
+	MemMap.c
 	MemMapFunctions.c
-	MemMapHelpers.h
 	PSPLoaders.c
 	PSPLoaders.h
-	SaveState.cpp
+	SaveState.c
 	SaveState.h
 	System.cpp
 	System.h

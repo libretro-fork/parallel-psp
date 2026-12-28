@@ -17,7 +17,9 @@
 
 #include "ppsspp_config.h"
 
+#include <algorithm>
 #include <cstdlib>
+#include <vector>
 
 #include "Common/LogOnce.h"
 #include "Common/StringUtils.h"
@@ -25,12 +27,14 @@
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
 
+#include "Common/Data/Convert/SmallDataConvert.h"
 #include "Core/Config.h"
 
 #include "Core/MIPS/IR/IRJit.h"
+#include "Core/MIPS/JitCommon/JitBlockCache.h"
+#include "Core/MIPS/JitCommon/JitC.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
 #include "Core/MIPS/JitCommon/JitState.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/MIPSTables.h"
 
 #if PPSSPP_ARCH(ARM)
@@ -65,7 +69,7 @@ namespace MIPSComp {
 
 		// This is startDefaultPrefix. Writing false made a JIT loading the state assume an uneaten
 		// prefix for the rest of the session.
-		bool dummy = currentMIPS->HasDefaultPrefix();
+		bool dummy = mips_has_default_prefix(currentMIPS);
 		Do(p, dummy);
 		if (s >= 2) {
 			dummy = true;
@@ -75,7 +79,7 @@ namespace MIPSComp {
 
 	BranchInfo::BranchInfo(u32 pc, MIPSOpcode o, MIPSOpcode delayO, bool al, bool l)
 		: compilerPC(pc), op(o), delaySlotOp(delayO), likely(l), andLink(al) {
-		delaySlotInfo = MIPSGetInfo(delaySlotOp).value;
+		delaySlotInfo = mips_op_flags(delaySlotOp);
 		delaySlotIsBranch = (delaySlotInfo & (IS_JUMP | IS_CONDBRANCH)) != 0;
 	}
 
@@ -125,4 +129,146 @@ namespace MIPSComp {
 #endif
 	}
 
+}
+
+using namespace MIPSComp;
+
+static const MIPSCompileFunc compileFuncs[COMPILE_COUNT] = {
+	nullptr,
+#define COMPILE_FUNC(name) &MIPSFrontendInterface::Comp_##name,
+	COMPILE_LIST(COMPILE_FUNC)
+#undef COMPILE_FUNC
+};
+
+void MIPSCompileOp(MIPSOpcode op, MIPSFrontendInterface *jit) {
+	if (op == 0)
+		return;
+	const int index = mips_op_compile(op);
+	if (index < 0) {
+		// Any caught here are due to games crashing, due to cheats or bugs.
+		ERROR_LOG(Log::CPU, "MIPSCompileOp: Invalid instruction %08x", op);
+		return;
+	}
+	if (compileFuncs[index]) {
+		(jit->*compileFuncs[index])(op);
+	} else {
+		ERROR_LOG(Log::CPU, "MIPSCompileOp %08x failed", op);
+	}
+	if (mips_op_flags(op) & OUT_EAT_PREFIX)
+		jit->EatPrefix();
+}
+
+// What JitC.h has for the rest of the core.
+
+bool jit_exists() {
+	return jit != nullptr;
+}
+
+void jit_create(int core) {
+	switch (core) {
+	case CPU_CORE_JIT:
+	case CPU_CORE_JIT_IR:
+		jit = CreateNativeJit(&mipsr4k, core == CPU_CORE_JIT_IR);
+		break;
+	case CPU_CORE_IR_INTERPRETER:
+		jit = new IRJit(&mipsr4k, false);
+		break;
+	default:
+		jit = nullptr;
+		break;
+	}
+}
+
+void jit_destroy() {
+	JitInterface *old = jit;
+	jit = nullptr;
+	delete old;
+}
+
+void jit_run(u64 ticks) {
+	if (jit)
+		jit->RunLoopUntil(ticks);
+}
+
+void jit_invalidate(u32 address, u32 length) {
+	if (jit)
+		jit->InvalidateCacheAt(address, length);
+}
+
+void jit_clear() {
+	if (jit)
+		jit->ClearCache();
+}
+
+void jit_update_fcr31() {
+	if (jit)
+		jit->UpdateFCR31();
+}
+
+u32 jit_original_op(u32 op) {
+	return jit ? jit->GetOriginalOp(op) : op;
+}
+
+void jit_do_state(PointerWrap *p) {
+	if (jit)
+		jit->DoState(*p);
+	else
+		DoDummyJitState(*p);
+}
+
+static std::vector<u32> takenOutBlocks;
+
+void jit_take_out_blocks() {
+	if (jit)
+		takenOutBlocks = jit->SaveAndClearEmuHackOps();
+}
+
+void jit_put_back_blocks() {
+	if (jit)
+		jit->RestoreSavedEmuHackOps(takenOutBlocks);
+}
+
+// The jit's own state, as a savestate holds it.
+static std::vector<u8> JitStateBytes() {
+	u8 *ptr = nullptr;
+	PointerWrap measure(&ptr, PointerWrap::MODE_MEASURE);
+	jit->DoState(measure);
+	std::vector<u8> bytes(measure.Offset());
+	ptr = bytes.data();
+	PointerWrap write(&ptr, PointerWrap::MODE_WRITE);
+	jit->DoState(write);
+	return bytes;
+}
+
+// Of a load that keeps blocks: what they were made from, and what was assumed.
+static std::vector<uint64_t> loadCodeHashes;
+static std::vector<u8> loadAssumptions;
+static std::vector<u32> loadReplaced;
+
+static void AddReplaced(const int *replaced, int count) {
+	for (int i = 0; i < count; i += 2)
+		loadReplaced.push_back(replaced[i]);
+}
+
+// They are hashed over memory with no emuhacks here, and again once it is all in.
+bool jit_load_begin(const int *replaced, int count) {
+	JitBlockCache *blocks = jit ? jit->GetBlockCache() : nullptr;
+	if (!blocks)
+		return false;
+	loadReplaced.clear();
+	AddReplaced(replaced, count);
+	jit->SaveAndClearEmuHackOps();
+	loadCodeHashes = blocks->HashCodeForLoad();
+	loadAssumptions = JitStateBytes();
+	return true;
+}
+
+// All blocks go if the jit's own state (VFPU prefixes, rounding) changed, as do those over an address
+// replaced before or after the load.
+void jit_load_end(bool good, const int *replaced, int count) {
+	AddReplaced(replaced, count);
+	std::sort(loadReplaced.begin(), loadReplaced.end());
+	if (!good || JitStateBytes() != loadAssumptions
+		|| !jit->GetBlockCache()->KeepUnchangedAfterLoad(loadCodeHashes, loadReplaced))
+		jit->ClearCache();
 }

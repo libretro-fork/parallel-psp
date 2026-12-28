@@ -19,12 +19,11 @@
 
 #include "Common/LogOnce.h"
 #include "Core/Config.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/HLETables.h"
 
 #include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/MIPS/MIPSTables.h"
 
@@ -63,9 +62,9 @@ void IRFrontend::BranchRSRTComp(MIPSOpcode op, IRComparison cc, bool likely) {
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
 	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), false, likely);
-	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, branchInfo.delaySlotOp.encoding, rt, rs);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op, branchInfo.delaySlotOp, rt, rs);
 
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
+	js.downcountAmount += mips_op_cycles(branchInfo.delaySlotOp);
 
 	// Often, div/divu are followed by a likely "break" if the divisor was zero.
 	// Stalling is not really useful for us, so we optimize this out.
@@ -129,9 +128,9 @@ void IRFrontend::BranchRSZeroComp(MIPSOpcode op, IRComparison cc, bool andLink, 
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
 	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), andLink, likely);
-	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, branchInfo.delaySlotOp.encoding, rs, MIPS_REG_ZERO);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op, branchInfo.delaySlotOp, rs, MIPS_REG_ZERO);
 
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
+	js.downcountAmount += mips_op_cycles(branchInfo.delaySlotOp);
 
 	MIPSGPReg lhs = rs;
 	if (!branchInfo.delaySlotIsNice) {  // if likely, we don't need this
@@ -272,7 +271,7 @@ void IRFrontend::BranchVFPUFlag(MIPSOpcode op, IRComparison cc, bool likely) {
 
 	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), false, likely);
 
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
+	js.downcountAmount += mips_op_cycles(branchInfo.delaySlotOp);
 	ir.Write(IROp::VfpuCtrlToReg, IRTEMP_LHS, VFPU_CTRL_CC);
 
 	// Sometimes there's a VFPU branch in a delay slot (Disgaea 2: Dark Hero Days, Zettai Hero Project, La Pucelle)
@@ -330,7 +329,7 @@ void IRFrontend::Comp_Jump(MIPSOpcode op) {
 	u32 targetAddr = (GetCompilerPC() & 0xF0000000) | off;
 
 	// Might be a stubbed address or something?
-	if (!Memory::IsValidAddress(targetAddr)) {
+	if (!IsValidAddress(targetAddr)) {
 		// If preloading, flush - this block will likely be fixed later.
 		ERROR_LOG(Log::JIT, "Jump to invalid address: %08x", targetAddr);
 		// TODO: Mark this block dirty or something?  May be indication it will be changed by imports.
@@ -374,13 +373,13 @@ void IRFrontend::Comp_JumpReg(MIPSOpcode op) {
 	bool andLink = (op & 0x3f) == 9 && rd != MIPS_REG_ZERO;
 
 	MIPSOpcode delaySlotOp = GetOffsetInstruction(1);
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(delaySlotOp);
-	bool delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, delaySlotOp.encoding, rs, MIPS_REG_ZERO);
+	js.downcountAmount += mips_op_cycles(delaySlotOp);
+	bool delaySlotIsNice = mips_delay_slot_nice_reg(op, delaySlotOp, rs, MIPS_REG_ZERO);
 	if (andLink && rs == rd)
 		delaySlotIsNice = false;
 
 	int destReg;
-	if (mips_is_syscall(delaySlotOp.encoding)) {
+	if (mips_is_syscall(delaySlotOp)) {
 		ir.Write(IROp::SetPC, 0, rs);
 		if (andLink)
 			ir.WriteSetConstant(rd, GetCompilerPC() + 8);
@@ -444,9 +443,9 @@ void IRFrontend::Comp_Syscall(MIPSOpcode op) {
 	FlushAll();
 
 	RestoreRoundingMode();
-	const HLEFunction *func = GetSyscallFunctionData(op.encoding, js.compilerPC);
+	const HLEFunction *func = GetSyscallFunctionData(op, js.compilerPC);
 	if (func) {
-		ir.Write(IROp::Syscall, 0, 0, 0, op.encoding);
+		ir.Write(IROp::Syscall, 0, 0, 0, op);
 	} else {
 		ir.Write(IROp::SyscallUnresolved, 0, 0, 0, js.compilerPC);
 	}

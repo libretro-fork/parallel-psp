@@ -1279,10 +1279,10 @@ void DrawEngineCommon::FlushQueuedDepth() {
 			}
 		}
 		if (outVertCount > 0) {
-			if (!Memory::IsValid4AlignedAddress(draw.depthAddr)) {
+			if (!IsValid4AlignedAddress(draw.depthAddr)) {
 				continue;
 			}
-			u16 *depthPtr = (uint16_t *)Memory::GetPointerWriteUnchecked(draw.depthAddr);
+			u16 *depthPtr = (uint16_t *)GetPointerWriteUnchecked(draw.depthAddr);
 			DepthRasterScreenVerts(depthPtr, draw.depthStride, tx, ty, tz, outVertCount, draw, tileScissor, lowQ);
 		}
 	}

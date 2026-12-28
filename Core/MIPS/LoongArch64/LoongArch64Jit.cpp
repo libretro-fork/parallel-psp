@@ -16,7 +16,7 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include <cstddef>
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/MIPSTables.h"
 #include "Core/MIPS/LoongArch64/LoongArch64Jit.h"
 #include "Core/MIPS/LoongArch64/LoongArch64RegCache.h"
@@ -216,7 +216,7 @@ void LoongArch64JitBackend::CompIR_Interpret(IRInst inst) {
 	SaveStaticRegisters();
 	WriteDebugProfilerStatus(IRProfilerStatus::INTERPRET);
 	LI(R4, (int32_t)inst.constant);
-	QuickCallFunction((const u8 *)&MIPSInterpretTrampoline, SCRATCH2);
+	QuickCallFunction((const u8 *)&mips_interpret_current, SCRATCH2);
 	WriteDebugProfilerStatus(IRProfilerStatus::IN_JIT);
 	LoadStaticRegisters();
 }

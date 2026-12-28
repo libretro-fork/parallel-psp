@@ -18,7 +18,7 @@
 #include "ppsspp_config.h"
 #if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
 
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/x86/X64IRJit.h"
 #include "Core/MIPS/x86/X64IRRegCache.h"
 
@@ -53,13 +53,13 @@ Gen::OpArg X64JitBackend::PrepareSrc1Address(IRInst inst) {
 
 #ifdef MASKED_PSP_MEMORY
 	if (disp > 0)
-		disp &= Memory::MEMVIEW32_MASK;
+		disp &= MEMVIEW32_MASK;
 #endif
 
 	OpArg addrArg;
 	if (inst.src1 == MIPS_REG_ZERO) {
 #ifdef MASKED_PSP_MEMORY
-		disp &= Memory::MEMVIEW32_MASK;
+		disp &= MEMVIEW32_MASK;
 #endif
 #if PPSSPP_ARCH(AMD64)
 		addrArg = MDisp(MEMBASEREG, disp & 0x7FFFFFFF);
@@ -73,7 +73,7 @@ Gen::OpArg X64JitBackend::PrepareSrc1Address(IRInst inst) {
 		regs_.MapGPR(inst.src1);
 #ifdef MASKED_PSP_MEMORY
 		LEA(PTRBITS, SCRATCH1, MDisp(regs_.RX(inst.src1), disp));
-		AND(PTRBITS, R(SCRATCH1), Imm32(Memory::MEMVIEW32_MASK));
+		AND(PTRBITS, R(SCRATCH1), Imm32(MEMVIEW32_MASK));
 		addrArg = MDisp(SCRATCH1, (intptr_t)g_memBase);
 #else
 #if PPSSPP_ARCH(AMD64)

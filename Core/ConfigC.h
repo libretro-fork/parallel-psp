@@ -52,6 +52,14 @@ enum {
 	DUMP_PBP_ISO = 1 << 3
 };
 
+/* How the CPU is emulated */
+enum {
+	CPU_CORE_INTERPRETER    = 0,
+	CPU_CORE_JIT            = 1,
+	CPU_CORE_IR_INTERPRETER = 2,
+	CPU_CORE_JIT_IR         = 3
+};
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -103,6 +111,8 @@ bool config_dump_dir(char *out, size_t size);
 int config_disabled_hle(void);
 int config_forced_hle(void);
 bool config_replace_functions(void);
+/* The game's divisions by zero that it wants to know of stop it. */
+bool config_fpu_exception_traps(void);
 /* 660 for 6.60 */
 int config_firmware_version(void);
 bool config_wlan_enabled(void);

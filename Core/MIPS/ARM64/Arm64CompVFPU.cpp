@@ -27,12 +27,11 @@
 
 #include "Core/Compatibility.h"
 #include "Core/Config.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Common/LogOnce.h"
 #include "Core/System.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/MIPS/MIPSTables.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/ARM64/Arm64Jit.h"
 #include "Core/MIPS/ARM64/Arm64RegCache.h"
 
@@ -162,7 +161,7 @@ namespace MIPSComp {
 				// Prefix may say "z, z, z, z" but if this is a pair, we force to x.
 				// TODO: But some ops seem to use const 0 instead?
 				if (regnum >= n) {
-					WARN_LOG(Log::CPU, "JIT: Invalid VFPU swizzle: %08x : %d / %d at PC = %08x (%08x)", prefix, regnum, n, GetCompilerPC(), Memory::Read_Instruction(GetCompilerPC()).encoding);
+					WARN_LOG(Log::CPU, "JIT: Invalid VFPU swizzle: %08x : %d / %d at PC = %08x (%08x)", prefix, regnum, n, GetCompilerPC(), mips_instruction_at(GetCompilerPC(), false));
 					regnum = 0;
 				}
 
@@ -2155,13 +2154,13 @@ namespace MIPSComp {
 
 	static double SinCos(float angle) {
 		union { struct { float sin; float cos; }; double out; } sincos;
-		vfpu_sincos(angle, sincos.sin, sincos.cos);
+		vfpu_sincos(angle, &sincos.sin, &sincos.cos);
 		return sincos.out;
 	}
 
 	static double SinCosNegSin(float angle) {
 		union { struct { float sin; float cos; }; double out; } sincos;
-		vfpu_sincos(angle, sincos.sin, sincos.cos);
+		vfpu_sincos(angle, &sincos.sin, &sincos.cos);
 		sincos.sin = -sincos.sin;
 		return sincos.out;
 	}

@@ -25,10 +25,9 @@
 #include "Common/LogOnce.h"
 #include "Core/Config.h"
 #include "Core/Core.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 
 #include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/Interpreter.h"
 #include "Core/MIPS/MIPSTables.h"
 #include "Core/HLE/ReplaceTables.h"
@@ -54,7 +53,7 @@ ArmJit::ArmJit(MIPSState *mipsState) : blocks(mipsState, this), gpr(mipsState, &
 
 	INFO_LOG(Log::JIT, "ARM JIT initialized: %lld MB of code space", (long long)(GetSpaceLeft() / (1024 * 1024)));
 
-	js.startDefaultPrefix = mips_->HasDefaultPrefix();
+	js.startDefaultPrefix = mips_has_default_prefix(mips_);
 }
 
 ArmJit::~ArmJit() {
@@ -136,7 +135,7 @@ void ArmJit::InvalidateCacheAt(u32 em_address, int length) {
 }
 
 void ArmJit::EatInstruction(MIPSOpcode op) {
-	MIPSInfo info = MIPSGetInfo(op);
+	u64 info = mips_op_flags(op);
 	if (info & DELAYSLOT) {
 		ERROR_LOG_ONCE(ateDelaySlot, Log::JIT, "Ate a branch op.");
 	}
@@ -146,7 +145,7 @@ void ArmJit::EatInstruction(MIPSOpcode op) {
 
 	js.numInstructions++;
 	js.compilerPC += 4;
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(op);
+	js.downcountAmount += mips_op_cycles(op);
 }
 
 void ArmJit::CompileDelaySlot(int flags) {
@@ -168,7 +167,7 @@ void ArmJit::CompileDelaySlot(int flags) {
 }
 
 void ArmJit::Compile(u32 em_address) {
-	if (!Memory::IsValid4AlignedAddress(em_address)) {
+	if (!IsValid4AlignedAddress(em_address)) {
 		Core_ExecException(em_address, em_address, ExecExceptionType::JUMP);
 		return;
 	}
@@ -225,7 +224,7 @@ u32 ArmJit::GetCompilerPC() {
 }
 
 MIPSOpcode ArmJit::GetOffsetInstruction(int offset) {
-	return Memory::Read_Instruction(GetCompilerPC() + 4 * offset);
+	return mips_instruction_at(GetCompilerPC() + 4 * offset, false);
 }
 
 void ArmJit::DoJit(u32 em_address, JitBlock *b) {
@@ -270,12 +269,12 @@ void ArmJit::DoJit(u32 em_address, JitBlock *b) {
 	while (js.compiling)
 	{
 		gpr.SetCompilerPC(GetCompilerPC());  // Let it know for log messages
-		MIPSOpcode inst = Memory::Read_Opcode_JIT(GetCompilerPC());
-		//MIPSInfo info = MIPSGetInfo(inst);
+		MIPSOpcode inst = mips_instruction_at(GetCompilerPC(), false);
+		//u64 info = mips_op_flags(inst);
 		//if (info & IS_VFPU) {
 		//}
 
-		js.downcountAmount += MIPSGetInstructionCycleEstimate(inst);
+		js.downcountAmount += mips_op_cycles(inst);
 
 		MIPSCompileOp(inst, this);
 	
@@ -378,11 +377,11 @@ void ArmJit::Comp_ReplacementFunc(MIPSOpcode op)
 
 	// Inlined function calls (caught in jal) are handled differently.
 
-	int index = op.encoding & MIPS_EMUHACK_VALUE_MASK;
+	int index = op & MIPS_EMUHACK_VALUE_MASK;
 
 	const ReplacementTableEntry *entry = GetReplacementFunc(index);
 	if (!entry) {
-		ERROR_LOG_ONCE(replFunc, Log::HLE, "Invalid replacement op %08x at %08x", op.encoding, js.compilerPC);
+		ERROR_LOG_ONCE(replFunc, Log::HLE, "Invalid replacement op %08x at %08x", op, js.compilerPC);
 		return;
 	}
 
@@ -405,7 +404,7 @@ void ArmJit::Comp_ReplacementFunc(MIPSOpcode op)
 		// Compile the original instruction at this address.  We ignore cycles for hooks.
 		ApplyRoundingMode();
 		RestoreDowncount();
-		MIPSCompileOp(Memory::Read_Instruction(GetCompilerPC(), true), this);
+		MIPSCompileOp(mips_instruction_at(GetCompilerPC(), true), this);
 	} else {
 		ApplyRoundingMode();
 		RestoreDowncount();
@@ -430,7 +429,7 @@ void ArmJit::Comp_ReplacementFunc(MIPSOpcode op)
 void ArmJit::Comp_Generic(MIPSOpcode op)
 {
 	FlushAll();
-	MIPSInterpretFunc func = MIPSGetInterpretFunc(op);
+	mips_op_function_t func = mips_op_function(op);
 	if (func)
 	{
 		SaveDowncount();
@@ -438,13 +437,13 @@ void ArmJit::Comp_Generic(MIPSOpcode op)
 		RestoreRoundingMode();
 		gpr.SetRegImm(SCRATCHREG1, GetCompilerPC());
 		MovToPC(SCRATCHREG1);
-		gpr.SetRegImm(R0, op.encoding);
-		QuickCallFunction(R1, (void *)&MIPSInterpretTrampoline);
+		gpr.SetRegImm(R0, op);
+		QuickCallFunction(R1, (void *)&mips_interpret_current);
 		ApplyRoundingMode();
 		RestoreDowncount();
 	}
 
-	const MIPSInfo info = MIPSGetInfo(op);
+	const u64 info = mips_op_flags(op);
 	if ((info & IS_VFPU) != 0 && (info & VFPU_NO_PREFIX) == 0)
 	{
 		// If it does eat them, it'll happen in MIPSCompileOp().

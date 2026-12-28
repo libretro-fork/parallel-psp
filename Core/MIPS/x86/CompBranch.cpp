@@ -25,10 +25,9 @@
 #include "Common/LogOnce.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/HLETables.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 
 #include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/MIPS/MIPSTables.h"
 
@@ -81,8 +80,8 @@ static void JitBranchLog(MIPSOpcode op, u32 pc) {
 	currentMIPS->pc = pc;
 	currentMIPS->inDelaySlot = false;
 
-	MIPSInterpretFunc func = MIPSGetInterpretFunc(op);
-	MIPSInfo info = MIPSGetInfo(op);
+	mips_op_function_t func = mips_op_function(op);
+	u64 info = mips_op_flags(op);
 	func(currentMIPS, op);
 
 	// Branch taken, use nextPC.
@@ -104,13 +103,13 @@ static void JitBranchLog(MIPSOpcode op, u32 pc) {
 
 static void JitBranchLogMismatch(MIPSOpcode op, u32 pc)
 {
-	ERROR_LOG(Log::JIT, "Bad jump: %08x at %08x - int:%08x jit:%08x", op.encoding, pc, currentMIPS->intBranchExit, currentMIPS->jitBranchExit);
+	ERROR_LOG(Log::JIT, "Bad jump: %08x at %08x - int:%08x jit:%08x", op, pc, currentMIPS->intBranchExit, currentMIPS->jitBranchExit);
 }
 
 void Jit::BranchLog(MIPSOpcode op)
 {
 	FlushAll();
-	ABI_CallFunctionCC(thunks.ProtectFunction(&JitBranchLog), op.encoding, GetCompilerPC());
+	ABI_CallFunctionCC(thunks.ProtectFunction(&JitBranchLog), op, GetCompilerPC());
 }
 
 void Jit::BranchLogExit(MIPSOpcode op, u32 dest, bool useEAX)
@@ -121,7 +120,7 @@ void Jit::BranchLogExit(MIPSOpcode op, u32 dest, bool useEAX)
 	FixupBranch skip = J_CC(CC_E);
 
 	MOV(32, MIPSSTATE_VAR(jitBranchExit), destArg);
-	ABI_CallFunctionCC(thunks.ProtectFunction(&JitBranchLogMismatch), op.encoding, GetCompilerPC());
+	ABI_CallFunctionCC(thunks.ProtectFunction(&JitBranchLogMismatch), op, GetCompilerPC());
 	// Restore EAX, we probably ruined it.
 	if (useEAX)
 		MOV(32, R(EAX), MIPSSTATE_VAR(jitBranchExit));
@@ -248,7 +247,7 @@ void Jit::BranchRSRTComp(MIPSOpcode op, Gen::CCFlags cc, bool likely)
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
 	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), false, likely);
-	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, branchInfo.delaySlotOp.encoding, rt, rs);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op, branchInfo.delaySlotOp, rt, rs);
 	CONDITIONAL_NICE_DELAYSLOT;
 
 	bool immBranch = false;
@@ -269,7 +268,7 @@ void Jit::BranchRSRTComp(MIPSOpcode op, Gen::CCFlags cc, bool likely)
 		immBranchTaken = !immBranchNotTaken;
 	}
 
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
+	js.downcountAmount += mips_op_cycles(branchInfo.delaySlotOp);
 
 	u32 notTakenTarget = ResolveNotTakenTarget(branchInfo);
 	if (immBranch)
@@ -306,8 +305,8 @@ void Jit::BranchRSZeroComp(MIPSOpcode op, Gen::CCFlags cc, bool andLink, bool li
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
 	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), andLink, likely);
-	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, branchInfo.delaySlotOp.encoding, rs, MIPS_REG_ZERO);
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op, branchInfo.delaySlotOp, rs, MIPS_REG_ZERO);
+	js.downcountAmount += mips_op_cycles(branchInfo.delaySlotOp);
 	CONDITIONAL_NICE_DELAYSLOT;
 
 	bool immBranch = false;
@@ -329,7 +328,7 @@ void Jit::BranchRSZeroComp(MIPSOpcode op, Gen::CCFlags cc, bool andLink, bool li
 		immBranchTaken = !immBranchNotTaken;
 	}
 
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
+	js.downcountAmount += mips_op_cycles(branchInfo.delaySlotOp);
 
 	u32 notTakenTarget = ResolveNotTakenTarget(branchInfo);
 	if (immBranch)
@@ -400,10 +399,10 @@ void Jit::BranchFPFlag(MIPSOpcode op, Gen::CCFlags cc, bool likely)
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
 	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), false, likely);
-	branchInfo.delaySlotIsNice = mips_delay_slot_nice_fpu(branchInfo.delaySlotOp.encoding);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_fpu(branchInfo.delaySlotOp);
 	CONDITIONAL_NICE_DELAYSLOT;
 
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
+	js.downcountAmount += mips_op_cycles(branchInfo.delaySlotOp);
 	if (!likely && branchInfo.delaySlotIsNice && !branchInfo.delaySlotIsBranch)
 		CompileDelaySlot(DELAYSLOT_NICE);
 
@@ -446,10 +445,10 @@ void Jit::BranchVFPUFlag(MIPSOpcode op, Gen::CCFlags cc, bool likely)
 	// Sometimes there's a VFPU branch in a delay slot (Disgaea 2: Dark Hero Days, Zettai Hero Project, La Pucelle)
 	// The behavior is undefined - the CPU may take the second branch even if the first one passes.
 	// However, it does consistently try each branch, which these games seem to expect.
-	branchInfo.delaySlotIsNice = mips_delay_slot_nice_vfpu(branchInfo.delaySlotOp.encoding);
+	branchInfo.delaySlotIsNice = mips_delay_slot_nice_vfpu(branchInfo.delaySlotOp);
 	CONDITIONAL_NICE_DELAYSLOT;
 
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(branchInfo.delaySlotOp);
+	js.downcountAmount += mips_op_cycles(branchInfo.delaySlotOp);
 	if (!likely && branchInfo.delaySlotIsNice && !branchInfo.delaySlotIsBranch)
 		CompileDelaySlot(DELAYSLOT_NICE);
 
@@ -492,7 +491,7 @@ void Jit::Comp_Jump(MIPSOpcode op) {
 	u32 targetAddr = (GetCompilerPC() & 0xF0000000) | off;
 
 	// Might be a stubbed address or something?
-	if (!Memory::IsValidAddress(targetAddr) || (targetAddr & 3) != 0) {
+	if (!IsValidAddress(targetAddr) || (targetAddr & 3) != 0) {
 		if (js.nextExit == 0) {
 			ERROR_LOG(Log::JIT, "Jump to invalid address: %08x PC %08x RA %08x", targetAddr, GetCompilerPC(), currentMIPS->r[MIPS_REG_RA]);
 		} else {
@@ -543,14 +542,14 @@ void Jit::Comp_JumpReg(MIPSOpcode op) {
 	bool andLink = (op & 0x3f) == 9 && rd != MIPS_REG_ZERO;
 
 	MIPSOpcode delaySlotOp = GetOffsetInstruction(1);
-	js.downcountAmount += MIPSGetInstructionCycleEstimate(delaySlotOp);
-	bool delaySlotIsNice = mips_delay_slot_nice_reg(op.encoding, delaySlotOp.encoding, rs, MIPS_REG_ZERO);
+	js.downcountAmount += mips_op_cycles(delaySlotOp);
+	bool delaySlotIsNice = mips_delay_slot_nice_reg(op, delaySlotOp, rs, MIPS_REG_ZERO);
 	if (andLink && rs == rd)
 		delaySlotIsNice = false;
 	CONDITIONAL_NICE_DELAYSLOT;
 
 	X64Reg destReg = EAX;
-	if (mips_is_syscall(delaySlotOp.encoding))
+	if (mips_is_syscall(delaySlotOp))
 	{
 		// If this is a syscall, write the pc (for thread switching and other good reasons.)
 		gpr.MapReg(rs, true, false);
@@ -615,8 +614,8 @@ void Jit::Comp_JumpReg(MIPSOpcode op) {
 
 void Jit::Comp_Syscall(MIPSOpcode op)
 {
-	if (op.encoding == 0x03FFFFcc) {
-		WARN_LOG(Log::JIT, "Encountered bad syscall instruction at %08x (%08x)", js.compilerPC, op.encoding);
+	if (op == 0x03FFFFcc) {
+		WARN_LOG(Log::JIT, "Encountered bad syscall instruction at %08x (%08x)", js.compilerPC, op);
 	}
 
 	{
@@ -647,16 +646,16 @@ void Jit::Comp_Syscall(MIPSOpcode op)
 
 #ifdef USE_PROFILER
 	// When profiling, we can't skip CallSyscall, since it times syscalls.
-	ABI_CallFunctionC(&CallSyscall, op.encoding);
+	ABI_CallFunctionC(&CallSyscall, op);
 #else
 	// Skip the CallSyscall where possible.
-	const HLEFunction *func = GetSyscallFunctionData(op.encoding, js.compilerPC);
+	const HLEFunction *func = GetSyscallFunctionData(op, js.compilerPC);
 	if (func) {
-		void *quickFunc = (void *)GetQuickSyscallFunc(func, op.encoding);
+		void *quickFunc = (void *)GetQuickSyscallFunc(func, op);
 		if (quickFunc) {
 			ABI_CallFunctionP(quickFunc, (void *)func);
 		} else {
-			ABI_CallFunctionC(&CallSyscall, op.encoding);
+			ABI_CallFunctionC(&CallSyscall, op);
 		}
 	} else {
 		ABI_CallFunctionC(&CallSyscallUnresolvedAtPC, js.compilerPC);

@@ -242,13 +242,13 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 
 	// Default memory settings
 	// Seems to be the safest place currently..
-	Memory::g_MemorySize = Memory::RAM_NORMAL_SIZE; // 32 MB of ram by default
-	Memory::g_UserPartitionSize = 0;
+	g_MemorySize = RAM_NORMAL_SIZE; // 32 MB of ram by default
+	g_UserPartitionSize = 0;
 	char error[512] = "";
 
 	g_RemasterMode = false;
 	g_DoubleTextureCoordinates = false;
-	Memory::g_PSPModel = g_Config.iPSPModel;
+	g_PSPModel = g_Config.iPSPModel;
 
 	std::string geDumpDiscID;
 
@@ -299,17 +299,17 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 		// work this way (#8925). Map the memory, but don't grow the partition into it: MEMSIZE=1
 		// would, and the program would then overwrite its own heap and stacks.
 		// Homebrew is identified by the MG ("memory stick game") category, or no PARAM.SFO at all.
-		if (homebrew && Memory::g_PSPModel != PSP_MODEL_FAT && Memory::g_MemorySize == Memory::RAM_NORMAL_SIZE) {
+		if (homebrew && g_PSPModel != PSP_MODEL_FAT && g_MemorySize == RAM_NORMAL_SIZE) {
 			INFO_LOG(Log::Loader, "Homebrew PBP: mapping the PSP-2000 extra RAM, outside the user partition");
-			Memory::g_MemorySize = Memory::RAM_DOUBLE_SIZE;
-			Memory::g_UserPartitionSize = Memory::RAM_NORMAL_SIZE;
+			g_MemorySize = RAM_DOUBLE_SIZE;
+			g_UserPartitionSize = RAM_NORMAL_SIZE;
 		}
 		break;
 	}
 	case CONTENT_PSP_ELF:
-		if (Memory::g_PSPModel != PSP_MODEL_FAT) {
+		if (g_PSPModel != PSP_MODEL_FAT) {
 			INFO_LOG(Log::Loader, "ELF, using full PSP-2000 memory access");
-			Memory::g_MemorySize = Memory::RAM_DOUBLE_SIZE;
+			g_MemorySize = RAM_DOUBLE_SIZE;
 		}
 		break;
 	case CONTENT_GE_DUMP:
@@ -361,18 +361,13 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 	g_CoreParameter.compat.Load(discId);
 	ShowCompatWarnings(g_CoreParameter.compat);
 
-	// This must be before Memory::Init because plugins can override the memory size.
+	// This must be before mem_map_init because plugins can override the memory size.
 	if (type != CONTENT_GE_DUMP) {
 		plugins_init();
 	}
 
-	Memory::MemMapSetupFlags memMapFlags = Memory::MemMapSetupFlags::Default;
-	if (g_CoreParameter.compat.flags().NullPageValid) {
-		memMapFlags = Memory::MemMapSetupFlags::AllocNullPage;
-	}
-
 	// Initialize the memory map as early as possible (now that we've read the PARAM.SFO).
-	if (!Memory::Init(memMapFlags)) {
+	if (!mem_map_init(g_CoreParameter.compat.flags().NullPageValid)) {
 		// We're screwed.
 		*errorString = "Memory init failed";
 		return false;
@@ -391,7 +386,7 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 	}
 
 
-	mipsr4k.Reset();
+	mips_reset(g_CoreParameter.cpuCore);
 
 	coretiming_init();
 
@@ -455,7 +450,7 @@ static bool CPU_Init(const content_t &content, std::string *errorString) {
 		g_CoreParameter.gpuCore = GPUCORE_SOFTWARE;
 	}
 
-	InstallExceptionHandler(&Memory::HandleFault);
+	InstallExceptionHandler(&HandleFault);
 
 	return true;
 }
@@ -473,8 +468,8 @@ void CPU_Shutdown(bool success) {
 
 	pspfs_shutdown();  // This unmounts all filesystems.
 
-	mipsr4k.Shutdown();
-	Memory::Shutdown();
+	mips_shutdown();
+	mem_map_shutdown();
 	plugins_shutdown();
 
 	dump_disc_stop();

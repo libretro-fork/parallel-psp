@@ -20,7 +20,7 @@
 
 #include "Common/Log.h"
 #include "Core/CoreTimingC.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/x86/X64IRJit.h"
 #include "Core/MIPS/x86/X64IRRegCache.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
@@ -218,7 +218,7 @@ void X64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 			MovFromPC(SCRATCH1);
 			WriteDebugPC(SCRATCH1);
 #ifdef MASKED_PSP_MEMORY
-			AND(32, R(SCRATCH1), Imm32(Memory::MEMVIEW32_MASK));
+			AND(32, R(SCRATCH1), Imm32(MEMVIEW32_MASK));
 #endif
 			hooks_.dispatchFetch = GetCodePtr();
 #if PPSSPP_ARCH(X86)

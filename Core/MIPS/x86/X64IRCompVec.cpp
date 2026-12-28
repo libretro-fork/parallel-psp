@@ -20,7 +20,7 @@
 
 #include <algorithm>
 #include "Common/CPUDetect.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/x86/X64IRJit.h"
 #include "Core/MIPS/x86/X64IRRegCache.h"
 

@@ -18,7 +18,7 @@
 #include <climits>
 #include "Common/StringUtils.h"
 #include "Core/Core.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/MIPSTables.h"
 #include "Core/MIPS/IR/IRNativeCommon.h"
 
@@ -42,7 +42,7 @@ int IRNativeBackend::ReportBadAddress(uint32_t addr, uint32_t alignment, uint32_
 		return coreState != CORE_RUNNING_CPU ? 1 : 0;
 	};
 
-	if (!Memory::IsValidRange(addr, alignment)) {
+	if (!IsValidRange(addr, alignment)) {
 		MemoryExceptionType t = isWrite == 1 ? MemoryExceptionType::WRITE_WORD : MemoryExceptionType::READ_WORD;
 		if (alignment > 4)
 			t = isWrite ? MemoryExceptionType::WRITE_BLOCK : MemoryExceptionType::READ_BLOCK;

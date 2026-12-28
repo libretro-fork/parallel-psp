@@ -86,7 +86,7 @@ bool HasVideoMemory(u32 address, u32 size);
 bool HasVideoMemoryOwner(const void *owner);
 void ResetVideoMemory(void);
 
-/* Core/MemMap.cpp, which knows the views of it. */
+/* Core/MemMap.c, which knows the views of it. */
 bool ProtectVideoPages(u32 address, u32 size, bool protect);
 bool VideoGuestAddress(uintptr_t host_address, u32 *guest_address);
 

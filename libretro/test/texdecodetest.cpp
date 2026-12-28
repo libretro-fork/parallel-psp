@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "Core/Config.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "GPU/Common/TextureCacheCommon.h"
 #include "GPU/GPUState.h"
 
@@ -60,8 +60,8 @@ static void SetState(GETextureFormat fmt, GEPaletteFormat clutFmt, int wLog, int
 }
 
 int main() {
-	Memory::g_MemorySize = Memory::RAM_NORMAL_SIZE;
-	if (!Memory::Init(Memory::MemMapSetupFlags::Default)) {
+	g_MemorySize = RAM_NORMAL_SIZE;
+	if (!mem_map_init(false)) {
 		printf("texdecodetest: no memory map: FAIL\n");
 		return 1;
 	}
@@ -92,11 +92,11 @@ int main() {
 							const int rowBytes = bufw * bpp / 8;
 							const int rows = (h + 7) & ~7;
 							const u32 bytes = rowBytes * rows;
-							u8 *swz = Memory::GetPointerWriteUnchecked(swzAddr);
+							u8 *swz = GetPointerWriteUnchecked(swzAddr);
 							for (u32 i = 0; i < bytes; i++)
 								swz[i] = (u8)Next();
 							TestTexCache::Unswizzle(unswizzled.data(), rowBytes, swz, bufw, h, bpp == 4 ? 0 : bpp / 8);
-							memcpy(Memory::GetPointerWriteUnchecked(linAddr), unswizzled.data(), bytes);
+							memcpy(GetPointerWriteUnchecked(linAddr), unswizzled.data(), bytes);
 							cache.RandomClut();
 
 							const int outBpp = ((flagBits & 1) || fmt == GE_TFMT_8888 || fmt == GE_TFMT_CLUT32 || (clut && clutFmt == GE_CMODE_32BIT_ABGR8888)) ? 4 : 2;
@@ -152,6 +152,6 @@ int main() {
 			}
 		}
 	}
-	Memory::Shutdown();
+	mem_map_shutdown();
 	return bad ? 1 : 0;
 }

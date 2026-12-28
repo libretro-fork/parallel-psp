@@ -17,7 +17,7 @@
 
 #include "Common/Log.h"
 #include "Core/CoreTimingC.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/RiscV/RiscVJit.h"
 #include "Core/MIPS/RiscV/RiscVRegCache.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"

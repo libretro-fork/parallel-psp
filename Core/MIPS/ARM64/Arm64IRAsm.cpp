@@ -21,7 +21,7 @@
 
 #include "Common/Log.h"
 #include "Core/CoreTimingC.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/ARM64/Arm64IRJit.h"
 #include "Core/MIPS/ARM64/Arm64IRRegCache.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
@@ -196,7 +196,7 @@ void Arm64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 			MovFromPC(SCRATCH1);
 			WriteDebugPC(SCRATCH1);
 #ifdef MASKED_PSP_MEMORY
-			ANDI2R(SCRATCH1, SCRATCH1, Memory::MEMVIEW32_MASK);
+			ANDI2R(SCRATCH1, SCRATCH1, MEMVIEW32_MASK);
 #endif
 			hooks_.dispatchFetch = GetCodePtr();
 			LDR(SCRATCH1, MEMBASEREG, SCRATCH1_64);

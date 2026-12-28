@@ -19,7 +19,7 @@
 
 #include "Common/CPUDetect.h"
 #include "Common/Log.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/MIPS/ARM/ArmRegCacheFPU.h"
 #include "Core/MIPS/ARM/ArmJit.h"
@@ -558,11 +558,11 @@ ARMReg ArmRegCacheFPU::R(int mipsReg) {
 		return (ARMReg)(mr[mipsReg].reg + S0);
 	} else {
 		if (mipsReg < 32) {
-			ERROR_LOG(Log::JIT, "FReg %i not in ARM reg. compilerPC = %08x : %08x", mipsReg, js_->compilerPC, Memory::Read_Instruction(js_->compilerPC).encoding);
+			ERROR_LOG(Log::JIT, "FReg %i not in ARM reg. compilerPC = %08x : %08x", mipsReg, js_->compilerPC, mips_instruction_at(js_->compilerPC, false));
 		} else if (mipsReg < 32 + 128) {
-			ERROR_LOG(Log::JIT, "VReg %i not in ARM reg. compilerPC = %08x : %08x", mipsReg - 32, js_->compilerPC, Memory::Read_Instruction(js_->compilerPC).encoding);
+			ERROR_LOG(Log::JIT, "VReg %i not in ARM reg. compilerPC = %08x : %08x", mipsReg - 32, js_->compilerPC, mips_instruction_at(js_->compilerPC, false));
 		} else {
-			ERROR_LOG(Log::JIT, "Tempreg %i not in ARM reg. compilerPC = %08x : %08x", mipsReg - 128 - 32, js_->compilerPC, Memory::Read_Instruction(js_->compilerPC).encoding);
+			ERROR_LOG(Log::JIT, "Tempreg %i not in ARM reg. compilerPC = %08x : %08x", mipsReg - 128 - 32, js_->compilerPC, mips_instruction_at(js_->compilerPC, false));
 		}
 		return INVALID_REG;  // BAAAD
 	}
@@ -592,7 +592,8 @@ void ArmRegCacheFPU::QFlush(int quad) {
 	}
 
 	if (qr[quad].isDirty && !qr[quad].isTemp) {
-		INFO_LOG(Log::JIT, "Flushing Q%i (%s)", quad, GetVectorNotation(qr[quad].mipsVec, qr[quad].sz).c_str());
+		char name[8];
+		INFO_LOG(Log::JIT, "Flushing Q%i (%s)", quad, GetVectorNotation(name, qr[quad].mipsVec, qr[quad].sz));
 
 		ARMReg q = QuadAsQ(quad);
 		// Unlike reads, when writing to the register file we need to be careful to write the correct
@@ -855,7 +856,8 @@ ARMReg ArmRegCacheFPU::QMapReg(int vreg, VectorSize sz, int flags) {
 	// We didn't find the extra register, but we got a list of regs to flush. Flush 'em.
 	// Here we can check for opportunities to do a "transpose-flush" of row vectors, etc.
 	if (!quadsToFlush.empty()) {
-		INFO_LOG(Log::JIT, "New mapping %s collided with %d quads, flushing them.", GetVectorNotation(vreg, sz).c_str(), (int)quadsToFlush.size());
+		char name[8];
+		INFO_LOG(Log::JIT, "New mapping %s collided with %d quads, flushing them.", GetVectorNotation(name, vreg, sz), (int)quadsToFlush.size());
 	}
 	for (size_t i = 0; i < quadsToFlush.size(); i++) {
 		QFlush(quadsToFlush[i]);
@@ -947,7 +949,8 @@ ARMReg ArmRegCacheFPU::QMapReg(int vreg, VectorSize sz, int flags) {
 	qr[quad].isDirty = (flags & MAP_DIRTY) != 0;
 	qr[quad].spillLock = true;
 
-	INFO_LOG(Log::JIT, "Mapped Q%i to vfpu %i (%s), sz=%i, dirty=%i", quad, vreg, GetVectorNotation(vreg, sz).c_str(), (int)sz, qr[quad].isDirty);
+	char name[8];
+	INFO_LOG(Log::JIT, "Mapped Q%i to vfpu %i (%s), sz=%i, dirty=%i", quad, vreg, GetVectorNotation(name, vreg, sz), (int)sz, qr[quad].isDirty);
 	if (sz == V_Single || sz == V_Pair) {
 		return D_0(QuadAsQ(quad));
 	} else {

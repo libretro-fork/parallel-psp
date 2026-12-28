@@ -179,6 +179,7 @@ add_library(Common STATIC
 	Math/lin/matrix4x4.cpp
 	Math/lin/matrix4x4.h
 	Math/lin/vec3.h
+	Math/float_util.h
 	Math/math_util.h
 	Net/WebRequest.c
 	Net/WebRequest.h

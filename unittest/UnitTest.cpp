@@ -100,7 +100,7 @@
 #include "Core/Util/BlockAllocator.h"
 #include "Core/FileSystems/FileSystem.h"
 #include "Core/FileSystems/IsoImage.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/HLE/sceKernelMemory.h"
 #include "Core/HLE/sceCtrl.h"
 #include "Core/Util/PathUtil.h"
@@ -1602,34 +1602,34 @@ bool TestVFPUDot() {
 
 bool TestVFPUSinCos() {
 	float sine, cosine;
-	vfpu_sincos(0.0f, sine, cosine);
+	vfpu_sincos(0.0f, &sine, &cosine);
 	EXPECT_EQ_FLOAT(sine, 0.0f);
 	EXPECT_EQ_FLOAT(cosine, 1.0f);
-	vfpu_sincos(1.0f, sine, cosine);
+	vfpu_sincos(1.0f, &sine, &cosine);
 	EXPECT_APPROX_EQ_FLOAT(sine, 1.0f);
 	EXPECT_APPROX_EQ_FLOAT(cosine, 0.0f);
-	vfpu_sincos(2.0f, sine, cosine);
+	vfpu_sincos(2.0f, &sine, &cosine);
 	EXPECT_APPROX_EQ_FLOAT(sine, 0.0f);
 	EXPECT_APPROX_EQ_FLOAT(cosine, -1.0f);
-	vfpu_sincos(3.0f, sine, cosine);
+	vfpu_sincos(3.0f, &sine, &cosine);
 	EXPECT_APPROX_EQ_FLOAT(sine, -1.0f);
 	EXPECT_APPROX_EQ_FLOAT(cosine, 0.0f);
-	vfpu_sincos(4.0f, sine, cosine);
+	vfpu_sincos(4.0f, &sine, &cosine);
 	EXPECT_EQ_FLOAT(sine, 0.0f);
 	EXPECT_EQ_FLOAT(cosine, 1.0f);
-	vfpu_sincos(5.0f, sine, cosine);
+	vfpu_sincos(5.0f, &sine, &cosine);
 	EXPECT_APPROX_EQ_FLOAT(sine, 1.0f);
 	EXPECT_APPROX_EQ_FLOAT(cosine, 0.0f);
 
-	vfpu_sincos(-1.0f, sine, cosine);
+	vfpu_sincos(-1.0f, &sine, &cosine);
 	EXPECT_EQ_FLOAT(sine, -1.0f);
 	EXPECT_EQ_FLOAT(cosine, 0.0f);
-	vfpu_sincos(-2.0f, sine, cosine);
+	vfpu_sincos(-2.0f, &sine, &cosine);
 	EXPECT_EQ_FLOAT(sine, 0.0f);
 	EXPECT_EQ_FLOAT(cosine, -1.0f);
 
 	for (float angle = -10.0f; angle < 10.0f; angle += 0.1f) {
-		vfpu_sincos(angle, sine, cosine);
+		vfpu_sincos(angle, &sine, &cosine);
 		EXPECT_APPROX_EQ_FLOAT(sine, sinf(angle * M_PI_2));
 		EXPECT_APPROX_EQ_FLOAT(cosine, cosf(angle * M_PI_2));
 
@@ -1665,7 +1665,8 @@ bool TestVFPUMatrixTranspose() {
 
 // TODO: Hook this up again!
 void TestGetMatrix(int matrix, MatrixSize sz) {
-	INFO_LOG(Log::System, "Testing matrix %s", GetMatrixNotation(matrix, sz).c_str());
+	char name[8];
+	INFO_LOG(Log::System, "Testing matrix %s", GetMatrixNotation(name, matrix, sz));
 	u8 fullMatrix[16];
 
 	u8 cols[4];
@@ -1683,8 +1684,9 @@ void TestGetMatrix(int matrix, MatrixSize sz) {
 		// int rowName = GetRowName(matrix, sz, i, 0);
 		int colName = cols[i];
 		int rowName = rows[i];
-		INFO_LOG(Log::System, "Column %i: %s", i, GetVectorNotation(colName, vsz).c_str());
-		INFO_LOG(Log::System, "Row %i: %s", i, GetVectorNotation(rowName, vsz).c_str());
+		char name[8];
+		INFO_LOG(Log::System, "Column %i: %s", i, GetVectorNotation(name, colName, vsz));
+		INFO_LOG(Log::System, "Row %i: %s", i, GetVectorNotation(name, rowName, vsz));
 
 		u8 colRegs[4];
 		u8 rowRegs[4];
@@ -1825,7 +1827,7 @@ bool TestCLZ() {
 }
 
 static bool TestMemMap() {
-	Memory::g_MemorySize = Memory::RAM_DOUBLE_SIZE;
+	g_MemorySize = RAM_DOUBLE_SIZE;
 
 	enum class Flags {
 		NO_KERNEL = 0,
@@ -1837,8 +1839,8 @@ static bool TestMemMap() {
 		Flags flags;
 	};
 	static const Range ranges[] = {
-		{ 0x08000000, Memory::RAM_DOUBLE_SIZE, Flags::ALLOW_KERNEL },
-		{ 0x00010000, Memory::SCRATCHPAD_SIZE, Flags::NO_KERNEL },
+		{ 0x08000000, RAM_DOUBLE_SIZE, Flags::ALLOW_KERNEL },
+		{ 0x00010000, SCRATCHPAD_SIZE, Flags::NO_KERNEL },
 		{ 0x04000000, 0x00800000, Flags::NO_KERNEL },  // VRAM (although we don't take wrapping into account here...)
 	};
 	static const uint32_t extraBits[] = {
@@ -1852,40 +1854,40 @@ static bool TestMemMap() {
 		for (size_t i = 0; i < testBits; ++i) {
 			uint32_t base = range.base | extraBits[i];
 
-			EXPECT_TRUE(Memory::IsValidAddress(base));
-			EXPECT_TRUE(Memory::IsValidAddress(base + range.size - 1));
-			EXPECT_FALSE(Memory::IsValidAddress(base + range.size));
-			EXPECT_FALSE(Memory::IsValidAddress(base - 1));
+			EXPECT_TRUE(IsValidAddress(base));
+			EXPECT_TRUE(IsValidAddress(base + range.size - 1));
+			EXPECT_FALSE(IsValidAddress(base + range.size));
+			EXPECT_FALSE(IsValidAddress(base - 1));
 
-			EXPECT_EQ_HEX(Memory::ClampValidSizeAt(base, range.size), range.size);
-			EXPECT_EQ_HEX(Memory::ClampValidSizeAt(base, range.size + 1), range.size);
-			EXPECT_EQ_HEX(Memory::ClampValidSizeAt(base, range.size - 1), range.size - 1);
-			EXPECT_EQ_HEX(Memory::ClampValidSizeAt(base, 0), 0);
-			EXPECT_EQ_HEX(Memory::ClampValidSizeAt(base, 0x80000001), range.size);
-			EXPECT_EQ_HEX(Memory::ClampValidSizeAt(base, 0x40000001), range.size);
-			EXPECT_EQ_HEX(Memory::ClampValidSizeAt(base, 0x20000001), range.size);
-			EXPECT_EQ_HEX(Memory::ClampValidSizeAt(base, 0x10000001), range.size);
+			EXPECT_EQ_HEX(ClampValidSizeAt(base, range.size), range.size);
+			EXPECT_EQ_HEX(ClampValidSizeAt(base, range.size + 1), range.size);
+			EXPECT_EQ_HEX(ClampValidSizeAt(base, range.size - 1), range.size - 1);
+			EXPECT_EQ_HEX(ClampValidSizeAt(base, 0), 0);
+			EXPECT_EQ_HEX(ClampValidSizeAt(base, 0x80000001), range.size);
+			EXPECT_EQ_HEX(ClampValidSizeAt(base, 0x40000001), range.size);
+			EXPECT_EQ_HEX(ClampValidSizeAt(base, 0x20000001), range.size);
+			EXPECT_EQ_HEX(ClampValidSizeAt(base, 0x10000001), range.size);
 
-			EXPECT_EQ_HEX(Memory::ClampValidSizeAt(base + range.size - 0x10, 0x20000001), 0x10);
+			EXPECT_EQ_HEX(ClampValidSizeAt(base + range.size - 0x10, 0x20000001), 0x10);
 		}
 	}
 
-	EXPECT_FALSE(Memory::IsValidAddress(0x00015000));
-	EXPECT_FALSE(Memory::IsValidAddress(0x04900000));
-	EXPECT_EQ_HEX(Memory::ClampValidSizeAt(0x00015000, 4), 0);
-	EXPECT_EQ_HEX(Memory::ClampValidSizeAt(0x04900000, 4), 0);
+	EXPECT_FALSE(IsValidAddress(0x00015000));
+	EXPECT_FALSE(IsValidAddress(0x04900000));
+	EXPECT_EQ_HEX(ClampValidSizeAt(0x00015000, 4), 0);
+	EXPECT_EQ_HEX(ClampValidSizeAt(0x04900000, 4), 0);
 
 	// Test the regular kernel check
-	EXPECT_TRUE(Memory::IsKernelAddress(0x08002000));
-	EXPECT_TRUE(Memory::IsKernelAddress(0x08000000));  // to avoid our patches at the start of kernel ram
-	EXPECT_TRUE(Memory::IsKernelAddress(0x08300000));  // to avoid our patches at the start of kernel ram
-	EXPECT_FALSE(Memory::IsKernelAddress(0x08800000));  // to avoid our patches at the start of kernel ram
+	EXPECT_TRUE(IsKernelAddress(0x08002000));
+	EXPECT_TRUE(IsKernelAddress(0x08000000));  // to avoid our patches at the start of kernel ram
+	EXPECT_TRUE(IsKernelAddress(0x08300000));  // to avoid our patches at the start of kernel ram
+	EXPECT_FALSE(IsKernelAddress(0x08800000));  // to avoid our patches at the start of kernel ram
 
 	// Test the code kernel space hack.
-	EXPECT_TRUE(Memory::IsKernelCodeAddress(0x08002000));
-	EXPECT_FALSE(Memory::IsKernelCodeAddress(0x08000000));  // to avoid our patches at the start of kernel ram
-	EXPECT_TRUE(Memory::IsKernelCodeAddress(0x08300000));  // to avoid our patches at the start of kernel ram
-	EXPECT_FALSE(Memory::IsKernelCodeAddress(0x08800000));  // to avoid our patches at the start of kernel ram
+	EXPECT_TRUE(IsKernelCodeAddress(0x08002000));
+	EXPECT_FALSE(IsKernelCodeAddress(0x08000000));  // to avoid our patches at the start of kernel ram
+	EXPECT_TRUE(IsKernelCodeAddress(0x08300000));  // to avoid our patches at the start of kernel ram
+	EXPECT_FALSE(IsKernelCodeAddress(0x08800000));  // to avoid our patches at the start of kernel ram
 
 	return true;
 }

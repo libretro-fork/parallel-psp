@@ -105,9 +105,6 @@ Core/MIPS/IR/IRJit.cpp
 Core/MIPS/IR/IRNativeCommon.cpp
 Core/MIPS/IR/IRPassSimplify.cpp
 Core/MIPS/IR/IRRegCache.cpp
-Core/MIPS/Interpreter.cpp
-Core/MIPS/InterpreterDispatch.cpp
-Core/MIPS/InterpreterVFPU.cpp
 Core/MIPS/JitCommon/JitBlockCache.cpp
 Core/MIPS/JitCommon/JitCommon.cpp
 Core/MIPS/JitCommon/JitState.cpp
@@ -120,9 +117,6 @@ Core/MIPS/LoongArch64/LoongArch64CompSystem.cpp
 Core/MIPS/LoongArch64/LoongArch64CompVec.cpp
 Core/MIPS/LoongArch64/LoongArch64Jit.cpp
 Core/MIPS/LoongArch64/LoongArch64RegCache.cpp
-Core/MIPS/MIPS.cpp
-Core/MIPS/MIPSTables.cpp
-Core/MIPS/MIPSVFPUUtils.cpp
 Core/MIPS/RiscV/RiscVAsm.cpp
 Core/MIPS/RiscV/RiscVCompALU.cpp
 Core/MIPS/RiscV/RiscVCompBranch.cpp
@@ -152,8 +146,6 @@ Core/MIPS/x86/X64IRCompVec.cpp
 Core/MIPS/x86/X64IRJit.cpp
 Core/MIPS/x86/X64IRRegCache.cpp
 Core/MemFault.cpp
-Core/MemMap.cpp
-Core/SaveState.cpp
 Core/System.cpp
 Core/Util/PSARUnpack.cpp
 Core/Util/PathUtil.cpp

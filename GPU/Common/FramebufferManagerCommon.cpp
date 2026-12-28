@@ -138,7 +138,7 @@ bool FramebufferManagerCommon::PresentedThisFrame() const {
 
 void FramebufferManagerCommon::SetDisplayFramebuffer(u32 framebuf, u32 stride, GEBufferFormat format) {
 	displayFramebufPtr_ = framebuf & 0x3FFFFFFF;
-	if (Memory::IsVRAMAddress(displayFramebufPtr_))
+	if (IsVRAMAddress(displayFramebufPtr_))
 		displayFramebufPtr_ = framebuf & 0x041FFFFF;
 	displayStride_ = stride;
 	displayFormat_ = format;
@@ -146,7 +146,7 @@ void FramebufferManagerCommon::SetDisplayFramebuffer(u32 framebuf, u32 stride, G
 
 VirtualFramebuffer *FramebufferManagerCommon::GetVFBAt(u32 addr) const {
 	addr &= 0x3FFFFFFF;
-	if (Memory::IsVRAMAddress(addr))
+	if (IsVRAMAddress(addr))
 		addr &= 0x041FFFFF;
 	VirtualFramebuffer *match = nullptr;
 	for (auto vfb : vfbs_) {
@@ -162,7 +162,7 @@ VirtualFramebuffer *FramebufferManagerCommon::GetVFBAt(u32 addr) const {
 
 VirtualFramebuffer *FramebufferManagerCommon::GetExactVFB(u32 addr, int stride, GEBufferFormat format) const {
 	addr &= 0x3FFFFFFF;
-	if (Memory::IsVRAMAddress(addr))
+	if (IsVRAMAddress(addr))
 		addr &= 0x041FFFFF;
 	VirtualFramebuffer *newest = nullptr;
 	for (auto vfb : vfbs_) {
@@ -181,7 +181,7 @@ VirtualFramebuffer *FramebufferManagerCommon::GetExactVFB(u32 addr, int stride, 
 
 VirtualFramebuffer *FramebufferManagerCommon::ResolveVFB(u32 addr, int stride, GEBufferFormat format) {
 	addr &= 0x3FFFFFFF;
-	if (Memory::IsVRAMAddress(addr))
+	if (IsVRAMAddress(addr))
 		addr &= 0x041FFFFF;
 	// Find the newest one matching addr and stride.
 	VirtualFramebuffer *newest = nullptr;
@@ -542,7 +542,7 @@ VirtualFramebuffer *FramebufferManagerCommon::DoSetRenderFrameBuffer(Framebuffer
 		vfb->usageFlags = FB_USAGE_RENDER_COLOR;
 
 		u32 colorByteSize = vfb->BufferByteSize(RASTER_COLOR);
-		if (Memory::IsVRAMAddress(params.fb_address) && params.fb_address + colorByteSize > framebufColorRangeEnd_) {
+		if (IsVRAMAddress(params.fb_address) && params.fb_address + colorByteSize > framebufColorRangeEnd_) {
 			framebufColorRangeEnd_ = params.fb_address + colorByteSize;
 		}
 
@@ -663,8 +663,8 @@ void FramebufferManagerCommon::SetDepthFrameBuffer(bool isClearingDepth) {
 		// Might make this more generic and upload the whole depth buffer if we find it's needed for something.
 		if (newlyUsingDepth && draw_->GetDeviceCaps().fragmentShaderDepthWriteSupported) {
 			// Sanity check the depth buffer pointer.
-			if (Memory::IsValidRange(currentRenderVfb_->z_address, currentRenderVfb_->width * 2)) {
-				const u16 *src = (const u16 *)Memory::GetPointerUnchecked(currentRenderVfb_->z_address);
+			if (IsValidRange(currentRenderVfb_->z_address, currentRenderVfb_->width * 2)) {
+				const u16 *src = (const u16 *)GetPointerUnchecked(currentRenderVfb_->z_address);
 				DrawPixels(currentRenderVfb_, 0, 0, (const u8 *)src, GE_FORMAT_DEPTH16, currentRenderVfb_->z_stride, currentRenderVfb_->width, currentRenderVfb_->height, RASTER_DEPTH, "Depth Upload");
 			}
 		}
@@ -1177,7 +1177,7 @@ bool FramebufferManagerCommon::MaterializeVideo(void *owner) {
 	manager->FlushBeforeCopy();
 	const bool copied = manager->draw_->CopyFramebufferToMemory(vfb->fbo, Draw::Aspect::COLOR_BIT,
 		0, 0, vfb->width, vfb->height, Draw::DataFormat::R8G8B8A8_UNORM,
-		Memory::GetPointerWriteUnchecked(vfb->fb_address), vfb->fb_stride, Draw::ReadbackMode::BLOCK, "Video CPU access");
+		GetPointerWriteUnchecked(vfb->fb_address), vfb->fb_stride, Draw::ReadbackMode::BLOCK, "Video CPU access");
 	if (!copied) { manager->draw_->EndVideoMemoryAccess(temporaryFrame); return false; }
 	++gpuStats.perFrame.numVideoReadbacks;
 	vfb->videoCpuDirty = true;
@@ -1193,17 +1193,17 @@ void FramebufferManagerCommon::EnsureVideoCpuCurrent(VirtualFramebuffer *vfb) {
 	if (!vfb || !vfb->videoCpuDirty) return;
 	vfb->videoCpuDirty = false;
 	++gpuStats.perFrame.numVideoCpuUpdates;
-	DrawPixels(vfb, 0, 0, Memory::GetPointerUnchecked(vfb->fb_address), vfb->fb_format,
+	DrawPixels(vfb, 0, 0, GetPointerUnchecked(vfb->fb_address), vfb->fb_format,
 		vfb->fb_stride, vfb->width, vfb->height, RASTER_COLOR, "Video CPU update");
 }
 
 bool FramebufferManagerCommon::WriteVideoTexture(u32 address, int stride, int width, int height, Draw::Texture *texture) {
-	const bool linearVram = Memory::IsVRAMAddress(address) && !(address & 0x00200000);
-	if (!texture || !useBufferedRendering_ || !CanDeferVideoMemory() || (!Memory::IsRAMAddress(address) && !linearVram)
+	const bool linearVram = IsVRAMAddress(address) && !(address & 0x00200000);
+	if (!texture || !useBufferedRendering_ || !CanDeferVideoMemory() || (!IsRAMAddress(address) && !linearVram)
 		|| width <= 0 || height <= 0 || stride < width || stride > 2048 || height > 2048)
 		return false;
 	const u32 size = (u32)stride * height * 4;
-	if (!Memory::IsValidRange(address, size) || (linearVram && (uint64_t)video_memory_canonical(address) + size > 0x04200000)) return false;
+	if (!IsValidRange(address, size) || (linearVram && (uint64_t)video_memory_canonical(address) + size > 0x04200000)) return false;
 	VirtualFramebuffer *vfb = ResolveVFB(address, stride, GE_FORMAT_8888);
 	if (vfb && (vfb->renderScaleFactor != 1 || vfb->fb_stride != stride || vfb->height != height || vfb->width < width || vfb->width > stride))
 		return false;
@@ -1247,14 +1247,14 @@ bool FramebufferManagerCommon::WriteVideoTexture(u32 address, int stride, int wi
 void FramebufferManagerCommon::UpdateFromMemory(u32 addr, int size) {
 	// Take off the uncached flag from the address. Not to be confused with the start of VRAM.
 	addr &= 0x3FFFFFFF;
-	if (Memory::IsVRAMAddress(addr))
+	if (IsVRAMAddress(addr))
 		addr &= 0x041FFFFF;
 	// TODO: Could go through all FBOs, but probably not important?
 	// TODO: Could also check for inner changes, but video is most important.
 	// TODO: This shouldn't care if it's a display framebuf or not, should work exactly the same.
 	bool isDisplayBuf = addr == CurrentDisplayFramebufAddr() || addr == PrevDisplayFramebufAddr();
 	// TODO: Deleting the FBO is a heavy hammer solution, so let's only do it if it'd help.
-	if (!Memory::IsValidAddress(displayFramebufPtr_))
+	if (!IsValidAddress(displayFramebufPtr_))
 		return;
 
 	for (size_t i = 0; i < vfbs_.size(); ++i) {
@@ -1269,7 +1269,7 @@ void FramebufferManagerCommon::UpdateFromMemory(u32 addr, int size) {
 					// TODO: This doesn't seem quite right anymore.
 					fmt = displayFormat_;
 				}
-				DrawPixels(vfb, 0, 0, Memory::GetPointerUnchecked(addr), fmt, vfb->fb_stride, vfb->width, vfb->height, RASTER_COLOR, "UpdateFromMemory_DrawPixels");
+				DrawPixels(vfb, 0, 0, GetPointerUnchecked(addr), fmt, vfb->fb_stride, vfb->width, vfb->height, RASTER_COLOR, "UpdateFromMemory_DrawPixels");
 				SetColorUpdated(vfb, gstate_c.skipDrawReason);
 			} else {
 				INFO_LOG(Log::FrameBuf, "Invalidating FBO for %08x (%dx%d %s)", vfb->fb_address, vfb->width, vfb->height, GeBufferFormatToString(vfb->fb_format));
@@ -1789,10 +1789,10 @@ void FramebufferManagerCommon::PrepareCopyDisplayToOutput(const DisplayLayoutCon
 	}
 
 	if (!vfb) {
-		if (Memory::IsValidAddress(fbaddr)) {
+		if (IsValidAddress(fbaddr)) {
 			// The game is displaying something directly from RAM. In GTA, it's decoded video.
 			// If successful, this effectively calls presentation_->NotifyPresent();
-			if (!DrawFramebufferToOutput(config, Memory::GetPointerUnchecked(fbaddr), displayStride_, displayFormat_)) {
+			if (!DrawFramebufferToOutput(config, GetPointerUnchecked(fbaddr), displayStride_, displayFormat_)) {
 				// No framebuffer to display! Clear to black.
 				presentation_->SourceBlank();
 			}
@@ -2103,10 +2103,10 @@ static int ClampCopyRows(u32 srcAddr, int strideInBytes, int height, const char 
 		return 0;
 	}
 	const u32 needed = (u32)height * (u32)strideInBytes;
-	if (Memory::IsValidRange(srcAddr, needed)) {
+	if (IsValidRange(srcAddr, needed)) {
 		return height;
 	}
-	const int rows = (int)(Memory::MaxSizeAtAddress(srcAddr) / (u32)strideInBytes);
+	const int rows = (int)(MaxSizeAtAddress(srcAddr) / (u32)strideInBytes);
 	WARN_LOG_N_TIMES(fbcopyrange, 5, Log::FrameBuf, "%s: source %08x only has %d of %d rows mapped", tag, srcAddr, rows, height);
 	return std::min(rows, height);
 }
@@ -2119,9 +2119,9 @@ bool FramebufferManagerCommon::NotifyFramebufferCopy(u32 src, u32 dst, int size,
 	dst &= 0x3FFFFFFF;
 	src &= 0x3FFFFFFF;
 
-	if (Memory::IsVRAMAddress(dst))
+	if (IsVRAMAddress(dst))
 		dst &= 0x041FFFFF;
-	if (Memory::IsVRAMAddress(src))
+	if (IsVRAMAddress(src))
 		src &= 0x041FFFFF;
 
 	// TODO: Merge the below into FindTransferFramebuffer.
@@ -2347,7 +2347,7 @@ bool FramebufferManagerCommon::NotifyFramebufferCopy(u32 src, u32 dst, int size,
 		// TODO: Hot Shots Golf makes a lot of these during the "meter", to copy back the image to the screen, it copies line by line.
 		// We could collect these in a buffer and flush on the next draw, or something like that, to avoid that. The line copies cause
 		// awkward visual artefacts.
-		const u8 *srcBase = Memory::GetPointerUnchecked(src);
+		const u8 *srcBase = GetPointerUnchecked(src);
 		GEBufferFormat srcFormat = channel == RASTER_DEPTH ? GE_FORMAT_DEPTH16 : dstBuffer->fb_format;
 		// TODO: srcStride here looks suspicious! Actually the whole calculation does...
 		int srcStride = channel == RASTER_DEPTH ? dstBuffer->z_stride : dstBuffer->fb_stride;
@@ -2386,7 +2386,7 @@ std::string BlockTransferRect::ToString() const {
 // we have a compat flag and pretty limited functionality for that.
 bool FramebufferManagerCommon::FindTransferFramebuffer(u32 basePtr, int stride_pixels, int x_pixels, int y, int w_pixels, int h, int bpp, bool destination, BlockTransferRect *rect) {
 	basePtr &= 0x3FFFFFFF;
-	if (Memory::IsVRAMAddress(basePtr))
+	if (IsVRAMAddress(basePtr))
 		basePtr &= 0x041FFFFF;
 	rect->vfb = nullptr;
 
@@ -2531,7 +2531,7 @@ bool FramebufferManagerCommon::FindTransferFramebuffer(u32 basePtr, int stride_p
 		*rect = *best;
 		return true;
 	} else {
-		if (Memory::IsVRAMAddress(basePtr) && destination && h >= 128) {
+		if (IsVRAMAddress(basePtr) && destination && h >= 128) {
 			WARN_LOG_N_TIMES(nocands, 5, Log::FrameBuf, "Didn't find a destination candidate for %08x/%d/%d %d,%d %dx%d", basePtr, stride_pixels, bpp, x_pixels, y, w_pixels, h);
 		}
 		return false;
@@ -2548,7 +2548,7 @@ VirtualFramebuffer *FramebufferManagerCommon::CreateRAMFramebuffer(uint32_t fbAd
 	// create a new one each frame.
 	VirtualFramebuffer *vfb = new VirtualFramebuffer{};
 	vfb->fbo = nullptr;
-	uint32_t mask = Memory::IsVRAMAddress(fbAddress) ? 0x041FFFFF : 0x3FFFFFFF;
+	uint32_t mask = IsVRAMAddress(fbAddress) ? 0x041FFFFF : 0x3FFFFFFF;
 	if (format == GE_FORMAT_DEPTH16) {
 		vfb->fb_address = 0xFFFFFFFF;  // Invalid address
 		vfb->fb_stride = 0;
@@ -2664,11 +2664,11 @@ void FramebufferManagerCommon::ApplyClearToMemory(int x1, int y1, int x2, int y2
 		}
 	}
 
-	if (!Memory::IsValidAddress(gstate.getFrameBufAddress())) {
+	if (!IsValidAddress(gstate.getFrameBufAddress())) {
 		return;
 	}
 
-	u8 *addr = Memory::GetPointerWriteUnchecked(gstate.getFrameBufAddress());
+	u8 *addr = GetPointerWriteUnchecked(gstate.getFrameBufAddress());
 	const int bpp = BufferFormatBytesPerPixel(gstate_c.framebufFormat);
 
 	u32 clearBits = clearColor;
@@ -2750,7 +2750,7 @@ bool FramebufferManagerCommon::NotifyBlockTransferBefore(u32 dstBasePtr, int dst
 	}
 
 	// Skip checking if there's no framebuffers in that area. Make a special exception for obvious transfers to depth buffer, see issue #17878
-	bool dstDepthSwizzle = Memory::IsVRAMAddress(dstBasePtr) && ((dstBasePtr & 0x600000) == 0x600000);
+	bool dstDepthSwizzle = IsVRAMAddress(dstBasePtr) && ((dstBasePtr & 0x600000) == 0x600000);
 
 	if (!dstDepthSwizzle && !MayIntersectFramebufferColor(srcBasePtr) && !MayIntersectFramebufferColor(dstBasePtr)) {
 		return false;
@@ -2779,7 +2779,7 @@ bool FramebufferManagerCommon::NotifyBlockTransferBefore(u32 dstBasePtr, int dst
 		if (PSP_CoreParameter().compat.flags().BlockTransferAllowCreateFB ||
 			GetSkipGPUReadbackMode() == SkipGPUReadbackMode::COPY_TO_TEXTURE ||
 			(PSP_CoreParameter().compat.flags().IntraVRAMBlockTransferAllowCreateFB &&
-				(srcRect.vfb && Memory::IsVRAMAddress(srcRect.vfb->fb_address)) && Memory::IsVRAMAddress(dstBasePtr))) {
+				(srcRect.vfb && IsVRAMAddress(srcRect.vfb->fb_address)) && IsVRAMAddress(dstBasePtr))) {
 			GEBufferFormat ramFormat;
 			// Try to guess the appropriate format. We only know the bpp from the block transfer command (16 or 32 bit).
 			if (srcRect.channel == RASTER_COLOR) {
@@ -2938,7 +2938,7 @@ bool FramebufferManagerCommon::NotifyBlockTransferBefore(u32 dstBasePtr, int dst
 			WARN_LOG_ONCE(btud, Log::G3D, "Block transfer upload %08x -> %08x (%dx%d %d,%d bpp=%d %s)", srcBasePtr, dstBasePtr, width, height, dstX, dstY, bpp, RasterChannelToString(dstRect.channel));
 			FlushBeforeCopy();
 			const u32 srcStart = srcBasePtr + (srcX + srcY * srcStride) * bpp;
-			const u8 *srcBase = Memory::GetPointerUnchecked(srcStart);
+			const u8 *srcBase = GetPointerUnchecked(srcStart);
 			const int safeH = ClampCopyRows(srcStart, srcStride * bpp, dstRect.h, "BlockTransferUploadDepth");
 			if (safeH > 0)
 				DrawPixels(dstRect.vfb, dstX, dstY, srcBase, dstRect.vfb->Format(dstRect.channel), srcStride * bpp / 2, (int)(dstRect.w_bytes / 2), safeH, dstRect.channel, "BlockTransferCopy_DrawPixelsDepth");
@@ -2997,7 +2997,7 @@ void FramebufferManagerCommon::NotifyBlockTransferAfter(u32 dstBasePtr, int dstS
 		if (isPrevDisplayBuffer || isDisplayBuffer) {
 			FlushBeforeCopy();
 			// HACK
-			DrawFramebufferToOutput(displayLayoutConfigCopy_, Memory::GetPointerUnchecked(dstBasePtr), dstStride, displayFormat_);
+			DrawFramebufferToOutput(displayLayoutConfigCopy_, GetPointerUnchecked(dstBasePtr), dstStride, displayFormat_);
 			return;
 		}
 	}
@@ -3022,7 +3022,7 @@ void FramebufferManagerCommon::NotifyBlockTransferAfter(u32 dstBasePtr, int dstS
 			WARN_LOG_ONCE(btu, Log::G3D, "Block transfer upload %08x -> %08x (%dx%d %d,%d bpp=%d)", srcBasePtr, dstBasePtr, width, height, dstX, dstY, bpp);
 			FlushBeforeCopy();
 			const u32 srcStart = srcBasePtr + (srcX + srcY * srcStride) * bpp;
-			const u8 *srcBase = Memory::GetPointerUnchecked(srcStart);
+			const u8 *srcBase = GetPointerUnchecked(srcStart);
 
 			int dstBpp = BufferFormatBytesPerPixel(dstRect.vfb->fb_format);
 			float dstXFactor = (float)bpp / dstBpp;
@@ -3204,12 +3204,12 @@ void FramebufferManagerCommon::ReadbackFramebuffer(VirtualFramebuffer *vfb, int 
 	// Leave the gap between the end of the last line and the full stride.
 	const int dstSize = ((h - 1) * stride + w) * dstBpp;
 
-	if (!Memory::IsValidRange(fb_address + dstByteOffset, dstSize)) {
+	if (!IsValidRange(fb_address + dstByteOffset, dstSize)) {
 		ERROR_LOG(Log::G3D, "ReadbackFramebufferSync would write outside of memory, ignoring");
 		return;
 	}
 
-	u8 *destPtr = Memory::GetPointerWriteUnchecked(fb_address + dstByteOffset);
+	u8 *destPtr = GetPointerWriteUnchecked(fb_address + dstByteOffset);
 
 	// We always need to convert from the framebuffer native format.
 	// Right now that's always 8888.
@@ -3685,7 +3685,7 @@ static void ApplyKillzoneFramebufferSplit(FramebufferHeuristicParams *params, in
 		// Go deep, look at the vertices. Killzone-specific, of course.
 		margin = false;
 		if ((gstate.vertType & 0xFFFFFF) == 0x00800102) {  // through, u16, s16
-			u16 *vdata = (u16 *)Memory::GetPointerUnchecked(gstate_c.vertexAddr);
+			u16 *vdata = (u16 *)GetPointerUnchecked(gstate_c.vertexAddr);
 			int v0PosU = vdata[0];
 			int v0PosX = vdata[2];
 			if (v0PosX >= 480 && v0PosU < 480) {

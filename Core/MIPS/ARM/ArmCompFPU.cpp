@@ -18,10 +18,10 @@
 #include "ppsspp_config.h"
 #if PPSSPP_ARCH(ARM)
 
+#include "Common/Data/Convert/SmallDataConvert.h"
 #include "Core/Config.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/MIPSTables.h"
 
 #include "Core/MIPS/ARM/ArmJit.h"
@@ -397,7 +397,7 @@ void ArmJit::Comp_mxc1(MIPSOpcode op)
 #endif
 			}
 		} else if (fs == 0) {
-			gpr.SetImm(rt, MIPSState::FCR0_VALUE);
+			gpr.SetImm(rt, MIPS_FCR0_VALUE);
 		} else {
 			// Unsupported regs are always 0.
 			gpr.SetImm(rt, 0);

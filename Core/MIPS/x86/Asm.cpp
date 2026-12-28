@@ -24,7 +24,7 @@
 #include "x64Emitter.h"
 
 #include "Core/Core.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/System.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/CoreTimingC.h"
@@ -154,7 +154,7 @@ void Jit::GenerateFixedCode(JitOptions &jo) {
 			dispatcherInEAXNoCheck = GetCodePtr();
 
 #ifdef MASKED_PSP_MEMORY
-			AND(32, R(EAX), Imm32(Memory::MEMVIEW32_MASK));
+			AND(32, R(EAX), Imm32(MEMVIEW32_MASK));
 #endif
 			dispatcherFetch = GetCodePtr();
 #if PPSSPP_ARCH(X86)

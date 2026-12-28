@@ -23,7 +23,7 @@
 #include "Common/MemoryUtil.h"
 #include "Common/CPUDetect.h"
 #include "Common/Arm64Emitter.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/Core.h"
 #include "Core/CoreTimingC.h"

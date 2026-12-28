@@ -19,7 +19,7 @@
 // In other words, PPSSPP_ARCH(ARM64) || DISASM_ALL.
 #if PPSSPP_ARCH(ARM64)
 
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/ARM64/Arm64IRJit.h"
 #include "Core/MIPS/ARM64/Arm64IRRegCache.h"
 
@@ -90,7 +90,7 @@ Arm64JitBackend::LoadStoreArg Arm64JitBackend::PrepareSrc1Address(IRInst inst) {
 		// The constant gets applied later.
 		addrArg.base = MEMBASEREG;
 #ifdef MASKED_PSP_MEMORY
-		imm &= Memory::MEMVIEW32_MASK;
+		imm &= MEMVIEW32_MASK;
 #endif
 	} else if (!jo.enablePointerify && readsFromSrc1) {
 #ifndef MASKED_PSP_MEMORY
@@ -106,7 +106,7 @@ Arm64JitBackend::LoadStoreArg Arm64JitBackend::PrepareSrc1Address(IRInst inst) {
 		if (!addrArg.useRegisterOffset) {
 			ADDI2R(SCRATCH1, regs_.MapGPR(inst.src1), imm, SCRATCH2);
 #ifdef MASKED_PSP_MEMORY
-			ANDI2R(SCRATCH1, SCRATCH1, Memory::MEMVIEW32_MASK, SCRATCH2);
+			ANDI2R(SCRATCH1, SCRATCH1, MEMVIEW32_MASK, SCRATCH2);
 #endif
 
 			addrArg.base = MEMBASEREG;
@@ -120,7 +120,7 @@ Arm64JitBackend::LoadStoreArg Arm64JitBackend::PrepareSrc1Address(IRInst inst) {
 	} else {
 		ADDI2R(SCRATCH1, regs_.MapGPR(inst.src1), imm, SCRATCH2);
 #ifdef MASKED_PSP_MEMORY
-		ANDI2R(SCRATCH1, SCRATCH1, Memory::MEMVIEW32_MASK, SCRATCH2);
+		ANDI2R(SCRATCH1, SCRATCH1, MEMVIEW32_MASK, SCRATCH2);
 #endif
 
 		addrArg.base = MEMBASEREG;
@@ -135,7 +135,7 @@ Arm64JitBackend::LoadStoreArg Arm64JitBackend::PrepareSrc1Address(IRInst inst) {
 #ifdef MASKED_PSP_MEMORY
 		// In case we have an address + offset reg.
 		if (imm > 0)
-			imm &= Memory::MEMVIEW32_MASK;
+			imm &= MEMVIEW32_MASK;
 #endif
 
 		int scale = IROpToByteWidth(inst.op);

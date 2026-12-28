@@ -19,7 +19,7 @@
 #if PPSSPP_ARCH(ARM64)
 
 #include "Common/Log.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/ARM64/Arm64RegCache.h"
 #include "Core/MIPS/ARM64/Arm64Jit.h"
 #include "Core/MIPS/MIPSAnalyst.h"

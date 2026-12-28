@@ -82,6 +82,7 @@
 #include "Core/HLE/sceVaudio.h"
 #include "Core/HLE/sceVideocodec.h"
 #include "Core/Util/PPGeDraw.h"
+#include "Core/SaveState.h"
 #include "GPU/GPUC.h"
 
 static bool is_running;

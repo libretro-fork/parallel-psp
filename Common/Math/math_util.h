@@ -7,6 +7,8 @@
 #include <cstring>
 #include <cstdint>
 
+#include "Common/Math/float_util.h"
+
 // Next power of 2 (NOTE: Not next multiple of a power of two, like the below function!)
 inline constexpr uint32_t RoundToNextPowerOf2(uint32_t v) {
 	v--;
@@ -76,59 +78,6 @@ union FP32 {
 struct FP16 {
 	uint16_t u;
 };
-
-inline bool my_isinf(float f) {
-	FP32 f2u;
-	f2u.f = f;
-	return f2u.u == 0x7f800000 ||
-		f2u.u == 0xff800000;
-}
-
-inline bool my_isnan(float f) {
-	FP32 f2u;
-	f2u.f = f;
-	// NaNs have non-zero mantissa
-	return ((f2u.u & 0x7F800000) == 0x7F800000) && (f2u.u & 0x7FFFFF);
-}
-
-inline bool my_isnanorinf(float f) {
-	FP32 f2u;
-	f2u.f = f;
-	// NaNs have non-zero mantissa, infs have zero mantissa. That is, we just ignore the mantissa here.
-	return ((f2u.u & 0x7F800000) == 0x7F800000);
-}
-
-inline int is_even(float d) {
-	float int_part;
-	modff(d / 2.0f, &int_part);
-	return 2.0f * int_part == d;
-}
-
-// Float to int the way the PSP's FPU does it: at or past the int32 range the result is the nearest
-// limit, and a NaN gives INT_MAX whatever its sign (cpu/fpu/roundmode). The plain cast is undefined
-// there, and x86 makes it INT_MIN. Takes a value that's already been rounded.
-inline int32_t SaturatedFloatToInt(double d) {
-	if (d >= 2147483648.0)
-		return 0x7FFFFFFF;
-	if (d <= -2147483648.0)
-		return (int32_t)0x80000000;
-	if (d != d)
-		return 0x7FFFFFFF;
-	return (int32_t)d;
-}
-
-// Rounds *.5 to closest even number
-inline double round_ieee_754(double d) {
-	float i = (float)floor(d);
-	d -= i;
-	if (d < 0.5f)
-		return i;
-	if (d > 0.5f)
-		return i + 1.0f;
-	if (is_even(i))
-		return i;
-	return i + 1.0f;
-}
 
 // magic code from ryg: http://fgiesen.wordpress.com/2012/03/28/half-to-float-done-quic/
 // See also SSE2 version: https://gist.github.com/rygorous/2144712

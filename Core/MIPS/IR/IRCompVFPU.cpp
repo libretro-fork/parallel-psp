@@ -22,10 +22,9 @@
 #include "Common/Math/math_util.h"
 #include "Core/Compatibility.h"
 #include "Core/Config.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/MIPS/MIPSTables.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/IR/IRFrontend.h"
 #include "Core/MIPS/IR/IRRegCache.h"
 #include "Common/LogOnce.h"
@@ -467,7 +466,7 @@ namespace MIPSComp {
 		if ((optype == LSVType::LVRQ || optype == LSVType::SVRQ) && opts.unalignedLoadStoreVec4) {
 			// We don't bother with an op for this, but we do fuse unaligned stores which happen.
 			MIPSOpcode nextOp = GetOffsetInstruction(1);
-			if ((nextOp.encoding ^ op.encoding) == 0x0000000E) {
+			if ((nextOp ^ op) == 0x0000000E) {
 				// Okay, it's an svr.q/svl.q pair, same registers.  Treat as lv.q/sv.q.
 				EatInstruction(nextOp);
 				optype = optype == LSVType::LVRQ ? LSVType::LVQ : LSVType::SVQ;

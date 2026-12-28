@@ -15,7 +15,7 @@
 
 #include "ppsspp_config.h"
 #include "Core/HW/VideoMemory.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/CoreParameter.h"
 #include "Core/System.h"
 #include "Core/MIPS/MIPS.h"
@@ -23,17 +23,14 @@
 
 bool TestVideoMemoryHost() {
 #if PPSSPP_VIDEO_MEMORY_FAULTS
-	EXPECT_TRUE(!Memory::IsActive());
-	const auto oldCore = PSP_CoreParameter().cpuCore;
-	const u32 oldSize = Memory::g_MemorySize;
-	PSP_CoreParameter().cpuCore = CPUCore::INTERPRETER;
-	Memory::g_MemorySize = Memory::RAM_NORMAL_SIZE;
-	EXPECT_TRUE(Memory::Init(Memory::MemMapSetupFlags::Default));
+	EXPECT_TRUE(!mem_map_active());
+	const u32 oldSize = g_MemorySize;
+	g_MemorySize = RAM_NORMAL_SIZE;
+	EXPECT_TRUE(mem_map_init(false));
 	struct Cleanup {
-		CPUCore core;
 		u32 size;
-		~Cleanup() { Memory::Shutdown(); PSP_CoreParameter().cpuCore = core; Memory::g_MemorySize = size; }
-	} cleanup{oldCore, oldSize};
+		~Cleanup() { mem_map_shutdown(); g_MemorySize = size; }
+	} cleanup{oldSize};
 	EXPECT_TRUE(CanDeferVideoMemory());
 	struct Pixels {
 		int copies = 0;
@@ -42,7 +39,7 @@ bool TestVideoMemoryHost() {
 			auto *pixels = (Pixels *)owner;
 			++pixels->copies;
 			for (int i = 0; i < 64; ++i)
-				Memory::WriteUnchecked_U32(0x12340000 + i, pixels->address + i * 4);
+				WriteUnchecked_U32(0x12340000 + i, pixels->address + i * 4);
 			return true;
 		}
 	} pixels;
@@ -59,8 +56,8 @@ bool TestVideoMemoryHost() {
 	*(u32 *)(g_memBase + (pixels.address | 0x40000000)) = 0x87654321;
 	EXPECT_TRUE(!HasVideoMemory(pixels.address, 1));
 	EXPECT_EQ_INT(pixels.copies, 5);
-	EXPECT_EQ_HEX(Memory::ReadUnchecked_U32(pixels.address), 0x87654321);
-	EXPECT_EQ_HEX(Memory::ReadUnchecked_U32(pixels.address + 4), 0x12340001);
+	EXPECT_EQ_HEX(ReadUnchecked_U32(pixels.address), 0x87654321);
+	EXPECT_EQ_HEX(ReadUnchecked_U32(pixels.address + 4), 0x12340001);
 	EXPECT_TRUE(TrackVideoMemory(pixels.address, 256, &pixels, Pixels::Materialize));
 	EXPECT_TRUE(PrepareVideoMemoryOverwrite(pixels.address, 256));
 	EXPECT_TRUE(!HasVideoMemory(pixels.address, 1));

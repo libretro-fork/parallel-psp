@@ -19,6 +19,8 @@
 
 #pragma once
 
+#include "ppsspp_config.h"
+
 #include <boolean.h>
 
 #include "Common/CommonTypes.h"
@@ -109,32 +111,79 @@ enum {
 #define MIPS_MAKE_SW(rt, rs, immval) (0xac000000 | ((rs) << 21) | ((rt) << 16) | (immval))
 #define MIPS_MAKE_BREAK(n) (((n) << 6) | 13)
 
-#ifdef __cplusplus
-class MIPSState;
-extern "C" {
+/* fcr0, which can only be read */
+#define MIPS_FCR0_VALUE 0x00003351
+
+/* Where the x86 jits put registers that they have no room for */
+#define NUM_X86_FPU_TEMPS 16
+
+/* Two of the registers have names for their bits as an integer. */
+#ifdef __GNUC__
+#define MIPS_ANONYMOUS_UNION __extension__ union
 #else
-/* The start of the class in MIPS.h, which checks it. */
+#define MIPS_ANONYMOUS_UNION union
+#endif
+
+/* The jits take offsets into this, and know that the registers up to fpcond come one after the
+ * other: the IR counts them from r[0]. */
 typedef struct MIPSState {
 	u32 r[32];
-	float f[32];
-	float v[128];
+	MIPS_ANONYMOUS_UNION {
+		float f[32];
+		u32 fi[32];
+		s32 fs[32];
+	};
+	/* In the order of voffset */
+	MIPS_ANONYMOUS_UNION {
+		float v[128];
+		u32 vi[128];
+	};
+	/* Temporaries of the jits aren't written back, so they have no place here. These are for the
+	 * IR interpreter, which needs some that stick around between ops: from index 192 on. */
 	u32 t[16];
+	/* If these get mysterious values, check the VFPU regcache code. From 208 on */
 	u32 vfpuCtrl[16];
-	float vt[16];
-	u32 padLoHi;
+	float vt[16];  /* 224 */
+	/* ARM64 wants lo and hi to be aligned to 64 bits. */
+	u32 padLoHi;   /* 240 */
 	u32 pc;
 	u32 lo;
 	u32 hi;
-	u32 fcr31;
-	u32 fpcond;
-	u32 other;
+	u32 fcr31;     /* the FPU's control register */
+	u32 fpcond;    /* its condition flag */
+	/* In states with the rest of a thread's */
+	u32 pad;
 	u32 nextPC;
+	/* Cycles until the next event. It is here for the jits to reach. */
 	int downcount;
 	bool inDelaySlot;
-	int llBit;
+	int llBit;     /* ll/sc */
+	u32 temp;      /* for the jits, when they need more registers than they have */
+	u32 mxcsrTemp;
+	u64 saved_flags;
+	/* Can be used to count basic blocks before crashes, etc. */
+	u32 debugCount;
+	/* For JitBranchLog */
+	u32 intBranchExit;
+	u32 jitBranchExit;
+	u32 savedPC;
+#ifdef _MSC_VER
+	__declspec(align(16)) u32 vcmpResult[4];
+#else
+	u32 vcmpResult[4] __attribute__((aligned(16)));
+#endif
+	float sincostemp[2];
+#if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
+	float tempValues[NUM_X86_FPU_TEMPS];
+#endif
 } MIPSState;
+
+#ifdef __cplusplus
+extern "C" {
 #endif
 
+extern MIPSState mipsr4k;
+/* The one that is being compiled or run */
 extern MIPSState *currentMIPS;
 
 /* The code in a range has changed: the jit forgets it before execution begins again. */
@@ -143,7 +192,7 @@ void mips_invalidate_icache(u32 address, u32 length);
 void mips_invalidate_icache_now(u32 address, u32 length);
 
 /* The instruction of the guest's at an address, and not what the jit has there. With original, not
- * what a function was replaced with either. The address has to be good. */
+ * what a function was replaced with either. 0 where there is no memory. */
 u32 mips_instruction_at(u32 address, bool original);
 
 /* The functions in memory that are known, to replace some by ours. */
@@ -163,14 +212,38 @@ void mips_set_pc(u32 pc);
 struct PSPThreadContext;
 void mips_save_context(struct PSPThreadContext *ctx, bool vfpu);
 void mips_load_context(const struct PSPThreadContext *ctx, bool vfpu);
-/* Where each of the VFPU's registers is. */
-extern u8 voffset[128];
+/* Where each of the VFPU's registers is. Games use columns a whole lot more than rows, so those are
+ * in one piece in memory, and a 4x4 matrix as well. */
+extern const u8 voffset[128];
+/* The other way around */
+extern const u8 fromvoffset[128];
 /* The CPU is busy for that long. */
 void mips_eat_cycles(int cycles);
 /* A store conditional after a load linked fails now. */
 void mips_clear_ll(void);
 /* Runs the CPU until that tick, or until the core state changes. */
 void mips_run_until(u64 ticks);
+
+/* Everything as at power on, emulated by the one of CPU_CORE_* */
+void mips_reset(int core);
+void mips_shutdown(void);
+/* Another one from here on, and all the same otherwise */
+void mips_set_core(int core);
+struct PointerWrap;
+void mips_do_state(struct PointerWrap *p);
+/* A load keeps the jit's blocks between these two: it checks them against the loaded memory itself
+ * once the whole state is in. */
+void mips_keep_jit_on_load(bool keep);
+bool mips_has_default_prefix(const MIPSState *mips);
+
+/* The guest's rounding mode and flush-to-zero flag (fcr31 bits 0-1 and 24) are emulated by putting
+ * the *host* FPU into the matching mode, since we do the arithmetic with plain host float ops.
+ * That mode must not be left on while running anything that isn't emulating a guest instruction -
+ * HLE syscalls, replacement functions, the GPU - so an emulation loop applies it on entry and
+ * restores it before calling out, the way the JITs do (see Jit::ApplyRoundingMode).
+ * Apply is cheap when the guest is in the default mode (by far the common case): it does nothing. */
+void mips_rounding_apply(const MIPSState *mips);
+void mips_rounding_restore(void);
 
 #ifdef __cplusplus
 }

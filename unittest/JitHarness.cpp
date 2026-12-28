@@ -23,10 +23,9 @@
 #include "Core/ConfigValues.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
 #include "Core/MIPS/JitCommon/JitBlockCache.h"
-#include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/MIPS/MIPSTables.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 #include "Core/Core.h"
 #include "Core/System.h"
 #include "Core/CoreTimingC.h"
@@ -57,7 +56,7 @@ double ExecCPUTest(bool clearCache = true) {
 		coreState = CORE_RUNNING_CPU;
 
 		while (coreState == CORE_RUNNING_CPU) {
-			mipsr4k.RunLoopUntil(blockTicks);
+			mips_run_until(blockTicks);
 		}
 	}, 0.5, 1000);
 
@@ -76,11 +75,10 @@ static void SetupJitHarness() {
 	// This is pretty much the bare minimum required to setup jit.
 	coreState = CORE_RUNNING_CPU;
 	currentMIPS = &mipsr4k;
-	Memory::g_MemorySize = Memory::RAM_NORMAL_SIZE;
-	PSP_CoreParameter().cpuCore = CPUCore::INTERPRETER;
+	g_MemorySize = RAM_NORMAL_SIZE;
 
-	Memory::Init(Memory::MemMapSetupFlags::Default);
-	mipsr4k.Reset();
+	mem_map_init(false);
+	mips_reset(CPU_CORE_INTERPRETER);
 	coretiming_init();
 }
 
@@ -88,8 +86,8 @@ static void DestroyJitHarness() {
 	// Clear our custom module out to be safe.
 	HLEShutdown();
 	coretiming_shutdown();
-	mipsr4k.Shutdown();
-	Memory::Shutdown();
+	mips_shutdown();
+	mem_map_shutdown();
 	coreState = CORE_POWERDOWN;
 	currentMIPS = nullptr;
 }
@@ -99,7 +97,7 @@ bool TestJit() {
 
 	g_Config.bFastMemory = true;
 	currentMIPS->pc = PSP_GetUserMemoryBase();
-	u32 *p = (u32 *)Memory::GetPointerOrException(currentMIPS->pc);
+	u32 *p = (u32 *)GetPointerOrException(currentMIPS->pc);
 
 	// The sequence under test, assembled ahead.
 	static const struct {
@@ -132,12 +130,12 @@ bool TestJit() {
 	double jit_speed = 0.0, jit_ir_speed = 0.0, ir_speed = 0.0, interp_speed = 0.0;
 	if (compileSuccess) {
 		interp_speed = ExecCPUTest();
-		mipsr4k.UpdateCore(CPUCore::IR_INTERPRETER);
+		mips_set_core(CPU_CORE_IR_INTERPRETER);
 		ir_speed = ExecCPUTest();
-		mipsr4k.UpdateCore(CPUCore::JIT);
+		mips_set_core(CPU_CORE_JIT);
 		jit_speed = ExecCPUTest();
 #if !PPSSPP_PLATFORM(MAC)
-		mipsr4k.UpdateCore(CPUCore::JIT_IR);
+		mips_set_core(CPU_CORE_JIT_IR);
 		jit_ir_speed = ExecCPUTest(false);  // not clearing, so the below can do things.
 #endif
 		printf("Jit was %fx faster than interp, IR was %fx faster, JIT IR %fx.\n\n", jit_speed / interp_speed, ir_speed / interp_speed, jit_ir_speed / interp_speed);

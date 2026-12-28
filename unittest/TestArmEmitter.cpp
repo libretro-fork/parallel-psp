@@ -259,8 +259,9 @@ bool TestArmEmitter() {
 	int R002 = GetRowName(0, M_4x4, 2, 0);
 	int R003 = GetRowName(0, M_4x4, 3, 0);
 	if (g_testLog) {
-		printf("Col 010: %s\n", GetVectorNotation(C010, V_Quad).c_str());
-		printf("Row 003: %s\n", GetVectorNotation(R003, V_Quad).c_str());
+		char name[8];
+		printf("Col 010: %s\n", GetVectorNotation(name, C010, V_Quad));
+		printf("Row 003: %s\n", GetVectorNotation(name, R003, V_Quad));
 	}
 	
 	using namespace ArmJitConstants;

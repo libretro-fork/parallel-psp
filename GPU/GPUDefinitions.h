@@ -24,7 +24,7 @@
 
 #include "Common/Common.h"
 #include "Common/Data/Color/RGBAUtil.h"
-#include "Core/MemMap.h"
+#include "Core/MemMapC.h"
 
 
 // X11, sigh.

@@ -20,7 +20,7 @@
 #include <boolean.h>
 
 #include "Common/CommonTypes.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 #include "Core/HLE/AdhocC.h"
 
 #define APCTL_PROFILENAME_MAXLEN 64

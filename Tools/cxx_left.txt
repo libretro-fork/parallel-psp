@@ -1,15 +1,7 @@
 # C++ that is still to become C89. Tools/CheckSource.py --update takes files out.
 Common/ABI.cpp
 Common/Arm64Emitter.cpp
-Common/ArmCPUDetect.cpp
 Common/ArmEmitter.cpp
-Common/CPUDetect.cpp
-Common/FakeCPUDetect.cpp
-Common/File/DirListing.cpp
-Common/File/FileUtil.cpp
-Common/File/Path.cpp
-Common/File/VFS/DirectoryReader.cpp
-Common/File/VFS/ZipFileReader.cpp
 Common/GPU/D3D11/thin3d_d3d11.cpp
 Common/GPU/D3D12/thin3d_d3d12.cpp
 Common/GPU/D3D9/D3D9StateCache.cpp
@@ -41,13 +33,8 @@ Common/GPU/Vulkan/VulkanVideoSurface.cpp
 Common/GPU/Vulkan/thin3d_vulkan.cpp
 Common/GPU/thin3d.cpp
 Common/LoongArch64Emitter.cpp
-Common/LoongArchCPUDetect.cpp
 Common/Math/lin/matrix4x4.cpp
-Common/MemoryUtil.cpp
-Common/MemoryUtilHorizon.cpp
-Common/RiscVCPUDetect.cpp
 Common/RiscVEmitter.cpp
-Common/Serialize/Serializer.cpp
 Common/StringUtils.cpp
 Common/Thread/ParkingLot.cpp
 Common/Thread/Thread.cpp
@@ -133,7 +120,6 @@ Core/MIPS/x86/X64IRCompSystem.cpp
 Core/MIPS/x86/X64IRCompVec.cpp
 Core/MIPS/x86/X64IRJit.cpp
 Core/MIPS/x86/X64IRRegCache.cpp
-Core/Util/PSARUnpack.cpp
 GPU/Common/DepalettizeShaderCommon.cpp
 GPU/Common/DepthBufferCommon.cpp
 GPU/Common/DepthRaster.cpp
@@ -144,9 +130,9 @@ GPU/Common/FramebufferManagerCommon.cpp
 GPU/Common/GPUDebugInterface.cpp
 GPU/Common/GPUStateUtils.cpp
 GPU/Common/IndexGenerator.cpp
+GPU/Common/Ktx2.cpp
 GPU/Common/PresentationCommon.cpp
 GPU/Common/ReinterpretFramebuffer.cpp
-GPU/Common/ReplacedTexture.cpp
 GPU/Common/ShaderId.cpp
 GPU/Common/ShaderUniforms.cpp
 GPU/Common/SoftwareTransformCommon.cpp
@@ -154,7 +140,6 @@ GPU/Common/SplineCommon.cpp
 GPU/Common/StencilCommon.cpp
 GPU/Common/TextureCacheCommon.cpp
 GPU/Common/TextureDecoder.cpp
-GPU/Common/TextureReplacer.cpp
 GPU/Common/TextureScalerCommon.cpp
 GPU/Common/TextureShaderCommon.cpp
 GPU/Common/TransformCommon.cpp

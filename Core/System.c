@@ -53,7 +53,7 @@
 #include "Core/PSPLoaders.h"
 #include "Core/System.h"
 #include "Core/Util/PathC.h"
-#include "Core/Util/UpdaterC.h"
+#include "Core/Util/Updater.h"
 #include "GPU/GPUC.h"
 
 CoreParameter g_CoreParameter;

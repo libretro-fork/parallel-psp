@@ -17,7 +17,7 @@
 
 #pragma once
 
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 
 /* audioType. Every sceAudiocodec entry point validates these as "codec - 0x1000 < 6", so the
  * range is exactly 0x1000..0x1005 - see avcodec.prx. */

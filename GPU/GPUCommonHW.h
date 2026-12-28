@@ -1,6 +1,7 @@
 #pragma once
 
-#include "Common/File/Path.h"
+#include <string>
+
 #include "GPUCommon.h"
 
 class StringWriter;
@@ -16,7 +17,7 @@ public:
 	void SetCurFramebufferDirty(bool dirty) override { curFramebufferDirty_ = dirty; }
 	void PrepareCopyDisplayToOutput() override;
 	void CopyDisplayToOutput() override;
-	void DoState(PointerWrap &p) override;
+	void DoState(PointerWrap *p) override;
 	std::vector<DrawnFramebuffer> GetDrawnFramebuffers() const override;
 	void SetLostFramebuffers(const std::vector<DrawnFramebuffer> &lost) override;
 	void DeviceLost() override;
@@ -81,7 +82,7 @@ private:
 
 protected:
 	// Where the shaders of the running game are kept. Not Valid() if it has no ID. Makes the directory.
-	static Path ShaderCachePath(const char *extension);
+	static std::string ShaderCachePath(const char *extension);
 
 	void UpdateCmdInfo() override;
 

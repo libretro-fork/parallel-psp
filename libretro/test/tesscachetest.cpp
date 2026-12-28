@@ -7,6 +7,7 @@
 #include <cstring>
 #include <vector>
 
+#include "Common/CPUDetect.h"
 #include "Core/Config.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUState.h"
@@ -143,6 +144,7 @@ static void NextFrame() {
 }
 
 int main() {
+	cpu_info_detect();
 	g_Config.iSplineBezierQuality = 2;
 	g_Config.bVertexDecoderJit = false;
 	gpuStats.Reset();

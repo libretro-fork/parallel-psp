@@ -9,6 +9,7 @@
 #include <cstring>
 #include <vector>
 
+#include "Common/CPUDetect.h"
 #include "Core/Config.h"
 #include "Core/MemMapC.h"
 #include "GPU/Common/TextureCacheCommon.h"
@@ -60,6 +61,7 @@ static void SetState(GETextureFormat fmt, GEPaletteFormat clutFmt, int wLog, int
 }
 
 int main() {
+	cpu_info_detect();
 	g_MemorySize = RAM_NORMAL_SIZE;
 	if (!mem_map_init(false)) {
 		printf("texdecodetest: no memory map: FAIL\n");

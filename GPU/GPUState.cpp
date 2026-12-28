@@ -18,8 +18,8 @@
 #include "ppsspp_config.h"
 #include "Common/Common.h"
 #include "Common/Math/SIMDHeaders.h"
+#include "Common/Log.h"
 #include "Common/Serialize/Serializer.h"
-#include "Common/Serialize/SerializeFuncs.h"
 #include "Common/Math/CrossSIMD.h"
 #include "Core/MemMapC.h"
 #include "GPU/ge_constants.h"
@@ -278,12 +278,12 @@ void GPUStateCache::Reset() {
 	memset(&gstate_c, 0, sizeof(gstate_c));
 }
 
-void GPUStateCache::DoState(PointerWrap &p) {
-	auto s = p.Section("GPUStateCache", 0, 5);
+void GPUStateCache::DoState(PointerWrap *p) {
+	const int s = state_section(p, "GPUStateCache", 0, 5);
 	if (!s) {
 		// Old state, this was not versioned.
 		GPUStateCache_v0 old;
-		Do(p, old);
+		STATE_DO(p, old);
 
 		vertexAddr = old.vertexAddr;
 		indexAddr = old.indexAddr;
@@ -295,80 +295,82 @@ void GPUStateCache::DoState(PointerWrap &p) {
 
 		savedContextVersion = 0;
 	} else {
-		Do(p, vertexAddr);
-		Do(p, indexAddr);
-		Do(p, offsetAddr);
+		STATE_DO(p, vertexAddr);
+		STATE_DO(p, indexAddr);
+		STATE_DO(p, offsetAddr);
 
 		uint8_t textureChanged = 0;
-		Do(p, textureChanged);  // legacy
-		if (p.mode == p.MODE_READ) {
+		STATE_DO(p, textureChanged);  // legacy
+		if (state_loading(p)) {
 			gstate_c.Dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 		}
-		Do(p, textureSolidAlpha);
-		Do(p, vertexFullAlpha);
+		STATE_DO(p, textureSolidAlpha);
+		STATE_DO(p, vertexFullAlpha);
 		bool framebufChanged = false;  // legacy
-		Do(p, framebufChanged);
+		STATE_DO(p, framebufChanged);
 
-		Do(p, skipDrawReason);
+		STATE_DO(p, skipDrawReason);
 
 		// Legacy, remove in the next bump.
 		UVScale uv{};
-		Do(p, uv);
+		STATE_DO(p, uv);
 
 		bool oldFlipTexture = false;
-		Do(p, oldFlipTexture);  // legacy
+		STATE_DO(p, oldFlipTexture);  // legacy
 	}
 
 	// needShaderTexClamp and bgraTexture don't need to be saved.
 
 	if (s >= 3) {
 		bool oldTextureSimpleAlpha = false;
-		Do(p, oldTextureSimpleAlpha);
+		STATE_DO(p, oldTextureSimpleAlpha);
 	}
 
 	if (s < 2) {
 		float l12[12];
 		float l4[4];
-		Do(p, l12);  // lightpos
-		Do(p, l12);  // lightdir
-		Do(p, l12);  // lightattr
-		Do(p, l12);  // lightcol0
-		Do(p, l12);  // lightcol1
-		Do(p, l12);  // lightcol2
-		Do(p, l4);    // lightangle
-		Do(p, l4);  // lightspot
+		STATE_DO(p, l12);  // lightpos
+		STATE_DO(p, l12);  // lightdir
+		STATE_DO(p, l12);  // lightattr
+		STATE_DO(p, l12);  // lightcol0
+		STATE_DO(p, l12);  // lightcol1
+		STATE_DO(p, l12);  // lightcol2
+		STATE_DO(p, l4);    // lightangle
+		STATE_DO(p, l4);  // lightspot
 	}
 
-	Do(p, morphWeights);
+	STATE_DO(p, morphWeights);
 
-	Do(p, curTextureWidth);
-	Do(p, curTextureHeight);
-	Do(p, actualTextureHeight);
+	STATE_DO(p, curTextureWidth);
+	STATE_DO(p, curTextureHeight);
+	STATE_DO(p, actualTextureHeight);
 	// curTextureXOffset and curTextureYOffset don't need to be saved.  Well, the above don't either...
 
 	// previously vpWidth, vpHeight. Remove in future versions.
 	float dummy = 0.0f;
-	Do(p, dummy);
-	Do(p, dummy);
+	STATE_DO(p, dummy);
+	STATE_DO(p, dummy);
 
 	if (s == 4) {
 		float oldDepth = 1.0f;
-		Do(p, oldDepth);
+		STATE_DO(p, oldDepth);
 	}
 
-	Do(p, curRTWidth);
-	Do(p, curRTHeight);
+	STATE_DO(p, curRTWidth);
+	STATE_DO(p, curRTHeight);
 
 	// curRTBufferWidth, curRTBufferHeight, and cutRTOffsetX don't need to be saved.
 	if (s < 5) {
 		savedContextVersion = 0;
 	} else {
-		Do(p, savedContextVersion);
+		STATE_DO(p, savedContextVersion);
 	}
 
-	if (p.GetMode() == PointerWrap::MODE_READ) {
+	if (state_loading(p)) {
 		gstate_c.Dirty(DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
 	}
+	if (s)
+		state_section_end(p, "GPUStateCache");
 }
 
 static constexpr const char * g_gpuUseFlagNames[32] = {

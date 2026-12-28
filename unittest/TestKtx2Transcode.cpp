@@ -11,7 +11,8 @@
 #include "UnitTest.h"
 
 // A flat cyan 64x64 image as ETC1S and as UASTC, from the KTX-Software reference images.
-static const uint8_t ktx2Etc1s[418] = {
+extern const uint8_t ktx2Etc1s[418];
+const uint8_t ktx2Etc1s[418] = {
 	171,75,84,88,32,50,48,187,13,10,26,10,0,0,0,0,1,0,0,0,64,0,0,0,
 	64,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,
 	104,0,0,0,44,0,0,0,148,0,0,0,120,0,0,0,16,1,0,0,0,0,0,0,
@@ -32,7 +33,8 @@ static const uint8_t ktx2Etc1s[418] = {
 	60,228,33,15,121,200,67,30,242,0,
 };
 
-static const uint8_t ktx2Uastc[4368] = {
+extern const uint8_t ktx2Uastc[4368];
+const uint8_t ktx2Uastc[4368] = {
 	171,75,84,88,32,50,48,187,13,10,26,10,0,0,0,0,1,0,0,0,64,0,0,0,
 	64,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1,0,0,0,0,0,0,0,
 	104,0,0,0,44,0,0,0,148,0,0,0,120,0,0,0,0,0,0,0,0,0,0,0,

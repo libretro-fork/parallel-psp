@@ -19,7 +19,7 @@
 #include <boolean.h>
 
 #include "Common/CommonTypes.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 
 /* Ad hoc matching: a host and its guests, or two equals, find each other and exchange small data. */
 

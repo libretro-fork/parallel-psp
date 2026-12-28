@@ -2,7 +2,7 @@
 
 An official PSP firmware updater carries the whole firmware image in a PSAR archive. PPSSPP can
 walk one and extract the files out of it without emulating the updater, which is what
-`Core/Util/PSARUnpack.cpp` does. The main use is getting `flash0:/font` - the PGF system fonts -
+`Core/Util/Updater.c` does. The main use is getting `flash0:/font` - the PGF system fonts -
 out of an updater the user already has, since most UMDs carry one.
 
 This document is what was learned reading 43 different firmware versions, from 1.50 to 6.61. It's
@@ -176,8 +176,8 @@ which one applies is chosen from the version string in the archive's first recor
 | 5.x | 3 |
 | 6.x | 4 |
 
-A sixth set exists that nothing selects by version. The values themselves are in `kTableKeys` in
-`Core/Util/PSARUnpack.cpp` and aren't repeated here.
+A sixth set exists that nothing selects by version. The values themselves are in `table_keys` in
+`Core/Util/Updater.c` and aren't repeated here.
 
 Underneath the DES layer is an ordinary PRX blob, so run the result through `pspDecryptPRX` as
 well; what comes out of *that* is the text.
@@ -215,8 +215,6 @@ The "Fonts" column above counts files in `flash0:/font`, not PGFs specifically.
 
 ## See also
 
-- `Core/Util/PSARUnpack.{cpp,h}` - the implementation, and the only consumer of most of this.
+- `Core/Util/Updater.{c,h}` - the implementation, and the only consumer of most of this.
 - `Core/ELF/PrxDecrypter.c` - the PRX layer every block goes through.
 - `ext/libkirk` - `kirk7()` is the demangle step.
-- `PPSSPPHeadless --unpack-updater=DIR <updater|disc|PSAR>` unpacks one from the command line;
-  `--unpack-updater-model=01g..12g` picks a model.

@@ -20,7 +20,7 @@
 #include <boolean.h>
 
 #include "Common/CommonTypes.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 #include "Core/HLE/AdhocC.h"
 
 /* What the consoles share in ad hoc's game mode: each one's area is a replica on the others. */

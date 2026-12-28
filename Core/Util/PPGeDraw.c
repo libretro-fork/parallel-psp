@@ -26,7 +26,7 @@
 #include "Common/Data/Encoding/Utf8Char.h"
 #include "Common/Data/Format/PNGLoad.h"
 #include "Common/Data/Format/ZIMLoad.h"
-#include "Common/File/VFS/AssetC.h"
+#include "Common/File/VFS/Asset.h"
 #include "Common/LogC.h"
 #include "Core/ConfigC.h"
 #include "Core/FileSystems/MetaFileSystem.h"

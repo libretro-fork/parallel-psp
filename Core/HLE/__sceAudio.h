@@ -18,7 +18,7 @@
 #pragma once
 
 #include "Common/CommonTypes.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 #include "Core/HLE/sceAudio.h"
 
 #ifdef __cplusplus

@@ -12,7 +12,7 @@
 
 #include "Common/Common.h"
 #include "Common/Log.h"
-#include "Common/File/Path.h"
+#include <streams/file_stream_transforms.h>
 #include "Common/GPU/MiscTypes.h"
 #include "Common/GPU/Vulkan/VulkanLoader.h"
 #include "Common/GPU/Vulkan/VulkanDebug.h"
@@ -566,8 +566,6 @@ public:
 	bool Read(FILE *f);
 	bool Write(FILE *f, bool onlyUsed);
 
-	void SaveIfDirty();
-
 private:
 	// The source length along with the hash makes a collision, which would hand a shader the wrong
 	// SPIR-V, far less likely than a 32-bit hash alone.
@@ -602,8 +600,6 @@ private:
 	retro_atomic_ptr_t table_;
 	ReaderGate gate_;
 	MpscQueue<PendingEntry> pending_;
-	retro_atomic_int_t dirty_;
-	Path path_;
 };
 
 // For thin3d's and other fixed shaders. Game shaders use a cache of their own, stored with the rest of

@@ -252,7 +252,7 @@ void TextureCacheD3D11::BuildTexture(TexCacheEntry *const entry) {
 
 	DXGI_FORMAT dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate.getClutPaletteFormat());
 	if (plan.doReplace) {
-		dstFmt = ToDXGIFormat(plan.replaced->Format());
+		dstFmt = ToDXGIFormat(ReplacedDataFormat(plan.replaced));
 	} else if (plan.scaleFactor > 1) {
 		dstFmt = DXGI_FORMAT_R8G8B8A8_UNORM;
 	} else if (plan.decodeToClut8) {
@@ -303,11 +303,11 @@ void TextureCacheD3D11::BuildTexture(TexCacheEntry *const entry) {
 		int dataSize;
 		if (plan.doReplace) {
 			int blockSize = 0;
-			if (Draw::DataFormatIsBlockCompressed(plan.replaced->Format(), &blockSize)) {
+			if (Draw::DataFormatIsBlockCompressed(ReplacedDataFormat(plan.replaced), &blockSize)) {
 				stride = ((mipWidth + 3) & ~3) * blockSize / 4;  // Number of blocks * 4 * Size of a block / 4
-				dataSize = plan.replaced->GetLevelDataSizeAfterCopy(i);
+				dataSize = plan.replaced->levels[i].full_size;
 			} else {
-				int bpp = (int)Draw::DataFormatSizeInBytes(plan.replaced->Format());
+				int bpp = (int)Draw::DataFormatSizeInBytes(ReplacedDataFormat(plan.replaced));
 				stride = std::max(mipWidth * bpp, 16);
 				dataSize = stride * mipHeight;
 			}
@@ -378,7 +378,7 @@ void TextureCacheD3D11::BuildTexture(TexCacheEntry *const entry) {
 	// NOTE: For block-compressed textures, we'll force the size up to the closest 4x4. This is due to an
 	// unfortunate restriction in D3D11 (and early D3D12). We'll warn about it in the log to give texture pack
 	// authors notice to fix it.
-	if (plan.doReplace && Draw::DataFormatIsBlockCompressed(plan.replaced->Format(), nullptr)) {
+	if (plan.doReplace && (replaced_block_size(plan.replaced->format) != 0)) {
 		tw = (tw + 3) & ~3;
 		th = (th + 3) & ~3;
 	}
@@ -435,7 +435,7 @@ void TextureCacheD3D11::BuildTexture(TexCacheEntry *const entry) {
 	}
 
 	if (plan.doReplace) {
-		entry->SetAlphaStatus(plan.replaced->AlphaStatus());
+		entry->SetAlphaStatus(plan.replaced->solid ? TextureAlpha::Solid : TextureAlpha::Any);
 	}
 }
 

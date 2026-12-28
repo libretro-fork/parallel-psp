@@ -157,9 +157,14 @@ set(GPU_SOURCES
 	Common/TextureCacheCommon.h
 	Common/TextureScalerCommon.cpp
 	Common/TextureScalerCommon.h
-	Common/TextureReplacer.cpp
+	Common/TextureReplacer.c
 	Common/TextureReplacer.h
-	Common/ReplacedTexture.cpp
+	Common/ReplacedTexture.c
+	Common/TexturePack.c
+	Common/TexturePack.h
+	Common/Ktx2.cpp
+	Common/Ktx2.h
+	Common/TextureDecoderC.h
 	Common/ReplacedTexture.h
 	Debugger/Playback.cpp
 	Debugger/RecordFormat.h

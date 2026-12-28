@@ -23,7 +23,7 @@
 
 #include "Common/CommonTypes.h"
 #include "Common/LogC.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 #include "Core/MIPS/MIPSC.h"
 #include "Core/MemMapC.h"
 

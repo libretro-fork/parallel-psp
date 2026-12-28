@@ -19,7 +19,6 @@
 
 #include <string>
 
-#include "Common/File/Path.h"
 
 #include "GPU/GPUCommonHW.h"
 #include "GPU/Common/TextureShaderCommon.h"
@@ -57,5 +56,5 @@ private:
 	FragmentTestCacheGLES fragmentTestCache_;
 	ShaderManagerGLES *shaderManagerGL_;
 
-	Path shaderCachePath_;
+	std::string shaderCachePath_;  // empty without one
 };

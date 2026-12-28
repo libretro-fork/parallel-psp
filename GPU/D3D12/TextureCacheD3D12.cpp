@@ -140,7 +140,7 @@ void TextureCacheD3D12::BuildTexture(TexCacheEntry *const entry) {
 
 	unsigned dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate.getClutPaletteFormat());
 	if (plan.doReplace) {
-		dstFmt = ToDXGI(plan.replaced->Format());
+		dstFmt = ToDXGI(ReplacedDataFormat(plan.replaced));
 	} else if (plan.scaleFactor > 1) {
 		dstFmt = FMT_RGBA8;
 	} else if (plan.decodeToClut8) {
@@ -151,7 +151,7 @@ void TextureCacheD3D12::BuildTexture(TexCacheEntry *const entry) {
 	plan.GetMipSize(0, &tw, &th);
 	tw = std::min(tw, 16384);
 	th = std::min(th, 16384);
-	bool compressed = plan.doReplace && Draw::DataFormatIsBlockCompressed(plan.replaced->Format(), nullptr);
+	bool compressed = plan.doReplace && (replaced_block_size(plan.replaced->format) != 0);
 	if (compressed) {
 		tw = (tw + 3) & ~3;
 		th = (th + 3) & ~3;
@@ -208,7 +208,7 @@ void TextureCacheD3D12::BuildTexture(TexCacheEntry *const entry) {
 	else
 		entry->status &= ~TexStatus::NO_MIPS;
 	if (plan.doReplace)
-		entry->SetAlphaStatus(plan.replaced->AlphaStatus());
+		entry->SetAlphaStatus(plan.replaced->solid ? TextureAlpha::Solid : TextureAlpha::Any);
 }
 
 unsigned TextureCacheD3D12::GetDestFormat(GETextureFormat format, GEPaletteFormat clutFormat) const {

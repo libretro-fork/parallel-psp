@@ -32,7 +32,7 @@
 #include "Core/MIPS/x86/RegCache.h"
 #include "Core/MIPS/x86/RegCacheFPU.h"
 
-class PointerWrap;
+struct PointerWrap;
 
 namespace MIPSComp {
 
@@ -48,7 +48,7 @@ public:
 
 	const JitOptions &GetJitOptions() { return jo; }
 
-	void DoState(PointerWrap &p) override;
+	void DoState(PointerWrap *p) override;
 
 	// Compiled ops should ignore delay slots
 	// the compiler will take care of them by itself

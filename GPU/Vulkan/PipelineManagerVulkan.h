@@ -30,7 +30,7 @@
 #include "GPU/Vulkan/VulkanQueueRunner.h"
 #include "GPU/Vulkan/VulkanRenderManager.h"
 
-#include "Common/File/FileUtil.h"
+#include <streams/file_stream_transforms.h>
 
 struct VKRGraphicsPipeline;
 class VulkanRenderManager;

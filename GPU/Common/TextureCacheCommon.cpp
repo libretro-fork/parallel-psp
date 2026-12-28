@@ -90,8 +90,29 @@ static bool GetBestFramebufferCandidate(FramebufferManagerCommon *fbManager, con
 // GL_UNSIGNED_BYTE/RGBA:  AAAAAAAABBBBBBBBGGGGGGGGRRRRRRRR  (match)
 // These are Data::Format:: B4G4R4A4_PACK16, B5G6R6_PACK16, B5G5R5A1_PACK16, R8G8B8A8
 
+static unsigned ReplacementFormats(Draw::DrawContext *draw) {
+	if (!draw)  // in tests
+		return 0;
+	return (draw->GetDataFormatSupport(Draw::DataFormat::BC3_UNORM_BLOCK) ? REPLACED_HAS_BC123 : 0) |
+		(draw->GetDataFormatSupport(Draw::DataFormat::BC7_UNORM_BLOCK) ? REPLACED_HAS_BC7 : 0) |
+		(draw->GetDataFormatSupport(Draw::DataFormat::ETC2_R8G8B8_UNORM_BLOCK) ? REPLACED_HAS_ETC2 : 0) |
+		(draw->GetDataFormatSupport(Draw::DataFormat::ASTC_4x4_UNORM_BLOCK) ? REPLACED_HAS_ASTC : 0);
+}
+
+Draw::DataFormat ReplacedDataFormat(const replaced_texture_t *texture) {
+	switch (texture->format) {
+	case REPLACED_BC1: return Draw::DataFormat::BC1_RGBA_UNORM_BLOCK;
+	case REPLACED_BC2: return Draw::DataFormat::BC2_UNORM_BLOCK;
+	case REPLACED_BC3: return Draw::DataFormat::BC3_UNORM_BLOCK;
+	case REPLACED_BC7: return Draw::DataFormat::BC7_UNORM_BLOCK;
+	case REPLACED_ETC2: return Draw::DataFormat::ETC2_R8G8B8_UNORM_BLOCK;
+	case REPLACED_ASTC: return Draw::DataFormat::ASTC_4x4_UNORM_BLOCK;
+	default: return Draw::DataFormat::R8G8B8A8_UNORM;
+	}
+}
+
 TextureCacheCommon::TextureCacheCommon(Draw::DrawContext *draw, Draw2D *draw2D)
-	: draw_(draw), draw2D_(draw2D), replacer_(draw), textureShaderCache_(draw, draw2D_), clutTextureCache_(draw) {
+	: draw_(draw), draw2D_(draw2D), replacer_(texture_replacer_new(ReplacementFormats(draw))), textureShaderCache_(draw, draw2D_), clutTextureCache_(draw) {
 	decimationCounter_ = TEXCACHE_DECIMATION_INTERVAL;
 
 	// It's only possible to have 1KB of palette entries, although we allow 2KB in a hack.
@@ -117,12 +138,13 @@ TextureCacheCommon::~TextureCacheCommon() {
 	FreeAlignedMemory(clutBufConverted_);
 	FreeAlignedMemory(clutBufRaw_);
 	FreeAlignedMemory(expandClut_);
+	texture_replacer_free(replacer_);
 }
 
 void TextureCacheCommon::StartFrame() {
 	ForgetLastTexture();
 	clutTextureCache_.Decimate();
-	replacer_.NewFrame();
+	texture_replacer_new_frame(replacer_);
 	replacementBytesThisFrame_ = 0;
 
 	// How much replacement texture data a frame may copy, whatever the host's speed.
@@ -235,9 +257,9 @@ SamplerCacheKey TextureCacheCommon::GetSamplingParams(int maxLevel, const TexCac
 	// Filtering overrides from replacements or settings.
 	TextureFiltering forceFiltering = TEX_FILTER_AUTO;
 	bool useReplacerFiltering = false;
-	if (entry && replacer_.Enabled() && entry->replacedTexture) {
+	if (entry && texture_replacer_enabled(replacer_) && entry->replacedTexture) {
 		// If replacement textures have multiple mip levels, enforce mip filtering.
-		if (entry->replacedTexture->State() == ReplacementState::ACTIVE && entry->replacedTexture->NumLevels() > 1) {
+		if (replaced_texture_state(entry->replacedTexture) == REPLACEMENT_ACTIVE && entry->replacedTexture->level_count > 1) {
 			key.mipEnable = true;
 			key.mipFilt = 1;
 			key.maxLevel = 9 * 256;
@@ -245,7 +267,10 @@ SamplerCacheKey TextureCacheCommon::GetSamplingParams(int maxLevel, const TexCac
 				key.aniso = true;
 			}
 		}
-		useReplacerFiltering = entry->replacedTexture->ForceFiltering(&forceFiltering);
+		if (entry->replacedTexture->filter) {
+			forceFiltering = (TextureFiltering)entry->replacedTexture->filter;
+			useReplacerFiltering = true;
+		}
 	}
 	if (!useReplacerFiltering) {
 		switch (g_Config.iTexFiltering) {
@@ -372,13 +397,13 @@ SamplerCacheKey GetFramebufferSamplingParams(const GEState &gstate, u16 bufferWi
 	return key;
 }
 
-static u32 ComputeTextureHash(TextureReplacer &replacer, u32 addr, int bufw, int w, int h, bool swizzled, const TexCacheEntry *entry) {
+static u32 ComputeTextureHash(const texture_replacer_t *replacer, u32 addr, int bufw, int w, int h, bool swizzled, const TexCacheEntry *entry) {
 	const GETextureFormat format = entry->format;
 	// Swizzled CLUT4 glyph atlases can fill below the visible UV range while remaining
 	// 512 pixels tall.  Hashing only maxSeenV rows misses those updates (#21980).
 	const u16 hashMaxSeenV = h == 512 && swizzled && format == GE_TFMT_CLUT4 ? 512 : entry->maxSeenV;
-	if (replacer.Enabled()) {
-		return replacer.ComputeHash(addr, bufw, w, h, swizzled, format, hashMaxSeenV);
+	if (texture_replacer_enabled(replacer)) {
+		return texture_replacer_hash(replacer, addr, bufw, w, h, format, hashMaxSeenV);
 	}
 
 	if (h == 512 && hashMaxSeenV < 512 && hashMaxSeenV != 0) {
@@ -424,7 +449,7 @@ void TextureCacheCommon::UpdateCurrentClut(GEPaletteFormat clutFormat, u32 clutB
 	// Adding clutBaseBytes may just be mitigating this for some usage patterns.
 	const u32 clutExtendedBytes = std::min(clutTotalBytes_ + clutBaseBytes, clutMaxBytes_);
 
-	if (replacer_.Enabled()) {
+	if (texture_replacer_enabled(replacer_)) {
 		// Replacer is still hardcoded to use XXH32 for the CLUT hash, so we need to keep that. It's not a bad one
 		// but XXH3_64bits should be faster (?).
 		clutHash_ = xxh32((const char *)clutBufRaw_, clutExtendedBytes, 0xC0108888);
@@ -536,7 +561,7 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 	u32 cluthash;
 	if (gstate.isTextureFormatIndexed()) {
 		// Check if we should use dynamic CLUT in shader or some other tricks.
-		if (psp_compat_flags()->TextureCLUTInShader && !replacer_.Enabled() && (texFormat == GE_TFMT_CLUT8 || texFormat == GE_TFMT_CLUT4)) {
+		if (psp_compat_flags()->TextureCLUTInShader && !texture_replacer_enabled(replacer_) && (texFormat == GE_TFMT_CLUT8 || texFormat == GE_TFMT_CLUT4)) {
 			if (clutLastFormat_ != gstate.clutformat) {
 				// We update here because the clut format can be specified after the load.
 				// TODO: Unify this as far as possible (I think only GLES backend really needs its own implementation due to different component order).
@@ -621,13 +646,13 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 				PollReplacement(entry, &w0, &h0, &d0);
 				// This texture is pending a replacement load.
 				// So check the replacer if it's reached a conclusion.
-				switch (entry->replacedTexture->State()) {
-				case ReplacementState::NOT_FOUND:
+				switch (replaced_texture_state(entry->replacedTexture)) {
+				case REPLACEMENT_NOT_FOUND:
 					// Didn't find a replacement, so stop looking.
 					DEBUG_LOG(Log::TexReplacement, "No replacement for texture %dx%d", w0, h0);
 					entry->status &= ~TexStatus::TO_REPLACE;
 					break;
-				case ReplacementState::ACTIVE:
+				case REPLACEMENT_ACTIVE:
 					// There is now replacement data available!
 					// Just reload the texture to process the replacement.
 					match = false;
@@ -1124,7 +1149,7 @@ void TextureCacheCommon::Decimate(const TexCacheEntry *const exceptThisOne, bool
 		}
 	}
 
-	replacer_.Decimate(forcePressure ? ReplacerDecimateMode::FORCE_PRESSURE : ReplacerDecimateMode::NEW_FRAME);
+	texture_replacer_decimate(replacer_, forcePressure);
 }
 
 bool TextureCacheCommon::IsVideo(u32 texaddr) const {
@@ -1451,7 +1476,7 @@ void TextureCacheCommon::NotifyConfigChanged() {
 
 	standardScaleFactor_ = scaleFactor;
 
-	replacer_.NotifyConfigChanged();
+	texture_replacer_config_changed(replacer_);
 }
 
 void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes) {
@@ -1698,7 +1723,7 @@ const size_t TextureCacheCommon::SecondCacheSizeEstimate() const {
 	return cacheSizeEstimate;
 }
 
-ReplacedTexture *TextureCacheCommon::FindReplacement(TexCacheEntry *entry, int *w, int *h, int *d) {
+replaced_texture_t *TextureCacheCommon::FindReplacement(TexCacheEntry *entry, int *w, int *h, int *d) {
 	if (*d != 1) {
 		// We don't yet support replacing 3D textures.
 		return nullptr;
@@ -1707,7 +1732,7 @@ ReplacedTexture *TextureCacheCommon::FindReplacement(TexCacheEntry *entry, int *
 	// Short circuit the non-enabled case.
 	// Otherwise, due to bReplaceTexturesAllowLate, we'll still spawn tasks looking for replacements
 	// that then won't be used.
-	if (!replacer_.ReplaceEnabled()) {
+	if (!texture_replacer_enabled(replacer_)) {
 		return nullptr;
 	}
 
@@ -1715,8 +1740,7 @@ ReplacedTexture *TextureCacheCommon::FindReplacement(TexCacheEntry *entry, int *
 		return nullptr;
 	}
 
-	ReplacementCacheKey cacheKey(entry->CacheKey(), entry->fullhash);
-	ReplacedTexture *replaced = replacer_.FindReplacement(cacheKey, *w, *h);
+	replaced_texture_t *replaced = texture_replacer_find(replacer_, entry->CacheKey(), entry->fullhash, *w, *h);
 	if (!replaced) {
 		// TODO: Remove the flag here?
 		// entry->status &= ~TexStatus::TO_REPLACE;
@@ -1729,9 +1753,10 @@ ReplacedTexture *TextureCacheCommon::FindReplacement(TexCacheEntry *entry, int *
 
 void TextureCacheCommon::PollReplacement(TexCacheEntry *entry, int *w, int *h, int *d) {
 	// A texture that is still loading is picked up on a later frame.
-	if (entry->replacedTexture->Poll(replacer_.Frame())) {
-		if (entry->replacedTexture->State() == ReplacementState::ACTIVE) {
-			entry->replacedTexture->GetSize(0, w, h);
+	if (replaced_texture_poll(entry->replacedTexture, texture_replacer_frame(replacer_))) {
+		if (replaced_texture_state(entry->replacedTexture) == REPLACEMENT_ACTIVE) {
+			*w = entry->replacedTexture->levels[0].full_width;
+			*h = entry->replacedTexture->levels[0].full_height;
 			// Consider it already "scaled.".
 			entry->status |= TexStatus::IS_SCALED_OR_REPLACED;
 		}
@@ -1740,9 +1765,9 @@ void TextureCacheCommon::PollReplacement(TexCacheEntry *entry, int *w, int *h, i
 		entry->status &= ~TexStatus::TO_REPLACE;
 	}
 
-	switch (entry->replacedTexture->State()) {
-	case ReplacementState::UNLOADED:
-	case ReplacementState::PENDING:
+	switch (replaced_texture_state(entry->replacedTexture)) {
+	case REPLACEMENT_UNLOADED:
+	case REPLACEMENT_PENDING:
 		// Make sure we keep polling.
 		entry->status |= TexStatus::TO_REPLACE;
 		break;
@@ -1800,7 +1825,7 @@ static inline void ConvertFormatToRGBA8888(GEPaletteFormat format, u32 *dst, con
 // of them, and the two come from independent GE registers - so when width > stride the last row
 // reaches past the end of its own stride. Anything bounding the source has to take both into
 // account, or we read past what we checked. Texels for the linear formats, 4x4 blocks for DXT.
-// Same shape as the adjustment TextureReplacer::ComputeHash and the GE recorder already make.
+// Same shape as the adjustment texture_replacer_hash() and the GE recorder already make.
 static uint32_t SourceExtent(int width, int stride, int rows) {
 	if (rows <= 0) {
 		return 0;
@@ -2853,7 +2878,7 @@ bool TextureCacheCommon::PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEnt
 	if (canReplace) {
 		// This is the "trigger point" for replacement.
 		plan.replaced = FindReplacement(entry, &plan.w, &plan.h, &plan.depth);
-		plan.doReplace = plan.replaced ? plan.replaced->State() == ReplacementState::ACTIVE : false;
+		plan.doReplace = plan.replaced && replaced_texture_state(plan.replaced) == REPLACEMENT_ACTIVE;
 	} else {
 		plan.replaced = nullptr;
 		plan.doReplace = false;
@@ -2865,11 +2890,12 @@ bool TextureCacheCommon::PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEnt
 		// We're replacing, so we won't scale.
 		plan.scaleFactor = 1;
 		// We're ignoring how many levels were specified - instead we just load all available from the replacer.
-		plan.levelsToLoad = plan.replaced->NumLevels();
+		plan.levelsToLoad = plan.replaced->level_count;
 		plan.levelsToCreate = plan.levelsToLoad;  // Or more, if we wanted to generate.
 		plan.badMipSizes = false;
 		// But, we still need to create the texture at a larger size.
-		plan.replaced->GetSize(0, &plan.createW, &plan.createH);
+		plan.createW = plan.replaced->levels[0].full_width;
+		plan.createH = plan.replaced->levels[0].full_height;
 	} else {
 		plan.createW = plan.w * plan.scaleFactor;
 		plan.createH = plan.h * plan.scaleFactor;
@@ -2917,8 +2943,9 @@ void TextureCacheCommon::LoadTextureLevel(TexCacheEntry &entry, uint8_t *data, s
 	int h = gstate.getTextureHeight(srcLevel);
 
 	if (plan.doReplace) {
-		plan.replaced->GetSize(srcLevel, &w, &h);
-		plan.replaced->CopyLevelTo(srcLevel, data, dataSize, stride);
+		w = plan.replaced->levels[srcLevel].full_width;
+		h = plan.replaced->levels[srcLevel].full_height;
+		replaced_texture_copy(plan.replaced, srcLevel, data, stride);
 		replacementBytesThisFrame_ += (size_t)stride * h;
 	} else {
 		GETextureFormat tfmt = (GETextureFormat)entry.format;

@@ -37,7 +37,6 @@
 #include "Common/System/OSD.h"
 
 #include "Common/Log.h"
-#include "Common/File/FileUtil.h"
 #include "Core/Config.h"
 #include "GPU/Math3D.h"
 #include "GPU/GPUState.h"
@@ -692,9 +691,9 @@ struct CacheHeader {
 	uint32_t numLinkedPrograms;
 };
 
-bool ShaderManagerGLES::LoadCacheFlags(File::IOFile &f, DrawEngineGLES *drawEngine) {
+bool ShaderManagerGLES::LoadCacheFlags(FILE *f, DrawEngineGLES *drawEngine) {
 	CacheHeader header;
-	if (!f.ReadArray(&header, 1)) {
+	if (fread(&header, sizeof(header), 1, f) != 1) {
 		return false;
 	}
 	if (header.magic != CACHE_HEADER_MAGIC || header.version != CACHE_VERSION) {
@@ -704,7 +703,7 @@ bool ShaderManagerGLES::LoadCacheFlags(File::IOFile &f, DrawEngineGLES *drawEngi
 	return true;
 }
 
-bool ShaderManagerGLES::LoadCache(File::IOFile &f) {
+bool ShaderManagerGLES::LoadCache(FILE *f) {
 	// TODO: Get rid of this struct.
 	struct {
 		std::vector<VShaderID> vert;
@@ -729,10 +728,10 @@ bool ShaderManagerGLES::LoadCache(File::IOFile &f) {
 		}
 	} diskCachePending_;
 
-	u64 sz = f.GetSize();
-	f.Seek(0, SEEK_SET);
+	u64 sz = filestream_get_size(f);
+	fseek(f, 0, SEEK_SET);
 	CacheHeader header;
-	if (!f.ReadArray(&header, 1)) {
+	if (fread(&header, sizeof(header), 1, f) != 1) {
 		return false;
 	}
 	// We don't recheck the version, done in LoadCacheFlags().
@@ -758,13 +757,13 @@ bool ShaderManagerGLES::LoadCache(File::IOFile &f) {
 	}
 
 	diskCachePending_.vert.resize(header.numVertexShaders);
-	if (!f.ReadArray(diskCachePending_.vert.data(), header.numVertexShaders)) {
+	if (fread(diskCachePending_.vert.data(), sizeof(VShaderID), header.numVertexShaders, f) != header.numVertexShaders) {
 		diskCachePending_.vert.clear();
 		return false;
 	}
 
 	diskCachePending_.frag.resize(header.numFragmentShaders);
-	if (!f.ReadArray(diskCachePending_.frag.data(), header.numFragmentShaders)) {
+	if (fread(diskCachePending_.frag.data(), sizeof(FShaderID), header.numFragmentShaders, f) != header.numFragmentShaders) {
 		diskCachePending_.vert.clear();
 		diskCachePending_.frag.clear();
 		return false;
@@ -773,10 +772,10 @@ bool ShaderManagerGLES::LoadCache(File::IOFile &f) {
 	for (int i = 0; i < header.numLinkedPrograms; i++) {
 		VShaderID vsid;
 		FShaderID fsid;
-		if (!f.ReadArray(&vsid, 1)) {
+		if (fread(&vsid, sizeof(vsid), 1, f) != 1) {
 			return false;
 		}
-		if (!f.ReadArray(&fsid, 1)) {
+		if (fread(&fsid, sizeof(fsid), 1, f) != 1) {
 			return false;
 		}
 		diskCachePending_.link.emplace_back(vsid, fsid);
@@ -849,15 +848,15 @@ bool ShaderManagerGLES::LoadCache(File::IOFile &f) {
 	return true;
 }
 
-void ShaderManagerGLES::SaveCache(const Path &filename, DrawEngineGLES *drawEngine) {
+void ShaderManagerGLES::SaveCache(const char *filename, DrawEngineGLES *drawEngine) {
 	if (linkedShaderCache_.empty()) {
 		return;
 	}
 
 	// TODO: We shouldn't save the cache if we're just running a frame dump.
 
-	INFO_LOG(Log::G3D, "Saving the shader cache to '%s'", filename.c_str());
-	FILE *f = File::OpenCFile(filename, "wb");
+	INFO_LOG(Log::G3D, "Saving the shader cache to '%s'", filename);
+	FILE *f = fopen(filename, "wb");
 	if (!f) {
 		// Can't save, give up for now.
 		return;

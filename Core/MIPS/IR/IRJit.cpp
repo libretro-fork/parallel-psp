@@ -75,7 +75,7 @@ IRJit::IRJit(MIPSState *mipsState, bool actualJit) : frontend_(mips_has_default_
 IRJit::~IRJit() {
 }
 
-void IRJit::DoState(PointerWrap &p) {
+void IRJit::DoState(PointerWrap *p) {
 	frontend_.DoState(p);
 }
 

@@ -20,7 +20,7 @@
 #pragma once
 
 #include "Common/CommonTypes.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 
 /* What an action knows of its call. */
 #define MIPS_ACTION_DATA 6

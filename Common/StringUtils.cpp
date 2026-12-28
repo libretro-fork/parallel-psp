@@ -126,13 +126,6 @@ std::string_view StripSpaces(std::string_view str) {
 // "\"hello\"" is turned to "hello"
 // This one assumes that the string has already been space stripped in both
 // ends, as done by StripSpaces above, for example.
-std::string_view StripQuotes(std::string_view s) {
-	if (s.size() && '\"' == s[0] && '\"' == *s.rbegin())
-		return s.substr(1, s.size() - 2);
-	else
-		return s;
-}
-
 // NOTE: str must live at least as long as all uses of output.
 void SplitString(std::string_view str, const char delim, std::vector<std::string_view> &output) {
 	size_t next = 0;
@@ -180,20 +173,3 @@ void SplitString(std::string_view str, const char delim, std::vector<std::string
 }
 
 // TODO: this is quite inefficient.
-std::string ReplaceAll(std::string_view input, std::string_view src, std::string_view dest) {
-	size_t pos = 0;
-
-	std::string result(input);
-	if (src == dest)
-		return result;
-
-	// TODO: Don't mutate the input, just append stuff to the output instead.
-	while (true) {
-		pos = result.find(src, pos);
-		if (pos == std::string_view::npos)
-			break;
-		result.replace(pos, src.size(), dest);
-		pos += dest.size();
-	}
-	return result;
-}

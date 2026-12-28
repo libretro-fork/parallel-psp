@@ -39,7 +39,7 @@ static inline bool SupportsCompressed(char zcx = '\0') {
 }
 
 static inline uint8_t BitsSupported() {
-	return cpu_info.OS64bit ? 64 : 32;
+	return 64;
 }
 
 static inline uint8_t FloatBitsSupported() {

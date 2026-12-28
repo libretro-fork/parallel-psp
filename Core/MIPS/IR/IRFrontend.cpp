@@ -17,7 +17,6 @@
 
 #include "Common/Log.h"
 #include "Common/Serialize/Serializer.h"
-#include "Common/Serialize/SerializeFuncs.h"
 #include "Common/LogOnce.h"
 #include "Core/HLE/ReplaceTables.h"
 #include "Core/MemMapC.h"
@@ -36,20 +35,21 @@ IRFrontend::IRFrontend(bool startDefaultPrefix) {
 	js.hasSetRounding = false;
 }
 
-void IRFrontend::DoState(PointerWrap &p) {
-	auto s = p.Section("Jit", 1, 2);
+void IRFrontend::DoState(PointerWrap *p) {
+	const int s = state_section(p, "Jit", 1, 2);
 	if (!s)
 		return;
 
-	Do(p, js.startDefaultPrefix);
+	STATE_DO(p, js.startDefaultPrefix);
 	if (s >= 2) {
-		Do(p, js.hasSetRounding);
-		if (p.mode == p.MODE_READ) {
+		STATE_DO(p, js.hasSetRounding);
+		if (state_loading(p)) {
 			js.lastSetRounding = 0;
 		}
 	} else {
 		js.hasSetRounding = 1;
 	}
+	state_section_end(p, "Jit");
 }
 
 void IRFrontend::FlushAll() {

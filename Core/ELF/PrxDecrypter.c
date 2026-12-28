@@ -289,7 +289,7 @@ static const u32 g_key_INDEXDAT1xx[] = {
 		0xA34D8C80, 0x962B235D, 0x3E420548, 0x09CF9FFE, 0xD4883F5C, 0xD90E9CB5,
 		0x00AEF4E9, 0xF0886DE9, 0x62A58A5B, 0x52A55546, 0x971941B5, 0xF5B79FAC};
 
-/* The blocks inside an official updater's DATA.PSAR carry this tag. See Core/Util/PSARUnpack.cpp. */
+/* The blocks inside an official updater's DATA.PSAR carry this tag. See Core/Util/Updater.c. */
 static const u32 g_keyUPDATER_PSAR[] = {
 		0x77B757DE, 0xEE62DD17, 0x5D03787B, 0x59CA8644, 0x93F68D20, 0x21819328,
 		0x86A74E71, 0x1B2482CA, 0x5F74AE58, 0x568D016C, 0x9A4D8832, 0x2EA24372,

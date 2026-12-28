@@ -1,238 +1,125 @@
-// Copyright (c) 2016- PPSSPP Project.
+/* Copyright (c) 2016- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* A texture of a texture pack, in place of one of a game's. */
 
 #pragma once
 
+#include <stddef.h>
+#include <boolean.h>
 #include <retro_atomic.h>
-#include <string>
 
-#include "Common/File/VFS/VFS.h"
-#include "Common/GPU/thin3d.h"
-#include "Core/Config.h"
-#include "GPU/Common/ImageCommon.h"
+#include "Common/CommonTypes.h"
+#include "GPU/Common/TexturePack.h"
 
-class TextureReplacer;
+typedef enum replaced_format
+{
+	REPLACED_RGBA8,
+	/* These have blocks of 4x4. */
+	REPLACED_BC1,
+	REPLACED_BC2,
+	REPLACED_BC3,
+	REPLACED_BC7,
+	REPLACED_ETC2,  /* without alpha */
+	REPLACED_ASTC
+} replaced_format_t;
 
-// For forward compatibility, we specify the hash.
-enum class ReplacedTextureHash {
-	QUICK,
-	XXH32,
-	XXH64,
-};
+/* What the GPU can do */
+#define REPLACED_HAS_BC123 1
+#define REPLACED_HAS_BC7   2
+#define REPLACED_HAS_ETC2  4
+#define REPLACED_HAS_ASTC  8
 
-enum class ReplacedImageType {
-	PNG,
-	ZIM,
-	DDS,
-	BASIS,  // TODO: Might not even do this, KTX2 is a better container.
-	KTX2,
-	INVALID,
-};
+typedef enum replacement_state
+{
+	REPLACEMENT_UNLOADED,
+	REPLACEMENT_PENDING,
+	REPLACEMENT_NOT_FOUND,  /* or it can't be loaded */
+	REPLACEMENT_ACTIVE,
+	REPLACEMENT_CANCELLED
+} replacement_state_t;
 
-static const int MAX_REPLACEMENT_MIP_LEVELS = 12;  // 12 should be plenty, 8 is the max mip levels supported by the PSP.
+/* The PSP has 8 at most. */
+#define REPLACED_MAX_LEVELS 12
 
-enum class ReplacementState : uint32_t {
-	UNLOADED,
-	PENDING,
-	NOT_FOUND,  // Also used on error loading the images.
-	ACTIVE,
-	CANCEL_INIT,
-	COUNT,  // Not a valid state
-};
+typedef struct replaced_level
+{
+	/* Of what is in the file */
+	int width;
+	int height;
+	/* That, with the padding that the game's texture has */
+	int full_width;
+	int full_height;
+	int full_size;
 
-struct GPUFormatSupport {
-	bool bc123;
-	bool astc;
-	bool bc7;
-	bool etc2;
-};
+	const u8 *data;
+	size_t size;
+	void *memory;  /* to be freed: it can be another level's that data is in */
+} replaced_level_t;
 
-struct ReplacementCacheKey {
-	u64 cachekey;  // Split into two u32?
-	u32 hash;
+typedef struct replaced_texture
+{
+	/* The loader publishes the rest with its last state, and nothing reads it before that. */
+	retro_atomic_int_t state;
+	retro_atomic_int_t loading;  /* a thread has it */
 
-	ReplacementCacheKey() : cachekey(0), hash(0) {}
-	ReplacementCacheKey(u64 ckey, u32 h) : cachekey(ckey), hash(h) {}
+	replaced_level_t levels[REPLACED_MAX_LEVELS];
+	int level_count;
+	replaced_format_t format;
+	bool solid;  /* no alpha in it */
 
-	bool operator ==(const ReplacementCacheKey &k) const {
-		return k.cachekey == cachekey && k.hash == hash;
-	}
+	const texture_pack_t *pack;
+	unsigned gpu_formats;
+	u32 last_used;  /* a frame */
 
-	bool operator <(const ReplacementCacheKey &k) const {
-		if (k.cachekey == cachekey) {
-			return k.hash < hash;
-		}
-		return k.cachekey < cachekey;
-	}
+	/* The size of the game's texture, and of the part of it that is replaced */
+	int width;
+	int height;
+	int used_width;
+	int used_height;
+	int filter;  /* TEX_FILTER_*, 0 if the pack doesn't say */
 
-	// Access the parts.
-	u64 CacheKey() const { return cachekey; }
-	u32 Address() const { return (u32)(cachekey >> 32); }
-	u32 ContentsHash() const { return hash; }
+	u32 next;     /* for texture_replacer_t */
+	char files[1];  /* of the levels, with a '|' after each. As long as it has to be. */
+} replaced_texture_t;
 
-	void ZeroAddress() {
-		cachekey &= 0xFFFFFFFFULL;
-	}
-};
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-struct ReplacementDesc {
-	int newW;
-	int newH;
-	ReplacementCacheKey cacheKey;
-	int w;
-	int h;
-	TextureFiltering forceFiltering;
-	std::string hashfiles;
-	Path basePath;
-	std::vector<std::string> filenames;
-	std::string logId;
-	GPUFormatSupport formatSupport;
-};
+/* Bytes of a block, 0 without them */
+int replaced_block_size(replaced_format_t format);
 
-class ReplacedTexture;
+replacement_state_t replaced_texture_state(const replaced_texture_t *t);
 
-// These aren't actually all replaced, they can also represent a placeholder for a not-found
-// replacement (texture == nullptr).
-struct ReplacedTextureRef {
-	ReplacedTexture *texture;  // shortcut
-	std::string hashfiles;  // key into levelCache_
-};
+/* Starts loading it if it isn't. True once that is over: it is active, or not found. */
+bool replaced_texture_poll(replaced_texture_t *t, u32 frame);
 
-// Metadata about a given texture level.
-struct ReplacedTextureLevel {
-	// Data dimensions
-	int w = 0;
-	int h = 0;
-	// PSP texture dimensions
-	int fullW = 0;
-	int fullH = 0;
+/* These are for one that is active. */
+bool replaced_texture_copy(const replaced_texture_t *t, int level, u8 *out, int pitch);
+size_t replaced_texture_total_size(const replaced_texture_t *t);
 
-	int fullDataSize = 0;
+/* Forgets the data. Not if it is loading. */
+void replaced_texture_purge(replaced_texture_t *t);
+/* Waits for the loader, and forgets the data and the pack. */
+void replaced_texture_unload(replaced_texture_t *t);
+/* The same, but the loader stops as soon as it can. */
+void replaced_texture_free(replaced_texture_t *t);
 
-	// To be able to reload, we need to be able to reopen, unfortunate we can't use zip_file_t.
-	// TODO: This really belongs on the level in the cache, not in the individual ReplacedTextureLevel objects.
-	VFSFileReference *fileRef = nullptr;
-};
-
-class ReplacedTexture {
-public:
-	ReplacedTexture(const ReplacedTexture &) = delete;
-	ReplacedTexture &operator=(const ReplacedTexture &) = delete;
-	ReplacedTexture(VFSBackend *vfs, const ReplacementDesc &desc);
-	~ReplacedTexture();
-
-	// The loader task publishes the levels with its final state (release), and the
-	// emu thread only reads them once it sees that state (acquire).
-	inline ReplacementState State() const {
-		return (ReplacementState)retro_atomic_load_acquire_int(const_cast<retro_atomic_int_t *>(&state_));
-	}
-
-	void SetState(ReplacementState state) {
-		_dbg_assert_(state != State());
-		retro_atomic_store_release_int(&state_, (int)state);
-	}
-
-	void GetSize(int level, int *w, int *h) const {
-		_dbg_assert_(State() == ReplacementState::ACTIVE);
-		_dbg_assert_((size_t)level < levels_.size());
-		*w = levels_[level].fullW;
-		*h = levels_[level].fullH;
-	}
-
-	int GetLevelDataSizeAfterCopy(int level) const {
-		// Includes padding etc.
-		return levels_[level].fullDataSize;
-	}
-
-	size_t GetTotalDataSize() const {
-		if (State() != ReplacementState::ACTIVE) {
-			return 0;
-		}
-		size_t sz = 0;
-		for (auto &data : data_) {
-			sz += data.size();
-		}
-		return sz;
-	}
-
-	bool ForceFiltering(TextureFiltering *forceFiltering) const {
-		if (desc_.forceFiltering != (TextureFiltering)0) {
-			*forceFiltering = desc_.forceFiltering;
-			return true;
-		} else {
-			return false;
-		}
-	}
-
-	int NumLevels() const {
-		_dbg_assert_(State() == ReplacementState::ACTIVE);
-		return (int)levels_.size();
-	}
-
-	Draw::DataFormat Format() const {
-		_dbg_assert_(State() == ReplacementState::ACTIVE);
-		return fmt;
-	}
-
-	TextureAlpha AlphaStatus() const {
-		return alphaStatus_;
-	}
-
-	// wait: block until a pending load is done, rather than checking on it.
-	bool Poll(uint32_t frame);
-	bool CopyLevelTo(int level, uint8_t *out, size_t outDataSize, int rowPitch);
-
-	std::string logId_;
-
-private:
-	enum class LoadLevelResult {
-		LOAD_ERROR = 0,
-		CONTINUE = 1,
-		DONE = 2,
-	};
-
-	static void Load(void *arg);
-	bool Loading() const {
-		return retro_atomic_load_acquire_int(const_cast<retro_atomic_int_t *>(&loading_)) != 0;
-	}
-	void WaitForLoad();
-	void Prepare(VFSBackend *vfs);
-	// Waits for any load task, then drops all data and file references, and detaches from the VFS.
-	// The texture reloads from scratch once it gets a VFS again. Must run before the VFS is deleted.
-	void Unload();
-	void ReleaseLevels();
-	LoadLevelResult LoadLevelData(VFSFileReference *fileRef, const std::string &filename, int level, Draw::DataFormat *pixelFormat);
-	void PurgeIfUnusedFor(uint32_t frame, uint32_t frames);
-
-	std::vector<std::vector<uint8_t>> data_;
-	std::vector<ReplacedTextureLevel> levels_;
-	// Image format of mip level 0; mixing formats across levels is not
-	// allowed (container formats like KTX2/DDS manage their own mip chain).
-	ReplacedImageType firstImageType_ = ReplacedImageType::INVALID;
-
-	uint32_t lastUsed_ = 0;  // The frame of the replacer.
-	retro_atomic_int_t loading_{ 0 };  // a thread has it
-	Draw::DataFormat fmt = Draw::DataFormat::UNDEFINED;
-	TextureAlpha alphaStatus_ = TextureAlpha::Any;
-
-	retro_atomic_int_t state_{ (int)ReplacementState::UNLOADED };
-
-	VFSBackend *vfs_ = nullptr;
-	ReplacementDesc desc_;
-
-	friend class TextureReplacer;
-};
+#ifdef __cplusplus
+}
+#endif

@@ -24,7 +24,7 @@
 #include <file/file_path.h>
 #include <streams/file_stream.h>
 
-#include "Common/File/VFS/AssetC.h"
+#include "Common/File/VFS/Asset.h"
 
 static char directory[2048];
 

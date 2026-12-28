@@ -159,7 +159,7 @@ public:
 	IRJit(MIPSState *mipsState, bool actualJit);
 	~IRJit();
 
-	void DoState(PointerWrap &p) override;
+	void DoState(PointerWrap *p) override;
 
 	const JitOptions &GetJitOptions() { return jo; }
 

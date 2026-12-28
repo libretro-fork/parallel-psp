@@ -28,7 +28,7 @@
 #include <boolean.h>
 
 #include "Common/CommonTypes.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 
 /* Far more than there are. */
 #define CORETIMING_MAX_TYPES 4096

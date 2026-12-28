@@ -25,7 +25,7 @@
 #include <boolean.h>
 
 #include "Common/CommonTypes.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 
 /* Room for a path on a device, with its NUL. What is longer isn't there. */
 #define PSP_PATH_SIZE 1024

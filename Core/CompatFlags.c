@@ -30,7 +30,7 @@
 #include "Common/Data/Format/IniRead.h"
 #include "Common/Data/Text/Translate.h"
 #include "Common/File/HostFile.h"
-#include "Common/File/VFS/AssetC.h"
+#include "Common/File/VFS/Asset.h"
 #include "Common/LogC.h"
 #include "Common/System/OSD.h"
 #include "Core/CompatFlags.h"

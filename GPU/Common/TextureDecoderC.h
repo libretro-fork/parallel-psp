@@ -15,23 +15,20 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-/* The firmware updater that most discs carry, of the disc that is mounted as disc0:. The rest is in
- * PSARUnpack.h. */
-
 #pragma once
 
-#include <boolean.h>
+#include "Common/CommonTypes.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* Major * 100 + minor, or 0 if there is none or it doesn't say. */
-int disc_updater_version(void);
-/* Puts the files whose path begins with that into the NAND: "flash0:/font/". */
-bool disc_updater_install(const char *prefix);
-/* Puts all of it there, if what is there is older. */
-void updater_auto_install(void);
+/* By GETextureFormat */
+extern const u8 textureBitsPerPixel[16];
+
+u32 StableQuickTexHash(const void *checkp, u32 size);
+/* mask keeps the bits that all of them have set. */
+void CheckMask32(const u32 *src, int width, u32 *mask);
 
 #ifdef __cplusplus
 }

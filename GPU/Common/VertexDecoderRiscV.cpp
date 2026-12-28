@@ -398,12 +398,8 @@ void VertexDecoderJitCache::Jit_ApplyWeights() {
 		FMV(FMv::W, FMv::X, fpScratchReg3, R_ZERO);
 
 	for (int j = 0; j < 12; ++j) {
-		if (cpu_info.Mode64bit) {
-			SD(R_ZERO, skinMatrixReg, j * 4);
-			++j;
-		} else {
-			SW(R_ZERO, skinMatrixReg, j * 4);
-		}
+		SD(R_ZERO, skinMatrixReg, j * 4);
+		++j;
 	}
 
 	// Now let's loop through each weight.  This is the end point.

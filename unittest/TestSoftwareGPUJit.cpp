@@ -75,7 +75,7 @@ static bool TestSamplerJit() {
 		}
 
 		std::string desc = DescribeSamplerID(id);
-		if (startsWith(desc, "INVALID"))
+		if (desc.compare(0, 7, "INVALID") == 0)
 			continue;
 		i++;
 
@@ -141,7 +141,7 @@ static bool TestPixelJit() {
 		id.fullKey = (uint64_t)rng.R32() | ((uint64_t)rng.R32() << 32);
 
 		std::string desc = DescribePixelFuncID(id);
-		if (startsWith(desc, "INVALID"))
+		if (desc.compare(0, 7, "INVALID") == 0)
 			continue;
 		i++;
 

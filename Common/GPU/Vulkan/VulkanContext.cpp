@@ -11,10 +11,8 @@
 #include "Common/GPU/MiscTypes.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
 #include "Common/GPU/Vulkan/VulkanDebug.h"
-#include "Common/GPU/Vulkan/FixedSPIRVCache.h"
 #include "Common/GPU/Vulkan/BuiltinVulkanShaders.h"
 #include "Common/StringUtils.h"
-#include "Common/File/FileUtil.h"
 #include <encodings/xxh3.h>
 #include <encodings/xxh32.h>
 
@@ -1445,7 +1443,6 @@ SPIRVCache g_spirvCache;
 
 SPIRVCache::SPIRVCache() {
 	retro_atomic_ptr_init(&table_, (void *)new Table());
-	retro_atomic_int_init(&dirty_, 0);
 }
 
 SPIRVCache::~SPIRVCache() {
@@ -1520,7 +1517,6 @@ void SPIRVCache::Insert(VkShaderStageFlagBits stage, GLSLVariant variant, const 
 	entry->spirv = spirv;
 	retro_atomic_store_relaxed_int(&entry->used, 1);
 	pending_.Push(PendingEntry{ MakeKey(stage, variant, source), entry });
-	retro_atomic_store_release_int(&dirty_, 1);
 }
 
 void SPIRVCache::Clear() {
@@ -1532,7 +1528,6 @@ void SPIRVCache::Clear() {
 		retired.push_back(iter.second);
 	}
 	Publish(new Table(), retired);
-	retro_atomic_store_release_int(&dirty_, 0);
 }
 
 bool SPIRVCache::Read(FILE *f) {
@@ -1607,24 +1602,8 @@ bool SPIRVCache::Write(FILE *f, bool onlyUsed) {
 		written++;
 	}
 	if (ok) {
-		retro_atomic_store_release_int(&dirty_, 0);
-	}
+		}
 	return ok;
-}
-
-void SPIRVCache::SaveIfDirty() {
-	if (!retro_atomic_load_acquire_int(&dirty_) || path_.empty()) {
-		return;
-	}
-	FILE *f = File::OpenCFile(path_, "wb");
-	if (!f) {
-		return;
-	}
-	// A small fixed set of shaders, so keep everything - including ones this run didn't need.
-	if (!Write(f, false)) {
-		ERROR_LOG(Log::G3D, "Failed to write the SPIR-V cache, disk full?");
-	}
-	fclose(f);
 }
 
 bool GLSLtoSPV(const VkShaderStageFlagBits shader_type, const char *sourceCode, GLSLVariant variant,

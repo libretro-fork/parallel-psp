@@ -25,7 +25,7 @@
 #include <retro_inline.h>
 
 #include "Common/CommonTypes.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 
 /* These are in save states, and those up to 0x1000 are what games get to see. */
 enum TMIDType {
@@ -139,27 +139,4 @@ extern const kernel_type_t kernel_heap_type;
 
 #ifdef __cplusplus
 }
-
-/* For objects that are still C++: they derive from KernelObject, without virtual functions, and
- * have a Type() that returns the address of what this defines. */
-#define KERNEL_OBJECT_TYPE(var, T, id, name, missing) \
-	extern "C" const kernel_type_t var = { id, name, (u32)(missing), \
-		[]() -> KernelObject * { return new T(); }, \
-		[](KernelObject *o) { delete static_cast<T *>(o); }, \
-		[](PointerWrap *p, KernelObject *o) { static_cast<T *>(o)->DoState(*p); } }
-
-class KernelObjectPool {
-public:
-	template <class T>
-	SceUID Create(T *obj) { return kernel_object_add(obj, T::Type()); }
-	template <class T>
-	u32 Destroy(SceUID handle) { return kernel_object_destroy(handle, T::Type()); }
-	template <class T>
-	T *Get(SceUID handle, u32 &outError) { return static_cast<T *>(kernel_object_get(handle, T::Type(), &outError)); }
-	// Only where it is sure to be one.
-	template <class T>
-	T *GetFast(SceUID handle) { return static_cast<T *>(kernel_object_pool[handle - KERNEL_OBJECT_OFFSET]); }
-};
-
-inline KernelObjectPool kernelObjects;
 #endif

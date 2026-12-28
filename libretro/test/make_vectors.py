@@ -54,7 +54,7 @@ Image.frombytes('I;16', (40, 30), struct.pack('<%dH' % len(g16), *g16)).save(os.
 open(os.path.join(pngdir, 'gray16.png.rgba'), 'wb').write(b''.join(bytes((v >> 8, v >> 8, v >> 8, 255)) for v in g16))
 
 # A zip for the VFS reader: directories, stored and deflated members.
-with zipfile.ZipFile(os.path.join(out, 'vfs.zip'), 'w') as z:
+with zipfile.ZipFile(os.path.join(out, 'textures.zip'), 'w') as z:
     z.writestr('textures.ini', b'[hashes]\n')
     z.writestr('dir/', b'')
     z.writestr(zipfile.ZipInfo('dir/Stored.bin'), blobs['rand'][:5000], compress_type=zipfile.ZIP_STORED)

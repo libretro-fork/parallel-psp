@@ -25,7 +25,6 @@
 #include "Common/StringUtils.h"
 #include "Common/SwitchMemory.h"
 #include "Common/Serialize/Serializer.h"
-#include "Common/Serialize/SerializeFuncs.h"
 
 #include "Common/Data/Convert/SmallDataConvert.h"
 #include "Core/Config.h"
@@ -61,20 +60,21 @@ namespace MIPSComp {
 		jit->Compile(mips->pc);
 	}
 
-	void DoDummyJitState(PointerWrap &p) {
+	void DoDummyJitState(PointerWrap *p) {
 		// This is here so the savestate matches between jit and non-jit.
-		auto s = p.Section("Jit", 1, 2);
+		const int s = state_section(p, "Jit", 1, 2);
 		if (!s)
 			return;
 
 		// This is startDefaultPrefix. Writing false made a JIT loading the state assume an uneaten
 		// prefix for the rest of the session.
 		bool dummy = mips_has_default_prefix(currentMIPS);
-		Do(p, dummy);
+		STATE_DO(p, dummy);
 		if (s >= 2) {
 			dummy = true;
-			Do(p, dummy);
+			STATE_DO(p, dummy);
 		}
+		state_section_end(p, "Jit");
 	}
 
 	BranchInfo::BranchInfo(u32 pc, MIPSOpcode o, MIPSOpcode delayO, bool al, bool l)
@@ -231,9 +231,9 @@ u32 jit_original_op(u32 op) {
 
 void jit_do_state(PointerWrap *p) {
 	if (jit)
-		jit->DoState(*p);
+		jit->DoState(p);
 	else
-		DoDummyJitState(*p);
+		DoDummyJitState(p);
 }
 
 static std::vector<u32> takenOutBlocks;
@@ -250,13 +250,12 @@ void jit_put_back_blocks() {
 
 // The jit's own state, as a savestate holds it.
 static std::vector<u8> JitStateBytes() {
-	u8 *ptr = nullptr;
-	PointerWrap measure(&ptr, PointerWrap::MODE_MEASURE);
-	jit->DoState(measure);
-	std::vector<u8> bytes(measure.Offset());
-	ptr = bytes.data();
-	PointerWrap write(&ptr, PointerWrap::MODE_WRITE);
-	jit->DoState(write);
+	PointerWrap p;
+	state_measure(&p);
+	jit->DoState(&p);
+	std::vector<u8> bytes(state_offset(&p));
+	state_write(&p, bytes.data(), bytes.size());
+	jit->DoState(&p);
 	return bytes;
 }
 

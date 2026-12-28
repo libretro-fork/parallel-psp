@@ -22,34 +22,27 @@ set(CommonNonLibretro)
 add_library(Common STATIC
 	ABI.cpp
 	ABI.h
-	CPUDetect.cpp
+	CPUDetect.c
 	CPUDetect.h
 	Thunk.cpp
 	Thunk.h
 	x64Emitter.cpp
 	x64Emitter.h
-	ArmCPUDetect.cpp
 	ArmEmitter.h
 	ArmEmitter.cpp
 	Arm64Emitter.h
 	Arm64Emitter.cpp
 	ArmEmitter.h
 	ArmEmitter.cpp
-	RiscVCPUDetect.cpp
 	RiscVEmitter.cpp
 	RiscVEmitter.h
-	LoongArchCPUDetect.cpp
 	LoongArch64Emitter.cpp
 	LoongArch64Emitter.h
 	${CommonD3D}
 	${CommonD3D9}
 	${CommonNonLibretro}
-	Serialize/Serializer.cpp
+	Serialize/Serializer.c
 	Serialize/Serializer.h
-	Serialize/SerializeFuncs.h
-	Serialize/SerializeList.h
-	Serialize/SerializeMap.h
-	Serialize/SerializeSet.h
 	Data/Collections/Hashmaps.h
 	Data/Collections/TinySet.h
 	Data/Collections/FastVec.h
@@ -66,7 +59,6 @@ add_library(Common STATIC
 	Data/Format/IniRead.h
 	Data/Format/JsonRead.h
 	Data/Format/JsonRead.c
-	Data/Format/DDSLoad.h
 	Data/Format/JPEG.c
 	Data/Format/SnappyDecode.c
 	Data/Format/SnappyDecode.h
@@ -83,23 +75,12 @@ add_library(Common STATIC
 	Data/Random/MersenneTwister.c
 	Data/Random/MersenneTwister.h
 	Data/Random/Rng.h
-	File/VFS/AssetC.h
-	File/VFS/VFS.h
+	File/VFS/Asset.h
 	File/VFS/Asset.c
-	File/VFS/ZipFileReader.cpp
-	File/VFS/ZipFileReader.h
-	File/VFS/DirectoryReader.cpp
-	File/VFS/DirectoryReader.h
 	File/HostFile.c
 	File/HostFile.h
-	File/Path.h
-	File/Path.cpp
-	File/FileUtil.cpp
 	File/PositionalFile.c
 	File/PositionalFile.h
-	File/FileUtil.h
-	File/DirListing.cpp
-	File/DirListing.h
 	GPU/GraphicsContext.h
 	GPU/DataFormat.h
 	GPU/MiscTypes.h
@@ -139,7 +120,6 @@ add_library(Common STATIC
 	GPU/Vulkan/VulkanDebug.h
 	GPU/Vulkan/VulkanContext.cpp
 	GPU/Vulkan/VulkanContext.h
-	GPU/Vulkan/FixedSPIRVCache.h
 	GPU/Vulkan/VulkanDescSet.cpp
 	GPU/Vulkan/VulkanDescSet.h
 	GPU/Vulkan/VulkanFramebuffer.cpp
@@ -198,7 +178,6 @@ add_library(Common STATIC
 	CommonFuncs.h
 	CommonTypes.h
 	FakeEmitter.h
-	FakeCPUDetect.cpp
 	ExceptionHandler.c
 	ExceptionHandler.h
 	HostClock.h
@@ -209,8 +188,7 @@ add_library(Common STATIC
 	MemArena.c
 	MemArenaDarwin.c
 	MemArenaHorizon.c
-	MemoryUtil.cpp
-	MemoryUtilHorizon.cpp
+	MemoryUtil.c
 	SwitchMemory.c
 	SwitchMemory.h
 	MemoryUtil.h

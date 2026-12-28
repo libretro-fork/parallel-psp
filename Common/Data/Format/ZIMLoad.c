@@ -7,7 +7,7 @@
 
 #include "Common/Data/Encoding/Inflate.h"
 #include "Common/Data/Format/ZIMLoad.h"
-#include "Common/File/VFS/AssetC.h"
+#include "Common/File/VFS/Asset.h"
 #include "Common/LogC.h"
 
 #define HEADER 16

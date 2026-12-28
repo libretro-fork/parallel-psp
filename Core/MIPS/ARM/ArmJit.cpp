@@ -20,7 +20,6 @@
 
 #include "Common/Log.h"
 #include "Common/Serialize/Serializer.h"
-#include "Common/Serialize/SerializeFuncs.h"
 
 #include "Common/LogOnce.h"
 #include "Core/Config.h"
@@ -59,24 +58,25 @@ ArmJit::ArmJit(MIPSState *mipsState) : blocks(mipsState, this), gpr(mipsState, &
 ArmJit::~ArmJit() {
 }
 
-void ArmJit::DoState(PointerWrap &p)
+void ArmJit::DoState(PointerWrap *p)
 {
-	auto s = p.Section("Jit", 1, 2);
+	const int s = state_section(p, "Jit", 1, 2);
 	if (!s)
 		return;
 
-	Do(p, js.startDefaultPrefix);
-	if (p.mode == PointerWrap::MODE_READ && !js.startDefaultPrefix) {
+	STATE_DO(p, js.startDefaultPrefix);
+	if (state_loading(p) && !js.startDefaultPrefix) {
 		WARN_LOG(Log::CPU, "Jit: An uneaten prefix was previously detected. Jitting in unknown-prefix mode.");
 	}
 	if (s >= 2) {
-		Do(p, js.hasSetRounding);
-		if (p.mode == PointerWrap::MODE_READ) {
+		STATE_DO(p, js.hasSetRounding);
+		if (state_loading(p)) {
 			js.lastSetRounding = 0;
 		}
 	} else {
 		js.hasSetRounding = 1;
 	}
+	state_section_end(p, "Jit");
 }
 
 void ArmJit::UpdateFCR31() {

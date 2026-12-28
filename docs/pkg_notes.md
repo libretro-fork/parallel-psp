@@ -174,7 +174,7 @@ Four pieces:
 
 - **`Core/Util/PkgUnpack.cpp`** reads a package: header, item table, both PARAM.SFOs, and the
   decryption. `PkgReader::Open()` gives you a `PkgInfo` with the disc ID, disc version and patch
-  version; `InstallPkg()` writes the payload out. Sits next to `PSARUnpack.cpp`, and like it needs
+  version; `InstallPkg()` writes the payload out. Sits next to `Updater.c`, and like it needs
   nothing but the AES already in `ext/libkirk`.
 - **`UI/InstallPkgScreen.cpp`** is what opening a `.pkg` gets you, the same way a `.zip` gets
   `InstallZipScreen` - it shows what the update patches, what it'll take up on disk, and where it's

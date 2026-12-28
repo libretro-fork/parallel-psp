@@ -7,7 +7,7 @@
 #include <map>
 #include "unittest/UnitTest.h"
 #include "Common/Data/Format/IniRead.h"
-#include "Common/File/FileUtil.h"
+#include "Common/File/VFS/Asset.h"
 #include "Common/StringUtils.h"
 #include <memory>
 #include "GPU/Common/ShaderId.h"
@@ -67,7 +67,8 @@ bool TestBuiltinVulkanShaders() {
 extern const char *uploadShader;
 bool TestBuiltinTextureShaders() {
 	size_t manifestSize = 0;
-	std::unique_ptr<uint8_t[]> manifest(File::ReadLocalFile(Path("assets/shaders/defaultshaders.ini"), &manifestSize));
+	asset_set_directory("assets");
+	std::unique_ptr<u8, void (*)(u8 *)> manifest(asset_read("shaders/defaultshaders.ini", &manifestSize), asset_free);
 	EXPECT_TRUE(manifest != nullptr);
 	const char *text = (const char *)manifest.get();
 	size_t checked = 0;
@@ -87,7 +88,7 @@ bool TestBuiltinTextureShaders() {
 		EXPECT_FALSE(paths.empty());
 		for (const auto &path : paths) {
 			size_t size = 0;
-			std::unique_ptr<uint8_t[]> data(File::ReadLocalFile(Path("assets/shaders") / path, &size));
+			std::unique_ptr<u8, void (*)(u8 *)> data(asset_read(("shaders/" + path).c_str(), &size), asset_free);
 			EXPECT_TRUE(data != nullptr);
 			std::string shader((const char *)data.get(), size);
 			std::string source = paths.size() == 1 ? StringFromFormat(uploadShader, shader.c_str()) : shader;

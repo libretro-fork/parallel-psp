@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "Common/CPUDetect.h"
 #include "Core/Loaders.h"
 #include "Core/FileSystems/BlockDevices.h"
 
@@ -18,6 +19,7 @@ static std::vector<uint8_t> ReadAll(const char *path) {
 }
 
 int main(int argc, char **argv) {
+	cpu_info_detect();
 	if (argc < 3) { printf("usage: blocktest ref.iso image [ram]\n"); return 2; }
 	std::vector<uint8_t> ref = ReadAll(argv[1]);
 	const u32 refBlocks = (u32)(ref.size() / 2048);

@@ -36,37 +36,8 @@ std::string LineNumberString(const std::string &str);
 
 // Other simple string utilities.
 
-inline bool startsWith(std::string_view str, std::string_view key) {
-	if (str.size() < key.size())
-		return false;
-	// (an empty view's data() may be null, which memcmp must not be given)
-	return key.empty() || !memcmp(str.data(), key.data(), key.size());
-}
-
-// Only use on strings where you're only concerned about ASCII.
-inline bool startsWithNoCase(std::string_view str, std::string_view key) {
-	if (str.size() < key.size())
-		return false;
-	return key.empty() || strncasecmp(str.data(), key.data(), key.size()) == 0;
-}
-
-inline bool endsWithNoCase(std::string_view str, std::string_view key) {
-	if (str.size() < key.size())
-		return false;
-	const size_t offset = str.size() - key.size();
-	return strncasecmp(str.data() + offset, key.data(), key.size()) == 0;
-}
-
 inline bool equals(std::string_view str, std::string_view key) {
 	return str == key;
-}
-
-inline bool equalsNoCase(std::string_view str, std::string_view key) {
-	if (str.size() != key.size())
-		return false;
-	if (str.empty())
-		return true;  // due to the check above, the other one is also empty.
-	return strncasecmp(str.data(), key.data(), key.size()) == 0;
 }
 
 bool containsNoCase(std::string_view haystack, std::string_view needle);
@@ -74,14 +45,11 @@ bool containsNoCase(std::string_view haystack, std::string_view needle);
 std::string StringFromFormat(const char* format, ...);
 
 std::string_view StripSpaces(std::string_view s);
-std::string_view StripQuotes(std::string_view s);
 
 // NOTE: str must live at least as long as all uses of output.
 void SplitString(std::string_view str, const char delim, std::vector<std::string_view> &output);
 // Try to avoid this when possible, in favor of the string_view version.
 void SplitString(std::string_view str, const char delim, std::vector<std::string> &output, bool trimOutput = false);
-
-std::string ReplaceAll(std::string_view input, std::string_view src, std::string_view dest);
 
 size_t truncate_cpy(char *dest, size_t destSize, const char *src);
 
@@ -95,14 +63,6 @@ size_t truncate_cpy(char *dest, size_t destSize, std::string_view src);
 template<size_t Count>
 inline size_t truncate_cpy(char(&out)[Count], std::string_view src) {
 	return truncate_cpy(out, Count, src);
-}
-
-inline std::string join(std::string_view a, std::string_view b) {
-	std::string result;
-	result.reserve(a.size() + b.size());
-	result.append(a);
-	result.append(b);
-	return result;
 }
 
 // Not really a string util.

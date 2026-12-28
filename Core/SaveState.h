@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <boolean.h>
+
 struct PointerWrap;
 
 #ifdef __cplusplus
@@ -25,6 +27,8 @@ extern "C" {
 
 /* The whole console, as a frontend's state holds it. */
 void save_state_do(struct PointerWrap *p);
+/* Whether the game in the last one had gone wrong: it is to stay stopped then. */
+bool save_state_was_halted(void);
 /* A new game: nothing has loaded a state of it yet. */
 void save_state_init(void);
 

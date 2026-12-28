@@ -27,7 +27,7 @@
 
 #include <stddef.h>
 
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 
 #ifdef __cplusplus
 extern "C" {

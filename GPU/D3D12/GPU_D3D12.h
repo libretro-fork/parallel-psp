@@ -5,7 +5,6 @@
 #include <string>
 #include <vector>
 
-#include "Common/File/Path.h"
 #include "GPU/GPUCommonHW.h"
 #include "GPU/D3D12/DrawEngineD3D12.h"
 
@@ -33,13 +32,13 @@ protected:
 
 private:
 	// The pipeline states an earlier run of the game drew with, made before this one draws.
-	void LoadCache(const Path &filename);
-	void SaveCache(const Path &filename);
+	void LoadCache(const std::string &filename);
+	void SaveCache(const std::string &filename);
 
 	FramebufferManagerD3D12 *framebufferManagerD3D12_;
 	TextureCacheD3D12 *textureCacheD3D12_;
 	DrawEngineD3D12 drawEngine_;
 	ShaderManagerD3D12 *shaderManagerD3D12_;
 	PipelineManagerD3D12 *pipelineManager_;
-	Path shaderCachePath_;
+	std::string shaderCachePath_;  // empty without one
 };

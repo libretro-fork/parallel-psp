@@ -477,9 +477,8 @@ add_library(Core STATIC
 	Util/PPGeDraw.h
 	Util/KL4E.c
 	Util/KL4E.h
-	Util/PSARUnpack.cpp
-	Util/PSARUnpack.h
-	Util/UpdaterC.h
+	Util/Updater.c
+	Util/Updater.h
 	${CMAKE_BINARY_DIR}/git-version.cpp
 )
 

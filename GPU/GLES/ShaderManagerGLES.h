@@ -19,6 +19,8 @@
 
 #include <vector>
 
+#include <streams/file_stream_transforms.h>
+
 #include "Common/Data/Collections/Hashmaps.h"
 #include "Common/GPU/OpenGL/GLRenderManager.h"
 #include "GPU/Common/ShaderCommon.h"
@@ -28,12 +30,8 @@
 
 class DrawEngineGLES;
 class Shader;
-class Path;
 struct ShaderLanguageDesc;
 
-namespace File {
-class IOFile;
-}
 
 class LinkedShader {
 public:
@@ -178,9 +176,9 @@ public:
 	int GetNumPrograms() const { return (int)linkedShaderCache_.size(); }
 
 
-	static bool LoadCacheFlags(File::IOFile &f, DrawEngineGLES *drawEngine);
-	bool LoadCache(File::IOFile &f);
-	void SaveCache(const Path &filename, DrawEngineGLES *drawEngine);
+	static bool LoadCacheFlags(FILE *f, DrawEngineGLES *drawEngine);
+	bool LoadCache(FILE *f);
+	void SaveCache(const char *filename, DrawEngineGLES *drawEngine);
 
 private:
 	void Clear();

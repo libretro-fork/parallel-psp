@@ -37,6 +37,7 @@ rm -rf "$data/cheats/Cheats"
 "$here/cputest"
 mkdir -p "$data/settings"
 "$here/settingstest" "$root/assets" "$data/settings"
+"$here/updatertest" "$data/updater"
 "$here/coretest" "$data/cheats" "$root/assets/flash0/font/ltn0.pgf"
 # The Vulkan heap is C89 for MSVC: no C99 in it.
 cc -std=c89 -ansi -pedantic -Werror=pedantic -Werror=declaration-after-statement -Wno-long-long \

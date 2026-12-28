@@ -31,7 +31,7 @@
 #include "Common/Math/lin/matrix4x4.h"
 #include "GPU/Common/ShaderUniforms.h"
 
-#include "Common/File/FileUtil.h"
+#include <streams/file_stream_transforms.h>
 
 class VulkanContext;
 class DrawEngineVulkan;

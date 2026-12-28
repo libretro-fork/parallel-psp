@@ -7,8 +7,6 @@
 #include "Common/Math/SIMDHeaders.h"
 #include "Common/Math/CrossSIMD.h"
 #include "Common/Serialize/Serializer.h"
-#include "Common/Serialize/SerializeFuncs.h"
-#include "Common/Serialize/SerializeList.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/GPUC.h"
@@ -1533,14 +1531,16 @@ struct DisplayList_v2 {
 	bool bboxResult;
 };
 
-void GPUCommon::DoState(PointerWrap &p) {
-	auto s = p.Section("GPUCommon", 1, 10);
+void GPUCommon::DoState(PointerWrap *p) {
+	const int s = state_section(p, "GPUCommon", 1, 10);
 	if (!s)
 		return;
 
-	Do<int>(p, dlQueue);
+	dlQueue.resize(state_count(p, (int)dlQueue.size(), sizeof(int)));
+	for (int &id : dlQueue)
+		STATE_DO(p, id);
 	if (s >= 4) {
-		DoArray(p, dls, ARRAY_SIZE(dls));
+		STATE_DO(p, dls);
 	} else if (s >= 3) {
 		// This may have been saved with or without padding, depending on platform.
 		// We need to upconvert it to our consistently-padded struct.
@@ -1548,31 +1548,32 @@ void GPUCommon::DoState(PointerWrap &p) {
 		static constexpr size_t DisplayList_v4_size = 456;
 		static_assert(DisplayList_v4_size == sizeof(DisplayList), "Make sure to change here when updating DisplayList");
 
-		p.DoVoid(&dls[0], DisplayList_v3_size);
+		state_do(p, &dls[0], DisplayList_v3_size);
 		dls[0].padding = 0;
 
-		const u8 *savedPtr = *p.GetPPtr();
-		const u32 *savedPtr32 = (const u32 *)savedPtr;
+		if (state_failed(p) || state_remaining(p) < 8)
+			return;
+		const u32 *savedPtr32 = (const u32 *)p->at;
 		// Here's the trick: the first member (id) is always the same as the index.
 		// The second member (startpc) is always an address, or 0, never 1.  So we can see the padding.
 		const bool hasPadding = savedPtr32[1] == 1;
 		if (hasPadding) {
 			u32 padding;
-			Do(p, padding);
+			STATE_DO(p, padding);
 		}
 
 		for (size_t i = 1; i < ARRAY_SIZE(dls); ++i) {
-			p.DoVoid(&dls[i], DisplayList_v3_size);
+			state_do(p, &dls[i], DisplayList_v3_size);
 			dls[i].padding = 0;
 			if (hasPadding) {
 				u32 padding;
-				Do(p, padding);
+				STATE_DO(p, padding);
 			}
 		}
 	} else if (s >= 2) {
 		for (size_t i = 0; i < ARRAY_SIZE(dls); ++i) {
 			DisplayList_v2 oldDL;
-			Do(p, oldDL);
+			STATE_DO(p, oldDL);
 			// Copy over everything except the last, new member (stackAddr.)
 			memcpy(&dls[i], &oldDL, sizeof(DisplayList_v2));
 			dls[i].stackAddr = 0;
@@ -1581,7 +1582,7 @@ void GPUCommon::DoState(PointerWrap &p) {
 		// Can only be in read mode here.
 		for (size_t i = 0; i < ARRAY_SIZE(dls); ++i) {
 			DisplayList_v1 oldDL;
-			Do(p, oldDL);
+			STATE_DO(p, oldDL);
 			// On 32-bit, they're the same, on 64-bit oldDL is bigger.
 			memcpy(&dls[i], &oldDL, sizeof(DisplayList_v1));
 			// Fix the other fields.  Let's hope context wasn't important, it was a pointer.
@@ -1591,7 +1592,7 @@ void GPUCommon::DoState(PointerWrap &p) {
 			dls[i].stackAddr = 0;
 		}
 	}
-	if (s < 7 && p.mode == PointerWrap::MODE_READ) {
+	if (s < 7 && state_loading(p)) {
 		// We didn't use to mark a PAUSE signal as delivered, which sceGeContinue now goes by.
 		// Back then, a list was only PAUSED with that signal set once it had reached its FINISH,
 		// and if the interrupt for that is still to come, it'll take care of this.
@@ -1606,12 +1607,12 @@ void GPUCommon::DoState(PointerWrap &p) {
 	if (currentList != nullptr) {
 		currentID = (int)(currentList - &dls[0]);
 	}
-	Do(p, currentID);
+	STATE_DO(p, currentID);
 	if (s >= 9) {
 		// The game gets to see it: the id of the next list it enqueues.
-		Do(p, nextListID);
+		STATE_DO(p, nextListID);
 	}
-	if (p.mode == PointerWrap::MODE_READ) {
+	if (state_loading(p)) {
 		bool valid = currentID >= 0 && currentID < DisplayListMaxCount;
 		for (int id : dlQueue) {
 			valid = valid && id >= 0 && id < DisplayListMaxCount;
@@ -1619,7 +1620,7 @@ void GPUCommon::DoState(PointerWrap &p) {
 		valid = valid && nextListID >= 0 && nextListID <= DisplayListMaxCount;
 		if (!valid) {
 			ERROR_LOG(Log::G3D, "Savestate has an invalid display list id");
-			p.SetError(p.ERROR_FAILURE);
+			state_fail(p);
 			return;
 		}
 		// Before version 8 the video ranges weren't saved, and the ones before the load are no
@@ -1632,56 +1633,57 @@ void GPUCommon::DoState(PointerWrap &p) {
 	} else {
 		currentList = &dls[currentID];
 	}
-	Do(p, interruptRunning);
-	Do(p, gpuState);
-	Do(p, isbreak);
-	Do(p, drawCompleteTicks);
-	Do(p, busyTicks);
+	STATE_DO(p, interruptRunning);
+	STATE_DO(p, gpuState);
+	STATE_DO(p, isbreak);
+	STATE_DO(p, drawCompleteTicks);
+	STATE_DO(p, busyTicks);
 
 	if (s >= 5) {
-		Do(p, matrixVisible.all);
+		STATE_DO(p, matrixVisible.all);
 	}
 	if (s >= 6) {
-		Do(p, edramTranslation_);
+		STATE_DO(p, edramTranslation_);
 	}
 	// Where video frames are: drawing from there costs GE time (EstimateFillCycles), so the
 	// display lists after a load take as long as they would have. Ages, not flip numbers, which
 	// count from the host session.
 	if (s >= 8) {
 		u32 count = (u32)videos_.size();
-		Do(p, count);
-		if (p.mode == PointerWrap::MODE_READ && (count > 256 || !p.CheckRead((size_t)count * 12))) {
-			p.SetError(PointerWrap::ERROR_FAILURE);
+		STATE_DO(p, count);
+		if (state_loading(p) && (count > 256 || (size_t)count * 12 > state_remaining(p))) {
+			state_fail(p);
 			return;
 		}
-		if (p.mode == PointerWrap::MODE_READ)
+		if (state_loading(p))
 			videos_.resize(count);
 		for (VideoInfo &info : videos_) {
 			s32 age = gpuStats.totals.numFlips - info.flips;
-			Do(p, info.addr);
-			Do(p, info.size);
-			Do(p, age);
+			STATE_DO(p, info.addr);
+			STATE_DO(p, info.size);
+			STATE_DO(p, age);
 			info.flips = gpuStats.totals.numFlips - age;
 		}
 	}
 	std::vector<DrawnFramebuffer> drawn;
 	if (s >= 10) {
-		if (p.mode != PointerWrap::MODE_READ)
+		if (!state_loading(p))
 			drawn = GetDrawnFramebuffers();
 		u32 count = (u32)drawn.size();
-		Do(p, count);
-		if (p.mode == PointerWrap::MODE_READ) {
-			if (count > 256 || !p.CheckRead((size_t)count * sizeof(DrawnFramebuffer))) {
-				p.SetError(PointerWrap::ERROR_FAILURE);
+		STATE_DO(p, count);
+		if (state_loading(p)) {
+			if (count > 256 || (size_t)count * sizeof(DrawnFramebuffer) > state_remaining(p)) {
+				state_fail(p);
 				return;
 			}
 			drawn.resize(count);
 		}
 		if (count)
-			DoArray(p, drawn.data(), (int)count);
+			state_do(p, drawn.data(), count * sizeof(DrawnFramebuffer));
 	}
-	if (p.mode == PointerWrap::MODE_READ)
+	if (state_loading(p))
 		SetLostFramebuffers(drawn);
+	state_section_end(p, "GPUCommon");
 }
 
 void GPUCommon::InterruptStart(int listid) {
@@ -2303,12 +2305,12 @@ void gpu_psp_frame() {
 }
 
 void gpu_state_do_state(PointerWrap *p) {
-	Do(*p, gstate);
-	gstate_c.DoState(*p);
+	STATE_DO(p, gstate);
+	gstate_c.DoState(p);
 }
 
 void gpu_do_state(PointerWrap *p) {
-	gpu->DoState(*p);
+	gpu->DoState(p);
 }
 
 int gpu_flip_count() {

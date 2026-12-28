@@ -1,3 +1,4 @@
+#include "Common/Thread/Parking.h"
 #include "Common/Thread/ParkingLot.h"
 
 static constexpr int PARKING_SHARDS = 64;
@@ -30,4 +31,12 @@ retro_eventcount_t *ParkingLotFor(const void *addr) {
 	h *= (uintptr_t)0x9E3779B97F4A7C15ULL;
 	h ^= h >> 29;
 	return &Shards().ec[h & (PARKING_SHARDS - 1)];
+}
+
+void parking_notify(const void *address) {
+	ParkingLotNotify(address);
+}
+
+void parking_wait_for_zero(retro_atomic_int_t *value) {
+	ParkingLotWait(value, [value] { return retro_atomic_load_acquire_int(value) == 0; });
 }

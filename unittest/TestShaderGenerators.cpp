@@ -9,8 +9,9 @@
 #endif
 
 #include <encodings/utf.h>
+#include <streams/file_stream.h>
+
 #include "Common/StringUtils.h"
-#include "Common/File/FileUtil.h"
 
 #include "GPU/Common/ShaderId.h"
 #include "GPU/Common/ShaderCommon.h"
@@ -113,7 +114,7 @@ static bool ValidateGLSL(const char *source, ShaderLanguage language, ShaderStag
 		return false;
 	}
 	char *utf8Name = utf16_to_utf8_string_alloc(filename);
-	bool written = utf8Name && File::WriteDataToFile(false, source, strlen(source), Path(utf8Name));
+	bool written = utf8Name && filestream_write_file(utf8Name, source, strlen(source));
 	free(utf8Name);
 #else
 	char filename[] = "/tmp/ppsspp-shader-XXXXXX";
@@ -121,7 +122,7 @@ static bool ValidateGLSL(const char *source, ShaderLanguage language, ShaderStag
 	bool written = false;
 	if (fd >= 0) {
 		close(fd);
-		written = File::WriteDataToFile(false, source, strlen(source), Path(filename));
+		written = filestream_write_file(filename, source, strlen(source));
 	}
 #endif
 	if (written) {

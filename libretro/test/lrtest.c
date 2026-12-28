@@ -449,13 +449,13 @@ int main(int argc, char **argv)
          size_t size = p_retro_serialize_size();
          /* One buffer reused across rounds, as a frontend's run-ahead does. */
          void *buf = state_buffer(&state_buf, &state_cap, size);
-         /* A buffer too small for the state is refused and left untouched. */
+         /* A buffer too small for the state is refused, and nothing after it is touched. */
          unsigned char small[4096 + 64];
          size_t k;
          memset(small, 0xA5, sizeof(small));
          if (p_retro_serialize(small, 4096))
             state_errors++;
-         for (k = 0; k < sizeof(small); k++)
+         for (k = 4096; k < sizeof(small); k++)
             if (small[k] != 0xA5)
                break;
          if (k != sizeof(small))

@@ -51,7 +51,6 @@ enum FramebufferNotification {
 #define TEXCACHE_MAX_TEXELS_SCALED (256*256)  // Per frame
 
 struct VirtualFramebuffer;
-class TextureReplacer;
 class ShaderManagerCommon;
 
 enum class TexDecodeFlags {
@@ -195,7 +194,7 @@ struct TexCacheEntry {
 		void *texturePtr;
 		VulkanTexture *vkTex;
 	};
-	ReplacedTexture *replacedTexture;
+	replaced_texture_t *replacedTexture;
 #ifdef _WIN32
 	void *textureView;  // Used by D3D11 only for the shader resource view. We could also just point to a struct of the two, similar to VulkanTexture.
 #endif
@@ -312,7 +311,7 @@ struct BuildTexturePlan {
 	int depth;
 
 	// The replacement for the texture.
-	ReplacedTexture *replaced;
+	replaced_texture_t *replaced;
 	// Need to only check once since it can change during the load!
 	bool doReplace;
 
@@ -321,7 +320,8 @@ struct BuildTexturePlan {
 
 	void GetMipSize(int level, int *w, int *h) const {
 		if (doReplace) {
-			replaced->GetSize(level, w, h);
+			*w = replaced->levels[level].full_width;
+			*h = replaced->levels[level].full_height;
 			return;
 		}
 		if (depth == 1) {
@@ -342,6 +342,9 @@ struct TextureApplyResult {
 	RasterChannel framebufferTextureChannel = RASTER_COLOR;
 	bool otherTexture = false;
 };
+
+// Of one that is active.
+Draw::DataFormat ReplacedDataFormat(const replaced_texture_t *texture);
 
 class TextureCacheCommon {
 public:
@@ -426,7 +429,7 @@ protected:
 	};
 	TexRows RowsOf(const u8 *texptr, int w, int h, int bufw, int bytesPerPixel, bool swizzled);
 	TextureAlpha ReadIndexedTex(u8 *out, int outPitch, int w, int h, int level, const u8 *texptr, int bytesPerIndex, int bufw, bool reverseColors, bool expandTo32Bit);
-	ReplacedTexture *FindReplacement(TexCacheEntry *entry, int *w, int *h, int *d);
+	replaced_texture_t *FindReplacement(TexCacheEntry *entry, int *w, int *h, int *d);
 	void PollReplacement(TexCacheEntry *entry, int *w, int *h, int *d);
 
 	// Return value is mapData normally, but could be another buffer allocated with AllocateAlignedMemory.
@@ -447,7 +450,7 @@ protected:
 	Draw::DrawContext *draw_;
 	Draw2D *draw2D_;
 
-	TextureReplacer replacer_;
+	texture_replacer_t *replacer_;
 	TextureScalerCommon scaler_;
 	FramebufferManagerCommon *framebufferManager_;
 	TextureShaderCache textureShaderCache_;

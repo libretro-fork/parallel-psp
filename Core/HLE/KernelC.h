@@ -23,7 +23,7 @@
 #include <boolean.h>
 
 #include "Common/CommonTypes.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 #include "Core/Util/BlockAllocator.h"
 
 #ifdef __cplusplus

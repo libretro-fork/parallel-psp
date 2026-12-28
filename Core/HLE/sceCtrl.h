@@ -18,7 +18,7 @@
 #pragma once
 
 #include "Common/CommonTypes.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 
 #define CTRL_STICK_LEFT  0
 /* The actual PSP only has one, but HD remasters expose this, maybe also the emulator on the PSP/Vita. */

@@ -5,7 +5,7 @@
 #include <boolean.h>
 
 #include "Common/CommonTypes.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 #include "GPU/DisplayList.h"
 #include "GPU/ge_constants.h"
 

@@ -12,7 +12,7 @@
 
 #include "Common/Data/Encoding/Inflate.h"
 #include "Common/Data/Format/PNGLoad.h"
-#include "Common/File/VFS/ZipFileReader.h"
+#include "GPU/Common/TexturePack.h"
 
 template <class Process, class SetOut>
 static bool RunToEnd(void *stream, std::string *dest, size_t initial, Process process, SetOut setOut) {
@@ -165,40 +165,25 @@ int main(int argc, char **argv) {
 		CHECK(!pngLoadPtr((const unsigned char *)p.data(), p.size() / 2, &w, &h, &img, PNG_MAX_SIZE, PNG_MAX_SIZE), "png truncated %s", n);
 	}
 	{
-		ZipFileReader *z = ZipFileReader::Create(Path(dir + "/vfs.zip"), "", true);
-		CHECK(z != nullptr, "zip open");
-		if (z) {
+		texture_pack_t *pack = texture_pack_open(dir.c_str());
+		CHECK(pack && texture_pack_is_zip(pack), "zip open");
+		if (pack) {
 			size_t sz = 0;
-			uint8_t *d = z->ReadFile("dir/sub/deflated.txt", &sz);
+			u8 *d = texture_pack_read(pack, "dir/sub/deflated.txt", &sz);
 			std::string text = Read(dir + "/in/text.raw");
-			CHECK(d && sz == text.size() && !memcmp(d, text.data(), sz), "zip deflated read");
-			delete[] d;
-			d = z->ReadFile("DIR/stored.BIN", &sz);
+			CHECK(d && sz == text.size() && !memcmp(d, text.data(), sz) && d[sz] == 0, "zip deflated read");
+			free(d);
+			d = texture_pack_read(pack, "DIR/stored.BIN", &sz);
 			std::string rnd = Read(dir + "/in/rand.raw").substr(0, 5000);
 			CHECK(d && sz == 5000 && !memcmp(d, rnd.data(), sz), "zip stored nocase read");
-			delete[] d;
-			std::vector<File::FileInfo> list;
-			CHECK(z->GetFileListing("dir", &list, nullptr) && list.size() == 2, "zip listing %zu", list.size());
-			File::FileInfo info;
-			CHECK(z->GetFileInfo("textures.ini", &info) && info.size == 9, "zip info");
-			CHECK(!z->GetFileInfo("missing", &info), "zip missing");
-			VFSFileReference *ref = z->GetFile("dir/sub/deflated.txt");
-			CHECK(ref, "zip ref");
-			if (ref) {
-				size_t size = 0;
-				VFSOpenFile *of = z->OpenFileForRead(ref, &size);
-				std::string part(1000, 0), rest(size, 0);
-				CHECK(z->Read(of, &part[0], 1000) == 1000 && part == text.substr(0, 1000), "zip partial read");
-				CHECK(z->Read(of, &rest[0], size) == size - 1000 && rest.substr(0, size - 1000) == text.substr(1000), "zip rest read");
-				z->Rewind(of);
-				CHECK(z->Read(of, &rest[0], size) == size && rest == text, "zip rewind read");
-				z->CloseFile(of);
-				of = z->OpenFileForRead(ref, &size);
-				CHECK(z->Read(of, &rest[0], size) == size && rest == text, "zip whole read");
-				z->CloseFile(of);
-				z->ReleaseFile(ref);
-			}
-			delete z;
+			free(d);
+			CHECK(!texture_pack_read(pack, "missing", &sz) && !texture_pack_read(pack, "dir/sub", &sz), "zip missing");
+			std::vector<std::string> names;
+			texture_pack_list(pack, [](void *arg, const char *name) { ((std::vector<std::string> *)arg)->push_back(name); }, &names);
+			CHECK(names.size() == 2 && names[0] == "empty.txt" && names[1] == "textures.ini", "zip listing %zu", names.size());
+			CHECK((d = texture_pack_read(pack, "empty.txt", &sz)) && sz == 0, "zip empty file");
+			free(d);
+			texture_pack_close(pack);
 		}
 	}
 	printf("%s (%d failures)\n", fails ? "FAIL" : "PASS", fails);

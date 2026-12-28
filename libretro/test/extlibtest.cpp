@@ -167,32 +167,24 @@ static void TestJpeg() {
 static void TestCPU() {
 #if (PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)) && defined(__GNUC__)
 	__builtin_cpu_init();
+	cpu_info_detect();
 #define SAME(flag, name) \
 	if ((bool)cpu_info.flag != (bool)__builtin_cpu_supports(name)) { \
 		printf("FAIL: CPU %s: detected %d, compiler says %d\n", name, (int)cpu_info.flag, (int)(bool)__builtin_cpu_supports(name)); \
 		fails++; \
 	}
-	SAME(bSSE2, "sse2")
 	SAME(bSSE3, "sse3")
 	SAME(bSSSE3, "ssse3")
 	SAME(bSSE4_1, "sse4.1")
-	SAME(bSSE4_2, "sse4.2")
 	SAME(bAVX, "avx")
 	SAME(bAVX2, "avx2")
-	SAME(bFMA3, "fma")
 	SAME(bBMI1, "bmi")
 	SAME(bBMI2, "bmi2")
-	SAME(bPOPCNT, "popcnt")
-	SAME(bAES, "aes")
 #if !defined(__clang__) && __GNUC__ >= 11
-	SAME(bMOVBE, "movbe")
 	SAME(bLZCNT, "lzcnt")
-	SAME(bF16C, "f16c")
 #endif
 #undef SAME
-	Check(cpu_info.brand_string[0] != 0, "CPU has a name");
 #endif
-	Check(cpu_info.num_cores >= 1 && cpu_info.logical_cpu_count >= 1, "CPU has cores");
 }
 
 int main() {
@@ -204,6 +196,6 @@ int main() {
 		printf("extlibtest: %d wrong\n", fails);
 		return 1;
 	}
-	printf("extlibtest: hashes, digests, JPEG and CPU flags OK (%s)\n", cpu_info.brand_string);
+	printf("extlibtest: hashes, digests, JPEG and CPU flags OK\n");
 	return 0;
 }

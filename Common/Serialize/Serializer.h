@@ -1,271 +1,102 @@
-// Copyright (C) 2003 Dolphin Project.
+/* Copyright (C) 2003 Dolphin Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official SVN repository and contact information can be found at
+ * http://code.google.com/p/dolphin-emu/ */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official SVN repository and contact information can be found at
-// http://code.google.com/p/dolphin-emu/
+/* Save states. The same code reads, writes and measures one, in sections that have a version:
+ *
+ *	void __ExampleDoState(PointerWrap *p) {
+ *		int ver = state_section(p, "sceExample", 1, 2);
+ *		if (!ver)
+ *			return;
+ *		STATE_DO(p, counter);
+ *		if (ver >= 2)
+ *			STATE_DO(p, table);
+ *		state_section_end(p, "sceExample");
+ *	}
+ */
 
 #pragma once
 
-#include "ppsspp_config.h"
-
-// Extremely simple serialization framework.
-// Currently mis-named, a native ChunkFile is something different (a RIFF file)
-
-// (mis)-features:
-// + Super fast
-// + Very simple
-// + Same code is used for serialization and deserializaition (in most cases)
-// + Sections can be versioned for backwards/forwards compatibility
-// - Serialization code for anything complex has to be manually written.
-
-#include <string>
-#include <cstring>
-#include <vector>
-#include <cstdlib>
-#include <cstdint>
+#include <stddef.h>
+#include <time.h>
+#include <boolean.h>
 
 #include "Common/CommonTypes.h"
-#include "Common/Log.h"
-#include "Common/Serialize/SerializeC.h"
-#include "Common/File/Path.h"
 
-namespace File {
-class IOFile;
-};
-
-class PointerWrap;
-
-class PointerWrapSection
+typedef enum state_mode
 {
-public:
-	PointerWrapSection(PointerWrap &p, int ver, const char *title) : p_(p), ver_(ver), title_(title) {}
-	~PointerWrapSection();
-	
-	bool operator == (const int &v) const { return ver_ == v; }
-	bool operator != (const int &v) const { return ver_ != v; }
-	bool operator <= (const int &v) const { return ver_ <= v; }
-	bool operator >= (const int &v) const { return ver_ >= v; }
-	bool operator <  (const int &v) const { return ver_ < v; }
-	bool operator >  (const int &v) const { return ver_ > v; }
+	STATE_READ,
+	STATE_WRITE,
+	STATE_MEASURE
+} state_mode_t;
 
-	operator bool() const {
-		return ver_ > 0;
-	}
-
-	int Version() const {
-		return ver_;
-	}
-
-private:
-	PointerWrap &p_;
-	int ver_;
-	const char *title_;
-};
-
-// For measure vs write detailed verification
-struct SerializeCheckpoint {
-	char title[17];  // 16-byte section header, plus a zero terminator for debug printing.
-	size_t offset;
-
-	SerializeCheckpoint(char _title[16], size_t off) {
-		memcpy(title, _title, 16);
-		title[16] = 0;
-		offset = off;
-	}
-
-	bool Matches(const char *_title, size_t off) const {
-		return memcmp(title, _title, 16) == 0 && off == offset;
-	}
-};
-
-// Wrapper class
-class PointerWrap
+typedef struct PointerWrap
 {
-public:
-	enum Mode {
-		MODE_READ = 1, // load
-		MODE_WRITE,    // save
-		MODE_MEASURE,  // calculate size
-		MODE_VERIFY,   // compare
-		MODE_NOOP,     // don't do anything. Useful to cleanly doing stuff once we've hit an error.
-	};
+	/* Where it is now. NULL and up while it is only measured */
+	u8 *at;
+	u8 *start;
+	u8 *end;
+	state_mode_t mode;
+	/* It can't be used: nothing is read or written from there on. */
+	bool failed;
+	const char *section;  /* the last one that was begun, which is where it failed */
+} PointerWrap;
 
-	enum Error {
-		ERROR_NONE = 0,
-		ERROR_WARNING = 1,
-		ERROR_FAILURE = 2,
-	};
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-	u8 **ptr;
-	Mode mode;
-	Error error = ERROR_NONE;
+/* These begin one. Writing more than size bytes makes it fail. */
+void state_read(PointerWrap *p, const void *data, size_t size);
+void state_write(PointerWrap *p, void *data, size_t size);
+void state_measure(PointerWrap *p);
+/* How much there is of it so far */
+size_t state_offset(const PointerWrap *p);
 
-	PointerWrap(u8 **ptr_, Mode mode_) : ptr(ptr_), ptrStart_(*ptr), mode(mode_) {
-		if (mode == MODE_MEASURE) {
-			checkpoints_.reserve(750);
-		}
-	}
+/* The version of the section, or 0 if it isn't there or older than min_ver. */
+int state_section(PointerWrap *p, const char *title, int min_ver, int ver);
+void state_section_end(PointerWrap *p, const char *title);
 
-	bool Failed() const {
-		return error == ERROR_FAILURE;
-	}
+/* Reads, writes or measures size bytes as they are. */
+void state_do(PointerWrap *p, void *data, size_t size);
+#define STATE_DO(p, var) state_do(p, &(var), sizeof(var))
 
-	void RewindForWrite(u8 *writePtr);
-	bool CheckAfterWrite();
+/* The number of elements that follow, of at least elem_size bytes each: reads, writes or measures
+ * it. 0, and the state is refused, if the rest of it is too short for them. */
+int state_count(PointerWrap *p, int count, size_t elem_size);
+/* Text, with its length in front. What does not fit is dropped when it is read. */
+void state_string(PointerWrap *p, char *text, size_t size);
+/* The parts of it that every platform has. */
+void state_time(PointerWrap *p, struct tm *t);
+/* Leaves out what is in a state that is loaded, and nothing uses anymore. */
+void state_skip(PointerWrap *p, size_t size);
+/* The next size bytes of the state itself, to read or to write them there. NULL if it is only measured,
+ * or can't be used. */
+u8 *state_lend(PointerWrap *p, size_t size);
+/* How much is left of the one being loaded. */
+size_t state_remaining(const PointerWrap *p);
+/* The state can't be used. */
+void state_fail(PointerWrap *p);
+bool state_failed(const PointerWrap *p);
 
-	// The returned object can be compared against the version that was loaded.
-	// This can be used to support versions as old as minVer.
-	// Version = 0 means the section was not found.
-	PointerWrapSection Section(const char *title, int minVer, int ver) {
-		return PointerWrapSection(*this, BeginSection(title, minVer, ver), title);
-	}
-	PointerWrapSection Section(const char *title, int ver) {
-		return Section(title, ver, ver);
-	}
+/* True while a state is being loaded. */
+bool state_loading(const PointerWrap *p);
+/* True while one is written, and not when it is only measured. */
+bool state_writing(const PointerWrap *p);
 
-	// Just the version, 0 or less without one: state_section() is this for C.
-	int BeginSection(const char *title, int minVer, int ver);
-
-	Mode GetMode() const { return mode; }
-	u8 **GetPPtr() { return ptr; }
-	void SetError(Error error_);
-
-	const char *GetBadSectionTitle() const {
-		return firstBadSectionTitle_;
-	}
-
-	// Same as DoVoid, except doesn't advance pointer if it doesn't match on read.
-	bool ExpectVoid(void *data, int size);
-	void DoVoid(void *data, int size);
-
-	void DoMarker(const char *prevName, u32 arbitraryNumber = 0x42);
-
-	void SkipBytes(size_t bytes) {
-		// Should work in all modes.
-		*ptr += bytes;
-	}
-
-	size_t Offset() const { return *ptr - ptrStart_; }
-
-	// Restrict reads (MODE_READ / MODE_VERIFY) to not go past the end of the
-	// buffer. Not required for write/measure, but harmless to set.
-	void SetReadEnd(u8 *end) { end_ = end; }
-
-	// Number of bytes left before the end of the read buffer, or SIZE_MAX if
-	// no end was set. Only meaningful in MODE_READ/MODE_VERIFY.
-	size_t Remaining() const {
-		if (!end_) {
-			return SIZE_MAX;
-		}
-		if (*ptr >= end_) {
-			return 0;
-		}
-		return (size_t)(end_ - *ptr);
-	}
-
-	// Returns true if we can safely read/compare 'size' more bytes. On
-	// failure, marks an error and switches to MODE_NOOP.
-	bool CheckRead(size_t size) {
-		if (end_ && size > Remaining()) {
-			SetError(ERROR_FAILURE);
-			return false;
-		}
-		return true;
-	}
-
-private:
-	const char *firstBadSectionTitle_ = nullptr;
-	const char *curTitle_ = nullptr;
-	u8 *ptrStart_;
-	u8 *end_ = nullptr;
-	std::vector<SerializeCheckpoint> checkpoints_;
-	size_t curCheckpoint_ = 0;
-	size_t measuredSize_ = 0;
-};
-
-class CChunkFileReader
-{
-public:
-	enum Error {
-		ERROR_NONE,
-		ERROR_BAD_FILE,
-		ERROR_BROKEN_STATE,
-		ERROR_BAD_ALLOC,
-	};
-
-	// May fail badly if ptr doesn't point to valid data.
-	template<class T>
-	static Error LoadPtr(u8 *ptr, size_t size, T &_class, std::string *errorString)
-	{
-		PointerWrap p(&ptr, PointerWrap::MODE_READ);
-		p.SetReadEnd(ptr + size);
-		_class.DoState(p);
-
-		if (p.error != p.ERROR_FAILURE) {
-			return ERROR_NONE;
-		} else {
-			std::string badSectionTitle = p.GetBadSectionTitle() ? p.GetBadSectionTitle() : "(unknown bad section)";
-			*errorString = std::string("Failure at ") + badSectionTitle;
-			return ERROR_BROKEN_STATE;
-		}
-	}
-
-	template<class T>
-	static size_t MeasurePtr(T &_class)
-	{
-		u8 *ptr = nullptr;
-		PointerWrap p(&ptr, PointerWrap::MODE_MEASURE);
-		_class.DoState(p);
-		return (size_t)ptr;
-	}
-
-	// If *saved is null, will allocate storage using malloc.
-	// Otherwise *saved is written in place and *savedSize is its capacity;
-	// a state that does not fit returns ERROR_BAD_ALLOC unwritten.
-	template<class T>
-	static Error MeasureAndSavePtr(T &_class, u8 **saved, size_t *savedSize)
-	{
-		u8 *ptr = nullptr;
-		PointerWrap p(&ptr, PointerWrap::MODE_MEASURE);
-		_class.DoState(p);
-
-		size_t measuredSize = p.Offset();
-		u8 *data;
-		if (*saved) {
-			if (measuredSize > *savedSize) {
-				*savedSize = measuredSize;
-				return ERROR_BAD_ALLOC;
-			}
-			data = *saved;
-		} else {
-			data = (u8 *)malloc(measuredSize);
-			if (!data)
-				return ERROR_BAD_ALLOC;
-		}
-
-		p.RewindForWrite(data);
-		_class.DoState(p);
-
-		if (p.CheckAfterWrite()) {
-			*saved = data;
-			*savedSize = measuredSize;
-			return ERROR_NONE;
-		} else {
-			if (!*saved) {
-				free(data);
-			}
-			return ERROR_BROKEN_STATE;
-		}
-	}
-};
+#ifdef __cplusplus
+}
+#endif

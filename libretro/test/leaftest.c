@@ -9,6 +9,7 @@
 #include "Common/Data/Hash/CityHash64.h"
 #include "Common/Data/Random/MersenneTwister.h"
 #include "Common/LogC.h"
+#include "Common/Serialize/Serializer.h"
 #include "Core/ELF/PrxDecrypter.h"
 #include "Core/FileSystems/tlzrc.h"
 #include "Core/HLE/FuncHashes.h"
@@ -339,8 +340,97 @@ static void test_prx(void)
    }
 }
 
+#define CHECK(what) \
+   do { if (!(what)) { printf("leaftest: line %d: %s\n", __LINE__, #what); failures++; } } while (0)
+
+/* What a state is made of, which old ones have to stay readable by */
+static void do_state(PointerWrap *p, int version, int *a, u8 *b, char *text, size_t size, struct tm *t, int *count, u16 *list)
+{
+   const int found = state_section(p, "LongerThanSixteenBytes", 1, version);
+   int i;
+
+   if (!found)
+      return;
+   STATE_DO(p, *a);
+   if (found >= 2)
+      STATE_DO(p, *b);
+   state_string(p, text, size);
+   state_time(p, t);
+   *count = state_count(p, *count, sizeof(*list));
+   for (i = 0; i < *count; i++)
+      STATE_DO(p, list[i]);
+   state_section_end(p, "LongerThanSixteenBytes");
+}
+
+static void test_states(void)
+{
+   u8 file[256];
+   u8 damaged[256];
+   int a = 0x12345678, count = 3;
+   u8 b = 0x9A;
+   char text[8] = "ab";
+   struct tm t, got;
+   u16 list[4] = { 1, 2, 3, 4 };
+   PointerWrap p;
+   size_t size, i;
+   static const u8 start[] = { 'L', 'o', 'n', 'g', 'e', 'r', 'T', 'h', 'a', 'n', 'S', 'i', 'x', 't', 'e', 'e', 2, 0, 0, 0,
+      0x78, 0x56, 0x34, 0x12, 0x9A, 3, 0, 0, 0, 'a', 'b', 0, 0x74, 0x6D, 0x37, 0x13, 59, 0, 0, 0 };
+   static const u8 end[] = { 3, 0, 0, 0, 1, 0, 2, 0, 3, 0, 0x42, 0, 0, 0 };
+
+   memset(&t, 0, sizeof(t));
+   t.tm_sec = 59;
+   t.tm_year = 126;
+   t.tm_isdst = 1;
+   state_measure(&p);
+   do_state(&p, 2, &a, &b, text, sizeof(text), &t, &count, list);
+   size = state_offset(&p);
+   CHECK(!state_failed(&p) && size == sizeof(start) + 8 * 4 + sizeof(end));
+   state_write(&p, file, size);
+   do_state(&p, 2, &a, &b, text, sizeof(text), &t, &count, list);
+   CHECK(state_writing(&p) && state_remaining(&p) == 0);
+   CHECK(!memcmp(file, start, sizeof(start)) && !memcmp(file + size - sizeof(end), end, sizeof(end)));
+   /* Without room for all of it */
+   memset(damaged, 0xAA, sizeof(damaged));
+   state_write(&p, damaged, size - 1);
+   do_state(&p, 2, &a, &b, text, sizeof(text), &t, &count, list);
+   CHECK(state_failed(&p) && damaged[size - 1] == 0xAA);
+
+   a = b = count = 0;
+   text[0] = 0;
+   memset(&got, 0xFF, sizeof(got));
+   memset(list, 0, sizeof(list));
+   state_read(&p, file, size);
+   do_state(&p, 2, &a, &b, text, sizeof(text), &got, &count, list);
+   CHECK(!state_failed(&p) && state_remaining(&p) == 0);
+   CHECK(a == 0x12345678 && b == 0x9A && !strcmp(text, "ab") && count == 3 && list[2] == 3 && !memcmp(&t, &got, sizeof(t)));
+
+   /* Text that doesn't fit is cut off. */
+   state_read(&p, file, size);
+   do_state(&p, 2, &a, &b, text, 2, &got, &count, list);
+   CHECK(!state_failed(&p) && !strcmp(text, "a"));
+   /* A newer one */
+   state_read(&p, file, size);
+   do_state(&p, 1, &a, &b, text, sizeof(text), &got, &count, list);
+   CHECK(state_failed(&p) && !strcmp(p.section, "LongerThanSixteenBytes"));
+
+   /* Cut short anywhere, and nothing behind it is read */
+   for (i = 0; i < size; i++)
+   {
+      state_read(&p, file, i);
+      do_state(&p, 2, &a, &b, text, sizeof(text), &got, &count, list);
+      CHECK(state_failed(&p) && !state_loading(&p));
+   }
+   /* A count that can't be */
+   memcpy(damaged, file, size);
+   memset(damaged + size - sizeof(end), 0xFF, 4);
+   state_read(&p, damaged, size);
+   do_state(&p, 2, &a, &b, text, sizeof(text), &got, &count, list);
+   CHECK(state_failed(&p) && count == 0);
+}
+
 int main(void)
 {
+   test_states();
    test_decompress();
    test_load_store();
    test_prx();

@@ -1180,7 +1180,7 @@ void VertexDecoderJitCache::Jit_NormalS16() {
 }
 
 void VertexDecoderJitCache::Jit_NormalFloat() {
-	if (cpu_info.Mode64bit) {
+	if (sizeof(void *) == 8) {
 		MOV(64, R(tempReg1), MDisp(srcReg, dec_->nrmoff));
 		MOV(32, R(tempReg3), MDisp(srcReg, dec_->nrmoff + 8));
 		MOV(64, MDisp(dstReg, dec_->decFmt.nrmoff), R(tempReg1));
@@ -1262,7 +1262,7 @@ void VertexDecoderJitCache::Jit_PosS16Through() {
 
 void VertexDecoderJitCache::Jit_PosFloatThrough() {
 	PXOR(fpScratchReg2, R(fpScratchReg2));
-	if (cpu_info.Mode64bit) {
+	if (sizeof(void *) == 8) {
 		MOV(64, R(tempReg1), MDisp(srcReg, dec_->posoff));
 		MOVSS(fpScratchReg, MDisp(srcReg, dec_->posoff + 8));
 		MOV(64, MDisp(dstReg, dec_->decFmt.posoff), R(tempReg1));

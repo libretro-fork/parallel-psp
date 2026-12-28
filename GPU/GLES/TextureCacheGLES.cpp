@@ -152,7 +152,7 @@ void TextureCacheGLES::UpdateCurrentClut(GEPaletteFormat clutFormat, u32 clutBas
 	// Adding clutBaseBytes may just be mitigating this for some usage patterns.
 	const u32 clutExtendedBytes = std::min(clutTotalBytes_ + clutBaseBytes, clutMaxBytes_);
 
-	if (replacer_.Enabled())
+	if (texture_replacer_enabled(replacer_))
 		clutHash_ = xxh32((const char *)clutBufRaw_, clutExtendedBytes, 0xC0108888);
 	else
 		clutHash_ = xxh3_64((const char *)clutBufRaw_, clutExtendedBytes, 0) & 0xFFFFFFFF;
@@ -228,8 +228,9 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 
 	Draw::DataFormat dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate.getClutPaletteFormat());
 	if (plan.doReplace) {
-		plan.replaced->GetSize(plan.baseLevelSrc, &tw, &th);
-		dstFmt = plan.replaced->Format();
+		tw = plan.replaced->levels[plan.baseLevelSrc].full_width;
+		th = plan.replaced->levels[plan.baseLevelSrc].full_height;
+		dstFmt = ReplacedDataFormat(plan.replaced);
 	} else if (plan.scaleFactor > 1) {
 		dstFmt = Draw::DataFormat::R8G8B8A8_UNORM;
 	} else if (plan.decodeToClut8) {
@@ -288,12 +289,12 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 
 			if (plan.doReplace) {
 				int blockSize = 0;
-				if (Draw::DataFormatIsBlockCompressed(plan.replaced->Format(), &blockSize)) {
+				if (Draw::DataFormatIsBlockCompressed(ReplacedDataFormat(plan.replaced), &blockSize)) {
 					stride = mipWidth * 4;
-					dataSize = plan.replaced->GetLevelDataSizeAfterCopy(i);
+					dataSize = plan.replaced->levels[i].full_size;
 					bc = true;
 				} else {
-					int bpp = (int)Draw::DataFormatSizeInBytes(plan.replaced->Format());
+					int bpp = (int)Draw::DataFormatSizeInBytes(ReplacedDataFormat(plan.replaced));
 					stride = mipWidth * bpp;
 					dataSize = stride * mipHeight;
 				}
@@ -360,7 +361,7 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 	}
 
 	if (plan.doReplace) {
-		entry->SetAlphaStatus(plan.replaced->AlphaStatus());
+		entry->SetAlphaStatus(plan.replaced->solid ? TextureAlpha::Solid : TextureAlpha::Any);
 	}
 }
 

@@ -20,7 +20,7 @@
 #pragma once
 
 #include "Common/CommonTypes.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 
 typedef enum MemStickState {
 	PSP_MEMORYSTICK_STATE_INSERTED     = 1,

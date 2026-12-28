@@ -25,7 +25,7 @@
 
 #include "Common/Net/SocketCompat.h"
 
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/AdhocC.h"
 #include "Core/HLE/AdhocInternal.h"

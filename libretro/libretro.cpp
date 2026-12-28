@@ -13,12 +13,11 @@
 #include "Common/Log.h"
 #include "Common/System/AudioOutput.h"
 #include "Common/System/System.h"
-#include "Common/File/FileUtil.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/Thread/Workers.h"
 #include "Common/Thread/MpscQueue.h"
-#include "Common/File/VFS/AssetC.h"
+#include "Common/File/VFS/Asset.h"
 #include "Common/Data/Text/Translate.h"
 #include "Common/StringUtils.h"
 #include "Common/SwitchMemory.h"
@@ -56,6 +55,7 @@
 #include <compat/strl.h>
 #include <file/file_path.h>
 #include <libretro.h>
+#include <features/features_cpu.h>
 #include <streams/file_stream.h>
 #include <string/stdstring.h>
 #include "libretro/LibretroGraphicsContext.h"
@@ -76,7 +76,6 @@
 #endif
 
 #ifdef HAVE_LIBRETRO_VFS
-#include "streams/file_stream.h"
 #endif
 
 #define SAMPLERATE 44100
@@ -276,7 +275,10 @@ void retro_set_environment(retro_environment_t cb)
 #ifdef HAVE_LIBRETRO_VFS
    struct retro_vfs_interface_info vfs_iface_info { 2, nullptr };
    if (cb(RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &vfs_iface_info))
-      File::InitLibretroVFS(&vfs_iface_info);
+   {
+      filestream_vfs_init(&vfs_iface_info);
+      path_vfs_init(&vfs_iface_info);
+   }
 #endif
 }
 
@@ -1056,6 +1058,7 @@ static const struct retro_controller_info ports[] =
 void retro_init(void)
 {
    SetCurrentThreadName("Main");
+   cpu_info_detect();
 
    struct retro_log_callback log;
    if (environ_cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &log))
@@ -1144,7 +1147,7 @@ void retro_init(void)
                             "the PPSSPP assets: https://docs.libretro.com/library/ppsspp/");
    }
 
-   workers_start(cpu_info.num_cores * cpu_info.logical_cpu_count);
+   workers_start((int)cpu_features_get_core_amount());
 
    init_output_audio_buffer();
 }
@@ -1786,23 +1789,21 @@ unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
 
 bool retro_load_game_special(unsigned type, const struct retro_game_info *info, size_t num) { return false; }
 
-struct ConsoleState {
-   void DoState(PointerWrap &p) { save_state_do(&p); }
-};
-
 size_t retro_serialize_size(void)
 {
    if (!gpu) // The HW renderer isn't ready on first pass.
       return 134217728; // 128MB ought to be enough for anybody.
 
-   ConsoleState state;
+   PointerWrap state;
    // TODO: Libretro API extension to use the savestate queue
    if (useEmuThread)
       EmuThreadPause();
 
    ctx->LockGPU();
-   size_t measured = CChunkFileReader::MeasurePtr(state);
+   state_measure(&state);
+   save_state_do(&state);
    ctx->UnlockGPU();
+   size_t measured = state_offset(&state);
    // The sockets' buffers fill and empty: a frontend may ask only once.
    if (adhocOverLink)
       measured += adhoclink_state_size();
@@ -1819,22 +1820,19 @@ bool retro_serialize(void *data, size_t size) {
       EmuThreadPause(); // Does nothing if already paused
    }
 
-   ConsoleState state;
-   bool retVal = false;
+   PointerWrap state;
 
    ctx->LockGPU();
    // The buffer was sized by an earlier retro_serialize_size(); the state
    // may have grown since, so never write past 'size'.
-   u8 *buffer = (u8 *)data;
-   size_t measuredSize = size;
-   auto err = CChunkFileReader::MeasureAndSavePtr(state, &buffer, &measuredSize);
-   retVal = err == CChunkFileReader::ERROR_NONE;
+   state_write(&state, data, size);
+   save_state_do(&state);
+   const bool retVal = !state_failed(&state);
    // The rest is the frontend's memory as it was: the same state has to have the same bytes.
    if (retVal)
-      memset(buffer + measuredSize, 0, size - measuredSize);
-   if (err == CChunkFileReader::ERROR_BAD_ALLOC)
-      ERROR_LOG(Log::SaveState, "Savestate (%d bytes) does not fit in frontend buffer (%d bytes)",
-                (int)measuredSize, (int)size);
+      memset(state.at, 0, state_remaining(&state));
+   else
+      ERROR_LOG(Log::SaveState, "The savestate does not fit in the frontend's buffer (%d bytes)", (int)size);
    ctx->UnlockGPU();
 
    if (useEmuThread)
@@ -1862,14 +1860,15 @@ bool retro_unserialize(const void *data, size_t size) {
    if (useEmuThread)
       EmuThreadPause(); // Does nothing if already paused
 
-   std::string errorString;
-   ConsoleState state;
+   PointerWrap state;
    ctx->LockGPU();
-   bool retVal = CChunkFileReader::LoadPtr((u8 *)data, size, state, &errorString)
-      == CChunkFileReader::ERROR_NONE;
+   state_read(&state, data, size);
+   save_state_do(&state);
+   bool retVal = !state_failed(&state);
    ctx->UnlockGPU();
-   // What stopped the game is not in the state.
-   if (retVal && CORE_STATE() == CORE_RUNTIME_ERROR)
+   if (retVal && save_state_was_halted())
+      SET_CORE_STATE(CORE_RUNTIME_ERROR);
+   else if (retVal && CORE_STATE() == CORE_RUNTIME_ERROR)
       SET_CORE_STATE(CORE_RUNNING_CPU);
    // What is drawn next does not follow what was shown last.
    tu_reset();

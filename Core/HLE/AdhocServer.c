@@ -32,7 +32,7 @@
 #include <string/stdstring.h>
 
 #include "Common/Data/Format/JsonRead.h"
-#include "Common/File/VFS/AssetC.h"
+#include "Common/File/VFS/Asset.h"
 #include "Common/HostClock.h"
 #include "Common/LogC.h"
 #include "Common/Net/NetWait.h"

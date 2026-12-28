@@ -38,7 +38,7 @@ public:
 	Arm64Jit(MIPSState *mipsState);
 	virtual ~Arm64Jit();
 
-	void DoState(PointerWrap &p) override;
+	void DoState(PointerWrap *p) override;
 
 	const JitOptions &GetJitOptions() { return jo; }
 

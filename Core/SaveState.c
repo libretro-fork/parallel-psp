@@ -19,8 +19,9 @@
 
 #include <compat/strl.h>
 
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 #include "Core/ConfigC.h"
+#include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/HLE/HLEC.h"
@@ -34,9 +35,19 @@
 #include "Core/SaveState.h"
 #include "GPU/GPUC.h"
 
+/* "HALT": the game had gone wrong when it was saved. Older states have
+ * another number there, how often savedata was written. */
+#define STATE_HALTED 0x544C4148
+
+static bool was_halted;
 static int generation;
 /* The version that the first state was saved with, of those that led to this one */
 static char first_version[128];
+
+bool save_state_was_halted(void)
+{
+	return was_halted;
+}
 
 void save_state_init(void)
 {
@@ -72,7 +83,7 @@ void save_state_do(PointerWrap *p)
 {
 	const uid_list_t *replacements = NULL;
 	bool keep_blocks               = false;
-	int unused                     = 0;
+	int halted                     = CORE_STATE() == CORE_RUNTIME_ERROR ? STATE_HALTED : 0;
 	int ver;
 
 	/* Nothing may still be writing PSP memory while it's saved, or be left to write into what's loaded. */
@@ -93,9 +104,9 @@ void save_state_do(PointerWrap *p)
 	}
 	else
 		generation = 1;
-	/* This was how often savedata was written. Nothing used it. */
 	if (ver >= 3)
-		STATE_DO(p, unused);
+		STATE_DO(p, halted);
+	was_halted = ver >= 3 && halted == STATE_HALTED;
 
 	/* Gotta do CoreTiming before HLE, but from v3 we've moved it after the memory stuff. */
 	if (ver <= 2)

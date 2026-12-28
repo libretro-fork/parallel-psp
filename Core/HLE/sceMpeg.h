@@ -17,7 +17,7 @@
 
 #pragma once
 
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 
 /* The header of a PSMF, which is at the start of a movie. */
 #define PSMF_MAGIC                  0x464D5350u

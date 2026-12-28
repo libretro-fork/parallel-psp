@@ -28,7 +28,7 @@
 #include "GPU/Common/ShaderCommon.h"
 #include "Common/Math/lin/vec3.h"
 
-class PointerWrap;
+struct PointerWrap;
 
 struct GEState {
 	// Getting rid of this ugly union in favor of the accessor functions
@@ -671,7 +671,7 @@ public:
 		return (offsetAddr + baseExtended) & 0x0FFFFFFF;
 	}
 	static void Reset();
-	void DoState(PointerWrap &p);
+	void DoState(PointerWrap *p);
 };
 
 class GPUInterface;

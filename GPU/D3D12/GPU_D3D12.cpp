@@ -3,7 +3,7 @@
 #include <cstdio>
 
 #include "Common/Log.h"
-#include "Common/File/FileUtil.h"
+#include "Common/File/HostFile.h"
 #include "Common/StringUtils.h"
 #include "Common/GPU/thin3d.h"
 #include "Common/GPU/D3D12/psp_d3d12.h"
@@ -66,7 +66,7 @@ GPU_D3D12::GPU_D3D12(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 	// (deko3d has no pipeline states to make again)
 #ifndef HAVE_DEKO3D
 	shaderCachePath_ = ShaderCachePath("d3d12cache");
-	if (shaderCachePath_.Valid())
+	if (!shaderCachePath_.empty())
 		LoadCache(shaderCachePath_);
 #endif
 }
@@ -79,10 +79,10 @@ GPU_D3D12::~GPU_D3D12() {
 	shaderManager_->ClearShaders();
 }
 
-void GPU_D3D12::LoadCache(const Path &filename) {
+void GPU_D3D12::LoadCache(const std::string &filename) {
 	if (!draw_)
 		return;
-	FILE *f = File::OpenCFile(filename, "rb");
+	FILE *f = fopen(filename.c_str(), "rb");
 	if (!f)
 		return;
 	pd3d12_t *device = (pd3d12_t *)draw_->GetNativeObject(Draw::NativeObject::DEVICE_EX);
@@ -95,16 +95,16 @@ void GPU_D3D12::LoadCache(const Path &filename) {
 	fclose(f);
 	if (made < 0) {
 		WARN_LOG(Log::G3D, PD3D12_NAME ": the pipeline cache is of another build: starting a new one");
-		File::Delete(filename);
+		host_delete_file(filename.c_str());
 	} else {
 		NOTICE_LOG(Log::G3D, PD3D12_NAME ": %d pipeline states made from the cache", made);
 	}
 }
 
-void GPU_D3D12::SaveCache(const Path &filename) {
-	if (!draw_ || !filename.Valid())
+void GPU_D3D12::SaveCache(const std::string &filename) {
+	if (!draw_ || filename.empty())
 		return;
-	FILE *f = File::OpenCFile(filename, "wb");
+	FILE *f = fopen(filename.c_str(), "wb");
 	if (!f)
 		return;
 	pd3d12_t *device = (pd3d12_t *)draw_->GetNativeObject(Draw::NativeObject::DEVICE_EX);
@@ -155,7 +155,7 @@ void GPU_D3D12::DeviceLost() {
 	ResolveAllVideoMemory();
 	tiled_video_clear();
 	media_engines_release_gpu();
-	if (shaderCachePath_.Valid())
+	if (!shaderCachePath_.empty())
 		SaveCache(shaderCachePath_);
 	pipelineManager_->DeviceLost();
 	GPUCommonHW::DeviceLost();
@@ -164,7 +164,7 @@ void GPU_D3D12::DeviceLost() {
 void GPU_D3D12::DeviceRestore(Draw::DrawContext *draw) {
 	GPUCommonHW::DeviceRestore(draw);
 	pipelineManager_->DeviceRestore((pd3d12_t *)draw->GetNativeObject(Draw::NativeObject::DEVICE_EX));
-	if (shaderCachePath_.Valid())
+	if (!shaderCachePath_.empty())
 		LoadCache(shaderCachePath_);
 }
 

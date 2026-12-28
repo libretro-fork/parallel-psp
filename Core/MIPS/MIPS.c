@@ -32,7 +32,7 @@
 #endif
 
 #include "Common/LogC.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 #include "Core/ConfigC.h"
 #include "Core/Core.h"
 #include "Core/HLE/PSPThreadContext.h"

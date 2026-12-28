@@ -25,18 +25,16 @@
 #include "GPU/ge_constants.h"
 #include "GPU/GPUState.h"
 #include "GPU/Common/ImageCommon.h"
+#include "GPU/Common/TextureDecoderC.h"
 
 // For both of these, pitch must be aligned to 16 bits (as is the case on a PSP).
 void DoSwizzleTex16(const u32 *ysrcp, u8 *texptr, int bxc, int byc, u32 pitch);
 void DoUnswizzleTex16(const u8 *texptr, u32 *ydestp, int bxc, int byc, u32 pitch);
 
-u32 StableQuickTexHash(const void *checkp, u32 size);
-
 // outMask is an in/out parameter.
 void CopyAndSumMask16(u16 *dst, const u16 *src, int width, u32 *outMask);
 void CopyAndSumMask32(u32 *dst, const u32 *src, int width, u32 *outMask);
 void CheckMask16(const u16 *src, int width, u32 *outMask);
-void CheckMask32(const u32 *src, int width, u32 *outMask);
 
 // All these DXT structs are in the reverse order, as compared to PC.
 // On PC, alpha comes before color, and interpolants are before the tile data.
@@ -66,8 +64,6 @@ void DecodeDXT5Block(u32 *dst, const DXT5Block *src, int pitch, int width, int h
 uint32_t GetDXT1Texel(const DXT1Block *src, int x, int y);
 uint32_t GetDXT3Texel(const DXT3Block *src, int x, int y);
 uint32_t GetDXT5Texel(const DXT5Block *src, int x, int y);
-
-extern const u8 textureBitsPerPixel[16];
 
 u32 GetTextureBufw(int level, u32 texaddr, GETextureFormat format);
 

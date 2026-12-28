@@ -17,7 +17,7 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include "Common/Log.h"
-#include "Common/File/FileUtil.h"
+#include "Common/File/HostFile.h"
 #include "Common/GPU/GraphicsContext.h"
 #include "Common/StringUtils.h"
 #include "Common/Data/Text/StringWriter.h"
@@ -82,7 +82,7 @@ GPU_Vulkan::GPU_Vulkan(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 
 	// Load shader cache.
 	shaderCachePath_ = ShaderCachePath("vkshadercache");
-	if (shaderCachePath_.Valid())
+	if (!shaderCachePath_.empty())
 		LoadCache(shaderCachePath_, true);
 
 	InitDeviceObjects();
@@ -95,10 +95,10 @@ void GPU_Vulkan::FinishInitOnMainThread() {
 	((VulkanRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER))->WaitForPipelines();
 }
 
-void GPU_Vulkan::LoadCache(const Path &filename, bool waitForPipelines) {
+void GPU_Vulkan::LoadCache(const std::string &filename, bool waitForPipelines) {
 	_dbg_assert_(draw_);
 	// Actually precompiled by IsReady() since we're single-threaded.
-	FILE *f = File::OpenCFile(filename, "rb");
+	FILE *f = fopen(filename.c_str(), "rb");
 	if (!f)
 		return;
 
@@ -133,20 +133,22 @@ void GPU_Vulkan::LoadCache(const Path &filename, bool waitForPipelines) {
 	if (!result) {
 		WARN_LOG(Log::G3D, "Incompatible Vulkan pipeline cache - rebuilding.");
 		// Bad cache file for this GPU/Driver/etc. Delete it.
-		File::Delete(filename);
+		host_delete_file(filename.c_str());
 	} else {
 		INFO_LOG(Log::G3D, "Loaded Vulkan pipeline cache.");
 	}
 }
 
-void GPU_Vulkan::SaveCache(const Path &filename) {
+void GPU_Vulkan::SaveCache(const std::string &filename) {
+	if (filename.empty())
+		return;
 	if (!draw_) {
 		// Already got the lost message, we're in shutdown.
 		WARN_LOG(Log::G3D, "Not saving shaders - shutting down from in-game.");
 		return;
 	}
 
-	FILE *f = File::OpenCFile(filename, "wb");
+	FILE *f = fopen(filename.c_str(), "wb");
 	if (!f)
 		return;
 	shaderManagerVulkan_->SaveCache(f, &drawEngine_);
@@ -154,9 +156,6 @@ void GPU_Vulkan::SaveCache(const Path &filename) {
 	pipelineManager_->SavePipelineCache(f, false, shaderManagerVulkan_, draw_);
 	INFO_LOG(Log::G3D, "Saved Vulkan pipeline cache");
 	fclose(f);
-
-	// And the fixed shaders the GPU compiled along the way.
-	g_spirvCache.SaveIfDirty();
 }
 
 GPU_Vulkan::~GPU_Vulkan() {
@@ -307,7 +306,7 @@ void GPU_Vulkan::DeviceLost() {
 		rm->StopThreads();
 	}
 
-	if (shaderCachePath_.Valid()) {
+	if (!shaderCachePath_.empty()) {
 		SaveCache(shaderCachePath_);
 	}
 	DestroyDeviceObjects();
@@ -331,7 +330,7 @@ void GPU_Vulkan::DeviceRestore(Draw::DrawContext *draw) {
 
 	// DeviceLost saved the cache and then threw everything away. Load it again, or the next save would
 	// overwrite the file with only what gets drawn from now on.
-	if (shaderCachePath_.Valid()) {
+	if (!shaderCachePath_.empty()) {
 		LoadCache(shaderCachePath_, false);
 	}
 }

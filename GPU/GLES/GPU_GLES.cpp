@@ -17,7 +17,7 @@
 
 #include "Common/Log.h"
 #include "Common/Serialize/Serializer.h"
-#include "Common/File/FileUtil.h"
+#include "Common/File/HostFile.h"
 #include "Common/Data/Text/StringWriter.h"
 #include "Common/GPU/GraphicsContext.h"
 #include "Common/System/OSD.h"
@@ -80,10 +80,10 @@ GPU_GLES::GPU_GLES(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 
 	// Load shader cache.
 	shaderCachePath_ = ShaderCachePath("glshadercache");
-	if (shaderCachePath_.Valid()) {
+	if (!shaderCachePath_.empty()) {
 		// Actually precompiled by IsReady() since we're single-threaded.
-		File::IOFile f(shaderCachePath_, "rb");
-		if (f.IsOpen()) {
+		FILE *f = fopen(shaderCachePath_.c_str(), "rb");
+		if (f) {
 			if (shaderManagerGL_->LoadCacheFlags(f, &drawEngine_)) {
 				gstate_c.SetUseFlags(CheckGPUFeatures());
 				// We're compiling now, clear if they changed.
@@ -92,6 +92,7 @@ GPU_GLES::GPU_GLES(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 				if (shaderManagerGL_->LoadCache(f))
 					NOTICE_LOG(Log::G3D, "Precompiling the shader cache from '%s'", shaderCachePath_.c_str());
 			}
+			fclose(f);
 		}
 	}
 }
@@ -100,8 +101,8 @@ GPU_GLES::~GPU_GLES() {
 	// If we're here during app shutdown (exiting the Windows app in-game, for example)
 	// everything should already be cleared since DeviceLost has been run.
 
-	if (shaderCachePath_.Valid() && draw_) {
-		shaderManagerGL_->SaveCache(shaderCachePath_, &drawEngine_);
+	if (!shaderCachePath_.empty() && draw_) {
+		shaderManagerGL_->SaveCache(shaderCachePath_.c_str(), &drawEngine_);
 	}
 	fragmentTestCache_.Clear();
 }
@@ -173,8 +174,8 @@ void GPU_GLES::BeginHostFrame() {
 	// Save the cache from time to time. TODO: How often? We save on exit, so shouldn't need to do this all that often.
 
 	constexpr int saveShaderCacheFrameInterval = 32767;  // power of 2 - 1. About every 10 minutes at 60fps.
-	if (shaderCachePath_.Valid() && !(gpuStats.totals.numFlips & saveShaderCacheFrameInterval) && CORE_STATE() == CORE_RUNNING_CPU) {
-		shaderManagerGL_->SaveCache(shaderCachePath_, &drawEngine_);
+	if (!shaderCachePath_.empty() && !(gpuStats.totals.numFlips & saveShaderCacheFrameInterval) && CORE_STATE() == CORE_RUNNING_CPU) {
+		shaderManagerGL_->SaveCache(shaderCachePath_.c_str(), &drawEngine_);
 	}
 
 	gstate_c.Dirty(DIRTY_ALL_UNIFORMS | DIRTY_FRAGMENTSHADER_STATE | DIRTY_VERTEXSHADER_STATE);

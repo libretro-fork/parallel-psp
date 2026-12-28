@@ -22,7 +22,7 @@
 
 #include "Common/CommonTypes.h"
 #include "Common/Net/NetWait.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 #include "Core/HLE/KernelThreadC.h"
 
 /* A guest thread waits for the network; the emulator doesn't. The network is looked at again and again

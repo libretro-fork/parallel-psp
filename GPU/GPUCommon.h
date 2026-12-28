@@ -26,7 +26,7 @@ class VertexDecoder;
 class GraphicsContext;
 struct PspGeListArgs;
 struct GEState;
-class PointerWrap;
+struct PointerWrap;
 struct VirtualFramebuffer;
 
 namespace Draw {
@@ -113,7 +113,7 @@ public:
 	int GetStack(int index, u32 stackPtr);
 	virtual bool GetMatrix24(GEMatrixType type, u32_le *result, u32 cmdbits);
 	virtual void ResetMatrices();
-	virtual void DoState(PointerWrap &p);
+	virtual void DoState(PointerWrap *p);
 	// The framebuffers whose picture is with the host's GPU, which a state can only name.
 	struct DrawnFramebuffer {
 		u32 addr;

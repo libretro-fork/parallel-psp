@@ -22,7 +22,7 @@
 #include <boolean.h>
 
 #include "Common/CommonTypes.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 #include "Core/Dialog/PSPDialog.h"
 #include "Core/HLE/sceRtc.h"
 #include "Core/Util/PPGeDraw.h"

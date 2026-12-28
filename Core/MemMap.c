@@ -35,7 +35,7 @@
 
 #include "Common/LogC.h"
 #include "Common/MemArena.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 #include "Common/Thread/Workers.h"
 #include "Core/HDRemaster.h"
 #include "Core/HLE/ReplaceTables.h"

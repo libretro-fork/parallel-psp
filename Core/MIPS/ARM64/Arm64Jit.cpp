@@ -20,7 +20,6 @@
 #if PPSSPP_ARCH(ARM64)
 #include "Common/Log.h"
 #include "Common/Serialize/Serializer.h"
-#include "Common/Serialize/SerializeFuncs.h"
 #include "Common/CPUDetect.h"
 #include "Common/StringUtils.h"
 
@@ -68,18 +67,18 @@ Arm64Jit::Arm64Jit(MIPSState *mipsState) : blocks(mipsState, this), gpr(mipsStat
 Arm64Jit::~Arm64Jit() {
 }
 
-void Arm64Jit::DoState(PointerWrap &p) {
-	auto s = p.Section("Jit", 1, 2);
+void Arm64Jit::DoState(PointerWrap *p) {
+	const int s = state_section(p, "Jit", 1, 2);
 	if (!s)
 		return;
 
-	Do(p, js.startDefaultPrefix);
-	if (p.mode == PointerWrap::MODE_READ && !js.startDefaultPrefix) {
+	STATE_DO(p, js.startDefaultPrefix);
+	if (state_loading(p) && !js.startDefaultPrefix) {
 		WARN_LOG(Log::CPU, "Jit: An uneaten prefix was previously detected. Jitting in unknown-prefix mode.");
 	}
 	if (s >= 2) {
-		Do(p, js.hasSetRounding);
-		if (p.mode == PointerWrap::MODE_READ) {
+		STATE_DO(p, js.hasSetRounding);
+		if (state_loading(p)) {
 			js.lastSetRounding = 0;
 		}
 	} else {
@@ -87,6 +86,7 @@ void Arm64Jit::DoState(PointerWrap &p) {
 	}
 
 	// Note: we can't update the currentRoundingFunc here because fcr31 wasn't loaded yet.
+	state_section_end(p, "Jit");
 }
 
 void Arm64Jit::UpdateFCR31() {

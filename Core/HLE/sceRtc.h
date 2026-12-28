@@ -20,7 +20,7 @@
 #pragma once
 
 #include "Common/CommonTypes.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 
 typedef struct PSPTimeval {
 	s32 tv_sec;

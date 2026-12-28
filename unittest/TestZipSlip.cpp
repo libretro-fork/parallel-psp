@@ -1,11 +1,6 @@
 #include <cstring>
 #include <string>
 
-#include <encodings/crc32.h>
-
-#include "Common/File/FileUtil.h"
-#include "Common/File/Path.h"
-#include "Common/File/VFS/ZipFileReader.h"
 #include "Core/Loaders.h"
 #include "Core/Util/SafePath.h"
 
@@ -25,10 +20,6 @@ static bool TestHasParentDirComponent() {
 	EXPECT_FALSE(path_has_parent("/absolute/path.txt", strlen("/absolute/path.txt")));
 	return true;
 }
-
-// Creates a zip archive at the given path with one stored entry of the given name.
-static void Put16(std::string &s, uint32_t v) { s += (char)(v & 0xFF); s += (char)((v >> 8) & 0xFF); }
-static void Put32(std::string &s, uint32_t v) { Put16(s, v & 0xFFFF); Put16(s, v >> 16); }
 
 static bool TestIsSafePathComponent() {
 	EXPECT_TRUE(path_is_safe_name("ULUS10041", strlen("ULUS10041")));

@@ -57,13 +57,8 @@ SOURCES_CXX += \
 	$(COMMONDIR)/Data/Format/ZIMLoad.c \
 	$(COMMONDIR)/Data/Text/Translate.c \
 	$(COMMONDIR)/File/VFS/Asset.c \
-	$(COMMONDIR)/File/VFS/DirectoryReader.cpp \
-	$(COMMONDIR)/File/VFS/ZipFileReader.cpp \
 	$(COMMONDIR)/File/HostFile.c \
-	$(COMMONDIR)/File/Path.cpp \
-	$(COMMONDIR)/File/FileUtil.cpp \
 	$(COMMONDIR)/File/PositionalFile.c \
-	$(COMMONDIR)/File/DirListing.cpp \
 	$(COMMONDIR)/GPU/thin3d.cpp \
 	$(COMMONDIR)/GPU/Shader.cpp \
 	$(COMMONDIR)/GPU/Vulkan/BuiltinVulkanShaders.cpp \
@@ -91,7 +86,7 @@ SOURCES_CXX += \
 	$(COMMONDIR)/GPU/Vulkan/VulkanBarrier.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanGraphicsContext.cpp \
 	$(COMMONDIR)/Math/lin/matrix4x4.cpp \
-	$(COMMONDIR)/Serialize/Serializer.cpp \
+	$(COMMONDIR)/Serialize/Serializer.c \
 	$(COMMONDIR)/Thread/ThreadUtil.c \
 	$(COMMONDIR)/Thread/ParkingLot.cpp \
 	$(COMMONDIR)/Thread/Thread.cpp \
@@ -100,13 +95,10 @@ SOURCES_CXX += \
 	$(COMMONDIR)/Net/Resolve.c \
 	$(COMMONDIR)/Thread/Workers.c \
 	$(COMMONDIR)/System/OSD.c \
-	$(COMMONDIR)/ArmCPUDetect.cpp \
-	$(COMMONDIR)/CPUDetect.cpp \
+	$(COMMONDIR)/CPUDetect.c \
 	$(COMMONDIR)/ExceptionHandler.c \
-	$(COMMONDIR)/FakeCPUDetect.cpp \
 	$(COMMONDIR)/Log.c \
-	$(COMMONDIR)/MemoryUtil.cpp \
-	$(COMMONDIR)/RiscVCPUDetect.cpp \
+	$(COMMONDIR)/MemoryUtil.c \
 	$(COMMONDIR)/LogOnce.c \
 	$(COMMONDIR)/StringUtils.cpp \
 
@@ -132,8 +124,10 @@ SOURCES_CXX += \
 	$(GPUCOMMONDIR)/TransformCommon.cpp \
 	$(GPUCOMMONDIR)/IndexGenerator.cpp \
 	$(GPUCOMMONDIR)/TextureDecoder.cpp \
-	$(GPUCOMMONDIR)/TextureReplacer.cpp \
-	$(GPUCOMMONDIR)/ReplacedTexture.cpp \
+	$(GPUCOMMONDIR)/TextureReplacer.c \
+	$(GPUCOMMONDIR)/ReplacedTexture.c \
+	$(GPUCOMMONDIR)/TexturePack.c \
+	$(GPUCOMMONDIR)/Ktx2.cpp \
 	$(GPUDIR)/Debugger/Playback.cpp \
 	$(GPUDIR)/Common/FragmentShaderGenerator.cpp \
 	$(GPUDIR)/Common/VertexShaderGenerator.cpp \
@@ -174,7 +168,6 @@ ifeq ($(PLATFORM_EXT), darwin)
 SOURCES_C += $(COMMONDIR)/MemArenaDarwin.c
 else ifeq ($(PLATFORM_EXT), libnx)
 SOURCES_C += $(COMMONDIR)/MemArenaHorizon.c $(COMMONDIR)/SwitchMemory.c
-SOURCES_CXX += $(COMMONDIR)/MemoryUtilHorizon.cpp
 # The consoles' memory, on Linux (Tools/switchmem/run.sh)
 else ifeq ($(SWITCH_MEMORY_TEST), 1)
 COREFLAGS += -DSWITCH_MEMORY_TEST -I$(CORE_DIR)/Tools/switchmem/sdk
@@ -392,7 +385,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/Util/BlockAllocator.c \
 	       $(COREDIR)/Util/PPGeDraw.c \
 	       $(COREDIR)/Util/KL4E.c \
-	       $(COREDIR)/Util/PSARUnpack.cpp \
+	       $(COREDIR)/Util/Updater.c \
 	       $(COREDIR)/Util/SafePath.c \
 	       $(COREDIR)/Util/Path.c
 

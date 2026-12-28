@@ -1,7 +1,7 @@
 /* Save states for tests of single modules: in state, state_size bytes of it. */
 
 #include <string.h>
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 
 #ifndef STATE_BYTES
 #define STATE_BYTES 65536

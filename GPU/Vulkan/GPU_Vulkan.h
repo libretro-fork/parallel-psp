@@ -20,7 +20,6 @@
 #include <string>
 #include <vector>
 
-#include "Common/File/Path.h"
 
 #include "GPU/GPUCommonHW.h"
 #include "GPU/Vulkan/DrawEngineVulkan.h"
@@ -62,8 +61,8 @@ private:
 	void InitDeviceObjects();
 	void DestroyDeviceObjects();
 
-	void LoadCache(const Path &filename, bool waitForPipelines);
-	void SaveCache(const Path &filename);
+	void LoadCache(const std::string &filename, bool waitForPipelines);
+	void SaveCache(const std::string &filename);
 
 	FramebufferManagerVulkan *framebufferManagerVulkan_;
 	TextureCacheVulkan *textureCacheVulkan_;
@@ -75,5 +74,5 @@ private:
 	// Manages state and pipeline objects
 	PipelineManagerVulkan *pipelineManager_;
 
-	Path shaderCachePath_;
+	std::string shaderCachePath_;  // empty without one
 };

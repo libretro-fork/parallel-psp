@@ -520,12 +520,12 @@ bool GPUCommonHW::PresentedThisFrame() const {
 	return framebufferManager_->PresentedThisFrame();
 }
 
-void GPUCommonHW::DoState(PointerWrap &p) {
+void GPUCommonHW::DoState(PointerWrap *p) {
 	GPUCommon::DoState(p);
 
 	// TODO: Some of these things may not be necessary.
 	// None of these are necessary when saving.
-	if (p.mode == p.MODE_READ) {
+	if (state_loading(p)) {
 		textureCache_->Clear(true);
 
 		gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
@@ -569,13 +569,13 @@ void GPUCommonHW::ClearCacheNextFrame() {
 
 // Needs to be called on GPU thread, not reporting thread.
 
-Path GPUCommonHW::ShaderCachePath(const char *extension) {
+std::string GPUCommonHW::ShaderCachePath(const char *extension) {
 	char directory[2048];
 	const std::string discID = game_id();
 	if (discID.empty() || !psp_directory(CACHE_DIRECTORY, directory, sizeof(directory)))
-		return Path();
+		return std::string();
 	host_make_dir(directory);
-	return Path(directory) / (discID + "." + extension);
+	return std::string(directory) + "/" + discID + "." + extension;
 }
 
 u32 GPUCommonHW::CheckGPUFeatures() const {

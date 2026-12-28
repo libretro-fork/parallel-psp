@@ -9,6 +9,7 @@
 #include <cstring>
 #include <string>
 
+#include "Common/CPUDetect.h"
 #include "Common/Data/Random/Rng.h"
 #include "Common/StringUtils.h"
 #include "Core/Config.h"
@@ -78,7 +79,7 @@ static int TestSampler(BinManager &binner) {
 			id.cached.sizes[l].h = 1 << id.height0Shift;
 			bufw[l] = id.cached.sizes[l].w < 4 ? 4 : id.cached.sizes[l].w;
 		}
-		if (startsWith(DescribeSamplerID(id), "INVALID"))
+		if (DescribeSamplerID(id).compare(0, 7, "INVALID") == 0)
 			continue;
 		n++;
 
@@ -167,6 +168,7 @@ static int TestPixel(BinManager &binner) {
 }
 
 int main() {
+	cpu_info_detect();
 	Rasterizer::Init();
 	Sampler::Init();
 	BinManager binner;

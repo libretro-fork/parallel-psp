@@ -19,7 +19,7 @@
 
 #pragma once
 
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 #include "Core/HLE/sceAudiocodec.h"
 
 #ifdef __cplusplus

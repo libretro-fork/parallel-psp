@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "Common/CPUDetect.h"
 #include "GPU/Software/GEMath.h"
 
 static bool SameBits(float a, float b) {
@@ -13,6 +14,7 @@ static bool SameBits(float a, float b) {
 }
 
 int main() {
+	cpu_info_detect();
 	long bad = 0, checked = 0;
 	// GEScaleInt: q up to 2^17 (the tables' range, and some), k far into denormals and overflow.
 	for (int k = -200; k <= 200; k++) {

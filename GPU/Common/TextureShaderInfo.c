@@ -26,7 +26,7 @@
 
 #include "Common/Data/Format/IniRead.h"
 #include "Common/File/HostFile.h"
-#include "Common/File/VFS/AssetC.h"
+#include "Common/File/VFS/Asset.h"
 #include "Common/LogC.h"
 #include "Core/Util/PathC.h"
 #include "GPU/Common/TextureShaderInfo.h"

@@ -19,7 +19,7 @@
 
 #include <boolean.h>
 
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 #include "Core/HLE/KernelC.h"
 #include "Core/HLE/SystemParam.h"
 

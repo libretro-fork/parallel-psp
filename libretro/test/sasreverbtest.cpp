@@ -21,13 +21,12 @@ static void Feed(sas_reverb_t &r, int grain, int16_t *out) {
 }
 
 static std::vector<u8> Save(sas_reverb_t &r) {
-	u8 *ptr = nullptr;
-	PointerWrap measure(&ptr, PointerWrap::MODE_MEASURE);
-	sas_reverb_do_state(&measure, &r);
-	std::vector<u8> buf(measure.Offset());
-	ptr = buf.data();
-	PointerWrap write(&ptr, PointerWrap::MODE_WRITE);
-	sas_reverb_do_state(&write, &r);
+	PointerWrap p;
+	state_measure(&p);
+	sas_reverb_do_state(&p, &r);
+	std::vector<u8> buf(state_offset(&p));
+	state_write(&p, buf.data(), buf.size());
+	sas_reverb_do_state(&p, &r);
 	return buf;
 }
 
@@ -45,11 +44,10 @@ static void Preset(int preset) {
 
 	sas_reverb_set_preset(&b, preset);
 	sas_reverb_set_params(&b, 40, 90);
-	u8 *ptr = state.data();
-	PointerWrap read(&ptr, PointerWrap::MODE_READ);
-	read.SetReadEnd(state.data() + state.size());
+	PointerWrap read;
+	state_read(&read, state.data(), state.size());
 	sas_reverb_do_state(&read, &b);
-	if (read.Failed()) {
+	if (state_failed(&read)) {
 		printf("FAIL: preset %d: load refused\n", preset);
 		failures++;
 		return;
@@ -88,11 +86,10 @@ int main() {
 	sas_reverb_set_preset(&hall, PSP_SAS_EFFECT_TYPE_HALL);
 	sas_reverb_set_preset(&room, PSP_SAS_EFFECT_TYPE_ROOM);
 	std::vector<u8> state = Save(hall);
-	u8 *ptr = state.data();
-	PointerWrap read(&ptr, PointerWrap::MODE_READ);
-	read.SetReadEnd(state.data() + state.size());
+	PointerWrap read;
+	state_read(&read, state.data(), state.size());
 	sas_reverb_do_state(&read, &room);
-	if (!read.Failed()) {
+	if (!state_failed(&read)) {
 		printf("FAIL: a hall state loaded into a room reverb\n");
 		failures++;
 	}

@@ -26,7 +26,7 @@
 #include <compat/strl.h>
 #include <retro_miscellaneous.h>
 
-#include "Common/File/VFS/AssetC.h"
+#include "Common/File/VFS/Asset.h"
 #include "Core/Core.h"
 #include "Core/ELF/ParamSFO.h"
 #include "Core/FileSystems/FileSystem.h"
@@ -40,7 +40,7 @@
 #include "Core/MIPS/MIPSC.h"
 #include "Core/MemMapC.h"
 #include "Core/PSPLoaders.h"
-#include "Core/Util/UpdaterC.h"
+#include "Core/Util/Updater.h"
 
 #define MAX_FONT_REFS     4
 /* That a font library can have open. */

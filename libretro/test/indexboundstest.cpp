@@ -7,6 +7,7 @@
 #include <cstring>
 #include <vector>
 
+#include "Common/CPUDetect.h"
 #include "GPU/ge_constants.h"
 #include "GPU/Common/VertexDecoderCommon.h"
 
@@ -82,6 +83,7 @@ static void Bench() {
 }
 
 int main() {
+	cpu_info_detect();
 	if (getenv("INDEXBOUNDS_BENCH")) {
 		Bench();
 		return 0;

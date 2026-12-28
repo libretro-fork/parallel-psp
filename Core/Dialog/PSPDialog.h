@@ -21,7 +21,7 @@
 #include <boolean.h>
 
 #include "Common/CommonTypes.h"
-#include "Common/Serialize/SerializeC.h"
+#include "Common/Serialize/Serializer.h"
 #include "Core/Util/PPGeDraw.h"
 
 #define SCE_UTILITY_DIALOG_RESULT_SUCCESS      0

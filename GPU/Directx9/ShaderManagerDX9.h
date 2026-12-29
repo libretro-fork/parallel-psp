@@ -30,8 +30,8 @@
 
 // What an ID asks of Common/GPU/D3D9/D3D9ShaderCode.c. (The rest of a description is of the device and of
 // the game's settings.)
-void DescribeVertexShaderDX9(const VShaderID &id, d3d9sc_vertex_desc_t *desc);
-void DescribeFragmentShaderDX9(const FShaderID &id, d3d9sc_pixel_desc_t *desc);
+void DescribeVertexShaderDX9(VShaderID id, d3d9sc_vertex_desc_t *desc);
+void DescribeFragmentShaderDX9(FShaderID id, d3d9sc_pixel_desc_t *desc);
 
 struct PSShader {
 	Microsoft::WRL::ComPtr<IDirect3DPixelShader9> shader;
@@ -62,8 +62,8 @@ private:
 	inline void PSSetColorUniform3(int creg, u32 color);
 	inline void PSSetFloats(int creg, float x, float y = 0.0f, float z = 0.0f, float w = 0.0f);
 
-	VSShader *CreateVertexShader(const VShaderID &id, bool screenVarying);
-	PSShader *CreatePixelShader(const FShaderID &id);
+	VSShader *CreateVertexShader(VShaderID id, bool screenVarying);
+	PSShader *CreatePixelShader(FShaderID id);
 
 	void InitDevice();
 	void Clear();
@@ -82,8 +82,8 @@ private:
 	bool bgraColors_ = false;
 	bool shortNormals_ = false;
 
-	FShaderID lastFSID_;
-	VShaderID lastVSID_;
+	FShaderID lastFSID_ = 0;
+	VShaderID lastVSID_ = 0;
 
 	d3d9sc_code_t code_;
 

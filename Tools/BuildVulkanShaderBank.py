@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Regenerate Vulkan's fixed shader bank using the existing C++ generators.
+"""Regenerate Vulkan's fixed shader bank using the core's own generators.
 
-Requires a host g++/clang++, glslc and spirv-val. These tools are only needed
+Requires a host C compiler, glslc and spirv-val. These tools are only needed
 for regeneration, never to build or run a core using the checked-in bank.
 Game shaders and custom texture shaders are not covered by this bank.
 Shipped texture-scaling shaders are compiled from defaultshaders.ini.
@@ -28,132 +28,170 @@ def between(text, start, end):
     return text[text.index(start):text.index(end)]
 
 
-def dump_source():
-    thin3d = (ROOT / "Common/GPU/thin3d.cpp").read_text(encoding="utf-8")
-    presets = between(thin3d, "static const InputDef g_inputs[]", "bool DrawContext::CreatePresets")
-    presets = presets.replace("static ShaderModule *GenerateVShader(DrawContext *draw,", "static void GenerateVShader(")
-    presets = presets.replace("static ShaderModule *GenerateFShader(DrawContext *draw,", "static void GenerateFShader(")
-    presets = presets.replace("const ShaderLanguageDesc &shaderLanguageDesc = draw->GetShaderLanguageDesc();", "ShaderLanguageDesc shaderLanguageDesc(GLSL_VULKAN);")
-    presets, vs_count = re.subn(r"return draw->CreateShaderModule\(ShaderStage::Vertex,[^\n]*", 'Emit("preset_" + std::to_string(preset) + "_" + std::to_string(tintSupported) + ".vert", code);', presets)
-    presets, fs_count = re.subn(r"return draw->CreateShaderModule\(ShaderStage::Fragment,[^\n]*", 'Emit("preset_" + std::to_string(preset) + ".frag", code);', presets)
-    if vs_count != 1 or fs_count != 1 or "draw->" in presets:
-        raise RuntimeError("Preset generator interface changed; update this tool")
-    draw2d = (ROOT / "GPU/Common/Draw2D.cpp").read_text(encoding="utf-8")
-    draw2d = between(draw2d, "static const InputDef inputs[2]", "template <typename T>")
-    depal = (ROOT / "GPU/Common/DepalettizeShaderCommon.cpp").read_text(encoding="utf-8")
-    depal = between(depal, "static const InputDef vsInputs[2]", "// Uses integer instructions available")
-    stencil = (ROOT / "GPU/Common/StencilCommon.cpp").read_text(encoding="utf-8")
-    stencil = between(stencil, "// TODO: Merge this with UniformBufferDesc", "bool FramebufferManagerCommon::PerformWriteStencilFromMemory")
-    reinterpret = (ROOT / "GPU/Common/ReinterpretFramebuffer.cpp").read_text(encoding="utf-8")
-    reinterpret = reinterpret[reinterpret.index("static const VaryingDef varyings[1]"):]
-    uniforms = between(draw2d, "const UniformDef g_draw2Duniforms[2]", "struct Draw2DUB")
-    base = (ROOT / "GPU/Common/ShaderUniforms.h").read_text(encoding="utf-8")
-    base = between(base, "static const char * const ub_baseStr", "// 512 bytes.")
-    light = (ROOT / "GPU/Common/ShaderUniforms.h").read_text(encoding="utf-8")
-    light = between(light, "static const char * const ub_vs_lightsStr", "// useBufferedRendering")
-    return r'''#include <cstdio>
-#include <cstdlib>
-#include <cmath>
-#include <string>
+# What writes the shaders, as the core has it. A program that includes DUMP_PRELUDE is linked with it.
+GENERATORS = [
+    "Common/GPU/PresetShaders.c", "Common/GPU/Shader.c", "Common/GPU/ShaderWriter.c",
+    "GPU/Common/DepalettizeShaderCommon.c", "GPU/Common/Draw2DShaders.c", "GPU/Common/ShaderUniforms.c",
+    "GPU/Vulkan/SpecializedShaders.c",
+    "libretro/libretro-common/compat/compat_strl.c",
+]
+
+DUMP_PRELUDE = r'''#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "Common/GPU/GPUBugs.h"
+#include "Common/GPU/PresetShaders.h"
 #include "Common/GPU/ShaderWriter.h"
-#include "GPU/Common/Draw2D.h"
 #include "GPU/Common/DepalettizeShaderCommon.h"
-#include "GPU/Vulkan/SoftwareVertexShader.h"
-#include "GPU/Vulkan/HardwareVertexShader.h"
-#include "GPU/Vulkan/GameFragmentShader.h"
-using namespace Draw;
-static std::string directory;
-static void Emit(const std::string &name, const char *code) {
- FILE *f = fopen((directory + "/" + name).c_str(), "wb");
- if (!f) std::abort();
- if (fputs(code, f) < 0 || fclose(f) != 0) std::abort();
+#include "GPU/Common/Draw2DShaders.h"
+#include "GPU/Common/ShaderUniforms.h"
+#include "GPU/Vulkan/SpecializedShaders.h"
+
+static const char *directory;
+static char code[32768];
+static ShaderLanguageDesc language;
+
+/* Writes text to the file that the format names. */
+static void emit(const char *text, const char *format, ...)
+{
+	char path[4096];
+	size_t len;
+	va_list args;
+	FILE *f;
+
+	snprintf(path, sizeof(path), "%s/", directory);
+	len = strlen(path);
+	va_start(args, format);
+	vsnprintf(path + len, sizeof(path) - len, format, args);
+	va_end(args);
+	f = fopen(path, "wb");
+	if (!f || fputs(text, f) < 0 || fclose(f) != 0)
+		abort();
 }
-bool HandleAssert(bool, const char *, const char *, int, const char *, const char *, ...) { std::abort(); }
-''' + base + light + r'''namespace Presets {
-''' + presets + "}\nnamespace Draw2DBuiltins {\n" + draw2d + "}\n" + uniforms + "namespace DepalBuiltins {\n" + depal + "}\nnamespace StencilBuiltins {\n" + stencil + "}\nnamespace ReinterpretBuiltins {\n" + reinterpret + r'''}
-int main(int argc, char **argv) {
- if (argc != 2) return 2;
- directory = argv[1];
- for (int i = 0; i < VS_MAX_PRESET; ++i)
-  for (bool tint : {false, true}) Presets::GenerateVShader((VertexShaderPreset)i, tint);
- for (int i = 0; i < FS_MAX_PRESET; ++i) Presets::GenerateFShader((FragmentShaderPreset)i);
- ShaderLanguageDesc language(GLSL_VULKAN);
- char code[32768];
- StencilBuiltins::GenerateStencilVs(code, language);
- Emit("stencil.vert", code);
- for (int variant = 0; variant < 4; ++variant) {
-  Bugs bugs;
-  if (variant & 1) bugs.Infest(Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI);
-  StencilBuiltins::GenerateStencilFs(code, language, bugs, variant & 2);
-  Emit("stencil_" + std::to_string(variant) + ".frag", code);
- }
- for (int from = 0; from < 4; ++from)
- for (int to = 0; to < 4; ++to)
- for (int stereo = 0; stereo < 2; ++stereo) {
-  if (from == to) continue;
-  ShaderWriter writer(code, language, ShaderStage::Fragment, Slice<const char *>::empty(),
-    stereo ? ShaderWriterFlags::FS_AUTO_STEREO : ShaderWriterFlags::NONE);
-  ReinterpretBuiltins::GenerateReinterpretFragmentShader(writer, (GEBufferFormat)from, (GEBufferFormat)to);
-  Emit("reinterpret_" + std::to_string(from) + "_" + std::to_string(to) + "_" + std::to_string(stereo) + ".frag", code);
- }
- for (int textureKind = 0; textureKind < 4; ++textureKind)
- for (int palette = 0; palette < 2; ++palette) {
-  if (palette && (textureKind == 0 || textureKind == 2)) continue;
-  for (int variant = 0; variant < 16; ++variant)
-  for (int depth = 0; depth < 3; ++depth) {
-   bool stereo = (variant & 4) != 0;
-   ShaderWriter writer(code, language, ShaderStage::Fragment, Slice<const char *>::empty(),
-     stereo ? ShaderWriterFlags::FS_AUTO_STEREO : ShaderWriterFlags::NONE);
-   WriteGameVulkanFragmentShader(writer, ub_baseStr, textureKind, palette, variant & 1,
-     variant & 2, stereo, variant & 8, depth, 0, 0, 0);
-   Emit("game_" + std::to_string(textureKind) + "_" + std::to_string(palette) + "_" + std::to_string(variant) + "_" + std::to_string(depth) + ".frag", code);
-  }
- }
- for (int variant = 0; variant < 16; ++variant) {
-  std::vector<const char *> extensions;
-  if (variant & 8) extensions.push_back("#extension GL_EXT_multiview : enable");
-  ShaderWriter writer(code, language, ShaderStage::Vertex, extensions);
-  WriteHardwareVulkanVertexShader(writer, ub_baseStr, ub_vs_lightsStr, variant & 1, variant & 2, variant & 4, variant & 8, 0, 0, 0, 0);
-  Emit("hardware_" + std::to_string(variant) + ".vert", code);
- }
- for (int variant = 0; variant < 16; ++variant) {
-  ShaderWriter writer(code, language, ShaderStage::Vertex);
-  WriteSoftwareVulkanVertexShader(writer, ub_baseStr, variant & 1, variant & 2, variant & 4, variant & 8, 0);
-  Emit("software_" + std::to_string(variant) + ".vert", code);
- }
- {
-  ShaderWriter writer(code, language, ShaderStage::Vertex);
-  Draw2DBuiltins::GenerateDraw2DVS(writer);
-  Emit("draw2d.vert", code);
- }
- int index = 0;
- for (auto generate : {Draw2DBuiltins::GenerateDraw2DCopyColorFs,
-    Draw2DBuiltins::GenerateDraw2DCopyColorRect2LinFs,
-    Draw2DBuiltins::GenerateDraw2DCopyDepthFs,
-    Draw2DBuiltins::GenerateDraw2DEncodeDepthFs,
-    Draw2DBuiltins::GenerateDraw2D565ToDepthFs,
-    Draw2DBuiltins::GenerateDraw2D565ToDepthDeswizzleFs}) {
-  for (int stereo = 0; stereo < 2; ++stereo) {
-   ShaderWriter writer(code, language, ShaderStage::Fragment, Slice<const char *>::empty(),
-      stereo ? ShaderWriterFlags::FS_AUTO_STEREO : ShaderWriterFlags::NONE);
-   generate(writer);
-   Emit("draw2d_" + std::to_string(index) + "_" + std::to_string(stereo) + ".frag", code);
-  }
-  ++index;
- }
- for (int stereo = 0; stereo < 2; ++stereo) {
-  DepalConfig config{};
-  ShaderWriter writer(code, language, ShaderStage::Fragment, Slice<const char *>::empty(),
-      stereo ? ShaderWriterFlags::FS_AUTO_STEREO : ShaderWriterFlags::NONE);
-  DepalBuiltins::GenerateVulkanDepalFs(writer, config);
-  Emit("depal_" + std::to_string(stereo) + ".frag", code);
- }
+
+static void begin(shader_writer_t *w, ShaderStage stage, int stereo)
+{
+	shader_writer_init(w, code, &language, stage, NULL, 0, stereo ? SHADER_WRITER_FS_AUTO_STEREO : 0);
+}
+
+/* What the generators need of the rest of the core */
+bool should_log_n_times(const char *identifier, int n) { (void)identifier; (void)n; return false; }
+const char *GeBufferFormatToString(GEBufferFormat fmt) { (void)fmt; return ""; }
+'''
+
+DUMP_MAIN = r'''
+int main(int argc, char **argv)
+{
+	static void (* const copies[])(shader_writer_t *, Draw2DPipelineInfo *) = {
+		GenerateDraw2DCopyColorFs, GenerateDraw2DCopyColorRect2LinFs, GenerateDraw2DCopyDepthFs,
+		GenerateDraw2DEncodeDepthFs, GenerateDraw2D565ToDepthFs, GenerateDraw2D565ToDepthDeswizzleFs,
+	};
+	static const char * const multiview = "#extension GL_EXT_multiview : enable";
+	shader_writer_t w;
+	Draw2DPipelineInfo info;
+	DepalConfig config;
+	int i, j, stereo, variant;
+
+	if (argc != 2)
+		return 2;
+	directory = argv[1];
+	shader_language_init(&language, GLSL_VULKAN);
+
+	for (i = 0; i < VS_MAX_PRESET; i++)
+		for (j = 0; j < 2; j++)
+		{
+			GeneratePresetVs(code, &language, (VertexShaderPreset)i, j);
+			emit(code, "preset_%d_%d.vert", i, j);
+		}
+	for (i = 0; i < FS_MAX_PRESET; i++)
+	{
+		GeneratePresetFs(code, &language, (FragmentShaderPreset)i);
+		emit(code, "preset_%d.frag", i);
+	}
+
+	GenerateStencilVs(code, &language);
+	emit(code, "stencil.vert");
+	for (variant = 0; variant < 4; variant++)
+	{
+		GenerateStencilFs(code, &language, variant & 1 ? GPU_BUG_NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI : 0, (variant & 2) != 0);
+		emit(code, "stencil_%d.frag", variant);
+	}
+
+	for (i = 0; i < 4; i++)
+		for (j = 0; j < 4; j++)
+			for (stereo = 0; stereo < 2; stereo++)
+			{
+				if (i == j)
+					continue;
+				begin(&w, SHADER_STAGE_FRAGMENT, stereo);
+				GenerateReinterpretFragmentShader(&w, (GEBufferFormat)i, (GEBufferFormat)j, &info);
+				emit(code, "reinterpret_%d_%d_%d.frag", i, j, stereo);
+			}
+
+	/* i: the kind of texture, j: with a palette */
+	for (i = 0; i < 4; i++)
+		for (j = 0; j < 2; j++)
+		{
+			if (j && (i == 0 || i == 2))
+				continue;
+			for (variant = 0; variant < 16; variant++)
+			{
+				int depth;
+
+				for (depth = 0; depth < 3; depth++)
+				{
+					begin(&w, SHADER_STAGE_FRAGMENT, variant & 4);
+					WriteGameVulkanFragmentShader(&w, i, j, (variant & 1) != 0, (variant & 2) != 0,
+						(variant & 4) != 0, (variant & 8) != 0, depth, 0, 0, 0);
+					emit(code, "game_%d_%d_%d_%d.frag", i, j, variant, depth);
+				}
+			}
+		}
+	for (variant = 0; variant < 16; variant++)
+	{
+		shader_writer_init(&w, code, &language, SHADER_STAGE_VERTEX, &multiview, variant & 8 ? 1 : 0, 0);
+		WriteHardwareVulkanVertexShader(&w, (variant & 1) != 0, (variant & 2) != 0, (variant & 4) != 0, (variant & 8) != 0, 0, 0, 0, 0);
+		emit(code, "hardware_%d.vert", variant);
+
+		begin(&w, SHADER_STAGE_VERTEX, 0);
+		WriteSoftwareVulkanVertexShader(&w, (variant & 1) != 0, (variant & 2) != 0, (variant & 4) != 0, (variant & 8) != 0, 0);
+		emit(code, "software_%d.vert", variant);
+	}
+
+	begin(&w, SHADER_STAGE_VERTEX, 0);
+	GenerateDraw2DVS(&w);
+	emit(code, "draw2d.vert");
+	memset(&config, 0, sizeof(config));
+	for (stereo = 0; stereo < 2; stereo++)
+	{
+		for (i = 0; i < 6; i++)
+		{
+			begin(&w, SHADER_STAGE_FRAGMENT, stereo);
+			copies[i](&w, &info);
+			emit(code, "draw2d_%d_%d.frag", i, stereo);
+		}
+		begin(&w, SHADER_STAGE_FRAGMENT, stereo);
+		GenerateDepalFs(&w, &config);
+		emit(code, "depal_%d.frag", stereo);
+	}
+	return 0;
 }
 '''
 
 
 def run(*args):
     subprocess.run([str(a) for a in args], check=True)
+
+
+def dump(args, tmp, source, extra=()):
+    """Builds the C program source with the core's generators, and runs it on the folder tmp."""
+    (tmp / "dump.c").write_text(source, encoding="utf-8")
+    exe = tmp / ("dump.exe" if os.name == "nt" else "dump")
+    run(args.cc, "-std=gnu89", "-O2", "-ffunction-sections", "-fdata-sections", "-DNDEBUG", "-DMAX_LOGLEVEL=0",
+        "-I" + str(ROOT), "-I" + str(ROOT / "libretro/libretro-common/include"), tmp / "dump.c",
+        *[ROOT / name for name in GENERATORS], *extra, "-Wl,--gc-sections", "-lm", "-o", exe)
+    run(exe, tmp)
 
 
 def texture_sources():
@@ -220,17 +258,7 @@ def generate(args):
         Path(args.work_dir).mkdir(parents=True, exist_ok=True)
     with (contextlib.nullcontext(args.work_dir) if args.work_dir else tempfile.TemporaryDirectory(prefix="psp-vulkan-shaders-")) as folder:
         tmp = Path(folder)
-        (tmp / "dump.cpp").write_text(dump_source(), encoding="utf-8")
-        # Use the runtime's shader language descriptions in the host generator.
-        desc = (ROOT / "Common/GPU/Shader.cpp").read_text(encoding="utf-8")
-        (tmp / "ShaderLanguage.cpp").write_text("#include <cstring>\n" + desc, encoding="utf-8")
-        exe = tmp / ("dump.exe" if os.name == "nt" else "dump")
-        run(args.cxx, "-std=c++17", "-O2", "-ffunction-sections", "-fdata-sections",
-            "-DNDEBUG", "-I" + str(ROOT), "-I" + str(ROOT / "Common"),
-            "-I" + str(ROOT / "GPU"), "-I" + str(ROOT / "libretro/libretro-common/include"),
-            tmp / "dump.cpp", tmp / "ShaderLanguage.cpp",
-            ROOT / "Common/GPU/ShaderWriter.cpp", "-Wl,--gc-sections", "-o", exe)
-        run(exe, tmp)
+        dump(args, tmp, DUMP_PRELUDE + DUMP_MAIN)
         for i, shader in enumerate(texture_sources()):
             (tmp / ("texture_%02d.comp" % i)).write_text(shader, encoding="utf-8")
         entries = {}
@@ -286,7 +314,7 @@ def generate(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cxx", default="c++")
+    parser.add_argument("--cc", default="cc")
     parser.add_argument("--glslc", default="glslc")
     parser.add_argument("--spirv-val", default="spirv-val")
     parser.add_argument("--check", action="store_true")

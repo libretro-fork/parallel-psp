@@ -1,33 +1,40 @@
-// Copyright (c) 2012- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
+/* This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions. */
 
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
+/* This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details. */
 
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
+/* A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/ */
 
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 #pragma once
 
-#include "Common/Common.h"
 #include "Common/GPU/Shader.h"
-#include "Common/GPU/thin3d.h"
+#include "GPU/Common/ShaderId.h"
 
-struct FShaderID;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-// Can technically be deduced from the fragment shader ID, but this is safer.
-enum class FragmentShaderFlags : u32 {
-	USES_DISCARD = 2,
-	USES_FLAT_SHADING = 4,
+/* Can technically be deduced from the fragment shader ID, but this is safer. */
+enum {
+	FRAGMENT_SHADER_USES_DISCARD = 2,
+	FRAGMENT_SHADER_USES_FLAT_SHADING = 4
 };
-ENUM_CLASS_BITOPS(FragmentShaderFlags);
 
-bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLanguageDesc &compat, Draw::Bugs bugs, uint64_t *uniformMask, FragmentShaderFlags *fragmentShaderFlags, std::string *errorString, bool precompiledVulkan = false);
+/* Returns NULL, or what is wrong with the ID. bugs is of GPU_BUG_x.
+ * precompiledVulkan: for Vulkan, write the shader whose SPIR-V comes with the core (SpecializedShaders.h). */
+const char *GenerateFragmentShader(FShaderID id, char *buffer, const ShaderLanguageDesc *compat, uint32_t bugs,
+	uint64_t *uniformMask, uint32_t *fragmentShaderFlags, bool precompiledVulkan);
+
+#ifdef __cplusplus
+}
+#endif

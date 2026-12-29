@@ -33,58 +33,58 @@
 // Marks a vertex shader that tells the pixel shader where the target is under it. (IDs leave it free.)
 static constexpr uint64_t VS_KEY_SCREEN_VARYING = 1ULL << 63;
 
-void DescribeVertexShaderDX9(const VShaderID &id, d3d9sc_vertex_desc_t *desc) {
+void DescribeVertexShaderDX9(VShaderID id, d3d9sc_vertex_desc_t *desc) {
 	memset(desc, 0, sizeof(*desc));
-	desc->through = id.Bit(VS_BIT_IS_THROUGH);
-	desc->transform = id.Bit(VS_BIT_USE_HW_TRANSFORM);
-	desc->normal = id.Bit(VS_BIT_HAS_NORMAL);
-	desc->texcoord = id.Bit(VS_BIT_HAS_TEXCOORD);
-	desc->color = id.Bit(VS_BIT_HAS_COLOR);
-	desc->secondary = id.Bit(VS_BIT_LMODE);
-	desc->flip_normal = id.Bit(VS_BIT_NORM_REVERSE);
-	desc->material_update = id.Bits(VS_BIT_MATERIAL_UPDATE, 3);
-	desc->uv_mode = id.Bits(VS_BIT_UVGEN_MODE, 2);
-	desc->uv_source = id.Bits(VS_BIT_UVPROJ_MODE, 2);
-	desc->shade_light[0] = id.Bits(VS_BIT_LS0, 2);
-	desc->shade_light[1] = id.Bits(VS_BIT_LS1, 2);
-	desc->lighting = id.Bit(VS_BIT_LIGHTING_ENABLE);
+	desc->through = shader_id_bit(id, VS_BIT_IS_THROUGH);
+	desc->transform = shader_id_bit(id, VS_BIT_USE_HW_TRANSFORM);
+	desc->normal = shader_id_bit(id, VS_BIT_HAS_NORMAL);
+	desc->texcoord = shader_id_bit(id, VS_BIT_HAS_TEXCOORD);
+	desc->color = shader_id_bit(id, VS_BIT_HAS_COLOR);
+	desc->secondary = shader_id_bit(id, VS_BIT_LMODE);
+	desc->flip_normal = shader_id_bit(id, VS_BIT_NORM_REVERSE);
+	desc->material_update = shader_id_bits(id, VS_BIT_MATERIAL_UPDATE, 3);
+	desc->uv_mode = shader_id_bits(id, VS_BIT_UVGEN_MODE, 2);
+	desc->uv_source = shader_id_bits(id, VS_BIT_UVPROJ_MODE, 2);
+	desc->shade_light[0] = shader_id_bits(id, VS_BIT_LS0, 2);
+	desc->shade_light[1] = shader_id_bits(id, VS_BIT_LS1, 2);
+	desc->lighting = shader_id_bit(id, VS_BIT_LIGHTING_ENABLE);
 	for (int i = 0; i < 4; i++) {
-		desc->light[i].enabled = id.Bit(VS_BIT_LIGHT0_ENABLE + i);
-		desc->light[i].computation = id.Bits(VS_BIT_LIGHT0_COMP + 4 * i, 2);
-		desc->light[i].type = id.Bits(VS_BIT_LIGHT0_TYPE + 4 * i, 2);
+		desc->light[i].enabled = shader_id_bit(id, VS_BIT_LIGHT0_ENABLE + i);
+		desc->light[i].computation = shader_id_bits(id, VS_BIT_LIGHT0_COMP + 4 * i, 2);
+		desc->light[i].type = shader_id_bits(id, VS_BIT_LIGHT0_TYPE + 4 * i, 2);
 	}
-	desc->range_cull = id.Bit(VS_BIT_VERTEX_RANGE_CULLING);
-	desc->depth_clamp = id.Bit(VS_BIT_FS_DEPTH_CLAMP);
-	desc->depth_varying = desc->depth_clamp || id.Bit(VS_BIT_FS_MINMAX_DISCARD);
+	desc->range_cull = shader_id_bit(id, VS_BIT_VERTEX_RANGE_CULLING);
+	desc->depth_clamp = shader_id_bit(id, VS_BIT_FS_DEPTH_CLAMP);
+	desc->depth_varying = desc->depth_clamp || shader_id_bit(id, VS_BIT_FS_MINMAX_DISCARD);
 }
 
-void DescribeFragmentShaderDX9(const FShaderID &id, d3d9sc_pixel_desc_t *desc) {
+void DescribeFragmentShaderDX9(FShaderID id, d3d9sc_pixel_desc_t *desc) {
 	memset(desc, 0, sizeof(*desc));
-	desc->clear = id.Bit(FS_BIT_CLEARMODE);
-	desc->texture = !id.Bit(FS_BIT_DO_TEXTURE) ? 0 : id.Bit(FS_BIT_3D_TEXTURE) ? 3 : 2;
-	desc->project = id.Bit(FS_BIT_DO_TEXTURE_PROJ);
-	desc->function = id.Bits(FS_BIT_TEXFUNC, 3);
-	desc->wrap = id.Bit(FS_BIT_SHADER_TEX_CLAMP);
-	desc->clamp_s = id.Bit(FS_BIT_CLAMP_S);
-	desc->clamp_t = id.Bit(FS_BIT_CLAMP_T);
-	desc->secondary = id.Bit(FS_BIT_LMODE);
-	desc->fog = id.Bit(FS_BIT_ENABLE_FOG);
-	desc->alpha_test = id.Bit(FS_BIT_ALPHA_TEST);
-	desc->alpha_func = id.Bits(FS_BIT_ALPHA_TEST_FUNC, 3);
-	desc->alpha_zero = id.Bit(FS_BIT_ALPHA_AGAINST_ZERO);
-	desc->color_test = id.Bit(FS_BIT_COLOR_TEST);
-	desc->color_func = id.Bits(FS_BIT_COLOR_TEST_FUNC, 2);
-	desc->color_zero = id.Bit(FS_BIT_COLOR_AGAINST_ZERO);
-	desc->fail_to_zero = id.Bit(FS_BIT_TEST_DISCARD_TO_ZERO);
-	desc->blend = id.Bits(FS_BIT_REPLACE_BLEND, 3);
-	desc->blend_eq = id.Bits(FS_BIT_BLENDEQ, 3);
-	desc->blend_a = id.Bits(FS_BIT_BLENDFUNC_A, 4);
-	desc->blend_b = id.Bits(FS_BIT_BLENDFUNC_B, 4);
-	desc->replace_alpha = id.Bits(FS_BIT_STENCIL_TO_ALPHA, 2) != REPLACE_ALPHA_NO;
-	desc->stencil_value = id.Bits(FS_BIT_REPLACE_ALPHA_WITH_STENCIL_TYPE, 4);
-	desc->logic = id.Bits(FS_BIT_SIMULATE_LOGIC_OP_TYPE, 2);
-	desc->depth_test = id.Bit(FS_BIT_MINMAX_DISCARD);
-	desc->depth_clamp = id.Bit(FS_BIT_DEPTH_CLAMP);
+	desc->clear = shader_id_bit(id, FS_BIT_CLEARMODE);
+	desc->texture = !shader_id_bit(id, FS_BIT_DO_TEXTURE) ? 0 : shader_id_bit(id, FS_BIT_3D_TEXTURE) ? 3 : 2;
+	desc->project = shader_id_bit(id, FS_BIT_DO_TEXTURE_PROJ);
+	desc->function = shader_id_bits(id, FS_BIT_TEXFUNC, 3);
+	desc->wrap = shader_id_bit(id, FS_BIT_SHADER_TEX_CLAMP);
+	desc->clamp_s = shader_id_bit(id, FS_BIT_CLAMP_S);
+	desc->clamp_t = shader_id_bit(id, FS_BIT_CLAMP_T);
+	desc->secondary = shader_id_bit(id, FS_BIT_LMODE);
+	desc->fog = shader_id_bit(id, FS_BIT_ENABLE_FOG);
+	desc->alpha_test = shader_id_bit(id, FS_BIT_ALPHA_TEST);
+	desc->alpha_func = shader_id_bits(id, FS_BIT_ALPHA_TEST_FUNC, 3);
+	desc->alpha_zero = shader_id_bit(id, FS_BIT_ALPHA_AGAINST_ZERO);
+	desc->color_test = shader_id_bit(id, FS_BIT_COLOR_TEST);
+	desc->color_func = shader_id_bits(id, FS_BIT_COLOR_TEST_FUNC, 2);
+	desc->color_zero = shader_id_bit(id, FS_BIT_COLOR_AGAINST_ZERO);
+	desc->fail_to_zero = shader_id_bit(id, FS_BIT_TEST_DISCARD_TO_ZERO);
+	desc->blend = shader_id_bits(id, FS_BIT_REPLACE_BLEND, 3);
+	desc->blend_eq = shader_id_bits(id, FS_BIT_BLENDEQ, 3);
+	desc->blend_a = shader_id_bits(id, FS_BIT_BLENDFUNC_A, 4);
+	desc->blend_b = shader_id_bits(id, FS_BIT_BLENDFUNC_B, 4);
+	desc->replace_alpha = shader_id_bits(id, FS_BIT_STENCIL_TO_ALPHA, 2) != REPLACE_ALPHA_NO;
+	desc->stencil_value = shader_id_bits(id, FS_BIT_REPLACE_ALPHA_WITH_STENCIL_TYPE, 4);
+	desc->logic = shader_id_bits(id, FS_BIT_SIMULATE_LOGIC_OP_TYPE, 2);
+	desc->depth_test = shader_id_bit(id, FS_BIT_MINMAX_DISCARD);
+	desc->depth_clamp = shader_id_bit(id, FS_BIT_DEPTH_CLAMP);
 }
 
 void ShaderManagerDX9::PSSetColorUniform3(int creg, u32 color) {
@@ -160,7 +160,7 @@ const uint64_t vsUniforms = DIRTY_BASE_UNIFORMS | DIRTY_LIGHT_UNIFORMS;
 void ShaderManagerDX9::VSUpdateUniforms(u64 dirtyUniforms) {
 	static_assert(sizeof(UB_VS_FS_Base) == 27 * 16, "D3D9 vertex constant layout");
 	if (dirtyUniforms & DIRTY_BASE_UNIFORMS) {
-		BaseUpdateUniforms(&baseUniforms_.base, dirtyUniforms, useBufferedRendering_, pixelMapped_);
+		BaseUpdateUniforms(&baseUniforms_.base, dirtyUniforms, pixelMapped_);
 		baseUniforms_.halfPixel[0] = -1.0f / gstate_c.curRTRenderWidth;
 		baseUniforms_.halfPixel[1] = 1.0f / gstate_c.curRTRenderHeight;
 		// What the shaders would work out for every vertex, in the constants' free places.
@@ -207,7 +207,7 @@ void ShaderManagerDX9::DeviceRestore(Draw::DrawContext *draw) {
 	DirtyLastShader();
 }
 
-VSShader *ShaderManagerDX9::CreateVertexShader(const VShaderID &id, bool screenVarying) {
+VSShader *ShaderManagerDX9::CreateVertexShader(VShaderID id, bool screenVarying) {
 	d3d9sc_vertex_desc_t desc;
 	DescribeVertexShaderDX9(id, &desc);
 	desc.round_depth = gstate_c_use(GPU_ROUND_DEPTH_TO_16BIT);
@@ -218,19 +218,19 @@ VSShader *ShaderManagerDX9::CreateVertexShader(const VShaderID &id, bool screenV
 
 	VSShader *vs = new VSShader();
 	if (!d3d9sc_vertex(&code_, model_, &desc) || FAILED(device_->CreateVertexShader((const DWORD *)code_.words, &vs->shader))) {
-		ERROR_LOG(Log::G3D, "D3D9 vertex shader failed: %s", id.Description().c_str());
+		ERROR_LOG(Log::G3D, "D3D9 vertex shader %016llx failed", (unsigned long long)id);
 	}
 	return vs;
 }
 
-PSShader *ShaderManagerDX9::CreatePixelShader(const FShaderID &id) {
+PSShader *ShaderManagerDX9::CreatePixelShader(FShaderID id) {
 	d3d9sc_pixel_desc_t desc;
 	DescribeFragmentShaderDX9(id, &desc);
 	desc.round_depth = gstate_c_use(GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT);
 
 	PSShader *fs = new PSShader();
 	if (!d3d9sc_pixel(&code_, model_, &desc) || FAILED(device_->CreatePixelShader((const DWORD *)code_.words, &fs->shader))) {
-		ERROR_LOG(Log::G3D, "D3D9 pixel shader failed: %s", id.Description().c_str());
+		ERROR_LOG(Log::G3D, "D3D9 pixel shader %016llx failed", (unsigned long long)id);
 	}
 	return fs;
 }
@@ -253,8 +253,8 @@ void ShaderManagerDX9::ClearShaders() {
 
 void ShaderManagerDX9::DirtyLastShader() {
 	// Forget the last shader ID
-	lastFSID_.set_invalid();
-	lastVSID_.set_invalid();
+	lastFSID_ = SHADER_ID_INVALID;
+	lastVSID_ = SHADER_ID_INVALID;
 	lastVShader_ = nullptr;
 	lastPShader_ = nullptr;
 	// TODO: Probably not necessary to dirty uniforms here on DX9.
@@ -264,18 +264,18 @@ void ShaderManagerDX9::DirtyLastShader() {
 VSShader *ShaderManagerDX9::ApplyShader(bool useHWTransform, u32 vertexType, const ComputedPipelineState &pipelineState, ClipInfoFlags clipInfoFlags, bool pixelMapped, bool useBufferedRendering) {
 	pixelMapped_ = pixelMapped;
 	useBufferedRendering_ = useBufferedRendering;
-	VShaderID VSID;
+	VShaderID VSID = 0;
 	if (gstate_c_is_dirty(DIRTY_VERTEXSHADER_STATE)) {
 		gstate_c_clean(DIRTY_VERTEXSHADER_STATE);
-		ComputeVertexShaderID(&VSID, vertexType, useHWTransform, clipInfoFlags);
+		VSID = ComputeVertexShaderID(vertexType, useHWTransform, clipInfoFlags);
 	} else {
 		VSID = lastVSID_;
 	}
 
-	FShaderID FSID;
+	FShaderID FSID = 0;
 	if (gstate_c_is_dirty(DIRTY_FRAGMENTSHADER_STATE)) {
 		gstate_c_clean(DIRTY_FRAGMENTSHADER_STATE);
-		ComputeFragmentShaderID(&FSID, pipelineState, draw_->GetBugs(), clipInfoFlags);
+		FSID = ComputeFragmentShaderID(&pipelineState, draw_->GetBugs(), clipInfoFlags);
 	} else {
 		FSID = lastFSID_;
 	}
@@ -299,10 +299,10 @@ VSShader *ShaderManagerDX9::ApplyShader(bool useHWTransform, u32 vertexType, con
 	lastFSID_ = FSID;
 
 	// Shader model 2 has no pixel position to read the target with.
-	const bool screenVarying = model_ == D3D9SC_MODEL_2 && FSID.Bits(FS_BIT_REPLACE_BLEND, 3) == REPLACE_BLEND_READ_FRAMEBUFFER;
+	const bool screenVarying = model_ == D3D9SC_MODEL_2 && shader_id_bits(FSID, FS_BIT_REPLACE_BLEND, 3) == REPLACE_BLEND_READ_FRAMEBUFFER;
 	VShaderID vsKey = VSID;
 	if (screenVarying) {
-		vsKey.d |= VS_KEY_SCREEN_VARYING;
+		vsKey |= VS_KEY_SCREEN_VARYING;
 	}
 	VSShader *&vs = vsCache_[vsKey];
 	if (!vs) {

@@ -97,7 +97,7 @@ static const DeclTypeInfo VComp[] = {
 	{ VK_FORMAT_R16G16B16A16_UNORM, "R16G16B16A16_UNORM " }, // DEC_U16_4,
 };
 
-static void VertexAttribSetup(VkVertexInputAttributeDescription *attr, int fmt, int offset, PspAttributeLocation location) {
+static void VertexAttribSetup(VkVertexInputAttributeDescription *attr, int fmt, int offset, int location) {
 	attr->location = (uint32_t)location;
 	attr->binding = 0;
 	attr->format = VComp[fmt].type;
@@ -110,26 +110,26 @@ static void VertexAttribSetup(VkVertexInputAttributeDescription *attr, int fmt, 
 static int SetupVertexAttribs(VkVertexInputAttributeDescription attrs[], const DecVtxFormat &decFmt) {
 	int count = 0;
 	if (decFmt.w0fmt != 0) {
-		VertexAttribSetup(&attrs[count++], decFmt.w0fmt, decFmt.w0off, PspAttributeLocation::W1);
+		VertexAttribSetup(&attrs[count++], decFmt.w0fmt, decFmt.w0off, ATTR_W1);
 	}
 	if (decFmt.w1fmt != 0) {
-		VertexAttribSetup(&attrs[count++], decFmt.w1fmt, decFmt.w1off, PspAttributeLocation::W2);
+		VertexAttribSetup(&attrs[count++], decFmt.w1fmt, decFmt.w1off, ATTR_W2);
 	}
 	if (decFmt.uvfmt != 0) {
-		VertexAttribSetup(&attrs[count++], decFmt.uvfmt, decFmt.uvoff, PspAttributeLocation::TEXCOORD);
+		VertexAttribSetup(&attrs[count++], decFmt.uvfmt, decFmt.uvoff, ATTR_TEXCOORD);
 	}
 	if (decFmt.c0fmt != 0) {
-		VertexAttribSetup(&attrs[count++], decFmt.c0fmt, decFmt.c0off, PspAttributeLocation::COLOR0);
+		VertexAttribSetup(&attrs[count++], decFmt.c0fmt, decFmt.c0off, ATTR_COLOR0);
 	}
 	if (decFmt.c1fmt != 0) {
-		VertexAttribSetup(&attrs[count++], decFmt.c1fmt, decFmt.c1off, PspAttributeLocation::COLOR1);
+		VertexAttribSetup(&attrs[count++], decFmt.c1fmt, decFmt.c1off, ATTR_COLOR1);
 	}
 	if (decFmt.nrmfmt != 0) {
-		VertexAttribSetup(&attrs[count++], decFmt.nrmfmt, decFmt.nrmoff, PspAttributeLocation::NORMAL);
+		VertexAttribSetup(&attrs[count++], decFmt.nrmfmt, decFmt.nrmoff, ATTR_NORMAL);
 	}
 	// Position is always there.
-	VertexAttribSetup(&attrs[count++], DEC_FLOAT_3, decFmt.posoff, PspAttributeLocation::POSITION);
-	for (PspAttributeLocation location : {PspAttributeLocation::TEXCOORD, PspAttributeLocation::NORMAL, PspAttributeLocation::COLOR0}) {
+	VertexAttribSetup(&attrs[count++], DEC_FLOAT_3, decFmt.posoff, ATTR_POSITION);
+	for (int location : {ATTR_TEXCOORD, ATTR_NORMAL, ATTR_COLOR0}) {
 		bool found = false;
 		for (int i = 0; i < count; ++i) {
 			found |= attrs[i].location == (uint32_t)location;
@@ -143,16 +143,16 @@ static int SetupVertexAttribs(VkVertexInputAttributeDescription attrs[], const D
 
 static int SetupVertexAttribsPretransformed(VkVertexInputAttributeDescription attrs[], bool needsUV, bool needsColor1, bool needsFog) {
 	int count = 0;
-	VertexAttribSetup(&attrs[count++], DEC_FLOAT_4, offsetof(TransformedVertex, pos), PspAttributeLocation::POSITION);
+	VertexAttribSetup(&attrs[count++], DEC_FLOAT_4, offsetof(TransformedVertex, pos), ATTR_POSITION);
 	if (needsUV) {
-		VertexAttribSetup(&attrs[count++], DEC_FLOAT_3, offsetof(TransformedVertex, uv), PspAttributeLocation::TEXCOORD);
+		VertexAttribSetup(&attrs[count++], DEC_FLOAT_3, offsetof(TransformedVertex, uv), ATTR_TEXCOORD);
 	}
-	VertexAttribSetup(&attrs[count++], DEC_U8_4, offsetof(TransformedVertex, color0_32), PspAttributeLocation::COLOR0);
+	VertexAttribSetup(&attrs[count++], DEC_U8_4, offsetof(TransformedVertex, color0_32), ATTR_COLOR0);
 	if (needsColor1) {
-		VertexAttribSetup(&attrs[count++], DEC_U8_4, offsetof(TransformedVertex, color1_32), PspAttributeLocation::COLOR1);
+		VertexAttribSetup(&attrs[count++], DEC_U8_4, offsetof(TransformedVertex, color1_32), ATTR_COLOR1);
 	}
 	if (needsFog) {
-		VertexAttribSetup(&attrs[count++], DEC_FLOAT_1, offsetof(TransformedVertex, fog), PspAttributeLocation::NORMAL);
+		VertexAttribSetup(&attrs[count++], DEC_FLOAT_1, offsetof(TransformedVertex, fog), ATTR_NORMAL);
 	}
 	return count;
 }
@@ -266,8 +266,6 @@ static VulkanPipeline *CreateVulkanPipeline(VulkanRenderManager *renderManager, 
 		desc->rs_provoking.provokingVertexMode = VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT;
 	}
 
-	desc->fragmentShaderSource = fs->GetShaderString(SHADER_STRING_SOURCE_CODE);
-	desc->vertexShaderSource = vs->GetShaderString(SHADER_STRING_SOURCE_CODE);
 
 	_dbg_assert_(key.topology != VK_PRIMITIVE_TOPOLOGY_POINT_LIST);
 	_dbg_assert_(key.topology != VK_PRIMITIVE_TOPOLOGY_LINE_LIST);
@@ -282,7 +280,7 @@ static VulkanPipeline *CreateVulkanPipeline(VulkanRenderManager *renderManager, 
 		vertexStride = decFmt->stride;
 	} else {
 		bool needsUV = true;
-		bool needsColor1 = vs->GetID().Bit(VS_BIT_LMODE);
+		bool needsColor1 = shader_id_bit(vs->GetID(), VS_BIT_LMODE);
 		attributeCount = SetupVertexAttribsPretransformed(attrs, needsUV, needsColor1, true);
 		vertexStride = (int)sizeof(TransformedVertex);
 	}
@@ -308,10 +306,8 @@ static VulkanPipeline *CreateVulkanPipeline(VulkanRenderManager *renderManager, 
 
 	desc->pipelineLayout = layout;
 
-	std::string tag = "game";
-#ifdef _DEBUG
-	tag = fs->GetID().Description() + " VS " + vs->GetID().Description();
-#endif
+	char tag[64];
+	snprintf(tag, sizeof(tag), "game VS %016llx FS %016llx", (unsigned long long)vs->GetID(), (unsigned long long)fs->GetID());
 
 	// These need to be set before creating the pipeline - the render manager checks the flags against
 	// the render pass type of the pipeline's variants.
@@ -322,7 +318,7 @@ static VulkanPipeline *CreateVulkanPipeline(VulkanRenderManager *renderManager, 
 		pipelineFlags |= PipelineFlags::USES_DEPTH_STENCIL;
 	}
 
-	VKRGraphicsPipeline *pipeline = renderManager->CreateGraphicsPipeline(desc, pipelineFlags, variantBitmask, sampleCount, cacheLoad, tag.c_str());
+	VKRGraphicsPipeline *pipeline = renderManager->CreateGraphicsPipeline(desc, pipelineFlags, variantBitmask, sampleCount, cacheLoad, tag);
 
 	vulkanPipeline->pipeline = pipeline;
 	vulkanPipeline->pipelineFlags = pipelineFlags;
@@ -353,13 +349,13 @@ VulkanPipeline *PipelineManagerVulkan::GetOrCreatePipeline(VulkanRenderManager *
 	const VulkanVertexShader *vs = shaderManager->GetVertexShaderFromID(vid);
 
 	PipelineFlags pipelineFlags = (PipelineFlags)0;
-	if (fs->Flags() & FragmentShaderFlags::USES_DISCARD) {
+	if (fs->Flags() & FRAGMENT_SHADER_USES_DISCARD) {
 		pipelineFlags |= PipelineFlags::USES_DISCARD;
 	}
-	if (fs->Flags() & FragmentShaderFlags::USES_FLAT_SHADING) {
+	if (fs->Flags() & FRAGMENT_SHADER_USES_FLAT_SHADING) {
 		pipelineFlags |= PipelineFlags::USES_FLAT_SHADING;
 	}
-	if (vs->Flags() & VertexShaderFlags::MULTI_VIEW) {
+	if (vs->Flags() & VERTEX_SHADER_MULTI_VIEW) {
 		pipelineFlags |= PipelineFlags::USES_MULTIVIEW;
 	}
 
@@ -471,9 +467,9 @@ struct VkPipelineCacheHeader {
 
 struct StoredVulkanPipelineKey {
 	VulkanPipelineRasterStateKey raster;
-	VShaderID vShaderID;
-	FShaderID fShaderID;
-	FShaderID gShaderID;  // keep the file format compatible
+	VShaderID vShaderID = 0;
+	FShaderID fShaderID = 0;
+	FShaderID gShaderID = 0;  // keep the file format compatible
 	uint32_t vtxFmtId;
 	uint32_t variants;
 	bool useHWTransform;  // TODO: Still needed?

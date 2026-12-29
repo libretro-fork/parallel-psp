@@ -36,6 +36,9 @@ SOURCES_C += \
 SOURCES_C += $(COMMONDIR)/GPU/Vulkan/VulkanHeap.c
 SOURCES_C += \
 	$(COMMONDIR)/Data/Color/RGBAUtil.c \
+	$(COMMONDIR)/GPU/PresetShaders.c \
+	$(COMMONDIR)/GPU/Shader.c \
+	$(COMMONDIR)/GPU/ShaderWriter.c \
 	$(COMMONDIR)/Data/Convert/ColorConv.c \
 	$(COMMONDIR)/Data/Format/JPEG.c \
 	$(COMMONDIR)/Data/Format/SnappyDecode.c \
@@ -60,9 +63,7 @@ SOURCES_CXX += \
 	$(COMMONDIR)/File/HostFile.c \
 	$(COMMONDIR)/File/PositionalFile.c \
 	$(COMMONDIR)/GPU/thin3d.cpp \
-	$(COMMONDIR)/GPU/Shader.cpp \
 	$(COMMONDIR)/GPU/Vulkan/BuiltinVulkanShaders.cpp \
-	$(COMMONDIR)/GPU/ShaderWriter.cpp \
 	$(COMMONDIR)/GPU/OpenGL/thin3d_gl.cpp \
 	$(COMMONDIR)/GPU/OpenGL/GLDebugLog.cpp \
 	$(COMMONDIR)/GPU/OpenGL/GLFeatures.cpp \
@@ -107,18 +108,13 @@ SOURCES_C += \
 
 SOURCES_CXX += \
 	$(GPUCOMMONDIR)/Draw2D.cpp \
-	$(GPUCOMMONDIR)/GPUStateUtils.cpp \
 	$(GPUCOMMONDIR)/DrawEngineCommon.cpp \
 	$(GPUCOMMONDIR)/SplineCommon.c \
 	$(GPUCOMMONDIR)/FramebufferManagerCommon.cpp \
 	$(GPUCOMMONDIR)/PresentationCommon.cpp \
-	$(GPUCOMMONDIR)/ReinterpretFramebuffer.cpp \
-	$(GPUCOMMONDIR)/ShaderId.cpp \
-	$(GPUCOMMONDIR)/ShaderUniforms.cpp \
 	$(GPUCOMMONDIR)/GPUDebugInterface.cpp \
 	$(GPUCOMMONDIR)/TextureShaderInfo.c \
 	$(GPUCOMMONDIR)/TextureShaderCommon.cpp \
-	$(GPUCOMMONDIR)/DepalettizeShaderCommon.cpp \
 	$(GPUCOMMONDIR)/TransformCommon.c \
 	$(GPUCOMMONDIR)/IndexGenerator.c \
 	$(GPUCOMMONDIR)/TextureDecoder.cpp \
@@ -127,14 +123,21 @@ SOURCES_CXX += \
 	$(GPUCOMMONDIR)/TexturePack.c \
 	$(GPUCOMMONDIR)/Ktx2.cpp \
 	$(GPUDIR)/Debugger/Playback.cpp \
-	$(GPUDIR)/Common/FragmentShaderGenerator.cpp \
-	$(GPUDIR)/Common/VertexShaderGenerator.cpp \
 	$(GPUDIR)/Common/TextureCacheCommon.cpp \
 	$(GPUDIR)/Common/TextureScalerCommon.cpp \
 	$(GPUDIR)/Common/SoftwareTransformCommon.c \
 	$(GPUDIR)/Common/DepthBufferCommon.cpp \
 	$(GPUDIR)/Common/DepthRaster.c \
 	$(GPUDIR)/Common/BoundingBox.c \
+	$(GPUDIR)/Common/DepalettizeShaderCommon.c \
+	$(GPUDIR)/Common/DisplayRect.c \
+	$(GPUDIR)/Common/Draw2DShaders.c \
+	$(GPUDIR)/Common/FragmentShaderGenerator.c \
+	$(GPUDIR)/Common/GPUStateUtils.c \
+	$(GPUDIR)/Common/ShaderId.c \
+	$(GPUDIR)/Common/ShaderUniforms.c \
+	$(GPUDIR)/Common/VertexShaderGenerator.c \
+	$(GPUDIR)/Vulkan/SpecializedShaders.c \
 	$(GPUDIR)/Common/StencilCommon.cpp \
 	$(GPUDIR)/Software/TransformUnit.c \
 	$(GPUDIR)/Software/GEMath.c \

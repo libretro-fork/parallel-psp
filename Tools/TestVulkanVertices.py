@@ -33,69 +33,81 @@ bank = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bank)
 
 
-def dumper():
-    prefix = bank.dump_source().split("int main(int argc", 1)[0]
-    legacy = (ROOT / "GPU/Common/VertexShaderGenerator.cpp").read_text()
-    legacy = legacy[legacy.index("bool GenerateVertexShader("):]
-    legacy = legacy.replace("gstate_c.Use(", "Use(")
-    legacy = legacy.replace("g_Config.bVendorBugChecksEnabled", "true")
-    legacy = legacy.replace("id.Description()", 'std::string("reference")')
-    legacy = re.sub(r"gl_extensions\.[A-Za-z_0-9]+", "0", legacy)
-    return prefix + r'''
-#include "Common/StringUtils.h"
+GAME_GENERATORS = [ROOT / name for name in (
+    "GPU/Common/VertexShaderGenerator.c", "GPU/Common/ShaderId.c", "GPU/Common/GPUStateUtils.c")]
+
+DUMP_MAIN = r'''
 #include "Common/GPU/OpenGL/GLFeatures.h"
+#include "GPU/GPUState.h"
 #include "GPU/Common/ShaderId.h"
 #include "GPU/Common/VertexShaderGenerator.h"
-#define WRITE(p, ...) p.F(__VA_ARGS__)
-static uint32_t useFlags;
-static bool Use(uint32_t f) { return (useFlags & f) != 0; }
-enum { DRAW_BINDING_DYNUBO_BASE = 3, DRAW_BINDING_DYNUBO_LIGHT = 4 };
-namespace Reference {
-''' + legacy + r'''}
-int main(int argc, char **argv) {
- if (argc != 2) return 2;
- directory = argv[1];
- uint64_t random = 0x123456789abcdefULL;
- auto next = [&]() { random ^= random << 13; random ^= random >> 7; random ^= random << 17; return random; };
- int count = 0;
- for (int hw = 0; hw < 2; ++hw) {
-  for (int n = 0; n < 128; ++n) {
-   VShaderID id;
-   id.FromUint64(next() & ((1ULL << 52) - 1));
-   id.SetBit(VS_BIT_USE_HW_TRANSFORM, hw);
-   id.SetBit(VS_BIT_IS_THROUGH, !hw && n % 3 == 0);
-   // Exercise each UV source with and without supplied vertex attributes.
-   id.SetBits(VS_BIT_UVGEN_MODE, 2, n % 4);
-   id.SetBits(VS_BIT_UVPROJ_MODE, 2, (n / 4) % 4);
-   useFlags = 0;
-   if (n & 1) useFlags |= GPU_USE_CLIP_DISTANCE;
-   if (n & 2) useFlags |= GPU_USE_CULL_DISTANCE;
-   if (n & 4) useFlags |= GPU_ROUND_DEPTH_TO_16BIT;
-   if (n & 8) useFlags |= GPU_USE_PRE_ROTATION;
-   if (n & 16) useFlags |= GPU_USE_NONBUFFERED_FLIP;
-   Draw::Bugs bugs;
-   if (n % 7 == 0) bugs.Infest(Draw::Bugs::BROKEN_NAN_IN_CONDITIONAL);
-   if (n % 11 == 0) bugs.Infest(Draw::Bugs::MALI_CONSTANT_LOAD_BUG);
-   if (n % 13 == 0) bugs.Infest(Draw::Bugs::BROKEN_FLAT_IN_SHADER);
-   for (int compiled = 0; compiled < 2; ++compiled) {
-    ShaderLanguageDesc language(GLSL_VULKAN);
-    char code[32768]; uint32_t attributes; uint64_t uniforms; VertexShaderFlags flags; std::string error;
-    if (!Reference::GenerateVertexShader(id, code, language, bugs, &attributes, &uniforms, &flags, &error, compiled)) std::abort();
-    Emit("case_" + std::to_string(count) + (compiled ? "_new.vert" : "_ref.vert"), code);
-   }
-   ++count;
-  }
- }
- printf("%d vertex cases\n", count);
+
+/* What it needs of the rest of the core: nothing is set but the flags. */
+GLExtensions gl_extensions;
+GEState gstate;
+GPUStateCache gstate_c;
+
+static uint64_t next_random(uint64_t *random)
+{
+	*random ^= *random << 13;
+	*random ^= *random >> 7;
+	*random ^= *random << 17;
+	return *random;
+}
+
+int main(int argc, char **argv)
+{
+	uint64_t random = 0x123456789abcdefULL;
+	int count = 0;
+	int hw, n, compiled;
+
+	if (argc != 2)
+		return 2;
+	directory = argv[1];
+	shader_language_init(&language, GLSL_VULKAN);
+	for (hw = 0; hw < 2; hw++)
+		for (n = 0; n < 128; n++)
+		{
+			VShaderID id = next_random(&random) & (((uint64_t)1 << 52) - 1);
+			uint32_t bugs = 0;
+
+			shader_id_set_bit(&id, VS_BIT_USE_HW_TRANSFORM, hw);
+			shader_id_set_bit(&id, VS_BIT_IS_THROUGH, !hw && n % 3 == 0);
+			/* Exercise each UV source with and without supplied vertex attributes. */
+			shader_id_set_bits(&id, VS_BIT_UVGEN_MODE, 2, n % 4);
+			shader_id_set_bits(&id, VS_BIT_UVPROJ_MODE, 2, (n / 4) % 4);
+			gstate_c.useFlags_ = (n & 1 ? GPU_USE_CLIP_DISTANCE : 0) | (n & 2 ? GPU_USE_CULL_DISTANCE : 0) |
+				(n & 4 ? GPU_ROUND_DEPTH_TO_16BIT : 0) | (n & 8 ? GPU_USE_PRE_ROTATION : 0) |
+				(n & 16 ? GPU_USE_NONBUFFERED_FLIP : 0);
+			if (n % 7 == 0)
+				bugs |= GPU_BUG_BROKEN_NAN_IN_CONDITIONAL;
+			if (n % 11 == 0)
+				bugs |= GPU_BUG_MALI_CONSTANT_LOAD_BUG;
+			if (n % 13 == 0)
+				bugs |= GPU_BUG_BROKEN_FLAT_IN_SHADER;
+			for (compiled = 0; compiled < 2; compiled++)
+			{
+				uint32_t attributes, flags;
+				uint64_t uniforms;
+
+				if (GenerateVertexShader(id, code, &language, bugs, &attributes, &uniforms, &flags, compiled))
+					abort();
+				emit(code, "case_%d_%s.vert", count, compiled ? "new" : "ref");
+			}
+			count++;
+		}
+	printf("%d vertex cases\n", count);
+	return 0;
 }
 '''
 
 
 def kernel(code):
     code = code.replace("#extension GL_EXT_multiview : enable", "")
-    uniform_source = (ROOT / "GPU/Common/ShaderUniforms.h").read_text()
-    blocks = re.findall(r'R"\((.*?)\)"', uniform_source, re.S)
-    uniforms = "layout(std140, set=0, binding=0) uniform Vars {\n" + "\n".join(blocks[:2]) + "};"
+    uniform_source = (ROOT / "GPU/Common/ShaderUniforms.c").read_text()
+    uniform_source = uniform_source[uniform_source.index("void shader_write_base_uniforms("):uniform_source.index("static INLINE float quiet_nan")]
+    members = re.findall(r'"((?:[^"\\]|\\.)*)\\n"', uniform_source)
+    uniforms = "layout(std140, set=0, binding=0) uniform Vars {\n" + "\n".join(members) + "\n};"
     code = re.sub(r"layout\s*\(std140, set = 0, binding = 3\) uniform \w+\s*\{(.*?)\};", lambda m: uniforms, code, flags=re.S)
     code = re.sub(r"layout\s*\(std140, set = 0, binding = 4\) uniform \w+\s*\{(.*?)\};", "", code, flags=re.S)
     inputs = []
@@ -163,14 +175,7 @@ def main(args):
         Path(args.work_dir).mkdir(parents=True, exist_ok=True)
     with (contextlib.nullcontext(args.work_dir) if args.work_dir else tempfile.TemporaryDirectory(prefix="psp-vertex-compare-")) as folder:
         tmp = Path(folder)
-        (tmp / "dump.cpp").write_text(dumper())
-        desc = (ROOT / "Common/GPU/Shader.cpp").read_text()
-        (tmp / "ShaderLanguage.cpp").write_text("#include <cstring>\n" + desc)
-        run(args.cxx, "-std=c++17", "-O2", "-ffunction-sections", "-fdata-sections", "-DNDEBUG",
-            "-I" + str(ROOT), "-I" + str(ROOT / "Common"), "-I" + str(ROOT / "GPU"),
-            "-I" + str(ROOT / "libretro/libretro-common/include"), tmp / "dump.cpp", tmp / "ShaderLanguage.cpp",
-            ROOT / "Common/GPU/ShaderWriter.cpp", ROOT / "Common/StringUtils.cpp", "-Wl,--gc-sections", "-o", tmp / "dump")
-        run(tmp / "dump", tmp)
+        bank.dump(args, tmp, bank.DUMP_PRELUDE + DUMP_MAIN, GAME_GENERATORS)
         sources = sorted(tmp.glob("case_*.vert"))
         # Match the new superset outputs against only those used by the reference.
         for ref in tmp.glob("case_*_ref.vert"):
@@ -239,6 +244,7 @@ def main(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cc", default="cc")
     parser.add_argument("--cxx", default="c++")
     parser.add_argument("--glslc", default="glslc")
     parser.add_argument("--spirv-val", default="spirv-val")

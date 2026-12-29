@@ -31,72 +31,95 @@ bank = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bank)
 
 
-def dumper():
-    prefix = bank.dump_source().split("int main(int argc", 1)[0]
-    legacy = (ROOT / "GPU/Common/FragmentShaderGenerator.cpp").read_text()
-    legacy = legacy[legacy.index("static const SamplerDef samplersMono"):]
-    legacy = legacy.replace("gstate_c.Use(", "Use(").replace("g_Config.bVendorBugChecksEnabled", "true")
-    legacy = legacy.replace("id.Description()", 'std::string("reference")')
-    legacy = re.sub(r"gl_extensions\.[A-Za-z_0-9]+", "0", legacy)
-    return '#include "Common/GPU/thin3d.h"\n#include "GPU/Common/GPUStateUtils.h"\n' + prefix + r'''
-#include "Common/StringUtils.h"
+GAME_GENERATORS = [ROOT / name for name in (
+    "GPU/Common/FragmentShaderGenerator.c", "GPU/Common/ShaderId.c", "GPU/Common/GPUStateUtils.c")]
+
+DUMP_MAIN = r'''
 #include "Common/GPU/OpenGL/GLFeatures.h"
+#include "GPU/GPUState.h"
 #include "GPU/Common/ShaderId.h"
 #include "GPU/Common/FragmentShaderGenerator.h"
-#define WRITE(p, ...) p.F(__VA_ARGS__)
-static uint32_t useFlags;
-static bool Use(uint32_t f) { return (useFlags & f) != 0; }
-enum { DRAW_BINDING_TEXTURE=0, DRAW_BINDING_2ND_TEXTURE=1, DRAW_BINDING_DEPAL_TEXTURE=2, DRAW_BINDING_DYNUBO_BASE=3 };
-namespace Reference {
-''' + legacy + r'''}
-int main(int argc, char **argv) {
- if (argc != 2) return 2;
- directory=argv[1];
- uint64_t random=0xabcdef123456789ULL;
- auto next=[&]() { random^=random<<13; random^=random>>7; random^=random<<17; return random; };
- int count=0;
- for (int n=0;n<512;++n) {
-  FShaderID id; id.FromUint64(next()&((1ULL<<62)-1));
-  id.SetBit(FS_BIT_CLEARMODE,n%61==0);
-  id.SetBit(FS_BIT_3D_TEXTURE,false); id.SetBit(FS_BIT_SAMPLE_ARRAY_TEXTURE,false);
-  id.SetBit(FS_BIT_STEREO,false); id.SetBit(FS_BIT_USE_FRAMEBUFFER_FETCH,false);
-  id.SetBits(FS_BIT_SIMULATE_LOGIC_OP_TYPE,2,n%3);
-  id.SetBits(FS_BIT_STENCIL_TO_ALPHA,2,(n/3)%3);
-  id.SetBits(FS_BIT_BLENDEQ,3,n%6);
-  uint32_t blend=id.Bits(FS_BIT_REPLACE_BLEND,3);
-  if (blend==2 || blend==3 || blend==7) {
-   const int factors[]={2,3,6,7,8,10}; id.SetBits(FS_BIT_BLENDFUNC_A,4,factors[n%6]);
-  }
-  if (!id.Bit(FS_BIT_DO_TEXTURE)) id.SetBits(FS_BIT_SHADER_DEPAL_MODE,2,0);
-  id.SetBits(FS_BIT_SHADER_DEPAL_FORMAT,3,n%6);
-  if (n<192) {
-   id.SetBit(FS_BIT_ALPHA_TEST,false); id.SetBit(FS_BIT_COLOR_TEST,false); id.SetBit(FS_BIT_MINMAX_DISCARD,false);
-  }
-  useFlags=n&1 ? GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT : 0;
-  char ref[32768],code[32768]; uint64_t uniforms; FragmentShaderFlags flags; std::string error;
-  ShaderLanguageDesc language(GLSL_VULKAN); Draw::Bugs bugs;
-  if (!Reference::GenerateFragmentShader(id,ref,language,bugs,&uniforms,&flags,&error,false)) continue;
-  if (!Reference::GenerateFragmentShader(id,code,language,bugs,&uniforms,&flags,&error,true)) std::abort();
-  Emit("case_"+std::to_string(count)+"_ref.frag",ref);
-  Emit("case_"+std::to_string(count)+"_new.frag",code);
-  ++count;
- }
- FShaderID bytes; bytes.FromUint64(2ULL | (3ULL<<4) | (3ULL<<49) | (3ULL<<53));
- for(int compiled=0;compiled<2;++compiled) {
-  ShaderLanguageDesc language(GLSL_VULKAN); Draw::Bugs bugs;
-  char code[32768];uint64_t uniforms;FragmentShaderFlags flags;std::string error;
-  if (!Reference::GenerateFragmentShader(bytes,code,language,bugs,&uniforms,&flags,&error,compiled)) std::abort();
-  Emit("case_"+std::to_string(count)+(compiled ? "_new.frag" : "_ref.frag"),code);
- }
- ++count;
- FShaderID bilinear; bilinear.FromUint64(2ULL | (3ULL<<4) | (3ULL<<49) | (1ULL<<53) | (5ULL<<55));
- for(int compiled=0;compiled<2;++compiled) {
-  ShaderLanguageDesc language(GLSL_VULKAN); Draw::Bugs bugs;
-  char code[32768];uint64_t uniforms;FragmentShaderFlags flags;std::string error;
-  if (!Reference::GenerateFragmentShader(bilinear,code,language,bugs,&uniforms,&flags,&error,compiled)) std::abort();
-  Emit(compiled ? "bilinear_new.frag" : "bilinear_ref.frag",code);
- }
- printf("%d fragment cases\n",count);
+
+/* What it needs of the rest of the core: nothing is set but the flags. */
+GLExtensions gl_extensions;
+GEState gstate;
+GPUStateCache gstate_c;
+
+static uint64_t next_random(uint64_t *random)
+{
+	*random ^= *random << 13;
+	*random ^= *random >> 7;
+	*random ^= *random << 17;
+	return *random;
+}
+
+static bool generate(FShaderID id, bool compiled)
+{
+	uint64_t uniforms;
+	uint32_t flags;
+
+	return !GenerateFragmentShader(id, code, &language, 0, &uniforms, &flags, compiled);
+}
+
+int main(int argc, char **argv)
+{
+	static const int factors[] = {2, 3, 6, 7, 8, 10};
+	const FShaderID bytes = 2 | (3 << 4) | ((uint64_t)3 << 49) | ((uint64_t)3 << 53);
+	const FShaderID bilinear = 2 | (3 << 4) | ((uint64_t)3 << 49) | ((uint64_t)1 << 53) | ((uint64_t)5 << 55);
+	uint64_t random = 0xabcdef123456789ULL;
+	int count = 0;
+	int n, compiled;
+
+	if (argc != 2)
+		return 2;
+	directory = argv[1];
+	shader_language_init(&language, GLSL_VULKAN);
+	for (n = 0; n < 512; n++)
+	{
+		FShaderID id = next_random(&random) & (((uint64_t)1 << 62) - 1);
+		int blend;
+
+		shader_id_set_bit(&id, FS_BIT_CLEARMODE, n % 61 == 0);
+		shader_id_set_bit(&id, FS_BIT_3D_TEXTURE, false);
+		shader_id_set_bit(&id, FS_BIT_SAMPLE_ARRAY_TEXTURE, false);
+		shader_id_set_bit(&id, FS_BIT_STEREO, false);
+		shader_id_set_bit(&id, FS_BIT_USE_FRAMEBUFFER_FETCH, false);
+		shader_id_set_bits(&id, FS_BIT_SIMULATE_LOGIC_OP_TYPE, 2, n % 3);
+		shader_id_set_bits(&id, FS_BIT_STENCIL_TO_ALPHA, 2, (n / 3) % 3);
+		shader_id_set_bits(&id, FS_BIT_BLENDEQ, 3, n % 6);
+		blend = shader_id_bits(id, FS_BIT_REPLACE_BLEND, 3);
+		if (blend == 2 || blend == 3 || blend == 7)
+			shader_id_set_bits(&id, FS_BIT_BLENDFUNC_A, 4, factors[n % 6]);
+		if (!shader_id_bit(id, FS_BIT_DO_TEXTURE))
+			shader_id_set_bits(&id, FS_BIT_SHADER_DEPAL_MODE, 2, 0);
+		shader_id_set_bits(&id, FS_BIT_SHADER_DEPAL_FORMAT, 3, n % 6);
+		if (n < 192)
+		{
+			shader_id_set_bit(&id, FS_BIT_ALPHA_TEST, false);
+			shader_id_set_bit(&id, FS_BIT_COLOR_TEST, false);
+			shader_id_set_bit(&id, FS_BIT_MINMAX_DISCARD, false);
+		}
+		gstate_c.useFlags_ = n & 1 ? GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT : 0;
+		if (!generate(id, false))
+			continue;
+		emit(code, "case_%d_ref.frag", count);
+		if (!generate(id, true))
+			abort();
+		emit(code, "case_%d_new.frag", count);
+		count++;
+	}
+	for (compiled = 0; compiled < 2; compiled++)
+	{
+		if (!generate(bytes, compiled))
+			abort();
+		emit(code, "case_%d_%s.frag", count, compiled ? "new" : "ref");
+		if (!generate(bilinear, compiled))
+			abort();
+		emit(code, "bilinear_%s.frag", compiled ? "new" : "ref");
+	}
+	count++;
+	printf("%d fragment cases\n", count);
+	return 0;
 }
 '''
 
@@ -179,14 +202,7 @@ def main(args):
     run=bank.run
     with tempfile.TemporaryDirectory(prefix="psp-fragment-compare-") as folder:
         tmp=Path(folder)
-        (tmp/"dump.cpp").write_text(dumper())
-        desc=(ROOT/"Common/GPU/Shader.cpp").read_text()
-        (tmp/"ShaderLanguage.cpp").write_text("#include <cstring>\n"+desc)
-        run(args.cxx,"-std=c++17","-O2","-ffunction-sections","-fdata-sections","-DNDEBUG",
-            "-I"+str(ROOT),"-I"+str(ROOT/"Common"),"-I"+str(ROOT/"GPU"),"-I"+str(ROOT/"libretro/libretro-common/include"),
-            tmp/"dump.cpp",tmp/"ShaderLanguage.cpp",ROOT/"Common/GPU/ShaderWriter.cpp",ROOT/"Common/StringUtils.cpp",
-            "-Wl,--gc-sections","-o",tmp/"dump")
-        run(tmp/"dump",tmp)
+        bank.dump(args,tmp,bank.DUMP_PRELUDE+DUMP_MAIN,GAME_GENERATORS)
         sources=sorted(tmp.glob("case_*.frag"))
         def compile_case(source):
             compiled=source.with_suffix(".comp");compiled.write_text(kernel(source.read_text()))
@@ -256,6 +272,7 @@ void main() {
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cc",default="cc")
     parser.add_argument("--cxx",default="c++")
     parser.add_argument("--glslc",default="glslc")
     parser.add_argument("--spirv-val",default="spirv-val")

@@ -1,126 +1,74 @@
 #pragma once
 
-#include <string_view>
-#include <cstring>
+/* Helps generate a shader compatible with all backends.
+ *
+ * Can use the uniform buffer support in thin3d.
+ *
+ * Using #defines and magic in here, we partially define our own shader language that basically looks
+ * like GLSL, but has a few little oddities like splat3. */
 
+#include "Common/CommonFuncs.h"
 #include "Common/GPU/Shader.h"
-#include "Common/Data/Collections/Slice.h"
 
-#include "Common/GPU/thin3d.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-// Helps generate a shader compatible with all backends.
-// 
-// Can use the uniform buffer support in thin3d.
-//
-// Using #defines and magic in this class, we partially define our own shader language that basically looks
-// like GLSL, but has a few little oddities like splat3.
-
-struct InputDef {
+typedef struct InputDef {
 	const char *type;
 	const char *name;
 	int semantic;
-};
+} InputDef;
 
-struct VaryingDef {
+typedef struct VaryingDef {
 	const char *type;
 	const char *name;
 	int semantic;
 	int index;
 	const char *precision;
+} VaryingDef;
+
+enum {
+	SHADER_WRITER_FS_WRITE_DEPTH = 1,
+	SHADER_WRITER_FS_AUTO_STEREO = 2  /* Indexes samplers that are arrays by gl_ViewIndex. Useful for stereo rendering. */
 };
 
-enum class ShaderWriterFlags {
-	NONE = 0,
-	FS_WRITE_DEPTH = 1,
-	FS_AUTO_STEREO = 2,  // Automatically indexes makes samplers tagged with `array` by gl_ViewIndex. Useful for stereo rendering.
-};
-ENUM_CLASS_BITOPS(ShaderWriterFlags);
+/* Nothing checks the size of the buffer: it is the caller's to have a big one.
+ * The language and the samplers must live as long as the writer.
+ * Without a buffer nothing is written. */
+typedef struct shader_writer {
+	char *p;
+	const ShaderLanguageDesc *lang;
+	const SamplerDef *samplers;
+	int numSamplers;
+	ShaderStage stage;
+	uint32_t flags;
+} shader_writer_t;
 
-// TODO: Somehow merge with StringWriter from StringWriter.h
-class ShaderWriter {
-public:
-	// Extensions are supported for both OpenGL ES and Vulkan (though of course, they're different).
-	ShaderWriter(char *buffer, const ShaderLanguageDesc &lang, ShaderStage stage, Slice<const char *> extensions = Slice<const char *>(), ShaderWriterFlags flags = ShaderWriterFlags::NONE) : p_(buffer), lang_(lang), stage_(stage), flags_(flags) {
-		buffer[0] = '\0';
-		Preamble(extensions);
-	}
-	ShaderWriter(const ShaderWriter &) = delete;
+/* Extensions are supported for both OpenGL ES and Vulkan (though of course, they're different). */
+void shader_writer_init(shader_writer_t *w, char *buffer, const ShaderLanguageDesc *lang, ShaderStage stage,
+	const char * const *extensions, int numExtensions, uint32_t flags);
 
-	// I tried to call all three write functions "W", but only MSVC
-	// managed to disentangle the ambiguities, so had to give up on that.
+void shader_write(shader_writer_t *w, const char *text);
+void shader_writef(shader_writer_t *w, MSVC_FORMAT_PRINTF const char *format, ...) ATTR_FORMAT_PRINTF(2, 3);
 
-	// Assumes the input is zero-terminated.
-	// C : Copies a buffer directly to the stream.
-	template<size_t T>
-	ShaderWriter &C(const char(&text)[T]) {
-		memcpy(p_, text, T);
-		p_ += T - 1;
-		return *this;
-	}
-	// W: Writes a zero-terminated string to the stream.
-	ShaderWriter &W(std::string_view text) {
-		size_t len = text.size();
-		memcpy(p_, text.data(), len);
-		p_ += len;
-		*p_ = '\0';
-		return *this;
-	}
+/* Useful for fragment shaders in GLES. We always default integers to high precision. */
+void shader_write_highp_float(shader_writer_t *w);
+void shader_write_samplers(shader_writer_t *w, const SamplerDef *samplers, int numSamplers);
 
-	// F: Formats into the buffer.
-	ShaderWriter &F(const char *format, ...);
+void shader_write_sample(shader_writer_t *w, const char *texName, const char *uv);
+void shader_write_sample_offset(shader_writer_t *w, const char *texName, const char *uv, int offX, int offY);
+void shader_write_load(shader_writer_t *w, const char *texName, const char *integerUV, int level);
 
-	ShaderWriter &endl() {
-		return C("\n");
-	}
+/* Simple shaders with no special tricks. */
+void shader_write_begin_vs(shader_writer_t *w, const InputDef *inputs, int numInputs,
+	const UniformDef *uniforms, int numUniforms, const VaryingDef *varyings, int numVaryings);
+void shader_write_begin_fs(shader_writer_t *w, const UniformDef *uniforms, int numUniforms,
+	const VaryingDef *varyings, int numVaryings);
+void shader_write_end_vs(shader_writer_t *w, const VaryingDef *varyings, int numVaryings);
+/* For simple shaders that output a single color, we can deal with this generically. */
+void shader_write_end_fs(shader_writer_t *w, const char *vec4ColorVariable);
 
-	// Useful for fragment shaders in GLES.
-	// We always default integers to high precision.
-	void HighPrecisionFloat();
-
-	// NOTE: samplers must live for the rest of ShaderWriter's lifetime. No way to express that in C++ though :(
-	void DeclareSamplers(Slice<SamplerDef> samplers);
-
-	// Same as DeclareSamplers, but doesn't actually declare them.
-	// This is currently only required by FragmentShaderGenerator.
-	void ApplySamplerMetadata(Slice<SamplerDef> samplers);
-
-	void SetFlags(ShaderWriterFlags flags) { flags_ |= flags; }
-	ShaderWriterFlags Flags() const { return flags_; }
-
-	ShaderWriter &SampleTexture2D(const char *texName, const char *uv);
-	ShaderWriter &SampleTexture2DOffset(const char *texName, const char *uv, int offX, int offY);
-	ShaderWriter &LoadTexture2D(const char *texName, const char *integer_uv, int level);
-
-	// Simple shaders with no special tricks.
-	void BeginVSMain(Slice<InputDef> inputs, Slice<UniformDef> uniforms, Slice<VaryingDef> varyings);
-	void BeginFSMain(Slice<UniformDef> uniforms, Slice<VaryingDef> varyings);
-
-	// For simple shaders that output a single color, we can deal with this generically.
-	void EndVSMain(Slice<VaryingDef> varyings);
-	void EndFSMain(const char *vec4_color_variable);
-
-	const ShaderLanguageDesc &Lang() const {
-		return lang_;
-	}
-
-	void Rewind(size_t offset) {
-		p_ -= offset;
-	}
-
-private:
-	// Several of the shader languages ignore samplers, beware of that.
-	void DeclareSampler2D(const SamplerDef &def);
-	void DeclareTexture2D(const SamplerDef &def);
-	void DeclareUniforms(const Slice<UniformDef> &uniforms);
-	const SamplerDef *GetSamplerDef(const char *name) const;
-
-	void Preamble(Slice<const char *> extensions);
-
-	char *p_;
-	const ShaderLanguageDesc &lang_;
-	const ShaderStage stage_;
-	Slice<SamplerDef> samplers_;
-	ShaderWriterFlags flags_ = ShaderWriterFlags::NONE;
-	Slice<SamplerDef> samplerDefs_;
-	int texBindingBase_ = 1;
-};
+#ifdef __cplusplus
+}
+#endif

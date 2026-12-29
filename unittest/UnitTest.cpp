@@ -1447,9 +1447,7 @@ static bool TestMemMap() {
 
 static bool TestSmallDataConvert() {
 	float f[4] = { 1.0f / 255.0f, 2.0f / 255.0f, 3.0f / 255.0f, 4.0f / 255.f };
-	uint32_t result = Float4ToUint8x4_NoClamp(f);
-	EXPECT_EQ_HEX(result, 0x04030201);
-	result = Float4ToUint8x4(f);
+	uint32_t result = Float4ToUint8x4(f);
 	EXPECT_EQ_HEX(result, 0x04030201);
 	return true;
 }

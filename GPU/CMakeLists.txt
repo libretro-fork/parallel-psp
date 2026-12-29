@@ -106,33 +106,38 @@ set(GPU_SOURCES
 	Common/DepthBufferCommon.cpp
 	Common/BoundingBox.c
 	Common/BoundingBox.h
+	Common/DisplayRect.c
+	Common/DisplayRect.h
+	Common/Draw2DShaders.c
+	Common/Draw2DShaders.h
+	Common/ShaderBindings.h
+	Vulkan/SpecializedShaders.c
+	Vulkan/SpecializedShaders.h
 	Common/DepthRaster.c
 	Common/DepthRaster.h
 	Common/TextureShaderInfo.c
 	Common/TextureShaderInfo.h
 	Common/TextureShaderCommon.cpp
 	Common/TextureShaderCommon.h
-	Common/DepalettizeShaderCommon.cpp
+	Common/DepalettizeShaderCommon.c
 	Common/DepalettizeShaderCommon.h
-	Common/FragmentShaderGenerator.cpp
+	Common/FragmentShaderGenerator.c
 	Common/FragmentShaderGenerator.h
-	Common/VertexShaderGenerator.cpp
+	Common/VertexShaderGenerator.c
 	Common/VertexShaderGenerator.h
 	Common/FramebufferManagerCommon.cpp
 	Common/FramebufferManagerCommon.h
 	Common/GPUDebugInterface.cpp
 	Common/GPUDebugInterface.h
-	Common/GPUStateUtils.cpp
+	Common/GPUStateUtils.c
 	Common/GPUStateUtils.h
 	Common/DrawEngineCommon.cpp
 	Common/DrawEngineCommon.h
 	Common/PresentationCommon.cpp
 	Common/PresentationCommon.h
-	Common/ReinterpretFramebuffer.cpp
-	Common/ReinterpretFramebuffer.h
-	Common/ShaderId.cpp
+	Common/ShaderId.c
 	Common/ShaderId.h
-	Common/ShaderUniforms.cpp
+	Common/ShaderUniforms.c
 	Common/ShaderUniforms.h
 	Common/temporal_upscaler.c
 	Common/temporal_upscaler.h
@@ -140,7 +145,6 @@ set(GPU_SOURCES
 	Common/SplineCommon.c
 	Common/SplineCommon.h
 	Common/StencilCommon.cpp
-	Common/StencilCommon.h
 	Common/SoftwareTransformCommon.c
 	Common/SoftwareTransformCommon.h
 	Common/VertexDecoderCommon.c

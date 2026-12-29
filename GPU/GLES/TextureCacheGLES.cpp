@@ -255,7 +255,7 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 	// Apply some additional compatibility checks.
 	if (plan.levelsToLoad > 1) {
 		// Avoid PowerVR driver bug
-		if (plan.w > 1 && plan.h > 1 && !(plan.h > plan.w && draw_->GetBugs().Has(Draw::Bugs::PVR_GENMIPMAP_HEIGHT_GREATER))) {  // Really! only seems to fail if height > width
+		if (plan.w > 1 && plan.h > 1 && !(plan.h > plan.w && (draw_->GetBugs() & GPU_BUG_PVR_GENMIPMAP_HEIGHT_GREATER))) {  // Really! only seems to fail if height > width
 			// It's ok to generate mipmaps beyond the loaded levels.
 		} else {
 			plan.levelsToCreate = plan.levelsToLoad;

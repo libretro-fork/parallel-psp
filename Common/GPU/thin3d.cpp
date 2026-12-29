@@ -3,7 +3,6 @@
 
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/GPU/thin3d.h"
-#include "Common/GPU/ShaderWriter.h"
 #include "Common/Log.h"
 
 namespace Draw {
@@ -124,17 +123,13 @@ bool RefCountedObject::Release() {
 	return false;
 }
 
-const UniformBufferDesc vsColBufDesc { sizeof(VsColUB), {
-	{ "WorldViewProj", 0, -1, UniformType::MATRIX4X4, 0 },
-	{ "TintSaturation", 4, -1, UniformType::FLOAT2, 64 },
-} };
+static const UniformDesc vsUniforms[] = {
+	{ "WorldViewProj", 0, -1, UNIFORM_MATRIX4X4, 0 },
+	{ "TintSaturation", 4, -1, UNIFORM_FLOAT2, 64 },
+};
 
-static_assert(SEM_TEXCOORD0 == 3, "Semantic shader hardcoded in glsl above.");
-
-const UniformBufferDesc vsTexColBufDesc{ sizeof(VsTexColUB),{
-	{ "WorldViewProj", 0, -1, UniformType::MATRIX4X4, 0 },
-	{ "TintSaturation", 4, -1, UniformType::FLOAT2, 64 },
-} };
+const UniformBufferDesc vsColBufDesc = { sizeof(VsColUB), vsUniforms, 2 };
+const UniformBufferDesc vsTexColBufDesc = { sizeof(VsTexColUB), vsUniforms, 2 };
 
 ShaderModule *CreateShader(DrawContext *draw, ShaderStage stage, const std::vector<ShaderSource> &sources) {
 	uint32_t supported = draw->GetSupportedShaderLanguages();
@@ -146,130 +141,23 @@ ShaderModule *CreateShader(DrawContext *draw, ShaderStage stage, const std::vect
 	return nullptr;
 }
 
-static const InputDef g_inputs[] = {
-	{ "vec3", "Position", Draw::SEM_POSITION },
-	{ "vec4", "Color0", Draw::SEM_COLOR0 },
-	{ "vec2", "TexCoord0", Draw::SEM_TEXCOORD0 },
-};
-
-static const VaryingDef g_varyings[] = {
-	{ "vec4", "oColor0", Draw::SEM_COLOR0, 0, "lowp" },
-};
-
-static const VaryingDef g_varyingsTex[] = {
-	{ "vec4", "oColor0", Draw::SEM_COLOR0, 0, "lowp" },
-	{ "vec2", "oTexCoord0", Draw::SEM_TEXCOORD0, 1, "highp" },
-};
-
-static const SamplerDef g_samplers[] = {
-	{ 0, "tex" },
-};
-
-const UniformDef g_uniforms[] = {
-	{ "mat4", "WorldViewProj", 0 },
-	{ "vec2", "TintSaturation", 1 },
-};
-
-static ShaderModule *GenerateVShader(DrawContext *draw, VertexShaderPreset preset, bool tintSupported) {
-	const ShaderLanguageDesc &shaderLanguageDesc = draw->GetShaderLanguageDesc();
-	char code[2048];
-	ShaderWriter vsWriter(code, shaderLanguageDesc, ShaderStage::Vertex);
-
-	const bool texCoords = preset != VS_COLOR_2D;
-	const bool tint = tintSupported && (preset == VS_TEXTURE_COLOR_2D || preset == VS_COLOR_2D);
-
-	if (shaderLanguageDesc.shaderLanguage == D3D9_TOKENS) {
-		vsWriter.F("preset %d %d", texCoords, tint);
-	} else {
-		if (tint) {
-			vsWriter.C(R"(
-vec3 rgb2hsv(vec3 c) {
-	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
-	vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
-	vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
-	float d = q.x - min(q.w, q.y);
-	float e = 1.0e-10;
-	return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
-}
-vec3 hsv2rgb(vec3 c) {
-	vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
-	vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
-	return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
-}
-)");
-		}
-
-		vsWriter.BeginVSMain(g_inputs, g_uniforms, texCoords ? Slice(g_varyingsTex) : Slice(g_varyings));
-		vsWriter.C("gl_Position = mul(WorldViewProj, vec4(Position, 1.0));\n");
-		if (tint) {
-			vsWriter.C(R"(
-		vec3 hsv = rgb2hsv(Color0.xyz);
-		hsv.x += TintSaturation.x;
-		hsv.y *= TintSaturation.y;
-		oColor0 = vec4(hsv2rgb(hsv), Color0.w);
-)");
-		} else {
-			vsWriter.C("oColor0 = Color0;\n");
-		}
-		if (texCoords) {
-			vsWriter.C("oTexCoord0 = TexCoord0;\n");
-		}
-		vsWriter.EndVSMain(texCoords ? Slice(g_varyingsTex) : Slice(g_varyings));
-	}
-	return draw->CreateShaderModule(ShaderStage::Vertex, shaderLanguageDesc.shaderLanguage, (const uint8_t *)code, strlen(code));
-}
-
-static ShaderModule *GenerateFShader(DrawContext *draw, FragmentShaderPreset preset) {
-	const ShaderLanguageDesc &shaderLanguageDesc = draw->GetShaderLanguageDesc();
-	char code[2048];
-	ShaderWriter fsWriter(code, shaderLanguageDesc, ShaderStage::Fragment);
-
-	const bool texturing = preset != FS_COLOR_2D;
-	const bool rbSwizzle = preset == FS_TEXTURE_COLOR_2D_RB_SWIZZLE;
-
-	if (shaderLanguageDesc.shaderLanguage == D3D9_TOKENS) {
-		static const char * const lines[FS_MAX_PRESET] = { "color", "texture", "texture_swizzled", "texture_alpha" };
-		fsWriter.W(lines[preset]);
-	} else {
-		fsWriter.DeclareSamplers(g_samplers);
-
-		// NOTE (first argument): We do not declare the uniforms here, as they aren't used in any of the preset shaders.
-		// Declaring them currently causes a precision clash with some GLSL compilers, see issue #21904.
-		// So if we need them in the future, that needs to be dealt with.
-		fsWriter.BeginFSMain(Slice<UniformDef>::empty(), texturing ? Slice(g_varyingsTex) : Slice(g_varyings));
-		if (texturing) {
-			fsWriter.C("vec4 col = ");
-			fsWriter.SampleTexture2D("tex", "oTexCoord0");
-			if (rbSwizzle) {
-				fsWriter.C(".zyxw * oColor0;\n");
-			} else {
-				fsWriter.C(" * oColor0;\n");
-			}
-			if (preset == FS_TEXTURE_COLOR_2D_ALPHA_TO_GRAY) {
-				fsWriter.C("col.rgb = splat3(col.a);\n");
-			}
-		} else {
-			fsWriter.C("vec4 col = oColor0;\n");
-		}
-		fsWriter.C("col.rgb *= oColor0.a;\n");  // premultiply alpha
-		fsWriter.EndFSMain("col");
-	}
-	return draw->CreateShaderModule(ShaderStage::Fragment, shaderLanguageDesc.shaderLanguage, (const uint8_t *)code, strlen(code));
-}
-
 bool DrawContext::CreatePresets() {
 	INFO_LOG(Log::G3D, "Creating thin3d preset shaders...");
-	bool tintSupported = !bugs_.Has(Bugs::RASPBERRY_SHADER_COMP_HANG);
+	bool tintSupported = !(bugs_ & GPU_BUG_RASPBERRY_SHADER_COMP_HANG);
+
+	char code[PRESET_SHADER_SIZE];
 
 	for (int i = 0; i < VS_MAX_PRESET; i++) {
-		vsPresets_[i] = GenerateVShader(this, (VertexShaderPreset)i, tintSupported);
+		GeneratePresetVs(code, &shaderLanguageDesc_, (VertexShaderPreset)i, tintSupported);
+		vsPresets_[i] = CreateShaderModule(SHADER_STAGE_VERTEX, shaderLanguageDesc_.shaderLanguage, (const uint8_t *)code, strlen(code));
 		if (!vsPresets_[i]) {
 			WARN_LOG(Log::G3D, "Failed to create vertex shader preset %d", i);
 			return false;
 		}
 	}
 	for (int i = 0; i < FS_MAX_PRESET; i++) {
-		fsPresets_[i] = GenerateFShader(this, (FragmentShaderPreset)i);
+		GeneratePresetFs(code, &shaderLanguageDesc_, (FragmentShaderPreset)i);
+		fsPresets_[i] = CreateShaderModule(SHADER_STAGE_FRAGMENT, shaderLanguageDesc_.shaderLanguage, (const uint8_t *)code, strlen(code));
 		if (!fsPresets_[i]) {
 			WARN_LOG(Log::G3D, "Failed to create fragment shader preset %d", i);
 			return false;

@@ -22,91 +22,99 @@ bank = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bank)
 
 DUMP_MAIN = r'''
-int main(int argc, char **argv) {
+void ReferenceDepalFs(shader_writer_t *writer, const DepalConfig *config);
+
+static FILE *manifest;
+static int number;
+
+static void dump(const DepalConfig *c)
+{
+	shader_writer_t w;
+
+	begin(&w, SHADER_STAGE_FRAGMENT, 0);
+	ReferenceDepalFs(&w, c);
+	emit(code, "case_%d_ref.frag", number);
+	begin(&w, SHADER_STAGE_FRAGMENT, 0);
+	GenerateDepalFs(&w, c);
+	emit(code, "case_%d_new.frag", number);
+	fprintf(manifest, "%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", number, (int)c->bufferFormat, (int)c->textureFormat,
+		c->shift, c->mask, c->startPos, c->smoothedDepal, c->depthUpperBits);
+	number++;
+}
+
+int main(int argc, char **argv)
+{
+	static const int shifts[] = {0, 1, 4, 5, 8, 10, 11, 15, 16, 24, 31};
+	static const int masks[] = {0, 1, 15, 31, 63, 255};
+	char path[4096];
+	DepalConfig c;
+	int fmt, i;
+
 	if (argc != 2)
 		return 2;
 	directory = argv[1];
-	FILE *manifest = fopen((directory + "/cases.tsv").c_str(), "wb");
-	int number = 0;
-	auto dump = [&](DepalConfig config) {
-		char code[32768];
-		ShaderLanguageDesc language(GLSL_VULKAN);
+	shader_language_init(&language, GLSL_VULKAN);
+	snprintf(path, sizeof(path), "%s/cases.tsv", directory);
+	manifest = fopen(path, "wb");
+	for (fmt = 0; fmt < 6; fmt++)
+		for (i = 0; i < 22; i++)
 		{
-			ShaderWriter writer(code, language, ShaderStage::Fragment);
-			Reference::GenerateDepalFs(writer, config);
-			Emit("case_" + std::to_string(number) + "_ref.frag", code);
-		}
-		{
-			ShaderWriter writer(code, language, ShaderStage::Fragment);
-			DepalBuiltins::GenerateVulkanDepalFs(writer, config);
-			Emit("case_" + std::to_string(number) + "_new.frag", code);
-		}
-		fprintf(manifest, "%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", number, (int)config.bufferFormat,
-				(int)config.textureFormat, config.shift, config.mask, config.startPos, config.smoothedDepal,
-				config.depthUpperBits);
-		++number;
-	};
-	const int shifts[] = {0, 1, 4, 5, 8, 10, 11, 15, 16, 24, 31};
-	const int masks[] = {0, 1, 15, 31, 63, 255};
-	for (int fmt = 0; fmt < 6; ++fmt)
-		for (int i = 0; i < 22; ++i) {
-			DepalConfig c{};
+			memset(&c, 0, sizeof(c));
 			c.bufferFormat = (GEBufferFormat)fmt;
 			c.textureFormat = GE_TFMT_CLUT32;
 			c.shift = shifts[i % 11];
 			c.mask = masks[(i + fmt) % 6];
 			c.startPos = (i % 3) * 240;
 			c.depthUpperBits = i % 2 ? 2 : 6;
-			dump(c);
+			dump(&c);
 		}
-	for (int i = 0; i < 22; ++i) {
-		DepalConfig c{};
+	for (i = 0; i < 22; i++)
+	{
+		memset(&c, 0, sizeof(c));
 		c.bufferFormat = GE_FORMAT_5551;
 		c.textureFormat = GE_TFMT_CLUT8;
 		c.shift = shifts[i % 11];
 		c.mask = masks[(i + 1) % 6];
 		c.startPos = (i % 3) * 240;
-		dump(c);
+		dump(&c);
 	}
-	for (int fmt = 0; fmt < 2; ++fmt)
-		for (int i = 0; i < 3; ++i) {
-			DepalConfig c{};
+	for (fmt = 0; fmt < 2; fmt++)
+		for (i = 0; i < 3; i++)
+		{
+			memset(&c, 0, sizeof(c));
 			c.bufferFormat = (GEBufferFormat)fmt;
 			c.smoothedDepal = true;
 			c.shift = i == 0 ? 0 : (i == 1 ? 5 : (fmt == 0 ? 11 : 10));
 			c.mask = fmt == 0 && i == 1 ? 63 : 31;
-			dump(c);
+			dump(&c);
 		}
-	for (int i = 0; i < 2; ++i) {
-		DepalConfig c{};
+	for (i = 0; i < 2; i++)
+	{
+		memset(&c, 0, sizeof(c));
 		c.bufferFormat = GE_FORMAT_DEPTH16;
 		c.textureFormat = GE_TFMT_5650;
 		c.depthUpperBits = i == 0 ? 2 : 6;
-		dump(c);
+		dump(&c);
 	}
 	fclose(manifest);
 	printf("%d palette cases\n", number);
+	return 0;
 }
 '''
 
 
-def reference_dump():
-    source = bank.dump_source()
-    source = source[:source.index("int main(int argc")]
-    legacy = (ROOT / "GPU/Common/DepalettizeShaderCommon.cpp").read_text(encoding="utf-8")
-    legacy = legacy[legacy.index("static const InputDef vsInputs[2]"):]
-    start = legacy.index("// A single Vulkan program")
-    end = legacy.index("// Uses integer instructions available", start)
-    legacy = legacy[:start] + legacy[end:]
-    route = """\tif (writer.Lang().shaderLanguage == GLSL_VULKAN) {
+def reference_source():
+    """The generator as it is for other languages, made to write Vulkan's GLSL too."""
+    source = (ROOT / "GPU/Common/DepalettizeShaderCommon.c").read_text(encoding="utf-8")
+    route = """\tif (writer->lang->shaderLanguage == GLSL_VULKAN)
+\t{
 \t\tGenerateVulkanDepalFs(writer, config);
 \t\treturn;
 \t}
 """
-    if legacy.count(route) != 1:
+    if source.count(route) != 1 or source.count("void GenerateDepalFs(") != 1:
         raise RuntimeError("Palette generator interface changed; update the reference wrapper")
-    legacy = legacy.replace(route, "")
-    return source + '#include "Common/StringUtils.h"\n#undef ERROR_LOG_ONCE\n#define ERROR_LOG_ONCE(...) ((void)0)\nnamespace Reference {\n' + legacy + "\n}\n" + DUMP_MAIN
+    return source.replace(route, "").replace("void GenerateDepalFs(", "void ReferenceDepalFs(")
 
 
 def run(*args):
@@ -116,15 +124,8 @@ def run(*args):
 def main(args):
     with tempfile.TemporaryDirectory(prefix="psp-vulkan-depal-test-") as name:
         tmp = Path(name)
-        (tmp / "dump.cpp").write_text(reference_dump(), encoding="utf-8")
-        desc = (ROOT / "Common/GPU/Shader.cpp").read_text(encoding="utf-8")
-        (tmp / "ShaderLanguage.cpp").write_text("#include <cstring>\n" + desc, encoding="utf-8")
-        run(args.cxx, "-std=c++17", "-O2", "-ffunction-sections", "-fdata-sections", "-DNDEBUG",
-            "-I" + str(ROOT), "-I" + str(ROOT / "Common"), "-I" + str(ROOT / "GPU"),
-            "-I" + str(ROOT / "libretro/libretro-common/include"), tmp / "dump.cpp",
-            tmp / "ShaderLanguage.cpp", ROOT / "Common/GPU/ShaderWriter.cpp",
-            ROOT / "Common/StringUtils.cpp", "-Wl,--gc-sections", "-o", tmp / "dump")
-        run(tmp / "dump", tmp)
+        (tmp / "reference.c").write_text(reference_source(), encoding="utf-8")
+        bank.dump(args, tmp, bank.DUMP_PRELUDE + DUMP_MAIN, [tmp / "reference.c"])
 
         def compile_kernel(source):
             code = source.read_text(encoding="utf-8")
@@ -158,6 +159,7 @@ void main() {
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cc", default="cc")
     parser.add_argument("--cxx", default="c++")
     parser.add_argument("--glslc", default="glslc")
     parser.add_argument("--spirv-val", default="spirv-val")

@@ -43,8 +43,8 @@ class DrawEngineCommon;
 // Stored in the shader cache on disk: changing it requires bumping CACHE_VERSION in ShaderManagerVulkan.cpp.
 struct VulkanPipelineKey {
 	VulkanPipelineRasterStateKey raster;  // prim is included here
-	VShaderID vid;
-	FShaderID fid;
+	VShaderID vid = 0;
+	FShaderID fid = 0;
 	uint32_t vtxFmtId;  // Note: This is the decoded format ID, not the source format!
 	bool useHWTransform;
 

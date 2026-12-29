@@ -40,16 +40,13 @@ class VulkanFragmentShader {
 public:
 	VulkanFragmentShader(const VulkanFragmentShader &) = delete;
 	VulkanFragmentShader &operator=(const VulkanFragmentShader &) = delete;
-	VulkanFragmentShader(VulkanContext *vulkan, FShaderID id, FragmentShaderFlags flags, const char *code, SPIRVCache *cache);
+	VulkanFragmentShader(VulkanContext *vulkan, FShaderID id, uint32_t flags, const char *code, SPIRVCache *cache);
 	~VulkanFragmentShader();
 
-	const std::string &source() const { return source_; }
-
-	std::string GetShaderString(DebugShaderStringType type) const;
 	Promise<VkShaderModule> *GetModule() const { return module_; }
-	const FShaderID &GetID() const { return id_; }
+	FShaderID GetID() const { return id_; }
 
-	FragmentShaderFlags Flags() const { return flags_;  }
+	uint32_t Flags() const { return flags_;  }
 
 protected:	
 	Promise<VkShaderModule> *module_ = nullptr;
@@ -57,25 +54,22 @@ protected:
 	VulkanContext *vulkan_;
 	std::string source_;
 	bool failed_ = false;
-	FShaderID id_;
-	FragmentShaderFlags flags_;
+	FShaderID id_ = 0;
+	uint32_t flags_;
 };
 
 class VulkanVertexShader {
 public:
 	VulkanVertexShader(const VulkanVertexShader &) = delete;
 	VulkanVertexShader &operator=(const VulkanVertexShader &) = delete;
-	VulkanVertexShader(VulkanContext *vulkan, VShaderID id, VertexShaderFlags flags, const char *code, bool useHWTransform, SPIRVCache *cache);
+	VulkanVertexShader(VulkanContext *vulkan, VShaderID id, uint32_t flags, const char *code, bool useHWTransform, SPIRVCache *cache);
 	~VulkanVertexShader();
 
-	const std::string &source() const { return source_; }
-
 	bool UseHWTransform() const { return useHWTransform_; }  // TODO: Roll into flags
-	VertexShaderFlags Flags() const { return flags_; }
+	uint32_t Flags() const { return flags_; }
 
-	std::string GetShaderString(DebugShaderStringType type) const;
 	Promise<VkShaderModule> *GetModule() const { return module_; }
-	const VShaderID &GetID() const { return id_; }
+	VShaderID GetID() const { return id_; }
 
 protected:
 	Promise<VkShaderModule> *module_ = nullptr;
@@ -83,8 +77,8 @@ protected:
 	VulkanContext *vulkan_;
 	std::string source_;
 	bool useHWTransform_;
-	VShaderID id_;
-	VertexShaderFlags flags_;
+	VShaderID id_ = 0;
+	uint32_t flags_;
 };
 
 struct Uniforms {
@@ -150,6 +144,6 @@ private:
 	uint64_t uboAlignment_;
 
 	Uniforms *uniforms_;
-	FShaderID lastFSID_;
-	VShaderID lastVSID_;
+	FShaderID lastFSID_ = 0;
+	VShaderID lastVSID_ = 0;
 };

@@ -23,7 +23,7 @@ static const uint8_t decFormats[] = {
 	11, 11,  // DEC_U16_3, 4: R16G16B16A16_UNORM
 };
 
-static void Attribute(pd3d12_attribute_t *attr, int fmt, int offset, PspAttributeLocation location) {
+static void Attribute(pd3d12_attribute_t *attr, int fmt, int offset, int location) {
 	attr->location = (uint8_t)location;
 	attr->offset = (uint16_t)offset;
 	attr->format = decFormats[fmt];
@@ -35,19 +35,19 @@ static void Attribute(pd3d12_attribute_t *attr, int fmt, int offset, PspAttribut
 static unsigned DecodedAttributes(pd3d12_attribute_t attrs[], const DecVtxFormat &decFmt) {
 	unsigned count = 0;
 	if (decFmt.w0fmt != 0)
-		Attribute(&attrs[count++], decFmt.w0fmt, decFmt.w0off, PspAttributeLocation::W1);
+		Attribute(&attrs[count++], decFmt.w0fmt, decFmt.w0off, ATTR_W1);
 	if (decFmt.w1fmt != 0)
-		Attribute(&attrs[count++], decFmt.w1fmt, decFmt.w1off, PspAttributeLocation::W2);
+		Attribute(&attrs[count++], decFmt.w1fmt, decFmt.w1off, ATTR_W2);
 	if (decFmt.uvfmt != 0)
-		Attribute(&attrs[count++], decFmt.uvfmt, decFmt.uvoff, PspAttributeLocation::TEXCOORD);
+		Attribute(&attrs[count++], decFmt.uvfmt, decFmt.uvoff, ATTR_TEXCOORD);
 	if (decFmt.c0fmt != 0)
-		Attribute(&attrs[count++], decFmt.c0fmt, decFmt.c0off, PspAttributeLocation::COLOR0);
+		Attribute(&attrs[count++], decFmt.c0fmt, decFmt.c0off, ATTR_COLOR0);
 	if (decFmt.c1fmt != 0)
-		Attribute(&attrs[count++], decFmt.c1fmt, decFmt.c1off, PspAttributeLocation::COLOR1);
+		Attribute(&attrs[count++], decFmt.c1fmt, decFmt.c1off, ATTR_COLOR1);
 	if (decFmt.nrmfmt != 0)
-		Attribute(&attrs[count++], decFmt.nrmfmt, decFmt.nrmoff, PspAttributeLocation::NORMAL);
-	Attribute(&attrs[count++], DEC_FLOAT_3, decFmt.posoff, PspAttributeLocation::POSITION);
-	for (PspAttributeLocation location : { PspAttributeLocation::TEXCOORD, PspAttributeLocation::NORMAL, PspAttributeLocation::COLOR0 }) {
+		Attribute(&attrs[count++], decFmt.nrmfmt, decFmt.nrmoff, ATTR_NORMAL);
+	Attribute(&attrs[count++], DEC_FLOAT_3, decFmt.posoff, ATTR_POSITION);
+	for (int location : { ATTR_TEXCOORD, ATTR_NORMAL, ATTR_COLOR0 }) {
 		bool found = false;
 		for (unsigned i = 0; i < count; i++)
 			found |= attrs[i].location == (uint8_t)location;
@@ -59,12 +59,12 @@ static unsigned DecodedAttributes(pd3d12_attribute_t attrs[], const DecVtxFormat
 
 static unsigned TransformedAttributes(pd3d12_attribute_t attrs[], bool color1) {
 	unsigned count = 0;
-	Attribute(&attrs[count++], DEC_FLOAT_4, offsetof(TransformedVertex, pos), PspAttributeLocation::POSITION);
-	Attribute(&attrs[count++], DEC_FLOAT_3, offsetof(TransformedVertex, uv), PspAttributeLocation::TEXCOORD);
-	Attribute(&attrs[count++], DEC_U8_4, offsetof(TransformedVertex, color0_32), PspAttributeLocation::COLOR0);
+	Attribute(&attrs[count++], DEC_FLOAT_4, offsetof(TransformedVertex, pos), ATTR_POSITION);
+	Attribute(&attrs[count++], DEC_FLOAT_3, offsetof(TransformedVertex, uv), ATTR_TEXCOORD);
+	Attribute(&attrs[count++], DEC_U8_4, offsetof(TransformedVertex, color0_32), ATTR_COLOR0);
 	if (color1)
-		Attribute(&attrs[count++], DEC_U8_4, offsetof(TransformedVertex, color1_32), PspAttributeLocation::COLOR1);
-	Attribute(&attrs[count++], DEC_FLOAT_1, offsetof(TransformedVertex, fog), PspAttributeLocation::NORMAL);
+		Attribute(&attrs[count++], DEC_U8_4, offsetof(TransformedVertex, color1_32), ATTR_COLOR1);
+	Attribute(&attrs[count++], DEC_FLOAT_1, offsetof(TransformedVertex, fog), ATTR_NORMAL);
 	return count;
 }
 

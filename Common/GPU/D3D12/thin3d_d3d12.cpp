@@ -371,7 +371,7 @@ D3D12Context::D3D12Context(pd3d12_t *device, pd3d12_layout_t *layout) : device_(
 	caps_.multiSampleLevelsMask = 1;
 	caps_.vendor = GPUVendor::VENDOR_UNKNOWN;
 	// The generators emit what the Vulkan bank, and so the Direct3D 12 one, matches.
-	shaderLanguageDesc_.Init(GLSL_VULKAN);
+	shader_language_init(&shaderLanguageDesc_, GLSL_VULKAN);
 }
 
 D3D12Context::~D3D12Context() {
@@ -456,11 +456,11 @@ InputLayout *D3D12Context::CreateInputLayout(const InputLayoutDesc &desc) {
 
 ShaderModule *D3D12Context::CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag) {
 	// (the Vulkan bank's stage bits)
-	uint32_t bankStage = stage == ShaderStage::Vertex ? D3D12_BANK_STAGE_VERTEX : D3D12_BANK_STAGE_PIXEL;
+	uint32_t bankStage = stage == SHADER_STAGE_VERTEX ? D3D12_BANK_STAGE_VERTEX : D3D12_BANK_STAGE_PIXEL;
 	std::vector<std::pair<uint32_t, uint32_t>> specializations;
 	size_t index = 0;
 	const d3d12_bank_entry_t *entry = nullptr;
-	if (language == ShaderLanguage::GLSL_VULKAN && (stage == ShaderStage::Vertex || stage == ShaderStage::Fragment)
+	if (language == ShaderLanguage::GLSL_VULKAN && (stage == SHADER_STAGE_VERTEX || stage == SHADER_STAGE_FRAGMENT)
 		&& LookupBuiltinVulkanShaderIndex(bankStage, (const char *)data, &index, specializations))
 		entry = d3d12_bank_entry((unsigned)index);
 	if (!entry || entry->count == 0) {
@@ -493,9 +493,9 @@ Pipeline *D3D12Context::CreateGraphicsPipeline(const PipelineDesc &desc, const c
 	for (ShaderModule *module : desc.shaders) {
 		if (!module)
 			continue;
-		if (module->GetStage() == ShaderStage::Vertex)
+		if (module->GetStage() == SHADER_STAGE_VERTEX)
 			vs = (D3D12ShaderModule *)module;
-		else if (module->GetStage() == ShaderStage::Fragment)
+		else if (module->GetStage() == SHADER_STAGE_FRAGMENT)
 			fs = (D3D12ShaderModule *)module;
 	}
 	if (!vs || !fs || !desc.inputLayout || !desc.blend || !desc.depthStencil || !desc.raster) {

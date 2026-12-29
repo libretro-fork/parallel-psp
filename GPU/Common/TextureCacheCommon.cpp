@@ -288,7 +288,7 @@ SamplerCacheKey TextureCacheCommon::GetSamplingParams(int maxLevel, const TexCac
 			break;
 		case TEX_FILTER_FORCE_LINEAR:
 			// Override to linear filtering if there's no alpha or color testing going on.
-			if (CanForceBilinear(gstate)) {
+			if (CanForceBilinear()) {
 				forceFiltering = TEX_FILTER_FORCE_LINEAR;
 			}
 			break;

@@ -127,7 +127,7 @@ void DrawEngineD3D12::Invalidate(InvalidationCallbackFlags flags) {
 
 // ---- State: GPU/Vulkan/StateMappingVulkan.cpp's part, in Direct3D 12's values ----
 
-static const uint8_t blendFactorLookup[(size_t)BlendFactor::COUNT] = {
+static const uint8_t blendFactorLookup[BLENDFACTOR_COUNT] = {
 	1,   // ZERO
 	2,   // ONE
 	3,   // SRC_COLOR
@@ -162,7 +162,7 @@ static uint8_t AlphaFactor(uint8_t factor) {
 	}
 }
 
-static const uint8_t blendEqLookup[(size_t)BlendEq::COUNT] = { 1, 2, 3, 4, 5 };
+static const uint8_t blendEqLookup[BLENDEQ_COUNT] = { 1, 2, 3, 4, 5 };
 // GE order: never, always, equal, not equal, less, less or equal, greater, greater or equal.
 static const uint8_t compareOps[] = { 1, 8, 3, 6, 2, 4, 5, 7 };
 // GE order: keep, zero, replace, invert, increment, decrement (both saturate).
@@ -190,14 +190,14 @@ void DrawEngineD3D12::ConvertStateToKey(int prim) {
 			bool alphaMask = gstate_is_clear_mode_alpha_mask();
 			key.write_mask = (colorMask ? 7 : 0) | (alphaMask ? 8 : 0);
 		} else {
-			pipelineState_.Convert(draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
+			ConvertPipelineState(&pipelineState_, draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
 			GenericMaskState &maskState = pipelineState_.maskState;
 			GenericBlendState &blendState = pipelineState_.blendState;
 
-			if (pipelineState_.FramebufferRead() && useBufferedRendering) {
+			if (PipelineStateReadsFramebuffer(&pipelineState_) && useBufferedRendering) {
 				ApplyFramebufferRead(&fboTexBindState_);
 				// The shader blends: what is left for the blend state is alpha.
-				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, blendState);
+				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, &blendState);
 				dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
 				gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 			} else if (fboTexBound_) {
@@ -250,7 +250,7 @@ void DrawEngineD3D12::ConvertStateToKey(int prim) {
 
 	if (gstate_c_is_dirty(DIRTY_DEPTHSTENCIL_STATE)) {
 		GenericStencilFuncState stencilState;
-		ConvertStencilFuncState(stencilState);
+		ConvertStencilFuncState(&stencilState);
 		key.stencil_read_mask = 0xff;
 		key.stencil_write_mask = 0xff;
 
@@ -295,7 +295,7 @@ void DrawEngineD3D12::ConvertStateToKey(int prim) {
 				dynState.stencilRef = stencilState.testRef;
 
 				// Zeros to alpha and stencil where depth fails: the inverse test, as on Vulkan.
-				if (SpongebobDepthInverseConditions(stencilState)) {
+				if (SpongebobDepthInverseConditions(&stencilState)) {
 					key.blend_enable = true;
 					key.blend_op = key.blend_op_alpha = 1;
 					key.blend_src = key.blend_dst = 1;
@@ -324,7 +324,7 @@ void DrawEngineD3D12::ConvertStateToKey(int prim) {
 			useBufferedRendering,
 			framebufferManager_->GetRenderWidth(), framebufferManager_->GetRenderHeight(),
 			framebufferManager_->GetTargetBufferWidth(), framebufferManager_->GetTargetBufferHeight(),
-			vpAndScissor);
+			&vpAndScissor);
 		dynState.viewport[0] = vpAndScissor.viewportX;
 		dynState.viewport[1] = vpAndScissor.viewportY;
 		dynState.viewport[2] = vpAndScissor.viewportW;
@@ -371,12 +371,12 @@ bool DrawEngineD3D12::ApplyPipeline(GEPrimitiveType prim, bool useHWTransform, b
 		if (prim != lastPrim_ || gstate_c_is_dirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE))
 			ConvertStateToKey(prim);
 
-		VShaderID vshaderID;
-		FShaderID fshaderID;
+		VShaderID vshaderID = 0;
+		FShaderID fshaderID = 0;
 		shaderManager_->GetShaderIDs(prim, dec_->fmt_, &vshaderID, &fshaderID, pipelineState_, useHWTransform, clipInfoFlags_);
 		const D3D12GameShader *vs = shaderManager_->GetVertexShaderFromID(vshaderID);
 		const D3D12GameShader *fs = shaderManager_->GetFragmentShaderFromID(fshaderID);
-		D3D12GamePipeline *pipeline = pipelineManager_->GetOrCreatePipeline(layout_, pipelineKey_, &dec_->decFmt, vs, fs, useHWTransform, vshaderID.Bit(VS_BIT_LMODE));
+		D3D12GamePipeline *pipeline = pipelineManager_->GetOrCreatePipeline(layout_, pipelineKey_, &dec_->decFmt, vs, fs, useHWTransform, shader_id_bit(vshaderID, VS_BIT_LMODE));
 		if (!pipeline)
 			return false;
 		BindShaderBlendTex();  // (may copy: before anything of the draw is bound)

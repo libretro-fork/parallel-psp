@@ -16,31 +16,11 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include "Common/GPU/Shader.h"
-#include "Common/GPU/ShaderWriter.h"
 #include "Common/GPU/thin3d.h"
 #include "GPU/Common/Draw2D.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/GPUStateUtils.h"
-
-static const InputDef inputs[2] = {
-	{ "vec2", "a_position", Draw::SEM_POSITION },
-	{ "vec2", "a_texcoord0", Draw::SEM_TEXCOORD0 },
-};
-
-static const VaryingDef varyings[1] = {
-	{ "vec2", "v_texcoord", Draw::SEM_TEXCOORD0, 0, "highp" },
-};
-
-static const SamplerDef samplers[1] = {
-	{ 0, "tex", SamplerFlags::ARRAY_ON_VULKAN },
-};
-
-// the size is also specified in the header.
-const UniformDef g_draw2Duniforms[2] = {
-	{ "vec2", "texSize", 0 },
-	{ "float", "scaleFactor", 1},
-};
 
 struct Draw2DUB {
 	float texSizeX;
@@ -51,153 +31,12 @@ struct Draw2DUB {
 	float zOffset;
 };
 
-const UniformBufferDesc draw2DUBDesc{ sizeof(Draw2DUB), {
-	{ "texSize", -1, 0, UniformType::FLOAT2, 0 },
-	{ "scaleFactor", -1, 1, UniformType::FLOAT1, 8 },
-} };
+static const UniformDesc draw2DUniformDescs[] = {
+	{ "texSize", -1, 0, UNIFORM_FLOAT2, 0 },
+	{ "scaleFactor", -1, 1, UNIFORM_FLOAT1, 8 },
+};
 
-Draw2DPipelineInfo GenerateDraw2DCopyColorFs(ShaderWriter &writer) {
-	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
-		writer.C("copy");
-	} else {
-		writer.DeclareSamplers(samplers);
-		writer.BeginFSMain(Slice<UniformDef>::empty(), varyings);
-		writer.C("  vec4 outColor = ").SampleTexture2D("tex", "v_texcoord.xy").C(";\n");
-		writer.EndFSMain("outColor");
-	}
-
-	return Draw2DPipelineInfo{
-		"draw2d_copy_color",
-		RASTER_COLOR,
-		RASTER_COLOR,
-	};
-}
-
-Draw2DPipelineInfo GenerateDraw2DCopyColorRect2LinFs(ShaderWriter &writer) {
-	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
-		writer.C("rect_to_line");
-	} else {
-		writer.DeclareSamplers(samplers);
-		writer.BeginFSMain(g_draw2Duniforms, varyings);
-		writer.C("  vec2 tSize = texSize / scaleFactor;\n");
-		writer.C("  vec2 pixels = v_texcoord * tSize;\n");
-		writer.C("  float u = mod(pixels.x, tSize.x);\n");
-		writer.C("  float v = floor(pixels.x / tSize.x);\n");
-		writer.C("  vec4 outColor = ").SampleTexture2D("tex", "vec2(u, v) / tSize").C(";\n");
-		writer.EndFSMain("outColor");
-	}
-
-	return Draw2DPipelineInfo{
-		"draw2d_copy_color_rect2lin",
-		RASTER_COLOR,
-		RASTER_COLOR,
-	};
-}
-
-Draw2DPipelineInfo GenerateDraw2DCopyDepthFs(ShaderWriter &writer) {
-	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
-		writer.C("copy_depth");
-	} else {
-		writer.SetFlags(ShaderWriterFlags::FS_WRITE_DEPTH);
-		writer.DeclareSamplers(samplers);
-		writer.BeginFSMain(Slice<UniformDef>::empty(), varyings);
-		writer.C("  vec4 outColor = vec4(0.0, 0.0, 0.0, 0.0);\n");
-		writer.C("  gl_FragDepth = ").SampleTexture2D("tex", "v_texcoord.xy").C(".x;\n");
-		writer.EndFSMain("outColor");
-	}
-
-	return Draw2DPipelineInfo{
-		"draw2d_copy_depth",
-		RASTER_DEPTH,  // Unused in this case, I think.
-		RASTER_DEPTH,
-	};
-}
-
-Draw2DPipelineInfo GenerateDraw2DEncodeDepthFs(ShaderWriter &writer) {
-	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
-		writer.C("copy_depth");
-	} else {
-		writer.SetFlags(ShaderWriterFlags::FS_WRITE_DEPTH);
-		writer.HighPrecisionFloat();
-		writer.DeclareSamplers(samplers);
-		writer.BeginFSMain(g_draw2Duniforms, varyings);
-		writer.C("  vec4 outColor = vec4(0.0, 0.0, 0.0, 0.0);\n");
-		writer.C("  float depthValue = ").SampleTexture2D("tex", "v_texcoord.xy").C(".x;\n");
-		writer.C("  gl_FragDepth = depthValue;\n");
-		writer.EndFSMain("outColor");
-	}
-
-	return Draw2DPipelineInfo{
-		"draw2d_copy_r16_to_depth",
-		RASTER_COLOR,
-		RASTER_DEPTH,
-	};
-}
-
-Draw2DPipelineInfo GenerateDraw2D565ToDepthFs(ShaderWriter &writer) {
-	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
-		writer.C("565_to_depth");
-	} else {
-		writer.SetFlags(ShaderWriterFlags::FS_WRITE_DEPTH);
-		writer.HighPrecisionFloat();
-		writer.DeclareSamplers(samplers);
-		writer.BeginFSMain(g_draw2Duniforms, varyings);
-		writer.C("  vec4 outColor = vec4(0.0, 0.0, 0.0, 0.0);\n");
-		// Unlike when just copying a depth buffer, here we're generating new depth values so we'll
-		// have to apply the scaling.
-		writer.C("  vec3 rgb = ").SampleTexture2D("tex", "v_texcoord.xy").C(".xyz;\n");
-		writer.F("  float depthValue = ((floor(rgb.x * 31.99) + floor(rgb.y * 63.99) * 32.0 + floor(rgb.z * 31.99) * 2048.0)); \n");
-		writer.C("  gl_FragDepth = depthValue / 65535.0;\n");
-		writer.EndFSMain("outColor");
-	}
-
-	return Draw2DPipelineInfo{
-		"draw2d_565_to_depth",
-		RASTER_COLOR,
-		RASTER_DEPTH,
-	};
-}
-
-Draw2DPipelineInfo GenerateDraw2D565ToDepthDeswizzleFs(ShaderWriter &writer) {
-	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
-		writer.C("565_to_depth_deswizzle");
-	} else {
-		writer.SetFlags(ShaderWriterFlags::FS_WRITE_DEPTH);
-		writer.HighPrecisionFloat();
-		writer.DeclareSamplers(samplers);
-		writer.BeginFSMain(g_draw2Duniforms, varyings);
-		writer.C("  vec4 outColor = vec4(0.0, 0.0, 0.0, 0.0);\n");
-		writer.C("  vec2 tsize = texSize;\n");
-		writer.C("  vec2 coord = v_texcoord * tsize;\n");
-		writer.F("  float strip = 4.0 * scaleFactor;\n");
-		writer.C("  float in_strip = mod(coord.y, strip);\n");
-		writer.C("  coord.y = coord.y - in_strip + strip - in_strip;\n");
-		writer.C("  coord /= tsize;\n");
-		writer.C("  highp vec3 rgb = ").SampleTexture2D("tex", "coord").C(".xyz;\n");
-		writer.F("  highp float depthValue = floor(rgb.x * 31.99) + floor(rgb.y * 63.99) * 32.0 + floor(rgb.z * 31.99) * 2048.0; \n");
-		writer.C("  gl_FragDepth = depthValue / 65535.0;\n");
-		writer.EndFSMain("outColor");
-	}
-
-	return Draw2DPipelineInfo{
-		"draw2d_565_to_depth_deswizzle",
-		RASTER_COLOR,
-		RASTER_DEPTH
-	};
-}
-
-void GenerateDraw2DVS(ShaderWriter &writer) {
-	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
-		writer.C("quad");
-		return;
-	}
-	writer.BeginVSMain(inputs, Slice<UniformDef>::empty(), varyings);
-
-	writer.C("  v_texcoord = a_texcoord0;\n");    // yes, this should be right. Should be 2.0 in the far corners.
-	writer.C("  gl_Position = vec4(a_position, 0.0, 1.0);\n");
-
-	writer.EndVSMain(varyings);
-}
+static const UniformBufferDesc draw2DUBDesc = { sizeof(Draw2DUB), draw2DUniformDescs, 2 };
 
 template <typename T>
 static void DoRelease(T *&obj) {
@@ -223,16 +62,11 @@ void Draw2D::Ensure2DResources() {
 	const ShaderLanguageDesc &shaderLanguageDesc = draw_->GetShaderLanguageDesc();
 
 	if (!draw2DVs_) {
-		char *vsCode = new char[8192];
-		ShaderWriterFlags flags = ShaderWriterFlags::NONE;
-		if (gstate_c_use(GPU_USE_SINGLE_PASS_STEREO)) {
-			// Hm, we're compiling the vertex shader here, probably don't need this...
-			flags = ShaderWriterFlags::FS_AUTO_STEREO;
-		}
-		ShaderWriter writer(vsCode, shaderLanguageDesc, ShaderStage::Vertex);
-		GenerateDraw2DVS(writer);
-		draw2DVs_ = draw_->CreateShaderModule(ShaderStage::Vertex, shaderLanguageDesc.shaderLanguage, (const uint8_t *)vsCode, strlen(vsCode), "draw2d_vs");
-		delete[] vsCode;
+		char vsCode[READBACK_SHADER_SIZE];
+		shader_writer_t writer;
+		shader_writer_init(&writer, vsCode, &shaderLanguageDesc, SHADER_STAGE_VERTEX, nullptr, 0, 0);
+		GenerateDraw2DVS(&writer);
+		draw2DVs_ = draw_->CreateShaderModule(SHADER_STAGE_VERTEX, shaderLanguageDesc.shaderLanguage, (const uint8_t *)vsCode, strlen(vsCode), "draw2d_vs");
 	}
 
 	if (!draw2DSamplerLinear_) {
@@ -258,21 +92,20 @@ void Draw2D::Ensure2DResources() {
 	}
 }
 
-Draw2DPipeline *Draw2D::Create2DPipeline(std::function<Draw2DPipelineInfo (ShaderWriter &)> generate) {
+Draw2DPipeline *Draw2D::Create2DPipeline(const Draw2DShaderFunc &generate) {
 	Ensure2DResources();
 
 	using namespace Draw;
 	const ShaderLanguageDesc &shaderLanguageDesc = draw_->GetShaderLanguageDesc();
 
-	char *fsCode = new char[8192];
-	ShaderWriterFlags flags = ShaderWriterFlags::NONE;
-	if (gstate_c_use(GPU_USE_SINGLE_PASS_STEREO)) {
-		flags = ShaderWriterFlags::FS_AUTO_STEREO;
-	}
-	ShaderWriter writer(fsCode, shaderLanguageDesc, ShaderStage::Fragment, Slice<const char *>::empty(), flags);
-	Draw2DPipelineInfo info = generate(writer);
+	char fsCode[8192];
+	shader_writer_t writer;
+	shader_writer_init(&writer, fsCode, &shaderLanguageDesc, SHADER_STAGE_FRAGMENT, nullptr, 0,
+		gstate_c_use(GPU_USE_SINGLE_PASS_STEREO) ? SHADER_WRITER_FS_AUTO_STEREO : 0);
+	Draw2DPipelineInfo info{};
+	generate(&writer, &info);
 
-	ShaderModule *fs = draw_->CreateShaderModule(ShaderStage::Fragment, shaderLanguageDesc.shaderLanguage, (const uint8_t *)fsCode, strlen(fsCode), info.tag);
+	ShaderModule *fs = draw_->CreateShaderModule(SHADER_STAGE_FRAGMENT, shaderLanguageDesc.shaderLanguage, (const uint8_t *)fsCode, strlen(fsCode), info.tag);
 
 
 	// verts have positions in 2D clip coordinates.
@@ -305,7 +138,7 @@ Draw2DPipeline *Draw2D::Create2DPipeline(std::function<Draw2DPipelineInfo (Shade
 		blend,
 		rasterNoCull,
 		&draw2DUBDesc,
-		info.samplers.is_empty() ? samplers : info.samplers,
+		Slice<SamplerDef>(info.samplers, info.numSamplers),
 	};
 
 	Draw::Pipeline *pipeline = draw_->CreateGraphicsPipeline(pipelineDesc, info.tag);
@@ -320,7 +153,6 @@ Draw2DPipeline *Draw2D::Create2DPipeline(std::function<Draw2DPipelineInfo (Shade
 	return new Draw2DPipeline {
 		pipeline,
 		info,
-		fsCode,
 	};
 }
 

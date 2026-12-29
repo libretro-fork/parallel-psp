@@ -36,6 +36,7 @@
 
 #include "GPU/GPUState.h"
 #include "GPU/GPUCommon.h"
+#include "GPU/Common/ShaderBindings.h"
 #include "GPU/Common/IndexGenerator.h"
 #include "GPU/Common/VertexDecoderCommon.h"
 #include "GPU/Common/DrawEngineCommon.h"
@@ -62,16 +63,6 @@ struct DrawEngineVulkanStats {
 };
 
 class VulkanRenderManager;
-
-enum {
-	DRAW_BINDING_TEXTURE = 0,
-	DRAW_BINDING_2ND_TEXTURE = 1,
-	DRAW_BINDING_DEPAL_TEXTURE = 2,
-	DRAW_BINDING_DYNUBO_BASE = 3,
-	DRAW_BINDING_DYNUBO_LIGHT = 4,
-	DRAW_BINDING_DYNUBO_BONE = 5,
-	DRAW_BINDING_COUNT = 6,
-};
 
 // Handles transform, lighting and drawing.
 class DrawEngineVulkan : public DrawEngineCommon {

@@ -125,7 +125,7 @@ u32 GPU_GLES::CheckGPUFeatures() const {
 
 	features = CheckGPUFeaturesLate(features);
 
-	if (draw_->GetBugs().Has(Draw::Bugs::ADRENO_RESOURCE_DEADLOCK)) {
+	if ((draw_->GetBugs() & GPU_BUG_ADRENO_RESOURCE_DEADLOCK)) {
 		if (psp_compat_flags()->OldAdrenoPixelDepthRoundingGL) {
 			features |= GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT;
 		}

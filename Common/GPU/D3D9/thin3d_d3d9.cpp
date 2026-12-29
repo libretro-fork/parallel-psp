@@ -239,7 +239,7 @@ public:
 	}
 	bool Create(LPDIRECT3DDEVICE9 device, enum d3d9sc_model model, bool bgraColors, const char *line);
 	void Apply(LPDIRECT3DDEVICE9 device) {
-		if (stage_ == ShaderStage::Fragment) {
+		if (stage_ == SHADER_STAGE_FRAGMENT) {
 			device->SetPixelShader(pshader_.Get());
 		} else {
 			device->SetVertexShader(vshader_.Get());
@@ -795,17 +795,17 @@ D3D9Context::D3D9Context(IDirect3D9 *d3d, IDirect3D9Ex *d3dEx, int adapterId, ID
 	// VS range culling (killing triangles in the vertex shader using NaN) causes problems on Intel.
 	// Also causes problems on old NVIDIA. Shader model 2 promises no NaN, nor a branch to write one in.
 	if (model_ != D3D9SC_MODEL_3) {
-		bugs_.Infest(Bugs::BROKEN_NAN_IN_CONDITIONAL);
+		bugs_ |= GPU_BUG_BROKEN_NAN_IN_CONDITIONAL;
 	}
 	switch (caps_.vendor) {
 	case Draw::GPUVendor::VENDOR_INTEL:
-		bugs_.Infest(Bugs::BROKEN_NAN_IN_CONDITIONAL);
+		bugs_ |= GPU_BUG_BROKEN_NAN_IN_CONDITIONAL;
 		break;
 	case Draw::GPUVendor::VENDOR_NVIDIA:
 		// Older NVIDIAs don't seem to like NaNs in their DX9 vertex shaders.
 		// No idea if KEPLER is the right cutoff, but let's go with it.
 		if (NVIDIAGetDeviceGeneration(caps_.deviceID) < NV_KEPLER) {
-			bugs_.Infest(Bugs::BROKEN_NAN_IN_CONDITIONAL);
+			bugs_ |= GPU_BUG_BROKEN_NAN_IN_CONDITIONAL;
 		}
 		break;
 	case Draw::GPUVendor::VENDOR_AMD:
@@ -834,7 +834,7 @@ D3D9Context::D3D9Context(IDirect3D9 *d3d, IDirect3D9Ex *d3dEx, int adapterId, ID
 	}
 	caps_.textureDepthSupported = supportsINTZ;
 
-	shaderLanguageDesc_.Init(D3D9_TOKENS);
+	shader_language_init(&shaderLanguageDesc_, D3D9_TOKENS);
 
 	dxstate.Restore();
 }
@@ -865,11 +865,11 @@ Pipeline *D3D9Context::CreateGraphicsPipeline(const PipelineDesc &desc, const ch
 			delete pipeline;
 			return NULL;
 		}
-		if (iter->GetStage() == ShaderStage::Fragment) {
+		if (iter->GetStage() == SHADER_STAGE_FRAGMENT) {
 			pipeline->pshader = static_cast<D3D9ShaderModule *>(iter);
 			pipeline->pshader->AddRef();
 		}
-		else if (iter->GetStage() == ShaderStage::Vertex) {
+		else if (iter->GetStage() == SHADER_STAGE_VERTEX) {
 			pipeline->vshader = static_cast<D3D9ShaderModule *>(iter);
 			pipeline->vshader->AddRef();
 		}
@@ -1105,21 +1105,22 @@ void D3D9Context::UpdateDynamicUniformBuffer(const void *ub, size_t size) {
 	if (invalidationCallback_) {
 		invalidationCallback_(InvalidationCallbackFlags::COMMAND_BUFFER_STATE);
 	}
-	for (auto &uniform : curPipeline_->dynamicUniforms.uniforms) {
+	for (int i = 0; i < curPipeline_->dynamicUniforms.numUniforms; i++) {
+		const UniformDesc &uniform = curPipeline_->dynamicUniforms.uniforms[i];
 		int count = 0;
 		switch (uniform.type) {
-		case UniformType::FLOAT1:
-		case UniformType::FLOAT2:
-		case UniformType::FLOAT3:
-		case UniformType::FLOAT4:
+		case UNIFORM_FLOAT1:
+		case UNIFORM_FLOAT2:
+		case UNIFORM_FLOAT3:
+		case UNIFORM_FLOAT4:
 			count = 1;
 			break;
-		case UniformType::MATRIX4X4:
+		case UNIFORM_MATRIX4X4:
 			count = 4;
 			break;
 		}
 		float value[16]{};
-		const int components = uniform.type == UniformType::FLOAT1 ? 1 : uniform.type == UniformType::FLOAT2 ? 2 : uniform.type == UniformType::FLOAT3 ? 3 : count * 4;
+		const int components = uniform.type == UNIFORM_FLOAT1 ? 1 : uniform.type == UNIFORM_FLOAT2 ? 2 : uniform.type == UNIFORM_FLOAT3 ? 3 : count * 4;
 		_dbg_assert_(uniform.offset + components * sizeof(float) <= size);
 		memcpy(value, (const uint8_t *)ub + uniform.offset, components * sizeof(float));
 		const float *srcPtr = value;
@@ -1329,7 +1330,7 @@ void D3D9Context::SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t 
 // The "source" is a line that names the shader: see D3D9ShaderCode.h.
 bool D3D9ShaderModule::Create(LPDIRECT3DDEVICE9 device, enum d3d9sc_model model, bool bgraColors, const char *line) {
 	d3d9sc_code_t code;
-	const bool pixel = stage_ == ShaderStage::Fragment;
+	const bool pixel = stage_ == SHADER_STAGE_FRAGMENT;
 	HRESULT hr = E_FAIL;
 	if (d3d9sc_utility(&code, model, pixel, bgraColors, line)) {
 		hr = pixel ? device->CreatePixelShader((const DWORD *)code.words, &pshader_) : device->CreateVertexShader((const DWORD *)code.words, &vshader_);

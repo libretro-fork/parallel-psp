@@ -1,9 +1,10 @@
 #pragma once
 
-#include "Data/Collections/Slice.h"
+#include <functional>
+
+#include "Common/GPU/thin3d.h"
 #include "GPU/GPU.h"
-#include "Common/GPU/Shader.h"
-#include "GPU/thin3d.h"
+#include "GPU/Common/Draw2DShaders.h"
 
 // For framebuffer copies and similar things that just require passthrough.
 struct Draw2DVertex {
@@ -22,29 +23,19 @@ enum Draw2DShader {
 	DRAW2D_COPY_COLOR_RECT2LIN,
 };
 
-struct Draw2DPipelineInfo {
-	const char *tag;
-	RasterChannel readChannel;
-	RasterChannel writeChannel;
-	Slice<SamplerDef> samplers;
-};
-
-extern const UniformDef g_draw2Duniforms[2];
-
 struct Draw2DPipeline {
 	Draw::Pipeline *pipeline;
 	Draw2DPipelineInfo info;
-	char *code;
 	void Release() {
 		if (pipeline) {
 			pipeline->Release();
 		}
-		delete[] code;
 		delete this;
 	}
 };
 
-class ShaderWriter;
+// Writes the shader and tells what it is for.
+typedef std::function<void(shader_writer_t *writer, Draw2DPipelineInfo *info)> Draw2DShaderFunc;
 
 class Draw2D {
 public:
@@ -52,7 +43,7 @@ public:
 	void DeviceLost();
 	void DeviceRestore(Draw::DrawContext *draw);
 
-	Draw2DPipeline *Create2DPipeline(std::function<Draw2DPipelineInfo(ShaderWriter &)> generate);
+	Draw2DPipeline *Create2DPipeline(const Draw2DShaderFunc &generate);
 
 	void DrawStrip2D(Draw::Texture *tex, const Draw2DVertex *verts, int vertexCount, bool linearFilter, Draw2DPipeline *pipeline, float texW = 0.0f, float texH = 0.0f, int scaleFactor = 0);
 

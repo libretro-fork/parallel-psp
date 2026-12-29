@@ -63,7 +63,6 @@ namespace Draw {
 }
 
 class VulkanFBO;
-class ShaderWriter;
 
 // We have to track VFBs and depth buffers together, since bits are shared between the color alpha channel
 // and the stencil buffer on the PSP.

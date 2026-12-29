@@ -38,7 +38,7 @@
 // takes time here, and makes this worthy of parallelization, is GLSLtoSPV.
 // Takes ownership over tag.
 // This always returns something, checking the return value for null is not meaningful.
-static Promise<VkShaderModule> *CompileShaderModuleAsync(VulkanContext *vulkan, VkShaderStageFlagBits stage, const char *code, std::string *tag, SPIRVCache *cache) {
+static Promise<VkShaderModule> *CompileShaderModuleAsync(VulkanContext *vulkan, VkShaderStageFlagBits stage, const char *code, SPIRVCache *cache) {
 	auto compile = [=] {
 		std::string errorMessage;
 		std::vector<uint32_t> spirv;
@@ -63,23 +63,18 @@ static Promise<VkShaderModule> *CompileShaderModuleAsync(VulkanContext *vulkan, 
 
 		VkShaderModule shaderModule = VK_NULL_HANDLE;
 		if (success) {
-			const char *createTag = tag ? tag->c_str() : nullptr;
-			if (!createTag) {
-				switch (stage) {
-				case VK_SHADER_STAGE_VERTEX_BIT: createTag = "game_vertex"; break;
-				case VK_SHADER_STAGE_FRAGMENT_BIT: createTag = "game_fragment"; break;
-				case VK_SHADER_STAGE_COMPUTE_BIT: createTag = "game_compute"; break;
-				default: break;
-				}
+			const char *createTag = nullptr;
+			switch (stage) {
+			case VK_SHADER_STAGE_VERTEX_BIT: createTag = "game_vertex"; break;
+			case VK_SHADER_STAGE_FRAGMENT_BIT: createTag = "game_fragment"; break;
+			case VK_SHADER_STAGE_COMPUTE_BIT: createTag = "game_compute"; break;
+			default: break;
 			}
-
 			success = vulkan->CreateShaderModule(spirv, &shaderModule, createTag);
 #ifdef SHADERLOG
 			OutputDebugStringA("OK");
 #endif
 		}
-		// We take ownership of the tag, so delete it whether we got here through success or failure.
-		delete tag;
 		return shaderModule;
 	};
 
@@ -97,10 +92,10 @@ static Promise<VkShaderModule> *CompileShaderModuleAsync(VulkanContext *vulkan, 
 	}
 }
 
-VulkanFragmentShader::VulkanFragmentShader(VulkanContext *vulkan, FShaderID id, FragmentShaderFlags flags, const char *code, SPIRVCache *cache)
+VulkanFragmentShader::VulkanFragmentShader(VulkanContext *vulkan, FShaderID id, uint32_t flags, const char *code, SPIRVCache *cache)
 	: vulkan_(vulkan), id_(id), flags_(flags) {
 	source_ = code;
-	module_ = CompileShaderModuleAsync(vulkan, VK_SHADER_STAGE_FRAGMENT_BIT, source_.c_str(), new std::string(id.Description()), cache);
+	module_ = CompileShaderModuleAsync(vulkan, VK_SHADER_STAGE_FRAGMENT_BIT, source_.c_str(), cache);
 	VERBOSE_LOG(Log::G3D, "Compiled fragment shader:\n%s\n", (const char *)code);
 }
 
@@ -116,21 +111,10 @@ VulkanFragmentShader::~VulkanFragmentShader() {
 	}
 }
 
-std::string VulkanFragmentShader::GetShaderString(DebugShaderStringType type) const {
-	switch (type) {
-	case SHADER_STRING_SOURCE_CODE:
-		return source_;
-	case SHADER_STRING_SHORT_DESC:
-		return id_.Description();
-	default:
-		return "N/A";
-	}
-}
-
-VulkanVertexShader::VulkanVertexShader(VulkanContext *vulkan, VShaderID id, VertexShaderFlags flags, const char *code, bool useHWTransform, SPIRVCache *cache)
+VulkanVertexShader::VulkanVertexShader(VulkanContext *vulkan, VShaderID id, uint32_t flags, const char *code, bool useHWTransform, SPIRVCache *cache)
 	: vulkan_(vulkan), useHWTransform_(useHWTransform), flags_(flags), id_(id) {
 	source_ = code;
-	module_ = CompileShaderModuleAsync(vulkan, VK_SHADER_STAGE_VERTEX_BIT, source_.c_str(), new std::string(id.Description()), cache);
+	module_ = CompileShaderModuleAsync(vulkan, VK_SHADER_STAGE_VERTEX_BIT, source_.c_str(), cache);
 	VERBOSE_LOG(Log::G3D, "Compiled vertex shader:\n%s\n", (const char *)code);
 }
 
@@ -146,21 +130,11 @@ VulkanVertexShader::~VulkanVertexShader() {
 	}
 }
 
-std::string VulkanVertexShader::GetShaderString(DebugShaderStringType type) const {
-	switch (type) {
-	case SHADER_STRING_SOURCE_CODE:
-		return source_;
-	case SHADER_STRING_SHORT_DESC:
-		return id_.Description();
-	default:
-		return "N/A";
-	}
-}
-
 static constexpr size_t CODE_BUFFER_SIZE = 32768;
 
 ShaderManagerVulkan::ShaderManagerVulkan(Draw::DrawContext *draw)
-	: ShaderManagerCommon(draw), compat_(GLSL_VULKAN), fsCache_(16), vsCache_(16) {
+	: ShaderManagerCommon(draw), fsCache_(16), vsCache_(16) {
+	shader_language_init(&compat_, GLSL_VULKAN);
 	codeBuffer_ = new char[CODE_BUFFER_SIZE];
 	VulkanContext *vulkan = (VulkanContext *)draw->GetNativeObject(Draw::NativeObject::CONTEXT);
 	uboAlignment_ = vulkan->GetPhysicalDeviceProperties().properties.limits.minUniformBufferOffsetAlignment;
@@ -189,23 +163,23 @@ void ShaderManagerVulkan::DeviceRestore(Draw::DrawContext *draw) {
 }
 
 void ShaderManagerVulkan::Clear() {
-	fsCache_.Iterate([&](const FShaderID &key, VulkanFragmentShader *shader) {
+	fsCache_.Iterate([&](FShaderID key, VulkanFragmentShader *shader) {
 		delete shader;
 	});
-	vsCache_.Iterate([&](const VShaderID &key, VulkanVertexShader *shader) {
+	vsCache_.Iterate([&](VShaderID key, VulkanVertexShader *shader) {
 		delete shader;
 	});
 	fsCache_.Clear();
 	vsCache_.Clear();
-	lastFSID_.set_invalid();
-	lastVSID_.set_invalid();
+	lastFSID_ = SHADER_ID_INVALID;
+	lastVSID_ = SHADER_ID_INVALID;
 	gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 }
 
 void ShaderManagerVulkan::ClearShaders() {
 	Clear();
-	lastFSID_.set_invalid();
-	lastVSID_.set_invalid();
+	lastFSID_ = SHADER_ID_INVALID;
+	lastVSID_ = SHADER_ID_INVALID;
 	gstate_c_dirty(DIRTY_ALL_UNIFORMS | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 }
 
@@ -213,7 +187,7 @@ uint64_t ShaderManagerVulkan::UpdateUniforms(bool useBufferedRendering, bool pix
 	uint64_t dirty = gstate_c_dirty_uniforms();
 	if (dirty != 0) {
 		if (dirty & DIRTY_BASE_UNIFORMS)
-			BaseUpdateUniforms(&uniforms_->ub_base, dirty, useBufferedRendering, pixelMapped);
+			BaseUpdateUniforms(&uniforms_->ub_base, dirty, pixelMapped);
 		if (dirty & DIRTY_LIGHT_UNIFORMS)
 			LightUpdateUniforms(&uniforms_->ub_lights, dirty);
 	}
@@ -228,13 +202,14 @@ const VulkanVertexShader *ShaderManagerVulkan::GetVertexShaderFromID(VShaderID V
 	}
 	VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
 	// Vertex shader not in cache. Let's compile it.
-	std::string genErrorString;
 	uint64_t uniformMask = 0;  // Not used
 	uint32_t attributeMask = 0;  // Not used
-	VertexShaderFlags flags{};
-	bool success = GenerateVertexShader(VSID, codeBuffer_, compat_, draw_->GetBugs(), &attributeMask, &uniformMask, &flags, &genErrorString, true);
+	uint32_t flags = 0;
+	const char *error = GenerateVertexShader(VSID, codeBuffer_, &compat_, draw_->GetBugs(), &attributeMask, &uniformMask, &flags, true);
+	if (error)
+		ERROR_LOG(Log::G3D, "Vertex shader generation failed: %s", error);
 
-	const bool useHWTransform = VSID.Bit(VS_BIT_USE_HW_TRANSFORM);
+	const bool useHWTransform = shader_id_bit(VSID, VS_BIT_USE_HW_TRANSFORM);
 	vs = new VulkanVertexShader(vulkan, VSID, flags, codeBuffer_, useHWTransform, &spirvCache_);
 	vsCache_.Insert(VSID, vs);
 	return vs;
@@ -247,10 +222,11 @@ const VulkanFragmentShader *ShaderManagerVulkan::GetFragmentShaderFromID(FShader
 	}
 	VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
 	// Fragment shader not in cache. Let's compile it.
-	std::string genErrorString;
 	uint64_t uniformMask = 0;  // Not used
-	FragmentShaderFlags flags{};
-	bool success = GenerateFragmentShader(FSID, codeBuffer_, compat_, draw_->GetBugs(), &uniformMask, &flags, &genErrorString, true);
+	uint32_t flags = 0;
+	const char *error = GenerateFragmentShader(FSID, codeBuffer_, &compat_, draw_->GetBugs(), &uniformMask, &flags, true);
+	if (error)
+		ERROR_LOG(Log::G3D, "Fragment shader generation failed: %s", error);
 
 	fs = new VulkanFragmentShader(vulkan, FSID, flags, codeBuffer_, &spirvCache_);
 	fsCache_.Insert(FSID, fs);
@@ -261,10 +237,10 @@ void ShaderManagerVulkan::GetShaderIDs(int prim, u32 vertexType, VShaderID *vsha
 	VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
 
 	bool recomputedVS = false;
-	VShaderID VSID;
+	VShaderID VSID = 0;
 	if (gstate_c_is_dirty(DIRTY_VERTEXSHADER_STATE)) {
 		gstate_c_clean(DIRTY_VERTEXSHADER_STATE);
-		ComputeVertexShaderID(&VSID, vertexType, useHWTransform, clipInfoFlags);
+		VSID = ComputeVertexShaderID(vertexType, useHWTransform, clipInfoFlags);
 		lastVSID_ = VSID;
 		*vshader = VSID;
 		recomputedVS = true;
@@ -273,12 +249,12 @@ void ShaderManagerVulkan::GetShaderIDs(int prim, u32 vertexType, VShaderID *vsha
 		*vshader = lastVSID_;
 	}
 
-	FShaderID FSID;
+	FShaderID FSID = 0;
 	VulkanFragmentShader *fs = nullptr;
 	bool recomputedFS = false;
 	if (gstate_c_is_dirty(DIRTY_FRAGMENTSHADER_STATE)) {
 		gstate_c_clean(DIRTY_FRAGMENTSHADER_STATE);
-		ComputeFragmentShaderID(&FSID, pipelineState, draw_->GetBugs(), clipInfoFlags);
+		FSID = ComputeFragmentShaderID(&pipelineState, draw_->GetBugs(), clipInfoFlags);
 		lastFSID_ = FSID;
 		*fshader = FSID;
 		recomputedFS = true;
@@ -289,12 +265,12 @@ void ShaderManagerVulkan::GetShaderIDs(int prim, u32 vertexType, VShaderID *vsha
 
 	// If you hit these, look at recomputedVS and recomputedFS to determine if it's a dirty-flag problem
 	// or an ID generation problem (if any of them are false, it's a dirty-flag problem).
-	_dbg_assert_(FSID.Bit(FS_BIT_FLATSHADE) == VSID.Bit(VS_BIT_FLATSHADE));
-	_dbg_assert_(FSID.Bit(FS_BIT_LMODE) == VSID.Bit(VS_BIT_LMODE));
-	_dbg_assert_(FSID.Bit(FS_BIT_MINMAX_DISCARD) == VSID.Bit(VS_BIT_FS_MINMAX_DISCARD));
-	_dbg_assert_(FSID.Bit(FS_BIT_DEPTH_CLAMP) == VSID.Bit(VS_BIT_FS_DEPTH_CLAMP));
+	_dbg_assert_(shader_id_bit(FSID, FS_BIT_FLATSHADE) == shader_id_bit(VSID, VS_BIT_FLATSHADE));
+	_dbg_assert_(shader_id_bit(FSID, FS_BIT_LMODE) == shader_id_bit(VSID, VS_BIT_LMODE));
+	_dbg_assert_(shader_id_bit(FSID, FS_BIT_MINMAX_DISCARD) == shader_id_bit(VSID, VS_BIT_FS_MINMAX_DISCARD));
+	_dbg_assert_(shader_id_bit(FSID, FS_BIT_DEPTH_CLAMP) == shader_id_bit(VSID, VS_BIT_FS_DEPTH_CLAMP));
 
-	_dbg_assert_msg_(VSID.Bit(VS_BIT_USE_HW_TRANSFORM) == useHWTransform, "Bad vshader ID was computed");
+	_dbg_assert_msg_(shader_id_bit(VSID, VS_BIT_USE_HW_TRANSFORM) == useHWTransform, "Bad vshader ID was computed");
 }
 
 // Shader cache.
@@ -364,17 +340,16 @@ bool ShaderManagerVulkan::LoadCache(FILE *f) {
 
 	VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
 	for (int i = 0; i < header.numVertexShaders; i++) {
-		VShaderID id;
+		VShaderID id = 0;
 		if (fread(&id, sizeof(id), 1, f) != 1) {
 			ERROR_LOG(Log::G3D, "Vulkan shader cache truncated (in VertexShaders)");
 			return false;
 		}
-		bool useHWTransform = id.Bit(VS_BIT_USE_HW_TRANSFORM);
-		std::string genErrorString;
-		uint32_t attributeMask = 0;
+		bool useHWTransform = shader_id_bit(id, VS_BIT_USE_HW_TRANSFORM);
+			uint32_t attributeMask = 0;
 		uint64_t uniformMask = 0;
-		VertexShaderFlags flags;
-		if (!GenerateVertexShader(id, codeBuffer_, compat_, draw_->GetBugs(), &attributeMask, &uniformMask, &flags, &genErrorString, true)) {
+		uint32_t flags;
+		if (GenerateVertexShader(id, codeBuffer_, &compat_, draw_->GetBugs(), &attributeMask, &uniformMask, &flags, true)) {
 			ERROR_LOG(Log::G3D, "Failed to generate vertex shader during cache load");
 			// We just ignore this one and carry on.
 			failCount++;
@@ -389,15 +364,14 @@ bool ShaderManagerVulkan::LoadCache(FILE *f) {
 	uint32_t vendorID = vulkan->GetPhysicalDeviceProperties().properties.vendorID;
 
 	for (int i = 0; i < header.numFragmentShaders; i++) {
-		FShaderID id;
+		FShaderID id = 0;
 		if (fread(&id, sizeof(id), 1, f) != 1) {
 			ERROR_LOG(Log::G3D, "Vulkan shader cache truncated (in FragmentShaders)");
 			return false;
 		}
-		std::string genErrorString;
-		uint64_t uniformMask = 0;
-		FragmentShaderFlags flags;
-		if (!GenerateFragmentShader(id, codeBuffer_, compat_, draw_->GetBugs(), &uniformMask, &flags, &genErrorString, true)) {
+			uint64_t uniformMask = 0;
+		uint32_t flags;
+		if (GenerateFragmentShader(id, codeBuffer_, &compat_, draw_->GetBugs(), &uniformMask, &flags, true)) {
 			ERROR_LOG(Log::G3D, "Failed to generate fragment shader during cache load");
 			// We just ignore this one and carry on.
 			failCount++;
@@ -425,10 +399,10 @@ void ShaderManagerVulkan::SaveCache(FILE *f, DrawEngineVulkan *drawEngine) {
 	bool writeFailed = fwrite(&header, sizeof(header), 1, f) != 1;
 	// Only what this run compiled or used, so that SPIR-V of shaders that have since changed ages out.
 	writeFailed = writeFailed || !spirvCache_.Write(f, true);
-	vsCache_.Iterate([&](const VShaderID &id, VulkanVertexShader *vs) {
+	vsCache_.Iterate([&](VShaderID id, VulkanVertexShader *vs) {
 		writeFailed = writeFailed || fwrite(&id, sizeof(id), 1, f) != 1;
 	});
-	fsCache_.Iterate([&](const FShaderID &id, VulkanFragmentShader *fs) {
+	fsCache_.Iterate([&](FShaderID id, VulkanFragmentShader *fs) {
 		writeFailed = writeFailed || fwrite(&id, sizeof(id), 1, f) != 1;
 	});
 	if (writeFailed) {

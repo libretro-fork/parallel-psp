@@ -37,7 +37,7 @@
 using namespace Microsoft::WRL;
 
 // These tables all fit into u8s.
-static const D3D11_BLEND d3d11BlendFactorLookup[(size_t)BlendFactor::COUNT] = {
+static const D3D11_BLEND d3d11BlendFactorLookup[BLENDFACTOR_COUNT] = {
 	D3D11_BLEND_ZERO,
 	D3D11_BLEND_ONE,
 	D3D11_BLEND_SRC_COLOR,
@@ -58,7 +58,7 @@ static const D3D11_BLEND d3d11BlendFactorLookup[(size_t)BlendFactor::COUNT] = {
 	D3D11_BLEND_INV_SRC1_ALPHA,
 };
 
-static const D3D11_BLEND_OP d3d11BlendEqLookup[(size_t)BlendEq::COUNT] = {
+static const D3D11_BLEND_OP d3d11BlendEqLookup[BLENDEQ_COUNT] = {
 	D3D11_BLEND_OP_ADD,
 	D3D11_BLEND_OP_SUBTRACT,
 	D3D11_BLEND_OP_REV_SUBTRACT,
@@ -147,16 +147,16 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 		} else {
 			keys_.blend.value = 0;
 
-			pipelineState_.Convert(draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
+			ConvertPipelineState(&pipelineState_, draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
 			GenericMaskState &maskState = pipelineState_.maskState;
 			GenericBlendState &blendState = pipelineState_.blendState;
 			// We ignore the logicState on D3D since there's no support, the emulation of it is blend-and-shader only.
 
-			if (pipelineState_.FramebufferRead()) {
+			if (PipelineStateReadsFramebuffer(&pipelineState_)) {
 				FBOTexState fboTexBindState = FBO_TEX_NONE;
 				ApplyFramebufferRead(&fboTexBindState);
 				// The shader takes over the responsibility for blending, so recompute.
-				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, blendState);
+				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, &blendState);
 
 				if (fboTexBindState == FBO_TEX_COPY_BIND_TEX) {
 					framebufferManager_->BindFramebufferAsColorTexture(1, framebufferManager_->GetCurrentRenderVFB(), BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, 0);
@@ -241,7 +241,7 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 
 	if (gstate_c_is_dirty(DIRTY_DEPTHSTENCIL_STATE)) {
 		GenericStencilFuncState stencilState;
-		ConvertStencilFuncState(stencilState);
+		ConvertStencilFuncState(&stencilState);
 
 		if (gstate_is_mode_clear()) {
 			keys_.depthStencil.value = 0;
@@ -298,7 +298,7 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 				// Nasty special case for Spongebob and similar where it tries to write zeros to alpha/stencil during
 				// depth-fail. We can't write to alpha then because the pixel is killed. However, we can invert the depth
 				// test and modify the alpha function...
-				if (SpongebobDepthInverseConditions(stencilState)) {
+				if (SpongebobDepthInverseConditions(&stencilState)) {
 					keys_.blend.blendEnable = true;
 					keys_.blend.blendOpAlpha = D3D11_BLEND_OP_ADD;
 					keys_.blend.blendOpColor = D3D11_BLEND_OP_ADD;
@@ -332,7 +332,7 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 			useBufferedRendering,
 			framebufferManager_->GetRenderWidth(), framebufferManager_->GetRenderHeight(),
 			framebufferManager_->GetTargetBufferWidth(), framebufferManager_->GetTargetBufferHeight(),
-			vpAndScissor);
+			&vpAndScissor);
 
 		Draw::Viewport &vp = dynState_.viewport;
 		vp.TopLeftX = vpAndScissor.viewportX;

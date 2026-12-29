@@ -13,8 +13,6 @@ Common/GPU/OpenGL/GLMemory.cpp
 Common/GPU/OpenGL/GLQueueRunner.cpp
 Common/GPU/OpenGL/GLRenderManager.cpp
 Common/GPU/OpenGL/thin3d_gl.cpp
-Common/GPU/Shader.cpp
-Common/GPU/ShaderWriter.cpp
 Common/GPU/Vulkan/BuiltinVulkanShaders.cpp
 Common/GPU/Vulkan/VulkanBarrier.cpp
 Common/GPU/Vulkan/VulkanContext.cpp
@@ -75,19 +73,13 @@ Core/MIPS/RiscV/RiscVCompSystem.cpp
 Core/MIPS/RiscV/RiscVCompVec.cpp
 Core/MIPS/RiscV/RiscVJit.cpp
 Core/MIPS/RiscV/RiscVRegCache.cpp
-GPU/Common/DepalettizeShaderCommon.cpp
 GPU/Common/DepthBufferCommon.cpp
 GPU/Common/Draw2D.cpp
 GPU/Common/DrawEngineCommon.cpp
-GPU/Common/FragmentShaderGenerator.cpp
 GPU/Common/FramebufferManagerCommon.cpp
 GPU/Common/GPUDebugInterface.cpp
-GPU/Common/GPUStateUtils.cpp
 GPU/Common/Ktx2.cpp
 GPU/Common/PresentationCommon.cpp
-GPU/Common/ReinterpretFramebuffer.cpp
-GPU/Common/ShaderId.cpp
-GPU/Common/ShaderUniforms.cpp
 GPU/Common/StencilCommon.cpp
 GPU/Common/TextureCacheCommon.cpp
 GPU/Common/TextureDecoder.cpp
@@ -97,7 +89,6 @@ GPU/Common/VertexDecoderArm.cpp
 GPU/Common/VertexDecoderArm64.cpp
 GPU/Common/VertexDecoderLoongArch64.cpp
 GPU/Common/VertexDecoderRiscV.cpp
-GPU/Common/VertexShaderGenerator.cpp
 GPU/D3D11/D3D11Util.cpp
 GPU/D3D11/DrawEngineD3D11.cpp
 GPU/D3D11/FramebufferManagerD3D11.cpp

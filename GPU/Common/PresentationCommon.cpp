@@ -36,30 +36,6 @@ struct Vertex {
 };
 
 // Where the picture goes in the frontend's: as large as it fits, in the middle.
-void CalculateDisplayOutputRect(FRect *rc, float pixelWidth, float pixelHeight) {
-	const float origRatio = 480.0f / 272.0f;
-	const float frameRatio = pixelWidth / pixelHeight;
-	float outW = pixelWidth;
-	float outH = pixelHeight;
-
-	if (origRatio > frameRatio) {
-		outH = pixelWidth / origRatio;
-	} else {
-		outW = pixelHeight * origRatio;
-	}
-
-	// Ye olde 1080p hack: If the display aspect ratio is 16:9, cut off one line from the top and bottom.
-	if (g_Config.bDisplayCropTo16x9 && fabsf(frameRatio - 16.0f / 9.0f) < 0.0001f) {
-		outW *= 272.0f / 270.0f;
-		outH *= 272.0f / 270.0f;
-	}
-
-	rc->x = floorf(pixelWidth * 0.5f - outW * 0.5f);
-	rc->y = floorf(pixelHeight * 0.5f - outH * 0.5f);
-	rc->w = floorf(outW);
-	rc->h = floorf(outH);
-}
-
 PresentationCommon::PresentationCommon(Draw::DrawContext *draw) : draw_(draw) {
 	CreateDeviceObjects();
 }

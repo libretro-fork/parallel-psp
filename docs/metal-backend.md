@@ -39,8 +39,8 @@ Estimate: **6-9k lines**, in Objective-C++.
 
 ## The real decision: how to get shaders
 
-Game shaders are generated per shader-ID at runtime by `GPU/Common/FragmentShaderGenerator.cpp` and
-`VertexShaderGenerator.cpp` through `Common/GPU/ShaderWriter.cpp`, parameterised by
+Game shaders are generated per shader-ID at runtime by `GPU/Common/FragmentShaderGenerator.c` and
+`VertexShaderGenerator.c` through `Common/GPU/ShaderWriter.c`, parameterised by
 `ShaderLanguageDesc`. There are 68 language-conditional sites across those three files.
 
 **Option A - teach ShaderWriter and the generators to emit MSL.** Most work, best end result, no

@@ -1,14 +1,34 @@
+/* Copyright (c) 2012- PPSSPP Project. */
+
+/* This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions. */
+
+/* This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details. */
+
+/* A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/ */
+
+/* Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
+
 #pragma once
 
-#include <cstdint>
-#include "Common/CommonTypes.h"
+#include <retro_inline.h>
 
+#include "Common/CommonTypes.h"
 #include "GPU/ge_constants.h"
 #include "GPU/GPUState.h"
 
-// TODO: Replace enums and structs with same from thin3d.h, for convenient mapping.
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-enum StencilValueType {
+typedef enum StencilValueType
+{
 	STENCIL_VALUE_UNIFORM,
 	STENCIL_VALUE_ZERO,
 	STENCIL_VALUE_ONE,
@@ -17,61 +37,66 @@ enum StencilValueType {
 	STENCIL_VALUE_INCR_4BIT,
 	STENCIL_VALUE_INCR_8BIT,
 	STENCIL_VALUE_DECR_4BIT,
-	STENCIL_VALUE_DECR_8BIT,
-};
+	STENCIL_VALUE_DECR_8BIT
+} StencilValueType;
 
-enum ReplaceAlphaType {
+typedef enum ReplaceAlphaType
+{
 	REPLACE_ALPHA_NO = 0,
 	REPLACE_ALPHA_YES = 1,
-	REPLACE_ALPHA_DUALSOURCE = 2,
-};
+	REPLACE_ALPHA_DUALSOURCE = 2
+} ReplaceAlphaType;
 
-enum ReplaceBlendType {
-	REPLACE_BLEND_NO,  // Blend function handled directly with blend states.
+typedef enum ReplaceBlendType
+{
+	REPLACE_BLEND_NO, /* Blend function handled directly with blend states. */
 
 	REPLACE_BLEND_STANDARD,
 
-	// SRC part of blend function handled in-shader.
+	/* SRC part of blend function handled in-shader. */
 	REPLACE_BLEND_PRE_SRC,
 	REPLACE_BLEND_PRE_SRC_2X_ALPHA,
 	REPLACE_BLEND_2X_ALPHA,
 	REPLACE_BLEND_2X_SRC,
 
-	// Full blend equation runs in shader.
-	// We might have to make a copy of the framebuffer target to read from.
+	/* Full blend equation runs in shader.
+	 * We might have to make a copy of the framebuffer target to read from. */
 	REPLACE_BLEND_READ_FRAMEBUFFER,
 
-	// Color blend mode and color gets copied to alpha blend mode.
-	REPLACE_BLEND_BLUE_TO_ALPHA,
-};
+	/* Color blend mode and color gets copied to alpha blend mode. */
+	REPLACE_BLEND_BLUE_TO_ALPHA
+} ReplaceBlendType;
 
-enum SimulateLogicOpType {
+typedef enum SimulateLogicOpType
+{
 	LOGICOPTYPE_NORMAL,
 	LOGICOPTYPE_ONE,
-	LOGICOPTYPE_INVERT,
-};
+	LOGICOPTYPE_INVERT
+} SimulateLogicOpType;
 
-bool IsAlphaTestTriviallyTrue();
-bool IsColorTestAgainstZero();
-bool IsColorTestTriviallyTrue();
-bool IsAlphaTestAgainstZero();
-bool NeedsTestDiscard();
-bool IsDepthTestEffectivelyDisabled();
-bool IsStencilTestOutputDisabled();
+bool IsAlphaTestTriviallyTrue(void);
+bool IsColorTestAgainstZero(void);
+bool IsColorTestTriviallyTrue(void);
+bool IsAlphaTestAgainstZero(void);
+bool NeedsTestDiscard(void);
+bool IsDepthTestEffectivelyDisabled(void);
+bool IsStencilTestOutputDisabled(void);
 
-inline bool CanForceBilinear(const GEState &gstate) {
+static INLINE bool CanForceBilinear(void)
+{
 	return ((!gstate_is_color_test_enabled() || IsColorTestTriviallyTrue()) && (!gstate_is_alpha_test_enabled() || IsAlphaTestTriviallyTrue()));
 }
 
-StencilValueType ReplaceAlphaWithStencilType();
+StencilValueType ReplaceAlphaWithStencilType(void);
 ReplaceAlphaType ReplaceAlphaWithStencil(ReplaceBlendType replaceBlend);
 ReplaceBlendType ReplaceBlendWithShader(GEBufferFormat bufferFormat);
 
-// This is for the fallback path if real logic ops are not available.
-SimulateLogicOpType SimulateLogicOpShaderTypeIfNeeded();
+/* This is for the fallback path if real logic ops are not available. */
+SimulateLogicOpType SimulateLogicOpShaderTypeIfNeeded(void);
 
-// Common representation, should be able to set this directly with any modern API.
-struct ViewportAndScissor {
+/* Common representation, should be able to set this directly with any modern API. */
+typedef struct ViewportAndScissor
+{
 	int scissorX;
 	int scissorY;
 	int scissorW;
@@ -80,110 +105,91 @@ struct ViewportAndScissor {
 	float viewportY;
 	float viewportW;
 	float viewportH;
+} ViewportAndScissor;
+
+/* config is only used for non-buffered rendering. */
+void ConvertViewportAndScissor(bool useBufferedRendering, float renderWidth, float renderHeight, int bufferWidth, int bufferHeight, ViewportAndScissor *out);
+
+/* These are common to all modern APIs and can be easily converted with a lookup table. */
+/* One of BLENDFACTOR_x */
+typedef uint8_t GenericBlendFactor;
+
+enum
+{
+	BLENDFACTOR_ZERO,
+	BLENDFACTOR_ONE,
+	BLENDFACTOR_SRC_COLOR,
+	BLENDFACTOR_ONE_MINUS_SRC_COLOR,
+	BLENDFACTOR_DST_COLOR,
+	BLENDFACTOR_ONE_MINUS_DST_COLOR,
+	BLENDFACTOR_SRC_ALPHA,
+	BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+	BLENDFACTOR_DST_ALPHA,
+	BLENDFACTOR_ONE_MINUS_DST_ALPHA,
+	BLENDFACTOR_CONSTANT_COLOR,
+	BLENDFACTOR_ONE_MINUS_CONSTANT_COLOR,
+	BLENDFACTOR_CONSTANT_ALPHA,
+	BLENDFACTOR_ONE_MINUS_CONSTANT_ALPHA,
+	BLENDFACTOR_SRC1_COLOR,
+	BLENDFACTOR_ONE_MINUS_SRC1_COLOR,
+	BLENDFACTOR_SRC1_ALPHA,
+	BLENDFACTOR_ONE_MINUS_SRC1_ALPHA,
+	BLENDFACTOR_INVALID,
+	BLENDFACTOR_COUNT
 };
 
-// config is only used for non-buffered rendering.
-void ConvertViewportAndScissor(bool useBufferedRendering, float renderWidth, float renderHeight, int bufferWidth, int bufferHeight, ViewportAndScissor &out);
+/* One of BLENDEQ_x */
+typedef uint8_t GenericBlendEq;
 
-// These are common to all modern APIs and can be easily converted with a lookup table.
-enum class BlendFactor : uint8_t {
-	ZERO,
-	ONE,
-	SRC_COLOR,
-	ONE_MINUS_SRC_COLOR,
-	DST_COLOR,
-	ONE_MINUS_DST_COLOR,
-	SRC_ALPHA,
-	ONE_MINUS_SRC_ALPHA,
-	DST_ALPHA,
-	ONE_MINUS_DST_ALPHA,
-	CONSTANT_COLOR,
-	ONE_MINUS_CONSTANT_COLOR,
-	CONSTANT_ALPHA,
-	ONE_MINUS_CONSTANT_ALPHA,
-	SRC1_COLOR,
-	ONE_MINUS_SRC1_COLOR,
-	SRC1_ALPHA,
-	ONE_MINUS_SRC1_ALPHA,
-	INVALID,
-	COUNT,
+enum
+{
+	BLENDEQ_ADD,
+	BLENDEQ_SUBTRACT,
+	BLENDEQ_REVERSE_SUBTRACT,
+	BLENDEQ_MIN,
+	BLENDEQ_MAX,
+	BLENDEQ_COUNT
 };
 
-enum class BlendEq : uint8_t {
-	ADD,
-	SUBTRACT,
-	REVERSE_SUBTRACT,
-	MIN,
-	MAX,
-	COUNT
-};
-
-// Computed blend setup, including shader stuff.
-struct GenericBlendState {
+/* Computed blend setup, including shader stuff. */
+typedef struct GenericBlendState
+{
 	bool applyFramebufferRead;
 	bool dirtyShaderBlendFixValues;
 
-	// Shader generation state
+	/* Shader generation state */
 	ReplaceAlphaType replaceAlphaWithStencil;
 	ReplaceBlendType replaceBlend;
 	SimulateLogicOpType simulateLogicOpType;
 
-	// Resulting hardware blend state
+	/* Resulting hardware blend state */
 	bool blendEnabled;
 
-	BlendFactor srcColor;
-	BlendFactor dstColor;
-	BlendFactor srcAlpha;
-	BlendFactor dstAlpha;
+	GenericBlendFactor srcColor;
+	GenericBlendFactor dstColor;
+	GenericBlendFactor srcAlpha;
+	GenericBlendFactor dstAlpha;
 
-	BlendEq eqColor;
-	BlendEq eqAlpha;
+	GenericBlendEq eqColor;
+	GenericBlendEq eqAlpha;
 
 	bool useBlendColor;
 	u32 blendColor;
+} GenericBlendState;
 
-	void setFactors(BlendFactor srcC, BlendFactor dstC, BlendFactor srcA, BlendFactor dstA) {
-		srcColor = srcC;
-		dstColor = dstC;
-		srcAlpha = srcA;
-		dstAlpha = dstA;
-	}
-	void setEquation(BlendEq eqC, BlendEq eqA) {
-		eqColor = eqC;
-		eqAlpha = eqA;
-	}
-	void setBlendColor(uint32_t color, uint8_t alpha) {
-		blendColor = color | ((uint32_t)alpha << 24);
-		useBlendColor = true;
-	}
-	void defaultBlendColor(uint8_t alpha) {
-		blendColor = 0xFFFFFF | ((uint32_t)alpha << 24);
-		useBlendColor = true;
-	}
+void ApplyStencilReplaceAndLogicOpIgnoreBlend(ReplaceAlphaType replaceAlphaWithStencil, GenericBlendState *blendState);
 
-	void Log();
-};
-
-void ApplyStencilReplaceAndLogicOpIgnoreBlend(ReplaceAlphaType replaceAlphaWithStencil, GenericBlendState &blendState);
-
-struct GenericMaskState {
+typedef struct GenericMaskState
+{
 	bool applyFramebufferRead;
-	uint32_t uniformMask;  // For each bit, opposite to the PSP.
+	uint32_t uniformMask; /* For each bit, opposite to the PSP. */
 
-	// The hardware channel masks, 1 bit per color component. From bit 0, order is RGBA like in all APIs!
+	/* The hardware channel masks, 1 bit per color component. From bit 0, order is RGBA like in all APIs! */
 	uint8_t channelMask;
+} GenericMaskState;
 
-	void ConvertToShaderBlend() {
-		// If we have to do it in the shader, we simply pass through all channels but mask only in the shader instead.
-		// Some GPUs have minor penalties for masks that are not all-channels-on or all-channels-off.
-		channelMask = 0xF;
-		applyFramebufferRead = true;
-	}
-
-	void Log();
-};
-
-struct GenericStencilFuncState {
+typedef struct GenericStencilFuncState
+{
 	bool enabled;
 	GEComparison testFunc;
 	u8 testRef;
@@ -192,80 +198,41 @@ struct GenericStencilFuncState {
 	GEStencilOp sFail;
 	GEStencilOp zFail;
 	GEStencilOp zPass;
-};
-void ConvertStencilFuncState(GenericStencilFuncState &stencilFuncState);
+} GenericStencilFuncState;
+void ConvertStencilFuncState(GenericStencilFuncState *stencilFuncState);
 
-struct GenericLogicState {
-	// If set, logic op is applied in the shader INSTEAD of in hardware.
-	// In this case, simulateLogicOpType and all that should be off.
+typedef struct GenericLogicState
+{
+	/* If set, logic op is applied in the shader INSTEAD of in hardware.
+	 * In this case, simulateLogicOpType and all that should be off. */
 	bool applyFramebufferRead;
 
-	// Hardware
+	/* Hardware */
 	bool logicOpEnabled;
 
-	// Hardware and shader generation
+	/* Hardware and shader generation */
 	GELogicOp logicOp;
+} GenericLogicState;
 
-	void ApplyToBlendState(GenericBlendState &blendState);
-	void ConvertToShaderBlend() {
-		if (logicOp != GE_LOGIC_COPY) {
-			logicOpEnabled = false;
-			applyFramebufferRead = true;
-			// Same logicOp is kept.
-		}
-	}
-};
-
-struct ComputedPipelineState {
+typedef struct ComputedPipelineState
+{
 	GenericBlendState blendState;
 	GenericMaskState maskState;
 	GenericLogicState logicState;
+} ComputedPipelineState;
 
-	void Convert(bool shaderBitOpsSupported, bool fbReadAllowed);
+void ConvertPipelineState(ComputedPipelineState *state, bool shaderBitOpsSupported, bool fbReadAllowed);
 
-	bool FramebufferRead() const {
-		// If blending is off, its applyFramebufferRead can be false even after state propagation.
-		// So it's not enough to check just that one.
-		return blendState.applyFramebufferRead || maskState.applyFramebufferRead || logicState.applyFramebufferRead;
-	}
-};
-
-// See issue #15898
-inline bool SpongebobDepthInverseConditions(const GenericStencilFuncState &stencilState) {
-	// Check that the depth/stencil state matches the conditions exactly.
-	// Always with a depth test that's not writing to the depth buffer (only stencil.)
-	if (!gstate_is_depth_test_enabled() || gstate_is_depth_write_enabled())
-		return false;
-	// Always GREATER_EQUAL, which we flip to LESS.
-	if (gstate_depth_test_function() != GE_COMP_GEQUAL)
-		return false;
-
-	// The whole purpose here is a depth fail that we need to write to alpha.
-	if (stencilState.zFail != GE_STENCILOP_ZERO || stencilState.sFail != GE_STENCILOP_KEEP || stencilState.zPass != GE_STENCILOP_KEEP)
-		return false;
-	if (stencilState.testFunc != GE_COMP_ALWAYS || stencilState.writeMask != 0xFF)
-		return false;
-
-	// Lastly, verify no color is written.  Natural way is a mask, in case another game uses it.
-	// Note that the PSP masks are reversed compared to typical APIs.
-	if (gstate_color_mask() == 0xFFFFFF00)
-		return true;
-
-	// These games specifically use simple alpha blending with a constant zero alpha.
-	if (!gstate_is_alpha_blend_enabled() || gstate_blend_func_a() != GE_SRCBLEND_SRCALPHA || gstate_blend_func_b() != GE_DSTBLEND_INVSRCALPHA)
-		return false;
-
-	// Also make sure there's no texture, in case its alpha gets involved.
-	if (gstate_is_texture_map_enabled())
-		return false;
-
-	// Spongebob uses material alpha.
-	if (gstate_material_ambient_a() == 0x00 && gstate_material_update() == 0)
-		return true;
-	// MX vs ATV : Reflex uses vertex colors, should really check them...
-	if (gstate_material_update() == 1)
-		return true;
-
-	// Okay, color is most likely being used if we didn't hit the above.
-	return false;
+static INLINE bool PipelineStateReadsFramebuffer(const ComputedPipelineState *state)
+{
+	/* If blending is off, its applyFramebufferRead can be false even after state propagation.
+	 * So it's not enough to check just that one. */
+	return state->blendState.applyFramebufferRead || state->maskState.applyFramebufferRead || state->logicState.applyFramebufferRead;
 }
+
+/* See issue #15898 */
+bool SpongebobDepthInverseConditions(const GenericStencilFuncState *stencilState);
+
+#ifdef __cplusplus
+}
+#endif

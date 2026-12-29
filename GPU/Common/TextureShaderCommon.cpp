@@ -23,19 +23,14 @@
 #include "Common/StringUtils.h"
 #include "GPU/GPUState.h"
 #include "Common/GPU/Shader.h"
-#include "Common/GPU/ShaderWriter.h"
 #include "Common/Data/Convert/ColorConv.h"
 #include "GPU/Common/Draw2D.h"
 #include "GPU/Common/TextureShaderCommon.h"
 #include "GPU/Common/DepalettizeShaderCommon.h"
 
-static const VaryingDef varyings[1] = {
-	{ "vec2", "v_texcoord", Draw::SEM_TEXCOORD0, 0, "highp" },
-};
-
 static const SamplerDef samplers[2] = {
-	{ 0, "tex", SamplerFlags::ARRAY_ON_VULKAN },
-	{ 1, "pal" },
+	{ 0, "tex", true },
+	{ 1, "pal", false },
 };
 
 TextureShaderCache::TextureShaderCache(Draw::DrawContext *draw, Draw2D *draw2D) : draw_(draw), draw2D_(draw2D) { }
@@ -114,14 +109,13 @@ Draw2DPipeline *TextureShaderCache::GetDepalettizeShader(uint32_t clutMode, GETe
 	config.smoothedDepal = smoothedDepal;
 	config.depthUpperBits = depthUpperBits;
 
-	Draw2DPipeline *ts = draw2D_->Create2DPipeline([config](ShaderWriter &writer) -> Draw2DPipelineInfo {
-		GenerateDepalFs(writer, config);
-		return Draw2DPipelineInfo{
-			"depal",
-			config.bufferFormat == GE_FORMAT_DEPTH16 ? RASTER_DEPTH : RASTER_COLOR,
-			RASTER_COLOR,
-			samplers
-		};
+	Draw2DPipeline *ts = draw2D_->Create2DPipeline([&config](shader_writer_t *writer, Draw2DPipelineInfo *info) {
+		GenerateDepalFs(writer, &config);
+		info->tag = "depal";
+		info->readChannel = config.bufferFormat == GE_FORMAT_DEPTH16 ? RASTER_DEPTH : RASTER_COLOR;
+		info->writeChannel = RASTER_COLOR;
+		info->samplers = samplers;
+		info->numSamplers = 2;
 	});
 
 	pipelineCache_[id] = ts;

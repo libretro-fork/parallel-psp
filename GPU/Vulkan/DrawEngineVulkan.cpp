@@ -327,11 +327,11 @@ void DrawEngineVulkan::Flush() {
 				ConvertStateToVulkanKey(*framebufferManager_, shaderManager_, prim, pipelineKey_, dynState_);
 			}
 
-			VShaderID vshaderID;
-			FShaderID fshaderID;
+			VShaderID vshaderID = 0;
+			FShaderID fshaderID = 0;
 
 			shaderManager_->GetShaderIDs(prim, dec_->fmt_, &vshaderID, &fshaderID, pipelineState_, true, clipInfoFlags_);
-			_dbg_assert_msg_(vshaderID.Bit(VS_BIT_USE_HW_TRANSFORM) == true, "Bad vshader ID");
+			_dbg_assert_msg_(shader_id_bit(vshaderID, VS_BIT_USE_HW_TRANSFORM) == true, "Bad vshader ID");
 			VulkanPipeline *pipeline = pipelineManager_->GetOrCreatePipeline(renderManager, shaderManager_, pipelineLayout_, pipelineKey_, &dec_->decFmt, vshaderID, fshaderID, true, 0, framebufferManager_->GetMSAALevel(), false);
 			if (!pipeline || !pipeline->pipeline) {
 				// Already logged, let's bail out.
@@ -486,11 +486,11 @@ void DrawEngineVulkan::Flush() {
 					ConvertStateToVulkanKey(*framebufferManager_, shaderManager_, prim, pipelineKey_, dynState_);
 				}
 
-				VShaderID vshaderID;
-				FShaderID fshaderID;
+				VShaderID vshaderID = 0;
+				FShaderID fshaderID = 0;
 
 				shaderManager_->GetShaderIDs(prim, dec_->fmt_, &vshaderID, &fshaderID, pipelineState_, false, clipInfoFlags_);
-				_dbg_assert_msg_(vshaderID.Bit(VS_BIT_USE_HW_TRANSFORM) == false, "Bad vshader ID");
+				_dbg_assert_msg_(shader_id_bit(vshaderID, VS_BIT_USE_HW_TRANSFORM) == false, "Bad vshader ID");
 				VulkanPipeline *pipeline = pipelineManager_->GetOrCreatePipeline(renderManager, shaderManager_, pipelineLayout_, pipelineKey_, &dec_->decFmt, vshaderID, fshaderID, false, 0, framebufferManager_->GetMSAALevel(), false);
 				if (!pipeline || !pipeline->pipeline) {
 					// Already logged, let's bail out.

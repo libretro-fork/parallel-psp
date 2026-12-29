@@ -22,37 +22,6 @@
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/TextureCacheCommon.h"
 #include "GPU/GLES/FramebufferManagerGLES.h"
-#include "Common/GPU/ShaderWriter.h"
-
-static constexpr InputDef vs_inputs[] = {
-	{ "vec2", "a_position", Draw::SEM_POSITION },
-};
-
-struct DepthUB {
-	float u_depthFactor[4];
-	float u_depthShift[4];
-	float u_depthTo8[4];
-};
-
-constexpr UniformDef depthUniforms[] = {
-	{ "vec4", "u_depthFactor", 0 },
-	{ "vec4", "u_depthShift", 1},
-	{ "vec4", "u_depthTo8", 2},
-};
-
-const UniformBufferDesc depthUBDesc{ sizeof(DepthUB), {
-	{ "u_depthFactor", -1, -1, UniformType::FLOAT4, 0 },
-	{ "u_depthShift", -1, -1, UniformType::FLOAT4, 16 },
-	{ "u_depthTo8", -1, -1, UniformType::FLOAT4, 32 },
-} };
-
-static constexpr SamplerDef samplers[] = {
-	{ 0, "tex" },
-};
-
-static constexpr VaryingDef varyings[] = {
-	{ "vec2", "v_texcoord", Draw::SEM_TEXCOORD0, 0, "highp" },
-};
 
 static constexpr const char * stencil_dl_fs = R"(
 #ifdef GL_ES
@@ -123,7 +92,7 @@ bool FramebufferManagerGLES::ReadbackStencilbuffer(Draw::Framebuffer *fbo, int x
 	}
 
 	if (!stencilReadbackPipeline_) {
-		stencilReadbackPipeline_ = CreateReadbackPipeline(draw_, "stencil_dl", &depthUBDesc, stencil_dl_fs, "stencil_dl_fs", stencil_vs, "stencil_vs");
+		stencilReadbackPipeline_ = CreateReadbackPipeline(draw_, "stencil_dl", nullptr, stencil_dl_fs, "stencil_dl_fs", stencil_vs, "stencil_vs");
 		stencilReadbackSampler_ = draw_->CreateSamplerState({});
 	}
 

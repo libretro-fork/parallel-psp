@@ -197,11 +197,11 @@ public:
 
 GLuint ShaderStageToOpenGL(ShaderStage stage) {
 	switch (stage) {
-	case ShaderStage::Vertex: return GL_VERTEX_SHADER;
+	case SHADER_STAGE_VERTEX: return GL_VERTEX_SHADER;
 #ifndef USING_GLES2
-	case ShaderStage::Compute: return GL_COMPUTE_SHADER;
+	case SHADER_STAGE_COMPUTE: return GL_COMPUTE_SHADER;
 #endif
-	case ShaderStage::Fragment:
+	case SHADER_STAGE_FRAGMENT:
 	default:
 		return GL_FRAGMENT_SHADER;
 	}
@@ -297,7 +297,7 @@ public:
 	PipelineLocData *locs_ = nullptr;
 
 	// TODO: Optimize by getting the locations first and putting in a custom struct
-	UniformBufferDesc dynamicUniforms;
+	UniformBufferDesc dynamicUniforms{};
 	GLRProgram *program_ = nullptr;
 
 
@@ -610,12 +610,12 @@ OpenGLContext::OpenGLContext() : renderManager_() {
 
 	if (!gl_extensions.VersionGEThan(3, 0, 0)) {
 		// Don't use this extension on sub 3.0 OpenGL versions as it does not seem reliable.
-		bugs_.Infest(Bugs::DUAL_SOURCE_BLENDING_BROKEN);
+		bugs_ |= GPU_BUG_DUAL_SOURCE_BLENDING_BROKEN;
 	}
 
 #if PPSSPP_ARCH(ARMV7)
 	if (caps_.vendor == GPUVendor::VENDOR_BROADCOM) {
-		bugs_.Infest(Bugs::RASPBERRY_SHADER_COMP_HANG);
+		bugs_ |= GPU_BUG_RASPBERRY_SHADER_COMP_HANG;
 	}
 #endif
 
@@ -624,19 +624,19 @@ OpenGLContext::OpenGLContext() : renderManager_() {
 	if (caps_.vendor == GPUVendor::VENDOR_VIVANTE ||
 		caps_.vendor == GPUVendor::VENDOR_BROADCOM ||
 		(caps_.vendor == GPUVendor::VENDOR_NVIDIA && !gl_extensions.VersionGEThan(3, 0, 0))) {
-		bugs_.Infest(Bugs::BROKEN_NAN_IN_CONDITIONAL);
+		bugs_ |= GPU_BUG_BROKEN_NAN_IN_CONDITIONAL;
 	}
 
 	// TODO: Make this check more lenient. Disabled for all right now
 	// because it murders performance on Mali.
 	if (caps_.vendor != GPUVendor::VENDOR_NVIDIA) {
-		bugs_.Infest(Bugs::ANY_MAP_BUFFER_RANGE_SLOW);
+		bugs_ |= GPU_BUG_ANY_MAP_BUFFER_RANGE_SLOW;
 	}
 
 	if (caps_.vendor == GPUVendor::VENDOR_IMGTEC) {
 		// See https://github.com/hrydgard/ppsspp/commit/8974cd675e538f4445955e3eac572a9347d84232
 		// TODO: Should this workaround be removed for newer devices/drivers?
-		bugs_.Infest(Bugs::PVR_GENMIPMAP_HEIGHT_GREATER);
+		bugs_ |= GPU_BUG_PVR_GENMIPMAP_HEIGHT_GREATER;
 	}
 
 	if (caps_.vendor == GPUVendor::VENDOR_QUALCOMM) {
@@ -644,18 +644,18 @@ OpenGLContext::OpenGLContext() : renderManager_() {
 		// The bug seems to affect Adreno 3xx and 5xx, and appeared in Android 8.0 Oreo, so API 26.
 		// See https://github.com/hrydgard/ppsspp/issues/16015#issuecomment-1328316080.
 		if (gl_extensions.modelNumber < 600 && system_android_version() >= 26)
-			bugs_.Infest(Bugs::ADRENO_RESOURCE_DEADLOCK);
+			bugs_ |= GPU_BUG_ADRENO_RESOURCE_DEADLOCK;
 #endif
 	}
 
 #if PPSSPP_PLATFORM(IOS)
 	// For some reason, this bug does not appear on M1.
 	if (caps_.vendor == GPUVendor::VENDOR_APPLE) {
-		bugs_.Infest(Bugs::BROKEN_FLAT_IN_SHADER);
+		bugs_ |= GPU_BUG_BROKEN_FLAT_IN_SHADER;
 	}
 #endif
 
-	shaderLanguageDesc_.Init(GLSL_1xx);
+	shader_language_init(&shaderLanguageDesc_, GLSL_1xx);
 
 	shaderLanguageDesc_.glslVersionNumber = gl_extensions.GLSLVersion();
 
@@ -1276,7 +1276,7 @@ bool OpenGLPipeline::LinkShaders(const PipelineDesc &desc) {
 	semantics.push_back({ SEM_TEXCOORD0, "a_texcoord0" });
 
 	locs_ = new PipelineLocData();
-	locs_->dynamicUniformLocs_.resize(desc.uniformDesc->uniforms.size());
+	locs_->dynamicUniformLocs_.resize(dynamicUniforms.numUniforms);
 
 	std::vector<GLRProgram::UniformLocQuery> queries;
 	int samplersToCheck;
@@ -1294,8 +1294,8 @@ bool OpenGLPipeline::LinkShaders(const PipelineDesc &desc) {
 		samplersToCheck = 3;
 	}
 
-	queries.reserve(dynamicUniforms.uniforms.size());
-	for (size_t i = 0; i < dynamicUniforms.uniforms.size(); ++i) {
+	queries.reserve(dynamicUniforms.numUniforms);
+	for (int i = 0; i < dynamicUniforms.numUniforms; ++i) {
 		queries.push_back({ &locs_->dynamicUniformLocs_[i], dynamicUniforms.uniforms[i].name });
 	}
 	std::vector<GLRProgram::Initializer> initialize;
@@ -1330,18 +1330,18 @@ void OpenGLContext::UpdateDynamicUniformBuffer(const void *ub, size_t size) {
 		return;
 	}
 
-	for (size_t i = 0; i < dynamicUniforms.uniforms.size(); ++i) {
+	for (int i = 0; i < dynamicUniforms.numUniforms; ++i) {
 		const auto &uniform = dynamicUniforms.uniforms[i];
 		const GLint &loc = curPipeline_->locs_->dynamicUniformLocs_[i];
 		const float *data = (const float *)((uint8_t *)ub + uniform.offset);
 		switch (uniform.type) {
-		case UniformType::FLOAT1:
-		case UniformType::FLOAT2:
-		case UniformType::FLOAT3:
-		case UniformType::FLOAT4:
-			renderManager_.SetUniformF(&loc, 1 + (int)uniform.type - (int)UniformType::FLOAT1, data);
+		case UNIFORM_FLOAT1:
+		case UNIFORM_FLOAT2:
+		case UNIFORM_FLOAT3:
+		case UNIFORM_FLOAT4:
+			renderManager_.SetUniformF(&loc, 1 + (int)uniform.type - (int)UNIFORM_FLOAT1, data);
 			break;
-		case UniformType::MATRIX4X4:
+		case UNIFORM_MATRIX4X4:
 			renderManager_.SetUniformM4x4(&loc, data);
 			break;
 		}

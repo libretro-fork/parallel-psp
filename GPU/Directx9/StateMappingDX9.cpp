@@ -27,7 +27,7 @@
 #include "GPU/Directx9/TextureCacheDX9.h"
 #include "GPU/Directx9/FramebufferManagerDX9.h"
 
-static const D3DBLEND dxBlendFactorLookup[(size_t)BlendFactor::COUNT] = {
+static const D3DBLEND dxBlendFactorLookup[BLENDFACTOR_COUNT] = {
 	D3DBLEND_ZERO,
 	D3DBLEND_ONE,
 	D3DBLEND_SRCCOLOR,
@@ -54,7 +54,7 @@ static const D3DBLEND dxBlendFactorLookup[(size_t)BlendFactor::COUNT] = {
 	D3DBLEND_FORCE_DWORD,
 };
 
-static const D3DBLENDOP dxBlendEqLookup[(size_t)BlendEq::COUNT] = {
+static const D3DBLENDOP dxBlendEqLookup[BLENDEQ_COUNT] = {
 	D3DBLENDOP_ADD,
 	D3DBLENDOP_SUBTRACT,
 	D3DBLENDOP_REVSUBTRACT,
@@ -123,15 +123,15 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 			}
 			dxstate.colorMask.set(mask);
 		} else {
-			pipelineState_.Convert(draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
+			ConvertPipelineState(&pipelineState_, draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
 			GenericMaskState &maskState = pipelineState_.maskState;
 			GenericBlendState &blendState = pipelineState_.blendState;
 			// We ignore the logicState on D3D since there's no support, the emulation of it is blend-and-shader only.
 
-			if (pipelineState_.FramebufferRead()) {
+			if (PipelineStateReadsFramebuffer(&pipelineState_)) {
 				ApplyFramebufferRead(&fboTexBindState_);
 				// The shader takes over the responsibility for blending, so recompute.
-				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, blendState);
+				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, &blendState);
 
 				if (fboTexBindState_ == FBO_TEX_COPY_BIND_TEX) {
 					// Note that this is positions, not UVs, that we need the copy from.
@@ -209,7 +209,7 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 
 	if (gstate_c_is_dirty(DIRTY_DEPTHSTENCIL_STATE)) {
 		GenericStencilFuncState stencilState;
-		ConvertStencilFuncState(stencilState);
+		ConvertStencilFuncState(&stencilState);
 
 		// Set Stencil/Depth
 		if (gstate_is_mode_clear()) {
@@ -253,7 +253,7 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 				// Nasty special case for Spongebob and similar where it tries to write zeros to alpha/stencil during
 				// depth-fail. We can't write to alpha then because the pixel is killed. However, we can invert the depth
 				// test and modify the alpha function...
-				if (SpongebobDepthInverseConditions(stencilState)) {
+				if (SpongebobDepthInverseConditions(&stencilState)) {
 					dxstate.blend.set(true);
 					dxstate.blendEquation.set(D3DBLENDOP_ADD, D3DBLENDOP_ADD);
 					dxstate.blendFunc.set(D3DBLEND_ZERO, D3DBLEND_ZERO, D3DBLEND_ZERO, D3DBLEND_ZERO);
@@ -278,7 +278,7 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 		ConvertViewportAndScissor(useBufferedRendering,
 			framebufferManager_->GetRenderWidth(), framebufferManager_->GetRenderHeight(),
 			framebufferManager_->GetTargetBufferWidth(), framebufferManager_->GetTargetBufferHeight(),
-			vpAndScissor);
+			&vpAndScissor);
 
 		dxstate.scissorTest.enable();
 		dxstate.scissorRect.set(vpAndScissor.scissorX, vpAndScissor.scissorY, vpAndScissor.scissorX + vpAndScissor.scissorW, vpAndScissor.scissorY + vpAndScissor.scissorH);

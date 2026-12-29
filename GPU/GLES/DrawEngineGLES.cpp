@@ -219,7 +219,7 @@ void DrawEngineGLES::Flush() {
 		return;
 	}
 	FrameData &frameData = frameData_[render_->GetCurFrame()];
-	VShaderID vsid;
+	VShaderID vsid = 0;
 
 	if (!render_->IsInRenderPass()) {
 		// Something went badly wrong. Try to survive by simply skipping the draw, though.

@@ -36,7 +36,6 @@
 #include "GPU/Common/temporal_upscaler.h"
 #include "GPU/Common/PresentationCommon.h"
 #include "GPU/Common/TextureCacheCommon.h"
-#include "GPU/Common/ReinterpretFramebuffer.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/GPUState.h"
 
@@ -946,8 +945,8 @@ Draw2DPipeline *FramebufferManagerCommon::GetReinterpretPipeline(GEBufferFormat 
 
 	Draw2DPipeline *pipeline = reinterpretFromTo_[(int)from][(int)to];
 	if (!pipeline) {
-		pipeline = draw2D_.Create2DPipeline([from, to](ShaderWriter &shaderWriter) -> Draw2DPipelineInfo {
-			return GenerateReinterpretFragmentShader(shaderWriter, from, to);
+		pipeline = draw2D_.Create2DPipeline([from, to](shader_writer_t *writer, Draw2DPipelineInfo *info) {
+			GenerateReinterpretFragmentShader(writer, from, to, info);
 		});
 		reinterpretFromTo_[(int)from][(int)to] = pipeline;
 	}

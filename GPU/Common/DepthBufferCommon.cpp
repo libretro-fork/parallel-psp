@@ -23,101 +23,19 @@
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/TextureCacheCommon.h"
-#include "Common/GPU/ShaderWriter.h"
-
-
-static const InputDef vs_inputs[] = {
-	{ "vec2", "a_position", Draw::SEM_POSITION },
-};
+#include "GPU/Common/Draw2DShaders.h"
 
 struct DepthUB {
 	float u_depthShift[4];
 	float u_depthTo8[4];
 };
 
-const UniformDef depthUniforms[] = {
-	{ "vec4", "u_depthShift", 0 },
-	{ "vec4", "u_depthTo8", 1 },
+static const UniformDesc depthUniformDescs[] = {
+	{ "u_depthShift", -1, 0, UNIFORM_FLOAT4, 0 },
+	{ "u_depthTo8", -1, 1, UNIFORM_FLOAT4, 16 },
 };
 
-const UniformBufferDesc depthUBDesc{ sizeof(DepthUB), {
-	{ "u_depthShift", -1, 0, UniformType::FLOAT4, 0 },
-	{ "u_depthTo8", -1, 1, UniformType::FLOAT4, 16 },
-} };
-
-static const SamplerDef samplers[] = {
-	{ 0, "tex" },
-};
-
-static const VaryingDef varyings[] = {
-	{ "vec2", "v_texcoord", Draw::SEM_TEXCOORD0, 0, "highp" },
-};
-
-void GenerateDepthDownloadFs(ShaderWriter &writer) {
-	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
-		writer.C("depth_encode");
-		return;
-	}
-	writer.DeclareSamplers(samplers);
-	writer.BeginFSMain(depthUniforms, varyings);
-	writer.C("  float depth = ").SampleTexture2D("tex", "v_texcoord").C(".r;\n");
-	// At this point, clamped maps [0, 1] to [0, 65535].
-	writer.C("  float clamped = clamp(depth, 0.0, 1.0);\n");
-	writer.C("  vec4 enc = u_depthShift * clamped;\n");
-	writer.C("  enc = floor(mod(enc, 256.0)) * u_depthTo8;\n");
-	writer.C("  vec4 outColor = enc.yzww;\n"); // Let's ignore the bits outside 16 bit precision.
-	writer.EndFSMain("outColor");
-}
-
-void GenerateDepthDownloadVs(ShaderWriter &writer) {
-	if (writer.Lang().shaderLanguage == D3D9_TOKENS) {
-		writer.C("screen");
-		return;
-	}
-	writer.BeginVSMain(vs_inputs, Slice<UniformDef>::empty(), varyings);
-	writer.C("v_texcoord = a_position * 2.0;\n");
-	writer.C("gl_Position = vec4(v_texcoord * 2.0 - vec2(1.0, 1.0), 0.0, 1.0);");
-	writer.EndVSMain(varyings);
-}
-
-static const char * const stencil_dl_fs = R"(
-#ifdef GL_ES
-#ifdef GL_FRAGMENT_PRECISION_HIGH
-precision highp float;
-#else
-precision mediump float;
-#endif
-#endif
-#if __VERSION__ >= 130
-#define varying in
-#define texture2D texture
-#define gl_FragColor fragColor0
-out vec4 fragColor0;
-#endif
-varying vec2 v_texcoord;
-lowp uniform usampler2D tex;
-void main() {
-  uint stencil = texture2D(tex, v_texcoord).r;
-  float scaled = float(stencil) / 255.0;
-  gl_FragColor = vec4(scaled, scaled, scaled, scaled);
-}
-)";
-
-static const char * const stencil_vs = R"(
-#ifdef GL_ES
-precision highp float;
-#endif
-#if __VERSION__ >= 130
-#define attribute in
-#define varying out
-#endif
-attribute vec2 a_position;
-varying vec2 v_texcoord;
-void main() {
-  v_texcoord = a_position * 2.0;
-  gl_Position = vec4(v_texcoord * 2.0 - vec2(1.0, 1.0), 0.0, 1.0);
-}
-)";
+static const UniformBufferDesc depthUBDesc = { sizeof(DepthUB), depthUniformDescs, 2 };
 
 static bool SupportsDepthTexturing() {
 	if (gl_extensions.IsGLES) {
@@ -131,8 +49,8 @@ Draw::Pipeline *CreateReadbackPipeline(Draw::DrawContext *draw, const char *tag,
 
 	const ShaderLanguageDesc &shaderLanguageDesc = draw->GetShaderLanguageDesc();
 
-	ShaderModule *readbackFs = draw->CreateShaderModule(ShaderStage::Fragment, shaderLanguageDesc.shaderLanguage, (const uint8_t *)fs, strlen(fs), fsTag);
-	ShaderModule *readbackVs = draw->CreateShaderModule(ShaderStage::Vertex, shaderLanguageDesc.shaderLanguage, (const uint8_t *)vs, strlen(vs), vsTag);
+	ShaderModule *readbackFs = draw->CreateShaderModule(SHADER_STAGE_FRAGMENT, shaderLanguageDesc.shaderLanguage, (const uint8_t *)fs, strlen(fs), fsTag);
+	ShaderModule *readbackVs = draw->CreateShaderModule(SHADER_STAGE_VERTEX, shaderLanguageDesc.shaderLanguage, (const uint8_t *)vs, strlen(vs), vsTag);
 
 	static const InputLayoutDesc desc = {
 		8,
@@ -198,12 +116,13 @@ bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x
 	if (useColorPath) {
 		if (!depthReadbackPipeline_) {
 			const ShaderLanguageDesc &shaderLanguageDesc = draw_->GetShaderLanguageDesc();
-			char depth_dl_fs[1024];
-			char depth_dl_vs[1024];
-			ShaderWriter fsWriter(depth_dl_fs, shaderLanguageDesc, ShaderStage::Fragment);
-			ShaderWriter vsWriter(depth_dl_vs, shaderLanguageDesc, ShaderStage::Vertex);
-			GenerateDepthDownloadFs(fsWriter);
-			GenerateDepthDownloadVs(vsWriter);
+			char depth_dl_fs[READBACK_SHADER_SIZE];
+			char depth_dl_vs[READBACK_SHADER_SIZE];
+			shader_writer_t writer;
+			shader_writer_init(&writer, depth_dl_fs, &shaderLanguageDesc, SHADER_STAGE_FRAGMENT, nullptr, 0, 0);
+			GenerateDepthDownloadFs(&writer);
+			shader_writer_init(&writer, depth_dl_vs, &shaderLanguageDesc, SHADER_STAGE_VERTEX, nullptr, 0, 0);
+			GenerateDepthDownloadVs(&writer);
 			depthReadbackPipeline_ = CreateReadbackPipeline(draw_, "depth_dl", &depthUBDesc, depth_dl_fs, "depth_dl_fs", depth_dl_vs, "depth_dl_vs");
 			depthReadbackSampler_ = draw_->CreateSamplerState({ TextureFilter::NEAREST, TextureFilter::NEAREST, TextureFilter::NEAREST, 0.0f, TextureAddressMode::CLAMP_TO_EDGE, TextureAddressMode::CLAMP_TO_EDGE, TextureAddressMode::CLAMP_TO_EDGE });
 		}

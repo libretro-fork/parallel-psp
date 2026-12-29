@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <vector>
 #include <map>
 
 #include <d3d11.h>
@@ -36,22 +37,18 @@ public:
 	D3D11FragmentShader(ID3D11Device *device, D3D_FEATURE_LEVEL featureLevel, FShaderID id, const char *code, bool useHWTransform);
 	~D3D11FragmentShader();
 
-	const std::string &source() const { return source_; }
-
 	bool Failed() const { return failed_; }
 	bool UseHWTransform() const { return useHWTransform_; }
 
-	std::string GetShaderString(DebugShaderStringType type) const;
 	ID3D11PixelShader *GetShader() const { return module_.Get(); }
 
 protected:
 	Microsoft::WRL::ComPtr<ID3D11PixelShader> module_;
 
 	ID3D11Device *device_;
-	std::string source_;
 	bool failed_ = false;
 	bool useHWTransform_;
-	FShaderID id_;
+	FShaderID id_ = 0;
 };
 
 class D3D11VertexShader {
@@ -59,24 +56,21 @@ public:
 	D3D11VertexShader(ID3D11Device *device, D3D_FEATURE_LEVEL featureLevel, VShaderID id, const char *code, bool useHWTransform);
 	~D3D11VertexShader();
 
-	const std::string &source() const { return source_; }
 	const std::vector<uint8_t> &bytecode() const { return bytecode_; }
 	bool Failed() const { return failed_; }
 	bool UseHWTransform() const { return useHWTransform_; }
 
-	std::string GetShaderString(DebugShaderStringType type) const;
 	ID3D11VertexShader *GetShader() const { return module_.Get(); }
 
 protected:
 	Microsoft::WRL::ComPtr<ID3D11VertexShader> module_;
 
 	ID3D11Device *device_;
-	std::string source_;
 	std::vector<uint8_t> bytecode_;
 
 	bool failed_ = false;
 	bool useHWTransform_;
-	VShaderID id_;
+	VShaderID id_ = 0;
 };
 
 class D3D11PushBuffer;
@@ -134,6 +128,6 @@ private:
 	D3D11FragmentShader *lastFShader_ = nullptr;
 	D3D11VertexShader *lastVShader_ = nullptr;
 
-	FShaderID lastFSID_;
-	VShaderID lastVSID_;
+	FShaderID lastFSID_ = 0;
+	VShaderID lastVSID_ = 0;
 };

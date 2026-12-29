@@ -87,12 +87,15 @@ add_library(Common STATIC
 	GPU/thin3d.cpp
 	GPU/thin3d.h
 	GPU/thin3d_create.h
-	GPU/Shader.cpp
+	GPU/Shader.c
 	GPU/Vulkan/BuiltinVulkanShaders.cpp
 	GPU/Vulkan/BuiltinVulkanShaders.h
 	GPU/Vulkan/BuiltinShaders.inl
 	GPU/Shader.h
-	GPU/ShaderWriter.cpp
+	GPU/GPUBugs.h
+	GPU/PresetShaders.c
+	GPU/PresetShaders.h
+	GPU/ShaderWriter.c
 	GPU/ShaderWriter.h
 	GPU/OpenGL/GLCommon.h
 	GPU/OpenGL/GLDebugLog.cpp

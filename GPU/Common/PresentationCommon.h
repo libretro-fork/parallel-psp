@@ -17,17 +17,11 @@
 
 #pragma once
 
+#include <vector>
+
+#include "GPU/Common/DisplayRect.h"
 #include "Common/Common.h"
 #include "Common/GPU/Shader.h"
-
-struct FRect {
-	float x;
-	float y;
-	float w;
-	float h;
-};
-
-void CalculateDisplayOutputRect(FRect *rc, float pixelWidth, float pixelHeight);
 
 namespace Draw {
 class Buffer;

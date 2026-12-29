@@ -30,7 +30,7 @@
 #include "GPU/GLES/GPU_GLES.h"
 #include "GPU/GLES/FramebufferManagerGLES.h"
 
-static constexpr GLushort glBlendFactorLookup[(size_t)BlendFactor::COUNT] = {
+static constexpr GLushort glBlendFactorLookup[BLENDFACTOR_COUNT] = {
 	GL_ZERO,
 	GL_ONE,
 	GL_SRC_COLOR,
@@ -64,7 +64,7 @@ static constexpr GLushort glBlendFactorLookup[(size_t)BlendFactor::COUNT] = {
 	GL_INVALID_ENUM,
 };
 
-static constexpr GLushort glBlendEqLookup[(size_t)BlendEq::COUNT] = {
+static constexpr GLushort glBlendEqLookup[BLENDEQ_COUNT] = {
 	GL_FUNC_ADD,
 	GL_FUNC_SUBTRACT,
 	GL_FUNC_REVERSE_SUBTRACT,
@@ -133,16 +133,16 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 			bool alphaMask = gstate_is_clear_mode_alpha_mask();
 			renderManager->SetNoBlendAndMask((colorMask ? 7 : 0) | (alphaMask ? 8 : 0));
 		} else {
-			pipelineState_.Convert(draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
+			ConvertPipelineState(&pipelineState_, draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
 			GenericMaskState &maskState = pipelineState_.maskState;
 			GenericBlendState &blendState = pipelineState_.blendState;
 			GenericLogicState &logicState = pipelineState_.logicState;
 
-			if (pipelineState_.FramebufferRead()) {
+			if (PipelineStateReadsFramebuffer(&pipelineState_)) {
 				FBOTexState fboTexBindState = FBO_TEX_NONE;
 				ApplyFramebufferRead(&fboTexBindState);
 				// The shader takes over the responsibility for blending, so recompute.
-				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, blendState);
+				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, &blendState);
 
 				// We copy the framebuffer here, as doing so will wipe any blend state if we do it later.
 				// fboTexNeedsBind_ won't be set if we can read directly from the target.
@@ -232,7 +232,7 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 	}
 
 	if (gstate_c_is_dirty(DIRTY_DEPTHSTENCIL_STATE)) {
-		ConvertStencilFuncState(stencilState_);
+		ConvertStencilFuncState(&stencilState_);
 
 		if (gstate_is_mode_clear()) {
 			renderManager->SetStencil(
@@ -255,7 +255,7 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 				// Nasty special case for Spongebob and similar where it tries to write zeros to alpha/stencil during
 				// depth-fail. We can't write to alpha then because the pixel is killed. However, we can invert the depth
 				// test and modify the alpha function...
-				if (SpongebobDepthInverseConditions(stencilState_)) {
+				if (SpongebobDepthInverseConditions(&stencilState_)) {
 					renderManager->SetBlendAndMask(0x8, true, GL_ZERO, GL_ZERO, GL_ZERO, GL_ZERO, GL_FUNC_ADD, GL_FUNC_ADD);
 					renderManager->SetDepth(true, false, GL_LESS);
 					renderManager->SetStencil(true, GL_ALWAYS, 0xFF, 0xFF, 0xFF, GL_ZERO, GL_KEEP, GL_ZERO);
@@ -274,7 +274,7 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 			useBufferedRendering,
 			framebufferManager_->GetRenderWidth(), framebufferManager_->GetRenderHeight(),
 			framebufferManager_->GetTargetBufferWidth(), framebufferManager_->GetTargetBufferHeight(),
-			vpAndScissor_);
+			&vpAndScissor_);
 
 		renderManager->SetScissor(GLRect2D{ vpAndScissor_.scissorX, vpAndScissor_.scissorY, vpAndScissor_.scissorW, vpAndScissor_.scissorH });
 		renderManager->SetViewport({

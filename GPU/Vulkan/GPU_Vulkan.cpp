@@ -193,7 +193,7 @@ u32 GPU_Vulkan::CheckGPUFeatures() const {
 		features |= GPU_USE_PRE_ROTATION;
 	}
 
-	if (!draw_->GetBugs().Has(Draw::Bugs::PVR_BAD_16BIT_TEXFORMATS)) {
+	if (!(draw_->GetBugs() & GPU_BUG_PVR_BAD_16BIT_TEXFORMATS)) {
 		// These are VULKAN_4444_FORMAT and friends.
 		// Note that we are now using the correct set of formats - the only cases where some may be missing
 		// are non-conformant implementations like MoltenVK.
@@ -208,7 +208,7 @@ u32 GPU_Vulkan::CheckGPUFeatures() const {
 	}
 
 	// Attempt to workaround #17386
-	if (draw_->GetBugs().Has(Draw::Bugs::UNIFORM_INDEXING_BROKEN)) {
+	if ((draw_->GetBugs() & GPU_BUG_UNIFORM_INDEXING_BROKEN)) {
 		features &= ~GPU_USE_LIGHT_UBERSHADER;
 	}
 

@@ -20,6 +20,8 @@
 #include "Common/GPU/Shader.h"
 #include "Common/GPU/MiscTypes.h"
 #include "Common/Data/Collections/Slice.h"
+#include "Common/GPU/GPUBugs.h"
+#include "Common/GPU/PresetShaders.h"
 #include "Common/Data/Collections/FastVec.h"
 
 namespace Draw {
@@ -112,18 +114,6 @@ enum BufferUsageFlag : int {
 	DYNAMIC = 16,
 };
 
-enum Semantic : int {
-	SEM_POSITION,
-	SEM_COLOR0,
-	SEM_COLOR1,
-	SEM_TEXCOORD0,
-	SEM_TEXCOORD1,
-	SEM_NORMAL,
-	SEM_TANGENT,
-	SEM_BINORMAL,  // really BITANGENT
-	SEM_MAX,
-};
-
 enum class Primitive {
 	POINT_LIST,
 	LINE_LIST,
@@ -133,21 +123,6 @@ enum class Primitive {
 	TRIANGLE_FAN,
 	UNDEFINED,
 	PRIMITIVE_TYPE_COUNT,
-};
-
-enum VertexShaderPreset : int {
-	VS_COLOR_2D,
-	VS_TEXTURE_COLOR_2D,
-	VS_TEXTURE_COLOR_2D_NO_TINT,
-	VS_MAX_PRESET,
-};
-
-enum FragmentShaderPreset : int {
-	FS_COLOR_2D,
-	FS_TEXTURE_COLOR_2D,
-	FS_TEXTURE_COLOR_2D_RB_SWIZZLE,
-	FS_TEXTURE_COLOR_2D_ALPHA_TO_GRAY,
-	FS_MAX_PRESET,
 };
 
 enum class TextureType : uint8_t {
@@ -316,41 +291,6 @@ struct Viewport {
 	float Height;
 	float MinDepth;
 	float MaxDepth;
-};
-
-class Bugs {
-public:
-	bool Has(uint32_t bug) const {
-		return (flags_ & (1 << bug)) != 0;
-	}
-	void Infest(uint32_t bug) {
-		flags_ |= (1 << bug);
-	}
-
-	enum : uint32_t {
-		NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO = 0,
-		DUAL_SOURCE_BLENDING_BROKEN = 1,
-		ANY_MAP_BUFFER_RANGE_SLOW = 2,
-		PVR_GENMIPMAP_HEIGHT_GREATER = 3,
-		BROKEN_NAN_IN_CONDITIONAL = 4,
-		COLORWRITEMASK_BROKEN_WITH_DEPTHTEST = 5,
-		BROKEN_FLAT_IN_SHADER = 6,
-		EQUAL_WZ_CORRUPTS_DEPTH = 7,
-		RASPBERRY_SHADER_COMP_HANG = 8,
-		MALI_CONSTANT_LOAD_BUG = 9,
-		SUBPASS_FEEDBACK_BROKEN = 10,
-		ADRENO_RESOURCE_DEADLOCK = 12,
-		UNIFORM_INDEXING_BROKEN = 13,  // not a properly diagnosed issue, a workaround attempt: #17386
-		PVR_BAD_16BIT_TEXFORMATS = 14,
-		NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI = 15,
-		EMPTY_RENDERPASS_BROKEN_MALI = 16,
-		MAX_BUG,
-	};
-
-protected:
-	uint32_t flags_ = 0;
-
-	static_assert(sizeof(flags_) * 8 > MAX_BUG, "Ran out of space for bugs.");
 };
 
 class RefCountedObject {
@@ -712,7 +652,8 @@ public:
 	bool CreatePresets();
 	void DestroyPresets();
 
-	Bugs GetBugs() const { return bugs_; }
+	// GPU_BUG_x
+	uint32_t GetBugs() const { return bugs_; }
 
 	virtual void Wait() {}
 
@@ -751,12 +692,12 @@ public:
 	// Note that these DO NOT AddRef so you must not ->Release presets unless you manually AddRef them.
 	ShaderModule *GetVshaderPreset(VertexShaderPreset preset) {
 		ShaderModule *module = vsPresets_[preset];
-		_dbg_assert_(module->GetStage() == ShaderStage::Vertex);
+		_dbg_assert_(module->GetStage() == SHADER_STAGE_VERTEX);
 		return module;
 	}
 	ShaderModule *GetFshaderPreset(FragmentShaderPreset preset) {
 		ShaderModule *module = fsPresets_[preset];
-		_dbg_assert_(module->GetStage() == ShaderStage::Fragment);
+		_dbg_assert_(module->GetStage() == SHADER_STAGE_FRAGMENT);
 		return module;
 	}
 
@@ -917,12 +858,12 @@ protected:
 	ShaderModule *vsPresets_[VS_MAX_PRESET]{};
 	ShaderModule *fsPresets_[FS_MAX_PRESET]{};
 
-	ShaderLanguageDesc shaderLanguageDesc_;
+	ShaderLanguageDesc shaderLanguageDesc_{};
 
 	int targetWidth_ = 0;
 	int targetHeight_ = 0;
 
-	Bugs bugs_;
+	uint32_t bugs_ = 0;
 };
 
 extern const UniformBufferDesc UBPresetDesc;

@@ -396,7 +396,7 @@ D3D11DrawContext::D3D11DrawContext(ComPtr<ID3D11Device> device, ComPtr<ID3D11Dev
 	packDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 	hr = device_->CreateTexture2D(&packDesc, nullptr, &packTexture_);
 
-	shaderLanguageDesc_.Init(HLSL_D3D11);
+	shader_language_init(&shaderLanguageDesc_, HLSL_D3D11);
 
 	const size_t UP_MAX_BYTES = 65536 * 24;
 
@@ -1084,9 +1084,9 @@ ShaderModule *D3D11DrawContext::CreateShaderModule(ShaderStage stage, ShaderLang
 	std::string errors;
 	const char *target = nullptr;
 	switch (stage) {
-	case ShaderStage::Fragment: target = fragmentModel; break;
-	case ShaderStage::Vertex: target = vertexModel; break;
-	case ShaderStage::Compute:
+	case SHADER_STAGE_FRAGMENT: target = fragmentModel; break;
+	case SHADER_STAGE_VERTEX: target = vertexModel; break;
+	case SHADER_STAGE_COMPUTE:
 	default:
 		ERROR_LOG(Log::G3D, "Unsupported shader stage %d", (int)stage);
 		return nullptr;
@@ -1120,10 +1120,10 @@ ShaderModule *D3D11DrawContext::CreateShaderModule(ShaderStage stage, ShaderLang
 	module->stage = stage;
 	module->byteCode_ = std::vector<uint8_t>(data, data + dataSize);
 	switch (stage) {
-	case ShaderStage::Vertex:
+	case SHADER_STAGE_VERTEX:
 		result = device_->CreateVertexShader(data, dataSize, nullptr, &module->vs);
 		break;
-	case ShaderStage::Fragment:
+	case SHADER_STAGE_FRAGMENT:
 		result = device_->CreatePixelShader(data, dataSize, nullptr, &module->ps);
 		break;
 	default:
@@ -1171,14 +1171,14 @@ Pipeline *D3D11DrawContext::CreateGraphicsPipeline(const PipelineDesc &desc, con
 		D3D11ShaderModule *module = (D3D11ShaderModule *)iter;
 		shaders.push_back(module);
 		switch (module->GetStage()) {
-		case ShaderStage::Vertex:
+		case SHADER_STAGE_VERTEX:
 			vshader = module;
 			dPipeline->vs = module->vs;
 			break;
-		case ShaderStage::Fragment:
+		case SHADER_STAGE_FRAGMENT:
 			dPipeline->ps = module->ps;
 			break;
-		case ShaderStage::Compute:
+		case SHADER_STAGE_COMPUTE:
 			break;
 		}
 	}

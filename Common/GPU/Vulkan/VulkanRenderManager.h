@@ -93,8 +93,6 @@ public:
 
 	// These are for pipeline creation failure logging.
 	// TODO: Store pointers to the string instead? Feels iffy but will probably work.
-	std::string vertexShaderSource;
-	std::string fragmentShaderSource;
 
 	VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 	VkVertexInputAttributeDescription attrs[8]{};

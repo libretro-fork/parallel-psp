@@ -20,7 +20,8 @@
 static constexpr size_t CODE_BUFFER_SIZE = 32768;
 
 ShaderManagerD3D12::ShaderManagerD3D12(Draw::DrawContext *draw)
-	: ShaderManagerCommon(draw), compat_(GLSL_VULKAN), fsCache_(16), vsCache_(16) {
+	: ShaderManagerCommon(draw), fsCache_(16), vsCache_(16) {
+	shader_language_init(&compat_, GLSL_VULKAN);
 	device_ = (pd3d12 *)draw->GetNativeObject(Draw::NativeObject::DEVICE_EX);
 	codeBuffer_ = new char[CODE_BUFFER_SIZE];
 	base_ = (UB_VS_FS_Base *)AllocateAlignedMemory(sizeof(UB_VS_FS_Base), 16);
@@ -52,8 +53,8 @@ void ShaderManagerD3D12::Clear() {
 	vsCache_.Iterate([](const VShaderID &, D3D12GameShader *shader) { delete shader; });
 	fsCache_.Clear();
 	vsCache_.Clear();
-	lastFSID_.set_invalid();
-	lastVSID_.set_invalid();
+	lastFSID_ = SHADER_ID_INVALID;
+	lastVSID_ = SHADER_ID_INVALID;
 	gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 }
 
@@ -66,7 +67,7 @@ uint64_t ShaderManagerD3D12::UpdateUniforms(bool useBufferedRendering, bool pixe
 	uint64_t dirty = gstate_c_dirty_uniforms();
 	if (dirty != 0) {
 		if (dirty & DIRTY_BASE_UNIFORMS)
-			BaseUpdateUniforms(base_, dirty, useBufferedRendering, pixelMapped);
+			BaseUpdateUniforms(base_, dirty, pixelMapped);
 		if (dirty & DIRTY_LIGHT_UNIFORMS)
 			LightUpdateUniforms(lights_, dirty);
 	}
@@ -89,7 +90,7 @@ static int SpecializationWord(uint32_t id) {
 
 // codeBuffer_ holds the source. Always a shader: one the bank has not is kept
 // as not valid, so that it is looked for (and reported) once.
-D3D12GameShader *ShaderManagerD3D12::Lookup(uint32_t stage, const char *what, const std::string &description) {
+D3D12GameShader *ShaderManagerD3D12::Lookup(uint32_t stage, const char *what, uint64_t id) {
 	D3D12GameShader *shader = new D3D12GameShader();
 	std::vector<std::pair<uint32_t, uint32_t>> specializations;
 	size_t index = 0;
@@ -98,7 +99,7 @@ D3D12GameShader *ShaderManagerD3D12::Lookup(uint32_t stage, const char *what, co
 		entry = d3d12_bank_entry((unsigned)index);
 	if (!entry || entry->count == 0) {
 		if (!warned_)
-			ERROR_LOG(Log::G3D, PD3D12_NAME ": %s shader %s is not in the shader bank", what, description.c_str());
+			ERROR_LOG(Log::G3D, PD3D12_NAME ": %s shader %016llx is not in the shader bank", what, (unsigned long long)id);
 		warned_ = true;
 		return shader;
 	}
@@ -123,14 +124,14 @@ const D3D12GameShader *ShaderManagerD3D12::GetVertexShaderFromID(VShaderID id) {
 	D3D12GameShader *vs = vsCache_.GetOrNull(id);
 	if (vs)
 		return vs;
-	std::string error;
 	uint64_t uniformMask = 0;
 	uint32_t attributeMask = 0;
-	VertexShaderFlags flags{};
-	if (GenerateVertexShader(id, codeBuffer_, compat_, draw_->GetBugs(), &attributeMask, &uniformMask, &flags, &error, true)) {
-		vs = Lookup(D3D12_BANK_STAGE_VERTEX, "vertex", id.Description());
+	uint32_t flags = 0;
+	const char *error = GenerateVertexShader(id, codeBuffer_, &compat_, draw_->GetBugs(), &attributeMask, &uniformMask, &flags, true);
+	if (!error) {
+		vs = Lookup(D3D12_BANK_STAGE_VERTEX, "vertex", id);
 	} else {
-		ERROR_LOG(Log::G3D, PD3D12_NAME ": vertex shader generation failed: %s", error.c_str());
+		ERROR_LOG(Log::G3D, PD3D12_NAME ": vertex shader generation failed: %s", error);
 		vs = new D3D12GameShader();
 	}
 	vsCache_.Insert(id, vs);
@@ -141,13 +142,13 @@ const D3D12GameShader *ShaderManagerD3D12::GetFragmentShaderFromID(FShaderID id)
 	D3D12GameShader *fs = fsCache_.GetOrNull(id);
 	if (fs)
 		return fs;
-	std::string error;
 	uint64_t uniformMask = 0;
-	FragmentShaderFlags flags{};
-	if (GenerateFragmentShader(id, codeBuffer_, compat_, draw_->GetBugs(), &uniformMask, &flags, &error, true)) {
-		fs = Lookup(D3D12_BANK_STAGE_PIXEL, "fragment", id.Description());
+	uint32_t flags = 0;
+	const char *error = GenerateFragmentShader(id, codeBuffer_, &compat_, draw_->GetBugs(), &uniformMask, &flags, true);
+	if (!error) {
+		fs = Lookup(D3D12_BANK_STAGE_PIXEL, "fragment", id);
 	} else {
-		ERROR_LOG(Log::G3D, PD3D12_NAME ": fragment shader generation failed: %s", error.c_str());
+		ERROR_LOG(Log::G3D, PD3D12_NAME ": fragment shader generation failed: %s", error);
 		fs = new D3D12GameShader();
 	}
 	fsCache_.Insert(id, fs);
@@ -157,12 +158,12 @@ const D3D12GameShader *ShaderManagerD3D12::GetFragmentShaderFromID(FShaderID id)
 void ShaderManagerD3D12::GetShaderIDs(int prim, u32 vertexType, VShaderID *vshader, FShaderID *fshader, const ComputedPipelineState &pipelineState, bool useHWTransform, ClipInfoFlags clipInfoFlags) {
 	if (gstate_c_is_dirty(DIRTY_VERTEXSHADER_STATE)) {
 		gstate_c_clean(DIRTY_VERTEXSHADER_STATE);
-		ComputeVertexShaderID(&lastVSID_, vertexType, useHWTransform, clipInfoFlags);
+		lastVSID_ = ComputeVertexShaderID(vertexType, useHWTransform, clipInfoFlags);
 	}
 	*vshader = lastVSID_;
 	if (gstate_c_is_dirty(DIRTY_FRAGMENTSHADER_STATE)) {
 		gstate_c_clean(DIRTY_FRAGMENTSHADER_STATE);
-		ComputeFragmentShaderID(&lastFSID_, pipelineState, draw_->GetBugs(), clipInfoFlags);
+		lastFSID_ = ComputeFragmentShaderID(&pipelineState, draw_->GetBugs(), clipInfoFlags);
 	}
 	*fshader = lastFSID_;
 }

@@ -17,30 +17,12 @@
 
 #pragma once
 
-#include <cstdint>
-#include <vector>
-#include <string>
-
 #include "GPU/Common/DirtyFlags.h"
+#include "GPU/Common/ShaderBindings.h"
 
 namespace Draw {
 	class DrawContext;
 }
-
-enum DebugShaderType {
-	SHADER_TYPE_VERTEX = 0,
-	SHADER_TYPE_FRAGMENT,
-	SHADER_TYPE_VERTEXLOADER,  // Not really a shader, but might as well re-use this mechanism
-	SHADER_TYPE_PIPELINE,  // Vulkan and DX12 combines a bunch of state into pipeline objects. Might as well make them inspectable.
-	SHADER_TYPE_TEXTURE,
-	SHADER_TYPE_SAMPLER,  // Not really a shader either. Need to rename this enum...
-};
-
-enum DebugShaderStringType {
-	SHADER_STRING_SHORT_DESC = 0,
-	SHADER_STRING_SOURCE_CODE,
-	SHADER_STRING_STATS,
-};
 
 class ShaderManagerCommon {
 public:
@@ -54,39 +36,6 @@ public:
 	virtual void DeviceLost() = 0;
 	virtual void DeviceRestore(Draw::DrawContext *draw) = 0;   // must set draw_ to draw
 
-
 protected:
 	Draw::DrawContext *draw_ = nullptr;
-};
-
-enum DoLightComputation {
-	LIGHT_OFF,
-	LIGHT_SHADE,
-	LIGHT_FULL,
-};
-
-// PSP vertex format.
-enum class PspAttributeLocation {
-	POSITION = 0,
-	TEXCOORD = 1,
-	NORMAL = 2,
-	W1 = 3,
-	W2 = 4,
-	COLOR0 = 5,
-	COLOR1 = 6,
-
-	COUNT
-};
-
-// Pre-fetched attrs and uniforms (used by GL only).
-enum {
-	ATTR_POSITION = 0,
-	ATTR_TEXCOORD = 1,
-	ATTR_NORMAL = 2,
-	ATTR_W1 = 3,
-	ATTR_W2 = 4,
-	ATTR_COLOR0 = 5,
-	ATTR_COLOR1 = 6,
-
-	ATTR_COUNT,
 };

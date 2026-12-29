@@ -28,7 +28,7 @@
 #include "GPU/Vulkan/DrawEngineVulkan.h"
 
 // These tables all fit into u8s.
-static constexpr VkBlendFactor vkBlendFactorLookup[(size_t)BlendFactor::COUNT] = {
+static constexpr VkBlendFactor vkBlendFactorLookup[BLENDFACTOR_COUNT] = {
 	VK_BLEND_FACTOR_ZERO,
 	VK_BLEND_FACTOR_ONE,
 	VK_BLEND_FACTOR_SRC_COLOR,
@@ -50,7 +50,7 @@ static constexpr VkBlendFactor vkBlendFactorLookup[(size_t)BlendFactor::COUNT] =
 	VK_BLEND_FACTOR_MAX_ENUM,
 };
 
-static constexpr VkBlendOp vkBlendEqLookup[(size_t)BlendEq::COUNT] = {
+static constexpr VkBlendOp vkBlendEqLookup[BLENDEQ_COUNT] = {
 	VK_BLEND_OP_ADD,
 	VK_BLEND_OP_SUBTRACT,
 	VK_BLEND_OP_REVERSE_SUBTRACT,
@@ -140,16 +140,16 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 			bool alphaMask = gstate_is_clear_mode_alpha_mask();
 			key.colorWriteMask = (colorMask ? (VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT) : 0) | (alphaMask ? VK_COLOR_COMPONENT_A_BIT : 0);
 		} else {
-			pipelineState_.Convert(draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
+			ConvertPipelineState(&pipelineState_, draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
 			GenericMaskState &maskState = pipelineState_.maskState;
 			GenericBlendState &blendState = pipelineState_.blendState;
 			GenericLogicState &logicState = pipelineState_.logicState;
 
-			if (pipelineState_.FramebufferRead() && useBufferedRendering) {
+			if (PipelineStateReadsFramebuffer(&pipelineState_) && useBufferedRendering) {
 				ApplyFramebufferRead(&fboTexBindState_);
 				// The shader takes over the responsibility for blending, so recompute.
 				// We might still end up using blend to write something to alpha.
-				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, blendState);
+				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, &blendState);
 				dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
 				gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 			} else {
@@ -199,7 +199,7 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 			}
 
 			// Workaround proposed in #10421, for bug where the color write mask is not applied correctly on Adreno.
-			if ((gstate.pmskc & 0x00FFFFFF) == 0x00FFFFFF && draw_->GetBugs().Has(Draw::Bugs::COLORWRITEMASK_BROKEN_WITH_DEPTHTEST)) {
+			if ((gstate.pmskc & 0x00FFFFFF) == 0x00FFFFFF && (draw_->GetBugs() & GPU_BUG_COLORWRITEMASK_BROKEN_WITH_DEPTHTEST)) {
 				key.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
 				if (!key.blendEnable) {
 					bool writeAlpha = maskState.channelMask & 8;
@@ -235,7 +235,7 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 
 	if (gstate_c_is_dirty(DIRTY_DEPTHSTENCIL_STATE)) {
 		GenericStencilFuncState stencilState;
-		ConvertStencilFuncState(stencilState);
+		ConvertStencilFuncState(&stencilState);
 
 		if (gstate_is_mode_clear()) {
 			key.depthTestEnable = true;
@@ -293,7 +293,7 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 				// Nasty special case for Spongebob and similar where it tries to write zeros to alpha/stencil during
 				// depth-fail. We can't write to alpha then because the pixel is killed. However, we can invert the depth
 				// test and modify the alpha function...
-				if (SpongebobDepthInverseConditions(stencilState)) {
+				if (SpongebobDepthInverseConditions(&stencilState)) {
 					key.blendEnable = true;
 					key.blendOpAlpha = VK_BLEND_OP_ADD;
 					key.blendOpColor = VK_BLEND_OP_ADD;
@@ -330,7 +330,7 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 			useBufferedRendering,
 			fbManager.GetRenderWidth(), fbManager.GetRenderHeight(),
 			fbManager.GetTargetBufferWidth(), fbManager.GetTargetBufferHeight(),
-			vpAndScissor);
+			&vpAndScissor);
 		VkViewport &vp = dynState.viewport;
 		vp.x = vpAndScissor.viewportX;
 		vp.y = vpAndScissor.viewportY;

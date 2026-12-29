@@ -30,10 +30,10 @@ spec.loader.exec_module(fragments)
 
 
 def main():
-    source = (ROOT / "GPU/Common/FragmentShaderGenerator.cpp").read_text()
-    source = source.split('WRITE(p, "uint packUnorm4x8%s', 1)[1]
-    source = 'WRITE(p, "uint packUnorm4x8%s' + source.split('WRITE(p, "vec4 unpackUnorm4x8', 1)[0]
-    strings = re.findall(r'WRITE\(p, ("(?:[^"\\]|\\.)*")', source)
+    source = (ROOT / "GPU/Common/FragmentShaderGenerator.c").read_text()
+    source = source.split('shader_writef(p, "uint packUnorm4x8%s', 1)[1]
+    source = 'shader_writef(p, "uint packUnorm4x8%s' + source.split('shader_writef(p, "vec4 unpackUnorm4x8', 1)[0]
+    strings = re.findall(r'shader_writef?\(p, ("(?:[^"\\]|\\.)*")', source)
     function = "".join(json.loads(s) for s in strings)
     function = function.replace("%s", "R", 1).replace("%s", "highp ", 1)
     if "uint packUnorm4x8R" not in function or function.count("{") != 1 or function.count("}") != 1:

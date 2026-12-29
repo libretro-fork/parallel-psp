@@ -172,9 +172,9 @@ public:
 
 VkShaderStageFlagBits StageToVulkan(ShaderStage stage) {
 	switch (stage) {
-	case ShaderStage::Vertex: return VK_SHADER_STAGE_VERTEX_BIT;
-	case ShaderStage::Compute: return VK_SHADER_STAGE_COMPUTE_BIT;
-	case ShaderStage::Fragment: return VK_SHADER_STAGE_FRAGMENT_BIT;
+	case SHADER_STAGE_VERTEX: return VK_SHADER_STAGE_VERTEX_BIT;
+	case SHADER_STAGE_COMPUTE: return VK_SHADER_STAGE_COMPUTE_BIT;
+	case SHADER_STAGE_FRAGMENT: return VK_SHADER_STAGE_FRAGMENT_BIT;
 	}
 	return VK_SHADER_STAGE_FRAGMENT_BIT;
 }
@@ -927,7 +927,7 @@ static DataFormat DataFormatFromVulkanDepth(VkFormat fmt) {
 
 VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 	: vulkan_(vulkan), renderManager_(vulkan, useRenderThread) {
-	shaderLanguageDesc_.Init(GLSL_VULKAN);
+	shader_language_init(&shaderLanguageDesc_, GLSL_VULKAN);
 
 	// Make sure that the surface has been initialized. Doesn't apply when a pluggable presentation
 	// backend (see VulkanPresentation.h) is in use instead of a real swapchain/surface - there's no
@@ -1027,27 +1027,27 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		// See: https://github.com/hrydgard/ppsspp/pull/11684
 		if (deviceProps.deviceID >= 0x05000000 && deviceProps.deviceID < 0x06000000) {
 			if (deviceProps.driverVersion < 0x80180000) {
-				bugs_.Infest(Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO);
+				bugs_ |= GPU_BUG_NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO;
 			}
 		}
 		// Color write mask not masking write in certain scenarios with a depth test, see #10421.
 		// Known still present on driver 0x80180000 and Adreno 5xx (possibly more.)
 		// Known working on driver 0x801EA000 and Adreno 620.
 		if (!turnip && (deviceProps.driverVersion < 0x801EA000 || deviceProps.deviceID < 0x06000000))
-			bugs_.Infest(Bugs::COLORWRITEMASK_BROKEN_WITH_DEPTHTEST);
+			bugs_ |= GPU_BUG_COLORWRITEMASK_BROKEN_WITH_DEPTHTEST;
 
 		// Trying to follow all the rules in https://registry.khronos.org/vulkan/specs/1.3/html/vkspec.html#synchronization-pipeline-barriers-subpass-self-dependencies
 		// and https://registry.khronos.org/vulkan/specs/1.3/html/vkspec.html#renderpass-feedbackloop, but still it doesn't
 		// quite work - artifacts on triangle boundaries on Adreno.
-		bugs_.Infest(Bugs::SUBPASS_FEEDBACK_BROKEN);
+		bugs_ |= GPU_BUG_SUBPASS_FEEDBACK_BROKEN;
 	} else if (caps_.vendor == GPUVendor::VENDOR_AMD) {
 		// See issue #10074, and also #10065 (AMD) and #10109 for the choice of the driver version to check for.
 		if (deviceProps.driverVersion < 0x00407000) {
-			bugs_.Infest(Bugs::DUAL_SOURCE_BLENDING_BROKEN);
+			bugs_ |= GPU_BUG_DUAL_SOURCE_BLENDING_BROKEN;
 		}
 	} else if (caps_.vendor == GPUVendor::VENDOR_INTEL) {
 		// Workaround for Intel driver bug. TODO: Re-enable after some driver version
-		bugs_.Infest(Bugs::DUAL_SOURCE_BLENDING_BROKEN);
+		bugs_ |= GPU_BUG_DUAL_SOURCE_BLENDING_BROKEN;
 	} else if (caps_.vendor == GPUVendor::VENDOR_ARM) {
 		// Really old Vulkan drivers for Mali didn't have proper versions. We try to detect that (can't be 100% but pretty good).
 		bool isOldVersion = IsHashMaliDriverVersion(deviceProps);
@@ -1057,20 +1057,20 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		// These GPUs (up to some certain hardware version?) have a bug where draws where gl_Position.w == .z
 		// corrupt the depth buffer. This is easily worked around by simply scaling Z down a tiny bit when this case
 		// is detected. See: https://github.com/hrydgard/ppsspp/issues/11937
-		bugs_.Infest(Bugs::EQUAL_WZ_CORRUPTS_DEPTH);
+		bugs_ |= GPU_BUG_EQUAL_WZ_CORRUPTS_DEPTH;
 
 		// Nearly identical to the the Adreno bug, see #13833 (Midnight Club map broken) and other issues.
 		// It has the additional caveat that combining depth writes with NEVER depth tests crashes the driver.
 		// Reported fixed in major version 40 - let's add a check once confirmed.
-		bugs_.Infest(Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI);
+		bugs_ |= GPU_BUG_NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI;
 
 		// This started in driver 31 or 32, fixed in 40 - let's add a check once confirmed.
 		if (majorVersion >= 32) {
-			bugs_.Infest(Bugs::MALI_CONSTANT_LOAD_BUG);  // See issue #15661
+			bugs_ |= GPU_BUG_MALI_CONSTANT_LOAD_BUG;  // See issue #15661
 		}
 
 		if (deviceProps.driverVersion == 0xaa9c4b29) {
-			bugs_.Infest(Bugs::EMPTY_RENDERPASS_BROKEN_MALI);
+			bugs_ |= GPU_BUG_EMPTY_RENDERPASS_BROKEN_MALI;
 		}
 
 		// Attempt to workaround #17386
@@ -1078,7 +1078,7 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 			if (!strcmp(deviceProps.deviceName, "Mali-T880") ||
 				!strcmp(deviceProps.deviceName, "Mali-T860") ||
 				!strcmp(deviceProps.deviceName, "Mali-T830")) {
-				bugs_.Infest(Bugs::UNIFORM_INDEXING_BROKEN);
+				bugs_ |= GPU_BUG_UNIFORM_INDEXING_BROKEN;
 			}
 		}
 
@@ -1088,7 +1088,7 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		}
 	} else if (caps_.vendor == GPUVendor::VENDOR_IMGTEC) {
 		// Not sure about driver versions, so let's just ban, impact is tiny.
-		bugs_.Infest(Bugs::PVR_BAD_16BIT_TEXFORMATS);
+		bugs_ |= GPU_BUG_PVR_BAD_16BIT_TEXFORMATS;
 	}
 
 	if (!vulkan->Extensions().KHR_depth_stencil_resolve) {
@@ -1242,10 +1242,10 @@ Pipeline *VKContext::CreateGraphicsPipeline(const PipelineDesc &desc, const char
 		}
 		vkshader->AddRef();
 		pipeline->deps.push_back(vkshader);
-		if (vkshader->GetStage() == ShaderStage::Vertex) {
+		if (vkshader->GetStage() == SHADER_STAGE_VERTEX) {
 			_dbg_assert_(!gDesc.vertexShader);  // can't have two
 			gDesc.vertexShader = vkshader->Get();
-		} else if (vkshader->GetStage() == ShaderStage::Fragment) {
+		} else if (vkshader->GetStage() == SHADER_STAGE_FRAGMENT) {
 			_dbg_assert_(!gDesc.fragmentShader);  // can't have two
 			gDesc.fragmentShader = vkshader->Get();
 		} else {

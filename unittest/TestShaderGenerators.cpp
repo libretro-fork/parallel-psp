@@ -14,7 +14,6 @@
 #include "Common/StringUtils.h"
 
 #include "GPU/Common/ShaderId.h"
-#include "GPU/Common/ShaderCommon.h"
 #include "GPU/Common/GPUStateUtils.h"
 #include "Common/Data/Random/Rng.h"
 
@@ -22,8 +21,8 @@
 
 #include "GPU/Common/FragmentShaderGenerator.h"
 #include "GPU/Common/VertexShaderGenerator.h"
-#include "GPU/Common/ReinterpretFramebuffer.h"
-#include "GPU/Common/StencilCommon.h"
+#include "Common/GPU/PresetShaders.h"
+#include "GPU/Common/Draw2DShaders.h"
 #include "GPU/Common/DepalettizeShaderCommon.h"
 
 #include "UnitTest.h"
@@ -36,75 +35,33 @@
 
 static constexpr size_t CODE_BUFFER_SIZE = 32768;
 
-bool GenerateFShader(FShaderID id, char *buffer, ShaderLanguage lang, Draw::Bugs bugs, std::string *errorString) {
-	buffer[0] = '\0';
-
-	FragmentShaderFlags flags;
-
+static bool GenerateFShader(FShaderID id, char *buffer, ShaderLanguage lang, uint32_t bugs) {
+	uint32_t flags;
 	uint64_t uniformMask;
-	switch (lang) {
-	case ShaderLanguage::GLSL_VULKAN:
-	{
-		ShaderLanguageDesc compat(ShaderLanguage::GLSL_VULKAN);
-		return GenerateFragmentShader(id, buffer, compat, bugs, &uniformMask, &flags, errorString);
-	}
-	case ShaderLanguage::GLSL_1xx:
-	{
-		ShaderLanguageDesc compat(ShaderLanguage::GLSL_1xx);
-		return GenerateFragmentShader(id, buffer, compat, bugs, &uniformMask, &flags, errorString);
-	}
-	case ShaderLanguage::GLSL_3xx:
-	{
-		ShaderLanguageDesc compat(ShaderLanguage::GLSL_3xx);
-		return GenerateFragmentShader(id, buffer, compat, bugs, &uniformMask, &flags, errorString);
-	}
-	case ShaderLanguage::HLSL_D3D11:
-	{
-		ShaderLanguageDesc compat(lang);
-		return GenerateFragmentShader(id, buffer, compat, bugs, &uniformMask, &flags, errorString);
-	}
-	default:
-		return false;
-	}
+	ShaderLanguageDesc compat;
+	shader_language_init(&compat, lang);
+	const char *error = GenerateFragmentShader(id, buffer, &compat, bugs, &uniformMask, &flags, false);
+	if (error && g_testLog)
+		printf("%s\n", error);
+	return !error;
 }
 
-bool GenerateVShader(VShaderID id, char *buffer, ShaderLanguage lang, Draw::Bugs bugs, std::string *errorString) {
-	buffer[0] = '\0';
-
-	VertexShaderFlags flags;
-
+static bool GenerateVShader(VShaderID id, char *buffer, ShaderLanguage lang, uint32_t bugs) {
+	uint32_t flags;
 	uint32_t attrMask;
 	uint64_t uniformMask;
-	switch (lang) {
-	case ShaderLanguage::GLSL_VULKAN:
-	{
-		ShaderLanguageDesc compat(ShaderLanguage::GLSL_VULKAN);
-		return GenerateVertexShader(id, buffer, compat, bugs, &attrMask, &uniformMask, &flags, errorString);
-	}
-	case ShaderLanguage::GLSL_1xx:
-	{
-		ShaderLanguageDesc compat(ShaderLanguage::GLSL_1xx);
-		return GenerateVertexShader(id, buffer, compat, bugs, &attrMask, &uniformMask, &flags, errorString);
-	}
-	case ShaderLanguage::GLSL_3xx:
-	{
-		ShaderLanguageDesc compat(ShaderLanguage::GLSL_3xx);
-		return GenerateVertexShader(id, buffer, compat, bugs, &attrMask, &uniformMask, &flags, errorString);
-	}
-	case ShaderLanguage::HLSL_D3D11:
-	{
-		ShaderLanguageDesc compat(lang);
-		return GenerateVertexShader(id, buffer, compat, bugs, &attrMask, &uniformMask, &flags, errorString);
-	}
-	default:
-		return false;
-	}
+	ShaderLanguageDesc compat;
+	shader_language_init(&compat, lang);
+	const char *error = GenerateVertexShader(id, buffer, &compat, bugs, &attrMask, &uniformMask, &flags, false);
+	if (error && g_testLog)
+		printf("%s\n", error);
+	return !error;
 }
 
 // Shader syntax checks use a development tool, never a compiler linked into
 // the core. Bank routing and specialization are tested independently.
 static bool ValidateGLSL(const char *source, ShaderLanguage language, ShaderStage stage, std::string *error) {
-	const char *stageName = stage == ShaderStage::Vertex ? "vert" : stage == ShaderStage::Fragment ? "frag" : "comp";
+	const char *stageName = stage == SHADER_STAGE_VERTEX ? "vert" : stage == SHADER_STAGE_FRAGMENT ? "frag" : "comp";
 	bool vulkan = language == GLSL_VULKAN;
 	int result = -1;
 #if PPSSPP_PLATFORM(WINDOWS)
@@ -127,7 +84,7 @@ static bool ValidateGLSL(const char *source, ShaderLanguage language, ShaderStag
 #endif
 	if (written) {
 #if PPSSPP_PLATFORM(WINDOWS)
-		const wchar_t *wideStage = stage == ShaderStage::Vertex ? L"vert" : stage == ShaderStage::Fragment ? L"frag" : L"comp";
+		const wchar_t *wideStage = stage == SHADER_STAGE_VERTEX ? L"vert" : stage == SHADER_STAGE_FRAGMENT ? L"frag" : L"comp";
 		std::wstring output = std::wstring(filename) + L".spv";
 		std::wstring command = L"glslangValidator.exe ";
 		if (vulkan) command += L"-V -o \"" + output + L"\" ";
@@ -174,8 +131,8 @@ bool TestCompileShader(const char *buffer, ShaderLanguage lang, ShaderStage stag
 	{
 		const char *programType = nullptr;
 		switch (stage) {
-		case ShaderStage::Vertex: programType = "vs_4_0"; break;
-		case ShaderStage::Fragment: programType = "ps_4_0"; break;
+		case SHADER_STAGE_VERTEX: programType = "vs_4_0"; break;
+		case SHADER_STAGE_FRAGMENT: programType = "ps_4_0"; break;
 		default:
 			*errorMessage = "Unknown shader stage";
 			return false;
@@ -235,7 +192,7 @@ const char *ShaderLanguageToString(ShaderLanguage lang) {
 }
 
 bool TestReinterpretShaders() {
-	Draw::Bugs bugs;
+	uint32_t bugs = 0;
 
 	ShaderLanguage languages[] = {
 #if PPSSPP_PLATFORM(WINDOWS)
@@ -259,7 +216,8 @@ bool TestReinterpretShaders() {
 			printf("=== %s ===\n\n", ShaderLanguageToString(languages[k]));
 		}
 
-		ShaderLanguageDesc desc(languages[k]);
+		ShaderLanguageDesc desc;
+		shader_language_init(&desc, languages[k]);
 
 		std::string errorMessage;
 
@@ -267,13 +225,15 @@ bool TestReinterpretShaders() {
 			for (int j = 0; j < 3; j++) {
 				if (i == j)
 					continue;  // useless shader!
-				ShaderWriter writer(buffer, desc, ShaderStage::Fragment);
-				GenerateReinterpretFragmentShader(writer, fmts[i], fmts[j]);
+				shader_writer_t writer;
+				Draw2DPipelineInfo info;
+				shader_writer_init(&writer, buffer, &desc, SHADER_STAGE_FRAGMENT, nullptr, 0, 0);
+				GenerateReinterpretFragmentShader(&writer, fmts[i], fmts[j], &info);
 				if (strlen(buffer) >= 8192) {
 					printf("Reinterpret fragment shader %d exceeded buffer:\n\n%s\n", (int)j, LineNumberString(buffer).c_str());
 					failed = true;
 				}
-				if (!TestCompileShader(buffer, languages[k], ShaderStage::Fragment, &errorMessage)) {
+				if (!TestCompileShader(buffer, languages[k], SHADER_STAGE_FRAGMENT, &errorMessage)) {
 					printf("Error compiling reinterpret fragment shader %d:\n\n%s\n\n%s\n", (int)j, LineNumberString(buffer).c_str(), errorMessage.c_str());
 					failed = true;
 				} else {
@@ -290,7 +250,7 @@ bool TestReinterpretShaders() {
 }
 
 bool TestStencilShaders() {
-	Draw::Bugs bugs;
+	uint32_t bugs = 0;
 
 	ShaderLanguage languages[] = {
 #if PPSSPP_PLATFORM(WINDOWS)
@@ -309,19 +269,20 @@ bool TestStencilShaders() {
 			printf("=== %s ===\n\n", ShaderLanguageToString(languages[k]));
 		}
 
-		ShaderLanguageDesc desc(languages[k]);
+		ShaderLanguageDesc desc;
+		shader_language_init(&desc, languages[k]);
 		std::string errorMessage;
 
 		// Generate all despite failures - it's only a few.
 		// Only use export on Vulkan, because GLSL_3xx is ES which doesn't support stencil export.
 		bool allowUseExport = languages[k] == ShaderLanguage::GLSL_VULKAN;
 		for (int useExport = 0; useExport <= (allowUseExport ? 1 : 0); ++useExport) {
-			GenerateStencilFs(buffer, desc, bugs, useExport == 1);
+			GenerateStencilFs(buffer, &desc, bugs, useExport == 1);
 			if (strlen(buffer) >= 8192) {
 				printf("Stencil fragment shader (useExport=%d) exceeded buffer:\n\n%s\n", useExport, LineNumberString(buffer).c_str());
 				failed = true;
 			}
-			if (!TestCompileShader(buffer, languages[k], ShaderStage::Fragment, &errorMessage)) {
+			if (!TestCompileShader(buffer, languages[k], SHADER_STAGE_FRAGMENT, &errorMessage)) {
 				printf("Error compiling stencil shader (useExport=%d):\n\n%s\n\n%s\n", useExport, LineNumberString(buffer).c_str(), errorMessage.c_str());
 				failed = true;
 			} else {
@@ -331,12 +292,12 @@ bool TestStencilShaders() {
 			}
 		}
 
-		GenerateStencilVs(buffer, desc);
+		GenerateStencilVs(buffer, &desc);
 		if (strlen(buffer) >= 8192) {
 			printf("Stencil vertex shader exceeded buffer:\n\n%s\n", LineNumberString(buffer).c_str());
 			failed = true;
 		}
-		if (!TestCompileShader(buffer, languages[k], ShaderStage::Vertex, &errorMessage)) {
+		if (!TestCompileShader(buffer, languages[k], SHADER_STAGE_VERTEX, &errorMessage)) {
 			printf("Error compiling stencil shader:\n\n%s\n\n%s\n", LineNumberString(buffer).c_str(), errorMessage.c_str());
 			failed = true;
 		} else {
@@ -351,7 +312,7 @@ bool TestStencilShaders() {
 }
 
 bool TestDepalShaders() {
-	Draw::Bugs bugs;
+	uint32_t bugs = 0;
 
 	ShaderLanguage languages[] = {
 #if PPSSPP_PLATFORM(WINDOWS)
@@ -369,7 +330,8 @@ bool TestDepalShaders() {
 			printf("=== %s ===\n\n", ShaderLanguageToString(languages[k]));
 		}
 
-		ShaderLanguageDesc desc(languages[k]);
+		ShaderLanguageDesc desc;
+		shader_language_init(&desc, languages[k]);
 		std::string errorMessage;
 
 		// TODO: Try some different configurations of the fragment shader.
@@ -383,14 +345,15 @@ bool TestDepalShaders() {
 		config.textureFormat = GE_TFMT_CLUT32;
 		config.depthUpperBits = 0;
 
-		ShaderWriter writer(buffer, desc, ShaderStage::Fragment);
-		GenerateDepalFs(writer, config);
+		shader_writer_t writer;
+		shader_writer_init(&writer, buffer, &desc, SHADER_STAGE_FRAGMENT, nullptr, 0, 0);
+		GenerateDepalFs(&writer, &config);
 		if (strlen(buffer) >= 8192) {
 			printf("Depal shader exceeded buffer:\n\n%s\n", LineNumberString(buffer).c_str());
 			delete[] buffer;
 			return false;
 		}
-		if (!TestCompileShader(buffer, languages[k], ShaderStage::Fragment, &errorMessage)) {
+		if (!TestCompileShader(buffer, languages[k], SHADER_STAGE_FRAGMENT, &errorMessage)) {
 			printf("Error compiling depal shader:\n\n%s\n\n%s\n", LineNumberString(buffer).c_str(), errorMessage.c_str());
 			delete[] buffer;
 			return false;
@@ -425,35 +388,27 @@ bool TestVertexShaders() {
 	int successes = 0;
 	int count = 700;
 
-	Draw::Bugs bugs;
+	uint32_t bugs = 0;
 
 	// Generate a bunch of random vertex shader IDs, try to generate shader source.
 	// Then compile it and check that it's ok.
 	for (int i = 0; i < count; i++) {
-		uint64_t id64 = rng.R64();
-		VShaderID id;
-		id.FromUint64(id64);
+		VShaderID id = rng.R64();
 
 		// The generated bits need some adjustment:
 
 		// If mode is through, we won't do hardware transform.
-		if (id.Bit(VS_BIT_IS_THROUGH)) {
-			id.SetBit(VS_BIT_USE_HW_TRANSFORM, 0);
+		if (shader_id_bit(id, VS_BIT_IS_THROUGH)) {
+			shader_id_set_bit(&id, VS_BIT_USE_HW_TRANSFORM, 0);
 		}
-		if (id.Bit(VS_BIT_VERTEX_RANGE_CULLING)) {
+		if (shader_id_bit(id, VS_BIT_VERTEX_RANGE_CULLING)) {
 			continue;
 		}
 
 		bool generateSuccess[numLanguages]{};
-		std::string genErrorString[numLanguages];
 
 		for (int j = 0; j < numLanguages; j++) {
-			generateSuccess[j] = GenerateVShader(id, buffer[j], languages[j], bugs, &genErrorString[j]);
-			if (!genErrorString[j].empty()) {
-				if (g_testLog) {
-					printf("%s\n", genErrorString[j].c_str());
-				}
-			}
+			generateSuccess[j] = GenerateVShader(id, buffer[j], languages[j], bugs);
 		}
 
 		for (int j = 0; j < numLanguages; j++) {
@@ -471,7 +426,7 @@ bool TestVertexShaders() {
 		for (int j = 0; j < numLanguages; j++) {
 			if (generateSuccess[j]) {
 				std::string errorMessage;
-				if (!TestCompileShader(buffer[j], languages[j], ShaderStage::Vertex, &errorMessage)) {
+				if (!TestCompileShader(buffer[j], languages[j], SHADER_STAGE_VERTEX, &errorMessage)) {
 					printf("Error compiling vertex shader %d:\n\n%s\n\nERROR: %s\n\n(end of error)\n\n", (int)j, LineNumberString(buffer[j]).c_str(), errorMessage.c_str());
 					for (int i = 0; i < numLanguages; i++) {
 						delete[] buffer[i];
@@ -503,32 +458,24 @@ bool TestFragmentShaders() {
 	int successes = 0;
 	int count = 300;
 
-	Draw::Bugs bugs;
+	uint32_t bugs = 0;
 
 	// Generate a bunch of random fragment shader IDs, try to generate shader source.
 	// Then compile it and check that it's ok.
 	for (int i = 0; i < count; i++) {
-		uint64_t id64 = rng.R64();
-		FShaderID id;
-		id.FromUint64(id64);
+		FShaderID id = rng.R64();
 
 		// bits we don't need to test because they are irrelevant on d3d11
-		id.SetBit(FS_BIT_NO_DEPTH_CANNOT_DISCARD_STENCIL, false);
+		shader_id_set_bit(&id, FS_BIT_NO_DEPTH_CANNOT_DISCARD_STENCIL, false);
 
 		// DX9 disabling:
-		if (static_cast<ReplaceAlphaType>(id.Bits(FS_BIT_STENCIL_TO_ALPHA, 2)) == ReplaceAlphaType::REPLACE_ALPHA_DUALSOURCE)
+		if (static_cast<ReplaceAlphaType>(shader_id_bits(id, FS_BIT_STENCIL_TO_ALPHA, 2)) == ReplaceAlphaType::REPLACE_ALPHA_DUALSOURCE)
 			continue;
 
 		bool generateSuccess[numLanguages]{};
-		std::string genErrorString[numLanguages];
 
 		for (int j = 0; j < numLanguages; j++) {
-			generateSuccess[j] = GenerateFShader(id, buffer[j], languages[j], bugs, &genErrorString[j]);
-			if (!genErrorString[j].empty()) {
-				if (g_testLog) {
-					printf("%s\n", genErrorString[j].c_str());
-				}
-			}
+			generateSuccess[j] = GenerateFShader(id, buffer[j], languages[j], bugs);
 			// We ignore the contents of the error string here, not even gonna try to compile if it errors.
 		}
 
@@ -547,7 +494,7 @@ bool TestFragmentShaders() {
 		for (int j = 0; j < numLanguages; j++) {
 			if (generateSuccess[j]) {
 				std::string errorMessage;
-				if (!TestCompileShader(buffer[j], languages[j], ShaderStage::Fragment, &errorMessage)) {
+				if (!TestCompileShader(buffer[j], languages[j], SHADER_STAGE_FRAGMENT, &errorMessage)) {
 					printf("Error compiling fragment shader %d:\n\n%s\n\nERROR: %s\n\n(end of error)\n\n", (int)j, LineNumberString(buffer[j]).c_str(), errorMessage.c_str());
 					for (int i = 0; i < numLanguages; i++) {
 						delete[] buffer[i];
@@ -569,7 +516,46 @@ bool TestFragmentShaders() {
 	return true;
 }
 
+// Nothing checks the size while a shader is written, so what is written has to fit where the core has it put.
+static bool TestShaderSizes() {
+	static char buffer[65536];
+
+	for (ShaderLanguage lang : { GLSL_1xx, GLSL_3xx, GLSL_VULKAN, HLSL_D3D11 }) {
+		ShaderLanguageDesc desc;
+		shader_writer_t writer;
+		shader_language_init(&desc, lang);
+		memset(desc.driverInfo, 'x', sizeof(desc.driverInfo) - 1);
+
+		shader_writer_init(&writer, buffer, &desc, SHADER_STAGE_FRAGMENT, nullptr, 0, 0);
+		GenerateDepthDownloadFs(&writer);
+		EXPECT_TRUE(strlen(buffer) < READBACK_SHADER_SIZE);
+		shader_writer_init(&writer, buffer, &desc, SHADER_STAGE_VERTEX, nullptr, 0, 0);
+		GenerateDepthDownloadVs(&writer);
+		EXPECT_TRUE(strlen(buffer) < READBACK_SHADER_SIZE);
+		GenerateStencilFs(buffer, &desc, ~0u, true);
+		EXPECT_TRUE(strlen(buffer) < READBACK_SHADER_SIZE);
+		GenerateStencilVs(buffer, &desc);
+		EXPECT_TRUE(strlen(buffer) < READBACK_SHADER_SIZE);
+		shader_writer_init(&writer, buffer, &desc, SHADER_STAGE_VERTEX, nullptr, 0, 0);
+		GenerateDraw2DVS(&writer);
+		EXPECT_TRUE(strlen(buffer) < READBACK_SHADER_SIZE);
+		for (int i = 0; i < VS_MAX_PRESET; i++) {
+			GeneratePresetVs(buffer, &desc, (VertexShaderPreset)i, true);
+			EXPECT_TRUE(strlen(buffer) < PRESET_SHADER_SIZE);
+		}
+		for (int i = 0; i < FS_MAX_PRESET; i++) {
+			GeneratePresetFs(buffer, &desc, (FragmentShaderPreset)i);
+			EXPECT_TRUE(strlen(buffer) < PRESET_SHADER_SIZE);
+		}
+	}
+	return true;
+}
+
 bool TestShaderGenerators() {
+	if (!TestShaderSizes()) {
+		return false;
+	}
+
 #if PPSSPP_PLATFORM(WINDOWS)
 	LoadD3DCompilerDynamic();
 #else

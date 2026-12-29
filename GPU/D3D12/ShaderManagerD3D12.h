@@ -47,7 +47,7 @@ public:
 	const UB_VS_Lights &LightBlock() const { return *lights_; }
 
 private:
-	D3D12GameShader *Lookup(uint32_t stage, const char *what, const std::string &description);
+	D3D12GameShader *Lookup(uint32_t stage, const char *what, uint64_t id);
 	void Clear();
 
 	pd3d12 *device_;
@@ -57,7 +57,7 @@ private:
 	char *codeBuffer_;
 	UB_VS_FS_Base *base_;
 	UB_VS_Lights *lights_;
-	FShaderID lastFSID_;
-	VShaderID lastVSID_;
+	FShaderID lastFSID_ = 0;
+	VShaderID lastVSID_ = 0;
 	bool warned_ = false;
 };

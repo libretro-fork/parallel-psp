@@ -16,10 +16,8 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include "Common/GPU/Shader.h"
-#include "Common/GPU/ShaderWriter.h"
 #include "Core/Config.h"
-#include "Core/Config.h"
-#include "GPU/Common/StencilCommon.h"
+#include "GPU/Common/Draw2DShaders.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/TextureCacheCommon.h"
@@ -88,86 +86,11 @@ struct StencilUB {
 	float stencilValue;
 };
 
-const UniformBufferDesc stencilUBDesc { sizeof(StencilUB), {
-	{ "stencilValue", -1, 0, UniformType::FLOAT1, 0 },
-} };
-
-// TODO: Merge this with UniformBufferDesc
-static const UniformDef uniforms[1] = {
-	{ "float", "stencilValue", 0 },
+static const UniformDesc stencilUniforms[] = {
+	{ "stencilValue", -1, 0, UNIFORM_FLOAT1, 0 },
 };
 
-static const InputDef inputs[1] = {
-	{ "vec2", "a_position", Draw::SEM_POSITION, }
-};
-
-static const VaryingDef varyings[1] = {
-	{ "vec2", "v_texcoord", Draw::SEM_TEXCOORD0, 0, "highp" },
-};
-
-static const SamplerDef samplers[1] = {
-	{ 0, "tex" },
-};
-
-void GenerateStencilFs(char *buffer, const ShaderLanguageDesc &lang, const Draw::Bugs &bugs, bool useExport) {
-	std::vector<const char *> extensions;
-	if (useExport)
-		extensions.push_back("#extension GL_ARB_shader_stencil_export : require");
-
-	ShaderWriter writer(buffer, lang, ShaderStage::Fragment, extensions);
-	if (lang.shaderLanguage == D3D9_TOKENS) {
-		writer.C("stencil");
-		return;
-	}
-	writer.HighPrecisionFloat();
-	writer.DeclareSamplers(samplers);
-
-	if (bugs.Has(Draw::Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI) || bugs.Has(Draw::Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO)) {
-		writer.C("layout (depth_unchanged) out float gl_FragDepth;\n");
-	}
-
-	writer.C("float roundAndScaleTo255f(in float x) { return floor(x * 255.99); }\n");
-
-	writer.BeginFSMain(uniforms, varyings);
-
-	writer.C("  vec4 index = ").SampleTexture2D("tex", "v_texcoord.xy").C(";\n");
-	writer.C("  vec4 outColor = index.aaaa;\n");  // Only care about a.
-	if (useExport) {
-		writer.C("  gl_FragStencilRefARB = int(roundAndScaleTo255f(index.a));\n");
-	} else {
-		writer.C("  float shifted = roundAndScaleTo255f(index.a) / roundAndScaleTo255f(stencilValue);\n");
-		// Bitwise operations on floats, ugh.
-		writer.C("  if (mod(floor(shifted), 2.0) < 0.99) DISCARD;\n");
-	}
-
-	if (bugs.Has(Draw::Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI) || bugs.Has(Draw::Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO)) {
-		writer.C("  gl_FragDepth = gl_FragCoord.z;\n");
-	}
-
-	writer.EndFSMain("outColor");
-}
-
-// This can probably be shared with some other shaders, like reinterpret or the future depth upload.
-void GenerateStencilVs(char *buffer, const ShaderLanguageDesc &lang) {
-	ShaderWriter writer(buffer, lang, ShaderStage::Vertex);
-	if (lang.shaderLanguage == D3D9_TOKENS) {
-		writer.C("screen");
-		return;
-	}
-
-	writer.BeginVSMain(lang.vertexIndex ? Slice<InputDef>::empty() : inputs, Slice<UniformDef>::empty(), varyings);
-
-	if (lang.vertexIndex) {
-		writer.C("  float x = float((gl_VertexIndex & 1) << 1);\n");
-		writer.C("  float y = float(gl_VertexIndex & 2);\n");
-		writer.C("  v_texcoord = vec2(x, y);\n");
-	} else {
-		writer.C("  v_texcoord = a_position * 2.0;\n");    // yes, this should be right. Should be 2.0 in the far corners.
-	}
-	writer.C("  gl_Position = vec4(v_texcoord * 2.0 - vec2(1.0, 1.0), 0.0, 1.0);\n");
-
-	writer.EndVSMain(varyings);
-}
+static const UniformBufferDesc stencilUBDesc = { sizeof(StencilUB), stencilUniforms, 1 };
 
 bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size, WriteStencil flags) {
 	using namespace Draw;
@@ -222,15 +145,13 @@ bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size,
 	if (!stencilWritePipeline_) {
 		const ShaderLanguageDesc &shaderLanguageDesc = draw_->GetShaderLanguageDesc();
 
-		char *fsCode = new char[8192];
-		char *vsCode = new char[8192];
-		GenerateStencilFs(fsCode, shaderLanguageDesc, draw_->GetBugs(), useExportShader);
-		GenerateStencilVs(vsCode, shaderLanguageDesc);
+		char fsCode[READBACK_SHADER_SIZE];
+		char vsCode[READBACK_SHADER_SIZE];
+		GenerateStencilFs(fsCode, &shaderLanguageDesc, draw_->GetBugs(), useExportShader);
+		GenerateStencilVs(vsCode, &shaderLanguageDesc);
 
-
-		ShaderModule *stencilUploadFs = draw_->CreateShaderModule(ShaderStage::Fragment, shaderLanguageDesc.shaderLanguage, (const uint8_t *)fsCode, strlen(fsCode), "stencil_fs");
-		ShaderModule *stencilUploadVs = draw_->CreateShaderModule(ShaderStage::Vertex, shaderLanguageDesc.shaderLanguage, (const uint8_t *)vsCode, strlen(vsCode), "stencil_vs");
-
+		ShaderModule *stencilUploadFs = draw_->CreateShaderModule(SHADER_STAGE_FRAGMENT, shaderLanguageDesc.shaderLanguage, (const uint8_t *)fsCode, strlen(fsCode), "stencil_fs");
+		ShaderModule *stencilUploadVs = draw_->CreateShaderModule(SHADER_STAGE_VERTEX, shaderLanguageDesc.shaderLanguage, (const uint8_t *)vsCode, strlen(vsCode), "stencil_vs");
 
 		InputLayoutDesc desc = {
 			8,
@@ -256,9 +177,6 @@ bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size,
 			inputLayout, stencilWrite, blendOff, rasterNoCull, &stencilUBDesc,
 		};
 		stencilWritePipeline_ = draw_->CreateGraphicsPipeline(stencilWriteDesc, "stencil_upload");
-
-		delete[] fsCode;
-		delete[] vsCode;
 
 		rasterNoCull->Release();
 		blendOff->Release();

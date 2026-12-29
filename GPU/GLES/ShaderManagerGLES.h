@@ -30,7 +30,6 @@
 
 class DrawEngineGLES;
 class Shader;
-struct ShaderLanguageDesc;
 
 
 class LinkedShader {
@@ -40,8 +39,8 @@ public:
 	LinkedShader(GLRenderManager *render, VShaderID VSID, Shader *vs, FShaderID FSID, Shader *fs, bool useHWTransform, bool preloading = false);
 	~LinkedShader();
 
-	void use(const ShaderID &VSID) const;
-	void UpdateUniforms(const ShaderID &VSID, const ShaderLanguageDesc &shaderLanguage, bool pixelMapped);
+	void use(VShaderID VSID) const;
+	void UpdateUniforms(VShaderID VSID, const ShaderLanguageDesc &shaderLanguage, bool pixelMapped);
 	void Delete();
 
 	GLRenderManager *render_;
@@ -132,22 +131,18 @@ class Shader {
 public:
 	Shader(const Shader &) = delete;
 	Shader &operator=(const Shader &) = delete;
-	Shader(GLRenderManager *render, const char *code, const std::string &desc, const ShaderDescGLES &params);
+	Shader(GLRenderManager *render, const char *code, const char *desc, const ShaderDescGLES &params);
 	~Shader();
 	GLRShader *shader;
 
 	bool UseHWTransform() const { return useHWTransform_; }  // only relevant for vtx shaders
-
-	std::string GetShaderString(DebugShaderStringType type, ShaderID id) const;
 
 	uint32_t GetAttrMask() const { return attrMask_; }
 	uint64_t GetUniformMask() const { return uniformMask_; }
 
 private:
 	GLRenderManager *render_;
-	std::string source_;
 	bool useHWTransform_;
-	bool isFragment_;
 	uint32_t attrMask_; // only used in vertex shaders
 	uint64_t uniformMask_;
 };

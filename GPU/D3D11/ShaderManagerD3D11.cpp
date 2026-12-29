@@ -33,8 +33,6 @@
 
 D3D11FragmentShader::D3D11FragmentShader(ID3D11Device *device, D3D_FEATURE_LEVEL featureLevel, FShaderID id, const char *code, bool useHWTransform)
 	: device_(device), useHWTransform_(useHWTransform), id_(id) {
-	source_ = code;
-
 	if (FAILED(CreatePixelShaderD3D11(device, code, strlen(code), featureLevel, 0, &module_)))
 		failed_ = true;
 }
@@ -42,37 +40,13 @@ D3D11FragmentShader::D3D11FragmentShader(ID3D11Device *device, D3D_FEATURE_LEVEL
 D3D11FragmentShader::~D3D11FragmentShader() {
 }
 
-std::string D3D11FragmentShader::GetShaderString(DebugShaderStringType type) const {
-	switch (type) {
-	case SHADER_STRING_SOURCE_CODE:
-		return source_;
-	case SHADER_STRING_SHORT_DESC:
-		return id_.Description();
-	default:
-		return "N/A";
-	}
-}
-
 D3D11VertexShader::D3D11VertexShader(ID3D11Device *device, D3D_FEATURE_LEVEL featureLevel, VShaderID id, const char *code, bool useHWTransform)
 	: device_(device), useHWTransform_(useHWTransform), id_(id) {
-	source_ = code;
-
 	if(FAILED(CreateVertexShaderD3D11(device, code, strlen(code), &bytecode_, featureLevel, 0, &module_)))
 		failed_ = true;
 }
 
 D3D11VertexShader::~D3D11VertexShader() {
-}
-
-std::string D3D11VertexShader::GetShaderString(DebugShaderStringType type) const {
-	switch (type) {
-	case SHADER_STRING_SOURCE_CODE:
-		return source_;
-	case SHADER_STRING_SHORT_DESC:
-		return id_.Description();
-	default:
-		return "N/A";
-	}
 }
 
 static constexpr size_t CODE_BUFFER_SIZE = 32768;
@@ -133,15 +107,15 @@ void ShaderManagerD3D11::Clear() {
 	}
 	fsCache_.clear();
 	vsCache_.clear();
-	lastFSID_.set_invalid();
-	lastVSID_.set_invalid();
+	lastFSID_ = SHADER_ID_INVALID;
+	lastVSID_ = SHADER_ID_INVALID;
 	gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 }
 
 void ShaderManagerD3D11::ClearShaders() {
 	Clear();
-	lastFSID_.set_invalid();
-	lastVSID_.set_invalid();
+	lastFSID_ = SHADER_ID_INVALID;
+	lastVSID_ = SHADER_ID_INVALID;
 	lastVShader_ = nullptr;
 	lastFShader_ = nullptr;
 	gstate_c_dirty(DIRTY_ALL_UNIFORMS);
@@ -152,7 +126,7 @@ uint64_t ShaderManagerD3D11::UpdateUniforms(bool useBufferedRendering, bool pixe
 	if (dirty != 0) {
 		D3D11_MAPPED_SUBRESOURCE map;
 		if (dirty & DIRTY_BASE_UNIFORMS) {
-			BaseUpdateUniforms(&ub_base, dirty, useBufferedRendering, pixelMapped);
+			BaseUpdateUniforms(&ub_base, dirty, pixelMapped);
 			// Map fails after device removal, and map.pData is garbage then.
 			if (SUCCEEDED(context_->Map(push_base.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) {
 				memcpy(map.pData, &ub_base, sizeof(ub_base));
@@ -179,19 +153,19 @@ void ShaderManagerD3D11::BindUniforms() {
 }
 
 void ShaderManagerD3D11::GetShaders(int prim, u32 vertexType, D3D11VertexShader **vshader, D3D11FragmentShader **fshader, const ComputedPipelineState &pipelineState, bool useHWTransform, ClipInfoFlags clipInfoFlags) {
-	VShaderID VSID;
-	FShaderID FSID;
+	VShaderID VSID = 0;
+	FShaderID FSID = 0;
 
 	if (gstate_c_is_dirty(DIRTY_VERTEXSHADER_STATE)) {
 		gstate_c_clean(DIRTY_VERTEXSHADER_STATE);
-		ComputeVertexShaderID(&VSID, vertexType, useHWTransform, clipInfoFlags);
+		VSID = ComputeVertexShaderID(vertexType, useHWTransform, clipInfoFlags);
 	} else {
 		VSID = lastVSID_;
 	}
 
 	if (gstate_c_is_dirty(DIRTY_FRAGMENTSHADER_STATE)) {
 		gstate_c_clean(DIRTY_FRAGMENTSHADER_STATE);
-		ComputeFragmentShaderID(&FSID, pipelineState, draw_->GetBugs(), clipInfoFlags);
+		FSID = ComputeFragmentShaderID(&pipelineState, draw_->GetBugs(), clipInfoFlags);
 	} else {
 		FSID = lastFSID_;
 	}
@@ -208,11 +182,10 @@ void ShaderManagerD3D11::GetShaders(int prim, u32 vertexType, D3D11VertexShader 
 	D3D11VertexShader *vs;
 	if (vsIter == vsCache_.end()) {
 		// Vertex shader not in cache. Let's compile it.
-		std::string genErrorString;
 		uint32_t attrMask;
 		uint64_t uniformMask;
-		VertexShaderFlags flags;
-		GenerateVertexShader(VSID, codeBuffer_, draw_->GetShaderLanguageDesc(), draw_->GetBugs(), &attrMask, &uniformMask, &flags, &genErrorString);
+		uint32_t flags;
+		GenerateVertexShader(VSID, codeBuffer_, &draw_->GetShaderLanguageDesc(), draw_->GetBugs(), &attrMask, &uniformMask, &flags, false);
 		// OutputDebugStringA(codeBuffer_);
 		vs = new D3D11VertexShader(device_, featureLevel_, VSID, codeBuffer_, useHWTransform);
 		vsCache_[VSID] = vs;
@@ -225,10 +198,9 @@ void ShaderManagerD3D11::GetShaders(int prim, u32 vertexType, D3D11VertexShader 
 	D3D11FragmentShader *fs;
 	if (fsIter == fsCache_.end()) {
 		// Fragment shader not in cache. Let's compile it.
-		std::string genErrorString;
 		uint64_t uniformMask;
-		FragmentShaderFlags flags;
-		GenerateFragmentShader(FSID, codeBuffer_, draw_->GetShaderLanguageDesc(), draw_->GetBugs(), &uniformMask, &flags, &genErrorString);
+		uint32_t flags;
+		GenerateFragmentShader(FSID, codeBuffer_, &draw_->GetShaderLanguageDesc(), draw_->GetBugs(), &uniformMask, &flags, false);
 		// OutputDebugStringA(codeBuffer_);
 		fs = new D3D11FragmentShader(device_, featureLevel_, FSID, codeBuffer_, useHWTransform);
 		fsCache_[FSID] = fs;
@@ -238,10 +210,10 @@ void ShaderManagerD3D11::GetShaders(int prim, u32 vertexType, D3D11VertexShader 
 
 	lastFSID_ = FSID;
 
-	_dbg_assert_(FSID.Bit(FS_BIT_FLATSHADE) == VSID.Bit(VS_BIT_FLATSHADE));
-	_dbg_assert_(FSID.Bit(FS_BIT_LMODE) == VSID.Bit(VS_BIT_LMODE));
-	_dbg_assert_(FSID.Bit(FS_BIT_MINMAX_DISCARD) == VSID.Bit(VS_BIT_FS_MINMAX_DISCARD));
-	_dbg_assert_(FSID.Bit(FS_BIT_DEPTH_CLAMP) == VSID.Bit(VS_BIT_FS_DEPTH_CLAMP));
+	_dbg_assert_(shader_id_bit(FSID, FS_BIT_FLATSHADE) == shader_id_bit(VSID, VS_BIT_FLATSHADE));
+	_dbg_assert_(shader_id_bit(FSID, FS_BIT_LMODE) == shader_id_bit(VSID, VS_BIT_LMODE));
+	_dbg_assert_(shader_id_bit(FSID, FS_BIT_MINMAX_DISCARD) == shader_id_bit(VSID, VS_BIT_FS_MINMAX_DISCARD));
+	_dbg_assert_(shader_id_bit(FSID, FS_BIT_DEPTH_CLAMP) == shader_id_bit(VSID, VS_BIT_FS_DEPTH_CLAMP));
 
 	lastVShader_ = vs;
 	lastFShader_ = fs;

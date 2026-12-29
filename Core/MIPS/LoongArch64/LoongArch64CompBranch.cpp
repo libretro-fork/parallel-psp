@@ -20,11 +20,7 @@
 
 // This file contains compilation for exits.
 //
-// All functions should have CONDITIONAL_DISABLE, so we can narrow things down to a file quickly.
-// Currently known non working ones should have DISABLE.  No flags because that's in IR already.
 
-// #define CONDITIONAL_DISABLE { CompIR_Generic(inst); return; }
-#define CONDITIONAL_DISABLE {}
 #define DISABLE { CompIR_Generic(inst); return; }
 #define INVALIDOP { CompIR_Generic(inst); return; }
 
@@ -34,16 +30,14 @@ using namespace LoongArch64Gen;
 using namespace LoongArch64JitConstants;
 
 void LoongArch64JitBackend::CompIR_Exit(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	LoongArch64Reg exitReg = INVALID_REG;
 	switch (inst.op) {
-	case IROp::ExitToConst:
+	case IROP_ExitToConst:
 		FlushAll();
 		WriteConstExit(inst.constant);
 		break;
 
-	case IROp::ExitToReg:
+	case IROP_ExitToReg:
 		exitReg = regs_.MapGPR(inst.src1);
 		FlushAll();
 		// TODO: If ever we don't read this back in dispatcherPCInSCRATCH1_, we should zero upper.
@@ -51,7 +45,7 @@ void LoongArch64JitBackend::CompIR_Exit(IRInst inst) {
 		QuickJ(R_RA, dispatcherPCInSCRATCH1_);
 		break;
 
-	case IROp::ExitToPC:
+	case IROP_ExitToPC:
 		FlushAll();
 		QuickJ(R_RA, dispatcherCheckCoreState_);
 		break;
@@ -63,25 +57,23 @@ void LoongArch64JitBackend::CompIR_Exit(IRInst inst) {
 }
 
 void LoongArch64JitBackend::CompIR_ExitIf(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	LoongArch64Reg lhs = INVALID_REG;
 	LoongArch64Reg rhs = INVALID_REG;
 	FixupBranch fixup;
 	switch (inst.op) {
-	case IROp::ExitToConstIfEq:
-	case IROp::ExitToConstIfNeq:
+	case IROP_ExitToConstIfEq:
+	case IROP_ExitToConstIfNeq:
 		regs_.Map(inst);
 		// We can't use SCRATCH1, which is destroyed by FlushAll()... but cheat and use R_RA.
 		NormalizeSrc12(inst, &lhs, &rhs, R_RA, SCRATCH2, true);
 		FlushAll();
 
 		switch (inst.op) {
-		case IROp::ExitToConstIfEq:
+		case IROP_ExitToConstIfEq:
 			fixup = BNE(lhs, rhs);
 			break;
 
-		case IROp::ExitToConstIfNeq:
+		case IROP_ExitToConstIfNeq:
 			fixup = BEQ(lhs, rhs);
 			break;
 
@@ -94,28 +86,28 @@ void LoongArch64JitBackend::CompIR_ExitIf(IRInst inst) {
 		SetJumpTarget(fixup);
 		break;
 
-	case IROp::ExitToConstIfGtZ:
-	case IROp::ExitToConstIfGeZ:
-	case IROp::ExitToConstIfLtZ:
-	case IROp::ExitToConstIfLeZ:
+	case IROP_ExitToConstIfGtZ:
+	case IROP_ExitToConstIfGeZ:
+	case IROP_ExitToConstIfLtZ:
+	case IROP_ExitToConstIfLeZ:
 		regs_.Map(inst);
 		NormalizeSrc1(inst, &lhs, SCRATCH2, true);
 		FlushAll();
 
 		switch (inst.op) {
-		case IROp::ExitToConstIfGtZ:
+		case IROP_ExitToConstIfGtZ:
 			fixup = BGE(R_ZERO, lhs);
 			break;
 
-		case IROp::ExitToConstIfGeZ:
+		case IROP_ExitToConstIfGeZ:
 			fixup = BLT(lhs, R_ZERO);
 			break;
 
-		case IROp::ExitToConstIfLtZ:
+		case IROP_ExitToConstIfLtZ:
 			fixup = BGE(lhs, R_ZERO);
 			break;
 
-		case IROp::ExitToConstIfLeZ:
+		case IROP_ExitToConstIfLeZ:
 			fixup = BLT(R_ZERO, lhs);
 			break;
 
@@ -128,11 +120,6 @@ void LoongArch64JitBackend::CompIR_ExitIf(IRInst inst) {
 		SetJumpTarget(fixup);
 		break;
 
-	case IROp::ExitToConstIfFpTrue:
-	case IROp::ExitToConstIfFpFalse:
-		// Note: not used.
-		DISABLE;
-		break;
 
 	default:
 		INVALIDOP;

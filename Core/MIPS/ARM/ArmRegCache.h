@@ -18,6 +18,7 @@
 #pragma once
 
 #include "Core/MIPS/MIPS.h"
+#include "Core/MIPS/JitCommon/JitState.h"
 #include "ArmEmitter.h"
 
 namespace ArmJitConstants {
@@ -58,7 +59,6 @@ enum {
 // R11 = base pointer
 // R14 = scratch (actually LR)
 
-
 typedef int MIPSReg;
 
 struct RegARM {
@@ -76,14 +76,9 @@ struct RegMIPS {
 	// If loc == ML_MEM, it's back in its location in the CPU context struct.
 };
 
-namespace MIPSComp {
-	struct JitOptions;
-	struct JitState;
-}
-
 class ArmRegCache {
 public:
-	ArmRegCache(MIPSState *mipsState, MIPSComp::JitState *js, MIPSComp::JitOptions *jo);
+	ArmRegCache(MIPSState *mipsState, JitState *js, JitOptions *jo);
 	~ArmRegCache() {}
 
 	void Init(ArmGen::ARMXEmitter *emitter);
@@ -137,8 +132,8 @@ private:
 		
 	MIPSState *mips_;
 	ArmGen::ARMXEmitter *emit_;
-	MIPSComp::JitState *js_;
-	MIPSComp::JitOptions *jo_;
+	JitState *js_;
+	JitOptions *jo_;
 	u32 compilerPC_;
 
 	enum {

@@ -29,7 +29,7 @@
 using namespace LoongArch64Gen;
 using namespace LoongArch64JitConstants;
 
-LoongArch64RegCache::LoongArch64RegCache(MIPSComp::JitOptions *jo)
+LoongArch64RegCache::LoongArch64RegCache(JitOptions *jo)
 	: IRNativeRegCacheBase(jo) {
 	// The V(LSX) regs overlap F regs, so we just use one slot.
 	config_.totalNativeRegs = NUM_LAGPR + NUM_LAFPR;

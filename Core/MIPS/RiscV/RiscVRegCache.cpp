@@ -29,7 +29,7 @@
 using namespace RiscVGen;
 using namespace RiscVJitConstants;
 
-RiscVRegCache::RiscVRegCache(MIPSComp::JitOptions *jo)
+RiscVRegCache::RiscVRegCache(JitOptions *jo)
 	: IRNativeRegCacheBase(jo) {
 	// TODO: Update these when using RISC-V V.
 	config_.totalNativeRegs = NUM_RVGPR + NUM_RVFPR;

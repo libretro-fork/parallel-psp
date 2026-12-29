@@ -23,11 +23,7 @@
 
 // This file contains compilation for basic PC/downcount accounting, syscalls, debug funcs, etc.
 //
-// All functions should have CONDITIONAL_DISABLE, so we can narrow things down to a file quickly.
-// Currently known non working ones should have DISABLE.  No flags because that's in IR already.
 
-// #define CONDITIONAL_DISABLE { CompIR_Generic(inst); return; }
-#define CONDITIONAL_DISABLE {}
 #define DISABLE { CompIR_Generic(inst); return; }
 #define INVALIDOP { CompIR_Generic(inst); return; }
 
@@ -37,16 +33,14 @@ using namespace RiscVGen;
 using namespace RiscVJitConstants;
 
 void RiscVJitBackend::CompIR_Basic(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::SetConst:
+	case IROP_SetConst:
 		// Sign extend all constants.  We get 0xFFFFFFFF sometimes, and it's more work to truncate.
 		// The register only holds 32 bits in the end anyway.
 		regs_.SetGPRImm(inst.dest, (int32_t)inst.constant);
 		break;
 
-	case IROp::SetConstF:
+	case IROP_SetConstF:
 		regs_.Map(inst);
 		if (inst.constant == 0)
 			FCVT(FConv::S, FConv::W, regs_.F(inst.dest), R_ZERO);
@@ -54,7 +48,7 @@ void RiscVJitBackend::CompIR_Basic(IRInst inst) {
 			QuickFLI(32, regs_.F(inst.dest), inst.constant, SCRATCH1);
 		break;
 
-	case IROp::Downcount:
+	case IROP_Downcount:
 		if (inst.constant <= 2048) {
 			ADDI(DOWNCOUNTREG, DOWNCOUNTREG, -(s32)inst.constant);
 		} else {
@@ -63,12 +57,12 @@ void RiscVJitBackend::CompIR_Basic(IRInst inst) {
 		}
 		break;
 
-	case IROp::SetPC:
+	case IROP_SetPC:
 		regs_.Map(inst);
 		MovToPC(regs_.R(inst.src1));
 		break;
 
-	case IROp::SetPCConst:
+	case IROP_SetPCConst:
 		LI(SCRATCH1, inst.constant, SCRATCH2);
 		MovToPC(SCRATCH1);
 		break;
@@ -80,37 +74,35 @@ void RiscVJitBackend::CompIR_Basic(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_Transfer(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::SetCtrlVFPU:
+	case IROP_SetCtrlVFPU:
 		regs_.SetGPRImm(IRREG_VFPU_CTRL_BASE + inst.dest, inst.constant);
 		break;
 
-	case IROp::SetCtrlVFPUReg:
+	case IROP_SetCtrlVFPUReg:
 		regs_.Map(inst);
 		MV(regs_.R(IRREG_VFPU_CTRL_BASE + inst.dest), regs_.R(inst.src1));
 		regs_.MarkGPRDirty(IRREG_VFPU_CTRL_BASE + inst.dest, regs_.IsNormalized32(inst.src1));
 		break;
 
-	case IROp::SetCtrlVFPUFReg:
+	case IROP_SetCtrlVFPUFReg:
 		regs_.Map(inst);
 		FMV(FMv::X, FMv::W, regs_.R(IRREG_VFPU_CTRL_BASE + inst.dest), regs_.F(inst.src1));
 		regs_.MarkGPRDirty(IRREG_VFPU_CTRL_BASE + inst.dest, true);
 		break;
 
-	case IROp::FpCondFromReg:
+	case IROP_FpCondFromReg:
 		regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::NOINIT } });
 		MV(regs_.R(IRREG_FPCOND), regs_.R(inst.src1));
 		break;
 
-	case IROp::FpCondToReg:
+	case IROP_FpCondToReg:
 		regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::INIT } });
 		MV(regs_.R(inst.dest), regs_.R(IRREG_FPCOND));
 		regs_.MarkGPRDirty(inst.dest, regs_.IsNormalized32(IRREG_FPCOND));
 		break;
 
-	case IROp::FpCtrlFromReg:
+	case IROP_FpCtrlFromReg:
 		regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::NOINIT } });
 		LI(SCRATCH1, 0x0181FFFF);
 		AND(SCRATCH1, regs_.R(inst.src1), SCRATCH1);
@@ -125,7 +117,7 @@ void RiscVJitBackend::CompIR_Transfer(IRInst inst) {
 		regs_.MarkGPRDirty(IRREG_FPCOND, true);
 		break;
 
-	case IROp::FpCtrlToReg:
+	case IROP_FpCtrlToReg:
 		regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::INIT } });
 		// Load fcr31 and clear the fpcond bit.
 		LW(SCRATCH1, CTXREG, IRREG_FCR31 * 4);
@@ -146,13 +138,13 @@ void RiscVJitBackend::CompIR_Transfer(IRInst inst) {
 		regs_.MarkGPRDirty(inst.dest, true);
 		break;
 
-	case IROp::VfpuCtrlToReg:
+	case IROP_VfpuCtrlToReg:
 		regs_.Map(inst);
 		MV(regs_.R(inst.dest), regs_.R(IRREG_VFPU_CTRL_BASE + inst.src1));
 		regs_.MarkGPRDirty(inst.dest, regs_.IsNormalized32(IRREG_VFPU_CTRL_BASE + inst.src1));
 		break;
 
-	case IROp::FMovFromGPR:
+	case IROP_FMovFromGPR:
 		if (regs_.IsGPRImm(inst.src1) && regs_.GetGPRImm(inst.src1) == 0) {
 			regs_.MapFPR(inst.dest, MIPSMap::NOINIT);
 			FCVT(FConv::S, FConv::W, regs_.F(inst.dest), R_ZERO);
@@ -162,7 +154,7 @@ void RiscVJitBackend::CompIR_Transfer(IRInst inst) {
 		}
 		break;
 
-	case IROp::FMovToGPR:
+	case IROP_FMovToGPR:
 		regs_.Map(inst);
 		FMV(FMv::X, FMv::W, regs_.R(inst.dest), regs_.F(inst.src1));
 		regs_.MarkGPRDirty(inst.dest, true);
@@ -175,10 +167,8 @@ void RiscVJitBackend::CompIR_Transfer(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_System(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::Syscall:
+	case IROP_Syscall:
 		FlushAll();
 		SaveStaticRegisters();
 
@@ -214,7 +204,7 @@ void RiscVJitBackend::CompIR_System(IRInst inst) {
 		// This is always followed by an ExitToPC, where we check coreState.
 		break;
 
-	case IROp::SyscallUnresolved:
+	case IROP_SyscallUnresolved:
 		FlushAll();
 		SaveStaticRegisters();
 		WriteDebugProfilerStatus(IRProfilerStatus::SYSCALL);
@@ -224,7 +214,7 @@ void RiscVJitBackend::CompIR_System(IRInst inst) {
 		LoadStaticRegisters();
 		break;
 
-	case IROp::CallReplacement:
+	case IROP_CallReplacement:
 		FlushAll();
 		SaveStaticRegisters();
 		WriteDebugProfilerStatus(IRProfilerStatus::REPLACEMENT);
@@ -241,7 +231,7 @@ void RiscVJitBackend::CompIR_System(IRInst inst) {
 		SUB(DOWNCOUNTREG, DOWNCOUNTREG, X10);
 		break;
 
-	case IROp::Break:
+	case IROP_Break:
 		FlushAll();
 		// This doesn't naturally have restore/apply around it.
 		RestoreRoundingMode(true);
@@ -262,13 +252,11 @@ void RiscVJitBackend::CompIR_System(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_ValidateAddress(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::ValidateAddress8:
-	case IROp::ValidateAddress16:
-	case IROp::ValidateAddress32:
-	case IROp::ValidateAddress128:
+	case IROP_ValidateAddress8:
+	case IROP_ValidateAddress16:
+	case IROP_ValidateAddress32:
+	case IROP_ValidateAddress128:
 		CompIR_Generic(inst);
 		break;
 

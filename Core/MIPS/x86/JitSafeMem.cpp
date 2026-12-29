@@ -21,7 +21,7 @@
 
 #include "Core/Config.h"
 #include "Core/MemMapC.h"
-#include "Core/MIPS/JitCommon/JitCommon.h"
+#include "Core/MIPS/JitCommon/JitNative.h"
 #include "Core/MIPS/MIPSAnalyst.h"
 #include "Core/MIPS/x86/Jit.h"
 #include "Core/MIPS/x86/JitSafeMem.h"
@@ -347,7 +347,7 @@ void JitSafeMem::Finish()
 {
 	// ReadOrException_U32/etc. may have tripped coreState.
 	if (needsCheck_ && !g_Config.bIgnoreBadMemAccess)
-		jit_->js.afterOp |= JitState::AFTER_CORE_STATE;
+		jit_->js.afterOp |= JIT_AFTER_CORE_STATE;
 	if (needsSkip_)
 		jit_->SetJumpTarget(skip_);
 	for (auto it = skipChecks_.begin(), end = skipChecks_.end(); it != end; ++it)

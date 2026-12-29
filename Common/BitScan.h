@@ -42,3 +42,22 @@ static INLINE int clz32(u32 value)
 {
 	return value ? clz32_nonzero(value) : 32;
 }
+
+/* The shift can be anything, its low 5 bits are used. */
+static INLINE u32 rotate_right32(u32 x, u32 shift)
+{
+	return (x >> (shift & 31)) | (x << ((0 - shift) & 31));
+}
+
+static INLINE u32 swap_bytes32(u32 v)
+{
+	return (v << 24) | ((v & 0xFF00) << 8) | ((v >> 8) & 0xFF00) | (v >> 24);
+}
+
+static INLINE u32 reverse_bits32(u32 v)
+{
+	v = ((v >> 1) & 0x55555555) | ((v & 0x55555555) << 1);
+	v = ((v >> 2) & 0x33333333) | ((v & 0x33333333) << 2);
+	v = ((v >> 4) & 0x0F0F0F0F) | ((v & 0x0F0F0F0F) << 4);
+	return swap_bytes32(v);
+}

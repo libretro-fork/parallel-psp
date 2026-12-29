@@ -30,7 +30,7 @@
 #include "Core/CoreTimingC.h"
 #include "Common/MemoryUtil.h"
 
-#include "Core/MIPS/JitCommon/JitCommon.h"
+#include "Core/MIPS/JitCommon/JitNative.h"
 #include "Core/MIPS/x86/Jit.h"
 
 using namespace Gen;
@@ -186,8 +186,7 @@ void Jit::GenerateFixedCode(JitOptions &jo) {
 
 			//Ok, no block, let's jit
 			RestoreRoundingMode(true);
-			LEA(PTRBITS, ECX, MDisp(CTXREG, -(s32)offsetof(MIPSState, f[0])));  // Adjust to get the real pointer.
-			ABI_CallFunctionR(reinterpret_cast<void *>(&MIPSComp::JitAt), ECX);
+			ABI_CallFunction((const void *)&jit_compile_at_pc);
 			ApplyRoundingMode(true);
 			JMP(dispatcherNoCheck, true); // Let's just dispatch again, we'll enter the block since we know it's there.
 

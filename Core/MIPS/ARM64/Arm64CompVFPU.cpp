@@ -15,6 +15,8 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#include <vector>
+
 #include "ppsspp_config.h"
 #if PPSSPP_ARCH(ARM64)
 
@@ -35,11 +37,6 @@
 #include "Core/MIPS/ARM64/Arm64Jit.h"
 #include "Core/MIPS/ARM64/Arm64RegCache.h"
 
-// All functions should have CONDITIONAL_DISABLE, so we can narrow things down to a file quickly.
-// Currently known non working ones should have DISABLE.
-
-// #define CONDITIONAL_DISABLE(flag) { fpr.ReleaseSpillLocksAndDiscardTemps(); Comp_Generic(op); return; }
-#define CONDITIONAL_DISABLE(flag) if (jo.Disabled(JitDisable::flag)) { Comp_Generic(op); return; }
 #define DISABLE { fpr.ReleaseSpillLocksAndDiscardTemps(); Comp_Generic(op); return; }
 
 #define _RS MIPS_GET_RS(op)
@@ -109,21 +106,20 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_VPFX(MIPSOpcode op)	{
-		CONDITIONAL_DISABLE(VFPU_XFER);
 		int data = op & 0xFFFFF;
 		int regnum = (op >> 24) & 3;
 		switch (regnum) {
 		case 0:  // S
 			js.prefixS = data;
-			js.prefixSFlag = JitState::PREFIX_KNOWN_DIRTY;
+			js.prefixSFlag = JIT_PREFIX_KNOWN_DIRTY;
 			break;
 		case 1:  // T
 			js.prefixT = data;
-			js.prefixTFlag = JitState::PREFIX_KNOWN_DIRTY;
+			js.prefixTFlag = JIT_PREFIX_KNOWN_DIRTY;
 			break;
 		case 2:  // D
 			js.prefixD = data & 0x00000FFF;
-			js.prefixDFlag = JitState::PREFIX_KNOWN_DIRTY;
+			js.prefixDFlag = JIT_PREFIX_KNOWN_DIRTY;
 			break;
 		default:
 			ERROR_LOG(Log::CPU, "VPFX - bad regnum %i : data=%08x", regnum, data);
@@ -192,7 +188,7 @@ namespace MIPSComp {
 		int n = GetNumVectorElements(sz);
 		for (int i = 0; i < n; i++) {
 			// Hopefully this is rare, we'll just write it into a reg we drop.
-			if (js.VfpuWriteMask(i))
+			if (js_masks_lane(&js, i))
 				regs[i] = fpr.GetTempV();
 		}
 	}
@@ -203,7 +199,7 @@ namespace MIPSComp {
 
 		int n = GetNumVectorElements(sz);
 		for (int i = 0; i < n; i++) {
-			if (js.VfpuWriteMask(i))
+			if (js_masks_lane(&js, i))
 				continue;
 
 			int sat = (js.prefixD >> (i * 2)) & 3;
@@ -228,8 +224,6 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_SV(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(LSU_VFPU);
-
 		if (js.kernelMode) {
 			// Send all memory accesses to the interpreter in kernel mode.
 			// TODO: Do something faster - but it hardly matters, currently this is VSH-only.
@@ -317,8 +311,6 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_SVQ(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(LSU_VFPU);
-
 		if (js.kernelMode) {
 			// Send all memory accesses to the interpreter in kernel mode.
 			// TODO: Do something faster - but it hardly matters, currently this is VSH-only.
@@ -414,9 +406,8 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_VVectorInit(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
 		// vzero/vone are vmov with a constant forced into the S prefix, so a pending one changes them.
-		if (js.HasUnknownPrefix() || js.HasSPrefix()) {
+		if (js_has_unknown_prefix(&js) || js_has_s_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -448,9 +439,8 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_VIdt(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
 		// Like vone, a pending S prefix changes the result.
-		if (js.HasUnknownPrefix() || js.HasSPrefix()) {
+		if (js_has_unknown_prefix(&js) || js_has_s_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -484,8 +474,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_VMatrixInit(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			// Don't think matrix init ops care about prefixes.
 			// DISABLE;
 		}
@@ -531,8 +520,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_VHdp(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -573,8 +561,7 @@ namespace MIPSComp {
 	alignas(16) static const float vavg_table[4] = { 1.0f, 1.0f / 2.0f, 1.0f / 3.0f, 1.0f / 4.0f };
 
 	void Arm64Jit::Comp_Vhoriz(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix() || !IsPrefixWithinSize(js.prefixS, op) || js.HasTPrefix()) {
+		if (js_has_unknown_prefix(&js) || !IsPrefixWithinSize(js.prefixS, op) || js_has_t_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -615,8 +602,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_VDot(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -651,12 +637,11 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_VecDo3(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix() || !IsPrefixWithinSize(js.prefixS, op) || !IsPrefixWithinSize(js.prefixT, op)) {
+		if (js_has_unknown_prefix(&js) || !IsPrefixWithinSize(js.prefixS, op) || !IsPrefixWithinSize(js.prefixT, op)) {
 			DISABLE;
 		}
 		// vdiv applies the prefixes to its last lane only, from position 0.
-		if (((op >> 23) & 7) == 7 && GetVecSize(op) != V_Single && !js.HasNoPrefix()) {
+		if (((op >> 23) & 7) == 7 && GetVecSize(op) != V_Single && !js_has_no_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -808,8 +793,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_VV2Op(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -822,13 +806,13 @@ namespace MIPSComp {
 		} else if (optype == 1 || optype == 2) {
 			// vabs and vneg are vmov with the abs/negate bit forced on, so a negate in the S prefix
 			// doesn't negate twice. D prefix is fine for these, and used sometimes.
-			if (js.HasSPrefix())
+			if (js_has_s_prefix(&js))
 				DISABLE;
-		} else if (optype == 5 && js.HasDPrefix()) {
+		} else if (optype == 5 && js_has_d_prefix(&js)) {
 			// vsat1 doesn't apply the D saturation.
 			DISABLE;
 		}
-		if (optype >= 16 && !js.HasNoPrefix()) {
+		if (optype >= 16 && !js_has_no_prefix(&js)) {
 			// These apply the S and D prefixes to their last lane only, from prefix position 0.
 			// That's the whole vector for a single, so only that case is handled here.
 			if (GetVecSize(op) != V_Single)
@@ -841,7 +825,7 @@ namespace MIPSComp {
 		}
 
 		// Pre-processing: Eliminate silly no-op VMOVs, common in Wipeout Pure
-		if (optype == 0 && _VS == _VD && js.HasNoPrefix()) {
+		if (optype == 0 && _VS == _VD && js_has_no_prefix(&js)) {
 			return;
 		}
 
@@ -955,7 +939,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::CompVV2OpCall(MIPSOpcode op) {
-		if (js.HasSPrefix()) {
+		if (js_has_s_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -1022,8 +1006,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Vi2f(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -1069,8 +1052,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Vh2f(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix() || js.HasSPrefix()) {
+		if (js_has_unknown_prefix(&js) || js_has_s_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -1114,8 +1096,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Vf2i(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix() || !IsPrefixWithinSize(js.prefixS, op) || (js.prefixD & 0xFF) != 0) {
+		if (js_has_unknown_prefix(&js) || !IsPrefixWithinSize(js.prefixS, op) || (js.prefixD & 0xFF) != 0) {
 			DISABLE;
 		}
 		if (((op >> 21) & 0x1C) != 0x10) {
@@ -1176,7 +1157,6 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Mftv(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
 		int imm = op & 0xFF;
 		MIPSGPReg rt = _RT;
 		switch ((op >> 21) & 0x1f) {
@@ -1256,13 +1236,13 @@ namespace MIPSComp {
 				// TODO: Optimization if rt is Imm?
 				// Set these BEFORE disable!
 				if (imm - 128 == VFPU_CTRL_SPREFIX) {
-					js.prefixSFlag = JitState::PREFIX_UNKNOWN;
+					js.prefixSFlag = JIT_PREFIX_UNKNOWN;
 					js.blockWrotePrefixes = true;
 				} else if (imm - 128 == VFPU_CTRL_TPREFIX) {
-					js.prefixTFlag = JitState::PREFIX_UNKNOWN;
+					js.prefixTFlag = JIT_PREFIX_UNKNOWN;
 					js.blockWrotePrefixes = true;
 				} else if (imm - 128 == VFPU_CTRL_DPREFIX) {
-					js.prefixDFlag = JitState::PREFIX_UNKNOWN;
+					js.prefixDFlag = JIT_PREFIX_UNKNOWN;
 					js.blockWrotePrefixes = true;
 				}
 			} else {
@@ -1279,8 +1259,6 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Vmfvc(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
-
 		int vd = _VD;
 		int imm = (op >> 8) & 0x7F;
 		if (imm < VFPU_CTRL_MAX) {
@@ -1302,8 +1280,6 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Vmtvc(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
-
 		int vs = _VS;
 		int imm = op & 0x7F;
 		if (imm < VFPU_CTRL_MAX) {
@@ -1318,21 +1294,20 @@ namespace MIPSComp {
 			fpr.ReleaseSpillLocksAndDiscardTemps();
 
 			if (imm == VFPU_CTRL_SPREFIX) {
-				js.prefixSFlag = JitState::PREFIX_UNKNOWN;
+				js.prefixSFlag = JIT_PREFIX_UNKNOWN;
 				js.blockWrotePrefixes = true;
 			} else if (imm == VFPU_CTRL_TPREFIX) {
-				js.prefixTFlag = JitState::PREFIX_UNKNOWN;
+				js.prefixTFlag = JIT_PREFIX_UNKNOWN;
 				js.blockWrotePrefixes = true;
 			} else if (imm == VFPU_CTRL_DPREFIX) {
-				js.prefixDFlag = JitState::PREFIX_UNKNOWN;
+				js.prefixDFlag = JIT_PREFIX_UNKNOWN;
 				js.blockWrotePrefixes = true;
 			}
 		}
 	}
 
 	void Arm64Jit::Comp_Vmmov(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_MTX_VMMOV);
-		if (!js.HasNoPrefix()) {
+		if (!js_has_no_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -1369,9 +1344,8 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_VScl(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
 		// The T prefix is applied oddly here, the interpreter knows how.
-		if (js.HasUnknownPrefix() || !IsPrefixWithinSize(js.prefixS, op) || js.HasTPrefix()) {
+		if (js_has_unknown_prefix(&js) || !IsPrefixWithinSize(js.prefixS, op) || js_has_t_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -1419,8 +1393,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Vmmul(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_MTX_VMMUL);
-		if (!js.HasNoPrefix()) {
+		if (!js_has_no_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -1460,8 +1433,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Vmscl(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_MTX_VMSCL);
-		if (!js.HasNoPrefix()) {
+		if (!js_has_no_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -1491,8 +1463,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Vtfm(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_MTX_VTFM);
-		if (!js.HasNoPrefix()) {
+		if (!js_has_no_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -1556,8 +1527,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_VCrs(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix() || js.HasSPrefix() || js.HasTPrefix()) {
+		if (js_has_unknown_prefix(&js) || js_has_s_prefix(&js) || js_has_t_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -1589,8 +1559,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_VDet(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix() || !IsPrefixWithinSize(js.prefixS, op) || js.HasTPrefix()) {
+		if (js_has_unknown_prefix(&js) || !IsPrefixWithinSize(js.prefixS, op) || js_has_t_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -1619,8 +1588,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Vi2x(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix())
+		if (js_has_unknown_prefix(&js))
 			DISABLE;
 
 		int bits = ((op >> 16) & 2) == 0 ? 8 : 16; // vi2uc/vi2c (0/1), vi2us/vi2s (2/3)
@@ -1688,8 +1656,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Vx2i(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix() || js.HasSPrefix())
+		if (js_has_unknown_prefix(&js) || js_has_s_prefix(&js))
 			DISABLE;
 
 		int bits = ((op >> 16) & 2) == 0 ? 8 : 16; // vuc2i/vc2i (0/1), vus2i/vs2i (2/3)
@@ -1783,8 +1750,7 @@ namespace MIPSComp {
 
 	void Arm64Jit::Comp_VCrossQuat(MIPSOpcode op) {
 		// This op does not support prefixes anyway.
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (!js.HasNoPrefix())
+		if (!js_has_no_prefix(&js))
 			DISABLE;
 
 		VectorSize sz = GetVecSize(op);
@@ -1868,8 +1834,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Vcmp(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_COMP);
-		if (js.HasUnknownPrefix())
+		if (js_has_unknown_prefix(&js))
 			DISABLE;
 
 		VectorSize sz = GetVecSize(op);
@@ -2041,8 +2006,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Vcmov(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_COMP);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -2092,8 +2056,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Viim(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -2109,8 +2072,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Vfim(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -2128,8 +2090,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Vcst(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -2196,9 +2157,8 @@ namespace MIPSComp {
 	// calling the math library.
 	void Arm64Jit::Comp_VRot(MIPSOpcode op) {
 		// VRot probably doesn't accept prefixes anyway.
-		CONDITIONAL_DISABLE(VFPU_VEC);
 		// The prefixes apply to the sine but never to the cosine; leave that to the interpreter.
-		if (!js.HasNoPrefix()) {
+		if (!js_has_no_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -2264,8 +2224,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Vsgn(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix() || !IsPrefixWithinSize(js.prefixS, op) || js.HasTPrefix()) {
+		if (js_has_unknown_prefix(&js) || !IsPrefixWithinSize(js.prefixS, op) || js_has_t_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -2313,8 +2272,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Vocp(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -2361,8 +2319,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_ColorConv(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix() || !IsPrefixWithinSize(js.prefixS, op) || js.HasTPrefix()) {
+		if (js_has_unknown_prefix(&js) || !IsPrefixWithinSize(js.prefixS, op) || js_has_t_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -2433,8 +2390,7 @@ namespace MIPSComp {
 	}
 
 	void Arm64Jit::Comp_Vbfy(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix() || !IsPrefixWithinSize(js.prefixS, op) || js.HasTPrefix() || (js.prefixS & VFPU_NEGATE(1, 1, 1, 1)) != 0) {
+		if (js_has_unknown_prefix(&js) || !IsPrefixWithinSize(js.prefixS, op) || js_has_t_prefix(&js) || (js.prefixS & VFPU_NEGATE(1, 1, 1, 1)) != 0) {
 			DISABLE;
 		}
 

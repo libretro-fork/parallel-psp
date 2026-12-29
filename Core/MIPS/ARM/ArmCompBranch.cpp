@@ -73,7 +73,7 @@ void ArmJit::BranchRSRTComp(MIPSOpcode op, CCFlags cc, bool likely)
 	MIPSGPReg rs = _RS;
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
-	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), false, likely);
+	BranchInfo branchInfo = branch_info(GetCompilerPC(), op, false, likely);
 	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op, branchInfo.delaySlotOp, rt, rs);
 	CONDITIONAL_NICE_DELAYSLOT;
 
@@ -97,7 +97,7 @@ void ArmJit::BranchRSRTComp(MIPSOpcode op, CCFlags cc, bool likely)
 
 	js.downcountAmount += mips_op_cycles(branchInfo.delaySlotOp);
 
-	u32 notTakenTarget = ResolveNotTakenTarget(branchInfo);
+	u32 notTakenTarget = branch_not_taken_target(&branchInfo);
 	if (immBranch) {
 		// Continuing is handled above, this is just static jumping.
 		if (immBranchTaken || !likely)
@@ -181,7 +181,7 @@ void ArmJit::BranchRSZeroComp(MIPSOpcode op, CCFlags cc, bool andLink, bool like
 	MIPSGPReg rs = _RS;
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
-	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), andLink, likely);
+	BranchInfo branchInfo = branch_info(GetCompilerPC(), op, andLink, likely);
 	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op, branchInfo.delaySlotOp, rs, MIPS_REG_ZERO);
 	CONDITIONAL_NICE_DELAYSLOT;
 
@@ -206,7 +206,7 @@ void ArmJit::BranchRSZeroComp(MIPSOpcode op, CCFlags cc, bool andLink, bool like
 
 	js.downcountAmount += mips_op_cycles(branchInfo.delaySlotOp);
 
-	u32 notTakenTarget = ResolveNotTakenTarget(branchInfo);
+	u32 notTakenTarget = branch_not_taken_target(&branchInfo);
 	if (immBranch) {
 		// Continuing is handled above, this is just static jumping.
 		if (andLink)
@@ -317,7 +317,7 @@ void ArmJit::BranchFPFlag(MIPSOpcode op, CCFlags cc, bool likely)
 	int offset = TARGET16;
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
-	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), false, likely);
+	BranchInfo branchInfo = branch_info(GetCompilerPC(), op, false, likely);
 	branchInfo.delaySlotIsNice = mips_delay_slot_nice_fpu(branchInfo.delaySlotOp);
 	CONDITIONAL_NICE_DELAYSLOT;
 
@@ -360,7 +360,7 @@ void ArmJit::BranchFPFlag(MIPSOpcode op, CCFlags cc, bool likely)
 
 	SetJumpTarget(ptr);
 	// Not taken
-	WriteExit(ResolveNotTakenTarget(branchInfo), js.nextExit++);
+	WriteExit(branch_not_taken_target(&branchInfo), js.nextExit++);
 	js.compiling = false;
 }
 
@@ -388,7 +388,7 @@ void ArmJit::BranchVFPUFlag(MIPSOpcode op, CCFlags cc, bool likely)
 	int offset = TARGET16;
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
-	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), false, likely);
+	BranchInfo branchInfo = branch_info(GetCompilerPC(), op, false, likely);
 	// Sometimes there's a VFPU branch in a delay slot (Disgaea 2: Dark Hero Days, Zettai Hero Project, La Pucelle)
 	// The behavior is undefined - the CPU may take the second branch even if the first one passes.
 	// However, it does consistently try each branch, which these games seem to expect.
@@ -438,7 +438,7 @@ void ArmJit::BranchVFPUFlag(MIPSOpcode op, CCFlags cc, bool likely)
 
 	SetJumpTarget(ptr);
 	// Not taken
-	WriteExit(ResolveNotTakenTarget(branchInfo), js.nextExit++);
+	WriteExit(branch_not_taken_target(&branchInfo), js.nextExit++);
 	js.compiling = false;
 }
 

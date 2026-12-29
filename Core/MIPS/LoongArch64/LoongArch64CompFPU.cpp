@@ -21,11 +21,7 @@
 
 // This file contains compilation for floating point related instructions.
 //
-// All functions should have CONDITIONAL_DISABLE, so we can narrow things down to a file quickly.
-// Currently known non working ones should have DISABLE.  No flags because that's in IR already.
 
-// #define CONDITIONAL_DISABLE { CompIR_Generic(inst); return; }
-#define CONDITIONAL_DISABLE {}
 #define DISABLE { CompIR_Generic(inst); return; }
 #define INVALIDOP { CompIR_Generic(inst); return; }
 
@@ -35,37 +31,35 @@ using namespace LoongArch64Gen;
 using namespace LoongArch64JitConstants;
 
 void LoongArch64JitBackend::CompIR_FArith(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::FAdd:
+	case IROP_FAdd:
 		regs_.Map(inst);
 		FADD_S(regs_.F(inst.dest), regs_.F(inst.src1), regs_.F(inst.src2));
 		break;
 
-	case IROp::FSub:
+	case IROP_FSub:
 		regs_.Map(inst);
 		FSUB_S(regs_.F(inst.dest), regs_.F(inst.src1), regs_.F(inst.src2));
 		break;
 
-	case IROp::FMul:
+	case IROP_FMul:
 		regs_.Map(inst);
 		// We'll assume everyone will make it such that 0 * infinity = NAN properly.
 		// See blame on this comment if that proves untrue.
 		FMUL_S(regs_.F(inst.dest), regs_.F(inst.src1), regs_.F(inst.src2));
 		break;
 
-	case IROp::FDiv:
+	case IROP_FDiv:
 		regs_.Map(inst);
 		FDIV_S(regs_.F(inst.dest), regs_.F(inst.src1), regs_.F(inst.src2));
 		break;
 
-	case IROp::FSqrt:
+	case IROP_FSqrt:
 		regs_.Map(inst);
 		FSQRT_S(regs_.F(inst.dest), regs_.F(inst.src1));
 		break;
 
-	case IROp::FNeg:
+	case IROP_FNeg:
 		regs_.Map(inst);
 		FNEG_S(regs_.F(inst.dest), regs_.F(inst.src1));
 		break;
@@ -77,8 +71,6 @@ void LoongArch64JitBackend::CompIR_FArith(IRInst inst) {
 }
 
 void LoongArch64JitBackend::CompIR_FCondAssign(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	regs_.Map(inst);
 
 	// Allocate this before the branch below. Allocating can spill a register, and that store
@@ -90,11 +82,11 @@ void LoongArch64JitBackend::CompIR_FCondAssign(IRInst inst) {
 	FixupBranch unordered = BNEZ(SCRATCH1);
 
 	switch (inst.op) {
-	case IROp::FMin:
+	case IROP_FMin:
 		FMIN_S(regs_.F(inst.dest), regs_.F(inst.src1), regs_.F(inst.src2));
 		break;
 
-	case IROp::FMax:
+	case IROP_FMax:
 		FMAX_S(regs_.F(inst.dest), regs_.F(inst.src1), regs_.F(inst.src2));
 		break;
 
@@ -119,11 +111,11 @@ void LoongArch64JitBackend::CompIR_FCondAssign(IRInst inst) {
 	XOR(isSrc1LowerReg, isSrc1LowerReg, R_RA);
 	FixupBranch useSrc1;
 	switch (inst.op) {
-	case IROp::FMin:
+	case IROP_FMin:
 		useSrc1 = BNEZ(isSrc1LowerReg);
 		break;
 
-	case IROp::FMax:
+	case IROP_FMax:
 		useSrc1 = BEQZ(isSrc1LowerReg);
 		break;
 
@@ -140,22 +132,20 @@ void LoongArch64JitBackend::CompIR_FCondAssign(IRInst inst) {
 }
 
 void LoongArch64JitBackend::CompIR_FAssign(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::FMov:
+	case IROP_FMov:
 		if (inst.dest != inst.src1) {
 			regs_.Map(inst);
 			FMOV_S(regs_.F(inst.dest), regs_.F(inst.src1));
 		}
 		break;
 
-	case IROp::FAbs:
+	case IROP_FAbs:
 		regs_.Map(inst);
 		FABS_S(regs_.F(inst.dest), regs_.F(inst.src1));
 		break;
 
-	case IROp::FSign:
+	case IROP_FSign:
 	{
 		regs_.Map(inst);
 		// Zero or a denormal signs as zero: 0x20/0x200 are the zeros, 0x10/0x100 the subnormals.
@@ -187,27 +177,25 @@ void LoongArch64JitBackend::CompIR_FAssign(IRInst inst) {
 }
 
 void LoongArch64JitBackend::CompIR_FRound(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	regs_.Map(inst);
 	// FTINT* instruction will convert NAN to zero, tested on 3A6000.
 	QuickFLI(32, SCRATCHF1, (uint32_t)0x7fffffffl, SCRATCH1);
 	FCMP_COND_S(FCC0, regs_.F(inst.src1), regs_.F(inst.src1), LoongArch64Fcond::CUN);
 
 	switch (inst.op) {
-	case IROp::FRound:
+	case IROP_FRound:
 		FTINTRNE_W_S(regs_.F(inst.dest), regs_.F(inst.src1));
 		break;
 
-	case IROp::FTrunc:
+	case IROP_FTrunc:
 		FTINTRZ_W_S(regs_.F(inst.dest), regs_.F(inst.src1));
 		break;
 
-	case IROp::FCeil:
+	case IROP_FCeil:
 		FTINTRP_W_S(regs_.F(inst.dest), regs_.F(inst.src1));
 		break;
 
-	case IROp::FFloor:
+	case IROP_FFloor:
 		FTINTRM_W_S(regs_.F(inst.dest), regs_.F(inst.src1));
 		break;
 
@@ -221,10 +209,8 @@ void LoongArch64JitBackend::CompIR_FRound(IRInst inst) {
 }
 
 void LoongArch64JitBackend::CompIR_FCvt(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::FCvtWS:
+	case IROP_FCvtWS:
 		// FCSR's rounding mode is the game's (ApplyRoundingMode). NaN converts to zero, so patch
 		// in INT_MAX like FRound does.
 		regs_.Map(inst);
@@ -234,12 +220,12 @@ void LoongArch64JitBackend::CompIR_FCvt(IRInst inst) {
 		FSEL(regs_.F(inst.dest), regs_.F(inst.dest), SCRATCHF1, FCC0);
 		break;
 
-	case IROp::FCvtSW:
+	case IROP_FCvtSW:
 		regs_.Map(inst);
 		FFINT_S_W(regs_.F(inst.dest), regs_.F(inst.src1));
 		break;
 
-	case IROp::FCvtScaledWS:
+	case IROP_FCvtScaledWS:
 		regs_.Map(inst);
 		// Prepare for the NAN result, which the FSELs below pick out of SCRATCHF2.
 		QuickFLI(32, SCRATCHF2, (uint32_t)(0x7FFFFFFF), SCRATCH1);
@@ -277,7 +263,7 @@ void LoongArch64JitBackend::CompIR_FCvt(IRInst inst) {
 
 		break;
 
-	case IROp::FCvtScaledSW:
+	case IROP_FCvtScaledSW:
 		regs_.Map(inst);
 		FFINT_S_W(regs_.F(inst.dest), regs_.F(inst.src1));
 
@@ -293,10 +279,8 @@ void LoongArch64JitBackend::CompIR_FCvt(IRInst inst) {
 }
 
 void LoongArch64JitBackend::CompIR_FSat(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::FSat0_1:
+	case IROP_FSat0_1:
 		regs_.Map(inst);
 		QuickFLI(32, SCRATCHF1, (float)1.0f, SCRATCH1);
 		// Check whether FMAX takes the larger of the two zeros, which is what we want.
@@ -306,7 +290,7 @@ void LoongArch64JitBackend::CompIR_FSat(IRInst inst) {
 		FMAX_S(regs_.F(inst.dest), regs_.F(inst.dest), SCRATCHF2);
 		break;
 
-	case IROp::FSatMinus1_1:
+	case IROP_FSatMinus1_1:
 		regs_.Map(inst);
 		QuickFLI(32, SCRATCHF1, (float)1.0f, SCRATCH1);
 		FNEG_S(SCRATCHF2, SCRATCHF1);
@@ -322,60 +306,58 @@ void LoongArch64JitBackend::CompIR_FSat(IRInst inst) {
 }
 
 void LoongArch64JitBackend::CompIR_FCompare(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	constexpr IRReg IRREG_VFPU_CC = IRREG_VFPU_CTRL_BASE + VFPU_CTRL_CC;
 
 	switch (inst.op) {
-	case IROp::FCmp:
+	case IROP_FCmp:
 		switch (inst.dest) {
-		case IRFpCompareMode::False:
+		case IRFCMP_False:
 			regs_.SetGPRImm(IRREG_FPCOND, 0);
 			break;
 
-		case IRFpCompareMode::EitherUnordered:
+		case IRFCMP_EitherUnordered:
 			regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::NOINIT } });
 			FCMP_COND_S(FCC0, regs_.F(inst.src1), regs_.F(inst.src2), LoongArch64Fcond::CUN);
 			MOVCF2GR(regs_.R(IRREG_FPCOND), FCC0);
 			regs_.MarkGPRDirty(IRREG_FPCOND, true);
 			break;
 
-		case IRFpCompareMode::EqualOrdered:
+		case IRFCMP_EqualOrdered:
 			regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::NOINIT } });
 			FCMP_COND_S(FCC0, regs_.F(inst.src1), regs_.F(inst.src2), LoongArch64Fcond::CEQ);
 			MOVCF2GR(regs_.R(IRREG_FPCOND), FCC0);
 			regs_.MarkGPRDirty(IRREG_FPCOND, true);
 			break;
 
-		case IRFpCompareMode::EqualUnordered:
+		case IRFCMP_EqualUnordered:
 			regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::NOINIT } });
 			FCMP_COND_S(FCC0, regs_.F(inst.src1), regs_.F(inst.src2), LoongArch64Fcond::CUEQ);
 			MOVCF2GR(regs_.R(IRREG_FPCOND), FCC0);
 			regs_.MarkGPRDirty(IRREG_FPCOND, true);
 			break;
 
-		case IRFpCompareMode::LessEqualOrdered:
+		case IRFCMP_LessEqualOrdered:
 			regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::NOINIT } });
 			FCMP_COND_S(FCC0, regs_.F(inst.src1), regs_.F(inst.src2), LoongArch64Fcond::CLE);
 			MOVCF2GR(regs_.R(IRREG_FPCOND), FCC0);
 			regs_.MarkGPRDirty(IRREG_FPCOND, true);
 			break;
 
-		case IRFpCompareMode::LessEqualUnordered:
+		case IRFCMP_LessEqualUnordered:
 			regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::NOINIT } });
 			FCMP_COND_S(FCC0, regs_.F(inst.src1), regs_.F(inst.src2), LoongArch64Fcond::CULE);
 			MOVCF2GR(regs_.R(IRREG_FPCOND), FCC0);
 			regs_.MarkGPRDirty(IRREG_FPCOND, true);
 			break;
 
-		case IRFpCompareMode::LessOrdered:
+		case IRFCMP_LessOrdered:
 			regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::NOINIT } });
 			FCMP_COND_S(FCC0, regs_.F(inst.src1), regs_.F(inst.src2), LoongArch64Fcond::CLT);
 			MOVCF2GR(regs_.R(IRREG_FPCOND), FCC0);
 			regs_.MarkGPRDirty(IRREG_FPCOND, true);
 			break;
 
-		case IRFpCompareMode::LessUnordered:
+		case IRFCMP_LessUnordered:
 			regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::NOINIT } });
 			FCMP_COND_S(FCC0, regs_.F(inst.src1), regs_.F(inst.src2), LoongArch64Fcond::CULT);
 			MOVCF2GR(regs_.R(IRREG_FPCOND), FCC0);
@@ -387,7 +369,7 @@ void LoongArch64JitBackend::CompIR_FCompare(IRInst inst) {
 		}
 		break;
 
-	case IROp::FCmovVfpuCC:
+	case IROP_FCmovVfpuCC:
 		regs_.MapWithExtra(inst, { { 'G', IRREG_VFPU_CC, 1, MIPSMap::INIT } });
 		if ((inst.src2 & 0xF) == 0) {
 			ANDI(SCRATCH1, regs_.R(IRREG_VFPU_CC), 1);
@@ -405,7 +387,7 @@ void LoongArch64JitBackend::CompIR_FCompare(IRInst inst) {
 		}
 		break;
 
-	case IROp::FCmpVfpuBit:
+	case IROP_FCmpVfpuBit:
 		regs_.MapGPR(IRREG_VFPU_CC, MIPSMap::DIRTY);
 
 		switch (VCondition(inst.dest & 0xF)) {
@@ -501,7 +483,7 @@ void LoongArch64JitBackend::CompIR_FCompare(IRInst inst) {
 		OR(regs_.R(IRREG_VFPU_CC), regs_.R(IRREG_VFPU_CC), SCRATCH1);
 		break;
 
-	case IROp::FCmpVfpuAggregate:
+	case IROP_FCmpVfpuAggregate:
 		regs_.MapGPR(IRREG_VFPU_CC, MIPSMap::DIRTY);
 		if (inst.dest == 1) {
 			ANDI(SCRATCH1, regs_.R(IRREG_VFPU_CC), inst.dest);
@@ -538,18 +520,16 @@ void LoongArch64JitBackend::CompIR_FCompare(IRInst inst) {
 }
 
 void LoongArch64JitBackend::CompIR_RoundingMode(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::RestoreRoundingMode:
+	case IROP_RestoreRoundingMode:
 		RestoreRoundingMode();
 		break;
 
-	case IROp::ApplyRoundingMode:
+	case IROP_ApplyRoundingMode:
 		ApplyRoundingMode();
 		break;
 
-	case IROp::UpdateRoundingMode:
+	case IROP_UpdateRoundingMode:
 		// Do nothing, we don't use any instructions that need updating the rounding mode.
 		break;
 
@@ -560,8 +540,6 @@ void LoongArch64JitBackend::CompIR_RoundingMode(IRInst inst) {
 }
 
 void LoongArch64JitBackend::CompIR_FSpecial(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	auto callWithF0 = [&](const u8 *func) {
 		regs_.FlushBeforeCall();
 		WriteDebugProfilerStatus(IRProfilerStatus::MATH_HELPER);
@@ -594,43 +572,43 @@ void LoongArch64JitBackend::CompIR_FSpecial(IRInst inst) {
 	};
 
 	switch (inst.op) {
-	case IROp::FSin:
+	case IROP_FSin:
 		callFuncF_F(&vfpu_sin);
 		break;
 
-	case IROp::FCos:
+	case IROP_FCos:
 		callFuncF_F(&vfpu_cos);
 		break;
 
-	case IROp::FRSqrt:
+	case IROP_FRSqrt:
 		callFuncF_F(&vfpu_rsqrt);
 		break;
 
-	case IROp::FRecip:
+	case IROP_FRecip:
 		callFuncF_F(&vfpu_rcp);
 		break;
 
-	case IROp::FAsin:
+	case IROP_FAsin:
 		callFuncF_F(&vfpu_asin);
 		break;
 
-	case IROp::FVSqrt:
+	case IROP_FVSqrt:
 		callFuncF_F(&vfpu_sqrt);
 		break;
 
-	case IROp::FExp2:
+	case IROP_FExp2:
 		callFuncF_F(&vfpu_exp2);
 		break;
 
-	case IROp::FLog2:
+	case IROP_FLog2:
 		callFuncF_F(&vfpu_log2);
 		break;
 
-	case IROp::FHalfToFloat:
+	case IROP_FHalfToFloat:
 		callFuncF_F(inst.src2 ? &vfpu_h2f_upper : &vfpu_h2f_lower);
 		break;
 
-	case IROp::FSinCos:
+	case IROP_FSinCos:
 		// The sine comes back in the low 32 bits of F0, the cosine in the high.
 		callWithF0((const u8 *)&vfpu_sincos_packed);
 		MOVFR2GR_S(SCRATCH1, F0);

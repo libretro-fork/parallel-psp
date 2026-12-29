@@ -20,7 +20,7 @@
 #include "Core/MemMapC.h"
 #include "Core/MIPS/RiscV/RiscVJit.h"
 #include "Core/MIPS/RiscV/RiscVRegCache.h"
-#include "Core/MIPS/JitCommon/JitCommon.h"
+#include "Core/MIPS/JitCommon/JitNative.h"
 #include "Core/MIPS/JitCommon/JitState.h"
 #include "Core/Core.h"
 
@@ -185,7 +185,7 @@ void RiscVJitBackend::GenerateFixedCode(MIPSState *mipsState) {
 	// No block found, let's jit.  We don't need to save static regs, they're all callee saved.
 	RestoreRoundingMode(true);
 	WriteDebugProfilerStatus(IRProfilerStatus::COMPILING);
-	QuickCallFunctionR(&MIPSComp::JitAt, CTXREG, X7);
+	QuickCallFunction(&jit_compile_at_pc, X7);
 	WriteDebugProfilerStatus(IRProfilerStatus::IN_JIT);
 	ApplyRoundingMode(true);
 

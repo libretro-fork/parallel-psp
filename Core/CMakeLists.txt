@@ -1,24 +1,25 @@
 set(CoreExtra)
 
 list(APPEND CoreExtra
-	MIPS/IR/IRAnalysis.cpp
+	MIPS/IR/IRAnalysis.c
 	MIPS/IR/IRAnalysis.h
-	MIPS/IR/IRCompALU.cpp
-	MIPS/IR/IRCompBranch.cpp
-	MIPS/IR/IRCompFPU.cpp
-	MIPS/IR/IRCompLoadStore.cpp
-	MIPS/IR/IRCompVFPU.cpp
-	MIPS/IR/IRFrontend.cpp
+	MIPS/IR/IRCompALU.c
+	MIPS/IR/IRCompBranch.c
+	MIPS/IR/IRCompFPU.c
+	MIPS/IR/IRCompLoadStore.c
+	MIPS/IR/IRCompVFPU.c
+	MIPS/IR/IRFrontend.c
 	MIPS/IR/IRFrontend.h
-	MIPS/IR/IRInst.cpp
+	MIPS/IR/IRInst.c
 	MIPS/IR/IRInst.h
-	MIPS/IR/IRInterpreter.cpp
+	MIPS/IR/IRInterpreter.c
 	MIPS/IR/IRInterpreter.h
-	MIPS/IR/IRJit.cpp
+	MIPS/IR/IROps.h
+	MIPS/IR/IRJit.c
 	MIPS/IR/IRJit.h
 	MIPS/IR/IRNativeCommon.cpp
 	MIPS/IR/IRNativeCommon.h
-	MIPS/IR/IRPassSimplify.cpp
+	MIPS/IR/IRPassSimplify.c
 	MIPS/IR/IRPassSimplify.h
 	MIPS/IR/IRRegCache.cpp
 	MIPS/IR/IRRegCache.h
@@ -52,17 +53,6 @@ list(APPEND CoreExtra
 	MIPS/ARM64/Arm64RegCache.h
 	MIPS/ARM64/Arm64RegCacheFPU.cpp
 	MIPS/ARM64/Arm64RegCacheFPU.h
-	MIPS/ARM64/Arm64IRAsm.cpp
-	MIPS/ARM64/Arm64IRCompALU.cpp
-	MIPS/ARM64/Arm64IRCompBranch.cpp
-	MIPS/ARM64/Arm64IRCompFPU.cpp
-	MIPS/ARM64/Arm64IRCompLoadStore.cpp
-	MIPS/ARM64/Arm64IRCompSystem.cpp
-	MIPS/ARM64/Arm64IRCompVec.cpp
-	MIPS/ARM64/Arm64IRJit.cpp
-	MIPS/ARM64/Arm64IRJit.h
-	MIPS/ARM64/Arm64IRRegCache.cpp
-	MIPS/ARM64/Arm64IRRegCache.h
 )
 
 list(APPEND CoreExtra
@@ -80,17 +70,6 @@ list(APPEND CoreExtra
 	MIPS/x86/RegCache.h
 	MIPS/x86/RegCacheFPU.cpp
 	MIPS/x86/RegCacheFPU.h
-	MIPS/x86/X64IRAsm.cpp
-	MIPS/x86/X64IRCompALU.cpp
-	MIPS/x86/X64IRCompBranch.cpp
-	MIPS/x86/X64IRCompFPU.cpp
-	MIPS/x86/X64IRCompLoadStore.cpp
-	MIPS/x86/X64IRCompSystem.cpp
-	MIPS/x86/X64IRCompVec.cpp
-	MIPS/x86/X64IRJit.cpp
-	MIPS/x86/X64IRJit.h
-	MIPS/x86/X64IRRegCache.cpp
-	MIPS/x86/X64IRRegCache.h
 )
 
 list(APPEND CoreExtra
@@ -445,12 +424,16 @@ add_library(Core STATIC
 	MIPS/MIPSTables.h
 	MIPS/MIPSVFPUUtils.c
 	MIPS/MIPSVFPUUtils.h
-	MIPS/JitCommon/JitCommon.cpp
+	MIPS/JitCommon/BlockPages.c
+	MIPS/JitCommon/BlockPages.h
+	MIPS/JitCommon/JitCommon.c
+	MIPS/JitCommon/JitNative.cpp
+	MIPS/JitCommon/JitNative.h
 	MIPS/JitCommon/JitC.h
 	MIPS/JitCommon/JitCommon.h
-	MIPS/JitCommon/JitBlockCache.cpp
+	MIPS/JitCommon/JitBlockCache.c
 	MIPS/JitCommon/JitBlockCache.h
-	MIPS/JitCommon/JitState.cpp
+	MIPS/JitCommon/JitState.c
 	MIPS/JitCommon/JitState.h
 	LoadStore.c
 	LoadStore.h

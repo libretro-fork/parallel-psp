@@ -423,5 +423,5 @@ void mips_run_until(u64 ticks)
 	while (mips->inDelaySlot)
 		mips->downcount -= mips_interpreter_step(mips);
 	process_pending();
-	jit_run(ticks);
+	jit_run();
 }

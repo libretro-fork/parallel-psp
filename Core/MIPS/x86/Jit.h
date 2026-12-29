@@ -15,7 +15,6 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
-
 // TODO: Implement https://github.com/dolphin-emu/dolphin/pull/1025/commits/b597ec3e081a289d9ac782586617a876535183d6 .
 
 #pragma once
@@ -27,7 +26,7 @@
 #include "Common/x64Emitter.h"
 #include "Core/MIPS/JitCommon/JitBlockCache.h"
 #include "Core/MIPS/JitCommon/JitState.h"
-#include "Core/MIPS/JitCommon/JitCommon.h"
+#include "Core/MIPS/JitCommon/JitNative.h"
 #include "Core/MIPS/x86/JitSafeMem.h"
 #include "Core/MIPS/x86/RegCache.h"
 #include "Core/MIPS/x86/RegCacheFPU.h"
@@ -41,21 +40,17 @@ struct RegCacheState {
 	FPURegCacheState fpr;
 };
 
-class Jit : public Gen::XCodeBlock, public JitInterface, public MIPSFrontendInterface {
+class Jit : public Gen::XCodeBlock, public BlockJit {
 public:
-	Jit(MIPSState *mipsState);
+	Jit();
 	~Jit();
-
-	const JitOptions &GetJitOptions() { return jo; }
-
-	void DoState(PointerWrap *p) override;
 
 	// Compiled ops should ignore delay slots
 	// the compiler will take care of them by itself
 	// OR NOT
 	void Comp_Generic(MIPSOpcode op) override;
 
-	void RunLoopUntil(u64 globalticks) override;
+	void RunLoop() override;
 
 	void Compile(u32 em_address) override;	// Compiles a block at current MIPS PC
 	void DoJit(u32 em_address, JitBlock *b);
@@ -64,7 +59,6 @@ public:
 	bool CodeInRange(const u8 *ptr) const override { return IsInSpace(ptr); }
 	bool DescribeCodePtr(const u8 *ptr, std::string &name) override;
 
-	void Comp_RunBlock(MIPSOpcode op) override;
 	void Comp_ReplacementFunc(MIPSOpcode op) override;
 
 	// Ops
@@ -134,8 +128,6 @@ public:
 	void Comp_ColorConv(MIPSOpcode op) override;
 	void Comp_Vbfy(MIPSOpcode op) override;
 
-	void Comp_DoNothing(MIPSOpcode op) override;
-
 	void ApplyPrefixST(u8 *vregs, u32 prefix, VectorSize sz);
 	void ApplyPrefixD(const u8 *vregs, VectorSize sz);
 	void GetVectorRegsPrefixS(u8 *regs, VectorSize sz, int vectorReg) {
@@ -147,35 +139,15 @@ public:
 		ApplyPrefixST(regs, js.prefixT, sz);
 	}
 	void GetVectorRegsPrefixD(u8 *regs, VectorSize sz, int vectorReg);
-	void EatPrefix() override { js.EatPrefix(); }
 
 	void RestoreRoundingMode(bool force = false);
 	void ApplyRoundingMode(bool force = false);
 	void UpdateRoundingMode(u32 fcr31 = -1);
 
-	JitBlockCache *GetBlockCache() override { return &blocks; }
-
-	MIPSOpcode GetOriginalOp(MIPSOpcode op) override;
-
-	std::vector<u32> SaveAndClearEmuHackOps() override { return blocks.SaveAndClearEmuHackOps(); }
-	void RestoreSavedEmuHackOps(std::vector<u32> saved) override { blocks.RestoreSavedEmuHackOps(saved); }
-
 	void ClearCache() override;
-	void InvalidateCacheAt(u32 em_address, int length = 4) override {
-		if (blocks.RangeMayHaveEmuHacks(em_address, em_address + length)) {
-			blocks.InvalidateICache(em_address, length);
-		}
-	}
-	void UpdateFCR31() override;
-
-	const u8 *GetDispatcher() const override {
-		return dispatcher;
-	}
 
 	void LinkBlock(u8 *exitPoint, const u8 *checkedEntry) override;
-	void UnlinkBlock(u8 *checkedEntry, u32 originalAddress) override;
-
-	const u8 *GetCodeBase() const override { return GetCodePtr(); }
+	void UnlinkBlock(const u8 *checkedEntry, u32 originalAddress) override;
 
 private:
 	void GenerateFixedCode(JitOptions &jo);
@@ -185,14 +157,11 @@ private:
 	void FlushPrefixV();
 	void WriteDowncount(int offset = 0);
 
-	u32 GetCompilerPC();
 	// See CompileDelaySlotFlags for flags.
 	void CompileDelaySlot(int flags, RegCacheState *state = NULL);
 	void CompileDelaySlot(int flags, RegCacheState &state) {
 		CompileDelaySlot(flags, &state);
 	}
-	void EatInstruction(MIPSOpcode op);
-	MIPSOpcode GetOffsetInstruction(int offset);
 
 	void WriteExit(u32 destination, int exit_num);
 	void WriteExitDestInReg(Gen::X64Reg reg);
@@ -273,18 +242,11 @@ private:
 	void SaveFlags();
 	void LoadFlags();
 
-	JitBlockCache blocks;
-	JitOptions jo;
-	JitState js;
-
 	GPRRegCache gpr;
 	FPURegCache fpr;
 
 	ThunkManager thunks;
 	JitSafeMemFuncs safeMemFuncs;
-
-	MIPSState *mips_;
-
 
 	const u8 *enterDispatcher;
 

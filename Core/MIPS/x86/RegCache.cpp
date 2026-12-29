@@ -57,7 +57,7 @@ void GPRRegCache::FlushBeforeCall() {
 GPRRegCache::GPRRegCache() {
 }
 
-void GPRRegCache::Start(MIPSState *mipsState, MIPSComp::JitState *js, MIPSComp::JitOptions *jo) {
+void GPRRegCache::Start(MIPSState *mipsState, JitState *js, JitOptions *jo) {
 #if PPSSPP_ARCH(AMD64)
 	if (allocationOrderR15[0] == INVALID_REG) {
 		memcpy(allocationOrderR15, allocationOrder, sizeof(allocationOrder));

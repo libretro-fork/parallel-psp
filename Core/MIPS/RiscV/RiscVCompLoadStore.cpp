@@ -21,11 +21,7 @@
 
 // This file contains compilation for load/store instructions.
 //
-// All functions should have CONDITIONAL_DISABLE, so we can narrow things down to a file quickly.
-// Currently known non working ones should have DISABLE.  No flags because that's in IR already.
 
-// #define CONDITIONAL_DISABLE { CompIR_Generic(inst); return; }
-#define CONDITIONAL_DISABLE {}
 #define DISABLE { CompIR_Generic(inst); return; }
 #define INVALIDOP { CompIR_Generic(inst); return; }
 
@@ -78,8 +74,6 @@ int32_t RiscVJitBackend::AdjustForAddressOffset(RiscVGen::RiscVReg *reg, int32_t
 }
 
 void RiscVJitBackend::CompIR_Load(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	regs_.SpillLockGPR(inst.dest, inst.src1);
 	RiscVReg addrReg = INVALID_REG;
 	if (inst.src1 == MIPS_REG_ZERO) {
@@ -103,27 +97,27 @@ void RiscVJitBackend::CompIR_Load(IRInst inst) {
 	// TODO: Safe memory?  Or enough to have crash handler + validate?
 
 	switch (inst.op) {
-	case IROp::Load8:
+	case IROP_Load8:
 		LBU(regs_.R(inst.dest), addrReg, imm);
 		break;
 
-	case IROp::Load8Ext:
+	case IROP_Load8Ext:
 		LB(regs_.R(inst.dest), addrReg, imm);
 		break;
 
-	case IROp::Load16:
+	case IROP_Load16:
 		LHU(regs_.R(inst.dest), addrReg, imm);
 		break;
 
-	case IROp::Load16Ext:
+	case IROP_Load16Ext:
 		LH(regs_.R(inst.dest), addrReg, imm);
 		break;
 
-	case IROp::Load32:
+	case IROP_Load32:
 		LW(regs_.R(inst.dest), addrReg, imm);
 		break;
 
-	case IROp::Load32Linked:
+	case IROP_Load32Linked:
 		if (inst.dest != MIPS_REG_ZERO)
 			LW(regs_.R(inst.dest), addrReg, imm);
 		regs_.SetGPRImm(IRREG_LLBIT, 1);
@@ -136,11 +130,9 @@ void RiscVJitBackend::CompIR_Load(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_LoadShift(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::Load32Left:
-	case IROp::Load32Right:
+	case IROP_Load32Left:
+	case IROP_Load32Right:
 		// Should not happen if the pass to split is active.
 		DISABLE;
 		break;
@@ -152,8 +144,6 @@ void RiscVJitBackend::CompIR_LoadShift(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_FLoad(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	RiscVReg addrReg = INVALID_REG;
 	if (inst.src1 == MIPS_REG_ZERO) {
 		// This will get changed by AdjustForAddressOffset.
@@ -173,7 +163,7 @@ void RiscVJitBackend::CompIR_FLoad(IRInst inst) {
 	// TODO: Safe memory?  Or enough to have crash handler + validate?
 
 	switch (inst.op) {
-	case IROp::LoadFloat:
+	case IROP_LoadFloat:
 		regs_.MapFPR(inst.dest, MIPSMap::NOINIT);
 		FL(32, regs_.F(inst.dest), addrReg, imm);
 		break;
@@ -185,8 +175,6 @@ void RiscVJitBackend::CompIR_FLoad(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_VecLoad(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	RiscVReg addrReg = INVALID_REG;
 	if (inst.src1 == MIPS_REG_ZERO) {
 		// This will get changed by AdjustForAddressOffset.
@@ -207,7 +195,7 @@ void RiscVJitBackend::CompIR_VecLoad(IRInst inst) {
 	// TODO: Safe memory?  Or enough to have crash handler + validate?
 
 	switch (inst.op) {
-	case IROp::LoadVec4:
+	case IROP_LoadVec4:
 		for (int i = 0; i < 4; ++i) {
 			// Spilling is okay.
 			regs_.MapFPR(inst.dest + i, MIPSMap::NOINIT);
@@ -222,9 +210,7 @@ void RiscVJitBackend::CompIR_VecLoad(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_Store(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
-	regs_.SpillLockGPR(inst.src3, inst.src1);
+	regs_.SpillLockGPR(inst.dest, inst.src1);
 	RiscVReg addrReg = INVALID_REG;
 	if (inst.src1 == MIPS_REG_ZERO) {
 		// This will get changed by AdjustForAddressOffset.
@@ -232,30 +218,30 @@ void RiscVJitBackend::CompIR_Store(IRInst inst) {
 #ifdef MASKED_PSP_MEMORY
 		inst.constant &= MEMVIEW32_MASK;
 #endif
-	} else if ((jo.cachePointers || regs_.IsGPRMappedAsPointer(inst.src1)) && inst.src3 != inst.src1) {
+	} else if ((jo.cachePointers || regs_.IsGPRMappedAsPointer(inst.src1)) && inst.dest != inst.src1) {
 		addrReg = regs_.MapGPRAsPointer(inst.src1);
 	} else {
 		SetScratch1ToSrc1Address(inst.src1);
 		addrReg = SCRATCH1;
 	}
-	RiscVReg valueReg = regs_.TryMapTempImm(inst.src3);
+	RiscVReg valueReg = regs_.TryMapTempImm(inst.dest);
 	if (valueReg == INVALID_REG)
-		valueReg = regs_.MapGPR(inst.src3);
+		valueReg = regs_.MapGPR(inst.dest);
 
 	s32 imm = AdjustForAddressOffset(&addrReg, inst.constant);
 
 	// TODO: Safe memory?  Or enough to have crash handler + validate?
 
 	switch (inst.op) {
-	case IROp::Store8:
+	case IROP_Store8:
 		SB(valueReg, addrReg, imm);
 		break;
 
-	case IROp::Store16:
+	case IROP_Store16:
 		SH(valueReg, addrReg, imm);
 		break;
 
-	case IROp::Store32:
+	case IROP_Store32:
 		SW(valueReg, addrReg, imm);
 		break;
 
@@ -266,11 +252,10 @@ void RiscVJitBackend::CompIR_Store(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_CondStore(IRInst inst) {
-	CONDITIONAL_DISABLE;
-	if (inst.op != IROp::Store32Conditional)
+	if (inst.op != IROP_Store32Conditional)
 		INVALIDOP;
 
-	regs_.SpillLockGPR(IRREG_LLBIT, inst.src3, inst.src1);
+	regs_.SpillLockGPR(IRREG_LLBIT, inst.dest, inst.src1);
 	RiscVReg addrReg = INVALID_REG;
 	if (inst.src1 == MIPS_REG_ZERO) {
 		// This will get changed by AdjustForAddressOffset.
@@ -278,13 +263,13 @@ void RiscVJitBackend::CompIR_CondStore(IRInst inst) {
 #ifdef MASKED_PSP_MEMORY
 		inst.constant &= MEMVIEW32_MASK;
 #endif
-	} else if ((jo.cachePointers || regs_.IsGPRMappedAsPointer(inst.src1)) && inst.src3 != inst.src1) {
+	} else if ((jo.cachePointers || regs_.IsGPRMappedAsPointer(inst.src1)) && inst.dest != inst.src1) {
 		addrReg = regs_.MapGPRAsPointer(inst.src1);
 	} else {
 		SetScratch1ToSrc1Address(inst.src1);
 		addrReg = SCRATCH1;
 	}
-	regs_.MapGPR(inst.src3, inst.dest == MIPS_REG_ZERO ? MIPSMap::INIT : MIPSMap::DIRTY);
+	regs_.MapGPR(inst.dest, inst.dest == MIPS_REG_ZERO ? MIPSMap::INIT : MIPSMap::DIRTY);
 	regs_.MapGPR(IRREG_LLBIT);
 
 	s32 imm = AdjustForAddressOffset(&addrReg, inst.constant);
@@ -292,7 +277,7 @@ void RiscVJitBackend::CompIR_CondStore(IRInst inst) {
 	// TODO: Safe memory?  Or enough to have crash handler + validate?
 
 	FixupBranch condFailed = BEQ(regs_.R(IRREG_LLBIT), R_ZERO);
-	SW(regs_.R(inst.src3), addrReg, imm);
+	SW(regs_.R(inst.dest), addrReg, imm);
 
 	if (inst.dest != MIPS_REG_ZERO) {
 		LI(regs_.R(inst.dest), 1);
@@ -307,11 +292,9 @@ void RiscVJitBackend::CompIR_CondStore(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_StoreShift(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::Store32Left:
-	case IROp::Store32Right:
+	case IROP_Store32Left:
+	case IROP_Store32Right:
 		// Should not happen if the pass to split is active.
 		DISABLE;
 		break;
@@ -323,8 +306,6 @@ void RiscVJitBackend::CompIR_StoreShift(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_FStore(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	RiscVReg addrReg = INVALID_REG;
 	if (inst.src1 == MIPS_REG_ZERO) {
 		// This will get changed by AdjustForAddressOffset.
@@ -344,9 +325,9 @@ void RiscVJitBackend::CompIR_FStore(IRInst inst) {
 	// TODO: Safe memory?  Or enough to have crash handler + validate?
 
 	switch (inst.op) {
-	case IROp::StoreFloat:
-		regs_.MapFPR(inst.src3);
-		FS(32, regs_.F(inst.src3), addrReg, imm);
+	case IROP_StoreFloat:
+		regs_.MapFPR(inst.dest);
+		FS(32, regs_.F(inst.dest), addrReg, imm);
 		break;
 
 	default:
@@ -356,8 +337,6 @@ void RiscVJitBackend::CompIR_FStore(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_VecStore(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	RiscVReg addrReg = INVALID_REG;
 	if (inst.src1 == MIPS_REG_ZERO) {
 		// This will get changed by AdjustForAddressOffset.
@@ -378,11 +357,11 @@ void RiscVJitBackend::CompIR_VecStore(IRInst inst) {
 	// TODO: Safe memory?  Or enough to have crash handler + validate?
 
 	switch (inst.op) {
-	case IROp::StoreVec4:
+	case IROP_StoreVec4:
 		for (int i = 0; i < 4; ++i) {
 			// Spilling is okay, though not ideal.
-			regs_.MapFPR(inst.src3 + i);
-			FS(32, regs_.F(inst.src3 + i), addrReg, imm + 4 * i);
+			regs_.MapFPR(inst.dest + i);
+			FS(32, regs_.F(inst.dest + i), addrReg, imm + 4 * i);
 		}
 		break;
 

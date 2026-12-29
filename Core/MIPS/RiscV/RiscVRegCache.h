@@ -39,7 +39,7 @@ const RiscVGen::RiscVReg SCRATCH2 = RiscVGen::X11;
 
 class RiscVRegCache : public IRNativeRegCacheBase {
 public:
-	RiscVRegCache(MIPSComp::JitOptions *jo);
+	RiscVRegCache(JitOptions *jo);
 
 	void Init(RiscVGen::RiscVEmitter *emitter);
 

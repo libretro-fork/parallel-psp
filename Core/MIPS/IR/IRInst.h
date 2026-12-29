@@ -1,414 +1,192 @@
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
+
+/* This IR refers implicitly to the MIPS register set and is simple to interpret. It gets rid of a lot of MIPS
+ * idiosyncrasies that make things tricky, like delay slots, and is very suitable for translation into other IRs or
+ * machine code. */
+
 #pragma once
 
-#include <cstdint>
-#include <vector>
-#include <utility>
+#include <stddef.h>
+#include <boolean.h>
+#include <retro_inline.h>
 
 #include "Common/CommonTypes.h"
-#include "Core/MIPS/MIPS.h"
+#include "Core/MIPS/MIPSC.h"
 
-// Basic IR
-//
-// This IR refers implicitly to the MIPS register set and is simple to interpret.
-// To do real compiler things with it and do full-function compilation, it probably
-// needs to be lifted to a higher IR first, before being lowered onto each target.
-// But this gets rid of a lot of MIPS idiosyncrasies that makes it tricky, like
-// delay slots, and is very suitable for translation into other IRs. Can of course
-// even be directly JIT-ed, but the gains will probably be tiny over our older direct
-// MIPS->target JITs.
+typedef enum IROp
+{
+#define X(name, text, types, flags) IROP_##name,
+#include "Core/MIPS/IR/IROps.h"
+#undef X
+	IROP_COUNT
+} IROp;
 
-// Ops beginning with "OI" are specialized for IR Interpreter use. These will not be produced
-// for the IR JITs.
+typedef enum IRComparison
+{
+	IRCOMP_Greater,
+	IRCOMP_GreaterEqual,
+	IRCOMP_Less,
+	IRCOMP_LessEqual,
+	IRCOMP_Equal,
+	IRCOMP_NotEqual
+} IRComparison;
 
-enum class IROp : uint8_t {
-	SetConst,
-	SetConstF,
-
-	Mov,
-
-	Add,
-	Sub,
-	Neg,
-	Not,
-
-	And,
-	Or,
-	Xor,
-
-	AddConst,
-	OptAddConst,
-	SubConst,
-
-	AndConst,
-	OrConst,
-	XorConst,
-	OptAndConst,
-	OptOrConst,
-
-	Shl,
-	Shr,
-	Sar,
-	Ror,
-
-	// The shift is stored directly, not in the const table, so Imm instead of Const
-	ShlImm,
-	ShrImm,
-	SarImm,
-	RorImm,
-
-	Slt,
-	SltConst,
-	SltU,
-	SltUConst,
-
-	Clz,
-
-	// Conditional moves
-	MovZ,
-	MovNZ,
-
-	Max,
-	Min,
-
-	// Byte swaps. All CPUs have native ones so worth keeping.
-	BSwap16,  // Swaps both the high and low byte pairs.
-	BSwap32,
-
-	// Weird Hi/Lo semantics preserved. Too annoying to do something more generic.
-	MtLo,
-	MtHi,
-	MfLo,
-	MfHi,
-	Mult,
-	MultU,
-	Madd,
-	MaddU,
-	Msub,
-	MsubU,
-	Div,
-	DivU,
-
-	// These take a constant from the pool as an offset.
-	// Loads from a constant address can be represented by using r0.
-	Load8,
-	Load8Ext,
-	Load16,
-	Load16Ext,
-	Load32,
-	Load32Left,
-	Load32Right,
-	Load32Linked,
-	LoadFloat,
-	LoadVec4,
-
-	Store8,
-	Store16,
-	Store32,
-	Store32Left,
-	Store32Right,
-	Store32Conditional,
-	StoreFloat,
-	StoreVec4,
-
-	Ext8to32,
-	Ext16to32,
-	ReverseBits,
-
-	FAdd,
-	FSub,
-	FMul,
-	FDiv,
-	FMin,
-	FMax,
-
-	FMov,
-	FSqrt,
-	FNeg,
-	FAbs,
-	FSign,
-
-	FRound,
-	FTrunc,
-	FCeil,
-	FFloor,
-
-	FCvtWS,
-	FCvtSW,
-	FCvtScaledWS,
-	FCvtScaledSW,
-
-	FMovFromGPR,
-	OptFCvtSWFromGPR,
-	FMovToGPR,
-	OptFMovToGPRShr8,
-	// A conditional exit merged with the ExitToConst after it, which stays behind as the target
-	// to take otherwise (in its constant).
-	OptExitToConstIfEqElse,
-	OptExitToConstIfNeqElse,
-	OptExitToConstIfGtZElse,
-	OptExitToConstIfGeZElse,
-	OptExitToConstIfLtZElse,
-	OptExitToConstIfLeZElse,
-
-	FSat0_1,
-	FSatMinus1_1,
-
-	FpCondFromReg,
-	FpCondToReg,
-	FpCtrlFromReg,
-	FpCtrlToReg,
-	VfpuCtrlToReg,
-
-	FCmp,
-
-	FCmovVfpuCC,
-	FCmpVfpuBit,
-	FCmpVfpuAggregate,
-
-	// Rounding Mode
-	RestoreRoundingMode,
-	ApplyRoundingMode,
-	UpdateRoundingMode,
-
-	SetCtrlVFPU,
-	SetCtrlVFPUReg,
-	SetCtrlVFPUFReg,
-
-	// 4-wide instructions to assist SIMD.
-	// Can of course add a pass to break them up if a target does not
-	// support SIMD.
-	Vec4Init,
-	Vec4Shuffle,
-	Vec4Blend,
-	Vec4Mov,
-	Vec4Add,
-	Vec4Sub,
-	Vec4Mul,
-	Vec4Div,
-	Vec4Scale,
-	Vec4Dot,
-	Vec4Neg,
-	Vec4Abs,
-
-	// vx2i
-	Vec2Unpack16To31,  // Note that the result is shifted down by 1, hence 31
-	Vec2Unpack16To32,
-	Vec4Unpack8To32,
-	Vec4DuplicateUpperBitsAndShift1,  // Bizarro vuc2i behaviour, in an instruction. Split?
-	// vi2x. The 31 ones take bits 30 and down, after clamping negative lanes to zero (vi2uc, vi2us).
-	Vec4Pack31To8,
-	Vec4Pack32To8,
-	Vec2Pack31To16,
-	Vec2Pack32To16,
-
-	// Slow special functions. Used on singles.
-	FSin,
-	FCos,
-	FRSqrt,  // vrsq, bit-exact with the PSP
-	FRecip,  // vrcp, bit-exact with the PSP
-	FAsin,
-	FVSqrt,  // vsqrt, bit-exact with the PSP (FSqrt is the FPU's IEEE sqrt.s)
-	FExp2,  // vexp2, bit-exact with the PSP
-	FLog2,  // vlog2, bit-exact with the PSP
-	FHalfToFloat,  // vh2f of the lower (src2 = 0) or upper (src2 = 1) half of src1
-	FSinCos,  // dest = sin(src1), dest + 1 = cos(src1), from one argument reduction
-
-	// Fake/System instructions
-	Interpret,
-
-	// Emit this before you exit. Semantic is to set the downcount
-	// that will be used at the actual exit.
-	Downcount,  // src1 + (src2<<8)
-
-	// End-of-basic-block.
-	ExitToConst,   // 0, const, downcount
-	ExitToReg,
-	ExitToConstIfEq,  // const, reg1, reg2
-	ExitToConstIfNeq, // const, reg1, reg2
-	ExitToConstIfGtZ,  // const, reg1, 0
-	ExitToConstIfGeZ,  // const, reg1, 0
-	ExitToConstIfLtZ,  // const, reg1, 0
-	ExitToConstIfLeZ,  // const, reg1, 0
-
-	ExitToConstIfFpTrue,
-	ExitToConstIfFpFalse,
-	ExitToPC,  // Used after a syscall to give us a way to do things before returning.
-
-	Syscall,  // Needs the syscall instruction work in the constant.
-	SyscallUnresolved,  // Used when the syscall is not resolved at compile time. PC in the constant.
-	SetPC,  // hack to make syscall returns work
-	SetPCConst,  // hack to make replacement know PC
-	CallReplacement,
-	Break,
-
-	ValidateAddress8,
-	ValidateAddress16,
-	ValidateAddress32,
-	ValidateAddress128,
-
-	// Tracing support.
-
-	Nop,
-	Bad,
+/* Some common vec4 constants. */
+enum
+{
+	VEC4_AllZERO,
+	VEC4_AllONE,
+	VEC4_AllMinusONE,
+	VEC4_Set_1000,
+	VEC4_Set_0100,
+	VEC4_Set_0010,
+	VEC4_Set_0001
 };
 
-enum IRComparison {
-	Greater,
-	GreaterEqual,
-	Less,
-	LessEqual,
-	Equal,
-	NotEqual,
-	Bad,
+/* As in FCR31 */
+enum
+{
+	IRROUND_RINT_0 = 0,
+	IRROUND_CAST_1 = 1,
+	IRROUND_CEIL_2 = 2,
+	IRROUND_FLOOR_3 = 3
 };
 
-// Some common vec4 constants.
-enum class Vec4Init {
-	AllZERO,
-	AllONE,
-	AllMinusONE,
-	Set_1000,
-	Set_0100,
-	Set_0010,
-	Set_0001,
-};
-
-enum class IRRoundMode : uint8_t {
-	RINT_0 = 0,
-	CAST_1 = 1,
-	CEIL_2 = 2,
-	FLOOR_3 = 3,
-};
-
-inline IROp ComparisonToExit(IRComparison comp) {
-	switch (comp) {
-	case IRComparison::Equal: return IROp::ExitToConstIfEq;
-	case IRComparison::NotEqual: return IROp::ExitToConstIfNeq;
-	case IRComparison::Greater: return IROp::ExitToConstIfGtZ;
-	case IRComparison::GreaterEqual: return IROp::ExitToConstIfGeZ;
-	case IRComparison::Less: return IROp::ExitToConstIfLtZ;
-	case IRComparison::LessEqual: return IROp::ExitToConstIfLeZ;
-	default:
-		return IROp::Break;
-	}
-}
-
-enum IRFpCompareMode {
-	False = 0,
-	EitherUnordered,
-	EqualOrdered, // eq,  seq (equal, ordered)
-	EqualUnordered, // ueq, ngl (equal, unordered)
-	LessOrdered, // olt, lt (less than, ordered)
-	LessUnordered, // ult, nge (less than, unordered)
-	LessEqualOrdered, // ole, le (less equal, ordered)
-	LessEqualUnordered, // ule, ngt (less equal, unordered)
+enum
+{
+	IRFCMP_False = 0,
+	IRFCMP_EitherUnordered,
+	IRFCMP_EqualOrdered,      /* eq,  seq (equal, ordered) */
+	IRFCMP_EqualUnordered,    /* ueq, ngl (equal, unordered) */
+	IRFCMP_LessOrdered,       /* olt, lt (less than, ordered) */
+	IRFCMP_LessUnordered,     /* ult, nge (less than, unordered) */
+	IRFCMP_LessEqualOrdered,  /* ole, le (less equal, ordered) */
+	IRFCMP_LessEqualUnordered /* ule, ngt (less equal, unordered) */
 };
 
 typedef u8 IRReg;
 
-enum : IRReg {
+enum
+{
 	IRTEMP_0 = 192,
 	IRTEMP_1,
 	IRTEMP_2,
 	IRTEMP_3,
-	IRTEMP_LHS,  // Reserved for use in branches
-	IRTEMP_RHS,  // Reserved for use in branches
-	IRTEMP_LR_ADDR,  // Reserved for left/right loads and stores.
-	IRTEMP_LR_VALUE, // Reserved for left/right loads and stores.
-	IRTEMP_LR_MASK,  // Reserved for left/right loads and stores.
-	IRTEMP_LR_SHIFT, // Reserved for left/right loads and stores.
+	IRTEMP_LHS,      /* Reserved for use in branches */
+	IRTEMP_RHS,      /* Reserved for use in branches */
+	IRTEMP_LR_ADDR,  /* These are reserved for left/right loads and stores. */
+	IRTEMP_LR_VALUE,
+	IRTEMP_LR_MASK,
+	IRTEMP_LR_SHIFT,
 
-	IRVTEMP_PFX_S = 224 - 32,  // Relative to the FP regs
+	IRVTEMP_PFX_S = 224 - 32, /* Relative to the FP regs */
 	IRVTEMP_PFX_T = 228 - 32,
 	IRVTEMP_PFX_D = 232 - 32,
 	IRVTEMP_0 = 236 - 32,
 
-	// Hacky way to get to other state
+	/* Hacky way to get to other state */
 	IRREG_VFPU_CTRL_BASE = 208,
 	IRREG_VFPU_CC = 211,
-	IRREG_LO = 242,  // offset of lo in MIPSState / 4
+	IRREG_LO = 242, /* offset of lo in MIPSState / 4 */
 	IRREG_HI = 243,
 	IRREG_FCR31 = 244,
 	IRREG_FPCOND = 245,
 	IRREG_LLBIT = 250,
+
+	IRREG_INVALID = 255
 };
 
-enum IRFlags {
-	// Uses src3, not dest.
+enum
+{
+	/* dest is read, not written. */
 	IRFLAG_SRC3 = 0x0001,
-	// Uses src3 AND dest (i.e. mutates dest.)
+	/* dest is read and written (i.e. it is changed.) */
 	IRFLAG_SRC3DST = 0x0002,
-	// Exit instruction (maybe conditional.)
+	/* Exit instruction (maybe conditional.) */
 	IRFLAG_EXIT = 0x0004,
-	// Instruction like Interpret which may read anything, but not an exit.
-	IRFLAG_BARRIER = 0x0008,
+	/* Instruction like Interpret which may read anything, but not an exit. */
+	IRFLAG_BARRIER = 0x0008
 };
 
-struct IRMeta {
-	IROp op;
+typedef struct IRMeta
+{
 	const char *name;
-	char types[5];  // GGG
+	char types[5]; /* GGG */
 	u32 flags;
-};
+} IRMeta;
 
-// 64 bits.
-struct IRInst {
-	IROp op;
-	union {
-		IRReg dest;
-		IRReg src3;
-	};
+/* 64 bits. */
+typedef struct IRInst
+{
+	u8 op;
+	IRReg dest; /* Or a third source: see IRFLAG_SRC3. */
 	IRReg src1;
 	IRReg src2;
 	u32 constant;
-};
+} IRInst;
 
-// Returns the new PC.
-u32 IRInterpret(MIPSState *ms, const IRInst *inst);
+/* What instructions are written to. Its memory is kept for the next block. */
+typedef struct ir_code
+{
+	IRInst *inst;
+	int count;
+	int size;
+} ir_code_t;
 
-// Each IR block gets a constant pool.
-class IRWriter {
-public:
-	IRWriter &operator =(const IRWriter &w) {
-		insts_ = w.insts_;
-		return *this;
-	}
-	IRWriter &operator =(IRWriter &&w) noexcept {
-		insts_ = std::move(w.insts_);
-		return *this;
-	}
-
-	void Write(IROp op, u8 dst = 0, u8 src1 = 0, u8 src2 = 0, u32 constant = 0);
-	void WriteFC(IROp op, u8 dst, u8 src1, u8 src2, float fconstant);
-
-	void WriteSetConstant(u8 dst, u32 value);
-	void WriteSetConstantFloat(u8 dst, float value);
-	void Write(IRInst inst) {
-		insts_.push_back(inst);
-	}
-
-	void Reserve(size_t s) {
-		insts_.reserve(s);
-	}
-	void Clear() {
-		insts_.clear();
-	}
-	void ReplaceConstant(size_t instNumber, u32 newConstant);
-
-	const std::vector<IRInst> &GetInstructions() const { return insts_; }
-
-private:
-	std::vector<IRInst> insts_;
-};
-
-struct IROptions {
-	uint32_t disableFlags;
+typedef struct IROptions
+{
 	bool unalignedLoadStore;
 	bool unalignedLoadStoreVec4;
 	bool preferVec4;
 	bool preferVec4Dot;
 	bool optimizeForInterpreter;
-};
+	bool fastMemory;
+} IROptions;
 
-const IRMeta *GetIRMeta(IROp op);
-void InitIR();
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* By IROP_* */
+extern const IRMeta ir_meta[IROP_COUNT];
+
+/* Makes room for that many. False without memory for it. */
+bool ir_code_reserve(ir_code_t *code, int count);
+void ir_code_free(ir_code_t *code);
+
+#ifdef __cplusplus
+}
+#endif
+
+static INLINE void ir_write_inst(ir_code_t *code, IRInst inst)
+{
+	if (code->count < code->size || ir_code_reserve(code, code->count + 1))
+		code->inst[code->count++] = inst;
+}
+
+static INLINE void ir_write(ir_code_t *code, int op, int dest, int src1, int src2, u32 constant)
+{
+	IRInst inst;
+
+	inst.op = (u8)op;
+	inst.dest = (IRReg)dest;
+	inst.src1 = (IRReg)src1;
+	inst.src2 = (IRReg)src2;
+	inst.constant = constant;
+	ir_write_inst(code, inst);
+}

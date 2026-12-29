@@ -26,7 +26,7 @@
 #include "Common/CPUDetect.h"
 #include "Common/ArmEmitter.h"
 #include "Core/MIPS/ARM/ArmJit.h"
-#include "Core/MIPS/JitCommon/JitCommon.h"
+#include "Core/MIPS/JitCommon/JitNative.h"
 
 using namespace ArmGen;
 
@@ -221,7 +221,7 @@ void ArmJit::GenerateFixedCode() {
 			// No block found, let's jit
 			SaveDowncount();
 			RestoreRoundingMode(true);
-			QuickCallFunctionR(R2, (void *)&MIPSComp::JitAt, CTXREG);
+			QuickCallFunction(R2, (const void *)&jit_compile_at_pc);
 			ApplyRoundingMode(true);
 			RestoreDowncount();
 

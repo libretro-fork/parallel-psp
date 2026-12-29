@@ -37,11 +37,6 @@
 #define _IMM16 (signed short)(op & 0xFFFF)
 #define _IMM26 (op & 0x03FFFFFF)
 
-// All functions should have CONDITIONAL_DISABLE, so we can narrow things down to a file quickly.
-// Currently known non working ones should have DISABLE.
-
-// #define CONDITIONAL_DISABLE(flag) { Comp_Generic(op); return; }
-#define CONDITIONAL_DISABLE(flag) if (jo.Disabled(JitDisable::flag)) { Comp_Generic(op); return; }
 #define DISABLE { Comp_Generic(op); return; }
 #define INVALIDOP { Comp_Generic(op); return; }
 
@@ -50,7 +45,6 @@ namespace MIPSComp {
 
 	void Jit::CompITypeMemRead(MIPSOpcode op, u32 bits, void (XEmitter::*mov)(int, int, X64Reg, OpArg), const void *safeFunc)
 	{
-		CONDITIONAL_DISABLE(LSU);
 		int offset = _IMM16;
 		MIPSGPReg rt = _RT;
 		MIPSGPReg rs = _RS;
@@ -81,7 +75,6 @@ namespace MIPSComp {
 
 	void Jit::CompITypeMemWrite(MIPSOpcode op, u32 bits, const void *safeFunc, bool makeRTWritable)
 	{
-		CONDITIONAL_DISABLE(LSU);
 		int offset = _IMM16;
 		MIPSGPReg rt = _RT;
 		MIPSGPReg rs = _RS;
@@ -140,7 +133,6 @@ namespace MIPSComp {
 
 	void Jit::CompITypeMemUnpairedLR(MIPSOpcode op, bool isStore)
 	{
-		CONDITIONAL_DISABLE(LSU);
 		int offset = _IMM16;
 		MIPSGPReg rt = _RT;
 		MIPSGPReg rs = _RS;
@@ -195,7 +187,6 @@ namespace MIPSComp {
 
 	void Jit::CompITypeMemUnpairedLRInner(MIPSOpcode op, X64Reg shiftReg)
 	{
-		CONDITIONAL_DISABLE(LSU);
 		int o = op>>26;
 		MIPSGPReg rt = _RT;
 
@@ -287,8 +278,6 @@ namespace MIPSComp {
 
 	void Jit::Comp_ITypeMem(MIPSOpcode op)
 	{
-		CONDITIONAL_DISABLE(LSU);
-
 		if (js.kernelMode) {
 			// Send all memory accesses to the interpreter in kernel mode.
 			// TODO: Do something faster - but it hardly matters, currently this is VSH-only.
@@ -346,7 +335,7 @@ namespace MIPSComp {
 				MIPSOpcode nextOp = GetOffsetInstruction(1);
 				// Looking for lwr rd, offset-3(rs) which makes a pair.
 				u32 desiredOp = ((op & 0xFFFF0000) + (4 << 26)) + (offset - 3);
-				if (!js.inDelaySlot && nextOp == desiredOp && !jo.Disabled(JitDisable::LSU_UNALIGNED))
+				if (!js.inDelaySlot && nextOp == desiredOp)
 				{
 					EatInstruction(nextOp);
 					// nextOp has the correct address.
@@ -362,7 +351,7 @@ namespace MIPSComp {
 				MIPSOpcode nextOp = GetOffsetInstruction(1);
 				// Looking for lwl rd, offset+3(rs) which makes a pair.
 				u32 desiredOp = ((op & 0xFFFF0000) - (4 << 26)) + (offset + 3);
-				if (!js.inDelaySlot && nextOp == desiredOp && !jo.Disabled(JitDisable::LSU_UNALIGNED))
+				if (!js.inDelaySlot && nextOp == desiredOp)
 				{
 					EatInstruction(nextOp);
 					// op has the correct address.
@@ -378,7 +367,7 @@ namespace MIPSComp {
 				MIPSOpcode nextOp = GetOffsetInstruction(1);
 				// Looking for swr rd, offset-3(rs) which makes a pair.
 				u32 desiredOp = ((op & 0xFFFF0000) + (4 << 26)) + (offset - 3);
-				if (!js.inDelaySlot && nextOp == desiredOp && !jo.Disabled(JitDisable::LSU_UNALIGNED))
+				if (!js.inDelaySlot && nextOp == desiredOp)
 				{
 					EatInstruction(nextOp);
 					// nextOp has the correct address.
@@ -394,7 +383,7 @@ namespace MIPSComp {
 				MIPSOpcode nextOp = GetOffsetInstruction(1);
 				// Looking for swl rd, offset+3(rs) which makes a pair.
 				u32 desiredOp = ((op & 0xFFFF0000) - (4 << 26)) + (offset + 3);
-				if (!js.inDelaySlot && nextOp == desiredOp && !jo.Disabled(JitDisable::LSU_UNALIGNED))
+				if (!js.inDelaySlot && nextOp == desiredOp)
 				{
 					EatInstruction(nextOp);
 					// op has the correct address.
@@ -413,8 +402,6 @@ namespace MIPSComp {
 	}
 
 	void Jit::Comp_StoreSync(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(LSU);
-
 		if (js.kernelMode) {
 			// Send all memory accesses to the interpreter in kernel mode.
 			// TODO: Do something faster - but it hardly matters, currently this is VSH-only.
@@ -461,8 +448,6 @@ namespace MIPSComp {
 	}
 
 	void Jit::Comp_Cache(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(LSU);
-
 		int func = (op >> 16) & 0x1F;
 
 		// See Int_Cache for the definitions.

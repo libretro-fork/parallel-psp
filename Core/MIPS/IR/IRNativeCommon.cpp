@@ -20,6 +20,7 @@
 #include "Core/Core.h"
 #include "Core/MemMapC.h"
 #include "Core/MIPS/MIPSTables.h"
+#include "Core/MIPS/IR/IRInterpreter.h"
 #include "Core/MIPS/IR/IRNativeCommon.h"
 
 using namespace MIPSComp;
@@ -32,7 +33,7 @@ uint32_t IRNativeBackend::DoIRInst(uint64_t value) {
 	IRInst inst[2]{};
 	memcpy(&inst[0], &value, sizeof(value));
 	// Doesn't really matter what value it returns as PC.
-	inst[1].op = IROp::ExitToPC;
+	inst[1].op = IROP_ExitToPC;
 	return IRInterpret(currentMIPS, &inst[0]);
 }
 
@@ -53,288 +54,281 @@ int IRNativeBackend::ReportBadAddress(uint32_t addr, uint32_t alignment, uint32_
 	return 0;
 }
 
-IRNativeBackend::IRNativeBackend(IRBlockCache &blocks) : blocks_(blocks) {}
-
-IRNativeBackend::~IRNativeBackend() {
-}
-
 void IRNativeBackend::CompileIRInst(IRInst inst) {
 	switch (inst.op) {
-	case IROp::Nop:
+	case IROP_Nop:
 		break;
 
-	case IROp::SetConst:
-	case IROp::SetConstF:
-	case IROp::Downcount:
-	case IROp::SetPC:
-	case IROp::SetPCConst:
+	case IROP_SetConst:
+	case IROP_SetConstF:
+	case IROP_Downcount:
+	case IROP_SetPC:
+	case IROP_SetPCConst:
 		CompIR_Basic(inst);
 		break;
 
-	case IROp::Add:
-	case IROp::Sub:
-	case IROp::AddConst:
-	case IROp::SubConst:
-	case IROp::Neg:
+	case IROP_Add:
+	case IROP_Sub:
+	case IROP_AddConst:
+	case IROP_SubConst:
+	case IROP_Neg:
 		CompIR_Arith(inst);
 		break;
 
-	case IROp::And:
-	case IROp::Or:
-	case IROp::Xor:
-	case IROp::AndConst:
-	case IROp::OrConst:
-	case IROp::XorConst:
-	case IROp::Not:
+	case IROP_And:
+	case IROP_Or:
+	case IROP_Xor:
+	case IROP_AndConst:
+	case IROP_OrConst:
+	case IROP_XorConst:
+	case IROP_Not:
 		CompIR_Logic(inst);
 		break;
 
-	case IROp::Mov:
-	case IROp::Ext8to32:
-	case IROp::Ext16to32:
+	case IROP_Mov:
+	case IROP_Ext8to32:
+	case IROP_Ext16to32:
 		CompIR_Assign(inst);
 		break;
 
-	case IROp::ReverseBits:
-	case IROp::BSwap16:
-	case IROp::BSwap32:
-	case IROp::Clz:
+	case IROP_ReverseBits:
+	case IROP_BSwap16:
+	case IROP_BSwap32:
+	case IROP_Clz:
 		CompIR_Bits(inst);
 		break;
 
-	case IROp::Shl:
-	case IROp::Shr:
-	case IROp::Sar:
-	case IROp::Ror:
-	case IROp::ShlImm:
-	case IROp::ShrImm:
-	case IROp::SarImm:
-	case IROp::RorImm:
+	case IROP_Shl:
+	case IROP_Shr:
+	case IROP_Sar:
+	case IROP_Ror:
+	case IROP_ShlImm:
+	case IROP_ShrImm:
+	case IROP_SarImm:
+	case IROP_RorImm:
 		CompIR_Shift(inst);
 		break;
 
-	case IROp::Slt:
-	case IROp::SltConst:
-	case IROp::SltU:
-	case IROp::SltUConst:
+	case IROP_Slt:
+	case IROP_SltConst:
+	case IROP_SltU:
+	case IROP_SltUConst:
 		CompIR_Compare(inst);
 		break;
 
-	case IROp::MovZ:
-	case IROp::MovNZ:
-	case IROp::Max:
-	case IROp::Min:
+	case IROP_MovZ:
+	case IROP_MovNZ:
+	case IROP_Max:
+	case IROP_Min:
 		CompIR_CondAssign(inst);
 		break;
 
-	case IROp::MtLo:
-	case IROp::MtHi:
-	case IROp::MfLo:
-	case IROp::MfHi:
+	case IROP_MtLo:
+	case IROP_MtHi:
+	case IROP_MfLo:
+	case IROP_MfHi:
 		CompIR_HiLo(inst);
 		break;
 
-	case IROp::Mult:
-	case IROp::MultU:
-	case IROp::Madd:
-	case IROp::MaddU:
-	case IROp::Msub:
-	case IROp::MsubU:
+	case IROP_Mult:
+	case IROP_MultU:
+	case IROP_Madd:
+	case IROP_MaddU:
+	case IROP_Msub:
+	case IROP_MsubU:
 		CompIR_Mult(inst);
 		break;
 
-	case IROp::Div:
-	case IROp::DivU:
+	case IROP_Div:
+	case IROP_DivU:
 		CompIR_Div(inst);
 		break;
 
-	case IROp::Load8:
-	case IROp::Load8Ext:
-	case IROp::Load16:
-	case IROp::Load16Ext:
-	case IROp::Load32:
-	case IROp::Load32Linked:
+	case IROP_Load8:
+	case IROP_Load8Ext:
+	case IROP_Load16:
+	case IROP_Load16Ext:
+	case IROP_Load32:
+	case IROP_Load32Linked:
 		CompIR_Load(inst);
 		break;
 
-	case IROp::Load32Left:
-	case IROp::Load32Right:
+	case IROP_Load32Left:
+	case IROP_Load32Right:
 		CompIR_LoadShift(inst);
 		break;
 
-	case IROp::LoadFloat:
+	case IROP_LoadFloat:
 		CompIR_FLoad(inst);
 		break;
 
-	case IROp::LoadVec4:
+	case IROP_LoadVec4:
 		CompIR_VecLoad(inst);
 		break;
 
-	case IROp::Store8:
-	case IROp::Store16:
-	case IROp::Store32:
+	case IROP_Store8:
+	case IROP_Store16:
+	case IROP_Store32:
 		CompIR_Store(inst);
 		break;
 
-	case IROp::Store32Conditional:
+	case IROP_Store32Conditional:
 		CompIR_CondStore(inst);
 		break;
 
-	case IROp::Store32Left:
-	case IROp::Store32Right:
+	case IROP_Store32Left:
+	case IROP_Store32Right:
 		CompIR_StoreShift(inst);
 		break;
 
-	case IROp::StoreFloat:
+	case IROP_StoreFloat:
 		CompIR_FStore(inst);
 		break;
 
-	case IROp::StoreVec4:
+	case IROP_StoreVec4:
 		CompIR_VecStore(inst);
 		break;
 
-	case IROp::FAdd:
-	case IROp::FSub:
-	case IROp::FMul:
-	case IROp::FDiv:
-	case IROp::FSqrt:
-	case IROp::FNeg:
+	case IROP_FAdd:
+	case IROP_FSub:
+	case IROP_FMul:
+	case IROP_FDiv:
+	case IROP_FSqrt:
+	case IROP_FNeg:
 		CompIR_FArith(inst);
 		break;
 
-	case IROp::FMin:
-	case IROp::FMax:
+	case IROP_FMin:
+	case IROP_FMax:
 		CompIR_FCondAssign(inst);
 		break;
 
-	case IROp::FMov:
-	case IROp::FAbs:
-	case IROp::FSign:
+	case IROP_FMov:
+	case IROP_FAbs:
+	case IROP_FSign:
 		CompIR_FAssign(inst);
 		break;
 
-	case IROp::FRound:
-	case IROp::FTrunc:
-	case IROp::FCeil:
-	case IROp::FFloor:
+	case IROP_FRound:
+	case IROP_FTrunc:
+	case IROP_FCeil:
+	case IROP_FFloor:
 		CompIR_FRound(inst);
 		break;
 
-	case IROp::FCvtWS:
-	case IROp::FCvtSW:
-	case IROp::FCvtScaledWS:
-	case IROp::FCvtScaledSW:
+	case IROP_FCvtWS:
+	case IROP_FCvtSW:
+	case IROP_FCvtScaledWS:
+	case IROP_FCvtScaledSW:
 		CompIR_FCvt(inst);
 		break;
 
-	case IROp::FSat0_1:
-	case IROp::FSatMinus1_1:
+	case IROP_FSat0_1:
+	case IROP_FSatMinus1_1:
 		CompIR_FSat(inst);
 		break;
 
-	case IROp::FCmp:
-	case IROp::FCmovVfpuCC:
-	case IROp::FCmpVfpuBit:
-	case IROp::FCmpVfpuAggregate:
+	case IROP_FCmp:
+	case IROP_FCmovVfpuCC:
+	case IROP_FCmpVfpuBit:
+	case IROP_FCmpVfpuAggregate:
 		CompIR_FCompare(inst);
 		break;
 
-	case IROp::RestoreRoundingMode:
-	case IROp::ApplyRoundingMode:
-	case IROp::UpdateRoundingMode:
+	case IROP_RestoreRoundingMode:
+	case IROP_ApplyRoundingMode:
+	case IROP_UpdateRoundingMode:
 		CompIR_RoundingMode(inst);
 		break;
 
-	case IROp::SetCtrlVFPU:
-	case IROp::SetCtrlVFPUReg:
-	case IROp::SetCtrlVFPUFReg:
-	case IROp::FpCondFromReg:
-	case IROp::FpCondToReg:
-	case IROp::FpCtrlFromReg:
-	case IROp::FpCtrlToReg:
-	case IROp::VfpuCtrlToReg:
-	case IROp::FMovFromGPR:
-	case IROp::FMovToGPR:
+	case IROP_SetCtrlVFPU:
+	case IROP_SetCtrlVFPUReg:
+	case IROP_SetCtrlVFPUFReg:
+	case IROP_FpCondFromReg:
+	case IROP_FpCondToReg:
+	case IROP_FpCtrlFromReg:
+	case IROP_FpCtrlToReg:
+	case IROP_VfpuCtrlToReg:
+	case IROP_FMovFromGPR:
+	case IROP_FMovToGPR:
 		CompIR_Transfer(inst);
 		break;
 
-	case IROp::Vec4Init:
-	case IROp::Vec4Shuffle:
-	case IROp::Vec4Blend:
-	case IROp::Vec4Mov:
+	case IROP_Vec4Init:
+	case IROP_Vec4Shuffle:
+	case IROP_Vec4Blend:
+	case IROP_Vec4Mov:
 		CompIR_VecAssign(inst);
 		break;
 
-	case IROp::Vec4Add:
-	case IROp::Vec4Sub:
-	case IROp::Vec4Mul:
-	case IROp::Vec4Div:
-	case IROp::Vec4Scale:
-	case IROp::Vec4Neg:
-	case IROp::Vec4Abs:
+	case IROP_Vec4Add:
+	case IROP_Vec4Sub:
+	case IROP_Vec4Mul:
+	case IROP_Vec4Div:
+	case IROP_Vec4Scale:
+	case IROP_Vec4Neg:
+	case IROP_Vec4Abs:
 		CompIR_VecArith(inst);
 		break;
 
-	case IROp::Vec4Dot:
+	case IROP_Vec4Dot:
 		CompIR_VecHoriz(inst);
 		break;
 
-	case IROp::Vec2Unpack16To31:
-	case IROp::Vec2Unpack16To32:
-	case IROp::Vec4Unpack8To32:
-	case IROp::Vec4DuplicateUpperBitsAndShift1:
-	case IROp::Vec4Pack31To8:
-	case IROp::Vec4Pack32To8:
-	case IROp::Vec2Pack31To16:
-	case IROp::Vec2Pack32To16:
+	case IROP_Vec2Unpack16To31:
+	case IROP_Vec2Unpack16To32:
+	case IROP_Vec4Unpack8To32:
+	case IROP_Vec4DuplicateUpperBitsAndShift1:
+	case IROP_Vec4Pack31To8:
+	case IROP_Vec4Pack32To8:
+	case IROP_Vec2Pack31To16:
+	case IROP_Vec2Pack32To16:
 		CompIR_VecPack(inst);
 		break;
 
-	case IROp::FSin:
-	case IROp::FCos:
-	case IROp::FRSqrt:
-	case IROp::FRecip:
-	case IROp::FAsin:
-	case IROp::FVSqrt:
-	case IROp::FExp2:
-	case IROp::FLog2:
-	case IROp::FHalfToFloat:
-	case IROp::FSinCos:
+	case IROP_FSin:
+	case IROP_FCos:
+	case IROP_FRSqrt:
+	case IROP_FRecip:
+	case IROP_FAsin:
+	case IROP_FVSqrt:
+	case IROP_FExp2:
+	case IROP_FLog2:
+	case IROP_FHalfToFloat:
+	case IROP_FSinCos:
 		CompIR_FSpecial(inst);
 		break;
 
-	case IROp::Interpret:
+	case IROP_Interpret:
 		CompIR_Interpret(inst);
 		break;
 
-	case IROp::Syscall:
-	case IROp::SyscallUnresolved:
-	case IROp::CallReplacement:
-	case IROp::Break:
+	case IROP_Syscall:
+	case IROP_SyscallUnresolved:
+	case IROP_CallReplacement:
+	case IROP_Break:
 		CompIR_System(inst);
 		break;
 
-	case IROp::ValidateAddress8:
-	case IROp::ValidateAddress16:
-	case IROp::ValidateAddress32:
-	case IROp::ValidateAddress128:
+	case IROP_ValidateAddress8:
+	case IROP_ValidateAddress16:
+	case IROP_ValidateAddress32:
+	case IROP_ValidateAddress128:
 		CompIR_ValidateAddress(inst);
 		break;
 
-	case IROp::ExitToConst:
-	case IROp::ExitToReg:
-	case IROp::ExitToPC:
+	case IROP_ExitToConst:
+	case IROP_ExitToReg:
+	case IROP_ExitToPC:
 		CompIR_Exit(inst);
 		break;
 
-	case IROp::ExitToConstIfEq:
-	case IROp::ExitToConstIfNeq:
-	case IROp::ExitToConstIfGtZ:
-	case IROp::ExitToConstIfGeZ:
-	case IROp::ExitToConstIfLtZ:
-	case IROp::ExitToConstIfLeZ:
-	case IROp::ExitToConstIfFpTrue:
-	case IROp::ExitToConstIfFpFalse:
+	case IROP_ExitToConstIfEq:
+	case IROP_ExitToConstIfNeq:
+	case IROP_ExitToConstIfGtZ:
+	case IROP_ExitToConstIfGeZ:
+	case IROP_ExitToConstIfLtZ:
+	case IROP_ExitToConstIfLeZ:
 		CompIR_ExitIf(inst);
 		break;
 
@@ -344,32 +338,28 @@ void IRNativeBackend::CompileIRInst(IRInst inst) {
 	}
 }
 
-IRNativeJit::IRNativeJit(MIPSState *mipsState)
-	: IRJit(mipsState, true) {}
-
 void IRNativeJit::Init(IRNativeBackend &backend) {
 	backend_ = &backend;
-	backend_->GenerateFixedCode(mips_);
+
+	ir_native_t native;
+	native.self = this;
+	native.compile = [](void *self, int block) {
+		return ((IRNativeJit *)self)->backend_->CompileBlock(block);
+	};
+	native.finalize = [](void *self, int block) {
+		((IRNativeJit *)self)->backend_->FinalizeBlock(block, ((IRNativeJit *)self)->jo);
+	};
+	native.invalidate = [](void *self, int block) {
+		((IRNativeJit *)self)->backend_->InvalidateBlock(block);
+	};
+	native.clear = [](void *self) {
+		((IRNativeJit *)self)->backend_->ClearAllBlocks();
+	};
+	ir_jit_init(&native);
+	backend_->GenerateFixedCode(currentMIPS);
 
 	// Wanted this to be a reference, but vtbls get in the way.  Shouldn't change.
 	hooks_ = backend.GetNativeHooks();
-}
-
-bool IRNativeJit::CompileNativeBlock(IRBlockCache *irblockCache, int block_num) {
-	return backend_->CompileBlock(irblockCache, block_num);
-}
-
-void IRNativeJit::FinalizeNativeBlock(IRBlockCache *irblockCache, int block_num) {
-	backend_->FinalizeBlock(irblockCache, block_num, jo);
-}
-
-void IRNativeJit::RunLoopUntil(u64 globalticks) {
-	hooks_.enterDispatcher();
-}
-
-void IRNativeJit::ClearCache() {
-	IRJit::ClearCache();
-	backend_->ClearAllBlocks();
 }
 
 bool IRNativeJit::DescribeCodePtr(const u8 *ptr, std::string &name) {
@@ -382,9 +372,8 @@ bool IRNativeJit::DescribeCodePtr(const u8 *ptr, std::string &name) {
 
 	int block_num = -1;
 	int block_offset = INT_MAX;
-	for (int i = 0; i < blocks_.GetNumBlocks(); ++i) {
-		const auto &b = blocks_.GetBlock(i);
-		int b_start = b->GetNativeOffset();
+	for (int i = 0; i < ir_blocks_count(); ++i) {
+		int b_start = ir_block_get(i)->nativeOffset;
 		if (b_start > offset)
 			continue;
 
@@ -410,31 +399,17 @@ bool IRNativeJit::DescribeCodePtr(const u8 *ptr, std::string &name) {
 		return true;
 	}
 
-	const IRBlock *block = blocks_.GetBlock(block_num);
-	if (block) {
-		u32 start = 0, size = 0;
-		block->GetRange(&start, &size);
-
-		name = StringFromFormat("block%d_%08x_0x%x", block_num, start, block_offset);
-		return true;
-	}
-	return false;
+	const IRBlock *block = ir_block_get(block_num);
+	name = StringFromFormat("block%d_%08x_0x%x", block_num, block->origAddr, block_offset);
+	return true;
 }
 
 bool IRNativeJit::CodeInRange(const u8 *ptr) const {
 	return backend_->CodeInRange(ptr);
 }
 
-const u8 *IRNativeJit::GetCodeBase() const {
-	return backend_->CodeBlock().GetBasePtr();
-}
-
 bool IRNativeJit::IsAtDispatchFetch(const u8 *ptr) const {
 	return ptr == backend_->GetNativeHooks().dispatchFetch;
-}
-
-const u8 *IRNativeJit::GetDispatcher() const {
-	return backend_->GetNativeHooks().dispatcher;
 }
 
 const u8 *IRNativeJit::GetCrashHandler() const {
@@ -442,7 +417,7 @@ const u8 *IRNativeJit::GetCrashHandler() const {
 }
 
 void IRNativeJit::UpdateFCR31() {
-	backend_->UpdateFCR31(mips_);
+	backend_->UpdateFCR31(currentMIPS);
 }
 
 bool IRNativeBackend::CodeInRange(const u8 *ptr) const {
@@ -475,10 +450,9 @@ int IRNativeBackend::OffsetFromCodePtr(const u8 *ptr) {
 	return (int)codeBlock.GetOffset(ptr);
 }
 
-void IRNativeBackend::FinalizeBlock(IRBlockCache *irBlockCache, int block_num, const JitOptions &jo) {
-	IRBlock *block = irBlockCache->GetBlock(block_num);
+void IRNativeBackend::FinalizeBlock(int block_num, const JitOptions &jo) {
 	if (jo.enableBlocklink) {
-		uint32_t pc = block->GetOriginalStart();
+		uint32_t pc = ir_block_get(block_num)->origAddr;
 
 		// First, link other blocks to this one now that it's finalized.
 		auto incoming = linksTo_.equal_range(pc);
@@ -493,7 +467,7 @@ void IRNativeBackend::FinalizeBlock(IRBlockCache *irBlockCache, int block_num, c
 		// And also any blocks from this one, in case we're finalizing it later.
 		auto &outgoing = nativeBlocks_[block_num].exits;
 		for (auto &blockExit : outgoing) {
-			int dstBlockNum = blocks_.GetBlockNumberFromStartAddress(blockExit.dest);
+			int dstBlockNum = ir_block_at(blockExit.dest);
 			const IRNativeBlock *nativeBlock = GetNativeBlock(dstBlockNum);
 			if (nativeBlock)
 				OverwriteExit(blockExit.offset, blockExit.len, dstBlockNum);
@@ -531,9 +505,18 @@ void IRNativeBackend::EraseAllLinks(int block_num) {
 		linksTo_.clear();
 		nativeBlocks_.clear();
 	} else {
-		linksTo_.erase(block_num);
-		if (block_num < (int)nativeBlocks_.size())
-			nativeBlocks_[block_num].exits.clear();
+		if (block_num >= (int)nativeBlocks_.size())
+			return;
+		for (const auto &blockExit : nativeBlocks_[block_num].exits) {
+			auto links = linksTo_.equal_range(blockExit.dest);
+			for (auto it = links.first; it != links.second; ) {
+				if (it->second == block_num)
+					it = linksTo_.erase(it);
+				else
+					++it;
+			}
+		}
+		nativeBlocks_[block_num].exits.clear();
 	}
 }
 

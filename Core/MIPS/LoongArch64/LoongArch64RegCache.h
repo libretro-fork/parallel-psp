@@ -37,7 +37,7 @@ const LoongArch64Gen::LoongArch64Reg SCRATCHF2 = LoongArch64Gen::F9;
 
 class LoongArch64RegCache : public IRNativeRegCacheBase {
 public:
-	LoongArch64RegCache(MIPSComp::JitOptions *jo);
+	LoongArch64RegCache(JitOptions *jo);
 
 	void Init(LoongArch64Gen::LoongArch64Emitter *emitter);
 

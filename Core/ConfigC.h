@@ -44,8 +44,7 @@ enum {
 enum {
 	CPU_CORE_INTERPRETER    = 0,
 	CPU_CORE_JIT            = 1,
-	CPU_CORE_IR_INTERPRETER = 2,
-	CPU_CORE_JIT_IR         = 3
+	CPU_CORE_IR_INTERPRETER = 2
 };
 
 #ifdef __cplusplus
@@ -58,6 +57,8 @@ int config_locked_cpu_speed(void);
 /* PSP_SYSTEMPARAM_BUTTON_* */
 int config_button_preference(void);
 bool config_ignore_bad_memory_access(void);
+/* Whether the jits leave out checks of addresses. */
+bool config_fast_memory(void);
 bool config_separate_sas_thread(void);
 /* How many times the size of a PSP's a dialog may be drawn, and shown, at. */
 int config_render_zoom(void);

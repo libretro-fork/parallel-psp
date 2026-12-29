@@ -29,6 +29,7 @@
 #include "Core/System.h"
 #include "Core/Config.h"
 #include "Common/LogOnce.h"
+#include "Common/StringUtils.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/MIPS/Interpreter.h"
 #include "Core/MIPS/MIPSTables.h"
@@ -41,47 +42,20 @@ namespace MIPSComp
 {
 using namespace Gen;
 
-#ifdef _MSC_VER
-// JitBlockCache doesn't use this, just stores it.
-#pragma warning(disable:4355)
-#endif
-Jit::Jit(MIPSState *mipsState)
-		: blocks(mipsState, this), mips_(mipsState) {
-	blocks.Init();
+// Normally, exits are 15 bytes (MOV + &pc + dest + JMP + dest) on 64 or 32 bit.
+static const int BLOCK_EXIT_SIZE = 15;
+
+Jit::Jit() {
 	gpr.SetEmitter(this);
 	fpr.SetEmitter(this);
 	AllocCodeSpace(1024 * 1024 * 16);
+	InitBlocks(GetBasePtr());
 	GenerateFixedCode(jo);
 
 	safeMemFuncs.Init(&thunks);
-
-	js.startDefaultPrefix = mips_has_default_prefix(mips_);
 }
 
 Jit::~Jit() {
-}
-
-void Jit::DoState(PointerWrap *p) {
-	const int s = state_section(p, "Jit", 1, 2);
-	if (!s)
-		return;
-
-	STATE_DO(p, js.startDefaultPrefix);
-	if (state_loading(p) && !js.startDefaultPrefix) {
-		WARN_LOG(Log::CPU, "Jit: An uneaten prefix was previously detected. Jitting in unknown-prefix mode.");
-	}
-	if (s >= 2) {
-		STATE_DO(p, js.hasSetRounding);
-		if (state_loading(p)) {
-			js.lastSetRounding = 0;
-		}
-	} else {
-		js.hasSetRounding = 1;
-	}
-	state_section_end(p, "Jit");
-}
-
-void Jit::UpdateFCR31() {
 }
 
 void Jit::GetStateAndFlushAll(RegCacheState &state) {
@@ -102,28 +76,22 @@ void Jit::FlushAll() {
 }
 
 void Jit::FlushPrefixV() {
-	if (js.startDefaultPrefix && !js.blockWrotePrefixes && js.HasNoPrefix()) {
-		// They started default, we never modified in memory, and they're default now.
-		// No reason to modify memory.  This is common at end of blocks.  Just clear dirty.
-		js.prefixSFlag = (JitState::PrefixState)(js.prefixSFlag & ~JitState::PREFIX_DIRTY);
-		js.prefixTFlag = (JitState::PrefixState)(js.prefixTFlag & ~JitState::PREFIX_DIRTY);
-		js.prefixDFlag = (JitState::PrefixState)(js.prefixDFlag & ~JitState::PREFIX_DIRTY);
+	if (js_prefixes_in_memory(&js))
 		return;
-	}
 
-	if ((js.prefixSFlag & JitState::PREFIX_DIRTY) != 0) {
+	if ((js.prefixSFlag & JIT_PREFIX_DIRTY) != 0) {
 		MOV(32, MIPSSTATE_VAR(vfpuCtrl[VFPU_CTRL_SPREFIX]), Imm32(js.prefixS));
-		js.prefixSFlag = (JitState::PrefixState) (js.prefixSFlag & ~JitState::PREFIX_DIRTY);
+		js.prefixSFlag &= ~JIT_PREFIX_DIRTY;
 	}
 
-	if ((js.prefixTFlag & JitState::PREFIX_DIRTY) != 0) {
+	if ((js.prefixTFlag & JIT_PREFIX_DIRTY) != 0) {
 		MOV(32, MIPSSTATE_VAR(vfpuCtrl[VFPU_CTRL_TPREFIX]), Imm32(js.prefixT));
-		js.prefixTFlag = (JitState::PrefixState) (js.prefixTFlag & ~JitState::PREFIX_DIRTY);
+		js.prefixTFlag &= ~JIT_PREFIX_DIRTY;
 	}
 
-	if ((js.prefixDFlag & JitState::PREFIX_DIRTY) != 0) {
+	if ((js.prefixDFlag & JIT_PREFIX_DIRTY) != 0) {
 		MOV(32, MIPSSTATE_VAR(vfpuCtrl[VFPU_CTRL_DPREFIX]), Imm32(js.prefixD));
-		js.prefixDFlag = (JitState::PrefixState) (js.prefixDFlag & ~JitState::PREFIX_DIRTY);
+		js.prefixDFlag &= ~JIT_PREFIX_DIRTY;
 	}
 
 	// If we got here, we must've written prefixes to memory in this block.
@@ -159,7 +127,7 @@ void Jit::UpdateRoundingMode(u32 fcr31) {
 
 void Jit::ClearCache()
 {
-	blocks.Clear();
+	jit_blocks_clear();
 	ClearCodeSpace(0);
 	GenerateFixedCode(jo);
 }
@@ -187,7 +155,7 @@ void Jit::CompileDelaySlot(int flags, RegCacheState *state) {
 
 	js.inDelaySlot = true;
 	MIPSOpcode op = GetOffsetInstruction(1);
-	MIPSCompileOp(op, this);
+	MIPSCompileOp(op, this, &js);
 	js.inDelaySlot = false;
 
 	if (flags & DELAYSLOT_FLUSH) {
@@ -200,84 +168,40 @@ void Jit::CompileDelaySlot(int flags, RegCacheState *state) {
 		LoadFlags(); // restore flag!
 }
 
-void Jit::EatInstruction(MIPSOpcode op) {
-	u64 info = mips_op_flags(op);
-	if (info & DELAYSLOT) {
-		ERROR_LOG_ONCE(ateDelaySlot, Log::JIT, "Ate a branch op.");
-	}
-	if (js.inDelaySlot) {
-		ERROR_LOG_ONCE(ateInDelaySlot, Log::JIT, "Ate an instruction inside a delay slot.");
-	}
-
-	js.numInstructions++;
-	js.compilerPC += 4;
-	js.downcountAmount += mips_op_cycles(op);
-}
-
 void Jit::Compile(u32 em_address) {
 	if (!IsValid4AlignedAddress(em_address)) {
 		Core_ExecException(em_address, em_address, EXEC_EXCEPTION_JUMP);
 		return;
 	}
 
-	if (GetSpaceLeft() < 0x10000 || blocks.IsFull()) {
+	if (GetSpaceLeft() < 0x10000 || jit_blocks_full()) {
 		ClearCache();
 	}
 
 	// Sometimes we compile fairly large blocks, although it's uncommon.
-	BeginWrite(JitBlockCache::MAX_BLOCK_INSTRUCTIONS * 16);
+	BeginWrite(MAX_BLOCK_INSTRUCTIONS * 16);
 
-	int block_num = blocks.AllocateBlock(em_address);
-	JitBlock *b = blocks.GetBlock(block_num);
-	b->DoIntegrityCheck(em_address, block_num, "BeforeJit");
+	JitBlock *b = jit_block_add(em_address);
 	DoJit(em_address, b);
-	b->DoIntegrityCheck(em_address, block_num, "BeforeFinalize");
-	blocks.FinalizeBlock(block_num, jo.enableBlocklink);
-	b->DoIntegrityCheck(em_address, block_num, "AfterFinalize");
+	jit_block_finish(b, jo.enableBlocklink);
 	_dbg_assert_(js.nextExit <= 2);
 
 	EndWrite();
 
-	bool cleanSlate = false;
-
-	if (js.hasSetRounding && !js.lastSetRounding) {
-		WARN_LOG(Log::JIT, "Detected rounding mode usage, rebuilding jit with checks");
-		// Won't loop, since hasSetRounding is only ever set to 1.
-		js.lastSetRounding = js.hasSetRounding;
-		cleanSlate = true;
-	}
-
-	// Drat.  The VFPU hit an uneaten prefix at the end of a block.
-	if (js.startDefaultPrefix && js.MayHavePrefix()) {
-		WARN_LOG(Log::JIT, "An uneaten prefix at end of block: %08x", GetCompilerPC() - 4);
-		js.LogPrefix();
-
-		// Let's try that one more time.  We won't get back here because we toggled the value.
-		js.startDefaultPrefix = false;
-		cleanSlate = true;
-	}
-
-	if (cleanSlate) {
+	if (js_wrong_assumptions(&js, em_address)) {
 		// Our assumptions are all wrong so it's clean-slate time.
 		ClearCache();
 		Compile(em_address);
 	}
 }
 
-void Jit::RunLoopUntil(u64 globalticks) {
+void Jit::RunLoop() {
 	((void (*)())enterDispatcher)();
 }
 
-u32 Jit::GetCompilerPC() {
-	return js.compilerPC;
-}
-
-MIPSOpcode Jit::GetOffsetInstruction(int offset) {
-	return mips_instruction_at(GetCompilerPC() + 4 * offset, false);
-}
-
 void Jit::DoJit(u32 em_address, JitBlock *b) {
-	js.Begin(b);
+	js_begin(&js, em_address);
+	js.curBlock = b;
 
 	// We add a check before the block, used when entering from a linked block.
 	b->checkedEntry = GetCodePtr();
@@ -292,14 +216,13 @@ void Jit::DoJit(u32 em_address, JitBlock *b) {
 	gpr.Start(mips_, &js, &jo);
 	fpr.Start(mips_, &js, &jo, RipAccessible(&mips_->v[0]));
 
-	js.numInstructions = 0;
 	while (js.compiling) {
 		MIPSOpcode inst = mips_instruction_at(GetCompilerPC(), false);
 		js.downcountAmount += mips_op_cycles(inst);
 
-		MIPSCompileOp(inst, this);
+		MIPSCompileOp(inst, this, &js);
 
-		if (js.afterOp & JitState::AFTER_CORE_STATE) {
+		if (js.afterOp & JIT_AFTER_CORE_STATE) {
 			// CORE_RUNNING is <= CORE_NEXTFRAME.
 			if (RipAccessible((const void *)&coreState)) {
 				CMP(32, M(&coreState), Imm32(CORE_NEXTFRAME));  // rip accessible
@@ -317,22 +240,14 @@ void Jit::DoJit(u32 em_address, JitBlock *b) {
 			// If we didn't jump, we can keep our regs as they were.
 			RestoreState(state);
 
-			js.afterOp = JitState::AFTER_NONE;
+			js.afterOp = JIT_AFTER_NONE;
 		}
 
 		js.compilerPC += 4;
 		js.numInstructions++;
 
-		if (jo.Disabled(JitDisable::REGALLOC_GPR)) {
-			gpr.Flush();
-		}
-		if (jo.Disabled(JitDisable::REGALLOC_FPR)) {
-			fpr.Flush();
-			FlushPrefixV();
-		}
-
 		// Safety check, in case we get a bunch of really large jit ops without a lot of branching.
-		if (GetSpaceLeft() < 0x800 || js.numInstructions >= JitBlockCache::MAX_BLOCK_INSTRUCTIONS) {
+		if (GetSpaceLeft() < 0x800 || js.numInstructions >= MAX_BLOCK_INSTRUCTIONS) {
 			FlushAll();
 			WriteExit(GetCompilerPC(), js.nextExit++);
 			js.compiling = false;
@@ -364,21 +279,12 @@ bool Jit::DescribeCodePtr(const u8 *ptr, std::string &name) {
 	else if (ptr == crashHandler)
 		name = "crashHandler";
 	else {
-		u32 jitAddr = blocks.GetAddressFromBlockPtr(ptr);
+		const JitBlock *block = IsInSpace(ptr) ? jit_block_of_code(ptr) : nullptr;
 
-		// Returns 0 when it's valid, but unknown.
-		if (jitAddr == 0) {
-			name = "UnknownOrDeletedBlock";
-		} else if (jitAddr != (u32)-1) {
-			char temp[1024];
-			snprintf(temp, sizeof(temp), "%08x", jitAddr);
-			name = temp;
+		if (block) {
+			name = StringFromFormat("%08x", block->originalAddress);
 		} else if (IsInSpace(ptr)) {
-			if (ptr < endOfPregeneratedCode) {
-				name = "PreGenCode";
-			} else {
-				name = "Unknown";
-			}
+			name = ptr < endOfPregeneratedCode ? "PreGenCode" : "UnknownOrDeletedBlock";
 		} else if (thunks.IsInSpace(ptr)) {
 			name = "Thunk";
 		} else if (safeMemFuncs.IsInSpace(ptr)) {
@@ -392,11 +298,6 @@ bool Jit::DescribeCodePtr(const u8 *ptr, std::string &name) {
 	return true;
 }
 
-void Jit::Comp_RunBlock(MIPSOpcode op) {
-	// This shouldn't be necessary, the dispatcher should catch us before we get here.
-	ERROR_LOG(Log::JIT, "Comp_RunBlock");
-}
-
 void Jit::LinkBlock(u8 *exitPoint, const u8 *checkedEntry) {
 	if (PlatformIsWXExclusive()) {
 		ProtectMemoryPages(exitPoint, 32, MEM_PROT_READ | MEM_PROT_WRITE);
@@ -408,7 +309,7 @@ void Jit::LinkBlock(u8 *exitPoint, const u8 *checkedEntry) {
 	emit.JMP(checkedEntry, true);
 	if (!prelinked) {
 		ptrdiff_t actualSize = emit.GetWritableCodePtr() - exitPoint;
-		int pad = JitBlockCache::GetBlockExitSize() - (int)actualSize;
+		int pad = BLOCK_EXIT_SIZE - (int)actualSize;
 		for (int i = 0; i < pad; ++i) {
 			emit.INT3();
 		}
@@ -418,7 +319,8 @@ void Jit::LinkBlock(u8 *exitPoint, const u8 *checkedEntry) {
 	}
 }
 
-void Jit::UnlinkBlock(u8 *checkedEntry, u32 originalAddress) {
+void Jit::UnlinkBlock(const u8 *entry, u32 originalAddress) {
+	u8 *checkedEntry = GetWritablePtrFromCodePtr(entry);
 	if (PlatformIsWXExclusive()) {
 		ProtectMemoryPages(checkedEntry, 16, MEM_PROT_READ | MEM_PROT_WRITE);
 	}
@@ -427,7 +329,7 @@ void Jit::UnlinkBlock(u8 *checkedEntry, u32 originalAddress) {
 	// Spurious entrances from previously linked blocks can only come through checkedEntry
 	XEmitter emit(checkedEntry);
 	emit.MOV(32, MIPSSTATE_VAR(pc), Imm32(originalAddress));
-	emit.JMP(MIPSComp::jit->GetDispatcher(), true);
+	emit.JMP(dispatcher, true);
 	if (PlatformIsWXExclusive()) {
 		ProtectMemoryPages(checkedEntry, 16, MEM_PROT_READ | MEM_PROT_EXEC);
 	}
@@ -466,7 +368,7 @@ void Jit::Comp_ReplacementFunc(MIPSOpcode op) {
 	if (entry->flags & (REPFLAG_HOOKENTER | REPFLAG_HOOKEXIT)) {
 		// Compile the original instruction at this address.  We ignore cycles for hooks.
 		ApplyRoundingMode();
-		MIPSCompileOp(mips_instruction_at(GetCompilerPC(), true), this);
+		MIPSCompileOp(mips_instruction_at(GetCompilerPC(), true), this, &js);
 	} else {
 		CMP(32, R(EAX), Imm32(0));
 		FixupBranch positive = J_CC(CC_GE);
@@ -510,7 +412,7 @@ void Jit::Comp_Generic(MIPSOpcode op) {
 	{
 		// If it does eat them, it'll happen in MIPSCompileOp().
 		if ((info & OUT_EAT_PREFIX) == 0)
-			js.PrefixUnknown();
+			js_prefix_unknown(&js);
 
 		// Even if DISABLE'd, we want to set this flag so we overwrite.
 		if ((info & OUT_VFPU_PREFIX) != 0)
@@ -528,10 +430,10 @@ void Jit::WriteExit(u32 destination, int exit_num) {
 		ERROR_LOG(Log::JIT, "Trying to write block exit to illegal destination %08x: pc = %08x", destination, currentMIPS->pc);
 		MOV(32, MIPSSTATE_VAR(pc), Imm32(GetCompilerPC()));
 		ABI_CallFunctionC(&HitInvalidBranch, destination);
-		js.afterOp |= JitState::AFTER_CORE_STATE;
+		js.afterOp |= JIT_AFTER_CORE_STATE;
 	}
 	// If we need to verify coreState, we may not jump yet.
-	if (js.afterOp & JitState::AFTER_CORE_STATE) {
+	if (js.afterOp & JIT_AFTER_CORE_STATE) {
 		// CORE_RUNNING is <= CORE_NEXTFRAME.
 		if (RipAccessible((const void *)&coreState)) {
 			CMP(32, M(&coreState), Imm32(CORE_NEXTFRAME));  // rip accessible
@@ -553,20 +455,19 @@ void Jit::WriteExit(u32 destination, int exit_num) {
 	b->exitPtrs[exit_num] = GetWritableCodePtr();
 
 	// Link opportunity!
-	int block = blocks.GetBlockNumberFromStartAddress(destination);
-	if (block >= 0 && jo.enableBlocklink) {
+	const JitBlock *block = jo.enableBlocklink ? jit_block_at(destination) : nullptr;
+	if (block) {
 		// It exists! Joy of joy!
-		JMP(blocks.GetBlock(block)->checkedEntry, true);
+		JMP(block->checkedEntry, true);
 		b->linkStatus[exit_num] = true;
 	} else {
 		// No blocklinking.
 		MOV(32, MIPSSTATE_VAR(pc), Imm32(destination));
 		JMP(dispatcher, true);
 
-		// Normally, exits are 15 bytes (MOV + &pc + dest + JMP + dest) on 64 or 32 bit.
-		// But just in case we somehow optimized, pad.
+		// In case we somehow optimized, pad.
 		ptrdiff_t actualSize = GetWritableCodePtr() - b->exitPtrs[exit_num];
-		int pad = JitBlockCache::GetBlockExitSize() - (int)actualSize;
+		int pad = BLOCK_EXIT_SIZE - (int)actualSize;
 		for (int i = 0; i < pad; ++i) {
 			INT3();
 		}
@@ -586,7 +487,7 @@ static void HitInvalidJumpReg(uint32_t source) {
 
 void Jit::WriteExitDestInReg(X64Reg reg) {
 	// If we need to verify coreState, we may not jump yet.
-	if (js.afterOp & JitState::AFTER_CORE_STATE) {
+	if (js.afterOp & JIT_AFTER_CORE_STATE) {
 		// CORE_RUNNING is <= CORE_NEXTFRAME.
 		if (RipAccessible((const void *)&coreState)) {
 			CMP(32, M(&coreState), Imm32(CORE_NEXTFRAME));  // rip accessible
@@ -705,18 +606,6 @@ void Jit::CallProtectedLeaf(const void *func) {
 		ADD(64, R(RSP), Imm32(frameSize));
 }
 #endif
-
-void Jit::Comp_DoNothing(MIPSOpcode op) { }
-
-MIPSOpcode Jit::GetOriginalOp(MIPSOpcode op) {
-	JitBlockCache *bc = GetBlockCache();
-	int block_num = bc->GetBlockNumberFromEmuHackOp(op, true);
-	if (block_num >= 0) {
-		return bc->GetOriginalFirstOp(block_num);
-	} else {
-		return op;
-	}
-}
 
 } // namespace
 

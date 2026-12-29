@@ -77,24 +77,6 @@ static INLINE void SkipLikely(MIPSState *mips)
 	}
 }
 
-static INLINE u32 rotate_right(u32 x, u32 shift)
-{
-	return (x >> (shift & 31)) | (x << ((0 - shift) & 31));
-}
-
-static INLINE u32 swap_bytes(u32 v)
-{
-	return (v << 24) | ((v & 0xFF00) << 8) | ((v >> 8) & 0xFF00) | (v >> 24);
-}
-
-static INLINE u32 reverse_bits(u32 v)
-{
-	v = ((v >> 1) & 0x55555555) | ((v & 0x55555555) << 1);
-	v = ((v >> 2) & 0x33333333) | ((v & 0x33333333) << 2);
-	v = ((v >> 4) & 0x0F0F0F0F) | ((v & 0x0F0F0F0F) << 4);
-	return swap_bytes(v);
-}
-
 static INLINE double truncate(double d)
 {
 	return d < 0.0 ? ceil(d) : floor(d);
@@ -1020,7 +1002,8 @@ void Int_Cop0(MIPSState *mips, u32 op)
 		break;
 
 	case 14: /* wrpgpr */
-		R(rd) = R(rt);
+		if (rd != 0)
+			R(rd) = R(rt);
 		break;
 
 	default:
@@ -1198,7 +1181,7 @@ void Int_ShiftType(MIPSState *mips, u32 op)
 		if (rs == 0) /* srl */
 			R(rd) = R(rt) >> sa;
 		else if (rs == 1) /* rotr */
-			R(rd) = rotate_right(R(rt), sa);
+			R(rd) = rotate_right32(R(rt), sa);
 		break;
 	case 3: R(rd) = (u32)((s32)R(rt) >> sa); break; /* sra */
 	case 4: R(rd) = R(rt) << (R(rs) & 0x1F); break; /* sllv */
@@ -1206,7 +1189,7 @@ void Int_ShiftType(MIPSState *mips, u32 op)
 		if (sa == 0) /* srlv */
 			R(rd) = R(rt) >> (R(rs) & 0x1F);
 		else if (sa == 1) /* rotrv */
-			R(rd) = rotate_right(R(rt), R(rs));
+			R(rd) = rotate_right32(R(rt), R(rs));
 		break;
 	case 7: R(rd) = (u32)((s32)R(rt) >> (R(rs) & 0x1F)); break; /* srav */
 	default: break;
@@ -1233,7 +1216,7 @@ void Int_Allegrex(MIPSState *mips, u32 op)
 		break;
 
 	case 20: /* bitrev */
-		R(rd) = reverse_bits(R(rt));
+		R(rd) = reverse_bits32(R(rt));
 		break;
 
 	case 24: /* seh */
@@ -1264,7 +1247,7 @@ void Int_Allegrex2(MIPSState *mips, u32 op)
 		R(rd) = ((R(rt) & 0xFF00FF00) >> 8) | ((R(rt) & 0x00FF00FF) << 8);
 		break;
 	case 0xE0: /* wsbw */
-		R(rd) = swap_bytes(R(rt));
+		R(rd) = swap_bytes32(R(rt));
 		break;
 	default:
 		break;

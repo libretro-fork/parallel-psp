@@ -21,8 +21,8 @@
 #include "ppsspp_config.h"
 
 #include "Core/Config.h"
+#include "Core/MIPS/JitCommon/JitC.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
-#include "Core/MIPS/JitCommon/JitBlockCache.h"
 #include "Core/MIPS/MIPSTables.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
 #include "Core/MemMapC.h"
@@ -43,12 +43,12 @@ HLEFunction UnitTestFakeSyscalls[] = {
 	{0x1234BEEF, &UnitTestTerminator, "UnitTestTerminator"},
 };
 
-double ExecCPUTest(bool clearCache = true) {
+double ExecCPUTest() {
 	int blockTicks = 1000000;
 
-	if (MIPSComp::jit) {
+	if (jit_exists()) {
 		currentMIPS->pc = PSP_GetUserMemoryBase();
-		MIPSComp::JitAt(currentMIPS);
+		jit_compile_at_pc();
 	}
 
 	const double callsPerSecond = CallsPerSecond([&] {
@@ -60,10 +60,8 @@ double ExecCPUTest(bool clearCache = true) {
 		}
 	}, 0.5, 1000);
 
-	if (MIPSComp::jit) {
-		if (clearCache)
-			MIPSComp::jit->ClearCache();
-	}
+	if (jit_exists())
+		jit_clear();
 
 	return callsPerSecond;
 }
@@ -90,6 +88,40 @@ static void DestroyJitHarness() {
 	mem_map_shutdown();
 	SET_CORE_STATE(CORE_POWERDOWN);
 	currentMIPS = nullptr;
+}
+
+// Code that changes is compiled again, also when it's another block that jumps there.
+static bool TestChangedCode(int core) {
+	const u32 base = PSP_GetUserMemoryBase();
+	u32 *p = (u32 *)GetPointerOrException(base);
+	const u32 syscall = hle_syscall_op_by_name("UnitTestFakeSyscalls", "UnitTestTerminator");
+	// addiu a0, a0, 1; j +0x40; nop. There: addiu v0, zero, n; syscall. Several times, so that they are linked.
+	p[0] = MIPS_MAKE_ADDIU(MIPS_REG_A0, MIPS_REG_A0, 1);
+	p[1] = MIPS_MAKE_J(base + 0x40);
+	p[2] = MIPS_MAKE_NOP();
+	p[0x11] = MIPS_MAKE_J(base + 0x80);
+	p[0x12] = MIPS_MAKE_NOP();
+	p[0x20] = syscall;
+	p[0x21] = MIPS_MAKE_JR_RA();
+	p[0x22] = MIPS_MAKE_NOP();
+
+	mips_set_core(core);
+	bool good = true;
+	for (int n = 1; n <= 6; ++n) {
+		p[0x10] = MIPS_MAKE_ADDIU(MIPS_REG_V0, MIPS_REG_ZERO, n);
+		jit_invalidate(base + 0x40, 4);
+		for (int i = 0; i < 3; ++i) {
+			currentMIPS->pc = base;
+			SET_CORE_STATE(CORE_RUNNING_CPU);
+			while (CORE_STATE() == CORE_RUNNING_CPU)
+				mips_run_until(1000000);
+		}
+		if (currentMIPS->r[MIPS_REG_V0] != (u32)n) {
+			printf("Core %d: changed code gives %d, not %d\n", core, currentMIPS->r[MIPS_REG_V0], n);
+			good = false;
+		}
+	}
+	return good;
 }
 
 bool TestJit() {
@@ -127,21 +159,20 @@ bool TestJit() {
 		printf("%s\n", lines[j].text);
 	printf("\n");
 
-	double jit_speed = 0.0, jit_ir_speed = 0.0, ir_speed = 0.0, interp_speed = 0.0;
+	double jit_speed = 0.0, ir_speed = 0.0, interp_speed = 0.0;
 	if (compileSuccess) {
 		interp_speed = ExecCPUTest();
 		mips_set_core(CPU_CORE_IR_INTERPRETER);
 		ir_speed = ExecCPUTest();
 		mips_set_core(CPU_CORE_JIT);
 		jit_speed = ExecCPUTest();
-#if !PPSSPP_PLATFORM(MAC)
-		mips_set_core(CPU_CORE_JIT_IR);
-		jit_ir_speed = ExecCPUTest(false);  // not clearing, so the below can do things.
-#endif
-		printf("Jit was %fx faster than interp, IR was %fx faster, JIT IR %fx.\n\n", jit_speed / interp_speed, ir_speed / interp_speed, jit_ir_speed / interp_speed);
+		printf("Jit was %fx faster than interp, IR was %fx faster.\n\n", jit_speed / interp_speed, ir_speed / interp_speed);
 	}
 
 	printf("\n");
+
+	for (int core : { CPU_CORE_INTERPRETER, CPU_CORE_IR_INTERPRETER, CPU_CORE_JIT })
+		compileSuccess = TestChangedCode(core) && compileSuccess;
 
 	DestroyJitHarness();
 

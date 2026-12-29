@@ -20,6 +20,7 @@
 #include "ppsspp_config.h"
 #include "Common/x64Emitter.h"
 #include "Core/MIPS/MIPS.h"
+#include "Core/MIPS/JitCommon/JitState.h"
 
 namespace X64JitConstants {
 #if PPSSPP_ARCH(AMD64)
@@ -59,17 +60,12 @@ struct GPRRegCacheState {
 	X64CachedReg xregs[X64JitConstants::NUM_X_REGS];
 };
 
-namespace MIPSComp {
-	struct JitOptions;
-	struct JitState;
-}
-
 class GPRRegCache
 {
 public:
 	GPRRegCache();
 	~GPRRegCache() {}
-	void Start(MIPSState *mipsState, MIPSComp::JitState *js, MIPSComp::JitOptions *jo);
+	void Start(MIPSState *mipsState, JitState *js, JitOptions *jo);
 
 	void DiscardRegContentsIfCached(MIPSGPReg preg);
 	void DiscardR(MIPSGPReg preg);
@@ -130,6 +126,6 @@ private:
 	X64CachedReg xregs[X64JitConstants::NUM_X_REGS]{};
 
 	Gen::XEmitter *emit = nullptr;
-	MIPSComp::JitState *js_;
-	MIPSComp::JitOptions *jo_;
+	JitState *js_;
+	JitOptions *jo_;
 };

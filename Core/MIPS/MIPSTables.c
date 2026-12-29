@@ -359,12 +359,12 @@ static const instruction_t cop0_table[32] = { /* 010000 xxxxx ..... ............
 	/* 8 */
 	INVALID,
 	INVALID,
-	INSTR("rdpgpr", Generic, Int_Cop0, OUT_RT),
+	INSTR("rdpgpr", Generic, Int_Cop0, IN_OTHER|OUT_RT),
 	INSTR("mfmc0", Generic, Int_Cop0, OUT_RT),
 
 	INVALID,
 	INVALID,
-	INSTR("wrpgpr", Generic, Int_Cop0, IN_RT),
+	INSTR("wrpgpr", Generic, Int_Cop0, IN_RT|OUT_RD),
 	INVALID,
 	/* 16 */
 	TABLE(TABLE_COP0CO), TABLE(TABLE_COP0CO), TABLE(TABLE_COP0CO), TABLE(TABLE_COP0CO), TABLE(TABLE_COP0CO), TABLE(TABLE_COP0CO), TABLE(TABLE_COP0CO), TABLE(TABLE_COP0CO),

@@ -18,9 +18,13 @@
 #pragma once
 
 #include <unordered_map>
+#include <vector>
 
+#include "Common/CodeBlock.h"
+#include "Common/CPUDetect.h"
 #include "Core/MIPS/IR/IRJit.h"
-#include "Core/MIPS/JitCommon/JitBlockCache.h"
+#include "Core/MIPS/JitCommon/JitNative.h"
+#include "Core/MIPS/MIPSVFPUUtils.h"
 
 namespace MIPSComp {
 
@@ -62,8 +66,8 @@ struct IRNativeBlock {
 
 class IRNativeBackend {
 public:
-	IRNativeBackend(IRBlockCache &blocks);
-	virtual ~IRNativeBackend();
+	IRNativeBackend() {}
+	virtual ~IRNativeBackend() {}
 
 	void CompileIRInst(IRInst inst);
 
@@ -72,10 +76,10 @@ public:
 	int OffsetFromCodePtr(const u8 *ptr);
 
 	virtual void GenerateFixedCode(MIPSState *mipsState) = 0;
-	virtual bool CompileBlock(IRBlockCache *irBlockCache, int block_num) = 0;
+	virtual bool CompileBlock(int block_num) = 0;
 	virtual void ClearAllBlocks() = 0;
-	virtual void InvalidateBlock(IRBlockCache *irBlockCache, int block_num) = 0;
-	void FinalizeBlock(IRBlockCache *irBlockCache, int block_num, const JitOptions &jo);
+	virtual void InvalidateBlock(int block_num) = 0;
+	void FinalizeBlock(int block_num, const JitOptions &jo);
 
 	virtual void UpdateFCR31(MIPSState *mipsState) {}
 
@@ -141,34 +145,54 @@ protected:
 	void EraseAllLinks(int block_num);
 
 	IRNativeHooks hooks_;
-	IRBlockCache &blocks_;
 	std::vector<IRNativeBlock> nativeBlocks_;
 	std::unordered_multimap<uint32_t, int> linksTo_;
 };
 
-class IRNativeJit : public IRJit {
+class IRNativeJit : public JitInterface {
 public:
-	IRNativeJit(MIPSState *mipsState);
+	IRNativeJit() {
+		jit_options_init(&jo);
+	}
+	~IRNativeJit() {
+		ir_jit_shutdown();
+	}
 
-	void RunLoopUntil(u64 globalticks) override;
-
-	void ClearCache() override;
+	void RunLoop() override {
+		hooks_.enterDispatcher();
+	}
+	void Compile(u32 em_address) override {
+		ir_jit_compile(em_address);
+	}
+	void ClearCache() override {
+		ir_jit_clear();
+	}
+	void InvalidateCacheAt(u32 em_address, u32 length) override {
+		ir_jit_invalidate(em_address, length);
+	}
+	void UpdateFCR31() override;
+	MIPSOpcode GetOriginalOp(MIPSOpcode op) override {
+		return ir_jit_original_op(op);
+	}
+	void DoState(PointerWrap *p) override {
+		ir_jit_do_state(p);
+	}
+	void TakeOutBlocks() override {
+		ir_jit_take_out_blocks();
+	}
+	void PutBackBlocks() override {
+		ir_jit_put_back_blocks();
+	}
 
 	bool DescribeCodePtr(const u8 *ptr, std::string &name) override;
 	bool CodeInRange(const u8 *ptr) const override;
 	bool IsAtDispatchFetch(const u8 *ptr) const override;
-	const u8 *GetDispatcher() const override;
 	const u8 *GetCrashHandler() const override;
-
-	void UpdateFCR31() override;
-
-	const u8 *GetCodeBase() const override;
 
 protected:
 	void Init(IRNativeBackend &backend);
-	bool CompileNativeBlock(IRBlockCache *irBlockCache, int block_num) override;
-	void FinalizeNativeBlock(IRBlockCache *irBlockCache, int block_num) override;
 
+	JitOptions jo;
 	IRNativeBackend *backend_ = nullptr;
 	IRNativeHooks hooks_;
 };

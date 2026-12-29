@@ -37,11 +37,6 @@
 #define _IMM16 (signed short)(op & 0xFFFF)
 #define _IMM26 (op & 0x03FFFFFF)
 
-// All functions should have CONDITIONAL_DISABLE, so we can narrow things down to a file quickly.
-// Currently known non working ones should have DISABLE.
-
-// #define CONDITIONAL_DISABLE(flag) { Comp_Generic(op); return; }
-#define CONDITIONAL_DISABLE(flag) if (jo.Disabled(JitDisable::flag)) { Comp_Generic(op); return; }
 #define DISABLE { Comp_Generic(op); return; }
 
 namespace MIPSComp
@@ -110,13 +105,12 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_ITypeMemLR(MIPSOpcode op, bool load) {
-		CONDITIONAL_DISABLE(LSU);
 		int offset = SignExtend16ToS32(op & 0xFFFF);
 		MIPSGPReg rt = _RT;
 		MIPSGPReg rs = _RS;
 		int o = op >> 26;
 
-		if (!js.inDelaySlot && !jo.Disabled(JitDisable::LSU_UNALIGNED)) {
+		if (!js.inDelaySlot) {
 			// Optimisation: Combine to single unaligned load/store
 			bool isLeft = (o == 34 || o == 42);
 			MIPSOpcode nextOp = GetOffsetInstruction(1);
@@ -266,8 +260,6 @@ namespace MIPSComp
 
 	void ArmJit::Comp_ITypeMem(MIPSOpcode op)
 	{
-		CONDITIONAL_DISABLE(LSU);
-
 		if (js.kernelMode) {
 			// Send all memory accesses to the interpreter in kernel mode.
 			// TODO: Do something faster - but it hardly matters, currently this is VSH-only.
@@ -390,14 +382,10 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_StoreSync(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(LSU);
-
 		DISABLE;
 	}
 
 	void ArmJit::Comp_Cache(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(LSU);
-
 		int func = (op >> 16) & 0x1F;
 
 		// See Int_Cache for the definitions.

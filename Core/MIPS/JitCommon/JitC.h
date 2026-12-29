@@ -36,7 +36,7 @@ bool jit_exists(void);
 void jit_create(int core);
 void jit_destroy(void);
 
-void jit_run(u64 ticks);
+void jit_run(void);
 /* The code in a range has changed. */
 void jit_invalidate(u32 address, u32 length);
 void jit_clear(void);

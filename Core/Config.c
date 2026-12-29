@@ -121,6 +121,11 @@ bool config_ignore_bad_memory_access(void)
 	return g_Config.bIgnoreBadMemAccess;
 }
 
+bool config_fast_memory(void)
+{
+	return g_Config.bFastMemory;
+}
+
 bool config_separate_sas_thread(void)
 {
 	return cpu_features_get_core_amount() > 1;

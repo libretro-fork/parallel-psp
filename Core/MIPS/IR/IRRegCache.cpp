@@ -29,79 +29,10 @@
 #include "Core/MIPS/IR/IRJit.h"
 #include "Core/MIPS/JitCommon/JitState.h"
 
-void IRImmRegCache::Flush(IRReg rd) {
-	if (isImm_[rd] && !isWritten_[rd]) {
-		ir_->WriteSetConstant(rd, immVal_[rd]);
-		isWritten_[rd] = true;
-	}
-}
-
-void IRImmRegCache::Discard(IRReg rd) {
-	if (rd == 0) {
-		return;
-	}
-	isImm_[rd] = false;
-}
-
-IRImmRegCache::IRImmRegCache(IRWriter *ir) : ir_(ir) {
-	memset(&isImm_, 0, sizeof(isImm_));
-	memset(&isWritten_, 0, sizeof(isWritten_));
-	memset(&immVal_, 0, sizeof(immVal_));
-	isImm_[0] = true;
-	isWritten_[0] = true;
-	ir_ = ir;
-}
-
-void IRImmRegCache::FlushAll(bool keepKnown) {
-	for (int i = 1; i < TOTAL_MAPPABLE_IRREGS; ) {
-		if (isImm_[i]) {
-			Flush(i);
-			if (!keepKnown)
-				isImm_[i] = false;
-		}
-
-		// Most of the time, lots are not.  This speeds it up a lot.
-		bool *next = (bool *)memchr(&isImm_[i + 1], 1, TOTAL_MAPPABLE_IRREGS - i - 1);
-		if (!next)
-			break;
-		i = (int)(next - &isImm_[0]);
-	}
-}
-
-void IRImmRegCache::MapIn(IRReg rd) {
-	Flush(rd);
-}
-
-void IRImmRegCache::MapDirty(IRReg rd) {
-	Discard(rd);
-}
-
-void IRImmRegCache::MapInIn(IRReg rs, IRReg rt) {
-	Flush(rs);
-	Flush(rt);
-}
-
-void IRImmRegCache::MapInInIn(IRReg rd, IRReg rs, IRReg rt) {
-	Flush(rd);
-	Flush(rs);
-	Flush(rt);
-}
-
-void IRImmRegCache::MapDirtyIn(IRReg rd, IRReg rs) {
-	Flush(rs);
-	Discard(rd);
-}
-
-void IRImmRegCache::MapDirtyInIn(IRReg rd, IRReg rs, IRReg rt) {
-	Flush(rs);
-	Flush(rt);
-	Discard(rd);
-}
-
-IRNativeRegCacheBase::IRNativeRegCacheBase(MIPSComp::JitOptions *jo)
+IRNativeRegCacheBase::IRNativeRegCacheBase(JitOptions *jo)
 	: jo_(jo) {}
 
-void IRNativeRegCacheBase::Start(MIPSComp::IRBlockCache *irBlockCache, int blockNum) {
+void IRNativeRegCacheBase::Start(int blockNum) {
 	if (!initialReady_) {
 		SetupInitialRegs();
 		initialReady_ = true;
@@ -110,7 +41,8 @@ void IRNativeRegCacheBase::Start(MIPSComp::IRBlockCache *irBlockCache, int block
 	memcpy(nr, nrInitial_, sizeof(nr[0]) * config_.totalNativeRegs);
 	memcpy(mr, mrInitial_, sizeof(mr));
 
-	irBlock_ = irBlockCache->GetBlock(blockNum);
+	irBlock_ = ir_block_get(blockNum);
+	irInstructions_ = ir_block_instructions(irBlock_);
 
 	int numStatics;
 	const StaticAllocation *statics = GetStaticAllocations(numStatics);
@@ -122,11 +54,10 @@ void IRNativeRegCacheBase::Start(MIPSComp::IRBlockCache *irBlockCache, int block
 		mr[statics[i].mr].nReg = statics[i].nr;
 		mr[statics[i].mr].isStatic = true;
 		// Lock it until the very end.
-		mr[statics[i].mr].spillLockIRIndex = irBlock_->GetNumIRInstructions();
+		mr[statics[i].mr].spillLockIRIndex = (int)irBlock_->numIRInstructions;
 	}
 
 	irBlockNum_ = blockNum;
-	irBlockCache_ = irBlockCache;
 	irIndex_ = 0;
 }
 
@@ -320,7 +251,7 @@ IRNativeReg IRNativeRegCacheBase::AllocateReg(MIPSLoc type, MIPSMap flags) {
 	}
 
 	// Uh oh, we have all of them spilllocked....
-	ERROR_LOG(Log::JIT, "Out of spillable registers in block PC %08x, index %d", irBlock_->GetOriginalStart(), irIndex_);
+	ERROR_LOG(Log::JIT, "Out of spillable registers in block PC %08x, index %d", irBlock_->origAddr, irIndex_);
 	return -1;
 }
 
@@ -346,10 +277,10 @@ bool IRNativeRegCacheBase::IsGPRClobbered(IRReg gpr) const {
 
 IRUsage IRNativeRegCacheBase::GetNextRegUsage(const IRSituation &info, MIPSLoc type, IRReg r) const {
 	if (type == MIPSLoc::REG)
-		return IRNextGPRUsage(r, info);
+		return ir_next_gpr_usage(r, &info);
 	else if (type == MIPSLoc::FREG || type == MIPSLoc::VREG)
-		return IRNextFPRUsage(r - 32, info);
-	return IRUsage::UNKNOWN;
+		return ir_next_fpr_usage(r - 32, &info);
+	return IR_USAGE_UNKNOWN;
 }
 
 bool IRNativeRegCacheBase::IsRegClobbered(MIPSLoc type, IRReg r) const {
@@ -359,8 +290,8 @@ bool IRNativeRegCacheBase::IsRegClobbered(MIPSLoc type, IRReg r) const {
 	info.lookaheadCount = UNUSED_LOOKAHEAD_OPS;
 	// We look starting one ahead, unlike spilling.  We want to know if it clobbers later.
 	info.currentIndex = irIndex_ + 1;
-	info.instructions = irBlockCache_->GetBlockInstructionPtr(irBlockNum_);
-	info.numInstructions = irBlock_->GetNumIRInstructions();
+	info.instructions = irInstructions_;
+	info.numInstructions = (int)irBlock_->numIRInstructions;
 
 	// Make sure we're on the first one if this is multi-lane.
 	IRReg first = r;
@@ -368,11 +299,11 @@ bool IRNativeRegCacheBase::IsRegClobbered(MIPSLoc type, IRReg r) const {
 		first -= mr[r].lane;
 
 	IRUsage usage = GetNextRegUsage(info, type, first);
-	if (usage == IRUsage::CLOBBERED) {
+	if (usage == IR_USAGE_CLOBBERED) {
 		// If multiple mips regs use this native reg (i.e. vector, HI/LO), check each.
 		bool canClobber = true;
 		for (IRReg m = first + 1; m < IRREG_INVALID && mr[m].nReg == mr[first].nReg && canClobber; ++m)
-			canClobber = GetNextRegUsage(info, type, m) == IRUsage::CLOBBERED;
+			canClobber = GetNextRegUsage(info, type, m) == IR_USAGE_CLOBBERED;
 
 		return canClobber;
 	}
@@ -386,12 +317,12 @@ bool IRNativeRegCacheBase::IsRegRead(MIPSLoc type, IRReg first) const {
 	info.lookaheadCount = UNUSED_LOOKAHEAD_OPS;
 	// We look starting one ahead, unlike spilling.
 	info.currentIndex = irIndex_ + 1;
-	info.instructions = irBlockCache_->GetBlockInstructionPtr(irBlockNum_);
-	info.numInstructions = irBlock_->GetNumIRInstructions();
+	info.instructions = irInstructions_;
+	info.numInstructions = (int)irBlock_->numIRInstructions;
 
 	// Note: this intentionally doesn't look at the full reg, only the lane.
 	IRUsage usage = GetNextRegUsage(info, type, first);
-	return usage == IRUsage::READ;
+	return usage == IR_USAGE_READ;
 }
 
 IRNativeReg IRNativeRegCacheBase::FindBestToSpill(MIPSLoc type, MIPSMap flags, bool unusedOnly, bool *clobbered) const {
@@ -403,8 +334,8 @@ IRNativeReg IRNativeRegCacheBase::FindBestToSpill(MIPSLoc type, MIPSMap flags, b
 	IRSituation info;
 	info.lookaheadCount = UNUSED_LOOKAHEAD_OPS;
 	info.currentIndex = irIndex_;
-	info.instructions = irBlockCache_->GetBlockInstructionPtr(irBlockNum_);
-	info.numInstructions = irBlock_->GetNumIRInstructions();
+	info.instructions = irInstructions_;
+	info.numInstructions = (int)irBlock_->numIRInstructions;
 
 	*clobbered = false;
 	for (int i = 0; i < allocCount; i++) {
@@ -419,12 +350,12 @@ IRNativeReg IRNativeRegCacheBase::FindBestToSpill(MIPSLoc type, MIPSMap flags, b
 		IRUsage usage = GetNextRegUsage(info, type, mipsReg);
 
 		// Awesome, a clobbered reg.  Let's use it?
-		if (usage == IRUsage::CLOBBERED) {
+		if (usage == IR_USAGE_CLOBBERED) {
 			// If multiple mips regs use this native reg (i.e. vector, HI/LO), check each.
 			// Note: mipsReg points to the lowest numbered IRReg.
 			bool canClobber = true;
 			for (IRReg m = mipsReg + 1; m < IRREG_INVALID && mr[m].nReg == nreg && canClobber; ++m)
-				canClobber = GetNextRegUsage(info, type, m) == IRUsage::CLOBBERED;
+				canClobber = GetNextRegUsage(info, type, m) == IR_USAGE_CLOBBERED;
 
 			// Okay, if all can be clobbered, we're good to go.
 			if (canClobber) {
@@ -434,7 +365,7 @@ IRNativeReg IRNativeRegCacheBase::FindBestToSpill(MIPSLoc type, MIPSMap flags, b
 		}
 
 		// Not awesome.  A used reg.  Let's try to avoid spilling.
-		if (!unusedOnly || usage == IRUsage::UNUSED) {
+		if (!unusedOnly || usage == IR_USAGE_UNUSED) {
 			// TODO: Use age or something to choose which register to spill?
 			// TODO: Spill dirty regs first? or opposite?
 			*clobbered = mipsReg == MIPS_REG_ZERO;
@@ -599,10 +530,10 @@ void IRNativeRegCacheBase::FlushReg(IRReg mreg) {
 }
 
 void IRNativeRegCacheBase::DiscardDeadTempsAtExit() {
-	if (!irBlock_ || irIndex_ < 0 || irIndex_ >= irBlock_->GetNumIRInstructions())
+	if (!irBlock_ || irIndex_ < 0 || irIndex_ >= (int)irBlock_->numIRInstructions)
 		return;
-	const IRInst *insts = irBlockCache_->GetBlockInstructionPtr(irBlockNum_);
-	if ((GetIRMeta(insts[irIndex_].op)->flags & IRFLAG_EXIT) == 0)
+	const IRInst *insts = irInstructions_;
+	if ((ir_meta[insts[irIndex_].op].flags & IRFLAG_EXIT) == 0)
 		return;
 
 	// The temps don't live on past the block, so only reads later in this block matter.
@@ -618,13 +549,14 @@ void IRNativeRegCacheBase::DiscardDeadTempsAtExit() {
 			int lanes = type == 'F' ? 1 : (type == '2' ? 2 : (type == 'V' ? 4 : 0));
 			return reg >= src && reg < src + lanes;
 		};
-		for (int i = irIndex_ + 1; i < irBlock_->GetNumIRInstructions(); ++i) {
-			const IRInstMeta inst = GetIRMeta(insts[i]);
-			if (reads(inst.src1, inst.m.types[1]) || reads(inst.src2, inst.m.types[2]))
+		for (int i = irIndex_ + 1; i < (int)irBlock_->numIRInstructions; ++i) {
+			const IRInst &inst = insts[i];
+			const IRMeta &meta = ir_meta[inst.op];
+			if (reads(inst.src1, meta.types[1]) || reads(inst.src2, meta.types[2]))
 				return true;
-			if ((inst.m.flags & (IRFLAG_SRC3 | IRFLAG_SRC3DST)) != 0 && reads(inst.src3, inst.m.types[0]))
+			if ((meta.flags & (IRFLAG_SRC3 | IRFLAG_SRC3DST)) != 0 && reads(inst.dest, meta.types[0]))
 				return true;
-			if (gpr ? IRDestGPR(inst) == reg : IRWritesToFPR(inst, reg))
+			if (gpr ? ir_dest_gpr(&inst) == reg : ir_writes_fpr(&inst, reg))
 				return false;
 		}
 		return false;
@@ -846,7 +778,7 @@ void IRNativeRegCacheBase::MappingFromInst(const IRInst &inst, Mapping mapping[3
 	mapping[1].reg = inst.src1;
 	mapping[2].reg = inst.src2;
 
-	const IRMeta *m = GetIRMeta(inst.op);
+	const IRMeta *m = &ir_meta[inst.op];
 	for (int i = 0; i < 3; ++i) {
 		switch (m->types[i]) {
 		case 'G':
@@ -987,8 +919,8 @@ void IRNativeRegCacheBase::MapNativeReg(MIPSLoc type, IRNativeReg nreg, IRReg fi
 							IRSituation info;
 							info.lookaheadCount = 16;
 							info.currentIndex = irIndex_;
-							info.instructions = irBlockCache_->GetBlockInstructionPtr(irBlockNum_);
-							info.numInstructions = irBlock_->GetNumIRInstructions();
+							info.instructions = irInstructions_;
+							info.numInstructions = (int)irBlock_->numIRInstructions;
 
 							IRReg basefpr = first - oldlane - 32;
 							clobbered = true;
@@ -997,7 +929,7 @@ void IRNativeRegCacheBase::MapNativeReg(MIPSLoc type, IRNativeReg nreg, IRReg fi
 								if (l == oldlane)
 									continue;
 
-								if (IRNextFPRUsage(basefpr + l, info) != IRUsage::CLOBBERED) {
+								if (ir_next_fpr_usage(basefpr + l, &info) != IR_USAGE_CLOBBERED) {
 									clobbered = false;
 									break;
 								}

@@ -28,7 +28,7 @@
 using namespace ArmGen;
 using namespace ArmJitConstants;
 
-ArmRegCacheFPU::ArmRegCacheFPU(MIPSState *mipsState, MIPSComp::JitState *js, MIPSComp::JitOptions *jo) : mips_(mipsState), js_(js), jo_(jo), vr(mr + 32) {}
+ArmRegCacheFPU::ArmRegCacheFPU(MIPSState *mipsState, JitState *js, JitOptions *jo) : mips_(mipsState), js_(js), jo_(jo), vr(mr + 32) {}
 
 void ArmRegCacheFPU::Start() {
 	if (!initialReady) {

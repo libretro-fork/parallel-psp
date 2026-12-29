@@ -19,6 +19,7 @@
 
 #include "Common/x64Emitter.h"
 #include "Core/MIPS/MIPS.h"
+#include "Core/MIPS/JitCommon/JitState.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
 
 #undef MAP_NOINIT
@@ -77,11 +78,6 @@ struct FPURegCacheState {
 	X64CachedFPReg xregs[NUM_X_FPREGS];
 };
 
-namespace MIPSComp {
-	struct JitOptions;
-	struct JitState;
-}
-
 enum {
 	MAP_DIRTY = 1,
 	MAP_NOINIT = 2 | MAP_DIRTY,
@@ -98,7 +94,7 @@ public:
 	FPURegCache();
 	~FPURegCache() {}
 
-	void Start(MIPSState *mipsState, MIPSComp::JitState *js, MIPSComp::JitOptions *jo, bool useRip);
+	void Start(MIPSState *mipsState, JitState *js, JitOptions *jo, bool useRip);
 	void MapReg(int preg, bool doLoad = true, bool makeDirty = true);
 	void StoreFromRegister(int preg);
 	void StoreFromRegisterV(int preg) {
@@ -235,6 +231,6 @@ private:
 	X64CachedFPReg xregsInitial[NUM_X_FPREGS];
 
 	Gen::XEmitter *emit = nullptr;
-	MIPSComp::JitState *js_;
-	MIPSComp::JitOptions *jo_;
+	JitState *js_;
+	JitOptions *jo_;
 };

@@ -22,11 +22,7 @@
 
 // This file contains compilation for integer / arithmetic / logic related instructions.
 //
-// All functions should have CONDITIONAL_DISABLE, so we can narrow things down to a file quickly.
-// Currently known non working ones should have DISABLE.  No flags because that's in IR already.
 
-// #define CONDITIONAL_DISABLE { CompIR_Generic(inst); return; }
-#define CONDITIONAL_DISABLE {}
 #define DISABLE { CompIR_Generic(inst); return; }
 #define INVALIDOP { CompIR_Generic(inst); return; }
 
@@ -36,8 +32,6 @@ using namespace RiscVGen;
 using namespace RiscVJitConstants;
 
 void RiscVJitBackend::CompIR_Arith(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	bool allowPtrMath = true;
 #ifdef MASKED_PSP_MEMORY
 	// Since we modify it, we can't safely.
@@ -46,25 +40,25 @@ void RiscVJitBackend::CompIR_Arith(IRInst inst) {
 
 	// RISC-V only adds signed immediates, so rewrite a small enough subtract to an add.
 	// We use -2047 and 2048 here because the range swaps.
-	if (inst.op == IROp::SubConst && (int32_t)inst.constant >= -2047 && (int32_t)inst.constant <= 2048) {
-		inst.op = IROp::AddConst;
+	if (inst.op == IROP_SubConst && (int32_t)inst.constant >= -2047 && (int32_t)inst.constant <= 2048) {
+		inst.op = IROP_AddConst;
 		inst.constant = (uint32_t)-(int32_t)inst.constant;
 	}
 
 	switch (inst.op) {
-	case IROp::Add:
+	case IROP_Add:
 		regs_.Map(inst);
 		ADDW(regs_.R(inst.dest), regs_.R(inst.src1), regs_.R(inst.src2));
 		regs_.MarkGPRDirty(inst.dest, true);
 		break;
 
-	case IROp::Sub:
+	case IROP_Sub:
 		regs_.Map(inst);
 		SUBW(regs_.R(inst.dest), regs_.R(inst.src1), regs_.R(inst.src2));
 		regs_.MarkGPRDirty(inst.dest, true);
 		break;
 
-	case IROp::AddConst:
+	case IROP_AddConst:
 		if ((int32_t)inst.constant >= -2048 && (int32_t)inst.constant <= 2047) {
 			// Typical of stack pointer updates.
 			if (regs_.IsGPRMappedAsPointer(inst.dest) && inst.dest == inst.src1 && allowPtrMath) {
@@ -83,14 +77,14 @@ void RiscVJitBackend::CompIR_Arith(IRInst inst) {
 		}
 		break;
 
-	case IROp::SubConst:
+	case IROP_SubConst:
 		regs_.Map(inst);
 		LI(SCRATCH1, (int32_t)inst.constant);
 		SUBW(regs_.R(inst.dest), regs_.R(inst.src1), SCRATCH1);
 		regs_.MarkGPRDirty(inst.dest, true);
 		break;
 
-	case IROp::Neg:
+	case IROP_Neg:
 		regs_.Map(inst);
 		SUBW(regs_.R(inst.dest), R_ZERO, regs_.R(inst.src1));
 		regs_.MarkGPRDirty(inst.dest, true);
@@ -103,11 +97,9 @@ void RiscVJitBackend::CompIR_Arith(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_Logic(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	bool resultNormalized = false;
 	switch (inst.op) {
-	case IROp::And:
+	case IROP_And:
 		if (inst.src1 != inst.src2) {
 			regs_.Map(inst);
 			AND(regs_.R(inst.dest), regs_.R(inst.src1), regs_.R(inst.src2));
@@ -118,7 +110,7 @@ void RiscVJitBackend::CompIR_Logic(IRInst inst) {
 		}
 		break;
 
-	case IROp::Or:
+	case IROP_Or:
 		if (inst.src1 != inst.src2) {
 			// If both were normalized before, the result is normalized.
 			resultNormalized = regs_.IsNormalized32(inst.src1) && regs_.IsNormalized32(inst.src2);
@@ -132,7 +124,7 @@ void RiscVJitBackend::CompIR_Logic(IRInst inst) {
 		}
 		break;
 
-	case IROp::Xor:
+	case IROP_Xor:
 		if (inst.src1 == inst.src2) {
 			regs_.SetGPRImm(inst.dest, 0);
 		} else {
@@ -141,7 +133,7 @@ void RiscVJitBackend::CompIR_Logic(IRInst inst) {
 		}
 		break;
 
-	case IROp::AndConst:
+	case IROP_AndConst:
 		resultNormalized = regs_.IsNormalized32(inst.src1);
 		regs_.Map(inst);
 		if ((int32_t)inst.constant >= -2048 && (int32_t)inst.constant <= 2047) {
@@ -158,7 +150,7 @@ void RiscVJitBackend::CompIR_Logic(IRInst inst) {
 			regs_.MarkGPRDirty(inst.dest, true);
 		break;
 
-	case IROp::OrConst:
+	case IROP_OrConst:
 		resultNormalized = regs_.IsNormalized32(inst.src1);
 		regs_.Map(inst);
 		if ((int32_t)inst.constant >= -2048 && (int32_t)inst.constant <= 2047) {
@@ -171,7 +163,7 @@ void RiscVJitBackend::CompIR_Logic(IRInst inst) {
 		regs_.MarkGPRDirty(inst.dest, resultNormalized);
 		break;
 
-	case IROp::XorConst:
+	case IROP_XorConst:
 		regs_.Map(inst);
 		if ((int32_t)inst.constant >= -2048 && (int32_t)inst.constant <= 2047) {
 			XORI(regs_.R(inst.dest), regs_.R(inst.src1), inst.constant);
@@ -181,7 +173,7 @@ void RiscVJitBackend::CompIR_Logic(IRInst inst) {
 		}
 		break;
 
-	case IROp::Not:
+	case IROP_Not:
 		regs_.Map(inst);
 		NOT(regs_.R(inst.dest), regs_.R(inst.src1));
 		break;
@@ -193,10 +185,8 @@ void RiscVJitBackend::CompIR_Logic(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_Assign(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::Mov:
+	case IROP_Mov:
 		if (inst.dest != inst.src1) {
 			regs_.Map(inst);
 			MV(regs_.R(inst.dest), regs_.R(inst.src1));
@@ -204,7 +194,7 @@ void RiscVJitBackend::CompIR_Assign(IRInst inst) {
 		}
 		break;
 
-	case IROp::Ext8to32:
+	case IROP_Ext8to32:
 		regs_.Map(inst);
 		if (cpu_info.RiscV_Zbb) {
 			SEXT_B(regs_.R(inst.dest), regs_.R(inst.src1));
@@ -215,7 +205,7 @@ void RiscVJitBackend::CompIR_Assign(IRInst inst) {
 		regs_.MarkGPRDirty(inst.dest, true);
 		break;
 
-	case IROp::Ext16to32:
+	case IROP_Ext16to32:
 		regs_.Map(inst);
 		if (cpu_info.RiscV_Zbb) {
 			SEXT_H(regs_.R(inst.dest), regs_.R(inst.src1));
@@ -249,10 +239,8 @@ void RiscVJitBackend::EmitBSwap32NoZbb(RiscVGen::RiscVReg dest, RiscVGen::RiscVR
 }
 
 void RiscVJitBackend::CompIR_Bits(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::ReverseBits:
+	case IROP_ReverseBits:
 		if (cpu_info.RiscV_Zbb) {
 			regs_.Map(inst);
 			// Start by reversing bytes (note: this puts in upper 32 of XLEN.)
@@ -304,7 +292,7 @@ void RiscVJitBackend::CompIR_Bits(IRInst inst) {
 		}
 		break;
 
-	case IROp::BSwap16:
+	case IROP_BSwap16:
 		// Swap the bytes in each halfword: ((x & 0x00FF00FF) << 8) | ((x >> 8) & 0x00FF00FF).
 		regs_.Map(inst);
 		LI(SCRATCH1, (s32)0x00FF00FF);
@@ -316,7 +304,7 @@ void RiscVJitBackend::CompIR_Bits(IRInst inst) {
 		regs_.MarkGPRDirty(inst.dest, true);
 		break;
 
-	case IROp::BSwap32:
+	case IROP_BSwap32:
 		if (cpu_info.RiscV_Zbb) {
 			regs_.Map(inst);
 			REV8(regs_.R(inst.dest), regs_.R(inst.src1));
@@ -332,7 +320,7 @@ void RiscVJitBackend::CompIR_Bits(IRInst inst) {
 		}
 		break;
 
-	case IROp::Clz:
+	case IROP_Clz:
 		if (cpu_info.RiscV_Zbb) {
 			regs_.Map(inst);
 			// This even sets to 32 when zero, perfect.
@@ -370,28 +358,26 @@ void RiscVJitBackend::CompIR_Bits(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_Shift(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::Shl:
+	case IROP_Shl:
 		regs_.Map(inst);
 		SLLW(regs_.R(inst.dest), regs_.R(inst.src1), regs_.R(inst.src2));
 		regs_.MarkGPRDirty(inst.dest, true);
 		break;
 
-	case IROp::Shr:
+	case IROP_Shr:
 		regs_.Map(inst);
 		SRLW(regs_.R(inst.dest), regs_.R(inst.src1), regs_.R(inst.src2));
 		regs_.MarkGPRDirty(inst.dest, true);
 		break;
 
-	case IROp::Sar:
+	case IROP_Sar:
 		regs_.Map(inst);
 		SRAW(regs_.R(inst.dest), regs_.R(inst.src1), regs_.R(inst.src2));
 		regs_.MarkGPRDirty(inst.dest, true);
 		break;
 
-	case IROp::Ror:
+	case IROP_Ror:
 		if (cpu_info.RiscV_Zbb) {
 			regs_.Map(inst);
 			RORW(regs_.R(inst.dest), regs_.R(inst.src1), regs_.R(inst.src2));
@@ -407,7 +393,7 @@ void RiscVJitBackend::CompIR_Shift(IRInst inst) {
 		}
 		break;
 
-	case IROp::ShlImm:
+	case IROP_ShlImm:
 		// Shouldn't happen, but let's be safe of any passes that modify the ops.
 		if (inst.src2 >= 32) {
 			regs_.SetGPRImm(inst.dest, 0);
@@ -424,7 +410,7 @@ void RiscVJitBackend::CompIR_Shift(IRInst inst) {
 		}
 		break;
 
-	case IROp::ShrImm:
+	case IROP_ShrImm:
 		// Shouldn't happen, but let's be safe of any passes that modify the ops.
 		if (inst.src2 >= 32) {
 			regs_.SetGPRImm(inst.dest, 0);
@@ -441,7 +427,7 @@ void RiscVJitBackend::CompIR_Shift(IRInst inst) {
 		}
 		break;
 
-	case IROp::SarImm:
+	case IROP_SarImm:
 		// Shouldn't happen, but let's be safe of any passes that modify the ops.
 		if (inst.src2 >= 32) {
 			regs_.Map(inst);
@@ -460,7 +446,7 @@ void RiscVJitBackend::CompIR_Shift(IRInst inst) {
 		}
 		break;
 
-	case IROp::RorImm:
+	case IROP_RorImm:
 		if (inst.src2 == 0) {
 			if (inst.dest != inst.src1) {
 				regs_.Map(inst);
@@ -487,12 +473,10 @@ void RiscVJitBackend::CompIR_Shift(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_Compare(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	RiscVReg lhs = INVALID_REG;
 	RiscVReg rhs = INVALID_REG;
 	switch (inst.op) {
-	case IROp::Slt:
+	case IROP_Slt:
 		regs_.Map(inst);
 		NormalizeSrc12(inst, &lhs, &rhs, SCRATCH1, SCRATCH2, true);
 
@@ -500,7 +484,7 @@ void RiscVJitBackend::CompIR_Compare(IRInst inst) {
 		regs_.MarkGPRDirty(inst.dest, true);
 		break;
 
-	case IROp::SltConst:
+	case IROP_SltConst:
 		if (inst.constant == 0) {
 			// Basically, getting the sign bit.  Let's shift instead.
 			regs_.Map(inst);
@@ -520,7 +504,7 @@ void RiscVJitBackend::CompIR_Compare(IRInst inst) {
 		}
 		break;
 
-	case IROp::SltU:
+	case IROP_SltU:
 		regs_.Map(inst);
 		// It's still fine to sign extend, the biggest just get even bigger.
 		NormalizeSrc12(inst, &lhs, &rhs, SCRATCH1, SCRATCH2, true);
@@ -529,7 +513,7 @@ void RiscVJitBackend::CompIR_Compare(IRInst inst) {
 		regs_.MarkGPRDirty(inst.dest, true);
 		break;
 
-	case IROp::SltUConst:
+	case IROP_SltUConst:
 		if (inst.constant == 0) {
 			regs_.SetGPRImm(inst.dest, 0);
 		} else {
@@ -555,14 +539,12 @@ void RiscVJitBackend::CompIR_Compare(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_CondAssign(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	RiscVReg lhs = INVALID_REG;
 	RiscVReg rhs = INVALID_REG;
 	FixupBranch fixup;
 	switch (inst.op) {
-	case IROp::MovZ:
-	case IROp::MovNZ:
+	case IROP_MovZ:
+	case IROP_MovNZ:
 		if (inst.dest == inst.src2)
 			return;
 
@@ -571,10 +553,10 @@ void RiscVJitBackend::CompIR_CondAssign(IRInst inst) {
 		NormalizeSrc1(inst, &lhs, SCRATCH1, true);
 
 		switch (inst.op) {
-		case IROp::MovZ:
+		case IROP_MovZ:
 			fixup = BNE(lhs, R_ZERO);
 			break;
-		case IROp::MovNZ:
+		case IROP_MovNZ:
 			fixup = BEQ(lhs, R_ZERO);
 			break;
 		default:
@@ -586,7 +568,7 @@ void RiscVJitBackend::CompIR_CondAssign(IRInst inst) {
 		SetJumpTarget(fixup);
 		break;
 
-	case IROp::Max:
+	case IROP_Max:
 		if (inst.src1 != inst.src2) {
 			if (cpu_info.RiscV_Zbb) {
 				regs_.Map(inst);
@@ -613,7 +595,7 @@ void RiscVJitBackend::CompIR_CondAssign(IRInst inst) {
 		}
 		break;
 
-	case IROp::Min:
+	case IROP_Min:
 		if (inst.src1 != inst.src2) {
 			if (cpu_info.RiscV_Zbb) {
 				regs_.Map(inst);
@@ -647,10 +629,8 @@ void RiscVJitBackend::CompIR_CondAssign(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_HiLo(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::MtLo:
+	case IROP_MtLo:
 		regs_.MapWithExtra(inst, { { 'G', IRREG_LO, 2, MIPSMap::DIRTY } });
 		// First, clear the bits we're replacing.
 		SRLI(regs_.R(IRREG_LO), regs_.R(IRREG_LO), XLEN - 32);
@@ -665,7 +645,7 @@ void RiscVJitBackend::CompIR_HiLo(IRInst inst) {
 		}
 		break;
 
-	case IROp::MtHi:
+	case IROP_MtHi:
 		regs_.MapWithExtra(inst, { { 'G', IRREG_LO, 2, MIPSMap::DIRTY } });
 		SLLI(SCRATCH1, regs_.R(inst.src1), XLEN - 32);
 		if (cpu_info.RiscV_Zba) {
@@ -677,13 +657,13 @@ void RiscVJitBackend::CompIR_HiLo(IRInst inst) {
 		}
 		break;
 
-	case IROp::MfLo:
+	case IROP_MfLo:
 		regs_.MapWithExtra(inst, { { 'G', IRREG_LO, 2, MIPSMap::INIT } });
 		// It won't be normalized, but that's fine...
 		MV(regs_.R(inst.dest), regs_.R(IRREG_LO));
 		break;
 
-	case IROp::MfHi:
+	case IROP_MfHi:
 		regs_.MapWithExtra(inst, { { 'G', IRREG_LO, 2, MIPSMap::INIT } });
 		SRAI(regs_.R(inst.dest), regs_.R(IRREG_LO), 32);
 		if (XLEN == 64)
@@ -697,8 +677,6 @@ void RiscVJitBackend::CompIR_HiLo(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_Mult(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	auto makeArgsUnsigned = [&](RiscVReg *lhs, RiscVReg *rhs) {
 		if (cpu_info.RiscV_Zba) {
 			ZEXT_W(SCRATCH1, regs_.R(inst.src1));
@@ -716,14 +694,14 @@ void RiscVJitBackend::CompIR_Mult(IRInst inst) {
 	RiscVReg lhs = INVALID_REG;
 	RiscVReg rhs = INVALID_REG;
 	switch (inst.op) {
-	case IROp::Mult:
+	case IROP_Mult:
 		// TODO: Maybe IR could simplify when HI is not needed or clobbered?
 		regs_.MapWithExtra(inst, { { 'G', IRREG_LO, 2, MIPSMap::NOINIT } });
 		NormalizeSrc12(inst, &lhs, &rhs, SCRATCH1, SCRATCH2, true);
 		MUL(regs_.R(IRREG_LO), lhs, rhs);
 		break;
 
-	case IROp::MultU:
+	case IROP_MultU:
 		// This is an "anti-norm32" case.  Let's just zero always.
 		// TODO: If we could know that LO was only needed, we could use MULW.
 		regs_.MapWithExtra(inst, { { 'G', IRREG_LO, 2, MIPSMap::NOINIT } });
@@ -731,28 +709,28 @@ void RiscVJitBackend::CompIR_Mult(IRInst inst) {
 		MUL(regs_.R(IRREG_LO), lhs, rhs);
 		break;
 
-	case IROp::Madd:
+	case IROP_Madd:
 		regs_.MapWithExtra(inst, { { 'G', IRREG_LO, 2, MIPSMap::DIRTY } });
 		NormalizeSrc12(inst, &lhs, &rhs, SCRATCH1, SCRATCH2, true);
 		MUL(SCRATCH1, lhs, rhs);
 		ADD(regs_.R(IRREG_LO), regs_.R(IRREG_LO), SCRATCH1);
 		break;
 
-	case IROp::MaddU:
+	case IROP_MaddU:
 		regs_.MapWithExtra(inst, { { 'G', IRREG_LO, 2, MIPSMap::DIRTY } });
 		makeArgsUnsigned(&lhs, &rhs);
 		MUL(SCRATCH1, lhs, rhs);
 		ADD(regs_.R(IRREG_LO), regs_.R(IRREG_LO), SCRATCH1);
 		break;
 
-	case IROp::Msub:
+	case IROP_Msub:
 		regs_.MapWithExtra(inst, { { 'G', IRREG_LO, 2, MIPSMap::DIRTY } });
 		NormalizeSrc12(inst, &lhs, &rhs, SCRATCH1, SCRATCH2, true);
 		MUL(SCRATCH1, lhs, rhs);
 		SUB(regs_.R(IRREG_LO), regs_.R(IRREG_LO), SCRATCH1);
 		break;
 
-	case IROp::MsubU:
+	case IROP_MsubU:
 		regs_.MapWithExtra(inst, { { 'G', IRREG_LO, 2, MIPSMap::DIRTY } });
 		makeArgsUnsigned(&lhs, &rhs);
 		MUL(SCRATCH1, lhs, rhs);
@@ -766,11 +744,9 @@ void RiscVJitBackend::CompIR_Mult(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_Div(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	RiscVReg numReg, denomReg;
 	switch (inst.op) {
-	case IROp::Div:
+	case IROP_Div:
 		regs_.MapWithExtra(inst, { { 'G', IRREG_LO, 2, MIPSMap::NOINIT } });
 		// We have to do this because of the divide by zero and overflow checks below.
 		NormalizeSrc12(inst, &numReg, &denomReg, SCRATCH1, SCRATCH2, true);
@@ -803,7 +779,7 @@ void RiscVJitBackend::CompIR_Div(IRInst inst) {
 		}
 		break;
 
-	case IROp::DivU:
+	case IROP_DivU:
 		regs_.MapWithExtra(inst, { { 'G', IRREG_LO, 2, MIPSMap::NOINIT } });
 		// We have to do this because of the divide by zero check below.
 		NormalizeSrc12(inst, &numReg, &denomReg, SCRATCH1, SCRATCH2, true);

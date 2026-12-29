@@ -17,12 +17,14 @@
 
 #pragma once
 
+#include <vector>
+
 #include "Common/CPUDetect.h"
 #include "Common/ArmCommon.h"
 #include "Common/Arm64Emitter.h"
 #include "Core/MIPS/JitCommon/JitState.h"
 #include "Core/MIPS/JitCommon/JitBlockCache.h"
-#include "Core/MIPS/JitCommon/JitCommon.h"
+#include "Core/MIPS/JitCommon/JitNative.h"
 #include "Core/MIPS/ARM64/Arm64RegCache.h"
 #include "Core/MIPS/ARM64/Arm64RegCacheFPU.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
@@ -33,21 +35,17 @@
 
 namespace MIPSComp {
 
-class Arm64Jit : public Arm64Gen::ARM64CodeBlock, public JitInterface, public MIPSFrontendInterface {
+class Arm64Jit : public Arm64Gen::ARM64CodeBlock, public BlockJit {
 public:
-	Arm64Jit(MIPSState *mipsState);
+	Arm64Jit();
 	virtual ~Arm64Jit();
-
-	void DoState(PointerWrap *p) override;
-
-	const JitOptions &GetJitOptions() { return jo; }
 
 	// Compiled ops should ignore delay slots
 	// the compiler will take care of them by itself
 	// OR NOT
 	void Comp_Generic(MIPSOpcode op) override;
 
-	void RunLoopUntil(u64 globalticks) override;
+	void RunLoop() override;
 
 	void Compile(u32 em_address) override;	// Compiles a block at current MIPS PC
 	void DoJit(u32 em_address, JitBlock *b);
@@ -55,9 +53,7 @@ public:
 	const u8 *GetCrashHandler() const override { return crashHandler; }
 	bool CodeInRange(const u8 *ptr) const override { return IsInSpace(ptr); }
 	bool DescribeCodePtr(const u8 *ptr, std::string &name) override;
-	MIPSOpcode GetOriginalOp(MIPSOpcode op) override;
 
-	void Comp_RunBlock(MIPSOpcode op) override;
 	void Comp_ReplacementFunc(MIPSOpcode op) override;
 
 	// Ops
@@ -88,8 +84,6 @@ public:
 	void Comp_FPU3op(MIPSOpcode op) override;
 	void Comp_FPU2op(MIPSOpcode op) override;
 	void Comp_mxc1(MIPSOpcode op) override;
-
-	void Comp_DoNothing(MIPSOpcode op) override;
 
 	void Comp_SV(MIPSOpcode op) override;
 	void Comp_SVQ(MIPSOpcode op) override;
@@ -169,39 +163,22 @@ public:
 	void CompNEON_ColorConv(MIPSOpcode op);
 	void CompNEON_Vbfy(MIPSOpcode op);
 
-
-	JitBlockCache *GetBlockCache() override { return &blocks; }
-
-	std::vector<u32> SaveAndClearEmuHackOps() override { return blocks.SaveAndClearEmuHackOps(); }
-	void RestoreSavedEmuHackOps(std::vector<u32> saved) override { blocks.RestoreSavedEmuHackOps(saved); }
-
 	void ClearCache() override;
-	void InvalidateCacheAt(u32 em_address, int length = 4) override;
 	void UpdateFCR31() override;
 
-	void EatPrefix() override { js.EatPrefix(); }
-
-	const u8 *GetDispatcher() const override {
-		return dispatcher;
-	}
 	bool IsAtDispatchFetch(const u8 *ptr) const override {
 		return ptr == dispatcherFetch;
 	}
 
 	void LinkBlock(u8 *exitPoint, const u8 *checkedEntry) override;
-	void UnlinkBlock(u8 *checkedEntry, u32 originalAddress) override;
-
-	const u8 *GetCodeBase() const override { return GetCodePtr(); }
+	void UnlinkBlock(const u8 *checkedEntry, u32 originalAddress) override;
 
 private:
 	void GenerateFixedCode(const JitOptions &jo);
 	void FlushAll();
 	void FlushPrefixV();
 
-	u32 GetCompilerPC();
 	void CompileDelaySlot(int flags);
-	void EatInstruction(MIPSOpcode op);
-	MIPSOpcode GetOffsetInstruction(int offset);
 
 	void WriteDownCount(int offset = 0, bool updateFlags = true);
 	void WriteDownCountR(Arm64Gen::ARM64Reg reg, bool updateFlags = true);
@@ -252,17 +229,11 @@ private:
 	std::vector<Arm64Gen::FixupBranch> SetScratch1ForSafeAddress(MIPSGPReg rs, s16 offset, Arm64Gen::ARM64Reg tempReg);
 	void Comp_ITypeMemLR(MIPSOpcode op, bool load);
 
-	JitBlockCache blocks;
-	JitOptions jo;
-	JitState js;
-
 	Arm64RegCache gpr;
 	Arm64RegCacheFPU fpr;
 
 	Arm64Gen::ARM64FloatEmitter fp;
 	
-	MIPSState *mips_;
-
 
 public:
 	// Code pointers

@@ -38,11 +38,6 @@
 #include "Core/MIPS/x86/Jit.h"
 #include "Core/MIPS/x86/RegCache.h"
 
-// All functions should have CONDITIONAL_DISABLE, so we can narrow things down to a file quickly.
-// Currently known non working ones should have DISABLE.
-
-// #define CONDITIONAL_DISABLE { fpr.ReleaseSpillLocks(); Comp_Generic(op); return; }
-#define CONDITIONAL_DISABLE(flag) if (jo.Disabled(JitDisable::flag)) { Comp_Generic(op); return; }
 #define DISABLE { fpr.ReleaseSpillLocks(); Comp_Generic(op); return; }
 
 #define _RS MIPS_GET_RS(op)
@@ -74,21 +69,20 @@ alignas(16) const float identityMatrix[4][4] = { { 1.0f, 0, 0, 0 }, { 0, 1.0f, 0
 
 void Jit::Comp_VPFX(MIPSOpcode op)
 {
-	CONDITIONAL_DISABLE(VFPU_XFER);
 	int data = op & 0xFFFFF;
 	int regnum = (op >> 24) & 3;
 	switch (regnum) {
 	case 0:  // S
 		js.prefixS = data;
-		js.prefixSFlag = JitState::PREFIX_KNOWN_DIRTY;
+		js.prefixSFlag = JIT_PREFIX_KNOWN_DIRTY;
 		break;
 	case 1:  // T
 		js.prefixT = data;
-		js.prefixTFlag = JitState::PREFIX_KNOWN_DIRTY;
+		js.prefixTFlag = JIT_PREFIX_KNOWN_DIRTY;
 		break;
 	case 2:  // D
 		js.prefixD = data & 0x00000FFF;
-		js.prefixDFlag = JitState::PREFIX_KNOWN_DIRTY;
+		js.prefixDFlag = JIT_PREFIX_KNOWN_DIRTY;
 		break;
 	}
 }
@@ -165,7 +159,7 @@ void Jit::GetVectorRegsPrefixD(u8 *regs, VectorSize sz, int vectorReg) {
 	int n = GetNumVectorElements(sz);
 	for (int i = 0; i < n; i++) {
 		// Hopefully this is rare, we'll just write it into a reg we drop.
-		if (js.VfpuWriteMask(i))
+		if (js_masks_lane(&js, i))
 			regs[i] = fpr.GetTempV();
 	}
 }
@@ -175,7 +169,7 @@ void Jit::ApplyPrefixD(const u8 *vregs, VectorSize sz) {
 
 	int n = GetNumVectorElements(sz);
 	for (int i = 0; i < n; i++) {
-		if (js.VfpuWriteMask(i))
+		if (js_masks_lane(&js, i))
 			continue;
 
 		int sat = (js.prefixD >> (i * 2)) & 3;
@@ -262,8 +256,6 @@ bool IsOverlapSafe(int dreg, int di, int sn, const u8 sregs[], int tn = 0, const
 }
 
 void Jit::Comp_SV(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(LSU_VFPU);
-
 	if (js.kernelMode) {
 		// Send all memory accesses to the interpreter in kernel mode.
 		// TODO: Do something faster - but it hardly matters, currently this is VSH-only.
@@ -325,8 +317,6 @@ void Jit::Comp_SV(MIPSOpcode op) {
 }
 
 void Jit::Comp_SVQ(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(LSU_VFPU);
-
 	if (js.kernelMode) {
 		// Send all memory accesses to the interpreter in kernel mode.
 		// TODO: Do something faster - but it hardly matters, currently this is VSH-only.
@@ -541,10 +531,8 @@ void Jit::Comp_SVQ(MIPSOpcode op) {
 }
 
 void Jit::Comp_VVectorInit(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_XFER);
-
 	// vzero/vone are vmov with a constant forced into the S prefix, so a pending one changes them.
-	if (js.HasUnknownPrefix() || js.HasSPrefix())
+	if (js_has_unknown_prefix(&js) || js_has_s_prefix(&js))
 		DISABLE;
 
 	VectorSize sz = GetVecSize(op);
@@ -597,9 +585,8 @@ void Jit::Comp_VVectorInit(MIPSOpcode op) {
 }
 
 void Jit::Comp_VIdt(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_XFER);
 	// Like vone, a pending S prefix changes the result.
-	if (js.HasUnknownPrefix() || js.HasSPrefix())
+	if (js_has_unknown_prefix(&js) || js_has_s_prefix(&js))
 		DISABLE;
 
 	int vd = _VD;
@@ -649,9 +636,7 @@ void Jit::Comp_VIdt(MIPSOpcode op) {
 }
 
 void Jit::Comp_VDot(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_VEC);
-
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 
 	VectorSize sz = GetVecSize(op);
@@ -780,9 +765,7 @@ void Jit::Comp_VDot(MIPSOpcode op) {
 
 
 void Jit::Comp_VHdp(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_VEC);
-
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 
 	VectorSize sz = GetVecSize(op);
@@ -829,10 +812,8 @@ void Jit::Comp_VHdp(MIPSOpcode op) {
 }
 
 void Jit::Comp_VCrossQuat(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_VEC);
-
 	// The prefixes apply in their own way to these (the IR frontend says "weird prefixes").
-	if (!js.HasNoPrefix())
+	if (!js_has_no_prefix(&js))
 		DISABLE;
 
 	VectorSize sz = GetVecSize(op);
@@ -962,9 +943,7 @@ void Jit::Comp_VCrossQuat(MIPSOpcode op) {
 }
 
 void Jit::Comp_Vcmov(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_COMP);
-
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 
 	VectorSize sz = GetVecSize(op);
@@ -1038,14 +1017,12 @@ static s32 DoVmaxSS(s32 treg) {
 }
 
 void Jit::Comp_VecDo3(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_VEC);
-
 	// The prefix rules here follow the IR frontend, which follows the interpreter and the prefix
 	// tests in pspautotests. What's not handled goes to the interpreter.
-	if (js.HasUnknownPrefix() || !IsPrefixWithinSize(js.prefixS, op) || !IsPrefixWithinSize(js.prefixT, op))
+	if (js_has_unknown_prefix(&js) || !IsPrefixWithinSize(js.prefixS, op) || !IsPrefixWithinSize(js.prefixT, op))
 		DISABLE;
 	// vdiv applies the prefixes to its last lane only, from position 0.
-	if ((op >> 26) == 24 && ((op >> 23) & 7) == 7 && GetVecSize(op) != V_Single && !js.HasNoPrefix())
+	if ((op >> 26) == 24 && ((op >> 23) & 7) == 7 && GetVecSize(op) != V_Single && !js_has_no_prefix(&js))
 		DISABLE;
 
 	// Check that we can support the ops, and prepare temporary values for ops that need it.
@@ -1315,9 +1292,7 @@ alignas(16) static const u32 vcmpMask[4][4] = {
 };
 
 void Jit::Comp_Vcmp(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_COMP);
-
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 
 	VectorSize sz = GetVecSize(op);
@@ -1558,9 +1533,7 @@ extern const float mulTableVi2f[32] = {
 };
 
 void Jit::Comp_Vi2f(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_VEC);
-
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 
 	VectorSize sz = GetVecSize(op);
@@ -1645,8 +1618,7 @@ void Jit::Comp_Vi2f(MIPSOpcode op) {
 
 // Translation of ryg's half_to_float5_SSE2
 void Jit::Comp_Vh2f(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_VEC);
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 
 #define SSE_CONST4(name, val) alignas(16) static const u32 name[4] = { (val), (val), (val), (val) }
@@ -1767,8 +1739,7 @@ alignas(16) static s8 vc2i_shuffle[16] = { -1, -1, -1, 0,  -1, -1, -1, 1,  -1, -
 alignas(16) static s8 vuc2i_shuffle[16] = { 0, 0, 0, 0,  1, 1, 1, 1,  2, 2, 2, 2,  3, 3, 3, 3 };
 
 void Jit::Comp_Vx2i(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_VEC);
-	if (js.HasUnknownPrefix() || js.HasSPrefix())
+	if (js_has_unknown_prefix(&js) || js_has_s_prefix(&js))
 		DISABLE;
 
 	int bits = ((op >> 16) & 2) == 0 ? 8 : 16; // vuc2i/vc2i (0/1), vus2i/vs2i (2/3)
@@ -1888,8 +1859,7 @@ extern const double mulTableVf2i[32] = {
 static const double maxMinIntAsDouble[2] = { (double)0x7fffffff, (double)(int)0x80000000 };  // that's not equal to 0x80000000
 
 void Jit::Comp_Vf2i(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_VEC);
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 
 	VectorSize sz = GetVecSize(op);
@@ -1997,9 +1967,7 @@ void Jit::Comp_Vf2i(MIPSOpcode op) {
 }
 
 void Jit::Comp_Vcst(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_XFER);
-
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 
 	int conNum = (op >> 16) & 0x1f;
@@ -2019,7 +1987,7 @@ void Jit::Comp_Vcst(MIPSOpcode op) {
 	}
 
 	// The SIMD path below skips ApplyPrefixD, so only take it without a D prefix.
-	if (!js.HasDPrefix() && fpr.TryMapRegsVS(dregs, sz, MAP_NOINIT | MAP_DIRTY)) {
+	if (!js_has_d_prefix(&js) && fpr.TryMapRegsVS(dregs, sz, MAP_NOINIT | MAP_DIRTY)) {
 		SHUFPS(XMM0, R(XMM0), _MM_SHUFFLE(0,0,0,0));
 		MOVAPS(fpr.VS(dregs), XMM0);
 		fpr.ReleaseSpillLocks();
@@ -2035,9 +2003,7 @@ void Jit::Comp_Vcst(MIPSOpcode op) {
 }
 
 void Jit::Comp_Vsgn(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_VEC);
-
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 
 	VectorSize sz = GetVecSize(op);
@@ -2104,9 +2070,7 @@ void Jit::Comp_Vsgn(MIPSOpcode op) {
 }
 
 void Jit::Comp_Vocp(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_VEC);
-
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 
 	VectorSize sz = GetVecSize(op);
@@ -2171,8 +2135,7 @@ void Jit::Comp_Vocp(MIPSOpcode op) {
 }
 
 void Jit::Comp_Vbfy(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_VEC);
-	if (js.HasUnknownPrefix() || !IsPrefixWithinSize(js.prefixS, op) || js.HasTPrefix() || (js.prefixS & VFPU_NEGATE(1, 1, 1, 1)) != 0)
+	if (js_has_unknown_prefix(&js) || !IsPrefixWithinSize(js.prefixS, op) || js_has_t_prefix(&js) || (js.prefixS & VFPU_NEGATE(1, 1, 1, 1)) != 0)
 		DISABLE;
 
 	VectorSize sz = GetVecSize(op);
@@ -2341,9 +2304,7 @@ static float (*VV2OpMathFunc(int optype))(float) {
 #endif
 
 void Jit::Comp_VV2Op(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_VEC);
-
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 	{
 		int optype = (op >> 16) & 0x1f;
@@ -2353,13 +2314,13 @@ void Jit::Comp_VV2Op(MIPSOpcode op) {
 		} else if (optype == 1 || optype == 2) {
 			// vabs and vneg are vmov with the abs/negate bit forced, so a negate in the S prefix
 			// doesn't negate twice. D prefix is fine for these, and used sometimes.
-			if (js.HasSPrefix())
+			if (js_has_s_prefix(&js))
 				DISABLE;
-		} else if (optype == 5 && js.HasDPrefix()) {
+		} else if (optype == 5 && js_has_d_prefix(&js)) {
 			// vsat1 doesn't apply the D saturation.
 			DISABLE;
 		}
-		if (optype >= 16 && !js.HasNoPrefix()) {
+		if (optype >= 16 && !js_has_no_prefix(&js)) {
 			// These apply the S and D prefixes to their last lane only, from prefix position 0.
 			// That's the whole vector for a single, so only that case is handled here.
 			if (GetVecSize(op) != V_Single)
@@ -2394,7 +2355,7 @@ void Jit::Comp_VV2Op(MIPSOpcode op) {
 	};
 
 	// Pre-processing: Eliminate silly no-op VMOVs, common in Wipeout Pure
-	if (((op >> 16) & 0x1f) == 0 && _VS == _VD && js.HasNoPrefix()) {
+	if (((op >> 16) & 0x1f) == 0 && _VS == _VD && js_has_no_prefix(&js)) {
 		return;
 	}
 
@@ -2604,8 +2565,6 @@ void Jit::Comp_VV2Op(MIPSOpcode op) {
 }
 
 void Jit::Comp_Mftv(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_XFER);
-
 	int imm = op & 0xFF;
 	MIPSGPReg rt = _RT;
 	switch ((op >> 21) & 0x1f)
@@ -2687,13 +2646,13 @@ void Jit::Comp_Mftv(MIPSOpcode op) {
 
 			// TODO: Optimization if rt is Imm?
 			if (imm - 128 == VFPU_CTRL_SPREFIX) {
-				js.prefixSFlag = JitState::PREFIX_UNKNOWN;
+				js.prefixSFlag = JIT_PREFIX_UNKNOWN;
 				js.blockWrotePrefixes = true;
 			} else if (imm - 128 == VFPU_CTRL_TPREFIX) {
-				js.prefixTFlag = JitState::PREFIX_UNKNOWN;
+				js.prefixTFlag = JIT_PREFIX_UNKNOWN;
 				js.blockWrotePrefixes = true;
 			} else if (imm - 128 == VFPU_CTRL_DPREFIX) {
-				js.prefixDFlag = JitState::PREFIX_UNKNOWN;
+				js.prefixDFlag = JIT_PREFIX_UNKNOWN;
 				js.blockWrotePrefixes = true;
 			}
 		} else {
@@ -2708,7 +2667,6 @@ void Jit::Comp_Mftv(MIPSOpcode op) {
 }
 
 void Jit::Comp_Vmfvc(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_XFER);
 	int vd = _VD;
 	int imm = (op >> 8) & 0x7F;
 	if (imm < VFPU_CTRL_MAX) {
@@ -2730,7 +2688,6 @@ void Jit::Comp_Vmfvc(MIPSOpcode op) {
 }
 
 void Jit::Comp_Vmtvc(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_XFER);
 	int vs = _VS;
 	int imm = op & 0x7F;
 	if (imm < VFPU_CTRL_MAX) {
@@ -2751,181 +2708,102 @@ void Jit::Comp_Vmtvc(MIPSOpcode op) {
 		fpr.ReleaseSpillLocks();
 
 		if (imm == VFPU_CTRL_SPREFIX) {
-			js.prefixSFlag = JitState::PREFIX_UNKNOWN;
+			js.prefixSFlag = JIT_PREFIX_UNKNOWN;
 			js.blockWrotePrefixes = true;
 		} else if (imm == VFPU_CTRL_TPREFIX) {
-			js.prefixTFlag = JitState::PREFIX_UNKNOWN;
+			js.prefixTFlag = JIT_PREFIX_UNKNOWN;
 			js.blockWrotePrefixes = true;
 		} else if (imm == VFPU_CTRL_DPREFIX) {
-			js.prefixDFlag = JitState::PREFIX_UNKNOWN;
+			js.prefixDFlag = JIT_PREFIX_UNKNOWN;
 			js.blockWrotePrefixes = true;
 		}
 	}
 }
 
 void Jit::Comp_VMatrixInit(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_XFER);
-
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 
 	MatrixSize sz = GetMtxSize(op);
 	int n = GetMatrixSide(sz);
 
 	// Not really about trying here, it will work if enabled.
-	if (jo.enableVFPUSIMD) {
-		VectorSize vsz = GetVectorSize(sz);
-		u8 vecs[4];
-		GetMatrixColumns(_VD, sz, vecs);
+	VectorSize vsz = GetVectorSize(sz);
+	u8 vecs[4];
+	GetMatrixColumns(_VD, sz, vecs);
+	switch ((op >> 16) & 0xF) {
+	case 3:
+		MOV(PTRBITS, R(TEMPREG), ImmPtr(&identityMatrix[0]));
+		break;
+	case 7:
+		MOV(PTRBITS, R(TEMPREG), ImmPtr(&oneOneOneOne));
+		MOVAPS(XMM0, MatR(TEMPREG));
+		break;
+	}
+
+	for (int i = 0; i < n; i++) {
+		u8 vec[4];
+		GetVectorRegs(vec, vsz, vecs[i]);
+		fpr.MapRegsVS(vec, vsz, MAP_NOINIT | MAP_DIRTY);
 		switch ((op >> 16) & 0xF) {
 		case 3:
-			MOV(PTRBITS, R(TEMPREG), ImmPtr(&identityMatrix[0]));
+			MOVAPS(fpr.VSX(vec), MDisp(TEMPREG, 16 * i));
+			break;
+		case 6:
+			XORPS(fpr.VSX(vec), fpr.VS(vec));
 			break;
 		case 7:
-			MOV(PTRBITS, R(TEMPREG), ImmPtr(&oneOneOneOne));
-			MOVAPS(XMM0, MatR(TEMPREG));
+			MOVAPS(fpr.VSX(vec), R(XMM0));
 			break;
 		}
-
-		for (int i = 0; i < n; i++) {
-			u8 vec[4];
-			GetVectorRegs(vec, vsz, vecs[i]);
-			fpr.MapRegsVS(vec, vsz, MAP_NOINIT | MAP_DIRTY);
-			switch ((op >> 16) & 0xF) {
-			case 3:
-				MOVAPS(fpr.VSX(vec), MDisp(TEMPREG, 16 * i));
-				break;
-			case 6:
-				XORPS(fpr.VSX(vec), fpr.VS(vec));
-				break;
-			case 7:
-				MOVAPS(fpr.VSX(vec), R(XMM0));
-				break;
-			}
-		}
-		fpr.ReleaseSpillLocks();
-		return;
 	}
-
-	u8 dregs[16];
-	GetMatrixRegs(dregs, sz, _VD);
-
-	// Flush SIMD.
-	fpr.SimpleRegsV(dregs, sz, MAP_NOINIT | MAP_DIRTY);
-
-	switch ((op >> 16) & 0xF) {
-	case 3: // vmidt
-		XORPS(XMM0, R(XMM0));
-		MOV(PTRBITS, R(TEMPREG), ImmPtr(&one));
-		MOVSS(XMM1, MatR(TEMPREG));
-		for (int a = 0; a < n; a++) {
-			for (int b = 0; b < n; b++) {
-				MOVSS(fpr.V(dregs[a * 4 + b]), a == b ? XMM1 : XMM0);
-			}
-		}
-		break;
-	case 6: // vmzero
-		XORPS(XMM0, R(XMM0));
-		for (int a = 0; a < n; a++) {
-			for (int b = 0; b < n; b++) {
-				MOVSS(fpr.V(dregs[a * 4 + b]), XMM0);
-			}
-		}
-		break;
-	case 7: // vmone
-		MOV(PTRBITS, R(TEMPREG), ImmPtr(&one));
-		MOVSS(XMM0, MatR(TEMPREG));
-		for (int a = 0; a < n; a++) {
-			for (int b = 0; b < n; b++) {
-				MOVSS(fpr.V(dregs[a * 4 + b]), XMM0);
-			}
-		}
-		break;
-	}
-
 	fpr.ReleaseSpillLocks();
 }
 
 void Jit::Comp_Vmmov(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_MTX_VMMOV);
-
 	// TODO: This probably ignores prefixes?
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 
 	MatrixSize sz = GetMtxSize(op);
 	int n = GetMatrixSide(sz);
 
-	if (jo.enableVFPUSIMD) {
-		VectorSize vsz = GetVectorSize(sz);
-		u8 dest[4][4];
-		MatrixOverlapType overlap = GetMatrixOverlap(_VD, _VS, sz);
+	VectorSize vsz = GetVectorSize(sz);
+	u8 dest[4][4];
+	MatrixOverlapType overlap = GetMatrixOverlap(_VD, _VS, sz);
 
-		u8 vecs[4];
-		if (overlap == OVERLAP_NONE) {
-			GetMatrixColumns(_VD, sz, vecs);
-			for (int i = 0; i < n; ++i) {
-				GetVectorRegs(dest[i], vsz, vecs[i]);
-			}
-		} else {
-			for (int i = 0; i < n; ++i) {
-				fpr.GetTempVS(dest[i], vsz);
-			}
+	u8 vecs[4];
+	if (overlap == OVERLAP_NONE) {
+		GetMatrixColumns(_VD, sz, vecs);
+		for (int i = 0; i < n; ++i) {
+			GetVectorRegs(dest[i], vsz, vecs[i]);
 		}
+	} else {
+		for (int i = 0; i < n; ++i) {
+			fpr.GetTempVS(dest[i], vsz);
+		}
+	}
 
-		GetMatrixColumns(_VS, sz, vecs);
+	GetMatrixColumns(_VS, sz, vecs);
+	for (int i = 0; i < n; i++) {
+		u8 vec[4];
+		GetVectorRegs(vec, vsz, vecs[i]);
+		fpr.MapRegsVS(vec, vsz, 0);
+		fpr.MapRegsVS(dest[i], vsz, MAP_NOINIT);
+		MOVAPS(fpr.VSX(dest[i]), fpr.VS(vec));
+		fpr.ReleaseSpillLocks();
+	}
+
+	if (overlap != OVERLAP_NONE) {
+		// Okay, move from the temps to VD now.
+		GetMatrixColumns(_VD, sz, vecs);
 		for (int i = 0; i < n; i++) {
 			u8 vec[4];
 			GetVectorRegs(vec, vsz, vecs[i]);
-			fpr.MapRegsVS(vec, vsz, 0);
-			fpr.MapRegsVS(dest[i], vsz, MAP_NOINIT);
-			MOVAPS(fpr.VSX(dest[i]), fpr.VS(vec));
+			fpr.MapRegsVS(vec, vsz, MAP_NOINIT);
+			fpr.MapRegsVS(dest[i], vsz, 0);
+			MOVAPS(fpr.VSX(vec), fpr.VS(dest[i]));
 			fpr.ReleaseSpillLocks();
-		}
-
-		if (overlap != OVERLAP_NONE) {
-			// Okay, move from the temps to VD now.
-			GetMatrixColumns(_VD, sz, vecs);
-			for (int i = 0; i < n; i++) {
-				u8 vec[4];
-				GetVectorRegs(vec, vsz, vecs[i]);
-				fpr.MapRegsVS(vec, vsz, MAP_NOINIT);
-				fpr.MapRegsVS(dest[i], vsz, 0);
-				MOVAPS(fpr.VSX(vec), fpr.VS(dest[i]));
-				fpr.ReleaseSpillLocks();
-			}
-		}
-
-		fpr.ReleaseSpillLocks();
-		return;
-	}
-
-	u8 sregs[16], dregs[16];
-	GetMatrixRegs(sregs, sz, _VS);
-	GetMatrixRegs(dregs, sz, _VD);
-
-	// Flush SIMD.
-	fpr.SimpleRegsV(sregs, sz, 0);
-	fpr.SimpleRegsV(dregs, sz, MAP_NOINIT | MAP_DIRTY);
-
-	// TODO: gas doesn't allow overlap, what does the PSP do?
-	// Potentially detect overlap or the safe direction to move in, or just DISABLE?
-	// This is very not optimal, blows the regcache everytime.
-	u8 tempregs[16];
-	for (int a = 0; a < n; a++) {
-		for (int b = 0; b < n; b++) {
-			u8 temp = (u8) fpr.GetTempV();
-			fpr.MapRegV(temp, MAP_NOINIT | MAP_DIRTY);
-			MOVSS(fpr.VX(temp), fpr.V(sregs[a * 4 + b]));
-			fpr.StoreFromRegisterV(temp);
-			tempregs[a * 4 + b] = temp;
-		}
-	}
-	for (int a = 0; a < n; a++) {
-		for (int b = 0; b < n; b++) {
-			u8 temp = tempregs[a * 4 + b];
-			fpr.MapRegV(temp, 0);
-			MOVSS(fpr.V(dregs[a * 4 + b]), fpr.VX(temp));
 		}
 	}
 
@@ -2933,10 +2811,8 @@ void Jit::Comp_Vmmov(MIPSOpcode op) {
 }
 
 void Jit::Comp_VScl(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_VEC);
-
 	// The T prefix is applied oddly here, the interpreter knows how.
-	if (js.HasUnknownPrefix() || !IsPrefixWithinSize(js.prefixS, op) || js.HasTPrefix())
+	if (js_has_unknown_prefix(&js) || !IsPrefixWithinSize(js.prefixS, op) || js_has_t_prefix(&js))
 		DISABLE;
 
 	VectorSize sz = GetVecSize(op);
@@ -2996,8 +2872,7 @@ void Jit::Comp_VScl(MIPSOpcode op) {
 }
 
 void Jit::Comp_Vmmul(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_MTX_VMMUL);
-	if (!js.HasNoPrefix()) {
+	if (!js_has_no_prefix(&js)) {
 		DISABLE;
 	}
 
@@ -3016,7 +2891,7 @@ void Jit::Comp_Vmmul(MIPSOpcode op) {
 	// If these overlap, we won't be able to map T as singles.
 	MatrixOverlapType stoverlap = GetMatrixOverlap(_VS, _VT, sz);
 
-	if (jo.enableVFPUSIMD && !soverlap && !toverlap && !stoverlap) {
+	if (!soverlap && !toverlap && !stoverlap) {
 		u8 scols[4], dcols[4], tregs[16];
 
 		int vs = _VS;
@@ -3195,10 +3070,8 @@ void Jit::Comp_Vmmul(MIPSOpcode op) {
 }
 
 void Jit::Comp_Vmscl(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_MTX_VMSCL);
-
 	// TODO: This op probably ignores prefixes?
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 
 	MatrixSize sz = GetMtxSize(op);
@@ -3241,11 +3114,9 @@ void Jit::Comp_Vmscl(MIPSOpcode op) {
 }
 
 void Jit::Comp_Vtfm(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_MTX_VTFM);
-
 	// TODO: This probably ignores prefixes?  Or maybe uses D?
 	// Vertex transform, "weird prefixes" per the IR frontend, which hands them to the interpreter too.
-	if (!js.HasNoPrefix())
+	if (!js_has_no_prefix(&js))
 		DISABLE;
 
 	VectorSize sz = GetVecSize(op);
@@ -3265,108 +3136,68 @@ void Jit::Comp_Vtfm(MIPSOpcode op) {
 		DISABLE;
 	}
 
-	if (jo.enableVFPUSIMD) {
-		u8 scols[4], dcol[4], tregs[4];
+	u8 scols[4], dcol[4], tregs[4];
 
-		int vs = _VS;
-		int vd = _VD;
-		int vt = _VT;  // vector!
+	int vs = _VS;
+	int vd = _VD;
+	int vt = _VT;  // vector!
 
-		// The T matrix we will address individually.
-		GetVectorRegs(dcol, sz, vd);
-		GetMatrixRows(vs, msz, scols);
-		GetVectorRegs(tregs, sz, vt);
-		for (int i = 0; i < n; i++) {
-			fpr.StoreFromRegisterV(tregs[i]);
-		}
+	// The T matrix we will address individually.
+	GetVectorRegs(dcol, sz, vd);
+	GetMatrixRows(vs, msz, scols);
+	GetVectorRegs(tregs, sz, vt);
+	for (int i = 0; i < n; i++) {
+		fpr.StoreFromRegisterV(tregs[i]);
+	}
 
-		// We need the T regs in individual regs, but they could overlap with S regs.
-		// If that happens, we copy the T reg to a temp.
-		auto flushConflictingTRegsToTemps = [&](u8 regs[4]) {
-			for (int i = 0; i < n; ++i) {
-				for (int j = 0; j < n; ++j) {
-					if (regs[i] != tregs[j]) {
-						continue;
-					}
-
-					// They match.  Let's replace this treg with a temp reg.
-					// Note that it will spill if there's contention, unfortunately...
-					tregs[j] = fpr.GetTempV();
-					fpr.MapRegV(tregs[j], MAP_NOINIT);
-					MOVSS(fpr.VX(tregs[j]), fpr.V(regs[i]));
+	// We need the T regs in individual regs, but they could overlap with S regs.
+	// If that happens, we copy the T reg to a temp.
+	auto flushConflictingTRegsToTemps = [&](u8 regs[4]) {
+		for (int i = 0; i < n; ++i) {
+			for (int j = 0; j < n; ++j) {
+				if (regs[i] != tregs[j]) {
+					continue;
 				}
-			}
-		};
 
-		u8 scol[4][4];
-
-		// Map all of S's columns into registers.
-		for (int i = 0; i < n; i++) {
-			GetVectorRegs(scol[i], sz, scols[i]);
-			flushConflictingTRegsToTemps(scol[i]);
-			fpr.MapRegsVS(scol[i], sz, 0);
-		}
-
-		// Now, work our way through the matrix, loading things as we go.
-		// TODO: With more temp registers, can generate much more efficient code.
-		MOVSS(XMM1, fpr.V(tregs[0]));  // TODO: AVX broadcastss to replace this and the SHUFPS (but take care of temps, unless we force store them.)
-		SHUFPS(XMM1, R(XMM1), _MM_SHUFFLE(0, 0, 0, 0));
-		MULPS(XMM1, fpr.VS(scol[0]));
-		for (int j = 1; j < n; j++) {
-			if (!homogenous || j != n - 1) {
-				MOVSS(XMM0, fpr.V(tregs[j]));
-				SHUFPS(XMM0, R(XMM0), _MM_SHUFFLE(0, 0, 0, 0));
-				MULPS(XMM0, fpr.VS(scol[j]));
-				ADDPS(XMM1, R(XMM0));
-			} else {
-				ADDPS(XMM1, fpr.VS(scol[j]));
+				// They match.  Let's replace this treg with a temp reg.
+				// Note that it will spill if there's contention, unfortunately...
+				tregs[j] = fpr.GetTempV();
+				fpr.MapRegV(tregs[j], MAP_NOINIT);
+				MOVSS(fpr.VX(tregs[j]), fpr.V(regs[i]));
 			}
 		}
-		// Map the D column.  Release first in case of overlap.
-		for (int i = 0; i < n; i++) {
-			fpr.ReleaseSpillLockV(scol[i], sz);
-		}
-		fpr.MapRegsVS(dcol, sz, MAP_DIRTY | MAP_NOINIT);
-		MOVAPS(fpr.VS(dcol), XMM1);
-		fpr.ReleaseSpillLocks();
-		return;
-	}
+	};
 
-	u8 sregs[16], dregs[4], tregs[4];
-	GetMatrixRegs(sregs, msz, _VS);
-	GetVectorRegs(tregs, sz, _VT);
-	GetVectorRegs(dregs, sz, _VD);
+	u8 scol[4][4];
 
-	// Flush SIMD.
-	fpr.SimpleRegsV(sregs, msz, 0);
-	fpr.SimpleRegsV(tregs, sz, 0);
-	fpr.SimpleRegsV(dregs, sz, MAP_NOINIT | MAP_DIRTY);
-
-	// TODO: test overlap, optimize.
-	u8 tempregs[4];
+	// Map all of S's columns into registers.
 	for (int i = 0; i < n; i++) {
-		MOVSS(XMM0, fpr.V(sregs[i * 4]));
-		MULSS(XMM0, fpr.V(tregs[0]));
-		for (int k = 1; k < n; k++)
-		{
-			MOVSS(XMM1, fpr.V(sregs[i * 4 + k]));
-			if (!homogenous || k != n - 1)
-				MULSS(XMM1, fpr.V(tregs[k]));
-			ADDSS(XMM0, R(XMM1));
+		GetVectorRegs(scol[i], sz, scols[i]);
+		flushConflictingTRegsToTemps(scol[i]);
+		fpr.MapRegsVS(scol[i], sz, 0);
+	}
+
+	// Now, work our way through the matrix, loading things as we go.
+	// TODO: With more temp registers, can generate much more efficient code.
+	MOVSS(XMM1, fpr.V(tregs[0]));  // TODO: AVX broadcastss to replace this and the SHUFPS (but take care of temps, unless we force store them.)
+	SHUFPS(XMM1, R(XMM1), _MM_SHUFFLE(0, 0, 0, 0));
+	MULPS(XMM1, fpr.VS(scol[0]));
+	for (int j = 1; j < n; j++) {
+		if (!homogenous || j != n - 1) {
+			MOVSS(XMM0, fpr.V(tregs[j]));
+			SHUFPS(XMM0, R(XMM0), _MM_SHUFFLE(0, 0, 0, 0));
+			MULPS(XMM0, fpr.VS(scol[j]));
+			ADDPS(XMM1, R(XMM0));
+		} else {
+			ADDPS(XMM1, fpr.VS(scol[j]));
 		}
-
-		u8 temp = (u8) fpr.GetTempV();
-		fpr.MapRegV(temp, MAP_NOINIT | MAP_DIRTY);
-		MOVSS(fpr.VX(temp), R(XMM0));
-		fpr.StoreFromRegisterV(temp);
-		tempregs[i] = temp;
 	}
+	// Map the D column.  Release first in case of overlap.
 	for (int i = 0; i < n; i++) {
-		u8 temp = tempregs[i];
-		fpr.MapRegV(temp, 0);
-		MOVSS(fpr.V(dregs[i]), fpr.VX(temp));
+		fpr.ReleaseSpillLockV(scol[i], sz);
 	}
-
+	fpr.MapRegsVS(dcol, sz, MAP_DIRTY | MAP_NOINIT);
+	MOVAPS(fpr.VS(dcol), XMM1);
 	fpr.ReleaseSpillLocks();
 }
 
@@ -3385,8 +3216,7 @@ alignas(16) static const s8 vi2xc_shuffle[16] = { 3, 7, 11, 15,  -1, -1, -1, -1,
 alignas(16) static const s8 vi2xs_shuffle[16] = { 2, 3, 6, 7,  10, 11, 14, 15,  -1, -1, -1, -1,  -1, -1, -1, -1 };
 
 void Jit::Comp_Vi2x(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_VEC);
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 
 	int bits = ((op >> 16) & 2) == 0 ? 8 : 16; // vi2uc/vi2c (0/1), vi2us/vi2s (2/3)
@@ -3517,9 +3347,7 @@ void Jit::Comp_Vi2x(MIPSOpcode op) {
 alignas(16) static const float vavg_table[4] = { 1.0f, 1.0f / 2.0f, 1.0f / 3.0f, 1.0f / 4.0f };
 
 void Jit::Comp_Vhoriz(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_VEC);
-
-	if (js.HasUnknownPrefix() || !IsPrefixWithinSize(js.prefixS, op) || js.HasTPrefix())
+	if (js_has_unknown_prefix(&js) || !IsPrefixWithinSize(js.prefixS, op) || js_has_t_prefix(&js))
 		DISABLE;
 
 	VectorSize sz = GetVecSize(op);
@@ -3634,9 +3462,7 @@ void Jit::Comp_Vhoriz(MIPSOpcode op) {
 }
 
 void Jit::Comp_Viim(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_XFER);
-
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 
 	u8 dreg;
@@ -3657,9 +3483,7 @@ void Jit::Comp_Viim(MIPSOpcode op) {
 }
 
 void Jit::Comp_Vfim(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_XFER);
-
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 
 	u8 dreg;
@@ -3719,12 +3543,11 @@ void Jit::CompVrotShuffle(u8 *dregs, int imm, int n, bool negSin) {
 
 // Very heavily used by FF:CC
 void Jit::Comp_VRot(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_VEC);
 	// The prefixes apply to the sine but never to the cosine; leave that to the interpreter.
-	if (!js.HasNoPrefix()) {
+	if (!js_has_no_prefix(&js)) {
 		DISABLE;
 	}
-	if (!js.HasNoPrefix()) {
+	if (!js_has_no_prefix(&js)) {
 		// Prefixes work strangely for this, see IRCompVFPU.
 		WARN_LOG(Log::JIT, "vrot instruction using prefixes at %08x", GetCompilerPC());
 		DISABLE;
@@ -3802,8 +3625,7 @@ void Jit::Comp_VRot(MIPSOpcode op) {
 }
 
 void Jit::Comp_ColorConv(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(VFPU_VEC);
-	if (js.HasUnknownPrefix())
+	if (js_has_unknown_prefix(&js))
 		DISABLE;
 
 	int vd = _VD;

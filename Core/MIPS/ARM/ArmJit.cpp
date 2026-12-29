@@ -43,43 +43,17 @@ namespace MIPSComp {
 using namespace ArmGen;
 using namespace ArmJitConstants;
 
-ArmJit::ArmJit(MIPSState *mipsState) : blocks(mipsState, this), gpr(mipsState, &js, &jo), fpr(mipsState, &js, &jo), mips_(mipsState) {
-	blocks.Init();
+ArmJit::ArmJit() : gpr(mips_, &js, &jo), fpr(mips_, &js, &jo) {
 	gpr.SetEmitter(this);
 	fpr.SetEmitter(this);
 	AllocCodeSpace(1024 * 1024 * 16);  // 32MB is the absolute max because that's what an ARM branch instruction can reach, backwards and forwards.
+	InitBlocks(GetBasePtr());
 	GenerateFixedCode();
 
 	INFO_LOG(Log::JIT, "ARM JIT initialized: %lld MB of code space", (long long)(GetSpaceLeft() / (1024 * 1024)));
-
-	js.startDefaultPrefix = mips_has_default_prefix(mips_);
 }
 
 ArmJit::~ArmJit() {
-}
-
-void ArmJit::DoState(PointerWrap *p)
-{
-	const int s = state_section(p, "Jit", 1, 2);
-	if (!s)
-		return;
-
-	STATE_DO(p, js.startDefaultPrefix);
-	if (state_loading(p) && !js.startDefaultPrefix) {
-		WARN_LOG(Log::CPU, "Jit: An uneaten prefix was previously detected. Jitting in unknown-prefix mode.");
-	}
-	if (s >= 2) {
-		STATE_DO(p, js.hasSetRounding);
-		if (state_loading(p)) {
-			js.lastSetRounding = 0;
-		}
-	} else {
-		js.hasSetRounding = 1;
-	}
-	state_section_end(p, "Jit");
-}
-
-void ArmJit::UpdateFCR31() {
 }
 
 void ArmJit::FlushAll()
@@ -90,31 +64,25 @@ void ArmJit::FlushAll()
 }
 
 void ArmJit::FlushPrefixV() {
-	if (js.startDefaultPrefix && !js.blockWrotePrefixes && js.HasNoPrefix()) {
-		// They started default, we never modified in memory, and they're default now.
-		// No reason to modify memory.  This is common at end of blocks.  Just clear dirty.
-		js.prefixSFlag = (JitState::PrefixState)(js.prefixSFlag & ~JitState::PREFIX_DIRTY);
-		js.prefixTFlag = (JitState::PrefixState)(js.prefixTFlag & ~JitState::PREFIX_DIRTY);
-		js.prefixDFlag = (JitState::PrefixState)(js.prefixDFlag & ~JitState::PREFIX_DIRTY);
+	if (js_prefixes_in_memory(&js))
 		return;
-	}
 
-	if ((js.prefixSFlag & JitState::PREFIX_DIRTY) != 0) {
+	if ((js.prefixSFlag & JIT_PREFIX_DIRTY) != 0) {
 		gpr.SetRegImm(SCRATCHREG1, js.prefixS);
 		STR(SCRATCHREG1, CTXREG, offsetof(MIPSState, vfpuCtrl[VFPU_CTRL_SPREFIX]));
-		js.prefixSFlag = (JitState::PrefixState) (js.prefixSFlag & ~JitState::PREFIX_DIRTY);
+		js.prefixSFlag &= ~JIT_PREFIX_DIRTY;
 	}
 
-	if ((js.prefixTFlag & JitState::PREFIX_DIRTY) != 0) {
+	if ((js.prefixTFlag & JIT_PREFIX_DIRTY) != 0) {
 		gpr.SetRegImm(SCRATCHREG1, js.prefixT);
 		STR(SCRATCHREG1, CTXREG, offsetof(MIPSState, vfpuCtrl[VFPU_CTRL_TPREFIX]));
-		js.prefixTFlag = (JitState::PrefixState) (js.prefixTFlag & ~JitState::PREFIX_DIRTY);
+		js.prefixTFlag &= ~JIT_PREFIX_DIRTY;
 	}
 
-	if ((js.prefixDFlag & JitState::PREFIX_DIRTY) != 0) {
+	if ((js.prefixDFlag & JIT_PREFIX_DIRTY) != 0) {
 		gpr.SetRegImm(SCRATCHREG1, js.prefixD);
 		STR(SCRATCHREG1, CTXREG, offsetof(MIPSState, vfpuCtrl[VFPU_CTRL_DPREFIX]));
-		js.prefixDFlag = (JitState::PrefixState) (js.prefixDFlag & ~JitState::PREFIX_DIRTY);
+		js.prefixDFlag &= ~JIT_PREFIX_DIRTY;
 	}
 
 	// If we got here, we must've written prefixes to memory in this block.
@@ -123,29 +91,9 @@ void ArmJit::FlushPrefixV() {
 
 void ArmJit::ClearCache()
 {
-	blocks.Clear();
+	jit_blocks_clear();
 	ClearCodeSpace(0);
 	GenerateFixedCode();
-}
-
-void ArmJit::InvalidateCacheAt(u32 em_address, int length) {
-	if (blocks.RangeMayHaveEmuHacks(em_address, em_address + length)) {
-		blocks.InvalidateICache(em_address, length);
-	}
-}
-
-void ArmJit::EatInstruction(MIPSOpcode op) {
-	u64 info = mips_op_flags(op);
-	if (info & DELAYSLOT) {
-		ERROR_LOG_ONCE(ateDelaySlot, Log::JIT, "Ate a branch op.");
-	}
-	if (js.inDelaySlot) {
-		ERROR_LOG_ONCE(ateInDelaySlot, Log::JIT, "Ate an instruction inside a delay slot.");
-	}
-
-	js.numInstructions++;
-	js.compilerPC += 4;
-	js.downcountAmount += mips_op_cycles(op);
 }
 
 void ArmJit::CompileDelaySlot(int flags) {
@@ -157,7 +105,7 @@ void ArmJit::CompileDelaySlot(int flags) {
 
 	js.inDelaySlot = true;
 	MIPSOpcode op = GetOffsetInstruction(1);
-	MIPSCompileOp(op, this);
+	MIPSCompileOp(op, this, &js);
 	js.inDelaySlot = false;
 
 	if (flags & DELAYSLOT_FLUSH)
@@ -172,63 +120,33 @@ void ArmJit::Compile(u32 em_address) {
 		return;
 	}
 
-	if (GetSpaceLeft() < 0x10000 || blocks.IsFull()) {
+	if (GetSpaceLeft() < 0x10000 || jit_blocks_full()) {
 		ClearCache();
 	}
 
-	BeginWrite(JitBlockCache::MAX_BLOCK_INSTRUCTIONS * 16);
+	BeginWrite(MAX_BLOCK_INSTRUCTIONS * 16);
 
-	int block_num = blocks.AllocateBlock(em_address);
-	JitBlock *b = blocks.GetBlock(block_num);
-	b->DoIntegrityCheck(em_address, block_num, "BeforeJit");
+	JitBlock *b = jit_block_add(em_address);
 	DoJit(em_address, b);
-	b->DoIntegrityCheck(em_address, block_num, "BeforeFinalize");
-	blocks.FinalizeBlock(block_num, jo.enableBlocklink);
-	b->DoIntegrityCheck(em_address, block_num, "AfterFinalize");
+	jit_block_finish(b, jo.enableBlocklink);
 	EndWrite();
 
 	_dbg_assert_(js.nextExit <= 2);
 
-	bool cleanSlate = false;
-
-	if (js.hasSetRounding && !js.lastSetRounding) {
-		WARN_LOG(Log::JIT, "Detected rounding mode usage, rebuilding jit with checks");
-		// Won't loop, since hasSetRounding is only ever set to 1.
-		js.lastSetRounding = js.hasSetRounding;
-		cleanSlate = true;
-	}
-
-	// Drat.  The VFPU hit an uneaten prefix at the end of a block.
-	if (js.startDefaultPrefix && js.MayHavePrefix()) {
-		WARN_LOG(Log::JIT, "An uneaten prefix at end of block: %08x", GetCompilerPC() - 4);
-		js.LogPrefix();
-
-		// Let's try that one more time.  We won't get back here because we toggled the value.
-		js.startDefaultPrefix = false;
-		cleanSlate = true;
-	}
-
-	if (cleanSlate) {
+	if (js_wrong_assumptions(&js, em_address)) {
 		// Our assumptions are all wrong so it's clean-slate time.
 		ClearCache();
 		Compile(em_address);
 	}
 }
 
-void ArmJit::RunLoopUntil(u64 globalticks) {
+void ArmJit::RunLoop() {
 	((void (*)())enterDispatcher)();
 }
 
-u32 ArmJit::GetCompilerPC() {
-	return js.compilerPC;
-}
-
-MIPSOpcode ArmJit::GetOffsetInstruction(int offset) {
-	return mips_instruction_at(GetCompilerPC() + 4 * offset, false);
-}
-
 void ArmJit::DoJit(u32 em_address, JitBlock *b) {
-	js.Begin(b);
+	js_begin(&js, em_address);
+	js.curBlock = b;
 
 	// We add a downcount flag check before the block, used when entering from a linked block.
 	// The last block decremented downcounter, and the flag should still be available.
@@ -265,7 +183,6 @@ void ArmJit::DoJit(u32 em_address, JitBlock *b) {
 	gpr.Start();
 	fpr.Start();
 
-	js.numInstructions = 0;
 	while (js.compiling)
 	{
 		gpr.SetCompilerPC(GetCompilerPC());  // Let it know for log messages
@@ -276,21 +193,13 @@ void ArmJit::DoJit(u32 em_address, JitBlock *b) {
 
 		js.downcountAmount += mips_op_cycles(inst);
 
-		MIPSCompileOp(inst, this);
+		MIPSCompileOp(inst, this, &js);
 	
 		js.compilerPC += 4;
 		js.numInstructions++;
 
-		if (jo.Disabled(JitDisable::REGALLOC_GPR)) {
-			gpr.FlushAll();
-		}
-		if (jo.Disabled(JitDisable::REGALLOC_FPR)) {
-			fpr.FlushAll();
-			FlushPrefixV();
-		}
-
 		// Safety check, in case we get a bunch of really large jit ops without a lot of branching.
-		if (GetSpaceLeft() < 0x800 || js.numInstructions >= JitBlockCache::MAX_BLOCK_INSTRUCTIONS)
+		if (GetSpaceLeft() < 0x800 || js.numInstructions >= MAX_BLOCK_INSTRUCTIONS)
 		{
 			FlushAll();
 			WriteExit(GetCompilerPC(), js.nextExit++);
@@ -320,12 +229,6 @@ bool ArmJit::DescribeCodePtr(const u8 *ptr, std::string &name)
 	return false;
 }
 
-void ArmJit::Comp_RunBlock(MIPSOpcode op)
-{
-	// This shouldn't be necessary, the dispatcher should catch us before we get here.
-	ERROR_LOG(Log::JIT, "Comp_RunBlock should never be reached!");
-}
-
 void ArmJit::LinkBlock(u8 *exitPoint, const u8 *checkedEntry) {
 	if (PlatformIsWXExclusive()) {
 		ProtectMemoryPages(exitPoint, 32, MEM_PROT_READ | MEM_PROT_WRITE);
@@ -352,7 +255,8 @@ void ArmJit::LinkBlock(u8 *exitPoint, const u8 *checkedEntry) {
 	}
 }
 
-void ArmJit::UnlinkBlock(u8 *checkedEntry, u32 originalAddress) {
+void ArmJit::UnlinkBlock(const u8 *entry, u32 originalAddress) {
+	u8 *checkedEntry = GetWritablePtrFromCodePtr(entry);
 	if (PlatformIsWXExclusive()) {
 		ProtectMemoryPages(checkedEntry, 16, MEM_PROT_READ | MEM_PROT_WRITE);
 	}
@@ -363,7 +267,7 @@ void ArmJit::UnlinkBlock(u8 *checkedEntry, u32 originalAddress) {
 	ARMXEmitter emit(checkedEntry);
 	emit.MOVI2R(R0, originalAddress);
 	emit.STR(R0, CTXREG, offsetof(MIPSState, pc));
-	emit.B(MIPSComp::jit->GetDispatcher());
+	emit.B(dispatcher);
 	emit.FlushIcache();
 	if (PlatformIsWXExclusive()) {
 		ProtectMemoryPages(checkedEntry, 16, MEM_PROT_READ | MEM_PROT_EXEC);
@@ -404,7 +308,7 @@ void ArmJit::Comp_ReplacementFunc(MIPSOpcode op)
 		// Compile the original instruction at this address.  We ignore cycles for hooks.
 		ApplyRoundingMode();
 		RestoreDowncount();
-		MIPSCompileOp(mips_instruction_at(GetCompilerPC(), true), this);
+		MIPSCompileOp(mips_instruction_at(GetCompilerPC(), true), this, &js);
 	} else {
 		ApplyRoundingMode();
 		RestoreDowncount();
@@ -448,7 +352,7 @@ void ArmJit::Comp_Generic(MIPSOpcode op)
 	{
 		// If it does eat them, it'll happen in MIPSCompileOp().
 		if ((info & OUT_EAT_PREFIX) == 0)
-			js.PrefixUnknown();
+			js_prefix_unknown(&js);
 
 		// Even if DISABLE'd, we want to set this flag so we overwrite.
 		if ((info & OUT_VFPU_PREFIX) != 0)
@@ -553,10 +457,10 @@ void ArmJit::WriteExit(u32 destination, int exit_num)
 	b->exitPtrs[exit_num] = GetWritableCodePtr();
 
 	// Link opportunity!
-	int block = blocks.GetBlockNumberFromStartAddress(destination);
-	if (block >= 0 && jo.enableBlocklink) {
+	const JitBlock *block = jo.enableBlocklink ? jit_block_at(destination) : nullptr;
+	if (block) {
 		// It exists! Joy of joy!
-		B(blocks.GetBlock(block)->checkedEntry);
+		B(block->checkedEntry);
 		b->linkStatus[exit_num] = true;
 	} else {
 		gpr.SetRegImm(R0, destination);
@@ -577,18 +481,6 @@ void ArmJit::WriteSyscallExit()
 {
 	WriteDownCount();
 	B((const void *)dispatcherCheckCoreState);
-}
-
-void ArmJit::Comp_DoNothing(MIPSOpcode op) { }
-
-MIPSOpcode ArmJit::GetOriginalOp(MIPSOpcode op) {
-	JitBlockCache *bc = GetBlockCache();
-	int block_num = bc->GetBlockNumberFromEmuHackOp(op, true);
-	if (block_num >= 0) {
-		return bc->GetOriginalFirstOp(block_num);
-	} else {
-		return op;
-	}
 }
 
 }  // namespace

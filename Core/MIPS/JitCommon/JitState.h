@@ -1,241 +1,181 @@
-// Copyright (c) 2013- PPSSPP Project.
+/* Copyright (c) 2013- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
-
+/* What the jits keep while they compile a block, and what they do or don't do on this CPU. */
 
 #pragma once
 
-#include "Common/Common.h"
+#include <boolean.h>
+#include <retro_inline.h>
+
 #include "Common/CommonTypes.h"
-#include "Common/Log.h"
-#include "Core/MIPS/MIPS.h"
 
 struct JitBlock;
-class JitBlockCache;
+struct PointerWrap;
 
-namespace MIPSComp {
+enum
+{
+	/* Easy, nothing extra. */
+	DELAYSLOT_NICE = 0,
+	/* Flush registers after delay slot. */
+	DELAYSLOT_FLUSH = 1,
+	/* Preserve flags. */
+	DELAYSLOT_SAFE = 2,
+	/* Flush registers after and preserve flags. */
+	DELAYSLOT_SAFE_FLUSH = DELAYSLOT_FLUSH | DELAYSLOT_SAFE
+};
 
-	enum CompileDelaySlotFlags {
-		// Easy, nothing extra.
-		DELAYSLOT_NICE = 0,
-		// Flush registers after delay slot.
-		DELAYSLOT_FLUSH = 1,
-		// Preserve flags.
-		DELAYSLOT_SAFE = 2,
-		// Flush registers after and preserve flags.
-		DELAYSLOT_SAFE_FLUSH = DELAYSLOT_FLUSH | DELAYSLOT_SAFE,
-	};
+/* Of a VFPU prefix */
+enum
+{
+	JIT_PREFIX_UNKNOWN = 0x00,
+	JIT_PREFIX_KNOWN = 0x01,
+	JIT_PREFIX_DIRTY = 0x10,
+	JIT_PREFIX_KNOWN_DIRTY = 0x11
+};
 
-	struct JitState {
-		enum PrefixState {
-			PREFIX_UNKNOWN = 0x00,
-			PREFIX_KNOWN = 0x01,
-			PREFIX_DIRTY = 0x10,
-			PREFIX_KNOWN_DIRTY = 0x11,
-		};
+enum
+{
+	JIT_AFTER_NONE = 0x00,
+	JIT_AFTER_CORE_STATE = 0x01
+};
 
-		enum AfterOp {
-			AFTER_NONE = 0x00,
-			AFTER_CORE_STATE = 0x01,
-		};
+typedef struct JitState
+{
+	u32 compilerPC;
+	u32 blockStart;
+	int nextExit;
+	bool inDelaySlot;
+	bool kernelMode; /* Changes what instructions are allowed. */
+	/* JIT_AFTER_* */
+	int afterOp;
+	int downcountAmount;
+	int numInstructions;
+	bool compiling; /* TODO: get rid of this in favor of using analysis results to determine end of block */
+	struct JitBlock *curBlock;
 
-		u32 compilerPC;
-		u32 blockStart;
-		u32 initialBlockSize;
-		int nextExit;
-		bool cancel;
-		bool inDelaySlot;
-		bool kernelMode;  // Changes what instructions are allowed.
-		// See JitState::AfterOp for values.
-		int afterOp;
-		int downcountAmount;
-		int numInstructions;
-		bool compiling;	// TODO: get rid of this in favor of using analysis results to determine end of block
-		JitBlock *curBlock;
+	u8 hasSetRounding;
+	u8 lastSetRounding;
+	const u8 *currentRoundingFunc;
 
-		u8 hasSetRounding = 0;
-		u8 lastSetRounding = 0;
-		const u8 *currentRoundingFunc = nullptr;
+	/* VFPU prefix magic */
+	bool startDefaultPrefix;
+	bool blockWrotePrefixes;
+	u32 prefixS;
+	u32 prefixT;
+	u32 prefixD;
+	/* JIT_PREFIX_* */
+	int prefixSFlag;
+	int prefixTFlag;
+	int prefixDFlag;
+} JitState;
 
-		// VFPU prefix magic
-		bool startDefaultPrefix = true;
-		bool blockWrotePrefixes = false;
-		u32 prefixS;
-		u32 prefixT;
-		u32 prefixD;
-		PrefixState prefixSFlag = PREFIX_UNKNOWN;
-		PrefixState prefixTFlag = PREFIX_UNKNOWN;
-		PrefixState prefixDFlag = PREFIX_UNKNOWN;
+typedef struct JitOptions
+{
+	/* x86 */
+	bool reserveR15ForAsm;
 
-		void Begin(JitBlock *block);
+	/* ARM/ARM64 */
+	bool useBackJump;
+	bool useForwardJump;
+	bool cachePointers;
+	/* ARM only */
+	bool downcountInRegister;
+	/* ARM64 and RV64 */
+	bool useStaticAlloc;
+	bool enablePointerify;
 
-		void PrefixStart() {
-			if (startDefaultPrefix) {
-				EatPrefix();
-			} else {
-				PrefixUnknown();
-			}
-		}
+	bool enableBlocklink;
+} JitOptions;
 
-		void PrefixUnknown() {
-			prefixSFlag = PREFIX_UNKNOWN;
-			prefixTFlag = PREFIX_UNKNOWN;
-			prefixDFlag = PREFIX_UNKNOWN;
-		}
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-		bool HasSPrefix() const {
-			return (prefixSFlag & PREFIX_KNOWN) == 0 || prefixS != 0xE4;
-		}
+void jit_options_init(JitOptions *jo);
 
-		bool HasTPrefix() const {
-			return (prefixTFlag & PREFIX_KNOWN) == 0 || prefixT != 0xE4;
-		}
+/* Before the first block. Whether blocks may start with other prefixes than the default ones. */
+void js_init(JitState *js, bool default_prefix);
+/* For the block at that address, curBlock is left to the jit. */
+void js_begin(JitState *js, u32 address);
+/* When the block is done: whether what it was compiled with turned out to be wrong. All blocks have to go then. */
+bool js_wrong_assumptions(JitState *js, u32 address);
+/* Nothing in memory needs writing if the block started with the default prefixes, never wrote others, and has them
+ * now. This is common at the end of blocks. */
+bool js_prefixes_in_memory(JitState *js);
+/* What is assumed, in save states */
+void js_do_state(JitState *js, struct PointerWrap *p);
 
-		bool HasDPrefix() const {
-			return (prefixDFlag & PREFIX_KNOWN) == 0 || prefixD != 0x0;
-		}
+#ifdef __cplusplus
+}
+#endif
 
-		bool MayHavePrefix() const {
-			if (HasUnknownPrefix()) {
-				return true;
-			} else if (prefixS != 0xE4 || prefixT != 0xE4 || prefixD != 0) {
-				return true;
-			}
-			return false;
-		}
+static INLINE bool js_has_s_prefix(const JitState *js)
+{
+	return (js->prefixSFlag & JIT_PREFIX_KNOWN) == 0 || js->prefixS != 0xE4;
+}
 
-		bool HasUnknownPrefix() const {
-			if (!(prefixSFlag & PREFIX_KNOWN) || !(prefixTFlag & PREFIX_KNOWN) || !(prefixDFlag & PREFIX_KNOWN)) {
-				return true;
-			}
-			return false;
-		}
+static INLINE bool js_has_t_prefix(const JitState *js)
+{
+	return (js->prefixTFlag & JIT_PREFIX_KNOWN) == 0 || js->prefixT != 0xE4;
+}
 
-		bool HasNoPrefix() const {
-			return !HasSPrefix() && !HasTPrefix() && !HasDPrefix();
-		}
+static INLINE bool js_has_d_prefix(const JitState *js)
+{
+	return (js->prefixDFlag & JIT_PREFIX_KNOWN) == 0 || js->prefixD != 0x0;
+}
 
-		void EatPrefix() {
-			if (HasSPrefix())
-				prefixSFlag = PREFIX_KNOWN_DIRTY;
-			prefixS = 0xE4;
-			if (HasTPrefix())
-				prefixTFlag = PREFIX_KNOWN_DIRTY;
-			prefixT = 0xE4;
-			if (HasDPrefix())
-				prefixDFlag = PREFIX_KNOWN_DIRTY;
-			prefixD = 0x0;
-		}
+static INLINE bool js_has_no_prefix(const JitState *js)
+{
+	return !js_has_s_prefix(js) && !js_has_t_prefix(js) && !js_has_d_prefix(js);
+}
 
-		u8 VfpuWriteMask() const {
-			return (prefixD >> 8) & 0xF;
-		}
+static INLINE bool js_has_unknown_prefix(const JitState *js)
+{
+	return (js->prefixSFlag & js->prefixTFlag & js->prefixDFlag & JIT_PREFIX_KNOWN) == 0;
+}
 
-		bool VfpuWriteMask(int i) const {
-			return (prefixD >> (8 + i)) & 1;
-		}
+static INLINE void js_prefix_unknown(JitState *js)
+{
+	js->prefixSFlag = JIT_PREFIX_UNKNOWN;
+	js->prefixTFlag = JIT_PREFIX_UNKNOWN;
+	js->prefixDFlag = JIT_PREFIX_UNKNOWN;
+}
 
-		void LogPrefix() {
-			LogSTPrefix("S", prefixS, prefixSFlag);
-			LogSTPrefix("T", prefixT, prefixTFlag);
-			LogDPrefix();
-		}
+static INLINE void js_eat_prefix(JitState *js)
+{
+	if (js_has_s_prefix(js))
+		js->prefixSFlag = JIT_PREFIX_KNOWN_DIRTY;
+	js->prefixS = 0xE4;
+	if (js_has_t_prefix(js))
+		js->prefixTFlag = JIT_PREFIX_KNOWN_DIRTY;
+	js->prefixT = 0xE4;
+	if (js_has_d_prefix(js))
+		js->prefixDFlag = JIT_PREFIX_KNOWN_DIRTY;
+	js->prefixD = 0x0;
+}
 
-	private:
-		void LogSTPrefix(const char *name, int p, int pflag) {
-			if ((prefixSFlag & PREFIX_KNOWN) == 0) {
-				ERROR_LOG(Log::JIT, "%s: unknown  (%08x %i)", name, p, pflag);
-			} else if (prefixS != 0xE4) {
-				ERROR_LOG(Log::JIT, "%s: %08x flag: %i", name, p, pflag);
-			} else {
-				WARN_LOG(Log::JIT, "%s: %08x flag: %i", name, p, pflag);
-			}
-		}
-		void LogDPrefix() {
-			if ((prefixDFlag & PREFIX_KNOWN) == 0) {
-				ERROR_LOG(Log::JIT, "D: unknown (%08x %i)", prefixD, prefixDFlag);
-			} else if (prefixD != 0) {
-				ERROR_LOG(Log::JIT, "D: (%08x %i)", prefixD, prefixDFlag);
-			} else {
-				WARN_LOG(Log::JIT, "D: %08x flag: %i", prefixD, prefixDFlag);
-			}
-		}
-	};
+/* The lanes that aren't written */
+static INLINE u8 js_write_mask(const JitState *js)
+{
+	return (js->prefixD >> 8) & 0xF;
+}
 
-	enum class JitDisable : u32 {
-		DEFAULT = 0,
-
-		ALU = 0x0001,
-		ALU_IMM = 0x0002,
-		ALU_BIT = 0x0004,
-		MULDIV = 0x0008,
-
-		FPU = 0x0010,
-		FPU_COMP = 0x0040,
-		FPU_XFER = 0x0080,
-
-		VFPU_VEC = 0x0100,
-		VFPU_MTX_VTFM = 0x0200,
-		VFPU_COMP = 0x0400,
-		VFPU_XFER = 0x0800,
-
-		LSU = 0x1000,
-		LSU_UNALIGNED = 0x2000,
-		LSU_FPU = 0x4000,
-		LSU_VFPU = 0x8000,
-
-		SIMD = 0x00100000,
-		BLOCKLINK = 0x00200000,
-		POINTERIFY = 0x00400000,
-		STATIC_ALLOC = 0x00800000,
-		CACHE_POINTERS = 0x01000000,
-		REGALLOC_GPR = 0x02000000,  // Doesn't really disable regalloc, but flushes after every instr.
-		REGALLOC_FPR = 0x04000000,
-		VFPU_MTX_VMMOV = 0x08000000,
-		VFPU_MTX_VMMUL = 0x10000000,
-		VFPU_MTX_VMSCL = 0x20000000,
-
-		ALL_FLAGS = 0x3FFFFFFF,
-	};
-	ENUM_CLASS_BITOPS(JitDisable);
-
-	struct JitOptions {
-		JitOptions();
-
-		bool Disabled(JitDisable bit);
-
-		JitDisable disableFlags;
-
-		// x86
-		bool enableVFPUSIMD;
-		bool reserveR15ForAsm;
-
-		// ARM/ARM64
-		bool useBackJump;
-		bool useForwardJump;
-		bool cachePointers;
-		// ARM only
-		bool downcountInRegister;
-		// ARM64 and RV64
-		bool useStaticAlloc;
-		bool enablePointerify;
-		// IR Interpreter
-		bool optimizeForInterpreter;
-
-		// Common
-		bool enableBlocklink;
-	};
+static INLINE bool js_masks_lane(const JitState *js, int i)
+{
+	return (js->prefixD >> (8 + i)) & 1;
 }

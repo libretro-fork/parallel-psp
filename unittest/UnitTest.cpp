@@ -1649,7 +1649,6 @@ bool TestD3D11Readback();
 bool TestD3D9Readback();
 bool TestGLReadback();
 bool TestSoftwareGPUJit();
-bool TestIRPassSimplify();
 bool TestThreadManager();
 bool TestNetWait();
 bool TestZipSlip();
@@ -1863,7 +1862,6 @@ TestItem availableTests[] = {
 	TEST_ITEM(TemporalUpscaler),
 	TEST_ITEM(IndexGenerator),
 	TEST_ITEM(Utf8),
-	TEST_ITEM(IRPassSimplify),
 	TEST_ITEM(Jit),
 	TEST_ITEM(VFPUMatrixTranspose),
 	TEST_ITEM(ParseLBN),

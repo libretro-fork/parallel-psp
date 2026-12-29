@@ -23,22 +23,22 @@
 #include "Core/MIPS/IR/IRJit.h"
 #include "Core/MIPS/IR/IRNativeCommon.h"
 #include "Core/MIPS/JitCommon/JitState.h"
-#include "Core/MIPS/JitCommon/JitCommon.h"
+#include "Core/MIPS/JitCommon/JitNative.h"
 #include "Core/MIPS/LoongArch64/LoongArch64RegCache.h"
 
 namespace MIPSComp {
 
 class LoongArch64JitBackend : public LoongArch64Gen::LoongArch64CodeBlock, public IRNativeBackend {
 public:
-    LoongArch64JitBackend(JitOptions &jo, IRBlockCache &blocks);
+    LoongArch64JitBackend(JitOptions &jo);
     ~LoongArch64JitBackend();
 
 	bool DescribeCodePtr(const u8 *ptr, std::string &name) const override;
 
     void GenerateFixedCode(MIPSState *mipsState) override;
-	bool CompileBlock(IRBlockCache *irBlockCache, int block_num) override;
+	bool CompileBlock(int block_num) override;
 	void ClearAllBlocks() override;
-	void InvalidateBlock(IRBlockCache *irBlockCache, int block_num) override;
+	void InvalidateBlock(int block_num) override;
 
 protected:
 	const CodeBlockCommon &CodeBlock() const override {
@@ -129,7 +129,7 @@ private:
 
 class LoongArch64Jit : public IRNativeJit {
 public:
-    LoongArch64Jit(MIPSState *mipsState) : IRNativeJit(mipsState), la64Backend_(jo, blocks_) {
+    LoongArch64Jit() : la64Backend_(jo) {
         Init(la64Backend_);
     }
 private:

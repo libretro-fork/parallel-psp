@@ -38,11 +38,6 @@
 // Cool NEON references:
 // http://www.delmarnorth.com/microwave/requirements/neon-test-tutorial.pdf
 
-// All functions should have CONDITIONAL_DISABLE, so we can narrow things down to a file quickly.
-// Currently known non working ones should have DISABLE.
-
-// #define CONDITIONAL_DISABLE { fpr.ReleaseSpillLocksAndDiscardTemps(); Comp_Generic(op); return; }
-#define CONDITIONAL_DISABLE(flag) if (jo.Disabled(JitDisable::flag)) { Comp_Generic(op); return; }
 #define DISABLE { fpr.ReleaseSpillLocksAndDiscardTemps(); Comp_Generic(op); return; }
 
 #define _RS MIPS_GET_RS(op)
@@ -88,21 +83,20 @@ namespace MIPSComp
 
 	void ArmJit::Comp_VPFX(MIPSOpcode op)
 	{
-		CONDITIONAL_DISABLE(VFPU_XFER);
 		int data = op & 0xFFFFF;
 		int regnum = (op >> 24) & 3;
 		switch (regnum) {
 		case 0:  // S
 			js.prefixS = data;
-			js.prefixSFlag = JitState::PREFIX_KNOWN_DIRTY;
+			js.prefixSFlag = JIT_PREFIX_KNOWN_DIRTY;
 			break;
 		case 1:  // T
 			js.prefixT = data;
-			js.prefixTFlag = JitState::PREFIX_KNOWN_DIRTY;
+			js.prefixTFlag = JIT_PREFIX_KNOWN_DIRTY;
 			break;
 		case 2:  // D
 			js.prefixD = data & 0x00000FFF;
-			js.prefixDFlag = JitState::PREFIX_KNOWN_DIRTY;
+			js.prefixDFlag = JIT_PREFIX_KNOWN_DIRTY;
 			break;
 		default:
 			ERROR_LOG(Log::CPU, "VPFX - bad regnum %i : data=%08x", regnum, data);
@@ -171,7 +165,7 @@ namespace MIPSComp
 		int n = GetNumVectorElements(sz);
 		for (int i = 0; i < n; i++) {
 			// Hopefully this is rare, we'll just write it into a reg we drop.
-			if (js.VfpuWriteMask(i))
+			if (js_masks_lane(&js, i))
 				regs[i] = fpr.GetTempV();
 		}
 	}
@@ -182,7 +176,7 @@ namespace MIPSComp
 
 		int n = GetNumVectorElements(sz);
 		for (int i = 0; i < n; i++) 	{
-			if (js.VfpuWriteMask(i))
+			if (js_masks_lane(&js, i))
 				continue;
 
 			int sat = (js.prefixD >> (i * 2)) & 3;
@@ -223,8 +217,6 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_SV(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(LSU_VFPU);
-
 		if (js.kernelMode) {
 			// Send all memory accesses to the interpreter in kernel mode.
 			// TODO: Do something faster - but it hardly matters, currently this is VSH-only.
@@ -334,8 +326,6 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_SVQ(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(LSU_VFPU);
-
 		if (js.kernelMode) {
 			// Send all memory accesses to the interpreter in kernel mode.
 			// TODO: Do something faster - but it hardly matters, currently this is VSH-only.
@@ -484,9 +474,8 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_VVectorInit(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
 		// WARNING: No prefix support!
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -519,8 +508,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_VIdt(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -555,8 +543,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_VMatrixInit(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			// Don't think matrix init ops care about prefixes.
 			// DISABLE;
 		}
@@ -602,8 +589,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_VHdp(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -644,8 +630,7 @@ namespace MIPSComp
 	alignas(16) static const float vavg_table[4] = { 1.0f, 1.0f / 2.0f, 1.0f / 3.0f, 1.0f / 4.0f };
 
 	void ArmJit::Comp_Vhoriz(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -686,8 +671,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_VDot(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -722,8 +706,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_VecDo3(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -881,13 +864,12 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_VV2Op(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
 		// Pre-processing: Eliminate silly no-op VMOVs, common in Wipeout Pure
-		if (((op >> 16) & 0x1f) == 0 && _VS == _VD && js.HasNoPrefix()) {
+		if (((op >> 16) & 0x1f) == 0 && _VS == _VD && js_has_no_prefix(&js)) {
 			return;
 		}
 
@@ -1056,8 +1038,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_Vi2f(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -1102,8 +1083,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_Vh2f(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -1159,9 +1139,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_Vf2i(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 		DISABLE;
@@ -1228,8 +1206,6 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_Mftv(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
-
 		int imm = op & 0xFF;
 		MIPSGPReg rt = _RT;
 		switch ((op >> 21) & 0x1f) {
@@ -1282,13 +1258,13 @@ namespace MIPSComp
 				// TODO: Optimization if rt is Imm?
 				// Set these BEFORE disable!
 				if (imm - 128 == VFPU_CTRL_SPREFIX) {
-					js.prefixSFlag = JitState::PREFIX_UNKNOWN;
+					js.prefixSFlag = JIT_PREFIX_UNKNOWN;
 					js.blockWrotePrefixes = true;
 				} else if (imm - 128 == VFPU_CTRL_TPREFIX) {
-					js.prefixTFlag = JitState::PREFIX_UNKNOWN;
+					js.prefixTFlag = JIT_PREFIX_UNKNOWN;
 					js.blockWrotePrefixes = true;
 				} else if (imm - 128 == VFPU_CTRL_DPREFIX) {
-					js.prefixDFlag = JitState::PREFIX_UNKNOWN;
+					js.prefixDFlag = JIT_PREFIX_UNKNOWN;
 					js.blockWrotePrefixes = true;
 				}
 			} else {
@@ -1305,8 +1281,6 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_Vmfvc(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
-
 		int vd = _VD;
 		int imm = (op >> 8) & 0x7F;
 		if (imm < VFPU_CTRL_MAX) {
@@ -1328,8 +1302,6 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_Vmtvc(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
-
 		int vs = _VS;
 		int imm = op & 0x7F;
 		if (imm < VFPU_CTRL_MAX) {
@@ -1344,21 +1316,19 @@ namespace MIPSComp
 			fpr.ReleaseSpillLocksAndDiscardTemps();
 
 			if (imm == VFPU_CTRL_SPREFIX) {
-				js.prefixSFlag = JitState::PREFIX_UNKNOWN;
+				js.prefixSFlag = JIT_PREFIX_UNKNOWN;
 				js.blockWrotePrefixes = true;
 			} else if (imm == VFPU_CTRL_TPREFIX) {
-				js.prefixTFlag = JitState::PREFIX_UNKNOWN;
+				js.prefixTFlag = JIT_PREFIX_UNKNOWN;
 				js.blockWrotePrefixes = true;
 			} else if (imm == VFPU_CTRL_DPREFIX) {
-				js.prefixDFlag = JitState::PREFIX_UNKNOWN;
+				js.prefixDFlag = JIT_PREFIX_UNKNOWN;
 				js.blockWrotePrefixes = true;
 			}
 		}
 	}
 
 	void ArmJit::Comp_Vmmov(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_MTX_VMMOV);
-
 		// This probably ignores prefixes for all sane intents and purposes.
 		if (_VS == _VD) {
 			// A lot of these no-op matrix moves in Wipeout... Just drop the instruction entirely.
@@ -1394,8 +1364,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_VScl(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -1443,8 +1412,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_Vmmul(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_MTX_VMMUL);
-		if (!js.HasNoPrefix()) {
+		if (!js_has_no_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -1493,8 +1461,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_Vtfm(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_MTX_VTFM);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -1561,8 +1528,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_Vi2x(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -1634,8 +1600,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_Vx2i(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -1722,8 +1687,7 @@ namespace MIPSComp
 
 	void ArmJit::Comp_VCrossQuat(MIPSOpcode op) {
 		// This op does not support prefixes anyway.
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix())
+		if (js_has_unknown_prefix(&js))
 			DISABLE;
 
 		VectorSize sz = GetVecSize(op);
@@ -1801,8 +1765,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_Vcmp(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_COMP);
-		if (js.HasUnknownPrefix())
+		if (js_has_unknown_prefix(&js))
 			DISABLE;
 
 		VectorSize sz = GetVecSize(op);
@@ -1988,8 +1951,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_Vcmov(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_COMP);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -2038,8 +2000,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_Viim(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -2055,8 +2016,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_Vfim(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -2074,8 +2034,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_Vcst(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_XFER);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -2127,7 +2086,7 @@ namespace MIPSComp
 	// calls (callee-saved), and the results are stored to the destinations' homes.
 	void ArmJit::CompVV2OpCall(MIPSOpcode op) {
 		// Like the interpreter, these apply the prefixes to the last lane only.
-		if (js.HasSPrefix() || (js.HasDPrefix() && GetVecSize(op) != V_Single)) {
+		if (js_has_s_prefix(&js) || (js_has_d_prefix(&js) && GetVecSize(op) != V_Single)) {
 			DISABLE;
 		}
 
@@ -2211,8 +2170,7 @@ namespace MIPSComp
 	// calling the math library.
 	void ArmJit::Comp_VRot(MIPSOpcode op) {
 		// VRot probably doesn't accept prefixes anyway.
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -2282,8 +2240,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_Vsgn(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 
@@ -2330,8 +2287,7 @@ namespace MIPSComp
 	}
 
 	void ArmJit::Comp_Vocp(MIPSOpcode op) {
-		CONDITIONAL_DISABLE(VFPU_VEC);
-		if (js.HasUnknownPrefix()) {
+		if (js_has_unknown_prefix(&js)) {
 			DISABLE;
 		}
 

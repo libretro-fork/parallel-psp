@@ -33,13 +33,12 @@ using namespace LoongArch64JitConstants;
 static constexpr int MIN_BLOCK_NORMAL_LEN = 16;
 static constexpr int MIN_BLOCK_EXIT_LEN = 8;
 
-LoongArch64JitBackend::LoongArch64JitBackend(JitOptions &jitopt, IRBlockCache &blocks)
-	: IRNativeBackend(blocks), jo(jitopt), regs_(&jo) {
+LoongArch64JitBackend::LoongArch64JitBackend(JitOptions &jitopt)
+	: jo(jitopt), regs_(&jo) {
 	// Automatically disable incompatible options.
 	if (((intptr_t)g_memBase & 0x00000000FFFFFFFFUL) != 0) {
 		jo.enablePointerify = false;
 	}
-	jo.optimizeForInterpreter = false;
 
 	// Since we store the offset, this is as big as it can be.
 	// We could shift off one bit to double it, would need to change LoongArch64Asm.
@@ -54,14 +53,14 @@ LoongArch64JitBackend::~LoongArch64JitBackend(){
 static void NoBlockExits() {
 }
 
-bool LoongArch64JitBackend::CompileBlock(IRBlockCache *irBlockCache, int block_num) {
+bool LoongArch64JitBackend::CompileBlock(int block_num) {
 	if (GetSpaceLeft() < 0x800)
 		return false;
 
-	IRBlock *block = irBlockCache->GetBlock(block_num);
-	BeginWrite(std::min(GetSpaceLeft(), (size_t)block->GetNumIRInstructions() * 32));
+	IRBlock *block = ir_block_get(block_num);
+	BeginWrite(std::min(GetSpaceLeft(), (size_t)(int)block->numIRInstructions * 32));
 
-	u32 startPC = block->GetOriginalStart();
+	u32 startPC = block->origAddr;
 	bool wroteCheckedOffset = false;
 	if (jo.enableBlocklink && !jo.useBackJump) {
 		SetBlockCheckedOffset(block_num, (int)GetOffset(GetCodePointer()));
@@ -77,20 +76,17 @@ bool LoongArch64JitBackend::CompileBlock(IRBlockCache *irBlockCache, int block_n
 
 	// Don't worry, the codespace isn't large enough to overflow offsets.
 	const u8 *blockStart = GetCodePointer();
-	block->SetNativeOffset((int)GetOffset(blockStart));
+	block->nativeOffset = (int)GetOffset(blockStart);
 	compilingBlockNum_ = block_num;
 
-	regs_.Start(irBlockCache, block_num);
+	regs_.Start(block_num);
 
-	const IRInst *instructions = irBlockCache->GetBlockInstructionPtr(*block);
-	for (int i = 0; i < block->GetNumIRInstructions(); ++i) {
+	const IRInst *instructions = ir_block_instructions(block);
+	for (int i = 0; i < (int)block->numIRInstructions; ++i) {
 		const IRInst &inst = instructions[i];
 		regs_.SetIRIndex(i);
 
 		CompileIRInst(inst);
-
-		if (jo.Disabled(JitDisable::REGALLOC_GPR) || jo.Disabled(JitDisable::REGALLOC_FPR))
-			regs_.FlushAll(jo.Disabled(JitDisable::REGALLOC_GPR), jo.Disabled(JitDisable::REGALLOC_FPR));
 
 		// Safety check, in case we get a bunch of really large jit ops without a lot of branching.
 		if (GetSpaceLeft() < 0x800) {
@@ -100,7 +96,7 @@ bool LoongArch64JitBackend::CompileBlock(IRBlockCache *irBlockCache, int block_n
 	}
 
 	// We should've written an exit above.  If we didn't, bad things will happen.
-	int len = (int)GetOffset(GetCodePointer()) - block->GetNativeOffset();
+	int len = (int)GetOffset(GetCodePointer()) - block->nativeOffset;
 	if (len < MIN_BLOCK_NORMAL_LEN) {
 		// We need at least 16 bytes to invalidate blocks with, but larger doesn't need to align.
 		ReserveCodeSpace(MIN_BLOCK_NORMAL_LEN - len);
@@ -135,7 +131,7 @@ bool LoongArch64JitBackend::CompileBlock(IRBlockCache *irBlockCache, int block_n
 }
 
 void LoongArch64JitBackend::WriteConstExit(uint32_t pc) {
-	int block_num = blocks_.GetBlockNumberFromStartAddress(pc);
+	int block_num = ir_block_at(pc);
 	const IRNativeBlock *nativeBlock = GetNativeBlock(block_num);
 
 	int exitStart = (int)GetOffset(GetCodePointer());
@@ -195,7 +191,7 @@ void LoongArch64JitBackend::CompIR_Generic(IRInst inst) {
 	LoadStaticRegisters();
 
 	// We only need to check the return value if it's a potential exit.
-	if ((GetIRMeta(inst.op)->flags & IRFLAG_EXIT) != 0) {
+	if ((ir_meta[inst.op].flags & IRFLAG_EXIT) != 0) {
 		MOVE(SCRATCH1, R4);
 
 		if (BranchZeroInRange(dispatcherPCInSCRATCH1_)) {
@@ -254,13 +250,13 @@ void LoongArch64JitBackend::ClearAllBlocks() {
 	EraseAllLinks(-1);
 }
 
-void LoongArch64JitBackend::InvalidateBlock(IRBlockCache *irBlockCache, int block_num) {
-	IRBlock *block = irBlockCache->GetBlock(block_num);
-	int offset = block->GetNativeOffset();
+void LoongArch64JitBackend::InvalidateBlock(int block_num) {
+	IRBlock *block = ir_block_get(block_num);
+	int offset = block->nativeOffset;
 	u8 *writable = GetWritablePtrFromCodePtr(GetBasePtr()) + offset;
 
 	// Overwrite the block with a jump to compile it again.
-	u32 pc = block->GetOriginalStart();
+	u32 pc = block->origAddr;
 	if (pc != 0) {
 		// Hopefully we always have at least 16 bytes, which should be all we need.
 		if (PlatformIsWXExclusive()) {

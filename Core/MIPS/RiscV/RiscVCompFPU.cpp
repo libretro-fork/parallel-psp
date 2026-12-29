@@ -20,11 +20,7 @@
 
 // This file contains compilation for floating point related instructions.
 //
-// All functions should have CONDITIONAL_DISABLE, so we can narrow things down to a file quickly.
-// Currently known non working ones should have DISABLE.  No flags because that's in IR already.
 
-// #define CONDITIONAL_DISABLE { CompIR_Generic(inst); return; }
-#define CONDITIONAL_DISABLE {}
 #define DISABLE { CompIR_Generic(inst); return; }
 #define INVALIDOP { CompIR_Generic(inst); return; }
 
@@ -34,37 +30,35 @@ using namespace RiscVGen;
 using namespace RiscVJitConstants;
 
 void RiscVJitBackend::CompIR_FArith(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::FAdd:
+	case IROP_FAdd:
 		regs_.Map(inst);
 		FADD(32, regs_.F(inst.dest), regs_.F(inst.src1), regs_.F(inst.src2));
 		break;
 
-	case IROp::FSub:
+	case IROP_FSub:
 		regs_.Map(inst);
 		FSUB(32, regs_.F(inst.dest), regs_.F(inst.src1), regs_.F(inst.src2));
 		break;
 
-	case IROp::FMul:
+	case IROP_FMul:
 		regs_.Map(inst);
 		// We'll assume everyone will make it such that 0 * infinity = NAN properly.
 		// See blame on this comment if that proves untrue.
 		FMUL(32, regs_.F(inst.dest), regs_.F(inst.src1), regs_.F(inst.src2));
 		break;
 
-	case IROp::FDiv:
+	case IROP_FDiv:
 		regs_.Map(inst);
 		FDIV(32, regs_.F(inst.dest), regs_.F(inst.src1), regs_.F(inst.src2));
 		break;
 
-	case IROp::FSqrt:
+	case IROP_FSqrt:
 		regs_.Map(inst);
 		FSQRT(32, regs_.F(inst.dest), regs_.F(inst.src1));
 		break;
 
-	case IROp::FNeg:
+	case IROP_FNeg:
 		regs_.Map(inst);
 		FNEG(32, regs_.F(inst.dest), regs_.F(inst.src1));
 		break;
@@ -76,10 +70,9 @@ void RiscVJitBackend::CompIR_FArith(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_FCondAssign(IRInst inst) {
-	CONDITIONAL_DISABLE;
-	if (inst.op != IROp::FMin && inst.op != IROp::FMax)
+	if (inst.op != IROP_FMin && inst.op != IROP_FMax)
 		INVALIDOP;
-	bool maxCondition = inst.op == IROp::FMax;
+	bool maxCondition = inst.op == IROP_FMax;
 
 	// FMin and FMax are used by VFPU and handle NAN/INF as just a larger exponent.
 	regs_.Map(inst);
@@ -146,22 +139,20 @@ void RiscVJitBackend::CompIR_FCondAssign(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_FAssign(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::FMov:
+	case IROP_FMov:
 		if (inst.dest != inst.src1) {
 			regs_.Map(inst);
 			FMV(32, regs_.F(inst.dest), regs_.F(inst.src1));
 		}
 		break;
 
-	case IROp::FAbs:
+	case IROP_FAbs:
 		regs_.Map(inst);
 		FABS(32, regs_.F(inst.dest), regs_.F(inst.src1));
 		break;
 
-	case IROp::FSign:
+	case IROP_FSign:
 	{
 		regs_.Map(inst);
 		// Zero or a denormal signs as zero: 0x10/0x08 are the zeros, 0x20/0x04 the subnormals.
@@ -192,25 +183,23 @@ void RiscVJitBackend::CompIR_FAssign(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_FRound(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	// TODO: If this is followed by a GPR transfer, might want to combine.
 	regs_.Map(inst);
 
 	switch (inst.op) {
-	case IROp::FRound:
+	case IROP_FRound:
 		FCVT(FConv::W, FConv::S, SCRATCH1, regs_.F(inst.src1), Round::NEAREST_EVEN);
 		break;
 
-	case IROp::FTrunc:
+	case IROP_FTrunc:
 		FCVT(FConv::W, FConv::S, SCRATCH1, regs_.F(inst.src1), Round::TOZERO);
 		break;
 
-	case IROp::FCeil:
+	case IROP_FCeil:
 		FCVT(FConv::W, FConv::S, SCRATCH1, regs_.F(inst.src1), Round::UP);
 		break;
 
-	case IROp::FFloor:
+	case IROP_FFloor:
 		FCVT(FConv::W, FConv::S, SCRATCH1, regs_.F(inst.src1), Round::DOWN);
 		break;
 
@@ -223,11 +212,9 @@ void RiscVJitBackend::CompIR_FRound(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_FCvt(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	RiscVReg tempReg = INVALID_REG;
 	switch (inst.op) {
-	case IROp::FCvtWS:
+	case IROP_FCvtWS:
 		// The dynamic rounding mode is the game's (ApplyRoundingMode). FCVT saturates and gives
 		// INT_MAX for NaN, like the PSP.
 		regs_.Map(inst);
@@ -235,14 +222,14 @@ void RiscVJitBackend::CompIR_FCvt(IRInst inst) {
 		FMV(FMv::W, FMv::X, regs_.F(inst.dest), SCRATCH1);
 		break;
 
-	case IROp::FCvtSW:
+	case IROP_FCvtSW:
 		// TODO: This is probably proceeded by a GPR transfer, might be ideal to combine.
 		regs_.Map(inst);
 		FMV(FMv::X, FMv::W, SCRATCH1, regs_.F(inst.src1));
 		FCVT(FConv::S, FConv::W, regs_.F(inst.dest), SCRATCH1);
 		break;
 
-	case IROp::FCvtScaledWS:
+	case IROP_FCvtScaledWS:
 	{
 		Round rm = Round::NEAREST_EVEN;
 		switch (inst.src2 >> 6) {
@@ -266,7 +253,7 @@ void RiscVJitBackend::CompIR_FCvt(IRInst inst) {
 		break;
 	}
 
-	case IROp::FCvtScaledSW:
+	case IROP_FCvtScaledSW:
 		// TODO: This is probably proceeded by a GPR transfer, might be ideal to combine.
 		tempReg = regs_.MapWithFPRTemp(inst);
 		FMV(FMv::X, FMv::W, SCRATCH1, regs_.F(inst.src1));
@@ -284,14 +271,12 @@ void RiscVJitBackend::CompIR_FCvt(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_FSat(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	RiscVReg tempReg = INVALID_REG;
 	FixupBranch skipLower;
 	FixupBranch finishLower;
 	FixupBranch skipHigher;
 	switch (inst.op) {
-	case IROp::FSat0_1:
+	case IROP_FSat0_1:
 		tempReg = regs_.MapWithFPRTemp(inst);
 		if (inst.dest != inst.src1)
 			FMV(32, regs_.F(inst.dest), regs_.F(inst.src1));
@@ -316,7 +301,7 @@ void RiscVJitBackend::CompIR_FSat(IRInst inst) {
 		SetJumpTarget(skipHigher);
 		break;
 
-	case IROp::FSatMinus1_1:
+	case IROP_FSatMinus1_1:
 		tempReg = regs_.MapWithFPRTemp(inst);
 		if (inst.dest != inst.src1)
 			FMV(32, regs_.F(inst.dest), regs_.F(inst.src1));
@@ -342,18 +327,16 @@ void RiscVJitBackend::CompIR_FSat(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_FCompare(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	constexpr IRReg IRREG_VFPU_CC = IRREG_VFPU_CTRL_BASE + VFPU_CTRL_CC;
 
 	switch (inst.op) {
-	case IROp::FCmp:
+	case IROP_FCmp:
 		switch (inst.dest) {
-		case IRFpCompareMode::False:
+		case IRFCMP_False:
 			regs_.SetGPRImm(IRREG_FPCOND, 0);
 			break;
 
-		case IRFpCompareMode::EitherUnordered:
+		case IRFCMP_EitherUnordered:
 			regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::NOINIT } });
 			FCLASS(32, SCRATCH1, regs_.F(inst.src1));
 			FCLASS(32, SCRATCH2, regs_.F(inst.src2));
@@ -364,13 +347,13 @@ void RiscVJitBackend::CompIR_FCompare(IRInst inst) {
 			regs_.MarkGPRDirty(IRREG_FPCOND, true);
 			break;
 
-		case IRFpCompareMode::EqualOrdered:
+		case IRFCMP_EqualOrdered:
 			regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::NOINIT } });
 			FEQ(32, regs_.R(IRREG_FPCOND), regs_.F(inst.src1), regs_.F(inst.src2));
 			regs_.MarkGPRDirty(IRREG_FPCOND, true);
 			break;
 
-		case IRFpCompareMode::EqualUnordered:
+		case IRFCMP_EqualUnordered:
 			regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::NOINIT } });
 			FEQ(32, regs_.R(IRREG_FPCOND), regs_.F(inst.src1), regs_.F(inst.src2));
 
@@ -385,26 +368,26 @@ void RiscVJitBackend::CompIR_FCompare(IRInst inst) {
 			regs_.MarkGPRDirty(IRREG_FPCOND, true);
 			break;
 
-		case IRFpCompareMode::LessEqualOrdered:
+		case IRFCMP_LessEqualOrdered:
 			regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::NOINIT } });
 			FLE(32, regs_.R(IRREG_FPCOND), regs_.F(inst.src1), regs_.F(inst.src2));
 			regs_.MarkGPRDirty(IRREG_FPCOND, true);
 			break;
 
-		case IRFpCompareMode::LessEqualUnordered:
+		case IRFCMP_LessEqualUnordered:
 			regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::NOINIT } });
 			FLT(32, regs_.R(IRREG_FPCOND), regs_.F(inst.src2), regs_.F(inst.src1));
 			SEQZ(regs_.R(IRREG_FPCOND), regs_.R(IRREG_FPCOND));
 			regs_.MarkGPRDirty(IRREG_FPCOND, true);
 			break;
 
-		case IRFpCompareMode::LessOrdered:
+		case IRFCMP_LessOrdered:
 			regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::NOINIT } });
 			FLT(32, regs_.R(IRREG_FPCOND), regs_.F(inst.src1), regs_.F(inst.src2));
 			regs_.MarkGPRDirty(IRREG_FPCOND, true);
 			break;
 
-		case IRFpCompareMode::LessUnordered:
+		case IRFCMP_LessUnordered:
 			regs_.MapWithExtra(inst, { { 'G', IRREG_FPCOND, 1, MIPSMap::NOINIT } });
 			FLE(32, regs_.R(IRREG_FPCOND), regs_.F(inst.src2), regs_.F(inst.src1));
 			SEQZ(regs_.R(IRREG_FPCOND), regs_.R(IRREG_FPCOND));
@@ -416,7 +399,7 @@ void RiscVJitBackend::CompIR_FCompare(IRInst inst) {
 		}
 		break;
 
-	case IROp::FCmovVfpuCC:
+	case IROP_FCmovVfpuCC:
 		regs_.MapWithExtra(inst, { { 'G', IRREG_VFPU_CC, 1, MIPSMap::INIT } });
 		if ((inst.src2 & 0xF) == 0) {
 			ANDI(SCRATCH1, regs_.R(IRREG_VFPU_CC), 1);
@@ -437,7 +420,7 @@ void RiscVJitBackend::CompIR_FCompare(IRInst inst) {
 		}
 		break;
 
-	case IROp::FCmpVfpuBit:
+	case IROP_FCmpVfpuBit:
 		regs_.MapGPR(IRREG_VFPU_CC, MIPSMap::DIRTY);
 
 		switch (VCondition(inst.dest & 0xF)) {
@@ -524,7 +507,7 @@ void RiscVJitBackend::CompIR_FCompare(IRInst inst) {
 		OR(regs_.R(IRREG_VFPU_CC), regs_.R(IRREG_VFPU_CC), SCRATCH1);
 		break;
 
-	case IROp::FCmpVfpuAggregate:
+	case IROP_FCmpVfpuAggregate:
 		regs_.MapGPR(IRREG_VFPU_CC, MIPSMap::DIRTY);
 		if (inst.dest == 1) {
 			ANDI(SCRATCH1, regs_.R(IRREG_VFPU_CC), inst.dest);
@@ -561,18 +544,16 @@ void RiscVJitBackend::CompIR_FCompare(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_RoundingMode(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::RestoreRoundingMode:
+	case IROP_RestoreRoundingMode:
 		RestoreRoundingMode();
 		break;
 
-	case IROp::ApplyRoundingMode:
+	case IROP_ApplyRoundingMode:
 		ApplyRoundingMode();
 		break;
 
-	case IROp::UpdateRoundingMode:
+	case IROP_UpdateRoundingMode:
 		// We don't need to do anything, instructions allow a "dynamic" rounding mode.
 		break;
 
@@ -583,8 +564,6 @@ void RiscVJitBackend::CompIR_RoundingMode(IRInst inst) {
 }
 
 void RiscVJitBackend::CompIR_FSpecial(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 #ifdef __riscv_float_abi_soft
 #error Currently hard float is required.
 #endif
@@ -617,43 +596,43 @@ void RiscVJitBackend::CompIR_FSpecial(IRInst inst) {
 	};
 
 	switch (inst.op) {
-	case IROp::FSin:
+	case IROP_FSin:
 		callFuncF_F(&vfpu_sin);
 		break;
 
-	case IROp::FCos:
+	case IROP_FCos:
 		callFuncF_F(&vfpu_cos);
 		break;
 
-	case IROp::FRSqrt:
+	case IROP_FRSqrt:
 		callFuncF_F(&vfpu_rsqrt);
 		break;
 
-	case IROp::FRecip:
+	case IROP_FRecip:
 		callFuncF_F(&vfpu_rcp);
 		break;
 
-	case IROp::FAsin:
+	case IROP_FAsin:
 		callFuncF_F(&vfpu_asin);
 		break;
 
-	case IROp::FVSqrt:
+	case IROP_FVSqrt:
 		callFuncF_F(&vfpu_sqrt);
 		break;
 
-	case IROp::FExp2:
+	case IROP_FExp2:
 		callFuncF_F(&vfpu_exp2);
 		break;
 
-	case IROp::FLog2:
+	case IROP_FLog2:
 		callFuncF_F(&vfpu_log2);
 		break;
 
-	case IROp::FHalfToFloat:
+	case IROP_FHalfToFloat:
 		callFuncF_F(inst.src2 ? &vfpu_h2f_upper : &vfpu_h2f_lower);
 		break;
 
-	case IROp::FSinCos:
+	case IROP_FSinCos:
 		// The sine comes back in the low 32 bits of F10, the cosine in the high.
 		callWithF10((const u8 *)&vfpu_sincos_packed);
 		FMV(FMv::X, FMv::D, SCRATCH1, F10);

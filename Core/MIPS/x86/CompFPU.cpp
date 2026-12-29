@@ -37,11 +37,6 @@
 #define _IMM16 (signed short)(op & 0xFFFF)
 #define _IMM26 (op & 0x03FFFFFF)
 
-// All functions should have CONDITIONAL_DISABLE, so we can narrow things down to a file quickly.
-// Currently known non working ones should have DISABLE.
-
-// #define CONDITIONAL_DISABLE(flag) { Comp_Generic(op); return; }
-#define CONDITIONAL_DISABLE(flag) if (jo.Disabled(JitDisable::flag)) { Comp_Generic(op); return; }
 #define DISABLE { Comp_Generic(op); return; }
 
 namespace MIPSComp {
@@ -87,7 +82,6 @@ void Jit::CompFPTriArith(MIPSOpcode op, void (XEmitter::*arith)(X64Reg reg, OpAr
 }
 
 void Jit::Comp_FPU3op(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(FPU);
 	switch (op & 0x3f) {
 	case 0: CompFPTriArith(op, &XEmitter::ADDSS, false); break; //F(fd) = F(fs) + F(ft); //add
 	case 1: CompFPTriArith(op, &XEmitter::SUBSS, true); break;  //F(fd) = F(fs) - F(ft); //sub
@@ -121,8 +115,6 @@ void Jit::Comp_FPU3op(MIPSOpcode op) {
 }
 
 void Jit::Comp_FPULS(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(LSU_FPU);
-
 	if (js.kernelMode) {
 		// Send all memory accesses to the interpreter in kernel mode.
 		// TODO: Do something faster - but it hardly matters, currently this is VSH-only.
@@ -205,8 +197,6 @@ void Jit::CompFPComp(int lhs, int rhs, u8 compare, bool allowNaN) {
 }
 
 void Jit::Comp_FPUComp(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(FPU_COMP);
-
 	int fs = _FS;
 	int ft = _FT;
 
@@ -257,7 +247,6 @@ void Jit::Comp_FPUComp(MIPSOpcode op) {
 }
 
 void Jit::Comp_FPU2op(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(FPU);
 	
 	int fs = _FS;
 	int fd = _FD;
@@ -398,8 +387,6 @@ void Jit::Comp_FPU2op(MIPSOpcode op) {
 }
 
 void Jit::Comp_mxc1(MIPSOpcode op) {
-	CONDITIONAL_DISABLE(FPU_XFER);
-
 	int fs = _FS;
 	MIPSGPReg rt = _RT;
 

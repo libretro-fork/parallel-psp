@@ -18,6 +18,7 @@
 #pragma once
 
 #include "Core/MIPS/MIPS.h"
+#include "Core/MIPS/JitCommon/JitState.h"
 #include "Common/Arm64Emitter.h"
 
 namespace Arm64JitConstants {
@@ -74,14 +75,9 @@ struct RegMIPS {
 	// If loc == ML_MEM, it's back in its location in the CPU context struct.
 };
 
-namespace MIPSComp {
-	struct JitOptions;
-	struct JitState;
-}
-
 class Arm64RegCache {
 public:
-	Arm64RegCache(MIPSState *mipsState, MIPSComp::JitState *js, MIPSComp::JitOptions *jo);
+	Arm64RegCache(MIPSState *mipsState, JitState *js, JitOptions *jo);
 	~Arm64RegCache() {}
 
 	void Init(Arm64Gen::ARM64XEmitter *emitter);
@@ -154,8 +150,8 @@ private:
 
 	MIPSState *mips_;
 	Arm64Gen::ARM64XEmitter *emit_;
-	MIPSComp::JitState *js_;
-	MIPSComp::JitOptions *jo_;
+	JitState *js_;
+	JitOptions *jo_;
 	u32 compilerPC_;
 
 	enum {

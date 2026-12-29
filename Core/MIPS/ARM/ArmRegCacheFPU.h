@@ -20,6 +20,7 @@
 #pragma once
 
 #include "Core/MIPS/MIPS.h"
+#include "Core/MIPS/JitCommon/JitState.h"
 #include "Core/MIPS/ARM/ArmRegCache.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
 #include "Common/ArmEmitter.h"
@@ -71,14 +72,9 @@ struct FPURegMIPS {
 	// If loc == ML_MEM, it's back in its location in the CPU context struct.
 };
 
-namespace MIPSComp {
-	struct JitOptions;
-	struct JitState;
-}
-
 class ArmRegCacheFPU {
 public:
-	ArmRegCacheFPU(MIPSState *mipsState, MIPSComp::JitState *js, MIPSComp::JitOptions *jo);
+	ArmRegCacheFPU(MIPSState *mipsState, JitState *js, JitOptions *jo);
 	~ArmRegCacheFPU() {}
 
 	void Init(ArmGen::ARMXEmitter *emitter);
@@ -184,8 +180,8 @@ private:
 
 	MIPSState *mips_;
 	ArmGen::ARMXEmitter *emit_;
-	MIPSComp::JitState *js_;
-	MIPSComp::JitOptions *jo_;
+	JitState *js_;
+	JitOptions *jo_;
 
 	int qTime_;
 

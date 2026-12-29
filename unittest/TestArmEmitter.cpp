@@ -246,8 +246,8 @@ bool TestArmEmitter() {
 	const u8 *codeStart = emitter.GetCodePointer();
 
 	MIPSState mipsState;
-	MIPSComp::JitState js;
-	MIPSComp::JitOptions jo;
+	JitState js;
+	JitOptions jo;
 	ArmRegCacheFPU fpr(&mipsState, &js, &jo);
 	fpr.SetEmitter(&emitter);
 	int C000 = GetColumnName(0, M_4x4, 0, 0);

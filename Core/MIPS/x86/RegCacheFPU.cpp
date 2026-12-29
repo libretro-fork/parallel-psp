@@ -33,7 +33,7 @@ FPURegCache::FPURegCache() {
 	vregs = regs + 32;
 }
 
-void FPURegCache::Start(MIPSState *mipsState, MIPSComp::JitState *js, MIPSComp::JitOptions *jo, bool useRip) {
+void FPURegCache::Start(MIPSState *mipsState, JitState *js, JitOptions *jo, bool useRip) {
 	mips_ = mipsState;
 	useRip_ = useRip;
 	if (!initialReady) {
@@ -165,7 +165,6 @@ bool FPURegCache::IsMappedVS(const u8 *v, VectorSize vsz) {
 void FPURegCache::MapRegsVS(const u8 *r, VectorSize vsz, int flags) {
 	const int n = GetNumVectorElements(vsz);
 
-	_dbg_assert_msg_(jo_->enableVFPUSIMD, "Should not map simd regs when option is off.");
 
 	if (!TryMapRegsVS(r, vsz, flags)) {
 		// TODO: Could be more optimal.
@@ -180,10 +179,6 @@ void FPURegCache::MapRegsVS(const u8 *r, VectorSize vsz, int flags) {
 
 bool FPURegCache::CanMapVS(const u8 *v, VectorSize vsz) {
 	const int n = GetNumVectorElements(vsz);
-
-	if (!jo_->enableVFPUSIMD) {
-		return false;
-	}
 
 	if (IsMappedVS(v, vsz)) {
 		return true;

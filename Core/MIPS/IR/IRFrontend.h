@@ -1,141 +1,83 @@
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
+
+/* Compiles the guest's code to IR. */
+
 #pragma once
 
-#include "Common/CommonTypes.h"
-#include "Core/MIPS/JitCommon/JitCommon.h"
-#include "Core/MIPS/JitCommon/JitState.h"
-#include "Core/MIPS/MIPSVFPUUtils.h"
 #include "Core/MIPS/IR/IRInst.h"
+#include "Core/MIPS/JitCommon/JitState.h"
+#include "Core/MIPS/MIPSTables.h"
 
-namespace MIPSComp {
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-class IRFrontend : public MIPSFrontendInterface {
-public:
-	IRFrontend(bool startDefaultPrefix);
-	void Comp_Generic(MIPSOpcode op) override;
+void ir_frontend_init(bool default_prefix, const IROptions *opts);
+void ir_frontend_free(void);
+/* The block at that address, and how many bytes of the guest's code are in it. It lasts until the next one. */
+const ir_code_t *ir_compile(u32 address, u32 *guest_bytes);
 
-	void Comp_RunBlock(MIPSOpcode op) override;
-	void Comp_ReplacementFunc(MIPSOpcode op) override;
+#ifdef __cplusplus
+}
+#endif
 
-	// Ops
-	void Comp_ITypeMem(MIPSOpcode op) override;
-	void Comp_StoreSync(MIPSOpcode op) override;
-	void Comp_Cache(MIPSOpcode op) override;
+/* The rest is for the functions of the guest's instructions, in the files IRComp*.c. */
 
-	void Comp_RelBranch(MIPSOpcode op) override;
-	void Comp_RelBranchRI(MIPSOpcode op) override;
-	void Comp_FPUBranch(MIPSOpcode op) override;
-	void Comp_FPULS(MIPSOpcode op) override;
-	void Comp_FPUComp(MIPSOpcode op) override;
-	void Comp_Jump(MIPSOpcode op) override;
-	void Comp_JumpReg(MIPSOpcode op) override;
-	void Comp_Syscall(MIPSOpcode op) override;
-	void Comp_Break(MIPSOpcode op) override;
+extern JitState ir_js;
+extern IROptions ir_opts;
+extern ir_code_t ir_out;
 
-	void Comp_IType(MIPSOpcode op) override;
-	void Comp_RType2(MIPSOpcode op) override;
-	void Comp_RType3(MIPSOpcode op) override;
-	void Comp_ShiftType(MIPSOpcode op) override;
-	void Comp_Allegrex(MIPSOpcode op) override;
-	void Comp_Allegrex2(MIPSOpcode op) override;
-	void Comp_VBranch(MIPSOpcode op) override;
-	void Comp_MulDivType(MIPSOpcode op) override;
-	void Comp_Special3(MIPSOpcode op) override;
+#define X(name) void ir_comp_##name(void *jit, u32 op);
+COMPILE_LIST(X)
+#undef X
 
-	void Comp_FPU3op(MIPSOpcode op) override;
-	void Comp_FPU2op(MIPSOpcode op) override;
-	void Comp_mxc1(MIPSOpcode op) override;
+/* What the block writes to registers in an instruction of its own */
+static INLINE void ir_emit(int op, int dest, int src1, int src2, u32 constant)
+{
+	ir_write(&ir_out, op, dest, src1, src2, constant);
+}
 
-	void Comp_DoNothing(MIPSOpcode op) override;
+static INLINE void ir_emit_const(int dest, u32 value)
+{
+	ir_write(&ir_out, IROP_SetConst, dest, 0, 0, value);
+}
 
-	void Comp_SV(MIPSOpcode op) override;
-	void Comp_SVQ(MIPSOpcode op) override;
-	void Comp_VPFX(MIPSOpcode op) override;
-	void Comp_VVectorInit(MIPSOpcode op) override;
-	void Comp_VMatrixInit(MIPSOpcode op) override;
-	void Comp_VDot(MIPSOpcode op) override;
-	void Comp_VecDo3(MIPSOpcode op) override;
-	void Comp_VV2Op(MIPSOpcode op) override;
-	void Comp_Mftv(MIPSOpcode op) override;
-	void Comp_Vmfvc(MIPSOpcode op) override;
-	void Comp_Vmtvc(MIPSOpcode op) override;
-	void Comp_Vmmov(MIPSOpcode op) override;
-	void Comp_VScl(MIPSOpcode op) override;
-	void Comp_Vmmul(MIPSOpcode op) override;
-	void Comp_Vmscl(MIPSOpcode op) override;
-	void Comp_Vtfm(MIPSOpcode op) override;
-	void Comp_VHdp(MIPSOpcode op) override;
-	void Comp_VCrs(MIPSOpcode op) override;
-	void Comp_VDet(MIPSOpcode op) override;
-	void Comp_Vi2x(MIPSOpcode op) override;
-	void Comp_Vx2i(MIPSOpcode op) override;
-	void Comp_Vf2i(MIPSOpcode op) override;
-	void Comp_Vi2f(MIPSOpcode op) override;
-	void Comp_Vh2f(MIPSOpcode op) override;
-	void Comp_Vcst(MIPSOpcode op) override;
-	void Comp_Vhoriz(MIPSOpcode op) override;
-	void Comp_VRot(MIPSOpcode op) override;
-	void Comp_VIdt(MIPSOpcode op) override;
-	void Comp_Vcmp(MIPSOpcode op) override;
-	void Comp_Vcmov(MIPSOpcode op) override;
-	void Comp_Viim(MIPSOpcode op) override;
-	void Comp_Vfim(MIPSOpcode op) override;
-	void Comp_VCrossQuat(MIPSOpcode op) override;
-	void Comp_Vsgn(MIPSOpcode op) override;
-	void Comp_Vocp(MIPSOpcode op) override;
-	void Comp_ColorConv(MIPSOpcode op) override;
-	void Comp_Vbfy(MIPSOpcode op) override;
+void ir_emit_float(int dest, float value);
 
-	void DoState(PointerWrap *p);
-	bool CheckRounding(u32 blockAddress);  // returns true if we need a do-over
+void ir_flush_prefix(void);
+void ir_restore_rounding(void);
+void ir_apply_rounding(void);
+void ir_update_rounding(void);
+void ir_compile_delay_slot(void);
+void ir_eat_instruction(u32 op);
 
-	void DoJit(u32 em_address, std::vector<IRInst> &instructions, u32 &mipsBytes);
+#define _RS MIPS_GET_RS(op)
+#define _RT MIPS_GET_RT(op)
+#define _RD MIPS_GET_RD(op)
+#define _FS MIPS_GET_FS(op)
+#define _FT MIPS_GET_FT(op)
+#define _FD MIPS_GET_FD(op)
+#define _SA MIPS_GET_SA(op)
+#define _POS  ((op>> 6) & 0x1F)
+#define _SIZE ((op>>11) & 0x1F)
+#define _IMM16 (signed short)(op & 0xFFFF)
+#define _IMM26 (op & 0x03FFFFFF)
 
-	void EatPrefix() override {
-		js.EatPrefix();
-	}
-
-	void SetOptions(const IROptions &o) {
-		opts = o;
-	}
-
-private:
-	void RestoreRoundingMode(bool force = false);
-	void ApplyRoundingMode(bool force = false);
-	void UpdateRoundingMode();
-
-	void FlushAll();
-	void FlushPrefixV();
-
-	u32 GetCompilerPC();
-	void CompileDelaySlot();
-	void EatInstruction(MIPSOpcode op);
-	MIPSOpcode GetOffsetInstruction(int offset);
-
-
-	// Utility compilation functions
-	void BranchFPFlag(MIPSOpcode op, IRComparison cc, bool likely);
-	void BranchVFPUFlag(MIPSOpcode op, IRComparison cc, bool likely);
-	void BranchRSZeroComp(MIPSOpcode op, IRComparison cc, bool andLink, bool likely);
-	void BranchRSRTComp(MIPSOpcode op, IRComparison cc, bool likely);
-
-	// Utilities to reduce duplicated code
-	void CompShiftImm(MIPSOpcode op, IROp shiftType, int sa);
-	void CompShiftVar(MIPSOpcode op, IROp shiftType);
-
-	void ApplyPrefixST(u8 *vregs, u32 prefix, VectorSize sz, int tempReg);
-	void ApplyPrefixD(u8 *vregs, VectorSize sz, int vectorReg);
-	void ApplyPrefixDMask(u8 *vregs, VectorSize sz, int vectorReg);
-	void GetVectorRegsPrefixS(u8 *regs, VectorSize sz, int vectorReg);
-	void GetVectorRegsPrefixT(u8 *regs, VectorSize sz, int vectorReg);
-	void GetVectorRegsPrefixD(u8 *regs, VectorSize sz, int vectorReg);
-	void GetVectorRegs(u8 regs[4], VectorSize N, int vectorReg);
-	void GetMatrixRegs(u8 regs[16], MatrixSize N, int matrixReg);
-
-	// State
-	JitState js;
-	IRWriter ir;
-	IROptions opts{};
-
-};
-
-}  // namespace
+/* For what isn't compiled: the interpreter does it. */
+#define DISABLE do { ir_comp_Generic(jit, op); return; } while (0)
+#define INVALIDOP DISABLE

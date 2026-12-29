@@ -17,71 +17,24 @@
 
 #pragma once
 
-// IRImmRegCache is only to perform pre-constant folding. This is worth it to get cleaner
-// IR.
+// Where the IR's registers are, for the IR jits.
+
+#include <vector>
 
 #include "Common/CommonTypes.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/MIPS/IR/IRAnalysis.h"
+#include "Core/MIPS/IR/IRJit.h"
+#include "Core/MIPS/JitCommon/JitState.h"
+#include "Core/MIPS/MIPSVFPUUtils.h"
 
 
 // Have to account for all of them due to temps, etc.
-constexpr int TOTAL_MAPPABLE_IRREGS = 256;
+static const int TOTAL_MAPPABLE_IRREGS = 256;
 // Arbitrary - increase if your backend has more.
-constexpr int TOTAL_POSSIBLE_NATIVEREGS = 128;
+static const int TOTAL_POSSIBLE_NATIVEREGS = 128;
 
 typedef int8_t IRNativeReg;  // invalid value is -1
-
-constexpr IRReg IRREG_INVALID = 255;
-
-class IRWriter;
-struct MIPSState;
-
-namespace MIPSComp {
-class IRBlock;
-class IRBlockCache;
-struct JitOptions;
-}
-
-// Transient
-class IRImmRegCache {
-public:
-	IRImmRegCache(IRWriter *ir);
-
-	void SetImm(IRReg r, u32 immVal) {
-		// Setting the value it already holds doesn't need writing again.
-		if (!isImm_[r] || immVal_[r] != immVal)
-			isWritten_[r] = false;
-		isImm_[r] = true;
-		immVal_[r] = immVal;
-	}
-
-	bool IsImm(IRReg r) const { return isImm_[r]; }
-	u32 GetImm(IRReg r) const { return immVal_[r]; }
-
-	// Writes out all pending values. With keepKnown, the values stay known afterward (for a
-	// conditional exit), otherwise they're forgotten (anything may change them after a barrier).
-	void FlushAll(bool keepKnown = false);
-
-	// The Map functions write out the values of the regs read, which stay known. A dirty reg
-	// is forgotten after its inputs are written.
-	void MapDirty(IRReg rd);
-	void MapIn(IRReg rd);
-	void MapInIn(IRReg rs, IRReg rt);
-	void MapInInIn(IRReg rd, IRReg rs, IRReg rt);
-	void MapDirtyIn(IRReg rd, IRReg rs);
-	void MapDirtyInIn(IRReg rd, IRReg rs, IRReg rt);
-
-private:
-	void Flush(IRReg rd);
-	void Discard(IRReg rd);
-
-	bool isImm_[TOTAL_MAPPABLE_IRREGS];
-	// Whether the known value has been written to the reg.
-	bool isWritten_[TOTAL_MAPPABLE_IRREGS];
-	uint32_t immVal_[TOTAL_MAPPABLE_IRREGS];
-	IRWriter *ir_;
-};
 
 // Initing is the default so the flag is reversed.
 // 8 bits - upper 4 are reserved for backend purposes.
@@ -98,8 +51,6 @@ static inline MIPSMap operator |(const MIPSMap &lhs, const MIPSMap &rhs) {
 static inline MIPSMap operator &(const MIPSMap &lhs, const MIPSMap &rhs) {
 	return MIPSMap((uint8_t)lhs & (uint8_t)rhs);
 }
-
-struct IRInst;
 
 class IRNativeRegCacheBase {
 protected:
@@ -136,7 +87,7 @@ protected:
 	};
 	struct RegStatusNative {
 		// Which IR/MIPS reg is this currently holding?
-		IRReg mipsReg = IRREG_INVALID;
+		IRReg mipsReg = (IRReg)IRREG_INVALID;
 		// Locked either as temp or direct reg as of what IR instruction?
 		int tempLockIRIndex = -1;
 		// Should the register be written back?
@@ -161,10 +112,10 @@ protected:
 	};
 
 public:
-	IRNativeRegCacheBase(MIPSComp::JitOptions *jo);
+	IRNativeRegCacheBase(JitOptions *jo);
 	virtual ~IRNativeRegCacheBase() {}
 
-	virtual void Start(MIPSComp::IRBlockCache *irBlockCache, int blockNum);
+	virtual void Start(int blockNum);
 	void SetIRIndex(int index) {
 		irIndex_ = index;
 	}
@@ -181,9 +132,9 @@ public:
 
 	// Protect the native registers containing register froms spilling, to ensure that
 	// it's being kept allocated.
-	void SpillLockGPR(IRReg reg, IRReg reg2 = IRREG_INVALID, IRReg reg3 = IRREG_INVALID, IRReg reg4 = IRREG_INVALID);
-	void SpillLockFPR(IRReg reg, IRReg reg2 = IRREG_INVALID, IRReg reg3 = IRREG_INVALID, IRReg reg4 = IRREG_INVALID);
-	void ReleaseSpillLockFPR(IRReg reg, IRReg reg2 = IRREG_INVALID, IRReg reg3 = IRREG_INVALID, IRReg reg4 = IRREG_INVALID);
+	void SpillLockGPR(IRReg reg, IRReg reg2 = (IRReg)IRREG_INVALID, IRReg reg3 = (IRReg)IRREG_INVALID, IRReg reg4 = (IRReg)IRREG_INVALID);
+	void SpillLockFPR(IRReg reg, IRReg reg2 = (IRReg)IRREG_INVALID, IRReg reg3 = (IRReg)IRREG_INVALID, IRReg reg4 = (IRReg)IRREG_INVALID);
+	void ReleaseSpillLockFPR(IRReg reg, IRReg reg2 = (IRReg)IRREG_INVALID, IRReg reg3 = (IRReg)IRREG_INVALID, IRReg reg4 = (IRReg)IRREG_INVALID);
 
 	void MarkGPRDirty(IRReg gpr, bool andNormalized32 = false);
 	void MarkGPRAsPointerDirty(IRReg gpr);
@@ -192,7 +143,7 @@ public:
 
 	struct Mapping {
 		char type = '?';
-		IRReg reg = IRREG_INVALID;
+		IRReg reg = (IRReg)IRREG_INVALID;
 		uint8_t lanes = 1;
 		MIPSMap flags = MIPSMap::INIT;
 	};
@@ -252,10 +203,10 @@ protected:
 	bool IsValidGPRNoZero(IRReg r) const;
 	bool IsValidFPR(IRReg r) const;
 
-	MIPSComp::JitOptions *jo_;
+	JitOptions *jo_;
 	int irBlockNum_ = 0;
-	const MIPSComp::IRBlock *irBlock_ = nullptr;
-	const MIPSComp::IRBlockCache *irBlockCache_ = nullptr;
+	const IRBlock *irBlock_ = nullptr;
+	const IRInst *irInstructions_ = nullptr;
 	int irIndex_ = 0;
 
 	struct {

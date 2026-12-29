@@ -51,7 +51,6 @@
 #define LOOPOPTIMIZATION 0
 
 
-// NOTE: Can't use CONDITIONAL_DISABLE in this file, branches are so special
 // that they cannot be interpreted in the context of the Jit.
 
 // But we can at least log and compare.
@@ -246,7 +245,7 @@ void Jit::BranchRSRTComp(MIPSOpcode op, Gen::CCFlags cc, bool likely)
 	MIPSGPReg rs = _RS;
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
-	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), false, likely);
+	BranchInfo branchInfo = branch_info(GetCompilerPC(), op, false, likely);
 	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op, branchInfo.delaySlotOp, rt, rs);
 	CONDITIONAL_NICE_DELAYSLOT;
 
@@ -270,7 +269,7 @@ void Jit::BranchRSRTComp(MIPSOpcode op, Gen::CCFlags cc, bool likely)
 
 	js.downcountAmount += mips_op_cycles(branchInfo.delaySlotOp);
 
-	u32 notTakenTarget = ResolveNotTakenTarget(branchInfo);
+	u32 notTakenTarget = branch_not_taken_target(&branchInfo);
 	if (immBranch)
 		CompBranchExit(immBranchTaken, targetAddr, notTakenTarget, branchInfo);
 	else
@@ -304,7 +303,7 @@ void Jit::BranchRSZeroComp(MIPSOpcode op, Gen::CCFlags cc, bool andLink, bool li
 	MIPSGPReg rs = _RS;
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
-	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), andLink, likely);
+	BranchInfo branchInfo = branch_info(GetCompilerPC(), op, andLink, likely);
 	branchInfo.delaySlotIsNice = mips_delay_slot_nice_reg(op, branchInfo.delaySlotOp, rs, MIPS_REG_ZERO);
 	js.downcountAmount += mips_op_cycles(branchInfo.delaySlotOp);
 	CONDITIONAL_NICE_DELAYSLOT;
@@ -330,7 +329,7 @@ void Jit::BranchRSZeroComp(MIPSOpcode op, Gen::CCFlags cc, bool andLink, bool li
 
 	js.downcountAmount += mips_op_cycles(branchInfo.delaySlotOp);
 
-	u32 notTakenTarget = ResolveNotTakenTarget(branchInfo);
+	u32 notTakenTarget = branch_not_taken_target(&branchInfo);
 	if (immBranch)
 		CompBranchExit(immBranchTaken, targetAddr, notTakenTarget, branchInfo);
 	else
@@ -398,7 +397,7 @@ void Jit::BranchFPFlag(MIPSOpcode op, Gen::CCFlags cc, bool likely)
 	int offset = TARGET16;
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
-	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), false, likely);
+	BranchInfo branchInfo = branch_info(GetCompilerPC(), op, false, likely);
 	branchInfo.delaySlotIsNice = mips_delay_slot_nice_fpu(branchInfo.delaySlotOp);
 	CONDITIONAL_NICE_DELAYSLOT;
 
@@ -409,7 +408,7 @@ void Jit::BranchFPFlag(MIPSOpcode op, Gen::CCFlags cc, bool likely)
 	gpr.KillImmediate(MIPS_REG_FPCOND, true, false);
 	TEST(32, gpr.R(MIPS_REG_FPCOND), Imm32(1));
 
-	u32 notTakenTarget = ResolveNotTakenTarget(branchInfo);
+	u32 notTakenTarget = branch_not_taken_target(&branchInfo);
 	CompBranchExits(cc, targetAddr, notTakenTarget, branchInfo);
 }
 
@@ -441,7 +440,7 @@ void Jit::BranchVFPUFlag(MIPSOpcode op, Gen::CCFlags cc, bool likely)
 	int offset = TARGET16;
 	u32 targetAddr = GetCompilerPC() + offset + 4;
 
-	BranchInfo branchInfo(GetCompilerPC(), op, GetOffsetInstruction(1), false, likely);
+	BranchInfo branchInfo = branch_info(GetCompilerPC(), op, false, likely);
 	// Sometimes there's a VFPU branch in a delay slot (Disgaea 2: Dark Hero Days, Zettai Hero Project, La Pucelle)
 	// The behavior is undefined - the CPU may take the second branch even if the first one passes.
 	// However, it does consistently try each branch, which these games seem to expect.
@@ -458,7 +457,7 @@ void Jit::BranchVFPUFlag(MIPSOpcode op, Gen::CCFlags cc, bool likely)
 	gpr.KillImmediate(MIPS_REG_VFPUCC, true, false);
 	TEST(32, gpr.R(MIPS_REG_VFPUCC), Imm32(1 << imm3));
 
-	u32 notTakenTarget = ResolveNotTakenTarget(branchInfo);
+	u32 notTakenTarget = branch_not_taken_target(&branchInfo);
 	CompBranchExits(cc, targetAddr, notTakenTarget, branchInfo);
 }
 

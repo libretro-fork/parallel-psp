@@ -28,7 +28,7 @@
 #include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/MIPS/ARM64/Arm64Jit.h"
-#include "Core/MIPS/JitCommon/JitCommon.h"
+#include "Core/MIPS/JitCommon/JitNative.h"
 
 using namespace Arm64Gen;
 
@@ -260,7 +260,7 @@ void Arm64Jit::GenerateFixedCode(const JitOptions &jo) {
 			// Also, rounding mode gotta be irrelevant here..
 			SaveStaticRegisters();
 			RestoreRoundingMode(true);
-			QuickCallFunctionR(SCRATCH1_64, (void *)&MIPSComp::JitAt, CTXREG);
+			QuickCallFunction(SCRATCH1_64, (const void *)&jit_compile_at_pc);
 			ApplyRoundingMode(true);
 			LoadStaticRegisters();
 

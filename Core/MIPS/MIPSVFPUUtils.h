@@ -228,8 +228,25 @@ static INLINE bool IsMatrixTransposed(int matrixReg)
 {
 	return (matrixReg >> 5) & 1;
 }
-static INLINE int TransposeMatrixReg(int matrixReg)
+/* Whether it's one that has a name. The others wrap around at the edge of the 4x4 one they're in. */
+static INLINE bool IsWholeMatrix(int matrixReg, MatrixSize sz)
 {
+	switch (sz)
+	{
+	case M_2x2: return (matrixReg & 1) == 0;
+	case M_3x3: return (matrixReg & 2) == 0;
+	case M_4x4: return (matrixReg & 0x43) == 0;
+	default: return false;
+	}
+}
+/* The same elements the other way round: the row it starts at becomes the column. Only for whole ones. */
+static INLINE int TransposeMatrixReg(int matrixReg, MatrixSize sz)
+{
+	const int column = sz == M_2x2 ? 2 : 1;
+	const int moved  = matrixReg & (0x40 | column);
+
+	if (moved == 0x40 || moved == column)
+		matrixReg ^= 0x40 | column;
 	return matrixReg ^ 0x20;
 }
 

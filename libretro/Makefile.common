@@ -351,23 +351,23 @@ SOURCES_CXX += \
 	       $(COREDIR)/HW/SasAudio.c \
 	       $(COREDIR)/CompatFlags.c \
 	       $(COREDIR)/Loaders.c \
-	       $(COREDIR)/MIPS/JitCommon/JitCommon.cpp \
-	       $(COREDIR)/MIPS/JitCommon/JitState.cpp \
-	       $(COREDIR)/MIPS/JitCommon/JitBlockCache.cpp \
-	       $(COREDIR)/MIPS/IR/IRAnalysis.cpp \
-	       $(COREDIR)/MIPS/IR/IRCompALU.cpp \
-	       $(COREDIR)/MIPS/IR/IRCompBranch.cpp \
-	       $(COREDIR)/MIPS/IR/IRCompFPU.cpp \
-	       $(COREDIR)/MIPS/IR/IRCompLoadStore.cpp \
-	       $(COREDIR)/MIPS/IR/IRCompVFPU.cpp \
-	       $(COREDIR)/MIPS/IR/IRInst.cpp \
-	       $(COREDIR)/MIPS/IR/IRInterpreter.cpp \
-	       $(COREDIR)/MIPS/IR/IRJit.cpp \
-	       $(COREDIR)/MIPS/IR/IRNativeCommon.cpp \
-	       $(COREDIR)/MIPS/IR/IRPassSimplify.cpp \
-	       $(COREDIR)/MIPS/IR/IRRegCache.cpp \
-	       $(COREDIR)/MIPS/IR/IRFrontend.cpp \
+	       $(COREDIR)/MIPS/JitCommon/JitNative.cpp \
 	       $(COREDIR)/MIPS/MIPSTables.c \
+	       $(COREDIR)/MIPS/JitCommon/BlockPages.c \
+	       $(COREDIR)/MIPS/JitCommon/JitBlockCache.c \
+	       $(COREDIR)/MIPS/JitCommon/JitCommon.c \
+	       $(COREDIR)/MIPS/JitCommon/JitState.c \
+	       $(COREDIR)/MIPS/IR/IRAnalysis.c \
+	       $(COREDIR)/MIPS/IR/IRCompALU.c \
+	       $(COREDIR)/MIPS/IR/IRCompBranch.c \
+	       $(COREDIR)/MIPS/IR/IRCompFPU.c \
+	       $(COREDIR)/MIPS/IR/IRCompLoadStore.c \
+	       $(COREDIR)/MIPS/IR/IRCompVFPU.c \
+	       $(COREDIR)/MIPS/IR/IRFrontend.c \
+	       $(COREDIR)/MIPS/IR/IRInst.c \
+	       $(COREDIR)/MIPS/IR/IRInterpreter.c \
+	       $(COREDIR)/MIPS/IR/IRJit.c \
+	       $(COREDIR)/MIPS/IR/IRPassSimplify.c \
 	       $(COREDIR)/MIPS/MIPS.c \
 	       $(COREDIR)/MIPS/Interpreter.c \
 	       $(COREDIR)/MIPS/InterpreterVFPU.c \
@@ -418,15 +418,6 @@ ifeq ($(WITH_DYNAREC),1)
 		     $(COREDIR)/MIPS/ARM64/Arm64Jit.cpp \
 		     $(COREDIR)/MIPS/ARM64/Arm64RegCache.cpp \
 		     $(COREDIR)/MIPS/ARM64/Arm64RegCacheFPU.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64IRAsm.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64IRCompALU.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64IRCompBranch.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64IRCompFPU.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64IRCompLoadStore.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64IRCompSystem.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64IRCompVec.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64IRJit.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64IRRegCache.cpp \
 		     $(GPUCOMMONDIR)/VertexDecoderArm64.cpp
    else
 	ifneq (,$(findstring msvc,$(platform)))
@@ -459,15 +450,6 @@ ifeq ($(WITH_DYNAREC),1)
 						$(COREDIR)/MIPS/x86/JitSafeMem.cpp \
 						$(COREDIR)/MIPS/x86/RegCache.cpp \
 						$(COREDIR)/MIPS/x86/RegCacheFPU.cpp \
-						$(COREDIR)/MIPS/x86/X64IRAsm.cpp \
-						$(COREDIR)/MIPS/x86/X64IRCompALU.cpp \
-						$(COREDIR)/MIPS/x86/X64IRCompBranch.cpp \
-						$(COREDIR)/MIPS/x86/X64IRCompFPU.cpp \
-						$(COREDIR)/MIPS/x86/X64IRCompLoadStore.cpp \
-						$(COREDIR)/MIPS/x86/X64IRCompSystem.cpp \
-						$(COREDIR)/MIPS/x86/X64IRCompVec.cpp \
-						$(COREDIR)/MIPS/x86/X64IRJit.cpp \
-						$(COREDIR)/MIPS/x86/X64IRRegCache.cpp \
 						$(GPUDIR)/Common/VertexDecoderX86.cpp
    endif
 endif

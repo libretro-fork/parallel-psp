@@ -22,11 +22,7 @@
 
 // This file contains compilation for vector instructions.
 //
-// All functions should have CONDITIONAL_DISABLE, so we can narrow things down to a file quickly.
-// Currently known non working ones should have DISABLE.  No flags because that's in IR already.
 
-// #define CONDITIONAL_DISABLE { CompIR_Generic(inst); return; }
-#define CONDITIONAL_DISABLE {}
 #define DISABLE { CompIR_Generic(inst); return; }
 #define INVALIDOP { CompIR_Generic(inst); return; }
 
@@ -40,14 +36,12 @@ static bool Overlap(IRReg r1, int l1, IRReg r2, int l2) {
 }
 
 void LoongArch64JitBackend::CompIR_VecAssign(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::Vec4Init:
+	case IROP_Vec4Init:
 		regs_.Map(inst);
 
-		switch ((Vec4Init)inst.src1) {
-		case Vec4Init::AllZERO:
+		switch (inst.src1) {
+		case VEC4_AllZERO:
 			if (cpu_info.LOONGARCH_LSX)
 				VREPLGR2VR_D(regs_.V(inst.dest), R_ZERO);
 			else
@@ -55,7 +49,7 @@ void LoongArch64JitBackend::CompIR_VecAssign(IRInst inst) {
 					MOVGR2FR_W(regs_.F(inst.dest + i), R_ZERO);
 			break;
 
-		case Vec4Init::AllONE:
+		case VEC4_AllONE:
 			LI(SCRATCH1, 1.0f);
 			if (cpu_info.LOONGARCH_LSX) {
 				VREPLGR2VR_W(regs_.V(inst.dest), SCRATCH1);
@@ -66,7 +60,7 @@ void LoongArch64JitBackend::CompIR_VecAssign(IRInst inst) {
 			}
 			break;
 
-		case Vec4Init::AllMinusONE:
+		case VEC4_AllMinusONE:
 			LI(SCRATCH1, -1.0f);
 			if (cpu_info.LOONGARCH_LSX) {
 				VREPLGR2VR_W(regs_.V(inst.dest), SCRATCH1);
@@ -77,7 +71,7 @@ void LoongArch64JitBackend::CompIR_VecAssign(IRInst inst) {
 			}
 			break;
 
-		case Vec4Init::Set_1000:
+		case VEC4_Set_1000:
 			LI(SCRATCH1, 1.0f);
 			if (cpu_info.LOONGARCH_LSX) {
 				VREPLGR2VR_D(regs_.V(inst.dest), R_ZERO);
@@ -93,7 +87,7 @@ void LoongArch64JitBackend::CompIR_VecAssign(IRInst inst) {
 			}
 			break;
 
-		case Vec4Init::Set_0100:
+		case VEC4_Set_0100:
 			LI(SCRATCH1, 1.0f);
 			if (cpu_info.LOONGARCH_LSX) {
 				VREPLGR2VR_D(regs_.V(inst.dest), R_ZERO);
@@ -109,7 +103,7 @@ void LoongArch64JitBackend::CompIR_VecAssign(IRInst inst) {
 			}
 			break;
 
-		case Vec4Init::Set_0010:
+		case VEC4_Set_0010:
 			LI(SCRATCH1, 1.0f);
 			if (cpu_info.LOONGARCH_LSX) {
 				VREPLGR2VR_D(regs_.V(inst.dest), R_ZERO);
@@ -125,7 +119,7 @@ void LoongArch64JitBackend::CompIR_VecAssign(IRInst inst) {
 			}
 			break;
 
-		case Vec4Init::Set_0001:
+		case VEC4_Set_0001:
 			LI(SCRATCH1, 1.0f);
 			if (cpu_info.LOONGARCH_LSX) {
 				VREPLGR2VR_D(regs_.V(inst.dest), R_ZERO);
@@ -143,7 +137,7 @@ void LoongArch64JitBackend::CompIR_VecAssign(IRInst inst) {
 		}
 		break;
 
-	case IROp::Vec4Shuffle:
+	case IROP_Vec4Shuffle:
 		if (cpu_info.LOONGARCH_LSX) {
 			regs_.Map(inst);
 			if (regs_.GetFPRLaneCount(inst.src1) == 1 && (inst.src1 & 3) == 0 && inst.src2 == 0) {
@@ -215,7 +209,7 @@ void LoongArch64JitBackend::CompIR_VecAssign(IRInst inst) {
 		}
 		break;
 
-	case IROp::Vec4Blend:
+	case IROP_Vec4Blend:
 		regs_.Map(inst);
 		if (cpu_info.LOONGARCH_LSX) {
 			IRReg src = inst.src1;
@@ -242,7 +236,7 @@ void LoongArch64JitBackend::CompIR_VecAssign(IRInst inst) {
 		}
 		break;
 
-	case IROp::Vec4Mov:
+	case IROP_Vec4Mov:
 		if (inst.dest != inst.src1) {
 			regs_.Map(inst);
 			if (cpu_info.LOONGARCH_LSX)
@@ -260,10 +254,8 @@ void LoongArch64JitBackend::CompIR_VecAssign(IRInst inst) {
 }
 
 void LoongArch64JitBackend::CompIR_VecArith(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::Vec4Add:
+	case IROP_Vec4Add:
 		regs_.Map(inst);
 		if (cpu_info.LOONGARCH_LSX)
 			VFADD_S(regs_.V(inst.dest), regs_.V(inst.src1), regs_.V(inst.src2));
@@ -272,7 +264,7 @@ void LoongArch64JitBackend::CompIR_VecArith(IRInst inst) {
 				FADD_S(regs_.F(inst.dest + i), regs_.F(inst.src1 + i), regs_.F(inst.src2 + i));
 		break;
 
-	case IROp::Vec4Sub:
+	case IROP_Vec4Sub:
 		regs_.Map(inst);
 		if (cpu_info.LOONGARCH_LSX)
 			VFSUB_S(regs_.V(inst.dest), regs_.V(inst.src1), regs_.V(inst.src2));
@@ -281,7 +273,7 @@ void LoongArch64JitBackend::CompIR_VecArith(IRInst inst) {
 				FSUB_S(regs_.F(inst.dest + i), regs_.F(inst.src1 + i), regs_.F(inst.src2 + i));
 		break;
 
-	case IROp::Vec4Mul:
+	case IROP_Vec4Mul:
 		regs_.Map(inst);
 		if (cpu_info.LOONGARCH_LSX)
 			VFMUL_S(regs_.V(inst.dest), regs_.V(inst.src1), regs_.V(inst.src2));
@@ -290,7 +282,7 @@ void LoongArch64JitBackend::CompIR_VecArith(IRInst inst) {
 				FMUL_S(regs_.F(inst.dest + i), regs_.F(inst.src1 + i), regs_.F(inst.src2 + i));
 		break;
 
-	case IROp::Vec4Div:
+	case IROP_Vec4Div:
 		regs_.Map(inst);
 		if (cpu_info.LOONGARCH_LSX)
 			VFDIV_S(regs_.V(inst.dest), regs_.V(inst.src1), regs_.V(inst.src2));
@@ -299,7 +291,7 @@ void LoongArch64JitBackend::CompIR_VecArith(IRInst inst) {
 				FDIV_S(regs_.F(inst.dest + i), regs_.F(inst.src1 + i), regs_.F(inst.src2 + i));
 		break;
 
-	case IROp::Vec4Scale:
+	case IROP_Vec4Scale:
 		regs_.Map(inst);
 		if (cpu_info.LOONGARCH_LSX) {
 			if (Overlap(inst.dest, 4, inst.src2, 1) || Overlap(inst.src1, 4, inst.src2, 1))
@@ -325,7 +317,7 @@ void LoongArch64JitBackend::CompIR_VecArith(IRInst inst) {
 		}
 		break;
 
-	case IROp::Vec4Neg:
+	case IROP_Vec4Neg:
 		regs_.Map(inst);
 		if (cpu_info.LOONGARCH_LSX)
 			VBITREVI_W(regs_.V(inst.dest), regs_.V(inst.src1), 31);
@@ -334,7 +326,7 @@ void LoongArch64JitBackend::CompIR_VecArith(IRInst inst) {
 				FNEG_S(regs_.F(inst.dest + i), regs_.F(inst.src1 + i));
 		break;
 
-	case IROp::Vec4Abs:
+	case IROP_Vec4Abs:
 		regs_.Map(inst);
 		if (cpu_info.LOONGARCH_LSX)
 			VBITCLRI_W(regs_.V(inst.dest), regs_.V(inst.src1), 31);
@@ -350,10 +342,8 @@ void LoongArch64JitBackend::CompIR_VecArith(IRInst inst) {
 }
 
 void LoongArch64JitBackend::CompIR_VecHoriz(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::Vec4Dot:
+	case IROP_Vec4Dot:
 		regs_.Map(inst);
 		if (cpu_info.LOONGARCH_LSX) {
 			if (Overlap(inst.dest, 1, inst.src1, 4) || Overlap(inst.dest, 1, inst.src2, 4))
@@ -393,10 +383,8 @@ void LoongArch64JitBackend::CompIR_VecHoriz(IRInst inst) {
 }
 
 void LoongArch64JitBackend::CompIR_VecPack(IRInst inst) {
-	CONDITIONAL_DISABLE;
-
 	switch (inst.op) {
-	case IROp::Vec2Unpack16To31:
+	case IROP_Vec2Unpack16To31:
 		// With LSX, a lane group can be mapped as one vector reg, and then F() returns the same
 		// reg for every lane. The Vec2 ops here address lanes one by one, so leave them to the interpreter.
 		if (cpu_info.LOONGARCH_LSX) {
@@ -414,7 +402,7 @@ void LoongArch64JitBackend::CompIR_VecPack(IRInst inst) {
 		MOVGR2FR_W(regs_.F(inst.dest + 1), SCRATCH1);
 		break;
 
-	case IROp::Vec2Pack31To16:
+	case IROP_Vec2Pack31To16:
 	{
 		if (cpu_info.LOONGARCH_LSX) {
 			CompIR_Generic(inst);
@@ -437,7 +425,7 @@ void LoongArch64JitBackend::CompIR_VecPack(IRInst inst) {
 		break;
 	}
 
-	case IROp::Vec4Pack32To8:
+	case IROP_Vec4Pack32To8:
 		if (cpu_info.LOONGARCH_LSX) {
 			if (Overlap(inst.dest, 1, inst.src1, 4))
 				DISABLE;
@@ -463,7 +451,7 @@ void LoongArch64JitBackend::CompIR_VecPack(IRInst inst) {
 		}
 		break;
 
-	case IROp::Vec4Unpack8To32:
+	case IROP_Vec4Unpack8To32:
 		if (cpu_info.LOONGARCH_LSX) {
 			if (Overlap(inst.dest, 1, inst.src1, 4))
 				DISABLE;
@@ -488,7 +476,7 @@ void LoongArch64JitBackend::CompIR_VecPack(IRInst inst) {
 		}
 		break;
 
-	case IROp::Vec2Unpack16To32:
+	case IROP_Vec2Unpack16To32:
 		if (cpu_info.LOONGARCH_LSX) {
 			CompIR_Generic(inst);
 			break;
@@ -503,7 +491,7 @@ void LoongArch64JitBackend::CompIR_VecPack(IRInst inst) {
 		MOVGR2FR_W(regs_.F(inst.dest + 1), SCRATCH1);
 		break;
 
-	case IROp::Vec4DuplicateUpperBitsAndShift1:
+	case IROP_Vec4DuplicateUpperBitsAndShift1:
 		regs_.Map(inst);
 		if (cpu_info.LOONGARCH_LSX) {
 			VSRLI_W(EncodeRegToV(SCRATCHF1), regs_.V(inst.src1), 16);
@@ -524,7 +512,7 @@ void LoongArch64JitBackend::CompIR_VecPack(IRInst inst) {
 		}
 		break;
 
-	case IROp::Vec4Pack31To8:
+	case IROP_Vec4Pack31To8:
 		// Bits 30-23 of each lane, with negative lanes clamped to zero.
 		if (cpu_info.LOONGARCH_LSX) {
 			if (Overlap(inst.dest, 1, inst.src1, 4))
@@ -557,7 +545,7 @@ void LoongArch64JitBackend::CompIR_VecPack(IRInst inst) {
 		}
 		break;
 
-	case IROp::Vec2Pack32To16:
+	case IROP_Vec2Pack32To16:
 		if (cpu_info.LOONGARCH_LSX) {
 			CompIR_Generic(inst);
 			break;

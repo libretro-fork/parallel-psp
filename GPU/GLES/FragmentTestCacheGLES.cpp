@@ -38,8 +38,8 @@ void FragmentTestCacheGLES::DeviceRestore(Draw::DrawContext *draw) {
 }
 
 void FragmentTestCacheGLES::BindTestTexture(int slot) {
-	bool alphaNeedsTexture = gstate.isAlphaTestEnabled() && !IsAlphaTestAgainstZero() && !IsAlphaTestTriviallyTrue();
-	bool colorNeedsTexture = gstate.isColorTestEnabled() && !IsColorTestAgainstZero() && !IsColorTestTriviallyTrue();
+	bool alphaNeedsTexture = gstate_is_alpha_test_enabled() && !IsAlphaTestAgainstZero() && !IsAlphaTestTriviallyTrue();
+	bool colorNeedsTexture = gstate_is_color_test_enabled() && !IsColorTestAgainstZero() && !IsColorTestTriviallyTrue();
 	if (!alphaNeedsTexture && !colorNeedsTexture) {
 		// Common case: testing against zero.  Just skip it, faster not to bind anything.
 		return;
@@ -59,18 +59,18 @@ void FragmentTestCacheGLES::BindTestTexture(int slot) {
 		return;
 	}
 
-	const u8 rRef = (gstate.getColorTestRef() >> 0) & 0xFF;
-	const u8 rMask = (gstate.getColorTestMask() >> 0) & 0xFF;
-	const u8 gRef = (gstate.getColorTestRef() >> 8) & 0xFF;
-	const u8 gMask = (gstate.getColorTestMask() >> 8) & 0xFF;
-	const u8 bRef = (gstate.getColorTestRef() >> 16) & 0xFF;
-	const u8 bMask = (gstate.getColorTestMask() >> 16) & 0xFF;
-	const u8 aRef = gstate.getAlphaTestRef();
-	const u8 aMask = gstate.getAlphaTestMask();
+	const u8 rRef = (gstate_color_test_ref() >> 0) & 0xFF;
+	const u8 rMask = (gstate_color_test_mask() >> 0) & 0xFF;
+	const u8 gRef = (gstate_color_test_ref() >> 8) & 0xFF;
+	const u8 gMask = (gstate_color_test_mask() >> 8) & 0xFF;
+	const u8 bRef = (gstate_color_test_ref() >> 16) & 0xFF;
+	const u8 bMask = (gstate_color_test_mask() >> 16) & 0xFF;
+	const u8 aRef = gstate_alpha_test_ref();
+	const u8 aMask = gstate_alpha_test_mask();
 	const u8 refs[4] = {rRef, gRef, bRef, aRef};
 	const u8 masks[4] = {rMask, gMask, bMask, aMask};
-	const GEComparison funcs[4] = {gstate.getColorTestFunction(), gstate.getColorTestFunction(), gstate.getColorTestFunction(), gstate.getAlphaTestFunction()};
-	const bool valid[4] = {gstate.isColorTestEnabled(), gstate.isColorTestEnabled(), gstate.isColorTestEnabled(), gstate.isAlphaTestEnabled()};
+	const GEComparison funcs[4] = {gstate_color_test_function(), gstate_color_test_function(), gstate_color_test_function(), gstate_alpha_test_function()};
+	const bool valid[4] = {gstate_is_color_test_enabled(), gstate_is_color_test_enabled(), gstate_is_color_test_enabled(), gstate_is_alpha_test_enabled()};
 
 	GLRTexture *tex = CreateTestTexture(funcs, refs, masks, valid);
 	lastTexture_ = tex;
@@ -86,10 +86,10 @@ void FragmentTestCacheGLES::BindTestTexture(int slot) {
 FragmentTestID FragmentTestCacheGLES::GenerateTestID() {
 	FragmentTestID id;
 	// Let's just keep it simple, it's all in here.
-	id.alpha = gstate.isAlphaTestEnabled() ? gstate.alphatest : 0;
-	if (gstate.isColorTestEnabled()) {
-		id.colorRefFunc = gstate.getColorTestFunction() | (gstate.getColorTestRef() << 8);
-		id.colorMask = gstate.getColorTestMask();
+	id.alpha = gstate_is_alpha_test_enabled() ? gstate.alphatest : 0;
+	if (gstate_is_color_test_enabled()) {
+		id.colorRefFunc = gstate_color_test_function() | (gstate_color_test_ref() << 8);
+		id.colorMask = gstate_color_test_mask();
 	} else {
 		id.colorRefFunc = 0;
 		id.colorMask = 0;

@@ -225,7 +225,7 @@ void Draw2D::Ensure2DResources() {
 	if (!draw2DVs_) {
 		char *vsCode = new char[8192];
 		ShaderWriterFlags flags = ShaderWriterFlags::NONE;
-		if (gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+		if (gstate_c_use(GPU_USE_SINGLE_PASS_STEREO)) {
 			// Hm, we're compiling the vertex shader here, probably don't need this...
 			flags = ShaderWriterFlags::FS_AUTO_STEREO;
 		}
@@ -266,7 +266,7 @@ Draw2DPipeline *Draw2D::Create2DPipeline(std::function<Draw2DPipelineInfo (Shade
 
 	char *fsCode = new char[8192];
 	ShaderWriterFlags flags = ShaderWriterFlags::NONE;
-	if (gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+	if (gstate_c_use(GPU_USE_SINGLE_PASS_STEREO)) {
 		flags = ShaderWriterFlags::FS_AUTO_STEREO;
 	}
 	ShaderWriter writer(fsCode, shaderLanguageDesc, ShaderStage::Fragment, Slice<const char *>::empty(), flags);
@@ -374,7 +374,7 @@ void Draw2D::DrawStrip2D(Draw::Texture *tex, const Draw2DVertex *verts, int vert
 
 	draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
 
-	gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE | DIRTY_VERTEXSHADER_STATE);
+	gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE | DIRTY_VERTEXSHADER_STATE);
 }
 
 Draw2DPipeline *FramebufferManagerCommon::Get2DPipeline(Draw2DShader shader) {

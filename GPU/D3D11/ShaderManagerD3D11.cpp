@@ -135,7 +135,7 @@ void ShaderManagerD3D11::Clear() {
 	vsCache_.clear();
 	lastFSID_.set_invalid();
 	lastVSID_.set_invalid();
-	gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
+	gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 }
 
 void ShaderManagerD3D11::ClearShaders() {
@@ -144,11 +144,11 @@ void ShaderManagerD3D11::ClearShaders() {
 	lastVSID_.set_invalid();
 	lastVShader_ = nullptr;
 	lastFShader_ = nullptr;
-	gstate_c.Dirty(DIRTY_ALL_UNIFORMS);
+	gstate_c_dirty(DIRTY_ALL_UNIFORMS);
 }
 
 uint64_t ShaderManagerD3D11::UpdateUniforms(bool useBufferedRendering, bool pixelMapped) {
-	uint64_t dirty = gstate_c.GetDirtyUniforms();
+	uint64_t dirty = gstate_c_dirty_uniforms();
 	if (dirty != 0) {
 		D3D11_MAPPED_SUBRESOURCE map;
 		if (dirty & DIRTY_BASE_UNIFORMS) {
@@ -167,7 +167,7 @@ uint64_t ShaderManagerD3D11::UpdateUniforms(bool useBufferedRendering, bool pixe
 			}
 		}
 	}
-	gstate_c.CleanUniforms();
+	gstate_c_clean_uniforms();
 	return dirty;
 }
 
@@ -182,15 +182,15 @@ void ShaderManagerD3D11::GetShaders(int prim, u32 vertexType, D3D11VertexShader 
 	VShaderID VSID;
 	FShaderID FSID;
 
-	if (gstate_c.IsDirty(DIRTY_VERTEXSHADER_STATE)) {
-		gstate_c.Clean(DIRTY_VERTEXSHADER_STATE);
+	if (gstate_c_is_dirty(DIRTY_VERTEXSHADER_STATE)) {
+		gstate_c_clean(DIRTY_VERTEXSHADER_STATE);
 		ComputeVertexShaderID(&VSID, vertexType, useHWTransform, clipInfoFlags);
 	} else {
 		VSID = lastVSID_;
 	}
 
-	if (gstate_c.IsDirty(DIRTY_FRAGMENTSHADER_STATE)) {
-		gstate_c.Clean(DIRTY_FRAGMENTSHADER_STATE);
+	if (gstate_c_is_dirty(DIRTY_FRAGMENTSHADER_STATE)) {
+		gstate_c_clean(DIRTY_FRAGMENTSHADER_STATE);
 		ComputeFragmentShaderID(&FSID, pipelineState, draw_->GetBugs(), clipInfoFlags);
 	} else {
 		FSID = lastFSID_;

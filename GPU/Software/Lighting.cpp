@@ -87,23 +87,23 @@ void ComputeState(State *state, bool hasColor0) {
 	bool anyNonDirectional = false;
 	for (int light = 0; light < 4; ++light) {
 		auto &lstate = state->lights[light];
-		lstate.enabled = gstate.isLightChanEnabled(light);
+		lstate.enabled = gstate_is_light_chan_enabled(light);
 		if (!lstate.enabled)
 			continue;
 
-		lstate.poweredDiffuse = gstate.isUsingPoweredDiffuseLight(light);
-		lstate.specular = gstate.isUsingSpecularLight(light);
+		lstate.poweredDiffuse = gstate_is_using_powered_diffuse_light(light);
+		lstate.specular = gstate_is_using_specular_light(light);
 
-		lstate.ambientColorFactor = LightColorFactor(gstate.getLightAmbientColor(light), ones);
+		lstate.ambientColorFactor = LightColorFactor(gstate_light_ambient_color(light), ones);
 		lstate.ambient = IsLargerThanHalf(lstate.ambientColorFactor);
 		anyAmbient = anyAmbient || lstate.ambient;
 
-		lstate.diffuseColorFactor = LightColorFactor(gstate.getDiffuseColor(light), ones);
+		lstate.diffuseColorFactor = LightColorFactor(gstate_diffuse_color(light), ones);
 		lstate.diffuse = IsLargerThanHalf(lstate.diffuseColorFactor);
 		anyDiffuse = anyDiffuse || lstate.diffuse;
 
 		if (lstate.specular) {
-			lstate.specularColorFactor = LightColorFactor(gstate.getSpecularColor(light), ones);
+			lstate.specularColorFactor = LightColorFactor(gstate_specular_color(light), ones);
 			lstate.specular = IsLargerThanHalf(lstate.specularColorFactor);
 			anySpecular = anySpecular || lstate.specular;
 		}
@@ -115,7 +115,7 @@ void ComputeState(State *state, bool hasColor0) {
 		}
 
 		lstate.pos = GetLightVec(gstate.lpos, light);
-		lstate.directional = gstate.isDirectionalLight(light);
+		lstate.directional = gstate_is_directional_light(light);
 		if (lstate.directional) {
 			// A zero direction stays zero: no diffuse, and the half vector is just the eye's (gpu/probe exp164).
 			GENormalize(lstate.pos);
@@ -124,7 +124,7 @@ void ComputeState(State *state, bool hasColor0) {
 			anyNonDirectional = true;
 		}
 
-		lstate.spot = gstate.isSpotLight(light);
+		lstate.spot = gstate_is_spot_light(light);
 		if (lstate.spot) {
 			// The direction isn't normalized: the dot with L is scaled by its rsqrt (gpu/probe exp100).
 			lstate.spotDir = GetLightVec(gstate.ldir, light);
@@ -153,7 +153,7 @@ void ComputeState(State *state, bool hasColor0) {
 	state->colorForSpecular = (materialupdate & 4) != 0;
 
 	if (!state->colorForAmbient) {
-		state->material.ambientColorFactor = LightColorFactor(gstate.getMaterialAmbientRGBA(), ones);
+		state->material.ambientColorFactor = LightColorFactor(gstate_material_ambient_rgba(), ones);
 		if (!IsLargerThanHalf(state->material.ambientColorFactor) && anyAmbient) {
 			for (int i = 0; i < 4; ++i)
 				state->lights[i].ambient = false;
@@ -161,7 +161,7 @@ void ComputeState(State *state, bool hasColor0) {
 	}
 
 	if (anyDiffuse && !state->colorForDiffuse) {
-		state->material.diffuseColorFactor = LightColorFactor(gstate.getMaterialDiffuse(), ones);
+		state->material.diffuseColorFactor = LightColorFactor(gstate_material_diffuse(), ones);
 		if (!IsLargerThanHalf(state->material.diffuseColorFactor)) {
 			anyDiffuse = false;
 			for (int i = 0; i < 4; ++i)
@@ -170,7 +170,7 @@ void ComputeState(State *state, bool hasColor0) {
 	}
 
 	if (anySpecular && !state->colorForSpecular) {
-		state->material.specularColorFactor = LightColorFactor(gstate.getMaterialSpecular(), ones);
+		state->material.specularColorFactor = LightColorFactor(gstate_material_specular(), ones);
 		if (!IsLargerThanHalf(state->material.specularColorFactor)) {
 			anySpecular = false;
 			for (int i = 0; i < 4; ++i)
@@ -179,16 +179,16 @@ void ComputeState(State *state, bool hasColor0) {
 	}
 
 	if (anyDiffuse || anySpecular) {
-		state->specularExp = PSPLightExponent(gstate.getMaterialSpecularCoef());
+		state->specularExp = PSPLightExponent(gstate_material_specular_coef());
 		if (state->specularExp <= 0.0f)
 			state->specularExp = 0.0f;
 	}
 
-	state->baseAmbientColorFactor = LightColorFactor(gstate.getAmbientRGBA(), ones);
-	state->setColor1 = gstate.isUsingSecondaryColor() && anySpecular;
-	state->addColor1 = !gstate.isUsingSecondaryColor() && anySpecular;
+	state->baseAmbientColorFactor = LightColorFactor(gstate_ambient_rgba(), ones);
+	state->setColor1 = gstate_is_using_secondary_color() && anySpecular;
+	state->addColor1 = !gstate_is_using_secondary_color() && anySpecular;
 	state->usesWorldPos = anyNonDirectional;
-	state->usesWorldNormal = gstate.getUVGenMode() == GE_TEXMAP_ENVIRONMENT_MAP || anyDiffuse || anySpecular;
+	state->usesWorldNormal = gstate_uv_gen_mode() == GE_TEXMAP_ENVIRONMENT_MAP || anyDiffuse || anySpecular;
 }
 
 // PSPShadeMapCoord in the GE's arithmetic, with L as lighting computes it.
@@ -218,10 +218,10 @@ static Vec3f GELightVector(const Vec3f &lpos, const Vec3f &modelpos) {
 
 static float GEShadeMapCoord(int l, const Vec3f &modelpos, const WorldCoords &worldnormal, float normalRsqrt, const Vec3f &viewDir) {
 	Vec3f L(getFloat24(gstate.lpos[l * 3]), getFloat24(gstate.lpos[l * 3 + 1]), getFloat24(gstate.lpos[l * 3 + 2]));
-	if (gstate.getLightType(l) != GE_LIGHTTYPE_DIRECTIONAL)
+	if (gstate_light_type(l) != GE_LIGHTTYPE_DIRECTIONAL)
 		L = GELightVector(L, modelpos);
 	GENormalize(L);
-	if (gstate.isUsingSpecularLight(l)) {
+	if (gstate_is_using_specular_light(l)) {
 		for (int i = 0; i < 3; ++i)
 			L[i] = GEAddFloat24(L[i], viewDir[i]);
 		GENormalize(L);
@@ -232,8 +232,8 @@ static float GEShadeMapCoord(int l, const Vec3f &modelpos, const WorldCoords &wo
 void GenerateLightST(VertexData &vertex, const Vec3f &modelpos, const WorldCoords &worldnormal, float normalRsqrt, const Vec3f &viewDir) {
 	// Always calculate texture coords from lighting results if environment mapping is active
 	// This should be done even if lighting is disabled altogether.
-	vertex.texturecoords.s() = GEShadeMapCoord(gstate.getUVLS0(), modelpos, worldnormal, normalRsqrt, viewDir);
-	vertex.texturecoords.t() = GEShadeMapCoord(gstate.getUVLS1(), modelpos, worldnormal, normalRsqrt, viewDir);
+	vertex.texturecoords.s() = GEShadeMapCoord(gstate_uvls0(), modelpos, worldnormal, normalRsqrt, viewDir);
+	vertex.texturecoords.t() = GEShadeMapCoord(gstate_uvls1(), modelpos, worldnormal, normalRsqrt, viewDir);
 }
 
 
@@ -256,7 +256,7 @@ static void ProcessSIMD(VertexData &vertex, const Vec3f &modelpos, const WorldCo
 		colorFactor = LightColorFactor(vertex.color0, ones);
 	}
 
-	Vec4<int> mec = Vec4<int>::FromRGBA(gstate.getMaterialEmissive());
+	Vec4<int> mec = Vec4<int>::FromRGBA(gstate_material_emissive());
 
 	Vec4<int> mac = state.colorForAmbient ? colorFactor : state.material.ambientColorFactor;
 	Vec4<int> ambient = (mac * state.baseAmbientColorFactor) >> 10;

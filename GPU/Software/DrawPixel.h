@@ -1,158 +1,79 @@
-// Copyright (c) 2021- PPSSPP Project.
-
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Copyright (c) 2021- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 #pragma once
 
-#include "ppsspp_config.h"
+/* Draws one pixel: tests, blending and what else there is until it's in the framebuffer */
 
-#include <string>
-#include <vector>
-#include <unordered_map>
-#include <retro_atomic.h>
-#include "Common/Thread/MpscQueue.h"
-#include "GPU/Math3D.h"
+#include <boolean.h>
+
+#include "Common/CodeSpace.h"
 #include "GPU/Software/FuncId.h"
-#include "GPU/Software/RasterizerRegCache.h"
+#include "GPU/Software/SoftJit.h"
 
-class BinManager;
-
-namespace Rasterizer {
-
-// Our std::unordered_map argument will ignore the alignment attribute, but that doesn't matter.
-// We'll still have and want it for the actual function call, to keep the args in vector registers.
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wignored-attributes"
+#ifdef __cplusplus
+extern "C" {
 #endif
 
-typedef void (SOFTRAST_CALL *SingleFunc)(int x, int y, int z, int fog, Vec4IntArg color_in, const PixelFuncID &pixelID);
-SingleFunc GetSingleFunc(const PixelFuncID &id, BinManager *binner);
+/* Where to draw */
+typedef union soft_buffer_t
+{
+	u8 *data;
+	u16 *as16;
+	u32 *as32;
+} soft_buffer_t;
 
-void Init();
-void FlushJit();
-int JitClearGeneration();
-void Shutdown();
+extern soft_buffer_t fb;
+extern soft_buffer_t depthbuf;
 
-bool CheckDepthTestPassed(GEComparison func, int x, int y, int stride, u16 z);
+/* color_in is red, green, blue and alpha, not clamped yet. */
+typedef void (SOFTRAST_CALL *pixel_func_t)(int x, int y, int z, int fog, v4s color_in, const PixelFuncID *id);
 
+bool pixel_jit_init(void);
+void pixel_jit_free(void);
+/* Compiles what was missing. With no pixels being drawn, on the GPU thread, as with a binner below. */
+void pixel_jit_flush(void);
+/* Changes when functions there were are gone. */
+int pixel_jit_clear_generation(void);
 
-struct PixelBlendState {
-	bool usesFactors = false;
-	bool usesDstAlpha = false;
-	bool dstFactorIsInverse = false;
-	bool srcColorAsFactor = false;
-	bool dstColorAsFactor = false;
-	bool readsDstPixel = true;
-};
-void ComputePixelBlendState(PixelBlendState &state, const PixelFuncID &id);
+/* The function for the ID. Without a binner (the BinManager, which is flushed) it isn't compiled yet if that's missing. */
+pixel_func_t pixel_func(const PixelFuncID *id, void *binner);
+/* The one that isn't compiled */
+pixel_func_t pixel_func_generic(const PixelFuncID *id);
 
-class PixelJitCache : public Rasterizer::CodeBlock {
-public:
-	PixelJitCache();
+bool depth_test_passed(GEComparison func, int x, int y, int stride, u16 z);
 
-	// Returns a pointer to the code to run.
-	SingleFunc GetSingle(const PixelFuncID &id, BinManager *binner);
-	static SingleFunc GenericSingle(const PixelFuncID &id);
-	void Clear() override;
-	void Flush();
-	// Changes whenever the code space is cleared, which frees all previously returned functions.
-	static int ClearGeneration() { return retro_atomic_load_relaxed_int(&clearGen_); }
+/* What the recompiler needs to know about blending */
+typedef struct PixelBlendState {
+	bool usesFactors;
+	bool usesDstAlpha;
+	bool dstFactorIsInverse;
+	bool srcColorAsFactor;
+	bool dstColorAsFactor;
+	bool readsDstPixel;
+} PixelBlendState;
 
+void compute_pixel_blend_state(PixelBlendState *state, const PixelFuncID *id);
 
-private:
-	void Compile(const PixelFuncID &id);
-	SingleFunc CompileSingle(const PixelFuncID &id);
+/* The recompiler: DrawPixelX86.c. NULL if it can't */
+const u8 *pixel_compile(code_space_t *space, const PixelFuncID *id);
+/* When the space is cleared */
+void pixel_compile_reset(void);
 
-	RegCache::Reg GetPixelID();
-	void UnlockPixelID(RegCache::Reg &r);
-	// Note: these may require a temporary reg.
-	RegCache::Reg GetColorOff(const PixelFuncID &id);
-	RegCache::Reg GetDepthOff(const PixelFuncID &id);
-	RegCache::Reg GetDestStencil(const PixelFuncID &id);
-
-	void WriteConstantPool(const PixelFuncID &id);
-
-	bool Jit_ApplyDepthRange(const PixelFuncID &id);
-	bool Jit_AlphaTest(const PixelFuncID &id);
-	bool Jit_ApplyFog(const PixelFuncID &id);
-	bool Jit_ColorTest(const PixelFuncID &id);
-	bool Jit_StencilAndDepthTest(const PixelFuncID &id);
-	bool Jit_StencilTest(const PixelFuncID &id, RegCache::Reg stencilReg, RegCache::Reg maskedReg);
-	bool Jit_DepthTestForStencil(const PixelFuncID &id, RegCache::Reg stencilReg);
-	bool Jit_ApplyStencilOp(const PixelFuncID &id, GEStencilOp op, RegCache::Reg stencilReg);
-	bool Jit_WriteStencilOnly(const PixelFuncID &id, RegCache::Reg stencilReg);
-	bool Jit_DepthTest(const PixelFuncID &id);
-	bool Jit_WriteDepth(const PixelFuncID &id);
-	bool Jit_AlphaBlend(const PixelFuncID &id);
-	bool Jit_BlendFactor(const PixelFuncID &id, RegCache::Reg factorReg, RegCache::Reg dstReg, PixelBlendFactor factor);
-	bool Jit_DstBlendFactor(const PixelFuncID &id, RegCache::Reg srcFactorReg, RegCache::Reg dstFactorReg, RegCache::Reg dstReg);
-	bool Jit_Dither(const PixelFuncID &id);
-	bool Jit_WriteColor(const PixelFuncID &id);
-	bool Jit_ApplyLogicOp(const PixelFuncID &id, RegCache::Reg colorReg, RegCache::Reg maskReg);
-	bool Jit_ConvertTo565(const PixelFuncID &id, RegCache::Reg colorReg, RegCache::Reg temp1Reg, RegCache::Reg temp2Reg);
-	bool Jit_ConvertTo5551(const PixelFuncID &id, RegCache::Reg colorReg, RegCache::Reg temp1Reg, RegCache::Reg temp2Reg, bool keepAlpha);
-	bool Jit_ConvertTo4444(const PixelFuncID &id, RegCache::Reg colorReg, RegCache::Reg temp1Reg, RegCache::Reg temp2Reg, bool keepAlpha);
-	bool Jit_ConvertFrom565(const PixelFuncID &id, RegCache::Reg colorReg, RegCache::Reg temp1Reg, RegCache::Reg temp2Reg);
-	bool Jit_ConvertFrom5551(const PixelFuncID &id, RegCache::Reg colorReg, RegCache::Reg temp1Reg, RegCache::Reg temp2Reg, bool keepAlpha);
-	bool Jit_ConvertFrom4444(const PixelFuncID &id, RegCache::Reg colorReg, RegCache::Reg temp1Reg, RegCache::Reg temp2Reg, bool keepAlpha);
-
-	struct LastCache {
-		size_t key;
-		SingleFunc func;
-		int gen = -1;
-
-		bool Match(size_t k, int g) const {
-			return key == k && gen == g;
-		}
-
-		void Set(size_t k, SingleFunc f, int g) {
-			key = k;
-			func = f;
-			gen = g;
-		}
-	};
-
-	// Compiled and cleared on the GPU thread, looked up by any (see JitFuncTable).
-	JitFuncTable<SingleFunc, 4096> cache_;
-	// GPU thread only.
-	std::unordered_map<PixelFuncID, const u8 *> addresses_;
-	// Lookups that missed without a binner to flush, compiled on the GPU thread at the next chance.
-	MpscQueue<PixelFuncID> compileQueue_;
-	static retro_atomic_int_t clearGen_;
-	static thread_local LastCache lastSingle_;
-
-	const u8 *constBlendHalf_11_4s_ = nullptr;
-	const u8 *constBlendInvert_11_4s_ = nullptr;
-
-#if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
-	void Discard();
-	void Discard(CCFlags cc);
-
-	// Used for any test failure.
-	std::vector<FixupBranch> discards_;
-	// Used in Jit_ApplyLogicOp() to skip the standard MOV/OR write.
-	std::vector<FixupBranch> skipStandardWrites_;
-	int stackIDOffset_ = 0;
-	bool colorIs16Bit_ = false;
+#ifdef __cplusplus
+}
 #endif
-};
-
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
-
-};

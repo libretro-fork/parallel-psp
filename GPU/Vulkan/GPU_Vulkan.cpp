@@ -44,7 +44,7 @@
 GPU_Vulkan::GPU_Vulkan(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 	: GPUCommonHW(gfxCtx, draw), drawEngine_(draw) {
 
-	gstate_c.SetUseFlags(CheckGPUFeatures());
+	gstate_c_set_use_flags(CheckGPUFeatures());
 
 	VulkanContext *vulkan = (VulkanContext *)gfxCtx->GetAPIContext();
 
@@ -111,7 +111,7 @@ void GPU_Vulkan::LoadCache(const std::string &filename, bool waitForPipelines) {
 	}
 	if (result) {
 		// Reload use flags in case LoadCacheFlags() changed them.
-		gstate_c.SetUseFlags(CheckGPUFeatures());
+		gstate_c_set_use_flags(CheckGPUFeatures());
 		result = shaderManagerVulkan_->LoadCache(f);
 		if (!result) {
 			WARN_LOG(Log::G3D, "ShaderManagerVulkan failed to load cache.");
@@ -227,7 +227,7 @@ void GPU_Vulkan::BeginHostFrame() {
 
 	framebufferManager_->BeginFrame();
 
-	gstate_c.Dirty(DIRTY_ALL);
+	gstate_c_dirty(DIRTY_ALL);
 
 	if (gstate_c.useFlagsChanged) {
 		// TODO: It'd be better to recompile them in the background, probably?

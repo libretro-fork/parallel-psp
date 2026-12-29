@@ -18,6 +18,7 @@
 #include "ppsspp_config.h"
 #if PPSSPP_ARCH(RISCV64)
 
+#include <cfloat>
 #include <utility>
 #include "Common/CPUDetect.h"
 #include "Common/Log.h"
@@ -25,7 +26,7 @@
 #include "Core/HDRemaster.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
 #include "GPU/GPUState.h"
-#include "GPU/Common/VertexDecoderCommon.h"
+#include "GPU/Common/VertexDecoderJitCache.h"
 
 static const float by128 = 1.0f / 128.0f;
 static const float by32768 = 1.0f / 32768.0f;
@@ -126,72 +127,72 @@ static uint32_t GetMorphValueUsage(uint32_t vtype) {
 // TODO: Use vector, where supported.
 
 static const JitLookup jitLookup[] = {
-	{&VertexDecoder::Step_WeightsU8Skin, &VertexDecoderJitCache::Jit_WeightsU8Skin},
-	{&VertexDecoder::Step_WeightsU16Skin, &VertexDecoderJitCache::Jit_WeightsU16Skin},
-	{&VertexDecoder::Step_WeightsFloatSkin, &VertexDecoderJitCache::Jit_WeightsFloatSkin},
+	{Step_WeightsU8Skin, &VertexDecoderJitCache::Jit_WeightsU8Skin},
+	{Step_WeightsU16Skin, &VertexDecoderJitCache::Jit_WeightsU16Skin},
+	{Step_WeightsFloatSkin, &VertexDecoderJitCache::Jit_WeightsFloatSkin},
 
-	{&VertexDecoder::Step_TcU8ToFloat, &VertexDecoderJitCache::Jit_TcU8ToFloat},
-	{&VertexDecoder::Step_TcU16ToFloat, &VertexDecoderJitCache::Jit_TcU16ToFloat},
-	{&VertexDecoder::Step_TcFloat, &VertexDecoderJitCache::Jit_TcFloat},
+	{Step_TcU8ToFloat, &VertexDecoderJitCache::Jit_TcU8ToFloat},
+	{Step_TcU16ToFloat, &VertexDecoderJitCache::Jit_TcU16ToFloat},
+	{Step_TcFloat, &VertexDecoderJitCache::Jit_TcFloat},
 
-	{&VertexDecoder::Step_TcU16ThroughToFloat, &VertexDecoderJitCache::Jit_TcU16ThroughToFloat},
-	{&VertexDecoder::Step_TcFloatThrough, &VertexDecoderJitCache::Jit_TcFloatThrough},
+	{Step_TcU16ThroughToFloat, &VertexDecoderJitCache::Jit_TcU16ThroughToFloat},
+	{Step_TcFloatThrough, &VertexDecoderJitCache::Jit_TcFloatThrough},
 
-	{&VertexDecoder::Step_TcU8Prescale, &VertexDecoderJitCache::Jit_TcU8Prescale},
-	{&VertexDecoder::Step_TcU16Prescale, &VertexDecoderJitCache::Jit_TcU16Prescale},
+	{Step_TcU8Prescale, &VertexDecoderJitCache::Jit_TcU8Prescale},
+	{Step_TcU16Prescale, &VertexDecoderJitCache::Jit_TcU16Prescale},
 	// We use the same jit code whether doubling or not.
-	{&VertexDecoder::Step_TcU16DoublePrescale, &VertexDecoderJitCache::Jit_TcU16Prescale},
-	{&VertexDecoder::Step_TcFloatPrescale, &VertexDecoderJitCache::Jit_TcFloatPrescale},
+	{Step_TcU16DoublePrescale, &VertexDecoderJitCache::Jit_TcU16Prescale},
+	{Step_TcFloatPrescale, &VertexDecoderJitCache::Jit_TcFloatPrescale},
 
-	{&VertexDecoder::Step_TcU8MorphToFloat, &VertexDecoderJitCache::Jit_TcU8MorphToFloat},
-	{&VertexDecoder::Step_TcU16MorphToFloat, &VertexDecoderJitCache::Jit_TcU16MorphToFloat},
-	{&VertexDecoder::Step_TcFloatMorph, &VertexDecoderJitCache::Jit_TcFloatMorph},
-	{&VertexDecoder::Step_TcU8PrescaleMorph, &VertexDecoderJitCache::Jit_TcU8PrescaleMorph},
-	{&VertexDecoder::Step_TcU16PrescaleMorph, &VertexDecoderJitCache::Jit_TcU16PrescaleMorph},
-	{&VertexDecoder::Step_TcU16DoublePrescaleMorph, &VertexDecoderJitCache::Jit_TcU16PrescaleMorph},
-	{&VertexDecoder::Step_TcFloatPrescaleMorph, &VertexDecoderJitCache::Jit_TcFloatPrescaleMorph},
+	{Step_TcU8MorphToFloat, &VertexDecoderJitCache::Jit_TcU8MorphToFloat},
+	{Step_TcU16MorphToFloat, &VertexDecoderJitCache::Jit_TcU16MorphToFloat},
+	{Step_TcFloatMorph, &VertexDecoderJitCache::Jit_TcFloatMorph},
+	{Step_TcU8PrescaleMorph, &VertexDecoderJitCache::Jit_TcU8PrescaleMorph},
+	{Step_TcU16PrescaleMorph, &VertexDecoderJitCache::Jit_TcU16PrescaleMorph},
+	{Step_TcU16DoublePrescaleMorph, &VertexDecoderJitCache::Jit_TcU16PrescaleMorph},
+	{Step_TcFloatPrescaleMorph, &VertexDecoderJitCache::Jit_TcFloatPrescaleMorph},
 
-	{&VertexDecoder::Step_NormalS8, &VertexDecoderJitCache::Jit_NormalS8},
-	{&VertexDecoder::Step_NormalS16, &VertexDecoderJitCache::Jit_NormalS16},
-	{&VertexDecoder::Step_NormalFloat, &VertexDecoderJitCache::Jit_NormalFloat},
-	{&VertexDecoder::Step_NormalS8Skin, &VertexDecoderJitCache::Jit_NormalS8Skin},
-	{&VertexDecoder::Step_NormalS16Skin, &VertexDecoderJitCache::Jit_NormalS16Skin},
-	{&VertexDecoder::Step_NormalFloatSkin, &VertexDecoderJitCache::Jit_NormalFloatSkin},
+	{Step_NormalS8, &VertexDecoderJitCache::Jit_NormalS8},
+	{Step_NormalS16, &VertexDecoderJitCache::Jit_NormalS16},
+	{Step_NormalFloat, &VertexDecoderJitCache::Jit_NormalFloat},
+	{Step_NormalS8Skin, &VertexDecoderJitCache::Jit_NormalS8Skin},
+	{Step_NormalS16Skin, &VertexDecoderJitCache::Jit_NormalS16Skin},
+	{Step_NormalFloatSkin, &VertexDecoderJitCache::Jit_NormalFloatSkin},
 
-	{&VertexDecoder::Step_NormalS8Morph, &VertexDecoderJitCache::Jit_NormalS8Morph},
-	{&VertexDecoder::Step_NormalS16Morph, &VertexDecoderJitCache::Jit_NormalS16Morph},
-	{&VertexDecoder::Step_NormalFloatMorph, &VertexDecoderJitCache::Jit_NormalFloatMorph},
-	{&VertexDecoder::Step_NormalS8MorphSkin, &VertexDecoderJitCache::Jit_NormalS8MorphSkin},
-	{&VertexDecoder::Step_NormalS16MorphSkin, &VertexDecoderJitCache::Jit_NormalS16MorphSkin},
-	{&VertexDecoder::Step_NormalFloatMorphSkin, &VertexDecoderJitCache::Jit_NormalFloatMorphSkin},
+	{Step_NormalS8Morph, &VertexDecoderJitCache::Jit_NormalS8Morph},
+	{Step_NormalS16Morph, &VertexDecoderJitCache::Jit_NormalS16Morph},
+	{Step_NormalFloatMorph, &VertexDecoderJitCache::Jit_NormalFloatMorph},
+	{Step_NormalS8MorphSkin, &VertexDecoderJitCache::Jit_NormalS8MorphSkin},
+	{Step_NormalS16MorphSkin, &VertexDecoderJitCache::Jit_NormalS16MorphSkin},
+	{Step_NormalFloatMorphSkin, &VertexDecoderJitCache::Jit_NormalFloatMorphSkin},
 
-	{&VertexDecoder::Step_PosS8, &VertexDecoderJitCache::Jit_PosS8},
-	{&VertexDecoder::Step_PosS16, &VertexDecoderJitCache::Jit_PosS16},
-	{&VertexDecoder::Step_PosFloat, &VertexDecoderJitCache::Jit_PosFloat},
-	{&VertexDecoder::Step_PosS8Skin, &VertexDecoderJitCache::Jit_PosS8Skin},
-	{&VertexDecoder::Step_PosS16Skin, &VertexDecoderJitCache::Jit_PosS16Skin},
-	{&VertexDecoder::Step_PosFloatSkin, &VertexDecoderJitCache::Jit_PosFloatSkin},
+	{Step_PosS8, &VertexDecoderJitCache::Jit_PosS8},
+	{Step_PosS16, &VertexDecoderJitCache::Jit_PosS16},
+	{Step_PosFloat, &VertexDecoderJitCache::Jit_PosFloat},
+	{Step_PosS8Skin, &VertexDecoderJitCache::Jit_PosS8Skin},
+	{Step_PosS16Skin, &VertexDecoderJitCache::Jit_PosS16Skin},
+	{Step_PosFloatSkin, &VertexDecoderJitCache::Jit_PosFloatSkin},
 
-	{&VertexDecoder::Step_PosS8Through, &VertexDecoderJitCache::Jit_PosS8Through},
-	{&VertexDecoder::Step_PosS16Through, &VertexDecoderJitCache::Jit_PosS16Through},
-	{&VertexDecoder::Step_PosFloatThrough, &VertexDecoderJitCache::Jit_PosFloatThrough},
+	{Step_PosS8Through, &VertexDecoderJitCache::Jit_PosS8Through},
+	{Step_PosS16Through, &VertexDecoderJitCache::Jit_PosS16Through},
+	{Step_PosFloatThrough, &VertexDecoderJitCache::Jit_PosFloatThrough},
 
-	{&VertexDecoder::Step_PosS8Morph, &VertexDecoderJitCache::Jit_PosS8Morph},
-	{&VertexDecoder::Step_PosS16Morph, &VertexDecoderJitCache::Jit_PosS16Morph},
-	{&VertexDecoder::Step_PosFloatMorph, &VertexDecoderJitCache::Jit_PosFloatMorph},
-	{&VertexDecoder::Step_PosS8MorphSkin, &VertexDecoderJitCache::Jit_PosS8MorphSkin},
-	{&VertexDecoder::Step_PosS16MorphSkin, &VertexDecoderJitCache::Jit_PosS16MorphSkin},
-	{&VertexDecoder::Step_PosFloatMorphSkin, &VertexDecoderJitCache::Jit_PosFloatMorphSkin},
+	{Step_PosS8Morph, &VertexDecoderJitCache::Jit_PosS8Morph},
+	{Step_PosS16Morph, &VertexDecoderJitCache::Jit_PosS16Morph},
+	{Step_PosFloatMorph, &VertexDecoderJitCache::Jit_PosFloatMorph},
+	{Step_PosS8MorphSkin, &VertexDecoderJitCache::Jit_PosS8MorphSkin},
+	{Step_PosS16MorphSkin, &VertexDecoderJitCache::Jit_PosS16MorphSkin},
+	{Step_PosFloatMorphSkin, &VertexDecoderJitCache::Jit_PosFloatMorphSkin},
 
-	{&VertexDecoder::Step_Color8888, &VertexDecoderJitCache::Jit_Color8888},
-	{&VertexDecoder::Step_Color4444, &VertexDecoderJitCache::Jit_Color4444},
-	{&VertexDecoder::Step_Color565, &VertexDecoderJitCache::Jit_Color565},
-	{&VertexDecoder::Step_Color5551, &VertexDecoderJitCache::Jit_Color5551},
+	{Step_Color8888, &VertexDecoderJitCache::Jit_Color8888},
+	{Step_Color4444, &VertexDecoderJitCache::Jit_Color4444},
+	{Step_Color565, &VertexDecoderJitCache::Jit_Color565},
+	{Step_Color5551, &VertexDecoderJitCache::Jit_Color5551},
 
-	{&VertexDecoder::Step_Color8888Morph, &VertexDecoderJitCache::Jit_Color8888Morph},
-	{&VertexDecoder::Step_Color4444Morph, &VertexDecoderJitCache::Jit_Color4444Morph},
-	{&VertexDecoder::Step_Color565Morph, &VertexDecoderJitCache::Jit_Color565Morph},
-	{&VertexDecoder::Step_Color5551Morph, &VertexDecoderJitCache::Jit_Color5551Morph},
+	{Step_Color8888Morph, &VertexDecoderJitCache::Jit_Color8888Morph},
+	{Step_Color4444Morph, &VertexDecoderJitCache::Jit_Color4444Morph},
+	{Step_Color565Morph, &VertexDecoderJitCache::Jit_Color565Morph},
+	{Step_Color5551Morph, &VertexDecoderJitCache::Jit_Color5551Morph},
 };
 
 JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int32_t *jittedSize) {
@@ -206,17 +207,17 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
 
 	// Look for prescaled texcoord steps
 	for (int i = 0; i < dec.numSteps_; i++) {
-		if (dec.steps_[i] == &VertexDecoder::Step_TcU8Prescale ||
-			dec.steps_[i] == &VertexDecoder::Step_TcU16Prescale ||
-			dec.steps_[i] == &VertexDecoder::Step_TcU16DoublePrescale ||
-			dec.steps_[i] == &VertexDecoder::Step_TcFloatPrescale ||
-			dec.steps_[i] == &VertexDecoder::Step_TcU8PrescaleMorph ||
-			dec.steps_[i] == &VertexDecoder::Step_TcU16PrescaleMorph ||
-			dec.steps_[i] == &VertexDecoder::Step_TcU16DoublePrescaleMorph ||
-			dec.steps_[i] == &VertexDecoder::Step_TcFloatPrescaleMorph) {
+		if (dec.steps_[i] == Step_TcU8Prescale ||
+			dec.steps_[i] == Step_TcU16Prescale ||
+			dec.steps_[i] == Step_TcU16DoublePrescale ||
+			dec.steps_[i] == Step_TcFloatPrescale ||
+			dec.steps_[i] == Step_TcU8PrescaleMorph ||
+			dec.steps_[i] == Step_TcU16PrescaleMorph ||
+			dec.steps_[i] == Step_TcU16DoublePrescaleMorph ||
+			dec.steps_[i] == Step_TcFloatPrescaleMorph) {
 			prescaleStep = true;
 		}
-		if (dec.steps_[i] == &VertexDecoder::Step_PosFloatThrough) {
+		if (dec.steps_[i] == Step_PosFloatThrough) {
 			posThroughStep = true;
 		}
 	}
@@ -236,10 +237,10 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
 		FL(32, prescaleRegs.scale.v, tempReg1, 4);
 		FL(32, prescaleRegs.offset.u, tempReg1, 8);
 		FL(32, prescaleRegs.offset.v, tempReg1, 12);
-		if ((dec.VertexType() & GE_VTYPE_TC_MASK) == GE_VTYPE_TC_8BIT) {
+		if ((dec.fmt_ & GE_VTYPE_TC_MASK) == GE_VTYPE_TC_8BIT) {
 			FMUL(32, prescaleRegs.scale.u, prescaleRegs.scale.u, by128Reg);
 			FMUL(32, prescaleRegs.scale.v, prescaleRegs.scale.v, by128Reg);
-		} else if ((dec.VertexType() & GE_VTYPE_TC_MASK) == GE_VTYPE_TC_16BIT) {
+		} else if ((dec.fmt_ & GE_VTYPE_TC_MASK) == GE_VTYPE_TC_16BIT) {
 			RiscVReg multipler = g_DoubleTextureCoordinates ? fpScratchReg1 : by32768Reg;
 			if (g_DoubleTextureCoordinates) {
 				FADD(32, fpScratchReg1, by32768Reg, by32768Reg);
@@ -250,7 +251,7 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
 	}
 
 	if (dec_->morphcount > 1) {
-		uint32_t morphFlags = GetMorphValueUsage(dec.VertexType());
+		uint32_t morphFlags = GetMorphValueUsage(dec.fmt_);
 
 		auto storePremultiply = [&](RiscVReg factorReg, MorphValuesIndex index, int n) {
 			FMUL(32, fpScratchReg2, fpScratchReg1, factorReg);
@@ -315,14 +316,14 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
 			EndWrite();
 			// Reset the code ptr (effectively undoing what we generated) and return zero to indicate that we failed.
 			ResetCodePtr(GetOffset(start));
-			char temp[1024]{};
-			dec.ToString(temp, sizeof(temp), true);
-			WARN_LOG(Log::G3D, "Could not compile vertex decoder, failed at step %s: %s", GetStepFunctionName(dec.steps_[i]), temp);
+			char temp[1024];
+			vertex_decoder_describe(&dec, temp, sizeof(temp));
+			WARN_LOG(Log::G3D, "Could not compile vertex decoder, failed at step %s: %s", vertex_step_name(dec.steps_[i]), temp);
 			return nullptr;
 		}
 	}
 
-	ADDI(srcReg, srcReg, dec.VertexSize());
+	ADDI(srcReg, srcReg, dec.size);
 	ADDI(dstReg, dstReg, dec.decFmt.stride);
 	ADDI(counterReg, counterReg, -1);
 	BLT(R_ZERO, counterReg, loopStart);

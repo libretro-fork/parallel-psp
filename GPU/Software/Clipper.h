@@ -19,8 +19,6 @@
 
 #include "TransformUnit.h"
 
-struct PixelFuncID;
-struct SamplerID;
 
 class BinManager;
 

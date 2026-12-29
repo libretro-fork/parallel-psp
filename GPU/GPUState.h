@@ -1,41 +1,41 @@
-// Copyright (c) 2012- PPSSPP Project.
-
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 #pragma once
 
-// Note: GPU statistics are in GPU.h.
+/* The GE's registers and matrices, and what the core makes of them. GPU statistics are in GPU.h. */
 
-#include "ppsspp_config.h"
+#include <boolean.h>
+#include <retro_inline.h>
 
 #include "Common/CommonTypes.h"
-#include "Common/Swap.h"
+#include "Common/Serialize/Serializer.h"
 #include "GPU/GPU.h"
 #include "GPU/ge_constants.h"
-#include "GPU/Common/ShaderCommon.h"
-#include "Common/Math/lin/vec3.h"
+#include "GPU/Common/DirtyFlags.h"
 
-struct PointerWrap;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-struct GEState {
-	// Getting rid of this ugly union in favor of the accessor functions
-	// might be a good idea....
-	union {
+typedef struct GEState {
+	GE_UNNAMED union {
 		u32 cmdmem[256];
-		struct {
+		GE_UNNAMED struct {
 			u32 nop,
 				vaddr,
 				iaddr,
@@ -63,7 +63,7 @@ struct GEState {
 				lightEnable[4],
 				depthClipEnable,
 				cullfaceEnable,
-				textureMapEnable,  // 0x1E GE_CMD_TEXTUREMAPENABLE
+				textureMapEnable, /* 0x1E GE_CMD_TEXTUREMAPENABLE */
 				fogEnable,
 				ditherEnable,
 				alphaBlendEnable,
@@ -77,91 +77,91 @@ struct GEState {
 				pad03,
 				boneMatrixNumber,
 				boneMatrixData,
-				morphwgt[8], //dont use
+				morphwgt[8], /* dont use */
 				pad04[2],
 				patchdivision,
 				patchprimitive,
 				patchfacing,
 				pad04_a,
 
-				worldmtxnum,  // 0x3A
-				worldmtxdata, // 0x3B
-				viewmtxnum,   // 0x3C
-				viewmtxdata,  // 0x3D
-				projmtxnum,   // 0x3E
-				projmtxdata,  // 0x3F
-				texmtxnum,    // 0x40
-				texmtxdata,   // 0x41
+				worldmtxnum, /* 0x3A */
+				worldmtxdata, /* 0x3B */
+				viewmtxnum, /* 0x3C */
+				viewmtxdata, /* 0x3D */
+				projmtxnum, /* 0x3E */
+				projmtxdata, /* 0x3F */
+				texmtxnum, /* 0x40 */
+				texmtxdata, /* 0x41 */
 
-				viewportxscale,           // 0x42
-				viewportyscale,           // 0x43
-				viewportzscale,           // 0x44
-				viewportxcenter,           // 0x45
-				viewportycenter,           // 0x46
-				viewportzcenter,           // 0x47
-				texscaleu,            // 0x48
-				texscalev,            // 0x49
-				texoffsetu,           // 0x4A
-				texoffsetv,           // 0x4B
-				offsetx,              // 0x4C
-				offsety,              // 0x4D
+				viewportxscale, /* 0x42 */
+				viewportyscale, /* 0x43 */
+				viewportzscale, /* 0x44 */
+				viewportxcenter, /* 0x45 */
+				viewportycenter, /* 0x46 */
+				viewportzcenter, /* 0x47 */
+				texscaleu, /* 0x48 */
+				texscalev, /* 0x49 */
+				texoffsetu, /* 0x4A */
+				texoffsetv, /* 0x4B */
+				offsetx, /* 0x4C */
+				offsety, /* 0x4D */
 				pad111[2],
-				shademodel,           // 0x50
-				reversenormals,       // 0x51
+				shademodel, /* 0x50 */
+				reversenormals, /* 0x51 */
 				pad222,
-				materialupdate,       // 0x53
-				materialemissive,     // 0x54
-				materialambient,      // 0x55
-				materialdiffuse,      // 0x56
-				materialspecular,     // 0x57
-				materialalpha,        // 0x58
+				materialupdate, /* 0x53 */
+				materialemissive, /* 0x54 */
+				materialambient, /* 0x55 */
+				materialdiffuse, /* 0x56 */
+				materialspecular, /* 0x57 */
+				materialalpha, /* 0x58 */
 				pad333[2],
-				materialspecularcoef, // 0x5B
-				ambientcolor,         // 0x5C
-				ambientalpha,         // 0x5D
-				lmode,                // 0x5E      GE_CMD_LIGHTMODE
-				ltype[4],             // 0x5F-0x62 GE_CMD_LIGHTTYPEx
-				lpos[12],             // 0x63-0x6E
-				ldir[12],             // 0x6F-0x7A
-				latt[12],             // 0x7B-0x86
-				lconv[4],             // 0x87-0x8A
-				lcutoff[4],           // 0x8B-0x8E
-				lcolor[12],           // 0x8F-0x9A
-				cullmode,             // 0x9B
-				fbptr,                // 0x9C
-				fbwidth,              // 0x9D
-				zbptr,                // 0x9E
-				zbwidth,              // 0x9F
-				texaddr[8],           // 0xA0-0xA7
-				texbufwidth[8],       // 0xA8-0xAF
-				clutaddr,             // 0xB0
-				clutaddrupper,        // 0xB1
-				transfersrc,          // 0xB2
-				transfersrcw,         // 0xB3
-				transferdst,          // 0xB4
-				transferdstw,         // 0xB5
+				materialspecularcoef, /* 0x5B */
+				ambientcolor, /* 0x5C */
+				ambientalpha, /* 0x5D */
+				lmode, /* 0x5E      GE_CMD_LIGHTMODE */
+				ltype[4], /* 0x5F-0x62 GE_CMD_LIGHTTYPEx */
+				lpos[12], /* 0x63-0x6E */
+				ldir[12], /* 0x6F-0x7A */
+				latt[12], /* 0x7B-0x86 */
+				lconv[4], /* 0x87-0x8A */
+				lcutoff[4], /* 0x8B-0x8E */
+				lcolor[12], /* 0x8F-0x9A */
+				cullmode, /* 0x9B */
+				fbptr, /* 0x9C */
+				fbwidth, /* 0x9D */
+				zbptr, /* 0x9E */
+				zbwidth, /* 0x9F */
+				texaddr[8], /* 0xA0-0xA7 */
+				texbufwidth[8], /* 0xA8-0xAF */
+				clutaddr, /* 0xB0 */
+				clutaddrupper, /* 0xB1 */
+				transfersrc, /* 0xB2 */
+				transfersrcw, /* 0xB3 */
+				transferdst, /* 0xB4 */
+				transferdstw, /* 0xB5 */
 				padxxx[2],
-				texsize[8],           // 0xB8-BF
-				texmapmode,           // 0xC0
-				texshade,             // 0xC1
-				texmode,              // 0xC2 GE_CMD_TEXMODE
-				texformat,            // 0xC3
-				loadclut,             // 0xC4
-				clutformat,           // 0xC5
-				texfilter,            // 0xC6
-				texwrap,              // 0xC7
-				texlevel,             // 0xC8
-				texfunc,              // 0xC9
-				texenvcolor,          // 0xCA
-				texflush,             // 0xCB
-				texsync,              // 0xCC
-				fog1,                 // 0xCD
-				fog2,                 // 0xCE
-				fogcolor,             // 0xCF
-				texlodslope,          // 0xD0
-				padxxxxxx,            // 0xD1
-				framebufpixformat,    // 0xD2
-				clearmode,            // 0xD3 GE_CMD_CLEARMODE
+				texsize[8], /* 0xB8-BF */
+				texmapmode, /* 0xC0 */
+				texshade, /* 0xC1 */
+				texmode, /* 0xC2 GE_CMD_TEXMODE */
+				texformat, /* 0xC3 */
+				loadclut, /* 0xC4 */
+				clutformat, /* 0xC5 */
+				texfilter, /* 0xC6 */
+				texwrap, /* 0xC7 */
+				texlevel, /* 0xC8 */
+				texfunc, /* 0xC9 */
+				texenvcolor, /* 0xCA */
+				texflush, /* 0xCB */
+				texsync, /* 0xCC */
+				fog1, /* 0xCD */
+				fog2, /* 0xCE */
+				fogcolor, /* 0xCF */
+				texlodslope, /* 0xD0 */
+				padxxxxxx, /* 0xD1 */
+				framebufpixformat, /* 0xD2 */
+				clearmode, /* 0xD3 GE_CMD_CLEARMODE */
 				scissor1,
 				scissor2,
 				minz,
@@ -177,7 +177,7 @@ struct GEState {
 				blendfixa,
 				blendfixb,
 				dithmtx[4],
-				lop,                  // 0xE6
+				lop, /* 0xE6 */
 				zmsk,
 				pmskc,
 				pmska,
@@ -185,9 +185,9 @@ struct GEState {
 				transfersrcpos,
 				transferdstpos,
 				pad99,
-				transfersize,  // 0xEE
-				pad100,         // 0xEF
-				imm_vscx,        // 0xF0
+				transfersize, /* 0xEE */
+				pad100, /* 0xEF */
+				imm_vscx, /* 0xF0 */
 				imm_vscy,
 				imm_vscz,
 				imm_vtcs,
@@ -196,404 +196,881 @@ struct GEState {
 				imm_cv,
 				imm_ap,
 				imm_fc,
-				imm_scv;   // 0xF9
-				// In the unlikely case we ever add anything else here, don't forget to update the padding on the next line!
+				imm_scv; /* 0xF9 */
+				/* In the unlikely case we ever add anything else here, don't forget to update the padding on the next line! */
 			u32 pad05[0xFF- 0xF9];
 		};
 	};
 
-	// These are not directly mapped, instead these are loaded one-by-one through special commands.
-	// However, these are actual state, and can be read back.
-	float worldMatrix[12];  // 4x3
-	float viewMatrix[12];   // 4x3
-	float projMatrix[16];   // 4x4
-	float tgenMatrix[12];   // 4x3
-	float boneMatrix[12 * 8];  // Eight 4x3 bone matrices.
+	/* These are not directly mapped, instead these are loaded one-by-one through special commands.
+	 * However, these are actual state, and can be read back. */
+	float worldMatrix[12]; /* 4x3 */
+	float viewMatrix[12]; /* 4x3 */
+	float projMatrix[16]; /* 4x4 */
+	float tgenMatrix[12]; /* 4x3 */
+	float boneMatrix[12 * 8]; /* Eight 4x3 bone matrices. */
+} GEState;
 
-	// We ignore the high bits of the framebuffer in fbwidth - even 0x08000000 renders to vRAM.
-	// The top bits of mirroring are also not respected, so we mask them away.
-	u32 getFrameBufRawAddress() const { return fbptr & 0x1FFFF0; }
-	// 0x44000000 is uncached VRAM.
-	u32 getFrameBufAddress() const { return 0x44000000 | getFrameBufRawAddress(); }
-	GEBufferFormat FrameBufFormat() const { return static_cast<GEBufferFormat>(framebufpixformat & 3); }
-	int FrameBufStride() const { return fbwidth&0x7FC; }
-	u32 getDepthBufRawAddress() const { return zbptr & 0x1FFFF0; }
-	u32 getDepthBufAddress() const { return 0x44600000 | getDepthBufRawAddress(); }
-	int DepthBufStride() const { return zbwidth&0x7FC; }
+extern GEState gstate;
 
-	// Pixel Pipeline
-	bool isModeClear()   const { return clearmode & 1; }
-	bool isFogEnabled() const { return fogEnable & 1; }
+/* We ignore the high bits of the framebuffer in gstate.fbwidth - even 0x08000000 renders to vRAM.
+ * The top bits of mirroring are also not respected, so we mask them away. */
+static INLINE u32 gstate_frame_buf_raw_address(void)
+{
+	return gstate.fbptr & 0x1FFFF0;
+}
 
-	// Cull
-	bool isCullEnabled() const { return cullfaceEnable & 1; }
-	GECullMode getCullMode()   const { return (GECullMode)(cullmode & 1); }
+/* 0x44000000 is uncached VRAM. */
+static INLINE u32 gstate_frame_buf_address(void)
+{
+	return 0x44000000 | gstate_frame_buf_raw_address();
+}
 
-	// Color Mask
-	bool isClearModeColorMask() const { return (clearmode&0x100) != 0; }
-	bool isClearModeAlphaMask() const { return (clearmode&0x200) != 0; }
-	bool isClearModeDepthMask() const { return (clearmode&0x400) != 0; }
+static INLINE GEBufferFormat gstate_frame_buf_format(void)
+{
+	return (GEBufferFormat)(gstate.framebufpixformat & 3);
+}
 
-	// Blend
-	GEBlendSrcFactor getBlendFuncA() const { return (GEBlendSrcFactor)(blend & 0xF); }
-	GEBlendDstFactor getBlendFuncB() const { return (GEBlendDstFactor)((blend >> 4) & 0xF); }
-	u32 getFixA() const { return blendfixa & 0xFFFFFF; }
-	u32 getFixB() const { return blendfixb & 0xFFFFFF; }
-	GEBlendMode getBlendEq() const { return static_cast<GEBlendMode>((blend >> 8) & 0x7); }
-	bool isAlphaBlendEnabled() const { return alphaBlendEnable & 1; }
+static INLINE int gstate_frame_buf_stride(void)
+{
+	return gstate.fbwidth&0x7FC;
+}
 
-	// AntiAlias
-	bool isAntiAliasEnabled() const { return antiAliasEnable & 1; }
+static INLINE u32 gstate_depth_buf_raw_address(void)
+{
+	return gstate.zbptr & 0x1FFFF0;
+}
 
-	// Dither
-	bool isDitherEnabled() const { return ditherEnable & 1; }
-	int getDitherValue(int x, int y) const {
-		u8 raw = (dithmtx[y & 3] >> ((x & 3) * 4)) & 0xF;
-		// Apply sign extension to make 8-F negative, 0-7 positive.
-		return ((s8)(raw << 4)) >> 4;
-	}
+static INLINE u32 gstate_depth_buf_address(void)
+{
+	return 0x44600000 | gstate_depth_buf_raw_address();
+}
 
-	// Color Mask
-	u32 getColorMask() const { return (pmskc & 0xFFFFFF) | ((pmska & 0xFF) << 24); }
-	u8 getStencilWriteMask() const { return pmska & 0xFF; }
-	bool isLogicOpEnabled() const { return logicOpEnable & 1; }
-	GELogicOp getLogicOp() const { return static_cast<GELogicOp>(lop & 0xF); }
+static INLINE int gstate_depth_buf_stride(void)
+{
+	return gstate.zbwidth&0x7FC;
+}
 
-	// Depth Test
-	bool isDepthTestEnabled() const { return zTestEnable & 1; }
-	bool isDepthWriteEnabled() const { return !(zmsk & 1); }
-	GEComparison getDepthTestFunction() const { return static_cast<GEComparison>(ztestfunc & 0x7); }
-	u16 getDepthRangeMin() const { return minz & 0xFFFF; }
-	u16 getDepthRangeMax() const { return maxz & 0xFFFF; }
+/* Pixel Pipeline */
+static INLINE bool gstate_is_mode_clear(void)
+{
+	return gstate.clearmode & 1;
+}
 
-	// Stencil Test
-	bool isStencilTestEnabled() const { return stencilTestEnable & 1; }
-	GEComparison getStencilTestFunction() const { return static_cast<GEComparison>(stenciltest & 0x7); }
-	int getStencilTestRef() const { return (stenciltest>>8) & 0xFF; }
-	int getStencilTestMask() const { return (stenciltest>>16) & 0xFF; }
-	GEStencilOp getStencilOpSFail() const { return static_cast<GEStencilOp>(stencilop & 0x7); }
-	GEStencilOp getStencilOpZFail() const { return static_cast<GEStencilOp>((stencilop>>8) & 0x7); }
-	GEStencilOp getStencilOpZPass() const { return static_cast<GEStencilOp>((stencilop>>16) & 0x7); }
+static INLINE bool gstate_is_fog_enabled(void)
+{
+	return gstate.fogEnable & 1;
+}
 
-	// Alpha Test
-	bool isAlphaTestEnabled() const { return alphaTestEnable & 1; }
-	GEComparison getAlphaTestFunction() const { return static_cast<GEComparison>(alphatest & 0x7); }
-	int getAlphaTestRef() const { return (alphatest >> 8) & 0xFF; }
-	int getAlphaTestMask() const { return (alphatest >> 16) & 0xFF; }
+/* Cull */
+static INLINE bool gstate_is_cull_enabled(void)
+{
+	return gstate.cullfaceEnable & 1;
+}
 
-	// Color Test
-	bool isColorTestEnabled() const { return colorTestEnable & 1; }
-	GEComparison getColorTestFunction() const { return static_cast<GEComparison>(colortest & 0x3); }
-	u32 getColorTestRef() const { return colorref & 0xFFFFFF; }
-	u32 getColorTestMask() const { return colortestmask & 0xFFFFFF; }
+static INLINE GECullMode gstate_cull_mode(void)
+{
+	return (GECullMode)(gstate.cullmode & 1);
+}
 
-	// Texturing
-	// TODO: Verify getTextureAddress() alignment?
-	u32 getTextureAddress(int level) const { return (texaddr[level] & 0xFFFFF0) | ((texbufwidth[level] << 8) & 0x0F000000); }
-	int getTextureWidth(int level) const { return 1 << (texsize[level] & 0xf);}
-	int getTextureHeight(int level) const { return 1 << ((texsize[level] >> 8) & 0xf);}
-	u16 getTextureDimension(int level) const { return  texsize[level] & 0xf0f;}
-	GETexLevelMode getTexLevelMode() const { return static_cast<GETexLevelMode>(texlevel & 0x3); }
-	int getTexLevelOffset16() const { return (int)(s8)((texlevel >> 16) & 0xFF); }
-	bool isTextureMapEnabled() const { return textureMapEnable & 1; }
-	GETexFunc getTextureFunction() const { return static_cast<GETexFunc>(texfunc & 0x7); }
-	bool isColorDoublingEnabled() const { return (texfunc & 0x10000) != 0; }
-	bool isTextureAlphaUsed() const { return (texfunc & 0x100) != 0; }
-	GETextureFormat getTextureFormat() const { return static_cast<GETextureFormat>(texformat & 0xF); }
-	bool isTextureFormatIndexed() const { return (texformat & 4) != 0; } // GE_TFMT_CLUT4 - GE_TFMT_CLUT32 are 0b1xx.
-	int getTextureEnvColRGB() const { return texenvcolor & 0x00FFFFFF; }
-	u32 getClutAddress() const { return (clutaddr & 0x00FFFFF0) | ((clutaddrupper << 8) & 0x0F000000); }
-	int getClutLoadBytes() const { return getClutLoadBlocks() * 32; }
-	int getClutLoadBlocks() const {
-		// The PSP only supports 0x3F, but Misshitsu no Sacrifice has extra color data (see #15727.)
-		// 0x40 would be 0, which would be a no-op, so we allow it.
-		if ((loadclut & 0x7F) == 0x40)
-			return 0x40;
-		return loadclut & 0x3F;
-	}
-	GEPaletteFormat getClutPaletteFormat() const { return static_cast<GEPaletteFormat>(clutformat & 3); }
-	int getClutIndexShift() const { return (clutformat >> 2) & 0x1F; }
-	int getClutIndexMask() const { return (clutformat >> 8) & 0xFF; }
-	int getClutIndexStartPos() const { return ((clutformat >> 16) & 0x1F) << 4; }
-	u32 transformClutIndex(u32 index) const {
-		// We need to wrap any entries beyond the first 1024 bytes.
-		u32 mask = getClutPaletteFormat() == GE_CMODE_32BIT_ABGR8888 ? 0xFF : 0x1FF;
-		return ((index >> getClutIndexShift()) & getClutIndexMask()) | (getClutIndexStartPos() & mask);
-	}
-	bool isClutIndexSimple() const { return (clutformat & ~3) == 0xC500FF00; } // Meaning, no special mask, shift, or start pos.
-	bool isTextureSwizzled() const { return texmode & 1; }
-	bool isClutSharedForMipmaps() const { return (texmode & 0x100) == 0; }
-	bool isMipmapEnabled() const { return (texfilter & 4) != 0; }
-	bool isMipmapFilteringEnabled() const { return (texfilter & 2) != 0; }
-	bool isMinifyFilteringEnabled() const { return (texfilter & 1) != 0; }
-	bool isMagnifyFilteringEnabled() const { return (texfilter >> 8) & 1; }
-	int getTextureMaxLevel() const { return (texmode >> 16) & 0x7; }
-	float getTextureLodSlope() const { return getFloat24(texlodslope); }
+/* Color Mask */
+static INLINE bool gstate_is_clear_mode_color_mask(void)
+{
+	return (gstate.clearmode&0x100) != 0;
+}
 
-	// Lighting
-	bool isLightingEnabled() const { return lightingEnable & 1; }
-	bool isLightChanEnabled(int chan) const { return lightEnable[chan] & 1; }
-	GELightComputation getLightComputation(int chan) const { return static_cast<GELightComputation>(ltype[chan] & 0x3); }
-	bool isUsingPoweredDiffuseLight(int chan) const { return getLightComputation(chan) == GE_LIGHTCOMP_ONLYPOWDIFFUSE; }
-	bool isUsingSpecularLight(int chan) const { return getLightComputation(chan) == GE_LIGHTCOMP_BOTH; }
-	bool isUsingSecondaryColor() const { return lmode & 1; }
-	GELightType getLightType(int chan) const { return static_cast<GELightType>((ltype[chan] >> 8) & 3); }
-	bool isDirectionalLight(int chan) const { return getLightType(chan) == GE_LIGHTTYPE_DIRECTIONAL; }
-	bool isSpotLight(int chan) const { return getLightType(chan) >= GE_LIGHTTYPE_SPOT; }
-	GEShadeMode getShadeMode() const { return static_cast<GEShadeMode>(shademodel & 1); }
-	unsigned int getAmbientA() const { return ambientalpha&0xFF; }
-	unsigned int getAmbientRGBA() const { return (ambientcolor&0xFFFFFF) | ((ambientalpha&0xFF)<<24); }
-	unsigned int getMaterialUpdate() const { return materialupdate & 7; }
-	unsigned int getMaterialAmbientR() const { return materialambient&0xFF; }
-	unsigned int getMaterialAmbientG() const { return (materialambient>>8)&0xFF; }
-	unsigned int getMaterialAmbientB() const { return (materialambient>>16)&0xFF; }
-	unsigned int getMaterialAmbientA() const { return materialalpha&0xFF; }
-	unsigned int getMaterialAmbientRGBA() const { return (materialambient & 0x00FFFFFF) | (materialalpha << 24); }
-	unsigned int getMaterialDiffuse() const { return materialdiffuse & 0xffffff; }
-	unsigned int getMaterialEmissive() const { return materialemissive & 0xffffff; }
-	unsigned int getMaterialSpecular() const { return materialspecular & 0xffffff; }
-	float getMaterialSpecularCoef() const { return getFloat24(materialspecularcoef); }
-	unsigned int getLightAmbientColor(int chan) const { return lcolor[chan*3]&0xFFFFFF; }
-	unsigned int getDiffuseColor(int chan) const { return lcolor[1+chan*3]&0xFFFFFF; }
-	unsigned int getSpecularColor(int chan) const { return lcolor[2+chan*3]&0xFFFFFF; }
+static INLINE bool gstate_is_clear_mode_alpha_mask(void)
+{
+	return (gstate.clearmode&0x200) != 0;
+}
 
-	int getPatchDivisionU() const { return patchdivision & 0x7F; }
-	int getPatchDivisionV() const { return (patchdivision >> 8) & 0x7F; }
+static INLINE bool gstate_is_clear_mode_depth_mask(void)
+{
+	return (gstate.clearmode&0x400) != 0;
+}
 
-	// UV gen
-	GETexMapMode getUVGenMode() const { return static_cast<GETexMapMode>(texmapmode & 3);}   // 2 bits
-	GETexProjMapMode getUVProjMode() const { return static_cast<GETexProjMapMode>((texmapmode >> 8) & 3);}   // 2 bits
-	int getUVLS0() const { return texshade & 0x3; }  // 2 bits
-	int getUVLS1() const { return (texshade >> 8) & 0x3; }  // 2 bits
+/* Blend */
+static INLINE GEBlendSrcFactor gstate_blend_func_a(void)
+{
+	return (GEBlendSrcFactor)(gstate.blend & 0xF);
+}
 
-	bool isTexCoordClampedS() const { return texwrap & 1; }
-	bool isTexCoordClampedT() const { return (texwrap >> 8) & 1; }
+static INLINE GEBlendDstFactor gstate_blend_func_b(void)
+{
+	return (GEBlendDstFactor)((gstate.blend >> 4) & 0xF);
+}
 
-	int getScissorX1() const { return scissor1 & 0x3FF; }
-	int getScissorY1() const { return (scissor1 >> 10) & 0x3FF; }
-	int getScissorX2() const { return scissor2 & 0x3FF; }
-	int getScissorY2() const { return (scissor2 >> 10) & 0x3FF; }
+static INLINE u32 gstate_fix_a(void)
+{
+	return gstate.blendfixa & 0xFFFFFF;
+}
 
-	// When drawing, these registers do weird stuff. Must be set to 0 for normal behavior.
-	int getRegionRateX() const { return 0x100 + (region1 & 0x3FF); }
-	int getRegionRateY() const { return 0x100 + ((region1 >> 10) & 0x3FF); }
+static INLINE u32 gstate_fix_b(void)
+{
+	return gstate.blendfixb & 0xFFFFFF;
+}
 
-	// However when testing for bbox culling, these do act like X1/X2.
-	int getRegionX1() const { return (region1 & 0x3FF); }
-	int getRegionY1() const { return (region1 >> 10) & 0x3FF; }
-	int getRegionX2() const { return (region2 & 0x3FF); }
-	int getRegionY2() const { return (region2 >> 10) & 0x3FF; }
+static INLINE GEBlendMode gstate_blend_eq(void)
+{
+	return (GEBlendMode)((gstate.blend >> 8) & 0x7);
+}
 
-	bool isDepthClipEnabled() const { return depthClipEnable & 1; }
+static INLINE bool gstate_is_alpha_blend_enabled(void)
+{
+	return gstate.alphaBlendEnable & 1;
+}
 
-	// Note that the X1/Y1/Z1 here does not mean the upper-left corner, but half the dimensions. X2/Y2/Z2 are the center.
-	float getViewportXScale() const { return getFloat24(viewportxscale); }
-	float getViewportYScale() const { return getFloat24(viewportyscale); }
-	float getViewportZScale() const { return getFloat24(viewportzscale); }
-	// TODO: Rename to offset?
-	float getViewportXCenter() const { return getFloat24(viewportxcenter); }
-	float getViewportYCenter() const { return getFloat24(viewportycenter); }
-	float getViewportZCenter() const { return getFloat24(viewportzcenter); }
+/* AntiAlias */
+static INLINE bool gstate_is_anti_alias_enabled(void)
+{
+	return gstate.antiAliasEnable & 1;
+}
 
+/* Dither */
+static INLINE bool gstate_is_dither_enabled(void)
+{
+	return gstate.ditherEnable & 1;
+}
 
-	// Fixed 12.4 point.
-	int getOffsetX16() const { return offsetx & 0xFFFF; }
-	int getOffsetY16() const { return offsety & 0xFFFF; }
-	float getOffsetX() const { return (float)getOffsetX16() / 16.0f; }
-	float getOffsetY() const { return (float)getOffsetY16() / 16.0f; }
+static INLINE int gstate_dither_value(int x, int y)
+{
+	u8 raw = (gstate.dithmtx[y & 3] >> ((x & 3) * 4)) & 0xF;
+	/* Apply sign extension to make 8-F negative, 0-7 positive. */
+	return ((s8)(raw << 4)) >> 4;
+}
 
-	// Vertex type
-	bool isModeThrough() const { return (vertType & GE_VTYPE_THROUGH) != 0; }
-	bool areNormalsReversed() const { return reversenormals & 1; }
-	int getNumMorphWeights() const { return ((vertType & GE_VTYPE_MORPHCOUNT_MASK) >> GE_VTYPE_MORPHCOUNT_SHIFT) + 1; }
+/* Color Mask */
+static INLINE u32 gstate_color_mask(void)
+{
+	return (gstate.pmskc & 0xFFFFFF) | ((gstate.pmska & 0xFF) << 24);
+}
 
-	GEPatchPrimType getPatchPrimitiveType() const { return static_cast<GEPatchPrimType>(patchprimitive & 3); }
+static INLINE u8 gstate_stencil_write_mask(void)
+{
+	return gstate.pmska & 0xFF;
+}
 
-	// Transfers
-	u32 getTransferSrcAddress() const { return (transfersrc & 0xFFFFF0) | ((transfersrcw & 0xFF0000) << 8); }
-	// Bits 0xf800 are ignored, > 0x400 is treated as 0.
-	u32 getTransferSrcStride() const { int stride = transfersrcw & 0x7F8; return stride > 0x400 ? 0 : stride; }
-	int getTransferSrcX() const { return (transfersrcpos >> 0) & 0x3FF; }
-	int getTransferSrcY() const { return (transfersrcpos >> 10) & 0x3FF; }
-	u32 getTransferDstAddress() const { return (transferdst & 0xFFFFF0) | ((transferdstw & 0xFF0000) << 8); }
-	// Bits 0xf800 are ignored, > 0x400 is treated as 0.
-	u32 getTransferDstStride() const { int stride = transferdstw & 0x7F8; return stride > 0x400 ? 0 : stride; }
-	int getTransferDstX() const { return (transferdstpos >> 0) & 0x3FF; }
-	int getTransferDstY() const { return (transferdstpos >> 10) & 0x3FF; }
-	int getTransferWidth() const { return ((transfersize >> 0) & 0x3FF) + 1; }
-	int getTransferHeight() const { return ((transfersize >> 10) & 0x3FF) + 1; }
-	int getTransferBpp() const { return (transferstart & 1) ? 4 : 2; }
+static INLINE bool gstate_is_logic_op_enabled(void)
+{
+	return gstate.logicOpEnable & 1;
+}
 
-	void FastLoadBoneMatrix(u32 addr);
+static INLINE GELogicOp gstate_logic_op(void)
+{
+	return (GELogicOp)(gstate.lop & 0xF);
+}
 
-	// Real data in the context ends here
+/* Depth Test */
+static INLINE bool gstate_is_depth_test_enabled(void)
+{
+	return gstate.zTestEnable & 1;
+}
 
-	static void Reset();
-	void Save(u32_le *ptr);
-	void Restore(const u32_le *ptr);
-};
+static INLINE bool gstate_is_depth_write_enabled(void)
+{
+	return !(gstate.zmsk & 1);
+}
+
+static INLINE GEComparison gstate_depth_test_function(void)
+{
+	return (GEComparison)(gstate.ztestfunc & 0x7);
+}
+
+static INLINE u16 gstate_depth_range_min(void)
+{
+	return gstate.minz & 0xFFFF;
+}
+
+static INLINE u16 gstate_depth_range_max(void)
+{
+	return gstate.maxz & 0xFFFF;
+}
+
+/* Stencil Test */
+static INLINE bool gstate_is_stencil_test_enabled(void)
+{
+	return gstate.stencilTestEnable & 1;
+}
+
+static INLINE GEComparison gstate_stencil_test_function(void)
+{
+	return (GEComparison)(gstate.stenciltest & 0x7);
+}
+
+static INLINE int gstate_stencil_test_ref(void)
+{
+	return (gstate.stenciltest>>8) & 0xFF;
+}
+
+static INLINE int gstate_stencil_test_mask(void)
+{
+	return (gstate.stenciltest>>16) & 0xFF;
+}
+
+static INLINE GEStencilOp gstate_stencil_op_s_fail(void)
+{
+	return (GEStencilOp)(gstate.stencilop & 0x7);
+}
+
+static INLINE GEStencilOp gstate_stencil_op_z_fail(void)
+{
+	return (GEStencilOp)((gstate.stencilop>>8) & 0x7);
+}
+
+static INLINE GEStencilOp gstate_stencil_op_z_pass(void)
+{
+	return (GEStencilOp)((gstate.stencilop>>16) & 0x7);
+}
+
+/* Alpha Test */
+static INLINE bool gstate_is_alpha_test_enabled(void)
+{
+	return gstate.alphaTestEnable & 1;
+}
+
+static INLINE GEComparison gstate_alpha_test_function(void)
+{
+	return (GEComparison)(gstate.alphatest & 0x7);
+}
+
+static INLINE int gstate_alpha_test_ref(void)
+{
+	return (gstate.alphatest >> 8) & 0xFF;
+}
+
+static INLINE int gstate_alpha_test_mask(void)
+{
+	return (gstate.alphatest >> 16) & 0xFF;
+}
+
+/* Color Test */
+static INLINE bool gstate_is_color_test_enabled(void)
+{
+	return gstate.colorTestEnable & 1;
+}
+
+static INLINE GEComparison gstate_color_test_function(void)
+{
+	return (GEComparison)(gstate.colortest & 0x3);
+}
+
+static INLINE u32 gstate_color_test_ref(void)
+{
+	return gstate.colorref & 0xFFFFFF;
+}
+
+static INLINE u32 gstate_color_test_mask(void)
+{
+	return gstate.colortestmask & 0xFFFFFF;
+}
+
+/* Texturing
+ * TODO: Verify gstate_texture_address() alignment? */
+static INLINE u32 gstate_texture_address(int level)
+{
+	return (gstate.texaddr[level] & 0xFFFFF0) | ((gstate.texbufwidth[level] << 8) & 0x0F000000);
+}
+
+static INLINE int gstate_texture_width(int level)
+{
+	return 1 << (gstate.texsize[level] & 0xf);
+}
+
+static INLINE int gstate_texture_height(int level)
+{
+	return 1 << ((gstate.texsize[level] >> 8) & 0xf);
+}
+
+static INLINE u16 gstate_texture_dimension(int level)
+{
+	return  gstate.texsize[level] & 0xf0f;
+}
+
+static INLINE GETexLevelMode gstate_tex_level_mode(void)
+{
+	return (GETexLevelMode)(gstate.texlevel & 0x3);
+}
+
+static INLINE int gstate_tex_level_offset16(void)
+{
+	return (int)(s8)((gstate.texlevel >> 16) & 0xFF);
+}
+
+static INLINE bool gstate_is_texture_map_enabled(void)
+{
+	return gstate.textureMapEnable & 1;
+}
+
+static INLINE GETexFunc gstate_texture_function(void)
+{
+	return (GETexFunc)(gstate.texfunc & 0x7);
+}
+
+static INLINE bool gstate_is_color_doubling_enabled(void)
+{
+	return (gstate.texfunc & 0x10000) != 0;
+}
+
+static INLINE bool gstate_is_texture_alpha_used(void)
+{
+	return (gstate.texfunc & 0x100) != 0;
+}
+
+static INLINE GETextureFormat gstate_texture_format(void)
+{
+	return (GETextureFormat)(gstate.texformat & 0xF);
+}
+
+/* GE_TFMT_CLUT4 - GE_TFMT_CLUT32 are 0b1xx. */
+static INLINE bool gstate_is_texture_format_indexed(void)
+{
+	return (gstate.texformat & 4) != 0;
+}
+
+static INLINE int gstate_texture_env_col_rgb(void)
+{
+	return gstate.texenvcolor & 0x00FFFFFF;
+}
+
+static INLINE u32 gstate_clut_address(void)
+{
+	return (gstate.clutaddr & 0x00FFFFF0) | ((gstate.clutaddrupper << 8) & 0x0F000000);
+}
+
+static INLINE int gstate_clut_load_blocks(void)
+{
+	/* The PSP only supports 0x3F, but Misshitsu no Sacrifice has extra color data (see #15727.)
+	 * 0x40 would be 0, which would be a no-op, so we allow it. */
+	if ((gstate.loadclut & 0x7F) == 0x40)
+		return 0x40;
+	return gstate.loadclut & 0x3F;
+}
+
+static INLINE int gstate_clut_load_bytes(void)
+{
+	return gstate_clut_load_blocks() * 32;
+}
+
+static INLINE GEPaletteFormat gstate_clut_palette_format(void)
+{
+	return (GEPaletteFormat)(gstate.clutformat & 3);
+}
+
+static INLINE int gstate_clut_index_shift(void)
+{
+	return (gstate.clutformat >> 2) & 0x1F;
+}
+
+static INLINE int gstate_clut_index_mask(void)
+{
+	return (gstate.clutformat >> 8) & 0xFF;
+}
+
+static INLINE int gstate_clut_index_start_pos(void)
+{
+	return ((gstate.clutformat >> 16) & 0x1F) << 4;
+}
+
+static INLINE u32 gstate_transform_clut_index(u32 index)
+{
+	/* We need to wrap any entries beyond the first 1024 bytes. */
+	u32 mask = gstate_clut_palette_format() == GE_CMODE_32BIT_ABGR8888 ? 0xFF : 0x1FF;
+	return ((index >> gstate_clut_index_shift()) & gstate_clut_index_mask()) | (gstate_clut_index_start_pos() & mask);
+}
+
+/* Meaning, no special mask, shift, or start pos. */
+static INLINE bool gstate_is_clut_index_simple(void)
+{
+	return (gstate.clutformat & ~3) == 0xC500FF00;
+}
+
+static INLINE bool gstate_is_texture_swizzled(void)
+{
+	return gstate.texmode & 1;
+}
+
+static INLINE bool gstate_is_clut_shared_for_mipmaps(void)
+{
+	return (gstate.texmode & 0x100) == 0;
+}
+
+static INLINE bool gstate_is_mipmap_enabled(void)
+{
+	return (gstate.texfilter & 4) != 0;
+}
+
+static INLINE bool gstate_is_mipmap_filtering_enabled(void)
+{
+	return (gstate.texfilter & 2) != 0;
+}
+
+static INLINE bool gstate_is_minify_filtering_enabled(void)
+{
+	return (gstate.texfilter & 1) != 0;
+}
+
+static INLINE bool gstate_is_magnify_filtering_enabled(void)
+{
+	return (gstate.texfilter >> 8) & 1;
+}
+
+static INLINE int gstate_texture_max_level(void)
+{
+	return (gstate.texmode >> 16) & 0x7;
+}
+
+static INLINE float gstate_texture_lod_slope(void)
+{
+	return getFloat24(gstate.texlodslope);
+}
+
+/* Lighting */
+static INLINE bool gstate_is_lighting_enabled(void)
+{
+	return gstate.lightingEnable & 1;
+}
+
+static INLINE bool gstate_is_light_chan_enabled(int chan)
+{
+	return gstate.lightEnable[chan] & 1;
+}
+
+static INLINE GELightComputation gstate_light_computation(int chan)
+{
+	return (GELightComputation)(gstate.ltype[chan] & 0x3);
+}
+
+static INLINE bool gstate_is_using_powered_diffuse_light(int chan)
+{
+	return gstate_light_computation(chan) == GE_LIGHTCOMP_ONLYPOWDIFFUSE;
+}
+
+static INLINE bool gstate_is_using_specular_light(int chan)
+{
+	return gstate_light_computation(chan) == GE_LIGHTCOMP_BOTH;
+}
+
+static INLINE bool gstate_is_using_secondary_color(void)
+{
+	return gstate.lmode & 1;
+}
+
+static INLINE GELightType gstate_light_type(int chan)
+{
+	return (GELightType)((gstate.ltype[chan] >> 8) & 3);
+}
+
+static INLINE bool gstate_is_directional_light(int chan)
+{
+	return gstate_light_type(chan) == GE_LIGHTTYPE_DIRECTIONAL;
+}
+
+static INLINE bool gstate_is_spot_light(int chan)
+{
+	return gstate_light_type(chan) >= GE_LIGHTTYPE_SPOT;
+}
+
+static INLINE GEShadeMode gstate_shade_mode(void)
+{
+	return (GEShadeMode)(gstate.shademodel & 1);
+}
+
+static INLINE unsigned int gstate_ambient_a(void)
+{
+	return gstate.ambientalpha&0xFF;
+}
+
+static INLINE unsigned int gstate_ambient_rgba(void)
+{
+	return (gstate.ambientcolor&0xFFFFFF) | ((gstate.ambientalpha&0xFF)<<24);
+}
+
+static INLINE unsigned int gstate_material_update(void)
+{
+	return gstate.materialupdate & 7;
+}
+
+static INLINE unsigned int gstate_material_ambient_r(void)
+{
+	return gstate.materialambient&0xFF;
+}
+
+static INLINE unsigned int gstate_material_ambient_g(void)
+{
+	return (gstate.materialambient>>8)&0xFF;
+}
+
+static INLINE unsigned int gstate_material_ambient_b(void)
+{
+	return (gstate.materialambient>>16)&0xFF;
+}
+
+static INLINE unsigned int gstate_material_ambient_a(void)
+{
+	return gstate.materialalpha&0xFF;
+}
+
+static INLINE unsigned int gstate_material_ambient_rgba(void)
+{
+	return (gstate.materialambient & 0x00FFFFFF) | (gstate.materialalpha << 24);
+}
+
+static INLINE unsigned int gstate_material_diffuse(void)
+{
+	return gstate.materialdiffuse & 0xffffff;
+}
+
+static INLINE unsigned int gstate_material_emissive(void)
+{
+	return gstate.materialemissive & 0xffffff;
+}
+
+static INLINE unsigned int gstate_material_specular(void)
+{
+	return gstate.materialspecular & 0xffffff;
+}
+
+static INLINE float gstate_material_specular_coef(void)
+{
+	return getFloat24(gstate.materialspecularcoef);
+}
+
+static INLINE unsigned int gstate_light_ambient_color(int chan)
+{
+	return gstate.lcolor[chan*3]&0xFFFFFF;
+}
+
+static INLINE unsigned int gstate_diffuse_color(int chan)
+{
+	return gstate.lcolor[1+chan*3]&0xFFFFFF;
+}
+
+static INLINE unsigned int gstate_specular_color(int chan)
+{
+	return gstate.lcolor[2+chan*3]&0xFFFFFF;
+}
+
+static INLINE int gstate_patch_division_u(void)
+{
+	return gstate.patchdivision & 0x7F;
+}
+
+static INLINE int gstate_patch_division_v(void)
+{
+	return (gstate.patchdivision >> 8) & 0x7F;
+}
+
+/* UV gen */
+/* 2 bits */
+static INLINE GETexMapMode gstate_uv_gen_mode(void)
+{
+	return (GETexMapMode)(gstate.texmapmode & 3);
+}
+
+/* 2 bits */
+static INLINE GETexProjMapMode gstate_uv_proj_mode(void)
+{
+	return (GETexProjMapMode)((gstate.texmapmode >> 8) & 3);
+}
+
+/* 2 bits */
+static INLINE int gstate_uvls0(void)
+{
+	return gstate.texshade & 0x3;
+}
+
+/* 2 bits */
+static INLINE int gstate_uvls1(void)
+{
+	return (gstate.texshade >> 8) & 0x3;
+}
+
+static INLINE bool gstate_is_tex_coord_clamped_s(void)
+{
+	return gstate.texwrap & 1;
+}
+
+static INLINE bool gstate_is_tex_coord_clamped_t(void)
+{
+	return (gstate.texwrap >> 8) & 1;
+}
+
+static INLINE int gstate_scissor_x1(void)
+{
+	return gstate.scissor1 & 0x3FF;
+}
+
+static INLINE int gstate_scissor_y1(void)
+{
+	return (gstate.scissor1 >> 10) & 0x3FF;
+}
+
+static INLINE int gstate_scissor_x2(void)
+{
+	return gstate.scissor2 & 0x3FF;
+}
+
+static INLINE int gstate_scissor_y2(void)
+{
+	return (gstate.scissor2 >> 10) & 0x3FF;
+}
+
+/* When drawing, these registers do weird stuff. Must be set to 0 for normal behavior. */
+static INLINE int gstate_region_rate_x(void)
+{
+	return 0x100 + (gstate.region1 & 0x3FF);
+}
+
+static INLINE int gstate_region_rate_y(void)
+{
+	return 0x100 + ((gstate.region1 >> 10) & 0x3FF);
+}
+
+/* gstate.However when testing for bbox culling, these do act like X1/X2. */
+static INLINE int gstate_region_x1(void)
+{
+	return (gstate.region1 & 0x3FF);
+}
+
+static INLINE int gstate_region_y1(void)
+{
+	return (gstate.region1 >> 10) & 0x3FF;
+}
+
+static INLINE int gstate_region_x2(void)
+{
+	return (gstate.region2 & 0x3FF);
+}
+
+static INLINE int gstate_region_y2(void)
+{
+	return (gstate.region2 >> 10) & 0x3FF;
+}
+
+static INLINE bool gstate_is_depth_clip_enabled(void)
+{
+	return gstate.depthClipEnable & 1;
+}
+
+/* Note that the X1/Y1/Z1 gstate.here does not mean the upper-left corner, but half the dimensions. X2/Y2/Z2 are the center. */
+static INLINE float gstate_viewport_x_scale(void)
+{
+	return getFloat24(gstate.viewportxscale);
+}
+
+static INLINE float gstate_viewport_y_scale(void)
+{
+	return getFloat24(gstate.viewportyscale);
+}
+
+static INLINE float gstate_viewport_z_scale(void)
+{
+	return getFloat24(gstate.viewportzscale);
+}
+
+/* TODO: Rename to offset? */
+static INLINE float gstate_viewport_x_center(void)
+{
+	return getFloat24(gstate.viewportxcenter);
+}
+
+static INLINE float gstate_viewport_y_center(void)
+{
+	return getFloat24(gstate.viewportycenter);
+}
+
+static INLINE float gstate_viewport_z_center(void)
+{
+	return getFloat24(gstate.viewportzcenter);
+}
+
+/* Fixed 12.4 point. */
+static INLINE int gstate_offset_x16(void)
+{
+	return gstate.offsetx & 0xFFFF;
+}
+
+static INLINE int gstate_offset_y16(void)
+{
+	return gstate.offsety & 0xFFFF;
+}
+
+static INLINE float gstate_offset_x(void)
+{
+	return (float)gstate_offset_x16() / 16.0f;
+}
+
+static INLINE float gstate_offset_y(void)
+{
+	return (float)gstate_offset_y16() / 16.0f;
+}
+
+/* Vertex type */
+static INLINE bool gstate_is_mode_through(void)
+{
+	return (gstate.vertType & GE_VTYPE_THROUGH) != 0;
+}
+
+static INLINE bool gstate_are_normals_reversed(void)
+{
+	return gstate.reversenormals & 1;
+}
+
+static INLINE int gstate_num_morph_weights(void)
+{
+	return ((gstate.vertType & GE_VTYPE_MORPHCOUNT_MASK) >> GE_VTYPE_MORPHCOUNT_SHIFT) + 1;
+}
+
+static INLINE GEPatchPrimType gstate_patch_primitive_type(void)
+{
+	return (GEPatchPrimType)(gstate.patchprimitive & 3);
+}
+
+/* Transfers */
+static INLINE u32 gstate_transfer_src_address(void)
+{
+	return (gstate.transfersrc & 0xFFFFF0) | ((gstate.transfersrcw & 0xFF0000) << 8);
+}
+
+/* Bits 0xf800 are ignored, > 0x400 is treated as 0. */
+static INLINE u32 gstate_transfer_src_stride(void)
+{
+	int stride = gstate.transfersrcw & 0x7F8;
+	return stride > 0x400 ? 0 : stride;
+}
+
+static INLINE int gstate_transfer_src_x(void)
+{
+	return (gstate.transfersrcpos >> 0) & 0x3FF;
+}
+
+static INLINE int gstate_transfer_src_y(void)
+{
+	return (gstate.transfersrcpos >> 10) & 0x3FF;
+}
+
+static INLINE u32 gstate_transfer_dst_address(void)
+{
+	return (gstate.transferdst & 0xFFFFF0) | ((gstate.transferdstw & 0xFF0000) << 8);
+}
+
+/* Bits 0xf800 are ignored, > 0x400 is treated as 0. */
+static INLINE u32 gstate_transfer_dst_stride(void)
+{
+	int stride = gstate.transferdstw & 0x7F8;
+	return stride > 0x400 ? 0 : stride;
+}
+
+static INLINE int gstate_transfer_dst_x(void)
+{
+	return (gstate.transferdstpos >> 0) & 0x3FF;
+}
+
+static INLINE int gstate_transfer_dst_y(void)
+{
+	return (gstate.transferdstpos >> 10) & 0x3FF;
+}
+
+static INLINE int gstate_transfer_width(void)
+{
+	return ((gstate.transfersize >> 0) & 0x3FF) + 1;
+}
+
+static INLINE int gstate_transfer_height(void)
+{
+	return ((gstate.transfersize >> 10) & 0x3FF) + 1;
+}
+
+static INLINE int gstate_transfer_bpp(void)
+{
+	return (gstate.transferstart & 1) ? 4 : 2;
+}
+
+void gstate_fast_load_bone_matrix(u32 addr);
+void gstate_reset(void);
+/* The 512 words a game can save the state as */
+void gstate_save(u32 *ptr);
+void gstate_restore(const u32 *ptr);
 
 bool vertTypeIsSkinningEnabled(u32 vertType);
 
-inline constexpr int vertTypeGetNumBoneWeights(u32 vertType) { return 1 + ((vertType & GE_VTYPE_WEIGHTCOUNT_MASK) >> GE_VTYPE_WEIGHTCOUNT_SHIFT); }
+static INLINE int vertTypeGetNumBoneWeights(u32 vertType)
+{
+	return 1 + ((vertType & GE_VTYPE_WEIGHTCOUNT_MASK) >> GE_VTYPE_WEIGHTCOUNT_SHIFT);
+}
 
-// The rest is cached simplified/converted data for fast access.
-// Does not need to be saved when saving/restoring context.
-//
-// Lots of this, however, is actual emulator state which must be saved when savestating.
-// vertexAddr, indexAddr, offsetAddr for example.
+/* The rest is cached simplified/converted data for fast access.
+ * Does not need to be saved when saving/restoring context.
+ *
+ * Lots of this, however, is actual emulator state which must be saved when savestating.
+ * vertexAddr, indexAddr, offsetAddr for example. */
 
-struct UVScale {
+typedef struct UVScale {
 	float uScale, vScale;
 	float uOff, vOff;
-};
+} UVScale;
 
-#define FLAG_BIT(x) (u32)(1U << x)
+/* These flags are mainly to make sure that we make decisions on code path in a single
+ * location. Sometimes we need to take things into account in multiple places, it helps
+ * to centralize into flags like this. They're also fast to check since the cache line
+ * will be hot.
+ * NOTE: Do not forget to update the string array at the end of GPUState.cpp! */
+#define GPU_USE_DUALSOURCE_BLEND (1U << 0)
+#define GPU_USE_LIGHT_UBERSHADER (1U << 1)
+#define GPU_USE_FRAGMENT_TEST_CACHE (1U << 2)
+#define GPU_USE_VS_RANGE_CULLING (1U << 3)
+#define GPU_USE_BLEND_MINMAX (1U << 4)
+#define GPU_USE_LOGIC_OP (1U << 5)  /* Free bits: 6-7 */
+#define GPU_USE_ANISOTROPY (1U << 8)
+#define GPU_USE_CLEAR_RAM_HACK (1U << 9)  /* Free bit: 10-12 */
+#define GPU_USE_16BIT_FORMATS (1U << 13)
+#define GPU_USE_DEPTH_CLAMP (1U << 14)
+#define GPU_USE_SAMPLER_LOD_CONTROL (1U << 15)
+#define GPU_USE_DEPTH_TEXTURE (1U << 16)  /* Free bit: 17 */
+/* Free bit: 18 */
+#define GPU_USE_FRAMEBUFFER_ARRAYS (1U << 19)
+#define GPU_USE_FRAMEBUFFER_FETCH (1U << 20)
+#define GPU_USE_FULL_PRECISION_IN_FRAGMENT (1U << 21)  /* Required for the min-max/depthclamp in fragment shader stuff */
+#define GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT (1U << 22)
+#define GPU_ROUND_DEPTH_TO_16BIT (1U << 23)  /* Can be disabled either per game or if we use a real 16-bit depth buffer */
+#define GPU_USE_CLIP_DISTANCE (1U << 24)
+#define GPU_USE_CULL_DISTANCE (1U << 25)
+#define GPU_USE_SHADER_BLENDING (1U << 26)  /* This is set to false when skip buffer effects is enabled and GPU_USE_FRAMEBUFFER_FETCH is not. */
+#define GPU_USE_NONBUFFERED_FLIP (1U << 27)  /* We use a flip hack to pretend the coordinate system is right-side-up, except if buffered rendering is off. */
+#define GPU_USE_PRE_ROTATION (1U << 28)
+#define GPU_USE_SINGLE_PASS_STEREO (1U << 30)
+#define GPU_USE_SIMPLE_STEREO_PERSPECTIVE (1U << 31)
 
-// These flags are mainly to make sure that we make decisions on code path in a single
-// location. Sometimes we need to take things into account in multiple places, it helps
-// to centralize into flags like this. They're also fast to check since the cache line
-// will be hot.
-// NOTE: Do not forget to update the string array at the end of GPUState.cpp!
-enum : u32 {
-	GPU_USE_DUALSOURCE_BLEND = FLAG_BIT(0),
-	GPU_USE_LIGHT_UBERSHADER = FLAG_BIT(1),
-	GPU_USE_FRAGMENT_TEST_CACHE = FLAG_BIT(2),
-	GPU_USE_VS_RANGE_CULLING = FLAG_BIT(3),
-	GPU_USE_BLEND_MINMAX = FLAG_BIT(4),
-	GPU_USE_LOGIC_OP = FLAG_BIT(5),
-	// Free bits: 6-7
-	GPU_USE_ANISOTROPY = FLAG_BIT(8),
-	GPU_USE_CLEAR_RAM_HACK = FLAG_BIT(9),
-	// Free bit: 10-12
-	GPU_USE_16BIT_FORMATS = FLAG_BIT(13),
-	GPU_USE_DEPTH_CLAMP = FLAG_BIT(14),
-	GPU_USE_SAMPLER_LOD_CONTROL = FLAG_BIT(15),
-	GPU_USE_DEPTH_TEXTURE = FLAG_BIT(16),
-	// Free bit: 17
-	// Free bit: 18
-	GPU_USE_FRAMEBUFFER_ARRAYS = FLAG_BIT(19),
-	GPU_USE_FRAMEBUFFER_FETCH = FLAG_BIT(20),
-	GPU_USE_FULL_PRECISION_IN_FRAGMENT = FLAG_BIT(21),  // Required for the min-max/depthclamp in fragment shader stuff
-	GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT = FLAG_BIT(22),
-	GPU_ROUND_DEPTH_TO_16BIT = FLAG_BIT(23),  // Can be disabled either per game or if we use a real 16-bit depth buffer
-	GPU_USE_CLIP_DISTANCE = FLAG_BIT(24),
-	GPU_USE_CULL_DISTANCE = FLAG_BIT(25),
-	GPU_USE_SHADER_BLENDING = FLAG_BIT(26),  // This is set to false when skip buffer effects is enabled and GPU_USE_FRAMEBUFFER_FETCH is not.
-	GPU_USE_NONBUFFERED_FLIP = FLAG_BIT(27),  // We use a flip hack to pretend the coordinate system is right-side-up, except if buffered rendering is off.
-	GPU_USE_PRE_ROTATION = FLAG_BIT(28),
-	GPU_USE_SINGLE_PASS_STEREO = FLAG_BIT(30),
-	GPU_USE_SIMPLE_STEREO_PERSPECTIVE = FLAG_BIT(31),
-};
-
-struct KnownVertexBounds {
+typedef struct KnownVertexBounds {
 	u16 minU;
 	u16 minV;
 	u16 maxU;
 	u16 maxV;
-};
+} KnownVertexBounds;
 
-enum class SubmitType {
-	DRAW,
-	BEZIER,
-	SPLINE,
-};
+typedef enum SubmitType {
+	SUBMIT_DRAW,
+	SUBMIT_BEZIER,
+	SUBMIT_SPLINE
+} SubmitType;
 
-extern GEState gstate;
-
-struct GPUStateCache {
-	bool Use(u32 flags) const { return (useFlags_ & flags) != 0; } // Return true if ANY of flags are true.
-
-	u32 UseFlags() const { return useFlags_; }
-
-	uint64_t GetDirtyUniforms() { return dirty & DIRTY_ALL_UNIFORMS; }
-	void Dirty(u64 what) {
-		dirty |= what;
-	}
-	void CleanUniforms() {
-		dirty &= ~DIRTY_ALL_UNIFORMS;
-	}
-	void Clean(u64 what) {
-		dirty &= ~what;
-	}
-	bool IsDirty(u64 what) const {
-		return (dirty & what) != 0ULL;
-	}
-
-	void AdvanceVerts(u32 vertType, int count, int bytesRead) {
-		if ((vertType & GE_VTYPE_IDX_MASK) != GE_VTYPE_IDX_NONE) {
-			const int indexShift = ((vertType & GE_VTYPE_IDX_MASK) >> GE_VTYPE_IDX_SHIFT) - 1;
-			indexAddr += count << indexShift;
-		} else {
-			vertexAddr += bytesRead;
-		}
-	}
-
-	void SetTextureSolidAlpha(bool solidAlpha) {
-		if (solidAlpha != textureSolidAlpha) {
-			textureSolidAlpha = solidAlpha;
-			Dirty(DIRTY_FRAGMENTSHADER_STATE | DIRTY_TEX_ALPHA_MUL);
-		}
-	}
-	void SetNeedShaderTexclamp(bool need) {
-		if (need != needShaderTexClamp) {
-			needShaderTexClamp = need;
-			Dirty(DIRTY_FRAGMENTSHADER_STATE);
-			if (need)
-				Dirty(DIRTY_TEXCLAMP);
-		}
-	}
-	void SetTextureIs3D(bool is3D) {
-		if (is3D != curTextureIs3D) {
-			curTextureIs3D = is3D;
-			Dirty(DIRTY_FRAGMENTSHADER_STATE | (is3D ? DIRTY_MIPBIAS : 0));
-		}
-	}
-	void SetTextureIsArray(bool isArrayTexture) {  // VK only
-		if (textureIsArray != isArrayTexture) {
-			textureIsArray = isArrayTexture;
-			Dirty(DIRTY_FRAGMENTSHADER_STATE);
-		}
-	}
-	void SetTextureIsVideo(bool isVideo) {
-		textureIsVideo = isVideo;
-	}
-	void SetTextureIsFramebuffer(bool isFramebuffer) {
-		if (textureIsFramebuffer != isFramebuffer) {
-			textureIsFramebuffer = isFramebuffer;
-			Dirty(DIRTY_UVSCALEOFFSET);
-		} else if (isFramebuffer) {
-			// Always dirty if it's a framebuffer, since the uniform value depends both
-			// on the specified texture size and the bound texture size. Makes things easier.
-			// TODO: Look at this again later.
-			Dirty(DIRTY_UVSCALEOFFSET);
-		}
-	}
-	bool SetUseFlags(u32 newFlags);
-
-	// When checking for a single flag, use Use()/UseAll().
-	u32 GetUseFlags() const {
-		return useFlags_;
-	}
-
-private:
+typedef struct GPUStateCache {
 	u32 useFlags_;
-public:
 	u32 vertexAddr;
 	u32 indexAddr;
 	u32 offsetAddr;
 
 	uint64_t dirty;
 
-	bool usingDepth;  // For deferred depth copies.
+	bool usingDepth; /* For deferred depth copies. */
 	bool clearingDepth;
 
 	bool textureSolidAlpha;
 	bool vertexFullAlpha;
 
-	// The PSP CPU can only safely modify textures *between* syncs, so we can safely cache textures without
-	// rehashing until the next sync. So for each texture we keep track which sync index we actually updated
-	// it on.
+	/* The PSP CPU can only safely modify textures *between* syncs, so we can safely cache textures without
+	 * rehashing until the next sync. So for each texture we keep track which sync index we actually updated
+	 * it on. */
 	int textureSyncTimeDomain;
 
 	int skipDrawReason;
@@ -609,15 +1086,15 @@ public:
 	u32 curTextureWidth;
 	u32 curTextureHeight;
 	u32 actualTextureHeight;
-	// Only applied when needShaderTexClamp = true.
+	/* Only applied when needShaderTexClamp = true. */
 	int curTextureXOffset;
 	int curTextureYOffset;
 	bool curTextureIs3D;
 
-	// Cached 4x4 products of the matrices.
-	// Useful for culling and extracing the final Z from vertices (so we can check if clipping is needed).
-	// Most often, world changes the most.
-	// We recompute viewproj when view or proj changes, and worldviewproj when world, view, or proj changes.
+	/* Cached 4x4 products of the matrices.
+	 * Useful for culling and extracing the final Z from vertices (so we can check if clipping is needed).
+	 * Most often, world changes the most.
+	 * We recompute viewproj when view or proj changes, and worldviewproj when world, view, or proj changes. */
 	float viewproj[16];
 	float worldviewproj[16];
 	float cullMatrix[16];
@@ -626,55 +1103,162 @@ public:
 	KnownVertexBounds vertBounds;
 
 	GEBufferFormat framebufFormat;
-	// Some games use a very specific masking setup to draw into the alpha channel of a 4444 target using the blue channel of a 565 target.
-	// This is done because on PSP you can't write to destination alpha, other than stencil values, which can't be set from a texture.
-	// Examples of games that do this: Outrun, Split/Second.
-	// We detect this case and go into a special drawing mode.
+	/* Some games use a very specific masking setup to draw into the alpha channel of a 4444 target using the blue channel of a 565 target.
+	 * This is done because on PSP you can't write to destination alpha, other than stencil values, which can't be set from a texture.
+	 * Examples of games that do this: Outrun, Split/Second.
+	 * We detect this case and go into a special drawing mode. */
 	bool blueToAlpha;
 
-	// DST squared, used in Brave Story
+	/* DST squared, used in Brave Story */
 	bool dstSquared;
 
-	// TODO: These should be accessed from the current VFB object directly.
+	/* TODO: These should be accessed from the current VFB object directly. */
 	u32 curRTWidth;
 	u32 curRTHeight;
 	u32 curRTRenderWidth;
 	u32 curRTRenderHeight;
 
-	void SetCurRTOffset(int xoff, int yoff) {
-		if (xoff != curRTOffsetX || yoff != curRTOffsetY) {
-			curRTOffsetX = xoff;
-			curRTOffsetY = yoff;
-			Dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_FRAMEBUFFER_DIM);
-		}
-	}
 	int curRTOffsetX;
 	int curRTOffsetY;
 
-	// Set if we are doing hardware bezier/spline.
+	/* Set if we are doing hardware bezier/spline. */
 	SubmitType submitType;
 	int spline_num_points_u;
 
 	ShaderDepalMode shaderDepalMode;
 	GEBufferFormat depalTextureFormat;
-
-	void SetShaderDepal(ShaderDepalMode mode, GEBufferFormat texFormat = {}) {
-		if (mode != shaderDepalMode || (mode != ShaderDepalMode::OFF && texFormat != depalTextureFormat)) {
-			shaderDepalMode = mode;
-			depalTextureFormat = texFormat;
-			Dirty(DIRTY_FRAGMENTSHADER_STATE);
-		}
-	}
-
-	u32 getRelativeAddress(u32 data) const {
-		u32 baseExtended = ((gstate.base & 0x000F0000) << 8) | data;
-		return (offsetAddr + baseExtended) & 0x0FFFFFFF;
-	}
-	static void Reset();
-	void DoState(PointerWrap *p);
-};
-
-class GPUInterface;
-class GPUCommon;
+} GPUStateCache;
 
 extern GPUStateCache gstate_c;
+
+/* Return true if ANY of flags are true. */
+static INLINE bool gstate_c_use(u32 flags)
+{
+	return (gstate_c.useFlags_ & flags) != 0;
+}
+
+static INLINE u64 gstate_c_dirty_uniforms(void)
+{
+	return gstate_c.dirty & DIRTY_ALL_UNIFORMS;
+}
+
+static INLINE void gstate_c_dirty(u64 what)
+{
+	gstate_c.dirty |= what;
+}
+
+static INLINE void gstate_c_clean_uniforms(void)
+{
+	gstate_c.dirty &= ~DIRTY_ALL_UNIFORMS;
+}
+
+static INLINE void gstate_c_clean(u64 what)
+{
+	gstate_c.dirty &= ~what;
+}
+
+static INLINE bool gstate_c_is_dirty(u64 what)
+{
+	return (gstate_c.dirty & what) != 0ULL;
+}
+
+static INLINE void gstate_c_advance_verts(u32 vertType, int count, int bytesRead)
+{
+	if ((vertType & GE_VTYPE_IDX_MASK) != GE_VTYPE_IDX_NONE) {
+		const int indexShift = ((vertType & GE_VTYPE_IDX_MASK) >> GE_VTYPE_IDX_SHIFT) - 1;
+		gstate_c.indexAddr += count << indexShift;
+	} else {
+		gstate_c.vertexAddr += bytesRead;
+	}
+}
+
+static INLINE void gstate_c_set_texture_solid_alpha(bool solidAlpha)
+{
+	if (solidAlpha != gstate_c.textureSolidAlpha) {
+		gstate_c.textureSolidAlpha = solidAlpha;
+		gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE | DIRTY_TEX_ALPHA_MUL);
+	}
+}
+
+static INLINE void gstate_c_set_need_shader_texclamp(bool need)
+{
+	if (need != gstate_c.needShaderTexClamp) {
+		gstate_c.needShaderTexClamp = need;
+		gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
+		if (need)
+			gstate_c_dirty(DIRTY_TEXCLAMP);
+	}
+}
+
+static INLINE void gstate_c_set_texture_is3_d(bool is3D)
+{
+	if (is3D != gstate_c.curTextureIs3D) {
+		gstate_c.curTextureIs3D = is3D;
+		gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE | (is3D ? DIRTY_MIPBIAS : 0));
+	}
+}
+
+static INLINE void gstate_c_set_texture_is_array(bool isArrayTexture)
+{
+	if (gstate_c.textureIsArray != isArrayTexture) {
+		gstate_c.textureIsArray = isArrayTexture;
+		gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
+	}
+}
+
+static INLINE void gstate_c_set_texture_is_video(bool isVideo)
+{
+	gstate_c.textureIsVideo = isVideo;
+}
+
+static INLINE void gstate_c_set_texture_is_framebuffer(bool isFramebuffer)
+{
+	if (gstate_c.textureIsFramebuffer != isFramebuffer) {
+		gstate_c.textureIsFramebuffer = isFramebuffer;
+		gstate_c_dirty(DIRTY_UVSCALEOFFSET);
+	} else if (isFramebuffer) {
+		/* Always gstate_c.dirty if it's a framebuffer, since the uniform value depends both
+		 * on the specified texture size and the bound texture size. Makes things easier.
+		 * TODO: Look at this again later. */
+		gstate_c_dirty(DIRTY_UVSCALEOFFSET);
+	}
+}
+
+/* When checking for a single flag, use gstate_c_use()/UseAll(). */
+static INLINE u32 gstate_c_use_flags(void)
+{
+	return gstate_c.useFlags_;
+}
+
+static INLINE void gstate_c_set_cur_rt_offset(int xoff, int yoff)
+{
+	if (xoff != gstate_c.curRTOffsetX || yoff != gstate_c.curRTOffsetY) {
+		gstate_c.curRTOffsetX = xoff;
+		gstate_c.curRTOffsetY = yoff;
+		gstate_c_dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_FRAMEBUFFER_DIM);
+	}
+}
+
+static INLINE void gstate_c_set_shader_depal(ShaderDepalMode mode, GEBufferFormat texFormat)
+{
+	if (mode != gstate_c.shaderDepalMode || (mode != SHADER_DEPAL_OFF && texFormat != gstate_c.depalTextureFormat)) {
+		gstate_c.shaderDepalMode = mode;
+		gstate_c.depalTextureFormat = texFormat;
+		gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
+	}
+}
+
+static INLINE u32 gstate_c_relative_address(u32 data)
+{
+	u32 baseExtended = ((gstate.base & 0x000F0000) << 8) | data;
+	return (gstate_c.offsetAddr + baseExtended) & 0x0FFFFFFF;
+}
+
+/* Whether they changed since useFlagsChanged was cleared */
+bool gstate_c_set_use_flags(u32 newFlags);
+void gstate_c_reset(void);
+void gstate_c_do_state(PointerWrap *p);
+
+#ifdef __cplusplus
+}
+#endif

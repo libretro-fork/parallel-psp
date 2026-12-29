@@ -20,6 +20,7 @@
 #include <functional>
 #include "GPU/Software/DrawPixel.h"
 #include "GPU/Software/FuncId.h"
+#include "GPU/Software/RasterizerVec.h"
 #include "GPU/Software/Sampler.h"
 #include "GPU/Software/TransformUnit.h" // for DrawingCoords
 
@@ -60,11 +61,11 @@ enum class RasterizerStateFlags {
 ENUM_CLASS_BITOPS(RasterizerStateFlags);
 
 struct RasterizerState {
-	PixelFuncID pixelID;
-	SamplerID samplerID;
-	SingleFunc drawPixel;
-	Sampler::LinearFunc linear;
-	Sampler::NearestFunc nearest;
+	PixelFuncID pixelID{};
+	SamplerID samplerID{};
+	pixel_func_t drawPixel;
+	sample_func_t linear;
+	sample_func_t nearest;
 	uint32_t texaddr[8]{};
 	uint16_t texbufw[8]{};
 	const u8 *texptr[8]{};

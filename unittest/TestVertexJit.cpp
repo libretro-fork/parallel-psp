@@ -28,6 +28,7 @@
 #include <string>
 #include <vector>
 
+#include "Common/Common.h"
 #include "Common/CommonTypes.h"
 #include "Common/MemoryUtil.h"
 #include "Common/StringUtils.h"
@@ -51,12 +52,12 @@ public:
 		: dec_(nullptr), needsReset_(true), dstPos_(0), assertFailed_(false) {
 		src_ = new u8[BUFFER_SIZE];
 		dst_ = new u8[BUFFER_SIZE];
-		cache_ = new VertexDecoderJitCache();
+		vertex_jit_init();
 	}
 	~VertexDecoderTestHarness() {
 		delete [] src_;
 		delete [] dst_;
-		delete cache_;
+		vertex_jit_free();
 		delete dec_;
 	}
 
@@ -81,13 +82,13 @@ public:
 	void Execute(int vtype, int count, bool useJit) {
 		SetupExecute(vtype, useJit);
 
-		dec_->DecodeVerts(dst_, src_, &g_uvScale, count);
+		vertex_decoder_decode(dec_, dst_, src_, &g_uvScale, count);
 	}
 
 	double ExecuteTimed(int vtype, int count, bool useJit) {
 		SetupExecute(vtype, useJit);
 
-		return CallsPerSecond([&] { dec_->DecodeVerts(dst_, src_, &g_uvScale, count); }, 0.5, ROUNDS);
+		return CallsPerSecond([&] { vertex_decoder_decode(dec_, dst_, src_, &g_uvScale, count); }, 0.5, ROUNDS);
 	}
 
 	void Add8(u8 x) {
@@ -113,35 +114,35 @@ public:
 		Add8(w);
 	}
 
-	void Add16(u16_le x) {
+	void Add16(u16 x) {
 		if (needsReset_) {
 			Reset();
 		}
 		memcpy(src_ + srcPos_, &x, sizeof(x));
 		srcPos_ += sizeof(x);
 	}
-	void Add16(u16_le x, u16_le y) {
+	void Add16(u16 x, u16 y) {
 		Add16(x);
 		Add16(y);
 	}
-	void Add16(u16_le x, u16_le y, u16_le z) {
+	void Add16(u16 x, u16 y, u16 z) {
 		Add16(x);
 		Add16(y);
 		Add16(z);
 	}
 
-	void AddFloat(float_le x) {
+	void AddFloat(float x) {
 		if (needsReset_) {
 			Reset();
 		}
 		memcpy(src_ + srcPos_, &x, sizeof(x));
 		srcPos_ += sizeof(x);
 	}
-	void AddFloat(float_le x, float_le y) {
+	void AddFloat(float x, float y) {
 		AddFloat(x);
 		AddFloat(y);
 	}
-	void AddFloat(float_le x, float_le y, float_le z) {
+	void AddFloat(float x, float y, float z) {
 		AddFloat(x);
 		AddFloat(y);
 		AddFloat(z);
@@ -152,14 +153,14 @@ public:
 	}
 
 	u16 Get16() {
-		u16_le result;
+		u16 result;
 		memcpy(&result, dst_ + dstPos_, sizeof(result));
 		dstPos_ += sizeof(result);
 		return result;
 	}
 
 	float GetFloat() {
-		float_le result;
+		float result;
 		memcpy(&result, dst_ + dstPos_, sizeof(result));
 		dstPos_ += sizeof(result);
 		return result;
@@ -265,7 +266,7 @@ private:
 			delete dec_;
 		}
 		dec_ = new VertexDecoder();
-		dec_->SetVertexType(vtype, options_, useJit ? cache_ : nullptr);
+		vertex_decoder_set_type(dec_, vtype, &options_, useJit);
 		dstPos_ = 0;
 
 		needsReset_ = true;
@@ -273,7 +274,6 @@ private:
 
 	u8 *src_;
 	u8 *dst_;
-	VertexDecoderJitCache *cache_;
 	VertexDecoderOptions options_;
 	VertexDecoder *dec_;
 	int indexLowerBound_;
@@ -708,10 +708,10 @@ void FillVertexData(JitMatchRng &rng, const VertexDecoder &dec, u8 *src, int cou
 	auto fillScalars = [&](u8 *p, int n, int elemSize) {
 		for (int i = 0; i < n; i++) {
 			if (elemSize == 4) {
-				float_le f = rng.VertexFloat();
+				float f = rng.VertexFloat();
 				memcpy(p + i * 4, &f, 4);
 			} else if (elemSize == 2) {
-				u16_le v = (u16)rng.Next();
+				u16 v = (u16)rng.Next();
 				memcpy(p + i * 2, &v, 2);
 			} else {
 				p[i] = (u8)rng.Next();
@@ -727,7 +727,7 @@ void FillVertexData(JitMatchRng &rng, const VertexDecoder &dec, u8 *src, int cou
 				for (int w = 0; w < dec.nweights; w++) {
 					// Weights are normally 0..1ish; keep floats there so skinning stays sane.
 					if (sz == 4) {
-						float_le f = rng.Float(0.0f, 1.5f);
+						float f = rng.Float(0.0f, 1.5f);
 						memcpy(p + dec.weightoff + w * 4, &f, 4);
 					} else {
 						fillScalars(p + dec.weightoff + w * sz, 1, sz);
@@ -751,7 +751,7 @@ void FillVertexData(JitMatchRng &rng, const VertexDecoder &dec, u8 *src, int cou
 			specialPos[v] = (rng.Next() & 7) == 0;
 			if (specialPos[v]) {
 				static const float specials[] = { NAN, INFINITY, -INFINITY };
-				float_le f = specials[rng.Next() % 3];
+				float f = specials[rng.Next() % 3];
 				memcpy(src + v * dec.size + dec.posoff + (rng.Next() % 3) * 4, &f, 4);
 			}
 		}
@@ -766,15 +766,15 @@ void SkinTermMagnitudes(const VertexDecoder &dec, const u8 *vtx, bool pos, float
 	auto readScalar = [](const u8 *p, int type, int i) -> float {
 		switch (type) {
 		case 1: return fabsf((float)(s8)p[i] * (1.0f / 128.0f));
-		case 2: { s16_le s; memcpy(&s, p + i * 2, 2); return fabsf((float)(s16)s * (1.0f / 32768.0f)); }
-		default: { float_le f; memcpy(&f, p + i * 4, 4); return fabsf((float)f); }
+		case 2: { s16 s; memcpy(&s, p + i * 2, 2); return fabsf((float)(s16)s * (1.0f / 32768.0f)); }
+		default: { float f; memcpy(&f, p + i * 4, 4); return fabsf((float)f); }
 		}
 	};
 	auto readWeight = [](const u8 *p, int type, int i) -> float {
 		switch (type) {
 		case 1: return p[i] * (1.0f / 128.0f);
-		case 2: { u16_le w; memcpy(&w, p + i * 2, 2); return (u16)w * (1.0f / 32768.0f); }
-		default: { float_le f; memcpy(&f, p + i * 4, 4); return fabsf((float)f); }
+		case 2: { u16 w; memcpy(&w, p + i * 2, 2); return (u16)w * (1.0f / 32768.0f); }
+		default: { float f; memcpy(&f, p + i * 4, 4); return fabsf((float)f); }
 		}
 	};
 
@@ -814,12 +814,12 @@ struct JitMismatch {
 	// static, or MSVC treats these as captured references and won't use VERTS as an array bound.
 	static constexpr int VERTS = 32;
 	static constexpr int BUF_SIZE = 64 * 1024;
-	// Decode may overrun by a vertex plus 16 bytes, see DecodeVerts.
+	// Decode may overrun by a vertex plus 16 bytes, see vertex_decoder_decode().
 	u8 *src = (u8 *)AllocateAlignedMemory(BUF_SIZE, 16);
 	u8 *refOut = (u8 *)AllocateAlignedMemory(BUF_SIZE, 16);
 	u8 *jitOut = (u8 *)AllocateAlignedMemory(BUF_SIZE, 16);
 
-	VertexDecoderJitCache *cache = new VertexDecoderJitCache();
+	vertex_jit_init();
 	JitMatchRng rng;
 	std::map<std::string, JitMismatch> mismatches;
 	int formatsTested = 0;
@@ -833,16 +833,16 @@ struct JitMismatch {
 		const u32 vertTypeID = GetVertTypeID(vtype, uvGenMode);
 
 		VertexDecoder ref{};
-		ref.SetVertexType(vertTypeID, opts, nullptr);
-		// Without a cache, SetVertexType still installs the handwritten decoders for a couple of
+		vertex_decoder_set_type(&ref, vertTypeID, &opts, false);
+		// Without a compiler, this still installs the handwritten decoders for a couple of
 		// formats. The reference has to be the steps.
 		ref.jitted_ = nullptr;
 
-		if (cache->GetSpaceLeft() < 16384) {
-			cache->Clear();
+		if (vertex_jit_space_left() < 16384) {
+			vertex_jit_clear();
 		}
 		VertexDecoder jit{};
-		jit.SetVertexType(vertTypeID, opts, cache);
+		vertex_decoder_set_type(&jit, vertTypeID, &opts, true);
 		formatsTested++;
 		if (!jit.jitted_) {
 			return;
@@ -864,10 +864,10 @@ struct JitMismatch {
 		}
 		const UVScale uvScale{ rng.Float24(-2.0f, 2.0f), rng.Float24(-2.0f, 2.0f), rng.Float24(-1.0f, 1.0f), rng.Float24(-1.0f, 1.0f) };
 
-		const int srcBytes = ref.VertexSize() * VERTS;
+		const int srcBytes = ref.size * VERTS;
 		// Only plain float positions are cleaned of NaN and infinity (see Step_PosFloat).
 		bool specialPos[VERTS]{};
-		FillVertexData(rng, ref, src, VERTS, posStep == &VertexDecoder::Step_PosFloat ? specialPos : nullptr);
+		FillVertexData(rng, ref, src, VERTS, posStep == Step_PosFloat ? specialPos : nullptr);
 
 		const KnownVertexBounds initialBounds{ 0xFFFF, 0xFFFF, 0, 0 };
 		memset(refOut, 0, BUF_SIZE);
@@ -875,23 +875,23 @@ struct JitMismatch {
 		gstate_c.vertBounds = initialBounds;
 		// Vary the count a little, so the decoders' leftover-vertex paths get used too.
 		const int numVerts = VERTS - (formatsTested & 3);
-		ref.DecodeVerts(refOut, src, &uvScale, numVerts);
+		vertex_decoder_decode(&ref, refOut, src, &uvScale, numVerts);
 		const bool refFullAlpha = gstate_c.vertexFullAlpha;
 		const KnownVertexBounds refBounds = gstate_c.vertBounds;
 
 		memset(jitOut, 0, BUF_SIZE);
 		gstate_c.vertexFullAlpha = true;
 		gstate_c.vertBounds = initialBounds;
-		jit.DecodeVerts(jitOut, src, &uvScale, numVerts);
+		vertex_decoder_decode(&jit, jitOut, src, &uvScale, numVerts);
 		const bool jitFullAlpha = gstate_c.vertexFullAlpha;
 		const KnownVertexBounds jitBounds = gstate_c.vertBounds;
 
 		char fmtDesc[256]{};
-		ref.ToString(fmtDesc, sizeof(fmtDesc), true);
-		const char *kind = cache->IsInSpace((const u8 *)jit.jitted_) ? "jit" : "handwritten";
+		vertex_decoder_describe(&ref, fmtDesc, sizeof(fmtDesc));
+		const char *kind = vertex_jit_has((const u8 *)jit.jitted_) ? "jit" : "handwritten";
 
 		auto record = [&](const char *what, StepFunction step, int badVerts, const std::string &detail) {
-			std::string key = StringFromFormat("%-4s %-11s %s", what, kind, step ? GetStepFunctionName(step) : "-");
+			std::string key = StringFromFormat("%-4s %-11s %s", what, kind, step ? vertex_step_name(step) : "-");
 			JitMismatch &m = mismatches[key];
 			if (m.formats == 0) {
 				m.example = StringFromFormat("%08x %s morph=%d uvgen=%d dbl=%d expand8=%d: %s", vertTypeID, fmtDesc, ref.morphcount, uvGenMode, (int)doubleTexCoords, (int)expand8BitNormals, detail.c_str());
@@ -958,7 +958,7 @@ struct JitMismatch {
 				}
 				if (skinned && fmt == DEC_FLOAT_3) {
 					float terms[3];
-					SkinTermMagnitudes(ref, src + v * ref.VertexSize(), skinnedPos, terms);
+					SkinTermMagnitudes(ref, src + v * ref.size, skinnedPos, terms);
 					bool close = true;
 					for (int c = 0; c < 3; c++) {
 						float fr, fj;
@@ -1012,7 +1012,7 @@ struct JitMismatch {
 			record("fullAlpha", colStep, 0, StringFromFormat("steps %d vs jit %d", (int)refFullAlpha, (int)jitFullAlpha));
 		}
 		// TODO: Only the steps track bounds for float UVs in through mode. Undecided which way to go.
-		if (tcStep != &VertexDecoder::Step_TcFloatThrough && memcmp(&refBounds, &jitBounds, sizeof(refBounds)) != 0) {
+		if (tcStep != Step_TcFloatThrough && memcmp(&refBounds, &jitBounds, sizeof(refBounds)) != 0) {
 			record("bounds", tcStep, 0, StringFromFormat("steps %d,%d-%d,%d vs jit %d,%d-%d,%d",
 				refBounds.minU, refBounds.minV, refBounds.maxU, refBounds.maxV, jitBounds.minU, jitBounds.minV, jitBounds.maxU, jitBounds.maxV));
 		}
@@ -1054,7 +1054,7 @@ struct JitMismatch {
 	}
 
 	g_DoubleTextureCoordinates = savedDoubleTexCoords;
-	delete cache;
+	vertex_jit_free();
 	FreeAlignedMemory(src);
 	FreeAlignedMemory(refOut);
 	FreeAlignedMemory(jitOut);
@@ -1084,12 +1084,13 @@ static bool TestVertexJitFarAway() {
 			munmap(piece, PIECE);
 		}
 	}
-	VertexDecoderJitCache *cache = new VertexDecoderJitCache();
-	// Measured from where the code goes
-	cache->BeginWrite(64);
-	const bool isFar = !RipAccessible(&here);
-	cache->EndWrite();
-	delete cache;
+	vertex_jit_init();
+	VertexDecoder away;
+	const VertexDecoderOptions options{};
+	vertex_decoder_set_type(&away, GE_VTYPE_COL_565 | GE_VTYPE_POS_FLOAT, &options, true);
+	const s64 distance = (s64)((intptr_t)away.jitted_ - (intptr_t)&here);
+	const bool isFar = distance != (s32)distance;
+	vertex_jit_free();
 	const bool pass = TestVertexJitMatchesSteps();
 	for (void *piece : taken) {
 		munmap(piece, PIECE);

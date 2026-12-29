@@ -1,252 +1,160 @@
-// Copyright (c) 2021- PPSSPP Project.
-
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Copyright (c) 2021- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 #pragma once
 
-#include <string>
-#include <algorithm>
-#include <cstdint>
-#include <functional>
+/* What kind of pixels and texels are drawn, and with that which function draws them */
 
+#include <stddef.h>
+
+#include "Common/CommonTypes.h"
 #include "GPU/ge_constants.h"
 
-// 0-10 match GEBlendSrcFactor/GEBlendDstFactor.
-enum class PixelBlendFactor {
-	OTHERCOLOR,
-	INVOTHERCOLOR,
-	SRCALPHA,
-	INVSRCALPHA,
-	DSTALPHA,
-	INVDSTALPHA,
-	DOUBLESRCALPHA,
-	DOUBLEINVSRCALPHA,
-	DOUBLEDSTALPHA,
-	DOUBLEINVDSTALPHA,
-	FIX,
-	// These are invented, but common FIX values.
-	ZERO,
-	ONE,
-};
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-#pragma pack(push, 1)
+/* 0 to 10 are those of GEBlendSrcFactor and GEBlendDstFactor. */
+typedef enum PixelBlendFactor {
+	PIXEL_BLEND_OTHERCOLOR,
+	PIXEL_BLEND_INVOTHERCOLOR,
+	PIXEL_BLEND_SRCALPHA,
+	PIXEL_BLEND_INVSRCALPHA,
+	PIXEL_BLEND_DSTALPHA,
+	PIXEL_BLEND_INVDSTALPHA,
+	PIXEL_BLEND_DOUBLESRCALPHA,
+	PIXEL_BLEND_DOUBLEINVSRCALPHA,
+	PIXEL_BLEND_DOUBLEDSTALPHA,
+	PIXEL_BLEND_DOUBLEINVDSTALPHA,
+	PIXEL_BLEND_FIX,
+	/* These are invented, but common FIX values. */
+	PIXEL_BLEND_ZERO,
+	PIXEL_BLEND_ONE
+} PixelBlendFactor;
 
-struct PixelFuncID {
-	PixelFuncID() {
-	}
-
-	struct {
-		// Warning: these are not hashed or compared for equal.  Just cached values.
-		uint32_t colorWriteMask{};
-		int8_t ditherMatrix[16]{};
-		uint32_t fogColor;
+typedef struct PixelFuncID {
+	/* Not part of what makes two the same: values for the functions, only some of which are set if they are needed */
+	struct
+	{
+		u32 colorWriteMask;
+		s8 ditherMatrix[16];
+		u32 fogColor;
 		int minz;
 		int maxz;
-		uint16_t framebufStride;
-		uint16_t depthbufStride;
-		GELogicOp logicOp;
-		uint8_t stencilRef;
-		uint8_t stencilTestMask;
-		uint8_t alphaTestMask;
-		GEComparison colorTestFunc;
-		uint32_t colorTestMask;
-		uint32_t colorTestRef;
-		uint32_t alphaBlendSrc;
-		uint32_t alphaBlendDst;
+		u16 framebufStride;
+		u16 depthbufStride;
+		u8 logicOp;
+		u8 colorTestFunc;
+		u8 stencilRef;
+		u8 stencilTestMask;
+		u8 alphaTestMask;
+		u32 colorTestMask;
+		u32 colorTestRef;
+		u32 alphaBlendSrc;
+		u32 alphaBlendDst;
 	} cached;
 
-	union {
-		uint64_t fullKey{};
-		struct {
-			bool clearMode : 1;
-			// Reused as ColorClear.
-			bool colorTest : 1;
-			// Reused as StencilClear.
-			bool stencilTest : 1;
-			// Reused as DepthClear.
-			bool depthWrite : 1;
-			bool applyDepthRange : 1;
-			// If alpha testing is disabled, set to GE_COMP_ALWAYS.
-			uint8_t alphaTestFunc : 3;
-			// If depth testing is disabled, set to GE_COMP_ALWAYS.
-			uint8_t depthTestFunc : 3;
-			uint8_t stencilTestFunc : 3;
-			uint8_t fbFormat : 2;
-			// 16 bits before alphaTestRef.
-			uint8_t alphaTestRef : 8;
-			uint8_t stencilTestRef : 8;
-			// 32 bits before alphaBlend.
-			bool alphaBlend : 1;
-			uint8_t alphaBlendEq : 3;
-			uint8_t alphaBlendSrc : 4;
-			uint8_t alphaBlendDst : 4;
-			// Meaning: alphaTestMask != 0xFF
-			bool hasAlphaTestMask : 1;
-			// Meaning: stencilTestMask != 0xFF
-			bool hasStencilTestMask : 1;
-			bool dithering : 1;
-			bool applyLogicOp : 1;
-			// 48 bits before applyFog.
-			bool applyFog : 1;
-			// Meaning: fb_stride == 512 && z_stride == 512
-			bool useStandardStride : 1;
-			// Meaning: maskRGB != 0 || maskA != 0
-			bool applyColorWriteMask : 1;
-			uint8_t sFail : 3;
-			uint8_t zFail : 3;
-			uint8_t zPass : 3;
-			bool earlyZChecks : 1;
-			// 61 bits, 3 free.
+	GE_UNNAMED union
+	{
+		u64 fullKey;
+		GE_UNNAMED struct
+		{
+			unsigned int clearMode : 1;
+			unsigned int colorTest : 1;                  /* In clear mode: whether color is written */
+			unsigned int stencilTest : 1;                /* In clear mode: whether stencil is written */
+			unsigned int depthWrite : 1;                 /* In clear mode as well */
+			unsigned int applyDepthRange : 1;
+			unsigned int alphaTestFunc : 3;              /* GE_COMP_ALWAYS if alpha testing is disabled */
+			unsigned int depthTestFunc : 3;              /* GE_COMP_ALWAYS if depth testing is disabled */
+			unsigned int stencilTestFunc : 3;
+			unsigned int fbFormat : 2;
+			unsigned int alphaTestRef : 8;
+			unsigned int stencilTestRef : 8;
+			/* The second 32 bits, of which 3 are free */
+			unsigned int alphaBlend : 1;
+			unsigned int alphaBlendEq : 3;
+			unsigned int alphaBlendSrc : 4;              /* PixelBlendFactor */
+			unsigned int alphaBlendDst : 4;
+			unsigned int hasAlphaTestMask : 1;           /* alphaTestMask != 0xFF */
+			unsigned int hasStencilTestMask : 1;         /* stencilTestMask != 0xFF */
+			unsigned int dithering : 1;
+			unsigned int applyLogicOp : 1;
+			unsigned int applyFog : 1;
+			unsigned int useStandardStride : 1;          /* fb_stride == 512 && z_stride == 512 */
+			unsigned int applyColorWriteMask : 1;        /* maskRGB != 0 || maskA != 0 */
+			unsigned int sFail : 3;
+			unsigned int zFail : 3;
+			unsigned int zPass : 3;
+			unsigned int earlyZChecks : 1;
 		};
 	};
+} PixelFuncID;
 
-	bool ColorClear() const {
-		return colorTest;
-	}
-	bool StencilClear() const {
-		return stencilTest;
-	}
-	bool DepthClear() const {
-		return depthWrite;
-	}
-
-	GEComparison AlphaTestFunc() const {
-		return GEComparison(alphaTestFunc);
-	}
-	GEComparison DepthTestFunc() const {
-		return GEComparison(depthTestFunc);
-	}
-	GEComparison StencilTestFunc() const {
-		return GEComparison(stencilTestFunc);
-	}
-
-	GEBufferFormat FBFormat() const {
-		return GEBufferFormat(fbFormat);
-	}
-
-	GEBlendMode AlphaBlendEq() const {
-		return GEBlendMode(alphaBlendEq);
-	}
-	PixelBlendFactor AlphaBlendSrc() const {
-		return PixelBlendFactor(alphaBlendSrc);
-	}
-	PixelBlendFactor AlphaBlendDst() const {
-		return PixelBlendFactor(alphaBlendDst);
-	}
-
-	GEStencilOp SFail() const {
-		return GEStencilOp(sFail);
-	}
-	GEStencilOp ZFail() const {
-		return GEStencilOp(zFail);
-	}
-	GEStencilOp ZPass() const {
-		return GEStencilOp(zPass);
-	}
-
-	bool operator == (const PixelFuncID &other) const {
-		return fullKey == other.fullKey;
-	}
-};
-
-#pragma pack(pop)
-
-struct SamplerID {
-	SamplerID() : fullKey(0) {
-	}
-
-	struct {
-		struct {
-			uint16_t w;
-			uint16_t h;
+typedef struct SamplerID {
+	struct
+	{
+		struct
+		{
+			u16 w;
+			u16 h;
 		} sizes[8];
-		uint32_t texBlendColor;
-		uint32_t clutFormat;
-		union {
-			const uint8_t *clut;
-			const uint16_t *clut16;
-			const uint32_t *clut32;
-		};
+		u32 texBlendColor;
+		u32 clutFormat;
+		/* 32 bits a color or 16, as clutfmt says */
+		const u8 *clut;
 	} cached;
 
-	uint32_t pad;
-
-	union {
-		uint32_t fullKey;
-		struct {
-			uint8_t texfmt : 4;
-			uint8_t clutfmt : 2;
-			bool clampS : 1;
-			bool clampT : 1;
-			bool swizzle : 1;
-			bool useSharedClut : 1;
-			bool hasClutMask : 1;
-			bool hasClutShift : 1;
-			bool hasClutOffset : 1;
-			bool hasInvalidPtr : 1;
-			bool overReadSafe : 1;
-			bool useStandardBufw : 1;
-			uint8_t width0Shift : 4;
-			uint8_t height0Shift : 4;
-			uint8_t texFunc : 3;
-			bool useTextureAlpha : 1;
-			bool useColorDoubling : 1;
-			bool hasAnyMips : 1;
-			bool linear : 1;
-			bool fetch : 1;
+	GE_UNNAMED union
+	{
+		u32 fullKey;
+		GE_UNNAMED struct
+		{
+			unsigned int texfmt : 4;
+			unsigned int clutfmt : 2;
+			unsigned int clampS : 1;
+			unsigned int clampT : 1;
+			unsigned int swizzle : 1;
+			unsigned int useSharedClut : 1;
+			unsigned int hasClutMask : 1;
+			unsigned int hasClutShift : 1;
+			unsigned int hasClutOffset : 1;
+			unsigned int hasInvalidPtr : 1;
+			unsigned int overReadSafe : 1;
+			unsigned int useStandardBufw : 1;
+			unsigned int width0Shift : 4;
+			unsigned int height0Shift : 4;
+			unsigned int texFunc : 3;
+			unsigned int useTextureAlpha : 1;
+			unsigned int useColorDoubling : 1;
+			unsigned int hasAnyMips : 1;
+			unsigned int linear : 1;
+			unsigned int fetch : 1;
 		};
 	};
+} SamplerID;
 
-	GETextureFormat TexFmt() const {
-		return GETextureFormat(texfmt);
-	}
+void compute_pixel_func_id(PixelFuncID *id);
+void compute_sampler_id(SamplerID *id);
 
-	GEPaletteFormat ClutFmt() const {
-		return GEPaletteFormat(clutfmt);
-	}
+/* In words. It starts with INVALID if there is no such state. */
+#define SOFT_DESC_SIZE 256
+void describe_pixel_func_id(const PixelFuncID *id, char *desc, size_t size);
+void describe_sampler_id(const SamplerID *id, char *desc, size_t size);
 
-	GETexFunc TexFunc() const {
-		return GETexFunc(texFunc);
-	}
-
-	bool operator == (const SamplerID &other) const {
-		return fullKey == other.fullKey;
-	}
-};
-
-namespace std {
-
-template <>
-struct hash<PixelFuncID> {
-	std::size_t operator()(const PixelFuncID &k) const {
-		return hash<uint64_t>()(k.fullKey);
-	}
-};
-
-template <>
-struct hash<SamplerID> {
-	std::size_t operator()(const SamplerID &k) const {
-		return hash<uint32_t>()(k.fullKey);
-	}
-};
-
-};
-
-void ComputePixelFuncID(PixelFuncID *id);
-std::string DescribePixelFuncID(const PixelFuncID &id);
-
-void ComputeSamplerID(SamplerID *id);
-std::string DescribeSamplerID(const SamplerID &id);
+#ifdef __cplusplus
+}
+#endif

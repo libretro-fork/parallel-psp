@@ -60,7 +60,7 @@ bool IsDepthTestEffectivelyDisabled();
 bool IsStencilTestOutputDisabled();
 
 inline bool CanForceBilinear(const GEState &gstate) {
-	return ((!gstate.isColorTestEnabled() || IsColorTestTriviallyTrue()) && (!gstate.isAlphaTestEnabled() || IsAlphaTestTriviallyTrue()));
+	return ((!gstate_is_color_test_enabled() || IsColorTestTriviallyTrue()) && (!gstate_is_alpha_test_enabled() || IsAlphaTestTriviallyTrue()));
 }
 
 StencilValueType ReplaceAlphaWithStencilType();
@@ -234,10 +234,10 @@ struct ComputedPipelineState {
 inline bool SpongebobDepthInverseConditions(const GenericStencilFuncState &stencilState) {
 	// Check that the depth/stencil state matches the conditions exactly.
 	// Always with a depth test that's not writing to the depth buffer (only stencil.)
-	if (!gstate.isDepthTestEnabled() || gstate.isDepthWriteEnabled())
+	if (!gstate_is_depth_test_enabled() || gstate_is_depth_write_enabled())
 		return false;
 	// Always GREATER_EQUAL, which we flip to LESS.
-	if (gstate.getDepthTestFunction() != GE_COMP_GEQUAL)
+	if (gstate_depth_test_function() != GE_COMP_GEQUAL)
 		return false;
 
 	// The whole purpose here is a depth fail that we need to write to alpha.
@@ -248,22 +248,22 @@ inline bool SpongebobDepthInverseConditions(const GenericStencilFuncState &stenc
 
 	// Lastly, verify no color is written.  Natural way is a mask, in case another game uses it.
 	// Note that the PSP masks are reversed compared to typical APIs.
-	if (gstate.getColorMask() == 0xFFFFFF00)
+	if (gstate_color_mask() == 0xFFFFFF00)
 		return true;
 
 	// These games specifically use simple alpha blending with a constant zero alpha.
-	if (!gstate.isAlphaBlendEnabled() || gstate.getBlendFuncA() != GE_SRCBLEND_SRCALPHA || gstate.getBlendFuncB() != GE_DSTBLEND_INVSRCALPHA)
+	if (!gstate_is_alpha_blend_enabled() || gstate_blend_func_a() != GE_SRCBLEND_SRCALPHA || gstate_blend_func_b() != GE_DSTBLEND_INVSRCALPHA)
 		return false;
 
 	// Also make sure there's no texture, in case its alpha gets involved.
-	if (gstate.isTextureMapEnabled())
+	if (gstate_is_texture_map_enabled())
 		return false;
 
 	// Spongebob uses material alpha.
-	if (gstate.getMaterialAmbientA() == 0x00 && gstate.getMaterialUpdate() == 0)
+	if (gstate_material_ambient_a() == 0x00 && gstate_material_update() == 0)
 		return true;
 	// MX vs ATV : Reflex uses vertex colors, should really check them...
-	if (gstate.getMaterialUpdate() == 1)
+	if (gstate_material_update() == 1)
 		return true;
 
 	// Okay, color is most likely being used if we didn't hit the above.

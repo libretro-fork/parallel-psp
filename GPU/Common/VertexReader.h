@@ -1,5 +1,9 @@
 #pragma once
 
+#include <cstring>
+
+#include "Common/Data/Convert/SmallDataConvert.h"
+#include "Common/LogOnce.h"
 #include "Common/Math/CrossSIMD.h"
 #include "GPU/Common/VertexDecoderCommon.h"
 

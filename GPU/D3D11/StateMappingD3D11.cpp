@@ -128,26 +128,26 @@ class ShaderManagerD3D11;
 void DrawEngineD3D11::ApplyDrawState(int prim) {
 	dynState_.topology = primToD3D11[prim];
 
-	if (!gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
+	if (!gstate_c_is_dirty(DIRTY_BLEND_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
 		// nothing to do
 		return;
 	}
 
 	bool useBufferedRendering = framebufferManager_->UseBufferedRendering();
 	// Blend
-	if (gstate_c.IsDirty(DIRTY_BLEND_STATE)) {
-		if (gstate.isModeClear()) {
+	if (gstate_c_is_dirty(DIRTY_BLEND_STATE)) {
+		if (gstate_is_mode_clear()) {
 			keys_.blend.value = 0;  // full wipe
 			keys_.blend.blendEnable = false;
 			dynState_.useBlendColor = false;
 			// Color Test
-			bool alphaMask = gstate.isClearModeAlphaMask();
-			bool colorMask = gstate.isClearModeColorMask();
+			bool alphaMask = gstate_is_clear_mode_alpha_mask();
+			bool colorMask = gstate_is_clear_mode_color_mask();
 			keys_.blend.colorWriteMask = (colorMask ? (1 | 2 | 4) : 0) | (alphaMask ? 8 : 0);
 		} else {
 			keys_.blend.value = 0;
 
-			pipelineState_.Convert(draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c.Use(GPU_USE_SHADER_BLENDING));
+			pipelineState_.Convert(draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
 			GenericMaskState &maskState = pipelineState_.maskState;
 			GenericBlendState &blendState = pipelineState_.blendState;
 			// We ignore the logicState on D3D since there's no support, the emulation of it is blend-and-shader only.
@@ -167,16 +167,16 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 					framebufferManager_->RebindFramebuffer("RebindFramebuffer - ApplyDrawState");
 					// Must dirty blend state here so we re-copy next time.  Example: Lunar's spell effects.
 					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE;
-					gstate_c.Dirty(DIRTY_BLEND_STATE);
+					gstate_c_dirty(DIRTY_BLEND_STATE);
 				}
 
 				dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
-				gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE);
+				gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 			} else {
 				if (fboTexBound_) {
 					fboTexBound_ = false;
 					dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
-					gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE);
+					gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 				}
 			}
 
@@ -191,7 +191,7 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 				keys_.blend.destAlpha = d3d11BlendFactorLookup[(size_t)blendState.dstAlpha];
 				if (blendState.dirtyShaderBlendFixValues) {
 					dirtyRequiresRecheck_ |= DIRTY_SHADERBLEND;
-					gstate_c.Dirty(DIRTY_SHADERBLEND);
+					gstate_c_dirty(DIRTY_SHADERBLEND);
 				}
 				dynState_.useBlendColor = blendState.useBlendColor;
 				if (blendState.useBlendColor) {
@@ -202,12 +202,12 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 				dynState_.useBlendColor = false;
 			}
 
-			if (gstate_c.Use(GPU_USE_LOGIC_OP)) {
+			if (gstate_c_use(GPU_USE_LOGIC_OP)) {
 				// Logic Ops
-				if (gstate.isLogicOpEnabled() && gstate.getLogicOp() != GE_LOGIC_COPY) {
+				if (gstate_is_logic_op_enabled() && gstate_logic_op() != GE_LOGIC_COPY) {
 					keys_.blend.blendEnable = false;  // Can't have both blend & logic op - although I think the PSP can!
 					keys_.blend.logicOpEnable = true;
-					keys_.blend.logicOp = logicOps[gstate.getLogicOp()];
+					keys_.blend.logicOp = logicOps[gstate_logic_op()];
 				} else {
 					keys_.blend.logicOpEnable = false;
 				}
@@ -217,20 +217,20 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 		}
 	}
 
-	if (gstate_c.IsDirty(DIRTY_RASTER_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_RASTER_STATE)) {
 		keys_.raster.value = 0;
-		bool wantCull = !gstate.isModeClear() && prim != GE_PRIM_RECTANGLES && prim > GE_PRIM_LINE_STRIP && gstate.isCullEnabled();
-		keys_.raster.cullMode = wantCull ? (gstate.getCullMode() ? D3D11_CULL_FRONT : D3D11_CULL_BACK) : D3D11_CULL_NONE;
+		bool wantCull = !gstate_is_mode_clear() && prim != GE_PRIM_RECTANGLES && prim > GE_PRIM_LINE_STRIP && gstate_is_cull_enabled();
+		keys_.raster.cullMode = wantCull ? (gstate_cull_mode() ? D3D11_CULL_FRONT : D3D11_CULL_BACK) : D3D11_CULL_NONE;
 
 		// In D3D11, depth clamping is on by default, we have to enable clipping. This is the opposite from the
 		// other APIs.
-		if (gstate.isModeClear() || gstate.isModeThrough()) {
+		if (gstate_is_mode_clear() || gstate_is_mode_through()) {
 			// TODO: Might happen in clear mode if not through...
 			keys_.raster.depthClipEnable = 1;
 		} else {
-			if (gstate.getDepthRangeMin() == 0 || gstate.getDepthRangeMax() == 65535) {
+			if (gstate_depth_range_min() == 0 || gstate_depth_range_max() == 65535) {
 				// We get some extra clamping behavior if clipping is enabled.
-				const bool clamp = gstate.isDepthClipEnabled() && gstate_c.Use(GPU_USE_DEPTH_CLAMP);
+				const bool clamp = gstate_is_depth_clip_enabled() && gstate_c_use(GPU_USE_DEPTH_CLAMP);
 				keys_.raster.depthClipEnable = !clamp;
 			} else {
 				// We just want to clip in this case, the clamp would be clipped anyway.
@@ -239,18 +239,18 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 		}
 	}
 
-	if (gstate_c.IsDirty(DIRTY_DEPTHSTENCIL_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_DEPTHSTENCIL_STATE)) {
 		GenericStencilFuncState stencilState;
 		ConvertStencilFuncState(stencilState);
 
-		if (gstate.isModeClear()) {
+		if (gstate_is_mode_clear()) {
 			keys_.depthStencil.value = 0;
 			keys_.depthStencil.depthTestEnable = true;
 			keys_.depthStencil.depthCompareOp = D3D11_COMPARISON_ALWAYS;
-			keys_.depthStencil.depthWriteEnable = gstate.isClearModeDepthMask();
+			keys_.depthStencil.depthWriteEnable = gstate_is_clear_mode_depth_mask();
 
 			// Stencil Test
-			bool alphaMask = gstate.isClearModeAlphaMask();
+			bool alphaMask = gstate_is_clear_mode_alpha_mask();
 			if (alphaMask) {
 				keys_.depthStencil.stencilTestEnable = true;
 				keys_.depthStencil.stencilCompareFunc = D3D11_COMPARISON_ALWAYS;
@@ -274,9 +274,9 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 			// Depth Test
 			if (!IsDepthTestEffectivelyDisabled()) {
 				keys_.depthStencil.depthTestEnable = true;
-				keys_.depthStencil.depthCompareOp = compareOps[gstate.getDepthTestFunction()];
-				keys_.depthStencil.depthWriteEnable = gstate.isDepthWriteEnabled();
-				UpdateEverUsedEqualDepth(gstate.getDepthTestFunction());
+				keys_.depthStencil.depthCompareOp = compareOps[gstate_depth_test_function()];
+				keys_.depthStencil.depthWriteEnable = gstate_is_depth_write_enabled();
+				UpdateEverUsedEqualDepth(gstate_depth_test_function());
 			} else {
 				keys_.depthStencil.depthTestEnable = false;
 				keys_.depthStencil.depthWriteEnable = false;
@@ -317,7 +317,7 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 					keys_.depthStencil.stencilDepthFailOp = D3D11_STENCIL_OP_KEEP;
 
 					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE;
-					gstate_c.Dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE);
+					gstate_c_dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE);
 				}
 			} else {
 				keys_.depthStencil.stencilTestEnable = false;
@@ -326,7 +326,7 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 		}
 	}
 
-	if (gstate_c.IsDirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
 		ViewportAndScissor vpAndScissor;
 		ConvertViewportAndScissor(
 			useBufferedRendering,
@@ -351,7 +351,7 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 
 	// Actually create/set the state objects only after we're done mapping all the state.
 	// There might have been interactions between depth and blend above.
-	if (gstate_c.IsDirty(DIRTY_BLEND_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_BLEND_STATE)) {
 		if (!device1_) {
 			ID3D11BlendState *bs;
 			if (!blendCache_.Get(keys_.blend.value, &bs) || !bs) {
@@ -391,7 +391,7 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 		}
 	}
 
-	if (gstate_c.IsDirty(DIRTY_RASTER_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_RASTER_STATE)) {
 		ID3D11RasterizerState *rs;
 		if (!rasterCache_.Get(keys_.raster.value, &rs) || !rs) {
 			D3D11_RASTERIZER_DESC desc{};
@@ -406,7 +406,7 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 		rasterState_ = rs;
 	}
 
-	if (gstate_c.IsDirty(DIRTY_DEPTHSTENCIL_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_DEPTHSTENCIL_STATE)) {
 		ID3D11DepthStencilState *ds;
 		if (!depthStencilCache_.Get(keys_.depthStencil.value, &ds) || !ds) {
 			D3D11_DEPTH_STENCIL_DESC desc{};
@@ -430,14 +430,14 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 
 void DrawEngineD3D11::ApplyDrawStateLate(bool applyStencilRef, uint8_t stencilRef) {
 	// we go through Draw here because it automatically handles screen rotation, as needed in UWP on mobiles.
-	if (gstate_c.IsDirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
 		draw_->SetViewport(dynState_.viewport);
 		draw_->SetScissorRect(dynState_.scissor.left, dynState_.scissor.top, dynState_.scissor.right - dynState_.scissor.left, dynState_.scissor.bottom - dynState_.scissor.top);
 	}
-	if (gstate_c.IsDirty(DIRTY_RASTER_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_RASTER_STATE)) {
 		context_->RSSetState(rasterState_);
 	}
-	if (gstate_c.IsDirty(DIRTY_BLEND_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_BLEND_STATE)) {
 		// Need to do this AFTER ApplyTexture because the process of depalettization can ruin the blend state.
 		float blendColor[4];
 		Uint8x4ToFloat4(blendColor, dynState_.blendColor);
@@ -445,10 +445,10 @@ void DrawEngineD3D11::ApplyDrawStateLate(bool applyStencilRef, uint8_t stencilRe
 		ID3D11BlendState *bs = device1_ ? (ID3D11BlendState *)blendState1_ : blendState_;
 		context_->OMSetBlendState(bs, blendColor, 0xFFFFFFFF);
 	}
-	if (gstate_c.IsDirty(DIRTY_DEPTHSTENCIL_STATE) || applyStencilRef) {
+	if (gstate_c_is_dirty(DIRTY_DEPTHSTENCIL_STATE) || applyStencilRef) {
 		context_->OMSetDepthStencilState(depthStencilState_, applyStencilRef ? stencilRef : dynState_.stencilRef);
 	}
-	gstate_c.Clean(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_BLEND_STATE);
-	gstate_c.Dirty(dirtyRequiresRecheck_);
+	gstate_c_clean(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_BLEND_STATE);
+	gstate_c_dirty(dirtyRequiresRecheck_);
 	dirtyRequiresRecheck_ = 0;
 }

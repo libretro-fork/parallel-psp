@@ -40,7 +40,7 @@
 
 GPU_GLES::GPU_GLES(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 	: GPUCommonHW(gfxCtx, draw), drawEngine_(draw), fragmentTestCache_(draw) {
-	gstate_c.SetUseFlags(CheckGPUFeatures());
+	gstate_c_set_use_flags(CheckGPUFeatures());
 
 	shaderManagerGL_ = new ShaderManagerGLES(draw);
 	framebufferManagerGL_ = new FramebufferManagerGLES(draw);
@@ -85,7 +85,7 @@ GPU_GLES::GPU_GLES(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 		FILE *f = fopen(shaderCachePath_.c_str(), "rb");
 		if (f) {
 			if (shaderManagerGL_->LoadCacheFlags(f, &drawEngine_)) {
-				gstate_c.SetUseFlags(CheckGPUFeatures());
+				gstate_c_set_use_flags(CheckGPUFeatures());
 				// We're compiling now, clear if they changed.
 				gstate_c.useFlagsChanged = false;
 
@@ -178,7 +178,7 @@ void GPU_GLES::BeginHostFrame() {
 		shaderManagerGL_->SaveCache(shaderCachePath_.c_str(), &drawEngine_);
 	}
 
-	gstate_c.Dirty(DIRTY_ALL_UNIFORMS | DIRTY_FRAGMENTSHADER_STATE | DIRTY_VERTEXSHADER_STATE);
+	gstate_c_dirty(DIRTY_ALL_UNIFORMS | DIRTY_FRAGMENTSHADER_STATE | DIRTY_VERTEXSHADER_STATE);
 
 	framebufferManager_->BeginFrame();
 

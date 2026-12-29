@@ -34,11 +34,11 @@
 
 bool IsStencilTestOutputDisabled() {
 	// The mask applies on all stencil ops.
-	if (gstate.isStencilTestEnabled() && (gstate.pmska & 0xFF) != 0xFF) {
+	if (gstate_is_stencil_test_enabled() && (gstate.pmska & 0xFF) != 0xFF) {
 		if (gstate_c.framebufFormat == GE_FORMAT_565) {
 			return true;
 		}
-		return gstate.getStencilOpZPass() == GE_STENCILOP_KEEP && gstate.getStencilOpZFail() == GE_STENCILOP_KEEP && gstate.getStencilOpSFail() == GE_STENCILOP_KEEP;
+		return gstate_stencil_op_z_pass() == GE_STENCILOP_KEEP && gstate_stencil_op_z_fail() == GE_STENCILOP_KEEP && gstate_stencil_op_s_fail() == GE_STENCILOP_KEEP;
 	}
 	return true;
 }
@@ -46,29 +46,29 @@ bool IsStencilTestOutputDisabled() {
 // This is used to figure out when we can replace discard with alpha blending.
 bool NeedsTestDiscard() {
 	// We assume this is called only when enabled and not trivially true (may also be for color testing.)
-	if (gstate.isStencilTestEnabled() && (gstate.pmska & 0xFF) != 0xFF)
+	if (gstate_is_stencil_test_enabled() && (gstate.pmska & 0xFF) != 0xFF)
 		return true;
-	if (gstate.isDepthTestEnabled() && gstate.isDepthWriteEnabled())
+	if (gstate_is_depth_test_enabled() && gstate_is_depth_write_enabled())
 		return true;
-	if (!gstate.isAlphaBlendEnabled())
+	if (!gstate_is_alpha_blend_enabled())
 		return true;
-	if (gstate.getBlendFuncA() != GE_SRCBLEND_SRCALPHA && gstate.getBlendFuncA() != GE_SRCBLEND_DOUBLESRCALPHA)
+	if (gstate_blend_func_a() != GE_SRCBLEND_SRCALPHA && gstate_blend_func_a() != GE_SRCBLEND_DOUBLESRCALPHA)
 		return true;
 	// GE_DSTBLEND_DOUBLEINVSRCALPHA is actually inverse double src alpha, and doubling zero is still zero.
-	if (gstate.getBlendFuncB() != GE_DSTBLEND_INVSRCALPHA && gstate.getBlendFuncB() != GE_DSTBLEND_DOUBLEINVSRCALPHA) {
-		if (gstate.getBlendFuncB() != GE_DSTBLEND_FIXB || gstate.getFixB() != 0xFFFFFF)
+	if (gstate_blend_func_b() != GE_DSTBLEND_INVSRCALPHA && gstate_blend_func_b() != GE_DSTBLEND_DOUBLEINVSRCALPHA) {
+		if (gstate_blend_func_b() != GE_DSTBLEND_FIXB || gstate_fix_b() != 0xFFFFFF)
 			return true;
 	}
-	if (gstate.getBlendEq() != GE_BLENDMODE_MUL_AND_ADD && gstate.getBlendEq() != GE_BLENDMODE_MUL_AND_SUBTRACT_REVERSE)
+	if (gstate_blend_eq() != GE_BLENDMODE_MUL_AND_ADD && gstate_blend_eq() != GE_BLENDMODE_MUL_AND_SUBTRACT_REVERSE)
 		return true;
-	if (gstate.isLogicOpEnabled() && gstate.getLogicOp() != GE_LOGIC_COPY)
+	if (gstate_is_logic_op_enabled() && gstate_logic_op() != GE_LOGIC_COPY)
 		return true;
 
 	return false;
 }
 
 bool IsAlphaTestTriviallyTrue() {
-	switch (gstate.getAlphaTestFunction()) {
+	switch (gstate_alpha_test_function()) {
 	case GE_COMP_NEVER:
 		return false;
 
@@ -76,14 +76,14 @@ bool IsAlphaTestTriviallyTrue() {
 		return true;
 
 	case GE_COMP_GEQUAL:
-		if (gstate_c.vertexFullAlpha && (gstate_c.textureSolidAlpha || !gstate.isTextureAlphaUsed()))
+		if (gstate_c.vertexFullAlpha && (gstate_c.textureSolidAlpha || !gstate_is_texture_alpha_used()))
 			return true;  // If alpha is full, it doesn't matter what the ref value is.
-		return gstate.getAlphaTestRef() == 0;
+		return gstate_alpha_test_ref() == 0;
 
 		// Non-zero check. If we have no depth testing (and thus no depth writing), and an alpha func that will result in no change if zero alpha, get rid of the alpha test.
 		// Speeds up Lumines by a LOT on PowerVR.
 	case GE_COMP_NOTEQUAL:
-		if (gstate.getAlphaTestRef() == 255) {
+		if (gstate_alpha_test_ref() == 255) {
 			// Likely to be rare. Let's just skip the vertexFullAlpha optimization here instead of adding
 			// complicated code to discard the draw or whatnot.
 			return false;
@@ -93,13 +93,13 @@ bool IsAlphaTestTriviallyTrue() {
 	case GE_COMP_GREATER:
 	{
 		// If the texture and vertex only use 1.0 alpha, then the ref value doesn't matter.
-		if (gstate_c.vertexFullAlpha && (gstate_c.textureSolidAlpha || !gstate.isTextureAlphaUsed()))
+		if (gstate_c.vertexFullAlpha && (gstate_c.textureSolidAlpha || !gstate_is_texture_alpha_used()))
 			return true;
-		return gstate.getAlphaTestRef() == 0 && !NeedsTestDiscard();
+		return gstate_alpha_test_ref() == 0 && !NeedsTestDiscard();
 	}
 
 	case GE_COMP_LEQUAL:
-		return gstate.getAlphaTestRef() == 255;
+		return gstate_alpha_test_ref() == 255;
 
 	case GE_COMP_EQUAL:
 	case GE_COMP_LESS:
@@ -111,15 +111,15 @@ bool IsAlphaTestTriviallyTrue() {
 }
 
 bool IsAlphaTestAgainstZero() {
-	return gstate.getAlphaTestRef() == 0 && gstate.getAlphaTestMask() == 0xFF;
+	return gstate_alpha_test_ref() == 0 && gstate_alpha_test_mask() == 0xFF;
 }
 
 bool IsColorTestAgainstZero() {
-	return gstate.getColorTestRef() == 0 && gstate.getColorTestMask() == 0xFFFFFF;
+	return gstate_color_test_ref() == 0 && gstate_color_test_mask() == 0xFFFFFF;
 }
 
 bool IsColorTestTriviallyTrue() {
-	switch (gstate.getColorTestFunction()) {
+	switch (gstate_color_test_function()) {
 	case GE_COMP_NEVER:
 		return false;
 
@@ -135,12 +135,12 @@ bool IsColorTestTriviallyTrue() {
 }
 
 bool IsDepthTestEffectivelyDisabled() {
-	if (!gstate.isDepthTestEnabled())
+	if (!gstate_is_depth_test_enabled())
 		return true;
 	// We can ignore stencil, because ALWAYS and disabled choose the same stencil path.
-	if (gstate.getDepthTestFunction() != GE_COMP_ALWAYS)
+	if (gstate_depth_test_function() != GE_COMP_ALWAYS)
 		return false;
-	return !gstate.isDepthWriteEnabled();
+	return !gstate_is_depth_write_enabled();
 }
 
 const bool nonAlphaSrcFactors[16] = {
@@ -182,15 +182,15 @@ const bool nonAlphaDestFactors[16] = {
 };
 
 ReplaceAlphaType ReplaceAlphaWithStencil(ReplaceBlendType replaceBlend) {
-	if (IsStencilTestOutputDisabled() || gstate.isModeClear()) {
+	if (IsStencilTestOutputDisabled() || gstate_is_mode_clear()) {
 		return REPLACE_ALPHA_NO;
 	}
 
 	if (replaceBlend != REPLACE_BLEND_NO && replaceBlend != REPLACE_BLEND_READ_FRAMEBUFFER) {
-		if (nonAlphaSrcFactors[gstate.getBlendFuncA()] && nonAlphaDestFactors[gstate.getBlendFuncB()]) {
+		if (nonAlphaSrcFactors[gstate_blend_func_a()] && nonAlphaDestFactors[gstate_blend_func_b()]) {
 			return REPLACE_ALPHA_YES;
 		} else {
-			if (gstate_c.Use(GPU_USE_DUALSOURCE_BLEND)) {
+			if (gstate_c_use(GPU_USE_DUALSOURCE_BLEND)) {
 				return REPLACE_ALPHA_DUALSOURCE;
 			} else {
 				return REPLACE_ALPHA_NO;
@@ -212,10 +212,10 @@ StencilValueType ReplaceAlphaWithStencilType() {
 		return STENCIL_VALUE_ONE;
 
 	case GE_FORMAT_5551:
-		switch (gstate.getStencilOpZPass()) {
+		switch (gstate_stencil_op_z_pass()) {
 			// Technically, this should only ever use zero/one.
 		case GE_STENCILOP_REPLACE:
-			return (gstate.getStencilTestRef() & 0x80) != 0 ? STENCIL_VALUE_ONE : STENCIL_VALUE_ZERO;
+			return (gstate_stencil_test_ref() & 0x80) != 0 ? STENCIL_VALUE_ONE : STENCIL_VALUE_ZERO;
 
 			// Decrementing always zeros, since there's only one bit.
 		case GE_STENCILOP_DECR:
@@ -237,7 +237,7 @@ StencilValueType ReplaceAlphaWithStencilType() {
 	case GE_FORMAT_4444:
 	case GE_FORMAT_8888:
 	default:
-		switch (gstate.getStencilOpZPass()) {
+		switch (gstate_stencil_op_z_pass()) {
 		case GE_STENCILOP_REPLACE:
 			// TODO: Could detect zero here and force ZERO - less uniform updates?
 			return STENCIL_VALUE_UNIFORM;
@@ -268,11 +268,11 @@ ReplaceBlendType ReplaceBlendWithShader(GEBufferFormat bufferFormat) {
 		return REPLACE_BLEND_BLUE_TO_ALPHA;
 	}
 
-	if (!gstate.isAlphaBlendEnabled() || gstate.isModeClear()) {
+	if (!gstate_is_alpha_blend_enabled() || gstate_is_mode_clear()) {
 		return REPLACE_BLEND_NO;
 	}
 
-	GEBlendMode eq = gstate.getBlendEq();
+	GEBlendMode eq = gstate_blend_eq();
 	// Let's get the non-factor modes out of the way first.
 	switch (eq) {
 	case GE_BLENDMODE_ABSDIFF:
@@ -280,7 +280,7 @@ ReplaceBlendType ReplaceBlendWithShader(GEBufferFormat bufferFormat) {
 
 	case GE_BLENDMODE_MIN:
 	case GE_BLENDMODE_MAX:
-		if (gstate_c.Use(GPU_USE_BLEND_MINMAX)) {
+		if (gstate_c_use(GPU_USE_BLEND_MINMAX)) {
 			return REPLACE_BLEND_STANDARD;
 		} else {
 			return REPLACE_BLEND_READ_FRAMEBUFFER;
@@ -296,8 +296,8 @@ ReplaceBlendType ReplaceBlendWithShader(GEBufferFormat bufferFormat) {
 		return REPLACE_BLEND_NO;
 	}
 
-	GEBlendSrcFactor funcA = gstate.getBlendFuncA();
-	GEBlendDstFactor funcB = gstate.getBlendFuncB();
+	GEBlendSrcFactor funcA = gstate_blend_func_a();
+	GEBlendDstFactor funcB = gstate_blend_func_b();
 
 	switch (funcA) {
 	case GE_SRCBLEND_DOUBLESRCALPHA:
@@ -323,7 +323,7 @@ ReplaceBlendType ReplaceBlendWithShader(GEBufferFormat bufferFormat) {
 		case GE_DSTBLEND_DOUBLESRCALPHA:
 			// We can't technically do this correctly (due to clamping) without reading the dst color.
 			// Using a copy isn't accurate either, though, when there's overlap.
-			if (gstate_c.Use(GPU_USE_FRAMEBUFFER_FETCH))
+			if (gstate_c_use(GPU_USE_FRAMEBUFFER_FETCH))
 				return REPLACE_BLEND_READ_FRAMEBUFFER;
 			return REPLACE_BLEND_PRE_SRC_2X_ALPHA;
 
@@ -448,10 +448,10 @@ ReplaceBlendType ReplaceBlendWithShader(GEBufferFormat bufferFormat) {
 
 		case GE_DSTBLEND_FIXB:
 		default:
-			if (gstate.getFixA() == 0xFFFFFF && gstate.getFixB() == 0x000000) {
+			if (gstate_fix_a() == 0xFFFFFF && gstate_fix_b() == 0x000000) {
 				// Some games specify this. Some GPUs may prefer blending off entirely.
 				return REPLACE_BLEND_NO;
-			} else if (gstate.getFixA() == 0xFFFFFF || gstate.getFixA() == 0x000000 || gstate.getFixB() == 0xFFFFFF || gstate.getFixB() == 0x000000) {
+			} else if (gstate_fix_a() == 0xFFFFFF || gstate_fix_a() == 0x000000 || gstate_fix_b() == 0xFFFFFF || gstate_fix_b() == 0x000000) {
 				// We can represent this with standard factors.
 				return REPLACE_BLEND_STANDARD;
 			} else {
@@ -478,7 +478,7 @@ ReplaceBlendType ReplaceBlendWithShader(GEBufferFormat bufferFormat) {
 		case GE_DSTBLEND_DOUBLESRCALPHA:
 			if (funcA == GE_SRCBLEND_SRCALPHA || funcA == GE_SRCBLEND_INVSRCALPHA) {
 				// Can't safely double alpha, will clamp.  However, a copy may easily be worse due to overlap.
-				if (gstate_c.Use(GPU_USE_FRAMEBUFFER_FETCH))
+				if (gstate_c_use(GPU_USE_FRAMEBUFFER_FETCH))
 					return REPLACE_BLEND_READ_FRAMEBUFFER;
 				// Hm, this is similar to the L.A. Rush case above. This will not be accurate.
 				// Wonder in which games we encounter this?
@@ -487,7 +487,7 @@ ReplaceBlendType ReplaceBlendWithShader(GEBufferFormat bufferFormat) {
 				// This means dst alpha/color is used in the src factor.
 				// Unfortunately, copying here causes overlap problems in Silent Hill games (it seems?)
 				// We will just hope that doubling alpha for the dst factor will not clamp too badly.
-				if (gstate_c.Use(GPU_USE_FRAMEBUFFER_FETCH))
+				if (gstate_c_use(GPU_USE_FRAMEBUFFER_FETCH))
 					return REPLACE_BLEND_READ_FRAMEBUFFER;
 				// Hm, this is similar to the L.A. Rush case above. This will not be accurate.
 				// Wonder in which games we encounter this? One example is MotorStorm.
@@ -521,10 +521,10 @@ ReplaceBlendType ReplaceBlendWithShader(GEBufferFormat bufferFormat) {
 // Viewport and scissor really could be treated entirely separately, but the non-buffered case is nicer by doing them "together".
 void ConvertViewportAndScissor(bool useBufferedRendering, float renderWidth, float renderHeight, int bufferWidth, int bufferHeight, ViewportAndScissor &out) {
 	// Scissor. The scissor needs to be offset by the framebuffer offset.
-	const int scissorX1 = gstate.getScissorX1();
-	const int scissorY1 = gstate.getScissorY1();
-	const int scissorW = gstate.getScissorX2() + 1 - scissorX1;
-	const int scissorH = gstate.getScissorY2() + 1 - scissorY1;
+	const int scissorX1 = gstate_scissor_x1();
+	const int scissorY1 = gstate_scissor_y1();
+	const int scissorW = gstate_scissor_x2() + 1 - scissorX1;
+	const int scissorH = gstate_scissor_y2() + 1 - scissorY1;
 
 	if (useBufferedRendering) {
 		const float renderWidthFactor = (float)renderWidth / (float)bufferWidth;
@@ -674,13 +674,13 @@ static inline bool blendColorSimilar(uint32_t a, uint32_t b, int margin = 25) { 
 // The shader might also need modification, the below function SimulateLogicOpShaderTypeIfNeeded
 // takes care of that.
 static bool SimulateLogicOpIfNeeded(BlendFactor &srcBlend, BlendFactor &dstBlend, BlendEq &blendEq) {
-	if (!gstate.isLogicOpEnabled())
+	if (!gstate_is_logic_op_enabled())
 		return false;
 
 	// Note: our shader solution applies logic ops BEFORE blending, not correctly after.
 	// This is however fine for the most common ones, like CLEAR/NOOP/SET, etc.
-	if (!gstate_c.Use(GPU_USE_LOGIC_OP)) {
-		switch (gstate.getLogicOp()) {
+	if (!gstate_c_use(GPU_USE_LOGIC_OP)) {
+		switch (gstate_logic_op()) {
 		case GE_LOGIC_CLEAR:
 			srcBlend = BlendFactor::ZERO;
 			dstBlend = BlendFactor::ZERO;
@@ -688,7 +688,7 @@ static bool SimulateLogicOpIfNeeded(BlendFactor &srcBlend, BlendFactor &dstBlend
 			return true;
 		case GE_LOGIC_AND:
 		case GE_LOGIC_AND_REVERSE:
-			WARN_LOG_ONCE(d3dLogicOpAnd, Log::G3D, "Unsupported AND logic op: %x", gstate.getLogicOp());
+			WARN_LOG_ONCE(d3dLogicOpAnd, Log::G3D, "Unsupported AND logic op: %x", gstate_logic_op());
 			break;
 		case GE_LOGIC_COPY:
 			// This is the same as off.
@@ -701,13 +701,13 @@ static bool SimulateLogicOpIfNeeded(BlendFactor &srcBlend, BlendFactor &dstBlend
 		case GE_LOGIC_NAND:
 		case GE_LOGIC_EQUIV:
 			// Handled in the shader.
-			WARN_LOG_ONCE(d3dLogicOpAndInverted, Log::G3D, "Attempted invert for logic op: %x", gstate.getLogicOp());
+			WARN_LOG_ONCE(d3dLogicOpAndInverted, Log::G3D, "Attempted invert for logic op: %x", gstate_logic_op());
 			break;
 		case GE_LOGIC_INVERTED:
 			srcBlend = BlendFactor::ONE;
 			dstBlend = BlendFactor::ONE;
 			blendEq = BlendEq::SUBTRACT;
-			WARN_LOG_ONCE(d3dLogicOpInverted, Log::G3D, "Attempted inverse for logic op: %x", gstate.getLogicOp());
+			WARN_LOG_ONCE(d3dLogicOpInverted, Log::G3D, "Attempted inverse for logic op: %x", gstate_logic_op());
 			return true;
 		case GE_LOGIC_NOOP:
 			srcBlend = BlendFactor::ZERO;
@@ -715,7 +715,7 @@ static bool SimulateLogicOpIfNeeded(BlendFactor &srcBlend, BlendFactor &dstBlend
 			blendEq = BlendEq::ADD;
 			return true;
 		case GE_LOGIC_XOR:
-			WARN_LOG_ONCE(d3dLogicOpOrXor, Log::G3D, "Unsupported XOR logic op: %x", gstate.getLogicOp());
+			WARN_LOG_ONCE(d3dLogicOpOrXor, Log::G3D, "Unsupported XOR logic op: %x", gstate_logic_op());
 			break;
 		case GE_LOGIC_OR:
 		case GE_LOGIC_OR_INVERTED:
@@ -723,22 +723,22 @@ static bool SimulateLogicOpIfNeeded(BlendFactor &srcBlend, BlendFactor &dstBlend
 			srcBlend = BlendFactor::ONE;
 			dstBlend = BlendFactor::ONE;
 			blendEq = BlendEq::ADD;
-			WARN_LOG_ONCE(d3dLogicOpOr, Log::G3D, "Attempted or for logic op: %x", gstate.getLogicOp());
+			WARN_LOG_ONCE(d3dLogicOpOr, Log::G3D, "Attempted or for logic op: %x", gstate_logic_op());
 			return true;
 		case GE_LOGIC_OR_REVERSE:
-			WARN_LOG_ONCE(d3dLogicOpOrReverse, Log::G3D, "Unsupported OR REVERSE logic op: %x", gstate.getLogicOp());
+			WARN_LOG_ONCE(d3dLogicOpOrReverse, Log::G3D, "Unsupported OR REVERSE logic op: %x", gstate_logic_op());
 			break;
 		case GE_LOGIC_SET:
 			srcBlend = BlendFactor::ONE;
 			dstBlend = BlendFactor::ONE;
 			blendEq = BlendEq::ADD;
-			WARN_LOG_ONCE(d3dLogicOpSet, Log::G3D, "Attempted set for logic op: %x", gstate.getLogicOp());
+			WARN_LOG_ONCE(d3dLogicOpSet, Log::G3D, "Attempted set for logic op: %x", gstate_logic_op());
 			return true;
 		}
 	} else {
 		// Even if we support hardware logic ops, alpha is handled wrong.
 		// It's better to override blending for the simple cases.
-		switch (gstate.getLogicOp()) {
+		switch (gstate_logic_op()) {
 		case GE_LOGIC_CLEAR:
 			srcBlend = BlendFactor::ZERO;
 			dstBlend = BlendFactor::ZERO;
@@ -760,8 +760,8 @@ static bool SimulateLogicOpIfNeeded(BlendFactor &srcBlend, BlendFactor &dstBlend
 
 // Choose the shader part of the above logic op fallback simulation.
 SimulateLogicOpType SimulateLogicOpShaderTypeIfNeeded() {
-	if (!gstate_c.Use(GPU_USE_LOGIC_OP) && gstate.isLogicOpEnabled()) {
-		switch (gstate.getLogicOp()) {
+	if (!gstate_c_use(GPU_USE_LOGIC_OP) && gstate_is_logic_op_enabled()) {
+		switch (gstate_logic_op()) {
 		case GE_LOGIC_COPY_INVERTED:
 		case GE_LOGIC_AND_INVERTED:
 		case GE_LOGIC_OR_INVERTED:
@@ -886,7 +886,7 @@ static void ConvertMaskState(GenericMaskState &maskState, FBReadSetting useShade
 
 	// For 5551, only the top alpha bit matters.  We might even want to swizzle 4444.
 	// Alpha should correctly read as 255 from a 5551 texture.
-	if (gstate.FrameBufFormat() == GE_FORMAT_5551) {
+	if (gstate_frame_buf_format() == GE_FORMAT_5551) {
 		if ((maskState.uniformMask & 0x80000000) != 0)
 			maskState.uniformMask |= 0xFF000000;
 		else
@@ -926,7 +926,7 @@ static void ConvertBlendState(GenericBlendState &blendState, FBReadSetting useFB
 	ReplaceBlendType replaceBlend = ReplaceBlendWithShader(gstate_c.framebufFormat);
 	if (useFBRead == FBReadSetting::Forced) {
 		// Enforce blend replacement if enabled. If not, shouldn't do anything of course.
-		replaceBlend = gstate.isAlphaBlendEnabled() ? REPLACE_BLEND_READ_FRAMEBUFFER : REPLACE_BLEND_NO;
+		replaceBlend = gstate_is_alpha_blend_enabled() ? REPLACE_BLEND_READ_FRAMEBUFFER : REPLACE_BLEND_NO;
 	}
 
 	blendState.replaceBlend = replaceBlend;
@@ -954,7 +954,7 @@ static void ConvertBlendState(GenericBlendState &blendState, FBReadSetting useFB
 
 	case REPLACE_BLEND_BLUE_TO_ALPHA:
 		blueToAlpha = true;
-		blendState.blendEnabled = gstate.isAlphaBlendEnabled();
+		blendState.blendEnabled = gstate_is_alpha_blend_enabled();
 		// We'll later convert the color blend to blend in the alpha channel.
 		break;
 
@@ -977,11 +977,11 @@ static void ConvertBlendState(GenericBlendState &blendState, FBReadSetting useFB
 		break;
 	}
 
-	const GEBlendMode blendFuncEq = gstate.getBlendEq();
-	GEBlendSrcFactor blendFuncA = gstate.getBlendFuncA();
-	GEBlendDstFactor blendFuncB = gstate.getBlendFuncB();
-	const u32 fixA = gstate.getFixA();
-	const u32 fixB = gstate.getFixB();
+	const GEBlendMode blendFuncEq = gstate_blend_eq();
+	GEBlendSrcFactor blendFuncA = gstate_blend_func_a();
+	GEBlendDstFactor blendFuncB = gstate_blend_func_b();
+	const u32 fixA = gstate_fix_a();
+	const u32 fixB = gstate_fix_b();
 
 	if (blendFuncA > GE_SRCBLEND_FIXA)
 		blendFuncA = GE_SRCBLEND_FIXA;
@@ -993,7 +993,7 @@ static void ConvertBlendState(GenericBlendState &blendState, FBReadSetting useFB
 	if (!IsStencilTestOutputDisabled() && replaceAlphaWithStencil == REPLACE_ALPHA_NO) {
 		switch (ReplaceAlphaWithStencilType()) {
 		case STENCIL_VALUE_UNIFORM:
-			constantAlpha = gstate.getStencilTestRef();
+			constantAlpha = gstate_stencil_test_ref();
 			break;
 
 		case STENCIL_VALUE_INCR_4BIT:
@@ -1119,7 +1119,7 @@ static void ConvertBlendState(GenericBlendState &blendState, FBReadSetting useFB
 
 	// At this point, through all paths above, glBlendFuncA and glBlendFuncB will be set right somehow.
 	BlendEq colorEq;
-	if (gstate_c.Use(GPU_USE_BLEND_MINMAX)) {
+	if (gstate_c_use(GPU_USE_BLEND_MINMAX)) {
 		colorEq = eqLookup[blendFuncEq];
 	} else {
 		colorEq = eqLookupNoMinMax[blendFuncEq];
@@ -1209,7 +1209,7 @@ static void ConvertBlendState(GenericBlendState &blendState, FBReadSetting useFB
 static void ConvertLogicOpState(GenericLogicState &logicOpState, bool logicSupported, bool shaderBitOpsSupported, FBReadSetting useFBRead) {
 	// TODO: We can get more detailed with checks here. Some logic ops don't involve the destination at all.
 	// Several can be trivially supported even without any bitwise logic.
-	if (!gstate.isLogicOpEnabled() || gstate.getLogicOp() == GE_LOGIC_COPY) {
+	if (!gstate_is_logic_op_enabled() || gstate_logic_op() == GE_LOGIC_COPY) {
 		// No matter what, don't need to do anything.
 		logicOpState.logicOpEnabled = false;
 		logicOpState.logicOp = GE_LOGIC_COPY;
@@ -1223,13 +1223,13 @@ static void ConvertLogicOpState(GenericLogicState &logicOpState, bool logicSuppo
 		// We have to emulate logic ops in the shader.
 		logicOpState.logicOpEnabled = false;  // Don't use any hardware logic op, supported or not.
 		logicOpState.applyFramebufferRead = true;
-		logicOpState.logicOp = gstate.getLogicOp();
+		logicOpState.logicOp = gstate_logic_op();
 	} else if (logicSupported) {
 		// We can use hardware logic ops directly, if needed.
 		logicOpState.applyFramebufferRead = false;
-		if (gstate.isLogicOpEnabled()) {
+		if (gstate_is_logic_op_enabled()) {
 			logicOpState.logicOpEnabled = true;
-			logicOpState.logicOp = gstate.getLogicOp();
+			logicOpState.logicOp = gstate_logic_op();
 		} else {
 			logicOpState.logicOpEnabled = false;
 			logicOpState.logicOp = GE_LOGIC_COPY;
@@ -1240,7 +1240,7 @@ static void ConvertLogicOpState(GenericLogicState &logicOpState, bool logicSuppo
 		// We should possibly always do this and never use the hardware ops, since they'll mishandle the alpha channel..
 		logicOpState.logicOpEnabled = false;  // Don't use any hardware logic op, supported or not.
 		logicOpState.applyFramebufferRead = true;
-		logicOpState.logicOp = gstate.getLogicOp();
+		logicOpState.logicOp = gstate_logic_op();
 	} else {
 		// In this case, the SIMULATE fallback should kick in.
 		// Need to make sure this is checking for the same things though...
@@ -1388,28 +1388,28 @@ static void ConvertStencilMask5551(GenericStencilFuncState &state) {
 
 void ConvertStencilFuncState(GenericStencilFuncState &state) {
 	// The PSP's mask is reversed (bits not to write.)  Ignore enabled, used for clears too.
-	state.writeMask = (~gstate.getStencilWriteMask()) & 0xFF;
-	state.enabled = gstate.isStencilTestEnabled();
+	state.writeMask = (~gstate_stencil_write_mask()) & 0xFF;
+	state.enabled = gstate_is_stencil_test_enabled();
 	if (!state.enabled) {
 		if (gstate_c.framebufFormat == GE_FORMAT_5551)
 			ConvertStencilMask5551(state);
 		return;
 	}
 
-	state.sFail = gstate.getStencilOpSFail();
-	state.zFail = gstate.getStencilOpZFail();
-	state.zPass = gstate.getStencilOpZPass();
+	state.sFail = gstate_stencil_op_s_fail();
+	state.zFail = gstate_stencil_op_z_fail();
+	state.zPass = gstate_stencil_op_z_pass();
 
-	state.testFunc = gstate.getStencilTestFunction();
-	state.testRef = gstate.getStencilTestRef();
-	state.testMask = gstate.getStencilTestMask();
+	state.testFunc = gstate_stencil_test_function();
+	state.testRef = gstate_stencil_test_ref();
+	state.testMask = gstate_stencil_test_mask();
 
-	bool depthTest = gstate.isDepthTestEnabled();
+	bool depthTest = gstate_is_depth_test_enabled();
 	if ((state.sFail == state.zFail || !depthTest) && state.sFail == state.zPass) {
 		// Common case: we're writing only to stencil (usually REPLACE/REPLACE/REPLACE.)
 		// We want to write stencil to alpha in this case, so switch to ALWAYS if already masked.
-		bool depthWrite = gstate.isDepthWriteEnabled();
-		if ((gstate.getColorMask() & 0x00FFFFFF) == 0x00FFFFFF && (!depthTest || !depthWrite)) {
+		bool depthWrite = gstate_is_depth_write_enabled();
+		if ((gstate_color_mask() & 0x00FFFFFF) == 0x00FFFFFF && (!depthTest || !depthWrite)) {
 			state.testFunc = GE_COMP_ALWAYS;
 		}
 	}
@@ -1445,7 +1445,7 @@ void ComputedPipelineState::Convert(bool shaderBitOpsSupported, bool fbReadAllow
 	FBReadSetting readFB = (fbReadAllowed && shaderBitOpsSupported) ? FBReadSetting::Allowed : FBReadSetting::Disallowed;
 	ConvertMaskState(maskState, readFB);
 	readFB = maskState.applyFramebufferRead ? FBReadSetting::Forced : (fbReadAllowed ? FBReadSetting::Allowed : FBReadSetting::Disallowed);
-	ConvertLogicOpState(logicState, gstate_c.Use(GPU_USE_LOGIC_OP), shaderBitOpsSupported, readFB);
+	ConvertLogicOpState(logicState, gstate_c_use(GPU_USE_LOGIC_OP), shaderBitOpsSupported, readFB);
 	readFB = logicState.applyFramebufferRead ? FBReadSetting::Forced : (fbReadAllowed ? FBReadSetting::Allowed : FBReadSetting::Disallowed);
 	ConvertBlendState(blendState, readFB);
 

@@ -76,9 +76,9 @@ void SoftwareDrawEngine::DispatchSubmitPrim(const void *verts, const void *inds,
 }
 
 void SoftwareDrawEngine::DispatchSubmitImm(GEPrimitiveType prim, TransformedVertex *buffer, int vertexCount, int cullMode, bool continuation) {
-	uint32_t vertTypeID = GetVertTypeID(gstate.vertType | GE_VTYPE_POS_FLOAT, gstate.getUVGenMode());
+	uint32_t vertTypeID = GetVertTypeID(gstate.vertType | GE_VTYPE_POS_FLOAT, gstate_uv_gen_mode());
 
-	int flipCull = cullMode != gstate.getCullMode() ? 1 : 0;
+	int flipCull = cullMode != gstate_cull_mode() ? 1 : 0;
 	// TODO: For now, just setting all dirty.
 	transformUnit.SetDirty(SoftDirty(-1));
 	gstate.cullmode ^= flipCull;
@@ -111,15 +111,15 @@ void SoftwareDrawEngine::DispatchSubmitImm(GEPrimitiveType prim, TransformedVert
 		vert.v.texturecoords.x = buffer[i].u;
 		vert.v.texturecoords.y = buffer[i].v;
 		vert.v.texturecoords.z = buffer[i].uv_w;
-		if (gstate.isModeThrough()) {
-			vert.v.texturecoords.x *= gstate.getTextureWidth(0);
-			vert.v.texturecoords.y *= gstate.getTextureHeight(0);
+		if (gstate_is_mode_through()) {
+			vert.v.texturecoords.x *= gstate_texture_width(0);
+			vert.v.texturecoords.y *= gstate_texture_height(0);
 		} else {
 			vert.clippos.z *= 1.0f / 65535.0f;
 		}
 		vert.v.clipw = buffer[i].pos_w;
 		vert.v.color0 = buffer[i].color0_32;
-		vert.v.color1 = gstate.isUsingSecondaryColor() && !gstate.isModeThrough() ? buffer[i].color1_32 : 0;
+		vert.v.color1 = gstate_is_using_secondary_color() && !gstate_is_mode_through() ? buffer[i].color1_32 : 0;
 		vert.v.fogdepth = buffer[i].fog;
 		vert.v.screenpos.x = (int)(buffer[i].x * 16.0f);
 		vert.v.screenpos.y = (int)(buffer[i].y * 16.0f);
@@ -141,7 +141,7 @@ void SoftwareDrawEngine::DispatchSubmitImm(GEPrimitiveType prim, TransformedVert
 }
 
 VertexDecoder *SoftwareDrawEngine::FindVertexDecoder(u32 vtype) {
-	const u32 vertTypeID = GetVertTypeID(vtype, gstate.getUVGenMode());
+	const u32 vertTypeID = GetVertTypeID(vtype, gstate_uv_gen_mode());
 	return DrawEngineCommon::GetVertexDecoder(vertTypeID);
 }
 
@@ -233,8 +233,8 @@ static ScreenCoords ClipToScreenInternal(Vec3f scaled, const ClipCoords &coords,
 	// 16 = 0xFFFF / 4095.9375
 	static_assert(SCREEN_SCALE_FACTOR == 16, "Currently only supports scale 16");
 	// Far outside the range, these wrap as on x86.
-	int x = (int)((uint32_t)GEToInt32(floorf(scaled.x * 16.0f)) - (uint32_t)gstate.getOffsetX16());
-	int y = (int)((uint32_t)GEToInt32(floorf(scaled.y * 16.0f)) - (uint32_t)gstate.getOffsetY16());
+	int x = (int)((uint32_t)GEToInt32(floorf(scaled.x * 16.0f)) - (uint32_t)gstate_offset_x16());
+	int y = (int)((uint32_t)GEToInt32(floorf(scaled.y * 16.0f)) - (uint32_t)gstate_offset_y16());
 	// Z outside 0..65535 (flagged above) keeps its low 16 bits, as on x86.
 	return ScreenCoords(x, y, (u16)GEToInt32(scaled.z));
 }
@@ -243,18 +243,18 @@ static inline ScreenCoords ClipToScreenInternal(const ClipCoords &coords, bool *
 	// Parameters here can seem invalid, but the PSP is fine with negative viewport widths etc.
 	// The checking that OpenGL and D3D do is actually quite superflous as the calculations still "work"
 	// with some pretty crazy inputs, which PSP games are happy to do at times.
-	float xScale = gstate.getViewportXScale();
-	float xCenter = gstate.getViewportXCenter();
-	float yScale = gstate.getViewportYScale();
-	float yCenter = gstate.getViewportYCenter();
-	float zScale = gstate.getViewportZScale();
-	float zCenter = gstate.getViewportZCenter();
+	float xScale = gstate_viewport_x_scale();
+	float xCenter = gstate_viewport_x_center();
+	float yScale = gstate_viewport_y_scale();
+	float yCenter = gstate_viewport_y_center();
+	float zScale = gstate_viewport_z_scale();
+	float zCenter = gstate_viewport_z_center();
 
 	float x = GEViewport(coords.x, coords.w, xScale, xCenter);
 	float y = GEViewport(coords.y, coords.w, yScale, yCenter);
 	float z = GEScreenZ(coords.z, coords.w, zScale, zCenter);
 
-	if (gstate.isDepthClipEnabled()) {
+	if (gstate_is_depth_clip_enabled()) {
 		return ClipToScreenInternal<true, true>(Vec3f(x, y, z), coords, outside_range_flag);
 	}
 	return ClipToScreenInternal<false, true>(Vec3f(x, y, z), coords, outside_range_flag);
@@ -329,22 +329,22 @@ struct TransformState {
 
 // UV gen mode 0 in transform mode: u * scale + offset as the GE computes it (gpu/probe exp66).
 static bool UsesGEUVScale(u32 vertexType) {
-	return (vertexType & GE_VTYPE_THROUGH_MASK) == 0 && gstate.getUVGenMode() == GE_TEXMAP_TEXTURE_COORDS;
+	return (vertexType & GE_VTYPE_THROUGH_MASK) == 0 && gstate_uv_gen_mode() == GE_TEXMAP_TEXTURE_COORDS;
 }
 
 void ComputeTransformState(TransformState *state, const VertexReader &vreader) {
 	state->enableTransform = !vreader.isThrough();
-	state->enableLighting = gstate.isLightingEnabled();
-	state->enableFog = gstate.isFogEnabled();
-	state->readUV = !gstate.isModeClear() && gstate.isTextureMapEnabled() && vreader.hasUV();
-	state->geUVScale = !vreader.isThrough() && gstate.getUVGenMode() == GE_TEXMAP_TEXTURE_COORDS;
+	state->enableLighting = gstate_is_lighting_enabled();
+	state->enableFog = gstate_is_fog_enabled();
+	state->readUV = !gstate_is_mode_clear() && gstate_is_texture_map_enabled() && vreader.hasUV();
+	state->geUVScale = !vreader.isThrough() && gstate_uv_gen_mode() == GE_TEXMAP_TEXTURE_COORDS;
 	state->uvScale[0] = TruncateToFloat24(getFloat24(gstate.texscaleu));
 	state->uvScale[1] = TruncateToFloat24(getFloat24(gstate.texscalev));
 	state->uvOffset[0] = TruncateToFloat24(getFloat24(gstate.texoffsetu));
 	state->uvOffset[1] = TruncateToFloat24(getFloat24(gstate.texoffsetv));
-	state->negateNormals = gstate.areNormalsReversed();
+	state->negateNormals = gstate_are_normals_reversed();
 
-	state->uvGenMode = gstate.getUVGenMode();
+	state->uvGenMode = gstate_uv_gen_mode();
 	if (state->uvGenMode == GE_TEXMAP_UNKNOWN)
 		state->uvGenMode = GE_TEXMAP_TEXTURE_COORDS;
 
@@ -358,7 +358,7 @@ void ComputeTransformState(TransformState *state, const VertexReader &vreader) {
 		}
 		if (state->uvGenMode == GE_TEXMAP_ENVIRONMENT_MAP) {
 			// Shade mapping uses the light vector as lighting sees it, which depends on position for other lights.
-			if (!gstate.isDirectionalLight(gstate.getUVLS0()) || !gstate.isDirectionalLight(gstate.getUVLS1())) {
+			if (!gstate_is_directional_light(gstate_uvls0()) || !gstate_is_directional_light(gstate_uvls1())) {
 				canSkipWorldPos = false;
 			}
 		}
@@ -418,11 +418,11 @@ void ComputeTransformState(TransformState *state, const VertexReader &vreader) {
 			}
 		}
 
-		state->screenScale = Vec3f(gstate.getViewportXScale(), gstate.getViewportYScale(), gstate.getViewportZScale());
-		state->screenAdd = Vec3f(gstate.getViewportXCenter(), gstate.getViewportYCenter(), gstate.getViewportZCenter());
+		state->screenScale = Vec3f(gstate_viewport_x_scale(), gstate_viewport_y_scale(), gstate_viewport_z_scale());
+		state->screenAdd = Vec3f(gstate_viewport_x_center(), gstate_viewport_y_center(), gstate_viewport_z_center());
 	}
 
-	if (gstate.isDepthClipEnabled())
+	if (gstate_is_depth_clip_enabled())
 		state->roundToScreen = &ClipToScreenInternal<true, false>;
 	else
 		state->roundToScreen = &ClipToScreenInternal<false, false>;
@@ -486,7 +486,7 @@ ClipVertexData TransformUnit::ReadVertex(const VertexReader &vreader, const Tran
 	if (vreader.hasColor0()) {
 		vertex.v.color0 = vreader.ReadColor0_8888();
 	} else {
-		vertex.v.color0 = gstate.getMaterialAmbientRGBA();
+		vertex.v.color0 = gstate_material_ambient_rgba();
 	}
 
 	vertex.v.color1 = 0;
@@ -548,7 +548,7 @@ ClipVertexData TransformUnit::ReadVertex(const VertexReader &vreader, const Tran
 		// Time to generate some texture coords.  Lighting will handle shade mapping.
 		if (state.uvGenMode == GE_TEXMAP_TEXTURE_MATRIX) {
 			Vec3f source;
-			switch (gstate.getUVProjMode()) {
+			switch (gstate_uv_proj_mode()) {
 			case GE_PROJMAP_POSITION:
 				source = pos;
 				break;
@@ -633,10 +633,10 @@ static float GEMorphComponent(const VertexDecoder &dec, const u8 *in, int off, i
 // Normals the same without the translation. With morph targets, the morph comes first, weights included
 // (gpu/probe exp108). Overwrites what the vertex decoder skinned in float.
 static void ApplyGESkinning(u8 *decoded, const VertexDecoder &dec, const u8 *raw, int count) {
-	const DecVtxFormat &fmt = dec.GetDecVtxFmt();
+	const DecVtxFormat &fmt = dec.decFmt;
 	const int nweights = dec.nweights;
 	for (int v = 0; v < count; ++v) {
-		const u8 *in = raw + v * dec.VertexSize();
+		const u8 *in = raw + v * dec.size;
 		u8 *out = decoded + v * fmt.stride;
 		auto component = [&](int off, int c, auto read) {
 			return dec.morphcount > 1 ? GEMorphComponent(dec, in, off, c, read) : read(in + off, c);
@@ -711,7 +711,7 @@ static float ReadRawColorChannel(const u8 *p, int fmt, int c) {
 // 16 bit ones unsigned); colors per channel expanded to 8 bits, the sum floored. Overwrites the
 // decoder's float result.
 static void ApplyGEMorph(u8 *decoded, const VertexDecoder &dec, const u8 *raw, int count) {
-	const DecVtxFormat &fmt = dec.GetDecVtxFmt();
+	const DecVtxFormat &fmt = dec.decFmt;
 	auto morphWith = [&](const u8 *in, int off, int n, float *dst, auto read) {
 		for (int c = 0; c < n; ++c)
 			dst[c] = GEMorphComponent(dec, in, off, c, read);
@@ -720,7 +720,7 @@ static void ApplyGEMorph(u8 *decoded, const VertexDecoder &dec, const u8 *raw, i
 		morphWith(in, off, 3, dst, [&](const u8 *p, int c) { return ReadRawComponent(p, cfmt, c); });
 	};
 	for (int v = 0; v < count; ++v) {
-		const u8 *in = raw + v * dec.VertexSize();
+		const u8 *in = raw + v * dec.size;
 		u8 *out = decoded + v * fmt.stride;
 		float r[3];
 		if (dec.pos) {
@@ -748,7 +748,7 @@ static void ApplyGEMorph(u8 *decoded, const VertexDecoder &dec, const u8 *raw, i
 class SoftwareVertexReader {
 public:
 	SoftwareVertexReader(u8 *base, VertexDecoder &vdecoder, u32 vertex_type, int vertex_count, const void *vertices, const void *indices, const TransformState &transformState, TransformUnit &transform)
-	: vreader_(base, vdecoder.GetDecVtxFmt(), vertex_type), conv_(vertex_type, indices), transformState_(transformState), transform_(transform) {
+	: vreader_(base, vdecoder.decFmt, vertex_type), indices_(indices), vertexType_(vertex_type), transformState_(transformState), transform_(transform) {
 		useIndices_ = indices != nullptr;
 		lowerBound_ = 0;
 		upperBound_ = vertex_count == 0 ? 0 : vertex_count - 1;
@@ -758,8 +758,8 @@ public:
 		if (vertex_count != 0) {
 			const int count = upperBound_ - lowerBound_ + 1;
 			const UVScale uvScale = UsesGEUVScale(vertex_type) ? UVScale{ 1.0f, 1.0f, 0.0f, 0.0f } : LoadUVScaleOffset(gstate);
-			vdecoder.DecodeVerts(base, (const u8 *)vertices + vdecoder.VertexSize() * lowerBound_, &uvScale, count);
-			const u8 *raw = (const u8 *)vertices + vdecoder.VertexSize() * lowerBound_;
+			vertex_decoder_decode(&vdecoder, base, (const u8 *)vertices + vdecoder.size * lowerBound_, &uvScale, count);
+			const u8 *raw = (const u8 *)vertices + vdecoder.size * lowerBound_;
 			if (vdecoder.morphcount > 1 && !vdecoder.throughmode)
 				ApplyGEMorph(base, vdecoder, raw, count);
 			if (vdecoder.weighttype != 0 && !vdecoder.throughmode)
@@ -794,9 +794,9 @@ public:
 	inline ClipVertexData Read(int vtx) {
 		if (useIndices_) {
 			if (useCache_) {
-				return cached_[conv_(vtx) - lowerBound_];
+				return cached_[vertex_index(indices_, vertexType_, vtx) - lowerBound_];
 			}
-			vreader_.Goto(conv_(vtx) - lowerBound_);
+			vreader_.Goto(vertex_index(indices_, vertexType_, vtx) - lowerBound_);
 		} else {
 			vreader_.Goto(vtx);
 		}
@@ -806,7 +806,8 @@ public:
 
 protected:
 	VertexReader vreader_;
-	const IndexConverter conv_;
+	const void *indices_;
+	const u32 vertexType_;
 	const TransformState &transformState_;
 	TransformUnit &transform_;
 	uint16_t lowerBound_;
@@ -824,7 +825,7 @@ void TransformUnit::SubmitPrimitive(const void* vertices, const void* indices, G
 	VertexDecoder &vdecoder = *drawEngine->FindVertexDecoder(vertex_type);
 
 	if (bytesRead)
-		*bytesRead = vertex_count * vdecoder.VertexSize();
+		*bytesRead = vertex_count * vdecoder.size;
 
 	// Frame skipping.
 	if (gstate_c.skipDrawReason & SKIPDRAW_SKIPFRAME) {
@@ -854,8 +855,8 @@ void TransformUnit::SubmitPrimitive(const void* vertices, const void* indices, G
 	}
 	vreader.UpdateCache();
 
-	bool skipCull = !gstate.isCullEnabled() || gstate.isModeClear();
-	const CullType cullType = skipCull ? CullType::OFF : (gstate.getCullMode() ? CullType::CCW : CullType::CW);
+	bool skipCull = !gstate_is_cull_enabled() || gstate_is_mode_clear();
+	const CullType cullType = skipCull ? CullType::OFF : (gstate_cull_mode() ? CullType::CCW : CullType::CW);
 
 	if (vreader.IsThrough() && cullType == CullType::OFF && prim_type == GE_PRIM_TRIANGLES && data_index_ == 0 && vertex_count >= 6 && ((vertex_count) % 6) == 0) {
 		// Some games send rectangles as a series of regular triangles.
@@ -1146,7 +1147,7 @@ void TransformUnit::SubmitImmVertex(const ClipVertexData &vert, SoftwareDrawEngi
 	}
 
 	// Hm, shouldn't we mask away the position bits of the vertType?
-	uint32_t vertTypeID = GetVertTypeID(gstate.vertType | GE_VTYPE_POS_FLOAT, gstate.getUVGenMode());
+	uint32_t vertTypeID = GetVertTypeID(gstate.vertType | GE_VTYPE_POS_FLOAT, gstate_uv_gen_mode());
 	// This now processes the step with shared logic, given the existing data_.
 	isImmDraw_ = true;
 	Clipper::SetCullXY(false);

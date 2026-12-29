@@ -214,7 +214,7 @@ bool TestVulkanVideoSurface() {
 		EXPECT_TRUE(gpu->GetFramebufferManagerCommon()->UseBufferedRendering());
 		const u32 address = 0x08810080, size = stride * height * 4;
 		memset(GetPointerWriteUnchecked(address), 0xA5, size);
-		gpuStats.ResetFrame();
+		gpuStats.perFrame = {};
 		EXPECT_TRUE(gpu->WriteVideoTexture(address, stride, width, height, context.converted));
 		EXPECT_TRUE(HasVideoMemory(address, size));
 		EXPECT_TRUE(gpu->WriteVideoTexture(address, stride, width, height, context.converted));
@@ -263,7 +263,7 @@ bool TestVulkanVideoSurface() {
 		context.draw->BeginFrame(Draw::DebugFlags::NONE);
 		context.frame = true;
 		gpu->BeginHostFrame();
-		gpuStats.ResetFrame();
+		gpuStats.perFrame = {};
 		frame.width = 32; frame.height = 16; frame.done_value = 2;
 		Draw::Texture *tiled = context.draw->ImportVideoFrame(frame);
 		EXPECT_TRUE(tiled);

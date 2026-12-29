@@ -151,7 +151,7 @@ BinManager::~BinManager() {
 }
 
 static int JitGeneration() {
-	return Rasterizer::JitClearGeneration() + Sampler::JitClearGeneration();
+	return pixel_jit_clear_generation() + sampler_jit_clear_generation();
 }
 
 // A new current state, from gstate, unoptimized and without primitives yet.
@@ -212,9 +212,9 @@ void BinManager::UpdateState() {
 	const bool hadDepth = pendingWrites_[1].base != 0;
 
 	if (HasDirty(SoftDirty::BINNER_RANGE)) {
-		drawTargetAddr_ = gstate.getFrameBufAddress();
-		DrawingCoords scissorTL(gstate.getScissorX1(), gstate.getScissorY1());
-		DrawingCoords scissorBR(std::min(gstate.getScissorX2(), gstate.getRegionX2()), std::min(gstate.getScissorY2(), gstate.getRegionY2()));
+		drawTargetAddr_ = gstate_frame_buf_address();
+		DrawingCoords scissorTL(gstate_scissor_x1(), gstate_scissor_y1());
+		DrawingCoords scissorBR(std::min(gstate_scissor_x2(), gstate_region_x2()), std::min(gstate_scissor_y2(), gstate_region_y2()));
 		ScreenCoords screenScissorTL = TransformUnit::DrawingToScreen(scissorTL, 0);
 		ScreenCoords screenScissorBR = TransformUnit::DrawingToScreen(scissorBR, 0);
 
@@ -225,7 +225,7 @@ void BinManager::UpdateState() {
 
 		// Pixels past the stride land in the next row, which another task may be drawing (Tokimeki
 		// Memorial's 128 wide blur buffer under a full screen scissor).
-		const bool pastStride = scissorBR.x >= gstate.FrameBufStride();
+		const bool pastStride = scissorBR.x >= gstate_frame_buf_stride();
 		if (pastStride != pastStride_) {
 			pastStride_ = pastStride;
 			dirty_ |= SoftDirty::BINNER_OVERLAP;
@@ -282,7 +282,7 @@ void BinManager::UpdateState() {
 const RasterizerState &BinManager::SelfTextureSnapshot(const BinItem &item, const RasterizerState &state) {
 	constexpr uint32_t mirrorMask = 0x041FFFFF;
 	const uint32_t bits = textureBitsPerPixel[state.samplerID.texfmt];
-	const uint32_t fbBpp = state.pixelID.FBFormat() == GE_FORMAT_8888 ? 4 : 2;
+	const uint32_t fbBpp = state.pixelID.fbFormat == GE_FORMAT_8888 ? 4 : 2;
 	const uint32_t fbStrideBytes = state.pixelID.cached.framebufStride * fbBpp;
 
 	selfTexState_ = state;
@@ -385,18 +385,18 @@ void BinManager::MarkPendingReads(const Rasterizer::RasterizerState &state) {
 }
 
 void BinManager::MarkPendingWrites(const Rasterizer::RasterizerState &state) {
-	DrawingCoords scissorTL(gstate.getScissorX1(), gstate.getScissorY1());
-	DrawingCoords scissorBR(std::min(gstate.getScissorX2(), gstate.getRegionX2()), std::min(gstate.getScissorY2(), gstate.getRegionY2()));
+	DrawingCoords scissorTL(gstate_scissor_x1(), gstate_scissor_y1());
+	DrawingCoords scissorBR(std::min(gstate_scissor_x2(), gstate_region_x2()), std::min(gstate_scissor_y2(), gstate_region_y2()));
 
 	constexpr uint32_t mirrorMask = 0x041FFFFF;
-	const uint32_t bpp = state.pixelID.FBFormat() == GE_FORMAT_8888 ? 4 : 2;
-	pendingWrites_[0].Expand(gstate.getFrameBufAddress() & mirrorMask, bpp, gstate.FrameBufStride(), scissorTL, scissorBR);
+	const uint32_t bpp = state.pixelID.fbFormat == GE_FORMAT_8888 ? 4 : 2;
+	pendingWrites_[0].Expand(gstate_frame_buf_address() & mirrorMask, bpp, gstate_frame_buf_stride(), scissorTL, scissorBR);
 	if (state.pixelID.depthWrite) {
-		pendingWrites_[1].Expand(gstate.getDepthBufAddress() & mirrorMask, 2, gstate.DepthBufStride(), scissorTL, scissorBR);
-	} else if (gstate.isDepthTestEnabled() && !gstate.isModeClear()) {
+		pendingWrites_[1].Expand(gstate_depth_buf_address() & mirrorMask, 2, gstate_depth_buf_stride(), scissorTL, scissorBR);
+	} else if (gstate_is_depth_test_enabled() && !gstate_is_mode_clear()) {
 		// Testing without writing still reads the depth buffer, so a transfer into it has to wait.
-		const uint32_t depthAddr = gstate.getDepthBufAddress() & mirrorMask;
-		PendingRead(depthAddr).Expand(depthAddr, 2, gstate.DepthBufStride(), scissorTL, scissorBR);
+		const uint32_t depthAddr = gstate_depth_buf_address() & mirrorMask;
+		PendingRead(depthAddr).Expand(depthAddr, 2, gstate_depth_buf_stride(), scissorTL, scissorBR);
 	}
 }
 
@@ -807,6 +807,10 @@ bool BinManager::ProcessTiles(int start) {
 	return any;
 }
 
+extern "C" void soft_jit_flush_binner(void *binner) {
+	((BinManager *)binner)->Flush("compile");
+}
+
 void BinManager::Flush(const char *reason) {
 	if (!queuedSinceFlush_) {
 		// Nothing queued, so nothing refers to the older states and CLUTs. Trim them anyway: callers
@@ -840,8 +844,8 @@ void BinManager::Flush(const char *reason) {
 	while (cluts_.Size() > 1)
 		cluts_.SkipNext();
 
-	Rasterizer::FlushJit();
-	Sampler::FlushJit();
+	pixel_jit_flush();
+	sampler_jit_flush();
 
 	queuedSinceFlush_ = false;
 
@@ -1072,7 +1076,7 @@ void BinManager::ClearTileMarks() {
 template <typename F>
 void BinManager::ForTargetTiles(const RasterizerState &state, const TexelRegion &region, F f) {
 	constexpr uint32_t mirrorMask = 0x041FFFFF;
-	const uint32_t bpp = state.pixelID.FBFormat() == GE_FORMAT_8888 ? 4 : 2;
+	const uint32_t bpp = state.pixelID.fbFormat == GE_FORMAT_8888 ? 4 : 2;
 	const uint32_t fbStrideBytes = state.pixelID.cached.framebufStride * bpp;
 	if (fbStrideBytes == 0)
 		return;
@@ -1115,7 +1119,7 @@ bool BinManager::SelfReadRegion(const BinItem &item, TexelRegion &region) {
 	const RasterizerState &state = states_[item.stateIndex];
 	if (!state.enableTextures || state.maxTexLevel != 0 || state.textureProj || state.samplerID.swizzle)
 		return false;
-	const GETextureFormat fmt = state.samplerID.TexFmt();
+	const GETextureFormat fmt = (GETextureFormat)state.samplerID.texfmt;
 	if (fmt == GE_TFMT_DXT1 || fmt == GE_TFMT_DXT3 || fmt == GE_TFMT_DXT5)
 		return false;
 	// Plain VRAM, not the depth mirrors.

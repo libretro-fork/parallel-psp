@@ -27,7 +27,7 @@
 
 GPU_D3D12::GPU_D3D12(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 	: GPUCommonHW(gfxCtx, draw), drawEngine_(draw) {
-	gstate_c.SetUseFlags(CheckGPUFeatures());
+	gstate_c_set_use_flags(CheckGPUFeatures());
 
 	pd3d12_t *device = (pd3d12_t *)draw->GetNativeObject(Draw::NativeObject::DEVICE_EX);
 	shaderManagerD3D12_ = new ShaderManagerD3D12(draw);
@@ -130,7 +130,7 @@ void GPU_D3D12::BeginHostFrame() {
 	textureCache_->StartFrame();
 	framebufferManager_->BeginFrame();
 
-	gstate_c.Dirty(DIRTY_ALL);
+	gstate_c_dirty(DIRTY_ALL);
 
 	if (gstate_c.useFlagsChanged) {
 		WARN_LOG(Log::G3D, "Shader use flags changed, clearing all shaders and depth buffers");

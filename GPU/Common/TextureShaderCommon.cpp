@@ -105,10 +105,10 @@ Draw2DPipeline *TextureShaderCache::GetDepalettizeShader(uint32_t clutMode, GETe
 
 	// TODO: Parse these out of clutMode some nice way, to become a bit more stateless.
 	DepalConfig config;
-	config.clutFormat = gstate.getClutPaletteFormat();
-	config.startPos = gstate.getClutIndexStartPos();
-	config.shift = gstate.getClutIndexShift();
-	config.mask = gstate.getClutIndexMask();
+	config.clutFormat = gstate_clut_palette_format();
+	config.startPos = gstate_clut_index_start_pos();
+	config.shift = gstate_clut_index_shift();
+	config.mask = gstate_clut_index_mask();
 	config.bufferFormat = bufferFormat;
 	config.textureFormat = textureFormat;
 	config.smoothedDepal = smoothedDepal;

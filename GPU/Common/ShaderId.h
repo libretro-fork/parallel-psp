@@ -13,12 +13,12 @@ enum class ClipInfoFlags;
 
 // NOTE: Both of these assume non-through-mode. Don't check these if in through mode.
 inline bool needFragmentMinMaxClipping() {
-	return gstate.getDepthRangeMin() != 0 && gstate.getDepthRangeMax() != 0xFFFF;
+	return gstate_depth_range_min() != 0 && gstate_depth_range_max() != 0xFFFF;
 }
 
 inline bool needFragmentDepthClamp() {
 	// If gstate.isDepthClipEnabled is false, clamping does not happen, instead fragments are culled as normal.
-	return (gstate.getDepthRangeMin() == 0 || gstate.getDepthRangeMax() == 0xFFFF) && gstate.isDepthClipEnabled();
+	return (gstate_depth_range_min() == 0 || gstate_depth_range_max() == 0xFFFF) && gstate_is_depth_clip_enabled();
 }
 
 // These IDs are stored in the OpenGL and Vulkan shader caches on disk. Changing the bit layout or meaning

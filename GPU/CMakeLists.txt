@@ -2,9 +2,9 @@ set(GPUArch)
 list(APPEND GPUArch
 	Common/VertexDecoderArm.cpp
 	Common/VertexDecoderArm64.cpp
-	Common/VertexDecoderX86.cpp
-	Software/DrawPixelX86.cpp
-	Software/SamplerX86.cpp
+	Common/VertexDecoderX86.c
+	Software/DrawPixelX86.c
+	Software/SamplerX86.c
 	Common/VertexDecoderRiscV.cpp
 	Common/VertexDecoderLoongArch64.cpp
 )
@@ -141,10 +141,12 @@ set(GPU_SOURCES
 	Common/StencilCommon.h
 	Common/SoftwareTransformCommon.cpp
 	Common/SoftwareTransformCommon.h
-	Common/VertexDecoderCommon.cpp
+	Common/VertexDecoderCommon.c
 	Common/VertexDecoderCommon.h
-	Common/VertexDecoderHandwritten.cpp
+	Common/VertexDecoderHandwritten.c
 	Common/VertexDecoderHandwritten.h
+	Common/VertexDecoderJitCache.h
+	Common/DirtyFlags.h
 	Common/VertexReader.h
 	Common/TransformCommon.cpp
 	Common/TransformCommon.h
@@ -178,7 +180,7 @@ set(GPU_SOURCES
 	GPUCommon.h
 	GPUCommonHW.cpp
 	GPUCommonHW.h
-	GPUState.cpp
+	GPUState.c
 	GPUState.h
 	GPUStateSIMDUtil.h
 	Math3D.cpp
@@ -187,9 +189,9 @@ set(GPU_SOURCES
 	Software/BinManager.h
 	Software/Clipper.cpp
 	Software/Clipper.h
-	Software/DrawPixel.cpp
+	Software/DrawPixel.c
 	Software/DrawPixel.h
-	Software/FuncId.cpp
+	Software/FuncId.c
 	Software/FuncId.h
 	Software/GEMath.cpp
 	Software/GEMath.h
@@ -199,10 +201,11 @@ set(GPU_SOURCES
 	Software/Rasterizer.h
 	Software/RasterizerRectangle.cpp
 	Software/RasterizerRectangle.h
-	Software/RasterizerRegCache.cpp
-	Software/RasterizerRegCache.h
-	Software/Sampler.cpp
+	Software/RasterizerVec.h
+	Software/Sampler.c
 	Software/Sampler.h
+	Software/SoftJit.c
+	Software/SoftJit.h
 	Software/SoftGpu.cpp
 	Software/SoftGpu.h
 	Software/TransformUnit.cpp

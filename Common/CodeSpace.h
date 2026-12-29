@@ -27,13 +27,6 @@
 #include <retro_inline.h>
 #include "Common/CommonTypes.h"
 
-/* A variable for what needs 16 byte aligned memory */
-#ifdef _MSC_VER
-#define CODE_ALIGNED16(type, name) __declspec(align(16)) type name
-#else
-#define CODE_ALIGNED16(type, name) type name __attribute__((aligned(16)))
-#endif
-
 typedef struct code_space_t
 {
 	/* Where it runs */

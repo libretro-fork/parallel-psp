@@ -103,7 +103,7 @@ static constexpr GLuint MagFiltGL[2] = {
 };
 
 void TextureCacheGLES::ApplySamplerByKey(const SamplerCacheKey &key) {
-	if (gstate_c.Use(GPU_USE_SAMPLER_LOD_CONTROL)) {
+	if (gstate_c_use(GPU_USE_SAMPLER_LOD_CONTROL)) {
 		float minLod = (float)key.minLevel / 256.0f;
 		float maxLod = (float)key.maxLevel / 256.0f;
 		float lodBias = (float)key.lodBias / 256.0f;
@@ -226,7 +226,7 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 	int tw = plan.createW;
 	int th = plan.createH;
 
-	Draw::DataFormat dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate.getClutPaletteFormat());
+	Draw::DataFormat dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate_clut_palette_format());
 	if (plan.doReplace) {
 		tw = plan.replaced->levels[plan.baseLevelSrc].full_width;
 		th = plan.replaced->levels[plan.baseLevelSrc].full_height;
@@ -262,7 +262,7 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 		}
 	} 
 
-	if (!gstate_c.Use(GPU_USE_SAMPLER_LOD_CONTROL)) {
+	if (!gstate_c_use(GPU_USE_SAMPLER_LOD_CONTROL)) {
 		// If the mip chain is not full..
 		if (plan.levelsToCreate != plan.maxPossibleLevels) {
 			// We need to avoid creating mips at all, or generate them all - can't be incomplete

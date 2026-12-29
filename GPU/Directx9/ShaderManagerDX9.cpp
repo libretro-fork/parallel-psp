@@ -104,39 +104,39 @@ const uint64_t psUniforms = DIRTY_TEXENV | DIRTY_TEX_ALPHA_MUL | DIRTY_ALPHACOLO
 void ShaderManagerDX9::PSUpdateUniforms(u64 dirtyUniforms) {
 	if (dirtyUniforms & DIRTY_RASTER_OFFSET) {
 		float range[4];
-		d3d9sc_depth_range(range, gstate.getDepthRangeMin(), gstate.getDepthRangeMax());
+		d3d9sc_depth_range(range, gstate_depth_range_min(), gstate_depth_range_max());
 		device_->SetPixelShaderConstantF(D3D9SC_PS_DEPTHRANGE, range, 1);
 	}
 	if (dirtyUniforms & DIRTY_TEXENV) {
 		PSSetColorUniform3(D3D9SC_PS_TEXENV, gstate.texenvcolor);
 	}
 	if (dirtyUniforms & DIRTY_ALPHACOLORREF) {
-		const u32 ref = gstate.getColorTestRef() & gstate.getColorTestMask();
+		const u32 ref = gstate_color_test_ref() & gstate_color_test_mask();
 		PSSetFloats(D3D9SC_PS_ALPHACOLORREF, (float)(ref & 0xFF), (float)((ref >> 8) & 0xFF), (float)((ref >> 16) & 0xFF),
-			(float)(gstate.getAlphaTestRef() & gstate.getAlphaTestMask()));
+			(float)(gstate_alpha_test_ref() & gstate_alpha_test_mask()));
 	}
 	if (dirtyUniforms & DIRTY_ALPHACOLORMASK) {
 		float weights[D3D9SC_PS_ALPHAMASK_COUNT][4];
-		d3d9sc_color_mask(weights, (gstate.colortestmask & 0xFFFFFF) | ((u32)gstate.getAlphaTestMask() << 24));
+		d3d9sc_color_mask(weights, (gstate.colortestmask & 0xFFFFFF) | ((u32)gstate_alpha_test_mask() << 24));
 		device_->SetPixelShaderConstantF(D3D9SC_PS_ALPHAMASK, &weights[0][0], D3D9SC_PS_ALPHAMASK_COUNT);
 	}
 	if (dirtyUniforms & DIRTY_FOGCOLOR) {
 		PSSetColorUniform3(D3D9SC_PS_FOGCOLOR, gstate.fogcolor);
 	}
 	if (dirtyUniforms & DIRTY_STENCILREPLACEVALUE) {
-		PSSetFloats(D3D9SC_PS_STENCILREPLACE, (float)gstate.getStencilTestRef() * (1.0f / 255.0f));
+		PSSetFloats(D3D9SC_PS_STENCILREPLACE, (float)gstate_stencil_test_ref() * (1.0f / 255.0f));
 	}
 	if (dirtyUniforms & DIRTY_TEX_ALPHA_MUL) {
-		bool doTextureAlpha = gstate.isTextureAlphaUsed();
-		if (gstate_c.textureSolidAlpha && gstate.getTextureFunction() != GE_TEXFUNC_REPLACE) {
+		bool doTextureAlpha = gstate_is_texture_alpha_used();
+		if (gstate_c.textureSolidAlpha && gstate_texture_function() != GE_TEXFUNC_REPLACE) {
 			doTextureAlpha = false;
 		}
 		// NOTE: Reversed value, more efficient in shader.
-		PSSetFloats(D3D9SC_PS_TEXNOALPHAMUL, doTextureAlpha ? 0.0f : 1.0f, gstate.isColorDoublingEnabled() ? 2.0f : 1.0f);
+		PSSetFloats(D3D9SC_PS_TEXNOALPHAMUL, doTextureAlpha ? 0.0f : 1.0f, gstate_is_color_doubling_enabled() ? 2.0f : 1.0f);
 	}
 	if (dirtyUniforms & DIRTY_SHADERBLEND) {
-		PSSetColorUniform3(D3D9SC_PS_BLENDFIXA, gstate.getFixA());
-		PSSetColorUniform3(D3D9SC_PS_BLENDFIXB, gstate.getFixB());
+		PSSetColorUniform3(D3D9SC_PS_BLENDFIXA, gstate_fix_a());
+		PSSetColorUniform3(D3D9SC_PS_BLENDFIXB, gstate_fix_b());
 
 		const float w = 1.0f / (float)gstate_c.curRTRenderWidth;
 		const float h = 1.0f / (float)gstate_c.curRTRenderHeight;
@@ -147,8 +147,8 @@ void ShaderManagerDX9::PSUpdateUniforms(u64 dirtyUniforms) {
 		CalcTexClamp(size, offset);
 
 		// NOTE: This equation needs some adjustment in D3D9. Can't get it to look completely smooth :(
-		float mipBias = (float)gstate.getTexLevelOffset16() * (1.0 / 16.0f);
-		mipBias = (mipBias + 0.25f) / (float)(gstate.getTextureMaxLevel() + 1);
+		float mipBias = (float)gstate_tex_level_offset16() * (1.0 / 16.0f);
+		mipBias = (mipBias + 0.25f) / (float)(gstate_texture_max_level() + 1);
 
 		PSSetFloats(D3D9SC_PS_TEXSIZEOFF, size[0], size[1], offset[1], offset[0]);
 		PSSetFloats(D3D9SC_PS_TEXCLAMP, size[2], size[3], 1.0f / size[1], 1.0f / size[0]);
@@ -211,8 +211,8 @@ void ShaderManagerDX9::DeviceRestore(Draw::DrawContext *draw) {
 VSShader *ShaderManagerDX9::CreateVertexShader(const VShaderID &id, bool screenVarying) {
 	d3d9sc_vertex_desc_t desc;
 	DescribeVertexShaderDX9(id, &desc);
-	desc.round_depth = gstate_c.Use(GPU_ROUND_DEPTH_TO_16BIT);
-	desc.depth_varying |= gstate_c.Use(GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT);
+	desc.round_depth = gstate_c_use(GPU_ROUND_DEPTH_TO_16BIT);
+	desc.depth_varying |= gstate_c_use(GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT);
 	desc.screen_varying = screenVarying;
 	desc.bgra = bgraColors_;
 	desc.short_normal = shortNormals_;
@@ -227,7 +227,7 @@ VSShader *ShaderManagerDX9::CreateVertexShader(const VShaderID &id, bool screenV
 PSShader *ShaderManagerDX9::CreatePixelShader(const FShaderID &id) {
 	d3d9sc_pixel_desc_t desc;
 	DescribeFragmentShaderDX9(id, &desc);
-	desc.round_depth = gstate_c.Use(GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT);
+	desc.round_depth = gstate_c_use(GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT);
 
 	PSShader *fs = new PSShader();
 	if (!d3d9sc_pixel(&code_, model_, &desc) || FAILED(device_->CreatePixelShader((const DWORD *)code_.words, &fs->shader))) {
@@ -259,23 +259,23 @@ void ShaderManagerDX9::DirtyLastShader() {
 	lastVShader_ = nullptr;
 	lastPShader_ = nullptr;
 	// TODO: Probably not necessary to dirty uniforms here on DX9.
-	gstate_c.Dirty(DIRTY_ALL_UNIFORMS | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
+	gstate_c_dirty(DIRTY_ALL_UNIFORMS | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 }
 
 VSShader *ShaderManagerDX9::ApplyShader(bool useHWTransform, u32 vertexType, const ComputedPipelineState &pipelineState, ClipInfoFlags clipInfoFlags, bool pixelMapped, bool useBufferedRendering) {
 	pixelMapped_ = pixelMapped;
 	useBufferedRendering_ = useBufferedRendering;
 	VShaderID VSID;
-	if (gstate_c.IsDirty(DIRTY_VERTEXSHADER_STATE)) {
-		gstate_c.Clean(DIRTY_VERTEXSHADER_STATE);
+	if (gstate_c_is_dirty(DIRTY_VERTEXSHADER_STATE)) {
+		gstate_c_clean(DIRTY_VERTEXSHADER_STATE);
 		ComputeVertexShaderID(&VSID, vertexType, useHWTransform, clipInfoFlags);
 	} else {
 		VSID = lastVSID_;
 	}
 
 	FShaderID FSID;
-	if (gstate_c.IsDirty(DIRTY_FRAGMENTSHADER_STATE)) {
-		gstate_c.Clean(DIRTY_FRAGMENTSHADER_STATE);
+	if (gstate_c_is_dirty(DIRTY_FRAGMENTSHADER_STATE)) {
+		gstate_c_clean(DIRTY_FRAGMENTSHADER_STATE);
 		ComputeFragmentShaderID(&FSID, pipelineState, draw_->GetBugs(), clipInfoFlags);
 	} else {
 		FSID = lastFSID_;
@@ -283,13 +283,13 @@ VSShader *ShaderManagerDX9::ApplyShader(bool useHWTransform, u32 vertexType, con
 
 	// Just update uniforms if this is the same shader as last time.
 	if (lastVShader_ != nullptr && lastPShader_ != nullptr && VSID == lastVSID_ && FSID == lastFSID_) {
-		uint64_t dirtyUniforms = gstate_c.GetDirtyUniforms();
+		uint64_t dirtyUniforms = gstate_c_dirty_uniforms();
 		if (dirtyUniforms) {
 			if (dirtyUniforms & psUniforms)
 				PSUpdateUniforms(dirtyUniforms);
 			if (dirtyUniforms & vsUniforms)
 				VSUpdateUniforms(dirtyUniforms);
-			gstate_c.CleanUniforms();
+			gstate_c_clean_uniforms();
 		}
 		device_->SetVertexShader(lastVShader_->shader.Get());
 		device_->SetPixelShader(lastPShader_->shader.Get());
@@ -314,13 +314,13 @@ VSShader *ShaderManagerDX9::ApplyShader(bool useHWTransform, u32 vertexType, con
 		fs = CreatePixelShader(FSID);
 	}
 
-	uint64_t dirtyUniforms = gstate_c.GetDirtyUniforms();
+	uint64_t dirtyUniforms = gstate_c_dirty_uniforms();
 	if (dirtyUniforms) {
 		if (dirtyUniforms & psUniforms)
 			PSUpdateUniforms(dirtyUniforms);
 		if (dirtyUniforms & vsUniforms)
 			VSUpdateUniforms(dirtyUniforms);
-		gstate_c.CleanUniforms();
+		gstate_c_clean_uniforms();
 	}
 
 	if (!vs->shader || !fs->shader) {

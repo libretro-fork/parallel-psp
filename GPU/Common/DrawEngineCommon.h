@@ -31,7 +31,7 @@
 #include "GPU/Common/IndexGenerator.h"
 #include "GPU/Common/VertexDecoderCommon.h"
 
-class VertexDecoder;
+struct VertexDecoder;
 struct DepthDraw;
 struct tu_frame;
 namespace Draw {
@@ -149,7 +149,7 @@ public:
 		if (decoderMap_.Get(vertTypeID, &dec))
 			return dec;
 		dec = new VertexDecoder();
-		dec->SetVertexType(vertTypeID, decOptions_, decJitCache_);
+		vertex_decoder_set_type(dec, vertTypeID, &decOptions_, decJit_);
 		decoderMap_.Insert(vertTypeID, dec);
 		return dec;
 	}
@@ -299,7 +299,7 @@ protected:
 
 	// Cached vertex decoders
 	DenseHashMap<u32, VertexDecoder *> decoderMap_;
-	VertexDecoderJitCache *decJitCache_ = nullptr;
+	bool decJit_ = false;
 	VertexDecoderOptions decOptions_{};
 
 	TransformedVertex *transformed_ = nullptr;

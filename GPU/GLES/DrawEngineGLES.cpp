@@ -197,7 +197,7 @@ GLRInputLayout *DrawEngineGLES::SetupDecFmtForDraw(const DecVtxFormat &decFmt) {
 	VertexAttribSetup(ATTR_COLOR0, decFmt.c0fmt, decFmt.c0off, entries);
 	VertexAttribSetup(ATTR_COLOR1, decFmt.c1fmt, decFmt.c1off, entries);
 	VertexAttribSetup(ATTR_NORMAL, decFmt.nrmfmt, decFmt.nrmoff, entries);
-	VertexAttribSetup(ATTR_POSITION, DecVtxFormat::PosFmt(), decFmt.posoff, entries);
+	VertexAttribSetup(ATTR_POSITION, DEC_FLOAT_3, decFmt.posoff, entries);
 
 	int stride = decFmt.stride;
 	inputLayout = render_->CreateInputLayout(entries, stride);
@@ -210,7 +210,7 @@ GLRInputLayout *DrawEngineGLES::SetupDecFmtForDraw(const DecVtxFormat &decFmt) {
 void DrawEngineGLES::Invalidate(InvalidationCallbackFlags flags) {
 	if (flags & InvalidationCallbackFlags::RENDER_PASS_STATE) {
 		// Dirty everything that has dynamic state that will need re-recording.
-		gstate_c.Dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_BLEND_STATE | DIRTY_RASTER_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
+		gstate_c_dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_BLEND_STATE | DIRTY_RASTER_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 	}
 }
 
@@ -248,16 +248,16 @@ void DrawEngineGLES::Flush() {
 	if (clipInfoFlags_ != lastClipInfoFlags_) {
 		ClipInfoFlags changed = (ClipInfoFlags)((u32)clipInfoFlags_ ^ (u32)lastClipInfoFlags_);
 		if (changed & (ClipInfoFlags::DepthClampFragment | ClipInfoFlags::MinMaxZDiscard)) {
-			gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
+			gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
 		}
 		if (changed & ClipInfoFlags::FlatZ) {
-			gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
+			gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 		}
 		lastClipInfoFlags_ = clipInfoFlags_;
 	}
 
 	if (useHWTransform != lastUseHwTransform_) {
-		gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
+		gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
 		lastUseHwTransform_ = useHWTransform;
 	}
 
@@ -266,7 +266,7 @@ void DrawEngineGLES::Flush() {
 	uint32_t vertexBufferOffset = 0;
 	uint32_t indexBufferOffset = 0;
 
-	Shader *vshader = shaderManager_->ApplyVertexShader(useHWTransform, dec_->VertexType(), clipInfoFlags_, &vsid);
+	Shader *vshader = shaderManager_->ApplyVertexShader(useHWTransform, dec_->fmt_, clipInfoFlags_, &vsid);
 	if (!vshader) {
 		// Both the requested shader and the software transform fallback failed to compile.
 		// Not much we can do here, let's skip drawing. Note that the failure is cached.
@@ -280,13 +280,13 @@ void DrawEngineGLES::Flush() {
 		if (lastVType_ & GE_VTYPE_WEIGHT_MASK) {
 			// If software skinning, we're predecoding into "decoded". So make sure we're done, then push that content.
 			DecodeVerts(dec_, decoded_);
-			uint32_t size = numDecodedVerts_ * dec_->GetDecVtxFmt().stride;
+			uint32_t size = numDecodedVerts_ * dec_->decFmt.stride;
 			u8 *dest = (u8 *)frameData.pushVertex->Allocate(size, 4, &vertexBuffer, &vertexBufferOffset);
 			memcpy(dest, decoded_, size);
 		} else {
 			// Figure out how much pushbuffer space we need to allocate.
 			int vertsToDecode = ComputeNumVertsToDecode();
-			u8 *dest = (u8 *)frameData.pushVertex->Allocate(vertsToDecode * dec_->GetDecVtxFmt().stride, 4, &vertexBuffer, &vertexBufferOffset);
+			u8 *dest = (u8 *)frameData.pushVertex->Allocate(vertsToDecode * dec_->decFmt.stride, 4, &vertexBuffer, &vertexBufferOffset);
 			DecodeVerts(dec_, dest);
 		}
 
@@ -308,19 +308,19 @@ void DrawEngineGLES::Flush() {
 		gpuStats.perFrame.numVertsDrawn += vertexCount;
 
 		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
-		if (gstate.isModeThrough()) {
-			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate.getMaterialAmbientA() == 255);
+		if (gstate_is_mode_through()) {
+			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate_material_ambient_a() == 255);
 		} else {
-			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate.getMaterialAmbientA() == 255) && (!gstate.isLightingEnabled() || gstate.getAmbientA() == 255);
+			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate_material_ambient_a() == 255) && (!gstate_is_lighting_enabled() || gstate_ambient_a() == 255);
 		}
 
-		if (gstate_c.IsDirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate.isModeClear() && gstate.isTextureMapEnabled()) {
+		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
 			TextureApplyResult textureResult = textureCache_->ApplyTexture(true);
 			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & ClipInfoFlags::FlatZ, false);
-			gstate_c.Clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
-		} else if (gstate.getTextureAddress(0) == (gstate.getFrameBufRawAddress() | 0x04000000)) {
+			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
+		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
 			// This catches the case of clearing a texture. (#10957)
-			gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
+			gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 		}
 
 		// Need to ApplyDrawState after ApplyTexture because depal can launch a render pass and that wrecks the state.
@@ -333,7 +333,7 @@ void DrawEngineGLES::Flush() {
 			goto bail;
 		}
 
-		GLRInputLayout *inputLayout = SetupDecFmtForDraw(dec_->GetDecVtxFmt());
+		GLRInputLayout *inputLayout = SetupDecFmtForDraw(dec_->decFmt);
 		if (useElements) {
 			render_->DrawIndexed(inputLayout,
 				vertexBuffer, vertexBufferOffset,
@@ -345,17 +345,17 @@ void DrawEngineGLES::Flush() {
 				glprim[prim], 0, vertexCount);
 		}
 		if (useDepthRaster_) {
-			DepthRasterSubmitRaw(prim, dec_, dec_->VertexType(), vertexCount);
+			DepthRasterSubmitRaw(prim, dec_, dec_->fmt_, vertexCount);
 		}
 	} else {
 		DecodeVerts(dec_, decoded_);
 		int vertexCount = DecodeInds();
 
 		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
-		if (gstate.isModeThrough()) {
-			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate.getMaterialAmbientA() == 255);
+		if (gstate_is_mode_through()) {
+			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate_material_ambient_a() == 255);
 		} else {
-			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate.getMaterialAmbientA() == 255) && (!gstate.isLightingEnabled() || gstate.getAmbientA() == 255);
+			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate_material_ambient_a() == 255) && (!gstate_is_lighting_enabled() || gstate_ambient_a() == 255);
 		}
 
 		prim = IndexGenerator::GeneralPrim((GEPrimitiveType)drawInds_[0].prim);
@@ -380,14 +380,14 @@ void DrawEngineGLES::Flush() {
 
 		bool textureNeedsApply = false;
 		TextureApplyResult textureResult;
-		if (gstate_c.IsDirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate.isModeClear() && gstate.isTextureMapEnabled()) {
-			gstate_c.Clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
+		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
+			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 			gstate_c.dstSquared = false;
 			textureResult = textureCache_->ApplyTexture(true);
 			textureNeedsApply = true;
-		} else if (gstate.getTextureAddress(0) == (gstate.getFrameBufRawAddress() | 0x04000000)) {
+		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
 			// This catches the case of clearing a texture. (#10957)
-			gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
+			gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 		}
 
 		u16 *inds = decIndex_;
@@ -401,11 +401,11 @@ void DrawEngineGLES::Flush() {
 		params.allowSeparateAlphaClear = true;
 		params.clipInfoFlags = clipInfoFlags_;
 
-		const SoftwareTransformAction action = RunSoftwareTransform(params, prim, dec_->VertexType(), dec_->GetDecVtxFmt(), numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, inds, RemainingIndices(inds), &result);
+		const SoftwareTransformAction action = RunSoftwareTransform(params, prim, dec_->fmt_, dec_->decFmt, numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, inds, RemainingIndices(inds), &result);
 		if (textureNeedsApply) {
 			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & ClipInfoFlags::FlatZ, result.pixelMapped);
 			if (gstate_c.dstSquared) {
-				gstate_c.Dirty(DIRTY_BLEND_STATE);
+				gstate_c_dirty(DIRTY_BLEND_STATE);
 			}
 		}
 
@@ -430,9 +430,9 @@ void DrawEngineGLES::Flush() {
 			u32 clearColor = result.color;
 			float clearDepth = result.depth;
 
-			bool colorMask = gstate.isClearModeColorMask();
-			bool alphaMask = gstate.isClearModeAlphaMask();
-			bool depthMask = gstate.isClearModeDepthMask();
+			bool colorMask = gstate_is_clear_mode_color_mask();
+			bool alphaMask = gstate_is_clear_mode_alpha_mask();
+			bool depthMask = gstate_is_clear_mode_depth_mask();
 
 			GLbitfield target = 0;
 			// Without this, we will clear RGB when clearing stencil, which breaks games.
@@ -443,14 +443,14 @@ void DrawEngineGLES::Flush() {
 
 			render_->Clear(clearColor, clearDepth, clearColor >> 24, target, rgbaMask, vpAndScissor_.scissorX, vpAndScissor_.scissorY, vpAndScissor_.scissorW, vpAndScissor_.scissorH);
 
-			if (gstate_c.Use(GPU_USE_CLEAR_RAM_HACK) && colorMask && (alphaMask || gstate_c.framebufFormat == GE_FORMAT_565)) {
-				int scissorX1 = gstate.getScissorX1();
-				int scissorY1 = gstate.getScissorY1();
-				int scissorX2 = gstate.getScissorX2() + 1;
-				int scissorY2 = gstate.getScissorY2() + 1;
+			if (gstate_c_use(GPU_USE_CLEAR_RAM_HACK) && colorMask && (alphaMask || gstate_c.framebufFormat == GE_FORMAT_565)) {
+				int scissorX1 = gstate_scissor_x1();
+				int scissorY1 = gstate_scissor_y1();
+				int scissorX2 = gstate_scissor_x2() + 1;
+				int scissorY2 = gstate_scissor_y2() + 1;
 				framebufferManager_->ApplyClearToMemory(scissorX1, scissorY1, scissorX2, scissorY2, clearColor);
 			}
-			gstate_c.Dirty(DIRTY_BLEND_STATE);  // Make sure the color mask gets re-applied.
+			gstate_c_dirty(DIRTY_BLEND_STATE);  // Make sure the color mask gets re-applied.
 		}
 	}
 

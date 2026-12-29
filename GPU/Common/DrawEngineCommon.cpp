@@ -44,7 +44,7 @@ enum {
 
 DrawEngineCommon::DrawEngineCommon() : decoderMap_(32) {
 	if (g_Config.bVertexDecoderJit) {
-		decJitCache_ = new VertexDecoderJitCache();
+		decJit_ = vertex_jit_init();
 	}
 	transformed_ = (TransformedVertex *)AllocateMemoryPages(TRANSFORMED_VERTEX_BUFFER_SIZE, MEM_PROT_READ | MEM_PROT_WRITE);
 	transformedExpanded_ = (TransformedVertex *)AllocateMemoryPages(3 * TRANSFORMED_VERTEX_BUFFER_SIZE, MEM_PROT_READ | MEM_PROT_WRITE);
@@ -70,7 +70,8 @@ DrawEngineCommon::~DrawEngineCommon() {
 	FreeMemoryPages(transformed_, TRANSFORMED_VERTEX_BUFFER_SIZE);
 	FreeMemoryPages(transformedExpanded_, 3 * TRANSFORMED_VERTEX_BUFFER_SIZE);
 	ShutdownDepthRaster();
-	delete decJitCache_;
+	if (decJit_)
+		vertex_jit_free();
 	decoderMap_.Iterate([&](const uint32_t vtype, VertexDecoder *decoder) {
 		delete decoder;
 	});
@@ -83,8 +84,8 @@ void DrawEngineCommon::Init() {
 }
 
 void DrawEngineCommon::NotifyConfigChanged() {
-	if (decJitCache_)
-		decJitCache_->Clear();
+	if (decJit_)
+		vertex_jit_clear();
 	lastVType_ = -1;
 	dec_ = nullptr;
 	decoderMap_.Iterate([&](const uint32_t vtype, VertexDecoder *decoder) {
@@ -110,8 +111,8 @@ void DrawEngineCommon::DispatchSubmitImm(GEPrimitiveType prim, TransformedVertex
 	uint32_t color1Used = 0;
 	for (int i = 0; i < vertexCount; i++) {
 		// Since we're sending through, scale back up to w/h.
-		temp[i].uv[0] = buffer[i].u * gstate.getTextureWidth(0);
-		temp[i].uv[1] = buffer[i].v * gstate.getTextureHeight(0);
+		temp[i].uv[0] = buffer[i].u * gstate_texture_width(0);
+		temp[i].uv[1] = buffer[i].v * gstate_texture_height(0);
 		temp[i].color = buffer[i].color0_32;
 		temp[i].xyz[0] = buffer[i].pos[0];
 		temp[i].xyz[1] = buffer[i].pos[1];
@@ -121,31 +122,31 @@ void DrawEngineCommon::DispatchSubmitImm(GEPrimitiveType prim, TransformedVertex
 	int vtype = GE_VTYPE_TC_FLOAT | GE_VTYPE_POS_FLOAT | GE_VTYPE_COL_8888 | GE_VTYPE_THROUGH;
 	// TODO: Handle fog and secondary color somehow?
 
-	if (gstate.isFogEnabled() && !gstate.isModeThrough()) {
+	if (gstate_is_fog_enabled() && !gstate_is_mode_through()) {
 		WARN_LOG_ONCE(geimmfog, Log::G3D, "Imm vertex used fog");
 	}
-	if (color1Used != 0 && gstate.isUsingSecondaryColor() && !gstate.isModeThrough()) {
+	if (color1Used != 0 && gstate_is_using_secondary_color() && !gstate_is_mode_through()) {
 		WARN_LOG_ONCE(geimmcolor1, Log::G3D, "Imm vertex used secondary color");
 	}
 
-	bool prevThrough = gstate.isModeThrough();
+	bool prevThrough = gstate_is_mode_through();
 	// Code checks this reg directly, not just the vtype ID.
 	if (!prevThrough) {
 		gstate.vertType |= GE_VTYPE_THROUGH;
-		gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE);
+		gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE);
 	}
 
 	int bytesRead;
 	uint32_t vertTypeID = GetVertTypeID(vtype, 0);
 
-	bool clockwise = !gstate.isCullEnabled() || gstate.getCullMode() == cullMode;
+	bool clockwise = !gstate_is_cull_enabled() || gstate_cull_mode() == cullMode;
 	VertexDecoder *dec = GetVertexDecoder(vertTypeID);
 	SubmitPrim(&temp[0], nullptr, prim, vertexCount, dec, vertTypeID, clockwise, &bytesRead, clipInfoFlags_);
 	Flush();
 
 	if (!prevThrough) {
 		gstate.vertType &= ~GE_VTYPE_THROUGH;
-		gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE);
+		gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE);
 	}
 }
 
@@ -213,18 +214,17 @@ bool DrawEngineCommon::TestBoundingBox(const void *vdata, const void *inds, int 
 				}
 			}
 			// TODO: Avoid normalization if just plain skinning.
-			const u32 vertTypeID = GetVertTypeID(vertType, gstate.getUVGenMode());
+			const u32 vertTypeID = GetVertTypeID(vertType, gstate_uv_gen_mode());
 			UVScale uvScale{};  // We don't care about UV.
 			::NormalizeVertices(corners, temp_buffer, (const u8 *)vdata, indexLowerBound, indexUpperBound, uvScale, dec, vertType);
-			IndexConverter conv(vertType, inds);
 			for (int i = 0; i < vertexCount; i++) {
-				verts[i * 3] = corners[conv(i)].pos.x;
-				verts[i * 3 + 1] = corners[conv(i)].pos.y;
-				verts[i * 3 + 2] = corners[conv(i)].pos.z;
+				verts[i * 3] = corners[vertex_index(inds, vertType, i)].pos.x;
+				verts[i * 3 + 1] = corners[vertex_index(inds, vertType, i)].pos.y;
+				verts[i * 3 + 2] = corners[vertex_index(inds, vertType, i)].pos.z;
 			}
 		} else {
 			// Simple, most common case.
-			int stride = dec->VertexSize();
+			int stride = dec->size;
 			int offset = dec->posoff;
 			switch (vertType & GE_VTYPE_POS_MASK) {
 			case GE_VTYPE_POS_8BIT:
@@ -252,10 +252,10 @@ bool DrawEngineCommon::TestBoundingBox(const void *vdata, const void *inds, int 
 	}
 
 	// Unclear why the top/left is off by a pixel.
-	const int left   = gstate.getOffsetX() + std::max(gstate.getRegionX1(), gstate.getScissorX1()) - 1;
-	const int top    = gstate.getOffsetY() + std::max(gstate.getRegionY1(), gstate.getScissorY1()) - 1;
-	const int right  = gstate.getOffsetX() + std::min(gstate.getRegionX2(), gstate.getScissorX2()) + 1;
-	const int bottom = gstate.getOffsetY() + std::min(gstate.getRegionY2(), gstate.getScissorY2()) + 1;
+	const int left   = gstate_offset_x() + std::max(gstate_region_x1(), gstate_scissor_x1()) - 1;
+	const int top    = gstate_offset_y() + std::max(gstate_region_y1(), gstate_scissor_y1()) - 1;
+	const int right  = gstate_offset_x() + std::min(gstate_region_x2(), gstate_scissor_x2()) + 1;
+	const int bottom = gstate_offset_y() + std::min(gstate_region_y2(), gstate_scissor_y2()) + 1;
 
 	// This is strange, it seems if the draw box is at all outside the 4096x4096 coordinate space, all checks pass.
 	// It seems very odd that the hardware would have checks for this.
@@ -283,9 +283,9 @@ bool DrawEngineCommon::TestBoundingBox(const void *vdata, const void *inds, int 
 		const float w = projpos[3];
 		// const float invW = 1.0f / w;
 		const float screenpos[3] = {
-			(projpos[0] * gstate.getViewportXScale()) + gstate.getViewportXCenter() * w,
-			(projpos[1] * gstate.getViewportYScale()) + gstate.getViewportYCenter() * w,
-			(projpos[2] * gstate.getViewportZScale()) + gstate.getViewportZCenter() * w,
+			(projpos[0] * gstate_viewport_x_scale()) + gstate_viewport_x_center() * w,
+			(projpos[1] * gstate_viewport_y_scale()) + gstate_viewport_y_center() * w,
+			(projpos[2] * gstate_viewport_z_scale()) + gstate_viewport_z_center() * w,
 		};
 
 		const float drawX = screenpos[0];
@@ -305,7 +305,7 @@ bool DrawEngineCommon::TestBoundingBox(const void *vdata, const void *inds, int 
 		}
 	}
 
-	int countToCheck = gstate.isDepthClipEnabled() ? 6 : 4;
+	int countToCheck = gstate_is_depth_clip_enabled() ? 6 : 4;
 #if 0
 	// For debugging, the exclusive check. This should make it obvious where the culling borders are in screen space.
 	for (int i = 0; i < countToCheck; i++) {
@@ -343,11 +343,11 @@ static bool TestBoundingBoxFast(const float *cullMatrix, const void *vdata, cons
 	// Used to reduce the Z precision. This effectively implements the small offsets where Z can be very slightly outside -1..1.
 	// In reality we should probably affect X and Y too, but meh.
 	alignas(16) static const u32 vertexMaskData[4] = {0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFF00, 0xFFFFFFFF};
-	const int stride = dec->VertexSize();
+	const int stride = dec->size;
 	const s8 *srcdata = (const s8 *)vdata + dec->posoff;
 	const s8 *data = srcdata;
 
-	const float vpZScale = gstate.getViewportZScale();
+	const float vpZScale = gstate_viewport_z_scale();
 
 	float minProjZ = FLT_MAX;
 	float maxProjZ = -FLT_MAX;
@@ -421,7 +421,7 @@ static bool TestBoundingBoxFast(const float *cullMatrix, const void *vdata, cons
 		return false;
 	}
 
-	const float vpZOffset = gstate.getViewportZCenter();
+	const float vpZOffset = gstate_viewport_z_center();
 	minProjZ += vpZOffset;
 	maxProjZ += vpZOffset;
 
@@ -435,8 +435,8 @@ static bool TestBoundingBoxFast(const float *cullMatrix, const void *vdata, cons
 	//
 	// Alternatively, we just do a compat flag for the affected games until we can solve this.
 
-	if (needFragmentMinMaxClipping() && (minProjZ < gstate.getDepthRangeMin() || maxProjZ > gstate.getDepthRangeMax())) {
-		if (gstate_c.Use(GPU_USE_CLIP_DISTANCE)) {
+	if (needFragmentMinMaxClipping() && (minProjZ < gstate_depth_range_min() || maxProjZ > gstate_depth_range_max())) {
+		if (gstate_c_use(GPU_USE_CLIP_DISTANCE)) {
 			flags |= ClipInfoFlags::MinMaxZClip;
 		} else {
 			// Implement min/max in the fragment shader.
@@ -457,7 +457,7 @@ static bool TestBoundingBoxFast(const float *cullMatrix, const void *vdata, cons
 	}
 
 	if (needFragmentDepthClamp() && (minProjZ < 0 || maxProjZ > 65535)) {
-		if (gstate_c.Use(GPU_USE_DEPTH_CLAMP)) {
+		if (gstate_c_use(GPU_USE_DEPTH_CLAMP)) {
 			flags |= ClipInfoFlags::DepthClamp;
 		} else {
 			flags |= ClipInfoFlags::DepthClampFragment;
@@ -525,7 +525,7 @@ bool DrawEngineCommon::TestBoundingBoxThrough(GEPrimitiveType prim, const void *
 	// For through mode, we only check FlatZ.
 	*flags |= ClipInfoFlags::Valid;
 
-	const int stride = dec->VertexSize();
+	const int stride = dec->size;
 	const int posOffset = dec->posoff;
 
 	*bytesRead = stride * vertexCount;
@@ -534,18 +534,17 @@ bool DrawEngineCommon::TestBoundingBoxThrough(GEPrimitiveType prim, const void *
 	bool allOutsideTop = true;
 	bool allOutsideRight = true;
 	bool allOutsideBottom = true;
-	const float left = gstate.getScissorX1();
-	const float top = gstate.getScissorY1();
-	const float right = gstate.getScissorX2() + 1;
-	const float bottom = gstate.getScissorY2() + 1;
+	const float left = gstate_scissor_x1();
+	const float top = gstate_scissor_y1();
+	const float right = gstate_scissor_x2() + 1;
+	const float bottom = gstate_scissor_y2() + 1;
 
 	float minZ = FLT_MAX;
 	float maxZ = -FLT_MAX;
 
-	IndexConverter conv(vertType, idata);
 	// TODO: This can be SIMD'd, with some trickery.
 	for (int i = 0; i < vertexCount; i++) {
-		int index = conv(i);
+		int index = vertex_index(idata, vertType, i);
 
 		float x, y, z;
 		switch (vertType & GE_VTYPE_POS_MASK) {
@@ -620,9 +619,8 @@ bool DrawEngineCommon::EstimateThroughPrimSafeSize(const void *verts, const void
 		return false;
 	}
 
-	const int stride = dec->VertexSize();
+	const int stride = dec->size;
 	const int posOffset = dec->posoff;
-	IndexConverter conv(vertType, inds);
 
 	float minX = FLT_MAX;
 	float minY = FLT_MAX;
@@ -630,7 +628,7 @@ bool DrawEngineCommon::EstimateThroughPrimSafeSize(const void *verts, const void
 	float maxY = -FLT_MAX;
 
 	for (int i = 0; i < vertexCount; ++i) {
-		const u8 *posPtr = (const u8 *)verts + conv(i) * stride + posOffset;
+		const u8 *posPtr = (const u8 *)verts + vertex_index(inds, vertType, i) * stride + posOffset;
 		float x;
 		float y;
 
@@ -663,10 +661,10 @@ bool DrawEngineCommon::EstimateThroughPrimSafeSize(const void *verts, const void
 		maxY = std::max(maxY, y);
 	}
 
-	const int scissorX1 = gstate.getScissorX1();
-	const int scissorY1 = gstate.getScissorY1();
-	const int scissorX2 = gstate.getScissorX2() + 1;
-	const int scissorY2 = gstate.getScissorY2() + 1;
+	const int scissorX1 = gstate_scissor_x1();
+	const int scissorY1 = gstate_scissor_y1();
+	const int scissorX2 = gstate_scissor_x2() + 1;
+	const int scissorY2 = gstate_scissor_y2() + 1;
 	if (maxX <= scissorX1 || maxY <= scissorY1 || minX >= scissorX2 || minY >= scissorY2) {
 		return false;
 	}
@@ -677,13 +675,13 @@ bool DrawEngineCommon::EstimateThroughPrimSafeSize(const void *verts, const void
 }
 
 void DrawEngineCommon::ApplyFramebufferRead(FBOTexState *fboTexState) {
-	if (gstate_c.Use(GPU_USE_FRAMEBUFFER_FETCH)) {
+	if (gstate_c_use(GPU_USE_FRAMEBUFFER_FETCH)) {
 		*fboTexState = FBO_TEX_READ_FRAMEBUFFER;
 	} else {
 		gpuStats.perFrame.numCopiesForShaderBlend++;
 		*fboTexState = FBO_TEX_COPY_BIND_TEX;
 	}
-	gstate_c.Dirty(DIRTY_SHADERBLEND);
+	gstate_c_dirty(DIRTY_SHADERBLEND);
 }
 
 int DrawEngineCommon::ComputeNumVertsToDecode() const {
@@ -761,7 +759,7 @@ int DrawEngineCommon::ExtendNonIndexedPrim(const uint32_t *cmd, const uint32_t *
 	dv.indexUpperBound = dv.vertexCount - 1;
 	vertexCountInDrawCalls_ += totalCount;
 	numVertsToDecode_ += totalCount;
-	*bytesRead = totalCount * dec->VertexSize();
+	*bytesRead = totalCount * dec->size;
 	return cmd - start;
 }
 
@@ -781,7 +779,7 @@ void DrawEngineCommon::SkipPrim(GEPrimitiveType prim, int vertexCount, const Ver
 		prevPrim_ = prim;
 	}
 
-	*bytesRead = vertexCount * dec->VertexSize();
+	*bytesRead = vertexCount * dec->size;
 }
 
 // vertTypeID is the vertex type but with the UVGen mode smashed into the top bits.
@@ -798,12 +796,12 @@ bool DrawEngineCommon::SubmitPrim(const void *verts, const void *inds, GEPrimiti
 		bool any = false;
 		for (int start = 0; start < vertexCount - (strip ? 1 : 0); start += partSize) {
 			const int count = std::min(partSize + (strip ? 1 : 0), vertexCount - start);
-			const void *partVerts = inds ? verts : (const void *)((const u8 *)verts + start * dec->VertexSize());
+			const void *partVerts = inds ? verts : (const void *)((const u8 *)verts + start * dec->size);
 			const void *partInds = inds ? (const void *)((const u8 *)inds + start * indexSize) : nullptr;
 			int partBytesRead = 0;
 			any = SubmitPrim(partVerts, partInds, realPrim, count, dec, vertTypeID, clockwise, &partBytesRead, clipInfoFlags) || any;
 		}
-		*bytesRead = vertexCount * dec->VertexSize();
+		*bytesRead = vertexCount * dec->size;
 		return any;
 	}
 
@@ -849,13 +847,13 @@ bool DrawEngineCommon::SubmitPrim(const void *verts, const void *inds, GEPrimiti
 	// If vtype has changed, setup the vertex decoder. Don't need to nullcheck dec_ since we set lastVType_ to an invalid value whenever we null it.
 	if (vertTypeID != lastVType_) {
 		dec_ = dec;
-		_dbg_assert_(dec->VertexType() == vertTypeID);
+		_dbg_assert_(dec->fmt_ == vertTypeID);
 		lastVType_ = vertTypeID;
 	} else {
-		_dbg_assert_(dec_->VertexType() == lastVType_);
+		_dbg_assert_(dec_->fmt_ == lastVType_);
 	}
 
-	*bytesRead = vertexCount * dec_->VertexSize();
+	*bytesRead = vertexCount * dec_->size;
 
 	// Check that we have enough vertices to form the requested primitive.
 	if (vertexCount < 3) {
@@ -924,9 +922,9 @@ bool DrawEngineCommon::SubmitPrim(const void *verts, const void *inds, GEPrimiti
 	expandedVertsInDrawCalls_ += ExpandedVertexCount(prim, vertexCount);
 	seenPrims_ |= (1 << prim);
 
-	if (prim == GE_PRIM_RECTANGLES && (gstate.getTextureAddress(0) & 0x3FFFFFFF) == (gstate.getFrameBufAddress() & 0x3FFFFFFF)) {
+	if (prim == GE_PRIM_RECTANGLES && (gstate_texture_address(0) & 0x3FFFFFFF) == (gstate_frame_buf_address() & 0x3FFFFFFF)) {
 		// This prevents issues with consecutive self-renders in Ridge Racer.
-		gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
+		gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 		Flush();
 	}
 	return true;
@@ -939,7 +937,7 @@ void DrawEngineCommon::DecodeVerts(const VertexDecoder *dec, u8 *dest) {
 	}
 	// Note that this should be able to continue a partial decode - we don't necessarily start from zero here (although we do most of the time).
 	int i = decodeVertsCounter_;
-	const int stride = (int)dec->GetDecVtxFmt().stride;
+	const int stride = (int)dec->decFmt.stride;
 	int numDecodedVerts = numDecodedVerts_;  // Move to a local for better codegen.
 	for (; i < numDrawVerts; i++) {
 		const DeferredVerts &dv = drawVerts_[i];
@@ -955,8 +953,8 @@ void DrawEngineCommon::DecodeVerts(const VertexDecoder *dec, u8 *dest) {
 		}
 
 		// Decode the verts (and at the same time apply morphing/skinning). Simple.
-		const u8 *startPos = (const u8 *)dv.verts + indexLowerBound * dec->VertexSize();
-		dec->DecodeVerts(dest + numDecodedVerts * stride, startPos, &dv.uvScale, count);
+		const u8 *startPos = (const u8 *)dv.verts + indexLowerBound * dec->size;
+		vertex_decoder_decode(dec, dest + numDecodedVerts * stride, startPos, &dv.uvScale, count);
 		numDecodedVerts += count;
 	}
 	numDecodedVerts_ = numDecodedVerts;
@@ -967,7 +965,7 @@ int DrawEngineCommon::DecodeInds() {
 	// Note that this should be able to continue a partial decode - we don't necessarily start from zero here (although we do most of the time).
 
 	// (the shade mode cannot change within what is collected: its command flushes)
-	indexGen.SetFlatShaded(gstate.getShadeMode() == GE_SHADE_FLAT);
+	indexGen.SetFlatShaded(gstate_shade_mode() == GE_SHADE_FLAT);
 	int i = decodeIndsCounter_;
 	for (; i < numDrawInds_; i++) {
 		const DeferredInds &di = drawInds_[i];
@@ -1019,7 +1017,7 @@ int DrawEngineCommon::IndexBound() const {
 bool DrawEngineCommon::CanUseHardwareTransform(int prim) const {
 	if (!useHWTransform_)
 		return false;
-	return !gstate.isModeThrough() && prim != GE_PRIM_RECTANGLES && prim > GE_PRIM_LINE_STRIP;
+	return !gstate_is_mode_through() && prim != GE_PRIM_RECTANGLES && prim > GE_PRIM_LINE_STRIP;
 }
 
 enum {
@@ -1068,9 +1066,9 @@ void DrawEngineCommon::ShutdownDepthRaster() {
 
 Mat4F32 ComputeFinalProjMatrix() {
 	const float viewportTranslate[4] = {
-		gstate.getViewportXCenter() - gstate.getOffsetX(),
-		gstate.getViewportYCenter() - gstate.getOffsetY(),
-		gstate.getViewportZCenter(),
+		gstate_viewport_x_center() - gstate_offset_x(),
+		gstate_viewport_y_center() - gstate_offset_y(),
+		gstate_viewport_z_center(),
 		0.0f,
 	};
 
@@ -1104,7 +1102,7 @@ bool DrawEngineCommon::CalculateDepthDraw(DepthDraw *draw, GEPrimitiveType prim,
 	}
 
 	// Ignore some useless compare modes.
-	switch (gstate.getDepthTestFunction()) {
+	switch (gstate_depth_test_function()) {
 	case GE_COMP_ALWAYS:
 		draw->compareMode = ZCompareMode::Always;
 		break;
@@ -1126,15 +1124,15 @@ bool DrawEngineCommon::CalculateDepthDraw(DepthDraw *draw, GEPrimitiveType prim,
 	default:
 		return false;
 	}
-	if (gstate.isModeClear()) {
-		if (!gstate.isClearModeDepthMask()) {
+	if (gstate_is_mode_clear()) {
+		if (!gstate_is_clear_mode_depth_mask()) {
 			return false;
 		}
 		draw->compareMode = ZCompareMode::Always;
 	} else {
 		// These should have been caught earlier.
-		_dbg_assert_(gstate.isDepthTestEnabled());
-		_dbg_assert_(gstate.isDepthWriteEnabled());
+		_dbg_assert_(gstate_is_depth_test_enabled());
+		_dbg_assert_(gstate_is_depth_write_enabled());
 	}
 
 	if (depthVertexCount_ + numDecoded > DEPTH_TRANSFORMED_MAX_VERTS) {
@@ -1145,23 +1143,23 @@ bool DrawEngineCommon::CalculateDepthDraw(DepthDraw *draw, GEPrimitiveType prim,
 		return false;
 	}
 
-	draw->depthAddr = gstate.getDepthBufRawAddress() | 0x04000000;
-	draw->depthStride = gstate.DepthBufStride();
+	draw->depthAddr = gstate_depth_buf_raw_address() | 0x04000000;
+	draw->depthStride = gstate_depth_buf_stride();
 	draw->vertexOffset = depthVertexCount_;
 	draw->indexOffset = depthIndexCount_;
 	draw->vertexCount = vertexCount;
-	draw->cullEnabled = gstate.isCullEnabled();
-	draw->cullMode = gstate.getCullMode();
+	draw->cullEnabled = gstate_is_cull_enabled();
+	draw->cullMode = gstate_cull_mode();
 	draw->prim = prim;
-	draw->scissor.x1 = gstate.getScissorX1();
-	draw->scissor.y1 = gstate.getScissorY1();
-	draw->scissor.x2 = gstate.getScissorX2();
-	draw->scissor.y2 = gstate.getScissorY2();
+	draw->scissor.x1 = gstate_scissor_x1();
+	draw->scissor.y1 = gstate_scissor_y1();
+	draw->scissor.x2 = gstate_scissor_x2();
+	draw->scissor.y2 = gstate_scissor_y2();
 	return true;
 }
 
 void DrawEngineCommon::DepthRasterSubmitRaw(GEPrimitiveType prim, const VertexDecoder *dec, uint32_t vertTypeID, int vertexCount) {
-	if (!gstate.isModeClear() && (!gstate.isDepthTestEnabled() || !gstate.isDepthWriteEnabled())) {
+	if (!gstate_is_mode_clear() && (!gstate_is_depth_test_enabled() || !gstate_is_depth_write_enabled())) {
 		return;
 	}
 
@@ -1212,7 +1210,7 @@ void DrawEngineCommon::DepthRasterSubmitRaw(GEPrimitiveType prim, const VertexDe
 }
 
 void DrawEngineCommon::DepthRasterPredecoded(GEPrimitiveType prim, const void *inVerts, int numDecoded, const VertexDecoder *dec, int vertexCount) {
-	if (!gstate.isModeClear() && (!gstate.isDepthTestEnabled() || !gstate.isDepthWriteEnabled())) {
+	if (!gstate_is_mode_clear() && (!gstate_is_depth_test_enabled() || !gstate_is_depth_write_enabled())) {
 		return;
 	}
 
@@ -1227,7 +1225,7 @@ void DrawEngineCommon::DepthRasterPredecoded(GEPrimitiveType prim, const void *i
 	if (dec->throughmode) {
 		ConvertPredecodedThroughForDepthRaster(depthTransformed_ + 4 * draw.vertexOffset, decoded_, dec, numDecoded);
 	} else {
-		if (dec->VertexType() & (GE_VTYPE_WEIGHT_MASK | GE_VTYPE_MORPHCOUNT_MASK)) {
+		if (dec->fmt_ & (GE_VTYPE_WEIGHT_MASK | GE_VTYPE_MORPHCOUNT_MASK)) {
 			return;
 		}
 		float worldviewproj[16];

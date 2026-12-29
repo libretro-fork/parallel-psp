@@ -210,7 +210,7 @@ void ProcessRect(const ClipVertexData &v0, const ClipVertexData &v1, BinManager 
 		// through mode handling
 		if (Rasterizer::RectangleFastPath(v0.v, v1.v, binner)) {
 			return;
-		} else if (gstate.isModeClear() && !gstate.isDitherEnabled()) {
+		} else if (gstate_is_mode_clear() && !gstate_is_dither_enabled()) {
 			binner.AddClearRect(v0.v, v1.v);
 		} else {
 			binner.AddRect(v0.v, v1.v);
@@ -238,7 +238,7 @@ void ProcessLine(const ClipVertexData &v0, const ClipVertexData &v1, BinManager 
 		return;
 	}
 
-	const bool depthClip = gstate.isDepthClipEnabled();
+	const bool depthClip = gstate_is_depth_clip_enabled();
 	// If any verts were outside range, throw the entire prim away.
 	if (OutsideRangeBeforeClip(v0, depthClip) || OutsideRangeBeforeClip(v1, depthClip))
 		return;
@@ -272,7 +272,7 @@ void ProcessLine(const ClipVertexData &v0, const ClipVertexData &v1, BinManager 
 void ProcessTriangle(const ClipVertexData &v0, const ClipVertexData &v1, const ClipVertexData &v2, const ClipVertexData &provoking, BinManager &binner, bool reversed) {
 	int mask = 0;
 	if (!binner.State().throughMode) {
-		const bool depthClip = gstate.isDepthClipEnabled();
+		const bool depthClip = gstate_is_depth_clip_enabled();
 		// If any verts were outside range, throw the entire prim away.
 		if (OutsideRangeBeforeClip(v0, depthClip) || OutsideRangeBeforeClip(v1, depthClip) || OutsideRangeBeforeClip(v2, depthClip))
 			return;
@@ -298,7 +298,7 @@ void ProcessTriangle(const ClipVertexData &v0, const ClipVertexData &v1, const C
 
 	// No clipping is common, let's skip processing if we can.
 	if ((mask & CLIP_NEG_Z_BIT) == 0) {
-		if (gstate.getShadeMode() == GE_SHADE_FLAT) {
+		if (gstate_shade_mode() == GE_SHADE_FLAT) {
 			// So that the order of clipping doesn't matter...
 			VertexData corrected2 = v2.v;
 			corrected2.color0 = provoking.v.color0;
@@ -368,7 +368,7 @@ void ProcessTriangle(const ClipVertexData &v0, const ClipVertexData &v1, const C
 		if (subv0.OutsideRange() || subv1.OutsideRange() || subv2.OutsideRange())
 			continue;
 
-		if (gstate.getShadeMode() == GE_SHADE_FLAT) {
+		if (gstate_shade_mode() == GE_SHADE_FLAT) {
 			// So that the order of clipping doesn't matter...
 			VertexData corrected2 = subv2.v;
 			corrected2.color0 = provoking.v.color0;

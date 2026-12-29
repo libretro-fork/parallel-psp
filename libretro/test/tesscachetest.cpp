@@ -147,7 +147,7 @@ int main() {
 	cpu_info_detect();
 	g_Config.iSplineBezierQuality = 2;
 	g_Config.bVertexDecoderJit = false;
-	gpuStats.Reset();
+	gpuStats = {};
 	gstate.vertType = 0;
 	CaptureEngine cached(true), plain(false);
 

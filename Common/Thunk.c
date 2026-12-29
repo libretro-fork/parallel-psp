@@ -55,7 +55,7 @@ static const X64Reg saved_gprs[] = { RCX, RDX, R8, R9, R10, R11, RSI, RDI };
 
 #else
 
-static CODE_ALIGNED16(u8, saved_xmms[8 * 16]);
+static MEM_ALIGNED16(u8, saved_xmms[8 * 16]);
 static u32 saved_ecx, saved_edx, saved_mxcsr;
 
 #endif

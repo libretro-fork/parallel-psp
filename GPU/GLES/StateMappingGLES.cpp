@@ -117,7 +117,7 @@ static constexpr GLushort logicOps[] = {
 void DrawEngineGLES::ApplyDrawState(int prim) {
 	GLRenderManager *renderManager = (GLRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
 
-	if (!gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE)) {
+	if (!gstate_c_is_dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE)) {
 		// Nothing to do, let's early-out
 		return;
 	}
@@ -126,14 +126,14 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 	uint64_t dirtyRequiresRecheck_ = 0;
 	bool useBufferedRendering = framebufferManager_->UseBufferedRendering();
 
-	if (gstate_c.IsDirty(DIRTY_BLEND_STATE)) {
-		if (gstate.isModeClear()) {
+	if (gstate_c_is_dirty(DIRTY_BLEND_STATE)) {
+		if (gstate_is_mode_clear()) {
 			// Color Test
-			bool colorMask = gstate.isClearModeColorMask();
-			bool alphaMask = gstate.isClearModeAlphaMask();
+			bool colorMask = gstate_is_clear_mode_color_mask();
+			bool alphaMask = gstate_is_clear_mode_alpha_mask();
 			renderManager->SetNoBlendAndMask((colorMask ? 7 : 0) | (alphaMask ? 8 : 0));
 		} else {
-			pipelineState_.Convert(draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c.Use(GPU_USE_SHADER_BLENDING));
+			pipelineState_.Convert(draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
 			GenericMaskState &maskState = pipelineState_.maskState;
 			GenericBlendState &blendState = pipelineState_.blendState;
 			GenericLogicState &logicState = pipelineState_.logicState;
@@ -156,20 +156,20 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 					framebufferManager_->RebindFramebuffer("RebindFramebuffer - ApplyDrawState");
 					// Must dirty blend state here so we re-copy next time.  Example: Lunar's spell effects.
 					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE;
-					gstate_c.Dirty(DIRTY_BLEND_STATE);
+					gstate_c_dirty(DIRTY_BLEND_STATE);
 				} else if (fboTexBindState == FBO_TEX_READ_FRAMEBUFFER) {
 					// No action needed here.
 					fboTexBindState = FBO_TEX_NONE;
 				}
 				dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
-				gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE);
+				gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 			} else {
 				if (fboTexBound_) {
 					GLRenderManager *renderManager = (GLRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
 					renderManager->BindTexture(TEX_SLOT_SHADERBLEND_SRC, nullptr);
 					fboTexBound_ = false;
 					dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
-					gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE);
+					gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 				}
 			}
 
@@ -177,7 +177,7 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 				if (blendState.dirtyShaderBlendFixValues) {
 					// Not quite sure how necessary this is.
 					dirtyRequiresRecheck_ |= DIRTY_SHADERBLEND;
-					gstate_c.Dirty(DIRTY_SHADERBLEND);
+					gstate_c_dirty(DIRTY_SHADERBLEND);
 				}
 				if (blendState.useBlendColor) {
 					uint32_t color = blendState.blendColor;
@@ -199,29 +199,29 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 
 			// TODO: Get rid of the ifdef
 #ifndef USING_GLES2
-			if (gstate_c.Use(GPU_USE_LOGIC_OP)) {
+			if (gstate_c_use(GPU_USE_LOGIC_OP)) {
 				renderManager->SetLogicOp(logicState.logicOpEnabled, logicOps[(int)logicState.logicOp]);
 			}
 #endif
 		}
 	}
 
-	if (gstate_c.IsDirty(DIRTY_RASTER_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_RASTER_STATE)) {
 		// Dither
-		bool dither = gstate.isDitherEnabled();
+		bool dither = gstate_is_dither_enabled();
 		bool cullEnable;
-		GLenum cullMode = cullingMode[gstate.getCullMode() ^ !useBufferedRendering];
+		GLenum cullMode = cullingMode[gstate_cull_mode() ^ !useBufferedRendering];
 
-		cullEnable = !gstate.isModeClear() && prim != GE_PRIM_RECTANGLES && prim > GE_PRIM_LINE_STRIP && gstate.isCullEnabled();
+		cullEnable = !gstate_is_mode_clear() && prim != GE_PRIM_RECTANGLES && prim > GE_PRIM_LINE_STRIP && gstate_is_cull_enabled();
 
 		bool depthClampEnable = false;
-		if (gstate.isModeClear() || gstate.isModeThrough()) {
+		if (gstate_is_mode_clear() || gstate_is_mode_through()) {
 			// TODO: Might happen in clear mode if not through...
 			depthClampEnable = false;
 		} else {
-			if (gstate.getDepthRangeMin() == 0 || gstate.getDepthRangeMax() == 65535) {
+			if (gstate_depth_range_min() == 0 || gstate_depth_range_max() == 65535) {
 				// We get some extra clamping behavior if clipping is enabled.
-				depthClampEnable = gstate.isDepthClipEnabled() && gstate_c.Use(GPU_USE_DEPTH_CLAMP);
+				depthClampEnable = gstate_is_depth_clip_enabled() && gstate_c_use(GPU_USE_DEPTH_CLAMP);
 			} else {
 				// We just want to clip in this case, the clamp would be clipped anyway.
 				depthClampEnable = false;
@@ -231,20 +231,20 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 		renderManager->SetRaster(cullEnable, GL_CCW, cullMode, dither, depthClampEnable);
 	}
 
-	if (gstate_c.IsDirty(DIRTY_DEPTHSTENCIL_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_DEPTHSTENCIL_STATE)) {
 		ConvertStencilFuncState(stencilState_);
 
-		if (gstate.isModeClear()) {
+		if (gstate_is_mode_clear()) {
 			renderManager->SetStencil(
-				gstate.isClearModeAlphaMask(), GL_ALWAYS, 0xFF, 0xFF,
+				gstate_is_clear_mode_alpha_mask(), GL_ALWAYS, 0xFF, 0xFF,
 				stencilState_.writeMask, GL_REPLACE, GL_REPLACE, GL_REPLACE);
-			renderManager->SetDepth(true, gstate.isClearModeDepthMask() ? true : false, GL_ALWAYS);
+			renderManager->SetDepth(true, gstate_is_clear_mode_depth_mask() ? true : false, GL_ALWAYS);
 		} else {
 			// Depth Test
 			bool depthTestUsed = !IsDepthTestEffectivelyDisabled();
-			renderManager->SetDepth(depthTestUsed, gstate.isDepthWriteEnabled(), compareOps[gstate.getDepthTestFunction()]);
+			renderManager->SetDepth(depthTestUsed, gstate_is_depth_write_enabled(), compareOps[gstate_depth_test_function()]);
 			if (depthTestUsed)
-				UpdateEverUsedEqualDepth(gstate.getDepthTestFunction());
+				UpdateEverUsedEqualDepth(gstate_depth_test_function());
 
 			// Stencil Test
 			if (stencilState_.enabled) {
@@ -261,7 +261,7 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 					renderManager->SetStencil(true, GL_ALWAYS, 0xFF, 0xFF, 0xFF, GL_ZERO, GL_KEEP, GL_ZERO);
 
 					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE;
-					gstate_c.Dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE);
+					gstate_c_dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE);
 				}
 			} else {
 				renderManager->SetStencilDisabled();
@@ -269,7 +269,7 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 		}
 	}
 
-	if (gstate_c.IsDirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
 		ConvertViewportAndScissor(
 			useBufferedRendering,
 			framebufferManager_->GetRenderWidth(), framebufferManager_->GetRenderHeight(),
@@ -282,8 +282,8 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 			vpAndScissor_.viewportW, vpAndScissor_.viewportH, 0.0f, 1.0f });
 	}
 
-	gstate_c.Clean(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_BLEND_STATE);
-	gstate_c.Dirty(dirtyRequiresRecheck_);
+	gstate_c_clean(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_BLEND_STATE);
+	gstate_c_dirty(dirtyRequiresRecheck_);
 	dirtyRequiresRecheck_ = 0;
 }
 
@@ -291,14 +291,14 @@ void DrawEngineGLES::ApplyDrawStateLate(bool setStencilValue, int stencilValue) 
 	if (setStencilValue) {
 		// NOTE: The write mask goes in the writeMask slot, not the enabled slot - see the clear-mode call above.
 		render_->SetStencil(true, GL_ALWAYS, stencilValue, 255, stencilState_.writeMask, GL_REPLACE, GL_REPLACE, GL_REPLACE);
-		gstate_c.Dirty(DIRTY_DEPTHSTENCIL_STATE);  // For the next time.
+		gstate_c_dirty(DIRTY_DEPTHSTENCIL_STATE);  // For the next time.
 	}
 
 	// At this point, we know if the vertices are full alpha or not.
 	// TODO: Set the nearest/linear here (since we correctly know if alpha/color tests are needed)?
-	if (!gstate.isModeClear() && gstate_c.Use(GPU_USE_FRAGMENT_TEST_CACHE)) {
+	if (!gstate_is_mode_clear() && gstate_c_use(GPU_USE_FRAGMENT_TEST_CACHE)) {
 		// Apply last, once we know the alpha params of the texture.
-		if (gstate.isAlphaTestEnabled() || gstate.isColorTestEnabled()) {
+		if (gstate_is_alpha_test_enabled() || gstate_is_color_test_enabled()) {
 			fragmentTestCache_->BindTestTexture(TEX_SLOT_ALPHATEST);
 		}
 	}

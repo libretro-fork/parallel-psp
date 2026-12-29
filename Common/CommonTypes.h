@@ -69,3 +69,27 @@ typedef signed int s32;
 typedef signed long long s64;
 
 #endif /* _WIN32 */
+
+/* A variable for what needs 16 byte aligned memory */
+#ifdef _MSC_VER
+#define MEM_ALIGNED16(type, name) __declspec(align(16)) type name
+#else
+#define MEM_ALIGNED16(type, name) type name __attribute__((aligned(16)))
+
+/* For what is only fast once its arguments are constants */
+#if defined(_MSC_VER)
+#define FORCE_INLINE __forceinline
+#elif defined(__GNUC__)
+#define FORCE_INLINE __inline__ __attribute__((always_inline))
+#else
+#define FORCE_INLINE
+#endif
+
+/* For a struct or union without a name in another: not in C89, but every compiler has it. */
+#ifdef __GNUC__
+#define GE_UNNAMED __extension__
+#else
+#define GE_UNNAMED
+#endif
+
+#endif

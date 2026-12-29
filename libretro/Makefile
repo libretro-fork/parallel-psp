@@ -545,16 +545,20 @@ test/vkvideotest: test/vkvideotest.o ../unittest/TestVulkanVideoSurface.o $(TEST
 
 # tesscachetest again with AddressSanitizer on the curve code it runs. The core's other objects
 # are the usual ones, so this needs no sanitized build of the whole core.
-CURVE_ASAN_SOURCES = ../GPU/Common/SplineCommon.cpp ../GPU/Common/VertexDecoderCommon.cpp ../GPU/Common/DrawEngineCommon.cpp
+CURVE_ASAN_SOURCES = ../GPU/Common/SplineCommon.cpp ../GPU/Common/VertexDecoderCommon.c ../GPU/Common/DrawEngineCommon.cpp
 CURVE_ASAN_FLAGS = -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
-CURVE_ASAN_OBJECTS = $(CURVE_ASAN_SOURCES:.cpp=.asan.o) test/tesscachetest.asan.o
+CURVE_ASAN_OBJECTS = $(addsuffix .asan.o,$(basename $(CURVE_ASAN_SOURCES))) test/tesscachetest.asan.o
 
 %.asan.o: %.cpp
 	$(CXX) $(CXXFLAGS) $(CURVE_ASAN_FLAGS) $(DEPFLAGS) -c $(OBJOUT)$@ $<
 	$(DEPPOST)
 
+%.asan.o: %.c
+	$(CC) $(CFLAGS) $(CURVE_ASAN_FLAGS) $(DEPFLAGS) -c $(OBJOUT)$@ $<
+	$(DEPPOST)
+
 test/tesscachetest-asan: $(CURVE_ASAN_OBJECTS) $(TEST_OBJECTS)
-	$(LD) $(LINKOUT)$@ $(CURVE_ASAN_OBJECTS) $(filter-out $(CURVE_ASAN_SOURCES:.cpp=.o),$(TEST_OBJECTS)) $(TEST_LDFLAGS) $(GL_LIB) $(CURVE_ASAN_FLAGS)
+	$(LD) $(LINKOUT)$@ $(CURVE_ASAN_OBJECTS) $(filter-out $(addsuffix .o,$(basename $(CURVE_ASAN_SOURCES))),$(TEST_OBJECTS)) $(TEST_LDFLAGS) $(GL_LIB) $(CURVE_ASAN_FLAGS)
 
 test/lrtest: test/lrtest.c
 	$(CC) -O2 $(SANITIZE) -I$(LIBRETROCOMMONDIR)/include -rdynamic -o $@ $< -ldl

@@ -313,16 +313,16 @@ void FramebufferManagerCommon::EstimateDrawingSize(u32 fb_address, int fb_stride
 		}
 	}
 
-	VERBOSE_LOG(Log::G3D, "Est: %08x V: %ix%i, R: %ix%i, S: %ix%i, STR: %i, THR:%i, Z:%08x = %ix%i %s", fb_address, viewport_width,viewport_height, region_width, region_height, scissor_width, scissor_height, fb_stride, gstate.isModeThrough(), gstate.isDepthWriteEnabled() ? gstate.getDepthBufAddress() : 0, drawing_width, drawing_height, margin ? " (margin!)" : "");
+	VERBOSE_LOG(Log::G3D, "Est: %08x V: %ix%i, R: %ix%i, S: %ix%i, STR: %i, THR:%i, Z:%08x = %ix%i %s", fb_address, viewport_width,viewport_height, region_width, region_height, scissor_width, scissor_height, fb_stride, gstate_is_mode_through(), gstate_is_depth_write_enabled() ? gstate_depth_buf_address() : 0, drawing_width, drawing_height, margin ? " (margin!)" : "");
 }
 
 void GetFramebufferHeuristicInputs(FramebufferHeuristicParams *params, const GEState &gstate) {
 	// GetFramebufferHeuristicInputs is only called from rendering, and thus, it's VRAM.
-	params->fb_address = gstate.getFrameBufRawAddress() | 0x04000000;
-	params->fb_stride = gstate.FrameBufStride();
+	params->fb_address = gstate_frame_buf_raw_address() | 0x04000000;
+	params->fb_stride = gstate_frame_buf_stride();
 
-	params->z_address = gstate.getDepthBufRawAddress() | 0x04000000;
-	params->z_stride = gstate.DepthBufStride();
+	params->z_address = gstate_depth_buf_raw_address() | 0x04000000;
+	params->z_stride = gstate_depth_buf_stride();
 
 	if (params->z_address == params->fb_address) {
 		// Probably indicates that the game doesn't care about Z for this VFB.
@@ -333,23 +333,23 @@ void GetFramebufferHeuristicInputs(FramebufferHeuristicParams *params, const GES
 
 	params->fb_format = gstate_c.framebufFormat;
 
-	params->isClearingDepth = gstate.isModeClear() && gstate.isClearModeDepthMask();
+	params->isClearingDepth = gstate_is_mode_clear() && gstate_is_clear_mode_depth_mask();
 	// Technically, it may write depth later, but we're trying to detect it only when it's really true.
-	if (gstate.isModeClear()) {
+	if (gstate_is_mode_clear()) {
 		// Not quite seeing how this makes sense..
-		params->isWritingDepth = !gstate.isClearModeDepthMask() && gstate.isDepthWriteEnabled();
+		params->isWritingDepth = !gstate_is_clear_mode_depth_mask() && gstate_is_depth_write_enabled();
 	} else {
-		params->isWritingDepth = gstate.isDepthWriteEnabled();
+		params->isWritingDepth = gstate_is_depth_write_enabled();
 	}
-	params->isDrawing = !gstate.isModeClear() || !gstate.isClearModeColorMask() || !gstate.isClearModeAlphaMask();
-	params->isModeThrough = gstate.isModeThrough();
-	const bool alphaBlending = gstate.isAlphaBlendEnabled();
-	const bool logicOpBlending = gstate.isLogicOpEnabled() && gstate.getLogicOp() != GE_LOGIC_CLEAR && gstate.getLogicOp() != GE_LOGIC_COPY;
+	params->isDrawing = !gstate_is_mode_clear() || !gstate_is_clear_mode_color_mask() || !gstate_is_clear_mode_alpha_mask();
+	params->isModeThrough = gstate_is_mode_through();
+	const bool alphaBlending = gstate_is_alpha_blend_enabled();
+	const bool logicOpBlending = gstate_is_logic_op_enabled() && gstate_logic_op() != GE_LOGIC_CLEAR && gstate_logic_op() != GE_LOGIC_COPY;
 	params->isBlending = alphaBlending || logicOpBlending;
 
 	// Viewport-X1 and Y1 are not the upper left corner, but half the width/height. A bit confusing.
-	float vpx = gstate.getViewportXScale();
-	float vpy = gstate.getViewportYScale();
+	float vpx = gstate_viewport_x_scale();
+	float vpy = gstate_viewport_y_scale();
 
 	// Work around problem in F1 Grand Prix, where it draws in through mode with a bogus viewport.
 	// We set bad values to 0 which causes the framebuffer size heuristic to rely on the other parameters instead.
@@ -361,23 +361,23 @@ void GetFramebufferHeuristicInputs(FramebufferHeuristicParams *params, const GES
 	}
 	params->viewportWidth = (int)(fabsf(vpx) * 2.0f);
 	params->viewportHeight = (int)(fabsf(vpy) * 2.0f);
-	params->regionWidth = gstate.getRegionX2() + 1;
-	params->regionHeight = gstate.getRegionY2() + 1;
+	params->regionWidth = gstate_region_x2() + 1;
+	params->regionHeight = gstate_region_y2() + 1;
 
-	params->scissorLeft = gstate.getScissorX1();
-	params->scissorTop = gstate.getScissorY1();
-	params->scissorRight = gstate.getScissorX2() + 1;
-	params->scissorBottom = gstate.getScissorY2() + 1;
+	params->scissorLeft = gstate_scissor_x1();
+	params->scissorTop = gstate_scissor_y1();
+	params->scissorRight = gstate_scissor_x2() + 1;
+	params->scissorBottom = gstate_scissor_y2() + 1;
 
-	if (gstate.getRegionRateX() != 0x100 || gstate.getRegionRateY() != 0x100) {
-		WARN_LOG_ONCE(regionRate, Log::G3D, "Drawing region rate add non-zero: %04x, %04x of %04x, %04x", gstate.getRegionRateX(), gstate.getRegionRateY(), gstate.getRegionX2(), gstate.getRegionY2());
+	if (gstate_region_rate_x() != 0x100 || gstate_region_rate_y() != 0x100) {
+		WARN_LOG_ONCE(regionRate, Log::G3D, "Drawing region rate add non-zero: %04x, %04x of %04x, %04x", gstate_region_rate_x(), gstate_region_rate_y(), gstate_region_x2(), gstate_region_y2());
 	}
 }
 
 static void ApplyKillzoneFramebufferSplit(FramebufferHeuristicParams *params, int *drawing_width);
 
 VirtualFramebuffer *FramebufferManagerCommon::DoSetRenderFrameBuffer(FramebufferHeuristicParams &params, u32 skipDrawReason) {
-	gstate_c.Clean(DIRTY_FRAMEBUF);
+	gstate_c_clean(DIRTY_FRAMEBUF);
 
 	// Collect all parameters. This whole function has really become a cesspool of heuristics...
 	// but it appears that's what it takes, unless we emulate VRAM layout more accurately somehow.
@@ -397,7 +397,7 @@ VirtualFramebuffer *FramebufferManagerCommon::DoSetRenderFrameBuffer(Framebuffer
 	if (psp_compat_flags()->SplitFramebufferMargin && params.fb_format == GE_FORMAT_8888) {
 		ApplyKillzoneFramebufferSplit(&params, &drawing_width);
 	} else {
-		gstate_c.SetCurRTOffset(0, 0);
+		gstate_c_set_cur_rt_offset(0, 0);
 	}
 
 	// Find a matching framebuffer.
@@ -422,7 +422,7 @@ VirtualFramebuffer *FramebufferManagerCommon::DoSetRenderFrameBuffer(Framebuffer
 					// Pretty certainly a pure render-to-X-offset.
 					WARN_LOG_ONCE(renderoffset, Log::FrameBuf, "Rendering to framebuffer offset at %08x +%dx%d (stride %d)", v->fb_address, x_offset, 0, v->fb_stride);
 					normal_vfb = v;
-					gstate_c.SetCurRTOffset(x_offset, 0);
+					gstate_c_set_cur_rt_offset(x_offset, 0);
 					normal_vfb->width = std::max((int)normal_vfb->width, x_offset + drawing_width);
 					// To prevent the newSize code from being confused.
 					drawing_width += x_offset;
@@ -449,7 +449,7 @@ VirtualFramebuffer *FramebufferManagerCommon::DoSetRenderFrameBuffer(Framebuffer
 		// is created first. Only enabled under compat flag.
 		vfb = large_offset_vfb;
 		WARN_LOG_ONCE(tokimeki, Log::FrameBuf, "Detected FBO at Y offset %d of %08x: %08x", y_offset, large_offset_vfb->fb_address, params.fb_address);
-		gstate_c.SetCurRTOffset(0, y_offset);
+		gstate_c_set_cur_rt_offset(0, y_offset);
 		vfb->height = std::max((int)vfb->height, y_offset + drawing_height);
 		drawing_height += y_offset;
 		// TODO: We can allow X/Y overlaps too, but haven't seen any so safer to not.
@@ -626,8 +626,8 @@ void FramebufferManagerCommon::SetDepthFrameBuffer(bool isClearingDepth) {
 	bool newlyUsingDepth = (currentRenderVfb_->usageFlags & FB_USAGE_RENDER_DEPTH) == 0;
 	currentRenderVfb_->usageFlags |= FB_USAGE_RENDER_DEPTH;
 
-	uint32_t boundDepthBuffer = gstate.getDepthBufRawAddress() | 0x04000000;
-	uint32_t boundDepthStride = gstate.DepthBufStride();
+	uint32_t boundDepthBuffer = gstate_depth_buf_raw_address() | 0x04000000;
+	uint32_t boundDepthStride = gstate_depth_buf_stride();
 	if (currentRenderVfb_->z_address != boundDepthBuffer || currentRenderVfb_->z_stride != boundDepthStride) {
 		if (currentRenderVfb_->fb_address == boundDepthBuffer) {
 			// Disallow setting depth buffer to the same address as the color buffer, usually means it's not used.
@@ -748,7 +748,7 @@ void FramebufferManagerCommon::CopyToDepthFromOverlappingFramebuffers(VirtualFra
 		}
 	}
 
-	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
+	gstate_c_dirty(DIRTY_ALL_RENDER_STATE);
 }
 
 // Can't easily dynamically create these strings, we just pass along the pointer.
@@ -922,7 +922,7 @@ void FramebufferManagerCommon::CopyToColorFromOverlappingFramebuffers(VirtualFra
 	}
 
 	// and a bunch of other stuff..
-	gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
+	gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 	textureCache_->ForgetLastTexture();
 }
 
@@ -1043,11 +1043,11 @@ void FramebufferManagerCommon::NotifyRenderFramebufferCreated(VirtualFramebuffer
 
 void FramebufferManagerCommon::NotifyRenderFramebufferUpdated(VirtualFramebuffer *vfb) {
 	if (gstate_c.curRTWidth != vfb->width || gstate_c.curRTHeight != vfb->height) {
-		gstate_c.Dirty(DIRTY_FRAMEBUFFER_DIM | DIRTY_VIEWPORTSCISSOR_STATE);
+		gstate_c_dirty(DIRTY_FRAMEBUFFER_DIM | DIRTY_VIEWPORTSCISSOR_STATE);
 	}
 	if (gstate_c.curRTRenderWidth != vfb->renderWidth || gstate_c.curRTRenderHeight != vfb->renderHeight) {
-		gstate_c.Dirty(DIRTY_PROJMATRIX);
-		gstate_c.Dirty(DIRTY_FRAMEBUFFER_DIM);
+		gstate_c_dirty(DIRTY_PROJMATRIX);
+		gstate_c_dirty(DIRTY_FRAMEBUFFER_DIM);
 	}
 }
 
@@ -1158,7 +1158,7 @@ void FramebufferManagerCommon::PerformWriteFormattedFromMemory(u32 addr, int siz
 			const int bpp = BufferFormatBytesPerPixel(fmt);
 			ResizeFramebufFBO(vfb, stride, size / (bpp * stride));
 			// Resizing may change the viewport/etc.
-			gstate_c.Dirty(DIRTY_VIEWPORTSCISSOR_STATE);
+			gstate_c_dirty(DIRTY_VIEWPORTSCISSOR_STATE);
 			vfb->fb_stride = stride;
 			// This might be a bit wider than necessary, but we'll redetect on next render.
 			vfb->width = stride;
@@ -1182,7 +1182,7 @@ bool FramebufferManagerCommon::MaterializeVideo(void *owner) {
 	manager->textureCache_->ForgetLastTexture();
 	manager->RebindFramebuffer("Video CPU access");
 	manager->draw_->EndVideoMemoryAccess(temporaryFrame);
-	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
+	gstate_c_dirty(DIRTY_ALL_RENDER_STATE);
 	return true;
 }
 
@@ -1234,7 +1234,7 @@ bool FramebufferManagerCommon::WriteVideoTexture(u32 address, int stride, int wi
 	textureCache_->ForgetLastTexture();
 	draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
 	RebindFramebuffer("Video surface");
-	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
+	gstate_c_dirty(DIRTY_ALL_RENDER_STATE);
 	++gpuStats.perFrame.numVideoSurfaceWrites;
 	if (!TrackVideoMemory(address, size, vfb, MaterializeVideo))
 		return MaterializeVideo(vfb);
@@ -1279,7 +1279,7 @@ void FramebufferManagerCommon::UpdateFromMemory(u32 addr, int size) {
 	RebindFramebuffer("RebindFramebuffer - UpdateFromMemory");
 
 	// TODO: Necessary?
-	gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE);
+	gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 }
 
 void FramebufferManagerCommon::DrawPixels(VirtualFramebuffer *vfb, int dstX, int dstY, const u8 *srcPixels, GEBufferFormat srcPixelFormat, int srcStride, int width, int height, RasterChannel channel, const char *tag) {
@@ -1332,7 +1332,7 @@ void FramebufferManagerCommon::DrawPixels(VirtualFramebuffer *vfb, int dstX, int
 
 		draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
 	}
-	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
+	gstate_c_dirty(DIRTY_ALL_RENDER_STATE);
 }
 
 bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualFramebuffer *framebuffer, int flags, int layer) {
@@ -1362,8 +1362,8 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 		// implement a DST*DST blending function, which the PSP can't do. However on the PC we can absolutely do this!
 		// TODO: Add more checks here.
 		if (psp_compat_flags()->DetectDestBlendSquared &&
-			gstate.isAlphaBlendEnabled() && gstate.getBlendEq() == GE_BLENDMODE_MUL_AND_ADD && gstate.getBlendFuncA() == GE_SRCBLEND_DSTCOLOR && gstate.getBlendFuncB() == GE_DSTBLEND_FIXB && gstate.getFixB() == 0x0 &&
-			gstate.getMaterialAmbientRGBA() == 0xFFFFFFFF) {
+			gstate_is_alpha_blend_enabled() && gstate_blend_eq() == GE_BLENDMODE_MUL_AND_ADD && gstate_blend_func_a() == GE_SRCBLEND_DSTCOLOR && gstate_blend_func_b() == GE_DSTBLEND_FIXB && gstate_fix_b() == 0x0 &&
+			gstate_material_ambient_rgba() == 0xFFFFFFFF) {
 			// This is the pure DST*DST case, the SRC color is ignored.
 			// Used by Brave Story - New Traveller. This assumes that texture coordinates are set to match the framebuffer pixels - and to
 			// be able to make that assumption reasonably safely we use a compat flag to restrict it to that game.
@@ -1434,7 +1434,7 @@ void FramebufferManagerCommon::CopyFramebufferForColorTexture(VirtualFramebuffer
 		}
 
 		// We'll have to reapply these next time since we cropped to UV.
-		gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
+		gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 	}
 
 	if (x < src->drawnWidth && y < src->drawnHeight && w > 0 && h > 0) {
@@ -1646,7 +1646,7 @@ bool FramebufferManagerCommon::DrawFramebufferToOutput(const u8 *srcPixels, int 
 	}
 
 	// PresentationCommon sets all kinds of state, we can't rely on anything.
-	gstate_c.Dirty(DIRTY_ALL);
+	gstate_c_dirty(DIRTY_ALL);
 
 	DiscardFramebufferCopy();
 	currentRenderVfb_ = nullptr;
@@ -1660,7 +1660,7 @@ void FramebufferManagerCommon::SetViewport2D(int x, int y, int w, int h) {
 
 void FramebufferManagerCommon::CopyDisplayToOutput() {
 	// PresentationCommon sets all kinds of state, we can't rely on anything.
-	gstate_c.Dirty(DIRTY_ALL);
+	gstate_c_dirty(DIRTY_ALL);
 	DiscardFramebufferCopy();
 	currentRenderVfb_ = nullptr;
 	if (useBufferedRendering_) {
@@ -1790,7 +1790,7 @@ void FramebufferManagerCommon::PrepareCopyDisplayToOutput(bool reallyDirty) {
 			DEBUG_LOG(Log::FrameBuf, "Found no FBO to display! displayFBPtr = %08x", fbaddr);
 			// No framebuffer to display! Clear to black.
 			// TODO: Draw a black rectangle, will be important once we add backgrounds.
-			gstate_c.Dirty(DIRTY_VIEWPORTSCISSOR_STATE);
+			gstate_c_dirty(DIRTY_VIEWPORTSCISSOR_STATE);
 			// No framebuffer to display! Clear to black.
 			presentation_->SourceBlank();
 		}
@@ -2011,7 +2011,7 @@ void FramebufferManagerCommon::ResizeFramebufFBO(VirtualFramebuffer *vfb, int w,
 	}
 
 	// Probably redundant
-	gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
+	gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 
 	char tag[128];
 	FormatFramebufferName(vfb, tag, sizeof(tag));
@@ -2653,11 +2653,11 @@ void FramebufferManagerCommon::ApplyClearToMemory(int x1, int y1, int x2, int y2
 		}
 	}
 
-	if (!IsValidAddress(gstate.getFrameBufAddress())) {
+	if (!IsValidAddress(gstate_frame_buf_address())) {
 		return;
 	}
 
-	u8 *addr = GetPointerWriteUnchecked(gstate.getFrameBufAddress());
+	u8 *addr = GetPointerWriteUnchecked(gstate_frame_buf_address());
 	const int bpp = BufferFormatBytesPerPixel(gstate_c.framebufFormat);
 
 	u32 clearBits = clearColor;
@@ -2673,7 +2673,7 @@ void FramebufferManagerCommon::ApplyClearToMemory(int x1, int y1, int x2, int y2
 	}
 
 	const bool singleByteClear = (clearBits >> 16) == (clearBits & 0xFFFF) && (clearBits >> 24) == (clearBits & 0xFF);
-	const int stride = gstate.FrameBufStride();
+	const int stride = gstate_frame_buf_stride();
 	const int width = x2 - x1;
 
 	const int byteStride = stride * bpp;
@@ -3025,7 +3025,7 @@ void FramebufferManagerCommon::NotifyBlockTransferAfter(u32 dstBasePtr, int dstS
 				dstRect.vfb->newHeight = std::max(dstRect.h, (int)dstRect.vfb->height);
 				dstRect.vfb->lastFrameNewSize = gpuStats.totals.numFlips;
 				// Resizing may change the viewport/etc.
-				gstate_c.Dirty(DIRTY_VIEWPORTSCISSOR_STATE);
+				gstate_c_dirty(DIRTY_VIEWPORTSCISSOR_STATE);
 			}
 			const int safeH = ClampCopyRows(srcStart, srcStride * bpp, dstRect.h, "BlockTransferUpload");
 			if (safeH > 0)
@@ -3281,7 +3281,7 @@ void FramebufferManagerCommon::FlushBeforeCopy() {
 		// all the irrelevant state checking it'll use to decide what to do. Should
 		// do something more focused here.
 		bool changed;
-		SetRenderFrameBuffer(gstate_c.IsDirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
+		SetRenderFrameBuffer(gstate_c_is_dirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
 		drawEngine_->Flush();
 	}
 }
@@ -3336,7 +3336,7 @@ void FramebufferManagerCommon::RebindFramebuffer(const char *tag) {
 		// This can happen (like it does in Parappa) when a frame starts with copies instead of rendering.
 		// Let's do nothing and assume it'll take care of itself.
 	}
-	gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
+	gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 }
 
 std::vector<const VirtualFramebuffer *> FramebufferManagerCommon::GetFramebufferList() const {
@@ -3414,7 +3414,7 @@ void FramebufferManagerCommon::DrawActiveTexture(float x, float y, float w, floa
 
 	draw2D_.DrawStrip2D(nullptr, coord, 4, (flags & DRAWTEX_LINEAR) != 0, Get2DPipeline((flags & DRAWTEX_DEPTH) ? DRAW2D_ENCODE_R16_TO_DEPTH : DRAW2D_COPY_COLOR));
 
-	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
+	gstate_c_dirty(DIRTY_ALL_RENDER_STATE);
 }
 
 void FramebufferManagerCommon::BlitFramebuffer(VirtualFramebuffer *dst, int dstX, int dstY, VirtualFramebuffer *src, int srcX, int srcY, int w, int h, int bpp, RasterChannel channel, const char *tag) {
@@ -3522,7 +3522,7 @@ void FramebufferManagerCommon::BlitFramebuffer(VirtualFramebuffer *dst, int dstX
 
 	draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
 
-	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
+	gstate_c_dirty(DIRTY_ALL_RENDER_STATE);
 }
 
 // The input is raw pixel coordinates, scale not taken into account.
@@ -3567,12 +3567,12 @@ void FramebufferManagerCommon::BlitUsingRaster(
 
 	draw2D_.Blit(pipeline, srcX1, srcY1, srcX2, srcY2, destX1, destY1, destX2, destY2, (float)srcW, (float)srcH, (float)destW, (float)destH, linearFilter, scaleFactor);
 
-	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
+	gstate_c_dirty(DIRTY_ALL_RENDER_STATE);
 }
 
 int FramebufferManagerCommon::GetFramebufferLayers() const {
 	int layers = 1;
-	if (gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+	if (gstate_c_use(GPU_USE_SINGLE_PASS_STEREO)) {
 		layers = 2;
 	}
 	return layers;
@@ -3660,13 +3660,13 @@ static void ApplyKillzoneFramebufferSplit(FramebufferHeuristicParams *params, in
 	}
 
 	if (margin) {
-		gstate_c.SetCurRTOffset(-480, 0);
+		gstate_c_set_cur_rt_offset(-480, 0);
 		// Modify the fb_address and z_address too to avoid matching below.
 		params->fb_address += 480 * 4;
 		params->z_address += 480 * 2;
 		*drawing_width = 32;
 	} else {
-		gstate_c.SetCurRTOffset(0, 0);
+		gstate_c_set_cur_rt_offset(0, 0);
 		*drawing_width = 480;
 	}
 }

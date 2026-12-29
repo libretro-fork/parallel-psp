@@ -48,8 +48,8 @@ constexpr int FB_WIDTH = 480;
 constexpr int FB_HEIGHT = 272;
 
 uint8_t clut[1024];
-FormatBuffer fb;
-FormatBuffer depthbuf;
+soft_buffer_t fb;
+soft_buffer_t depthbuf;
 
 struct CommandInfo {
 	uint64_t flags;
@@ -425,8 +425,8 @@ SoftGPU::SoftGPU(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 	displayStride_ = 512;
 	displayFormat_ = GE_FORMAT_8888;
 
-	Rasterizer::Init();
-	Sampler::Init();
+	pixel_jit_init();
+	sampler_jit_init();
 	drawEngine_ = new SoftwareDrawEngine();
 	drawEngine_->SetGPUCommon(this);
 	drawEngine_->Init();
@@ -474,8 +474,8 @@ SoftGPU::~SoftGPU() {
 	delete presentation_;
 	delete drawEngine_;
 
-	Sampler::Shutdown();
-	Rasterizer::Shutdown();
+	sampler_jit_free();
+	pixel_jit_free();
 }
 
 void SoftGPU::SetDisplayFramebuffer(u32 framebuf, u32 stride, GEBufferFormat format) {
@@ -836,22 +836,22 @@ void SoftGPU::ExecuteOp(u32 op, u32 diff) {
 }
 
 void SoftGPU::Execute_BlockTransferStart(u32 op, u32 diff) {
-	u32 srcBasePtr = gstate.getTransferSrcAddress();
-	u32 srcStride = gstate.getTransferSrcStride();
+	u32 srcBasePtr = gstate_transfer_src_address();
+	u32 srcStride = gstate_transfer_src_stride();
 
-	u32 dstBasePtr = gstate.getTransferDstAddress();
-	u32 dstStride = gstate.getTransferDstStride();
+	u32 dstBasePtr = gstate_transfer_dst_address();
+	u32 dstStride = gstate_transfer_dst_stride();
 
-	int srcX = gstate.getTransferSrcX();
-	int srcY = gstate.getTransferSrcY();
+	int srcX = gstate_transfer_src_x();
+	int srcY = gstate_transfer_src_y();
 
-	int dstX = gstate.getTransferDstX();
-	int dstY = gstate.getTransferDstY();
+	int dstX = gstate_transfer_dst_x();
+	int dstY = gstate_transfer_dst_y();
 
-	int width = gstate.getTransferWidth();
-	int height = gstate.getTransferHeight();
+	int width = gstate_transfer_width();
+	int height = gstate_transfer_height();
 
-	int bpp = gstate.getTransferBpp();
+	int bpp = gstate_transfer_bpp();
 
 	// Use height less one to account for width, which can be greater or less than stride.
 	const uint32_t src = srcBasePtr + (srcY * srcStride + srcX) * bpp;
@@ -899,7 +899,7 @@ void SoftGPU::Execute_Prim(u32 op, u32 diff) {
 	}
 
 	cyclesExecuted += EstimatePerVertexCost() * count;
-	if (gstate.isModeThrough()) {
+	if (gstate_is_mode_through()) {
 		cyclesExecuted += EstimateFillCycles(prim, verts, indices, count, drawEngine_->FindVertexDecoder(vertType), vertType);
 	}
 	int bytesRead;
@@ -908,12 +908,12 @@ void SoftGPU::Execute_Prim(u32 op, u32 diff) {
 	dirtyFlags_ = drawEngine_->transformUnit.GetDirty();
 
 	SoftGPUVRAMDirty mark = (gstate_c.skipDrawReason & SKIPDRAW_SKIPFRAME) != 0 ? SoftGPUVRAMDirty::DIRTY : SoftGPUVRAMDirty::DIRTY | SoftGPUVRAMDirty::REALLY_DIRTY;
-	MarkDirty(gstate.getFrameBufAddress(), gstate.FrameBufStride(), gstate.getRegionY2() + 1, gstate.FrameBufFormat(), mark);
+	MarkDirty(gstate_frame_buf_address(), gstate_frame_buf_stride(), gstate_region_y2() + 1, gstate_frame_buf_format(), mark);
 
 	// After drawing, we advance the vertexAddr (when non indexed) or indexAddr (when indexed).
 	// Some games rely on this, they don't bother reloading VADDR and IADDR.
 	// The VADDR/IADDR registers are NOT updated.
-	gstate_c.AdvanceVerts(vertType, count, bytesRead);
+	gstate_c_advance_verts(vertType, count, bytesRead);
 }
 
 void SoftGPU::Execute_Bezier(u32 op, u32 diff) {
@@ -944,13 +944,13 @@ void SoftGPU::Execute_Bezier(u32 op, u32 diff) {
 	}
 
 	Spline::BezierSurface surface;
-	surface.tess_u = gstate.getPatchDivisionU();
-	surface.tess_v = gstate.getPatchDivisionV();
+	surface.tess_u = gstate_patch_division_u();
+	surface.tess_v = gstate_patch_division_v();
 	surface.num_points_u = op & 0xFF;
 	surface.num_points_v = (op >> 8) & 0xFF;
 	surface.num_patches_u = (surface.num_points_u - 1) / 3;
 	surface.num_patches_v = (surface.num_points_v - 1) / 3;
-	surface.primType = gstate.getPatchPrimitiveType();
+	surface.primType = gstate_patch_primitive_type();
 	surface.patchFacing = gstate.patchfacing & 1;
 	surface.geExact = true;
 
@@ -962,11 +962,11 @@ void SoftGPU::Execute_Bezier(u32 op, u32 diff) {
 	dirtyFlags_ = drawEngine_->transformUnit.GetDirty();
 
 	SoftGPUVRAMDirty mark = (gstate_c.skipDrawReason & SKIPDRAW_SKIPFRAME) != 0 ? SoftGPUVRAMDirty::DIRTY : SoftGPUVRAMDirty::DIRTY | SoftGPUVRAMDirty::REALLY_DIRTY;
-	MarkDirty(gstate.getFrameBufAddress(), gstate.FrameBufStride(), gstate.getRegionY2() + 1, gstate.FrameBufFormat(), mark);
+	MarkDirty(gstate_frame_buf_address(), gstate_frame_buf_stride(), gstate_region_y2() + 1, gstate_frame_buf_format(), mark);
 
 	// After drawing, we advance pointers - see SubmitPrim which does the same.
 	int count = surface.num_points_u * surface.num_points_v;
-	gstate_c.AdvanceVerts(vertType, count, bytesRead);
+	gstate_c_advance_verts(vertType, count, bytesRead);
 }
 
 void SoftGPU::Execute_Spline(u32 op, u32 diff) {
@@ -997,15 +997,15 @@ void SoftGPU::Execute_Spline(u32 op, u32 diff) {
 	}
 
 	Spline::SplineSurface surface;
-	surface.tess_u = gstate.getPatchDivisionU();
-	surface.tess_v = gstate.getPatchDivisionV();
+	surface.tess_u = gstate_patch_division_u();
+	surface.tess_v = gstate_patch_division_v();
 	surface.type_u = (op >> 16) & 0x3;
 	surface.type_v = (op >> 18) & 0x3;
 	surface.num_points_u = op & 0xFF;
 	surface.num_points_v = (op >> 8) & 0xFF;
 	surface.num_patches_u = surface.num_points_u - 3;
 	surface.num_patches_v = surface.num_points_v - 3;
-	surface.primType = gstate.getPatchPrimitiveType();
+	surface.primType = gstate_patch_primitive_type();
 	surface.patchFacing = gstate.patchfacing & 1;
 	surface.geExact = true;
 
@@ -1017,17 +1017,17 @@ void SoftGPU::Execute_Spline(u32 op, u32 diff) {
 	dirtyFlags_ = drawEngine_->transformUnit.GetDirty();
 
 	SoftGPUVRAMDirty mark = (gstate_c.skipDrawReason & SKIPDRAW_SKIPFRAME) != 0 ? SoftGPUVRAMDirty::DIRTY : SoftGPUVRAMDirty::DIRTY | SoftGPUVRAMDirty::REALLY_DIRTY;
-	MarkDirty(gstate.getFrameBufAddress(), gstate.FrameBufStride(), gstate.getRegionY2() + 1, gstate.FrameBufFormat(), mark);
+	MarkDirty(gstate_frame_buf_address(), gstate_frame_buf_stride(), gstate_region_y2() + 1, gstate_frame_buf_format(), mark);
 
 	// After drawing, we advance pointers - see SubmitPrim which does the same.
 	int count = surface.num_points_u * surface.num_points_v;
-	gstate_c.AdvanceVerts(vertType, count, bytesRead);
+	gstate_c_advance_verts(vertType, count, bytesRead);
 }
 
 void SoftGPU::Execute_LoadClut(u32 op, u32 diff) {
-	u32 clutAddr = gstate.getClutAddress();
+	u32 clutAddr = gstate_clut_address();
 	// Avoid the hack in getClutLoadBytes() to inaccurately allow more palette data.
-	u32 clutTotalBytes = (gstate.getClutLoadBlocks() & 0x3F) * 32;
+	u32 clutTotalBytes = (gstate_clut_load_blocks() & 0x3F) * 32;
 	if (clutTotalBytes > 1024)
 		clutTotalBytes = 1024;
 
@@ -1061,7 +1061,7 @@ void SoftGPU::Execute_FramebufPtr(u32 op, u32 diff) {
 	// We assume fb.data won't change while we're drawing.
 	if (diff) {
 		drawEngine_->transformUnit.Flush(this, "framebuf");
-		fb.data = GetPointerWriteUnchecked(gstate.getFrameBufAddress());
+		fb.data = GetPointerWriteUnchecked(gstate_frame_buf_address());
 	}
 }
 
@@ -1081,7 +1081,7 @@ void SoftGPU::Execute_ZbufPtr(u32 op, u32 diff) {
 		drawEngine_->transformUnit.Flush(this, "depthbuf");
 		// For the pointer, ignore memory mirrors.  This also gives some buffer for draws that go outside.
 		// TODO: Confirm how wrapping is handled in drawing.  Adjust if we ever handle VRAM mirrors more accurately.
-		depthbuf.data = GetPointerWriteOrException(gstate.getDepthBufAddress() & 0x041FFFF0);
+		depthbuf.data = GetPointerWriteOrException(gstate_depth_buf_address() & 0x041FFFF0);
 	}
 }
 
@@ -1127,7 +1127,7 @@ void SoftGPU::Execute_WorldMtxData(u32 op, u32 diff) {
 		if (newVal != *target) {
 			*target = newVal;
 			dirtyFlags_ |= SoftDirty::TRANSFORM_MATRIX;
-			gstate_c.Dirty(DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
+			gstate_c_dirty(DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
 		}
 	}
 
@@ -1148,7 +1148,7 @@ void SoftGPU::Execute_ViewMtxData(u32 op, u32 diff) {
 		if (newVal != *target) {
 			*target = newVal;
 			dirtyFlags_ |= SoftDirty::TRANSFORM_MATRIX;
-			gstate_c.Dirty(DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
+			gstate_c_dirty(DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
 		}
 	}
 
@@ -1169,7 +1169,7 @@ void SoftGPU::Execute_ProjMtxData(u32 op, u32 diff) {
 		if (newVal != *target) {
 			*target = newVal;
 			dirtyFlags_ |= SoftDirty::TRANSFORM_MATRIX;
-			gstate_c.Dirty(DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX);
+			gstate_c_dirty(DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX);
 		}
 	}
 
@@ -1271,7 +1271,7 @@ void SoftGPU::Execute_ImmVertexAlphaPrim(u32 op, u32 diff) {
 }
 
 void SoftGPU::Execute_Call(u32 op, u32 diff) {
-	const u32 target = gstate_c.getRelativeAddress(op & 0x00FFFFFC);
+	const u32 target = gstate_c_relative_address(op & 0x00FFFFFC);
 	if (!IsValidAddress(target)) {
 		ERROR_LOG(Log::G3D, "CALL to illegal address %08x - ignoring! data=%06x", target, op & 0x00FFFFFF);
 		if (g_Config.bIgnoreBadMemAccess) {

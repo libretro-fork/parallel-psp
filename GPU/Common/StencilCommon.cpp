@@ -364,6 +364,6 @@ bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size,
 	}
 
 	draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
-	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
+	gstate_c_dirty(DIRTY_ALL_RENDER_STATE);
 	return true;
 }

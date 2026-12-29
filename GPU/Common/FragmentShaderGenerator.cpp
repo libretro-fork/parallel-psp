@@ -57,7 +57,7 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 	bool useStereo = id.Bit(FS_BIT_STEREO);
 	bool highpFog = false;
 	bool highpTexcoord = false;
-	bool enableFragmentTestCache = gstate_c.Use(GPU_USE_FRAGMENT_TEST_CACHE);
+	bool enableFragmentTestCache = gstate_c_use(GPU_USE_FRAGMENT_TEST_CACHE);
 
 	const bool fsMinmaxDiscard = id.Bit(FS_BIT_MINMAX_DISCARD);
 	const bool fsDepthClamp = id.Bit(FS_BIT_DEPTH_CLAMP);
@@ -136,9 +136,9 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 	ShaderDepalMode shaderDepalMode = (ShaderDepalMode)id.Bits(FS_BIT_SHADER_DEPAL_MODE, 2);
 	GEBufferFormat shaderDepalFmt = (GEBufferFormat)(id.Bits(FS_BIT_SHADER_DEPAL_FORMAT, 3));
 	if (texture3D) {
-		shaderDepalMode = ShaderDepalMode::OFF;
+		shaderDepalMode = SHADER_DEPAL_OFF;
 	}
-	if (!compat.bitwiseOps && shaderDepalMode != ShaderDepalMode::OFF) {
+	if (!compat.bitwiseOps && shaderDepalMode != SHADER_DEPAL_OFF) {
 		*errorString = "depal requires bitwise ops";
 		return false;
 	}
@@ -181,14 +181,14 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		return false;
 	}
 
-	bool needFragCoord = readFramebufferTex || gstate_c.Use(GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT);
-	bool writeDepth = (gstate_c.Use(GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT) || fsDepthClamp) && !forceDepthWritesOff;
+	bool needFragCoord = readFramebufferTex || gstate_c_use(GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT);
+	bool writeDepth = (gstate_c_use(GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT) || fsDepthClamp) && !forceDepthWritesOff;
 
 	// TODO: We could have a separate mechanism to support more ops using the shader blending mechanism,
 // on hardware that can do proper bit math in fragment shaders.
 	SimulateLogicOpType simulateLogicOpType = (SimulateLogicOpType)id.Bits(FS_BIT_SIMULATE_LOGIC_OP_TYPE, 2);
 
-	if (shaderDepalMode != ShaderDepalMode::OFF && !doTexture) {
+	if (shaderDepalMode != SHADER_DEPAL_OFF && !doTexture) {
 		*errorString = "depal requires a texture";
 		return false;
 	}
@@ -211,7 +211,7 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 			p.F("layout (set = 0, binding = %d) uniform sampler2DArray fbotex;\n", DRAW_BINDING_2ND_TEXTURE);
 		}
 
-		if (shaderDepalMode != ShaderDepalMode::OFF) {
+		if (shaderDepalMode != SHADER_DEPAL_OFF) {
 			WRITE(p, "layout (set = 0, binding = %d) uniform sampler2D pal;\n", DRAW_BINDING_DEPAL_TEXTURE);
 		}
 
@@ -251,7 +251,7 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 			WRITE(p, "Texture2D<vec4> fbotex : register(t1);\n");
 		}
 
-		if (shaderDepalMode != ShaderDepalMode::OFF) {
+		if (shaderDepalMode != SHADER_DEPAL_OFF) {
 			WRITE(p, "SamplerState palSamp : register(s3);\n");
 			WRITE(p, "Texture2D<vec4> pal : register(t3);\n");
 			WRITE(p, "float2 textureSize(Texture2D<float4> tex, int mip) { float2 size; tex.GetDimensions(size.x, size.y); return size; }\n");
@@ -295,7 +295,7 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		}
 		WRITE(p, "};\n");
 	} else if (ShaderLanguageIsOpenGL(compat.shaderLanguage)) {
-		if ((shaderDepalMode != ShaderDepalMode::OFF || colorWriteMask) && gl_extensions.IsGLES) {
+		if ((shaderDepalMode != SHADER_DEPAL_OFF || colorWriteMask) && gl_extensions.IsGLES) {
 			WRITE(p, "precision highp int;\n");
 		}
 
@@ -351,7 +351,7 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 			}
 		}
 
-		if (shaderDepalMode != ShaderDepalMode::OFF) {
+		if (shaderDepalMode != SHADER_DEPAL_OFF) {
 			WRITE(p, "uniform sampler2D pal;\n");
 			WRITE(p, "uniform uint u_depal_mask_shift_off_fmt;\n");
 			*uniformMask |= DIRTY_DEPAL;
@@ -577,7 +577,7 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 			}
 
 			switch (shaderDepalMode) {
-			case ShaderDepalMode::OFF:
+			case SHADER_DEPAL_OFF:
 				if (compat.shaderLanguage == HLSL_D3D11) {
 					if (texture3D) {
 						if (doTextureProjection) {
@@ -622,7 +622,7 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 					}
 				}
 				break;
-			case ShaderDepalMode::SMOOTHED:
+			case SHADER_DEPAL_SMOOTHED:
 				// Specific mode for Test Drive. Fixes the banding.
 				if (doTextureProjection) {
 					// We don't use textureProj because we need better control and it's probably not much of a savings anyway.
@@ -652,7 +652,7 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 				p.C("  float offset = float(depalOffset) / 256.0;\n");
 				p.F("  t = ").SampleTexture2D("pal", "vec2((index0 * factor + offset) * 0.5 + 0.5 / 512.0, 0.0)").C(";\n");  // 0.5 for 512-entry CLUT.
 				break;
-			case ShaderDepalMode::NORMAL:
+			case SHADER_DEPAL_NORMAL:
 				if (doTextureProjection) {
 					// We don't use textureProj because we need better control and it's probably not much of a savings anyway.
 					// However it is good for precision on older hardware like PowerVR.
@@ -773,7 +773,7 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 				WRITE(p, "    t = mix(t, t2, fraction.y);\n");
 				WRITE(p, "  }\n");
 				break;
-			case ShaderDepalMode::CLUT8_8888:
+			case SHADER_DEPAL_CLUT8_8888:
 				if (doTextureProjection) {
 					// We don't use textureProj because we need better control and it's probably not much of a savings anyway.
 					// However it is good for precision on older hardware like PowerVR.
@@ -1184,7 +1184,7 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 	}
 
 	if (writeDepth) {
-		if (gstate_c.Use(GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT)) {
+		if (gstate_c_use(GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT)) {
 			if (fsDepthClamp) {
 				WRITE(p, "  gl_FragDepth = clamp(floor(projZ), 0.0, 65535.0) / 65535.0;\n");
 			} else {
@@ -1214,9 +1214,9 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		bool clampDisabled = terriblePrecision && (id.Bit(FS_BIT_DO_TEXTURE_PROJ) || !id.Bit(FS_BIT_CLAMP_S) || !id.Bit(FS_BIT_CLAMP_T));
 		uint32_t features = needShaderTexClamp && !clampDisabled ? 1 : 0;
 		if (gl_extensions.bugs & BUG_PVR_SHADER_PRECISION_BAD) features |= 2;
-		if (gstate_c.Use(GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT)) features |= 4;
+		if (gstate_c_use(GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT)) features |= 4;
 		int textureKind = !doTexture || isModeClear ? 0 : texture3D ? 2 : arrayTexture ? 3 : 1;
-		bool palette = textureKind != 0 && shaderDepalMode != ShaderDepalMode::OFF;
+		bool palette = textureKind != 0 && shaderDepalMode != SHADER_DEPAL_OFF;
 		ShaderWriter compiled(buffer, compat, ShaderStage::Fragment, extensions, flags);
 		WriteGameVulkanFragmentShader(compiled, ub_baseStr, textureKind, palette, readFramebufferTex,
 			doFlatShading, useStereo, stencilToAlpha == REPLACE_ALPHA_DUALSOURCE,

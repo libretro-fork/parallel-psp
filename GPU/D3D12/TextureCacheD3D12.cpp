@@ -77,7 +77,7 @@ void TextureCacheD3D12::ReleaseTexture(TexCacheEntry *entry, bool delete_them) {
 	if (texture_ == texture)
 		texture_ = nullptr;
 	// (bound again from here before the next draw that samples)
-	gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
+	gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 	if (drawEngine_)
 		drawEngine_->DirtyAllUBOs();
 	if (device_)
@@ -138,7 +138,7 @@ void TextureCacheD3D12::BuildTexture(TexCacheEntry *const entry) {
 	if (!PrepareBuildTexture(plan, entry))
 		return;
 
-	unsigned dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate.getClutPaletteFormat());
+	unsigned dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate_clut_palette_format());
 	if (plan.doReplace) {
 		dstFmt = ToDXGI(ReplacedDataFormat(plan.replaced));
 	} else if (plan.scaleFactor > 1) {
@@ -212,7 +212,7 @@ void TextureCacheD3D12::BuildTexture(TexCacheEntry *const entry) {
 }
 
 unsigned TextureCacheD3D12::GetDestFormat(GETextureFormat format, GEPaletteFormat clutFormat) const {
-	if (!gstate_c.Use(GPU_USE_16BIT_FORMATS))
+	if (!gstate_c_use(GPU_USE_16BIT_FORMATS))
 		return FMT_RGBA8;
 	switch (format) {
 	case GE_TFMT_CLUT4:

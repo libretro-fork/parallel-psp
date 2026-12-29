@@ -162,6 +162,6 @@ bool FramebufferManagerGLES::ReadbackStencilbuffer(Draw::Framebuffer *fbo, int x
 		packed32 += w;
 	}
 
-	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
+	gstate_c_dirty(DIRTY_ALL_RENDER_STATE);
 	return true;
 }

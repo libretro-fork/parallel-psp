@@ -122,8 +122,8 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 
 	bool useBufferedRendering = framebufferManager_->UseBufferedRendering();
 
-	if (gstate_c.IsDirty(DIRTY_BLEND_STATE)) {
-		if (gstate.isModeClear()) {
+	if (gstate_c_is_dirty(DIRTY_BLEND_STATE)) {
+		if (gstate_is_mode_clear()) {
 			key.logicOpEnable = false;
 			key.logicOp = VK_LOGIC_OP_CLEAR;
 			key.blendEnable = false;
@@ -136,11 +136,11 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 			dynState.useBlendColor = false;
 
 			// Color Mask
-			bool colorMask = gstate.isClearModeColorMask();
-			bool alphaMask = gstate.isClearModeAlphaMask();
+			bool colorMask = gstate_is_clear_mode_color_mask();
+			bool alphaMask = gstate_is_clear_mode_alpha_mask();
 			key.colorWriteMask = (colorMask ? (VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT) : 0) | (alphaMask ? VK_COLOR_COMPONENT_A_BIT : 0);
 		} else {
-			pipelineState_.Convert(draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c.Use(GPU_USE_SHADER_BLENDING));
+			pipelineState_.Convert(draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
 			GenericMaskState &maskState = pipelineState_.maskState;
 			GenericBlendState &blendState = pipelineState_.blendState;
 			GenericLogicState &logicState = pipelineState_.logicState;
@@ -151,13 +151,13 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 				// We might still end up using blend to write something to alpha.
 				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, blendState);
 				dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
-				gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE);
+				gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 			} else {
 				if (fboTexBound_) {
 					boundSecondary_ = VK_NULL_HANDLE;
 					fboTexBound_ = false;
 					dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
-					gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE);
+					gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 				}
 			}
 
@@ -171,7 +171,7 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 				key.destAlpha = vkBlendFactorLookup[(size_t)blendState.dstAlpha];
 				if (blendState.dirtyShaderBlendFixValues) {
 					dirtyRequiresRecheck_ |= DIRTY_SHADERBLEND;
-					gstate_c.Dirty(DIRTY_SHADERBLEND);
+					gstate_c_dirty(DIRTY_SHADERBLEND);
 				}
 				dynState.useBlendColor = blendState.useBlendColor;
 				if (blendState.useBlendColor) {
@@ -215,17 +215,17 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 		}
 	}
 
-	if (gstate_c.IsDirty(DIRTY_RASTER_STATE)) {
-		bool wantCull = !gstate.isModeClear() && prim != GE_PRIM_RECTANGLES && prim > GE_PRIM_LINE_STRIP && gstate.isCullEnabled();
-		key.cullMode = wantCull ? (gstate.getCullMode() ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT) : VK_CULL_MODE_NONE;
+	if (gstate_c_is_dirty(DIRTY_RASTER_STATE)) {
+		bool wantCull = !gstate_is_mode_clear() && prim != GE_PRIM_RECTANGLES && prim > GE_PRIM_LINE_STRIP && gstate_is_cull_enabled();
+		key.cullMode = wantCull ? (gstate_cull_mode() ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT) : VK_CULL_MODE_NONE;
 
-		if (gstate.isModeClear() || gstate.isModeThrough()) {
+		if (gstate_is_mode_clear() || gstate_is_mode_through()) {
 			// TODO: Might happen in clear mode if not through...
 			key.depthClampEnable = false;
 		} else {
-			if (gstate.getDepthRangeMin() == 0 || gstate.getDepthRangeMax() == 65535) {
+			if (gstate_depth_range_min() == 0 || gstate_depth_range_max() == 65535) {
 				// We get some extra clamping behavior if clipping is enabled.
-				key.depthClampEnable = gstate.isDepthClipEnabled() && gstate_c.Use(GPU_USE_DEPTH_CLAMP);
+				key.depthClampEnable = gstate_is_depth_clip_enabled() && gstate_c_use(GPU_USE_DEPTH_CLAMP);
 			} else {
 				// We just want to clip in this case, the clamp would be clipped anyway.
 				key.depthClampEnable = false;
@@ -233,17 +233,17 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 		}
 	}
 
-	if (gstate_c.IsDirty(DIRTY_DEPTHSTENCIL_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_DEPTHSTENCIL_STATE)) {
 		GenericStencilFuncState stencilState;
 		ConvertStencilFuncState(stencilState);
 
-		if (gstate.isModeClear()) {
+		if (gstate_is_mode_clear()) {
 			key.depthTestEnable = true;
 			key.depthCompareOp = VK_COMPARE_OP_ALWAYS;
-			key.depthWriteEnable = gstate.isClearModeDepthMask();
+			key.depthWriteEnable = gstate_is_clear_mode_depth_mask();
 
 			// Stencil Test
-			bool alphaMask = gstate.isClearModeAlphaMask();
+			bool alphaMask = gstate_is_clear_mode_alpha_mask();
 			if (alphaMask) {
 				key.stencilTestEnable = true;
 				key.stencilCompareOp = VK_COMPARE_OP_ALWAYS;
@@ -269,9 +269,9 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 			// Depth Test
 			if (!IsDepthTestEffectivelyDisabled()) {
 				key.depthTestEnable = true;
-				key.depthCompareOp = compareOps[gstate.getDepthTestFunction()];
-				key.depthWriteEnable = gstate.isDepthWriteEnabled();
-				UpdateEverUsedEqualDepth(gstate.getDepthTestFunction());
+				key.depthCompareOp = compareOps[gstate_depth_test_function()];
+				key.depthWriteEnable = gstate_is_depth_write_enabled();
+				UpdateEverUsedEqualDepth(gstate_depth_test_function());
 			} else {
 				key.depthTestEnable = false;
 				key.depthWriteEnable = false;
@@ -311,7 +311,7 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 					key.stencilDepthFailOp = VK_STENCIL_OP_KEEP;
 
 					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE;
-					gstate_c.Dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE);
+					gstate_c_dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE);
 				}
 			} else {
 				key.stencilTestEnable = false;
@@ -324,7 +324,7 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 		}
 	}
 
-	if (gstate_c.IsDirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
 		ViewportAndScissor vpAndScissor;
 		ConvertViewportAndScissor(
 			useBufferedRendering,
@@ -350,7 +350,7 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 void DrawEngineVulkan::BindShaderBlendTex() {
 	// TODO: At this point, we know if the vertices are full alpha or not.
 	// Set the nearest/linear here (since we correctly know if alpha/color tests are needed)?
-	if (!gstate.isModeClear()) {
+	if (!gstate_is_mode_clear()) {
 		if (fboTexBindState_ == FBO_TEX_COPY_BIND_TEX) {
 			VirtualFramebuffer *curRenderVfb = framebufferManager_->GetCurrentRenderVFB();
 			bool bindResult = framebufferManager_->BindFramebufferAsColorTexture(1, curRenderVfb, BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, Draw::ALL_LAYERS);
@@ -370,14 +370,14 @@ void DrawEngineVulkan::BindShaderBlendTex() {
 }
 
 void DrawEngineVulkan::ApplyDrawStateLate(VulkanRenderManager *renderManager, bool applyStencilRef, uint8_t stencilRef, bool useBlendConstant) {
-	if (gstate_c.IsDirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
 		renderManager->SetScissor(dynState_.scissor.x, dynState_.scissor.y, dynState_.scissor.width, dynState_.scissor.height);
 		renderManager->SetViewport(dynState_.viewport);
 	}
-	if ((gstate_c.IsDirty(DIRTY_DEPTHSTENCIL_STATE) && dynState_.useStencil) || applyStencilRef) {
+	if ((gstate_c_is_dirty(DIRTY_DEPTHSTENCIL_STATE) && dynState_.useStencil) || applyStencilRef) {
 		renderManager->SetStencilParams(dynState_.stencilWriteMask, dynState_.stencilCompareMask, applyStencilRef ? stencilRef : dynState_.stencilRef);
 	}
-	if (gstate_c.IsDirty(DIRTY_BLEND_STATE) && useBlendConstant) {
+	if (gstate_c_is_dirty(DIRTY_BLEND_STATE) && useBlendConstant) {
 		renderManager->SetBlendFactor(dynState_.blendColor);
 	}
 }

@@ -1,165 +1,57 @@
-// Copyright (c) 2017- PPSSPP Project.
-
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Copyright (c) 2021- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 #pragma once
 
-#include "ppsspp_config.h"
+/* Reads texels, filters them and applies the texture function */
 
-#include <unordered_map>
-#include <retro_atomic.h>
-#include "Common/Thread/MpscQueue.h"
-#include "GPU/Math3D.h"
+#include <boolean.h>
+
+#include "Common/CodeSpace.h"
 #include "GPU/Software/FuncId.h"
-#include "GPU/Software/RasterizerRegCache.h"
+#include "GPU/Software/SoftJit.h"
 
-class BinManager;
-
-namespace Sampler {
-
-// Our std::unordered_map argument will ignore the alignment attribute, but that doesn't matter.
-// We'll still have and want it for the actual function call, to keep the args in vector registers.
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wignored-attributes"
+#ifdef __cplusplus
+extern "C" {
 #endif
 
-typedef Rasterizer::Vec4IntResult(SOFTRAST_CALL *FetchFunc)(int u, int v, const u8 *tptr, int bufw, int level, const SamplerID &samplerID);
-FetchFunc GetFetchFunc(SamplerID id, BinManager *binner);
+/* One texel as it is */
+typedef v4s (SOFTRAST_CALL *fetch_func_t)(int u, int v, const u8 *tptr, int bufw, int level, const SamplerID *id);
+/* Of the level and, unless level_frac (in 1/16) is 0, the next, both of which tptr and bufw point to */
+typedef v4s (SOFTRAST_CALL *sample_func_t)(float s, float t, v4s prim_color, const u8 *const *tptr, const u16 *bufw,
+		int level, int level_frac, const SamplerID *id);
 
-typedef Rasterizer::Vec4IntResult (SOFTRAST_CALL *NearestFunc)(float s, float t, Rasterizer::Vec4IntArg prim_color, const u8 *const *tptr, const uint16_t *bufw, int level, int levelFrac, const SamplerID &samplerID);
-NearestFunc GetNearestFunc(SamplerID id, BinManager *binner);
+bool sampler_jit_init(void);
+void sampler_jit_free(void);
+/* As those for pixels (DrawPixel.h) */
+void sampler_jit_flush(void);
+int sampler_jit_clear_generation(void);
 
-typedef Rasterizer::Vec4IntResult (SOFTRAST_CALL *LinearFunc)(float s, float t, Rasterizer::Vec4IntArg prim_color, const u8 *const *tptr, const uint16_t *bufw, int level, int levelFrac, const SamplerID &samplerID);
-LinearFunc GetLinearFunc(SamplerID id, BinManager *binner);
+fetch_func_t sampler_fetch_func(const SamplerID *id, void *binner);
+sample_func_t sampler_nearest_func(const SamplerID *id, void *binner);
+sample_func_t sampler_linear_func(const SamplerID *id, void *binner);
 
-void Init();
-void FlushJit();
-int JitClearGeneration();
-void Shutdown();
+/* The recompiler: SamplerX86.c. NULL if it can't */
+const u8 *sampler_compile_fetch(code_space_t *space, const SamplerID *id);
+const u8 *sampler_compile_nearest(code_space_t *space, const SamplerID *id);
+const u8 *sampler_compile_linear(code_space_t *space, const SamplerID *id);
+/* When the space is cleared */
+void sampler_compile_reset(void);
 
-
-class SamplerJitCache : public Rasterizer::CodeBlock {
-public:
-	SamplerJitCache();
-
-	// Returns a pointer to the code to run.
-	NearestFunc GetNearest(const SamplerID &id, BinManager *binner);
-	LinearFunc GetLinear(const SamplerID &id, BinManager *binner);
-	FetchFunc GetFetch(const SamplerID &id, BinManager *binner);
-	void Clear() override;
-	void Flush();
-	// Changes whenever the code space is cleared, which frees all previously returned functions.
-	static int ClearGeneration() { return retro_atomic_load_relaxed_int(&clearGen_); }
-
-
-private:
-	void Compile(const SamplerID &id);
-	void CompileQueued();
-	NearestFunc GetByID(const SamplerID &id, size_t key, BinManager *binner);
-	FetchFunc CompileFetch(const SamplerID &id);
-	NearestFunc CompileNearest(const SamplerID &id);
-	LinearFunc CompileLinear(const SamplerID &id);
-
-	Rasterizer::RegCache::Reg GetSamplerID();
-	void UnlockSamplerID(Rasterizer::RegCache::Reg &r);
-
-	void WriteConstantPool(const SamplerID &id);
-
-	bool Jit_ReadTextureFormat(const SamplerID &id);
-	bool Jit_GetTexData(const SamplerID &id, int bitsPerTexel);
-	bool Jit_GetTexDataSwizzled(const SamplerID &id, int bitsPerTexel);
-	bool Jit_GetTexDataSwizzled4(const SamplerID &id);
-	bool Jit_Decode5650(const SamplerID &id);
-	bool Jit_Decode5551(const SamplerID &id);
-	bool Jit_Decode4444(const SamplerID &id);
-	bool Jit_TransformClutIndex(const SamplerID &id, int bitsPerIndex);
-	bool Jit_ReadClutColor(const SamplerID &id);
-	bool Jit_GetDXT1Color(const SamplerID &id, int blockSize, int alpha);
-	bool Jit_ApplyDXTAlpha(const SamplerID &id);
-	bool Jit_GetTexelCoords(const SamplerID &id);
-
-	bool Jit_GetTexelCoordsQuad(const SamplerID &id);
-	bool Jit_PrepareDataOffsets(const SamplerID &id, Rasterizer::RegCache::Reg uReg, Rasterizer::RegCache::Reg vReg, bool level1);
-	bool Jit_PrepareDataDirectOffsets(const SamplerID &id, Rasterizer::RegCache::Reg uReg, Rasterizer::RegCache::Reg vReg, bool level1, int bitsPerTexel);
-	bool Jit_PrepareDataSwizzledOffsets(const SamplerID &id, Rasterizer::RegCache::Reg uReg, Rasterizer::RegCache::Reg vReg, bool level1, int bitsPerTexel);
-	bool Jit_PrepareDataDXTOffsets(const SamplerID &id, Rasterizer::RegCache::Reg uReg, Rasterizer::RegCache::Reg vReg, bool level1, int blockSize);
-	bool Jit_FetchQuad(const SamplerID &id, bool level1);
-	bool Jit_GetDataQuad(const SamplerID &id, bool level1, int bitsPerTexel);
-	bool Jit_TransformClutIndexQuad(const SamplerID &id, int bitsPerIndex);
-	bool Jit_ReadClutQuad(const SamplerID &id, bool level1);
-	bool Jit_BlendQuad(const SamplerID &id, bool level1);
-	bool Jit_DecodeQuad(const SamplerID &id, bool level1);
-	bool Jit_Decode5650Quad(const SamplerID &id, Rasterizer::RegCache::Reg quadReg);
-	bool Jit_Decode5551Quad(const SamplerID &id, Rasterizer::RegCache::Reg quadReg);
-	bool Jit_Decode4444Quad(const SamplerID &id, Rasterizer::RegCache::Reg quadReg);
-
-	bool Jit_ApplyTextureFunc(const SamplerID &id);
-
-#if PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(X86)
-	int stackArgPos_ = 0;
-	int stackIDOffset_ = -1;
-	int stackLevelOffset_ = -1;
-	int stackUV1Offset_ = 0;
+#ifdef __cplusplus
+}
 #endif
-
-	const u8 *constWidthHeight16f_ = nullptr;
-	const u8 *constWidthMinus1i_ = nullptr;
-	const u8 *constHeightMinus1i_ = nullptr;
-	const u8 *constUNext_ = nullptr;
-	const u8 *constVNext_ = nullptr;
-	const u8 *constOnes32_ = nullptr;
-	const u8 *constOnes16_ = nullptr;
-	const u8 *constMaxTexel32_ = nullptr;
-	const u8 *const10All16_ = nullptr;
-	const u8 *const10Low_ = nullptr;
-	const u8 *const10All8_ = nullptr;
-	const u8 *const5551Swizzle_ = nullptr;
-	const u8 *const5650Swizzle_ = nullptr;
-
-	struct LastCache {
-		size_t key;
-		NearestFunc func;
-		int gen = -1;
-
-		bool Match(size_t k, int g) const {
-			return key == k && gen == g;
-		}
-
-		void Set(size_t k, NearestFunc f, int g) {
-			key = k;
-			func = f;
-			gen = g;
-		}
-	};
-
-	// Compiled and cleared on the GPU thread, looked up by any (see JitFuncTable).
-	Rasterizer::JitFuncTable<NearestFunc, 4096> cache_;
-	// GPU thread only.
-	std::unordered_map<SamplerID, const u8 *> addresses_;
-	// Lookups that missed without a binner to flush, compiled on the GPU thread at the next chance.
-	MpscQueue<SamplerID> compileQueue_;
-	static retro_atomic_int_t clearGen_;
-	static thread_local LastCache lastFetch_;
-	static thread_local LastCache lastNearest_;
-	static thread_local LastCache lastLinear_;
-};
-
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
-
-};

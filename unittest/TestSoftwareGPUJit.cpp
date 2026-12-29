@@ -25,25 +25,8 @@
 
 static bool TestSamplerJit() {
 #if PPSSPP_ARCH(AMD64)
-	using namespace Sampler;
-	SamplerJitCache *cache = new SamplerJitCache();
+	sampler_jit_init();
 	BinManager binner;
-
-	auto GetLinear = [&](SamplerID &id) {
-		id.linear = true;
-		id.fetch = false;
-		return cache->GetLinear(id, &binner);
-	};
-	auto GetNearest = [&](SamplerID &id) {
-		id.linear = false;
-		id.fetch = false;
-		return cache->GetNearest(id, &binner);
-	};
-	auto GetFetch = [&](SamplerID &id) {
-		id.linear = false;
-		id.fetch = true;
-		return cache->GetFetch(id, &binner);
-	};
 
 	GMRng rng;
 	int successes = 0;
@@ -74,29 +57,36 @@ static bool TestSamplerJit() {
 			id.cached.sizes[i].h = 1;
 		}
 
-		std::string desc = DescribeSamplerID(id);
-		if (desc.compare(0, 7, "INVALID") == 0)
+		char desc[SOFT_DESC_SIZE];
+		describe_sampler_id(&id, desc, sizeof(desc));
+		if (!strncmp(desc, "INVALID", 7))
 			continue;
 		i++;
 
-		LinearFunc linearFunc = GetLinear(id);
-		NearestFunc nearestFunc = GetNearest(id);
-		FetchFunc fetchFunc = GetFetch(id);
-		if (linearFunc != nullptr && nearestFunc != nullptr && fetchFunc != nullptr) {
+		sample_func_t linearFunc = sampler_linear_func(&id, &binner);
+		sample_func_t nearestFunc = sampler_nearest_func(&id, &binner);
+		fetch_func_t fetchFunc = sampler_fetch_func(&id, &binner);
+		// Those that aren't compiled
+		SamplerID invalidID = id;
+		invalidID.hasInvalidPtr = true;
+		const bool linearOK = linearFunc != sampler_linear_func(&invalidID, &binner);
+		const bool nearestOK = nearestFunc != sampler_nearest_func(&invalidID, &binner);
+		const bool fetchOK = fetchFunc != sampler_fetch_func(&invalidID, &binner);
+		if (linearOK && nearestOK && fetchOK) {
 			successes++;
 		} else {
 			if (!header)
 				printf("Failed sampler funcs:\n");
 			header = true;
-			printf(" * %s (L:%d, N:%d, F:%d)\n", desc.c_str(), linearFunc != nullptr, nearestFunc != nullptr, fetchFunc != nullptr);
+			printf(" * %s (L:%d, N:%d, F:%d)\n", desc, linearOK, nearestOK, fetchOK);
 			continue;
 		}
 
 		// Try running each to make sure they don't trivially crash.
-		const auto primArg = Rasterizer::ToVec4IntArg(Math3D::Vec4<int>(127, 127, 127, 127));
-		linearFunc(0.0f, 0.0f, primArg, tptr, bufw, 1, 7, id);
-		nearestFunc(0.0f, 0.0f, primArg, tptr, bufw, 1, 7, id);
-		fetchFunc(0, 0, tptr[0], bufw[0], 1, id);
+		const auto primArg = v4s_splat(127);
+		linearFunc(0.0f, 0.0f, primArg, tptr, bufw, 1, 7, &id);
+		nearestFunc(0.0f, 0.0f, primArg, tptr, bufw, 1, 7, &id);
+		fetchFunc(0, 0, tptr[0], bufw[0], 1, &id);
 	}
 
 	if (successes < count)
@@ -109,7 +99,7 @@ static bool TestSamplerJit() {
 	delete [] bufw;
 	delete [] clut;
 
-	delete cache;
+	sampler_jit_free();
 	return successes == count && !HitAnyAsserts();
 #else
 	// Don't test sampler jit, not supported.
@@ -119,8 +109,7 @@ static bool TestSamplerJit() {
 
 static bool TestPixelJit() {
 #if PPSSPP_ARCH(AMD64)
-	using namespace Rasterizer;
-	PixelJitCache *cache = new PixelJitCache();
+	pixel_jit_init();
 	BinManager binner;
 
 	GMRng rng;
@@ -140,24 +129,29 @@ static bool TestPixelJit() {
 		memset(&id, 0, sizeof(id));
 		id.fullKey = (uint64_t)rng.R32() | ((uint64_t)rng.R32() << 32);
 
-		std::string desc = DescribePixelFuncID(id);
-		if (desc.compare(0, 7, "INVALID") == 0)
+		char desc[SOFT_DESC_SIZE];
+		describe_pixel_func_id(&id, desc, sizeof(desc));
+		if (!strncmp(desc, "INVALID", 7))
+			continue;
+		// Factors that can be negative are left to the generic functions.
+		if (id.alphaBlend && (id.alphaBlendSrc == PIXEL_BLEND_DOUBLEINVSRCALPHA || id.alphaBlendSrc == PIXEL_BLEND_DOUBLEINVDSTALPHA ||
+			id.alphaBlendDst == PIXEL_BLEND_DOUBLEINVSRCALPHA || id.alphaBlendDst == PIXEL_BLEND_DOUBLEINVDSTALPHA))
 			continue;
 		i++;
 
-		SingleFunc func = cache->GetSingle(id, &binner);
-		SingleFunc genericFunc = cache->GenericSingle(id);
+		pixel_func_t func = pixel_func(&id, &binner);
+		pixel_func_t genericFunc = pixel_func_generic(&id);
 		if (func != genericFunc) {
 			successes++;
 		} else {
 			if (!header)
 				printf("Failed pixel funcs:\n");
 			header = true;
-			printf(" * %s\n", desc.c_str());
+			printf(" * %s\n", desc);
 		}
 
 		// Try running it to make sure it doesn't trivially crash.
-		func(0, 0, 1000, 255, ToVec4IntArg(Math3D::Vec4<int>(127, 127, 127, 127)), id);
+		func(0, 0, 1000, 255, v4s_splat(127), &id);
 	}
 
 	if (successes < count)
@@ -165,7 +159,7 @@ static bool TestPixelJit() {
 
 	delete [] fb_data;
 	delete [] zb_data;
-	delete cache;
+	pixel_jit_free();
 	return successes == count && !HitAnyAsserts();
 #else
 	// Not yet supported

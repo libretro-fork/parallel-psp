@@ -199,25 +199,25 @@ void ShaderManagerVulkan::Clear() {
 	vsCache_.Clear();
 	lastFSID_.set_invalid();
 	lastVSID_.set_invalid();
-	gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
+	gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 }
 
 void ShaderManagerVulkan::ClearShaders() {
 	Clear();
 	lastFSID_.set_invalid();
 	lastVSID_.set_invalid();
-	gstate_c.Dirty(DIRTY_ALL_UNIFORMS | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
+	gstate_c_dirty(DIRTY_ALL_UNIFORMS | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 }
 
 uint64_t ShaderManagerVulkan::UpdateUniforms(bool useBufferedRendering, bool pixelMapped) {
-	uint64_t dirty = gstate_c.GetDirtyUniforms();
+	uint64_t dirty = gstate_c_dirty_uniforms();
 	if (dirty != 0) {
 		if (dirty & DIRTY_BASE_UNIFORMS)
 			BaseUpdateUniforms(&uniforms_->ub_base, dirty, useBufferedRendering, pixelMapped);
 		if (dirty & DIRTY_LIGHT_UNIFORMS)
 			LightUpdateUniforms(&uniforms_->ub_lights, dirty);
 	}
-	gstate_c.CleanUniforms();
+	gstate_c_clean_uniforms();
 	return dirty;
 }
 
@@ -262,8 +262,8 @@ void ShaderManagerVulkan::GetShaderIDs(int prim, u32 vertexType, VShaderID *vsha
 
 	bool recomputedVS = false;
 	VShaderID VSID;
-	if (gstate_c.IsDirty(DIRTY_VERTEXSHADER_STATE)) {
-		gstate_c.Clean(DIRTY_VERTEXSHADER_STATE);
+	if (gstate_c_is_dirty(DIRTY_VERTEXSHADER_STATE)) {
+		gstate_c_clean(DIRTY_VERTEXSHADER_STATE);
 		ComputeVertexShaderID(&VSID, vertexType, useHWTransform, clipInfoFlags);
 		lastVSID_ = VSID;
 		*vshader = VSID;
@@ -276,8 +276,8 @@ void ShaderManagerVulkan::GetShaderIDs(int prim, u32 vertexType, VShaderID *vsha
 	FShaderID FSID;
 	VulkanFragmentShader *fs = nullptr;
 	bool recomputedFS = false;
-	if (gstate_c.IsDirty(DIRTY_FRAGMENTSHADER_STATE)) {
-		gstate_c.Clean(DIRTY_FRAGMENTSHADER_STATE);
+	if (gstate_c_is_dirty(DIRTY_FRAGMENTSHADER_STATE)) {
+		gstate_c_clean(DIRTY_FRAGMENTSHADER_STATE);
 		ComputeFragmentShaderID(&FSID, pipelineState, draw_->GetBugs(), clipInfoFlags);
 		lastFSID_ = FSID;
 		*fshader = FSID;
@@ -345,10 +345,10 @@ bool ShaderManagerVulkan::LoadCache(FILE *f) {
 	bool success = fread(&header, sizeof(header), 1, f) == 1;
 	// We don't need to validate magic/version again, done in LoadCacheFlags().
 
-	if (header.useFlags != gstate_c.GetUseFlags()) {
+	if (header.useFlags != gstate_c_use_flags()) {
 		// This can simply be a result of sawExactEqualDepth_ having been flipped to true in the previous run.
 		// Let's just keep going.
-		WARN_LOG(Log::G3D, "Shader cache useFlags mismatch, %08x, expected %08x", header.useFlags, gstate_c.GetUseFlags());
+		WARN_LOG(Log::G3D, "Shader cache useFlags mismatch, %08x, expected %08x", header.useFlags, gstate_c_use_flags());
 	} else {
 		// We're compiling shaders now, so they haven't changed anymore.
 		gstate_c.useFlagsChanged = false;
@@ -417,7 +417,7 @@ void ShaderManagerVulkan::SaveCache(FILE *f, DrawEngineVulkan *drawEngine) {
 	VulkanCacheHeader header{};
 	header.magic = CACHE_HEADER_MAGIC;
 	header.version = CACHE_VERSION;
-	header.useFlags = gstate_c.GetUseFlags();
+	header.useFlags = gstate_c_use_flags();
 	header.detectFlags = 0;
 	header.numVertexShaders = (int)vsCache_.size();
 	header.numFragmentShaders = (int)fsCache_.size();

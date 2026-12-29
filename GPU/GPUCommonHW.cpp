@@ -1,5 +1,6 @@
 
 #include <set>
+#include "Common/LogOnce.h"
 #include "Common/GPU/thin3d.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Data/Text/StringWriter.h"
@@ -394,7 +395,7 @@ GPUCommonHW::GPUCommonHW(GraphicsContext *gfxCtx, Draw::DrawContext *draw) : GPU
 
 GPUCommonHW::~GPUCommonHW() {
 	// Clear features so they're not visible in system info.
-	gstate_c.SetUseFlags(0);
+	gstate_c_set_use_flags(0);
 
 	// Delete the various common managers.
 	framebufferManager_->DestroyAllFBOs();
@@ -411,7 +412,7 @@ GPUCommonHW::~GPUCommonHW() {
 void GPUCommonHW::CheckConfigChanged() {
 	if (configChanged_) {
 		ClearCacheNextFrame();
-		gstate_c.SetUseFlags(CheckGPUFeatures());
+		gstate_c_set_use_flags(CheckGPUFeatures());
 		drawEngineCommon_->NotifyConfigChanged();
 		textureCache_->NotifyConfigChanged();
 		configChanged_ = false;
@@ -445,7 +446,7 @@ void GPUCommonHW::DeviceLost() {
 // Call at the start of the GPU implementation's DeviceRestore
 void GPUCommonHW::ContinueHostFrame() {
 	framebufferManager_->RebindFramebuffer("ContinueHostFrame");
-	gstate_c.Dirty(DIRTY_ALL);
+	gstate_c_dirty(DIRTY_ALL);
 }
 
 void GPUCommonHW::DeviceRestore(Draw::DrawContext *draw) {
@@ -458,14 +459,14 @@ void GPUCommonHW::DeviceRestore(Draw::DrawContext *draw) {
 	drawEngineCommon_->DeviceRestore(draw_);
 
 
-	gstate_c.SetUseFlags(CheckGPUFeatures());
+	gstate_c_set_use_flags(CheckGPUFeatures());
 	UpdateCmdInfo();
 }
 
 void GPUCommonHW::UpdateCmdInfo() {
 	// Reconfigure for light ubershader or not.
 	for (int i = 0; i < 4; i++) {
-		if (gstate_c.Use(GPU_USE_LIGHT_UBERSHADER)) {
+		if (gstate_c_use(GPU_USE_LIGHT_UBERSHADER)) {
 			cmdInfo_[GE_CMD_LIGHTENABLE0 + i].RemoveDirty(DIRTY_VERTEXSHADER_STATE);
 			cmdInfo_[GE_CMD_LIGHTENABLE0 + i].AddDirty(DIRTY_LIGHT_CONTROL);
 			cmdInfo_[GE_CMD_LIGHTTYPE0 + i].RemoveDirty(DIRTY_VERTEXSHADER_STATE);
@@ -478,7 +479,7 @@ void GPUCommonHW::UpdateCmdInfo() {
 		}
 	}
 
-	if (gstate_c.Use(GPU_USE_LIGHT_UBERSHADER)) {
+	if (gstate_c_use(GPU_USE_LIGHT_UBERSHADER)) {
 		cmdInfo_[GE_CMD_MATERIALUPDATE].RemoveDirty(DIRTY_VERTEXSHADER_STATE);
 		cmdInfo_[GE_CMD_MATERIALUPDATE].AddDirty(DIRTY_LIGHT_CONTROL);
 	} else {
@@ -528,7 +529,7 @@ void GPUCommonHW::DoState(PointerWrap *p) {
 	if (state_loading(p)) {
 		textureCache_->Clear(true);
 
-		gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
+		gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 		framebufferManager_->DestroyAllFBOs();
 	}
 }
@@ -681,12 +682,12 @@ void GPUCommonHW::CheckDepthUsage(VirtualFramebuffer *vfb) {
 		bool isReadingDepth = false;
 		bool isClearingDepth = false;
 		bool isWritingDepth = false;
-		if (gstate.isModeClear()) {
-			isClearingDepth = gstate.isClearModeDepthMask();
+		if (gstate_is_mode_clear()) {
+			isClearingDepth = gstate_is_clear_mode_depth_mask();
 			isWritingDepth = isClearingDepth;
-		} else if (gstate.isDepthTestEnabled()) {
-			isWritingDepth = gstate.isDepthWriteEnabled();
-			isReadingDepth = gstate.getDepthTestFunction() > GE_COMP_ALWAYS;
+		} else if (gstate_is_depth_test_enabled()) {
+			isWritingDepth = gstate_is_depth_write_enabled();
+			isReadingDepth = gstate_depth_test_function() > GE_COMP_ALWAYS;
 		}
 
 		if (isWritingDepth || isReadingDepth) {
@@ -749,7 +750,7 @@ void GPUCommonHW::ExecuteOp(u32 op, u32 diff) {
 	} else if (diff) {
 		uint64_t dirty = info.flags >> 8;
 		if (dirty)
-			gstate_c.Dirty(dirty);
+			gstate_c_dirty(dirty);
 	}
 }
 
@@ -787,7 +788,7 @@ void GPUCommonHW::FastRunLoop(DisplayList &list) {
 			} else {
 				uint64_t dirty = flags >> 8;
 				if (dirty)
-					gstate_c.Dirty(dirty);
+					gstate_c_dirty(dirty);
 			}
 		}
 		list.pc += 4;
@@ -802,11 +803,11 @@ void GPUCommonHW::Execute_VertexTypeSkinning(u32 op, u32 diff) {
 		gstate.vertType ^= diff;
 		Flush();
 		gstate.vertType ^= diff;
-		gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE);
+		gstate_c_dirty(DIRTY_VERTEXSHADER_STATE);
 	}
 
 	if (diff & GE_VTYPE_THROUGH_MASK)
-		gstate_c.Dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_FRAGMENTSHADER_STATE);
+		gstate_c_dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_FRAGMENTSHADER_STATE);
 }
 
 void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
@@ -821,16 +822,16 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	SetDrawType(DRAW_PRIM, prim);
 
 	// Discard AA lines as we can't do anything that makes sense with these anyway. The SW plugin might, though.
-	if (gstate.isAntiAliasEnabled()) {
+	if (gstate_is_anti_alias_enabled()) {
 		// Heuristic derived from discussions in #6483 and #12588.
 		// Discard AA lines in Persona 3 Portable, DOA Paradise and Summon Night 5, while still keeping AA lines in Echochrome.
-		if ((prim == GE_PRIM_LINE_STRIP || prim == GE_PRIM_LINES) && gstate.getTextureFunction() == GE_TEXFUNC_REPLACE)
+		if ((prim == GE_PRIM_LINE_STRIP || prim == GE_PRIM_LINES) && gstate_texture_function() == GE_TEXFUNC_REPLACE)
 			return;
 	}
 
 	// Update cached framebuffer format.
 	// We store it in the cache so it can be modified for blue-to-alpha, next.
-	gstate_c.framebufFormat = gstate.FrameBufFormat();
+	gstate_c.framebufFormat = gstate_frame_buf_format();
 
 	if (!IsValidAddress(gstate_c.vertexAddr)) {
 		ERROR_LOG(Log::G3D, "Bad vertex address %08x!", gstate_c.vertexAddr);
@@ -840,13 +841,13 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	// See the documentation for gstate_c.blueToAlpha.
 	bool blueToAlpha = false;
 	if (psp_compat_flags()->BlueToAlpha) {
-		if (gstate_c.framebufFormat == GEBufferFormat::GE_FORMAT_565 && gstate.getColorMask() == 0x0FFFFF && !gstate.isLogicOpEnabled()) {
+		if (gstate_c.framebufFormat == GEBufferFormat::GE_FORMAT_565 && gstate_color_mask() == 0x0FFFFF && !gstate_is_logic_op_enabled()) {
 			blueToAlpha = true;
 			gstate_c.framebufFormat = GEBufferFormat::GE_FORMAT_4444;
 		}
 		if (blueToAlpha != gstate_c.blueToAlpha) {
 			gstate_c.blueToAlpha = blueToAlpha;
-			gstate_c.Dirty(DIRTY_FRAMEBUF | DIRTY_FRAGMENTSHADER_STATE | DIRTY_BLEND_STATE);
+			gstate_c_dirty(DIRTY_FRAMEBUF | DIRTY_FRAGMENTSHADER_STATE | DIRTY_BLEND_STATE);
 		}
 	}
 
@@ -856,13 +857,13 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 		case 0x0080011c:  // through, 8888 color, s16 pos (used for clearing in the margin of the title screen)
 		case 0x00000183:  // float uv, float pos (used for drawing in the margin of the title screen)
 			// Need to re-check the framebuffer every one of these draws, to update the split if needed.
-			gstate_c.Dirty(DIRTY_FRAMEBUF);
+			gstate_c_dirty(DIRTY_FRAMEBUF);
 		}
 	}
 
 	// This also makes skipping drawing very effective.
 	bool changed;
-	VirtualFramebuffer *const vfb = framebufferManager_->SetRenderFrameBuffer(gstate_c.IsDirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
+	VirtualFramebuffer *const vfb = framebufferManager_->SetRenderFrameBuffer(gstate_c_is_dirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
 	if (blueToAlpha) {
 		vfb->usageFlags |= FB_USAGE_BLUE_TO_ALPHA;
 	}
@@ -880,7 +881,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	if (gstate_c.skipDrawReason & (SKIPDRAW_SKIPFRAME | SKIPDRAW_NON_DISPLAYED_FB)) {
 		// Rough estimate, not sure what's correct.
 		cyclesExecuted += vertexCost_ * count;
-		if (gstate.isModeClear()) {
+		if (gstate_is_mode_clear()) {
 			gpuStats.perFrame.numClears++;
 		}
 		return;
@@ -907,15 +908,15 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	}
 
 	// cull mode
-	int cullMode = gstate.getCullMode();
+	int cullMode = gstate_cull_mode();
 
-	uint32_t vertTypeID = GetVertTypeID(vertexType, gstate.getUVGenMode());
+	uint32_t vertTypeID = GetVertTypeID(vertexType, gstate_uv_gen_mode());
 	VertexDecoder *decoder = drawEngineCommon_->GetVertexDecoder(vertTypeID);
 
 	// This is the check from #21678 for Evangelion JO.
 	// TODO: Make this less specific.
-	if (gstate.isModeThrough() && gstate.isTextureMapEnabled() && gstate.getColorMask() != 0xFFFFFFFF &&
-		gstate.getScissorX1() == 0 && gstate.getScissorY1() == 0 && IsVRAMAddress(gstate.getFrameBufAddress())) {
+	if (gstate_is_mode_through() && gstate_is_texture_map_enabled() && gstate_color_mask() != 0xFFFFFFFF &&
+		gstate_scissor_x1() == 0 && gstate_scissor_y1() == 0 && IsVRAMAddress(gstate_frame_buf_address())) {
 		int safeWidth;
 		int safeHeight;
 		// First-frame readback can happen before queued draws reach backend transform.
@@ -927,7 +928,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	// Through mode early-out. Very beneficial for Fate Extra CCC (very beneficial there due to avoiding texture loads)
 	// Also we take the opportunity to check for flat draws, where we can detect sprites (to fix filter artifacts).
 	ClipInfoFlags flags{};
-	if (gstate.isModeThrough()) {
+	if (gstate_is_mode_through()) {
 		int bytesRead = 0;
 		if (!drawEngineCommon_->TestBoundingBoxThrough(prim, verts, inds, count, decoder, vertexType, &bytesRead, &flags)) {
 			gpuStats.perFrame.numCulledDraws++;
@@ -935,7 +936,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 			gpuStats.perFrame.vertexGPUCycles += cycles;
 			cyclesExecuted += cycles;
 			// We still have to advance vertex/index pointers!
-			gstate_c.AdvanceVerts(vertexType, count, bytesRead);
+			gstate_c_advance_verts(vertexType, count, bytesRead);
 			return;
 		}
 		cyclesExecuted += EstimateFillCycles(prim, verts, inds, count, decoder, vertexType);
@@ -984,7 +985,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	// After drawing, we advance the vertexAddr (when non indexed) or indexAddr (when indexed).
 	// Some games rely on this, they don't bother reloading VADDR and IADDR.
 	// The VADDR/IADDR registers are NOT updated.
-	gstate_c.AdvanceVerts(vertexType, count, bytesRead);
+	gstate_c_advance_verts(vertexType, count, bytesRead);
 
 	int totalVertCount = count;
 
@@ -1010,7 +1011,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 			// TODO: more efficient updating of verts/inds
 
 			u32 count = data & 0xFFFF;
-			bool clockwise = !gstate.isCullEnabled() || gstate.getCullMode() == cullMode;
+			bool clockwise = !gstate_is_cull_enabled() || gstate_cull_mode() == cullMode;
 			if (canExtend) {
 				// Non-indexed draws can be cheaply merged if vertexAddr hasn't changed, that means the vertices
 				// are consecutive in memory. We also ignore culling here which is not ideal.
@@ -1064,7 +1065,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 				drawEngineCommon_->SkipPrim(newPrim, count, decoder, &bytesRead);
 				canExtend = false;
 			}
-			gstate_c.AdvanceVerts(vertexType, count, bytesRead);
+			gstate_c_advance_verts(vertexType, count, bytesRead);
 			totalVertCount += count;
 			break;
 		}
@@ -1078,7 +1079,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 				drawEngineCommon_->FlushSkin();
 				canExtend = false;  // TODO: Might support extending between some vertex types in the future.
 				vertexType = (GEVertexType)(data);
-				vertTypeID = GetVertTypeID(vertexType, gstate.getUVGenMode());
+				vertTypeID = GetVertTypeID(vertexType, gstate_uv_gen_mode());
 				decoder = drawEngineCommon_->GetVertexDecoder(vertTypeID);
 			}
 			break;
@@ -1086,7 +1087,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 		case GE_CMD_VADDR:
 		{
 			gstate.cmdmem[GE_CMD_VADDR] = data;
-			uint32_t newAddr = gstate_c.getRelativeAddress(data & 0x00FFFFFF);
+			uint32_t newAddr = gstate_c_relative_address(data & 0x00FFFFFF);
 			if (gstate_c.vertexAddr != newAddr) {
 				canExtend = false;
 				gstate_c.vertexAddr = newAddr;
@@ -1095,7 +1096,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 		}
 		case GE_CMD_IADDR:
 			gstate.cmdmem[GE_CMD_IADDR] = data;
-			gstate_c.indexAddr = gstate_c.getRelativeAddress(data & 0x00FFFFFF);
+			gstate_c.indexAddr = gstate_c_relative_address(data & 0x00FFFFFF);
 			break;
 		case GE_CMD_OFFSETADDR:
 			gstate.cmdmem[GE_CMD_OFFSETADDR] = data;
@@ -1151,7 +1152,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 		case GE_CMD_CALL:
 		{
 			// A bone matrix probably. If not we bail.
-			const u32 target = gstate_c.getRelativeAddress(data & 0x00FFFFFC);
+			const u32 target = gstate_c_relative_address(data & 0x00FFFFFC);
 			if ((ReadUnchecked_U32(target) >> 24) == GE_CMD_BONEMATRIXDATA &&
 				(ReadUnchecked_U32(target + 11 * 4) >> 24) == GE_CMD_BONEMATRIXDATA &&
 				(ReadUnchecked_U32(target + 12 * 4) >> 24) == GE_CMD_RET &&
@@ -1189,13 +1190,13 @@ bail:
 		UpdatePC(currentList->pc, currentList->pc + cmdCount * 4);
 		currentList->pc += cmdCount * 4;
 		// flush back cull mode
-		if (cullMode != gstate.getCullMode()) {
+		if (cullMode != gstate_cull_mode()) {
 			// We rewrote everything to the old cull mode, so flush first.
 			drawEngineCommon_->Flush();
 
 			// Now update things for next time.
 			gstate.cmdmem[GE_CMD_CULL] ^= 1;
-			gstate_c.Dirty(DIRTY_RASTER_STATE);
+			gstate_c_dirty(DIRTY_RASTER_STATE);
 		}
 	}
 
@@ -1211,11 +1212,11 @@ void GPUCommonHW::Execute_Bezier(u32 op, u32 diff) {
 	UpdateMatrixProducts();
 
 	// We don't dirty on normal changes anymore as we prescale, but it's needed for splines/bezier.
-	gstate_c.framebufFormat = gstate.FrameBufFormat();
+	gstate_c.framebufFormat = gstate_frame_buf_format();
 
 	// This also make skipping drawing very effective.
 	bool changed;
-	VirtualFramebuffer *vfb = framebufferManager_->SetRenderFrameBuffer(gstate_c.IsDirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
+	VirtualFramebuffer *vfb = framebufferManager_->SetRenderFrameBuffer(gstate_c_is_dirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
 	if (changed) {
 		drawEngineCommon_->FlushQueuedDepth();
 	}
@@ -1251,41 +1252,41 @@ void GPUCommonHW::Execute_Bezier(u32 op, u32 diff) {
 		drawEngineCommon_->Flush();
 
 	Spline::BezierSurface surface;
-	surface.tess_u = gstate.getPatchDivisionU();
-	surface.tess_v = gstate.getPatchDivisionV();
+	surface.tess_u = gstate_patch_division_u();
+	surface.tess_v = gstate_patch_division_v();
 	surface.num_points_u = op & 0xFF;
 	surface.num_points_v = (op >> 8) & 0xFF;
 	surface.num_patches_u = (surface.num_points_u - 1) / 3;
 	surface.num_patches_v = (surface.num_points_v - 1) / 3;
-	surface.primType = gstate.getPatchPrimitiveType();
+	surface.primType = gstate_patch_primitive_type();
 	surface.patchFacing = gstate.patchfacing & 1;
 
 	SetDrawType(DRAW_BEZIER, PatchPrimToPrim(surface.primType));
 
 	// We need to dirty UVSCALEOFFSET here because we look at the submit type when setting that uniform.
-	gstate_c.Dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);
-	gstate_c.submitType = SubmitType::BEZIER;
+	gstate_c_dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);
+	gstate_c.submitType = SUBMIT_BEZIER;
 
 	int bytesRead = 0;
 	drawEngineCommon_->SubmitCurve(control_points, indices, surface, gstate.vertType, &bytesRead, "bezier");
 
-	gstate_c.Dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);
-	gstate_c.submitType = SubmitType::DRAW;
+	gstate_c_dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);
+	gstate_c.submitType = SUBMIT_DRAW;
 
 	// After drawing, we advance pointers - see SubmitPrim which does the same.
 	const int count = surface.num_points_u * surface.num_points_v;
-	gstate_c.AdvanceVerts(vertType, count, bytesRead);
+	gstate_c_advance_verts(vertType, count, bytesRead);
 }
 
 void GPUCommonHW::Execute_Spline(u32 op, u32 diff) {
 	UpdateMatrixProducts();
 
 	// We don't dirty on normal changes anymore as we prescale, but it's needed for splines/bezier.
-	gstate_c.framebufFormat = gstate.FrameBufFormat();
+	gstate_c.framebufFormat = gstate_frame_buf_format();
 
 	// This also make skipping drawing very effective.
 	bool changed;
-	VirtualFramebuffer *vfb = framebufferManager_->SetRenderFrameBuffer(gstate_c.IsDirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
+	VirtualFramebuffer *vfb = framebufferManager_->SetRenderFrameBuffer(gstate_c_is_dirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
 	if (changed) {
 		drawEngineCommon_->FlushQueuedDepth();
 	}
@@ -1321,39 +1322,39 @@ void GPUCommonHW::Execute_Spline(u32 op, u32 diff) {
 		drawEngineCommon_->Flush();
 
 	Spline::SplineSurface surface;
-	surface.tess_u = gstate.getPatchDivisionU();
-	surface.tess_v = gstate.getPatchDivisionV();
+	surface.tess_u = gstate_patch_division_u();
+	surface.tess_v = gstate_patch_division_v();
 	surface.type_u = (op >> 16) & 0x3;
 	surface.type_v = (op >> 18) & 0x3;
 	surface.num_points_u = op & 0xFF;
 	surface.num_points_v = (op >> 8) & 0xFF;
 	surface.num_patches_u = surface.num_points_u - 3;
 	surface.num_patches_v = surface.num_points_v - 3;
-	surface.primType = gstate.getPatchPrimitiveType();
+	surface.primType = gstate_patch_primitive_type();
 	surface.patchFacing = gstate.patchfacing & 1;
 
 	SetDrawType(DRAW_SPLINE, PatchPrimToPrim(surface.primType));
 
 	// We need to dirty UVSCALEOFFSET here because we look at the submit type when setting that uniform.
-	gstate_c.Dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);
-	gstate_c.submitType = SubmitType::SPLINE;
+	gstate_c_dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);
+	gstate_c.submitType = SUBMIT_SPLINE;
 
 	int bytesRead = 0;
 	drawEngineCommon_->SubmitCurve(control_points, indices, surface, gstate.vertType, &bytesRead, "spline");
 
-	gstate_c.Dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);
-	gstate_c.submitType = SubmitType::DRAW;
+	gstate_c_dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);
+	gstate_c.submitType = SUBMIT_DRAW;
 
 	// After drawing, we advance pointers - see SubmitPrim which does the same.
 	int count = surface.num_points_u * surface.num_points_v;
-	gstate_c.AdvanceVerts(vertType, count, bytesRead);
+	gstate_c_advance_verts(vertType, count, bytesRead);
 }
 
 void GPUCommonHW::Execute_BlockTransferStart(u32 op, u32 diff) {
 	drawEngineCommon_->FlushQueuedDepth();
 	Flush();
 
-	gstate_c.framebufFormat = gstate.FrameBufFormat();
+	gstate_c.framebufFormat = gstate_frame_buf_format();
 
 	// and take appropriate action. This is a block transfer between RAM and VRAM, or vice versa.
 	// Can we skip this on SkipDraw?
@@ -1363,11 +1364,11 @@ void GPUCommonHW::Execute_BlockTransferStart(u32 op, u32 diff) {
 void GPUCommonHW::Execute_TexSize0(u32 op, u32 diff) {
 	// Render to texture may have overridden the width/height.
 	// Don't reset it unless the size is different / the texture has changed.
-	if (diff || gstate_c.IsDirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS)) {
-		gstate_c.curTextureWidth = gstate.getTextureWidth(0);
-		gstate_c.curTextureHeight = gstate.getTextureHeight(0);
+	if (diff || gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS)) {
+		gstate_c.curTextureWidth = gstate_texture_width(0);
+		gstate_c.curTextureHeight = gstate_texture_height(0);
 		// We will need to reset the texture now.
-		gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
+		gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 	}
 }
 
@@ -1380,20 +1381,20 @@ void GPUCommonHW::Execute_TexLevel(u32 op, u32 diff) {
 
 	if (diff & 0xFF0000) {
 		// Piggyback on this flag for 3D textures.
-		gstate_c.Dirty(DIRTY_MIPBIAS);
+		gstate_c_dirty(DIRTY_MIPBIAS);
 	}
-	if (gstate.getTexLevelMode() != GE_TEXLEVEL_MODE_AUTO && (0x00FF0000 & gstate.texlevel) != 0) {
+	if (gstate_tex_level_mode() != GE_TEXLEVEL_MODE_AUTO && (0x00FF0000 & gstate.texlevel) != 0) {
 		Flush();
 	}
 
 	gstate.texlevel ^= diff;
 
-	gstate_c.Dirty(DIRTY_TEXTURE_PARAMS | DIRTY_FRAGMENTSHADER_STATE);
+	gstate_c_dirty(DIRTY_TEXTURE_PARAMS | DIRTY_FRAGMENTSHADER_STATE);
 }
 
 void GPUCommonHW::Execute_LoadClut(u32 op, u32 diff) {
-	gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
-	textureCache_->LoadClut(gstate.getClutAddress(), gstate.getClutLoadBytes());
+	gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
+	textureCache_->LoadClut(gstate_clut_address(), gstate_clut_load_bytes());
 }
 
 void GPUCommonHW::Execute_WorldMtxNum(u32 op, u32 diff) {
@@ -1420,7 +1421,7 @@ void GPUCommonHW::Execute_WorldMtxNum(u32 op, u32 diff) {
 			if (dst[i] != newVal) {
 				Flush();
 				dst[i] = newVal;
-				gstate_c.Dirty(DIRTY_WORLDMATRIX | DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
+				gstate_c_dirty(DIRTY_WORLDMATRIX | DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
 			}
 			if (++i >= end) {
 				break;
@@ -1443,7 +1444,7 @@ void GPUCommonHW::Execute_WorldMtxData(u32 op, u32 diff) {
 	if (num < 12 && newVal != ((const u32 *)gstate.worldMatrix)[num]) {
 		Flush();
 		((u32 *)gstate.worldMatrix)[num] = newVal;
-		gstate_c.Dirty(DIRTY_WORLDMATRIX | DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
+		gstate_c_dirty(DIRTY_WORLDMATRIX | DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
 	}
 	num++;
 	gstate.worldmtxnum = (GE_CMD_WORLDMATRIXNUMBER << 24) | (num & 0x00FFFFFF);
@@ -1473,7 +1474,7 @@ void GPUCommonHW::Execute_ViewMtxNum(u32 op, u32 diff) {
 			if (dst[i] != newVal) {
 				Flush();
 				dst[i] = newVal;
-				gstate_c.Dirty(DIRTY_VIEWMATRIX | DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX) ;
+				gstate_c_dirty(DIRTY_VIEWMATRIX | DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX) ;
 			}
 			if (++i >= end) {
 				break;
@@ -1496,7 +1497,7 @@ void GPUCommonHW::Execute_ViewMtxData(u32 op, u32 diff) {
 	if (num < 12 && newVal != ((const u32 *)gstate.viewMatrix)[num]) {
 		Flush();
 		((u32 *)gstate.viewMatrix)[num] = newVal;
-		gstate_c.Dirty(DIRTY_VIEWMATRIX | DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
+		gstate_c_dirty(DIRTY_VIEWMATRIX | DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
 	}
 	num++;
 	gstate.viewmtxnum = (GE_CMD_VIEWMATRIXNUMBER << 24) | (num & 0x00FFFFFF);
@@ -1526,7 +1527,7 @@ void GPUCommonHW::Execute_ProjMtxNum(u32 op, u32 diff) {
 			if (dst[i] != newVal) {
 				Flush();
 				dst[i] = newVal;
-				gstate_c.Dirty(DIRTY_PROJMATRIX | DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
+				gstate_c_dirty(DIRTY_PROJMATRIX | DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
 			}
 			if (++i >= end) {
 				break;
@@ -1549,7 +1550,7 @@ void GPUCommonHW::Execute_ProjMtxData(u32 op, u32 diff) {
 	if (num < 16 && newVal != ((const u32 *)gstate.projMatrix)[num]) {
 		Flush();
 		((u32 *)gstate.projMatrix)[num] = newVal;
-		gstate_c.Dirty(DIRTY_PROJMATRIX | DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
+		gstate_c_dirty(DIRTY_PROJMATRIX | DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
 	}
 	num++;
 	if (num <= 16)
@@ -1581,7 +1582,7 @@ void GPUCommonHW::Execute_TgenMtxNum(u32 op, u32 diff) {
 				Flush();
 				dst[i] = newVal;
 				// We check the matrix to see if we need projection.
-				gstate_c.Dirty(DIRTY_TEXMATRIX | DIRTY_FRAGMENTSHADER_STATE);
+				gstate_c_dirty(DIRTY_TEXMATRIX | DIRTY_FRAGMENTSHADER_STATE);
 			}
 			if (++i >= end) {
 				break;
@@ -1604,7 +1605,7 @@ void GPUCommonHW::Execute_TgenMtxData(u32 op, u32 diff) {
 	if (num < 12 && newVal != ((const u32 *)gstate.tgenMatrix)[num]) {
 		Flush();
 		((u32 *)gstate.tgenMatrix)[num] = newVal;
-		gstate_c.Dirty(DIRTY_TEXMATRIX | DIRTY_FRAGMENTSHADER_STATE);  // We check the matrix to see if we need projection
+		gstate_c_dirty(DIRTY_TEXMATRIX | DIRTY_FRAGMENTSHADER_STATE);  // We check the matrix to see if we need projection
 	}
 	num++;
 	gstate.texmtxnum = (GE_CMD_TGENMATRIXNUMBER << 24) | (num & 0x00FFFFFF);

@@ -138,7 +138,7 @@ static inline void DrawSinglePixel32(u32 *pixel, const u32 color_in) {
 
 // Check if we can safely ignore the alpha test, assuming standard alpha blending.
 static inline bool AlphaTestIsNeedless(const PixelFuncID &pixelID) {
-	switch (pixelID.AlphaTestFunc()) {
+	switch ((GEComparison)pixelID.alphaTestFunc) {
 	case GE_COMP_NEVER:
 	case GE_COMP_EQUAL:
 	case GE_COMP_LESS:
@@ -162,13 +162,13 @@ static inline bool AlphaTestIsNeedless(const PixelFuncID &pixelID) {
 static bool UseDrawSinglePixel(const PixelFuncID &pixelID) {
 	if (pixelID.clearMode || pixelID.colorTest || pixelID.stencilTest)
 		return false;
-	if (!AlphaTestIsNeedless(pixelID) || pixelID.DepthTestFunc() != GE_COMP_ALWAYS)
+	if (!AlphaTestIsNeedless(pixelID) || pixelID.depthTestFunc != GE_COMP_ALWAYS)
 		return false;
 	// We skip blending when alpha = FF, so we can't allow other blend modes.
 	if (pixelID.alphaBlend) {
-		if (pixelID.AlphaBlendEq() != GE_BLENDMODE_MUL_AND_ADD || pixelID.AlphaBlendSrc() != PixelBlendFactor::SRCALPHA)
+		if (pixelID.alphaBlendEq != GE_BLENDMODE_MUL_AND_ADD || pixelID.alphaBlendSrc != PIXEL_BLEND_SRCALPHA)
 			return false;
-		if (pixelID.AlphaBlendDst() != PixelBlendFactor::INVSRCALPHA)
+		if (pixelID.alphaBlendDst != PIXEL_BLEND_INVSRCALPHA)
 			return false;
 	}
 	if (pixelID.depthWrite || pixelID.applyFog)
@@ -218,7 +218,7 @@ static inline Vec4IntResult SOFTRAST_CALL ModulateRGBA(Vec4IntArg prim_in, Vec4I
 }
 
 template <GEBufferFormat fmt, bool isWhite, bool alphaBlend, bool alphaTestZero>
-static void DrawSpriteTex(const DrawingCoords &pos0, const DrawingCoords &pos1, int s_start, int t_start, int ds, int dt, u32 color0, const RasterizerState &state, Sampler::FetchFunc fetchFunc) {
+static void DrawSpriteTex(const DrawingCoords &pos0, const DrawingCoords &pos1, int s_start, int t_start, int ds, int dt, u32 color0, const RasterizerState &state, fetch_func_t fetchFunc) {
 	const u8 *texptr = state.texptr[0];
 	uint16_t texbufw = state.texbufw[0];
 
@@ -226,10 +226,10 @@ static void DrawSpriteTex(const DrawingCoords &pos0, const DrawingCoords &pos1, 
 	const Vec4<int> c0 = Vec4<int>::FromRGBA(color0);
 	for (int y = pos0.y; y < pos1.y; y++) {
 		int s = s_start;
-		u16 *pixel16 = fb.Get16Ptr(pos0.x, y, state.pixelID.cached.framebufStride);
-		u32 *pixel32 = fb.Get32Ptr(pos0.x, y, state.pixelID.cached.framebufStride);
+		u16 *pixel16 = (fb.as16 + pos0.x + y * state.pixelID.cached.framebufStride);
+		u32 *pixel32 = (fb.as32 + pos0.x + y * state.pixelID.cached.framebufStride);
 		for (int x = pos0.x; x < pos1.x; x++) {
-			Vec4<int> tex_color = fetchFunc(s, t, texptr, texbufw, 0, state.samplerID);
+			Vec4<int> tex_color = fetchFunc(s, t, texptr, texbufw, 0, &state.samplerID);
 			if (isWhite) {
 				if (!alphaTestZero || tex_color.a() != 0) {
 					u32 tex_color32 = tex_color.ToRGBA();
@@ -259,8 +259,8 @@ static void DrawSpriteTex(const DrawingCoords &pos0, const DrawingCoords &pos1, 
 }
 
 template <bool isWhite, bool alphaBlend, bool alphaTestZero>
-static void DrawSpriteTex(const DrawingCoords &pos0, const DrawingCoords &pos1, int s_start, int t_start, int ds, int dt, u32 color0, const RasterizerState &state, Sampler::FetchFunc fetchFunc) {
-	switch (state.pixelID.FBFormat()) {
+static void DrawSpriteTex(const DrawingCoords &pos0, const DrawingCoords &pos1, int s_start, int t_start, int ds, int dt, u32 color0, const RasterizerState &state, fetch_func_t fetchFunc) {
+	switch ((GEBufferFormat)state.pixelID.fbFormat) {
 	case GE_FORMAT_565:
 		DrawSpriteTex<GE_FORMAT_565, isWhite, alphaBlend, alphaTestZero>(pos0, pos1, s_start, t_start, ds, dt, color0, state, fetchFunc);
 		break;
@@ -280,11 +280,11 @@ static void DrawSpriteTex(const DrawingCoords &pos0, const DrawingCoords &pos1, 
 }
 
 template <bool isWhite>
-static inline void DrawSpriteTex(const DrawingCoords &pos0, const DrawingCoords &pos1, int s_start, int t_start, int ds, int dt, u32 color0, const RasterizerState &state, Sampler::FetchFunc fetchFunc) {
+static inline void DrawSpriteTex(const DrawingCoords &pos0, const DrawingCoords &pos1, int s_start, int t_start, int ds, int dt, u32 color0, const RasterizerState &state, fetch_func_t fetchFunc) {
 	// Standard alpha blending implies skipping alpha zero.
 	if (state.pixelID.alphaBlend)
 		DrawSpriteTex<isWhite, true, true>(pos0, pos1, s_start, t_start, ds, dt, color0, state, fetchFunc);
-	else if (state.pixelID.AlphaTestFunc() != GE_COMP_ALWAYS)
+	else if (state.pixelID.alphaTestFunc != GE_COMP_ALWAYS)
 		DrawSpriteTex<isWhite, false, true>(pos0, pos1, s_start, t_start, ds, dt, color0, state, fetchFunc);
 	else
 		DrawSpriteTex<isWhite, false, false>(pos0, pos1, s_start, t_start, ds, dt, color0, state, fetchFunc);
@@ -298,13 +298,13 @@ static void DrawSpriteNoTex(const DrawingCoords &pos0, const DrawingCoords &pos1
 
 	for (int y = pos0.y; y < pos1.y; y++) {
 		if (fmt == GE_FORMAT_8888) {
-			u32 *pixel = fb.Get32Ptr(pos0.x, y, state.pixelID.cached.framebufStride);
+			u32 *pixel = (fb.as32 + pos0.x + y * state.pixelID.cached.framebufStride);
 			for (int x = pos0.x; x < pos1.x; x++) {
 				DrawSinglePixel32<alphaBlend>(pixel, color0);
 				pixel++;
 			}
 		} else {
-			u16 *pixel = fb.Get16Ptr(pos0.x, y, state.pixelID.cached.framebufStride);
+			u16 *pixel = (fb.as16 + pos0.x + y * state.pixelID.cached.framebufStride);
 			for (int x = pos0.x; x < pos1.x; x++) {
 				DrawSinglePixel<fmt, alphaBlend>(pixel, color0);
 				pixel++;
@@ -315,7 +315,7 @@ static void DrawSpriteNoTex(const DrawingCoords &pos0, const DrawingCoords &pos1
 
 template <bool alphaBlend>
 static void DrawSpriteNoTex(const DrawingCoords &pos0, const DrawingCoords &pos1, u32 color0, const RasterizerState &state) {
-	switch (state.pixelID.FBFormat()) {
+	switch ((GEBufferFormat)state.pixelID.fbFormat) {
 	case GE_FORMAT_565:
 		DrawSpriteNoTex<GE_FORMAT_565, alphaBlend>(pos0, pos1, color0, state);
 		break;
@@ -337,11 +337,11 @@ static void DrawSpriteNoTex(const DrawingCoords &pos0, const DrawingCoords &pos1
 void DrawSprite(const VertexData &v0, const VertexData &v1, const BinCoords &range, const RasterizerState &state) {
 	const u8 *texptr = state.texptr[0];
 
-	GETextureFormat texfmt = state.samplerID.TexFmt();
+	GETextureFormat texfmt = (GETextureFormat)state.samplerID.texfmt;
 	uint16_t texbufw = state.texbufw[0];
 
 	// We won't flush, since we compile all samplers together.
-	Sampler::FetchFunc fetchFunc = Sampler::GetFetchFunc(state.samplerID, nullptr);
+	fetch_func_t fetchFunc = sampler_fetch_func(&state.samplerID, nullptr);
 	_dbg_assert_msg_(fetchFunc != nullptr, "Failed to get precompiled fetch func");
 	auto &pixelID = state.pixelID;
 	auto &samplerID = state.samplerID;
@@ -383,9 +383,9 @@ void DrawSprite(const VertexData &v0, const VertexData &v1, const BinCoords &ran
 			pos0.y = scissorTL.y;
 		}
 
-		const bool fastFunc = samplerID.TexFunc() == GE_TEXFUNC_MODULATE || (samplerID.TexFunc() == GE_TEXFUNC_REPLACE && !samplerID.useColorDoubling);
+		const bool fastFunc = samplerID.texFunc == GE_TEXFUNC_MODULATE || (samplerID.texFunc == GE_TEXFUNC_REPLACE && !samplerID.useColorDoubling);
 		if (UseDrawSinglePixel(pixelID) && fastFunc && samplerID.useTextureAlpha) {
-			if (isWhite || samplerID.TexFunc() == GE_TEXFUNC_REPLACE) {
+			if (isWhite || samplerID.texFunc == GE_TEXFUNC_REPLACE) {
 				DrawSpriteTex<true>(pos0, pos1, s_start, t_start, ds, dt, v1.color0, state, fetchFunc);
 			} else {
 				DrawSpriteTex<false>(pos0, pos1, s_start, t_start, ds, dt, v1.color0, state, fetchFunc);
@@ -403,9 +403,9 @@ void DrawSprite(const VertexData &v0, const VertexData &v1, const BinCoords &ran
 					float s = sf_start;
 					// Not really that fast but faster than triangle.
 					for (int x = pos0.x; x < pos1.x; x++) {
-						if (CheckDepthTestPassed(pixelID.DepthTestFunc(), x, y, pixelID.cached.depthbufStride, z)) {
-							Vec4<int> prim_color = state.nearest(s, t, ToVec4IntArg(c0), &texptr, &texbufw, 0, 0, state.samplerID);
-							state.drawPixel(x, y, z, fog, ToVec4IntArg(prim_color), pixelID);
+						if (depth_test_passed((GEComparison)pixelID.depthTestFunc, x, y, pixelID.cached.depthbufStride, z)) {
+							Vec4<int> prim_color = state.nearest(s, t, ToVec4IntArg(c0), &texptr, &texbufw, 0, 0, &state.samplerID);
+							state.drawPixel(x, y, z, fog, ToVec4IntArg(prim_color), &pixelID);
 						}
 
 						s += dsf;
@@ -417,8 +417,8 @@ void DrawSprite(const VertexData &v0, const VertexData &v1, const BinCoords &ran
 					float s = sf_start;
 					// Not really that fast but faster than triangle.
 					for (int x = pos0.x; x < pos1.x; x++) {
-						Vec4<int> prim_color = state.nearest(s, t, ToVec4IntArg(c0), &texptr, &texbufw, 0, 0, state.samplerID);
-						state.drawPixel(x, y, z, fog, ToVec4IntArg(prim_color), pixelID);
+						Vec4<int> prim_color = state.nearest(s, t, ToVec4IntArg(c0), &texptr, &texbufw, 0, 0, &state.samplerID);
+						state.drawPixel(x, y, z, fog, ToVec4IntArg(prim_color), &pixelID);
 						s += dsf;
 					}
 					t += dtf;
@@ -439,17 +439,17 @@ void DrawSprite(const VertexData &v0, const VertexData &v1, const BinCoords &ran
 			const Vec4<int> prim_color = Vec4<int>::FromRGBA(v1.color0);
 			for (int y = pos0.y; y < pos1.y; y++) {
 				for (int x = pos0.x; x < pos1.x; x++) {
-					if (!CheckDepthTestPassed(pixelID.DepthTestFunc(), x, y, pixelID.cached.depthbufStride, z))
+					if (!depth_test_passed((GEComparison)pixelID.depthTestFunc, x, y, pixelID.cached.depthbufStride, z))
 						continue;
 
-					state.drawPixel(x, y, z, fog, ToVec4IntArg(prim_color), pixelID);
+					state.drawPixel(x, y, z, fog, ToVec4IntArg(prim_color), &pixelID);
 				}
 			}
 		} else {
 			const Vec4<int> prim_color = Vec4<int>::FromRGBA(v1.color0);
 			for (int y = pos0.y; y < pos1.y; y++) {
 				for (int x = pos0.x; x < pos1.x; x++) {
-					state.drawPixel(x, y, z, fog, ToVec4IntArg(prim_color), pixelID);
+					state.drawPixel(x, y, z, fog, ToVec4IntArg(prim_color), &pixelID);
 				}
 			}
 		}
@@ -478,9 +478,9 @@ bool RectangleFastPath(const VertexData &v0, const VertexData &v1, BinManager &b
 	if (psp_compat_flags()->DarkStalkersPresentHack && v0.texturecoords.x == 64.0f && v0.texturecoords.y == 16.0f && v1.texturecoords.x == 448.0f && v1.texturecoords.y == 240.0f) {
 		// check for save/load dialog.
 		if (!currentDialogActive) {
-			if (v0.screenpos.x + gstate.getOffsetX16() == 0x7100 && v0.screenpos.y + gstate.getOffsetY16() == 0x7780 && v1.screenpos.x + gstate.getOffsetX16() == 0x8f00 && v1.screenpos.y + gstate.getOffsetY16() == 0x8880) {
+			if (v0.screenpos.x + gstate_offset_x16() == 0x7100 && v0.screenpos.y + gstate_offset_y16() == 0x7780 && v1.screenpos.x + gstate_offset_x16() == 0x8f00 && v1.screenpos.y + gstate_offset_y16() == 0x8880) {
 				g_DarkStalkerStretch = DSStretch::Wide;
-			} else if (v0.screenpos.x + gstate.getOffsetX16() == 0x7400 && v0.screenpos.y + gstate.getOffsetY16() == 0x7780 && v1.screenpos.x + gstate.getOffsetX16() == 0x8C00 && v1.screenpos.y + gstate.getOffsetY16() == 0x8880) {
+			} else if (v0.screenpos.x + gstate_offset_x16() == 0x7400 && v0.screenpos.y + gstate_offset_y16() == 0x7780 && v1.screenpos.x + gstate_offset_x16() == 0x8C00 && v1.screenpos.y + gstate_offset_y16() == 0x8880) {
 				g_DarkStalkerStretch = DSStretch::Normal;
 			} else {
 				return false;
@@ -549,7 +549,7 @@ static bool AreCoordsRectangleCompatible(const RasterizerState &state, const Cli
 		return false;
 	if (data1.v.screenpos.z != data0.v.screenpos.z) {
 		// Sometimes, we don't actually care about z.
-		if (state.pixelID.depthWrite || state.pixelID.DepthTestFunc() != GE_COMP_ALWAYS)
+		if (state.pixelID.depthWrite || state.pixelID.depthTestFunc != GE_COMP_ALWAYS)
 			return false;
 	}
 	if (!state.throughMode) {
@@ -774,7 +774,7 @@ bool DetectRectangleThroughModeSlices(const RasterizerState &state, const ClipVe
 			return false;
 		if (data[i].v.screenpos.z != data[0].v.screenpos.z) {
 			// Sometimes, we don't actually care about z.
-			if (state.pixelID.depthWrite || state.pixelID.DepthTestFunc() != GE_COMP_ALWAYS)
+			if (state.pixelID.depthWrite || state.pixelID.depthTestFunc != GE_COMP_ALWAYS)
 				return false;
 		}
 	}

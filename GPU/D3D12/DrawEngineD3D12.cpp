@@ -3,6 +3,7 @@
 #include <cstring>
 #include <functional>
 
+#include "Common/Data/Convert/SmallDataConvert.h"
 #include "Common/Log.h"
 #include "Common/GPU/D3D12/psp_d3d12.h"
 
@@ -113,13 +114,13 @@ void DrawEngineD3D12::DirtyAllUBOs() {
 	dirtyUniforms_ = DIRTY_BASE_UNIFORMS | DIRTY_LIGHT_UNIFORMS;
 	texture_ = nullptr;
 	sampler_ = 0;
-	gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
+	gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 }
 
 void DrawEngineD3D12::Invalidate(InvalidationCallbackFlags flags) {
 	if (flags & InvalidationCallbackFlags::RENDER_PASS_STATE) {
 		// Another target: its viewport and scissor are on the list, and thin3d may have drawn.
-		gstate_c.Dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_BLEND_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
+		gstate_c_dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_BLEND_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 		lastPipeline_ = nullptr;
 	}
 }
@@ -178,18 +179,18 @@ void DrawEngineD3D12::ConvertStateToKey(int prim) {
 
 	bool useBufferedRendering = framebufferManager_->UseBufferedRendering();
 
-	if (gstate_c.IsDirty(DIRTY_BLEND_STATE)) {
-		if (gstate.isModeClear()) {
+	if (gstate_c_is_dirty(DIRTY_BLEND_STATE)) {
+		if (gstate_is_mode_clear()) {
 			key.blend_enable = false;
 			key.blend_op = key.blend_op_alpha = 1;
 			key.blend_src = key.blend_src_alpha = 2;
 			key.blend_dst = key.blend_dst_alpha = 1;
 			dynState.useBlendColor = false;
-			bool colorMask = gstate.isClearModeColorMask();
-			bool alphaMask = gstate.isClearModeAlphaMask();
+			bool colorMask = gstate_is_clear_mode_color_mask();
+			bool alphaMask = gstate_is_clear_mode_alpha_mask();
 			key.write_mask = (colorMask ? 7 : 0) | (alphaMask ? 8 : 0);
 		} else {
-			pipelineState_.Convert(draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c.Use(GPU_USE_SHADER_BLENDING));
+			pipelineState_.Convert(draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
 			GenericMaskState &maskState = pipelineState_.maskState;
 			GenericBlendState &blendState = pipelineState_.blendState;
 
@@ -198,12 +199,12 @@ void DrawEngineD3D12::ConvertStateToKey(int prim) {
 				// The shader blends: what is left for the blend state is alpha.
 				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, blendState);
 				dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
-				gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE);
+				gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 			} else if (fboTexBound_) {
 				boundSecondary_ = nullptr;
 				fboTexBound_ = false;
 				dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
-				gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE);
+				gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 			}
 
 			if (blendState.blendEnabled) {
@@ -216,7 +217,7 @@ void DrawEngineD3D12::ConvertStateToKey(int prim) {
 				key.blend_dst_alpha = AlphaFactor(blendFactorLookup[(size_t)blendState.dstAlpha]);
 				if (blendState.dirtyShaderBlendFixValues) {
 					dirtyRequiresRecheck_ |= DIRTY_SHADERBLEND;
-					gstate_c.Dirty(DIRTY_SHADERBLEND);
+					gstate_c_dirty(DIRTY_SHADERBLEND);
 				}
 				dynState.useBlendColor = blendState.useBlendColor;
 				if (blendState.useBlendColor)
@@ -234,32 +235,32 @@ void DrawEngineD3D12::ConvertStateToKey(int prim) {
 		}
 	}
 
-	if (gstate_c.IsDirty(DIRTY_RASTER_STATE)) {
-		bool wantCull = !gstate.isModeClear() && prim != GE_PRIM_RECTANGLES && prim > GE_PRIM_LINE_STRIP && gstate.isCullEnabled();
+	if (gstate_c_is_dirty(DIRTY_RASTER_STATE)) {
+		bool wantCull = !gstate_is_mode_clear() && prim != GE_PRIM_RECTANGLES && prim > GE_PRIM_LINE_STRIP && gstate_is_cull_enabled();
 		// D3D12_CULL_MODE: none 1, front 2, back 3.
-		key.cull = wantCull ? (gstate.getCullMode() ? 2 : 3) : 1;
-		if (gstate.isModeClear() || gstate.isModeThrough()) {
+		key.cull = wantCull ? (gstate_cull_mode() ? 2 : 3) : 1;
+		if (gstate_is_mode_clear() || gstate_is_mode_through()) {
 			key.depth_clamp = false;
-		} else if (gstate.getDepthRangeMin() == 0 || gstate.getDepthRangeMax() == 65535) {
-			key.depth_clamp = gstate.isDepthClipEnabled() && gstate_c.Use(GPU_USE_DEPTH_CLAMP);
+		} else if (gstate_depth_range_min() == 0 || gstate_depth_range_max() == 65535) {
+			key.depth_clamp = gstate_is_depth_clip_enabled() && gstate_c_use(GPU_USE_DEPTH_CLAMP);
 		} else {
 			key.depth_clamp = false;
 		}
 	}
 
-	if (gstate_c.IsDirty(DIRTY_DEPTHSTENCIL_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_DEPTHSTENCIL_STATE)) {
 		GenericStencilFuncState stencilState;
 		ConvertStencilFuncState(stencilState);
 		key.stencil_read_mask = 0xff;
 		key.stencil_write_mask = 0xff;
 
-		if (gstate.isModeClear()) {
+		if (gstate_is_mode_clear()) {
 			key.depth_test = true;
 			key.depth_func = D3D12_CMP_ALWAYS;
-			key.depth_write = gstate.isClearModeDepthMask();
+			key.depth_write = gstate_is_clear_mode_depth_mask();
 			key.stencil_func = D3D12_CMP_ALWAYS;
 			key.stencil_pass = key.stencil_fail = key.stencil_depth_fail = D3D12_OP_REPLACE;
-			if (gstate.isClearModeAlphaMask()) {
+			if (gstate_is_clear_mode_alpha_mask()) {
 				key.stencil_enable = true;
 				dynState.useStencil = true;
 				// The vertex's alpha, set with the draw; the write mask applies all the same.
@@ -272,9 +273,9 @@ void DrawEngineD3D12::ConvertStateToKey(int prim) {
 		} else {
 			if (!IsDepthTestEffectivelyDisabled()) {
 				key.depth_test = true;
-				key.depth_func = compareOps[gstate.getDepthTestFunction()];
-				key.depth_write = gstate.isDepthWriteEnabled();
-				UpdateEverUsedEqualDepth(gstate.getDepthTestFunction());
+				key.depth_func = compareOps[gstate_depth_test_function()];
+				key.depth_write = gstate_is_depth_write_enabled();
+				UpdateEverUsedEqualDepth(gstate_depth_test_function());
 			} else {
 				key.depth_test = false;
 				key.depth_write = false;
@@ -306,7 +307,7 @@ void DrawEngineD3D12::ConvertStateToKey(int prim) {
 					key.stencil_fail = 2;
 					key.stencil_depth_fail = 1;
 					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE;
-					gstate_c.Dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE);
+					gstate_c_dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE);
 				}
 			} else {
 				key.stencil_enable = false;
@@ -317,7 +318,7 @@ void DrawEngineD3D12::ConvertStateToKey(int prim) {
 		}
 	}
 
-	if (gstate_c.IsDirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
 		ViewportAndScissor vpAndScissor;
 		ConvertViewportAndScissor(
 			useBufferedRendering,
@@ -336,7 +337,7 @@ void DrawEngineD3D12::ConvertStateToKey(int prim) {
 }
 
 void DrawEngineD3D12::BindShaderBlendTex() {
-	if (!gstate.isModeClear() && fboTexBindState_ == FBO_TEX_COPY_BIND_TEX) {
+	if (!gstate_is_mode_clear() && fboTexBindState_ == FBO_TEX_COPY_BIND_TEX) {
 		VirtualFramebuffer *curRenderVfb = framebufferManager_->GetCurrentRenderVFB();
 		framebufferManager_->BindFramebufferAsColorTexture(1, curRenderVfb, BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, Draw::ALL_LAYERS);
 		boundSecondary_ = (pd3d12_texture_t *)draw_->GetNativeObject(Draw::NativeObject::BOUND_TEXTURE1_IMAGEVIEW);
@@ -350,13 +351,13 @@ void DrawEngineD3D12::BindShaderBlendTex() {
 }
 
 void DrawEngineD3D12::ApplyDrawStateLate(bool applyStencilRef, uint8_t stencilRef, bool useBlendConstant) {
-	if (gstate_c.IsDirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
 		pd3d12_set_scissor(device_, dynState_.scissor[0], dynState_.scissor[1], dynState_.scissor[2], dynState_.scissor[3]);
 		pd3d12_set_viewport(device_, dynState_.viewport[0], dynState_.viewport[1], dynState_.viewport[2], dynState_.viewport[3], 0.0f, 1.0f);
 	}
-	if ((gstate_c.IsDirty(DIRTY_DEPTHSTENCIL_STATE) && dynState_.useStencil) || applyStencilRef)
+	if ((gstate_c_is_dirty(DIRTY_DEPTHSTENCIL_STATE) && dynState_.useStencil) || applyStencilRef)
 		pd3d12_set_stencil_ref(device_, applyStencilRef ? stencilRef : dynState_.stencilRef);
-	if (gstate_c.IsDirty(DIRTY_BLEND_STATE) && useBlendConstant) {
+	if (gstate_c_is_dirty(DIRTY_BLEND_STATE) && useBlendConstant) {
 		float color[4];
 		Uint8x4ToFloat4(color, dynState_.blendColor);
 		pd3d12_set_blend_factor(device_, color);
@@ -366,13 +367,13 @@ void DrawEngineD3D12::ApplyDrawStateLate(bool applyStencilRef, uint8_t stencilRe
 // ---- Drawing ----
 
 bool DrawEngineD3D12::ApplyPipeline(GEPrimitiveType prim, bool useHWTransform, bool setStencil, uint8_t stencilValue) {
-	if (!lastPipeline_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE) || prim != lastPrim_) {
-		if (prim != lastPrim_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE))
+	if (!lastPipeline_ || gstate_c_is_dirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE) || prim != lastPrim_) {
+		if (prim != lastPrim_ || gstate_c_is_dirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE))
 			ConvertStateToKey(prim);
 
 		VShaderID vshaderID;
 		FShaderID fshaderID;
-		shaderManager_->GetShaderIDs(prim, dec_->VertexType(), &vshaderID, &fshaderID, pipelineState_, useHWTransform, clipInfoFlags_);
+		shaderManager_->GetShaderIDs(prim, dec_->fmt_, &vshaderID, &fshaderID, pipelineState_, useHWTransform, clipInfoFlags_);
 		const D3D12GameShader *vs = shaderManager_->GetVertexShaderFromID(vshaderID);
 		const D3D12GameShader *fs = shaderManager_->GetFragmentShaderFromID(fshaderID);
 		D3D12GamePipeline *pipeline = pipelineManager_->GetOrCreatePipeline(layout_, pipelineKey_, &dec_->decFmt, vs, fs, useHWTransform, vshaderID.Bit(VS_BIT_LMODE));
@@ -381,13 +382,13 @@ bool DrawEngineD3D12::ApplyPipeline(GEPrimitiveType prim, bool useHWTransform, b
 		BindShaderBlendTex();  // (may copy: before anything of the draw is bound)
 
 		if (pipeline != lastPipeline_ && lastPipeline_ && !(lastPipeline_->usesBlendConstant && pipeline->usesBlendConstant))
-			gstate_c.Dirty(DIRTY_BLEND_STATE);
+			gstate_c_dirty(DIRTY_BLEND_STATE);
 		lastPipeline_ = pipeline;
 		vsSpec_ = vs->specAddress;
 		fsSpec_ = fs->specAddress;
 		ApplyDrawStateLate(setStencil, stencilValue, pipeline->usesBlendConstant);
-		gstate_c.Clean(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE);
-		gstate_c.Dirty(dirtyRequiresRecheck_);
+		gstate_c_clean(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE);
+		gstate_c_dirty(dirtyRequiresRecheck_);
 		dirtyRequiresRecheck_ = 0;
 	}
 	lastPrim_ = prim;
@@ -458,28 +459,28 @@ void DrawEngineD3D12::Flush() {
 	if (motionPass_) {
 		const VirtualFramebuffer *vfb = framebufferManager_->GetCurrentRenderVFB();
 		if (tu_begin_draw(vfb ? vfb->fb_address : 0, vfb && (vfb->usageFlags & FB_USAGE_DISPLAYED_FRAMEBUFFER) != 0, vfb ? vfb->renderScaleFactor : 0)) {
-			gstate_c.Dirty(DIRTY_FRAMEBUFFER_DIM);
+			gstate_c_dirty(DIRTY_FRAMEBUFFER_DIM);
 		}
 	}
 	// Kept for the temporal upscaler's motion vectors: read back from memory of our own.
-	const bool recordMotion = motionPass_ && tu_recording() && !gstate.isModeClear();
+	const bool recordMotion = motionPass_ && tu_recording() && !gstate_is_mode_clear();
 
 	// Direct3D's flat colour is the first vertex's and the PSP's the last: a flat
 	// shaded draw is always indexed, and its indices are turned round.
-	const bool flatShaded = !PD3D12_PROVOKING_LAST && gstate.getShadeMode() == GE_SHADE_FLAT;
+	const bool flatShaded = !PD3D12_PROVOKING_LAST && gstate_shade_mode() == GE_SHADE_FLAT;
 	bool useHWTransform = CanUseHardwareTransform(prim);
 	if ((clipInfoFlags_ & ClipInfoFlags::Valid) && (clipInfoFlags_ & ClipInfoFlags::SoftClipCull))
 		useHWTransform = false;
 	if (clipInfoFlags_ != lastClipInfoFlags_) {
 		ClipInfoFlags changed = (ClipInfoFlags)((u32)clipInfoFlags_ ^ (u32)lastClipInfoFlags_);
 		if (changed & (ClipInfoFlags::DepthClampFragment | ClipInfoFlags::MinMaxZDiscard))
-			gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
+			gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
 		if (changed & ClipInfoFlags::FlatZ)
-			gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
+			gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 		lastClipInfoFlags_ = clipInfoFlags_;
 	}
 	if (useHWTransform != lastUseHwTransform_) {
-		gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
+		gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
 		lastUseHwTransform_ = useHWTransform;
 	}
 
@@ -490,12 +491,12 @@ void DrawEngineD3D12::Flush() {
 		u8 *dest;
 		if ((lastVType_ & GE_VTYPE_WEIGHT_MASK) || recordMotion) {
 			DecodeVerts(dec_, decoded_);
-			vbSize = (size_t)numDecodedVerts_ * dec_->GetDecVtxFmt().stride;
+			vbSize = (size_t)numDecodedVerts_ * dec_->decFmt.stride;
 			dest = (u8 *)pd3d12_push(device_, vbSize, 16, &vbAddress);
 			if (dest)
 				memcpy(dest, decoded_, vbSize);
 		} else {
-			vbSize = (size_t)ComputeNumVertsToDecode() * dec_->GetDecVtxFmt().stride;
+			vbSize = (size_t)ComputeNumVertsToDecode() * dec_->decFmt.stride;
 			dest = (u8 *)pd3d12_push(device_, vbSize, 16, &vbAddress);
 			if (dest)
 				DecodeVerts(dec_, dest);
@@ -525,20 +526,20 @@ void DrawEngineD3D12::Flush() {
 		gpuStats.perFrame.numVertsDrawn += vertexCount;
 
 		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
-		if (gstate.isModeThrough()) {
-			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate.getMaterialAmbientA() == 255);
+		if (gstate_is_mode_through()) {
+			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate_material_ambient_a() == 255);
 		} else {
-			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate.getMaterialAmbientA() == 255) && (!gstate.isLightingEnabled() || gstate.getAmbientA() == 255);
+			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate_material_ambient_a() == 255) && (!gstate_is_lighting_enabled() || gstate_ambient_a() == 255);
 		}
 
-		if (gstate_c.IsDirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate.isModeClear() && gstate.isTextureMapEnabled()) {
-			gstate_c.Clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
+		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
+			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 			const TextureApplyResult textureResult = textureCache_->ApplyTexture(true);
 			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & ClipInfoFlags::FlatZ, false);
 			ApplyTextureHandles();
-		} else if (gstate.getTextureAddress(0) == (gstate.getFrameBufRawAddress() | 0x04000000)) {
+		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
 			// This catches the case of clearing a texture.
-			gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
+			gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 		}
 
 		if (!ApplyPipeline(prim, true, false, 0)) {
@@ -580,21 +581,21 @@ void DrawEngineD3D12::Flush() {
 			pd3d12_draw(device_, vertexCount, 0);
 		}
 		if (recordMotion) {
-			const DecVtxFormat &fmt = dec_->GetDecVtxFmt();
+			const DecVtxFormat &fmt = dec_->decFmt;
 			RecordMotion(true, decoded_ + fmt.posoff, fmt.stride, useElements ? numDecodedVerts_ : vertexCount, useElements ? decIndex_ : nullptr, useElements ? vertexCount : 0);
 		}
 		if (useDepthRaster_)
-			DepthRasterSubmitRaw(prim, dec_, dec_->VertexType(), vertexCount);
+			DepthRasterSubmitRaw(prim, dec_, dec_->fmt_, vertexCount);
 	} else {
 		gpuStats.perFrame.numSoftTransformedDraws++;
 		DecodeVerts(dec_, decoded_);
 		int vertexCount = DecodeInds();
 
 		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
-		if (gstate.isModeThrough()) {
-			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate.getMaterialAmbientA() == 255);
+		if (gstate_is_mode_through()) {
+			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate_material_ambient_a() == 255);
 		} else {
-			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate.getMaterialAmbientA() == 255) && (!gstate.isLightingEnabled() || gstate.getAmbientA() == 255);
+			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate_material_ambient_a() == 255) && (!gstate_is_lighting_enabled() || gstate_ambient_a() == 255);
 		}
 
 		gpuStats.perFrame.numVertsDrawn += vertexCount;
@@ -612,13 +613,13 @@ void DrawEngineD3D12::Flush() {
 
 		bool textureNeedsApply = false;
 		TextureApplyResult textureResult;
-		if (gstate_c.IsDirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate.isModeClear() && gstate.isTextureMapEnabled()) {
-			gstate_c.Clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
+		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
+			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 			gstate_c.dstSquared = false;
 			textureResult = textureCache_->ApplyTexture(true);
 			textureNeedsApply = true;
-		} else if (gstate.getTextureAddress(0) == (gstate.getFrameBufRawAddress() | 0x04000000)) {
-			gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
+		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
+			gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 		}
 
 		SoftwareTransformResult result{};
@@ -632,13 +633,13 @@ void DrawEngineD3D12::Flush() {
 		params.everUsedEqualDepth = everUsedEqualDepth_;
 		params.clipInfoFlags = clipInfoFlags_;
 
-		const SoftwareTransformAction action = RunSoftwareTransform(params, prim, dec_->VertexType(), dec_->GetDecVtxFmt(), numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, inds, RemainingIndices(inds), &result);
+		const SoftwareTransformAction action = RunSoftwareTransform(params, prim, dec_->fmt_, dec_->decFmt, numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, inds, RemainingIndices(inds), &result);
 		if (action == SW_DRAW_INDEXED) {
 			if (textureNeedsApply) {
 				textureCache_->ApplySampler(textureResult, clipInfoFlags_ & ClipInfoFlags::FlatZ, result.pixelMapped);
 				ApplyTextureHandles();
 				if (gstate_c.dstSquared)
-					gstate_c.Dirty(DIRTY_BLEND_STATE);
+					gstate_c_dirty(DIRTY_BLEND_STATE);
 			}
 			if (!ApplyPipeline(prim, false, result.setStencil, result.stencilValue)) {
 				ResetAfterSkippedDraw();
@@ -661,20 +662,20 @@ void DrawEngineD3D12::Flush() {
 			if (recordMotion)
 				RecordMotion(false, result.drawBuffer, sizeof(TransformedVertex), result.drawVertexCount, inds, result.drawIndexCount);
 		} else if (action == SW_CLEAR) {
-			bool clearColor = gstate.isClearModeColorMask();
-			bool clearAlpha = gstate.isClearModeAlphaMask();  // and stencil
-			bool clearDepth = gstate.isClearModeDepthMask();
+			bool clearColor = gstate_is_clear_mode_color_mask();
+			bool clearAlpha = gstate_is_clear_mode_alpha_mask();  // and stencil
+			bool clearDepth = gstate_is_clear_mode_depth_mask();
 			Draw::Aspect mask = Draw::Aspect::NO_BIT;
 			if (clearColor || clearAlpha) mask |= Draw::Aspect::COLOR_BIT;
 			if (clearDepth) mask |= Draw::Aspect::DEPTH_BIT;
 			if (clearAlpha) mask |= Draw::Aspect::STENCIL_BIT;
 			// Alpha and stencil are one on the PSP: cleared to the same value.
 			draw_->Clear(mask, result.color, result.depth, result.color >> 24);
-			if (gstate_c.Use(GPU_USE_CLEAR_RAM_HACK) && gstate.isClearModeColorMask() && (gstate.isClearModeAlphaMask() || gstate.FrameBufFormat() == GE_FORMAT_565)) {
-				int scissorX1 = gstate.getScissorX1();
-				int scissorY1 = gstate.getScissorY1();
-				int scissorX2 = gstate.getScissorX2() + 1;
-				int scissorY2 = gstate.getScissorY2() + 1;
+			if (gstate_c_use(GPU_USE_CLEAR_RAM_HACK) && gstate_is_clear_mode_color_mask() && (gstate_is_clear_mode_alpha_mask() || gstate_frame_buf_format() == GE_FORMAT_565)) {
+				int scissorX1 = gstate_scissor_x1();
+				int scissorY1 = gstate_scissor_y1();
+				int scissorX2 = gstate_scissor_x2() + 1;
+				int scissorY2 = gstate_scissor_y2() + 1;
 				framebufferManager_->ApplyClearToMemory(scissorX1, scissorY1, scissorX2, scissorY2, result.color);
 			}
 		}
@@ -720,9 +721,9 @@ void DrawEngineD3D12::RecordMotion(bool hardware, const void *positions, u32 str
 		ScreenMatrix(desc.to_screen);
 	} else {
 		desc.to_screen[0] = desc.to_screen[5] = desc.to_screen[10] = desc.to_screen[15] = 1.0f;
-		if (!gstate.isModeThrough()) {
-			desc.to_screen[12] = -(float)gstate.getOffsetX();
-			desc.to_screen[13] = -(float)gstate.getOffsetY();
+		if (!gstate_is_mode_through()) {
+			desc.to_screen[12] = -(float)gstate_offset_x();
+			desc.to_screen[13] = -(float)gstate_offset_y();
 		}
 	}
 	desc.offset_x = (float)gstate_c.curRTOffsetX;
@@ -734,11 +735,11 @@ void DrawEngineD3D12::RecordMotion(bool hardware, const void *positions, u32 str
 		desc.scissor[i] = dynState_.scissor[i];
 	}
 	uint64_t signature = tu_hash_init();
-	signature = tu_hash(signature, dec_->VertexType());
-	signature = tu_hash(signature, (u32)desc.topology | (hardware ? 0x100 : 0) | (gstate.isModeThrough() ? 0x200 : 0));
+	signature = tu_hash(signature, dec_->fmt_);
+	signature = tu_hash(signature, (u32)desc.topology | (hardware ? 0x100 : 0) | (gstate_is_mode_through() ? 0x200 : 0));
 	signature = tu_hash(signature, vertexCount);
 	signature = tu_hash(signature, indexCount);
-	signature = tu_hash(signature, gstate.isTextureMapEnabled() ? gstate.getTextureAddress(0) : 0);
+	signature = tu_hash(signature, gstate_is_texture_map_enabled() ? gstate_texture_address(0) : 0);
 	desc.signature = signature;
 	tu_record(&desc);
 }
@@ -751,6 +752,6 @@ void DrawEngineD3D12::DrawMotionVectors(Draw::Framebuffer *fbo, const tu_frame_t
 	pd3d12_motion_draw(device_, motionPass_, depth, &frame);
 #endif
 	// The pass leaves what was bound as it found it; what this keeps of the list is looked at again.
-	gstate_c.Dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_BLEND_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
+	gstate_c_dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_BLEND_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 	lastPipeline_ = nullptr;
 }

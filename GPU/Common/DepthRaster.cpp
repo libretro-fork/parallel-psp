@@ -2,6 +2,7 @@
 #include <cstring>
 #include <cstdint>
 
+#include "Common/Log.h"
 #include "Common/Math/CrossSIMD.h"
 #include "GPU/Common/DepthRaster.h"
 #include "GPU/Math3D.h"
@@ -268,7 +269,7 @@ void DecodeAndTransformForDepthRaster(float *dest, const float *worldviewproj, c
 	// TODO: Ditch skinned and morphed prims for now since we don't have a fast way to skin without running the full decoder.
 	_dbg_assert_((vertTypeID & (GE_VTYPE_WEIGHT_MASK | GE_VTYPE_MORPHCOUNT_MASK)) == 0);
 
-	int vertexStride = dec->VertexSize();
+	int vertexStride = dec->size;
 	int offset = dec->posoff;
 
 	Mat4F32 mat(worldviewproj);
@@ -300,10 +301,10 @@ void DecodeAndTransformForDepthRaster(float *dest, const float *worldviewproj, c
 
 void TransformPredecodedForDepthRaster(float *dest, const float *worldviewproj, const void *decodedVertexData, const VertexDecoder *dec, int count) {
 	// TODO: Ditch skinned and morphed prims for now since we don't have a fast way to skin without running the full decoder.
-	_dbg_assert_((dec->VertexType() & (GE_VTYPE_WEIGHT_MASK | GE_VTYPE_MORPHCOUNT_MASK)) == 0);
+	_dbg_assert_((dec->fmt_ & (GE_VTYPE_WEIGHT_MASK | GE_VTYPE_MORPHCOUNT_MASK)) == 0);
 
-	int vertexStride = dec->GetDecVtxFmt().stride;
-	int offset = dec->GetDecVtxFmt().posoff;
+	int vertexStride = dec->decFmt.stride;
+	int offset = dec->decFmt.posoff;
 
 	Mat4F32 mat(worldviewproj);
 
@@ -317,10 +318,10 @@ void TransformPredecodedForDepthRaster(float *dest, const float *worldviewproj, 
 
 void ConvertPredecodedThroughForDepthRaster(float *dest, const void *decodedVertexData, const VertexDecoder *dec, int count) {
 	// TODO: Ditch skinned and morphed prims for now since we don't have a fast way to skin without running the full decoder.
-	_dbg_assert_((dec->VertexType() & (GE_VTYPE_WEIGHT_MASK | GE_VTYPE_MORPHCOUNT_MASK)) == 0);
+	_dbg_assert_((dec->fmt_ & (GE_VTYPE_WEIGHT_MASK | GE_VTYPE_MORPHCOUNT_MASK)) == 0);
 
-	int vertexStride = dec->GetDecVtxFmt().stride;
-	int offset = dec->GetDecVtxFmt().posoff;
+	int vertexStride = dec->decFmt.stride;
+	int offset = dec->decFmt.posoff;
 
 	const u8 *startPtr = (const u8 *)decodedVertexData;
 	// Decoded position format is always float3.

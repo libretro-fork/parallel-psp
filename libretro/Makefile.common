@@ -108,8 +108,6 @@ SOURCES_C += \
 
 SOURCES_CXX += \
 	$(GPUCOMMONDIR)/Draw2D.cpp \
-	$(GPUCOMMONDIR)/VertexDecoderCommon.cpp \
-	$(GPUCOMMONDIR)/VertexDecoderHandwritten.cpp \
 	$(GPUCOMMONDIR)/GPUStateUtils.cpp \
 	$(GPUCOMMONDIR)/DrawEngineCommon.cpp \
 	$(GPUCOMMONDIR)/SplineCommon.cpp \
@@ -141,21 +139,23 @@ SOURCES_CXX += \
 	$(GPUDIR)/Software/TransformUnit.cpp \
 	$(GPUDIR)/Software/GEMath.cpp \
 	$(GPUDIR)/Software/SoftGpu.cpp \
-	$(GPUDIR)/Software/Sampler.cpp \
+	$(GPUDIR)/GPUState.c \
+	$(GPUDIR)/Software/DrawPixel.c \
+	$(GPUDIR)/Software/FuncId.c \
+	$(GPUDIR)/Software/Sampler.c \
+	$(GPUDIR)/Software/SoftJit.c \
+	$(GPUCOMMONDIR)/VertexDecoderCommon.c \
+	$(GPUCOMMONDIR)/VertexDecoderHandwritten.c \
 	$(GPUDIR)/GeConstants.c \
 	$(GPUDIR)/GPUCommon.cpp \
 	$(GPUDIR)/GPUCommonHW.cpp \
 	$(GPUDIR)/GPU.cpp \
-	$(GPUDIR)/GPUState.cpp \
 	$(GPUDIR)/Math3D.cpp \
 	$(GPUDIR)/Software/BinManager.cpp \
 	$(GPUDIR)/Software/Clipper.cpp \
-	$(GPUDIR)/Software/DrawPixel.cpp \
-	$(GPUDIR)/Software/FuncId.cpp \
 	$(GPUDIR)/Software/Lighting.cpp \
 	$(GPUDIR)/Software/Rasterizer.cpp \
 	$(GPUDIR)/Software/RasterizerRectangle.cpp \
-	$(GPUDIR)/Software/RasterizerRegCache.cpp \
 	$(GPUDIR)/GLES/StencilBufferGLES.cpp \
 	$(GPUDIR)/GLES/DrawEngineGLES.cpp \
 	$(GPUDIR)/GLES/GPU_GLES.cpp \
@@ -437,8 +437,7 @@ ifeq ($(WITH_DYNAREC),1)
             CPUFLAGS += -m32
          endif
       endif
-	   SOURCES_CXX += $(GPUDIR)/Software/DrawPixelX86.cpp $(GPUDIR)/Software/SamplerX86.cpp
-	   SOURCES_CXX += $(GPUDIR)/Common/VertexDecoderX86.cpp
+	   SOURCES_C += $(GPUDIR)/Common/VertexDecoderX86.c $(GPUDIR)/Software/DrawPixelX86.c $(GPUDIR)/Software/SamplerX86.c
 	   SOURCES_C += $(COMMONDIR)/x64Emitter.c \
 						$(COMMONDIR)/ABI.c \
 						$(COMMONDIR)/Thunk.c \

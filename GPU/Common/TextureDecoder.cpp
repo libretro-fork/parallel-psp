@@ -636,17 +636,20 @@ uint32_t GetDXTTexelColor(const DXT1Block *src, int x, int y, int alpha) {
 	return makecol(red3, green3, blue3, alpha);
 }
 
-uint32_t GetDXT1Texel(const DXT1Block *src, int x, int y) {
+u32 GetDXT1Texel(const void *block, int x, int y) {
+	const DXT1Block *src = (const DXT1Block *)block;
 	return GetDXTTexelColor(src, x, y, 255);
 }
 
-uint32_t GetDXT3Texel(const DXT3Block *src, int x, int y) {
+u32 GetDXT3Texel(const void *block, int x, int y) {
+	const DXT3Block *src = (const DXT3Block *)block;
 	uint32_t color = GetDXTTexelColor(&src->color, x, y, 0);
 	u32 alpha = (src->alphaLines[y] >> (x * 4)) & 0xF;
 	return color | (alpha << 28);
 }
 
-uint32_t GetDXT5Texel(const DXT5Block *src, int x, int y) {
+u32 GetDXT5Texel(const void *block, int x, int y) {
+	const DXT5Block *src = (const DXT5Block *)block;
 	uint32_t color = GetDXTTexelColor(&src->color, x, y, 0);
 	uint64_t alphadata = ((uint64_t)(uint16_t)src->alphadata1 << 32) | (uint32_t)src->alphadata2;
 	int alphaIndex = (alphadata >> (y * 12 + x * 3)) & 7;

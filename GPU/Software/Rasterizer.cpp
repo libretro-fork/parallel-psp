@@ -112,14 +112,14 @@ static inline Vec4<float> Interpolate(const float &c0, const float &c1, const fl
 }
 
 void ComputeRasterizerState(RasterizerState *state, BinManager *binner) {
-	ComputePixelFuncID(&state->pixelID);
-	state->drawPixel = Rasterizer::GetSingleFunc(state->pixelID, binner);
+	compute_pixel_func_id(&state->pixelID);
+	state->drawPixel = pixel_func(&state->pixelID, binner);
 
-	state->enableTextures = gstate.isTextureMapEnabled() && !state->pixelID.clearMode;
+	state->enableTextures = gstate_is_texture_map_enabled() && !state->pixelID.clearMode;
 	if (state->enableTextures) {
-		ComputeSamplerID(&state->samplerID);
-		state->linear = Sampler::GetLinearFunc(state->samplerID, binner);
-		state->nearest = Sampler::GetNearestFunc(state->samplerID, binner);
+		compute_sampler_id(&state->samplerID);
+		state->linear = sampler_linear_func(&state->samplerID, binner);
+		state->nearest = sampler_nearest_func(&state->samplerID, binner);
 
 		// Since the definitions are the same, just force this setting using the func pointer.
 		if (g_Config.iTexFiltering == TEX_FILTER_FORCE_LINEAR) {
@@ -128,11 +128,11 @@ void ComputeRasterizerState(RasterizerState *state, BinManager *binner) {
 			state->linear = state->nearest;
 		}
 
-		state->maxTexLevel = state->samplerID.hasAnyMips ? gstate.getTextureMaxLevel() : 0;
+		state->maxTexLevel = state->samplerID.hasAnyMips ? gstate_texture_max_level() : 0;
 
-		GETextureFormat texfmt = state->samplerID.TexFmt();
+		GETextureFormat texfmt = (GETextureFormat)state->samplerID.texfmt;
 		for (uint8_t i = 0; i <= state->maxTexLevel; i++) {
-			u32 texaddr = gstate.getTextureAddress(i);
+			u32 texaddr = gstate_texture_address(i);
 			state->texaddr[i] = texaddr;
 			state->texbufw[i] = (uint16_t)GetTextureBufw(i, texaddr, texfmt);
 			if (IsValidTextureAddress(texaddr)) {
@@ -147,29 +147,29 @@ void ComputeRasterizerState(RasterizerState *state, BinManager *binner) {
 			}
 		}
 
-		state->textureLodSlope = gstate.getTextureLodSlope();
-		state->texLevelMode = gstate.getTexLevelMode();
-		state->texLevelOffset = (int8_t)gstate.getTexLevelOffset16();
-		state->mipFilt = gstate.isMipmapFilteringEnabled();
-		state->minFilt = gstate.isMinifyFilteringEnabled();
-		state->magFilt = gstate.isMagnifyFilteringEnabled();
-		state->textureProj = gstate.getUVGenMode() == GE_TEXMAP_TEXTURE_MATRIX;
+		state->textureLodSlope = gstate_texture_lod_slope();
+		state->texLevelMode = gstate_tex_level_mode();
+		state->texLevelOffset = (int8_t)gstate_tex_level_offset16();
+		state->mipFilt = gstate_is_mipmap_filtering_enabled();
+		state->minFilt = gstate_is_minify_filtering_enabled();
+		state->magFilt = gstate_is_magnify_filtering_enabled();
+		state->textureProj = gstate_uv_gen_mode() == GE_TEXMAP_TEXTURE_MATRIX;
 		if (state->textureProj) {
 			// We may be able to optimize this off.  This is actually kinda common.
 			const bool qZeroST = gstate.tgenMatrix[2] == 0.0f && gstate.tgenMatrix[5] == 0.0f;
 			const bool qZeroQ = gstate.tgenMatrix[8] == 0.0f;
 
 			// Two common cases: the source q factor is zero, OR source is UV.
-			const bool qFactorZero = gstate.getUVProjMode() == GE_PROJMAP_UV;
+			const bool qFactorZero = gstate_uv_proj_mode() == GE_PROJMAP_UV;
 			if (qZeroST && (qZeroQ || qFactorZero) && gstate.tgenMatrix[11] == 1.0f) {
 				state->textureProj = false;
 			}
 		}
 	}
 
-	state->shadeGouraud = !gstate.isModeClear() && gstate.getShadeMode() == GE_SHADE_GOURAUD;
-	state->throughMode = gstate.isModeThrough();
-	state->antialiasLines = gstate.isAntiAliasEnabled();
+	state->shadeGouraud = !gstate_is_mode_clear() && gstate_shade_mode() == GE_SHADE_GOURAUD;
+	state->throughMode = gstate_is_mode_through();
+	state->antialiasLines = gstate_is_anti_alias_enabled();
 
 }
 
@@ -241,12 +241,12 @@ static bool CheckClutAlphaFull(RasterizerState *state) {
 	if (samplerID.hasClutOffset || !samplerID.useSharedClut)
 		return false;
 
-	uint32_t count = samplerID.TexFmt() == GE_TFMT_CLUT4 ? 16 : 256;
+	uint32_t count = samplerID.texfmt == GE_TFMT_CLUT4 ? 16 : 256;
 	if (samplerID.hasClutMask)
 		count = std::min(count, ((samplerID.cached.clutFormat >> 8) & 0xFF) + 1);
 
 	u32 alphaSum = 0xFFFFFFFF;
-	if (samplerID.ClutFmt() == GE_CMODE_32BIT_ABGR8888) {
+	if (samplerID.clutfmt == GE_CMODE_32BIT_ABGR8888) {
 		CheckMask32((const uint32_t *)samplerID.cached.clut, count, &alphaSum);
 	} else {
 		CheckMask16((const uint16_t *)samplerID.cached.clut, count, &alphaSum);
@@ -255,7 +255,7 @@ static bool CheckClutAlphaFull(RasterizerState *state) {
 	bool onlyFull = true;
 	// alphaSum ANDs every entry: alpha bits all entries share mean no entry has zero alpha.
 	u32 alphaBits = 1;
-	switch (samplerID.ClutFmt()) {
+	switch ((GEPaletteFormat)samplerID.clutfmt) {
 	case GE_CMODE_16BIT_BGR5650:
 		break;
 
@@ -307,29 +307,29 @@ static RasterizerStateFlags DetectStateOptimizations(RasterizerState *state) {
 		}
 
 		if (alphaBlend && !needTextureAlpha) {
-			PixelBlendFactor src = pixelID.AlphaBlendSrc();
-			PixelBlendFactor dst = pixelID.AlphaBlendDst();
+			PixelBlendFactor src = (PixelBlendFactor)pixelID.alphaBlendSrc;
+			PixelBlendFactor dst = (PixelBlendFactor)pixelID.alphaBlendDst;
 			if (state->flags & RasterizerStateFlags::OPTIMIZED_BLEND_SRC)
-				src = PixelBlendFactor::SRCALPHA;
+				src = PIXEL_BLEND_SRCALPHA;
 			if (state->flags & RasterizerStateFlags::OPTIMIZED_BLEND_DST)
-				dst = PixelBlendFactor::INVSRCALPHA;
+				dst = PIXEL_BLEND_INVSRCALPHA;
 
 			// Okay, we may be able to convert this to a fixed value.
 			if (alphaZero || alphaFull) {
 				// If it was already set and we still can, set it again.
-				if (src == PixelBlendFactor::SRCALPHA)
+				if (src == PIXEL_BLEND_SRCALPHA)
 					optimize |= RasterizerStateFlags::OPTIMIZED_BLEND_SRC;
-				if (dst == PixelBlendFactor::INVSRCALPHA)
+				if (dst == PIXEL_BLEND_INVSRCALPHA)
 					optimize |= RasterizerStateFlags::OPTIMIZED_BLEND_DST;
 			}
-			if (alphaFull && (src == PixelBlendFactor::SRCALPHA || src == PixelBlendFactor::ONE) && (dst == PixelBlendFactor::INVSRCALPHA || dst == PixelBlendFactor::ZERO)) {
+			if (alphaFull && (src == PIXEL_BLEND_SRCALPHA || src == PIXEL_BLEND_ONE) && (dst == PIXEL_BLEND_INVSRCALPHA || dst == PIXEL_BLEND_ZERO)) {
 				optimize |= RasterizerStateFlags::OPTIMIZED_BLEND_OFF;
 			}
 		}
 
 		if (alphaBlend && (needTextureAlpha || !alphaFull)) {
 			// Okay, we're blending, and we need to.  Are we alpha testing?
-			GEComparison alphaTestFunc = pixelID.AlphaTestFunc();
+			GEComparison alphaTestFunc = (GEComparison)pixelID.alphaTestFunc;
 			if (state->flags & RasterizerStateFlags::OPTIMIZED_ALPHATEST_OFF_NE)
 				alphaTestFunc = GE_COMP_NOTEQUAL;
 			if (state->flags & RasterizerStateFlags::OPTIMIZED_ALPHATEST_OFF_GT)
@@ -337,14 +337,14 @@ static RasterizerStateFlags DetectStateOptimizations(RasterizerState *state) {
 			if (state->flags & RasterizerStateFlags::OPTIMIZED_ALPHATEST_ON)
 				alphaTestFunc = GE_COMP_ALWAYS;
 
-			PixelBlendFactor src = pixelID.AlphaBlendSrc();
-			PixelBlendFactor dst = pixelID.AlphaBlendDst();
+			PixelBlendFactor src = (PixelBlendFactor)pixelID.alphaBlendSrc;
+			PixelBlendFactor dst = (PixelBlendFactor)pixelID.alphaBlendDst;
 			if (state->flags & RasterizerStateFlags::OPTIMIZED_BLEND_SRC)
-				src = PixelBlendFactor::SRCALPHA;
+				src = PIXEL_BLEND_SRCALPHA;
 			if (state->flags & RasterizerStateFlags::OPTIMIZED_BLEND_DST)
-				dst = PixelBlendFactor::INVSRCALPHA;
+				dst = PIXEL_BLEND_INVSRCALPHA;
 
-			if (alphaTestFunc == GE_COMP_ALWAYS && src == PixelBlendFactor::SRCALPHA && dst == PixelBlendFactor::INVSRCALPHA) {
+			if (alphaTestFunc == GE_COMP_ALWAYS && src == PIXEL_BLEND_SRCALPHA && dst == PIXEL_BLEND_INVSRCALPHA) {
 				bool usesClut = (samplerID.texfmt & 4) != 0;
 				bool couldHaveZeroTexAlpha = true;
 				if (usesClut && CheckClutAlphaFull(state))
@@ -371,7 +371,7 @@ static RasterizerStateFlags DetectStateOptimizations(RasterizerState *state) {
 		bool colorFull = !(state->flags & RasterizerStateFlags::VERTEX_NON_FULL_WHITE);
 		if (colorFull && (!needTextureAlpha || alphaFull)) {
 			// Modulate is common, sometimes even with a fixed color.  Replace is cheaper.
-			GETexFunc texFunc = samplerID.TexFunc();
+			GETexFunc texFunc = (GETexFunc)samplerID.texFunc;
 			if (state->flags & RasterizerStateFlags::OPTIMIZED_TEXREPLACE)
 				texFunc = GE_TEXFUNC_MODULATE;
 
@@ -381,7 +381,7 @@ static RasterizerStateFlags DetectStateOptimizations(RasterizerState *state) {
 
 		bool usesClut = (samplerID.texfmt & 4) != 0;
 		if (usesClut && alphaFull && samplerID.useTextureAlpha) {
-			GEComparison alphaTestFunc = pixelID.AlphaTestFunc();
+			GEComparison alphaTestFunc = (GEComparison)pixelID.alphaTestFunc;
 			// We optimize > 0 to != 0, so this is especially common.
 			if (state->flags & RasterizerStateFlags::OPTIMIZED_ALPHATEST_OFF_NE)
 				alphaTestFunc = GE_COMP_NOTEQUAL;
@@ -418,13 +418,13 @@ static bool ApplyStateOptimizations(RasterizerState *state, const RasterizerStat
 		else if (state->flags & RasterizerStateFlags::OPTIMIZED_BLEND_OFF)
 			pixelID.alphaBlend = true;
 		if (optimize & RasterizerStateFlags::OPTIMIZED_BLEND_SRC)
-			pixelID.alphaBlendSrc = (uint8_t)(canFull ? PixelBlendFactor::ONE : PixelBlendFactor::ZERO);
+			pixelID.alphaBlendSrc = (uint8_t)(canFull ? PIXEL_BLEND_ONE : PIXEL_BLEND_ZERO);
 		else if (state->flags & RasterizerStateFlags::OPTIMIZED_BLEND_SRC)
-			pixelID.alphaBlendSrc = (uint8_t)PixelBlendFactor::SRCALPHA;
+			pixelID.alphaBlendSrc = (uint8_t)PIXEL_BLEND_SRCALPHA;
 		if (optimize & RasterizerStateFlags::OPTIMIZED_BLEND_DST)
-			pixelID.alphaBlendDst = (uint8_t)(canFull ? PixelBlendFactor::ZERO : PixelBlendFactor::ONE);
+			pixelID.alphaBlendDst = (uint8_t)(canFull ? PIXEL_BLEND_ZERO : PIXEL_BLEND_ONE);
 		else if (state->flags & RasterizerStateFlags::OPTIMIZED_BLEND_DST)
-			pixelID.alphaBlendDst = (uint8_t)PixelBlendFactor::INVSRCALPHA;
+			pixelID.alphaBlendDst = (uint8_t)PIXEL_BLEND_INVSRCALPHA;
 		if (optimize & RasterizerStateFlags::OPTIMIZED_FOG_OFF)
 			pixelID.applyFog = false;
 		else if (state->flags & RasterizerStateFlags::OPTIMIZED_FOG_OFF)
@@ -443,7 +443,7 @@ static bool ApplyStateOptimizations(RasterizerState *state, const RasterizerStat
 			pixelID.alphaTestFunc = GE_COMP_ALWAYS;
 		}
 
-		SingleFunc drawPixel = Rasterizer::GetSingleFunc(pixelID, nullptr);
+		pixel_func_t drawPixel = pixel_func(&pixelID, nullptr);
 		// Can't compile during runtime.  This failing is a bit of a problem when undoing...
 		if (drawPixel) {
 			state->drawPixel = drawPixel;
@@ -460,8 +460,8 @@ static bool ApplyStateOptimizations(RasterizerState *state, const RasterizerStat
 		else if (state->flags & RasterizerStateFlags::OPTIMIZED_TEXREPLACE)
 			samplerID.texFunc = (uint8_t)GE_TEXFUNC_MODULATE;
 
-		Sampler::LinearFunc linear = Sampler::GetLinearFunc(samplerID, nullptr);
-		Sampler::LinearFunc nearest = Sampler::GetNearestFunc(samplerID, nullptr);
+		sample_func_t linear = sampler_linear_func(&samplerID, nullptr);
+		sample_func_t nearest = sampler_nearest_func(&samplerID, nullptr);
 		// Can't compile during runtime.  This failing is a bit of a problem when undoing...
 		if (linear && nearest) {
 			// Since the definitions are the same, just force this setting using the func pointer.
@@ -594,7 +594,7 @@ static inline void GetTextureCoordinatesProj(const VertexData &v0, const VertexD
 }
 
 static inline void SetPixelDepth(int x, int y, int stride, u16 value) {
-	depthbuf.Set16(x, y, stride, value);
+	depthbuf.as16[x + y * stride] = value;
 }
 
 static inline bool IsRightSideOrFlatBottomLine(const Vec2<int>& vertex, const Vec2<int>& line1, const Vec2<int>& line2)
@@ -624,9 +624,9 @@ static inline Vec4IntResult SOFTRAST_CALL ApplyTexturing(float s, float t, Vec4I
 	const uint16_t *bufw0 = &state.texbufw[texlevel];
 
 	if (!bilinear) {
-		return state.nearest(s, t, prim_color, tptr0, bufw0, texlevel, frac_texlevel, state.samplerID);
+		return state.nearest(s, t, prim_color, tptr0, bufw0, texlevel, frac_texlevel, &state.samplerID);
 	}
-	return state.linear(s, t, prim_color, tptr0, bufw0, texlevel, frac_texlevel, state.samplerID);
+	return state.linear(s, t, prim_color, tptr0, bufw0, texlevel, frac_texlevel, &state.samplerID);
 }
 
 static inline Vec4IntResult SOFTRAST_CALL ApplyTexturingSingle(float s, float t, Vec4IntArg prim_color, int texlevel, int frac_texlevel, bool bilinear, const RasterizerState &state) {
@@ -727,13 +727,13 @@ static inline Vec4<int> SOFTRAST_CALL CheckDepthTestPassed4(const Vec4<int> &mas
 	// Tried using flags from maskbits to skip dwords... seemed neutral.
 	// Two pixels at a time, at any 16-bit alignment.
 	u32 refz0, refz1;
-	memcpy(&refz0, depthbuf.Get16Ptr(x, y, stride), sizeof(refz0));
-	memcpy(&refz1, depthbuf.Get16Ptr(x, y + 1, stride), sizeof(refz1));
+	memcpy(&refz0, (depthbuf.as16 + x + y * stride), sizeof(refz0));
+	memcpy(&refz1, (depthbuf.as16 + x + (y + 1) * stride), sizeof(refz1));
 	__m128i refz = _mm_cvtsi32_si128(refz0);
 	refz = _mm_unpacklo_epi32(refz, _mm_cvtsi32_si128(refz1));
 	refz = _mm_unpacklo_epi16(refz, _mm_setzero_si128());
 #else
-	Vec4<int> refz(depthbuf.Get16(x, y, stride), depthbuf.Get16(x + 1, y, stride), depthbuf.Get16(x, y + 1, stride), depthbuf.Get16(x + 1, y + 1, stride));
+	Vec4<int> refz(depthbuf.as16[x + y * stride], depthbuf.as16[x + 1 + y * stride], depthbuf.as16[x + (y + 1) * stride], depthbuf.as16[x + 1 + (y + 1) * stride]);
 #endif
 
 	switch (func) {
@@ -1395,7 +1395,7 @@ void DrawTriangleSlice(
 						}
 #endif
 					}
-					mask = CheckDepthTestPassed4(mask, pixelID.DepthTestFunc(), p.x, p.y, pixelID.cached.depthbufStride, z);
+					mask = CheckDepthTestPassed4(mask, (GEComparison)pixelID.depthTestFunc, p.x, p.y, pixelID.cached.depthbufStride, z);
 					if (!AnyMask<useSSE4>(mask))
 						continue;
 				}
@@ -1497,7 +1497,7 @@ void DrawTriangleSlice(
 					subp.x = p.x + (i & 1);
 					subp.y = p.y + (i / 2);
 
-					state.drawPixel(subp.x, subp.y, z[i], fog[i], ToVec4IntArg(prim_color[i]), pixelID);
+					state.drawPixel(subp.x, subp.y, z[i], fog[i], ToVec4IntArg(prim_color[i]), &pixelID);
 
 				}
 			}
@@ -1668,7 +1668,7 @@ void DrawRectangle(const VertexData &v0, const VertexData &v1, const BinCoords &
 
 					int x = p.x + (i & 1);
 					int y = p.y + (i / 2);
-					if (!CheckDepthTestPassed(state.pixelID.DepthTestFunc(), x, y, state.pixelID.cached.depthbufStride, z[i])) {
+					if (!depth_test_passed((GEComparison)state.pixelID.depthTestFunc, x, y, state.pixelID.cached.depthbufStride, z[i])) {
 						mask[i] = -1;
 					}
 				}
@@ -1711,7 +1711,7 @@ void DrawRectangle(const VertexData &v0, const VertexData &v1, const BinCoords &
 				subp.x = p.x + (i & 1);
 				subp.y = p.y + (i / 2);
 
-				state.drawPixel(subp.x, subp.y, z[i], fog[i], ToVec4IntArg(prim_color[i]), state.pixelID);
+				state.drawPixel(subp.x, subp.y, z[i], fog[i], ToVec4IntArg(prim_color[i]), &state.pixelID);
 
 			}
 		}
@@ -1735,7 +1735,7 @@ void DrawPoint(const VertexData &v0, const BinCoords &range, const RasterizerSta
 				return;
 		}
 
-		if (!CheckDepthTestPassed(pixelID.DepthTestFunc(), p.x, p.y, pixelID.cached.depthbufStride, z)) {
+		if (!depth_test_passed((GEComparison)pixelID.depthTestFunc, p.x, p.y, pixelID.cached.depthbufStride, z)) {
 			return;
 		}
 	}
@@ -1778,7 +1778,7 @@ void DrawPoint(const VertexData &v0, const BinCoords &range, const RasterizerSta
 		fog = ClampFogDepth(v0.fogdepth);
 	}
 
-	state.drawPixel(p.x, p.y, z, fog, ToVec4IntArg(prim_color), pixelID);
+	state.drawPixel(p.x, p.y, z, fog, ToVec4IntArg(prim_color), &pixelID);
 
 }
 
@@ -1808,7 +1808,7 @@ void ClearRectangle(const VertexData &v0, const VertexData &v1, const BinCoords 
 	if (w <= 0)
 		return;
 
-	if (pixelID.DepthClear()) {
+	if (pixelID.depthWrite) {
 		const u16 z = v1.screenpos.z;
 		const int stride = pixelID.cached.depthbufStride;
 
@@ -1816,7 +1816,7 @@ void ClearRectangle(const VertexData &v0, const VertexData &v1, const BinCoords 
 		if ((z & 0xFF) == (z >> 8)) {
 			DrawingCoords p = pprime;
 			for (p.y = pprime.y; p.y <= pend.y; ++p.y) {
-				u16 *row = depthbuf.Get16Ptr(p.x, p.y, stride);
+				u16 *row = (depthbuf.as16 + p.x + p.y * stride);
 				memset(row, z, w * 2);
 			}
 		} else {
@@ -1832,34 +1832,34 @@ void ClearRectangle(const VertexData &v0, const VertexData &v1, const BinCoords 
 
 	// Note: this stays 0xFFFFFFFF if keeping color and alpha, even for 16-bit.
 	u32 keepOldMask = 0xFFFFFFFF;
-	if (pixelID.ColorClear() && pixelID.StencilClear()) {
+	if (pixelID.colorTest && pixelID.stencilTest) {
 		keepOldMask = 0;
 	} else {
-		switch (pixelID.FBFormat()) {
+		switch ((GEBufferFormat)pixelID.fbFormat) {
 		case GE_FORMAT_565:
-			if (pixelID.ColorClear())
+			if (pixelID.colorTest)
 				keepOldMask = 0;
 			break;
 
 		case GE_FORMAT_5551:
-			if (pixelID.ColorClear())
+			if (pixelID.colorTest)
 				keepOldMask = 0xFFFF8000;
-			else if (pixelID.StencilClear())
+			else if (pixelID.stencilTest)
 				keepOldMask = 0xFFFF7FFF;
 			break;
 
 		case GE_FORMAT_4444:
-			if (pixelID.ColorClear())
+			if (pixelID.colorTest)
 				keepOldMask = 0xFFFFF000;
-			else if (pixelID.StencilClear())
+			else if (pixelID.stencilTest)
 				keepOldMask = 0xFFFF0FFF;
 			break;
 
 		case GE_FORMAT_8888:
 		default:
-			if (pixelID.ColorClear())
+			if (pixelID.colorTest)
 				keepOldMask = 0xFF000000;
-			else if (pixelID.StencilClear())
+			else if (pixelID.stencilTest)
 				keepOldMask = 0x00FFFFFF;
 			break;
 		}
@@ -1872,7 +1872,7 @@ void ClearRectangle(const VertexData &v0, const VertexData &v1, const BinCoords 
 
 	const u32 new_color = v1.color0;
 	u16 new_color16;
-	switch (pixelID.FBFormat()) {
+	switch ((GEBufferFormat)pixelID.fbFormat) {
 	case GE_FORMAT_565:
 		new_color16 = RGBA8888ToRGB565(new_color);
 		break;
@@ -1898,19 +1898,19 @@ void ClearRectangle(const VertexData &v0, const VertexData &v1, const BinCoords 
 	if (keepOldMask == 0) {
 		const int stride = pixelID.cached.framebufStride;
 
-		if (pixelID.FBFormat() == GE_FORMAT_8888) {
+		if (pixelID.fbFormat == GE_FORMAT_8888) {
 			const bool canMemsetColor = (new_color & 0xFF) == (new_color >> 8) && (new_color & 0xFFFF) == (new_color >> 16);
 			if (canMemsetColor) {
 				DrawingCoords p = pprime;
 				for (p.y = pprime.y; p.y <= pend.y; ++p.y) {
-					u32 *row = fb.Get32Ptr(p.x, p.y, stride);
+					u32 *row = (fb.as32 + p.x + p.y * stride);
 					memset(row, new_color, w * 4);
 				}
 			} else {
 				DrawingCoords p = pprime;
 				for (p.y = pprime.y; p.y <= pend.y; ++p.y) {
 					for (int x = 0; x < w; ++x) {
-						fb.Set32(p.x + x, p.y, stride, new_color);
+						fb.as32[p.x + x + p.y * stride] = new_color;
 					}
 				}
 			}
@@ -1919,14 +1919,14 @@ void ClearRectangle(const VertexData &v0, const VertexData &v1, const BinCoords 
 			if (canMemsetColor) {
 				DrawingCoords p = pprime;
 				for (p.y = pprime.y; p.y <= pend.y; ++p.y) {
-					u16 *row = fb.Get16Ptr(p.x, p.y, stride);
+					u16 *row = (fb.as16 + p.x + p.y * stride);
 					memset(row, new_color16, w * 2);
 				}
 			} else {
 				DrawingCoords p = pprime;
 				for (p.y = pprime.y; p.y <= pend.y; ++p.y) {
 					for (int x = 0; x < w; ++x) {
-						fb.Set16(p.x + x, p.y, stride, new_color16);
+						fb.as16[p.x + x + p.y * stride] = new_color16;
 					}
 				}
 			}
@@ -1934,22 +1934,22 @@ void ClearRectangle(const VertexData &v0, const VertexData &v1, const BinCoords 
 	} else if (keepOldMask != 0xFFFFFFFF) {
 		const int stride = pixelID.cached.framebufStride;
 
-		if (pixelID.FBFormat() == GE_FORMAT_8888) {
+		if (pixelID.fbFormat == GE_FORMAT_8888) {
 			DrawingCoords p = pprime;
 			for (p.y = pprime.y; p.y <= pend.y; ++p.y) {
 				for (int x = 0; x < w; ++x) {
-					const u32 old_color = fb.Get32(p.x + x, p.y, stride);
+					const u32 old_color = fb.as32[p.x + x + p.y * stride];
 					const u32 c = (old_color & keepOldMask) | (new_color & ~keepOldMask);
-					fb.Set32(p.x + x, p.y, stride, c);
+					fb.as32[p.x + x + p.y * stride] = c;
 				}
 			}
 		} else {
 			DrawingCoords p = pprime;
 			for (p.y = pprime.y; p.y <= pend.y; ++p.y) {
 				for (int x = 0; x < w; ++x) {
-					const u16 old_color = fb.Get16(p.x + x, p.y, stride);
+					const u16 old_color = fb.as16[p.x + x + p.y * stride];
 					const u16 c = (old_color & keepOldMask) | (new_color16 & ~keepOldMask);
-					fb.Set16(p.x + x, p.y, stride, c);
+					fb.as16[p.x + x + p.y * stride] = c;
 				}
 			}
 		}
@@ -2183,7 +2183,7 @@ void DrawLine(const VertexData &v0, const VertexData &v1, const BinCoords &range
 						maskOK = false;
 				}
 
-				if (!CheckDepthTestPassed(pixelID.DepthTestFunc(), p.x, p.y, pixelID.cached.depthbufStride, z)) {
+				if (!depth_test_passed((GEComparison)pixelID.depthTestFunc, p.x, p.y, pixelID.cached.depthbufStride, z)) {
 					maskOK = false;
 				}
 			}
@@ -2267,7 +2267,7 @@ void DrawLine(const VertexData &v0, const VertexData &v1, const BinCoords &range
 			if (!pixelID.clearMode)
 				prim_color += Vec4<int>(sec_color, 0);
 
-			state.drawPixel(p.x, p.y, z, fog, ToVec4IntArg(prim_color), pixelID);
+			state.drawPixel(p.x, p.y, z, fog, ToVec4IntArg(prim_color), &pixelID);
 
 		}
 

@@ -61,12 +61,6 @@ void DecodeDXT1Block(u32 *dst, const DXT1Block *src, int pitch, int width, int h
 void DecodeDXT3Block(u32 *dst, const DXT3Block *src, int pitch, int width, int height);
 void DecodeDXT5Block(u32 *dst, const DXT5Block *src, int pitch, int width, int height);
 
-uint32_t GetDXT1Texel(const DXT1Block *src, int x, int y);
-uint32_t GetDXT3Texel(const DXT3Block *src, int x, int y);
-uint32_t GetDXT5Texel(const DXT5Block *src, int x, int y);
-
-u32 GetTextureBufw(int level, u32 texaddr, GETextureFormat format);
-
 // WARNING: Bits not bytes, this is needed due to the presence of 4 - bit formats.
 inline u32 TextureFormatBitsPerPixel(GETextureFormat format) {
 	u32 bits = textureBitsPerPixel[(int)format];
@@ -100,7 +94,7 @@ inline TextureAlpha CheckAlpha32Rect(const u32 *pixelData, int stride, int width
 template <typename IndexT, typename ClutT>
 inline void DeIndexTexture(/*WRITEONLY*/ ClutT *dest, const IndexT *indexed, int length, const ClutT *clut, u32 *outAlphaSum) {
 	// Usually, there is no special offset, mask, or shift.
-	const bool nakedIndex = gstate.isClutIndexSimple();
+	const bool nakedIndex = gstate_is_clut_index_simple();
 
 	ClutT alphaSum = (ClutT)(-1);
 
@@ -120,7 +114,7 @@ inline void DeIndexTexture(/*WRITEONLY*/ ClutT *dest, const IndexT *indexed, int
 		}
 	} else {
 		for (int i = 0; i < length; ++i) {
-			ClutT color = clut[gstate.transformClutIndex(*indexed++)];
+			ClutT color = clut[gstate_transform_clut_index(*indexed++)];
 			alphaSum &= color;
 			*dest++ = color;
 		}
@@ -138,7 +132,7 @@ inline void DeIndexTexture(/*WRITEONLY*/ ClutT *dest, const u32 texaddr, int len
 template <typename ClutT>
 inline void DeIndexTexture4(/*WRITEONLY*/ ClutT *dest, const u8 *indexed, int length, const ClutT *clut, u32 *outAlphaSum) {
 	// Usually, there is no special offset, mask, or shift.
-	const bool nakedIndex = gstate.isClutIndexSimple();
+	const bool nakedIndex = gstate_is_clut_index_simple();
 
 	ClutT alphaSum = (ClutT)(-1);
 	if (nakedIndex) {
@@ -160,8 +154,8 @@ inline void DeIndexTexture4(/*WRITEONLY*/ ClutT *dest, const u8 *indexed, int le
 	} else {
 		while (length >= 2) {
 			u8 index = *indexed++;
-			ClutT color0 = clut[gstate.transformClutIndex((index >> 0) & 0xf)];
-			ClutT color1 = clut[gstate.transformClutIndex((index >> 4) & 0xf)];
+			ClutT color0 = clut[gstate_transform_clut_index((index >> 0) & 0xf)];
+			ClutT color1 = clut[gstate_transform_clut_index((index >> 4) & 0xf)];
 			*dest++ = color0;
 			*dest++ = color1;
 			alphaSum &= color0 & color1;
@@ -169,7 +163,7 @@ inline void DeIndexTexture4(/*WRITEONLY*/ ClutT *dest, const u8 *indexed, int le
 		}
 		if (length) {
 			u8 index = *indexed++;
-			ClutT color0 = clut[gstate.transformClutIndex((index >> 0) & 0xf)];
+			ClutT color0 = clut[gstate_transform_clut_index((index >> 0) & 0xf)];
 			*dest = color0;
 			alphaSum &= color0;
 		}

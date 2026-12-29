@@ -165,12 +165,12 @@ LinkedShader::LinkedShader(GLRenderManager *render, VShaderID VSID, Shader *vs, 
 	initialize.push_back({ &u_pal,          0, TEX_SLOT_CLUT }); // CLUT
 
 	GLRProgramFlags flags{};
-	flags.supportDualSource = gstate_c.Use(GPU_USE_DUALSOURCE_BLEND);
-	if (!VSID.Bit(VS_BIT_IS_THROUGH) && gstate_c.Use(GPU_USE_DEPTH_CLAMP)) {
+	flags.supportDualSource = gstate_c_use(GPU_USE_DUALSOURCE_BLEND);
+	if (!VSID.Bit(VS_BIT_IS_THROUGH) && gstate_c_use(GPU_USE_DEPTH_CLAMP)) {
 		flags.useClipDistance0 = true;
-		if (VSID.Bit(VS_BIT_VERTEX_RANGE_CULLING) && gstate_c.Use(GPU_USE_CLIP_DISTANCE))
+		if (VSID.Bit(VS_BIT_VERTEX_RANGE_CULLING) && gstate_c_use(GPU_USE_CLIP_DISTANCE))
 			flags.useClipDistance1 = true;
-	} else if (VSID.Bit(VS_BIT_VERTEX_RANGE_CULLING) && gstate_c.Use(GPU_USE_CLIP_DISTANCE)) {
+	} else if (VSID.Bit(VS_BIT_VERTEX_RANGE_CULLING) && gstate_c_use(GPU_USE_CLIP_DISTANCE)) {
 		flags.useClipDistance0 = true;
 	}
 
@@ -297,22 +297,22 @@ void LinkedShader::UpdateUniforms(const ShaderID &vsid, const ShaderLanguageDesc
 		SetColorUniform3(render_, &u_texenv, gstate.texenvcolor);
 	}
 	if (dirty & DIRTY_TEX_ALPHA_MUL) {
-		bool doTextureAlpha = gstate.isTextureAlphaUsed();
-		if (gstate_c.textureSolidAlpha && gstate.getTextureFunction() != GE_TEXFUNC_REPLACE) {
+		bool doTextureAlpha = gstate_is_texture_alpha_used();
+		if (gstate_c.textureSolidAlpha && gstate_texture_function() != GE_TEXFUNC_REPLACE) {
 			doTextureAlpha = false;
 		}
-		float noAlphaMul[2] = { doTextureAlpha ? 0.0f : 1.0f, gstate.isColorDoublingEnabled() ? 2.0f : 1.0f };
+		float noAlphaMul[2] = { doTextureAlpha ? 0.0f : 1.0f, gstate_is_color_doubling_enabled() ? 2.0f : 1.0f };
 		render_->SetUniformF(&u_texNoAlphaMul, 2, noAlphaMul);
 	}
 	if (dirty & DIRTY_ALPHACOLORREF) {
 		if (shaderLanguage.bitwiseOps) {
-			render_->SetUniformUI1(&u_alphacolorref, gstate.getColorTestRef() | ((gstate.getAlphaTestRef() & gstate.getAlphaTestMask()) << 24));
+			render_->SetUniformUI1(&u_alphacolorref, gstate_color_test_ref() | ((gstate_alpha_test_ref() & gstate_alpha_test_mask()) << 24));
 		} else {
-			SetColorUniform3Alpha255(render_, &u_alphacolorref, gstate.getColorTestRef(), gstate.getAlphaTestRef() & gstate.getAlphaTestMask());
+			SetColorUniform3Alpha255(render_, &u_alphacolorref, gstate_color_test_ref(), gstate_alpha_test_ref() & gstate_alpha_test_mask());
 		}
 	}
 	if (dirty & DIRTY_ALPHACOLORMASK) {
-		render_->SetUniformUI1(&u_alphacolormask, gstate.getColorTestMask() | (gstate.getAlphaTestMask() << 24));
+		render_->SetUniformUI1(&u_alphacolormask, gstate_color_test_mask() | (gstate_alpha_test_mask() << 24));
 	}
 	if (dirty & DIRTY_COLORWRITEMASK) {
 		render_->SetUniformUI1(&u_colorWriteMask, ~((gstate.pmska << 24) | (gstate.pmskc & 0xFFFFFF)));
@@ -342,8 +342,8 @@ void LinkedShader::UpdateUniforms(const ShaderID &vsid, const ShaderLanguageDesc
 	}
 
 	if ((dirty & DIRTY_MIPBIAS) && u_mipBias != -1) {
-		float mipBias = (float)gstate.getTexLevelOffset16() * (1.0 / 16.0f);
-		mipBias = (mipBias + 0.5f) / (float)(gstate.getTextureMaxLevel() + 1);
+		float mipBias = (float)gstate_tex_level_offset16() * (1.0 / 16.0f);
+		mipBias = (mipBias + 0.5f) / (float)(gstate_texture_max_level() + 1);
 
 		render_->SetUniformF(&u_mipBias, 1, &mipBias);
 	}
@@ -361,43 +361,43 @@ void LinkedShader::UpdateUniforms(const ShaderID &vsid, const ShaderLanguageDesc
 
 	if (dirty & DIRTY_RASTER_OFFSET) {
 		float offset[2] = {
-			gstate.getOffsetX(),
-			gstate.getOffsetY(),
+			gstate_offset_x(),
+			gstate_offset_y(),
 		};
 		render_->SetUniformF(&u_rasterOffset, 2, offset);
 		float minZmaxZ[2] = {
-			(float)gstate.getDepthRangeMin(),
-			(float)gstate.getDepthRangeMax(),
+			(float)gstate_depth_range_min(),
+			(float)gstate_depth_range_max(),
 		};
 		render_->SetUniformF(&u_minZmaxZ, 2, minZmaxZ);
 	}
 
 	if (dirty & DIRTY_VIEWPORT_UNIFORMS) {
 		float center[3] = {
-			gstate.getViewportXCenter(),
-			gstate.getViewportYCenter(),
-			gstate.getViewportZCenter(),
+			gstate_viewport_x_center(),
+			gstate_viewport_y_center(),
+			gstate_viewport_z_center(),
 		};
 		float scale[3] = {
-			gstate.getViewportXScale(),
-			gstate.getViewportYScale(),
-			gstate.getViewportZScale(),
+			gstate_viewport_x_scale(),
+			gstate_viewport_y_scale(),
+			gstate_viewport_z_scale(),
 		};
 		render_->SetUniformF(&u_vpOffset, 3, center);
 		render_->SetUniformF(&u_vpScale, 3, scale);
 	}
 
 	if (dirty & DIRTY_STENCILREPLACEVALUE) {
-		float f = (float)gstate.getStencilTestRef() * (1.0f / 255.0f);
+		float f = (float)gstate_stencil_test_ref() * (1.0f / 255.0f);
 		render_->SetUniformF(&u_stencilReplaceValue, 1, &f);
 	}
 
 	if (dirty & DIRTY_SHADERBLEND) {
 		if (u_blendFixA != -1) {
-			SetColorUniform3(render_, &u_blendFixA, gstate.getFixA());
+			SetColorUniform3(render_, &u_blendFixA, gstate_fix_a());
 		}
 		if (u_blendFixB != -1) {
-			SetColorUniform3(render_, &u_blendFixB, gstate.getFixB());
+			SetColorUniform3(render_, &u_blendFixB, gstate_fix_b());
 		}
 
 		const float fbotexSize[2] = {
@@ -414,10 +414,10 @@ void LinkedShader::UpdateUniforms(const ShaderID &vsid, const ShaderLanguageDesc
 		render_->SetUniformUI1(&u_lightControl, PackLightControlBits());
 	}
 	if (dirty & DIRTY_AMBIENT) {
-		SetColorUniform3Alpha(render_, &u_ambient, gstate.ambientcolor, gstate.getAmbientA());
+		SetColorUniform3Alpha(render_, &u_ambient, gstate.ambientcolor, gstate_ambient_a());
 	}
 	if (dirty & DIRTY_MATAMBIENTALPHA) {
-		SetColorUniform3Alpha(render_, &u_matambientalpha, gstate.materialambient, gstate.getMaterialAmbientA());
+		SetColorUniform3Alpha(render_, &u_matambientalpha, gstate.materialambient, gstate_material_ambient_a());
 	}
 	if (dirty & DIRTY_MATDIFFUSE) {
 		SetColorUniform3(render_, &u_matdiffuse, gstate.materialdiffuse);
@@ -431,7 +431,7 @@ void LinkedShader::UpdateUniforms(const ShaderID &vsid, const ShaderLanguageDesc
 
 	for (int i = 0; i < 4; i++) {
 		if (dirty & (DIRTY_LIGHT0 << i)) {
-			if (gstate.isDirectionalLight(i)) {
+			if (gstate_is_directional_light(i)) {
 				// Prenormalize for cheaper calculations in shader
 				SetFloat24Uniform3Normalized(render_, &u_lightpos[i], &gstate.lpos[i * 3]);
 			} else {
@@ -480,7 +480,7 @@ void ShaderManagerGLES::Clear() {
 	lastFSID_.set_invalid();
 	lastVSID_.set_invalid();
 
-	gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
+	gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 }
 
 void ShaderManagerGLES::ClearShaders() {
@@ -533,8 +533,8 @@ Shader *ShaderManagerGLES::CompileVertexShader(VShaderID VSID) {
 }
 
 Shader *ShaderManagerGLES::ApplyVertexShader(bool useHWTransform, u32 vertexType, ClipInfoFlags clipInfoFlags, VShaderID *VSID) {
-	if (gstate_c.IsDirty(DIRTY_VERTEXSHADER_STATE)) {
-		gstate_c.Clean(DIRTY_VERTEXSHADER_STATE);
+	if (gstate_c_is_dirty(DIRTY_VERTEXSHADER_STATE)) {
+		gstate_c_clean(DIRTY_VERTEXSHADER_STATE);
 		lastShader_ = nullptr;
 		lastVShaderSame_ = false;
 		ComputeVertexShaderID(VSID, vertexType, useHWTransform, clipInfoFlags);
@@ -576,18 +576,18 @@ Shader *ShaderManagerGLES::ApplyVertexShader(bool useHWTransform, u32 vertexType
 }
 
 LinkedShader *ShaderManagerGLES::ApplyFragmentShader(VShaderID VSID, Shader *vs, const ComputedPipelineState &pipelineState, ClipInfoFlags clipInfoFlags, bool pixelMapped) {
-	uint64_t dirty = gstate_c.GetDirtyUniforms();
+	uint64_t dirty = gstate_c_dirty_uniforms();
 	if (dirty) {
 		if (lastShader_)
 			lastShader_->dirtyUniforms |= dirty;
 		shaderSwitchDirtyUniforms_ |= dirty;
-		gstate_c.CleanUniforms();
+		gstate_c_clean_uniforms();
 	}
 
 	FShaderID FSID;
-	if (gstate_c.IsDirty(DIRTY_FRAGMENTSHADER_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_FRAGMENTSHADER_STATE)) {
 		lastShader_ = nullptr;
-		gstate_c.Clean(DIRTY_FRAGMENTSHADER_STATE);
+		gstate_c_clean(DIRTY_FRAGMENTSHADER_STATE);
 		ComputeFragmentShaderID(&FSID, pipelineState, draw_->GetBugs(), clipInfoFlags);
 	} else {
 		FSID = lastFSID_;
@@ -735,7 +735,7 @@ bool ShaderManagerGLES::LoadCache(FILE *f) {
 		return false;
 	}
 	// We don't recheck the version, done in LoadCacheFlags().
-	if (header.useFlags != gstate_c.GetUseFlags()) {
+	if (header.useFlags != gstate_c_use_flags()) {
 		return false;
 	}
 	diskCachePending_.Clear();
@@ -865,7 +865,7 @@ void ShaderManagerGLES::SaveCache(const char *filename, DrawEngineGLES *drawEngi
 	header.magic = CACHE_HEADER_MAGIC;
 	header.version = CACHE_VERSION;
 	header.detectFlags = 0;
-	header.useFlags = gstate_c.GetUseFlags();
+	header.useFlags = gstate_c_use_flags();
 	header.numVertexShaders = GetNumVertexShaders();
 	header.numFragmentShaders = GetNumFragmentShaders();
 	header.numLinkedPrograms = GetNumPrograms();

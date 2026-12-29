@@ -128,7 +128,7 @@ static int SetupVertexAttribs(VkVertexInputAttributeDescription attrs[], const D
 		VertexAttribSetup(&attrs[count++], decFmt.nrmfmt, decFmt.nrmoff, PspAttributeLocation::NORMAL);
 	}
 	// Position is always there.
-	VertexAttribSetup(&attrs[count++], DecVtxFormat::PosFmt(), decFmt.posoff, PspAttributeLocation::POSITION);
+	VertexAttribSetup(&attrs[count++], DEC_FLOAT_3, decFmt.posoff, PspAttributeLocation::POSITION);
 	for (PspAttributeLocation location : {PspAttributeLocation::TEXCOORD, PspAttributeLocation::NORMAL, PspAttributeLocation::COLOR0}) {
 		bool found = false;
 		for (int i = 0; i < count; ++i) {
@@ -634,7 +634,7 @@ bool PipelineManagerVulkan::LoadPipelineCache(FILE *file, bool loadRawPipelineCa
 		}
 
 		DecVtxFormat fmt;
-		fmt.InitializeFromID(key.vtxFmtId);
+		dec_vtx_format_from_id(&fmt, key.vtxFmtId);
 		VulkanPipeline *pipeline = GetOrCreatePipeline(
 			rm, shaderManager, layout, key.raster, key.useHWTransform ? &fmt : 0, key.vShaderID, key.fShaderID, key.useHWTransform, variantsToBuild, multiSampleLevel, true);
 		if (!pipeline) {

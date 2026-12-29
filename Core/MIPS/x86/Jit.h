@@ -74,7 +74,7 @@ CCFlags x86_swap_cc(CCFlags cc);
 #endif
 
 /* For what SSE instructions read from memory */
-#define ALIGNED16_CONST(type, name) CODE_ALIGNED16(const type, name)
+#define ALIGNED16_CONST(type, name) MEM_ALIGNED16(const type, name)
 
 #define COMP_GENERIC(op) x86_comp_Generic(NULL, op)
 

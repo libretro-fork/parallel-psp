@@ -46,7 +46,7 @@ static unsigned DecodedAttributes(pd3d12_attribute_t attrs[], const DecVtxFormat
 		Attribute(&attrs[count++], decFmt.c1fmt, decFmt.c1off, PspAttributeLocation::COLOR1);
 	if (decFmt.nrmfmt != 0)
 		Attribute(&attrs[count++], decFmt.nrmfmt, decFmt.nrmoff, PspAttributeLocation::NORMAL);
-	Attribute(&attrs[count++], DecVtxFormat::PosFmt(), decFmt.posoff, PspAttributeLocation::POSITION);
+	Attribute(&attrs[count++], DEC_FLOAT_3, decFmt.posoff, PspAttributeLocation::POSITION);
 	for (PspAttributeLocation location : { PspAttributeLocation::TEXCOORD, PspAttributeLocation::NORMAL, PspAttributeLocation::COLOR0 }) {
 		bool found = false;
 		for (unsigned i = 0; i < count; i++)

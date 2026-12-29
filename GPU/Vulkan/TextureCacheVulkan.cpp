@@ -668,7 +668,7 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 		return;
 	}
 
-	VkFormat dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate.getClutPaletteFormat());
+	VkFormat dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate_clut_palette_format());
 
 	if (plan.scaleFactor > 1) {
 		_dbg_assert_(!plan.doReplace);
@@ -735,7 +735,7 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 	}
 
 	char texName[64];
-	snprintf(texName, sizeof(texName), "tex_%08x_%s_%s", entry->addr, GeClutFormatToString((GETextureFormat)entry->format, gstate.getClutPaletteFormat()), gstate.isTextureSwizzled() ? "swz" : "lin");
+	snprintf(texName, sizeof(texName), "tex_%08x_%s_%s", entry->addr, GeClutFormatToString((GETextureFormat)entry->format, gstate_clut_palette_format()), gstate_is_texture_swizzled() ? "swz" : "lin");
 	// An image a dropped texture left behind does as well as a new one, when it is the same in
 	// every respect: no image, view or memory to make on the draw path.
 	VulkanTexture *image = nullptr;
@@ -810,8 +810,8 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 	copyBatch.reserve(levels);
 
 	for (int i = 0; i < levels; i++) {
-		const int mipUnscaledWidth = gstate.getTextureWidth(i);
-		const int mipUnscaledHeight = gstate.getTextureHeight(i);
+		const int mipUnscaledWidth = gstate_texture_width(i);
+		const int mipUnscaledHeight = gstate_texture_height(i);
 
 		int mipWidth;
 		int mipHeight;
@@ -915,7 +915,7 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 }
 
 VkFormat TextureCacheVulkan::GetDestFormat(GETextureFormat format, GEPaletteFormat clutFormat) {
-	if (!gstate_c.Use(GPU_USE_16BIT_FORMATS)) {
+	if (!gstate_c_use(GPU_USE_16BIT_FORMATS)) {
 		return VK_FORMAT_R8G8B8A8_UNORM;
 	}
 	switch (format) {
@@ -951,12 +951,12 @@ VkFormat TextureCacheVulkan::GetDestFormat(GETextureFormat format, GEPaletteForm
 }
 
 void TextureCacheVulkan::LoadVulkanTextureLevel(TexCacheEntry &entry, uint8_t *writePtr, int rowPitch, int level, int scaleFactor, VkFormat dstFmt) {
-	int w = gstate.getTextureWidth(level);
-	int h = gstate.getTextureHeight(level);
+	int w = gstate_texture_width(level);
+	int h = gstate_texture_height(level);
 
 	GETextureFormat tfmt = (GETextureFormat)entry.format;
-	GEPaletteFormat clutformat = gstate.getClutPaletteFormat();
-	u32 texaddr = gstate.getTextureAddress(level);
+	GEPaletteFormat clutformat = gstate_clut_palette_format();
+	u32 texaddr = gstate_texture_address(level);
 
 
 	int bufw = GetTextureBufw(level, texaddr, tfmt);
@@ -966,7 +966,7 @@ void TextureCacheVulkan::LoadVulkanTextureLevel(TexCacheEntry &entry, uint8_t *w
 	int decPitch;
 
 	TexDecodeFlags texDecFlags{};
-	if (!gstate_c.Use(GPU_USE_16BIT_FORMATS) || scaleFactor > 1 || dstFmt == VULKAN_8888_FORMAT) {
+	if (!gstate_c_use(GPU_USE_16BIT_FORMATS) || scaleFactor > 1 || dstFmt == VULKAN_8888_FORMAT) {
 		texDecFlags |= TexDecodeFlags::EXPAND32;
 	}
 	if (entry.status & TexStatus::CLUT8_INDEXED) {

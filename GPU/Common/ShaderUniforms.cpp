@@ -20,8 +20,8 @@ using namespace Lin;
 void CalcTexClamp(float texClamp[4], float texClampOffset[2]) {
 	const float invW = 1.0f / (float)gstate_c.curTextureWidth;
 	const float invH = 1.0f / (float)gstate_c.curTextureHeight;
-	int w = gstate.getTextureWidth(0);
-	int h = gstate.getTextureHeight(0);
+	int w = gstate_texture_width(0);
+	int h = gstate_texture_height(0);
 	if (gstate_c.textureIsVideo) {
 		// Only the video frame itself, whatever is in memory around it may be garbage.
 		w = std::min(w, 480);
@@ -42,25 +42,25 @@ void BaseUpdateUniforms(UB_VS_FS_Base *ub, uint64_t dirtyUniforms, bool useBuffe
 		Uint8x3ToFloat3(ub->texEnvColor, gstate.texenvcolor);
 	}
 	if (dirtyUniforms & DIRTY_ALPHACOLORREF) {
-		ub->alphaColorRef = gstate.getColorTestRef() | ((gstate.getAlphaTestRef() & gstate.getAlphaTestMask()) << 24);
+		ub->alphaColorRef = gstate_color_test_ref() | ((gstate_alpha_test_ref() & gstate_alpha_test_mask()) << 24);
 	}
 	if (dirtyUniforms & DIRTY_ALPHACOLORMASK) {
-		ub->colorTestMask = gstate.getColorTestMask() | (gstate.getAlphaTestMask() << 24);
+		ub->colorTestMask = gstate_color_test_mask() | (gstate_alpha_test_mask() << 24);
 	}
 	if (dirtyUniforms & DIRTY_FOGCOLOR) {
 		Uint8x3ToFloat3(ub->fogColor, gstate.fogcolor);
 	}
 	if (dirtyUniforms & DIRTY_SHADERBLEND) {
-		Uint8x3ToFloat3(ub->blendFixA, gstate.getFixA());
-		Uint8x3ToFloat3(ub->blendFixB, gstate.getFixB());
+		Uint8x3ToFloat3(ub->blendFixA, gstate_fix_a());
+		Uint8x3ToFloat3(ub->blendFixB, gstate_fix_b());
 	}
 	if (dirtyUniforms & DIRTY_TEXCLAMP) {
 		CalcTexClamp(ub->texClamp, ub->texClampOffset);
 	}
 
 	if (dirtyUniforms & DIRTY_MIPBIAS) {
-		float mipBias = (float)gstate.getTexLevelOffset16() * (1.0 / 16.0f);
-		ub->mipBias = (mipBias + 0.5f) / (float)(gstate.getTextureMaxLevel() + 1);
+		float mipBias = (float)gstate_tex_level_offset16() * (1.0 / 16.0f);
+		ub->mipBias = (mipBias + 0.5f) / (float)(gstate_texture_max_level() + 1);
 	}
 
 	if (dirtyUniforms & DIRTY_PROJMATRIX) {
@@ -81,10 +81,10 @@ void BaseUpdateUniforms(UB_VS_FS_Base *ub, uint64_t dirtyUniforms, bool useBuffe
 	}
 
 	if (dirtyUniforms & DIRTY_RASTER_OFFSET) {
-		ub->rasterOffset[0] = gstate.getOffsetX();
-		ub->rasterOffset[1] = gstate.getOffsetY();
-		ub->minZmaxZ[0] = (float)gstate.getDepthRangeMin();
-		ub->minZmaxZ[1] = (float)gstate.getDepthRangeMax();
+		ub->rasterOffset[0] = gstate_offset_x();
+		ub->rasterOffset[1] = gstate_offset_y();
+		ub->minZmaxZ[0] = (float)gstate_depth_range_min();
+		ub->minZmaxZ[1] = (float)gstate_depth_range_max();
 		// test sine wave
 	}
 
@@ -114,21 +114,21 @@ void BaseUpdateUniforms(UB_VS_FS_Base *ub, uint64_t dirtyUniforms, bool useBuffe
 	}
 
 	if (dirtyUniforms & DIRTY_TEX_ALPHA_MUL) {
-		bool doTextureAlpha = gstate.isTextureAlphaUsed();
-		if (gstate_c.textureSolidAlpha && gstate.getTextureFunction() != GE_TEXFUNC_REPLACE) {
+		bool doTextureAlpha = gstate_is_texture_alpha_used();
+		if (gstate_c.textureSolidAlpha && gstate_texture_function() != GE_TEXFUNC_REPLACE) {
 			doTextureAlpha = false;
 		}
 		ub->texNoAlpha = doTextureAlpha ? 0.0f : 1.0f;
-		ub->texMul = gstate.isColorDoublingEnabled() ? 2.0f : 1.0f;
+		ub->texMul = gstate_is_color_doubling_enabled() ? 2.0f : 1.0f;
 	}
 
 	if (dirtyUniforms & DIRTY_STENCILREPLACEVALUE) {
-		ub->stencilReplaceValue = (float)gstate.getStencilTestRef() * (1.0 / 255.0);
+		ub->stencilReplaceValue = (float)gstate_stencil_test_ref() * (1.0 / 255.0);
 	}
 
 	// Note - this one is not in lighting but in transformCommon as it has uses beyond lighting
 	if (dirtyUniforms & DIRTY_MATAMBIENTALPHA) {
-		Uint8x3ToFloat4_AlphaUint8(ub->matAmbient, gstate.materialambient, gstate.getMaterialAmbientA());
+		Uint8x3ToFloat4_AlphaUint8(ub->matAmbient, gstate.materialambient, gstate_material_ambient_a());
 	}
 
 	if (dirtyUniforms & DIRTY_COLORWRITEMASK) {
@@ -146,15 +146,15 @@ void BaseUpdateUniforms(UB_VS_FS_Base *ub, uint64_t dirtyUniforms, bool useBuffe
 }
 
 uint32_t PackDepalBits(bool pixelMapped) {
-	const int indexMask = gstate.getClutIndexMask();
-	const int indexShift = gstate.getClutIndexShift();
-	const int indexOffset = gstate.getClutIndexStartPos() >> 4;
+	const int indexMask = gstate_clut_index_mask();
+	const int indexShift = gstate_clut_index_shift();
+	const int indexOffset = gstate_clut_index_start_pos() >> 4;
 	const int format = gstate_c.depalTextureFormat;
 	uint32_t val = BytesToUint32(indexMask, indexShift, indexOffset, format);
 	// NOTE: This must follow similar logic to TextureCacheCommon::GetSamplingParams -
 	// maybe we can share it somehow.
 	// TODO: Handle replaced textures.
-	bool bilinear = gstate.isMagnifyFilteringEnabled() && !pixelMapped;
+	bool bilinear = gstate_is_magnify_filtering_enabled() && !pixelMapped;
 	switch (g_Config.iTexFiltering) {
 	case TEX_FILTER_FORCE_NEAREST:
 		bilinear = false;
@@ -184,26 +184,26 @@ uint32_t PackLightControlBits() {
 
 	uint32_t lightControl = 0;
 	for (int i = 0; i < 4; i++) {
-		if (gstate.isLightChanEnabled(i)) {
+		if (gstate_is_light_chan_enabled(i)) {
 			lightControl |= 1 << i;
 		}
 
-		u32 computation = (u32)gstate.getLightComputation(i);  // 2 bits
-		u32 type = (u32)gstate.getLightType(i);  // 2 bits
+		u32 computation = (u32)gstate_light_computation(i);  // 2 bits
+		u32 type = (u32)gstate_light_type(i);  // 2 bits
 		if (type == 3) { type = 0; }  // Don't want to handle this degenerate case in the shader.
 		lightControl |= computation << (4 + i * 4);
 		lightControl |= type << (4 + i * 4 + 2);
 	}
 
 	// Material update is 3 bits.
-	lightControl |= gstate.getMaterialUpdate() << 20;
+	lightControl |= gstate_material_update() << 20;
 	return lightControl;
 }
 
 void LightUpdateUniforms(UB_VS_Lights *ub, uint64_t dirtyUniforms) {
 	// Lighting
 	if (dirtyUniforms & DIRTY_AMBIENT) {
-		Uint8x3ToFloat4_AlphaUint8(ub->ambientColor, gstate.ambientcolor, gstate.getAmbientA());
+		Uint8x3ToFloat4_AlphaUint8(ub->ambientColor, gstate.ambientcolor, gstate_ambient_a());
 	}
 	if (dirtyUniforms & DIRTY_MATDIFFUSE) {
 		Uint8x3ToFloat4(ub->materialDiffuse, gstate.materialdiffuse);
@@ -220,7 +220,7 @@ void LightUpdateUniforms(UB_VS_Lights *ub, uint64_t dirtyUniforms) {
 	}
 	for (int i = 0; i < 4; i++) {
 		if (dirtyUniforms & (DIRTY_LIGHT0 << i)) {
-			if (gstate.isDirectionalLight(i)) {
+			if (gstate_is_directional_light(i)) {
 				// Prenormalize
 				ExpandFloat24x3ToFloat4AndNormalize(ub->lpos[i], &gstate.lpos[i * 3]);
 			} else {

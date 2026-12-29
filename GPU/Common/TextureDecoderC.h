@@ -18,6 +18,7 @@
 #pragma once
 
 #include "Common/CommonTypes.h"
+#include "GPU/ge_constants.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,6 +29,15 @@ extern const u8 textureBitsPerPixel[16];
 
 u32 StableQuickTexHash(const void *checkp, u32 size);
 /* mask keeps the bits that all of them have set. */
+
+/* Texels in a pixel row, at least what the hardware reads */
+u32 GetTextureBufw(int level, u32 texaddr, GETextureFormat format);
+
+/* One texel of a block, of 8 bytes for DXT1 and otherwise 16. x and y are 0 to 3. */
+u32 GetDXT1Texel(const void *block, int x, int y);
+u32 GetDXT3Texel(const void *block, int x, int y);
+u32 GetDXT5Texel(const void *block, int x, int y);
+
 void CheckMask32(const u32 *src, int width, u32 *mask);
 
 #ifdef __cplusplus

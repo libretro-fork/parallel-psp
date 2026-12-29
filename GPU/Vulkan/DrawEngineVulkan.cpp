@@ -192,7 +192,7 @@ void DrawEngineVulkan::DirtyAllUBOs() {
 	dirtyUniforms_ = DIRTY_BASE_UNIFORMS | DIRTY_LIGHT_UNIFORMS;
 	imageView = VK_NULL_HANDLE;
 	sampler = VK_NULL_HANDLE;
-	gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
+	gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 }
 
 void DrawEngineVulkan::Invalidate(InvalidationCallbackFlags flags) {
@@ -204,7 +204,7 @@ void DrawEngineVulkan::Invalidate(InvalidationCallbackFlags flags) {
 		// If have a new render pass, dirty our dynamic state so it gets re-set.
 		//
 		// Dirty everything that has dynamic state that will need re-recording.
-		gstate_c.Dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_BLEND_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
+		gstate_c_dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_BLEND_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 		lastPipeline_ = nullptr;
 	}
 }
@@ -224,15 +224,15 @@ void DrawEngineVulkan::Flush() {
 	if (motionPass_) {
 		const VirtualFramebuffer *vfb = framebufferManager_->GetCurrentRenderVFB();
 		if (tu_begin_draw(vfb ? vfb->fb_address : 0, vfb && (vfb->usageFlags & FB_USAGE_DISPLAYED_FRAMEBUFFER) != 0, vfb ? vfb->renderScaleFactor : 0)) {
-			gstate_c.Dirty(DIRTY_FRAMEBUFFER_DIM);
+			gstate_c_dirty(DIRTY_FRAMEBUFFER_DIM);
 		}
 	}
 	// Kept for the temporal upscaler's motion vectors: read back from memory of our own.
-	const bool recordMotion = motionPass_ && tu_recording() && !gstate.isModeClear();
+	const bool recordMotion = motionPass_ && tu_recording() && !gstate_is_mode_clear();
 
 	// Always use software for flat shading to fix the provoking index
 	// if the provoking vertex extension is not available.
-	bool provokingVertexOk = gstate.getShadeMode() != GE_SHADE_FLAT;
+	bool provokingVertexOk = gstate_shade_mode() != GE_SHADE_FLAT;
 	if (renderManager->GetVulkanContext()->GetDeviceFeatures().enabled.provokingVertex.provokingVertexLast) {
 		provokingVertexOk = true;
 	}
@@ -245,10 +245,10 @@ void DrawEngineVulkan::Flush() {
 	if (clipInfoFlags_ != lastClipInfoFlags_) {
 		ClipInfoFlags changed = (ClipInfoFlags)((u32)clipInfoFlags_ ^ (u32)lastClipInfoFlags_);
 		if (changed & (ClipInfoFlags::DepthClampFragment | ClipInfoFlags::MinMaxZDiscard)) {
-			gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
+			gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
 		}
 		if (changed & ClipInfoFlags::FlatZ) {
-			gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
+			gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 		}
 		lastClipInfoFlags_ = clipInfoFlags_;
 	}
@@ -256,7 +256,7 @@ void DrawEngineVulkan::Flush() {
 	// Is this still needed?
 	if (useHWTransform != lastUseHwTransform_) {
 		// Need to re-evaluate software transform fallbacks.
-		gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
+		gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
 		lastUseHwTransform_ = useHWTransform;
 	}
 
@@ -273,14 +273,14 @@ void DrawEngineVulkan::Flush() {
 		if ((lastVType_ & GE_VTYPE_WEIGHT_MASK) || recordMotion) {
 			// If skinning, we're predecoding into "decoded". So make sure we're done, then push that content.
 			DecodeVerts(dec_, decoded_);
-			VkDeviceSize size = numDecodedVerts_ * dec_->GetDecVtxFmt().stride;
+			VkDeviceSize size = numDecodedVerts_ * dec_->decFmt.stride;
 			u8 *dest = (u8 *)pushVertex_->Allocate(size, 4, &vbuf, &vbOffset);
 			memcpy(dest, decoded_, size);
 		} else {
 			// Figure out how much pushbuffer space we need to allocate.
 			int vertsToDecode = ComputeNumVertsToDecode();
 			// Decode directly into the pushbuffer
-			u8 *dest = pushVertex_->Allocate(vertsToDecode * dec_->GetDecVtxFmt().stride, 4, &vbuf, &vbOffset);
+			u8 *dest = pushVertex_->Allocate(vertsToDecode * dec_->decFmt.stride, 4, &vbuf, &vbOffset);
 			DecodeVerts(dec_, dest);
 		}
 
@@ -301,15 +301,15 @@ void DrawEngineVulkan::Flush() {
 		gpuStats.perFrame.numVertsDrawn += vertexCount;
 
 		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
-		if (gstate.isModeThrough()) {
-			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate.getMaterialAmbientA() == 255);
+		if (gstate_is_mode_through()) {
+			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate_material_ambient_a() == 255);
 		} else {
-			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate.getMaterialAmbientA() == 255) && (!gstate.isLightingEnabled() || gstate.getAmbientA() == 255);
+			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate_material_ambient_a() == 255) && (!gstate_is_lighting_enabled() || gstate_ambient_a() == 255);
 		}
 
 		bool textureNeedsApply = false;
-		if (gstate_c.IsDirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate.isModeClear() && gstate.isTextureMapEnabled()) {
-			gstate_c.Clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
+		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
+			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 			const TextureApplyResult textureResult = textureCache_->ApplyTexture(true);
 			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & ClipInfoFlags::FlatZ, false);
 			textureCache_->GetVulkanHandles(imageView, sampler);
@@ -317,20 +317,20 @@ void DrawEngineVulkan::Flush() {
 				imageView = (VkImageView)draw_->GetNativeObject(gstate_c.textureIsArray ? Draw::NativeObject::NULL_IMAGEVIEW_ARRAY : Draw::NativeObject::NULL_IMAGEVIEW);
 			if (sampler == VK_NULL_HANDLE)
 				sampler = nullSampler_;
-		} else if (gstate.getTextureAddress(0) == (gstate.getFrameBufRawAddress() | 0x04000000)) {
+		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
 			// This catches the case of clearing a texture.
-			gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
+			gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 		}
 
-		if (!lastPipeline_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE) || prim != lastPrim_) {
-			if (prim != lastPrim_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
+		if (!lastPipeline_ || gstate_c_is_dirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE) || prim != lastPrim_) {
+			if (prim != lastPrim_ || gstate_c_is_dirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
 				ConvertStateToVulkanKey(*framebufferManager_, shaderManager_, prim, pipelineKey_, dynState_);
 			}
 
 			VShaderID vshaderID;
 			FShaderID fshaderID;
 
-			shaderManager_->GetShaderIDs(prim, dec_->VertexType(), &vshaderID, &fshaderID, pipelineState_, true, clipInfoFlags_);
+			shaderManager_->GetShaderIDs(prim, dec_->fmt_, &vshaderID, &fshaderID, pipelineState_, true, clipInfoFlags_);
 			_dbg_assert_msg_(vshaderID.Bit(VS_BIT_USE_HW_TRANSFORM) == true, "Bad vshader ID");
 			VulkanPipeline *pipeline = pipelineManager_->GetOrCreatePipeline(renderManager, shaderManager_, pipelineLayout_, pipelineKey_, &dec_->decFmt, vshaderID, fshaderID, true, 0, framebufferManager_->GetMSAALevel(), false);
 			if (!pipeline || !pipeline->pipeline) {
@@ -347,13 +347,13 @@ void DrawEngineVulkan::Flush() {
 			}
 			if (pipeline != lastPipeline_) {
 				if (lastPipeline_ && !(lastPipeline_->UsesBlendConstant() && pipeline->UsesBlendConstant())) {
-					gstate_c.Dirty(DIRTY_BLEND_STATE);
+					gstate_c_dirty(DIRTY_BLEND_STATE);
 				}
 				lastPipeline_ = pipeline;
 			}
 			ApplyDrawStateLate(renderManager, false, 0, pipeline->UsesBlendConstant());
-			gstate_c.Clean(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE);
-			gstate_c.Dirty(dirtyRequiresRecheck_);
+			gstate_c_clean(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE);
+			gstate_c_dirty(dirtyRequiresRecheck_);
 			dirtyRequiresRecheck_ = 0;
 			lastPipeline_ = pipeline;
 		}
@@ -395,11 +395,11 @@ void DrawEngineVulkan::Flush() {
 			renderManager->Draw(descSetIndex, ARRAY_SIZE(dynamicUBOOffsets), dynamicUBOOffsets, vbuf, vbOffset, vertexCount);
 		}
 		if (recordMotion) {
-			const DecVtxFormat &fmt = dec_->GetDecVtxFmt();
+			const DecVtxFormat &fmt = dec_->decFmt;
 			RecordMotion(true, decoded_ + fmt.posoff, fmt.stride, useElements ? numDecodedVerts_ : vertexCount, useElements ? decIndex_ : nullptr, useElements ? vertexCount : 0);
 		}
 		if (useDepthRaster_) {
-			DepthRasterSubmitRaw(prim, dec_, dec_->VertexType(), vertexCount);
+			DepthRasterSubmitRaw(prim, dec_, dec_->fmt_, vertexCount);
 		}
 	} else {
 		gpuStats.perFrame.numSoftTransformedDraws++;
@@ -410,10 +410,10 @@ void DrawEngineVulkan::Flush() {
 		int vertexCount = DecodeInds();
 
 		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
-		if (gstate.isModeThrough()) {
-			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate.getMaterialAmbientA() == 255);
+		if (gstate_is_mode_through()) {
+			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate_material_ambient_a() == 255);
 		} else {
-			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate.getMaterialAmbientA() == 255) && (!gstate.isLightingEnabled() || gstate.getAmbientA() == 255);
+			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate_material_ambient_a() == 255) && (!gstate_is_lighting_enabled() || gstate_ambient_a() == 255);
 		}
 
 		gpuStats.perFrame.numVertsDrawn += vertexCount;
@@ -430,7 +430,7 @@ void DrawEngineVulkan::Flush() {
 
 		u16 *inds = decIndex_;
 
-		if (gstate.getShadeMode() == GE_SHADE_FLAT) {
+		if (gstate_shade_mode() == GE_SHADE_FLAT) {
 			if (!renderManager->GetVulkanContext()->GetDeviceFeatures().enabled.provokingVertex.provokingVertexLast) {
 				// If we can't have the hardware do it, we need to rotate the index buffer to simulate a different provoking vertex.
 				// We do this before line expansion etc.
@@ -440,16 +440,16 @@ void DrawEngineVulkan::Flush() {
 
 		bool textureNeedsApply = false;
 		TextureApplyResult textureResult;
-		if (gstate_c.IsDirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate.isModeClear() && gstate.isTextureMapEnabled()) {
-			gstate_c.Clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
+		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
+			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 			gstate_c.dstSquared = false;
 
 			textureResult = textureCache_->ApplyTexture(true);
 			// NOTE: After this is set, we MUST call ApplyTexture before returning.
 			textureNeedsApply = true;
-		} else if (gstate.getTextureAddress(0) == (gstate.getFrameBufRawAddress() | 0x04000000)) {
+		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
 			// This catches the case of clearing a texture.
-			gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
+			gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 		}
 
 		SoftwareTransformResult result{};
@@ -466,7 +466,7 @@ void DrawEngineVulkan::Flush() {
 
 		// The texture needs to have been applied when running RunSoftwareTransform, however we must not have applied the sampler yet since it takes
 		// result.pixelMapped as an input.
-		const SoftwareTransformAction action = RunSoftwareTransform(params, prim, dec_->VertexType(), dec_->GetDecVtxFmt(), numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, inds, RemainingIndices(inds), &result);
+		const SoftwareTransformAction action = RunSoftwareTransform(params, prim, dec_->fmt_, dec_->decFmt, numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, inds, RemainingIndices(inds), &result);
 		// Only here, where we know whether to clear or to draw primitives, should we actually set the current framebuffer! Because that gives use the opportunity
 		// to use a "pre-clear" render pass, for high efficiency on tilers.
 		if (action == SW_DRAW_INDEXED) {
@@ -478,18 +478,18 @@ void DrawEngineVulkan::Flush() {
 				if (sampler == VK_NULL_HANDLE)
 					sampler = nullSampler_;
 				if (gstate_c.dstSquared) {
-					gstate_c.Dirty(DIRTY_BLEND_STATE);
+					gstate_c_dirty(DIRTY_BLEND_STATE);
 				}
 			}
-			if (!lastPipeline_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE) || prim != lastPrim_) {
-				if (prim != lastPrim_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
+			if (!lastPipeline_ || gstate_c_is_dirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE) || prim != lastPrim_) {
+				if (prim != lastPrim_ || gstate_c_is_dirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
 					ConvertStateToVulkanKey(*framebufferManager_, shaderManager_, prim, pipelineKey_, dynState_);
 				}
 
 				VShaderID vshaderID;
 				FShaderID fshaderID;
 
-				shaderManager_->GetShaderIDs(prim, dec_->VertexType(), &vshaderID, &fshaderID, pipelineState_, false, clipInfoFlags_);
+				shaderManager_->GetShaderIDs(prim, dec_->fmt_, &vshaderID, &fshaderID, pipelineState_, false, clipInfoFlags_);
 				_dbg_assert_msg_(vshaderID.Bit(VS_BIT_USE_HW_TRANSFORM) == false, "Bad vshader ID");
 				VulkanPipeline *pipeline = pipelineManager_->GetOrCreatePipeline(renderManager, shaderManager_, pipelineLayout_, pipelineKey_, &dec_->decFmt, vshaderID, fshaderID, false, 0, framebufferManager_->GetMSAALevel(), false);
 				if (!pipeline || !pipeline->pipeline) {
@@ -506,13 +506,13 @@ void DrawEngineVulkan::Flush() {
 				}
 				if (pipeline != lastPipeline_) {
 					if (lastPipeline_ && !lastPipeline_->UsesBlendConstant() && pipeline->UsesBlendConstant()) {
-						gstate_c.Dirty(DIRTY_BLEND_STATE);
+						gstate_c_dirty(DIRTY_BLEND_STATE);
 					}
 					lastPipeline_ = pipeline;
 				}
 				ApplyDrawStateLate(renderManager, result.setStencil, result.stencilValue, pipeline->UsesBlendConstant());
-				gstate_c.Clean(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE);
-				gstate_c.Dirty(dirtyRequiresRecheck_);
+				gstate_c_clean(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE);
+				gstate_c_dirty(dirtyRequiresRecheck_);
 				dirtyRequiresRecheck_ = 0;
 				lastPipeline_ = pipeline;
 			}
@@ -553,9 +553,9 @@ void DrawEngineVulkan::Flush() {
 			}
 		} else if (action == SW_CLEAR) {
 			// Note: we won't get here if the clear is alpha but not color, or color but not alpha.
-			bool clearColor = gstate.isClearModeColorMask();
-			bool clearAlpha = gstate.isClearModeAlphaMask();  // and stencil
-			bool clearDepth = gstate.isClearModeDepthMask();
+			bool clearColor = gstate_is_clear_mode_color_mask();
+			bool clearAlpha = gstate_is_clear_mode_alpha_mask();  // and stencil
+			bool clearDepth = gstate_is_clear_mode_depth_mask();
 			Draw::Aspect mask = Draw::Aspect::NO_BIT;
 			// The Clear detection takes care of doing a regular draw instead if separate masking
 			// of color and alpha is needed, so we can just treat them as the same.
@@ -565,11 +565,11 @@ void DrawEngineVulkan::Flush() {
 			// Note that since the alpha channel and the stencil channel are shared on the PSP,
 			// when we clear alpha, we also clear stencil to the same value.
 			draw_->Clear(mask, result.color, result.depth, result.color >> 24);
-			if (gstate_c.Use(GPU_USE_CLEAR_RAM_HACK) && gstate.isClearModeColorMask() && (gstate.isClearModeAlphaMask() || gstate.FrameBufFormat() == GE_FORMAT_565)) {
-				int scissorX1 = gstate.getScissorX1();
-				int scissorY1 = gstate.getScissorY1();
-				int scissorX2 = gstate.getScissorX2() + 1;
-				int scissorY2 = gstate.getScissorY2() + 1;
+			if (gstate_c_use(GPU_USE_CLEAR_RAM_HACK) && gstate_is_clear_mode_color_mask() && (gstate_is_clear_mode_alpha_mask() || gstate_frame_buf_format() == GE_FORMAT_565)) {
+				int scissorX1 = gstate_scissor_x1();
+				int scissorY1 = gstate_scissor_y1();
+				int scissorX2 = gstate_scissor_x2() + 1;
+				int scissorY2 = gstate_scissor_y2() + 1;
 				framebufferManager_->ApplyClearToMemory(scissorX1, scissorY1, scissorX2, scissorY2, result.color);
 			}
 		}
@@ -646,9 +646,9 @@ void DrawEngineVulkan::RecordMotion(bool hardware, const void *positions, u32 st
 		ScreenMatrix(desc.to_screen);
 	} else {
 		desc.to_screen[0] = desc.to_screen[5] = desc.to_screen[10] = desc.to_screen[15] = 1.0f;
-		if (!gstate.isModeThrough()) {
-			desc.to_screen[12] = -(float)gstate.getOffsetX();
-			desc.to_screen[13] = -(float)gstate.getOffsetY();
+		if (!gstate_is_mode_through()) {
+			desc.to_screen[12] = -(float)gstate_offset_x();
+			desc.to_screen[13] = -(float)gstate_offset_y();
 		}
 	}
 	desc.offset_x = (float)gstate_c.curRTOffsetX;
@@ -664,11 +664,11 @@ void DrawEngineVulkan::RecordMotion(bool hardware, const void *positions, u32 st
 	desc.scissor[2] = dynState_.scissor.width;
 	desc.scissor[3] = dynState_.scissor.height;
 	uint64_t signature = tu_hash_init();
-	signature = tu_hash(signature, dec_->VertexType());
-	signature = tu_hash(signature, (u32)key.topology | (hardware ? 0x100 : 0) | (gstate.isModeThrough() ? 0x200 : 0));
+	signature = tu_hash(signature, dec_->fmt_);
+	signature = tu_hash(signature, (u32)key.topology | (hardware ? 0x100 : 0) | (gstate_is_mode_through() ? 0x200 : 0));
 	signature = tu_hash(signature, vertexCount);
 	signature = tu_hash(signature, indexCount);
-	signature = tu_hash(signature, gstate.isTextureMapEnabled() ? gstate.getTextureAddress(0) : 0);
+	signature = tu_hash(signature, gstate_is_texture_map_enabled() ? gstate_texture_address(0) : 0);
 	desc.signature = signature;
 	tu_record(&desc);
 }

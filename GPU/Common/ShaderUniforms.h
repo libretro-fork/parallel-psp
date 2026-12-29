@@ -119,8 +119,8 @@ void CalcTexClamp(float texClamp[4], float texClampOffset[2]);
 // This happens so much that I want it inline.
 inline void UpdateUVScaleOff(const GEState &state, float uvScaleOff[4]) {
 	if (gstate_c.textureIsFramebuffer) {
-		uvScaleOff[0] = (float)gstate.getTextureWidth(0) / (float)gstate_c.curTextureWidth;
-		uvScaleOff[1] = (float)gstate.getTextureHeight(0) / (float)gstate_c.curTextureHeight;
+		uvScaleOff[0] = (float)gstate_texture_width(0) / (float)gstate_c.curTextureWidth;
+		uvScaleOff[1] = (float)gstate_texture_height(0) / (float)gstate_c.curTextureHeight;
 	} else {
 		uvScaleOff[0] = 1.0f;
 		uvScaleOff[1] = 1.0f;

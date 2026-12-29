@@ -156,7 +156,7 @@ void TextureCacheDX9::ApplySamplerByKey(const SamplerCacheKey &key) {
 void TextureCacheDX9::StartFrame() {
 	TextureCacheCommon::StartFrame();
 
-	if (gstate_c.Use(GPU_USE_ANISOTROPY)) {
+	if (gstate_c_use(GPU_USE_ANISOTROPY)) {
 		// Just take the opportunity to set the global aniso level here, once per frame.
 		DWORD aniso = 1 << g_Config.iAnisotropyLevel;
 		DWORD anisotropyLevel = aniso > maxAnisotropyLevel ? maxAnisotropyLevel : aniso;
@@ -198,7 +198,7 @@ void TextureCacheDX9::BuildTexture(TexCacheEntry *const entry) {
 		return;
 	}
 
-	D3DFORMAT dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate.getClutPaletteFormat());
+	D3DFORMAT dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate_clut_palette_format());
 	if (plan.doReplace) {
 		dstFmt = ToD3D9Format(ReplacedDataFormat(plan.replaced));
 	} else if (plan.scaleFactor > 1) {

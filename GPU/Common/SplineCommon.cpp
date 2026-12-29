@@ -579,7 +579,7 @@ static void TessellateSplineGE(OutputBuffers &output, const SplineSurface &surfa
 // Whether the tessellation evaluates normals: Tessellate's first parameter.
 static bool CurveNeedsNormals(u32 origVertType) {
 	// Shade mapping uses the normal even with lighting off (gpu/probe exp143).
-	return (origVertType & GE_VTYPE_NRM_MASK) != 0 || gstate.isLightingEnabled() || gstate.getUVGenMode() == GE_TEXMAP_ENVIRONMENT_MAP;
+	return (origVertType & GE_VTYPE_NRM_MASK) != 0 || gstate_is_lighting_enabled() || gstate_uv_gen_mode() == GE_TEXMAP_ENVIRONMENT_MAP;
 }
 
 template<class Surface>
@@ -994,14 +994,13 @@ void DrawEngineCommon::SubmitCurve(const void *control_points, const void *indic
 	const int num_points = surface.num_points_u * surface.num_points_v;
 	u16 index_lower_bound = 0;
 	u16 index_upper_bound = num_points - 1;
-	IndexConverter ConvertIndex(vertType, indices);
 	if (indices) {
 		GetIndexBounds(indices, num_points, vertType, &index_lower_bound, &index_upper_bound);
 	}
 
-	u32 vertTypeID = GetVertTypeID(vertType, gstate.getUVGenMode());
+	u32 vertTypeID = GetVertTypeID(vertType, gstate_uv_gen_mode());
 	VertexDecoder *origVDecoder = GetVertexDecoder(vertTypeID);
-	*bytesRead = num_points * origVDecoder->VertexSize();
+	*bytesRead = num_points * origVDecoder->size;
 
 	// Simplify away bones and morph before proceeding
 	// There are normally not a lot of control points so just splitting decoded should be reasonably safe, although not great.
@@ -1023,7 +1022,7 @@ void DrawEngineCommon::SubmitCurve(const void *control_points, const void *indic
 
 	VertexDecoder *vdecoder = GetVertexDecoder(vertType);
 
-	int vertexSize = vdecoder->VertexSize();
+	int vertexSize = vdecoder->size;
 	if (vertexSize != sizeof(SimpleVertex)) {
 		ERROR_LOG(Log::G3D, "Something went really wrong, vertex size: %d vs %d", vertexSize, (int)sizeof(SimpleVertex));
 	}
@@ -1035,7 +1034,7 @@ void DrawEngineCommon::SubmitCurve(const void *control_points, const void *indic
 		return;
 	}
 	for (int idx = 0; idx < num_points; idx++) {
-		points[idx] = simplified_control_points + (indices ? ConvertIndex(idx) : idx);
+		points[idx] = simplified_control_points + (indices ? vertex_index(indices, vertType, idx) : idx);
 	}
 
 	OutputBuffers output;
@@ -1114,7 +1113,7 @@ void DrawEngineCommon::SubmitCurve(const void *control_points, const void *indic
 
 	u32 vertTypeWithIndex16 = (vertType & ~GE_VTYPE_IDX_MASK) | GE_VTYPE_IDX_16BIT;
 
-	vertTypeID = GetVertTypeID(vertTypeWithIndex16, gstate.getUVGenMode());
+	vertTypeID = GetVertTypeID(vertTypeWithIndex16, gstate_uv_gen_mode());
 	int generatedBytesRead;
 	if (output.count) {
 		ClipInfoFlags flags{};  // Don't need any special processing.

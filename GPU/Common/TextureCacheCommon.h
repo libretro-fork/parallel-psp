@@ -375,7 +375,7 @@ public:
 	void NotifyFramebuffer(VirtualFramebuffer *framebuffer, FramebufferNotification msg);
 
 	bool IsFakeMipmapChange() {
-		return psp_compat_flags()->FakeMipmapChange && gstate.getTexLevelMode() == GE_TEXLEVEL_MODE_CONST;
+		return psp_compat_flags()->FakeMipmapChange && gstate_tex_level_mode() == GE_TEXLEVEL_MODE_CONST;
 	}
 
 	virtual void StartFrame();

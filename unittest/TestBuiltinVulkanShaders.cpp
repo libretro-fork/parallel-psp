@@ -187,8 +187,8 @@ static bool CheckFullPrecision(const char *source, uint32_t stage) {
 
 bool TestBuiltinGameVertexShaders() {
 	struct RestoreUseFlags {
-		uint32_t saved = gstate_c.UseFlags();
-		~RestoreUseFlags() { gstate_c.SetUseFlags(saved); }
+		uint32_t saved = gstate_c_use_flags();
+		~RestoreUseFlags() { gstate_c_set_use_flags(saved); }
 	} restore;
 	ShaderLanguageDesc language(GLSL_VULKAN);
 	char reference[32768], source[32768];
@@ -207,7 +207,7 @@ bool TestBuiltinGameVertexShaders() {
 		if (n & 8) useFlags |= GPU_ROUND_DEPTH_TO_16BIT;
 		if (n & 16) useFlags |= GPU_USE_PRE_ROTATION;
 		if (n & 32) useFlags |= GPU_USE_NONBUFFERED_FLIP;
-		gstate_c.SetUseFlags(useFlags);
+		gstate_c_set_use_flags(useFlags);
 		Draw::Bugs bugs;
 		if (n % 7 == 0) bugs.Infest(Draw::Bugs::BROKEN_NAN_IN_CONDITIONAL);
 		if (n % 11 == 0) bugs.Infest(Draw::Bugs::MALI_CONSTANT_LOAD_BUG);
@@ -229,8 +229,8 @@ bool TestBuiltinGameVertexShaders() {
 
 bool TestBuiltinGameFragmentShaders() {
 	struct RestoreUseFlags {
-		uint32_t saved = gstate_c.UseFlags();
-		~RestoreUseFlags() { gstate_c.SetUseFlags(saved); }
+		uint32_t saved = gstate_c_use_flags();
+		~RestoreUseFlags() { gstate_c_set_use_flags(saved); }
 	} restore;
 	ShaderLanguageDesc language(GLSL_VULKAN);
 	char reference[32768], source[32768];
@@ -240,7 +240,7 @@ bool TestBuiltinGameFragmentShaders() {
 		random ^= random << 13; random ^= random >> 7; random ^= random << 17;
 		FShaderID id; id.FromUint64(random & ((1ULL << 62) - 1));
 		id.SetBit(FS_BIT_USE_FRAMEBUFFER_FETCH, false);
-		gstate_c.SetUseFlags(n & 1 ? GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT : 0);
+		gstate_c_set_use_flags(n & 1 ? GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT : 0);
 		Draw::Bugs bugs;
 		if (n % 13 == 0) bugs.Infest(Draw::Bugs::BROKEN_FLAT_IN_SHADER);
 		uint64_t uniforms, referenceUniforms;

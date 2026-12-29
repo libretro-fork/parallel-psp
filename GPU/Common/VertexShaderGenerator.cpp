@@ -76,11 +76,11 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 	const bool isModeThrough = id.Bit(VS_BIT_IS_THROUGH);
 	const bool useHWTransform = id.Bit(VS_BIT_USE_HW_TRANSFORM);
 
-	const bool clipNearPlane = gstate_c.Use(GPU_USE_CLIP_DISTANCE) && useHWTransform;
-	const bool clipMinMax = gstate_c.Use(GPU_USE_CLIP_DISTANCE) && !isModeThrough;  // If clip planes are available, we want to use them for min/max. We skip the min/max culling in software transform (not yet implemented).
+	const bool clipNearPlane = gstate_c_use(GPU_USE_CLIP_DISTANCE) && useHWTransform;
+	const bool clipMinMax = gstate_c_use(GPU_USE_CLIP_DISTANCE) && !isModeThrough;  // If clip planes are available, we want to use them for min/max. We skip the min/max culling in software transform (not yet implemented).
 
 	const bool rangeCulling = id.Bit(VS_BIT_VERTEX_RANGE_CULLING);
-	const bool depthCullEnable = gstate_c.Use(GPU_USE_CULL_DISTANCE) && !isModeThrough && rangeCulling && useHWTransform;  // Range culling is gated on draw type, we don't want to do this culling for splines apparently.
+	const bool depthCullEnable = gstate_c_use(GPU_USE_CULL_DISTANCE) && !isModeThrough && rangeCulling && useHWTransform;  // Range culling is gated on draw type, we don't want to do this culling for splines apparently.
 
 	std::vector<const char*> extensions;
 	extensions.reserve(6);
@@ -929,7 +929,7 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 	// Convert to NDC space, using the framebuffer offset and (inverse size * 2) stored in u_xywh.
 	WRITE(p, "  outPos.xy = (((outPos.xy + u_xywh.xy) * u_xywh.zw) - vec2(1.0, 1.0)) * outPos.w;\n");
 
-	if (gstate_c.Use(GPU_ROUND_DEPTH_TO_16BIT)) {
+	if (gstate_c_use(GPU_ROUND_DEPTH_TO_16BIT)) {
 		// Actually 15-bit. Truncate here fixes Afterburner (similarly to the min/max clipping above).
 		// Possibly this should only be 15-bit in transformed mode? Full 16 in through? needs hardware testing.
 		WRITE(p, "  outPos.z = floor(outPos.z * 0.5) * 2.0;\n");
@@ -939,7 +939,7 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 	// So even if it seems like 65535 would make more sense, we divide by 65536 here.
 	WRITE(p, "  outPos.z *= outPos.w * (1.0 / 65536.0);\n");
 
-	if (compat.shaderLanguage == GLSL_VULKAN && gstate_c.Use(GPU_USE_PRE_ROTATION)) {
+	if (compat.shaderLanguage == GLSL_VULKAN && gstate_c_use(GPU_USE_PRE_ROTATION)) {
 		// Apply rotation from the uniform.
 		WRITE(p, "  mat2 displayRotation = mat2(\n");
 		WRITE(p, "    u_rotation == 0.0 ? 1.0 : (u_rotation == 2.0 ? -1.0 : 0.0), u_rotation == 1.0 ? 1.0 : (u_rotation == 3.0 ? -1.0 : 0.0),\n");
@@ -950,7 +950,7 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 	}
 
 	bool flipY = strlen(compat.viewportYSign) > 0;
-	if (gstate_c.Use(GPU_USE_NONBUFFERED_FLIP)) {
+	if (gstate_c_use(GPU_USE_NONBUFFERED_FLIP)) {
 		flipY = !flipY;
 	}
 	if (flipY) {
@@ -981,10 +981,10 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		if (!nanBug && rangeCulling) {
 			features |= 1;
 		}
-		if (gstate_c.Use(GPU_ROUND_DEPTH_TO_16BIT)) {
+		if (gstate_c_use(GPU_ROUND_DEPTH_TO_16BIT)) {
 			features |= 2;
 		}
-		if (gstate_c.Use(GPU_USE_PRE_ROTATION)) {
+		if (gstate_c_use(GPU_USE_PRE_ROTATION)) {
 			features |= 4;
 		}
 		if (flipY) {
@@ -1017,10 +1017,10 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		if (!nanBug && rangeCulling) {
 			swFlags |= SWVS_RANGE_CULL;
 		}
-		if (gstate_c.Use(GPU_ROUND_DEPTH_TO_16BIT)) {
+		if (gstate_c_use(GPU_ROUND_DEPTH_TO_16BIT)) {
 			swFlags |= SWVS_ROUND_DEPTH;
 		}
-		if (gstate_c.Use(GPU_USE_PRE_ROTATION)) {
+		if (gstate_c_use(GPU_USE_PRE_ROTATION)) {
 			swFlags |= SWVS_ROTATION;
 		}
 		if (flipY) {

@@ -45,9 +45,9 @@ GPUCommon::GPUCommon(GraphicsContext *gfxCtx, Draw::DrawContext *draw) :
 	static_assert(sizeof(DisplayList) == 456, "Bad DisplayList size");
 
 	Reinitialize();
-	gstate.Reset();
-	gstate_c.Reset();
-	gpuStats.ResetFrame();
+	gstate_reset();
+	gstate_c_reset();
+	gpuStats.perFrame = {};
 
 	ResetMatrices();
 }
@@ -56,7 +56,7 @@ void GPUCommon::BeginHostFrame() {
 	ReapplyGfxState();
 
 	// TODO: Assume config may have changed - maybe move to resize.
-	gstate_c.Dirty(DIRTY_ALL);
+	gstate_c_dirty(DIRTY_ALL);
 
 	UpdateCmdInfo();
 
@@ -88,12 +88,12 @@ void GPUCommon::Reinitialize() {
 	// The GE driver starts over as well, and the first thing it does is run a list that sets every
 	// register to zero, and all the matrices.  So a program started this way finds the GE exactly as
 	// one booted directly does, not as the previous one left it.
-	gstate.Reset();
+	gstate_reset();
 	gstate_c.offsetAddr = 0;
 	gstate_c.vertexAddr = 0;
 	gstate_c.indexAddr = 0;
 	ResetMatrices();
-	gstate_c.Dirty(DIRTY_ALL);
+	gstate_c_dirty(DIRTY_ALL);
 
 	nextListID = 0;
 	currentList = nullptr;
@@ -120,19 +120,19 @@ int GPUCommon::EstimatePerVertexCost() {
 	// went too fast and starts doing all the work over again).
 
 	int cost = 20;
-	if (gstate.isLightingEnabled()) {
+	if (gstate_is_lighting_enabled()) {
 		cost += 10;
 
 		for (int i = 0; i < 4; i++) {
-			if (gstate.isLightChanEnabled(i))
+			if (gstate_is_light_chan_enabled(i))
 				cost += 7;
 		}
 	}
 
-	if (gstate.getUVGenMode() != GE_TEXMAP_TEXTURE_COORDS) {
+	if (gstate_uv_gen_mode() != GE_TEXMAP_TEXTURE_COORDS) {
 		cost += 20;
 	}
-	int morphCount = gstate.getNumMorphWeights();
+	int morphCount = gstate_num_morph_weights();
 	if (morphCount > 1) {
 		cost += 5 * morphCount;
 	}
@@ -151,7 +151,7 @@ static constexpr float ramTextureContention = 1.17f;
 static constexpr bool chargeClearTime = false;
 
 int GPUCommon::EstimateFillCycles(GEPrimitiveType prim, const void *verts, const void *inds, int count, const VertexDecoder *dec, u32 vertType) const {
-	if (prim != GE_PRIM_RECTANGLES || !gstate.isModeThrough() || (vertType & GE_VTYPE_POS_MASK) != GE_VTYPE_POS_16BIT) {
+	if (prim != GE_PRIM_RECTANGLES || !gstate_is_mode_through() || (vertType & GE_VTYPE_POS_MASK) != GE_VTYPE_POS_16BIT) {
 		return 0;
 	}
 
@@ -159,22 +159,22 @@ int GPUCommon::EstimateFillCycles(GEPrimitiveType prim, const void *verts, const
 	// 222/111MHz. At 333/166 every case takes 2/3 as long.
 	struct Rate { float narrow, wide; };
 	Rate rate;
-	if (gstate.isModeClear()) {
+	if (gstate_is_mode_clear()) {
 		if (!chargeClearTime) {
 			return 0;
 		}
 		// A full-screen clear takes 0.49ms on a 16-bit framebuffer whatever it clears, 0.69ms on
 		// 8888, and 1.02ms on 8888 if depth is cleared too. Stencil is free.
-		const bool is32Bit = gstate.FrameBufFormat() == GE_FORMAT_8888;
-		const float ns = is32Bit ? (gstate.isClearModeDepthMask() ? 7.82f : 5.28f) : 3.77f;
+		const bool is32Bit = gstate_frame_buf_format() == GE_FORMAT_8888;
+		const float ns = is32Bit ? (gstate_is_clear_mode_depth_mask() ? 7.82f : 5.28f) : 3.77f;
 		rate = { ns, ns };
 	} else {
 		// A draw without texture coordinates doesn't sample the texture even if texturing is still
 		// enabled from an earlier draw.
-		if (!gstate.isTextureMapEnabled() || (vertType & GE_VTYPE_TC_MASK) == 0) {
+		if (!gstate_is_texture_map_enabled() || (vertType & GE_VTYPE_TC_MASK) == 0) {
 			return 0;
 		}
-		const u32 texAddr = gstate.getTextureAddress(0) & 0x3FFFFFFF;
+		const u32 texAddr = gstate_texture_address(0) & 0x3FFFFFFF;
 		if (!IsVideo(texAddr)) {
 			return 0;
 		}
@@ -183,7 +183,7 @@ int GPUCommon::EstimateFillCycles(GEPrimitiveType prim, const void *verts, const
 		// 128 texels wide and thrashes from 160 (a full-width sprite costs ~7.5x as much as 32-pixel
 		// strips).
 		bool is32Bit;
-		switch (gstate.getTextureFormat()) {
+		switch (gstate_texture_format()) {
 		case GE_TFMT_8888: is32Bit = true; break;
 		case GE_TFMT_5650:
 		case GE_TFMT_5551:
@@ -201,18 +201,17 @@ int GPUCommon::EstimateFillCycles(GEPrimitiveType prim, const void *verts, const
 		}
 	}
 
-	const int stride = dec->VertexSize();
+	const int stride = dec->size;
 	const int posOffset = dec->posoff;
-	const int left = gstate.getScissorX1();
-	const int top = gstate.getScissorY1();
-	const int right = gstate.getScissorX2() + 1;
-	const int bottom = gstate.getScissorY2() + 1;
+	const int left = gstate_scissor_x1();
+	const int top = gstate_scissor_y1();
+	const int right = gstate_scissor_x2() + 1;
+	const int bottom = gstate_scissor_y2() + 1;
 
-	IndexConverter conv(vertType, inds);
 	float ns = 0.0f;
 	for (int i = 0; i + 1 < count; i += 2) {
-		const s16 *p0 = (const s16 *)((const u8 *)verts + stride * conv(i) + posOffset);
-		const s16 *p1 = (const s16 *)((const u8 *)verts + stride * conv(i + 1) + posOffset);
+		const s16 *p0 = (const s16 *)((const u8 *)verts + stride * vertex_index(inds, vertType, i) + posOffset);
+		const s16 *p1 = (const s16 *)((const u8 *)verts + stride * vertex_index(inds, vertType, i + 1) + posOffset);
 		const int width = std::abs(p1[0] - p0[0]);
 		const int x0 = std::max(left, (int)std::min(p0[0], p1[0]));
 		const int x1 = std::min(right, (int)std::max(p0[0], p1[0]));
@@ -482,7 +481,7 @@ void GPUCommon::ResetMatrices() {
 		matrixVisible.tgen[i] = toFloat24(gstate.tgenMatrix[i]);
 
 	// Assume all the matrices changed, so dirty things related to them.
-	gstate_c.Dirty(DIRTY_WORLDMATRIX | DIRTY_VIEWMATRIX | DIRTY_PROJMATRIX | DIRTY_TEXMATRIX | DIRTY_FRAGMENTSHADER_STATE);
+	gstate_c_dirty(DIRTY_WORLDMATRIX | DIRTY_VIEWMATRIX | DIRTY_PROJMATRIX | DIRTY_TEXMATRIX | DIRTY_FRAGMENTSHADER_STATE);
 }
 
 u32 GPUCommon::EnqueueList(u32 listpc, u32 stall, int subIntrBase, const PspGeListArgs *args, bool head, bool *runList) {
@@ -874,7 +873,7 @@ DLResult GPUCommon::ProcessDLQueue() {
 		currentList = &list;
 
 		if (!list.started && IsValidRange(list.context, 512 * sizeof(u32))) {
-			gstate.Save((u32_le *)GetPointerWriteUnchecked(list.context));
+			gstate_save((u32_le *)GetPointerWriteUnchecked(list.context));
 		}
 		list.started = true;
 
@@ -972,11 +971,11 @@ void GPUCommon::Execute_OffsetAddr(u32 op, u32 diff) {
 }
 
 void GPUCommon::Execute_Vaddr(u32 op, u32 diff) {
-	gstate_c.vertexAddr = gstate_c.getRelativeAddress(op & 0x00FFFFFF);
+	gstate_c.vertexAddr = gstate_c_relative_address(op & 0x00FFFFFF);
 }
 
 void GPUCommon::Execute_Iaddr(u32 op, u32 diff) {
-	gstate_c.indexAddr = gstate_c.getRelativeAddress(op & 0x00FFFFFF);
+	gstate_c.indexAddr = gstate_c_relative_address(op & 0x00FFFFFF);
 }
 
 void GPUCommon::Execute_Origin(u32 op, u32 diff) {
@@ -985,7 +984,7 @@ void GPUCommon::Execute_Origin(u32 op, u32 diff) {
 }
 
 void GPUCommon::Execute_Jump(u32 op, u32 diff) {
-	const u32 target = gstate_c.getRelativeAddress(op & 0x00FFFFFC);
+	const u32 target = gstate_c_relative_address(op & 0x00FFFFFC);
 	if (!IsValidAddress(target)) {
 		ERROR_LOG(Log::G3D, "JUMP to illegal address %08x - ignoring! data=%06x", target, op & 0x00FFFFFF);
 		UpdateState(GPUSTATE_ERROR);
@@ -998,7 +997,7 @@ void GPUCommon::Execute_Jump(u32 op, u32 diff) {
 void GPUCommon::Execute_BJump(u32 op, u32 diff) {
 	if (!currentList->bboxResult) {
 		// bounding box jump.
-		const u32 target = gstate_c.getRelativeAddress(op & 0x00FFFFFC);
+		const u32 target = gstate_c_relative_address(op & 0x00FFFFFC);
 		gpuStats.perFrame.numBBOXJumps++;
 		if (IsValidAddress(target)) {
 			UpdatePC(currentList->pc, target - 4);
@@ -1011,7 +1010,7 @@ void GPUCommon::Execute_BJump(u32 op, u32 diff) {
 }
 
 void GPUCommon::Execute_Call(u32 op, u32 diff) {
-	const u32 target = gstate_c.getRelativeAddress(op & 0x00FFFFFC);
+	const u32 target = gstate_c_relative_address(op & 0x00FFFFFC);
 	if (!IsValidAddress(target)) {
 		ERROR_LOG(Log::G3D, "CALL to illegal address %08x - ignoring! data=%06x", target, op & 0x00FFFFFF);
 		if (g_Config.bIgnoreBadMemAccess) {
@@ -1144,7 +1143,7 @@ void GPUCommon::Execute_End(u32 op, u32 diff) {
 						target += currentList->pc - 4;
 						targetType = "relative";
 					} else if (behaviour == PSP_GE_SIGNAL_OJUMP) {
-						target = gstate_c.getRelativeAddress(target);
+						target = gstate_c_relative_address(target);
 						targetType = "origin";
 					}
 
@@ -1171,7 +1170,7 @@ void GPUCommon::Execute_End(u32 op, u32 diff) {
 						target += currentList->pc - 4;
 						targetType = "relative";
 					} else if (behaviour == PSP_GE_SIGNAL_OCALL) {
-						target = gstate_c.getRelativeAddress(target);
+						target = gstate_c_relative_address(target);
 						targetType = "origin";
 					}
 
@@ -1250,7 +1249,7 @@ void GPUCommon::Execute_End(u32 op, u32 diff) {
 			} else {
 				// No interrupt to wait for, so this is it.
 				if (currentList->started && IsValidRange(currentList->context, 512 * sizeof(u32))) {
-					gstate.Restore((u32_le *)GetPointerWriteUnchecked(currentList->context));
+					gstate_restore((u32_le *)GetPointerWriteUnchecked(currentList->context));
 					ReapplyGfxState();
 					// Don't restore the context again.
 					currentList->started = false;
@@ -1273,7 +1272,7 @@ void GPUCommon::Execute_End(u32 op, u32 diff) {
 // sceGeListSync on it never returns.
 void GPUCommon::CompleteFailedList(DisplayList &list) {
 	if (list.started && IsValidRange(list.context, 512 * sizeof(u32))) {
-		gstate.Restore((u32_le *)GetPointerWriteUnchecked(list.context));
+		gstate_restore((u32_le *)GetPointerWriteUnchecked(list.context));
 		ReapplyGfxState();
 		list.started = false;
 	}
@@ -1298,7 +1297,7 @@ void GPUCommon::Execute_BoundingBox(u32 op, u32 diff) {
 
 	const bool useInds = (vertType & GE_VTYPE_IDX_MASK) != 0;
 	const VertexDecoder *dec = drawEngineCommon_->GetVertexDecoder(vertType);
-	int bytesRead = (useInds ? 1 : dec->VertexSize()) * count;
+	int bytesRead = (useInds ? 1 : dec->size) * count;
 
 	if (!IsValidRange(gstate_c.vertexAddr, bytesRead)) {
 		ERROR_LOG_ONCE(boundingbox, Log::G3D, "Bad bounding box data: %06x", count);
@@ -1325,7 +1324,7 @@ void GPUCommon::Execute_BoundingBox(u32 op, u32 diff) {
 	// The PSP only seems to vary the result based on a single range of 0x100.
 	if (count > 0x200) {
 		// The second to last set of 0x100 is checked (even for odd counts.)
-		size_t skipSize = (count - 0x200) * dec->VertexSize();
+		size_t skipSize = (count - 0x200) * dec->size;
 		currentList->bboxResult = drawEngineCommon_->TestBoundingBox((const uint8_t *)control_points + skipSize, inds, 0x100, dec, vertType);
 	} else if (count > 0x100) {
 		int checkSize = count - 0x100;
@@ -1334,7 +1333,7 @@ void GPUCommon::Execute_BoundingBox(u32 op, u32 diff) {
 		// This is the normal case that pretty much always happens, the others are esoteric.
 		currentList->bboxResult = drawEngineCommon_->TestBoundingBox(control_points, inds, count, dec, vertType);
 	}
-	gstate_c.AdvanceVerts(vertType, count, bytesRead);
+	gstate_c_advance_verts(vertType, count, bytesRead);
 }
 
 void GPUCommon::Execute_MorphWeight(u32 op, u32 diff) {
@@ -1363,12 +1362,12 @@ void GPUCommon::Execute_ImmVertexAlphaPrim(u32 op, u32 diff) {
 
 	// ThrillVille does a clear with this, additional parameters found via tests.
 	// The current vtype affects how the coordinate is processed.
-	if (gstate.isModeThrough()) {
+	if (gstate_is_mode_through()) {
 		v.x = ((int)(gstate.imm_vscx & 0xFFFF) - 0x8000) / 16.0f;
 		v.y = ((int)(gstate.imm_vscy & 0xFFFF) - 0x8000) / 16.0f;
 	} else {
-		int offsetX = gstate.getOffsetX16();
-		int offsetY = gstate.getOffsetY16();
+		int offsetX = gstate_offset_x16();
+		int offsetY = gstate_offset_y16();
 		v.x = ((int)(gstate.imm_vscx & 0xFFFF) - offsetX) / 16.0f;
 		v.y = ((int)(gstate.imm_vscy & 0xFFFF) - offsetY) / 16.0f;
 	}
@@ -1378,9 +1377,9 @@ void GPUCommon::Execute_ImmVertexAlphaPrim(u32 op, u32 diff) {
 	v.v = getFloat24(gstate.imm_vtct);
 	v.uv_w = getFloat24(gstate.imm_vtcq);
 	v.color0_32 = (gstate.imm_cv & 0xFFFFFF) | (gstate.imm_ap << 24);
-	// TODO: When !gstate.isModeThrough(), direct fog coefficient (0 = entirely fog), ignore fog flag (also GE_IMM_FOG.)
+	// TODO: When !gstate_is_mode_through(), direct fog coefficient (0 = entirely fog), ignore fog flag (also GE_IMM_FOG.)
 	v.fog = (gstate.imm_fc & 0xFF) / 255.0f;
-	// TODO: Apply if gstate.isUsingSecondaryColor() && !gstate.isModeThrough(), ignore lighting flag.
+	// TODO: Apply if gstate_is_using_secondary_color() && !gstate_is_mode_through(), ignore lighting flag.
 	v.color1_32 = gstate.imm_scv & 0xFFFFFF;
 	if (prim != GE_PRIM_KEEP_PREVIOUS) {
 		immPrim_ = (GEPrimitiveType)prim;
@@ -1419,25 +1418,25 @@ void GPUCommon::FlushImm() {
 	VirtualFramebuffer *vfb = nullptr;
 	if (framebufferManager_) {
 		bool changed;
-		vfb = framebufferManager_->SetRenderFrameBuffer(gstate_c.IsDirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
+		vfb = framebufferManager_->SetRenderFrameBuffer(gstate_c_is_dirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
 	}
 	if (vfb) {
 		CheckDepthUsage(vfb);
 	}
 
 	bool antialias = (immFlags_ & GE_IMM_ANTIALIAS) != 0;
-	bool prevAntialias = gstate.isAntiAliasEnabled();
+	bool prevAntialias = gstate_is_anti_alias_enabled();
 	bool shading = (immFlags_ & GE_IMM_SHADING) != 0;
-	bool prevShading = gstate.getShadeMode() == GE_SHADE_GOURAUD;
+	bool prevShading = gstate_shade_mode() == GE_SHADE_GOURAUD;
 	bool cullEnable = (immFlags_ & GE_IMM_CULLENABLE) != 0;
-	bool prevCullEnable = gstate.isCullEnabled();
+	bool prevCullEnable = gstate_is_cull_enabled();
 	int cullMode = (immFlags_ & GE_IMM_CULLFACE) != 0 ? 1 : 0;
 	bool texturing = (immFlags_ & GE_IMM_TEXTURE) != 0;
-	bool prevTexturing = gstate.isTextureMapEnabled();
+	bool prevTexturing = gstate_is_texture_map_enabled();
 	bool fog = (immFlags_ & GE_IMM_FOG) != 0;
-	bool prevFog = gstate.isFogEnabled();
+	bool prevFog = gstate_is_fog_enabled();
 	bool dither = (immFlags_ & GE_IMM_DITHER) != 0;
-	bool prevDither = gstate.isDitherEnabled();
+	bool prevDither = gstate_is_dither_enabled();
 
 	if ((immFlags_ & GE_IMM_CLIPMASK) != 0) {
 		WARN_LOG_ONCE(geimmclipvalue, Log::G3D, "Imm vertex used clip value, flags=%06x", immFlags_);
@@ -1455,7 +1454,7 @@ void GPUCommon::FlushImm() {
 		gstate.textureMapEnable = (GE_CMD_TEXTUREMAPENABLE << 24) | (int)texturing;
 		gstate.fogEnable = (GE_CMD_FOGENABLE << 24) | (int)fog;
 		gstate.ditherEnable = (GE_CMD_DITHERENABLE << 24) | (int)dither;
-		gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_UVSCALEOFFSET);
+		gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_UVSCALEOFFSET);
 	}
 
 	drawEngineCommon_->DispatchSubmitImm(immPrim_, immBuffer_, immCount_, cullMode, immFirstSent_);
@@ -1470,7 +1469,7 @@ void GPUCommon::FlushImm() {
 		gstate.textureMapEnable = (GE_CMD_TEXTUREMAPENABLE << 24) | (int)prevTexturing;
 		gstate.fogEnable = (GE_CMD_FOGENABLE << 24) | (int)prevFog;
 		gstate.ditherEnable = (GE_CMD_DITHERENABLE << 24) | (int)prevDither;
-		gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_UVSCALEOFFSET);
+		gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_UVSCALEOFFSET);
 	}
 }
 
@@ -1483,7 +1482,7 @@ void GPUCommon::FastLoadBoneMatrix(u32 target) {
 	_dbg_assert_msg_(num + 12 <= 96, "FastLoadBoneMatrix would corrupt memory");
 	const u32 mtxNum = num / 12;
 
-	gstate.FastLoadBoneMatrix(target);
+	gstate_fast_load_bone_matrix(target);
 
 	cyclesExecuted += 2 * 14;  // one to reset the counter, 12 to load the matrix, and a return.
 
@@ -1699,7 +1698,7 @@ void GPUCommon::InterruptEnd(int listid) {
 	// TODO: Unless the signal handler could change it?
 	if (dl.state == PSP_GE_DL_STATE_COMPLETED || dl.state == PSP_GE_DL_STATE_NONE) {
 		if (dl.started && IsValidRange(dl.context, 512 * sizeof(u32))) {
-			gstate.Restore((u32_le *)GetPointerWriteUnchecked(dl.context));
+			gstate_restore((u32_le *)GetPointerWriteUnchecked(dl.context));
 			ReapplyGfxState();
 		}
 		// Make sure the list isn't still queued since it's now completed.
@@ -1735,22 +1734,22 @@ void GPUCommon::SyncEnd(GPUSyncType waitType, int listid, bool wokeThreads) {
 }
 
 void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
-	u32 srcBasePtr = gstate.getTransferSrcAddress();
-	u32 srcStride = gstate.getTransferSrcStride();
+	u32 srcBasePtr = gstate_transfer_src_address();
+	u32 srcStride = gstate_transfer_src_stride();
 
-	u32 dstBasePtr = gstate.getTransferDstAddress();
-	u32 dstStride = gstate.getTransferDstStride();
+	u32 dstBasePtr = gstate_transfer_dst_address();
+	u32 dstStride = gstate_transfer_dst_stride();
 
-	int srcX = gstate.getTransferSrcX();
-	int srcY = gstate.getTransferSrcY();
+	int srcX = gstate_transfer_src_x();
+	int srcY = gstate_transfer_src_y();
 
-	int dstX = gstate.getTransferDstX();
-	int dstY = gstate.getTransferDstY();
+	int dstX = gstate_transfer_dst_x();
+	int dstY = gstate_transfer_dst_y();
 
-	int width = gstate.getTransferWidth();
-	int height = gstate.getTransferHeight();
+	int width = gstate_transfer_width();
+	int height = gstate_transfer_height();
 
-	int bpp = gstate.getTransferBpp();
+	int bpp = gstate_transfer_bpp();
 
 	DEBUG_LOG(Log::G3D, "Block transfer: %08x/%x -> %08x/%x, %ix%ix%i (%i,%i)->(%i,%i)", srcBasePtr, srcStride, dstBasePtr, dstStride, width, height, bpp, srcX, srcY, dstX, dstY);
 	gpuStats.perFrame.numBlockTransfers++;
@@ -2024,47 +2023,47 @@ void GPUCommon::UpdateMatrixProducts() {
 	// We clean the dirty flags at the end.
 
 	// Compute any dirty product matrices.
-	if (gstate_c.IsDirty(DIRTY_VIEW_PROJ_MATRIX)) {
+	if (gstate_c_is_dirty(DIRTY_VIEW_PROJ_MATRIX)) {
 		Mat4x3F32 view(gstate.viewMatrix);
 		Mat4F32 proj(gstate.projMatrix);
 		Mul4x3By4x4(view, proj).Store(gstate_c.viewproj);
 	}
 
-	if (gstate_c.IsDirty(DIRTY_WORLD_VIEW_PROJ_MATRIX)) {
+	if (gstate_c_is_dirty(DIRTY_WORLD_VIEW_PROJ_MATRIX)) {
 		Mat4x3F32 world(gstate.worldMatrix);
 		Mat4F32 viewproj(gstate_c.viewproj);
 		Mul4x3By4x4(world, viewproj).Store(gstate_c.worldviewproj);
 	}
 
-	if (gstate_c.IsDirty(DIRTY_CULL_MATRIX)) {
+	if (gstate_c_is_dirty(DIRTY_CULL_MATRIX)) {
 		// Modify the transform matrix to take the viewport into account before culling. This is not necessary
 		// for most games, but there are games that rely on outside-viewport draws (such as Dante's Inferno)'s post
 		// processing effects, and we don't want to cull those.
 		// Potentially we should cache this transform matrix too, but hopefully this is not a bottleneck.
 		// I guess we could also do this directly when computing worldviewproj...
 
-		const float vpXCenter = gstate.getViewportXCenter();
-		const float vpYCenter = gstate.getViewportYCenter();
-		const float vpXScale = gstate.getViewportXScale();
-		const float vpYScale = gstate.getViewportYScale();
-		const int scissorX2 = gstate.getScissorX2();
-		const int scissorY2 = gstate.getScissorY2();
+		const float vpXCenter = gstate_viewport_x_center();
+		const float vpYCenter = gstate_viewport_y_center();
+		const float vpXScale = gstate_viewport_x_scale();
+		const float vpYScale = gstate_viewport_y_scale();
+		const int scissorX2 = gstate_scissor_x2();
+		const int scissorY2 = gstate_scissor_y2();
 
 		// Check for weird scaling that can make graphics extend beyond the viewport.
 		// NOTE: These checks are not bullet proof.
 		if (vpXCenter != 2048.0f || vpYCenter != 2048.0f || vpXScale < ((scissorX2 + 1) >> 1) || fabsf(vpYScale) < ((scissorY2 + 1) >> 1)) {
 			// Note that the PSP does not clip against the viewport.
-			const Vec2f baseOffset = Vec2f(gstate.getOffsetX(), gstate.getOffsetY());
+			const Vec2f baseOffset = Vec2f(gstate_offset_x(), gstate_offset_y());
 			// Region1 (rate) is used as an X1/Y1 here, matching PSP behavior. ???
-			_dbg_assert_(gstate.getRegionX1() != 0x100);
-			_dbg_assert_(gstate.getRegionY1() != 0x100);
-			Vec2f minOffset = baseOffset + Vec2f(std::max(gstate.getRegionX1(), gstate.getScissorX1()), std::max(gstate.getRegionY1(), gstate.getScissorY1()));
-			Vec2f maxOffset = baseOffset + Vec2f(std::min(gstate.getRegionX2(), gstate.getScissorX2()), std::min(gstate.getRegionY2(), gstate.getScissorY2()));
+			_dbg_assert_(gstate_region_x1() != 0x100);
+			_dbg_assert_(gstate_region_y1() != 0x100);
+			Vec2f minOffset = baseOffset + Vec2f(std::max(gstate_region_x1(), gstate_scissor_x1()), std::max(gstate_region_y1(), gstate_scissor_y1()));
+			Vec2f maxOffset = baseOffset + Vec2f(std::min(gstate_region_x2(), gstate_scissor_x2()), std::min(gstate_region_y2(), gstate_scissor_y2()));
 
 			// Now let's apply the viewport to our scissor/region + offset range.
-			Vec2f inverseViewportScale = Vec2f(1.0f / gstate.getViewportXScale(), 1.0f / gstate.getViewportYScale());
-			Vec2f minViewport = (minOffset - Vec2f(gstate.getViewportXCenter(), gstate.getViewportYCenter())) * inverseViewportScale;
-			Vec2f maxViewport = (maxOffset - Vec2f(gstate.getViewportXCenter(), gstate.getViewportYCenter())) * inverseViewportScale;
+			Vec2f inverseViewportScale = Vec2f(1.0f / gstate_viewport_x_scale(), 1.0f / gstate_viewport_y_scale());
+			Vec2f minViewport = (minOffset - Vec2f(gstate_viewport_x_center(), gstate_viewport_y_center())) * inverseViewportScale;
+			Vec2f maxViewport = (maxOffset - Vec2f(gstate_viewport_x_center(), gstate_viewport_y_center())) * inverseViewportScale;
 
 			Vec2f viewportInvSize = Vec2f(1.0f / (maxViewport.x - minViewport.x), 1.0f / (maxViewport.y - minViewport.y));
 
@@ -2087,16 +2086,16 @@ void GPUCommon::UpdateMatrixProducts() {
 
 		// Now, check the Z range. If the viewport matches the limits of Z, we can avoid the need to do near clipping in many cases
 		// since the host hardware will take care of it automatically.
-		const float absZScale = fabsf(gstate.getViewportZScale());
-		const float zCenter = gstate.getViewportZCenter();
-		const float zMin = gstate.getDepthRangeMin();
+		const float absZScale = fabsf(gstate_viewport_z_scale());
+		const float zCenter = gstate_viewport_z_center();
+		const float zMin = gstate_depth_range_min();
 		const float frontPlane = zCenter - absZScale;
 		if (frontPlane == zMin || frontPlane == zMin + 1.0f) {
 			gstate_c.viewportNearPlaneMatchesOutput = true;
 		}
 	}
 	// It's just a bit operation, cheaper to clean all three together.
-	gstate_c.Clean(DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
+	gstate_c_clean(DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
 }
 
 bool gpu_memory_copy(u32 dest, u32 src, int size) {
@@ -2238,17 +2237,26 @@ bool gpu_busy() {
 }
 
 void gpu_save_context(u32 *context) {
-	gstate.Save((u32_le *)context);
+	gstate_save((u32_le *)context);
 }
 
 void gpu_restore_context(const u32 *context) {
 	if (context)
-		gstate.Restore((const u32_le *)context);
+		gstate_restore((const u32_le *)context);
 	gpu->ReapplyGfxState();
 }
 
 bool gpu_get_matrix(int type, u32 *matrix) {
 	return gpu->GetMatrix24((GEMatrixType)type, (u32_le *)matrix, 0);
+}
+
+bool gpu_get_matrix_commands(int type, u32 *matrix, u32 command) {
+	return gpu && gpu->GetMatrix24((GEMatrixType)type, (u32_le *)matrix, command);
+}
+
+void gpu_reset_matrices() {
+	if (gpu)
+		gpu->ResetMatrices();
 }
 
 u32 gpu_get_command(int cmd) {
@@ -2306,7 +2314,7 @@ void gpu_psp_frame() {
 
 void gpu_state_do_state(PointerWrap *p) {
 	STATE_DO(p, gstate);
-	gstate_c.DoState(p);
+	gstate_c_do_state(p);
 }
 
 void gpu_do_state(PointerWrap *p) {
@@ -2347,7 +2355,7 @@ bool gpu_video_read_planes(gpu_video_t *video, u8 *pixels, int stride) {
 	const bool copied = draw->ReadVideoPlanes((Draw::Texture *)video, pixels, stride);
 	draw->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
 	gpu->GetFramebufferManagerCommon()->RebindFramebuffer("Tiled video CPU access");
-	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
+	gstate_c_dirty(DIRTY_ALL_RENDER_STATE);
 	draw->EndVideoMemoryAccess(temporaryFrame);
 	if (copied)
 		++gpuStats.perFrame.numVideoReadbacks;

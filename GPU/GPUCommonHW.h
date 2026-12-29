@@ -3,6 +3,7 @@
 #include <string>
 
 #include "GPUCommon.h"
+#include "GPU/Common/ShaderCommon.h"
 
 class StringWriter;
 

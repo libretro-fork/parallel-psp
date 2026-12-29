@@ -60,7 +60,7 @@ public:
 		if (boundDepal_ != depal) {
 			boundDepal_ = depal;
 			boundDepalSmoothed_ = smooth;
-			gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE);
+			gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 		}
 	}
 

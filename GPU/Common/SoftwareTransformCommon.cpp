@@ -82,7 +82,7 @@ static void RotateUV(TransformedVertex v[4]) {
 }
 
 static bool ShouldApplySpriteBorderFix(const GEState &gstate) {
-	return gstate.isMagnifyFilteringEnabled() && gstate.isAlphaBlendEnabled() && gstate.getBlendFuncA() != GE_SRCBLEND_FIXA && gstate.isTextureAlphaUsed();
+	return gstate_is_magnify_filtering_enabled() && gstate_is_alpha_blend_enabled() && gstate_blend_func_a() != GE_SRCBLEND_FIXA && gstate_is_texture_alpha_used();
 }
 
 // Clears on the PSP are best done by drawing a series of vertical strips
@@ -131,12 +131,12 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 	_dbg_assert_(prim != GE_PRIM_KEEP_PREVIOUS && prim != GE_PRIM_TRIANGLE_FAN && prim != GE_PRIM_TRIANGLE_STRIP && prim != GE_PRIM_LINE_STRIP);
 
 	const bool throughmode = (vertType & GE_VTYPE_THROUGH_MASK) != 0;
-	const bool lmode = gstate.isUsingSecondaryColor() && gstate.isLightingEnabled();
+	const bool lmode = gstate_is_using_secondary_color() && gstate_is_lighting_enabled();
 
 	TransformedVertex *transformed = params.transformed;
 	VertexReader reader(params.decoded, decVtxFormat, vertType);
 	if (throughmode) {
-		const u32 materialAmbientRGBA = gstate.getMaterialAmbientRGBA();
+		const u32 materialAmbientRGBA = gstate_material_ambient_rgba();
 		const bool hasColor = reader.hasColor0();
 		const bool hasUV = reader.hasUV();
 
@@ -184,22 +184,22 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 		// TODO: This bleeds outside the play area in non-buffered mode. Big deal? Probably not.
 		// TODO: Allow creating a depth clear and a color draw.
 		bool reallyAClear = false;
-		if (numDecodedVerts > 1 && prim == GE_PRIM_RECTANGLES && gstate.isModeClear() && throughmode) {
-			int scissorX2 = gstate.getScissorX2() + 1;
-			int scissorY2 = gstate.getScissorY2() + 1;
+		if (numDecodedVerts > 1 && prim == GE_PRIM_RECTANGLES && gstate_is_mode_clear() && throughmode) {
+			int scissorX2 = gstate_scissor_x2() + 1;
+			int scissorY2 = gstate_scissor_y2() + 1;
 			reallyAClear = IsReallyAClear(transformed, numDecodedVerts, scissorX2, scissorY2);
 		}
 		if (params.allowClear && reallyAClear && gl_extensions.gpuVendor != GPU_VENDOR_IMGTEC) {
 			// If alpha is not allowed to be separate, it must match for both depth/stencil and color.  Vulkan requires this.
-			bool alphaMatchesColor = gstate.isClearModeColorMask() == gstate.isClearModeAlphaMask();
-			bool depthMatchesStencil = gstate.isClearModeAlphaMask() == gstate.isClearModeDepthMask();
+			bool alphaMatchesColor = gstate_is_clear_mode_color_mask() == gstate_is_clear_mode_alpha_mask();
+			bool depthMatchesStencil = gstate_is_clear_mode_alpha_mask() == gstate_is_clear_mode_depth_mask();
 			bool matchingComponents = params.allowSeparateAlphaClear || (alphaMatchesColor && depthMatchesStencil);
-			bool stencilNotMasked = !gstate.isClearModeAlphaMask() || gstate.getStencilWriteMask() == 0x00;
+			bool stencilNotMasked = !gstate_is_clear_mode_alpha_mask() || gstate_stencil_write_mask() == 0x00;
 			if (matchingComponents && stencilNotMasked) {
 				float depth = std::clamp(transformed[1].z, 0.0f, 65535.0f) / 65535.0f;
 				// Non-zero depth clears are unusual, but some drivers don't match drawn depth values to cleared values.
 				// Games sometimes expect exact matches (see #12626, for example) for equal comparisons.
-				if (!(params.everUsedEqualDepth && gstate.isClearModeDepthMask() && depth > 0.0f && depth < 1.0f)) {
+				if (!(params.everUsedEqualDepth && gstate_is_clear_mode_depth_mask() && depth > 0.0f && depth < 1.0f)) {
 					result->color = transformed[1].color0_32;
 					result->depth = depth;
 					gpuStats.perFrame.numClears++;
@@ -214,12 +214,12 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 		const float fog_end = fogVal[0];
 		const float fog_slope = fogVal[1];
 
-		const int texW = gstate.getTextureWidth(0);
-		const int texH = gstate.getTextureHeight(0);
+		const int texW = gstate_texture_width(0);
+		const int texH = gstate_texture_height(0);
 		const float widthFactor = (float)texW / (float)gstate_c.curTextureWidth;
 		const float heightFactor = (float)texH / (float)gstate_c.curTextureHeight;
 
-		const Vec4f materialAmbientRGBA = Vec4f::FromRGBA(gstate.getMaterialAmbientRGBA());
+		const Vec4f materialAmbientRGBA = Vec4f::FromRGBA(gstate_material_ambient_rgba());
 		// Okay, need to actually perform the full transform.
 		for (int index = 0; index < numDecodedVerts; index++) {
 			reader.Goto(index);
@@ -254,7 +254,7 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 
 			Vec3ByMatrix43(out, pos, gstate.worldMatrix);
 			if (reader.hasNormal()) {
-				if (gstate.areNormalsReversed()) {
+				if (gstate_are_normals_reversed()) {
 					normal = -normal;
 				}
 				Norm3ByMatrix43(worldnormal.AsArray(), normal.AsArray(), gstate.worldMatrix);
@@ -262,7 +262,7 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 			}
 
 			// Perform lighting here if enabled.
-			if (gstate.isLightingEnabled()) {
+			if (gstate_is_lighting_enabled()) {
 				float litColor0[4];
 				float litColor1[4];
 				lighter.Light(litColor0, litColor1, unlitColor.AsArray(), out, worldnormal);
@@ -292,7 +292,7 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 			}
 
 			// Perform texture coordinate generation after the transform and lighting - one style of UV depends on lights.
-			switch (gstate.getUVGenMode()) {
+			switch (gstate_uv_gen_mode()) {
 			case GE_TEXMAP_TEXTURE_COORDS:	// UV mapping
 			case GE_TEXMAP_UNKNOWN: // Seen in Riviera.  Unsure of meaning, but this works.
 				// We always prescale in the vertex decoder now.
@@ -305,7 +305,7 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 				{
 					// Projection mapping
 					Vec3f source(0.0f, 0.0f, 1.0f);
-					switch (gstate.getUVProjMode())	{
+					switch (gstate_uv_proj_mode())	{
 					case GE_PROJMAP_POSITION: // Use model space XYZ as source
 						source = pos;
 						break;
@@ -337,8 +337,8 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 					// Might not have lighting enabled, so don't use lighter.
 					const Vec3f viewDir = PSPViewDirection(gstate.viewMatrix);
 					const Vec3f worldpos(out[0], out[1], out[2]);
-					uv[0] = PSPShadeMapCoord(gstate.getUVLS0(), worldpos, worldnormal, viewDir);
-					uv[1] = PSPShadeMapCoord(gstate.getUVLS1(), worldpos, worldnormal, viewDir);
+					uv[0] = PSPShadeMapCoord(gstate_uvls0(), worldpos, worldnormal, viewDir);
+					uv[1] = PSPShadeMapCoord(gstate_uvls1(), worldpos, worldnormal, viewDir);
 					uv[2] = 1.0f;
 				}
 				break;
@@ -374,8 +374,8 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 // TODO: SIMD.
 static void ProjectVertices(const GEState &gstate, TransformedVertex *transformed, int vertexCount) {
 #if 0
-	Lin::Vec3 vpOffset(gstate.getViewportXCenter(), gstate.getViewportYCenter(), gstate.getViewportZCenter());
-	Lin::Vec3 vpScale(gstate.getViewportXScale(), gstate.getViewportYScale(), gstate.getViewportZScale());
+	Lin::Vec3 vpOffset(gstate_viewport_x_center(), gstate_viewport_y_center(), gstate_viewport_z_center());
+	Lin::Vec3 vpScale(gstate_viewport_x_scale(), gstate_viewport_y_scale(), gstate_viewport_z_scale());
 
 	for (int i = 0; i < vertexCount; i++) {
 		const float w = transformed[i].pos_w;
@@ -706,7 +706,7 @@ static SoftwareTransformAction ProjectClipAndExpand(SoftwareTransformParams &par
 
 		// We don't know the color until here, so we have to do it now, instead of in StateMapping.
 		// Might want to reconsider the order of things later...
-		if (gstate.isModeClear() && gstate.isClearModeAlphaMask()) {
+		if (gstate_is_mode_clear() && gstate_is_clear_mode_alpha_mask()) {
 			result->setStencil = true;
 			if (vertexCount > 1) {
 				// Take the bottom right alpha value of the first rect as the stencil value.
@@ -759,7 +759,7 @@ static SoftwareTransformAction ProjectClipAndExpand(SoftwareTransformParams &par
 
 		// Let's go look for pixel mapping.
 		const bool flat = ((u32)params.clipInfoFlags & ((u32)(ClipInfoFlags::Valid | ClipInfoFlags::FlatZ))) == (u32)(ClipInfoFlags::Valid | ClipInfoFlags::FlatZ);
-		const bool lookForPixelMapping = flat && gstate.isMagnifyFilteringEnabled() && g_Config.bSmart2DTexFiltering;
+		const bool lookForPixelMapping = flat && gstate_is_magnify_filtering_enabled() && g_Config.bSmart2DTexFiltering;
 
 		// TODO: We should probably take uv scale into account?
 		const float uScale = gstate_c.curTextureWidth;
@@ -827,7 +827,7 @@ static SoftwareTransformAction ProjectClipAndExpand(SoftwareTransformParams &par
 			u16 *newInds = inds + vertexCount;
 			u16 *indsOut = newInds;
 
-			if (gstate.isDepthClipEnabled()) {
+			if (gstate_is_depth_clip_enabled()) {
 				const u16 *indsIn = (const u16 *)inds;
 				int newIndexCount = 0;
 				ClipTrianglesAgainstNearPlane(transformed, numDecodedVerts, 65536, inds, vertexCount, indsOut, newIndexCount, 65336, &result->stats);
@@ -874,14 +874,14 @@ static SoftwareTransformAction ProjectClipAndExpand(SoftwareTransformParams &par
 			// We could be aggressive and clamp every individual vertex, but this takes the safer (but not 100% safe) route and only clamps vertices
 			// that are part of a triangle where all three are beyond the same plane.
 
-			const int maxZInt = gstate.getDepthRangeMax();
+			const int maxZInt = gstate_depth_range_max();
 			// float maxZ = maxZInt / 65535.0f;
-			const int minZInt = gstate.getDepthRangeMin();
+			const int minZInt = gstate_depth_range_min();
 			// float minZ = minZInt / 65535.0f;
 			// We only need to clamp if minZ and maxZ aren't at the extreme in each direction, as otherwise
 			// minZ and maxZ will cut things off.
 
-			if (gstate.isDepthClipEnabled() && (minZInt == 0 || maxZInt == 65535)) {
+			if (gstate_is_depth_clip_enabled() && (minZInt == 0 || maxZInt == 65535)) {
 				for (int i = 0; i < drawIndexCount - 2; i += 3) {
 					TransformedVertex &v0 = transformed[newInds[i]];
 					TransformedVertex &v1 = transformed[newInds[i + 1]];
@@ -923,7 +923,7 @@ static SoftwareTransformAction ProjectClipAndExpand(SoftwareTransformParams &par
 		_dbg_assert_(false);
 	}
 
-	if (gstate.isModeClear()) {
+	if (gstate_is_mode_clear()) {
 		gpuStats.perFrame.numClears++;
 	}
 
@@ -1330,18 +1330,18 @@ u32 NormalizeVertices(SimpleVertex *sverts, u8 *bufPtr, const u8 *inPtr, int low
 	// Actually if software transform is off, we could enforce it in the vertex decoder lookup before calling this,
 	// avoiding having to implement it again below.
 	const int count = upperBound + 1 - lowerBound;
-	dec->DecodeVerts(bufPtr, inPtr + lowerBound * dec->VertexSize(), &uvScale, count);
+	vertex_decoder_decode(dec, bufPtr, inPtr + lowerBound * dec->size, &uvScale, count);
 
 	// OK, morphing eliminated but bones still remain to be taken care of.
 	// Let's do a partial software transform where we only do skinning.
 
-	VertexReader reader(bufPtr, dec->GetDecVtxFmt(), vertType);
+	VertexReader reader(bufPtr, dec->decFmt, vertType);
 
 	const u8 defaultColor[4] = {
-		(u8)gstate.getMaterialAmbientR(),
-		(u8)gstate.getMaterialAmbientG(),
-		(u8)gstate.getMaterialAmbientB(),
-		(u8)gstate.getMaterialAmbientA(),
+		(u8)gstate_material_ambient_r(),
+		(u8)gstate_material_ambient_g(),
+		(u8)gstate_material_ambient_b(),
+		(u8)gstate_material_ambient_a(),
 	};
 
 	// Let's have two separate loops, one for non skinning and one for skinning.
@@ -1426,19 +1426,19 @@ u32 NormalizeVertices(SimpleVertex *sverts, u8 *bufPtr, const u8 *inPtr, int low
 
 // clip space to screen space
 static Vec3f ClipToScreen(const Vec4f& coords) {
-	float xScale = gstate.getViewportXScale();
-	float xCenter = gstate.getViewportXCenter();
-	float yScale = gstate.getViewportYScale();
-	float yCenter = gstate.getViewportYCenter();
-	float zScale = gstate.getViewportZScale();
-	float zCenter = gstate.getViewportZCenter();
+	float xScale = gstate_viewport_x_scale();
+	float xCenter = gstate_viewport_x_center();
+	float yScale = gstate_viewport_y_scale();
+	float yCenter = gstate_viewport_y_center();
+	float zScale = gstate_viewport_z_scale();
+	float zCenter = gstate_viewport_z_center();
 
 	float x = coords.x * xScale / coords.w + xCenter;
 	float y = coords.y * yScale / coords.w + yCenter;
 	float z = coords.z * zScale / coords.w + zCenter;
 
 	// 16 = 0xFFFF / 4095.9375
-	return Vec3f(x * 16 - gstate.getOffsetX16(), y * 16 - gstate.getOffsetY16(), z);
+	return Vec3f(x * 16 - gstate_offset_x16(), y * 16 - gstate_offset_y16(), z);
 }
 
 static Vec3f ScreenToDrawing(const Vec3f& coords) {

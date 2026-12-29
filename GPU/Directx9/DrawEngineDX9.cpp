@@ -206,7 +206,7 @@ HRESULT DrawEngineDX9::SetupDecFmtForDraw(const DecVtxFormat &decFmt, u32 pspFmt
 
 		// POSITION
 		// Always
-		VertexAttribSetup(VertexElement, DecVtxFormat::PosFmt(), decFmt.posoff, D3DDECLUSAGE_POSITION, 0);
+		VertexAttribSetup(VertexElement, DEC_FLOAT_3, decFmt.posoff, D3DDECLUSAGE_POSITION, 0);
 		VertexElement++;
 
 		// End
@@ -240,11 +240,11 @@ void DrawEngineDX9::BeginFrame() {
 void DrawEngineDX9::Invalidate(InvalidationCallbackFlags flags) {
 	if (flags & InvalidationCallbackFlags::COMMAND_BUFFER_STATE) {
 		// D3D9 constant registers and render state are shared with thin3d draws.
-		gstate_c.Dirty(DIRTY_ALL_UNIFORMS | DIRTY_ALL_RENDER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
+		gstate_c_dirty(DIRTY_ALL_UNIFORMS | DIRTY_ALL_RENDER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 		if (textureCache_) textureCache_->ForgetLastTexture();
 	}
 	if (flags & InvalidationCallbackFlags::RENDER_PASS_STATE) {
-		gstate_c.Dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
+		gstate_c_dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 	}
 }
 
@@ -259,7 +259,7 @@ void DrawEngineDX9::Flush() {
 	GEPrimitiveType prim = prevPrim_;
 
 	// Always use software for flat shading to fix the provoking index.
-	bool useHWTransform = CanUseHardwareTransform(prim) && gstate.getShadeMode() != GE_SHADE_FLAT;
+	bool useHWTransform = CanUseHardwareTransform(prim) && gstate_shade_mode() != GE_SHADE_FLAT;
 	if (clipInfoFlags_ & ClipInfoFlags::Valid) {
 		if (clipInfoFlags_ & ClipInfoFlags::SoftClipCull) {
 			useHWTransform = false;
@@ -268,16 +268,16 @@ void DrawEngineDX9::Flush() {
 	if (clipInfoFlags_ != lastClipInfoFlags_) {
 		ClipInfoFlags changed = (ClipInfoFlags)((u32)clipInfoFlags_ ^ (u32)lastClipInfoFlags_);
 		if (changed & (ClipInfoFlags::DepthClampFragment | ClipInfoFlags::MinMaxZDiscard)) {
-			gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
+			gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
 		}
 		if (changed & ClipInfoFlags::FlatZ) {
-			gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
+			gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 		}
 		lastClipInfoFlags_ = clipInfoFlags_;
 	}
 
 	if (useHWTransform != lastUseHwTransform_) {
-		gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
+		gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
 		lastUseHwTransform_ = useHWTransform;
 	}
 
@@ -291,47 +291,47 @@ void DrawEngineDX9::Flush() {
 		gpuStats.perFrame.numVertsDrawn += vertexCount;
 
 		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
-		if (gstate.isModeThrough()) {
-			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate.getMaterialAmbientA() == 255);
+		if (gstate_is_mode_through()) {
+			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate_material_ambient_a() == 255);
 		} else {
-			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate.getMaterialAmbientA() == 255) && (!gstate.isLightingEnabled() || gstate.getAmbientA() == 255);
+			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate_material_ambient_a() == 255) && (!gstate_is_lighting_enabled() || gstate_ambient_a() == 255);
 		}
 
-		if (gstate_c.IsDirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate.isModeClear() && gstate.isTextureMapEnabled()) {
-			gstate_c.Clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
+		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
+			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 			TextureApplyResult textureResult = textureCache_->ApplyTexture(true);
 			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & ClipInfoFlags::FlatZ, false);
-		} else if (gstate.getTextureAddress(0) == (gstate.getFrameBufRawAddress() | 0x04000000)) {
+		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
 			// This catches the case of clearing a texture. (#10957)
-			gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
+			gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 		}
 
 		// Need to ApplyDrawState after ApplyTexture because depal can launch a render pass and that wrecks the state.
 		ApplyDrawState(prim);
 		ApplyDrawStateLate(false, 0);
-		VSShader *vshader = shaderManager_->ApplyShader(true, dec_->VertexType(), pipelineState_, clipInfoFlags_, false, framebufferManager_->UseBufferedRendering());
+		VSShader *vshader = shaderManager_->ApplyShader(true, dec_->fmt_, pipelineState_, clipInfoFlags_, false, framebufferManager_->UseBufferedRendering());
 		if (!vshader) {
 			goto bail;
 		}
 		ComPtr<IDirect3DVertexDeclaration9> declaration;
-		if (FAILED(SetupDecFmtForDraw(dec_->GetDecVtxFmt(), dec_->VertexType(), &declaration))) {
+		if (FAILED(SetupDecFmtForDraw(dec_->decFmt, dec_->fmt_, &declaration))) {
 			goto bail;
 		}
 		device_->SetVertexDeclaration(declaration.Get());
 		const D3DPRIMITIVETYPE nativePrim = d3d_prim[prim];
-		Submit(nativePrim, decoded_, useElements ? maxIndex + 1 : vertexCount, dec_->GetDecVtxFmt().stride, useElements ? decIndex_ : nullptr, vertexCount);
+		Submit(nativePrim, decoded_, useElements ? maxIndex + 1 : vertexCount, dec_->decFmt.stride, useElements ? decIndex_ : nullptr, vertexCount);
 		if (useDepthRaster_) {
-			DepthRasterSubmitRaw(prim, dec_, dec_->VertexType(), vertexCount);
+			DepthRasterSubmitRaw(prim, dec_, dec_->fmt_, vertexCount);
 		}
 	} else {
 		DecodeVerts(dec_, decoded_);
 		int vertexCount = DecodeInds();
 
 		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
-		if (gstate.isModeThrough()) {
-			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate.getMaterialAmbientA() == 255);
+		if (gstate_is_mode_through()) {
+			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate_material_ambient_a() == 255);
 		} else {
-			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate.getMaterialAmbientA() == 255) && (!gstate.isLightingEnabled() || gstate.getAmbientA() == 255);
+			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate_material_ambient_a() == 255) && (!gstate_is_lighting_enabled() || gstate_ambient_a() == 255);
 		}
 
 		prim = IndexGenerator::GeneralPrim((GEPrimitiveType)drawInds_[0].prim);
@@ -339,7 +339,7 @@ void DrawEngineDX9::Flush() {
 
 
 		u16 *inds = decIndex_;
-		if (gstate.getShadeMode() == GE_SHADE_FLAT) {
+		if (gstate_shade_mode() == GE_SHADE_FLAT) {
 			// We need to rotate the index buffer to simulate a different provoking vertex.
 			// We do this before line expansion etc.
 			IndexBufferProvokingLastToFirst(prim, inds, vertexCount);
@@ -354,14 +354,14 @@ void DrawEngineDX9::Flush() {
 
 		bool textureNeedsApply = false;
 		TextureApplyResult textureResult;
-		if (gstate_c.IsDirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate.isModeClear() && gstate.isTextureMapEnabled()) {
-			gstate_c.Clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
+		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
+			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 			gstate_c.dstSquared = false;
 			textureResult = textureCache_->ApplyTexture(true);
 			textureNeedsApply = true;
-		} else if (gstate.getTextureAddress(0) == (gstate.getFrameBufRawAddress() | 0x04000000)) {
+		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
 			// This catches the case of clearing a texture. (#10957)
-			gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
+			gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 		}
 
 		SoftwareTransformResult result{};
@@ -374,7 +374,7 @@ void DrawEngineDX9::Flush() {
 		params.allowSeparateAlphaClear = false;  // D3D9 doesn't support separate alpha clears
 		params.clipInfoFlags = clipInfoFlags_;
 
-		const SoftwareTransformAction action = RunSoftwareTransform(params, prim, dec_->VertexType(), dec_->GetDecVtxFmt(), numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, inds, RemainingIndices(inds), &result);
+		const SoftwareTransformAction action = RunSoftwareTransform(params, prim, dec_->fmt_, dec_->decFmt, numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, inds, RemainingIndices(inds), &result);
 
 		// TODO: This should be after BuildDrawingParams!
 		if (textureNeedsApply) {
@@ -386,7 +386,7 @@ void DrawEngineDX9::Flush() {
 		ApplyDrawStateLate(result.setStencil, result.stencilValue);
 
 		if (action == SW_DRAW_INDEXED) {
-			VSShader *vshader = shaderManager_->ApplyShader(false, dec_->VertexType(), pipelineState_, clipInfoFlags_, result.pixelMapped, framebufferManager_->UseBufferedRendering());
+			VSShader *vshader = shaderManager_->ApplyShader(false, dec_->fmt_, pipelineState_, clipInfoFlags_, result.pixelMapped, framebufferManager_->UseBufferedRendering());
 			if (!vshader) {
 				goto bail;
 			}
@@ -399,18 +399,18 @@ void DrawEngineDX9::Flush() {
 
 			Draw::Aspect clearFlag = Draw::Aspect::NO_BIT;
 
-			if (gstate.isClearModeColorMask()) clearFlag |= Draw::Aspect::COLOR_BIT;
-			if (gstate.isClearModeAlphaMask()) clearFlag |= Draw::Aspect::STENCIL_BIT;
-			if (gstate.isClearModeDepthMask()) clearFlag |= Draw::Aspect::DEPTH_BIT;
+			if (gstate_is_clear_mode_color_mask()) clearFlag |= Draw::Aspect::COLOR_BIT;
+			if (gstate_is_clear_mode_alpha_mask()) clearFlag |= Draw::Aspect::STENCIL_BIT;
+			if (gstate_is_clear_mode_depth_mask()) clearFlag |= Draw::Aspect::DEPTH_BIT;
 
 			uint8_t clearStencil = clearColor >> 24;
 			draw_->Clear(clearFlag, clearColor, clearDepth, clearStencil);
 
-			if (gstate_c.Use(GPU_USE_CLEAR_RAM_HACK) && gstate.isClearModeColorMask() && (gstate.isClearModeAlphaMask() || gstate_c.framebufFormat == GE_FORMAT_565)) {
-				int scissorX1 = gstate.getScissorX1();
-				int scissorY1 = gstate.getScissorY1();
-				int scissorX2 = gstate.getScissorX2() + 1;
-				int scissorY2 = gstate.getScissorY2() + 1;
+			if (gstate_c_use(GPU_USE_CLEAR_RAM_HACK) && gstate_is_clear_mode_color_mask() && (gstate_is_clear_mode_alpha_mask() || gstate_c.framebufFormat == GE_FORMAT_565)) {
+				int scissorX1 = gstate_scissor_x1();
+				int scissorY1 = gstate_scissor_y1();
+				int scissorX2 = gstate_scissor_x2() + 1;
+				int scissorY2 = gstate_scissor_y2() + 1;
 				framebufferManager_->ApplyClearToMemory(scissorX1, scissorY1, scissorX2, scissorY2, clearColor);
 			}
 		}

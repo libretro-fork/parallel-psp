@@ -85,6 +85,10 @@ void gpu_save_context(u32 *context);
 void gpu_restore_context(const u32 *context);
 /* As the game sees them. False for no GE_MTX_*. */
 bool gpu_get_matrix(int type, u32 *matrix);
+/* The same with what makes them commands. False without a GPU, too. */
+bool gpu_get_matrix_commands(int type, u32 *matrix, u32 command);
+/* The game sees those of gstate again. */
+void gpu_reset_matrices(void);
 u32 gpu_get_command(int cmd);
 int gpu_get_stack(int index, u32 stack);
 u32 gpu_set_address_translation(u32 value);

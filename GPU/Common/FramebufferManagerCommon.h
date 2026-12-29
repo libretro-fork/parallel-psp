@@ -33,6 +33,7 @@
 #include "Core/Config.h"
 #include "Core/Config.h"
 #include "GPU/GPU.h"
+#include "GPU/GPUState.h"
 #include "GPU/GPUDefinitions.h"
 #include "GPU/ge_constants.h"
 #include "GPU/Common/Draw2D.h"
@@ -207,8 +208,6 @@ struct FramebufferHeuristicParams {
 	int16_t scissorBottom;
 };
 
-struct GEState;
-extern GEState gstate;
 
 void GetFramebufferHeuristicInputs(FramebufferHeuristicParams *params, const GEState &gstate);
 

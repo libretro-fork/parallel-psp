@@ -1,0 +1,399 @@
+/* Copyright (c) 2026- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
+
+
+#pragma once
+
+/* Four floats at once, with SSE2, NEON, LSX or without any, and four integers. What reads or writes eight bits a lane may touch eight bytes. */
+
+#include <math.h>
+#include <retro_inline.h>
+
+#include "ppsspp_config.h"
+
+#include "Common/CommonTypes.h"
+#include "Common/Math/SIMDHeaders.h"
+
+#if PPSSPP_ARCH(SSE2)
+
+typedef __m128 v4f;
+
+static INLINE v4f v4f_zero(void) { return _mm_setzero_ps(); }
+static INLINE v4f v4f_splat(float x) { return _mm_set1_ps(x); }
+static INLINE v4f v4f_set(float x, float y, float z, float w) { return _mm_setr_ps(x, y, z, w); }
+static INLINE v4f v4f_load(const float *src) { return _mm_loadu_ps(src); }
+static INLINE void v4f_store(float *dst, v4f v) { _mm_storeu_ps(dst, v); }
+static INLINE v4f v4f_add(v4f a, v4f b) { return _mm_add_ps(a, b); }
+static INLINE v4f v4f_mul(v4f a, v4f b) { return _mm_mul_ps(a, b); }
+static INLINE float v4f_lane3(v4f v) { return _mm_cvtss_f32(_mm_shuffle_ps(v, v, _MM_SHUFFLE(3, 3, 3, 3))); }
+#define v4f_mul_lane(a, b, lane) _mm_mul_ps(a, _mm_shuffle_ps(b, b, _MM_SHUFFLE(lane, lane, lane, lane)))
+
+static INLINE void v4f_store3(float *dst, v4f v)
+{
+	_mm_storel_pd((double *)dst, _mm_castps_pd(v));
+	_mm_store_ss(dst + 2, _mm_shuffle_ps(v, v, _MM_SHUFFLE(2, 2, 2, 2)));
+}
+
+static INLINE v4f v4f_from_u8(const u8 *src)
+{
+	const __m128i zero = _mm_setzero_si128();
+	s32 bits;
+
+	memcpy(&bits, src, sizeof(bits));
+	return _mm_cvtepi32_ps(_mm_unpacklo_epi16(_mm_unpacklo_epi8(_mm_cvtsi32_si128(bits), zero), zero));
+}
+
+static INLINE v4f v4f_from_s8(const s8 *src)
+{
+	__m128i v;
+	s32 bits;
+
+	memcpy(&bits, src, sizeof(bits));
+	v = _mm_cvtsi32_si128(bits);
+	v = _mm_unpacklo_epi8(v, v);
+	return _mm_cvtepi32_ps(_mm_srai_epi32(_mm_unpacklo_epi16(v, v), 24));
+}
+
+static INLINE v4f v4f_from_s16(const s16 *src)
+{
+	const __m128i v = _mm_loadl_epi64((const __m128i *)src);
+	return _mm_cvtepi32_ps(_mm_srai_epi32(_mm_unpacklo_epi16(v, v), 16));
+}
+
+/* Truncates, and stays within 0 and 255. */
+static INLINE void v4f_to_u8(u8 *dst, v4f v)
+{
+	const __m128i zero = _mm_setzero_si128();
+	const s32 bits     = _mm_cvtsi128_si32(_mm_packus_epi16(_mm_packs_epi32(_mm_cvttps_epi32(v), zero), zero));
+
+	memcpy(dst, &bits, sizeof(bits));
+}
+
+/* Something finite instead of infinity and NaN, not the same everywhere */
+static INLINE v4f v4f_finite(v4f v) { return clean_nan_inf_sse(v); }
+
+#elif PPSSPP_ARCH(ARM_NEON)
+
+typedef float32x4_t v4f;
+
+static INLINE v4f v4f_zero(void) { return vdupq_n_f32(0.0f); }
+static INLINE v4f v4f_splat(float x) { return vdupq_n_f32(x); }
+static INLINE v4f v4f_load(const float *src) { return vld1q_f32(src); }
+static INLINE void v4f_store(float *dst, v4f v) { vst1q_f32(dst, v); }
+static INLINE v4f v4f_add(v4f a, v4f b) { return vaddq_f32(a, b); }
+static INLINE v4f v4f_mul(v4f a, v4f b) { return vmulq_f32(a, b); }
+static INLINE float v4f_lane3(v4f v) { return vgetq_lane_f32(v, 3); }
+#define v4f_mul_lane(a, b, lane) vmulq_n_f32(a, vgetq_lane_f32(b, lane))
+
+static INLINE v4f v4f_set(float x, float y, float z, float w)
+{
+	float v[4];
+
+	v[0] = x;
+	v[1] = y;
+	v[2] = z;
+	v[3] = w;
+	return vld1q_f32(v);
+}
+
+static INLINE void v4f_store3(float *dst, v4f v)
+{
+	vst1_f32(dst, vget_low_f32(v));
+	vst1q_lane_f32(dst + 2, v, 2);
+}
+
+static INLINE v4f v4f_from_u8(const u8 *src) { return vcvtq_f32_u32(vmovl_u16(vget_low_u16(vmovl_u8(vld1_u8(src))))); }
+static INLINE v4f v4f_from_s8(const s8 *src) { return vcvtq_f32_s32(vmovl_s16(vget_low_s16(vmovl_s8(vld1_s8(src))))); }
+static INLINE v4f v4f_from_s16(const s16 *src) { return vcvtq_f32_s32(vmovl_s16(vld1_s16(src))); }
+
+static INLINE void v4f_to_u8(u8 *dst, v4f v)
+{
+	const uint16x4_t v16 = vqmovn_u32(vcvtq_u32_f32(v));
+	const u32 bits       = vget_lane_u32(vreinterpret_u32_u8(vqmovn_u16(vcombine_u16(v16, v16))), 0);
+
+	memcpy(dst, &bits, sizeof(bits));
+}
+
+static INLINE v4f v4f_finite(v4f v) { return clean_inf_and_nan_neon(v); }
+
+#elif PPSSPP_ARCH(LOONGARCH64_LSX)
+
+typedef __m128 v4f;
+
+static INLINE v4f v4f_zero(void) { return (v4f)__lsx_vreplgr2vr_w(0); }
+static INLINE v4f v4f_splat(float x) { return __lsx_vreplfr2vr_s(x); }
+static INLINE v4f v4f_load(const float *src) { return (v4f)__lsx_vld(src, 0); }
+static INLINE void v4f_store(float *dst, v4f v) { __lsx_vst((__m128i)v, dst, 0); }
+static INLINE v4f v4f_add(v4f a, v4f b) { return __lsx_vfadd_s(a, b); }
+static INLINE v4f v4f_mul(v4f a, v4f b) { return __lsx_vfmul_s(a, b); }
+#define v4f_mul_lane(a, b, lane) __lsx_vfmul_s(a, (__m128)__lsx_vreplvei_w((__m128i)(b), lane))
+
+static INLINE v4f v4f_set(float x, float y, float z, float w)
+{
+	float v[4];
+
+	v[0] = x;
+	v[1] = y;
+	v[2] = z;
+	v[3] = w;
+	return v4f_load(v);
+}
+
+static INLINE float v4f_lane3(v4f v)
+{
+	float f;
+
+	__lsx_vstelm_w((__m128i)v, &f, 0, 3);
+	return f;
+}
+
+static INLINE void v4f_store3(float *dst, v4f v)
+{
+	__lsx_vstelm_d((__m128i)v, dst, 0, 0);
+	__lsx_vstelm_w((__m128i)v, dst, 8, 2);
+}
+
+static INLINE v4f v4f_from_u8(const u8 *src)
+{
+	return __lsx_vffint_s_w(__lsx_vsllwil_wu_hu(__lsx_vsllwil_hu_bu(__lsx_vldrepl_w(src, 0), 0), 0));
+}
+
+static INLINE v4f v4f_from_s8(const s8 *src)
+{
+	return __lsx_vffint_s_w(__lsx_vsllwil_w_h(__lsx_vsllwil_h_b(__lsx_vldrepl_w(src, 0), 0), 0));
+}
+
+static INLINE v4f v4f_from_s16(const s16 *src) { return __lsx_vffint_s_w(__lsx_vsllwil_w_h(__lsx_vldrepl_d(src, 0), 0)); }
+
+static INLINE void v4f_to_u8(u8 *dst, v4f v)
+{
+	/* To signed ones first, or something negative becomes 255. */
+	const __m128i v32 = __lsx_vftintrz_w_s(v);
+	const __m128i v16 = __lsx_vssrani_h_w(v32, v32, 0);
+
+	__lsx_vstelm_w(__lsx_vssrani_bu_h(v16, v16, 0), dst, 0, 0);
+}
+
+static INLINE v4f v4f_finite(v4f v) { return clean_nan_inf_lsx(v); }
+
+#else
+
+typedef struct v4f { float v[4]; } v4f;
+
+static INLINE v4f v4f_set(float x, float y, float z, float w)
+{
+	v4f r;
+
+	r.v[0] = x;
+	r.v[1] = y;
+	r.v[2] = z;
+	r.v[3] = w;
+	return r;
+}
+
+static INLINE v4f v4f_zero(void) { return v4f_set(0.0f, 0.0f, 0.0f, 0.0f); }
+static INLINE v4f v4f_splat(float x) { return v4f_set(x, x, x, x); }
+static INLINE v4f v4f_load(const float *src) { return v4f_set(src[0], src[1], src[2], src[3]); }
+static INLINE void v4f_store(float *dst, v4f v) { memcpy(dst, v.v, sizeof(v.v)); }
+static INLINE void v4f_store3(float *dst, v4f v) { memcpy(dst, v.v, 3 * sizeof(v.v[0])); }
+static INLINE float v4f_lane3(v4f v) { return v.v[3]; }
+static INLINE v4f v4f_from_u8(const u8 *src) { return v4f_set(src[0], src[1], src[2], src[3]); }
+static INLINE v4f v4f_from_s8(const s8 *src) { return v4f_set(src[0], src[1], src[2], src[3]); }
+static INLINE v4f v4f_from_s16(const s16 *src) { return v4f_set(src[0], src[1], src[2], src[3]); }
+static INLINE v4f v4f_add(v4f a, v4f b) { return v4f_set(a.v[0] + b.v[0], a.v[1] + b.v[1], a.v[2] + b.v[2], a.v[3] + b.v[3]); }
+static INLINE v4f v4f_mul(v4f a, v4f b) { return v4f_set(a.v[0] * b.v[0], a.v[1] * b.v[1], a.v[2] * b.v[2], a.v[3] * b.v[3]); }
+#define v4f_mul_lane(a, b, lane) v4f_mul(a, v4f_splat((b).v[lane]))
+
+static INLINE void v4f_to_u8(u8 *dst, v4f v)
+{
+	int i;
+
+	for (i = 0; i < 4; i++)
+		dst[i] = v.v[i] >= 255.0f ? 255 : v.v[i] > 0.0f ? (u8)v.v[i] : 0;
+}
+
+static INLINE v4f v4f_finite(v4f v)
+{
+	int i;
+
+	for (i = 0; i < 4; i++)
+		if (!(fabs(v.v[i]) <= FLT_MAX))
+			v.v[i] = 0.0f;
+	return v;
+}
+
+#endif
+
+static INLINE v4f v4f_scale(v4f v, float x) { return v4f_mul(v, v4f_splat(x)); }
+
+/* A position by a 4x3 matrix. Reads one float past it. */
+static INLINE v4f v4f_transform_43(v4f v, const float *m)
+{
+	const v4f xy = v4f_add(v4f_mul_lane(v4f_load(m), v, 0), v4f_mul_lane(v4f_load(m + 3), v, 1));
+
+#if PPSSPP_ARCH(SSE2) || PPSSPP_ARCH(ARM_NEON)
+	return v4f_add(xy, v4f_add(v4f_mul_lane(v4f_load(m + 6), v, 2), v4f_load(m + 9)));
+#else
+	return v4f_add(v4f_add(xy, v4f_mul_lane(v4f_load(m + 6), v, 2)), v4f_load(m + 9));
+#endif
+}
+
+/* The same without what it adds, for a normal. */
+static INLINE v4f v4f_transform_33(v4f v, const float *m)
+{
+	return v4f_add(v4f_add(v4f_mul_lane(v4f_load(m), v, 0), v4f_mul_lane(v4f_load(m + 3), v, 1)), v4f_mul_lane(v4f_load(m + 6), v, 2));
+}
+
+/* Four integers. v4s_mul16() needs one that is positive and both within 16 bits; v4s_lane() a constant lane. v4s_from_rgba()
+ * takes eight bits a lane, the lowest first, and v4s_to_rgba() clamps to that. */
+#if PPSSPP_ARCH(SSE2)
+
+typedef __m128i v4s;
+
+static INLINE v4s v4s_splat(int x) { return _mm_set1_epi32(x); }
+static INLINE v4s v4s_set(int x, int y, int z, int w) { return _mm_setr_epi32(x, y, z, w); }
+static INLINE v4s v4s_load(const s32 *src) { return _mm_loadu_si128((const __m128i *)src); }
+static INLINE void v4s_store(s32 *dst, v4s v) { _mm_storeu_si128((__m128i *)dst, v); }
+static INLINE v4s v4s_add(v4s a, v4s b) { return _mm_add_epi32(a, b); }
+static INLINE v4s v4s_sub(v4s a, v4s b) { return _mm_sub_epi32(a, b); }
+static INLINE v4s v4s_mul16(v4s a, v4s b) { return _mm_madd_epi16(a, b); }
+static INLINE v4s v4s_and(v4s a, v4s b) { return _mm_and_si128(a, b); }
+#define v4s_shr(v, n) _mm_srai_epi32(v, n)
+#define v4s_shl(v, n) _mm_slli_epi32(v, n)
+#define v4s_lane(v, i) _mm_cvtsi128_si32(_mm_shuffle_epi32(v, _MM_SHUFFLE(i, i, i, i)))
+#define v4s_splat_lane(v, i) _mm_shuffle_epi32(v, _MM_SHUFFLE(i, i, i, i))
+
+static INLINE v4s v4s_select(v4s mask, v4s a, v4s b) { return _mm_or_si128(_mm_and_si128(mask, a), _mm_andnot_si128(mask, b)); }
+static INLINE v4s v4s_min(v4s a, v4s b) { return v4s_select(_mm_cmpgt_epi32(b, a), a, b); }
+static INLINE v4s v4s_max(v4s a, v4s b) { return v4s_select(_mm_cmpgt_epi32(a, b), a, b); }
+
+static INLINE v4s v4s_from_rgba(u32 rgba)
+{
+	const __m128i zero = _mm_setzero_si128();
+	return _mm_unpacklo_epi16(_mm_unpacklo_epi8(_mm_cvtsi32_si128((int)rgba), zero), zero);
+}
+
+static INLINE u32 v4s_to_rgba(v4s v)
+{
+	v = _mm_packs_epi32(v, v);
+	return (u32)_mm_cvtsi128_si32(_mm_packus_epi16(v, v));
+}
+
+/* The first three lanes of one, and the last of another */
+static INLINE v4s v4s_with_lane3(v4s v, v4s last) { return v4s_select(_mm_setr_epi32(-1, -1, -1, 0), v, last); }
+
+#elif PPSSPP_ARCH(ARM_NEON)
+
+typedef int32x4_t v4s;
+
+static INLINE v4s v4s_splat(int x) { return vdupq_n_s32(x); }
+static INLINE v4s v4s_load(const s32 *src) { return vld1q_s32(src); }
+static INLINE void v4s_store(s32 *dst, v4s v) { vst1q_s32(dst, v); }
+static INLINE v4s v4s_add(v4s a, v4s b) { return vaddq_s32(a, b); }
+static INLINE v4s v4s_sub(v4s a, v4s b) { return vsubq_s32(a, b); }
+static INLINE v4s v4s_mul16(v4s a, v4s b) { return vmulq_s32(a, b); }
+static INLINE v4s v4s_and(v4s a, v4s b) { return vandq_s32(a, b); }
+static INLINE v4s v4s_min(v4s a, v4s b) { return vminq_s32(a, b); }
+static INLINE v4s v4s_max(v4s a, v4s b) { return vmaxq_s32(a, b); }
+#define v4s_shr(v, n) vshrq_n_s32(v, n)
+#define v4s_shl(v, n) vshlq_n_s32(v, n)
+#define v4s_lane(v, i) vgetq_lane_s32(v, i)
+#define v4s_splat_lane(v, i) vdupq_n_s32(vgetq_lane_s32(v, i))
+
+static INLINE v4s v4s_set(int x, int y, int z, int w)
+{
+	s32 v[4];
+
+	v[0] = x;
+	v[1] = y;
+	v[2] = z;
+	v[3] = w;
+	return vld1q_s32(v);
+}
+
+static INLINE v4s v4s_from_rgba(u32 rgba)
+{
+	return vreinterpretq_s32_u32(vmovl_u16(vget_low_u16(vmovl_u8(vreinterpret_u8_u32(vdup_n_u32(rgba))))));
+}
+
+static INLINE u32 v4s_to_rgba(v4s v)
+{
+	const uint16x4_t v16 = vqmovun_s32(v);
+	return vget_lane_u32(vreinterpret_u32_u8(vqmovn_u16(vcombine_u16(v16, v16))), 0);
+}
+
+static INLINE v4s v4s_with_lane3(v4s v, v4s last) { return vsetq_lane_s32(vgetq_lane_s32(last, 3), v, 3); }
+
+#else
+
+typedef struct v4s { s32 v[4]; } v4s;
+
+static INLINE v4s v4s_set(int x, int y, int z, int w)
+{
+	v4s r;
+
+	r.v[0] = x;
+	r.v[1] = y;
+	r.v[2] = z;
+	r.v[3] = w;
+	return r;
+}
+
+#define V4S_EACH(name, expr) static INLINE v4s name(v4s a, v4s b) \
+{ \
+	int i; \
+	for (i = 0; i < 4; i++) \
+		a.v[i] = expr; \
+	return a; \
+}
+V4S_EACH(v4s_add, a.v[i] + b.v[i])
+V4S_EACH(v4s_sub, a.v[i] - b.v[i])
+V4S_EACH(v4s_mul16, a.v[i] * b.v[i])
+V4S_EACH(v4s_and, a.v[i] & b.v[i])
+V4S_EACH(v4s_min, a.v[i] < b.v[i] ? a.v[i] : b.v[i])
+V4S_EACH(v4s_max, a.v[i] > b.v[i] ? a.v[i] : b.v[i])
+#undef V4S_EACH
+
+static INLINE v4s v4s_splat(int x) { return v4s_set(x, x, x, x); }
+static INLINE v4s v4s_load(const s32 *src) { return v4s_set(src[0], src[1], src[2], src[3]); }
+static INLINE void v4s_store(s32 *dst, v4s v) { memcpy(dst, v.v, sizeof(v.v)); }
+static INLINE v4s v4s_shr(v4s v, int n) { return v4s_set(v.v[0] >> n, v.v[1] >> n, v.v[2] >> n, v.v[3] >> n); }
+static INLINE v4s v4s_shl(v4s v, int n) { return v4s_set(v.v[0] * (1 << n), v.v[1] * (1 << n), v.v[2] * (1 << n), v.v[3] * (1 << n)); }
+#define v4s_lane(a, i) ((a).v[i])
+#define v4s_splat_lane(a, i) v4s_splat((a).v[i])
+
+static INLINE v4s v4s_from_rgba(u32 rgba)
+{
+	return v4s_set(rgba & 0xFF, (rgba >> 8) & 0xFF, (rgba >> 16) & 0xFF, rgba >> 24);
+}
+
+static INLINE u32 v4s_to_rgba(v4s v)
+{
+	v = v4s_max(v4s_min(v, v4s_splat(255)), v4s_splat(0));
+	return (u32)v.v[0] | ((u32)v.v[1] << 8) | ((u32)v.v[2] << 16) | ((u32)v.v[3] << 24);
+}
+
+static INLINE v4s v4s_with_lane3(v4s v, v4s last)
+{
+	v.v[3] = last.v[3];
+	return v;
+}
+
+#endif
+
+/* Divided by 1 << n, towards zero as in C */
+#define v4s_div_pow2(v, n) v4s_shr(v4s_add(v, v4s_and(v4s_shr(v, 31), v4s_splat((1 << (n)) - 1))), n)

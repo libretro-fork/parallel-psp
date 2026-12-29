@@ -54,23 +54,23 @@ void ShaderManagerD3D12::Clear() {
 	vsCache_.Clear();
 	lastFSID_.set_invalid();
 	lastVSID_.set_invalid();
-	gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
+	gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 }
 
 void ShaderManagerD3D12::ClearShaders() {
 	Clear();
-	gstate_c.Dirty(DIRTY_ALL_UNIFORMS | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
+	gstate_c_dirty(DIRTY_ALL_UNIFORMS | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 }
 
 uint64_t ShaderManagerD3D12::UpdateUniforms(bool useBufferedRendering, bool pixelMapped) {
-	uint64_t dirty = gstate_c.GetDirtyUniforms();
+	uint64_t dirty = gstate_c_dirty_uniforms();
 	if (dirty != 0) {
 		if (dirty & DIRTY_BASE_UNIFORMS)
 			BaseUpdateUniforms(base_, dirty, useBufferedRendering, pixelMapped);
 		if (dirty & DIRTY_LIGHT_UNIFORMS)
 			LightUpdateUniforms(lights_, dirty);
 	}
-	gstate_c.CleanUniforms();
+	gstate_c_clean_uniforms();
 	return dirty;
 }
 
@@ -155,13 +155,13 @@ const D3D12GameShader *ShaderManagerD3D12::GetFragmentShaderFromID(FShaderID id)
 }
 
 void ShaderManagerD3D12::GetShaderIDs(int prim, u32 vertexType, VShaderID *vshader, FShaderID *fshader, const ComputedPipelineState &pipelineState, bool useHWTransform, ClipInfoFlags clipInfoFlags) {
-	if (gstate_c.IsDirty(DIRTY_VERTEXSHADER_STATE)) {
-		gstate_c.Clean(DIRTY_VERTEXSHADER_STATE);
+	if (gstate_c_is_dirty(DIRTY_VERTEXSHADER_STATE)) {
+		gstate_c_clean(DIRTY_VERTEXSHADER_STATE);
 		ComputeVertexShaderID(&lastVSID_, vertexType, useHWTransform, clipInfoFlags);
 	}
 	*vshader = lastVSID_;
-	if (gstate_c.IsDirty(DIRTY_FRAGMENTSHADER_STATE)) {
-		gstate_c.Clean(DIRTY_FRAGMENTSHADER_STATE);
+	if (gstate_c_is_dirty(DIRTY_FRAGMENTSHADER_STATE)) {
+		gstate_c_clean(DIRTY_FRAGMENTSHADER_STATE);
 		ComputeFragmentShaderID(&lastFSID_, pipelineState, draw_->GetBugs(), clipInfoFlags);
 	}
 	*fshader = lastFSID_;

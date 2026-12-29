@@ -21,6 +21,7 @@
 #include <cstring>
 
 #include "Common/CommonTypes.h"
+#include "Common/Swap.h"
 #include "GPU/Math3D.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUState.h"
@@ -112,11 +113,11 @@ inline Vec3f NormalizedOr000(const Vec3f &v) {
 // specular. Lighting and light enables don't matter (gpu/lighting/shademap).
 inline float PSPShadeMapCoord(int l, const Vec3f &worldpos, const Vec3f &worldnormal, const Vec3f &viewDir) {
 	Vec3f L(getFloat24(gstate.lpos[l * 3]), getFloat24(gstate.lpos[l * 3 + 1]), getFloat24(gstate.lpos[l * 3 + 2]));
-	if (gstate.getLightType(l) != GE_LIGHTTYPE_DIRECTIONAL) {
+	if (gstate_light_type(l) != GE_LIGHTTYPE_DIRECTIONAL) {
 		L -= worldpos;
 	}
 	L = NormalizedOr000(L);
-	if (gstate.isUsingSpecularLight(l)) {
+	if (gstate_is_using_specular_light(l)) {
 		L = NormalizedOr000(L + viewDir);
 	}
 	return (Dot(L, worldnormal) + 1.0f) * 0.5f;

@@ -74,30 +74,30 @@ std::string VShaderID::Description(bool includeID) const {
 
 void ComputeVertexShaderID(VShaderID *id_out, u32 vertType, bool useHWTransform, ClipInfoFlags clipInfoFlags) {
 	const bool isModeThrough = (vertType & GE_VTYPE_THROUGH) != 0;
-	bool doTexture = gstate.isTextureMapEnabled() && !gstate.isModeClear();
-	bool doShadeMapping = doTexture && (gstate.getUVGenMode() == GE_TEXMAP_ENVIRONMENT_MAP);
-	bool doFlatShading = gstate.getShadeMode() == GE_SHADE_FLAT && !gstate.isModeClear();
+	bool doTexture = gstate_is_texture_map_enabled() && !gstate_is_mode_clear();
+	bool doShadeMapping = doTexture && (gstate_uv_gen_mode() == GE_TEXMAP_ENVIRONMENT_MAP);
+	bool doFlatShading = gstate_shade_mode() == GE_SHADE_FLAT && !gstate_is_mode_clear();
 
 	bool vtypeHasColor = (vertType & GE_VTYPE_COL_MASK) != 0;
 	bool vtypeHasNormal = (vertType & GE_VTYPE_NRM_MASK) != 0;
 	bool vtypeHasTexcoord = (vertType & GE_VTYPE_TC_MASK) != 0;
 
-	bool lmode = gstate.isUsingSecondaryColor() && gstate.isLightingEnabled() && !isModeThrough && !gstate.isModeClear();
-	bool vertexRangeCulling = gstate_c.Use(GPU_USE_VS_RANGE_CULLING) &&
-		!isModeThrough && gstate_c.submitType == SubmitType::DRAW;  // neither hw nor sw spline/bezier. See #11692
+	bool lmode = gstate_is_using_secondary_color() && gstate_is_lighting_enabled() && !isModeThrough && !gstate_is_mode_clear();
+	bool vertexRangeCulling = gstate_c_use(GPU_USE_VS_RANGE_CULLING) &&
+		!isModeThrough && gstate_c.submitType == SUBMIT_DRAW;  // neither hw nor sw spline/bezier. See #11692
 
 	VShaderID id;
 	id.SetBit(VS_BIT_LMODE, lmode);
 	id.SetBit(VS_BIT_IS_THROUGH, isModeThrough);
 	id.SetBit(VS_BIT_VERTEX_RANGE_CULLING, vertexRangeCulling);
 
-	if (!isModeThrough && gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+	if (!isModeThrough && gstate_c_use(GPU_USE_SINGLE_PASS_STEREO)) {
 		id.SetBit(VS_BIT_SIMPLE_STEREO);
 	}
 
 	if (doTexture) {
 		// UV generation mode. doShadeMapping is implicitly stored here.
-		id.SetBits(VS_BIT_UVGEN_MODE, 2, gstate.getUVGenMode());
+		id.SetBits(VS_BIT_UVGEN_MODE, 2, gstate_uv_gen_mode());
 	}
 
 	if (useHWTransform) {
@@ -109,50 +109,50 @@ void ComputeVertexShaderID(VShaderID *id_out, u32 vertType, bool useHWTransform,
 		id.SetBit(VS_BIT_HAS_TEXCOORD, vtypeHasTexcoord);
 
 		// The next bits are used differently depending on UVgen mode
-		if (gstate.getUVGenMode() == GE_TEXMAP_TEXTURE_MATRIX) {
-			id.SetBits(VS_BIT_UVPROJ_MODE, 2, gstate.getUVProjMode());
+		if (gstate_uv_gen_mode() == GE_TEXMAP_TEXTURE_MATRIX) {
+			id.SetBits(VS_BIT_UVPROJ_MODE, 2, gstate_uv_proj_mode());
 		} else if (doShadeMapping) {
-			id.SetBits(VS_BIT_LS0, 2, gstate.getUVLS0());
-			id.SetBits(VS_BIT_LS1, 2, gstate.getUVLS1());
+			id.SetBits(VS_BIT_LS0, 2, gstate_uvls0());
+			id.SetBits(VS_BIT_LS1, 2, gstate_uvls1());
 		}
 
 		if (doShadeMapping) {
 			// Shade mapping depends on the type of its lights and whether they do specular, even when
 			// they're off. The ubershader reads that from u_lightControl instead.
-			if (gstate_c.Use(GPU_USE_LIGHT_UBERSHADER)) {
+			if (gstate_c_use(GPU_USE_LIGHT_UBERSHADER)) {
 				id.SetBit(VS_BIT_LIGHT_UBERSHADER);
 			} else {
-				const int shadeLights[2] = { gstate.getUVLS0(), gstate.getUVLS1() };
+				const int shadeLights[2] = { gstate_uvls0(), gstate_uvls1() };
 				for (int l : shadeLights) {
-					id.SetBits(VS_BIT_LIGHT0_COMP + 4 * l, 2, gstate.getLightComputation(l));
-					id.SetBits(VS_BIT_LIGHT0_TYPE + 4 * l, 2, gstate.getLightType(l));
+					id.SetBits(VS_BIT_LIGHT0_COMP + 4 * l, 2, gstate_light_computation(l));
+					id.SetBits(VS_BIT_LIGHT0_TYPE + 4 * l, 2, gstate_light_type(l));
 				}
 			}
 		}
 
-		if (gstate.isLightingEnabled()) {
+		if (gstate_is_lighting_enabled()) {
 			// doShadeMapping is stored as UVGenMode.
 			id.SetBit(VS_BIT_LIGHTING_ENABLE);
-			if (gstate_c.Use(GPU_USE_LIGHT_UBERSHADER)) {
+			if (gstate_c_use(GPU_USE_LIGHT_UBERSHADER)) {
 				id.SetBit(VS_BIT_LIGHT_UBERSHADER);
 			} else {
-				id.SetBits(VS_BIT_MATERIAL_UPDATE, 3, gstate.getMaterialUpdate());
+				id.SetBits(VS_BIT_MATERIAL_UPDATE, 3, gstate_material_update());
 				// Light bits
 				for (int i = 0; i < 4; i++) {
-					bool chanEnabled = gstate.isLightChanEnabled(i) != 0;
+					bool chanEnabled = gstate_is_light_chan_enabled(i) != 0;
 					id.SetBit(VS_BIT_LIGHT0_ENABLE + i, chanEnabled);
 					if (chanEnabled) {
-						id.SetBits(VS_BIT_LIGHT0_COMP + 4 * i, 2, gstate.getLightComputation(i));
-						id.SetBits(VS_BIT_LIGHT0_TYPE + 4 * i, 2, gstate.getLightType(i));
+						id.SetBits(VS_BIT_LIGHT0_COMP + 4 * i, 2, gstate_light_computation(i));
+						id.SetBits(VS_BIT_LIGHT0_TYPE + 4 * i, 2, gstate_light_type(i));
 					}
 				}
 			}
 		}
 
-		id.SetBit(VS_BIT_NORM_REVERSE, gstate.areNormalsReversed());
+		id.SetBit(VS_BIT_NORM_REVERSE, gstate_are_normals_reversed());
 	}
 
-	if (gstate_c.Use(GPU_USE_FULL_PRECISION_IN_FRAGMENT)) {
+	if (gstate_c_use(GPU_USE_FULL_PRECISION_IN_FRAGMENT)) {
 		if (clipInfoFlags & ClipInfoFlags::DepthClampFragment) {
 			id.SetBit(VS_BIT_FS_DEPTH_CLAMP);
 		}
@@ -269,15 +269,15 @@ std::string FShaderID::Description(bool includeID) const {
 
 	const ShaderDepalMode depalMode = (ShaderDepalMode)Bits(FS_BIT_SHADER_DEPAL_MODE, 2);
 	switch (depalMode) {
-	case ShaderDepalMode::OFF: break;
-	case ShaderDepalMode::NORMAL: desc.C("Depal(");
+	case SHADER_DEPAL_OFF: break;
+	case SHADER_DEPAL_NORMAL: desc.C("Depal(");
 	{
 		const GEBufferFormat shaderDepalFormat = (GEBufferFormat)Bits(FS_BIT_SHADER_DEPAL_FORMAT, 3);
 		desc.W(GeBufferFormatToString(shaderDepalFormat)).C(") ");
 		break;
 	}
-	case ShaderDepalMode::SMOOTHED: desc.C("SmoothDepal "); break;
-	case ShaderDepalMode::CLUT8_8888: desc.C("CLUT8From8888Depal"); break;
+	case SHADER_DEPAL_SMOOTHED: desc.C("SmoothDepal "); break;
+	case SHADER_DEPAL_CLUT8_8888: desc.C("CLUT8From8888Depal"); break;
 	}
 
 	return desc.as_string();
@@ -300,11 +300,11 @@ inline u32 SanitizeBlendMode(GEBlendMode mode) {
 // look like, and concatenate them together into an ID.
 void ComputeFragmentShaderID(FShaderID *id_out, const ComputedPipelineState &pipelineState, const Draw::Bugs &bugs, ClipInfoFlags clipInfoFlags) {
 	FShaderID id;
-	bool isModeThrough = gstate.isModeThrough();
+	bool isModeThrough = gstate_is_mode_through();
 
 	// NOTE: This check MUST be identical to the one in ComputeVertexShaderID, otherwise we might get mismatches between VS and FS and end up with no shader at all.
 	if (!isModeThrough) {
-		if (gstate_c.Use(GPU_USE_FULL_PRECISION_IN_FRAGMENT)) {
+		if (gstate_c_use(GPU_USE_FULL_PRECISION_IN_FRAGMENT)) {
 			if (clipInfoFlags & ClipInfoFlags::DepthClampFragment) {
 				id.SetBit(FS_BIT_DEPTH_CLAMP);
 			}
@@ -318,23 +318,23 @@ void ComputeFragmentShaderID(FShaderID *id_out, const ComputedPipelineState &pip
 		_dbg_assert_(0 == (clipInfoFlags & (ClipInfoFlags::DepthClampFragment | ClipInfoFlags::MinMaxZDiscard)));
 	}
 
-	if (gstate.isModeClear()) {
+	if (gstate_is_mode_clear()) {
 		// We only need one clear shader, so let's ignore the rest of the bits.
 		id.SetBit(FS_BIT_CLEARMODE);
 	} else {
-		bool lmode = gstate.isUsingSecondaryColor() && gstate.isLightingEnabled() && !isModeThrough;
-		bool enableFog = gstate.isFogEnabled() && !isModeThrough;
-		bool enableAlphaTest = gstate.isAlphaTestEnabled() && !IsAlphaTestTriviallyTrue();
-		bool enableColorTest = gstate.isColorTestEnabled() && !IsColorTestTriviallyTrue();
-		bool enableColorDouble = gstate.isColorDoublingEnabled();
-		bool doTextureProjection = (gstate.getUVGenMode() == GE_TEXMAP_TEXTURE_MATRIX && MatrixNeedsProjection(gstate.tgenMatrix, gstate.getUVProjMode()));
-		bool doFlatShading = gstate.getShadeMode() == GE_SHADE_FLAT;
+		bool lmode = gstate_is_using_secondary_color() && gstate_is_lighting_enabled() && !isModeThrough;
+		bool enableFog = gstate_is_fog_enabled() && !isModeThrough;
+		bool enableAlphaTest = gstate_is_alpha_test_enabled() && !IsAlphaTestTriviallyTrue();
+		bool enableColorTest = gstate_is_color_test_enabled() && !IsColorTestTriviallyTrue();
+		bool enableColorDouble = gstate_is_color_doubling_enabled();
+		bool doTextureProjection = (gstate_uv_gen_mode() == GE_TEXMAP_TEXTURE_MATRIX && MatrixNeedsProjection(gstate.tgenMatrix, gstate_uv_proj_mode()));
+		bool doFlatShading = gstate_shade_mode() == GE_SHADE_FLAT;
 
-		bool enableTexAlpha = gstate.isTextureAlphaUsed();
+		bool enableTexAlpha = gstate_is_texture_alpha_used();
 
 		ShaderDepalMode shaderDepalMode = gstate_c.shaderDepalMode;
 		GEBufferFormat shaderDepalFormat = {};
-		if (shaderDepalMode == ShaderDepalMode::NORMAL) {
+		if (shaderDepalMode == SHADER_DEPAL_NORMAL) {
 			shaderDepalFormat = gstate_c.depalTextureFormat;
 		}
 
@@ -345,21 +345,21 @@ void ComputeFragmentShaderID(FShaderID *id_out, const ComputedPipelineState &pip
 		SimulateLogicOpType simulateLogicOpType = pipelineState.blendState.simulateLogicOpType;
 		ReplaceAlphaType stencilToAlpha = pipelineState.blendState.replaceAlphaWithStencil;
 
-		if (gstate.isTextureMapEnabled()) {
+		if (gstate_is_texture_map_enabled()) {
 			id.SetBit(FS_BIT_DO_TEXTURE);
-			id.SetBits(FS_BIT_TEXFUNC, 3, gstate.getTextureFunction());
+			id.SetBits(FS_BIT_TEXFUNC, 3, gstate_texture_function());
 			if (gstate_c.needShaderTexClamp) {
 				// 4 bits total.
 				id.SetBit(FS_BIT_SHADER_TEX_CLAMP);
 				// Video is always clamped, so it can't wrap around into the garbage outside the frame.
-				id.SetBit(FS_BIT_CLAMP_S, gstate.isTexCoordClampedS() || gstate_c.textureIsVideo);
-				id.SetBit(FS_BIT_CLAMP_T, gstate.isTexCoordClampedT() || gstate_c.textureIsVideo);
+				id.SetBit(FS_BIT_CLAMP_S, gstate_is_tex_coord_clamped_s() || gstate_c.textureIsVideo);
+				id.SetBit(FS_BIT_CLAMP_T, gstate_is_tex_coord_clamped_t() || gstate_c.textureIsVideo);
 			}
 			id.SetBits(FS_BIT_SHADER_DEPAL_MODE, 2, (int)shaderDepalMode);
 			id.SetBits(FS_BIT_SHADER_DEPAL_FORMAT, 3, (int)shaderDepalFormat);
 			id.SetBit(FS_BIT_3D_TEXTURE, gstate_c.curTextureIs3D);
 			// All framebuffers are array textures in Vulkan now.
-			if (gstate_c.textureIsArray && gstate_c.Use(GPU_USE_FRAMEBUFFER_ARRAYS)) {
+			if (gstate_c.textureIsArray && gstate_c_use(GPU_USE_FRAMEBUFFER_ARRAYS)) {
 				id.SetBit(FS_BIT_SAMPLE_ARRAY_TEXTURE);
 			}
 			id.SetBit(FS_BIT_DO_TEXTURE_PROJ, doTextureProjection);
@@ -370,14 +370,14 @@ void ComputeFragmentShaderID(FShaderID *id_out, const ComputedPipelineState &pip
 		if (enableAlphaTest) {
 			// 5 bits total.
 			id.SetBit(FS_BIT_ALPHA_TEST);
-			id.SetBits(FS_BIT_ALPHA_TEST_FUNC, 3, gstate.getAlphaTestFunction());
+			id.SetBits(FS_BIT_ALPHA_TEST_FUNC, 3, gstate_alpha_test_function());
 			id.SetBit(FS_BIT_ALPHA_AGAINST_ZERO, IsAlphaTestAgainstZero());
 			id.SetBit(FS_BIT_TEST_DISCARD_TO_ZERO, !NeedsTestDiscard());
 		}
 		if (enableColorTest) {
 			// 4 bits total.
 			id.SetBit(FS_BIT_COLOR_TEST);
-			id.SetBits(FS_BIT_COLOR_TEST_FUNC, 2, gstate.getColorTestFunction());
+			id.SetBits(FS_BIT_COLOR_TEST_FUNC, 2, gstate_color_test_function());
 			id.SetBit(FS_BIT_COLOR_AGAINST_ZERO, IsColorTestAgainstZero());
 			// This is also set in enableAlphaTest - color test is uncommon, but we can skip discard the same way.
 			id.SetBit(FS_BIT_TEST_DISCARD_TO_ZERO, !NeedsTestDiscard());
@@ -402,46 +402,46 @@ void ComputeFragmentShaderID(FShaderID *id_out, const ComputedPipelineState &pip
 		// If replaceBlend == REPLACE_BLEND_STANDARD (or REPLACE_BLEND_NO) nothing is done, so we kill these bits.
 		if (replaceBlend == REPLACE_BLEND_BLUE_TO_ALPHA) {
 			id.SetBits(FS_BIT_REPLACE_BLEND, 3, replaceBlend);
-			id.SetBits(FS_BIT_BLENDFUNC_A, 4, gstate.getBlendFuncA());
+			id.SetBits(FS_BIT_BLENDFUNC_A, 4, gstate_blend_func_a());
 		} else if (replaceBlend > REPLACE_BLEND_STANDARD) {
 			// 3 bits.
 			id.SetBits(FS_BIT_REPLACE_BLEND, 3, replaceBlend);
 			// 11 bits total.
-			id.SetBits(FS_BIT_BLENDEQ, 3, SanitizeBlendMode(gstate.getBlendEq()));
-			id.SetBits(FS_BIT_BLENDFUNC_A, 4, gstate.getBlendFuncA());
-			id.SetBits(FS_BIT_BLENDFUNC_B, 4, gstate.getBlendFuncB());
+			id.SetBits(FS_BIT_BLENDEQ, 3, SanitizeBlendMode(gstate_blend_eq()));
+			id.SetBits(FS_BIT_BLENDFUNC_A, 4, gstate_blend_func_a());
+			id.SetBits(FS_BIT_BLENDFUNC_B, 4, gstate_blend_func_b());
 		}
 		id.SetBit(FS_BIT_FLATSHADE, doFlatShading);
 		id.SetBit(FS_BIT_COLOR_WRITEMASK, colorWriteMask);
 
 		// Stereo support
-		if (gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+		if (gstate_c_use(GPU_USE_SINGLE_PASS_STEREO)) {
 			id.SetBit(FS_BIT_STEREO);
 		}
 
 		if (bugs.Has(Draw::Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO) || bugs.Has(Draw::Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI)) {
 			// On Adreno, the workaround is safe, so we do simple checks.
-			bool stencilWithoutDepth = (!gstate.isDepthTestEnabled() || !gstate.isDepthWriteEnabled()) && !IsStencilTestOutputDisabled();
+			bool stencilWithoutDepth = (!gstate_is_depth_test_enabled() || !gstate_is_depth_write_enabled()) && !IsStencilTestOutputDisabled();
 			if (stencilWithoutDepth) {
 				id.SetBit(FS_BIT_NO_DEPTH_CANNOT_DISCARD_STENCIL, stencilWithoutDepth);
 			}
 		}
 
 		// Various conditions that require per-pixel depth manipulation (very expensive!)
-		bool needMinMaxClipping = gstate.getDepthRangeMin() != 0 && gstate.getDepthRangeMax() != 0xFFFF && !isModeThrough;
+		bool needMinMaxClipping = gstate_depth_range_min() != 0 && gstate_depth_range_max() != 0xFFFF && !isModeThrough;
 
 		// Forcibly disable NEVER + depth-write on Mali.
 		// TODO: Take this from computed depth test instead of directly from the gstate.
 		// That will take more refactoring though.
 		if (bugs.Has(Draw::Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI) &&
-			gstate.getDepthTestFunction() == GE_COMP_NEVER && gstate.isDepthTestEnabled()) {
+			gstate_depth_test_function() == GE_COMP_NEVER && gstate_is_depth_test_enabled()) {
 			id.SetBit(FS_BIT_DEPTH_TEST_NEVER);
 		}
 
 		// In case the USE flag changes (for example, in multisampling we might disable input attachments),
 		// we don't want to accidentally use the wrong cached shader here. So moved it to a bit.
 		if (FragmentIdNeedsFramebufferRead(id)) {
-			if (gstate_c.Use(GPU_USE_FRAMEBUFFER_FETCH)) {
+			if (gstate_c_use(GPU_USE_FRAMEBUFFER_FETCH)) {
 				id.SetBit(FS_BIT_USE_FRAMEBUFFER_FETCH);
 			}
 		}

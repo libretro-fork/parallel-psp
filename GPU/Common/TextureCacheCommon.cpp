@@ -187,24 +187,24 @@ SamplerCacheKey TextureCacheCommon::GetSamplingParams(int maxLevel, const TexCac
 	key.minFilt = minFilt & 1;
 	key.mipEnable = (minFilt >> 2) & 1;
 	key.mipFilt = (minFilt >> 1) & 1;
-	key.magFilt = gstate.isMagnifyFilteringEnabled();
-	key.sClamp = gstate.isTexCoordClampedS();
-	key.tClamp = gstate.isTexCoordClampedT();
+	key.magFilt = gstate_is_magnify_filtering_enabled();
+	key.sClamp = gstate_is_tex_coord_clamped_s();
+	key.tClamp = gstate_is_tex_coord_clamped_t();
 	key.aniso = false;
 	key.texture3d = gstate_c.curTextureIs3D;
 
 	// Anisotropic filtering must stay off for CLUT8-indexed textures - what gets sampled there are
 	// palette indices that the shader depalettizes afterwards, and averaging indices gives garbage.
-	const bool canUseAniso = gstate_c.Use(GPU_USE_ANISOTROPY) && !flatZ &&
+	const bool canUseAniso = gstate_c_use(GPU_USE_ANISOTROPY) && !flatZ &&
 		!(entry && (entry->status & TexStatus::CLUT8_INDEXED));
 
-	GETexLevelMode mipMode = gstate.getTexLevelMode();
+	GETexLevelMode mipMode = gstate_tex_level_mode();
 	bool autoMip = mipMode == GE_TEXLEVEL_MODE_AUTO;
 
 	// TODO: Slope mipmap bias is still not well understood.
-	float lodBias = (float)gstate.getTexLevelOffset16() * (1.0f / 16.0f);
+	float lodBias = (float)gstate_tex_level_offset16() * (1.0f / 16.0f);
 	if (mipMode == GE_TEXLEVEL_MODE_SLOPE) {
-		lodBias += 1.0f + TexLog2(gstate.getTextureLodSlope()) * (1.0f / 256.0f);
+		lodBias += 1.0f + TexLog2(gstate_texture_lod_slope()) * (1.0f / 256.0f);
 	}
 
 	// If mip level is forced to zero, disable mipmapping.
@@ -277,8 +277,8 @@ SamplerCacheKey TextureCacheCommon::GetSamplingParams(int maxLevel, const TexCac
 		case TEX_FILTER_AUTO:
 			// Follow what the game wants. We just do a single heuristic change to avoid bleeding of wacky color test colors
 			// in higher resolution (used by some games for sprites, and they accidentally have linear filter on).
-			if (gstate.isModeThrough() && g_Config.iInternalResolution != 1) {
-				bool uglyColorTest = gstate.isColorTestEnabled() && !IsColorTestTriviallyTrue() && gstate.getColorTestRef() != 0;
+			if (gstate_is_mode_through() && g_Config.iInternalResolution != 1) {
+				bool uglyColorTest = gstate_is_color_test_enabled() && !IsColorTestTriviallyTrue() && gstate_color_test_ref() != 0;
 				if (uglyColorTest)
 					forceFiltering = TEX_FILTER_FORCE_NEAREST;
 			}
@@ -302,8 +302,8 @@ SamplerCacheKey TextureCacheCommon::GetSamplingParams(int maxLevel, const TexCac
 			if (canUseAniso) {
 				key.aniso = true;
 			}
-			if (gstate.isModeThrough() && g_Config.iInternalResolution != 1) {
-				bool uglyColorTest = gstate.isColorTestEnabled() && !IsColorTestTriviallyTrue() && gstate.getColorTestRef() != 0;
+			if (gstate_is_mode_through() && g_Config.iInternalResolution != 1) {
+				bool uglyColorTest = gstate_is_color_test_enabled() && !IsColorTestTriviallyTrue() && gstate_color_test_ref() != 0;
 				if (uglyColorTest) {
 					forceFiltering = TEX_FILTER_FORCE_NEAREST;
 				}
@@ -351,14 +351,14 @@ SamplerCacheKey TextureCacheCommon::GetSamplingParams(int maxLevel, const TexCac
 SamplerCacheKey GetFramebufferSamplingParams(const GEState &gstate, u16 bufferWidth, u16 bufferHeight, bool pixelMapped) {
 	SamplerCacheKey key{};
 
-	key.magFilt = gstate.isMagnifyFilteringEnabled();
+	key.magFilt = gstate_is_magnify_filtering_enabled();
 	int minFilt = gstate.texfilter & 0x7;
 	key.minFilt = minFilt & 1;
 	key.mipEnable = false;
 	key.mipFilt = false;
 	key.mipFilt = false;
-	key.sClamp = gstate.isTexCoordClampedS();
-	key.tClamp = gstate.isTexCoordClampedT();
+	key.sClamp = gstate_is_tex_coord_clamped_s();
+	key.tClamp = gstate_is_tex_coord_clamped_t();
 	key.aniso = false;
 	key.texture3d = false;
 
@@ -387,8 +387,8 @@ SamplerCacheKey GetFramebufferSamplingParams(const GEState &gstate, u16 bufferWi
 	key.lodBias = 0.0f;
 
 	// Often the framebuffer will not match the texture size. We'll wrap/clamp in the shader in that case.
-	int w = gstate.getTextureWidth(0);
-	int h = gstate.getTextureHeight(0);
+	int w = gstate_texture_width(0);
+	int h = gstate_texture_height(0);
 	if (w != bufferWidth || h != bufferHeight) {
 		// Actually, maybe we should always do this?
 		key.sClamp = true;
@@ -532,25 +532,25 @@ void TextureCacheCommon::UpdateMaxSeenV(TexCacheEntry *entry, bool throughMode) 
 TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 	u8 level = 0;
 	if (IsFakeMipmapChange()) {
-		level = std::max(0, gstate.getTexLevelOffset16() / 16);
+		level = std::max(0, gstate_tex_level_offset16() / 16);
 	}
-	const u32 texaddr = gstate.getTextureAddress(level);
+	const u32 texaddr = gstate_texture_address(level);
 	if (!IsValidTextureAddress(texaddr)) {
 		// Bind a null texture and return.
 		Unbind();
-		gstate_c.SetTextureIsVideo(false);
-		gstate_c.SetTextureIs3D(false);
-		gstate_c.SetTextureIsArray(false);
-		gstate_c.SetTextureIsFramebuffer(false);
-		gstate_c.SetShaderDepal(ShaderDepalMode::OFF);
+		gstate_c_set_texture_is_video(false);
+		gstate_c_set_texture_is3_d(false);
+		gstate_c_set_texture_is_array(false);
+		gstate_c_set_texture_is_framebuffer(false);
+		gstate_c_set_shader_depal(SHADER_DEPAL_OFF, GE_FORMAT_565);
 		return TextureApplyResult();
 	}
 
-	const u16 dim = gstate.getTextureDimension(level);
-	int w = gstate.getTextureWidth(level);
-	int h = gstate.getTextureHeight(level);
+	const u16 dim = gstate_texture_dimension(level);
+	int w = gstate_texture_width(level);
+	int h = gstate_texture_height(level);
 
-	GETextureFormat texFormat = gstate.getTextureFormat();
+	GETextureFormat texFormat = gstate_texture_format();
 	if (texFormat >= 11) {
 		// TODO: Better assumption? Doesn't really matter, these are invalid.
 		texFormat = GE_TFMT_5650;
@@ -559,13 +559,13 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 	bool hasClutGPU = false;
 	bool clutInShader = false;
 	u32 cluthash;
-	if (gstate.isTextureFormatIndexed()) {
+	if (gstate_is_texture_format_indexed()) {
 		// Check if we should use dynamic CLUT in shader or some other tricks.
 		if (psp_compat_flags()->TextureCLUTInShader && !texture_replacer_enabled(replacer_) && (texFormat == GE_TFMT_CLUT8 || texFormat == GE_TFMT_CLUT4)) {
 			if (clutLastFormat_ != gstate.clutformat) {
 				// We update here because the clut format can be specified after the load.
 				// TODO: Unify this as far as possible (I think only GLES backend really needs its own implementation due to different component order).
-				UpdateCurrentClut(gstate.getClutPaletteFormat(), gstate.getClutIndexStartPos(), gstate.isClutIndexSimple());
+				UpdateCurrentClut(gstate_clut_palette_format(), gstate_clut_index_start_pos(), gstate_is_clut_index_simple());
 			}
 			// We computed clutHash_ (with underscore) previously. But cluthash we set to 0, so the cache will collapse all the textures with various palettes.
 			cluthash = 0;
@@ -579,7 +579,7 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 			if (clutLastFormat_ != gstate.clutformat) {
 				// We update here because the clut format can be specified after the load.
 				// TODO: Unify this as far as possible (I think only GLES backend really needs its own implementation due to different component order).
-				UpdateCurrentClut(gstate.getClutPaletteFormat(), gstate.getClutIndexStartPos(), gstate.isClutIndexSimple());
+				UpdateCurrentClut(gstate_clut_palette_format(), gstate_clut_index_start_pos(), gstate_is_clut_index_simple());
 			}
 			// Ugh, this xors in the control bits of clutformat... silly.
 			cluthash = clutHash_ ^ gstate.clutformat;
@@ -589,8 +589,8 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 	}
 	const u64 cachekey = TexCacheEntry::CacheKey(texaddr, texFormat, dim, cluthash);
 	int bufw = GetTextureBufw(0, texaddr, texFormat);
-	u8 maxLevel = gstate.getTextureMaxLevel();
-	const bool swizzled = gstate.isTextureSwizzled();
+	u8 maxLevel = gstate_texture_max_level();
+	const bool swizzled = gstate_is_texture_swizzled();
 
 	TexCache::iterator entryIter = cache_.find(cachekey);
 	// A GPU video write supersedes any cached RAM texture. Prefer the framebuffer
@@ -603,7 +603,7 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 
 	// Note: It's necessary to reset needshadertexclamp, for otherwise DIRTY_TEXCLAMP won't get set later.
 	// Should probably revisit how this works..
-	gstate_c.SetNeedShaderTexclamp(false);
+	gstate_c_set_need_shader_texclamp(false);
 	gstate_c.skipDrawReason &= ~SKIPDRAW_BAD_FB_TEXTURE;
 
 	if (entryIter != cache_.end()) {
@@ -639,8 +639,8 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 		}
 
 		if (match && (entry->status & TexStatus::TO_REPLACE) && replacementBytesThisFrame_ < replacementFrameBudgetBytes_) {
-			int w0 = gstate.getTextureWidth(0);
-			int h0 = gstate.getTextureHeight(0);
+			int w0 = gstate_texture_width(0);
+			int h0 = gstate_texture_height(0);
 			int d0 = 1;
 			if (entry->replacedTexture) {
 				PollReplacement(entry, &w0, &h0, &d0);
@@ -713,12 +713,12 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 
 				// OK, time to check the contentshash if needed. This might lead to us throwing it in the backoff cache.
 				// Update the hash on the texture.
-				// int w = gstate.getTextureWidth(0);
-				// int h = gstate.getTextureHeight(0);
-				_dbg_assert_(w == gstate.getTextureWidth(0));
-				_dbg_assert_(h == gstate.getTextureHeight(0));
+				// int w = gstate_texture_width(0);
+				// int h = gstate_texture_height(0);
+				_dbg_assert_(w == gstate_texture_width(0));
+				_dbg_assert_(h == gstate_texture_height(0));
 				_dbg_assert_(entry->addr == texaddr);
-				UpdateMaxSeenV(entry, gstate.isModeThrough());
+				UpdateMaxSeenV(entry, gstate_is_mode_through());
 				// A video texture is new every frame by definition, so hashing it only confirms what
 				// the VIDEO flag already said.
 				const bool skipHash = isVideo;
@@ -855,17 +855,17 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 		// NOTE: These must all be set before calling ApplyTextureFramebuffer below. It both reads curTextureIs3D
 		// to decide whether shader depal is possible, and sets the shader depal mode itself - so setting the
 		// defaults afterwards would undo its work, breaking depal-from-framebuffer entirely.
-		gstate_c.SetTextureIsVideo(false);
-		gstate_c.SetTextureIs3D(false);
-		gstate_c.SetTextureIsArray(framebuffer != nullptr);
-		gstate_c.SetShaderDepal(ShaderDepalMode::OFF);
+		gstate_c_set_texture_is_video(false);
+		gstate_c_set_texture_is3_d(false);
+		gstate_c_set_texture_is_array(framebuffer != nullptr);
+		gstate_c_set_shader_depal(SHADER_DEPAL_OFF, GE_FORMAT_565);
 
 		TextureApplyResult result;
 		ForgetLastTexture();
 		if (framebuffer) {
 			// ApplyTextureFramebuffer is responsible for setting SetTextureFullAlpha.
 			if (doBind) {
-				ApplyTextureFramebuffer(framebuffer, gstate.getTextureFormat(), channel);
+				ApplyTextureFramebuffer(framebuffer, gstate_texture_format(), channel);
 			}
 			result.framebuffer = framebuffer;
 			result.framebufferTextureChannel = channel;
@@ -888,11 +888,11 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 	}
 
 	if (hasClutGPU) {
-		WARN_LOG_N_TIMES(clutUseRender, 5, Log::TexCache, "Using texture with dynamic CLUT: texfmt=%d, clutfmt=%d", gstate.getTextureFormat(), gstate.getClutPaletteFormat());
+		WARN_LOG_N_TIMES(clutUseRender, 5, Log::TexCache, "Using texture with dynamic CLUT: texfmt=%d, clutfmt=%d", gstate_texture_format(), gstate_clut_palette_format());
 		entry->status |= TexStatus::CLUT_GPU | TexStatus::CLUT8_INDEXED;
 	}
 
-	if (gstate.isTextureFormatIndexed() && clutRenderAddress_ == 0xFFFFFFFF) {
+	if (gstate_is_texture_format_indexed() && clutRenderAddress_ == 0xFFFFFFFF) {
 		const u64 cachekeyMin = (u64)(texaddr & 0x3FFFFFFF) << 32;
 		const u64 cachekeyMax = cachekeyMin + (1ULL << 32);
 
@@ -927,7 +927,7 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 
 	gstate_c.curTextureWidth = w;
 	gstate_c.curTextureHeight = h;
-	UpdateMaxSeenV(entry, gstate.isModeThrough());  // Critical to update this before hashing! As it's used to decide the hash range.
+	UpdateMaxSeenV(entry, gstate_is_mode_through());  // Critical to update this before hashing! As it's used to decide the hash range.
 
 	const bool skipHash = isVideo;
 	if (!(entry->status & TexStatus::IS_PPGE_ATLAS) && !skipHash) {
@@ -945,16 +945,16 @@ TextureApplyResult TextureCacheCommon::ApplyTextureFinish(TexCacheEntry *entry, 
 	_dbg_assert_(entry);
 
 	const bool isVideo = (entry->status & TexStatus::VIDEO) != 0;
-	gstate_c.SetTextureIsVideo(isVideo);
+	gstate_c_set_texture_is_video(isVideo);
 	if (isVideo) {
 		// Restrict sampling to the 480x272 frame (see CalcTexClamp), since with the forced linear
 		// filtering, whatever is next to it in memory bleeds in at the edges.
 		gstate_c.curTextureXOffset = 0;
 		gstate_c.curTextureYOffset = 0;
-		gstate_c.SetNeedShaderTexclamp(true);
+		gstate_c_set_need_shader_texclamp(true);
 	}
-	gstate_c.SetTextureIsArray(false);  // Ordinary 2D textures still aren't used by array view in VK. We probably might as well, though, at this point..
-	gstate_c.SetTextureIsFramebuffer(false);
+	gstate_c_set_texture_is_array(false);  // Ordinary 2D textures still aren't used by array view in VK. We probably might as well, though, at this point..
+	gstate_c_set_texture_is_framebuffer(false);
 	entry->lastFrame = gpuStats.totals.numFlips;
 	if (entry->status & TexStatus::CLUT_GPU) {
 		_dbg_assert_(entry->status & TexStatus::CLUT8_INDEXED);
@@ -962,23 +962,23 @@ TextureApplyResult TextureCacheCommon::ApplyTextureFinish(TexCacheEntry *entry, 
 		if (doBind) {
 			ApplyTextureDepalFramebufferCLUT(entry);
 		}
-		gstate_c.SetTextureSolidAlpha(false);
-		gstate_c.SetTextureIs3D(false);
+		gstate_c_set_texture_solid_alpha(false);
+		gstate_c_set_texture_is3_d(false);
 		return TextureApplyResult{};
 	} else {
 		if (doBind) {
 			BindTexture(entry);
 		}
-		gstate_c.SetTextureSolidAlpha((entry->status & TexStatus::ALPHA_SOLID) != 0);
-		gstate_c.SetTextureIs3D((entry->status & TexStatus::IS_3D) != 0);
+		gstate_c_set_texture_solid_alpha((entry->status & TexStatus::ALPHA_SOLID) != 0);
+		gstate_c_set_texture_is3_d((entry->status & TexStatus::IS_3D) != 0);
 		if (entry->status & TexStatus::CLUT8_INDEXED) {
 			bool smoothedDepal = false;
 			u32 depthUpperBits = 0;
-			ClutTexture clutTexture = clutTextureCache_.GetClutTexture(gstate.getClutPaletteFormat(), clutHash_, clutBuf_);
+			ClutTexture clutTexture = clutTextureCache_.GetClutTexture(gstate_clut_palette_format(), clutHash_, clutBuf_);
 			BindAsClutTexture(clutTexture.texture, false);
-			gstate_c.SetShaderDepal(ShaderDepalMode::NORMAL, GE_FORMAT_CLUT8);
+			gstate_c_set_shader_depal(SHADER_DEPAL_NORMAL, GE_FORMAT_CLUT8);
 		} else {
-			gstate_c.SetShaderDepal(ShaderDepalMode::OFF, GE_FORMAT_INVALID);
+			gstate_c_set_shader_depal(SHADER_DEPAL_OFF, GE_FORMAT_INVALID);
 		}
 	}
 	return TextureApplyResult{entry, nullptr};
@@ -1029,7 +1029,7 @@ static bool GetBestFramebufferCandidate(FramebufferManagerCommon *fbManager, con
 		// Should avoid problems when pingponging two nearby buffers, like in Wipeout Pure in #15927.
 		if (candidate.channel == RASTER_COLOR &&
 			(candidate.match.yOffset != 0 || candidate.match.xOffset != 0) &&
-			candidate.fb->fb_address == (gstate.getFrameBufRawAddress() | 0x04000000)) {
+			candidate.fb->fb_address == (gstate_frame_buf_raw_address() | 0x04000000)) {
 			relevancy -= 2;
 		}
 
@@ -1410,13 +1410,13 @@ VirtualFramebuffer *TextureCacheCommon::SetTextureFramebuffer(const AttachCandid
 	if (framebufferManager_->UseBufferedRendering()) {
 		FramebufferMatchInfo fbInfo = candidate.match;
 		// Detect when we need to apply the horizontal texture swizzle.
-		u64 depthUpperBits = (channel == RASTER_DEPTH && framebuffer->fb_format == GE_FORMAT_8888) ? ((gstate.getTextureAddress(0) & 0x600000) >> 20) : 0;
+		u64 depthUpperBits = (channel == RASTER_DEPTH && framebuffer->fb_format == GE_FORMAT_8888) ? ((gstate_texture_address(0) & 0x600000) >> 20) : 0;
 		bool needsDepthXSwizzle = depthUpperBits == 2;
 
 		// We need to force it, since we may have set it on a texture before attaching.
 		int texWidth = framebuffer->bufferWidth;
 		int texHeight = framebuffer->bufferHeight;
-		if (candidate.channel == RASTER_COLOR && gstate.getTextureFormat() == GE_TFMT_CLUT8 && framebuffer->fb_format == GE_FORMAT_5551 && psp_compat_flags()->SOCOMClut8Replacement) {
+		if (candidate.channel == RASTER_COLOR && gstate_texture_format() == GE_TFMT_CLUT8 && framebuffer->fb_format == GE_FORMAT_5551 && psp_compat_flags()->SOCOMClut8Replacement) {
 			// See #16210. UV must be adjusted as if the texture was twice the width.
 			texWidth *= 2.0f;
 		}
@@ -1427,26 +1427,26 @@ VirtualFramebuffer *TextureCacheCommon::SetTextureFramebuffer(const AttachCandid
 
 		gstate_c.curTextureWidth = texWidth;
 		gstate_c.curTextureHeight = texHeight;
-		gstate_c.SetTextureIsFramebuffer(true);
+		gstate_c_set_texture_is_framebuffer(true);
 
 		if ((gstate_c.curTextureXOffset == 0) != (fbInfo.xOffset == 0) || (gstate_c.curTextureYOffset == 0) != (fbInfo.yOffset == 0)) {
 			// Hm, this seems a bit iffy.
-			gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE);
+			gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 		}
 
 		gstate_c.curTextureXOffset = fbInfo.xOffset;
 		gstate_c.curTextureYOffset = fbInfo.yOffset;
-		u32 texW = (u32)gstate.getTextureWidth(0);
-		u32 texH = (u32)gstate.getTextureHeight(0);
+		u32 texW = (u32)gstate_texture_width(0);
+		u32 texH = (u32)gstate_texture_height(0);
 		const bool repeatInShader = draw_->GetDeviceCaps().repeatNeedsPowerOfTwo &&
 			((framebuffer->renderWidth & (framebuffer->renderWidth - 1)) != 0 || (framebuffer->renderHeight & (framebuffer->renderHeight - 1)) != 0);
 		const bool needShaderTexClamp = repeatInShader || gstate_c.curTextureWidth != texW || gstate_c.curTextureHeight != texH || gstate_c.curTextureXOffset != 0 || gstate_c.curTextureYOffset != 0;
-		gstate_c.SetNeedShaderTexclamp(needShaderTexClamp);
+		gstate_c_set_need_shader_texclamp(needShaderTexClamp);
 		if (channel == RASTER_DEPTH) {
 			framebuffer->usageFlags |= FB_USAGE_COLOR_MIXED_DEPTH;
 		}
 
-		if (channel == RASTER_DEPTH && !gstate_c.Use(GPU_USE_DEPTH_TEXTURE)) {
+		if (channel == RASTER_DEPTH && !gstate_c_use(GPU_USE_DEPTH_TEXTURE)) {
 			WARN_LOG_ONCE(ndepthtex, Log::TexCache, "Depth textures not supported, not binding");
 			// Flag to bind a null texture if we can't support depth textures.
 			// Should only happen on old OpenGL.
@@ -1460,7 +1460,7 @@ VirtualFramebuffer *TextureCacheCommon::SetTextureFramebuffer(const AttachCandid
 			framebuffer->fbo = nullptr;
 		}
 		Unbind();
-		gstate_c.SetNeedShaderTexclamp(false);
+		gstate_c_set_need_shader_texclamp(false);
 		framebuffer = nullptr;
 	}
 	return framebuffer;
@@ -1971,7 +1971,7 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 		_dbg_assert_(false);
 	}
 
-	bool swizzled = gstate.isTextureSwizzled();
+	bool swizzled = gstate_is_texture_swizzled();
 	if ((texaddr & 0x00600000) != 0 && IsVRAMAddress(texaddr)) {
 		// This means it's in a mirror, possibly a swizzled mirror.  Let's report.
 		WARN_LOG_ONCE(texmirror, Log::TexCache, "Decoding texture from VRAM mirror at %08x swizzle=%d", texaddr, swizzled ? 1 : 0);
@@ -1983,8 +1983,8 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 		// Note that (texaddr & 0x00600000) == 0x00600000 is very likely to be depth texturing.
 	}
 
-	int w = gstate.getTextureWidth(level);
-	int h = gstate.getTextureHeight(level);
+	int w = gstate_texture_width(level);
+	int h = gstate_texture_height(level);
 
 	u32 ppgeOffset;
 	const bool isPPGE = IsPPGEAtlasFakeAddress(texaddr, &ppgeOffset);
@@ -2012,7 +2012,7 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 	switch (format) {
 	case GE_TFMT_CLUT4:
 	{
-		const bool mipmapShareClut = gstate.isClutSharedForMipmaps();
+		const bool mipmapShareClut = gstate_is_clut_shared_for_mipmaps();
 		const int clutSharingOffset = mipmapShareClut ? 0 : level * 16;
 
 		TexRows rows = RowsOf(texptr, w, h, bufw, 0, swizzled);
@@ -2050,8 +2050,8 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 				if (expandTo32bit) {
 					// We simply expand the CLUT to 32-bit, then we deindex as usual. Probably the fastest way.
 					const u16 *clut = (const u16 *)(clutBufRaw_) + clutSharingOffset;
-					const int clutStart = gstate.getClutIndexStartPos();
-					if (gstate.getClutIndexShift() == 0 || gstate.getClutIndexMask() <= 16) {
+					const int clutStart = gstate_clut_index_start_pos();
+					if (gstate_clut_index_shift() == 0 || gstate_clut_index_mask() <= 16) {
 						ConvertFormatToRGBA8888(clutformat, expandClut_ + clutStart, clut + clutStart, 16);
 					} else {
 						// To be safe for shifts and wrap around, convert the entire CLUT.
@@ -2089,7 +2089,7 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 		break;
 
 		default:
-			ERROR_LOG(Log::TexCache, "Unknown CLUT4 texture mode %d", gstate.getClutPaletteFormat());
+			ERROR_LOG(Log::TexCache, "Unknown CLUT4 texture mode %d", gstate_clut_palette_format());
 			return TextureAlpha::Any;
 		}
 	}
@@ -2097,7 +2097,7 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 
 	case GE_TFMT_CLUT8:
 		if (toClut8) {
-			TexRows rows = RowsOf(texptr, w, h, bufw, 1, gstate.isTextureSwizzled());
+			TexRows rows = RowsOf(texptr, w, h, bufw, 1, gstate_is_texture_swizzled());
 			// After deswizzling, we are in the correct format and can just copy.
 			for (int y = 0; y < h; ++y) {
 				memcpy((u8 *)out + outPitch * y, rows.Row(y), w);
@@ -2180,14 +2180,14 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 }
 
 TextureAlpha TextureCacheCommon::ReadIndexedTex(u8 *out, int outPitch, int w, int h, int level, const u8 *texptr, int bytesPerIndex, int bufw, bool reverseColors, bool expandTo32Bit) {
-	TexRows rows = RowsOf(texptr, w, h, bufw, bytesPerIndex, gstate.isTextureSwizzled());
+	TexRows rows = RowsOf(texptr, w, h, bufw, bytesPerIndex, gstate_is_texture_swizzled());
 
 	// Misshitsu no Sacrifice has separate CLUT data, this is a hack to allow it.
 	// Normally separate CLUTs are not allowed for 8-bit or higher indices.
-	const bool mipmapShareClut = gstate.isClutSharedForMipmaps() || gstate.getClutLoadBlocks() != 0x40;
+	const bool mipmapShareClut = gstate_is_clut_shared_for_mipmaps() || gstate_clut_load_blocks() != 0x40;
 	const int clutSharingOffset = mipmapShareClut ? 0 : (level & 1) * 256;
 
-	GEPaletteFormat palFormat = (GEPaletteFormat)gstate.getClutPaletteFormat();
+	GEPaletteFormat palFormat = (GEPaletteFormat)gstate_clut_palette_format();
 
 	const u16 *clut16 = (const u16 *)clutBuf_ + clutSharingOffset;
 	const u32 *clut32 = (const u32 *)clutBuf_ + clutSharingOffset;
@@ -2195,7 +2195,7 @@ TextureAlpha TextureCacheCommon::ReadIndexedTex(u8 *out, int outPitch, int w, in
 	if (expandTo32Bit && palFormat != GE_CMODE_32BIT_ABGR8888) {
 		const u16 *clut16raw = (const u16 *)clutBufRaw_ + clutSharingOffset;
 		// It's possible to access the latter half of the CLUT using the start pos.
-		const int clutStart = gstate.getClutIndexStartPos();
+		const int clutStart = gstate_clut_index_start_pos();
 		if (clutStart > 256) {
 			// Access wraps around when start + index goes over.
 			ConvertFormatToRGBA8888(GEPaletteFormat(palFormat), expandClut_, clut16raw, 512);
@@ -2262,7 +2262,7 @@ TextureAlpha TextureCacheCommon::ReadIndexedTex(u8 *out, int outPitch, int w, in
 	break;
 
 	default:
-		ERROR_LOG(Log::TexCache, "Unhandled clut texture mode %d!!!", gstate.getClutPaletteFormat());
+		ERROR_LOG(Log::TexCache, "Unhandled clut texture mode %d!!!", gstate_clut_palette_format());
 		break;
 	}
 
@@ -2328,19 +2328,19 @@ static bool CanDepalettizeBufferAs(GETextureFormat texFormat, GEBufferFormat buf
 // Great enhancement for Test Drive and Manhunt 2.
 static bool CanUseSmoothDepal(const GEState &gstate, GEBufferFormat framebufferFormat, const ClutTexture &clutTexture) {
 	for (int i = 0; i < ClutTexture::MAX_RAMPS; i++) {
-		if (gstate.getClutIndexStartPos() == clutTexture.rampStarts[i] &&
-			gstate.getClutIndexMask() < clutTexture.rampLengths[i]) {
+		if (gstate_clut_index_start_pos() == clutTexture.rampStarts[i] &&
+			gstate_clut_index_mask() < clutTexture.rampLengths[i]) {
 			switch (framebufferFormat) {
 			case GE_FORMAT_565:
-				if (gstate.getClutIndexShift() == 0 || gstate.getClutIndexShift() == 11) {
-					return gstate.getClutIndexMask() == 0x1F;
-				} else if (gstate.getClutIndexShift() == 5) {
-					return gstate.getClutIndexMask() == 0x3F;
+				if (gstate_clut_index_shift() == 0 || gstate_clut_index_shift() == 11) {
+					return gstate_clut_index_mask() == 0x1F;
+				} else if (gstate_clut_index_shift() == 5) {
+					return gstate_clut_index_mask() == 0x3F;
 				}
 				break;
 			case GE_FORMAT_5551:
-				if (gstate.getClutIndexShift() == 0 || gstate.getClutIndexShift() == 5 || gstate.getClutIndexShift() == 10) {
-					return gstate.getClutIndexMask() == 0x1F;
+				if (gstate_clut_index_shift() == 0 || gstate_clut_index_shift() == 5 || gstate_clut_index_shift() == 10) {
+					return gstate_clut_index_mask() == 0x1F;
 				}
 				break;
 			default:
@@ -2379,7 +2379,7 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 		break;
 	}
 
-	const GEPaletteFormat clutFormat = gstate.getClutPaletteFormat();
+	const GEPaletteFormat clutFormat = gstate_clut_palette_format();
 	ClutTexture clutTexture{};
 	bool smoothedDepal = false;
 	u32 depthUpperBits = 0;
@@ -2416,30 +2416,30 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 			samplerKey.mipEnable = false;
 			ApplySamplerByKey(samplerKey);
 
-			ShaderDepalMode mode = ShaderDepalMode::NORMAL;
+			ShaderDepalMode mode = SHADER_DEPAL_NORMAL;
 			if (texFormat == GE_TFMT_CLUT8 && fbFormat == GE_FORMAT_8888) {
-				mode = ShaderDepalMode::CLUT8_8888;
+				mode = SHADER_DEPAL_CLUT8_8888;
 				smoothedDepal = false;  // just in case
 			} else if (smoothedDepal) {
-				mode = ShaderDepalMode::SMOOTHED;
+				mode = SHADER_DEPAL_SMOOTHED;
 			}
 
-			gstate_c.Dirty(DIRTY_DEPAL | DIRTY_FRAGMENTSHADER_STATE);
-			gstate_c.SetShaderDepal(mode, fbFormat);
+			gstate_c_dirty(DIRTY_DEPAL | DIRTY_FRAGMENTSHADER_STATE);
+			gstate_c_set_shader_depal(mode, fbFormat);
 
 			const u32 bytesPerColor = clutFormat == GE_CMODE_32BIT_ABGR8888 ? sizeof(u32) : sizeof(u16);
 			const u32 clutTotalColors = clutMaxBytes_ / bytesPerColor;
 			TextureAlpha alphaStatus = CheckCLUTAlpha((const uint8_t *)clutBufRaw_, clutFormat, clutTotalColors);
-			gstate_c.SetTextureSolidAlpha(alphaStatus == TextureAlpha::Solid);
+			gstate_c_set_texture_solid_alpha(alphaStatus == TextureAlpha::Solid);
 
 			draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
 			return;
 		}
 
-		depthUpperBits = (depth && framebuffer->fb_format == GE_FORMAT_8888) ? ((gstate.getTextureAddress(0) & 0x600000) >> 20) : 0;
+		depthUpperBits = (depth && framebuffer->fb_format == GE_FORMAT_8888) ? ((gstate_texture_address(0) & 0x600000) >> 20) : 0;
 
 		textureShader = textureShaderCache_.GetDepalettizeShader(clutMode, texFormat, fbFormat, smoothedDepal, depthUpperBits);
-		gstate_c.SetShaderDepal(ShaderDepalMode::OFF);
+		gstate_c_set_shader_depal(SHADER_DEPAL_OFF, GE_FORMAT_565);
 	}
 
 	if (textureShader) {
@@ -2450,7 +2450,7 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 		if (needsDepthXSwizzle) {
 			texWidth = RoundToNextPowerOf2(framebuffer->bufferWidth);
 			depalWidth = texWidth * framebuffer->renderScaleFactor;
-			gstate_c.Dirty(DIRTY_UVSCALEOFFSET);
+			gstate_c_dirty(DIRTY_UVSCALEOFFSET);
 		}
 
 		// If min is not < max, then we don't have values (wasn't set during decode.)
@@ -2465,7 +2465,7 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 			u2 = (bounds.maxU + gstate_c.curTextureXOffset) * framebuffer->renderScaleFactor;
 			v2 = (bounds.maxV + gstate_c.curTextureYOffset) * framebuffer->renderScaleFactor;
 			// We need to reapply the texture next time since we cropped UV.
-			gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
+			gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 		}
 
 		Draw::Framebuffer *depalFBO = framebufferManager_->GetTempFBO(TempFBO::DEPAL, depalWidth, framebuffer->renderHeight);
@@ -2493,7 +2493,7 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 		gpuStats.perFrame.numDepal++;
 
 		gstate_c.curTextureWidth = texWidth;
-		gstate_c.Dirty(DIRTY_UVSCALEOFFSET);
+		gstate_c_dirty(DIRTY_UVSCALEOFFSET);
 
 		draw_->BindTexture(0, nullptr);
 		framebufferManager_->RebindFramebuffer("ApplyTextureFramebuffer");
@@ -2505,7 +2505,7 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 	
 		const u32 clutTotalColors = clutMaxBytes_ / bytesPerColor;
 		TextureAlpha alphaStatus = CheckCLUTAlpha((const uint8_t *)clutBufRaw_, clutFormat, clutTotalColors);
-		gstate_c.SetTextureSolidAlpha(alphaStatus == TextureAlpha::Solid);
+		gstate_c_set_texture_solid_alpha(alphaStatus == TextureAlpha::Solid);
 
 		draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
 	} else {
@@ -2513,12 +2513,12 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 		framebufferManager_->BindFramebufferAsColorTexture(0, framebuffer, BINDFBCOLOR_MAY_COPY_WITH_UV | BINDFBCOLOR_APPLY_TEX_OFFSET, Draw::ALL_LAYERS);
 		BoundFramebufferTexture();
 
-		gstate_c.SetShaderDepal(ShaderDepalMode::OFF);
-		gstate_c.SetTextureSolidAlpha(gstate.getTextureFormat() == GE_TFMT_5650);
+		gstate_c_set_shader_depal(SHADER_DEPAL_OFF, GE_FORMAT_565);
+		gstate_c_set_texture_solid_alpha(gstate_texture_format() == GE_TFMT_5650);
 	}
 
 	// Since we've drawn using thin3d, might need these.
-	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
+	gstate_c_dirty(DIRTY_ALL_RENDER_STATE);
 }
 
 // Applies depal to a normal (non-framebuffer) texture, pre-decoded to CLUT8 format.
@@ -2536,7 +2536,7 @@ void TextureCacheCommon::ApplyTextureDepalFramebufferCLUT(const TexCacheEntry *c
 		return;
 	}
 
-	const GEPaletteFormat clutFormat = gstate.getClutPaletteFormat();
+	const GEPaletteFormat clutFormat = gstate_clut_palette_format();
 	u32 depthUpperBits = 0;
 
 	// The CLUT texture is dynamic, it's the framebuffer pointed to by clutRenderAddress.
@@ -2551,10 +2551,10 @@ void TextureCacheCommon::ApplyTextureDepalFramebufferCLUT(const TexCacheEntry *c
 		dynamicClutTemp_, 0.0f, 0.0f, 512.0f, 1.0f, dynamicClutFbo_, 0.0f, 0.0f, scaleFactorX * 512.0f, 1.0f, false, 1.0f, reinterpret, "reinterpret_clut");
 
 	Draw2DPipeline *textureShader = textureShaderCache_.GetDepalettizeShader(clutMode, GE_TFMT_CLUT8, GE_FORMAT_CLUT8, false, 0);
-	gstate_c.SetShaderDepal(ShaderDepalMode::OFF);
+	gstate_c_set_shader_depal(SHADER_DEPAL_OFF, GE_FORMAT_565);
 
-	int texWidth = gstate.getTextureWidth(0);
-	int texHeight = gstate.getTextureHeight(0);
+	int texWidth = gstate_texture_width(0);
+	int texHeight = gstate_texture_height(0);
 
 	// If min is not < max, then we don't have values (wasn't set during decode.)
 	const KnownVertexBounds &bounds = gstate_c.vertBounds;
@@ -2569,7 +2569,7 @@ void TextureCacheCommon::ApplyTextureDepalFramebufferCLUT(const TexCacheEntry *c
 		u2 = bounds.maxU + gstate_c.curTextureXOffset + 1.0f;
 		v2 = bounds.maxV + gstate_c.curTextureYOffset + 1.0f;
 		// We need to reapply the texture next time since we cropped UV.
-		gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
+		gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 	}
 
 	// If it nearly covers, just make it cover. This fixes Ridge Racer where the UVs are slightly off and it causes a bright line on the lens flare.
@@ -2601,7 +2601,7 @@ void TextureCacheCommon::ApplyTextureDepalFramebufferCLUT(const TexCacheEntry *c
 	gpuStats.perFrame.numDepal++;
 
 	gstate_c.curTextureWidth = texWidth;
-	gstate_c.Dirty(DIRTY_UVSCALEOFFSET);
+	gstate_c_dirty(DIRTY_UVSCALEOFFSET);
 
 	draw_->BindTexture(0, nullptr);
 	framebufferManager_->RebindFramebuffer("ApplyTextureFramebuffer");
@@ -2612,12 +2612,12 @@ void TextureCacheCommon::ApplyTextureDepalFramebufferCLUT(const TexCacheEntry *c
 	const u32 bytesPerColor = clutFormat == GE_CMODE_32BIT_ABGR8888 ? sizeof(u32) : sizeof(u16);
 
 	// We don't know about alpha at all.
-	gstate_c.SetTextureSolidAlpha(false);
+	gstate_c_set_texture_solid_alpha(false);
 
 	draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
 
 	// Since we've drawn using thin3d, might need these.
-	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
+	gstate_c_dirty(DIRTY_ALL_RENDER_STATE);
 }
 
 void TextureCacheCommon::DeviceLost() {
@@ -2674,13 +2674,13 @@ void TextureCacheCommon::Invalidate(u32 addr, int size, GPUInvalidationType type
 
 	if (type == GPU_INVALIDATE_ALL) {
 		// This is an active signal from the game that something in the texture cache may have changed.
-		gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
+		gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 	} else {
 		// Do a quick check to see if the current texture could potentially be in range.
-		const u32 currentAddr = gstate.getTextureAddress(0);
+		const u32 currentAddr = gstate_texture_address(0);
 		// TODO: This can be made tighter.
 		if (addr_end >= currentAddr && addr < currentAddr + LARGEST_TEXTURE_SIZE) {
-			gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
+			gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 		}
 	}
 
@@ -2729,21 +2729,21 @@ bool TextureCacheCommon::PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEnt
 	plan.levelsToLoad = entry->maxLevel + 1;
 	for (int i = 0; i < plan.levelsToLoad; i++) {
 		// If encountering levels pointing to nothing, adjust max level.
-		u32 levelTexaddr = gstate.getTextureAddress(i);
+		u32 levelTexaddr = gstate_texture_address(i);
 		if (!IsValidTextureAddress(levelTexaddr)) {
 			plan.levelsToLoad = i;
 			break;
 		}
 
-		int tw = gstate.getTextureWidth(i);
-		int th = gstate.getTextureHeight(i);
+		int tw = gstate_texture_width(i);
+		int th = gstate_texture_height(i);
 
 		// Note: this has to happen before the size-1 break below, or a level like 1x256 under a
 		// 256x256 level 0 is accepted as a valid mip and then decoded into an allocation sized
 		// from the halved level-0 dimensions, overrunning it.
 		if (i > 0) {
-			int lastW = gstate.getTextureWidth(i - 1);
-			int lastH = gstate.getTextureHeight(i - 1);
+			int lastW = gstate_texture_width(i - 1);
+			int lastH = gstate_texture_height(i - 1);
 
 			if (tw != 1 && tw != (lastW >> 1))
 				plan.badMipSizes = true;
@@ -2770,18 +2770,18 @@ bool TextureCacheCommon::PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEnt
 		isFakeMipmapChange = IsFakeMipmapChange();
 
 		// Check for pure 3D texture.
-		const int tw = gstate.getTextureWidth(0);
-		const int th = gstate.getTextureHeight(0);
+		const int tw = gstate_texture_width(0);
+		const int th = gstate_texture_height(0);
 		bool pure3D = true;
 		for (int i = 0; i < plan.levelsToLoad; i++) {
-			if (gstate.getTextureWidth(i) != tw || gstate.getTextureHeight(i) != th) {
+			if (gstate_texture_width(i) != tw || gstate_texture_height(i) != th) {
 				pure3D = false;
 				break;
 			}
 		}
 
 		// Check early for the degenerate case from Tactics Ogre (EN version, japanese is worse!).
-		if (pure3D && plan.levelsToLoad == 2 && gstate.getTextureAddress(0) == gstate.getTextureAddress(1)) {
+		if (pure3D && plan.levelsToLoad == 2 && gstate_texture_address(0) == gstate_texture_address(1)) {
 			// Simply treat it as a regular 2D texture, no fake mipmaps or anything.
 			// levelsToLoad/Create gets set to 1 on the way out from the surrounding if.
 			isFakeMipmapChange = false;
@@ -2807,8 +2807,8 @@ bool TextureCacheCommon::PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEnt
 	// Not all backends will generate mipmaps, and in GL we can't really control the number of levels.
 	plan.levelsToCreate = plan.levelsToLoad;
 
-	plan.w = gstate.getTextureWidth(0);
-	plan.h = gstate.getTextureHeight(0);
+	plan.w = gstate_texture_width(0);
+	plan.h = gstate_texture_height(0);
 
 	// TODO: We should move the PPGE texture entirely out from the PSP's memory space, so we don't save it in every save state.
 	const bool isPPGETexture = entry->addr >= PSP_GetKernelMemoryBase() && entry->addr < PSP_GetKernelMemoryEnd();
@@ -2829,7 +2829,7 @@ bool TextureCacheCommon::PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEnt
 		}
 	}
 
-	if (psp_compat_flags()->ForceLowerResolutionForEffectsOn && gstate.FrameBufStride() < 0x1E0) {
+	if (psp_compat_flags()->ForceLowerResolutionForEffectsOn && gstate_frame_buf_stride() < 0x1E0) {
 		// A bit of an esoteric workaround - force off upscaling for static textures that participate directly in small-resolution framebuffer effects.
 		// This fixes the water in Outrun/DiRT 2 with upscaling enabled.
 		plan.scaleFactor = 1;
@@ -2905,12 +2905,12 @@ bool TextureCacheCommon::PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEnt
 	plan.baseLevelSrc = 0;
 	if (isFakeMipmapChange) {
 		// NOTE: Since the level is not part of the cache key, we assume it never changes.
-		plan.baseLevelSrc = std::max(0, gstate.getTexLevelOffset16() / 16);
+		plan.baseLevelSrc = std::max(0, gstate_tex_level_offset16() / 16);
 		// Tactics Ogre: If this is an odd level and it has the same texture address the below even level,
 		// let's just say it's the even level for the purposes of replacement.
 		// I assume this is done to avoid blending between levels accidentally?
 		// The Japanese version of Tactics Ogre uses multiple of these "double" levels to fit more characters.
-		if ((plan.baseLevelSrc & 1) && gstate.getTextureAddress(plan.baseLevelSrc) == gstate.getTextureAddress(plan.baseLevelSrc & ~1)) {
+		if ((plan.baseLevelSrc & 1) && gstate_texture_address(plan.baseLevelSrc) == gstate_texture_address(plan.baseLevelSrc & ~1)) {
 			plan.baseLevelSrc &= ~1;
 		}
 		plan.levelsToCreate = 1;
@@ -2939,8 +2939,8 @@ bool TextureCacheCommon::PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEnt
 
 // Passing 0 into dataSize will disable checking.
 void TextureCacheCommon::LoadTextureLevel(TexCacheEntry &entry, uint8_t *data, size_t dataSize, int stride, BuildTexturePlan &plan, int srcLevel, Draw::DataFormat dstFmt, TexDecodeFlags texDecFlags) {
-	int w = gstate.getTextureWidth(srcLevel);
-	int h = gstate.getTextureHeight(srcLevel);
+	int w = gstate_texture_width(srcLevel);
+	int h = gstate_texture_height(srcLevel);
 
 	if (plan.doReplace) {
 		w = plan.replaced->levels[srcLevel].full_width;
@@ -2949,8 +2949,8 @@ void TextureCacheCommon::LoadTextureLevel(TexCacheEntry &entry, uint8_t *data, s
 		replacementBytesThisFrame_ += (size_t)stride * h;
 	} else {
 		GETextureFormat tfmt = (GETextureFormat)entry.format;
-		GEPaletteFormat clutformat = gstate.getClutPaletteFormat();
-		u32 texaddr = gstate.getTextureAddress(srcLevel);
+		GEPaletteFormat clutformat = gstate_clut_palette_format();
+		u32 texaddr = gstate_texture_address(srcLevel);
 		const int bufw = GetTextureBufw(srcLevel, texaddr, tfmt);
 		u32 *pixelData;
 		int decPitch;
@@ -2964,7 +2964,7 @@ void TextureCacheCommon::LoadTextureLevel(TexCacheEntry &entry, uint8_t *data, s
 			decPitch = stride;
 		}
 
-		if (!gstate_c.Use(GPU_USE_16BIT_FORMATS) || dstFmt == Draw::DataFormat::R8G8B8A8_UNORM) {
+		if (!gstate_c_use(GPU_USE_16BIT_FORMATS) || dstFmt == Draw::DataFormat::R8G8B8A8_UNORM) {
 			texDecFlags |= TexDecodeFlags::EXPAND32;
 		}
 		if (entry.status & TexStatus::CLUT8_INDEXED) {

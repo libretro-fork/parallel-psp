@@ -250,7 +250,7 @@ void TextureCacheD3D11::BuildTexture(TexCacheEntry *const entry) {
 		return;
 	}
 
-	DXGI_FORMAT dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate.getClutPaletteFormat());
+	DXGI_FORMAT dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate_clut_palette_format());
 	if (plan.doReplace) {
 		dstFmt = ToDXGIFormat(ReplacedDataFormat(plan.replaced));
 	} else if (plan.scaleFactor > 1) {
@@ -455,7 +455,7 @@ DXGI_FORMAT GetClutDestFormatD3D11(GEPaletteFormat format) {
 }
 
 DXGI_FORMAT TextureCacheD3D11::GetDestFormat(GETextureFormat format, GEPaletteFormat clutFormat) const {
-	if (!gstate_c.Use(GPU_USE_16BIT_FORMATS)) {
+	if (!gstate_c_use(GPU_USE_16BIT_FORMATS)) {
 		return DXGI_FORMAT_R8G8B8A8_UNORM;
 	}
 

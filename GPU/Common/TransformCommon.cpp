@@ -26,10 +26,10 @@ inline float clamp(float in, float min, float max) {
 }
 
 Lighter::Lighter(int vertType) {
-	if (!gstate.isLightingEnabled())
+	if (!gstate_is_lighting_enabled())
 		return;
 
-	doShadeMapping_ = gstate.getUVGenMode() == GE_TEXMAP_ENVIRONMENT_MAP;
+	doShadeMapping_ = gstate_uv_gen_mode() == GE_TEXMAP_ENVIRONMENT_MAP;
 	materialEmissive.GetFromRGB(gstate.materialemissive);
 	materialEmissive.a = 0.0f;
 	globalAmbient.GetFromRGB(gstate.ambientcolor);
@@ -49,7 +49,7 @@ Lighter::Lighter(int vertType) {
 		lcutoff[l] = getFloat24(gstate.lcutoff[l]);
 		lconv[l] = PSPLightExponent(getFloat24(gstate.lconv[l]));
 		int i = l * 3;
-		if (gstate.isLightChanEnabled(l)) {
+		if (gstate_is_light_chan_enabled(l)) {
 			lpos[l] = Vec3fFromGE(&gstate.lpos[i]);
 			ldir[l] = Vec3fFromGE(&gstate.ldir[i]);
 			latt[l] = Vec3fFromGE(&gstate.latt[i]);
@@ -92,10 +92,10 @@ void Lighter::Light(float colorOut0[4], float colorOut1[4], const float colorIn[
 
 	for (int l = 0; l < 4; l++) {
 		// can we skip this light?
-		if (!gstate.isLightChanEnabled(l))
+		if (!gstate_is_light_chan_enabled(l))
 			continue;
 
-		GELightType type = gstate.getLightType(l);
+		GELightType type = gstate_light_type(l);
 
 		Vec3f toLight(0, 0, 0);
 		Vec3f lightDir(0, 0, 0);
@@ -105,8 +105,8 @@ void Lighter::Light(float colorOut0[4], float colorOut1[4], const float colorIn[
 		else
 			toLight = lpos[l] - pos;
 
-		bool doSpecular = gstate.isUsingSpecularLight(l);
-		bool poweredDiffuse = gstate.isUsingPoweredDiffuseLight(l);
+		bool doSpecular = gstate_is_using_specular_light(l);
+		bool poweredDiffuse = gstate_is_using_powered_diffuse_light(l);
 
 		float distanceToLight = toLight.Length();
 		float dot = 0.0f;
@@ -158,7 +158,7 @@ void Lighter::Light(float colorOut0[4], float colorOut1[4], const float colorIn[
 			}
 		}
 
-		if (gstate.isLightChanEnabled(l)) {
+		if (gstate_is_light_chan_enabled(l)) {
 			Color4 lightAmbient(lcolor[0][l], 0.0f);
 			lightSum0 += (lightAmbient * *ambient + diff) * lightScale;
 		}

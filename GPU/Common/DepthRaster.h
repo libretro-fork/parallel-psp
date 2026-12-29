@@ -48,7 +48,7 @@ struct DepthDraw {
 // for effects like lens flare.
 // So, we can be quite inaccurate without any issues, and skip a lot of functionality.
 
-class VertexDecoder;
+struct VertexDecoder;
 struct TransformedVertex;
 
 // maxOutCount is the capacity of each of tx/ty/tz, in elements.

@@ -152,7 +152,7 @@ private:
 	uint64_t uniformMask_;
 };
 
-class VertexDecoder;
+struct VertexDecoder;
 
 enum class ClipInfoFlags;
 

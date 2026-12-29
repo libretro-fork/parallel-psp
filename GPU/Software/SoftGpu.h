@@ -23,39 +23,6 @@
 #include "GPU/GPUCommon.h"
 #include "Common/GPU/thin3d.h"
 
-struct FormatBuffer {
-	FormatBuffer() { data = nullptr; }
-	union {
-		u8 *data;
-		u16 *as16;
-		u32 *as32;
-	};
-
-	inline void Set16(int x, int y, int stride, u16 v) const {
-		as16[x + y * stride] = v;
-	}
-
-	inline void Set32(int x, int y, int stride, u32 v) const {
-		as32[x + y * stride] = v;
-	}
-
-	inline u16 Get16(int x, int y, int stride) const {
-		return as16[x + y * stride];
-	}
-
-	inline u32 Get32(int x, int y, int stride) const {
-		return as32[x + y * stride];
-	}
-
-	inline u16 *Get16Ptr(int x, int y, int stride) const {
-		return &as16[x + y * stride];
-	}
-
-	inline u32 *Get32Ptr(int x, int y, int stride) const {
-		return &as32[x + y * stride];
-	}
-};
-
 enum class SoftDirty : uint64_t {
 	NONE = 0,
 
@@ -236,8 +203,6 @@ private:
 
 // TODO: These shouldn't be global.
 extern uint8_t clut[1024];
-extern FormatBuffer fb;
-extern FormatBuffer depthbuf;
 
 // Type for the DarkStalkers stretch replacement.
 enum class DSStretch {

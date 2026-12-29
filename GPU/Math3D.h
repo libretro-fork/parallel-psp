@@ -25,6 +25,7 @@
 #include "Core/Util/AudioFormat.h"  // for clamp_u8
 #include "Common/Math/fast/fast_matrix.h"
 #include "Common/Math/SIMDHeaders.h"
+#include "Common/Math/simd.h"
 
 #if PPSSPP_PLATFORM(WINDOWS) && (defined(_MSC_VER) || defined(__clang__) || defined(__INTEL_COMPILER))
 #define MATH3D_CALL __vectorcall
@@ -589,6 +590,8 @@ public:
 #if !defined(_MSC_VER)
 	Vec4(const int32x4_t &_ivec) : ivec(_ivec) {}
 #endif
+#else
+	Vec4(const v4s &v) : x((T)v.v[0]), y((T)v.v[1]), z((T)v.v[2]), w((T)v.v[3]) {}
 #endif
 
 	template<typename T2>

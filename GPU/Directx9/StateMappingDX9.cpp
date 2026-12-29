@@ -85,14 +85,14 @@ static const D3DSTENCILOP stencilOps[] = {
 };
 
 void DrawEngineDX9::ApplyDrawState(int prim) {
-	if (!gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
+	if (!gstate_c_is_dirty(DIRTY_BLEND_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
 		// nothing to do
 		return;
 	}
 
 	// At this point, we know if the vertices are full alpha or not.
 	// TODO: Set the nearest/linear here (since we correctly know if alpha/color tests are needed)?
-	if (!gstate.isModeClear()) {
+	if (!gstate_is_mode_clear()) {
 
 		if (fboTexBindState_ == FBO_TEX_COPY_BIND_TEX) {
 			// Note that this is positions, not UVs, that we need the copy from.
@@ -111,20 +111,20 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 
 	bool useBufferedRendering = framebufferManager_->UseBufferedRendering();
 
-	if (gstate_c.IsDirty(DIRTY_BLEND_STATE)) {
-		if (gstate.isModeClear()) {
+	if (gstate_c_is_dirty(DIRTY_BLEND_STATE)) {
+		if (gstate_is_mode_clear()) {
 			dxstate.blend.disable();
 			// Color Mask
 			u32 mask = 0;
-			if (gstate.isClearModeColorMask()) {
+			if (gstate_is_clear_mode_color_mask()) {
 				mask |= 7;
 			}
-			if (gstate.isClearModeAlphaMask()) {
+			if (gstate_is_clear_mode_alpha_mask()) {
 				mask |= 8;
 			}
 			dxstate.colorMask.set(mask);
 		} else {
-			pipelineState_.Convert(draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c.Use(GPU_USE_SHADER_BLENDING));
+			pipelineState_.Convert(draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
 			GenericMaskState &maskState = pipelineState_.maskState;
 			GenericBlendState &blendState = pipelineState_.blendState;
 			// We ignore the logicState on D3D since there's no support, the emulation of it is blend-and-shader only.
@@ -145,18 +145,18 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 					fboTexBound_ = true;
 					fboTexBindState_ = FBO_TEX_NONE;
 					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE;
-					gstate_c.Dirty(DIRTY_BLEND_STATE);
+					gstate_c_dirty(DIRTY_BLEND_STATE);
 				} else if (fboTexBindState_ == FBO_TEX_READ_FRAMEBUFFER) {
 					// Not supported.
 					fboTexBindState_ = FBO_TEX_NONE;
 				}
 
 				dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
-				gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE);
+				gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 			} else {
 				if (fboTexBound_) {
 					dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
-					gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE);
+					gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 					fboTexBound_ = false;
 				}
 			}
@@ -170,7 +170,7 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 					dxBlendFactorLookup[(size_t)blendState.srcAlpha], dxBlendFactorLookup[(size_t)blendState.dstAlpha]);
 				if (blendState.dirtyShaderBlendFixValues) {
 					dirtyRequiresRecheck_ |= DIRTY_SHADERBLEND;
-					gstate_c.Dirty(DIRTY_SHADERBLEND);
+					gstate_c_dirty(DIRTY_SHADERBLEND);
 				}
 				if (blendState.useBlendColor) {
 					dxstate.blendColor.setDWORD(blendState.blendColor);
@@ -183,10 +183,10 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 		}
 	}
 
-	if (gstate_c.IsDirty(DIRTY_RASTER_STATE)) {
-		bool wantCull = !gstate.isModeClear() && prim != GE_PRIM_RECTANGLES && prim > GE_PRIM_LINE_STRIP && gstate.isCullEnabled();
+	if (gstate_c_is_dirty(DIRTY_RASTER_STATE)) {
+		bool wantCull = !gstate_is_mode_clear() && prim != GE_PRIM_RECTANGLES && prim > GE_PRIM_LINE_STRIP && gstate_is_cull_enabled();
 		if (wantCull) {
-			if (gstate.getCullMode() == 1) {
+			if (gstate_cull_mode() == 1) {
 				dxstate.cullMode.set(D3DCULL_CCW);
 			} else {
 				dxstate.cullMode.set(D3DCULL_CW);
@@ -194,33 +194,33 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 		} else {
 			dxstate.cullMode.set(D3DCULL_NONE);
 		}
-		if (gstate.isModeClear()) {
+		if (gstate_is_mode_clear()) {
 			// Well, probably doesn't matter...
 			dxstate.shadeMode.set(D3DSHADE_GOURAUD);
 		} else {
-			dxstate.shadeMode.set(gstate.getShadeMode() == GE_SHADE_GOURAUD ? D3DSHADE_GOURAUD : D3DSHADE_FLAT);
+			dxstate.shadeMode.set(gstate_shade_mode() == GE_SHADE_GOURAUD ? D3DSHADE_GOURAUD : D3DSHADE_FLAT);
 		}
 
 		// We use fixed-function user clipping on D3D9, where available, for negative Z clipping.
 		if (draw_->GetDeviceCaps().clipPlanesSupported >= 1) {
-			bool wantClip = !gstate.isModeThrough() && gstate_c.submitType == SubmitType::DRAW;
+			bool wantClip = !gstate_is_mode_through() && gstate_c.submitType == SUBMIT_DRAW;
 			dxstate.clipPlaneEnable.set(wantClip ? 1 : 0);
 		}
 	}
 
-	if (gstate_c.IsDirty(DIRTY_DEPTHSTENCIL_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_DEPTHSTENCIL_STATE)) {
 		GenericStencilFuncState stencilState;
 		ConvertStencilFuncState(stencilState);
 
 		// Set Stencil/Depth
-		if (gstate.isModeClear()) {
+		if (gstate_is_mode_clear()) {
 			// Depth Test
 			dxstate.depthTest.enable();
 			dxstate.depthFunc.set(D3DCMP_ALWAYS);
-			dxstate.depthWrite.set(gstate.isClearModeDepthMask());
+			dxstate.depthWrite.set(gstate_is_clear_mode_depth_mask());
 
 			// Stencil Test
-			bool alphaMask = gstate.isClearModeAlphaMask();
+			bool alphaMask = gstate_is_clear_mode_alpha_mask();
 			if (alphaMask) {
 				dxstate.stencilTest.enable();
 				dxstate.stencilOp.set(D3DSTENCILOP_REPLACE, D3DSTENCILOP_REPLACE, D3DSTENCILOP_REPLACE);
@@ -235,9 +235,9 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 			// Depth Test
 			if (!IsDepthTestEffectivelyDisabled()) {
 				dxstate.depthTest.enable();
-				dxstate.depthFunc.set(ztests[gstate.getDepthTestFunction()]);
-				dxstate.depthWrite.set(gstate.isDepthWriteEnabled());
-				UpdateEverUsedEqualDepth(gstate.getDepthTestFunction());
+				dxstate.depthFunc.set(ztests[gstate_depth_test_function()]);
+				dxstate.depthWrite.set(gstate_is_depth_write_enabled());
+				UpdateEverUsedEqualDepth(gstate_depth_test_function());
 			} else {
 				dxstate.depthTest.disable();
 			}
@@ -266,7 +266,7 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 					dxstate.stencilOp.set(D3DSTENCILOP_ZERO, D3DSTENCILOP_KEEP, D3DSTENCILOP_ZERO);
 
 					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE;
-					gstate_c.Dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE);
+					gstate_c_dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE);
 				}
 			} else {
 				dxstate.stencilTest.disable();
@@ -274,7 +274,7 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 		}
 	}
 
-	if (gstate_c.IsDirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
+	if (gstate_c_is_dirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
 		ViewportAndScissor vpAndScissor;
 		ConvertViewportAndScissor(useBufferedRendering,
 			framebufferManager_->GetRenderWidth(), framebufferManager_->GetRenderHeight(),
@@ -290,8 +290,8 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 		dxstate.viewport.set(vpAndScissor.viewportX, vpAndScissor.viewportY, vpAndScissor.viewportW, vpAndScissor.viewportH, depthMin, depthMax);
 	}
 
-	gstate_c.Clean(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_BLEND_STATE);
-	gstate_c.Dirty(dirtyRequiresRecheck_);
+	gstate_c_clean(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_BLEND_STATE);
+	gstate_c_dirty(dirtyRequiresRecheck_);
 	dirtyRequiresRecheck_ = 0;
 }
 

@@ -15,6 +15,9 @@ one() {
 	dir=$(mktemp -d -p "$work")
 	for fill in 85 170; do
 		mkdir -p "$dir/save" "$dir/$fill"
+		# (the log gpu/complex writes beside itself: a run that finds one is not equal to the
+		# first, which made it)
+		rm -f "$(dirname "$1")/xlog.txt"
 		(cd "$(dirname "$1")" && MALLOC_PERTURB_=$fill LRTEST_SAVE_ONLY=1 LRTEST_STATE_DIR=$dir/$fill LRTEST_SYSTEM=$work/system \
 			LRTEST_SAVE=$dir/save timeout -k 5 120 "$here/lrtest" "$root/libretro/parallel_psp_libretro.so" "$1" 16 5 > /dev/null 2>&1)
 		rm -rf "$dir/save"

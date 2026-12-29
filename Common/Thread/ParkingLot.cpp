@@ -37,6 +37,10 @@ void parking_notify(const void *address) {
 	ParkingLotNotify(address);
 }
 
+void parking_wait(const void *address, parking_done_t done, void *arg) {
+	ParkingLotWait(address, [done, arg] { return done(arg); });
+}
+
 void parking_wait_for_zero(retro_atomic_int_t *value) {
 	ParkingLotWait(value, [value] { return retro_atomic_load_acquire_int(value) == 0; });
 }

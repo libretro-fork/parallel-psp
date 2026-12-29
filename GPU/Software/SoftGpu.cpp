@@ -37,6 +37,7 @@
 #include "GPU/GPUCommon.h"
 #include "GPU/Software/DrawPixel.h"
 #include "GPU/Software/Rasterizer.h"
+#include "GPU/Software/RasterizerRectangle.h"
 #include "GPU/Software/Sampler.h"
 #include "GPU/Software/SoftGpu.h"
 #include "GPU/Software/TransformUnit.h"
@@ -50,6 +51,100 @@ constexpr int FB_HEIGHT = 272;
 uint8_t clut[1024];
 soft_buffer_t fb;
 soft_buffer_t depthbuf;
+
+class SoftwareDrawEngine : public DrawEngineCommon {
+public:
+	SoftwareDrawEngine() {
+		flushOnParams_ = false;
+		transformUnit = transform_unit_create();
+	}
+	~SoftwareDrawEngine() {
+		transform_unit_free(transformUnit);
+	}
+
+	void DeviceLost() override {}
+	void DeviceRestore(Draw::DrawContext *draw) override {}
+
+	void Flush() override {
+		transform_unit_flush(transformUnit);
+	}
+	void DispatchSubmitPrim(const void *verts, const void *inds, GEPrimitiveType prim, int vertexCount, u32 vertTypeID, bool clockwise, int *bytesRead, ClipInfoFlags clipInfoFlags) override {
+		transform_unit_submit(transformUnit, FindVertexDecoder(vertTypeID), verts, inds, prim, vertexCount, vertTypeID, bytesRead);
+	}
+	void DispatchSubmitImm(GEPrimitiveType prim, TransformedVertex *buffer, int vertexCount, int cullMode, bool continuation) override;
+
+	VertexDecoder *FindVertexDecoder(u32 vtype) {
+		return GetVertexDecoder(GetVertTypeID(vtype, gstate_uv_gen_mode()));
+	}
+
+	TransformUnit *transformUnit;
+};
+
+void SoftwareDrawEngine::DispatchSubmitImm(GEPrimitiveType prim, TransformedVertex *buffer, int vertexCount, int cullMode, bool continuation) {
+	uint32_t vertTypeID = GetVertTypeID(gstate.vertType | GE_VTYPE_POS_FLOAT, gstate_uv_gen_mode());
+	const VertexDecoder *dec = FindVertexDecoder(vertTypeID);
+
+	int flipCull = cullMode != gstate_cull_mode() ? 1 : 0;
+	// TODO: For now, just setting all dirty.
+	transform_unit_set_dirty(transformUnit, SOFT_DIRTY_EVERYTHING);
+	gstate.cullmode ^= flipCull;
+
+	// TODO: This is a bit ugly.  Should bypass when clipping...
+	uint32_t xScale = gstate.viewportxscale;
+	uint32_t xCenter = gstate.viewportxcenter;
+	uint32_t yScale = gstate.viewportyscale;
+	uint32_t yCenter = gstate.viewportycenter;
+	uint32_t zScale = gstate.viewportzscale;
+	uint32_t zCenter = gstate.viewportzcenter;
+
+	// Force scale to 1 and center to zero.
+	gstate.viewportxscale = (GE_CMD_VIEWPORTXSCALE << 24) | 0x3F8000;
+	gstate.viewportxcenter = (GE_CMD_VIEWPORTXCENTER << 24) | 0x000000;
+	gstate.viewportyscale = (GE_CMD_VIEWPORTYSCALE << 24) | 0x3F8000;
+	gstate.viewportycenter = (GE_CMD_VIEWPORTYCENTER << 24) | 0x000000;
+	// Z we scale to 65535 for neg z clipping.
+	gstate.viewportzscale = (GE_CMD_VIEWPORTZSCALE << 24) | 0x477FFF;
+	gstate.viewportzcenter = (GE_CMD_VIEWPORTZCENTER << 24) | 0x000000;
+
+	// Before we start, submit 0 prims to reset the prev prim type.
+	// Following submits will always be KEEP_PREVIOUS.
+	if (!continuation)
+		transform_unit_submit(transformUnit, dec, nullptr, nullptr, prim, 0, vertTypeID, nullptr);
+
+	for (int i = 0; i < vertexCount; i++) {
+		ClipVertexData vert;
+		memcpy(vert.clippos, buffer[i].pos, sizeof(vert.clippos));
+		vert.v.tex[0] = buffer[i].u;
+		vert.v.tex[1] = buffer[i].v;
+		vert.v.tex[2] = buffer[i].uv_w;
+		if (gstate_is_mode_through()) {
+			vert.v.tex[0] *= gstate_texture_width(0);
+			vert.v.tex[1] *= gstate_texture_height(0);
+		} else {
+			vert.clippos[2] *= 1.0f / 65535.0f;
+		}
+		vert.v.clipw = buffer[i].pos_w;
+		vert.v.color0 = buffer[i].color0_32;
+		vert.v.color1 = gstate_is_using_secondary_color() && !gstate_is_mode_through() ? buffer[i].color1_32 : 0;
+		vert.v.fogdepth = buffer[i].fog;
+		vert.v.screenpos.x = (int)(buffer[i].x * 16.0f);
+		vert.v.screenpos.y = (int)(buffer[i].y * 16.0f);
+		vert.v.screenpos.z = (u16)(u32)buffer[i].z;
+
+		transform_unit_submit_imm(transformUnit, dec, &vert, vertTypeID);
+	}
+
+	gstate.viewportxscale = xScale;
+	gstate.viewportxcenter = xCenter;
+	gstate.viewportyscale = yScale;
+	gstate.viewportycenter = yCenter;
+	gstate.viewportzscale = zScale;
+	gstate.viewportzcenter = zCenter;
+
+	gstate.cullmode ^= flipCull;
+	// TODO: Should really clear, but a bunch of values are forced so we this is safest.
+	transform_unit_set_dirty(transformUnit, SOFT_DIRTY_EVERYTHING);
+}
 
 struct CommandInfo {
 	uint64_t flags;
@@ -66,144 +161,144 @@ struct SoftwareCommandTableEntry {
 
 // Software uses a different one, because dirty flags and execute funcs are a bit different.
 const SoftwareCommandTableEntry softgpuCommandTable[] = {
-	{ GE_CMD_OFFSETADDR, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_OffsetAddr },
-	{ GE_CMD_ORIGIN, FLAG_EXECUTE | FLAG_READS_PC, SoftDirty::NONE, &GPUCommon::Execute_Origin },
-	{ GE_CMD_JUMP, FLAG_EXECUTE | FLAG_READS_PC | FLAG_WRITES_PC, SoftDirty::NONE, &GPUCommon::Execute_Jump },
-	{ GE_CMD_CALL, FLAG_EXECUTE | FLAG_READS_PC | FLAG_WRITES_PC, SoftDirty::NONE, &SoftGPU::Execute_Call },
-	{ GE_CMD_RET, FLAG_EXECUTE | FLAG_READS_PC | FLAG_WRITES_PC, SoftDirty::NONE, &GPUCommon::Execute_Ret },
-	{ GE_CMD_END, FLAG_EXECUTE | FLAG_READS_PC | FLAG_WRITES_PC, SoftDirty::NONE, &GPUCommon::Execute_End },
-	{ GE_CMD_VADDR, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Vaddr },
-	{ GE_CMD_IADDR, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Iaddr },
-	{ GE_CMD_BJUMP, FLAG_EXECUTE | FLAG_READS_PC | FLAG_WRITES_PC, SoftDirty::NONE, &GPUCommon::Execute_BJump },
-	{ GE_CMD_BOUNDINGBOX, FLAG_EXECUTE, SoftDirty::NONE, &SoftGPU::Execute_BoundingBox },
+	{ GE_CMD_OFFSETADDR, FLAG_EXECUTE, 0, &GPUCommon::Execute_OffsetAddr },
+	{ GE_CMD_ORIGIN, FLAG_EXECUTE | FLAG_READS_PC, 0, &GPUCommon::Execute_Origin },
+	{ GE_CMD_JUMP, FLAG_EXECUTE | FLAG_READS_PC | FLAG_WRITES_PC, 0, &GPUCommon::Execute_Jump },
+	{ GE_CMD_CALL, FLAG_EXECUTE | FLAG_READS_PC | FLAG_WRITES_PC, 0, &SoftGPU::Execute_Call },
+	{ GE_CMD_RET, FLAG_EXECUTE | FLAG_READS_PC | FLAG_WRITES_PC, 0, &GPUCommon::Execute_Ret },
+	{ GE_CMD_END, FLAG_EXECUTE | FLAG_READS_PC | FLAG_WRITES_PC, 0, &GPUCommon::Execute_End },
+	{ GE_CMD_VADDR, FLAG_EXECUTE, 0, &GPUCommon::Execute_Vaddr },
+	{ GE_CMD_IADDR, FLAG_EXECUTE, 0, &GPUCommon::Execute_Iaddr },
+	{ GE_CMD_BJUMP, FLAG_EXECUTE | FLAG_READS_PC | FLAG_WRITES_PC, 0, &GPUCommon::Execute_BJump },
+	{ GE_CMD_BOUNDINGBOX, FLAG_EXECUTE, 0, &SoftGPU::Execute_BoundingBox },
 
-	{ GE_CMD_PRIM, FLAG_EXECUTE, SoftDirty::NONE, &SoftGPU::Execute_Prim },
-	{ GE_CMD_BEZIER, FLAG_EXECUTE, SoftDirty::NONE, &SoftGPU::Execute_Bezier },
-	{ GE_CMD_SPLINE, FLAG_EXECUTE, SoftDirty::NONE, &SoftGPU::Execute_Spline },
+	{ GE_CMD_PRIM, FLAG_EXECUTE, 0, &SoftGPU::Execute_Prim },
+	{ GE_CMD_BEZIER, FLAG_EXECUTE, 0, &SoftGPU::Execute_Bezier },
+	{ GE_CMD_SPLINE, FLAG_EXECUTE, 0, &SoftGPU::Execute_Spline },
 
 	// Vertex type affects a number of things, mainly because of through.
-	{ GE_CMD_VERTEXTYPE, FLAG_EXECUTEONCHANGE, SoftDirty::TRANSFORM_BASIC, &SoftGPU::Execute_VertexType },
+	{ GE_CMD_VERTEXTYPE, FLAG_EXECUTEONCHANGE, SOFT_DIRTY_TRANSFORM_BASIC, &SoftGPU::Execute_VertexType },
 
-	{ GE_CMD_LOADCLUT, FLAG_EXECUTE, SoftDirty::NONE, &SoftGPU::Execute_LoadClut },
+	{ GE_CMD_LOADCLUT, FLAG_EXECUTE, 0, &SoftGPU::Execute_LoadClut },
 
 	// These two are actually processed in CMD_END, no flush needed.
 	{ GE_CMD_SIGNAL },
 	{ GE_CMD_FINISH },
 
 	// Changes that dirty the framebuffer or depthbuffer pointer/size.
-	{ GE_CMD_FRAMEBUFPTR, FLAG_EXECUTEONCHANGE, SoftDirty::BINNER_RANGE, &SoftGPU::Execute_FramebufPtr },
-	{ GE_CMD_FRAMEBUFWIDTH, FLAG_EXECUTEONCHANGE, SoftDirty::BINNER_RANGE | SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_CACHED, &SoftGPU::Execute_FramebufPtr },
-	{ GE_CMD_FRAMEBUFPIXFORMAT, FLAG_EXECUTEONCHANGE, SoftDirty::BINNER_RANGE | SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_STENCIL | SoftDirty::PIXEL_WRITEMASK, &SoftGPU::Execute_FramebufFormat },
-	{ GE_CMD_ZBUFPTR, FLAG_EXECUTEONCHANGE, SoftDirty::BINNER_RANGE, &SoftGPU::Execute_ZbufPtr },
-	{ GE_CMD_ZBUFWIDTH, FLAG_EXECUTEONCHANGE, SoftDirty::BINNER_RANGE | SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_CACHED, &SoftGPU::Execute_ZbufPtr },
+	{ GE_CMD_FRAMEBUFPTR, FLAG_EXECUTEONCHANGE, SOFT_DIRTY_BINNER_RANGE, &SoftGPU::Execute_FramebufPtr },
+	{ GE_CMD_FRAMEBUFWIDTH, FLAG_EXECUTEONCHANGE, SOFT_DIRTY_BINNER_RANGE | SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_CACHED, &SoftGPU::Execute_FramebufPtr },
+	{ GE_CMD_FRAMEBUFPIXFORMAT, FLAG_EXECUTEONCHANGE, SOFT_DIRTY_BINNER_RANGE | SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_STENCIL | SOFT_DIRTY_PIXEL_WRITEMASK, &SoftGPU::Execute_FramebufFormat },
+	{ GE_CMD_ZBUFPTR, FLAG_EXECUTEONCHANGE, SOFT_DIRTY_BINNER_RANGE, &SoftGPU::Execute_ZbufPtr },
+	{ GE_CMD_ZBUFWIDTH, FLAG_EXECUTEONCHANGE, SOFT_DIRTY_BINNER_RANGE | SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_CACHED, &SoftGPU::Execute_ZbufPtr },
 
-	{ GE_CMD_FOGCOLOR, 0, SoftDirty::PIXEL_CACHED },
-	{ GE_CMD_FOG1, 0, SoftDirty::TRANSFORM_FOG },
-	{ GE_CMD_FOG2, 0, SoftDirty::TRANSFORM_FOG },
+	{ GE_CMD_FOGCOLOR, 0, SOFT_DIRTY_PIXEL_CACHED },
+	{ GE_CMD_FOG1, 0, SOFT_DIRTY_TRANSFORM_FOG },
+	{ GE_CMD_FOG2, 0, SOFT_DIRTY_TRANSFORM_FOG },
 
-	{ GE_CMD_CLEARMODE, 0, SoftDirty::TRANSFORM_BASIC | SoftDirty::RAST_BASIC | SoftDirty::RAST_TEX | SoftDirty::SAMPLER_BASIC | SoftDirty::SAMPLER_TEXLIST | SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_ALPHA | SoftDirty::PIXEL_STENCIL | SoftDirty::PIXEL_CACHED | SoftDirty::BINNER_RANGE | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXTUREMAPENABLE, 0, SoftDirty::SAMPLER_BASIC | SoftDirty::SAMPLER_TEXLIST | SoftDirty::RAST_TEX | SoftDirty::TRANSFORM_BASIC | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_FOGENABLE, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_CACHED | SoftDirty::TRANSFORM_BASIC | SoftDirty::TRANSFORM_FOG | SoftDirty::TRANSFORM_MATRIX },
-	{ GE_CMD_TEXMODE, 0, SoftDirty::SAMPLER_BASIC | SoftDirty::SAMPLER_TEXLIST | SoftDirty::RAST_TEX },
+	{ GE_CMD_CLEARMODE, 0, SOFT_DIRTY_TRANSFORM_BASIC | SOFT_DIRTY_RAST_BASIC | SOFT_DIRTY_RAST_TEX | SOFT_DIRTY_SAMPLER_BASIC | SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_ALPHA | SOFT_DIRTY_PIXEL_STENCIL | SOFT_DIRTY_PIXEL_CACHED | SOFT_DIRTY_BINNER_RANGE | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXTUREMAPENABLE, 0, SOFT_DIRTY_SAMPLER_BASIC | SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_RAST_TEX | SOFT_DIRTY_TRANSFORM_BASIC | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_FOGENABLE, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_CACHED | SOFT_DIRTY_TRANSFORM_BASIC | SOFT_DIRTY_TRANSFORM_FOG | SOFT_DIRTY_TRANSFORM_MATRIX },
+	{ GE_CMD_TEXMODE, 0, SOFT_DIRTY_SAMPLER_BASIC | SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_RAST_TEX },
 	// Currently this doesn't affect any state, but maybe it should.
-	{ GE_CMD_TEXSHADELS, 0, SoftDirty::TRANSFORM_BASIC },
-	{ GE_CMD_SHADEMODE, 0, SoftDirty::RAST_BASIC },
-	{ GE_CMD_TEXFUNC, 0, SoftDirty::SAMPLER_BASIC },
-	{ GE_CMD_COLORTEST, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_CACHED },
-	{ GE_CMD_ALPHATESTENABLE, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_ALPHA },
-	{ GE_CMD_COLORTESTENABLE, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_CACHED },
-	{ GE_CMD_COLORTESTMASK, 0, SoftDirty::PIXEL_CACHED },
+	{ GE_CMD_TEXSHADELS, 0, SOFT_DIRTY_TRANSFORM_BASIC },
+	{ GE_CMD_SHADEMODE, 0, SOFT_DIRTY_RAST_BASIC },
+	{ GE_CMD_TEXFUNC, 0, SOFT_DIRTY_SAMPLER_BASIC },
+	{ GE_CMD_COLORTEST, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_CACHED },
+	{ GE_CMD_ALPHATESTENABLE, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_ALPHA },
+	{ GE_CMD_COLORTESTENABLE, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_CACHED },
+	{ GE_CMD_COLORTESTMASK, 0, SOFT_DIRTY_PIXEL_CACHED },
 
-	{ GE_CMD_REVERSENORMAL, 0, SoftDirty::TRANSFORM_BASIC },
-	{ GE_CMD_LIGHTINGENABLE, 0, SoftDirty::TRANSFORM_BASIC | SoftDirty::TRANSFORM_MATRIX | SoftDirty::LIGHT_BASIC | SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_0 | SoftDirty::LIGHT_1 | SoftDirty::LIGHT_2 | SoftDirty::LIGHT_3 },
-	{ GE_CMD_LIGHTENABLE0, 0, SoftDirty::TRANSFORM_MATRIX | SoftDirty::LIGHT_BASIC | SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_0 },
-	{ GE_CMD_LIGHTENABLE1, 0, SoftDirty::TRANSFORM_MATRIX | SoftDirty::LIGHT_BASIC | SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_1 },
-	{ GE_CMD_LIGHTENABLE2, 0, SoftDirty::TRANSFORM_MATRIX | SoftDirty::LIGHT_BASIC | SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_2 },
-	{ GE_CMD_LIGHTENABLE3, 0, SoftDirty::TRANSFORM_MATRIX | SoftDirty::LIGHT_BASIC | SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_3 },
-	{ GE_CMD_LIGHTTYPE0, 0, SoftDirty::TRANSFORM_MATRIX | SoftDirty::LIGHT_0 },
-	{ GE_CMD_LIGHTTYPE1, 0, SoftDirty::TRANSFORM_MATRIX | SoftDirty::LIGHT_1 },
-	{ GE_CMD_LIGHTTYPE2, 0, SoftDirty::TRANSFORM_MATRIX | SoftDirty::LIGHT_2 },
-	{ GE_CMD_LIGHTTYPE3, 0, SoftDirty::TRANSFORM_MATRIX | SoftDirty::LIGHT_3 },
-	{ GE_CMD_MATERIALUPDATE, 0, SoftDirty::LIGHT_BASIC | SoftDirty::LIGHT_MATERIAL },
+	{ GE_CMD_REVERSENORMAL, 0, SOFT_DIRTY_TRANSFORM_BASIC },
+	{ GE_CMD_LIGHTINGENABLE, 0, SOFT_DIRTY_TRANSFORM_BASIC | SOFT_DIRTY_TRANSFORM_MATRIX | SOFT_DIRTY_LIGHT_BASIC | SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_0 | SOFT_DIRTY_LIGHT_1 | SOFT_DIRTY_LIGHT_2 | SOFT_DIRTY_LIGHT_3 },
+	{ GE_CMD_LIGHTENABLE0, 0, SOFT_DIRTY_TRANSFORM_MATRIX | SOFT_DIRTY_LIGHT_BASIC | SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_0 },
+	{ GE_CMD_LIGHTENABLE1, 0, SOFT_DIRTY_TRANSFORM_MATRIX | SOFT_DIRTY_LIGHT_BASIC | SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_1 },
+	{ GE_CMD_LIGHTENABLE2, 0, SOFT_DIRTY_TRANSFORM_MATRIX | SOFT_DIRTY_LIGHT_BASIC | SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_2 },
+	{ GE_CMD_LIGHTENABLE3, 0, SOFT_DIRTY_TRANSFORM_MATRIX | SOFT_DIRTY_LIGHT_BASIC | SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_3 },
+	{ GE_CMD_LIGHTTYPE0, 0, SOFT_DIRTY_TRANSFORM_MATRIX | SOFT_DIRTY_LIGHT_0 },
+	{ GE_CMD_LIGHTTYPE1, 0, SOFT_DIRTY_TRANSFORM_MATRIX | SOFT_DIRTY_LIGHT_1 },
+	{ GE_CMD_LIGHTTYPE2, 0, SOFT_DIRTY_TRANSFORM_MATRIX | SOFT_DIRTY_LIGHT_2 },
+	{ GE_CMD_LIGHTTYPE3, 0, SOFT_DIRTY_TRANSFORM_MATRIX | SOFT_DIRTY_LIGHT_3 },
+	{ GE_CMD_MATERIALUPDATE, 0, SOFT_DIRTY_LIGHT_BASIC | SOFT_DIRTY_LIGHT_MATERIAL },
 
-	{ GE_CMD_LIGHTMODE, 0, SoftDirty::LIGHT_BASIC },
+	{ GE_CMD_LIGHTMODE, 0, SOFT_DIRTY_LIGHT_BASIC },
 
-	{ GE_CMD_TEXFILTER, 0, SoftDirty::SAMPLER_BASIC | SoftDirty::SAMPLER_TEXLIST | SoftDirty::RAST_TEX },
-	{ GE_CMD_TEXWRAP, 0, SoftDirty::SAMPLER_BASIC },
+	{ GE_CMD_TEXFILTER, 0, SOFT_DIRTY_SAMPLER_BASIC | SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_RAST_TEX },
+	{ GE_CMD_TEXWRAP, 0, SOFT_DIRTY_SAMPLER_BASIC },
 
-	{ GE_CMD_ALPHATEST, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_ALPHA },
-	{ GE_CMD_COLORREF, 0, SoftDirty::PIXEL_CACHED },
-	{ GE_CMD_TEXENVCOLOR, 0, SoftDirty::PIXEL_CACHED },
+	{ GE_CMD_ALPHATEST, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_ALPHA },
+	{ GE_CMD_COLORREF, 0, SOFT_DIRTY_PIXEL_CACHED },
+	{ GE_CMD_TEXENVCOLOR, 0, SOFT_DIRTY_PIXEL_CACHED },
 
 	// Currently, this is not part of state, just read on vertex processing.
 	{ GE_CMD_CULL },
 	{ GE_CMD_CULLFACEENABLE },
 
-	{ GE_CMD_DITHERENABLE, 0, SoftDirty::PIXEL_BASIC },
-	{ GE_CMD_STENCILOP, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_STENCIL },
-	{ GE_CMD_STENCILTEST, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_STENCIL },
-	{ GE_CMD_STENCILTESTENABLE, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_STENCIL },
-	{ GE_CMD_ALPHABLENDENABLE, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_ALPHA },
-	{ GE_CMD_BLENDMODE, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_ALPHA },
-	{ GE_CMD_BLENDFIXEDA, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_ALPHA | SoftDirty::PIXEL_CACHED },
-	{ GE_CMD_BLENDFIXEDB, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_ALPHA | SoftDirty::PIXEL_CACHED },
-	{ GE_CMD_MASKRGB, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_WRITEMASK },
-	{ GE_CMD_MASKALPHA, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_WRITEMASK },
-	{ GE_CMD_ZTEST, 0, SoftDirty::PIXEL_BASIC },
-	{ GE_CMD_ZTESTENABLE, 0, SoftDirty::PIXEL_BASIC | SoftDirty::BINNER_RANGE | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_ZWRITEDISABLE, 0, SoftDirty::PIXEL_BASIC | SoftDirty::BINNER_RANGE | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_LOGICOP, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_CACHED },
-	{ GE_CMD_LOGICOPENABLE, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_CACHED },
+	{ GE_CMD_DITHERENABLE, 0, SOFT_DIRTY_PIXEL_BASIC },
+	{ GE_CMD_STENCILOP, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_STENCIL },
+	{ GE_CMD_STENCILTEST, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_STENCIL },
+	{ GE_CMD_STENCILTESTENABLE, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_STENCIL },
+	{ GE_CMD_ALPHABLENDENABLE, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_ALPHA },
+	{ GE_CMD_BLENDMODE, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_ALPHA },
+	{ GE_CMD_BLENDFIXEDA, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_ALPHA | SOFT_DIRTY_PIXEL_CACHED },
+	{ GE_CMD_BLENDFIXEDB, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_ALPHA | SOFT_DIRTY_PIXEL_CACHED },
+	{ GE_CMD_MASKRGB, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_WRITEMASK },
+	{ GE_CMD_MASKALPHA, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_WRITEMASK },
+	{ GE_CMD_ZTEST, 0, SOFT_DIRTY_PIXEL_BASIC },
+	{ GE_CMD_ZTESTENABLE, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_BINNER_RANGE | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_ZWRITEDISABLE, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_BINNER_RANGE | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_LOGICOP, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_CACHED },
+	{ GE_CMD_LOGICOPENABLE, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_CACHED },
 
-	{ GE_CMD_TEXMAPMODE, 0, SoftDirty::TRANSFORM_BASIC | SoftDirty::RAST_TEX },
+	{ GE_CMD_TEXMAPMODE, 0, SOFT_DIRTY_TRANSFORM_BASIC | SOFT_DIRTY_RAST_TEX },
 
 	// These are read on every SubmitPrim, no need for dirtying or flushing.
-	{ GE_CMD_TEXSCALEU, 0, SoftDirty::TRANSFORM_BASIC },
-	{ GE_CMD_TEXSCALEV, 0, SoftDirty::TRANSFORM_BASIC },
-	{ GE_CMD_TEXOFFSETU, 0, SoftDirty::TRANSFORM_BASIC },
-	{ GE_CMD_TEXOFFSETV, 0, SoftDirty::TRANSFORM_BASIC },
+	{ GE_CMD_TEXSCALEU, 0, SOFT_DIRTY_TRANSFORM_BASIC },
+	{ GE_CMD_TEXSCALEV, 0, SOFT_DIRTY_TRANSFORM_BASIC },
+	{ GE_CMD_TEXOFFSETU, 0, SOFT_DIRTY_TRANSFORM_BASIC },
+	{ GE_CMD_TEXOFFSETV, 0, SOFT_DIRTY_TRANSFORM_BASIC },
 
-	{ GE_CMD_TEXSIZE0, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXSIZE1, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXSIZE2, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXSIZE3, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXSIZE4, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXSIZE5, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXSIZE6, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXSIZE7, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXFORMAT, 0, SoftDirty::SAMPLER_BASIC | SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXLEVEL, 0, SoftDirty::RAST_TEX },
-	{ GE_CMD_TEXLODSLOPE, 0, SoftDirty::RAST_TEX },
-	{ GE_CMD_TEXADDR0, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXADDR1, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXADDR2, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXADDR3, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXADDR4, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXADDR5, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXADDR6, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXADDR7, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXBUFWIDTH0, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXBUFWIDTH1, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXBUFWIDTH2, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXBUFWIDTH3, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXBUFWIDTH4, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXBUFWIDTH5, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXBUFWIDTH6, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
-	{ GE_CMD_TEXBUFWIDTH7, 0, SoftDirty::SAMPLER_TEXLIST | SoftDirty::BINNER_OVERLAP },
+	{ GE_CMD_TEXSIZE0, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXSIZE1, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXSIZE2, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXSIZE3, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXSIZE4, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXSIZE5, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXSIZE6, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXSIZE7, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXFORMAT, 0, SOFT_DIRTY_SAMPLER_BASIC | SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXLEVEL, 0, SOFT_DIRTY_RAST_TEX },
+	{ GE_CMD_TEXLODSLOPE, 0, SOFT_DIRTY_RAST_TEX },
+	{ GE_CMD_TEXADDR0, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXADDR1, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXADDR2, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXADDR3, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXADDR4, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXADDR5, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXADDR6, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXADDR7, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXBUFWIDTH0, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXBUFWIDTH1, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXBUFWIDTH2, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXBUFWIDTH3, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXBUFWIDTH4, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXBUFWIDTH5, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXBUFWIDTH6, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
+	{ GE_CMD_TEXBUFWIDTH7, 0, SOFT_DIRTY_SAMPLER_TEXLIST | SOFT_DIRTY_BINNER_OVERLAP },
 
 	{ GE_CMD_CLUTADDR },
 	{ GE_CMD_CLUTADDRUPPER },
-	{ GE_CMD_CLUTFORMAT, 0, SoftDirty::SAMPLER_BASIC },
+	{ GE_CMD_CLUTFORMAT, 0, SOFT_DIRTY_SAMPLER_BASIC },
 
 	// Morph weights. TODO: Remove precomputation?
-	{ GE_CMD_MORPHWEIGHT0, FLAG_EXECUTEONCHANGE, SoftDirty::NONE, &GPUCommon::Execute_MorphWeight },
-	{ GE_CMD_MORPHWEIGHT1, FLAG_EXECUTEONCHANGE, SoftDirty::NONE, &GPUCommon::Execute_MorphWeight },
-	{ GE_CMD_MORPHWEIGHT2, FLAG_EXECUTEONCHANGE, SoftDirty::NONE, &GPUCommon::Execute_MorphWeight },
-	{ GE_CMD_MORPHWEIGHT3, FLAG_EXECUTEONCHANGE, SoftDirty::NONE, &GPUCommon::Execute_MorphWeight },
-	{ GE_CMD_MORPHWEIGHT4, FLAG_EXECUTEONCHANGE, SoftDirty::NONE, &GPUCommon::Execute_MorphWeight },
-	{ GE_CMD_MORPHWEIGHT5, FLAG_EXECUTEONCHANGE, SoftDirty::NONE, &GPUCommon::Execute_MorphWeight },
-	{ GE_CMD_MORPHWEIGHT6, FLAG_EXECUTEONCHANGE, SoftDirty::NONE, &GPUCommon::Execute_MorphWeight },
-	{ GE_CMD_MORPHWEIGHT7, FLAG_EXECUTEONCHANGE, SoftDirty::NONE, &GPUCommon::Execute_MorphWeight },
+	{ GE_CMD_MORPHWEIGHT0, FLAG_EXECUTEONCHANGE, 0, &GPUCommon::Execute_MorphWeight },
+	{ GE_CMD_MORPHWEIGHT1, FLAG_EXECUTEONCHANGE, 0, &GPUCommon::Execute_MorphWeight },
+	{ GE_CMD_MORPHWEIGHT2, FLAG_EXECUTEONCHANGE, 0, &GPUCommon::Execute_MorphWeight },
+	{ GE_CMD_MORPHWEIGHT3, FLAG_EXECUTEONCHANGE, 0, &GPUCommon::Execute_MorphWeight },
+	{ GE_CMD_MORPHWEIGHT4, FLAG_EXECUTEONCHANGE, 0, &GPUCommon::Execute_MorphWeight },
+	{ GE_CMD_MORPHWEIGHT5, FLAG_EXECUTEONCHANGE, 0, &GPUCommon::Execute_MorphWeight },
+	{ GE_CMD_MORPHWEIGHT6, FLAG_EXECUTEONCHANGE, 0, &GPUCommon::Execute_MorphWeight },
+	{ GE_CMD_MORPHWEIGHT7, FLAG_EXECUTEONCHANGE, 0, &GPUCommon::Execute_MorphWeight },
 
 	// No state of flushing required for patch parameters, currently.
 	{ GE_CMD_PATCHDIVISION },
@@ -212,107 +307,107 @@ const SoftwareCommandTableEntry softgpuCommandTable[] = {
 	{ GE_CMD_PATCHCULLENABLE },
 
 	// Can probably ignore this one as we don't support AA lines.
-	{ GE_CMD_ANTIALIASENABLE, 0, SoftDirty::RAST_BASIC },
+	{ GE_CMD_ANTIALIASENABLE, 0, SOFT_DIRTY_RAST_BASIC },
 
 	// Viewport and offset for positions.
-	{ GE_CMD_OFFSETX, 0, SoftDirty::RAST_OFFSET },
-	{ GE_CMD_OFFSETY, 0, SoftDirty::RAST_OFFSET },
-	{ GE_CMD_VIEWPORTXSCALE, 0, SoftDirty::TRANSFORM_VIEWPORT },
-	{ GE_CMD_VIEWPORTYSCALE, 0, SoftDirty::TRANSFORM_VIEWPORT },
-	{ GE_CMD_VIEWPORTXCENTER, 0, SoftDirty::TRANSFORM_VIEWPORT },
-	{ GE_CMD_VIEWPORTYCENTER, 0, SoftDirty::TRANSFORM_VIEWPORT },
-	{ GE_CMD_VIEWPORTZSCALE, 0, SoftDirty::TRANSFORM_VIEWPORT },
-	{ GE_CMD_VIEWPORTZCENTER, 0, SoftDirty::TRANSFORM_VIEWPORT },
-	{ GE_CMD_DEPTHCLIPENABLE, 0, SoftDirty::TRANSFORM_BASIC },
+	{ GE_CMD_OFFSETX, 0, SOFT_DIRTY_RAST_OFFSET },
+	{ GE_CMD_OFFSETY, 0, SOFT_DIRTY_RAST_OFFSET },
+	{ GE_CMD_VIEWPORTXSCALE, 0, SOFT_DIRTY_TRANSFORM_VIEWPORT },
+	{ GE_CMD_VIEWPORTYSCALE, 0, SOFT_DIRTY_TRANSFORM_VIEWPORT },
+	{ GE_CMD_VIEWPORTXCENTER, 0, SOFT_DIRTY_TRANSFORM_VIEWPORT },
+	{ GE_CMD_VIEWPORTYCENTER, 0, SOFT_DIRTY_TRANSFORM_VIEWPORT },
+	{ GE_CMD_VIEWPORTZSCALE, 0, SOFT_DIRTY_TRANSFORM_VIEWPORT },
+	{ GE_CMD_VIEWPORTZCENTER, 0, SOFT_DIRTY_TRANSFORM_VIEWPORT },
+	{ GE_CMD_DEPTHCLIPENABLE, 0, SOFT_DIRTY_TRANSFORM_BASIC },
 
 	// Z clipping.
-	{ GE_CMD_MINZ, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_CACHED },
-	{ GE_CMD_MAXZ, 0, SoftDirty::PIXEL_BASIC | SoftDirty::PIXEL_CACHED },
+	{ GE_CMD_MINZ, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_CACHED },
+	{ GE_CMD_MAXZ, 0, SOFT_DIRTY_PIXEL_BASIC | SOFT_DIRTY_PIXEL_CACHED },
 
 	// Region doesn't seem to affect scissor or anything.
 	// As long as REGION1 is zero, REGION2 is effectively another scissor.
-	{ GE_CMD_REGION1, 0, SoftDirty::BINNER_RANGE },
-	{ GE_CMD_REGION2, 0, SoftDirty::BINNER_RANGE },
+	{ GE_CMD_REGION1, 0, SOFT_DIRTY_BINNER_RANGE },
+	{ GE_CMD_REGION2, 0, SOFT_DIRTY_BINNER_RANGE },
 
 	// Scissor, only used by the binner.
-	{ GE_CMD_SCISSOR1, 0, SoftDirty::BINNER_RANGE },
-	{ GE_CMD_SCISSOR2, 0, SoftDirty::BINNER_RANGE },
+	{ GE_CMD_SCISSOR1, 0, SOFT_DIRTY_BINNER_RANGE },
+	{ GE_CMD_SCISSOR2, 0, SOFT_DIRTY_BINNER_RANGE },
 
 	// Lighting base colors.
-	{ GE_CMD_AMBIENTCOLOR, 0, SoftDirty::LIGHT_MATERIAL },
-	{ GE_CMD_AMBIENTALPHA, 0, SoftDirty::LIGHT_MATERIAL },
-	{ GE_CMD_MATERIALDIFFUSE, 0, SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_0 | SoftDirty::LIGHT_1 | SoftDirty::LIGHT_2 | SoftDirty::LIGHT_3 },
+	{ GE_CMD_AMBIENTCOLOR, 0, SOFT_DIRTY_LIGHT_MATERIAL },
+	{ GE_CMD_AMBIENTALPHA, 0, SOFT_DIRTY_LIGHT_MATERIAL },
+	{ GE_CMD_MATERIALDIFFUSE, 0, SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_0 | SOFT_DIRTY_LIGHT_1 | SOFT_DIRTY_LIGHT_2 | SOFT_DIRTY_LIGHT_3 },
 	// Not currently state, but maybe should be.
-	{ GE_CMD_MATERIALEMISSIVE, 0, SoftDirty::NONE },
-	{ GE_CMD_MATERIALAMBIENT, 0, SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_0 | SoftDirty::LIGHT_1 | SoftDirty::LIGHT_2 | SoftDirty::LIGHT_3 },
-	{ GE_CMD_MATERIALALPHA, 0, SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_0 | SoftDirty::LIGHT_1 | SoftDirty::LIGHT_2 | SoftDirty::LIGHT_3 },
-	{ GE_CMD_MATERIALSPECULAR, 0, SoftDirty::LIGHT_BASIC | SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_0 | SoftDirty::LIGHT_1 | SoftDirty::LIGHT_2 | SoftDirty::LIGHT_3 },
-	{ GE_CMD_MATERIALSPECULARCOEF, 0, SoftDirty::LIGHT_BASIC },
+	{ GE_CMD_MATERIALEMISSIVE, 0, 0 },
+	{ GE_CMD_MATERIALAMBIENT, 0, SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_0 | SOFT_DIRTY_LIGHT_1 | SOFT_DIRTY_LIGHT_2 | SOFT_DIRTY_LIGHT_3 },
+	{ GE_CMD_MATERIALALPHA, 0, SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_0 | SOFT_DIRTY_LIGHT_1 | SOFT_DIRTY_LIGHT_2 | SOFT_DIRTY_LIGHT_3 },
+	{ GE_CMD_MATERIALSPECULAR, 0, SOFT_DIRTY_LIGHT_BASIC | SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_0 | SOFT_DIRTY_LIGHT_1 | SOFT_DIRTY_LIGHT_2 | SOFT_DIRTY_LIGHT_3 },
+	{ GE_CMD_MATERIALSPECULARCOEF, 0, SOFT_DIRTY_LIGHT_BASIC },
 
-	{ GE_CMD_LX0, 0, SoftDirty::LIGHT_0 },
-	{ GE_CMD_LY0, 0, SoftDirty::LIGHT_0 },
-	{ GE_CMD_LZ0, 0, SoftDirty::LIGHT_0 },
-	{ GE_CMD_LX1, 0, SoftDirty::LIGHT_1 },
-	{ GE_CMD_LY1, 0, SoftDirty::LIGHT_1 },
-	{ GE_CMD_LZ1, 0, SoftDirty::LIGHT_1 },
-	{ GE_CMD_LX2, 0, SoftDirty::LIGHT_2 },
-	{ GE_CMD_LY2, 0, SoftDirty::LIGHT_2 },
-	{ GE_CMD_LZ2, 0, SoftDirty::LIGHT_2 },
-	{ GE_CMD_LX3, 0, SoftDirty::LIGHT_3 },
-	{ GE_CMD_LY3, 0, SoftDirty::LIGHT_3 },
-	{ GE_CMD_LZ3, 0, SoftDirty::LIGHT_3 },
+	{ GE_CMD_LX0, 0, SOFT_DIRTY_LIGHT_0 },
+	{ GE_CMD_LY0, 0, SOFT_DIRTY_LIGHT_0 },
+	{ GE_CMD_LZ0, 0, SOFT_DIRTY_LIGHT_0 },
+	{ GE_CMD_LX1, 0, SOFT_DIRTY_LIGHT_1 },
+	{ GE_CMD_LY1, 0, SOFT_DIRTY_LIGHT_1 },
+	{ GE_CMD_LZ1, 0, SOFT_DIRTY_LIGHT_1 },
+	{ GE_CMD_LX2, 0, SOFT_DIRTY_LIGHT_2 },
+	{ GE_CMD_LY2, 0, SOFT_DIRTY_LIGHT_2 },
+	{ GE_CMD_LZ2, 0, SOFT_DIRTY_LIGHT_2 },
+	{ GE_CMD_LX3, 0, SOFT_DIRTY_LIGHT_3 },
+	{ GE_CMD_LY3, 0, SOFT_DIRTY_LIGHT_3 },
+	{ GE_CMD_LZ3, 0, SOFT_DIRTY_LIGHT_3 },
 
-	{ GE_CMD_LDX0, 0, SoftDirty::LIGHT_0 },
-	{ GE_CMD_LDY0, 0, SoftDirty::LIGHT_0 },
-	{ GE_CMD_LDZ0, 0, SoftDirty::LIGHT_0 },
-	{ GE_CMD_LDX1, 0, SoftDirty::LIGHT_1 },
-	{ GE_CMD_LDY1, 0, SoftDirty::LIGHT_1 },
-	{ GE_CMD_LDZ1, 0, SoftDirty::LIGHT_1 },
-	{ GE_CMD_LDX2, 0, SoftDirty::LIGHT_2 },
-	{ GE_CMD_LDY2, 0, SoftDirty::LIGHT_2 },
-	{ GE_CMD_LDZ2, 0, SoftDirty::LIGHT_2 },
-	{ GE_CMD_LDX3, 0, SoftDirty::LIGHT_3 },
-	{ GE_CMD_LDY3, 0, SoftDirty::LIGHT_3 },
-	{ GE_CMD_LDZ3, 0, SoftDirty::LIGHT_3 },
+	{ GE_CMD_LDX0, 0, SOFT_DIRTY_LIGHT_0 },
+	{ GE_CMD_LDY0, 0, SOFT_DIRTY_LIGHT_0 },
+	{ GE_CMD_LDZ0, 0, SOFT_DIRTY_LIGHT_0 },
+	{ GE_CMD_LDX1, 0, SOFT_DIRTY_LIGHT_1 },
+	{ GE_CMD_LDY1, 0, SOFT_DIRTY_LIGHT_1 },
+	{ GE_CMD_LDZ1, 0, SOFT_DIRTY_LIGHT_1 },
+	{ GE_CMD_LDX2, 0, SOFT_DIRTY_LIGHT_2 },
+	{ GE_CMD_LDY2, 0, SOFT_DIRTY_LIGHT_2 },
+	{ GE_CMD_LDZ2, 0, SOFT_DIRTY_LIGHT_2 },
+	{ GE_CMD_LDX3, 0, SOFT_DIRTY_LIGHT_3 },
+	{ GE_CMD_LDY3, 0, SOFT_DIRTY_LIGHT_3 },
+	{ GE_CMD_LDZ3, 0, SOFT_DIRTY_LIGHT_3 },
 
-	{ GE_CMD_LKA0, 0, SoftDirty::LIGHT_0 },
-	{ GE_CMD_LKB0, 0, SoftDirty::LIGHT_0 },
-	{ GE_CMD_LKC0, 0, SoftDirty::LIGHT_0 },
-	{ GE_CMD_LKA1, 0, SoftDirty::LIGHT_1 },
-	{ GE_CMD_LKB1, 0, SoftDirty::LIGHT_1 },
-	{ GE_CMD_LKC1, 0, SoftDirty::LIGHT_1 },
-	{ GE_CMD_LKA2, 0, SoftDirty::LIGHT_2 },
-	{ GE_CMD_LKB2, 0, SoftDirty::LIGHT_2 },
-	{ GE_CMD_LKC2, 0, SoftDirty::LIGHT_2 },
-	{ GE_CMD_LKA3, 0, SoftDirty::LIGHT_3 },
-	{ GE_CMD_LKB3, 0, SoftDirty::LIGHT_3 },
-	{ GE_CMD_LKC3, 0, SoftDirty::LIGHT_3 },
+	{ GE_CMD_LKA0, 0, SOFT_DIRTY_LIGHT_0 },
+	{ GE_CMD_LKB0, 0, SOFT_DIRTY_LIGHT_0 },
+	{ GE_CMD_LKC0, 0, SOFT_DIRTY_LIGHT_0 },
+	{ GE_CMD_LKA1, 0, SOFT_DIRTY_LIGHT_1 },
+	{ GE_CMD_LKB1, 0, SOFT_DIRTY_LIGHT_1 },
+	{ GE_CMD_LKC1, 0, SOFT_DIRTY_LIGHT_1 },
+	{ GE_CMD_LKA2, 0, SOFT_DIRTY_LIGHT_2 },
+	{ GE_CMD_LKB2, 0, SOFT_DIRTY_LIGHT_2 },
+	{ GE_CMD_LKC2, 0, SOFT_DIRTY_LIGHT_2 },
+	{ GE_CMD_LKA3, 0, SOFT_DIRTY_LIGHT_3 },
+	{ GE_CMD_LKB3, 0, SOFT_DIRTY_LIGHT_3 },
+	{ GE_CMD_LKC3, 0, SOFT_DIRTY_LIGHT_3 },
 
-	{ GE_CMD_LKS0, 0, SoftDirty::LIGHT_0 },
-	{ GE_CMD_LKS1, 0, SoftDirty::LIGHT_1 },
-	{ GE_CMD_LKS2, 0, SoftDirty::LIGHT_2 },
-	{ GE_CMD_LKS3, 0, SoftDirty::LIGHT_3 },
+	{ GE_CMD_LKS0, 0, SOFT_DIRTY_LIGHT_0 },
+	{ GE_CMD_LKS1, 0, SOFT_DIRTY_LIGHT_1 },
+	{ GE_CMD_LKS2, 0, SOFT_DIRTY_LIGHT_2 },
+	{ GE_CMD_LKS3, 0, SOFT_DIRTY_LIGHT_3 },
 
-	{ GE_CMD_LKO0, 0, SoftDirty::LIGHT_0 },
-	{ GE_CMD_LKO1, 0, SoftDirty::LIGHT_1 },
-	{ GE_CMD_LKO2, 0, SoftDirty::LIGHT_2 },
-	{ GE_CMD_LKO3, 0, SoftDirty::LIGHT_3 },
+	{ GE_CMD_LKO0, 0, SOFT_DIRTY_LIGHT_0 },
+	{ GE_CMD_LKO1, 0, SOFT_DIRTY_LIGHT_1 },
+	{ GE_CMD_LKO2, 0, SOFT_DIRTY_LIGHT_2 },
+	{ GE_CMD_LKO3, 0, SOFT_DIRTY_LIGHT_3 },
 
 	// Specific light colors.
-	{ GE_CMD_LAC0, 0, SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_0 },
-	{ GE_CMD_LDC0, 0, SoftDirty::LIGHT_BASIC | SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_0 },
-	{ GE_CMD_LSC0, 0, SoftDirty::LIGHT_BASIC | SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_0 },
-	{ GE_CMD_LAC1, 0, SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_1 },
-	{ GE_CMD_LDC1, 0, SoftDirty::LIGHT_BASIC | SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_1 },
-	{ GE_CMD_LSC1, 0, SoftDirty::LIGHT_BASIC | SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_1 },
-	{ GE_CMD_LAC2, 0, SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_2 },
-	{ GE_CMD_LDC2, 0, SoftDirty::LIGHT_BASIC | SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_2 },
-	{ GE_CMD_LSC2, 0, SoftDirty::LIGHT_BASIC | SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_2 },
-	{ GE_CMD_LAC3, 0, SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_3 },
-	{ GE_CMD_LDC3, 0, SoftDirty::LIGHT_BASIC | SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_3 },
-	{ GE_CMD_LSC3, 0, SoftDirty::LIGHT_BASIC | SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_3 },
+	{ GE_CMD_LAC0, 0, SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_0 },
+	{ GE_CMD_LDC0, 0, SOFT_DIRTY_LIGHT_BASIC | SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_0 },
+	{ GE_CMD_LSC0, 0, SOFT_DIRTY_LIGHT_BASIC | SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_0 },
+	{ GE_CMD_LAC1, 0, SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_1 },
+	{ GE_CMD_LDC1, 0, SOFT_DIRTY_LIGHT_BASIC | SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_1 },
+	{ GE_CMD_LSC1, 0, SOFT_DIRTY_LIGHT_BASIC | SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_1 },
+	{ GE_CMD_LAC2, 0, SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_2 },
+	{ GE_CMD_LDC2, 0, SOFT_DIRTY_LIGHT_BASIC | SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_2 },
+	{ GE_CMD_LSC2, 0, SOFT_DIRTY_LIGHT_BASIC | SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_2 },
+	{ GE_CMD_LAC3, 0, SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_3 },
+	{ GE_CMD_LDC3, 0, SOFT_DIRTY_LIGHT_BASIC | SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_3 },
+	{ GE_CMD_LSC3, 0, SOFT_DIRTY_LIGHT_BASIC | SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_3 },
 
-	{ GE_CMD_TEXFLUSH, FLAG_EXECUTE, SoftDirty::NONE, &SoftGPU::Execute_TexFlush },
+	{ GE_CMD_TEXFLUSH, FLAG_EXECUTE, 0, &SoftGPU::Execute_TexFlush },
 
 	// These are currently ignored, but might do flushing later.
 	{ GE_CMD_TEXSYNC },
@@ -329,25 +424,25 @@ const SoftwareCommandTableEntry softgpuCommandTable[] = {
 	{ GE_CMD_TRANSFERSIZE },
 
 	// This will flush if necessary.
-	{ GE_CMD_TRANSFERSTART, FLAG_EXECUTE | FLAG_READS_PC, SoftDirty::NONE, &SoftGPU::Execute_BlockTransferStart },
+	{ GE_CMD_TRANSFERSTART, FLAG_EXECUTE | FLAG_READS_PC, 0, &SoftGPU::Execute_BlockTransferStart },
 
 	// We cache the dither matrix, but the values affect little.
-	{ GE_CMD_DITH0, 0, SoftDirty::PIXEL_DITHER },
-	{ GE_CMD_DITH1, 0, SoftDirty::PIXEL_DITHER },
-	{ GE_CMD_DITH2, 0, SoftDirty::PIXEL_DITHER },
-	{ GE_CMD_DITH3, 0, SoftDirty::PIXEL_DITHER },
+	{ GE_CMD_DITH0, 0, SOFT_DIRTY_PIXEL_DITHER },
+	{ GE_CMD_DITH1, 0, SOFT_DIRTY_PIXEL_DITHER },
+	{ GE_CMD_DITH2, 0, SOFT_DIRTY_PIXEL_DITHER },
+	{ GE_CMD_DITH3, 0, SOFT_DIRTY_PIXEL_DITHER },
 
-	{ GE_CMD_WORLDMATRIXNUMBER, FLAG_EXECUTE, SoftDirty::NONE, &SoftGPU::Execute_WorldMtxNum },
-	{ GE_CMD_WORLDMATRIXDATA, FLAG_EXECUTE, SoftDirty::NONE, &SoftGPU::Execute_WorldMtxData },
-	{ GE_CMD_VIEWMATRIXNUMBER, FLAG_EXECUTE, SoftDirty::NONE, &SoftGPU::Execute_ViewMtxNum },
-	{ GE_CMD_VIEWMATRIXDATA, FLAG_EXECUTE, SoftDirty::NONE, &SoftGPU::Execute_ViewMtxData },
-	{ GE_CMD_PROJMATRIXNUMBER, FLAG_EXECUTE, SoftDirty::NONE, &SoftGPU::Execute_ProjMtxNum },
-	{ GE_CMD_PROJMATRIXDATA, FLAG_EXECUTE, SoftDirty::NONE, &SoftGPU::Execute_ProjMtxData },
+	{ GE_CMD_WORLDMATRIXNUMBER, FLAG_EXECUTE, 0, &SoftGPU::Execute_WorldMtxNum },
+	{ GE_CMD_WORLDMATRIXDATA, FLAG_EXECUTE, 0, &SoftGPU::Execute_WorldMtxData },
+	{ GE_CMD_VIEWMATRIXNUMBER, FLAG_EXECUTE, 0, &SoftGPU::Execute_ViewMtxNum },
+	{ GE_CMD_VIEWMATRIXDATA, FLAG_EXECUTE, 0, &SoftGPU::Execute_ViewMtxData },
+	{ GE_CMD_PROJMATRIXNUMBER, FLAG_EXECUTE, 0, &SoftGPU::Execute_ProjMtxNum },
+	{ GE_CMD_PROJMATRIXDATA, FLAG_EXECUTE, 0, &SoftGPU::Execute_ProjMtxData },
 	// Currently not state.
-	{ GE_CMD_TGENMATRIXNUMBER, FLAG_EXECUTE, SoftDirty::NONE, &SoftGPU::Execute_TgenMtxNum },
-	{ GE_CMD_TGENMATRIXDATA, FLAG_EXECUTE, SoftDirty::NONE, &SoftGPU::Execute_TgenMtxData },
-	{ GE_CMD_BONEMATRIXNUMBER, FLAG_EXECUTE, SoftDirty::NONE, &SoftGPU::Execute_BoneMtxNum },
-	{ GE_CMD_BONEMATRIXDATA, FLAG_EXECUTE, SoftDirty::NONE, &SoftGPU::Execute_BoneMtxData },
+	{ GE_CMD_TGENMATRIXNUMBER, FLAG_EXECUTE, 0, &SoftGPU::Execute_TgenMtxNum },
+	{ GE_CMD_TGENMATRIXDATA, FLAG_EXECUTE, 0, &SoftGPU::Execute_TgenMtxData },
+	{ GE_CMD_BONEMATRIXNUMBER, FLAG_EXECUTE, 0, &SoftGPU::Execute_BoneMtxNum },
+	{ GE_CMD_BONEMATRIXDATA, FLAG_EXECUTE, 0, &SoftGPU::Execute_BoneMtxData },
 
 	// Vertex Screen/Texture/Color
 	{ GE_CMD_VSCX },
@@ -357,33 +452,33 @@ const SoftwareCommandTableEntry softgpuCommandTable[] = {
 	{ GE_CMD_VTCT },
 	{ GE_CMD_VTCQ },
 	{ GE_CMD_VCV },
-	{ GE_CMD_VAP, FLAG_EXECUTE, SoftDirty::NONE, &SoftGPU::Execute_ImmVertexAlphaPrim },
+	{ GE_CMD_VAP, FLAG_EXECUTE, 0, &SoftGPU::Execute_ImmVertexAlphaPrim },
 	{ GE_CMD_VFC },
 	{ GE_CMD_VSCV },
 
 	// "Missing" commands (gaps in the sequence)
-	{ GE_CMD_UNKNOWN_03, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_0D, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_11, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_29, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_34, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_35, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_39, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_4E, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_4F, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_52, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_59, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_5A, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_B6, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_B7, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_D1, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_ED, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_EF, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_FA, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_FB, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_FC, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_FD, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
-	{ GE_CMD_UNKNOWN_FE, FLAG_EXECUTE, SoftDirty::NONE, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_03, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_0D, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_11, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_29, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_34, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_35, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_39, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_4E, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_4F, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_52, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_59, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_5A, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_B6, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_B7, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_D1, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_ED, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_EF, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_FA, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_FB, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_FC, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_FD, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
+	{ GE_CMD_UNKNOWN_FE, FLAG_EXECUTE, 0, &GPUCommon::Execute_Unknown },
 	// Appears to be debugging related or something?  Hit a lot in GoW.
 	{ GE_CMD_NOP_FF },
 };
@@ -433,7 +528,7 @@ SoftGPU::SoftGPU(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 	drawEngineCommon_ = drawEngine_;
 
 	// Push the initial CLUT buffer in case it's all zero (we push only on change.)
-	drawEngine_->transformUnit.NotifyClutUpdate(clut);
+	transform_unit_notify_clut(drawEngine_->transformUnit, clut);
 
 	// No need to flush for simple parameter changes.
 	flushOnParams_ = false;
@@ -490,13 +585,13 @@ void SoftGPU::SetDisplayFramebuffer(u32 framebuf, u32 stride, GEBufferFormat for
 
 }
 
-DSStretch g_DarkStalkerStretch;
+int g_DarkStalkerStretch;
 
 // With the DarkStalkers hack, the game's stretch blit is skipped and we present its 384x224 source image directly.
 static const u32 DS_SOURCE_ADDR = 0x04088000;
 
 bool SoftGPU::DarkStalkersStretchActive() const {
-	return psp_compat_flags()->DarkStalkersPresentHack && displayFormat_ == GE_FORMAT_5551 && g_DarkStalkerStretch != DSStretch::Off;
+	return psp_compat_flags()->DarkStalkersPresentHack && displayFormat_ == GE_FORMAT_5551 && g_DarkStalkerStretch != DS_STRETCH_OFF;
 }
 
 // Does the stretch blit we skipped, so screenshots see what the game would have displayed.
@@ -505,8 +600,8 @@ void SoftGPU::GetDarkStalkersDisplay(GPUDebugBuffer &buffer) {
 	const int srcStride = displayStride_ == 0 ? 512 : displayStride_;
 	const int srcX = 64, srcY = 16, srcW = 384, srcH = 224;
 	// Same rectangles as the game's own blits (see RectangleFastPath).
-	const int dstX = g_DarkStalkerStretch == DSStretch::Normal ? 48 : 0;
-	const int dstW = g_DarkStalkerStretch == DSStretch::Normal ? 384 : 480;
+	const int dstX = g_DarkStalkerStretch == DS_STRETCH_NORMAL ? 48 : 0;
+	const int dstW = g_DarkStalkerStretch == DS_STRETCH_NORMAL ? 384 : 480;
 
 	buffer.Allocate(480, 272, GE_FORMAT_8888);
 	u32 *dst = (u32 *)buffer.GetData();
@@ -631,7 +726,7 @@ void SoftGPU::CopyToCurrentFboFromDisplayRam(int srcwidth, int srcheight) {
 		u1 = 447.5f / (float)desc.width;
 		v0 = 16.0f / (float)desc.height;
 		v1 = 240.0f / (float)desc.height;
-		if (g_DarkStalkerStretch == DSStretch::Normal) {
+		if (g_DarkStalkerStretch == DS_STRETCH_NORMAL) {
 			outputFlags |= OutputFlags::PILLARBOX;
 		}
 	} else if (!IsValidAddress(displayFramebuf_) || srcwidth == 0 || srcheight == 0) {
@@ -684,7 +779,7 @@ void SoftGPU::CopyToCurrentFboFromDisplayRam(int srcwidth, int srcheight) {
 }
 
 void SoftGPU::PrepareCopyDisplayToOutput() {
-	drawEngine_->transformUnit.Flush(this, "output");
+	transform_unit_flush(drawEngine_->transformUnit);
 	// The display always shows 480x272.
 	CopyToCurrentFboFromDisplayRam(FB_WIDTH, FB_HEIGHT);
 }
@@ -807,7 +902,7 @@ void SoftGPU::FastRunLoop(DisplayList &list) {
 		} else {
 			uint64_t flags = info.flags;
 			gstate.cmdmem[cmd] = op;
-			dirty |= SoftDirty(flags >> 8);
+			dirty |= (SoftDirty)(flags >> 8);
 			if (flags & (FLAG_EXECUTE | FLAG_EXECUTEONCHANGE)) {
 				downcount = dc;
 				dirtyFlags_ = dirty;
@@ -829,7 +924,7 @@ void SoftGPU::ExecuteOp(u32 op, u32 diff) {
 		if (info.flags & FLAG_EXECUTE)
 			(this->*info.func)(op, diff);
 	} else {
-		dirtyFlags_ |= SoftDirty(info.flags >> 8);
+		dirtyFlags_ |= (SoftDirty)(info.flags >> 8);
 		if (info.flags & (FLAG_EXECUTE | FLAG_EXECUTEONCHANGE))
 			(this->*info.func)(op, diff);
 	}
@@ -861,10 +956,10 @@ void SoftGPU::Execute_BlockTransferStart(u32 op, u32 diff) {
 
 	// Need to flush both source and target, so we overwrite properly.
 	if (IsValidRange(src, srcSize) && IsValidRange(dst, dstSize)) {
-		drawEngine_->transformUnit.FlushIfOverlap(this, "blockxfer", false, src, srcStride * bpp, width * bpp, height);
-		drawEngine_->transformUnit.FlushIfOverlap(this, "blockxfer", true, dst, dstStride * bpp, width * bpp, height);
+		transform_unit_flush_if_overlap(drawEngine_->transformUnit, false, src, srcStride * bpp, width * bpp, height);
+		transform_unit_flush_if_overlap(drawEngine_->transformUnit, true, dst, dstStride * bpp, width * bpp, height);
 	} else {
-		drawEngine_->transformUnit.Flush(this, "blockxfer_wrap");
+		transform_unit_flush(drawEngine_->transformUnit);
 	}
 
 	DoBlockTransfer(gstate_c.skipDrawReason);
@@ -903,9 +998,9 @@ void SoftGPU::Execute_Prim(u32 op, u32 diff) {
 		cyclesExecuted += EstimateFillCycles(prim, verts, indices, count, drawEngine_->FindVertexDecoder(vertType), vertType);
 	}
 	int bytesRead;
-	drawEngine_->transformUnit.SetDirty(dirtyFlags_);
-	drawEngine_->transformUnit.SubmitPrimitive(verts, indices, prim, count, vertType, &bytesRead, drawEngine_);
-	dirtyFlags_ = drawEngine_->transformUnit.GetDirty();
+	transform_unit_set_dirty(drawEngine_->transformUnit, dirtyFlags_);
+	transform_unit_submit(drawEngine_->transformUnit, drawEngine_->FindVertexDecoder(vertType), verts, indices, prim, count, vertType, &bytesRead);
+	dirtyFlags_ = transform_unit_get_dirty(drawEngine_->transformUnit);
 
 	SoftGPUVRAMDirty mark = (gstate_c.skipDrawReason & SKIPDRAW_SKIPFRAME) != 0 ? SoftGPUVRAMDirty::DIRTY : SoftGPUVRAMDirty::DIRTY | SoftGPUVRAMDirty::REALLY_DIRTY;
 	MarkDirty(gstate_frame_buf_address(), gstate_frame_buf_stride(), gstate_region_y2() + 1, gstate_frame_buf_format(), mark);
@@ -957,9 +1052,9 @@ void SoftGPU::Execute_Bezier(u32 op, u32 diff) {
 	SetDrawType(DRAW_BEZIER, PatchPrimToPrim(surface.primType));
 
 	int bytesRead = 0;
-	drawEngine_->transformUnit.SetDirty(dirtyFlags_);
+	transform_unit_set_dirty(drawEngine_->transformUnit, dirtyFlags_);
 	drawEngineCommon_->SubmitCurve(control_points, indices, surface, gstate.vertType, &bytesRead, "bezier");
-	dirtyFlags_ = drawEngine_->transformUnit.GetDirty();
+	dirtyFlags_ = transform_unit_get_dirty(drawEngine_->transformUnit);
 
 	SoftGPUVRAMDirty mark = (gstate_c.skipDrawReason & SKIPDRAW_SKIPFRAME) != 0 ? SoftGPUVRAMDirty::DIRTY : SoftGPUVRAMDirty::DIRTY | SoftGPUVRAMDirty::REALLY_DIRTY;
 	MarkDirty(gstate_frame_buf_address(), gstate_frame_buf_stride(), gstate_region_y2() + 1, gstate_frame_buf_format(), mark);
@@ -1012,9 +1107,9 @@ void SoftGPU::Execute_Spline(u32 op, u32 diff) {
 	SetDrawType(DRAW_SPLINE, PatchPrimToPrim(surface.primType));
 
 	int bytesRead = 0;
-	drawEngine_->transformUnit.SetDirty(dirtyFlags_);
+	transform_unit_set_dirty(drawEngine_->transformUnit, dirtyFlags_);
 	drawEngineCommon_->SubmitCurve(control_points, indices, surface, vertType, &bytesRead, "spline");
-	dirtyFlags_ = drawEngine_->transformUnit.GetDirty();
+	dirtyFlags_ = transform_unit_get_dirty(drawEngine_->transformUnit);
 
 	SoftGPUVRAMDirty mark = (gstate_c.skipDrawReason & SKIPDRAW_SKIPFRAME) != 0 ? SoftGPUVRAMDirty::DIRTY : SoftGPUVRAMDirty::DIRTY | SoftGPUVRAMDirty::REALLY_DIRTY;
 	MarkDirty(gstate_frame_buf_address(), gstate_frame_buf_stride(), gstate_region_y2() + 1, gstate_frame_buf_format(), mark);
@@ -1032,7 +1127,7 @@ void SoftGPU::Execute_LoadClut(u32 op, u32 diff) {
 		clutTotalBytes = 1024;
 
 	// Might be copying drawing into the CLUT, so flush.
-	drawEngine_->transformUnit.FlushIfOverlap(this, "loadclut", false, clutAddr, clutTotalBytes, clutTotalBytes, 1);
+	transform_unit_flush_if_overlap(drawEngine_->transformUnit, false, clutAddr, clutTotalBytes, clutTotalBytes, 1);
 
 	bool changed = false;
 	if (IsValidAddress(clutAddr)) {
@@ -1053,14 +1148,14 @@ void SoftGPU::Execute_LoadClut(u32 op, u32 diff) {
 	}
 
 	if (changed)
-		drawEngine_->transformUnit.NotifyClutUpdate(clut);
-	dirtyFlags_ |= SoftDirty::SAMPLER_CLUT;
+		transform_unit_notify_clut(drawEngine_->transformUnit, clut);
+	dirtyFlags_ |= SOFT_DIRTY_SAMPLER_CLUT;
 }
 
 void SoftGPU::Execute_FramebufPtr(u32 op, u32 diff) {
 	// We assume fb.data won't change while we're drawing.
 	if (diff) {
-		drawEngine_->transformUnit.Flush(this, "framebuf");
+		transform_unit_flush(drawEngine_->transformUnit);
 		fb.data = GetPointerWriteUnchecked(gstate_frame_buf_address());
 	}
 }
@@ -1068,17 +1163,17 @@ void SoftGPU::Execute_FramebufPtr(u32 op, u32 diff) {
 void SoftGPU::Execute_FramebufFormat(u32 op, u32 diff) {
 	// We should flush, because ranges within bins may change.
 	if (diff)
-		drawEngine_->transformUnit.Flush(this, "framebuf");
+		transform_unit_flush(drawEngine_->transformUnit);
 }
 
 void SoftGPU::Execute_TexFlush(u32 op, u32 diff) {
-	drawEngine_->transformUnit.NotifyTexFlush();
+	transform_unit_notify_tex_flush(drawEngine_->transformUnit);
 }
 
 void SoftGPU::Execute_ZbufPtr(u32 op, u32 diff) {
 	// We assume depthbuf.data won't change while we're drawing.
 	if (diff) {
-		drawEngine_->transformUnit.Flush(this, "depthbuf");
+		transform_unit_flush(drawEngine_->transformUnit);
 		// For the pointer, ignore memory mirrors.  This also gives some buffer for draws that go outside.
 		// TODO: Confirm how wrapping is handled in drawing.  Adjust if we ever handle VRAM mirrors more accurately.
 		depthbuf.data = GetPointerWriteOrException(gstate_depth_buf_address() & 0x041FFFF0);
@@ -1088,11 +1183,11 @@ void SoftGPU::Execute_ZbufPtr(u32 op, u32 diff) {
 void SoftGPU::Execute_VertexType(u32 op, u32 diff) {
 	if ((diff & GE_VTYPE_THROUGH_MASK) != 0) {
 		// This affects a lot of things, but some don't matter if it's off - so defer to when it's back on.
-		dirtyFlags_ |= SoftDirty::RAST_BASIC | SoftDirty::PIXEL_BASIC;
+		dirtyFlags_ |= SOFT_DIRTY_RAST_BASIC | SOFT_DIRTY_PIXEL_BASIC;
 		if ((op & GE_VTYPE_THROUGH_MASK) == 0) {
-			dirtyFlags_ |= SoftDirty::TRANSFORM_MATRIX | SoftDirty::TRANSFORM_VIEWPORT | SoftDirty::TRANSFORM_FOG;
-			dirtyFlags_ |= SoftDirty::LIGHT_BASIC | SoftDirty::LIGHT_MATERIAL | SoftDirty::LIGHT_0 | SoftDirty::LIGHT_1 | SoftDirty::LIGHT_2 | SoftDirty::LIGHT_3;
-			dirtyFlags_ |= SoftDirty::PIXEL_CACHED;
+			dirtyFlags_ |= SOFT_DIRTY_TRANSFORM_MATRIX | SOFT_DIRTY_TRANSFORM_VIEWPORT | SOFT_DIRTY_TRANSFORM_FOG;
+			dirtyFlags_ |= SOFT_DIRTY_LIGHT_BASIC | SOFT_DIRTY_LIGHT_MATERIAL | SOFT_DIRTY_LIGHT_0 | SOFT_DIRTY_LIGHT_1 | SOFT_DIRTY_LIGHT_2 | SOFT_DIRTY_LIGHT_3;
+			dirtyFlags_ |= SOFT_DIRTY_PIXEL_CACHED;
 		}
 	}
 }
@@ -1126,7 +1221,7 @@ void SoftGPU::Execute_WorldMtxData(u32 op, u32 diff) {
 		u32 newVal = op << 8;
 		if (newVal != *target) {
 			*target = newVal;
-			dirtyFlags_ |= SoftDirty::TRANSFORM_MATRIX;
+			dirtyFlags_ |= SOFT_DIRTY_TRANSFORM_MATRIX;
 			gstate_c_dirty(DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
 		}
 	}
@@ -1147,7 +1242,7 @@ void SoftGPU::Execute_ViewMtxData(u32 op, u32 diff) {
 		u32 newVal = op << 8;
 		if (newVal != *target) {
 			*target = newVal;
-			dirtyFlags_ |= SoftDirty::TRANSFORM_MATRIX;
+			dirtyFlags_ |= SOFT_DIRTY_TRANSFORM_MATRIX;
 			gstate_c_dirty(DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
 		}
 	}
@@ -1168,7 +1263,7 @@ void SoftGPU::Execute_ProjMtxData(u32 op, u32 diff) {
 		u32 newVal = op << 8;
 		if (newVal != *target) {
 			*target = newVal;
-			dirtyFlags_ |= SoftDirty::TRANSFORM_MATRIX;
+			dirtyFlags_ |= SOFT_DIRTY_TRANSFORM_MATRIX;
 			gstate_c_dirty(DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX);
 		}
 	}
@@ -1190,7 +1285,7 @@ void SoftGPU::Execute_TgenMtxData(u32 op, u32 diff) {
 		if (newVal != *target) {
 			*target = newVal;
 			// This is mainly used in vertex read, but also affects if we enable texture projection.
-			dirtyFlags_ |= SoftDirty::RAST_TEX;
+			dirtyFlags_ |= SOFT_DIRTY_RAST_TEX;
 		}
 	}
 
@@ -1261,7 +1356,7 @@ bool SoftGPU::GetMatrix24(GEMatrixType type, u32_le *result, u32 cmdbits) {
 
 void SoftGPU::ResetMatrices() {
 	GPUCommon::ResetMatrices();
-	dirtyFlags_ |= SoftDirty::TRANSFORM_MATRIX | SoftDirty::RAST_TEX;
+	dirtyFlags_ |= SOFT_DIRTY_TRANSFORM_MATRIX | SOFT_DIRTY_RAST_TEX;
 }
 
 void SoftGPU::Execute_ImmVertexAlphaPrim(u32 op, u32 diff) {
@@ -1301,22 +1396,22 @@ void SoftGPU::FinishDeferred() {
 	// the display, and memory copies, sets and transfers that overlap the queued drawing still flush.
 	if (gpuState == GPUSTATE_STALL)
 		return;
-	drawEngine_->transformUnit.Flush(this, "finish");
+	transform_unit_flush(drawEngine_->transformUnit);
 }
 
 void SoftGPU::FlushPendingDrawing() {
-	drawEngine_->transformUnit.Flush(this, "pending");
+	transform_unit_flush(drawEngine_->transformUnit);
 }
 
 int SoftGPU::ListSync(int listid, int mode) {
 	// Take this as a cue that we need to finish drawing.
-	drawEngine_->transformUnit.Flush(this, "listsync");
+	transform_unit_flush(drawEngine_->transformUnit);
 	return GPUCommon::ListSync(listid, mode);
 }
 
 u32 SoftGPU::DrawSync(int mode) {
 	// Take this as a cue that we need to finish drawing.
-	drawEngine_->transformUnit.Flush(this, "drawsync");
+	transform_unit_flush(drawEngine_->transformUnit);
 	return GPUCommon::DrawSync(mode);
 }
 
@@ -1333,8 +1428,8 @@ void SoftGPU::PerformWriteFormattedFromMemory(u32 addr, int size, int width, GEB
 
 bool SoftGPU::PerformMemoryCopy(u32 dest, u32 src, int size, GPUCopyFlag flags) {
 	// Drawing can still be queued after a list stalled (FinishDeferred).
-	drawEngine_->transformUnit.FlushIfOverlap(this, "memcpy", false, src, size, size, 1);
-	drawEngine_->transformUnit.FlushIfOverlap(this, "memcpy", true, dest, size, size, 1);
+	transform_unit_flush_if_overlap(drawEngine_->transformUnit, false, src, size, size, 1);
+	transform_unit_flush_if_overlap(drawEngine_->transformUnit, true, dest, size, size, 1);
 	InvalidateCache(dest, size, GPU_INVALIDATE_HINT);
 	// Let's just be safe.
 	MarkDirty(dest, size, SoftGPUVRAMDirty::DIRTY | SoftGPUVRAMDirty::REALLY_DIRTY);
@@ -1343,7 +1438,7 @@ bool SoftGPU::PerformMemoryCopy(u32 dest, u32 src, int size, GPUCopyFlag flags) 
 
 bool SoftGPU::PerformMemorySet(u32 dest, u8 v, int size)
 {
-	drawEngine_->transformUnit.FlushIfOverlap(this, "memset", true, dest, size, size, 1);
+	transform_unit_flush_if_overlap(drawEngine_->transformUnit, true, dest, size, size, 1);
 	InvalidateCache(dest, size, GPU_INVALIDATE_HINT);
 	// Let's just be safe.
 	MarkDirty(dest, size, SoftGPUVRAMDirty::DIRTY | SoftGPUVRAMDirty::REALLY_DIRTY);
@@ -1352,14 +1447,14 @@ bool SoftGPU::PerformMemorySet(u32 dest, u8 v, int size)
 
 bool SoftGPU::PerformReadbackToMemory(u32 dest, int size)
 {
-	drawEngine_->transformUnit.FlushIfOverlap(this, "readback", false, dest, size, size, 1);
+	transform_unit_flush_if_overlap(drawEngine_->transformUnit, false, dest, size, size, 1);
 	InvalidateCache(dest, size, GPU_INVALIDATE_HINT);
 	return false;
 }
 
 bool SoftGPU::PerformWriteColorFromMemory(u32 dest, int size)
 {
-	drawEngine_->transformUnit.FlushIfOverlap(this, "upload", true, dest, size, size, 1);
+	transform_unit_flush_if_overlap(drawEngine_->transformUnit, true, dest, size, size, 1);
 	InvalidateCache(dest, size, GPU_INVALIDATE_HINT);
 	return false;
 }
@@ -1405,7 +1500,7 @@ bool SoftGPU::GetOutputFramebuffer(GPUDebugBuffer &buffer) {
 }
 
 bool SoftGPU::LendDisplayPixels(const u8 **pixels, int *stride, GEBufferFormat *fmt) {
-	drawEngine_->transformUnit.Flush(this, "output");
+	transform_unit_flush(drawEngine_->transformUnit);
 	const int bpp = displayFormat_ == GE_FORMAT_8888 ? 4 : 2;
 	if (DarkStalkersStretchActive() || displayStride_ < FB_WIDTH
 		|| !IsValidRange(displayFramebuf_, (u32)(displayStride_ * (FB_HEIGHT - 1) + FB_WIDTH) * bpp))

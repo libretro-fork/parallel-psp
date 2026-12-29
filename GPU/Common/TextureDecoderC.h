@@ -38,6 +38,7 @@ u32 GetDXT1Texel(const void *block, int x, int y);
 u32 GetDXT3Texel(const void *block, int x, int y);
 u32 GetDXT5Texel(const void *block, int x, int y);
 
+void CheckMask16(const u16 *src, int width, u32 *mask);
 void CheckMask32(const u32 *src, int width, u32 *mask);
 
 #ifdef __cplusplus

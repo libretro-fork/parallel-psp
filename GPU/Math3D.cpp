@@ -51,34 +51,9 @@ float Vec2<float>::Length() const
 }
 
 template<>
-void Vec2<float>::SetLength(const float l)
-{
-	(*this) *= l / Length();
-}
-
-template<>
-Vec2<float> Vec2<float>::WithLength(const float l) const
-{
-	return (*this) * l / Length();
-}
-
-template<>
-float Vec2<float>::Distance2To(const Vec2<float> &other) const {
-	return Vec2<float>(other-(*this)).Length2();
-}
-
-template<>
 Vec2<float> Vec2<float>::Normalized() const
 {
 	return (*this) / Length();
-}
-
-template<>
-float Vec2<float>::Normalize()
-{
-	float len = Length();
-	(*this) = (*this)/len;
-	return len;
 }
 
 template<>
@@ -102,23 +77,6 @@ float Vec3<float>::Length() const
 #else
 	return sqrtf(Length2());
 #endif
-}
-
-template<>
-void Vec3<float>::SetLength(const float l)
-{
-	(*this) *= l / Length();
-}
-
-template<>
-Vec3<float> Vec3<float>::WithLength(const float l) const
-{
-	return (*this) * l / Length();
-}
-
-template<>
-float Vec3<float>::Distance2To(const Vec3<float> &other) const {
-	return Vec3<float>(other-(*this)).Length2();
 }
 
 #if defined(_M_SSE)
@@ -214,140 +172,9 @@ Vec3<float> Vec3<float>::NormalizedOr001(bool useSSE4) const {
 #endif
 
 template<>
-float Vec3<float>::Normalize()
-{
-	float len = Length();
-	(*this) = (*this)/len;
-	return len;
-}
-
-template<>
-float Vec3<float>::NormalizeOr001() {
-	float len = Length();
-	if (len == 0.0f) {
-		z = 1.0f;
-	} else {
-		*this /= len;
-	}
-	return len;
-}
-
-template<>
-Vec3Packed<float> Vec3Packed<float>::FromRGB(unsigned int rgb)
-{
-	return Vec3Packed((rgb & 0xFF) * (1.0f/255.0f),
-				((rgb >> 8) & 0xFF) * (1.0f/255.0f),
-				((rgb >> 16) & 0xFF) * (1.0f/255.0f));
-}
-
-template<>
-Vec3Packed<int> Vec3Packed<int>::FromRGB(unsigned int rgb)
-{
-	return Vec3Packed(rgb & 0xFF, (rgb >> 8) & 0xFF, (rgb >> 16) & 0xFF);
-}
-
-template<>
-unsigned int Vec3Packed<float>::ToRGB() const
-{
-	return ((unsigned int)(r()*255.f)) +
-			((unsigned int)(g()*255.f*256.f)) +
-			((unsigned int)(b()*255.f*256.f*256.f));
-}
-
-template<>
-unsigned int Vec3Packed<int>::ToRGB() const
-{
-	return (r()&0xFF) | ((g()&0xFF)<<8) | ((b()&0xFF)<<16);
-}
-
-template<>
 float Vec3Packed<float>::Length() const
 {
 	return sqrtf(Length2());
-}
-
-template<>
-void Vec3Packed<float>::SetLength(const float l)
-{
-	(*this) *= l / Length();
-}
-
-template<>
-Vec3Packed<float> Vec3Packed<float>::WithLength(const float l) const
-{
-	return (*this) * l / Length();
-}
-
-template<>
-float Vec3Packed<float>::Distance2To(const Vec3Packed<float> &other) const {
-	return Vec3Packed<float>(other-(*this)).Length2();
-}
-
-template<>
-Vec3Packed<float> Vec3Packed<float>::Normalized() const
-{
-	return (*this) / Length();
-}
-
-template<>
-float Vec3Packed<float>::Normalize()
-{
-	float len = Length();
-	(*this) = (*this)/len;
-	return len;
-}
-
-template<>
-float Vec4<float>::Length() const
-{
-#if defined(_M_SSE)
-	float ret;
-	__m128 xyzw = _mm_loadu_ps(&x);
-	__m128 sq = _mm_mul_ps(xyzw, xyzw);
-	const __m128 r2 = _mm_add_ps(sq, _mm_movehl_ps(sq, sq));
-	const __m128 res = _mm_add_ss(r2, _mm_shuffle_ps(r2, r2, _MM_SHUFFLE(0, 0, 0, 1)));
-	_mm_store_ss(&ret, _mm_sqrt_ss(res));
-	return ret;
-#elif PPSSPP_ARCH(ARM64_NEON)
-	float32x4_t sq = vmulq_f32(vec, vec);
-	float32x2_t add1 = vget_low_f32(vpaddq_f32(sq, sq));
-	float32x2_t add2 = vpadd_f32(add1, add1);
-	float32x2_t res = vsqrt_f32(add2);
-	return vget_lane_f32(res, 0);
-#else
-	return sqrtf(Length2());
-#endif
-}
-
-template<>
-void Vec4<float>::SetLength(const float l)
-{
-	(*this) *= l / Length();
-}
-
-template<>
-Vec4<float> Vec4<float>::WithLength(const float l) const
-{
-	return (*this) * l / Length();
-}
-
-template<>
-float Vec4<float>::Distance2To(const Vec4<float> &other) const {
-	return Vec4<float>(other-(*this)).Length2();
-}
-
-template<>
-Vec4<float> Vec4<float>::Normalized() const
-{
-	return (*this) / Length();
-}
-
-template<>
-float Vec4<float>::Normalize()
-{
-	float len = Length();
-	(*this) = (*this)/len;
-	return len;
 }
 
 }; // namespace Math3D

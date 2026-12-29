@@ -1,31 +1,33 @@
-// Copyright (c) 2012- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
+/* This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions. */
 
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
+/* This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details. */
 
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
+/* A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/ */
 
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
+
+#include <retro_posix_source.h>
 
 #include "Common/BitScan.h"
 #include "GPU/Software/GEMath.h"
 
-// The GE's reciprocal: the top 7 bits of w's 15-bit float24 mantissa pick a segment, which the low
-// 8 bits interpolate linearly. b is the segment's start in units of 2^-17, m its slope in units of
-// 2^-23 per step, and 63 a rounding bias below half. Measured for every mantissa on hardware.
-struct GERecipSegment {
-	int32_t b;
-	int32_t m;
-};
-
+/* The GE's reciprocal: the top 7 bits of w's 15-bit float24 mantissa pick a segment, which the low
+ * 8 bits interpolate linearly. b is the segment's start in units of 2^-17, m its slope in units of
+ * 2^-23 per step, and 63 a rounding bias below half. Measured for every mantissa on hardware. */
+typedef struct GERecipSegment
+{
+	s32 b;
+	s32 m;
+} GERecipSegment;
 static const GERecipSegment geRecipSegments[128] = {
 	{ 131072, -254 }, { 130055, -250 }, { 129054, -246 }, { 128071, -243 }, { 127099, -239 }, { 126143, -235 }, { 125203, -232 }, { 124274, -228 },
 	{ 123361, -225 }, { 122461, -222 }, { 121574, -219 }, { 120700, -216 }, { 119836, -212 }, { 118986, -209 }, { 118150, -207 }, { 117323, -204 },
@@ -45,20 +47,26 @@ static const GERecipSegment geRecipSegments[128] = {
 	{ 67650, -68 }, { 67378, -67 }, { 67109, -67 }, { 66841, -66 }, { 66577, -66 }, { 66313, -65 }, { 66052, -65 }, { 65793, -64 },
 };
 
-// w must be a normal float24. Returns a float24 (q has 16 significant bits, or is 2^16).
-float GERecip(float w) {
-	uint32_t bits;
+/* w must be a normal float24. Returns a float24 (q has 16 significant bits, or is 2^16). */
+float GERecip(float w)
+{
+	u32 bits;
+	u32 i;
+	int e;
+	const GERecipSegment *seg;
+	s32 q;
+
 	memcpy(&bits, &w, sizeof(bits));
-	const uint32_t i = (bits >> 8) & 0x7FFF;
-	const int e = (int)((bits >> 23) & 0xFF) - 127;  // |w| = 1.i * 2^e
-	const GERecipSegment &seg = geRecipSegments[i >> 8];
-	const int32_t q = (64 * seg.b + 63 + seg.m * (int32_t)(i & 255)) >> 7;  // 1 / 1.i in units of 2^-16
-	return copysign(GEScaleInt(q, -16 - e), w);
+	i = (bits >> 8) & 0x7FFF;
+	e = (int)((bits >> 23) & 0xFF) - 127; /* |w| = 1.i * 2^e */
+	seg = &geRecipSegments[i >> 8];
+	q = (64 * seg->b + 63 + seg->m * (s32)(i & 255)) >> 7; /* 1 / 1.i in units of 2^-16 */
+	return GEIsNegative(w) ? -GEScaleInt(q, -16 - e) : GEScaleInt(q, -16 - e);
 }
 
-// The GE's reciprocal square root (gpu/probe exp69, bit exact): for d = 1.i * 2^E, segment i >> 8 of the
-// table for E's parity, linearly interpolated like GERecip by the low 8 bits. Even E stores 1 / sqrt(1.i),
-// odd E 1 / sqrt(2 * 1.i), both in units of 2^-16.
+/* The GE's reciprocal square root (gpu/probe exp69, bit exact): for d = 1.i * 2^E, segment i >> 8 of the
+ * table for E's parity, linearly interpolated like GERecip by the low 8 bits. Even E stores 1 / sqrt(1.i),
+ * odd E 1 / sqrt(2 * 1.i), both in units of 2^-16. */
 static const GERecipSegment geRsqrtSegments[2][128] = {
 	{
 		{ 131072, -127 }, { 130562, -125 }, { 130059, -124 }, { 129562, -122 }, { 129070, -121 }, { 128584, -120 }, { 128103, -118 }, { 127628, -117 },
@@ -98,50 +106,62 @@ static const GERecipSegment geRsqrtSegments[2][128] = {
 	},
 };
 
-// d must be a positive normal float24.
-float GERsqrt(float d) {
-	uint32_t bits;
+/* d must be a positive normal float24. */
+float GERsqrt(float d)
+{
+	u32 bits;
+	u32 i;
+	int e;
+	const GERecipSegment *seg;
+	s32 q;
+
 	memcpy(&bits, &d, sizeof(bits));
-	const uint32_t i = (bits >> 8) & 0x7FFF;
-	const int e = (int)((bits >> 23) & 0xFF) - 127;
-	const GERecipSegment &seg = geRsqrtSegments[e & 1][i >> 8];
-	const int32_t q = (64 * seg.b + 63 + seg.m * (int32_t)(i & 255)) >> 7;
+	i = (bits >> 8) & 0x7FFF;
+	e = (int)((bits >> 23) & 0xFF) - 127;
+	seg = &geRsqrtSegments[e & 1][i >> 8];
+	q = (64 * seg->b + 63 + seg->m * (s32)(i & 255)) >> 7;
 	return GEScaleInt(q, -16 - (e >> 1));
 }
 
-float GEAddFloat24(float a, float b) {
+float GEAddFloat24(float a, float b)
+{
 	return TruncateToFloat24(GEAdd(a, b));
 }
 
-// A dot product as the GE's dot product unit sums it (like a matrix row without translation).
-float GEDot(const Vec3f &a, const Vec3f &b) {
-	GERowTerm terms[3] = {
-		GEProduct(TruncateToFloat24(a.x), TruncateToFloat24(b.x)),
-		GEProduct(TruncateToFloat24(a.y), TruncateToFloat24(b.y)),
-		GEProduct(TruncateToFloat24(a.z), TruncateToFloat24(b.z)),
-	};
+/* A dot product as the GE's dot product unit sums it (like a matrix row without translation). */
+float GEDot(const float *a, const float *b)
+{
+	GERowTerm terms[3];
+	int i;
+
+	for (i = 0; i < 3; i++)
+		terms[i] = GEProduct(TruncateToFloat24(a[i]), TruncateToFloat24(b[i]));
 	return GERowSum(terms, 3);
 }
 
-// Normalizes like the GE (gpu/probe exp69, exp61): the squared length summed like a dot product, then
-// each component times GERsqrt of it, as a float24. Returns the length, d2 * GERsqrt(d2) (0 leaves v alone).
-float GENormalize(Vec3f &v) {
+/* Normalizes like the GE (gpu/probe exp69, exp61): the squared length summed like a dot product, then
+ * each component times GERsqrt of it, as a float24. Returns the length, d2 * GERsqrt(d2) (0 leaves v alone). */
+float GENormalize(float *v)
+{
 	const float d2 = GEDot(v, v);
-	if (!(d2 > 0.0f) || !std::isfinite(d2))
+	float r;
+	int i;
+
+	if (!(d2 > 0.0f) || !GEIsFinite(d2))
 		return 0.0f;
-	const float r = GERsqrt(d2);
-	for (int i = 0; i < 3; ++i)
+	r = GERsqrt(d2);
+	for (i = 0; i < 3; i++)
 		v[i] = ProductToFloat24((double)TruncateToFloat24(v[i]) * r);
 	return ProductToFloat24((double)d2 * r);
 }
 
-// The GE's reciprocal for triangle setup (gpu/probe exp38-41): a 16-bit significand index, 256 segments,
-// each linear over its low 8 bits, q = (2K + M * x) >> 8. Not the same table as the one for z/w.
-struct GESetupRecipSegment {
-	int32_t k;
-	int32_t m;
-};
-
+/* The GE's reciprocal for triangle setup (gpu/probe exp38-41): a 16-bit significand index, 256 segments,
+ * each linear over its low 8 bits, q = (2K + M * x) >> 8. Not the same table as the one for z/w. */
+typedef struct GESetupRecipSegment
+{
+	s32 k;
+	s32 m;
+} GESetupRecipSegment;
 static const GESetupRecipSegment geSetupRecip[256] = {
 	{ 8388735, -257 }, { 8355952, -254 }, { 8323568, -252 }, { 8291440, -250 },
 	{ 8259552, -248 }, { 8227904, -246 }, { 8196496, -244 }, { 8165328, -242 },
@@ -209,57 +229,79 @@ static const GESetupRecipSegment geSetupRecip[256] = {
 	{ 4227328, -65 }, { 4219024, -64 }, { 4210752, -64 }, { 4202512, -64 },
 };
 
-// Every K but segment 0's is floor(2^39 / (65536 + 256 i) / 16) * 16, the start of segment i in 1/8ths. The table
-// was fit to probe data; segments it left loose (39, 161, 162, 253, 255) use that formula, which games confirmed
-// for 39 and 161, and large-w UV planes (gpu/probe exp136, exp138) for 105 and 106.
-int64_t GESetupRecip(uint64_t absDet, int *e) {
-	const uint32_t hi = (uint32_t)(absDet >> 32);
-	const int ex = hi ? 63 - (int)clz32_nonzero(hi) : 31 - (int)clz32_nonzero((uint32_t)absDet);
+/* Every K but segment 0's is floor(2^39 / (65536 + 256 i) / 16) * 16, the start of segment i in 1/8ths. The table
+ * was fit to probe data; segments it left loose (39, 161, 162, 253, 255) use that formula, which games confirmed
+ * for 39 and 161, and large-w UV planes (gpu/probe exp136, exp138) for 105 and 106. */
+s64 GESetupRecip(u64 absDet, int *e)
+{
+	const u32 hi = (u32)(absDet >> 32);
+	const int ex = hi ? 63 - (int)clz32_nonzero(hi) : 31 - (int)clz32_nonzero((u32)absDet);
+	int index;
+	const GESetupRecipSegment *seg;
+
 	*e = ex;
-	const int index = (int)((absDet << 16) >> ex) - 65536;
-	const GESetupRecipSegment &seg = geSetupRecip[index >> 8];
-	return (2 * (int64_t)seg.k + seg.m * (index & 255)) >> 8;
+	index = (int)((absDet << 16) >> ex) - 65536;
+	seg = &geSetupRecip[index >> 8];
+	return (2 * (s64)seg->k + seg->m * (index & 255)) >> 8;
 }
 
-float GELightPow(float v, float e) {
-	if (e <= 0.0f) {
+float GELightPow(float v, float e)
+{
+	if (e <= 0.0f)
 		return 1.0f;
-	}
-	if (v > 0.0f) {
-		// PSPLightPow, but the product is exact, and keeps 19 fraction bits of the log (units of 16 in
-		// the float's bits), truncated toward zero (gpu/probe exp102: e = 1.1 and 0.3, exp4: e = 0.05).
-		int32_t ix;
-		memcpy(&ix, &v, sizeof(ix));
-		double t = std::trunc((double)e * (double)(ix - 0x3F800000) * (1.0 / 16.0)) * 16.0 + 1065353216.0;
-		t = t >= 0.0 ? (t < 2139095039.0 ? t : 2139095039.0) : 0.0;
-		int32_t iy = (int32_t)t;
+	if (v > 0.0f)
+	{
+		/* PSPLightPow, but the product is exact, and keeps 19 fraction bits of the log (units of 16 in
+		 * the float's bits), truncated toward zero (gpu/probe exp102: e = 1.1 and 0.3, exp4: e = 0.05). */
+		s32 ix;
+		double t;
+		s32 iy;
 		float y;
+
+		memcpy(&ix, &v, sizeof(ix));
+		t = (double)e * (double)(ix - 0x3F800000) * (1.0 / 16.0);
+		t = (t < 0.0 ? ceil(t) : floor(t)) * 16.0 + 1065353216.0;
+		t = t >= 0.0 ? (t < 2139095039.0 ? t : 2139095039.0) : 0.0;
+		iy = (s32)t;
 		memcpy(&y, &iy, sizeof(y));
 		return y;
 	}
-	// Negative stays negative, so let's just return the original.
+	/* Negative stays negative, so let's just return the original. */
 	return v;
 }
 
-int GELineCoverageAlpha(int64_t x0, int64_t y0, int64_t x1, int64_t y1, int px, int py) {
-	int64_t PX = (int64_t)px * 16 + 16 / 2;
-	int64_t PY = (int64_t)py * 16 + 16 / 2;
-	// A diagonal line is y-major (gpu/probe exp137).
-	if (std::abs(x1 - x0) <= std::abs(y1 - y0)) {
-		std::swap(x0, y0);
-		std::swap(x1, y1);
-		std::swap(PX, PY);
-	}
-	const int64_t den = x1 - x0;
-	if (den == 0)
-		return 128;
-	// The minor offset at the pixel walks from v0 along the major axis with a slope like a triangle plane's
-	// gradient: the setup reciprocal of the major length, 14 fraction bits per subpixel, floored
-	// (gpu/probe exp112, exact).
+int GELineCoverageAlpha(s64 x0, s64 y0, s64 x1, s64 y1, int px, int py)
+{
+	s64 major = (s64)px * 16 + 16 / 2;
+	s64 minor = (s64)py * 16 + 16 / 2;
+	s64 length = x1 - x0;
+	s64 rise = y1 - y0;
+	s64 slope, o;
 	int e;
-	const int64_t q = GESetupRecip((uint64_t)std::abs(den), &e);
-	const int64_t walk = den > 0 ? PX - x0 : x0 - PX;
-	const int64_t slope = (-16 * (y1 - y0) * q) >> (e + 2);
-	const int64_t o = ((16 * (PY - y0)) * (1 << 14) + slope * walk) >> 14;
-	return (int)std::clamp<int64_t>(128 - (o < 0 ? -o : o), 0, 255);
+
+	/* A diagonal line is y-major (gpu/probe exp137). */
+	if ((length < 0 ? -length : length) > (rise < 0 ? -rise : rise))
+	{
+		major -= x0;
+		minor -= y0;
+	}
+	else
+	{
+		const s64 x = major - x0;
+
+		major = minor - y0;
+		minor = x;
+		length = y1 - y0;
+		rise = x1 - x0;
+	}
+	if (length == 0)
+		return 128;
+	/* The minor offset at the pixel walks from v0 along the major axis with a slope like a triangle plane's
+	 * gradient: the setup reciprocal of the major length, 14 fraction bits per subpixel, floored
+	 * (gpu/probe exp112, exact). */
+	slope = -16 * rise * GESetupRecip((u64)(length < 0 ? -length : length), &e);
+	slope >>= e + 2;
+	o = ((16 * minor) * (1 << 14) + slope * (length > 0 ? major : -major)) >> 14;
+	o = 128 - (o < 0 ? -o : o);
+	return o < 0 ? 0 : (int)o;
 }

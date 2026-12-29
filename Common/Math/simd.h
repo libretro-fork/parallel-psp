@@ -259,7 +259,8 @@ static INLINE v4f v4f_transform_33(v4f v, const float *m)
 }
 
 /* Four integers. v4s_mul16() needs one that is positive and both within 16 bits; v4s_lane() a constant lane. v4s_from_rgba()
- * takes eight bits a lane, the lowest first, and v4s_to_rgba() clamps to that. */
+ * takes eight bits a lane, the lowest first, and v4s_to_rgba() clamps to that. Comparisons give -1 where they're true.
+ * v4s_signs() has a bit for each lane below 0, and v4s_highest() is the highest lane. */
 #if PPSSPP_ARCH(SSE2)
 
 typedef __m128i v4s;
@@ -272,6 +273,10 @@ static INLINE v4s v4s_add(v4s a, v4s b) { return _mm_add_epi32(a, b); }
 static INLINE v4s v4s_sub(v4s a, v4s b) { return _mm_sub_epi32(a, b); }
 static INLINE v4s v4s_mul16(v4s a, v4s b) { return _mm_madd_epi16(a, b); }
 static INLINE v4s v4s_and(v4s a, v4s b) { return _mm_and_si128(a, b); }
+static INLINE v4s v4s_or(v4s a, v4s b) { return _mm_or_si128(a, b); }
+static INLINE v4s v4s_eq(v4s a, v4s b) { return _mm_cmpeq_epi32(a, b); }
+static INLINE v4s v4s_gt(v4s a, v4s b) { return _mm_cmpgt_epi32(a, b); }
+static INLINE int v4s_signs(v4s v) { return _mm_movemask_ps(_mm_castsi128_ps(v)); }
 #define v4s_shr(v, n) _mm_srai_epi32(v, n)
 #define v4s_shl(v, n) _mm_slli_epi32(v, n)
 #define v4s_lane(v, i) _mm_cvtsi128_si32(_mm_shuffle_epi32(v, _MM_SHUFFLE(i, i, i, i)))
@@ -280,6 +285,13 @@ static INLINE v4s v4s_and(v4s a, v4s b) { return _mm_and_si128(a, b); }
 static INLINE v4s v4s_select(v4s mask, v4s a, v4s b) { return _mm_or_si128(_mm_and_si128(mask, a), _mm_andnot_si128(mask, b)); }
 static INLINE v4s v4s_min(v4s a, v4s b) { return v4s_select(_mm_cmpgt_epi32(b, a), a, b); }
 static INLINE v4s v4s_max(v4s a, v4s b) { return v4s_select(_mm_cmpgt_epi32(a, b), a, b); }
+
+static INLINE int v4s_highest(v4s v)
+{
+	v = v4s_max(v, _mm_shuffle_epi32(v, _MM_SHUFFLE(3, 2, 3, 2)));
+	v = v4s_max(v, _mm_shuffle_epi32(v, _MM_SHUFFLE(1, 1, 1, 1)));
+	return _mm_cvtsi128_si32(v);
+}
 
 static INLINE v4s v4s_from_rgba(u32 rgba)
 {
@@ -307,6 +319,9 @@ static INLINE v4s v4s_add(v4s a, v4s b) { return vaddq_s32(a, b); }
 static INLINE v4s v4s_sub(v4s a, v4s b) { return vsubq_s32(a, b); }
 static INLINE v4s v4s_mul16(v4s a, v4s b) { return vmulq_s32(a, b); }
 static INLINE v4s v4s_and(v4s a, v4s b) { return vandq_s32(a, b); }
+static INLINE v4s v4s_or(v4s a, v4s b) { return vorrq_s32(a, b); }
+static INLINE v4s v4s_eq(v4s a, v4s b) { return vreinterpretq_s32_u32(vceqq_s32(a, b)); }
+static INLINE v4s v4s_gt(v4s a, v4s b) { return vreinterpretq_s32_u32(vcgtq_s32(a, b)); }
 static INLINE v4s v4s_min(v4s a, v4s b) { return vminq_s32(a, b); }
 static INLINE v4s v4s_max(v4s a, v4s b) { return vmaxq_s32(a, b); }
 #define v4s_shr(v, n) vshrq_n_s32(v, n)
@@ -323,6 +338,23 @@ static INLINE v4s v4s_set(int x, int y, int z, int w)
 	v[2] = z;
 	v[3] = w;
 	return vld1q_s32(v);
+}
+
+static INLINE int v4s_signs(v4s v)
+{
+	const uint64x2_t pairs = vreinterpretq_u64_u32(vshrq_n_u32(vreinterpretq_u32_s32(v), 31));
+	const u64 low          = vgetq_lane_u64(pairs, 0);
+	const u64 high         = vgetq_lane_u64(pairs, 1);
+
+	return (int)((low | (low >> 31) | ((high | (high >> 31)) << 2)) & 15);
+}
+
+static INLINE int v4s_highest(v4s v)
+{
+	int32x2_t highest = vpmax_s32(vget_low_s32(v), vget_high_s32(v));
+
+	highest = vpmax_s32(highest, highest);
+	return vget_lane_s32(highest, 0);
 }
 
 static INLINE v4s v4s_from_rgba(u32 rgba)
@@ -360,10 +392,13 @@ static INLINE v4s v4s_set(int x, int y, int z, int w)
 		a.v[i] = expr; \
 	return a; \
 }
-V4S_EACH(v4s_add, a.v[i] + b.v[i])
-V4S_EACH(v4s_sub, a.v[i] - b.v[i])
+V4S_EACH(v4s_add, (s32)((u32)a.v[i] + (u32)b.v[i]))
+V4S_EACH(v4s_sub, (s32)((u32)a.v[i] - (u32)b.v[i]))
 V4S_EACH(v4s_mul16, a.v[i] * b.v[i])
 V4S_EACH(v4s_and, a.v[i] & b.v[i])
+V4S_EACH(v4s_or, a.v[i] | b.v[i])
+V4S_EACH(v4s_eq, a.v[i] == b.v[i] ? -1 : 0)
+V4S_EACH(v4s_gt, a.v[i] > b.v[i] ? -1 : 0)
 V4S_EACH(v4s_min, a.v[i] < b.v[i] ? a.v[i] : b.v[i])
 V4S_EACH(v4s_max, a.v[i] > b.v[i] ? a.v[i] : b.v[i])
 #undef V4S_EACH
@@ -373,8 +408,16 @@ static INLINE v4s v4s_load(const s32 *src) { return v4s_set(src[0], src[1], src[
 static INLINE void v4s_store(s32 *dst, v4s v) { memcpy(dst, v.v, sizeof(v.v)); }
 static INLINE v4s v4s_shr(v4s v, int n) { return v4s_set(v.v[0] >> n, v.v[1] >> n, v.v[2] >> n, v.v[3] >> n); }
 static INLINE v4s v4s_shl(v4s v, int n) { return v4s_set(v.v[0] * (1 << n), v.v[1] * (1 << n), v.v[2] * (1 << n), v.v[3] * (1 << n)); }
+static INLINE int v4s_signs(v4s v) { return (v.v[0] < 0) | (v.v[1] < 0) << 1 | (v.v[2] < 0) << 2 | (v.v[3] < 0) << 3; }
 #define v4s_lane(a, i) ((a).v[i])
 #define v4s_splat_lane(a, i) v4s_splat((a).v[i])
+
+static INLINE int v4s_highest(v4s v)
+{
+	const int a = v.v[0] > v.v[1] ? v.v[0] : v.v[1];
+	const int b = v.v[2] > v.v[3] ? v.v[2] : v.v[3];
+	return a > b ? a : b;
+}
 
 static INLINE v4s v4s_from_rgba(u32 rgba)
 {

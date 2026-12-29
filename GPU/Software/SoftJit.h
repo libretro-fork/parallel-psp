@@ -99,7 +99,7 @@ void soft_jit_insert(soft_jit_t *jit, u64 key, const void *func);
 /* Whether it's better to clear it before there is more: space is how many bytes that could be. */
 bool soft_jit_full(const soft_jit_t *jit, size_t space);
 
-/* BinManager.cpp: draws all there is, and waits for that. */
+/* BinManager.c: draws all there is, and waits for that. */
 void soft_jit_flush_binner(void *binner);
 
 #ifdef HAVE_SOFT_JIT

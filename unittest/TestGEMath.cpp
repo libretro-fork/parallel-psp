@@ -94,14 +94,18 @@ static bool TestGEAdd() {
 static bool TestGEDot() {
 	// A row is summed in one go: every product truncated at the largest term's last bit, so two small
 	// terms that would carry together in pairwise adds are both dropped.
-	EXPECT_EQ_FLOAT(GEDot(Vec3f(1.0f, 1.0f, 1.0f), Vec3f(1.0f, ldexpf(1.0f, -16), ldexpf(1.0f, -16))), 1.0f);
-	EXPECT_EQ_FLOAT(GEDot(Vec3f(2.0f, 3.0f, 0.0f), Vec3f(0.5f, 0.25f, 9.0f)), 1.75f);
+	const float ones[3] = { 1.0f, 1.0f, 1.0f };
+	const float tiny[3] = { 1.0f, ldexpf(1.0f, -16), ldexpf(1.0f, -16) };
+	const float a[3] = { 2.0f, 3.0f, 0.0f };
+	const float b[3] = { 0.5f, 0.25f, 9.0f };
+	EXPECT_EQ_FLOAT(GEDot(ones, tiny), 1.0f);
+	EXPECT_EQ_FLOAT(GEDot(a, b), 1.75f);
 	// Normalization goes through GERsqrt, and returns the length the same way.
-	Vec3f v(3.0f, 4.0f, 0.0f);
+	float v[3] = { 3.0f, 4.0f, 0.0f };
 	const float len = GENormalize(v);
 	EXPECT_EQ_FLOAT(len, ProductToFloat24(25.0 * GERsqrt(25.0f)));
-	EXPECT_EQ_FLOAT(v.x, ProductToFloat24(3.0 * GERsqrt(25.0f)));
-	EXPECT_EQ_FLOAT(v.y, ProductToFloat24(4.0 * GERsqrt(25.0f)));
+	EXPECT_EQ_FLOAT(v[0], ProductToFloat24(3.0 * GERsqrt(25.0f)));
+	EXPECT_EQ_FLOAT(v[1], ProductToFloat24(4.0 * GERsqrt(25.0f)));
 	EXPECT_TRUE(fabsf(len - 5.0f) < 0.001f);
 	return true;
 }
@@ -181,15 +185,15 @@ static bool TestGELightPow() {
 static bool TestGELightColor() {
 	// 8-bit color products and scaling, ((2a + 1) * (2b + 1)) >> 10 (exp61-63; exp62 all 65536 pairs).
 	// GELightColorProduct takes the colors already expanded as 2c + 1.
-	const Vec4<int> white = Vec4<int>::AssignToAll(2 * 255 + 1);
-	EXPECT_EQ_INT(GELightColorProduct(white, white).x, 255);
-	EXPECT_EQ_INT(GELightColorProduct(Vec4<int>::AssignToAll(2 * 128 + 1), Vec4<int>::AssignToAll(2 * 200 + 1)).x, 100);
-	EXPECT_EQ_INT(GELightColorProduct(Vec4<int>::AssignToAll(1), Vec4<int>::AssignToAll(1)).x, 0);
+	const v4s white = v4s_splat(2 * 255 + 1);
+	EXPECT_EQ_INT(v4s_lane(GELightColorProduct(white, white), 0), 255);
+	EXPECT_EQ_INT(v4s_lane(GELightColorProduct(v4s_splat(2 * 128 + 1), v4s_splat(2 * 200 + 1)), 0), 100);
+	EXPECT_EQ_INT(v4s_lane(GELightColorProduct(v4s_splat(1), v4s_splat(1)), 0), 0);
 	// A factor becomes s = floor(256 f), expanded like a color; 1 leaves the color alone.
-	EXPECT_EQ_INT(GELightColorScale(Vec4<int>::AssignToAll(200), 1.0f).x, 200);
-	EXPECT_EQ_INT(GELightColorScale(Vec4<int>::AssignToAll(200), 0.5f).x, 100);
-	EXPECT_EQ_INT(GELightColorScale(Vec4<int>::AssignToAll(255), 0.999f).x, 255);
-	EXPECT_EQ_INT(GELightColorScale(Vec4<int>::AssignToAll(255), 0.99f).x, 253);
+	EXPECT_EQ_INT(v4s_lane(GELightColorScale(v4s_splat(200), 1.0f), 0), 200);
+	EXPECT_EQ_INT(v4s_lane(GELightColorScale(v4s_splat(200), 0.5f), 0), 100);
+	EXPECT_EQ_INT(v4s_lane(GELightColorScale(v4s_splat(255), 0.999f), 0), 255);
+	EXPECT_EQ_INT(v4s_lane(GELightColorScale(v4s_splat(255), 0.99f), 0), 253);
 	return true;
 }
 

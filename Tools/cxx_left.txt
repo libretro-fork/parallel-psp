@@ -135,14 +135,7 @@ GPU/GPU.cpp
 GPU/GPUCommon.cpp
 GPU/GPUCommonHW.cpp
 GPU/Math3D.cpp
-GPU/Software/BinManager.cpp
-GPU/Software/Clipper.cpp
-GPU/Software/GEMath.cpp
-GPU/Software/Lighting.cpp
-GPU/Software/Rasterizer.cpp
-GPU/Software/RasterizerRectangle.cpp
 GPU/Software/SoftGpu.cpp
-GPU/Software/TransformUnit.cpp
 GPU/Vulkan/DrawEngineVulkan.cpp
 GPU/Vulkan/FramebufferManagerVulkan.cpp
 GPU/Vulkan/GPU_Vulkan.cpp

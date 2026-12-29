@@ -20,64 +20,8 @@
 #include <cstdint>
 
 #include "GPU/GPUCommon.h"
-#include "GPU/GPUCommon.h"
 #include "Common/GPU/thin3d.h"
-
-enum class SoftDirty : uint64_t {
-	NONE = 0,
-
-	PIXEL_BASIC = 1ULL << 0,
-	PIXEL_STENCIL = 1ULL << 1,
-	PIXEL_ALPHA = 1ULL << 2,
-	PIXEL_DITHER = 1ULL << 3,
-	PIXEL_WRITEMASK = 1ULL << 4,
-	PIXEL_CACHED = 1ULL << 5,
-	PIXEL_ALL = 0b111111ULL << 0,
-
-	SAMPLER_BASIC = 1ULL << 6,
-	SAMPLER_TEXLIST = 1ULL << 7,
-	SAMPLER_CLUT = 1ULL << 8,
-	SAMPLER_ALL = 0b111ULL << 6,
-
-	RAST_BASIC = 1ULL << 9,
-	RAST_TEX = 1ULL << 10,
-	RAST_OFFSET = 1ULL << 11,
-	RAST_ALL = 0b111ULL << 9,
-
-	LIGHT_BASIC = 1ULL << 12,
-	LIGHT_MATERIAL = 1ULL << 13,
-	LIGHT_0 = 1ULL << 14,
-	LIGHT_1 = 1ULL << 15,
-	LIGHT_2 = 1ULL << 16,
-	LIGHT_3 = 1ULL << 17,
-	LIGHT_ALL = 0b111111ULL << 12,
-
-	TRANSFORM_BASIC = 1ULL << 18,
-	TRANSFORM_MATRIX = 1ULL << 19,
-	TRANSFORM_VIEWPORT = 1ULL << 20,
-	TRANSFORM_FOG = 1ULL << 21,
-	TRANSFORM_ALL = 0b1111ULL << 18,
-
-	BINNER_RANGE = 1ULL << 22,
-	BINNER_OVERLAP = 1ULL << 23,
-};
-static inline SoftDirty operator |(const SoftDirty &lhs, const SoftDirty &rhs) {
-	return SoftDirty((uint64_t)lhs | (uint64_t)rhs);
-}
-static inline SoftDirty &operator |=(SoftDirty &lhs, const SoftDirty &rhs) {
-	lhs = lhs | rhs;
-	return lhs;
-}
-static inline bool operator &(const SoftDirty &lhs, const SoftDirty &rhs) {
-	return ((uint64_t)lhs & (uint64_t)rhs) != 0;
-}
-static inline SoftDirty &operator &=(SoftDirty &lhs, const SoftDirty &rhs) {
-	lhs = SoftDirty((uint64_t)lhs & (uint64_t)rhs);
-	return lhs;
-}
-static inline SoftDirty operator ~(const SoftDirty &v) {
-	return SoftDirty(~(uint64_t)v);
-}
+#include "GPU/Software/SoftDirty.h"
 
 class PresentationCommon;
 class SoftwareDrawEngine;
@@ -192,7 +136,7 @@ private:
 	u32 displayFramebuf_;
 	u32 displayStride_;
 	GEBufferFormat displayFormat_;
-	SoftDirty dirtyFlags_ = SoftDirty(-1);
+	SoftDirty dirtyFlags_ = SOFT_DIRTY_EVERYTHING;
 
 	PresentationCommon *presentation_ = nullptr;
 	SoftwareDrawEngine *drawEngine_ = nullptr;
@@ -203,10 +147,3 @@ private:
 
 // TODO: These shouldn't be global.
 extern uint8_t clut[1024];
-
-// Type for the DarkStalkers stretch replacement.
-enum class DSStretch {
-	Off = 0,
-	Normal,
-	Wide,
-};

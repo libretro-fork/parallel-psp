@@ -34,7 +34,6 @@ void DoUnswizzleTex16(const u8 *texptr, u32 *ydestp, int bxc, int byc, u32 pitch
 // outMask is an in/out parameter.
 void CopyAndSumMask16(u16 *dst, const u16 *src, int width, u32 *outMask);
 void CopyAndSumMask32(u32 *dst, const u32 *src, int width, u32 *outMask);
-void CheckMask16(const u16 *src, int width, u32 *outMask);
 
 // All these DXT structs are in the reverse order, as compared to PC.
 // On PC, alpha comes before color, and interpolants are before the tile data.

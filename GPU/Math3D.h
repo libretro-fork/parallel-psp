@@ -788,104 +788,6 @@ public:
 };
 
 
-template<typename BaseType>
-class Mat3x3
-{
-public:
-	// Convention: first three values = first column
-	Mat3x3(const BaseType values[])
-	{
-		for (unsigned int i = 0; i < 3*3; ++i)
-		{
-			this->values[i] = values[i];
-		}
-	}
-
-	Mat3x3(BaseType _00, BaseType _01, BaseType _02, BaseType _10, BaseType _11, BaseType _12, BaseType _20, BaseType _21, BaseType _22)
-	{
-		values[0] = _00;
-		values[1] = _01;
-		values[2] = _02;
-		values[3] = _10;
-		values[4] = _11;
-		values[5] = _12;
-		values[6] = _20;
-		values[7] = _21;
-		values[8] = _22;
-	}
-
-	template<typename T>
-	Vec3<T> operator * (const Vec3<T>& vec) const
-	{
-		Vec3<T> ret;
-		ret.x = values[0]*vec.x + values[3]*vec.y + values[6]*vec.z;
-		ret.y = values[1]*vec.x + values[4]*vec.y + values[7]*vec.z;
-		ret.z = values[2]*vec.x + values[5]*vec.y + values[8]*vec.z;
-		return ret;
-	}
-
-	Mat3x3 Inverse() const
-	{
-		float a = values[0];
-		float b = values[1];
-		float c = values[2];
-		float d = values[3];
-		float e = values[4];
-		float f = values[5];
-		float g = values[6];
-		float h = values[7];
-		float i = values[8];
-		return Mat3x3(e*i-f*h, f*g-d*i, d*h-e*g,
-						c*h-b*i, a*i-c*g, b*g-a*h,
-						b*f-c*e, c*d-a*f, a*e-b*d) / Det();
-	}
-
-	BaseType Det() const
-	{
-		return values[0]*values[4]*values[8] + values[3]*values[7]*values[2] +
-				values[6]*values[1]*values[5] - values[2]*values[4]*values[6] -
-				values[5]*values[7]*values[0] - values[8]*values[1]*values[3];
-	}
-
-	Mat3x3 operator / (const BaseType& val) const
-	{
-		return Mat3x3(values[0]/val, values[1]/val, values[2]/val,
-						values[3]/val, values[4]/val, values[5]/val,
-						values[6]/val, values[7]/val, values[8]/val);
-	}
-
-private:
-	BaseType values[3*3];
-};
-
-
-template<typename BaseType>
-class Mat4x4
-{
-public:
-	// Convention: first four values in arrow = first column
-	Mat4x4(const BaseType values[])
-	{
-		for (unsigned int i = 0; i < 4*4; ++i)
-		{
-			this->values[i] = values[i];
-		}
-	}
-
-	template<typename T>
-	Vec4<T> operator * (const Vec4<T>& vec) const
-	{
-		Vec4<T> ret;
-		ret.x = values[0]*vec.x + values[4]*vec.y + values[8]*vec.z + values[12]*vec.w;
-		ret.y = values[1]*vec.x + values[5]*vec.y + values[9]*vec.z + values[13]*vec.w;
-		ret.z = values[2]*vec.x + values[6]*vec.y + values[10]*vec.z + values[14]*vec.w;
-		ret.w = values[3]*vec.x + values[7]*vec.y + values[11]*vec.z + values[15]*vec.w;
-		return ret;
-	}
-
-private:
-	BaseType values[4*4];
-};
 
 }; // namespace Math3D
 
@@ -1281,23 +1183,6 @@ inline Vec3<float> Vec3<float>::FromRGB(unsigned int rgb)
 }
 
 template<>
-inline Vec3<int> Vec3<int>::FromRGB(unsigned int rgb)
-{
-#if defined(_M_SSE)
-	__m128i z = _mm_setzero_si128();
-	__m128i c = _mm_cvtsi32_si128(rgb);
-	c = _mm_unpacklo_epi16(_mm_unpacklo_epi8(c, z), z);
-	return Vec3<int>(c);
-#elif PPSSPP_ARCH(ARM_NEON)
-	uint8x8_t c = vreinterpret_u8_u32(vdup_n_u32(rgb));
-	uint32x4_t u = vmovl_u16(vget_low_u16(vmovl_u8(c)));
-	return Vec3<int>(vreinterpretq_s32_u32(u));
-#else
-	return Vec3(rgb & 0xFF, (rgb >> 8) & 0xFF, (rgb >> 16) & 0xFF);
-#endif
-}
-
-template<>
 __forceinline unsigned int Vec3<float>::ToRGB() const
 {
 #if defined(_M_SSE)
@@ -1312,21 +1197,6 @@ __forceinline unsigned int Vec3<float>::ToRGB() const
 	return (clamp_u8((int)(r() * 255.f)) << 0) |
 			(clamp_u8((int)(g() * 255.f)) << 8) |
 			(clamp_u8((int)(b() * 255.f)) << 16);
-#endif
-}
-
-template<>
-__forceinline unsigned int Vec3<int>::ToRGB() const
-{
-#if defined(_M_SSE)
-	__m128i c16 = _mm_packs_epi32(SAFE_M128I(ivec), SAFE_M128I(ivec));
-	return _mm_cvtsi128_si32(_mm_packus_epi16(c16, c16)) & 0x00FFFFFF;
-#elif PPSSPP_ARCH(ARM_NEON)
-	uint16x4_t c16 = vqmovun_s32(vsetq_lane_s32(0, ivec, 3));
-	uint8x8_t c8 = vqmovn_u16(vcombine_u16(c16, c16));
-	return vget_lane_u32(vreinterpret_u32_u8(c8), 0);
-#else
-	return clamp_u8(r()) | (clamp_u8(g()) << 8) | (clamp_u8(b()) << 16);
 #endif
 }
 
@@ -1357,23 +1227,6 @@ inline Vec4<T> Vec4<T>::FromRGBA(const u8 *rgba)
 }
 
 template<>
-inline Vec4<int> Vec4<int>::FromRGBA(unsigned int rgba)
-{
-#if defined(_M_SSE)
-	__m128i z = _mm_setzero_si128();
-	__m128i c = _mm_cvtsi32_si128(rgba);
-	c = _mm_unpacklo_epi16(_mm_unpacklo_epi8(c, z), z);
-	return Vec4<int>(c);
-#elif PPSSPP_ARCH(ARM_NEON)
-	uint8x8_t c = vreinterpret_u8_u32(vdup_n_u32(rgba));
-	uint32x4_t u = vmovl_u16(vget_low_u16(vmovl_u8(c)));
-	return Vec4<int>(vreinterpretq_s32_u32(u));
-#else
-	return Vec4(rgba & 0xFF, (rgba >> 8) & 0xFF, (rgba >> 16) & 0xFF, (rgba >> 24) & 0xFF);
-#endif
-}
-
-template<>
 __forceinline unsigned int Vec4<float>::ToRGBA() const
 {
 #if defined(_M_SSE)
@@ -1394,21 +1247,6 @@ __forceinline unsigned int Vec4<float>::ToRGBA() const
 			(clamp_u8((int)lrintf(g() * 255.f)) << 8) |
 			(clamp_u8((int)lrintf(b() * 255.f)) << 16) |
 			(clamp_u8((int)lrintf(a() * 255.f)) << 24);
-#endif
-}
-
-template<>
-__forceinline unsigned int Vec4<int>::ToRGBA() const
-{
-#if defined(_M_SSE)
-	__m128i c16 = _mm_packs_epi32(SAFE_M128I(ivec), SAFE_M128I(ivec));
-	return _mm_cvtsi128_si32(_mm_packus_epi16(c16, c16));
-#elif PPSSPP_ARCH(ARM_NEON)
-	uint16x4_t c16 = vqmovun_s32(ivec);
-	uint8x8_t c8 = vqmovn_u16(vcombine_u16(c16, c16));
-	return vget_lane_u32(vreinterpret_u32_u8(c8), 0);
-#else
-	return clamp_u8(r()) | (clamp_u8(g()) << 8) | (clamp_u8(b()) << 16) | (clamp_u8(a()) << 24);
 #endif
 }
 
@@ -1452,57 +1290,6 @@ inline Vec3<float> Vec3<float>::operator * (const float &other) const {
 	return Vec3<float>(_mm_mul_ps(SAFE_M128(vec), _mm_set_ps1(other)));
 }
 
-// Vec4<int> operation
-template<>
-inline Vec4<int> Vec4<int>::operator + (const Vec4 &other) const {
-	return Vec4<int>(_mm_add_epi32(SAFE_M128I(ivec), SAFE_M128I(other.ivec)));
-}
-
-template<>
-inline Vec4<int> Vec4<int>::operator * (const Vec4 &other) const {
-	__m128i a = SAFE_M128I(ivec);
-	__m128i b = SAFE_M128I(other.ivec);
-	// Intel in its immense wisdom decided that
-	// SSE2 does not get _mm_mullo_epi32(),
-	// so we do it this way. This is what clang does,
-	// which seems about as good as it gets.
-	__m128i m02 = _mm_mul_epu32(a, b);
-	__m128i m13 = _mm_mul_epu32(
-		_mm_shuffle_epi32(a, _MM_SHUFFLE(3, 3, 1, 1)),
-		_mm_shuffle_epi32(b, _MM_SHUFFLE(3, 3, 1, 1)));
-	__m128i ret = _mm_unpacklo_epi32(
-		_mm_shuffle_epi32(m02, _MM_SHUFFLE(3, 2, 2, 0)),
-		_mm_shuffle_epi32(m13, _MM_SHUFFLE(3, 2, 2, 0)));
-	return Vec4<int>(ret);
-}
-
-template<> template<>
-inline Vec4<int> Vec4<int>::operator * (const int &other) const {
-	return (*this) * Vec4<int>(_mm_set1_epi32(other));
-}
-
-template<>
-inline Vec4<int> Vec4<int>::operator | (const Vec4 &other) const {
-	return Vec4<int>(_mm_or_si128(SAFE_M128I(ivec), SAFE_M128I(other.ivec)));
-}
-
-template<>
-inline Vec4<int> Vec4<int>::operator & (const Vec4 &other) const {
-	return Vec4<int>(_mm_and_si128(SAFE_M128I(ivec), SAFE_M128I(other.ivec)));
-}
-
-// NOTE: modern GCC, clang, and MSVC are all ok with
-// non-compile-time-const amount for _mm_slli_epi32/_mm_srli_epi32.
-template<>
-inline Vec4<int> Vec4<int>::operator << (const int amount) const {
-	return Vec4<int>(_mm_slli_epi32(SAFE_M128I(ivec), amount));
-}
-
-template<>
-inline Vec4<int> Vec4<int>::operator >> (const int amount) const {
-	return Vec4<int>(_mm_srai_epi32(SAFE_M128I(ivec), amount));
-}
-
 // Vec4<float> operation
 template<>
 inline void Vec4<float>::operator += (const Vec4<float> &other) {
@@ -1542,17 +1329,3 @@ inline Vec3<float> Cross(const Vec3<float> &a, const Vec3<float> &b)
 #endif
 
 }; // namespace Math3D
-
-// linear interpolation via float: 0.0=begin, 1.0=end
-template<typename X>
-inline X Lerp(const X& begin, const X& end, const float t)
-{
-	return begin*(1.f-t) + end*t;
-}
-
-// linear interpolation via int: 0=begin, base=end
-template<typename X, int base>
-inline X LerpInt(const X& begin, const X& end, const int t)
-{
-	return (begin*(base-t) + end*t) / base;
-}

@@ -185,30 +185,29 @@ set(GPU_SOURCES
 	GPUStateSIMDUtil.h
 	Math3D.cpp
 	Math3D.h
-	Software/BinManager.cpp
+	Software/BinManager.c
 	Software/BinManager.h
-	Software/Clipper.cpp
+	Software/Clipper.c
 	Software/Clipper.h
 	Software/DrawPixel.c
 	Software/DrawPixel.h
 	Software/FuncId.c
 	Software/FuncId.h
-	Software/GEMath.cpp
+	Software/GEMath.c
 	Software/GEMath.h
-	Software/Lighting.cpp
+	Software/Lighting.c
 	Software/Lighting.h
-	Software/Rasterizer.cpp
+	Software/Rasterizer.c
 	Software/Rasterizer.h
-	Software/RasterizerRectangle.cpp
+	Software/RasterizerRectangle.c
 	Software/RasterizerRectangle.h
-	Software/RasterizerVec.h
 	Software/Sampler.c
 	Software/Sampler.h
 	Software/SoftJit.c
 	Software/SoftJit.h
 	Software/SoftGpu.cpp
 	Software/SoftGpu.h
-	Software/TransformUnit.cpp
+	Software/TransformUnit.c
 	Software/TransformUnit.h
 )
 

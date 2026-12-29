@@ -28,7 +28,7 @@
 #include "Core/MemMapC.h"
 
 #ifndef ARRAY_SIZE
-#define ARRAY_SIZE(a) (sizeof(a) / sizeof(a[0]))
+#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 #endif
 
 typedef void (*HLEFunc)(void);

@@ -1,28 +1,41 @@
+/* See comment in header for the purpose of the code in this file. */
+
 #pragma once
 
-#include "TransformUnit.h" // for VertexData
+/* It's worth detecting rectangles, and among them those that do 1:1 texture mapping (like a sprite), as
+ * their texture coordinates need no interpolation. */
 
-// Contains fast-paths for rectangles. Mainly for use in DarkStalkers which requires software
-// rendering to work correctly, but will benefit other games as well.
-// It also handles a bypass for DarkStalkers to avoid first stretching the image to 480x272.
-// This greatly improves image quality and speeds things up a lot. Not happy about the grossness
-// of the hack but it's just a huge waste of CPU and image quality not to do it.
+#include "GPU/Software/Rasterizer.h"
 
-// The long term goal is to get rid of the specializations by jitting, but it still makes
-// sense to specifically detect rectangles that do 1:1 texture mapping (like a sprite), because
-// the JIT will then be able to eliminate UV interpolation.
+struct BinManager;
 
-class BinManager;
-struct BinCoords;
+/* Darkstalkers' stretch blit, which is left to the output (SoftGpu.cpp) */
+enum
+{
+	DS_STRETCH_OFF,
+	DS_STRETCH_NORMAL,
+	DS_STRETCH_WIDE
+};
 
-namespace Rasterizer {
-	// Returns true if the normal path should be skipped.
-	bool RectangleFastPath(const VertexData &v0, const VertexData &v1, BinManager &binner);
-	void DrawSprite(const VertexData &v0, const VertexData &v1, const BinCoords &range, const RasterizerState &state);
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-	bool DetectRectangleFromStrip(const RasterizerState &state, const ClipVertexData data[4], int *tlIndex, int *brIndex);
-	bool DetectRectangleFromFan(const RasterizerState &state, const ClipVertexData *data, int *tlIndex, int *brIndex);
-	bool DetectRectangleFromPair(const RasterizerState &state, const ClipVertexData data[6], int *tlIndex, int *brIndex);
-	bool DetectRectangleThroughModeSlices(const RasterizerState &state, const ClipVertexData data[4]);
-	bool RectangleMatchesTriangles(const RasterizerState &state, const VertexData &a, const VertexData &b);
+extern int g_DarkStalkerStretch;
+
+/* Returns true if the normal path should be skipped. */
+bool rectangle_fast_path(const VertexData *v0, const VertexData *v1, struct BinManager *binner);
+void draw_sprite(const VertexData *v0, const VertexData *v1, const BinCoords *range, const RasterizerState *state);
+
+/* Whether these are a rectangle, and then its top left and bottom right vertex */
+bool rectangle_from_strip(const RasterizerState *state, const ClipVertexData *data, int *tlIndex, int *brIndex);
+bool rectangle_from_fan(const RasterizerState *state, const ClipVertexData *data, int *tlIndex, int *brIndex);
+/* Two triangles */
+bool rectangle_from_pair(const RasterizerState *state, const ClipVertexData *data, int *tlIndex, int *brIndex);
+/* Two rectangles that are one */
+bool rectangle_from_slices(const RasterizerState *state, const ClipVertexData *data);
+bool rectangle_matches_triangles(const RasterizerState *state, const VertexData *a, const VertexData *b);
+
+#ifdef __cplusplus
 }
+#endif

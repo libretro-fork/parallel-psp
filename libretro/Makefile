@@ -466,6 +466,7 @@ endif
 
 ifneq ($(SOFTGPU_SANITIZE),)
 $(filter ../GPU/Software/%.o,$(OBJECTS)): CXXFLAGS += $(SOFTGPU_SANITIZE)
+$(filter ../GPU/Software/%.o,$(OBJECTS)): CFLAGS += $(SOFTGPU_SANITIZE)
 LDFLAGS += $(SOFTGPU_SANITIZE)
 endif
 

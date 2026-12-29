@@ -26,7 +26,7 @@
 static bool TestSamplerJit() {
 #if PPSSPP_ARCH(AMD64)
 	sampler_jit_init();
-	BinManager binner;
+	BinManager *binner = binner_create();
 
 	GMRng rng;
 	int successes = 0;
@@ -63,15 +63,15 @@ static bool TestSamplerJit() {
 			continue;
 		i++;
 
-		sample_func_t linearFunc = sampler_linear_func(&id, &binner);
-		sample_func_t nearestFunc = sampler_nearest_func(&id, &binner);
-		fetch_func_t fetchFunc = sampler_fetch_func(&id, &binner);
+		sample_func_t linearFunc = sampler_linear_func(&id, binner);
+		sample_func_t nearestFunc = sampler_nearest_func(&id, binner);
+		fetch_func_t fetchFunc = sampler_fetch_func(&id, binner);
 		// Those that aren't compiled
 		SamplerID invalidID = id;
 		invalidID.hasInvalidPtr = true;
-		const bool linearOK = linearFunc != sampler_linear_func(&invalidID, &binner);
-		const bool nearestOK = nearestFunc != sampler_nearest_func(&invalidID, &binner);
-		const bool fetchOK = fetchFunc != sampler_fetch_func(&invalidID, &binner);
+		const bool linearOK = linearFunc != sampler_linear_func(&invalidID, binner);
+		const bool nearestOK = nearestFunc != sampler_nearest_func(&invalidID, binner);
+		const bool fetchOK = fetchFunc != sampler_fetch_func(&invalidID, binner);
 		if (linearOK && nearestOK && fetchOK) {
 			successes++;
 		} else {
@@ -99,6 +99,7 @@ static bool TestSamplerJit() {
 	delete [] bufw;
 	delete [] clut;
 
+	binner_free(binner);
 	sampler_jit_free();
 	return successes == count && !HitAnyAsserts();
 #else
@@ -110,7 +111,7 @@ static bool TestSamplerJit() {
 static bool TestPixelJit() {
 #if PPSSPP_ARCH(AMD64)
 	pixel_jit_init();
-	BinManager binner;
+	BinManager *binner = binner_create();
 
 	GMRng rng;
 	int successes = 0;
@@ -139,7 +140,7 @@ static bool TestPixelJit() {
 			continue;
 		i++;
 
-		pixel_func_t func = pixel_func(&id, &binner);
+		pixel_func_t func = pixel_func(&id, binner);
 		pixel_func_t genericFunc = pixel_func_generic(&id);
 		if (func != genericFunc) {
 			successes++;
@@ -159,6 +160,7 @@ static bool TestPixelJit() {
 
 	delete [] fb_data;
 	delete [] zb_data;
+	binner_free(binner);
 	pixel_jit_free();
 	return successes == count && !HitAnyAsserts();
 #else

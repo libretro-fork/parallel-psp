@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <boolean.h>
 #include <retro_atomic.h>
 
 #ifdef __cplusplus
@@ -28,6 +29,9 @@ extern "C" {
 
 /* After what is at that address was changed */
 void parking_notify(const void *address);
+/* Until done(arg), which is asked again after each of those */
+typedef bool (*parking_done_t)(void *arg);
+void parking_wait(const void *address, parking_done_t done, void *arg);
 void parking_wait_for_zero(retro_atomic_int_t *value);
 
 #ifdef __cplusplus

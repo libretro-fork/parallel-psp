@@ -73,7 +73,7 @@ static void RandomSampler(SamplerID *id, const u8 *clut, uint16_t *bufw) {
 
 /* Returns the number of IDs whose jitted function disagreed, or -1 when nothing was jitted. That's enough of them for
  * the jit to be cleared in between, as in a longer game. */
-static int TestSampler(BinManager &binner) {
+static int TestSampler(BinManager *binner) {
 	enum { LEVELS = 8, TEXBYTES = 512 * 512 * 4 };
 	static u8 tex[LEVELS][TEXBYTES];
 	static u8 clut[4096];
@@ -96,9 +96,9 @@ static int TestSampler(BinManager &binner) {
 
 		for (int linear = 0; linear < 2; linear++) {
 			g_Config.bSoftwareRenderingJit = true;
-			sample_func_t j = linear ? sampler_linear_func(&id, &binner) : sampler_nearest_func(&id, &binner);
+			sample_func_t j = linear ? sampler_linear_func(&id, binner) : sampler_nearest_func(&id, binner);
 			g_Config.bSoftwareRenderingJit = false;
-			sample_func_t c = linear ? sampler_linear_func(&id, &binner) : sampler_nearest_func(&id, &binner);
+			sample_func_t c = linear ? sampler_linear_func(&id, binner) : sampler_nearest_func(&id, binner);
 			if (j == c)
 				continue;
 			jitted++;
@@ -124,7 +124,7 @@ static int TestSampler(BinManager &binner) {
 	return jitted ? bad : -1;
 }
 
-static int TestPixel(BinManager &binner) {
+static int TestPixel(BinManager *binner) {
 	enum { W = 64, H = 4 };
 	static u32 fbJit[W * H], fbCpp[W * H];
 	static u16 zbJit[W * H], zbCpp[W * H];
@@ -141,7 +141,7 @@ static int TestPixel(BinManager &binner) {
 		n++;
 
 		g_Config.bSoftwareRenderingJit = true;
-		pixel_func_t j = pixel_func(&id, &binner);
+		pixel_func_t j = pixel_func(&id, binner);
 		const pixel_func_t c = pixel_func_generic(&id);
 		if (j == c)
 			continue;
@@ -178,10 +178,11 @@ int main() {
 	cpu_info_detect();
 	pixel_jit_init();
 	sampler_jit_init();
-	BinManager binner;
+	BinManager *binner = binner_create();
 
 	const int sampler = TestSampler(binner);
 	const int pixel = TestPixel(binner);
+	binner_free(binner);
 	printf("softjitabitest: sampler %d of %d differ, pixel %d of %d differ (-1: no jit here): %s\n",
 		sampler, samplerJitted, pixel, pixelJitted, sampler > 0 || pixel > 0 ? "FAIL" : "ok");
 

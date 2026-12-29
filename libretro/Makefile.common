@@ -136,8 +136,8 @@ SOURCES_CXX += \
 	$(GPUDIR)/Common/DepthBufferCommon.cpp \
 	$(GPUDIR)/Common/DepthRaster.cpp \
 	$(GPUDIR)/Common/StencilCommon.cpp \
-	$(GPUDIR)/Software/TransformUnit.cpp \
-	$(GPUDIR)/Software/GEMath.cpp \
+	$(GPUDIR)/Software/TransformUnit.c \
+	$(GPUDIR)/Software/GEMath.c \
 	$(GPUDIR)/Software/SoftGpu.cpp \
 	$(GPUDIR)/GPUState.c \
 	$(GPUDIR)/Software/DrawPixel.c \
@@ -151,11 +151,11 @@ SOURCES_CXX += \
 	$(GPUDIR)/GPUCommonHW.cpp \
 	$(GPUDIR)/GPU.cpp \
 	$(GPUDIR)/Math3D.cpp \
-	$(GPUDIR)/Software/BinManager.cpp \
-	$(GPUDIR)/Software/Clipper.cpp \
-	$(GPUDIR)/Software/Lighting.cpp \
-	$(GPUDIR)/Software/Rasterizer.cpp \
-	$(GPUDIR)/Software/RasterizerRectangle.cpp \
+	$(GPUDIR)/Software/BinManager.c \
+	$(GPUDIR)/Software/Clipper.c \
+	$(GPUDIR)/Software/Lighting.c \
+	$(GPUDIR)/Software/Rasterizer.c \
+	$(GPUDIR)/Software/RasterizerRectangle.c \
 	$(GPUDIR)/GLES/StencilBufferGLES.cpp \
 	$(GPUDIR)/GLES/DrawEngineGLES.cpp \
 	$(GPUDIR)/GLES/GPU_GLES.cpp \

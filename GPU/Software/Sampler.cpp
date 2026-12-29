@@ -227,19 +227,19 @@ void SamplerJitCache::Compile(const SamplerID &id) {
 	SamplerID fetchID = id;
 	fetchID.linear = false;
 	fetchID.fetch = true;
-	addresses_[fetchID] = GetCodePointer();
+	addresses_[fetchID] = GetCodePtr();
 	cache_.Insert(std::hash<SamplerID>()(fetchID), (NearestFunc)CompileFetch(fetchID));
 
 	SamplerID nearestID = id;
 	nearestID.linear = false;
 	nearestID.fetch = false;
-	addresses_[nearestID] = GetCodePointer();
+	addresses_[nearestID] = GetCodePtr();
 	cache_.Insert(std::hash<SamplerID>()(nearestID), (NearestFunc)CompileNearest(nearestID));
 
 	SamplerID linearID = id;
 	linearID.linear = true;
 	linearID.fetch = false;
-	addresses_[linearID] = GetCodePointer();
+	addresses_[linearID] = GetCodePtr();
 	cache_.Insert(std::hash<SamplerID>()(linearID), (NearestFunc)CompileLinear(linearID));
 #endif
 }

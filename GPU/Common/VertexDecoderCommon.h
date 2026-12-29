@@ -35,7 +35,7 @@
 #elif PPSSPP_ARCH(ARM64)
 #include "Common/Arm64Emitter.h"
 #elif PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
-#include "Common/x64Emitter.h"
+#include "Common/x64CodeBlock.h"
 #elif PPSSPP_ARCH(RISCV64)
 #include "Common/RiscVEmitter.h"
 #elif PPSSPP_ARCH(LOONGARCH64)
@@ -314,7 +314,7 @@ const char *GetStepFunctionName(StepFunction func);
 #elif PPSSPP_ARCH(ARM64)
 #define VERTEXDECODER_JIT_BACKEND Arm64Gen::ARM64CodeBlock
 #elif PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
-#define VERTEXDECODER_JIT_BACKEND Gen::XCodeBlock
+#define VERTEXDECODER_JIT_BACKEND XCodeBlock
 #elif PPSSPP_ARCH(RISCV64)
 #define VERTEXDECODER_JIT_BACKEND RiscVGen::RiscVCodeBlock
 #elif PPSSPP_ARCH(LOONGARCH64)

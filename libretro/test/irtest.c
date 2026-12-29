@@ -3,6 +3,7 @@
 #include <retro_posix_source.h>
 
 #include "cpustub.h"
+#include "cpurandom.h"
 
 #include "Core/MIPS/IR/IRAnalysis.h"
 #include "Core/MIPS/IR/IRFrontend.h"
@@ -12,7 +13,6 @@
 #include "Core/MIPS/JitCommon/BlockPages.h"
 #include "Core/MIPS/JitCommon/JitBlockCache.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
-#include "Core/MIPS/MIPSAnalyst.h"
 
 bool config_fast_memory(void) { return true; }
 void coretiming_force_check(void) {}
@@ -563,215 +563,19 @@ static void test_passes(void)
    }
 }
 
-#define CODE  RAM
-#define DATA  0x08900000
-#define STOP  0x08800800
-#define COUNT 12
-
-/* What an assembler makes. Others have results too, but the jits don't get them right. */
-static bool good_encoding(u32 op)
-{
-   const int n = GetNumVectorElements(GetVecSize(op));
-
-   if (op >> 26 == 0)
-   {
-      const int rs = (op >> 21) & 31, sa = (op >> 6) & 31;
-
-      switch (op & 63)
-      {
-         case 0: case 3: return rs == 0;
-         case 2: return rs <= 1;
-         case 4: case 7: return sa == 0;
-         case 6: return sa <= 1;
-         default: return true;
-      }
-   }
-   switch (mips_op_compile(op))
-   {
-      case COMPILE_VDot: case COMPILE_VScl: case COMPILE_VHdp: case COMPILE_VRot: case COMPILE_Vhoriz: return n >= 2;
-      case COMPILE_VCrs: return n == 3;
-      case COMPILE_VCrossQuat: return n >= 3;
-      case COMPILE_VDet: return n == 2;
-      case COMPILE_VIdt: case COMPILE_Vbfy: return n == 2 || n == 4;
-      case COMPILE_Vcmov: return (op & 0x70000) != 0x70000;
-      case COMPILE_Vx2i: return op & 0x20000 ? n <= 2 : n == 1;
-      case COMPILE_Vi2x: return op & 0x20000 ? n == 2 || n == 4 : n == 4;
-      case COMPILE_Vh2f: return n <= 2;
-      case COMPILE_ColorConv: return n == 4;
-      default: return true;
-   }
-}
-
-/* A sum of nothing but -0 is 0 for the interpreter and -0 for the others, and it multiplies infinities by the 0
- * of an element that isn't there. */
-static bool adds_up(u32 op)
-{
-   switch (mips_op_compile(op))
-   {
-      case COMPILE_VDot: case COMPILE_VHdp: case COMPILE_Vhoriz: case COMPILE_VDet: case COMPILE_VCrossQuat:
-      case COMPILE_Vmmul: case COMPILE_Vtfm:
-         return true;
-      default:
-         return false;
-   }
-}
-
-static bool has_zero_or_nan(const MIPSState *mips)
-{
-   int i;
-
-   for (i = 0; i < 128; i++)
-   {
-      if (!(mips->vi[i] & 0x7FFFFFFF) || (mips->vi[i] & 0x7F800000) == 0x7F800000)
-         return true;
-   }
-   return false;
-}
-
-static bool can_test(u32 op)
-{
-   const u64 flags = mips_op_flags(op);
-
-   /* The core's own, those that go elsewhere, and what isn't of the CPU alone */
-   if (MIPS_IS_EMUHACK(op) || !mips_op_function(op) || (flags & (DELAYSLOT | BAD_INSTRUCTION)) || op >> 26 == 0x2F || mips_is_syscall(op))
-      return false;
-   if ((op & 0xFC00003F) == 13 || op >> 26 == 63 || mips_op_compile(op) == COMPILE_NONE)
-      return false;
-   /* mfc0 and mtc0: those registers would still be what the interpreter made of them. */
-   if (op >> 26 == 16 && ((op >> 21) & 31) != 10 && ((op >> 21) & 31) != 14)
-      return false;
-   /* mfic and mtic, the same with whether there are interrupts */
-   if (op >> 26 == 28 && ((op & 63) == 36 || (op & 63) == 38))
-      return false;
-   if (!good_encoding(op))
-      return false;
-   /* ctc1: the rounding mode is another test's. vrnds sets the state of the random numbers, vrnd changes it. */
-   return (op & 0xFFE00000) != 0x44C00000;
-}
-
-/* Those that read or write memory do so from gp, near by and aligned where they have to be. */
-static u32 random_op(void)
-{
-   u32 op;
-
-   do
-      op = next_random();
-   while (!can_test(op));
-   if (mips_op_flags(op) & (IN_MEM | OUT_MEM))
-   {
-      const u32 what = op >> 26;
-      u32 keep = 0x7F0;
-
-      if (what == 32 || what == 34 || what == 36 || what == 38 || what == 40 || what == 42 || what == 46)
-         keep = 0x7FF;
-      else if (what >= 50 && what != 56 && what != 57)
-         keep = 0x7F3;
-      op = (op & 0xFC1F0000) | (MIPS_REG_GP << 21) | (op & keep);
-   }
-   return op;
-}
-
-static void random_registers(MIPSState *mips, bool zeros)
-{
-   static const u32 special[] = { 0, 0x80000000, 0x3F800000, 0xBF800000, 0x3F000000, 1, 0x4F000000 };
-   int i;
-
-   mips_reset(CPU_CORE_INTERPRETER);
-   for (i = 1; i < 32; i++)
-      mips->r[i] = DATA + (next_random() & 0x7FFF0);
-   for (i = 0; i < 32 + 128; i++)
-   {
-      const u32 r = next_random();
-      const u32 value = r & 3 ? 0x3C000000 + (next_random() & 0x87FFFFFF) : special[zeros ? (r >> 2) % 7 : 2 + (r >> 2) % 5];
-
-      if (i < 32)
-         mips->fi[i] = value;
-      else
-         mips->vi[i - 32] = value;
-   }
-   mips->hi = next_random();
-   mips->lo = next_random();
-   mips->fpcond = next_random() & 1;
-   mips->vfpuCtrl[VFPU_CTRL_CC] = next_random() & 0x3F;
-   mips->pc = CODE;
-   mips->r[MIPS_REG_GP] = DATA;
-   mips->r[MIPS_REG_RA] = STOP;
-}
-
-/* NaNs may be other ones. */
-static bool same_float(u32 a, u32 b)
-{
-   return a == b || ((a & 0x7FFFFFFF) > 0x7F800000 && (b & 0x7FFFFFFF) > 0x7F800000);
-}
-
-static bool same_state(const MIPSState *a, const MIPSState *b)
-{
-   int i;
-
-   for (i = 0; i < 32; i++)
-   {
-      if (a->r[i] != b->r[i] || !same_float(a->fi[i], b->fi[i]))
-         return false;
-   }
-   for (i = 0; i < 128; i++)
-   {
-      if (!same_float(a->vi[i], b->vi[i]))
-         return false;
-   }
-   for (i = 0; i < 16; i++)
-   {
-      if (a->vfpuCtrl[i] != b->vfpuCtrl[i])
-         return false;
-   }
-   return a->hi == b->hi && a->lo == b->lo && a->fpcond == b->fpcond && a->fcr31 == b->fcr31;
-}
-
-#define DATA_SIZE 0x810
-
 /* Random code by the interpreter and by the IR, both as it is for the IR's interpreter and as it is for a jit */
 static void test_code(void)
 {
-   static MIPSState start, want;
-   static u8 before[DATA_SIZE], wanted[DATA_SIZE];
-   u8 *data = GetPointerWriteUnchecked(DATA);
-   int i, j, mode, bad = 0;
+   int i, mode, bad = 0;
 
-   for (i = 0; i < DATA_SIZE; i += 4)
-      WriteUnchecked_U32(0x3C000000 + (next_random() & 0x87FFFFFF), DATA + i);
+   random_data();
    for (i = 0; i < 60000 && bad < 10; i++)
    {
-      u32 ops[COUNT];
-      const int count = 1 + i % COUNT;
-
-      random_registers(&mipsr4k, (i & 4) != 0);
-      start = mipsr4k;
-      memcpy(before, data, DATA_SIZE);
-      for (j = 0; j < count; )
-      {
-         want = mipsr4k;
-         memcpy(wanted, data, DATA_SIZE);
-         ops[j] = random_op();
-         mips_interpret(&mipsr4k, ops[j]);
-         /* Only the interpreter has a prefix's write mask for lv.q too, and the flag of a division by 0. */
-         if (mipsr4k.r[MIPS_REG_GP] != DATA || mipsr4k.r[MIPS_REG_RA] != STOP || mipsr4k.fcr31 != want.fcr31 || (adds_up(ops[j]) && has_zero_or_nan(&mipsr4k)) || (ops[j] >> 26 == 0x36 && want.vfpuCtrl[VFPU_CTRL_DPREFIX] & 0xF00))
-         {
-            mipsr4k = want;
-            memcpy(data, wanted, DATA_SIZE);
-         }
-         else
-            j++;
-      }
-      want = mipsr4k;
-      memcpy(wanted, data, DATA_SIZE);
-
-      for (j = 0; j < count; j++)
-         WriteUnchecked_U32(ops[j], CODE + j * 4);
-      WriteUnchecked_U32(MIPS_MAKE_JR_RA(), CODE + count * 4);
-      WriteUnchecked_U32(0, CODE + count * 4 + 4);
+      random_code(1 + i % COUNT, (i & 4) != 0);
       for (mode = 0; mode < 2; mode++)
       {
          IROptions opts;
-         const ir_code_t *code;
+         const ir_code_t *ir;
          u32 size;
 
          memset(&opts, 0, sizeof(opts));
@@ -782,42 +586,15 @@ static void test_code(void)
          opts.optimizeForInterpreter = mode == 0;
          ir_frontend_init(true, &opts);
          do
-            code = ir_compile(CODE, &size);
+            ir = ir_compile(CODE, &size);
          while (js_wrong_assumptions(&ir_js, CODE));
-         mipsr4k = start;
-         memcpy(data, before, DATA_SIZE);
-         CHECK(size == (u32)count * 4 + 8);
-         if (IRInterpret(&mipsr4k, code->inst) != STOP || !same_state(&mipsr4k, &want) || memcmp(data, wanted, DATA_SIZE))
+         random_code_start();
+         CHECK(size == code.size);
+         CHECK(IRInterpret(&mipsr4k, ir->inst) == STOP);
+         if (!random_code_good(mode ? "for a jit" : "for the interpreter"))
          {
-            printf("irtest: other results of");
-            for (j = 0; j < count; j++)
-               printf(" %08x", ops[j]);
-            printf(" as %s\n", mode ? "for a jit" : "for the interpreter");
-            for (j = 0; j < 32; j++)
-            {
-               if (mipsr4k.r[j] != want.r[j])
-                  printf("   r%d %08x, not %08x\n", j, mipsr4k.r[j], want.r[j]);
-            }
-            for (j = 0; j < 32; j++)
-            {
-               if (!same_float(mipsr4k.fi[j], want.fi[j]))
-                  printf("   f%d %08x, not %08x\n", j, mipsr4k.fi[j], want.fi[j]);
-            }
-            for (j = 0; j < 128; j++)
-            {
-               if (!same_float(mipsr4k.vi[voffset[j]], want.vi[voffset[j]]))
-                  printf("   v%d %08x, not %08x\n", j, mipsr4k.vi[voffset[j]], want.vi[voffset[j]]);
-            }
-            for (j = 0; j < 16; j++)
-            {
-               if (mipsr4k.vfpuCtrl[j] != want.vfpuCtrl[j])
-                  printf("   ctrl%d %08x, not %08x\n", j, mipsr4k.vfpuCtrl[j], want.vfpuCtrl[j]);
-            }
-            if (memcmp(data, wanted, DATA_SIZE))
-               printf("   memory\n");
-            printf("   hi %08x lo %08x cond %x fcr31 %x, not %08x %08x %x %x\n", mipsr4k.hi, mipsr4k.lo, mipsr4k.fpcond, mipsr4k.fcr31, want.hi, want.lo, want.fpcond, want.fcr31);
-            if (count <= 2)
-               print_code("   the IR", code->inst, code->count);
+            if (code.count <= 2)
+               print_code("   the IR", ir->inst, ir->count);
             bad++;
          }
       }

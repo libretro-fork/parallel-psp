@@ -56,19 +56,18 @@ list(APPEND CoreExtra
 )
 
 list(APPEND CoreExtra
-	MIPS/x86/Asm.cpp
-	MIPS/x86/CompALU.cpp
-	MIPS/x86/CompBranch.cpp
-	MIPS/x86/CompFPU.cpp
-	MIPS/x86/CompLoadStore.cpp
-	MIPS/x86/CompVFPU.cpp
-	MIPS/x86/Jit.cpp
+	MIPS/x86/CompALU.c
+	MIPS/x86/CompBranch.c
+	MIPS/x86/CompFPU.c
+	MIPS/x86/CompLoadStore.c
+	MIPS/x86/CompVFPU.c
+	MIPS/x86/Jit.c
 	MIPS/x86/Jit.h
-	MIPS/x86/JitSafeMem.cpp
+	MIPS/x86/JitSafeMem.c
 	MIPS/x86/JitSafeMem.h
-	MIPS/x86/RegCache.cpp
+	MIPS/x86/RegCache.c
 	MIPS/x86/RegCache.h
-	MIPS/x86/RegCacheFPU.cpp
+	MIPS/x86/RegCacheFPU.c
 	MIPS/x86/RegCacheFPU.h
 )
 

@@ -131,7 +131,7 @@ jobs:
     - name: Install dependencies
       run: |
         sudo apt-get update -y -qq
-        sudo apt-get install -y libgl1-mesa-dev libegl-dev libgl1-mesa-dri mame-tools genisoimage zip unzip python3-pil python3-zstandard mesa-vulkan-drivers vulkan-validationlayers libvulkan1 clang lld
+        sudo apt-get install -y libgl1-mesa-dev libegl-dev libgl1-mesa-dri mame-tools genisoimage zip unzip python3-pil python3-zstandard gcc-multilib mesa-vulkan-drivers vulkan-validationlayers libvulkan1 clang lld
 
     - name: Setup ccache
       uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
@@ -141,7 +141,7 @@ jobs:
     - name: Build the core and the checks
       run: |
         export PATH="/usr/lib/ccache:$PATH"
-        make -C libretro -f Makefile -j4 test-tools
+        make -C libretro -f Makefile -j4 test-tools test/jittest32
 
     - name: Run the checks
       run: libretro/test/run.sh

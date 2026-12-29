@@ -1,4 +1,5 @@
 #include "ppsspp_config.h"
+#if !PPSSPP_ARCH(X86) && !PPSSPP_ARCH(AMD64)
 
 #include <cstdio>
 
@@ -12,8 +13,6 @@
 #include "Core/MIPS/ARM/ArmJit.h"
 #elif PPSSPP_ARCH(ARM64)
 #include "Core/MIPS/ARM64/Arm64Jit.h"
-#elif PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
-#include "Core/MIPS/x86/Jit.h"
 #elif PPSSPP_ARCH(RISCV64)
 #include "Core/MIPS/RiscV/RiscVJit.h"
 #elif PPSSPP_ARCH(LOONGARCH64)
@@ -130,8 +129,6 @@ void jit_create_native() {
 	jit = new ArmJit();
 #elif PPSSPP_ARCH(ARM64)
 	jit = new Arm64Jit();
-#elif PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
-	jit = new Jit();
 #elif PPSSPP_ARCH(RISCV64)
 	jit = new RiscVJit();
 #elif PPSSPP_ARCH(LOONGARCH64)
@@ -142,3 +139,5 @@ void jit_create_native() {
 	else
 		ir_jit_create();
 }
+
+#endif

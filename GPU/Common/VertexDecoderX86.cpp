@@ -32,7 +32,6 @@
 // using SSE / NEON and store them here.
 alignas(16) static float bones[16 * 8];
 
-using namespace Gen;
 
 alignas(16) static const float by128[4] = {
 	1.0f / 128.0f, 1.0f / 128.0f, 1.0f / 128.0f, 1.0f / 128.0f
@@ -166,7 +165,7 @@ static const JitLookup jitLookup[] = {
 JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int32_t *jittedSize) {
 	dec_ = &dec;
 	BeginWrite(4096);
-	const u8 *start = this->AlignCode16();
+	const u8 *start = AlignCode16();
 
 	bool prescaleStep = false;
 	// Look for prescaled texcoord steps
@@ -211,13 +210,13 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
 	// Save XMM4/XMM5 which apparently can be problematic?
 	// Actually, if they are, it must be a compiler bug because they SHOULD be ok.
 	// So I won't bother.
-	MOVUPS(MDisp(ESP, 0), XMM4);
-	MOVUPS(MDisp(ESP, 16), XMM5);
-	MOVUPS(MDisp(ESP, 32), XMM6);
-	MOVUPS(MDisp(ESP, 48), XMM7);
+	MOVUPS_ST(MDisp(ESP, 0), XMM4);
+	MOVUPS_ST(MDisp(ESP, 16), XMM5);
+	MOVUPS_ST(MDisp(ESP, 32), XMM6);
+	MOVUPS_ST(MDisp(ESP, 48), XMM7);
 #if PPSSPP_ARCH(AMD64)
-	MOVUPS(MDisp(ESP, 64), XMM8);
-	MOVUPS(MDisp(ESP, 80), XMM9);
+	MOVUPS_ST(MDisp(ESP, 64), XMM8);
+	MOVUPS_ST(MDisp(ESP, 80), XMM9);
 #endif
 
 	// Initialize alpha reg.
@@ -261,15 +260,15 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
 			ANDPS(XMM3, R(XMM5));
 			ANDPS(XMM4, R(XMM5));
 			ORPS(XMM4, R(XMM6));
-			MOVAPS(MDisp(tempReg2, (16 * i) * 4), XMM1);
-			MOVAPS(MDisp(tempReg2, (16 * i + 4) * 4), XMM2);
-			MOVAPS(MDisp(tempReg2, (16 * i + 8) * 4), XMM3);
-			MOVAPS(MDisp(tempReg2, (16 * i + 12) * 4), XMM4);
+			MOVAPS_ST(MDisp(tempReg2, (16 * i) * 4), XMM1);
+			MOVAPS_ST(MDisp(tempReg2, (16 * i + 4) * 4), XMM2);
+			MOVAPS_ST(MDisp(tempReg2, (16 * i + 8) * 4), XMM3);
+			MOVAPS_ST(MDisp(tempReg2, (16 * i + 12) * 4), XMM4);
 		}
 	}
 
 	// Let's not bother with a proper stack frame. We just grab the arguments and go.
-	JumpTarget loopStart = NopAlignCode16();
+	const u8 *loopStart = NopAlignCode16();
 	for (int i = 0; i < dec.numSteps_; i++) {
 		if (!CompileStep(dec, i)) {
 			EndWrite();
@@ -285,7 +284,7 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
 	ADD(PTRBITS, R(srcReg), Imm32(dec.VertexSize()));
 	ADD(PTRBITS, R(dstReg), Imm32(dec.decFmt.stride));
 	SUB(32, R(counterReg), Imm8(1));
-	J_CC(CC_NZ, loopStart, true);
+	J_CC_TO(CC_NZ, loopStart, true);
 
 	// Writeback alpha reg
 #if PPSSPP_ARCH(AMD64)
@@ -585,12 +584,12 @@ void VertexDecoderJitCache::Jit_WeightsFloatSkin() {
 
 void VertexDecoderJitCache::Jit_TcU8ToFloat() {
 	Jit_AnyU8ToFloat(dec_->tcoff, 16);
-	MOVQ_xmm(MDisp(dstReg, dec_->decFmt.uvoff), XMM3);
+	MOVQ_xmm_ST(MDisp(dstReg, dec_->decFmt.uvoff), XMM3);
 }
 
 void VertexDecoderJitCache::Jit_TcU16ToFloat() {
 	Jit_AnyU16ToFloat(dec_->tcoff, 32);
-	MOVQ_xmm(MDisp(dstReg, dec_->decFmt.uvoff), XMM3);
+	MOVQ_xmm_ST(MDisp(dstReg, dec_->decFmt.uvoff), XMM3);
 }
 
 void VertexDecoderJitCache::Jit_TcFloat() {
@@ -618,7 +617,7 @@ void VertexDecoderJitCache::Jit_TcU8Prescale() {
 	SHUFPS(fpScaleOffsetReg, R(fpScaleOffsetReg), _MM_SHUFFLE(1, 0, 3, 2));
 	ADDPS(fpScratchReg, R(fpScaleOffsetReg));
 	SHUFPS(fpScaleOffsetReg, R(fpScaleOffsetReg), _MM_SHUFFLE(1, 0, 3, 2));
-	MOVQ_xmm(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
+	MOVQ_xmm_ST(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
 }
 
 void VertexDecoderJitCache::Jit_TcU16Prescale() {
@@ -630,7 +629,7 @@ void VertexDecoderJitCache::Jit_TcU16Prescale() {
 	SHUFPS(fpScaleOffsetReg, R(fpScaleOffsetReg), _MM_SHUFFLE(1, 0, 3, 2));
 	ADDPS(fpScratchReg, R(fpScaleOffsetReg));
 	SHUFPS(fpScaleOffsetReg, R(fpScaleOffsetReg), _MM_SHUFFLE(1, 0, 3, 2));
-	MOVQ_xmm(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
+	MOVQ_xmm_ST(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
 }
 
 void VertexDecoderJitCache::Jit_TcFloatPrescale() {
@@ -639,7 +638,7 @@ void VertexDecoderJitCache::Jit_TcFloatPrescale() {
 	SHUFPS(fpScaleOffsetReg, R(fpScaleOffsetReg), _MM_SHUFFLE(1, 0, 3, 2));
 	ADDPS(fpScratchReg, R(fpScaleOffsetReg));
 	SHUFPS(fpScaleOffsetReg, R(fpScaleOffsetReg), _MM_SHUFFLE(1, 0, 3, 2));
-	MOVQ_xmm(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
+	MOVQ_xmm_ST(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
 }
 
 void VertexDecoderJitCache::Jit_TcAnyMorph(int bits) {
@@ -706,7 +705,7 @@ void VertexDecoderJitCache::Jit_TcU8MorphToFloat() {
 		MOV(PTRBITS, R(tempReg1), ImmPtr(&by128));
 		MULPS(fpScratchReg, MatR(tempReg1));
 	}
-	MOVQ_xmm(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
+	MOVQ_xmm_ST(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
 }
 
 void VertexDecoderJitCache::Jit_TcU16MorphToFloat() {
@@ -718,12 +717,12 @@ void VertexDecoderJitCache::Jit_TcU16MorphToFloat() {
 		MOV(PTRBITS, R(tempReg1), ImmPtr(&by32768));
 		MULPS(fpScratchReg, MatR(tempReg1));
 	}
-	MOVQ_xmm(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
+	MOVQ_xmm_ST(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
 }
 
 void VertexDecoderJitCache::Jit_TcFloatMorph() {
 	Jit_TcAnyMorph(32);
-	MOVQ_xmm(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
+	MOVQ_xmm_ST(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
 }
 
 void VertexDecoderJitCache::Jit_TcU8PrescaleMorph() {
@@ -733,7 +732,7 @@ void VertexDecoderJitCache::Jit_TcU8PrescaleMorph() {
 	SHUFPS(fpScaleOffsetReg, R(fpScaleOffsetReg), _MM_SHUFFLE(1, 0, 3, 2));
 	ADDPS(fpScratchReg, R(fpScaleOffsetReg));
 	SHUFPS(fpScaleOffsetReg, R(fpScaleOffsetReg), _MM_SHUFFLE(1, 0, 3, 2));
-	MOVQ_xmm(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
+	MOVQ_xmm_ST(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
 }
 
 void VertexDecoderJitCache::Jit_TcU16PrescaleMorph() {
@@ -743,7 +742,7 @@ void VertexDecoderJitCache::Jit_TcU16PrescaleMorph() {
 	SHUFPS(fpScaleOffsetReg, R(fpScaleOffsetReg), _MM_SHUFFLE(1, 0, 3, 2));
 	ADDPS(fpScratchReg, R(fpScaleOffsetReg));
 	SHUFPS(fpScaleOffsetReg, R(fpScaleOffsetReg), _MM_SHUFFLE(1, 0, 3, 2));
-	MOVQ_xmm(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
+	MOVQ_xmm_ST(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
 }
 
 void VertexDecoderJitCache::Jit_TcFloatPrescaleMorph() {
@@ -752,7 +751,7 @@ void VertexDecoderJitCache::Jit_TcFloatPrescaleMorph() {
 	SHUFPS(fpScaleOffsetReg, R(fpScaleOffsetReg), _MM_SHUFFLE(1, 0, 3, 2));
 	ADDPS(fpScratchReg, R(fpScaleOffsetReg));
 	SHUFPS(fpScaleOffsetReg, R(fpScaleOffsetReg), _MM_SHUFFLE(1, 0, 3, 2));
-	MOVQ_xmm(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
+	MOVQ_xmm_ST(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
 }
 
 void VertexDecoderJitCache::Jit_TcU16ThroughToFloat() {
@@ -761,7 +760,7 @@ void VertexDecoderJitCache::Jit_TcU16ThroughToFloat() {
 	MOVD_xmm(fpScratchReg, R(tempReg1));
 	PUNPCKLWD(fpScratchReg, R(fpScratchReg2));
 	CVTDQ2PS(fpScratchReg, R(fpScratchReg));
-	MOVQ_xmm(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
+	MOVQ_xmm_ST(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
 
 	MOV(32, R(tempReg2), R(tempReg1));
 	SHR(32, R(tempReg2), Imm8(16));
@@ -769,7 +768,7 @@ void VertexDecoderJitCache::Jit_TcU16ThroughToFloat() {
 	MOV(PTRBITS, R(tempReg3), ImmPtr(&gstate_c.vertBounds));
 	auto updateSide = [&](X64Reg r, CCFlags skipCC, int offset) {
 		CMP(16, R(r), MDisp(tempReg3, offset));
-		FixupBranch skip = J_CC(skipCC);
+		FixupBranch skip = J_CC(skipCC, false);
 		MOV(16, MDisp(tempReg3, offset), R(r));
 		SetJumpTarget(skip);
 	};
@@ -829,12 +828,12 @@ void VertexDecoderJitCache::Jit_Color4444() {
 	MOVSS(fpScratchReg2, R(fpScratchReg));
 	MOVSS(fpScratchReg3, R(fpScratchReg));
 	// Create 0R000B00 and 00G000A0.
-	PSRLW(fpScratchReg2, 4);
-	PSLLW(fpScratchReg3, 4);
+	PSRLW_I(fpScratchReg2, 4);
+	PSLLW_I(fpScratchReg3, 4);
 	// Combine for the complete set: RRGGBBAA.
 	POR(fpScratchReg, R(fpScratchReg2));
 	POR(fpScratchReg, R(fpScratchReg3));
-	MOVD_xmm(R(tempReg1), fpScratchReg);
+	MOVD_xmm_ST(R(tempReg1), fpScratchReg);
 	MOV(32, MDisp(dstReg, dec_->decFmt.c0off), R(tempReg1));
 
 	CMP(32, R(tempReg1), Imm32(0xFF000000));
@@ -987,9 +986,9 @@ void VertexDecoderJitCache::Jit_Color4444Morph() {
 		PUNPCKLBW(reg, R(reg));
 		PAND(reg, R(XMM5));
 		MOVSS(fpScratchReg3, R(reg));
-		PSLLW(fpScratchReg3, 4);
+		PSLLW_I(fpScratchReg3, 4);
 		POR(reg, R(fpScratchReg3));
-		PSRLW(reg, 4);
+		PSRLW_I(reg, 4);
 
 		if (cpu_info.bSSE4_1) {
 			PMOVZXBD(reg, R(reg));
@@ -1040,17 +1039,17 @@ void VertexDecoderJitCache::Jit_Color565Morph() {
 
 		// Blue first.
 		MOVSS(reg, R(fpScratchReg2));
-		PSRLD(reg, 6);
+		PSRLD_I(reg, 6);
 		PSHUFD(reg, R(reg), _MM_SHUFFLE(3, 0, 0, 0));
 
 		// Green, let's shift it into the right lane first.
-		PSRLDQ(fpScratchReg2, 4);
+		PSRLDQ_I(fpScratchReg2, 4);
 		MOVSS(reg, R(fpScratchReg2));
-		PSRLD(reg, 5);
+		PSRLD_I(reg, 5);
 		PSHUFD(reg, R(reg), _MM_SHUFFLE(3, 2, 0, 0));
 
 		// Last one, red.
-		PSRLDQ(fpScratchReg2, 4);
+		PSRLDQ_I(fpScratchReg2, 4);
 		MOVSS(reg, R(fpScratchReg2));
 
 		CVTDQ2PS(reg, R(reg));
@@ -1092,23 +1091,23 @@ void VertexDecoderJitCache::Jit_Color5551Morph() {
 
 		// Alpha first.
 		MOVSS(reg, R(fpScratchReg2));
-		PSRLD(reg, 5);
+		PSRLD_I(reg, 5);
 		PSHUFD(reg, R(reg), _MM_SHUFFLE(0, 0, 0, 0));
 
 		// Blue, let's shift it into the right lane first.
-		PSRLDQ(fpScratchReg2, 4);
+		PSRLDQ_I(fpScratchReg2, 4);
 		MOVSS(reg, R(fpScratchReg2));
-		PSRLD(reg, 5);
+		PSRLD_I(reg, 5);
 		PSHUFD(reg, R(reg), _MM_SHUFFLE(3, 0, 0, 0));
 
 		// Green.
-		PSRLDQ(fpScratchReg2, 4);
+		PSRLDQ_I(fpScratchReg2, 4);
 		MOVSS(reg, R(fpScratchReg2));
-		PSRLD(reg, 5);
+		PSRLD_I(reg, 5);
 		PSHUFD(reg, R(reg), _MM_SHUFFLE(3, 2, 0, 0));
 
 		// Last one, red.
-		PSRLDQ(fpScratchReg2, 4);
+		PSRLDQ_I(fpScratchReg2, 4);
 		MOVSS(reg, R(fpScratchReg2));
 
 		CVTDQ2PS(reg, R(reg));
@@ -1134,7 +1133,7 @@ void VertexDecoderJitCache::Jit_WriteMorphColor(int outOff, bool checkAlpha) {
 	CVTTPS2DQ(fpScratchReg, R(fpScratchReg));
 	PACKSSDW(fpScratchReg, R(fpScratchReg));
 	PACKUSWB(fpScratchReg, R(fpScratchReg));
-	MOVD_xmm(R(tempReg1), fpScratchReg);
+	MOVD_xmm_ST(R(tempReg1), fpScratchReg);
 
 	// TODO: May be a faster way to do this without the MOVD.
 	if (checkAlpha) {
@@ -1168,7 +1167,7 @@ void VertexDecoderJitCache::Jit_NormalS8() {
 
 void VertexDecoderJitCache::Jit_NormalS8ToFloat() {
 	Jit_AnyS8ToFloat(dec_->nrmoff);
-	MOVUPS(MDisp(dstReg, dec_->decFmt.nrmoff), XMM3);
+	MOVUPS_ST(MDisp(dstReg, dec_->decFmt.nrmoff), XMM3);
 }
 
 // Copy 6 bytes and then 2 zeroes.
@@ -1210,7 +1209,7 @@ void VertexDecoderJitCache::Jit_WriteMatrixMul(int outOff, bool pos) {
 	if (pos) {
 		ADDPS(XMM1, R(XMM7));
 	}
-	MOVUPS(MDisp(dstReg, outOff), XMM1);
+	MOVUPS_ST(MDisp(dstReg, outOff), XMM1);
 }
 
 void VertexDecoderJitCache::Jit_NormalS8Skin() {
@@ -1233,7 +1232,7 @@ void VertexDecoderJitCache::Jit_PosS8Through() {
 	// SIMD doesn't really matter since this isn't useful on hardware.
 	XORPS(fpScratchReg, R(fpScratchReg));
 	for (int i = 0; i < 3; i++) {
-		MOVSS(MDisp(dstReg, dec_->decFmt.posoff + i * 4), fpScratchReg);
+		MOVSS_ST(MDisp(dstReg, dec_->decFmt.posoff + i * 4), fpScratchReg);
 	}
 }
 
@@ -1246,17 +1245,17 @@ void VertexDecoderJitCache::Jit_PosS16Through() {
 		PMOVSXWD(fpScratchReg, R(fpScratchReg));
 		PUNPCKLQDQ(fpScratchReg, R(fpScratchReg2));
 		CVTDQ2PS(fpScratchReg, R(fpScratchReg));
-		MOVUPS(MDisp(dstReg, dec_->decFmt.posoff), fpScratchReg);
+		MOVUPS_ST(MDisp(dstReg, dec_->decFmt.posoff), fpScratchReg);
 	} else {
 		MOVSX(32, 16, tempReg1, MDisp(srcReg, dec_->posoff));
 		MOVSX(32, 16, tempReg2, MDisp(srcReg, dec_->posoff + 2));
 		MOVZX(32, 16, tempReg3, MDisp(srcReg, dec_->posoff + 4));  // NOTE: MOVZX
 		CVTSI2SS(fpScratchReg, R(tempReg1));
-		MOVSS(MDisp(dstReg, dec_->decFmt.posoff), fpScratchReg);
+		MOVSS_ST(MDisp(dstReg, dec_->decFmt.posoff), fpScratchReg);
 		CVTSI2SS(fpScratchReg, R(tempReg2));
-		MOVSS(MDisp(dstReg, dec_->decFmt.posoff + 4), fpScratchReg);
+		MOVSS_ST(MDisp(dstReg, dec_->decFmt.posoff + 4), fpScratchReg);
 		CVTSI2SS(fpScratchReg, R(tempReg3));
-		MOVSS(MDisp(dstReg, dec_->decFmt.posoff + 8), fpScratchReg);
+		MOVSS_ST(MDisp(dstReg, dec_->decFmt.posoff + 8), fpScratchReg);
 	}
 }
 
@@ -1279,24 +1278,24 @@ void VertexDecoderJitCache::Jit_PosFloatThrough() {
 	if (cpu_info.bSSE4_1) {
 		PACKUSDW(fpScratchReg, R(fpScratchReg));
 	} else {
-		PSLLD(fpScratchReg, 16);
-		PSRAD(fpScratchReg, 16);
+		PSLLD_I(fpScratchReg, 16);
+		PSRAD_I(fpScratchReg, 16);
 		PACKSSDW(fpScratchReg, R(fpScratchReg));
 	}
 	PUNPCKLWD(fpScratchReg, R(fpScratchReg2));
 	CVTDQ2PS(fpScratchReg, R(fpScratchReg));
 
-	MOVSS(MDisp(dstReg, dec_->decFmt.posoff + 8), fpScratchReg);
+	MOVSS_ST(MDisp(dstReg, dec_->decFmt.posoff + 8), fpScratchReg);
 }
 
 void VertexDecoderJitCache::Jit_PosS8() {
 	Jit_AnyS8ToFloat(dec_->posoff);
-	MOVUPS(MDisp(dstReg, dec_->decFmt.posoff), XMM3);
+	MOVUPS_ST(MDisp(dstReg, dec_->decFmt.posoff), XMM3);
 }
 
 void VertexDecoderJitCache::Jit_PosS16() {
 	Jit_AnyS16ToFloat(dec_->posoff);
-	MOVUPS(MDisp(dstReg, dec_->decFmt.posoff), XMM3);
+	MOVUPS_ST(MDisp(dstReg, dec_->decFmt.posoff), XMM3);
 }
 
 void VertexDecoderJitCache::Jit_PosFloat() {
@@ -1317,7 +1316,7 @@ void VertexDecoderJitCache::Jit_PosFloat() {
 	MINPS(fpScratchReg, R(fpScratchReg2));
 	MAXPS(fpScratchReg, R(fpScratchReg3));
 	// Just store 4 floats. We'll overwrite the last one with other components or the next vertex.
-	MOVUPS(MDisp(dstReg, dec_->decFmt.posoff), fpScratchReg);
+	MOVUPS_ST(MDisp(dstReg, dec_->decFmt.posoff), fpScratchReg);
 }
 
 void VertexDecoderJitCache::Jit_PosS8Skin() {
@@ -1343,7 +1342,7 @@ void VertexDecoderJitCache::Jit_AnyS8ToFloat(int srcoff) {
 	} else {
 		PUNPCKLBW(XMM1, R(XMM1));
 		PUNPCKLWD(XMM1, R(XMM1));
-		PSRAD(XMM1, 24);
+		PSRAD_I(XMM1, 24);
 	}
 	CVTDQ2PS(XMM3, R(XMM1));
 	if (RipAccessible(&by128)) {
@@ -1360,7 +1359,7 @@ void VertexDecoderJitCache::Jit_AnyS16ToFloat(int srcoff) {
 		PMOVSXWD(XMM1, R(XMM1));
 	} else {
 		PUNPCKLWD(XMM1, R(XMM1));
-		PSRAD(XMM1, 16);
+		PSRAD_I(XMM1, 16);
 	}
 	CVTDQ2PS(XMM3, R(XMM1));
 	if (RipAccessible(&by32768)) {
@@ -1455,7 +1454,7 @@ void VertexDecoderJitCache::Jit_AnyS8Morph(int srcoff, int dstoff) {
 		} else {
 			PUNPCKLBW(reg, R(reg));
 			PUNPCKLWD(reg, R(reg));
-			PSRAD(reg, 24);
+			PSRAD_I(reg, 24);
 		}
 		CVTDQ2PS(reg, R(reg));
 
@@ -1475,7 +1474,7 @@ void VertexDecoderJitCache::Jit_AnyS8Morph(int srcoff, int dstoff) {
 	// The steps sum onto +0, which turns a sum of -0s into +0. Adding +0 at the end does the same.
 	XORPS(fpScratchReg2, R(fpScratchReg2));
 	ADDPS(fpScratchReg, R(fpScratchReg2));
-	MOVUPS(MDisp(dstReg, dstoff), fpScratchReg);
+	MOVUPS_ST(MDisp(dstReg, dstoff), fpScratchReg);
 }
 
 void VertexDecoderJitCache::Jit_AnyS16Morph(int srcoff, int dstoff) {
@@ -1497,7 +1496,7 @@ void VertexDecoderJitCache::Jit_AnyS16Morph(int srcoff, int dstoff) {
 			PMOVSXWD(reg, R(reg));
 		} else {
 			PUNPCKLWD(reg, R(reg));
-			PSRAD(reg, 16);
+			PSRAD_I(reg, 16);
 		}
 		CVTDQ2PS(reg, R(reg));
 
@@ -1517,7 +1516,7 @@ void VertexDecoderJitCache::Jit_AnyS16Morph(int srcoff, int dstoff) {
 	// The steps sum onto +0, which turns a sum of -0s into +0. Adding +0 at the end does the same.
 	XORPS(fpScratchReg2, R(fpScratchReg2));
 	ADDPS(fpScratchReg, R(fpScratchReg2));
-	MOVUPS(MDisp(dstReg, dstoff), fpScratchReg);
+	MOVUPS_ST(MDisp(dstReg, dstoff), fpScratchReg);
 }
 
 void VertexDecoderJitCache::Jit_AnyFloatMorph(int srcoff, int dstoff) {
@@ -1541,7 +1540,7 @@ void VertexDecoderJitCache::Jit_AnyFloatMorph(int srcoff, int dstoff) {
 	// The steps sum onto +0, which turns a sum of -0s into +0. Adding +0 at the end does the same.
 	XORPS(fpScratchReg2, R(fpScratchReg2));
 	ADDPS(fpScratchReg, R(fpScratchReg2));
-	MOVUPS(MDisp(dstReg, dstoff), fpScratchReg);
+	MOVUPS_ST(MDisp(dstReg, dstoff), fpScratchReg);
 }
 
 void VertexDecoderJitCache::Jit_PosS8Morph() {

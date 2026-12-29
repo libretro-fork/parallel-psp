@@ -161,7 +161,7 @@ void WriteMatrix(MIPSState *mips, const float *rs, MatrixSize size, int reg);
 void ReadVector(const MIPSState *mips, float *rd, VectorSize N, int reg);
 void WriteVector(MIPSState *mips, const float *rs, VectorSize N, int reg);
 
-void GetVectorRegs(u8 regs[4], VectorSize N, int vectorReg);
+void GetVectorRegs(u8 *regs, VectorSize N, int vectorReg);
 void GetMatrixRegs(u8 regs[16], MatrixSize N, int matrixReg);
 
 /* Translate between vector and matrix size. Possibly we should simply

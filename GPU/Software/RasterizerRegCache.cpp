@@ -15,9 +15,9 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#include "Common/MemoryUtil.h"
 #include "GPU/Software/RasterizerRegCache.h"
 
-#include "Common/Arm64Emitter.h"
 
 namespace Rasterizer {
 
@@ -64,7 +64,6 @@ void RegCache::SetupABI(const std::vector<Purpose> &args, bool forceRetain) {
 	// We also have X16-17 and Q24-Q31, but leave those for ordered paired instructions.
 #elif PPSSPP_ARCH(X86)
 #elif PPSSPP_ARCH(AMD64)
-	using namespace Gen;
 
 #if PPSSPP_PLATFORM(WINDOWS)
 	// The Windows convention is annoying, as it wastes registers and keeps to "positions."
@@ -331,14 +330,7 @@ CodeBlock::CodeBlock(int size)
 	AllocCodeSpace(size);
 	ClearCodeSpace(0);
 
-	// Add some random code to "help" MSVC's buggy disassembler :(
-#if defined(_WIN32) && (PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)) && !PPSSPP_PLATFORM(UWP)
-	using namespace Gen;
-	for (int i = 0; i < 100; i++) {
-		MOV(32, R(EAX), R(EBX));
-		RET();
-	}
-#elif PPSSPP_ARCH(ARM)
+#if PPSSPP_ARCH(ARM)
 	BKPT(0);
 	BKPT(0);
 #endif
@@ -353,11 +345,10 @@ int CodeBlock::WriteProlog(int extraStack, const std::vector<RegCache::Reg> &vec
 	int totalStack = 0;
 
 #if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
-	using namespace Gen;
 
 	BeginWrite(32768);
 	AlignCode16();
-	lastPrologStart_ = GetWritableCodePtr();
+	lastPrologStart_ = GetCodePtr();
 
 	for (X64Reg r : gen) {
 		PUSH(r);
@@ -375,12 +366,12 @@ int CodeBlock::WriteProlog(int extraStack, const std::vector<RegCache::Reg> &vec
 
 	int nextOffset = extraStack;
 	for (X64Reg r : vec) {
-		MOVUPS(MDisp(RSP, nextOffset), r);
+		MOVUPS_ST(MDisp(RSP, nextOffset), r);
 		regCache_.Add(r, RegCache::VEC_INVALID);
 		nextOffset += 16;
 	}
 
-	lastPrologEnd_ = GetWritableCodePtr();
+	lastPrologEnd_ = GetCodePtr();
 #else
 #endif
 
@@ -394,7 +385,6 @@ const u8 *CodeBlock::WriteFinalizedEpilog() {
 	lastPrologEnd_ = nullptr;
 
 #if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
-	using namespace Gen;
 
 	bool prologChange = false;
 	int nextOffset = firstVecStack_;
@@ -429,30 +419,32 @@ const u8 *CodeBlock::WriteFinalizedEpilog() {
 
 	if (prologChange) {
 		// Okay, now let's rewrite the prolog since we didn't need all those regs.
-		XEmitter prolog(prologPtr);
 		if (PlatformIsWXExclusive()) {
 			ProtectMemoryPages(prologPtr, 128, MEM_PROT_READ | MEM_PROT_WRITE);
 		}
 
+		u8 *before = code_ptr;
+		code_ptr = prologPtr;
 		// First, write the new prolog at the original position.
 		for (X64Reg r : prologGen_) {
 			if (regCache_.UsedReg(r, RegCache::GEN_INVALID))
-				prolog.PUSH(r);
+				PUSH(r);
 		}
 
 		// Even if less of the stack is actually used, we want the number to match to references.
 		if (savedStack_ + unusedGenSpace != 0)
-			prolog.SUB(64, R(RSP), Imm32(savedStack_ + unusedGenSpace));
+			SUB(64, R(RSP), Imm32(savedStack_ + unusedGenSpace));
 
 		nextOffset = firstVecStack_;
 		for (X64Reg r : prologVec_) {
 			if (regCache_.UsedReg(r, RegCache::VEC_INVALID)) {
-				prolog.MOVUPS(MDisp(RSP, nextOffset), r);
+				MOVUPS_ST(MDisp(RSP, nextOffset), r);
 				nextOffset += 16;
 			}
 		}
 
-		ptrdiff_t prologLen = prolog.GetWritableCodePtr() - prologPtr;
+		ptrdiff_t prologLen = code_ptr - prologPtr;
+		code_ptr = before;
 		if (prologLen < prologMaxSize) {
 			// We wrote it at the start, but we actually want it at the end.
 			u8 *oldPrologPtr = prologPtr;
@@ -475,7 +467,6 @@ const u8 *CodeBlock::WriteFinalizedEpilog() {
 RegCache::Reg CodeBlock::GetZeroVec() {
 	if (!regCache_.Has(RegCache::VEC_ZERO)) {
 #if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
-		using namespace Gen;
 		X64Reg r = regCache_.Alloc(RegCache::VEC_ZERO);
 		PXOR(r, R(r));
 		return r;
@@ -509,7 +500,7 @@ void CodeBlock::WriteDynamicConst16x8(const u8 *&ptr, uint8_t value) {
 #if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
 	ptr = AlignCode16();
 	for (int i = 0; i < 16; ++i)
-		Write8(value);
+		code_write8(value);
 #else
 #endif
 }
@@ -518,7 +509,7 @@ void CodeBlock::WriteDynamicConst8x16(const u8 *&ptr, uint16_t value) {
 #if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
 	ptr = AlignCode16();
 	for (int i = 0; i < 8; ++i)
-		Write16(value);
+		code_write16(value);
 #else
 #endif
 }
@@ -527,7 +518,7 @@ void CodeBlock::WriteDynamicConst4x32(const u8 *&ptr, uint32_t value) {
 #if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
 	ptr = AlignCode16();
 	for (int i = 0; i < 4; ++i)
-		Write32(value);
+		code_write32(value);
 #else
 #endif
 }

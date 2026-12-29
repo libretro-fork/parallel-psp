@@ -98,6 +98,7 @@ SOURCES_CXX += \
 	$(COMMONDIR)/CPUDetect.c \
 	$(COMMONDIR)/ExceptionHandler.c \
 	$(COMMONDIR)/Log.c \
+	$(COMMONDIR)/CodeSpace.c \
 	$(COMMONDIR)/MemoryUtil.c \
 	$(COMMONDIR)/LogOnce.c \
 	$(COMMONDIR)/StringUtils.cpp \
@@ -437,20 +438,19 @@ ifeq ($(WITH_DYNAREC),1)
          endif
       endif
 	   SOURCES_CXX += $(GPUDIR)/Software/DrawPixelX86.cpp $(GPUDIR)/Software/SamplerX86.cpp
-	   SOURCES_CXX += $(COMMONDIR)/x64Emitter.cpp \
-						$(COMMONDIR)/ABI.cpp \
-						$(COMMONDIR)/Thunk.cpp \
-						$(COREDIR)/MIPS/x86/CompBranch.cpp \
-						$(COREDIR)/MIPS/x86/Asm.cpp \
-						$(COREDIR)/MIPS/x86/CompALU.cpp \
-						$(COREDIR)/MIPS/x86/CompVFPU.cpp \
-						$(COREDIR)/MIPS/x86/CompLoadStore.cpp \
-						$(COREDIR)/MIPS/x86/CompFPU.cpp \
-						$(COREDIR)/MIPS/x86/Jit.cpp \
-						$(COREDIR)/MIPS/x86/JitSafeMem.cpp \
-						$(COREDIR)/MIPS/x86/RegCache.cpp \
-						$(COREDIR)/MIPS/x86/RegCacheFPU.cpp \
-						$(GPUDIR)/Common/VertexDecoderX86.cpp
+	   SOURCES_CXX += $(GPUDIR)/Common/VertexDecoderX86.cpp
+	   SOURCES_C += $(COMMONDIR)/x64Emitter.c \
+						$(COMMONDIR)/ABI.c \
+						$(COMMONDIR)/Thunk.c \
+						$(COREDIR)/MIPS/x86/CompBranch.c \
+						$(COREDIR)/MIPS/x86/CompALU.c \
+						$(COREDIR)/MIPS/x86/CompVFPU.c \
+						$(COREDIR)/MIPS/x86/CompLoadStore.c \
+						$(COREDIR)/MIPS/x86/CompFPU.c \
+						$(COREDIR)/MIPS/x86/Jit.c \
+						$(COREDIR)/MIPS/x86/JitSafeMem.c \
+						$(COREDIR)/MIPS/x86/RegCache.c \
+						$(COREDIR)/MIPS/x86/RegCacheFPU.c
    endif
 endif
 SOURCES_CXX += \

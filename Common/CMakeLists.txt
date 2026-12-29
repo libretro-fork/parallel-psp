@@ -20,13 +20,13 @@ endif()
 set(CommonNonLibretro)
 
 add_library(Common STATIC
-	ABI.cpp
+	ABI.c
 	ABI.h
 	CPUDetect.c
 	CPUDetect.h
-	Thunk.cpp
+	Thunk.c
 	Thunk.h
-	x64Emitter.cpp
+	x64Emitter.c
 	x64Emitter.h
 	ArmEmitter.h
 	ArmEmitter.cpp
@@ -188,6 +188,8 @@ add_library(Common STATIC
 	MemArena.c
 	MemArenaDarwin.c
 	MemArenaHorizon.c
+	CodeSpace.c
+	CodeSpace.h
 	MemoryUtil.c
 	SwitchMemory.c
 	SwitchMemory.h

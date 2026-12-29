@@ -122,6 +122,9 @@ static enum MIPSGPReg out_reg(u32 op, u64 flags)
 
 static bool reads_reg(u32 op, u64 flags, enum MIPSGPReg reg)
 {
+	/* rdpgpr is the one that reads rd, which has no flag. */
+	if ((op & 0xFFE00000) == 0x41400000 && MIPS_GET_RD(op) == reg)
+		return true;
 	return ((flags & IN_RS) && MIPS_GET_RS(op) == reg) || ((flags & IN_RT) && MIPS_GET_RT(op) == reg);
 }
 
@@ -165,6 +168,8 @@ static int register_usage(enum MIPSGPReg reg, u32 addr, int instrs)
 	bool can_clobber = true;
 	u64 in_flag      = 0;
 	u64 out_flag     = 0;
+	/* Whether those with the flag write all of it, and always */
+	bool whole       = true;
 
 	switch (reg)
 	{
@@ -179,10 +184,14 @@ static int register_usage(enum MIPSGPReg reg, u32 addr, int instrs)
 	case MIPS_REG_FPCOND:
 		in_flag  = IN_FPUFLAG;
 		out_flag = OUT_FPUFLAG;
+		/* ctc1 can be to another. */
+		whole    = false;
 		break;
 	case MIPS_REG_VFPUCC:
 		in_flag  = IN_VFPU_CC;
 		out_flag = OUT_VFPU_CC;
+		/* vcmp writes the bits of its lanes, mtv and vmtvc can be to another. */
+		whole    = false;
 		break;
 	case MIPS_REG_RA:
 		out_flag = OUT_RA;
@@ -203,7 +212,7 @@ static int register_usage(enum MIPSGPReg reg, u32 addr, int instrs)
 		/* Clobbered, so not used. */
 		if ((flags & out_flag) || ((flags & OUT_RT) && MIPS_GET_RT(op) == reg) ||
 				((flags & OUT_RD) && MIPS_GET_RD(op) == reg))
-			return can_clobber && (in_flag || !(flags & IS_CONDMOVE)) ? USAGE_CLOBBERED : USAGE_UNKNOWN;
+			return can_clobber && whole && (in_flag || !(flags & IS_CONDMOVE)) ? USAGE_CLOBBERED : USAGE_UNKNOWN;
 
 		/* Bail early if we hit a branch (could follow each path for continuing?) */
 		if (flags & (IS_CONDBRANCH | IS_JUMP))

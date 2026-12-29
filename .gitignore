@@ -163,4 +163,5 @@ cmake-build-*/
 
 # Built by "make -C libretro test-tools"
 /libretro/test/*test
+/libretro/test/*test32
 /libretro/test/*test-asan

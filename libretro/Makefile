@@ -657,11 +657,27 @@ test/cputest: test/cputest.c test/cpustub.h test/statestub.h $(addprefix ../Core
 	$(CC) -O2 -ffp-contract=off $(SOFTGPU_SANITIZE) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -lm
 
 # The IR, against the interpreter, and the blocks of the jits.
-test/irtest: test/irtest.c test/cpustub.h test/statestub.h $(addprefix ../Core/MIPS/, Interpreter.c InterpreterDispatch.c \
+test/irtest: test/irtest.c test/cpustub.h test/cpurandom.h test/statestub.h $(addprefix ../Core/MIPS/, Interpreter.c InterpreterDispatch.c \
 	InterpreterVFPU.c MIPS.c MIPSAnalyst.c MIPSTables.c MIPSVFPUUtils.c) $(filter ../Core/MIPS/IR/% ../Core/MIPS/JitCommon/%,$(SOURCES_C)) \
 	../Common/CPUDetect.c ../Common/MemArena.c ../Core/MemMap.c $(LIBRETROCOMMONDIR)/memmap/memmap.c \
 	$(LIBRETROCOMMONDIR)/encodings/encoding_xxh3.c $(LIBRETROCOMMONDIR)/features/features_cpu.c
 	$(CC) -O2 -ffp-contract=off $(SOFTGPU_SANITIZE) -ffunction-sections -fdata-sections -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -Wl,--gc-sections -lm
+
+# The jit for x86, against the interpreter. Elsewhere it does nothing.
+test/jittest: test/jittest.c test/cpustub.h test/cpurandom.h test/statestub.h $(addprefix ../Core/MIPS/, Interpreter.c \
+	InterpreterDispatch.c InterpreterVFPU.c MIPS.c MIPSAnalyst.c MIPSTables.c MIPSVFPUUtils.c) \
+	$(filter ../Core/MIPS/x86/% ../Core/MIPS/JitCommon/%,$(SOURCES_C)) ../Common/ABI.c ../Common/CodeSpace.c ../Common/Thunk.c \
+	../Common/x64Emitter.c ../Common/MemoryUtil.c ../Common/CPUDetect.c ../Common/MemArena.c ../Core/MemMap.c ../Core/MemMapFunctions.c \
+	$(LIBRETROCOMMONDIR)/memmap/memmap.c $(LIBRETROCOMMONDIR)/encodings/encoding_xxh3.c $(LIBRETROCOMMONDIR)/features/features_cpu.c
+	$(CC) -O2 -ffp-contract=off $(SOFTGPU_SANITIZE) -ffunction-sections -fdata-sections -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -Wl,--gc-sections -lm
+
+# The same for 32 bit, which takes gcc-multilib, so test-tools is without it.
+test/jittest32: test/jittest.c test/cpustub.h test/cpurandom.h test/statestub.h $(addprefix ../Core/MIPS/, Interpreter.c \
+	InterpreterDispatch.c InterpreterVFPU.c MIPS.c MIPSAnalyst.c MIPSTables.c MIPSVFPUUtils.c) \
+	$(filter ../Core/MIPS/x86/% ../Core/MIPS/JitCommon/%,$(SOURCES_C)) ../Common/ABI.c ../Common/CodeSpace.c ../Common/Thunk.c \
+	../Common/x64Emitter.c ../Common/MemoryUtil.c ../Common/CPUDetect.c ../Common/MemArena.c ../Core/MemMap.c ../Core/MemMapFunctions.c \
+	$(LIBRETROCOMMONDIR)/memmap/memmap.c $(LIBRETROCOMMONDIR)/encodings/encoding_xxh3.c $(LIBRETROCOMMONDIR)/features/features_cpu.c
+	$(CC) -m32 -msse2 -mfpmath=sse -O2 -ffp-contract=off $(SOFTGPU_SANITIZE) -ffunction-sections -fdata-sections -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -Wl,--gc-sections -lm
 
 # Save data, and the list of it that a dialog shows.
 test/savetest: test/savetest.c test/statestub.h $(FS_SOURCES) ../Core/Dialog/SavedataParam.c ../Core/ELF/ParamSFO.c \
@@ -692,7 +708,7 @@ test/vkheaptest: test/vkheaptest.c ../Common/GPU/Vulkan/VulkanHeap.c ../Common/G
 test/vk_negotiate: test/vk_negotiate.c
 	$(CC) -O2 $(SANITIZE) -I$(LIBRETROCOMMONDIR)/include -I../ext -o $@ $< -ldl
 
-test-tools: $(TARGET) test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/settingstest test/updatertest test/coretest test/vk_negotiate
+test-tools: $(TARGET) test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/jittest test/settingstest test/updatertest test/coretest test/vk_negotiate
 
 # Native Windows make cannot spawn one command containing every object and
 # dependency sidecar. Static pattern targets keep each deletion command short.
@@ -702,7 +718,7 @@ $(CLEAN_OBJECT_TARGETS): %.clean:
 	@rm -f $* $*.d $*.deps.json
 
 clean: $(CLEAN_OBJECT_TARGETS)
-	rm -f $(TARGET) ../unittest/TestVideoMemoryHost.o ../unittest/TestVulkanVideoSurface.o $(CURVE_ASAN_OBJECTS) $(addsuffix .d,$(CURVE_ASAN_OBJECTS)) ../unittest/*.o.d test/*.o test/*.o.d test/*.o.deps.json test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/settingstest test/updatertest test/coretest test/vk_negotiate
+	rm -f $(TARGET) ../unittest/TestVideoMemoryHost.o ../unittest/TestVulkanVideoSurface.o $(CURVE_ASAN_OBJECTS) $(addsuffix .d,$(CURVE_ASAN_OBJECTS)) ../unittest/*.o.d test/*.o test/*.o.d test/*.o.deps.json test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/jittest test/jittest32 test/settingstest test/updatertest test/coretest test/vk_negotiate
 
 .PHONY: clean test-tools
 

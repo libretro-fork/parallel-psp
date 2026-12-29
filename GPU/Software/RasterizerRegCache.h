@@ -42,7 +42,7 @@
 #elif PPSSPP_ARCH(ARM64_NEON)
 #include "Common/Arm64Emitter.h"
 #elif PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
-#include "Common/x64Emitter.h"
+#include "Common/x64CodeBlock.h"
 #elif PPSSPP_ARCH(RISCV64)
 #include "Common/RiscVEmitter.h"
 #elif PPSSPP_ARCH(LOONGARCH64)
@@ -60,7 +60,7 @@ typedef ArmGen::ARMXCodeBlock BaseCodeBlock;
 #elif PPSSPP_ARCH(ARM64_NEON)
 typedef Arm64Gen::ARM64CodeBlock BaseCodeBlock;
 #elif PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
-typedef Gen::XCodeBlock BaseCodeBlock;
+typedef XCodeBlock BaseCodeBlock;
 #elif PPSSPP_ARCH(RISCV64)
 typedef RiscVGen::RiscVCodeBlock BaseCodeBlock;
 #elif PPSSPP_ARCH(LOONGARCH64) 
@@ -176,8 +176,8 @@ struct RegCache {
 	typedef Arm64Gen::ARM64Reg Reg;
 	static constexpr Reg REG_INVALID_VALUE = Arm64Gen::INVALID_REG;
 #elif PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
-	typedef Gen::X64Reg Reg;
-	static constexpr Reg REG_INVALID_VALUE = Gen::INVALID_REG;
+	typedef X64Reg Reg;
+	static constexpr Reg REG_INVALID_VALUE = INVALID_REG;
 #elif PPSSPP_ARCH(MIPS)
 	typedef MIPSGen::MIPSReg Reg;
 	static constexpr Reg REG_INVALID_VALUE = MIPSGen::INVALID_REG;

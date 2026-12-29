@@ -19,7 +19,7 @@
 
 #if PPSSPP_ARCH(AMD64)
 
-#include "Common/x64Emitter.h"
+#include "Common/x64CodeBlock.h"
 #include "Common/CPUDetect.h"
 #include "Common/LogOnce.h"
 #include "Common/Math/SIMDHeaders.h"
@@ -28,7 +28,6 @@
 #include "GPU/Software/SoftGpu.h"
 #include "GPU/ge_constants.h"
 
-using namespace Gen;
 
 namespace Rasterizer {
 
@@ -179,7 +178,7 @@ RegCache::Reg PixelJitCache::GetColorOff(const PixelFuncID &id) {
 				if (RipAccessible(&fb.data) && RipAccessible(&depthbuf.data)) {
 					MOV(PTRBITS, R(depthTemp), M(&depthbuf.data));
 				} else {
-					MOV(PTRBITS, R(depthTemp), MAccessibleDisp(depthTemp, &fb.data, &depthbuf.data));
+					MOV(PTRBITS, R(depthTemp), MDisp(depthTemp, (int)((const u8 *)&depthbuf.data - (const u8 *)&fb.data)));
 				}
 				LEA(PTRBITS, argXReg, MComplex(depthTemp, argXReg, 2, 0));
 				regCache_.Release(depthTemp, RegCache::GEN_DEPTH_OFF);
@@ -211,7 +210,7 @@ RegCache::Reg PixelJitCache::GetColorOff(const PixelFuncID &id) {
 				MOVZX(32, 16, r, MDisp(r, offsetof(PixelFuncID, cached.framebufStride)));
 			}
 
-			IMUL(32, r, R(argYReg));
+			IMUL_R(32, r, R(argYReg));
 		}
 		regCache_.Unlock(argYReg, RegCache::GEN_ARG_Y);
 
@@ -259,7 +258,7 @@ RegCache::Reg PixelJitCache::GetDepthOff(const PixelFuncID &id) {
 				MOVZX(32, 16, r, MDisp(r, offsetof(PixelFuncID, cached.depthbufStride)));
 			}
 
-			IMUL(32, r, R(argYReg));
+			IMUL_R(32, r, R(argYReg));
 		}
 		regCache_.Unlock(argYReg, RegCache::GEN_ARG_Y);
 
@@ -313,7 +312,7 @@ void PixelJitCache::Discard() {
 	discards_.push_back(J(true));
 }
 
-void PixelJitCache::Discard(Gen::CCFlags cc) {
+void PixelJitCache::Discard(CCFlags cc) {
 	discards_.push_back(J_CC(cc, true));
 }
 
@@ -372,7 +371,7 @@ bool PixelJitCache::Jit_AlphaTest(const PixelFuncID &id) {
 	} else {
 		alphaReg = regCache_.Alloc(RegCache::GEN_SRC_ALPHA);
 		X64Reg argColorReg = regCache_.Find(RegCache::VEC_ARG_COLOR);
-		MOVD_xmm(R(alphaReg), argColorReg);
+		MOVD_xmm_ST(R(alphaReg), argColorReg);
 		regCache_.Unlock(argColorReg, RegCache::VEC_ARG_COLOR);
 		SHR(32, R(alphaReg), Imm8(24));
 	}
@@ -454,7 +453,7 @@ bool PixelJitCache::Jit_ColorTest(const PixelFuncID &id) {
 	}
 
 	// Temporarily abuse funcReg to grab the color into maskReg.
-	MOVD_xmm(R(funcReg), argColorReg);
+	MOVD_xmm_ST(R(funcReg), argColorReg);
 	AND(32, R(maskReg), R(funcReg));
 	regCache_.Unlock(argColorReg, RegCache::VEC_ARG_COLOR);
 
@@ -465,16 +464,16 @@ bool PixelJitCache::Jit_ColorTest(const PixelFuncID &id) {
 	CMP(8, R(funcReg), Imm8(GE_COMP_ALWAYS));
 	// Discard for GE_COMP_NEVER...
 	Discard(CC_B);
-	FixupBranch skip = J_CC(CC_E);
+	FixupBranch skip = J_CC(CC_E, false);
 
 	CMP(8, R(funcReg), Imm8(GE_COMP_EQUAL));
-	FixupBranch doEqual = J_CC(CC_E);
+	FixupBranch doEqual = J_CC(CC_E, false);
 	regCache_.Release(funcReg, RegCache::GEN_TEMP0);
 
 	// The not equal path here... if they are equal, we discard.
 	CMP(32, R(refReg), R(maskReg));
 	Discard(CC_E);
-	FixupBranch skip2 = J();
+	FixupBranch skip2 = J(false);
 
 	SetJumpTarget(doEqual);
 	CMP(32, R(refReg), R(maskReg));
@@ -512,7 +511,7 @@ bool PixelJitCache::Jit_ApplyFog(const PixelFuncID &id) {
 	// Load a set of 255s at 16 bit into a reg for later...
 	X64Reg invertReg = regCache_.Alloc(RegCache::VEC_TEMP2);
 	PCMPEQW(invertReg, R(invertReg));
-	PSRLW(invertReg, 8);
+	PSRLW_I(invertReg, 8);
 
 	// Expand (we clamped) color to 16 bit as well, so we can multiply with fog.
 	X64Reg argColorReg = regCache_.Find(RegCache::VEC_ARG_COLOR);
@@ -562,7 +561,7 @@ bool PixelJitCache::Jit_ApplyFog(const PixelFuncID &id) {
 	regCache_.Release(fogMultReg, RegCache::VEC_TEMP3);
 
 	// Now we simply divide by 256, or in other words shift by 8.
-	PSRLW(argColorReg, 8);
+	PSRLW_I(argColorReg, 8);
 
 	// Okay, put A back in, we'll shrink it to 8888 when needed.
 	PINSRW(argColorReg, R(alphaReg), 3);
@@ -643,27 +642,27 @@ bool PixelJitCache::Jit_StencilTest(const PixelFuncID &id, RegCache::Reg stencil
 			break;
 
 		case GE_COMP_EQUAL:
-			toPass = J_CC(CC_E);
+			toPass = J_CC(CC_E, false);
 			break;
 
 		case GE_COMP_NOTEQUAL:
-			toPass = J_CC(CC_NE);
+			toPass = J_CC(CC_NE, false);
 			break;
 
 		case GE_COMP_LESS:
-			toPass = J_CC(CC_A);
+			toPass = J_CC(CC_A, false);
 			break;
 
 		case GE_COMP_LEQUAL:
-			toPass = J_CC(CC_AE);
+			toPass = J_CC(CC_AE, false);
 			break;
 
 		case GE_COMP_GREATER:
-			toPass = J_CC(CC_B);
+			toPass = J_CC(CC_B, false);
 			break;
 
 		case GE_COMP_GEQUAL:
-			toPass = J_CC(CC_BE);
+			toPass = J_CC(CC_BE, false);
 			break;
 		}
 	}
@@ -713,37 +712,37 @@ bool PixelJitCache::Jit_DepthTestForStencil(const PixelFuncID &id, RegCache::Reg
 		// Shouldn't happen, just do an extra CMP.
 		CMP(32, R(RAX), R(RAX));
 		// This is just to have a skip that is valid.
-		skip = J_CC(CC_NE);
+		skip = J_CC(CC_NE, false);
 		break;
 
 	case GE_COMP_ALWAYS:
 		// Shouldn't happen, just do an extra CMP.
 		CMP(32, R(RAX), R(RAX));
-		skip = J_CC(CC_E);
+		skip = J_CC(CC_E, false);
 		break;
 
 	case GE_COMP_EQUAL:
-		skip = J_CC(CC_E);
+		skip = J_CC(CC_E, false);
 		break;
 
 	case GE_COMP_NOTEQUAL:
-		skip = J_CC(CC_NE);
+		skip = J_CC(CC_NE, false);
 		break;
 
 	case GE_COMP_LESS:
-		skip = J_CC(CC_B);
+		skip = J_CC(CC_B, false);
 		break;
 
 	case GE_COMP_LEQUAL:
-		skip = J_CC(CC_BE);
+		skip = J_CC(CC_BE, false);
 		break;
 
 	case GE_COMP_GREATER:
-		skip = J_CC(CC_A);
+		skip = J_CC(CC_A, false);
 		break;
 
 	case GE_COMP_GEQUAL:
-		skip = J_CC(CC_AE);
+		skip = J_CC(CC_AE, false);
 		break;
 	}
 
@@ -808,14 +807,14 @@ bool PixelJitCache::Jit_ApplyStencilOp(const PixelFuncID &id, GEStencilOp op, Re
 
 		case GE_FORMAT_4444:
 			CMP(8, R(stencilReg), Imm8(0xF0));
-			skip = J_CC(CC_AE);
+			skip = J_CC(CC_AE, false);
 			ADD(8, R(stencilReg), Imm8(0x11));
 			SetJumpTarget(skip);
 			break;
 
 		case GE_FORMAT_8888:
 			CMP(8, R(stencilReg), Imm8(0xFF));
-			skip = J_CC(CC_E);
+			skip = J_CC(CC_E, false);
 			ADD(8, R(stencilReg), Imm8(0x01));
 			SetJumpTarget(skip);
 			break;
@@ -833,14 +832,14 @@ bool PixelJitCache::Jit_ApplyStencilOp(const PixelFuncID &id, GEStencilOp op, Re
 
 		case GE_FORMAT_4444:
 			CMP(8, R(stencilReg), Imm8(0x11));
-			skip = J_CC(CC_B);
+			skip = J_CC(CC_B, false);
 			SUB(8, R(stencilReg), Imm8(0x11));
 			SetJumpTarget(skip);
 			break;
 
 		case GE_FORMAT_8888:
 			CMP(8, R(stencilReg), Imm8(0x00));
-			skip = J_CC(CC_E);
+			skip = J_CC(CC_E, false);
 			SUB(8, R(stencilReg), Imm8(0x01));
 			SetJumpTarget(skip);
 			break;
@@ -1087,9 +1086,9 @@ bool PixelJitCache::Jit_AlphaBlend(const PixelFuncID &id) {
 		// We also shift left by 4, so mulhi gives us a free shift
 		// We also need to add a half bit later, so this gives us space.
 		if (multiplySrc || blendState.srcColorAsFactor)
-			PSLLW(argColorReg, 4);
+			PSLLW_I(argColorReg, 4);
 		if (multiplyDst || blendState.dstColorAsFactor || blendState.usesDstAlpha)
-			PSLLW(dstReg, 4);
+			PSLLW_I(dstReg, 4);
 
 		// Okay, now grab our factors.  Don't bother if they're known values.
 		if (id.AlphaBlendSrc() < PixelBlendFactor::ZERO)
@@ -1114,7 +1113,7 @@ bool PixelJitCache::Jit_AlphaBlend(const PixelFuncID &id) {
 			PXOR(argColorReg, R(argColorReg));
 		} else if (id.AlphaBlendSrc() == PixelBlendFactor::ONE) {
 			if (blendState.srcColorAsFactor)
-				PSRLW(argColorReg, 4);
+				PSRLW_I(argColorReg, 4);
 		}
 
 		if (multiplyDst) {
@@ -1128,7 +1127,7 @@ bool PixelJitCache::Jit_AlphaBlend(const PixelFuncID &id) {
 				PXOR(dstReg, R(dstReg));
 		} else if (id.AlphaBlendDst() == PixelBlendFactor::ONE) {
 			if (blendState.dstColorAsFactor || blendState.usesDstAlpha)
-				PSRLW(dstReg, 4);
+				PSRLW_I(dstReg, 4);
 		}
 
 		regCache_.Release(srcFactorReg, RegCache::VEC_TEMP1);
@@ -1249,27 +1248,27 @@ bool PixelJitCache::Jit_BlendFactor(const PixelFuncID &id, RegCache::Reg factorR
 
 	case PixelBlendFactor::DOUBLESRCALPHA:
 		PSHUFLW(factorReg, R(argColorReg), _MM_SHUFFLE(3, 3, 3, 3));
-		PSLLW(factorReg, 1);
+		PSLLW_I(factorReg, 1);
 		break;
 
 	case PixelBlendFactor::DOUBLEINVSRCALPHA:
 		tempReg = regCache_.Alloc(RegCache::VEC_TEMP3);
 
 		PSHUFLW(tempReg, R(argColorReg), _MM_SHUFFLE(3, 3, 3, 3));
-		PSLLW(tempReg, 1);
+		PSLLW_I(tempReg, 1);
 		PSUBUSW(factorReg, R(tempReg));
 		break;
 
 	case PixelBlendFactor::DOUBLEDSTALPHA:
 		PSHUFLW(factorReg, R(dstReg), _MM_SHUFFLE(3, 3, 3, 3));
-		PSLLW(factorReg, 1);
+		PSLLW_I(factorReg, 1);
 		break;
 
 	case PixelBlendFactor::DOUBLEINVDSTALPHA:
 		tempReg = regCache_.Alloc(RegCache::VEC_TEMP3);
 
 		PSHUFLW(tempReg, R(dstReg), _MM_SHUFFLE(3, 3, 3, 3));
-		PSLLW(tempReg, 1);
+		PSLLW_I(tempReg, 1);
 		PSUBUSW(factorReg, R(tempReg));
 		break;
 
@@ -1281,8 +1280,8 @@ bool PixelJitCache::Jit_BlendFactor(const PixelFuncID &id, RegCache::Reg factorR
 	case PixelBlendFactor::ONE:
 		// Special value meaning all 255s.
 		PCMPEQD(factorReg, R(factorReg));
-		PSLLW(factorReg, 8);
-		PSRLW(factorReg, 4);
+		PSLLW_I(factorReg, 8);
+		PSRLW_I(factorReg, 4);
 		break;
 
 	case PixelBlendFactor::FIX:
@@ -1297,7 +1296,7 @@ bool PixelJitCache::Jit_BlendFactor(const PixelFuncID &id, RegCache::Reg factorR
 			regCache_.Unlock(zeroReg, RegCache::VEC_ZERO);
 		}
 		// Round it out by shifting into place.
-		PSLLW(factorReg, 4);
+		PSLLW_I(factorReg, 4);
 		break;
 	}
 
@@ -1364,7 +1363,7 @@ bool PixelJitCache::Jit_DstBlendFactor(const PixelFuncID &id, RegCache::Reg srcF
 			regCache_.Unlock(zeroReg, RegCache::VEC_ZERO);
 		}
 		// Round it out by shifting into place.
-		PSLLW(dstFactorReg, 4);
+		PSLLW_I(dstFactorReg, 4);
 		break;
 	}
 
@@ -1477,7 +1476,7 @@ bool PixelJitCache::Jit_WriteColor(const PixelFuncID &id) {
 				alphaReg = regCache_.Find(RegCache::GEN_SRC_ALPHA);
 			} else {
 				alphaReg = regCache_.Alloc(RegCache::GEN_SRC_ALPHA);
-				MOVD_xmm(R(alphaReg), argColorReg);
+				MOVD_xmm_ST(R(alphaReg), argColorReg);
 				SHR(32, R(alphaReg), Imm8(24));
 			}
 			success = Jit_WriteStencilOnly(id, alphaReg);
@@ -1498,7 +1497,7 @@ bool PixelJitCache::Jit_WriteColor(const PixelFuncID &id) {
 	}
 
 	X64Reg colorReg = regCache_.Alloc(RegCache::GEN_TEMP0);
-	MOVD_xmm(R(colorReg), argColorReg);
+	MOVD_xmm_ST(R(colorReg), argColorReg);
 	regCache_.Unlock(argColorReg, RegCache::VEC_ARG_COLOR);
 	regCache_.ForceRelease(RegCache::VEC_ARG_COLOR);
 
@@ -1698,7 +1697,7 @@ bool PixelJitCache::Jit_ApplyLogicOp(const PixelFuncID &id, RegCache::Reg colorR
 	FixupBranch skipTable = J(true);
 	const u8 *tableValues[16]{};
 
-	tableValues[GE_LOGIC_CLEAR] = GetCodePointer();
+	tableValues[GE_LOGIC_CLEAR] = GetCodePtr();
 	if (stencilReg != INVALID_REG) {
 		// If clearing and setting the stencil, that's easy - stencilReg has it.
 		MOV(32, R(colorReg), R(stencilReg));
@@ -1713,7 +1712,7 @@ bool PixelJitCache::Jit_ApplyLogicOp(const PixelFuncID &id, RegCache::Reg colorR
 		skipStandardWrites_.push_back(J(true));
 	}
 
-	tableValues[GE_LOGIC_AND] = GetCodePointer();
+	tableValues[GE_LOGIC_AND] = GetCodePtr();
 	if (stencilReg != INVALID_REG && maskReg != INVALID_REG) {
 		// Since we're ANDing, set the mask bits (AND will keep them as-is.)
 		OR(32, R(colorReg), R(maskReg));
@@ -1732,14 +1731,14 @@ bool PixelJitCache::Jit_ApplyLogicOp(const PixelFuncID &id, RegCache::Reg colorR
 		OR(32, R(colorReg), R(maskReg));
 	} else {
 		// Force on the stencil bits so they AND and keep the existing value.
-		if (stencilMask.GetImmValue() != 0)
+		if ((u32)stencilMask.offset != 0)
 			OR(bits, R(colorReg), stencilMask);
 	}
 	// Now the AND, which applies stencil and the logic op.
 	AND(bits, MatR(colorOff), R(colorReg));
 	skipStandardWrites_.push_back(J(true));
 
-	tableValues[GE_LOGIC_AND_REVERSE] = GetCodePointer();
+	tableValues[GE_LOGIC_AND_REVERSE] = GetCodePtr();
 	// Reverse memory in a temp reg so we can apply the write mask easily.
 	MOV(bits, R(temp1Reg), MatR(colorOff));
 	if (cpu_info.bBMI1) {
@@ -1754,14 +1753,14 @@ bool PixelJitCache::Jit_ApplyLogicOp(const PixelFuncID &id, RegCache::Reg colorR
 	}
 	finishes.push_back(J(true));
 
-	tableValues[GE_LOGIC_COPY] = GetCodePointer();
+	tableValues[GE_LOGIC_COPY] = GetCodePtr();
 	// This is just a standard write, nothing complex.
 	if (stencilReg != INVALID_REG) {
 		OR(32, R(colorReg), R(stencilReg));
 	}
 	finishes.push_back(J(true));
 
-	tableValues[GE_LOGIC_AND_INVERTED] = GetCodePointer();
+	tableValues[GE_LOGIC_AND_INVERTED] = GetCodePtr();
 	if (stencilReg != INVALID_REG) {
 		// Set the stencil bits, so they're zero when we invert.
 		OR(bits, R(colorReg), stencilMask);
@@ -1794,7 +1793,7 @@ bool PixelJitCache::Jit_ApplyLogicOp(const PixelFuncID &id, RegCache::Reg colorR
 	AND(bits, MatR(colorOff), R(colorReg));
 	skipStandardWrites_.push_back(J(true));
 
-	tableValues[GE_LOGIC_NOOP] = GetCodePointer();
+	tableValues[GE_LOGIC_NOOP] = GetCodePtr();
 	if (stencilReg != INVALID_REG && maskReg != INVALID_REG) {
 		// Start by clearing masked bits from stencilReg.
 		if (cpu_info.bBMI1) {
@@ -1821,19 +1820,19 @@ bool PixelJitCache::Jit_ApplyLogicOp(const PixelFuncID &id, RegCache::Reg colorR
 		Discard();
 	}
 
-	tableValues[GE_LOGIC_XOR] = GetCodePointer();
+	tableValues[GE_LOGIC_XOR] = GetCodePtr();
 	XOR(bits, R(colorReg), MatR(colorOff));
 	if (stencilReg != INVALID_REG) {
 		// Purge out the stencil bits from the XOR and copy ours in.
 		AND(bits, R(colorReg), notStencilMask);
 		OR(32, R(colorReg), R(stencilReg));
-	} else if (maskReg == INVALID_REG && stencilMask.GetImmValue() != 0) {
+	} else if (maskReg == INVALID_REG && (u32)stencilMask.offset != 0) {
 		// XOR might've set some bits, and without a maskReg we won't clear them.
 		AND(bits, R(colorReg), notStencilMask);
 	}
 	finishes.push_back(J(true));
 
-	tableValues[GE_LOGIC_OR] = GetCodePointer();
+	tableValues[GE_LOGIC_OR] = GetCodePtr();
 	if (stencilReg != INVALID_REG && maskReg != INVALID_REG) {
 		OR(32, R(colorReg), R(stencilReg));
 
@@ -1869,44 +1868,44 @@ bool PixelJitCache::Jit_ApplyLogicOp(const PixelFuncID &id, RegCache::Reg colorR
 	OR(bits, MatR(colorOff), R(colorReg));
 	skipStandardWrites_.push_back(J(true));
 
-	tableValues[GE_LOGIC_NOR] = GetCodePointer();
+	tableValues[GE_LOGIC_NOR] = GetCodePtr();
 	OR(bits, R(colorReg), MatR(colorOff));
 	NOT(32, R(colorReg));
 	if (stencilReg != INVALID_REG) {
 		AND(bits, R(colorReg), notStencilMask);
 		OR(32, R(colorReg), R(stencilReg));
-	} else if (maskReg == INVALID_REG && stencilMask.GetImmValue() != 0) {
+	} else if (maskReg == INVALID_REG && (u32)stencilMask.offset != 0) {
 		// We need to clear the stencil bits since the standard write logic assumes they're zero.
 		AND(bits, R(colorReg), notStencilMask);
 	}
 	finishes.push_back(J(true));
 
-	tableValues[GE_LOGIC_EQUIV] = GetCodePointer();
+	tableValues[GE_LOGIC_EQUIV] = GetCodePtr();
 	XOR(bits, R(colorReg), MatR(colorOff));
 	NOT(32, R(colorReg));
 	if (stencilReg != INVALID_REG) {
 		AND(bits, R(colorReg), notStencilMask);
 		OR(32, R(colorReg), R(stencilReg));
-	} else if (maskReg == INVALID_REG && stencilMask.GetImmValue() != 0) {
+	} else if (maskReg == INVALID_REG && (u32)stencilMask.offset != 0) {
 		// We need to clear the stencil bits since the standard write logic assumes they're zero.
 		AND(bits, R(colorReg), notStencilMask);
 	}
 	finishes.push_back(J(true));
 
-	tableValues[GE_LOGIC_INVERTED] = GetCodePointer();
+	tableValues[GE_LOGIC_INVERTED] = GetCodePtr();
 	// We just toss our color entirely.
 	MOV(bits, R(colorReg), MatR(colorOff));
 	NOT(32, R(colorReg));
 	if (stencilReg != INVALID_REG) {
 		AND(bits, R(colorReg), notStencilMask);
 		OR(32, R(colorReg), R(stencilReg));
-	} else if (maskReg == INVALID_REG && stencilMask.GetImmValue() != 0) {
+	} else if (maskReg == INVALID_REG && (u32)stencilMask.offset != 0) {
 		// We need to clear the stencil bits since the standard write logic assumes they're zero.
 		AND(bits, R(colorReg), notStencilMask);
 	}
 	finishes.push_back(J(true));
 
-	tableValues[GE_LOGIC_OR_REVERSE] = GetCodePointer();
+	tableValues[GE_LOGIC_OR_REVERSE] = GetCodePtr();
 	// Reverse in a temp reg so we can mask properly.
 	MOV(bits, R(temp1Reg), MatR(colorOff));
 	NOT(32, R(temp1Reg));
@@ -1914,24 +1913,24 @@ bool PixelJitCache::Jit_ApplyLogicOp(const PixelFuncID &id, RegCache::Reg colorR
 	if (stencilReg != INVALID_REG) {
 		AND(bits, R(colorReg), notStencilMask);
 		OR(32, R(colorReg), R(stencilReg));
-	} else if (maskReg == INVALID_REG && stencilMask.GetImmValue() != 0) {
+	} else if (maskReg == INVALID_REG && (u32)stencilMask.offset != 0) {
 		// We need to clear the stencil bits since the standard write logic assumes they're zero.
 		AND(bits, R(colorReg), notStencilMask);
 	}
 	finishes.push_back(J(true));
 
-	tableValues[GE_LOGIC_COPY_INVERTED] = GetCodePointer();
+	tableValues[GE_LOGIC_COPY_INVERTED] = GetCodePtr();
 	NOT(32, R(colorReg));
 	if (stencilReg != INVALID_REG) {
 		AND(bits, R(colorReg), notStencilMask);
 		OR(32, R(colorReg), R(stencilReg));
-	} else if (maskReg == INVALID_REG && stencilMask.GetImmValue() != 0) {
+	} else if (maskReg == INVALID_REG && (u32)stencilMask.offset != 0) {
 		// We need to clear the stencil bits since the standard write logic assumes they're zero.
 		AND(bits, R(colorReg), notStencilMask);
 	}
 	finishes.push_back(J(true));
 
-	tableValues[GE_LOGIC_OR_INVERTED] = GetCodePointer();
+	tableValues[GE_LOGIC_OR_INVERTED] = GetCodePtr();
 	NOT(32, R(colorReg));
 	if (stencilReg != INVALID_REG && maskReg != INVALID_REG) {
 		AND(bits, R(colorReg), notStencilMask);
@@ -1965,19 +1964,19 @@ bool PixelJitCache::Jit_ApplyLogicOp(const PixelFuncID &id, RegCache::Reg colorR
 	OR(bits, MatR(colorOff), R(colorReg));
 	skipStandardWrites_.push_back(J(true));
 
-	tableValues[GE_LOGIC_NAND] = GetCodePointer();
+	tableValues[GE_LOGIC_NAND] = GetCodePtr();
 	AND(bits, R(colorReg), MatR(colorOff));
 	NOT(32, R(colorReg));
 	if (stencilReg != INVALID_REG) {
 		AND(bits, R(colorReg), notStencilMask);
 		OR(32, R(colorReg), R(stencilReg));
-	} else if (maskReg == INVALID_REG && stencilMask.GetImmValue() != 0) {
+	} else if (maskReg == INVALID_REG && (u32)stencilMask.offset != 0) {
 		// We need to clear the stencil bits since the standard write logic assumes they're zero.
 		AND(bits, R(colorReg), notStencilMask);
 	}
 	finishes.push_back(J(true));
 
-	tableValues[GE_LOGIC_SET] = GetCodePointer();
+	tableValues[GE_LOGIC_SET] = GetCodePtr();
 	if (stencilReg != INVALID_REG && maskReg != INVALID_REG) {
 		OR(32, R(colorReg), R(stencilReg));
 		OR(bits, R(colorReg), notStencilMask);
@@ -1997,9 +1996,9 @@ bool PixelJitCache::Jit_ApplyLogicOp(const PixelFuncID &id, RegCache::Reg colorR
 		skipStandardWrites_.push_back(J(true));
 	}
 
-	const u8 *tablePtr = GetCodePointer();
+	const u8 *tablePtr = GetCodePtr();
 	for (int i = 0; i < 16; ++i) {
-		Write64((uintptr_t)tableValues[i]);
+		code_write64((uintptr_t)tableValues[i]);
 	}
 
 	SetJumpTarget(skipTable);

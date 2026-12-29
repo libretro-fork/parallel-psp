@@ -91,7 +91,7 @@ const float cst_constants[32] = {
 	0.866025404f     /* sqrt(3)/2 */
 };
 
-void GetVectorRegs(u8 regs[4], VectorSize N, int vectorReg)
+void GetVectorRegs(u8 *regs, VectorSize N, int vectorReg)
 {
 	int mtx = (vectorReg >> 2) & 7;
 	int col = vectorReg & 3;

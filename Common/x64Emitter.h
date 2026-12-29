@@ -1,30 +1,33 @@
-// Copyright (C) 2003 Dolphin Project.
+/* Copyright (C) 2003 Dolphin Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official SVN repository and contact information can be found at
+ * http://code.google.com/p/dolphin-emu/ */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
+/* Writes x86 instructions to code_ptr (CodeSpace.h). Those of one name with other operands have names of
+ * their own: _ST for one that stores the register, _I for one with a constant, _3 for one that has its
+ * destination apart. */
 
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official SVN repository and contact information can be found at
-// http://code.google.com/p/dolphin-emu/
-
-#pragma once
+#ifndef COMMON_X64EMITTER_H
+#define COMMON_X64EMITTER_H
 
 #include "ppsspp_config.h"
-
-#include <cstddef>
-#include <cstring>
-
+#include <stdint.h>
+#include <boolean.h>
+#include <retro_inline.h>
+#include "Common/CodeSpace.h"
 #include "Common/CommonTypes.h"
-#include "Common/Log.h"
-#include "Common/CodeBlock.h"
 
 #if PPSSPP_ARCH(64BIT)
 #define PTRBITS 64
@@ -32,36 +35,29 @@
 #define PTRBITS 32
 #endif
 
-namespace Gen
-{
-
-enum X64Reg : u32
+/* AL, XMM0 etc. are the same numbers */
+typedef int X64Reg;
+enum
 {
 	EAX = 0, EBX = 3, ECX = 1, EDX = 2,
 	ESI = 6, EDI = 7, EBP = 5, ESP = 4,
 
 	RAX = 0, RBX = 3, RCX = 1, RDX = 2,
 	RSI = 6, RDI = 7, RBP = 5, RSP = 4,
-	R8  = 8, R9  = 9, R10 = 10,R11 = 11,
-	R12 = 12,R13 = 13,R14 = 14,R15 = 15,
+	R8  = 8, R9  = 9, R10 = 10, R11 = 11,
+	R12 = 12, R13 = 13, R14 = 14, R15 = 15,
 
 	AL = 0, BL = 3, CL = 1, DL = 2,
-	SIL = 6, DIL = 7, BPL = 5, SPL = 4,
 	AH = 0x104, BH = 0x107, CH = 0x105, DH = 0x106,
 
-	AX = 0, BX = 3, CX = 1, DX = 2,
-	SI = 6, DI = 7, BP = 5, SP = 4,
-
-	XMM0=0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7,
+	XMM0 = 0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7,
 	XMM8, XMM9, XMM10, XMM11, XMM12, XMM13, XMM14, XMM15,
 
-	YMM0=0, YMM1, YMM2, YMM3, YMM4, YMM5, YMM6, YMM7,
-	YMM8, YMM9, YMM10, YMM11, YMM12, YMM13, YMM14, YMM15,
-
-	INVALID_REG = 0xFFFFFFFF
+	INVALID_REG = -1
 };
 
-enum CCFlags
+typedef int CCFlags;
+enum
 {
 	CC_O   = 0,
 	CC_NO  = 1,
@@ -73,856 +69,399 @@ enum CCFlags
 	CC_NBE = 7, CC_A   = 7,
 	CC_S   = 8,
 	CC_NS  = 9,
-	CC_P   = 0xA, CC_PE  = 0xA,
-	CC_NP  = 0xB, CC_PO  = 0xB,
-	CC_L   = 0xC, CC_NGE = 0xC,
-	CC_NL  = 0xD, CC_GE  = 0xD,
-	CC_LE  = 0xE, CC_NG  = 0xE,
-	CC_NLE = 0xF, CC_G   = 0xF
+	CC_P   = 10, CC_PE  = 10,
+	CC_NP  = 11, CC_PO  = 11,
+	CC_L   = 12, CC_NGE = 12,
+	CC_NL  = 13, CC_GE  = 13,
+	CC_LE  = 14, CC_NG  = 14,
+	CC_NLE = 15, CC_G   = 15
+};
+
+/* Of CMPSS and CMPPS */
+enum
+{
+	CMP_EQ    = 0,
+	CMP_LT    = 1,
+	CMP_LE    = 2,
+	CMP_UNORD = 3,
+	CMP_NEQ   = 4,
+	CMP_NLT   = 5,
+	CMP_NLE   = 6,
+	CMP_ORD   = 7
 };
 
 enum
 {
-	NUMGPRs = 16,
-	NUMXMMs = 16,
-};
-
-enum
-{
-	SCALE_NONE = 0,
-	SCALE_1 = 1,
-	SCALE_2 = 2,
-	SCALE_4 = 4,
-	SCALE_8 = 8,
-	SCALE_ATREG = 16,
-	//SCALE_NOBASE_1 is not supported and can be replaced with SCALE_ATREG
+	SCALE_NONE     = 0,
+	SCALE_1        = 1,
+	SCALE_2        = 2,
+	SCALE_4        = 4,
+	SCALE_8        = 8,
+	SCALE_ATREG    = 16,
 	SCALE_NOBASE_2 = 34,
 	SCALE_NOBASE_4 = 36,
 	SCALE_NOBASE_8 = 40,
-	SCALE_RIP = 0xFF,
-	SCALE_IMM8  = 0xF0,
-	SCALE_IMM16 = 0xF1,
-	SCALE_IMM32 = 0xF2,
-	SCALE_IMM64 = 0xF3,
+	SCALE_RIP      = 0xFF,
+	SCALE_IMM8     = 0xF0,
+	SCALE_IMM16    = 0xF1,
+	SCALE_IMM32    = 0xF2,
+	SCALE_IMM64    = 0xF3
 };
 
-enum NormalOp {
-	nrmADD,
-	nrmADC,
-	nrmSUB,
-	nrmSBB,
-	nrmAND,
-	nrmOR ,
-	nrmXOR,
-	nrmMOV,
-	nrmTEST,
-	nrmCMP,
-	nrmXCHG,
-};
-
-enum {
-	CMP_EQ = 0,
-	CMP_LT = 1,
-	CMP_LE = 2,
-	CMP_UNORD = 3,
-	CMP_NEQ = 4,
-	CMP_NLT = 5,
-	CMP_NLE = 6,
-	CMP_ORD = 7,
-};
-
-enum FloatOp {
-	floatLD = 0,
-	floatST = 2,
-	floatSTP = 3,
-	floatLD80 = 5,
-	floatSTP80 = 7,
-
-	floatINVALID = -1,
-};
-
-enum FloatRound {
-	FROUND_NEAREST = 0,
-	FROUND_FLOOR = 1,
-	FROUND_CEIL = 2,
-	FROUND_ZERO = 3,
-	FROUND_MXCSR = 4,
-
-	FROUND_RAISE_PRECISION = 0,
-	FROUND_IGNORE_PRECISION = 8,
-};
-
-class XEmitter;
-
-// RIP addressing does not benefit from micro op fusion on Core arch
-struct OpArg
+/* An operand: a register, memory or a constant */
+typedef struct OpArg
 {
-	OpArg() {}  // dummy op arg, used for storage
-	OpArg(u64 _offset, int _scale, X64Reg rmReg = RAX, X64Reg scaledReg = RAX)
-	{
-		operandReg = 0;
-		scale = (u8)_scale;
-		offsetOrBaseReg = (u16)rmReg;
-		indexReg = (u16)scaledReg;
-		//if scale == 0 never mind offsetting
-		offset = _offset;
-	}
-	bool operator==(const OpArg &b) const
-	{
-		return operandReg == b.operandReg && scale == b.scale && offsetOrBaseReg == b.offsetOrBaseReg &&
-		       indexReg == b.indexReg && offset == b.offset;
-	}
-	void WriteRex(XEmitter *emit, int opBits, int bits, int customOp = -1) const;
-	void WriteVex(XEmitter* emit, X64Reg regOp1, X64Reg regOp2, int L, int pp, int mmmmm, int W = 0) const;
-	void WriteRest(XEmitter *emit, int extraBytes=0, X64Reg operandReg=INVALID_REG, bool warn_64bit_offset = true) const;
-	// This one is public - must be written to
-	u64 offset;  // use RIP-relative as much as possible - 64-bit immediates are not available.
-	u16 operandReg;
-
-	void WriteNormalOp(XEmitter *emit, bool toRM, NormalOp op, const OpArg &operand, int bits) const;
-	bool IsImm() const {return scale == SCALE_IMM8 || scale == SCALE_IMM16 || scale == SCALE_IMM32 || scale == SCALE_IMM64;}
-	bool IsSimpleReg() const {return scale == SCALE_NONE;}
-	bool IsSimpleReg(X64Reg reg) const
-	{
-		if (!IsSimpleReg())
-			return false;
-		return GetSimpleReg() == reg;
-	}
-
-	bool CanDoOpWith(const OpArg &other) const
-	{
-		if (IsSimpleReg()) return true;
-		if (!IsSimpleReg() && !other.IsSimpleReg() && !other.IsImm()) return false;
-		return true;
-	}
-
-	int GetImmBits() const
-	{
-		switch (scale)
-		{
-		case SCALE_IMM8: return 8;
-		case SCALE_IMM16: return 16;
-		case SCALE_IMM32: return 32;
-		case SCALE_IMM64: return 64;
-		default: return -1;
-		}
-	}
-
-	void SetImmBits(int bits) {
-		switch (bits)
-		{
-			case 8: scale = SCALE_IMM8; break;
-			case 16: scale = SCALE_IMM16; break;
-			case 32: scale = SCALE_IMM32; break;
-			case 64: scale = SCALE_IMM64; break;
-		}
-	}
-
-	X64Reg GetSimpleReg() const
-	{
-		if (scale == SCALE_NONE)
-			return (X64Reg)offsetOrBaseReg;
-		else
-			return INVALID_REG;
-	}
-
-	u32 GetImmValue() const {
-		return (u32)offset;
-	}
-
-	// For loops.
-	void IncreaseOffset(int sz) {
-		offset += sz;
-	}
-
-private:
-	u8 scale;
+	u64 offset; /* or the constant */
 	u16 offsetOrBaseReg;
 	u16 indexReg;
-};
+	u8 scale;
+} OpArg;
 
-inline OpArg M(const void *ptr) {return OpArg((u64)ptr, (int)SCALE_RIP);}
-template <typename T>
-inline OpArg M(const T *ptr)    {return OpArg((u64)(const void *)ptr, (int)SCALE_RIP);}
-inline OpArg R(X64Reg value)    {return OpArg(0, SCALE_NONE, value);}
-inline OpArg MatR(X64Reg value) {return OpArg(0, SCALE_ATREG, value);}
-
-inline OpArg MDisp(X64Reg value, int offset)
-{
-	return OpArg((u32)offset, SCALE_ATREG, value);
-}
-
-inline OpArg MComplex(X64Reg base, X64Reg scaled, int scale, int offset)
-{
-	return OpArg(offset, scale, base, scaled);
-}
-
-inline OpArg MScaled(X64Reg scaled, int scale, int offset)
-{
-	if (scale == SCALE_1)
-		return OpArg(offset, SCALE_ATREG, scaled);
-	else
-		return OpArg(offset, scale | 0x20, RAX, scaled);
-}
-
-inline OpArg MRegSum(X64Reg base, X64Reg offset)
-{
-	return MComplex(base, offset, 1, 0);
-}
-
-template <typename T>
-inline bool Accessible(const T *t1, const T *t2) {
-	ptrdiff_t diff = (const uint8_t *)t1 - (const uint8_t *)t2;
-	if (diff < 0) {
-		diff = -diff;
-	}
-	return diff < (ptrdiff_t)0x7FFFFFE0;
-}
-
-template <typename T>
-inline OpArg MAccessibleDisp(X64Reg r, const T *tbase, const T *t) {
-	ptrdiff_t diff = (const uint8_t *)t - (const uint8_t *)tbase;
-	return MDisp(r, (int)diff);
-}
-
-inline OpArg Imm8 (u8 imm)  {return OpArg(imm, SCALE_IMM8);}
-inline OpArg Imm16(u16 imm) {return OpArg(imm, SCALE_IMM16);} //rarely used
-inline OpArg Imm32(u32 imm) {return OpArg(imm, SCALE_IMM32);}
-inline OpArg Imm64(u64 imm) {return OpArg(imm, SCALE_IMM64);}
-
-template<int N> OpArg ImmPtrTpl(const void *imm);
-template<> inline OpArg ImmPtrTpl<8>(const void *imm) {return Imm64((u64)imm);}
-template<> inline OpArg ImmPtrTpl<4>(const void *imm) {return Imm32((u32)(uintptr_t)imm);}
-inline OpArg ImmPtr(const void* imm) {return ImmPtrTpl<sizeof(void*)>(imm);}
-
-inline OpArg UImmAuto(u32 imm) {
-	return OpArg(imm, imm >= 128 ? SCALE_IMM32 : SCALE_IMM8);
-}
-inline OpArg SImmAuto(s32 imm) {
-	return OpArg(imm, (imm >= 128 || imm < -128) ? SCALE_IMM32 : SCALE_IMM8);
-}
-
-template<int N> u32 PtrOffsetTpl(const void* ptr, const void* base);
-template<> inline u32 PtrOffsetTpl<8>(const void *ptr, const void* base) {
-	s64 distance = (s64)ptr-(s64)base;
-	if (distance >= 0x80000000LL ||
-	    distance < -0x80000000LL)
-	{
-		return 0;
-	}
-
-	return (u32)distance;
-}
-template<> inline u32 PtrOffsetTpl<4>(const void *ptr, const void* base) {
-	return (u32)(uintptr_t)ptr-(u32)(uintptr_t)base;
-}
-
-//usage: int a[]; ARRAY_OFFSET(a,10)
-#define ARRAY_OFFSET(array,index) ((u32)((u64)&(array)[index]-(u64)&(array)[0]))
-//usage: struct {int e;} s; STRUCT_OFFSET(s,e)
-#define STRUCT_OFFSET(str,elem) ((u32)((u64)&(str).elem-(u64)&(str)))
-
-struct FixupBranch
+typedef struct FixupBranch
 {
 	u8 *ptr;
-	int type; //0 = 8bit 1 = 32bit
-};
+	int type; /* 0: 8 bits, 1: 32 */
+} FixupBranch;
 
-enum SSECompare
+static INLINE OpArg op_arg(u64 offset, int scale, X64Reg base, X64Reg index)
 {
-	EQ = 0,
-	LT,
-	LE,
-	UNORD,
-	NEQ,
-	NLT,
-	NLE,
-	ORD,
-};
+	OpArg arg;
 
-typedef const u8* JumpTarget;
+	arg.offset          = offset;
+	arg.offsetOrBaseReg = (u16)base;
+	arg.indexReg        = (u16)index;
+	arg.scale           = (u8)scale;
+	return arg;
+}
 
-class XEmitter
+static INLINE OpArg R(X64Reg reg) { return op_arg(0, SCALE_NONE, reg, RAX); }
+static INLINE OpArg M(const volatile void *ptr) { return op_arg((u64)(uintptr_t)ptr, SCALE_RIP, RAX, RAX); }
+static INLINE OpArg MatR(X64Reg reg) { return op_arg(0, SCALE_ATREG, reg, RAX); }
+static INLINE OpArg MDisp(X64Reg reg, int offset) { return op_arg((u32)offset, SCALE_ATREG, reg, RAX); }
+static INLINE OpArg MComplex(X64Reg base, X64Reg scaled, int scale, int offset) { return op_arg((u64)(s64)offset, scale, base, scaled); }
+static INLINE OpArg MRegSum(X64Reg base, X64Reg offset) { return op_arg(0, SCALE_1, base, offset); }
+static INLINE OpArg MScaled(X64Reg scaled, int scale, int offset)
 {
-	friend struct OpArg;  // for Write8 etc
-private:
-	u8 *code;
-	bool flags_locked;
+	if (scale == SCALE_1)
+		return op_arg((u64)(s64)offset, SCALE_ATREG, scaled, RAX);
+	return op_arg((u64)(s64)offset, scale | 0x20, RAX, scaled);
+}
 
-	void CheckFlags();
+static INLINE OpArg Imm8(int imm) { return op_arg((u8)imm, SCALE_IMM8, RAX, RAX); }
+static INLINE OpArg Imm16(int imm) { return op_arg((u16)imm, SCALE_IMM16, RAX, RAX); }
+static INLINE OpArg Imm32(u32 imm) { return op_arg(imm, SCALE_IMM32, RAX, RAX); }
+static INLINE OpArg Imm64(u64 imm) { return op_arg(imm, SCALE_IMM64, RAX, RAX); }
+static INLINE OpArg ImmPtr(const volatile void *ptr) { return op_arg((u64)(uintptr_t)ptr, PTRBITS == 64 ? SCALE_IMM64 : SCALE_IMM32, RAX, RAX); }
+/* With 8 bits if they do */
+static INLINE OpArg UImmAuto(u32 imm) { return op_arg(imm, imm >= 128 ? SCALE_IMM32 : SCALE_IMM8, RAX, RAX); }
 
-	void Rex(int w, int r, int x, int b);
-	void WriteSimple1Byte(int bits, u8 byte, X64Reg reg);
-	void WriteSimple2Byte(int bits, u8 byte1, u8 byte2, X64Reg reg);
-	void WriteMulDivType(int bits, OpArg src, int ext);
-	void WriteBitSearchType(int bits, X64Reg dest, OpArg src, u8 byte2, bool rep = false);
-	void WriteShift(int bits, OpArg dest, OpArg &shift, int ext);
-	void WriteBitTest(int bits, OpArg &dest, OpArg &index, int ext);
-	void WriteMXCSR(OpArg arg, int ext);
-	void WriteSSEOp(u8 opPrefix, u16 op, X64Reg regOp, OpArg arg, int extrabytes = 0);
-	void WriteSSSE3Op(u8 opPrefix, u16 op, X64Reg regOp, OpArg arg, int extrabytes = 0);
-	void WriteSSE41Op(u8 opPrefix, u16 op, X64Reg regOp, OpArg arg, int extrabytes = 0);
-	void WriteAVXOp(int bits, u8 opPrefix, u16 op, X64Reg regOp, OpArg arg, int extrabytes = 0, int W = 0);
-	void WriteAVXOp(int bits, u8 opPrefix, u16 op, X64Reg regOp1, X64Reg regOp2, OpArg arg, int extrabytes = 0, int W = 0);
-	// AVX for 128, AVX2 for 256.
-	void WriteAVX12Op(int bits, u8 opPrefix, u16 op, X64Reg regOp, OpArg arg, int extrabytes = 0, int W = 0);
-	void WriteAVX12Op(int bits, u8 opPrefix, u16 op, X64Reg regOp1, X64Reg regOp2, OpArg arg, int extrabytes = 0, int W = 0);
-	void WriteAVX2Op(int bits, u8 opPrefix, u16 op, X64Reg regOp, OpArg arg, int extrabytes = 0, int W = 0);
-	void WriteAVX2Op(int bits, u8 opPrefix, u16 op, X64Reg regOp1, X64Reg regOp2, OpArg arg, int extrabytes = 0, int W = 0);
-	void WriteVEXOp(int size, u8 opPrefix, u16 op, X64Reg regOp1, X64Reg regOp2, OpArg arg, int extrabytes = 0);
-	void WriteBMI1Op(int size, u8 opPrefix, u16 op, X64Reg regOp1, X64Reg regOp2, OpArg arg, int extrabytes = 0);
-	void WriteBMI2Op(int size, u8 opPrefix, u16 op, X64Reg regOp1, X64Reg regOp2, OpArg arg, int extrabytes = 0);
-	void WriteNormalOp(XEmitter *emit, int bits, NormalOp op, const OpArg &a1, const OpArg &a2);
+static INLINE bool op_is_imm(OpArg arg) { return arg.scale >= SCALE_IMM8 && arg.scale <= SCALE_IMM64; }
+static INLINE bool op_is_reg(OpArg arg) { return arg.scale == SCALE_NONE; }
+static INLINE bool op_is_this_reg(OpArg arg, X64Reg reg) { return arg.scale == SCALE_NONE && arg.offsetOrBaseReg == reg; }
+static INLINE X64Reg op_reg(OpArg arg) { return arg.scale == SCALE_NONE ? (X64Reg)arg.offsetOrBaseReg : INVALID_REG; }
+/* 8, 16, 32 or 64, -1 if it's none */
+static INLINE int op_imm_bits(OpArg arg) { return op_is_imm(arg) ? 8 << (arg.scale - SCALE_IMM8) : -1; }
+/* Whether an instruction can have both */
+static INLINE bool ops_go_together(OpArg a, OpArg b) { return op_is_reg(a) || op_is_reg(b) || op_is_imm(b); }
 
-protected:
-	inline void Write8(u8 value)   {*code++ = value;}
-	inline void Write16(u16 value) {std::memcpy(code, &value, sizeof(u16)); code += 2;}
-	inline void Write32(u32 value) {std::memcpy(code, &value, sizeof(u32)); code += 4;}
-	inline void Write64(u64 value) {std::memcpy(code, &value, sizeof(u64)); code += 8;}
+/* Whether there and what is written now are near enough to each other for M() */
+static INLINE bool RipAccessible(const volatile void *ptr)
+{
+#if PPSSPP_ARCH(X86)
+	return true;
+#else
+	const ptrdiff_t diff = code_ptr - (const volatile u8 *)ptr;
 
-public:
-	XEmitter() { code = nullptr; flags_locked = false; }
-	XEmitter(u8 *code_ptr) { code = code_ptr; flags_locked = false; }
-	virtual ~XEmitter() {}
+	return diff > -0x7FFFFFE0 && diff < 0x7FFFFFE0;
+#endif
+}
 
-	void WriteModRM(int mod, int reg, int rm);
+/* SSE of a register and a register or memory: name, prefix, opcode */
+#define X64_SSE_OPS(X) \
+	X(MOVD_xmm, 0x66, 0x6e) \
+	X(ADDSS, 0xF3, 0x58) \
+	X(SUBSS, 0xF3, 0x5c) \
+	X(MULSS, 0xF3, 0x59) \
+	X(MULSD, 0xF2, 0x59) \
+	X(DIVSS, 0xF3, 0x5e) \
+	X(MINSS, 0xF3, 0x5d) \
+	X(MINSD, 0xF2, 0x5d) \
+	X(MAXSS, 0xF3, 0x5f) \
+	X(MAXSD, 0xF2, 0x5f) \
+	X(SQRTSS, 0xF3, 0x51) \
+	X(ADDPS, 0x00, 0x58) \
+	X(SUBPS, 0x00, 0x5c) \
+	X(ANDPS, 0x00, 0x54) \
+	X(ANDNPS, 0x00, 0x55) \
+	X(ORPS, 0x00, 0x56) \
+	X(XORPS, 0x00, 0x57) \
+	X(MULPS, 0x00, 0x59) \
+	X(DIVPS, 0x00, 0x5e) \
+	X(MINPS, 0x00, 0x5d) \
+	X(MAXPS, 0x00, 0x5f) \
+	X(UCOMISS, 0x00, 0x2e) \
+	X(MOVAPS, 0x00, 0x28) \
+	X(MOVUPS, 0x00, 0x10) \
+	X(MOVDQA, 0x66, 0x6f) \
+	X(MOVDQU, 0xF3, 0x6f) \
+	X(MOVSS, 0xF3, 0x10) \
+	X(MOVSD, 0xF2, 0x10) \
+	X(CVTSS2SD, 0xF3, 0x5a) \
+	X(CVTSD2SI, 0xF2, 0x2d) \
+	X(CVTSS2SI, 0xF3, 0x2d) \
+	X(CVTSI2SS, 0xF3, 0x2a) \
+	X(CVTDQ2PS, 0x00, 0x5b) \
+	X(CVTTSD2SI, 0xF2, 0x2c) \
+	X(CVTTSS2SI, 0xF3, 0x2c) \
+	X(CVTTPS2DQ, 0xF3, 0x5b) \
+	X(UNPCKLPS, 0x00, 0x14) \
+	X(UNPCKHPS, 0x00, 0x15) \
+	X(PACKSSDW, 0x66, 0x6b) \
+	X(PACKSSWB, 0x66, 0x63) \
+	X(PACKUSWB, 0x66, 0x67) \
+	X(PUNPCKLBW, 0x66, 0x60) \
+	X(PUNPCKLWD, 0x66, 0x61) \
+	X(PUNPCKLDQ, 0x66, 0x62) \
+	X(PUNPCKLQDQ, 0x66, 0x6c) \
+	X(PSRLW, 0x66, 0xd1) \
+	X(PSRLD, 0x66, 0xd2) \
+	X(PSLLW, 0x66, 0xf1) \
+	X(PSLLD, 0x66, 0xf2) \
+	X(PSRAW, 0x66, 0xe1) \
+	X(PSRAD, 0x66, 0xe2) \
+	X(PMULLW, 0x66, 0xd5) \
+	X(PMULHUW, 0x66, 0xe4) \
+	X(PMULUDQ, 0x66, 0xf4) \
+	X(PMULLD, 0x66, 0x3840) \
+	X(PSHUFB, 0x66, 0x3800) \
+	X(PACKUSDW, 0x66, 0x382b) \
+	X(PMINSD, 0x66, 0x3839) \
+	X(PMAXSD, 0x66, 0x383d) \
+	X(PMOVSXBD, 0x66, 0x3821) \
+	X(PMOVSXWD, 0x66, 0x3823) \
+	X(PMOVZXBW, 0x66, 0x3830) \
+	X(PMOVZXBD, 0x66, 0x3831) \
+	X(PMOVZXWD, 0x66, 0x3833) \
+	X(PAND, 0x66, 0xdb) \
+	X(PANDN, 0x66, 0xdf) \
+	X(PXOR, 0x66, 0xef) \
+	X(POR, 0x66, 0xeb) \
+	X(PADDW, 0x66, 0xfd) \
+	X(PADDD, 0x66, 0xfe) \
+	X(PADDSW, 0x66, 0xed) \
+	X(PADDUSW, 0x66, 0xdd) \
+	X(PSUBB, 0x66, 0xf8) \
+	X(PSUBW, 0x66, 0xf9) \
+	X(PSUBD, 0x66, 0xfa) \
+	X(PSUBUSB, 0x66, 0xd8) \
+	X(PSUBUSW, 0x66, 0xd9) \
+	X(PCMPEQW, 0x66, 0x75) \
+	X(PCMPEQD, 0x66, 0x76) \
+	X(PCMPGTD, 0x66, 0x66) \
+	X(PMADDWD, 0x66, 0xf5) \
+	X(PMADDUBSW, 0x66, 0x3804) \
+	X(PMAXUB, 0x66, 0xde) \
+	X(PMINUB, 0x66, 0xda)
 
-	void SetCodePointer(u8 *ptr, u8 *writePtr);
-	const u8 *GetCodePointer() const;
+/* The register to a register or memory */
+#define X64_SSE_STORE_OPS(X) \
+	X(MOVD_xmm_ST, 0x66, 0x7e) \
+	X(MOVAPS_ST, 0x00, 0x29) \
+	X(MOVUPS_ST, 0x00, 0x11) \
+	X(MOVDQA_ST, 0x66, 0x7f) \
+	X(MOVDQU_ST, 0xF3, 0x7f)
 
-	void ReserveCodeSpace(int bytes);
-	const u8 *AlignCode4();
-	const u8 *AlignCode16();
-	const u8 *AlignCodePage();
+/* With a constant after them */
+#define X64_SSE_IMM_OPS(X) \
+	X(CMPSS, 0xF3, 0xc2) \
+	X(CMPPS, 0x00, 0xc2) \
+	X(SHUFPS, 0x00, 0xc6) \
+	X(DPPS, 0x66, 0x3a40) \
+	X(PBLENDW, 0x66, 0x3a0e) \
+	X(PINSRW, 0x66, 0xc4) \
+	X(PINSRB, 0x66, 0x3a20) \
+	X(PINSRD, 0x66, 0x3a22) \
+	X(PSHUFD, 0x66, 0x70) \
+	X(PSHUFLW, 0xF2, 0x70)
 
-	// Nops until the code pointer is 16-byte aligned. Good for loops.
-	const u8 *NopAlignCode16();
+/* By a constant, or by the lowest 64 bits of an operand (in X64_SSE_OPS): name, opcode, what is in the place of a register */
+#define X64_SSE_SHIFTS(X) \
+	X(PSRLW, 0x71, 2) \
+	X(PSRLD, 0x72, 2) \
+	X(PSRLDQ, 0x73, 3) \
+	X(PSRAW, 0x71, 4) \
+	X(PSRAD, 0x72, 4) \
+	X(PSLLW, 0x71, 6) \
+	X(PSLLD, 0x72, 6) \
+	X(PSLLDQ, 0x73, 7)
 
-	u8 *GetWritableCodePtr();
+/* AVX of a destination, a register and a register or memory. bits: 128, or 256 with AVX2 */
+#define X64_AVX_OPS(X) \
+	X(VPACKSSDW, 0x66, 0x6b) \
+	X(VPADDW, 0x66, 0xfd) \
+	X(VPCMPGTD, 0x66, 0x66) \
+	X(VPMULLW, 0x66, 0xd5) \
+	X(VPSUBUSW, 0x66, 0xd9) \
+	X(VPSRLVD, 0x66, 0x3845)
 
+/* The same with one number */
+#define X64_AVX_SCALAR_OPS(X) \
+	X(VADDSD, 0xF2, 0x58) \
+	X(VMULSD, 0xF2, 0x59)
 
-	// Looking for one of these? It's BANNED!! Some instructions are slow on modern CPU
-	// INC, DEC, LOOP, LOOPNE, LOOPE, ENTER, LEAVE, XCHG, XLAT, REP MOVSB/MOVSD, REP SCASD + other string instr.,
-	// INC and DEC are slow on Intel Core, but not on AMD. They create a
-	// false flag dependency because they only update a subset of the flags.
-	// XCHG is SLOW and should be avoided.
-	// Actually, REP MOVSB has gotten fast again on recent CPU generations, though it's not all that useful anyway.
+/* The integer instructions: name, what is in the place of a register */
+#define X64_MULDIV_OPS(X) \
+	X(NOT, 2) \
+	X(NEG, 3) \
+	X(MUL, 4) \
+	X(IMUL, 5) \
+	X(DIV, 6) \
+	X(IDIV, 7)
 
-	// Debug breakpoint
-	void INT3();
+/* By a constant or CL */
+#define X64_SHIFT_OPS(X) \
+	X(ROL, 0) \
+	X(ROR, 1) \
+	X(SHL, 4) \
+	X(SHR, 5) \
+	X(SAR, 7)
 
-	// Do nothing
-	void NOP(size_t count = 1);
+/* The operation of two operands: to memory, from memory (8 bits is one less, each), with a constant of 8, of
+ * 32, of 8 for more bits, that of eax with one of 8 and of 32, what is in the place of a register. 0xCC: there is none. */
+#define X64_NORMAL_OPS(X) \
+	X(ADD,  0x01, 0x03, 0x80, 0x81, 0x83, 0x04, 0x05, 0) \
+	X(ADC,  0x11, 0x13, 0x80, 0x81, 0x83, 0x14, 0x15, 2) \
+	X(SUB,  0x29, 0x2B, 0x80, 0x81, 0x83, 0x2C, 0x2D, 5) \
+	X(SBB,  0x19, 0x1B, 0x80, 0x81, 0x83, 0x1C, 0x1D, 3) \
+	X(AND,  0x21, 0x23, 0x80, 0x81, 0x83, 0x24, 0x25, 4) \
+	X(OR,   0x09, 0x0B, 0x80, 0x81, 0x83, 0x0C, 0x0D, 1) \
+	X(XOR,  0x31, 0x33, 0x80, 0x81, 0x83, 0x34, 0x35, 6) \
+	X(MOV,  0x89, 0x8B, 0xC6, 0xC7, 0xCC, 0xCC, 0xCC, 0) \
+	X(TEST, 0x85, 0x85, 0xF6, 0xF7, 0xCC, 0xA8, 0xA9, 0) \
+	X(CMP,  0x39, 0x3B, 0x80, 0x81, 0x83, 0x3C, 0x3D, 7) \
+	X(XCHG, 0x87, 0x87, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 7)
 
-	// Save energy in wait-loops on P4 only. Probably not too useful.
-	void PAUSE();
+typedef void (*x64_normal_t)(int bits, OpArg a1, OpArg a2);
+typedef void (*x64_shift_t)(int bits, OpArg dest, OpArg shift);
+typedef void (*x64_extend_t)(int dbits, int sbits, X64Reg dest, OpArg src);
+typedef void (*x64_sse_t)(X64Reg reg, OpArg arg);
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-
-	// Stack control
-	void PUSH(X64Reg reg);
-	void POP(X64Reg reg);
-	void PUSH(int bits, const OpArg &reg);
-	void POP(int bits, const OpArg &reg);
-	void PUSHF();
-	void POPF();
-
-	// Flow control
-	void RET();
-	FixupBranch J(bool force5bytes = false);
-
-	void JMP(const u8 * addr, bool force5Bytes = false);
-	void JMP(OpArg arg);
-	void JMPptr(const OpArg &arg);
 #ifdef CALL
 #undef CALL
 #endif
-	bool CanCALLDirect(const void *fnptr);
-	void CALL(const void *fnptr);
-	void CALLptr(OpArg arg);
 
-	FixupBranch J_CC(CCFlags conditionCode, bool force5bytes = false);
-	//void J_CC(CCFlags conditionCode, JumpTarget target);
-	void J_CC(CCFlags conditionCode, const u8 * addr, bool force5Bytes = false);
+#define X(name, prefix, op) void name(X64Reg reg, OpArg arg);
+X64_SSE_OPS(X)
+#undef X
+#define X(name, prefix, op) void name(OpArg arg, X64Reg reg);
+X64_SSE_STORE_OPS(X)
+#undef X
+#define X(name, prefix, op) void name(X64Reg reg, OpArg arg, u8 imm);
+X64_SSE_IMM_OPS(X)
+#undef X
+#define X(name, op, ext) \
+	void name##_I(X64Reg reg, int shift); \
+	void name##_3(X64Reg dest, X64Reg reg, int shift);
+X64_SSE_SHIFTS(X)
+#undef X
+#define X(name, prefix, op) void name(int bits, X64Reg dest, X64Reg reg, OpArg arg);
+X64_AVX_OPS(X)
+#undef X
+#define X(name, prefix, op) void name(X64Reg dest, X64Reg reg, OpArg arg);
+X64_AVX_SCALAR_OPS(X)
+#undef X
+#define X(name, ext) void name(int bits, OpArg arg);
+X64_MULDIV_OPS(X)
+#undef X
+#define X(name, ext) void name(int bits, OpArg dest, OpArg shift);
+X64_SHIFT_OPS(X)
+#undef X
+#define X(name, a, b, c, d, e, f, g, h) void name(int bits, OpArg a1, OpArg a2);
+X64_NORMAL_OPS(X)
+#undef X
 
-	void SetJumpTarget(const FixupBranch &branch);
+void INT3(void);
+void NOP(int bytes);
+/* Until it is at a multiple, with breakpoints or with what does nothing */
+u8 *AlignCode4(void);
+u8 *AlignCode16(void);
+u8 *AlignCodePage(void);
+u8 *NopAlignCode16(void);
 
-	void SETcc(CCFlags flag, OpArg dest);
-	// Note: CMOV brings small if any benefit on current cpus.
-	void CMOVcc(int bits, X64Reg dest, OpArg src, CCFlags flag);
+void PUSH(X64Reg reg);
+void POP(X64Reg reg);
+void PUSH_OP(int bits, OpArg arg);
+void PUSHF(void);
+void POPF(void);
 
+void RET(void);
+/* Forward, to where SetJumpTarget() says. far: 32 bits */
+FixupBranch J(bool is_far);
+FixupBranch J_CC(CCFlags cc, bool is_far);
+void SetJumpTarget(FixupBranch branch);
+void JMP(const u8 *addr, bool is_far);
+void JMPptr(OpArg arg);
+/* With 32 bits if 8 don't do */
+void J_CC_TO(CCFlags cc, const u8 *addr, bool is_far);
+bool CanCALLDirect(const void *func);
+void CALL(const void *func);
+void CALLptr(OpArg arg);
 
-	void BSR(int bits, X64Reg dest, OpArg src); //top bit to bottom bit
+void SETcc(CCFlags cc, OpArg dest);
+void CMOVcc(int bits, X64Reg dest, OpArg src, CCFlags cc);
+/* The highest bit that is set */
+void BSR(int bits, X64Reg dest, OpArg src);
+void IMUL_R(int bits, X64Reg reg, OpArg arg);
+/* arg * imm */
+void IMUL_I(int bits, X64Reg dest, OpArg arg, s32 imm);
+/* eax to edx */
+void CDQ(void);
+void LEA(int bits, X64Reg dest, OpArg src);
+void BSWAP(int bits, X64Reg reg);
+void MOVSX(int dbits, int sbits, X64Reg dest, OpArg src);
+void MOVZX(int dbits, int sbits, X64Reg dest, OpArg src);
+void STMXCSR(OpArg arg);
+void LDMXCSR(OpArg arg);
 
-	// Cache control
-	enum PrefetchLevel
-	{
-		PF_NTA, //Non-temporal (data used once and only once)
-		PF_T0,  //All cache levels
-		PF_T1,  //Levels 2+ (aliased to T0 on AMD)
-		PF_T2,  //Levels 3+ (aliased to T0 on AMD)
-	};
+void MOVSS_ST(OpArg arg, X64Reg reg);
+void MOVSD_ST(OpArg arg, X64Reg reg);
+void MOVQ_xmm(X64Reg reg, OpArg arg);
+void MOVQ_xmm_ST(OpArg arg, X64Reg reg);
+void MOVHLPS(X64Reg reg1, X64Reg reg2);
+/* SSE4.1 */
+void INSERTPS(X64Reg reg, OpArg arg, u8 to, u8 from, u8 zero_mask);
+void PEXTRW(X64Reg dest, X64Reg reg, u8 lane);
+/* SSE4.1 */
+void PEXTRW_ST(OpArg dest, X64Reg reg, u8 lane);
+void PEXTRD(OpArg dest, X64Reg reg, u8 lane);
 
-	// Multiplication / division
-	void MUL(int bits, OpArg src); //UNSIGNED
-	void IMUL(int bits, OpArg src); //SIGNED
-	void IMUL(int bits, X64Reg regOp, OpArg src);
-	void IMUL(int bits, X64Reg regOp, OpArg src, OpArg imm);
-	void DIV(int bits, OpArg src);
-	void IDIV(int bits, OpArg src);
+/* AVX2 */
+void VPBROADCASTD(int bits, X64Reg dest, OpArg arg);
+void VPGATHERDD(int bits, X64Reg dest, OpArg arg, X64Reg mask);
 
-	// Shift
-	void ROL(int bits, OpArg dest, OpArg shift);
-	void ROR(int bits, OpArg dest, OpArg shift);
-	void SHL(int bits, OpArg dest, OpArg shift);
-	void SHR(int bits, OpArg dest, OpArg shift);
-	void SAR(int bits, OpArg dest, OpArg shift);
+/* BMI2 */
+void SARX(int bits, X64Reg dest, OpArg arg, X64Reg shift);
+void SHLX(int bits, X64Reg dest, OpArg arg, X64Reg shift);
+void SHRX(int bits, X64Reg dest, OpArg arg, X64Reg shift);
+void RORX(int bits, X64Reg dest, OpArg arg, u8 rotate);
+void PEXT(int bits, X64Reg dest, X64Reg reg, OpArg mask);
+void PDEP(int bits, X64Reg dest, X64Reg reg, OpArg mask);
+/* BMI1: ~reg & arg */
+void ANDN(int bits, X64Reg dest, X64Reg reg, OpArg arg);
 
-	// Bit Test
-	void BT(int bits, OpArg dest, OpArg index);
-
-
-	// Extend EAX into EDX in various ways
-	void CWD(int bits = 16);
-	inline void CDQ() {CWD(32);}
-
-	// Load effective address
-	void LEA(int bits, X64Reg dest, OpArg src);
-
-	// Integer arithmetic
-	void NEG (int bits, OpArg src);
-	void ADD (int bits, const OpArg &a1, const OpArg &a2);
-	void ADC (int bits, const OpArg &a1, const OpArg &a2);
-	void SUB (int bits, const OpArg &a1, const OpArg &a2);
-	void SBB (int bits, const OpArg &a1, const OpArg &a2);
-	void AND (int bits, const OpArg &a1, const OpArg &a2);
-	void CMP (int bits, const OpArg &a1, const OpArg &a2);
-
-	// Bit operations
-	void NOT (int bits, OpArg src);
-	void OR  (int bits, const OpArg &a1, const OpArg &a2);
-	void XOR (int bits, const OpArg &a1, const OpArg &a2);
-	void MOV (int bits, const OpArg &a1, const OpArg &a2);
-	void TEST(int bits, const OpArg &a1, const OpArg &a2);
-
-	// Are these useful at all? Consider removing.
-	void XCHG(int bits, const OpArg &a1, const OpArg &a2);
-
-	// Byte swapping (32 and 64-bit only).
-	void BSWAP(int bits, X64Reg reg);
-
-	// Sign/zero extension
-	void MOVSX(int dbits, int sbits, X64Reg dest, OpArg src); //automatically uses MOVSXD if necessary
-	void MOVZX(int dbits, int sbits, X64Reg dest, OpArg src);
-
-	// Available only on Atom or >= Haswell so far. Test with cpu_info.bMOVBE.
-	void MOVBE(int dbits, const OpArg& dest, const OpArg& src);
-
-	// Available only on AMD >= Phenom or Intel >= Haswell
-	void LZCNT(int bits, X64Reg dest, OpArg src);
-
-	// WARNING - These two take 11-13 cycles and are VectorPath! (AMD64)
-	void STMXCSR(OpArg memloc);
-	void LDMXCSR(OpArg memloc);
-
-	// Prefixes
-	void LOCK();
-
-	// x87
-	enum x87StatusWordBits {
-		x87_InvalidOperation = 0x1,
-		x87_DenormalizedOperand = 0x2,
-		x87_DivisionByZero = 0x4,
-		x87_Overflow = 0x8,
-		x87_Underflow = 0x10,
-		x87_Precision = 0x20,
-		x87_StackFault = 0x40,
-		x87_ErrorSummary = 0x80,
-		x87_C0 = 0x100,
-		x87_C1 = 0x200,
-		x87_C2 = 0x400,
-		x87_TopOfStack = 0x2000 | 0x1000 | 0x800,
-		x87_C3 = 0x4000,
-		x87_FPUBusy = 0x8000,
-	};
-
-
-	// SSE/SSE2: Floating point arithmetic
-	void ADDSS(X64Reg regOp, OpArg arg);
-	void SUBSS(X64Reg regOp, OpArg arg);
-	void MULSS(X64Reg regOp, OpArg arg);
-	void MULSD(X64Reg regOp, OpArg arg);
-	void DIVSS(X64Reg regOp, OpArg arg);
-	void MINSS(X64Reg regOp, OpArg arg);
-	void MINSD(X64Reg regOp, OpArg arg);
-	void MAXSS(X64Reg regOp, OpArg arg);
-	void MAXSD(X64Reg regOp, OpArg arg);
-	void SQRTSS(X64Reg regOp, OpArg arg);
-
-	// SSE/SSE2: Floating point bitwise (yes)
-	void CMPSS(X64Reg regOp, OpArg arg, u8 compare);
-
-	inline void CMPEQSS(X64Reg regOp, OpArg arg) { CMPSS(regOp, arg, CMP_EQ); }
-	inline void CMPLTSS(X64Reg regOp, OpArg arg) { CMPSS(regOp, arg, CMP_LT); }
-	inline void CMPLESS(X64Reg regOp, OpArg arg) { CMPSS(regOp, arg, CMP_LE); }
-	inline void CMPUNORDSS(X64Reg regOp, OpArg arg) { CMPSS(regOp, arg, CMP_UNORD); }
-	inline void CMPNLTSS(X64Reg regOp, OpArg arg) { CMPSS(regOp, arg, CMP_NLT); }
-	inline void CMPORDSS(X64Reg regOp, OpArg arg) { CMPSS(regOp, arg, CMP_ORD); }
-
-	// SSE/SSE2: Floating point packed arithmetic (x4 for float, x2 for double)
-	void ADDPS(X64Reg regOp, OpArg arg);
-	void SUBPS(X64Reg regOp, OpArg arg);
-	void CMPPS(X64Reg regOp, OpArg arg, u8 compare);
-	void MULPS(X64Reg regOp, OpArg arg);
-	void DIVPS(X64Reg regOp, OpArg arg);
-	void MINPS(X64Reg regOp, OpArg arg);
-	void MAXPS(X64Reg regOp, OpArg arg);
-
-
-	// SSE/SSE2: Floating point packed bitwise (x4 for float, x2 for double)
-	void ANDPS(X64Reg regOp, OpArg arg);
-	void ANDNPS(X64Reg regOp, OpArg arg);
-	void ORPS(X64Reg regOp, OpArg arg);
-	void XORPS(X64Reg regOp, OpArg arg);
-
-	// SSE/SSE2: Shuffle components. These are tricky - see Intel documentation.
-	void SHUFPS(X64Reg regOp, OpArg arg, u8 shuffle);
-
-	// TODO: Actually implement
-#if 0
-	// SSE3: Horizontal operations in SIMD registers. Could be useful for various VFPU things like dot products...
-	void ADDSUBPS(X64Reg dest, OpArg src);
-	void ADDSUBPD(X64Reg dest, OpArg src);
-	void HADDPD(X64Reg dest, OpArg src);
-	void HSUBPS(X64Reg dest, OpArg src);
-	void HSUBPD(X64Reg dest, OpArg src);
-
-	// SSE4: Further horizontal operations - dot products. These are weirdly flexible, the arg contains both a read mask and a write "mask".
-	void DPPD(X64Reg dest, OpArg src, u8 arg);
+#ifdef __cplusplus
+}
 #endif
 
-	// SSE4: Insert and extract for floats.
-	// Note: insert from memory or an XMM.
-	void INSERTPS(X64Reg dest, OpArg arg, u8 dstsubreg, u8 srcsubreg = 0, u8 zmask = 0);
+static INLINE void CMPEQSS(X64Reg reg, OpArg arg) { CMPSS(reg, arg, CMP_EQ); }
+static INLINE void CMPLTSS(X64Reg reg, OpArg arg) { CMPSS(reg, arg, CMP_LT); }
+static INLINE void CMPLESS(X64Reg reg, OpArg arg) { CMPSS(reg, arg, CMP_LE); }
+static INLINE void CMPUNORDSS(X64Reg reg, OpArg arg) { CMPSS(reg, arg, CMP_UNORD); }
+static INLINE void CMPNLTSS(X64Reg reg, OpArg arg) { CMPSS(reg, arg, CMP_NLT); }
+static INLINE void CMPORDSS(X64Reg reg, OpArg arg) { CMPSS(reg, arg, CMP_ORD); }
 
-	// SSE4: Further horizontal operations - dot products. These are weirdly flexible, the arg contains both a read mask and a write "mask".
-	void DPPS(X64Reg dest, OpArg arg, u8 mask);
-
-	void UNPCKLPS(X64Reg dest, OpArg src);
-	void UNPCKHPS(X64Reg dest, OpArg src);
-
-	void UCOMISS(X64Reg regOp, OpArg arg);
-
-	// SSE/SSE2: Moves. Use the right data type for your data, in most cases.
-	void MOVAPS(X64Reg regOp, OpArg arg);
-	void MOVAPS(OpArg arg, X64Reg regOp);
-
-	void MOVUPS(X64Reg regOp, OpArg arg);
-	void MOVUPS(OpArg arg, X64Reg regOp);
-
-	void MOVDQA(X64Reg regOp, OpArg arg);
-	void MOVDQA(OpArg arg, X64Reg regOp);
-	void MOVDQU(X64Reg regOp, OpArg arg);
-	void MOVDQU(OpArg arg, X64Reg regOp);
-
-	void MOVSS(X64Reg regOp, OpArg arg);
-	void MOVSD(X64Reg regOp, OpArg arg);
-	void MOVSS(OpArg arg, X64Reg regOp);
-	void MOVSD(OpArg arg, X64Reg regOp);
-
-	void MOVLPS(X64Reg regOp, OpArg arg);
-	void MOVLPS(OpArg arg, X64Reg regOp);
-
-	void MOVHPS(X64Reg regOp, OpArg arg);
-	void MOVHPS(OpArg arg, X64Reg regOp);
-
-	void MOVHLPS(X64Reg regOp1, X64Reg regOp2);
-	void MOVLHPS(X64Reg regOp1, X64Reg regOp2);
-
-	void MOVD_xmm(X64Reg dest, const OpArg &arg);
-	void MOVQ_xmm(X64Reg dest, OpArg arg);
-	void MOVD_xmm(const OpArg &arg, X64Reg src);
-	void MOVQ_xmm(OpArg arg, X64Reg src);
-
-	// SSE3: Some additional moves.
-	void MOVSHDUP(X64Reg regOp1, OpArg arg);
-
-
-
-	void CVTSS2SD(X64Reg dest, OpArg src);
-	void CVTSI2SS(X64Reg dest, OpArg src);
-	void CVTDQ2PS(X64Reg regOp, OpArg arg);
-	void CVTPS2DQ(X64Reg regOp, OpArg arg);
-
-	void CVTTPS2DQ(X64Reg regOp, OpArg arg);
-
-	// Destinations are X64 regs (rax, rbx, ...) for these instructions.
-	void CVTSS2SI(X64Reg xregdest, OpArg src);
-	void CVTSD2SI(X64Reg xregdest, OpArg src);
-	void CVTTSS2SI(X64Reg xregdest, OpArg arg);
-	void CVTTSD2SI(X64Reg xregdest, OpArg arg);
-
-	// SSE2: Packed integer instructions
-	void PACKSSDW(X64Reg dest, OpArg arg);
-	void PACKSSWB(X64Reg dest, OpArg arg);
-	void PACKUSDW(X64Reg dest, OpArg arg);
-	void PACKUSWB(X64Reg dest, OpArg arg);
-
-	void PUNPCKLBW(X64Reg dest, const OpArg &arg);
-	void PUNPCKLWD(X64Reg dest, const OpArg &arg);
-	void PUNPCKLDQ(X64Reg dest, const OpArg &arg);
-	void PUNPCKLQDQ(X64Reg dest, const OpArg &arg);
-
-
-	void PAND(X64Reg dest, OpArg arg);
-	void PANDN(X64Reg dest, OpArg arg);
-	void PXOR(X64Reg dest, OpArg arg);
-	void POR(X64Reg dest, OpArg arg);
-
-	void PADDW(X64Reg dest, OpArg arg);
-	void PADDD(X64Reg dest, OpArg arg);
-
-	void PADDSW(X64Reg dest, OpArg arg);
-	void PADDUSW(X64Reg dest, OpArg arg);
-
-	void PSUBB(X64Reg dest, OpArg arg);
-	void PSUBW(X64Reg dest, OpArg arg);
-	void PSUBD(X64Reg dest, OpArg arg);
-
-	void PSUBUSB(X64Reg dest, OpArg arg);
-	void PSUBUSW(X64Reg dest, OpArg arg);
-
-
-	void PCMPEQW(X64Reg dest, OpArg arg);
-	void PCMPEQD(X64Reg dest, OpArg arg);
-
-	void PCMPGTD(X64Reg dest, OpArg arg);
-
-	void PEXTRW(X64Reg dest, X64Reg arg, u8 subreg);
-	void PINSRW(X64Reg dest, OpArg arg, u8 subreg);
-	void PEXTRW(OpArg dest, X64Reg arg, u8 subreg);
-	void PEXTRD(OpArg dest, X64Reg arg, u8 subreg);
-	void PINSRB(X64Reg dest, OpArg arg, u8 subreg);
-	void PINSRD(X64Reg dest, OpArg arg, u8 subreg);
-
-	void PMADDWD(X64Reg dest, OpArg arg);
-	void PMADDUBSW(X64Reg dest, OpArg arg);
-
-	void PMAXUB(X64Reg dest, OpArg arg);
-	void PMINUB(X64Reg dest, OpArg arg);
-	void PMINSD(X64Reg dest, OpArg arg);
-	void PMAXSD(X64Reg dest, OpArg arg);
-
-	void PSHUFD(X64Reg dest, OpArg arg, u8 shuffle);
-	void PSHUFB(X64Reg dest, OpArg arg);
-
-	void PSHUFLW(X64Reg dest, OpArg arg, u8 shuffle);
-
-	void PSRLW(X64Reg dest, X64Reg reg, int shift);
-	void PSRLW(X64Reg reg, int shift) { PSRLW(reg, reg, shift); }
-	void PSRLD(X64Reg dest, X64Reg reg, int shift);
-	void PSRLD(X64Reg reg, int shift) { PSRLD(reg, reg, shift); }
-	void PSRLDQ(X64Reg dest, X64Reg reg, int shift);
-	void PSRLDQ(X64Reg reg, int shift) { PSRLDQ(reg, reg, shift); }
-	// Note: all values shifted by lowest 64-bit in XMM arg.
-	void PSRLW(X64Reg reg, OpArg arg);
-	// Note: all values shifted by lowest 64-bit in XMM arg.
-	void PSRLD(X64Reg reg, OpArg arg);
-
-	void PSLLW(X64Reg dest, X64Reg reg, int shift);
-	void PSLLW(X64Reg reg, int shift) { PSLLW(reg, reg, shift); }
-	void PSLLD(X64Reg dest, X64Reg reg, int shift);
-	void PSLLD(X64Reg reg, int shift) { PSLLD(reg, reg, shift); }
-	void PSLLDQ(X64Reg dest, X64Reg reg, int shift);
-	void PSLLDQ(X64Reg reg, int shift) { PSLLDQ(reg, reg, shift); }
-	// Note: all values shifted by lowest 64-bit in XMM arg.
-	void PSLLW(X64Reg reg, OpArg arg);
-	// Note: all values shifted by lowest 64-bit in XMM arg.
-	void PSLLD(X64Reg reg, OpArg arg);
-
-	void PSRAW(X64Reg dest, X64Reg reg, int shift);
-	void PSRAW(X64Reg reg, int shift) { PSRAW(reg, reg, shift); }
-	void PSRAD(X64Reg dest, X64Reg reg, int shift);
-	void PSRAD(X64Reg reg, int shift) { PSRAD(reg, reg, shift); }
-	// Note: all values shifted by lowest 64-bit in XMM arg.
-	void PSRAW(X64Reg reg, OpArg arg);
-	// Note: all values shifted by lowest 64-bit in XMM arg.
-	void PSRAD(X64Reg reg, OpArg arg);
-
-	void PMULLW(X64Reg dest, const OpArg &arg);
-	void PMULHUW(X64Reg dest, const OpArg &arg);
-	void PMULUDQ(X64Reg dest, const OpArg &arg);
-
-	// SSE4: integer multiply
-	void PMULLD(X64Reg dest, const OpArg &arg);
-
-	void PMOVSXBD(X64Reg dest, OpArg arg);
-	void PMOVSXWD(X64Reg dest, OpArg arg);
-	void PMOVZXBW(X64Reg dest, OpArg arg);
-	void PMOVZXBD(X64Reg dest, OpArg arg);
-	void PMOVZXWD(X64Reg dest, OpArg arg);
-
-
-	// SSE4: constant blend instructions
-	void PBLENDW(X64Reg dest, OpArg arg, u8 mask);
-	void BLENDPS(X64Reg dest, OpArg arg, u8 mask);
-
-	void ROUNDPS(X64Reg dest, OpArg arg, u8 mode);
-
-
-
-	inline void ROUNDNEARPS(X64Reg dest, OpArg arg) { ROUNDPS(dest, arg, FROUND_NEAREST); }
-	inline void ROUNDFLOORPS(X64Reg dest, OpArg arg) { ROUNDPS(dest, arg, FROUND_FLOOR); }
-	inline void ROUNDCEILPS(X64Reg dest, OpArg arg) { ROUNDPS(dest, arg, FROUND_CEIL); }
-
-
-	// AVX
-	void VADDPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VADDSS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VADDSD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VCMPSS(X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 compare);
-	void VDIVPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VDIVSS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VMAXSS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VMINSS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VMULPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VMULSS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VMULSD(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VSUBPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VSUBSS(X64Reg regOp1, X64Reg regOp2, OpArg arg);
-
-	void VBLENDPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg, u8 mask);
-
-	void VANDPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VXORPS(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-
-	void VPACKSSDW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-
-	void VPADDW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPCMPGTD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPMULLW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSUBUSW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-
-	void VPSLLDQ(int bits, X64Reg regOp2, X64Reg arg, u8 shift);
-	void VPSLLW(int bits, X64Reg regOp2, X64Reg arg, u8 shift);
-	void VPSLLW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSLLD(int bits, X64Reg regOp2, X64Reg arg, u8 shift);
-	void VPSLLD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSRAW(int bits, X64Reg regOp2, X64Reg arg, u8 shift);
-	void VPSRAW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSRAD(int bits, X64Reg regOp2, X64Reg arg, u8 shift);
-	void VPSRAD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSRLDQ(int bits, X64Reg regOp2, X64Reg arg, u8 shift);
-	void VPSRLW(int bits, X64Reg regOp2, X64Reg arg, u8 shift);
-	void VPSRLW(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void VPSRLD(int bits, X64Reg regOp2, X64Reg arg, u8 shift);
-	void VPSRLD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-
-	void VPERMILPS(int bits, X64Reg dest, X64Reg src, OpArg mask);
-	void VPERMILPS(int bits, X64Reg dest, OpArg src, u8 mask);
-
-
-
-
-	void VPBROADCASTD(int bits, X64Reg regOp1, OpArg arg);
-
-
-	void VPGATHERDD(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2);
-
-	void VPSRLVD(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-
-
-	// VEX GPR instructions
-	void SARX(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2);
-	void SHLX(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2);
-	void SHRX(int bits, X64Reg regOp1, OpArg arg, X64Reg regOp2);
-	void RORX(int bits, X64Reg regOp, OpArg arg, u8 rotate);
-	void PEXT(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void PDEP(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-	void ANDN(int bits, X64Reg regOp1, X64Reg regOp2, OpArg arg);
-
-	// Utility functions
-	// The difference between this and CALL is that this aligns the stack
-	// where appropriate.
-	void ABI_CallFunction(const void *func);
-	template <typename T>
-	void ABI_CallFunction(T (*func)()) {
-		ABI_CallFunction((const void *)func);
-	}
-
-	void ABI_CallFunction(const u8 *func) {
-		ABI_CallFunction((const void *)func);
-	}
-	void ABI_CallFunctionC16(const void *func, u16 param1);
-	void ABI_CallFunctionCC16(const void *func, u32 param1, u16 param2);
-
-
-	// These only support u32 parameters, but that's enough for a lot of uses.
-	// These will destroy the 1 or 2 first "parameter regs".
-	void ABI_CallFunctionC(const void *func, u32 param1);
-	void ABI_CallFunctionCC(const void *func, u32 param1, u32 param2);
-	void ABI_CallFunctionCCC(const void *func, u32 param1, u32 param2, u32 param3);
-	void ABI_CallFunctionCCP(const void *func, u32 param1, u32 param2, void *param3);
-	void ABI_CallFunctionCCCP(const void *func, u32 param1, u32 param2, u32 param3, void *param4);
-	void ABI_CallFunctionP(const void *func, void *param1);
-	void ABI_CallFunctionPA(const void *func, void *param1, const Gen::OpArg &arg2);
-	void ABI_CallFunctionPAA(const void *func, void *param1, const Gen::OpArg &arg2, const Gen::OpArg &arg3);
-	void ABI_CallFunctionPPC(const void *func, void *param1, void *param2, u32 param3);
-	void ABI_CallFunctionAC(const void *func, const Gen::OpArg &arg1, u32 param2);
-	void ABI_CallFunctionACC(const void *func, const Gen::OpArg &arg1, u32 param2, u32 param3);
-	void ABI_CallFunctionA(const void *func, const Gen::OpArg &arg1);
-	void ABI_CallFunctionAA(const void *func, const Gen::OpArg &arg1, const Gen::OpArg &arg2);
-
-	// Pass a register as a parameter.
-	void ABI_CallFunctionR(const void *func, X64Reg reg1);
-	void ABI_CallFunctionRR(const void *func, X64Reg reg1, X64Reg reg2);
-
-	template <typename Tr, typename T1>
-	void ABI_CallFunctionC(Tr (*func)(T1), u32 param1) {
-		ABI_CallFunctionC((const void *)func, param1);
-	}
-
-	// A function that doesn't have any control over what it will do to regs,
-	// such as the dispatcher, should be surrounded by these.
-	void ABI_PushAllCalleeSavedRegsAndAdjustStack();
-	void ABI_PopAllCalleeSavedRegsAndAdjustStack();
-
-	// A function that doesn't know anything about it's surroundings, should
-	// be surrounded by these to establish a safe environment, where it can roam free.
-	// An example is a backpatch injected function.
-	void ABI_PushAllCallerSavedRegsAndAdjustStack();
-	void ABI_PopAllCallerSavedRegsAndAdjustStack();
-
-	unsigned int ABI_GetAlignedFrameSize(unsigned int frameSize);
-	void ABI_AlignStack(unsigned int frameSize);
-	void ABI_RestoreStack(unsigned int frameSize);
-
-
-	#if PPSSPP_ARCH(X86)
-	inline int ABI_GetNumXMMRegs() { return 8; }
-	#else
-	inline int ABI_GetNumXMMRegs() { return 16; }
-	#endif
-};  // class XEmitter
-
-
-// Everything that needs to generate X86 code should inherit from this.
-// You get memory management for free, plus, you can use all the MOV etc functions without
-// having to prefix them with gen-> or something similar.
-
-class XCodeBlock : public CodeBlock<XEmitter> {
-public:
-	void PoisonMemory(int offset) override;
-	bool RipAccessible(const void *ptr) const {
-		// For debugging
-		// return false;
-#if PPSSPP_ARCH(X86)
-		return true;
-#else
-		ptrdiff_t diff = GetCodePtr() - (const uint8_t *)ptr;
-		return diff > -0x7FFFFFE0 && diff < 0x7FFFFFE0;
 #endif
-	}
-};
-
-}  // namespace

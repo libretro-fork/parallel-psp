@@ -1,271 +1,81 @@
-// Copyright (c) 2012- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
 
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
+/* The jit for x86: compiles the guest's code straight to that of the CPU, block by block. */
 
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
-
-// TODO: Implement https://github.com/dolphin-emu/dolphin/pull/1025/commits/b597ec3e081a289d9ac782586617a876535183d6 .
-
-#pragma once
-
-#include "Common/CommonTypes.h"
-#include "Common/Thunk.h"
-#include "Common/x64Emitter.h"
+#ifndef CORE_MIPS_X86_JIT_H
+#define CORE_MIPS_X86_JIT_H
 
 #include "Common/x64Emitter.h"
-#include "Core/MIPS/JitCommon/JitBlockCache.h"
+#include "Core/MIPS/JitCommon/JitCommon.h"
 #include "Core/MIPS/JitCommon/JitState.h"
-#include "Core/MIPS/JitCommon/JitNative.h"
-#include "Core/MIPS/x86/JitSafeMem.h"
-#include "Core/MIPS/x86/RegCache.h"
-#include "Core/MIPS/x86/RegCacheFPU.h"
+#include "Core/MIPS/MIPSTables.h"
 
-struct PointerWrap;
-
-namespace MIPSComp {
-
-struct RegCacheState {
-	GPRRegCacheState gpr;
-	FPURegCacheState fpr;
-};
-
-class Jit : public Gen::XCodeBlock, public BlockJit {
-public:
-	Jit();
-	~Jit();
-
-	// Compiled ops should ignore delay slots
-	// the compiler will take care of them by itself
-	// OR NOT
-	void Comp_Generic(MIPSOpcode op) override;
-
-	void RunLoop() override;
-
-	void Compile(u32 em_address) override;	// Compiles a block at current MIPS PC
-	void DoJit(u32 em_address, JitBlock *b);
-
-	const u8 *GetCrashHandler() const override { return crashHandler; }
-	bool CodeInRange(const u8 *ptr) const override { return IsInSpace(ptr); }
-	bool DescribeCodePtr(const u8 *ptr, std::string &name) override;
-
-	void Comp_ReplacementFunc(MIPSOpcode op) override;
-
-	// Ops
-	void Comp_ITypeMem(MIPSOpcode op) override;
-	void Comp_StoreSync(MIPSOpcode op) override;
-	void Comp_Cache(MIPSOpcode op) override;
-
-	void Comp_RelBranch(MIPSOpcode op) override;
-	void Comp_RelBranchRI(MIPSOpcode op) override;
-	void Comp_FPUBranch(MIPSOpcode op) override;
-	void Comp_FPULS(MIPSOpcode op) override;
-	void Comp_FPUComp(MIPSOpcode op) override;
-	void Comp_Jump(MIPSOpcode op) override;
-	void Comp_JumpReg(MIPSOpcode op) override;
-	void Comp_Syscall(MIPSOpcode op) override;
-	void Comp_Break(MIPSOpcode op) override;
-
-	void Comp_IType(MIPSOpcode op) override;
-	void Comp_RType2(MIPSOpcode op) override;
-	void Comp_RType3(MIPSOpcode op) override;
-	void Comp_ShiftType(MIPSOpcode op) override;
-	void Comp_Allegrex(MIPSOpcode op) override;
-	void Comp_Allegrex2(MIPSOpcode op) override;
-	void Comp_VBranch(MIPSOpcode op) override;
-	void Comp_MulDivType(MIPSOpcode op) override;
-	void Comp_Special3(MIPSOpcode op) override;
-
-	void Comp_FPU3op(MIPSOpcode op) override;
-	void Comp_FPU2op(MIPSOpcode op) override;
-	void Comp_mxc1(MIPSOpcode op) override;
-
-	void Comp_SV(MIPSOpcode op) override;
-	void Comp_SVQ(MIPSOpcode op) override;
-	void Comp_VPFX(MIPSOpcode op) override;
-	void Comp_VVectorInit(MIPSOpcode op) override;
-	void Comp_VMatrixInit(MIPSOpcode op) override;
-	void Comp_VDot(MIPSOpcode op) override;
-	void Comp_VecDo3(MIPSOpcode op) override;
-	void Comp_VV2Op(MIPSOpcode op) override;
-	void Comp_Mftv(MIPSOpcode op) override;
-	void Comp_Vmfvc(MIPSOpcode op) override;
-	void Comp_Vmtvc(MIPSOpcode op) override;
-	void Comp_Vmmov(MIPSOpcode op) override;
-	void Comp_VScl(MIPSOpcode op) override;
-	void Comp_Vmmul(MIPSOpcode op) override;
-	void Comp_Vmscl(MIPSOpcode op) override;
-	void Comp_Vtfm(MIPSOpcode op) override;
-	void Comp_VHdp(MIPSOpcode op) override;
-	void Comp_VCrs(MIPSOpcode op) override;
-	void Comp_VDet(MIPSOpcode op) override;
-	void Comp_Vi2x(MIPSOpcode op) override;
-	void Comp_Vx2i(MIPSOpcode op) override;
-	void Comp_Vf2i(MIPSOpcode op) override;
-	void Comp_Vi2f(MIPSOpcode op) override;
-	void Comp_Vh2f(MIPSOpcode op) override;
-	void Comp_Vcst(MIPSOpcode op) override;
-	void Comp_Vhoriz(MIPSOpcode op) override;
-	void Comp_VRot(MIPSOpcode op) override;
-	void Comp_VIdt(MIPSOpcode op) override;
-	void Comp_Vcmp(MIPSOpcode op) override;
-	void Comp_Vcmov(MIPSOpcode op) override;
-	void Comp_Viim(MIPSOpcode op) override;
-	void Comp_Vfim(MIPSOpcode op) override;
-	void Comp_VCrossQuat(MIPSOpcode op) override;
-	void Comp_Vsgn(MIPSOpcode op) override;
-	void Comp_Vocp(MIPSOpcode op) override;
-	void Comp_ColorConv(MIPSOpcode op) override;
-	void Comp_Vbfy(MIPSOpcode op) override;
-
-	void ApplyPrefixST(u8 *vregs, u32 prefix, VectorSize sz);
-	void ApplyPrefixD(const u8 *vregs, VectorSize sz);
-	void GetVectorRegsPrefixS(u8 *regs, VectorSize sz, int vectorReg) {
-		GetVectorRegs(regs, sz, vectorReg);
-		ApplyPrefixST(regs, js.prefixS, sz);
-	}
-	void GetVectorRegsPrefixT(u8 *regs, VectorSize sz, int vectorReg) {
-		GetVectorRegs(regs, sz, vectorReg);
-		ApplyPrefixST(regs, js.prefixT, sz);
-	}
-	void GetVectorRegsPrefixD(u8 *regs, VectorSize sz, int vectorReg);
-
-	void RestoreRoundingMode(bool force = false);
-	void ApplyRoundingMode(bool force = false);
-	void UpdateRoundingMode(u32 fcr31 = -1);
-
-	void ClearCache() override;
-
-	void LinkBlock(u8 *exitPoint, const u8 *checkedEntry) override;
-	void UnlinkBlock(const u8 *checkedEntry, u32 originalAddress) override;
-
-private:
-	void GenerateFixedCode(JitOptions &jo);
-	void GetStateAndFlushAll(RegCacheState &state);
-	void RestoreState(const RegCacheState& state);
-	void FlushAll();
-	void FlushPrefixV();
-	void WriteDowncount(int offset = 0);
-
-	// See CompileDelaySlotFlags for flags.
-	void CompileDelaySlot(int flags, RegCacheState *state = NULL);
-	void CompileDelaySlot(int flags, RegCacheState &state) {
-		CompileDelaySlot(flags, &state);
-	}
-
-	void WriteExit(u32 destination, int exit_num);
-	void WriteExitDestInReg(Gen::X64Reg reg);
-
-//	void WriteRfiExitDestInEAX();
-	void WriteSyscallExit();
-
-	// Utility compilation functions
-	void BranchFPFlag(MIPSOpcode op, Gen::CCFlags cc, bool likely);
-	void BranchVFPUFlag(MIPSOpcode op, Gen::CCFlags cc, bool likely);
-	void BranchRSZeroComp(MIPSOpcode op, Gen::CCFlags cc, bool andLink, bool likely);
-	void BranchRSRTComp(MIPSOpcode op, Gen::CCFlags cc, bool likely);
-	void BranchLog(MIPSOpcode op);
-	void BranchLogExit(MIPSOpcode op, u32 dest, bool useEAX);
-
-	// Utilities to reduce duplicated code
-	void CompImmLogic(MIPSOpcode op, void (XEmitter::*arith)(int, const Gen::OpArg &, const Gen::OpArg &));
-	void CompTriArith(MIPSOpcode op, void (XEmitter::*arith)(int, const Gen::OpArg &, const Gen::OpArg &), u32 (*doImm)(const u32, const u32), bool invertResult = false);
-	void CompShiftImm(MIPSOpcode op, void (XEmitter::*shift)(int, Gen::OpArg, Gen::OpArg), u32 (*doImm)(const u32, const u32));
-	void CompShiftVar(MIPSOpcode op, void (XEmitter::*shift)(int, Gen::OpArg, Gen::OpArg), u32 (*doImm)(const u32, const u32));
-	void CompITypeMemRead(MIPSOpcode op, u32 bits, void (XEmitter::*mov)(int, int, Gen::X64Reg, Gen::OpArg), const void *safeFunc);
-	template <typename T>
-	void CompITypeMemRead(MIPSOpcode op, u32 bits, void (XEmitter::*mov)(int, int, Gen::X64Reg, Gen::OpArg), T (*safeFunc)(u32 addr)) {
-		CompITypeMemRead(op, bits, mov, (const void *)safeFunc);
-	}
-	void CompITypeMemWrite(MIPSOpcode op, u32 bits, const void *safeFunc, bool makeRTWritable = false);
-	template <typename T>
-	void CompITypeMemWrite(MIPSOpcode op, u32 bits, void (*safeFunc)(T val, u32 addr)) {
-		CompITypeMemWrite(op, bits, (const void *)safeFunc);
-	}
-	void CompITypeMemUnpairedLR(MIPSOpcode op, bool isStore);
-	void CompITypeMemUnpairedLRInner(MIPSOpcode op, Gen::X64Reg shiftReg);
-	void CompBranchExits(Gen::CCFlags cc, u32 targetAddr, u32 notTakenAddr, const BranchInfo &branchInfo);
-	void CompBranchExit(bool taken, u32 targetAddr, u32 notTakenAddr, const BranchInfo &branchInfo);
-	static Gen::CCFlags SwapCCFlag(Gen::CCFlags flag);
-
-	void CopyFPReg(Gen::X64Reg dst, Gen::OpArg src);
-	void CompFPTriArith(MIPSOpcode op, void (XEmitter::*arith)(Gen::X64Reg reg, Gen::OpArg), bool orderMatters);
-	void CompFPComp(int lhs, int rhs, u8 compare, bool allowNaN = false);
-	void CompVrotShuffle(u8 *dregs, int imm, int n, bool negSin);
-
-	void CallProtectedFunction(const void *func, const Gen::OpArg &arg1);
-	void CallProtectedFunction(const void *func, const Gen::OpArg &arg1, const Gen::OpArg &arg2);
-	void CallProtectedFunction(const void *func, const Gen::OpArg &arg1, const u32 arg2);
-	void CallProtectedFunction(const void *func, const u32 arg1, const u32 arg2);
-#if PPSSPP_ARCH(AMD64)
-	// A lighter CallProtectedFunction for a function that leaves MXCSR alone: saves only the
-	// caller-saved registers the caches are using. Set up the arguments first - the argument
-	// registers are never cached.
-	void CallProtectedLeaf(const void *func);
+#ifdef __cplusplus
+extern "C" {
 #endif
 
-	template <typename Tr, typename T1>
-	void CallProtectedFunction(Tr (*func)(T1), const Gen::OpArg &arg1) {
-		CallProtectedFunction((const void *)func, arg1);
-	}
+extern JitState x86_js;
+extern JitOptions x86_jo;
 
-	template <typename Tr, typename T1, typename T2>
-	void CallProtectedFunction(Tr (*func)(T1, T2), const Gen::OpArg &arg1, const Gen::OpArg &arg2) {
-		CallProtectedFunction((const void *)func, arg1, arg2);
-	}
+/* The guest's instructions, by COMPILE_* */
+#define X(name) void x86_comp_##name(void *jit, u32 op);
+COMPILE_LIST(X)
+#undef X
 
-	template <typename Tr, typename T1, typename T2>
-	void CallProtectedFunction(Tr(*func)(T1, T2), const Gen::OpArg &arg1, const u32 arg2) {
-		CallProtectedFunction((const void *)func, arg1, arg2);
-	}
+/* What the functions of the instructions share */
 
-	template <typename Tr, typename T1, typename T2>
-	void CallProtectedFunction(Tr(*func)(T1, T2), const u32 arg1, const u32 arg2) {
-		CallProtectedFunction((const void *)func, arg1, arg2);
-	}
+/* Everything back to the state in memory */
+void x86_flush_all(void);
+/* Only the VFPU's prefixes */
+void x86_flush_prefixes(void);
+/* offset: more cycles than were counted */
+void x86_write_downcount(int offset);
+/* To the host's mode, before calls of its functions, and back. force: also if the game never set another */
+void x86_restore_rounding(bool force);
+void x86_apply_rounding(bool force);
+/* fcr31: what it's set to, 0xFFFFFFFF if that's not known */
+void x86_update_rounding(u32 fcr31);
 
-	bool PredictTakeBranch(u32 targetAddr, bool likely);
-	bool IsAtDispatchFetch(const u8 *codePtr) const override {
-		return codePtr == dispatcherFetch;
-	}
+/* flags: DELAYSLOT_* */
+void x86_compile_delay_slot(int flags);
+/* The next instruction was compiled along with this one. */
+void x86_eat_instruction(u32 op);
 
-	void SaveFlags();
-	void LoadFlags();
+/* The end of a block. The state has to be in memory. */
+void x86_write_exit(u32 destination, int exit_num);
+void x86_write_exit_reg(X64Reg reg);
+void x86_write_syscall_exit(void);
 
-	GPRRegCache gpr;
-	FPURegCache fpr;
+/* A call that leaves the registers as they are, for a function that leaves MXCSR alone. Its parameters are set up
+ * already, their registers are never in use. */
+void x86_call_leaf(const void *func);
 
-	ThunkManager thunks;
-	JitSafeMemFuncs safeMemFuncs;
+/* For the operands the other way round */
+CCFlags x86_swap_cc(CCFlags cc);
 
-	const u8 *enterDispatcher;
+#ifdef __cplusplus
+}
+#endif
 
-	const u8 *outerLoop;
-	const u8 *dispatcher;
-	const u8 *dispatcherCheckCoreState;
-	const u8 *dispatcherNoCheck;
-	const u8 *dispatcherInEAXNoCheck;
-	const u8 *dispatcherFetch;
+/* For what SSE instructions read from memory */
+#define ALIGNED16_CONST(type, name) CODE_ALIGNED16(const type, name)
 
-	const u8 *restoreRoundingMode;
-	const u8 *applyRoundingMode;
+#define COMP_GENERIC(op) x86_comp_Generic(NULL, op)
 
-	const u8 *endOfPregeneratedCode;
-
-	const u8 *crashHandler;
-
-	friend class JitSafeMem;
-	friend class JitSafeMemFuncs;
-};
-
-}	// namespace MIPSComp
+#endif

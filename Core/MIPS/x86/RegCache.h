@@ -1,131 +1,112 @@
-// Copyright (c) 2012- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
 
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
+/* The guest's integer registers in those of the CPU, while a block is compiled */
 
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
+#ifndef CORE_MIPS_X86_REGCACHE_H
+#define CORE_MIPS_X86_REGCACHE_H
 
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
-
-#pragma once
-
+#include <stddef.h>
 #include "ppsspp_config.h"
 #include "Common/x64Emitter.h"
-#include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/JitCommon/JitState.h"
+#include "Core/MIPS/MIPSC.h"
 
-namespace X64JitConstants {
+/* The first of the FPU's registers, from where a displacement of 8 bits reaches the integer registers too */
 #if PPSSPP_ARCH(AMD64)
-	const Gen::X64Reg MEMBASEREG = Gen::RBX;
-	const Gen::X64Reg CTXREG = Gen::R14;
-	const Gen::X64Reg JITBASEREG = Gen::R15;
+#define MEMBASEREG RBX
+#define CTXREG R14
+#define JITBASEREG R15
+#define NUM_X_REGS 16
 #else
-	const Gen::X64Reg CTXREG = Gen::EBP;
+#define CTXREG EBP
+#define NUM_X_REGS 8
 #endif
 
-		// This must be one of EAX, EBX, ECX, EDX as they have 8-bit subregisters.
-	const Gen::X64Reg TEMPREG = Gen::EAX;
-	const int NUM_MIPS_GPRS = 36;
+/* Scratch for everyone, and one that has 8-bit parts */
+#define TEMPREG EAX
 
-#if PPSSPP_ARCH(AMD64)
-	const u32 NUM_X_REGS = 16;
-#elif PPSSPP_ARCH(X86)
-	const u32 NUM_X_REGS = 8;
-#endif
-}
+#define NUM_MIPS_GPRS 36
 
-struct MIPSCachedReg {
-	Gen::OpArg location;
-	bool away;  // value not in source register
+#define MIPSSTATE_VAR(x) MDisp(CTXREG, (int)(offsetof(MIPSState, x) - offsetof(MIPSState, f[0])))
+/* The one that many further on */
+#define MIPSSTATE_VAR_ELEM32(x, i) MDisp(CTXREG, (int)(offsetof(MIPSState, x) - offsetof(MIPSState, f[0]) + (i) * 4))
+
+typedef struct MIPSCachedReg
+{
+	OpArg location;
+	bool away; /* not where it is at home, in the state */
 	bool locked;
-};
+} MIPSCachedReg;
 
-struct X64CachedReg {
-	MIPSGPReg mipsReg;
+typedef struct X64CachedReg
+{
+	int mipsReg;
 	bool dirty;
 	bool free;
 	bool allocLocked;
-};
+} X64CachedReg;
 
-struct GPRRegCacheState {
-	MIPSCachedReg regs[X64JitConstants::NUM_MIPS_GPRS];
-	X64CachedReg xregs[X64JitConstants::NUM_X_REGS];
-};
-
-class GPRRegCache
+typedef struct GPRRegCache
 {
-public:
-	GPRRegCache();
-	~GPRRegCache() {}
-	void Start(MIPSState *mipsState, JitState *js, JitOptions *jo);
+	MIPSCachedReg regs[NUM_MIPS_GPRS];
+	X64CachedReg xregs[NUM_X_REGS];
+} GPRRegCache;
 
-	void DiscardRegContentsIfCached(MIPSGPReg preg);
-	void DiscardR(MIPSGPReg preg);
-	void SetEmitter(Gen::XEmitter *emitter) {emit = emitter;}
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-	void FlushR(Gen::X64Reg reg); 
-	void FlushLockX(Gen::X64Reg reg) {
-		FlushR(reg);
-		LockX(reg);
-	}
-	void FlushLockX(Gen::X64Reg reg1, Gen::X64Reg reg2) {
-		FlushR(reg1); FlushR(reg2);
-		LockX(reg1); LockX(reg2);
-	}
-	void Flush();
-	void FlushBeforeCall();
+/* Save and restore it by assignment. */
+extern GPRRegCache gpr;
 
-	void KillImmediate(MIPSGPReg preg, bool doLoad, bool makeDirty);
+/* At the start of a block */
+void gpr_start(void);
 
-	void MapReg(MIPSGPReg preg, bool doLoad = true, bool makeDirty = true);
-	void StoreFromRegister(MIPSGPReg preg);
+/* Forget what they are, which won't be read again. */
+void gpr_discard(int preg);
+/* Memory has it afterwards. */
+void gpr_flush(void);
+/* These registers of the CPU are free, and stay that way. The second can be INVALID_REG. */
+void gpr_flush_lock_x(X64Reg reg1, X64Reg reg2);
+void gpr_store(int preg);
 
-	const Gen::OpArg &R(MIPSGPReg preg) const {return regs[preg].location;}
-	Gen::X64Reg RX(MIPSGPReg preg) const
-	{
-		if (regs[preg].away && regs[preg].location.IsSimpleReg()) 
-			return regs[preg].location.GetSimpleReg(); 
-		return (Gen::X64Reg)-1;
-	}
-	Gen::OpArg GetDefaultLocation(MIPSGPReg reg) const;
+void gpr_map(int preg, bool load, bool dirty);
+/* Not a constant, a register or memory */
+void gpr_kill_imm(int preg, bool load, bool dirty);
+void gpr_set_imm(int preg, u32 value);
 
-	// Register locking.
-	void Lock(MIPSGPReg p1, MIPSGPReg p2 = MIPS_REG_INVALID, MIPSGPReg p3 = MIPS_REG_INVALID, MIPSGPReg p4 = MIPS_REG_INVALID);
-	void LockX(int x1, int x2=0xff, int x3=0xff, int x4=0xff);
-	void UnlockAll();
-	void UnlockAllX();
+/* Locked ones aren't spilled. Those that aren't needed are MIPS_REG_INVALID. */
+void gpr_lock(int p1, int p2, int p3);
+void gpr_unlock_all(void);
+void gpr_unlock_all_x(void);
 
-	void SetImm(MIPSGPReg preg, u32 immValue);
-	bool IsImm(MIPSGPReg preg) const;
-	u32 GetImm(MIPSGPReg preg) const;
+#ifdef __cplusplus
+}
+#endif
 
-	void GetState(GPRRegCacheState &state) const;
-	void RestoreState(const GPRRegCacheState& state);
+/* Where it is */
+static INLINE OpArg gpr_R(int preg) { return gpr.regs[preg].location; }
+/* The register it is in, INVALID_REG if it's in none */
+static INLINE X64Reg gpr_RX(int preg) { return gpr.regs[preg].away ? op_reg(gpr.regs[preg].location) : INVALID_REG; }
+/* $zr always is one. */
+static INLINE bool gpr_is_imm(int preg) { return op_is_imm(gpr.regs[preg].location); }
+static INLINE u32 gpr_get_imm(int preg) { return preg == MIPS_REG_ZERO ? 0 : (u32)gpr.regs[preg].location.offset; }
+/* It has a register of the guest, or is locked. */
+static INLINE bool gpr_x_in_use(X64Reg reg) { return !gpr.xregs[reg].free || gpr.xregs[reg].allocLocked; }
 
-	// Whether the register holds something the cache cares about: a MIPS register or a locked temp.
-	bool IsXRegInUse(Gen::X64Reg reg) const {
-		return !xregs[reg].free || xregs[reg].allocLocked;
-	}
-
-	MIPSState *mips_ = nullptr;
-
-private:
-	Gen::X64Reg GetFreeXReg();
-	Gen::X64Reg FindBestToSpill(bool unusedOnly, bool *clobbered);
-	const Gen::X64Reg *GetAllocationOrder(int &count);
-
-	MIPSCachedReg regs[X64JitConstants::NUM_MIPS_GPRS]{};
-	X64CachedReg xregs[X64JitConstants::NUM_X_REGS]{};
-
-	Gen::XEmitter *emit = nullptr;
-	JitState *js_;
-	JitOptions *jo_;
-};
+#endif

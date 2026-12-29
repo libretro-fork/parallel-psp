@@ -906,7 +906,7 @@ void PixelJitCache::Compile(const PixelFuncID &id) {
 	}
 
 #if PPSSPP_ARCH(AMD64) && !PPSSPP_PLATFORM(UWP)
-	addresses_[id] = GetCodePointer();
+	addresses_[id] = GetCodePtr();
 	SingleFunc func = CompileSingle(id);
 	cache_.Insert(std::hash<PixelFuncID>()(id), func);
 #endif

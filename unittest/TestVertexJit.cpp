@@ -1085,7 +1085,10 @@ static bool TestVertexJitFarAway() {
 		}
 	}
 	VertexDecoderJitCache *cache = new VertexDecoderJitCache();
-	const bool isFar = !cache->RipAccessible(&here);
+	// Measured from where the code goes
+	cache->BeginWrite(64);
+	const bool isFar = !RipAccessible(&here);
+	cache->EndWrite();
 	delete cache;
 	const bool pass = TestVertexJitMatchesSteps();
 	for (void *piece : taken) {

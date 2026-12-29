@@ -1535,7 +1535,7 @@ int VertexDecoder::ToString(char *buf, int bufSize, bool spaces) const {
 
 	if (!spaces) {
 		size_t len = strlen(start);
-		for (int i = 0; i < len; i++) {
+		for (size_t i = 0; i < len; i++) {
 			if (start[i] == ' ')
 				start[i] = '_';
 		}
@@ -1555,14 +1555,7 @@ VertexDecoderJitCache::VertexDecoderJitCache()
 	// 256k should be enough.
 	AllocCodeSpace(1024 * 64 * 4);
 
-	// Add some random code to "help" MSVC's buggy disassembler :(
-#if defined(_WIN32) && (PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64))
-	using namespace Gen;
-	for (int i = 0; i < 100; i++) {
-		MOV(32, R(EAX), R(EBX));
-		RET();
-	}
-#elif PPSSPP_ARCH(ARM)
+#if PPSSPP_ARCH(ARM)
 	BKPT(0);
 	BKPT(0);
 #endif

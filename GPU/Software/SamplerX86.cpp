@@ -19,14 +19,14 @@
 #if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
 
 #include "Common/Math/SIMDHeaders.h"
-#include "Common/x64Emitter.h"
+#include "Common/x64CodeBlock.h"
 #include "Common/BitScan.h"
 #include "Common/CPUDetect.h"
+#include "Common/Log.h"
 #include "GPU/GPUState.h"
 #include "GPU/Software/Sampler.h"
 #include "GPU/ge_constants.h"
 
-using namespace Gen;
 using namespace Rasterizer;
 
 namespace Sampler {
@@ -346,7 +346,7 @@ NearestFunc SamplerJitCache::CompileNearest(const SamplerID &id) {
 
 		// Okay, now sum and divide by 16 (which is what the fraction maxed at.)
 		PADDW(XMM0, R(color1Reg));
-		PSRLW(XMM0, 4);
+		PSRLW_I(XMM0, 4);
 
 		// And now we're done with color1Reg/VEC_RESULT1.
 		regCache_.Unlock(color1Reg, RegCache::VEC_RESULT1);
@@ -469,7 +469,7 @@ LinearFunc SamplerJitCache::CompileLinear(const SamplerID &id) {
 	EndWrite();
 
 	// Now the actual linear func, which is exposed externally.
-	const u8 *linearResetPos = GetCodePointer();
+	const u8 *linearResetPos = GetCodePtr();
 
 	regCache_.SetupABI({
 		RegCache::VEC_ARG_S,
@@ -629,10 +629,10 @@ LinearFunc SamplerJitCache::CompileLinear(const SamplerID &id) {
 			PEXTRD(R(uArgReg), uReg, off / 4);
 			PEXTRD(R(vArgReg), vReg, off / 4);
 		} else {
-			MOVD_xmm(R(uArgReg), uReg);
-			MOVD_xmm(R(vArgReg), vReg);
-			PSRLDQ(uReg, 4);
-			PSRLDQ(vReg, 4);
+			MOVD_xmm_ST(R(uArgReg), uReg);
+			MOVD_xmm_ST(R(vArgReg), vReg);
+			PSRLDQ_I(uReg, 4);
+			PSRLDQ_I(vReg, 4);
 		}
 		regCache_.Unlock(uReg, level1 ? RegCache::VEC_U1 : RegCache::VEC_ARG_U);
 		regCache_.Unlock(vReg, level1 ? RegCache::VEC_V1 : RegCache::VEC_ARG_V);
@@ -641,8 +641,8 @@ LinearFunc SamplerJitCache::CompileLinear(const SamplerID &id) {
 		if (cpu_info.bSSE4_1) {
 			PEXTRD(R(srcArgReg), indexReg, off / 4);
 		} else {
-			MOVD_xmm(R(srcArgReg), indexReg);
-			PSRLDQ(indexReg, 4);
+			MOVD_xmm_ST(R(srcArgReg), indexReg);
+			PSRLDQ_I(indexReg, 4);
 		}
 		regCache_.Unlock(indexReg, level1 ? RegCache::VEC_INDEX1 : RegCache::VEC_INDEX);
 
@@ -664,7 +664,7 @@ LinearFunc SamplerJitCache::CompileLinear(const SamplerID &id) {
 		} else {
 			X64Reg tempReg = regCache_.Alloc(RegCache::VEC_TEMP0);
 			MOVD_xmm(tempReg, R(resultReg));
-			PSLLDQ(tempReg, off);
+			PSLLDQ_I(tempReg, off);
 			POR(vecResultReg, R(tempReg));
 			regCache_.Release(tempReg, RegCache::VEC_TEMP0);
 		}
@@ -775,7 +775,7 @@ LinearFunc SamplerJitCache::CompileLinear(const SamplerID &id) {
 
 		// Okay, now sum and divide by 16 (which is what the fraction maxed at.)
 		PADDW(XMM0, R(color1Reg));
-		PSRLW(XMM0, 4);
+		PSRLW_I(XMM0, 4);
 
 		// And now we're done with color1Reg/VEC_RESULT1.
 		regCache_.Unlock(color1Reg, RegCache::VEC_RESULT1);
@@ -824,9 +824,9 @@ void SamplerJitCache::WriteConstantPool(const SamplerID &id) {
 	if (const10Low_ == nullptr) {
 		const10Low_ = AlignCode16();
 		for (int i = 0; i < 4; ++i)
-			Write16(0x10);
+			code_write16(0x10);
 		for (int i = 0; i < 4; ++i)
-			Write16(0);
+			code_write16(0);
 	}
 
 	WriteSimpleConst4x32(constOnes32_, 1);
@@ -836,12 +836,12 @@ void SamplerJitCache::WriteConstantPool(const SamplerID &id) {
 
 	if (constUNext_ == nullptr) {
 		constUNext_ = AlignCode16();
-		Write32(0); Write32(1); Write32(0); Write32(1);
+		code_write32(0); code_write32(1); code_write32(0); code_write32(1);
 	}
 
 	if (constVNext_ == nullptr) {
 		constVNext_ = AlignCode16();
-		Write32(0); Write32(0); Write32(1); Write32(1);
+		code_write32(0); code_write32(0); code_write32(1); code_write32(1);
 	}
 
 	WriteSimpleConst4x32(const5551Swizzle_, 0x00070707);
@@ -852,10 +852,10 @@ void SamplerJitCache::WriteConstantPool(const SamplerID &id) {
 		float w16f = (1 << id.width0Shift) * 16;
 		float h16f = (1 << id.height0Shift) * 16;
 		constWidthHeight16f_ = AlignCode16();
-		Write32(*(uint32_t *)&w16f);
-		Write32(*(uint32_t *)&h16f);
-		Write32(*(uint32_t *)&w16f);
-		Write32(*(uint32_t *)&h16f);
+		code_write32(*(uint32_t *)&w16f);
+		code_write32(*(uint32_t *)&h16f);
+		code_write32(*(uint32_t *)&w16f);
+		code_write32(*(uint32_t *)&h16f);
 
 		WriteDynamicConst4x32(constWidthMinus1i_, id.width0Shift > 9 ? 511 : (1 << id.width0Shift) - 1);
 		WriteDynamicConst4x32(constHeightMinus1i_, id.height0Shift > 9 ? 511 : (1 << id.height0Shift) - 1);
@@ -894,8 +894,8 @@ bool SamplerJitCache::Jit_FetchQuad(const SamplerID &id, bool level1) {
 		// Mask away the high bits, if loaded via AVX2.
 		if (cpu_info.bAVX2) {
 			X64Reg destReg = regCache_.Find(level1 ? RegCache::VEC_RESULT1 : RegCache::VEC_RESULT);
-			PSLLD(destReg, 16);
-			PSRLD(destReg, 16);
+			PSLLD_I(destReg, 16);
+			PSRLD_I(destReg, 16);
 			regCache_.Unlock(destReg, level1 ? RegCache::VEC_RESULT1 : RegCache::VEC_RESULT);
 		}
 		break;
@@ -992,9 +992,9 @@ bool SamplerJitCache::Jit_GetDataQuad(const SamplerID &id, bool level1, int bits
 			}
 		} else {
 			for (int i = 0; i < 4; ++i) {
-				MOVD_xmm(R(temp2Reg), byteOffsetReg);
+				MOVD_xmm_ST(R(temp2Reg), byteOffsetReg);
 				if (i != 3)
-					PSRLDQ(byteOffsetReg, 4);
+					PSRLDQ_I(byteOffsetReg, 4);
 				if (bitsPerTexel <= 8) {
 					MOVZX(32, 8, temp2Reg, MComplex(baseReg, temp2Reg, SCALE_1, 0));
 					PINSRW(destReg, R(temp2Reg), i * 2);
@@ -1023,17 +1023,17 @@ bool SamplerJitCache::Jit_GetDataQuad(const SamplerID &id, bool level1, int bits
 		// Next, shift away based on the odd U bits.
 		if (cpu_info.bAVX2) {
 			// This is really convenient with AVX.  Just make the bit into a shift amount.
-			PSLLD(uReg, 31);
-			PSRLD(uReg, 29);
+			PSLLD_I(uReg, 31);
+			PSRLD_I(uReg, 29);
 			VPSRLVD(128, destReg, destReg, R(uReg));
 		} else {
 			// This creates a mask - FFFFFFFF to shift, zero otherwise.
-			PSLLD(uReg, 31);
-			PSRAD(uReg, 31);
+			PSLLD_I(uReg, 31);
+			PSRAD_I(uReg, 31);
 
 			X64Reg unshiftedReg = regCache_.Alloc(RegCache::VEC_TEMP0);
 			MOVDQA(unshiftedReg, R(destReg));
-			PSRLD(destReg, 4);
+			PSRLD_I(destReg, 4);
 			// Mask destReg (shifted) and reverse uReg to unshifted masked.
 			PAND(destReg, R(uReg));
 			PANDN(uReg, R(unshiftedReg));
@@ -1061,8 +1061,8 @@ bool SamplerJitCache::Jit_TransformClutIndexQuad(const SamplerID &id, int bitsPe
 		// This is simple - just mask.
 		X64Reg indexReg = regCache_.Find(RegCache::VEC_INDEX);
 		// Mask to 8 bits for CLUT8/16/32, 4 bits for CLUT4.
-		PSLLD(indexReg, bitsPerIndex >= 8 ? 24 : 28);
-		PSRLD(indexReg, bitsPerIndex >= 8 ? 24 : 28);
+		PSLLD_I(indexReg, bitsPerIndex >= 8 ? 24 : 28);
+		PSRLD_I(indexReg, bitsPerIndex >= 8 ? 24 : 28);
 		regCache_.Unlock(indexReg, RegCache::VEC_INDEX);
 
 		return true;
@@ -1085,15 +1085,15 @@ bool SamplerJitCache::Jit_TransformClutIndexQuad(const SamplerID &id, int bitsPe
 		// Before shifting, let's mask if needed (we always read 32 bits.)
 		// We have to do this here, because the bits should be zero even if F is used as a mask.
 		if (bitsPerIndex < 32) {
-			PSLLD(indexReg, 32 - bitsPerIndex);
-			PSRLD(indexReg, 32 - bitsPerIndex);
+			PSLLD_I(indexReg, 32 - bitsPerIndex);
+			PSRLD_I(indexReg, 32 - bitsPerIndex);
 			maskedIndex = true;
 		}
 
 		X64Reg shiftReg = regCache_.Alloc(RegCache::VEC_TEMP1);
 		// Shift against walls to get 5 bits after the rightmost 2.
-		PSLLD(shiftReg, formatReg, 32 - 7);
-		PSRLD(shiftReg, 32 - 5);
+		PSLLD_3(shiftReg, formatReg, 32 - 7);
+		PSRLD_I(shiftReg, 32 - 5);
 		// The other lanes are zero, so we can use PSRLD.
 		PSRLD(indexReg, R(shiftReg));
 		regCache_.Release(shiftReg, RegCache::VEC_TEMP1);
@@ -1107,24 +1107,24 @@ bool SamplerJitCache::Jit_TransformClutIndexQuad(const SamplerID &id, int bitsPe
 	if (id.hasClutMask) {
 		X64Reg maskReg = regCache_.Alloc(RegCache::VEC_TEMP1);
 		// If it was CLUT4, grab only 4 bits of the mask.
-		PSLLD(maskReg, formatReg, bitsPerIndex == 4 ? 20 : 16);
-		PSRLD(maskReg, bitsPerIndex == 4 ? 28 : 24);
+		PSLLD_3(maskReg, formatReg, bitsPerIndex == 4 ? 20 : 16);
+		PSRLD_I(maskReg, bitsPerIndex == 4 ? 28 : 24);
 
 		PAND(indexReg, R(maskReg));
 		regCache_.Release(maskReg, RegCache::VEC_TEMP1);
 	} else if (!maskedIndex || bitsPerIndex > 8) {
 		// Apply the fixed 8 bit mask (or the CLUT4 mask if we didn't shift.)
-		PSLLD(indexReg, maskedIndex || bitsPerIndex >= 8 ? 24 : 28);
-		PSRLD(indexReg, maskedIndex || bitsPerIndex >= 8 ? 24 : 28);
+		PSLLD_I(indexReg, maskedIndex || bitsPerIndex >= 8 ? 24 : 28);
+		PSRLD_I(indexReg, maskedIndex || bitsPerIndex >= 8 ? 24 : 28);
 	}
 
 	// Offset = (clutformat >> 12) & 0x01F0
 	if (id.hasClutOffset) {
 		// Use walls to extract the 5 bits at 16, and then put them shifted left by 4.
 		int offsetBits = fmt == GE_CMODE_32BIT_ABGR8888 ? 4 : 5;
-		PSRLD(formatReg, 16);
-		PSLLD(formatReg, 32 - offsetBits);
-		PSRLD(formatReg, 32 - offsetBits - 4);
+		PSRLD_I(formatReg, 16);
+		PSLLD_I(formatReg, 32 - offsetBits);
+		PSRLD_I(formatReg, 32 - offsetBits - 4);
 
 		POR(indexReg, R(formatReg));
 	}
@@ -1158,10 +1158,10 @@ bool SamplerJitCache::Jit_ReadClutQuad(const SamplerID &id, bool level1) {
 
 		// Now we multiply by 16 (CLUT4) or take (level & 1) * 256 (CLUT8), and add.
 		if (id.TexFmt() == GE_TFMT_CLUT4) {
-			PSLLD(vecLevelReg, 4);
+			PSLLD_I(vecLevelReg, 4);
 		} else {
-			PSLLD(vecLevelReg, 31);
-			PSRLD(vecLevelReg, 23);
+			PSLLD_I(vecLevelReg, 31);
+			PSRLD_I(vecLevelReg, 23);
 		}
 		PADDD(indexReg, R(vecLevelReg));
 		regCache_.Release(vecLevelReg, RegCache::VEC_TEMP0);
@@ -1189,7 +1189,7 @@ bool SamplerJitCache::Jit_ReadClutQuad(const SamplerID &id, bool level1) {
 			VPGATHERDD(128, resultReg, MComplex(clutBaseReg, indexReg, SCALE_2, 0), maskReg);
 			// Clear out the top 16 bits.
 			PCMPEQD(maskReg, R(maskReg));
-			PSRLD(maskReg, 16);
+			PSRLD_I(maskReg, 16);
 			PAND(resultReg, R(maskReg));
 		} else {
 			PXOR(resultReg, R(resultReg));
@@ -1202,9 +1202,9 @@ bool SamplerJitCache::Jit_ReadClutQuad(const SamplerID &id, bool level1) {
 				}
 			} else {
 				for (int i = 0; i < 4; ++i) {
-					MOVD_xmm(R(temp2Reg), indexReg);
+					MOVD_xmm_ST(R(temp2Reg), indexReg);
 					if (i != 3)
-						PSRLDQ(indexReg, 4);
+						PSRLDQ_I(indexReg, 4);
 					PINSRW(resultReg, MComplex(clutBaseReg, temp2Reg, SCALE_2, 0), i * 2);
 				}
 			}
@@ -1224,15 +1224,15 @@ bool SamplerJitCache::Jit_ReadClutQuad(const SamplerID &id, bool level1) {
 				}
 			} else {
 				for (int i = 0; i < 4; ++i) {
-					MOVD_xmm(R(temp2Reg), indexReg);
+					MOVD_xmm_ST(R(temp2Reg), indexReg);
 					if (i != 3)
-						PSRLDQ(indexReg, 4);
+						PSRLDQ_I(indexReg, 4);
 
 					if (i == 0) {
-						MOVD_xmm(resultReg , MComplex(clutBaseReg, temp2Reg, SCALE_4, 0));
+						MOVD_xmm(resultReg, MComplex(clutBaseReg, temp2Reg, SCALE_4, 0));
 					} else {
 						MOVD_xmm(maskReg, MComplex(clutBaseReg, temp2Reg, SCALE_4, 0));
-						PSLLDQ(maskReg, 4 * i);
+						PSLLDQ_I(maskReg, 4 * i);
 						POR(resultReg, R(maskReg));
 					}
 				}
@@ -1291,7 +1291,7 @@ bool SamplerJitCache::Jit_BlendQuad(const SamplerID &id, bool level1) {
 
 		// Now we can multiply and add paired lanes in one go, then truncate back to 8 bits.
 		PMADDUBSW(quadReg, R(multLRReg));
-		PSRLW(quadReg, 4);
+		PSRLW_I(quadReg, 4);
 		regCache_.Release(multLRReg, RegCache::VEC_TEMP1);
 
 		// With that done, we need to multiply by TB, or rather 0T0B, and sum again.
@@ -1316,7 +1316,7 @@ bool SamplerJitCache::Jit_BlendQuad(const SamplerID &id, bool level1) {
 
 		// This gives us RGBA as dwords, but they're all shifted left by 4 from the multiplies.
 		PMADDWD(quadReg, R(multTBReg));
-		PSRLD(quadReg, 4);
+		PSRLD_I(quadReg, 4);
 		regCache_.Release(multTBReg, RegCache::VEC_TEMP1);
 
 		// Shrink to 16-bit, it's more convenient for later.
@@ -1374,10 +1374,10 @@ bool SamplerJitCache::Jit_BlendQuad(const SamplerID &id, bool level1) {
 		PMULLW(bottomReg, R(fracMulReg));
 		PSHUFD(fracMulReg, R(topReg), _MM_SHUFFLE(3, 2, 3, 2));
 		PADDW(topReg, R(fracMulReg));
-		PSRLW(topReg, 4);
+		PSRLW_I(topReg, 4);
 		PSHUFD(fracMulReg, R(bottomReg), _MM_SHUFFLE(3, 2, 3, 2));
 		PADDW(bottomReg, R(fracMulReg));
-		PSRLW(bottomReg, 4);
+		PSRLW_I(bottomReg, 4);
 		regCache_.Release(fracMulReg, RegCache::VEC_TEMP3);
 
 		// Time for frac_v.  This time, we want it in all 8 lanes.
@@ -1404,7 +1404,7 @@ bool SamplerJitCache::Jit_BlendQuad(const SamplerID &id, bool level1) {
 
 		// Finally, time to sum them up and divide by 16 to get back to 8 bits.
 		PADDW(bottomReg, R(topReg));
-		PSRLW(bottomReg, 4);
+		PSRLW_I(bottomReg, 4);
 		regCache_.Release(topReg, RegCache::VEC_TEMP0);
 
 		if (level1) {
@@ -1438,11 +1438,11 @@ bool SamplerJitCache::Jit_ApplyTextureFunc(const SamplerID &id) {
 			// Copy only alpha.
 			PBLENDW(resultReg, R(alphaColorReg), 0x08);
 		} else {
-			PSRLDQ(alphaColorReg, 6);
-			PSLLDQ(alphaColorReg, 6);
+			PSRLDQ_I(alphaColorReg, 6);
+			PSLLDQ_I(alphaColorReg, 6);
 			// Zero out the result alpha and OR them together.
-			PSLLDQ(resultReg, 10);
-			PSRLDQ(resultReg, 10);
+			PSLLDQ_I(resultReg, 10);
+			PSRLDQ_I(resultReg, 10);
 			POR(resultReg, R(alphaColorReg));
 		}
 	};
@@ -1464,15 +1464,15 @@ bool SamplerJitCache::Jit_ApplyTextureFunc(const SamplerID &id) {
 		}
 
 		if (id.useColorDoubling)
-			PSRLW(resultReg, 7);
+			PSRLW_I(resultReg, 7);
 		else
-			PSRLW(resultReg, 8);
+			PSRLW_I(resultReg, 8);
 
 		if (!id.useTextureAlpha) {
 			useAlphaFrom(primColorReg);
 		} else if (id.useColorDoubling) {
 			// We still need to finish dividing alpha, it's currently doubled (from the 7 above.)
-			PSRLW(primColorReg, resultReg, 1);
+			PSRLW_3(primColorReg, resultReg, 1);
 			useAlphaFrom(primColorReg);
 		}
 		break;
@@ -1488,7 +1488,7 @@ bool SamplerJitCache::Jit_ApplyTextureFunc(const SamplerID &id) {
 			X64Reg invAlphaReg = regCache_.Alloc(RegCache::VEC_TEMP1);
 			// Materialize some 255s, and subtract out alpha.
 			PCMPEQD(invAlphaReg, R(invAlphaReg));
-			PSRLW(invAlphaReg, 8);
+			PSRLW_I(invAlphaReg, 8);
 			PSUBW(invAlphaReg, R(tempReg));
 
 			MOVDQA(tempReg, R(primColorReg));
@@ -1499,11 +1499,11 @@ bool SamplerJitCache::Jit_ApplyTextureFunc(const SamplerID &id) {
 			// Now sum, and divide.
 			PADDW(resultReg, R(tempReg));
 			if (id.useColorDoubling)
-				PSRLW(resultReg, 7);
+				PSRLW_I(resultReg, 7);
 			else
-				PSRLW(resultReg, 8);
+				PSRLW_I(resultReg, 8);
 		} else if (id.useColorDoubling) {
-			PSLLW(resultReg, 1);
+			PSLLW_I(resultReg, 1);
 		}
 		useAlphaFrom(primColorReg);
 		break;
@@ -1530,11 +1530,11 @@ bool SamplerJitCache::Jit_ApplyTextureFunc(const SamplerID &id) {
 
 		// Okay, now materialize 255 for inversing resultReg and rounding.
 		PCMPEQD(tempReg, R(tempReg));
-		PSRLW(tempReg, 8);
+		PSRLW_I(tempReg, 8);
 
 		// If alpha is used, we want the roundup and factor to be zero.
 		if (id.useTextureAlpha)
-			PSRLDQ(tempReg, 10);
+			PSRLDQ_I(tempReg, 10);
 
 		// We're going to lose tempReg, so save the 255s.
 		X64Reg roundValueReg = regCache_.Alloc(RegCache::VEC_TEMP2);
@@ -1548,8 +1548,8 @@ bool SamplerJitCache::Jit_ApplyTextureFunc(const SamplerID &id) {
 			// Before we multiply, let's include alpha in that multiply.
 			PADDW(primColorReg, M(constOnes16_));
 			// Mask off everything but alpha, and move to the second highest short.
-			PSRLDQ(primColorReg, 6);
-			PSLLDQ(primColorReg, 12);
+			PSRLDQ_I(primColorReg, 6);
+			PSLLDQ_I(primColorReg, 12);
 			// Now simply merge in with texenv.
 			POR(texEnvReg, R(primColorReg));
 		}
@@ -1562,8 +1562,8 @@ bool SamplerJitCache::Jit_ApplyTextureFunc(const SamplerID &id) {
 		if (cpu_info.bSSE4_1) {
 			PACKUSDW(resultReg, R(resultReg));
 		} else {
-			PSLLD(resultReg, 16);
-			PSRAD(resultReg, 16);
+			PSLLD_I(resultReg, 16);
+			PSRAD_I(resultReg, 16);
 			PACKSSDW(resultReg, R(resultReg));
 		}
 		PADDW(resultReg, R(roundValueReg));
@@ -1572,13 +1572,13 @@ bool SamplerJitCache::Jit_ApplyTextureFunc(const SamplerID &id) {
 		// Okay, divide by 256 or 128 depending on doubling (we want to preserve the precision.)
 		if (id.useColorDoubling && id.useTextureAlpha) {
 			// If doubling, we want to still divide alpha by 256.
-			PSRLW(resultReg, 7);
-			PSRLW(primColorReg, resultReg, 1);
+			PSRLW_I(resultReg, 7);
+			PSRLW_3(primColorReg, resultReg, 1);
 			useAlphaFrom(primColorReg);
 		} else if (id.useColorDoubling) {
-			PSRLW(resultReg, 7);
+			PSRLW_I(resultReg, 7);
 		} else {
-			PSRLW(resultReg, 8);
+			PSRLW_I(resultReg, 8);
 		}
 
 		if (!id.useTextureAlpha)
@@ -1591,14 +1591,14 @@ bool SamplerJitCache::Jit_ApplyTextureFunc(const SamplerID &id) {
 			// We can abuse primColorReg as a temp.
 			MOVDQA(primColorReg, R(resultReg));
 			// Shift to zero out alpha in resultReg.
-			PSLLDQ(resultReg, 10);
-			PSRLDQ(resultReg, 10);
+			PSLLDQ_I(resultReg, 10);
+			PSRLDQ_I(resultReg, 10);
 			// Now simply add them together, restoring alpha and doubling the colors.
 			PADDW(resultReg, R(primColorReg));
 		} else if (!id.useTextureAlpha) {
 			if (id.useColorDoubling) {
 				// Let's just double using shifting.  Ignore alpha.
-				PSLLW(resultReg, 1);
+				PSLLW_I(resultReg, 1);
 			}
 			// Now we want prim_color in W, so convert, then shift-mask away the color.
 			PACKSSDW(primColorReg, R(primColorReg));
@@ -1620,15 +1620,15 @@ bool SamplerJitCache::Jit_ApplyTextureFunc(const SamplerID &id) {
 			// Now that we've extracted alpha, sum and double as needed.
 			PADDW(resultReg, R(primColorReg));
 			if (id.useColorDoubling)
-				PSLLW(resultReg, 1);
+				PSLLW_I(resultReg, 1);
 
 			// Divide by 256 to normalize alpha.
-			PSRLW(tempReg, 8);
+			PSRLW_I(tempReg, 8);
 			useAlphaFrom(tempReg);
 		} else {
 			PADDW(resultReg, R(primColorReg));
 			if (id.useColorDoubling)
-				PSLLW(resultReg, 1);
+				PSLLW_I(resultReg, 1);
 			useAlphaFrom(primColorReg);
 		}
 		break;
@@ -1750,7 +1750,7 @@ bool SamplerJitCache::Jit_GetDXT1Color(const SamplerID &id, int blockSize, int a
 		// Modify bufw in place and then multiply.
 		X64Reg bufwReg = regCache_.Find(RegCache::GEN_ARG_BUFW);
 		SHR(32, R(bufwReg), Imm8(2));
-		IMUL(32, srcOffsetReg, R(bufwReg));
+		IMUL_R(32, srcOffsetReg, R(bufwReg));
 		regCache_.Unlock(bufwReg, RegCache::GEN_ARG_BUFW);
 		// We no longer need bufwReg.
 		regCache_.ForceRelease(RegCache::GEN_ARG_BUFW);
@@ -1833,7 +1833,7 @@ bool SamplerJitCache::Jit_GetDXT1Color(const SamplerID &id, int blockSize, int a
 
 	// For colorIndex 0 or 1, we'll simply take the 565 color and convert.
 	CMP(32, R(colorIndexReg), Imm32(1));
-	FixupBranch handleSimple565 = J_CC(CC_BE);
+	FixupBranch handleSimple565 = J_CC(CC_BE, false);
 
 	// Otherwise, it depends if color1 or color2 is higher, so fetch them.
 	X64Reg srcReg = regCache_.Find(RegCache::GEN_ARG_TEXPTR);
@@ -1944,7 +1944,7 @@ bool SamplerJitCache::Jit_GetDXT1Color(const SamplerID &id, int blockSize, int a
 	// If colorIndexReg is 2, it's color1Reg * 2 + color2Reg, but if colorIndexReg is 3, it's reversed.
 	// Let's swap the regs in that case.
 	CMP(32, R(colorIndexReg), Imm32(2));
-	FixupBranch skipSwap23 = J_CC(CC_E);
+	FixupBranch skipSwap23 = J_CC(CC_E, false);
 	XCHG(32, R(color2Reg), R(color1Reg));
 	SetJumpTarget(skipSwap23);
 
@@ -1957,7 +1957,7 @@ bool SamplerJitCache::Jit_GetDXT1Color(const SamplerID &id, int blockSize, int a
 
 		// Now multiply all of them by a special constant to divide by 3.
 		// This constant is (1 << 13) / 3, which is importantly less than 14 or 15.
-		IMUL(64, resultReg, R(resultReg), Imm32(0x00000AAB));
+		IMUL_I(64, resultReg, R(resultReg), 0x00000AAB);
 
 		// Now extract the BGR values to 8 bits each.
 		// We subtract 3 from 13 to get 8 from 5 bits, then 2 from 20 + 13, and 3 from 40 + 13.
@@ -1981,7 +1981,7 @@ bool SamplerJitCache::Jit_GetDXT1Color(const SamplerID &id, int blockSize, int a
 		// We'll overflow if we divide here, so shift into place already.
 		SHR(32, R(resultReg), Imm8(8));
 		// Now we divide that by 3, by actually multiplying by AAAB and shifting off.
-		IMUL(32, R12, R(resultReg), Imm32(0x0000AAAB));
+		IMUL_I(32, R12, R(resultReg), 0x0000AAAB);
 		// Now we SHR off the extra bits we added on.
 		SHR(32, R(R12), Imm8(17));
 
@@ -1992,7 +1992,7 @@ bool SamplerJitCache::Jit_GetDXT1Color(const SamplerID &id, int blockSize, int a
 		AND(32, R(colorIndexReg), Imm32(0x000007E0));
 		LEA(32, resultReg, MComplex(colorIndexReg, resultReg, SCALE_2, 0));
 		// Again, multiply and now we use AAAB, this time masking.
-		IMUL(32, resultReg, R(resultReg), Imm32(0x0000AAAB));
+		IMUL_I(32, resultReg, R(resultReg), 0x0000AAAB);
 		SHR(32, R(resultReg), Imm8(17 - 5));
 		AND(32, R(resultReg), Imm32(0x0000FF00));
 		// Let's combine R in already.
@@ -2003,7 +2003,7 @@ bool SamplerJitCache::Jit_GetDXT1Color(const SamplerID &id, int blockSize, int a
 		AND(32, R(color2Reg), Imm32(0x0000001F));
 		LEA(32, colorIndexReg, MComplex(color2Reg, color1Reg, SCALE_2, 0));
 		// Instead of shifting left, though, we multiply by a bit more.
-		IMUL(32, colorIndexReg, R(colorIndexReg), Imm32(0x0002AAAB));
+		IMUL_I(32, colorIndexReg, R(colorIndexReg), 0x0002AAAB);
 		AND(32, R(colorIndexReg), Imm32(0x00FF0000));
 		OR(32, R(resultReg), R(colorIndexReg));
 
@@ -2162,7 +2162,7 @@ bool SamplerJitCache::Jit_ApplyDXTAlpha(const SamplerID &id) {
 		MOVZX(32, 8, alpha2Reg, MDisp(srcReg, 15));
 
 		CMP(32, R(alpha1Reg), R(alpha2Reg));
-		FixupBranch handleLerp8 = J_CC(CC_A);
+		FixupBranch handleLerp8 = J_CC(CC_A, false);
 
 		// Okay, check for zero or full alpha, at alphaIndex 6 or 7.
 		CMP(32, R(alphaIndexReg), Imm32(6));
@@ -2176,15 +2176,15 @@ bool SamplerJitCache::Jit_ApplyDXTAlpha(const SamplerID &id) {
 		// Prepare a multiplier in temp3Reg and multiply alpha1 by it.
 		MOV(32, R(temp3Reg), Imm32(6 << 8));
 		SUB(32, R(temp3Reg), R(alphaIndexReg));
-		IMUL(32, alpha1Reg, R(temp3Reg));
+		IMUL_R(32, alpha1Reg, R(temp3Reg));
 		// And now the same for alpha2, using alphaIndexReg.
 		SUB(32, R(alphaIndexReg), Imm32(1 << 8));
-		IMUL(32, alpha2Reg, R(alphaIndexReg));
+		IMUL_R(32, alpha2Reg, R(alphaIndexReg));
 
 		// Let's skip a step and sum before dividing by 5, also adding the 31.
 		LEA(32, srcReg, MComplex(alpha1Reg, alpha2Reg, SCALE_1, 5 * 31));
 		// To divide by 5, we will actually multiply by 0x3334 and shift.
-		IMUL(32, srcReg, Imm32(0x3334));
+		IMUL_I(32, srcReg, R(srcReg), 0x3334);
 		SHR(32, R(srcReg), Imm8(24));
 		FixupBranch finishLerp6 = J(true);
 
@@ -2194,22 +2194,22 @@ bool SamplerJitCache::Jit_ApplyDXTAlpha(const SamplerID &id) {
 		// Prepare a multiplier in temp3Reg and multiply alpha1 by it.
 		MOV(32, R(temp3Reg), Imm32(8 << 8));
 		SUB(32, R(temp3Reg), R(alphaIndexReg));
-		IMUL(32, alpha1Reg, R(temp3Reg));
+		IMUL_R(32, alpha1Reg, R(temp3Reg));
 		// And now the same for alpha2, using alphaIndexReg.
 		SUB(32, R(alphaIndexReg), Imm32(1 << 8));
-		IMUL(32, alpha2Reg, R(alphaIndexReg));
+		IMUL_R(32, alpha2Reg, R(alphaIndexReg));
 
 		// And divide by 7 together here too, also adding the 31.
 		LEA(32, srcReg, MComplex(alpha1Reg, alpha2Reg, SCALE_1, 7 * 31));
 		// Our magic constant here is 0x124A, but it's a bit more complex than just a shift.
-		IMUL(32, alpha1Reg, R(srcReg), Imm32(0x124A));
+		IMUL_I(32, alpha1Reg, R(srcReg), 0x124A);
 		SHR(32, R(alpha1Reg), Imm8(15));
 		SUB(32, R(srcReg), R(alpha1Reg));
 		SHR(32, R(srcReg), Imm8(1));
 		ADD(32, R(srcReg), R(alpha1Reg));
 		SHR(32, R(srcReg), Imm8(10));
 
-		FixupBranch finishLerp8 = J();
+		FixupBranch finishLerp8 = J(false);
 
 		SetJumpTarget(handleSimple);
 		// Just load the specified alpha byte.
@@ -2265,7 +2265,7 @@ bool SamplerJitCache::Jit_GetTexData(const SamplerID &id, int bitsPerTexel) {
 		else
 			XOR(32, R(temp2Reg), R(temp2Reg));
 		SHR(32, R(uReg), Imm8(1));
-		FixupBranch skip = J_CC(CC_NC);
+		FixupBranch skip = J_CC(CC_NC, false);
 		// Track whether we shifted a 1 off or not.
 		if (cpu_info.bBMI2_fast)
 			SHL(32, R(temp2Reg), Imm8(4));
@@ -2293,7 +2293,7 @@ bool SamplerJitCache::Jit_GetTexData(const SamplerID &id, int bitsPerTexel) {
 	regCache_.ForceRelease(RegCache::GEN_ARG_V);
 
 	X64Reg bufwReg = regCache_.Find(RegCache::GEN_ARG_BUFW);
-	IMUL(32, resultReg, R(bufwReg));
+	IMUL_R(32, resultReg, R(bufwReg));
 	regCache_.Unlock(bufwReg, RegCache::GEN_ARG_BUFW);
 	// We can throw bufw away, now.
 	regCache_.ForceRelease(RegCache::GEN_ARG_BUFW);
@@ -2368,7 +2368,7 @@ bool SamplerJitCache::Jit_GetTexDataSwizzled4(const SamplerID &id) {
 	// We can throw bufw away, now.
 	regCache_.ForceRelease(RegCache::GEN_ARG_BUFW);
 
-	IMUL(32, temp2Reg, R(vReg));
+	IMUL_R(32, temp2Reg, R(vReg));
 	ADD(64, R(temp1Reg), R(temp2Reg));
 	// We no longer have a good value in vReg.
 	regCache_.Unlock(vReg, RegCache::GEN_ARG_V);
@@ -2379,7 +2379,7 @@ bool SamplerJitCache::Jit_GetTexDataSwizzled4(const SamplerID &id) {
 	SHR(32, R(uReg), Imm8(1));
 	X64Reg resultReg = regCache_.Find(RegCache::GEN_RESULT);
 	MOV(8, R(resultReg), MRegSum(temp1Reg, uReg));
-	FixupBranch skipNonZero = J_CC(CC_NC);
+	FixupBranch skipNonZero = J_CC(CC_NC, false);
 	// If the horizontal offset was odd, take the upper 4.
 	SHR(8, R(resultReg), Imm8(4));
 	SetJumpTarget(skipNonZero);
@@ -2451,7 +2451,7 @@ bool SamplerJitCache::Jit_GetTexDataSwizzled(const SamplerID &id, int bitsPerTex
 	// We can throw bufw away, now.
 	regCache_.ForceRelease(RegCache::GEN_ARG_BUFW);
 
-	IMUL(32, resultReg, R(vReg));
+	IMUL_R(32, resultReg, R(vReg));
 	// We no longer have a good value in vReg.
 	regCache_.Unlock(vReg, RegCache::GEN_ARG_V);
 	regCache_.ForceRelease(RegCache::GEN_ARG_V);
@@ -2518,7 +2518,7 @@ bool SamplerJitCache::Jit_GetTexelCoords(const SamplerID &id) {
 		}
 
 		// We just want this value as a float, times 16.
-		PSLLD(sizesReg, 4);
+		PSLLD_I(sizesReg, 4);
 		CVTDQ2PS(sizesReg, R(sizesReg));
 
 		// Okay, we can multiply now, and convert back to integer: the GE truncates to 1/16 texel,
@@ -2527,7 +2527,7 @@ bool SamplerJitCache::Jit_GetTexelCoords(const SamplerID &id) {
 		CVTTPS2DQ(sReg, R(sReg));
 		regCache_.Release(sizesReg, RegCache::VEC_TEMP0);
 
-		PSRAD(sReg, 4);
+		PSRAD_I(sReg, 4);
 
 		// Reuse tempXYReg for the level1 values.
 		if (!cpu_info.bSSE4_1)
@@ -2543,12 +2543,12 @@ bool SamplerJitCache::Jit_GetTexelCoords(const SamplerID &id) {
 				if (isY || isLevel1)
 					PEXTRD(R(dest), sReg, (isY ? 1 : 0) + (isLevel1 ? 2 : 0));
 				else
-					MOVD_xmm(R(dest), sReg);
+					MOVD_xmm_ST(R(dest), sReg);
 			} else {
 				X64Reg srcReg = isLevel1 ? tReg : sReg;
-				MOVD_xmm(R(dest), srcReg);
+				MOVD_xmm_ST(R(dest), srcReg);
 				if (!isY)
-					PSRLDQ(srcReg, 4);
+					PSRLDQ_I(srcReg, 4);
 			}
 
 			SUB(32, R(tempReg), Imm8(1));
@@ -2587,7 +2587,7 @@ bool SamplerJitCache::Jit_GetTexelCoords(const SamplerID &id) {
 		MULPS(sReg, M(constWidthHeight16f_));
 		CVTTPS2DQ(sReg, R(sReg));
 		// Great, shift out the fraction.
-		PSRAD(sReg, 4);
+		PSRAD_I(sReg, 4);
 
 		// Square textures are kinda common.
 		bool clampApplied = false;
@@ -2605,7 +2605,7 @@ bool SamplerJitCache::Jit_GetTexelCoords(const SamplerID &id) {
 		}
 
 		// Now extract to do the clamping (unless we already did it.)
-		MOVQ_xmm(R(uReg), sReg);
+		MOVQ_xmm_ST(R(uReg), sReg);
 		MOV(64, R(vReg), R(uReg));
 		SHR(64, R(vReg), Imm8(32));
 		// Strip off the top bits.
@@ -2695,7 +2695,7 @@ bool SamplerJitCache::Jit_GetTexelCoordsQuad(const SamplerID &id) {
 
 		// Now make a float version of sizesReg, times 16.
 		X64Reg sizes16Reg = regCache_.Alloc(RegCache::VEC_TEMP0);
-		PSLLD(sizes16Reg, sizesReg, 4);
+		PSLLD_3(sizes16Reg, sizesReg, 4);
 		CVTDQ2PS(sizes16Reg, R(sizes16Reg));
 
 		// Next off, move S and T into a single reg, which will become U0 V0 U1 V1.
@@ -2722,7 +2722,7 @@ bool SamplerJitCache::Jit_GetTexelCoordsQuad(const SamplerID &id) {
 	X64Reg tempXYReg = regCache_.Alloc(RegCache::VEC_TEMP0);
 	// Product a -8 constant.
 	PCMPEQD(tempXYReg, R(tempXYReg));
-	PSLLD(tempXYReg, 3);
+	PSLLD_I(tempXYReg, 3);
 	PADDD(sReg, R(tempXYReg));
 	regCache_.Release(tempXYReg, RegCache::VEC_TEMP0);
 
@@ -2733,15 +2733,15 @@ bool SamplerJitCache::Jit_GetTexelCoordsQuad(const SamplerID &id) {
 	else
 		allFracReg = regCache_.Alloc(RegCache::VEC_FRAC);
 	// We only want the low four bits, though.
-	PSLLD(allFracReg, sReg, 28);
-	PSRLD(allFracReg, 28);
+	PSLLD_3(allFracReg, sReg, 28);
+	PSRLD_I(allFracReg, 28);
 	// It's convenient later if this is in the low words only.
 	PACKSSDW(allFracReg, R(allFracReg));
 	regCache_.Unlock(allFracReg, RegCache::VEC_FRAC);
 	regCache_.ForceRetain(RegCache::VEC_FRAC);
 
 	// With those extracted, we can now get rid of the fractional bits.
-	PSRAD(sReg, 4);
+	PSRAD_I(sReg, 4);
 
 	// Now it's time to separate the lanes into separate registers and add next UV offsets.
 	if (id.hasAnyMips) {
@@ -2784,8 +2784,8 @@ bool SamplerJitCache::Jit_GetTexelCoordsQuad(const SamplerID &id) {
 			PANDN(temp0ClampReg, R(stReg));
 
 			// Now make a mask where bound is greater than the ST value in temp0ClampReg.
-			if (cpu_info.bAVX && bound.IsSimpleReg()) {
-				VPCMPGTD(128, stReg, bound.GetSimpleReg(), R(temp0ClampReg));
+			if (cpu_info.bAVX && op_is_reg(bound)) {
+				VPCMPGTD(128, stReg, op_reg(bound), R(temp0ClampReg));
 			} else {
 				MOVDQA(stReg, bound);
 				PCMPGTD(stReg, R(temp0ClampReg));
@@ -2900,11 +2900,11 @@ bool SamplerJitCache::Jit_PrepareDataDirectOffsets(const SamplerID &id, RegCache
 		regCache_.Unlock(bufwReg, RegCache::GEN_ARG_BUFW_PTR);
 
 		if (bitsPerTexel == 4)
-			PSRLD(bufwVecReg, 1);
+			PSRLD_I(bufwVecReg, 1);
 		else if (bitsPerTexel == 16)
-			PSLLD(bufwVecReg, 1);
+			PSLLD_I(bufwVecReg, 1);
 		else if (bitsPerTexel == 32)
-			PSLLD(bufwVecReg, 2);
+			PSLLD_I(bufwVecReg, 2);
 	}
 
 	if (id.useStandardBufw && !id.hasAnyMips) {
@@ -2916,7 +2916,7 @@ bool SamplerJitCache::Jit_PrepareDataDirectOffsets(const SamplerID &id, RegCache
 		else if (bitsPerTexel == 32)
 			amt += 2;
 		// It's aligned to 16 bytes, so must at least be 16.
-		PSLLD(vReg, std::max(4, amt));
+		PSLLD_I(vReg, std::max(4, amt));
 	} else if (cpu_info.bSSE4_1) {
 		// And now multiply.  This is slow, but not worse than the SSE2 version...
 		PMULLD(vReg, R(bufwVecReg));
@@ -2927,13 +2927,13 @@ bool SamplerJitCache::Jit_PrepareDataDirectOffsets(const SamplerID &id, RegCache
 
 		// Okay, first, multiply to get XXXX CCCC XXXX AAAA.
 		PMULUDQ(vReg, R(bufwVecReg));
-		PSRLDQ(vOddLaneReg, 4);
-		PSRLDQ(bufwVecReg, 4);
+		PSRLDQ_I(vOddLaneReg, 4);
+		PSRLDQ_I(bufwVecReg, 4);
 		// And now get XXXX DDDD XXXX BBBB.
 		PMULUDQ(vOddLaneReg, R(bufwVecReg));
 
 		// We know everything is positive, so XXXX must be zero.  Let's combine.
-		PSLLDQ(vOddLaneReg, 4);
+		PSLLDQ_I(vOddLaneReg, 4);
 		POR(vReg, R(vOddLaneReg));
 		regCache_.Release(vOddLaneReg, RegCache::VEC_TEMP1);
 	}
@@ -2943,15 +2943,15 @@ bool SamplerJitCache::Jit_PrepareDataDirectOffsets(const SamplerID &id, RegCache
 		// Need to keep uvec for the odd bit.
 		X64Reg uCopyReg = regCache_.Alloc(RegCache::VEC_TEMP0);
 		MOVDQA(uCopyReg, R(uReg));
-		PSRLD(uCopyReg, 1);
+		PSRLD_I(uCopyReg, 1);
 		PADDD(vReg, R(uCopyReg));
 		regCache_.Release(uCopyReg, RegCache::VEC_TEMP0);
 	} else {
 		// Destroy uvec, we won't use it again.
 		if (bitsPerTexel == 16)
-			PSLLD(uReg, 1);
+			PSLLD_I(uReg, 1);
 		else if (bitsPerTexel == 32)
-			PSLLD(uReg, 2);
+			PSLLD_I(uReg, 2);
 		PADDD(vReg, R(uReg));
 	}
 
@@ -2977,7 +2977,7 @@ bool SamplerJitCache::Jit_PrepareDataSwizzledOffsets(const SamplerID &id, RegCac
 
 	// Divide vvec by 8 in a temp.
 	X64Reg vMultReg = regCache_.Alloc(RegCache::VEC_TEMP1);
-	PSRLD(vMultReg, vReg, 3);
+	PSRLD_3(vMultReg, vReg, 3);
 
 	// And now multiply by bufw.  May be able to use a shift in a common case.
 	int shiftAmount = 32 - clz32_nonzero(bitsPerTexel - 1);
@@ -2996,45 +2996,45 @@ bool SamplerJitCache::Jit_PrepareDataSwizzledOffsets(const SamplerID &id, RegCac
 
 		// Okay, first, multiply to get XXXX CCCC XXXX AAAA.
 		PMULUDQ(vMultReg, R(bufwVecReg));
-		PSRLDQ(vOddLaneReg, 4);
-		PSRLDQ(bufwVecReg, 4);
+		PSRLDQ_I(vOddLaneReg, 4);
+		PSRLDQ_I(bufwVecReg, 4);
 		// And now get XXXX DDDD XXXX BBBB.
 		PMULUDQ(vOddLaneReg, R(bufwVecReg));
 
 		// We know everything is positive, so XXXX must be zero.  Let's combine.
-		PSLLDQ(vOddLaneReg, 4);
+		PSLLDQ_I(vOddLaneReg, 4);
 		POR(vMultReg, R(vOddLaneReg));
 		regCache_.Release(vOddLaneReg, RegCache::VEC_TEMP2);
 	}
 	regCache_.Release(bufwVecReg, RegCache::VEC_TEMP0);
 
 	// Multiply the result by bitsPerTexel using a shift.
-	PSLLD(vMultReg, shiftAmount);
+	PSLLD_I(vMultReg, shiftAmount);
 
 	// Now we're adding (v & 7) * 16.  Use a 16-bit wall.
-	PSLLW(vReg, 13);
-	PSRLD(vReg, 9);
+	PSLLW_I(vReg, 13);
+	PSRLD_I(vReg, 9);
 	PADDD(vReg, R(vMultReg));
 	regCache_.Release(vMultReg, RegCache::VEC_TEMP1);
 
 	// Now get ((uvec / texels_per_tile) / 4) * 32 * 4 aka (uvec / (128 / bitsPerTexel)) << 7.
 	X64Reg uCopyReg = regCache_.Alloc(RegCache::VEC_TEMP0);
-	PSRLD(uCopyReg, uReg, 7 + clz32_nonzero(bitsPerTexel - 1) - 32);
-	PSLLD(uCopyReg, 7);
+	PSRLD_3(uCopyReg, uReg, 7 + clz32_nonzero(bitsPerTexel - 1) - 32);
+	PSLLD_I(uCopyReg, 7);
 	// Add it in to our running total.
 	PADDD(vReg, R(uCopyReg));
 
 	if (bitsPerTexel == 4) {
 		// Finally, we want (uvec & 31) / 2.  Use a 16-bit wall.
-		PSLLW(uCopyReg, uReg, 11);
-		PSRLD(uCopyReg, 12);
+		PSLLW_3(uCopyReg, uReg, 11);
+		PSRLD_I(uCopyReg, 12);
 		// With that, this is our byte offset.  uvec & 1 has which half.
 		PADDD(vReg, R(uCopyReg));
 	} else {
 		// We can destroy uvec in this path.  Clear all but 2 bits for 32, 3 for 16, or 4 for 8.
-		PSLLW(uReg, 32 - clz32_nonzero(bitsPerTexel - 1) + 9);
+		PSLLW_I(uReg, 32 - clz32_nonzero(bitsPerTexel - 1) + 9);
 		// Now that it's at the top of the 16 bits, we always shift that to the top of 4 bits.
-		PSRLD(uReg, 12);
+		PSRLD_I(uReg, 12);
 		PADDD(vReg, R(uReg));
 	}
 	regCache_.Release(uCopyReg, RegCache::VEC_TEMP0);
@@ -3050,8 +3050,8 @@ bool SamplerJitCache::Jit_PrepareDataDXTOffsets(const SamplerID &id, Rasterizer:
 
 	X64Reg baseVReg = regCache_.Find(level1 ? RegCache::VEC_INDEX1 : RegCache::VEC_INDEX);
 	// This gives us the V factor for the block, which we multiply by bufw.
-	PSRLD(baseVReg, vReg, 2);
-	PSLLD(baseVReg, blockSize == 16 ? 4 : 3);
+	PSRLD_3(baseVReg, vReg, 2);
+	PSLLD_I(baseVReg, blockSize == 16 ? 4 : 3);
 
 	X64Reg bufwVecReg = regCache_.Alloc(RegCache::VEC_TEMP0);
 	if (!id.useStandardBufw || id.hasAnyMips) {
@@ -3067,15 +3067,15 @@ bool SamplerJitCache::Jit_PrepareDataDXTOffsets(const SamplerID &id, Rasterizer:
 		regCache_.Unlock(bufwReg, RegCache::GEN_ARG_BUFW_PTR);
 
 		// Divide by 4 before the multiply.
-		PSRLD(bufwVecReg, 2);
+		PSRLD_I(bufwVecReg, 2);
 	}
 
 	if (id.useStandardBufw && !id.hasAnyMips) {
 		int amt = id.width0Shift - 2;
 		if (amt < 0)
-			PSRLD(baseVReg, -amt);
+			PSRLD_I(baseVReg, -amt);
 		else if (amt > 0)
-			PSLLD(baseVReg, amt);
+			PSLLD_I(baseVReg, amt);
 	} else if (cpu_info.bSSE4_1) {
 		// And now multiply.  This is slow, but not worse than the SSE2 version...
 		PMULLD(baseVReg, R(bufwVecReg));
@@ -3086,13 +3086,13 @@ bool SamplerJitCache::Jit_PrepareDataDXTOffsets(const SamplerID &id, Rasterizer:
 
 		// Okay, first, multiply to get XXXX CCCC XXXX AAAA.
 		PMULUDQ(baseVReg, R(bufwVecReg));
-		PSRLDQ(vOddLaneReg, 4);
-		PSRLDQ(bufwVecReg, 4);
+		PSRLDQ_I(vOddLaneReg, 4);
+		PSRLDQ_I(bufwVecReg, 4);
 		// And now get XXXX DDDD XXXX BBBB.
 		PMULUDQ(vOddLaneReg, R(bufwVecReg));
 
 		// We know everything is positive, so XXXX must be zero.  Let's combine.
-		PSLLDQ(vOddLaneReg, 4);
+		PSLLDQ_I(vOddLaneReg, 4);
 		POR(baseVReg, R(vOddLaneReg));
 		regCache_.Release(vOddLaneReg, RegCache::VEC_TEMP1);
 	}
@@ -3100,8 +3100,8 @@ bool SamplerJitCache::Jit_PrepareDataDXTOffsets(const SamplerID &id, Rasterizer:
 
 	// Now add in the U factor for the block.
 	X64Reg baseUReg = regCache_.Alloc(RegCache::VEC_TEMP0);
-	PSRLD(baseUReg, uReg, 2);
-	PSLLD(baseUReg, blockSize == 16 ? 4 : 3);
+	PSRLD_3(baseUReg, uReg, 2);
+	PSLLD_I(baseUReg, blockSize == 16 ? 4 : 3);
 	PADDD(baseVReg, R(baseUReg));
 	regCache_.Release(baseUReg, RegCache::VEC_TEMP0);
 
@@ -3110,28 +3110,28 @@ bool SamplerJitCache::Jit_PrepareDataDXTOffsets(const SamplerID &id, Rasterizer:
 	regCache_.ForceRetain(level1 ? RegCache::VEC_INDEX1 : RegCache::VEC_INDEX);
 
 	// For everything else, we only want the low two bits of U and V.
-	PSLLD(uReg, 30);
-	PSLLD(vReg, 30);
+	PSLLD_I(uReg, 30);
+	PSLLD_I(vReg, 30);
 
 	X64Reg alphaTempRegU = regCache_.Alloc(RegCache::VEC_TEMP0);
 	if (id.TexFmt() == GE_TFMT_DXT3 || id.TexFmt() == GE_TFMT_DXT5)
-		PSRLD(alphaTempRegU, uReg, 30);
+		PSRLD_3(alphaTempRegU, uReg, 30);
 
-	PSRLD(uReg, 30 - 1);
-	PSRLD(vReg, 30 - 3);
+	PSRLD_I(uReg, 30 - 1);
+	PSRLD_I(vReg, 30 - 3);
 	// At this point, uReg is now the bit offset of the color index.
 	PADDD(uReg, R(vReg));
 
 	// Grab the alpha index into vReg next.
 	if (id.TexFmt() == GE_TFMT_DXT3 || id.TexFmt() == GE_TFMT_DXT5) {
-		PSRLD(vReg, 1);
+		PSRLD_I(vReg, 1);
 		PADDD(vReg, R(alphaTempRegU));
 
 		if (id.TexFmt() == GE_TFMT_DXT3) {
-			PSLLD(vReg, 2);
+			PSLLD_I(vReg, 2);
 		} else if (id.TexFmt() == GE_TFMT_DXT5) {
 			// Multiply by 3.
-			PSLLD(alphaTempRegU, vReg, 1);
+			PSLLD_3(alphaTempRegU, vReg, 1);
 			PADDD(vReg, R(alphaTempRegU));
 		}
 	}
@@ -3186,30 +3186,30 @@ bool SamplerJitCache::Jit_Decode5650Quad(const SamplerID &id, Rasterizer::RegCac
 	X64Reg temp2Reg = regCache_.Alloc(RegCache::VEC_TEMP2);
 
 	// Filter out red only into temp1.  We do this by shifting into a wall.
-	PSLLD(temp1Reg, quadReg, 32 - 5);
+	PSLLD_3(temp1Reg, quadReg, 32 - 5);
 	// Move it right to the top of the 8 bits.
-	PSRLD(temp1Reg, 24);
+	PSRLD_I(temp1Reg, 24);
 
 	// Now we bring in blue, since it's also 5 like red.
 	// Luckily, we know the top 16 bits are zero.  Shift right into a wall.
-	PSRLD(temp2Reg, quadReg, 11);
+	PSRLD_3(temp2Reg, quadReg, 11);
 	// Shift blue into place at 19, and merge back to temp1.
-	PSLLD(temp2Reg, 19);
+	PSLLD_I(temp2Reg, 19);
 	POR(temp1Reg, R(temp2Reg));
 
 	// Make a copy back in temp2, and shift left 1 so we can swizzle together with G.
-	PSLLD(temp2Reg, temp1Reg, 1);
+	PSLLD_3(temp2Reg, temp1Reg, 1);
 
 	// We go to green last because it's the different one.  Shift off red and blue.
-	PSRLD(quadReg, 5);
+	PSRLD_I(quadReg, 5);
 	// Use a word shift to put a wall just at the right place, top 6 bits of second byte.
-	PSLLW(quadReg, 10);
+	PSLLW_I(quadReg, 10);
 	// Combine with temp2 (for swizzling), then merge in temp1 (R+B pre-swizzle.)
 	POR(temp2Reg, R(quadReg));
 	POR(quadReg, R(temp1Reg));
 
 	// Now shift and mask temp2 for swizzle.
-	PSRLD(temp2Reg, 6);
+	PSRLD_I(temp2Reg, 6);
 	PAND(temp2Reg, M(const5650Swizzle_));
 	// And then OR that in too.  Only alpha left now.
 	POR(quadReg, R(temp2Reg));
@@ -3217,7 +3217,7 @@ bool SamplerJitCache::Jit_Decode5650Quad(const SamplerID &id, Rasterizer::RegCac
 	if (id.useTextureAlpha) {
 		// Just put a fixed FF in.  Maybe we could even avoid this and act like it's FF later...
 		PCMPEQD(temp2Reg, R(temp2Reg));
-		PSLLD(temp2Reg, 24);
+		PSLLD_I(temp2Reg, 24);
 		POR(quadReg, R(temp2Reg));
 	}
 
@@ -3291,24 +3291,24 @@ bool SamplerJitCache::Jit_Decode5551Quad(const SamplerID &id, Rasterizer::RegCac
 	X64Reg temp2Reg = regCache_.Alloc(RegCache::VEC_TEMP2);
 
 	// Filter out red only into temp1.  We do this by shifting into a wall.
-	PSLLD(temp1Reg, quadReg, 32 - 5);
+	PSLLD_3(temp1Reg, quadReg, 32 - 5);
 	// Move it right to the top of the 8 bits.
-	PSRLD(temp1Reg, 24);
+	PSRLD_I(temp1Reg, 24);
 
 	// Add in green and shift into place (top 5 bits of byte 2.)
-	PSRLD(temp2Reg, quadReg, 5);
-	PSLLW(temp2Reg, 11);
+	PSRLD_3(temp2Reg, quadReg, 5);
+	PSLLW_I(temp2Reg, 11);
 	POR(temp1Reg, R(temp2Reg));
 
 	// First, extend alpha using an arithmetic shift.
 	// We use 10 to meanwhile get rid of green too.  The extra alpha bits are fine.
-	PSRAW(quadReg, 10);
+	PSRAW_I(quadReg, 10);
 	// This gets rid of those extra alpha bits and puts blue in place too.
-	PSLLD(quadReg, 19);
+	PSLLD_I(quadReg, 19);
 
 	// Combine both together, we still need to swizzle.
 	POR(quadReg, R(temp1Reg));
-	PSRLD(temp1Reg, quadReg, 5);
+	PSRLD_3(temp1Reg, quadReg, 5);
 
 	// Now for swizzle, we'll mask carefully to avoid overflow.
 	PAND(temp1Reg, M(const5551Swizzle_));
@@ -3386,32 +3386,32 @@ bool SamplerJitCache::Jit_Decode4444Quad(const SamplerID &id, Rasterizer::RegCac
 	X64Reg temp2Reg = regCache_.Alloc(RegCache::VEC_TEMP2);
 
 	// Mask and move red into position within temp1.
-	PSLLD(temp1Reg, quadReg, 28);
-	PSRLD(temp1Reg, 24);
+	PSLLD_3(temp1Reg, quadReg, 28);
+	PSRLD_I(temp1Reg, 24);
 
 	// Green is easy too, we use a word shift to get a free wall.
-	PSRLD(temp2Reg, quadReg, 4);
-	PSLLW(temp2Reg, 12);
+	PSRLD_3(temp2Reg, quadReg, 4);
+	PSLLW_I(temp2Reg, 12);
 	POR(temp1Reg, R(temp2Reg));
 
 	// Blue isn't last this time, but it's next.
-	PSRLD(temp2Reg, quadReg, 8);
-	PSLLD(temp2Reg, 28);
-	PSRLD(temp2Reg, 8);
+	PSRLD_3(temp2Reg, quadReg, 8);
+	PSLLD_I(temp2Reg, 28);
+	PSRLD_I(temp2Reg, 8);
 	POR(temp1Reg, R(temp2Reg));
 
 	if (id.useTextureAlpha) {
 		// Last but not least, alpha.
-		PSRLW(quadReg, 12);
-		PSLLD(quadReg, 28);
+		PSRLW_I(quadReg, 12);
+		PSLLD_I(quadReg, 28);
 		POR(quadReg, R(temp1Reg));
 
 		// Masking isn't necessary here since everything is 4 wide.
-		PSRLD(temp1Reg, quadReg, 4);
+		PSRLD_3(temp1Reg, quadReg, 4);
 		POR(quadReg, R(temp1Reg));
 	} else {
 		// Overwrite quadReg (we need temp1 as a copy anyway.)
-		PSRLD(quadReg, temp1Reg, 4);
+		PSRLD_3(quadReg, temp1Reg, 4);
 		POR(quadReg, R(temp1Reg));
 	}
 
@@ -3454,11 +3454,11 @@ bool SamplerJitCache::Jit_Decode4444(const SamplerID &id) {
 		}
 		MOVSS(vecTemp2Reg, R(vecTemp1Reg));
 		MOVSS(vecTemp3Reg, R(vecTemp1Reg));
-		PSRLW(vecTemp2Reg, 4);
-		PSLLW(vecTemp3Reg, 4);
+		PSRLW_I(vecTemp2Reg, 4);
+		PSLLW_I(vecTemp3Reg, 4);
 		POR(vecTemp1Reg, R(vecTemp2Reg));
 		POR(vecTemp1Reg, R(vecTemp3Reg));
-		MOVD_xmm(R(resultReg), vecTemp1Reg);
+		MOVD_xmm_ST(R(resultReg), vecTemp1Reg);
 
 		regCache_.Release(vecTemp1Reg, RegCache::VEC_TEMP1);
 		regCache_.Release(vecTemp2Reg, RegCache::VEC_TEMP2);

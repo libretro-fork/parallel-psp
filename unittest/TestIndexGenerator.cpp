@@ -48,8 +48,8 @@ int EvenPermutation(const int got[3], const int want[3]) {
 bool Check(int prim, int count, bool clockwise, int kind, int offset, bool flat) {
 	// The indices of an indexed draw: each vertex's number by 3 and 7 more, to tell them apart.
 	std::vector<u8> inds8(count);
-	std::vector<u16_le> inds16(count);
-	std::vector<u32_le> inds32(count);
+	std::vector<u16> inds16(count);
+	std::vector<u32> inds32(count);
 	for (int i = 0; i < count; i++) {
 		inds8[i] = (u8)(i * 3 + 7);
 		inds16[i] = (u16)(i * 3 + 7);
@@ -57,18 +57,18 @@ bool Check(int prim, int count, bool clockwise, int kind, int offset, bool flat)
 	}
 	// (the strip writes whole vectors, past its count)
 	std::vector<u16> out((size_t)count * 3 + 64, 0xFFFF);
-	IndexGenerator gen;
-	gen.Setup(out.data());
-	gen.SetFlatShaded(flat);
+	index_gen_t gen{};
+	index_gen_setup(&gen, out.data());
+	gen.flat_shaded = flat;
 	switch (kind) {
-	case 0: gen.AddPrim(prim, count, offset, clockwise); break;
-	case 1: gen.TranslatePrim(prim, count, inds8.data(), offset, clockwise); break;
-	case 2: gen.TranslatePrim(prim, count, inds16.data(), offset, clockwise); break;
-	default: gen.TranslatePrim(prim, count, inds32.data(), offset, clockwise); break;
+	case 0: index_gen_add(&gen, prim, count, offset, clockwise); break;
+	case 1: index_gen_translate(&gen, prim, count, inds8.data(), GE_VTYPE_IDX_8BIT, offset, clockwise); break;
+	case 2: index_gen_translate(&gen, prim, count, inds16.data(), GE_VTYPE_IDX_16BIT, offset, clockwise); break;
+	default: index_gen_translate(&gen, prim, count, inds32.data(), GE_VTYPE_IDX_32BIT, offset, clockwise); break;
 	}
 	const int tris = TriangleCount(prim, count);
-	if (gen.VertexCount() != tris * 3) {
-		printf("prim %d count %d kind %d: %d indices, not %d\n", prim, count, kind, gen.VertexCount(), tris * 3);
+	if (index_gen_count(&gen) != tris * 3) {
+		printf("prim %d count %d kind %d: %d indices, not %d\n", prim, count, kind, index_gen_count(&gen), tris * 3);
 		return false;
 	}
 	for (int t = 0; t < tris; t++) {
@@ -111,18 +111,18 @@ bool TestIndexGenerator() {
 	// Not flat shaded, the order is pinned: an indexed strip's second triangle, and a list
 	// wound the other way.
 	{
-		const u16_le strip[4] = { 7, 10, 13, 16 };
+		const u16 strip[4] = { 7, 10, 13, 16 };
 		u16 out[64];
-		IndexGenerator gen;
-		gen.Setup(out);
-		gen.TranslatePrim(GE_PRIM_TRIANGLE_STRIP, 4, strip, 0, true);
+		index_gen_t gen{};
+		index_gen_setup(&gen, out);
+		index_gen_translate(&gen, GE_PRIM_TRIANGLE_STRIP, 4, strip, GE_VTYPE_IDX_16BIT, 0, true);
 		EXPECT_TRUE(out[3] == 10 && out[4] == 16 && out[5] == 13);
-		gen.Reset();
-		gen.AddPrim(GE_PRIM_TRIANGLES, 3, 0, false);
+		index_gen_setup(&gen, out);
+		index_gen_add(&gen, GE_PRIM_TRIANGLES, 3, 0, false);
 		EXPECT_TRUE(out[0] == 0 && out[1] == 2 && out[2] == 1);
-		gen.Reset();
-		gen.SetFlatShaded(true);
-		gen.TranslatePrim(GE_PRIM_TRIANGLE_STRIP, 4, strip, 0, true);
+		index_gen_setup(&gen, out);
+		gen.flat_shaded = true;
+		index_gen_translate(&gen, GE_PRIM_TRIANGLE_STRIP, 4, strip, GE_VTYPE_IDX_16BIT, 0, true);
 		EXPECT_TRUE(out[3] == 13 && out[4] == 10 && out[5] == 16);
 	}
 	return true;

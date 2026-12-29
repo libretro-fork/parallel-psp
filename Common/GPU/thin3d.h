@@ -22,10 +22,6 @@
 #include "Common/Data/Collections/Slice.h"
 #include "Common/Data/Collections/FastVec.h"
 
-namespace Lin {
-class Matrix4x4;
-}
-
 namespace Draw {
 
 // Useful in UBOs

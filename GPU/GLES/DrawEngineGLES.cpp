@@ -225,7 +225,7 @@ void DrawEngineGLES::Flush() {
 		// Something went badly wrong. Try to survive by simply skipping the draw, though.
 		_dbg_assert_msg_(false, "Trying to DoFlush while not in a render pass. This is bad.");
 		// can't goto bail here, skips too many variable initializations. So let's wipe the most important stuff.
-		indexGen.Reset();
+		index_gen_setup(&indexGen_, indexGen_.base);
 		numDecodedVerts_ = 0;
 		numDrawVerts_ = 0;
 		numDrawInds_ = 0;
@@ -240,17 +240,17 @@ void DrawEngineGLES::Flush() {
 	GEPrimitiveType prim = prevPrim_;
 
 	bool useHWTransform = CanUseHardwareTransform(prim);
-	if (clipInfoFlags_ & ClipInfoFlags::Valid) {
-		if (clipInfoFlags_ & ClipInfoFlags::SoftClipCull) {
+	if (clipInfoFlags_ & CLIP_INFO_VALID) {
+		if (clipInfoFlags_ & CLIP_INFO_SOFT_CLIP_CULL) {
 			useHWTransform = false;
 		}
 	}
 	if (clipInfoFlags_ != lastClipInfoFlags_) {
 		ClipInfoFlags changed = (ClipInfoFlags)((u32)clipInfoFlags_ ^ (u32)lastClipInfoFlags_);
-		if (changed & (ClipInfoFlags::DepthClampFragment | ClipInfoFlags::MinMaxZDiscard)) {
+		if (changed & (CLIP_INFO_DEPTH_CLAMP_FRAGMENT | CLIP_INFO_MIN_MAX_Z_DISCARD)) {
 			gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
 		}
-		if (changed & ClipInfoFlags::FlatZ) {
+		if (changed & CLIP_INFO_FLAT_Z) {
 			gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 		}
 		lastClipInfoFlags_ = clipInfoFlags_;
@@ -293,7 +293,7 @@ void DrawEngineGLES::Flush() {
 		int vertexCount;
 		int maxIndex;
 		bool useElements;
-		if (!useDepthRaster_ && !CollectedPureDraw()) {
+		if (!depthRaster_ && !CollectedPureDraw()) {
 			// Generated into the memory they are drawn from; the depth raster reads decIndex_.
 			u16 *dest = (u16 *)frameData.pushIndex->Allocate(sizeof(uint16_t) * IndexBound(), 2, &indexBuffer, &indexBufferOffset);
 			DecodeIndsAndGetDataTo(dest, &prim, &vertexCount, &maxIndex, &useElements);
@@ -316,7 +316,7 @@ void DrawEngineGLES::Flush() {
 
 		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
 			TextureApplyResult textureResult = textureCache_->ApplyTexture(true);
-			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & ClipInfoFlags::FlatZ, false);
+			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, false);
 			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
 			// This catches the case of clearing a texture. (#10957)
@@ -344,8 +344,8 @@ void DrawEngineGLES::Flush() {
 				inputLayout, vertexBuffer, vertexBufferOffset,
 				glprim[prim], 0, vertexCount);
 		}
-		if (useDepthRaster_) {
-			DepthRasterSubmitRaw(prim, dec_, dec_->fmt_, vertexCount);
+		if (depthRaster_) {
+			DepthRasterSubmitRaw(prim, dec_, vertexCount);
 		}
 	} else {
 		DecodeVerts(dec_, decoded_);
@@ -358,7 +358,7 @@ void DrawEngineGLES::Flush() {
 			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate_material_ambient_a() == 255) && (!gstate_is_lighting_enabled() || gstate_ambient_a() == 255);
 		}
 
-		prim = IndexGenerator::GeneralPrim((GEPrimitiveType)drawInds_[0].prim);
+		prim = index_gen_prim(drawInds_[0].prim);
 
 		int maxIndex = numDecodedVerts_;
 
@@ -374,8 +374,8 @@ void DrawEngineGLES::Flush() {
 		// At this point, rect and line primitives are still preserved as such. So, it's the best time to do software depth raster.
 		// We could piggyback on the viewport transform below, but it gets complicated since it's different per-backend. Which we really
 		// should clean up one day...
-		if (useDepthRaster_) {
-			DepthRasterPredecoded(prim, decoded_, numDecodedVerts_, dec_, vertexCount);
+		if (depthRaster_) {
+			DepthRasterPredecoded(prim, vertexCount);
 		}
 
 		bool textureNeedsApply = false;
@@ -397,13 +397,13 @@ void DrawEngineGLES::Flush() {
 		params.decoded = decoded_;
 		params.transformed = transformed_;
 		params.transformedExpanded = transformedExpanded_;
-		params.allowClear = true;  // Clear in OpenGL respects scissor rects, so we'll use it.
+		params.allowClear = gl_extensions.gpuVendor != GPU_VENDOR_IMGTEC;  // Clear in OpenGL respects scissor rects, so we'll use it.
 		params.allowSeparateAlphaClear = true;
 		params.clipInfoFlags = clipInfoFlags_;
 
-		const SoftwareTransformAction action = RunSoftwareTransform(params, prim, dec_->fmt_, dec_->decFmt, numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, inds, RemainingIndices(inds), &result);
+		const SoftwareTransformAction action = software_transform(&params, prim, dec_->fmt_, &dec_->decFmt, numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, &inds, RemainingIndices(inds), &result);
 		if (textureNeedsApply) {
-			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & ClipInfoFlags::FlatZ, result.pixelMapped);
+			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, result.pixelMapped);
 			if (gstate_c.dstSquared) {
 				gstate_c_dirty(DIRTY_BLEND_STATE);
 			}

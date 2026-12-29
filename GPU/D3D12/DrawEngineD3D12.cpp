@@ -437,7 +437,7 @@ void DrawEngineD3D12::ApplyTextureHandles() {
 }
 
 void DrawEngineD3D12::ResetAfterSkippedDraw() {
-	indexGen.Reset();
+	index_gen_setup(&indexGen_, indexGen_.base);
 	numDecodedVerts_ = 0;
 	numDrawVerts_ = 0;
 	numDrawInds_ = 0;
@@ -469,13 +469,13 @@ void DrawEngineD3D12::Flush() {
 	// shaded draw is always indexed, and its indices are turned round.
 	const bool flatShaded = !PD3D12_PROVOKING_LAST && gstate_shade_mode() == GE_SHADE_FLAT;
 	bool useHWTransform = CanUseHardwareTransform(prim);
-	if ((clipInfoFlags_ & ClipInfoFlags::Valid) && (clipInfoFlags_ & ClipInfoFlags::SoftClipCull))
+	if ((clipInfoFlags_ & CLIP_INFO_VALID) && (clipInfoFlags_ & CLIP_INFO_SOFT_CLIP_CULL))
 		useHWTransform = false;
 	if (clipInfoFlags_ != lastClipInfoFlags_) {
 		ClipInfoFlags changed = (ClipInfoFlags)((u32)clipInfoFlags_ ^ (u32)lastClipInfoFlags_);
-		if (changed & (ClipInfoFlags::DepthClampFragment | ClipInfoFlags::MinMaxZDiscard))
+		if (changed & (CLIP_INFO_DEPTH_CLAMP_FRAGMENT | CLIP_INFO_MIN_MAX_Z_DISCARD))
 			gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
-		if (changed & ClipInfoFlags::FlatZ)
+		if (changed & CLIP_INFO_FLAT_Z)
 			gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 		lastClipInfoFlags_ = clipInfoFlags_;
 	}
@@ -514,14 +514,14 @@ void DrawEngineD3D12::Flush() {
 		// here (the motion vectors, the depth raster).
 		uint64_t ibAddress = 0;
 		u16 *indsDest = nullptr;
-		if (!recordMotion && !useDepthRaster_ && !flatShaded && !CollectedPureDraw())
+		if (!recordMotion && !depthRaster_ && !flatShaded && !CollectedPureDraw())
 			indsDest = (u16 *)pd3d12_push(device_, sizeof(uint16_t) * IndexBound(), 16, &ibAddress);
 		if (indsDest) {
 			DecodeIndsAndGetDataTo(indsDest, &prim, &vertexCount, &maxIndex, &useElements);
 		} else {
 			DecodeIndsAndGetData(&prim, &vertexCount, &maxIndex, &useElements, flatShaded);
 			if (flatShaded)
-				IndexBufferProvokingLastToFirst(prim, decIndex_, vertexCount);
+				index_provoking_last_to_first(prim, decIndex_, vertexCount);
 		}
 		gpuStats.perFrame.numVertsDrawn += vertexCount;
 
@@ -535,7 +535,7 @@ void DrawEngineD3D12::Flush() {
 		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
 			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 			const TextureApplyResult textureResult = textureCache_->ApplyTexture(true);
-			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & ClipInfoFlags::FlatZ, false);
+			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, false);
 			ApplyTextureHandles();
 		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
 			// This catches the case of clearing a texture.
@@ -584,8 +584,8 @@ void DrawEngineD3D12::Flush() {
 			const DecVtxFormat &fmt = dec_->decFmt;
 			RecordMotion(true, decoded_ + fmt.posoff, fmt.stride, useElements ? numDecodedVerts_ : vertexCount, useElements ? decIndex_ : nullptr, useElements ? vertexCount : 0);
 		}
-		if (useDepthRaster_)
-			DepthRasterSubmitRaw(prim, dec_, dec_->fmt_, vertexCount);
+		if (depthRaster_)
+			DepthRasterSubmitRaw(prim, dec_, vertexCount);
 	} else {
 		gpuStats.perFrame.numSoftTransformedDraws++;
 		DecodeVerts(dec_, decoded_);
@@ -600,15 +600,15 @@ void DrawEngineD3D12::Flush() {
 
 		gpuStats.perFrame.numVertsDrawn += vertexCount;
 		// From here on an indexed list of triangles, lines or points: no strips, no fans.
-		prim = IndexGenerator::GeneralPrim((GEPrimitiveType)drawInds_[0].prim);
+		prim = index_gen_prim(drawInds_[0].prim);
 
-		if (useDepthRaster_)
-			DepthRasterPredecoded(prim, decoded_, numDecodedVerts_, dec_, vertexCount);
+		if (depthRaster_)
+			DepthRasterPredecoded(prim, vertexCount);
 
 		u16 *inds = decIndex_;
 		if (flatShaded) {
 			// The provoking vertex is the first here: the indices are turned round, before lines are expanded.
-			IndexBufferProvokingLastToFirst(prim, inds, vertexCount);
+			index_provoking_last_to_first(prim, inds, vertexCount);
 		}
 
 		bool textureNeedsApply = false;
@@ -633,10 +633,10 @@ void DrawEngineD3D12::Flush() {
 		params.everUsedEqualDepth = everUsedEqualDepth_;
 		params.clipInfoFlags = clipInfoFlags_;
 
-		const SoftwareTransformAction action = RunSoftwareTransform(params, prim, dec_->fmt_, dec_->decFmt, numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, inds, RemainingIndices(inds), &result);
+		const SoftwareTransformAction action = software_transform(&params, prim, dec_->fmt_, &dec_->decFmt, numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, &inds, RemainingIndices(inds), &result);
 		if (action == SW_DRAW_INDEXED) {
 			if (textureNeedsApply) {
-				textureCache_->ApplySampler(textureResult, clipInfoFlags_ & ClipInfoFlags::FlatZ, result.pixelMapped);
+				textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, result.pixelMapped);
 				ApplyTextureHandles();
 				if (gstate_c.dstSquared)
 					gstate_c_dirty(DIRTY_BLEND_STATE);
@@ -718,7 +718,7 @@ void DrawEngineD3D12::RecordMotion(bool hardware, const void *positions, u32 str
 	desc.indices = inds;
 	desc.index_count = indexCount;
 	if (hardware) {
-		ScreenMatrix(desc.to_screen);
+		screen_matrix(desc.to_screen);
 	} else {
 		desc.to_screen[0] = desc.to_screen[5] = desc.to_screen[10] = desc.to_screen[15] = 1.0f;
 		if (!gstate_is_mode_through()) {

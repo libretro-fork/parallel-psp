@@ -5,7 +5,7 @@
 #include "Common/GPU/GraphicsContext.h"
 #include "Common/LogOnce.h"
 #include "Common/Math/SIMDHeaders.h"
-#include "Common/Math/CrossSIMD.h"
+#include "Common/Math/matrix.h"
 #include "Common/Serialize/Serializer.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUCommon.h"
@@ -2024,15 +2024,11 @@ void GPUCommon::UpdateMatrixProducts() {
 
 	// Compute any dirty product matrices.
 	if (gstate_c_is_dirty(DIRTY_VIEW_PROJ_MATRIX)) {
-		Mat4x3F32 view(gstate.viewMatrix);
-		Mat4F32 proj(gstate.projMatrix);
-		Mul4x3By4x4(view, proj).Store(gstate_c.viewproj);
+		matrix_mul_43_44(gstate_c.viewproj, gstate.viewMatrix, gstate.projMatrix);
 	}
 
 	if (gstate_c_is_dirty(DIRTY_WORLD_VIEW_PROJ_MATRIX)) {
-		Mat4x3F32 world(gstate.worldMatrix);
-		Mat4F32 viewproj(gstate_c.viewproj);
-		Mul4x3By4x4(world, viewproj).Store(gstate_c.worldviewproj);
+		matrix_mul_43_44(gstate_c.worldviewproj, gstate.worldMatrix, gstate_c.viewproj);
 	}
 
 	if (gstate_c_is_dirty(DIRTY_CULL_MATRIX)) {
@@ -2053,32 +2049,32 @@ void GPUCommon::UpdateMatrixProducts() {
 		// NOTE: These checks are not bullet proof.
 		if (vpXCenter != 2048.0f || vpYCenter != 2048.0f || vpXScale < ((scissorX2 + 1) >> 1) || fabsf(vpYScale) < ((scissorY2 + 1) >> 1)) {
 			// Note that the PSP does not clip against the viewport.
-			const Vec2f baseOffset = Vec2f(gstate_offset_x(), gstate_offset_y());
 			// Region1 (rate) is used as an X1/Y1 here, matching PSP behavior. ???
-			_dbg_assert_(gstate_region_x1() != 0x100);
-			_dbg_assert_(gstate_region_y1() != 0x100);
-			Vec2f minOffset = baseOffset + Vec2f(std::max(gstate_region_x1(), gstate_scissor_x1()), std::max(gstate_region_y1(), gstate_scissor_y1()));
-			Vec2f maxOffset = baseOffset + Vec2f(std::min(gstate_region_x2(), gstate_scissor_x2()), std::min(gstate_region_y2(), gstate_scissor_y2()));
+			const float minX = gstate_offset_x() + std::max(gstate_region_x1(), gstate_scissor_x1());
+			const float minY = gstate_offset_y() + std::max(gstate_region_y1(), gstate_scissor_y1());
+			const float maxX = gstate_offset_x() + std::min(gstate_region_x2(), gstate_scissor_x2());
+			const float maxY = gstate_offset_y() + std::min(gstate_region_y2(), gstate_scissor_y2());
 
 			// Now let's apply the viewport to our scissor/region + offset range.
-			Vec2f inverseViewportScale = Vec2f(1.0f / gstate_viewport_x_scale(), 1.0f / gstate_viewport_y_scale());
-			Vec2f minViewport = (minOffset - Vec2f(gstate_viewport_x_center(), gstate_viewport_y_center())) * inverseViewportScale;
-			Vec2f maxViewport = (maxOffset - Vec2f(gstate_viewport_x_center(), gstate_viewport_y_center())) * inverseViewportScale;
+			const float inverseX = 1.0f / vpXScale;
+			const float inverseY = 1.0f / vpYScale;
+			const float left = (minX - vpXCenter) * inverseX;
+			const float top = (minY - vpYCenter) * inverseY;
+			const float right = (maxX - vpXCenter) * inverseX;
+			const float bottom = (maxY - vpYCenter) * inverseY;
+			const float invWidth = 1.0f / (right - left);
+			const float invHeight = 1.0f / (bottom - top);
 
-			Vec2f viewportInvSize = Vec2f(1.0f / (maxViewport.x - minViewport.x), 1.0f / (maxViewport.y - minViewport.y));
-
-			Lin::Matrix4x4 applyViewport{};
-			// Scale to the viewport's size.
-			applyViewport.xx = 2.0f * viewportInvSize.x;
-			applyViewport.yy = 2.0f * viewportInvSize.y;
-			applyViewport.zz = 1.0f;
-			applyViewport.ww = 1.0f;
-			// And offset to the viewport's centers.
-			applyViewport.wx = -(maxViewport.x + minViewport.x) * viewportInvSize.x;
-			applyViewport.wy = -(maxViewport.y + minViewport.y) * viewportInvSize.y;
+			// Scale to the viewport's size, and offset to its center.
+			const float applyViewport[16] = {
+				2.0f * invWidth, 0.0f, 0.0f, 0.0f,
+				0.0f, 2.0f * invHeight, 0.0f, 0.0f,
+				0.0f, 0.0f, 1.0f, 0.0f,
+				-(right + left) * invWidth, -(bottom + top) * invHeight, 0.0f, 1.0f,
+			};
 
 			// TODO: Optimize. It's possible to scale/offset a matrix in a quicker way.
-			Matrix4ByMatrix4(gstate_c.cullMatrix, gstate_c.worldviewproj, applyViewport.m);
+			matrix_mul_44(gstate_c.cullMatrix, gstate_c.worldviewproj, applyViewport);
 		} else {
 			// No funny business, just use worldviewproj for culling.
 			memcpy(gstate_c.cullMatrix, gstate_c.worldviewproj, sizeof(float) * 16);

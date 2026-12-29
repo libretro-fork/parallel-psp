@@ -23,7 +23,6 @@
 #include "Common/CommonTypes.h"
 #include "Common/Log.h"
 
-#include "GPU/Math3D.h"
 #include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"
 #include "GPU/Common/ShaderUniforms.h"

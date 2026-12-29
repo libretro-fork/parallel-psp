@@ -24,15 +24,17 @@
 #include "Common/CommonTypes.h"
 #include "Common/Data/Collections/Hashmaps.h"
 
-#include "GPU/Math3D.h"
 #include "GPU/GPUState.h"
 #include "GPU/GPUDefinitions.h"
 #include "GPU/Common/GPUStateUtils.h"
+#include "GPU/Common/BoundingBox.h"
+#include "GPU/Common/DepthRaster.h"
 #include "GPU/Common/IndexGenerator.h"
+#include "GPU/Common/SplineCommon.h"
+#include "GPU/Common/TransformedVertex.h"
 #include "GPU/Common/VertexDecoderCommon.h"
 
 struct VertexDecoder;
-struct DepthDraw;
 struct tu_frame;
 namespace Draw {
 class Framebuffer;
@@ -42,11 +44,6 @@ enum {
 	VERTEX_BUFFER_MAX = 65536,
 	DECODED_VERTEX_BUFFER_SIZE = VERTEX_BUFFER_MAX * 2 * 36,  // 36 == sizeof(SimpleVertex)
 	DECODED_INDEX_BUFFER_SIZE = VERTEX_BUFFER_MAX * 6 * 6 * 2,   // * 6 for spline tessellation, then * 6 again for converting into points/lines, and * 2 for 2 bytes per index
-	// TestBoundingBox handles up to 1025 vertices: corners (SimpleVertex), then positions, then decoded vertices.
-	BBOX_SCRATCH_CORNERS_OFFSET = 0,
-	BBOX_SCRATCH_VERTS_OFFSET = 64 * 1024,
-	BBOX_SCRATCH_TEMP_OFFSET = 128 * 1024,
-	BBOX_SCRATCH_SIZE = 256 * 1024,
 };
 
 enum {
@@ -62,15 +59,6 @@ enum FBOTexState {
 	FBO_TEX_READ_FRAMEBUFFER,
 };
 
-struct SimpleVertex;
-namespace Spline { struct Weight2D; class TessellationCache; }
-
-// Culling plane, group of 8.
-struct alignas(16) Plane8 {
-	float x[8], y[8], z[8], w[8];
-	void Set(int i, float _x, float _y, float _z, float _w) { x[i] = _x; y[i] = _y; z[i] = _z; w[i] = _w; }
-	float Test(int i, const float f[3]) const { return x[i] * f[0] + y[i] * f[1] + z[i] * f[2] + w[i]; }
-};
 
 class DrawEngineCommon {
 public:
@@ -103,13 +91,10 @@ public:
 
 	virtual void DispatchSubmitImm(GEPrimitiveType prim, TransformedVertex *buffer, int vertexCount, int cullMode, bool continuation);
 
-	bool TestBoundingBox(const void *control_points, const void *inds, int vertexCount, const VertexDecoder *dec, u32 vertType);
-
-	// This is a less accurate version of TestBoundingBox, but faster. Can have more false positives.
-	// Doesn't support indexing.
-	bool TestBoundingBoxFast(const float *cullMatrix, const void *vdata, const void *idata, int vertexCount, const VertexDecoder *dec, u32 vertType, ClipInfoFlags *clipInfoFlags);
-	bool TestBoundingBoxThrough(GEPrimitiveType prim, const void *vdata, const void *idata, int vertexCount, const VertexDecoder *dec, u32 vertType, int *bytesRead, ClipInfoFlags *flags);
-	bool EstimateThroughPrimSafeSize(const void *verts, const void *inds, GEPrimitiveType prim, int vertexCount, const VertexDecoder *dec, u32 vertType, int *safeWidth, int *safeHeight);
+	// See bbox_visible().
+	bool TestBoundingBox(const void *vdata, const void *inds, int vertexCount, const VertexDecoder *dec, u32 vertType) {
+		return bbox_visible(bboxScratch_, vdata, inds, vertexCount, dec, vertType);
+	}
 
 	void FlushPartialDecode() {
 		DecodeVerts(dec_, decoded_);
@@ -125,10 +110,7 @@ public:
 	bool SubmitPrim(const void *verts, const void *inds, GEPrimitiveType prim, int vertexCount, const VertexDecoder *dec, u32 vertTypeID, bool clockwise, int *bytesRead, ClipInfoFlags clipInfoFlags);
 	void SkipPrim(GEPrimitiveType prim, int vertexCount, const VertexDecoder *dec, int *bytesRead);
 
-	template<class Surface>
-	void SubmitCurve(const void *control_points, const void *indices, Surface &surface, u32 vertType, int *bytesRead, const char *scope);
-	static void ClearSplineBezierWeights();
-	void DestroyTessellationCache();
+	void SubmitCurve(const void *control_points, const void *indices, curve_t *curve, u32 vertType, int *bytesRead);
 
 	bool CanUseHardwareTransform(int prim) const;
 
@@ -137,8 +119,6 @@ public:
 
 	// The temporal upscaler's motion vector pass, for the frame displayed from fbo.
 	virtual void DrawMotionVectors(Draw::Framebuffer *fbo, const struct tu_frame &frame) {}
-	// A position to the PSP's screen, the drawing offset taken off, as 16 floats.
-	static void ScreenMatrix(float out[16]);
 
 	int GetNumDrawCalls() const {
 		return numDrawVerts_;
@@ -175,11 +155,9 @@ protected:
 
 	void ApplyFramebufferRead(FBOTexState *fboTexState);
 
-	void InitDepthRaster();
-	void ShutdownDepthRaster();
-	void DepthRasterSubmitRaw(GEPrimitiveType prim, const VertexDecoder *dec, uint32_t vertTypeID, int vertexCount);
-	void DepthRasterPredecoded(GEPrimitiveType prim, const void *inVerts, int numDecoded, const VertexDecoder *dec, int vertexCount);
-	bool CalculateDepthDraw(DepthDraw *draw, GEPrimitiveType prim, int vertexCount, int numDecoded);
+	// Only with depthRaster_.
+	void DepthRasterSubmitRaw(GEPrimitiveType prim, const VertexDecoder *dec, int vertexCount);
+	void DepthRasterPredecoded(GEPrimitiveType prim, int vertexCount);
 
 	inline void UpdateEverUsedEqualDepth(GEComparison comp) {
 		switch (comp) {
@@ -206,7 +184,7 @@ protected:
 		gpuStats.perFrame.numVertsSubmitted += vertexCountInDrawCalls_;
 		gpuStats.perFrame.numVertsDecoded += numDecodedVerts_;
 
-		indexGen.Reset();
+		index_gen_setup(&indexGen_, indexGen_.base);
 		numDecodedVerts_ = 0;
 		numDrawVerts_ = 0;
 		numDrawInds_ = 0;
@@ -218,7 +196,7 @@ protected:
 		seenPrims_ = 0;
 		anyCCWOrIndexed_ = false;
 		gstate_c.vertexFullAlpha = true;
-		clipInfoFlags_ = {};
+		clipInfoFlags_ = 0;
 
 		// Now seems as good a time as any to reset the min/max coords, which we may examine later.
 		gstate_c.vertBounds.minU = 512;
@@ -229,7 +207,7 @@ protected:
 
 	inline bool CollectedPureDraw() const {
 		// TODO: Do something faster.
-		if (useDepthRaster_) {
+		if (depthRaster_) {
 			return false;
 		}
 
@@ -255,7 +233,7 @@ protected:
 			int vertexCount = DecodeInds();
 			*numVerts = vertexCount;
 			*maxIndex = numDecodedVerts_;
-			*prim = IndexGenerator::GeneralPrim((GEPrimitiveType)drawInds_[0].prim);
+			*prim = index_gen_prim(drawInds_[0].prim);
 			*useElements = true;
 		}
 	}
@@ -267,9 +245,9 @@ protected:
 	// drawn from with room for IndexBound() of them, instead of decIndex_ and a copy from it.
 	// Nothing is read back from dest. Not for a caller that reads decIndex_ afterwards.
 	inline void DecodeIndsAndGetDataTo(u16 *dest, GEPrimitiveType *prim, int *numVerts, int *maxIndex, bool *useElements) {
-		indexGen.Setup(dest);
+		index_gen_setup(&indexGen_, dest);
 		DecodeIndsAndGetData(prim, numVerts, maxIndex, useElements, false);
-		indexGen.Setup(decIndex_);
+		index_gen_setup(&indexGen_, decIndex_);
 	}
 
 	inline int RemainingIndices(const uint16_t *inds) const {
@@ -281,7 +259,7 @@ protected:
 	bool flushOnParams_ = true;
 
 	// Curves drawn again with the same control points and settings, tessellated once.
-	Spline::TessellationCache *tessCache_ = nullptr;
+	curve_cache_t *curveCache_ = nullptr;
 
 	// Set once a equal depth test is encountered.
 	bool everUsedEqualDepth_ = false;
@@ -349,7 +327,7 @@ protected:
 	bool anyIndexed_ = 0;
 
 	// Vertex collector state
-	IndexGenerator indexGen;
+	index_gen_t indexGen_{};
 	int numDecodedVerts_ = 0;
 	GEPrimitiveType prevPrim_ = GE_PRIM_INVALID;
 
@@ -363,22 +341,12 @@ protected:
 
 	GPUCommon *gpuCommon_ = nullptr;
 
-	// Software depth raster
-	bool useDepthRaster_ = false;
-
-	float *depthTransformed_ = nullptr;
-	int *depthScreenVerts_ = nullptr;
-	uint16_t *depthIndices_ = nullptr;
+	// Software depth raster, if the game needs it
+	depth_raster_t *depthRaster_ = nullptr;
 
 	// Depth tracking
 	ClipInfoFlags clipInfoFlags_{};
 	ClipInfoFlags lastClipInfoFlags_{};  // Flags at the last flush. For dirtying.
-
-	// Queue
-	int depthVertexCount_ = 0;
-	int depthIndexCount_ = 0;
-	std::vector<DepthDraw> depthDraws_;
-
 
 	bool lastUseHwTransform_ = true;
 };

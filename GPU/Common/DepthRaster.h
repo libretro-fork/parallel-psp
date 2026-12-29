@@ -1,60 +1,55 @@
+/* Copyright (c) 2013- PPSSPP Project. */
+
+/* This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions. */
+
+/* This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details. */
+
+/* A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/ */
+
+/* Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
+
 #pragma once
 
+/* Specialized, very limited depth-only rasterizer.
+ * Meant to run in parallel with hardware rendering, in games that read back the depth buffer
+ * for effects like lens flare.
+ * So, we can be quite inaccurate without any issues, and skip a lot of functionality. */
+
+#include <boolean.h>
+
 #include "Common/CommonTypes.h"
+#include "GPU/Common/VertexDecoderCommon.h"
 #include "GPU/ge_constants.h"
 
-struct DepthScreenVertex {
-	int x;
-	int y;
-	int z;
-};
+typedef struct depth_raster_t depth_raster_t;
 
-// X11.h, sigh.
-#ifdef Always
-#undef Always
+#ifdef __cplusplus
+extern "C" {
 #endif
 
-// We only need to support these three modes.
-enum class ZCompareMode : u8 {
-	Greater,  // Most common
-	Less,  // Less common
-	Always,  // Mostly used for clears
-};
+/* NULL if the game doesn't need it, or if this CPU is too slow for it. */
+depth_raster_t *depth_raster_create(void);
+void depth_raster_free(depth_raster_t *raster);
 
-struct DepthScissor {
-	u16 x1;
-	u16 y1;
-	u16 x2;
-	u16 y2;
+/* Queues a draw with the depth state as it is now. For vertices that aren't decoded: begin with how many there will be, then
+ * transform each range of them, and end. begin is false if the draw has no use or room. */
+bool depth_raster_begin(depth_raster_t *raster, GEPrimitiveType prim, int count, int numVerts);
+void depth_raster_transform(depth_raster_t *raster, const void *verts, int lowerBound, int upperBound, const VertexDecoder *dec);
+void depth_raster_end(depth_raster_t *raster, const u16 *inds);
 
-	DepthScissor Tile(int tile, int numTiles) const;
-};
+/* The same all at once, of vertices that have been decoded */
+void depth_raster_decoded(depth_raster_t *raster, GEPrimitiveType prim, const u8 *decoded, int numVerts, const VertexDecoder *dec, const u16 *inds, int count);
 
-struct DepthDraw {
-	u32 depthAddr;
-	u16 depthStride;
-	u8 cullMode;
-	GEPrimitiveType prim;
-	ZCompareMode compareMode;
-	bool cullEnabled;
-	DepthScissor scissor;
-	int vertexOffset;
-	int indexOffset;
-	int vertexCount;
-};
+/* Draws what is queued. */
+void depth_raster_flush(depth_raster_t *raster);
 
-// Specialized, very limited depth-only rasterizer.
-// Meant to run in parallel with hardware rendering, in games that read back the depth buffer
-// for effects like lens flare.
-// So, we can be quite inaccurate without any issues, and skip a lot of functionality.
-
-struct VertexDecoder;
-struct TransformedVertex;
-
-// maxOutCount is the capacity of each of tx/ty/tz, in elements.
-int DepthRasterClipIndexedTriangles(int *tx, int *ty, float *tz, const float *transformed, const uint16_t *indexBuffer, const DepthDraw &draw, const DepthScissor scissor, int maxOutCount);
-int DepthRasterClipIndexedRectangles(int *tx, int *ty, float *tz, const float *transformed, const uint16_t *indexBuffer, const DepthDraw &draw, const DepthScissor scissor);
-void DecodeAndTransformForDepthRaster(float *dest, const float *worldviewproj, const void *vertexData, int indexLowerBound, int indexUpperBound, const VertexDecoder *dec, u32 vertTypeID);
-void TransformPredecodedForDepthRaster(float *dest, const float *worldviewproj, const void *decodedVertexData, const VertexDecoder *dec, int count);
-void ConvertPredecodedThroughForDepthRaster(float *dest, const void *decodedVertexData, const VertexDecoder *dec, int count);
-void DepthRasterScreenVerts(uint16_t *depth, int depthStride, const int *tx, const int *ty, const float *tz, int count, const DepthDraw &draw, const DepthScissor scissor, bool lowQ);
+#ifdef __cplusplus
+}
+#endif

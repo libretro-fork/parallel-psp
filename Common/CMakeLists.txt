@@ -145,10 +145,8 @@ add_library(Common STATIC
 	GPU/Vulkan/VulkanPresentation.h
 	GPU/Vulkan/VulkanGraphicsContext.cpp
 	Math/SIMDHeaders.h
-	Math/SIMDHeaders.h
-	Math/lin/matrix4x4.cpp
-	Math/lin/matrix4x4.h
-	Math/lin/vec3.h
+	Math/matrix.h
+	Math/simd.h
 	Math/float_util.h
 	Math/math_util.h
 	Net/WebRequest.c

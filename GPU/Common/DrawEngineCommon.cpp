@@ -21,15 +21,11 @@
 
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/LogOnce.h"
-#include "Common/Math/SIMDHeaders.h"
-#include "Common/Math/CrossSIMD.h"
-#include "Common/Math/lin/matrix4x4.h"
 #include "Core/CompatFlags.h"
 #include "Core/System.h"
 #include "Core/Config.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/Common/DrawEngineCommon.h"
-#include "GPU/GPUStateSIMDUtil.h"
 #include "GPU/Common/SplineCommon.h"
 #include "GPU/Common/DepthRaster.h"
 #include "GPU/Common/ShaderId.h"
@@ -58,9 +54,8 @@ DrawEngineCommon::DrawEngineCommon() : decoderMap_(32) {
 	_dbg_assert_(decIndex_);
 	_dbg_assert_(bboxScratch_);
 
-	indexGen.Setup(decIndex_);
-
-	InitDepthRaster();
+	index_gen_setup(&indexGen_, decIndex_);
+	depthRaster_ = depth_raster_create();
 }
 
 DrawEngineCommon::~DrawEngineCommon() {
@@ -69,14 +64,14 @@ DrawEngineCommon::~DrawEngineCommon() {
 	FreeMemoryPages(bboxScratch_, BBOX_SCRATCH_SIZE);
 	FreeMemoryPages(transformed_, TRANSFORMED_VERTEX_BUFFER_SIZE);
 	FreeMemoryPages(transformedExpanded_, 3 * TRANSFORMED_VERTEX_BUFFER_SIZE);
-	ShutdownDepthRaster();
+	depth_raster_free(depthRaster_);
 	if (decJit_)
 		vertex_jit_free();
 	decoderMap_.Iterate([&](const uint32_t vtype, VertexDecoder *decoder) {
 		delete decoder;
 	});
-	ClearSplineBezierWeights();
-	DestroyTessellationCache();
+	curve_free_shared();
+	curve_cache_free(curveCache_);
 }
 
 void DrawEngineCommon::Init() {
@@ -150,530 +145,6 @@ void DrawEngineCommon::DispatchSubmitImm(GEPrimitiveType prim, TransformedVertex
 	}
 }
 
-// This code has plenty of potential for optimization.
-//
-// It does the simplest and safest test possible: If all points of a bbox is outside a single of
-// our clipping planes, we reject the box. Tighter bounds would be desirable but would take more calculations.
-// The name is a slight misnomer, because any bounding shape will work, not just boxes.
-//
-// Potential optimizations:
-// * SIMD-ify the plane culling, and also the vertex data conversion (could even group together xxxxyyyyzzzz for example)
-// * Compute min/max of the verts, and then compute a bounding sphere and check that against the planes.
-//   - Less accurate, but..
-//   - Only requires six plane evaluations then.
-bool DrawEngineCommon::TestBoundingBox(const void *vdata, const void *inds, int vertexCount, const VertexDecoder *dec, u32 vertType) {
-	// The scratch buffer is sized for 1024 vertices.
-	if (vertexCount > 1024) {
-		return true;
-	}
-
-	SimpleVertex *corners = (SimpleVertex *)(bboxScratch_ + BBOX_SCRATCH_CORNERS_OFFSET);
-	float *verts = (float *)(bboxScratch_ + BBOX_SCRATCH_VERTS_OFFSET);
-
-	// Try to skip NormalizeVertices if it's pure positions. No need to bother with a vertex decoder
-	// and a large vertex format.
-
-	// BBOX games:
-	// - Outrun 2006
-	// - Tekken 6  (FLOAT only)
-	// - Smash Court Tennis 3 (All formats)
-	// - Need for Speed Carbon
-
-	if ((vertType & 0xFFFFFF) == GE_VTYPE_POS_FLOAT && !inds) {
-		// Most games that use bbox use floating point bboxes (Outrun, Tekken 6, Smash Court Tennis 3, Need for Speed Carbon etc).
-		// memcpy(verts, vdata, sizeof(float) * 3 * vertexCount);
-		verts = (float *)vdata;
-	} else if ((vertType & 0xFFFFFF) == GE_VTYPE_POS_8BIT && !inds) {
-		const s8 *vtx = (const s8 *)vdata;
-		for (int i = 0; i < vertexCount * 3; i++) {
-			verts[i] = vtx[i] * (1.0f / 128.0f);
-		}
-	} else if ((vertType & 0xFFFFFF) == GE_VTYPE_POS_16BIT && !inds) {
-		const s16 *vtx = (const s16 *)vdata;
-		for (int i = 0; i < vertexCount * 3; i++) {
-			verts[i] = vtx[i] * (1.0f / 32768.0f);
-		}
-	} else {
-		// Simplify away indices, bones, and morph before proceeding.
-		u8 *temp_buffer = bboxScratch_ + BBOX_SCRATCH_TEMP_OFFSET;
-
-		if ((inds || (vertType & (GE_VTYPE_WEIGHT_MASK | GE_VTYPE_MORPHCOUNT_MASK)))) {
-			// Need for Speed Carbon ends up on this path! With a single bone weight.
-
-			u16 indexLowerBound = 0;
-			u16 indexUpperBound = (u16)vertexCount - 1;
-
-			if (vertexCount > 0 && inds) {
-				GetIndexBounds(inds, vertexCount, vertType, &indexLowerBound, &indexUpperBound);
-				if (indexUpperBound > 1024) {
-					// NormalizeVertices below writes indexUpperBound - indexLowerBound + 1 vertices
-					// into corners, which only has room until the verts region above it. The index
-					// values are the game's, so the vertexCount cap doesn't bound them. A bbox test
-					// over this many verts is counter-productive anyway - say it's visible.
-					return true;
-				}
-			}
-			// TODO: Avoid normalization if just plain skinning.
-			const u32 vertTypeID = GetVertTypeID(vertType, gstate_uv_gen_mode());
-			UVScale uvScale{};  // We don't care about UV.
-			::NormalizeVertices(corners, temp_buffer, (const u8 *)vdata, indexLowerBound, indexUpperBound, uvScale, dec, vertType);
-			for (int i = 0; i < vertexCount; i++) {
-				verts[i * 3] = corners[vertex_index(inds, vertType, i)].pos.x;
-				verts[i * 3 + 1] = corners[vertex_index(inds, vertType, i)].pos.y;
-				verts[i * 3 + 2] = corners[vertex_index(inds, vertType, i)].pos.z;
-			}
-		} else {
-			// Simple, most common case.
-			int stride = dec->size;
-			int offset = dec->posoff;
-			switch (vertType & GE_VTYPE_POS_MASK) {
-			case GE_VTYPE_POS_8BIT:
-				for (int i = 0; i < vertexCount; i++) {
-					const s8 *data = (const s8 *)vdata + i * stride + offset;
-					for (int j = 0; j < 3; j++) {
-						verts[i * 3 + j] = data[j] * (1.0f / 128.0f);
-					}
-				}
-				break;
-			case GE_VTYPE_POS_16BIT:
-				for (int i = 0; i < vertexCount; i++) {
-					const s16 *data = ((const s16 *)((const s8 *)vdata + i * stride + offset));
-					for (int j = 0; j < 3; j++) {
-						verts[i * 3 + j] = data[j] * (1.0f / 32768.0f);
-					}
-				}
-				break;
-			case GE_VTYPE_POS_FLOAT:
-				for (int i = 0; i < vertexCount; i++)
-					memcpy(&verts[i * 3], (const u8 *)vdata + stride * i + offset, sizeof(float) * 3);
-				break;
-			}
-		}
-	}
-
-	// Unclear why the top/left is off by a pixel.
-	const int left   = gstate_offset_x() + std::max(gstate_region_x1(), gstate_scissor_x1()) - 1;
-	const int top    = gstate_offset_y() + std::max(gstate_region_y1(), gstate_scissor_y1()) - 1;
-	const int right  = gstate_offset_x() + std::min(gstate_region_x2(), gstate_scissor_x2()) + 1;
-	const int bottom = gstate_offset_y() + std::min(gstate_region_y2(), gstate_scissor_y2()) + 1;
-
-	// This is strange, it seems if the draw box is at all outside the 4096x4096 coordinate space, all checks pass.
-	// It seems very odd that the hardware would have checks for this.
-	if (right >= 4096 || bottom >= 4096 || left < 1.0f || top < 1.0f) {
-		return true;
-	}
-
-	// TODO: How accurate should we be?
-	// TODO: Use CrossSIMD.
-	int insideCount[6] = {0};
-	for (int i = 0; i < vertexCount; i++) {
-		// Complete the transform to see if the vertex should be ignored. Not sure if we need to go to these lengths...
-		const float *objpos = verts + i * 3;
-
-		float projpos[4];
-		Vec3ByMatrix44(projpos, objpos, gstate_c.worldviewproj);
-
-		if (projpos[2] >= -projpos[3]) {
-			insideCount[4]++;
-		}
-		if (projpos[2] <= projpos[3]) {
-			insideCount[5]++;
-		}
-
-		const float w = projpos[3];
-		// const float invW = 1.0f / w;
-		const float screenpos[3] = {
-			(projpos[0] * gstate_viewport_x_scale()) + gstate_viewport_x_center() * w,
-			(projpos[1] * gstate_viewport_y_scale()) + gstate_viewport_y_center() * w,
-			(projpos[2] * gstate_viewport_z_scale()) + gstate_viewport_z_center() * w,
-		};
-
-		const float drawX = screenpos[0];
-		const float drawY = screenpos[1];
-
-		if (drawX >= left * w) {
-			insideCount[0]++;
-		}
-		if (drawX <= right * w) {
-			insideCount[1]++;
-		}
-		if (drawY >= top * w) {
-			insideCount[2]++;
-		}
-		if (drawY <= bottom * w) {
-			insideCount[3]++;
-		}
-	}
-
-	int countToCheck = gstate_is_depth_clip_enabled() ? 6 : 4;
-#if 0
-	// For debugging, the exclusive check. This should make it obvious where the culling borders are in screen space.
-	for (int i = 0; i < countToCheck; i++) {
-		if (insideCount[i] != vertexCount) {
-			return false;
-		}
-	}
-#endif
-
-	for (int i = 0; i < countToCheck; i++) {
-		if (insideCount[i] == 0) {
-			// All verts were outside one side.
-			return false;
-		}
-	}
-
-	return true;
-}
-
-// This optionally culls collections of points against the six planes, and always computes the min and max of Z and W.
-//
-// The result of that is then used to determine if we need to drop down to software transform+clip or we can hand
-// off to hardware, with whatever capabilities are available.
-//
-// NOTE: This doesn't handle through-mode or indexing (morph or skinning can be handled if they're implemented in software during decode).
-template<u32 posFmt, u32 idxFmt>
-static bool TestBoundingBoxFast(const float *cullMatrix, const void *vdata, const void *idata, int vertexCount, const VertexDecoder *dec, ClipInfoFlags *clipInfoFlags) {
-	Mat4F32 cullMat(cullMatrix);
-	alignas(16) static const float planesXYData[4] = { 1, -1, 1, -1 };
-	Vec4F32 planesXY = Vec4F32::LoadAligned(planesXYData);
-	Vec4S32 insideMaskXY = Vec4S32::Zero();
-	Vec4S32 insideMaskZ = Vec4S32::Zero();  // Note: This does some duplicate computation. We could avoid it on ARM32 using Vec2S32 but not really worth it.
-	Vec4S32 anyOutsideMaskZ = Vec4S32::Zero();
-
-	// Used to reduce the Z precision. This effectively implements the small offsets where Z can be very slightly outside -1..1.
-	// In reality we should probably affect X and Y too, but meh.
-	alignas(16) static const u32 vertexMaskData[4] = {0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFF00, 0xFFFFFFFF};
-	const int stride = dec->size;
-	const s8 *srcdata = (const s8 *)vdata + dec->posoff;
-	const s8 *data = srcdata;
-
-	const float vpZScale = gstate_viewport_z_scale();
-
-	float minProjZ = FLT_MAX;
-	float maxProjZ = -FLT_MAX;
-
-	for (int i = 0; i < vertexCount; i++) {
-		switch (idxFmt) {
-		case GE_VTYPE_IDX_8BIT:
-		{
-			u8 idx = ((u8 *)idata)[i];
-			data = (const s8 *)srcdata + idx * stride;
-			break;
-		}
-		case GE_VTYPE_IDX_16BIT:
-		{
-			u16 idx = ((u16 *)idata)[i];
-			data = (const s8 *)srcdata + idx * stride;
-			break;
-		}
-		case GE_VTYPE_IDX_32BIT:
-		{
-			// The PSP ignores the upper 16 bits.
-			u16 idx = (u16)((u32 *)idata)[i];
-			data = (const s8 *)srcdata + idx * stride;
-			break;
-		}
-		default:
-			// We just increment data at the end of the loop.
-			break;
-		}
-
-		Vec4F32 objPos;
-		switch (posFmt) {
-		case GE_VTYPE_POS_8BIT:
-			objPos = Vec4F32::LoadS8Norm(data);
-			break;
-		case GE_VTYPE_POS_16BIT:
-			objPos = Vec4F32::LoadS16Norm((const s16 *)data);
-			break;
-		default:
-			objPos = Vec4F32::Load((const float *)data);
-			break;
-		}
-		Vec4F32 clipPos = objPos.AsVec3ByMatrix44(cullMat);
-		Vec4F32 posW = clipPos.ShuffleWWWW();
-		Vec4F32 posXY = clipPos.ShuffleXXYY();
-		Vec4F32 planeDistXY = posXY * planesXY + posW;
-		insideMaskXY |= planeDistXY.CompareGe(Vec4F32::Zero());
-		Vec4F32 posZ = clipPos.ShuffleZZZZ();  // This means that we compute the Z sides twice. Oh well.
-		// We need to add the same culling epsilons as when setting up the cull distances in the vertex shader,
-		// so we don't over-cull here. We could also cull looser, but I can't figure out how to do so accurately.
-		// It's a bit unnecessary to take four reciprocals here, let's see if we can avoid that later.
-		Vec4F32 deltaZ = posW.RecipApprox() * 0.0000304f;
-		Vec4F32 planeDistZ = posZ * planesXY + posW + deltaZ;
-		anyOutsideMaskZ |= planeDistZ.CompareLt(Vec4F32::Zero());
-		insideMaskZ |= planeDistZ.CompareGe(Vec4F32::Zero());
-		const float projZ = vpZScale * clipPos[2] / clipPos[3];
-		if (projZ < minProjZ) {
-			minProjZ = projZ;
-		}
-		if (projZ > maxProjZ) {  // else ruins the minss/maxss optimization.
-			maxProjZ = projZ;
-		}
-
-		if (idxFmt == GE_VTYPE_IDX_NONE) {
-			data += stride;
-		}
-	}
-
-	if (!AllCompareBitsSet(insideMaskXY) || !AllCompareBitsSet(insideMaskZ)) {
-		// All vertices were outside one side of the clipping cube. We can skip the draw entirely.
-		return false;
-	}
-
-	const float vpZOffset = gstate_viewport_z_center();
-	minProjZ += vpZOffset;
-	maxProjZ += vpZOffset;
-
-	ClipInfoFlags flags = ClipInfoFlags::Valid;
-
-	// If the W=-Z plane was intersected, here we can go through the vertices again, and check for X/Y bounds for range culling.
-	// However! We need to find a valid way to do so by "backprojecting" the range culling into clip space, which may be a little tricky.
-	//
-	// If nothing is outside the box, the "inversion" cases (vertices hit the boundary after clipping like Flatout, Sengoku Cannon)
-	// cannot happen, and soft clipping is only needed if the viewport is smaller than the valid Z range.
-	//
-	// Alternatively, we just do a compat flag for the affected games until we can solve this.
-
-	if (needFragmentMinMaxClipping() && (minProjZ < gstate_depth_range_min() || maxProjZ > gstate_depth_range_max())) {
-		if (gstate_c_use(GPU_USE_CLIP_DISTANCE)) {
-			flags |= ClipInfoFlags::MinMaxZClip;
-		} else {
-			// Implement min/max in the fragment shader.
-			flags |= ClipInfoFlags::MinMaxZDiscard;
-		}
-	}
-
-	if (AnyCompareBitsSet(anyOutsideMaskZ) && (!gstate_c.viewportNearPlaneMatchesOutput || psp_compat_flags()->CorrectCullAfterClip)) {
-		// Some vertices were outside the Z clipping planes. Clip againt Z=-W in software (and do culling, too).
-		// TODO: With a compat flag for Flatout/Sengoku, we'll be able to avoid this in many cases, unless
-		// GPU_USE_CULL_DISTANCE is missing, in which case we need it for culling.
-		flags |= ClipInfoFlags::SoftClipCull;
-	}
-
-	if (minProjZ == maxProjZ) {
-		// Probably a 2D draw. Send it through software transform!
-		flags |= ClipInfoFlags::FlatZ | ClipInfoFlags::SoftClipCull;
-	}
-
-	if (needFragmentDepthClamp() && (minProjZ < 0 || maxProjZ > 65535)) {
-		if (gstate_c_use(GPU_USE_DEPTH_CLAMP)) {
-			flags |= ClipInfoFlags::DepthClamp;
-		} else {
-			flags |= ClipInfoFlags::DepthClampFragment;
-		}
-	}
-
-	*clipInfoFlags = flags;
-	return true;
-}
-
-bool DrawEngineCommon::TestBoundingBoxFast(const float *cullMatrix, const void *vdata, const void *idata, int vertexCount, const VertexDecoder *dec, u32 vertType, ClipInfoFlags *flags) {
-	if (vertexCount == 0) {
-		return false;
-	}
-
-	// Dispatching like this is a bit ugly, but we want to avoid every possible overhead *inside* TestBoundingBoxFast.
-	// That said, I'm not 100% sure it's worth it..
-	switch (vertType & GE_VTYPE_IDX_MASK) {
-	case GE_VTYPE_IDX_NONE:
-		switch (vertType & GE_VTYPE_POS_MASK) {
-		case GE_VTYPE_POS_8BIT: return ::TestBoundingBoxFast<GE_VTYPE_POS_8BIT, GE_VTYPE_IDX_NONE>(cullMatrix, vdata, nullptr, vertexCount, dec, flags);
-		case GE_VTYPE_POS_16BIT: return ::TestBoundingBoxFast<GE_VTYPE_POS_16BIT, GE_VTYPE_IDX_NONE>(cullMatrix, vdata, nullptr, vertexCount, dec, flags);
-		case GE_VTYPE_POS_FLOAT: return ::TestBoundingBoxFast<GE_VTYPE_POS_FLOAT, GE_VTYPE_IDX_NONE>(cullMatrix, vdata, nullptr, vertexCount, dec, flags);
-		default:
-			break;
-		}
-		break;
-	case GE_VTYPE_IDX_8BIT:
-		switch (vertType & GE_VTYPE_POS_MASK) {
-		case GE_VTYPE_POS_8BIT: return ::TestBoundingBoxFast<GE_VTYPE_POS_8BIT, GE_VTYPE_IDX_8BIT>(cullMatrix, vdata, idata, vertexCount, dec, flags);
-		case GE_VTYPE_POS_16BIT: return ::TestBoundingBoxFast<GE_VTYPE_POS_16BIT, GE_VTYPE_IDX_8BIT>(cullMatrix, vdata, idata, vertexCount, dec, flags);
-		case GE_VTYPE_POS_FLOAT: return ::TestBoundingBoxFast<GE_VTYPE_POS_FLOAT, GE_VTYPE_IDX_8BIT>(cullMatrix, vdata, idata, vertexCount, dec, flags);
-		default:
-			break;
-		}
-		break;
-	case GE_VTYPE_IDX_16BIT:
-		switch (vertType & GE_VTYPE_POS_MASK) {
-		case GE_VTYPE_POS_8BIT: return ::TestBoundingBoxFast<GE_VTYPE_POS_8BIT, GE_VTYPE_IDX_16BIT>(cullMatrix, vdata, idata, vertexCount, dec, flags);
-		case GE_VTYPE_POS_16BIT: return ::TestBoundingBoxFast<GE_VTYPE_POS_16BIT, GE_VTYPE_IDX_16BIT>(cullMatrix, vdata, idata, vertexCount, dec, flags);
-		case GE_VTYPE_POS_FLOAT: return ::TestBoundingBoxFast<GE_VTYPE_POS_FLOAT, GE_VTYPE_IDX_16BIT>(cullMatrix, vdata, idata, vertexCount, dec, flags);
-		default:
-			break;
-		}
-		break;
-	case GE_VTYPE_IDX_32BIT:
-		switch (vertType & GE_VTYPE_POS_MASK) {
-		case GE_VTYPE_POS_8BIT: return ::TestBoundingBoxFast<GE_VTYPE_POS_8BIT, GE_VTYPE_IDX_32BIT>(cullMatrix, vdata, idata, vertexCount, dec, flags);
-		case GE_VTYPE_POS_16BIT: return ::TestBoundingBoxFast<GE_VTYPE_POS_16BIT, GE_VTYPE_IDX_32BIT>(cullMatrix, vdata, idata, vertexCount, dec, flags);
-		case GE_VTYPE_POS_FLOAT: return ::TestBoundingBoxFast<GE_VTYPE_POS_FLOAT, GE_VTYPE_IDX_32BIT>(cullMatrix, vdata, idata, vertexCount, dec, flags);
-		default:
-			break;
-		}
-		break;
-	default:
-		break;
-	}
-	_dbg_assert_(false);
-	return true;
-}
-
-// 2D bounding box test against scissor. No indexing yet.
-// Only supports non-indexed draws with float positions. TODO: Add more float formats.
-bool DrawEngineCommon::TestBoundingBoxThrough(GEPrimitiveType prim, const void *vdata, const void *idata, int vertexCount, const VertexDecoder *dec, u32 vertType, int *bytesRead, ClipInfoFlags *flags) {
-	// For through mode, we only check FlatZ.
-	*flags |= ClipInfoFlags::Valid;
-
-	const int stride = dec->size;
-	const int posOffset = dec->posoff;
-
-	*bytesRead = stride * vertexCount;
-
-	bool allOutsideLeft = true;
-	bool allOutsideTop = true;
-	bool allOutsideRight = true;
-	bool allOutsideBottom = true;
-	const float left = gstate_scissor_x1();
-	const float top = gstate_scissor_y1();
-	const float right = gstate_scissor_x2() + 1;
-	const float bottom = gstate_scissor_y2() + 1;
-
-	float minZ = FLT_MAX;
-	float maxZ = -FLT_MAX;
-
-	// TODO: This can be SIMD'd, with some trickery.
-	for (int i = 0; i < vertexCount; i++) {
-		int index = vertex_index(idata, vertType, i);
-
-		float x, y, z;
-		switch (vertType & GE_VTYPE_POS_MASK) {
-		case GE_VTYPE_POS_FLOAT:
-		{
-			const float *pos = (const float*)((const u8 *)vdata + stride * index + posOffset);
-			x = pos[0];
-			y = pos[1];
-			z = pos[2];
-		}
-		break;
-		case GE_VTYPE_POS_8BIT:
-		{
-			// Through mode doesn't really support 8-bit though.
-			const u8 *pos8 = (const u8 *)vdata + stride * index + posOffset;
-			x = pos8[0];
-			y = pos8[1];
-			z = pos8[2];
-			break;
-		}
-		case GE_VTYPE_POS_16BIT:
-		{
-			const s16 *pos16 = (const s16 *)((const u8 *)vdata + stride * index + posOffset);
-			x = pos16[0];
-			y = pos16[1];
-			z = (u16)pos16[2];
-			break;
-		}
-		default:
-			return false;
-		}
-		if (x >= left) {
-			allOutsideLeft = false;
-		}
-		if (x <= right) {
-			allOutsideRight = false;
-		}
-		if (y >= top) {
-			allOutsideTop = false;
-		}
-		if (y <= bottom) {
-			allOutsideBottom = false;
-		}
-
-		// If prim is rectangles, we only update minZ and maxZ for every second vertex,
-		// since the Z for the whole rect is taken from the 2nd.
-		if (prim != GE_PRIM_RECTANGLES || (i & 1) == 1) {
-			if (z < minZ) {
-				minZ = z;
-			}
-			if (z > maxZ) {
-				maxZ = z;
-			}
-		}
-	}
-
-	if (allOutsideLeft || allOutsideTop || allOutsideRight || allOutsideBottom) {
-		return false;
-	}
-
-	if (minZ == maxZ) {
-		*flags |= ClipInfoFlags::FlatZ;
-	}
-	return true;
-}
-
-bool DrawEngineCommon::EstimateThroughPrimSafeSize(const void *verts, const void *inds, GEPrimitiveType prim, int vertexCount, const VertexDecoder *dec, u32 vertType, int *safeWidth, int *safeHeight) {
-	if (prim != GE_PRIM_RECTANGLES && prim != GE_PRIM_TRIANGLES) {
-		return false;
-	}
-	if ((vertType & GE_VTYPE_THROUGH_MASK) == 0 || (vertType & (GE_VTYPE_WEIGHT_MASK | GE_VTYPE_MORPHCOUNT_MASK)) != 0) {
-		return false;
-	}
-
-	const int stride = dec->size;
-	const int posOffset = dec->posoff;
-
-	float minX = FLT_MAX;
-	float minY = FLT_MAX;
-	float maxX = -FLT_MAX;
-	float maxY = -FLT_MAX;
-
-	for (int i = 0; i < vertexCount; ++i) {
-		const u8 *posPtr = (const u8 *)verts + vertex_index(inds, vertType, i) * stride + posOffset;
-		float x;
-		float y;
-
-		switch (vertType & GE_VTYPE_POS_MASK) {
-		case GE_VTYPE_POS_8BIT:
-			x = 0.0f;
-			y = 0.0f;
-			break;
-		case GE_VTYPE_POS_16BIT:
-		{
-			const s16_le *pos = (const s16_le *)posPtr;
-			x = (float)pos[0];
-			y = (float)pos[1];
-			break;
-		}
-		case GE_VTYPE_POS_FLOAT:
-		{
-			const float_le *pos = (const float_le *)posPtr;
-			x = pos[0];
-			y = pos[1];
-			break;
-		}
-		default:
-			return false;
-		}
-
-		minX = std::min(minX, x);
-		minY = std::min(minY, y);
-		maxX = std::max(maxX, x);
-		maxY = std::max(maxY, y);
-	}
-
-	const int scissorX1 = gstate_scissor_x1();
-	const int scissorY1 = gstate_scissor_y1();
-	const int scissorX2 = gstate_scissor_x2() + 1;
-	const int scissorY2 = gstate_scissor_y2() + 1;
-	if (maxX <= scissorX1 || maxY <= scissorY1 || minX >= scissorX2 || minY >= scissorY2) {
-		return false;
-	}
-
-	*safeWidth = std::clamp((int)ceilf(maxX), 0, scissorX2);
-	*safeHeight = std::clamp((int)ceilf(maxY), 0, scissorY2);
-	return *safeWidth > 0 && *safeHeight > 0;
-}
-
 void DrawEngineCommon::ApplyFramebufferRead(FBOTexState *fboTexState) {
 	if (gstate_c_use(GPU_USE_FRAMEBUFFER_FETCH)) {
 		*fboTexState = FBO_TEX_READ_FRAMEBUFFER;
@@ -709,7 +180,7 @@ static int ExpandedVertexCount(GEPrimitiveType prim, int vertexCount) {
 // This is just a performance optimization. NOTE: This isn't compatible with really accurate culling,
 // unless we refactor things a bit.
 int DrawEngineCommon::ExtendNonIndexedPrim(const uint32_t *cmd, const uint32_t *stall, const VertexDecoder *dec, u32 vertTypeID, bool clockwise, int *bytesRead, bool isTriangle, ClipInfoFlags clipInfoFlags) {
-	if (clipInfoFlags & ClipInfoFlags::Valid) {
+	if (clipInfoFlags & CLIP_INFO_VALID) {
 		clipInfoFlags_ |= clipInfoFlags;
 	}
 
@@ -764,7 +235,7 @@ int DrawEngineCommon::ExtendNonIndexedPrim(const uint32_t *cmd, const uint32_t *
 }
 
 void DrawEngineCommon::SkipPrim(GEPrimitiveType prim, int vertexCount, const VertexDecoder *dec, int *bytesRead) {
-	if (!indexGen.PrimCompatible(prevPrim_, prim)) {
+	if (!index_gen_compatible(prevPrim_, prim)) {
 		Flush();
 	}
 
@@ -819,11 +290,11 @@ bool DrawEngineCommon::SubmitPrim(const void *verts, const void *inds, GEPrimiti
 		}
 	}
 
-	if (!indexGen.PrimCompatible(prevPrim_, prim) || numDrawVerts_ >= MAX_DEFERRED_DRAW_VERTS || numDrawInds_ >= MAX_DEFERRED_DRAW_INDS || vertexCountInDrawCalls_ + vertexCount > VERTEX_BUFFER_MAX || numVertsToDecode_ + decodeGrowth > VERTEX_BUFFER_MAX || expandedVertsInDrawCalls_ + expanded > VERTEX_BUFFER_MAX) {
+	if (!index_gen_compatible(prevPrim_, prim) || numDrawVerts_ >= MAX_DEFERRED_DRAW_VERTS || numDrawInds_ >= MAX_DEFERRED_DRAW_INDS || vertexCountInDrawCalls_ + vertexCount > VERTEX_BUFFER_MAX || numVertsToDecode_ + decodeGrowth > VERTEX_BUFFER_MAX || expandedVertsInDrawCalls_ + expanded > VERTEX_BUFFER_MAX) {
 		Flush();
 	}
 
-	if (clipInfoFlags & ClipInfoFlags::Valid) {
+	if (clipInfoFlags & CLIP_INFO_VALID) {
 		if (clipInfoFlags_ != clipInfoFlags) {
 			Flush();
 		}
@@ -912,7 +383,10 @@ bool DrawEngineCommon::SubmitPrim(const void *verts, const void *inds, GEPrimiti
 		numDrawVerts_ = numDrawVerts + 1;  // Increment the uncached variable
 		dv.verts = verts;
 		dv.vertexCount = vertexCount;
-		dv.uvScale = LoadUVScaleOffset(gstate);
+		dv.uvScale.uScale = getFloat24(gstate.texscaleu);
+		dv.uvScale.vScale = getFloat24(gstate.texscalev);
+		dv.uvScale.uOff = getFloat24(gstate.texoffsetu);
+		dv.uvScale.vOff = getFloat24(gstate.texoffsetv);
 		dv.indexLowerBound = lowerBound;
 		dv.indexUpperBound = upperBound;
 		numVertsToDecode_ += upperBound - lowerBound + 1;
@@ -965,7 +439,7 @@ int DrawEngineCommon::DecodeInds() {
 	// Note that this should be able to continue a partial decode - we don't necessarily start from zero here (although we do most of the time).
 
 	// (the shade mode cannot change within what is collected: its command flushes)
-	indexGen.SetFlatShaded(gstate_shade_mode() == GE_SHADE_FLAT);
+	indexGen_.flat_shaded = gstate_shade_mode() == GE_SHADE_FLAT;
 	int i = decodeIndsCounter_;
 	for (; i < numDrawInds_; i++) {
 		const DeferredInds &di = drawInds_[i];
@@ -974,24 +448,14 @@ int DrawEngineCommon::DecodeInds() {
 		const bool clockwise = di.clockwise;
 		// We've already collapsed subsequent draws with the same vertex pointer, so no tricky logic here anymore.
 		// 2. Loop through the drawcalls, translating indices as we go.
-		switch (di.indexType) {
-		case GE_VTYPE_IDX_NONE >> GE_VTYPE_IDX_SHIFT:
-			indexGen.AddPrim(di.prim, di.vertexCount, indexOffset, clockwise);
-			break;
-		case GE_VTYPE_IDX_8BIT >> GE_VTYPE_IDX_SHIFT:
-			indexGen.TranslatePrim(di.prim, di.vertexCount, (const u8 *)di.inds, indexOffset, clockwise);
-			break;
-		case GE_VTYPE_IDX_16BIT >> GE_VTYPE_IDX_SHIFT:
-			indexGen.TranslatePrim(di.prim, di.vertexCount, (const u16_le *)di.inds, indexOffset, clockwise);
-			break;
-		case GE_VTYPE_IDX_32BIT >> GE_VTYPE_IDX_SHIFT:
-			indexGen.TranslatePrim(di.prim, di.vertexCount, (const u32_le *)di.inds, indexOffset, clockwise);
-			break;
-		}
+		if (di.indexType == GE_VTYPE_IDX_NONE)
+			index_gen_add(&indexGen_, di.prim, di.vertexCount, indexOffset, clockwise);
+		else
+			index_gen_translate(&indexGen_, di.prim, di.vertexCount, di.inds, (u32)di.indexType << GE_VTYPE_IDX_SHIFT, indexOffset, clockwise);
 	}
 	decodeIndsCounter_ = i;
 
-	return indexGen.VertexCount();
+	return index_gen_count(&indexGen_);
 }
 
 int DrawEngineCommon::IndexBound() const {
@@ -1020,273 +484,50 @@ bool DrawEngineCommon::CanUseHardwareTransform(int prim) const {
 	return !gstate_is_mode_through() && prim != GE_PRIM_RECTANGLES && prim > GE_PRIM_LINE_STRIP;
 }
 
-enum {
-	DEPTH_TRANSFORMED_MAX_VERTS = VERTEX_BUFFER_MAX,
-	DEPTH_TRANSFORMED_BYTES = DEPTH_TRANSFORMED_MAX_VERTS * 4 * sizeof(float),
-	DEPTH_SCREENVERTS_COMPONENT_COUNT = VERTEX_BUFFER_MAX,
-	DEPTH_SCREENVERTS_COMPONENT_BYTES = DEPTH_SCREENVERTS_COMPONENT_COUNT * sizeof(int) + 384,
-	DEPTH_SCREENVERTS_TOTAL_BYTES = DEPTH_SCREENVERTS_COMPONENT_BYTES * 3,
-	DEPTH_INDEXBUFFER_MAX_INDICES = DEPTH_TRANSFORMED_MAX_VERTS * 3,
-	DEPTH_INDEXBUFFER_BYTES = DEPTH_INDEXBUFFER_MAX_INDICES * sizeof(uint16_t),
-};
-
-// We process vertices for depth rendering in several stages:
-// First, we transform and collect vertices into depthTransformed_ (4-vectors, xyzw).
-// Then, we group and cull the vertices into four-triangle groups, which are placed in
-// depthScreenVerts_, with x, y and z separated into different part of the array.
-// (Alternatively, if drawing rectangles, they're just added linearly).
-// After that, we send these groups out for SIMD setup and rasterization.
-void DrawEngineCommon::InitDepthRaster() {
-	// 32-bit ARM and hosts without SIMD are too slow for it.
-#if (PPSSPP_ARCH(ARM64_NEON) || PPSSPP_ARCH(SSE2)) && !defined(CROSSSIMD_SLOW)
-	useDepthRaster_ = psp_compat_flags()->SoftwareRasterDepth;
-#else
-	useDepthRaster_ = false;
-#endif
-
-	if (useDepthRaster_) {
-		depthDraws_.reserve(256);
-		depthTransformed_ = (float *)AllocateMemoryPages(DEPTH_TRANSFORMED_BYTES, MEM_PROT_READ | MEM_PROT_WRITE);
-		depthScreenVerts_ = (int *)AllocateMemoryPages(DEPTH_SCREENVERTS_TOTAL_BYTES, MEM_PROT_READ | MEM_PROT_WRITE);
-		depthIndices_ = (uint16_t *)AllocateMemoryPages(DEPTH_INDEXBUFFER_BYTES, MEM_PROT_READ | MEM_PROT_WRITE);
-	}
-}
-
-void DrawEngineCommon::ShutdownDepthRaster() {
-	if (depthTransformed_) {
-		FreeMemoryPages(depthTransformed_, DEPTH_TRANSFORMED_BYTES);
-	}
-	if (depthScreenVerts_) {
-		FreeMemoryPages(depthScreenVerts_, DEPTH_SCREENVERTS_TOTAL_BYTES);
-	}
-	if (depthIndices_) {
-		FreeMemoryPages(depthIndices_, DEPTH_INDEXBUFFER_BYTES);
-	}
-}
-
-Mat4F32 ComputeFinalProjMatrix() {
-	const float viewportTranslate[4] = {
-		gstate_viewport_x_center() - gstate_offset_x(),
-		gstate_viewport_y_center() - gstate_offset_y(),
-		gstate_viewport_z_center(),
-		0.0f,
-	};
-
-	// TODO: Simply use Mat4F32 m(gstate_c.worldviewproj);
-	Mat4F32 wv = Mul4x3By4x4(Mat4x3F32(gstate.worldMatrix), Mat4F32::Load4x3(gstate.viewMatrix));
-	Mat4F32 m = Mul4x4By4x4(wv, Mat4F32(gstate.projMatrix));
-	// NOTE: Applying the translation actually works pre-divide, since W is also affected.
-	Vec4F32 scale = Vec4F32::LoadF24x3_One(&gstate.viewportxscale);
-	Vec4F32 translate = Vec4F32::Load(viewportTranslate);
-	TranslateAndScaleInplace(m, scale, translate);
-	return m;
-}
-
-void DrawEngineCommon::ScreenMatrix(float out[16]) {
-	ComputeFinalProjMatrix().Store(out);
-}
-
-// numDecoded is how many vertices this draw will write to depthTransformed_, which is not the
-// same thing as vertexCount (the number of indices) - an indexed draw can decode far more
-// vertices than it has indices, or far fewer.
-bool DrawEngineCommon::CalculateDepthDraw(DepthDraw *draw, GEPrimitiveType prim, int vertexCount, int numDecoded) {
-	switch (prim) {
-	case GE_PRIM_INVALID:
-	case GE_PRIM_KEEP_PREVIOUS:
-	case GE_PRIM_LINES:
-	case GE_PRIM_LINE_STRIP:
-	case GE_PRIM_POINTS:
-		return false;
-	default:
-		break;
-	}
-
-	// Ignore some useless compare modes.
-	switch (gstate_depth_test_function()) {
-	case GE_COMP_ALWAYS:
-		draw->compareMode = ZCompareMode::Always;
-		break;
-	case GE_COMP_LEQUAL:
-	case GE_COMP_LESS:
-		draw->compareMode = ZCompareMode::Less;
-		break;
-	case GE_COMP_GEQUAL:
-	case GE_COMP_GREATER:
-		draw->compareMode = ZCompareMode::Greater;  // Most common
-		break;
-	case GE_COMP_NEVER:
-	case GE_COMP_EQUAL:
-		// These will never have a useful effect in Z-only raster.
-		[[fallthrough]];
-	case GE_COMP_NOTEQUAL:
-		// This is highly unusual, let's just ignore it.
-		[[fallthrough]];
-	default:
-		return false;
-	}
-	if (gstate_is_mode_clear()) {
-		if (!gstate_is_clear_mode_depth_mask()) {
-			return false;
-		}
-		draw->compareMode = ZCompareMode::Always;
-	} else {
-		// These should have been caught earlier.
-		_dbg_assert_(gstate_is_depth_test_enabled());
-		_dbg_assert_(gstate_is_depth_write_enabled());
-	}
-
-	if (depthVertexCount_ + numDecoded > DEPTH_TRANSFORMED_MAX_VERTS) {
-		// Can't add more. We need to flush.
-		return false;
-	}
-	if (depthIndexCount_ + vertexCount > DEPTH_INDEXBUFFER_MAX_INDICES) {
-		return false;
-	}
-
-	draw->depthAddr = gstate_depth_buf_raw_address() | 0x04000000;
-	draw->depthStride = gstate_depth_buf_stride();
-	draw->vertexOffset = depthVertexCount_;
-	draw->indexOffset = depthIndexCount_;
-	draw->vertexCount = vertexCount;
-	draw->cullEnabled = gstate_is_cull_enabled();
-	draw->cullMode = gstate_cull_mode();
-	draw->prim = prim;
-	draw->scissor.x1 = gstate_scissor_x1();
-	draw->scissor.y1 = gstate_scissor_y1();
-	draw->scissor.x2 = gstate_scissor_x2();
-	draw->scissor.y2 = gstate_scissor_y2();
-	return true;
-}
-
-void DrawEngineCommon::DepthRasterSubmitRaw(GEPrimitiveType prim, const VertexDecoder *dec, uint32_t vertTypeID, int vertexCount) {
-	if (!gstate_is_mode_clear() && (!gstate_is_depth_test_enabled() || !gstate_is_depth_write_enabled())) {
+void DrawEngineCommon::DepthRasterSubmitRaw(GEPrimitiveType prim, const VertexDecoder *dec, int vertexCount) {
+	// TODO: Ditch skinned and morphed prims for now since we don't have a fast way to skin without running the full decoder.
+	if (dec->fmt_ & (GE_VTYPE_WEIGHT_MASK | GE_VTYPE_MORPHCOUNT_MASK)) {
 		return;
 	}
-
-	if (vertTypeID & (GE_VTYPE_WEIGHT_MASK | GE_VTYPE_MORPHCOUNT_MASK)) {
+	if (!depth_raster_begin(depthRaster_, prim, vertexCount, ComputeNumVertsToDecode())) {
 		return;
 	}
-
-	_dbg_assert_(prim != GE_PRIM_RECTANGLES);
-
-	float worldviewproj[16];
-	ComputeFinalProjMatrix().Store(worldviewproj);
-
-	// How many vertices the decode loop below will write.
-	int willDecode = 0;
 	for (int i = 0; i < numDrawVerts_; i++) {
-		willDecode += drawVerts_[i].indexUpperBound + 1 - drawVerts_[i].indexLowerBound;
+		depth_raster_transform(depthRaster_, drawVerts_[i].verts, drawVerts_[i].indexLowerBound, drawVerts_[i].indexUpperBound, dec);
 	}
-
-	DepthDraw draw;
-	if (!CalculateDepthDraw(&draw, prim, vertexCount, willDecode)) {
-		return;
-	}
-
-	// Decode.
-	int numDecoded = 0;
-	for (int i = 0; i < numDrawVerts_; i++) {
-		const DeferredVerts &dv = drawVerts_[i];
-		if (draw.vertexOffset + numDecoded + (dv.indexUpperBound + 1 - dv.indexLowerBound) > DEPTH_TRANSFORMED_MAX_VERTS) {
-			// Hit our limit! Stop decoding in this draw.
-			// We should have already broken out in CalculateDepthDraw.
-			break;
-		}
-		// Decode the verts (and at the same time apply morphing/skinning). Simple.
-		DecodeAndTransformForDepthRaster(depthTransformed_ + (draw.vertexOffset + numDecoded) * 4, worldviewproj, dv.verts, dv.indexLowerBound, dv.indexUpperBound, dec, vertTypeID);
-		numDecoded += dv.indexUpperBound - dv.indexLowerBound + 1;
-	}
-
-	// Copy indices.
-	memcpy(depthIndices_ + draw.indexOffset, decIndex_, sizeof(uint16_t) * vertexCount);
-
-	// Commit
-	depthIndexCount_ += vertexCount;
-	depthVertexCount_ += numDecoded;
-
-	depthDraws_.push_back(draw);
-
-	// FlushQueuedDepth();
+	depth_raster_end(depthRaster_, decIndex_);
 }
 
-void DrawEngineCommon::DepthRasterPredecoded(GEPrimitiveType prim, const void *inVerts, int numDecoded, const VertexDecoder *dec, int vertexCount) {
-	if (!gstate_is_mode_clear() && (!gstate_is_depth_test_enabled() || !gstate_is_depth_write_enabled())) {
-		return;
-	}
-
-	DepthDraw draw;
-	if (!CalculateDepthDraw(&draw, prim, vertexCount, numDecoded)) {
-		return;
-	}
-
-	// Make sure these have already been indexed away.
-	_dbg_assert_(prim != GE_PRIM_TRIANGLE_STRIP && prim != GE_PRIM_TRIANGLE_FAN);
-
-	if (dec->throughmode) {
-		ConvertPredecodedThroughForDepthRaster(depthTransformed_ + 4 * draw.vertexOffset, decoded_, dec, numDecoded);
-	} else {
-		if (dec->fmt_ & (GE_VTYPE_WEIGHT_MASK | GE_VTYPE_MORPHCOUNT_MASK)) {
-			return;
-		}
-		float worldviewproj[16];
-		ComputeFinalProjMatrix().Store(worldviewproj);
-		TransformPredecodedForDepthRaster(depthTransformed_ + 4 * draw.vertexOffset, worldviewproj, decoded_, dec, numDecoded);
-	}
-
-	// Copy indices.
-	memcpy(depthIndices_ + draw.indexOffset, decIndex_, sizeof(uint16_t) * vertexCount);
-
-	// Commit
-	depthIndexCount_ += vertexCount;
-	depthVertexCount_ += numDecoded;
-
-	depthDraws_.push_back(draw);
-
-	// FlushQueuedDepth();
+void DrawEngineCommon::DepthRasterPredecoded(GEPrimitiveType prim, int vertexCount) {
+	depth_raster_decoded(depthRaster_, prim, decoded_, numDecodedVerts_, dec_, decIndex_, vertexCount);
 }
 
 void DrawEngineCommon::FlushQueuedDepth() {
-#if PPSSPP_PLATFORM(ANDROID) || PPSSPP_PLATFORM(IOS)
-	const bool lowQ = true;
-#else
-	const bool lowQ = false;
-#endif
-	for (const auto &draw : depthDraws_) {
-		int *tx = depthScreenVerts_;
-		int *ty = depthScreenVerts_ + DEPTH_SCREENVERTS_COMPONENT_COUNT;
-		float *tz = (float *)(depthScreenVerts_ + DEPTH_SCREENVERTS_COMPONENT_COUNT * 2);
+	if (depthRaster_) {
+		depth_raster_flush(depthRaster_);
+	}
+}
 
-		int outVertCount = 0;
+void DrawEngineCommon::SubmitCurve(const void *control_points, const void *indices, curve_t *curve, u32 vertType, int *bytesRead) {
+	// Real hardware seems to draw nothing when given < 4 either U or V.
+	// This would result in num_patches_u / num_patches_v being 0.
+	if (curve->num_points_u < 4 || curve->num_points_v < 4)
+		return;
 
-		const float *vertices = depthTransformed_ + 4 * draw.vertexOffset;
-		const uint16_t *indices = depthIndices_ + draw.indexOffset;
+	const VertexDecoder *dec = GetVertexDecoder(GetVertTypeID(vertType, gstate_uv_gen_mode()));
+	*bytesRead = curve->num_points_u * curve->num_points_v * dec->size;
 
-		DepthScissor tileScissor = draw.scissor.Tile(0, 1);
-
-		{
-			switch (draw.prim) {
-			case GE_PRIM_RECTANGLES:
-				outVertCount = DepthRasterClipIndexedRectangles(tx, ty, tz, vertices, indices, draw, tileScissor);
-				break;
-			case GE_PRIM_TRIANGLES:
-				outVertCount = DepthRasterClipIndexedTriangles(tx, ty, tz, vertices, indices, draw, tileScissor, DEPTH_SCREENVERTS_COMPONENT_COUNT);
-				break;
-			default:
-				_dbg_assert_(false);
-				break;
-			}
-		}
-		if (outVertCount > 0) {
-			if (!IsValid4AlignedAddress(draw.depthAddr)) {
-				continue;
-			}
-			u16 *depthPtr = (uint16_t *)GetPointerWriteUnchecked(draw.depthAddr);
-			DepthRasterScreenVerts(depthPtr, draw.depthStride, tx, ty, tz, outVertCount, draw, tileScissor, lowQ);
-		}
+	const int half = DECODED_VERTEX_BUFFER_SIZE / 2;
+	curve_output_t output = { (SimpleVertex *)(decoded_ + half), decIndex_, 0 };
+	// There are normally not a lot of control points so just splitting decoded_ should be reasonably safe, although not great.
+	const u32 outType = curve_build(&output, curve, flushOnParams_ ? &curveCache_ : nullptr, decoded_, half, half / sizeof(SimpleVertex), control_points, indices, dec, vertType);
+	if (output.count) {
+		int generatedBytesRead;
+		// Doesn't need any special processing.
+		DispatchSubmitPrim(output.vertices, output.indices, PatchPrimToPrim(curve->prim), output.count, GetVertTypeID(outType, gstate_uv_gen_mode()), true, &generatedBytesRead, 0);
 	}
 
-	// Reset queue
-	depthIndexCount_ = 0;
-	depthVertexCount_ = 0;
-	depthDraws_.clear();
+	if (flushOnParams_) {
+		Flush();
+	}
 }

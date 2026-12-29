@@ -852,6 +852,18 @@ static INLINE bool gstate_is_depth_clip_enabled(void)
 	return gstate.depthClipEnable & 1;
 }
 
+/* What the shaders and the code around them have to do about depth. Both assume non-through-mode. */
+static INLINE bool gstate_needs_min_max_z(void)
+{
+	return gstate_depth_range_min() != 0 && gstate_depth_range_max() != 0xFFFF;
+}
+
+/* If depth clip is off, clamping does not happen, instead fragments are culled as normal. */
+static INLINE bool gstate_needs_depth_clamp(void)
+{
+	return (gstate_depth_range_min() == 0 || gstate_depth_range_max() == 0xFFFF) && gstate_is_depth_clip_enabled();
+}
+
 /* Note that the X1/Y1/Z1 gstate.here does not mean the upper-left corner, but half the dimensions. X2/Y2/Z2 are the center. */
 static INLINE float gstate_viewport_x_scale(void)
 {

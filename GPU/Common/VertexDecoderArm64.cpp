@@ -751,7 +751,7 @@ void VertexDecoderJitCache::Jit_WriteMatrixMul(int outOff, bool pos) {
 
 // Morph. Each step sums its attribute over the morph frames exactly the way its step function
 // does, so the results match bit for bit. Where that step is plain C++, the compiler fuses its
-// multiply-adds on arm64, so we use FMLA; where it's CrossSIMD (separate multiply and add
+// multiply-adds on arm64, so we use FMLA; where it's simd.h (separate multiply and add
 // intrinsics), we don't.
 //
 // Registers: Q6 is the sum, Q2 the frame's data, Q3 its weight, and Q4, Q5 constants. That's

@@ -85,7 +85,6 @@ SOURCES_CXX += \
 	$(COMMONDIR)/GPU/Vulkan/VulkanDescSet.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanBarrier.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanGraphicsContext.cpp \
-	$(COMMONDIR)/Math/lin/matrix4x4.cpp \
 	$(COMMONDIR)/Serialize/Serializer.c \
 	$(COMMONDIR)/Thread/ThreadUtil.c \
 	$(COMMONDIR)/Thread/ParkingLot.cpp \
@@ -110,7 +109,7 @@ SOURCES_CXX += \
 	$(GPUCOMMONDIR)/Draw2D.cpp \
 	$(GPUCOMMONDIR)/GPUStateUtils.cpp \
 	$(GPUCOMMONDIR)/DrawEngineCommon.cpp \
-	$(GPUCOMMONDIR)/SplineCommon.cpp \
+	$(GPUCOMMONDIR)/SplineCommon.c \
 	$(GPUCOMMONDIR)/FramebufferManagerCommon.cpp \
 	$(GPUCOMMONDIR)/PresentationCommon.cpp \
 	$(GPUCOMMONDIR)/ReinterpretFramebuffer.cpp \
@@ -120,8 +119,8 @@ SOURCES_CXX += \
 	$(GPUCOMMONDIR)/TextureShaderInfo.c \
 	$(GPUCOMMONDIR)/TextureShaderCommon.cpp \
 	$(GPUCOMMONDIR)/DepalettizeShaderCommon.cpp \
-	$(GPUCOMMONDIR)/TransformCommon.cpp \
-	$(GPUCOMMONDIR)/IndexGenerator.cpp \
+	$(GPUCOMMONDIR)/TransformCommon.c \
+	$(GPUCOMMONDIR)/IndexGenerator.c \
 	$(GPUCOMMONDIR)/TextureDecoder.cpp \
 	$(GPUCOMMONDIR)/TextureReplacer.c \
 	$(GPUCOMMONDIR)/ReplacedTexture.c \
@@ -132,9 +131,10 @@ SOURCES_CXX += \
 	$(GPUDIR)/Common/VertexShaderGenerator.cpp \
 	$(GPUDIR)/Common/TextureCacheCommon.cpp \
 	$(GPUDIR)/Common/TextureScalerCommon.cpp \
-	$(GPUDIR)/Common/SoftwareTransformCommon.cpp \
+	$(GPUDIR)/Common/SoftwareTransformCommon.c \
 	$(GPUDIR)/Common/DepthBufferCommon.cpp \
-	$(GPUDIR)/Common/DepthRaster.cpp \
+	$(GPUDIR)/Common/DepthRaster.c \
+	$(GPUDIR)/Common/BoundingBox.c \
 	$(GPUDIR)/Common/StencilCommon.cpp \
 	$(GPUDIR)/Software/TransformUnit.c \
 	$(GPUDIR)/Software/GEMath.c \
@@ -150,7 +150,6 @@ SOURCES_CXX += \
 	$(GPUDIR)/GPUCommon.cpp \
 	$(GPUDIR)/GPUCommonHW.cpp \
 	$(GPUDIR)/GPU.cpp \
-	$(GPUDIR)/Math3D.cpp \
 	$(GPUDIR)/Software/BinManager.c \
 	$(GPUDIR)/Software/Clipper.c \
 	$(GPUDIR)/Software/Lighting.c \

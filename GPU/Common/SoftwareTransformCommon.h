@@ -1,45 +1,41 @@
-// Copyright (c) 2013- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
+/* This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions. */
 
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
+/* This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details. */
 
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
+/* A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/ */
 
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 #pragma once
 
-#include <vector>
+/* Software transform, for what the hardware backends can't draw as it is: rectangles, lines and points
+ * as triangles, and triangles that need culling or clipping the way the GE does it */
+
+#include <boolean.h>
+
 #include "Common/CommonTypes.h"
-#include "Common/Math/lin/matrix4x4.h"
-#include "GPU/Common/VertexDecoderCommon.h"
 #include "GPU/Common/TransformCommon.h"
-#include "GPU/GPUCommon.h"
+#include "GPU/Common/TransformedVertex.h"
+#include "GPU/Common/VertexDecoderCommon.h"
 
-class FramebufferManagerCommon;
-class TextureCacheCommon;
-
-enum SoftwareTransformAction {
+typedef enum SoftwareTransformAction
+{
 	SW_DRAW_INDEXED,
 	SW_CLEAR,
-	SW_CULLED,  // don't draw
-};
+	SW_CULLED /* don't draw */
+} SoftwareTransformAction;
 
-struct TransformStats {
-	u16 culledTrianglesNear;
-	u16 culledTrianglesFar;
-	u16 clippedTriangles;  // Only near plane is clipped against
-};
-
-struct SoftwareTransformResult {
+typedef struct SoftwareTransformResult
+{
 	u32 color;
 	float depth;
 
@@ -50,11 +46,10 @@ struct SoftwareTransformResult {
 	int drawVertexCount;
 	int drawIndexCount;
 	bool pixelMapped;
+} SoftwareTransformResult;
 
-	TransformStats stats;
-};
-
-struct SoftwareTransformParams {
+typedef struct SoftwareTransformParams
+{
 	u8 *decoded;
 	TransformedVertex *transformed;
 	TransformedVertex *transformedExpanded;
@@ -62,25 +57,28 @@ struct SoftwareTransformParams {
 	bool allowClear;
 	bool allowSeparateAlphaClear;
 	bool everUsedEqualDepth;
-	float pointScale = 1.0f;  // Useful to increase these for debug views of bounding box corners.
-};
+} SoftwareTransformParams;
 
-// Converts an index buffer to make the provoking vertex the last.
-// In-place. So, better not be doing this on GPU memory!
-// TODO: We could do this already during index decode.
-void IndexBufferProvokingLastToFirst(int prim, u16 *inds, int indsSize);
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-// indsSize is in indices, not bytes.
-// NOTE: In case of clipping, this might write extra vertices after params.transformed.
-// NOTE: Does not handle line strips, triangle strips or triangle fans - generate indices for those beforehand.
-// NOTE2: The output is ALWAYS an indexed triangle list, no matter the input primitive.
-SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, int prim, u32 vertexType, const DecVtxFormat &decVtxFormat, int numDecodedVerts, int vertsSize, int vertexCount, u16 *&inds, int indsSize, SoftwareTransformResult *result);
+/* Converts an index buffer to make the provoking vertex the last.
+ * In-place. So, better not be doing this on GPU memory!
+ * TODO: We could do this already during index decode. */
+void index_provoking_last_to_first(int prim, u16 *inds, int indsSize);
 
-class DrawEngineCommon;
+/* indsSize is in indices, not bytes.
+ * NOTE: In case of clipping, this might write extra vertices after params->transformed.
+ * NOTE: Does not handle line strips, triangle strips or triangle fans - generate indices for those beforehand.
+ * The output is always an indexed triangle list, no matter the input primitive, at a new place in inds. */
+SoftwareTransformAction software_transform(const SoftwareTransformParams *params, int prim, u32 vertType, const DecVtxFormat *fmt, int numDecodedVerts, int vertsSize, int vertexCount, u16 **inds, int indsSize, SoftwareTransformResult *result);
 
-// Slow. See description in the cpp file.
-u32 NormalizeVertices(SimpleVertex *sverts, u8 *bufPtr, const u8 *inPtr, int lowerBound, int upperBound, const UVScale &uvScale, const VertexDecoder *dec, u32 vertType);
+/* This normalizes a set of vertices in any format to SimpleVertex format, by processing away morphing AND skinning.
+ * The rest of the transform pipeline like lighting will go as normal, either hardware or software.
+ * They are decoded into buf first. Returns the new vertex type. */
+u32 normalize_vertices(SimpleVertex *sverts, u8 *buf, const u8 *src, int lowerBound, int upperBound, const UVScale *uvScale, const VertexDecoder *dec, u32 vertType);
 
-// In the returned data, you should subtract the value of lowerIndexBound from the indices to get the actual vertex index in the vertices array.
-// This is because some draws in some games use very large indices, but they only use a small range of them in each PRIM submission.
-// Additionally, if the transformed flag is set in flags, the indices will be transformed into "generic" types (triangles instead of strips), etc.
+#ifdef __cplusplus
+}
+#endif

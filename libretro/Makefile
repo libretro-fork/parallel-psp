@@ -546,7 +546,7 @@ test/vkvideotest: test/vkvideotest.o ../unittest/TestVulkanVideoSurface.o $(TEST
 
 # tesscachetest again with AddressSanitizer on the curve code it runs. The core's other objects
 # are the usual ones, so this needs no sanitized build of the whole core.
-CURVE_ASAN_SOURCES = ../GPU/Common/SplineCommon.cpp ../GPU/Common/VertexDecoderCommon.c ../GPU/Common/DrawEngineCommon.cpp
+CURVE_ASAN_SOURCES = ../GPU/Common/SplineCommon.c ../GPU/Common/VertexDecoderCommon.c ../GPU/Common/DrawEngineCommon.cpp
 CURVE_ASAN_FLAGS = -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 CURVE_ASAN_OBJECTS = $(addsuffix .asan.o,$(basename $(CURVE_ASAN_SOURCES))) test/tesscachetest.asan.o
 
@@ -704,6 +704,9 @@ test/nettest: test/nettest.c ../Core/HLE/sceNetInet.c ../Core/HLE/sceHttp.c ../C
 	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lpthread -lm $(if $(filter win%,$(platform)),-lws2_32,-ldl)
 
 # The guest's memory and its mirrors.
+test/simdtest: test/simdtest.c ../Common/Math/simd.h
+	$(CC) $(CFLAGS) $(LINKOUT)$@ $< -lm
+
 test/memarenatest: test/memarenatest.c ../Common/MemArena.c $(LIBRETROCOMMONDIR)/memmap/memmap.c
 	$(CC) -O2 $(SOFTGPU_SANITIZE) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^
 
@@ -713,7 +716,7 @@ test/vkheaptest: test/vkheaptest.c ../Common/GPU/Vulkan/VulkanHeap.c ../Common/G
 test/vk_negotiate: test/vk_negotiate.c
 	$(CC) -O2 $(SANITIZE) -I$(LIBRETROCOMMONDIR)/include -I../ext -o $@ $< -ldl
 
-test-tools: $(TARGET) test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/jittest test/settingstest test/updatertest test/coretest test/vk_negotiate
+test-tools: $(TARGET) test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/simdtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/jittest test/settingstest test/updatertest test/coretest test/vk_negotiate
 
 # Native Windows make cannot spawn one command containing every object and
 # dependency sidecar. Static pattern targets keep each deletion command short.
@@ -723,7 +726,7 @@ $(CLEAN_OBJECT_TARGETS): %.clean:
 	@rm -f $* $*.d $*.deps.json
 
 clean: $(CLEAN_OBJECT_TARGETS)
-	rm -f $(TARGET) ../unittest/TestVideoMemoryHost.o ../unittest/TestVulkanVideoSurface.o $(CURVE_ASAN_OBJECTS) $(addsuffix .d,$(CURVE_ASAN_OBJECTS)) ../unittest/*.o.d test/*.o test/*.o.d test/*.o.deps.json test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/jittest test/jittest32 test/settingstest test/updatertest test/coretest test/vk_negotiate
+	rm -f $(TARGET) ../unittest/TestVideoMemoryHost.o ../unittest/TestVulkanVideoSurface.o $(CURVE_ASAN_OBJECTS) $(addsuffix .d,$(CURVE_ASAN_OBJECTS)) ../unittest/*.o.d test/*.o test/*.o.d test/*.o.deps.json test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/simdtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/jittest test/jittest32 test/settingstest test/updatertest test/coretest test/vk_negotiate
 
 .PHONY: clean test-tools
 

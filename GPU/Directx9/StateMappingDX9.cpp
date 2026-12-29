@@ -19,7 +19,6 @@
 #include "Core/System.h"
 #include "Core/Config.h"
 
-#include "GPU/Math3D.h"
 #include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"
 

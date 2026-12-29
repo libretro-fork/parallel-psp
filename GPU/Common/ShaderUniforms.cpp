@@ -4,18 +4,14 @@
 
 #include "ShaderUniforms.h"
 #include "Common/Data/Convert/SmallDataConvert.h"
-#include "Common/Math/lin/matrix4x4.h"
 #include "Common/Math/math_util.h"
-#include "Common/Math/CrossSIMD.h"
-#include "Common/Math/lin/vec3.h"
+#include "Common/Math/matrix.h"
 #include "GPU/GPUState.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/temporal_upscaler.h"
 #include "GPU/Common/GPUStateUtils.h"
 #include "GPU/Common/TransformCommon.h"
-#include "GPU/Math3D.h"
-
-using namespace Lin;
+#include "GPU/Software/GEMath.h"
 
 void CalcTexClamp(float texClamp[4], float texClampOffset[2]) {
 	const float invW = 1.0f / (float)gstate_c.curTextureWidth;
@@ -89,10 +85,8 @@ void BaseUpdateUniforms(UB_VS_FS_Base *ub, uint64_t dirtyUniforms, bool useBuffe
 	}
 
 	if (dirtyUniforms & DIRTY_VIEWPORT_UNIFORMS) {
-		Vec4F32 vpScale = Vec4F32::LoadF24x4(&gstate.viewportxscale);
-		Vec4F32 vpOffset = Vec4F32::LoadF24x4(&gstate.viewportxcenter);
-		vpScale.Store(ub->vpScale);
-		vpOffset.Store(ub->vpOffset);
+		v4f_store(ub->vpScale, v4f_from_f24(&gstate.viewportxscale));
+		v4f_store(ub->vpOffset, v4f_from_f24(&gstate.viewportxcenter));
 		ub->NaN = std::numeric_limits<float>::quiet_NaN();  // Used in the shader for range culling.
 	}
 
@@ -100,17 +94,17 @@ void BaseUpdateUniforms(UB_VS_FS_Base *ub, uint64_t dirtyUniforms, bool useBuffe
 	if (dirtyUniforms & DIRTY_WORLDMATRIX) {
 		// TODO: We could change the shader to directly read these "malformed" matrices, but we'd
 		// be doing the matrix multiplication manually.
-		ConvertMatrix4x3To3x4Transposed(ub->world, gstate.worldMatrix);
+		matrix_43_to_34_transposed(ub->world, gstate.worldMatrix);
 	}
 	if (dirtyUniforms & DIRTY_VIEWMATRIX) {
-		ConvertMatrix4x3To3x4Transposed(ub->view, gstate.viewMatrix);
+		matrix_43_to_34_transposed(ub->view, gstate.viewMatrix);
 	}
 	if (dirtyUniforms & DIRTY_TEXMATRIX) {
-		ConvertMatrix4x3To3x4Transposed(ub->tex, gstate.tgenMatrix);
+		matrix_43_to_34_transposed(ub->tex, gstate.tgenMatrix);
 	}
 
 	if (dirtyUniforms & DIRTY_FOGCOEF) {
-		UpdateFogCoef(gstate, ub->fogCoef);
+		read_fog_coef(ub->fogCoef);
 	}
 
 	if (dirtyUniforms & DIRTY_TEX_ALPHA_MUL) {
@@ -235,19 +229,5 @@ void LightUpdateUniforms(UB_VS_Lights *ub, uint64_t dirtyUniforms) {
 			Uint8x3ToFloat4(ub->lightDiffuse[i], gstate.lcolor[i * 3 + 1]);
 			Uint8x3ToFloat4(ub->lightSpecular[i], gstate.lcolor[i * 3 + 2]);
 		}
-	}
-}
-
-void UpdateFogCoef(const GEState &state, float fogCoef[2]) {
-	fogCoef[0] = getFloat24(gstate.fog1);
-	fogCoef[1] = getFloat24(gstate.fog2);
-	// The PSP just ignores infnan here (ignoring IEEE), so take it down to a valid float.
-	// Workaround for https://github.com/hrydgard/ppsspp/issues/5384#issuecomment-38365988
-	if (my_isnanorinf(fogCoef[0])) {
-		// Not really sure what a sensible value might be, but let's try 64k.
-		fogCoef[0] = std::signbit(fogCoef[0]) ? -65535.0f : 65535.0f;
-	}
-	if (my_isnanorinf(fogCoef[1])) {
-		fogCoef[1] = std::signbit(fogCoef[1]) ? -65535.0f : 65535.0f;
 	}
 }

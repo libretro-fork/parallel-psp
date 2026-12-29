@@ -104,7 +104,9 @@ set(GPU_SOURCES
 	Common/Draw2D.cpp
 	Common/Draw2D.h
 	Common/DepthBufferCommon.cpp
-	Common/DepthRaster.cpp
+	Common/BoundingBox.c
+	Common/BoundingBox.h
+	Common/DepthRaster.c
 	Common/DepthRaster.h
 	Common/TextureShaderInfo.c
 	Common/TextureShaderInfo.h
@@ -135,11 +137,11 @@ set(GPU_SOURCES
 	Common/temporal_upscaler.c
 	Common/temporal_upscaler.h
 	Common/ShaderCommon.h
-	Common/SplineCommon.cpp
+	Common/SplineCommon.c
 	Common/SplineCommon.h
 	Common/StencilCommon.cpp
 	Common/StencilCommon.h
-	Common/SoftwareTransformCommon.cpp
+	Common/SoftwareTransformCommon.c
 	Common/SoftwareTransformCommon.h
 	Common/VertexDecoderCommon.c
 	Common/VertexDecoderCommon.h
@@ -147,10 +149,10 @@ set(GPU_SOURCES
 	Common/VertexDecoderHandwritten.h
 	Common/VertexDecoderJitCache.h
 	Common/DirtyFlags.h
-	Common/VertexReader.h
-	Common/TransformCommon.cpp
+	Common/TransformCommon.c
+	Common/TransformedVertex.h
 	Common/TransformCommon.h
-	Common/IndexGenerator.cpp
+	Common/IndexGenerator.c
 	Common/IndexGenerator.h
 	Common/ImageCommon.h
 	Common/TextureDecoder.cpp
@@ -182,9 +184,6 @@ set(GPU_SOURCES
 	GPUCommonHW.h
 	GPUState.c
 	GPUState.h
-	GPUStateSIMDUtil.h
-	Math3D.cpp
-	Math3D.h
 	Software/BinManager.c
 	Software/BinManager.h
 	Software/Clipper.c

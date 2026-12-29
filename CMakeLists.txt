@@ -571,7 +571,6 @@ if(UNITTEST)
 		unittest/TestVideoDecode.cpp
 		unittest/TestArmEmitter.cpp
 		unittest/TestArm64Emitter.cpp
-		unittest/TestCrossSIMD.cpp
 		unittest/TestX64Emitter.cpp
 		unittest/TestVertexJit.cpp
 		unittest/TestZipSlip.cpp

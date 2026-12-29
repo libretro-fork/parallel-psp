@@ -1038,29 +1038,22 @@ void SoftGPU::Execute_Bezier(u32 op, u32 diff) {
 		DEBUG_LOG(Log::G3D, "Unusual bezier/spline vtype: %08x, morph: %d, bones: %d", vertType, (vertType & GE_VTYPE_MORPHCOUNT_MASK) >> GE_VTYPE_MORPHCOUNT_SHIFT, vertTypeGetNumBoneWeights(vertType));
 	}
 
-	Spline::BezierSurface surface;
-	surface.tess_u = gstate_patch_division_u();
-	surface.tess_v = gstate_patch_division_v();
-	surface.num_points_u = op & 0xFF;
-	surface.num_points_v = (op >> 8) & 0xFF;
-	surface.num_patches_u = (surface.num_points_u - 1) / 3;
-	surface.num_patches_v = (surface.num_points_v - 1) / 3;
-	surface.primType = gstate_patch_primitive_type();
-	surface.patchFacing = gstate.patchfacing & 1;
-	surface.geExact = true;
+	curve_t curve;
+	curve_init(&curve, op, false);
+	curve.ge_exact = true;
 
-	SetDrawType(DRAW_BEZIER, PatchPrimToPrim(surface.primType));
+	SetDrawType(DRAW_BEZIER, PatchPrimToPrim(curve.prim));
 
 	int bytesRead = 0;
 	transform_unit_set_dirty(drawEngine_->transformUnit, dirtyFlags_);
-	drawEngineCommon_->SubmitCurve(control_points, indices, surface, gstate.vertType, &bytesRead, "bezier");
+	drawEngineCommon_->SubmitCurve(control_points, indices, &curve, gstate.vertType, &bytesRead);
 	dirtyFlags_ = transform_unit_get_dirty(drawEngine_->transformUnit);
 
 	SoftGPUVRAMDirty mark = (gstate_c.skipDrawReason & SKIPDRAW_SKIPFRAME) != 0 ? SoftGPUVRAMDirty::DIRTY : SoftGPUVRAMDirty::DIRTY | SoftGPUVRAMDirty::REALLY_DIRTY;
 	MarkDirty(gstate_frame_buf_address(), gstate_frame_buf_stride(), gstate_region_y2() + 1, gstate_frame_buf_format(), mark);
 
 	// After drawing, we advance pointers - see SubmitPrim which does the same.
-	int count = surface.num_points_u * surface.num_points_v;
+	int count = curve.num_points_u * curve.num_points_v;
 	gstate_c_advance_verts(vertType, count, bytesRead);
 }
 
@@ -1091,31 +1084,22 @@ void SoftGPU::Execute_Spline(u32 op, u32 diff) {
 		DEBUG_LOG(Log::G3D, "Unusual bezier/spline vtype: %08x, morph: %d, bones: %d", vertType, (vertType & GE_VTYPE_MORPHCOUNT_MASK) >> GE_VTYPE_MORPHCOUNT_SHIFT, vertTypeGetNumBoneWeights(vertType));
 	}
 
-	Spline::SplineSurface surface;
-	surface.tess_u = gstate_patch_division_u();
-	surface.tess_v = gstate_patch_division_v();
-	surface.type_u = (op >> 16) & 0x3;
-	surface.type_v = (op >> 18) & 0x3;
-	surface.num_points_u = op & 0xFF;
-	surface.num_points_v = (op >> 8) & 0xFF;
-	surface.num_patches_u = surface.num_points_u - 3;
-	surface.num_patches_v = surface.num_points_v - 3;
-	surface.primType = gstate_patch_primitive_type();
-	surface.patchFacing = gstate.patchfacing & 1;
-	surface.geExact = true;
+	curve_t curve;
+	curve_init(&curve, op, true);
+	curve.ge_exact = true;
 
-	SetDrawType(DRAW_SPLINE, PatchPrimToPrim(surface.primType));
+	SetDrawType(DRAW_SPLINE, PatchPrimToPrim(curve.prim));
 
 	int bytesRead = 0;
 	transform_unit_set_dirty(drawEngine_->transformUnit, dirtyFlags_);
-	drawEngineCommon_->SubmitCurve(control_points, indices, surface, vertType, &bytesRead, "spline");
+	drawEngineCommon_->SubmitCurve(control_points, indices, &curve, vertType, &bytesRead);
 	dirtyFlags_ = transform_unit_get_dirty(drawEngine_->transformUnit);
 
 	SoftGPUVRAMDirty mark = (gstate_c.skipDrawReason & SKIPDRAW_SKIPFRAME) != 0 ? SoftGPUVRAMDirty::DIRTY : SoftGPUVRAMDirty::DIRTY | SoftGPUVRAMDirty::REALLY_DIRTY;
 	MarkDirty(gstate_frame_buf_address(), gstate_frame_buf_stride(), gstate_region_y2() + 1, gstate_frame_buf_format(), mark);
 
 	// After drawing, we advance pointers - see SubmitPrim which does the same.
-	int count = surface.num_points_u * surface.num_points_v;
+	int count = curve.num_points_u * curve.num_points_v;
 	gstate_c_advance_verts(vertType, count, bytesRead);
 }
 

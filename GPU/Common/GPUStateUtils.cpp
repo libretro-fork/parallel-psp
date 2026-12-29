@@ -27,7 +27,6 @@
 
 #include "GPU/ge_constants.h"
 #include "GPU/GPUState.h"
-#include "GPU/Math3D.h"
 #include "GPU/Common/PresentationCommon.h"
 
 #include "GPU/Common/GPUStateUtils.h"
@@ -648,10 +647,11 @@ static BlendFactor blendColor2Func(u32 fix, bool &approx) {
 	// Otherwise, it's approximate if we pick ONE/ZERO.
 	approx = true;
 
-	const Vec3f fix3 = Vec3f::FromRGB(fix);
-	if (fix3.x >= 0.99 && fix3.y >= 0.99 && fix3.z >= 0.99)
+	// Within 1%.
+	const int r = fix & 0xFF, g = (fix >> 8) & 0xFF, b = (fix >> 16) & 0xFF;
+	if (r >= 253 && g >= 253 && b >= 253)
 		return BlendFactor::ONE;
-	else if (fix3.x <= 0.01 && fix3.y <= 0.01 && fix3.z <= 0.01)
+	else if (r <= 2 && g <= 2 && b <= 2)
 		return BlendFactor::ZERO;
 	return BlendFactor::INVALID;
 }

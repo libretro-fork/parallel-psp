@@ -15,7 +15,7 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
-// Correctness and speed of the software Bezier/spline tessellation in GPU/Common/SplineCommon.cpp,
+// Correctness and speed of the software Bezier/spline tessellation in GPU/Common/SplineCommon.c,
 // so that it can be optimized with a quick way to see that it still gets the right answer.
 //
 // The reference evaluates the surfaces the textbook way, in double precision: Bernstein polynomials
@@ -27,14 +27,12 @@
 #include <cstdio>
 #include <vector>
 
-#include "Core/Config.h"
+#include "Common/MemoryUtil.h"
 #include "Core/Config.h"
 #include "GPU/Common/SplineCommon.h"
 #include "GPU/ge_constants.h"
 
 #include "unittest/UnitTest.h"
-
-using namespace Spline;
 
 namespace {
 
@@ -196,6 +194,12 @@ struct TestCase {
 	float poleNoise = 0.0f;  // ...but only nearly, the way animated control points come out.
 };
 
+static void SetVec(float *v, float x, float y, float z) {
+	v[0] = x;
+	v[1] = y;
+	v[2] = z;
+}
+
 // A bumpy, uneven grid of control points with varying UVs and colors, so that a mixed-up weight or
 // attribute shows.
 std::vector<SimpleVertex> MakeControlPoints(const TestCase &tc) {
@@ -203,8 +207,8 @@ std::vector<SimpleVertex> MakeControlPoints(const TestCase &tc) {
 	for (int j = 0; j < tc.pointsV; j++) {
 		for (int i = 0; i < tc.pointsU; i++) {
 			SimpleVertex &p = points[j * tc.pointsU + i];
-			p.pos = Vec3Packedf(i * 0.5f + 0.07f * j, 0.4f * sinf(i * 0.7f + j * 0.3f) + 0.1f * i, j * 0.45f - 0.05f * i);
-			p.nrm = Vec3Packedf(0.0f, 1.0f, 0.0f);
+			SetVec(p.pos, i * 0.5f + 0.07f * j, 0.4f * sinf(i * 0.7f + j * 0.3f) + 0.1f * i, j * 0.45f - 0.05f * i);
+			SetVec(p.nrm, 0.0f, 1.0f, 0.0f);
 			p.uv[0] = i * 0.25f + 0.02f * j;
 			p.uv[1] = j * 0.3f;
 			p.color[0] = (u8)(40 + 13 * i);
@@ -215,11 +219,11 @@ std::vector<SimpleVertex> MakeControlPoints(const TestCase &tc) {
 	}
 	if (tc.poleEdge == 0) {
 		for (int i = 1; i < tc.pointsU; i++) {
-			points[i].pos = Vec3Packedf(points[0].pos.x + i * tc.poleNoise, points[0].pos.y - i * tc.poleNoise, points[0].pos.z);
+			SetVec(points[i].pos, points[0].pos[0] + i * tc.poleNoise, points[0].pos[1] - i * tc.poleNoise, points[0].pos[2]);
 		}
 	} else if (tc.poleEdge == 1) {
 		for (int j = 1; j < tc.pointsV; j++) {
-			points[j * tc.pointsU].pos = Vec3Packedf(points[0].pos.x, points[0].pos.y + j * tc.poleNoise, points[0].pos.z - j * tc.poleNoise);
+			SetVec(points[j * tc.pointsU].pos, points[0].pos[0], points[0].pos[1] + j * tc.poleNoise, points[0].pos[2] - j * tc.poleNoise);
 		}
 	}
 	return points;
@@ -232,7 +236,7 @@ RefSurface MakeReference(const TestCase &tc, const std::vector<SimpleVertex> &po
 	ref.pointsV = tc.pointsV;
 	for (const SimpleVertex &p : points) {
 		RefVertex r;
-		r.pos = { p.pos.x, p.pos.y, p.pos.z };
+		r.pos = { p.pos[0], p.pos[1], p.pos[2] };
 		r.uv[0] = p.uv[0];
 		r.uv[1] = p.uv[1];
 		for (int c = 0; c < 4; c++) {
@@ -257,74 +261,46 @@ struct Output {
 	int patchesU = 0, patchesV = 0;
 };
 
-template <class Surface>
-void Tessellate(Surface &surface, u32 vertType, const std::vector<SimpleVertex> &points, int numVerts, int numIndices, Output &out) {
-	const int numPoints = surface.num_points_u * surface.num_points_v;
+void RunTessellator(const TestCase &tc, const std::vector<SimpleVertex> &points, Output &out) {
+	curve_t curve{};
+	curve.spline = !tc.bezier;
+	curve.num_points_u = tc.pointsU;
+	curve.num_points_v = tc.pointsV;
+	curve.tess_u = tc.tessU;
+	curve.tess_v = tc.tessV;
+	curve.type_u = tc.typeU;
+	curve.type_v = tc.typeV;
+	curve.num_patches_u = tc.bezier ? (tc.pointsU - 1) / 3 : tc.pointsU - 3;
+	curve.num_patches_v = tc.bezier ? (tc.pointsV - 1) / 3 : tc.pointsV - 3;
+	curve.prim = GE_PATCHPRIM_TRIANGLES;
+	curve.patch_facing = tc.patchFacing;
+	curve_fit(&curve, 65536);
+	const int divU = curve.num_patches_u * curve.tess_u;
+	const int divV = curve.num_patches_v * curve.tess_v;
+	const int numVerts = tc.bezier ? (divU + curve.num_patches_u) * (divV + curve.num_patches_v) : (divU + 1) * (divV + 1);
+
+	const int numPoints = tc.pointsU * tc.pointsV;
 	std::vector<const SimpleVertex *> pointers(numPoints);
 	for (int i = 0; i < numPoints; i++) {
 		pointers[i] = &points[i];
 	}
-	std::vector<Vec3f> pos(numPoints);
-	std::vector<Vec2f> tex(numPoints);
-	std::vector<Vec4f> col(numPoints);
-	ControlPoints cpoints;
-	cpoints.pos = pos.data();
-	cpoints.tex = tex.data();
-	cpoints.col = col.data();
-	cpoints.Convert(pointers.data(), numPoints);
-
+	void *scratch = AllocateAlignedMemory(CURVE_SCRATCH_SIZE(numPoints), 16);
 	out.vertices.assign(numVerts, SimpleVertex{});
-	out.indices.assign(numIndices, 0);
-	OutputBuffers buffers;
-	buffers.vertices = out.vertices.data();
-	buffers.indices = out.indices.data();
-	buffers.count = 0;
-	SoftwareTessellation(buffers, surface, vertType, cpoints);
-	out.indexCount = buffers.count;
-	out.tessU = surface.tess_u;
-	out.tessV = surface.tess_v;
-	out.patchesU = surface.num_patches_u;
-	out.patchesV = surface.num_patches_v;
-}
-
-void RunTessellator(const TestCase &tc, const std::vector<SimpleVertex> &points, Output &out) {
-	const int maxVertices = 65536;
-	if (tc.bezier) {
-		BezierSurface surface{};
-		surface.num_points_u = tc.pointsU;
-		surface.num_points_v = tc.pointsV;
-		surface.tess_u = tc.tessU;
-		surface.tess_v = tc.tessV;
-		surface.num_patches_u = (tc.pointsU - 1) / 3;
-		surface.num_patches_v = (tc.pointsV - 1) / 3;
-		surface.primType = GE_PATCHPRIM_TRIANGLES;
-		surface.patchFacing = tc.patchFacing;
-		surface.Init(maxVertices);
-		const int patches = surface.num_patches_u * surface.num_patches_v;
-		Tessellate(surface, tc.vertType, points, (surface.tess_u + 1) * (surface.tess_v + 1) * patches, surface.tess_u * surface.tess_v * 6 * patches, out);
-	} else {
-		SplineSurface surface{};
-		surface.num_points_u = tc.pointsU;
-		surface.num_points_v = tc.pointsV;
-		surface.tess_u = tc.tessU;
-		surface.tess_v = tc.tessV;
-		surface.type_u = tc.typeU;
-		surface.type_v = tc.typeV;
-		surface.num_patches_u = tc.pointsU - 3;
-		surface.num_patches_v = tc.pointsV - 3;
-		surface.primType = GE_PATCHPRIM_TRIANGLES;
-		surface.patchFacing = tc.patchFacing;
-		surface.Init(maxVertices);
-		const int divU = surface.num_patches_u * surface.tess_u;
-		const int divV = surface.num_patches_v * surface.tess_v;
-		Tessellate(surface, tc.vertType, points, (divU + 1) * (divV + 1), divU * divV * 6, out);
-	}
+	out.indices.assign(divU * divV * 6, 0);
+	curve_output_t output = { out.vertices.data(), out.indices.data(), 0 };
+	curve_tessellate(&output, &curve, tc.vertType, pointers.data(), scratch);
+	FreeAlignedMemory(scratch);
+	out.indexCount = output.count;
+	out.tessU = curve.tess_u;
+	out.tessV = curve.tess_v;
+	out.patchesU = curve.num_patches_u;
+	out.patchesV = curve.num_patches_v;
 }
 
 bool CheckVertex(const TestCase &tc, const RefSurface &ref, const SimpleVertex &got, const SimpleVertex &defaultPoint,
 	double u, double v, double genU, double genV, int index) {
 	const RefVertex want = ref.Evaluate(u, v);
-	const D3 gotPos = { got.pos.x, got.pos.y, got.pos.z };
+	const D3 gotPos = { got.pos[0], got.pos[1], got.pos[2] };
 	const double posError = (gotPos - want.pos).Length();
 	if (posError > 1e-4) {
 		printf("%s: vertex %d at (%.3f, %.3f): pos %f %f %f, want %f %f %f\n", tc.name, index, u, v,
@@ -357,7 +333,7 @@ bool CheckVertex(const TestCase &tc, const RefSurface &ref, const SimpleVertex &
 			wantN = wantN * -1.0;
 		}
 	}
-	const D3 gotN = { got.nrm.x, got.nrm.y, got.nrm.z };
+	const D3 gotN = { got.nrm[0], got.nrm[1], got.nrm[2] };
 	// The length only to rsqrt precision: x86 normalizes with a bare _mm_rsqrt_ps (relative error up to 3.7e-4).
 	const double gotLen = gotN.Length();
 	const double dot = (gotN.x * wantN.x + gotN.y * wantN.y + gotN.z * wantN.z) / gotLen;

@@ -23,8 +23,8 @@
 #include <cstring>
 
 #include "Common/Common.h"
-#include "Common/Data/Color/RGBAUtil.h"
 #include "Core/MemMapC.h"
+#include "GPU/Common/TransformedVertex.h"
 
 
 // X11, sigh.
@@ -108,41 +108,4 @@ enum {
 	FLAG_READS_PC = 16,
 	FLAG_WRITES_PC = 32,
 	FLAG_DIRTYONCHANGE = 64,  // NOTE: Either this or FLAG_EXECUTE*, not both!
-};
-
-enum class ClipInfoFlags {
-	Empty = 0,
-	Valid = 1,
-	SoftClipCull = 2,
-	FlatZ = 4,
-	DepthClamp = 8,
-	DepthClampFragment = 16,
-	MinMaxZClip = 32,
-	MinMaxZDiscard = 64,
-};
-ENUM_CLASS_BITOPS(ClipInfoFlags);
-
-struct TransformedVertex {
-	union {
-		struct {
-			float x, y, z, pos_w;     // in case of morph, preblend during decode
-		};
-		float pos[4];
-	};
-	union {
-		struct {
-			float u; float v; float uv_w;   // scaled by uscale, vscale, if there
-		};
-		float uv[3];
-	};
-	float fog;
-	// These are RGBA values, 4x u8.
-	u32 color0_32;
-	u32 color1_32;
-
-	void CopyFromWithOffset(const TransformedVertex &other, float xoff, float yoff) {
-		this->x = other.x + xoff;
-		this->y = other.y + yoff;
-		memcpy(&this->z, &other.z, sizeof(*this) - sizeof(float) * 2);
-	}
 };

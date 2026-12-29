@@ -7,19 +7,7 @@
 #include "Common/CommonFuncs.h"
 #include "GPU/GPUState.h"
 
-enum class ClipInfoFlags;
-
-// Shared ID checks for when the vertex and fragment shaders (and host code) need to coordinate.
-
-// NOTE: Both of these assume non-through-mode. Don't check these if in through mode.
-inline bool needFragmentMinMaxClipping() {
-	return gstate_depth_range_min() != 0 && gstate_depth_range_max() != 0xFFFF;
-}
-
-inline bool needFragmentDepthClamp() {
-	// If gstate.isDepthClipEnabled is false, clamping does not happen, instead fragments are culled as normal.
-	return (gstate_depth_range_min() == 0 || gstate_depth_range_max() == 0xFFFF) && gstate_is_depth_clip_enabled();
-}
+#include "GPU/Common/TransformedVertex.h"
 
 // These IDs are stored in the OpenGL and Vulkan shader caches on disk. Changing the bit layout or meaning
 // requires bumping CACHE_VERSION in both ShaderManagerGLES.cpp and ShaderManagerVulkan.cpp.

@@ -18,6 +18,7 @@ python3 "$here/make_vectors.py" "$data" "$root/pspautotests/tests/cpu/cpu_alu/cp
 "$here/audiotest" "$root/pspautotests/tests/audio"
 "$here/metimetest"
 "$here/swmathtest"
+"$here/simdtest"
 "$here/softjitabitest"
 "$here/texdecodetest"
 "$here/indexboundstest"

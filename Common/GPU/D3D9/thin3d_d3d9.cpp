@@ -13,7 +13,6 @@
 #undef new
 #endif
 
-#include "Common/Math/lin/matrix4x4.h"
 #include "Common/GPU/thin3d.h"
 #include "Common/GPU/D3D9/D3D9ShaderCode.h"
 #include "Common/GPU/D3D9/D3D9StateCache.h"

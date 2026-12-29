@@ -286,17 +286,17 @@ void DrawEngineD3D11::Flush() {
 
 	// Always use software for flat shading to fix the provoking index.
 	bool useHWTransform = CanUseHardwareTransform(prim) && gstate_shade_mode() != GE_SHADE_FLAT;
-	if (clipInfoFlags_ & ClipInfoFlags::Valid) {
-		if (clipInfoFlags_ & ClipInfoFlags::SoftClipCull) {
+	if (clipInfoFlags_ & CLIP_INFO_VALID) {
+		if (clipInfoFlags_ & CLIP_INFO_SOFT_CLIP_CULL) {
 			useHWTransform = false;
 		}
 	}
 	if (clipInfoFlags_ != lastClipInfoFlags_) {
 		ClipInfoFlags changed = (ClipInfoFlags)((u32)clipInfoFlags_ ^ (u32)lastClipInfoFlags_);
-		if (changed & (ClipInfoFlags::DepthClampFragment | ClipInfoFlags::MinMaxZDiscard)) {
+		if (changed & (CLIP_INFO_DEPTH_CLAMP_FRAGMENT | CLIP_INFO_MIN_MAX_Z_DISCARD)) {
 			gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
 		}
-		if (changed & ClipInfoFlags::FlatZ) {
+		if (changed & CLIP_INFO_FLAT_Z) {
 			gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 		}
 		lastClipInfoFlags_ = clipInfoFlags_;
@@ -328,7 +328,7 @@ void DrawEngineD3D11::Flush() {
 		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
 			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 			TextureApplyResult textureResult = textureCache_->ApplyTexture(true);
-			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & ClipInfoFlags::FlatZ, false);
+			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, false);
 		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
 			// This catches the case of clearing a texture. (#10957)
 			gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
@@ -395,8 +395,8 @@ void DrawEngineD3D11::Flush() {
 				context_->Draw(vertexCount, 0);
 			}
 		}
-		if (useDepthRaster_) {
-			DepthRasterSubmitRaw(prim, dec_, dec_->fmt_, vertexCount);
+		if (depthRaster_) {
+			DepthRasterSubmitRaw(prim, dec_, vertexCount);
 		}
 	} else {
 		DecodeVerts(dec_, decoded_);
@@ -409,7 +409,7 @@ void DrawEngineD3D11::Flush() {
 			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate_material_ambient_a() == 255) && (!gstate_is_lighting_enabled() || gstate_ambient_a() == 255);
 		}
 
-		prim = IndexGenerator::GeneralPrim((GEPrimitiveType)drawInds_[0].prim);
+		prim = index_gen_prim(drawInds_[0].prim);
 		VERBOSE_LOG(Log::G3D, "Flush prim %i SW! %i verts in one go", prim, vertexCount);
 
 
@@ -417,14 +417,14 @@ void DrawEngineD3D11::Flush() {
 		if (gstate_shade_mode() == GE_SHADE_FLAT) {
 			// We need to rotate the index buffer to simulate a different provoking vertex.
 			// We do this before line expansion etc.
-			IndexBufferProvokingLastToFirst(prim, inds, vertexCount);
+			index_provoking_last_to_first(prim, inds, vertexCount);
 		}
 
 		// At this point, rect and line primitives are still preserved as such. So, it's the best time to do software depth raster.
 		// We could piggyback on the viewport transform below, but it gets complicated since it's different per-backend. Which we really
 		// should clean up one day...
-		if (useDepthRaster_) {
-			DepthRasterPredecoded(prim, decoded_, numDecodedVerts_, dec_, vertexCount);
+		if (depthRaster_) {
+			DepthRasterPredecoded(prim, vertexCount);
 		}
 
 		bool textureNeedsApply = false;
@@ -449,11 +449,11 @@ void DrawEngineD3D11::Flush() {
 		params.allowSeparateAlphaClear = false;  // D3D11 doesn't support separate alpha clears
 		params.clipInfoFlags = clipInfoFlags_;
 
-		const SoftwareTransformAction action = RunSoftwareTransform(params, prim, dec_->fmt_, dec_->decFmt, numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, inds, RemainingIndices(inds), &result);
+		const SoftwareTransformAction action = software_transform(&params, prim, dec_->fmt_, &dec_->decFmt, numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, &inds, RemainingIndices(inds), &result);
 
 		// TODO: This should be after BuildDrawingParams!
 		if (textureNeedsApply) {
-			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & ClipInfoFlags::FlatZ, result.pixelMapped);
+			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, result.pixelMapped);
 		}
 
 		// Need to ApplyDrawState after ApplyTexture because depal can launch a render pass and that wrecks the state.

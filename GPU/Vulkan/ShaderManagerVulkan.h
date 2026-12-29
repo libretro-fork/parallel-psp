@@ -28,7 +28,6 @@
 #include "GPU/Common/VertexShaderGenerator.h"
 #include "GPU/Common/FragmentShaderGenerator.h"
 #include "GPU/Vulkan/VulkanUtil.h"
-#include "Common/Math/lin/matrix4x4.h"
 #include "GPU/Common/ShaderUniforms.h"
 
 #include <streams/file_stream_transforms.h>
@@ -94,7 +93,6 @@ struct Uniforms {
 	UB_VS_Lights ub_lights{};
 };
 
-enum class ClipInfoFlags;
 
 class ShaderManagerVulkan : public ShaderManagerCommon {
 public:

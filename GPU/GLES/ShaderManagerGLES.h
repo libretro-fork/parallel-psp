@@ -154,7 +154,6 @@ private:
 
 struct VertexDecoder;
 
-enum class ClipInfoFlags;
 
 class ShaderManagerGLES : public ShaderManagerCommon {
 public:

@@ -920,17 +920,17 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 		int safeWidth;
 		int safeHeight;
 		// First-frame readback can happen before queued draws reach backend transform.
-		if (drawEngineCommon_->EstimateThroughPrimSafeSize(verts, inds, prim, count, decoder, vertexType, &safeWidth, &safeHeight)) {
+		if (bbox_through_size(prim, verts, inds, count, decoder, vertexType, &safeWidth, &safeHeight)) {
 			framebufferManager_->SetSafeSize(safeWidth, safeHeight);
 		}
 	}
 
 	// Through mode early-out. Very beneficial for Fate Extra CCC (very beneficial there due to avoiding texture loads)
 	// Also we take the opportunity to check for flat draws, where we can detect sprites (to fix filter artifacts).
-	ClipInfoFlags flags{};
+	ClipInfoFlags flags = 0;
 	if (gstate_is_mode_through()) {
 		int bytesRead = 0;
-		if (!drawEngineCommon_->TestBoundingBoxThrough(prim, verts, inds, count, decoder, vertexType, &bytesRead, &flags)) {
+		if (!bbox_visible_through(prim, verts, inds, count, decoder, vertexType, &bytesRead, &flags)) {
 			gpuStats.perFrame.numCulledDraws++;
 			int cycles = vertexCost_ * count;
 			gpuStats.perFrame.vertexGPUCycles += cycles;
@@ -959,7 +959,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	bool passCulling = PASSES_CULLING;
 	if (!passCulling) {
 		// Do software culling.
-		if (drawEngineCommon_->TestBoundingBoxFast(gstate_c.cullMatrix, verts, inds, count, decoder, vertexType, &flags)) {
+		if (bbox_visible_fast(gstate_c.cullMatrix, verts, inds, count, decoder, vertexType, &flags)) {
 			passCulling = true;
 		} else {
 			gpuStats.perFrame.numCulledDraws++;
@@ -1042,10 +1042,10 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 			}
 
 			bool passCulling = onePassed || PASSES_CULLING;
-			ClipInfoFlags flags{};
+			ClipInfoFlags flags = 0;
 			if (!passCulling) {
 				// Do software culling.
-				if (drawEngineCommon_->TestBoundingBoxFast(gstate_c.cullMatrix, verts, inds, count, decoder, vertexType, &flags)) {
+				if (bbox_visible_fast(gstate_c.cullMatrix, verts, inds, count, decoder, vertexType, &flags)) {
 					passCulling = true;
 				} else {
 					gpuStats.perFrame.numCulledDraws++;
@@ -1251,30 +1251,23 @@ void GPUCommonHW::Execute_Bezier(u32 op, u32 diff) {
 	if (flushOnParams_)
 		drawEngineCommon_->Flush();
 
-	Spline::BezierSurface surface;
-	surface.tess_u = gstate_patch_division_u();
-	surface.tess_v = gstate_patch_division_v();
-	surface.num_points_u = op & 0xFF;
-	surface.num_points_v = (op >> 8) & 0xFF;
-	surface.num_patches_u = (surface.num_points_u - 1) / 3;
-	surface.num_patches_v = (surface.num_points_v - 1) / 3;
-	surface.primType = gstate_patch_primitive_type();
-	surface.patchFacing = gstate.patchfacing & 1;
+	curve_t curve;
+	curve_init(&curve, op, false);
 
-	SetDrawType(DRAW_BEZIER, PatchPrimToPrim(surface.primType));
+	SetDrawType(DRAW_BEZIER, PatchPrimToPrim(curve.prim));
 
 	// We need to dirty UVSCALEOFFSET here because we look at the submit type when setting that uniform.
 	gstate_c_dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);
 	gstate_c.submitType = SUBMIT_BEZIER;
 
 	int bytesRead = 0;
-	drawEngineCommon_->SubmitCurve(control_points, indices, surface, gstate.vertType, &bytesRead, "bezier");
+	drawEngineCommon_->SubmitCurve(control_points, indices, &curve, gstate.vertType, &bytesRead);
 
 	gstate_c_dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);
 	gstate_c.submitType = SUBMIT_DRAW;
 
 	// After drawing, we advance pointers - see SubmitPrim which does the same.
-	const int count = surface.num_points_u * surface.num_points_v;
+	const int count = curve.num_points_u * curve.num_points_v;
 	gstate_c_advance_verts(vertType, count, bytesRead);
 }
 
@@ -1321,32 +1314,23 @@ void GPUCommonHW::Execute_Spline(u32 op, u32 diff) {
 	if (flushOnParams_)
 		drawEngineCommon_->Flush();
 
-	Spline::SplineSurface surface;
-	surface.tess_u = gstate_patch_division_u();
-	surface.tess_v = gstate_patch_division_v();
-	surface.type_u = (op >> 16) & 0x3;
-	surface.type_v = (op >> 18) & 0x3;
-	surface.num_points_u = op & 0xFF;
-	surface.num_points_v = (op >> 8) & 0xFF;
-	surface.num_patches_u = surface.num_points_u - 3;
-	surface.num_patches_v = surface.num_points_v - 3;
-	surface.primType = gstate_patch_primitive_type();
-	surface.patchFacing = gstate.patchfacing & 1;
+	curve_t curve;
+	curve_init(&curve, op, true);
 
-	SetDrawType(DRAW_SPLINE, PatchPrimToPrim(surface.primType));
+	SetDrawType(DRAW_SPLINE, PatchPrimToPrim(curve.prim));
 
 	// We need to dirty UVSCALEOFFSET here because we look at the submit type when setting that uniform.
 	gstate_c_dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);
 	gstate_c.submitType = SUBMIT_SPLINE;
 
 	int bytesRead = 0;
-	drawEngineCommon_->SubmitCurve(control_points, indices, surface, gstate.vertType, &bytesRead, "spline");
+	drawEngineCommon_->SubmitCurve(control_points, indices, &curve, gstate.vertType, &bytesRead);
 
 	gstate_c_dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);
 	gstate_c.submitType = SUBMIT_DRAW;
 
 	// After drawing, we advance pointers - see SubmitPrim which does the same.
-	int count = surface.num_points_u * surface.num_points_v;
+	int count = curve.num_points_u * curve.num_points_v;
 	gstate_c_advance_verts(vertType, count, bytesRead);
 }
 

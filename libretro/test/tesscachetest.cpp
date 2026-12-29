@@ -97,31 +97,19 @@ static Drawn DrawCurve(CaptureEngine &engine, const Curve &c) {
 	std::vector<u8> mem(c.points.size() * sizeof(InVertex) + 64);
 	memcpy(mem.data(), c.points.data(), c.points.size() * sizeof(InVertex));
 	const void *points = mem.data();
-	if (c.spline) {
-		Spline::SplineSurface s{};
-		s.tess_u = c.tessU;
-		s.tess_v = c.tessV;
-		s.type_u = c.typeU;
-		s.type_v = c.typeV;
-		s.num_points_u = c.pointsU;
-		s.num_points_v = c.pointsV;
-		s.num_patches_u = c.pointsU - 3;
-		s.num_patches_v = c.pointsV - 3;
-		s.primType = c.prim;
-		s.patchFacing = c.facing;
-		engine.SubmitCurve(points, c.indexed ? c.indices.data() : nullptr, s, vtype, &bytesRead, "spline");
-	} else {
-		Spline::BezierSurface s{};
-		s.tess_u = c.tessU;
-		s.tess_v = c.tessV;
-		s.num_points_u = c.pointsU;
-		s.num_points_v = c.pointsV;
-		s.num_patches_u = (c.pointsU - 1) / 3;
-		s.num_patches_v = (c.pointsV - 1) / 3;
-		s.primType = c.prim;
-		s.patchFacing = c.facing;
-		engine.SubmitCurve(points, c.indexed ? c.indices.data() : nullptr, s, vtype, &bytesRead, "bezier");
-	}
+	curve_t s{};
+	s.spline = c.spline;
+	s.tess_u = c.tessU;
+	s.tess_v = c.tessV;
+	s.type_u = c.spline ? c.typeU : 0;
+	s.type_v = c.spline ? c.typeV : 0;
+	s.num_points_u = c.pointsU;
+	s.num_points_v = c.pointsV;
+	s.num_patches_u = c.spline ? c.pointsU - 3 : (c.pointsU - 1) / 3;
+	s.num_patches_v = c.spline ? c.pointsV - 3 : (c.pointsV - 1) / 3;
+	s.prim = c.prim;
+	s.patch_facing = c.facing;
+	engine.SubmitCurve(points, c.indexed ? c.indices.data() : nullptr, &s, vtype, &bytesRead);
 	return engine.last;
 }
 

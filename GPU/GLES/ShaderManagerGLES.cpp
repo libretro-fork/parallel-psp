@@ -30,7 +30,7 @@
 #include "Common/GPU/OpenGL/GLFeatures.h"
 #include "Common/LogOnce.h"
 #include "Common/Math/math_util.h"
-#include "Common/Math/lin/matrix4x4.h"
+#include "Common/Math/matrix.h"
 #include "Common/GPU/Shader.h"
 #include "Common/GPU/thin3d.h"
 #include "Common/GPU/OpenGL/GLRenderManager.h"
@@ -38,15 +38,14 @@
 
 #include "Common/Log.h"
 #include "Core/Config.h"
-#include "GPU/Math3D.h"
 #include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"
 #include "GPU/Common/ShaderUniforms.h"
 #include "GPU/Common/TransformCommon.h"
+#include "GPU/Software/GEMath.h"
 #include "GPU/GLES/ShaderManagerGLES.h"
 #include "GPU/GLES/DrawEngineGLES.h"
 
-using namespace Lin;
 
 Shader::Shader(GLRenderManager *render, const char *code, const std::string &desc, const ShaderDescGLES &params)
 	  : render_(render), useHWTransform_(params.useHWTransform), attrMask_(params.attrMask), uniformMask_(params.uniformMask) {
@@ -257,7 +256,11 @@ static void SetFloatUniform4(GLRenderManager *render, GLint *uniform, float data
 
 static void SetMatrix4x3(GLRenderManager *render, GLint *uniform, const float *m4x3) {
 	float m4x4[16];
-	ConvertMatrix4x3To4x4Transposed(m4x4, m4x3);
+	matrix_43_to_34_transposed(m4x4, m4x3);
+	m4x4[12] = 0.0f;
+	m4x4[13] = 0.0f;
+	m4x4[14] = 0.0f;
+	m4x4[15] = 1.0f;
 	render->SetUniformM4x4(uniform, m4x4);
 }
 
@@ -279,9 +282,7 @@ void LinkedShader::UpdateUniforms(const ShaderID &vsid, const ShaderLanguageDesc
 
 	// Update any dirty uniforms before we draw
 	if (dirty & DIRTY_PROJMATRIX) {
-		Matrix4x4 matrix;
-		memcpy(&matrix, gstate.projMatrix, 16 * sizeof(float));
-		render_->SetUniformM4x4(&u_proj, matrix.m);
+		render_->SetUniformM4x4(&u_proj, gstate.projMatrix);
 	}
 	if (dirty & DIRTY_FRAMEBUFFER_DIM) {
 		float xywh[4];
@@ -322,7 +323,7 @@ void LinkedShader::UpdateUniforms(const ShaderID &vsid, const ShaderLanguageDesc
 	}
 	if (dirty & DIRTY_FOGCOEF) {
 		float fogcoef[2];
-		UpdateFogCoef(gstate, fogcoef);
+		read_fog_coef(fogcoef);
 		render_->SetUniformF(&u_fogcoef, 2, fogcoef);
 	}
 	if (dirty & DIRTY_UVSCALEOFFSET) {

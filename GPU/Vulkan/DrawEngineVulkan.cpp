@@ -237,17 +237,17 @@ void DrawEngineVulkan::Flush() {
 		provokingVertexOk = true;
 	}
 	bool useHWTransform = CanUseHardwareTransform(prim) && provokingVertexOk;
-	if (clipInfoFlags_ & ClipInfoFlags::Valid) {
-		if (clipInfoFlags_ & ClipInfoFlags::SoftClipCull) {
+	if (clipInfoFlags_ & CLIP_INFO_VALID) {
+		if (clipInfoFlags_ & CLIP_INFO_SOFT_CLIP_CULL) {
 			useHWTransform = false;
 		}
 	}
 	if (clipInfoFlags_ != lastClipInfoFlags_) {
 		ClipInfoFlags changed = (ClipInfoFlags)((u32)clipInfoFlags_ ^ (u32)lastClipInfoFlags_);
-		if (changed & (ClipInfoFlags::DepthClampFragment | ClipInfoFlags::MinMaxZDiscard)) {
+		if (changed & (CLIP_INFO_DEPTH_CLAMP_FRAGMENT | CLIP_INFO_MIN_MAX_Z_DISCARD)) {
 			gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
 		}
-		if (changed & ClipInfoFlags::FlatZ) {
+		if (changed & CLIP_INFO_FLAT_Z) {
 			gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 		}
 		lastClipInfoFlags_ = clipInfoFlags_;
@@ -291,7 +291,7 @@ void DrawEngineVulkan::Flush() {
 		u32 ibOffset = 0;
 		// The indices are generated into the memory they are drawn from, unless they are
 		// read again here (the motion vectors, the depth raster).
-		const bool indsInPlace = !recordMotion && !useDepthRaster_ && !CollectedPureDraw();
+		const bool indsInPlace = !recordMotion && !depthRaster_ && !CollectedPureDraw();
 		if (indsInPlace) {
 			u16 *dest = (u16 *)pushIndex_->Allocate(sizeof(uint16_t) * IndexBound(), 4, &ibuf, &ibOffset);
 			DecodeIndsAndGetDataTo(dest, &prim, &vertexCount, &maxIndex, &useElements);
@@ -311,7 +311,7 @@ void DrawEngineVulkan::Flush() {
 		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
 			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 			const TextureApplyResult textureResult = textureCache_->ApplyTexture(true);
-			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & ClipInfoFlags::FlatZ, false);
+			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, false);
 			textureCache_->GetVulkanHandles(imageView, sampler);
 			if (imageView == VK_NULL_HANDLE)
 				imageView = (VkImageView)draw_->GetNativeObject(gstate_c.textureIsArray ? Draw::NativeObject::NULL_IMAGEVIEW_ARRAY : Draw::NativeObject::NULL_IMAGEVIEW);
@@ -398,8 +398,8 @@ void DrawEngineVulkan::Flush() {
 			const DecVtxFormat &fmt = dec_->decFmt;
 			RecordMotion(true, decoded_ + fmt.posoff, fmt.stride, useElements ? numDecodedVerts_ : vertexCount, useElements ? decIndex_ : nullptr, useElements ? vertexCount : 0);
 		}
-		if (useDepthRaster_) {
-			DepthRasterSubmitRaw(prim, dec_, dec_->fmt_, vertexCount);
+		if (depthRaster_) {
+			DepthRasterSubmitRaw(prim, dec_, vertexCount);
 		}
 	} else {
 		gpuStats.perFrame.numSoftTransformedDraws++;
@@ -417,15 +417,15 @@ void DrawEngineVulkan::Flush() {
 		}
 
 		gpuStats.perFrame.numVertsDrawn += vertexCount;
-		prim = IndexGenerator::GeneralPrim((GEPrimitiveType)drawInds_[0].prim);
+		prim = index_gen_prim(drawInds_[0].prim);
 
 		// At this point, the output is always an indexed triangle/line/point list, no strips/fans.
 
 		// At this point, rect and line primitives are still preserved as such. So, it's the best time to do software depth raster.
 		// We could piggyback on the viewport transform below, but it gets complicated since it's different per-backend. Which we really
 		// should clean up one day...
-		if (useDepthRaster_) {
-			DepthRasterPredecoded(prim, decoded_, numDecodedVerts_, dec_, vertexCount);
+		if (depthRaster_) {
+			DepthRasterPredecoded(prim, vertexCount);
 		}
 
 		u16 *inds = decIndex_;
@@ -434,7 +434,7 @@ void DrawEngineVulkan::Flush() {
 			if (!renderManager->GetVulkanContext()->GetDeviceFeatures().enabled.provokingVertex.provokingVertexLast) {
 				// If we can't have the hardware do it, we need to rotate the index buffer to simulate a different provoking vertex.
 				// We do this before line expansion etc.
-				IndexBufferProvokingLastToFirst(prim, inds, vertexCount);
+				index_provoking_last_to_first(prim, inds, vertexCount);
 			}
 		}
 
@@ -464,14 +464,14 @@ void DrawEngineVulkan::Flush() {
 		params.everUsedEqualDepth = everUsedEqualDepth_;
 		params.clipInfoFlags = clipInfoFlags_;
 
-		// The texture needs to have been applied when running RunSoftwareTransform, however we must not have applied the sampler yet since it takes
+		// The texture needs to have been applied when running software_transform, however we must not have applied the sampler yet since it takes
 		// result.pixelMapped as an input.
-		const SoftwareTransformAction action = RunSoftwareTransform(params, prim, dec_->fmt_, dec_->decFmt, numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, inds, RemainingIndices(inds), &result);
+		const SoftwareTransformAction action = software_transform(&params, prim, dec_->fmt_, &dec_->decFmt, numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, &inds, RemainingIndices(inds), &result);
 		// Only here, where we know whether to clear or to draw primitives, should we actually set the current framebuffer! Because that gives use the opportunity
 		// to use a "pre-clear" render pass, for high efficiency on tilers.
 		if (action == SW_DRAW_INDEXED) {
 			if (textureNeedsApply) {
-				textureCache_->ApplySampler(textureResult, clipInfoFlags_ & ClipInfoFlags::FlatZ, result.pixelMapped);
+				textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, result.pixelMapped);
 				textureCache_->GetVulkanHandles(imageView, sampler);
 				if (imageView == VK_NULL_HANDLE)
 					imageView = (VkImageView)draw_->GetNativeObject(gstate_c.textureIsArray ? Draw::NativeObject::NULL_IMAGEVIEW_ARRAY : Draw::NativeObject::NULL_IMAGEVIEW);
@@ -582,7 +582,7 @@ void DrawEngineVulkan::Flush() {
 }
 
 void DrawEngineVulkan::ResetAfterSkippedDraw() {
-	indexGen.Reset();
+	index_gen_setup(&indexGen_, indexGen_.base);
 	numDecodedVerts_ = 0;
 	numDrawVerts_ = 0;
 	numDrawInds_ = 0;
@@ -643,7 +643,7 @@ void DrawEngineVulkan::RecordMotion(bool hardware, const void *positions, u32 st
 	desc.indices = inds;
 	desc.index_count = indexCount;
 	if (hardware) {
-		ScreenMatrix(desc.to_screen);
+		screen_matrix(desc.to_screen);
 	} else {
 		desc.to_screen[0] = desc.to_screen[5] = desc.to_screen[10] = desc.to_screen[15] = 1.0f;
 		if (!gstate_is_mode_through()) {

@@ -13,7 +13,6 @@
 
 struct pd3d12;
 struct ComputedPipelineState;
-enum class ClipInfoFlags;
 
 // A game shader on Direct3D 12: a module of the shader bank, found by the
 // Vulkan GLSL its ID generates, and the block of specialization words that

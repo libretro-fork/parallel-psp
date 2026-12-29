@@ -153,10 +153,10 @@ void ComputeVertexShaderID(VShaderID *id_out, u32 vertType, bool useHWTransform,
 	}
 
 	if (gstate_c_use(GPU_USE_FULL_PRECISION_IN_FRAGMENT)) {
-		if (clipInfoFlags & ClipInfoFlags::DepthClampFragment) {
+		if (clipInfoFlags & CLIP_INFO_DEPTH_CLAMP_FRAGMENT) {
 			id.SetBit(VS_BIT_FS_DEPTH_CLAMP);
 		}
-		if (clipInfoFlags & ClipInfoFlags::MinMaxZDiscard) {
+		if (clipInfoFlags & CLIP_INFO_MIN_MAX_Z_DISCARD) {
 			id.SetBit(VS_BIT_FS_MINMAX_DISCARD);
 		}
 	} else {
@@ -305,17 +305,17 @@ void ComputeFragmentShaderID(FShaderID *id_out, const ComputedPipelineState &pip
 	// NOTE: This check MUST be identical to the one in ComputeVertexShaderID, otherwise we might get mismatches between VS and FS and end up with no shader at all.
 	if (!isModeThrough) {
 		if (gstate_c_use(GPU_USE_FULL_PRECISION_IN_FRAGMENT)) {
-			if (clipInfoFlags & ClipInfoFlags::DepthClampFragment) {
+			if (clipInfoFlags & CLIP_INFO_DEPTH_CLAMP_FRAGMENT) {
 				id.SetBit(FS_BIT_DEPTH_CLAMP);
 			}
-			if (clipInfoFlags & ClipInfoFlags::MinMaxZDiscard) {
+			if (clipInfoFlags & CLIP_INFO_MIN_MAX_Z_DISCARD) {
 				id.SetBit(FS_BIT_MINMAX_DISCARD);
 			}
 		} else {
 			// TODO: We're gonna need to soft-clip... Ugh.
 		}
 	} else {
-		_dbg_assert_(0 == (clipInfoFlags & (ClipInfoFlags::DepthClampFragment | ClipInfoFlags::MinMaxZDiscard)));
+		_dbg_assert_(0 == (clipInfoFlags & (CLIP_INFO_DEPTH_CLAMP_FRAGMENT | CLIP_INFO_MIN_MAX_Z_DISCARD)));
 	}
 
 	if (gstate_is_mode_clear()) {

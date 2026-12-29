@@ -81,7 +81,6 @@ protected:
 
 class D3D11PushBuffer;
 
-enum class ClipInfoFlags;
 
 class ShaderManagerD3D11 : public ShaderManagerCommon {
 public:

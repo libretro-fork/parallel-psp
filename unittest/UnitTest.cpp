@@ -60,7 +60,6 @@
 #include "Common/Data/Convert/SmallDataConvert.h"
 #include "Common/Data/Encoding/Utf8Char.h"
 #include "Common/Math/SIMDHeaders.h"
-#include "Common/Math/CrossSIMD.h"
 // Get some more instructions for testing
 #if PPSSPP_ARCH(SSE2)
 #include <immintrin.h>
@@ -79,7 +78,7 @@
 #include "Core/HW/AvcDecoder.h"
 #include <libretro.h>
 #include "Common/Data/Convert/ColorConv.h"
-#include "Common/Math/fast/fast_matrix.h"
+#include "Common/Math/matrix.h"
 #include "Common/Serialize/Serializer.h"
 #include <map>
 #include <set>
@@ -94,7 +93,6 @@
 #include "Core/MIPS/MIPSVFPUUtils.h"
 #include "GPU/Common/TextureDecoder.h"
 #include "GPU/Common/GPUStateUtils.h"
-#include "GPU/Math3D.h"
 
 
 #include "unittest/JitHarness.h"
@@ -1516,21 +1514,6 @@ bool TestSIMD() {
 	EXPECT_EQ_INT(testdata2[2], 0x8888777766665555);
 	EXPECT_EQ_INT(testdata2[2], 0x8888777766665555);
 #endif
-
-	const int testval[2][4] = {
-		{ 0x1000, 0x2000, 0x3000, 0x7000 },
-		{ -0x1000, -0x2000, -0x3000, -0x7000 }
-	};
-
-	for (int i = 0; i < 2; i++) {
-		Vec4S32 s = Vec4S32::Load(testval[i]);
-		Vec4S32 square = s * s;
-		Vec4S32 square16 = s.Mul16(s);
-		EXPECT_EQ_INT(square[0], square16[0]);
-		EXPECT_EQ_INT(square[1], square16[1]);
-		EXPECT_EQ_INT(square[2], square16[2]);
-		EXPECT_EQ_INT(square[3], square16[3]);
-	}
 	return true;
 }
 
@@ -1556,7 +1539,7 @@ bool TestLinAlg() {
 
 	float d[16]{};
 
-	fast_matrix_mul_4x4(d, m1, m2);
+	matrix_mul_44(d, m2, m1);
 
 	for (int i = 0; i < 16; i += 4) {
 		// printf("%0.2f, %0.2f, %0.2f, %0.2f,\n", d[i], d[i + 1], d[i + 2], d[i + 3]);
@@ -1571,9 +1554,9 @@ bool TestLinAlg() {
 	float a4x4[16];
 	float b4x4[16];
 
-	ConvertMatrix4x3To4x4(a4x4, m1);
-	ConvertMatrix4x3To4x4(b4x4, m1);
-	Matrix4ByMatrix4(d, a4x4, b4x4);
+	matrix_43_to_44(a4x4, m1);
+	matrix_43_to_44(b4x4, m1);
+	matrix_mul_44(d, a4x4, b4x4);
 
 	for (int i = 0; i < 16; i += 4) {
 		// printf("%0.2f, %0.2f, %0.2f, %0.2f,\n", d[i], d[i + 1], d[i + 2], d[i + 3]);
@@ -1590,8 +1573,10 @@ bool TestLinAlg() {
 		EXPECT_EQ_FLOAT(d[i], correct4x4[i]);
 	}
 
-	ConvertMatrix4x3To4x4Transposed(b4x4, m1);
-	Matrix4ByMatrix4(d, a4x4, b4x4);
+	const float lastRow[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	matrix_43_to_34_transposed(b4x4, m1);
+	memcpy(b4x4 + 12, lastRow, sizeof(lastRow));
+	matrix_mul_44(d, a4x4, b4x4);
 
 	static const float correct4x4transposed[16] = {
 		14.00, 32.00, 50.00, 68.00,
@@ -1628,7 +1613,6 @@ struct TestItem {
 
 bool TestArmEmitter();
 bool TestArm64Emitter();
-bool TestCrossSIMD();
 bool TestX64Emitter();
 bool TestRiscVEmitter();
 bool TestLoongArch64Emitter();
@@ -1889,7 +1873,6 @@ TestItem availableTests[] = {
 	TEST_ITEM(SmallDataConvert),
 	TEST_ITEM(ColorConv),
 	TEST_ITEM(SIMD),
-	TEST_ITEM(CrossSIMD),
 	TEST_ITEM(LinAlg),
 	TEST_ITEM(Lang),
 	TEST_ITEM(ZipSlip),

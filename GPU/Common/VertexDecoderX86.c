@@ -53,6 +53,7 @@ static ALIGNED16_CONST(float, by32768_11[4]) = {
 	1.0f / 32768.0f, 1.0f / 32768.0f, 1.0f, 1.0f,
 };
 
+static const float maxDepth = 65535.0f;
 static ALIGNED16_CONST(u32, threeMasks[4]) = { 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0 };
 static ALIGNED16_CONST(u32, aOne[4]) = { 0, 0, 0, 0x3F800000 };
 
@@ -1440,17 +1441,11 @@ static void Jit_PosFloatThrough(void)
 		MOV(32, MDisp(dstReg, dec_->decFmt.posoff + 4), R(tempReg2));
 	}
 
+	/* A NaN becomes 0. */
+	MAXSS(fpScratchReg, R(fpScratchReg2));
+	MOV(PTRBITS, R(tempReg1), ImmPtr(&maxDepth));
+	MINSS(fpScratchReg, MatR(tempReg1));
 	CVTTPS2DQ(fpScratchReg, R(fpScratchReg));
-	/* Use pack to saturate to 0,65535. */
-	if (cpu_info.bSSE4_1)
-		PACKUSDW(fpScratchReg, R(fpScratchReg));
-	else
-	{
-		PSLLD_I(fpScratchReg, 16);
-		PSRAD_I(fpScratchReg, 16);
-		PACKSSDW(fpScratchReg, R(fpScratchReg));
-	}
-	PUNPCKLWD(fpScratchReg, R(fpScratchReg2));
 	CVTDQ2PS(fpScratchReg, R(fpScratchReg));
 
 	MOVSS_ST(MDisp(dstReg, dec_->decFmt.posoff + 8), fpScratchReg);
@@ -1565,52 +1560,52 @@ static bool compile_step(StepFunction step)
 	} steps[] = {
 #define JIT(name) { Step_##name, Jit_##name },
 		JIT(WeightsU8Skin)
-			JIT(WeightsU16Skin)
-				JIT(WeightsFloatSkin)
-					JIT(TcFloat)
-						JIT(TcU8ToFloat)
-							JIT(TcU16ToFloat)
-								JIT(TcU8Prescale)
-									JIT(TcU16Prescale)
-										JIT(TcFloatPrescale)
-											JIT(TcU16ThroughToFloat)
-												JIT(TcFloatThrough)
-													JIT(TcU8MorphToFloat)
-														JIT(TcU16MorphToFloat)
-															JIT(TcFloatMorph)
-																JIT(TcU8PrescaleMorph)
-																	JIT(TcU16PrescaleMorph)
-																		JIT(TcFloatPrescaleMorph)
-																			JIT(NormalS8)
-																				JIT(NormalS8ToFloat)
-																					JIT(NormalS16)
-																						JIT(NormalFloat)
-																							JIT(NormalS8Skin)
-																								JIT(NormalS16Skin)
-																									JIT(NormalFloatSkin)
-																										JIT(Color8888)
-																											JIT(Color4444)
-																												JIT(Color565)
-																													JIT(Color5551)
-																														JIT(PosS8Through)
-																															JIT(PosS16Through)
-																																JIT(PosFloatThrough)
-																																	JIT(PosS8)
-																																		JIT(PosS16)
-																																			JIT(PosFloat)
-																																				JIT(PosS8Skin)
-																																					JIT(PosS16Skin)
-																																						JIT(PosFloatSkin)
-																																							JIT(NormalS8Morph)
-																																								JIT(NormalS16Morph)
-																																									JIT(NormalFloatMorph)
-																																										JIT(PosS8Morph)
-																																											JIT(PosS16Morph)
-																																												JIT(PosFloatMorph)
-																																													JIT(Color8888Morph)
-																																														JIT(Color4444Morph)
-																																															JIT(Color565Morph)
-																																																JIT(Color5551Morph)
+		JIT(WeightsU16Skin)
+		JIT(WeightsFloatSkin)
+		JIT(TcFloat)
+		JIT(TcU8ToFloat)
+		JIT(TcU16ToFloat)
+		JIT(TcU8Prescale)
+		JIT(TcU16Prescale)
+		JIT(TcFloatPrescale)
+		JIT(TcU16ThroughToFloat)
+		JIT(TcFloatThrough)
+		JIT(TcU8MorphToFloat)
+		JIT(TcU16MorphToFloat)
+		JIT(TcFloatMorph)
+		JIT(TcU8PrescaleMorph)
+		JIT(TcU16PrescaleMorph)
+		JIT(TcFloatPrescaleMorph)
+		JIT(NormalS8)
+		JIT(NormalS8ToFloat)
+		JIT(NormalS16)
+		JIT(NormalFloat)
+		JIT(NormalS8Skin)
+		JIT(NormalS16Skin)
+		JIT(NormalFloatSkin)
+		JIT(Color8888)
+		JIT(Color4444)
+		JIT(Color565)
+		JIT(Color5551)
+		JIT(PosS8Through)
+		JIT(PosS16Through)
+		JIT(PosFloatThrough)
+		JIT(PosS8)
+		JIT(PosS16)
+		JIT(PosFloat)
+		JIT(PosS8Skin)
+		JIT(PosS16Skin)
+		JIT(PosFloatSkin)
+		JIT(NormalS8Morph)
+		JIT(NormalS16Morph)
+		JIT(NormalFloatMorph)
+		JIT(PosS8Morph)
+		JIT(PosS16Morph)
+		JIT(PosFloatMorph)
+		JIT(Color8888Morph)
+		JIT(Color4444Morph)
+		JIT(Color565Morph)
+		JIT(Color5551Morph)
 #undef JIT
 	};
 

@@ -393,30 +393,28 @@ ifeq ($(WITH_DYNAREC),1)
    DYNAFLAGS += -DDYNAREC
    ifeq ($(TARGET_ARCH),arm)
       DYNAFLAGS += -D_ARCH_32
-		SOURCES_CXX += $(COMMONDIR)/ArmEmitter.cpp \
-			       $(COREDIR)/MIPS/ARM/ArmAsm.cpp \
-			       $(COREDIR)/MIPS/ARM/ArmCompALU.cpp \
-			       $(COREDIR)/MIPS/ARM/ArmCompBranch.cpp \
-			       $(COREDIR)/MIPS/ARM/ArmCompFPU.cpp \
-			       $(COREDIR)/MIPS/ARM/ArmCompLoadStore.cpp \
-			       $(COREDIR)/MIPS/ARM/ArmCompVFPU.cpp \
-			       $(COREDIR)/MIPS/ARM/ArmJit.cpp \
-			       $(COREDIR)/MIPS/ARM/ArmRegCache.cpp \
-			       $(COREDIR)/MIPS/ARM/ArmRegCacheFPU.cpp \
-			       $(GPUCOMMONDIR)/VertexDecoderArm.cpp
+		SOURCES_C += $(COMMONDIR)/ArmEmitter.c \
+			       $(COREDIR)/MIPS/ARM/ArmCompALU.c \
+			       $(COREDIR)/MIPS/ARM/ArmCompBranch.c \
+			       $(COREDIR)/MIPS/ARM/ArmCompFPU.c \
+			       $(COREDIR)/MIPS/ARM/ArmCompLoadStore.c \
+			       $(COREDIR)/MIPS/ARM/ArmCompVFPU.c \
+			       $(COREDIR)/MIPS/ARM/ArmJit.c \
+			       $(COREDIR)/MIPS/ARM/ArmRegCache.c \
+			       $(COREDIR)/MIPS/ARM/ArmRegCacheFPU.c \
+			       $(GPUCOMMONDIR)/VertexDecoderArm.c
 	else ifeq ($(TARGET_ARCH),arm64)
       DYNAFLAGS += -D_ARCH_64
-      SOURCES_CXX += $(COMMONDIR)/Arm64Emitter.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64Asm.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64CompALU.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64CompBranch.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64CompFPU.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64CompLoadStore.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64CompVFPU.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64Jit.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64RegCache.cpp \
-		     $(COREDIR)/MIPS/ARM64/Arm64RegCacheFPU.cpp \
-		     $(GPUCOMMONDIR)/VertexDecoderArm64.cpp
+      SOURCES_C += $(COMMONDIR)/Arm64Emitter.c \
+		     $(COREDIR)/MIPS/ARM64/Arm64CompALU.c \
+		     $(COREDIR)/MIPS/ARM64/Arm64CompBranch.c \
+		     $(COREDIR)/MIPS/ARM64/Arm64CompFPU.c \
+		     $(COREDIR)/MIPS/ARM64/Arm64CompLoadStore.c \
+		     $(COREDIR)/MIPS/ARM64/Arm64CompVFPU.c \
+		     $(COREDIR)/MIPS/ARM64/Arm64Jit.c \
+		     $(COREDIR)/MIPS/ARM64/Arm64RegCache.c \
+		     $(COREDIR)/MIPS/ARM64/Arm64RegCacheFPU.c \
+		     $(GPUCOMMONDIR)/VertexDecoderArm64.c
    else
 	ifneq (,$(findstring msvc,$(platform)))
 	ifeq (,$(findstring x64,$(platform)))

@@ -23,7 +23,7 @@
 #include "Core/MIPS/MIPSC.h"
 #include "Core/MIPS/MIPSCode.h"
 
-/* The functions of the jits, Comp_ and the name: see MIPSFrontendInterface. */
+/* The functions of the jits: each has one with its prefix and the name. */
 #define COMPILE_LIST(X) \
 	X(Jump) X(RelBranch) X(IType) X(ITypeMem) X(Cache) X(StoreSync) X(FPULS) X(SV) \
 	X(SVQ) X(DoNothing) X(ShiftType) X(JumpReg) X(RType3) X(Syscall) X(Break) X(MulDivType) \

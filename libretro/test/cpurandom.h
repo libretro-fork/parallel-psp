@@ -7,6 +7,9 @@
 #define STOP  0x08800800
 #define COUNT 12
 
+/* For a sum alone: small numbers that aren't 0, so that nothing is rounded */
+static bool whole_numbers;
+
 /* What an assembler makes. Others have results too, but the jits don't get them right. */
 static bool good_encoding(u32 op)
 {
@@ -30,6 +33,8 @@ static bool good_encoding(u32 op)
       return false;
    switch (mips_op_compile(op))
    {
+      /* ext and ins of bits that aren't there */
+      case COMPILE_Special3: return op & 4 ? ((op >> 11) & 31) >= ((op >> 6) & 31) : ((op >> 11) & 31) + ((op >> 6) & 31) < 32;
       case COMPILE_VDot: case COMPILE_VScl: case COMPILE_VHdp: case COMPILE_VRot: case COMPILE_Vhoriz: return n >= 2;
       case COMPILE_VCrs: return n == 3;
       case COMPILE_Mftv: return (op & 0xFF) < 128 + VFPU_CTRL_MAX;
@@ -71,6 +76,25 @@ static bool has_zero_or_nan(const MIPSState *mips)
    return false;
 }
 
+/* Sums that a jit may round another way: they are tested with whole numbers alone. */
+static bool rounds_differently(u32 op)
+{
+#if defined(FUSED_ADDS)
+   return adds_up(op);
+#elif defined(OTHER_DOT_ORDER)
+   return (mips_op_compile(op) == COMPILE_VDot || mips_op_compile(op) == COMPILE_Vhoriz) && GetVecSize(op) == V_Quad;
+#else
+   (void)op;
+   return false;
+#endif
+}
+
+/* All that adds up but vavg, which multiplies by a third for one */
+static bool stays_whole(u32 op)
+{
+   return adds_up(op) && (mips_op_compile(op) != COMPILE_Vhoriz || ((op >> 16) & 0x1F) != 7);
+}
+
 static bool can_test(u32 op)
 {
    const u64 flags = mips_op_flags(op);
@@ -80,10 +104,8 @@ static bool can_test(u32 op)
       return false;
    if ((op & 0xFC00003F) == 13 || op >> 26 == 63 || mips_op_compile(op) == COMPILE_NONE)
       return false;
-#ifdef OTHER_DOT_ORDER
-   if ((mips_op_compile(op) == COMPILE_VDot || mips_op_compile(op) == COMPILE_Vhoriz) && GetVecSize(op) == V_Quad)
+   if (!whole_numbers && rounds_differently(op))
       return false;
-#endif
    /* mfc0 and mtc0: those registers would still be what the interpreter made of them. */
    if (op >> 26 == 16 && ((op >> 21) & 31) != 10 && ((op >> 21) & 31) != 14)
       return false;
@@ -137,6 +159,8 @@ static void random_registers(MIPSState *mips, bool zeros)
          mips->fi[i] = value;
       else
          mips->vi[i - 32] = value;
+      if (whole_numbers && i >= 32)
+         mips->v[i - 32] = (float)((int)(r >> 8 & 63) + 1) * (r & 1 ? 1.0f : -1.0f);
    }
    mips->hi = next_random();
    mips->lo = next_random();
@@ -199,21 +223,38 @@ static void random_data(void)
       WriteUnchecked_U32(0x3C000000 + (next_random() & 0x87FFFFFF), DATA + i);
 }
 
-/* That many instructions and jr ra, to be started with code.start and code.before */
-static void random_code(int count, bool zeros)
+/* Code that went wrong once */
+static const u32 known_code[][2] =
+{
+   { 0xDCF06790, 0xD043FDB1 }, /* vbfy2.q with an S prefix */
+   { 0xDECF9DC3, 0xF396186D }, /* vmzero.t with a D prefix */
+   { 0xDE453DF9, 0xF393CE2F }, /* vmidt.t with a D prefix */
+   { 0x02010750, 0xBB800692 }, /* mfhi to the zero register, and swr from it */
+};
+#define KNOWN_CODE ((int)(sizeof(known_code) / sizeof(known_code[0])))
+
+/* The i-th code: known_code or up to COUNT random instructions, and jr ra, to be started with code.start and code.before */
+static void make_code(int i)
 {
    /* vpfxs, vpfxt and vpfxd, jr ra */
    const u32 last[5] = { 0xDC0000E4, 0xDD0000E4, 0xDE000000, MIPS_MAKE_JR_RA(), 0 };
    u8 *data = GetPointerWriteUnchecked(DATA);
-   int i;
+   const u32 *known = i < KNOWN_CODE ? known_code[i] : NULL;
+   const int count  = known ? 2 : 1 + i % COUNT;
+   const bool zeros = (i & 4) != 0;
 
+   whole_numbers = count == 1 && (next_random() & 1);
    random_registers(&mipsr4k, zeros);
    code.count = count;
    code.start = mipsr4k;
    memcpy(code.before, data, DATA_SIZE);
    for (i = 0; i < count; )
    {
-      const u32 op = random_op();
+      u32 op;
+
+      do
+         op = known ? known[i] : random_op();
+      while (whole_numbers && !stays_whole(op));
 
       code.want = mipsr4k;
       memcpy(code.wanted, data, DATA_SIZE);

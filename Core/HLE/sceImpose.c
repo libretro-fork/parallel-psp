@@ -154,7 +154,7 @@ void Register_sceImpose(void) {
 }
 
 static int sceImpose_driver_B497314D(int param, u32 resultAddr) {
-	u64 *result = GUEST_PTR(u64, resultAddr);
+	guest_u64 *result = GUEST_PTR(guest_u64, resultAddr);
 	if (result)
 		*result = 0;
 	return hleLogDebug(LOG_sceUtility, 0, "UNTESTED");

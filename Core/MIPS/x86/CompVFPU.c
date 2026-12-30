@@ -238,60 +238,6 @@ static void ApplyPrefixD(const u8 *vregs, VectorSize sz)
 	}
 }
 
-/* Vector regs can overlap in all sorts of swizzled ways.
- * This does allow a single overlap in sregs[i].
- * True if the prefix only touches lanes the op has. A position past the size may only be the
- * identity, and a position within it may not name a lane past it (which zeroes the result lane
- * on hardware, see cpu/vfpu/prefix_ctrl - the interpreter handles that). */
-static bool IsPrefixWithinSize(u32 prefix, VectorSize sz)
-{
-	int n = GetNumVectorElements(sz);
-	int i;
-
-	for (i = 0; i < 4; i++)
-	{
-		int regnum = (prefix >> (i * 2)) & 3;
-		int abs = (prefix >> (8 + i)) & 1;
-		int negate = (prefix >> (16 + i)) & 1;
-		int constants = (prefix >> (12 + i)) & 1;
-
-		if (constants)
-			continue;
-		if (i >= n)
-		{
-			if (abs || negate || regnum != i)
-				return false;
-		}
-		else if (regnum >= n)
-			return false;
-	}
-	return true;
-}
-
-static bool IsOverlapSafeAllowS(int dreg, int di, int sn, const u8 sregs[], int tn, const u8 tregs[])
-{
-	int i;
-
-	for (i = 0; i < sn; ++i)
-	{
-		if (sregs[i] == dreg && i != di)
-			return false;
-	}
-	for (i = 0; i < tn; ++i)
-	{
-		if (tregs[i] == dreg)
-			return false;
-	}
-
-	/* Hurray, no overlap, we can write directly. */
-	return true;
-}
-
-static bool IsOverlapSafe(int dreg, int di, int sn, const u8 sregs[], int tn, const u8 tregs[])
-{
-	return IsOverlapSafeAllowS(dreg, di, sn, sregs, tn, tregs) && sregs[di] != dreg;
-}
-
 void x86_comp_SV(void *jit, u32 op)
 {
 	s32 imm;
@@ -2379,7 +2325,8 @@ void x86_comp_Vbfy(void *jit, u32 op)
 	u8 dregs[4];
 	X64Reg tempxregs[4];
 
-	if (js_has_unknown_prefix(&x86_js) || !IsPrefixWithinSize(x86_js.prefixS, GetVecSize(op)) || js_has_t_prefix(&x86_js) || (x86_js.prefixS & VFPU_NEGATE(1, 1, 1, 1)) != 0)
+	/* The S prefix only reaches one side of the additions. */
+	if (js_has_unknown_prefix(&x86_js) || js_has_s_prefix(&x86_js) || js_has_t_prefix(&x86_js))
 		DISABLE;
 
 	sz = GetVecSize(op);
@@ -2389,7 +2336,7 @@ void x86_comp_Vbfy(void *jit, u32 op)
 	if (!(subop == 2 && (n == 2 || n == 4)) && !(subop == 3 && n == 4))
 		DISABLE;
 
-	GetVectorRegsPrefixS(sregs, sz, _VS);
+	GetVectorRegs(sregs, sz, _VS);
 	GetVectorRegsPrefixD(dregs, sz, _VD);
 	/* Flush SIMD. */
 	fpr_simple_v_regs(sregs, sz, 0);

@@ -1,164 +1,110 @@
-// Copyright (c) 2012- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
 
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
+/* The guest's integer registers in those of the CPU, while a block is compiled */
 
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
+#ifndef CORE_MIPS_ARM64_ARM64REGCACHE_H
+#define CORE_MIPS_ARM64_ARM64REGCACHE_H
 
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
-
-#pragma once
-
-#include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/JitCommon/JitState.h"
+#include <stddef.h>
 #include "Common/Arm64Emitter.h"
+#include "Core/MIPS/MIPSC.h"
 
-namespace Arm64JitConstants {
+/* What is in the registers all the time. The callee saves them.
+ * W19 to W23 are some of the guest's registers, see Arm64RegCache.c, and X18 is the system's. */
+#define DOWNCOUNTREG W24
+#define FLAGTEMPREG  X25 /* the flags, during a delay slot */
+#define JITBASEREG   X26
+#define CTXREG       X27 /* the state */
+#define MEMBASEREG   X28 /* the guest's memory */
 
-const Arm64Gen::ARM64Reg DOWNCOUNTREG = Arm64Gen::W24;
-const Arm64Gen::ARM64Reg FLAGTEMPREG = Arm64Gen::X25;
-const Arm64Gen::ARM64Reg JITBASEREG = Arm64Gen::X26;
-const Arm64Gen::ARM64Reg CTXREG = Arm64Gen::X27;
-const Arm64Gen::ARM64Reg MEMBASEREG = Arm64Gen::X28;
-const Arm64Gen::ARM64Reg SCRATCH1_64 = Arm64Gen::X16;
-const Arm64Gen::ARM64Reg SCRATCH2_64 = Arm64Gen::X17;
-const Arm64Gen::ARM64Reg SCRATCH1 = Arm64Gen::W16;
-const Arm64Gen::ARM64Reg SCRATCH2 = Arm64Gen::W17;
+/* For everyone, also for short calls */
+#define SCRATCH1    W16
+#define SCRATCH2    W17
+#define SCRATCH1_64 X16
+#define SCRATCH2_64 X17
 
-enum {
-	TOTAL_MAPPABLE_MIPSREGS = 36,
-};
+/* How a register is mapped: it's going to be written, and what is in it now doesn't matter. */
+#define MAP_DIRTY  1
+#define MAP_NOINIT (2 | MAP_DIRTY)
 
-enum RegMIPSLoc {
-	ML_IMM,
-	ML_ARMREG,
-	// In an arm reg, but an adjusted pointer (not pointerified - unaligned.)
-	ML_ARMREG_AS_PTR,
-	// In an arm reg, but also has a known immediate value.
-	ML_ARMREG_IMM,
-	ML_MEM,
-};
+/* The integer registers, hi and lo, the FPU's condition and those of the VFPU */
+#define NUM_MIPS_GPRS 36
 
-// Initing is the default so the flag is reversed.
-enum {
-	MAP_DIRTY = 1,
-	MAP_NOINIT = 2 | MAP_DIRTY,
-};
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-}  // namespace
+/* The upper half of a register is that of the guest's memory if its lower half is an address in there. That's if the
+ * guest's memory starts at a multiple of 4 GB. */
+extern bool arm64_pointerify;
 
-typedef int MIPSReg;
+/* At the start of a block */
+void gpr_start(void);
+/* The instruction that is compiled */
+void gpr_set_pc(u32 pc);
 
-struct RegARM64 {
-	MIPSGPReg mipsReg;  // if -1, no mipsreg attached.
-	bool isDirty;  // Should the register be written back?
-	bool pointerified;  // Has used movk to move the memory base into the top part of the reg. Note - still usable as 32-bit reg!
-	bool tempLocked; // Reserved for a temp register.
-};
+/* The register it's in, which keeps it until the next one is mapped */
+ARM64Reg gpr_map(int preg, int flags);
+/* The same with the register added to the start of the guest's memory */
+ARM64Reg gpr_map_as_pointer(int preg);
+/* Several that are needed at once. What is in rd is lost if avoid_load is set, unless it's one of the others too. */
+void gpr_map_in_in(int rd, int rs);
+void gpr_map_dirty_in(int rd, int rs, bool avoid_load);
+void gpr_map_dirty_in_in(int rd, int rs, int rt, bool avoid_load);
+/* These stay where they are until the locks are released. Those that aren't needed are MIPS_REG_INVALID. */
+void gpr_spill_lock(int r1, int r2, int r3, int r4);
+/* A register for something else, until then */
+ARM64Reg gpr_lock_temp(void);
+void gpr_release_locks(void);
 
-struct RegMIPS {
-	// Where is this MIPS register?
-	Arm64JitConstants::RegMIPSLoc loc;
-	// Data (both or only one may be used, depending on loc.)
-	u64 imm;
-	Arm64Gen::ARM64Reg reg;  // reg index
-	bool spillLock;  // if true, this register cannot be spilled.
-	bool isStatic;  // if true, this register will not be written back to ram by the regcache
-	// If loc == ML_MEM, it's back in its location in the CPU context struct.
-};
+/* Where it is mapped */
+ARM64Reg gpr_R(int preg);
+ARM64Reg gpr_RPtr(int preg);
+bool gpr_is_in_ram(int preg);
+bool gpr_is_mapped_as_pointer(int preg);
+/* One that was written after all */
+void gpr_mark_dirty(ARM64Reg reg);
 
-class Arm64RegCache {
-public:
-	Arm64RegCache(MIPSState *mipsState, JitState *js, JitOptions *jo);
-	~Arm64RegCache() {}
+/* Those that are known. $zr always is. */
+void gpr_set_imm(int preg, u64 value);
+bool gpr_is_imm(int preg);
+u64 gpr_get_imm(int preg);
+/* A register that has the value already, else INVALID_REG */
+ARM64Reg gpr_try_map_temp_imm(int preg);
 
-	void Init(Arm64Gen::ARM64XEmitter *emitter);
-	void Start();
+/* Forget what it is, which won't be read again. */
+void gpr_discard(int preg);
+/* Memory has it afterwards. Code of a branch may still use the registers. */
+void gpr_flush(int preg);
+void gpr_flush_all(void);
+/* Only those a function doesn't leave alone */
+void gpr_flush_before_call(void);
 
-	// Protect the arm register containing a MIPS register from spilling, to ensure that
-	// it's being kept allocated.
-	void SpillLock(MIPSGPReg reg, MIPSGPReg reg2 = MIPS_REG_INVALID, MIPSGPReg reg3 = MIPS_REG_INVALID, MIPSGPReg reg4 = MIPS_REG_INVALID);
-	void ReleaseSpillLock(MIPSGPReg reg, MIPSGPReg reg2 = MIPS_REG_INVALID, MIPSGPReg reg3 = MIPS_REG_INVALID, MIPSGPReg reg4 = MIPS_REG_INVALID);
-	void ReleaseSpillLocksAndDiscardTemps();
+/* Where it is in the state */
+int gpr_offset(int preg);
 
-	void SetImm(MIPSGPReg reg, u64 immVal);
-	bool IsImm(MIPSGPReg reg) const;
-	bool IsPureImm(MIPSGPReg reg) const;
-	u64 GetImm(MIPSGPReg reg) const;
-	void SetRegImm(Arm64Gen::ARM64Reg reg, u64 imm);
+/* Those that always are in registers, from and to the state */
+void gpr_write_load_statics(void);
+void gpr_write_save_statics(void);
 
-	// May fail and return INVALID_REG if it needs flushing.
-	Arm64Gen::ARM64Reg TryMapTempImm(MIPSGPReg);
+#ifdef __cplusplus
+}
+#endif
 
-	// Returns an ARM register containing the requested MIPS register.
-	Arm64Gen::ARM64Reg MapReg(MIPSGPReg reg, int mapFlags = 0);
-	Arm64Gen::ARM64Reg MapRegAsPointer(MIPSGPReg reg);
-
-	bool IsMapped(MIPSGPReg reg);
-	bool IsMappedAsPointer(MIPSGPReg reg);
-	bool IsInRAM(MIPSGPReg reg);
-
-	void MarkDirty(Arm64Gen::ARM64Reg reg);
-	void MapIn(MIPSGPReg rs);
-	void MapInIn(MIPSGPReg rd, MIPSGPReg rs);
-	void MapDirtyIn(MIPSGPReg rd, MIPSGPReg rs, bool avoidLoad = true);
-	void MapDirtyInIn(MIPSGPReg rd, MIPSGPReg rs, MIPSGPReg rt, bool avoidLoad = true);
-	void MapDirtyDirtyIn(MIPSGPReg rd1, MIPSGPReg rd2, MIPSGPReg rs, bool avoidLoad = true);
-	void MapDirtyDirtyInIn(MIPSGPReg rd1, MIPSGPReg rd2, MIPSGPReg rs, MIPSGPReg rt, bool avoidLoad = true);
-	void FlushArmReg(Arm64Gen::ARM64Reg r);
-	void FlushBeforeCall();
-	void FlushAll();
-	void FlushR(MIPSGPReg r);
-	void DiscardR(MIPSGPReg r);
-
-	Arm64Gen::ARM64Reg GetAndLockTempR();
-
-	Arm64Gen::ARM64Reg R(MIPSGPReg preg); // Returns a cached register, while checking that it's NOT mapped as a pointer
-	Arm64Gen::ARM64Reg RPtr(MIPSGPReg preg); // Returns a cached register, if it has been mapped as a pointer
-
-	void SetEmitter(Arm64Gen::ARM64XEmitter *emitter) { emit_ = emitter; }
-
-	// For better log output only.
-	void SetCompilerPC(u32 compilerPC) { compilerPC_ = compilerPC; }
-
-	int GetMipsRegOffset(MIPSGPReg r);
-
-	// These are called once on startup to generate functions, that you should then call.
-	void EmitLoadStaticRegisters();
-	void EmitSaveStaticRegisters();
-
-private:
-	struct StaticAllocation {
-		MIPSGPReg mr;
-		Arm64Gen::ARM64Reg ar;
-		bool pointerified;
-	};
-	const StaticAllocation *GetStaticAllocations(int &count);
-	const Arm64Gen::ARM64Reg *GetMIPSAllocationOrder(int &count);
-	void MapRegTo(Arm64Gen::ARM64Reg reg, MIPSGPReg mipsReg, int mapFlags);
-	Arm64Gen::ARM64Reg AllocateReg();
-	Arm64Gen::ARM64Reg FindBestToSpill(bool unusedOnly, bool *clobbered);
-	Arm64Gen::ARM64Reg ARM64RegForFlush(MIPSGPReg r);
-
-	MIPSState *mips_;
-	Arm64Gen::ARM64XEmitter *emit_;
-	JitState *js_;
-	JitOptions *jo_;
-	u32 compilerPC_;
-
-	enum {
-		NUM_ARMREG = 32,  // 31 actual registers, plus the zero/sp register which is not mappable.
-		NUM_MIPSREG = Arm64JitConstants::TOTAL_MAPPABLE_MIPSREGS,
-	};
-
-	RegARM64 ar[NUM_ARMREG];
-	RegMIPS mr[NUM_MIPSREG];
-};
+#endif

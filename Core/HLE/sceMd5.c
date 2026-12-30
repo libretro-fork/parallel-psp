@@ -48,7 +48,7 @@ typedef struct PSPMd5Context {
 	u32 pad;           /* the kernel leaves this one alone */
 	u16 usRemains;     /* bytes currently held in buf */
 	u16 usComputed;    /* stays zero on hardware */
-	u64 ullTotalLen;   /* total bytes fed in so far */
+	guest_u64 ullTotalLen;   /* total bytes fed in so far */
 	u8 buf[64];
 } PSPMd5Context;
 
@@ -219,7 +219,7 @@ typedef struct PSPSha1Context {
 	u32 h[5];
 	u16 usRemains;
 	u16 usComputed;
-	u64 ullTotalLen;
+	guest_u64 ullTotalLen;
 	u8 buf[64];
 } PSPSha1Context;
 

@@ -68,6 +68,16 @@ typedef signed short s16;
 typedef signed int s32;
 typedef signed long long s64;
 
+#endif
+
+/* 64 bits in the memory of a game, which is only sure to have them where a word may be:
+ * some of the instructions of ARM for two words fault there. */
+#if defined(__GNUC__)
+typedef u64 guest_u64 __attribute__((aligned(4)));
+typedef s64 guest_s64 __attribute__((aligned(4)));
+#else
+typedef u64 guest_u64;
+typedef s64 guest_s64;
 #endif /* _WIN32 */
 
 /* A variable for what needs 16 byte aligned memory */

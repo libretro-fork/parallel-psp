@@ -1,175 +1,75 @@
-// Copyright (c) 2012- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
 
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
+/* The registers of the FPU and the VFPU in those of the CPU, one float in each. FPU registers are numbered 0 to 31,
+ * those of the VFPU 32 to 159, and after them there are temporaries. Functions with a V take numbers of the VFPU,
+ * that is without the 32. S0 to S3 are free for everyone. */
 
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
+#ifndef CORE_MIPS_ARM64_ARM64REGCACHEFPU_H
+#define CORE_MIPS_ARM64_ARM64REGCACHEFPU_H
 
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
-
-#pragma once
-
-#include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/JitCommon/JitState.h"
 #include "Core/MIPS/ARM64/Arm64RegCache.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
-#include "Common/Arm64Emitter.h"
 
-namespace Arm64JitConstants {
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-enum {
-	NUM_TEMPS = 16,
-	TEMP0 = 32 + 128,
-	TOTAL_MAPPABLE_MIPSFPUREGS = 32 + 128 + NUM_TEMPS,
-};
+/* At the start of a block */
+void fpr_start(void);
 
-enum {
-	MAP_READ = 0,
-	MAP_MTX_TRANSPOSED = 16,
-	MAP_PREFER_LOW = 16,
-	MAP_PREFER_HIGH = 32,
+/* These work as those of the integer registers do. */
+ARM64Reg fpr_map(int preg, int flags);
+void fpr_map_in_in(int rd, int rs);
+void fpr_map_dirty_in(int rd, int rs, bool avoid_load);
+void fpr_map_dirty_in_in(int rd, int rs, int rt, bool avoid_load);
+void fpr_map_V(int vreg, int flags);
+void fpr_map_in_in_V(int vs, int vt);
+void fpr_map_dirty_in_V(int vd, int vs, bool avoid_load);
+void fpr_map_dirty_in_in_V(int vd, int vs, int vt, bool avoid_load);
+/* To another register */
+void fpr_load_V(ARM64Reg reg, int vreg);
 
-	// Force is not yet correctly implemented, if the reg is already mapped it will not move
-	MAP_FORCE_LOW = 64,  // Only map Q0-Q7  (and probably not Q0-Q3 as they are S registers so that leaves Q8-Q15)
-	MAP_FORCE_HIGH = 128,  // Only map Q8-Q15
-};
+/* They stay where they are until the locks are released, and then the temporaries are gone. */
+void fpr_spill_lock_V(int vreg);
+/* The registers of a vector, which are locked */
+void fpr_map_lock_V(const u8 *vregs, VectorSize size, int flags);
+/* A temporary, as a number of the VFPU. It has to be mapped with MAP_NOINIT. */
+int fpr_temp_V(void);
+void fpr_release_locks(void);
 
+ARM64Reg fpr_R(int preg);
+ARM64Reg fpr_V(int vreg);
+bool fpr_is_mapped(int preg);
+bool fpr_is_mapped_V(int vreg);
+
+/* Memory has it afterwards. */
+void fpr_flush_arm_reg(ARM64Reg reg);
+void fpr_flush_all(void);
+/* Only those a function doesn't leave alone */
+void fpr_flush_before_call(void);
+
+/* Where it is in the state */
+int fpr_offset(int preg);
+int fpr_offset_V(int vreg);
+
+#ifdef __cplusplus
 }
+#endif
 
-struct FPURegARM64 {
-	int mipsReg;  // if -1, no mipsreg attached.
-	bool isDirty;  // Should the register be written back?
-};
-
-struct FPURegQuad64 {
-	int mipsVec;
-	VectorSize sz;
-	u8 vregs[4];
-	bool isDirty;
-	bool spillLock;
-	bool isTemp;
-};
-
-struct FPURegMIPS {
-	// Where is this MIPS register?
-	Arm64JitConstants::RegMIPSLoc loc;
-	// Data (only one of these is used, depending on loc. Could make a union).
-	u32 reg;
-	int lane;
-
-	bool spillLock;  // if true, this register cannot be spilled.
-	bool tempLock;
-	// If loc == ML_MEM, it's back in its location in the CPU context struct.
-};
-
-class Arm64RegCacheFPU {
-public:
-	Arm64RegCacheFPU(MIPSState *mipsState, JitState *js, JitOptions *jo);
-	~Arm64RegCacheFPU() {}
-
-	void Init(Arm64Gen::ARM64XEmitter *emitter, Arm64Gen::ARM64FloatEmitter *fp);
-
-	void Start();
-
-	// Protect the arm register containing a MIPS register from spilling, to ensure that
-	// it's being kept allocated.
-	void SpillLock(MIPSReg reg, MIPSReg reg2 = -1, MIPSReg reg3 = -1, MIPSReg reg4 = -1);
-	void SpillLockV(MIPSReg r) { SpillLock(r + 32); }
-
-	void ReleaseSpillLocksAndDiscardTemps();
-	void ReleaseSpillLock(int mipsreg) {
-		mr[mipsreg].spillLock = false;
-	}
-	void ReleaseSpillLockV(int mipsreg) {
-		ReleaseSpillLock(mipsreg + 32);
-	}
-
-	void SetImm(MIPSReg reg, u32 immVal);
-	bool IsImm(MIPSReg reg) const;
-	u32 GetImm(MIPSReg reg) const;
-
-	// Returns an ARM register containing the requested MIPS register.
-	Arm64Gen::ARM64Reg MapReg(MIPSReg reg, int mapFlags = 0);
-	void MapInIn(MIPSReg rd, MIPSReg rs);
-	void MapDirty(MIPSReg rd);
-	void MapDirtyIn(MIPSReg rd, MIPSReg rs, bool avoidLoad = true);
-	void MapDirtyInIn(MIPSReg rd, MIPSReg rs, MIPSReg rt, bool avoidLoad = true);
-	bool IsMapped(MIPSReg r);
-	bool IsMappedV(MIPSReg r) { return IsMapped((MIPSReg)(r + 32)); }
-	bool IsInRAM(MIPSReg r);
-	bool IsInRAMV(MIPSReg r) { return IsInRAM((MIPSReg)(r + 32)); }
-	void FlushArmReg(Arm64Gen::ARM64Reg r);
-	void FlushR(MIPSReg r);
-	void DiscardR(MIPSReg r);
-	Arm64Gen::ARM64Reg R(int preg); // Returns a cached register
-
-	void MapRegV(int vreg, int flags = 0);
-	void LoadToRegV(Arm64Gen::ARM64Reg armReg, int vreg);
-	void MapInInV(int rt, int rs);
-	void MapDirtyInV(int rd, int rs, bool avoidLoad = true);
-	void MapDirtyInInV(int rd, int rs, int rt, bool avoidLoad = true);
-
-	bool IsTempX(Arm64Gen::ARM64Reg r) const;
-	MIPSReg GetTempV() { return GetTempR() - 32; }
-	// VFPU registers as single VFP registers.
-	Arm64Gen::ARM64Reg V(int vreg) { return R(vreg + 32); }
-	 
-	void FlushAll();
-	// Flushes only the registers a call doesn't preserve. S8-S15 stay mapped.
-	void FlushBeforeCall();
-
-	// This one is allowed at any point.
-	void FlushV(MIPSReg r);
-
-	// NOTE: These require you to release spill locks manually!
-	void MapRegsAndSpillLockV(int vec, VectorSize vsz, int flags);
-	void MapRegsAndSpillLockV(const u8 *v, VectorSize vsz, int flags);
-
-	void SpillLockV(const u8 *v, VectorSize vsz);
-	void SpillLockV(int vec, VectorSize vsz);
-
-	void SetEmitter(Arm64Gen::ARM64XEmitter *emitter, Arm64Gen::ARM64FloatEmitter *fp) { emit_ = emitter; fp_ = fp; }
-
-	int GetMipsRegOffset(MIPSReg r);
-	int GetMipsRegOffsetV(MIPSReg r) {
-		return GetMipsRegOffset(r + 32);
-	}
-
-private:
-	Arm64Gen::ARM64Reg ARM64RegForFlush(int r);
-	MIPSReg GetTempR();
-	const Arm64Gen::ARM64Reg *GetMIPSAllocationOrder(int &count);
-
-	void SetupInitialRegs();
-
-	MIPSState *mips_;
-	Arm64Gen::ARM64XEmitter *emit_;
-	Arm64Gen::ARM64FloatEmitter *fp_;
-	JitState *js_;
-	JitOptions *jo_;
-
-	int numARMFpuReg_;
-
-	enum {
-		// On ARM64, each of the 32 registers are full 128-bit. No sharing of components!
-		MAX_ARMFPUREG = 32,
-		NUM_MIPSFPUREG = Arm64JitConstants::TOTAL_MAPPABLE_MIPSFPUREGS,
-	};
-
-	FPURegARM64 ar[MAX_ARMFPUREG];
-	FPURegMIPS mr[NUM_MIPSFPUREG];
-	FPURegMIPS *vr;
-
-	bool pendingFlush;
-	bool initialReady = false;
-	FPURegARM64 arInitial[MAX_ARMFPUREG];
-	FPURegMIPS mrInitial[NUM_MIPSFPUREG];
-};
+#endif

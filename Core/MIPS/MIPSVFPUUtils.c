@@ -2117,3 +2117,52 @@ float vfpu_rcp(float x)
 	memcpy(&x, &bits, sizeof(x));
 	return x;
 }
+
+bool IsPrefixWithinSize(u32 prefix, VectorSize sz)
+{
+	int n = GetNumVectorElements(sz);
+	int i;
+
+	for (i = 0; i < 4; i++)
+	{
+		int regnum = (prefix >> (i * 2)) & 3;
+		int abs = (prefix >> (8 + i)) & 1;
+		int negate = (prefix >> (16 + i)) & 1;
+		int constants = (prefix >> (12 + i)) & 1;
+
+		if (constants)
+			continue;
+		if (i >= n)
+		{
+			if (abs || negate || regnum != i)
+				return false;
+		}
+		else if (regnum >= n)
+			return false;
+	}
+	return true;
+}
+
+bool IsOverlapSafeAllowS(int dreg, int di, int sn, const u8 sregs[], int tn, const u8 tregs[])
+{
+	int i;
+
+	for (i = 0; i < sn; ++i)
+	{
+		if (sregs[i] == dreg && i != di)
+			return false;
+	}
+	for (i = 0; i < tn; ++i)
+	{
+		if (tregs[i] == dreg)
+			return false;
+	}
+
+	/* Hurray, no overlap, we can write directly. */
+	return true;
+}
+
+bool IsOverlapSafe(int dreg, int di, int sn, const u8 sregs[], int tn, const u8 tregs[])
+{
+	return IsOverlapSafeAllowS(dreg, di, sn, sregs, tn, tregs) && sregs[di] != dreg;
+}

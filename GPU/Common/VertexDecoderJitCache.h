@@ -19,15 +19,11 @@
 
 #include <new>
 
-// The class behind vertex_jit_*() where the compiler is C++ yet: everywhere but on x86.
+// The class behind vertex_jit_*() where the compiler is C++ yet: on RISC-V and LoongArch.
 
 #include "ppsspp_config.h"
 
-#if PPSSPP_ARCH(ARM)
-#include "Common/ArmEmitter.h"
-#elif PPSSPP_ARCH(ARM64)
-#include "Common/Arm64Emitter.h"
-#elif PPSSPP_ARCH(RISCV64)
+#if PPSSPP_ARCH(RISCV64)
 #include "Common/RiscVEmitter.h"
 #elif PPSSPP_ARCH(LOONGARCH64)
 #include "Common/LoongArch64Emitter.h"
@@ -42,11 +38,7 @@ struct JitLookup {
 	JitStepFunction jitFunc;
 };
 
-#if PPSSPP_ARCH(ARM)
-#define VERTEXDECODER_JIT_BACKEND ArmGen::ARMXCodeBlock
-#elif PPSSPP_ARCH(ARM64)
-#define VERTEXDECODER_JIT_BACKEND Arm64Gen::ARM64CodeBlock
-#elif PPSSPP_ARCH(RISCV64)
+#if PPSSPP_ARCH(RISCV64)
 #define VERTEXDECODER_JIT_BACKEND RiscVGen::RiscVCodeBlock
 #elif PPSSPP_ARCH(LOONGARCH64)
 #define VERTEXDECODER_JIT_BACKEND LoongArch64Gen::LoongArch64CodeBlock
@@ -145,13 +137,6 @@ private:
 	void Jit_AnyFloatMorph(int srcoff, int dstoff);
 
 	const VertexDecoder *dec_ = nullptr;
-#if PPSSPP_ARCH(ARM64)
-	enum class MorphInput { S8x3, S16x3, U8x2, U16x2, U8x4, F32x2, F32x3 };
-	void Jit_MorphSum(MorphInput input, int srcoff, int fracBits, bool fused);
-	void Jit_ColorMorph16(const void *constants, bool fullAlpha);
-	void Jit_WriteMorphColorArm64(bool checkAlpha, bool forceFullAlpha);
-	Arm64Gen::ARM64FloatEmitter fp;
-#endif
 };
 
 // What VertexDecoderCommon.h declares. Only the recompiler of the one architecture that is built includes this.
@@ -159,17 +144,9 @@ private:
 static VertexDecoderJitCache *cache;
 
 VertexDecoderJitCache::VertexDecoderJitCache()
-#if PPSSPP_ARCH(ARM64)
- : fp(this)
-#endif
 {
 	// 256k should be enough.
 	AllocCodeSpace(1024 * 64 * 4);
-
-#if PPSSPP_ARCH(ARM)
-	BKPT(0);
-	BKPT(0);
-#endif
 }
 
 void VertexDecoderJitCache::Clear() {

@@ -1,146 +1,94 @@
-// Copyright (c) 2012- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
+/* The guest's integer registers in those of the CPU, while a block is compiled */
 
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
+#ifndef CORE_MIPS_ARM_ARMREGCACHE_H
+#define CORE_MIPS_ARM_ARMREGCACHE_H
 
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
+#include <stddef.h>
+#include "Common/ArmEmitter.h"
+#include "Core/MIPS/MIPSC.h"
 
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* What is in the registers all the time. The callee saves them. R1 to R6 and R12 are some of the guest's registers. */
+#define DOWNCOUNTREG R7
+#define FLAGTEMPREG  R8  /* the flags, during a delay slot */
+#define JITBASEREG   R9
+#define CTXREG       R10 /* the state */
+#define MEMBASEREG   R11 /* the guest's memory */
 
-#pragma once
+/* For everyone. The second one is lost with each call. */
+#define SCRATCH1 R0
+#define SCRATCH2 R14
 
-#include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/JitCommon/JitState.h"
-#include "ArmEmitter.h"
+/* How a register is mapped: it's going to be written, and what is in it now doesn't matter. */
+#define MAP_DIRTY  1
+#define MAP_NOINIT (2 | MAP_DIRTY)
 
-namespace ArmJitConstants {
+/* The integer registers, hi and lo, the FPU's condition and those of the VFPU */
+#define NUM_MIPS_GPRS 36
 
-const ArmGen::ARMReg JITBASEREG = ArmGen::R9;
-const ArmGen::ARMReg CTXREG = ArmGen::R10;
-const ArmGen::ARMReg MEMBASEREG = ArmGen::R11;
-const ArmGen::ARMReg SCRATCHREG1 = ArmGen::R0;
-const ArmGen::ARMReg SCRATCHREG2 = ArmGen::R14;
-const ArmGen::ARMReg DOWNCOUNTREG = ArmGen::R7;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-enum {
-	TOTAL_MAPPABLE_MIPSREGS = 36,
-};
+/* At the start of a block */
+void gpr_start(void);
+/* The instruction that is compiled */
+void gpr_set_pc(u32 pc);
 
-enum RegMIPSLoc {
-	ML_IMM,
-	ML_ARMREG,
-	// In an arm reg, but as a pre-adjusted pointer, not the actual reg.
-	ML_ARMREG_AS_PTR,
-	// In an arm reg, but also has a known immediate value.
-	ML_ARMREG_IMM,
-	ML_MEM,
-};
+/* The register it's in, which keeps it until the next one is mapped */
+ARMReg gpr_map(int preg, int flags);
+/* The same with the register added to the start of the guest's memory */
+ARMReg gpr_map_as_pointer(int preg);
+/* Several that are needed at once. What is in rd is lost if avoid_load is set, unless it's one of the others too. */
+void gpr_map_in_in(int rd, int rs);
+void gpr_map_dirty_in(int rd, int rs, bool avoid_load);
+void gpr_map_dirty_in_in(int rd, int rs, int rt, bool avoid_load);
+void gpr_map_dirty_dirty_in(int rd1, int rd2, int rs, bool avoid_load);
+void gpr_map_dirty_dirty_in_in(int rd1, int rd2, int rs, int rt, bool avoid_load);
+/* These stay where they are until the locks are released. Those that aren't needed are MIPS_REG_INVALID. */
+void gpr_spill_lock(int r1, int r2, int r3, int r4);
+void gpr_release_locks(void);
 
-// Initing is the default so the flag is reversed.
-enum {
-	MAP_DIRTY = 1,
-	MAP_NOINIT = 2 | MAP_DIRTY,
-};
+/* Where it is mapped */
+ARMReg gpr_R(int preg);
+ARMReg gpr_RPtr(int preg);
+bool gpr_is_in_ram(int preg);
 
+/* Those that are known. $zr always is. */
+void gpr_set_imm(int preg, u32 value);
+bool gpr_is_imm(int preg);
+u32 gpr_get_imm(int preg);
+/* A constant to a register of the CPU, with the help of one that is known if that's shorter */
+void gpr_write_imm(ARMReg reg, u32 imm);
+
+/* Forget what it is, which won't be read again. */
+void gpr_discard(int preg);
+/* Memory has them afterwards. Code of a branch may still use the registers. */
+void gpr_flush_all(void);
+/* Only those a function doesn't leave alone */
+void gpr_flush_before_call(void);
+
+/* Where it is in the state */
+int gpr_offset(int preg);
+
+#ifdef __cplusplus
 }
+#endif
 
-// R1 to R6: mapped MIPS regs
-// R8 = flags (maybe we could do better here?)
-// R9 = code pointers
-// R10 = MIPS context
-// R11 = base pointer
-// R14 = scratch (actually LR)
-
-typedef int MIPSReg;
-
-struct RegARM {
-	MIPSGPReg mipsReg;  // if -1, no mipsreg attached.
-	bool isDirty;  // Should the register be written back?
-};
-
-struct RegMIPS {
-	// Where is this MIPS register?
-	ArmJitConstants::RegMIPSLoc loc;
-	// Data (both or only one may be used, depending on loc.)
-	u32 imm;
-	ArmGen::ARMReg reg;  // reg index
-	bool spillLock;  // if true, this register cannot be spilled.
-	// If loc == ML_MEM, it's back in its location in the CPU context struct.
-};
-
-class ArmRegCache {
-public:
-	ArmRegCache(MIPSState *mipsState, JitState *js, JitOptions *jo);
-	~ArmRegCache() {}
-
-	void Init(ArmGen::ARMXEmitter *emitter);
-	void Start();
-
-	// Protect the arm register containing a MIPS register from spilling, to ensure that
-	// it's being kept allocated.
-	void SpillLock(MIPSGPReg reg, MIPSGPReg reg2 = MIPS_REG_INVALID, MIPSGPReg reg3 = MIPS_REG_INVALID, MIPSGPReg reg4 = MIPS_REG_INVALID);
-	void ReleaseSpillLock(MIPSGPReg reg);
-	void ReleaseSpillLocks();
-
-	void SetImm(MIPSGPReg reg, u32 immVal);
-	bool IsImm(MIPSGPReg reg) const;
-	u32 GetImm(MIPSGPReg reg) const;
-	// Optimally set a register to an imm value (possibly using another register.)
-	void SetRegImm(ArmGen::ARMReg reg, u32 imm);
-
-	// Returns an ARM register containing the requested MIPS register.
-	ArmGen::ARMReg MapReg(MIPSGPReg reg, int mapFlags = 0);
-	ArmGen::ARMReg MapRegAsPointer(MIPSGPReg reg);  // read-only, non-dirty.
-
-	bool IsMapped(MIPSGPReg reg);
-	bool IsMappedAsPointer(MIPSGPReg reg);
-
-	void MapInIn(MIPSGPReg rd, MIPSGPReg rs);
-	void MapDirtyIn(MIPSGPReg rd, MIPSGPReg rs, bool avoidLoad = true);
-	void MapDirtyInIn(MIPSGPReg rd, MIPSGPReg rs, MIPSGPReg rt, bool avoidLoad = true);
-	void MapDirtyDirtyIn(MIPSGPReg rd1, MIPSGPReg rd2, MIPSGPReg rs, bool avoidLoad = true);
-	void MapDirtyDirtyInIn(MIPSGPReg rd1, MIPSGPReg rd2, MIPSGPReg rs, MIPSGPReg rt, bool avoidLoad = true);
-	void FlushArmReg(ArmGen::ARMReg r);
-	void FlushR(MIPSGPReg r);
-	void FlushBeforeCall();
-	void FlushAll();
-	void DiscardR(MIPSGPReg r);
-
-	ArmGen::ARMReg R(MIPSGPReg preg); // Returns a cached register, while checking that it's NOT mapped as a pointer
-	ArmGen::ARMReg RPtr(MIPSGPReg preg); // Returns a cached register, while checking that it's mapped as a pointer
-
-	void SetEmitter(ArmGen::ARMXEmitter *emitter) { emit_ = emitter; }
-
-	// For better log output only.
-	void SetCompilerPC(u32 compilerPC) { compilerPC_ = compilerPC; }
-
-	int GetMipsRegOffset(MIPSGPReg r);
-
-private:
-	const ArmGen::ARMReg *GetMIPSAllocationOrder(int &count);
-	void MapRegTo(ArmGen::ARMReg reg, MIPSGPReg mipsReg, int mapFlags);
-	int FlushGetSequential(MIPSGPReg startMipsReg, bool allowFlushImm);
-	ArmGen::ARMReg FindBestToSpill(bool unusedOnly, bool *clobbered);
-		
-	MIPSState *mips_;
-	ArmGen::ARMXEmitter *emit_;
-	JitState *js_;
-	JitOptions *jo_;
-	u32 compilerPC_;
-
-	enum {
-		NUM_ARMREG = 16,
-		NUM_MIPSREG = ArmJitConstants::TOTAL_MAPPABLE_MIPSREGS,
-	};
-
-	RegARM ar[NUM_ARMREG];
-	RegMIPS mr[NUM_MIPSREG];
-};
+#endif

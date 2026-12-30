@@ -571,7 +571,7 @@ static void test_code(void)
    random_data();
    for (i = 0; i < 60000 && bad < 10; i++)
    {
-      random_code(1 + i % COUNT, (i & 4) != 0);
+      make_code(i);
       for (mode = 0; mode < 2; mode++)
       {
          IROptions opts;

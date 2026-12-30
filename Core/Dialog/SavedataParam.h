@@ -88,7 +88,7 @@ typedef struct
 
 typedef struct
 {
-	u64 size;
+	guest_u64 size;
 	char name[16];
 } PspUtilitySavedataSizeEntry;
 
@@ -128,7 +128,7 @@ typedef struct
 {
 	s32 st_mode;
 	u32 st_unk0;
-	u64 st_size;
+	guest_u64 st_size;
 	ScePspDateTime st_ctime;
 	ScePspDateTime st_atime;
 	ScePspDateTime st_mtime;

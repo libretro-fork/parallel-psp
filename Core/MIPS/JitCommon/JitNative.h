@@ -27,16 +27,6 @@
 #include "Core/MIPS/MIPSTables.h"
 
 namespace MIPSComp {
-	// The functions of the guest's instructions
-	class MIPSFrontendInterface {
-	public:
-		virtual ~MIPSFrontendInterface() {}
-
-#define X(name) virtual void Comp_##name(MIPSOpcode op) = 0;
-		COMPILE_LIST(X)
-#undef X
-	};
-
 	// As jit_ops_t
 	class JitInterface {
 	public:
@@ -59,40 +49,4 @@ namespace MIPSComp {
 		virtual const u8 *GetCrashHandler() const = 0;
 		virtual bool DescribeCodePtr(const u8 *ptr, std::string &name) = 0;
 	};
-
-	// What those have in common that compile straight from the guest's code, with the blocks of JitBlockCache.h.
-	class BlockJit : public JitInterface, public MIPSFrontendInterface {
-	public:
-		BlockJit();
-		~BlockJit();
-
-		void InvalidateCacheAt(u32 em_address, u32 length) override;
-		MIPSOpcode GetOriginalOp(MIPSOpcode op) override;
-		void DoState(PointerWrap *p) override;
-		void TakeOutBlocks() override;
-		void PutBackBlocks() override;
-
-		void Comp_RunBlock(MIPSOpcode op) override;
-		void Comp_DoNothing(MIPSOpcode op) override {}
-
-	protected:
-		// Call with the start of the code once there is memory for it.
-		void InitBlocks(const u8 *code);
-
-		virtual void LinkBlock(u8 *exitPoint, const u8 *checkedEntry) = 0;
-		virtual void UnlinkBlock(const u8 *checkedEntry, u32 originalAddress) = 0;
-
-		u32 GetCompilerPC() const {
-			return js.compilerPC;
-		}
-		MIPSOpcode GetOffsetInstruction(int offset) const;
-		void EatInstruction(MIPSOpcode op);
-
-		JitOptions jo;
-		JitState js;
-		MIPSState *mips_;
-	};
 }
-
-// Has the instruction's function of the jit compile it.
-void MIPSCompileOp(MIPSOpcode op, MIPSComp::MIPSFrontendInterface *jit, JitState *js);

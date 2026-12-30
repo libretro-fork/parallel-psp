@@ -30,12 +30,11 @@ void jit_options_init(JitOptions *jo)
 {
 	memset(jo, 0, sizeof(*jo));
 	jo->cachePointers = true;
-	jo->downcountInRegister = true;
 	/* We can get block linking to work with W^X by doing even more unprotect/re-protect. */
 #if !PPSSPP_ARCH(MIPS)
 	jo->enableBlocklink = true;
 #endif
-#if PPSSPP_ARCH(ARM64) || PPSSPP_ARCH(RISCV64) || PPSSPP_ARCH(LOONGARCH64)
+#if PPSSPP_ARCH(RISCV64) || PPSSPP_ARCH(LOONGARCH64)
 	jo->useStaticAlloc = true;
 	/* iOS/etc. may disable at runtime if g_memBase is not nicely aligned. */
 	jo->enablePointerify = true;

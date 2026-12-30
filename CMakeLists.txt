@@ -535,8 +535,6 @@ if(UNITTEST)
 		unittest/TestVideoMemoryHost.cpp
 		unittest/TestVideoMemory.cpp
 		unittest/TestVideoDecode.cpp
-		unittest/TestArmEmitter.cpp
-		unittest/TestArm64Emitter.cpp
 		unittest/TestX64Emitter.cpp
 		unittest/TestVertexJit.cpp
 		unittest/TestZipSlip.cpp
@@ -552,16 +550,12 @@ if(UNITTEST)
 		unittest/TestThreadManager.cpp
 		unittest/TestNetWait.cpp
 		unittest/JitHarness.cpp
-		unittest/DisArm.cpp
-		unittest/DisArm64.cpp
 		unittest/X86Disasm.cpp
 		unittest/udis86/decode.c
 		unittest/udis86/itab.c
 		unittest/udis86/syn-intel.c
 		unittest/udis86/syn.c
 		unittest/udis86/udis86.c
-		Core/MIPS/ARM/ArmRegCache.cpp
-		Core/MIPS/ARM/ArmRegCacheFPU.cpp
 	)
 
 	target_link_libraries(PPSSPPUnitTest ${COCOA_LIBRARY} ${QUARTZ_CORE_LIBRARY} ${IOKIT_LIBRARY} ${CMAKE_THREAD_LIBS_INIT} Common Core)
@@ -582,8 +576,6 @@ if(UNITTEST)
 		target_compile_definitions(PPSSPPUnitTest PRIVATE PPSSPP_VIDEO_SURFACE_GPU_TEST)
 	endif()
 	setup_target_project(PPSSPPUnitTest unittest)
-	add_test(arm64_emitter PPSSPPUnitTest Arm64Emitter)
-	add_test(arm_emitter PPSSPPUnitTest ArmEmitter)
 	add_test(x64_emitter PPSSPPUnitTest X64Emitter)
 	add_test(vertex_jit PPSSPPUnitTest VertexJit)
 	add_test(asin PPSSPPUnitTest Asin)

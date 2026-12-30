@@ -107,7 +107,7 @@ typedef struct
 {
 	s32 st_mode;
 	u32 st_attr;
-	s64 st_size;
+	guest_s64 st_size;
 	ScePspDateTime st_c_time;
 	ScePspDateTime st_a_time;
 	ScePspDateTime st_m_time;
@@ -124,7 +124,7 @@ typedef struct
 /* For the ioctls that seek. */
 typedef struct
 {
-	u64 offset;
+	guest_u64 offset;
 	u32 unk;
 	u32 whence;
 } SeekInfo;

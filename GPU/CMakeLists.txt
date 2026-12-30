@@ -1,7 +1,7 @@
 set(GPUArch)
 list(APPEND GPUArch
-	Common/VertexDecoderArm.cpp
-	Common/VertexDecoderArm64.cpp
+	Common/VertexDecoderArm.c
+	Common/VertexDecoderArm64.c
 	Common/VertexDecoderX86.c
 	Software/DrawPixelX86.c
 	Software/SamplerX86.c

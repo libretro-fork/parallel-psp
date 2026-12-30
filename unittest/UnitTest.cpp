@@ -69,10 +69,10 @@
 #include "Common/System/System.h"
 #include "Common/Thread/ThreadUtil.h"
 
-#include "Common/ArmEmitter.h"
 #include "Common/BitScan.h"
 #include "Common/CPUDetect.h"
 #include "Common/Log.h"
+#include "Common/MemoryUtil.h"
 #include "Common/StringUtils.h"
 #include "Core/Config.h"
 #include "Core/HW/AvcDecoder.h"
@@ -1609,8 +1609,6 @@ struct TestItem {
 
 #define TEST_ITEM(name) { #name, &Test ##name, }
 
-bool TestArmEmitter();
-bool TestArm64Emitter();
 bool TestX64Emitter();
 bool TestRiscVEmitter();
 bool TestLoongArch64Emitter();
@@ -1814,12 +1812,6 @@ bool TestD3D12ShaderBank();
 
 TestItem availableTests[] = {
 	TEST_ITEM(AvcFrontend),
-#if PPSSPP_ARCH(ARM64) || PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(X86)
-	TEST_ITEM(Arm64Emitter),
-#endif
-#if PPSSPP_ARCH(ARM) || PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(X86)
-	TEST_ITEM(ArmEmitter),
-#endif
 #if PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(X86)
 	TEST_ITEM(X64Emitter),
 #endif

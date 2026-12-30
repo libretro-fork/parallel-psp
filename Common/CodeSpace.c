@@ -24,6 +24,7 @@
 #include "Common/SwitchMemory.h"
 
 u8 *code_ptr;
+ptrdiff_t code_writable;
 
 bool code_space_alloc(code_space_t *space, size_t size)
 {
@@ -89,6 +90,8 @@ void code_space_begin(code_space_t *space, size_t expected)
 	space->expected = expected < left ? expected : left;
 	space->before   = code_ptr;
 	code_ptr        = space->next;
+	space->writable_before = code_writable;
+	code_writable          = space->writable;
 	/* The last page can have code already. */
 	if (PlatformIsWXExclusive())
 		ProtectMemoryPages(space->start, space->expected, MEM_PROT_READ | MEM_PROT_WRITE);
@@ -108,4 +111,5 @@ void code_space_end(code_space_t *space)
 	}
 	space->next = code_ptr;
 	code_ptr    = space->before;
+	code_writable = space->writable_before;
 }

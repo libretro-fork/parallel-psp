@@ -20,6 +20,7 @@
 #include "Core/HLE/KernelObject.h"
 #include "Core/HLE/KernelWait.h"
 #include "Core/HLE/sceIo.h"
+#include "Core/HLE/sceMd5.h"
 #include "Core/HLE/sceParseHttp.h"
 #include "Core/HLE/sceParseUri.h"
 #include "Core/HLE/sceReg.h"
@@ -622,6 +623,26 @@ static void test_web(void)
 	CHECK(!strcmp((const char *)GetPointerUnchecked(DATA + 512), "//host/a/b#f"));
 }
 
+/* A context has 64 bits in it, but only the alignment that its words need. ARM faulted. */
+static void test_hashes(void)
+{
+	static const u8 digest[16] =
+	{
+		0x90, 0x01, 0x50, 0x98, 0x3C, 0xD2, 0x4F, 0xB0, 0xD6, 0x96, 0x3F, 0x7D, 0x28, 0xE1, 0x7F, 0x72
+	};
+	int at;
+
+	Register_sceMd5();
+	strcpy((char *)GetPointerWriteUnchecked(DATA + 1), "abc");
+	for (at = 0; at < 16; at += 4)
+	{
+		CHECK(CALL1("sceMd5BlockInit", OUT + at) == 0);
+		CHECK(CALL3("sceMd5BlockUpdate", OUT + at, DATA + 1, 3) == 0);
+		CHECK(CALL2("sceMd5BlockResult", OUT + at, OUT + 0x81) == 0);
+		CHECK(!memcmp(GetPointerWriteUnchecked(OUT + 0x81), digest, sizeof(digest)));
+	}
+}
+
 int main(int argc, char **argv)
 {
 	u8 *memory;
@@ -657,6 +678,7 @@ int main(int argc, char **argv)
 
 	test_registry();
 	test_web();
+	test_hashes();
 
 	kernel_object_clear();
 	pspfs_shutdown();

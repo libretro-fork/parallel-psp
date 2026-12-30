@@ -16,7 +16,7 @@
 // You get memory management for free, plus, you can use all emitter functions without
 // having to prefix them with gen-> or something similar.
 // Example implementation:
-// class JIT : public CodeBlock<ARMXEmitter>, public JitInterface {}
+// class JIT : public CodeBlock<RiscVEmitter>, public JitInterface {}
 
 class CodeBlockCommon {
 public:

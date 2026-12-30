@@ -1,35 +1,35 @@
-// Copyright 2013 Dolphin Emulator Project
-// Licensed under GPLv2
-// Refer to the license.txt file included.
+/* Copyright 2013 Dolphin Emulator Project
+ * Licensed under GPLv2
+ * Refer to the license.txt file included. */
 
-#pragma once
+#ifndef COMMON_ARMCOMMON_H
+#define COMMON_ARMCOMMON_H
 
-#include "CommonTypes.h"
+#include <retro_inline.h>
 
-enum CCFlags
+/* The conditions of 32-bit and 64-bit ARM */
+typedef int CCFlags;
+enum
 {
-	CC_EQ = 0, // Equal
-	CC_NEQ, // Not equal
-	CC_CS, // Carry Set
-	CC_CC, // Carry Clear
-	CC_MI, // Minus (Negative)
-	CC_PL, // Plus
-	CC_VS, // Overflow
-	CC_VC, // No Overflow
-	CC_HI, // Unsigned higher
-	CC_LS, // Unsigned lower or same
-	CC_GE, // Signed greater than or equal
-	CC_LT, // Signed less than
-	CC_GT, // Signed greater than
-	CC_LE, // Signed less than or equal
-	CC_AL, // Always (unconditional) 14
-	CC_HS = CC_CS, // Alias of CC_CS  Unsigned higher or same
-	CC_LO = CC_CC, // Alias of CC_CC  Unsigned lower
+	CC_EQ = 0,
+	CC_NEQ,
+	CC_CS, /* carry set */
+	CC_CC, /* carry clear */
+	CC_MI, /* negative */
+	CC_PL,
+	CC_VS, /* overflow */
+	CC_VC,
+	CC_HI, /* unsigned > */
+	CC_LS, /* unsigned <= */
+	CC_GE, /* signed */
+	CC_LT,
+	CC_GT,
+	CC_LE,
+	CC_AL, /* always */
+	CC_HS = CC_CS, /* unsigned >= */
+	CC_LO = CC_CC  /* unsigned < */
 };
-const u32 NO_COND = 0xE0000000;
 
-inline CCFlags InvertCond(CCFlags fl) {
-	int x = (int)fl;
-	x ^= 1;
-	return (CCFlags)x;
-}
+static INLINE CCFlags InvertCond(CCFlags cond) { return cond ^ 1; }
+
+#endif

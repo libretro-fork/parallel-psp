@@ -222,7 +222,9 @@ static void index_bounds8(const u8 *ind8, int count, u16 *lower, u16 *upper)
 	{
 		uint8x16_t mn = vdupq_n_u8(0xFF);
 		uint8x16_t mx = vdupq_n_u8(0);
+#if !PPSSPP_ARCH(ARM64_NEON)
 		uint8x8_t mn8, mx8;
+#endif
 
 		for (; i + 16 <= count; i += 16)
 		{

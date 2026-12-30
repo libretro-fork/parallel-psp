@@ -40,14 +40,17 @@ typedef struct code_space_t
 	u8 *start;
 	size_t expected;
 	u8 *before;
+	ptrdiff_t writable_before;
 } code_space_t;
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* Where the next instruction goes. There is one thread that writes code. */
+/* Where the next instruction goes, which is where it will run. There is one thread that writes code. */
 extern u8 *code_ptr;
+/* It's written that far from there: 0 but on the Switch. */
+extern ptrdiff_t code_writable;
 
 /* False if there is no memory. It isn't filled yet: code_space_clear() */
 bool code_space_alloc(code_space_t *space, size_t size);
@@ -65,20 +68,24 @@ void code_space_end(code_space_t *space);
 #endif
 
 /* What isn't an instruction */
-static INLINE void code_write8(int value) { *code_ptr++ = (u8)value; }
+static INLINE void code_write8(int value)
+{
+	code_ptr[code_writable] = (u8)value;
+	code_ptr++;
+}
 static INLINE void code_write16(u16 value)
 {
-	memcpy(code_ptr, &value, sizeof(value));
+	memcpy(code_ptr + code_writable, &value, sizeof(value));
 	code_ptr += sizeof(value);
 }
 static INLINE void code_write32(u32 value)
 {
-	memcpy(code_ptr, &value, sizeof(value));
+	memcpy(code_ptr + code_writable, &value, sizeof(value));
 	code_ptr += sizeof(value);
 }
 static INLINE void code_write64(u64 value)
 {
-	memcpy(code_ptr, &value, sizeof(value));
+	memcpy(code_ptr + code_writable, &value, sizeof(value));
 	code_ptr += sizeof(value);
 }
 

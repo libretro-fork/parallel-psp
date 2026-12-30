@@ -26,32 +26,30 @@ list(APPEND CoreExtra
 )
 
 list(APPEND CoreExtra
-	MIPS/ARM/ArmAsm.cpp
-	MIPS/ARM/ArmCompALU.cpp
-	MIPS/ARM/ArmCompBranch.cpp
-	MIPS/ARM/ArmCompFPU.cpp
-	MIPS/ARM/ArmCompLoadStore.cpp
-	MIPS/ARM/ArmCompVFPU.cpp
-	MIPS/ARM/ArmJit.cpp
+	MIPS/ARM/ArmCompALU.c
+	MIPS/ARM/ArmCompBranch.c
+	MIPS/ARM/ArmCompFPU.c
+	MIPS/ARM/ArmCompLoadStore.c
+	MIPS/ARM/ArmCompVFPU.c
+	MIPS/ARM/ArmJit.c
 	MIPS/ARM/ArmJit.h
-	MIPS/ARM/ArmRegCache.cpp
+	MIPS/ARM/ArmRegCache.c
 	MIPS/ARM/ArmRegCache.h
-	MIPS/ARM/ArmRegCacheFPU.cpp
+	MIPS/ARM/ArmRegCacheFPU.c
 	MIPS/ARM/ArmRegCacheFPU.h
 )
 
 list(APPEND CoreExtra
-	MIPS/ARM64/Arm64Asm.cpp
-	MIPS/ARM64/Arm64CompALU.cpp
-	MIPS/ARM64/Arm64CompBranch.cpp
-	MIPS/ARM64/Arm64CompFPU.cpp
-	MIPS/ARM64/Arm64CompLoadStore.cpp
-	MIPS/ARM64/Arm64CompVFPU.cpp
-	MIPS/ARM64/Arm64Jit.cpp
+	MIPS/ARM64/Arm64CompALU.c
+	MIPS/ARM64/Arm64CompBranch.c
+	MIPS/ARM64/Arm64CompFPU.c
+	MIPS/ARM64/Arm64CompLoadStore.c
+	MIPS/ARM64/Arm64CompVFPU.c
+	MIPS/ARM64/Arm64Jit.c
 	MIPS/ARM64/Arm64Jit.h
-	MIPS/ARM64/Arm64RegCache.cpp
+	MIPS/ARM64/Arm64RegCache.c
 	MIPS/ARM64/Arm64RegCache.h
-	MIPS/ARM64/Arm64RegCacheFPU.cpp
+	MIPS/ARM64/Arm64RegCacheFPU.c
 	MIPS/ARM64/Arm64RegCacheFPU.h
 )
 

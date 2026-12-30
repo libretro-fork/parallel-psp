@@ -11,6 +11,7 @@ Clocks: nothing reads the host's clock but what is listed below.
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -48,6 +49,10 @@ STD = [(h, re.compile(r"\bstd::(?:%s)\b" % n)) for h, n in (
 FLAGS = ["-fsyntax-only", "-std=c89", "-ansi", "-pedantic", "-Werror=pedantic",
          "-Werror=declaration-after-statement", "-Wno-long-long", "-Wno-variadic-macros",
          "-DHAVE_THREADS", "-D_M_X64", "-D_ARCH_64", "-msse2"]
+# What only that CPU's compiler sees anything of, which is checked where there is one.
+CPU_FILES = ((re.compile(r"(Core/MIPS/ARM64/|GPU/Common/VertexDecoderArm64\.c)"), "aarch64-linux-gnu-gcc", []),
+             (re.compile(r"(Core/MIPS/ARM/|GPU/Common/VertexDecoderArm\.c)"), "arm-linux-gnueabihf-gcc",
+              ["-march=armv7-a", "-mfpu=neon"]))
 INCLUDES = ["-I.", "-ICommon", "-Iext", "-Ilibretro", "-Ilibretro/libretro-common/include",
             "-isystem", "ext/vulkan"]
 
@@ -94,7 +99,13 @@ def check_c89(files):
         # The console's library, by the header the checks have of it.
         if f.startswith("Common/GPU/Deko3D/"):
             inc = ["-DHAVE_DEKO3D", "-Dinline=__inline__", "-isystem", "Tools/deko3d/include"] + INCLUDES
-        r = subprocess.run(cc + FLAGS + inc + [f], stderr=subprocess.PIPE, universal_newlines=True)
+        command = cc + FLAGS
+        for pattern, compiler, cpu in CPU_FILES:
+            if pattern.match(f):
+                command = [compiler] + cpu + FLAGS[:FLAGS.index("-D_M_X64")]
+        if not shutil.which(command[0]):
+            continue
+        r = subprocess.run(command + inc + [f], stderr=subprocess.PIPE, universal_newlines=True)
         if r.returncode:
             print("%s: not C89\n%s" % (f, r.stderr[:2000]))
             bad = True

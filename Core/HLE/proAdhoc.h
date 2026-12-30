@@ -197,7 +197,7 @@ typedef struct
 	/* 00 04 00 00 on KHBBS and FF FF FF FF on Ys vs. Sora no Kiseki: State of the peer? Or related to
 	 * sceNetAdhocAuth_CF4D9BED ? */
 	u32 flags;
-	u64 last_recv;
+	guest_u64 last_recv;
 } SceNetAdhocctlPeerInfoEmu;
 
 /* Game Mode Peer List */
@@ -211,7 +211,7 @@ typedef struct
 {
 	u32 length; /* size of GameModeUpdateInfo (16 bytes) */
 	s32 updated;
-	u64 timeStamp;
+	guest_u64 timeStamp;
 } GameModeUpdateInfo;
 
 /* Socket Polling Event Listener */

@@ -184,6 +184,15 @@ typedef enum MatrixOverlapType
 	/* Transposed too?  (same space but transposed) */
 } MatrixOverlapType;
 
+/* What the jits check before they compile an instruction. A position of a prefix past the size may only be the
+ * identity, and a position within it may not name a lane past it (which zeroes the result lane on hardware, see
+ * cpu/vfpu/prefix_ctrl - the interpreter handles that). */
+bool IsPrefixWithinSize(u32 prefix, VectorSize sz);
+/* Whether lane di can be written while the others are still read. Vector regs can overlap in all sorts of swizzled
+ * ways. The first one also takes a lane that is written to where it's read. tn can be 0. */
+bool IsOverlapSafeAllowS(int dreg, int di, int sn, const u8 sregs[], int tn, const u8 tregs[]);
+bool IsOverlapSafe(int dreg, int di, int sn, const u8 sregs[], int tn, const u8 tregs[]);
+
 MatrixOverlapType GetMatrixOverlap(int m1, int m2, MatrixSize msize);
 
 /* Returns a number from 0-7, good for checking overlap for 4x4 matrices. */

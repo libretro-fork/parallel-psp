@@ -1,10 +1,15 @@
-/* The jit for x86 against the interpreter */
+/* The jits for x86 and ARM against the interpreter */
 
 #include <retro_posix_source.h>
 
 #include "cpustub.h"
+#if PPSSPP_ARCH(ARM64)
+/* It multiplies and adds with one rounding. */
+#define FUSED_ADDS
+#elif !PPSSPP_ARCH(ARM)
 /* It adds four elements up in pairs, which rounds differently. */
 #define OTHER_DOT_ORDER
+#endif
 #include "cpurandom.h"
 
 #include "Common/CPUDetect.h"
@@ -28,21 +33,29 @@ void CallSyscall(u32 op) { (void)op; SET_CORE_STATE(CORE_POWERDOWN); }
 void CallSyscallUnresolvedAtPC(u32 pc) { (void)pc; SET_CORE_STATE(CORE_POWERDOWN); }
 void ir_jit_create(void) {}
 
+/* With and without fast memory, and the same with only what all of these CPUs have */
+#if PPSSPP_ARCH(ARM64)
+#define MODES 2
+#else
+#define MODES 4
+#endif
+
 int main(void)
 {
-#if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
+#if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(ARM) || PPSSPP_ARCH(ARM64)
    int i, mode, bad = 0;
 
    g_MemorySize = RAM_NORMAL_SIZE;
    if (!mem_map_init(false) || !mem_map_active())
       return 1;
    random_data();
-   for (mode = 0; mode < 4; mode++)
+   for (mode = 0; mode < MODES; mode++)
    {
-      static const char *const how[4] = { "", "without fast memory", "with SSE2 alone", "with SSE2 alone and without fast memory" };
+      static const char *const how[4] = { "", "without fast memory", "with less of the CPU", "with less of the CPU and without fast memory" };
       const CPUInfo saved             = cpu_info;
 
       g_Config.bFastMemory = !(mode & 1);
+#if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
       if (mode & 2)
       {
          cpu_info.bSSE3   = false;
@@ -51,11 +64,15 @@ int main(void)
          cpu_info.bAVX    = false;
          cpu_info.bBMI2   = false;
       }
+#elif PPSSPP_ARCH(ARM)
+      if (mode & 2)
+         cpu_info.bIDIVa = false;
+#endif
       jit_create(CPU_CORE_JIT);
       CHECK(jit_exists());
       for (i = 0; i < 60000 && bad < 10; i++)
       {
-         random_code(1 + i % COUNT, (i & 4) != 0);
+         make_code(i);
          WriteUnchecked_U32(12, STOP);
          jit_invalidate(CODE, code.size);
          random_code_start();

@@ -29,11 +29,9 @@ add_library(Common STATIC
 	x64Emitter.c
 	x64Emitter.h
 	ArmEmitter.h
-	ArmEmitter.cpp
+	ArmEmitter.c
 	Arm64Emitter.h
-	Arm64Emitter.cpp
-	ArmEmitter.h
-	ArmEmitter.cpp
+	Arm64Emitter.c
 	RiscVEmitter.cpp
 	RiscVEmitter.h
 	LoongArch64Emitter.cpp
@@ -174,7 +172,6 @@ add_library(Common STATIC
 	Common.h
 	CommonFuncs.h
 	CommonTypes.h
-	FakeEmitter.h
 	ExceptionHandler.c
 	ExceptionHandler.h
 	HostClock.h

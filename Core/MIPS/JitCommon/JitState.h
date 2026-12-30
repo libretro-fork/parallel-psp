@@ -89,13 +89,9 @@ typedef struct JitOptions
 	/* x86 */
 	bool reserveR15ForAsm;
 
-	/* ARM/ARM64 */
+	/* RISC-V and LoongArch */
 	bool useBackJump;
-	bool useForwardJump;
 	bool cachePointers;
-	/* ARM only */
-	bool downcountInRegister;
-	/* ARM64 and RV64 */
 	bool useStaticAlloc;
 	bool enablePointerify;
 

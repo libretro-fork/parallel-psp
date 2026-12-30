@@ -158,9 +158,9 @@ static INLINE const u8* GetPointerUnchecked(const u32 address) {
 static INLINE u64 ReadUnchecked_U64(const u32 address) {
 	PrepareVideoMemoryAccess(address, 8);
 #ifdef MASKED_PSP_MEMORY
-	return *(u64 *)(g_memBase + (address & MEMVIEW32_MASK));
+	return *(guest_u64 *)(g_memBase + (address & MEMVIEW32_MASK));
 #else
-	return *(u64 *)(g_memBase + address);
+	return *(guest_u64 *)(g_memBase + address);
 #endif
 }
 
@@ -203,9 +203,9 @@ static INLINE u8 ReadUnchecked_U8(const u32 address) {
 static INLINE void WriteUnchecked_U64(u64 data, u32 address) {
 	PrepareVideoMemoryAccess(address, 8);
 #ifdef MASKED_PSP_MEMORY
-	*(u64 *)(g_memBase + (address & MEMVIEW32_MASK)) = data;
+	*(guest_u64 *)(g_memBase + (address & MEMVIEW32_MASK)) = data;
 #else
-	*(u64 *)(g_memBase + address) = data;
+	*(guest_u64 *)(g_memBase + address) = data;
 #endif
 }
 

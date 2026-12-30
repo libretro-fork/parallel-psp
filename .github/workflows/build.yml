@@ -158,6 +158,38 @@ jobs:
     - name: Dialogs with the software renderer
       run: libretro/test/dialog.sh
 
+  # The recompilers and vertex decoders for ARM, against the interpreter and the steps, in qemu.
+  test-libretro-arm:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - arch: arm64
+          cc: aarch64-linux-gnu-gcc -static
+          qemu: qemu-aarch64
+          tests: jittest vertextest irtest iotest
+        - arch: arm
+          cc: arm-linux-gnueabihf-gcc -march=armv7-a -mfpu=neon -static
+          qemu: qemu-arm
+          tests: jittest vertextest iotest
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update -y -qq
+        sudo apt-get install -y gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf qemu-user
+
+    - name: Run the checks
+      run: |
+        for t in ${{ matrix.tests }}; do
+          make -C libretro -f Makefile TARGET_ARCH=${{ matrix.arch }} CC="${{ matrix.cc }}" "test/$t"
+          ${{ matrix.qemu }} "libretro/test/$t" "$RUNNER_TEMP/$t"
+        done
+        python3 Tools/CheckSource.py
+
   # Every pspautotests gpu test through the software renderer with GPU/Software built under UBSan:
   # no undefined behaviour, which other compilers and CPUs (ARM's saturating float conversions)
   # would turn into different pixels.

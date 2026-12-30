@@ -95,34 +95,14 @@ static bool IsTransposedVec4(MatrixSize sz, const u8 regs[16])
 	return true;
 }
 
-/* Vector regs can overlap in all sorts of swizzled ways: whether dreg can be written before the rest is read.
- * It may be sregs[di], for none that is -1. */
-static bool IsLaneSafeAllowS(int dreg, int di, int sn, const u8 sregs[], int tn, const u8 tregs[])
-{
-	int i;
-
-	for (i = 0; i < sn; i++)
-	{
-		if (sregs[i] == dreg && i != di)
-			return false;
-	}
-	for (i = 0; i < tn; i++)
-	{
-		if (tregs[i] == dreg)
-			return false;
-	}
-
-	/* Hurray, no overlap, we can write directly. */
-	return true;
-}
-
-static bool IsOverlapSafe(int dn, const u8 dregs[], int sn, const u8 sregs[], int tn, const u8 tregs[])
+/* Whether all of dregs can be written before the others are read */
+static bool IsVectorOverlapSafe(int dn, const u8 dregs[], int sn, const u8 sregs[], int tn, const u8 tregs[])
 {
 	int i;
 
 	for (i = 0; i < dn; i++)
 	{
-		if (!IsLaneSafeAllowS(dregs[i], -1, sn, sregs, tn, tregs))
+		if (!IsOverlapSafeAllowS(dregs[i], -1, sn, sregs, tn, tregs))
 			return false;
 	}
 	return true;
@@ -157,35 +137,6 @@ static void MoveSafeRegs(int n, const u8 dregs[4], const u8 from[4])
 		if (dregs[i] != from[i])
 			ir_emit(IROP_FMov, dregs[i], from[i], 0, 0);
 	}
-}
-
-/* True if the prefix only touches lanes the op has. A position past the size may only be the
- * identity, and a position within it may not name a lane past it (which zeroes the result lane
- * on hardware, see cpu/vfpu/prefix_ctrl - the interpreter handles that). */
-static bool IsPrefixWithinSize(u32 prefix, VectorSize sz)
-{
-	int n = GetNumVectorElements(sz);
-	int i;
-
-	for (i = 0; i < 4; i++)
-	{
-		int regnum = (prefix >> (i * 2)) & 3;
-		int abs = (prefix >> (8 + i)) & 1;
-		int negate = (prefix >> (16 + i)) & 1;
-		int constants = (prefix >> (12 + i)) & 1;
-
-		if (constants)
-			continue;
-		if (i >= n)
-		{
-			if (abs || negate || regnum != i)
-				return false;
-		}
-		else if (regnum >= n)
-			return false;
-	}
-
-	return true;
 }
 
 void ir_comp_VPFX(void *jit, u32 op)
@@ -926,7 +877,7 @@ void ir_comp_VDot(void *jit, u32 op)
 
 	if (IsVec4(sz, sregs) && IsVec4(sz, tregs))
 	{
-		if (IsLaneSafeAllowS(dregs[0], -1, n, sregs, n, tregs))
+		if (IsOverlapSafeAllowS(dregs[0], -1, n, sregs, n, tregs))
 			ir_emit(IROP_Vec4Dot, dregs[0], sregs[0], tregs[0], 0);
 		else
 		{
@@ -939,7 +890,7 @@ void ir_comp_VDot(void *jit, u32 op)
 	else if (IsVec3of4(sz, sregs) && IsVec3of4(sz, tregs) && ir_opts.preferVec4Dot)
 	{
 		/* Note: this is often worse than separate muliplies and adds on x86. */
-		if (IsLaneSafeAllowS(dregs[0], -1, n, tregs, 0, NULL) || sregs[0] == tregs[0])
+		if (IsOverlapSafeAllowS(dregs[0], -1, n, tregs, 0, NULL) || sregs[0] == tregs[0])
 		{
 			/* Nice example of this in Fat Princess (US) in block 088181A0 (hot.)
 			 * Create a temporary copy of S with the last element zeroed. */
@@ -1058,7 +1009,7 @@ void ir_comp_VecDo3(void *jit, u32 op)
 
 	for (i = 0; i < n; i++)
 	{
-		if (!IsLaneSafeAllowS(dregs[i], -1, n, sregs, n, tregs))
+		if (!IsOverlapSafeAllowS(dregs[i], -1, n, sregs, n, tregs))
 			tempregs[i] = IRVTEMP_0 + i;
 		else
 			tempregs[i] = dregs[i];
@@ -1220,7 +1171,7 @@ void ir_comp_VV2Op(void *jit, u32 op)
 	usingTemps = false;
 	for (i = 0; i < n; ++i)
 	{
-		if (!IsLaneSafeAllowS(dregs[i], i, n, sregs, 0, NULL))
+		if (!IsOverlapSafeAllowS(dregs[i], i, n, sregs, 0, NULL))
 		{
 			usingTemps = true;
 			tempregs[i] = IRVTEMP_0 + i;
@@ -1809,7 +1760,7 @@ void ir_comp_VScl(void *jit, u32 op)
 	for (i = 0; i < n; ++i)
 	{
 		/* Conservative, can be improved */
-		if (treg[0] == dregs[i] || !IsLaneSafeAllowS(dregs[i], -1, n, sregs, 0, NULL))
+		if (treg[0] == dregs[i] || !IsOverlapSafeAllowS(dregs[i], -1, n, sregs, 0, NULL))
 		{
 			/* Need to use temp regs */
 			tempregs[i] = IRVTEMP_0 + i;
@@ -1817,7 +1768,7 @@ void ir_comp_VScl(void *jit, u32 op)
 		}
 	}
 
-	if (!overlap || (vs == vd && IsLaneSafeAllowS(treg[0], -1, n, dregs, 0, NULL)))
+	if (!overlap || (vs == vd && IsOverlapSafeAllowS(treg[0], -1, n, dregs, 0, NULL)))
 	{
 		if (IsVec4(sz, sregs) && IsVec4(sz, dregs))
 		{
@@ -2141,7 +2092,7 @@ void ir_comp_VCrs(void *jit, u32 op)
 		u8 tempregs[4] = { 0 };
 		int i;
 
-		if (!IsOverlapSafe(n, dregs, n, sregs, n, tregs))
+		if (!IsVectorOverlapSafe(n, dregs, n, sregs, n, tregs))
 		{
 			int i;
 
@@ -2249,7 +2200,7 @@ void ir_comp_Vi2x(void *jit, u32 op)
 
 	/* The first output may be a source of the second (vi2s.q C002, C000), so pack into temps
 	 * then. No S prefix here, so its temps are free. */
-	if (!IsOverlapSafe(nOut, dregs, GetNumVectorElements(sz), sregs, 0, NULL))
+	if (!IsVectorOverlapSafe(nOut, dregs, GetNumVectorElements(sz), sregs, 0, NULL))
 	{
 		int i;
 
@@ -2383,7 +2334,7 @@ void ir_comp_Vx2i(void *jit, u32 op)
 		bool consecutive = IsConsecutive2(dregs);
 
 		/* We must have them consecutive, so all temps, or none. */
-		if (!consecutive || !IsOverlapSafe(nOut, dregs, nIn, srcregs, 0, NULL))
+		if (!consecutive || !IsVectorOverlapSafe(nOut, dregs, nIn, srcregs, 0, NULL))
 		{
 			int i;
 
@@ -2395,7 +2346,7 @@ void ir_comp_Vx2i(void *jit, u32 op)
 	{
 		bool consecutive = IsVec4(outsize, dregs);
 
-		if (!consecutive || !IsOverlapSafe(nOut, dregs, nIn, srcregs, 0, NULL))
+		if (!consecutive || !IsVectorOverlapSafe(nOut, dregs, nIn, srcregs, 0, NULL))
 		{
 			int i;
 
@@ -2471,7 +2422,7 @@ void ir_comp_VCrossQuat(void *jit, u32 op)
 
 		for (i = 0; i < n; ++i)
 		{
-			if (!IsLaneSafeAllowS(dregs[i], -1, n, sregs, n, tregs))
+			if (!IsOverlapSafeAllowS(dregs[i], -1, n, sregs, n, tregs))
 				tempregs[i] = IRVTEMP_PFX_T + i; /* using IRTEMP0 for other things */
 			else
 				tempregs[i] = dregs[i];
@@ -2593,7 +2544,7 @@ void ir_comp_Vcmov(void *jit, u32 op)
 	for (i = 0; i < n; ++i)
 	{
 		/* Simplification: Disable if overlap unsafe */
-		if (!IsLaneSafeAllowS(dregs[i], i, n, sregs, 0, NULL))
+		if (!IsOverlapSafeAllowS(dregs[i], i, n, sregs, 0, NULL))
 			DISABLE;
 	}
 	if (imm3 < 6)
@@ -2750,7 +2701,7 @@ void ir_comp_VRot(void *jit, u32 op)
 		hasSine = hasSine || d[i] == 's';
 		hasCosine = hasCosine || d[i] == 'c';
 	}
-	if (hasSine && hasCosine && IsOverlapSafe(n, dregs, 1, sreg, 0, NULL))
+	if (hasSine && hasCosine && IsVectorOverlapSafe(n, dregs, 1, sreg, 0, NULL))
 	{
 		int i;
 
@@ -2786,7 +2737,7 @@ void ir_comp_VRot(void *jit, u32 op)
 
 	/* If there's overlap, sin is calculated without it, but cosine uses the result.
 	 * This corresponds with prefix handling, where cosine doesn't get in prefixes. */
-	if (broadcastSine || !IsOverlapSafe(n, dregs, 1, sreg, 0, NULL))
+	if (broadcastSine || !IsVectorOverlapSafe(n, dregs, 1, sreg, 0, NULL))
 	{
 		ir_emit(IROP_FSin, IRVTEMP_0, sreg[0], 0, 0);
 		if (negSin)
@@ -2801,7 +2752,7 @@ void ir_comp_VRot(void *jit, u32 op)
 			ir_emit_float(dregs[i], 0.0f);
 			break;
 		case 's':
-			if (broadcastSine || !IsOverlapSafe(n, dregs, 1, sreg, 0, NULL))
+			if (broadcastSine || !IsVectorOverlapSafe(n, dregs, 1, sreg, 0, NULL))
 				ir_emit(IROP_FMov, dregs[i], IRVTEMP_0, 0, 0);
 			else
 			{
@@ -2811,7 +2762,7 @@ void ir_comp_VRot(void *jit, u32 op)
 			}
 			break;
 		case 'c':
-			if (IsOverlapSafe(n, dregs, 1, sreg, 0, NULL))
+			if (IsVectorOverlapSafe(n, dregs, 1, sreg, 0, NULL))
 				ir_emit(IROP_FCos, dregs[i], sreg[0], 0, 0);
 			else
 			{
@@ -2852,7 +2803,7 @@ void ir_comp_Vsgn(void *jit, u32 op)
 
 	for (i = 0; i < n; ++i)
 	{
-		if (!IsLaneSafeAllowS(dregs[i], -1, n, sregs, 0, NULL))
+		if (!IsOverlapSafeAllowS(dregs[i], -1, n, sregs, 0, NULL))
 			tempregs[i] = IRVTEMP_0 + i;
 		else
 			tempregs[i] = dregs[i];
@@ -2913,7 +2864,7 @@ void ir_comp_Vocp(void *jit, u32 op)
 
 		for (i = 0; i < n; ++i)
 		{
-			if (!IsLaneSafeAllowS(dregs[i], -1, n, sregs, 0, NULL))
+			if (!IsOverlapSafeAllowS(dregs[i], -1, n, sregs, 0, NULL))
 				tempregs[i] = IRVTEMP_0 + i;
 			else
 				tempregs[i] = dregs[i];
@@ -3046,7 +2997,7 @@ void ir_comp_Vbfy(void *jit, u32 op)
 
 	for (i = 0; i < n; ++i)
 	{
-		if (!IsLaneSafeAllowS(dregs[i], -1, n, sregs, 0, NULL))
+		if (!IsOverlapSafeAllowS(dregs[i], -1, n, sregs, 0, NULL))
 			tempregs[i] = IRVTEMP_0 + i;
 		else
 			tempregs[i] = dregs[i];

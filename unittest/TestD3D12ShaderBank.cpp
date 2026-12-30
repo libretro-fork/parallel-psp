@@ -47,13 +47,13 @@ std::vector<Element> Signature(const uint8_t *c, size_t size, const char *part) 
 bool TestD3D12ShaderBank() {
 	EXPECT_TRUE(d3d12_bank_open());
 	// Made from the Vulkan bank as it is: regenerate with Tools/BuildD3D12ShaderBank.py.
-	EXPECT_EQ_INT(d3d12_bank_count(), (unsigned)BuiltinVulkanShaderCount());
-	EXPECT_EQ_HEX(d3d12_bank_source_crc(), BuiltinVulkanShaderBankCrc());
+	EXPECT_EQ_INT(d3d12_bank_count(), builtin_shader_count());
+	EXPECT_EQ_HEX(d3d12_bank_source_crc(), builtin_shader_bank_crc());
 
 	unsigned containers = 0, links = 0;
 	for (unsigned i = 0; i < d3d12_bank_count(); i++) {
 		const d3d12_bank_entry_t *entry = d3d12_bank_entry(i);
-		EXPECT_EQ_INT(entry->stage, BuiltinVulkanShaderStage(i));
+		EXPECT_EQ_INT(entry->stage, builtin_shader_stage(i));
 		for (unsigned k = 0; k < entry->count; k++) {
 			size_t size = 0;
 			const uint8_t *c = (const uint8_t *)d3d12_bank_container(i, entry->mask[k], &size);

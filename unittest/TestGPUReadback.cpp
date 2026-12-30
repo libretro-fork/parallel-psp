@@ -107,7 +107,7 @@ bool TestD3D11Readback() {
 	constexpr int stride = 11, width = 7, height = 3;
 	std::vector<uint32_t> pixels(stride * height, 0xdeadbeef);
 	auto read = [&](ReadbackMode mode, int x = 2, int y = 1) {
-		return draw->CopyFramebufferToMemory(fb, Aspect::COLOR_BIT, x, y, width, height, DataFormat::R8G8B8A8_UNORM,
+		return draw->CopyFramebufferToMemory(fb, Aspect::COLOR_BIT, x, y, width, height, DATA_FORMAT_R8G8B8A8_UNORM,
 											 pixels.data(), stride, mode, "ReadbackTest");
 	};
 	auto check = [&](uint32_t color) {
@@ -140,7 +140,7 @@ bool TestD3D11Readback() {
 	EXPECT_TRUE(check(a));
 	uint16_t packed[width * height]{};
 	EXPECT_TRUE(draw->CopyFramebufferToMemory(fb, Aspect::COLOR_BIT, 600, 2, width, height,
-											  DataFormat::R5G6B5_UNORM_PACK16, packed, width, ReadbackMode::OLD_DATA_OK,
+											  DATA_FORMAT_R5G6B5_UNORM_PACK16, packed, width, ReadbackMode::OLD_DATA_OK,
 											  "ReadbackTest"));
 	const uint16_t expected565 = ((a & 0xff) >> 3) | (((a >> 8) & 0xff) >> 2 << 5) | (((a >> 16) & 0xff) >> 3 << 11);
 	// The delayed cache still contains c at this rectangle; its earlier submission is allowed.
@@ -149,7 +149,7 @@ bool TestD3D11Readback() {
 		EXPECT_EQ_INT(pixel, cached565);
 	}
 	EXPECT_TRUE(draw->CopyFramebufferToMemory(fb, Aspect::COLOR_BIT, 600, 2, width, height,
-		DataFormat::R5G6B5_UNORM_PACK16, packed, width, ReadbackMode::BLOCK, "ReadbackTest"));
+		DATA_FORMAT_R5G6B5_UNORM_PACK16, packed, width, ReadbackMode::BLOCK, "ReadbackTest"));
 	for (uint16_t pixel : packed) {
 		EXPECT_EQ_INT(pixel, expected565);
 	}
@@ -157,11 +157,11 @@ bool TestD3D11Readback() {
 	draw->BindFramebufferAsRenderTarget(fb, depthPass, "DepthReadbackTest");
 	float depth[stride * height];
 	std::fill(std::begin(depth), std::end(depth), -1.0f);
-	EXPECT_TRUE(draw->CopyFramebufferToMemory(fb, Aspect::DEPTH_BIT, 600, 2, width, height, DataFormat::D32F, depth,
+	EXPECT_TRUE(draw->CopyFramebufferToMemory(fb, Aspect::DEPTH_BIT, 600, 2, width, height, DATA_FORMAT_D32F, depth,
 											  stride, ReadbackMode::BLOCK, "DepthReadbackTest"));
 	uint8_t stencil[stride * height];
 	memset(stencil, 0xcc, sizeof(stencil));
-	EXPECT_TRUE(draw->CopyFramebufferToMemory(fb, Aspect::STENCIL_BIT, 600, 2, width, height, DataFormat::S8, stencil,
+	EXPECT_TRUE(draw->CopyFramebufferToMemory(fb, Aspect::STENCIL_BIT, 600, 2, width, height, DATA_FORMAT_S8, stencil,
 											  stride, ReadbackMode::BLOCK, "StencilReadbackTest"));
 	for (int y = 0; y < height; ++y) {
 		for (int x = 0; x < stride; ++x) {
@@ -218,7 +218,7 @@ bool TestD3D9Readback() {
 				std::vector<uint32_t> pixels(11 * 3, 0xdeadbeef);
 				for (ReadbackMode mode : {ReadbackMode::BLOCK, ReadbackMode::OLD_DATA_OK}) {
 					EXPECT_TRUE(draw->CopyFramebufferToMemory(fb, Aspect::COLOR_BIT, 2, 3, 7, 3,
-															  DataFormat::R8G8B8A8_UNORM, pixels.data(), 11, mode,
+															  DATA_FORMAT_R8G8B8A8_UNORM, pixels.data(), 11, mode,
 															  "ReadbackTest"));
 					for (int y = 0; y < 3; ++y) {
 						for (int x = 0; x < 11; ++x) {
@@ -230,7 +230,7 @@ bool TestD3D9Readback() {
 				// A full-target read exercises the uncropped path after cached crops.
 				std::vector<uint32_t> full(width * 16);
 				EXPECT_TRUE(draw->CopyFramebufferToMemory(fb, Aspect::COLOR_BIT, 0, 0, width, 16,
-					DataFormat::R8G8B8A8_UNORM, full.data(), width, ReadbackMode::BLOCK, "ReadbackFullTest"));
+					DATA_FORMAT_R8G8B8A8_UNORM, full.data(), width, ReadbackMode::BLOCK, "ReadbackFullTest"));
 				EXPECT_EQ_HEX(full[0], color);
 				EXPECT_EQ_HEX(full[3 * width + 2], 0xff332211u);
 			}
@@ -265,7 +265,7 @@ bool TestGLReadback() {
 	}
 	ResetGLExtensions();
 	CheckGLExtensions();
-	if (!gl_extensions.VersionGEThan(3, 2)) {
+	if (!gl_version_at_least(3, 2)) {
 		printf("SKIP: OpenGL 3.2 required for PBO/fence readback checks.\n");
 		wglMakeCurrent(nullptr, nullptr);
 		wglDeleteContext(context);
@@ -292,7 +292,7 @@ bool TestGLReadback() {
 		step.readback.src = &fb;
 		step.readback.srcRect = {2, 1, 7, 3};
 		step.readback.aspectMask = GL_COLOR_BUFFER_BIT;
-		step.readback.dstFormat = Draw::DataFormat::R8G8B8A8_UNORM;
+		step.readback.dstFormat = DATA_FORMAT_R8G8B8A8_UNORM;
 		step.readback.delayed = true;
 		GLFrameData frame{};
 		auto run = [&]() {

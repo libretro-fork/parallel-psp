@@ -11,7 +11,7 @@
 #include "Common/MemoryUtil.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUDefinitions.h"
-#include "GPU/Common/GPUDebugInterface.h"
+#include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"
 
 // X11, sigh.
@@ -55,9 +55,6 @@ public:
 	// The constructor might run on the loader thread.
 	GPUCommon(GraphicsContext *gfxCtx, Draw::DrawContext *draw);
 	virtual ~GPUCommon() = default;
-
-	// Of the software renderer: the picture on the screen, copied.
-	virtual bool GetOutputFramebuffer(GPUDebugBuffer &buffer) { return false; }
 
 	// FinishInitOnMainThread runs on the main thread, of course.
 	virtual void FinishInitOnMainThread() {}

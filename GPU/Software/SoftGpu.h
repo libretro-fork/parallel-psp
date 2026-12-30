@@ -68,15 +68,12 @@ public:
 	void CheckDisplayResized() override;
 	void CheckConfigChanged() override;
 
-
 	bool FramebufferDirty() override;
 	bool FramebufferReallyDirty() override;
 
-	bool GetOutputFramebuffer(GPUDebugBuffer &buffer) override;
-	// Settles drawing to the display and lends its pixels in place: 480x272 at
-	// *stride pixels per row. False when the display is not a plain VRAM view.
-	bool LendDisplayPixels(const u8 **pixels, int *stride, GEBufferFormat *fmt);
-
+	// Settles drawing to the display and writes rows of its picture from firstRow on, 480 XRGB8888
+	// pixels each, pitch bytes apart. Black without one.
+	void WriteDisplay(u8 *dst, size_t pitch, int firstRow, int rows);
 
 	void Execute_BlockTransferStart(u32 op, u32 diff);
 	void Execute_Prim(u32 op, u32 diff);
@@ -118,9 +115,6 @@ protected:
 	void FastRunLoop(DisplayList &list) override;
 	void CopyToCurrentFboFromDisplayRam(int srcwidth, int srcheight);
 	void ConvertTextureDescFrom16(Draw::TextureDesc &desc, int srcwidth, int srcheight, const uint16_t *overrideData = nullptr);
-	bool DarkStalkersStretchActive() const;
-	void GetDarkStalkersDisplay(GPUDebugBuffer &buffer);
-
 
 private:
 	void MarkDirty(uint32_t addr, uint32_t stride, uint32_t height, GEBufferFormat fmt, SoftGPUVRAMDirty value);

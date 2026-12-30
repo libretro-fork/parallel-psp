@@ -590,22 +590,21 @@ int g_DarkStalkerStretch;
 // With the DarkStalkers hack, the game's stretch blit is skipped and we present its 384x224 source image directly.
 static const u32 DS_SOURCE_ADDR = 0x04088000;
 
-bool SoftGPU::DarkStalkersStretchActive() const {
-	return psp_compat_flags()->DarkStalkersPresentHack && displayFormat_ == GE_FORMAT_5551 && g_DarkStalkerStretch != DS_STRETCH_OFF;
+static bool DarkStalkersStretchActive(GEBufferFormat displayFormat) {
+	return psp_compat_flags()->DarkStalkersPresentHack && displayFormat == GE_FORMAT_5551 && g_DarkStalkerStretch != DS_STRETCH_OFF;
 }
 
-// Does the stretch blit we skipped, so screenshots see what the game would have displayed.
-void SoftGPU::GetDarkStalkersDisplay(GPUDebugBuffer &buffer) {
+// Does the stretch blit we skipped.
+static void WriteDarkStalkersDisplay(u8 *out, size_t pitch, int firstRow, int rows, int displayStride) {
 	const u16 *src = (const u16 *)GetPointerOrException(DS_SOURCE_ADDR);
-	const int srcStride = displayStride_ == 0 ? 512 : displayStride_;
+	const int srcStride = displayStride == 0 ? 512 : displayStride;
 	const int srcX = 64, srcY = 16, srcW = 384, srcH = 224;
 	// Same rectangles as the game's own blits (see RectangleFastPath).
 	const int dstX = g_DarkStalkerStretch == DS_STRETCH_NORMAL ? 48 : 0;
 	const int dstW = g_DarkStalkerStretch == DS_STRETCH_NORMAL ? 384 : 480;
 
-	buffer.Allocate(480, 272, GE_FORMAT_8888);
-	u32 *dst = (u32 *)buffer.GetData();
-	for (int y = 0; y < 272; ++y) {
+	for (int y = firstRow; y < firstRow + rows; ++y, out += pitch) {
+		u32 *dst = (u32 *)out;
 		float sy = std::clamp((y + 0.5f) * srcH / 272.0f - 0.5f, 0.0f, (float)(srcH - 1));
 		int y0 = (int)sy;
 		int y1 = std::min(y0 + 1, srcH - 1);
@@ -614,7 +613,7 @@ void SoftGPU::GetDarkStalkersDisplay(GPUDebugBuffer &buffer) {
 		const u16 *row1 = src + (srcY + y1) * srcStride + srcX;
 		for (int x = 0; x < 480; ++x) {
 			if (x < dstX || x >= dstX + dstW) {
-				dst[y * 480 + x] = 0xFF000000;
+				dst[x] = 0xFF000000;
 				continue;
 			}
 			float sx = std::clamp((x - dstX + 0.5f) * srcW / dstW - 0.5f, 0.0f, (float)(srcW - 1));
@@ -631,7 +630,8 @@ void SoftGPU::GetDarkStalkersDisplay(GPUDebugBuffer &buffer) {
 				float bottom = ((c10 >> shift) & 0xFF) * (1.0f - fx) + ((c11 >> shift) & 0xFF) * fx;
 				result |= (u32)(top * (1.0f - fy) + bottom * fy + 0.5f) << shift;
 			}
-			dst[y * 480 + x] = result;
+			// (red and blue the other way around)
+			dst[x] = (result & 0xFF00FF00) | ((result >> 16) & 0xFF) | ((result & 0xFF) << 16);
 		}
 	}
 }
@@ -695,7 +695,7 @@ void SoftGPU::CopyToCurrentFboFromDisplayRam(int srcwidth, int srcheight) {
 
 	Draw::TextureDesc desc{};
 	desc.type = Draw::TextureType::LINEAR2D;
-	desc.format = Draw::DataFormat::R8G8B8A8_UNORM;
+	desc.format = DATA_FORMAT_R8G8B8A8_UNORM;
 	desc.depth = 1;
 	desc.mipLevels = 1;
 	desc.tag = "SoftGPU";
@@ -703,15 +703,15 @@ void SoftGPU::CopyToCurrentFboFromDisplayRam(int srcwidth, int srcheight) {
 
 	OutputFlags outputFlags = OutputFlags::LINEAR;
 
-	if (DarkStalkersStretchActive()) {
+	if (DarkStalkersStretchActive(displayFormat_)) {
 		const u8 *data = GetPointerWriteOrException(DS_SOURCE_ADDR);
 		bool fillDesc = true;
-		if (draw_->GetDataFormatSupport(Draw::DataFormat::A1B5G5R5_UNORM_PACK16) & Draw::FMT_TEXTURE) {
+		if (draw_->GetDataFormatSupport(DATA_FORMAT_A1B5G5R5_UNORM_PACK16) & Draw::FMT_TEXTURE) {
 			// The perfect one.
-			desc.format = Draw::DataFormat::A1B5G5R5_UNORM_PACK16;
-		} else if ((draw_->GetDataFormatSupport(Draw::DataFormat::A1R5G5B5_UNORM_PACK16) & Draw::FMT_TEXTURE)) {
+			desc.format = DATA_FORMAT_A1B5G5R5_UNORM_PACK16;
+		} else if ((draw_->GetDataFormatSupport(DATA_FORMAT_A1R5G5B5_UNORM_PACK16) & Draw::FMT_TEXTURE)) {
 			// RB swapped, compensate with a shader.
-			desc.format = Draw::DataFormat::A1R5G5B5_UNORM_PACK16;
+			desc.format = DATA_FORMAT_A1R5G5B5_UNORM_PACK16;
 			outputFlags |= OutputFlags::RB_SWIZZLE;
 		} else {
 			ConvertTextureDescFrom16(desc, srcwidth, srcheight, (const uint16_t *)data);
@@ -737,16 +737,16 @@ void SoftGPU::CopyToCurrentFboFromDisplayRam(int srcwidth, int srcheight) {
 		desc.width = displayStride_ == 0 ? srcwidth : displayStride_;
 		desc.height = srcheight;
 		desc.initData.push_back(data);
-		desc.format = Draw::DataFormat::R8G8B8A8_UNORM;
+		desc.format = DATA_FORMAT_R8G8B8A8_UNORM;
 	} else if (displayFormat_ == GE_FORMAT_5551) {
 		const u8 *data = GetPointerOrException(displayFramebuf_);
 		bool fillDesc = true;
-		if (draw_->GetDataFormatSupport(Draw::DataFormat::A1B5G5R5_UNORM_PACK16) & Draw::FMT_TEXTURE) {
+		if (draw_->GetDataFormatSupport(DATA_FORMAT_A1B5G5R5_UNORM_PACK16) & Draw::FMT_TEXTURE) {
 			// The perfect one.
-			desc.format = Draw::DataFormat::A1B5G5R5_UNORM_PACK16;
-		} else if ((draw_->GetDataFormatSupport(Draw::DataFormat::A1R5G5B5_UNORM_PACK16) & Draw::FMT_TEXTURE)) {
+			desc.format = DATA_FORMAT_A1B5G5R5_UNORM_PACK16;
+		} else if ((draw_->GetDataFormatSupport(DATA_FORMAT_A1R5G5B5_UNORM_PACK16) & Draw::FMT_TEXTURE)) {
 			// RB swapped, compensate with a shader.
-			desc.format = Draw::DataFormat::A1R5G5B5_UNORM_PACK16;
+			desc.format = DATA_FORMAT_A1R5G5B5_UNORM_PACK16;
 			outputFlags |= OutputFlags::RB_SWIZZLE;
 		} else {
 			ConvertTextureDescFrom16(desc, srcwidth, srcheight);
@@ -1462,36 +1462,29 @@ bool SoftGPU::FramebufferReallyDirty() {
 	return true;
 }
 
-bool SoftGPU::GetOutputFramebuffer(GPUDebugBuffer &buffer) {
-	if (!IsValidAddress(displayFramebuf_))
-		return false;
-
-	if (DarkStalkersStretchActive()) {
-		GetDarkStalkersDisplay(buffer);
-		return true;
-	}
-
-	const int depth = displayFormat_ == GE_FORMAT_8888 ? 4 : 2;
-	const u8 *src = GetPointerOrException(displayFramebuf_);
-	buffer.Allocate(480, 272, displayFormat_);
-	u8 *dst = buffer.GetData();
-	for (int y = 0; y < 272; ++y) {
-		memcpy(dst, src, 480 * depth);
-		dst += 480 * depth;
-		src += displayStride_ * depth;
-	}
-	return true;
-}
-
-bool SoftGPU::LendDisplayPixels(const u8 **pixels, int *stride, GEBufferFormat *fmt) {
+void SoftGPU::WriteDisplay(u8 *dst, size_t pitch, int firstRow, int rows) {
 	transform_unit_flush(drawEngine_->transformUnit);
+	if (IsValidAddress(displayFramebuf_) && DarkStalkersStretchActive(displayFormat_)) {
+		WriteDarkStalkersDisplay(dst, pitch, firstRow, rows, displayStride_);
+		return;
+	}
+
 	const int bpp = displayFormat_ == GE_FORMAT_8888 ? 4 : 2;
-	if (DarkStalkersStretchActive() || displayStride_ < FB_WIDTH
-		|| !IsValidRange(displayFramebuf_, (u32)(displayStride_ * (FB_HEIGHT - 1) + FB_WIDTH) * bpp))
-		return false;
-	*pixels = GetPointerUnchecked(displayFramebuf_);
-	*stride = displayStride_;
-	*fmt = displayFormat_;
-	return true;
+	const size_t srcPitch = (size_t)displayStride_ * bpp;
+	const bool valid = IsValidRange(displayFramebuf_, (u32)(displayStride_ * (FB_HEIGHT - 1) + FB_WIDTH) * bpp);
+	const u8 *src = valid ? GetPointerUnchecked(displayFramebuf_) + firstRow * srcPitch : nullptr;
+	for (int y = 0; y < rows; y++, dst += pitch) {
+		if (!valid) {
+			memset(dst, 0, FB_WIDTH * sizeof(u32));
+			continue;
+		}
+		switch (displayFormat_) {
+		case GE_FORMAT_565: ConvertRGB565ToBGRA8888((u32 *)dst, (const u16 *)src, FB_WIDTH); break;
+		case GE_FORMAT_5551: ConvertRGBA5551ToBGRA8888((u32 *)dst, (const u16 *)src, FB_WIDTH); break;
+		case GE_FORMAT_4444: ConvertRGBA4444ToBGRA8888((u32 *)dst, (const u16 *)src, FB_WIDTH); break;
+		default: ConvertBGRA8888ToRGBA8888((u32 *)dst, (const u32 *)src, FB_WIDTH); break;
+		}
+		src += srcPitch;
+	}
 }
 

@@ -112,8 +112,8 @@ Draw2DPipeline *Draw2D::Create2DPipeline(const Draw2DShaderFunc &generate) {
 	static const InputLayoutDesc desc = {
 		16,
 		{
-			{ SEM_POSITION, DataFormat::R32G32_FLOAT, 0 },
-			{ SEM_TEXCOORD0, DataFormat::R32G32_FLOAT, 8 },
+			{ SEM_POSITION, DATA_FORMAT_R32G32_FLOAT, 0 },
+			{ SEM_TEXCOORD0, DATA_FORMAT_R32G32_FLOAT, 8 },
 		},
 	};
 	InputLayout *inputLayout = draw_->CreateInputLayout(desc);

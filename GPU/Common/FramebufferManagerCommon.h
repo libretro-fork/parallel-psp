@@ -243,21 +243,21 @@ enum class TempFBO {
 	STENCIL,
 };
 
-inline Draw::DataFormat GEFormatToThin3D(GEBufferFormat geFormat) {
+inline DataFormat GEFormatToThin3D(GEBufferFormat geFormat) {
 	switch (geFormat) {
 	case GE_FORMAT_4444:
-		return Draw::DataFormat::A4R4G4B4_UNORM_PACK16;
+		return DATA_FORMAT_A4R4G4B4_UNORM_PACK16;
 	case GE_FORMAT_5551:
-		return Draw::DataFormat::A1R5G5B5_UNORM_PACK16;
+		return DATA_FORMAT_A1R5G5B5_UNORM_PACK16;
 	case GE_FORMAT_565:
-		return Draw::DataFormat::R5G6B5_UNORM_PACK16;
+		return DATA_FORMAT_R5G6B5_UNORM_PACK16;
 	case GE_FORMAT_8888:
-		return Draw::DataFormat::R8G8B8A8_UNORM;
+		return DATA_FORMAT_R8G8B8A8_UNORM;
 	case GE_FORMAT_DEPTH16:
-		return Draw::DataFormat::D16;
+		return DATA_FORMAT_D16;
 	default:
 		// TODO: Assert?
-		return Draw::DataFormat::UNDEFINED;
+		return DATA_FORMAT_UNDEFINED;
 	}
 }
 

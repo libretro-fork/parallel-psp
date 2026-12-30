@@ -154,7 +154,7 @@ ClutTexture ClutTextureCache::GetClutTexture(GEPaletteFormat clutFormat, const u
 	desc.mipLevels = 1;
 	desc.tag = "clut";
 	desc.type = Draw::TextureType::LINEAR2D;  // TODO: Try LINEAR1D?
-	desc.format = Draw::DataFormat::R8G8B8A8_UNORM;  // TODO: Also support an BGR format. We won't bother with the 16-bit formats here.
+	desc.format = DATA_FORMAT_R8G8B8A8_UNORM;  // TODO: Also support an BGR format. We won't bother with the 16-bit formats here.
 
 	uint8_t convTemp[2048]{};
 

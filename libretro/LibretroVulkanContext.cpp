@@ -3,7 +3,6 @@
 
 #include "Common/GPU/Vulkan/VulkanLoader.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
-#include "Common/GPU/Vulkan/VulkanDebug.h"
 #include "Common/Log.h"
 #include "Core/Config.h"
 #include "Core/Config.h"
@@ -17,8 +16,6 @@
 #include <GPU/Vulkan/VulkanRenderManager.h>
 
 #undef fflush
-
-using namespace PPSSPP_VK;
 
 static VulkanContext *vk;
 // Non-owning: lifetime is tied to vk (owns it via VulkanContext::presentation_).
@@ -40,7 +37,7 @@ static bool create_device_internal(retro_vulkan_context *context, VkInstance ins
 
 	vk = new VulkanContext();
 
-	if (!VulkanLoadFromGetInstanceProcAddr(instance, get_instance_proc_addr)) {
+	if (!VulkanLoadGlobalFunctions(get_instance_proc_addr)) {
 		ERROR_LOG(Log::G3D, "Failed to resolve Vulkan functions from libretro-provided get_instance_proc_addr");
 		delete vk;
 		vk = nullptr;

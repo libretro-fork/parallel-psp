@@ -105,7 +105,7 @@ void GLRenderManager::ThreadStart(Draw::DrawContext *draw) {
 	// Don't save draw, we don't want any thread safety confusion.
 	bool mapBuffers = (draw->GetBugs() & GPU_BUG_ANY_MAP_BUFFER_RANGE_SLOW);
 	bool hasBufferStorage = gl_extensions.ARB_buffer_storage || gl_extensions.EXT_buffer_storage;
-	if (!gl_extensions.VersionGEThan(3, 0, 0) && gl_extensions.IsGLES && !hasBufferStorage) {
+	if (!gl_version_at_least(3, 0) && gl_extensions.IsGLES && !hasBufferStorage) {
 		// Force disable if it wouldn't work anyway.
 		mapBuffers = false;
 	}
@@ -346,7 +346,7 @@ void GLRenderManager::BlitFramebuffer(GLRFramebuffer *src, GLRect2D srcRect, GLR
 	steps_.push_back(step);
 }
 
-bool GLRenderManager::CopyFramebufferToMemory(GLRFramebuffer *src, int aspectBits, int x, int y, int w, int h, Draw::DataFormat destFormat, uint8_t *pixels, int pixelStride, Draw::ReadbackMode mode, const char *tag) {
+bool GLRenderManager::CopyFramebufferToMemory(GLRFramebuffer *src, int aspectBits, int x, int y, int w, int h, DataFormat destFormat, uint8_t *pixels, int pixelStride, Draw::ReadbackMode mode, const char *tag) {
 
 	GLRStep *step = NewStep(GLRStepType::READBACK);
 	step->readback.src = src;
@@ -354,7 +354,7 @@ bool GLRenderManager::CopyFramebufferToMemory(GLRFramebuffer *src, int aspectBit
 	step->readback.aspectMask = aspectBits;
 	step->readback.dstFormat = destFormat;
 	const bool allowDelayed = mode == Draw::ReadbackMode::OLD_DATA_OK && src && aspectBits == GL_COLOR_BUFFER_BIT &&
-		(gl_extensions.GLES3 || (!gl_extensions.IsGLES && gl_extensions.VersionGEThan(3, 2)));
+		(gl_extensions.GLES3 || (!gl_extensions.IsGLES && gl_version_at_least(3, 2)));
 	GLDelayedReadback *delayed = nullptr;
 	bool cached = false;
 	if (allowDelayed && (!src->delayedReadback || !src->delayedReadback->disabled)) {
@@ -380,7 +380,7 @@ bool GLRenderManager::CopyFramebufferToMemory(GLRFramebuffer *src, int aspectBit
 	step->readback.delayed = cached;
 	// A plain colour readback in the destination's own format goes straight there.
 	const bool direct = !cached && !delayed && aspectBits == GL_COLOR_BUFFER_BIT &&
-		destFormat == Draw::DataFormat::R8G8B8A8_UNORM &&
+		destFormat == DATA_FORMAT_R8G8B8A8_UNORM &&
 		(pixelStride == w || !gl_extensions.IsGLES || gl_extensions.GLES3);
 	step->readback.directDst = direct ? pixels : nullptr;
 	step->readback.directStride = pixelStride;
@@ -390,48 +390,34 @@ bool GLRenderManager::CopyFramebufferToMemory(GLRFramebuffer *src, int aspectBit
 
 	curRenderStep_ = nullptr;
 	if (cached) {
-		Draw::ConvertFromRGBA8888(pixels, delayed->cachedPixels.data(), pixelStride, w, w, h, destFormat);
+		ConvertFromRGBA8888(pixels, delayed->cachedPixels.data(), pixelStride, w, w, h, destFormat);
 		return true;
 	}
 	FlushSync();
 	if (delayed) {
 		delayed->cachedRect = {x, y, w, h};
 		delayed->cachedPixels.resize((size_t)w * h * 4);
-		queueRunner_.CopyFromReadbackBuffer(src, w, h, Draw::DataFormat::R8G8B8A8_UNORM,
-			Draw::DataFormat::R8G8B8A8_UNORM, w, delayed->cachedPixels.data());
+		queueRunner_.CopyFromReadbackBuffer(src, w, h, DATA_FORMAT_R8G8B8A8_UNORM,
+			DATA_FORMAT_R8G8B8A8_UNORM, w, delayed->cachedPixels.data());
 	}
 
 	if (direct)
 		return true;
 
-	Draw::DataFormat srcFormat;
+	DataFormat srcFormat;
 	if (aspectBits & GL_COLOR_BUFFER_BIT) {
-		srcFormat = Draw::DataFormat::R8G8B8A8_UNORM;
+		srcFormat = DATA_FORMAT_R8G8B8A8_UNORM;
 	} else if (aspectBits & GL_STENCIL_BUFFER_BIT) {
 		// Copies from stencil are always S8.
-		srcFormat = Draw::DataFormat::S8;
+		srcFormat = DATA_FORMAT_S8;
 	} else if (aspectBits & GL_DEPTH_BUFFER_BIT) {
 		// TODO: Do this properly.
-		srcFormat = Draw::DataFormat::D24_S8;
+		srcFormat = DATA_FORMAT_D24_S8;
 	} else {
 		return false;
 	}
 	queueRunner_.CopyFromReadbackBuffer(src, w, h, srcFormat, destFormat, pixelStride, pixels);
 	return true;
-}
-
-void GLRenderManager::CopyImageToMemorySync(GLRTexture *texture, int mipLevel, int x, int y, int w, int h, Draw::DataFormat destFormat, uint8_t *pixels, int pixelStride, const char *tag) {
-	GLRStep *step = NewStep(GLRStepType::READBACK_IMAGE);
-	step->readback_image.texture = texture;
-	step->readback_image.mipLevel = mipLevel;
-	step->readback_image.srcRect = { x, y, w, h };
-	step->tag = tag;
-	steps_.push_back(step);
-
-	curRenderStep_ = nullptr;
-	FlushSync();
-
-	queueRunner_.CopyFromReadbackBuffer(nullptr, w, h, Draw::DataFormat::R8G8B8A8_UNORM, destFormat, pixelStride, pixels);
 }
 
 void GLRenderManager::BeginFrame() {

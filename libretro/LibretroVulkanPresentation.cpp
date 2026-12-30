@@ -3,8 +3,6 @@
 
 #include "Common/GPU/Vulkan/VulkanContext.h"
 
-using namespace PPSSPP_VK;
-
 LibretroVulkanPresentation::LibretroVulkanPresentation(retro_hw_render_interface_vulkan *vulkan, VkFormat format, VkExtent2D extent)
 	: vulkan_(vulkan), format_(format), extent_(extent), wantedExtent_(extent) {
 }

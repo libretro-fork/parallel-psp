@@ -24,8 +24,6 @@
 #define UINT64_MAX 0xFFFFFFFFFFFFFFFFULL
 #endif
 
-using namespace PPSSPP_VK;
-
 // renderPass is an example of the "compatibility class" or RenderPassType type.
 Promise<VkPipeline> *VKRGraphicsPipeline::ClaimVariant(RenderPassType rpType, bool *created) {
 	retro_atomic_ptr_t *slot = &pipeline_[(size_t)rpType];
@@ -111,7 +109,7 @@ bool VKRGraphicsPipeline::Create(VulkanContext *vulkan, Promise<VkPipeline> *pro
 	inputAssembly.primitiveRestartEnable = VK_FALSE;
 
 #if PPSSPP_PLATFORM(MAC) || PPSSPP_PLATFORM(IOS)
-	if (vulkan->GetWindowSystem() == WindowSystem::WINDOWSYSTEM_METAL_EXT) {
+	{
 		if (desc->topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP ||
 		    desc->topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN ||
 			desc->topology == VK_PRIMITIVE_TOPOLOGY_LINE_STRIP) {
@@ -158,7 +156,6 @@ bool VKRGraphicsPipeline::Create(VulkanContext *vulkan, Promise<VkPipeline> *pro
 	} else {
 		// Success!
 		if (!tag_.empty()) {
-			vulkan->SetDebugName(vkpipeline, VK_OBJECT_TYPE_PIPELINE, tag_.c_str());
 		}
 		promise->Post(vkpipeline);
 	}
@@ -298,17 +295,15 @@ VulkanRenderManager::VulkanRenderManager(VulkanContext *vulkan, bool useThread)
 }
 
 bool VulkanRenderManager::CreateBackbuffers() {
-	if (!vulkan_->IsSwapchainInited() && !vulkan_->GetPresentation()) {
-		ERROR_LOG(Log::G3D, "No swapchain - can't create backbuffers");
+	if (!vulkan_->GetPresentation()) {
+		ERROR_LOG(Log::G3D, "No presentation - can't create backbuffers");
 		return false;
 	}
 
 	VkCommandBuffer cmdInit = GetInitCmd();
 
-	if (vulkan_->HasRealSwapchain() || vulkan_->GetPresentation()) {
-		if (!CreateSwapchainViewsAndDepth(cmdInit, &postInitBarrier_, frameDataShared_)) {
-			return false;
-		}
+	if (!CreateSwapchainViewsAndDepth(cmdInit, &postInitBarrier_, frameDataShared_)) {
+		return false;
 	}
 
 	curWidthRaw_ = -1;
@@ -332,29 +327,13 @@ bool VulkanRenderManager::CreateBackbuffers() {
 }
 
 bool VulkanRenderManager::CreateSwapchainViewsAndDepth(VkCommandBuffer cmdInit, VulkanBarrierBatch *barriers, FrameDataShared &frameDataShared) {
-	std::vector<VkImage> swapchainImages;
-	if (VulkanPresentation *presentation = vulkan_->GetPresentation()) {
-		frameDataShared.swapchainImageCount_ = presentation->GetImageCount();
-		swapchainImages.resize(frameDataShared.swapchainImageCount_);
-		for (uint32_t i = 0; i < frameDataShared.swapchainImageCount_; i++) {
-			swapchainImages[i] = presentation->GetImage(i);
-		}
-	} else {
-		VkResult res = vkGetSwapchainImagesKHR(vulkan_->GetDevice(), vulkan_->GetSwapchain(), &frameDataShared.swapchainImageCount_, nullptr);
-		_dbg_assert_(res == VK_SUCCESS);
-
-		swapchainImages.resize(frameDataShared.swapchainImageCount_);
-		res = vkGetSwapchainImagesKHR(vulkan_->GetDevice(), vulkan_->GetSwapchain(), &frameDataShared.swapchainImageCount_, swapchainImages.data());
-		if (res != VK_SUCCESS) {
-			ERROR_LOG(Log::G3D, "vkGetSwapchainImagesKHR failed");
-			return false;
-		}
-	}
+	VulkanPresentation *presentation = vulkan_->GetPresentation();
+	frameDataShared.swapchainImageCount_ = presentation->GetImageCount();
 
 	static const VkSemaphoreCreateInfo semaphoreCreateInfo = { VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
 	for (uint32_t i = 0; i < frameDataShared.swapchainImageCount_; i++) {
 		SwapchainImageData sc_buffer{};
-		sc_buffer.image = swapchainImages[i];
+		sc_buffer.image = presentation->GetImage(i);
 		VkResult res = vkCreateSemaphore(vulkan_->GetDevice(), &semaphoreCreateInfo, nullptr, &sc_buffer.renderingCompleteSemaphore);
 		_dbg_assert_(res == VK_SUCCESS);
 
@@ -381,7 +360,6 @@ bool VulkanRenderManager::CreateSwapchainViewsAndDepth(VkCommandBuffer cmdInit, 
 		// Also, turns out it's illegal to transition un-acquired images, thanks Hans-Kristian. See #11417.
 
 		res = vkCreateImageView(vulkan_->GetDevice(), &color_image_view, nullptr, &sc_buffer.view);
-		vulkan_->SetDebugName(sc_buffer.view, VK_OBJECT_TYPE_IMAGE_VIEW, "swapchain_view");
 		frameDataShared.swapchainImages_.push_back(sc_buffer);
 		_dbg_assert_(res == VK_SUCCESS);
 	}
@@ -544,7 +522,6 @@ void VulkanRenderManager::CheckNothingPending() {
 
 VulkanRenderManager::~VulkanRenderManager() {
 	INFO_LOG(Log::G3D, "VulkanRenderManager destructor");
-
 
 	if (useRenderThread_) {
 		_dbg_assert_(!renderThread_.joinable());
@@ -951,7 +928,6 @@ void VulkanRenderManager::BindFramebufferAsRenderTarget(VKRFramebuffer *fb, VKRR
 	}
 
 #ifdef _DEBUG
-	SanityCheckPassesOnAdd();
 #endif
 
 	// More redundant bind elimination.
@@ -1052,7 +1028,7 @@ void VulkanRenderManager::BindFramebufferAsRenderTarget(VKRFramebuffer *fb, VKRR
 	}
 }
 
-bool VulkanRenderManager::CopyFramebufferToMemory(VKRFramebuffer *src, VkImageAspectFlags aspectBits, int x, int y, int w, int h, Draw::DataFormat destFormat, uint8_t *pixels, int pixelStride, Draw::ReadbackMode mode, const char *tag) {
+bool VulkanRenderManager::CopyFramebufferToMemory(VKRFramebuffer *src, VkImageAspectFlags aspectBits, int x, int y, int w, int h, DataFormat destFormat, uint8_t *pixels, int pixelStride, Draw::ReadbackMode mode, const char *tag) {
 	_dbg_assert_(insideFrame_);
 
 	for (int i = (int)steps_.size() - 1; i >= 0; i--) {
@@ -1069,13 +1045,11 @@ bool VulkanRenderManager::CopyFramebufferToMemory(VKRFramebuffer *src, VkImageAs
 	step->readback.src = src;
 	step->readback.srcRect.offset = { x, y };
 	step->readback.srcRect.extent = { (uint32_t)w, (uint32_t)h };
-	const bool delayed = mode == Draw::ReadbackMode::OLD_DATA_OK && src;
+	const bool delayed = mode == Draw::ReadbackMode::OLD_DATA_OK;
 	step->readback.delayed = delayed;
 	ReadbackKey key{src, w, h, x, y, aspectBits, 0};
 	CachedReadback *readback = queueRunner_.PrepareReadback(frameData_[vulkan_->GetCurFrame()], key, delayed);
 	step->readback.dst = readback;
-	if (delayed) {
-	}
 	step->dependencies.insert(src);
 	step->tag = tag;
 	steps_.push_back(step);
@@ -1084,39 +1058,20 @@ bool VulkanRenderManager::CopyFramebufferToMemory(VKRFramebuffer *src, VkImageAs
 		FlushSync();
 	}
 
-	Draw::DataFormat srcFormat = Draw::DataFormat::UNDEFINED;
+	DataFormat srcFormat = DATA_FORMAT_UNDEFINED;
 	if (aspectBits & VK_IMAGE_ASPECT_COLOR_BIT) {
-		if (src) {
-			switch (src->color.format) {
-			case VK_FORMAT_R8G8B8A8_UNORM: srcFormat = Draw::DataFormat::R8G8B8A8_UNORM; break;
-			default: break;
-			}
-		} else {
-			// Backbuffer.
-			if (!(vulkan_->GetSurfaceCapabilities().supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) {
-				ERROR_LOG(Log::G3D, "Copying from backbuffer not supported, can't take screenshots");
-				return false;
-			}
-			switch (vulkan_->GetSwapchainFormat()) {
-			case VK_FORMAT_B8G8R8A8_UNORM: srcFormat = Draw::DataFormat::B8G8R8A8_UNORM; break;
-			case VK_FORMAT_R8G8B8A8_UNORM: srcFormat = Draw::DataFormat::R8G8B8A8_UNORM; break;
-			// NOTE: If you add supported formats here, make sure to also support them in VulkanQueueRunner::CopyReadbackBuffer.
-			default:
-				ERROR_LOG(Log::G3D, "Unsupported backbuffer format for screenshots");
-				return false;
-			}
-		}
+		if (src->color.format == VK_FORMAT_R8G8B8A8_UNORM)
+			srcFormat = DATA_FORMAT_R8G8B8A8_UNORM;
 	} else if (aspectBits & VK_IMAGE_ASPECT_STENCIL_BIT) {
 		// Copies from stencil are always S8.
-		srcFormat = Draw::DataFormat::S8;
+		srcFormat = DATA_FORMAT_S8;
 	} else if (aspectBits & VK_IMAGE_ASPECT_DEPTH_BIT) {
 		switch (src->depth.format) {
-		case VK_FORMAT_D24_UNORM_S8_UINT: srcFormat = Draw::DataFormat::D24_S8; break;
-		case VK_FORMAT_D32_SFLOAT_S8_UINT: srcFormat = Draw::DataFormat::D32F; break;
-		case VK_FORMAT_D16_UNORM_S8_UINT: srcFormat = Draw::DataFormat::D16; break;
+		case VK_FORMAT_D24_UNORM_S8_UINT: srcFormat = DATA_FORMAT_D24_S8; break;
+		case VK_FORMAT_D32_SFLOAT_S8_UINT: srcFormat = DATA_FORMAT_D32F; break;
+		case VK_FORMAT_D16_UNORM_S8_UINT: srcFormat = DATA_FORMAT_D16; break;
 		default: break;
 		}
-	} else {
 	}
 
 	// Need to call this after FlushSync so the pixels are guaranteed to be ready in CPU-accessible VRAM.
@@ -1124,7 +1079,7 @@ bool VulkanRenderManager::CopyFramebufferToMemory(VKRFramebuffer *src, VkImageAs
 		readback, delayed, w, h, srcFormat, destFormat, pixelStride, pixels);
 }
 
-void VulkanRenderManager::CopyImageToMemorySync(VkImage image, int mipLevel, int x, int y, int w, int h, Draw::DataFormat destFormat, uint8_t *pixels, int pixelStride, const char *tag) {
+void VulkanRenderManager::CopyImageToMemorySync(VkImage image, int mipLevel, int x, int y, int w, int h, DataFormat destFormat, uint8_t *pixels, int pixelStride, const char *tag) {
 	_dbg_assert_(insideFrame_);
 
 	EndCurRenderStep();
@@ -1246,7 +1201,6 @@ void VulkanRenderManager::Clear(uint32_t clearColor, float clearZ, int clearSten
 
 void VulkanRenderManager::CopyFramebuffer(VKRFramebuffer *src, VkRect2D srcRect, VKRFramebuffer *dst, VkOffset2D dstPos, VkImageAspectFlags aspectMask, const char *tag) {
 #ifdef _DEBUG
-	SanityCheckPassesOnAdd();
 #endif
 	// _dbg_assert_msg_(src != dst, "Can't copy within the same buffer");
 	if (src == dst) {
@@ -1327,7 +1281,6 @@ void VulkanRenderManager::CopyFramebuffer(VKRFramebuffer *src, VkRect2D srcRect,
 
 void VulkanRenderManager::BlitFramebuffer(VKRFramebuffer *src, VkRect2D srcRect, VKRFramebuffer *dst, VkRect2D dstRect, VkImageAspectFlags aspectMask, VkFilter filter, const char *tag) {
 #ifdef _DEBUG
-	SanityCheckPassesOnAdd();
 #endif
 
 	_dbg_assert_msg_(srcRect.offset.x >= 0, "srcrect offset x (%d) < 0", srcRect.offset.x);
@@ -1497,13 +1450,12 @@ void VulkanRenderManager::Run(VKRRenderThreadTask &task) {
 		if (!frameData.skipSwap) {
 			VkResult res = frameData.QueuePresent(vulkan_, frameDataShared_);
 			if (res == VK_ERROR_OUT_OF_DATE_KHR) {
-				// We clearly didn't get this in vkAcquireNextImageKHR because of the skipSwap check above.
+				// We clearly didn't get this in AcquireNextImage because of the skipSwap check above.
 				// Do the increment.
 				outOfDateFrames_++;
 			} else if (res == VK_SUBOPTIMAL_KHR) {
 				outOfDateFrames_++;
 			} else if (res == VK_ERROR_SURFACE_LOST_KHR) {
-				// _dbg_assert_msg_(false, "vkQueuePresentKHR failed with VK_ERROR_SURFACE_LOST_KHR! result=%s", VulkanResultToString(res));
 				// Can't really do anything about this here, but let's try to continue anyway, maybe the app is in the process of being switched
 				// away from on Android or something.
 				outOfDateFrames_++;
@@ -1514,9 +1466,6 @@ void VulkanRenderManager::Run(VKRRenderThreadTask &task) {
 			}
 		} else {
 			// We only get here if vkAcquireNextImage returned VK_ERROR_OUT_OF_DATE.
-			if (vulkan_->HasRealSwapchain()) {
-				outOfDateFrames_++;
-			}
 			frameData.skipSwap = false;
 		}
 		if (VulkanPresentation *presentation = vulkan_->GetPresentation()) {
@@ -1676,9 +1625,6 @@ VKRPipelineLayout *VulkanRenderManager::CreatePipelineLayout(BindingType *bindin
 	pl.setLayoutCount = ARRAY_SIZE(setLayouts);
 	pl.pSetLayouts = setLayouts;
 	res = vkCreatePipelineLayout(vulkan_->GetDevice(), &pl, nullptr, &layout->pipelineLayout);
-
-	vulkan_->SetDebugName(layout->descriptorSetLayout, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, tag);
-	vulkan_->SetDebugName(layout->pipelineLayout, VK_OBJECT_TYPE_PIPELINE_LAYOUT, tag);
 
 	for (int i = 0; i < VulkanContext::MAX_INFLIGHT_FRAMES; i++) {
 		// Some games go beyond 1024 and end up having to resize like GTA, but most stay below so we start there.
@@ -1890,15 +1836,4 @@ void VKRPipelineLayout::FlushDescSets(VulkanContext *vulkan, int frame) {
 	}
 
 	data.flushedDescriptors_ = (int)descSets.size();
-}
-
-void VulkanRenderManager::SanityCheckPassesOnAdd() {
-#if _DEBUG
-	// Check that we don't have any previous passes that write to the backbuffer, that must ALWAYS be the last one.
-	for (int i = 0; i < (int)steps_.size(); i++) {
-		if (steps_[i]->stepType == VKRStepType::RENDER) {
-			_dbg_assert_msg_(steps_[i]->render.framebuffer != nullptr, "Adding second backbuffer pass? Not good!");
-		}
-	}
-#endif
 }

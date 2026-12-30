@@ -41,7 +41,7 @@
 #include "Core/PSPLoaders.h"
 #include "Core/Util/PathC.h"
 #include "Core/Util/SafePath.h"
-#include "GPU/Common/TextureDecoderC.h"
+#include "GPU/Common/TextureDecoder.h"
 #include "GPU/Common/TextureReplacer.h"
 #include "GPU/ge_constants.h"
 

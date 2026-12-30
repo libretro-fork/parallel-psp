@@ -4,14 +4,8 @@
 
 class VulkanContext;
 
-// Pluggable replacement for VulkanContext's normal real-swapchain path (InitSwapchain()/GetSwapchain()),
-// for host environments that hand PPSSPP a way to render frames without a real VK_KHR_swapchain - for
-// example a libretro frontend, which owns the actual presentation surface itself and instead wants each
-// finished frame handed back through its own callback.
-//
-// When VulkanContext::GetPresentation() is null (the default), every consumer of this interface falls back
-// to the normal real-swapchain code path unchanged. Setting a VulkanPresentation via
-// VulkanContext::SetPresentation() opts into this interface instead.
+// Where VulkanContext's finished frames go, as the frontend is the one that has the surface and the swapchain:
+// it is handed each of them.
 class VulkanPresentation {
 public:
 	virtual ~VulkanPresentation() {}

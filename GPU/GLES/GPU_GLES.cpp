@@ -120,7 +120,7 @@ u32 GPU_GLES::CheckGPUFeatures() const {
 	}
 
 	// Can't use switch-case in older glsl.
-	if ((gl_extensions.IsGLES && !gl_extensions.GLES3) || (!gl_extensions.IsGLES && !gl_extensions.VersionGEThan(1, 3)))
+	if ((gl_extensions.IsGLES && !gl_extensions.GLES3) || (!gl_extensions.IsGLES && !gl_version_at_least(1, 3)))
 		features &= ~GPU_USE_LIGHT_UBERSHADER;
 
 	features = CheckGPUFeaturesLate(features);

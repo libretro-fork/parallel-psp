@@ -40,30 +40,30 @@ enum {
 
 static DXGI_FORMAT DataFormatToDXGI(DataFormat format) {
 	switch (format) {
-	case DataFormat::R32_FLOAT: return DXGI_FORMAT_R32_FLOAT;
-	case DataFormat::R32G32_FLOAT: return DXGI_FORMAT_R32G32_FLOAT;
-	case DataFormat::R32G32B32_FLOAT: return DXGI_FORMAT_R32G32B32_FLOAT;
-	case DataFormat::R32G32B32A32_FLOAT: return DXGI_FORMAT_R32G32B32A32_FLOAT;
-	case DataFormat::A4R4G4B4_UNORM_PACK16: return DXGI_FORMAT_B4G4R4A4_UNORM;
-	case DataFormat::A1R5G5B5_UNORM_PACK16: return DXGI_FORMAT_B5G5R5A1_UNORM;
-	case DataFormat::R5G6B5_UNORM_PACK16: return DXGI_FORMAT_B5G6R5_UNORM;
-	case DataFormat::R8_UNORM: return DXGI_FORMAT_R8_UNORM;
-	case DataFormat::R8G8_UNORM: return DXGI_FORMAT_R8G8_UNORM;
-	case DataFormat::R8G8B8A8_UNORM: return DXGI_FORMAT_R8G8B8A8_UNORM;
-	case DataFormat::R8G8B8A8_UNORM_SRGB: return DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
-	case DataFormat::B8G8R8A8_UNORM: return DXGI_FORMAT_B8G8R8A8_UNORM;
-	case DataFormat::B8G8R8A8_UNORM_SRGB: return DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
-	case DataFormat::R16_UNORM: return DXGI_FORMAT_R16_UNORM;
-	case DataFormat::R16_FLOAT: return DXGI_FORMAT_R16_FLOAT;
-	case DataFormat::R16G16_FLOAT: return DXGI_FORMAT_R16G16_FLOAT;
-	case DataFormat::R16G16B16A16_FLOAT: return DXGI_FORMAT_R16G16B16A16_FLOAT;
-	case DataFormat::D24_S8: return DXGI_FORMAT_D24_UNORM_S8_UINT;
-	case DataFormat::BC1_RGBA_UNORM_BLOCK: return DXGI_FORMAT_BC1_UNORM;
-	case DataFormat::BC2_UNORM_BLOCK: return DXGI_FORMAT_BC2_UNORM;
-	case DataFormat::BC3_UNORM_BLOCK: return DXGI_FORMAT_BC3_UNORM;
-	case DataFormat::BC4_UNORM_BLOCK: return DXGI_FORMAT_BC4_UNORM;
-	case DataFormat::BC5_UNORM_BLOCK: return DXGI_FORMAT_BC5_UNORM;
-	case DataFormat::BC7_UNORM_BLOCK: return DXGI_FORMAT_BC7_UNORM;
+	case DATA_FORMAT_R32_FLOAT: return DXGI_FORMAT_R32_FLOAT;
+	case DATA_FORMAT_R32G32_FLOAT: return DXGI_FORMAT_R32G32_FLOAT;
+	case DATA_FORMAT_R32G32B32_FLOAT: return DXGI_FORMAT_R32G32B32_FLOAT;
+	case DATA_FORMAT_R32G32B32A32_FLOAT: return DXGI_FORMAT_R32G32B32A32_FLOAT;
+	case DATA_FORMAT_A4R4G4B4_UNORM_PACK16: return DXGI_FORMAT_B4G4R4A4_UNORM;
+	case DATA_FORMAT_A1R5G5B5_UNORM_PACK16: return DXGI_FORMAT_B5G5R5A1_UNORM;
+	case DATA_FORMAT_R5G6B5_UNORM_PACK16: return DXGI_FORMAT_B5G6R5_UNORM;
+	case DATA_FORMAT_R8_UNORM: return DXGI_FORMAT_R8_UNORM;
+	case DATA_FORMAT_R8G8_UNORM: return DXGI_FORMAT_R8G8_UNORM;
+	case DATA_FORMAT_R8G8B8A8_UNORM: return DXGI_FORMAT_R8G8B8A8_UNORM;
+	case DATA_FORMAT_R8G8B8A8_UNORM_SRGB: return DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+	case DATA_FORMAT_B8G8R8A8_UNORM: return DXGI_FORMAT_B8G8R8A8_UNORM;
+	case DATA_FORMAT_B8G8R8A8_UNORM_SRGB: return DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+	case DATA_FORMAT_R16_UNORM: return DXGI_FORMAT_R16_UNORM;
+	case DATA_FORMAT_R16_FLOAT: return DXGI_FORMAT_R16_FLOAT;
+	case DATA_FORMAT_R16G16_FLOAT: return DXGI_FORMAT_R16G16_FLOAT;
+	case DATA_FORMAT_R16G16B16A16_FLOAT: return DXGI_FORMAT_R16G16B16A16_FLOAT;
+	case DATA_FORMAT_D24_S8: return DXGI_FORMAT_D24_UNORM_S8_UINT;
+	case DATA_FORMAT_BC1_RGBA_UNORM_BLOCK: return DXGI_FORMAT_BC1_UNORM;
+	case DATA_FORMAT_BC2_UNORM_BLOCK: return DXGI_FORMAT_BC2_UNORM;
+	case DATA_FORMAT_BC3_UNORM_BLOCK: return DXGI_FORMAT_BC3_UNORM;
+	case DATA_FORMAT_BC4_UNORM_BLOCK: return DXGI_FORMAT_BC4_UNORM;
+	case DATA_FORMAT_BC5_UNORM_BLOCK: return DXGI_FORMAT_BC5_UNORM;
+	case DATA_FORMAT_BC7_UNORM_BLOCK: return DXGI_FORMAT_BC7_UNORM;
 	default:
 		return DXGI_FORMAT_UNKNOWN;
 	}
@@ -132,7 +132,7 @@ public:
 	D3D12ShaderModule(ShaderStage stage, unsigned index) : stage_(stage), index_(index) {}
 	ShaderStage GetStage() const override { return stage_; }
 	unsigned Index() const { return index_; }
-	std::vector<std::pair<uint32_t, uint32_t>> specializations;
+	std::vector<builtin_spec_t> specializations;
 
 private:
 	ShaderStage stage_;
@@ -320,7 +320,6 @@ public:
 	bool QueueBehind() override { return pd3d12_queue_behind(device_); }
 	void Clear(Aspect aspects, uint32_t colorval, float depthVal, int stencilVal) override;
 
-	std::string GetInfoString(InfoField info) const override;
 	uint64_t GetNativeObject(NativeObject obj, void *srcObject) override;
 	void HandleEvent(Event ev, int width, int height, void *param1, void *param2) override;
 	void SetInvalidationCallback(InvalidationCallback callback) override { invalidationCallback_ = callback; }
@@ -348,7 +347,7 @@ D3D12Context::D3D12Context(pd3d12_t *device, pd3d12_layout_t *layout) : device_(
 	caps_.maxClipDistances = 8;
 	caps_.maxCullDistances = 8;
 	caps_.clipPlanesSupported = 8;
-	caps_.preferredDepthBufferFormat = DataFormat::D24_S8;
+	caps_.preferredDepthBufferFormat = DATA_FORMAT_D24_S8;
 	caps_.anisoSupported = true;
 	caps_.depthRangeMinusOneToOne = false;
 	caps_.dualSourceBlend = true;
@@ -457,12 +456,11 @@ InputLayout *D3D12Context::CreateInputLayout(const InputLayoutDesc &desc) {
 ShaderModule *D3D12Context::CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag) {
 	// (the Vulkan bank's stage bits)
 	uint32_t bankStage = stage == SHADER_STAGE_VERTEX ? D3D12_BANK_STAGE_VERTEX : D3D12_BANK_STAGE_PIXEL;
-	std::vector<std::pair<uint32_t, uint32_t>> specializations;
-	size_t index = 0;
+	builtin_shader_match_t match;
 	const d3d12_bank_entry_t *entry = nullptr;
 	if (language == ShaderLanguage::GLSL_VULKAN && (stage == SHADER_STAGE_VERTEX || stage == SHADER_STAGE_FRAGMENT)
-		&& LookupBuiltinVulkanShaderIndex(bankStage, (const char *)data, &index, specializations))
-		entry = d3d12_bank_entry((unsigned)index);
+		&& builtin_shader_find(bankStage, (const char *)data, &match))
+		entry = d3d12_bank_entry(match.index);
 	if (!entry || entry->count == 0) {
 		// Nothing compiles shaders here: a source the bank has not is a shader there is not.
 		if (!warnedShader_)
@@ -470,8 +468,8 @@ ShaderModule *D3D12Context::CreateShaderModule(ShaderStage stage, ShaderLanguage
 		warnedShader_ = true;
 		return nullptr;
 	}
-	D3D12ShaderModule *module = new D3D12ShaderModule(stage, (unsigned)index);
-	module->specializations = std::move(specializations);
+	D3D12ShaderModule *module = new D3D12ShaderModule(stage, match.index);
+	module->specializations.assign(match.specs, match.specs + match.spec_count);
 	return module;
 }
 
@@ -514,9 +512,9 @@ Pipeline *D3D12Context::CreateGraphicsPipeline(const PipelineDesc &desc, const c
 	pipeline->attributes = input->attributes;
 	for (const D3D12ShaderModule *module : { vs, fs }) {
 		for (const auto &spec : module->specializations) {
-			int word = SpecializationWord(spec.first);
+			int word = SpecializationWord(spec.id);
 			if (word >= 0) {
-				words[word] = spec.second;
+				words[word] = spec.value;
 				specialized = true;
 			}
 		}
@@ -638,7 +636,7 @@ void D3D12Context::UpdateTextureLevels(Texture *texture, const uint8_t **data, T
 				return;
 			if (!initDataCallback || !initDataCallback(dest, data[i], w, h, d, rowPitch, slicePitch)) {
 				// (rows of 4x4 blocks for the compressed formats)
-				unsigned block = (tex->Format() == DataFormat::BC1_RGBA_UNORM_BLOCK || tex->Format() == DataFormat::BC4_UNORM_BLOCK) ? 8 : 16;
+				unsigned block = (tex->Format() == DATA_FORMAT_BC1_RGBA_UNORM_BLOCK || tex->Format() == DATA_FORMAT_BC4_UNORM_BLOCK) ? 8 : 16;
 				unsigned rows = bytes ? h : (h + 3) / 4;
 				unsigned row = bytes ? w * bytes : ((w + 3) / 4) * block;
 				for (unsigned z = 0; z < d; z++)
@@ -696,7 +694,7 @@ bool D3D12Context::CopyFramebufferToMemory(Framebuffer *srcfb, Aspect aspect, in
 	if (w <= 0 || h <= 0)
 		return false;
 	if (aspect == Aspect::COLOR_BIT) {
-		if (format == DataFormat::R8G8B8A8_UNORM)
+		if (format == DATA_FORMAT_R8G8B8A8_UNORM)
 			return pd3d12_texture_read(device_, src ? src->color : nullptr, 0, x, y, w, h, pixels, pixelStride * 4);
 		// Converted from where the queue left the rows: no copy of the picture in between.
 		unsigned pitch = 0;
@@ -710,17 +708,17 @@ bool D3D12Context::CopyFramebufferToMemory(Framebuffer *srcfb, Aspect aspect, in
 		return false;
 	if (aspect == Aspect::DEPTH_BIT) {
 		// 24 bits of depth in the low bits of a word: D24_S8's own layout.
-		if (format != DataFormat::D32F && format != DataFormat::D16 && format != DataFormat::D24_S8)
+		if (format != DATA_FORMAT_D32F && format != DATA_FORMAT_D16 && format != DATA_FORMAT_D24_S8)
 			return false;
 		unsigned pitch = 0;
 		const uint8_t *rows = (const uint8_t *)pd3d12_texture_read_lend(device_, src->depth, 0, x, y, w, h, &pitch, nullptr);
 		if (!rows)
 			return false;
-		if (format == DataFormat::D32F) {
-			ConvertToD32F((uint8_t *)pixels, rows, pixelStride, pitch / 4, w, h, DataFormat::D24_S8);
-		} else if (format == DataFormat::D16) {
-			ConvertToD16((uint8_t *)pixels, rows, pixelStride, pitch / 4, w, h, DataFormat::D24_S8);
-		} else if (format == DataFormat::D24_S8) {
+		if (format == DATA_FORMAT_D32F) {
+			ConvertToD32F((uint8_t *)pixels, rows, pixelStride, pitch / 4, w, h, DATA_FORMAT_D24_S8);
+		} else if (format == DATA_FORMAT_D16) {
+			ConvertToD16((uint8_t *)pixels, rows, pixelStride, pitch / 4, w, h, DATA_FORMAT_D24_S8);
+		} else if (format == DATA_FORMAT_D24_S8) {
 			for (int row = 0; row < h; row++)
 				memcpy((uint8_t *)pixels + (size_t)row * pixelStride * 4, rows + (size_t)row * pitch, (size_t)w * 4);
 		} else {
@@ -728,7 +726,7 @@ bool D3D12Context::CopyFramebufferToMemory(Framebuffer *srcfb, Aspect aspect, in
 		}
 		return true;
 	}
-	if (aspect == Aspect::STENCIL_BIT && format == DataFormat::S8)
+	if (aspect == Aspect::STENCIL_BIT && format == DATA_FORMAT_S8)
 		return pd3d12_texture_read(device_, src->depth, 1, x, y, w, h, pixels, pixelStride);
 	return false;
 }
@@ -871,24 +869,6 @@ void D3D12Context::DrawIndexedClippedBatchUP(const void *vdata, int vertexCount,
 			continue;
 		pd3d12_set_scissor(device_, left, top, right - left, bottom - top);
 		pd3d12_draw_indexed(device_, draw.indexCount, draw.indexOffset, 0);
-	}
-}
-
-std::string D3D12Context::GetInfoString(InfoField info) const {
-	switch (info) {
-#ifdef HAVE_DEKO3D
-	case InfoField::APINAME: return "deko3d";
-	case InfoField::APIVERSION: return "deko3d";
-	case InfoField::SHADELANGVERSION: return "DKSH";
-#else
-	case InfoField::APINAME: return "Direct3D 12";
-	case InfoField::APIVERSION: return "Direct3D 12";
-	case InfoField::SHADELANGVERSION: return "DXIL";
-#endif
-	case InfoField::VENDORSTRING:
-	case InfoField::VENDOR:
-	case InfoField::DRIVER:
-	default: return "";
 	}
 }
 

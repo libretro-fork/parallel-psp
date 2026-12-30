@@ -75,12 +75,12 @@ bool FramebufferManagerGLES::ReadbackStencilbuffer(Draw::Framebuffer *fbo, int x
 
 	const bool useColorPath = gl_extensions.IsGLES;
 	if (!useColorPath) {
-		return draw_->CopyFramebufferToMemory(fbo, Aspect::STENCIL_BIT, x, y, w, h, DataFormat::S8, pixels, pixelsStride, ReadbackMode::BLOCK, "ReadbackStencilbufferSync");
+		return draw_->CopyFramebufferToMemory(fbo, Aspect::STENCIL_BIT, x, y, w, h, DATA_FORMAT_S8, pixels, pixelsStride, ReadbackMode::BLOCK, "ReadbackStencilbufferSync");
 	}
 
 	// Unsupported below GLES 3.1 or without ARB_stencil_texturing.
 	// OES_texture_stencil8 is related, but used to specify texture data.
-	if ((gl_extensions.IsGLES && !gl_extensions.VersionGEThan(3, 1)) && !gl_extensions.ARB_stencil_texturing)
+	if ((gl_extensions.IsGLES && !gl_version_at_least(3, 1)) && !gl_extensions.ARB_stencil_texturing)
 		return false;
 
 	// Pixel size always 4 here because we always request RGBA back.
@@ -116,7 +116,7 @@ bool FramebufferManagerGLES::ReadbackStencilbuffer(Draw::Framebuffer *fbo, int x
 	};
 	draw_->DrawUP(positions, 3);
 
-	draw_->CopyFramebufferToMemory(blitFBO, Aspect::COLOR_BIT, x, y, w, h, DataFormat::R8G8B8A8_UNORM, convBuf_, w, mode, "ReadbackStencilbufferSync");
+	draw_->CopyFramebufferToMemory(blitFBO, Aspect::COLOR_BIT, x, y, w, h, DATA_FORMAT_R8G8B8A8_UNORM, convBuf_, w, mode, "ReadbackStencilbufferSync");
 
 	textureCache_->ForgetLastTexture();
 

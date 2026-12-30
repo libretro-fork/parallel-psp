@@ -29,8 +29,3 @@ void Thread::join() {
 	thread_ = nullptr;
 }
 
-void Thread::detach() {
-	sthread_detach(thread_);
-	thread_ = nullptr;
-}
-

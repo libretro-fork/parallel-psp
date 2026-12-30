@@ -26,7 +26,6 @@
 
 #include "Common/Data/Convert/SmallDataConvert.h"
 #include "Common/Data/Text/Translate.h"
-#include "Common/GPU/OpenGL/GLDebugLog.h"
 #include "Common/GPU/OpenGL/GLFeatures.h"
 #include "Common/LogOnce.h"
 #include "Common/Math/math_util.h"

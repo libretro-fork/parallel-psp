@@ -10,299 +10,62 @@
 #include "Common/GPU/Shader.h"
 #include "Common/GPU/MiscTypes.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
-#include "Common/GPU/Vulkan/VulkanDebug.h"
 #include "Common/GPU/Vulkan/BuiltinVulkanShaders.h"
 #include "Common/StringUtils.h"
 #include <encodings/xxh3.h>
 #include <encodings/xxh32.h>
 
-#ifdef USE_CRT_DBG
-#undef new
-#endif
-
-
-
-// Change this to 1, 2, and 3 to fake failures in a few places, so that
-// we can test our fallback-to-GL code.
-#define SIMULATE_VULKAN_FAILURE 0
-
-
-#ifdef USE_CRT_DBG
-#define new DBG_NEW
-#endif
-
-using namespace PPSSPP_VK;
-
-
-static const char * const validationLayers[] = {
-	"VK_LAYER_KHRONOS_validation",
-	/*
-	// For layers included in the Android NDK.
-	"VK_LAYER_GOOGLE_threading",
-	"VK_LAYER_LUNARG_parameter_validation",
-	"VK_LAYER_LUNARG_core_validation",
-	"VK_LAYER_LUNARG_image",
-	"VK_LAYER_LUNARG_object_tracker",
-	"VK_LAYER_LUNARG_swapchain",
-	"VK_LAYER_GOOGLE_unique_objects",
-	*/
-};
-
-std::string VulkanVendorString(uint32_t vendorId) {
-	switch (vendorId) {
-	case VULKAN_VENDOR_INTEL: return "Intel";
-	case VULKAN_VENDOR_NVIDIA: return "NVIDIA";
-	case VULKAN_VENDOR_AMD: return "AMD";
-	case VULKAN_VENDOR_ARM: return "ARM";
-	case VULKAN_VENDOR_QUALCOMM: return "Qualcomm";
-	case VULKAN_VENDOR_IMGTEC: return "Imagination";
-	case VULKAN_VENDOR_APPLE: return "Apple";
-	case VULKAN_VENDOR_MESA: return "Mesa";
-	default:
-		return StringFromFormat("%08x", vendorId);
-	}
-}
-
-const char *VulkanPresentModeToString(VkPresentModeKHR presentMode) {
-	switch (presentMode) {
-	case VK_PRESENT_MODE_IMMEDIATE_KHR: return "IMMEDIATE";
-	case VK_PRESENT_MODE_MAILBOX_KHR: return "MAILBOX";
-	case VK_PRESENT_MODE_FIFO_KHR: return "FIFO";
-	case VK_PRESENT_MODE_FIFO_RELAXED_KHR: return "FIFO_RELAXED";
-	case VK_PRESENT_MODE_SHARED_DEMAND_REFRESH_KHR: return "SHARED_DEMAND_REFRESH_KHR";
-	case VK_PRESENT_MODE_SHARED_CONTINUOUS_REFRESH_KHR: return "SHARED_CONTINUOUS_REFRESH_KHR";
-	case VK_PRESENT_MODE_FIFO_LATEST_READY_KHR: return "FIFO_LATEST_READY";
-	default: return "UNKNOWN";
-	}
-}
-
-const char *VulkanImageLayoutToString(VkImageLayout imageLayout) {
-	switch (imageLayout) {
-	case VK_IMAGE_LAYOUT_UNDEFINED: return "UNDEFINED";
-	case VK_IMAGE_LAYOUT_GENERAL: return "GENERAL";
-	case VK_IMAGE_LAYOUT_PREINITIALIZED: return "PREINITIALIZED";
-	case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL: return "TRANSFER_SRC_OPTIMAL";
-	case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL: return "TRANSFER_DST_OPTIMAL";
-	case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL: return "SHADER_READ_ONLY_OPTIMAL";
-	case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL: return "COLOR_ATTACHMENT_OPTIMAL";
-	case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL: return "DEPTH_STENCIL_ATTACHMENT_OPTIMAL";
-	default: return "OTHER";
-	}
-}
-
-const char *WindowSystemToString(WindowSystem winsys) {
-	switch (winsys) {
-	case WINDOWSYSTEM_UNINITIALIZED: return "UNINITIALIZED";
-	case WINDOWSYSTEM_WIN32: return "WIN32";
-	case WINDOWSYSTEM_ANDROID: return "ANDROID";
-	case WINDOWSYSTEM_METAL_EXT: return "METAL_EXT";
-	case WINDOWSYSTEM_XLIB: return "XLIB";
-	case WINDOWSYSTEM_XCB: return "XCB";
-	case WINDOWSYSTEM_WAYLAND: return "WAYLAND";
-	case WINDOWSYSTEM_DISPLAY: return "DISPLAY";
-	case WINDOWSYSTEM_SDL: return "SDL";
-	case WINDOWSYSTEM_NONE: return "NONE";
-	default:
-		return "UNKNOWN";
-	}
-}
-
 VulkanContext::VulkanContext() {
 	// Do nothing here.
 }
 
-VkResult VulkanContext::CreateInstance(const CreateInfo &info) {
-	if (!vkCreateInstance) {
-		init_error_ = "Vulkan not loaded - can't create instance";
-		return VK_ERROR_INITIALIZATION_FAILED;
+// Those of the driver, not of its layers
+static bool HasInstanceExtension(const char *name) {
+	uint32_t count = 0;
+	std::vector<VkExtensionProperties> extensions;
+	VkResult res;
+	do {
+		res = vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
+		if (res != VK_SUCCESS)
+			return false;
+		extensions.resize(count);
+		res = vkEnumerateInstanceExtensionProperties(nullptr, &count, extensions.data());
+	} while (res == VK_INCOMPLETE);
+	for (uint32_t i = 0; i < count && res == VK_SUCCESS; i++) {
+		if (!strcmp(extensions[i].extensionName, name))
+			return true;
 	}
-
-	DetectInstanceApiVersion();
-
-	instance_layer_names_.clear();
-
-	// We can get the list of layers and extensions without an instance so we can use this information
-	// to enable the extensions we need that are available.
-	GetInstanceLayerProperties();
-	GetInstanceLayerExtensionList(nullptr, &instance_extension_properties_);
-
-	if (!IsInstanceExtensionAvailable(VK_KHR_SURFACE_EXTENSION_NAME)) {
-		// Cannot create a Vulkan display without VK_KHR_SURFACE_EXTENSION.
-		// Technically we could allow this for headless builds, but meh.
-		init_error_ = "Vulkan not loaded - no surface extension";
-		return VK_ERROR_INITIALIZATION_FAILED;
-	}
-	createInfo_ = info;
-
-	// List extensions to try to enable.
-	instance_extensions_enabled_.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
-#ifdef _WIN32
-	instance_extensions_enabled_.push_back(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
-#elif defined(__ANDROID__)
-	instance_extensions_enabled_.push_back(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);
-#else
-#if defined(VK_USE_PLATFORM_XLIB_KHR)
-	if (IsInstanceExtensionAvailable(VK_KHR_XLIB_SURFACE_EXTENSION_NAME)) {
-		instance_extensions_enabled_.push_back(VK_KHR_XLIB_SURFACE_EXTENSION_NAME);
-	}
-#endif
-//#if defined(VK_USE_PLATFORM_XCB_KHR)
-//	instance_extensions_enabled_.push_back(VK_KHR_XCB_SURFACE_EXTENSION_NAME);
-//#endif
-#if defined(VK_USE_PLATFORM_WAYLAND_KHR)
-	if (IsInstanceExtensionAvailable(VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME)) {
-		instance_extensions_enabled_.push_back(VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME);
-	}
-#endif
-#if defined(VK_USE_PLATFORM_DISPLAY_KHR)
-	if (IsInstanceExtensionAvailable(VK_KHR_DISPLAY_EXTENSION_NAME)) {
-		instance_extensions_enabled_.push_back(VK_KHR_DISPLAY_EXTENSION_NAME);
-	}
-#endif
-#if defined(VK_USE_PLATFORM_METAL_EXT)
-	if (IsInstanceExtensionAvailable(VK_EXT_METAL_SURFACE_EXTENSION_NAME)) {
-		instance_extensions_enabled_.push_back(VK_EXT_METAL_SURFACE_EXTENSION_NAME);
-	}
-#endif
-#endif
-
-	if ((createInfo_.flags & VulkanInitFlags::VALIDATE)) {
-		if (IsInstanceExtensionAvailable(VK_EXT_DEBUG_UTILS_EXTENSION_NAME)) {
-			// Enable the validation layers
-			for (size_t i = 0; i < ARRAY_SIZE(validationLayers); i++) {
-				instance_layer_names_.push_back(validationLayers[i]);
-			}
-			instance_extensions_enabled_.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
-			extensionsLookup_.EXT_debug_utils = true;
-			INFO_LOG(Log::G3D, "Vulkan debug_utils validation enabled.");
-		} else {
-			ERROR_LOG(Log::G3D, "Validation layer extension not available - not enabling Vulkan validation.");
-			createInfo_.flags &= ~VulkanInitFlags::VALIDATE;
-		}
-	}
-
-	if (IsInstanceExtensionAvailable(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)) {
-		instance_extensions_enabled_.push_back(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
-		extensionsLookup_.KHR_get_surface_capabilities2 = true;
-	}
-
-	// Uncomment to test GPU backend fallback
-	// abort();
-
-	if (EnableInstanceExtension(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME, VK_API_VERSION_1_1)) {
-		extensionsLookup_.KHR_get_physical_device_properties2 = true;
-	}
-
-	if (EnableInstanceExtension(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME, 0)) {
-		extensionsLookup_.EXT_swapchain_colorspace = true;
-	}
-
-	// Validate that all the instance extensions we ask for are actually available.
-	for (auto ext : instance_extensions_enabled_) {
-		if (!IsInstanceExtensionAvailable(ext)) {
-			WARN_LOG(Log::G3D, "WARNING: Does not seem that instance extension '%s' is available. Trying to proceed anyway.", ext);
-		}
-	}
-
-	VkApplicationInfo app_info{ VK_STRUCTURE_TYPE_APPLICATION_INFO };
-	app_info.pApplicationName = info.app_name;
-	app_info.applicationVersion = info.app_ver;
-	app_info.pEngineName = info.app_name;
-	// Let's increment this when we make major engine/context changes.
-	app_info.engineVersion = 2;
-	app_info.apiVersion = vulkanInstanceApiVersion_;
-
-	VkInstanceCreateInfo inst_info{ VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
-	inst_info.flags = 0;
-	inst_info.pApplicationInfo = &app_info;
-	inst_info.enabledLayerCount = (uint32_t)instance_layer_names_.size();
-	inst_info.ppEnabledLayerNames = instance_layer_names_.size() ? instance_layer_names_.data() : nullptr;
-	inst_info.enabledExtensionCount = (uint32_t)instance_extensions_enabled_.size();
-	inst_info.ppEnabledExtensionNames = instance_extensions_enabled_.size() ? instance_extensions_enabled_.data() : nullptr;
-
-#if PPSSPP_PLATFORM(IOS_APP_STORE)
-	inst_info.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
-#endif
-
-#if SIMULATE_VULKAN_FAILURE == 2
-	VkResult res = VK_ERROR_INCOMPATIBLE_DRIVER;
-#else
-	VkResult res = vkCreateInstance(&inst_info, nullptr, &instance_);
-#endif
-	if (res != VK_SUCCESS) {
-		if (res == VK_ERROR_LAYER_NOT_PRESENT) {
-			WARN_LOG(Log::G3D, "Validation on but instance layer not available - dropping layers");
-			// Drop the validation layers and try again.
-			instance_layer_names_.clear();
-			inst_info.enabledLayerCount = 0;
-			inst_info.ppEnabledLayerNames = nullptr;
-			res = vkCreateInstance(&inst_info, nullptr, &instance_);
-			if (res != VK_SUCCESS)
-				ERROR_LOG(Log::G3D, "Failed to create instance even without validation: %d", res);
-		} else {
-			ERROR_LOG(Log::G3D, "Failed to create instance : %d", res);
-		}
-	}
-	if (res != VK_SUCCESS) {
-		init_error_ = "Failed to create Vulkan instance";
-		return res;
-	}
-
-	return FinishInstanceInit();
+	return false;
 }
 
 VkResult VulkanContext::CreateInstanceExternal(VkInstance instance) {
 	instance_ = instance;
-	ownsInstance_ = false;
-	DetectInstanceApiVersion();
 
-	// We didn't go through the normal extension-selection dance in CreateInstance() (there's nothing to
-	// enable - the instance already exists), but IsInstanceExtensionAvailable() and the properties2 codepath
-	// below still want these populated, so gather them the same way CreateInstance() does.
-	GetInstanceLayerProperties();
-	GetInstanceLayerExtensionList(nullptr, &instance_extension_properties_);
-
-	// vkGetPhysicalDeviceProperties2/Features2 are core as of Vulkan 1.1, so an adopted 1.1+ instance can
-	// always use them regardless of whether the owning application explicitly enabled the KHR extension.
-	extensionsLookup_.KHR_get_physical_device_properties2 =
-		vulkanInstanceApiVersion_ >= VK_API_VERSION_1_1 || IsInstanceExtensionAvailable(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
-
-	return FinishInstanceInit();
-}
-
-void VulkanContext::DetectInstanceApiVersion() {
-	// Check which Vulkan version we should request.
-	// Our code is fine with any version from 1.0 to 1.2, we don't know about higher versions.
+	// Our code is fine with any version from 1.0 to 1.4, we don't know about higher versions.
 	vulkanInstanceApiVersion_ = VK_API_VERSION_1_0;
 	if (vkEnumerateInstanceVersion) {
 		vkEnumerateInstanceVersion(&vulkanInstanceApiVersion_);
 		vulkanInstanceApiVersion_ &= 0xFFFFF000;  // Remove patch version.
 		vulkanInstanceApiVersion_ = std::min(VK_API_VERSION_1_4, vulkanInstanceApiVersion_);
-		std::string versionString = FormatAPIVersion(vulkanInstanceApiVersion_);
-		INFO_LOG(Log::G3D, "Detected Vulkan API version: %s", versionString.c_str());
+		INFO_LOG(Log::G3D, "Detected Vulkan API version: %s", FormatAPIVersion(vulkanInstanceApiVersion_).c_str());
 	}
-}
 
-VkResult VulkanContext::FinishInstanceInit() {
-	VulkanLoadInstanceFunctions(instance_, extensionsLookup_, vulkanInstanceApiVersion_);
-	if (!CheckLayers(instance_layer_properties_, instance_layer_names_)) {
-		WARN_LOG(Log::G3D, "CheckLayers for instance failed");
-		// init_error_ = "Failed to validate instance layers";
-		// return;
+	// vkGetPhysicalDeviceProperties2/Features2 are core as of Vulkan 1.1, so an instance of that can always use
+	// them, even if its owner didn't enable the KHR extension.
+	extensionsLookup_.KHR_get_physical_device_properties2 =
+		vulkanInstanceApiVersion_ >= VK_API_VERSION_1_1 || HasInstanceExtension(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
+
+	if (!VulkanLoadInstanceFunctions(instance_, &extensionsLookup_, vulkanInstanceApiVersion_)) {
+		init_error_ = "Vulkan functions of the instance are missing";
+		instance_ = nullptr;
+		return VK_ERROR_INITIALIZATION_FAILED;
 	}
 
 	uint32_t gpu_count = 1;
-#if SIMULATE_VULKAN_FAILURE == 3
-	gpu_count = 0;
-#else
 	VkResult res = vkEnumeratePhysicalDevices(instance_, &gpu_count, nullptr);
-#endif
 	if (gpu_count <= 0) {
 		ERROR_LOG(Log::G3D, "Vulkan driver found but no supported GPU is available");
 		init_error_ = "No Vulkan physical devices found";
-		if (ownsInstance_) {
-			vkDestroyInstance(instance_, nullptr);
-		}
 		instance_ = nullptr;
 		return VK_ERROR_INITIALIZATION_FAILED;
 	}
@@ -313,9 +76,6 @@ VkResult VulkanContext::FinishInstanceInit() {
 	res = vkEnumeratePhysicalDevices(instance_, &gpu_count, physical_devices_.data());
 	if (res != VK_SUCCESS) {
 		init_error_ = "Failed to enumerate physical devices";
-		if (ownsInstance_) {
-			vkDestroyInstance(instance_, nullptr);
-		}
 		instance_ = nullptr;
 		return res;
 	}
@@ -364,10 +124,6 @@ VkResult VulkanContext::FinishInstanceInit() {
 		INFO_LOG(Log::G3D, "%s (vendor: %08x)", props.properties.deviceName, props.properties.vendorID);
 	}
 
-	if (extensionsLookup_.EXT_debug_utils) {
-		InitDebugUtilsCallback();
-	}
-
 	return VK_SUCCESS;
 }
 
@@ -376,17 +132,7 @@ VulkanContext::~VulkanContext() {
 }
 
 void VulkanContext::DestroyInstance() {
-	if (extensionsLookup_.EXT_debug_utils) {
-		while (utils_callbacks.size() > 0) {
-			vkDestroyDebugUtilsMessengerEXT(instance_, utils_callbacks.back(), nullptr);
-			utils_callbacks.pop_back();
-		}
-	}
 
-	if (ownsInstance_) {
-		vkDestroyInstance(instance_, nullptr);
-	}
-	VulkanFree();
 	instance_ = VK_NULL_HANDLE;
 }
 
@@ -435,77 +181,6 @@ bool VulkanContext::MemoryTypeFromProperties(uint32_t typeBits, VkFlags requirem
 	return false;
 }
 
-void VulkanContext::DestroySwapchain() {
-	if (swapchain_ != VK_NULL_HANDLE) {
-		vkDestroySwapchainKHR(device_, swapchain_, nullptr);
-		swapchain_ = VK_NULL_HANDLE;
-	}
-	swapchainInited_ = false;
-}
-
-void VulkanContext::DestroySurface() {
-	if (surface_ != VK_NULL_HANDLE) {
-		vkDestroySurfaceKHR(instance_, surface_, nullptr);
-		surface_ = VK_NULL_HANDLE;
-
-		// NOTE: We do not reset winSysData1 and 2, it's useful for debugging to compare them.
-	}
-}
-
-VkResult VulkanContext::GetInstanceLayerExtensionList(const char *layerName, std::vector<VkExtensionProperties> *extensions) {
-	VkResult res;
-	do {
-		uint32_t instance_extension_count;
-		res = vkEnumerateInstanceExtensionProperties(layerName, &instance_extension_count, nullptr);
-		if (res != VK_SUCCESS)
-			return res;
-		if (instance_extension_count == 0)
-			return VK_SUCCESS;
-		extensions->resize(instance_extension_count);
-		res = vkEnumerateInstanceExtensionProperties(layerName, &instance_extension_count, extensions->data());
-	} while (res == VK_INCOMPLETE);
-	return res;
-}
-
-VkResult VulkanContext::GetInstanceLayerProperties() {
-	/*
-	 * It's possible, though very rare, that the number of
-	 * instance layers could change. For example, installing something
-	 * could include new layers that the loader would pick up
-	 * between the initial query for the count and the
-	 * request for VkLayerProperties. The loader indicates that
-	 * by returning a VK_INCOMPLETE status and will update the
-	 * the count parameter.
-	 * The count parameter will be updated with the number of
-	 * entries loaded into the data pointer - in case the number
-	 * of layers went down or is smaller than the size given.
-	 */
-	uint32_t instance_layer_count;
-	std::vector<VkLayerProperties> vk_props;
-	VkResult res;
-	do {
-		res = vkEnumerateInstanceLayerProperties(&instance_layer_count, nullptr);
-		if (res != VK_SUCCESS)
-			return res;
-		if (!instance_layer_count)
-			return VK_SUCCESS;
-		vk_props.resize(instance_layer_count);
-		res = vkEnumerateInstanceLayerProperties(&instance_layer_count, vk_props.data());
-	} while (res == VK_INCOMPLETE);
-
-	// Now gather the extension list for each instance layer.
-	// (TODO: Is this meaningful, or used for anything?)
-	for (uint32_t i = 0; i < instance_layer_count; i++) {
-		LayerProperties layer_props;
-		layer_props.properties = vk_props[i];
-		res = GetInstanceLayerExtensionList(layer_props.properties.layerName, &layer_props.extensions);
-		if (res != VK_SUCCESS)
-			return res;
-		instance_layer_properties_.push_back(layer_props);
-	}
-	return res;
-}
-
 VkResult VulkanContext::GetDeviceExtensionList(std::vector<VkExtensionProperties> *extensions) {
 	VkResult res;
 	do {
@@ -519,33 +194,6 @@ VkResult VulkanContext::GetDeviceExtensionList(std::vector<VkExtensionProperties
 		res = vkEnumerateDeviceExtensionProperties(physical_devices_[physical_device_], nullptr, &device_extension_count, extensions->data());
 	} while (res == VK_INCOMPLETE);
 	return res;
-}
-
-// Returns true if all layer names specified in check_names can be found in given layer properties.
-bool VulkanContext::CheckLayers(const std::vector<LayerProperties> &layer_props, const std::vector<const char *> &layer_names) const {
-	uint32_t check_count = (uint32_t)layer_names.size();
-	uint32_t layer_count = (uint32_t)layer_props.size();
-	for (uint32_t i = 0; i < check_count; i++) {
-		bool found = false;
-		for (uint32_t j = 0; j < layer_count; j++) {
-			if (!strcmp(layer_names[i], layer_props[j].properties.layerName)) {
-				found = true;
-			}
-		}
-		if (!found) {
-			std::cout << "Cannot find layer: " << layer_names[i] << std::endl;
-			return false;
-		}
-	}
-	return true;
-}
-
-int VulkanContext::GetPhysicalDeviceByName(std::string_view name) const {
-	for (size_t i = 0; i < physical_devices_.size(); i++) {
-		if (equals(physicalDeviceProperties_[i].properties.deviceName, name))
-			return (int)i;
-	}
-	return -1;
 }
 
 int VulkanContext::GetBestPhysicalDevice() const {
@@ -600,19 +248,6 @@ bool VulkanContext::EnableDeviceExtension(const char *extension, uint32_t coreVe
 	for (auto &iter : device_extension_properties_) {
 		if (!strcmp(iter.extensionName, extension)) {
 			device_extensions_enabled_.push_back(extension);
-			return true;
-		}
-	}
-	return false;
-}
-
-bool VulkanContext::EnableInstanceExtension(const char *extension, uint32_t coreVersion) {
-	if (coreVersion != 0 && vulkanInstanceApiVersion_ >= coreVersion) {
-		return true;
-	}
-	for (auto &iter : instance_extension_properties_) {
-		if (!strcmp(iter.extensionName, extension)) {
-			instance_extensions_enabled_.push_back(extension);
 			return true;
 		}
 	}
@@ -837,7 +472,11 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		return res;
 	}
 
-	VulkanLoadDeviceFunctions(device_, extensionsLookup_, vulkanDeviceApiVersion_);
+	if (!VulkanLoadDeviceFunctions(device_, &extensionsLookup_, vulkanDeviceApiVersion_)) {
+		init_error_ = "Vulkan functions of the device are missing";
+		ERROR_LOG(Log::G3D, "%s", init_error_.c_str());
+		return VK_ERROR_INITIALIZATION_FAILED;
+	}
 
 	INFO_LOG(Log::G3D, "Vulkan Device created: %s", physicalDeviceProperties_[physical_device_].properties.deviceName);
 
@@ -910,256 +549,6 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 	return res;
 }
 
-VkResult VulkanContext::InitDebugUtilsCallback() {
-	VkDebugUtilsMessengerCreateInfoEXT callback1{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
-	// We're intentionally skipping VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT and
-	// VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT, just too spammy.
-	callback1.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT;
-	callback1.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
-	callback1.pfnUserCallback = &VulkanDebugUtilsCallback;
-	callback1.pUserData = nullptr;
-	VkDebugUtilsMessengerEXT messenger;
-	VkResult res = vkCreateDebugUtilsMessengerEXT(instance_, &callback1, nullptr, &messenger);
-	if (res != VK_SUCCESS) {
-		ERROR_LOG(Log::G3D, "Failed to register debug callback with vkCreateDebugUtilsMessengerEXT");
-		// Do error handling for VK_ERROR_OUT_OF_MEMORY
-	} else {
-		INFO_LOG(Log::G3D, "Debug callback registered with vkCreateDebugUtilsMessengerEXT.");
-		utils_callbacks.push_back(messenger);
-	}
-	return res;
-}
-
-void VulkanContext::SetDebugNameImpl(uint64_t handle, VkObjectType type, const char *name) {
-	VkDebugUtilsObjectNameInfoEXT info{ VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT };
-	info.pObjectName = name;
-	info.objectHandle = handle;
-	info.objectType = type;
-	vkSetDebugUtilsObjectNameEXT(device_, &info);
-}
-
-VkResult VulkanContext::InitSurface(WindowSystem winsys, void *data1, void *data2) {
-	winsys_ = winsys;
-	if (winsysData1_ != data1 && winsysData1_ != 0) {
-		WARN_LOG(Log::G3D, "winsysData1 changed from %p to %p", winsysData1_, data1);
-	}
-	if (winsysData2_ != data2 && winsysData2_ != 0) {
-		WARN_LOG(Log::G3D, "winsysData2 changed from %p to %p", winsysData2_, data2);
-	}
-	winsysData1_ = data1;
-	winsysData2_ = data2;
-	return ReinitSurface();
-}
-
-VkResult VulkanContext::ReinitSurface() {
-	if (surface_ != VK_NULL_HANDLE) {
-		INFO_LOG(Log::G3D, "Destroying Vulkan surface (%d, %d)", swapChainExtent_.width, swapChainExtent_.height);
-		vkDestroySurfaceKHR(instance_, surface_, nullptr);
-		surface_ = VK_NULL_HANDLE;
-	}
-
-	INFO_LOG(Log::G3D, "Creating Vulkan surface for window (winsys=%s data1=%p data2=%p)", WindowSystemToString(winsys_), winsysData1_, winsysData2_);
-
-		VkResult retval = VK_SUCCESS;
-
-	switch (winsys_) {
-#ifdef _WIN32
-	case WINDOWSYSTEM_WIN32:
-	{
-		VkWin32SurfaceCreateInfoKHR win32{ VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR };
-		win32.flags = 0;
-		win32.hinstance = (HINSTANCE)winsysData1_;
-		win32.hwnd = (HWND)winsysData2_;
-		retval = vkCreateWin32SurfaceKHR(instance_, &win32, nullptr, &surface_);
-		break;
-	}
-#endif
-#if defined(__ANDROID__)
-	case WINDOWSYSTEM_ANDROID:
-	{
-		ANativeWindow *wnd = (ANativeWindow *)winsysData1_;
-		VkAndroidSurfaceCreateInfoKHR android{ VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR };
-		android.flags = 0;
-		android.window = wnd;
-		retval = vkCreateAndroidSurfaceKHR(instance_, &android, nullptr, &surface_);
-		break;
-	}
-#endif
-#if defined(VK_USE_PLATFORM_METAL_EXT)
-	case WINDOWSYSTEM_METAL_EXT:
-	{
-		VkMetalSurfaceCreateInfoEXT metal{ VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT };
-		metal.flags = 0;
-		metal.pLayer = winsysData1_;
-		metal.pNext = winsysData2_;
-		retval = vkCreateMetalSurfaceEXT(instance_, &metal, nullptr, &surface_);
-		break;
-	}
-#endif
-#if defined(VK_USE_PLATFORM_XLIB_KHR)
-	case WINDOWSYSTEM_XLIB:
-	{
-		VkXlibSurfaceCreateInfoKHR xlib{ VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR };
-		xlib.flags = 0;
-		xlib.dpy = (Display *)winsysData1_;
-		xlib.window = (Window)winsysData2_;
-		retval = vkCreateXlibSurfaceKHR(instance_, &xlib, nullptr, &surface_);
-		break;
-	}
-#endif
-#if defined(VK_USE_PLATFORM_XCB_KHR)
-	case WINDOWSYSTEM_XCB:
-	{
-		VkXCBSurfaceCreateInfoKHR xcb{ VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR };
-		xcb.flags = 0;
-		xcb.connection = (Connection *)winsysData1_;
-		xcb.window = (Window)(uintptr_t)winsysData2_;
-		retval = vkCreateXcbSurfaceKHR(instance_, &xcb, nullptr, &surface_);
-		break;
-	}
-#endif
-#if defined(VK_USE_PLATFORM_WAYLAND_KHR)
-	case WINDOWSYSTEM_WAYLAND:
-	{
-		VkWaylandSurfaceCreateInfoKHR wayland{ VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR };
-		wayland.flags = 0;
-		wayland.display = (wl_display *)winsysData1_;
-		wayland.surface = (wl_surface *)winsysData2_;
-		retval = vkCreateWaylandSurfaceKHR(instance_, &wayland, nullptr, &surface_);
-		break;
-	}
-#endif
-#if defined(VK_USE_PLATFORM_DISPLAY_KHR)
-	case WINDOWSYSTEM_DISPLAY:
-	{
-		VkDisplaySurfaceCreateInfoKHR display{ VK_STRUCTURE_TYPE_DISPLAY_SURFACE_CREATE_INFO_KHR };
-		display.flags = 0;
-		retval = vkCreateDisplayPlaneSurfaceKHR(instance_, &display, nullptr, &surface_);
-		break;
-	}
-#endif
-
-	default:
-		return VK_ERROR_INITIALIZATION_FAILED;
-	}
-
-	if (retval != VK_SUCCESS) {
-		init_error_ = StringFromFormat("Failed to create a Vulkan surface for window system %s: %s", WindowSystemToString(winsys_), VulkanResultToString(retval));
-		ERROR_LOG(Log::G3D, "%s", init_error_.c_str());
-		return retval;
-	}
-
-	if (!ChooseQueue()) {
-		init_error_ = "Failed to find a Vulkan queue and surface format that can present to the window";
-		ERROR_LOG(Log::G3D, "%s", init_error_.c_str());
-		return VK_ERROR_INITIALIZATION_FAILED;
-	}
-
-	// Query presentation modes. We need to know which ones are available for InitSwapchain().
-	availablePresentModes_.clear();
-	uint32_t presentModeCount = 0;
-	VkResult res = vkGetPhysicalDeviceSurfacePresentModesKHR(physical_devices_[physical_device_], surface_, &presentModeCount, nullptr);
-	_dbg_assert_(res == VK_SUCCESS);
-	if (res == VK_SUCCESS) {
-		availablePresentModes_.resize(presentModeCount);
-		res = vkGetPhysicalDeviceSurfacePresentModesKHR(physical_devices_[physical_device_], surface_, &presentModeCount, availablePresentModes_.data());
-		_dbg_assert_(res == VK_SUCCESS);
-	}
-	if (res != VK_SUCCESS || availablePresentModes_.empty()) {
-		// Should be impossible - the spec guarantees at least FIFO for any surface we could create.
-		availablePresentModes_.clear();
-		init_error_ = StringFromFormat("Failed to enumerate Vulkan present modes: %s (count %d)", VulkanResultToString(res), (int)presentModeCount);
-		ERROR_LOG(Log::G3D, "%s", init_error_.c_str());
-		return res != VK_SUCCESS ? res : VK_ERROR_INITIALIZATION_FAILED;
-	}
-	return VK_SUCCESS;
-}
-
-bool VulkanContext::ChooseQueue() {
-	// Iterate over each queue to learn whether it supports presenting:
-	VkBool32 *supportsPresent = new VkBool32[queue_count];
-	for (uint32_t i = 0; i < queue_count; i++) {
-		vkGetPhysicalDeviceSurfaceSupportKHR(physical_devices_[physical_device_], i, surface_, &supportsPresent[i]);
-	}
-
-	// Search for a graphics queue and a present queue in the array of queue
-	// families, try to find one that supports both
-	uint32_t graphicsQueueNodeIndex = UINT32_MAX;
-	uint32_t presentQueueNodeIndex = UINT32_MAX;
-	for (uint32_t i = 0; i < queue_count; i++) {
-		if ((queueFamilyProperties_[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0) {
-			if (graphicsQueueNodeIndex == UINT32_MAX) {
-				graphicsQueueNodeIndex = i;
-			}
-
-			if (supportsPresent[i] == VK_TRUE) {
-				graphicsQueueNodeIndex = i;
-				presentQueueNodeIndex = i;
-				break;
-			}
-		}
-	}
-	if (presentQueueNodeIndex == UINT32_MAX) {
-		// If didn't find a queue that supports both graphics and present, then
-		// find a separate present queue. NOTE: We don't actually currently support this arrangement!
-		for (uint32_t i = 0; i < queue_count; ++i) {
-			if (supportsPresent[i] == VK_TRUE) {
-				presentQueueNodeIndex = i;
-				break;
-			}
-		}
-	}
-	delete[] supportsPresent;
-
-	// Generate error if could not find both a graphics and a present queue
-	if (graphicsQueueNodeIndex == UINT32_MAX || presentQueueNodeIndex == UINT32_MAX) {
-		ERROR_LOG(Log::G3D, "Could not find a graphics and a present queue");
-		return false;
-	}
-
-	graphics_queue_family_index_ = graphicsQueueNodeIndex;
-
-	// Get the list of VkFormats that are supported:
-	uint32_t formatCount = 0;
-	VkResult res = vkGetPhysicalDeviceSurfaceFormatsKHR(physical_devices_[physical_device_], surface_, &formatCount, nullptr);
-	if (res != VK_SUCCESS) {
-		return false;
-	}
-
-	surfFormats_.resize(formatCount);
-	res = vkGetPhysicalDeviceSurfaceFormatsKHR(physical_devices_[physical_device_], surface_, &formatCount, surfFormats_.data());
-	_dbg_assert_(res == VK_SUCCESS);
-	if (res != VK_SUCCESS) {
-		return false;
-	}
-	// If the format list includes just one entry of VK_FORMAT_UNDEFINED,
-	// the surface has no preferred format.  Otherwise, at least one
-	// supported format will be returned.
-	if (formatCount == 0 || (formatCount == 1 && surfFormats_[0].format == VK_FORMAT_UNDEFINED)) {
-		INFO_LOG(Log::G3D, "swapchain_format: Falling back to B8G8R8A8_UNORM");
-		swapchainFormat_ = VK_FORMAT_B8G8R8A8_UNORM;
-	} else {
-		swapchainFormat_ = VK_FORMAT_UNDEFINED;
-		for (uint32_t i = 0; i < formatCount; ++i) {
-			if (surfFormats_[i].colorSpace != VK_COLORSPACE_SRGB_NONLINEAR_KHR) {
-				continue;
-			}
-			if (surfFormats_[i].format == VK_FORMAT_B8G8R8A8_UNORM || surfFormats_[i].format == VK_FORMAT_R8G8B8A8_UNORM) {
-				swapchainFormat_ = surfFormats_[i].format;
-				break;
-			}
-		}
-		if (swapchainFormat_ == VK_FORMAT_UNDEFINED) {
-			// Okay, take the first one then.
-			swapchainFormat_ = surfFormats_[0].format;
-		}
-		INFO_LOG(Log::G3D, "swapchain_format: %s (%d) (/%d)", VulkanFormatToString(swapchainFormat_), (int)swapchainFormat_, formatCount);
-	}
-
-	vkGetDeviceQueue(device_, graphics_queue_family_index_, 0, &gfx_queue_);
-	return true;
-}
-
 bool VulkanContext::ChooseGraphicsQueueWithoutSurface() {
 	uint32_t graphicsQueueNodeIndex = UINT32_MAX;
 	for (uint32_t i = 0; i < queue_count; i++) {
@@ -1174,195 +563,6 @@ bool VulkanContext::ChooseGraphicsQueueWithoutSurface() {
 	}
 	graphics_queue_family_index_ = graphicsQueueNodeIndex;
 	vkGetDeviceQueue(device_, graphics_queue_family_index_, 0, &gfx_queue_);
-	return true;
-}
-
-int clamp(int x, int a, int b) {
-	if (x < a)
-		return a;
-	if (x > b)
-		return b;
-	return x;
-}
-
-static std::string surface_transforms_to_string(VkSurfaceTransformFlagsKHR transformFlags) {
-	std::string str;
-	if (transformFlags & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) str += "IDENTITY ";
-	if (transformFlags & VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR) str += "ROTATE_90 ";
-	if (transformFlags & VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR) str += "ROTATE_180 ";
-	if (transformFlags & VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR) str += "ROTATE_270 ";
-	if (transformFlags & VK_SURFACE_TRANSFORM_HORIZONTAL_MIRROR_BIT_KHR) str += "HMIRROR ";
-	if (transformFlags & VK_SURFACE_TRANSFORM_HORIZONTAL_MIRROR_ROTATE_90_BIT_KHR) str += "HMIRROR_90 ";
-	if (transformFlags & VK_SURFACE_TRANSFORM_HORIZONTAL_MIRROR_ROTATE_180_BIT_KHR) str += "HMIRROR_180 ";
-	if (transformFlags & VK_SURFACE_TRANSFORM_HORIZONTAL_MIRROR_ROTATE_270_BIT_KHR) str += "HMIRROR_270 ";
-	if (transformFlags & VK_SURFACE_TRANSFORM_INHERIT_BIT_KHR) str += "INHERIT ";
-	return str;
-}
-
-bool VulkanContext::InitSwapchain(VkPresentModeKHR desiredPresentMode) {
-	if (!surface_) {
-		ERROR_LOG(Log::G3D, "VK: No surface, can't create swapchain");
-		return false;
-	}
-
-	if (swapchain_) {
-		INFO_LOG(Log::G3D, "Swapchain already exists, recreating...");
-	}
-
-	VkResult res = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_devices_[physical_device_], surface_, &surfCapabilities_);
-	if (res == VK_ERROR_SURFACE_LOST_KHR) {
-		// Not much to do.
-		ERROR_LOG(Log::G3D, "VK: Surface lost in InitSwapchain");
-		return false;
-	}
-
-	if (surfCapabilities_.maxImageExtent.width == 0 || surfCapabilities_.maxImageExtent.height == 0) {
-		WARN_LOG(Log::G3D, "Max image extent is 0 - app is probably minimized. Faking having a swapchain.");
-		swapChainExtent_ = {};  // makes it so querying width/height returns 0.
-		// We pretend to have a swapchain initialized - though we won't actually render to it.
-		swapchainInited_ = true;
-		return true;
-	}
-
-	VkExtent2D currentExtent{ surfCapabilities_.currentExtent };
-
-	INFO_LOG(Log::G3D, "surfCapabilities_.current: %dx%d", currentExtent.width, currentExtent.height);
-
-	// https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkSurfaceCapabilitiesKHR.html
-	// currentExtent is the current width and height of the surface, or the special value (0xFFFFFFFF, 0xFFFFFFFF) indicating that the surface size will be determined by the extent of a swapchain targeting the surface.
-	if (currentExtent.width == 0xFFFFFFFFu || currentExtent.height == 0xFFFFFFFFu
-		#if PPSSPP_PLATFORM(IOS)
-		|| currentExtent.width == 0 || currentExtent.height == 0
-		#endif
-	) {
-		ERROR_LOG(Log::G3D, "using cbGetDrawSize_ to resolve surface size");
-		_dbg_assert_((bool)cbGetDrawSize_);
-		if (cbGetDrawSize_) {
-			currentExtent = cbGetDrawSize_();
-		}
-	}
-
-	swapChainExtent_.width = clamp(currentExtent.width, surfCapabilities_.minImageExtent.width, surfCapabilities_.maxImageExtent.width);
-	swapChainExtent_.height = clamp(currentExtent.height, surfCapabilities_.minImageExtent.height, surfCapabilities_.maxImageExtent.height);
-
-	INFO_LOG(Log::G3D, "surfCapabilities_.current after clamp: %dx%d min: %dx%d max: %dx%d computed: %dx%d cbdraw",
-		currentExtent.width, currentExtent.height,
-		surfCapabilities_.minImageExtent.width, surfCapabilities_.minImageExtent.height,
-		surfCapabilities_.maxImageExtent.width, surfCapabilities_.maxImageExtent.height,
-		swapChainExtent_.width, swapChainExtent_.height);
-
-	// TODO: Find a better way to specify the prioritized present mode while being able
-	// to fall back in a sensible way.
-	VkPresentModeKHR swapchainPresentMode = VK_PRESENT_MODE_MAX_ENUM_KHR;
-	// Kind of silly logic now, but at least it performs a final sanity check of the chosen value.
-	for (size_t i = 0; i < availablePresentModes_.size(); i++) {
-		bool match = availablePresentModes_[i] == desiredPresentMode;
-		// Default to the first present mode from the list.
-		if (match || swapchainPresentMode == VK_PRESENT_MODE_MAX_ENUM_KHR) {
-			swapchainPresentMode = availablePresentModes_[i];
-		}
-		if (match) {
-			break;
-		}
-	}
-	// Determine the number of VkImage's to use in the swap chain (we desire to
-	// own only 1 image at a time, besides the images being displayed and
-	// queued for display):
-	uint32_t desiredNumberOfSwapChainImages = surfCapabilities_.minImageCount + 1;
-	if ((surfCapabilities_.maxImageCount > 0) &&
-		(desiredNumberOfSwapChainImages > surfCapabilities_.maxImageCount)) {
-		// Application must settle for fewer images than desired:
-		desiredNumberOfSwapChainImages = surfCapabilities_.maxImageCount;
-	}
-
-	std::string modes = "";
-	for (size_t i = 0; i < availablePresentModes_.size(); i++) {
-		modes += VulkanPresentModeToString(availablePresentModes_[i]);
-		if (i != availablePresentModes_.size() - 1) {
-			modes += ", ";
-		}
-	}
-
-	INFO_LOG(Log::G3D, "Supported present modes: %s. Chosen present mode: %d (%s). numSwapChainImages: %d (max: %d)",
-		modes.c_str(), swapchainPresentMode, VulkanPresentModeToString(swapchainPresentMode),
-		desiredNumberOfSwapChainImages, surfCapabilities_.maxImageCount);
-
-	// The OS rotates the picture, if it has to be.
-	const VkSurfaceTransformFlagBitsKHR preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
-	std::string supportedTransforms = surface_transforms_to_string(surfCapabilities_.supportedTransforms);
-	std::string currentTransform = surface_transforms_to_string(surfCapabilities_.currentTransform);
-
-	// Only log transforms if relevant.
-	if (surfCapabilities_.supportedTransforms != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) {
-		std::string preTransformStr = surface_transforms_to_string(preTransform);
-		INFO_LOG(Log::G3D, "Transform supported: %s current: %s chosen: %s", supportedTransforms.c_str(), currentTransform.c_str(), preTransformStr.c_str());
-	}
-
-	if (physicalDeviceProperties_[physical_device_].properties.vendorID == VULKAN_VENDOR_IMGTEC) {
-		u32 driverVersion = physicalDeviceProperties_[physical_device_].properties.driverVersion;
-		// Cutoff the hack at driver version 1.386.1368 (0x00582558, see issue #15773).
-		if (driverVersion < 0x00582558) {
-			INFO_LOG(Log::G3D, "Applying PowerVR hack (rounding off the width!) driverVersion=%08x", driverVersion);
-			// Swap chain width hack to avoid issue #11743 (PowerVR driver bug).
-			// To keep the size consistent even with pretransform, do this after the swap. Should be fine.
-			// This is fixed in newer PowerVR drivers but I don't know the cutoff.
-			swapChainExtent_.width &= ~31;
-
-			// TODO: Also modify display_xres/display_yres appropriately for scissors to match.
-			// This will get a bit messy. Ideally we should remove that logic from app-android.cpp
-			// and move it here, but the OpenGL code still needs it.
-		} else {
-			INFO_LOG(Log::G3D, "PowerVR driver version new enough (%08x), not applying swapchain width hack", driverVersion);
-		}
-	}
-
-	VkSwapchainKHR oldSwapchain = swapchain_;
-
-	VkSwapchainCreateInfoKHR swap_chain_info{ VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR };
-	swap_chain_info.surface = surface_;
-	swap_chain_info.minImageCount = desiredNumberOfSwapChainImages;
-	swap_chain_info.imageFormat = swapchainFormat_;
-	swap_chain_info.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
-	swap_chain_info.imageExtent.width = swapChainExtent_.width;
-	swap_chain_info.imageExtent.height = swapChainExtent_.height;
-	swap_chain_info.preTransform = preTransform;
-	swap_chain_info.imageArrayLayers = 1;
-	swap_chain_info.presentMode = swapchainPresentMode;
-	swap_chain_info.oldSwapchain = swapchain_;
-	swap_chain_info.clipped = true;
-	swap_chain_info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-
-	presentMode_ = swapchainPresentMode;
-
-	// We don't support screenshots on Android if TRANSFER_SRC usage flag is not supported.
-	if (surfCapabilities_.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) {
-		swap_chain_info.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-	}
-
-	swap_chain_info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-	swap_chain_info.queueFamilyIndexCount = 0;
-	swap_chain_info.pQueueFamilyIndices = NULL;
-	// OPAQUE is not supported everywhere.
-	if (surfCapabilities_.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) {
-		swap_chain_info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-	} else {
-		// This should be supported anywhere, and is the only thing supported on the SHIELD TV, for example.
-		swap_chain_info.compositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
-	}
-
-
-	res = vkCreateSwapchainKHR(device_, &swap_chain_info, NULL, &swapchain_);
-	if (res != VK_SUCCESS) {
-		ERROR_LOG(Log::G3D, "vkCreateSwapchainKHR failed! %s", VulkanResultToString(res));
-		return false;
-	}
-	INFO_LOG(Log::G3D, "Created swapchain: %dx%d %s", swap_chain_info.imageExtent.width, swap_chain_info.imageExtent.height, (surfCapabilities_.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ? "(TRANSFER_SRC_BIT supported)" : "");
-	swapchainInited_ = true;
-
-	if (oldSwapchain != VK_NULL_HANDLE) {
-		vkDestroySwapchainKHR(device_, oldSwapchain, nullptr);
-		INFO_LOG(Log::G3D, "Destroyed old swapchain.");
-	}
 	return true;
 }
 
@@ -1382,12 +582,6 @@ void VulkanContext::PerformPendingDeletes() {
 }
 
 void VulkanContext::DestroyDevice() {
-	if (swapchain_) {
-		ERROR_LOG(Log::G3D, "DestroyDevice: Swapchain should have been destroyed.");
-	}
-	if (surface_) {
-		ERROR_LOG(Log::G3D, "DestroyDevice: Surface should have been destroyed.");
-	}
 
 	INFO_LOG(Log::G3D, "VulkanContext::DestroyDevice (performing deletes)");
 	PerformPendingDeletes();
@@ -1403,20 +597,11 @@ void VulkanContext::DestroyDevice() {
 	device_ = nullptr;
 }
 
-bool VulkanContext::CreateShaderModule(const std::vector<uint32_t> &spirv, VkShaderModule *shaderModule, const char *tag) {
+bool VulkanContext::CreateShaderModule(const std::vector<uint32_t> &spirv, VkShaderModule *shaderModule) {
 	VkShaderModuleCreateInfo sm{ VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
 	sm.pCode = spirv.data();
 	sm.codeSize = spirv.size() * sizeof(uint32_t);
-	sm.flags = 0;
-	VkResult result = vkCreateShaderModule(device_, &sm, nullptr, shaderModule);
-	if (tag) {
-		SetDebugName(*shaderModule, VK_OBJECT_TYPE_SHADER_MODULE, tag);
-	}
-	if (result != VK_SUCCESS) {
-		return false;
-	} else {
-		return true;
-	}
+	return vkCreateShaderModule(device_, &sm, nullptr, shaderModule) == VK_SUCCESS;
 }
 
 // Compile a given string containing GLSL into SPV for use by VK
@@ -1604,6 +789,17 @@ bool SPIRVCache::Write(FILE *f, bool onlyUsed) {
 	if (ok) {
 		}
 	return ok;
+}
+
+bool LookupBuiltinVulkanShader(VkShaderStageFlagBits stage, const char *source, std::vector<uint32_t> &spirv) {
+	builtin_shader_match_t match;
+	if (!builtin_shader_find(stage, source, &match))
+		return false;
+	spirv.resize(match.words + 1);
+	if (!builtin_shader_read(&match, spirv.data()))
+		return false;
+	spirv.resize(match.words);
+	return true;
 }
 
 bool GLSLtoSPV(const VkShaderStageFlagBits shader_type, const char *sourceCode, GLSLVariant variant,
@@ -1839,33 +1035,6 @@ bool IsHashMaliDriverVersion(const VkPhysicalDeviceProperties &props) {
 	return false;
 }
 
-// From Sascha's code
-std::string FormatDriverVersion(const VkPhysicalDeviceProperties &props) {
-	if (props.vendorID == VULKAN_VENDOR_NVIDIA) {
-		// For whatever reason, NVIDIA has their own scheme.
-		// 10 bits = major version (up to r1023)
-		// 8 bits = minor version (up to 255)
-		// 8 bits = secondary branch version/build version (up to 255)
-		// 6 bits = tertiary branch/build version (up to 63)
-		uint32_t major = (props.driverVersion >> 22) & 0x3ff;
-		uint32_t minor = (props.driverVersion >> 14) & 0x0ff;
-		uint32_t secondaryBranch = (props.driverVersion >> 6) & 0x0ff;
-		uint32_t tertiaryBranch = (props.driverVersion) & 0x003f;
-		return StringFromFormat("%d.%d.%d.%d", major, minor, secondaryBranch, tertiaryBranch);
-	} else if (props.vendorID == VULKAN_VENDOR_ARM) {
-		// ARM used to just put a hash here. No point in splitting it up.
-		if (IsHashMaliDriverVersion(props)) {
-			return StringFromFormat("(hash) %08x", props.driverVersion);
-		}
-	}
-	// Qualcomm has an inscrutable versioning scheme. Let's just display it as normal.
-	// Standard scheme, use the standard macros.
-	uint32_t major = VK_VERSION_MAJOR(props.driverVersion);
-	uint32_t minor = VK_VERSION_MINOR(props.driverVersion);
-	uint32_t branch = VK_VERSION_PATCH(props.driverVersion);
-	return StringFromFormat("%d.%d.%d (%08x)", major, minor, branch, props.driverVersion);
-}
-
 std::string FormatAPIVersion(u32 version) {
 	return StringFromFormat("%d.%d.%d", VK_API_VERSION_MAJOR(version), VK_API_VERSION_MINOR(version), VK_API_VERSION_PATCH(version));
 }
@@ -1907,28 +1076,5 @@ const char *VulkanFormatToString(VkFormat format) {
 	case VK_FORMAT_UNDEFINED: return "UNDEFINED (BAD!)";
 
 	default: return "(format not added to string list)";
-	}
-}
-
-// I miss Rust where this is automatic :(
-const char *VulkanColorSpaceToString(VkColorSpaceKHR colorSpace) {
-	switch (colorSpace) {
-	case VK_COLOR_SPACE_SRGB_NONLINEAR_KHR: return "SRGB_NONLINEAR";
-	case VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT: return "DISPLAY_P3_NONLINEAR";
-	case VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT: return "EXTENDED_SRGB_LINEAR";
-	case VK_COLOR_SPACE_DISPLAY_P3_LINEAR_EXT: return "DISPLAY_P3_LINEAR";
-	case VK_COLOR_SPACE_DCI_P3_NONLINEAR_EXT: return "DCI_P3_NONLINEAR";
-	case VK_COLOR_SPACE_BT709_LINEAR_EXT: return "BT709_LINEAR";
-	case VK_COLOR_SPACE_BT709_NONLINEAR_EXT: return "BT709_NONLINEAR";
-	case VK_COLOR_SPACE_BT2020_LINEAR_EXT: return "BT2020_LINEAR";
-	case VK_COLOR_SPACE_HDR10_ST2084_EXT: return "HDR10_ST2084";
-	case VK_COLOR_SPACE_DOLBYVISION_EXT: return "DOLBYVISION";
-	case VK_COLOR_SPACE_HDR10_HLG_EXT: return "HDR10_HLG";
-	case VK_COLOR_SPACE_ADOBERGB_LINEAR_EXT: return "ADOBERGB_LINEAR";
-	case VK_COLOR_SPACE_ADOBERGB_NONLINEAR_EXT: return "ADOBERGB_NONLINEAR";
-	case VK_COLOR_SPACE_PASS_THROUGH_EXT: return "PASS_THROUGH";
-	case VK_COLOR_SPACE_EXTENDED_SRGB_NONLINEAR_EXT: return "EXTENDED_SRGB_NONLINEAR";
-	case VK_COLOR_SPACE_DISPLAY_NATIVE_AMD: return "DISPLAY_NATIVE_AMD";
-	default: return "(unknown)";
 	}
 }

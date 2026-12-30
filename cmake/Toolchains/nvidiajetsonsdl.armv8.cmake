@@ -14,4 +14,3 @@ set(CMAKE_ASM_FLAGS "${CMAKE_ASM_FLAGS} ${ARCH_FLAGS}" CACHE STRING "" FORCE)
 set (CMAKE_EXE_LINKER_FLAGS "-Wl,-rpath,/usr/lib/aarch64-linux-gnu/tegra" CACHE STRING "" FORCE)
 
 set(OPENGL_LIBRARIES  /usr/lib/aarch64-linux-gnu/tegra/libGLX_nvidia.so.0)
-set(USING_X11_VULKAN ON CACHE BOOL "" FORCE)

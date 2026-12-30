@@ -14,8 +14,6 @@
 #include "Common/GPU/Vulkan/VulkanRenderManager.h"
 #include "Common/GPU/Vulkan/VulkanQueueRunner.h"
 
-using namespace PPSSPP_VK;
-
 u32 VulkanPipeline::GetVariantsBitmask() const {
 	return pipeline->GetVariantsBitmask();
 }
@@ -265,7 +263,6 @@ static VulkanPipeline *CreateVulkanPipeline(VulkanRenderManager *renderManager, 
 		ChainStruct(rs, &desc->rs_provoking);
 		desc->rs_provoking.provokingVertexMode = VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT;
 	}
-
 
 	_dbg_assert_(key.topology != VK_PRIMITIVE_TOPOLOGY_POINT_LIST);
 	_dbg_assert_(key.topology != VK_PRIMITIVE_TOPOLOGY_LINE_LIST);

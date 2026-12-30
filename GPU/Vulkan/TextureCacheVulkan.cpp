@@ -31,7 +31,6 @@
 #include "Common/GPU/Vulkan/VulkanContext.h"
 #include "Common/GPU/Vulkan/VulkanImage.h"
 #include "Common/GPU/Vulkan/VulkanMemory.h"
-#include "Common/GPU/Vulkan/BuiltinVulkanShaders.h"
 
 #include "Core/Config.h"
 
@@ -47,8 +46,6 @@
 #include "GPU/Vulkan/FramebufferManagerVulkan.h"
 #include "GPU/Vulkan/ShaderManagerVulkan.h"
 #include "GPU/Vulkan/DrawEngineVulkan.h"
-
-using namespace PPSSPP_VK;
 
 static VkShaderModule LoadTextureShaderModule(VulkanContext *vulkan, const char *path, const char *source, std::string *error) {
 	std::vector<uint32_t> words;
@@ -69,7 +66,7 @@ static VkShaderModule LoadTextureShaderModule(VulkanContext *vulkan, const char 
 		}
 	}
 	VkShaderModule module = VK_NULL_HANDLE;
-	if (!vulkan->CreateShaderModule(words, &module, "texture_scaler")) {
+	if (!vulkan->CreateShaderModule(words, &module)) {
 		*error = "Failed to create precompiled texture shader";
 	}
 	return module;
@@ -629,26 +626,26 @@ void TextureCacheVulkan::BindAsClutTexture(Draw::Texture *tex, bool smooth) {
 	drawEngine_->SetDepalTexture(clutTexture, smooth);
 }
 
-static Draw::DataFormat FromVulkanFormat(VkFormat fmt) {
+static DataFormat FromVulkanFormat(VkFormat fmt) {
 	switch (fmt) {
-	case VULKAN_8888_FORMAT: default: return Draw::DataFormat::R8G8B8A8_UNORM;
+	case VULKAN_8888_FORMAT: default: return DATA_FORMAT_R8G8B8A8_UNORM;
 	}
 }
 
-static VkFormat ToVulkanFormat(Draw::DataFormat fmt) {
+static VkFormat ToVulkanFormat(DataFormat fmt) {
 	switch (fmt) {
-	case Draw::DataFormat::BC1_RGBA_UNORM_BLOCK: return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
-	case Draw::DataFormat::BC2_UNORM_BLOCK: return VK_FORMAT_BC2_UNORM_BLOCK;
-	case Draw::DataFormat::BC3_UNORM_BLOCK: return VK_FORMAT_BC3_UNORM_BLOCK;
-	case Draw::DataFormat::BC4_UNORM_BLOCK: return VK_FORMAT_BC4_UNORM_BLOCK;
-	case Draw::DataFormat::BC5_UNORM_BLOCK: return VK_FORMAT_BC5_UNORM_BLOCK;
-	case Draw::DataFormat::BC7_UNORM_BLOCK: return VK_FORMAT_BC7_UNORM_BLOCK;
-	case Draw::DataFormat::ASTC_4x4_UNORM_BLOCK: return VK_FORMAT_ASTC_4x4_UNORM_BLOCK;
-	case Draw::DataFormat::ETC2_R8G8B8_UNORM_BLOCK: return VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK;
-	case Draw::DataFormat::ETC2_R8G8B8A1_UNORM_BLOCK: return VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK;
-	case Draw::DataFormat::ETC2_R8G8B8A8_UNORM_BLOCK: return VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
+	case DATA_FORMAT_BC1_RGBA_UNORM_BLOCK: return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+	case DATA_FORMAT_BC2_UNORM_BLOCK: return VK_FORMAT_BC2_UNORM_BLOCK;
+	case DATA_FORMAT_BC3_UNORM_BLOCK: return VK_FORMAT_BC3_UNORM_BLOCK;
+	case DATA_FORMAT_BC4_UNORM_BLOCK: return VK_FORMAT_BC4_UNORM_BLOCK;
+	case DATA_FORMAT_BC5_UNORM_BLOCK: return VK_FORMAT_BC5_UNORM_BLOCK;
+	case DATA_FORMAT_BC7_UNORM_BLOCK: return VK_FORMAT_BC7_UNORM_BLOCK;
+	case DATA_FORMAT_ASTC_4x4_UNORM_BLOCK: return VK_FORMAT_ASTC_4x4_UNORM_BLOCK;
+	case DATA_FORMAT_ETC2_R8G8B8_UNORM_BLOCK: return VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK;
+	case DATA_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK: return VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK;
+	case DATA_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK: return VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
 
-	case Draw::DataFormat::R8G8B8A8_UNORM: return VULKAN_8888_FORMAT;
+	case DATA_FORMAT_R8G8B8A8_UNORM: return VULKAN_8888_FORMAT;
 	default: return VULKAN_8888_FORMAT;
 	}
 }
@@ -683,7 +680,7 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 	// We don't generate mipmaps for 512x512 textures because they're almost exclusively used for menu backgrounds
 	// and similar, which don't really need it.
 	// Also, if using replacements, check that we really can generate mips for this format - that's not possible for compressed ones.
-	if (g_Config.iTexFiltering == TEX_FILTER_AUTO_MAX_QUALITY && plan.w <= 256 && plan.h <= 256 && (!plan.doReplace || ReplacedDataFormat(plan.replaced) == Draw::DataFormat::R8G8B8A8_UNORM)) {
+	if (g_Config.iTexFiltering == TEX_FILTER_AUTO_MAX_QUALITY && plan.w <= 256 && plan.h <= 256 && (!plan.doReplace || ReplacedDataFormat(plan.replaced) == DATA_FORMAT_R8G8B8A8_UNORM)) {
 		// Boost the number of mipmaps.
 		if (plan.maxPossibleLevels > plan.levelsToCreate) { // TODO: Should check against levelsToLoad, no?
 			// We have to generate mips with a shader. This requires decoding to R8G8B8A8_UNORM format to avoid extra complications.
@@ -699,8 +696,8 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 	bool bcFormat = false;
 	int bcAlign = 0;
 	if (plan.doReplace) {
-		Draw::DataFormat fmt = ReplacedDataFormat(plan.replaced);
-		bcFormat = Draw::DataFormatIsBlockCompressed(fmt, &bcAlign);
+		DataFormat fmt = ReplacedDataFormat(plan.replaced);
+		bcFormat = DataFormatIsBlockCompressed(fmt, &bcAlign);
 		actualFmt = ToVulkanFormat(fmt);
 	}
 
@@ -958,7 +955,6 @@ void TextureCacheVulkan::LoadVulkanTextureLevel(TexCacheEntry &entry, uint8_t *w
 	GEPaletteFormat clutformat = gstate_clut_palette_format();
 	u32 texaddr = gstate_texture_address(level);
 
-
 	int bufw = GetTextureBufw(level, texaddr, tfmt);
 	int bpp = VkFormatBytesPerPixel(dstFmt);
 
@@ -986,29 +982,8 @@ void TextureCacheVulkan::LoadVulkanTextureLevel(TexCacheEntry &entry, uint8_t *w
 	TextureAlpha alphaResult = DecodeTextureLevel((u8 *)pixelData, decPitch, tfmt, clutformat, texaddr, level, bufw, texDecFlags);
 	entry.SetAlphaStatus(alphaResult, level);
 
-	if (scaleFactor > 1) {
-		u32 fmt = dstFmt;
-		// CPU scaling reads from the destination buffer so we want cached RAM.
-		size_t allocBytes = w * scaleFactor * h * scaleFactor * 4;
-		uint8_t *scaleBuf = (uint8_t *)AllocateAlignedMemory(allocBytes, 16);
-
-		scaler_.ScaleAlways((u32 *)scaleBuf, pixelData, w, h, &w, &h, scaleFactor);
-		pixelData = (u32 *)writePtr;
-
-		// We always end up at 8888.  Other parts assume this.
-		bpp = sizeof(u32);
-		decPitch = w * bpp;
-
-		if (decPitch != rowPitch) {
-			for (int y = 0; y < h; ++y) {
-				memcpy(writePtr + rowPitch * y, scaleBuf + decPitch * y, w * bpp);
-			}
-			decPitch = rowPitch;
-		} else {
-			memcpy(writePtr, scaleBuf, w * h * 4);
-		}
-		FreeAlignedMemory(scaleBuf);
-	}
+	if (scaleFactor > 1)
+		texture_scaler_scale(&scaler_, writePtr, rowPitch, pixelData, w, h, scaleFactor);
 }
 
 void TextureCacheVulkan::BoundFramebufferTexture() {

@@ -7,8 +7,6 @@
 #include "Common/GPU/Vulkan/VulkanBarrier.h"
 #include "Common/StringUtils.h"
 
-using namespace PPSSPP_VK;
-
 VulkanTexture::VulkanTexture(VulkanContext *vulkan, const char *tag)
 	: vulkan_(vulkan) {
 	truncate_cpy(tag_, tag);
@@ -83,11 +81,6 @@ bool VulkanTexture::CreateDirect(int w, int h, int depth, int numMips, VkFormat 
 		image_create_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 	}
 
-	// The graphics debugger always "needs" TRANSFER_SRC but in practice doesn't matter - 
-	// unless validation is on. So let's only force it on when being validated, for now.
-	if (vulkan_->GetInitFlags() & VulkanInitFlags::VALIDATE) {
-		image_create_info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-	}
 	VkResult res = vk_heap_create_image(vulkan_->Heap(), &image_create_info, VK_HEAP_DEVICE, &image_, &allocation_);
 	if (res != VK_SUCCESS) {
 		ERROR_LOG(Log::G3D, "vk_heap_create_image failed: %s. Destroying image (tag: '%s')", VulkanResultToString(res), tag_);
@@ -96,9 +89,6 @@ bool VulkanTexture::CreateDirect(int w, int h, int depth, int numMips, VkFormat 
 		image_ = VK_NULL_HANDLE;
 		return false;
 	}
-
-	// Apply the tag
-	vulkan_->SetDebugName(image_, VK_OBJECT_TYPE_IMAGE, tag_);
 
 	// Write a command to transition the image to the requested layout, if it's not already that layout.
 	// TODO: We may generate mipmaps right after, so can't add to the end of frame batch. Well actually depending
@@ -152,14 +142,12 @@ bool VulkanTexture::CreateDirect(int w, int h, int depth, int numMips, VkFormat 
 		image_ = VK_NULL_HANDLE;
 		return false;
 	}
-	vulkan_->SetDebugName(view_, VK_OBJECT_TYPE_IMAGE_VIEW, tag_);
 
 	// Additionally, create an array view, but only if it's a 2D texture.
 	if (view_info.viewType == VK_IMAGE_VIEW_TYPE_2D) {
 		view_info.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
 		res = vkCreateImageView(vulkan_->GetDevice(), &view_info, NULL, &arrayView_);
 		// Assume that if the above view creation succeeded, so will this.
-		vulkan_->SetDebugName(arrayView_, VK_OBJECT_TYPE_IMAGE_VIEW, tag_);
 	}
 
 	return true;
@@ -319,7 +307,6 @@ VkImageView VulkanTexture::CreateViewForMip(int mip) {
 	view_info.subresourceRange.layerCount = 1;
 	VkImageView view;
 	VkResult res = vkCreateImageView(vulkan_->GetDevice(), &view_info, NULL, &view);
-	vulkan_->SetDebugName(view, VK_OBJECT_TYPE_IMAGE_VIEW, "mipview");
 	return view;
 }
 

@@ -50,25 +50,25 @@ static const D3D11_INPUT_ELEMENT_DESC g_QuadVertexElements[] = {
 
 // NOTE: In the D3D backends, we flip R and B in the shaders, so while these look wrong, they're OK.
 
-static Draw::DataFormat FromD3D11Format(u32 fmt) {
+static DataFormat FromD3D11Format(u32 fmt) {
 	switch (fmt) {
-	case DXGI_FORMAT_B4G4R4A4_UNORM: return Draw::DataFormat::A4R4G4B4_UNORM_PACK16;
-	case DXGI_FORMAT_B5G5R5A1_UNORM: return Draw::DataFormat::A1R5G5B5_UNORM_PACK16;
-	case DXGI_FORMAT_B5G6R5_UNORM: return Draw::DataFormat::R5G6B5_UNORM_PACK16;
-	case DXGI_FORMAT_R8_UNORM: return Draw::DataFormat::R8_UNORM;
-	case DXGI_FORMAT_R8G8B8A8_UNORM: default: return Draw::DataFormat::R8G8B8A8_UNORM;
+	case DXGI_FORMAT_B4G4R4A4_UNORM: return DATA_FORMAT_A4R4G4B4_UNORM_PACK16;
+	case DXGI_FORMAT_B5G5R5A1_UNORM: return DATA_FORMAT_A1R5G5B5_UNORM_PACK16;
+	case DXGI_FORMAT_B5G6R5_UNORM: return DATA_FORMAT_R5G6B5_UNORM_PACK16;
+	case DXGI_FORMAT_R8_UNORM: return DATA_FORMAT_R8_UNORM;
+	case DXGI_FORMAT_R8G8B8A8_UNORM: default: return DATA_FORMAT_R8G8B8A8_UNORM;
 	}
 }
 
-static DXGI_FORMAT ToDXGIFormat(Draw::DataFormat fmt) {
+static DXGI_FORMAT ToDXGIFormat(DataFormat fmt) {
 	switch (fmt) {
-	case Draw::DataFormat::BC1_RGBA_UNORM_BLOCK: return DXGI_FORMAT_BC1_UNORM;
-	case Draw::DataFormat::BC2_UNORM_BLOCK: return DXGI_FORMAT_BC2_UNORM;
-	case Draw::DataFormat::BC3_UNORM_BLOCK: return DXGI_FORMAT_BC3_UNORM;
-	case Draw::DataFormat::BC4_UNORM_BLOCK: return DXGI_FORMAT_BC4_UNORM;
-	case Draw::DataFormat::BC5_UNORM_BLOCK: return DXGI_FORMAT_BC5_UNORM;
-	case Draw::DataFormat::BC7_UNORM_BLOCK: return DXGI_FORMAT_BC7_UNORM;
-	case Draw::DataFormat::R8G8B8A8_UNORM: return DXGI_FORMAT_R8G8B8A8_UNORM;
+	case DATA_FORMAT_BC1_RGBA_UNORM_BLOCK: return DXGI_FORMAT_BC1_UNORM;
+	case DATA_FORMAT_BC2_UNORM_BLOCK: return DXGI_FORMAT_BC2_UNORM;
+	case DATA_FORMAT_BC3_UNORM_BLOCK: return DXGI_FORMAT_BC3_UNORM;
+	case DATA_FORMAT_BC4_UNORM_BLOCK: return DXGI_FORMAT_BC4_UNORM;
+	case DATA_FORMAT_BC5_UNORM_BLOCK: return DXGI_FORMAT_BC5_UNORM;
+	case DATA_FORMAT_BC7_UNORM_BLOCK: return DXGI_FORMAT_BC7_UNORM;
+	case DATA_FORMAT_R8G8B8A8_UNORM: return DXGI_FORMAT_R8G8B8A8_UNORM;
 	default: _dbg_assert_(false); return DXGI_FORMAT_UNKNOWN;
 	}
 }
@@ -287,7 +287,7 @@ void TextureCacheD3D11::BuildTexture(TexCacheEntry *const entry) {
 		levels = plan.depth;
 	}
 
-	Draw::DataFormat texFmt = FromD3D11Format(dstFmt);
+	DataFormat texFmt = FromD3D11Format(dstFmt);
 
 	// Each level's row pitch and size, then one piece of scratch for them all.
 	int levelStride[ARRAY_SIZE(subresData)]{};
@@ -303,11 +303,11 @@ void TextureCacheD3D11::BuildTexture(TexCacheEntry *const entry) {
 		int dataSize;
 		if (plan.doReplace) {
 			int blockSize = 0;
-			if (Draw::DataFormatIsBlockCompressed(ReplacedDataFormat(plan.replaced), &blockSize)) {
+			if (DataFormatIsBlockCompressed(ReplacedDataFormat(plan.replaced), &blockSize)) {
 				stride = ((mipWidth + 3) & ~3) * blockSize / 4;  // Number of blocks * 4 * Size of a block / 4
 				dataSize = plan.replaced->levels[i].full_size;
 			} else {
-				int bpp = (int)Draw::DataFormatSizeInBytes(ReplacedDataFormat(plan.replaced));
+				int bpp = (int)DataFormatSizeInBytes(ReplacedDataFormat(plan.replaced));
 				stride = std::max(mipWidth * bpp, 16);
 				dataSize = stride * mipHeight;
 			}

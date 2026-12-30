@@ -655,7 +655,7 @@ u32 GPUCommonHW::CheckGPUFeatures() const {
 
 u32 GPUCommonHW::CheckGPUFeaturesLate(u32 features) const {
 	// If we already have a 16-bit depth buffer, we don't need to round.
-	bool prefer16 = draw_->GetDeviceCaps().preferredDepthBufferFormat == Draw::DataFormat::D16;
+	bool prefer16 = draw_->GetDeviceCaps().preferredDepthBufferFormat == DATA_FORMAT_D16;
 	if (!prefer16) {
 		if (psp_compat_flags()->PixelDepthRounding) {
 			// Use fragment rounding on where available otherwise.

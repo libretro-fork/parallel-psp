@@ -59,6 +59,12 @@ enum {
 };
 int gpu_replay_run(const char *path);
 void gpu_replay_unload(void);
+/* What that needs of display lists: a new one, with no interrupts for the game, and to let it go on. run is whether the
+ * GPU has something to do then, which is left to the caller. */
+u32 gpu_replay_enqueue(u32 list, u32 stall, bool *run);
+void gpu_replay_update_stall(u32 list, u32 stall, bool *run);
+/* When one is done, -1 if that isn't known */
+s64 gpu_list_ticks(u32 list);
 
 /* Display lists, by their number: what sceGe is made of. The queue goes on after those that let it. The same
  * errors as sceGe's. */

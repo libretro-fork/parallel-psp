@@ -72,18 +72,18 @@ void TextureCacheGLES::Clear(bool delete_them) {
 	TextureCacheCommon::Clear(delete_them);
 }
 
-static Draw::DataFormat getClutDestFormat(GEPaletteFormat format) {
+static DataFormat getClutDestFormat(GEPaletteFormat format) {
 	switch (format) {
 	case GE_CMODE_16BIT_ABGR4444:
-		return Draw::DataFormat::R4G4B4A4_UNORM_PACK16;
+		return DATA_FORMAT_R4G4B4A4_UNORM_PACK16;
 	case GE_CMODE_16BIT_ABGR5551:
-		return Draw::DataFormat::R5G5B5A1_UNORM_PACK16;
+		return DATA_FORMAT_R5G5B5A1_UNORM_PACK16;
 	case GE_CMODE_16BIT_BGR5650:
-		return Draw::DataFormat::R5G6B5_UNORM_PACK16;
+		return DATA_FORMAT_R5G6B5_UNORM_PACK16;
 	case GE_CMODE_32BIT_ABGR8888:
-		return Draw::DataFormat::R8G8B8A8_UNORM;
+		return DATA_FORMAT_R8G8B8A8_UNORM;
 	}
-	return Draw::DataFormat::UNDEFINED;
+	return DATA_FORMAT_UNDEFINED;
 }
 
 static constexpr GLuint MinFiltGL[8] = {
@@ -118,18 +118,18 @@ void TextureCacheGLES::ApplySamplerByKey(const SamplerCacheKey &key) {
 		key.magFilt ? GL_LINEAR : GL_NEAREST, MinFiltGL[minKey], aniso);
 }
 
-static void ConvertColors(void *dstBuf, const void *srcBuf, Draw::DataFormat dstFmt, int numPixels) {
+static void ConvertColors(void *dstBuf, const void *srcBuf, DataFormat dstFmt, int numPixels) {
 	const u32 *src = (const u32 *)srcBuf;
 	u32 *dst = (u32 *)dstBuf;
 	switch (dstFmt) {
-	case Draw::DataFormat::R4G4B4A4_UNORM_PACK16:
+	case DATA_FORMAT_R4G4B4A4_UNORM_PACK16:
 		ConvertRGBA4444ToABGR4444((u16 *)dst, (const u16 *)src, numPixels);
 		break;
 	// Final Fantasy 2 uses this heavily in animated textures.
-	case Draw::DataFormat::R5G5B5A1_UNORM_PACK16:
+	case DATA_FORMAT_R5G5B5A1_UNORM_PACK16:
 		ConvertRGBA5551ToABGR1555((u16 *)dst, (const u16 *)src, numPixels);
 		break;
-	case Draw::DataFormat::R5G6B5_UNORM_PACK16:
+	case DATA_FORMAT_R5G6B5_UNORM_PACK16:
 		ConvertRGB565ToBGR565((u16 *)dst, (const u16 *)src, numPixels);
 		break;
 	default:
@@ -226,15 +226,15 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 	int tw = plan.createW;
 	int th = plan.createH;
 
-	Draw::DataFormat dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate_clut_palette_format());
+	DataFormat dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate_clut_palette_format());
 	if (plan.doReplace) {
 		tw = plan.replaced->levels[plan.baseLevelSrc].full_width;
 		th = plan.replaced->levels[plan.baseLevelSrc].full_height;
 		dstFmt = ReplacedDataFormat(plan.replaced);
 	} else if (plan.scaleFactor > 1) {
-		dstFmt = Draw::DataFormat::R8G8B8A8_UNORM;
+		dstFmt = DATA_FORMAT_R8G8B8A8_UNORM;
 	} else if (plan.decodeToClut8) {
-		dstFmt = Draw::DataFormat::R8_UNORM;
+		dstFmt = DATA_FORMAT_R8_UNORM;
 	}
 
 	if (plan.depth == 1) {
@@ -289,12 +289,12 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 
 			if (plan.doReplace) {
 				int blockSize = 0;
-				if (Draw::DataFormatIsBlockCompressed(ReplacedDataFormat(plan.replaced), &blockSize)) {
+				if (DataFormatIsBlockCompressed(ReplacedDataFormat(plan.replaced), &blockSize)) {
 					stride = mipWidth * 4;
 					dataSize = plan.replaced->levels[i].full_size;
 					bc = true;
 				} else {
-					int bpp = (int)Draw::DataFormatSizeInBytes(ReplacedDataFormat(plan.replaced));
+					int bpp = (int)DataFormatSizeInBytes(ReplacedDataFormat(plan.replaced));
 					stride = mipWidth * bpp;
 					dataSize = stride * mipHeight;
 				}
@@ -303,7 +303,7 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 				if (plan.scaleFactor > 1) {
 					bpp = 4;
 				} else {
-					bpp = (int)Draw::DataFormatSizeInBytes(dstFmt);
+					bpp = (int)DataFormatSizeInBytes(dstFmt);
 				}
 				stride = mipWidth * bpp;
 				dataSize = stride * mipHeight;
@@ -331,7 +331,7 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 
 		render_->FinalizeTexture(entry->textureName, plan.levelsToLoad, genMips);
 	} else {
-		int bpp = (int)Draw::DataFormatSizeInBytes(dstFmt);
+		int bpp = (int)DataFormatSizeInBytes(dstFmt);
 		int stride = bpp * (plan.w * plan.scaleFactor);
 		int levelStride = stride * (plan.h * plan.scaleFactor);
 
@@ -365,7 +365,7 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 	}
 }
 
-Draw::DataFormat TextureCacheGLES::GetDestFormat(GETextureFormat format, GEPaletteFormat clutFormat) {
+DataFormat TextureCacheGLES::GetDestFormat(GETextureFormat format, GEPaletteFormat clutFormat) {
 	switch (format) {
 	case GE_TFMT_CLUT4:
 	case GE_TFMT_CLUT8:
@@ -373,17 +373,17 @@ Draw::DataFormat TextureCacheGLES::GetDestFormat(GETextureFormat format, GEPalet
 	case GE_TFMT_CLUT32:
 		return getClutDestFormat(clutFormat);
 	case GE_TFMT_4444:
-		return Draw::DataFormat::R4G4B4A4_UNORM_PACK16;
+		return DATA_FORMAT_R4G4B4A4_UNORM_PACK16;
 	case GE_TFMT_5551:
-		return Draw::DataFormat::R5G5B5A1_UNORM_PACK16;
+		return DATA_FORMAT_R5G5B5A1_UNORM_PACK16;
 	case GE_TFMT_5650:
-		return Draw::DataFormat::R5G6B5_UNORM_PACK16;
+		return DATA_FORMAT_R5G6B5_UNORM_PACK16;
 	case GE_TFMT_8888:
 	case GE_TFMT_DXT1:
 	case GE_TFMT_DXT3:
 	case GE_TFMT_DXT5:
 	default:
-		return Draw::DataFormat::R8G8B8A8_UNORM;
+		return DATA_FORMAT_R8G8B8A8_UNORM;
 	}
 }
 

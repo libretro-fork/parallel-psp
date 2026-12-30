@@ -178,16 +178,6 @@ enum FormatSupport {
 	FMT_STORAGE_IMAGE = 64,
 };
 
-enum class InfoField {
-	APINAME,
-	APIVERSION,
-	VENDORSTRING,
-	VENDOR,
-	SHADELANGVERSION,
-	DRIVER,
-	DEVICE_API_VERSION,  // Vulkan-only
-};
-
 enum class GPUVendor {
 	VENDOR_UNKNOWN,
 	VENDOR_NVIDIA,
@@ -386,9 +376,6 @@ public:
 	int Height() const { return height_; }
 	int MultiSampleLevel() const { return multiSampleLevel_; }
 
-	virtual void UpdateTag(const char *tag) {}
-	virtual const char *Tag() const { return "(no name)"; }
-
 protected:
 	int width_ = -1, height_ = -1, layers_ = 1, multiSampleLevel_ = 0;
 };
@@ -408,7 +395,7 @@ public:
 
 protected:
 	int width_ = -1, height_ = -1, depth_ = -1;
-	DataFormat format_ = DataFormat::UNDEFINED;
+	DataFormat format_ = DATA_FORMAT_UNDEFINED;
 };
 
 struct AttributeDesc {
@@ -626,11 +613,6 @@ enum class DebugFlags {
 };
 ENUM_CLASS_BITOPS(DebugFlags);
 
-struct BackendState {
-	u32 passes;
-	bool valid;
-};
-
 struct ClippedDraw {
 	int indexOffset;
 	int indexCount;
@@ -659,14 +641,6 @@ public:
 
 	virtual const DeviceCaps &GetDeviceCaps() const = 0;
 	virtual uint32_t GetDataFormatSupport(DataFormat fmt) const = 0;
-	virtual std::vector<std::string> GetFeatureList() const { return std::vector<std::string>(); }
-	virtual std::vector<std::string> GetExtensionList(bool device, bool enabledOnly) const { return std::vector<std::string>(); }
-	virtual std::vector<std::string> GetDeviceList() const { return std::vector<std::string>(); }
-	virtual std::vector<std::string> GetSurfaceFormatList() const { return std::vector<std::string>(); }
-
-	virtual BackendState GetCurrentBackendState() const {
-		return BackendState{};
-	}
 
 	// Describes the primary shader language that this implementation prefers.
 	const ShaderLanguageDesc &GetShaderLanguageDesc() {
@@ -674,10 +648,6 @@ public:
 	}
 
 	virtual uint32_t GetSupportedShaderLanguages() const = 0;
-
-	virtual void SetErrorCallback(ErrorCallbackFn callback, void *userdata) {}
-
-	virtual void DebugAnnotate(const char *annotation) {}
 
 	// Partial pipeline state, used to create pipelines. (in practice, in d3d11 they'll use the native state objects directly).
 	// TODO: Possibly ditch these and just put the descs directly in PipelineDesc since only D3D11 benefits.
@@ -724,11 +694,11 @@ public:
 	virtual bool BlitFramebuffer(Framebuffer *src, int srcX1, int srcY1, int srcX2, int srcY2, Framebuffer *dst, int dstX1, int dstY1, int dstX2, int dstY2, Aspect aspects, FBBlitFilter filter, const char *tag) = 0;
 
 	// If the backend doesn't support old data, it's "OK" to block.
-	virtual bool CopyFramebufferToMemory(Framebuffer *src, Aspect aspect, int x, int y, int w, int h, Draw::DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) {
+	virtual bool CopyFramebufferToMemory(Framebuffer *src, Aspect aspect, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) {
 		return false;
 	}
 	virtual DataFormat PreferredFramebufferReadbackFormat(Framebuffer *src) {
-		return DataFormat::R8G8B8A8_UNORM;
+		return DATA_FORMAT_R8G8B8A8_UNORM;
 	}
 
 	// These functions should be self explanatory.
@@ -835,7 +805,6 @@ public:
 	virtual void StopThreads() {}
 	virtual void StartThreads() {}
 
-	virtual std::string GetInfoString(InfoField info) const = 0;
 	virtual uint64_t GetNativeObject(NativeObject obj, void *srcObject = nullptr) = 0;  // Most uses don't need an srcObject.
 
 	virtual void HandleEvent(Event ev, int width, int height, void *param1 = nullptr, void *param2 = nullptr) = 0;

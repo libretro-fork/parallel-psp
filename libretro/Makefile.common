@@ -23,6 +23,7 @@ ifneq ($(GLES), 1)
 SOURCES_C += \
 	$(LIBRETROCOMMONDIR)/glsym/glsym_gl.c \
 	$(LIBRETROCOMMONDIR)/glsym/rglgen.c \
+	$(LIBRETROCOMMONDIR)/vulkan/vulkan_symbol_wrapper.c \
 	$(COMMONDIR)/GPU/OpenGL/GLExtra.c
 endif
 SOURCES_C += $(GPUCOMMONDIR)/temporal_upscaler.c
@@ -62,30 +63,28 @@ SOURCES_CXX += \
 	$(COMMONDIR)/File/VFS/Asset.c \
 	$(COMMONDIR)/File/HostFile.c \
 	$(COMMONDIR)/File/PositionalFile.c \
+	$(COMMONDIR)/GPU/DataFormat.c \
 	$(COMMONDIR)/GPU/thin3d.cpp \
-	$(COMMONDIR)/GPU/Vulkan/BuiltinVulkanShaders.cpp \
+	$(COMMONDIR)/GPU/Vulkan/BuiltinVulkanShaders.c \
 	$(COMMONDIR)/GPU/OpenGL/thin3d_gl.cpp \
-	$(COMMONDIR)/GPU/OpenGL/GLDebugLog.cpp \
-	$(COMMONDIR)/GPU/OpenGL/GLFeatures.cpp \
+	$(COMMONDIR)/GPU/OpenGL/GLFeatures.c \
 	$(COMMONDIR)/GPU/OpenGL/GLFrameData.cpp \
 	$(COMMONDIR)/GPU/OpenGL/GLRenderManager.cpp \
 	$(COMMONDIR)/GPU/OpenGL/GLMemory.cpp \
 	$(COMMONDIR)/GPU/OpenGL/GLQueueRunner.cpp \
-	$(COMMONDIR)/GPU/OpenGL/DataFormatGL.cpp \
+	$(COMMONDIR)/GPU/OpenGL/DataFormatGL.c \
 	$(COMMONDIR)/GPU/Vulkan/thin3d_vulkan.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanQueueRunner.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanRenderManager.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanFrameData.cpp \
-	$(COMMONDIR)/GPU/Vulkan/VulkanLoader.cpp \
+	$(COMMONDIR)/GPU/Vulkan/VulkanLoader.c \
 	$(COMMONDIR)/GPU/Vulkan/VulkanContext.cpp \
-	$(COMMONDIR)/GPU/Vulkan/VulkanDebug.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanVideoSurface.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanImage.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanFramebuffer.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanMemory.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanDescSet.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanBarrier.cpp \
-	$(COMMONDIR)/GPU/Vulkan/VulkanGraphicsContext.cpp \
 	$(COMMONDIR)/Serialize/Serializer.c \
 	$(COMMONDIR)/Thread/ThreadUtil.c \
 	$(COMMONDIR)/Thread/ParkingLot.cpp \
@@ -112,19 +111,18 @@ SOURCES_CXX += \
 	$(GPUCOMMONDIR)/SplineCommon.c \
 	$(GPUCOMMONDIR)/FramebufferManagerCommon.cpp \
 	$(GPUCOMMONDIR)/PresentationCommon.cpp \
-	$(GPUCOMMONDIR)/GPUDebugInterface.cpp \
 	$(GPUCOMMONDIR)/TextureShaderInfo.c \
 	$(GPUCOMMONDIR)/TextureShaderCommon.cpp \
 	$(GPUCOMMONDIR)/TransformCommon.c \
 	$(GPUCOMMONDIR)/IndexGenerator.c \
-	$(GPUCOMMONDIR)/TextureDecoder.cpp \
+	$(GPUCOMMONDIR)/TextureDecoder.c \
 	$(GPUCOMMONDIR)/TextureReplacer.c \
 	$(GPUCOMMONDIR)/ReplacedTexture.c \
 	$(GPUCOMMONDIR)/TexturePack.c \
 	$(GPUCOMMONDIR)/Ktx2.cpp \
-	$(GPUDIR)/Debugger/Playback.cpp \
+	$(GPUDIR)/Debugger/Playback.c \
 	$(GPUDIR)/Common/TextureCacheCommon.cpp \
-	$(GPUDIR)/Common/TextureScalerCommon.cpp \
+	$(GPUDIR)/Common/TextureScaler.c \
 	$(GPUDIR)/Common/SoftwareTransformCommon.c \
 	$(GPUDIR)/Common/DepthBufferCommon.cpp \
 	$(GPUDIR)/Common/DepthRaster.c \
@@ -177,9 +175,6 @@ COREFLAGS += -DSWITCH_MEMORY_TEST -I$(CORE_DIR)/Tools/switchmem/sdk
 SOURCES_C += $(COMMONDIR)/MemArenaHorizon.c $(COMMONDIR)/SwitchMemory.c $(CORE_DIR)/Tools/switchmem/system.c
 else
 SOURCES_C += $(COMMONDIR)/MemArena.c
-endif
-ifeq ($(filter win32 darwin android libnx,$(PLATFORM_EXT)),)
-COREFLAGS += -DVK_USE_PLATFORM_XLIB_KHR
 endif
 
 

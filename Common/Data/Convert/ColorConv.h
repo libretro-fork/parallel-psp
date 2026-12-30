@@ -134,7 +134,7 @@ static INLINE u16 RGBA8888ToRGBA444X(u32 value) {
 /* "Complete" set of color conversion functions between the usual formats. */
 
 /* TODO: Need to revisit the naming convention of these. Seems totally backwards */
-/* now that we've standardized on Draw::DataFormat. */
+/* now that we've standardized on DataFormat. */
 /* // The functions that have the same bit width of input and output can generally */
 /* tolerate being called with src == dst, which is used a lot for ReverseColors */
 /* in the GLES backend. */

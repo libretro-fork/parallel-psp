@@ -86,8 +86,6 @@ protected:
 	retro_hw_render_callback hw_render_ = {};
 };
 
-bool ConvertFramebufferForLibretro(const GPUDebugBuffer *buffer, u32 stride, u32 h, std::vector<u32> &data);
-
 class LibretroSoftwareContext : public LibretroGraphicsContext {
 public:
 	LibretroSoftwareContext() {}
@@ -95,7 +93,7 @@ public:
 	int GetGPUCore() override { return GPUCORE_SOFTWARE; }
 	const char *Ident() override { return "Software"; }
 private:
-	std::vector<u32> pixels_;
+	u32 pixels_[480 * 272]; // where the frontend lends nothing
 };
 
 namespace Libretro {

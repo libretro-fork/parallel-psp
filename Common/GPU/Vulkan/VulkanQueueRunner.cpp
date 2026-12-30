@@ -5,8 +5,6 @@
 #include "Common/GPU/Vulkan/VulkanRenderManager.h"
 #include "Common/Log.h"
 
-using namespace PPSSPP_VK;
-
 // Debug help: adb logcat -s DEBUG AndroidRuntime PPSSPPNativeActivity PPSSPP NativeGLView NativeRenderer NativeSurfaceView PowerSaveModeReceiver InputDeviceState PpssppActivity CameraHelper PPSSPPSizeManager
 
 static void MergeRenderAreaRectInto(VkRect2D *dest, const VkRect2D &src) {
@@ -132,8 +130,6 @@ bool VulkanQueueRunner::InitDepthStencilBuffer(VkCommandBuffer cmd, VulkanBarrie
 	if (res != VK_SUCCESS)
 		return false;
 
-	vulkan_->SetDebugName(depth_.image, VK_OBJECT_TYPE_IMAGE, "BackbufferDepth");
-
 	VkImageMemoryBarrier *barrier = barriers->Add(depth_.image,
 		VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
 		VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, 0);
@@ -163,7 +159,6 @@ bool VulkanQueueRunner::InitDepthStencilBuffer(VkCommandBuffer cmd, VulkanBarrie
 	VkDevice device = vulkan_->GetDevice();
 
 	res = vkCreateImageView(device, &depth_view_info, NULL, &depth_.view);
-	vulkan_->SetDebugName(depth_.view, VK_OBJECT_TYPE_IMAGE_VIEW, "depth_stencil_backbuffer");
 	_dbg_assert_(res == VK_SUCCESS);
 	if (res != VK_SUCCESS)
 		return false;
@@ -296,32 +291,16 @@ void VulkanQueueRunner::PreprocessSteps(std::vector<VKRStep *> &steps) {
 
 void VulkanQueueRunner::RunSteps(std::vector<VKRStep *> &steps, int curFrame, FrameData &frameData, FrameDataShared &frameDataShared) {
 
-	bool emitLabels = vulkan_->Extensions().EXT_debug_utils;
-
 	VkCommandBuffer cmd = frameData.hasPresentCommands ? frameData.presentCmd : frameData.mainCmd;
 
 	for (size_t i = 0; i < steps.size(); i++) {
 		const VKRStep &step = *steps[i];
-		if (emitLabels) {
-			VkDebugUtilsLabelEXT labelInfo{ VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT };
-			char temp[128];
-			if (step.stepType == VKRStepType::RENDER && step.render.framebuffer) {
-				snprintf(temp, sizeof(temp), "%s: %s", step.tag, step.render.framebuffer->Tag());
-				labelInfo.pLabelName = temp;
-			} else {
-				labelInfo.pLabelName = step.tag;
-			}
-			vkCmdBeginDebugUtilsLabelEXT(cmd, &labelInfo);
-		}
 
 		switch (step.stepType) {
 		case VKRStepType::RENDER:
 		{
 			bool perform = true;
 			if (!step.render.framebuffer) {
-				if (emitLabels) {
-					vkCmdEndDebugUtilsLabelEXT(cmd);
-				}
 				frameData.Submit(vulkan_, FrameSubmitType::Pending, frameDataShared);
 
 				// If the window is minimized and we don't have a swap chain, don't bother.
@@ -347,11 +326,6 @@ void VulkanQueueRunner::RunSteps(std::vector<VKRStep *> &steps, int curFrame, Fr
 						frameData.hasPresentCommands = true;
 					}
 					cmd = frameData.presentCmd;
-					if (emitLabels) {
-						VkDebugUtilsLabelEXT labelInfo{VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT};
-						labelInfo.pLabelName = "present";
-						vkCmdBeginDebugUtilsLabelEXT(cmd, &labelInfo);
-					}
 				} else {
 					perform = false;
 				}
@@ -385,9 +359,6 @@ void VulkanQueueRunner::RunSteps(std::vector<VKRStep *> &steps, int curFrame, Fr
 			break;
 		}
 
-		if (emitLabels) {
-			vkCmdEndDebugUtilsLabelEXT(cmd);
-		}
 	}
 
 	// Callbacks are released on this thread; the steps go back to the recording thread.
@@ -1098,14 +1069,6 @@ void VulkanQueueRunner::PerformRenderPass(const VKRStep &step, VkCommandBuffer c
 			break;
 		}
 
-		case VKRRenderCommand::DEBUG_ANNOTATION:
-			if (vulkan_->Extensions().EXT_debug_utils) {
-				VkDebugUtilsLabelEXT labelInfo{ VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT };
-				labelInfo.pLabelName = c.debugAnnotation.annotation;
-				vkCmdInsertDebugUtilsLabelEXT(cmd, &labelInfo);
-			}
-			break;
-
 		default:
 			UNREACHABLE();
 			break;
@@ -1624,7 +1587,7 @@ void VulkanQueueRunner::PerformReadbackImage(const VKRStep &step, VkCommandBuffe
 	// Doing that will also act like a heavyweight barrier ensuring that device writes are visible on the host.
 }
 
-bool VulkanQueueRunner::CopyReadbackBuffer(FrameData &frameData, CachedReadback *readback, bool delayed, int width, int height, Draw::DataFormat srcFormat, Draw::DataFormat destFormat, int pixelStride, uint8_t *pixels) {
+bool VulkanQueueRunner::CopyReadbackBuffer(FrameData &frameData, CachedReadback *readback, bool delayed, int width, int height, DataFormat srcFormat, DataFormat destFormat, int pixelStride, uint8_t *pixels) {
 	if (delayed && readback->createdFrame == frameData.frameId) {
 		return false;  // This frame's first submission has no completed pixels yet.
 	}
@@ -1643,9 +1606,9 @@ bool VulkanQueueRunner::CopyReadbackBuffer(FrameData &frameData, CachedReadback 
 	}
 
 	// TODO: Perform these conversions in a compute shader on the GPU.
-	if (srcFormat == Draw::DataFormat::R8G8B8A8_UNORM) {
+	if (srcFormat == DATA_FORMAT_R8G8B8A8_UNORM) {
 		ConvertFromRGBA8888(pixels, (const uint8_t *)mappedData, pixelStride, width, width, height, destFormat);
-	} else if (srcFormat == Draw::DataFormat::B8G8R8A8_UNORM) {
+	} else if (srcFormat == DATA_FORMAT_B8G8R8A8_UNORM) {
 		ConvertFromBGRA8888(pixels, (const uint8_t *)mappedData, pixelStride, width, width, height, destFormat);
 	} else if (srcFormat == destFormat) {
 		// Can just memcpy when it matches no matter the format!
@@ -1656,9 +1619,9 @@ bool VulkanQueueRunner::CopyReadbackBuffer(FrameData &frameData, CachedReadback 
 			src += width * srcPixelSize;
 			dst += pixelStride * srcPixelSize;
 		}
-	} else if (destFormat == Draw::DataFormat::D32F) {
+	} else if (destFormat == DATA_FORMAT_D32F) {
 		ConvertToD32F(pixels, (const uint8_t *)mappedData, pixelStride, width, width, height, srcFormat);
-	} else if (destFormat == Draw::DataFormat::D16) {
+	} else if (destFormat == DATA_FORMAT_D16) {
 		ConvertToD16(pixels, (const uint8_t *)mappedData, pixelStride, width, width, height, srcFormat);
 	} else {
 		// TODO: Maybe a depth conversion or something?

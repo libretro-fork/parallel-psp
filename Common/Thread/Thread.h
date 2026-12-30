@@ -24,7 +24,6 @@ public:
 
 	bool joinable() const { return thread_ != nullptr; }
 	void join();
-	void detach();
 
 private:
 	struct sthread *thread_ = nullptr;

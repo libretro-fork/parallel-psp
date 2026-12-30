@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include "Common/Common.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
 
@@ -81,8 +80,6 @@ public:
 	const char *Tag() const {
 		return tag_.c_str();
 	}
-
-	void UpdateTag(const char *newTag);
 
 	bool HasDepth() const {
 		return depth.image != VK_NULL_HANDLE;

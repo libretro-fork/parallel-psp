@@ -15,17 +15,9 @@
 #include <streams/file_stream_transforms.h>
 #include "Common/GPU/MiscTypes.h"
 #include "Common/GPU/Vulkan/VulkanLoader.h"
-#include "Common/GPU/Vulkan/VulkanDebug.h"
 #include "Common/GPU/Vulkan/VulkanPresentation.h"
 #include "Common/Thread/MpscQueue.h"
 #include "Common/Thread/ParkingLot.h"
-
-using namespace PPSSPP_VK;
-
-enum class VulkanInitFlags : uint32_t {
-	VALIDATE = (1 << 0),
-};
-ENUM_CLASS_BITOPS(VulkanInitFlags);
 
 enum {
 	VULKAN_VENDOR_NVIDIA = 0x000010de,
@@ -39,8 +31,6 @@ enum {
 };
 
 #include "Common/GPU/Vulkan/VulkanHeap.h"
-
-std::string VulkanVendorString(uint32_t vendorId);
 
 template<class R, class T> inline void ChainStruct(R &root, T *newStruct) {
 	newStruct->pNext = root.pNext;
@@ -168,31 +158,18 @@ private:
 	int deleteCount_ = 0;
 };
 
-// VulkanContext manages the device and swapchain, and deferred deletion of objects.
+// VulkanContext manages the device, and deferred deletion of objects.
 class VulkanContext {
 public:
 	VulkanContext();
 	~VulkanContext();
 
-	struct CreateInfo {
-		const char *app_name;
-		int app_ver;
-		VulkanInitFlags flags;
-	};
-
-	VkResult CreateInstance(const CreateInfo &info);
-	// For adopting an already-created VkInstance (e.g. handed to us by a host application/frontend
-	// like libretro/RetroArch) instead of creating our own. Runs the same post-creation bookkeeping
-	// (function pointer loading, API version/physical device enumeration, etc.) as CreateInstance(), but
-	// does not call vkCreateInstance, and DestroyInstance() will not call vkDestroyInstance either.
+	// The instance is the frontend's, which also destroys it.
 	VkResult CreateInstanceExternal(VkInstance instance);
 	void DestroyInstance();
 
 	int GetBestPhysicalDevice() const;
-	int GetPhysicalDeviceByName(std::string_view name) const;
 
-	// The coreVersion is to avoid enabling extensions that are merged into core Vulkan from a certain version.
-	bool EnableInstanceExtension(const char *extension, uint32_t coreVersion);
 	bool EnableDeviceExtension(const char *extension, uint32_t coreVersion);
 
 	// Was previously two functions, ChooseDevice and CreateDevice.
@@ -215,20 +192,8 @@ public:
 	const std::string &InitError() const { return init_error_; }
 
 	VkDevice GetDevice() const { return device_; }
-	VulkanInitFlags GetInitFlags() const { return createInfo_.flags; }
 
 	VulkanDeleteList &Delete() { return globalDeleteList_; }
-
-	// The parameters are whatever the chosen window system wants.
-	// The extents will be automatically determined.
-	VkResult InitSurface(WindowSystem winsys, void *data1, void *data2);
-	VkResult ReinitSurface();
-
-	// If the present mode is not available, will fall back to the first available (which is almost always FIFO).
-	bool InitSwapchain(VkPresentModeKHR desiredPresentMode);
-
-	void DestroySwapchain();
-	void DestroySurface();
 
 	void DestroyDevice();
 
@@ -237,22 +202,10 @@ public:
 
 	// Utility functions for shorter code
 	VkFence CreateFence(bool presignalled);
-	bool CreateShaderModule(const std::vector<uint32_t> &spirv, VkShaderModule *shaderModule, const char *tag);
+	bool CreateShaderModule(const std::vector<uint32_t> &spirv, VkShaderModule *shaderModule);
 
 	void BeginFrame();
 	void EndFrame();
-
-	// Simple workaround for the casting warning.
-	template <class T>
-	void SetDebugName(T handle, VkObjectType type, const char *name) {
-		if (extensionsLookup_.EXT_debug_utils && handle != VK_NULL_HANDLE) {
-			_dbg_assert_(handle != VK_NULL_HANDLE);
-			SetDebugNameImpl((uint64_t)handle, type, name);
-		}
-	}
-	bool DebugLayerEnabled() const {
-		return extensionsLookup_.EXT_debug_utils;
-	}
 
 	bool MemoryTypeFromProperties(uint32_t typeBits, VkFlags requirements_mask, uint32_t *typeIndex);
 
@@ -277,10 +230,6 @@ public:
 		return graphics_queue_family_index_;
 	}
 
-	// Normally, picking the graphics queue (ChooseQueue(), private below) is entangled with surface
-	// creation (ReinitSurface()) since it also needs to check which queue family can present to that
-	// particular surface. Hosts with no real WSI surface at all (e.g. libretro) still need a graphics
-	// queue, just without that presentation-support check - this does exactly that, and nothing else.
 	// Only valid to call after CreateDevice() has succeeded.
 	bool ChooseGraphicsQueueWithoutSurface();
 
@@ -308,51 +257,19 @@ public:
 		return queueFamilyProperties_[family];
 	}
 
-	VkResult GetInstanceLayerExtensionList(const char *layerName, std::vector<VkExtensionProperties> *extensions);
-	VkResult GetInstanceLayerProperties();
-
 	VkResult GetDeviceExtensionList(std::vector<VkExtensionProperties> *extensions);
-
-	const std::vector<VkExtensionProperties> &GetDeviceExtensionsAvailable() const {
-		return device_extension_properties_;
-	}
-	const std::vector<const char *> &GetDeviceExtensionsEnabled() const {
-		return device_extensions_enabled_;
-	}
-
-	const std::vector<VkExtensionProperties> &GetInstanceExtensionsAvailable() const {
-		return instance_extension_properties_;
-	}
-	const std::vector<const char *> &GetInstanceExtensionsEnabled() const {
-		return instance_extensions_enabled_;
-	}
 
 	struct PhysicalDeviceFeatures {
 		AllPhysicalDeviceFeatures available{};
 		AllPhysicalDeviceFeatures enabled{};
 	};
 
+	const std::vector<const char *> &GetDeviceExtensionsEnabled() const {
+		return device_extensions_enabled_;
+	}
+
 	const PhysicalDeviceFeatures &GetDeviceFeatures() const { return deviceFeatures_; }
 	const VulkanPhysicalDeviceInfo &GetDeviceInfo() const { return deviceInfo_; }
-	const VkSurfaceCapabilitiesKHR &GetSurfaceCapabilities() const { return surfCapabilities_; }
-
-	bool IsInstanceExtensionAvailable(const char *extensionName) const {
-		for (const auto &iter : instance_extension_properties_) {
-			if (!strcmp(extensionName, iter.extensionName))
-				return true;
-		}
-
-		// Also search through the layers, one of them might carry the extension (especially DEBUG_utils)
-		for (const auto &iter : instance_layer_properties_) {
-			for (const auto &ext : iter.extensions) {
-				if (!strcmp(extensionName, ext.extensionName)) {
-					return true;
-				}
-			}
-		}
-
-		return false;
-	}
 
 	int GetInflightFrames() const {
 		// out of MAX_INFLIGHT_FRAMES.
@@ -366,17 +283,14 @@ public:
 		return curFrame_;
 	}
 
-	VkSwapchainKHR GetSwapchain() const { return swapchain_; }
-	VkFormat GetSwapchainFormat() const { return presentation_ ? presentation_->GetFormat() : swapchainFormat_; }
-	bool IsSwapchainInited() const { return swapchainInited_; }
+	VkFormat GetSwapchainFormat() const { return presentation_ ? presentation_->GetFormat() : VK_FORMAT_UNDEFINED; }
 
-	// Opt-in replacement for the real-swapchain path above (see VulkanPresentation.h for why a host
-	// application might want this). Null (the default) means "use the real swapchain".
+	// Where the frames go (see VulkanPresentation.h). There are no backbuffers without it.
 	void SetPresentation(std::unique_ptr<VulkanPresentation> presentation) { presentation_ = std::move(presentation); }
 	VulkanPresentation *GetPresentation() const { return presentation_.get(); }
 
 	VkImageLayout GetPresentLayout() const {
-		return presentation_ ? presentation_->GetPresentLayout() : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+		return presentation_->GetPresentLayout();
 	}
 
 	// Wrap every real vkQueueSubmit/vkQueueWaitIdle call with these - no-ops unless a presentation backend
@@ -384,10 +298,9 @@ public:
 	void LockQueue() { if (presentation_) presentation_->LockQueue(); }
 	void UnlockQueue() { if (presentation_) presentation_->UnlockQueue(); }
 	void PrepareSubmit(VkSubmitInfo &submitInfo) { if (presentation_) presentation_->PrepareSubmit(submitInfo); }
-	bool HasRealSwapchain() const { return swapChainExtent_.width > 0; }
 
-	int GetBackbufferWidth() { return (int)(presentation_ ? presentation_->GetExtent().width : swapChainExtent_.width); }
-	int GetBackbufferHeight() { return (int)(presentation_ ? presentation_->GetExtent().height : swapChainExtent_.height); }
+	int GetBackbufferWidth() { return (int)(presentation_ ? presentation_->GetExtent().width : 0); }
+	int GetBackbufferHeight() { return (int)(presentation_ ? presentation_->GetExtent().height : 0); }
 
 	// 1 for no frame overlap and thus minimal latency but worst performance.
 	// 2 is an OK compromise, while 3 performs best but risks slightly higher latency.
@@ -406,14 +319,6 @@ public:
 		return &heap_;
 	}
 
-	const std::vector<VkSurfaceFormatKHR> &SurfaceFormats() {
-		return surfFormats_;
-	}
-
-	std::vector<VkPresentModeKHR> GetAvailablePresentModes() const {
-		return availablePresentModes_;
-	}
-
 	u32 InstanceApiVersion() const {
 		return vulkanInstanceApiVersion_;
 	}
@@ -422,60 +327,18 @@ public:
 		return vulkanDeviceApiVersion_;
 	}
 
-	WindowSystem GetWindowSystem() const {
-		return winsys_;
-	}
-
-	bool SupportsPreRotation() const {
-		return surfCapabilities_.supportedTransforms != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
-	}
-
 private:
-	bool ChooseQueue();
-
-	// Shared tail of CreateInstance()/CreateInstanceExternal(): function pointer loading, physical device
-	// enumeration, debug callback setup.
-	VkResult FinishInstanceInit();
-	void DetectInstanceApiVersion();
-
-	void SetDebugNameImpl(uint64_t handle, VkObjectType type, const char *name);
-
-	VkResult InitDebugUtilsCallback();
-
-	// A layer can expose extensions, keep track of those extensions here.
-	struct LayerProperties {
-		VkLayerProperties properties;
-		std::vector<VkExtensionProperties> extensions;
-	};
-
-	bool CheckLayers(const std::vector<LayerProperties> &layer_props, const std::vector<const char *> &layer_names) const;
-
-	WindowSystem winsys_ = WINDOWSYSTEM_UNINITIALIZED;
-
-	// Don't use the real types here to avoid having to include platform-specific stuff
-	// that we really don't want in everything that uses VulkanContext.
-	void *winsysData1_ = nullptr;
-	void *winsysData2_ = nullptr;
-	std::function<VkExtent2D()> cbGetDrawSize_;
 
 	VkInstance instance_ = VK_NULL_HANDLE;
 	VkDevice device_ = VK_NULL_HANDLE;
 	VkQueue gfx_queue_ = VK_NULL_HANDLE;
-	VkSurfaceKHR surface_ = VK_NULL_HANDLE;
 	u32 vulkanInstanceApiVersion_ = 0;
 	u32 vulkanDeviceApiVersion_ = 0;
 
-	// False when instance_/device_ were adopted from an external owner (e.g. a libretro frontend) rather
-	// than created by us - in that case DestroyInstance()/DestroyDevice() must not actually destroy them.
-	bool ownsInstance_ = true;
+	// False when it is the frontend that destroys it.
 	bool ownsDevice_ = true;
 
 	std::string init_error_;
-	std::vector<const char *> instance_layer_names_;
-	std::vector<LayerProperties> instance_layer_properties_;
-
-	std::vector<const char *> instance_extensions_enabled_;
-	std::vector<VkExtensionProperties> instance_extension_properties_;
 
 	std::vector<const char *> device_extensions_enabled_;
 	std::vector<VkExtensionProperties> device_extension_properties_;
@@ -494,11 +357,6 @@ private:
 	// Custom collection of things that are good to know
 	VulkanPhysicalDeviceInfo deviceInfo_{};
 
-	// Swap chain extent
-	VkExtent2D swapChainExtent_{};
-
-	VulkanContext::CreateInfo createInfo_{};
-
 	PerfClass devicePerfClass_ = PerfClass::SLOW;
 
 	int inflightFrames_ = MAX_INFLIGHT_FRAMES;
@@ -514,25 +372,11 @@ private:
 	// the next time the frame comes around again.
 	VulkanDeleteList globalDeleteList_;
 
-	std::vector<VkDebugUtilsMessengerEXT> utils_callbacks;
-
-	VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
-	VkFormat swapchainFormat_ = VK_FORMAT_UNDEFINED;
-
-	// When set, replaces the real-swapchain path above. See VulkanPresentation.h.
 	std::unique_ptr<VulkanPresentation> presentation_;
 
 	uint32_t queue_count = 0;
-	bool swapchainInited_ = false;
 
 	PhysicalDeviceFeatures deviceFeatures_;
-
-
-	VkSurfaceCapabilitiesKHR surfCapabilities_{};
-	std::vector<VkSurfaceFormatKHR> surfFormats_{};
-
-	VkPresentModeKHR presentMode_ = VK_PRESENT_MODE_FIFO_KHR;
-	std::vector<VkPresentModeKHR> availablePresentModes_;
 
 	std::vector<VkCommandBuffer> cmdQueue_;
 
@@ -607,14 +451,14 @@ private:
 extern SPIRVCache g_spirvCache;
 
 // Resolves checked-in shader programs and patches their specialization defaults. No compiler is linked.
+// From the bank (BuiltinVulkanShaders.h). False if it isn't there, and spirv stays as it is.
+bool LookupBuiltinVulkanShader(VkShaderStageFlagBits stage, const char *source, std::vector<uint32_t> &spirv);
 bool GLSLtoSPV(const VkShaderStageFlagBits shader_type, const char *sourceCode, GLSLVariant variant, std::vector<uint32_t> &spirv, std::string *errorMessage, SPIRVCache *cache = nullptr);
 
-const char *VulkanColorSpaceToString(VkColorSpaceKHR colorSpace);
 const char *VulkanFormatToString(VkFormat format);
 const char *VulkanPresentModeToString(VkPresentModeKHR presentMode);
 const char *VulkanImageLayoutToString(VkImageLayout imageLayout);
 
-std::string FormatDriverVersion(const VkPhysicalDeviceProperties &props);
 std::string FormatAPIVersion(u32 version);
 
 // Simple heuristic.

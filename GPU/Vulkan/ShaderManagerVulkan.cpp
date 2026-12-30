@@ -15,10 +15,6 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
-#ifdef _WIN32
-//#define SHADERLOG
-#endif
-
 #include "Common/LogOnce.h"
 #include "Common/GPU/thin3d.h"
 #include "Common/MemoryUtil.h"
@@ -54,26 +50,11 @@ static Promise<VkShaderModule> *CompileShaderModuleAsync(VulkanContext *vulkan, 
 			std::string numberedSource = LineNumberString(code);
 			ERROR_LOG(Log::G3D, "Messages: %s", errorMessage.c_str());
 			ERROR_LOG(Log::G3D, "Shader source:\n%s", numberedSource.c_str());
-#if PPSSPP_PLATFORM(WINDOWS)
-			OutputDebugStringA("Error messages:\n");
-			OutputDebugStringA(errorMessage.c_str());
-			OutputDebugStringA(numberedSource.c_str());
-#endif
 		}
 
 		VkShaderModule shaderModule = VK_NULL_HANDLE;
 		if (success) {
-			const char *createTag = nullptr;
-			switch (stage) {
-			case VK_SHADER_STAGE_VERTEX_BIT: createTag = "game_vertex"; break;
-			case VK_SHADER_STAGE_FRAGMENT_BIT: createTag = "game_fragment"; break;
-			case VK_SHADER_STAGE_COMPUTE_BIT: createTag = "game_compute"; break;
-			default: break;
-			}
-			success = vulkan->CreateShaderModule(spirv, &shaderModule, createTag);
-#ifdef SHADERLOG
-			OutputDebugStringA("OK");
-#endif
+			success = vulkan->CreateShaderModule(spirv, &shaderModule);
 		}
 		return shaderModule;
 	};

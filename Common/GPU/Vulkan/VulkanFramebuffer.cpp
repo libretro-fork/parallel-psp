@@ -77,29 +77,10 @@ VKRFramebuffer::VKRFramebuffer(VulkanContext *vk, VulkanBarrierBatch *barriers, 
 		sampleCount = VK_SAMPLE_COUNT_1_BIT;
 	}
 
-	UpdateTag(tag);
+	tag_ = tag;
 
 	// We create the actual framebuffer objects on demand, because some combinations might not make sense.
 	// Framebuffer objects are just pointers to a set of images, so no biggie.
-}
-
-void VKRFramebuffer::UpdateTag(const char *newTag) {
-    tag_ = newTag;
-	char name[128];
-	snprintf(name, sizeof(name), "fb_color_%s", tag_.c_str());
-	vulkan_->SetDebugName(color.image, VK_OBJECT_TYPE_IMAGE, name);
-	vulkan_->SetDebugName(color.rtView, VK_OBJECT_TYPE_IMAGE_VIEW, name);
-	if (depth.image) {
-		snprintf(name, sizeof(name), "fb_depth_%s", tag_.c_str());
-		vulkan_->SetDebugName(depth.image, VK_OBJECT_TYPE_IMAGE, name);
-		vulkan_->SetDebugName(depth.rtView, VK_OBJECT_TYPE_IMAGE_VIEW, name);
-	}
-	for (size_t rpType = 0; rpType < (size_t)RenderPassType::TYPE_COUNT; rpType++) {
-		if (framebuf[rpType]) {
-			snprintf(name, sizeof(name), "fb_%s", tag_.c_str());
-			vulkan_->SetDebugName(framebuf[(int)rpType], VK_OBJECT_TYPE_FRAMEBUFFER, name);
-		}
-	}
 }
 
 VkFramebuffer VKRFramebuffer::Get(VKRRenderPass *compatibleRenderPass, RenderPassType rpType) {
@@ -137,10 +118,6 @@ VkFramebuffer VKRFramebuffer::Get(VKRRenderPass *compatibleRenderPass, RenderPas
 	fbci.layers = 1;  // With multiview, this should be set as 1.
 
 	VkResult res = vkCreateFramebuffer(vulkan_->GetDevice(), &fbci, nullptr, &framebuf[(int)rpType]);
-
-	if (!tag_.empty() && vulkan_->Extensions().EXT_debug_utils) {
-		vulkan_->SetDebugName(framebuf[(int)rpType], VK_OBJECT_TYPE_FRAMEBUFFER, StringFromFormat("fb_%s", tag_.c_str()).c_str());
-	}
 
 	return framebuf[(int)rpType];
 }
@@ -188,8 +165,6 @@ void VKRFramebuffer::CreateImage(VulkanContext *vulkan, VulkanBarrierBatch *barr
 	VkResult res = vk_heap_create_image(vulkan->Heap(), &ici, VK_HEAP_DEVICE, &img.image, &img.alloc);
 	_dbg_assert_(res == VK_SUCCESS);
 
-	vulkan->SetDebugName(img.image, VK_OBJECT_TYPE_IMAGE, tag);
-
 	VkImageAspectFlags aspects = color ? VK_IMAGE_ASPECT_COLOR_BIT : (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
 
 	VkImageViewCreateInfo ivci{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
@@ -201,7 +176,6 @@ void VKRFramebuffer::CreateImage(VulkanContext *vulkan, VulkanBarrierBatch *barr
 	ivci.subresourceRange.layerCount = numLayers;
 	ivci.subresourceRange.levelCount = 1;
 	res = vkCreateImageView(vulkan->GetDevice(), &ivci, nullptr, &img.rtView);
-	vulkan->SetDebugName(img.rtView, VK_OBJECT_TYPE_IMAGE_VIEW, tag);
 	_dbg_assert_(res == VK_SUCCESS);
 
 	// Separate view for texture sampling all layers together.
@@ -212,7 +186,6 @@ void VKRFramebuffer::CreateImage(VulkanContext *vulkan, VulkanBarrierBatch *barr
 	ivci.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;  // layered for consistency, even if single image.
 	res = vkCreateImageView(vulkan->GetDevice(), &ivci, nullptr, &img.texAllLayersView);
 	_dbg_assert_(res == VK_SUCCESS);
-	vulkan->SetDebugName(img.texAllLayersView, VK_OBJECT_TYPE_IMAGE_VIEW, tag);
 
 	// Create 2D views for both layers.
 	// Useful when multipassing shaders that don't yet exist in a single-pass-stereo version.
@@ -221,11 +194,6 @@ void VKRFramebuffer::CreateImage(VulkanContext *vulkan, VulkanBarrierBatch *barr
 		ivci.subresourceRange.layerCount = 1;
 		ivci.subresourceRange.baseArrayLayer = i;
 		res = vkCreateImageView(vulkan->GetDevice(), &ivci, nullptr, &img.texLayerViews[i]);
-		if (vulkan->DebugLayerEnabled()) {
-			char temp[128];
-			snprintf(temp, sizeof(temp), "%s_layer%d", tag, i);
-			vulkan->SetDebugName(img.texLayerViews[i], VK_OBJECT_TYPE_IMAGE_VIEW, temp);
-		}
 		_dbg_assert_(res == VK_SUCCESS);
 	}
 
@@ -534,7 +502,6 @@ VkRenderPass CreateRenderPass(VulkanContext *vulkan, const RPKey &key, RenderPas
 	}
 
 	if (pass) {
-		vulkan->SetDebugName(pass, VK_OBJECT_TYPE_RENDER_PASS, GetRPTypeName(rpType));
 	}
 
 	return pass;

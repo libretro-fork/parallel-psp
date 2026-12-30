@@ -64,7 +64,7 @@ protected:
 
 private:
 	void ApplySamplerByKey(const SamplerCacheKey &key) override;
-	static Draw::DataFormat GetDestFormat(GETextureFormat format, GEPaletteFormat clutFormat) ;
+	static DataFormat GetDestFormat(GETextureFormat format, GEPaletteFormat clutFormat) ;
 
 	void UpdateCurrentClut(GEPaletteFormat clutFormat, u32 clutBase, bool clutIndexIsSimple) override;
 	void BuildTexture(TexCacheEntry *const entry) override;

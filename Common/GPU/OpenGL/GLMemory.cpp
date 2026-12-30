@@ -33,7 +33,7 @@ void *GLRBuffer::Map(GLBufferStrategy strategy) {
 			}
 #endif
 			p = glMapBufferRange(target_, 0, size_, access);
-		} else if (gl_extensions.VersionGEThan(3, 0, 0)) {
+		} else if (gl_version_at_least(3, 0)) {
 			// GLES3 or desktop 3.
 			p = glMapBufferRange(target_, 0, size_, access);
 		} else if (!gl_extensions.IsGLES) {
@@ -192,19 +192,6 @@ void GLPushBuffer::Defragment() {
 	// Set some sane but very free limits. If there's another spike, we'll just allocate more anyway.
 	nextBufferSize_ = std::min(std::max(newSize, (size_t)65536), (size_t)(512 * 1024 * 1024));
 	AddBuffer();
-}
-
-size_t GLPushBuffer::GetTotalSize() const {
-	size_t sum = 0;
-	// When calling AddBuffer, we sometimes increase size_. So if we allocated multiple buffers in a frame,
-	// they won't all have the same size. Sum things up properly.
-	if (buffers_.size() > 1) {
-		for (int i = 0; i < (int)buffers_.size() - 1; i++) {
-			sum += buffers_[i].size;
-		}
-	}
-	sum += offset_;
-	return sum;
 }
 
 void GLPushBuffer::MapDevice(GLBufferStrategy strategy) {

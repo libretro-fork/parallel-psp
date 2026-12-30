@@ -23,7 +23,6 @@
 #include "Core/MIPS/MIPS.h"
 #include "Core/MemMapC.h"
 #include "Core/System.h"
-#include "GPU/Common/TextureDecoder.h"
 #include "GPU/ge_constants.h"
 
 static int failures;
@@ -52,6 +51,14 @@ static void RefPixel(unsigned char *d, const unsigned char *s, int mode) {
 		d[0] = s[0]; d[1] = s[1] & 0x0F;
 		break;
 	}
+}
+
+/* Rows into blocks of 16 bytes by 8 */
+static void Swizzle(const unsigned char *src, unsigned char *dest, int bxc, int byc, int pitch) {
+	for (int by = 0; by < byc; by++)
+		for (int bx = 0; bx < bxc; bx++)
+			for (int n = 0; n < 8; n++, dest += 16)
+				memcpy(dest, src + (by * 8 + n) * pitch + bx * 16, 16);
 }
 
 static void RunCase(int mode, bool swizzle, int frameWidth, int srcW, int srcH,
@@ -119,7 +126,7 @@ static void RunCase(int mode, bool swizzle, int frameWidth, int srcW, int srcH,
 		memcpy(expect.data(), before.data(), owned);
 		/* Only the clipped rows' blocks are written; an empty clip writes nothing. */
 		if (cw > 0 && ch > 0)
-			DoSwizzleTex16((const u32 *)linear.data(), expect.data(), line / 16, (ch + 7) / 8, line);
+			Swizzle(linear.data(), expect.data(), line / 16, (ch + 7) / 8, line);
 	} else {
 		expect = linear;
 	}

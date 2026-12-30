@@ -156,7 +156,7 @@ bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size,
 		InputLayoutDesc desc = {
 			8,
 			{
-				{ SEM_POSITION, DataFormat::R32G32_FLOAT, 0 },
+				{ SEM_POSITION, DATA_FORMAT_R32G32_FLOAT, 0 },
 			},
 		};
 		InputLayout *inputLayout = draw_->CreateInputLayout(desc);

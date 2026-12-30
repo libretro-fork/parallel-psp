@@ -134,9 +134,6 @@ option(X86_64 "Set to ON if targeting an X86_64 processor" ${X86_64_DEVICE})
 option(USING_EGL "Set to ON if target environment uses EGL" ${USING_EGL})
 option(USING_FBDEV "Set to ON if target environment uses fbdev (eg. Pandora)" ${USING_FBDEV})
 option(USING_GLES2 "Set to ON if target device uses OpenGL ES 2.0" ${USING_GLES2})
-option(USING_X11_VULKAN "Set to OFF if target environment doesn't use X11 for Vulkan" ON)
-option(USE_WAYLAND_WSI "Enable or disable Wayland WSI support for Vulkan" ON)
-option(USE_VULKAN_DISPLAY_KHR "Enable or disable full screen display of Vulkan" ${USE_VULKAN_DISPLAY_KHR})
 # :: Frontends
 option(MOBILE_DEVICE "Set to ON when targeting a mobile device" ${MOBILE_DEVICE})
 # Set by b.sh for the loongarch64/riscv64 cross builds, whose sysroots have no SDL3.
@@ -156,35 +153,9 @@ endif()
 
 
 if(WEBOS)
-	set(USING_X11_VULKAN OFF)
 	set(USING_GLES2 ON)
 	if(CMAKE_CXX_COMPILER MATCHES "arm")
         set(ARMV7 ON)
-	endif()
-endif()
-
-if(UNIX AND NOT (APPLE OR ANDROID) AND VULKAN)
-	if(USING_X11_VULKAN)
-		message("Using X11 for Vulkan")
-		find_package(X11)
-		include_directories(${X11_Xlib_INCLUDE_PATH})
-		add_compile_definitions(VK_USE_PLATFORM_XLIB_KHR)
-	else()
-		message("NOT using X11 for Vulkan")
-	endif()
-
-	# add_compile_definitions(VK_USE_PLATFORM_XCB_KHR)
-	find_package(Wayland)
-	if(NOT WAYLAND_FOUND)
-		message(STATUS "Could not find Wayland libraries, disabling Wayland WSI support for Vulkan.")
-	elseif(USE_WAYLAND_WSI)
-		include_directories(${WAYLAND_INCLUDE_DIR})
-		add_compile_definitions(VK_USE_PLATFORM_WAYLAND_KHR)
-	endif()
-
-	if(USE_VULKAN_DISPLAY_KHR)
-		message(STATUS "Using experimental full-screen display for Vulkan.")
-		add_compile_definitions(VK_USE_PLATFORM_DISPLAY_KHR)
 	endif()
 endif()
 
@@ -230,7 +201,6 @@ endif()
 set(SDL_LIB_TARGET "")
 set(SDL_TTF_LIB_TARGET "")
 set(FONTCONFIG_LIB_TARGET "")
-
 
 
 include(FindThreads)
@@ -504,7 +474,8 @@ add_library(libretro-common STATIC
 	libretro/libretro-common/string/rstrtod.c
 	libretro/libretro-common/string/stdstring.c
 	libretro/libretro-common/time/rtime.c
-	libretro/libretro-common/vfs/vfs_implementation.c)
+	libretro/libretro-common/vfs/vfs_implementation.c
+	libretro/libretro-common/vulkan/vulkan_symbol_wrapper.c)
 target_include_directories(libretro-common PUBLIC libretro/libretro-common/include)
 if(NOT USING_GLES2)
 	# Desktop OpenGL entry points, resolved through the context's loader.
@@ -524,11 +495,6 @@ add_subdirectory(ext)
 include_directories(ext)
 
 include_directories(Common)
-if(USING_GLES2 OR (USING_EGL AND NOT USING_FBDEV))
-	find_package(X11)
-endif()
-
-
 
 
 if(LINUX AND NOT ANDROID)

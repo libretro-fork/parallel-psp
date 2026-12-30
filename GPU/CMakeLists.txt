@@ -127,8 +127,6 @@ set(GPU_SOURCES
 	Common/VertexShaderGenerator.h
 	Common/FramebufferManagerCommon.cpp
 	Common/FramebufferManagerCommon.h
-	Common/GPUDebugInterface.cpp
-	Common/GPUDebugInterface.h
 	Common/GPUStateUtils.c
 	Common/GPUStateUtils.h
 	Common/DrawEngineCommon.cpp
@@ -159,12 +157,12 @@ set(GPU_SOURCES
 	Common/IndexGenerator.c
 	Common/IndexGenerator.h
 	Common/ImageCommon.h
-	Common/TextureDecoder.cpp
+	Common/TextureDecoder.c
 	Common/TextureDecoder.h
 	Common/TextureCacheCommon.cpp
 	Common/TextureCacheCommon.h
-	Common/TextureScalerCommon.cpp
-	Common/TextureScalerCommon.h
+	Common/TextureScaler.c
+	Common/TextureScaler.h
 	Common/TextureReplacer.c
 	Common/TextureReplacer.h
 	Common/ReplacedTexture.c
@@ -172,10 +170,9 @@ set(GPU_SOURCES
 	Common/TexturePack.h
 	Common/Ktx2.cpp
 	Common/Ktx2.h
-	Common/TextureDecoderC.h
+	Common/TextureDecoder.h
 	Common/ReplacedTexture.h
-	Debugger/Playback.cpp
-	Debugger/RecordFormat.h
+	Debugger/Playback.c
 	ge_constants.h
 	GeConstants.c
 	DisplayList.h
@@ -226,5 +223,5 @@ setup_target_project(GPU GPU)
 
 # The only direct external dependencies of GPU/ itself (as opposed to Common/GPU/*, which
 # already carries its own GL/Vulkan loader abstractions): raw gl*() calls in GPU/GLES, rzstd
-# calls in GPU/Debugger/Record.cpp and Playback.cpp.
-target_link_libraries(GPU PUBLIC ${OPENGL_LIBRARIES} ${X11_LIBRARIES} libretro-common)
+# calls in GPU/Debugger/Playback.c.
+target_link_libraries(GPU PUBLIC ${OPENGL_LIBRARIES} libretro-common)

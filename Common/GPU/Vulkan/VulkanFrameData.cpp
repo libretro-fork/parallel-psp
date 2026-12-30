@@ -43,13 +43,9 @@ void FrameData::Init(VulkanContext *vulkan, int index) {
 	res = vkAllocateCommandBuffers(device, &cmd_alloc, &presentCmd);
 	_dbg_assert_(res == VK_SUCCESS);
 
-	vulkan->SetDebugName(initCmd, VK_OBJECT_TYPE_COMMAND_BUFFER, StringFromFormat("initCmd%d", index).c_str());
-	vulkan->SetDebugName(mainCmd, VK_OBJECT_TYPE_COMMAND_BUFFER, StringFromFormat("mainCmd%d", index).c_str());
-	vulkan->SetDebugName(presentCmd, VK_OBJECT_TYPE_COMMAND_BUFFER, StringFromFormat("presentCmd%d", index).c_str());
 
 	// Creating the frame fence with true so they can be instantly waited on the first frame
 	fence = vulkan->CreateFence(true);
-	vulkan->SetDebugName(fence, VK_OBJECT_TYPE_FENCE, StringFromFormat("fence%d", index).c_str());
 	retro_atomic_store_release_int(&readyForFence, 1);
 }
 
@@ -70,13 +66,7 @@ void FrameData::Destroy(VulkanContext *vulkan) {
 void FrameData::AcquireNextImage(VulkanContext *vulkan) {
 	_dbg_assert_(!hasAcquired);
 
-	VkResult res;
-	if (VulkanPresentation *presentation = vulkan->GetPresentation()) {
-		res = presentation->AcquireNextImage(vulkan, acquireSemaphore, &curSwapchainImage);
-	} else {
-		// Get the index of the next available swapchain image, and a semaphore to block command buffer execution on.
-		res = vkAcquireNextImageKHR(vulkan->GetDevice(), vulkan->GetSwapchain(), UINT64_MAX, acquireSemaphore, (VkFence)VK_NULL_HANDLE, &curSwapchainImage);
-	}
+	const VkResult res = vulkan->GetPresentation()->AcquireNextImage(vulkan, acquireSemaphore, &curSwapchainImage);
 	switch (res) {
 	case VK_SUCCESS:
 		hasAcquired = true;
@@ -108,19 +98,7 @@ VkResult FrameData::QueuePresent(VulkanContext *vulkan, FrameDataShared &shared)
 	hasAcquired = false;
 	_dbg_assert_(!skipSwap);
 
-	if (VulkanPresentation *presentation = vulkan->GetPresentation()) {
-		return presentation->QueuePresent(vulkan, vulkan->GetGraphicsQueue(), curSwapchainImage, shared.swapchainImages_[curSwapchainImage].renderingCompleteSemaphore);
-	}
-
-	VkSwapchainKHR swapchain = vulkan->GetSwapchain();
-	VkPresentInfoKHR present = { VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
-	present.swapchainCount = 1;
-	present.pSwapchains = &swapchain;
-	present.pImageIndices = &curSwapchainImage;
-	present.pWaitSemaphores = &shared.swapchainImages_[curSwapchainImage].renderingCompleteSemaphore;
-	present.waitSemaphoreCount = 1;
-
-	return vkQueuePresentKHR(vulkan->GetGraphicsQueue(), &present);
+	return vulkan->GetPresentation()->QueuePresent(vulkan, vulkan->GetGraphicsQueue(), curSwapchainImage, shared.swapchainImages_[curSwapchainImage].renderingCompleteSemaphore);
 }
 
 VkCommandBuffer FrameData::GetInitCmd(VulkanContext *vulkan) {
@@ -178,7 +156,6 @@ void FrameData::Submit(VulkanContext *vulkan, FrameSubmitType type, FrameDataSha
 	if (hasPresentCommands) {
 		_dbg_assert_(type != FrameSubmitType::Pending);
 		VkResult res = vkEndCommandBuffer(presentCmd);
-
 
 		cmdBufs[numCmdBufs++] = presentCmd;
 		hasPresentCommands = false;
@@ -296,7 +273,6 @@ void FrameData::Submit(VulkanContext *vulkan, FrameSubmitType type, FrameDataSha
 void FrameDataShared::Init(VulkanContext *vulkan, bool useMultiThreading) {
 	// This fence is used for synchronizing readbacks. Does not need preinitialization.
 	readbackFence = vulkan->CreateFence(false);
-	vulkan->SetDebugName(readbackFence, VK_OBJECT_TYPE_FENCE, "readbackFence");
 
 	this->useMultiThreading = useMultiThreading;
 }

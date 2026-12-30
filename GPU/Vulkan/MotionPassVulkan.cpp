@@ -10,8 +10,6 @@
 #include "GPU/Vulkan/MotionPassShaders.h"
 #include "GPU/Vulkan/MotionPassVulkan.h"
 
-using namespace PPSSPP_VK;
-
 static const VkFormat MOTION_FORMAT = VK_FORMAT_R16G16_SFLOAT;
 
 static bool HasStencil(VkFormat format) {

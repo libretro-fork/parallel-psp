@@ -264,14 +264,10 @@ public:
 	// Called by the emu thread once it has parked, after its last frame's work is queued.
 	void NotifyEmuThreadPaused();
 
-	void SetErrorCallback(ErrorCallbackFn callback, void *userdata) {
-		queueRunner_.SetErrorCallback(callback, userdata);
-	}
 	void SetDeviceCaps(const Draw::DeviceCaps &caps) {
 		queueRunner_.SetDeviceCaps(caps);
 		caps_ = caps;
 	}
-
 
 	// Makes sure that the GPU has caught up enough that we can start writing buffers of this frame again.
 	void BeginFrame();
@@ -421,8 +417,7 @@ public:
 	// Binds a framebuffer as a texture, for the following draws.
 	void BindFramebufferAsTexture(GLRFramebuffer *fb, int binding, int aspectBit);
 
-	bool CopyFramebufferToMemory(GLRFramebuffer *src, int aspectBits, int x, int y, int w, int h, Draw::DataFormat destFormat, uint8_t *pixels, int pixelStride, Draw::ReadbackMode mode, const char *tag);
-	void CopyImageToMemorySync(GLRTexture *texture, int mipLevel, int x, int y, int w, int h, Draw::DataFormat destFormat, uint8_t *pixels, int pixelStride, const char *tag);
+	bool CopyFramebufferToMemory(GLRFramebuffer *src, int aspectBits, int x, int y, int w, int h, DataFormat destFormat, uint8_t *pixels, int pixelStride, Draw::ReadbackMode mode, const char *tag);
 
 	void CopyFramebuffer(GLRFramebuffer *src, GLRect2D srcRect, GLRFramebuffer *dst, GLOffset2D dstPos, int aspectMask, const char *tag);
 	void BlitFramebuffer(GLRFramebuffer *src, GLRect2D srcRect, GLRFramebuffer *dst, GLRect2D dstRect, int aspectMask, bool filter, const char *tag);
@@ -448,7 +443,7 @@ public:
 		return insideFrame_ ? frameData_[curFrame_].upload.Allocate(size) : nullptr;
 	}
 
-	void TextureImage(GLRTexture *texture, int level, int width, int height, int depth, Draw::DataFormat format, uint8_t *data, GLRAllocType allocType = GLRAllocType::NEW, bool linearFilter = false) {
+	void TextureImage(GLRTexture *texture, int level, int width, int height, int depth, DataFormat format, uint8_t *data, GLRAllocType allocType = GLRAllocType::NEW, bool linearFilter = false) {
 		GLRInitStep &step = initSteps_.push_uninitialized();
 		step.stepType = GLRInitStepType::TEXTURE_IMAGE;
 		step.texture_image.texture = texture;
@@ -464,7 +459,7 @@ public:
 
 	// Takes ownership over the data pointer and delete[]-s it. Runs as an init step, so unlike
 	// TextureSubImage below, it doesn't have to happen inside a render pass.
-	void TextureSubImageInit(GLRTexture *texture, int level, int x, int y, int width, int height, Draw::DataFormat format, uint8_t *data, GLRAllocType allocType = GLRAllocType::NEW) {
+	void TextureSubImageInit(GLRTexture *texture, int level, int x, int y, int width, int height, DataFormat format, uint8_t *data, GLRAllocType allocType = GLRAllocType::NEW) {
 		GLRInitStep &step = initSteps_.push_uninitialized();
 		step.stepType = GLRInitStepType::TEXTURE_SUBIMAGE;
 		step.texture_subimage.texture = texture;
@@ -785,11 +780,6 @@ public:
 		_dbg_assert_(foundCount == 1);
 	}
 
-	// Only supports a common subset.
-	std::string GetGLString(int name) const {
-		return queueRunner_.GetGLString(name);
-	}
-
 	int GetNumSteps() const {
 		return (int)steps_.size();
 	}
@@ -876,7 +866,6 @@ private:
 
 	int inflightFrames_ = MAX_INFLIGHT_FRAMES;
 	int newInflightFrames_ = -1;
-
 
 	int targetWidth_ = 0;
 	int targetHeight_ = 0;

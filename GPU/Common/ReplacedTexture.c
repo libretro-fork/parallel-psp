@@ -30,7 +30,7 @@
 #include "Core/Util/SafePath.h"
 #include "GPU/Common/Ktx2.h"
 #include "GPU/Common/ReplacedTexture.h"
-#include "GPU/Common/TextureDecoderC.h"
+#include "GPU/Common/TextureDecoder.h"
 
 #define FOURCC(a, b, c, d) ((u32)(a) | ((u32)(b) << 8) | ((u32)(c) << 16) | ((u32)(d) << 24))
 

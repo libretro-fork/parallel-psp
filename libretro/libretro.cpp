@@ -48,7 +48,7 @@
 #include "GPU/GPUState.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
-#include "GPU/Common/TextureScalerCommon.h"
+#include "GPU/Common/TextureScaler.h"
 #include "GPU/Common/PresentationCommon.h"
 #include "GPU/Common/temporal_upscaler.h"
 
@@ -726,13 +726,13 @@ static void check_variables()
       iTexScalingType_prev = g_Config.iTexScalingType;
 
       if (!strcmp(var.value, "xbrz"))
-         g_Config.iTexScalingType = TextureScalerCommon::XBRZ;
+         g_Config.iTexScalingType = TEXTURE_SCALER_XBRZ;
       else if (!strcmp(var.value, "hybrid"))
-         g_Config.iTexScalingType = TextureScalerCommon::HYBRID;
+         g_Config.iTexScalingType = TEXTURE_SCALER_HYBRID;
       else if (!strcmp(var.value, "bicubic"))
-         g_Config.iTexScalingType = TextureScalerCommon::BICUBIC;
+         g_Config.iTexScalingType = TEXTURE_SCALER_BICUBIC;
       else if (!strcmp(var.value, "hybrid_bicubic"))
-         g_Config.iTexScalingType = TextureScalerCommon::HYBRID_BICUBIC;
+         g_Config.iTexScalingType = TEXTURE_SCALER_HYBRID_BICUBIC;
    }
 
    var.key = "ppsspp_texture_scaling_level";

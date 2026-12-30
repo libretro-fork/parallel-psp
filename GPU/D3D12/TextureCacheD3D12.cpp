@@ -21,24 +21,24 @@ static constexpr unsigned FMT_B4G4R4A4 = 115;
 // D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(2, 1, 0, 3)
 static constexpr unsigned MAPPING_BGRA = 2 | (1 << 3) | (0 << 6) | (3 << 9) | (1 << 12);
 
-static Draw::DataFormat FromDXGI(unsigned fmt) {
+static DataFormat FromDXGI(unsigned fmt) {
 	switch (fmt) {
-	case FMT_B4G4R4A4: return Draw::DataFormat::A4R4G4B4_UNORM_PACK16;
-	case FMT_B5G5R5A1: return Draw::DataFormat::A1R5G5B5_UNORM_PACK16;
-	case FMT_B5G6R5: return Draw::DataFormat::R5G6B5_UNORM_PACK16;
-	case FMT_R8: return Draw::DataFormat::R8_UNORM;
-	default: return Draw::DataFormat::R8G8B8A8_UNORM;
+	case FMT_B4G4R4A4: return DATA_FORMAT_A4R4G4B4_UNORM_PACK16;
+	case FMT_B5G5R5A1: return DATA_FORMAT_A1R5G5B5_UNORM_PACK16;
+	case FMT_B5G6R5: return DATA_FORMAT_R5G6B5_UNORM_PACK16;
+	case FMT_R8: return DATA_FORMAT_R8_UNORM;
+	default: return DATA_FORMAT_R8G8B8A8_UNORM;
 	}
 }
 
-static unsigned ToDXGI(Draw::DataFormat fmt) {
+static unsigned ToDXGI(DataFormat fmt) {
 	switch (fmt) {
-	case Draw::DataFormat::BC1_RGBA_UNORM_BLOCK: return 71;
-	case Draw::DataFormat::BC2_UNORM_BLOCK: return 74;
-	case Draw::DataFormat::BC3_UNORM_BLOCK: return 77;
-	case Draw::DataFormat::BC4_UNORM_BLOCK: return 80;
-	case Draw::DataFormat::BC5_UNORM_BLOCK: return 83;
-	case Draw::DataFormat::BC7_UNORM_BLOCK: return 98;
+	case DATA_FORMAT_BC1_RGBA_UNORM_BLOCK: return 71;
+	case DATA_FORMAT_BC2_UNORM_BLOCK: return 74;
+	case DATA_FORMAT_BC3_UNORM_BLOCK: return 77;
+	case DATA_FORMAT_BC4_UNORM_BLOCK: return 80;
+	case DATA_FORMAT_BC5_UNORM_BLOCK: return 83;
+	case DATA_FORMAT_BC7_UNORM_BLOCK: return 98;
 	default: return FMT_RGBA8;
 	}
 }
@@ -177,7 +177,7 @@ void TextureCacheD3D12::BuildTexture(TexCacheEntry *const entry) {
 	}
 
 	// Decoded straight into the command list's upload memory.
-	Draw::DataFormat texFmt = FromDXGI(dstFmt);
+	DataFormat texFmt = FromDXGI(dstFmt);
 	if (plan.depth == 1) {
 		for (int i = 0; i < levels; i++) {
 			int srcLevel = i == 0 ? plan.baseLevelSrc : i;

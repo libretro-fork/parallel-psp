@@ -88,9 +88,9 @@ def check_c89(files):
         if not f.endswith(".c") or f.startswith(NOT_C89):
             continue
         # Vulkan's headers are of a later C; as system headers they may be.
-        inc = INCLUDES + (["-isystem", "."] if f == "Common/GPU/Vulkan/VulkanHeap.c" else [])
-        if f == "Common/GPU/Vulkan/VulkanHeap.c":
-            inc = ["-isystem", "."]
+        inc = INCLUDES
+        if f in ("Common/GPU/Vulkan/VulkanHeap.c", "Common/GPU/Vulkan/VulkanLoader.c"):
+            inc = ["-isystem", ".", "-isystem", "ext", "-isystem", "libretro/libretro-common/include"]
         # The console's library, by the header the checks have of it.
         if f.startswith("Common/GPU/Deko3D/"):
             inc = ["-DHAVE_DEKO3D", "-Dinline=__inline__", "-isystem", "Tools/deko3d/include"] + INCLUDES

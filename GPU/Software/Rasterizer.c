@@ -24,7 +24,7 @@
 #include "Core/Config.h"
 #include "Core/MemMapC.h"
 #include "Core/Util/PPGeDraw.h"
-#include "GPU/Common/TextureDecoderC.h"
+#include "GPU/Common/TextureDecoder.h"
 #include "GPU/GPUState.h"
 #include "GPU/Software/GEMath.h"
 #include "GPU/Software/Rasterizer.h"

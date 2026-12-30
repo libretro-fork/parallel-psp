@@ -19,7 +19,6 @@
 
 #include "Common/LogOnce.h"
 
-#include "Common/GPU/OpenGL/GLDebugLog.h"
 
 #include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"

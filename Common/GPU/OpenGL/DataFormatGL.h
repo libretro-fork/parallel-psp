@@ -1,10 +1,23 @@
+/* What OpenGL calls the formats of pixels. */
+
 #pragma once
 
-#include "Common/GPU/OpenGL/GLCommon.h"
 #include "Common/GPU/DataFormat.h"
+#include "Common/GPU/OpenGL/GLCommon.h"
 
-namespace Draw {
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-bool Thin3DFormatToGLFormatAndType(DataFormat fmt, GLuint &internalFormat, GLuint &format, GLuint &type, int &alignment);
+typedef struct gl_format {
+	GLenum internal_format;
+	GLenum format;
+	GLenum type;
+} gl_format_t;
 
+/* All 0 for what it can't do. */
+gl_format_t gl_format_of(DataFormat format);
+
+#ifdef __cplusplus
 }
+#endif

@@ -29,7 +29,7 @@
 #include "GPU/GPU.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/Common/TextureDecoder.h"
-#include "GPU/Common/TextureScalerCommon.h"
+#include "GPU/Common/TextureScaler.h"
 #include "GPU/Common/TextureShaderCommon.h"
 #include "GPU/Common/TextureReplacer.h"
 #include "GPU/Common/ImageCommon.h"
@@ -344,7 +344,7 @@ struct TextureApplyResult {
 };
 
 // Of one that is active.
-Draw::DataFormat ReplacedDataFormat(const replaced_texture_t *texture);
+DataFormat ReplacedDataFormat(const replaced_texture_t *texture);
 
 class TextureCacheCommon {
 public:
@@ -433,7 +433,7 @@ protected:
 	void PollReplacement(TexCacheEntry *entry, int *w, int *h, int *d);
 
 	// Return value is mapData normally, but could be another buffer allocated with AllocateAlignedMemory.
-	void LoadTextureLevel(TexCacheEntry &entry, uint8_t *mapData, size_t dataSize, int mapRowPitch, BuildTexturePlan &plan, int srcLevel, Draw::DataFormat dstFmt, TexDecodeFlags texDecFlags);
+	void LoadTextureLevel(TexCacheEntry &entry, uint8_t *mapData, size_t dataSize, int mapRowPitch, BuildTexturePlan &plan, int srcLevel, DataFormat dstFmt, TexDecodeFlags texDecFlags);
 
 	// This needs to be a member functions just for IsVideo and Replacer.
 	SamplerCacheKey GetSamplingParams(int maxLevel, const TexCacheEntry *entry, bool flatZ, bool pixelMapped);
@@ -451,7 +451,7 @@ protected:
 	Draw2D *draw2D_;
 
 	texture_replacer_t *replacer_;
-	TextureScalerCommon scaler_;
+	texture_scaler_t scaler_{};
 	FramebufferManagerCommon *framebufferManager_;
 	TextureShaderCache textureShaderCache_;
 	ClutTextureCache clutTextureCache_;

@@ -93,21 +93,21 @@ static bool GetBestFramebufferCandidate(FramebufferManagerCommon *fbManager, con
 static unsigned ReplacementFormats(Draw::DrawContext *draw) {
 	if (!draw)  // in tests
 		return 0;
-	return (draw->GetDataFormatSupport(Draw::DataFormat::BC3_UNORM_BLOCK) ? REPLACED_HAS_BC123 : 0) |
-		(draw->GetDataFormatSupport(Draw::DataFormat::BC7_UNORM_BLOCK) ? REPLACED_HAS_BC7 : 0) |
-		(draw->GetDataFormatSupport(Draw::DataFormat::ETC2_R8G8B8_UNORM_BLOCK) ? REPLACED_HAS_ETC2 : 0) |
-		(draw->GetDataFormatSupport(Draw::DataFormat::ASTC_4x4_UNORM_BLOCK) ? REPLACED_HAS_ASTC : 0);
+	return (draw->GetDataFormatSupport(DATA_FORMAT_BC3_UNORM_BLOCK) ? REPLACED_HAS_BC123 : 0) |
+		(draw->GetDataFormatSupport(DATA_FORMAT_BC7_UNORM_BLOCK) ? REPLACED_HAS_BC7 : 0) |
+		(draw->GetDataFormatSupport(DATA_FORMAT_ETC2_R8G8B8_UNORM_BLOCK) ? REPLACED_HAS_ETC2 : 0) |
+		(draw->GetDataFormatSupport(DATA_FORMAT_ASTC_4x4_UNORM_BLOCK) ? REPLACED_HAS_ASTC : 0);
 }
 
-Draw::DataFormat ReplacedDataFormat(const replaced_texture_t *texture) {
+DataFormat ReplacedDataFormat(const replaced_texture_t *texture) {
 	switch (texture->format) {
-	case REPLACED_BC1: return Draw::DataFormat::BC1_RGBA_UNORM_BLOCK;
-	case REPLACED_BC2: return Draw::DataFormat::BC2_UNORM_BLOCK;
-	case REPLACED_BC3: return Draw::DataFormat::BC3_UNORM_BLOCK;
-	case REPLACED_BC7: return Draw::DataFormat::BC7_UNORM_BLOCK;
-	case REPLACED_ETC2: return Draw::DataFormat::ETC2_R8G8B8_UNORM_BLOCK;
-	case REPLACED_ASTC: return Draw::DataFormat::ASTC_4x4_UNORM_BLOCK;
-	default: return Draw::DataFormat::R8G8B8A8_UNORM;
+	case REPLACED_BC1: return DATA_FORMAT_BC1_RGBA_UNORM_BLOCK;
+	case REPLACED_BC2: return DATA_FORMAT_BC2_UNORM_BLOCK;
+	case REPLACED_BC3: return DATA_FORMAT_BC3_UNORM_BLOCK;
+	case REPLACED_BC7: return DATA_FORMAT_BC7_UNORM_BLOCK;
+	case REPLACED_ETC2: return DATA_FORMAT_ETC2_R8G8B8_UNORM_BLOCK;
+	case REPLACED_ASTC: return DATA_FORMAT_ASTC_4x4_UNORM_BLOCK;
+	default: return DATA_FORMAT_R8G8B8A8_UNORM;
 	}
 }
 
@@ -129,7 +129,6 @@ TextureCacheCommon::TextureCacheCommon(Draw::DrawContext *draw, Draw2D *draw2D)
 
 	// These buffers will grow if necessary, but most won't need more than this.
 	tmpTexBuf32_.resize(512 * 512);  // 1MB
-	tmpTexBufRearrange_.resize(512 * 512);   // 1MB
 }
 
 TextureCacheCommon::~TextureCacheCommon() {
@@ -138,6 +137,7 @@ TextureCacheCommon::~TextureCacheCommon() {
 	FreeAlignedMemory(clutBufConverted_);
 	FreeAlignedMemory(clutBufRaw_);
 	FreeAlignedMemory(expandClut_);
+	texture_scaler_free(&scaler_);
 	texture_replacer_free(replacer_);
 }
 
@@ -1294,7 +1294,8 @@ static bool MatchFramebuffer(const TextureDefinition &entry,
 			(fb_format == GE_FORMAT_8888 && entry.format == GE_TFMT_CLUT8) ||
 			(fb_format == GE_FORMAT_5551 && entry.format == GE_TFMT_CLUT8 && psp_compat_flags()->SOCOMClut8Replacement);
 
-		const int texBitsPerPixel = TextureFormatBitsPerPixel(entry.format);
+		// (1 for what there isn't, to divide by)
+		const int texBitsPerPixel = std::max((int)textureBitsPerPixel[entry.format], 1);
 		const int byteOffset = texaddr - addr;
 		if (byteOffset > 0) {
 			int texbpp = texBitsPerPixel;
@@ -1834,6 +1835,11 @@ static uint32_t SourceExtent(int width, int stride, int rows) {
 	return (uint32_t)stride * (uint32_t)rows + extra;
 }
 
+// By the bits that all texels have set
+static TextureAlpha AlphaStatus(u32 alphaSum, u32 fullAlphaMask) {
+	return fullAlphaMask != 0 && (alphaSum & fullAlphaMask) == fullAlphaMask ? TextureAlpha::Solid : TextureAlpha::Any;
+}
+
 template <typename DXTBlock, int n>
 static TextureAlpha DecodeDXTBlocks(uint8_t *out, int outPitch, uint32_t texaddr, const uint8_t *texptr,
 	int w, int h, int bufw, bool reverseColors) {
@@ -1860,14 +1866,14 @@ static TextureAlpha DecodeDXTBlocks(uint8_t *out, int outPitch, uint32_t texaddr
 		h = availableBlocks >= lastRowBlocks ? (int)((availableBlocks - lastRowBlocks) / blocksPerRow + 1) * 4 : 0;
 	}
 
-	u32 alphaSum = 1;
+	bool solid = n == 1;
 	for (int y = 0; y < h; y += 4) {
 		u32 blockIndex = (y / 4) * blocksPerRow;
 		int blockHeight = std::min(h - y, 4);
 		for (int x = 0; x < w; x += 4) {
 			int blockWidth = std::min(w - x, 4);
 			if constexpr (n == 1)
-				DecodeDXT1Block(dst + outPitch32 * y + x, (const DXT1Block *)src + blockIndex, outPitch32, blockWidth, blockHeight, &alphaSum);
+				solid &= DecodeDXT1Block(dst + outPitch32 * y + x, (const DXT1Block *)src + blockIndex, outPitch32, blockWidth, blockHeight);
 			else if constexpr (n == 3)
 				DecodeDXT3Block(dst + outPitch32 * y + x, (const DXT3Block *)src + blockIndex, outPitch32, blockWidth, blockHeight);
 			else if constexpr (n == 5)
@@ -1880,12 +1886,8 @@ static TextureAlpha DecodeDXTBlocks(uint8_t *out, int outPitch, uint32_t texaddr
 		ReverseColors(out, out, GE_TFMT_8888, outPitch32 * h);
 	}
 
-	if constexpr (n == 1) {
-		return alphaSum == 1 ? TextureAlpha::Solid : TextureAlpha::Any;
-	} else {
-		// Just report that we don't have full alpha, since these formats are made for that.
-		return TextureAlpha::Any;
-	}
+	// (The other formats are made for alpha, so they count as having it.)
+	return solid ? TextureAlpha::Solid : TextureAlpha::Any;
 }
 
 inline u32 ClutFormatToFullAlpha(GEPaletteFormat fmt, bool reverseColors) {
@@ -2032,18 +2034,12 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 		case GE_CMODE_16BIT_ABGR4444:
 		{
 			// The w > 1 check is to not need a case that handles a single pixel
-			// in DeIndexTexture4Optimal<u16>.
+			// in deindex4_row_ramp.
 			if (clutProperties_.clutAlphaLinear && mipmapShareClut && !expandTo32bit && w >= 4) {
 				// We don't bother with fullalpha here (clutAlphaLinear)
 				// Here, reverseColors means the CLUT is already reversed.
-				if (reverseColors) {
-					for (int y = 0; y < h; ++y) {
-						DeIndexTexture4Optimal((u16 *)(out + outPitch * y), rows.Row(y), w, clutProperties_.clutAlphaLinearColor);
-					}
-				} else {
-					for (int y = 0; y < h; ++y) {
-						DeIndexTexture4OptimalRev((u16 *)(out + outPitch * y), rows.Row(y), w, clutProperties_.clutAlphaLinearColor);
-					}
+				for (int y = 0; y < h; ++y) {
+					deindex4_row_ramp((u16 *)(out + outPitch * y), rows.Row(y), w, clutProperties_.clutAlphaLinearColor, !reverseColors);
 				}
 			} else {
 				// Need to have the "un-reversed" (raw) CLUT here since we are using a generic conversion function.
@@ -2059,14 +2055,14 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 					}
 					fullAlphaMask = 0xFF000000;
 					for (int y = 0; y < h; ++y) {
-						DeIndexTexture4<u32>((u32 *)(out + outPitch * y), rows.Row(y), w, expandClut_, &alphaSum);
+						deindex4_row32((u32 *)(out + outPitch * y), rows.Row(y), w, expandClut_, &alphaSum);
 					}
 				} else {
 					// If we're reversing colors, the CLUT was already reversed, no special handling needed.
 					const u16 *clut = (const u16 *)(clutBuf_) + clutSharingOffset;
 					fullAlphaMask = ClutFormatToFullAlpha(clutformat, reverseColors);
 					for (int y = 0; y < h; ++y) {
-						DeIndexTexture4<u16>((u16 *)(out + outPitch * y), rows.Row(y), w, clut, &alphaSum);
+						deindex4_row16((u16 *)(out + outPitch * y), rows.Row(y), w, clut, &alphaSum);
 					}
 				}
 			}
@@ -2083,7 +2079,7 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 			const u32 *clut = (const u32 *)(clutBuf_) + clutSharingOffset;
 			fullAlphaMask = 0xFF000000;
 			for (int y = 0; y < h; ++y) {
-				DeIndexTexture4<u32>((u32 *)(out + outPitch * y), rows.Row(y), w, clut, &alphaSum);
+				deindex4_row32((u32 *)(out + outPitch * y), rows.Row(y), w, clut, &alphaSum);
 			}
 		}
 		break;
@@ -2176,7 +2172,7 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 		break;
 	}
 
-	return AlphaSumIsFull(alphaSum, fullAlphaMask) ? TextureAlpha::Solid : TextureAlpha::Any;
+	return AlphaStatus(alphaSum, fullAlphaMask);
 }
 
 TextureAlpha TextureCacheCommon::ReadIndexedTex(u8 *out, int outPitch, int w, int h, int level, const u8 *texptr, int bytesPerIndex, int bufw, bool reverseColors, bool expandTo32Bit) {
@@ -2214,49 +2210,16 @@ TextureAlpha TextureCacheCommon::ReadIndexedTex(u8 *out, int outPitch, int w, in
 	case GE_CMODE_16BIT_ABGR5551:
 	case GE_CMODE_16BIT_ABGR4444:
 	{
-		switch (bytesPerIndex) {
-		case 1:
-			for (int y = 0; y < h; ++y) {
-				DeIndexTexture((u16 *)(out + outPitch * y), (const u8 *)rows.Row(y), w, clut16, &alphaSum);
-			}
-			break;
-
-		case 2:
-			for (int y = 0; y < h; ++y) {
-				DeIndexTexture((u16 *)(out + outPitch * y), (const u16_le *)rows.Row(y), w, clut16, &alphaSum);
-			}
-			break;
-
-		case 4:
-			for (int y = 0; y < h; ++y) {
-				DeIndexTexture((u16 *)(out + outPitch * y), (const u32_le *)rows.Row(y), w, clut16, &alphaSum);
-			}
-			break;
+		for (int y = 0; y < h; ++y) {
+			deindex_row16((u16 *)(out + outPitch * y), rows.Row(y), bytesPerIndex, w, clut16, &alphaSum);
 		}
 	}
 	break;
 
 	case GE_CMODE_32BIT_ABGR8888:
 	{
-
-		switch (bytesPerIndex) {
-		case 1:
-			for (int y = 0; y < h; ++y) {
-				DeIndexTexture((u32 *)(out + outPitch * y), (const u8 *)rows.Row(y), w, clut32, &alphaSum);
-			}
-			break;
-
-		case 2:
-			for (int y = 0; y < h; ++y) {
-				DeIndexTexture((u32 *)(out + outPitch * y), (const u16_le *)rows.Row(y), w, clut32, &alphaSum);
-			}
-			break;
-
-		case 4:
-			for (int y = 0; y < h; ++y) {
-				DeIndexTexture((u32 *)(out + outPitch * y), (const u32_le *)rows.Row(y), w, clut32, &alphaSum);
-			}
-			break;
+		for (int y = 0; y < h; ++y) {
+			deindex_row32((u32 *)(out + outPitch * y), rows.Row(y), bytesPerIndex, w, clut32, &alphaSum);
 		}
 	}
 	break;
@@ -2269,7 +2232,7 @@ TextureAlpha TextureCacheCommon::ReadIndexedTex(u8 *out, int outPitch, int w, in
 	if (palFormat == GE_CMODE_16BIT_BGR5650) {
 		return TextureAlpha::Solid;
 	} else {
-		return AlphaSumIsFull(alphaSum, fullAlphaMask) ? TextureAlpha::Solid : TextureAlpha::Any;
+		return AlphaStatus(alphaSum, fullAlphaMask);
 	}
 }
 
@@ -2938,7 +2901,7 @@ bool TextureCacheCommon::PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEnt
 }
 
 // Passing 0 into dataSize will disable checking.
-void TextureCacheCommon::LoadTextureLevel(TexCacheEntry &entry, uint8_t *data, size_t dataSize, int stride, BuildTexturePlan &plan, int srcLevel, Draw::DataFormat dstFmt, TexDecodeFlags texDecFlags) {
+void TextureCacheCommon::LoadTextureLevel(TexCacheEntry &entry, uint8_t *data, size_t dataSize, int stride, BuildTexturePlan &plan, int srcLevel, DataFormat dstFmt, TexDecodeFlags texDecFlags) {
 	int w = gstate_texture_width(srcLevel);
 	int h = gstate_texture_height(srcLevel);
 
@@ -2964,7 +2927,7 @@ void TextureCacheCommon::LoadTextureLevel(TexCacheEntry &entry, uint8_t *data, s
 			decPitch = stride;
 		}
 
-		if (!gstate_c_use(GPU_USE_16BIT_FORMATS) || dstFmt == Draw::DataFormat::R8G8B8A8_UNORM) {
+		if (!gstate_c_use(GPU_USE_16BIT_FORMATS) || dstFmt == DATA_FORMAT_R8G8B8A8_UNORM) {
 			texDecFlags |= TexDecodeFlags::EXPAND32;
 		}
 		if (entry.status & TexStatus::CLUT8_INDEXED) {
@@ -2975,38 +2938,26 @@ void TextureCacheCommon::LoadTextureLevel(TexCacheEntry &entry, uint8_t *data, s
 		TextureAlpha alphaResult = DecodeTextureLevel((u8 *)pixelData, decPitch, tfmt, clutformat, texaddr, srcLevel, bufw, texDecFlags);
 		entry.SetAlphaStatus(alphaResult, srcLevel);
 
-		int scaledW = w, scaledH = h;
-		if (plan.scaleFactor > 1) {
-			// Note that this updates w and h!
-			scaler_.ScaleAlways((u32 *)data, pixelData, w, h, &scaledW, &scaledH, plan.scaleFactor);
-			pixelData = (u32 *)data;
-
-			decPitch = scaledW * sizeof(u32);
-
-			if (decPitch != stride) {
-				// Rearrange in place to match the requested pitch.
-				// (it can only be larger than w * bpp, and a match is likely.)
-				// Note! This is bad because it reads the mapped memory!
-				for (int y = scaledH - 1; y >= 0; --y) {
-					memcpy((u8 *)data + stride * y, (u8 *)data + decPitch * y, scaledW *4);
-				}
-				decPitch = stride;
-			}
-		}
+		if (plan.scaleFactor > 1)
+			texture_scaler_scale(&scaler_, data, stride, pixelData, w, h, plan.scaleFactor);
 	}
 }
 
 TextureAlpha TextureCacheCommon::CheckCLUTAlpha(const uint8_t *pixelData, GEPaletteFormat clutFormat, int w) {
+	u32 alphaSum = 0xFFFFFFFF;
 	switch (clutFormat) {
 	case GE_CMODE_16BIT_ABGR4444:
-		return CheckAlpha16((const u16 *)pixelData, w, 0xF000);
+		CheckMask16((const u16 *)pixelData, w, &alphaSum);
+		return AlphaStatus(alphaSum, 0xF000);
 	case GE_CMODE_16BIT_ABGR5551:
-		return CheckAlpha16((const u16 *)pixelData, w, 0x8000);
+		CheckMask16((const u16 *)pixelData, w, &alphaSum);
+		return AlphaStatus(alphaSum, 0x8000);
 	case GE_CMODE_16BIT_BGR5650:
 		// Never has any alpha.
 		return TextureAlpha::Solid;
 	default:
-		return CheckAlpha32((const u32 *)pixelData, w, 0xFF000000);
+		CheckMask32((const u32 *)pixelData, w, &alphaSum);
+		return AlphaStatus(alphaSum, 0xFF000000);
 	}
 }
 

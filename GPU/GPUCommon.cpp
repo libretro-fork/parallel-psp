@@ -2163,6 +2163,21 @@ void gpu_run_own_list(u32 list, u32 end, u32 args) {
 	gpu->EnableInterrupts(true);
 }
 
+u32 gpu_replay_enqueue(u32 list, u32 stall, bool *run) {
+	gpu->EnableInterrupts(false);
+	const u32 id = gpu->EnqueueList(list, stall, -1, nullptr, false, run);
+	gpu->EnableInterrupts(true);
+	return id;
+}
+
+void gpu_replay_update_stall(u32 list, u32 stall, bool *run) {
+	gpu->UpdateStall((int)list, stall, run);
+}
+
+s64 gpu_list_ticks(u32 list) {
+	return gpu->GetListTicks((int)list);
+}
+
 DisplayList *gpu_list(int list) {
 	return gpu->getList(list);
 }

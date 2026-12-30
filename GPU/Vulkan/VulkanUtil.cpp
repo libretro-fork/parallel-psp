@@ -30,8 +30,6 @@ static constexpr bool g_Validate = true;
 static constexpr bool g_Validate = false;
 #endif
 
-using namespace PPSSPP_VK;
-
 const VkComponentMapping VULKAN_4444_SWIZZLE = { VK_COMPONENT_SWIZZLE_A, VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_G, VK_COMPONENT_SWIZZLE_B };
 const VkComponentMapping VULKAN_1555_SWIZZLE = { VK_COMPONENT_SWIZZLE_B, VK_COMPONENT_SWIZZLE_G, VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_A };
 const VkComponentMapping VULKAN_565_SWIZZLE = { VK_COMPONENT_SWIZZLE_B, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_IDENTITY };
@@ -44,22 +42,6 @@ static constexpr BindingType g_bindingTypes[] = {
 	BindingType::STORAGE_IMAGE_COMPUTE,
 	BindingType::UNIFORM_BUFFER_COMPUTE,
 };
-
-// TODO: Share this between backends.
-static VulkanInitFlags VulkanInitFlagsFromConfig() {
-	VulkanInitFlags flags = (VulkanInitFlags)0;
-
-	if (g_Validate) {
-		flags |= VulkanInitFlags::VALIDATE;
-	}
-	return flags;
-}
-
-void InitVulkanCreateInfoFromConfig(VulkanContext::CreateInfo *info) {
-	info->app_name = "PPSSPP";
-	info->app_ver = 1;
-	info->flags = VulkanInitFlagsFromConfig();
-}
 
 VulkanComputeShaderManager::VulkanComputeShaderManager(VulkanContext *vulkan) : vulkan_(vulkan), pipelines_(8) {}
 VulkanComputeShaderManager::~VulkanComputeShaderManager() {}

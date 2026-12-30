@@ -42,8 +42,6 @@
 //
 // Vertex data lives in a separate namespace (location = 0, 1, etc).
 
-using namespace PPSSPP_VK;
-
 namespace Draw {
 
 // This can actually be replaced with a cast as the values are in the right order.
@@ -122,7 +120,6 @@ static const VkPrimitiveTopology primToVK[] = {
 	VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST_WITH_ADJACENCY,
 	VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP_WITH_ADJACENCY,
 };
-
 
 static const VkStencilOp stencilOpToVK[8] = {
 	VK_STENCIL_OP_KEEP,
@@ -222,17 +219,8 @@ bool VKShaderModule::Compile(VulkanContext *vulkan, const uint8_t *data, size_t 
 		return false;
 	}
 
-	// Just for kicks, sanity check the SPIR-V. The disasm isn't perfect
-	// but gives you some idea of what's going on.
-#if 0
-	std::string disasm;
-	if (DisassembleSPIRV(spirv, &disasm)) {
-		OutputDebugStringA(disasm.c_str());
-	}
-#endif
-
 	VkShaderModule shaderModule = VK_NULL_HANDLE;
-	if (vulkan->CreateShaderModule(spirv, &shaderModule, tag_.c_str())) {
+	if (vulkan->CreateShaderModule(spirv, &shaderModule)) {
 		module_ = Promise<VkShaderModule>::AlreadyDone(shaderModule);
 		ok_ = true;
 	} else {
@@ -389,35 +377,12 @@ public:
 	VKContext(VulkanContext *vulkan, bool useRenderThread);
 	~VKContext();
 
-	BackendState GetCurrentBackendState() const override {
-		return BackendState{
-			(u32)renderManager_.GetNumSteps(),
-			true,  // Means that the other value is meaningful.
-		};
-	}
-
-	void DebugAnnotate(const char *annotation) override;
 	void Wait() override {
 		vkDeviceWaitIdle(vulkan_->GetDevice());
 	}
 
 	const DeviceCaps &GetDeviceCaps() const override {
 		return caps_;
-	}
-	std::vector<std::string> GetDeviceList() const override {
-		std::vector<std::string> list;
-		for (int i = 0; i < vulkan_->GetNumPhysicalDevices(); i++) {
-			list.emplace_back(vulkan_->GetPhysicalDeviceProperties(i).properties.deviceName);
-		}
-		return list;
-	}
-	std::vector<std::string> GetSurfaceFormatList() const override {
-		std::vector<std::string> list;
-		for (auto &format : vulkan_->SurfaceFormats()) {
-			std::string str = StringFromFormat("%s : %s", VulkanFormatToString(format.format), VulkanColorSpaceToString(format.colorSpace));
-			list.push_back(str);
-		}
-		return list;
 	}
 
 	uint32_t GetSupportedShaderLanguages() const override {
@@ -456,7 +421,7 @@ public:
 
 	void CopyFramebufferImage(Framebuffer *src, int level, int x, int y, int z, Framebuffer *dst, int dstLevel, int dstX, int dstY, int dstZ, int width, int height, int depth, Aspect aspects, const char *tag) override;
 	bool BlitFramebuffer(Framebuffer *src, int srcX1, int srcY1, int srcX2, int srcY2, Framebuffer *dst, int dstX1, int dstY1, int dstX2, int dstY2, Aspect aspects, FBBlitFilter filter, const char *tag) override;
-	bool CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int x, int y, int w, int h, Draw::DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) override;
+	bool CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) override;
 	DataFormat PreferredFramebufferReadbackFormat(Framebuffer *src) override;
 
 	// These functions should be self explanatory.
@@ -527,25 +492,7 @@ public:
 		renderManager_.StartThreads();
 	}
 
-
-	std::string GetInfoString(InfoField info) const override {
-		// TODO: Make these actually query the right information
-		switch (info) {
-		case InfoField::APINAME: return "Vulkan";
-		case InfoField::VENDORSTRING: return vulkan_->GetPhysicalDeviceProperties().properties.deviceName;
-		case InfoField::VENDOR: return VulkanVendorString(vulkan_->GetPhysicalDeviceProperties().properties.vendorID);
-		case InfoField::DRIVER: return FormatDriverVersion(vulkan_->GetPhysicalDeviceProperties().properties);
-		case InfoField::SHADELANGVERSION: return "N/A";;
-		case InfoField::APIVERSION: return FormatAPIVersion(vulkan_->InstanceApiVersion());
-		case InfoField::DEVICE_API_VERSION: return FormatAPIVersion(vulkan_->DeviceApiVersion());
-		default: return "?";
-		}
-	}
-
 	void BindDescriptors(VkBuffer buffer, PackedDescriptor descriptors[4]);
-
-	std::vector<std::string> GetFeatureList() const override;
-	std::vector<std::string> GetExtensionList(bool device, bool enabledOnly) const override;
 
 	uint64_t GetNativeObject(NativeObject obj, void *srcObject) override;
 
@@ -649,50 +596,50 @@ static int GetBpp(VkFormat format) {
 
 static VkFormat DataFormatToVulkan(DataFormat format) {
 	switch (format) {
-	case DataFormat::D16: return VK_FORMAT_D16_UNORM;
-	case DataFormat::D16_S8: return VK_FORMAT_D16_UNORM_S8_UINT;
-	case DataFormat::D24_S8: return VK_FORMAT_D24_UNORM_S8_UINT;
-	case DataFormat::D32F: return VK_FORMAT_D32_SFLOAT;
-	case DataFormat::D32F_S8: return VK_FORMAT_D32_SFLOAT_S8_UINT;
-	case DataFormat::S8: return VK_FORMAT_S8_UINT;
+	case DATA_FORMAT_D16: return VK_FORMAT_D16_UNORM;
+	case DATA_FORMAT_D16_S8: return VK_FORMAT_D16_UNORM_S8_UINT;
+	case DATA_FORMAT_D24_S8: return VK_FORMAT_D24_UNORM_S8_UINT;
+	case DATA_FORMAT_D32F: return VK_FORMAT_D32_SFLOAT;
+	case DATA_FORMAT_D32F_S8: return VK_FORMAT_D32_SFLOAT_S8_UINT;
+	case DATA_FORMAT_S8: return VK_FORMAT_S8_UINT;
 
-	case DataFormat::R16_UNORM: return VK_FORMAT_R16_UNORM;
+	case DATA_FORMAT_R16_UNORM: return VK_FORMAT_R16_UNORM;
 
-	case DataFormat::R16_FLOAT: return VK_FORMAT_R16_SFLOAT;
-	case DataFormat::R16G16_FLOAT: return VK_FORMAT_R16G16_SFLOAT;
-	case DataFormat::R16G16B16A16_FLOAT: return VK_FORMAT_R16G16B16A16_SFLOAT;
-	case DataFormat::R8_UNORM: return VK_FORMAT_R8_UNORM;
-	case DataFormat::R8G8_UNORM: return VK_FORMAT_R8G8_UNORM;
-	case DataFormat::R8G8B8_UNORM: return VK_FORMAT_R8G8B8_UNORM;
-	case DataFormat::R8G8B8A8_UNORM: return VK_FORMAT_R8G8B8A8_UNORM;
-	case DataFormat::R4G4_UNORM_PACK8: return VK_FORMAT_R4G4_UNORM_PACK8;
+	case DATA_FORMAT_R16_FLOAT: return VK_FORMAT_R16_SFLOAT;
+	case DATA_FORMAT_R16G16_FLOAT: return VK_FORMAT_R16G16_SFLOAT;
+	case DATA_FORMAT_R16G16B16A16_FLOAT: return VK_FORMAT_R16G16B16A16_SFLOAT;
+	case DATA_FORMAT_R8_UNORM: return VK_FORMAT_R8_UNORM;
+	case DATA_FORMAT_R8G8_UNORM: return VK_FORMAT_R8G8_UNORM;
+	case DATA_FORMAT_R8G8B8_UNORM: return VK_FORMAT_R8G8B8_UNORM;
+	case DATA_FORMAT_R8G8B8A8_UNORM: return VK_FORMAT_R8G8B8A8_UNORM;
+	case DATA_FORMAT_R4G4_UNORM_PACK8: return VK_FORMAT_R4G4_UNORM_PACK8;
 
 	// Note: A4R4G4B4_UNORM_PACK16 is not supported.
-	case DataFormat::R4G4B4A4_UNORM_PACK16: return VK_FORMAT_R4G4B4A4_UNORM_PACK16;
-	case DataFormat::B4G4R4A4_UNORM_PACK16: return VK_FORMAT_B4G4R4A4_UNORM_PACK16;
-	case DataFormat::R5G5B5A1_UNORM_PACK16: return VK_FORMAT_R5G5B5A1_UNORM_PACK16;
-	case DataFormat::B5G5R5A1_UNORM_PACK16: return VK_FORMAT_B5G5R5A1_UNORM_PACK16;
-	case DataFormat::R5G6B5_UNORM_PACK16: return VK_FORMAT_R5G6B5_UNORM_PACK16;
-	case DataFormat::B5G6R5_UNORM_PACK16: return VK_FORMAT_B5G6R5_UNORM_PACK16;
-	case DataFormat::A1R5G5B5_UNORM_PACK16: return VK_FORMAT_A1R5G5B5_UNORM_PACK16;
+	case DATA_FORMAT_R4G4B4A4_UNORM_PACK16: return VK_FORMAT_R4G4B4A4_UNORM_PACK16;
+	case DATA_FORMAT_B4G4R4A4_UNORM_PACK16: return VK_FORMAT_B4G4R4A4_UNORM_PACK16;
+	case DATA_FORMAT_R5G5B5A1_UNORM_PACK16: return VK_FORMAT_R5G5B5A1_UNORM_PACK16;
+	case DATA_FORMAT_B5G5R5A1_UNORM_PACK16: return VK_FORMAT_B5G5R5A1_UNORM_PACK16;
+	case DATA_FORMAT_R5G6B5_UNORM_PACK16: return VK_FORMAT_R5G6B5_UNORM_PACK16;
+	case DATA_FORMAT_B5G6R5_UNORM_PACK16: return VK_FORMAT_B5G6R5_UNORM_PACK16;
+	case DATA_FORMAT_A1R5G5B5_UNORM_PACK16: return VK_FORMAT_A1R5G5B5_UNORM_PACK16;
 
-	case DataFormat::R32_FLOAT: return VK_FORMAT_R32_SFLOAT;
-	case DataFormat::R32G32_FLOAT: return VK_FORMAT_R32G32_SFLOAT;
-	case DataFormat::R32G32B32_FLOAT: return VK_FORMAT_R32G32B32_SFLOAT;
-	case DataFormat::R32G32B32A32_FLOAT: return VK_FORMAT_R32G32B32A32_SFLOAT;
+	case DATA_FORMAT_R32_FLOAT: return VK_FORMAT_R32_SFLOAT;
+	case DATA_FORMAT_R32G32_FLOAT: return VK_FORMAT_R32G32_SFLOAT;
+	case DATA_FORMAT_R32G32B32_FLOAT: return VK_FORMAT_R32G32B32_SFLOAT;
+	case DATA_FORMAT_R32G32B32A32_FLOAT: return VK_FORMAT_R32G32B32A32_SFLOAT;
 
-	case DataFormat::BC1_RGBA_UNORM_BLOCK: return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
-	case DataFormat::BC2_UNORM_BLOCK: return VK_FORMAT_BC2_UNORM_BLOCK;
-	case DataFormat::BC3_UNORM_BLOCK: return VK_FORMAT_BC3_UNORM_BLOCK;
-	case DataFormat::BC4_UNORM_BLOCK: return VK_FORMAT_BC4_UNORM_BLOCK;
-	case DataFormat::BC5_UNORM_BLOCK: return VK_FORMAT_BC5_UNORM_BLOCK;
-	case DataFormat::BC7_UNORM_BLOCK: return VK_FORMAT_BC7_UNORM_BLOCK;
+	case DATA_FORMAT_BC1_RGBA_UNORM_BLOCK: return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+	case DATA_FORMAT_BC2_UNORM_BLOCK: return VK_FORMAT_BC2_UNORM_BLOCK;
+	case DATA_FORMAT_BC3_UNORM_BLOCK: return VK_FORMAT_BC3_UNORM_BLOCK;
+	case DATA_FORMAT_BC4_UNORM_BLOCK: return VK_FORMAT_BC4_UNORM_BLOCK;
+	case DATA_FORMAT_BC5_UNORM_BLOCK: return VK_FORMAT_BC5_UNORM_BLOCK;
+	case DATA_FORMAT_BC7_UNORM_BLOCK: return VK_FORMAT_BC7_UNORM_BLOCK;
 
-	case DataFormat::ETC2_R8G8B8A1_UNORM_BLOCK: return VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK;
-	case DataFormat::ETC2_R8G8B8A8_UNORM_BLOCK: return VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
-	case DataFormat::ETC2_R8G8B8_UNORM_BLOCK: return VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK;
+	case DATA_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK: return VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK;
+	case DATA_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK: return VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
+	case DATA_FORMAT_ETC2_R8G8B8_UNORM_BLOCK: return VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK;
 
-	case DataFormat::ASTC_4x4_UNORM_BLOCK: return VK_FORMAT_ASTC_4x4_UNORM_BLOCK;
+	case DATA_FORMAT_ASTC_4x4_UNORM_BLOCK: return VK_FORMAT_ASTC_4x4_UNORM_BLOCK;
 
 	default:
 		return VK_FORMAT_UNDEFINED;
@@ -792,7 +739,7 @@ bool VKTexture::Create(VkCommandBuffer cmd, VulkanBarrierBatch *postBarriers, Vu
 	_dbg_assert_(pushBuffer);
 	_dbg_assert_(desc.tag != nullptr);
 	_dbg_assert_(desc.mipLevels > 0);
-	_dbg_assert_(desc.format != DataFormat::UNDEFINED);
+	_dbg_assert_(desc.format != DATA_FORMAT_UNDEFINED);
 	// _dbg_assert_(desc.type == TextureType::LINEAR2D);
 	format_ = desc.format;
 	mipLevels_ = desc.mipLevels;
@@ -909,30 +856,25 @@ void VKTexture::UpdateInternal(VkCommandBuffer cmd, VulkanPushPool *pushBuffer, 
 static DataFormat DataFormatFromVulkanDepth(VkFormat fmt) {
 	switch (fmt) {
 	case VK_FORMAT_D24_UNORM_S8_UINT:
-		return DataFormat::D24_S8;
+		return DATA_FORMAT_D24_S8;
 	case VK_FORMAT_D16_UNORM:
-		return DataFormat::D16;
+		return DATA_FORMAT_D16;
 	case VK_FORMAT_D32_SFLOAT:
-		return DataFormat::D32F;
+		return DATA_FORMAT_D32F;
 	case VK_FORMAT_D32_SFLOAT_S8_UINT:
-		return DataFormat::D32F_S8;
+		return DATA_FORMAT_D32F_S8;
 	case VK_FORMAT_D16_UNORM_S8_UINT:
-		return DataFormat::D16_S8;
+		return DATA_FORMAT_D16_S8;
 	default:
 		break;
 	}
 
-	return DataFormat::UNDEFINED;
+	return DATA_FORMAT_UNDEFINED;
 }
 
 VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 	: vulkan_(vulkan), renderManager_(vulkan, useRenderThread) {
 	shader_language_init(&shaderLanguageDesc_, GLSL_VULKAN);
-
-	// Make sure that the surface has been initialized. Doesn't apply when a pluggable presentation
-	// backend (see VulkanPresentation.h) is in use instead of a real swapchain/surface - there's no
-	// present mode concept there at all.
-	_dbg_assert_(vulkan->GetPresentation() || vulkan->GetAvailablePresentModes().size() > 0);
 
 	caps_.fragmentShaderFullPrecisionFloat = true;
 	caps_.coordConvention = CoordConvention::Vulkan;
@@ -1403,7 +1345,7 @@ Texture *VKContext::ImportVideoFrame(const video_hw_frame_t &frame) {
 	if (!task) { delete original; delete image; return nullptr; }
 	TextureDesc desc{};
 	desc.width = frame.width; desc.height = frame.height; desc.depth = 1;
-	desc.mipLevels = 1; desc.format = DataFormat::R8G8B8A8_UNORM;
+	desc.mipLevels = 1; desc.format = DATA_FORMAT_R8G8B8A8_UNORM;
 	auto *texture = new VKTexture(vulkan_, desc);
 	texture->AdoptVideoImage(image, original);
 	renderManager_.QueueGpuCallback(VulkanVideoSurface::Record, VulkanVideoSurface::Dispose, task);
@@ -1416,7 +1358,7 @@ bool VKContext::ReadVideoTexture(Texture *texture, uint8_t *pixels, int stride) 
 	if (!image || stride < image->GetWidth()) return false;
 	const bool temporaryFrame = BeginVideoMemoryAccess();
 	renderManager_.CopyImageToMemorySync(image->GetImage(), 0, 0, 0, image->GetWidth(), image->GetHeight(),
-		DataFormat::R8G8B8A8_UNORM, pixels, stride, "Video CPU access");
+		DATA_FORMAT_R8G8B8A8_UNORM, pixels, stride, "Video CPU access");
 	EndVideoMemoryAccess(temporaryFrame);
 	return true;
 }
@@ -1427,7 +1369,7 @@ bool VKContext::ReadVideoPlanes(Texture *texture, uint8_t *pixels, int stride) {
 	if (!image || stride < image->GetWidth()) return false;
 	const bool temporaryFrame = BeginVideoMemoryAccess();
 	renderManager_.CopyImageToMemorySync(image->GetImage(), 0, 0, 0, image->GetWidth(), image->GetHeight(),
-		DataFormat::R8G8B8A8_UNORM, pixels, stride, "Video YUV CPU access");
+		DATA_FORMAT_R8G8B8A8_UNORM, pixels, stride, "Video YUV CPU access");
 	EndVideoMemoryAccess(temporaryFrame);
 	return true;
 }
@@ -1744,63 +1686,6 @@ DrawContext *T3DCreateVulkanContext(VulkanContext *vulkan, bool useRenderThread)
 	return new VKContext(vulkan, useRenderThread);
 }
 
-void AddFeature(std::vector<std::string> &features, const char *name, VkBool32 available, VkBool32 enabled) {
-	char buf[512];
-	snprintf(buf, sizeof(buf), "%s: Available: %d Enabled: %d", name, (int)available, (int)enabled);
-	features.push_back(buf);
-}
-
-std::vector<std::string> VKContext::GetFeatureList() const {
-	const VkPhysicalDeviceFeatures &available = vulkan_->GetDeviceFeatures().available.standard;
-	const VkPhysicalDeviceFeatures &enabled = vulkan_->GetDeviceFeatures().enabled.standard;
-
-	std::vector<std::string> features;
-	AddFeature(features, "dualSrcBlend", available.dualSrcBlend, enabled.dualSrcBlend);
-	AddFeature(features, "logicOp", available.logicOp, enabled.logicOp);
-	AddFeature(features, "geometryShader", available.geometryShader, enabled.geometryShader);
-	AddFeature(features, "depthBounds", available.depthBounds, enabled.depthBounds);
-	AddFeature(features, "depthClamp", available.depthClamp, enabled.depthClamp);
-	AddFeature(features, "pipelineStatisticsQuery", available.pipelineStatisticsQuery, enabled.pipelineStatisticsQuery);
-	AddFeature(features, "samplerAnisotropy", available.samplerAnisotropy, enabled.samplerAnisotropy);
-	AddFeature(features, "textureCompressionBC", available.textureCompressionBC, enabled.textureCompressionBC);
-	AddFeature(features, "textureCompressionETC2", available.textureCompressionETC2, enabled.textureCompressionETC2);
-	AddFeature(features, "textureCompressionASTC_LDR", available.textureCompressionASTC_LDR, enabled.textureCompressionASTC_LDR);
-	AddFeature(features, "shaderClipDistance", available.shaderClipDistance, enabled.shaderClipDistance);
-	AddFeature(features, "shaderCullDistance", available.shaderCullDistance, enabled.shaderCullDistance);
-	AddFeature(features, "occlusionQueryPrecise", available.occlusionQueryPrecise, enabled.occlusionQueryPrecise);
-	AddFeature(features, "multiDrawIndirect", available.multiDrawIndirect, enabled.multiDrawIndirect);
-	AddFeature(features, "robustBufferAccess", available.robustBufferAccess, enabled.robustBufferAccess);
-	AddFeature(features, "fullDrawIndexUint32", available.fullDrawIndexUint32, enabled.fullDrawIndexUint32);
-	AddFeature(features, "fragmentStoresAndAtomics", available.fragmentStoresAndAtomics, enabled.fragmentStoresAndAtomics);
-	AddFeature(features, "shaderInt16", available.shaderInt16, enabled.shaderInt16);
-
-	AddFeature(features, "multiview", vulkan_->GetDeviceFeatures().available.multiview.multiview, vulkan_->GetDeviceFeatures().enabled.multiview.multiview);
-	AddFeature(features, "multiviewGeometryShader", vulkan_->GetDeviceFeatures().available.multiview.multiviewGeometryShader, vulkan_->GetDeviceFeatures().enabled.multiview.multiviewGeometryShader);
-	AddFeature(features, "provokingVertexLast", vulkan_->GetDeviceFeatures().available.provokingVertex.provokingVertexLast, vulkan_->GetDeviceFeatures().enabled.provokingVertex.provokingVertexLast);
-
-	features.emplace_back(std::string("Preferred depth buffer format: ") + VulkanFormatToString(vulkan_->GetDeviceInfo().preferredDepthStencilFormat));
-
-	return features;
-}
-
-std::vector<std::string> VKContext::GetExtensionList(bool device, bool enabledOnly) const {
-	std::vector<std::string> extensions;
-	if (enabledOnly) {
-		const auto& enabled = (device ? vulkan_->GetDeviceExtensionsEnabled() : vulkan_->GetInstanceExtensionsEnabled());
-		extensions.reserve(enabled.size());
-		for (auto &iter : enabled) {
-			extensions.push_back(iter);
-		}
-	} else {
-		const auto& available = (device ? vulkan_->GetDeviceExtensionsAvailable() : vulkan_->GetInstanceExtensionsAvailable());
-		extensions.reserve(available.size());
-		for (auto &iter : available) {
-			extensions.push_back(iter.extensionName);
-		}
-	}
-	return extensions;
-}
-
 uint32_t VKContext::GetDataFormatSupport(DataFormat fmt) const {
 	auto iter = dataFormatSupportCache_.find(fmt);
 	if (iter != dataFormatSupportCache_.end()) {
@@ -1852,12 +1737,6 @@ public:
 		buf_ = nullptr;
 	}
 	VKRFramebuffer *GetFB() const { return buf_; }
-	void UpdateTag(const char *newTag) override {
-		buf_->UpdateTag(newTag);
-	}
-	const char *Tag() const override {
-		return buf_->Tag();
-	}
 private:
 	VKRFramebuffer *buf_;
 };
@@ -1893,10 +1772,10 @@ bool VKContext::BlitFramebuffer(Framebuffer *srcfb, int srcX1, int srcY1, int sr
 	return true;
 }
 
-bool VKContext::CopyFramebufferToMemory(Framebuffer *srcfb, Aspect aspects, int x, int y, int w, int h, Draw::DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) {
+bool VKContext::CopyFramebufferToMemory(Framebuffer *srcfb, Aspect aspects, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) {
 	VKFramebuffer *src = (VKFramebuffer *)srcfb;
-	if (!src && vulkan_->GetSwapchain() == VK_NULL_HANDLE) {
-		// No backbuffer to read, as in headless.
+	if (!src) {
+		// There is no backbuffer to read.
 		return false;
 	}
 
@@ -1905,7 +1784,7 @@ bool VKContext::CopyFramebufferToMemory(Framebuffer *srcfb, Aspect aspects, int 
 	if (aspects & Aspect::DEPTH_BIT) aspectMask |= VK_IMAGE_ASPECT_DEPTH_BIT;
 	if (aspects & Aspect::STENCIL_BIT) aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
 
-	return renderManager_.CopyFramebufferToMemory(src ? src->GetFB() : nullptr, aspectMask, x, y, w, h, format, (uint8_t *)pixels, pixelStride, mode, tag);
+	return renderManager_.CopyFramebufferToMemory(src->GetFB(), aspectMask, x, y, w, h, format, (uint8_t *)pixels, pixelStride, mode, tag);
 }
 
 DataFormat VKContext::PreferredFramebufferReadbackFormat(Framebuffer *src) {
@@ -1914,7 +1793,7 @@ DataFormat VKContext::PreferredFramebufferReadbackFormat(Framebuffer *src) {
 	}
 
 	if (vulkan_->GetSwapchainFormat() == VK_FORMAT_B8G8R8A8_UNORM) {
-		return Draw::DataFormat::B8G8R8A8_UNORM;
+		return DATA_FORMAT_B8G8R8A8_UNORM;
 	}
 	return DrawContext::PreferredFramebufferReadbackFormat(src);
 }
@@ -2025,10 +1904,6 @@ uint64_t VKContext::GetNativeObject(NativeObject obj, void *srcObject) {
 		ERROR_LOG(Log::G3D, "GetNativeObject: unknown object %d", (int)obj);
 		return 0;
 	}
-}
-
-void VKContext::DebugAnnotate(const char *annotation) {
-	renderManager_.DebugAnnotate(annotation);
 }
 
 }  // namespace Draw

@@ -92,11 +92,10 @@ static int SpecializationWord(uint32_t id) {
 // as not valid, so that it is looked for (and reported) once.
 D3D12GameShader *ShaderManagerD3D12::Lookup(uint32_t stage, const char *what, uint64_t id) {
 	D3D12GameShader *shader = new D3D12GameShader();
-	std::vector<std::pair<uint32_t, uint32_t>> specializations;
-	size_t index = 0;
+	builtin_shader_match_t match;
 	const d3d12_bank_entry_t *entry = nullptr;
-	if (LookupBuiltinVulkanShaderIndex(stage, codeBuffer_, &index, specializations))
-		entry = d3d12_bank_entry((unsigned)index);
+	if (builtin_shader_find(stage, codeBuffer_, &match))
+		entry = d3d12_bank_entry(match.index);
 	if (!entry || entry->count == 0) {
 		if (!warned_)
 			ERROR_LOG(Log::G3D, PD3D12_NAME ": %s shader %016llx is not in the shader bank", what, (unsigned long long)id);
@@ -104,16 +103,16 @@ D3D12GameShader *ShaderManagerD3D12::Lookup(uint32_t stage, const char *what, ui
 		return shader;
 	}
 	uint32_t words[D3D12_BANK_SPEC_WORDS] = {};
-	for (const auto &spec : specializations) {
-		int word = SpecializationWord(spec.first);
+	for (int i = 0; i < match.spec_count; i++) {
+		int word = SpecializationWord(match.specs[i].id);
 		if (word >= 0)
-			words[word] = spec.second;
+			words[word] = match.specs[i].value;
 	}
 	shader->specAddress = pd3d12_spec_block(device_, words);
 	if (stage == D3D12_BANK_STAGE_VERTEX) {
-		shader->bankId = D3D12_BANK_VS_ID(index, 0);
+		shader->bankId = D3D12_BANK_VS_ID(match.index, 0);
 	} else {
-		shader->bankId = D3D12_BANK_PS_ID(index);
+		shader->bankId = D3D12_BANK_PS_ID(match.index);
 		shader->linkMask = entry->mask[0];
 	}
 	shader->valid = true;

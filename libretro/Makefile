@@ -418,11 +418,11 @@ endif
 include Makefile.common
 
 # The Switch has deko3d and the software renderer: no OpenGL, no Vulkan. (The Vulkan
-# renderer's shader sources stay: they are what a deko3d shader is looked up by.)
+# renderer's shader bank stays: it is what a deko3d shader is looked up by.)
 ifeq ($(PLATFORM_EXT), libnx)
 SOURCES_CXX := $(filter-out $(addprefix $(CORE_DIR)/, Common/GPU/OpenGL/% Common/GPU/Vulkan/% GPU/GLES/% GPU/Vulkan/% libretro/LibretroGL% libretro/LibretroVulkan%), $(SOURCES_CXX))
-SOURCES_CXX += $(COMMONDIR)/GPU/OpenGL/GLFeatures.cpp $(COMMONDIR)/GPU/Vulkan/BuiltinVulkanShaders.cpp
-SOURCES_C := $(filter-out $(addprefix $(CORE_DIR)/, Common/GPU/OpenGL/% Common/GPU/Vulkan/% libretro/libretro-common/glsym/%), $(SOURCES_C))
+SOURCES_C := $(filter-out $(addprefix $(CORE_DIR)/, Common/GPU/OpenGL/% Common/GPU/Vulkan/% libretro/libretro-common/glsym/% libretro/libretro-common/vulkan/%), $(SOURCES_C))
+SOURCES_C += $(COMMONDIR)/GPU/OpenGL/GLFeatures.c $(COMMONDIR)/GPU/Vulkan/BuiltinVulkanShaders.c
 endif
 
 ifeq ($(GLES), 1)

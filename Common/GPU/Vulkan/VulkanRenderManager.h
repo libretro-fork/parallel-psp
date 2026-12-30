@@ -24,7 +24,6 @@
 #include "Common/Thread/MpscQueue.h"
 #include "Common/Thread/ParkingLot.h"
 
-
 struct BoundingRect {
 	int x1;
 	int y1;
@@ -278,8 +277,8 @@ public:
 	// get an array texture view.
 	VkImageView BindFramebufferAsTexture(VKRFramebuffer *fb, int binding, VkImageAspectFlags aspectBits, int layer);
 
-	bool CopyFramebufferToMemory(VKRFramebuffer *src, VkImageAspectFlags aspectBits, int x, int y, int w, int h, Draw::DataFormat destFormat, uint8_t *pixels, int pixelStride, Draw::ReadbackMode mode, const char *tag);
-	void CopyImageToMemorySync(VkImage image, int mipLevel, int x, int y, int w, int h, Draw::DataFormat destFormat, uint8_t *pixels, int pixelStride, const char *tag);
+	bool CopyFramebufferToMemory(VKRFramebuffer *src, VkImageAspectFlags aspectBits, int x, int y, int w, int h, DataFormat destFormat, uint8_t *pixels, int pixelStride, Draw::ReadbackMode mode, const char *tag);
+	void CopyImageToMemorySync(VkImage image, int mipLevel, int x, int y, int w, int h, DataFormat destFormat, uint8_t *pixels, int pixelStride, const char *tag);
 
 	void CopyFramebuffer(VKRFramebuffer *src, VkRect2D srcRect, VKRFramebuffer *dst, VkOffset2D dstPos, VkImageAspectFlags aspectMask, const char *tag);
 	void BlitFramebuffer(VKRFramebuffer *src, VkRect2D srcRect, VKRFramebuffer *dst, VkRect2D dstRect, VkImageAspectFlags aspectMask, VkFilter filter, const char *tag);
@@ -495,15 +494,6 @@ public:
 		curRenderStep_->render.numDraws++;
 	}
 
-	// These can be useful both when inspecting in RenderDoc, and when manually inspecting recorded commands
-	// in the debugger.
-	void DebugAnnotate(const char *annotation) {
-		_dbg_assert_(curRenderStep_);
-		VkRenderData &data = curRenderStep_->commands.push_uninitialized();
-		data.cmd = VKRRenderCommand::DEBUG_ANNOTATION;
-		data.debugAnnotation.annotation = annotation;
-	}
-
 	VkCommandBuffer GetInitCmd();
 
 	bool CreateBackbuffers();
@@ -572,7 +562,6 @@ private:
 	void ResetDescriptorLists(int frame);
 	void FlushDescriptors(int frame);
 
-	void SanityCheckPassesOnAdd();
 	bool CreateSwapchainViewsAndDepth(VkCommandBuffer cmdInit, VulkanBarrierBatch *barriers, FrameDataShared &frameDataShared);
 	bool RecreatePresentationIfNeeded();
 

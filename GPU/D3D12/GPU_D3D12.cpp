@@ -115,9 +115,9 @@ void GPU_D3D12::SaveCache(const std::string &filename) {
 
 u32 GPU_D3D12::CheckGPUFeatures() const {
 	uint32_t features = GPUCommonHW::CheckGPUFeatures();
-	uint32_t fmt4444 = draw_->GetDataFormatSupport(Draw::DataFormat::A4R4G4B4_UNORM_PACK16);
-	uint32_t fmt1555 = draw_->GetDataFormatSupport(Draw::DataFormat::A1R5G5B5_UNORM_PACK16);
-	uint32_t fmt565 = draw_->GetDataFormatSupport(Draw::DataFormat::R5G6B5_UNORM_PACK16);
+	uint32_t fmt4444 = draw_->GetDataFormatSupport(DATA_FORMAT_A4R4G4B4_UNORM_PACK16);
+	uint32_t fmt1555 = draw_->GetDataFormatSupport(DATA_FORMAT_A1R5G5B5_UNORM_PACK16);
+	uint32_t fmt565 = draw_->GetDataFormatSupport(DATA_FORMAT_R5G6B5_UNORM_PACK16);
 	if ((fmt4444 & Draw::FMT_TEXTURE) && (fmt565 & Draw::FMT_TEXTURE) && (fmt1555 & Draw::FMT_TEXTURE))
 		features |= GPU_USE_16BIT_FORMATS;
 	return CheckGPUFeaturesLate(features);

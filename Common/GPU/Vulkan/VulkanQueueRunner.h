@@ -38,7 +38,6 @@ enum class VKRRenderCommand : uint8_t {
 	DRAW,
 	DRAW_INDEXED,
 	PUSH_CONSTANTS,
-	DEBUG_ANNOTATION,
 	NUM_RENDER_COMMANDS,
 };
 
@@ -106,9 +105,6 @@ struct VkRenderData {
 			uint8_t size;
 			uint8_t data[40];  // Should be enough for now.
 		} push;
-		struct {
-			const char *annotation;
-		} debugAnnotation;
 		struct {
 			int setIndex;
 		} bindDescSet;
@@ -283,7 +279,7 @@ public:
 	CachedReadback *PrepareReadback(FrameData &frameData, const ReadbackKey &key, bool delayed);
 
 	// The caller retains the staging pointer across a possible synchronous flush.
-	bool CopyReadbackBuffer(FrameData &frameData, CachedReadback *readback, bool delayed, int width, int height, Draw::DataFormat srcFormat, Draw::DataFormat destFormat, int pixelStride, uint8_t *pixels);
+	bool CopyReadbackBuffer(FrameData &frameData, CachedReadback *readback, bool delayed, int width, int height, DataFormat srcFormat, DataFormat destFormat, int pixelStride, uint8_t *pixels);
 
 	VKRRenderPass *GetRenderPass(const RPKey &key);
 
@@ -302,7 +298,6 @@ private:
 	void PerformBlit(const VKRStep &pass, VkCommandBuffer cmd);
 	void PerformReadback(const VKRStep &pass, VkCommandBuffer cmd, FrameData &frameData);
 	void PerformReadbackImage(const VKRStep &pass, VkCommandBuffer cmd);
-
 
 	void ResizeReadbackBuffer(CachedReadback *readback, VkDeviceSize requiredSize);
 

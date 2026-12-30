@@ -1,7 +1,6 @@
 #include "ppsspp_config.h"
 
 #include "Common/GPU/OpenGL/GLCommon.h"
-#include "Common/GPU/OpenGL/GLDebugLog.h"
 #include "Common/GPU/OpenGL/GLFeatures.h"
 #include "Common/GPU/OpenGL/DataFormatGL.h"
 #include "Common/Math/math_util.h"
@@ -54,7 +53,6 @@ extern void bindDefaultFBO();
 GLuint g_defaultFBO = 0;
 
 void GLQueueRunner::CreateDeviceObjects() {
-	CHECK_GL_ERROR_IF_DEBUG();
 	if (caps_.anisoSupported) {
 		glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAnisotropyLevel_);
 	} else {
@@ -67,26 +65,10 @@ void GLQueueRunner::CreateDeviceObjects() {
 
 	// An eternal optimist.
 	sawOutOfMemory_ = false;
-
-	// Populate some strings from the GL thread so they can be queried from thin3d.
-	// TODO: Merge with GLFeatures.cpp/h
-	auto populate = [this](int name) {
-		const GLubyte *value = glGetString(name);
-		if (!value)
-			glStrings_[name] = "?";
-		else
-			glStrings_[name] = (const char *)value;
-	};
-	populate(GL_VENDOR);
-	populate(GL_RENDERER);
-	populate(GL_VERSION);
-	populate(GL_SHADING_LANGUAGE_VERSION);
-	CHECK_GL_ERROR_IF_DEBUG();
-
 #if !PPSSPP_ARCH(X86)  // Doesn't work on AMD for some reason. See issue #17787
 	// Every group costs the driver a string copy and allocations, so only push them
 	// when something reads them: a debug context or a capture tool in the process.
-	if (!gl_extensions.IsGLES && gl_extensions.VersionGEThan(4, 3)) {
+	if (!gl_extensions.IsGLES && gl_version_at_least(4, 3)) {
 		GLint flags = 0;
 		glGetIntegerv(GL_CONTEXT_FLAGS, &flags);
 		useDebugGroups_ = (flags & GL_CONTEXT_FLAG_DEBUG_BIT) != 0 || CaptureToolLoaded();
@@ -108,14 +90,12 @@ bool GLQueueRunner::CaptureToolLoaded() {
 }
 
 void GLQueueRunner::DestroyDeviceObjects() {
-	CHECK_GL_ERROR_IF_DEBUG();
 	if (gl_extensions.ARB_vertex_array_object) {
 		glDeleteVertexArrays(1, &globalVAO_);
 	}
 	delete[] readbackBuffer_;
 	readbackBuffer_ = nullptr;
 	readbackBufferSize_ = 0;
-	CHECK_GL_ERROR_IF_DEBUG();
 }
 
 template <typename Getiv, typename GetLog>
@@ -189,10 +169,8 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 		glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 1, -1, "InitSteps");
 #endif
 
-	CHECK_GL_ERROR_IF_DEBUG();
 	glActiveTexture(GL_TEXTURE0);
 	GLuint boundTexture = (GLuint)-1;
-	bool allocatedTextures = false;
 
 	for (size_t i = 0; i < steps.size(); i++) {
 		const GLRInitStep &step = steps[i];
@@ -203,7 +181,6 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 			glGenTextures(1, &tex->texture);
 			glBindTexture(tex->target, tex->texture);
 			boundTexture = tex->texture;
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRInitStepType::CREATE_BUFFER:
@@ -212,7 +189,6 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 			glGenBuffers(1, &buffer->buffer_);
 			glBindBuffer(buffer->target_, buffer->buffer_);
 			glBufferData(buffer->target_, step.create_buffer.size, nullptr, step.create_buffer.usage);
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRInitStepType::BUFFER_SUBDATA:
@@ -222,12 +198,10 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 			glBufferSubData(buffer->target_, step.buffer_subdata.offset, step.buffer_subdata.size, step.buffer_subdata.data);
 			if (step.buffer_subdata.deleteData)
 				delete[] step.buffer_subdata.data;
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRInitStepType::CREATE_PROGRAM:
 		{
-			CHECK_GL_ERROR_IF_DEBUG();
 			GLRProgram *program = step.create_program.program;
 			program->program = glCreateProgram();
 			bool anyFailed = false;
@@ -247,7 +221,7 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 				// Dual source alpha
 				glBindFragDataLocationIndexed(program->program, 0, 0, "fragColor0");
 				glBindFragDataLocationIndexed(program->program, 0, 1, "fragColor1");
-			} else if (gl_extensions.VersionGEThan(3, 0, 0)) {
+			} else if (gl_version_at_least(3, 0)) {
 				glBindFragDataLocation(program->program, 0, "fragColor0");
 			}
 #elif !PPSSPP_PLATFORM(IOS)
@@ -284,7 +258,6 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 				ERROR_LOG(Log::G3D, "VS:\n%s\n", LineNumberString(vsCode).c_str());
 				ERROR_LOG(Log::G3D, "FS:\n%s\n", LineNumberString(fsCode).c_str());
 
-				CHECK_GL_ERROR_IF_DEBUG();
 				break;
 			}
 
@@ -315,12 +288,10 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 					}
 				}
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRInitStepType::CREATE_SHADER:
 		{
-			CHECK_GL_ERROR_IF_DEBUG();
 			GLuint shader = glCreateShader(step.create_shader.stage);
 			step.create_shader.shader->shader = shader;
 			const char *code = step.create_shader.code;
@@ -342,10 +313,6 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 				for (const auto &line : lines) {
 					ERROR_LOG(Log::G3D, "%.*s", (int)line.size(), line.data());
 				}
-				if (errorCallback_) {
-					std::string desc = StringFromFormat("Shader compilation failed: %s", step.create_shader.stage == GL_VERTEX_SHADER ? "vertex" : "fragment");
-					errorCallback_(desc.c_str(), errorString.c_str(), errorCallbackUserData_);
-				}
 				step.create_shader.shader->failed = true;
 				step.create_shader.shader->error = infoLog;  // Hm, we never use this.
 			}
@@ -353,7 +320,6 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 			step.create_shader.shader->code = code;
 			delete[] step.create_shader.code;
 			step.create_shader.shader->valid = true;
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRInitStepType::CREATE_INPUT_LAYOUT:
@@ -364,17 +330,13 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 		}
 		case GLRInitStepType::CREATE_FRAMEBUFFER:
 		{
-			CHECK_GL_ERROR_IF_DEBUG();
 			boundTexture = (GLuint)-1;
 			InitCreateFramebuffer(step);
-			allocatedTextures = true;
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRInitStepType::TEXTURE_IMAGE:
 		{
 			GLRTexture *tex = step.texture_image.texture;
-			CHECK_GL_ERROR_IF_DEBUG();
 			if (boundTexture != tex->texture) {
 				glBindTexture(tex->target, tex->texture);
 				boundTexture = tex->texture;
@@ -383,35 +345,31 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 			// For things to show in RenderDoc, need to split into glTexImage2D(..., nullptr) and glTexSubImage.
 
 			int blockSize = 0;
-			bool bc = Draw::DataFormatIsBlockCompressed(step.texture_image.format, &blockSize);
+			bool bc = DataFormatIsBlockCompressed(step.texture_image.format, &blockSize);
 
-			GLenum internalFormat, format, type;
-			int alignment;
-			Thin3DFormatToGLFormatAndType(step.texture_image.format, internalFormat, format, type, alignment);
+			const gl_format_t gl = gl_format_of(step.texture_image.format);
 			if (step.texture_image.depth == 1) {
 				if (bc) {
 					int dataSize = ((step.texture_image.width + 3) & ~3) * ((step.texture_image.height + 3) & ~3) * blockSize / 16;
-					glCompressedTexImage2D(tex->target, step.texture_image.level, internalFormat,
+					glCompressedTexImage2D(tex->target, step.texture_image.level, gl.internal_format,
 						step.texture_image.width, step.texture_image.height, 0, dataSize, step.texture_image.data);
 				} else {
 					glTexImage2D(tex->target,
-						step.texture_image.level, internalFormat,
+						step.texture_image.level, gl.internal_format,
 						step.texture_image.width, step.texture_image.height, 0,
-						format, type, step.texture_image.data);
+						gl.format, gl.type, step.texture_image.data);
 				}
 			} else {
 				glTexImage3D(tex->target,
-					step.texture_image.level, internalFormat,
+					step.texture_image.level, gl.internal_format,
 					step.texture_image.width, step.texture_image.height, step.texture_image.depth, 0,
-					format, type, step.texture_image.data);
+					gl.format, gl.type, step.texture_image.data);
 			}
-			allocatedTextures = true;
 			if (step.texture_image.allocType == GLRAllocType::ALIGNED) {
 				FreeAlignedMemory(step.texture_image.data);
 			} else if (step.texture_image.allocType == GLRAllocType::NEW) {
 				delete[] step.texture_image.data;
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			tex->wrapS = GL_CLAMP_TO_EDGE;
 			tex->wrapT = GL_CLAMP_TO_EDGE;
 			tex->magFilter = step.texture_image.linearFilter ? GL_LINEAR : GL_NEAREST;
@@ -423,35 +381,29 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 			if (step.texture_image.depth > 1) {
 				glTexParameteri(tex->target, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRInitStepType::TEXTURE_SUBIMAGE:
 		{
 			GLRTexture *tex = step.texture_subimage.texture;
-			CHECK_GL_ERROR_IF_DEBUG();
 			if (boundTexture != tex->texture) {
 				glBindTexture(tex->target, tex->texture);
 				boundTexture = tex->texture;
 			}
-			GLenum internalFormat, format, type;
-			int alignment;
-			Thin3DFormatToGLFormatAndType(step.texture_subimage.format, internalFormat, format, type, alignment);
+			const gl_format_t gl = gl_format_of(step.texture_subimage.format);
 			glTexSubImage2D(tex->target, step.texture_subimage.level,
 				step.texture_subimage.x, step.texture_subimage.y,
 				step.texture_subimage.width, step.texture_subimage.height,
-				format, type, step.texture_subimage.data);
+				gl.format, gl.type, step.texture_subimage.data);
 			if (step.texture_subimage.allocType == GLRAllocType::ALIGNED) {
 				FreeAlignedMemory(step.texture_subimage.data);
 			} else if (step.texture_subimage.allocType == GLRAllocType::NEW) {
 				delete[] step.texture_subimage.data;
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRInitStepType::TEXTURE_FINALIZE:
 		{
-			CHECK_GL_ERROR_IF_DEBUG();
 			GLRTexture *tex = step.texture_finalize.texture;
 			if (boundTexture != tex->texture) {
 				glBindTexture(tex->target, tex->texture);
@@ -464,34 +416,14 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 			if (step.texture_finalize.genMips) {
 				glGenerateMipmap(tex->target);
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		default:
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 	}
-	CHECK_GL_ERROR_IF_DEBUG();
 
 	// TODO: Use GL_KHR_no_error or a debug callback, where supported?
-	if (false && allocatedTextures) {
-		// Users may use replacements or scaling, with high render resolutions, and run out of VRAM.
-		// This detects that, rather than looking like PPSSPP is broken.
-		// Calling glGetError() isn't great, but at the end of init, only after creating textures, shouldn't be too bad...
-		GLenum err = glGetError();
-		if (err == GL_OUT_OF_MEMORY) {
-			WARN_LOG(Log::G3D, "GL ran out of GPU memory! Bad!");
-		} else if (err != GL_NO_ERROR) {
-			// We checked the err anyway, might as well log if there is one.
-			std::string errorString = GLEnumToString(err);
-			WARN_LOG(Log::G3D, "Got an error after init: %08x (%s)", err, errorString.c_str());
-			if (errorCallback_) {
-				errorCallback_("GL frame init error", errorString.c_str(), errorCallbackUserData_);
-			}
-		}
-	}
-
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 
@@ -512,7 +444,6 @@ void GLQueueRunner::InitCreateFramebuffer(const GLRInitStep &step) {
 	}
 	// If GLES2, we have basic FBO support and can just proceed.
 #endif
-	CHECK_GL_ERROR_IF_DEBUG();
 
 	auto initFBOTexture = [&](GLRTexture &tex, GLint internalFormat, GLenum format, GLenum type, bool linear) {
 		glGenTextures(1, &tex.texture);
@@ -612,7 +543,7 @@ retry_depth:
 			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, fbo->z_buffer);
 			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, fbo->stencil_buffer);
 		}
-	} else if (gl_extensions.VersionGEThan(3, 0)) {
+	} else if (gl_version_at_least(3, 0)) {
 		INFO_LOG(Log::G3D, "Creating %d x %d FBO using DEPTH24_STENCIL8 texture", fbo->width, fbo->height);
 		fbo->z_stencil_buffer = 0;
 		fbo->stencil_buffer = 0;
@@ -641,7 +572,6 @@ retry_depth:
 
 	GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
 	if (status != GL_FRAMEBUFFER_COMPLETE && !fbo->z_buffer) {
-		CHECK_GL_ERROR_IF_DEBUG();
 		// Uh oh, maybe we need a z/stencil.  Platforms sometimes, right?
 		fbo->z_stencil_ = true;
 		goto retry_depth;
@@ -664,7 +594,6 @@ retry_depth:
 	// Unbind state we don't need
 	glBindRenderbuffer(GL_RENDERBUFFER, 0);
 	glBindTexture(GL_TEXTURE_2D, 0);
-	CHECK_GL_ERROR_IF_DEBUG();
 
 	currentDrawHandle_ = fbo->handle;
 	currentReadHandle_ = fbo->handle;
@@ -715,7 +644,6 @@ void GLQueueRunner::RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &f
 		}
 	}
 
-	CHECK_GL_ERROR_IF_DEBUG();
 	size_t renderCount = 0;
 	for (size_t i = 0; i < steps.size(); i++) {
 		GLRStep &step = *steps[i];
@@ -739,9 +667,6 @@ void GLQueueRunner::RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &f
 		case GLRStepType::READBACK:
 			PerformReadback(step);
 			break;
-		case GLRStepType::READBACK_IMAGE:
-			PerformReadbackImage(step);
-			break;
 		case GLRStepType::RENDER_SKIP:
 			break;
 		default:
@@ -755,11 +680,9 @@ void GLQueueRunner::RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &f
 #endif
 	}
 
-	CHECK_GL_ERROR_IF_DEBUG();
 }
 
 void GLQueueRunner::PerformBlit(const GLRStep &step) {
-	CHECK_GL_ERROR_IF_DEBUG();
 	// Without FBO_ARB / GLES3, this will collide with bind_for_read, but there's nothing
 	// in ES 2.0 that actually separate them anyway of course, so doesn't matter.
 	fbo_bind_fb_target(false, step.blit.dst->handle);
@@ -776,11 +699,9 @@ void GLQueueRunner::PerformBlit(const GLRStep &step) {
 
 	if (gl_extensions.GLES3 || gl_extensions.ARB_framebuffer_object) {
 		glBlitFramebuffer(srcX1, srcY1, srcX2, srcY2, dstX1, dstY1, dstX2, dstY2, step.blit.aspectMask, step.blit.filter ? GL_LINEAR : GL_NEAREST);
-		CHECK_GL_ERROR_IF_DEBUG();
 #if defined(USING_GLES2) && defined(__ANDROID__)  // We only support this extension on Android, it's not even available on PC.
 	} else if (gl_extensions.NV_framebuffer_blit) {
 		glBlitFramebufferNV(srcX1, srcY1, srcX2, srcY2, dstX1, dstY1, dstX2, dstY2, step.blit.aspectMask, step.blit.filter ? GL_LINEAR : GL_NEAREST);
-		CHECK_GL_ERROR_IF_DEBUG();
 #endif // defined(USING_GLES2) && defined(__ANDROID__)
 	} else {
 		ERROR_LOG(Log::G3D, "GLQueueRunner: Tried to blit without the capability");
@@ -801,7 +722,6 @@ static void EnableDisableVertexArrays(uint32_t prevAttr, uint32_t newAttr) {
 }
 
 void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last) {
-	CHECK_GL_ERROR_IF_DEBUG();
 
 	PerformBindFramebufferAsRenderTarget(step);
 
@@ -872,7 +792,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 
 	GLRect2D scissorRc = { -1, -1, -1, -1 };
 
-	CHECK_GL_ERROR_IF_DEBUG();
 	auto &commands = step.commands;
 	for (const auto &c : commands) {
 #ifdef _DEBUG
@@ -923,7 +842,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 				glDisable(GL_STENCIL_TEST);
 				stencilEnabled = false;
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		case GLRRenderCommand::BLEND:
 			if (c.blend.enabled) {
@@ -951,7 +869,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 				glColorMask(c.blend.mask & 1, (c.blend.mask >> 1) & 1, (c.blend.mask >> 2) & 1, (c.blend.mask >> 3) & 1);
 				colorMask = c.blend.mask;
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		case GLRRenderCommand::LOGICOP:
 #ifndef USING_GLES2
@@ -968,7 +885,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 				logicEnabled = false;
 			}
 #endif
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		case GLRRenderCommand::CLEAR:
 			// Scissor test is on, and should be on after leaving this case. If we disable it,
@@ -1008,7 +924,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 			if (c.clear.scissorW == 0) {
 				glEnable(GL_SCISSOR_TEST);
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		case GLRRenderCommand::BLENDCOLOR:
 			glBlendColor(c.blendColor.color[0], c.blendColor.color[1], c.blendColor.color[2], c.blendColor.color[3]);
@@ -1041,7 +956,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 				glDepthRangef(c.viewport.vp.minZ, c.viewport.vp.maxZ);
 #endif
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRRenderCommand::SCISSOR:
@@ -1056,7 +970,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 				scissorRc.w = c.scissor.rc.w;
 				scissorRc.h = c.scissor.rc.h;
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRRenderCommand::UNIFORM4F:
@@ -1075,7 +988,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 				case 4: glUniform4fv(loc, 1, c.uniform4.v); break;
 				}
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRRenderCommand::UNIFORM4UI:
@@ -1094,7 +1006,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 				case 4: glUniform4uiv(loc, 1, (GLuint *)c.uniform4.v); break;
 				}
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRRenderCommand::UNIFORM4I:
@@ -1113,7 +1024,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 				case 4: glUniform4iv(loc, 1, (GLint *)c.uniform4.v); break;
 				}
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRRenderCommand::UNIFORMMATRIX:
@@ -1126,7 +1036,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 			if (loc >= 0) {
 				glUniformMatrix4fv(loc, 1, false, c.uniformMatrix4.m);
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRRenderCommand::BINDTEXTURE:
@@ -1145,7 +1054,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 				glBindTexture(GL_TEXTURE_2D, 0);  // Which target? Well we only use this one anyway...
 				curTex[slot] = nullptr;
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRRenderCommand::BIND_FB_TEXTURE:
@@ -1177,7 +1085,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 			} else {
 				curTex[slot] = nullptr;
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRRenderCommand::BINDPROGRAM:
@@ -1197,7 +1104,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 					clipDistanceEnabled[i] = c.program.program->use_clip_distance[i];
 				}
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRRenderCommand::DRAW:
@@ -1234,18 +1140,15 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 			} else {
 				glDrawArrays(c.draw.mode, c.draw.first, c.draw.count);
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRRenderCommand::GENMIPS:
 			// TODO: Should we include the texture handle in the command?
 			// Also, should this not be an init command?
 			glGenerateMipmap(GL_TEXTURE_2D);
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		case GLRRenderCommand::TEXTURESAMPLER:
 		{
-			CHECK_GL_ERROR_IF_DEBUG();
 			GLint slot = c.textureSampler.slot;
 			if (slot != activeSlot) {
 				glActiveTexture(GL_TEXTURE0 + slot);
@@ -1255,7 +1158,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 			if (!tex) {
 				break;
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			if (tex->wrapS != c.textureSampler.wrapS) {
 				glTexParameteri(tex->target, GL_TEXTURE_WRAP_S, c.textureSampler.wrapS);
 				tex->wrapS = c.textureSampler.wrapS;
@@ -1264,17 +1166,14 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 				glTexParameteri(tex->target, GL_TEXTURE_WRAP_T, c.textureSampler.wrapT);
 				tex->wrapT = c.textureSampler.wrapT;
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			if (tex->magFilter != c.textureSampler.magFilter) {
 				glTexParameteri(tex->target, GL_TEXTURE_MAG_FILTER, c.textureSampler.magFilter);
 				tex->magFilter = c.textureSampler.magFilter;
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			if (tex->minFilter != c.textureSampler.minFilter) {
 				glTexParameteri(tex->target, GL_TEXTURE_MIN_FILTER, c.textureSampler.minFilter);
 				tex->minFilter = c.textureSampler.minFilter;
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			// 0.0f means "don't care", used by callers that never want anisotropy. Note that we must
 			// only record the value when we actually set it, or we'd think we had reset the texture
 			// to something we never applied.
@@ -1283,7 +1182,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 				glTexParameterf(tex->target, GL_TEXTURE_MAX_ANISOTROPY_EXT, std::max(1.0f, std::min(c.textureSampler.anisotropy, maxAnisotropyLevel_)));
 				tex->anisotropy = c.textureSampler.anisotropy;
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRRenderCommand::TEXTURELOD:
@@ -1327,16 +1225,13 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 				break;
 			}
 			// For things to show in RenderDoc, need to split into glTexImage2D(..., nullptr) and glTexSubImage.
-			GLuint internalFormat, format, type;
-			int alignment;
-			Thin3DFormatToGLFormatAndType(c.texture_subimage.format, internalFormat, format, type, alignment);
-			glTexSubImage2D(tex->target, c.texture_subimage.level, c.texture_subimage.x, c.texture_subimage.y, c.texture_subimage.width, c.texture_subimage.height, format, type, c.texture_subimage.data);
+			const gl_format_t gl = gl_format_of(c.texture_subimage.format);
+			glTexSubImage2D(tex->target, c.texture_subimage.level, c.texture_subimage.x, c.texture_subimage.y, c.texture_subimage.width, c.texture_subimage.height, gl.format, gl.type, c.texture_subimage.data);
 			if (c.texture_subimage.allocType == GLRAllocType::ALIGNED) {
 				FreeAlignedMemory(c.texture_subimage.data);
 			} else if (c.texture_subimage.allocType == GLRAllocType::NEW) {
 				delete[] c.texture_subimage.data;
 			}
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		}
 		case GLRRenderCommand::RASTER:
@@ -1377,7 +1272,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 				depthClampEnabled = false;
 			}
 #endif
-			CHECK_GL_ERROR_IF_DEBUG();
 			break;
 		default:
 			break;
@@ -1394,7 +1288,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 		glActiveTexture(GL_TEXTURE0);
 		activeSlot = 0;  // doesn't matter, just nice.
 	}
-	CHECK_GL_ERROR_IF_DEBUG();
 
 	// Wipe out the current state.
 	if (curArrayBuffer != 0)
@@ -1427,11 +1320,9 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 	}
 	if ((colorMask & 15) != 15)
 		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-	CHECK_GL_ERROR_IF_DEBUG();
 }
 
 void GLQueueRunner::PerformCopy(const GLRStep &step) {
-	CHECK_GL_ERROR_IF_DEBUG();
 	GLuint srcTex = 0;
 	GLuint dstTex = 0;
 	GLuint target = GL_TEXTURE_2D;
@@ -1466,7 +1357,6 @@ void GLQueueRunner::PerformCopy(const GLRStep &step) {
 	_dbg_assert_(srcTex);
 	_dbg_assert_(dstTex);
 
-
 #if defined(USING_GLES2)
 #if !PPSSPP_PLATFORM(IOS)
 	glCopyImageSubDataOES(
@@ -1488,12 +1378,10 @@ void GLQueueRunner::PerformCopy(const GLRStep &step) {
 			srcRect.w, srcRect.h, depth);
 	}
 #endif
-	CHECK_GL_ERROR_IF_DEBUG();
 }
 
 void GLQueueRunner::PerformReadback(const GLRStep &pass) {
 	using namespace Draw;
-	CHECK_GL_ERROR_IF_DEBUG();
 
 	GLRFramebuffer *fb = pass.readback.src;
 
@@ -1502,8 +1390,6 @@ void GLQueueRunner::PerformReadback(const GLRStep &pass) {
 	// Reads from the "bound for read" framebuffer. Note that if there's no fb, it's not valid to call this.
 	if (fb && (gl_extensions.GLES3 || !gl_extensions.IsGLES))
 		glReadBuffer(GL_COLOR_ATTACHMENT0);
-
-	CHECK_GL_ERROR_IF_DEBUG();
 
 	// Always read back in 8888 format for the color aspect.
 	GLuint format = GL_RGBA;
@@ -1610,7 +1496,6 @@ void GLQueueRunner::PerformReadback(const GLRStep &pass) {
 		if (!gl_extensions.IsGLES || gl_extensions.GLES3) {
 			glPixelStorei(GL_PACK_ROW_LENGTH, 0);
 		}
-		CHECK_GL_ERROR_IF_DEBUG();
 		return;
 	}
 
@@ -1623,7 +1508,6 @@ void GLQueueRunner::PerformReadback(const GLRStep &pass) {
 		if (!gl_extensions.IsGLES || gl_extensions.GLES3) {
 			glPixelStorei(GL_PACK_ROW_LENGTH, 0);
 		}
-		CHECK_GL_ERROR_IF_DEBUG();
 		return;
 	}
 
@@ -1641,59 +1525,6 @@ void GLQueueRunner::PerformReadback(const GLRStep &pass) {
 	if (!gl_extensions.IsGLES || gl_extensions.GLES3) {
 		glPixelStorei(GL_PACK_ROW_LENGTH, 0);
 	}
-	CHECK_GL_ERROR_IF_DEBUG();
-}
-
-void GLQueueRunner::PerformReadbackImage(const GLRStep &pass) {
-#ifndef USING_GLES2
-	GLRTexture *tex = pass.readback_image.texture;
-	GLRect2D rect = pass.readback_image.srcRect;
-
-	if (gl_extensions.VersionGEThan(4, 5)) {
-		int size = 4 * rect.w * rect.h;
-		if (size > readbackBufferSize_) {
-			delete[] readbackBuffer_;
-			readbackBuffer_ = new uint8_t[size];
-			readbackBufferSize_ = size;
-		}
-
-		glPixelStorei(GL_PACK_ALIGNMENT, 4);
-		glGetTextureSubImage(tex->texture, pass.readback_image.mipLevel, rect.x, rect.y, 0, rect.w, rect.h, 1, GL_RGBA, GL_UNSIGNED_BYTE, readbackBufferSize_, readbackBuffer_);
-	} else {
-		glBindTexture(GL_TEXTURE_2D, tex->texture);
-
-		CHECK_GL_ERROR_IF_DEBUG();
-
-		GLint w, h;
-		// This is only used for debugging (currently), and GL doesn't support a subrectangle.
-		glGetTexLevelParameteriv(GL_TEXTURE_2D, pass.readback_image.mipLevel, GL_TEXTURE_WIDTH, &w);
-		glGetTexLevelParameteriv(GL_TEXTURE_2D, pass.readback_image.mipLevel, GL_TEXTURE_HEIGHT, &h);
-
-		int size = 4 * std::max((int)w, rect.x + rect.w) * std::max((int)h, rect.y + rect.h);
-		if (size > readbackBufferSize_) {
-			delete[] readbackBuffer_;
-			readbackBuffer_ = new uint8_t[size];
-			readbackBufferSize_ = size;
-		}
-
-		glPixelStorei(GL_PACK_ALIGNMENT, 4);
-		glPixelStorei(GL_PACK_ROW_LENGTH, rect.x + rect.w);
-		glGetTexImage(GL_TEXTURE_2D, pass.readback_image.mipLevel, GL_RGBA, GL_UNSIGNED_BYTE, readbackBuffer_);
-		glPixelStorei(GL_PACK_ROW_LENGTH, 0);
-
-		if (rect.x != 0 || rect.y != 0) {
-			int dstStride = 4 * rect.w;
-			int srcStride = 4 * (rect.x + rect.w);
-			int xoff = 4 * rect.x;
-			int yoff = rect.y * srcStride;
-			for (int y = 0; y < rect.h; ++y) {
-				memmove(readbackBuffer_ + h * dstStride, readbackBuffer_ + yoff + h * srcStride + xoff, dstStride);
-			}
-		}
-	}
-#endif
-
-	CHECK_GL_ERROR_IF_DEBUG();
 }
 
 void GLQueueRunner::PerformBindFramebufferAsRenderTarget(const GLRStep &pass) {
@@ -1714,14 +1545,13 @@ void GLQueueRunner::PerformBindFramebufferAsRenderTarget(const GLRStep &pass) {
 		fbo_unbind();
 		// Backbuffer is now bound.
 	}
-	CHECK_GL_ERROR_IF_DEBUG();
 }
 
-void GLQueueRunner::CopyFromReadbackBuffer(GLRFramebuffer *framebuffer, int width, int height, Draw::DataFormat srcFormat, Draw::DataFormat destFormat, int pixelStride, uint8_t *pixels) {
+void GLQueueRunner::CopyFromReadbackBuffer(GLRFramebuffer *framebuffer, int width, int height, DataFormat srcFormat, DataFormat destFormat, int pixelStride, uint8_t *pixels) {
 	// TODO: Maybe move data format conversion here, and always read back 8888. Drivers
 	// don't usually provide very optimized conversion implementations, though some do.
 	// Just need to be careful about dithering, which may break Danganronpa.
-	int bpp = (int)Draw::DataFormatSizeInBytes(destFormat);
+	int bpp = (int)DataFormatSizeInBytes(destFormat);
 	if (!readbackBuffer_ || bpp <= 0 || !pixels) {
 		// Something went wrong during the read and no readback buffer was allocated, probably.
 		return;
@@ -1737,7 +1567,7 @@ void GLQueueRunner::CopyFromReadbackBuffer(GLRFramebuffer *framebuffer, int widt
 	}
 #endif
 
-	bool convert = internalFormat == GL_RGBA && destFormat != Draw::DataFormat::R8G8B8A8_UNORM;
+	bool convert = internalFormat == GL_RGBA && destFormat != DATA_FORMAT_R8G8B8A8_UNORM;
 	if (convert) {
 		// srcStride is width because we read back "packed" (with no gaps) from GL.
 		ConvertFromRGBA8888(pixels, readbackBuffer_, pixelStride, width, width, height, destFormat);
@@ -1754,8 +1584,6 @@ void GLQueueRunner::CopyFromReadbackBuffer(GLRFramebuffer *framebuffer, int widt
 #ifndef USING_GLES2
 void GLQueueRunner::fbo_ext_create(const GLRInitStep &step) {
 	GLRFramebuffer *fbo = step.create_framebuffer.framebuffer;
-
-	CHECK_GL_ERROR_IF_DEBUG();
 
 	// Color texture is same everywhere
 	glGenFramebuffersEXT(1, &fbo->handle);
@@ -1808,8 +1636,6 @@ void GLQueueRunner::fbo_ext_create(const GLRInitStep &step) {
 	glBindRenderbufferEXT(GL_RENDERBUFFER_EXT, 0);
 	glBindTexture(GL_TEXTURE_2D, 0);
 
-	CHECK_GL_ERROR_IF_DEBUG();
-
 	currentDrawHandle_ = fbo->handle;
 	currentReadHandle_ = fbo->handle;
 }
@@ -1837,7 +1663,6 @@ GLenum GLQueueRunner::fbo_get_fb_target(bool read, GLuint **cached) {
 }
 
 void GLQueueRunner::fbo_bind_fb_target(bool read, GLuint name) {
-	CHECK_GL_ERROR_IF_DEBUG();
 	GLuint *cached;
 	GLenum target = fbo_get_fb_target(read, &cached);
 	if (*cached != name) {
@@ -1850,11 +1675,9 @@ void GLQueueRunner::fbo_bind_fb_target(bool read, GLuint name) {
 		}
 		*cached = name;
 	}
-	CHECK_GL_ERROR_IF_DEBUG();
 }
 
 void GLQueueRunner::fbo_unbind() {
-	CHECK_GL_ERROR_IF_DEBUG();
 #ifndef USING_GLES2
 	if (gl_extensions.ARB_framebuffer_object || gl_extensions.IsGLES) {
 		glBindFramebuffer(GL_FRAMEBUFFER, g_defaultFBO);
@@ -1865,15 +1688,8 @@ void GLQueueRunner::fbo_unbind() {
 	glBindFramebuffer(GL_FRAMEBUFFER, g_defaultFBO);
 #endif
 
-
 	currentDrawHandle_ = 0;
 	currentReadHandle_ = 0;
-	CHECK_GL_ERROR_IF_DEBUG();
-}
-
-std::string GLQueueRunner::GetGLString(int name) const {
-	auto it = glStrings_.find(name);
-	return it != glStrings_.end() ? it->second : "";
 }
 
 GLDelayedReadback::~GLDelayedReadback() {
@@ -1942,7 +1758,6 @@ GLRFramebuffer::~GLRFramebuffer() {
 	if (handle == 0 && z_stencil_buffer == 0 && z_buffer == 0 && stencil_buffer == 0)
 		return;
 
-	CHECK_GL_ERROR_IF_DEBUG();
 	if (handle) {
 		if (gl_extensions.ARB_framebuffer_object || gl_extensions.IsGLES) {
 			glBindFramebuffer(GL_FRAMEBUFFER, handle);
@@ -1968,47 +1783,5 @@ GLRFramebuffer::~GLRFramebuffer() {
 		glDeleteRenderbuffers(1, &z_buffer);
 	if (stencil_buffer)
 		glDeleteRenderbuffers(1, &stencil_buffer);
-	CHECK_GL_ERROR_IF_DEBUG();
-}
-
-std::string GLQueueRunner::StepToString(const GLRStep &step) const {
-	char buffer[256];
-	switch (step.stepType) {
-	case GLRStepType::RENDER:
-	{
-		int w = step.render.framebuffer ? step.render.framebuffer->width : targetWidth_;
-		int h = step.render.framebuffer ? step.render.framebuffer->height : targetHeight_;
-		snprintf(buffer, sizeof(buffer), "RENDER %s %s (commands: %d, %dx%d)\n", step.tag, step.render.framebuffer ? step.render.framebuffer->Tag() : "", (int)step.commands.size(), w, h);
-		break;
-	}
-	case GLRStepType::COPY:
-		snprintf(buffer, sizeof(buffer), "COPY '%s' %s -> %s (%dx%d, %s)\n", step.tag, step.copy.src->Tag(), step.copy.dst->Tag(), step.copy.srcRect.w, step.copy.srcRect.h, GLRAspectToString((GLRAspect)step.copy.aspectMask));
-		break;
-	case GLRStepType::BLIT:
-		snprintf(buffer, sizeof(buffer), "BLIT '%s' %s -> %s (%dx%d->%dx%d, %s)\n", step.tag, step.copy.src->Tag(), step.copy.dst->Tag(), step.blit.srcRect.w, step.blit.srcRect.h, step.blit.dstRect.w, step.blit.dstRect.h, GLRAspectToString((GLRAspect)step.blit.aspectMask));
-		break;
-	case GLRStepType::READBACK:
-		snprintf(buffer, sizeof(buffer), "READBACK '%s' %s (%dx%d, %s)\n", step.tag, step.readback.src ? step.readback.src->Tag() : "(backbuffer)", step.readback.srcRect.w, step.readback.srcRect.h, GLRAspectToString((GLRAspect)step.readback.aspectMask));
-		break;
-	case GLRStepType::READBACK_IMAGE:
-		snprintf(buffer, sizeof(buffer), "READBACK_IMAGE '%s' (%dx%d)\n", step.tag, step.readback_image.srcRect.w, step.readback_image.srcRect.h);
-		break;
-	case GLRStepType::RENDER_SKIP:
-		snprintf(buffer, sizeof(buffer), "(RENDER_SKIP) %s\n", step.tag);
-		break;
-	default:
-		buffer[0] = 0;
-		break;
-	}
-	return std::string(buffer);
-}
-
-const char *GLRAspectToString(GLRAspect aspect) {
-	switch (aspect) {
-	case GLR_ASPECT_COLOR: return "COLOR";
-	case GLR_ASPECT_DEPTH: return "DEPTH";
-	case GLR_ASPECT_STENCIL: return "STENCIL";
-	default: return "N/A";
-	}
 }
 

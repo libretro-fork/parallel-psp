@@ -25,7 +25,7 @@
 
 #include "Common/Data/Convert/ColorConv.h"
 #include "Core/MemMapC.h"
-#include "GPU/Common/TextureDecoderC.h"
+#include "GPU/Common/TextureDecoder.h"
 #include "GPU/GPUState.h"
 #include "GPU/Software/FuncId.h"
 

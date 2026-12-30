@@ -16,7 +16,6 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include "Common/GPU/thin3d.h"
-#include "Common/GPU/OpenGL/GLDebugLog.h"
 #include "GPU/GLES/FragmentTestCacheGLES.h"
 #include "GPU/GPUState.h"
 #include "GPU/Common/GPUStateUtils.h"
@@ -139,7 +138,7 @@ GLRTexture *FragmentTestCacheGLES::CreateTestTexture(const GEComparison funcs[4]
 	}
 
 	GLRTexture *tex = render_->CreateTexture(GL_TEXTURE_2D, 256, 1, 1, 1);
-	render_->TextureImage(tex, 0, 256, 1, 1, Draw::DataFormat::R8G8B8A8_UNORM, data);
+	render_->TextureImage(tex, 0, 256, 1, 1, DATA_FORMAT_R8G8B8A8_UNORM, data);
 	return tex;
 }
 

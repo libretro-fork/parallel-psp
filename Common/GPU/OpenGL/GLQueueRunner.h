@@ -180,7 +180,7 @@ struct GLRRenderData {
 		} texture;
 		struct {
 			GLRTexture *texture;
-			Draw::DataFormat format;
+			DataFormat format;
 			uint8_t slot;
 			uint8_t level;
 			uint16_t width;
@@ -288,7 +288,7 @@ struct GLRInitStep {
 		} buffer_subdata;
 		struct {
 			GLRTexture *texture;
-			Draw::DataFormat format;
+			DataFormat format;
 			int level;
 			uint16_t width;
 			uint16_t height;
@@ -299,7 +299,7 @@ struct GLRInitStep {
 		} texture_image;
 		struct {
 			GLRTexture *texture;
-			Draw::DataFormat format;
+			DataFormat format;
 			int level;
 			uint16_t x;
 			uint16_t y;
@@ -321,7 +321,6 @@ enum class GLRStepType : uint8_t {
 	COPY,
 	BLIT,
 	READBACK,
-	READBACK_IMAGE,
 	RENDER_SKIP,
 };
 
@@ -338,7 +337,6 @@ enum GLRAspect {
 	GLR_ASPECT_DEPTH = 2,
 	GLR_ASPECT_STENCIL = 3,
 };
-const char *GLRAspectToString(GLRAspect aspect);
 
 struct GLRStep {
 	GLRStep(GLRStepType _type) : stepType(_type), tag() {}
@@ -379,17 +377,12 @@ struct GLRStep {
 			GLRFramebuffer* src;
 			GLRect2D srcRect;
 			int aspectMask;
-			Draw::DataFormat dstFormat;
+			DataFormat dstFormat;
 			bool delayed;
 			// When set, the pixels go straight here (RGBA8888, directStride pixels per row).
 			uint8_t *directDst;
 			int directStride;
 		} readback;
-		struct {
-			GLRTexture *texture;
-			GLRect2D srcRect;
-			int mipLevel;
-		} readback_image;
 	};
 };
 
@@ -403,11 +396,6 @@ class GLQueueRunner {
 public:
 	GLQueueRunner() {}
 
-	void SetErrorCallback(ErrorCallbackFn callback, void *userdata) {
-		errorCallback_ = callback;
-		errorCallbackUserData_ = userdata;
-	}
-
 	void SetDeviceCaps(const Draw::DeviceCaps &caps) {
 		caps_ = caps;
 	}
@@ -419,14 +407,12 @@ public:
 	void CreateDeviceObjects();
 	void DestroyDeviceObjects();
 
-	void CopyFromReadbackBuffer(GLRFramebuffer *framebuffer, int width, int height, Draw::DataFormat srcFormat, Draw::DataFormat destFormat, int pixelStride, uint8_t *pixels);
+	void CopyFromReadbackBuffer(GLRFramebuffer *framebuffer, int width, int height, DataFormat srcFormat, DataFormat destFormat, int pixelStride, uint8_t *pixels);
 
 	void Resize(int width, int height) {
 		targetWidth_ = width;
 		targetHeight_ = height;
 	}
-
-	std::string GetGLString(int name) const;
 
 	GLRProgramLinkStats linkStats_;
 
@@ -438,14 +424,11 @@ private:
 	void PerformCopy(const GLRStep &pass);
 	void PerformBlit(const GLRStep &pass);
 	void PerformReadback(const GLRStep &pass);
-	void PerformReadbackImage(const GLRStep &pass);
 
 	void fbo_ext_create(const GLRInitStep &step);  // Unused on some platforms
 	void fbo_bind_fb_target(bool read, GLuint name);
 	GLenum fbo_get_fb_target(bool read, GLuint **cached);
 	void fbo_unbind();
-
-	std::string StepToString(const GLRStep &step) const;
 
 	GLRFramebuffer *curFB_ = nullptr;
 
@@ -470,14 +453,10 @@ private:
 	GLuint currentDrawHandle_ = 0;
 	GLuint currentReadHandle_ = 0;
 
-	std::unordered_map<int, std::string> glStrings_;
-
 	bool sawOutOfMemory_ = false;
 	static bool CaptureToolLoaded();
 	bool useDebugGroups_ = false;
 
-
-	ErrorCallbackFn errorCallback_ = nullptr;
 	void *errorCallbackUserData_ = nullptr;
 };
 

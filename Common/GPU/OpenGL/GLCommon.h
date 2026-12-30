@@ -9,20 +9,15 @@
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
 #define GL_BGRA_EXT 0x80E1
-#else // OpenGL
-// The GL headers, and every entry point past GL 1.1 as a pointer that
-// GLResolveSymbols() fills from the context's own loader.
+#else /* OpenGL */
+/* The GL headers, and every entry point past GL 1.1 as a pointer that
+ * GLResolveSymbols() fills from the context's own loader. */
 #include "Common/GPU/OpenGL/GLExtra.h"
 #endif
 
 #ifdef USING_GLES2
-// Support OpenGL ES 3.0
-// This uses the "DYNAMIC" approach from the gles3jni NDK sample.
+/* Support OpenGL ES 3.0. This uses the "DYNAMIC" approach from the gles3jni NDK sample. */
 #include "Common/GPU/OpenGL/gl3stub.h"
-#endif
-
-
-#ifdef USING_GLES2
 
 #ifndef GL_MIN_EXT
 #define GL_MIN_EXT 0x8007
@@ -34,17 +29,11 @@
 
 #if defined(__ANDROID__)
 #include <EGL/egl.h>
-// Additional extensions not included in GLES2/gl2ext.h from the NDK
-
-typedef uint64_t EGLuint64NV;
-typedef EGLuint64NV(EGLAPIENTRYP PFNEGLGETSYSTEMTIMEFREQUENCYNVPROC) (void);
-typedef EGLuint64NV(EGLAPIENTRYP PFNEGLGETSYSTEMTIMENVPROC) (void);
+/* Additional extensions not included in GLES2/gl2ext.h from the NDK */
 
 typedef GLvoid* (GL_APIENTRYP PFNGLMAPBUFFERPROC) (GLenum target, GLenum access);
 extern PFNGLMAPBUFFERPROC glMapBuffer;
 
-typedef void (EGLAPIENTRYP PFNGLDRAWTEXTURENVPROC) (GLuint texture, GLuint sampler, GLfloat x0, GLfloat y0, GLfloat x1, GLfloat y1, GLfloat z, GLfloat s0, GLfloat t0, GLfloat s1, GLfloat t1);
-extern PFNGLDRAWTEXTURENVPROC glDrawTextureNV;
 #if !PPSSPP_ARCH(ARM64)
 typedef void (EGLAPIENTRYP PFNGLBLITFRAMEBUFFERNVPROC) (
 	GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1,
@@ -52,20 +41,6 @@ typedef void (EGLAPIENTRYP PFNGLBLITFRAMEBUFFERNVPROC) (
 	GLbitfield mask, GLenum filter);
 #endif
 extern PFNGLBLITFRAMEBUFFERNVPROC glBlitFramebufferNV;
-
-#if PPSSPP_PLATFORM(IOS)
-extern PFNGLDISCARDFRAMEBUFFEREXTPROC glDiscardFramebufferEXT;
-extern PFNGLGENVERTEXARRAYSOESPROC glGenVertexArraysOES;
-extern PFNGLBINDVERTEXARRAYOESPROC glBindVertexArrayOES;
-extern PFNGLDELETEVERTEXARRAYSOESPROC glDeleteVertexArraysOES;
-extern PFNGLISVERTEXARRAYOESPROC glIsVertexArrayOES;
-
-// Rename standard functions to the OES version.
-#define glGenVertexArrays glGenVertexArraysOES
-#define glBindVertexArray glBindVertexArrayOES
-#define glDeleteVertexArrays glDeleteVertexArraysOES
-#define glIsVertexArray glIsVertexArrayOES
-#endif
 
 #endif
 
@@ -81,7 +56,7 @@ extern PFNGLISVERTEXARRAYOESPROC glIsVertexArrayOES;
 #define GL_RGBA8 GL_RGBA
 #endif
 
-#endif /* EGL_NV_system_time */
+#endif
 
 #ifndef GL_DEPTH24_STENCIL8_OES
 #define GL_DEPTH24_STENCIL8_OES 0x88F0

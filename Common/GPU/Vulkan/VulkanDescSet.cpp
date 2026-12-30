@@ -128,7 +128,6 @@ VkResult VulkanDescSetPool::Recreate(bool grow) {
 
 	VkResult result = vkCreateDescriptorPool(vulkan_->GetDevice(), &info_, nullptr, &descPool_);
 	if (result == VK_SUCCESS) {
-		vulkan_->SetDebugName(descPool_, VK_OBJECT_TYPE_DESCRIPTOR_POOL, tag_);
 	}
 	return result;
 }

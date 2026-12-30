@@ -55,7 +55,7 @@ Draw::Pipeline *CreateReadbackPipeline(Draw::DrawContext *draw, const char *tag,
 	static const InputLayoutDesc desc = {
 		8,
 		{
-			{ SEM_POSITION, DataFormat::R32G32_FLOAT, 0 },
+			{ SEM_POSITION, DATA_FORMAT_R32G32_FLOAT, 0 },
 		},
 	};
 	InputLayout *inputLayout = draw->CreateInputLayout(desc);
@@ -161,13 +161,13 @@ bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x
 
 		draw_->CopyFramebufferToMemory(blitFBO, Aspect::COLOR_BIT,
 			x * scaleX, y * scaleY, w * scaleX, h * scaleY,
-			DataFormat::R8G8B8A8_UNORM, convBuf_, destW, mode, "ReadbackDepthbufferSync");
+			DATA_FORMAT_R8G8B8A8_UNORM, convBuf_, destW, mode, "ReadbackDepthbufferSync");
 
 		textureCache_->ForgetLastTexture();
 		// TODO: Use 4444 (or better, R16_UNORM) so we can copy lines directly (instead of 32 -> 16 on CPU)?
 		format16Bit = true;
 	} else {
-		draw_->CopyFramebufferToMemory(fbo, Aspect::DEPTH_BIT, x, y, w, h, DataFormat::D32F, convBuf_, w, mode, "ReadbackDepthbufferSync");
+		draw_->CopyFramebufferToMemory(fbo, Aspect::DEPTH_BIT, x, y, w, h, DATA_FORMAT_D32F, convBuf_, w, mode, "ReadbackDepthbufferSync");
 		format16Bit = false;
 	}
 

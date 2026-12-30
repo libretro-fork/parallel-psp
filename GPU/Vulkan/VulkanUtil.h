@@ -87,6 +87,3 @@ private:
 	
 	DenseHashMap<PipelineKey, VkPipeline> pipelines_;
 };
-
-
-void InitVulkanCreateInfoFromConfig(VulkanContext::CreateInfo *info);

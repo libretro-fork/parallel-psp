@@ -4,13 +4,8 @@
 
 #include <retro_atomic.h>
 
-// Must come before <libretro_vulkan.h>: this is what defines VK_USE_PLATFORM_WIN32_KHR (etc.) before
-// the first inclusion of ext/vulkan/vulkan.h - since that header is include-guarded, whichever include
-// reaches it first determines whether the platform-specific declarations (e.g.
-// PFN_vkCreateWin32SurfaceKHR) exist for the rest of this translation unit.
 #include "Common/GPU/Vulkan/VulkanPresentation.h"
 
-#define VK_NO_PROTOTYPES
 #include <libretro_vulkan.h>
 
 // Implements VulkanContext's pluggable presentation backend (see VulkanPresentation.h) against

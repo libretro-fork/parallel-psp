@@ -11,8 +11,6 @@ set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 
-# No X11 in the sysroot; disable the X11 Vulkan path to avoid include-dir errors.
-set(USING_X11_VULKAN OFF CACHE BOOL "" FORCE)
 
 # Use legacy GL preference so find_package(OpenGL) looks for a single libGL.so
 # rather than the GLVND split (libOpenGL.so + libGLX.so), which we don't have.

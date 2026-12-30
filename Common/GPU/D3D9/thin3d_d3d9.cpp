@@ -110,30 +110,30 @@ static const D3DSTENCILOP stencilOpToD3D9[] = {
 
 static D3DFORMAT FormatToD3DFMT(DataFormat fmt) {
 	switch (fmt) {
-	case DataFormat::R16_UNORM: return D3DFMT_L16;  // closest match, should be a fine substitution if we ignore channels except R.
-	case DataFormat::R8G8B8A8_UNORM: return D3DFMT_A8R8G8B8;
-	case DataFormat::B8G8R8A8_UNORM: return D3DFMT_A8R8G8B8;
-	case DataFormat::R4G4B4A4_UNORM_PACK16: return D3DFMT_A4R4G4B4;  // emulated
-	case DataFormat::B4G4R4A4_UNORM_PACK16: return D3DFMT_A4R4G4B4;  // native
-	case DataFormat::A4R4G4B4_UNORM_PACK16: return D3DFMT_A4R4G4B4;  // emulated
-	case DataFormat::R5G6B5_UNORM_PACK16: return D3DFMT_R5G6B5;
-	case DataFormat::A1R5G5B5_UNORM_PACK16: return D3DFMT_A1R5G5B5;
-	case DataFormat::D24_S8: return D3DFMT_D24S8;
-	case DataFormat::D16: return D3DFMT_D16;
-	case DataFormat::BC1_RGBA_UNORM_BLOCK: return D3DFMT_DXT1;
-	case DataFormat::BC2_UNORM_BLOCK: return D3DFMT_DXT3;  // DXT3 is indeed BC2.
-	case DataFormat::BC3_UNORM_BLOCK: return D3DFMT_DXT5;  // DXT5 is indeed BC3
+	case DATA_FORMAT_R16_UNORM: return D3DFMT_L16;  // closest match, should be a fine substitution if we ignore channels except R.
+	case DATA_FORMAT_R8G8B8A8_UNORM: return D3DFMT_A8R8G8B8;
+	case DATA_FORMAT_B8G8R8A8_UNORM: return D3DFMT_A8R8G8B8;
+	case DATA_FORMAT_R4G4B4A4_UNORM_PACK16: return D3DFMT_A4R4G4B4;  // emulated
+	case DATA_FORMAT_B4G4R4A4_UNORM_PACK16: return D3DFMT_A4R4G4B4;  // native
+	case DATA_FORMAT_A4R4G4B4_UNORM_PACK16: return D3DFMT_A4R4G4B4;  // emulated
+	case DATA_FORMAT_R5G6B5_UNORM_PACK16: return D3DFMT_R5G6B5;
+	case DATA_FORMAT_A1R5G5B5_UNORM_PACK16: return D3DFMT_A1R5G5B5;
+	case DATA_FORMAT_D24_S8: return D3DFMT_D24S8;
+	case DATA_FORMAT_D16: return D3DFMT_D16;
+	case DATA_FORMAT_BC1_RGBA_UNORM_BLOCK: return D3DFMT_DXT1;
+	case DATA_FORMAT_BC2_UNORM_BLOCK: return D3DFMT_DXT3;  // DXT3 is indeed BC2.
+	case DATA_FORMAT_BC3_UNORM_BLOCK: return D3DFMT_DXT5;  // DXT5 is indeed BC3
 	default: return D3DFMT_UNKNOWN;
 	}
 }
 
 static int FormatToD3DDeclType(DataFormat type, bool bgraColors) {
 	switch (type) {
-	case DataFormat::R32_FLOAT: return D3DDECLTYPE_FLOAT1;
-	case DataFormat::R32G32_FLOAT: return D3DDECLTYPE_FLOAT2;
-	case DataFormat::R32G32B32_FLOAT: return D3DDECLTYPE_FLOAT3;
-	case DataFormat::R32G32B32A32_FLOAT: return D3DDECLTYPE_FLOAT4;
-	case DataFormat::R8G8B8A8_UNORM: return bgraColors ? D3DDECLTYPE_D3DCOLOR : D3DDECLTYPE_UBYTE4N;  // D3DCOLOR has a different byte ordering, which the shader sees to.
+	case DATA_FORMAT_R32_FLOAT: return D3DDECLTYPE_FLOAT1;
+	case DATA_FORMAT_R32G32_FLOAT: return D3DDECLTYPE_FLOAT2;
+	case DATA_FORMAT_R32G32B32_FLOAT: return D3DDECLTYPE_FLOAT3;
+	case DATA_FORMAT_R32G32B32A32_FLOAT: return D3DDECLTYPE_FLOAT4;
+	case DATA_FORMAT_R8G8B8A8_UNORM: return bgraColors ? D3DDECLTYPE_D3DCOLOR : D3DDECLTYPE_UBYTE4N;  // D3DCOLOR has a different byte ordering, which the shader sees to.
 	default: return D3DDECLTYPE_UNUSED;
 	}
 }
@@ -385,7 +385,6 @@ void D3D9Texture::SetImageData(int x, int y, int z, int width, int height, int d
 	if (!tex_)
 		return;
 
-
 	if (!stride) {
 		stride = width * (int)DataFormatSizeInBytes(format_);
 	}
@@ -414,37 +413,37 @@ void D3D9Texture::SetImageData(int x, int y, int z, int width, int height, int d
 				const uint8_t *source = data + stride * i;
 				int j;
 				switch (format_) {
-				case DataFormat::B4G4R4A4_UNORM_PACK16:  // We emulate support for this format.
+				case DATA_FORMAT_B4G4R4A4_UNORM_PACK16:  // We emulate support for this format.
 					for (j = 0; j < width; j++) {
 						uint16_t color = ((const uint16_t *)source)[j];
 						((uint16_t *)dest)[j] = (color << 12) | (color >> 4);
 					}
 					break;
-				case DataFormat::A4R4G4B4_UNORM_PACK16:
-				case DataFormat::A1R5G5B5_UNORM_PACK16:
-				case DataFormat::R5G6B5_UNORM_PACK16:
+				case DATA_FORMAT_A4R4G4B4_UNORM_PACK16:
+				case DATA_FORMAT_A1R5G5B5_UNORM_PACK16:
+				case DATA_FORMAT_R5G6B5_UNORM_PACK16:
 					// Native
 					if (data != rect.pBits)
 						memcpy(dest, source, width * sizeof(uint16_t));
 					break;
 
-				case DataFormat::R8G8B8A8_UNORM:
+				case DATA_FORMAT_R8G8B8A8_UNORM:
 					for (j = 0; j < width; j++) {
 						((uint32_t *)dest)[j] = Shuffle8888(((uint32_t *)source)[j]);
 					}
 					break;
 
-				case DataFormat::B8G8R8A8_UNORM:
+				case DATA_FORMAT_B8G8R8A8_UNORM:
 					if (data != rect.pBits)
 						memcpy(dest, source, sizeof(uint32_t) * width);
 					break;
 
-				case DataFormat::R8_UNORM:
+				case DATA_FORMAT_R8_UNORM:
 					if (data != rect.pBits)
 						memcpy(dest, source, width);
 					break;
 
-				case DataFormat::R16_UNORM:
+				case DATA_FORMAT_R16_UNORM:
 					if (data != rect.pBits)
 						memcpy(dest, source, sizeof(uint16_t) * width);
 					break;
@@ -519,12 +518,11 @@ public:
 		// Not implemented
 	}
 	bool BlitFramebuffer(Framebuffer *src, int srcX1, int srcY1, int srcX2, int srcY2, Framebuffer *dst, int dstX1, int dstY1, int dstX2, int dstY2, Aspect aspects, FBBlitFilter filter, const char *tag) override;
-	bool CopyFramebufferToMemory(Framebuffer *src, Aspect channelBits, int x, int y, int w, int h, Draw::DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) override;
+	bool CopyFramebufferToMemory(Framebuffer *src, Aspect channelBits, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) override;
 
 	// These functions should be self explanatory.
 	void BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) override;
 	void BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect channelBit, int layer) override;
-
 
 	void GetFramebufferDimensions(Framebuffer *fbo, int *w, int *h) override;
 
@@ -586,18 +584,6 @@ public:
 			return (uint64_t)(((D3D9Texture *)srcObject)->TexturePtr());
 		default:
 			return 0;
-		}
-	}
-
-	std::string GetInfoString(InfoField info) const override {
-		switch (info) {
-		case InfoField::APIVERSION: return "DirectX 9.0";
-		case InfoField::VENDORSTRING: return identifier_.Description;
-		case InfoField::VENDOR: return "";
-		case InfoField::DRIVER: return identifier_.Driver;  // eh, sort of
-		case InfoField::SHADELANGVERSION: return shadeLangVersion_;
-		case InfoField::APINAME: return "Direct3D 9";
-		default: return "?";
 		}
 	}
 
@@ -754,7 +740,7 @@ D3D9Context::D3D9Context(IDirect3D9 *d3d, IDirect3D9Ex *d3dEx, int adapterId, ID
 
 	caps_.deviceID = identifier_.DeviceId;
 	caps_.depthRangeMinusOneToOne = false;
-	caps_.preferredDepthBufferFormat = DataFormat::D24_S8;
+	caps_.preferredDepthBufferFormat = DATA_FORMAT_D24_S8;
 	caps_.dualSourceBlend = false;
 	caps_.tesselationShaderSupported = false;
 	// (StretchRect from a render target that is a texture)
@@ -970,7 +956,6 @@ void D3D9Context::UpdateTextureLevels(Texture *texture, const uint8_t **data, Te
 	D3D9Texture *tex = (D3D9Texture *)texture;
 	tex->UpdateTextureLevels(data, numLevels, initDataCallback);
 }
-
 
 void D3D9Context::BindTextures(int start, int count, Texture **textures, TextureBindFlags flags) {
 	for (int i = start; i < start + count; i++) {
@@ -1473,7 +1458,7 @@ bool D3D9Context::BlitFramebuffer(Framebuffer *srcfb, int srcX1, int srcY1, int 
 	return SUCCEEDED(device_->StretchRect(srcSurf.Get(), &srcRect, dstSurf.Get(), &dstRect, (filter == FB_BLIT_LINEAR && aspects == Aspect::COLOR_BIT) ? D3DTEXF_LINEAR : D3DTEXF_POINT));
 }
 
-bool D3D9Context::CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int bx, int by, int bw, int bh, Draw::DataFormat destFormat, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) {
+bool D3D9Context::CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int bx, int by, int bw, int bh, DataFormat destFormat, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) {
 	D3D9Framebuffer *fb = (D3D9Framebuffer *)src;
 
 	if (fb) {
@@ -1488,9 +1473,9 @@ bool D3D9Context::CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int 
 	if (bh <= 0 || bw <= 0)
 		return true;
 
-	DataFormat srcFormat = Draw::DataFormat::R8G8B8A8_UNORM;
+	DataFormat srcFormat = DATA_FORMAT_R8G8B8A8_UNORM;
 	if (aspects != Aspect::COLOR_BIT) {
-		srcFormat = Draw::DataFormat::D24_S8;
+		srcFormat = DATA_FORMAT_D24_S8;
 		if (!supportsINTZ)
 			return false;
 	}
@@ -1574,9 +1559,9 @@ bool D3D9Context::CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int 
 					dst += pixelStride * DataFormatSizeInBytes(srcFormat);
 					src += locked.Pitch;
 				}
-			} else if (destFormat == DataFormat::D32F) {
+			} else if (destFormat == DATA_FORMAT_D32F) {
 				ConvertToD32F((uint8_t *)pixels, (const uint8_t *)locked.pBits, pixelStride, locked.Pitch / sizeof(uint32_t), bw, bh, srcFormat);
-			} else if (destFormat == DataFormat::D16) {
+			} else if (destFormat == DATA_FORMAT_D16) {
 				ConvertToD16((uint8_t *)pixels, (const uint8_t *)locked.pBits, pixelStride, locked.Pitch / sizeof(uint32_t), bw, bh, srcFormat);
 			} else {
 			}
@@ -1590,7 +1575,7 @@ bool D3D9Context::CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int 
 					dst += pixelStride * DataFormatSizeInBytes(srcFormat);
 					src += locked.Pitch;
 				}
-			} else if (destFormat == DataFormat::S8) {
+			} else if (destFormat == DATA_FORMAT_S8) {
 				for (int y = 0; y < bh; y++) {
 					uint8_t *destStencil = (uint8_t *)pixels + y * pixelStride;
 					const uint32_t *src = (const uint32_t *)((const uint8_t *)locked.pBits + locked.Pitch * y);
@@ -1663,38 +1648,37 @@ DrawContext *T3DCreateDX9Context(IDirect3D9 *d3d, IDirect3D9Ex *d3dEx, int adapt
 // Only partial implementation!
 uint32_t D3D9Context::GetDataFormatSupport(DataFormat fmt) const {
 	switch (fmt) {
-	case DataFormat::B8G8R8A8_UNORM:
+	case DATA_FORMAT_B8G8R8A8_UNORM:
 		return FMT_RENDERTARGET | FMT_TEXTURE | FMT_AUTOGEN_MIPS;
 
-	case DataFormat::R4G4B4A4_UNORM_PACK16:
+	case DATA_FORMAT_R4G4B4A4_UNORM_PACK16:
 		return 0;
-	case DataFormat::B4G4R4A4_UNORM_PACK16:
+	case DATA_FORMAT_B4G4R4A4_UNORM_PACK16:
 		return FMT_TEXTURE;  // emulated support
-	case DataFormat::R5G6B5_UNORM_PACK16:
-	case DataFormat::A1R5G5B5_UNORM_PACK16:
-	case DataFormat::A4R4G4B4_UNORM_PACK16:
+	case DATA_FORMAT_R5G6B5_UNORM_PACK16:
+	case DATA_FORMAT_A1R5G5B5_UNORM_PACK16:
+	case DATA_FORMAT_A4R4G4B4_UNORM_PACK16:
 		return FMT_RENDERTARGET | FMT_TEXTURE | FMT_AUTOGEN_MIPS;  // native support
 
-	case DataFormat::R8G8B8A8_UNORM:
+	case DATA_FORMAT_R8G8B8A8_UNORM:
 		return FMT_RENDERTARGET | FMT_TEXTURE | FMT_INPUTLAYOUT | FMT_AUTOGEN_MIPS;
 
-	case DataFormat::R32_FLOAT:
-	case DataFormat::R32G32_FLOAT:
-	case DataFormat::R32G32B32_FLOAT:
-	case DataFormat::R32G32B32A32_FLOAT:
+	case DATA_FORMAT_R32_FLOAT:
+	case DATA_FORMAT_R32G32_FLOAT:
+	case DATA_FORMAT_R32G32B32_FLOAT:
+	case DATA_FORMAT_R32G32B32A32_FLOAT:
 		return FMT_INPUTLAYOUT;
 
-	case DataFormat::R8_UNORM:
+	case DATA_FORMAT_R8_UNORM:
 		return 0;
-	case DataFormat::BC1_RGBA_UNORM_BLOCK:
-	case DataFormat::BC2_UNORM_BLOCK:
-	case DataFormat::BC3_UNORM_BLOCK:
+	case DATA_FORMAT_BC1_RGBA_UNORM_BLOCK:
+	case DATA_FORMAT_BC2_UNORM_BLOCK:
+	case DATA_FORMAT_BC3_UNORM_BLOCK:
 		// DXT1, DXT3, DXT5.
 		return FMT_TEXTURE;
 	default:
 		return 0;
 	}
 }
-
 
 }  // namespace Draw

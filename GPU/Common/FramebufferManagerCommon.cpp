@@ -643,11 +643,6 @@ void FramebufferManagerCommon::SetDepthFrameBuffer(bool isClearingDepth) {
 		// Update the stride in case it changed.
 		currentRenderVfb_->z_stride = boundDepthStride;
 
-		if (currentRenderVfb_->fbo) {
-			char tag[128];
-			FormatFramebufferName(currentRenderVfb_, tag, sizeof(tag));
-			currentRenderVfb_->fbo->UpdateTag(tag);
-		}
 	}
 
 	// If this first draw call is anything other than a clear, "resolve" the depth buffer,
@@ -1172,7 +1167,7 @@ bool FramebufferManagerCommon::MaterializeVideo(void *owner) {
 	const bool temporaryFrame = manager->draw_->BeginVideoMemoryAccess();
 	manager->FlushBeforeCopy();
 	const bool copied = manager->draw_->CopyFramebufferToMemory(vfb->fbo, Draw::Aspect::COLOR_BIT,
-		0, 0, vfb->width, vfb->height, Draw::DataFormat::R8G8B8A8_UNORM,
+		0, 0, vfb->width, vfb->height, DATA_FORMAT_R8G8B8A8_UNORM,
 		GetPointerWriteUnchecked(vfb->fb_address), vfb->fb_stride, Draw::ReadbackMode::BLOCK, "Video CPU access");
 	if (!copied) { manager->draw_->EndVideoMemoryAccess(temporaryFrame); return false; }
 	++gpuStats.perFrame.numVideoReadbacks;
@@ -1463,15 +1458,15 @@ Draw::Texture *FramebufferManagerCommon::MakePixelTexture(const u8 *srcPixels, G
 		imageHash = xxh3_digest(&hashState);
 	}
 
-	Draw::DataFormat texFormat = Draw::DataFormat::R8G8B8A8_UNORM;
+	DataFormat texFormat = DATA_FORMAT_R8G8B8A8_UNORM;
 
 	if (srcPixelFormat == GE_FORMAT_DEPTH16) {
-		if ((draw_->GetDataFormatSupport(Draw::DataFormat::R16_UNORM) & Draw::FMT_TEXTURE) != 0) {
-			texFormat = Draw::DataFormat::R16_UNORM;
-		} else if ((draw_->GetDataFormatSupport(Draw::DataFormat::R8_UNORM) & Draw::FMT_TEXTURE) != 0) {
+		if ((draw_->GetDataFormatSupport(DATA_FORMAT_R16_UNORM) & Draw::FMT_TEXTURE) != 0) {
+			texFormat = DATA_FORMAT_R16_UNORM;
+		} else if ((draw_->GetDataFormatSupport(DATA_FORMAT_R8_UNORM) & Draw::FMT_TEXTURE) != 0) {
 			// This could be improved by using specific draw shaders to pack full precision in two channels.
 			// However, not really worth the trouble until we find a game that requires it.
-			texFormat = Draw::DataFormat::R8_UNORM;
+			texFormat = DATA_FORMAT_R8_UNORM;
 		} else {
 			// No usable single channel format. Can't be bothered.
 			return nullptr;
@@ -1479,10 +1474,10 @@ Draw::Texture *FramebufferManagerCommon::MakePixelTexture(const u8 *srcPixels, G
 	} else if (srcPixelFormat == GE_FORMAT_565) {
 		// Check for supported matching formats.
 		// This mainly benefits the redundant copies in God of War on low-end platforms.
-		if ((draw_->GetDataFormatSupport(Draw::DataFormat::B5G6R5_UNORM_PACK16) & Draw::FMT_TEXTURE) != 0) {
-			texFormat = Draw::DataFormat::B5G6R5_UNORM_PACK16;
-		} else if ((draw_->GetDataFormatSupport(Draw::DataFormat::R5G6B5_UNORM_PACK16) & Draw::FMT_TEXTURE) != 0) {
-			texFormat = Draw::DataFormat::R5G6B5_UNORM_PACK16;
+		if ((draw_->GetDataFormatSupport(DATA_FORMAT_B5G6R5_UNORM_PACK16) & Draw::FMT_TEXTURE) != 0) {
+			texFormat = DATA_FORMAT_B5G6R5_UNORM_PACK16;
+		} else if ((draw_->GetDataFormatSupport(DATA_FORMAT_R5G6B5_UNORM_PACK16) & Draw::FMT_TEXTURE) != 0) {
+			texFormat = DATA_FORMAT_R5G6B5_UNORM_PACK16;
 		}
 	}
 
@@ -1497,11 +1492,11 @@ Draw::Texture *FramebufferManagerCommon::MakePixelTexture(const u8 *srcPixels, G
 			u8 *dst8 = (u8 *)(data + byteStride * y);
 			switch (srcPixelFormat) {
 			case GE_FORMAT_565:
-				if (texFormat == Draw::DataFormat::B5G6R5_UNORM_PACK16) {
+				if (texFormat == DATA_FORMAT_B5G6R5_UNORM_PACK16) {
 					memcpy(dst16, src16, w * sizeof(uint16_t));
-				} else if (texFormat == Draw::DataFormat::R5G6B5_UNORM_PACK16) {
+				} else if (texFormat == DATA_FORMAT_R5G6B5_UNORM_PACK16) {
 					ConvertRGB565ToBGR565(dst16, src16, width);  // Fast!
-				} else if (texFormat == Draw::DataFormat::B8G8R8A8_UNORM) {
+				} else if (texFormat == DATA_FORMAT_B8G8R8A8_UNORM) {
 					ConvertRGB565ToBGRA8888(dst, src16, width);
 				} else {
 					ConvertRGB565ToRGBA8888(dst, src16, width);
@@ -1509,21 +1504,21 @@ Draw::Texture *FramebufferManagerCommon::MakePixelTexture(const u8 *srcPixels, G
 				break;
 
 			case GE_FORMAT_5551:
-				if (texFormat == Draw::DataFormat::B8G8R8A8_UNORM)
+				if (texFormat == DATA_FORMAT_B8G8R8A8_UNORM)
 					ConvertRGBA5551ToBGRA8888(dst, src16, width);
 				else
 					ConvertRGBA5551ToRGBA8888(dst, src16, width);
 				break;
 
 			case GE_FORMAT_4444:
-				if (texFormat == Draw::DataFormat::B8G8R8A8_UNORM)
+				if (texFormat == DATA_FORMAT_B8G8R8A8_UNORM)
 					ConvertRGBA4444ToBGRA8888(dst, src16, width);
 				else
 					ConvertRGBA4444ToRGBA8888(dst, src16, width);
 				break;
 
 			case GE_FORMAT_8888:
-				if (texFormat == Draw::DataFormat::B8G8R8A8_UNORM)
+				if (texFormat == DATA_FORMAT_B8G8R8A8_UNORM)
 					ConvertRGBA8888ToBGRA8888(dst, src32, width);
 				// This means use original pointer as-is.  May avoid or optimize a copy.
 				else if (srcStride == width)
@@ -1538,10 +1533,10 @@ Draw::Texture *FramebufferManagerCommon::MakePixelTexture(const u8 *srcPixels, G
 				// to do one of two different swizzle operations. However, for the only use of this so far,
 				// the Burnout lens flare trickery, swizzle doesn't matter since it's just a 0, 7fff, 0, 7fff pattern
 				// which comes out the same.
-				if (texFormat == Draw::DataFormat::R16_UNORM) {
+				if (texFormat == DATA_FORMAT_R16_UNORM) {
 					// We just use this format straight.
 					memcpy(dst16, src16, w * 2);
-				} else if (texFormat == Draw::DataFormat::R8_UNORM) {
+				} else if (texFormat == DATA_FORMAT_R8_UNORM) {
 					// We fall back to R8_UNORM. Precision is enough for most cases of depth clearing and initialization we've seen,
 					// but hardly ideal.
 					for (int i = 0; i < width; i++) {
@@ -3183,7 +3178,7 @@ void FramebufferManagerCommon::ReadbackFramebuffer(VirtualFramebuffer *vfb, int 
 
 	const u32 fb_address = channel == RASTER_COLOR ? vfb->fb_address : vfb->z_address;
 
-	Draw::DataFormat destFormat = channel == RASTER_COLOR ? GEFormatToThin3D(vfb->fb_format) : GEFormatToThin3D(GE_FORMAT_DEPTH16);
+	DataFormat destFormat = channel == RASTER_COLOR ? GEFormatToThin3D(vfb->fb_format) : GEFormatToThin3D(GE_FORMAT_DEPTH16);
 	const int dstBpp = (int)DataFormatSizeInBytes(destFormat);
 
 	int stride = channel == RASTER_COLOR ? vfb->fb_stride : vfb->z_stride;
@@ -3219,7 +3214,7 @@ void FramebufferManagerCommon::ReadbackFramebuffer(VirtualFramebuffer *vfb, int 
 }
 
 bool FramebufferManagerCommon::ReadbackStencilbuffer(Draw::Framebuffer *fbo, int x, int y, int w, int h, uint8_t *pixels, int pixelsStride, Draw::ReadbackMode mode) {
-	return draw_->CopyFramebufferToMemory(fbo, Draw::Aspect::DEPTH_BIT, x, y, w, h, Draw::DataFormat::S8, pixels, pixelsStride, mode, "ReadbackStencilbufferSync");
+	return draw_->CopyFramebufferToMemory(fbo, Draw::Aspect::DEPTH_BIT, x, y, w, h, DATA_FORMAT_S8, pixels, pixelsStride, mode, "ReadbackStencilbufferSync");
 }
 
 void FramebufferManagerCommon::ReadFramebufferToMemory(VirtualFramebuffer *vfb, int x, int y, int w, int h, RasterChannel channel, Draw::ReadbackMode mode, const char *tag) {

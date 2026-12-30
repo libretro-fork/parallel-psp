@@ -14,7 +14,6 @@
 #include "Common/GPU/Shader.h"
 #include "Common/GPU/OpenGL/DataFormatGL.h"
 #include "Common/GPU/OpenGL/GLCommon.h"
-#include "Common/GPU/OpenGL/GLDebugLog.h"
 #include "Common/GPU/OpenGL/GLFeatures.h"
 
 #include "Common/GPU/OpenGL/GLRenderManager.h"
@@ -242,7 +241,9 @@ bool OpenGLShaderModule::Compile(GLRenderManager *render, ShaderLanguage languag
 	// Add the prelude on automatically.
 	if (glstage_ == GL_FRAGMENT_SHADER || glstage_ == GL_VERTEX_SHADER) {
 		if (source_.find("#version") == std::string::npos) {
-			source_ = ApplyGLSLPrelude(source_, glstage_);
+			char prelude[128];
+			gl_glsl_prelude(prelude, sizeof(prelude), glstage_ == GL_FRAGMENT_SHADER);
+			source_.insert(0, prelude);
 		}
 	} else {
 		// Unsupported shader type
@@ -300,7 +301,6 @@ public:
 	UniformBufferDesc dynamicUniforms{};
 	GLRProgram *program_ = nullptr;
 
-
 	// Allow using other sampler names than sampler0, sampler1 etc in shaders.
 	// If not set, will default to those, though.
 	Slice<SamplerDef> samplers_;
@@ -316,13 +316,6 @@ class OpenGLContext : public DrawContext {
 public:
 	OpenGLContext();
 	~OpenGLContext();
-
-	BackendState GetCurrentBackendState() const override {
-		return BackendState{
-			(u32)renderManager_.GetNumSteps(),
-			true,  // Means that the other value is meaningful.
-		};
-	}
 
 	void SetTargetSize(int w, int h) override {
 		DrawContext::SetTargetSize(w, h);
@@ -341,10 +334,6 @@ public:
 	}
 
 	uint32_t GetDataFormatSupport(DataFormat fmt) const override;
-
-	void SetErrorCallback(ErrorCallbackFn callback, void *userdata) override {
-		renderManager_.SetErrorCallback(callback, userdata);
-	}
 
 	DepthStencilState *CreateDepthStencilState(const DepthStencilStateDesc &desc) override;
 	BlendState *CreateBlendState(const BlendStateDesc &desc) override;
@@ -372,7 +361,7 @@ public:
 
 	void CopyFramebufferImage(Framebuffer *src, int level, int x, int y, int z, Framebuffer *dst, int dstLevel, int dstX, int dstY, int dstZ, int width, int height, int depth, Aspect aspects, const char *tag) override;
 	bool BlitFramebuffer(Framebuffer *src, int srcX1, int srcY1, int srcX2, int srcY2, Framebuffer *dst, int dstX1, int dstY1, int dstX2, int dstY2, Aspect aspects, FBBlitFilter filter, const char *tag) override;
-	bool CopyFramebufferToMemory(Framebuffer *src, Aspect channelBits, int x, int y, int w, int h, Draw::DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) override;
+	bool CopyFramebufferToMemory(Framebuffer *src, Aspect channelBits, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) override;
 
 	// These functions should be self explanatory.
 	void BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) override;
@@ -440,41 +429,6 @@ public:
 
 	void Clear(Aspect mask, uint32_t colorval, float depthVal, int stencilVal) override;
 
-	std::string GetInfoString(InfoField info) const override {
-		// TODO: Make these actually query the right information
-		switch (info) {
-		case InfoField::APINAME:
-			if (gl_extensions.IsGLES) {
-				return "OpenGL ES";
-			} else {
-				return "OpenGL";
-			}
-		case InfoField::VENDORSTRING:
-			return renderManager_.GetGLString(GL_VENDOR);
-		case InfoField::VENDOR:
-			switch (caps_.vendor) {
-			case GPUVendor::VENDOR_AMD: return "VENDOR_AMD";
-			case GPUVendor::VENDOR_IMGTEC: return "VENDOR_POWERVR";
-			case GPUVendor::VENDOR_NVIDIA: return "VENDOR_NVIDIA";
-			case GPUVendor::VENDOR_INTEL: return "VENDOR_INTEL";
-			case GPUVendor::VENDOR_QUALCOMM: return "VENDOR_ADRENO";
-			case GPUVendor::VENDOR_ARM: return "VENDOR_ARM";
-			case GPUVendor::VENDOR_BROADCOM: return "VENDOR_BROADCOM";
-			case GPUVendor::VENDOR_VIVANTE: return "VENDOR_VIVANTE";
-			case GPUVendor::VENDOR_APPLE: return "VENDOR_APPLE";
-			case GPUVendor::VENDOR_MESA: return "VENDOR_MESA";
-			case GPUVendor::VENDOR_UNKNOWN:
-			default:
-				return "VENDOR_UNKNOWN";
-			}
-			break;
-		case InfoField::DRIVER: return renderManager_.GetGLString(GL_RENDERER);
-		case InfoField::SHADELANGVERSION: return renderManager_.GetGLString(GL_SHADING_LANGUAGE_VERSION);
-		case InfoField::APIVERSION: return renderManager_.GetGLString(GL_VERSION);
-		default: return "?";
-		}
-	}
-
 	uint64_t GetNativeObject(NativeObject obj, void *srcObject) override;
 
 	void HandleEvent(Event ev, int width, int height, void *param1, void *param2) override {}
@@ -522,11 +476,11 @@ private:
 OpenGLContext::OpenGLContext() : renderManager_() {
 	if (gl_extensions.IsGLES) {
 		if (gl_extensions.OES_packed_depth_stencil || gl_extensions.OES_depth24) {
-			caps_.preferredDepthBufferFormat = DataFormat::D24_S8;
+			caps_.preferredDepthBufferFormat = DATA_FORMAT_D24_S8;
 		} else {
-			caps_.preferredDepthBufferFormat = DataFormat::D16;
+			caps_.preferredDepthBufferFormat = DATA_FORMAT_D16;
 		}
-		if (gl_extensions.FullPrecisionIntInFragment()) {
+		if (gl_extensions.range[1][5][0] >= 30 && gl_extensions.range[1][5][1] >= 30) {
 			caps_.fragmentShaderInt32Supported = true;
 		}
 		if (gl_extensions.GLES3) {
@@ -536,17 +490,17 @@ OpenGLContext::OpenGLContext() : renderManager_() {
 		caps_.texture3DSupported = gl_extensions.GLES3 || gl_extensions.OES_texture_3D;
 		caps_.textureDepthSupported = gl_extensions.GLES3 || gl_extensions.OES_depth_texture;
 	} else {
-		if (gl_extensions.VersionGEThan(3, 3, 0)) {
+		if (gl_version_at_least(3, 3)) {
 			caps_.fragmentShaderInt32Supported = true;
 		}
 		caps_.fragmentShaderFullPrecisionFloat = true;
-		caps_.preferredDepthBufferFormat = DataFormat::D24_S8;
+		caps_.preferredDepthBufferFormat = DATA_FORMAT_D24_S8;
 		caps_.texture3DSupported = true;
 		caps_.textureDepthSupported = true;
 		caps_.samplerLodControl = true;
 	}
 
-	if (gl_extensions.HighpFragmentFloatMantissaBits() >= 23 && !(gl_extensions.bugs & BUG_PVR_SHADER_PRECISION_TERRIBLE)) {
+	if (gl_extensions.precision[1][2] >= 23 && !(gl_extensions.bugs & BUG_PVR_SHADER_PRECISION_TERRIBLE)) {
 		caps_.fragmentShaderFullPrecisionFloat = true;
 	}
 
@@ -608,7 +562,7 @@ OpenGLContext::OpenGLContext() : renderManager_() {
 		frameData_[i].push = renderManager_.CreatePushBuffer(i, GL_ARRAY_BUFFER, 64 * 1024, 32, "thin3d_vbuf");
 	}
 
-	if (!gl_extensions.VersionGEThan(3, 0, 0)) {
+	if (!gl_version_at_least(3, 0)) {
 		// Don't use this extension on sub 3.0 OpenGL versions as it does not seem reliable.
 		bugs_ |= GPU_BUG_DUAL_SOURCE_BLENDING_BROKEN;
 	}
@@ -623,7 +577,7 @@ OpenGLContext::OpenGLContext() : renderManager_() {
 	// those can't handle NaN values in conditionals.
 	if (caps_.vendor == GPUVendor::VENDOR_VIVANTE ||
 		caps_.vendor == GPUVendor::VENDOR_BROADCOM ||
-		(caps_.vendor == GPUVendor::VENDOR_NVIDIA && !gl_extensions.VersionGEThan(3, 0, 0))) {
+		(caps_.vendor == GPUVendor::VENDOR_NVIDIA && !gl_version_at_least(3, 0))) {
 		bugs_ |= GPU_BUG_BROKEN_NAN_IN_CONDITIONAL;
 	}
 
@@ -657,10 +611,10 @@ OpenGLContext::OpenGLContext() : renderManager_() {
 
 	shader_language_init(&shaderLanguageDesc_, GLSL_1xx);
 
-	shaderLanguageDesc_.glslVersionNumber = gl_extensions.GLSLVersion();
+	shaderLanguageDesc_.glslVersionNumber = gl_glsl_version();
 
 	snprintf(shaderLanguageDesc_.driverInfo, sizeof(shaderLanguageDesc_.driverInfo),
-		"%s - GLSL %d", gl_extensions.model, gl_extensions.GLSLVersion());
+		"%s - GLSL %d", gl_extensions.model, gl_glsl_version());
 	// Detect shader language features.
 	if (gl_extensions.IsGLES) {
 		shaderLanguageDesc_.gles = true;
@@ -688,7 +642,7 @@ OpenGLContext::OpenGLContext() : renderManager_() {
 		}
 	} else {
 		// I don't know why we were checking for IsCoreContext here before.
-		if (gl_extensions.VersionGEThan(3, 3, 0)) {
+		if (gl_version_at_least(3, 3)) {
 			shaderLanguageDesc_.shaderLanguage = ShaderLanguage::GLSL_3xx;
 			shaderLanguageDesc_.fragColor0 = "fragColor0";
 			shaderLanguageDesc_.texture = "texture";
@@ -699,7 +653,7 @@ OpenGLContext::OpenGLContext() : renderManager_() {
 			shaderLanguageDesc_.varying_vs = "out";
 			shaderLanguageDesc_.varying_fs = "in";
 			shaderLanguageDesc_.attribute = "in";
-		} else if (gl_extensions.VersionGEThan(3, 0, 0)) {
+		} else if (gl_version_at_least(3, 0)) {
 			shaderLanguageDesc_.shaderLanguage = ShaderLanguage::GLSL_1xx;
 			shaderLanguageDesc_.fragColor0 = "fragColor0";
 			shaderLanguageDesc_.texture = "texture";
@@ -715,7 +669,7 @@ OpenGLContext::OpenGLContext() : renderManager_() {
 			if (gl_extensions.EXT_gpu_shader4) {
 				// Older macOS devices seem to have problems defining uint uniforms.
 				// Let's just assume OpenGL 3.0+ is required.
-				shaderLanguageDesc_.bitwiseOps = gl_extensions.VersionGEThan(3, 0, 0);
+				shaderLanguageDesc_.bitwiseOps = gl_version_at_least(3, 0);
 				shaderLanguageDesc_.texelFetch = "texelFetch2D";
 			}
 		}
@@ -829,8 +783,8 @@ private:
 };
 
 OpenGLTexture::OpenGLTexture(GLRenderManager *render, const TextureDesc &desc) : render_(render) {
-	_dbg_assert_(desc.format != Draw::DataFormat::UNDEFINED);
-	_dbg_assert_msg_(desc.width > 0 && desc.height > 0 && desc.depth > 0, "w: %d h: %d d: %d fmt: %s", desc.width, desc.height, desc.depth, DataFormatToString(desc.format));
+	_dbg_assert_(desc.format != DATA_FORMAT_UNDEFINED);
+	_dbg_assert_msg_(desc.width > 0 && desc.height > 0 && desc.depth > 0, "w: %d h: %d d: %d fmt: %d", desc.width, desc.height, desc.depth, (int)desc.format);
 	_dbg_assert_(desc.width > 0 && desc.height > 0 && desc.depth > 0);
 	_dbg_assert_(desc.type != Draw::TextureType::UNKNOWN);
 
@@ -946,14 +900,14 @@ void OpenGLTexture::SetImageData(int x, int y, int z, int width, int height, int
 		texDataPopulated = initDataCallback(texData, data, width, height, depth, width * (int)alignment, height * width * (int)alignment);
 	}
 	if (texDataPopulated) {
-		if (format_ == DataFormat::A1R5G5B5_UNORM_PACK16) {
-			format_ = DataFormat::R5G5B5A1_UNORM_PACK16;
+		if (format_ == DATA_FORMAT_A1R5G5B5_UNORM_PACK16) {
+			format_ = DATA_FORMAT_R5G5B5A1_UNORM_PACK16;
 			ConvertBGRA5551ToABGR1555((u16 *)texData, (const u16 *)texData, width * height * depth);
 		}
 	} else {
-		// Emulate support for DataFormat::A1R5G5B5_UNORM_PACK16.
-		if (format_ == DataFormat::A1R5G5B5_UNORM_PACK16) {
-			format_ = DataFormat::R5G5B5A1_UNORM_PACK16;
+		// Emulate support for DATA_FORMAT_A1R5G5B5_UNORM_PACK16.
+		if (format_ == DATA_FORMAT_A1R5G5B5_UNORM_PACK16) {
+			format_ = DATA_FORMAT_R5G5B5A1_UNORM_PACK16;
 			for (int y = 0; y < height; y++) {
 				ConvertBGRA5551ToABGR1555((u16 *)(texData + y * width * alignment), (const u16 *)(data + y * stride * alignment), width);
 			}
@@ -1003,7 +957,7 @@ static void LogReadPixelsError(GLenum error) {
 }
 #endif
 
-bool OpenGLContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelBits, int x, int y, int w, int h, Draw::DataFormat dataFormat, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) {
+bool OpenGLContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelBits, int x, int y, int w, int h, DataFormat dataFormat, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) {
 	if (gl_extensions.IsGLES && (channelBits & Aspect::COLOR_BIT) == 0) {
 		// Can't readback depth or stencil on GLES.
 		return false;
@@ -1018,7 +972,6 @@ bool OpenGLContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelBits
 		aspect |= GL_STENCIL_BUFFER_BIT;
 	return renderManager_.CopyFramebufferToMemory(fb ? fb->framebuffer_ : nullptr, aspect, x, y, w, h, dataFormat, (uint8_t *)pixels, pixelStride, mode, tag);
 }
-
 
 Texture *OpenGLContext::CreateTexture(const TextureDesc &desc) {
 	return new OpenGLTexture(&renderManager_, desc);
@@ -1486,27 +1439,27 @@ void OpenGLInputLayout::Compile(const InputLayoutDesc &desc) {
 		entry.location = attr.location;
 		entry.offset = attr.offset;
 		switch (attr.format) {
-		case DataFormat::R32G32_FLOAT:
+		case DATA_FORMAT_R32G32_FLOAT:
 			entry.count = 2;
 			entry.type = GL_FLOAT;
 			entry.normalized = GL_FALSE;
 			break;
-		case DataFormat::R32G32B32_FLOAT:
+		case DATA_FORMAT_R32G32B32_FLOAT:
 			entry.count = 3;
 			entry.type = GL_FLOAT;
 			entry.normalized = GL_FALSE;
 			break;
-		case DataFormat::R32G32B32A32_FLOAT:
+		case DATA_FORMAT_R32G32B32A32_FLOAT:
 			entry.count = 4;
 			entry.type = GL_FLOAT;
 			entry.normalized = GL_FALSE;
 			break;
-		case DataFormat::R8G8B8A8_UNORM:
+		case DATA_FORMAT_R8G8B8A8_UNORM:
 			entry.count = 4;
 			entry.type = GL_UNSIGNED_BYTE;
 			entry.normalized = GL_TRUE;
 			break;
-		case DataFormat::UNDEFINED:
+		case DATA_FORMAT_UNDEFINED:
 		default:
 			ERROR_LOG(Log::G3D,  "Thin3DGLVertexFormat: Invalid or unknown component type applied.");
 			break;
@@ -1616,26 +1569,26 @@ uint64_t OpenGLContext::GetNativeObject(NativeObject obj, void *srcObject) {
 
 uint32_t OpenGLContext::GetDataFormatSupport(DataFormat fmt) const {
 	switch (fmt) {
-	case DataFormat::R4G4B4A4_UNORM_PACK16:
-	case DataFormat::R5G6B5_UNORM_PACK16:
-	case DataFormat::R5G5B5A1_UNORM_PACK16:
+	case DATA_FORMAT_R4G4B4A4_UNORM_PACK16:
+	case DATA_FORMAT_R5G6B5_UNORM_PACK16:
+	case DATA_FORMAT_R5G5B5A1_UNORM_PACK16:
 		return FMT_RENDERTARGET | FMT_TEXTURE | FMT_AUTOGEN_MIPS;  // native support
 
-	case DataFormat::R8G8B8A8_UNORM:
+	case DATA_FORMAT_R8G8B8A8_UNORM:
 		return FMT_RENDERTARGET | FMT_TEXTURE | FMT_INPUTLAYOUT | FMT_AUTOGEN_MIPS;
 
-	case DataFormat::A1R5G5B5_UNORM_PACK16:
+	case DATA_FORMAT_A1R5G5B5_UNORM_PACK16:
 		return FMT_TEXTURE;  // we will emulate this! Very fast to convert from R5G5B5A1_UNORM_PACK16 during upload.
 
-	case DataFormat::R32_FLOAT:
-	case DataFormat::R32G32_FLOAT:
-	case DataFormat::R32G32B32_FLOAT:
-	case DataFormat::R32G32B32A32_FLOAT:
+	case DATA_FORMAT_R32_FLOAT:
+	case DATA_FORMAT_R32G32_FLOAT:
+	case DATA_FORMAT_R32G32B32_FLOAT:
+	case DATA_FORMAT_R32G32B32A32_FLOAT:
 		return FMT_INPUTLAYOUT;
 
-	case DataFormat::R8_UNORM:
+	case DATA_FORMAT_R8_UNORM:
 		return FMT_TEXTURE;
-	case DataFormat::R16_UNORM:
+	case DATA_FORMAT_R16_UNORM:
 		if (!gl_extensions.IsGLES) {
 			return FMT_TEXTURE;
 		} else {
@@ -1643,24 +1596,24 @@ uint32_t OpenGLContext::GetDataFormatSupport(DataFormat fmt) const {
 		}
 		break;
 
-	case DataFormat::BC1_RGBA_UNORM_BLOCK:
-	case DataFormat::BC2_UNORM_BLOCK:
-	case DataFormat::BC3_UNORM_BLOCK:
+	case DATA_FORMAT_BC1_RGBA_UNORM_BLOCK:
+	case DATA_FORMAT_BC2_UNORM_BLOCK:
+	case DATA_FORMAT_BC3_UNORM_BLOCK:
 		return gl_extensions.supportsBC123 ? FMT_TEXTURE : 0;
 
-	case DataFormat::BC4_UNORM_BLOCK:
-	case DataFormat::BC5_UNORM_BLOCK:
+	case DATA_FORMAT_BC4_UNORM_BLOCK:
+	case DATA_FORMAT_BC5_UNORM_BLOCK:
 		return gl_extensions.supportsBC45 ? FMT_TEXTURE : 0;
 
-	case DataFormat::BC7_UNORM_BLOCK:
+	case DATA_FORMAT_BC7_UNORM_BLOCK:
 		return gl_extensions.supportsBC7 ? FMT_TEXTURE : 0;
 
-	case DataFormat::ASTC_4x4_UNORM_BLOCK:
+	case DATA_FORMAT_ASTC_4x4_UNORM_BLOCK:
 		return gl_extensions.supportsASTC ? FMT_TEXTURE : 0;
 
-	case DataFormat::ETC2_R8G8B8_UNORM_BLOCK:
-	case DataFormat::ETC2_R8G8B8A1_UNORM_BLOCK:
-	case DataFormat::ETC2_R8G8B8A8_UNORM_BLOCK:
+	case DATA_FORMAT_ETC2_R8G8B8_UNORM_BLOCK:
+	case DATA_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK:
+	case DATA_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK:
 		return gl_extensions.supportsETC2 ? FMT_TEXTURE : 0;
 
 	default:

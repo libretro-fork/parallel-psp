@@ -21,7 +21,6 @@
 
 #include "ppsspp_config.h"
 #include "GPU/GLES/StateMappingGLES.h"
-#include "Common/GPU/OpenGL/GLDebugLog.h"
 #include "Common/GPU/OpenGL/GLRenderManager.h"
 #include "Common/Data/Convert/SmallDataConvert.h"
 

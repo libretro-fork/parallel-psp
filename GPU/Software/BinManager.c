@@ -29,7 +29,7 @@
 #include "Common/Thread/Parking.h"
 #include "Common/Thread/Workers.h"
 #include "Core/MemMapC.h"
-#include "GPU/Common/TextureDecoderC.h"
+#include "GPU/Common/TextureDecoder.h"
 #include "GPU/GPUState.h"
 #include "GPU/Software/BinManager.h"
 #include "GPU/Software/RasterizerRectangle.h"

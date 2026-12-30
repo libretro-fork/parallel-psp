@@ -82,13 +82,14 @@ add_library(Common STATIC
 	File/PositionalFile.c
 	File/PositionalFile.h
 	GPU/GraphicsContext.h
+	GPU/DataFormat.c
 	GPU/DataFormat.h
 	GPU/MiscTypes.h
 	GPU/thin3d.cpp
 	GPU/thin3d.h
 	GPU/thin3d_create.h
 	GPU/Shader.c
-	GPU/Vulkan/BuiltinVulkanShaders.cpp
+	GPU/Vulkan/BuiltinVulkanShaders.c
 	GPU/Vulkan/BuiltinVulkanShaders.h
 	GPU/Vulkan/BuiltinShaders.inl
 	GPU/Shader.h
@@ -98,13 +99,11 @@ add_library(Common STATIC
 	GPU/ShaderWriter.c
 	GPU/ShaderWriter.h
 	GPU/OpenGL/GLCommon.h
-	GPU/OpenGL/GLDebugLog.cpp
-	GPU/OpenGL/GLDebugLog.h
 	GPU/OpenGL/gl3stub.c
 	GPU/OpenGL/gl3stub.h
 	GPU/OpenGL/GLExtra.c
 	GPU/OpenGL/GLExtra.h
-	GPU/OpenGL/GLFeatures.cpp
+	GPU/OpenGL/GLFeatures.c
 	GPU/OpenGL/GLFeatures.h
 	GPU/OpenGL/GLFrameData.cpp
 	GPU/OpenGL/GLFrameData.h
@@ -115,12 +114,10 @@ add_library(Common STATIC
 	GPU/OpenGL/GLRenderManager.h
 	GPU/OpenGL/GLQueueRunner.cpp
 	GPU/OpenGL/GLQueueRunner.h
-	GPU/OpenGL/DataFormatGL.cpp
+	GPU/OpenGL/DataFormatGL.c
 	GPU/OpenGL/DataFormatGL.h
 	GPU/Vulkan/VulkanBarrier.cpp
 	GPU/Vulkan/VulkanBarrier.h
-	GPU/Vulkan/VulkanDebug.cpp
-	GPU/Vulkan/VulkanDebug.h
 	GPU/Vulkan/VulkanContext.cpp
 	GPU/Vulkan/VulkanContext.h
 	GPU/Vulkan/VulkanDescSet.cpp
@@ -132,7 +129,7 @@ add_library(Common STATIC
 	GPU/Vulkan/VulkanVideoSurfaceSpv.h
 	GPU/Vulkan/VulkanImage.cpp
 	GPU/Vulkan/VulkanImage.h
-	GPU/Vulkan/VulkanLoader.cpp
+	GPU/Vulkan/VulkanLoader.c
 	GPU/Vulkan/VulkanLoader.h
 	GPU/Vulkan/VulkanMemory.cpp
 	GPU/Vulkan/VulkanMemory.h
@@ -146,7 +143,6 @@ add_library(Common STATIC
 	GPU/Vulkan/VulkanFrameData.cpp
 	GPU/Vulkan/VulkanFrameData.h
 	GPU/Vulkan/VulkanPresentation.h
-	GPU/Vulkan/VulkanGraphicsContext.cpp
 	Math/SIMDHeaders.h
 	Math/matrix.h
 	Math/simd.h

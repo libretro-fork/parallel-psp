@@ -169,7 +169,7 @@ bool TestBuiltinDepalShaders() {
 
 static bool CheckFullPrecision(const char *source, uint32_t stage) {
 	std::vector<uint32_t> words;
-	EXPECT_TRUE(LookupBuiltinVulkanShader(stage, source, words));
+	EXPECT_TRUE(LookupBuiltinVulkanShader((VkShaderStageFlagBits)stage, source, words));
 	for (size_t pos = 5; pos < words.size();) {
 		uint32_t count = words[pos] >> 16;
 		EXPECT_TRUE(count && count <= words.size() - pos);

@@ -24,8 +24,6 @@
 #include "Common/Log.h"
 #include "Common/GPU/Vulkan/VulkanMemory.h"
 
-using namespace PPSSPP_VK;
-
 // Always keep around push buffers at least this long (seconds).
 // Frames that a spare block goes unused before it is freed.
 static const uint32_t PUSH_GARBAGE_COLLECTION_FRAMES = 600;
@@ -62,7 +60,6 @@ VulkanPushPool::Block VulkanPushPool::CreateBlock(size_t size) {
 	b.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	// Coherent, so writes need no flush; mapped for the block's lifetime.
 	VkResult result = vk_heap_create_buffer(vulkan_->Heap(), &b, VK_HEAP_UPLOAD, &block.buffer, &block.allocation);
-
 
 	block.writePtr = (uint8_t *)block.allocation.mapped;
 	return block;
@@ -169,7 +166,6 @@ void VulkanBuffer::Create(VulkanContext *vulkan, const char *name, VkDeviceSize 
 	// Filled by transfers on the GPU, never mapped.
 	VkResult result = vk_heap_create_buffer(vulkan->Heap(), &b, VK_HEAP_DEVICE, &buffer_, &allocation_);
 	_dbg_assert_(result == VK_SUCCESS);
-	vulkan->SetDebugName(buffer_, VK_OBJECT_TYPE_BUFFER, name);
 }
 
 void VulkanBuffer::Destroy(VulkanContext *vulkan) {

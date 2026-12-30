@@ -63,9 +63,9 @@ Draw::Pipeline *PresentationCommon::CreatePipeline(std::vector<Draw::ShaderModul
 	InputLayoutDesc inputDesc = {
 		sizeof(Vertex),
 		{
-			{ pos, DataFormat::R32G32B32_FLOAT, 0 },
-			{ tc, DataFormat::R32G32_FLOAT, 12 },
-			{ SEM_COLOR0, DataFormat::R8G8B8A8_UNORM, 20 },
+			{ pos, DATA_FORMAT_R32G32B32_FLOAT, 0 },
+			{ tc, DATA_FORMAT_R32G32_FLOAT, 12 },
+			{ SEM_COLOR0, DATA_FORMAT_R8G8B8A8_UNORM, 20 },
 		},
 	};
 

@@ -82,8 +82,6 @@ public:
 
 	void Reset() { offset_ = 0; }
 
-
-
 	// Utility for users of this class, not used internally.
 	enum { INVALID_OFFSET = 0xFFFFFFFF };
 
@@ -151,7 +149,6 @@ public:
 	}
 
 	size_t GetOffset() const { return offset_; }
-	size_t GetTotalSize() const;
 
 	void Destroy(bool onRenderThread);
 	void Flush();

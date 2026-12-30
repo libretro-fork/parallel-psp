@@ -97,9 +97,6 @@ public:
 	const DeviceCaps &GetDeviceCaps() const override {
 		return caps_;
 	}
-	std::vector<std::string> GetDeviceList() const override {
-		return deviceList_;
-	}
 	uint32_t GetSupportedShaderLanguages() const override {
 		return (uint32_t)ShaderLanguage::HLSL_D3D11;
 	}
@@ -122,7 +119,7 @@ public:
 
 	void CopyFramebufferImage(Framebuffer *src, int level, int x, int y, int z, Framebuffer *dst, int dstLevel, int dstX, int dstY, int dstZ, int width, int height, int depth, Aspect aspects, const char *tag) override;
 	bool BlitFramebuffer(Framebuffer *src, int srcX1, int srcY1, int srcX2, int srcY2, Framebuffer *dst, int dstX1, int dstY1, int dstX2, int dstY2, Aspect aspects, FBBlitFilter filter, const char *tag) override;
-	bool CopyFramebufferToMemory(Framebuffer *src, Aspect channelBits, int x, int y, int w, int h, Draw::DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) override;
+	bool CopyFramebufferToMemory(Framebuffer *src, Aspect channelBits, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) override;
 
 	// These functions should be self explanatory.
 	void BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) override;
@@ -170,31 +167,6 @@ public:
 	void Present() override;
 
 	int GetFrameCount() override { return frameCount_; }
-
-	std::string GetInfoString(InfoField info) const override {
-		switch (info) {
-		case InfoField::APIVERSION: return "Direct3D 11";
-		case InfoField::VENDORSTRING: return adapterDesc_;
-		case InfoField::VENDOR: return "";
-		case InfoField::DRIVER: return "-";
-		case InfoField::SHADELANGVERSION:
-			switch (featureLevel_) {
-			case D3D_FEATURE_LEVEL_9_1: return "Feature Level 9.1";
-			case D3D_FEATURE_LEVEL_9_2: return "Feature Level 9.2";
-			case D3D_FEATURE_LEVEL_9_3: return "Feature Level 9.3";
-			case D3D_FEATURE_LEVEL_10_0: return "Feature Level 10.0";
-			case D3D_FEATURE_LEVEL_10_1: return "Feature Level 10.1";
-			case D3D_FEATURE_LEVEL_11_0: return "Feature Level 11.0";
-			case D3D_FEATURE_LEVEL_11_1: return "Feature Level 11.1";
-			case D3D_FEATURE_LEVEL_12_0: return "Feature Level 12.0";
-			case D3D_FEATURE_LEVEL_12_1: return "Feature Level 12.1";
-			default: return "Feature Level X.X";
-			}
-			return "Unknown feature level";
-		case InfoField::APINAME: return "Direct3D 11";
-		default: return "?";
-		}
-	}
 
 	uint64_t GetNativeObject(NativeObject obj, void *srcObject) override;
 
@@ -326,7 +298,7 @@ D3D11DrawContext::D3D11DrawContext(ComPtr<ID3D11Device> device, ComPtr<ID3D11Dev
 	caps_.framebufferStencilBlitSupported = false;
 	caps_.framebufferDepthCopySupported = true;
 	caps_.framebufferSeparateDepthCopySupported = false;  // Though could be emulated with a draw.
-	caps_.preferredDepthBufferFormat = DataFormat::D24_S8;
+	caps_.preferredDepthBufferFormat = DATA_FORMAT_D24_S8;
 	caps_.textureDepthSupported = true;
 	caps_.texture3DSupported = true;
 	caps_.fragmentShaderInt32Supported = true;
@@ -338,7 +310,6 @@ D3D11DrawContext::D3D11DrawContext(ComPtr<ID3D11Device> device, ComPtr<ID3D11Dev
 	caps_.samplerLodControl = true;
 
 	caps_.provokingVertexLast = false;  // D3D has it first, unfortunately. (and no way to change it).
-
 
 	D3D11_FEATURE_DATA_D3D11_OPTIONS options{};
 	HRESULT result = device_->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS, &options, sizeof(options));
@@ -381,7 +352,6 @@ D3D11DrawContext::D3D11DrawContext(ComPtr<ID3D11Device> device, ComPtr<ID3D11Dev
 
 	caps_.isTilingGPU = false;
 
-
 	// Temp texture for read-back of small images. Custom textures are created on demand for larger ones.
 	// TODO: Should really benchmark if this extra complexity has any benefit.
 	D3D11_TEXTURE2D_DESC packDesc{};
@@ -402,7 +372,6 @@ D3D11DrawContext::D3D11DrawContext(ComPtr<ID3D11Device> device, ComPtr<ID3D11Dev
 
 	upBuffer_ = D3D11DrawContext::CreateBuffer(UP_MAX_BYTES, BufferUsageFlag::DYNAMIC | BufferUsageFlag::VERTEXDATA);
 	upIBuffer_ = D3D11DrawContext::CreateBuffer(UP_MAX_BYTES, BufferUsageFlag::DYNAMIC | BufferUsageFlag::INDEXDATA);
-
 
 }
 
@@ -547,31 +516,31 @@ static const D3D11_STENCIL_OP stencilOpToD3D11[] = {
 
 static DXGI_FORMAT dataFormatToD3D11(DataFormat format) {
 	switch (format) {
-	case DataFormat::R32_FLOAT: return DXGI_FORMAT_R32_FLOAT;
-	case DataFormat::R32G32_FLOAT: return DXGI_FORMAT_R32G32_FLOAT;
-	case DataFormat::R32G32B32_FLOAT: return DXGI_FORMAT_R32G32B32_FLOAT;
-	case DataFormat::R32G32B32A32_FLOAT: return DXGI_FORMAT_R32G32B32A32_FLOAT;
-	case DataFormat::A4R4G4B4_UNORM_PACK16: return DXGI_FORMAT_B4G4R4A4_UNORM;
-	case DataFormat::A1R5G5B5_UNORM_PACK16: return DXGI_FORMAT_B5G5R5A1_UNORM;
-	case DataFormat::R5G6B5_UNORM_PACK16: return DXGI_FORMAT_B5G6R5_UNORM;
-	case DataFormat::R8G8B8A8_UNORM: return DXGI_FORMAT_R8G8B8A8_UNORM;
-	case DataFormat::R8G8B8A8_UNORM_SRGB: return DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
-	case DataFormat::B8G8R8A8_UNORM: return DXGI_FORMAT_B8G8R8A8_UNORM;
-	case DataFormat::B8G8R8A8_UNORM_SRGB: return DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
-	case DataFormat::R16_UNORM: return DXGI_FORMAT_R16_UNORM;
-	case DataFormat::R16_FLOAT: return DXGI_FORMAT_R16_FLOAT;
-	case DataFormat::R16G16_FLOAT: return DXGI_FORMAT_R16G16_FLOAT;
-	case DataFormat::R16G16B16A16_FLOAT: return DXGI_FORMAT_R16G16B16A16_FLOAT;
-	case DataFormat::D24_S8: return DXGI_FORMAT_D24_UNORM_S8_UINT;
-	case DataFormat::D16: return DXGI_FORMAT_D16_UNORM;
-	case DataFormat::D32F: return DXGI_FORMAT_D32_FLOAT;
-	case DataFormat::D32F_S8: return DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
-	case DataFormat::BC1_RGBA_UNORM_BLOCK: return DXGI_FORMAT_BC1_UNORM;
-	case DataFormat::BC2_UNORM_BLOCK: return DXGI_FORMAT_BC2_UNORM;
-	case DataFormat::BC3_UNORM_BLOCK: return DXGI_FORMAT_BC3_UNORM;
-	case DataFormat::BC4_UNORM_BLOCK: return DXGI_FORMAT_BC4_UNORM;
-	case DataFormat::BC5_UNORM_BLOCK: return DXGI_FORMAT_BC5_UNORM;
-	case DataFormat::BC7_UNORM_BLOCK: return DXGI_FORMAT_BC7_UNORM;
+	case DATA_FORMAT_R32_FLOAT: return DXGI_FORMAT_R32_FLOAT;
+	case DATA_FORMAT_R32G32_FLOAT: return DXGI_FORMAT_R32G32_FLOAT;
+	case DATA_FORMAT_R32G32B32_FLOAT: return DXGI_FORMAT_R32G32B32_FLOAT;
+	case DATA_FORMAT_R32G32B32A32_FLOAT: return DXGI_FORMAT_R32G32B32A32_FLOAT;
+	case DATA_FORMAT_A4R4G4B4_UNORM_PACK16: return DXGI_FORMAT_B4G4R4A4_UNORM;
+	case DATA_FORMAT_A1R5G5B5_UNORM_PACK16: return DXGI_FORMAT_B5G5R5A1_UNORM;
+	case DATA_FORMAT_R5G6B5_UNORM_PACK16: return DXGI_FORMAT_B5G6R5_UNORM;
+	case DATA_FORMAT_R8G8B8A8_UNORM: return DXGI_FORMAT_R8G8B8A8_UNORM;
+	case DATA_FORMAT_R8G8B8A8_UNORM_SRGB: return DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+	case DATA_FORMAT_B8G8R8A8_UNORM: return DXGI_FORMAT_B8G8R8A8_UNORM;
+	case DATA_FORMAT_B8G8R8A8_UNORM_SRGB: return DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+	case DATA_FORMAT_R16_UNORM: return DXGI_FORMAT_R16_UNORM;
+	case DATA_FORMAT_R16_FLOAT: return DXGI_FORMAT_R16_FLOAT;
+	case DATA_FORMAT_R16G16_FLOAT: return DXGI_FORMAT_R16G16_FLOAT;
+	case DATA_FORMAT_R16G16B16A16_FLOAT: return DXGI_FORMAT_R16G16B16A16_FLOAT;
+	case DATA_FORMAT_D24_S8: return DXGI_FORMAT_D24_UNORM_S8_UINT;
+	case DATA_FORMAT_D16: return DXGI_FORMAT_D16_UNORM;
+	case DATA_FORMAT_D32F: return DXGI_FORMAT_D32_FLOAT;
+	case DATA_FORMAT_D32F_S8: return DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
+	case DATA_FORMAT_BC1_RGBA_UNORM_BLOCK: return DXGI_FORMAT_BC1_UNORM;
+	case DATA_FORMAT_BC2_UNORM_BLOCK: return DXGI_FORMAT_BC2_UNORM;
+	case DATA_FORMAT_BC3_UNORM_BLOCK: return DXGI_FORMAT_BC3_UNORM;
+	case DATA_FORMAT_BC4_UNORM_BLOCK: return DXGI_FORMAT_BC4_UNORM;
+	case DATA_FORMAT_BC5_UNORM_BLOCK: return DXGI_FORMAT_BC5_UNORM;
+	case DATA_FORMAT_BC7_UNORM_BLOCK: return DXGI_FORMAT_BC7_UNORM;
 	default:
 		return DXGI_FORMAT_UNKNOWN;
 	}
@@ -1056,7 +1025,6 @@ Texture *D3D11DrawContext::CreateTexture(const TextureDesc &desc) {
 	return tex;
 }
 
-
 void D3D11DrawContext::UpdateTextureLevels(Texture *texture, const uint8_t **data, TextureCallback initDataCallback, int numLevels) {
 	D3D11Texture *tex = (D3D11Texture *)texture;
 	tex->UpdateTextureLevels(context_.Get(), device_.Get(), texture, data, initDataCallback, numLevels);
@@ -1540,7 +1508,6 @@ Framebuffer *D3D11DrawContext::CreateFramebuffer(const FramebufferDesc &desc) {
 			fb->depthSRView = nullptr;
 		}
 
-
 		D3D11_SHADER_RESOURCE_VIEW_DESC depthStencilViewDesc{};
 		depthStencilViewDesc.Format = DXGI_FORMAT_R24G8_TYPELESS;
 		depthStencilViewDesc.Texture2D.MostDetailedMip = 0;
@@ -1765,7 +1732,7 @@ bool D3D11DrawContext::ReadColorDelayed(D3D11Framebuffer *fb, int x, int y, int 
 	return true;
 }
 
-bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelBits, int bx, int by, int bw, int bh, Draw::DataFormat destFormat, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) {
+bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelBits, int bx, int by, int bw, int bh, DataFormat destFormat, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) {
 	D3D11Framebuffer *fb = (D3D11Framebuffer *)src;
 
 	if (fb) {
@@ -1837,17 +1804,17 @@ bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelB
 	}
 
 	D3D11_BOX srcBox{ (UINT)bx, (UINT)by, 0, (UINT)(bx + bw), (UINT)(by + bh), 1 };
-	DataFormat srcFormat = DataFormat::UNDEFINED;
+	DataFormat srcFormat = DATA_FORMAT_UNDEFINED;
 	switch (channelBits) {
 	case Aspect::COLOR_BIT:
 		context_->CopySubresourceRegion(packTex.Get(), 0, useGlobalPacktex ? bx : 0, useGlobalPacktex ? by : 0, 0, fb ? fb->colorTex.Get() : bbRenderTargetTex_, 0, &srcBox);
-		srcFormat = DataFormat::R8G8B8A8_UNORM;
+		srcFormat = DATA_FORMAT_R8G8B8A8_UNORM;
 		break;
 	case Aspect::DEPTH_BIT:
 	case Aspect::STENCIL_BIT:
 		// For depth/stencil buffers, we can't reliably copy subrectangles, so just copy the whole resource.
 		context_->CopyResource(packTex.Get(), fb->depthStencilTex.Get());
-		srcFormat = Draw::DataFormat::D24_S8;
+		srcFormat = DATA_FORMAT_D24_S8;
 		break;
 	default:
 		break;
@@ -1878,9 +1845,9 @@ bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelB
 				dst += pixelStride * DataFormatSizeInBytes(srcFormat);
 				src += map.RowPitch;
 			}
-		} else if (destFormat == DataFormat::D32F) {
+		} else if (destFormat == DATA_FORMAT_D32F) {
 			ConvertToD32F((uint8_t *)pixels, srcWithOffset, pixelStride, map.RowPitch / sizeof(uint32_t), bw, bh, srcFormat);
-		} else if (destFormat == DataFormat::D16) {
+		} else if (destFormat == DATA_FORMAT_D16) {
 			ConvertToD16((uint8_t *)pixels, srcWithOffset, pixelStride, map.RowPitch / sizeof(uint32_t), bw, bh, srcFormat);
 		} else {
 		}
@@ -1895,7 +1862,7 @@ bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelB
 				dst += pixelStride * DataFormatSizeInBytes(srcFormat);
 				src += map.RowPitch;
 			}
-		} else if (destFormat == DataFormat::S8) {
+		} else if (destFormat == DATA_FORMAT_S8) {
 			for (int y = 0; y < bh; y++) {
 				uint8_t *destStencil = (uint8_t *)pixels + y * pixelStride;
 				const uint32_t *src = (const uint32_t *)(srcWithOffset + map.RowPitch * y);

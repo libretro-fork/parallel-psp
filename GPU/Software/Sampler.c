@@ -24,7 +24,7 @@
 #include "Common/LogC.h"
 #include "Common/Math/simd.h"
 #include "Core/Config.h"
-#include "GPU/Common/TextureDecoderC.h"
+#include "GPU/Common/TextureDecoder.h"
 #include "GPU/GPUState.h"
 #include "GPU/Software/Sampler.h"
 

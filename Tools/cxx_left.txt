@@ -2,11 +2,6 @@
 Common/GPU/D3D11/thin3d_d3d11.cpp
 Common/GPU/D3D12/thin3d_d3d12.cpp
 Common/GPU/D3D9/thin3d_d3d9.cpp
-Common/GPU/OpenGL/GLFrameData.cpp
-Common/GPU/OpenGL/GLMemory.cpp
-Common/GPU/OpenGL/GLQueueRunner.cpp
-Common/GPU/OpenGL/GLRenderManager.cpp
-Common/GPU/OpenGL/thin3d_gl.cpp
 Common/GPU/Vulkan/VulkanBarrier.cpp
 Common/GPU/Vulkan/VulkanContext.cpp
 Common/GPU/Vulkan/VulkanDescSet.cpp
@@ -47,12 +42,6 @@ Core/MIPS/RiscV/RiscVRegCache.cpp
 GPU/Common/Ktx2.cpp
 GPU/Common/VertexDecoderLoongArch64.cpp
 GPU/Common/VertexDecoderRiscV.cpp
-GPU/GLES/DrawEngineGLES.cpp
-GPU/GLES/FragmentTestCacheGLES.cpp
-GPU/GLES/GPU_GLES.cpp
-GPU/GLES/ShaderManagerGLES.cpp
-GPU/GLES/StateMappingGLES.cpp
-GPU/GLES/TextureCacheGLES.cpp
 GPU/Vulkan/DrawEngineVulkan.cpp
 GPU/Vulkan/GPU_Vulkan.cpp
 GPU/Vulkan/MotionPassVulkan.cpp
@@ -66,7 +55,6 @@ libretro/LibretroD3D11Context.cpp
 libretro/LibretroD3D12Context.cpp
 libretro/LibretroD3D9Context.cpp
 libretro/LibretroGLContext.cpp
-libretro/LibretroGLCoreContext.cpp
 libretro/LibretroGraphicsContext.cpp
 libretro/LibretroVulkanContext.cpp
 libretro/LibretroVulkanPresentation.cpp

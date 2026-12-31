@@ -38,7 +38,7 @@ GLboolean gl3stubInit() {
     FIND_PROC(glEndQuery);
     FIND_PROC(glGetQueryiv);
     FIND_PROC(glGetQueryObjectuiv);
-    // GL_EXT_disjoint_timer_query - load EXT suffix versions into non-suffix pointers
+    /* GL_EXT_disjoint_timer_query - load EXT suffix versions into non-suffix pointers */
     glQueryCounter = (void*)eglGetProcAddress("glQueryCounterEXT");
     glGetQueryObjecti64v = (void*)eglGetProcAddress("glGetQueryObjecti64vEXT");
     glGetQueryObjectui64v = (void*)eglGetProcAddress("glGetQueryObjectui64vEXT");
@@ -275,7 +275,7 @@ GL_APICALL void           (* GL_APIENTRY glBeginQuery) (GLenum target, GLuint id
 GL_APICALL void           (* GL_APIENTRY glEndQuery) (GLenum target);
 GL_APICALL void           (* GL_APIENTRY glGetQueryiv) (GLenum target, GLenum pname, GLint* params);
 GL_APICALL void           (* GL_APIENTRY glGetQueryObjectuiv) (GLuint id, GLenum pname, GLuint* params);
-// GL_EXT_disjoint_timer_query / GL_ARB_timer_query
+/* GL_EXT_disjoint_timer_query / GL_ARB_timer_query */
 GL_APICALL void           (* GL_APIENTRY glQueryCounter) (GLuint id, GLenum target);
 GL_APICALL void           (* GL_APIENTRY glGetQueryObjecti64v) (GLuint id, GLenum pname, GLint64* params);
 GL_APICALL void           (* GL_APIENTRY glGetQueryObjectui64v) (GLuint id, GLenum pname, GLuint64* params);
@@ -390,7 +390,7 @@ GLboolean gl3stubInit() {
 	return GL_TRUE;
 }
 
-#endif // PPSPP_PLATFORM(IOS)
+#endif /* PPSPP_PLATFORM(IOS) */
 
-#endif // GLES2
+#endif /* GLES2 */
 

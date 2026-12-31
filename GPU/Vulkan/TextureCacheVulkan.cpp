@@ -195,14 +195,15 @@ void SamplerCache::DeviceRestore(VulkanContext *vulkan) {
 	vulkan_ = vulkan;
 }
 
-static void DestroyVulkanTexture(VulkanTexture *tex) {
-	delete tex;
+static void DestroyVulkanTexture(void *user, void *texture) {
+	delete (VulkanTexture *)texture;
 }
 
 TextureCacheVulkan::TextureCacheVulkan(DrawContext *draw, draw2d_t *draw2D, VulkanContext *vulkan)
 	: TextureCacheClass(TextureCacheOps<TextureCacheVulkan>::Table(), draw, draw2D),
 		computeShaderManager_(vulkan),
 		samplerCache_(vulkan) {
+	recycled_.destroy = DestroyVulkanTexture;
 	texture_cache_device_restore(this, draw);
 }
 
@@ -214,9 +215,9 @@ void TextureCacheVulkan::OnDeviceLost() {
 	
 	VulkanContext *vulkan = draw ? (VulkanContext *)draw_native(draw, DRAW_NATIVE_CONTEXT) : nullptr;
 
-	if (recycled_.Asked() > 0)
-		INFO_LOG(Log::G3D, "%d textures built, %d of them into the image of a dropped one", recycled_.Asked(), recycled_.Taken());
-	recycled_.DropAll(DestroyVulkanTexture);
+	if (recycled_.asked > 0)
+		INFO_LOG(Log::G3D, "%d textures built, %d of them into the image of a dropped one", recycled_.asked, recycled_.taken);
+	texture_recycler_drop_all(&recycled_);
 
 	samplerCache_.DeviceLost();
 	if (samplerNearest_) {
@@ -579,7 +580,7 @@ void TextureCacheVulkan::RecycleTexture(VulkanTexture *tex) {
 	}
 	// An estimate is enough: the budget only keeps the holder from holding much.
 	const int bytes = tex->GetWidth() * tex->GetHeight() * tex->GetDepth() * (tex->GetNumMips() > 1 ? 6 : 4);
-	recycled_.Put(tex, bytes, DestroyVulkanTexture);
+	texture_recycler_put(&recycled_, tex, bytes);
 }
 
 static const VkFilter MagFiltVK[2] = {
@@ -588,8 +589,7 @@ static const VkFilter MagFiltVK[2] = {
 };
 
 void TextureCacheVulkan::OnStartFrame() {
-	recycled_.NextFrame();
-	recycled_.DropOlderThan(recycled_.Frame() - recycled_.KEEP_FRAMES, DestroyVulkanTexture);
+	texture_recycler_next_frame(&recycled_);
 	// TODO: For low memory detection, VK_EXT_memory_budget could be read alongside the heap's bytes_reserved.
 	computeShaderManager_.BeginFrame();
 }
@@ -728,9 +728,12 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 	// every respect: no image, view or memory to make on the draw path.
 	VulkanTexture *image = nullptr;
 	if (imageLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) {
-		image = recycled_.Take([&](const VulkanTexture *tex) {
+		auto matches = [&](const VulkanTexture *tex) {
 			return tex->Matches(plan.createW, plan.createH, plan.depth, plan.levelsToCreate, actualFmt, usage, mapping);
-		});
+		};
+		image = (VulkanTexture *)texture_recycler_take(&recycled_, [](const void *wanted, const void *tex) -> bool {
+			return (*(const decltype(matches) *)wanted)((const VulkanTexture *)tex);
+		}, &matches);
 	}
 	VulkanBarrierBatch barrier;
 	bool allocSuccess = true;
@@ -743,7 +746,7 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 	}
 	if (!allocSuccess) {
 		WARN_LOG(Log::G3D, "Texture cache ran out of GPU memory; decimating");
-		recycled_.DropAll(DestroyVulkanTexture);
+		texture_recycler_drop_all(&recycled_);
 		texture_cache_relieve(this, entry);
 
 		// TODO: We should stall the GPU here and wipe things out of memory.

@@ -105,15 +105,11 @@ add_library(Common STATIC
 	GPU/OpenGL/GLExtra.h
 	GPU/OpenGL/GLFeatures.c
 	GPU/OpenGL/GLFeatures.h
-	GPU/OpenGL/GLFrameData.cpp
-	GPU/OpenGL/GLFrameData.h
-	GPU/OpenGL/thin3d_gl.cpp
-	GPU/OpenGL/GLMemory.cpp
-	GPU/OpenGL/GLMemory.h
-	GPU/OpenGL/GLRenderManager.cpp
+	GPU/OpenGL/thin3d_gl.c
+	GPU/OpenGL/GLMemory.c
+	GPU/OpenGL/GLRenderManager.c
 	GPU/OpenGL/GLRenderManager.h
-	GPU/OpenGL/GLQueueRunner.cpp
-	GPU/OpenGL/GLQueueRunner.h
+	GPU/OpenGL/GLQueueRunner.c
 	GPU/OpenGL/DataFormatGL.c
 	GPU/OpenGL/DataFormatGL.h
 	GPU/Vulkan/VulkanBarrier.cpp

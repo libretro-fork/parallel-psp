@@ -2,7 +2,18 @@
 
 #include "Common/GPU/thin3d.h"
 
-// Separated this stuff into its own file so we don't get Windows.h included if all we want is the thin3d declarations.
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+DrawContext *T3DCreateGLContext(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#ifdef __cplusplus
+/* Separated this stuff into its own file so we don't get Windows.h included if all we want is the thin3d declarations. */
 
 #ifdef _WIN32
 #include "Common/CommonWindows.h"
@@ -23,17 +34,16 @@ struct retro_hw_render_interface_deko3d;
 
 class VulkanContext;
 
-DrawContext *T3DCreateGLContext();
-
 #ifdef _WIN32
 DrawContext *T3DCreateDX9Context(IDirect3D9 *d3d, IDirect3D9Ex *d3dEx, int adapterId, IDirect3DDevice9 *device, IDirect3DDevice9Ex *deviceEx);
 DrawContext *T3DCreateD3D11Context(Microsoft::WRL::ComPtr<ID3D11Device> device, Microsoft::WRL::ComPtr<ID3D11DeviceContext> context, Microsoft::WRL::ComPtr<ID3D11Device1> device1, Microsoft::WRL::ComPtr<ID3D11DeviceContext1> context1, Microsoft::WRL::ComPtr<IDXGISwapChain> swapChain, D3D_FEATURE_LEVEL featureLevel, HWND hWnd);
-// On the frontend's device and queue, as its libretro interface gives them.
+/* On the frontend's device and queue, as its libretro interface gives them. */
 DrawContext *T3DCreateD3D12Context(const struct retro_hw_render_interface_d3d12 *iface);
 #endif
 #ifdef HAVE_DEKO3D
-// The same on the Nintendo Switch: docs/deko3d.md.
+/* The same on the Nintendo Switch: docs/deko3d.md. */
 DrawContext *T3DCreateD3D12Context(const struct retro_hw_render_interface_deko3d *iface);
 #endif
 
 DrawContext *T3DCreateVulkanContext(VulkanContext *context, bool useRenderThread);
+#endif

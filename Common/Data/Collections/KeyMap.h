@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <stddef.h>
+
 #include <boolean.h>
 #include <retro_inline.h>
 

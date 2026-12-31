@@ -155,46 +155,55 @@ bool TestInlineVec() {
 bool TestTextureRecycler() {
 	static int destroyed;
 	destroyed = 0;
-	auto destroy = [](int *) { destroyed++; };
-	auto any = [](const int *) { return true; };
-	static int texA, texB, texC, texD;
-	TextureRecycler<int, 2> r;
+	auto any = [](const void *, const void *) { return true; };
+	auto same = [](const void *wanted, const void *texture) { return wanted == texture; };
+	static int textures[TEXTURE_RECYCLER_COUNT + 1];
+	int *texA = &textures[0], *texB = &textures[1], *texC = &textures[2];
+	static texture_recycler_t r;
+	memset(&r, 0, sizeof(r));
+	r.destroy = [](void *, void *) { destroyed++; };
 
-	r.Put(&texA, 100, destroy);
+	texture_recycler_put(&r, texA, 100);
 	// Dropped in this frame: a draw of this frame may still sample it.
-	EXPECT_TRUE(r.Take(any) == nullptr);
-	r.NextFrame();
-	EXPECT_TRUE(r.Take([](const int *t) { return t == &texB; }) == nullptr);
-	EXPECT_TRUE(r.Take(any) == &texA);
-	EXPECT_EQ_INT(r.Count(), 0);
-	EXPECT_EQ_INT(r.Asked(), 3);
-	EXPECT_EQ_INT(r.Taken(), 1);
+	EXPECT_TRUE(texture_recycler_take(&r, any, nullptr) == nullptr);
+	texture_recycler_next_frame(&r);
+	EXPECT_TRUE(texture_recycler_take(&r, same, texB) == nullptr);
+	EXPECT_TRUE(texture_recycler_take(&r, any, nullptr) == texA);
+	EXPECT_EQ_INT(r.count, 0);
+	EXPECT_EQ_INT(r.asked, 3);
+	EXPECT_EQ_INT(r.taken, 1);
 
 	// Over the count: the oldest makes room.
-	r.Put(&texA, 100, destroy);
-	r.NextFrame();
-	r.Put(&texB, 100, destroy);
-	r.Put(&texC, 100, destroy);
+	texture_recycler_put(&r, texA, 100);
+	texture_recycler_next_frame(&r);
+	for (int i = 1; i <= TEXTURE_RECYCLER_COUNT; i++)
+		texture_recycler_put(&r, &textures[i], 100);
 	EXPECT_EQ_INT(destroyed, 1);
-	EXPECT_EQ_INT(r.Count(), 2);
-	EXPECT_TRUE(r.Take([](const int *t) { return t == &texA; }) == nullptr);
+	EXPECT_EQ_INT(r.count, TEXTURE_RECYCLER_COUNT);
+	texture_recycler_next_frame(&r);
+	EXPECT_TRUE(texture_recycler_take(&r, same, texA) == nullptr);
+	EXPECT_TRUE(texture_recycler_take(&r, same, texC) == texC);
 
 	// Over the bytes: the same, and one too large for the budget is not kept at all.
-	r.Put(&texD, r.MAX_BYTES + 1, destroy);
+	texture_recycler_put(&r, texC, TEXTURE_RECYCLER_BYTES + 1);
 	EXPECT_EQ_INT(destroyed, 2);
-	EXPECT_EQ_INT(r.Count(), 2);
-	r.DropAll(destroy);
-	EXPECT_EQ_INT(destroyed, 4);
-	r.Put(&texA, r.MAX_BYTES - 50, destroy);
-	r.Put(&texB, 100, destroy);
-	EXPECT_EQ_INT(destroyed, 5);
-	EXPECT_EQ_INT(r.Count(), 1);
+	EXPECT_EQ_INT(r.count, TEXTURE_RECYCLER_COUNT - 1);
+	texture_recycler_drop_all(&r);
+	EXPECT_EQ_INT(destroyed, TEXTURE_RECYCLER_COUNT + 1);
+	EXPECT_EQ_INT(r.bytes, 0);
+	destroyed = 0;
+	texture_recycler_put(&r, texA, TEXTURE_RECYCLER_BYTES - 50);
+	texture_recycler_put(&r, texB, 100);
+	EXPECT_EQ_INT(destroyed, 1);
+	EXPECT_EQ_INT(r.count, 1);
 
 	// Age.
-	r.NextFrame();
-	r.DropOlderThan(r.Frame(), destroy);
-	EXPECT_EQ_INT(destroyed, 6);
-	EXPECT_EQ_INT(r.Count(), 0);
+	for (int i = 0; i < TEXTURE_RECYCLER_FRAMES; i++)
+		texture_recycler_next_frame(&r);
+	EXPECT_EQ_INT(r.count, 1);
+	texture_recycler_next_frame(&r);
+	EXPECT_EQ_INT(destroyed, 2);
+	EXPECT_EQ_INT(r.count, 0);
 	return true;
 }
 

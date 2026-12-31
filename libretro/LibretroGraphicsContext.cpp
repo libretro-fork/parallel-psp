@@ -2,7 +2,6 @@
 #include "libretro/LibretroGraphicsContext.h"
 #ifndef __SWITCH__
 #include "libretro/LibretroGLContext.h"
-#include "libretro/LibretroGLCoreContext.h"
 #include "libretro/LibretroVulkanContext.h"
 #endif
 #ifdef HAVE_DEKO3D
@@ -121,7 +120,7 @@ LibretroGraphicsContext *LibretroGraphicsContext::CreateGraphicsContext() {
 #ifndef __SWITCH__
 #ifndef USING_GLES2
 	if (preferred == RETRO_HW_CONTEXT_DUMMY || preferred == RETRO_HW_CONTEXT_OPENGL_CORE) {
-		ctx = new LibretroGLCoreContext();
+		ctx = new LibretroGLContext(true);
 
 		if (ctx->InitAPI(nullptr, nullptr, &errorMessage)) {
 			return ctx;
@@ -132,7 +131,7 @@ LibretroGraphicsContext *LibretroGraphicsContext::CreateGraphicsContext() {
 #endif
 
 	if (preferred == RETRO_HW_CONTEXT_DUMMY || preferred == RETRO_HW_CONTEXT_OPENGL || preferred == RETRO_HW_CONTEXT_OPENGLES3) {
-		ctx = new LibretroGLContext();
+		ctx = new LibretroGLContext(false);
 
 		if (ctx->InitAPI(nullptr, nullptr, &errorMessage)) {
 			return ctx;

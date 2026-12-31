@@ -103,7 +103,7 @@ public:
 	};
 
 	// Images of dropped textures, to upload into again: see TextureRecycler.h.
-	TextureRecycler<VulkanTexture> recycled_;
+	texture_recycler_t recycled_{};
 	void RecycleTexture(VulkanTexture *tex);
 
 	static VkFormat GetDestFormat(GETextureFormat format, GEPaletteFormat clutFormat) ;

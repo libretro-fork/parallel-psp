@@ -30,6 +30,7 @@ python3 "$here/make_vectors.py" "$data" "$root/pspautotests/tests/cpu/cpu_alu/cp
 "$here/tesscachetest"
 ASAN_OPTIONS=detect_leaks=1 "$here/tesscachetest-asan"
 "$here/gluploadtest"
+"$here/glrendertest"
 "$here/videomemtest"
 "$here/vkvideotest"
 "$here/vkheaptest"

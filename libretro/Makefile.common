@@ -67,12 +67,11 @@ SOURCES_CXX += \
 	$(COMMONDIR)/File/PositionalFile.c \
 	$(COMMONDIR)/GPU/DataFormat.c \
 	$(COMMONDIR)/GPU/Vulkan/BuiltinVulkanShaders.c \
-	$(COMMONDIR)/GPU/OpenGL/thin3d_gl.cpp \
+	$(COMMONDIR)/GPU/OpenGL/thin3d_gl.c \
 	$(COMMONDIR)/GPU/OpenGL/GLFeatures.c \
-	$(COMMONDIR)/GPU/OpenGL/GLFrameData.cpp \
-	$(COMMONDIR)/GPU/OpenGL/GLRenderManager.cpp \
-	$(COMMONDIR)/GPU/OpenGL/GLMemory.cpp \
-	$(COMMONDIR)/GPU/OpenGL/GLQueueRunner.cpp \
+	$(COMMONDIR)/GPU/OpenGL/GLRenderManager.c \
+	$(COMMONDIR)/GPU/OpenGL/GLMemory.c \
+	$(COMMONDIR)/GPU/OpenGL/GLQueueRunner.c \
 	$(COMMONDIR)/GPU/OpenGL/DataFormatGL.c \
 	$(COMMONDIR)/GPU/Vulkan/thin3d_vulkan.cpp \
 	$(COMMONDIR)/GPU/Vulkan/VulkanQueueRunner.cpp \
@@ -117,6 +116,7 @@ SOURCES_CXX += \
 	$(GPUCOMMONDIR)/TransformCommon.c \
 	$(GPUCOMMONDIR)/IndexGenerator.c \
 	$(GPUCOMMONDIR)/TextureDecoder.c \
+	$(GPUCOMMONDIR)/TextureRecycler.c \
 	$(GPUCOMMONDIR)/TextureReplacer.c \
 	$(GPUCOMMONDIR)/ReplacedTexture.c \
 	$(GPUCOMMONDIR)/TexturePack.c \
@@ -157,12 +157,12 @@ SOURCES_CXX += \
 	$(GPUDIR)/Software/Lighting.c \
 	$(GPUDIR)/Software/Rasterizer.c \
 	$(GPUDIR)/Software/RasterizerRectangle.c \
-	$(GPUDIR)/GLES/DrawEngineGLES.cpp \
-	$(GPUDIR)/GLES/GPU_GLES.cpp \
-	$(GPUDIR)/GLES/FragmentTestCacheGLES.cpp \
-	$(GPUDIR)/GLES/TextureCacheGLES.cpp \
-	$(GPUDIR)/GLES/ShaderManagerGLES.cpp \
-	$(GPUDIR)/GLES/StateMappingGLES.cpp
+	$(GPUDIR)/GLES/DrawEngineGLES.c \
+	$(GPUDIR)/GLES/GPU_GLES.c \
+	$(GPUDIR)/GLES/FragmentTestCacheGLES.c \
+	$(GPUDIR)/GLES/TextureCacheGLES.c \
+	$(GPUDIR)/GLES/ShaderManagerGLES.c \
+	$(GPUDIR)/GLES/StateMappingGLES.c
 
 ifeq ($(PLATFORM_EXT), darwin)
 SOURCES_C += $(COMMONDIR)/MemArenaDarwin.c
@@ -521,8 +521,7 @@ endif
 SOURCES_CXX += \
 		$(LIBRETRODIR)/libretro.cpp \
 		$(LIBRETRODIR)/LibretroGraphicsContext.cpp \
-		$(LIBRETRODIR)/LibretroGLContext.cpp \
-		$(LIBRETRODIR)/LibretroGLCoreContext.cpp
+		$(LIBRETRODIR)/LibretroGLContext.cpp
 SOURCES_C += $(LIBRETRODIR)/libretro_link.c $(LIBRETRODIR)/libretro_clock.c $(COREDIR)/HLE/adhoc_link.c
 
 COREFLAGS += -DHAVE_LIBRETRO_VFS

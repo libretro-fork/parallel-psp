@@ -190,7 +190,7 @@ bool TestD3D9Readback() {
 		DestroyWindow(window);
 		return true;
 	}
-	dxstate_set_device(device);
+	dxstate_set_device(device.Get());
 	{
 		std::unique_ptr<DrawContext, void (*)(DrawContext *)> drawOwner(T3DCreateDX9Context(d3d.Get(), nullptr, 0, device.Get(), nullptr), draw_destroy);
 	DrawContext *draw = drawOwner.get();
@@ -267,55 +267,53 @@ bool TestGLReadback() {
 		return true;
 	}
 	{
-		GLQueueRunner runner;
-		runner.CreateDeviceObjects();
-		DeviceCaps caps{};
-		GLRFramebuffer fb(caps, 16, 16, false, "ReadbackTest");
-		fb.delayedReadback = std::make_unique<GLDelayedReadback>();
-		glGenTextures(1, &fb.color_texture.texture);
-		glBindTexture(GL_TEXTURE_2D, fb.color_texture.texture);
+		glr_runner_t runner{};
+		glr_runner_start(&runner);
+		glr_framebuffer_t *fb = (glr_framebuffer_t *)calloc(1, sizeof(*fb));
+		fb->object.type = GLR_FRAMEBUFFER;
+		fb->width = 16;
+		fb->height = 16;
+		fb->readback = glr_readback_create();
+		glGenTextures(1, &fb->color_texture.texture);
+		glBindTexture(GL_TEXTURE_2D, fb->color_texture.texture);
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-		glGenFramebuffers(1, &fb.handle);
-		glBindFramebuffer(GL_FRAMEBUFFER, fb.handle);
-		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fb.color_texture.texture, 0);
+		glGenFramebuffers(1, &fb->handle);
+		glBindFramebuffer(GL_FRAMEBUFFER, fb->handle);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fb->color_texture.texture, 0);
 		EXPECT_EQ_INT(glCheckFramebufferStatus(GL_FRAMEBUFFER), GL_FRAMEBUFFER_COMPLETE);
-		GLRStep step(GLRStepType::READBACK);
+		glr_step_t step{};
+		step.type = GLR_STEP_READBACK;
 		step.tag = "ReadbackTest";
-		step.readback.src = &fb;
-		step.readback.srcRect = {2, 1, 7, 3};
-		step.readback.aspectMask = GL_COLOR_BUFFER_BIT;
-		step.readback.dstFormat = DATA_FORMAT_R8G8B8A8_UNORM;
-		step.readback.delayed = true;
-		GLFrameData frame{};
+		step.u.readback.src = fb;
+		step.u.readback.rect = {2, 1, 7, 3};
+		step.u.readback.aspect = GL_COLOR_BUFFER_BIT;
+		step.u.readback.delayed = true;
 		auto run = [&]() {
-			runner.RunSteps({&step}, frame, false, true);
+			glr_runner_steps(&runner, &step);
 			GLint binding = -1;
 			glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &binding);
 			return binding == 0 && glGetError() == GL_NO_ERROR;
 		};
 		auto clear = [&](uint32_t color) {
-			glBindFramebuffer(GL_FRAMEBUFFER, fb.handle);
+			glBindFramebuffer(GL_FRAMEBUFFER, fb->handle);
 			glClearColor((color & 255) / 255.0f, ((color >> 8) & 255) / 255.0f, ((color >> 16) & 255) / 255.0f, 1.0f);
 			glClear(GL_COLOR_BUFFER_BIT);
 		};
 		auto check = [&](uint32_t expected, int width, int height) {
-			auto result = fb.delayedReadback->Take();
-			if (!result || result->rect.w != width || result->rect.h != height ||
-				result->pixels.size() != (size_t)width * height * 4) {
+			glr_readback_result_t *result = glr_readback_take(fb->readback);
+			if (!result)
 				return false;
-			}
-			for (size_t i = 0; i < result->pixels.size(); i += 4) {
-				uint32_t pixel;
-				memcpy(&pixel, result->pixels.data() + i, 4);
-				if (pixel != expected) {
-					return false;
-				}
-			}
-			return true;
+			bool same = result->rect.w == width && result->rect.h == height && result->size == (size_t)width * height * 4;
+			for (size_t i = 0; same && i < result->size; i += 4)
+				same = !memcmp(result->pixels + i, &expected, 4);
+			glr_readback_return(fb->readback, result);
+			return same;
 		};
+		auto nothing = [&]() { return retro_atomic_load_acquire_ptr(&fb->readback->completed) == nullptr; };
+
 		clear(0xff332211);
 		EXPECT_TRUE(run());
-		EXPECT_TRUE(!fb.delayedReadback->Take());
+		EXPECT_TRUE(nothing());
 		glFinish(); // Test-only completion, never used by the delayed runtime path.
 		clear(0xff665544);
 		EXPECT_TRUE(run());
@@ -324,9 +322,9 @@ bool TestGLReadback() {
 		clear(0xff998877);
 		EXPECT_TRUE(run());
 		EXPECT_TRUE(check(0xff665544, 7, 3));
-		step.readback.srcRect = {1, 2, 3, 2};
+		step.u.readback.rect = {1, 2, 3, 2};
 		EXPECT_TRUE(run()); // Discard pending copies of a different rectangle.
-		EXPECT_TRUE(!fb.delayedReadback->Take());
+		EXPECT_TRUE(nothing());
 		glFinish();
 		clear(0xff332211);
 		EXPECT_TRUE(run());
@@ -338,10 +336,10 @@ bool TestGLReadback() {
 		clear(0xff998877);
 		EXPECT_TRUE(run());  // B replaces A rather than queuing another full image.
 		EXPECT_TRUE(check(0xff665544, 3, 2));
-		EXPECT_FALSE(fb.delayedReadback->Take());
-		fb.delayedReadback->Destroy(false);
+		EXPECT_TRUE(nothing());
+		glr_object_destroy(&fb->object);
 		EXPECT_EQ_INT(glGetError(), GL_NO_ERROR);
-		runner.DestroyDeviceObjects();
+		glr_runner_stop(&runner);
 	}
 	wglMakeCurrent(nullptr, nullptr);
 	wglDeleteContext(context);

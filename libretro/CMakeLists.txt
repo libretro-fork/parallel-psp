@@ -3,7 +3,6 @@ set(LIBRETRO_SRCS
 	libretro.cpp
 	LibretroGraphicsContext.cpp
 	LibretroGLContext.cpp
-	LibretroGLCoreContext.cpp
 	LibretroVulkanContext.cpp
 	LibretroVulkanPresentation.cpp)
 

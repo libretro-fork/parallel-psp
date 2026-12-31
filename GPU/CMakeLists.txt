@@ -10,18 +10,13 @@ list(APPEND GPUArch
 )
 
 set(GPU_GLES
-	GLES/GPU_GLES.cpp
+	GLES/GPU_GLES.c
 	GLES/GPU_GLES.h
-	GLES/FragmentTestCacheGLES.cpp
-	GLES/FragmentTestCacheGLES.h
-	GLES/ShaderManagerGLES.cpp
-	GLES/ShaderManagerGLES.h
-	GLES/StateMappingGLES.cpp
-	GLES/StateMappingGLES.h
-	GLES/TextureCacheGLES.cpp
-	GLES/TextureCacheGLES.h
-	GLES/DrawEngineGLES.cpp
-	GLES/DrawEngineGLES.h
+	GLES/FragmentTestCacheGLES.c
+	GLES/ShaderManagerGLES.c
+	GLES/StateMappingGLES.c
+	GLES/TextureCacheGLES.c
+	GLES/DrawEngineGLES.c
 )
 
 set(GPU_VULKAN
@@ -145,6 +140,8 @@ set(GPU_SOURCES
 	Common/TextureCacheCommon.h
 	Common/TextureScaler.c
 	Common/TextureScaler.h
+	Common/TextureRecycler.c
+	Common/TextureRecycler.h
 	Common/TextureReplacer.c
 	Common/TextureReplacer.h
 	Common/ReplacedTexture.c

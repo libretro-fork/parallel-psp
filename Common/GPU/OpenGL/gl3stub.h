@@ -56,9 +56,12 @@ GLboolean gl3stubInit();
 /* OpenGL ES 3.0 */
 
 typedef unsigned short   GLhalf;
+/* gl2ext.h has these with that extension. */
+#ifndef GL_APPLE_sync
 typedef khronos_int64_t  GLint64;
 typedef khronos_uint64_t GLuint64;
 typedef struct __GLsync *GLsync;
+#endif
 
 /*-------------------------------------------------------------------------
  * Token definitions
@@ -409,7 +412,7 @@ extern GL_APICALL void           (* GL_APIENTRY glBeginQuery) (GLenum target, GL
 extern GL_APICALL void           (* GL_APIENTRY glEndQuery) (GLenum target);
 extern GL_APICALL void           (* GL_APIENTRY glGetQueryiv) (GLenum target, GLenum pname, GLint* params);
 extern GL_APICALL void           (* GL_APIENTRY glGetQueryObjectuiv) (GLuint id, GLenum pname, GLuint* params);
-// GL_EXT_disjoint_timer_query / GL_ARB_timer_query
+/* GL_EXT_disjoint_timer_query / GL_ARB_timer_query */
 extern GL_APICALL void           (* GL_APIENTRY glQueryCounter) (GLuint id, GLenum target);
 extern GL_APICALL void           (* GL_APIENTRY glGetQueryObjecti64v) (GLuint id, GLenum pname, GLint64* params);
 extern GL_APICALL void           (* GL_APIENTRY glGetQueryObjectui64v) (GLuint id, GLenum pname, GLuint64* params);
@@ -518,11 +521,11 @@ extern GL_APICALL void           (* GL_APIENTRY glBufferStorageEXT) (GLenum targ
 /* OES_copy_image, etc. */
 extern GL_APICALL void           (* GL_APIENTRY glCopyImageSubDataOES) (GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX, GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget, GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ, GLsizei width, GLsizei height, GLsizei depth);
 
-#endif   // PPSSPP_PLATFORM(IOS)
+#endif /* PPSSPP_PLATFORM(IOS) */
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif   // USING_GLES2
+#endif /* USING_GLES2 */
 

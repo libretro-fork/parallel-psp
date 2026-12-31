@@ -23,31 +23,15 @@ static uint32_t Next() {
 	return rngState;
 }
 
-class TestTexCache : public TextureCacheCommon {
-public:
-	TestTexCache() : TextureCacheCommon(nullptr, nullptr) {}
-	void ForgetLastTexture() override {}
-	void *GetNativeTextureView(const TexCacheEntry *entry, bool flat) const override { return nullptr; }
-	void BindTexture(TexCacheEntry *entry) override {}
-	void Unbind() override {}
-	void BuildTexture(TexCacheEntry *const entry) override {}
-	void ReleaseTexture(TexCacheEntry *entry, bool delete_them) override {}
-	void ApplySamplerByKey(const SamplerCacheKey &key) override {}
+static void release(texture_cache_t *, TexCacheEntry *, bool) {}
 
-	void RandomClut() {
-		for (int i = 0; i < 512; i++) {
-			clutBufRaw_[i] = Next();
-			clutBufConverted_[i] = Next();
-		}
-		clutBuf_ = clutBufConverted_;
+static void RandomClut(texture_cache_t *tc) {
+	for (int i = 0; i < 512; i++) {
+		tc->clutBufRaw[i] = Next();
+		tc->clutBufConverted[i] = Next();
 	}
-	TextureAlpha Decode(u8 *out, int outPitch, GETextureFormat format, GEPaletteFormat clutformat, u32 texaddr, int bufw, TexDecodeFlags flags) {
-		return DecodeTextureLevel(out, outPitch, format, clutformat, texaddr, 0, bufw, flags);
-	}
-	static void Unswizzle(u32 *dest, u32 destPitch, const u8 *src, u32 bufw, u32 h, u32 bpp) {
-		UnswizzleFromMem(dest, destPitch, src, bufw, h, bpp);
-	}
-};
+	tc->clutBuf = tc->clutBufConverted;
+}
 
 static const int bitsPerTexel[8] = { 16, 16, 16, 32, 4, 8, 16, 32 };
 
@@ -67,7 +51,11 @@ int main() {
 		printf("texdecodetest: no memory map: FAIL\n");
 		return 1;
 	}
-	TestTexCache cache;
+	static texture_cache_ops_t ops;
+	static texture_cache_t cache;
+	ops.release = release;
+	cache.ops = &ops;
+	texture_cache_init(&cache, nullptr, nullptr);
 	const u32 swzAddr = 0x08800000, linAddr = 0x08C00000;
 	std::vector<u8> outA(1024 * 1024 * 4), outB(1024 * 1024 * 4);
 	std::vector<u32> unswizzled(1024 * 1024);
@@ -78,7 +66,7 @@ int main() {
 		const bool clut = fmt >= GE_TFMT_CLUT4;
 		for (int clutFmt = 0; clutFmt < (clut ? 4 : 1); clutFmt++) {
 			for (int flagBits = 0; flagBits < 8; flagBits++) {
-				const TexDecodeFlags flags = (TexDecodeFlags)flagBits;
+				const int flags = flagBits;
 				if ((flagBits & 4) && fmt != GE_TFMT_CLUT4 && fmt != GE_TFMT_CLUT8)
 					continue;
 				for (int wLog = 0; wLog <= 9; wLog++) {
@@ -97,18 +85,18 @@ int main() {
 							u8 *swz = GetPointerWriteUnchecked(swzAddr);
 							for (u32 i = 0; i < bytes; i++)
 								swz[i] = (u8)Next();
-							TestTexCache::Unswizzle(unswizzled.data(), rowBytes, swz, bufw, h, bpp == 4 ? 0 : bpp / 8);
+							DoUnswizzleTex16(swz, unswizzled.data(), rowBytes / 16, rows / 8, rowBytes);
 							memcpy(GetPointerWriteUnchecked(linAddr), unswizzled.data(), bytes);
-							cache.RandomClut();
+							RandomClut(&cache);
 
 							const int outBpp = ((flagBits & 1) || fmt == GE_TFMT_8888 || fmt == GE_TFMT_CLUT32 || (clut && clutFmt == GE_CMODE_32BIT_ABGR8888)) ? 4 : 2;
 							const int outPitch = w * 4 + 16;
 							memset(outA.data(), 0xCD, outPitch * h);
 							memset(outB.data(), 0xCD, outPitch * h);
 							SetState((GETextureFormat)fmt, (GEPaletteFormat)clutFmt, wLog, hLog, bufw, swzAddr, true);
-							const TextureAlpha a = cache.Decode(outA.data(), outPitch, (GETextureFormat)fmt, (GEPaletteFormat)clutFmt, swzAddr, bufw, flags);
+							const bool a = texture_cache_decode(&cache, outA.data(), outPitch, (GETextureFormat)fmt, (GEPaletteFormat)clutFmt, swzAddr, 0, bufw, flags);
 							SetState((GETextureFormat)fmt, (GEPaletteFormat)clutFmt, wLog, hLog, bufw, linAddr, false);
-							const TextureAlpha b = cache.Decode(outB.data(), outPitch, (GETextureFormat)fmt, (GEPaletteFormat)clutFmt, linAddr, bufw, flags);
+							const bool b = texture_cache_decode(&cache, outB.data(), outPitch, (GETextureFormat)fmt, (GEPaletteFormat)clutFmt, linAddr, 0, bufw, flags);
 							cases++;
 							bool same = a == b;
 							const int rowOut = (flagBits & 4) ? w : w * outBpp;
@@ -128,13 +116,13 @@ int main() {
 	printf("texdecodetest: %ld of %ld swizzled decodes differ: %s\n", bad, cases, bad ? "FAIL" : "ok");
 
 	if (getenv("TEXDECODE_BENCH")) {
-		struct { GETextureFormat fmt; GEPaletteFormat clut; TexDecodeFlags flags; const char *name; } benches[] = {
-			{ GE_TFMT_8888, GE_CMODE_16BIT_BGR5650, (TexDecodeFlags)0, "8888" },
-			{ GE_TFMT_5551, GE_CMODE_16BIT_BGR5650, (TexDecodeFlags)0, "5551" },
-			{ GE_TFMT_5551, GE_CMODE_16BIT_BGR5650, TexDecodeFlags::EXPAND32, "5551->8888" },
-			{ GE_TFMT_CLUT8, GE_CMODE_32BIT_ABGR8888, (TexDecodeFlags)0, "CLUT8/8888" },
-			{ GE_TFMT_CLUT4, GE_CMODE_32BIT_ABGR8888, (TexDecodeFlags)0, "CLUT4/8888" },
-			{ GE_TFMT_CLUT8, GE_CMODE_16BIT_ABGR5551, TexDecodeFlags::TO_CLUT8, "CLUT8 indices" },
+		struct { GETextureFormat fmt; GEPaletteFormat clut; int flags; const char *name; } benches[] = {
+			{ GE_TFMT_8888, GE_CMODE_16BIT_BGR5650, 0, "8888" },
+			{ GE_TFMT_5551, GE_CMODE_16BIT_BGR5650, 0, "5551" },
+			{ GE_TFMT_5551, GE_CMODE_16BIT_BGR5650, TEX_DECODE_EXPAND32, "5551->8888" },
+			{ GE_TFMT_CLUT8, GE_CMODE_32BIT_ABGR8888, 0, "CLUT8/8888" },
+			{ GE_TFMT_CLUT4, GE_CMODE_32BIT_ABGR8888, 0, "CLUT4/8888" },
+			{ GE_TFMT_CLUT8, GE_CMODE_16BIT_ABGR5551, TEX_DECODE_TO_CLUT8, "CLUT8 indices" },
 		};
 		for (auto &bnch : benches) {
 			for (int size = 64; size <= 512; size *= 2) {
@@ -146,7 +134,7 @@ int main() {
 				for (int rep = 0; rep < 9; rep++) {
 					auto t0 = std::chrono::steady_clock::now();
 					for (int i = 0; i < iters; i++)
-						cache.Decode(outA.data(), size * 4, bnch.fmt, bnch.clut, swzAddr, size, bnch.flags);
+						texture_cache_decode(&cache, outA.data(), size * 4, bnch.fmt, bnch.clut, swzAddr, 0, size, bnch.flags);
 					auto t1 = std::chrono::steady_clock::now();
 					ns = std::min(ns, std::chrono::duration<double, std::nano>(t1 - t0).count() / ((double)iters * size * size));
 				}

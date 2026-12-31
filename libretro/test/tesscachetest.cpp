@@ -25,26 +25,25 @@ struct Drawn {
 	}
 };
 
-class CaptureEngine : public DrawEngineCommon {
-public:
-	explicit CaptureEngine(bool flushPerCurve) {
-		flushOnParams_ = flushPerCurve;
-	}
-	void DeviceLost() override {}
-	void DeviceRestore(DrawContext *) override {}
-	void Flush() override {}
-	void DispatchSubmitPrim(const void *verts, const void *inds, GEPrimitiveType prim, int vertexCount, u32 vertTypeID, bool clockwise, int *bytesRead, ClipInfoFlags) override {
-		Drawn d;
-		d.inds.assign((const u16 *)inds, (const u16 *)inds + vertexCount);
-		u16 hi = 0;
-		for (u16 i : d.inds)
-			hi = i > hi ? i : hi;
-		d.verts.assign((const SimpleVertex *)verts, (const SimpleVertex *)verts + hi + 1);
-		last = d;
-		*bytesRead = 0;
-	}
+struct CaptureEngine {
+	draw_engine_t engine;
 	Drawn last;
 };
+
+static void capture_flush(draw_engine_t *) {}
+
+static void capture_submit(draw_engine_t *de, const void *verts, const void *inds, GEPrimitiveType, int vertexCount, u32, int *bytesRead) {
+	Drawn d;
+	d.inds.assign((const u16 *)inds, (const u16 *)inds + vertexCount);
+	u16 hi = 0;
+	for (u16 i : d.inds)
+		hi = i > hi ? i : hi;
+	d.verts.assign((const SimpleVertex *)verts, (const SimpleVertex *)verts + hi + 1);
+	((CaptureEngine *)de)->last = d;
+	*bytesRead = 0;
+}
+
+static const draw_engine_ops_t captureOps = { capture_flush, capture_submit };
 
 struct InVertex {
 	float u, v;
@@ -109,7 +108,7 @@ static Drawn DrawCurve(CaptureEngine &engine, const Curve &c) {
 	s.num_patches_v = c.spline ? c.pointsV - 3 : (c.pointsV - 1) / 3;
 	s.prim = c.prim;
 	s.patch_facing = c.facing;
-	engine.SubmitCurve(points, c.indexed ? c.indices.data() : nullptr, &s, vtype, &bytesRead);
+	draw_engine_submit_curve(&engine.engine, points, c.indexed ? c.indices.data() : nullptr, &s, vtype, &bytesRead);
 	return engine.last;
 }
 
@@ -137,7 +136,11 @@ int main() {
 	g_Config.bVertexDecoderJit = false;
 	gpuStats = {};
 	gstate.vertType = 0;
-	CaptureEngine cached(true), plain(false);
+	CaptureEngine cached, plain;
+	cached.engine.ops = plain.engine.ops = &captureOps;
+	draw_engine_init(&cached.engine);
+	draw_engine_init(&plain.engine);
+	plain.engine.flushOnParams = false;
 
 	struct Case {
 		const char *name;
@@ -243,6 +246,8 @@ int main() {
 		failures++;
 	}
 
+	draw_engine_free(&cached.engine);
+	draw_engine_free(&plain.engine);
 	if (failures) {
 		printf("tesscachetest: %d failed\n", failures);
 		return 1;

@@ -32,7 +32,7 @@
 #include "GPU/Common/TransformCommon.h"
 #include "GPU/Common/VertexDecoderCommon.h"
 #include "GPU/Common/SoftwareTransformCommon.h"
-#include "GPU/Common/DrawEngineCommon.h"
+#include "GPU/Common/DrawEngineClass.h"
 #include "GPU/Common/ShaderUniforms.h"
 #include "GPU/Vulkan/DrawEngineVulkan.h"
 #include "GPU/Vulkan/MotionPassVulkan.h"
@@ -47,8 +47,8 @@ enum {
 };
 
 DrawEngineVulkan::DrawEngineVulkan(DrawContext *draw)
-	: draw_(draw) {
-	decOptions_.expand8BitNormalsToFloat = false;
+	: DrawEngineClass(DrawEngineOps<DrawEngineVulkan>::Table()), draw_(draw) {
+	decoderOptions.expand8BitNormalsToFloat = false;
 }
 
 void DrawEngineVulkan::InitDeviceObjects() {
@@ -111,7 +111,7 @@ void DrawEngineVulkan::DestroyDeviceObjects() {
 	VulkanRenderManager *renderManager = (VulkanRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
 
 	draw_set_invalidation_callback(draw_, nullptr, nullptr);
-	invalidationCallbackInstalled_ = false;
+	invalidationCallbackInstalled = false;
 
 	pushUBO_ = nullptr;
 
@@ -152,10 +152,9 @@ void DrawEngineVulkan::DeviceRestore(DrawContext *draw) {
 }
 
 void DrawEngineVulkan::BeginFrame() {
-	DrawEngineCommon::BeginFrame();
-	if (!invalidationCallbackInstalled_) {
+	if (!invalidationCallbackInstalled) {
 		draw_set_invalidation_callback(draw_, [](void *user, int flags) { ((DrawEngineVulkan *)user)->Invalidate(flags); }, this);
-		invalidationCallbackInstalled_ = true;
+		invalidationCallbackInstalled = true;
 	}
 
 	lastPipeline_ = nullptr;
@@ -169,15 +168,11 @@ void DrawEngineVulkan::BeginFrame() {
 	pushIndex_->BeginFrame();
 
 	DirtyAllUBOs();
-
-	AssertEmpty();
 }
 
 void DrawEngineVulkan::EndFrame() {
 	stats_.pushVertexSpaceUsed = (int)pushVertex_->GetUsedThisFrame();
 	stats_.pushIndexSpaceUsed = (int)pushIndex_->GetUsedThisFrame();
-
-	AssertEmpty();
 }
 
 void DrawEngineVulkan::DirtyAllUBOs() {
@@ -209,7 +204,7 @@ void DrawEngineVulkan::Invalidate(int flags) {
 
 // The inline wrapper in the header checks for numDrawCalls_ == 0
 void DrawEngineVulkan::Flush() {
-	if (!numDrawVerts_) {
+	if (!numDrawVerts) {
 		return;
 	}
 
@@ -217,7 +212,7 @@ void DrawEngineVulkan::Flush() {
 
 	renderManager->AssertInRenderPass();
 
-	GEPrimitiveType prim = prevPrim_;
+	GEPrimitiveType prim = prevPrim;
 
 	if (motionPass_) {
 		const VirtualFramebuffer *vfb = framebufferManager_->currentRenderVfb;
@@ -234,28 +229,28 @@ void DrawEngineVulkan::Flush() {
 	if (renderManager->GetVulkanContext()->GetDeviceFeatures().enabled.provokingVertex.provokingVertexLast) {
 		provokingVertexOk = true;
 	}
-	bool useHWTransform = CanUseHardwareTransform(prim) && provokingVertexOk;
-	if (clipInfoFlags_ & CLIP_INFO_VALID) {
-		if (clipInfoFlags_ & CLIP_INFO_SOFT_CLIP_CULL) {
+	bool useHWTransform = draw_engine_can_transform(this, prim) && provokingVertexOk;
+	if (clipFlags & CLIP_INFO_VALID) {
+		if (clipFlags & CLIP_INFO_SOFT_CLIP_CULL) {
 			useHWTransform = false;
 		}
 	}
-	if (clipInfoFlags_ != lastClipInfoFlags_) {
-		ClipInfoFlags changed = (ClipInfoFlags)((u32)clipInfoFlags_ ^ (u32)lastClipInfoFlags_);
+	if (clipFlags != lastClipFlags) {
+		ClipInfoFlags changed = (ClipInfoFlags)((u32)clipFlags ^ (u32)lastClipFlags);
 		if (changed & (CLIP_INFO_DEPTH_CLAMP_FRAGMENT | CLIP_INFO_MIN_MAX_Z_DISCARD)) {
 			gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
 		}
 		if (changed & CLIP_INFO_FLAT_Z) {
 			gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 		}
-		lastClipInfoFlags_ = clipInfoFlags_;
+		lastClipFlags = clipFlags;
 	}
 
 	// Is this still needed?
-	if (useHWTransform != lastUseHwTransform_) {
+	if (useHWTransform != lastUseHwTransform) {
 		// Need to re-evaluate software transform fallbacks.
 		gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
-		lastUseHwTransform_ = useHWTransform;
+		lastUseHwTransform = useHWTransform;
 	}
 
 	// TODO: Here we can check depths_ to see if we need to fall back to software transform for clipping.
@@ -268,18 +263,18 @@ void DrawEngineVulkan::Flush() {
 		uint32_t vbOffset;
 
 		VkBuffer vbuf = VK_NULL_HANDLE;
-		if ((lastVType_ & GE_VTYPE_WEIGHT_MASK) || recordMotion) {
+		if ((lastVType & GE_VTYPE_WEIGHT_MASK) || recordMotion) {
 			// If skinning, we're predecoding into "decoded". So make sure we're done, then push that content.
-			DecodeVerts(dec_, decoded_);
-			VkDeviceSize size = numDecodedVerts_ * dec_->decFmt.stride;
+			draw_engine_decode_verts(this, decoder, decoded);
+			VkDeviceSize size = numDecodedVerts * decoder->decFmt.stride;
 			u8 *dest = (u8 *)pushVertex_->Allocate(size, 4, &vbuf, &vbOffset);
-			memcpy(dest, decoded_, size);
+			memcpy(dest, decoded, size);
 		} else {
 			// Figure out how much pushbuffer space we need to allocate.
-			int vertsToDecode = ComputeNumVertsToDecode();
+			int vertsToDecode = draw_engine_verts_to_decode(this);
 			// Decode directly into the pushbuffer
-			u8 *dest = pushVertex_->Allocate(vertsToDecode * dec_->decFmt.stride, 4, &vbuf, &vbOffset);
-			DecodeVerts(dec_, dest);
+			u8 *dest = pushVertex_->Allocate(vertsToDecode * decoder->decFmt.stride, 4, &vbuf, &vbOffset);
+			draw_engine_decode_verts(this, decoder, dest);
 		}
 
 		int vertexCount;
@@ -289,16 +284,16 @@ void DrawEngineVulkan::Flush() {
 		u32 ibOffset = 0;
 		// The indices are generated into the memory they are drawn from, unless they are
 		// read again here (the motion vectors, the depth raster).
-		const bool indsInPlace = !recordMotion && !depthRaster_ && !CollectedPureDraw();
+		const bool indsInPlace = !recordMotion && !depthRaster && !draw_engine_pure(this);
 		if (indsInPlace) {
-			u16 *dest = (u16 *)pushIndex_->Allocate(sizeof(uint16_t) * IndexBound(), 4, &ibuf, &ibOffset);
-			DecodeIndsAndGetDataTo(dest, &prim, &vertexCount, &maxIndex, &useElements);
+			u16 *dest = (u16 *)pushIndex_->Allocate(sizeof(uint16_t) * draw_engine_index_bound(this), 4, &ibuf, &ibOffset);
+			draw_engine_indices_to(this, dest, &prim, &vertexCount, &maxIndex, &useElements);
 		} else {
-			DecodeIndsAndGetData(&prim, &vertexCount, &maxIndex, &useElements, false);
+			draw_engine_indices(this, &prim, &vertexCount, &maxIndex, &useElements, false);
 		}
 		gpuStats.perFrame.numVertsDrawn += vertexCount;
 
-		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
+		bool hasColor = (lastVType & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
 		if (gstate_is_mode_through()) {
 			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate_material_ambient_a() == 255);
 		} else {
@@ -308,8 +303,8 @@ void DrawEngineVulkan::Flush() {
 		bool textureNeedsApply = false;
 		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
 			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
-			const TextureApplyResult textureResult = textureCache_->ApplyTexture(true);
-			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, false);
+			const TextureApplyResult textureResult = texture_cache_apply(textureCache_, true);
+			texture_cache_apply_sampler(textureCache_, &textureResult, clipFlags & CLIP_INFO_FLAT_Z, false);
 			textureCache_->GetVulkanHandles(imageView, sampler);
 			if (imageView == VK_NULL_HANDLE)
 				imageView = (VkImageView)draw_native(draw_, gstate_c.textureIsArray ? DRAW_NATIVE_NULL_IMAGEVIEW_ARRAY : DRAW_NATIVE_NULL_IMAGEVIEW);
@@ -328,9 +323,9 @@ void DrawEngineVulkan::Flush() {
 			VShaderID vshaderID = 0;
 			FShaderID fshaderID = 0;
 
-			shaderManager_->GetShaderIDs(prim, dec_->fmt_, &vshaderID, &fshaderID, pipelineState_, true, clipInfoFlags_);
+			shaderManager_->GetShaderIDs(prim, decoder->fmt_, &vshaderID, &fshaderID, pipelineState, true, clipFlags);
 			_dbg_assert_msg_(shader_id_bit(vshaderID, VS_BIT_USE_HW_TRANSFORM) == true, "Bad vshader ID");
-			VulkanPipeline *pipeline = pipelineManager_->GetOrCreatePipeline(renderManager, shaderManager_, pipelineLayout_, pipelineKey_, &dec_->decFmt, vshaderID, fshaderID, true, 0, framebufferManager_->msaaLevel, false);
+			VulkanPipeline *pipeline = pipelineManager_->GetOrCreatePipeline(renderManager, shaderManager_, pipelineLayout_, pipelineKey_, &decoder->decFmt, vshaderID, fshaderID, true, 0, framebufferManager_->msaaLevel, false);
 			if (!pipeline || !pipeline->pipeline) {
 				// Already logged, let's bail out.
 				ResetAfterSkippedDraw();
@@ -351,8 +346,8 @@ void DrawEngineVulkan::Flush() {
 			}
 			ApplyDrawStateLate(renderManager, false, 0, pipeline->UsesBlendConstant());
 			gstate_c_clean(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE);
-			gstate_c_dirty(dirtyRequiresRecheck_);
-			dirtyRequiresRecheck_ = 0;
+			gstate_c_dirty(dirtyRequiresRecheck);
+			dirtyRequiresRecheck = 0;
 			lastPipeline_ = pipeline;
 		}
 		lastPrim_ = prim;
@@ -387,27 +382,27 @@ void DrawEngineVulkan::Flush() {
 		};
 		if (useElements) {
 			if (!indsInPlace)
-				ibOffset = (uint32_t)pushIndex_->Push(decIndex_, sizeof(uint16_t) * vertexCount, 4, &ibuf);
+				ibOffset = (uint32_t)pushIndex_->Push(decIndex, sizeof(uint16_t) * vertexCount, 4, &ibuf);
 			renderManager->DrawIndexed(descSetIndex, ARRAY_SIZE(dynamicUBOOffsets), dynamicUBOOffsets, vbuf, vbOffset, ibuf, ibOffset, vertexCount, 1);
 		} else {
 			renderManager->Draw(descSetIndex, ARRAY_SIZE(dynamicUBOOffsets), dynamicUBOOffsets, vbuf, vbOffset, vertexCount);
 		}
 		if (recordMotion) {
-			const DecVtxFormat &fmt = dec_->decFmt;
-			RecordMotion(true, decoded_ + fmt.posoff, fmt.stride, useElements ? numDecodedVerts_ : vertexCount, useElements ? decIndex_ : nullptr, useElements ? vertexCount : 0);
+			const DecVtxFormat &fmt = decoder->decFmt;
+			RecordMotion(true, decoded + fmt.posoff, fmt.stride, useElements ? numDecodedVerts : vertexCount, useElements ? decIndex : nullptr, useElements ? vertexCount : 0);
 		}
-		if (depthRaster_) {
-			DepthRasterSubmitRaw(prim, dec_, vertexCount);
+		if (depthRaster) {
+			draw_engine_depth_raw(this, prim, vertexCount);
 		}
 	} else {
 		gpuStats.perFrame.numSoftTransformedDraws++;
 
-		int prevDecodedVerts = numDecodedVerts_;
+		int prevDecodedVerts = numDecodedVerts;
 
-		DecodeVerts(dec_, decoded_);
-		int vertexCount = DecodeInds();
+		draw_engine_decode_verts(this, decoder, decoded);
+		int vertexCount = draw_engine_decode_inds(this);
 
-		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
+		bool hasColor = (lastVType & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
 		if (gstate_is_mode_through()) {
 			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate_material_ambient_a() == 255);
 		} else {
@@ -415,18 +410,18 @@ void DrawEngineVulkan::Flush() {
 		}
 
 		gpuStats.perFrame.numVertsDrawn += vertexCount;
-		prim = index_gen_prim(drawInds_[0].prim);
+		prim = index_gen_prim(drawInds[0].prim);
 
 		// At this point, the output is always an indexed triangle/line/point list, no strips/fans.
 
 		// At this point, rect and line primitives are still preserved as such. So, it's the best time to do software depth raster.
 		// We could piggyback on the viewport transform below, but it gets complicated since it's different per-backend. Which we really
 		// should clean up one day...
-		if (depthRaster_) {
-			DepthRasterPredecoded(prim, vertexCount);
+		if (depthRaster) {
+			draw_engine_depth_decoded(this, prim, vertexCount);
 		}
 
-		u16 *inds = decIndex_;
+		u16 *inds = decIndex;
 
 		if (gstate_shade_mode() == GE_SHADE_FLAT) {
 			if (!renderManager->GetVulkanContext()->GetDeviceFeatures().enabled.provokingVertex.provokingVertexLast) {
@@ -437,12 +432,12 @@ void DrawEngineVulkan::Flush() {
 		}
 
 		bool textureNeedsApply = false;
-		TextureApplyResult textureResult;
+		TextureApplyResult textureResult{};
 		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
 			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 			gstate_c.dstSquared = false;
 
-			textureResult = textureCache_->ApplyTexture(true);
+			textureResult = texture_cache_apply(textureCache_, true);
 			// NOTE: After this is set, we MUST call ApplyTexture before returning.
 			textureNeedsApply = true;
 		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
@@ -452,24 +447,24 @@ void DrawEngineVulkan::Flush() {
 
 		SoftwareTransformResult result{};
 		SoftwareTransformParams params{};
-		params.decoded = decoded_;
-		params.transformed = transformed_;
-		params.transformedExpanded = transformedExpanded_;
+		params.decoded = decoded;
+		params.transformed = transformed;
+		params.transformedExpanded = transformedExpanded;
 		// In Vulkan, we have to force drawing of primitives if !framebufferManager_->useBufferedRendering because Vulkan clears
 		// do not respect scissor rects.
 		params.allowClear = framebufferManager_->useBufferedRendering;
 		params.allowSeparateAlphaClear = false;
-		params.everUsedEqualDepth = everUsedEqualDepth_;
-		params.clipInfoFlags = clipInfoFlags_;
+		params.everUsedEqualDepth = everUsedEqualDepth;
+		params.clipInfoFlags = clipFlags;
 
 		// The texture needs to have been applied when running software_transform, however we must not have applied the sampler yet since it takes
 		// result.pixelMapped as an input.
-		const SoftwareTransformAction action = software_transform(&params, prim, dec_->fmt_, &dec_->decFmt, numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, &inds, RemainingIndices(inds), &result);
+		const SoftwareTransformAction action = software_transform(&params, prim, decoder->fmt_, &decoder->decFmt, numDecodedVerts, VERTEX_BUFFER_MAX, vertexCount, &inds, draw_engine_remaining_indices(this, inds), &result);
 		// Only here, where we know whether to clear or to draw primitives, should we actually set the current framebuffer! Because that gives use the opportunity
 		// to use a "pre-clear" render pass, for high efficiency on tilers.
 		if (action == SW_DRAW_INDEXED) {
 			if (textureNeedsApply) {
-				textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, result.pixelMapped);
+				texture_cache_apply_sampler(textureCache_, &textureResult, clipFlags & CLIP_INFO_FLAT_Z, result.pixelMapped);
 				textureCache_->GetVulkanHandles(imageView, sampler);
 				if (imageView == VK_NULL_HANDLE)
 					imageView = (VkImageView)draw_native(draw_, gstate_c.textureIsArray ? DRAW_NATIVE_NULL_IMAGEVIEW_ARRAY : DRAW_NATIVE_NULL_IMAGEVIEW);
@@ -487,9 +482,9 @@ void DrawEngineVulkan::Flush() {
 				VShaderID vshaderID = 0;
 				FShaderID fshaderID = 0;
 
-				shaderManager_->GetShaderIDs(prim, dec_->fmt_, &vshaderID, &fshaderID, pipelineState_, false, clipInfoFlags_);
+				shaderManager_->GetShaderIDs(prim, decoder->fmt_, &vshaderID, &fshaderID, pipelineState, false, clipFlags);
 				_dbg_assert_msg_(shader_id_bit(vshaderID, VS_BIT_USE_HW_TRANSFORM) == false, "Bad vshader ID");
-				VulkanPipeline *pipeline = pipelineManager_->GetOrCreatePipeline(renderManager, shaderManager_, pipelineLayout_, pipelineKey_, &dec_->decFmt, vshaderID, fshaderID, false, 0, framebufferManager_->msaaLevel, false);
+				VulkanPipeline *pipeline = pipelineManager_->GetOrCreatePipeline(renderManager, shaderManager_, pipelineLayout_, pipelineKey_, &decoder->decFmt, vshaderID, fshaderID, false, 0, framebufferManager_->msaaLevel, false);
 				if (!pipeline || !pipeline->pipeline) {
 					// Already logged, let's bail out.
 					ResetAfterSkippedDraw();
@@ -510,8 +505,8 @@ void DrawEngineVulkan::Flush() {
 				}
 				ApplyDrawStateLate(renderManager, result.setStencil, result.stencilValue, pipeline->UsesBlendConstant());
 				gstate_c_clean(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE);
-				gstate_c_dirty(dirtyRequiresRecheck_);
-				dirtyRequiresRecheck_ = 0;
+				gstate_c_dirty(dirtyRequiresRecheck);
+				dirtyRequiresRecheck = 0;
 				lastPipeline_ = pipeline;
 			}
 
@@ -573,22 +568,22 @@ void DrawEngineVulkan::Flush() {
 		}
 	}
 
-	ResetAfterDrawInline();
+	draw_engine_drawn(this);
 
 	fbm_color_updated(framebufferManager_, gstate_c.skipDrawReason);
 
 }
 
 void DrawEngineVulkan::ResetAfterSkippedDraw() {
-	index_gen_setup(&indexGen_, indexGen_.base);
-	numDecodedVerts_ = 0;
-	numDrawVerts_ = 0;
-	numDrawInds_ = 0;
-	vertexCountInDrawCalls_ = 0;
-	expandedVertsInDrawCalls_ = 0;
-	numVertsToDecode_ = 0;
-	decodeIndsCounter_ = 0;
-	decodeVertsCounter_ = 0;
+	index_gen_setup(&indexGen, indexGen.base);
+	numDecodedVerts = 0;
+	numDrawVerts = 0;
+	numDrawInds = 0;
+	vertexCountInDrawCalls = 0;
+	expandedVertsInDrawCalls = 0;
+	numVertsToDecode = 0;
+	decodeIndsCounter = 0;
+	decodeVertsCounter = 0;
 	gstate_c.vertexFullAlpha = true;
 }
 
@@ -662,7 +657,7 @@ void DrawEngineVulkan::RecordMotion(bool hardware, const void *positions, u32 st
 	desc.scissor[2] = dynState_.scissor.width;
 	desc.scissor[3] = dynState_.scissor.height;
 	uint64_t signature = tu_hash_init();
-	signature = tu_hash(signature, dec_->fmt_);
+	signature = tu_hash(signature, decoder->fmt_);
 	signature = tu_hash(signature, (u32)key.topology | (hardware ? 0x100 : 0) | (gstate_is_mode_through() ? 0x200 : 0));
 	signature = tu_hash(signature, vertexCount);
 	signature = tu_hash(signature, indexCount);

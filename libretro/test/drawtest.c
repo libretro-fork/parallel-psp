@@ -76,12 +76,12 @@ bool HasVideoMemory(u32 address, u32 size) { return false; }
 void gpu_write_color(u32 address, int size) { }
 bool tu_active(void) { return false; }
 bool tu_resolve(uint32_t fb_address, int scale, int src_x, int src_y, int width, int height, tu_frame_t *out) { return false; }
-void texture_cache_forget_last(struct TextureCacheCommon *cache) { }
-void texture_cache_framebuffer(struct TextureCacheCommon *cache, VirtualFramebuffer *framebuffer, FramebufferNotification msg) { notified[msg]++; }
-void draw_engine_flush_depth(struct DrawEngineCommon *engine) { }
-bool draw_engine_pending(const struct DrawEngineCommon *engine) { return false; }
-void draw_engine_flush(struct DrawEngineCommon *engine) { }
-void draw_engine_motion_vectors(struct DrawEngineCommon *engine, DrawFramebuffer *fbo, const struct tu_frame *frame) { }
+void texture_cache_forget_last(struct texture_cache *cache) { }
+void texture_cache_framebuffer(struct texture_cache *cache, VirtualFramebuffer *framebuffer, FramebufferNotification msg) { notified[msg]++; }
+void draw_engine_flush_depth(struct draw_engine *engine) { }
+bool draw_engine_pending(const struct draw_engine *engine) { return false; }
+void draw_engine_flush(struct draw_engine *engine) { }
+void draw_engine_motion_vectors(struct draw_engine *engine, DrawFramebuffer *fbo, const struct tu_frame *frame) { }
 
 typedef struct counted_pipeline
 {

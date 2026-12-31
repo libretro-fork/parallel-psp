@@ -56,16 +56,14 @@ GPU_Vulkan::GPU_Vulkan(GraphicsContext *gfxCtx, DrawContext *draw)
 	textureCache_ = textureCacheVulkan_;
 	shaderManager_ = shaderManagerVulkan_;
 
-	drawEngine_.SetGPUCommon(this);
 	drawEngine_.SetTextureCache(textureCacheVulkan_);
 	drawEngine_.SetFramebufferManager(framebufferManager_);
 	drawEngine_.SetShaderManager(shaderManagerVulkan_);
 	drawEngine_.SetPipelineManager(pipelineManager_);
-	drawEngine_.Init();
+	draw_engine_config_changed(&drawEngine_);
 	framebufferManager_->textureCache = textureCacheVulkan_;
 	framebufferManager_->drawEngine = &drawEngine_;
-	textureCacheVulkan_->SetFramebufferManager(framebufferManager_);
-	textureCacheVulkan_->SetShaderManager(shaderManagerVulkan_);
+	textureCacheVulkan_->framebuffers = framebufferManager_;
 	textureCacheVulkan_->SetDrawEngine(&drawEngine_);
 
 	// Sanity check gstate
@@ -73,7 +71,7 @@ GPU_Vulkan::GPU_Vulkan(GraphicsContext *gfxCtx, DrawContext *draw)
 		ERROR_LOG(Log::G3D, "gstate has drifted out of sync!");
 	}
 
-	textureCache_->NotifyConfigChanged();
+	texture_cache_config_changed(textureCache_);
 
 	drawEngine_.InitDeviceObjects();  // Creates important things like the pipeline layout. Required for loading the disk cache.
 
@@ -217,7 +215,7 @@ void GPU_Vulkan::BeginHostFrame() {
 	GPUCommonHW::BeginHostFrame();
 
 	drawEngine_.BeginFrame();
-	textureCache_->StartFrame();
+	texture_cache_start_frame(textureCache_);
 
 	VulkanContext *vulkan = (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT);
 	int curFrame = vulkan->GetCurFrame();

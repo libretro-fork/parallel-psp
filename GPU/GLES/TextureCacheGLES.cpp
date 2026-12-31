@@ -17,10 +17,9 @@
 
 #include <cstring>
 
-#include <encodings/xxh3.h>
-#include <encodings/xxh32.h>
 #include "Common/Common.h"
 #include "Common/Data/Convert/ColorConv.h"
+#include "Common/MemoryUtil.h"
 #include "Common/System/OSD.h"
 #include "Common/GPU/OpenGL/GLRenderManager.h"
 
@@ -35,36 +34,33 @@
 #include "GPU/Common/DrawEngineCommon.h"
 
 TextureCacheGLES::TextureCacheGLES(DrawContext *draw, draw2d_t *draw2D)
-	: TextureCacheCommon(draw, draw2D) {
-	render_ = (GLRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
+	: TextureCacheClass(TextureCacheOps<TextureCacheGLES>::Table(), draw, draw2D) {
+	reverseColors = true;
+	render_ = (GLRenderManager *)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER);
 }
 
 TextureCacheGLES::~TextureCacheGLES() {
-	Clear(true);
+	texture_cache_clear(this, true);
 	// Clear() left the single-level ones in the holder.
 	if (render_)
 		recycled_.DropAll([this](GLRTexture *gone) { render_->DeleteTexture(gone); });
 }
 
-void TextureCacheGLES::ReleaseTexture(TexCacheEntry *entry, bool delete_them) {
-	// Delete even when !delete_them (device lost): the GLRTexture is a heap object that only the deleter
+void TextureCacheGLES::ReleaseTexture(TexCacheEntry *entry, bool reuse) {
+	// Delete even when !reuse (device lost): the GLRTexture is a heap object that only the deleter
 	// frees, and the deleter skips the GL calls itself once the context is gone.
-	if (entry->textureName && render_) {
-		GLRTexture *tex = entry->textureName;
+	if (entry->texture && render_) {
+		GLRTexture *tex = (GLRTexture *)entry->texture;
 		// One with a single level is kept to be uploaded into again: see TextureRecycler.h. Its
 		// GL object is specified anew by the upload. With mip levels, how many of them the next
 		// texture loads would have to match as well, so those go.
-		if (delete_them && tex->numMips == 1 && tex->target == GL_TEXTURE_2D) {
+		if (reuse && tex->numMips == 1 && tex->target == GL_TEXTURE_2D) {
 			recycled_.Put(tex, tex->w * tex->h * 4, [this](GLRTexture *gone) { render_->DeleteTexture(gone); });
 		} else {
 			render_->DeleteTexture(tex);
 		}
 	}
-	entry->textureName = nullptr;
-}
-
-void TextureCacheGLES::Clear(bool delete_them) {
-	TextureCacheCommon::Clear(delete_them);
+	entry->texture = nullptr;
 }
 
 static DataFormat getClutDestFormat(GEPaletteFormat format) {
@@ -106,80 +102,11 @@ void TextureCacheGLES::ApplySamplerByKey(const SamplerCacheKey &key) {
 	}
 
 	// 1.0 means no anisotropic filtering. The queue runner clamps to the device maximum.
-	float aniso = key.aniso ? (float)(1 << g_Config.iAnisotropyLevel) : 1.0f;
-	int minKey = ((int)key.mipEnable << 2) | ((int)key.mipFilt << 1) | ((int)key.minFilt);
+	float aniso = (key.flags & SAMPLER_ANISO) ? (float)(1 << g_Config.iAnisotropyLevel) : 1.0f;
+	int minKey = (((key.flags & SAMPLER_MIP_ENABLE) != 0) << 2) | (((key.flags & SAMPLER_MIP_LINEAR) != 0) << 1) | (((key.flags & SAMPLER_MIN_LINEAR) != 0));
 	render_->SetTextureSampler(0,
-		key.sClamp ? GL_CLAMP_TO_EDGE : GL_REPEAT, key.tClamp ? GL_CLAMP_TO_EDGE : GL_REPEAT,
-		key.magFilt ? GL_LINEAR : GL_NEAREST, MinFiltGL[minKey], aniso);
-}
-
-static void ConvertColors(void *dstBuf, const void *srcBuf, DataFormat dstFmt, int numPixels) {
-	const u32 *src = (const u32 *)srcBuf;
-	u32 *dst = (u32 *)dstBuf;
-	switch (dstFmt) {
-	case DATA_FORMAT_R4G4B4A4_UNORM_PACK16:
-		ConvertRGBA4444ToABGR4444((u16 *)dst, (const u16 *)src, numPixels);
-		break;
-	// Final Fantasy 2 uses this heavily in animated textures.
-	case DATA_FORMAT_R5G5B5A1_UNORM_PACK16:
-		ConvertRGBA5551ToABGR1555((u16 *)dst, (const u16 *)src, numPixels);
-		break;
-	case DATA_FORMAT_R5G6B5_UNORM_PACK16:
-		ConvertRGB565ToBGR565((u16 *)dst, (const u16 *)src, numPixels);
-		break;
-	default:
-		// No need to convert RGBA8888, right order already
-		if (dst != src)
-			memcpy(dst, src, numPixels * sizeof(u32));
-		break;
-	}
-}
-
-// TODO: This is almost the same as the Common one, just with some extra color conversion. Should merge.
-void TextureCacheGLES::UpdateCurrentClut(GEPaletteFormat clutFormat, u32 clutBase, bool clutIndexIsSimple) {
-	const u32 clutBaseBytes = clutFormat == GE_CMODE_32BIT_ABGR8888 ? (clutBase * sizeof(u32)) : (clutBase * sizeof(u16));
-	// Technically, these extra bytes weren't loaded, but hopefully it was loaded earlier.
-	// If not, we're going to hash random data, which hopefully doesn't cause a performance issue.
-	//
-	// TODO: Actually, this seems like a hack.  The game can upload part of a CLUT and reference other data.
-	// clutTotalBytes_ is the last amount uploaded.  We should hash clutMaxBytes_, but this will often hash
-	// unrelated old entries for small palettes.
-	// Adding clutBaseBytes may just be mitigating this for some usage patterns.
-	const u32 clutExtendedBytes = std::min(clutTotalBytes_ + clutBaseBytes, clutMaxBytes_);
-
-	if (texture_replacer_enabled(replacer_))
-		clutHash_ = xxh32((const char *)clutBufRaw_, clutExtendedBytes, 0xC0108888);
-	else
-		clutHash_ = xxh3_64((const char *)clutBufRaw_, clutExtendedBytes, 0) & 0xFFFFFFFF;
-
-	// Avoid a copy when we don't need to convert colors.
-	if (clutFormat != GE_CMODE_32BIT_ABGR8888) {
-		const int numColors = clutFormat == GE_CMODE_32BIT_ABGR8888 ? (clutMaxBytes_ / sizeof(u32)) : (clutMaxBytes_ / sizeof(u16));
-		ConvertColors(clutBufConverted_, clutBufRaw_, getClutDestFormat(clutFormat), numColors);
-		clutBuf_ = clutBufConverted_;
-	} else {
-		clutBuf_ = clutBufRaw_;
-	}
-
-	// Special optimization: fonts typically draw clut4 with just alpha values in a single color.
-	bool alphaLinear = false;
-	u16 alphaLinearColor = 0;
-	if (clutFormat == GE_CMODE_16BIT_ABGR4444 && clutIndexIsSimple) {
-		const u16 *clut = (const u16 *)(clutBuf_);
-		alphaLinear = true;
-		alphaLinearColor = clut[15] & 0xFFF0;
-		for (int i = 0; i < 16; ++i) {
-			u16 step = alphaLinearColor | i;
-			if (clut[i] != step) {
-				alphaLinear = false;
-				break;
-			}
-		}
-	}
-	clutProperties_.clutAlphaLinear = alphaLinear;
-	clutProperties_.clutAlphaLinearColor = alphaLinearColor;
-
-	clutLastFormat_ = gstate.clutformat;
+		(key.flags & SAMPLER_CLAMP_S) ? GL_CLAMP_TO_EDGE : GL_REPEAT, (key.flags & SAMPLER_CLAMP_T) ? GL_CLAMP_TO_EDGE : GL_REPEAT,
+		(key.flags & SAMPLER_MAG_LINEAR) ? GL_LINEAR : GL_NEAREST, MinFiltGL[minKey], aniso);
 }
 
 void TextureCacheGLES::BindTexture(TexCacheEntry *entry) {
@@ -188,9 +115,9 @@ void TextureCacheGLES::BindTexture(TexCacheEntry *entry) {
 		lastBoundTexture_ = nullptr;
 		return;
 	}
-	if (entry->textureName != lastBoundTexture_) {
-		render_->BindTexture(0, entry->textureName);
-		lastBoundTexture_ = entry->textureName;
+	if (entry->texture != lastBoundTexture_) {
+		render_->BindTexture(0, (GLRTexture *)entry->texture);
+		lastBoundTexture_ = (GLRTexture *)entry->texture;
 	}
 }
 
@@ -200,14 +127,14 @@ void TextureCacheGLES::Unbind() {
 }
 
 void TextureCacheGLES::BindAsClutTexture(DrawTexture *tex, bool smooth) {
-	GLRTexture *glrTex = (GLRTexture *)draw_native_of(draw_, DRAW_NATIVE_TEXTURE_VIEW, tex);
+	GLRTexture *glrTex = (GLRTexture *)draw_native_of(draw, DRAW_NATIVE_TEXTURE_VIEW, tex);
 	render_->BindTexture(TEX_SLOT_CLUT, glrTex);
 	render_->SetTextureSampler(TEX_SLOT_CLUT, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE, smooth ? GL_LINEAR : GL_NEAREST, smooth ? GL_LINEAR : GL_NEAREST, 0.0f);
 }
 
 void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
-	BuildTexturePlan plan;
-	if (!PrepareBuildTexture(plan, entry)) {
+	BuildTexturePlan plan{};
+	if (!texture_cache_prepare_build(this, &plan, entry)) {
 		// We're screwed?
 		return;
 	}
@@ -225,7 +152,7 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 	if (plan.doReplace) {
 		tw = plan.replaced->levels[plan.baseLevelSrc].full_width;
 		th = plan.replaced->levels[plan.baseLevelSrc].full_height;
-		dstFmt = ReplacedDataFormat(plan.replaced);
+		dstFmt = texture_replaced_format(plan.replaced);
 	} else if (plan.scaleFactor > 1) {
 		dstFmt = DATA_FORMAT_R8G8B8A8_UNORM;
 	} else if (plan.decodeToClut8) {
@@ -237,20 +164,20 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 		if (plan.levelsToCreate == 1) {
 			kept = recycled_.Take([&](const GLRTexture *tex) { return tex->w == tw && tex->h == th; });
 		}
-		entry->textureName = kept ? kept : render_->CreateTexture(GL_TEXTURE_2D, tw, th, 1, plan.levelsToCreate);
+		entry->texture = kept ? kept : render_->CreateTexture(GL_TEXTURE_2D, tw, th, 1, plan.levelsToCreate);
 	} else {
-		_dbg_assert_(draw_->caps.texture3DSupported);
-		entry->textureName = render_->CreateTexture(GL_TEXTURE_3D, tw, th, plan.depth, 1);
+		_dbg_assert_(draw->caps.texture3DSupported);
+		entry->texture = render_->CreateTexture(GL_TEXTURE_3D, tw, th, plan.depth, 1);
 		// Set this together with creating the texture - it has to match the target of the object we
 		// just created even if we bail out below, or the shader gets generated with a 2D sampler
 		// for a 3D texture.
-		entry->status |= TexStatus::IS_3D;
+		entry->status |= TEX_STATUS_IS_3D;
 	}
 
 	// Apply some additional compatibility checks.
 	if (plan.levelsToLoad > 1) {
 		// Avoid PowerVR driver bug
-		if (plan.w > 1 && plan.h > 1 && !(plan.h > plan.w && (draw_->bugs & GPU_BUG_PVR_GENMIPMAP_HEIGHT_GREATER))) {  // Really! only seems to fail if height > width
+		if (plan.w > 1 && plan.h > 1 && !(plan.h > plan.w && (draw->bugs & GPU_BUG_PVR_GENMIPMAP_HEIGHT_GREATER))) {  // Really! only seems to fail if height > width
 			// It's ok to generate mipmaps beyond the loaded levels.
 		} else {
 			plan.levelsToCreate = plan.levelsToLoad;
@@ -264,7 +191,7 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 			// on this hardware (strict OpenGL rules).
 			plan.levelsToCreate = 1;
 			plan.levelsToLoad = 1;
-			entry->status |= TexStatus::NO_MIPS;
+			entry->status |= TEX_STATUS_NO_MIPS;
 		}
 	}
 
@@ -274,7 +201,7 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 
 			int mipWidth;
 			int mipHeight;
-			plan.GetMipSize(i, &mipWidth, &mipHeight);
+			texture_plan_level_size(&plan, i, &mipWidth, &mipHeight);
 
 			u8 *data = nullptr;
 			int stride = 0;
@@ -284,12 +211,12 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 
 			if (plan.doReplace) {
 				int blockSize = 0;
-				if (DataFormatIsBlockCompressed(ReplacedDataFormat(plan.replaced), &blockSize)) {
+				if (DataFormatIsBlockCompressed(texture_replaced_format(plan.replaced), &blockSize)) {
 					stride = mipWidth * 4;
 					dataSize = plan.replaced->levels[i].full_size;
 					bc = true;
 				} else {
-					int bpp = (int)DataFormatSizeInBytes(ReplacedDataFormat(plan.replaced));
+					int bpp = (int)DataFormatSizeInBytes(texture_replaced_format(plan.replaced));
 					stride = mipWidth * bpp;
 					dataSize = stride * mipHeight;
 				}
@@ -316,15 +243,15 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 				return;
 			}
 
-			LoadTextureLevel(*entry, data, dataSize, stride, plan, srcLevel, dstFmt, TexDecodeFlags::REVERSE_COLORS);
+			texture_cache_load_level(this, entry, data, stride, &plan, srcLevel, dstFmt, TEX_DECODE_REVERSE_COLORS);
 
 			// NOTE: TextureImage takes ownership of data, so we don't free it afterwards.
-			render_->TextureImage(entry->textureName, i, mipWidth, mipHeight, 1, dstFmt, data, allocType);
+			render_->TextureImage((GLRTexture *)entry->texture, i, mipWidth, mipHeight, 1, dstFmt, data, allocType);
 		}
 
 		bool genMips = plan.levelsToCreate > plan.levelsToLoad;
 
-		render_->FinalizeTexture(entry->textureName, plan.levelsToLoad, genMips);
+		render_->FinalizeTexture((GLRTexture *)entry->texture, plan.levelsToLoad, genMips);
 	} else {
 		int bpp = (int)DataFormatSizeInBytes(dstFmt);
 		int stride = bpp * (plan.w * plan.scaleFactor);
@@ -346,17 +273,17 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 		u8 *p = data;
 
 		for (int i = 0; i < plan.depth; i++) {
-			LoadTextureLevel(*entry, p, dataSize, stride, plan, i, dstFmt, TexDecodeFlags::REVERSE_COLORS);
+			texture_cache_load_level(this, entry, p, stride, &plan, i, dstFmt, TEX_DECODE_REVERSE_COLORS);
 			p += levelStride;
 		}
 
-		render_->TextureImage(entry->textureName, 0, plan.w * plan.scaleFactor, plan.h * plan.scaleFactor, plan.depth, dstFmt, data, allocType);
+		render_->TextureImage((GLRTexture *)entry->texture, 0, plan.w * plan.scaleFactor, plan.h * plan.scaleFactor, plan.depth, dstFmt, data, allocType);
 
-		render_->FinalizeTexture(entry->textureName, 1, false);
+		render_->FinalizeTexture((GLRTexture *)entry->texture, 1, false);
 	}
 
 	if (plan.doReplace) {
-		entry->SetAlphaStatus(plan.replaced->solid ? TextureAlpha::Solid : TextureAlpha::Any);
+		tex_entry_set_solid(entry, plan.replaced->solid);
 	}
 }
 
@@ -382,28 +309,24 @@ DataFormat TextureCacheGLES::GetDestFormat(GETextureFormat format, GEPaletteForm
 	}
 }
 
-void TextureCacheGLES::StartFrame() {
-	TextureCacheCommon::StartFrame();
+void TextureCacheGLES::OnStartFrame() {
 	recycled_.NextFrame();
 	recycled_.DropOlderThan(recycled_.Frame() - recycled_.KEEP_FRAMES, [this](GLRTexture *gone) { render_->DeleteTexture(gone); });
 }
 
-void TextureCacheGLES::DeviceLost() {
-	TextureCacheCommon::DeviceLost();
+void TextureCacheGLES::OnDeviceLost() {
 	if (recycled_.Asked() > 0)
 		INFO_LOG(Log::G3D, "%d single-level textures built, %d of them into the texture of a dropped one", recycled_.Asked(), recycled_.Taken());
 	if (render_)
 		recycled_.DropAll([this](GLRTexture *gone) { render_->DeleteTexture(gone); });
-	draw_ = nullptr;
 	render_ = nullptr;
 }
 
-void TextureCacheGLES::DeviceRestore(DrawContext *draw) {
-	TextureCacheCommon::DeviceRestore(draw);
-	render_ = (GLRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
+void TextureCacheGLES::OnDeviceRestore() {
+	render_ = (GLRenderManager *)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER);
 }
 
-void *TextureCacheGLES::GetNativeTextureView(const TexCacheEntry *entry, bool flat) const {
-	GLRTexture *tex = entry->textureName;
+void *TextureCacheGLES::GetNativeTextureView(const TexCacheEntry *entry) const {
+	GLRTexture *tex = (GLRTexture *)entry->texture;
 	return (void *)tex;
 }

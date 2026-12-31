@@ -107,7 +107,7 @@ SOURCES_C += \
 
 SOURCES_CXX += \
 	$(GPUCOMMONDIR)/Draw2D.c \
-	$(GPUCOMMONDIR)/DrawEngineCommon.cpp \
+	$(GPUCOMMONDIR)/DrawEngineCommon.c \
 	$(GPUCOMMONDIR)/SplineCommon.c \
 	$(GPUCOMMONDIR)/FramebufferManagerCommon.c \
 	$(GPUCOMMONDIR)/PresentationCommon.c \
@@ -121,7 +121,7 @@ SOURCES_CXX += \
 	$(GPUCOMMONDIR)/TexturePack.c \
 	$(GPUCOMMONDIR)/Ktx2.cpp \
 	$(GPUDIR)/Debugger/Playback.c \
-	$(GPUDIR)/Common/TextureCacheCommon.cpp \
+	$(GPUDIR)/Common/TextureCacheCommon.c \
 	$(GPUDIR)/Common/TextureScaler.c \
 	$(GPUDIR)/Common/SoftwareTransformCommon.c \
 	$(GPUDIR)/Common/DepthBufferCommon.c \

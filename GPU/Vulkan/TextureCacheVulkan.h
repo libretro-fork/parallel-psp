@@ -21,7 +21,7 @@
 #include "GPU/Common/TextureRecycler.h"
 #include "GPU/GPUState.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
-#include "GPU/Common/TextureCacheCommon.h"
+#include "GPU/Common/TextureCacheClass.h"
 #include "GPU/Common/TextureShaderCommon.h"
 #include "GPU/Vulkan/VulkanUtil.h"
 
@@ -32,7 +32,6 @@ class ShaderManagerVulkan;
 class DrawEngineVulkan;
 
 class VulkanContext;
-class VulkanTexture;
 class StringWriter;
 
 class SamplerCache {
@@ -46,48 +45,40 @@ public:
 	void DeviceLost();
 	void DeviceRestore(VulkanContext *vulkan);
 
-
-private:
 	VulkanContext *vulkan_;
 	DenseHashMap<SamplerCacheKey, VkSampler> cache_;
 };
 
-class TextureCacheVulkan : public TextureCacheCommon {
+class TextureCacheVulkan : public TextureCacheClass {
 public:
 	TextureCacheVulkan(DrawContext *draw, draw2d_t *draw2D, VulkanContext *vulkan);
 	~TextureCacheVulkan();
 
-	void StartFrame() override;
+	void OnStartFrame();
 
-	void DeviceLost() override;
-	void DeviceRestore(DrawContext *draw) override;
+	void OnDeviceLost();
+	void OnDeviceRestore();
 
 	void SetDrawEngine(DrawEngineVulkan *td) {
 		drawEngine_ = td;
 	}
 
-	void ForgetLastTexture() override {}
-	void NotifyConfigChanged() override;
+	void OnConfigChanged();
 
 	void GetVulkanHandles(VkImageView &imageView, VkSampler &sampler) {
 		imageView = imageView_;
 		sampler = curSampler_;
 	}
 
+	void *GetNativeTextureView(const TexCacheEntry *entry) const;
 
+	void BindTexture(TexCacheEntry *entry);
+	void Unbind();
+	void ReleaseTexture(TexCacheEntry *entry, bool reuse);
+	void BindAsClutTexture(DrawTexture *tex, bool smooth);
+	void ApplySamplerByKey(const SamplerCacheKey &key);
+	void BoundFramebufferTexture();
 
-
-	void *GetNativeTextureView(const TexCacheEntry *entry, bool flat) const override;
-
-protected:
-	void BindTexture(TexCacheEntry *entry) override;
-	void Unbind() override;
-	void ReleaseTexture(TexCacheEntry *entry, bool delete_them) override;
-	void BindAsClutTexture(DrawTexture *tex, bool smooth) override;
-	void ApplySamplerByKey(const SamplerCacheKey &key) override;
-	void BoundFramebufferTexture() override;
-
-private:
 	enum class TextureScalePipelineType {
 		NONE,
 		SINGLE_PASS,
@@ -115,10 +106,9 @@ private:
 	TextureRecycler<VulkanTexture> recycled_;
 	void RecycleTexture(VulkanTexture *tex);
 
-	void LoadVulkanTextureLevel(TexCacheEntry &entry, uint8_t *writePtr, int rowPitch,  int level, int scaleFactor, VkFormat dstFmt);
 	static VkFormat GetDestFormat(GETextureFormat format, GEPaletteFormat clutFormat) ;
 
-	void BuildTexture(TexCacheEntry *const entry) override;
+	void BuildTexture(TexCacheEntry *const entry);
 
 	void CompileScalingShader();
 	bool CompileMultipassShader(VulkanContext *vulkan, const texture_shader_t &shaderInfo, std::string *error);

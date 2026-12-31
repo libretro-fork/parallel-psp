@@ -136,7 +136,7 @@ const CommonCommandTableEntry commonCommandTable[] = {
 
 	{ GE_CMD_TEXMAPMODE, FLAG_FLUSHBEFOREONCHANGE, DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE },
 
-	// These are read on every SubmitPrim, no need for dirtying or flushing.
+	// These are read on every draw, no need for dirtying or flushing.
 	{ GE_CMD_TEXSCALEU },
 	{ GE_CMD_TEXSCALEV },
 	{ GE_CMD_TEXOFFSETU },
@@ -400,7 +400,8 @@ GPUCommonHW::~GPUCommonHW() {
 	// Delete the various common managers.
 	fbm_destroy_all(framebufferManager_);
 	fbm_destroy(framebufferManager_);
-	delete textureCache_;
+	if (textureCache_)
+		textureCache_->ops->destroy(textureCache_);
 	if (shaderManager_) {
 		shaderManager_->ClearShaders();
 		delete shaderManager_;
@@ -413,8 +414,8 @@ void GPUCommonHW::CheckConfigChanged() {
 	if (configChanged_) {
 		ClearCacheNextFrame();
 		gstate_c_set_use_flags(CheckGPUFeatures());
-		drawEngineCommon_->NotifyConfigChanged();
-		textureCache_->NotifyConfigChanged();
+		draw_engine_config_changed(drawEngineCommon_);
+		texture_cache_config_changed(textureCache_);
 		configChanged_ = false;
 	}
 }
@@ -437,10 +438,9 @@ void GPUCommonHW::CheckRenderResized() {
 void GPUCommonHW::DeviceLost() {
 	fbm_device_lost(framebufferManager_);
 	draw_ = nullptr;
-	textureCache_->Clear(false);
-	textureCache_->DeviceLost();
+	texture_cache_device_lost(textureCache_);
 	shaderManager_->DeviceLost();
-	drawEngineCommon_->DeviceLost();
+	draw_engine_device_lost(drawEngineCommon_);
 }
 
 // Call at the start of the GPU implementation's DeviceRestore
@@ -454,9 +454,9 @@ void GPUCommonHW::DeviceRestore(DrawContext *draw) {
 	displayResized_ = true;  // re-check display bounds.
 	renderResized_ = true;
 	fbm_device_restore(framebufferManager_, draw_);
-	textureCache_->DeviceRestore(draw_);
+	texture_cache_device_restore(textureCache_, draw_);
 	shaderManager_->DeviceRestore(draw_);
-	drawEngineCommon_->DeviceRestore(draw_);
+	draw_engine_device_restore(drawEngineCommon_, draw_);
 
 
 	gstate_c_set_use_flags(CheckGPUFeatures());
@@ -495,7 +495,7 @@ void GPUCommonHW::SetDisplayFramebuffer(u32 framebuf, u32 stride, GEBufferFormat
 void GPUCommonHW::CheckFlushOp(int cmd, u32 diff) {
 	const u8 cmdFlags = cmdInfo_[cmd].flags;
 	if (diff && (cmdFlags & FLAG_FLUSHBEFOREONCHANGE)) {
-		drawEngineCommon_->Flush();
+		draw_engine_flush(drawEngineCommon_);
 	}
 }
 
@@ -504,9 +504,9 @@ void GPUCommonHW::PreExecuteOp(u32 op, u32 diff) {
 }
 
 void GPUCommonHW::PrepareCopyDisplayToOutput() {
-	drawEngineCommon_->FlushQueuedDepth();
+	draw_engine_flush_depth(drawEngineCommon_);
 	// Flush anything left over.
-	drawEngineCommon_->Flush();
+	draw_engine_flush(drawEngineCommon_);
 
 	// after this, render pass is active.
 	fbm_prepare_display(framebufferManager_, curFramebufferDirty_);
@@ -527,7 +527,7 @@ void GPUCommonHW::DoState(PointerWrap *p) {
 	// TODO: Some of these things may not be necessary.
 	// None of these are necessary when saving.
 	if (state_loading(p)) {
-		textureCache_->Clear(true);
+		texture_cache_clear(textureCache_, true);
 
 		gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 		fbm_destroy_all(framebufferManager_);
@@ -568,7 +568,7 @@ void GPUCommonHW::SetLostFramebuffers(const std::vector<DrawnFramebuffer> &drawn
 }
 
 void GPUCommonHW::ClearCacheNextFrame() {
-	textureCache_->ClearNextFrame();
+	textureCache_->clearNextFrame = true;
 }
 
 // Needs to be called on GPU thread, not reporting thread.
@@ -707,9 +707,7 @@ void GPUCommonHW::CheckDepthUsage(VirtualFramebuffer *vfb) {
 
 void GPUCommonHW::InvalidateCache(u32 addr, int size, GPUInvalidationType type) {
 	if (size > 0)
-		textureCache_->Invalidate(addr, size, type);
-	else
-		textureCache_->InvalidateAll(type);
+		texture_cache_invalidate(textureCache_, addr, size, type);
 
 	if (type != GPU_INVALIDATE_ALL && fbm_may_intersect(framebufferManager_, addr)) {
 		// Vempire invalidates (with writeback) after drawing, but before blitting.
@@ -781,7 +779,7 @@ void GPUCommonHW::FastRunLoop(DisplayList &list) {
 		} else {
 			uint64_t flags = info.flags;
 			if (flags & FLAG_FLUSHBEFOREONCHANGE) {
-				drawEngineCommon_->Flush();
+				draw_engine_flush(drawEngineCommon_);
 			}
 			gstate.cmdmem[cmd] = op;
 			if (flags & (FLAG_EXECUTE | FLAG_EXECUTEONCHANGE)) {
@@ -872,7 +870,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	}
 
 	if (changed) {
-		drawEngineCommon_->FlushQueuedDepth();
+		draw_engine_flush_depth(drawEngineCommon_);
 	}
 
 	if (gstate_c.dirty & DIRTY_VERTEXSHADER_STATE) {
@@ -914,7 +912,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	int cullMode = gstate_cull_mode();
 
 	uint32_t vertTypeID = GetVertTypeID(vertexType, gstate_uv_gen_mode());
-	VertexDecoder *decoder = drawEngineCommon_->GetVertexDecoder(vertTypeID);
+	VertexDecoder *decoder = draw_engine_decoder(drawEngineCommon_, vertTypeID);
 
 	// This is the check from #21678 for Evangelion JO.
 	// TODO: Make this less specific.
@@ -975,13 +973,13 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	// Cuts down on checking, while not losing that much efficiency.
 	bool onePassed = false;
 	if (passCulling) {
-		if (!drawEngineCommon_->SubmitPrim(verts, inds, prim, count, decoder, vertTypeID, true, &bytesRead, flags)) {
+		if (!draw_engine_submit(drawEngineCommon_, verts, inds, prim, count, decoder, vertTypeID, true, &bytesRead, flags)) {
 			canExtend = false;
 		}
 		// onePassed = true;
 	} else {
 		// Still need to advance bytesRead.
-		drawEngineCommon_->SkipPrim(prim, count, decoder, &bytesRead);
+		draw_engine_skip(drawEngineCommon_, prim, count, decoder, &bytesRead);
 		canExtend = false;
 	}
 
@@ -1019,7 +1017,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 				// Non-indexed draws can be cheaply merged if vertexAddr hasn't changed, that means the vertices
 				// are consecutive in memory. We also ignore culling here which is not ideal.
 				_dbg_assert_((vertexType & GE_VTYPE_IDX_MASK) == GE_VTYPE_IDX_NONE);
-				int commandsExecuted = drawEngineCommon_->ExtendNonIndexedPrim(src, stall, decoder, vertTypeID, clockwise, &bytesRead, isTriangle, flags);
+				int commandsExecuted = draw_engine_extend(drawEngineCommon_, src, stall, decoder, clockwise, &bytesRead, isTriangle, flags);
 				if (!commandsExecuted) {
 					goto bail;
 				}
@@ -1058,14 +1056,14 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 				if (vertexType & GE_VTYPE_THROUGH_MASK) {
 					cyclesExecuted += EstimateFillCycles(newPrim, verts, inds, count, decoder, vertexType);
 				}
-				if (!drawEngineCommon_->SubmitPrim(verts, inds, newPrim, count, decoder, vertTypeID, clockwise, &bytesRead, flags)) {
+				if (!draw_engine_submit(drawEngineCommon_, verts, inds, newPrim, count, decoder, vertTypeID, clockwise, &bytesRead, flags)) {
 					canExtend = false;
 				}
 				// As soon as one passes, assume we don't need to check the rest of this batch.
 				// onePassed = true;
 			} else {
 				// Still need to advance bytesRead.
-				drawEngineCommon_->SkipPrim(newPrim, count, decoder, &bytesRead);
+				draw_engine_skip(drawEngineCommon_, newPrim, count, decoder, &bytesRead);
 				canExtend = false;
 			}
 			gstate_c_advance_verts(vertexType, count, bytesRead);
@@ -1079,11 +1077,11 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 			if (diff) {
 				if (diff & vtypeCheckMask)
 					goto bail;
-				drawEngineCommon_->FlushSkin();
+				draw_engine_flush_skin(drawEngineCommon_);
 				canExtend = false;  // TODO: Might support extending between some vertex types in the future.
 				vertexType = (GEVertexType)(data);
 				vertTypeID = GetVertTypeID(vertexType, gstate_uv_gen_mode());
-				decoder = drawEngineCommon_->GetVertexDecoder(vertTypeID);
+				decoder = draw_engine_decoder(drawEngineCommon_, vertTypeID);
 			}
 			break;
 		}
@@ -1161,7 +1159,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 				(ReadUnchecked_U32(target + 12 * 4) >> 24) == GE_CMD_RET &&
 				(target > currentList->stall || target + 12 * 4 < currentList->stall) &&
 				(gstate.boneMatrixNumber & 0x00FFFFFF) <= 96 - 12) {
-				drawEngineCommon_->FlushSkin();
+				draw_engine_flush_skin(drawEngineCommon_);
 				canExtend = false;
 				FastLoadBoneMatrix(target);
 			} else {
@@ -1185,7 +1183,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	}
 
 bail:
-	drawEngineCommon_->FlushSkin();
+	draw_engine_flush_skin(drawEngineCommon_);
 	gstate.cmdmem[GE_CMD_VERTEXTYPE] = vertexType;
 	const int cmdCount = src - start;
 	// Skip over the commands we just read out manually.
@@ -1195,7 +1193,7 @@ bail:
 		// flush back cull mode
 		if (cullMode != gstate_cull_mode()) {
 			// We rewrote everything to the old cull mode, so flush first.
-			drawEngineCommon_->Flush();
+			draw_engine_flush(drawEngineCommon_);
 
 			// Now update things for next time.
 			gstate.cmdmem[GE_CMD_CULL] ^= 1;
@@ -1221,7 +1219,7 @@ void GPUCommonHW::Execute_Bezier(u32 op, u32 diff) {
 	bool changed;
 	VirtualFramebuffer *vfb = fbm_set_render_target(framebufferManager_, gstate_c_is_dirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
 	if (changed) {
-		drawEngineCommon_->FlushQueuedDepth();
+		draw_engine_flush_depth(drawEngineCommon_);
 	}
 	if (gstate_c.skipDrawReason & (SKIPDRAW_SKIPFRAME | SKIPDRAW_NON_DISPLAYED_FB)) {
 		// TODO: Should this eat some cycles?  Probably yes.  Not sure if important.
@@ -1252,7 +1250,7 @@ void GPUCommonHW::Execute_Bezier(u32 op, u32 diff) {
 
 	// Can't flush after setting gstate_c.submitType below since it'll be a mess - it must be done already.
 	if (flushOnParams_)
-		drawEngineCommon_->Flush();
+		draw_engine_flush(drawEngineCommon_);
 
 	curve_t curve;
 	curve_init(&curve, op, false);
@@ -1264,12 +1262,12 @@ void GPUCommonHW::Execute_Bezier(u32 op, u32 diff) {
 	gstate_c.submitType = SUBMIT_BEZIER;
 
 	int bytesRead = 0;
-	drawEngineCommon_->SubmitCurve(control_points, indices, &curve, gstate.vertType, &bytesRead);
+	draw_engine_submit_curve(drawEngineCommon_, control_points, indices, &curve, gstate.vertType, &bytesRead);
 
 	gstate_c_dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);
 	gstate_c.submitType = SUBMIT_DRAW;
 
-	// After drawing, we advance pointers - see SubmitPrim which does the same.
+	// After drawing, we advance pointers - see Execute_Prim which does the same.
 	const int count = curve.num_points_u * curve.num_points_v;
 	gstate_c_advance_verts(vertType, count, bytesRead);
 }
@@ -1284,7 +1282,7 @@ void GPUCommonHW::Execute_Spline(u32 op, u32 diff) {
 	bool changed;
 	VirtualFramebuffer *vfb = fbm_set_render_target(framebufferManager_, gstate_c_is_dirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
 	if (changed) {
-		drawEngineCommon_->FlushQueuedDepth();
+		draw_engine_flush_depth(drawEngineCommon_);
 	}
 	if (gstate_c.skipDrawReason & (SKIPDRAW_SKIPFRAME | SKIPDRAW_NON_DISPLAYED_FB)) {
 		// TODO: Should this eat some cycles?  Probably yes.  Not sure if important.
@@ -1315,7 +1313,7 @@ void GPUCommonHW::Execute_Spline(u32 op, u32 diff) {
 
 	// Can't flush after setting gstate_c.submitType below since it'll be a mess - it must be done already.
 	if (flushOnParams_)
-		drawEngineCommon_->Flush();
+		draw_engine_flush(drawEngineCommon_);
 
 	curve_t curve;
 	curve_init(&curve, op, true);
@@ -1327,18 +1325,18 @@ void GPUCommonHW::Execute_Spline(u32 op, u32 diff) {
 	gstate_c.submitType = SUBMIT_SPLINE;
 
 	int bytesRead = 0;
-	drawEngineCommon_->SubmitCurve(control_points, indices, &curve, gstate.vertType, &bytesRead);
+	draw_engine_submit_curve(drawEngineCommon_, control_points, indices, &curve, gstate.vertType, &bytesRead);
 
 	gstate_c_dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);
 	gstate_c.submitType = SUBMIT_DRAW;
 
-	// After drawing, we advance pointers - see SubmitPrim which does the same.
+	// After drawing, we advance pointers - see Execute_Prim which does the same.
 	int count = curve.num_points_u * curve.num_points_v;
 	gstate_c_advance_verts(vertType, count, bytesRead);
 }
 
 void GPUCommonHW::Execute_BlockTransferStart(u32 op, u32 diff) {
-	drawEngineCommon_->FlushQueuedDepth();
+	draw_engine_flush_depth(drawEngineCommon_);
 	Flush();
 
 	gstate_c.framebufFormat = gstate_frame_buf_format();
@@ -1381,7 +1379,7 @@ void GPUCommonHW::Execute_TexLevel(u32 op, u32 diff) {
 
 void GPUCommonHW::Execute_LoadClut(u32 op, u32 diff) {
 	gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
-	textureCache_->LoadClut(gstate_clut_address(), gstate_clut_load_bytes());
+	texture_cache_load_clut(textureCache_, gstate_clut_address(), gstate_clut_load_bytes());
 }
 
 void GPUCommonHW::Execute_WorldMtxNum(u32 op, u32 diff) {
@@ -1654,12 +1652,12 @@ void GPUCommonHW::Execute_TexFlush(u32 op, u32 diff) {
 }
 
 u32 GPUCommonHW::DrawSync(int mode) {
-	drawEngineCommon_->FlushQueuedDepth();
+	draw_engine_flush_depth(drawEngineCommon_);
 	return GPUCommon::DrawSync(mode);
 }
 
 int GPUCommonHW::ListSync(int listid, int mode) {
-	drawEngineCommon_->FlushQueuedDepth();
+	draw_engine_flush_depth(drawEngineCommon_);
 	return GPUCommon::ListSync(listid, mode);
 }
 

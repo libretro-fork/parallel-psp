@@ -21,6 +21,8 @@ python3 "$here/make_vectors.py" "$data" "$root/pspautotests/tests/cpu/cpu_alu/cp
 "$here/simdtest"
 "$here/softjitabitest"
 "$here/texdecodetest"
+"$here/texcachetest"
+"$here/drawenginetest"
 "$here/indexboundstest"
 "$here/extlibtest"
 "$here/tesscachetest"
@@ -298,7 +300,7 @@ for pass in first second; do
 		|| { echo "$out" | tail -n 3; echo "FAIL: Vulkan pipeline binds, $pass run"; exit 1; }
 	line=$(echo "$out" | grep 'pipeline binds waited' | tail -n 1 | sed 's/^.*Vulkan: //')
 	echo "vulkan $pass run: $line"
-	[ -n "$line" ] || { echo "FAIL: no Vulkan pipeline bind counts"; exit 1; }
+	[ -n "$line" ] || { printf '%s\n' "$out" | tail -n 20; echo "FAIL: no Vulkan pipeline bind counts"; exit 1; }
 	if [ "$pass" = second ]; then
 		case "$line" in "0 pipeline binds waited"*) ;; *) echo "FAIL: Vulkan pipeline binds waited on a second run"; exit 1;; esac
 	fi
@@ -336,7 +338,7 @@ for pass in first second; do
 		|| { echo "$out" | tail -n 3; echo "FAIL: OpenGL program links, $pass run"; exit 1; }
 	line=$(echo "$out" | grep 'programs linked' | tail -n 1 | sed 's/^.*OpenGL: //')
 	echo "gl $pass run: $line"
-	[ -n "$line" ] || { echo "FAIL: no OpenGL program link counts"; exit 1; }
+	[ -n "$line" ] || { printf '%s\n' "$out" | tail -n 20; echo "FAIL: no OpenGL program link counts"; exit 1; }
 	if [ "$pass" = second ]; then
 		case "$line" in *", 0 of them for a draw inside a frame"*) ;; *) echo "FAIL: OpenGL programs linked for a draw on a second run"; exit 1;; esac
 	fi

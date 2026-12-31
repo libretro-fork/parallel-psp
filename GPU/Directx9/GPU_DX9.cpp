@@ -47,16 +47,14 @@ GPU_DX9::GPU_DX9(GraphicsContext *gfxCtx, DrawContext *draw)
 	drawEngineCommon_ = &drawEngine_;
 	shaderManager_ = shaderManagerDX9_;
 
-	drawEngine_.SetGPUCommon(this);
 	drawEngine_.SetShaderManager(shaderManagerDX9_);
 	drawEngine_.SetTextureCache(textureCacheDX9_);
 	drawEngine_.SetFramebufferManager(framebufferManager_);
-	drawEngine_.Init();
+	draw_engine_config_changed(&drawEngine_);
 	framebufferManager_->textureCache = textureCacheDX9_;
 	framebufferManager_->drawEngine = &drawEngine_;
 	fbm_start(framebufferManager_, msaaLevel_);
-	textureCacheDX9_->SetFramebufferManager(framebufferManager_);
-	textureCacheDX9_->SetShaderManager(shaderManagerDX9_);
+	textureCacheDX9_->framebuffers = framebufferManager_;
 
 	// Sanity check gstate
 	if ((int *)&gstate.transferstart - (int *)&gstate != 0xEA) {
@@ -71,7 +69,7 @@ GPU_DX9::GPU_DX9(GraphicsContext *gfxCtx, DrawContext *draw)
 
 	// Some of our defaults are different from hw defaults, let's assert them.
 	// We restore each frame anyway, but here is convenient for tests.
-	textureCache_->NotifyConfigChanged();
+	texture_cache_config_changed(textureCache_);
 
 }
 
@@ -110,7 +108,7 @@ void GPU_DX9::ReapplyGfxState() {
 void GPU_DX9::BeginHostFrame() {
 	GPUCommonHW::BeginHostFrame();
 
-	textureCache_->StartFrame();
+	texture_cache_start_frame(textureCache_);
 	drawEngine_.BeginFrame();
 
 	shaderManagerDX9_->DirtyLastShader();

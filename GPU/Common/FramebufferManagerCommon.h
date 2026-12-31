@@ -79,8 +79,8 @@ typedef enum FramebufferNotification {
 	NOTIFY_FB_DESTROYED
 } FramebufferNotification;
 
-struct DrawEngineCommon;
-struct TextureCacheCommon;
+struct draw_engine;
+struct texture_cache;
 struct framebuffer_manager;
 struct tu_frame;
 
@@ -180,8 +180,8 @@ typedef struct CopySource {
 
 typedef struct framebuffer_manager {
 	DrawContext *draw;
-	struct TextureCacheCommon *textureCache;
-	struct DrawEngineCommon *drawEngine;
+	struct texture_cache *textureCache;
+	struct draw_engine *drawEngine;
 	presentation_t presentation;
 	draw2d_t draw2D;
 
@@ -310,12 +310,12 @@ DrawTexture *fbm_pixel_texture(framebuffer_manager_t *m, const u8 *srcPixels, GE
 bool fbm_read_depth(framebuffer_manager_t *m, DrawFramebuffer *fbo, int x, int y, int w, int h, uint16_t *pixels, int pixelsStride, int destW, int destH, DrawReadback mode);
 
 /* What the manager needs of the texture cache and the draw engine */
-void texture_cache_forget_last(struct TextureCacheCommon *cache);
-void texture_cache_framebuffer(struct TextureCacheCommon *cache, VirtualFramebuffer *framebuffer, FramebufferNotification msg);
-void draw_engine_flush_depth(struct DrawEngineCommon *engine);
-bool draw_engine_pending(const struct DrawEngineCommon *engine);
-void draw_engine_flush(struct DrawEngineCommon *engine);
-void draw_engine_motion_vectors(struct DrawEngineCommon *engine, DrawFramebuffer *fbo, const struct tu_frame *frame);
+void texture_cache_forget_last(struct texture_cache *cache);
+void texture_cache_framebuffer(struct texture_cache *cache, VirtualFramebuffer *framebuffer, FramebufferNotification msg);
+void draw_engine_flush_depth(struct draw_engine *engine);
+bool draw_engine_pending(const struct draw_engine *engine);
+void draw_engine_flush(struct draw_engine *engine);
+void draw_engine_motion_vectors(struct draw_engine *engine, DrawFramebuffer *fbo, const struct tu_frame *frame);
 
 static INLINE VirtualFramebuffer *fbm_set_render_target(framebuffer_manager_t *m, bool framebufChanged, int skipDrawReason, bool *changed)
 {

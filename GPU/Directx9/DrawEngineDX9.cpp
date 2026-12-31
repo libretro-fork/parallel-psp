@@ -76,9 +76,10 @@ static const D3DVERTEXELEMENT9 TransformedVertexElements[] = {
 	D3DDECL_END()
 };
 
-DrawEngineDX9::DrawEngineDX9(DrawContext *draw) : draw_(draw), vertexDeclMap_(64) {
+DrawEngineDX9::DrawEngineDX9(DrawContext *draw)
+	: DrawEngineClass(DrawEngineOps<DrawEngineDX9>::Table()), draw_(draw), vertexDeclMap_(64) {
 	device_ = (LPDIRECT3DDEVICE9)draw_native(draw, DRAW_NATIVE_DEVICE);
-	decOptions_.expand8BitNormalsToFloat = true;
+	decoderOptions.expand8BitNormalsToFloat = true;
 
 	InitDeviceObjects();
 
@@ -232,7 +233,6 @@ static uint32_t SwapRB(uint32_t c) {
 }
 
 void DrawEngineDX9::BeginFrame() {
-	DrawEngineCommon::BeginFrame();
 	lastRenderStepId_ = -1;
 }
 
@@ -249,36 +249,36 @@ void DrawEngineDX9::Invalidate(int flags) {
 }
 
 void DrawEngineDX9::Flush() {
-	if (!numDrawVerts_) {
+	if (!numDrawVerts) {
 		return;
 	}
 
 	// This is not done on every drawcall, we collect vertex data
 	// until critical state changes. That's when we draw (flush).
 
-	GEPrimitiveType prim = prevPrim_;
+	GEPrimitiveType prim = prevPrim;
 
 	// Always use software for flat shading to fix the provoking index.
-	bool useHWTransform = CanUseHardwareTransform(prim) && gstate_shade_mode() != GE_SHADE_FLAT;
-	if (clipInfoFlags_ & CLIP_INFO_VALID) {
-		if (clipInfoFlags_ & CLIP_INFO_SOFT_CLIP_CULL) {
+	bool useHWTransform = draw_engine_can_transform(this, prim) && gstate_shade_mode() != GE_SHADE_FLAT;
+	if (clipFlags & CLIP_INFO_VALID) {
+		if (clipFlags & CLIP_INFO_SOFT_CLIP_CULL) {
 			useHWTransform = false;
 		}
 	}
-	if (clipInfoFlags_ != lastClipInfoFlags_) {
-		ClipInfoFlags changed = (ClipInfoFlags)((u32)clipInfoFlags_ ^ (u32)lastClipInfoFlags_);
+	if (clipFlags != lastClipFlags) {
+		ClipInfoFlags changed = (ClipInfoFlags)((u32)clipFlags ^ (u32)lastClipFlags);
 		if (changed & (CLIP_INFO_DEPTH_CLAMP_FRAGMENT | CLIP_INFO_MIN_MAX_Z_DISCARD)) {
 			gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
 		}
 		if (changed & CLIP_INFO_FLAT_Z) {
 			gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 		}
-		lastClipInfoFlags_ = clipInfoFlags_;
+		lastClipFlags = clipFlags;
 	}
 
-	if (useHWTransform != lastUseHwTransform_) {
+	if (useHWTransform != lastUseHwTransform) {
 		gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
-		lastUseHwTransform_ = useHWTransform;
+		lastUseHwTransform = useHWTransform;
 	}
 
 	if (useHWTransform) {
@@ -286,11 +286,11 @@ void DrawEngineDX9::Flush() {
 		int vertexCount;
 		int maxIndex;
 		bool useElements;
-		DecodeVerts(dec_, decoded_);
-		DecodeIndsAndGetData(&prim, &vertexCount, &maxIndex, &useElements, false);
+		draw_engine_decode_verts(this, decoder, decoded);
+		draw_engine_indices(this, &prim, &vertexCount, &maxIndex, &useElements, false);
 		gpuStats.perFrame.numVertsDrawn += vertexCount;
 
-		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
+		bool hasColor = (lastVType & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
 		if (gstate_is_mode_through()) {
 			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate_material_ambient_a() == 255);
 		} else {
@@ -299,8 +299,8 @@ void DrawEngineDX9::Flush() {
 
 		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
 			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
-			TextureApplyResult textureResult = textureCache_->ApplyTexture(true);
-			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, false);
+			TextureApplyResult textureResult = texture_cache_apply(textureCache_, true);
+			texture_cache_apply_sampler(textureCache_, &textureResult, clipFlags & CLIP_INFO_FLAT_Z, false);
 		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
 			// This catches the case of clearing a texture. (#10957)
 			gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
@@ -309,36 +309,36 @@ void DrawEngineDX9::Flush() {
 		// Need to ApplyDrawState after ApplyTexture because depal can launch a render pass and that wrecks the state.
 		ApplyDrawState(prim);
 		ApplyDrawStateLate(false, 0);
-		VSShader *vshader = shaderManager_->ApplyShader(true, dec_->fmt_, pipelineState_, clipInfoFlags_, false, framebufferManager_->useBufferedRendering);
+		VSShader *vshader = shaderManager_->ApplyShader(true, decoder->fmt_, pipelineState, clipFlags, false, framebufferManager_->useBufferedRendering);
 		if (!vshader) {
 			goto bail;
 		}
 		ComPtr<IDirect3DVertexDeclaration9> declaration;
-		if (FAILED(SetupDecFmtForDraw(dec_->decFmt, dec_->fmt_, &declaration))) {
+		if (FAILED(SetupDecFmtForDraw(decoder->decFmt, decoder->fmt_, &declaration))) {
 			goto bail;
 		}
 		device_->SetVertexDeclaration(declaration.Get());
 		const D3DPRIMITIVETYPE nativePrim = d3d_prim[prim];
-		Submit(nativePrim, decoded_, useElements ? maxIndex + 1 : vertexCount, dec_->decFmt.stride, useElements ? decIndex_ : nullptr, vertexCount);
-		if (depthRaster_) {
-			DepthRasterSubmitRaw(prim, dec_, vertexCount);
+		Submit(nativePrim, decoded, useElements ? maxIndex + 1 : vertexCount, decoder->decFmt.stride, useElements ? decIndex : nullptr, vertexCount);
+		if (depthRaster) {
+			draw_engine_depth_raw(this, prim, vertexCount);
 		}
 	} else {
-		DecodeVerts(dec_, decoded_);
-		int vertexCount = DecodeInds();
+		draw_engine_decode_verts(this, decoder, decoded);
+		int vertexCount = draw_engine_decode_inds(this);
 
-		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
+		bool hasColor = (lastVType & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
 		if (gstate_is_mode_through()) {
 			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate_material_ambient_a() == 255);
 		} else {
 			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate_material_ambient_a() == 255) && (!gstate_is_lighting_enabled() || gstate_ambient_a() == 255);
 		}
 
-		prim = index_gen_prim(drawInds_[0].prim);
+		prim = index_gen_prim(drawInds[0].prim);
 		VERBOSE_LOG(Log::G3D, "Flush prim %i SW! %i verts in one go", prim, vertexCount);
 
 
-		u16 *inds = decIndex_;
+		u16 *inds = decIndex;
 		if (gstate_shade_mode() == GE_SHADE_FLAT) {
 			// We need to rotate the index buffer to simulate a different provoking vertex.
 			// We do this before line expansion etc.
@@ -348,16 +348,16 @@ void DrawEngineDX9::Flush() {
 		// At this point, rect and line primitives are still preserved as such. So, it's the best time to do software depth raster.
 		// We could piggyback on the viewport transform below, but it gets complicated since it's different per-backend. Which we really
 		// should clean up one day...
-		if (depthRaster_) {
-			DepthRasterPredecoded(prim, vertexCount);
+		if (depthRaster) {
+			draw_engine_depth_decoded(this, prim, vertexCount);
 		}
 
 		bool textureNeedsApply = false;
-		TextureApplyResult textureResult;
+		TextureApplyResult textureResult{};
 		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
 			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 			gstate_c.dstSquared = false;
-			textureResult = textureCache_->ApplyTexture(true);
+			textureResult = texture_cache_apply(textureCache_, true);
 			textureNeedsApply = true;
 		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
 			// This catches the case of clearing a texture. (#10957)
@@ -366,19 +366,19 @@ void DrawEngineDX9::Flush() {
 
 		SoftwareTransformResult result{};
 		SoftwareTransformParams params{};
-		params.everUsedEqualDepth = everUsedEqualDepth_;
-		params.decoded = decoded_;
-		params.transformed = transformed_;
-		params.transformedExpanded = transformedExpanded_;
+		params.everUsedEqualDepth = everUsedEqualDepth;
+		params.decoded = decoded;
+		params.transformed = transformed;
+		params.transformedExpanded = transformedExpanded;
 		params.allowClear = true;
 		params.allowSeparateAlphaClear = false;  // D3D9 doesn't support separate alpha clears
-		params.clipInfoFlags = clipInfoFlags_;
+		params.clipInfoFlags = clipFlags;
 
-		const SoftwareTransformAction action = software_transform(&params, prim, dec_->fmt_, &dec_->decFmt, numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, &inds, RemainingIndices(inds), &result);
+		const SoftwareTransformAction action = software_transform(&params, prim, decoder->fmt_, &decoder->decFmt, numDecodedVerts, VERTEX_BUFFER_MAX, vertexCount, &inds, draw_engine_remaining_indices(this, inds), &result);
 
 		// TODO: This should be after BuildDrawingParams!
 		if (textureNeedsApply) {
-			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, result.pixelMapped);
+			texture_cache_apply_sampler(textureCache_, &textureResult, clipFlags & CLIP_INFO_FLAT_Z, result.pixelMapped);
 		}
 
 		// Need to ApplyDrawState after ApplyTexture because depal can launch a render pass and that wrecks the state.
@@ -386,7 +386,7 @@ void DrawEngineDX9::Flush() {
 		ApplyDrawStateLate(result.setStencil, result.stencilValue);
 
 		if (action == SW_DRAW_INDEXED) {
-			VSShader *vshader = shaderManager_->ApplyShader(false, dec_->fmt_, pipelineState_, clipInfoFlags_, result.pixelMapped, framebufferManager_->useBufferedRendering);
+			VSShader *vshader = shaderManager_->ApplyShader(false, decoder->fmt_, pipelineState, clipFlags, result.pixelMapped, framebufferManager_->useBufferedRendering);
 			if (!vshader) {
 				goto bail;
 			}
@@ -417,7 +417,7 @@ void DrawEngineDX9::Flush() {
 	}
 
 bail:
-	ResetAfterDrawInline();
+	draw_engine_drawn(this);
 	fbm_color_updated(framebufferManager_, gstate_c.skipDrawReason);
 }
 

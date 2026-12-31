@@ -633,3 +633,8 @@ static INLINE GEPrimitiveType PatchPrimToPrim(GEPatchPrimType type) {
 	case GE_PATCHPRIM_UNKNOWN: default: return GE_PRIM_POINTS; /* Treated as points. */
 	}
 }
+
+/* GE_PRIM_KEEP_PREVIOUS counts as one. */
+static INLINE bool IsTrianglePrim(GEPrimitiveType prim) {
+	return prim > GE_PRIM_LINE_STRIP && prim != GE_PRIM_RECTANGLES;
+}

@@ -140,23 +140,23 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(ShaderManagerVulkan *shaderManage
 			bool alphaMask = gstate_is_clear_mode_alpha_mask();
 			key.colorWriteMask = (colorMask ? (VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT) : 0) | (alphaMask ? VK_COLOR_COMPONENT_A_BIT : 0);
 		} else {
-			ConvertPipelineState(&pipelineState_, draw_->shaderLanguageDesc.bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
-			GenericMaskState &maskState = pipelineState_.maskState;
-			GenericBlendState &blendState = pipelineState_.blendState;
-			GenericLogicState &logicState = pipelineState_.logicState;
+			ConvertPipelineState(&pipelineState, draw_->shaderLanguageDesc.bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
+			GenericMaskState &maskState = pipelineState.maskState;
+			GenericBlendState &blendState = pipelineState.blendState;
+			GenericLogicState &logicState = pipelineState.logicState;
 
-			if (PipelineStateReadsFramebuffer(&pipelineState_) && useBufferedRendering) {
-				ApplyFramebufferRead(&fboTexBindState_);
+			if (PipelineStateReadsFramebuffer(&pipelineState) && useBufferedRendering) {
+				fboTexBindState_ = draw_engine_read_framebuffer();
 				// The shader takes over the responsibility for blending, so recompute.
 				// We might still end up using blend to write something to alpha.
 				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, &blendState);
-				dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
+				dirtyRequiresRecheck |= DIRTY_FRAGMENTSHADER_STATE;
 				gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 			} else {
-				if (fboTexBound_) {
+				if (fboTexBound) {
 					boundSecondary_ = VK_NULL_HANDLE;
-					fboTexBound_ = false;
-					dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
+					fboTexBound = false;
+					dirtyRequiresRecheck |= DIRTY_FRAGMENTSHADER_STATE;
 					gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 				}
 			}
@@ -170,7 +170,7 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(ShaderManagerVulkan *shaderManage
 				key.destColor = vkBlendFactorLookup[(size_t)blendState.dstColor];
 				key.destAlpha = vkBlendFactorLookup[(size_t)blendState.dstAlpha];
 				if (blendState.dirtyShaderBlendFixValues) {
-					dirtyRequiresRecheck_ |= DIRTY_SHADERBLEND;
+					dirtyRequiresRecheck |= DIRTY_SHADERBLEND;
 					gstate_c_dirty(DIRTY_SHADERBLEND);
 				}
 				dynState.useBlendColor = blendState.useBlendColor;
@@ -271,7 +271,7 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(ShaderManagerVulkan *shaderManage
 				key.depthTestEnable = true;
 				key.depthCompareOp = compareOps[gstate_depth_test_function()];
 				key.depthWriteEnable = gstate_is_depth_write_enabled();
-				UpdateEverUsedEqualDepth(gstate_depth_test_function());
+				draw_engine_note_depth_test(this, gstate_depth_test_function());
 			} else {
 				key.depthTestEnable = false;
 				key.depthWriteEnable = false;
@@ -310,7 +310,7 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(ShaderManagerVulkan *shaderManage
 					key.stencilFailOp = VK_STENCIL_OP_ZERO;
 					key.stencilDepthFailOp = VK_STENCIL_OP_KEEP;
 
-					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE;
+					dirtyRequiresRecheck |= DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE;
 					gstate_c_dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE);
 				}
 			} else {
@@ -356,11 +356,11 @@ void DrawEngineVulkan::BindShaderBlendTex() {
 			bool bindResult = fbm_bind_as_texture(framebufferManager_, 1, curRenderVfb, BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, DRAW_ALL_LAYERS);
 			_dbg_assert_(bindResult);
 			boundSecondary_ = (VkImageView)draw_native(draw_, DRAW_NATIVE_BOUND_TEXTURE1_IMAGEVIEW);
-			fboTexBound_ = true;
+			fboTexBound = true;
 			fboTexBindState_ = FBO_TEX_NONE;
 
 			// Must dirty blend state here so we re-copy next time.  Example: Lunar's spell effects.
-			dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE;
+			dirtyRequiresRecheck |= DIRTY_BLEND_STATE;
 		} else {
 			boundSecondary_ = VK_NULL_HANDLE;
 		}

@@ -31,7 +31,7 @@ public:
 	framebuffer_manager_t *GetFramebufferManagerCommon() override {
 		return framebufferManager_;
 	}
-	TextureCacheCommon *GetTextureCacheCommon() override {
+	struct texture_cache *GetTextureCacheCommon() override {
 		return textureCache_;
 	}
 

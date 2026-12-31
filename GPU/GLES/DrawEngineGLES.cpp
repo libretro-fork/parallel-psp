@@ -48,10 +48,11 @@ enum {
 	TRANSFORMED_VERTEX_BUFFER_SIZE = VERTEX_BUFFER_MAX * sizeof(TransformedVertex)
 };
 
-DrawEngineGLES::DrawEngineGLES(DrawContext *draw) : inputLayoutMap_(16), draw_(draw) {
+DrawEngineGLES::DrawEngineGLES(DrawContext *draw)
+	: DrawEngineClass(DrawEngineOps<DrawEngineGLES>::Table()), inputLayoutMap_(16), draw_(draw) {
 	render_ = (GLRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
 
-	decOptions_.expand8BitNormalsToFloat = false;
+	decoderOptions.expand8BitNormalsToFloat = false;
 
 	InitDeviceObjects();
 }
@@ -95,7 +96,7 @@ void DrawEngineGLES::DestroyDeviceObjects() {
 		return;
 	}
 	draw_set_invalidation_callback(draw_, nullptr, nullptr);
-	invalidationCallbackInstalled_ = false;
+	invalidationCallbackInstalled = false;
 
 	// Beware: this could be called twice in a row, sometimes.
 	for (int i = 0; i < GLRenderManager::MAX_INFLIGHT_FRAMES; i++) {
@@ -125,10 +126,9 @@ void DrawEngineGLES::ClearInputLayoutMap() {
 }
 
 void DrawEngineGLES::BeginFrame() {
-	DrawEngineCommon::BeginFrame();
-	if (!invalidationCallbackInstalled_) {
+	if (!invalidationCallbackInstalled) {
 		draw_set_invalidation_callback(draw_, [](void *user, int flags) { ((DrawEngineGLES *)user)->Invalidate(flags); }, this);
-		invalidationCallbackInstalled_ = true;
+		invalidationCallbackInstalled = true;
 	}
 
 	FrameData &frameData = frameData_[render_->GetCurFrame()];
@@ -214,7 +214,7 @@ void DrawEngineGLES::Invalidate(int flags) {
 }
 
 void DrawEngineGLES::Flush() {
-	if (!numDrawVerts_) {
+	if (!numDrawVerts) {
 		return;
 	}
 	FrameData &frameData = frameData_[render_->GetCurFrame()];
@@ -224,40 +224,40 @@ void DrawEngineGLES::Flush() {
 		// Something went badly wrong. Try to survive by simply skipping the draw, though.
 		_dbg_assert_msg_(false, "Trying to DoFlush while not in a render pass. This is bad.");
 		// can't goto bail here, skips too many variable initializations. So let's wipe the most important stuff.
-		index_gen_setup(&indexGen_, indexGen_.base);
-		numDecodedVerts_ = 0;
-		numDrawVerts_ = 0;
-		numDrawInds_ = 0;
-		vertexCountInDrawCalls_ = 0;
-		expandedVertsInDrawCalls_ = 0;
-		numVertsToDecode_ = 0;
-		decodeVertsCounter_ = 0;
-		decodeIndsCounter_ = 0;
+		index_gen_setup(&indexGen, indexGen.base);
+		numDecodedVerts = 0;
+		numDrawVerts = 0;
+		numDrawInds = 0;
+		vertexCountInDrawCalls = 0;
+		expandedVertsInDrawCalls = 0;
+		numVertsToDecode = 0;
+		decodeVertsCounter = 0;
+		decodeIndsCounter = 0;
 		return;
 	}
 
-	GEPrimitiveType prim = prevPrim_;
+	GEPrimitiveType prim = prevPrim;
 
-	bool useHWTransform = CanUseHardwareTransform(prim);
-	if (clipInfoFlags_ & CLIP_INFO_VALID) {
-		if (clipInfoFlags_ & CLIP_INFO_SOFT_CLIP_CULL) {
+	bool useHWTransform = draw_engine_can_transform(this, prim);
+	if (clipFlags & CLIP_INFO_VALID) {
+		if (clipFlags & CLIP_INFO_SOFT_CLIP_CULL) {
 			useHWTransform = false;
 		}
 	}
-	if (clipInfoFlags_ != lastClipInfoFlags_) {
-		ClipInfoFlags changed = (ClipInfoFlags)((u32)clipInfoFlags_ ^ (u32)lastClipInfoFlags_);
+	if (clipFlags != lastClipFlags) {
+		ClipInfoFlags changed = (ClipInfoFlags)((u32)clipFlags ^ (u32)lastClipFlags);
 		if (changed & (CLIP_INFO_DEPTH_CLAMP_FRAGMENT | CLIP_INFO_MIN_MAX_Z_DISCARD)) {
 			gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
 		}
 		if (changed & CLIP_INFO_FLAT_Z) {
 			gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 		}
-		lastClipInfoFlags_ = clipInfoFlags_;
+		lastClipFlags = clipFlags;
 	}
 
-	if (useHWTransform != lastUseHwTransform_) {
+	if (useHWTransform != lastUseHwTransform) {
 		gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
-		lastUseHwTransform_ = useHWTransform;
+		lastUseHwTransform = useHWTransform;
 	}
 
 	GLRBuffer *vertexBuffer = nullptr;
@@ -265,7 +265,7 @@ void DrawEngineGLES::Flush() {
 	uint32_t vertexBufferOffset = 0;
 	uint32_t indexBufferOffset = 0;
 
-	Shader *vshader = shaderManager_->ApplyVertexShader(useHWTransform, dec_->fmt_, clipInfoFlags_, &vsid);
+	Shader *vshader = shaderManager_->ApplyVertexShader(useHWTransform, decoder->fmt_, clipFlags, &vsid);
 	if (!vshader) {
 		// Both the requested shader and the software transform fallback failed to compile.
 		// Not much we can do here, let's skip drawing. Note that the failure is cached.
@@ -276,37 +276,37 @@ void DrawEngineGLES::Flush() {
 	useHWTransform = vshader->UseHWTransform();  // In case shader compilation failed and it fell back.
 
 	if (useHWTransform) {
-		if (lastVType_ & GE_VTYPE_WEIGHT_MASK) {
+		if (lastVType & GE_VTYPE_WEIGHT_MASK) {
 			// If software skinning, we're predecoding into "decoded". So make sure we're done, then push that content.
-			DecodeVerts(dec_, decoded_);
-			uint32_t size = numDecodedVerts_ * dec_->decFmt.stride;
+			draw_engine_decode_verts(this, decoder, decoded);
+			uint32_t size = numDecodedVerts * decoder->decFmt.stride;
 			u8 *dest = (u8 *)frameData.pushVertex->Allocate(size, 4, &vertexBuffer, &vertexBufferOffset);
-			memcpy(dest, decoded_, size);
+			memcpy(dest, decoded, size);
 		} else {
 			// Figure out how much pushbuffer space we need to allocate.
-			int vertsToDecode = ComputeNumVertsToDecode();
-			u8 *dest = (u8 *)frameData.pushVertex->Allocate(vertsToDecode * dec_->decFmt.stride, 4, &vertexBuffer, &vertexBufferOffset);
-			DecodeVerts(dec_, dest);
+			int vertsToDecode = draw_engine_verts_to_decode(this);
+			u8 *dest = (u8 *)frameData.pushVertex->Allocate(vertsToDecode * decoder->decFmt.stride, 4, &vertexBuffer, &vertexBufferOffset);
+			draw_engine_decode_verts(this, decoder, dest);
 		}
 
 		int vertexCount;
 		int maxIndex;
 		bool useElements;
-		if (!depthRaster_ && !CollectedPureDraw()) {
-			// Generated into the memory they are drawn from; the depth raster reads decIndex_.
-			u16 *dest = (u16 *)frameData.pushIndex->Allocate(sizeof(uint16_t) * IndexBound(), 2, &indexBuffer, &indexBufferOffset);
-			DecodeIndsAndGetDataTo(dest, &prim, &vertexCount, &maxIndex, &useElements);
+		if (!depthRaster && !draw_engine_pure(this)) {
+			// Generated into the memory they are drawn from; the depth raster reads decIndex.
+			u16 *dest = (u16 *)frameData.pushIndex->Allocate(sizeof(uint16_t) * draw_engine_index_bound(this), 2, &indexBuffer, &indexBufferOffset);
+			draw_engine_indices_to(this, dest, &prim, &vertexCount, &maxIndex, &useElements);
 		} else {
-			DecodeIndsAndGetData(&prim, &vertexCount, &maxIndex, &useElements, false);
+			draw_engine_indices(this, &prim, &vertexCount, &maxIndex, &useElements, false);
 			if (useElements) {
 				uint32_t esz = sizeof(uint16_t) * vertexCount;
 				void *dest = frameData.pushIndex->Allocate(esz, 2, &indexBuffer, &indexBufferOffset);
-				memcpy(dest, decIndex_, esz);
+				memcpy(dest, decIndex, esz);
 			}
 		}
 		gpuStats.perFrame.numVertsDrawn += vertexCount;
 
-		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
+		bool hasColor = (lastVType & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
 		if (gstate_is_mode_through()) {
 			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate_material_ambient_a() == 255);
 		} else {
@@ -314,8 +314,8 @@ void DrawEngineGLES::Flush() {
 		}
 
 		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
-			TextureApplyResult textureResult = textureCache_->ApplyTexture(true);
-			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, false);
+			TextureApplyResult textureResult = texture_cache_apply(textureCache_, true);
+			texture_cache_apply_sampler(textureCache_, &textureResult, clipFlags & CLIP_INFO_FLAT_Z, false);
 			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
 			// This catches the case of clearing a texture. (#10957)
@@ -326,13 +326,13 @@ void DrawEngineGLES::Flush() {
 		ApplyDrawState(prim);
 		ApplyDrawStateLate(false, 0);
 		
-		LinkedShader *program = shaderManager_->ApplyFragmentShader(vsid, vshader, pipelineState_, clipInfoFlags_, false);
+		LinkedShader *program = shaderManager_->ApplyFragmentShader(vsid, vshader, pipelineState, clipFlags, false);
 		if (!program) {
 			// Failed to link. No program is bound, so drawing would use whatever was bound before.
 			goto bail;
 		}
 
-		GLRInputLayout *inputLayout = SetupDecFmtForDraw(dec_->decFmt);
+		GLRInputLayout *inputLayout = SetupDecFmtForDraw(decoder->decFmt);
 		if (useElements) {
 			render_->DrawIndexed(inputLayout,
 				vertexBuffer, vertexBufferOffset,
@@ -343,23 +343,23 @@ void DrawEngineGLES::Flush() {
 				inputLayout, vertexBuffer, vertexBufferOffset,
 				glprim[prim], 0, vertexCount);
 		}
-		if (depthRaster_) {
-			DepthRasterSubmitRaw(prim, dec_, vertexCount);
+		if (depthRaster) {
+			draw_engine_depth_raw(this, prim, vertexCount);
 		}
 	} else {
-		DecodeVerts(dec_, decoded_);
-		int vertexCount = DecodeInds();
+		draw_engine_decode_verts(this, decoder, decoded);
+		int vertexCount = draw_engine_decode_inds(this);
 
-		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
+		bool hasColor = (lastVType & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
 		if (gstate_is_mode_through()) {
 			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate_material_ambient_a() == 255);
 		} else {
 			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate_material_ambient_a() == 255) && (!gstate_is_lighting_enabled() || gstate_ambient_a() == 255);
 		}
 
-		prim = index_gen_prim(drawInds_[0].prim);
+		prim = index_gen_prim(drawInds[0].prim);
 
-		int maxIndex = numDecodedVerts_;
+		int maxIndex = numDecodedVerts;
 
 		// TODO: Split up into multiple draw calls for GLES 2.0 where you can't guarantee support for more than 0x10000 verts.
 		if (gl_extensions.IsGLES && !gl_extensions.GLES3) {
@@ -373,36 +373,36 @@ void DrawEngineGLES::Flush() {
 		// At this point, rect and line primitives are still preserved as such. So, it's the best time to do software depth raster.
 		// We could piggyback on the viewport transform below, but it gets complicated since it's different per-backend. Which we really
 		// should clean up one day...
-		if (depthRaster_) {
-			DepthRasterPredecoded(prim, vertexCount);
+		if (depthRaster) {
+			draw_engine_depth_decoded(this, prim, vertexCount);
 		}
 
 		bool textureNeedsApply = false;
-		TextureApplyResult textureResult;
+		TextureApplyResult textureResult{};
 		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
 			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 			gstate_c.dstSquared = false;
-			textureResult = textureCache_->ApplyTexture(true);
+			textureResult = texture_cache_apply(textureCache_, true);
 			textureNeedsApply = true;
 		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
 			// This catches the case of clearing a texture. (#10957)
 			gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 		}
 
-		u16 *inds = decIndex_;
+		u16 *inds = decIndex;
 		SoftwareTransformResult result{};
 		SoftwareTransformParams params{};
-		params.everUsedEqualDepth = everUsedEqualDepth_;
-		params.decoded = decoded_;
-		params.transformed = transformed_;
-		params.transformedExpanded = transformedExpanded_;
+		params.everUsedEqualDepth = everUsedEqualDepth;
+		params.decoded = decoded;
+		params.transformed = transformed;
+		params.transformedExpanded = transformedExpanded;
 		params.allowClear = gl_extensions.gpuVendor != GPU_VENDOR_IMGTEC;  // Clear in OpenGL respects scissor rects, so we'll use it.
 		params.allowSeparateAlphaClear = true;
-		params.clipInfoFlags = clipInfoFlags_;
+		params.clipInfoFlags = clipFlags;
 
-		const SoftwareTransformAction action = software_transform(&params, prim, dec_->fmt_, &dec_->decFmt, numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, &inds, RemainingIndices(inds), &result);
+		const SoftwareTransformAction action = software_transform(&params, prim, decoder->fmt_, &decoder->decFmt, numDecodedVerts, VERTEX_BUFFER_MAX, vertexCount, &inds, draw_engine_remaining_indices(this, inds), &result);
 		if (textureNeedsApply) {
-			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, result.pixelMapped);
+			texture_cache_apply_sampler(textureCache_, &textureResult, clipFlags & CLIP_INFO_FLAT_Z, result.pixelMapped);
 			if (gstate_c.dstSquared) {
 				gstate_c_dirty(DIRTY_BLEND_STATE);
 			}
@@ -412,7 +412,7 @@ void DrawEngineGLES::Flush() {
 		ApplyDrawState(prim);
 		ApplyDrawStateLate(result.setStencil, result.stencilValue);
 
-		LinkedShader *linked = shaderManager_->ApplyFragmentShader(vsid, vshader, pipelineState_, clipInfoFlags_, result.pixelMapped);
+		LinkedShader *linked = shaderManager_->ApplyFragmentShader(vsid, vshader, pipelineState, clipFlags, result.pixelMapped);
 		if (!linked) {
 			// Not much we can do here. Let's skip drawing.
 			goto bail;
@@ -454,6 +454,6 @@ void DrawEngineGLES::Flush() {
 	}
 
 bail:
-	ResetAfterDrawInline();
+	draw_engine_drawn(this);
 	fbm_color_updated(framebufferManager_, gstate_c.skipDrawReason);
 }

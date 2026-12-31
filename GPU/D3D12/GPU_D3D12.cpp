@@ -38,17 +38,15 @@ GPU_D3D12::GPU_D3D12(GraphicsContext *gfxCtx, DrawContext *draw)
 	textureCache_ = textureCacheD3D12_;
 	shaderManager_ = shaderManagerD3D12_;
 
-	drawEngine_.SetGPUCommon(this);
 	drawEngine_.SetTextureCache(textureCacheD3D12_);
 	drawEngine_.SetFramebufferManager(framebufferManager_);
 	drawEngine_.SetShaderManager(shaderManagerD3D12_);
 	drawEngine_.SetPipelineManager(pipelineManager_);
-	drawEngine_.Init();
+	draw_engine_config_changed(&drawEngine_);
 	framebufferManager_->textureCache = textureCacheD3D12_;
 	framebufferManager_->drawEngine = &drawEngine_;
 	fbm_start(framebufferManager_, msaaLevel_);
-	textureCacheD3D12_->SetFramebufferManager(framebufferManager_);
-	textureCacheD3D12_->SetShaderManager(shaderManagerD3D12_);
+	textureCacheD3D12_->framebuffers = framebufferManager_;
 	textureCacheD3D12_->SetDrawEngine(&drawEngine_);
 
 	if ((int *)&gstate.transferstart - (int *)&gstate != 0xEA) {
@@ -56,7 +54,7 @@ GPU_D3D12::GPU_D3D12(GraphicsContext *gfxCtx, DrawContext *draw)
 	}
 
 	UpdateCmdInfo();
-	textureCache_->NotifyConfigChanged();
+	texture_cache_config_changed(textureCache_);
 
 	// The root signature of the draws: needed for the pipeline states of the cache.
 	drawEngine_.InitDeviceObjects();
@@ -125,7 +123,7 @@ void GPU_D3D12::BeginHostFrame() {
 	GPUCommonHW::BeginHostFrame();
 
 	drawEngine_.BeginFrame();
-	textureCache_->StartFrame();
+	texture_cache_start_frame(textureCache_);
 	fbm_begin_frame(framebufferManager_);
 
 	gstate_c_dirty(DIRTY_ALL);

@@ -1,345 +1,207 @@
-// Copyright (c) 2013- PPSSPP Project.
+/* Copyright (c) 2013- PPSSPP Project. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
+/* This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions. */
 
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
+/* This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details. */
 
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
+/* A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/ */
 
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
+
+
+/* Collects the game's draws, decodes their vertices, and hands them to the backend at a flush */
 
 #pragma once
 
-#include <vector>
-#include <algorithm>
-#include <cfloat>
+#include <boolean.h>
+#include <retro_inline.h>
 
 #include "Common/CommonTypes.h"
-#include "Common/Data/Collections/Hashmaps.h"
-
-#include "Common/Log.h"
-#include "GPU/GPUState.h"
-#include "GPU/GPUDefinitions.h"
-#include "GPU/Common/ShaderBindings.h"
-#include "GPU/Common/GPUStateUtils.h"
 #include "GPU/Common/BoundingBox.h"
 #include "GPU/Common/DepthRaster.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
+#include "GPU/Common/GPUStateUtils.h"
 #include "GPU/Common/IndexGenerator.h"
+#include "GPU/Common/ShaderBindings.h"
 #include "GPU/Common/SplineCommon.h"
 #include "GPU/Common/TransformedVertex.h"
 #include "GPU/Common/VertexDecoderCommon.h"
+#include "GPU/GPUState.h"
 
-struct VertexDecoder;
-struct tu_frame;
-struct DrawFramebuffer;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 enum {
 	VERTEX_BUFFER_MAX = 65536,
-	DECODED_VERTEX_BUFFER_SIZE = VERTEX_BUFFER_MAX * 2 * 36,  // 36 == sizeof(SimpleVertex)
-	DECODED_INDEX_BUFFER_SIZE = VERTEX_BUFFER_MAX * 6 * 6 * 2,   // * 6 for spline tessellation, then * 6 again for converting into points/lines, and * 2 for 2 bytes per index
+	/* 36 is sizeof(SimpleVertex). */
+	DECODED_VERTEX_BUFFER_SIZE = VERTEX_BUFFER_MAX * 2 * 36,
+	/* 6 for splines, another 6 for points and lines from those, 2 bytes each */
+	DECODED_INDEX_BUFFER_SIZE = VERTEX_BUFFER_MAX * 6 * 6 * 2,
+	/* An index of these has to fit into DeferredInds::vertDecodeIndex. */
+	MAX_DEFERRED_DRAW_VERTS = 128,
+	/* Monster Hunter has a lot of indexed draws that become one. */
+	MAX_DEFERRED_DRAW_INDS = 512
 };
 
-enum FBOTexState {
+typedef enum FBOTexState {
 	FBO_TEX_NONE,
 	FBO_TEX_COPY_BIND_TEX,
-	FBO_TEX_READ_FRAMEBUFFER,
-};
+	FBO_TEX_READ_FRAMEBUFFER
+} FBOTexState;
 
+typedef struct DeferredVerts {
+	const void *verts;
+	UVScale uvScale;
+	u32 vertexCount;
+	u16 indexLowerBound;
+	u16 indexUpperBound;
+} DeferredVerts;
 
-struct DrawEngineCommon {
-public:
-	DrawEngineCommon(const DrawEngineCommon &) = delete;
-	DrawEngineCommon &operator=(const DrawEngineCommon &) = delete;
-	DrawEngineCommon();
-	virtual ~DrawEngineCommon();
+typedef struct DeferredInds {
+	const void *inds;
+	u32 vertexCount;
+	u8 vertDecodeIndex;     /* of drawVerts */
+	u8 indexType;
+	bool clockwise;
+	GEPrimitiveType prim;
+	u16 offset;
+} DeferredInds;
 
-	void Init();
+struct draw_engine;
 
-	virtual void BeginFrame() {}
+/* What a backend does. All but flush may be NULL. */
+typedef struct draw_engine_ops {
+	/* Draws what was collected. */
+	void (*flush)(struct draw_engine *de);
+	/* Instead of draw_engine_submit(), for curves */
+	void (*submit)(struct draw_engine *de, const void *verts, const void *inds, GEPrimitiveType prim, int vertexCount, u32 vertTypeID, int *bytesRead);
+	/* Vertices the display list has transformed itself. There is a way to do it for all. */
+	void (*submit_imm)(struct draw_engine *de, GEPrimitiveType prim, const TransformedVertex *vertices, int vertexCount, int cullMode, bool continuation);
+	void (*config_changed)(struct draw_engine *de);
+	void (*device_lost)(struct draw_engine *de);
+	void (*device_restore)(struct draw_engine *de, DrawContext *draw);
+	/* For the temporal upscaler, of the frame that is shown from fbo */
+	void (*motion_vectors)(struct draw_engine *de, DrawFramebuffer *fbo, const struct tu_frame *frame);
+} draw_engine_ops_t;
 
-	void SetGPUCommon(GPUCommon *gpuCommon) {
-		gpuCommon_ = gpuCommon;
-	}
+typedef struct draw_engine {
+	const draw_engine_ops_t *ops;
 
-	virtual void DeviceLost() = 0;
-	virtual void DeviceRestore(DrawContext *draw) = 0;
+	bool hardwareTransform;
+	/* Any change of a parameter flushes, except in the software renderer. */
+	bool flushOnParams;
+	bool decoderJit;
+	/* By vertex type, of array/rhmap.h */
+	VertexDecoder **decoders;
+	VertexDecoderOptions decoderOptions;
 
-	// Dispatches the queued-up draws.
-	virtual void Flush() = 0;
+	/* Memory for one flush */
+	u8 *decoded;
+	u16 *decIndex;
+	u8 *bboxScratch;
+	TransformedVertex *transformed;
+	TransformedVertex *transformedExpanded;
 
-	// This would seem to be unnecessary now, but is still required for splines/beziers to work in the software backend since SubmitPrim
-	// is different. Should probably refactor that.
-	// Note that vertTypeID should be computed using GetVertTypeID().
-	virtual void DispatchSubmitPrim(const void *verts, const void *inds, GEPrimitiveType prim, int vertexCount, u32 vertTypeID, bool clockwise, int *bytesRead, ClipInfoFlags clipInfoFlags) {
-		VertexDecoder *dec = GetVertexDecoder(vertTypeID);
-		SubmitPrim(verts, inds, prim, vertexCount, dec, vertTypeID, clockwise, bytesRead, clipInfoFlags);
-	}
+	/* Vertices are decoded at the flush, but at each draw if they are skinned while decoding. */
+	DeferredVerts drawVerts[MAX_DEFERRED_DRAW_VERTS];
+	u32 drawVertexOffsets[MAX_DEFERRED_DRAW_VERTS];
+	DeferredInds drawInds[MAX_DEFERRED_DRAW_INDS];
+	int numDrawVerts;
+	int numDrawInds;
+	int vertexCountInDrawCalls;
+	/* What software transform makes of points, lines and rectangles, and what is to be decoded. Past
+	 * VERTEX_BUFFER_MAX of either there is a flush. */
+	int expandedVertsInDrawCalls;
+	int numVertsToDecode;
+	int decodeVertsCounter;
+	int decodeIndsCounter;
+	int numDecodedVerts;
+	int seenPrims;          /* bits */
+	bool anyCCWOrIndexed;
+	index_gen_t indexGen;
+	GEPrimitiveType prevPrim;
 
-	virtual void DispatchSubmitImm(GEPrimitiveType prim, TransformedVertex *buffer, int vertexCount, int cullMode, bool continuation);
+	const VertexDecoder *decoder;
+	u32 lastVType;          /* the decoder's */
 
-	// See bbox_visible().
-	bool TestBoundingBox(const void *vdata, const void *inds, int vertexCount, const VertexDecoder *dec, u32 vertType) {
-		return bbox_visible(bboxScratch_, vdata, inds, vertexCount, dec, vertType);
-	}
+	/* Curves that are drawn again are only tessellated once. */
+	curve_cache_t *curveCache;
+	/* NULL if the game doesn't need it */
+	depth_raster_t *depthRaster;
 
-	void FlushPartialDecode() {
-		DecodeVerts(dec_, decoded_);
-	}
+	/* For the backends */
+	bool everUsedEqualDepth;
+	bool everUsedExactEqualDepth;
+	bool invalidationCallbackInstalled;
+	bool fboTexBound;
+	bool lastUseHwTransform;
+	ClipInfoFlags clipFlags;
+	ClipInfoFlags lastClipFlags;    /* at the last flush */
+	u64 dirtyRequiresRecheck;       /* what is to be dirty after the state is worked out */
+	ComputedPipelineState pipelineState;
+} draw_engine_t;
 
-	void FlushSkin() {
-		if (dec_ && dec_->skinInDecode) {
-			FlushPartialDecode();
-		}
-	}
+/* From zeros. ops is to be set before. */
+void draw_engine_init(draw_engine_t *de);
+void draw_engine_free(draw_engine_t *de);
+void draw_engine_config_changed(draw_engine_t *de);
+void draw_engine_device_lost(draw_engine_t *de);
+void draw_engine_device_restore(draw_engine_t *de, DrawContext *draw);
 
-	int ExtendNonIndexedPrim(const uint32_t *cmd, const uint32_t *stall, const VertexDecoder *dec, u32 vertTypeID, bool clockwise, int *bytesRead, bool isTriangle, ClipInfoFlags clipInfoFlags);
-	bool SubmitPrim(const void *verts, const void *inds, GEPrimitiveType prim, int vertexCount, const VertexDecoder *dec, u32 vertTypeID, bool clockwise, int *bytesRead, ClipInfoFlags clipInfoFlags);
-	void SkipPrim(GEPrimitiveType prim, int vertexCount, const VertexDecoder *dec, int *bytesRead);
+VertexDecoder *draw_engine_decoder(draw_engine_t *de, u32 vertTypeID);
+/* vertTypeID is of GetVertTypeID(). False if nothing is drawn */
+bool draw_engine_submit(draw_engine_t *de, const void *verts, const void *inds, GEPrimitiveType prim, int vertexCount, const VertexDecoder *dec, u32 vertTypeID, bool clockwise, int *bytesRead, ClipInfoFlags clipFlags);
+/* Takes more PRIM commands into the last draw, as many as it returns. */
+int draw_engine_extend(draw_engine_t *de, const u32 *cmd, const u32 *stall, const VertexDecoder *dec, bool clockwise, int *bytesRead, bool isTriangle, ClipInfoFlags clipFlags);
+void draw_engine_skip(draw_engine_t *de, GEPrimitiveType prim, int vertexCount, const VertexDecoder *dec, int *bytesRead);
+void draw_engine_submit_curve(draw_engine_t *de, const void *control_points, const void *indices, curve_t *curve, u32 vertType, int *bytesRead);
+void draw_engine_submit_imm(draw_engine_t *de, GEPrimitiveType prim, const TransformedVertex *vertices, int vertexCount, int cullMode, bool continuation);
+/* Decodes what is collected if that skins, before the matrices change. */
+void draw_engine_flush_skin(draw_engine_t *de);
 
-	void SubmitCurve(const void *control_points, const void *indices, curve_t *curve, u32 vertType, int *bytesRead);
+/* For the backends' flushes */
+bool draw_engine_can_transform(const draw_engine_t *de, int prim);
+int draw_engine_verts_to_decode(const draw_engine_t *de);
+void draw_engine_decode_verts(draw_engine_t *de, const VertexDecoder *dec, u8 *dest);
+/* How many there are */
+int draw_engine_decode_inds(draw_engine_t *de);
+/* How many indices that writes at most, with the room that the wide stores of the generator take */
+int draw_engine_index_bound(const draw_engine_t *de);
+/* Whether it can be drawn without indices */
+bool draw_engine_pure(const draw_engine_t *de);
+void draw_engine_indices(draw_engine_t *de, GEPrimitiveType *prim, int *numVerts, int *maxIndex, bool *useElements, bool forceIndexed);
+/* The same straight into memory that they are drawn from, with room for draw_engine_index_bound(): decIndex isn't
+ * written, and nothing is read back. */
+void draw_engine_indices_to(draw_engine_t *de, u16 *dest, GEPrimitiveType *prim, int *numVerts, int *maxIndex, bool *useElements);
+/* Everything collected is drawn, or given up. */
+void draw_engine_drawn(draw_engine_t *de);
+/* The software depth buffer, of vertices that are in memory still, or decoded */
+void draw_engine_depth_raw(draw_engine_t *de, GEPrimitiveType prim, int vertexCount);
+void draw_engine_depth_decoded(draw_engine_t *de, GEPrimitiveType prim, int vertexCount);
+/* How the shader gets at the framebuffer that it blends with */
+FBOTexState draw_engine_read_framebuffer(void);
 
-	bool CanUseHardwareTransform(int prim) const;
+static INLINE int draw_engine_remaining_indices(const draw_engine_t *de, const u16 *inds)
+{
+	return DECODED_INDEX_BUFFER_SIZE / sizeof(u16) - (int)(inds - de->decIndex);
+}
 
+static INLINE void draw_engine_note_depth_test(draw_engine_t *de, GEComparison comp)
+{
+	if (comp == GE_COMP_EQUAL)
+		de->everUsedExactEqualDepth = true;
+	if (comp == GE_COMP_EQUAL || comp == GE_COMP_NOTEQUAL || comp == GE_COMP_LEQUAL || comp == GE_COMP_GEQUAL)
+		de->everUsedEqualDepth = true;
+}
 
-	virtual void NotifyConfigChanged();
-
-	// The temporal upscaler's motion vector pass, for the frame displayed from fbo.
-	virtual void DrawMotionVectors(DrawFramebuffer *fbo, const struct tu_frame &frame) {}
-
-	int GetNumDrawCalls() const {
-		return numDrawVerts_;
-	}
-
-	VertexDecoder *GetVertexDecoder(u32 vertTypeID) {
-		VertexDecoder *dec;
-		if (decoderMap_.Get(vertTypeID, &dec))
-			return dec;
-		dec = new VertexDecoder();
-		vertex_decoder_set_type(dec, vertTypeID, &decOptions_, decJit_);
-		decoderMap_.Insert(vertTypeID, dec);
-		return dec;
-	}
-
-	void AssertEmpty() {
-		_dbg_assert_(numDrawVerts_ == 0 && numDrawInds_ == 0);
-	}
-
-	void FlushQueuedDepth();
-
-protected:
-	bool CheckClipFlags(bool useHwTransform) const;
-
-	void DecodeVerts(const VertexDecoder *dec, u8 *dest);
-	int DecodeInds();
-
-	// Whether an indexed draw can share the previous draw's vertex decode, by widening its index range.
-	bool CanExtendDecode(const void *verts, const void *inds, const VertexDecoder *dec) const {
-		return inds && numDrawVerts_ > decodeVertsCounter_ && drawVerts_[numDrawVerts_ - 1].verts == verts && !dec->skinInDecode;
-	}
-
-	int ComputeNumVertsToDecode() const;
-
-	void ApplyFramebufferRead(FBOTexState *fboTexState);
-
-	// Only with depthRaster_.
-	void DepthRasterSubmitRaw(GEPrimitiveType prim, const VertexDecoder *dec, int vertexCount);
-	void DepthRasterPredecoded(GEPrimitiveType prim, int vertexCount);
-
-	inline void UpdateEverUsedEqualDepth(GEComparison comp) {
-		switch (comp) {
-		case GE_COMP_EQUAL:
-			everUsedExactEqualDepth_ = true;
-			everUsedEqualDepth_ = true;
-			break;
-
-		case GE_COMP_NOTEQUAL:
-		case GE_COMP_LEQUAL:
-		case GE_COMP_GEQUAL:
-			everUsedEqualDepth_ = true;
-			break;
-
-		default:
-			break;
-		}
-	}
-
-	inline void ResetAfterDrawInline() {
-		gpuStats.perFrame.numFlushes++;
-		gpuStats.perFrame.numDrawCalls += numDrawInds_;
-		gpuStats.perFrame.numVertexDecodes += numDrawVerts_;
-		gpuStats.perFrame.numVertsSubmitted += vertexCountInDrawCalls_;
-		gpuStats.perFrame.numVertsDecoded += numDecodedVerts_;
-
-		index_gen_setup(&indexGen_, indexGen_.base);
-		numDecodedVerts_ = 0;
-		numDrawVerts_ = 0;
-		numDrawInds_ = 0;
-		vertexCountInDrawCalls_ = 0;
-		expandedVertsInDrawCalls_ = 0;
-		numVertsToDecode_ = 0;
-		decodeIndsCounter_ = 0;
-		decodeVertsCounter_ = 0;
-		seenPrims_ = 0;
-		anyCCWOrIndexed_ = false;
-		gstate_c.vertexFullAlpha = true;
-		clipInfoFlags_ = 0;
-
-		// Now seems as good a time as any to reset the min/max coords, which we may examine later.
-		gstate_c.vertBounds.minU = 512;
-		gstate_c.vertBounds.minV = 512;
-		gstate_c.vertBounds.maxU = 0;
-		gstate_c.vertBounds.maxV = 0;
-	}
-
-	inline bool CollectedPureDraw() const {
-		// TODO: Do something faster.
-		if (depthRaster_) {
-			return false;
-		}
-
-		switch (seenPrims_) {
-		case 1 << GE_PRIM_TRIANGLE_STRIP:
-			return !anyCCWOrIndexed_ && numDrawInds_ == 1;
-		case 1 << GE_PRIM_LINES:
-		case 1 << GE_PRIM_POINTS:
-		case 1 << GE_PRIM_TRIANGLES:
-			return !anyCCWOrIndexed_;
-		default:
-			return false;
-		}
-	}
-
-	inline void DecodeIndsAndGetData(GEPrimitiveType *prim, int *numVerts, int *maxIndex, bool *useElements, bool forceIndexed) {
-		if (!forceIndexed && CollectedPureDraw()) {
-			*prim = drawInds_[0].prim;
-			*numVerts = numDecodedVerts_;
-			*maxIndex = numDecodedVerts_;
-			*useElements = false;
-		} else {
-			int vertexCount = DecodeInds();
-			*numVerts = vertexCount;
-			*maxIndex = numDecodedVerts_;
-			*prim = index_gen_prim(drawInds_[0].prim);
-			*useElements = true;
-		}
-	}
-
-	// How many indices DecodeInds() writes at most for what is collected, with the room the
-	// generator's wide stores take past the last one.
-	int IndexBound() const;
-	// DecodeIndsAndGetData() with the indices generated straight into dest, memory they are
-	// drawn from with room for IndexBound() of them, instead of decIndex_ and a copy from it.
-	// Nothing is read back from dest. Not for a caller that reads decIndex_ afterwards.
-	inline void DecodeIndsAndGetDataTo(u16 *dest, GEPrimitiveType *prim, int *numVerts, int *maxIndex, bool *useElements) {
-		index_gen_setup(&indexGen_, dest);
-		DecodeIndsAndGetData(prim, numVerts, maxIndex, useElements, false);
-		index_gen_setup(&indexGen_, decIndex_);
-	}
-
-	inline int RemainingIndices(const uint16_t *inds) const {
-		return DECODED_INDEX_BUFFER_SIZE / sizeof(uint16_t) - (inds - decIndex_);
-	}
-
-	bool useHWTransform_ = false;
-	// Used to prevent unnecessary flushing in softgpu.
-	bool flushOnParams_ = true;
-
-	// Curves drawn again with the same control points and settings, tessellated once.
-	curve_cache_t *curveCache_ = nullptr;
-
-	// Set once a equal depth test is encountered.
-	bool everUsedEqualDepth_ = false;
-	bool everUsedExactEqualDepth_ = false;
-
-	// The draw context's invalidation callback is installed from BeginFrame, on the emu thread. The draw
-	// engine is created on the loader thread, while the UI thread may already be rendering and calling it.
-	bool invalidationCallbackInstalled_ = false;
-
-	// Vertex collector buffers
-	u8 *decoded_ = nullptr;
-	u16 *decIndex_ = nullptr;
-	// Separate from decoded_, which can hold decoded vertices that haven't been flushed yet.
-	u8 *bboxScratch_ = nullptr;
-
-	// Cached vertex decoders
-	DenseHashMap<u32, VertexDecoder *> decoderMap_;
-	bool decJit_ = false;
-	VertexDecoderOptions decOptions_{};
-
-	TransformedVertex *transformed_ = nullptr;
-	TransformedVertex *transformedExpanded_ = nullptr;
-
-	// Defer all vertex decoding to a "Flush" (except when skinning, when we decode per draw)
-	struct DeferredVerts {
-		const void *verts;
-		UVScale uvScale;
-		u32 vertexCount;
-		u16 indexLowerBound;
-		u16 indexUpperBound;
-	};
-
-	struct DeferredInds {
-		const void *inds;
-		u32 vertexCount;
-		u8 vertDecodeIndex;  // index into the drawVerts_ array to look up the vertexOffset.
-		u8 indexType;
-		GEPrimitiveType prim;
-		bool clockwise;
-		u16 offset;
-	};
-
-	enum { MAX_DEFERRED_DRAW_VERTS = 128 };  // If you change this to more than 256, change type of DeferredInds::vertDecodeIndex.
-	enum { MAX_DEFERRED_DRAW_INDS = 512 };  // Monster Hunter spams indexed calls that we end up merging.
-	DeferredVerts drawVerts_[MAX_DEFERRED_DRAW_VERTS];
-	uint32_t drawVertexOffsets_[MAX_DEFERRED_DRAW_VERTS];
-	DeferredInds drawInds_[MAX_DEFERRED_DRAW_INDS];
-
-	const VertexDecoder *dec_ = nullptr;
-	u32 lastVType_ = -1;  // corresponds to dec_.  Could really just pick it out of dec_...
-	int numDrawVerts_ = 0;
-	int numDrawInds_ = 0;
-	int vertexCountInDrawCalls_ = 0;
-	// How many vertices software transform expands the queued points, lines and rectangles to (4 per
-	// point, line or rectangle). Must stay <= VERTEX_BUFFER_MAX, or the expansion drops the whole draw.
-	int expandedVertsInDrawCalls_ = 0;
-	// How many vertices DecodeVerts will produce for the queued draws. Must stay <= VERTEX_BUFFER_MAX.
-	int numVertsToDecode_ = 0;
-
-	int decodeVertsCounter_ = 0;
-	int decodeIndsCounter_ = 0;
-
-	int seenPrims_ = 0;
-	bool anyCCWOrIndexed_ = 0;
-	bool anyIndexed_ = 0;
-
-	// Vertex collector state
-	index_gen_t indexGen_{};
-	int numDecodedVerts_ = 0;
-	GEPrimitiveType prevPrim_ = GE_PRIM_INVALID;
-
-	// Shader blending state
-	bool fboTexBound_ = false;
-
-	// Sometimes, unusual situations mean we need to reset dirty flags after state calc finishes.
-	uint64_t dirtyRequiresRecheck_ = 0;
-
-	ComputedPipelineState pipelineState_{};
-
-	GPUCommon *gpuCommon_ = nullptr;
-
-	// Software depth raster, if the game needs it
-	depth_raster_t *depthRaster_ = nullptr;
-
-	// Depth tracking
-	ClipInfoFlags clipInfoFlags_{};
-	ClipInfoFlags lastClipInfoFlags_{};  // Flags at the last flush. For dirtying.
-
-	bool lastUseHwTransform_ = true;
-};
+#ifdef __cplusplus
+}
+#endif

@@ -101,7 +101,7 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 			device_->SetSamplerState(1, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
 			device_->SetSamplerState(1, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
 			device_->SetSamplerState(1, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-			fboTexBound_ = true;
+			fboTexBound = true;
 			fboTexBindState_ = FBO_TEX_NONE;
 		}
 
@@ -123,13 +123,13 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 			}
 			dxstate.colorMask.set(mask);
 		} else {
-			ConvertPipelineState(&pipelineState_, draw_->shaderLanguageDesc.bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
-			GenericMaskState &maskState = pipelineState_.maskState;
-			GenericBlendState &blendState = pipelineState_.blendState;
+			ConvertPipelineState(&pipelineState, draw_->shaderLanguageDesc.bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
+			GenericMaskState &maskState = pipelineState.maskState;
+			GenericBlendState &blendState = pipelineState.blendState;
 			// We ignore the logicState on D3D since there's no support, the emulation of it is blend-and-shader only.
 
-			if (PipelineStateReadsFramebuffer(&pipelineState_)) {
-				ApplyFramebufferRead(&fboTexBindState_);
+			if (PipelineStateReadsFramebuffer(&pipelineState)) {
+				fboTexBindState_ = draw_engine_read_framebuffer();
 				// The shader takes over the responsibility for blending, so recompute.
 				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, &blendState);
 
@@ -141,22 +141,22 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 					device_->SetSamplerState(1, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
 					device_->SetSamplerState(1, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
 					device_->SetSamplerState(1, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-					fboTexBound_ = true;
+					fboTexBound = true;
 					fboTexBindState_ = FBO_TEX_NONE;
-					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE;
+					dirtyRequiresRecheck |= DIRTY_BLEND_STATE;
 					gstate_c_dirty(DIRTY_BLEND_STATE);
 				} else if (fboTexBindState_ == FBO_TEX_READ_FRAMEBUFFER) {
 					// Not supported.
 					fboTexBindState_ = FBO_TEX_NONE;
 				}
 
-				dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
+				dirtyRequiresRecheck |= DIRTY_FRAGMENTSHADER_STATE;
 				gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 			} else {
-				if (fboTexBound_) {
-					dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
+				if (fboTexBound) {
+					dirtyRequiresRecheck |= DIRTY_FRAGMENTSHADER_STATE;
 					gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
-					fboTexBound_ = false;
+					fboTexBound = false;
 				}
 			}
 
@@ -168,7 +168,7 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 					dxBlendFactorLookup[(size_t)blendState.srcColor], dxBlendFactorLookup[(size_t)blendState.dstColor],
 					dxBlendFactorLookup[(size_t)blendState.srcAlpha], dxBlendFactorLookup[(size_t)blendState.dstAlpha]);
 				if (blendState.dirtyShaderBlendFixValues) {
-					dirtyRequiresRecheck_ |= DIRTY_SHADERBLEND;
+					dirtyRequiresRecheck |= DIRTY_SHADERBLEND;
 					gstate_c_dirty(DIRTY_SHADERBLEND);
 				}
 				if (blendState.useBlendColor) {
@@ -236,7 +236,7 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 				dxstate.depthTest.enable();
 				dxstate.depthFunc.set(ztests[gstate_depth_test_function()]);
 				dxstate.depthWrite.set(gstate_is_depth_write_enabled());
-				UpdateEverUsedEqualDepth(gstate_depth_test_function());
+				draw_engine_note_depth_test(this, gstate_depth_test_function());
 			} else {
 				dxstate.depthTest.disable();
 			}
@@ -264,7 +264,7 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 					// Invert
 					dxstate.stencilOp.set(D3DSTENCILOP_ZERO, D3DSTENCILOP_KEEP, D3DSTENCILOP_ZERO);
 
-					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE;
+					dirtyRequiresRecheck |= DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE;
 					gstate_c_dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE);
 				}
 			} else {
@@ -290,8 +290,8 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 	}
 
 	gstate_c_clean(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_BLEND_STATE);
-	gstate_c_dirty(dirtyRequiresRecheck_);
-	dirtyRequiresRecheck_ = 0;
+	gstate_c_dirty(dirtyRequiresRecheck);
+	dirtyRequiresRecheck = 0;
 }
 
 void DrawEngineDX9::ApplyDrawStateLate(bool setStencil, uint8_t stencilValue) {

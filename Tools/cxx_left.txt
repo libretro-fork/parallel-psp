@@ -45,9 +45,7 @@ Core/MIPS/RiscV/RiscVCompSystem.cpp
 Core/MIPS/RiscV/RiscVCompVec.cpp
 Core/MIPS/RiscV/RiscVJit.cpp
 Core/MIPS/RiscV/RiscVRegCache.cpp
-GPU/Common/DrawEngineCommon.cpp
 GPU/Common/Ktx2.cpp
-GPU/Common/TextureCacheCommon.cpp
 GPU/Common/VertexDecoderLoongArch64.cpp
 GPU/Common/VertexDecoderRiscV.cpp
 GPU/D3D11/D3D11Util.cpp

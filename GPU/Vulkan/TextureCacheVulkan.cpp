@@ -152,17 +152,17 @@ VkSampler SamplerCache::GetOrCreateSampler(const SamplerCacheKey &key) {
 	}
 
 	VkSamplerCreateInfo samp = { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
-	samp.addressModeU = key.sClamp ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT;
-	samp.addressModeV = key.tClamp ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT;
+	samp.addressModeU = (key.flags & SAMPLER_CLAMP_S) ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT;
+	samp.addressModeV = (key.flags & SAMPLER_CLAMP_T) ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT;
 	// W addressing is irrelevant for 2d textures, but Mali recommends that all clamp modes are the same if possible so just copy from U.
-	samp.addressModeW = key.texture3d ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : samp.addressModeU;
+	samp.addressModeW = (key.flags & SAMPLER_3D) ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : samp.addressModeU;
 	samp.compareOp = VK_COMPARE_OP_ALWAYS;
 	samp.flags = 0;
-	samp.magFilter = key.magFilt ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
-	samp.minFilter = key.minFilt ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
-	samp.mipmapMode = key.mipFilt ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+	samp.magFilter = (key.flags & SAMPLER_MAG_LINEAR) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+	samp.minFilter = (key.flags & SAMPLER_MIN_LINEAR) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+	samp.mipmapMode = (key.flags & SAMPLER_MIP_LINEAR) ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
 
-	if (key.aniso) {
+	if (key.flags & SAMPLER_ANISO) {
 		// Docs say the min of this value and the supported max are used.
 		samp.maxAnisotropy = 1 << key.anisoLevel;
 		samp.anisotropyEnable = true;
@@ -201,20 +201,19 @@ static void DestroyVulkanTexture(VulkanTexture *tex) {
 }
 
 TextureCacheVulkan::TextureCacheVulkan(DrawContext *draw, draw2d_t *draw2D, VulkanContext *vulkan)
-	: TextureCacheCommon(draw, draw2D),
+	: TextureCacheClass(TextureCacheOps<TextureCacheVulkan>::Table(), draw, draw2D),
 		computeShaderManager_(vulkan),
 		samplerCache_(vulkan) {
-	DeviceRestore(draw);
+	texture_cache_device_restore(this, draw);
 }
 
 TextureCacheVulkan::~TextureCacheVulkan() {
-	DeviceLost();
+	texture_cache_device_lost(this);
 }
 
-void TextureCacheVulkan::DeviceLost() {
-	TextureCacheCommon::DeviceLost();
+void TextureCacheVulkan::OnDeviceLost() {
 	
-	VulkanContext *vulkan = draw_ ? (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT) : nullptr;
+	VulkanContext *vulkan = draw ? (VulkanContext *)draw_native(draw, DRAW_NATIVE_CONTEXT) : nullptr;
 
 	if (recycled_.Asked() > 0)
 		INFO_LOG(Log::G3D, "%d textures built, %d of them into the image of a dropped one", recycled_.Asked(), recycled_.Taken());
@@ -223,18 +222,17 @@ void TextureCacheVulkan::DeviceLost() {
 	samplerCache_.DeviceLost();
 	if (samplerNearest_) {
 		vulkan->Delete().QueueDeleteSampler(samplerNearest_);
+		samplerNearest_ = VK_NULL_HANDLE;
 	}
 
 	ClearScalingShaders(vulkan);
 
 	computeShaderManager_.DeviceLost();
 
-	draw_ = nullptr;
 	Unbind();
 }
 
-void TextureCacheVulkan::DeviceRestore(DrawContext *draw) {
-	TextureCacheCommon::DeviceRestore(draw);
+void TextureCacheVulkan::OnDeviceRestore() {
 
 	VulkanContext *vulkan = (VulkanContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
 	samplerCache_.DeviceRestore(vulkan);
@@ -253,8 +251,7 @@ void TextureCacheVulkan::DeviceRestore(DrawContext *draw) {
 	computeShaderManager_.DeviceRestore(draw);
 }
 
-void TextureCacheVulkan::NotifyConfigChanged() {
-	TextureCacheCommon::NotifyConfigChanged();
+void TextureCacheVulkan::OnConfigChanged() {
 	CompileScalingShader();
 }
 
@@ -352,12 +349,12 @@ bool TextureCacheVulkan::CompileMultipassShader(VulkanContext *vulkan, const tex
 }
 
 void TextureCacheVulkan::CompileScalingShader() {
-	if (!draw_) {
+	if (!draw) {
 		// Something is very wrong.
 		return;
 	}
 
-	VulkanContext *vulkan = (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT);
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
 
 	if (!g_Config.bTexHardwareScaling || g_Config.sTextureShaderName != textureShader_) {
 		const bool hadScalingShaders = HasScalingShader();
@@ -368,7 +365,7 @@ void TextureCacheVulkan::CompileScalingShader() {
 			computeShaderManager_.ClearPipelines();
 		}
 		textureShader_.clear();
-		shaderScaleFactor_ = 0;  // no texture scaling shader
+		shaderScaleFactor = 0;  // no texture scaling shader
 	} else if (HasScalingShader()) {
 		// No need to recreate.
 		return;
@@ -401,7 +398,7 @@ void TextureCacheVulkan::CompileScalingShader() {
 	cbufferPath_ = shaderInfo.constants;
 
 	textureShader_ = g_Config.sTextureShaderName;
-	shaderScaleFactor_ = shaderInfo.scale;
+	shaderScaleFactor = shaderInfo.scale;
 }
 
 static void BarrierComputeImage(VkCommandBuffer cmd, VkImage image) {
@@ -533,7 +530,7 @@ bool TextureCacheVulkan::RunMultipassCompute(VulkanContext *vulkan, VkCommandBuf
 }
 
 bool TextureCacheVulkan::ScaleBufferToImage(VulkanContext *vulkan, VkCommandBuffer cmdInit, VkImageView dstView, VkBuffer texBuf, uint32_t bufferOffset, int srcSize, int srcWidth, int srcHeight, int dstWidth, int dstHeight) {
-	if (!draw_ || cmdInit == VK_NULL_HANDLE || dstView == VK_NULL_HANDLE) {
+	if (!draw || cmdInit == VK_NULL_HANDLE || dstView == VK_NULL_HANDLE) {
 		return false;
 	}
 
@@ -569,15 +566,15 @@ bool TextureCacheVulkan::ScaleBufferToImage(VulkanContext *vulkan, VkCommandBuff
 	}
 }
 
-void TextureCacheVulkan::ReleaseTexture(TexCacheEntry *entry, bool delete_them) {
-	RecycleTexture(entry->vkTex);
-	entry->vkTex = nullptr;
+void TextureCacheVulkan::ReleaseTexture(TexCacheEntry *entry, bool reuse) {
+	RecycleTexture((VulkanTexture *)entry->texture);
+	entry->texture = nullptr;
 }
 
 void TextureCacheVulkan::RecycleTexture(VulkanTexture *tex) {
 	if (!tex)
 		return;
-	if (!draw_ || tex->GetImage() == VK_NULL_HANDLE) {
+	if (!draw || tex->GetImage() == VK_NULL_HANDLE) {
 		delete tex;
 		return;
 	}
@@ -591,8 +588,7 @@ static const VkFilter MagFiltVK[2] = {
 	VK_FILTER_LINEAR
 };
 
-void TextureCacheVulkan::StartFrame() {
-	TextureCacheCommon::StartFrame();
+void TextureCacheVulkan::OnStartFrame() {
 	recycled_.NextFrame();
 	recycled_.DropOlderThan(recycled_.Frame() - recycled_.KEEP_FRAMES, DestroyVulkanTexture);
 	// TODO: For low memory detection, VK_EXT_memory_budget could be read alongside the heap's bytes_reserved.
@@ -600,12 +596,12 @@ void TextureCacheVulkan::StartFrame() {
 }
 
 void TextureCacheVulkan::BindTexture(TexCacheEntry *entry) {
-	if (!entry || !entry->vkTex) {
+	if (!entry || !entry->texture) {
 		Unbind();
 		return;
 	}
 	drawEngine_->SetDepalTexture(VK_NULL_HANDLE, false);
-	imageView_ = entry->vkTex->GetImageView();
+	imageView_ = ((VulkanTexture *)entry->texture)->GetImageView();
 }
 
 void TextureCacheVulkan::ApplySamplerByKey(const SamplerCacheKey &key) {
@@ -618,7 +614,7 @@ void TextureCacheVulkan::Unbind() {
 }
 
 void TextureCacheVulkan::BindAsClutTexture(DrawTexture *tex, bool smooth) {
-	VkImageView clutTexture = (VkImageView)draw_native_of(draw_, DRAW_NATIVE_TEXTURE_VIEW, tex);
+	VkImageView clutTexture = (VkImageView)draw_native_of(draw, DRAW_NATIVE_TEXTURE_VIEW, tex);
 	drawEngine_->SetDepalTexture(clutTexture, smooth);
 }
 
@@ -647,16 +643,16 @@ static VkFormat ToVulkanFormat(DataFormat fmt) {
 }
 
 void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
-	VulkanContext *vulkan = (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT);
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
 
-	BuildTexturePlan plan;
+	BuildTexturePlan plan{};
 	plan.hardwareScaling = g_Config.bTexHardwareScaling && HasScalingShader();
-	plan.slowScaler = !plan.hardwareScaling || vulkan->DevicePerfClass() == PerfClass::SLOW;
-	if (!PrepareBuildTexture(plan, entry)) {
+	plan.fastScaler = plan.hardwareScaling && vulkan->DevicePerfClass() != PerfClass::SLOW;
+	if (!texture_cache_prepare_build(this, &plan, entry)) {
 		// We're screwed (invalid size or something, corrupt display list), let's just zap it.
-		if (entry->vkTex) {
-			delete entry->vkTex;
-			entry->vkTex = nullptr;
+		if (entry->texture) {
+			delete (VulkanTexture *)entry->texture;
+			entry->texture = nullptr;
 		}
 		return;
 	}
@@ -676,7 +672,7 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 	// We don't generate mipmaps for 512x512 textures because they're almost exclusively used for menu backgrounds
 	// and similar, which don't really need it.
 	// Also, if using replacements, check that we really can generate mips for this format - that's not possible for compressed ones.
-	if (g_Config.iTexFiltering == TEX_FILTER_AUTO_MAX_QUALITY && plan.w <= 256 && plan.h <= 256 && (!plan.doReplace || ReplacedDataFormat(plan.replaced) == DATA_FORMAT_R8G8B8A8_UNORM)) {
+	if (g_Config.iTexFiltering == TEX_FILTER_AUTO_MAX_QUALITY && plan.w <= 256 && plan.h <= 256 && (!plan.doReplace || texture_replaced_format(plan.replaced) == DATA_FORMAT_R8G8B8A8_UNORM)) {
 		// Boost the number of mipmaps.
 		if (plan.maxPossibleLevels > plan.levelsToCreate) { // TODO: Should check against levelsToLoad, no?
 			// We have to generate mips with a shader. This requires decoding to R8G8B8A8_UNORM format to avoid extra complications.
@@ -692,16 +688,16 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 	bool bcFormat = false;
 	int bcAlign = 0;
 	if (plan.doReplace) {
-		DataFormat fmt = ReplacedDataFormat(plan.replaced);
+		DataFormat fmt = texture_replaced_format(plan.replaced);
 		bcFormat = DataFormatIsBlockCompressed(fmt, &bcAlign);
 		actualFmt = ToVulkanFormat(fmt);
 	}
 
 	bool computeUpload = false;
-	VkCommandBuffer cmdInit = (VkCommandBuffer)draw_native(draw_, DRAW_NATIVE_INIT_COMMANDBUFFER);
+	VkCommandBuffer cmdInit = (VkCommandBuffer)draw_native(draw, DRAW_NATIVE_INIT_COMMANDBUFFER);
 
-	RecycleTexture(entry->vkTex);
-	entry->vkTex = nullptr;
+	RecycleTexture((VulkanTexture *)entry->texture);
+	entry->texture = nullptr;
 
 	VkImageLayout imageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 	VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -740,19 +736,16 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 	VulkanBarrierBatch barrier;
 	bool allocSuccess = true;
 	if (image) {
-		entry->vkTex = image;
 		image->PrepareForTransferDst(cmdInit, plan.levelsToCreate);
 	} else {
-		entry->vkTex = new VulkanTexture(vulkan, texName);
-		image = entry->vkTex;
+		image = new VulkanTexture(vulkan, texName);
 		allocSuccess = image->CreateDirect(plan.createW, plan.createH, plan.depth, plan.levelsToCreate, actualFmt, imageLayout, usage, &barrier, mapping);
 		barrier.Flush(cmdInit);
 	}
 	if (!allocSuccess) {
 		WARN_LOG(Log::G3D, "Texture cache ran out of GPU memory; decimating");
 		recycled_.DropAll(DestroyVulkanTexture);
-		decimationCounter_ = 0;
-		Decimate(entry, true);  // note: First parameter is "exceptThisOne".
+		texture_cache_relieve(this, entry);
 
 		// TODO: We should stall the GPU here and wipe things out of memory.
 		// As is, it will almost definitely fail the second time, but next frame it may recover.
@@ -780,13 +773,10 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 
 	if (!allocSuccess) {
 		ERROR_LOG(Log::G3D, "Failed to create texture (%dx%d)", plan.w, plan.h);
-		delete entry->vkTex;
-		entry->vkTex = nullptr;
-	}
-
-	if (!entry->vkTex) {
+		delete image;
 		return;
 	}
+	entry->texture = image;
 
 	// Upload the texture data. We simply reuse the same loop for 3D texture slices instead of mips, if we have those.
 	int levels;
@@ -808,7 +798,7 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 
 		int mipWidth;
 		int mipHeight;
-		plan.GetMipSize(i, &mipWidth, &mipHeight);
+		texture_plan_level_size(&plan, i, &mipWidth, &mipHeight);
 
 		const int bpp = VkFormatBytesPerPixel(actualFmt);
 		// RoundToNextPowerOf2 is probably not necessary as the optimal alignment is gonna be a power of 2.
@@ -826,7 +816,7 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 		// Simple wrapper to avoid reading back from VRAM (very, very expensive).
 		auto loadLevel = [&](int sz, int srcLevel, int lstride, int lfactor) {
 			data = pushBuffer->Allocate(sz, pushAlignment, &texBuf, &bufferOffset);
-			LoadVulkanTextureLevel(*entry, (uint8_t *)data, lstride, srcLevel, lfactor, actualFmt);
+			texture_cache_decode_scaled(this, entry, (u8 *)data, lstride, srcLevel, lfactor, actualFmt == VULKAN_8888_FORMAT ? TEX_DECODE_EXPAND32 : 0);
 		};
 
 		bool dataScaled = true;
@@ -844,13 +834,13 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 				WARN_LOG(Log::G3D, "Failed to copy replaced texture level");
 				// TODO: Fill with some pattern?
 			}
-			replacementBytesThisFrame_ += uploadSize;
-			entry->vkTex->CopyBufferToMipLevel(cmdInit, &copyBatch, i, mipWidth, mipHeight, 0, texBuf, bufferOffset, rowLength);
+			replacementBytesThisFrame += uploadSize;
+			image->CopyBufferToMipLevel(cmdInit, &copyBatch, i, mipWidth, mipHeight, 0, texBuf, bufferOffset, rowLength);
 		} else {
 			if (plan.depth != 1) {
 				// 3D texturing.
 				loadLevel(uploadSize, i, byteStride, plan.scaleFactor);
-				entry->vkTex->CopyBufferToMipLevel(cmdInit, &copyBatch, 0, mipWidth, mipHeight, i, texBuf, bufferOffset, pixelStride);
+				image->CopyBufferToMipLevel(cmdInit, &copyBatch, 0, mipWidth, mipHeight, i, texBuf, bufferOffset, pixelStride);
 			} else if (computeUpload) {
 				int srcBpp = VkFormatBytesPerPixel(dstFmt);
 				srcStride = mipUnscaledWidth * srcBpp;
@@ -858,13 +848,13 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 				loadLevel(srcSize, i == 0 ? plan.baseLevelSrc : i, srcStride, 1);
 				dataScaled = false;
 
-				VkImageView view = entry->vkTex->CreateViewForMip(i);
+				VkImageView view = image->CreateViewForMip(i);
 				if (!ScaleBufferToImage(vulkan, cmdInit, view, texBuf, bufferOffset, srcSize, mipUnscaledWidth, mipUnscaledHeight, mipWidth, mipHeight)) {
 					// Nothing was written to this level. Clear it rather than leave garbage in it.
 					WARN_LOG_ONCE(vkscalefail, Log::G3D, "Hardware texture scaling failed, clearing the texture");
 					VkClearColorValue clear{};
 					VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, (uint32_t)i, 1, 0, 1 };
-					vkCmdClearColorImage(cmdInit, entry->vkTex->GetImage(), VK_IMAGE_LAYOUT_GENERAL, &clear, 1, &range);
+					vkCmdClearColorImage(cmdInit, image->GetImage(), VK_IMAGE_LAYOUT_GENERAL, &clear, 1, &range);
 					// The barrier at the end of the upload waits on compute, so order the clear before that.
 					VkMemoryBarrier barrier{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
 					barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
@@ -874,14 +864,14 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 				vulkan->Delete().QueueDeleteImageView(view);
 			} else {
 				loadLevel(uploadSize, i == 0 ? plan.baseLevelSrc : i, byteStride, plan.scaleFactor);
-				entry->vkTex->CopyBufferToMipLevel(cmdInit, &copyBatch, i, mipWidth, mipHeight, 0, texBuf, bufferOffset, pixelStride);
+				image->CopyBufferToMipLevel(cmdInit, &copyBatch, i, mipWidth, mipHeight, 0, texBuf, bufferOffset, pixelStride);
 			}
 		}
 	}
 
 	if (!copyBatch.empty()) {
 		// Submit the whole batch of mip uploads.
-		entry->vkTex->FinishCopyBatch(cmdInit, &copyBatch);
+		image->FinishCopyBatch(cmdInit, &copyBatch);
 	}
 
 	VkImageLayout layout = computeUpload ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
@@ -890,20 +880,20 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 	// Generate any additional mipmap levels.
 	// This will transition the whole stack to GENERAL if it wasn't already.
 	if (plan.levelsToLoad < plan.levelsToCreate) {
-		entry->vkTex->GenerateMips(cmdInit, plan.levelsToLoad, computeUpload);
+		image->GenerateMips(cmdInit, plan.levelsToLoad, computeUpload);
 		layout = VK_IMAGE_LAYOUT_GENERAL;
 		prevStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
 	}
 
-	entry->vkTex->EndCreate(cmdInit, false, prevStage, layout);
+	image->EndCreate(cmdInit, false, prevStage, layout);
 
 	// Signal that we support depth textures so use it as one.
 	if (plan.depth > 1) {
-		entry->status |= TexStatus::IS_3D;
+		entry->status |= TEX_STATUS_IS_3D;
 	}
 
 	if (plan.doReplace) {
-		entry->SetAlphaStatus(plan.replaced->solid ? TextureAlpha::Solid : TextureAlpha::Any);
+		tex_entry_set_solid(entry, plan.replaced->solid);
 	}
 }
 
@@ -943,50 +933,11 @@ VkFormat TextureCacheVulkan::GetDestFormat(GETextureFormat format, GEPaletteForm
 	}
 }
 
-void TextureCacheVulkan::LoadVulkanTextureLevel(TexCacheEntry &entry, uint8_t *writePtr, int rowPitch, int level, int scaleFactor, VkFormat dstFmt) {
-	int w = gstate_texture_width(level);
-	int h = gstate_texture_height(level);
-
-	GETextureFormat tfmt = (GETextureFormat)entry.format;
-	GEPaletteFormat clutformat = gstate_clut_palette_format();
-	u32 texaddr = gstate_texture_address(level);
-
-	int bufw = GetTextureBufw(level, texaddr, tfmt);
-	int bpp = VkFormatBytesPerPixel(dstFmt);
-
-	u32 *pixelData;
-	int decPitch;
-
-	TexDecodeFlags texDecFlags{};
-	if (!gstate_c_use(GPU_USE_16BIT_FORMATS) || scaleFactor > 1 || dstFmt == VULKAN_8888_FORMAT) {
-		texDecFlags |= TexDecodeFlags::EXPAND32;
-	}
-	if (entry.status & TexStatus::CLUT8_INDEXED) {
-		texDecFlags |= TexDecodeFlags::TO_CLUT8;
-	}
-
-	if (scaleFactor > 1) {
-		tmpTexBufRearrange_.resize(std::max(bufw, w) * h);
-		pixelData = tmpTexBufRearrange_.data();
-		// We want to end up with a neatly packed texture for scaling.
-		decPitch = w * bpp;
-	} else {
-		pixelData = (u32 *)writePtr;
-		decPitch = rowPitch;
-	}
-
-	TextureAlpha alphaResult = DecodeTextureLevel((u8 *)pixelData, decPitch, tfmt, clutformat, texaddr, level, bufw, texDecFlags);
-	entry.SetAlphaStatus(alphaResult, level);
-
-	if (scaleFactor > 1)
-		texture_scaler_scale(&scaler_, writePtr, rowPitch, pixelData, w, h, scaleFactor);
-}
-
 void TextureCacheVulkan::BoundFramebufferTexture() {
-	imageView_ = (VkImageView)draw_native(draw_, DRAW_NATIVE_BOUND_TEXTURE0_IMAGEVIEW);
+	imageView_ = (VkImageView)draw_native(draw, DRAW_NATIVE_BOUND_TEXTURE0_IMAGEVIEW);
 }
 
-void *TextureCacheVulkan::GetNativeTextureView(const TexCacheEntry *entry, bool flat) const {
-	VkImageView view = flat ? entry->vkTex->GetImageView() : entry->vkTex->GetImageArrayView();
+void *TextureCacheVulkan::GetNativeTextureView(const TexCacheEntry *entry) const {
+	VkImageView view = ((VulkanTexture *)entry->texture)->GetImageArrayView();
 	return (void *)view;
 }

@@ -25,7 +25,7 @@
 #include "GPU/GPUCommon.h"
 #include "GPU/Common/IndexGenerator.h"
 #include "GPU/Common/VertexDecoderCommon.h"
-#include "GPU/Common/DrawEngineCommon.h"
+#include "GPU/Common/DrawEngineClass.h"
 #include "GPU/Common/GPUStateUtils.h"
 #include "GPU/Common/FragmentShaderGenerator.h"
 
@@ -33,14 +33,14 @@ class LinkedShader;
 class ShaderManagerGLES;
 class TextureCacheGLES;
 struct framebuffer_manager;
-struct TextureCacheCommon;
+struct texture_cache;
 class FragmentTestCacheGLES;
 struct TransformedVertex;
 
 struct DecVtxFormat;
 
 // Handles transform, lighting and drawing.
-class DrawEngineGLES : public DrawEngineCommon {
+class DrawEngineGLES : public DrawEngineClass {
 public:
 	DrawEngineGLES(DrawContext *draw);
 	~DrawEngineGLES();
@@ -58,14 +58,14 @@ public:
 		fragmentTestCache_ = testCache;
 	}
 
-	void DeviceLost() override;
-	void DeviceRestore(DrawContext *draw) override;
+	void DeviceLost();
+	void DeviceRestore(DrawContext *draw);
 
-	void BeginFrame() override;
+	void BeginFrame();
 	void EndFrame();
 
 	// So that this can be inlined
-	void Flush() override;
+	void Flush();
 	void FinishDeferred() {
 		Flush();
 	}

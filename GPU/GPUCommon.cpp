@@ -31,7 +31,7 @@
 
 
 void GPUCommon::Flush() {
-	drawEngineCommon_->Flush();
+	draw_engine_flush(drawEngineCommon_);
 }
 
 GPUCommon::GPUCommon(GraphicsContext *gfxCtx, DrawContext *draw) :
@@ -105,7 +105,7 @@ void GPUCommon::Reinitialize() {
 	videos_.clear();
 
 	if (textureCache_)
-		textureCache_->Clear(true);
+		texture_cache_clear(textureCache_, true);
 	if (framebufferManager_)
 		fbm_destroy_all(framebufferManager_);
 }
@@ -1076,7 +1076,7 @@ void GPUCommon::Execute_Ret(u32 op, u32 diff) {
 
 void GPUCommon::Execute_End(u32 op, u32 diff) {
 	if (flushOnParams_) {
-		drawEngineCommon_->FlushQueuedDepth();
+		draw_engine_flush_depth(drawEngineCommon_);
 		Flush();
 	}
 
@@ -1296,7 +1296,7 @@ void GPUCommon::Execute_BoundingBox(u32 op, u32 diff) {
 	const u32 vertType = gstate.vertType;
 
 	const bool useInds = (vertType & GE_VTYPE_IDX_MASK) != 0;
-	const VertexDecoder *dec = drawEngineCommon_->GetVertexDecoder(vertType);
+	const VertexDecoder *dec = draw_engine_decoder(drawEngineCommon_, vertType);
 	int bytesRead = (useInds ? 1 : dec->size) * count;
 
 	if (!IsValidRange(gstate_c.vertexAddr, bytesRead)) {
@@ -1325,13 +1325,13 @@ void GPUCommon::Execute_BoundingBox(u32 op, u32 diff) {
 	if (count > 0x200) {
 		// The second to last set of 0x100 is checked (even for odd counts.)
 		size_t skipSize = (count - 0x200) * dec->size;
-		currentList->bboxResult = drawEngineCommon_->TestBoundingBox((const uint8_t *)control_points + skipSize, inds, 0x100, dec, vertType);
+		currentList->bboxResult = bbox_visible(drawEngineCommon_->bboxScratch, (const uint8_t *)control_points + skipSize, inds, 0x100, dec, vertType);
 	} else if (count > 0x100) {
 		int checkSize = count - 0x100;
-		currentList->bboxResult = drawEngineCommon_->TestBoundingBox(control_points, inds, checkSize, dec, vertType);
+		currentList->bboxResult = bbox_visible(drawEngineCommon_->bboxScratch, control_points, inds, checkSize, dec, vertType);
 	} else {
 		// This is the normal case that pretty much always happens, the others are esoteric.
-		currentList->bboxResult = drawEngineCommon_->TestBoundingBox(control_points, inds, count, dec, vertType);
+		currentList->bboxResult = bbox_visible(drawEngineCommon_->bboxScratch, control_points, inds, count, dec, vertType);
 	}
 	gstate_c_advance_verts(vertType, count, bytesRead);
 }
@@ -1444,7 +1444,7 @@ void GPUCommon::FlushImm() {
 
 	bool changed = texturing != prevTexturing || cullEnable != prevCullEnable || dither != prevDither;
 	changed = changed || prevShading != shading || prevFog != fog;
-	// Always flush, even if the flags match: DispatchSubmitImm switches to through mode and a different
+	// Always flush, even if the flags match: draw_engine_submit_imm() switches to through mode and a different
 	// vertex decoder, which would otherwise apply to the draws already queued.
 	Flush();
 	if (changed) {
@@ -1457,7 +1457,7 @@ void GPUCommon::FlushImm() {
 		gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_UVSCALEOFFSET);
 	}
 
-	drawEngineCommon_->DispatchSubmitImm(immPrim_, immBuffer_, immCount_, cullMode, immFirstSent_);
+	draw_engine_submit_imm(drawEngineCommon_, immPrim_, immBuffer_, immCount_, cullMode, immFirstSent_);
 	immCount_ = 0;
 	immFirstSent_ = true;
 
@@ -1881,7 +1881,7 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 
 		if (framebufferManager_) {
 			// Fixes Gran Turismo's funky text issue, since it overwrites the current texture.
-			textureCache_->Invalidate(dstBasePtr + (dstY * dstStride + dstX) * bpp, height * dstStride * bpp, GPU_INVALIDATE_HINT);
+			texture_cache_invalidate(textureCache_, dstBasePtr + (dstY * dstStride + dstX) * bpp, height * dstStride * bpp, GPU_INVALIDATE_HINT);
 			fbm_block_transfer_after(framebufferManager_, dstBasePtr, dstStride, dstX, dstY, srcBasePtr, srcStride, srcX, srcY, width, height, bpp, skipDrawReason);
 		}
 	}
@@ -2329,6 +2329,14 @@ void gpu_do_state(PointerWrap *p) {
 
 int gpu_flip_count() {
 	return gpuStats.totals.numFlips;
+}
+
+bool gpu_is_video(u32 address) {
+	return gpu && gpu->IsVideo(address);
+}
+
+int gpu_video_count() {
+	return gpu ? (int)gpu->Videos().size() : 0;
 }
 
 bool gpu_video_supported() {

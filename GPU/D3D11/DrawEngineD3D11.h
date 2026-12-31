@@ -25,7 +25,7 @@
 
 #include "Common/Data/Collections/Hashmaps.h"
 #include "GPU/Common/VertexDecoderCommon.h"
-#include "GPU/Common/DrawEngineCommon.h"
+#include "GPU/Common/DrawEngineClass.h"
 #include "GPU/D3D11/StateMappingD3D11.h"
 #include "GPU/D3D11/D3D11Util.h"
 
@@ -38,13 +38,13 @@ class TextureCacheD3D11;
 struct framebuffer_manager;
 
 // Handles transform, lighting and drawing.
-class DrawEngineD3D11 : public DrawEngineCommon {
+class DrawEngineD3D11 : public DrawEngineClass {
 public:
 	DrawEngineD3D11(DrawContext *draw, ID3D11Device *device, ID3D11DeviceContext *context);
 	~DrawEngineD3D11();
 
-	void DeviceLost() override;
-	void DeviceRestore(DrawContext *draw) override;
+	void DeviceLost();
+	void DeviceRestore(DrawContext *draw);
 
 	void SetShaderManager(ShaderManagerD3D11 *shaderManager) {
 		shaderManager_ = shaderManager;
@@ -58,9 +58,9 @@ public:
 	void InitDeviceObjects();
 	void DestroyDeviceObjects();
 
-	void BeginFrame() override;
+	void BeginFrame();
 
-	void Flush() override;
+	void Flush();
 
 	void FinishDeferred() {
 		// Decoding only the vertices isn't enough: the indices are still read from PSP memory at flush
@@ -68,7 +68,7 @@ public:
 		Flush();
 	}
 
-	void NotifyConfigChanged() override;
+	void OnConfigChanged() { ClearInputLayoutMap(); }
 
 	void ClearInputLayoutMap();
 

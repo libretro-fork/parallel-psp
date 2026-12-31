@@ -124,6 +124,9 @@ typedef struct gpu_video gpu_video_t;
 struct video_hw_frame;
 
 bool gpu_video_supported(void);
+/* Whether the address is of a video the CPU decodes, and how many of those there are */
+bool gpu_is_video(u32 address);
+int gpu_video_count(void);
 /* Takes the frame's lease with it, but not if it returns NULL. */
 gpu_video_t *gpu_video_import(const struct video_hw_frame *frame);
 void gpu_video_add_ref(gpu_video_t *video);

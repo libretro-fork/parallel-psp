@@ -15,6 +15,7 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#include <algorithm>
 #include <set>
 
 #include "Common/GPU/OpenGL/GLFeatures.h"
@@ -26,7 +27,6 @@
 #include "Common/GPU/GraphicsContext.h"
 #include "Common/LogOnce.h"
 #include "Core/CompatFlags.h"
-#include "Core/Config.h"
 #include "Core/Config.h"
 #include "Core/Core.h"
 #include "Core/System.h"
@@ -52,37 +52,28 @@ uint8_t clut[1024];
 soft_buffer_t fb;
 soft_buffer_t depthbuf;
 
-class SoftwareDrawEngine : public DrawEngineCommon {
-public:
-	SoftwareDrawEngine() {
-		flushOnParams_ = false;
-		transformUnit = transform_unit_create();
-	}
-	~SoftwareDrawEngine() {
-		transform_unit_free(transformUnit);
-	}
-
-	void DeviceLost() override {}
-	void DeviceRestore(DrawContext *draw) override {}
-
-	void Flush() override {
-		transform_unit_flush(transformUnit);
-	}
-	void DispatchSubmitPrim(const void *verts, const void *inds, GEPrimitiveType prim, int vertexCount, u32 vertTypeID, bool clockwise, int *bytesRead, ClipInfoFlags clipInfoFlags) override {
-		transform_unit_submit(transformUnit, FindVertexDecoder(vertTypeID), verts, inds, prim, vertexCount, vertTypeID, bytesRead);
-	}
-	void DispatchSubmitImm(GEPrimitiveType prim, TransformedVertex *buffer, int vertexCount, int cullMode, bool continuation) override;
-
-	VertexDecoder *FindVertexDecoder(u32 vtype) {
-		return GetVertexDecoder(GetVertTypeID(vtype, gstate_uv_gen_mode()));
-	}
-
+struct SoftwareDrawEngine {
+	draw_engine_t engine;
 	TransformUnit *transformUnit;
 };
 
-void SoftwareDrawEngine::DispatchSubmitImm(GEPrimitiveType prim, TransformedVertex *buffer, int vertexCount, int cullMode, bool continuation) {
+static VertexDecoder *soft_decoder(SoftwareDrawEngine *de, u32 vtype) {
+	return draw_engine_decoder(&de->engine, GetVertTypeID(vtype, gstate_uv_gen_mode()));
+}
+
+static void soft_flush(draw_engine_t *de) {
+	transform_unit_flush(((SoftwareDrawEngine *)de)->transformUnit);
+}
+
+static void soft_submit(draw_engine_t *de, const void *verts, const void *inds, GEPrimitiveType prim, int vertexCount, u32 vertTypeID, int *bytesRead) {
+	SoftwareDrawEngine *soft = (SoftwareDrawEngine *)de;
+	transform_unit_submit(soft->transformUnit, soft_decoder(soft, vertTypeID), verts, inds, prim, vertexCount, vertTypeID, bytesRead);
+}
+
+static void soft_submit_imm(draw_engine_t *de, GEPrimitiveType prim, const TransformedVertex *buffer, int vertexCount, int cullMode, bool continuation) {
+	TransformUnit *transformUnit = ((SoftwareDrawEngine *)de)->transformUnit;
 	uint32_t vertTypeID = GetVertTypeID(gstate.vertType | GE_VTYPE_POS_FLOAT, gstate_uv_gen_mode());
-	const VertexDecoder *dec = FindVertexDecoder(vertTypeID);
+	const VertexDecoder *dec = soft_decoder((SoftwareDrawEngine *)de, vertTypeID);
 
 	int flipCull = cullMode != gstate_cull_mode() ? 1 : 0;
 	// TODO: For now, just setting all dirty.
@@ -145,6 +136,8 @@ void SoftwareDrawEngine::DispatchSubmitImm(GEPrimitiveType prim, TransformedVert
 	// TODO: Should really clear, but a bunch of values are forced so we this is safest.
 	transform_unit_set_dirty(transformUnit, SOFT_DIRTY_EVERYTHING);
 }
+
+static const draw_engine_ops_t soft_draw_ops = { soft_flush, soft_submit, soft_submit_imm };
 
 struct CommandInfo {
 	uint64_t flags;
@@ -252,7 +245,7 @@ const SoftwareCommandTableEntry softgpuCommandTable[] = {
 
 	{ GE_CMD_TEXMAPMODE, 0, SOFT_DIRTY_TRANSFORM_BASIC | SOFT_DIRTY_RAST_TEX },
 
-	// These are read on every SubmitPrim, no need for dirtying or flushing.
+	// These are read on every draw, no need for dirtying or flushing.
 	{ GE_CMD_TEXSCALEU, 0, SOFT_DIRTY_TRANSFORM_BASIC },
 	{ GE_CMD_TEXSCALEV, 0, SOFT_DIRTY_TRANSFORM_BASIC },
 	{ GE_CMD_TEXOFFSETU, 0, SOFT_DIRTY_TRANSFORM_BASIC },
@@ -523,9 +516,12 @@ SoftGPU::SoftGPU(GraphicsContext *gfxCtx, DrawContext *draw)
 	pixel_jit_init();
 	sampler_jit_init();
 	drawEngine_ = new SoftwareDrawEngine();
-	drawEngine_->SetGPUCommon(this);
-	drawEngine_->Init();
-	drawEngineCommon_ = drawEngine_;
+	drawEngineCommon_ = &drawEngine_->engine;
+	drawEngineCommon_->ops = &soft_draw_ops;
+	draw_engine_init(drawEngineCommon_);
+	drawEngineCommon_->flushOnParams = false;
+	drawEngine_->transformUnit = transform_unit_create();
+	draw_engine_config_changed(drawEngineCommon_);
 
 	// Push the initial CLUT buffer in case it's all zero (we push only on change.)
 	transform_unit_notify_clut(drawEngine_->transformUnit, clut);
@@ -565,6 +561,8 @@ SoftGPU::~SoftGPU() {
 		presentation_set_device(presentation_, nullptr);
 		free(presentation_);
 	}
+	draw_engine_free(&drawEngine_->engine);
+	transform_unit_free(drawEngine_->transformUnit);
 	delete drawEngine_;
 
 	sampler_jit_free();
@@ -880,7 +878,7 @@ void SoftGPU::CheckDisplayResized() {
 
 void SoftGPU::CheckConfigChanged() {
 	if (configChanged_) {
-		drawEngineCommon_->NotifyConfigChanged();
+		draw_engine_config_changed(drawEngineCommon_);
 		configChanged_ = false;
 	}
 }
@@ -998,11 +996,11 @@ void SoftGPU::Execute_Prim(u32 op, u32 diff) {
 
 	cyclesExecuted += EstimatePerVertexCost() * count;
 	if (gstate_is_mode_through()) {
-		cyclesExecuted += EstimateFillCycles(prim, verts, indices, count, drawEngine_->FindVertexDecoder(vertType), vertType);
+		cyclesExecuted += EstimateFillCycles(prim, verts, indices, count, soft_decoder(drawEngine_, vertType), vertType);
 	}
 	int bytesRead;
 	transform_unit_set_dirty(drawEngine_->transformUnit, dirtyFlags_);
-	transform_unit_submit(drawEngine_->transformUnit, drawEngine_->FindVertexDecoder(vertType), verts, indices, prim, count, vertType, &bytesRead);
+	transform_unit_submit(drawEngine_->transformUnit, soft_decoder(drawEngine_, vertType), verts, indices, prim, count, vertType, &bytesRead);
 	dirtyFlags_ = transform_unit_get_dirty(drawEngine_->transformUnit);
 
 	SoftGPUVRAMDirty mark = (gstate_c.skipDrawReason & SKIPDRAW_SKIPFRAME) != 0 ? SoftGPUVRAMDirty::DIRTY : SoftGPUVRAMDirty::DIRTY | SoftGPUVRAMDirty::REALLY_DIRTY;
@@ -1049,13 +1047,13 @@ void SoftGPU::Execute_Bezier(u32 op, u32 diff) {
 
 	int bytesRead = 0;
 	transform_unit_set_dirty(drawEngine_->transformUnit, dirtyFlags_);
-	drawEngineCommon_->SubmitCurve(control_points, indices, &curve, gstate.vertType, &bytesRead);
+	draw_engine_submit_curve(drawEngineCommon_, control_points, indices, &curve, gstate.vertType, &bytesRead);
 	dirtyFlags_ = transform_unit_get_dirty(drawEngine_->transformUnit);
 
 	SoftGPUVRAMDirty mark = (gstate_c.skipDrawReason & SKIPDRAW_SKIPFRAME) != 0 ? SoftGPUVRAMDirty::DIRTY : SoftGPUVRAMDirty::DIRTY | SoftGPUVRAMDirty::REALLY_DIRTY;
 	MarkDirty(gstate_frame_buf_address(), gstate_frame_buf_stride(), gstate_region_y2() + 1, gstate_frame_buf_format(), mark);
 
-	// After drawing, we advance pointers - see SubmitPrim which does the same.
+	// After drawing, we advance pointers - see Execute_Prim which does the same.
 	int count = curve.num_points_u * curve.num_points_v;
 	gstate_c_advance_verts(vertType, count, bytesRead);
 }
@@ -1095,13 +1093,13 @@ void SoftGPU::Execute_Spline(u32 op, u32 diff) {
 
 	int bytesRead = 0;
 	transform_unit_set_dirty(drawEngine_->transformUnit, dirtyFlags_);
-	drawEngineCommon_->SubmitCurve(control_points, indices, &curve, vertType, &bytesRead);
+	draw_engine_submit_curve(drawEngineCommon_, control_points, indices, &curve, vertType, &bytesRead);
 	dirtyFlags_ = transform_unit_get_dirty(drawEngine_->transformUnit);
 
 	SoftGPUVRAMDirty mark = (gstate_c.skipDrawReason & SKIPDRAW_SKIPFRAME) != 0 ? SoftGPUVRAMDirty::DIRTY : SoftGPUVRAMDirty::DIRTY | SoftGPUVRAMDirty::REALLY_DIRTY;
 	MarkDirty(gstate_frame_buf_address(), gstate_frame_buf_stride(), gstate_region_y2() + 1, gstate_frame_buf_format(), mark);
 
-	// After drawing, we advance pointers - see SubmitPrim which does the same.
+	// After drawing, we advance pointers - see Execute_Prim which does the same.
 	int count = curve.num_points_u * curve.num_points_v;
 	gstate_c_advance_verts(vertType, count, bytesRead);
 }

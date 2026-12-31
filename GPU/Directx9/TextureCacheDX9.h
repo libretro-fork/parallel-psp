@@ -22,45 +22,41 @@
 
 #include "GPU/GPU.h"
 #include "GPU/GPUCommon.h"
-#include "GPU/Common/TextureCacheCommon.h"
+#include "GPU/Common/TextureCacheClass.h"
 
 struct VirtualFramebuffer;
 
 class ShaderManagerDX9;
 
-class TextureCacheDX9 : public TextureCacheCommon {
+class TextureCacheDX9 : public TextureCacheClass {
 public:
 	TextureCacheDX9(DrawContext *draw, draw2d_t *draw2D);
 	~TextureCacheDX9();
 
-	void StartFrame() override;
+	void OnStartFrame();
 
+	void ForgetLastTexture();
 
-	void ForgetLastTexture() override;
-
-
-	void DeviceLost() override;
-	void DeviceRestore(DrawContext *draw) override;
+	void OnDeviceLost();
+	void OnDeviceRestore();
 
 	void InitDeviceObjects();
-protected:
-	void BindTexture(TexCacheEntry *entry) override;
-	void Unbind() override;
-	void ReleaseTexture(TexCacheEntry *entry, bool delete_them) override;
-	void BindAsClutTexture(DrawTexture *tex, bool smooth) override;
-	void *GetNativeTextureView(const TexCacheEntry *entry, bool flat) const override;
+	void BindTexture(TexCacheEntry *entry);
+	void Unbind();
+	void ReleaseTexture(TexCacheEntry *entry, bool reuse);
+	void BindAsClutTexture(DrawTexture *tex, bool smooth);
+	void *GetNativeTextureView(const TexCacheEntry *entry) const;
 
-private:
-	void ApplySamplerByKey(const SamplerCacheKey &key) override;
+	void ApplySamplerByKey(const SamplerCacheKey &key);
 
 	D3DFORMAT GetDestFormat(GETextureFormat format, GEPaletteFormat clutFormat) const;
 
-	void BuildTexture(TexCacheEntry *const entry) override;
-	void UploadTextureLevel(TexCacheEntry &entry, uint8_t *dest, int pitch, BuildTexturePlan &plan, int level, D3DFORMAT format);
+	void BuildTexture(TexCacheEntry *const entry);
+	void UploadTextureLevel(TexCacheEntry *entry, uint8_t *dest, int pitch, BuildTexturePlan &plan, int level, D3DFORMAT format);
 	std::vector<uint8_t> uploadBuffer_;
 
 	static LPDIRECT3DBASETEXTURE9 &DxTex(const TexCacheEntry *entry) {
-		return *(LPDIRECT3DBASETEXTURE9 *)&entry->texturePtr;
+		return *(LPDIRECT3DBASETEXTURE9 *)&entry->texture;
 	}
 
 	Microsoft::WRL::ComPtr<IDirect3DDevice9> device_;

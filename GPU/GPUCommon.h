@@ -20,8 +20,8 @@
 #endif
 
 struct framebuffer_manager;
-struct TextureCacheCommon;
-struct DrawEngineCommon;
+struct texture_cache;
+struct draw_engine;
 struct VertexDecoder;
 class GraphicsContext;
 struct PspGeListArgs;
@@ -33,17 +33,6 @@ struct DrawContext;
 struct DrawTexture;
 
 class StringWriter;
-
-inline bool IsTrianglePrim(GEPrimitiveType prim) {
-	// TODO: KEEP_PREVIOUS is mistakenly treated as TRIANGLE here... This isn't new.
-	//
-	// Interesting optimization, but not confident in performance:
-	// static const bool p[8] = { false, false, false, true, true, true, false, true };
-	// 10111000 = 0xB8;
-	// return (0xB8U >> (u8)prim) & 1;
-
-	return prim > GE_PRIM_LINE_STRIP && prim != GE_PRIM_RECTANGLES;
-}
 
 struct TransformStats;
 class GPUCommon {
@@ -214,7 +203,7 @@ public:
 #endif
 
 	virtual struct framebuffer_manager *GetFramebufferManagerCommon() { return nullptr; }
-	virtual TextureCacheCommon *GetTextureCacheCommon() { return nullptr; }
+	virtual struct texture_cache *GetTextureCacheCommon() { return nullptr; }
 
 	DisplayList* getList(int listid) {
 		return &dls[listid];
@@ -271,11 +260,11 @@ protected:
 		DisplayListMaxCount = 64
 	};
 
-	DrawEngineCommon *drawEngineCommon_ = nullptr;
+	struct draw_engine *drawEngineCommon_ = nullptr;
 
 	// TODO: These should live in GPUCommonHW.
 	struct framebuffer_manager *framebufferManager_ = nullptr;
-	TextureCacheCommon *textureCache_ = nullptr;
+	struct texture_cache *textureCache_ = nullptr;
 
 	bool flushOnParams_ = true;
 

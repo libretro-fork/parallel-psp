@@ -1,182 +1,96 @@
- // Copyright (c) 2013- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
 
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* The game's textures as the GPU's own, kept as long as what they are made of in memory stays the same, and
+ * framebuffers that are read as textures */
 
 #pragma once
 
-#include <map>
-#include <memory>
-#include <string>
-#include <vector>
+#include <array/rbuf.h>
+#include <boolean.h>
+#include <retro_inline.h>
 
 #include "Common/CommonTypes.h"
-#include "Common/Data/Collections/NodePool.h"
-#include "Common/MemoryUtil.h"
-#include "Core/CompatFlags.h"
-#include "Core/System.h"
-#include "Common/Log.h"
-#include "GPU/GPU.h"
-#include "GPU/GPUCommon.h"
-#include "GPU/Common/ShaderBindings.h"
+#include "Common/GPU/thin3d.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/TextureDecoder.h"
+#include "GPU/Common/TextureReplacer.h"
 #include "GPU/Common/TextureScaler.h"
 #include "GPU/Common/TextureShaderCommon.h"
-#include "GPU/Common/TextureReplacer.h"
-#include "GPU/Common/ImageCommon.h"
-#include "GPU/GPUDefinitions.h"
+#include "GPU/GPU.h"
+#include "GPU/ge_constants.h"
 
-
-// Changes more frequent than this will be considered "frequent" and prevent texture scaling.
-#define TEXCACHE_FRAME_CHANGE_FREQUENT 6
-// Note: only used when hash backoff is disabled.
-#define TEXCACHE_FRAME_CHANGE_FREQUENT_REGAIN_TRUST 33
-
-#define TEXCACHE_MAX_TEXELS_SCALED (256*256)  // Per frame
-
-struct VirtualFramebuffer;
-class ShaderManagerCommon;
-
-enum class TexDecodeFlags {
-	EXPAND32 = 1,
-	REVERSE_COLORS = 2,
-	TO_CLUT8 = 4,
-};
-ENUM_CLASS_BITOPS(TexDecodeFlags);
-
-struct DrawContext;
-struct DrawTexture;
-
-// Used by D3D11 and Vulkan, could be used by modern GL
-struct SamplerCacheKey {
-	union {
-		uint64_t fullKey;
-		struct {
-			// These are 8.8 fixed point.
-			int16_t maxLevel;
-			int16_t minLevel;
-			int16_t lodBias;
-
-			bool mipEnable : 1;
-			bool minFilt : 1;
-			bool mipFilt : 1;
-			bool magFilt : 1;
-			bool sClamp : 1;
-			bool tClamp : 1;
-			bool aniso : 1;
-			bool texture3d : 1;
-			// Baked into the sampler objects, so it has to be part of the key, or a change wouldn't apply.
-			uint8_t anisoLevel;
-		};
-	};
-	bool operator < (const SamplerCacheKey &other) const {
-		return fullKey < other.fullKey;
-	}
-	void ToString(std::string *str) const {
-		str->resize(sizeof(*this));
-		memcpy(&(*str)[0], this, sizeof(*this));
-	}
-};
-
-class GLRTexture;
-class VulkanTexture;
-
-// Allow the extra bits from the remasters for the purposes of this.
-inline int dimWidth(u16 dim) {
-	return 1 << (dim & 0xFF);
-}
-
-inline int dimHeight(u16 dim) {
-	return 1 << ((dim >> 8) & 0xFF);
-}
-
-// Enough information about a texture to match it to framebuffers.
-struct TextureDefinition {
-	u32 addr;
-	u16 bufw;
-	u16 dim;
-	GETextureFormat format;
-};
-
-// Texture replacement state machine:
-// Call FindReplacement during PrepareBuild.
-// If replacedTexture gets set: If not found, -> STATUS_TO_REPLACE, otherwise directly -> STATUS_IS_SCALED.
-// If replacedTexture is null, leave it at null.
-// If replacedTexture is set in SetTexture and STATUS_IS_SCALED is not set, query status. If ready rebuild texture, which will set STATUS_IS_SCALED.
-
-// NOTE: These only handle textures loaded directly from PSP memory contents.
-// Framebuffer textures do not have entries, we bind the framebuffers directly.
-// At one point we might merge the concepts of framebuffers and textures, but that
-// moment is far away.
-
-// When hashing large textures, we optimize 512x512 down to 512x272 by default, since this
-// is commonly the only part accessed.  If access is made above 272, we hash the entire
-// texture, and set this flag to allow scaling the texture just once for the new hash.
-
-enum class TexStatus : u16 {
-	VIDEO = (1 << 0),
-	// Free bit 1
-	ALPHA_SOLID = (1 << 2),      // Has no alpha channel, or always solid (==1.0) alpha.
-
-	MANY_CLUT_VARIANTS = (1 << 3),   // Has multiple CLUT variants.
-	RELIABLE = (1 << 4),    // Hash will never change. This only really applies to the font texture.
-	// Free bit: 5,
-	HASH_RECHECK = (1 << 6),   // Hash failed, but addr is the same, so we want to check again next time.
-	TO_SCALE = (1 << 7),        // Pending texture scaling in a later frame.
-	IS_SCALED_OR_REPLACED = (1 << 8),  // Has been scaled already (ignored for replacement checks).
-	TO_REPLACE = (1 << 9),    // Pending texture replacement.
-	IS_3D = (1 << 10),
-	NO_MIPS = (1 << 11),      // Has bad or unusable mipmap levels.
-	FRAMEBUFFER_OVERLAP = (1 << 12),
-	IS_PPGE_ATLAS = (1 << 13),
-	CLUT8_INDEXED = (1 << 14),  // Decoded as plain CLUT8 indices instead of all the way to colors.
-	CLUT_GPU = (1 << 15),
-};
-ENUM_CLASS_BITOPS(TexStatus);
-
-// TODO: Shrink this struct. There is some fluff.
-struct TexCacheEntryTag {};
-struct TexCacheNodeTag {};
-
-struct TexCacheEntry {
-	// A texture whose contents or palette change makes a new entry each time and the old one is
-	// dropped some frames later, so entries come from a pool that keeps them.
-	static void *operator new(size_t size) {
-		return PooledNodeAllocator<TexCacheEntry, TexCacheEntryTag>().allocate(1);
-	}
-	static void operator delete(void *p) {
-		if (p)
-			PooledNodeAllocator<TexCacheEntry, TexCacheEntryTag>().deallocate((TexCacheEntry *)p, 1);
-	}
-
-	TexCacheEntry() = default;
-	TexCacheEntry(const TexCacheEntry &) = delete;
-	TexCacheEntry &operator=(const TexCacheEntry &) = delete;
-	~TexCacheEntry() {
-#ifdef _DEBUG
-		if (texturePtr || textureName || vkTex)
-			Crash();
+#ifdef __cplusplus
+extern "C" {
 #endif
-	}
-	// After marking STATUS_UNRELIABLE, if it stays the same this many frames we'll trust it again.
-	const static int FRAMES_REGAIN_TRUST = 1000;
 
-	// TexStatus enum flag combination.
-	TexStatus status;
-	GETextureFormat format;
+/* Of texture_cache_decode() */
+enum {
+	TEX_DECODE_EXPAND32 = 1,
+	TEX_DECODE_REVERSE_COLORS = 2,
+	TEX_DECODE_TO_CLUT8 = 4
+};
+
+/* What a sampler is made from. All of it is in the key, and there is no padding. */
+typedef struct SamplerCacheKey {
+	/* 8.8 fixed point */
+	s16 maxLevel;
+	s16 minLevel;
+	s16 lodBias;
+	u8 flags;       /* SAMPLER_* */
+	u8 anisoLevel;  /* baked into the sampler, or a change wouldn't apply */
+} SamplerCacheKey;
+
+enum {
+	SAMPLER_MIP_ENABLE = 1,
+	SAMPLER_MIN_LINEAR = 2,
+	SAMPLER_MIP_LINEAR = 4,
+	SAMPLER_MAG_LINEAR = 8,
+	SAMPLER_CLAMP_S = 16,
+	SAMPLER_CLAMP_T = 32,
+	SAMPLER_ANISO = 64,
+	SAMPLER_3D = 128
+};
+
+/* Of a TexCacheEntry.
+ * A replacement is looked for when a texture is built. While one is loading, TO_REPLACE is set, and the texture is
+ * built again once it is there.
+ * Of 512 rows only 272 are hashed at first, as mostly no more are used. A draw that reads below makes it all of them. */
+enum {
+	TEX_STATUS_VIDEO = 1 << 0,
+	TEX_STATUS_ALPHA_SOLID = 1 << 2,            /* no alpha channel, or it is 1.0 everywhere */
+	TEX_STATUS_MANY_CLUT_VARIANTS = 1 << 3,
+	TEX_STATUS_RELIABLE = 1 << 4,               /* It never changes: the font of the dialogs. */
+	TEX_STATUS_HASH_RECHECK = 1 << 6,           /* Something wrote near it. */
+	TEX_STATUS_TO_SCALE = 1 << 7,
+	TEX_STATUS_IS_SCALED_OR_REPLACED = 1 << 8,
+	TEX_STATUS_TO_REPLACE = 1 << 9,
+	TEX_STATUS_IS_3D = 1 << 10,
+	TEX_STATUS_NO_MIPS = 1 << 11,               /* bad or unusable ones too */
+	TEX_STATUS_FRAMEBUFFER_OVERLAP = 1 << 12,
+	TEX_STATUS_IS_PPGE_ATLAS = 1 << 13,
+	TEX_STATUS_CLUT8_INDEXED = 1 << 14,         /* It has indices, not colors. */
+	TEX_STATUS_CLUT_GPU = 1 << 15               /* The palette is in a framebuffer. */
+};
+
+typedef struct TexCacheEntry {
+	u16 status;     /* TEX_STATUS_* */
+	u8 format;      /* GETextureFormat */
 	u8 maxLevel;
 	u32 addr;
 	u16 dim;
@@ -184,333 +98,176 @@ struct TexCacheEntry {
 	u16 maxSeenV;
 	u32 fullhash;
 	u32 cluthash;
-	union {
-		GLRTexture *textureName;
-		void *texturePtr;
-		VulkanTexture *vkTex;
-	};
-	replaced_texture_t *replacedTexture;
-#ifdef _WIN32
-	void *textureView;  // Used by D3D11 only for the shader resource view. We could also just point to a struct of the two, similar to VulkanTexture.
-#endif
 	int lastFrame;
 	int lastSyncDomain;
+	void *texture;  /* the backend's own */
+	void *view;     /* the same, for Direct3D 11 */
+	replaced_texture_t *replaced;
+} TexCacheEntry;
 
-	void SetAlphaStatus(TextureAlpha newStatus) {
-		if (newStatus == TextureAlpha::Solid) {
-			status |= TexStatus::ALPHA_SOLID;
-		} else {
-			status &= ~TexStatus::ALPHA_SOLID;
-		}
-	}
-	void SetAlphaStatus(TextureAlpha newStatus, int level) {
-		// For non-level zero, only set more restrictive.
-		if (newStatus == TextureAlpha::Any || level == 0) {
-			SetAlphaStatus(newStatus);
-		}
-	}
+typedef struct TexCacheNode {
+	u64 key;
+	TexCacheEntry *entry;
+} TexCacheNode;
 
-	// This is the full size in RAM, not the half size we use sometimes as a "safe" underestimate.
-	// And also not the exact hashed size, see ComputeTextureHash.
-	u32 SizeInRAM() const {
-		return (textureBitsPerPixel[format] * bufw * dimHeight(dim)) / 8;
-	}
+/* How a texture is to be made. The first two are for the backend to say. */
+typedef struct BuildTexturePlan {
+	bool hardwareScaling;
+	bool fastScaler;
 
-	bool MatchesProperties(u16 dim2, u8 format2, u8 maxLevel2) const;
-	u64 CacheKey() const;
-	static u64 CacheKey(u32 addr, u8 format, u16 dim, u32 cluthash);
-	u32 EstimateTexMemoryUsage() const;
-};
-
-// TODO: Work on shrinking it further.
-static_assert(sizeof(TexCacheEntry) <= 72, "TexCacheEntry is too big");
-
-// Can't be unordered_map, we use lower_bound ... although for some reason that (used to?) compiles on MSVC.
-// Would really like to replace this with DenseHashMap but can't as long as we need lower_bound.
-// Additionally, TexCacheEntry is not that big, maybe it's beneficial to remove the unique_ptr indirection.
-// The nodes are pooled for the same reason as the entries.
-typedef std::map<u64, std::unique_ptr<TexCacheEntry>, std::less<u64>,
-	PooledNodeAllocator<std::pair<const u64, std::unique_ptr<TexCacheEntry>>, TexCacheNodeTag>> TexCache;
-
-// Urgh.
-#ifdef IGNORE
-#undef IGNORE
-#endif
-
-struct FramebufferMatchInfo {
-	int16_t xOffset;
-	int16_t yOffset;
-	bool reinterpret;
-	GEBufferFormat reinterpretTo;
-};
-
-struct AttachCandidate {
-	VirtualFramebuffer *fb;
-	FramebufferMatchInfo match;
-	RasterChannel channel;
-	int relevancy;
-
-	std::string ToString() const;
-};
-
-struct CLUTProperties {
-	// True if the clut is just alpha values in the same order (RGBA4444-bit only.)
-	bool clutAlphaLinear = false;
-	u16 clutAlphaLinearColor;
-};
-
-
-struct BuildTexturePlan {
-	// Inputs
-	bool hardwareScaling = false;
-	bool slowScaler = true;
-
-	// Set if the PSP software specified an unusual mip chain,
-	// such as the same size throughout, or anything else that doesn't divide by
-	// two on each level. If this is set, we won't generate mips nor use any.
-	// However, we still respect baseLevelSrc.
+	/* Levels that aren't half of the one before: there are no mipmaps then. */
 	bool badMipSizes;
 
-	// Number of mip levels to load from PSP memory (or replacement).
-	int levelsToLoad;
-
-	// The number of levels in total to create.
-	// If greater than maxLevelToLoad, the backend is expected to either generate
-	// the missing levels, or limit itself to levelsToLoad levels.
-	int levelsToCreate;
-
-	// The maximum number of mips levels we can create for this texture.
+	int levelsToLoad;       /* from memory or the replacement */
+	int levelsToCreate;     /* The rest are to be made of those, or left out. */
 	int maxPossibleLevels;
+	int baseLevelSrc;       /* what level 0 is loaded from. If not 0, there is only this one. */
 
-	// Load the 0-mip from this PSP texture level instead of 0.
-	// If non-zero, we are only loading one level.
-	int baseLevelSrc;
-
-	// The scale factor of the final texture.
 	int scaleFactor;
 
-	// Whether it's a video texture or not. Some decisions might depend on this.
-	bool isVideo;
-
-	// Unscaled size of the 0-mip of the original texture.
-	// Don't really need to have it here, but convenient.
+	/* Of level 0 in memory, and as it is made */
 	int w;
 	int h;
-
-	// Scaled (or replaced) size of the 0-mip of the final texture.
 	int createW;
 	int createH;
+	int depth;              /* 1 if it isn't a 3D texture */
 
-	// Used for 3D textures only. If not a 3D texture, will be 1.
-	int depth;
-
-	// The replacement for the texture.
 	replaced_texture_t *replaced;
-	// Need to only check once since it can change during the load!
-	bool doReplace;
-
-	// TODO: Expand32 should probably also be decided in PrepareBuildTexture.
+	bool doReplace;         /* It is there, as checked once: it may change while it loads. */
+	bool isVideo;
 	bool decodeToClut8;
+} BuildTexturePlan;
 
-	void GetMipSize(int level, int *w, int *h) const {
-		if (doReplace) {
-			*w = replaced->levels[level].full_width;
-			*h = replaced->levels[level].full_height;
-			return;
-		}
-		if (depth == 1) {
-			*w = createW >> level;
-			*h = createH >> level;
-		} else {
-			// 3D texture, we look for layers instead of levels.
-			*w = createW;
-			*h = createH;
-		}
-	}
-};
+/* At most one of the pointers is set. */
+typedef struct TextureApplyResult {
+	TexCacheEntry *entry;
+	VirtualFramebuffer *framebuffer;
+	RasterChannel channel;  /* of the framebuffer */
+} TextureApplyResult;
 
-struct TextureApplyResult {
-	// At most one of these will be set.
-	TexCacheEntry *texCacheEntry = nullptr;
-	VirtualFramebuffer *framebuffer = nullptr;
-	RasterChannel framebufferTextureChannel = RASTER_COLOR;
-	bool otherTexture = false;
-};
+/* What a backend does. Those that may be NULL say so. */
+typedef struct texture_cache_ops {
+	void (*destroy)(struct texture_cache *tc);
 
-// Of one that is active.
-DataFormat ReplacedDataFormat(const replaced_texture_t *texture);
+	void (*bind)(struct texture_cache *tc, TexCacheEntry *entry);  /* NULL binds none. */
+	void (*unbind)(struct texture_cache *tc);
+	void (*build)(struct texture_cache *tc, TexCacheEntry *entry);
+	/* reuse: The device is still there. */
+	void (*release)(struct texture_cache *tc, TexCacheEntry *entry, bool reuse);
+	void (*apply_sampler)(struct texture_cache *tc, const SamplerCacheKey *key);
+	void (*bind_clut)(struct texture_cache *tc, DrawTexture *texture, bool smooth);
+	/* For draw_bind_native_texture() */
+	void *(*native_view)(struct texture_cache *tc, const TexCacheEntry *entry);
 
-struct TextureCacheCommon {
-	TextureCacheCommon(const TextureCacheCommon &) = delete;
-	TextureCacheCommon &operator=(const TextureCacheCommon &) = delete;
-	TextureCacheCommon(DrawContext *draw, draw2d_t *draw2D);
-	virtual ~TextureCacheCommon();
+	/* May be NULL: after a framebuffer was bound as the texture */
+	void (*bound_framebuffer)(struct texture_cache *tc);
+	/* May be NULL: something else has been bound. */
+	void (*forget_last)(struct texture_cache *tc);
 
-	void LoadClut(u32 clutAddr, u32 loadBytes);
+	/* May be NULL. These are called last, after what is common to all. */
+	void (*start_frame)(struct texture_cache *tc);
+	void (*config_changed)(struct texture_cache *tc);
+	void (*device_lost)(struct texture_cache *tc);
+	void (*device_restore)(struct texture_cache *tc);
+} texture_cache_ops_t;
 
-	void SetFramebufferManager(struct framebuffer_manager *fbManager) {
-		framebufferManager_ = fbManager;
-	}
-	void SetShaderManager(ShaderManagerCommon *sm) {
-		shaderManager_ = sm;
-	}
+/* Grows when more is needed, which loses what was in it. */
+typedef struct tex_buffer {
+	u32 *data;
+	size_t count;
+} tex_buffer_t;
 
-	TextureApplyResult ApplyTexture(bool doBind);
-	void ApplySampler(const TextureApplyResult &result, bool flatZ, bool pixelMapped);  // Should follow ApplyTexture
+typedef struct texture_cache {
+	const texture_cache_ops_t *ops;
+	DrawContext *draw;
+	draw2d_t *draw2D;
+	framebuffer_manager_t *framebuffers;
+	texture_replacer_t *replacer;
+	texture_scaler_t scaler;
+	depal_shaders_t depalShaders;
+	clut_cache_t clutTextures;
 
-	void Invalidate(u32 addr, int size, GPUInvalidationType type);
-	void InvalidateAll(GPUInvalidationType type);
-	void ClearNextFrame();
+	/* Both are sorted by their keys, and of array/rbuf.h. */
+	TexCacheNode *cache;            /* by address, and the palette's hash */
+	TexCacheNode *second;           /* by hash: those that changed, in case they change back */
+	/* Entries are made and dropped all the time, so they are kept. */
+	TexCacheEntry **blocks;
+	TexCacheEntry *unused;          /* linked by texture */
 
-	virtual void ForgetLastTexture() = 0;
-	virtual void Clear(bool delete_them);
-	virtual void NotifyConfigChanged();
+	bool clearNextFrame;
+	bool reverseColors;             /* 16-bit colors have their channels the other way round (OpenGL). */
+	int decimationCounter;
+	int texelsScaledThisFrame;
+	size_t replacementBytesThisFrame;
+	int standardScaleFactor;
+	int shaderScaleFactor;
 
-	// FramebufferManager keeps TextureCache updated about what regions of memory are being rendered to,
-	// so that it can invalidate TexCacheEntries pointed at those addresses.
-	void NotifyFramebuffer(VirtualFramebuffer *framebuffer, FramebufferNotification msg);
+	tex_buffer_t unswizzled;
+	tex_buffer_t unscaled;
 
-	bool IsFakeMipmapChange() {
-		return psp_compat_flags()->FakeMipmapChange && gstate_tex_level_mode() == GE_TEXLEVEL_MODE_CONST;
-	}
+	/* The palette as loaded, converted where reverseColors says so, and that of them which is used */
+	u32 *clutBufRaw;
+	u32 *clutBufConverted;
+	u32 *clutBuf;
+	u32 *expandClut;                /* in 32 bits, for a decode */
+	u32 clutHash;
+	u32 clutLastFormat;
+	u32 clutTotalBytes;
+	u32 clutMaxBytes;
+	/* Just alpha values in order, of one color (4444 only) */
+	bool clutAlphaLinear;
+	u16 clutAlphaLinearColor;
 
-	virtual void StartFrame();
+	/* A palette that is in a framebuffer: its address or 0xFFFFFFFF, and copies of it */
+	u32 clutRenderAddress;
+	u32 clutRenderOffset;
+	GEBufferFormat clutRenderFormat;
+	DrawFramebuffer *dynamicClutTemp;
+	DrawFramebuffer *dynamicClutFbo;
+} texture_cache_t;
 
-	virtual void DeviceLost();
-	virtual void DeviceRestore(DrawContext *draw);
+/* From zeros. ops is to be set before anything else is called, and framebuffers too. */
+void texture_cache_init(texture_cache_t *tc, DrawContext *draw, draw2d_t *draw2D);
+/* After texture_cache_clear() */
+void texture_cache_free(texture_cache_t *tc);
+/* reuse: as of the backend's release */
+void texture_cache_clear(texture_cache_t *tc, bool reuse);
+void texture_cache_device_lost(texture_cache_t *tc);
+void texture_cache_device_restore(texture_cache_t *tc, DrawContext *draw);
+void texture_cache_config_changed(texture_cache_t *tc);
+void texture_cache_start_frame(texture_cache_t *tc);
 
-	// Accessors for the debugger.
-	virtual void *GetNativeTextureView(const TexCacheEntry *entry, bool flat) const = 0;
+/* Finds or makes the texture that the state of the GE says, and binds it if asked to. */
+TextureApplyResult texture_cache_apply(texture_cache_t *tc, bool bind);
+/* After that */
+void texture_cache_apply_sampler(texture_cache_t *tc, const TextureApplyResult *result, bool flatZ, bool pixelMapped);
+void texture_cache_load_clut(texture_cache_t *tc, u32 clutAddr, u32 loadBytes);
 
-	const TexCache &Cache() const { return cache_; }
+/* Memory was written: textures that may be there are hashed again at their next use. */
+void texture_cache_invalidate(texture_cache_t *tc, u32 addr, int size, GPUInvalidationType type);
 
-	const size_t CacheSizeEstimate() const;
-	const size_t SecondCacheSizeEstimate() const;
+/* For the backends. False if there is no such texture */
+bool texture_cache_prepare_build(texture_cache_t *tc, BuildTexturePlan *plan, TexCacheEntry *entry);
+void texture_plan_level_size(const BuildTexturePlan *plan, int level, int *w, int *h);
+/* A level right into the texture's memory. stride is in bytes. */
+void texture_cache_load_level(texture_cache_t *tc, TexCacheEntry *entry, u8 *data, int stride, const BuildTexturePlan *plan, int srcLevel, DataFormat dstFmt, int flags);
+/* The same without a replacement */
+void texture_cache_decode_scaled(texture_cache_t *tc, TexCacheEntry *entry, u8 *data, int stride, int srcLevel, int scaleFactor, int flags);
+/* True if there is no alpha, or it is 1.0 everywhere */
+bool texture_cache_decode(texture_cache_t *tc, u8 *out, int outPitch, GETextureFormat format, GEPaletteFormat clutformat, u32 texaddr, int level, int bufw, int flags);
+/* Drops what wasn't used for longest, but not this one. */
+void texture_cache_relieve(texture_cache_t *tc, const TexCacheEntry *except);
+/* What the replacement is made of. It has to be active. */
+DataFormat texture_replaced_format(const replaced_texture_t *texture);
 
-
-protected:
-	bool PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEntry *entry);
-
-	// This updates nextTexture_ / nextFramebufferTexture_, which is then used by ApplyTexture.
-	// TODO: Return stuff directly instead of keeping state.
-	TextureApplyResult ApplyTextureFinish(TexCacheEntry *entry, bool doBind);
-	virtual void BindTexture(TexCacheEntry *entry) = 0;
-	virtual void Unbind() = 0;
-	virtual void BuildTexture(TexCacheEntry *const entry) = 0;
-	virtual void ReleaseTexture(TexCacheEntry *entry, bool delete_them) = 0;
-	VirtualFramebuffer *SetTextureFramebuffer(const AttachCandidate &candidate, RasterChannel *framebufferTextureChannel);
-	void Decimate(const TexCacheEntry *const exceptThisOne, bool forcePressure);  // forcePressure defaults to false.
-
-	void ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer, GETextureFormat texFormat, RasterChannel channel);
-	void ApplyTextureDepalFramebufferCLUT(const TexCacheEntry *const entry);
-	virtual void ApplySamplerByKey(const SamplerCacheKey &key) = 0;
-
-	virtual void UpdateCurrentClut(GEPaletteFormat clutFormat, u32 clutBase, bool clutIndexIsSimple);  // only overridden in GLES
-
-	virtual void BindAsClutTexture(DrawTexture *tex, bool smooth) {}
-
-	TextureAlpha DecodeTextureLevel(u8 *out, int outPitch, GETextureFormat format, GEPaletteFormat clutformat, uint32_t texaddr, int level, int bufw, TexDecodeFlags flags);
-	static void UnswizzleFromMem(u32 *dest, u32 destPitch, const u8 *texptr, u32 bufw, u32 height, u32 bytesPerPixel);
-	// Unswizzles into tmpTexBuf32_, sized for what the decode will read. bytesPerPixel 0 means
-	// 4-bit indices. Returns the buffer.
-	const u8 *UnswizzleToTemp(const u8 *texptr, int w, int h, int bufw, int bytesPerPixel);
-	// A level's rows. Swizzled ones are unswizzled eight at a time, a band of blocks, into
-	// tmpTexBuf32_, which then stays in cache, rather than the whole level first.
-	struct TexRows {
-		const u8 *base;
-		u32 rowBytes;
-		u8 *band;  // Non-null when swizzled.
-		int bandY;
-		const u8 *Row(int y);
-	};
-	TexRows RowsOf(const u8 *texptr, int w, int h, int bufw, int bytesPerPixel, bool swizzled);
-	TextureAlpha ReadIndexedTex(u8 *out, int outPitch, int w, int h, int level, const u8 *texptr, int bytesPerIndex, int bufw, bool reverseColors, bool expandTo32Bit);
-	replaced_texture_t *FindReplacement(TexCacheEntry *entry, int *w, int *h, int *d);
-	void PollReplacement(TexCacheEntry *entry, int *w, int *h, int *d);
-
-	// Return value is mapData normally, but could be another buffer allocated with AllocateAlignedMemory.
-	void LoadTextureLevel(TexCacheEntry &entry, uint8_t *mapData, size_t dataSize, int mapRowPitch, BuildTexturePlan &plan, int srcLevel, DataFormat dstFmt, TexDecodeFlags texDecFlags);
-
-	// This needs to be a member functions just for IsVideo and Replacer.
-	SamplerCacheKey GetSamplingParams(int maxLevel, const TexCacheEntry *entry, bool flatZ, bool pixelMapped);
-
-	void UpdateMaxSeenV(TexCacheEntry *entry, bool throughMode);
-
-
-	virtual void BoundFramebufferTexture() {}
-
-	bool IsVideo(u32 texaddr) const;
-
-	static TextureAlpha CheckCLUTAlpha(const uint8_t *pixelData, GEPaletteFormat clutFmt, int w);
-
-	DrawContext *draw_;
-	draw2d_t *draw2D_;
-
-	texture_replacer_t *replacer_;
-	texture_scaler_t scaler_{};
-	struct framebuffer_manager *framebufferManager_;
-	depal_shaders_t depalShaders_{};
-	clut_cache_t clutTextureCache_{};
-	ShaderManagerCommon *shaderManager_;
-
-	bool clearCacheNextFrame_ = false;
-
-	int decimationCounter_ = 0;
-	int texelsScaledThisFrame_ = 0;
-	size_t replacementBytesThisFrame_ = 0;
-	// Recomputed once per frame. Depends FPS and soon also config.
-	size_t replacementFrameBudgetBytes_ = 32 * 1024 * 1024;
-
-	// The primary cache uses the texture address along with the clut hash as the key.
-	TexCache cache_;
-	// The secondary cache uses the texture hash and clut hash as the key.
-	TexCache secondCache_;
-
-
-	AlignedVector<u32, 16> tmpTexBuf32_;
-	AlignedVector<u32, 16> tmpTexBufRearrange_;
-
-	u32 clutHash_ = 0;
-
-	// Raw is where we keep the original bytes.  Converted is where we swap colors if necessary.
-	u32 *clutBufRaw_ = nullptr;
-	u32 *clutBufConverted_ = nullptr;
-	// This is the active one.
-	u32 *clutBuf_ = nullptr;
-
-	u32 clutLastFormat_ = 0xFFFFFFFF;
-	u32 clutTotalBytes_ = 0;
-	u32 clutMaxBytes_ = 0;
-	u32 clutRenderAddress_ = 0xFFFFFFFF;
-	u32 clutRenderOffset_ = 0;
-	GEBufferFormat clutRenderFormat_;
-	CLUTProperties clutProperties_;
-
-	// Facilities for GPU depal of static textures.
-	DrawFramebuffer *dynamicClutTemp_ = nullptr;
-	DrawFramebuffer *dynamicClutFbo_ = nullptr;
-
-	int standardScaleFactor_ = 0;
-	int shaderScaleFactor_ = 0;
-
-	u32 *expandClut_;
-};
-
-inline bool TexCacheEntry::MatchesProperties(u16 dim2, u8 format2, u8 maxLevel2) const {
-	return dim == dim2 && format == format2 && maxLevel == maxLevel2;
+static INLINE void tex_entry_set_solid(TexCacheEntry *entry, bool solid)
+{
+	if (solid)
+		entry->status |= TEX_STATUS_ALPHA_SOLID;
+	else
+		entry->status &= ~TEX_STATUS_ALPHA_SOLID;
 }
 
-inline u64 TexCacheEntry::CacheKey() const {
-	return CacheKey(addr, format, dim, cluthash);
+#ifdef __cplusplus
 }
-
-inline u64 TexCacheEntry::CacheKey(u32 addr, u8 format, u16 dim, u32 cluthash) {
-	u64 cachekey = ((u64)(addr & 0x3FFFFFFF) << 32) | dim;
-	bool hasClut = (format & 4) != 0;
-	if (hasClut) {
-		cachekey ^= cluthash;
-	}
-	return cachekey;
-}
-
-SamplerCacheKey GetFramebufferSamplingParams(const GEState &gstate, u16 bufferWidth, u16 bufferHeight, bool pixelMapped);
+#endif

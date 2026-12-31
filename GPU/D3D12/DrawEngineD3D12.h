@@ -4,7 +4,7 @@
 
 #include "Common/GPU/thin3d.h"
 #include "GPU/GPUState.h"
-#include "GPU/Common/DrawEngineCommon.h"
+#include "GPU/Common/DrawEngineClass.h"
 #include "GPU/Common/GPUStateUtils.h"
 #include "GPU/D3D12/psp_d3d12_game.h"
 
@@ -27,7 +27,7 @@ struct D3D12DynamicState {
 // Transform, lighting and drawing on Direct3D 12: GPU/Vulkan/DrawEngineVulkan.cpp's
 // part. Vertices, indices and uniform blocks go into the upload memory of the
 // device core's command list, and the draws straight onto that list.
-class DrawEngineD3D12 : public DrawEngineCommon {
+class DrawEngineD3D12 : public DrawEngineClass {
 public:
 	explicit DrawEngineD3D12(DrawContext *draw);
 	~DrawEngineD3D12();
@@ -39,19 +39,19 @@ public:
 	void SetTextureCache(TextureCacheD3D12 *textureCache) { textureCache_ = textureCache; }
 	void SetFramebufferManager(struct framebuffer_manager *fbManager) { framebufferManager_ = fbManager; }
 
-	void DeviceLost() override;
-	void DeviceRestore(DrawContext *draw) override;
+	void DeviceLost();
+	void DeviceRestore(DrawContext *draw);
 
-	void Flush() override;
+	void Flush();
 	void FinishDeferred() { Flush(); }
 
-	void BeginFrame() override;
+	void BeginFrame();
 	void EndFrame();
 	void DirtyAllUBOs();
 	void DirtyPipeline() { lastPipeline_ = nullptr; }
 
 	// The temporal upscaler's motion vectors (GPU/D3D12/psp_d3d12_motion.h).
-	void DrawMotionVectors(DrawFramebuffer *fbo, const struct tu_frame &frame) override;
+	void DrawMotionVectors(DrawFramebuffer *fbo, const struct tu_frame &frame);
 	void RecordMotion(bool hardware, const void *positions, u32 stride, u32 vertexCount, const u16 *inds, u32 indexCount);
 
 	pd3d12_layout_t *GetLayout() const { return layout_; }

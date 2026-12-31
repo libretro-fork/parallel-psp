@@ -61,7 +61,7 @@ static const D3D11_INPUT_ELEMENT_DESC TransformedVertexElements[] = {
 };
 
 DrawEngineD3D11::DrawEngineD3D11(DrawContext *draw, ID3D11Device *device, ID3D11DeviceContext *context)
-	: draw_(draw),
+	: DrawEngineClass(DrawEngineOps<DrawEngineD3D11>::Table()), draw_(draw),
 		device_(device),
 		context_(context),
 		inputLayoutMap_(32),
@@ -70,7 +70,7 @@ DrawEngineD3D11::DrawEngineD3D11(DrawContext *draw, ID3D11Device *device, ID3D11
 		depthStencilCache_(64),
 		rasterCache_(4) {
 	device1_ = (ID3D11Device1 *)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
-	decOptions_.expand8BitNormalsToFloat = true;
+	decoderOptions.expand8BitNormalsToFloat = true;
 
 	InitDeviceObjects();
 }
@@ -87,7 +87,7 @@ void DrawEngineD3D11::InitDeviceObjects() {
 void DrawEngineD3D11::DestroyDeviceObjects() {
 	if (draw_) {
 		draw_set_invalidation_callback(draw_, nullptr, nullptr);
-		invalidationCallbackInstalled_ = false;
+		invalidationCallbackInstalled = false;
 	}
 
 	ClearInputLayoutMap();
@@ -146,11 +146,6 @@ void DrawEngineD3D11::ClearInputLayoutMap() {
 		il->Release();
 	});
 	inputLayoutMap_.Clear();
-}
-
-void DrawEngineD3D11::NotifyConfigChanged() {
-	DrawEngineCommon::NotifyConfigChanged();
-	ClearInputLayoutMap();
 }
 
 struct DeclTypeInfo {
@@ -255,10 +250,9 @@ HRESULT DrawEngineD3D11::SetupDecFmtForDraw(D3D11VertexShader *vshader, const De
 }
 
 void DrawEngineD3D11::BeginFrame() {
-	DrawEngineCommon::BeginFrame();
-	if (!invalidationCallbackInstalled_) {
+	if (!invalidationCallbackInstalled) {
 		draw_set_invalidation_callback(draw_, [](void *user, int flags) { ((DrawEngineD3D11 *)user)->Invalidate(flags); }, this);
-		invalidationCallbackInstalled_ = true;
+		invalidationCallbackInstalled = true;
 	}
 
 	pushVerts_->Reset();
@@ -275,36 +269,36 @@ void DrawEngineD3D11::Invalidate(int flags) {
 }
 
 void DrawEngineD3D11::Flush() {
-	if (!numDrawVerts_) {
+	if (!numDrawVerts) {
 		return;
 	}
 
 	// This is not done on every drawcall, we collect vertex data
 	// until critical state changes. That's when we draw (flush).
 
-	GEPrimitiveType prim = prevPrim_;
+	GEPrimitiveType prim = prevPrim;
 
 	// Always use software for flat shading to fix the provoking index.
-	bool useHWTransform = CanUseHardwareTransform(prim) && gstate_shade_mode() != GE_SHADE_FLAT;
-	if (clipInfoFlags_ & CLIP_INFO_VALID) {
-		if (clipInfoFlags_ & CLIP_INFO_SOFT_CLIP_CULL) {
+	bool useHWTransform = draw_engine_can_transform(this, prim) && gstate_shade_mode() != GE_SHADE_FLAT;
+	if (clipFlags & CLIP_INFO_VALID) {
+		if (clipFlags & CLIP_INFO_SOFT_CLIP_CULL) {
 			useHWTransform = false;
 		}
 	}
-	if (clipInfoFlags_ != lastClipInfoFlags_) {
-		ClipInfoFlags changed = (ClipInfoFlags)((u32)clipInfoFlags_ ^ (u32)lastClipInfoFlags_);
+	if (clipFlags != lastClipFlags) {
+		ClipInfoFlags changed = (ClipInfoFlags)((u32)clipFlags ^ (u32)lastClipFlags);
 		if (changed & (CLIP_INFO_DEPTH_CLAMP_FRAGMENT | CLIP_INFO_MIN_MAX_Z_DISCARD)) {
 			gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
 		}
 		if (changed & CLIP_INFO_FLAT_Z) {
 			gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 		}
-		lastClipInfoFlags_ = clipInfoFlags_;
+		lastClipFlags = clipFlags;
 	}
 
-	if (useHWTransform != lastUseHwTransform_) {
+	if (useHWTransform != lastUseHwTransform) {
 		gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
-		lastUseHwTransform_ = useHWTransform;
+		lastUseHwTransform = useHWTransform;
 	}
 
 	if (useHWTransform) {
@@ -314,11 +308,11 @@ void DrawEngineD3D11::Flush() {
 		int vertexCount;
 		int maxIndex;
 		bool useElements;
-		DecodeVerts(dec_, decoded_);
-		DecodeIndsAndGetData(&prim, &vertexCount, &maxIndex, &useElements, false);
+		draw_engine_decode_verts(this, decoder, decoded);
+		draw_engine_indices(this, &prim, &vertexCount, &maxIndex, &useElements, false);
 		gpuStats.perFrame.numVertsDrawn += vertexCount;
 
-		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
+		bool hasColor = (lastVType & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
 		if (gstate_is_mode_through()) {
 			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate_material_ambient_a() == 255);
 		} else {
@@ -327,8 +321,8 @@ void DrawEngineD3D11::Flush() {
 
 		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
 			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
-			TextureApplyResult textureResult = textureCache_->ApplyTexture(true);
-			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, false);
+			TextureApplyResult textureResult = texture_cache_apply(textureCache_, true);
+			texture_cache_apply_sampler(textureCache_, &textureResult, clipFlags & CLIP_INFO_FLAT_Z, false);
 		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
 			// This catches the case of clearing a texture. (#10957)
 			gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
@@ -340,13 +334,13 @@ void DrawEngineD3D11::Flush() {
 
 		D3D11VertexShader *vshader;
 		D3D11FragmentShader *fshader;
-		shaderManager_->GetShaders(prim, dec_->fmt_, &vshader, &fshader, pipelineState_, useHWTransform, clipInfoFlags_);
+		shaderManager_->GetShaders(prim, decoder->fmt_, &vshader, &fshader, pipelineState, useHWTransform, clipFlags);
 		if (vshader->Failed() || fshader->Failed()) {
 			WARN_LOG_N_TIMES(d3d11shaderfail, 5, Log::G3D, "Skipping draw, shader compilation failed");
 			goto bail;
 		}
 		ID3D11InputLayout *inputLayout;
-		if (FAILED(SetupDecFmtForDraw(vshader, dec_->decFmt, dec_->fmt_, &inputLayout))) {
+		if (FAILED(SetupDecFmtForDraw(vshader, decoder->decFmt, decoder->fmt_, &inputLayout))) {
 			// Can't draw without an input layout - the draw would silently do nothing anyway.
 			goto bail;
 		}
@@ -356,18 +350,18 @@ void DrawEngineD3D11::Flush() {
 		shaderManager_->BindUniforms();
 
 		context_->IASetInputLayout(inputLayout);
-		UINT stride = dec_->decFmt.stride;
+		UINT stride = decoder->decFmt.stride;
 		context_->IASetPrimitiveTopology(d3d11prim[prim]);
 
 		if (!vb_) {
 			// Push!
 			UINT vOffset;
-			int vSize = numDecodedVerts_ * dec_->decFmt.stride;
+			int vSize = numDecodedVerts * decoder->decFmt.stride;
 			uint8_t *vptr = pushVerts_->BeginPush(context_, &vOffset, vSize);
 			if (!vptr) {
 				goto bail;
 			}
-			memcpy(vptr, decoded_, vSize);
+			memcpy(vptr, decoded, vSize);
 			pushVerts_->EndPush(context_);
 			ID3D11Buffer *buf = pushVerts_->Buf();
 			context_->IASetVertexBuffers(0, 1, &buf, &stride, &vOffset);
@@ -378,7 +372,7 @@ void DrawEngineD3D11::Flush() {
 				if (!iptr) {
 					goto bail;
 				}
-				memcpy(iptr, decIndex_, iSize);
+				memcpy(iptr, decIndex, iSize);
 				pushInds_->EndPush(context_);
 				context_->IASetIndexBuffer(pushInds_->Buf(), DXGI_FORMAT_R16_UINT, iOffset);
 				context_->DrawIndexed(vertexCount, 0, 0);
@@ -395,25 +389,25 @@ void DrawEngineD3D11::Flush() {
 				context_->Draw(vertexCount, 0);
 			}
 		}
-		if (depthRaster_) {
-			DepthRasterSubmitRaw(prim, dec_, vertexCount);
+		if (depthRaster) {
+			draw_engine_depth_raw(this, prim, vertexCount);
 		}
 	} else {
-		DecodeVerts(dec_, decoded_);
-		int vertexCount = DecodeInds();
+		draw_engine_decode_verts(this, decoder, decoded);
+		int vertexCount = draw_engine_decode_inds(this);
 
-		bool hasColor = (lastVType_ & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
+		bool hasColor = (lastVType & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
 		if (gstate_is_mode_through()) {
 			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && (hasColor || gstate_material_ambient_a() == 255);
 		} else {
 			gstate_c.vertexFullAlpha = gstate_c.vertexFullAlpha && ((hasColor && (gstate.materialupdate & 1)) || gstate_material_ambient_a() == 255) && (!gstate_is_lighting_enabled() || gstate_ambient_a() == 255);
 		}
 
-		prim = index_gen_prim(drawInds_[0].prim);
+		prim = index_gen_prim(drawInds[0].prim);
 		VERBOSE_LOG(Log::G3D, "Flush prim %i SW! %i verts in one go", prim, vertexCount);
 
 
-		u16 *inds = decIndex_;
+		u16 *inds = decIndex;
 		if (gstate_shade_mode() == GE_SHADE_FLAT) {
 			// We need to rotate the index buffer to simulate a different provoking vertex.
 			// We do this before line expansion etc.
@@ -423,16 +417,16 @@ void DrawEngineD3D11::Flush() {
 		// At this point, rect and line primitives are still preserved as such. So, it's the best time to do software depth raster.
 		// We could piggyback on the viewport transform below, but it gets complicated since it's different per-backend. Which we really
 		// should clean up one day...
-		if (depthRaster_) {
-			DepthRasterPredecoded(prim, vertexCount);
+		if (depthRaster) {
+			draw_engine_depth_decoded(this, prim, vertexCount);
 		}
 
 		bool textureNeedsApply = false;
-		TextureApplyResult textureResult;
+		TextureApplyResult textureResult{};
 		if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled()) {
 			gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 			gstate_c.dstSquared = false;
-			textureResult = textureCache_->ApplyTexture(true);
+			textureResult = texture_cache_apply(textureCache_, true);
 			textureNeedsApply = true;
 		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
 			// This catches the case of clearing a texture. (#10957)
@@ -441,19 +435,19 @@ void DrawEngineD3D11::Flush() {
 
 		SoftwareTransformResult result{};
 		SoftwareTransformParams params{};
-		params.everUsedEqualDepth = everUsedEqualDepth_;
-		params.decoded = decoded_;
-		params.transformed = transformed_;
-		params.transformedExpanded = transformedExpanded_;
+		params.everUsedEqualDepth = everUsedEqualDepth;
+		params.decoded = decoded;
+		params.transformed = transformed;
+		params.transformedExpanded = transformedExpanded;
 		params.allowClear = true;
 		params.allowSeparateAlphaClear = false;  // D3D11 doesn't support separate alpha clears
-		params.clipInfoFlags = clipInfoFlags_;
+		params.clipInfoFlags = clipFlags;
 
-		const SoftwareTransformAction action = software_transform(&params, prim, dec_->fmt_, &dec_->decFmt, numDecodedVerts_, VERTEX_BUFFER_MAX, vertexCount, &inds, RemainingIndices(inds), &result);
+		const SoftwareTransformAction action = software_transform(&params, prim, decoder->fmt_, &decoder->decFmt, numDecodedVerts, VERTEX_BUFFER_MAX, vertexCount, &inds, draw_engine_remaining_indices(this, inds), &result);
 
 		// TODO: This should be after BuildDrawingParams!
 		if (textureNeedsApply) {
-			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, result.pixelMapped);
+			texture_cache_apply_sampler(textureCache_, &textureResult, clipFlags & CLIP_INFO_FLAT_Z, result.pixelMapped);
 		}
 
 		// Need to ApplyDrawState after ApplyTexture because depal can launch a render pass and that wrecks the state.
@@ -463,7 +457,7 @@ void DrawEngineD3D11::Flush() {
 		if (action == SW_DRAW_INDEXED) {
 			D3D11VertexShader *vshader;
 			D3D11FragmentShader *fshader;
-			shaderManager_->GetShaders(prim, dec_->fmt_, &vshader, &fshader, pipelineState_, false, clipInfoFlags_);
+			shaderManager_->GetShaders(prim, decoder->fmt_, &vshader, &fshader, pipelineState, false, clipFlags);
 			if (vshader->Failed() || fshader->Failed()) {
 				WARN_LOG_N_TIMES(d3d11shaderfail, 5, Log::G3D, "Skipping draw, shader compilation failed");
 				goto bail;
@@ -530,6 +524,6 @@ void DrawEngineD3D11::Flush() {
 	}
 
 bail:
-	ResetAfterDrawInline();
+	draw_engine_drawn(this);
 	fbm_color_updated(framebufferManager_, gstate_c.skipDrawReason);
 }

@@ -50,17 +50,15 @@ GPU_GLES::GPU_GLES(GraphicsContext *gfxCtx, DrawContext *draw)
 	drawEngineCommon_ = &drawEngine_;
 	shaderManager_ = shaderManagerGL_;
 
-	drawEngine_.SetGPUCommon(this);
 	drawEngine_.SetShaderManager(shaderManagerGL_);
 	drawEngine_.SetTextureCache(textureCacheGL_);
 	drawEngine_.SetFramebufferManager(framebufferManager_);
 	drawEngine_.SetFragmentTestCache(&fragmentTestCache_);
-	drawEngine_.Init();
+	draw_engine_config_changed(&drawEngine_);
 	framebufferManager_->textureCache = textureCacheGL_;
 	framebufferManager_->drawEngine = &drawEngine_;
 	fbm_start(framebufferManager_, msaaLevel_);
-	textureCacheGL_->SetFramebufferManager(framebufferManager_);
-	textureCacheGL_->SetShaderManager(shaderManagerGL_);
+	textureCacheGL_->framebuffers = framebufferManager_;
 	textureCacheGL_->SetDrawEngine(&drawEngine_);
 	fragmentTestCache_.SetTextureCache(textureCacheGL_);
 
@@ -75,7 +73,7 @@ GPU_GLES::GPU_GLES(GraphicsContext *gfxCtx, DrawContext *draw)
 	UpdateCmdInfo();
 
 
-	textureCache_->NotifyConfigChanged();
+	texture_cache_config_changed(textureCache_);
 
 	// Load shader cache.
 	shaderCachePath_ = ShaderCachePath("glshadercache");
@@ -168,7 +166,7 @@ void GPU_GLES::BeginHostFrame() {
 	GPUCommonHW::BeginHostFrame();
 	drawEngine_.BeginFrame();
 
-	textureCache_->StartFrame();
+	texture_cache_start_frame(textureCache_);
 
 	// Save the cache from time to time. TODO: How often? We save on exit, so shouldn't need to do this all that often.
 

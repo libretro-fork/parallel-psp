@@ -19,11 +19,13 @@
 
 #include "Common/CommonWindows.h"
 
+#include <map>
+
 #include <d3d11.h>
 #include <wrl/client.h>
 
 #include "GPU/GPU.h"
-#include "GPU/Common/TextureCacheCommon.h"
+#include "GPU/Common/TextureCacheClass.h"
 
 struct VirtualFramebuffer;
 
@@ -38,48 +40,43 @@ public:
 		cache_.clear();
 	}
 
-private:
-	std::map<SamplerCacheKey, Microsoft::WRL::ComPtr<ID3D11SamplerState>> cache_;
+	std::map<u64, Microsoft::WRL::ComPtr<ID3D11SamplerState>> cache_;
 };
 
 #define D3D11_INVALID_TEX (ID3D11ShaderResourceView *)(-1LL)
 
-class TextureCacheD3D11 : public TextureCacheCommon {
+class TextureCacheD3D11 : public TextureCacheClass {
 public:
 	TextureCacheD3D11(DrawContext *draw, draw2d_t *draw2D);
 	~TextureCacheD3D11();
 
+	void ForgetLastTexture();
 
-	void ForgetLastTexture() override;
-
-
-	void DeviceLost() override;
-	void DeviceRestore(DrawContext *draw) override;
+	void OnDeviceLost();
+	void OnDeviceRestore();
 
 	void InitDeviceObjects();
 	void DestroyDeviceObjects();
 
-protected:
-	void BindTexture(TexCacheEntry *entry) override;
-	void Unbind() override;
-	void ReleaseTexture(TexCacheEntry *entry, bool delete_them) override;
-	void BindAsClutTexture(DrawTexture *tex, bool smooth) override;
-	void ApplySamplerByKey(const SamplerCacheKey &key) override;
-	void *GetNativeTextureView(const TexCacheEntry *entry, bool flat) const override;
+	void BindTexture(TexCacheEntry *entry);
+	void Unbind();
+	void ReleaseTexture(TexCacheEntry *entry, bool reuse);
+	void BindAsClutTexture(DrawTexture *tex, bool smooth);
+	void ApplySamplerByKey(const SamplerCacheKey &key);
+	void *GetNativeTextureView(const TexCacheEntry *entry) const;
 
-private:
 	DXGI_FORMAT GetDestFormat(GETextureFormat format, GEPaletteFormat clutFormat) const;
 
-	void BuildTexture(TexCacheEntry *const entry) override;
+	void BuildTexture(TexCacheEntry *const entry);
 
 	ID3D11Device *device_;
 	ID3D11DeviceContext *context_;
 
 	ID3D11Resource *&DxTex(const TexCacheEntry *entry) const {
-		return (ID3D11Resource *&)entry->texturePtr;
+		return (ID3D11Resource *&)entry->texture;
 	}
 	ID3D11ShaderResourceView *DxView(const TexCacheEntry *entry) const {
-		return (ID3D11ShaderResourceView *)entry->textureView;
+		return (ID3D11ShaderResourceView *)entry->view;
 	}
 
 	SamplerCacheD3D11 samplerCache_;

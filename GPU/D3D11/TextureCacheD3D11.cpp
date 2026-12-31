@@ -23,6 +23,7 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 
+#include "Common/MemoryUtil.h"
 #include "GPU/ge_constants.h"
 #include "GPU/GPUState.h"
 #include "GPU/GPUDefinitions.h"
@@ -77,7 +78,9 @@ SamplerCacheD3D11::~SamplerCacheD3D11() {
 }
 
 HRESULT SamplerCacheD3D11::GetOrCreateSampler(ID3D11Device *device, const SamplerCacheKey &key, ID3D11SamplerState **ppSamplerState) {
-	auto iter = cache_.find(key);
+	u64 value;
+	memcpy(&value, &key, sizeof(value));
+	auto iter = cache_.find(value);
 	if (iter != cache_.end()) {
 		iter->second->AddRef();
 		*ppSamplerState = iter->second.Get();
@@ -85,15 +88,15 @@ HRESULT SamplerCacheD3D11::GetOrCreateSampler(ID3D11Device *device, const Sample
 	}
 
 	D3D11_SAMPLER_DESC samp{};
-	samp.AddressU = key.sClamp ? D3D11_TEXTURE_ADDRESS_CLAMP : D3D11_TEXTURE_ADDRESS_WRAP;
-	samp.AddressV = key.tClamp ? D3D11_TEXTURE_ADDRESS_CLAMP : D3D11_TEXTURE_ADDRESS_WRAP;
+	samp.AddressU = (key.flags & SAMPLER_CLAMP_S) ? D3D11_TEXTURE_ADDRESS_CLAMP : D3D11_TEXTURE_ADDRESS_WRAP;
+	samp.AddressV = (key.flags & SAMPLER_CLAMP_T) ? D3D11_TEXTURE_ADDRESS_CLAMP : D3D11_TEXTURE_ADDRESS_WRAP;
 	samp.AddressW = samp.AddressU;  // Mali benefits from all clamps being the same, and this one is irrelevant.
-	if (key.aniso) {
+	if (key.flags & SAMPLER_ANISO) {
 		samp.MaxAnisotropy = (float)(1 << key.anisoLevel);
 	} else {
 		samp.MaxAnisotropy = 1.0f;
 	}
-	int filterKey = ((int)key.minFilt << 2) | ((int)key.magFilt << 1) | ((int)key.mipFilt);
+	int filterKey = (((key.flags & SAMPLER_MIN_LINEAR) != 0) << 2) | (((key.flags & SAMPLER_MAG_LINEAR) != 0) << 1) | (((key.flags & SAMPLER_MIP_LINEAR) != 0));
 	static const D3D11_FILTER filters[8] = {
 		D3D11_FILTER_MIN_MAG_MIP_POINT,
 		D3D11_FILTER_MIN_MAG_POINT_MIP_LINEAR,
@@ -105,7 +108,7 @@ HRESULT SamplerCacheD3D11::GetOrCreateSampler(ID3D11Device *device, const Sample
 		D3D11_FILTER_MIN_MAG_MIP_LINEAR,
 	};
 	// Only switch to aniso if linear min and mag are set.
-	if (key.aniso && key.magFilt != 0 && key.minFilt != 0)
+	if ((key.flags & SAMPLER_ANISO) && (key.flags & SAMPLER_MAG_LINEAR) && (key.flags & SAMPLER_MIN_LINEAR))
 		samp.Filter = D3D11_FILTER_ANISOTROPIC;
 	else
 		samp.Filter = filters[filterKey];
@@ -125,12 +128,12 @@ HRESULT SamplerCacheD3D11::GetOrCreateSampler(ID3D11Device *device, const Sample
 	}
 
 	ASSERT_SUCCESS(device->CreateSamplerState(&samp, ppSamplerState));
-	cache_[key] = *ppSamplerState;
+	cache_[value] = *ppSamplerState;
 	return S_OK;
 }
 
 TextureCacheD3D11::TextureCacheD3D11(DrawContext *draw, draw2d_t *draw2D)
-	: TextureCacheCommon(draw, draw2D) {
+	: TextureCacheClass(TextureCacheOps<TextureCacheD3D11>::Table(), draw, draw2D) {
 	device_ = (ID3D11Device *)draw_native(draw, DRAW_NATIVE_DEVICE);
 	context_ = (ID3D11DeviceContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
 
@@ -140,7 +143,7 @@ TextureCacheD3D11::TextureCacheD3D11(DrawContext *draw, draw2d_t *draw2D)
 }
 
 TextureCacheD3D11::~TextureCacheD3D11() {
-	Clear(true);
+	texture_cache_clear(this, true);
 	DestroyDeviceObjects();
 	FreeAlignedMemory(uploadScratch_);
 }
@@ -174,32 +177,29 @@ void TextureCacheD3D11::DestroyDeviceObjects() {
 	samplerCache_.Destroy();
 }
 
-void TextureCacheD3D11::DeviceLost() {
-	TextureCacheCommon::DeviceLost();
+void TextureCacheD3D11::OnDeviceLost() {
 	DestroyDeviceObjects();
-	draw_ = nullptr;
 	device_ = nullptr;
 	context_ = nullptr;
 }
 
-void TextureCacheD3D11::DeviceRestore(DrawContext *draw) {
+void TextureCacheD3D11::OnDeviceRestore() {
 	// The restored context can be a new device, so don't keep the old pointers.
 	device_ = (ID3D11Device *)draw_native(draw, DRAW_NATIVE_DEVICE);
 	context_ = (ID3D11DeviceContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
-	TextureCacheCommon::DeviceRestore(draw);
 	InitDeviceObjects();
 }
 
-void TextureCacheD3D11::ReleaseTexture(TexCacheEntry *entry, bool delete_them) {
-	ID3D11Texture2D *texture = (ID3D11Texture2D *)entry->texturePtr;
-	ID3D11ShaderResourceView *view = (ID3D11ShaderResourceView *)entry->textureView;
+void TextureCacheD3D11::ReleaseTexture(TexCacheEntry *entry, bool reuse) {
+	ID3D11Texture2D *texture = (ID3D11Texture2D *)entry->texture;
+	ID3D11ShaderResourceView *view = (ID3D11ShaderResourceView *)entry->view;
 	if (texture) {
 		texture->Release();
-		entry->texturePtr = nullptr;
+		entry->texture = nullptr;
 	}
 	if (view) {
 		view->Release();
-		entry->textureView = nullptr;
+		entry->view = nullptr;
 	}
 }
 
@@ -234,21 +234,21 @@ void TextureCacheD3D11::Unbind() {
 }
 
 void TextureCacheD3D11::BindAsClutTexture(DrawTexture *tex, bool smooth) {
-	ID3D11ShaderResourceView *clutTexture = (ID3D11ShaderResourceView *)draw_native_of(draw_, DRAW_NATIVE_TEXTURE_VIEW, tex);
+	ID3D11ShaderResourceView *clutTexture = (ID3D11ShaderResourceView *)draw_native_of(draw, DRAW_NATIVE_TEXTURE_VIEW, tex);
 	context_->PSSetShaderResources(TEX_SLOT_CLUT, 1, &clutTexture);
 	context_->PSSetSamplers(3, 1, smooth ? samplerLinear2DClamp_.GetAddressOf() : samplerPoint2DClamp_.GetAddressOf());
 }
 
 void TextureCacheD3D11::BuildTexture(TexCacheEntry *const entry) {
-	BuildTexturePlan plan;
-	if (!PrepareBuildTexture(plan, entry)) {
+	BuildTexturePlan plan{};
+	if (!texture_cache_prepare_build(this, &plan, entry)) {
 		// We're screwed?
 		return;
 	}
 
 	DXGI_FORMAT dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate_clut_palette_format());
 	if (plan.doReplace) {
-		dstFmt = ToDXGIFormat(ReplacedDataFormat(plan.replaced));
+		dstFmt = ToDXGIFormat(texture_replaced_format(plan.replaced));
 	} else if (plan.scaleFactor > 1) {
 		dstFmt = DXGI_FORMAT_R8G8B8A8_UNORM;
 	} else if (plan.decodeToClut8) {
@@ -292,18 +292,18 @@ void TextureCacheD3D11::BuildTexture(TexCacheEntry *const entry) {
 	for (int i = 0; i < levels; i++) {
 		int mipWidth;
 		int mipHeight;
-		plan.GetMipSize(i, &mipWidth, &mipHeight);
+		texture_plan_level_size(&plan, i, &mipWidth, &mipHeight);
 
 		int stride = 0;
 
 		int dataSize;
 		if (plan.doReplace) {
 			int blockSize = 0;
-			if (DataFormatIsBlockCompressed(ReplacedDataFormat(plan.replaced), &blockSize)) {
+			if (DataFormatIsBlockCompressed(texture_replaced_format(plan.replaced), &blockSize)) {
 				stride = ((mipWidth + 3) & ~3) * blockSize / 4;  // Number of blocks * 4 * Size of a block / 4
 				dataSize = plan.replaced->levels[i].full_size;
 			} else {
-				int bpp = (int)DataFormatSizeInBytes(ReplacedDataFormat(plan.replaced));
+				int bpp = (int)DataFormatSizeInBytes(texture_replaced_format(plan.replaced));
 				stride = std::max(mipWidth * bpp, 16);
 				dataSize = stride * mipHeight;
 			}
@@ -342,7 +342,7 @@ void TextureCacheD3D11::BuildTexture(TexCacheEntry *const entry) {
 
 		int mipWidth;
 		int mipHeight;
-		plan.GetMipSize(i, &mipWidth, &mipHeight);
+		texture_plan_level_size(&plan, i, &mipWidth, &mipHeight);
 
 		u8 *data;
 		int stride;
@@ -360,12 +360,12 @@ void TextureCacheD3D11::BuildTexture(TexCacheEntry *const entry) {
 			data = uploadScratch_ + levelOffset[0] + (size_t)stride * mipHeight * i;
 		}
 
-		LoadTextureLevel(*entry, data, 0, stride, plan, srcLevel, texFmt, TexDecodeFlags{});
+		texture_cache_load_level(this, entry, data, stride, &plan, srcLevel, texFmt, 0);
 	}
 
 	int tw;
 	int th;
-	plan.GetMipSize(0, &tw, &th);
+	texture_plan_level_size(&plan, 0, &tw, &th);
 	if (tw > 16384)
 		tw = 16384;
 	if (th > 16384)
@@ -414,24 +414,24 @@ void TextureCacheD3D11::BuildTexture(TexCacheEntry *const entry) {
 	}
 
 	ASSERT_SUCCESS(device_->CreateShaderResourceView(texture, nullptr, &view));
-	entry->texturePtr = texture;
-	entry->textureView = view;
+	entry->texture = texture;
+	entry->view = view;
 
 	freeSubresData();
 
 	// Signal that we support depth textures so use it as one.
 	if (plan.depth > 1) {
-		entry->status |= TexStatus::IS_3D;
+		entry->status |= TEX_STATUS_IS_3D;
 	}
 
 	if (levels == 1) {
-		entry->status |= TexStatus::NO_MIPS;
+		entry->status |= TEX_STATUS_NO_MIPS;
 	} else {
-		entry->status &= ~TexStatus::NO_MIPS;
+		entry->status &= ~TEX_STATUS_NO_MIPS;
 	}
 
 	if (plan.doReplace) {
-		entry->SetAlphaStatus(plan.replaced->solid ? TextureAlpha::Solid : TextureAlpha::Any);
+		tex_entry_set_solid(entry, plan.replaced->solid);
 	}
 }
 
@@ -476,7 +476,7 @@ DXGI_FORMAT TextureCacheD3D11::GetDestFormat(GETextureFormat format, GEPaletteFo
 	}
 }
 
-void *TextureCacheD3D11::GetNativeTextureView(const TexCacheEntry *entry, bool flat) const {
+void *TextureCacheD3D11::GetNativeTextureView(const TexCacheEntry *entry) const {
 	ID3D11ShaderResourceView *textureView = DxView(entry);
 	return (void *)textureView;
 }

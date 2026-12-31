@@ -45,16 +45,14 @@ GPU_D3D11::GPU_D3D11(GraphicsContext *gfxCtx, DrawContext *draw)
 	textureCache_ = textureCacheD3D11_;
 	drawEngineCommon_ = &drawEngine_;
 	shaderManager_ = shaderManagerD3D11_;
-	drawEngine_.SetGPUCommon(this);
 	drawEngine_.SetShaderManager(shaderManagerD3D11_);
 	drawEngine_.SetTextureCache(textureCacheD3D11_);
 	drawEngine_.SetFramebufferManager(framebufferManager_);
-	drawEngine_.Init();
+	draw_engine_config_changed(&drawEngine_);
 	framebufferManager_->textureCache = textureCacheD3D11_;
 	framebufferManager_->drawEngine = &drawEngine_;
 	fbm_start(framebufferManager_, msaaLevel_);
-	textureCacheD3D11_->SetFramebufferManager(framebufferManager_);
-	textureCacheD3D11_->SetShaderManager(shaderManagerD3D11_);
+	textureCacheD3D11_->framebuffers = framebufferManager_;
 
 	// Sanity check gstate
 	if ((int *)&gstate.transferstart - (int *)&gstate != 0xEA) {
@@ -69,7 +67,7 @@ GPU_D3D11::GPU_D3D11(GraphicsContext *gfxCtx, DrawContext *draw)
 
 	// Some of our defaults are different from hw defaults, let's assert them.
 	// We restore each frame anyway, but here is convenient for tests.
-	textureCache_->NotifyConfigChanged();
+	texture_cache_config_changed(textureCache_);
 }
 
 GPU_D3D11::~GPU_D3D11() {}
@@ -94,7 +92,7 @@ void GPU_D3D11::DeviceRestore(DrawContext *draw) {
 void GPU_D3D11::BeginHostFrame() {
 	GPUCommonHW::BeginHostFrame();
 
-	textureCache_->StartFrame();
+	texture_cache_start_frame(textureCache_);
 	drawEngine_.BeginFrame();
 
 	fbm_begin_frame(framebufferManager_);

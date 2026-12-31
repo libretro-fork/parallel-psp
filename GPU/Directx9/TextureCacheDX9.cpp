@@ -69,14 +69,14 @@ static const D3DVERTEXELEMENT9 g_FramebufferVertexElements[] = {
 };
 
 TextureCacheDX9::TextureCacheDX9(DrawContext *draw, draw2d_t *draw2D)
-	: TextureCacheCommon(draw, draw2D) {
+	: TextureCacheClass(TextureCacheOps<TextureCacheDX9>::Table(), draw, draw2D) {
 	lastBoundTexture = INVALID_TEX;
 	device_ = (LPDIRECT3DDEVICE9)draw_native(draw, DRAW_NATIVE_DEVICE);
 	deviceEx_ = (LPDIRECT3DDEVICE9EX)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 }
 
 TextureCacheDX9::~TextureCacheDX9() {
-	Clear(true);
+	texture_cache_clear(this, true);
 }
 
 void TextureCacheDX9::InitDeviceObjects() {
@@ -98,7 +98,7 @@ void TextureCacheDX9::InitDeviceObjects() {
 	device_->CreateVertexDeclaration(g_FramebufferVertexElements, &pFramebufferVertexDecl);
 }
 
-void TextureCacheDX9::ReleaseTexture(TexCacheEntry *entry, bool delete_them) {
+void TextureCacheDX9::ReleaseTexture(TexCacheEntry *entry, bool reuse) {
 	LPDIRECT3DBASETEXTURE9 &texture = DxTex(entry);
 	if (texture) {
 		texture->Release();
@@ -127,15 +127,15 @@ static D3DFORMAT getClutDestFormat(GEPaletteFormat format) {
 
 void TextureCacheDX9::ApplySamplerByKey(const SamplerCacheKey &key) {
 	device_->SetSamplerState(0, D3DSAMP_MAXANISOTROPY, std::max(1, std::min((int)maxAnisotropyLevel, 1 << key.anisoLevel)));
-	D3DTEXTUREFILTERTYPE minFilt = (key.aniso ? D3DTEXF_ANISOTROPIC : D3DTEXF_LINEAR);
-	dxstate.texMinFilter.set(key.minFilt ? minFilt : D3DTEXF_POINT);
-	dxstate.texMipFilter.set(key.mipFilt ? D3DTEXF_LINEAR : D3DTEXF_POINT);
-	dxstate.texMagFilter.set(key.magFilt ? D3DTEXF_LINEAR : D3DTEXF_POINT);
+	D3DTEXTUREFILTERTYPE minFilt = ((key.flags & SAMPLER_ANISO) ? D3DTEXF_ANISOTROPIC : D3DTEXF_LINEAR);
+	dxstate.texMinFilter.set((key.flags & SAMPLER_MIN_LINEAR) ? minFilt : D3DTEXF_POINT);
+	dxstate.texMipFilter.set((key.flags & SAMPLER_MIP_LINEAR) ? D3DTEXF_LINEAR : D3DTEXF_POINT);
+	dxstate.texMagFilter.set((key.flags & SAMPLER_MAG_LINEAR) ? D3DTEXF_LINEAR : D3DTEXF_POINT);
 
 	// DX9 mip levels are .. odd. The "max level" sets the LARGEST mip to use.
 	// We can enforce only the top mip level by setting a massive negative lod bias.
 
-	if (!key.mipEnable) {
+	if (!(key.flags & SAMPLER_MIP_ENABLE)) {
 		dxstate.texMaxMipLevel.set(0);
 		dxstate.texMipLodBias.set(-100.0f);
 	} else {
@@ -143,13 +143,12 @@ void TextureCacheDX9::ApplySamplerByKey(const SamplerCacheKey &key) {
 		dxstate.texMaxMipLevel.set(key.minLevel / 256);
 	}
 
-	const bool clamp = draw_->caps.repeatNeedsPowerOfTwo && gstate_c.textureIsFramebuffer && gstate_c.needShaderTexClamp;  // the shader repeats it
-	dxstate.texAddressU.set(key.sClamp || clamp ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
-	dxstate.texAddressV.set(key.tClamp || clamp ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
+	const bool clamp = draw->caps.repeatNeedsPowerOfTwo && gstate_c.textureIsFramebuffer && gstate_c.needShaderTexClamp;  // the shader repeats it
+	dxstate.texAddressU.set((key.flags & SAMPLER_CLAMP_S) || clamp ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
+	dxstate.texAddressV.set((key.flags & SAMPLER_CLAMP_T) || clamp ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
 }
 
-void TextureCacheDX9::StartFrame() {
-	TextureCacheCommon::StartFrame();
+void TextureCacheDX9::OnStartFrame() {
 
 	if (gstate_c_use(GPU_USE_ANISOTROPY)) {
 		// Just take the opportunity to set the global aniso level here, once per frame.
@@ -179,7 +178,7 @@ void TextureCacheDX9::Unbind() {
 }
 
 void TextureCacheDX9::BindAsClutTexture(DrawTexture *tex, bool smooth) {
-	LPDIRECT3DBASETEXTURE9 clutTexture = (LPDIRECT3DBASETEXTURE9)draw_native_of(draw_, DRAW_NATIVE_TEXTURE_VIEW, tex);
+	LPDIRECT3DBASETEXTURE9 clutTexture = (LPDIRECT3DBASETEXTURE9)draw_native_of(draw, DRAW_NATIVE_TEXTURE_VIEW, tex);
 	device_->SetTexture(1, clutTexture);
 	device_->SetSamplerState(1, D3DSAMP_MINFILTER, smooth ? D3DTEXF_LINEAR : D3DTEXF_POINT);
 	device_->SetSamplerState(1, D3DSAMP_MAGFILTER, smooth ? D3DTEXF_LINEAR : D3DTEXF_POINT);
@@ -187,15 +186,15 @@ void TextureCacheDX9::BindAsClutTexture(DrawTexture *tex, bool smooth) {
 }
 
 void TextureCacheDX9::BuildTexture(TexCacheEntry *const entry) {
-	BuildTexturePlan plan;
-	if (!PrepareBuildTexture(plan, entry)) {
+	BuildTexturePlan plan{};
+	if (!texture_cache_prepare_build(this, &plan, entry)) {
 		// We're screwed?
 		return;
 	}
 
 	D3DFORMAT dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate_clut_palette_format());
 	if (plan.doReplace) {
-		dstFmt = ToD3D9Format(ReplacedDataFormat(plan.replaced));
+		dstFmt = ToD3D9Format(texture_replaced_format(plan.replaced));
 	} else if (plan.scaleFactor > 1) {
 		dstFmt = D3DFMT_A8R8G8B8;
 	} else if (plan.decodeToClut8) {
@@ -210,7 +209,7 @@ void TextureCacheDX9::BuildTexture(TexCacheEntry *const entry) {
 
 	int tw;
 	int th;
-	plan.GetMipSize(0, &tw, &th);
+	texture_plan_level_size(&plan, 0, &tw, &th);
 
 	HRESULT hr;
 	if (plan.depth == 1) {
@@ -254,7 +253,7 @@ void TextureCacheDX9::BuildTexture(TexCacheEntry *const entry) {
 			}
 			uint8_t *data = (uint8_t *)rect.pBits;
 			int stride = rect.Pitch;
-			UploadTextureLevel(*entry, data, stride, plan, i, dstFmt);
+			UploadTextureLevel(entry, data, stride, plan, i, dstFmt);
 			((LPDIRECT3DTEXTURE9)texture)->UnlockRect(dstLevel);
 		}
 	} else {
@@ -269,7 +268,7 @@ void TextureCacheDX9::BuildTexture(TexCacheEntry *const entry) {
 		uint8_t *data = (uint8_t *)box.pBits;
 		int stride = box.RowPitch;
 		for (int i = 0; i < plan.depth; i++) {
-			UploadTextureLevel(*entry, data, stride, plan, i, dstFmt);
+			UploadTextureLevel(entry, data, stride, plan, i, dstFmt);
 			data += box.SlicePitch;
 		}
 		((LPDIRECT3DVOLUMETEXTURE9)texture)->UnlockBox(0);
@@ -277,16 +276,16 @@ void TextureCacheDX9::BuildTexture(TexCacheEntry *const entry) {
 
 	// Signal that we support depth textures so use it as one.
 	if (plan.depth > 1) {
-		entry->status |= TexStatus::IS_3D;
+		entry->status |= TEX_STATUS_IS_3D;
 	}
 
 	if (levels == 1) {
-		entry->status |= TexStatus::NO_MIPS;
+		entry->status |= TEX_STATUS_NO_MIPS;
 	} else {
-		entry->status &= ~TexStatus::NO_MIPS;
+		entry->status &= ~TEX_STATUS_NO_MIPS;
 	}
 	if (plan.doReplace) {
-		entry->SetAlphaStatus(plan.replaced->solid ? TextureAlpha::Solid : TextureAlpha::Any);
+		tex_entry_set_solid(entry, plan.replaced->solid);
 	}
 }
 
@@ -312,35 +311,32 @@ D3DFORMAT TextureCacheDX9::GetDestFormat(GETextureFormat format, GEPaletteFormat
 	}
 }
 
-void *TextureCacheDX9::GetNativeTextureView(const TexCacheEntry *entry, bool flat) const {
+void *TextureCacheDX9::GetNativeTextureView(const TexCacheEntry *entry) const {
 	LPDIRECT3DBASETEXTURE9 tex = DxTex(entry);
 	return (void *)tex;
 }
 
-void TextureCacheDX9::DeviceLost() {
-	Clear(true);
+void TextureCacheDX9::OnDeviceLost() {
 	pFramebufferVertexDecl.Reset();
 	device_.Reset();
 	deviceEx_.Reset();
-	draw_ = nullptr;
 }
 
-void TextureCacheDX9::DeviceRestore(DrawContext *draw) {
-	draw_ = draw;
+void TextureCacheDX9::OnDeviceRestore() {
 	device_ = (LPDIRECT3DDEVICE9)draw_native(draw, DRAW_NATIVE_DEVICE);
 	deviceEx_ = (LPDIRECT3DDEVICE9EX)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 	InitDeviceObjects();
 	ForgetLastTexture();
 }
 
-void TextureCacheDX9::UploadTextureLevel(TexCacheEntry &entry, uint8_t *dest, int pitch, BuildTexturePlan &plan, int level, D3DFORMAT format) {
+void TextureCacheDX9::UploadTextureLevel(TexCacheEntry *entry, uint8_t *dest, int pitch, BuildTexturePlan &plan, int level, D3DFORMAT format) {
 	int width, height;
-	plan.GetMipSize(plan.depth > 1 ? 0 : level, &width, &height);
+	texture_plan_level_size(&plan, plan.depth > 1 ? 0 : level, &width, &height);
 	const bool compressed = format == D3DFMT_DXT1 || format == D3DFMT_DXT3 || format == D3DFMT_DXT5;
 	const int rows = compressed ? (height + 3) / 4 : height;
 	const size_t bytes = (size_t)pitch * rows;
 	uploadBuffer_.resize(bytes);
-	LoadTextureLevel(entry, uploadBuffer_.data(), bytes, pitch, plan, level == 0 ? plan.baseLevelSrc : level, FromD3D9Format(format), TexDecodeFlags{});
+	texture_cache_load_level(this, entry, uploadBuffer_.data(), pitch, &plan, level == 0 ? plan.baseLevelSrc : level, FromD3D9Format(format), 0);
 	for (int y = 0; y < rows; y++) {
 		const uint8_t *src = uploadBuffer_.data() + y * pitch;
 		uint8_t *out = dest + y * pitch;

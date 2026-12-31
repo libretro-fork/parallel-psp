@@ -39,7 +39,7 @@
 #include "GPU/Common/ShaderBindings.h"
 #include "GPU/Common/IndexGenerator.h"
 #include "GPU/Common/VertexDecoderCommon.h"
-#include "GPU/Common/DrawEngineCommon.h"
+#include "GPU/Common/DrawEngineClass.h"
 #include "GPU/Common/GPUStateUtils.h"
 #include "GPU/Vulkan/StateMappingVulkan.h"
 #include "GPU/Vulkan/VulkanRenderManager.h"
@@ -65,7 +65,7 @@ struct DrawEngineVulkanStats {
 class VulkanRenderManager;
 
 // Handles transform, lighting and drawing.
-class DrawEngineVulkan : public DrawEngineCommon {
+class DrawEngineVulkan : public DrawEngineClass {
 public:
 	DrawEngineVulkan(DrawContext *draw);
 	~DrawEngineVulkan();
@@ -86,10 +86,10 @@ public:
 		framebufferManager_ = fbManager;
 	}
 
-	void DeviceLost() override;
-	void DeviceRestore(DrawContext *draw) override;
+	void DeviceLost();
+	void DeviceRestore(DrawContext *draw);
 
-	void Flush() override;
+	void Flush();
 
 	void FinishDeferred() {
 		// Decode any pending vertices. And also flush while we're at it, for simplicity.
@@ -102,8 +102,9 @@ public:
 		return pipelineLayout_;
 	}
 
-	void BeginFrame() override;
+	void BeginFrame();
 	void EndFrame();
+	void DrawMotionVectors(DrawFramebuffer *fbo, const struct tu_frame &frame);
 
 	void DirtyAllUBOs();
 
@@ -171,7 +172,6 @@ private:
 
 	// The temporal upscaler's pass: made with the device when the frontend has an upscaler.
 	MotionPassVulkan *motionPass_ = nullptr;
-	void DrawMotionVectors(DrawFramebuffer *fbo, const struct tu_frame &frame) override;
 	void RecordMotion(bool hardware, const void *positions, u32 stride, u32 vertexCount, const u16 *inds, u32 indexCount);
 
 	// Other

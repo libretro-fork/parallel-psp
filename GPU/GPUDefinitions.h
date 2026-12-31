@@ -49,17 +49,6 @@ enum DisplayListDrawSyncStatus {
 	PSP_GE_LIST_PAUSED = 4,
 };
 
-enum GPUInvalidationType {
-	// Affects all memory.  Not considered highly.
-	GPU_INVALIDATE_ALL,
-	// Indicates some memory may have changed.
-	GPU_INVALIDATE_HINT,
-	// Reliable invalidation (where any hashing, etc. is unneeded, it'll always invalidate.)
-	GPU_INVALIDATE_SAFE,
-	// Forced invalidation for when the texture hash may not catch changes.
-	GPU_INVALIDATE_FORCE,
-};
-
 enum class DLResult {
 	Done,  // Or stall
 	Error,

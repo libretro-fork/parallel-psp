@@ -14,7 +14,6 @@ EXTS = (".c", ".cpp", ".h", ".m", ".mm")
 ALLOWED = {
     "Common/Log.h": ("Crash",),
     "Common/CommonFuncs.h": ("Crash", "__debugbreak"),
-    "GPU/Common/TextureCacheCommon.h": ("Crash",),
     "Core/MIPS/IR/IRInterpreter.cpp": ("Crash",),
 }
 

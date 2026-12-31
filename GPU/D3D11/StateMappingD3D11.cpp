@@ -145,35 +145,35 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 		} else {
 			keys_.blend.value = 0;
 
-			ConvertPipelineState(&pipelineState_, draw_->shaderLanguageDesc.bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
-			GenericMaskState &maskState = pipelineState_.maskState;
-			GenericBlendState &blendState = pipelineState_.blendState;
+			ConvertPipelineState(&pipelineState, draw_->shaderLanguageDesc.bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
+			GenericMaskState &maskState = pipelineState.maskState;
+			GenericBlendState &blendState = pipelineState.blendState;
 			// We ignore the logicState on D3D since there's no support, the emulation of it is blend-and-shader only.
 
-			if (PipelineStateReadsFramebuffer(&pipelineState_)) {
+			if (PipelineStateReadsFramebuffer(&pipelineState)) {
 				FBOTexState fboTexBindState = FBO_TEX_NONE;
-				ApplyFramebufferRead(&fboTexBindState);
+				fboTexBindState = draw_engine_read_framebuffer();
 				// The shader takes over the responsibility for blending, so recompute.
 				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, &blendState);
 
 				if (fboTexBindState == FBO_TEX_COPY_BIND_TEX) {
 					fbm_bind_as_texture(framebufferManager_, 1, framebufferManager_->currentRenderVfb, BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, 0);
 					// No sampler required, we do a plain Load in the pixel shader.
-					fboTexBound_ = true;
+					fboTexBound = true;
 					fboTexBindState = FBO_TEX_NONE;
 
 					fbm_rebind(framebufferManager_, "RebindFramebuffer - ApplyDrawState");
 					// Must dirty blend state here so we re-copy next time.  Example: Lunar's spell effects.
-					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE;
+					dirtyRequiresRecheck |= DIRTY_BLEND_STATE;
 					gstate_c_dirty(DIRTY_BLEND_STATE);
 				}
 
-				dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
+				dirtyRequiresRecheck |= DIRTY_FRAGMENTSHADER_STATE;
 				gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 			} else {
-				if (fboTexBound_) {
-					fboTexBound_ = false;
-					dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
+				if (fboTexBound) {
+					fboTexBound = false;
+					dirtyRequiresRecheck |= DIRTY_FRAGMENTSHADER_STATE;
 					gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 				}
 			}
@@ -188,7 +188,7 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 				keys_.blend.destColor = d3d11BlendFactorLookup[(size_t)blendState.dstColor];
 				keys_.blend.destAlpha = d3d11BlendFactorLookup[(size_t)blendState.dstAlpha];
 				if (blendState.dirtyShaderBlendFixValues) {
-					dirtyRequiresRecheck_ |= DIRTY_SHADERBLEND;
+					dirtyRequiresRecheck |= DIRTY_SHADERBLEND;
 					gstate_c_dirty(DIRTY_SHADERBLEND);
 				}
 				dynState_.useBlendColor = blendState.useBlendColor;
@@ -274,7 +274,7 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 				keys_.depthStencil.depthTestEnable = true;
 				keys_.depthStencil.depthCompareOp = compareOps[gstate_depth_test_function()];
 				keys_.depthStencil.depthWriteEnable = gstate_is_depth_write_enabled();
-				UpdateEverUsedEqualDepth(gstate_depth_test_function());
+				draw_engine_note_depth_test(this, gstate_depth_test_function());
 			} else {
 				keys_.depthStencil.depthTestEnable = false;
 				keys_.depthStencil.depthWriteEnable = false;
@@ -314,7 +314,7 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 					keys_.depthStencil.stencilFailOp = D3D11_STENCIL_OP_ZERO;
 					keys_.depthStencil.stencilDepthFailOp = D3D11_STENCIL_OP_KEEP;
 
-					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE;
+					dirtyRequiresRecheck |= DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE;
 					gstate_c_dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE);
 				}
 			} else {
@@ -447,6 +447,6 @@ void DrawEngineD3D11::ApplyDrawStateLate(bool applyStencilRef, uint8_t stencilRe
 		context_->OMSetDepthStencilState(depthStencilState_, applyStencilRef ? stencilRef : dynState_.stencilRef);
 	}
 	gstate_c_clean(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_BLEND_STATE);
-	gstate_c_dirty(dirtyRequiresRecheck_);
-	dirtyRequiresRecheck_ = 0;
+	gstate_c_dirty(dirtyRequiresRecheck);
+	dirtyRequiresRecheck = 0;
 }

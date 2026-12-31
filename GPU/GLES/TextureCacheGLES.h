@@ -23,48 +23,41 @@
 #include "Common/GPU/thin3d.h"
 #include "GPU/Common/TextureRecycler.h"
 #include "GPU/GPUState.h"
-#include "GPU/Common/TextureCacheCommon.h"
+#include "GPU/Common/TextureCacheClass.h"
 
 struct VirtualFramebuffer;
 class ShaderManagerGLES;
 class DrawEngineGLES;
-class GLRTexture;
 
-class TextureCacheGLES : public TextureCacheCommon {
+class TextureCacheGLES : public TextureCacheClass {
 public:
 	TextureCacheGLES(DrawContext *draw, draw2d_t *draw2D);
 	~TextureCacheGLES();
-
-	void Clear(bool delete_them) override;
 
 	void SetDrawEngine(DrawEngineGLES *td) {
 		drawEngine_ = td;
 	}
 
-	void ForgetLastTexture() override {
+	void ForgetLastTexture() {
 		lastBoundTexture_ = nullptr;
 	}
 
+	void OnStartFrame();
+	void OnDeviceLost();
+	void OnDeviceRestore();
 
-	void StartFrame() override;
-	void DeviceLost() override;
-	void DeviceRestore(DrawContext *draw) override;
+	void BindTexture(TexCacheEntry *entry);
 
-protected:
-	void BindTexture(TexCacheEntry *entry) override;
+	void Unbind();
+	void ReleaseTexture(TexCacheEntry *entry, bool reuse);
 
-	void Unbind() override;
-	void ReleaseTexture(TexCacheEntry *entry, bool delete_them) override;
+	void BindAsClutTexture(DrawTexture *tex, bool smooth);
+	void *GetNativeTextureView(const TexCacheEntry *entry) const;
 
-	void BindAsClutTexture(DrawTexture *tex, bool smooth) override;
-	void *GetNativeTextureView(const TexCacheEntry *entry, bool flat) const override;
-
-private:
-	void ApplySamplerByKey(const SamplerCacheKey &key) override;
+	void ApplySamplerByKey(const SamplerCacheKey &key);
 	static DataFormat GetDestFormat(GETextureFormat format, GEPaletteFormat clutFormat) ;
 
-	void UpdateCurrentClut(GEPaletteFormat clutFormat, u32 clutBase, bool clutIndexIsSimple) override;
-	void BuildTexture(TexCacheEntry *const entry) override;
+	void BuildTexture(TexCacheEntry *const entry);
 
 	GLRenderManager *render_;
 

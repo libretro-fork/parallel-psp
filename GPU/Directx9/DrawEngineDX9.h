@@ -22,7 +22,7 @@
 
 #include "Common/Data/Collections/Hashmaps.h"
 #include "GPU/GPUState.h"
-#include "GPU/Common/DrawEngineCommon.h"
+#include "GPU/Common/DrawEngineClass.h"
 #include "GPU/MiscTypes.h"
 
 struct DecVtxFormat;
@@ -34,13 +34,13 @@ class TextureCacheDX9;
 struct framebuffer_manager;
 
 // Handles transform, lighting and drawing.
-class DrawEngineDX9 : public DrawEngineCommon {
+class DrawEngineDX9 : public DrawEngineClass {
 public:
 	DrawEngineDX9(DrawContext *draw);
 	~DrawEngineDX9();
 
-	void DeviceLost() override;
-	void DeviceRestore(DrawContext *draw) override;
+	void DeviceLost();
+	void DeviceRestore(DrawContext *draw);
 
 	void SetShaderManager(ShaderManagerDX9 *shaderManager) {
 		shaderManager_ = shaderManager;
@@ -54,13 +54,13 @@ public:
 	void InitDeviceObjects();
 	void DestroyDeviceObjects();
 
-	void BeginFrame() override;
+	void BeginFrame();
 
 	// So that this can be inlined
-	void Flush() override;
+	void Flush();
 
 	void FinishDeferred() {
-		DecodeVerts(dec_, decoded_);
+		draw_engine_decode_verts(this, decoder, decoded);
 	}
 
 private:
@@ -93,9 +93,6 @@ private:
 	ShaderManagerDX9 *shaderManager_ = nullptr;
 	TextureCacheDX9 *textureCache_ = nullptr;
 	struct framebuffer_manager *framebufferManager_ = nullptr;
-
-	ClipInfoFlags lastClipInfoFlags_ = (ClipInfoFlags)0;
-	bool lastUseHwTransform_ = false;
 
 	FBOTexState fboTexBindState_ = FBO_TEX_NONE;
 

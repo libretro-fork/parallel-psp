@@ -120,7 +120,8 @@ set(GPU_SOURCES
 	Common/FramebufferManagerCommon.h
 	Common/GPUStateUtils.c
 	Common/GPUStateUtils.h
-	Common/DrawEngineCommon.cpp
+	Common/DrawEngineCommon.c
+	Common/DrawEngineClass.h
 	Common/DrawEngineCommon.h
 	Common/PresentationCommon.c
 	Common/PresentationCommon.h
@@ -147,10 +148,10 @@ set(GPU_SOURCES
 	Common/TransformCommon.h
 	Common/IndexGenerator.c
 	Common/IndexGenerator.h
-	Common/ImageCommon.h
+	Common/TextureCacheClass.h
 	Common/TextureDecoder.c
 	Common/TextureDecoder.h
-	Common/TextureCacheCommon.cpp
+	Common/TextureCacheCommon.c
 	Common/TextureCacheCommon.h
 	Common/TextureScaler.c
 	Common/TextureScaler.h

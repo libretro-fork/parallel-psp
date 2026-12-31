@@ -122,7 +122,7 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 	}
 
 	// Start profiling here to skip SetTexture which is already accounted for
-	uint64_t dirtyRequiresRecheck_ = 0;
+	uint64_t recheck = 0;
 	bool useBufferedRendering = framebufferManager_->useBufferedRendering;
 
 	if (gstate_c_is_dirty(DIRTY_BLEND_STATE)) {
@@ -132,14 +132,14 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 			bool alphaMask = gstate_is_clear_mode_alpha_mask();
 			renderManager->SetNoBlendAndMask((colorMask ? 7 : 0) | (alphaMask ? 8 : 0));
 		} else {
-			ConvertPipelineState(&pipelineState_, draw_->shaderLanguageDesc.bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
-			GenericMaskState &maskState = pipelineState_.maskState;
-			GenericBlendState &blendState = pipelineState_.blendState;
-			GenericLogicState &logicState = pipelineState_.logicState;
+			ConvertPipelineState(&pipelineState, draw_->shaderLanguageDesc.bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
+			GenericMaskState &maskState = pipelineState.maskState;
+			GenericBlendState &blendState = pipelineState.blendState;
+			GenericLogicState &logicState = pipelineState.logicState;
 
-			if (PipelineStateReadsFramebuffer(&pipelineState_)) {
+			if (PipelineStateReadsFramebuffer(&pipelineState)) {
 				FBOTexState fboTexBindState = FBO_TEX_NONE;
-				ApplyFramebufferRead(&fboTexBindState);
+				fboTexBindState = draw_engine_read_framebuffer();
 				// The shader takes over the responsibility for blending, so recompute.
 				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, &blendState);
 
@@ -150,24 +150,24 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 					fbm_bind_as_texture(framebufferManager_, 1, framebufferManager_->currentRenderVfb, BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, 0);
 					// If we are rendering at a higher resolution, linear is probably best for the dest color.
 					renderManager->SetTextureSampler(1, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE, GL_LINEAR, GL_LINEAR, 0.0f);
-					fboTexBound_ = true;
+					fboTexBound = true;
 
 					fbm_rebind(framebufferManager_, "RebindFramebuffer - ApplyDrawState");
 					// Must dirty blend state here so we re-copy next time.  Example: Lunar's spell effects.
-					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE;
+					recheck |= DIRTY_BLEND_STATE;
 					gstate_c_dirty(DIRTY_BLEND_STATE);
 				} else if (fboTexBindState == FBO_TEX_READ_FRAMEBUFFER) {
 					// No action needed here.
 					fboTexBindState = FBO_TEX_NONE;
 				}
-				dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
+				recheck |= DIRTY_FRAGMENTSHADER_STATE;
 				gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 			} else {
-				if (fboTexBound_) {
+				if (fboTexBound) {
 					GLRenderManager *renderManager = (GLRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
 					renderManager->BindTexture(TEX_SLOT_SHADERBLEND_SRC, nullptr);
-					fboTexBound_ = false;
-					dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;
+					fboTexBound = false;
+					recheck |= DIRTY_FRAGMENTSHADER_STATE;
 					gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 				}
 			}
@@ -175,7 +175,7 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 			if (blendState.blendEnabled) {
 				if (blendState.dirtyShaderBlendFixValues) {
 					// Not quite sure how necessary this is.
-					dirtyRequiresRecheck_ |= DIRTY_SHADERBLEND;
+					recheck |= DIRTY_SHADERBLEND;
 					gstate_c_dirty(DIRTY_SHADERBLEND);
 				}
 				if (blendState.useBlendColor) {
@@ -243,7 +243,7 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 			bool depthTestUsed = !IsDepthTestEffectivelyDisabled();
 			renderManager->SetDepth(depthTestUsed, gstate_is_depth_write_enabled(), compareOps[gstate_depth_test_function()]);
 			if (depthTestUsed)
-				UpdateEverUsedEqualDepth(gstate_depth_test_function());
+				draw_engine_note_depth_test(this, gstate_depth_test_function());
 
 			// Stencil Test
 			if (stencilState_.enabled) {
@@ -259,7 +259,7 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 					renderManager->SetDepth(true, false, GL_LESS);
 					renderManager->SetStencil(true, GL_ALWAYS, 0xFF, 0xFF, 0xFF, GL_ZERO, GL_KEEP, GL_ZERO);
 
-					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE;
+					recheck |= DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE;
 					gstate_c_dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE);
 				}
 			} else {
@@ -282,8 +282,8 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 	}
 
 	gstate_c_clean(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_BLEND_STATE);
-	gstate_c_dirty(dirtyRequiresRecheck_);
-	dirtyRequiresRecheck_ = 0;
+	gstate_c_dirty(recheck);
+	recheck = 0;
 }
 
 void DrawEngineGLES::ApplyDrawStateLate(bool setStencilValue, int stencilValue) {

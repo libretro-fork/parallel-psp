@@ -136,6 +136,13 @@ typedef struct GPUStatistics {
 	GPUStatsTotals totals;
 } GPUStatistics;
 
+typedef enum GPUInvalidationType {
+	GPU_INVALIDATE_ALL,     /* all memory. Not considered highly */
+	GPU_INVALIDATE_HINT,    /* Some may have changed. */
+	GPU_INVALIDATE_SAFE,    /* It has. */
+	GPU_INVALIDATE_FORCE    /* It has, but a hash may not show it. */
+} GPUInvalidationType;
+
 /* Of fbm_write_stencil() */
 enum {
 	WRITE_STENCIL_IS_ZERO = 1,

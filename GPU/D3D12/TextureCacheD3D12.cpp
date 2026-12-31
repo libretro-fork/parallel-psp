@@ -44,30 +44,27 @@ static unsigned ToDXGI(DataFormat fmt) {
 }
 
 TextureCacheD3D12::TextureCacheD3D12(DrawContext *draw, draw2d_t *draw2D)
-	: TextureCacheCommon(draw, draw2D), samplers_(16) {
+	: TextureCacheClass(TextureCacheOps<TextureCacheD3D12>::Table(), draw, draw2D), samplers_(16) {
 	device_ = (pd3d12_t *)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 }
 
 TextureCacheD3D12::~TextureCacheD3D12() {
-	Clear(true);
+	texture_cache_clear(this, true);
 }
 
-void TextureCacheD3D12::DeviceLost() {
-	TextureCacheCommon::DeviceLost();
+void TextureCacheD3D12::OnDeviceLost() {
 	samplers_.Clear();
 	texture_ = nullptr;
 	sampler_ = 0;
-	draw_ = nullptr;
 	device_ = nullptr;
 }
 
-void TextureCacheD3D12::DeviceRestore(DrawContext *draw) {
+void TextureCacheD3D12::OnDeviceRestore() {
 	device_ = (pd3d12_t *)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
-	TextureCacheCommon::DeviceRestore(draw);
 }
 
-void TextureCacheD3D12::ReleaseTexture(TexCacheEntry *entry, bool delete_them) {
-	pd3d12_texture_t *texture = (pd3d12_texture_t *)entry->texturePtr;
+void TextureCacheD3D12::ReleaseTexture(TexCacheEntry *entry, bool reuse) {
+	pd3d12_texture_t *texture = (pd3d12_texture_t *)entry->texture;
 	if (!texture)
 		return;
 	if (texture_ == texture)
@@ -78,7 +75,7 @@ void TextureCacheD3D12::ReleaseTexture(TexCacheEntry *entry, bool delete_them) {
 		drawEngine_->DirtyAllUBOs();
 	if (device_)
 		pd3d12_texture_release(device_, texture);
-	entry->texturePtr = nullptr;
+	entry->texture = nullptr;
 }
 
 void TextureCacheD3D12::BindTexture(TexCacheEntry *entry) {
@@ -87,7 +84,7 @@ void TextureCacheD3D12::BindTexture(TexCacheEntry *entry) {
 		return;
 	}
 	drawEngine_->SetDepalTexture(nullptr, false);
-	texture_ = (pd3d12_texture_t *)entry->texturePtr;
+	texture_ = (pd3d12_texture_t *)entry->texture;
 }
 
 void TextureCacheD3D12::Unbind() {
@@ -96,11 +93,11 @@ void TextureCacheD3D12::Unbind() {
 }
 
 void TextureCacheD3D12::BoundFramebufferTexture() {
-	texture_ = (pd3d12_texture_t *)draw_native(draw_, DRAW_NATIVE_BOUND_TEXTURE0_IMAGEVIEW);
+	texture_ = (pd3d12_texture_t *)draw_native(draw, DRAW_NATIVE_BOUND_TEXTURE0_IMAGEVIEW);
 }
 
 void TextureCacheD3D12::BindAsClutTexture(DrawTexture *tex, bool smooth) {
-	drawEngine_->SetDepalTexture((pd3d12_texture_t *)draw_native_of(draw_, DRAW_NATIVE_TEXTURE_VIEW, tex), smooth);
+	drawEngine_->SetDepalTexture((pd3d12_texture_t *)draw_native_of(draw, DRAW_NATIVE_TEXTURE_VIEW, tex), smooth);
 }
 
 void TextureCacheD3D12::ApplySamplerByKey(const SamplerCacheKey &key) {
@@ -111,16 +108,16 @@ void TextureCacheD3D12::ApplySamplerByKey(const SamplerCacheKey &key) {
 	}
 	// As GPU/Vulkan/TextureCacheVulkan.cpp's SamplerCache makes them.
 	pd3d12_sampler_desc_t samp{};
-	if (key.aniso) {
+	if (key.flags & SAMPLER_ANISO) {
 		samp.filter = 0x55;  // D3D12_FILTER_ANISOTROPIC
 		samp.aniso = (uint8_t)(1 << key.anisoLevel);
 	} else {
-		samp.filter = (uint8_t)((key.minFilt ? 0x10 : 0) | (key.magFilt ? 0x4 : 0) | (key.mipFilt ? 0x1 : 0));
+		samp.filter = (uint8_t)(((key.flags & SAMPLER_MIN_LINEAR) ? 0x10 : 0) | ((key.flags & SAMPLER_MAG_LINEAR) ? 0x4 : 0) | ((key.flags & SAMPLER_MIP_LINEAR) ? 0x1 : 0));
 	}
 	// D3D12_TEXTURE_ADDRESS_MODE: wrap 1, clamp 3.
-	samp.address[0] = key.sClamp ? 3 : 1;
-	samp.address[1] = key.tClamp ? 3 : 1;
-	samp.address[2] = key.texture3d ? 3 : samp.address[0];
+	samp.address[0] = (key.flags & SAMPLER_CLAMP_S) ? 3 : 1;
+	samp.address[1] = (key.flags & SAMPLER_CLAMP_T) ? 3 : 1;
+	samp.address[2] = (key.flags & SAMPLER_3D) ? 3 : samp.address[0];
 	samp.max_lod = key.maxLevel == 9 * 256 ? 1000.0f : (float)(int32_t)key.maxLevel * (1.0f / 256.0f);
 	samp.min_lod = (float)(int32_t)key.minLevel * (1.0f / 256.0f);
 	samp.lod_bias = (float)(int32_t)key.lodBias * (1.0f / 256.0f);
@@ -130,13 +127,13 @@ void TextureCacheD3D12::ApplySamplerByKey(const SamplerCacheKey &key) {
 }
 
 void TextureCacheD3D12::BuildTexture(TexCacheEntry *const entry) {
-	BuildTexturePlan plan;
-	if (!PrepareBuildTexture(plan, entry))
+	BuildTexturePlan plan{};
+	if (!texture_cache_prepare_build(this, &plan, entry))
 		return;
 
 	unsigned dstFmt = GetDestFormat(GETextureFormat(entry->format), gstate_clut_palette_format());
 	if (plan.doReplace) {
-		dstFmt = ToDXGI(ReplacedDataFormat(plan.replaced));
+		dstFmt = ToDXGI(texture_replaced_format(plan.replaced));
 	} else if (plan.scaleFactor > 1) {
 		dstFmt = FMT_RGBA8;
 	} else if (plan.decodeToClut8) {
@@ -144,7 +141,7 @@ void TextureCacheD3D12::BuildTexture(TexCacheEntry *const entry) {
 	}
 
 	int tw, th;
-	plan.GetMipSize(0, &tw, &th);
+	texture_plan_level_size(&plan, 0, &tw, &th);
 	tw = std::min(tw, 16384);
 	th = std::min(th, 16384);
 	bool compressed = plan.doReplace && (replaced_block_size(plan.replaced->format) != 0);
@@ -178,7 +175,7 @@ void TextureCacheD3D12::BuildTexture(TexCacheEntry *const entry) {
 		for (int i = 0; i < levels; i++) {
 			int srcLevel = i == 0 ? plan.baseLevelSrc : i;
 			int mipWidth, mipHeight;
-			plan.GetMipSize(i, &mipWidth, &mipHeight);
+			texture_plan_level_size(&plan, i, &mipWidth, &mipHeight);
 			if (compressed) {
 				mipWidth = (mipWidth + 3) & ~3;
 				mipHeight = (mipHeight + 3) & ~3;
@@ -187,24 +184,24 @@ void TextureCacheD3D12::BuildTexture(TexCacheEntry *const entry) {
 			u8 *data = (u8 *)pd3d12_texture_write(device_, texture, i, 0, 0, 0, mipWidth, mipHeight, 1, &rowPitch, nullptr);
 			if (!data)
 				break;
-			LoadTextureLevel(*entry, data, 0, rowPitch, plan, srcLevel, texFmt, TexDecodeFlags{});
+			texture_cache_load_level(this, entry, data, rowPitch, &plan, srcLevel, texFmt, 0);
 		}
 	} else {
 		unsigned rowPitch = 0, slicePitch = 0;
 		u8 *data = (u8 *)pd3d12_texture_write(device_, texture, 0, 0, 0, 0, tw, th, plan.depth, &rowPitch, &slicePitch);
 		for (int i = 0; data && i < plan.depth; i++)
-			LoadTextureLevel(*entry, data + (size_t)slicePitch * i, 0, rowPitch, plan, i, texFmt, TexDecodeFlags{});
+			texture_cache_load_level(this, entry, data + (size_t)slicePitch * i, rowPitch, &plan, i, texFmt, 0);
 	}
 
-	entry->texturePtr = texture;
+	entry->texture = texture;
 	if (plan.depth > 1)
-		entry->status |= TexStatus::IS_3D;
+		entry->status |= TEX_STATUS_IS_3D;
 	if (levels == 1)
-		entry->status |= TexStatus::NO_MIPS;
+		entry->status |= TEX_STATUS_NO_MIPS;
 	else
-		entry->status &= ~TexStatus::NO_MIPS;
+		entry->status &= ~TEX_STATUS_NO_MIPS;
 	if (plan.doReplace)
-		entry->SetAlphaStatus(plan.replaced->solid ? TextureAlpha::Solid : TextureAlpha::Any);
+		tex_entry_set_solid(entry, plan.replaced->solid);
 }
 
 unsigned TextureCacheD3D12::GetDestFormat(GETextureFormat format, GEPaletteFormat clutFormat) const {

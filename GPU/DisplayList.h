@@ -73,6 +73,19 @@ enum SignalBehavior {
 	PSP_GE_SIGNAL_BREAK2 = 0xFF
 };
 
+/* What sceGeListSync() and sceGeDrawSync() say */
+enum DisplayListDrawSyncStatus {
+	PSP_GE_LIST_COMPLETED = 0,
+	/* The list is queued but not executed yet */
+	PSP_GE_LIST_QUEUED = 1,
+	/* The list is currently being executed */
+	PSP_GE_LIST_DRAWING = 2,
+	/* The list was stopped because it encountered stall address */
+	PSP_GE_LIST_STALLING = 3,
+	/* The list is paused because of a signal or sceGeBreak */
+	PSP_GE_LIST_PAUSED = 4
+};
+
 enum GPUSyncType {
 	GPU_SYNC_DRAW,
 	GPU_SYNC_LIST

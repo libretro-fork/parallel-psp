@@ -16,10 +16,8 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include <string>
-#include "Common/Data/Text/StringWriter.h"
 
 #include "Common/Serialize/Serializer.h"
-#include "Common/GPU/GraphicsContext.h"
 #include "Common/System/OSD.h"
 #include "Core/Config.h"
 
@@ -33,28 +31,28 @@
 #include "GPU/Directx9/DrawEngineDX9.h"
 #include "GPU/Directx9/TextureCacheDX9.h"
 
-GPU_DX9::GPU_DX9(GraphicsContext *gfxCtx, DrawContext *draw)
-	: GPUCommonHW(gfxCtx, draw),
+GPU_DX9::GPU_DX9(DrawContext *draw)
+	: GPUClass(GPUOps<GPU_DX9>::Table(), draw),
 	  drawEngine_(draw) {
 	device_ = (LPDIRECT3DDEVICE9)draw_native(draw, DRAW_NATIVE_DEVICE);
 	deviceEx_ = (LPDIRECT3DDEVICE9EX)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 
 	shaderManagerDX9_ = new ShaderManagerDX9(draw, device_);
-	framebufferManager_ = &framebuffers_;
-	fbm_init(framebufferManager_, draw);
-	textureCacheDX9_ = new TextureCacheDX9(draw, &framebufferManager_->draw2D);
-	textureCache_ = textureCacheDX9_;
-	drawEngineCommon_ = &drawEngine_;
+	framebuffers = &framebufferManager;
+	fbm_init(framebuffers, draw);
+	textureCacheDX9_ = new TextureCacheDX9(draw, &framebuffers->draw2D);
+	textureCache = textureCacheDX9_;
+	drawEngine = &drawEngine_;
 	shaderManager_ = shaderManagerDX9_;
 
 	drawEngine_.SetShaderManager(shaderManagerDX9_);
 	drawEngine_.SetTextureCache(textureCacheDX9_);
-	drawEngine_.SetFramebufferManager(framebufferManager_);
+	drawEngine_.SetFramebufferManager(framebuffers);
 	draw_engine_config_changed(&drawEngine_);
-	framebufferManager_->textureCache = textureCacheDX9_;
-	framebufferManager_->drawEngine = &drawEngine_;
-	fbm_start(framebufferManager_, msaaLevel_);
-	textureCacheDX9_->framebuffers = framebufferManager_;
+	framebuffers->textureCache = textureCacheDX9_;
+	framebuffers->drawEngine = &drawEngine_;
+	fbm_start(framebuffers, msaaLevel);
+	textureCacheDX9_->framebuffers = framebuffers;
 
 	// Sanity check gstate
 	if ((int *)&gstate.transferstart - (int *)&gstate != 0xEA) {
@@ -63,64 +61,60 @@ GPU_DX9::GPU_DX9(GraphicsContext *gfxCtx, DrawContext *draw)
 
 	// No need to flush before the tex scale/offset commands if we are baking
 	// the tex scale/offset into the vertices anyway.
-	UpdateCmdInfo();
+	gpu_hw_update_commands();
 	gstate_c_set_use_flags(CheckGPUFeatures());
-
 
 	// Some of our defaults are different from hw defaults, let's assert them.
 	// We restore each frame anyway, but here is convenient for tests.
-	texture_cache_config_changed(textureCache_);
-
+	texture_cache_config_changed(textureCache);
 }
 
-void GPU_DX9::FinishInitOnMainThread() {
+void GPU_DX9::FinishInit() {
 	textureCacheDX9_->InitDeviceObjects();
 	dxstate.Restore();
 }
 
 u32 GPU_DX9::CheckGPUFeatures() const {
-	u32 features = GPUCommonHW::CheckGPUFeatures();
+	u32 features = gpu_hw_features(draw);
 	features |= GPU_USE_16BIT_FORMATS;
 	features |= GPU_USE_SAMPLER_LOD_CONTROL;
 
 	// Accurate depth is required because the Direct3D API does not support inverse Z.
 	// So we cannot incorrectly use the viewport transform as the depth range on Direct3D.
 
-
-	return CheckGPUFeaturesLate(features);
+	return gpu_hw_features_late(draw, features);
 }
 
 void GPU_DX9::DeviceLost() {
-	GPUCommonHW::DeviceLost();
+	GPUClass::DeviceLost();
 }
 
 void GPU_DX9::DeviceRestore(DrawContext *draw) {
 	device_ = (LPDIRECT3DDEVICE9)draw_native(draw, DRAW_NATIVE_DEVICE);
 	deviceEx_ = (LPDIRECT3DDEVICE9EX)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
-	GPUCommonHW::DeviceRestore(draw);
+	GPUClass::DeviceRestore(draw);
 }
 
-void GPU_DX9::ReapplyGfxState() {
+void GPU_DX9::Reapply() {
 	dxstate.Restore();
-	GPUCommonHW::ReapplyGfxState();
 }
 
 void GPU_DX9::BeginHostFrame() {
-	GPUCommonHW::BeginHostFrame();
+	gpu_hw_begin_frame(this);
 
-	texture_cache_start_frame(textureCache_);
+	texture_cache_start_frame(textureCache);
 	drawEngine_.BeginFrame();
 
 	shaderManagerDX9_->DirtyLastShader();
 
-	fbm_begin_frame(framebufferManager_);
+	fbm_begin_frame(framebuffers);
 
 	if (gstate_c.useFlagsChanged) {
 		// TODO: It'd be better to recompile them in the background, probably?
 		// This most likely means that saw equal depth changed.
 		WARN_LOG(Log::G3D, "Shader use flags changed, clearing all shaders and depth buffers");
 		shaderManager_->ClearShaders();
-		fbm_clear_all_depth(framebufferManager_);
+		fbm_clear_all_depth(framebuffers);
 		gstate_c.useFlagsChanged = false;
 	}
 }
@@ -130,3 +124,6 @@ void GPU_DX9::FinishDeferred() {
 	drawEngine_.FinishDeferred();
 }
 
+gpu_common_t *gpu_d3d9_create(DrawContext *draw) {
+	return new GPU_DX9(draw);
+}

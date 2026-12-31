@@ -17,9 +17,6 @@ public:
 
 	virtual void Resize() = 0;
 
-	// Needs casting to the appropriate type, unfortunately. Should find a better solution..
-	virtual void *GetAPIContext() { return nullptr; }
-
 	// OpenGL returns true here. Later we will need to do the same with Vulkan.
 	virtual bool NeedsSeparateEmuThread() const { return false; }
 

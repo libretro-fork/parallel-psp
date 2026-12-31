@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "GPU/GPUCommonHW.h"
+#include "GPU/GPUClass.h"
 #include "GPU/D3D12/DrawEngineD3D12.h"
 
 class ShaderManagerD3D12;
@@ -15,19 +15,18 @@ class TextureCacheD3D12;
 // The PSP's GPU on Direct3D 12: GPU/Vulkan/GPU_Vulkan.cpp's part. Draws go
 // through the device core of Common/GPU/D3D12/psp_d3d12.h; framebuffers, the
 // 2D passes and presentation through thin3d on the same core.
-class GPU_D3D12 : public GPUCommonHW {
+class GPU_D3D12 : public GPUClass {
 public:
-	GPU_D3D12(GraphicsContext *gfxCtx, DrawContext *draw);
+	explicit GPU_D3D12(DrawContext *draw);
 	~GPU_D3D12();
 
-	u32 CheckGPUFeatures() const override;
-	void BeginHostFrame() override;
-	void EndHostFrame() override;
-	void DeviceLost() override;
-	void DeviceRestore(DrawContext *draw) override;
+	u32 CheckGPUFeatures() const;
+	void BeginHostFrame();
+	void EndHostFrame();
+	void DeviceLost();
+	void DeviceRestore(DrawContext *draw);
 
-protected:
-	void FinishDeferred() override;
+	void FinishDeferred();
 
 private:
 	// The pipeline states an earlier run of the game drew with, made before this one draws.

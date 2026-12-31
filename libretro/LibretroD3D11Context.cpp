@@ -4,6 +4,7 @@
 #include "Common/Log.h"
 #include "Core/Config.h"
 #include "Core/Config.h"
+#include "GPU/GPUC.h"
 #include "GPU/GPUCommon.h"
 #include "libretro/LibretroD3D11Context.h"
 #include "Common/GPU/D3D9/D3DCompilerLoader.h"
@@ -149,7 +150,7 @@ void LibretroD3D11Context::ContextReset() {
    }
 
    if (gpu && lostGpu_ != gpu) {
-      gpu->DeviceLost();
+      gpu_device_lost();
       lostGpu_ = gpu;
    }
 
@@ -176,7 +177,7 @@ void LibretroD3D11Context::ContextReset() {
    GotBackbuffer();
 
    if (gpu && lostGpu_ == gpu) {
-      gpu->DeviceRestore(draw_);
+      gpu_device_restore(draw_);
    }
    lostGpu_ = nullptr;
 
@@ -193,7 +194,7 @@ void LibretroD3D11Context::ContextDestroy() {
 
    LockGPU();
    if (gpu && lostGpu_ != gpu) {
-      gpu->DeviceLost();
+      gpu_device_lost();
       lostGpu_ = gpu;
    }
    /* The frontend is done with the context: everything made on it goes

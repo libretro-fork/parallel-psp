@@ -18,9 +18,7 @@
 
 #include "Common/Log.h"
 #include "Common/File/HostFile.h"
-#include "Common/GPU/GraphicsContext.h"
 #include "Common/StringUtils.h"
-#include "Common/Data/Text/StringWriter.h"
 
 #include "Core/CompatFlags.h"
 #include "Core/Config.h"
@@ -40,30 +38,30 @@
 #include "Common/GPU/Vulkan/VulkanRenderManager.h"
 #include "Common/GPU/Vulkan/VulkanQueueRunner.h"
 
-GPU_Vulkan::GPU_Vulkan(GraphicsContext *gfxCtx, DrawContext *draw)
-	: GPUCommonHW(gfxCtx, draw), drawEngine_(draw) {
+GPU_Vulkan::GPU_Vulkan(DrawContext *draw)
+	: GPUClass(GPUOps<GPU_Vulkan>::Table(), draw), drawEngine_(draw) {
 
 	gstate_c_set_use_flags(CheckGPUFeatures());
 
-	VulkanContext *vulkan = (VulkanContext *)gfxCtx->GetAPIContext();
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
 
 	shaderManagerVulkan_ = new ShaderManagerVulkan(draw);
 	pipelineManager_ = new PipelineManagerVulkan(vulkan);
-	framebufferManager_ = &framebuffers_;
-	fbm_init(framebufferManager_, draw);
-	drawEngineCommon_ = &drawEngine_;
-	textureCacheVulkan_ = new TextureCacheVulkan(draw, &framebufferManager_->draw2D, vulkan);
-	textureCache_ = textureCacheVulkan_;
+	framebuffers = &framebufferManager;
+	fbm_init(framebuffers, draw);
+	drawEngine = &drawEngine_;
+	textureCacheVulkan_ = new TextureCacheVulkan(draw, &framebuffers->draw2D, vulkan);
+	textureCache = textureCacheVulkan_;
 	shaderManager_ = shaderManagerVulkan_;
 
 	drawEngine_.SetTextureCache(textureCacheVulkan_);
-	drawEngine_.SetFramebufferManager(framebufferManager_);
+	drawEngine_.SetFramebufferManager(framebuffers);
 	drawEngine_.SetShaderManager(shaderManagerVulkan_);
 	drawEngine_.SetPipelineManager(pipelineManager_);
 	draw_engine_config_changed(&drawEngine_);
-	framebufferManager_->textureCache = textureCacheVulkan_;
-	framebufferManager_->drawEngine = &drawEngine_;
-	textureCacheVulkan_->framebuffers = framebufferManager_;
+	framebuffers->textureCache = textureCacheVulkan_;
+	framebuffers->drawEngine = &drawEngine_;
+	textureCacheVulkan_->framebuffers = framebuffers;
 	textureCacheVulkan_->SetDrawEngine(&drawEngine_);
 
 	// Sanity check gstate
@@ -71,27 +69,29 @@ GPU_Vulkan::GPU_Vulkan(GraphicsContext *gfxCtx, DrawContext *draw)
 		ERROR_LOG(Log::G3D, "gstate has drifted out of sync!");
 	}
 
-	texture_cache_config_changed(textureCache_);
+	texture_cache_config_changed(textureCache);
 
 	drawEngine_.InitDeviceObjects();  // Creates important things like the pipeline layout. Required for loading the disk cache.
 
 	// Load shader cache.
-	shaderCachePath_ = ShaderCachePath("vkshadercache");
+	char path[4096];
+	if (gpu_hw_shader_cache_path(path, sizeof(path), "vkshadercache"))
+		shaderCachePath_ = path;
 	if (!shaderCachePath_.empty())
 		LoadCache(shaderCachePath_, true);
 
 	InitDeviceObjects();
 }
 
-void GPU_Vulkan::FinishInitOnMainThread() {
+void GPU_Vulkan::FinishInit() {
 	// This can end up stopping/starting the vulkan render manager.
-	fbm_start(framebufferManager_, msaaLevel_);
+	fbm_start(framebuffers, msaaLevel);
 	// This is the load: what was asked of the compile thread so far is there before a frame draws.
-	((VulkanRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER))->WaitForPipelines();
+	((VulkanRenderManager *)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER))->WaitForPipelines();
 }
 
 void GPU_Vulkan::LoadCache(const std::string &filename, bool waitForPipelines) {
-	_dbg_assert_(draw_);
+	_dbg_assert_(draw);
 	// Actually precompiled by IsReady() since we're single-threaded.
 	FILE *f = fopen(filename.c_str(), "rb");
 	if (!f)
@@ -114,14 +114,14 @@ void GPU_Vulkan::LoadCache(const std::string &filename, bool waitForPipelines) {
 	}
 	if (result) {
 		// WARNING: See comment in LoadPipelineCache if you are tempted to flip the second parameter to true.
-		result = pipelineManager_->LoadPipelineCache(f, false, shaderManagerVulkan_, draw_, drawEngine_.GetPipelineLayout(), msaaLevel_);
+		result = pipelineManager_->LoadPipelineCache(f, false, shaderManagerVulkan_, draw, drawEngine_.GetPipelineLayout(), msaaLevel);
 	}
 	fclose(f);
 
 	if (waitForPipelines) {
 		// Now, since we're on the loader thread, we can just block here until all pipelines are actually created.
 		// This makes it so that the on-screen spinner keeps spinning until we are done.
-		VulkanRenderManager *rm = (VulkanRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
+		VulkanRenderManager *rm = (VulkanRenderManager *)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER);
 		int maxTasksSeen = rm->WaitForPipelines();
 	}
 
@@ -137,7 +137,7 @@ void GPU_Vulkan::LoadCache(const std::string &filename, bool waitForPipelines) {
 void GPU_Vulkan::SaveCache(const std::string &filename) {
 	if (filename.empty())
 		return;
-	if (!draw_) {
+	if (!draw) {
 		// Already got the lost message, we're in shutdown.
 		WARN_LOG(Log::G3D, "Not saving shaders - shutting down from in-game.");
 		return;
@@ -148,14 +148,14 @@ void GPU_Vulkan::SaveCache(const std::string &filename) {
 		return;
 	shaderManagerVulkan_->SaveCache(f, &drawEngine_);
 	// WARNING: See comment in LoadCache if you are tempted to flip the second parameter to true.
-	pipelineManager_->SavePipelineCache(f, false, shaderManagerVulkan_, draw_);
+	pipelineManager_->SavePipelineCache(f, false, shaderManagerVulkan_, draw);
 	INFO_LOG(Log::G3D, "Saved Vulkan pipeline cache");
 	fclose(f);
 }
 
 GPU_Vulkan::~GPU_Vulkan() {
-	if (draw_) {
-		VulkanRenderManager *rm = (VulkanRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
+	if (draw) {
+		VulkanRenderManager *rm = (VulkanRenderManager *)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER);
 		// This now also does a hard sync with the render thread, so that we can safely delete our pipeline layout below.
 		rm->StopThreads();
 		rm->CheckNothingPending();
@@ -172,29 +172,29 @@ GPU_Vulkan::~GPU_Vulkan() {
 	drawEngine_.DeviceLost();
 	shaderManager_->ClearShaders();
 
-	// other managers are deleted in ~GPUCommonHW.
-	if (draw_) {
-		VulkanRenderManager *rm = (VulkanRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
+	// other managers are deleted in ~GPUClass.
+	if (draw) {
+		VulkanRenderManager *rm = (VulkanRenderManager *)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER);
 		rm->StartThreads();
 	}
 }
 
 u32 GPU_Vulkan::CheckGPUFeatures() const {
-	uint32_t features = GPUCommonHW::CheckGPUFeatures();
+	uint32_t features = gpu_hw_features(draw);
 
-	VulkanContext *vulkan = (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT);
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
 
 	if (g_Config.bSkipBufferEffects) {
 		features |= GPU_USE_PRE_ROTATION;
 	}
 
-	if (!(draw_->bugs & GPU_BUG_PVR_BAD_16BIT_TEXFORMATS)) {
+	if (!(draw->bugs & GPU_BUG_PVR_BAD_16BIT_TEXFORMATS)) {
 		// These are VULKAN_4444_FORMAT and friends.
 		// Note that we are now using the correct set of formats - the only cases where some may be missing
 		// are non-conformant implementations like MoltenVK.
-		uint32_t fmt4444 = draw_format_support(draw_, DATA_FORMAT_B4G4R4A4_UNORM_PACK16);
-		uint32_t fmt1555 = draw_format_support(draw_, DATA_FORMAT_A1R5G5B5_UNORM_PACK16);
-		uint32_t fmt565 = draw_format_support(draw_, DATA_FORMAT_R5G6B5_UNORM_PACK16);
+		uint32_t fmt4444 = draw_format_support(draw, DATA_FORMAT_B4G4R4A4_UNORM_PACK16);
+		uint32_t fmt1555 = draw_format_support(draw, DATA_FORMAT_A1R5G5B5_UNORM_PACK16);
+		uint32_t fmt565 = draw_format_support(draw, DATA_FORMAT_R5G6B5_UNORM_PACK16);
 		if ((fmt4444 & FMT_TEXTURE) && (fmt565 & FMT_TEXTURE) && (fmt1555 & FMT_TEXTURE)) {
 			features |= GPU_USE_16BIT_FORMATS;
 		} else {
@@ -203,24 +203,30 @@ u32 GPU_Vulkan::CheckGPUFeatures() const {
 	}
 
 	// Attempt to workaround #17386
-	if ((draw_->bugs & GPU_BUG_UNIFORM_INDEXING_BROKEN)) {
+	if ((draw->bugs & GPU_BUG_UNIFORM_INDEXING_BROKEN)) {
 		features &= ~GPU_USE_LIGHT_UBERSHADER;
 	}
 
 	features |= GPU_USE_FRAMEBUFFER_ARRAYS;
-	return CheckGPUFeaturesLate(features);
+	return gpu_hw_features_late(draw, features);
 }
 
 void GPU_Vulkan::BeginHostFrame() {
-	GPUCommonHW::BeginHostFrame();
+	const bool resized = renderResized;
+	gpu_hw_begin_frame(this);
+	if (resized) {
+		pipelineManager_->InvalidateMSAAPipelines();
+		fbm_release_pipelines(framebuffers);
+		fbm_make_pipelines(framebuffers);
+	}
 
 	drawEngine_.BeginFrame();
-	texture_cache_start_frame(textureCache_);
+	texture_cache_start_frame(textureCache);
 
-	VulkanContext *vulkan = (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT);
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
 	int curFrame = vulkan->GetCurFrame();
 
-	fbm_begin_frame(framebufferManager_);
+	fbm_begin_frame(framebuffers);
 
 	gstate_c_dirty(DIRTY_ALL);
 
@@ -234,17 +240,17 @@ void GPU_Vulkan::BeginHostFrame() {
 		// that the shaders' own (later) deletion callbacks free.
 		pipelineManager_->Clear();
 		shaderManager_->ClearShaders();
-		fbm_clear_all_depth(framebufferManager_);
+		fbm_clear_all_depth(framebuffers);
 		gstate_c.useFlagsChanged = false;
 	}
 }
 
 void GPU_Vulkan::EndHostFrame() {
-	VulkanContext *vulkan = (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT);
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
 
 	drawEngine_.EndFrame();
 
-	GPUCommonHW::EndHostFrame();
+	GPUClass::EndHostFrame();
 }
 
 // Needs to be called on GPU thread, not reporting thread.
@@ -266,7 +272,7 @@ void GPU_Vulkan::InitDeviceObjects() {
 	hacks |= QUEUE_HACK_RENDERPASS_MERGE;
 
 	if (hacks) {
-		VulkanRenderManager *rm = (VulkanRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
+		VulkanRenderManager *rm = (VulkanRenderManager *)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER);
 		rm->GetQueueRunner()->EnableHacks(hacks);
 	}
 }
@@ -274,19 +280,10 @@ void GPU_Vulkan::InitDeviceObjects() {
 void GPU_Vulkan::DestroyDeviceObjects() {
 	INFO_LOG(Log::G3D, "GPU_Vulkan::DestroyDeviceObjects");
 	// Need to turn off hacks when shutting down the GPU. Don't want them running in the menu.
-	if (draw_) {
-		VulkanRenderManager *rm = (VulkanRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
+	if (draw) {
+		VulkanRenderManager *rm = (VulkanRenderManager *)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER);
 		if (rm)
 			rm->GetQueueRunner()->EnableHacks(0);
-	}
-}
-
-void GPU_Vulkan::CheckRenderResized() {
-	if (renderResized_) {
-		GPUCommonHW::CheckRenderResized();
-		pipelineManager_->InvalidateMSAAPipelines();
-		fbm_release_pipelines(framebufferManager_);
-		fbm_make_pipelines(framebufferManager_);
 	}
 }
 
@@ -294,11 +291,11 @@ void GPU_Vulkan::DeviceLost() {
 	ResolveAllVideoMemory();
 	tiled_video_clear();
 	media_engines_release_gpu();
-	// draw_ is normally actually still valid here in Vulkan. But we null it out in GPUCommonHW::DeviceLost so we don't try to use it again.
+	// draw is normally actually still valid here in Vulkan. But we null it out in GPUClass::DeviceLost so we don't try to use it again.
 	// So, we have to save it here to be able to call ReleaseCompileQueue().
-	DrawContext *draw = draw_;
-	if (draw) {
-		VulkanRenderManager *rm = (VulkanRenderManager *)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER);
+	DrawContext *device = draw;
+	if (device) {
+		VulkanRenderManager *rm = (VulkanRenderManager *)draw_native(device, DRAW_NATIVE_RENDER_MANAGER);
 		rm->StopThreads();
 	}
 
@@ -308,18 +305,18 @@ void GPU_Vulkan::DeviceLost() {
 	DestroyDeviceObjects();
 	pipelineManager_->DeviceLost();
 
-	GPUCommonHW::DeviceLost();
+	GPUClass::DeviceLost();
 
-	if (draw) {
-		VulkanRenderManager *rm = (VulkanRenderManager *)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER);
+	if (device) {
+		VulkanRenderManager *rm = (VulkanRenderManager *)draw_native(device, DRAW_NATIVE_RENDER_MANAGER);
 		rm->StartThreads();
 	}
 }
 
 void GPU_Vulkan::DeviceRestore(DrawContext *draw) {
-	GPUCommonHW::DeviceRestore(draw);  // this updates draw_.
+	GPUClass::DeviceRestore(draw);  // this updates draw.
 
-	VulkanContext *vulkan = (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT);
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
 	pipelineManager_->DeviceRestore(vulkan);
 
 	InitDeviceObjects();
@@ -331,3 +328,6 @@ void GPU_Vulkan::DeviceRestore(DrawContext *draw) {
 	}
 }
 
+gpu_common_t *gpu_vulkan_create(DrawContext *draw) {
+	return new GPU_Vulkan(draw);
+}

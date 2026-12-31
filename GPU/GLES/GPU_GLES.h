@@ -19,8 +19,7 @@
 
 #include <string>
 
-
-#include "GPU/GPUCommonHW.h"
+#include "GPU/GPUClass.h"
 #include "GPU/Common/TextureShaderCommon.h"
 #include "GPU/GLES/DrawEngineGLES.h"
 #include "GPU/GLES/FragmentTestCacheGLES.h"
@@ -29,26 +28,23 @@ class ShaderManagerGLES;
 class TextureCacheGLES;
 class LinkedShader;
 
-class GPU_GLES : public GPUCommonHW {
+class GPU_GLES : public GPUClass {
 public:
-	GPU_GLES(GraphicsContext *gfxCtx, DrawContext *draw);
+	explicit GPU_GLES(DrawContext *draw);
 	~GPU_GLES();
 
 	// This gets called on startup and when we get back from settings.
-	u32 CheckGPUFeatures() const override;
+	u32 CheckGPUFeatures() const;
 
+	void DeviceLost();  // Only happens on Android. Drop all textures and shaders.
+	void DeviceRestore(DrawContext *draw);
 
-	void DeviceLost() override;  // Only happens on Android. Drop all textures and shaders.
-	void DeviceRestore(DrawContext *draw) override;
+	void BeginHostFrame();
+	void EndHostFrame();
 
-	void BeginHostFrame() override;
-	void EndHostFrame() override;
-
-protected:
-	void FinishDeferred() override;
+	void FinishDeferred();
 
 private:
-
 	TextureCacheGLES *textureCacheGL_;
 	DrawEngineGLES drawEngine_;
 	FragmentTestCacheGLES fragmentTestCache_;

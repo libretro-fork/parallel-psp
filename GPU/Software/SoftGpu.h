@@ -1,141 +1,41 @@
-// Copyright (c) 2012- PPSSPP Project.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* The software renderer: gpu_soft_create() */
 
 #pragma once
 
-#include <cstdint>
+#include <stddef.h>
 
-#include "GPU/GPUCommon.h"
-#include "Common/GPU/thin3d.h"
-#include "GPU/Software/SoftDirty.h"
+#include "Common/CommonTypes.h"
 
-struct presentation;
-class SoftwareDrawEngine;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-enum class SoftGPUVRAMDirty : uint8_t {
-	CLEAR = 0,
-	DIRTY = 1,
-	REALLY_DIRTY = 2,
-};
+struct gpu_common;
 
-ENUM_CLASS_BITOPS(SoftGPUVRAMDirty);
+/* Settles drawing to the display and writes rows of its picture from firstRow on, 480 XRGB8888
+ * pixels each, pitch bytes apart. Black without one. g is the software renderer. */
+void gpu_soft_write_display(struct gpu_common *g, u8 *dst, size_t pitch, int firstRow, int rows);
 
-class SoftGPU : public GPUCommon {
-public:
-	SoftGPU(GraphicsContext *gfxCtx, DrawContext *draw);
-	~SoftGPU();
+/* The palette, for the sampler */
+extern u8 clut[1024];
 
-	u32 CheckGPUFeatures() const override { return 0; }
-	void ExecuteOp(u32 op, u32 diff) override;
-	void FinishDeferred() override;
-	void FlushPendingDrawing() override;
-	int ListSync(int listid, int mode) override;
-	u32 DrawSync(int mode) override;
-	void UpdateCmdInfo() override {}
-
-	void SetDisplayFramebuffer(u32 framebuf, u32 stride, GEBufferFormat format) override;
-	void SetCurFramebufferDirty(bool dirty) override {}
-	void PrepareCopyDisplayToOutput() override;
-	void CopyDisplayToOutput() override;
-	void InvalidateCache(u32 addr, int size, GPUInvalidationType type) override;
-	void PerformWriteFormattedFromMemory(u32 addr, int size, int width, GEBufferFormat format) override;
-	bool PerformMemoryCopy(u32 dest, u32 src, int size, int flags = GPU_COPY_NONE) override;
-	bool PerformMemorySet(u32 dest, u8 v, int size) override;
-	bool PerformReadbackToMemory(u32 dest, int size) override;
-	bool PerformWriteColorFromMemory(u32 dest, int size) override;
-	bool PerformWriteStencilFromMemory(u32 dest, int size, int flags) override;
-
-	void DeviceLost() override;
-	void DeviceRestore(DrawContext *draw) override;
-
-	void NotifyRenderResized() override;
-	void NotifyDisplayResized() override;
-
-	void CheckDisplayResized() override;
-	void CheckConfigChanged() override;
-
-	bool FramebufferDirty() override;
-	bool FramebufferReallyDirty() override;
-
-	// Settles drawing to the display and writes rows of its picture from firstRow on, 480 XRGB8888
-	// pixels each, pitch bytes apart. Black without one.
-	void WriteDisplay(u8 *dst, size_t pitch, int firstRow, int rows);
-
-	void Execute_BlockTransferStart(u32 op, u32 diff);
-	void Execute_Prim(u32 op, u32 diff);
-	void Execute_Bezier(u32 op, u32 diff);
-	void Execute_Spline(u32 op, u32 diff);
-	void Execute_LoadClut(u32 op, u32 diff);
-	void Execute_FramebufPtr(u32 op, u32 diff);
-	void Execute_FramebufFormat(u32 op, u32 diff);
-	void Execute_ZbufPtr(u32 op, u32 diff);
-	void Execute_TexFlush(u32 op, u32 diff);
-	void Execute_VertexType(u32 op, u32 diff);
-
-	// Overridden to change flushing behavior.
-	void Execute_Call(u32 op, u32 diff);
-
-	void Execute_WorldMtxNum(u32 op, u32 diff);
-	void Execute_ViewMtxNum(u32 op, u32 diff);
-	void Execute_ProjMtxNum(u32 op, u32 diff);
-	void Execute_TgenMtxNum(u32 op, u32 diff);
-	void Execute_BoneMtxNum(u32 op, u32 diff);
-
-	void Execute_WorldMtxData(u32 op, u32 diff);
-	void Execute_ViewMtxData(u32 op, u32 diff);
-	void Execute_ProjMtxData(u32 op, u32 diff);
-	void Execute_TgenMtxData(u32 op, u32 diff);
-	void Execute_BoneMtxData(u32 op, u32 diff);
-
-	bool GetMatrix24(GEMatrixType type, u32_le *result, u32 cmdbits) override;
-	void ResetMatrices() override;
-
-	void Execute_ImmVertexAlphaPrim(u32 op, u32 diff);
-
-	typedef void (SoftGPU::*CmdFunc)(u32 op, u32 diff);
-
-	void BeginHostFrame() override;
-	bool PresentedThisFrame() const override;
-
-protected:
-	void FastRunLoop(DisplayList &list) override;
-	void CopyToCurrentFboFromDisplayRam(int srcwidth, int srcheight);
-
-private:
-	void MarkDirty(uint32_t addr, uint32_t stride, uint32_t height, GEBufferFormat fmt, SoftGPUVRAMDirty value);
-	void MarkDirty(uint32_t addr, uint32_t bytes, SoftGPUVRAMDirty value);
-	bool ClearDirty(uint32_t addr, uint32_t stride, uint32_t height, GEBufferFormat fmt, SoftGPUVRAMDirty value);
-	bool ClearDirty(uint32_t addr, uint32_t bytes, SoftGPUVRAMDirty value);
-
-	uint8_t vramDirty_[2048];
-	uint32_t lastDirtyAddr_ = 0;
-	uint32_t lastDirtySize_ = 0;
-	SoftGPUVRAMDirty lastDirtyValue_ = SoftGPUVRAMDirty::CLEAR;
-
-	u32 displayFramebuf_;
-	u32 displayStride_;
-	GEBufferFormat displayFormat_;
-	SoftDirty dirtyFlags_ = SOFT_DIRTY_EVERYTHING;
-
-	struct presentation *presentation_ = nullptr;
-	SoftwareDrawEngine *drawEngine_ = nullptr;
-
-	DrawTexture *fbTex = nullptr;
-};
-
-// TODO: These shouldn't be global.
-extern uint8_t clut[1024];
+#ifdef __cplusplus
+}
+#endif

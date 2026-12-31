@@ -139,7 +139,7 @@ SOURCES_CXX += \
 	$(GPUDIR)/Common/StencilCommon.c \
 	$(GPUDIR)/Software/TransformUnit.c \
 	$(GPUDIR)/Software/GEMath.c \
-	$(GPUDIR)/Software/SoftGpu.cpp \
+	$(GPUDIR)/Software/SoftGpu.c \
 	$(GPUDIR)/GPUState.c \
 	$(GPUDIR)/Software/DrawPixel.c \
 	$(GPUDIR)/Software/FuncId.c \
@@ -148,9 +148,9 @@ SOURCES_CXX += \
 	$(GPUCOMMONDIR)/VertexDecoderCommon.c \
 	$(GPUCOMMONDIR)/VertexDecoderHandwritten.c \
 	$(GPUDIR)/GeConstants.c \
-	$(GPUDIR)/GPUCommon.cpp \
-	$(GPUDIR)/GPUCommonHW.cpp \
-	$(GPUDIR)/GPU.cpp \
+	$(GPUDIR)/GPUCommon.c \
+	$(GPUDIR)/GPUCommonHW.c \
+	$(GPUDIR)/GPU.c \
 	$(GPUDIR)/Software/BinManager.c \
 	$(GPUDIR)/Software/Clipper.c \
 	$(GPUDIR)/Software/Lighting.c \

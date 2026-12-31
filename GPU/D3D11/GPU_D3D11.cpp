@@ -18,8 +18,6 @@
 #include <string>
 
 #include "Common/Log.h"
-#include "Common/GPU/GraphicsContext.h"
-#include "Common/Data/Text/StringWriter.h"
 
 #include "GPU/GPUState.h"
 
@@ -30,8 +28,8 @@
 #include "GPU/D3D11/TextureCacheD3D11.h"
 #include "GPU/D3D11/D3D11Util.h"
 
-GPU_D3D11::GPU_D3D11(GraphicsContext *gfxCtx, DrawContext *draw)
-	: GPUCommonHW(gfxCtx, draw), drawEngine_(draw,
+GPU_D3D11::GPU_D3D11(DrawContext *draw)
+	: GPUClass(GPUOps<GPU_D3D11>::Table(), draw), drawEngine_(draw,
 	(ID3D11Device *)draw_native(draw, DRAW_NATIVE_DEVICE),
 	(ID3D11DeviceContext *)draw_native(draw, DRAW_NATIVE_CONTEXT)) {
 	device_ = (ID3D11Device *)draw_native(draw, DRAW_NATIVE_DEVICE);
@@ -39,20 +37,20 @@ GPU_D3D11::GPU_D3D11(GraphicsContext *gfxCtx, DrawContext *draw)
 	D3D_FEATURE_LEVEL featureLevel = (D3D_FEATURE_LEVEL)draw_native(draw, DRAW_NATIVE_FEATURE_LEVEL);
 
 	shaderManagerD3D11_ = new ShaderManagerD3D11(draw, device_, context_, featureLevel);
-	framebufferManager_ = &framebuffers_;
-	fbm_init(framebufferManager_, draw);
-	textureCacheD3D11_ = new TextureCacheD3D11(draw, &framebufferManager_->draw2D);
-	textureCache_ = textureCacheD3D11_;
-	drawEngineCommon_ = &drawEngine_;
+	framebuffers = &framebufferManager;
+	fbm_init(framebuffers, draw);
+	textureCacheD3D11_ = new TextureCacheD3D11(draw, &framebuffers->draw2D);
+	textureCache = textureCacheD3D11_;
+	drawEngine = &drawEngine_;
 	shaderManager_ = shaderManagerD3D11_;
 	drawEngine_.SetShaderManager(shaderManagerD3D11_);
 	drawEngine_.SetTextureCache(textureCacheD3D11_);
-	drawEngine_.SetFramebufferManager(framebufferManager_);
+	drawEngine_.SetFramebufferManager(framebuffers);
 	draw_engine_config_changed(&drawEngine_);
-	framebufferManager_->textureCache = textureCacheD3D11_;
-	framebufferManager_->drawEngine = &drawEngine_;
-	fbm_start(framebufferManager_, msaaLevel_);
-	textureCacheD3D11_->framebuffers = framebufferManager_;
+	framebuffers->textureCache = textureCacheD3D11_;
+	framebuffers->drawEngine = &drawEngine_;
+	fbm_start(framebuffers, msaaLevel);
+	textureCacheD3D11_->framebuffers = framebuffers;
 
 	// Sanity check gstate
 	if ((int *)&gstate.transferstart - (int *)&gstate != 0xEA) {
@@ -61,48 +59,47 @@ GPU_D3D11::GPU_D3D11(GraphicsContext *gfxCtx, DrawContext *draw)
 
 	// No need to flush before the tex scale/offset commands if we are baking
 	// the tex scale/offset into the vertices anyway.
-	UpdateCmdInfo();
+	gpu_hw_update_commands();
 	gstate_c_set_use_flags(CheckGPUFeatures());
-
 
 	// Some of our defaults are different from hw defaults, let's assert them.
 	// We restore each frame anyway, but here is convenient for tests.
-	texture_cache_config_changed(textureCache_);
+	texture_cache_config_changed(textureCache);
 }
 
 GPU_D3D11::~GPU_D3D11() {}
 
 void GPU_D3D11::DeviceLost() {
-	draw_invalidate(draw_);
+	draw_invalidate(draw);
 	// Simply drop all caches and textures.
 	// FBOs appear to survive? Or no?
 	shaderManager_->ClearShaders();
 	drawEngine_.ClearInputLayoutMap();
 
-	GPUCommonHW::DeviceLost();
+	GPUClass::DeviceLost();
 }
 
 void GPU_D3D11::DeviceRestore(DrawContext *draw) {
 	// The restored context can be a new device, so don't keep the old pointers.
 	device_ = (ID3D11Device *)draw_native(draw, DRAW_NATIVE_DEVICE);
 	context_ = (ID3D11DeviceContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
-	GPUCommonHW::DeviceRestore(draw);
+	GPUClass::DeviceRestore(draw);
 }
 
 void GPU_D3D11::BeginHostFrame() {
-	GPUCommonHW::BeginHostFrame();
+	gpu_hw_begin_frame(this);
 
-	texture_cache_start_frame(textureCache_);
+	texture_cache_start_frame(textureCache);
 	drawEngine_.BeginFrame();
 
-	fbm_begin_frame(framebufferManager_);
+	fbm_begin_frame(framebuffers);
 
 	if (gstate_c.useFlagsChanged) {
 		// TODO: It'd be better to recompile them in the background, probably?
 		// This most likely means that saw equal depth changed.
 		WARN_LOG(Log::G3D, "Shader use flags changed, clearing all shaders and depth buffers");
 		shaderManager_->ClearShaders();
-		fbm_clear_all_depth(framebufferManager_);
+		fbm_clear_all_depth(framebuffers);
 		drawEngine_.ClearInputLayoutMap();
 		gstate_c.useFlagsChanged = false;
 	}
@@ -113,3 +110,6 @@ void GPU_D3D11::FinishDeferred() {
 	drawEngine_.FinishDeferred();
 }
 
+gpu_common_t *gpu_d3d11_create(DrawContext *draw) {
+	return new GPU_D3D11(draw);
+}

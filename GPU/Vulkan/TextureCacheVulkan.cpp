@@ -36,7 +36,6 @@
 
 #include "GPU/ge_constants.h"
 #include "GPU/GPUState.h"
-#include "GPU/GPUDefinitions.h"
 #include "GPU/Common/TextureShaderCommon.h"
 #include "GPU/Common/TextureShaderInfo.h"
 #include "GPU/Common/TextureCacheCommon.h"

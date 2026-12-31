@@ -51,7 +51,7 @@ private:
    /* Version 2: the frontend reads these itself, one per sync index. */
    Slot slots_[LIBRETRO_D3D11_MAX_SLOTS] = {};
    /* The gpu that was told its device is lost, until it is restored. */
-   GPUCommon *lostGpu_ = nullptr;
+   struct gpu_common *lostGpu_ = nullptr;
    int boundSlot_ = -1;
    int frameSlot_ = -1;
    DXGI_FORMAT format_ = DXGI_FORMAT_R8G8B8A8_UNORM;

@@ -31,7 +31,7 @@ public:
 
 private:
    /* The gpu that was told its device is lost, until it is restored. */
-   GPUCommon *lostGpu_ = nullptr;
+   struct gpu_common *lostGpu_ = nullptr;
    int width_ = 0;
    int height_ = 0;
    /* Frames the device had handed over at the last SwapBuffers. */

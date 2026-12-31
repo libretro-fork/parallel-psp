@@ -17,6 +17,7 @@
 #include "Common/Log.h"
 #include "Core/Config.h"
 #include "Core/System.h"
+#include "GPU/GPUC.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/Software/SoftGpu.h"
 
@@ -59,7 +60,7 @@ void LibretroHWRenderContext::ContextReset() {
 	}
 
 	if (gpu) {
-		gpu->DeviceLost();
+		gpu_device_lost();
 	}
 
 	if (!draw_) {
@@ -74,7 +75,7 @@ void LibretroHWRenderContext::ContextReset() {
 	GotBackbuffer();
 
 	if (gpu) {
-		gpu->DeviceRestore(draw_);
+		gpu_device_restore(draw_);
 	}
 
 	if (gpu && Libretro::useEmuThread) {
@@ -90,7 +91,7 @@ void LibretroHWRenderContext::ContextDestroy() {
 	}
 
 	if (gpu) {
-		gpu->DeviceLost();
+		gpu_device_lost();
 	}
 
 	if (!hw_render_.cache_context && Libretro::useEmuThread && draw_ && Libretro::EmuThreadStateGet() != Libretro::EmuThreadState::PAUSED) {
@@ -216,6 +217,6 @@ void LibretroSoftwareContext::SwapBuffers() {
 		fb.data = pixels_;
 		fb.pitch = w * sizeof(u32);
 	}
-	static_cast<SoftGPU *>(gpu)->WriteDisplay((u8 *)fb.data, fb.pitch, skip, outH);
+	gpu_soft_write_display(gpu, (u8 *)fb.data, fb.pitch, skip, outH);
 	video_cb(fb.data, w, outH, fb.pitch);
 }

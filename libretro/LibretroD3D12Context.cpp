@@ -1,6 +1,7 @@
 #include "Common/Log.h"
 #include "Core/Config.h"
 #include "Core/Config.h"
+#include "GPU/GPUC.h"
 #include "GPU/GPUCommon.h"
 #include "libretro/LibretroD3D12Context.h"
 #include "Common/GPU/D3D12/psp_d3d12.h"
@@ -71,7 +72,7 @@ void LibretroD3D12Context::ContextReset() {
    const retro_hw_render_upscaler_interface *upscaler = nullptr;
    INFO_LOG(Log::G3D, "Context reset");
    if (gpu && lostGpu_ != gpu) {
-      gpu->DeviceLost();
+      gpu_device_lost();
       lostGpu_ = gpu;
    }
    /* Nothing made on the device of before is kept. */
@@ -93,7 +94,7 @@ void LibretroD3D12Context::ContextReset() {
    height_ = g_CoreParameter.pixelHeight;
    GotBackbuffer();
    if (gpu && lostGpu_ == gpu) {
-      gpu->DeviceRestore(draw_);
+      gpu_device_restore(draw_);
    }
    lostGpu_ = nullptr;
 }
@@ -104,7 +105,7 @@ void LibretroD3D12Context::ContextDestroy() {
       INFO_LOG(Log::G3D, PD3D12_NAME ": %lu runs began no frame, the queue being behind", Libretro::runsBehind);
    Libretro::runsBehind = 0;
    if (gpu && lostGpu_ != gpu) {
-      gpu->DeviceLost();
+      gpu_device_lost();
       lostGpu_ = gpu;
    }
    /* The frontend is done with the device: everything made on it goes now. */

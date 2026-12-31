@@ -164,11 +164,4 @@ const char *RasterChannelToString(RasterChannel channel);
 
 #ifdef __cplusplus
 }
-
-class GPUCommon;
-class GraphicsContext;
-
-extern GPUCommon *gpu;
-/* The frontend's, that gpu_start() makes it for. */
-extern GraphicsContext *gpu_context;
 #endif

@@ -70,10 +70,6 @@ GPU/GLES/GPU_GLES.cpp
 GPU/GLES/ShaderManagerGLES.cpp
 GPU/GLES/StateMappingGLES.cpp
 GPU/GLES/TextureCacheGLES.cpp
-GPU/GPU.cpp
-GPU/GPUCommon.cpp
-GPU/GPUCommonHW.cpp
-GPU/Software/SoftGpu.cpp
 GPU/Vulkan/DrawEngineVulkan.cpp
 GPU/Vulkan/GPU_Vulkan.cpp
 GPU/Vulkan/MotionPassVulkan.cpp

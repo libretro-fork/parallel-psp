@@ -1,326 +1,207 @@
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
+
+
+/* What all renderers have in common: display lists, the state they set, and what the rest of the core asks of the GPU
+ * (GPUC.h). There is one GPU at a time, gpu. */
+
 #pragma once
 
-#include <vector>
-#include <list>
+#include <array/rbuf.h>
+#include <boolean.h>
+#include <retro_inline.h>
 
-#include "ppsspp_config.h"
-#include "Common/Common.h"
-#include "Common/Data/Collections/NodePool.h"
-#include "Common/Swap.h"
-#include "Core/MemMapC.h"
-#include "Common/MemoryUtil.h"
+#include "Common/CommonTypes.h"
+#include "Common/GPU/thin3d.h"
+#include "GPU/Common/DrawEngineCommon.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
+#include "GPU/Common/TransformedVertex.h"
+#include "GPU/DisplayList.h"
 #include "GPU/GPU.h"
-#include "GPU/GPUDefinitions.h"
 #include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"
 
-// X11, sigh.
-#ifdef None
-#undef None
+#ifdef __cplusplus
+extern "C" {
 #endif
 
-struct framebuffer_manager;
 struct texture_cache;
-struct draw_engine;
-struct VertexDecoder;
-class GraphicsContext;
-struct PspGeListArgs;
-struct GEState;
-struct PointerWrap;
-struct VirtualFramebuffer;
 
-struct DrawContext;
-struct DrawTexture;
+enum {
+	GPU_DISPLAY_LISTS = 64,
+	/* No idea how big this buffer needs to be. */
+	GPU_IMM_VERTICES = 32
+};
 
-class StringWriter;
+typedef enum GPURunState {
+	GPUSTATE_RUNNING = 0,
+	GPUSTATE_DONE = 1,
+	GPUSTATE_STALL = 2,
+	GPUSTATE_INTERRUPT = 3,
+	GPUSTATE_ERROR = 4
+} GPURunState;
 
-struct TransformStats;
-class GPUCommon {
-public:
-	GPUCommon(const GPUCommon &) = delete;
-	GPUCommon &operator=(const GPUCommon &) = delete;
-	// The constructor might run on the loader thread.
-	GPUCommon(GraphicsContext *gfxCtx, DrawContext *draw);
-	virtual ~GPUCommon() = default;
+typedef enum DrawType {
+	DRAW_UNKNOWN,
+	DRAW_PRIM,
+	DRAW_SPLINE,
+	DRAW_BEZIER
+} DrawType;
 
-	// FinishInitOnMainThread runs on the main thread, of course.
-	virtual void FinishInitOnMainThread() {}
+/* What a command does, besides what it makes dirty. Those that go by the pc or change it say so. */
+enum {
+	FLAG_FLUSHBEFOREONCHANGE = 2,
+	FLAG_EXECUTE = 4,
+	FLAG_EXECUTEONCHANGE = 8,
+	FLAG_READS_PC = 16,
+	FLAG_WRITES_PC = 32
+};
 
-	DrawContext *GetDrawContext() {
-		return draw_;
-	}
-	// The draw context decoded video may stay on as a texture: a hardware renderer's only. The
-	// software renderer reads every texel from RAM, on its worker threads too, where a page left
-	// to the GPU can't be filled.
-	DrawContext *GetVideoDrawContext() {
-		return GetFramebufferManagerCommon() ? draw_ : nullptr;
-	}
+struct gpu_common;
+typedef void (*gpu_command_func_t)(struct gpu_common *g, u32 op, u32 diff);
 
-	virtual void DeviceLost() = 0;
-	virtual void DeviceRestore(DrawContext *draw) = 0;
+typedef struct gpu_command_entry {
+	u8 cmd;
+	u8 flags;       /* FLAG_* */
+	u64 dirty;
+	gpu_command_func_t func;
+} gpu_command_entry_t;
 
-	virtual u32 CheckGPUFeatures() const = 0;
+/* The same by number, which the display lists are run with */
+typedef struct gpu_command {
+	u64 flags;      /* and what gets dirty, from bit 8 */
+	gpu_command_func_t func;
+} gpu_command_t;
 
-	virtual void UpdateCmdInfo() = 0;
+/* What a renderer does. Those that may be NULL say so. */
+typedef struct gpu_ops {
+	void (*destroy)(struct gpu_common *g);
+	/* May be NULL: on the thread that goes on to draw */
+	void (*finish_init)(struct gpu_common *g);
+	void (*device_lost)(struct gpu_common *g);
+	void (*device_restore)(struct gpu_common *g, DrawContext *draw);
+	/* GPU_USE_*. NULL if there are none */
+	u32 (*features)(struct gpu_common *g);
 
-	virtual void Reinitialize();
+	void (*begin_frame)(struct gpu_common *g);
+	void (*end_frame)(struct gpu_common *g);
+	/* May be NULL: the frame stays open for another run, and what is bound is bound again. */
+	void (*continue_frame)(struct gpu_common *g);
 
-	virtual void BeginHostFrame();
-	virtual void EndHostFrame();
-	// The host frame stays open over another run (its end would wait for a pipeline): what is
-	// bound is bound again, as after anything else that ended the render pass.
-	virtual void ContinueHostFrame() {}
+	/* A command whose value is in gstate already, and those of a list up to where it stalls */
+	void (*execute)(struct gpu_common *g, u32 op, u32 diff);
+	void (*run)(struct gpu_common *g, DisplayList *list);
+	/* A list stops. What it drew has to be as good as drawn. */
+	void (*finish_deferred)(struct gpu_common *g);
+	/* The game waits for lists, or asks about them. */
+	void (*sync)(struct gpu_common *g);
+	/* May be NULL: what is drawn in the background goes to memory. */
+	void (*flush_pending)(struct gpu_common *g);
+	/* May be NULL: all of the state is about to be given again. */
+	void (*reapply)(struct gpu_common *g);
+	/* May be NULL: all matrices are other ones. */
+	void (*matrices_changed)(struct gpu_common *g);
+	/* May be NULL: instead of it being seen to at the next frame */
+	void (*render_resized)(struct gpu_common *g);
 
-	void InterruptStart(int listid);
-	void InterruptEnd(int listid);
-	void SyncEnd(GPUSyncType waitType, int listid, bool wokeThreads);
-	void EnableInterrupts(bool enable) {
-		interruptsEnabled_ = enable;
-	}
+	void (*set_display)(struct gpu_common *g, u32 address, u32 stride, GEBufferFormat format);
+	void (*prepare_display)(struct gpu_common *g);
+	void (*show_display)(struct gpu_common *g);
+	bool (*presented)(const struct gpu_common *g);
+	/* Whether anything was drawn to what is shown; really: and not in a frame that is skipped */
+	bool (*framebuffer_dirty)(struct gpu_common *g, bool really);
 
-	virtual void CheckDisplayResized() = 0;
-	virtual void CheckConfigChanged() = 0;
+	/* May be NULL */
+	void (*invalidate)(struct gpu_common *g, u32 address, int size, GPUInvalidationType type);
+	/* True if the GPU did all of it. flags are GPU_COPY_*. */
+	bool (*memory_copy)(struct gpu_common *g, u32 dest, u32 src, int size, int flags);
+	bool (*memory_set)(struct gpu_common *g, u32 dest, u8 value, int size);
+	void (*read_back)(struct gpu_common *g, u32 address, int size);
+	void (*write_color)(struct gpu_common *g, u32 address, int size);
+} gpu_ops_t;
 
-	virtual void NotifyDisplayResized();
-	virtual void NotifyRenderResized();
-	virtual void NotifyConfigChanged();
+/* Memory that a video decoder wrote a frame to recently, or a copy of one is in */
+typedef struct VideoInfo {
+	u32 addr;
+	u32 size;
+	int flips;      /* when that was */
+} VideoInfo;
 
-	virtual void PreExecuteOp(u32 op, u32 diff) {}
+/* A framebuffer whose picture is with the host's GPU, which a state can only name */
+typedef struct DrawnFramebuffer {
+	u32 addr;
+	u32 stride;
+	s32 format;
+	s32 displayed;
+	s32 age;        /* pictures shown since a load lost it, 0 while it is there */
+} DrawnFramebuffer;
 
-	DLResult ProcessDLQueue();
+typedef struct gpu_common {
+	const gpu_ops_t *ops;
+	DrawContext *draw;      /* NULL while the device is lost */
+	draw_engine_t *drawEngine;
+	/* Only if there is hardware */
+	framebuffer_manager_t *framebuffers;
+	struct texture_cache *textureCache;
 
-	u32 UpdateStall(int listid, u32 newstall, bool *runList);
-	u32 EnqueueList(u32 listpc, u32 stall, int subIntrBase, const PspGeListArgs *args, bool head, bool *runList);
-	u32 DequeueList(int listid);
-	virtual int ListSync(int listid, int mode);
-	virtual u32 DrawSync(int mode);
-	int GetStack(int index, u32 stackPtr);
-	virtual bool GetMatrix24(GEMatrixType type, u32_le *result, u32 cmdbits);
-	virtual void ResetMatrices();
-	virtual void DoState(PointerWrap *p);
-	// The framebuffers whose picture is with the host's GPU, which a state can only name.
-	struct DrawnFramebuffer {
-		u32 addr;
-		u32 stride;
-		s32 format;
-		s32 displayed;
-		s32 age;  // pictures shown since a load lost it, 0 while it is there
-	};
-	virtual std::vector<DrawnFramebuffer> GetDrawnFramebuffers() const { return {}; }
-	virtual void SetLostFramebuffers(const std::vector<DrawnFramebuffer> &lost) {}
-	// Finishes drawing still queued for PSP memory (the software renderer can hold some past a stall).
-	virtual void FlushPendingDrawing() {}
-	bool BusyDrawing();
-	u32 Continue(bool *runList);
-	u32 Break(int mode);
+	/* Any change of a parameter flushes, except in the software renderer. */
+	bool flushOnParams;
+	/* matrixVisible is kept up to date. */
+	bool matricesVisible;
 
-	virtual bool FramebufferDirty() = 0;
-	virtual bool FramebufferReallyDirty() = 0;
-
-	virtual void ReapplyGfxState();
-
-	// Returns true if we should split the call across GE execution.
-	// For example, a debugger is active.
-
-	uint32_t SetAddrTranslation(uint32_t value);
-
-	virtual void SetDisplayFramebuffer(u32 framebuf, u32 stride, GEBufferFormat format) = 0;
-	virtual void SetCurFramebufferDirty(bool dirty) = 0;
-	virtual void PrepareCopyDisplayToOutput() = 0;
-	virtual void CopyDisplayToOutput() = 0;
-	virtual bool PresentedThisFrame() const = 0;
-
-	// Invalidate any cached content sourced from the specified range.
-	// If size = -1, invalidate everything.
-	virtual void InvalidateCache(u32 addr, int size, GPUInvalidationType type) = 0;
-
-	// These return true if they handled the operation enough that the actual memory operation should be skipped. Not always a clear-cut case...
-	virtual bool PerformMemoryCopy(u32 dest, u32 src, int size, int flags = GPU_COPY_NONE);
-	virtual bool PerformMemorySet(u32 dest, u8 v, int size);
-
-	virtual bool PerformReadbackToMemory(u32 dest, int size);
-	virtual bool PerformWriteColorFromMemory(u32 dest, int size);
-
-	virtual void PerformWriteFormattedFromMemory(u32 addr, int size, int width, GEBufferFormat format);
-	virtual bool PerformWriteStencilFromMemory(u32 dest, int size, int flags);
-
-	// Tells the texture cache that a block copy moved pixels, so it can carry "this is video" from
-	// the source to the destination. Cheap and safe to call for any copy.
-	void NotifyVideoCopy(u32 dest, u32 src, int size);
-	bool WriteVideoTexture(u32 address, int stride, int width, int height, DrawTexture *texture);
-
-	virtual void ExecuteOp(u32 op, u32 diff) = 0;
-
-	void Execute_OffsetAddr(u32 op, u32 diff);
-	void Execute_Vaddr(u32 op, u32 diff);
-	void Execute_Iaddr(u32 op, u32 diff);
-	void Execute_Origin(u32 op, u32 diff);
-	void Execute_Jump(u32 op, u32 diff);
-	void Execute_BJump(u32 op, u32 diff);
-	void Execute_Call(u32 op, u32 diff);
-	void Execute_Ret(u32 op, u32 diff);
-	void Execute_End(u32 op, u32 diff);
-
-	void Execute_BoundingBox(u32 op, u32 diff);
-
-	void Execute_MorphWeight(u32 op, u32 diff);
-
-	void Execute_ImmVertexAlphaPrim(u32 op, u32 diff);
-
-	void Execute_Unknown(u32 op, u32 diff);
-
-	static int EstimatePerVertexCost();
-	// Fill time for a through-mode rectangle draw textured from a decoded video frame, or (when
-	// enabled) a clear. Zero for anything else. We don't model fill rate in general, but a movie
-	// player can be paced by it.
-	int EstimateFillCycles(GEPrimitiveType prim, const void *verts, const void *inds, int count, const VertexDecoder *dec, u32 vertType) const;
-
-	// Memory a video decoder has written a frame into recently (PerformWriteFormattedFromMemory),
-	// or a copy of such a frame (NotifyVideoCopy). An entry ages out a few flips after its last write.
-	struct VideoInfo {
-		u32 addr;
-		u32 size;
-		int flips;
-	};
-	bool IsVideo(u32 addr) const;
-	const std::vector<VideoInfo> &Videos() const {
-		return videos_;
-	}
-
-	virtual void Flush();
-
-#ifdef USE_CRT_DBG
-#undef new
-#endif
-	void *operator new(size_t s) {
-		return AllocateAlignedMemory(s, 16);
-	}
-	void operator delete(void *p) {
-		FreeAlignedMemory(p);
-	}
-#ifdef USE_CRT_DBG
-#define new DBG_NEW
-#endif
-
-	virtual struct framebuffer_manager *GetFramebufferManagerCommon() { return nullptr; }
-	virtual struct texture_cache *GetTextureCacheCommon() { return nullptr; }
-
-	DisplayList* getList(int listid) {
-		return &dls[listid];
-	}
-
-	s64 GetListTicks(int listid) const {
-		if (listid >= 0 && listid < DisplayListMaxCount) {
-			return dls[listid].waitUntilTicks;
-		}
-		return -1;
-	}
-
-
-	void PSPFrame();
-
-protected:
-	void UpdateMatrixProducts();
-
-	virtual void ClearCacheNextFrame() {}
-
-	virtual void CheckRenderResized() {}
-
-	void SetDrawType(DrawType type, GEPrimitiveType prim) {
-		if (type != lastDraw_) {
-			// We always flush when drawing splines/beziers so no need to do so here
-			gstate_c_dirty(DIRTY_UVSCALEOFFSET | DIRTY_VERTEXSHADER_STATE);
-			lastDraw_ = type;
-		}
-		// Prim == RECTANGLES can cause CanUseHardwareTransform to flip, so we need to dirty.
-		// Also, culling may be affected so dirty the raster state.
-		if (IsTrianglePrim(prim) != IsTrianglePrim(lastPrim_)) {
-			Flush();
-			gstate_c_dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE);
-			lastPrim_ = prim;
-		}
-	}
-
-	virtual void CheckDepthUsage(VirtualFramebuffer *vfb) {}
-	virtual void FastRunLoop(DisplayList &list) = 0;
-
-	void UpdatePC(u32 currentPC, u32 newPC);
-	void UpdateState(GPURunState state);
-	void FastLoadBoneMatrix(u32 target);
-	void FlushImm();
-	void DoBlockTransfer(u32 skipDrawReason);
-
-	// TODO: Unify this. Vulkan and OpenGL are different due to how they buffer data.
-	virtual void FinishDeferred() {}
-
-
-	virtual void UpdateMSAALevel(DrawContext *draw) {}
-
-	enum {
-		DisplayListMaxCount = 64
-	};
-
-	struct draw_engine *drawEngineCommon_ = nullptr;
-
-	// TODO: These should live in GPUCommonHW.
-	struct framebuffer_manager *framebufferManager_ = nullptr;
-	struct texture_cache *textureCache_ = nullptr;
-
-	bool flushOnParams_ = true;
-
-	GraphicsContext *gfxCtx_;
-	DrawContext *draw_ = nullptr;
-
-	// Pushed to on every list the game enqueues: its nodes are pooled.
-	struct DisplayListQueueTag {};
-	typedef PooledList<int, DisplayListQueueTag> DisplayListQueue;
-
+	/* The lists, and the numbers of those that are to run, of array/rbuf.h */
+	DisplayList dls[GPU_DISPLAY_LISTS];
+	int *dlQueue;
 	int nextListID;
-	DisplayList dls[DisplayListMaxCount];
 	DisplayList *currentList;
-	DisplayListQueue dlQueue;
 
-	bool interruptRunning = false;
-	GPURunState gpuState = GPUSTATE_RUNNING;
-	bool isbreak;  // This doesn't mean debugger breakpoints.
+	bool interruptRunning;
+	bool interruptsEnabled;
+	bool isbreak;           /* sceGeBreak()'s interrupt is still to come. */
+	bool displayResized;
+	bool renderResized;
+	bool configChanged;
+
+	GPURunState gpuState;
 	u64 drawCompleteTicks;
 	u64 busyTicks;
-
-	void NoteVideoRange(u32 addr, u32 size);
-	void DecimateVideos();
-	std::vector<VideoInfo> videos_;
-
-	int downcount;
 	u64 startingTicks;
+	int downcount;          /* commands left to the stall */
 	u32 cycleLastPC;
 	int cyclesExecuted;
 
-	bool interruptsEnabled_ = false;
-	bool displayResized_ = false;
-	bool renderResized_ = false;
-	bool configChanged_ = false;
-	DrawType lastDraw_ = DRAW_UNKNOWN;
-	GEPrimitiveType lastPrim_ = GE_PRIM_INVALID;
+	VideoInfo *videos;      /* of array/rbuf.h */
+	DrawnFramebuffer *drawn;/* The same, for a state. It is kept as states can be saved every frame. */
 
-	int vertexCost_ = 0;
+	DrawType lastDraw;
+	GEPrimitiveType lastPrim;
+	int vertexCost;
 
-	// No idea how big this buffer needs to be.
-	enum {
-		MAX_IMMBUFFER_SIZE = 32,
-	};
+	/* Vertices that a list has transformed itself */
+	TransformedVertex immBuffer[GPU_IMM_VERTICES];
+	int immCount;
+	GEPrimitiveType immPrim;
+	u32 immFlags;
+	bool immFirstSent;
 
-	TransformedVertex immBuffer_[MAX_IMMBUFFER_SIZE];
-	int immCount_ = 0;
-	GEPrimitiveType immPrim_ = GE_PRIM_INVALID;
-	uint32_t immFlags_ = 0;
-	bool immFirstSent_ = false;
+	u32 edramTranslation;
 
-	uint32_t edramTranslation_ = 0x400;
-
-	// When matrix data overflows, the CPU visible values wrap and bleed between matrices.
-	// But this doesn't actually change the values used by rendering.
-	// The CPU visible values affect the GPU when list contexts are restored.
-	// Note: not maintained by all backends, here for save stating.
+	/* When matrix data overflows, the values that the CPU sees wrap, and bleed between matrices. But this doesn't
+	 * change what is drawn with. They do affect the GPU when a list's context is restored. */
 	union {
 		struct {
 			u32 bone[12 * 8];
@@ -328,13 +209,72 @@ protected:
 			u32 view[12];
 			u32 proj[16];
 			u32 tgen[12];
-		};
+		} m;
 		u32 all[12 * 8 + 12 + 12 + 16 + 12];
 	} matrixVisible;
 
+	/* Of the hardware renderers */
+	framebuffer_manager_t framebufferManager;
+	int msaaLevel;
+	bool curFramebufferDirty;
+} gpu_common_t;
 
-private:
-	void DoExecuteCall(u32 target);
-	void PopDLQueue();
-	void CompleteFailedList(DisplayList &list);
-};
+extern gpu_common_t *gpu;
+
+/* From anything */
+void gpu_common_init(gpu_common_t *g, const gpu_ops_t *ops, DrawContext *draw);
+void gpu_common_free(gpu_common_t *g);
+void gpu_commands_init(gpu_command_t *commands, const gpu_command_entry_t *table, size_t count);
+
+/* The renderers. NULL if the device isn't good for it. Those that aren't built in aren't there. */
+gpu_common_t *gpu_soft_create(DrawContext *draw);
+gpu_common_t *gpu_gles_create(DrawContext *draw);
+gpu_common_t *gpu_vulkan_create(DrawContext *draw);
+gpu_common_t *gpu_d3d9_create(DrawContext *draw);
+gpu_common_t *gpu_d3d11_create(DrawContext *draw);
+gpu_common_t *gpu_d3d12_create(DrawContext *draw);
+
+/* For the renderers' commands */
+int gpu_vertex_cost(void);
+/* Fill time for a through-mode rectangle draw textured from a decoded video frame, or (when
+ * enabled) a clear. Zero for anything else. We don't model fill rate in general, but a movie
+ * player can be paced by it. */
+int gpu_fill_cycles(const gpu_common_t *g, GEPrimitiveType prim, const void *verts, const void *inds, int count, const VertexDecoder *dec, u32 vertType);
+void gpu_set_draw_type(gpu_common_t *g, DrawType type, GEPrimitiveType prim);
+void gpu_flush_imm(gpu_common_t *g);
+void gpu_load_bone_matrix(gpu_common_t *g, u32 target);
+void gpu_block_transfer(gpu_common_t *g, u32 skipDrawReason);
+/* The products of matrices that are dirty */
+void gpu_update_matrix_products(void);
+
+void gpu_exec_offset_addr(gpu_common_t *g, u32 op, u32 diff);
+void gpu_exec_vaddr(gpu_common_t *g, u32 op, u32 diff);
+void gpu_exec_iaddr(gpu_common_t *g, u32 op, u32 diff);
+void gpu_exec_origin(gpu_common_t *g, u32 op, u32 diff);
+void gpu_exec_jump(gpu_common_t *g, u32 op, u32 diff);
+void gpu_exec_bjump(gpu_common_t *g, u32 op, u32 diff);
+void gpu_exec_call(gpu_common_t *g, u32 op, u32 diff);
+void gpu_exec_ret(gpu_common_t *g, u32 op, u32 diff);
+void gpu_exec_end(gpu_common_t *g, u32 op, u32 diff);
+void gpu_exec_bounding_box(gpu_common_t *g, u32 op, u32 diff);
+void gpu_exec_morph_weight(gpu_common_t *g, u32 op, u32 diff);
+void gpu_exec_imm_vertex(gpu_common_t *g, u32 op, u32 diff);
+void gpu_exec_unknown(gpu_common_t *g, u32 op, u32 diff);
+
+/* The newPC parameter is used for jumps, we don't count cycles between. */
+static INLINE void gpu_update_pc(gpu_common_t *g, u32 currentPC, u32 newPC)
+{
+	/* Rough estimate, 2 CPU ticks (it's double the clock rate) per GPU instruction. */
+	g->cyclesExecuted += 2 * ((currentPC - g->cycleLastPC) / 4);
+	g->cycleLastPC = newPC;
+
+	/* Exit the runloop and recalculate things.  This happens a lot in some games. */
+	if (g->currentList)
+		g->downcount = g->currentList->stall == 0 ? 0x0FFFFFFF : (g->currentList->stall - newPC) / 4;
+	else
+		g->downcount = 0;
+}
+
+#ifdef __cplusplus
+}
+#endif

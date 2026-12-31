@@ -41,7 +41,7 @@ private:
 	IDirect3D9 *d3d_ = nullptr;
 	IDirect3D9Ex *d3dEx_ = nullptr;
 	IDirect3DDevice9Ex *deviceEx_ = nullptr;
-	GPUCommon *lostGpu_ = nullptr;
+	struct gpu_common *lostGpu_ = nullptr;
 	int frameSlot_ = -1;
 	int boundSlot_ = -1;
 	bool live_ = false;

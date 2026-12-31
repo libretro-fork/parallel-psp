@@ -11,7 +11,6 @@ public:
 	void SwapBuffers() override;
 	void SetOutputSize(int width, int height) override;
 
-	void *GetAPIContext() override;
 	void CreateDrawContext() override;
 
 	void ContextReset() override;

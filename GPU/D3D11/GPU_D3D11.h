@@ -23,28 +23,26 @@
 #include "Common/CommonWindows.h"
 #include <d3d11.h>
 
-#include "GPU/GPUCommonHW.h"
+#include "GPU/GPUClass.h"
 #include "GPU/D3D11/DrawEngineD3D11.h"
 #include "GPU/Common/VertexDecoderCommon.h"
 
 class ShaderManagerD3D11;
 class TextureCacheD3D11;
-class StringWriter;
 
-class GPU_D3D11 : public GPUCommonHW {
+class GPU_D3D11 : public GPUClass {
 public:
-	GPU_D3D11(GraphicsContext *gfxCtx, DrawContext *draw);
+	explicit GPU_D3D11(DrawContext *draw);
 	~GPU_D3D11();
 
-	void DeviceLost() override;  // Destroy all device objects.
-	void DeviceRestore(DrawContext *draw) override;
+	void DeviceLost();  // Destroy all device objects.
+	void DeviceRestore(DrawContext *draw);
 
-protected:
-	void FinishDeferred() override;
+	void FinishDeferred();
+
+	void BeginHostFrame();
 
 private:
-	void BeginHostFrame() override;
-
 	ID3D11Device *device_;
 	ID3D11DeviceContext *context_;
 

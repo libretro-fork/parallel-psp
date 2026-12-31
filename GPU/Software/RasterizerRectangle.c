@@ -325,7 +325,7 @@ bool rectangle_fast_path(const VertexData *v0, const VertexData *v1, BinManager 
 	g_DarkStalkerStretch = DS_STRETCH_OFF;
 
 	/* Eliminate the stretch blit in DarkStalkers.
-	 * We compensate for that when blitting the framebuffer in SoftGpu.cpp. */
+	 * We compensate for that when blitting the framebuffer in SoftGpu.c. */
 	if (psp_compat_flags()->DarkStalkersPresentHack && v0->tex[0] == 64.0f && v0->tex[1] == 16.0f && v1->tex[0] == 448.0f && v1->tex[1] == 240.0f)
 	{
 		/* check for save/load dialog. */

@@ -1,6 +1,6 @@
 # sceGe: how the PSP's display list queue behaves
 
-This describes the behavior `GPU/GPUCommon.cpp` (the queue) and `Core/HLE/sceGe.cpp` (the
+This describes the behavior `GPU/GPUCommon.c` (the queue) and `Core/HLE/sceGe.cpp` (the
 interrupt side) model. All of it is what a game can observe, and all of it is pinned down on a
 real PSP by the tests in `pspautotests/tests/gpu/ge` (`queue`, `queue2`, `break`, `breakwait`,
 `callbackstate`, `intrsuspend`, `enqueueparam`) and `pspautotests/tests/gpu/signals`.
@@ -122,7 +122,7 @@ If a SIGNAL and a FINISH are both pending by the time the interrupt runs, only t
 all they go by - not whether lists are queued. A GE waiting at a stall address counts as
 executing. One that has stopped at a SIGNAL or FINISH doesn't, so both work from a finish
 callback and from a `HANDLER_SUSPEND` callback, however much is queued behind. From a
-`HANDLER_CONTINUE` callback they fail, as the GE is off again by then. `GPUCommon::BusyDrawing()`.
+`HANDLER_CONTINUE` callback they fail, as the GE is off again by then. `gpu_busy()`.
 
 ### While the interrupt can't be taken
 
@@ -218,7 +218,7 @@ restarted anyway when the callback returns, and the PSP hangs.
 `sceKernelLoadExec` restarts the kernel, and the GE driver with it: the new executable finds an
 empty queue, whatever the old one left on it, and a GE with every register and matrix set to
 zero, which is how the driver starts up - the same as a program that was booted directly.
-`GPUCommon::Reinitialize()` is that, and has to leave nothing behind - not the lists, not the
+`gpu_reinitialize()` is that, and has to leave nothing behind - not the lists, not the
 queue of their ids, and not the old program's GE state. (This part isn't confirmed by a test:
 whatever runs after the restart can't report back through PSPLink.) It used to keep the
 queue, so the old executable's ids came back as lists with no state and a pc of 0, waiting their
@@ -241,8 +241,8 @@ Wars, which is a launcher for its two games, stopped at a black screen that way 
   a `HANDLER_SUSPEND` callback, where the list reads as PAUSED: on hardware the GE then stops at
   the *old* stall address until the next update from a thread, while reading as DRAWING rather
   than STALLING. PPSSPP lets it run on. `gpu/signals/handlercalls` shows it, and fails on it.
-  Fixing it means giving `GPUCommon` a stall address of its own for execution, which touches the
-  fast paths in `GPUCommonHW.cpp` and both GE debuggers.
+  Fixing it means giving `gpu_common_t` a stall address of its own for execution, which touches the
+  fast paths in `GPUCommonHW.c` and both GE debuggers.
 - `sceGeBreak(0)` doesn't back up over a half-done SIGNAL or FINISH pair. With lists executing in
   one go, it's rarely in the middle of one.
 - Signal CALL and RET save and restore only the pc, the offset address and the base address. On

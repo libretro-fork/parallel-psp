@@ -19,6 +19,7 @@
 
 #include <d3d9.h>
 #include <wrl/client.h>
+#include <vector>
 
 #include "GPU/GPU.h"
 #include "GPU/GPUCommon.h"

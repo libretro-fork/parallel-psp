@@ -68,7 +68,7 @@ The strongest argument is one line of code:
 caps_.framebufferFetchSupported = false;
 ```
 
-`framebufferFetchSupported` is a first-class thin3d capability. `GPU/GPUCommonHW.cpp` reads it and,
+`framebufferFetchSupported` is a first-class thin3d capability. `GPU/GPUCommonHW.c` reads it and,
 when true, switches shader blending from `FBO_TEX_COPY_BIND_TEX` to `FBO_TEX_READ_FRAMEBUFFER` - no
 framebuffer copy at all. Today only the GL backend sets it, via `EXT_shader_framebuffer_fetch` /
 `ARM_shader_framebuffer_fetch`. Vulkan hardcodes it to false, and MoltenVK cannot portably change

@@ -7,6 +7,7 @@
 #include "Common/Log.h"
 #include "Common/GPU/D3D9/D3D9StateCache.h"
 #include "Core/Config.h"
+#include "GPU/GPUC.h"
 #include "GPU/GPUCommon.h"
 #include "libretro/LibretroD3D9Context.h"
 
@@ -75,7 +76,7 @@ void LibretroD3D9Context::ContextReset() {
 		return;
 	}
 	if (gpu && lostGpu_ == gpu) {
-		gpu->DeviceRestore(draw_);
+		gpu_device_restore(draw_);
 	}
 	lostGpu_ = nullptr;
 	UnlockGPU();
@@ -140,7 +141,7 @@ void LibretroD3D9Context::ContextDestroy() {
 		scene_ = false;
 	}
 	if (gpu && lostGpu_ != gpu) {
-		gpu->DeviceLost();
+		gpu_device_lost();
 		lostGpu_ = gpu;
 	}
 	DestroyDrawContext();

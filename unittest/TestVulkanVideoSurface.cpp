@@ -15,7 +15,6 @@
 
 #include "ppsspp_config.h"
 #include "unittest/UnitTest.h"
-#include "Common/GPU/GraphicsContext.h"
 #include "Common/GPU/thin3d_create.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
 #include "Common/GPU/Vulkan/VulkanPresentation.h"
@@ -192,7 +191,9 @@ void Abandon(void *owner, uint64_t handle, uint64_t value) {
 	info.value = value;
 	signal(vulkan->GetDevice(), &info);
 }
-struct Context : GraphicsContext {
+DrawContext *test_draw;
+DrawContext *frontend_draw() { return test_draw; }
+struct Context {
 	VkInstance instance = VK_NULL_HANDLE;
 	VulkanContext vulkan;
 	DrawContext *draw = nullptr;
@@ -203,13 +204,10 @@ struct Context : GraphicsContext {
 	Context() {
 		if (!workers_count()) { workers_start(2); ownsThreads = true; }
 	}
-	void Resize() override {}
-	void *GetAPIContext() override { return &vulkan; }
-	DrawContext *GetDrawContext() override { return draw; }
 	~Context() {
 		if (frame) {
 			ResolveAllVideoMemory();
-			if (gpu) gpu->EndHostFrame();
+			if (gpu) gpu_end_host_frame();
 			draw_end_frame(draw);
 			draw_present(draw);
 			auto *manager = (VulkanRenderManager *)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER);
@@ -342,16 +340,17 @@ bool TestVulkanVideoSurface() {
 		g_CoreParameter.renderWidth = 480;
 		g_CoreParameter.renderHeight = 272;
 		g_CoreParameter.renderScaleFactor = 1;
-		gpu_context = &context;
+		test_draw = context.draw;
+	gpu_frontend_draw = frontend_draw;
 		EXPECT_TRUE(gpu_start(GPUCORE_VULKAN));
-		gpu->BeginHostFrame();
-		EXPECT_TRUE(gpu->GetFramebufferManagerCommon()->useBufferedRendering);
+		gpu_begin_host_frame();
+		EXPECT_TRUE(gpu->framebuffers->useBufferedRendering);
 		const u32 address = 0x08810080, size = stride * height * 4;
 		memset(GetPointerWriteUnchecked(address), 0xA5, size);
 		gpuStats.perFrame = {};
-		EXPECT_TRUE(gpu->WriteVideoTexture(address, stride, width, height, context.converted));
+		EXPECT_TRUE(gpu_video_write((gpu_video_t *)context.converted, address, stride, width, height));
 		EXPECT_TRUE(HasVideoMemory(address, size));
-		EXPECT_TRUE(gpu->WriteVideoTexture(address, stride, width, height, context.converted));
+		EXPECT_TRUE(gpu_video_write((gpu_video_t *)context.converted, address, stride, width, height));
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 0);
 		const u32 first = ReadUnchecked_U32(address | 0x40000000);
 		EXPECT_EQ_MEM((const char *)&first, expected.data(), 4);
@@ -361,10 +360,10 @@ bool TestVulkanVideoSurface() {
 			for (int x = width; x < stride; ++x)
 				EXPECT_EQ_HEX(ReadUnchecked_U32(address + (row * stride + x) * 4), 0xA5A5A5A5);
 		}
-		EXPECT_TRUE(gpu->WriteVideoTexture(address, stride, width, height, context.converted));
+		EXPECT_TRUE(gpu_video_write((gpu_video_t *)context.converted, address, stride, width, height));
 		WriteUnchecked_U32(0x00123456, address | 0xC0000000);
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 2);
-		auto *framebuffers = gpu->GetFramebufferManagerCommon();
+		auto *framebuffers = gpu->framebuffers;
 		const VirtualFramebuffer *video = nullptr;
 		for (size_t i = 0; i < RBUF_LEN(framebuffers->vfbs); i++) if (framebuffers->vfbs[i]->fb_address == address) video = framebuffers->vfbs[i];
 		EXPECT_TRUE(video);
@@ -372,20 +371,20 @@ bool TestVulkanVideoSurface() {
 		std::vector<u32> changed(stride * height);
 		EXPECT_TRUE(draw_read_framebuffer(context.draw, video->fbo, DRAW_ASPECT_COLOR, 0, 0, video->width, height, DATA_FORMAT_R8G8B8A8_UNORM, changed.data(), stride, DRAW_READBACK_BLOCK, "Video CPU write test"));
 		EXPECT_EQ_HEX(changed[0], 0x00123456);
-		EXPECT_TRUE(gpu->WriteVideoTexture(address, stride, width, height, context.converted));
+		EXPECT_TRUE(gpu_video_write((gpu_video_t *)context.converted, address, stride, width, height));
 		EXPECT_TRUE(ResolveAllVideoMemory());
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 3);
 		const u32 vram = 0x04010080;
 		memset(GetPointerWriteUnchecked(vram), 0xA5, size);
-		EXPECT_TRUE(gpu->WriteVideoTexture(vram, stride, width, height, context.converted));
+		EXPECT_TRUE(gpu_video_write((gpu_video_t *)context.converted, vram, stride, width, height));
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 3);
 		// A generated JIT load bypasses Memory helpers. Exercise the real fault path.
 		const u32 raw = *(const u32 *)(g_memBase + vram + 0x40400000);
 		EXPECT_TRUE(!HasVideoMemory(vram, size));
 		EXPECT_EQ_MEM((const char *)&raw, expected.data(), 4);
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 4);
-		EXPECT_TRUE(gpu->WriteVideoTexture(vram, stride, width, height, context.converted));
-		gpu->EndHostFrame();
+		EXPECT_TRUE(gpu_video_write((gpu_video_t *)context.converted, vram, stride, width, height));
+		gpu_end_host_frame();
 		draw_end_frame(context.draw);
 		draw_present(context.draw);
 		context.frame = false;
@@ -395,7 +394,7 @@ bool TestVulkanVideoSurface() {
 		EXPECT_EQ_MEM(GetPointerUnchecked(vram), expected.data(), width * 4);
 		draw_begin_frame(context.draw);
 		context.frame = true;
-		gpu->BeginHostFrame();
+		gpu_begin_host_frame();
 		gpuStats.perFrame = {};
 		frame.width = 32; frame.height = 16; frame.done_value = 2;
 		DrawTexture *tiled = draw_video_import_frame(context.draw, &frame);
@@ -429,21 +428,22 @@ bool TestVulkanVideoSurface() {
 		tiled_video_clear();
 		draw_release(tiled);
 		printf("Video surfaces: GPU replacements avoid readback; RGB/YUV RAM aliases, CPU writes, padding and between-frame materialization pass\n");
-		EXPECT_TRUE(gpu->GetVideoDrawContext() == context.draw);
-		gpu->EndHostFrame();
+		EXPECT_TRUE(gpu_video_supported());
+		gpu_end_host_frame();
 		gpu_stop();
 	}
 	// The software renderer, on the same draw context, keeps video in RAM: it reads textures on its
 	// worker threads, where a page left to the GPU can't be filled. Taking frames to the GPU for it
 	// crashed games once their intro video played.
 	if (gpu) {
-		gpu->EndHostFrame();
+		gpu_end_host_frame();
 		gpu_stop();
 	}
-	gpu_context = &context;
+	test_draw = context.draw;
+	gpu_frontend_draw = frontend_draw;
 	EXPECT_TRUE(gpu_start(GPUCORE_SOFTWARE));
-	EXPECT_TRUE(!gpu->GetVideoDrawContext());
-	EXPECT_TRUE(gpu->GetDrawContext() == context.draw);
+	EXPECT_TRUE(!gpu_video_supported());
+	EXPECT_TRUE(gpu->draw == context.draw);
 	gpu_stop();
 	return true;
 }

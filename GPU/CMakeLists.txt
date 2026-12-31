@@ -168,12 +168,12 @@ set(GPU_SOURCES
 	ge_constants.h
 	GeConstants.c
 	DisplayList.h
-	GPUDefinitions.h
-	GPU.cpp
+	GPU.c
 	GPU.h
-	GPUCommon.cpp
+	GPUClass.h
+	GPUCommon.c
 	GPUCommon.h
-	GPUCommonHW.cpp
+	GPUCommonHW.c
 	GPUCommonHW.h
 	GPUState.c
 	GPUState.h
@@ -197,7 +197,7 @@ set(GPU_SOURCES
 	Software/Sampler.h
 	Software/SoftJit.c
 	Software/SoftJit.h
-	Software/SoftGpu.cpp
+	Software/SoftGpu.c
 	Software/SoftGpu.h
 	Software/TransformUnit.c
 	Software/TransformUnit.h

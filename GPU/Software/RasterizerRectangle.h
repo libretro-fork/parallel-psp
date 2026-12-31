@@ -9,7 +9,7 @@
 
 struct BinManager;
 
-/* Darkstalkers' stretch blit, which is left to the output (SoftGpu.cpp) */
+/* Darkstalkers' stretch blit, which is left to the output (SoftGpu.c) */
 enum
 {
 	DS_STRETCH_OFF,

@@ -46,6 +46,24 @@ void gpu_all_memory_changed(void);
  * the thread that goes on to draw. */
 bool gpu_start(int core);
 void gpu_stop(void);
+/* The frontend's draw context, for gpu_start(). NULL if there is no frontend */
+struct DrawContext;
+extern struct DrawContext *(*gpu_frontend_draw)(void);
+
+/* What the frontend tells it. All of these need a GPU. */
+void gpu_device_lost(void);
+void gpu_device_restore(struct DrawContext *draw);
+void gpu_notify_config_changed(void);
+void gpu_notify_display_resized(void);
+void gpu_notify_render_resized(void);
+/* A frame of the host's: what the guest draws goes into it. It can be left open for another run. */
+void gpu_begin_host_frame(void);
+void gpu_continue_host_frame(void);
+void gpu_end_host_frame(void);
+/* Then what sceDisplay shows, first to where it is to be shown from */
+void gpu_prepare_display(void);
+void gpu_show_display(void);
+
 /* For a new program, if there is a GPU. */
 void gpu_reinitialize(void);
 

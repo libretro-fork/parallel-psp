@@ -20,8 +20,7 @@
 #include <string>
 #include <vector>
 
-
-#include "GPU/GPUCommonHW.h"
+#include "GPU/GPUClass.h"
 #include "GPU/Vulkan/DrawEngineVulkan.h"
 #include "GPU/Vulkan/PipelineManagerVulkan.h"
 #include "GPU/Common/TextureShaderCommon.h"
@@ -29,34 +28,27 @@
 class ShaderManagerVulkan;
 class LinkedShader;
 class TextureCacheVulkan;
-class StringWriter;
 
-class GPU_Vulkan : public GPUCommonHW {
+class GPU_Vulkan : public GPUClass {
 public:
-	GPU_Vulkan(GraphicsContext *gfxCtx, DrawContext *draw);
+	explicit GPU_Vulkan(DrawContext *draw);
 	~GPU_Vulkan();
 
-	void FinishInitOnMainThread() override;
+	void FinishInit();
 
 	// This gets called on startup and when we get back from settings.
-	u32 CheckGPUFeatures() const override;
+	u32 CheckGPUFeatures() const;
 
 	// These are where we can reset command buffers etc.
-	void BeginHostFrame() override;
-	void EndHostFrame() override;
+	void BeginHostFrame();
+	void EndHostFrame();
 
-	void DeviceLost() override;  // Only happens on Android. Drop all textures and shaders.
-	void DeviceRestore(DrawContext *draw) override;
+	void DeviceLost();  // Only happens on Android. Drop all textures and shaders.
+	void DeviceRestore(DrawContext *draw);
 
-	// Using string because it's generic - makes no assumptions on the size of the shader IDs of this backend.
-
-
-protected:
-	void FinishDeferred() override;
-	void CheckRenderResized() override;
+	void FinishDeferred();
 
 private:
-
 	void InitDeviceObjects();
 	void DestroyDeviceObjects();
 

@@ -5,7 +5,6 @@
 #include "Common/Log.h"
 #include "Common/GPU/D3D12/D3D12ShaderBank.h"
 #include "GPU/Common/ShaderCommon.h"
-#include "GPU/GPUDefinitions.h"
 #include "GPU/D3D12/PipelineManagerD3D12.h"
 #include "GPU/D3D12/ShaderManagerD3D12.h"
 

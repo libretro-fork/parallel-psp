@@ -18,8 +18,6 @@
 #include "Common/Log.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/File/HostFile.h"
-#include "Common/Data/Text/StringWriter.h"
-#include "Common/GPU/GraphicsContext.h"
 #include "Common/System/OSD.h"
 #include "Common/StringUtils.h"
 
@@ -36,29 +34,28 @@
 #include "GPU/GLES/DrawEngineGLES.h"
 #include "GPU/GLES/TextureCacheGLES.h"
 
-
-GPU_GLES::GPU_GLES(GraphicsContext *gfxCtx, DrawContext *draw)
-	: GPUCommonHW(gfxCtx, draw), drawEngine_(draw), fragmentTestCache_(draw) {
+GPU_GLES::GPU_GLES(DrawContext *draw)
+	: GPUClass(GPUOps<GPU_GLES>::Table(), draw), drawEngine_(draw), fragmentTestCache_(draw) {
 	gstate_c_set_use_flags(CheckGPUFeatures());
 
 	shaderManagerGL_ = new ShaderManagerGLES(draw);
-	framebufferManager_ = &framebuffers_;
-	fbm_init(framebufferManager_, draw);
-	framebufferManager_->gl = true;
-	textureCacheGL_ = new TextureCacheGLES(draw, &framebufferManager_->draw2D);
-	textureCache_ = textureCacheGL_;
-	drawEngineCommon_ = &drawEngine_;
+	framebuffers = &framebufferManager;
+	fbm_init(framebuffers, draw);
+	framebuffers->gl = true;
+	textureCacheGL_ = new TextureCacheGLES(draw, &framebuffers->draw2D);
+	textureCache = textureCacheGL_;
+	drawEngine = &drawEngine_;
 	shaderManager_ = shaderManagerGL_;
 
 	drawEngine_.SetShaderManager(shaderManagerGL_);
 	drawEngine_.SetTextureCache(textureCacheGL_);
-	drawEngine_.SetFramebufferManager(framebufferManager_);
+	drawEngine_.SetFramebufferManager(framebuffers);
 	drawEngine_.SetFragmentTestCache(&fragmentTestCache_);
 	draw_engine_config_changed(&drawEngine_);
-	framebufferManager_->textureCache = textureCacheGL_;
-	framebufferManager_->drawEngine = &drawEngine_;
-	fbm_start(framebufferManager_, msaaLevel_);
-	textureCacheGL_->framebuffers = framebufferManager_;
+	framebuffers->textureCache = textureCacheGL_;
+	framebuffers->drawEngine = &drawEngine_;
+	fbm_start(framebuffers, msaaLevel);
+	textureCacheGL_->framebuffers = framebuffers;
 	textureCacheGL_->SetDrawEngine(&drawEngine_);
 	fragmentTestCache_.SetTextureCache(textureCacheGL_);
 
@@ -70,13 +67,14 @@ GPU_GLES::GPU_GLES(GraphicsContext *gfxCtx, DrawContext *draw)
 	// No need to flush before the tex scale/offset commands if we are baking
 	// the tex scale/offset into the vertices anyway.
 
-	UpdateCmdInfo();
+	gpu_hw_update_commands();
 
-
-	texture_cache_config_changed(textureCache_);
+	texture_cache_config_changed(textureCache);
 
 	// Load shader cache.
-	shaderCachePath_ = ShaderCachePath("glshadercache");
+	char path[4096];
+	if (gpu_hw_shader_cache_path(path, sizeof(path), "glshadercache"))
+		shaderCachePath_ = path;
 	if (!shaderCachePath_.empty()) {
 		// Actually precompiled by IsReady() since we're single-threaded.
 		FILE *f = fopen(shaderCachePath_.c_str(), "rb");
@@ -98,7 +96,7 @@ GPU_GLES::~GPU_GLES() {
 	// If we're here during app shutdown (exiting the Windows app in-game, for example)
 	// everything should already be cleared since DeviceLost has been run.
 
-	if (!shaderCachePath_.empty() && draw_) {
+	if (!shaderCachePath_.empty() && draw) {
 		shaderManagerGL_->SaveCache(shaderCachePath_.c_str(), &drawEngine_);
 	}
 	fragmentTestCache_.Clear();
@@ -108,11 +106,11 @@ GPU_GLES::~GPU_GLES() {
 // TODO: This should use DrawContext::GetDeviceCaps() more and more, and eventually
 // this can be shared between all the backends.
 u32 GPU_GLES::CheckGPUFeatures() const {
-	u32 features = GPUCommonHW::CheckGPUFeatures();
+	u32 features = gpu_hw_features(draw);
 
 	features |= GPU_USE_16BIT_FORMATS;
 
-	if (!draw_->shaderLanguageDesc.bitwiseOps) {
+	if (!draw->shaderLanguageDesc.bitwiseOps) {
 		features |= GPU_USE_FRAGMENT_TEST_CACHE;
 	}
 
@@ -120,9 +118,9 @@ u32 GPU_GLES::CheckGPUFeatures() const {
 	if ((gl_extensions.IsGLES && !gl_extensions.GLES3) || (!gl_extensions.IsGLES && !gl_version_at_least(1, 3)))
 		features &= ~GPU_USE_LIGHT_UBERSHADER;
 
-	features = CheckGPUFeaturesLate(features);
+	features = gpu_hw_features_late(draw, features);
 
-	if ((draw_->bugs & GPU_BUG_ADRENO_RESOURCE_DEADLOCK)) {
+	if ((draw->bugs & GPU_BUG_ADRENO_RESOURCE_DEADLOCK)) {
 		if (psp_compat_flags()->OldAdrenoPixelDepthRoundingGL) {
 			features |= GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT;
 		}
@@ -144,7 +142,6 @@ u32 GPU_GLES::CheckGPUFeatures() const {
 	return features;
 }
 
-
 void GPU_GLES::DeviceLost() {
 	INFO_LOG(Log::G3D, "GPU_GLES: DeviceLost");
 
@@ -153,20 +150,20 @@ void GPU_GLES::DeviceLost() {
 	// TransformDraw has registered as a GfxResourceHolder.
 	fragmentTestCache_.DeviceLost();
 
-	GPUCommonHW::DeviceLost();
+	GPUClass::DeviceLost();
 }
 
 void GPU_GLES::DeviceRestore(DrawContext *draw) {
-	GPUCommonHW::DeviceRestore(draw);
+	GPUClass::DeviceRestore(draw);
 
-	fragmentTestCache_.DeviceRestore(draw_);
+	fragmentTestCache_.DeviceRestore(draw);
 }
 
 void GPU_GLES::BeginHostFrame() {
-	GPUCommonHW::BeginHostFrame();
+	gpu_hw_begin_frame(this);
 	drawEngine_.BeginFrame();
 
-	texture_cache_start_frame(textureCache_);
+	texture_cache_start_frame(textureCache);
 
 	// Save the cache from time to time. TODO: How often? We save on exit, so shouldn't need to do this all that often.
 
@@ -177,7 +174,7 @@ void GPU_GLES::BeginHostFrame() {
 
 	gstate_c_dirty(DIRTY_ALL_UNIFORMS | DIRTY_FRAGMENTSHADER_STATE | DIRTY_VERTEXSHADER_STATE);
 
-	fbm_begin_frame(framebufferManager_);
+	fbm_begin_frame(framebuffers);
 
 	fragmentTestCache_.Decimate();
 	if (gstate_c.useFlagsChanged) {
@@ -185,7 +182,7 @@ void GPU_GLES::BeginHostFrame() {
 		// This most likely means that saw equal depth changed.
 		WARN_LOG(Log::G3D, "Shader use flags changed, clearing all shaders and depth buffers");
 		shaderManager_->ClearShaders();
-		fbm_clear_all_depth(framebufferManager_);
+		fbm_clear_all_depth(framebuffers);
 		gstate_c.useFlagsChanged = false;
 	}
 }
@@ -199,3 +196,6 @@ void GPU_GLES::FinishDeferred() {
 	drawEngine_.FinishDeferred();
 }
 
+gpu_common_t *gpu_gles_create(DrawContext *draw) {
+	return new GPU_GLES(draw);
+}

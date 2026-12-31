@@ -46,6 +46,7 @@
 #include "Core/PSPLoaders.h"
 
 #include "GPU/GPUState.h"
+#include "GPU/GPUC.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/TextureScaler.h"
@@ -917,7 +918,7 @@ static void check_variables()
          || g_Config.iTexScalingLevel != iTexScalingLevel_prev
          || g_Config.sTextureShaderName != sTextureShaderName_prev))
    {
-      gpu->NotifyConfigChanged();
+      gpu_notify_config_changed();
    }
 
    if (g_Config.iLanguage < 0)
@@ -947,7 +948,7 @@ static void check_variables()
          retro_system_av_info avInfo;
          retro_get_system_av_info(&avInfo);
          environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &avInfo);
-         gpu->NotifyDisplayResized();
+         gpu_notify_display_resized();
          // The context may be the software one whatever the backend option says: a frontend
          // that gives no hardware context gets that one.
          if (ctx && ctx->GetGPUCore() != GPUCORE_VULKAN && ctx->GetGPUCore() != GPUCORE_SOFTWARE)
@@ -959,7 +960,7 @@ static void check_variables()
    {
       updateGeometry = true;
       if (gpu)
-         gpu->NotifyDisplayResized();
+         gpu_notify_display_resized();
       if (ctx && backend != RETRO_HW_CONTEXT_NONE && ctx->GetGPUCore() != GPUCORE_VULKAN
             && ctx->GetGPUCore() != GPUCORE_SOFTWARE)
          resetHWContext = true;
@@ -969,7 +970,7 @@ static void check_variables()
    {
       if (gpu)
       {
-         gpu->NotifyRenderResized();
+         gpu_notify_render_resized();
       }
    }
 
@@ -988,7 +989,7 @@ static void check_variables()
       // The frontend may be showing the pictures made so far: they go when it is done with them.
       ctx->SetOutputSize(g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight);
       if (gpu)
-         gpu->NotifyRenderResized();
+         gpu_notify_render_resized();
    }
 #else
       ((LibretroHWRenderContext *)ctx)->ContextReset();
@@ -1020,8 +1021,8 @@ static void upscaler_poll()
       g_CoreParameter.pixelWidth = g_CoreParameter.renderWidth = resolution * NATIVEWIDTH;
       g_CoreParameter.pixelHeight = g_CoreParameter.renderHeight = resolution * NATIVEHEIGHT - (crop ? resolution * 2 : 0);
       ctx->SetOutputSize(g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight);
-      gpu->NotifyDisplayResized();
-      gpu->NotifyRenderResized();
+      gpu_notify_display_resized();
+      gpu_notify_render_resized();
       if (cropChanged)
       {
          retro_system_av_info avInfo;
@@ -1230,9 +1231,9 @@ namespace Libretro {
 
    static void EndHostFrameAndPresent(DrawContext *draw) {
       if (gpu) {
-         gpu->EndHostFrame();
+         gpu_end_host_frame();
          if (draw) {
-            gpu->PrepareCopyDisplayToOutput();
+            gpu_prepare_display();
          }
       }
 
@@ -1242,7 +1243,7 @@ namespace Libretro {
       }
 
       if (gpu && draw) {
-         gpu->CopyDisplayToOutput();
+         gpu_show_display();
       }
 
       if (draw) {
@@ -1281,7 +1282,7 @@ namespace Libretro {
       ctx->SetRenderTarget();
       DrawContext *draw = ctx->GetDrawContext();
       if (frameOpen && gpu && draw) {
-         gpu->ContinueHostFrame();
+         gpu_continue_host_frame();
       } else {
          // A frame begun while the queue still runs the ones before would wait for it. The run
          // returns instead and the frontend shows the last picture: the wait is the frontend's
@@ -1298,7 +1299,7 @@ namespace Libretro {
             draw_begin_frame(draw);
          }
          if (gpu) {
-            gpu->BeginHostFrame();
+            gpu_begin_host_frame();
          }
       }
       frameOpen = true;
@@ -1443,6 +1444,10 @@ static void retro_check_backend(void) {
    }
 }
 
+static DrawContext *frontend_draw() {
+   return ctx ? ctx->GetDrawContext() : nullptr;
+}
+
 bool retro_load_game(const struct retro_game_info *game) {
    retro_pixel_format fmt = retro_pixel_format::RETRO_PIXEL_FORMAT_XRGB8888;
    if (!environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &fmt)) {
@@ -1456,7 +1461,7 @@ bool retro_load_game(const struct retro_game_info *game) {
 
    INFO_LOG(Log::System, "Using %s backend", ctx->Ident());
 
-   gpu_context = ctx;
+   gpu_frontend_draw = frontend_draw;
 
    useEmuThread              = ctx->GetGPUCore() == GPUCORE_GLES;
 
@@ -1539,7 +1544,7 @@ void retro_unload_game(void) {
 
 	delete ctx;
 	ctx = nullptr;
-	gpu_context = nullptr;
+	gpu_frontend_draw = nullptr;
 }
 
 void retro_reset(void) {

@@ -261,5 +261,3 @@ void LibretroVulkanContext::ShutdownAPI() {
    hwRenderInterface = nullptr;
 
 }
-
-void *LibretroVulkanContext::GetAPIContext() { return vk; }

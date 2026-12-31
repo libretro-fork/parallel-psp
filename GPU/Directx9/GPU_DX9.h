@@ -21,7 +21,7 @@
 #include <vector>
 
 #include "Common/GPU/thin3d.h"
-#include "GPU/GPUCommonHW.h"
+#include "GPU/GPUClass.h"
 #include "GPU/Directx9/DrawEngineDX9.h"
 #include "GPU/Common/TextureShaderCommon.h"
 #include "GPU/Common/VertexDecoderCommon.h"
@@ -30,24 +30,23 @@ class ShaderManagerDX9;
 class LinkedShaderDX9;
 class TextureCacheDX9;
 
-class GPU_DX9 : public GPUCommonHW {
+class GPU_DX9 : public GPUClass {
 public:
-	GPU_DX9(GraphicsContext *gfxCtx, DrawContext *draw);
-	void FinishInitOnMainThread() override;
+	explicit GPU_DX9(DrawContext *draw);
+	void FinishInit();
 
-	u32 CheckGPUFeatures() const override;
+	u32 CheckGPUFeatures() const;
 
-	void DeviceLost() override;
-	void DeviceRestore(DrawContext *draw) override;
+	void DeviceLost();
+	void DeviceRestore(DrawContext *draw);
 
-	void ReapplyGfxState() override;
+	void Reapply();
 
-protected:
-	void FinishDeferred() override;
+	void FinishDeferred();
+
+	void BeginHostFrame();
 
 private:
-	void BeginHostFrame() override;
-
 	LPDIRECT3DDEVICE9 device_;
 	LPDIRECT3DDEVICE9EX deviceEx_;
 

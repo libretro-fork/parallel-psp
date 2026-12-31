@@ -1,108 +1,66 @@
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
+
+
+/* What the renderers that use the host's GPU have in common */
+
 #pragma once
 
-#include <string>
+#include "GPU/GPUCommon.h"
 
-#include "GPUCommon.h"
-#include "GPU/Common/FramebufferManagerCommon.h"
-#include "GPU/Common/ShaderCommon.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-class StringWriter;
+/* After gpu_common_init() */
+void gpu_hw_init(gpu_common_t *g);
+/* The framebuffers and the texture cache go. Before gpu_common_free() */
+void gpu_hw_free(gpu_common_t *g);
+/* After a new device */
+void gpu_hw_update_commands(void);
 
-// Shared GPUCommon implementation for the HW backends.
-// Things that are irrelevant for SoftGPU should live here.
-class GPUCommonHW : public GPUCommon {
-public:
-	GPUCommonHW(GraphicsContext *gfxCtx, DrawContext *draw);
-	~GPUCommonHW() override;
+/* What every device has */
+u32 gpu_hw_features(const DrawContext *draw);
+/* What it needs after the renderer has added its own */
+u32 gpu_hw_features_late(const DrawContext *draw, u32 features);
 
-	// This can fail, and if so no render pass is active.
-	void SetCurFramebufferDirty(bool dirty) override { curFramebufferDirty_ = dirty; }
-	void PrepareCopyDisplayToOutput() override;
-	void CopyDisplayToOutput() override;
-	void DoState(PointerWrap *p) override;
-	std::vector<DrawnFramebuffer> GetDrawnFramebuffers() const override;
-	void SetLostFramebuffers(const std::vector<DrawnFramebuffer> &lost) override;
-	void DeviceLost() override;
-	void DeviceRestore(DrawContext *draw) override;
-	void ContinueHostFrame() override;
+/* Where the shaders of the running game are kept. False if it has no ID. Makes the directory. */
+bool gpu_hw_shader_cache_path(char *path, size_t size, const char *extension);
 
-	u32 CheckGPUFeatures() const override;
+/* Changes of the settings and sizes. A renderer calls it first at the start of a frame. */
+void gpu_hw_begin_frame(gpu_common_t *g);
+void gpu_hw_check_depth_usage(gpu_common_t *g, VirtualFramebuffer *vfb);
 
-	framebuffer_manager_t *GetFramebufferManagerCommon() override {
-		return framebufferManager_;
-	}
-	struct texture_cache *GetTextureCacheCommon() override {
-		return textureCache_;
-	}
+/* For gpu_ops_t */
+void gpu_hw_continue_frame(gpu_common_t *g);
+void gpu_hw_execute(gpu_common_t *g, u32 op, u32 diff);
+void gpu_hw_run(gpu_common_t *g, DisplayList *list);
+void gpu_hw_sync(gpu_common_t *g);
+void gpu_hw_set_display(gpu_common_t *g, u32 address, u32 stride, GEBufferFormat format);
+void gpu_hw_prepare_display(gpu_common_t *g);
+void gpu_hw_show_display(gpu_common_t *g);
+bool gpu_hw_presented(const gpu_common_t *g);
+bool gpu_hw_framebuffer_dirty(gpu_common_t *g, bool really);
+void gpu_hw_invalidate(gpu_common_t *g, u32 address, int size, GPUInvalidationType type);
+bool gpu_hw_memory_copy(gpu_common_t *g, u32 dest, u32 src, int size, int flags);
+bool gpu_hw_memory_set(gpu_common_t *g, u32 dest, u8 value, int size);
+void gpu_hw_read_back(gpu_common_t *g, u32 address, int size);
+void gpu_hw_write_color(gpu_common_t *g, u32 address, int size);
 
-	// Using string because it's generic - makes no assumptions on the size of the shader IDs of this backend.
-
-	void SetDisplayFramebuffer(u32 framebuf, u32 stride, GEBufferFormat format) override;
-	void InvalidateCache(u32 addr, int size, GPUInvalidationType type) override;
-
-	u32 DrawSync(int mode) override;
-	int ListSync(int listid, int mode) override;
-
-	bool FramebufferDirty() override;
-	bool FramebufferReallyDirty() override;
-
-	void Execute_VertexTypeSkinning(u32 op, u32 diff);
-
-	void Execute_Prim(u32 op, u32 diff);
-	void Execute_Bezier(u32 op, u32 diff);
-	void Execute_Spline(u32 op, u32 diff);
-	void Execute_BlockTransferStart(u32 op, u32 diff);
-
-	void Execute_TexSize0(u32 op, u32 diff);
-	void Execute_TexLevel(u32 op, u32 diff);
-	void Execute_LoadClut(u32 op, u32 diff);
-
-	void Execute_WorldMtxNum(u32 op, u32 diff);
-	void Execute_WorldMtxData(u32 op, u32 diff);
-	void Execute_ViewMtxNum(u32 op, u32 diff);
-	void Execute_ViewMtxData(u32 op, u32 diff);
-	void Execute_ProjMtxNum(u32 op, u32 diff);
-	void Execute_ProjMtxData(u32 op, u32 diff);
-	void Execute_TgenMtxNum(u32 op, u32 diff);
-	void Execute_TgenMtxData(u32 op, u32 diff);
-	void Execute_BoneMtxNum(u32 op, u32 diff);
-	void Execute_BoneMtxData(u32 op, u32 diff);
-
-	void Execute_TexFlush(u32 op, u32 diff);
-
-	// TODO: Have these return an error code if they jump to a bad address. If bad, stop the FastRunLoop.
-	typedef void (GPUCommonHW::*CmdFunc)(u32 op, u32 diff);
-
-	void FastRunLoop(DisplayList &list) override;
-	void ExecuteOp(u32 op, u32 diff) override;
-
-	bool PresentedThisFrame() const override;
-
-private:
-	void CheckDepthUsage(VirtualFramebuffer *vfb) override;
-	void CheckFlushOp(int cmd, u32 diff);
-
-protected:
-	framebuffer_manager_t framebuffers_{};
-
-	// Where the shaders of the running game are kept. Not Valid() if it has no ID. Makes the directory.
-	static std::string ShaderCachePath(const char *extension);
-
-	void UpdateCmdInfo() override;
-
-	void PreExecuteOp(u32 op, u32 diff) override;
-	void ClearCacheNextFrame() override;
-
-	// Needs to be called on GPU thread, not reporting thread.
-	void UpdateMSAALevel(DrawContext *draw) override;
-
-	void CheckDisplayResized() override;
-	void CheckRenderResized() override;
-	void CheckConfigChanged() override;
-
-	u32 CheckGPUFeaturesLate(u32 features) const;
-
-	int msaaLevel_ = 0;
-	ShaderManagerCommon *shaderManager_ = nullptr;
-	bool curFramebufferDirty_ = false;
-};
+#ifdef __cplusplus
+}
+#endif

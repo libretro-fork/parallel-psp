@@ -737,3 +737,56 @@ void draw_engine_motion_vectors(draw_engine_t *de, DrawFramebuffer *fbo, const s
 	if (de->ops->motion_vectors)
 		de->ops->motion_vectors(de, fbo, frame);
 }
+
+bool draw_engine_choose_transform(draw_engine_t *de, GEPrimitiveType prim, bool software)
+{
+	bool hardware = !software && draw_engine_can_transform(de, prim);
+
+	if ((de->clipFlags & CLIP_INFO_VALID) && (de->clipFlags & CLIP_INFO_SOFT_CLIP_CULL))
+		hardware = false;
+	if (de->clipFlags != de->lastClipFlags)
+	{
+		const u32 changed = (u32)de->clipFlags ^ (u32)de->lastClipFlags;
+
+		if (changed & (CLIP_INFO_DEPTH_CLAMP_FRAGMENT | CLIP_INFO_MIN_MAX_Z_DISCARD))
+			gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
+		if (changed & CLIP_INFO_FLAT_Z)
+			gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
+		de->lastClipFlags = de->clipFlags;
+	}
+	if (hardware != de->lastUseHwTransform)
+	{
+		gstate_c_dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
+		de->lastUseHwTransform = hardware;
+	}
+	return hardware;
+}
+
+void draw_engine_note_alpha(const draw_engine_t *de)
+{
+	const bool hasColor = (de->lastVType & GE_VTYPE_COL_MASK) != GE_VTYPE_COL_NONE;
+
+	if (!gstate_c.vertexFullAlpha)
+		return;
+	if (gstate_is_mode_through())
+		gstate_c.vertexFullAlpha = hasColor || gstate_material_ambient_a() == 255;
+	else
+		gstate_c.vertexFullAlpha = ((hasColor && (gstate.materialupdate & 1)) || gstate_material_ambient_a() == 255)
+				&& (!gstate_is_lighting_enabled() || gstate_ambient_a() == 255);
+}
+
+SoftwareTransformAction draw_engine_transform(draw_engine_t *de, GEPrimitiveType prim, int vertexCount, u16 **inds, bool allowClear, bool allowSeparateAlphaClear, SoftwareTransformResult *result)
+{
+	SoftwareTransformParams params;
+
+	memset(&params, 0, sizeof(params));
+	memset(result, 0, sizeof(*result));
+	params.decoded = de->decoded;
+	params.transformed = de->transformed;
+	params.transformedExpanded = de->transformedExpanded;
+	params.allowClear = allowClear;
+	params.allowSeparateAlphaClear = allowSeparateAlphaClear;
+	params.everUsedEqualDepth = de->everUsedEqualDepth;
+	params.clipInfoFlags = de->clipFlags;
+	return software_transform(&params, prim, de->decoder->fmt_, &de->decoder->decFmt, de->numDecodedVerts, VERTEX_BUFFER_MAX, vertexCount, inds, draw_engine_remaining_indices(de, *inds), result);
+}

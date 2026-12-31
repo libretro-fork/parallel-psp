@@ -29,7 +29,7 @@
 
 #if PPSSPP_PLATFORM(WINDOWS)
 #include <wrl/client.h>
-#include "GPU/D3D11/D3D11Util.h"
+#include "GPU/D3D11/GPU_D3D11.h"
 #include "Common/GPU/D3D9/D3DCompilerLoader.h"
 #endif
 
@@ -137,11 +137,13 @@ bool TestCompileShader(const char *buffer, ShaderLanguage lang, ShaderStage stag
 			*errorMessage = "Unknown shader stage";
 			return false;
 		}
-		auto output = CompileShaderToBytecodeD3D11(buffer, strlen(buffer), programType, 0, errorMessage);
-		if (output.empty() && errorMessage->empty()) {
-			*errorMessage = "Error compiling HLSL shader: bytecode empty";
+		ID3DBlob *output = d3d11_compile(buffer, programType);
+		if (!output) {
+			*errorMessage = "Error compiling HLSL shader: see the log";
+			return false;
 		}
-		return !output.empty();
+		output->Release();
+		return true;
 	}
 #endif
 

@@ -22,8 +22,7 @@ SKIP = ("libretro/libretro-common", "libretro/test", "ext/vulkan", "ext/glext")
 
 # C from elsewhere, and what needs a platform's own headers to compile.
 NOT_C89 = ("ext/libkirk/", "ext/sfmt19937/", "ext/aemu_postoffice_client/",
-           "Common/GPU/OpenGL/gl3stub.c", "Common/GPU/D3D12/psp_d3d12.c",
-           "Common/GPU/D3D9/D3DCompilerLoader.c")
+           "Common/GPU/OpenGL/gl3stub.c", "Common/GPU/D3D12/psp_d3d12.c")
 
 # How long a socket on a real network has been silent, where the calendar starts
 # when the frontend has none, and the seed of the MAC address a new console gets. Nothing else asks the host what time it is.
@@ -49,10 +48,11 @@ STD = [(h, re.compile(r"\bstd::(?:%s)\b" % n)) for h, n in (
 FLAGS = ["-fsyntax-only", "-std=c89", "-ansi", "-pedantic", "-Werror=pedantic",
          "-Werror=declaration-after-statement", "-Wno-long-long", "-Wno-variadic-macros",
          "-DHAVE_THREADS", "-D_M_X64", "-D_ARCH_64", "-msse2"]
-# What only that CPU's compiler sees anything of, which is checked where there is one.
+# What only the compiler of that CPU or system sees anything of, which is checked where there is one.
 CPU_FILES = ((re.compile(r"(Core/MIPS/ARM64/|GPU/Common/VertexDecoderArm64\.c)"), "aarch64-linux-gnu-gcc", []),
              (re.compile(r"(Core/MIPS/ARM/|GPU/Common/VertexDecoderArm\.c)"), "arm-linux-gnueabihf-gcc",
-              ["-march=armv7-a", "-mfpu=neon"]))
+              ["-march=armv7-a", "-mfpu=neon"]),
+             (re.compile(r"(GPU/D3D11/|GPU/Directx9/|Common/GPU/D3D9/D3D(9StateCache|CompilerLoader)\.c)"), "x86_64-w64-mingw32-gcc", []))
 INCLUDES = ["-I.", "-ICommon", "-Iext", "-Ilibretro", "-Ilibretro/libretro-common/include",
             "-isystem", "ext/vulkan"]
 

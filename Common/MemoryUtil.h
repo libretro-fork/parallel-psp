@@ -57,7 +57,7 @@ void FreeAlignedMemory(void *ptr);
 #ifdef __cplusplus
 }
 
-// A buffer that uses aligned memory. Can be useful for image processing.
+/* A buffer that uses aligned memory. Can be useful for image processing. */
 template <typename T, size_t A>
 class AlignedVector {
 public:

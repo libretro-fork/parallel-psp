@@ -24,6 +24,7 @@ python3 "$here/make_vectors.py" "$data" "$root/pspautotests/tests/cpu/cpu_alu/cp
 "$here/texcachetest"
 "$here/drawenginetest"
 "$here/gpulisttest"
+"$here/keymaptest"
 "$here/indexboundstest"
 "$here/extlibtest"
 "$here/tesscachetest"

@@ -30,6 +30,7 @@
 #include "GPU/Common/GPUStateUtils.h"
 #include "GPU/Common/IndexGenerator.h"
 #include "GPU/Common/ShaderBindings.h"
+#include "GPU/Common/SoftwareTransformCommon.h"
 #include "GPU/Common/SplineCommon.h"
 #include "GPU/Common/TransformedVertex.h"
 #include "GPU/Common/VertexDecoderCommon.h"
@@ -186,6 +187,13 @@ void draw_engine_drawn(draw_engine_t *de);
 /* The software depth buffer, of vertices that are in memory still, or decoded */
 void draw_engine_depth_raw(draw_engine_t *de, GEPrimitiveType prim, int vertexCount);
 void draw_engine_depth_decoded(draw_engine_t *de, GEPrimitiveType prim, int vertexCount);
+/* Whether the flush is drawn with hardware transform, with what that and the clipping make dirty. software: Something
+ * else asks for it not to be. */
+bool draw_engine_choose_transform(draw_engine_t *de, GEPrimitiveType prim, bool software);
+/* Whether all the vertices of the draw have full alpha, after its decode */
+void draw_engine_note_alpha(const draw_engine_t *de);
+/* Software transform of all that is decoded. */
+SoftwareTransformAction draw_engine_transform(draw_engine_t *de, GEPrimitiveType prim, int vertexCount, u16 **inds, bool allowClear, bool allowSeparateAlphaClear, SoftwareTransformResult *result);
 /* How the shader gets at the framebuffer that it blends with */
 FBOTexState draw_engine_read_framebuffer(void);
 

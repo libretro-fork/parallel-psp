@@ -29,31 +29,16 @@ struct GPUClass : public gpu_common_t {
 	u32 CheckGPUFeatures() const { return gpu_hw_features(draw); }
 	void FinishInit() {}
 	void Reapply() {}
-	void EndHostFrame() {
-		// Probably not necessary.
-		if (draw)
-			draw_invalidate(draw);
-	}
+	void EndHostFrame() { gpu_hw_end_frame(this); }
 	// To be called at the end of a renderer's own
 	void DeviceLost() {
-		fbm_device_lost(framebuffers);
-		draw = nullptr;
-		texture_cache_device_lost(textureCache);
+		gpu_hw_device_lost(this);
 		shaderManager_->DeviceLost();
-		draw_engine_device_lost(drawEngine);
 	}
 	// To be called at the start of a renderer's own
 	void DeviceRestore(DrawContext *device) {
-		draw = device;
-		displayResized = true;  // re-check display bounds.
-		renderResized = true;
-		fbm_device_restore(framebuffers, draw);
-		texture_cache_device_restore(textureCache, draw);
-		shaderManager_->DeviceRestore(draw);
-		draw_engine_device_restore(drawEngine, draw);
-
-		gstate_c_set_use_flags(ops->features(this));
-		gpu_hw_update_commands();
+		shaderManager_->DeviceRestore(device);
+		gpu_hw_device_restore(this, device);
 	}
 
 	ShaderManagerCommon *shaderManager_ = nullptr;

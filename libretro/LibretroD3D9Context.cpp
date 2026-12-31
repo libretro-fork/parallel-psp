@@ -33,15 +33,14 @@ void LibretroD3D9Context::CreateDrawContext() {
 	iface_.device->QueryInterface(__uuidof(IDirect3DDevice9Ex), (void **)&deviceEx_);
 	D3DDEVICE_CREATION_PARAMETERS params{};
 	iface_.device->GetCreationParameters(&params);
-	pD3Ddevice9 = iface_.device;
-	pD3DdeviceEx9 = deviceEx_;
+	dxstate_set_device(iface_.device);
 	draw_ = T3DCreateDX9Context(d3d_, d3dEx_, params.AdapterOrdinal, iface_.device, deviceEx_);
 }
 
 void LibretroD3D9Context::LockGPU() {
 	if (live_ && iface_.lock_context(iface_.handle) && draw_) {
 		draw_invalidate(draw_);
-		dxstate.Restore();
+		dxstate_restore();
 	}
 }
 
@@ -119,8 +118,7 @@ void LibretroD3D9Context::DestroyDrawContext() {
 	for (auto &slot : slots_) {
 		FreeSlot(slot);
 	}
-	pD3Ddevice9.Reset();
-	pD3DdeviceEx9.Reset();
+	dxstate_set_device(nullptr);
 	if (deviceEx_) deviceEx_->Release();
 	if (d3dEx_) d3dEx_->Release();
 	if (d3d_) d3d_->Release();

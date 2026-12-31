@@ -240,6 +240,9 @@ void texture_cache_start_frame(texture_cache_t *tc);
 TextureApplyResult texture_cache_apply(texture_cache_t *tc, bool bind);
 /* After that */
 void texture_cache_apply_sampler(texture_cache_t *tc, const TextureApplyResult *result, bool flatZ, bool pixelMapped);
+/* The same for a draw: only if the texture or its parameters are dirty, and used. False if there is nothing to apply a
+ * sampler for. software: with software transform */
+bool texture_cache_apply_dirty(texture_cache_t *tc, bool software, TextureApplyResult *result);
 void texture_cache_load_clut(texture_cache_t *tc, u32 clutAddr, u32 loadBytes);
 
 /* Memory was written: textures that may be there are hashed again at their next use. */

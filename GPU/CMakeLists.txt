@@ -45,31 +45,21 @@ set(GPU_VULKAN
 )
 
 set(GPU_D3D11
-	D3D11/DrawEngineD3D11.cpp
-	D3D11/DrawEngineD3D11.h
-	D3D11/GPU_D3D11.cpp
+	D3D11/DrawEngineD3D11.c
+	D3D11/GPU_D3D11.c
 	D3D11/GPU_D3D11.h
-	D3D11/D3D11Util.cpp
-	D3D11/D3D11Util.h
-	D3D11/ShaderManagerD3D11.cpp
-	D3D11/ShaderManagerD3D11.h
-	D3D11/StateMappingD3D11.cpp
-	D3D11/StateMappingD3D11.h
-	D3D11/TextureCacheD3D11.cpp
-	D3D11/TextureCacheD3D11.h
+	D3D11/ShaderManagerD3D11.c
+	D3D11/StateMappingD3D11.c
+	D3D11/TextureCacheD3D11.c
 )
 
 set(GPU_D3D12
-	D3D12/DrawEngineD3D12.cpp
-	D3D12/DrawEngineD3D12.h
-	D3D12/GPU_D3D12.cpp
+	D3D12/DrawEngineD3D12.c
+	D3D12/GPU_D3D12.c
 	D3D12/GPU_D3D12.h
-	D3D12/PipelineManagerD3D12.cpp
-	D3D12/PipelineManagerD3D12.h
-	D3D12/ShaderManagerD3D12.cpp
-	D3D12/ShaderManagerD3D12.h
-	D3D12/TextureCacheD3D12.cpp
-	D3D12/TextureCacheD3D12.h
+	D3D12/PipelineManagerD3D12.c
+	D3D12/ShaderManagerD3D12.c
+	D3D12/TextureCacheD3D12.c
 	D3D12/psp_d3d12_game.c
 	D3D12/psp_d3d12_game.h
 	D3D12/psp_d3d12_motion.c
@@ -81,11 +71,11 @@ set(GPU_D3D12
 set(GPU_IMPLS ${GPU_GLES} ${GPU_VULKAN})
 if(WIN32)
 	list(APPEND GPU_IMPLS ${GPU_D3D11} ${GPU_D3D12}
-		Directx9/DrawEngineDX9.cpp
-		Directx9/GPU_DX9.cpp
-		Directx9/ShaderManagerDX9.cpp
-		Directx9/StateMappingDX9.cpp
-		Directx9/TextureCacheDX9.cpp)
+		Directx9/DrawEngineDX9.c
+		Directx9/GPU_DX9.c
+		Directx9/ShaderManagerDX9.c
+		Directx9/StateMappingDX9.c
+		Directx9/TextureCacheDX9.c)
 endif()
 
 set(GPU_SOURCES

@@ -94,12 +94,14 @@ jobs:
     - name: Check the software renderer jit
       shell: msys2 {0}
       run: |
-        make -C libretro -f Makefile -j4 platform=win test/softjitabitest test/texdecodetest test/texcachetest test/drawenginetest test/gpulisttest test/gluploadtest test/videomemtest test/indexboundstest test/tesscachetest test/extlibtest test/nettest
+        make -C libretro -f Makefile -j4 platform=win test/softjitabitest test/texdecodetest test/texcachetest test/drawenginetest test/gpulisttest test/keymaptest test/dxstatetest test/gluploadtest test/videomemtest test/indexboundstest test/tesscachetest test/extlibtest test/nettest
         libretro/test/softjitabitest.exe
         libretro/test/texdecodetest.exe
         libretro/test/texcachetest.exe
         libretro/test/drawenginetest.exe
         libretro/test/gpulisttest.exe
+        libretro/test/keymaptest.exe
+        libretro/test/dxstatetest.exe
         libretro/test/gluploadtest.exe
         libretro/test/videomemtest.exe
         libretro/test/nettest.exe
@@ -183,7 +185,7 @@ jobs:
     - name: Install dependencies
       run: |
         sudo apt-get update -y -qq
-        sudo apt-get install -y gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf qemu-user
+        sudo apt-get install -y gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf gcc-mingw-w64-x86-64 qemu-user
 
     - name: Run the checks
       run: |

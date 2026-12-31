@@ -1797,3 +1797,32 @@ void gpu_hw_write_color(gpu_common_t *g, u32 address, int size)
 	if (IsVRAMAddress(address))
 		gpu_hw_memory_copy(g, address, address, size, GPU_COPY_FORCE_SRC_MATCH_MEM);
 }
+
+void gpu_hw_end_frame(gpu_common_t *g)
+{
+	/* Probably not necessary. */
+	if (g->draw)
+		draw_invalidate(g->draw);
+}
+
+void gpu_hw_device_lost(gpu_common_t *g)
+{
+	fbm_device_lost(g->framebuffers);
+	g->draw = NULL;
+	texture_cache_device_lost(g->textureCache);
+	draw_engine_device_lost(g->drawEngine);
+}
+
+void gpu_hw_device_restore(gpu_common_t *g, DrawContext *draw)
+{
+	g->draw = draw;
+	/* Look at the sizes again. */
+	g->displayResized = true;
+	g->renderResized = true;
+	fbm_device_restore(g->framebuffers, draw);
+	texture_cache_device_restore(g->textureCache, draw);
+	draw_engine_device_restore(g->drawEngine, draw);
+
+	gstate_c_set_use_flags(g->ops->features(g));
+	gpu_hw_update_commands();
+}

@@ -45,7 +45,13 @@ bool gpu_hw_shader_cache_path(char *path, size_t size, const char *extension);
 void gpu_hw_begin_frame(gpu_common_t *g);
 void gpu_hw_check_depth_usage(gpu_common_t *g, VirtualFramebuffer *vfb);
 
+/* All that is common to the renderers, except for the shaders: to be called at the end of a renderer's own, and after
+ * its shaders have the new device */
+void gpu_hw_device_lost(gpu_common_t *g);
+void gpu_hw_device_restore(gpu_common_t *g, DrawContext *draw);
+
 /* For gpu_ops_t */
+void gpu_hw_end_frame(gpu_common_t *g);
 void gpu_hw_continue_frame(gpu_common_t *g);
 void gpu_hw_execute(gpu_common_t *g, u32 op, u32 diff);
 void gpu_hw_run(gpu_common_t *g, DisplayList *list);

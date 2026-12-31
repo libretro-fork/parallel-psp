@@ -190,7 +190,7 @@ bool TestD3D9Readback() {
 		DestroyWindow(window);
 		return true;
 	}
-	pD3Ddevice9 = device;
+	dxstate_set_device(device);
 	{
 		std::unique_ptr<DrawContext, void (*)(DrawContext *)> drawOwner(T3DCreateDX9Context(d3d.Get(), nullptr, 0, device.Get(), nullptr), draw_destroy);
 	DrawContext *draw = drawOwner.get();
@@ -229,7 +229,7 @@ bool TestD3D9Readback() {
 			draw_handle_event(draw, DRAW_EVENT_LOST_BACKBUFFER, 0, 0, NULL, NULL);
 		}
 	}
-	pD3Ddevice9 = nullptr;
+	dxstate_set_device(nullptr);
 	device = nullptr;
 	d3d = nullptr;
 	DestroyWindow(window);

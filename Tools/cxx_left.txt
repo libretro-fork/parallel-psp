@@ -1,7 +1,6 @@
 # C++ that is still to become C89. Tools/CheckSource.py --update takes files out.
 Common/GPU/D3D11/thin3d_d3d11.cpp
 Common/GPU/D3D12/thin3d_d3d12.cpp
-Common/GPU/D3D9/D3D9StateCache.cpp
 Common/GPU/D3D9/thin3d_d3d9.cpp
 Common/GPU/OpenGL/GLFrameData.cpp
 Common/GPU/OpenGL/GLMemory.cpp
@@ -48,22 +47,6 @@ Core/MIPS/RiscV/RiscVRegCache.cpp
 GPU/Common/Ktx2.cpp
 GPU/Common/VertexDecoderLoongArch64.cpp
 GPU/Common/VertexDecoderRiscV.cpp
-GPU/D3D11/D3D11Util.cpp
-GPU/D3D11/DrawEngineD3D11.cpp
-GPU/D3D11/GPU_D3D11.cpp
-GPU/D3D11/ShaderManagerD3D11.cpp
-GPU/D3D11/StateMappingD3D11.cpp
-GPU/D3D11/TextureCacheD3D11.cpp
-GPU/D3D12/DrawEngineD3D12.cpp
-GPU/D3D12/GPU_D3D12.cpp
-GPU/D3D12/PipelineManagerD3D12.cpp
-GPU/D3D12/ShaderManagerD3D12.cpp
-GPU/D3D12/TextureCacheD3D12.cpp
-GPU/Directx9/DrawEngineDX9.cpp
-GPU/Directx9/GPU_DX9.cpp
-GPU/Directx9/ShaderManagerDX9.cpp
-GPU/Directx9/StateMappingDX9.cpp
-GPU/Directx9/TextureCacheDX9.cpp
 GPU/GLES/DrawEngineGLES.cpp
 GPU/GLES/FragmentTestCacheGLES.cpp
 GPU/GLES/GPU_GLES.cpp

@@ -3313,3 +3313,19 @@ void texture_cache_load_level(texture_cache_t *tc, TexCacheEntry *entry, u8 *dat
 		flags |= TEX_DECODE_EXPAND32;
 	texture_cache_decode_scaled(tc, entry, data, stride, srcLevel, plan->scaleFactor, flags);
 }
+
+bool texture_cache_apply_dirty(texture_cache_t *tc, bool software, TextureApplyResult *result)
+{
+	if (gstate_c_is_dirty(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS) && !gstate_is_mode_clear() && gstate_is_texture_map_enabled())
+	{
+		gstate_c_clean(DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
+		if (software)
+			gstate_c.dstSquared = false;
+		*result = texture_cache_apply(tc, true);
+		return true;
+	}
+	/* This catches the case of clearing a texture. (#10957) */
+	if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000))
+		gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
+	return false;
+}

@@ -2,7 +2,7 @@ if(WIN32)
 	set(CommonD3D9
 		GPU/D3D9/D3D9ShaderCode.c
 		GPU/D3D9/D3D9ShaderCode.h
-		GPU/D3D9/D3D9StateCache.cpp
+		GPU/D3D9/D3D9StateCache.c
 		GPU/D3D9/D3DCompilerLoader.c
 		GPU/D3D9/thin3d_d3d9.cpp)
 	set(CommonD3D
@@ -42,6 +42,8 @@ add_library(Common STATIC
 	Serialize/Serializer.c
 	Serialize/Serializer.h
 	Data/Collections/Hashmaps.h
+	Data/Collections/KeyMap.c
+	Data/Collections/KeyMap.h
 	Data/Collections/TinySet.h
 	Data/Collections/FastVec.h
 	Data/Color/RGBAUtil.c

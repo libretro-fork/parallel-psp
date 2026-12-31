@@ -154,18 +154,18 @@ struct D3D9DepthStencilState : DrawClass<D3D9DepthStencilState, StateObject> {
 	D3DCMPFUNC stencilCompareOp;
 
 	void Apply(LPDIRECT3DDEVICE9 device, uint8_t stencilRef, uint8_t stencilWriteMask, uint8_t stencilCompareMask) {
-		dxstate.depthTest.set(depthTestEnabled);
+		dxstate_render(D3DRS_ZENABLE, depthTestEnabled);
 		if (depthTestEnabled) {
-			dxstate.depthWrite.set(depthWriteEnabled);
-			dxstate.depthFunc.set(depthCompare);
+			dxstate_render(D3DRS_ZWRITEENABLE, depthWriteEnabled);
+			dxstate_render(D3DRS_ZFUNC, depthCompare);
 		}
-		dxstate.stencilTest.set(stencilEnabled);
+		dxstate_render(D3DRS_STENCILENABLE, stencilEnabled);
 		if (stencilEnabled) {
-			dxstate.stencilOp.set(stencilFail, stencilZFail, stencilPass);
-			dxstate.stencilFunc.set(stencilCompareOp);
-			dxstate.stencilRef.set(stencilRef);
-			dxstate.stencilCompareMask.set(stencilCompareMask);
-			dxstate.stencilWriteMask.set(stencilWriteMask);
+			dxstate_stencil_op(stencilFail, stencilZFail, stencilPass);
+			dxstate_render(D3DRS_STENCILFUNC, stencilCompareOp);
+			dxstate_render(D3DRS_STENCILREF, stencilRef);
+			dxstate_render(D3DRS_STENCILMASK, stencilCompareMask);
+			dxstate_render(D3DRS_STENCILWRITEMASK, stencilWriteMask);
 		}
 	}
 };
@@ -177,10 +177,10 @@ struct D3D9BlendState : DrawClass<D3D9BlendState, StateObject> {
 	uint32_t colorMask;
 
 	void Apply(LPDIRECT3DDEVICE9 device) {
-		dxstate.blend.set(enabled);
-		dxstate.blendFunc.set(srcCol, dstCol, srcAlpha, dstAlpha);
-		dxstate.blendEquation.set(eqCol, eqAlpha);
-		dxstate.colorMask.set(colorMask);
+		dxstate_render(D3DRS_ALPHABLENDENABLE, enabled);
+		dxstate_blend_func(srcCol, dstCol, srcAlpha, dstAlpha);
+		dxstate_blend_op(eqCol, eqAlpha);
+		dxstate_render(D3DRS_COLORWRITEENABLE, colorMask);
 	}
 };
 
@@ -190,17 +190,17 @@ struct D3D9SamplerState : DrawClass<D3D9SamplerState, DrawSampler> {
 
 	void Apply(LPDIRECT3DDEVICE9 device, int index) {
 		if (index == 0) {
-			dxstate.texAddressU.set(wrapS);
-			dxstate.texAddressV.set(wrapT);
-			dxstate.texMagFilter.set(magFilt);
-			dxstate.texMinFilter.set(minFilt);
-			dxstate.texMipFilter.set(mipFilt);
+			dxstate_sampler(D3DSAMP_ADDRESSU, wrapS);
+			dxstate_sampler(D3DSAMP_ADDRESSV, wrapT);
+			dxstate_sampler(D3DSAMP_MAGFILTER, magFilt);
+			dxstate_sampler(D3DSAMP_MINFILTER, minFilt);
+			dxstate_sampler(D3DSAMP_MIPFILTER, mipFilt);
 		} else {
-			pD3Ddevice9->SetSamplerState(index, D3DSAMP_ADDRESSU, wrapS);
-			pD3Ddevice9->SetSamplerState(index, D3DSAMP_ADDRESSV, wrapT);
-			pD3Ddevice9->SetSamplerState(index, D3DSAMP_MAGFILTER, magFilt);
-			pD3Ddevice9->SetSamplerState(index, D3DSAMP_MINFILTER, minFilt);
-			pD3Ddevice9->SetSamplerState(index, D3DSAMP_MIPFILTER, mipFilt);
+			device->SetSamplerState(index, D3DSAMP_ADDRESSU, wrapS);
+			device->SetSamplerState(index, D3DSAMP_ADDRESSV, wrapT);
+			device->SetSamplerState(index, D3DSAMP_MAGFILTER, magFilt);
+			device->SetSamplerState(index, D3DSAMP_MINFILTER, minFilt);
+			device->SetSamplerState(index, D3DSAMP_MIPFILTER, mipFilt);
 		}
 	}
 };
@@ -763,7 +763,7 @@ D3D9Context::D3D9Context(IDirect3D9 *d3d, IDirect3D9Ex *d3dEx, int adapterId, ID
 
 	shader_language_init(&shaderLanguageDesc, D3D9_TOKENS);
 
-	dxstate.Restore();
+	dxstate_restore();
 }
 
 D3D9Context::~D3D9Context() {
@@ -1000,10 +1000,10 @@ void D3D9Pipeline::Apply(LPDIRECT3DDEVICE9 device, uint8_t stencilRef, uint8_t s
 	pshader->Apply(device);
 	blend->Apply(device);
 	depthStencil->Apply(device, stencilRef, stencilWriteMask, stencilCompareMask);
-	dxstate.cullMode.set(D3DCULL_NONE);
-	dxstate.scissorTest.enable();
+	dxstate_render(D3DRS_CULLMODE, D3DCULL_NONE);
+	dxstate_render(D3DRS_SCISSORTESTENABLE, TRUE);
 	// Force user clipping off.
-	dxstate.clipPlaneEnable.set(0);
+	dxstate_render(D3DRS_CLIPPLANEENABLE, 0);
 }
 
 void D3D9Context::ApplyDynamicState() {
@@ -1055,8 +1055,8 @@ void D3D9Context::Clear(int aspects, uint32_t colorval, float depthVal, int sten
 }
 
 void D3D9Context::SetScissorRect(int left, int top, int width, int height) {
-	dxstate.scissorRect.set(left, top, left + width, top + height);
-	dxstate.scissorTest.set(true);
+	dxstate_scissor(left, top, left + width, top + height);
+	dxstate_render(D3DRS_SCISSORTESTENABLE, true);
 }
 
 void D3D9Context::SetViewport(const DrawViewport &viewport) {
@@ -1064,7 +1064,7 @@ void D3D9Context::SetViewport(const DrawViewport &viewport) {
 	int y = (int)viewport.TopLeftY;
 	int w = (int)viewport.Width;
 	int h = (int)viewport.Height;
-	dxstate.viewport.set(x, y, w, h, viewport.MinDepth, viewport.MaxDepth);
+	dxstate_viewport(x, y, w, h, viewport.MinDepth, viewport.MaxDepth);
 	const float screen[4] = { -1.0f - 1.0f / (float)w, -1.0f - 1.0f / (float)h, 0.0f, 0.0f };
 	device_->SetVertexShaderConstantF(D3D9SC_VS_SCREEN, screen, 1);
 }
@@ -1154,14 +1154,11 @@ void D3D9Context::BindFramebufferAsRenderTarget(DrawFramebuffer *fbo, const Rend
 		clearFlags |= D3DCLEAR_STENCIL;
 	}
 	if (clearFlags) {
-		dxstate.scissorTest.force(false);
+		dxstate_no_scissor();
 		device_->Clear(0, nullptr, clearFlags, (D3DCOLOR)SwapRB(rp.clearColor), rp.clearDepth, rp.clearStencil);
-		dxstate.scissorRect.restore();
 	}
 
-	dxstate.scissorRect.restore();
-	dxstate.scissorTest.restore();
-	dxstate.viewport.restore();
+	dxstate_restore_target();
 
 	if (invalidationCallback_) {
 		invalidationCallback_(invalidationUser_, INVALIDATE_RENDER_PASS_STATE);

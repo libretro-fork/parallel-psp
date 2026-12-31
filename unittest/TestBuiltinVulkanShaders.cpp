@@ -107,7 +107,7 @@ bool TestBuiltinTextureShaders() {
 	return true;
 }
 
-static bool CheckDepalDefaults(const std::vector<uint32_t> &words, const DepalConfig &config) {
+static bool CheckDepalDefaults(const std::vector<uint32_t> &words, uint32_t shader) {
 	std::map<uint32_t, uint32_t> ids, literals;
 	for (size_t pos = 5; pos < words.size();) {
 		uint32_t count = words[pos] >> 16, opcode = words[pos] & 0xffff;
@@ -116,15 +116,10 @@ static bool CheckDepalDefaults(const std::vector<uint32_t> &words, const DepalCo
 		if (opcode == 50 && count == 4) literals[words[pos + 2]] = words[pos + 3];
 		pos += count;
 	}
-	float offset = (float)(std::round(((double)config.startPos + 0.5) / 512.0 * 1000000.0) / 1000000.0);
-	uint32_t offsetBits;
-	memcpy(&offsetBits, &offset, sizeof(offsetBits));
-	uint32_t expected[] = {(uint32_t)config.bufferFormat, (uint32_t)config.textureFormat,
-		(uint32_t)config.smoothedDepal, config.shift, config.mask, config.startPos, config.depthUpperBits, offsetBits};
-	EXPECT_TRUE(ids.size() == 8);
+	EXPECT_TRUE(ids.size() == 1);
 	for (const auto &entry : ids) {
-		EXPECT_TRUE(entry.second >= 100 && entry.second < 108);
-		EXPECT_TRUE(literals.count(entry.first) == 1 && literals.at(entry.first) == expected[entry.second - 100]);
+		EXPECT_TRUE(entry.second == 100);
+		EXPECT_TRUE(literals.count(entry.first) == 1 && literals.at(entry.first) == shader);
 	}
 	return true;
 }
@@ -135,24 +130,15 @@ bool TestBuiltinDepalShaders() {
 	char source[16384];
 	std::string goodSource;
 	for (int stereo = 0; stereo < 2; ++stereo) {
-		for (int format = GE_FORMAT_565; format <= GE_FORMAT_CLUT8; ++format) {
-			for (uint32_t shift : {0u, 1u, 5u, 8u, 15u, 16u, 24u, 31u}) {
-				DepalConfig config{};
-				config.bufferFormat = (GEBufferFormat)format;
-				config.textureFormat = format == GE_FORMAT_5551 ? GE_TFMT_CLUT8 : GE_TFMT_CLUT32;
-				config.mask = shift & 1 ? 0x1f : 0xff;
-				config.shift = shift;
-				config.startPos = (shift % 32) * 16;
-				config.depthUpperBits = shift & 1 ? 2 : 6;
-				shader_writer_t writer;
-				shader_writer_init(&writer, source, &language, SHADER_STAGE_FRAGMENT, nullptr, 0, stereo ? SHADER_WRITER_FS_AUTO_STEREO : 0);
-				GenerateDepalFs(&writer, &config);
-				RET(CheckBuiltin(VK_SHADER_STAGE_FRAGMENT_BIT, source));
-				std::vector<uint32_t> words;
-				EXPECT_TRUE(LookupBuiltinVulkanShader(VK_SHADER_STAGE_FRAGMENT_BIT, source, words));
-				RET(CheckDepalDefaults(words, config));
-				goodSource = source;
-			}
+		for (uint32_t shader = 0; shader < DEPAL_SHADERS; ++shader) {
+			shader_writer_t writer;
+			shader_writer_init(&writer, source, &language, SHADER_STAGE_FRAGMENT, nullptr, 0, stereo ? SHADER_WRITER_FS_AUTO_STEREO : 0);
+			GenerateDepalFs(&writer, (DepalShader)shader);
+			RET(CheckBuiltin(VK_SHADER_STAGE_FRAGMENT_BIT, source));
+			std::vector<uint32_t> words;
+			EXPECT_TRUE(LookupBuiltinVulkanShader(VK_SHADER_STAGE_FRAGMENT_BIT, source, words));
+			RET(CheckDepalDefaults(words, shader));
+			goodSource = source;
 		}
 	}
 	std::vector<uint32_t> sentinel{0x12345678};

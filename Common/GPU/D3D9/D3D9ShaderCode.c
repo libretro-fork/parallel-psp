@@ -1223,7 +1223,6 @@ bool d3d9sc_vertex(d3d9sc_code_t *code, enum d3d9sc_model model, const d3d9sc_ve
 typedef struct sc_line
 {
 	char word[32];
-	char channel;             /* of a first argument that is a letter */
 	float argument[SC_MAX_ARGUMENTS];
 	unsigned arguments;
 } sc_line_t;
@@ -1236,11 +1235,6 @@ static bool sc_parse(sc_line_t *l, const char *line)
 		return false;
 	memcpy(l->word, line, n);
 	line += n;
-	if (line[0] == ' ' && line[1] >= 'a' && line[1] <= 'z')
-	{
-		l->channel = line[1];
-		line      += 2;
-	}
 	while (*line == ' ')
 	{
 		char *end;
@@ -1574,34 +1568,34 @@ static void sc_utility_pixel(sc_writer_t *w, const sc_line_t *l)
 		sc_op2(w, SC_MUL, SC_RD(0, SC_MXYZW), SC_X(r0), sc_lit(w, 65535.0f));
 		sc_unpack16(w, SC_FORMAT_565);
 	}
-	else if (!strcmp(word, "depal") && l->arguments == 4)
+	else if (!strcmp(word, "depal") || !strcmp(word, "depal_modulo"))
 	{
-		/* a color's channel, as the place in the palette it stands for */
-		const unsigned channel = l->channel == 'r' ? 0 : l->channel == 'g' ? 1 : l->channel == 'b' ? 2 : 3;
+		/* a color's channel, which c2 has a 1 for, as the place in the palette it stands for: c3 has what to
+		 * multiply by, before and after the whole part goes, and what to add */
 		sc_declare_sampler(w, 1, false);
 		sc_sample(w, 0, at, 0, false);
-		at = SC_SWZ(r0, SC_ALL_OF(channel));
-		if (l->argument[1] != 0.0f)
+		sc_op2(w, SC_DP4, SC_RD(1, SC_MX), r0, SC_C(2));
+		if (!strcmp(word, "depal_modulo"))
 		{
-			sc_op2(w, SC_MUL, SC_RD(1, SC_MX), at, sc_lit(w, l->argument[0] / l->argument[1]));
+			sc_op2(w, SC_MUL, SC_RD(1, SC_MX), SC_X(r1), SC_X(SC_C(3)));
 			sc_op1(w, SC_FRC, SC_RD(1, SC_MX), SC_X(r1));
-			sc_op3(w, SC_MAD, SC_RD(0, SC_MX), SC_X(r1), sc_lit(w, l->argument[1] * l->argument[2]), sc_lit(w, l->argument[3]));
+			sc_op3(w, SC_MAD, SC_RD(0, SC_MX), SC_X(r1), SC_Z(SC_C(3)), SC_W(SC_C(3)));
 		}
 		else
-			sc_op3(w, SC_MAD, SC_RD(0, SC_MX), at, sc_lit(w, l->argument[0] * l->argument[2]), sc_lit(w, l->argument[3]));
+			sc_op3(w, SC_MAD, SC_RD(0, SC_MX), SC_X(r1), SC_X(SC_C(3)), SC_W(SC_C(3)));
 		sc_op1(w, SC_MOV, SC_RD(0, SC_MY), sc_lit(w, 0.0f));
 		sc_sample(w, 0, r0, 1, false);
 	}
-	else if (!strcmp(word, "depal_5551_clut8") && l->arguments == 2)
+	else if (!strcmp(word, "depal_5551_clut8"))
 	{
-		/* the upper byte of it, but for green's two bits */
+		/* the upper byte of it, but for green's two bits; c3 as above */
 		sc_declare_sampler(w, 1, false);
 		sc_sample(w, 0, at, 0, false);
 		sc_floor(w, SC_RD(1, SC_MX), SC_W(r0), SC_RD(1, SC_MY), SC_Y(r1));
 		sc_op2(w, SC_MUL, SC_RD(1, SC_MX), SC_X(r1), sc_lit(w, 128.0f));
 		sc_op3(w, SC_MAD, SC_RD(1, SC_MX), SC_Z(r0), sc_lit(w, 64.0f), SC_X(r1));
 		sc_floor(w, SC_RD(1, SC_MX), SC_X(r1), SC_RD(1, SC_MY), SC_Y(r1));
-		sc_op3(w, SC_MAD, SC_RD(0, SC_MX), SC_X(r1), sc_lit(w, l->argument[0]), sc_lit(w, l->argument[1]));
+		sc_op3(w, SC_MAD, SC_RD(0, SC_MX), SC_X(r1), SC_Z(SC_C(3)), SC_W(SC_C(3)));
 		sc_op1(w, SC_MOV, SC_RD(0, SC_MY), sc_lit(w, 0.0f));
 		sc_sample(w, 0, r0, 1, false);
 	}

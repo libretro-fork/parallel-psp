@@ -79,6 +79,20 @@ static VirtualFramebuffer *set_framebuffer(texture_cache_t *tc, const AttachCand
 static void poll_replacement(texture_cache_t *tc, TexCacheEntry *entry, int *w, int *h, int *d);
 static void convert_colors(void *dstBuf, const void *srcBuf, GETextureFormat fmt, int numPixels);
 static bool decode_indexed(texture_cache_t *tc, u8 *out, int outPitch, int w, int h, int level, const u8 *texptr, int bytesPerIndex, int bufw, bool reverseColors, bool expandTo32Bit);
+static const Draw2DPipeline *palette_pipeline(texture_cache_t *tc, GETextureFormat texFormat, GEBufferFormat bufferFormat, bool smoothed, u32 depthUpperBits)
+{
+	DepalConfig config;
+
+	config.startPos = gstate_clut_index_start_pos();
+	config.shift = gstate_clut_index_shift();
+	config.mask = gstate_clut_index_mask();
+	config.bufferFormat = bufferFormat;
+	config.textureFormat = texFormat;
+	config.smoothedDepal = smoothed;
+	config.depthUpperBits = depthUpperBits;
+	return draw2d_palette_pipeline(tc->draw2D, &config);
+}
+
 static void apply_framebuffer(texture_cache_t *tc, VirtualFramebuffer *framebuffer, GETextureFormat texFormat, RasterChannel channel);
 static void apply_gpu_clut(texture_cache_t *tc, const TexCacheEntry *entry);
 
@@ -275,7 +289,6 @@ void texture_cache_init(texture_cache_t *tc, DrawContext *draw, draw2d_t *draw2D
 	tc->draw = draw;
 	tc->draw2D = draw2D;
 	tc->replacer = texture_replacer_new(replacement_formats(draw));
-	tc->depalShaders.draw2d = draw2D;
 	tc->clutTextures.draw = draw;
 	tc->decimationCounter = TEXCACHE_DECIMATION_INTERVAL;
 	tc->clutLastFormat = 0xFFFFFFFF;
@@ -296,7 +309,6 @@ void texture_cache_free(texture_cache_t *tc)
 	size_t i;
 
 	clut_cache_clear(&tc->clutTextures);
-	depal_shaders_clear(&tc->depalShaders);
 	FreeAlignedMemory(tc->clutBufRaw);
 	FreeAlignedMemory(tc->unswizzled.data);
 	FreeAlignedMemory(tc->unscaled.data);
@@ -2611,7 +2623,6 @@ static bool clut_is_solid(const texture_cache_t *tc, GEPaletteFormat format)
 static void apply_framebuffer(texture_cache_t *tc, VirtualFramebuffer *framebuffer, GETextureFormat texFormat, RasterChannel channel)
 {
 	const Draw2DPipeline *textureShader = NULL;
-	const uint32_t clutMode = gstate.clutformat & 0xFFFFFF;
 
 	const bool depth = channel == RASTER_DEPTH;
 	const GEBufferFormat fbFormat = depth ? GE_FORMAT_DEPTH16 : framebuffer->fb_format;
@@ -2706,7 +2717,7 @@ static void apply_framebuffer(texture_cache_t *tc, VirtualFramebuffer *framebuff
 
 		depthUpperBits = (depth && framebuffer->fb_format == GE_FORMAT_8888) ? ((gstate_texture_address(0) & 0x600000) >> 20) : 0;
 
-		textureShader = depal_shaders_get(&tc->depalShaders, clutMode, texFormat, fbFormat, smoothedDepal, depthUpperBits);
+		textureShader = palette_pipeline(tc, texFormat, fbFormat, smoothedDepal, depthUpperBits);
 		gstate_c_set_shader_depal(SHADER_DEPAL_OFF, GE_FORMAT_565);
 	}
 
@@ -2767,8 +2778,8 @@ static void apply_framebuffer(texture_cache_t *tc, VirtualFramebuffer *framebuff
 			draw_bind_texture(tc->draw, 1, clutTexture ? clutTexture->texture : NULL);
 		else
 			draw_bind_framebuffer_texture(tc->draw, tc->dynamicClutFbo, 1, DRAW_ASPECT_COLOR, 0);
-		nearest = depal_shaders_sampler(&tc->depalShaders, false);
-		clutSampler = depal_shaders_sampler(&tc->depalShaders, smoothedDepal);
+		nearest = tc->draw2D->nearest;
+		clutSampler = smoothedDepal ? tc->draw2D->linear : tc->draw2D->nearest;
 		draw_bind_sampler(tc->draw, 0, nearest);
 		draw_bind_sampler(tc->draw, 1, clutSampler);
 
@@ -2808,7 +2819,6 @@ static void apply_framebuffer(texture_cache_t *tc, VirtualFramebuffer *framebuff
 /* Applies depal to a normal (non-framebuffer) texture, pre-decoded to CLUT8 format. */
 static void apply_gpu_clut(texture_cache_t *tc, const TexCacheEntry *entry)
 {
-	uint32_t clutMode = gstate.clutformat & 0xFFFFFF;
 	GEPaletteFormat clutFormat;
 	GEBufferFormat expectedCLUTBufferFormat;
 	float scaleFactorX;
@@ -2847,7 +2857,9 @@ static void apply_gpu_clut(texture_cache_t *tc, const TexCacheEntry *entry)
 	fbm_blit_raster(tc->framebuffers,
 		tc->dynamicClutTemp, 0.0f, 0.0f, 512.0f, 1.0f, tc->dynamicClutFbo, 0.0f, 0.0f, scaleFactorX * 512.0f, 1.0f, false, 1.0f, reinterpret, "reinterpret_clut");
 
-	textureShader = depal_shaders_get(&tc->depalShaders, clutMode, GE_TFMT_CLUT8, GE_FORMAT_CLUT8, false, 0);
+	textureShader = palette_pipeline(tc, GE_TFMT_CLUT8, GE_FORMAT_CLUT8, false, 0);
+	if (!textureShader)
+		return;
 	gstate_c_set_shader_depal(SHADER_DEPAL_OFF, GE_FORMAT_565);
 
 	texWidth = gstate_texture_width(0);
@@ -2891,8 +2903,8 @@ static void apply_gpu_clut(texture_cache_t *tc, const TexCacheEntry *entry)
 
 	draw_bind_native_texture(tc->draw, 0, tc->ops->native_view(tc, entry));
 	draw_bind_framebuffer_texture(tc->draw, tc->dynamicClutFbo, 1, DRAW_ASPECT_COLOR, 0);
-	nearest = depal_shaders_sampler(&tc->depalShaders, false);
-	clutSampler = depal_shaders_sampler(&tc->depalShaders, false);
+	nearest = tc->draw2D->nearest;
+	clutSampler = tc->draw2D->nearest;
 	draw_bind_sampler(tc->draw, 0, nearest);
 	draw_bind_sampler(tc->draw, 1, clutSampler);
 
@@ -2940,7 +2952,6 @@ void texture_cache_clear(texture_cache_t *tc, bool reuse)
 {
 	size_t i;
 
-	depal_shaders_clear(&tc->depalShaders);
 	for (i = 0; i < RBUF_LEN(tc->cache); i++)
 		drop_entry(tc, tc->cache[i].entry, reuse);
 	for (i = 0; i < RBUF_LEN(tc->second); i++)

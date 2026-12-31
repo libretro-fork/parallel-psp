@@ -20,6 +20,7 @@
 /* Copies, conversions and scaling of framebuffers and textures by drawing them */
 
 #include "Common/GPU/thin3d.h"
+#include "GPU/Common/DepalettizeShaderCommon.h"
 #include "GPU/Common/Draw2DShaders.h"
 
 #ifdef __cplusplus
@@ -59,6 +60,8 @@ typedef struct draw2d {
 	DrawShader *vs;
 	Draw2DPipeline pipelines[DRAW2D_SHADERS];
 	Draw2DPipeline reinterpret[4][4];  /* from, to */
+	Draw2DPipeline palette[DEPAL_SHADERS];
+	DepalUniforms paletteUniforms;     /* of the last that was asked for */
 } draw2d_t;
 
 /* draw is NULL when the device is lost: everything goes. */
@@ -72,6 +75,10 @@ bool draw2d_create_pipeline(draw2d_t *d2d, Draw2DPipeline *pipeline, draw2d_gene
 const Draw2DPipeline *draw2d_pipeline(draw2d_t *d2d, Draw2DShader shader);
 /* Reads one format as another. The destination is to be scaled as told. */
 const Draw2DPipeline *draw2d_reinterpret_pipeline(draw2d_t *d2d, GEBufferFormat from, GEBufferFormat to, float *scaleFactorX);
+
+/* Looks a format up in a palette, which is to be bound as the second texture. The next draw has to be with it.
+ * Never made here: NULL if it couldn't be */
+const Draw2DPipeline *draw2d_palette_pipeline(draw2d_t *d2d, const DepalConfig *config);
 
 /* tex is NULL if a source is bound already, which then is texW by texH. */
 void draw2d_strip(draw2d_t *d2d, DrawTexture *tex, const Draw2DVertex *vertices, int count, bool linear, const Draw2DPipeline *pipeline, float texW, float texH, int scaleFactor);

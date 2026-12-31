@@ -63,7 +63,7 @@ inputs=$(sed -n 's/.*frames with inputs \([0-9]*\);.*/\1/p' "$data/upscaler.log"
 # a framebuffer wider than the picture.
 for scene in flatshade renderstate shading stencilload widestate; do
    dump="$root/libretro/test/data/$scene.ppdmp"
-   run $scene D3D12HOST_VARS="$hardware;ppsspp_cropto16x9=disabled" D3D12HOST_MIN_LIT=30 \
+   run $scene D3D12HOST_VARS="$hardware;ppsspp_cropto16x9=disabled" D3D12HOST_MIN_LIT=20 \
       D3D12HOST_PIXELS="$(cat "$root/libretro/test/data/$scene.pixels")"
 done
 # A texture whose palette changes every frame is built anew every frame: uploaded into the

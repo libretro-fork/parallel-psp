@@ -19,7 +19,6 @@
 #include <stdlib.h>
 
 #include "Common/Data/Convert/ColorConv.h"
-#include "GPU/Common/DepalettizeShaderCommon.h"
 #include "GPU/Common/TextureShaderCommon.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUState.h"
@@ -150,80 +149,4 @@ void clut_cache_set_device(clut_cache_t *cache, DrawContext *draw)
 	if (!draw)
 		clut_cache_clear(cache);
 	cache->draw = draw;
-}
-
-static void generate_depal(const void *user, shader_writer_t *writer, Draw2DPipelineInfo *info)
-{
-	static const SamplerDef samplers[2] =
-	{
-		{ 0, "tex", true },
-		{ 1, "pal", false }
-	};
-	const DepalConfig *config = (const DepalConfig *)user;
-
-	GenerateDepalFs(writer, config);
-	info->tag = "depal";
-	info->readChannel = config->bufferFormat == GE_FORMAT_DEPTH16 ? RASTER_DEPTH : RASTER_COLOR;
-	info->writeChannel = RASTER_COLOR;
-	info->samplers = samplers;
-	info->numSamplers = 2;
-}
-
-const Draw2DPipeline *depal_shaders_get(depal_shaders_t *cache, u32 clutMode, GETextureFormat textureFormat, GEBufferFormat bufferFormat, bool smoothed, u32 depthUpperBits)
-{
-	const u64 id = ((u64)smoothed << 63) | ((u64)depthUpperBits << 32) | (clutMode & 0xFFFFFF) | ((u32)textureFormat << 24) | ((u32)bufferFormat << 28);
-	depal_shader_t *shader;
-	DepalConfig config;
-	int i;
-
-	for (i = 0; i < cache->count; i++)
-	{
-		shader = &cache->shaders[i];
-		if (shader->id == id)
-			return shader->pipeline->pipeline ? shader->pipeline : NULL;
-	}
-	if (!grow((void **)&cache->shaders, cache->count, &cache->capacity, sizeof(depal_shader_t)))
-		return NULL;
-	shader = &cache->shaders[cache->count];
-	shader->id = id;
-	shader->pipeline = (Draw2DPipeline *)calloc(1, sizeof(Draw2DPipeline));
-	if (!shader->pipeline)
-		return NULL;
-	cache->count++;
-
-	config.clutFormat = gstate_clut_palette_format();
-	config.startPos = gstate_clut_index_start_pos();
-	config.shift = gstate_clut_index_shift();
-	config.mask = gstate_clut_index_mask();
-	config.bufferFormat = bufferFormat;
-	config.textureFormat = textureFormat;
-	config.smoothedDepal = smoothed;
-	config.depthUpperBits = depthUpperBits;
-	return draw2d_create_pipeline(cache->draw2d, shader->pipeline, generate_depal, &config) ? shader->pipeline : NULL;
-}
-
-DrawSampler *depal_shaders_sampler(depal_shaders_t *cache, bool linear)
-{
-	DrawSampler **sampler = linear ? &cache->linear : &cache->nearest;
-
-	if (!*sampler)
-		*sampler = draw_create_simple_sampler(cache->draw2d->draw, linear ? DRAW_FILTER_LINEAR : DRAW_FILTER_NEAREST);
-	return *sampler;
-}
-
-void depal_shaders_clear(depal_shaders_t *cache)
-{
-	int i;
-
-	for (i = 0; i < cache->count; i++)
-	{
-		draw_drop(cache->shaders[i].pipeline->pipeline);
-		free(cache->shaders[i].pipeline);
-	}
-	free(cache->shaders);
-	cache->shaders = NULL;
-	cache->count = 0;
-	cache->capacity = 0;
-	draw_drop(cache->nearest);
-	draw_drop(cache->linear);
 }

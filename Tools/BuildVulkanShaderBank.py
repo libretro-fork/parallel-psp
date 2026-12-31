@@ -90,7 +90,6 @@ int main(int argc, char **argv)
 	static const char * const multiview = "#extension GL_EXT_multiview : enable";
 	shader_writer_t w;
 	Draw2DPipelineInfo info;
-	DepalConfig config;
 	int i, j, stereo, variant;
 
 	if (argc != 2)
@@ -162,7 +161,6 @@ int main(int argc, char **argv)
 	begin(&w, SHADER_STAGE_VERTEX, 0);
 	GenerateDraw2DVS(&w);
 	emit(code, "draw2d.vert");
-	memset(&config, 0, sizeof(config));
 	for (stereo = 0; stereo < 2; stereo++)
 	{
 		for (i = 0; i < 6; i++)
@@ -172,7 +170,7 @@ int main(int argc, char **argv)
 			emit(code, "draw2d_%d_%d.frag", i, stereo);
 		}
 		begin(&w, SHADER_STAGE_FRAGMENT, stereo);
-		GenerateDepalFs(&w, &config);
+		GenerateDepalFs(&w, DEPAL_565);
 		emit(code, "depal_%d.frag", stereo);
 	}
 	return 0;

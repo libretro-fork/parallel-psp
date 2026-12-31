@@ -184,7 +184,6 @@ typedef struct texture_cache {
 	framebuffer_manager_t *framebuffers;
 	texture_replacer_t *replacer;
 	texture_scaler_t scaler;
-	depal_shaders_t depalShaders;
 	clut_cache_t clutTextures;
 
 	/* Both are sorted by their keys, and of array/rbuf.h. */

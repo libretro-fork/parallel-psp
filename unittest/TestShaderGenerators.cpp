@@ -334,30 +334,23 @@ bool TestDepalShaders() {
 		shader_language_init(&desc, languages[k]);
 		std::string errorMessage;
 
-		// TODO: Try some different configurations of the fragment shader.
-		// But first just try one.
-		DepalConfig config{};
-		config.clutFormat = GE_CMODE_16BIT_ABGR4444;
-		config.shift = 8;
-		config.startPos = 64;
-		config.mask = 0xFF;
-		config.bufferFormat = GE_FORMAT_8888;
-		config.textureFormat = GE_TFMT_CLUT32;
-		config.depthUpperBits = 0;
-
-		shader_writer_t writer;
-		shader_writer_init(&writer, buffer, &desc, SHADER_STAGE_FRAGMENT, nullptr, 0, 0);
-		GenerateDepalFs(&writer, &config);
-		if (strlen(buffer) >= 8192) {
-			printf("Depal shader exceeded buffer:\n\n%s\n", LineNumberString(buffer).c_str());
-			delete[] buffer;
-			return false;
-		}
-		if (!TestCompileShader(buffer, languages[k], SHADER_STAGE_FRAGMENT, &errorMessage)) {
-			printf("Error compiling depal shader:\n\n%s\n\n%s\n", LineNumberString(buffer).c_str(), errorMessage.c_str());
-			delete[] buffer;
-			return false;
-		} else {
+		for (int i = 0; i < DEPAL_SHADERS; i++) {
+			if (!depal_shader_exists(languages[k], (DepalShader)i)) {
+				continue;
+			}
+			shader_writer_t writer;
+			shader_writer_init(&writer, buffer, &desc, SHADER_STAGE_FRAGMENT, nullptr, 0, 0);
+			GenerateDepalFs(&writer, (DepalShader)i);
+			if (strlen(buffer) >= 8192) {
+				printf("Depal shader %d exceeded buffer:\n\n%s\n", i, LineNumberString(buffer).c_str());
+				delete[] buffer;
+				return false;
+			}
+			if (!TestCompileShader(buffer, languages[k], SHADER_STAGE_FRAGMENT, &errorMessage)) {
+				printf("Error compiling depal shader %d:\n\n%s\n\n%s\n", i, LineNumberString(buffer).c_str(), errorMessage.c_str());
+				delete[] buffer;
+				return false;
+			}
 			if (g_testLog) {
 				printf("===\n%s\n===\n", buffer);
 			}

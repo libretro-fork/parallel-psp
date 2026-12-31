@@ -39,7 +39,9 @@ typedef struct Draw2DPipelineInfo {
 #define READBACK_SHADER_SIZE 4096
 
 /* texSize, scaleFactor */
-extern const UniformDef g_draw2Duniforms[2];
+/* The last two are for palettes only (DepalettizeShaderCommon.h). */
+#define DRAW2D_UNIFORMS 4
+extern const UniformDef g_draw2Duniforms[DRAW2D_UNIFORMS];
 
 void GenerateDraw2DVS(shader_writer_t *writer);
 void GenerateDraw2DCopyColorFs(shader_writer_t *writer, Draw2DPipelineInfo *info);

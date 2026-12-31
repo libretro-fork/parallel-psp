@@ -166,8 +166,8 @@ bool d3d9sc_pixel(d3d9sc_code_t *code, enum d3d9sc_model model, const d3d9sc_pix
  *   pixel:  color, texture, texture_swizzled, texture_alpha (presets),
  *           copy, rect_to_line, copy_depth, 565_to_depth, 565_to_depth_deswizzle,
  *           reinterpret <GEBufferFormat from> <to>, stencil, depth_encode,
- *           depal <channel> <scale> <modulus or 0> <multiplier> <offset>,
- *           depal_5551_clut8 <multiplier> <offset>, depal_depth_565
+ *           depal, depal_modulo, depal_5551_clut8, depal_depth_565 (their numbers are
+ *           in c2 and c3: DepalUniforms)
  * @bgra: the vertices' colors are D3DDECLTYPE_D3DCOLOR. False for another line. */
 bool d3d9sc_utility(d3d9sc_code_t *code, enum d3d9sc_model model, bool pixel, bool bgra, const char *line);
 

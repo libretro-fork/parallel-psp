@@ -37,9 +37,11 @@ static const SamplerDef flatSamplers[1] = {
 	{ 0, "tex", false },
 };
 
-const UniformDef g_draw2Duniforms[2] = {
+const UniformDef g_draw2Duniforms[DRAW2D_UNIFORMS] = {
 	{ "vec2", "texSize", 0 },
 	{ "float", "scaleFactor", 1 },
+	{ "vec4", "u_channel", 2 },
+	{ "vec4", "u_values", 3 },
 };
 
 static const UniformDef depthUniforms[2] = {

@@ -30,13 +30,16 @@ typedef struct Draw2DUB {
 	float texSizeX;
 	float texSizeY;
 	float scaleFactor;
-	float pad[3];
+	float pad;
+	DepalUniforms palette;
 } Draw2DUB;
 
 static const UniformDesc draw2d_uniforms[] =
 {
 	{ "texSize", -1, 0, UNIFORM_FLOAT2, 0 },
-	{ "scaleFactor", -1, 1, UNIFORM_FLOAT1, 8 }
+	{ "scaleFactor", -1, 1, UNIFORM_FLOAT1, 8 },
+	{ "u_channel", -1, 2, UNIFORM_FLOAT4, 16 },
+	{ "u_values", -1, 3, UNIFORM_FLOAT4, 32 }
 };
 
 static const UniformBufferDesc draw2d_uniform_desc = { sizeof(Draw2DUB), draw2d_uniforms, ARRAY_SIZE(draw2d_uniforms) };
@@ -55,6 +58,8 @@ static void free_pipelines(draw2d_t *d2d)
 		free_pipeline(&d2d->pipelines[i]);
 	for (i = 0; i < 16; i++)
 		free_pipeline(&d2d->reinterpret[i / 4][i % 4]);
+	for (i = 0; i < DEPAL_SHADERS; i++)
+		free_pipeline(&d2d->palette[i]);
 }
 
 void draw2d_set_device(draw2d_t *d2d, DrawContext *draw)
@@ -206,6 +211,32 @@ const Draw2DPipeline *draw2d_reinterpret_pipeline(draw2d_t *d2d, GEBufferFormat 
 	return pipeline;
 }
 
+static void generate_depal(const void *user, shader_writer_t *writer, Draw2DPipelineInfo *info)
+{
+	static const SamplerDef samplers[2] =
+	{
+		{ 0, "tex", true },
+		{ 1, "pal", false }
+	};
+	const DepalShader shader = *(const DepalShader *)user;
+
+	GenerateDepalFs(writer, shader);
+	info->tag         = "depal";
+	info->readChannel = RASTER_COLOR;
+	if (shader == DEPAL_DEPTH16 || shader == DEPAL_DEPTH16_SWIZZLED || shader == DEPAL_DEPTH_565 || shader == DEPAL_DEPTH_565_SWIZZLED)
+		info->readChannel = RASTER_DEPTH;
+	info->writeChannel = RASTER_COLOR;
+	info->samplers     = samplers;
+	info->numSamplers  = 2;
+}
+
+const Draw2DPipeline *draw2d_palette_pipeline(draw2d_t *d2d, const DepalConfig *config)
+{
+	const Draw2DPipeline *pipeline = &d2d->palette[depal_shader_choose(d2d->draw->shaderLanguageDesc.shaderLanguage, config, &d2d->paletteUniforms)];
+
+	return pipeline->pipeline ? pipeline : NULL;
+}
+
 void draw2d_make_pipelines(draw2d_t *d2d)
 {
 	float scale;
@@ -217,6 +248,13 @@ void draw2d_make_pipelines(draw2d_t *d2d)
 		draw2d_pipeline(d2d, (Draw2DShader)i);
 	for (i = 0; i < 16; i++)
 		draw2d_reinterpret_pipeline(d2d, (GEBufferFormat)(i >> 2), (GEBufferFormat)(i & 3), &scale);
+	for (i = 0; i < DEPAL_SHADERS; i++)
+	{
+		const DepalShader shader = (DepalShader)i;
+
+		if (!d2d->palette[i].pipeline && !d2d->palette[i].failed && depal_shader_exists(d2d->draw->shaderLanguageDesc.shaderLanguage, shader))
+			draw2d_create_pipeline(d2d, &d2d->palette[i], generate_depal, &shader);
+	}
 }
 
 static void set_vertex(Draw2DVertex *vertex, float x, float y, float u, float v)
@@ -257,6 +295,7 @@ void draw2d_strip(draw2d_t *d2d, DrawTexture *tex, const Draw2DVertex *vertices,
 	ub.texSizeX = tex ? (float)tex->width : texW;
 	ub.texSizeY = tex ? (float)tex->height : texH;
 	ub.scaleFactor = (float)scaleFactor;
+	ub.palette = d2d->paletteUniforms;
 
 	draw_bind_pipeline(draw, pipeline->pipeline);
 	draw_set_uniforms(draw, &ub, sizeof(ub));

@@ -541,9 +541,9 @@ static void check_utilities(void)
 {
 	static const char *const vertex[] = { "quad", "screen", "preset 0 0", "preset 0 1", "preset 1 0", "preset 1 1" };
 	static const char *const pixel[] = { "color", "texture", "texture_swizzled", "texture_alpha", "copy", "rect_to_line", "copy_depth",
-		"565_to_depth", "565_to_depth_deswizzle", "stencil", "depth_encode", "depal a 1.000000 0 0.500000 0.000977",
-		"depal g 15.995000 32 0.001953 0.032227", "depal_5551_clut8 0.001953 0.000977", "depal_depth_565" };
-	static const char *const nothing[] = { "", "nothing", "depal", "depal r 1", "reinterpret 1", "quad" };
+		"565_to_depth", "565_to_depth_deswizzle", "stencil", "depth_encode", "depal", "depal_modulo",
+		"depal_5551_clut8", "depal_depth_565" };
+	static const char *const nothing[] = { "", "nothing", "depal r", "reinterpret 1", "quad" };
 	unsigned i, bgra;
 	for (i = 0; i < sizeof(vertex) / sizeof(vertex[0]); i++)
 		for (bgra = 0; bgra < 2; bgra++)

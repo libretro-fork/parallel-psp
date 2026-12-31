@@ -18,9 +18,7 @@
 #include <retro_posix_source.h>
 
 #include <math.h>
-#include <stdio.h>
 #include <string.h>
-#include <compat/strl.h>
 #include <retro_miscellaneous.h>
 
 #include "Common/GPU/ShaderWriter.h"
@@ -28,7 +26,8 @@
 #include "GPU/Common/DepalettizeShaderCommon.h"
 #include "GPU/Common/Draw2DShaders.h"
 
-/* TODO: Deduplicate with TextureShaderCommon.cpp */
+#define PALETTE_WIDTH 512.0f
+
 static const SamplerDef samplers[2] = {
 	{ 0, "tex", true },
 	{ 1, "pal", false },
@@ -38,303 +37,25 @@ static const VaryingDef varyings[1] = {
 	{ "vec2", "v_texcoord", SEM_TEXCOORD0, 0, "highp" },
 };
 
-/* A single Vulkan program covers every palette mode. The bank specializes its
- * scalar defaults before module creation; GLSL compilation remains a valid
- * fallback if the shader source changes during development. */
-static void GenerateVulkanDepalFs(shader_writer_t *writer, const DepalConfig *config)
+static double six_places(double value)
 {
-	/* Preserve the six-decimal coordinate constant used by the legacy float
-	 * shader (notably the SOCOM 5551/CLUT8 path). */
-	float offset = (float)(floor(((double)config->startPos + 0.5) / 512.0 * 1000000.0 + 0.5) / 1000000.0);
-	uint32_t offsetBits;
-	uint32_t defaults[8];
-	uint32_t i;
-
-	memcpy(&offsetBits, &offset, sizeof(offsetBits));
-	defaults[0] = config->bufferFormat;
-	defaults[1] = config->textureFormat;
-	defaults[2] = config->smoothedDepal;
-	defaults[3] = config->shift;
-	defaults[4] = config->mask;
-	defaults[5] = config->startPos;
-	defaults[6] = config->depthUpperBits;
-	defaults[7] = offsetBits;
-	for (i = 0; i < ARRAY_SIZE(defaults); ++i)
-		shader_writef(writer, "layout(constant_id = %u) const uint psp_spec_%u = %uu;\n", 100 + i, 100 + i, defaults[i]);
-	shader_write_samplers(writer, samplers, 2);
-	shader_write_highp_float(writer);
-	shader_write_begin_fs(writer, g_draw2Duniforms, 2, varyings, 1);
-	shader_write(writer, "\n"
-						 "  vec2 texcoord = v_texcoord;\n"
-						 "  if (psp_spec_100 == 4u && psp_spec_106 == 2u) {\n"
-						 "    int x = int((texcoord.x / scaleFactor) * texSize.x);\n"
-						 "    int xclear = x & 0x01F0;\n"
-						 "    int temp = (x - xclear) | ((x >> 1) & 0xF0) | ((x << 4) & 0x100);\n"
-						 "    texcoord.x = (float(temp) / texSize.x) * scaleFactor;\n"
-						 "  }\n"
-						 "  vec4 color = ");
-	shader_write_sample(writer, "tex", "texcoord");
-	shader_write(writer, ";\n"
-						 "  vec4 outColor;\n"
-						 "  float coord;\n"
-						 "  if (psp_spec_102 != 0u) {\n"
-						 "    float multiplier = psp_spec_100 == 0u && psp_spec_103 == 5u ? 63.0 : 31.0;\n"
-						 "    uint channel = psp_spec_103 == 0u ? 0u : (psp_spec_103 == 5u ? 1u : 2u);\n"
-						 "    coord = (color[channel] * multiplier + 0.5) * 0.001953;\n"
-						 "    outColor = ");
-	shader_write_sample(writer, "pal", "vec2(coord, 0.0)");
-	shader_write(writer, ";\n"
-		"  } else if (psp_spec_100 == 1u && psp_spec_101 == 5u) {\n"
-		"    // Preserve the legacy floating-point SOCOM path rather than substituting\n"
-		"    // integer reconstruction, which rounds the blue channel differently.\n"
-		"    float lookup = color.r;\n"
-		"    float multiplier = 0.5;\n"
-		"    if (psp_spec_104 == 255u && psp_spec_103 == 0u) {\n"
-		"      lookup = floor(floor(color.a) * 128.0 + color.b * 64.0);\n"
-		"      multiplier = 0.001953;\n"
-		"    } else if ((psp_spec_104 & (psp_spec_104 + 1u)) == 0u && psp_spec_103 < 16u) {\n");
-	shader_write(writer, "      uint channel = psp_spec_103 / 5u;\n"
-		"      uint shift = psp_spec_103 % 5u;\n"
-		"      lookup = color[channel];\n"
-		"      if (shift == 0u && psp_spec_104 == 31u) {\n"
-		"        multiplier = 0.060547;\n"
-		"      } else if (psp_spec_103 == 15u && psp_spec_104 == 1u) {\n"
-		"        multiplier = 0.001953;\n"
-		"      } else {\n"
-		"        const float factors[5] = float[5](31.990000, 15.995000, 7.997500, 3.998750, 1.999375);\n"
-		"        lookup = mod(lookup * factors[shift], float(psp_spec_104 + 1u));\n"
-		"        multiplier = 0.001953;\n");
-	shader_write(writer, "      }\n"
-		"    }\n"
-		"    coord = lookup * multiplier + uintBitsToFloat(psp_spec_107);\n"
-		"    outColor = ");
-	shader_write_sample(writer, "pal", "vec2(coord, 0.0)");
-	shader_write(writer, ";\n"
-		"  } else if (psp_spec_100 == 4u && psp_spec_101 == 0u) {\n"
-		"    uint depth = uint(clamp(color.x * 65535.0, 0.0, 65535.0));\n"
-		"    outColor = vec4(float(depth & 31u) / 31.0, float((depth >> 5u) & 63u) / 63.0,\n"
-		"                    float((depth >> 11u) & 31u) / 31.0, 1.0);\n"
-		"  } else {\n"
-		"    uint index = 0u;\n"
-		"    if (psp_spec_100 == 5u) {\n"
-		"      index = uint(color.r * 255.99);\n"
-		"    } else if (psp_spec_100 == 3u) {\n"
-		"      uvec4 rgba = uvec4(color * 255.99);\n");
-	shader_write(writer, "      index = rgba.r | (rgba.g << 8u) | (rgba.b << 16u) | (rgba.a << 24u);\n"
-		"    } else if (psp_spec_100 == 2u) {\n"
-		"      uvec4 rgba = uvec4(color * 15.99);\n"
-		"      index = rgba.r | (rgba.g << 4u) | (rgba.b << 8u) | (rgba.a << 12u);\n"
-		"    } else if (psp_spec_100 == 0u) {\n"
-		"      uvec3 rgb = uvec3(color.rgb * vec3(31.99, 63.99, 31.99));\n"
-		"      index = rgb.r | (rgb.g << 5u) | (rgb.b << 11u);\n"
-		"    } else if (psp_spec_100 == 1u) {\n"
-		"      uvec3 rgb = uvec3(color.rgb * 31.99);\n");
-	shader_write(writer, "      index = rgb.r | (rgb.g << 5u) | (rgb.b << 10u) | (uint(color.a) << 15u);\n"
-		"    } else if (psp_spec_100 == 4u) {\n"
-		"      index = uint(clamp(color.x * 65535.0, 0.0, 65535.0));\n"
-		"    }\n"
-		"    index = ((index >> psp_spec_103) & psp_spec_104) | psp_spec_105;\n"
-		"    coord = (float(index) + 0.5) * 0.001953;\n"
-		"    outColor = ");
-	shader_write_sample(writer, "pal", "vec2(coord, 0.0)");
-	shader_write(writer, ";\n"
-						 "  }\n");
-	shader_write_end_fs(writer, "outColor");
+	/* What the games were looked at with: these were constants of six decimals in the shaders. */
+	return floor(value * 1000000.0 + 0.5) / 1000000.0;
 }
 
-/* Uses integer instructions available since OpenGL 3.0, ES 3.0 (and 2.0 with extensions), and of course Vulkan and D3D11. */
-static void GenerateDepalShader300(shader_writer_t *writer, const DepalConfig *config)
-{
-	const int shift = config->shift;
-	const int mask = config->mask;
-	int shiftedMask;
-	float texturePixels;
-
-	shader_write(writer, "  vec2 texcoord = v_texcoord;\n");
-
-	/* Implement the swizzle we need to simulate, if a game uses 8888 framebuffers and any other mode than "6" to access depth textures.
-	 * This implements the "2" mode swizzle (it fixes up the Y direction but not X. See comments on issue #15898, Tantalus games)
-	 * NOTE: This swizzle can be made to work with any power-of-2 resolution scaleFactor by shifting
-	 * the bits around, but not sure how to handle 3x scaling. For now this is 1x-only (rough edges at higher resolutions). */
-	if (config->bufferFormat == GE_FORMAT_DEPTH16)
-	{
-		if (config->depthUpperBits == 0x2)
-			shader_write(writer, "\n"
-								 "  int x = int((texcoord.x / scaleFactor) * texSize.x);\n"
-								 "  int xclear = x & 0x01F0;\n"
-								 "  int temp = (x - xclear) | ((x >> 1) & 0xF0) | ((x << 4) & 0x100);\n"
-								 "  texcoord.x = (float(temp) / texSize.x) * scaleFactor;\n");
-	}
-
-	/* Sampling turns our texture into floating point. To avoid this, might be able
-	 * to declare them as isampler2D objects, but these require integer textures, which needs more work.
-	 * Anyhow, we simply work around this by converting back to integer, which is fine.
-	 * Use the mask to skip reading some components. */
-
-	/* TODO: Since we actually have higher precision color data here, we might want to apply a dithering pattern here
-	 * in the 5551, 565 and 4444 modes. This would benefit Test Drive which renders at 16-bit on the real hardware
-	 * and dithers immediately, while we render at higher color depth and thus don't dither resulting in banding
-	 * when we sample it at low color depth like this. */
-
-	/* An alternative would be to have a special mode where we keep some extra precision here and sample the CLUT linearly - works for ramps such
-	 * as those that Test Drive uses for its color remapping. But would need game specific flagging. */
-
-	shader_write(writer, "  vec4 color = ");
-	shader_write_sample(writer, "tex", "texcoord");
-	shader_write(writer, ";\n");
-
-	shiftedMask = mask << shift;
-	switch (config->bufferFormat)
-	{
-	case GE_FORMAT_CLUT8:
-		shader_write(writer, "  int index = int(color.r * 255.99);\n");
-		break;
-	case GE_FORMAT_8888:
-		if (shiftedMask & 0xFF)
-			shader_write(writer, "  int r = int(color.r * 255.99);\n");
-		else
-			shader_write(writer, "  int r = 0;\n");
-		if (shiftedMask & 0xFF00)
-			shader_write(writer, "  int g = int(color.g * 255.99);\n");
-		else
-			shader_write(writer, "  int g = 0;\n");
-		if (shiftedMask & 0xFF0000)
-			shader_write(writer, "  int b = int(color.b * 255.99);\n");
-		else
-			shader_write(writer, "  int b = 0;\n");
-		if (shiftedMask & 0xFF000000)
-			shader_write(writer, "  int a = int(color.a * 255.99);\n");
-		else
-			shader_write(writer, "  int a = 0;\n");
-		shader_write(writer, "  int index = (a << 24) | (b << 16) | (g << 8) | (r);\n");
-		break;
-	case GE_FORMAT_4444:
-		if (shiftedMask & 0xF)
-			shader_write(writer, "  int r = int(color.r * 15.99);\n");
-		else
-			shader_write(writer, "  int r = 0;\n");
-		if (shiftedMask & 0xF0)
-			shader_write(writer, "  int g = int(color.g * 15.99);\n");
-		else
-			shader_write(writer, "  int g = 0;\n");
-		if (shiftedMask & 0xF00)
-			shader_write(writer, "  int b = int(color.b * 15.99);\n");
-		else
-			shader_write(writer, "  int b = 0;\n");
-		if (shiftedMask & 0xF000)
-			shader_write(writer, "  int a = int(color.a * 15.99);\n");
-		else
-			shader_write(writer, "  int a = 0;\n");
-		shader_write(writer, "  int index = (a << 12) | (b << 8) | (g << 4) | (r);\n");
-		break;
-	case GE_FORMAT_565:
-		if (shiftedMask & 0x1F)
-			shader_write(writer, "  int r = int(color.r * 31.99);\n");
-		else
-			shader_write(writer, "  int r = 0;\n");
-		if (shiftedMask & 0x7E0)
-			shader_write(writer, "  int g = int(color.g * 63.99);\n");
-		else
-			shader_write(writer, "  int g = 0;\n");
-		if (shiftedMask & 0xF800)
-			shader_write(writer, "  int b = int(color.b * 31.99);\n");
-		else
-			shader_write(writer, "  int b = 0;\n");
-		shader_write(writer, "  int index = (b << 11) | (g << 5) | (r);\n");
-		break;
-	case GE_FORMAT_5551:
-		if (config->textureFormat == GE_TFMT_CLUT8)
-		{
-			/* SOCOM case. We need to make sure the next few lines load the right bits, see below. */
-			shiftedMask <<= 8;
-		}
-		if (shiftedMask & 0x1F)
-			shader_write(writer, "  int r = int(color.r * 31.99);\n");
-		else
-			shader_write(writer, "  int r = 0;\n");
-		if (shiftedMask & 0x3E0)
-			shader_write(writer, "  int g = int(color.g * 31.99);\n");
-		else
-			shader_write(writer, "  int g = 0;\n");
-		if (shiftedMask & 0x7C00)
-			shader_write(writer, "  int b = int(color.b * 31.99);\n");
-		else
-			shader_write(writer, "  int b = 0;\n");
-		if (shiftedMask & 0x8000)
-			shader_write(writer, "  int a = int(color.a);\n");
-		else
-			shader_write(writer, "  int a = 0;\n");
-		shader_write(writer, "  int index = (a << 15) | (b << 10) | (g << 5) | (r);\n");
-
-		if (config->textureFormat == GE_TFMT_CLUT8)
-		{
-			/* SOCOM case. #16210
-			 * To debug the issue, remove this shift to see the texture (check for clamping etc). */
-			shader_write(writer, "  index >>= 8;\n");
-		}
-
-		break;
-	case GE_FORMAT_DEPTH16:
-		/* Decode depth buffer. */
-		shader_write(writer, "  float depth = clamp(color.x * 65535.0, 0.0, 65535.0);\n"); /* Probably don't need to clamp here. */
-		if (config->bufferFormat == GE_FORMAT_DEPTH16 && config->textureFormat == GE_TFMT_5650)
-		{
-			/* Convert depth to 565, without going through a CLUT.
-			 * TODO: Make "depal without a CLUT" a separate concept, to avoid redundantly creating a CLUT texture. */
-			shader_write(writer, "  int idepth = int(depth);\n");
-			shader_write(writer, "  float r = float(idepth & 31) / 31.0;\n");
-			shader_write(writer, "  float g = float((idepth >> 5) & 63) / 63.0;\n");
-			shader_write(writer, "  float b = float((idepth >> 11) & 31) / 31.0;\n");
-			shader_write(writer, "  vec4 outColor = vec4(r, g, b, 1.0);\n");
-			return;
-		}
-		shader_write(writer, "  int index = int(depth);\n");
-		break;
-	default:
-		break;
-	}
-
-	texturePixels = 512.0f;
-
-	if (shift)
-		shader_writef(writer, "  index = (int(uint(index) >> uint(%d)) & 0x%02x)", shift, mask);
-	else
-		shader_writef(writer, "  index = (index & 0x%02x)", mask);
-	if (config->startPos)
-		shader_writef(writer, " | %d;\n", config->startPos); /* '|' matches what we have in gstate.h */
-	else
-		shader_write(writer, ";\n");
-
-	shader_writef(writer, "  vec2 uv = vec2((float(index) + 0.5) * %f, 0.0);\n", 1.0f / texturePixels);
-	shader_write(writer, "  vec4 outColor = ");
-	shader_write_sample(writer, "pal", "uv");
-	shader_write(writer, ";\n");
-}
-
-/* FP only, to suit GL(ES) 2.0. What a D3D9 shader looks up is worked out here too. */
-static void GenerateDepalShaderFloat(shader_writer_t *writer, const DepalConfig *config)
+/* For a palette that is looked up without whole numbers */
+static DepalShader choose_float(const DepalConfig *config, bool d3d9, DepalUniforms *uniforms)
 {
 	/* The index is a channel of the color times the scale, of which modulus (if there is one) is the end. */
 	char channel = 'r';
 	float scale = 1.0f;
 	int modulus = 0;
 	bool upperByte5551 = false;
-
-	const bool d3d9 = writer->lang->shaderLanguage == D3D9_TOKENS;
 	const int shift = config->shift;
 	const int mask = config->mask;
 	float index_multiplier;
 	bool formatOK;
-	float texturePixels;
-	float texel_offset;
-	char lookupMethod[128];
-
-	if (!d3d9)
-	{
-		shader_write(writer, "  vec4 index = ");
-		shader_write_sample(writer, "tex", "v_texcoord");
-		shader_write(writer, ";\n");
-	}
+	double by, factor, offset;
 
 	index_multiplier = 1.0f;
 	/* pixelformat is the format of the texture we are sampling. */
@@ -346,7 +67,7 @@ static void GenerateDepalShaderFloat(shader_writer_t *writer, const DepalConfig 
 		{
 			/* Easy peasy. */
 			channel = d3d9 ? 'a' : 'r';
-			formatOK = true;
+			index_multiplier = 255.0f / 256.0f;
 		}
 		else
 		{
@@ -364,6 +85,7 @@ static void GenerateDepalShaderFloat(shader_writer_t *writer, const DepalConfig 
 			if (rgba_shift == 0 && mask == 0xFF)
 			{
 				channel = rgba[shift];
+				index_multiplier = 255.0f / 256.0f;
 			}
 			else
 			{
@@ -476,24 +198,7 @@ static void GenerateDepalShaderFloat(shader_writer_t *writer, const DepalConfig 
 		break;
 	case GE_FORMAT_DEPTH16:
 	{
-		/* TODO: I think we can handle most scenarios here, but texturing from depth buffers requires an extension on ES 2.0 anyway. */
-		if (config->bufferFormat == GE_FORMAT_DEPTH16 && config->textureFormat == GE_TFMT_5650)
-		{
-			/* Convert depth to 565, without going through a CLUT. */
-			if (d3d9)
-			{
-				shader_write(writer, "depal_depth_565");
-				return;
-			}
-			shader_write(writer, "  float depth = index.x * 65535.0;\n");
-			shader_write(writer, "  float idepth = floor(clamp(depth, 0.0, 65535.0));\n"); /* clamping should no longer be necessary. */
-			shader_write(writer, "  float r = mod(idepth, 32.0) / 31.0;\n");
-			shader_write(writer, "  float g = mod(floor(idepth / 32.0), 64.0) / 63.0;\n");
-			shader_write(writer, "  float b = mod(floor(idepth / 2048.0), 32.0) / 31.0;\n");
-			shader_write(writer, "  vec4 outColor = vec4(r, g, b, 1.0);\n");
-			return;
-		}
-
+		/* Texturing from depth buffers requires an extension on ES 2.0 anyway. */
 		if (shift < 16)
 		{
 			index_multiplier = 1.0f / (float)(1 << shift);
@@ -515,147 +220,237 @@ static void GenerateDepalShaderFloat(shader_writer_t *writer, const DepalConfig 
 		break;
 	}
 
-	/* We always use 512-sized textures now. */
-	texturePixels = 512.f;
+	/* The palette is always 512 wide. */
 	index_multiplier *= 0.5f;
-
-	/* Adjust index_multiplier, similar to the use of 15.99 instead of 16 in the ES 3 path.
-	 * index_multiplier -= 0.01f / texturePixels; */
 
 	if (!formatOK)
 		ERROR_LOG_ONCE(depal, LOG_G3D, "%s depal unsupported: shift=%d mask=%02x offset=%d", GeBufferFormatToString(config->bufferFormat), shift, mask, config->startPos);
 
 	/* Offset by half a texel (plus clutBase) to turn NEAREST filtering into FLOOR.
 	 * Technically, the clutBase should be |'d, not added, but that's hard with floats. */
-	texel_offset = ((float)config->startPos + 0.5f) / texturePixels;
+	by     = six_places(index_multiplier);
+	factor = six_places(scale);
+	offset = six_places(((float)config->startPos + 0.5f) / PALETTE_WIDTH);
 
+	uniforms->channel[channel == 'r' ? 0 : channel == 'g' ? 1 : channel == 'b' ? 2 : 3] = 1.0f;
+	uniforms->values[0] = (float)factor;
+	uniforms->values[1] = (float)modulus;
+	uniforms->values[2] = (float)by;
+	uniforms->values[3] = (float)offset;
+	if (upperByte5551)
+		return DEPAL_UPPER_5551;
 	if (d3d9)
 	{
-		if (upperByte5551)
-			shader_writef(writer, "depal_5551_clut8 %f %f", index_multiplier, texel_offset);
-		else
-			shader_writef(writer, "depal %c %f %d %f %f", channel, scale, modulus, index_multiplier, texel_offset);
+		/* It has one multiplication before the part after the point is taken, and one after. */
+		uniforms->values[0] = modulus ? (float)factor / (float)modulus : (float)factor * (float)by;
+		uniforms->values[2] = (float)modulus * (float)by;
+	}
+	return modulus ? DEPAL_MODULO : DEPAL_LINEAR;
+}
+
+/* Only where CanUseSmoothDepal() says so: a palette for one channel */
+static DepalShader choose_smoothed(const DepalConfig *config, bool d3d9, DepalUniforms *uniforms)
+{
+	const bool wide = config->bufferFormat == GE_FORMAT_565 && config->shift == 5;
+	const float scale = wide ? 63.0f : 31.0f;
+
+	uniforms->channel[config->shift == 0 ? 0 : config->shift == 5 ? 1 : 2] = 1.0f;
+	if (d3d9)
+	{
+		uniforms->values[0] = scale * (float)six_places(1.0 / PALETTE_WIDTH);
+		uniforms->values[3] = 0.5f / PALETTE_WIDTH;
+		return DEPAL_LINEAR;
+	}
+	uniforms->values[0] = scale;
+	return DEPAL_SMOOTHED;
+}
+
+static bool has_integers(ShaderLanguage language)
+{
+	return language != GLSL_1xx && language != D3D9_TOKENS;
+}
+
+bool depal_shader_exists(ShaderLanguage language, DepalShader shader)
+{
+	if (has_integers(language) || shader == DEPAL_DEPTH_565)
+		return true;
+	return shader > DEPAL_SMOOTHED || (shader == DEPAL_SMOOTHED && language != D3D9_TOKENS);
+}
+
+DepalShader depal_shader_choose(ShaderLanguage language, const DepalConfig *config, DepalUniforms *uniforms)
+{
+	const bool integers = has_integers(language), d3d9 = language == D3D9_TOKENS;
+	const bool swizzled = integers && config->bufferFormat == GE_FORMAT_DEPTH16 && config->depthUpperBits == 2;
+
+	memset(uniforms, 0, sizeof(*uniforms));
+	if (config->smoothedDepal)
+		return choose_smoothed(config, d3d9, uniforms);
+	if (config->bufferFormat == GE_FORMAT_DEPTH16 && config->textureFormat == GE_TFMT_5650)
+		return swizzled ? DEPAL_DEPTH_565_SWIZZLED : DEPAL_DEPTH_565;
+	/* SOCOM reads 5551 as CLUT8: that is looked up without rounding. #16210 */
+	if (!integers || (config->bufferFormat == GE_FORMAT_5551 && config->textureFormat == GE_TFMT_CLUT8))
+		return choose_float(config, d3d9, uniforms);
+
+	uniforms->values[0] = (float)config->shift;
+	uniforms->values[1] = (float)config->mask;
+	uniforms->values[2] = (float)config->startPos;
+	return swizzled ? DEPAL_DEPTH16_SWIZZLED : (DepalShader)config->bufferFormat;
+}
+
+static bool is_swizzled(DepalShader shader)
+{
+	return shader == DEPAL_DEPTH16_SWIZZLED || shader == DEPAL_DEPTH_565_SWIZZLED;
+}
+
+/* Where x of texcoord is really, if a game uses 8888 framebuffers and any other mode than "6" to access depth textures.
+ * This implements the "2" mode swizzle (it fixes up the Y direction but not X. See comments on issue #15898, Tantalus games)
+ * NOTE: This swizzle can be made to work with any power-of-2 resolution scaleFactor by shifting
+ * the bits around, but not sure how to handle 3x scaling. For now this is 1x-only (rough edges at higher resolutions). */
+static void write_swizzle(shader_writer_t *writer)
+{
+	shader_write(writer,
+		"    int x = int((texcoord.x / scaleFactor) * texSize.x);\n"
+		"    int xclear = x & 0x01F0;\n"
+		"    int temp = (x - xclear) | ((x >> 1) & 0xF0) | ((x << 4) & 0x100);\n"
+		"    texcoord.x = (float(temp) / texSize.x) * scaleFactor;\n");
+}
+
+/* outColor of a color that is depth */
+static void write_depth_565(shader_writer_t *writer)
+{
+	if (writer->lang->shaderLanguage == GLSL_1xx)
+		shader_write(writer,
+			"    float depth = floor(clamp(color.x * 65535.0, 0.0, 65535.0));\n"
+			"    outColor = vec4(mod(depth, 32.0) / 31.0, mod(floor(depth / 32.0), 64.0) / 63.0, mod(floor(depth / 2048.0), 32.0) / 31.0, 1.0);\n");
+	else
+		shader_write(writer,
+			"    int depth = int(clamp(color.x * 65535.0, 0.0, 65535.0));\n"
+			"    outColor = vec4(float(depth & 31) / 31.0, float((depth >> 5) & 63) / 63.0, float((depth >> 11) & 31) / 31.0, 1.0);\n");
+}
+
+/* coord, the place in the palette, of a color. Sampling makes whole numbers fractions: they are put together again. */
+static void write_coord(shader_writer_t *writer, DepalShader shader)
+{
+	const char *index = NULL;
+
+	switch (shader)
+	{
+	case DEPAL_565:
+		index = "uint(color.r * 31.99) | (uint(color.g * 63.99) << 5u) | (uint(color.b * 31.99) << 11u)";
+		break;
+	case DEPAL_5551:
+		index = "uint(color.r * 31.99) | (uint(color.g * 31.99) << 5u) | (uint(color.b * 31.99) << 10u) | (uint(color.a) << 15u)";
+		break;
+	case DEPAL_4444:
+		index = "uint(color.r * 15.99) | (uint(color.g * 15.99) << 4u) | (uint(color.b * 15.99) << 8u) | (uint(color.a * 15.99) << 12u)";
+		break;
+	case DEPAL_8888:
+		index = "uint(color.r * 255.99) | (uint(color.g * 255.99) << 8u) | (uint(color.b * 255.99) << 16u) | (uint(color.a * 255.99) << 24u)";
+		break;
+	case DEPAL_CLUT8:
+		index = "uint(color.r * 255.99)";
+		break;
+	case DEPAL_DEPTH16:
+	case DEPAL_DEPTH16_SWIZZLED:
+		index = "uint(clamp(color.x * 65535.0, 0.0, 65535.0))";
+		break;
+	case DEPAL_SMOOTHED:
+		shader_write(writer, "    coord = (dot(color, u_channel) * u_values.x + 0.5) * 0.001953;\n");
+		return;
+	case DEPAL_LINEAR:
+		shader_write(writer, "    coord = dot(color, u_channel) * u_values.x * u_values.z + u_values.w;\n");
+		return;
+	case DEPAL_MODULO:
+		shader_write(writer, "    coord = mod(dot(color, u_channel) * u_values.x, u_values.y) * u_values.z + u_values.w;\n");
+		return;
+	case DEPAL_UPPER_5551:
+		/* Green has two bits in it, which are left out. */
+		shader_write(writer, "    coord = floor(floor(color.a) * 128.0 + color.b * 64.0) * u_values.z + u_values.w;\n");
+		return;
+	default:
 		return;
 	}
+	shader_writef(writer, "    uint index = %s;\n", index);
+	/* '|' matches what we have in gstate.h */
+	shader_write(writer,
+		"    index = ((index >> uint(u_values.x)) & uint(u_values.y)) | uint(u_values.z);\n"
+		"    coord = (float(index) + 0.5) * 0.001953;\n");
+}
 
-	if (upperByte5551)
-		strlcpy(lookupMethod, "floor(floor(index.a) * 128.0 + index.b * 64.0)", sizeof(lookupMethod));
-	else if (modulus)
-		snprintf(lookupMethod, sizeof(lookupMethod), "mod(index.%c * %f, %d.0)", channel, scale, modulus);
-	else if (scale != 1.0f)
-		snprintf(lookupMethod, sizeof(lookupMethod), "(index.%c * %0.1f)", channel, scale);
-	else
-		snprintf(lookupMethod, sizeof(lookupMethod), "index.%c", channel);
-	shader_writef(writer, "  float coord = (%s * %f) + %f;\n", lookupMethod, index_multiplier, texel_offset);
-	shader_write(writer, "  vec4 outColor = ");
+static void write_lookup(shader_writer_t *writer)
+{
+	shader_write(writer, "    outColor = ");
 	shader_write_sample(writer, "pal", "vec2(coord, 0.0)");
 	shader_write(writer, ";\n");
 }
 
-static void GenerateDepalSmoothed(shader_writer_t *writer, const DepalConfig *config)
+static void write_color(shader_writer_t *writer)
 {
-	const char *sourceChannel = "error";
-	float indexMultiplier = 31.0f;
-	float texturePixels;
-
-	if (config->bufferFormat == GE_FORMAT_5551)
-	{
-
-		switch (config->shift)
-		{
-		case 0:
-			sourceChannel = "r";
-			break;
-		case 5:
-			sourceChannel = "g";
-			break;
-		case 10:
-			sourceChannel = "b";
-			break;
-		default:
-			break;
-		}
-	}
-	else if (config->bufferFormat == GE_FORMAT_565)
-	{
-
-		switch (config->shift)
-		{
-		case 0:
-			sourceChannel = "r";
-			break;
-		case 5:
-			sourceChannel = "g";
-			indexMultiplier = 63.0f;
-			break;
-		case 11:
-			sourceChannel = "b";
-			break;
-		default:
-			break;
-		}
-	}
-	else
-	{
-	}
-
-	texturePixels = 512.f;
-	if (writer->lang->shaderLanguage == D3D9_TOKENS)
-	{
-		shader_writef(writer, "depal %s %0.1f 0 %f %0.7f", sourceChannel, indexMultiplier, 1.0 / texturePixels, 0.5 / texturePixels);
-		return;
-	}
-	shader_write(writer, "  float index = ");
-	shader_write_sample(writer, "tex", "v_texcoord");
-	shader_writef(writer, ".%s * %0.1f;\n", sourceChannel, indexMultiplier);
-	shader_writef(writer, "  float coord = (index + 0.5) * %f;\n", 1.0 / texturePixels);
-	shader_write(writer, "  vec4 outColor = ");
-	shader_write_sample(writer, "pal", "vec2(coord, 0.0)");
-	shader_write(writer, ";\n");
+	shader_write(writer, "  vec4 color = ");
+	shader_write_sample(writer, "tex", "texcoord");
+	shader_write(writer,
+		";\n"
+		"  vec4 outColor;\n"
+		"  float coord = 0.0;\n");
 }
 
-void GenerateDepalFs(shader_writer_t *writer, const DepalConfig *config)
+/* Which one it is, is constant when the pipeline is made: nothing of the others is left. */
+static void write_vulkan(shader_writer_t *writer)
 {
-	if (writer->lang->shaderLanguage == GLSL_VULKAN)
+	static const u8 with_palette[] = {
+		DEPAL_565, DEPAL_5551, DEPAL_4444, DEPAL_8888, DEPAL_CLUT8, DEPAL_SMOOTHED, DEPAL_LINEAR, DEPAL_MODULO, DEPAL_UPPER_5551
+	};
+	int i;
+
+	shader_writef(writer, "  if (psp_spec_100 == %uu || psp_spec_100 == %uu) {\n", DEPAL_DEPTH16_SWIZZLED, DEPAL_DEPTH_565_SWIZZLED);
+	write_swizzle(writer);
+	shader_write(writer, "  }\n");
+	write_color(writer);
+	shader_writef(writer, "  if (psp_spec_100 == %uu || psp_spec_100 == %uu) {\n", DEPAL_DEPTH_565, DEPAL_DEPTH_565_SWIZZLED);
+	write_depth_565(writer);
+	shader_write(writer, "  } else {\n");
+	for (i = 0; i < (int)ARRAY_SIZE(with_palette); i++)
 	{
-		GenerateVulkanDepalFs(writer, config);
-		return;
+		shader_writef(writer, "  if (psp_spec_100 == %uu) {\n", with_palette[i]);
+		write_coord(writer, (DepalShader)with_palette[i]);
+		shader_write(writer, "  }\n");
 	}
+	shader_writef(writer, "  if (psp_spec_100 == %uu || psp_spec_100 == %uu) {\n", DEPAL_DEPTH16, DEPAL_DEPTH16_SWIZZLED);
+	write_coord(writer, DEPAL_DEPTH16);
+	shader_write(writer, "  }\n");
+	write_lookup(writer);
+	shader_write(writer, "  }\n");
+}
+
+void GenerateDepalFs(shader_writer_t *writer, DepalShader shader)
+{
+	const bool vulkan = writer->lang->shaderLanguage == GLSL_VULKAN;
+
 	if (writer->lang->shaderLanguage == D3D9_TOKENS)
 	{
-		if (config->smoothedDepal)
-			GenerateDepalSmoothed(writer, config);
-		else
-			GenerateDepalShaderFloat(writer, config);
+		shader_write(writer, shader == DEPAL_DEPTH_565 ? "depal_depth_565" : shader == DEPAL_UPPER_5551 ? "depal_5551_clut8" :
+			shader == DEPAL_MODULO ? "depal_modulo" : "depal");
 		return;
 	}
+	if (vulkan)
+		shader_writef(writer, "layout(constant_id = 100) const uint psp_spec_100 = %uu;\n", (unsigned)shader);
 	shader_write_samplers(writer, samplers, 2);
 	shader_write_highp_float(writer);
-	shader_write_begin_fs(writer, g_draw2Duniforms, config->bufferFormat == GE_FORMAT_DEPTH16 ? 2 : 0, varyings, 1);
-	if (config->smoothedDepal)
-	{
-		/* Handles a limited set of cases, but doesn't need any integer math so we don't
-		 * need two variants. */
-		GenerateDepalSmoothed(writer, config);
-	}
+	shader_write_begin_fs(writer, g_draw2Duniforms, DRAW2D_UNIFORMS, varyings, 1);
+	shader_write(writer, "\n  vec2 texcoord = v_texcoord;\n");
+	if (vulkan)
+		write_vulkan(writer);
 	else
 	{
-		switch (writer->lang->shaderLanguage)
+		if (is_swizzled(shader))
+			write_swizzle(writer);
+		write_color(writer);
+		if (shader == DEPAL_DEPTH_565 || shader == DEPAL_DEPTH_565_SWIZZLED)
+			write_depth_565(writer);
+		else
 		{
-		case GLSL_1xx:
-			GenerateDepalShaderFloat(writer, config);
-			break;
-		case GLSL_VULKAN:
-		case GLSL_3xx:
-		case HLSL_D3D11:
-			/* Use the float shader for the SOCOM special. */
-			if (config->bufferFormat == GE_FORMAT_5551 && config->textureFormat == GE_TFMT_CLUT8)
-				GenerateDepalShaderFloat(writer, config);
-			else
-				GenerateDepalShader300(writer, config);
-			break;
-		default:
-			break;
+			write_coord(writer, shader);
+			write_lookup(writer);
 		}
 	}
 	shader_write_end_fs(writer, "outColor");

@@ -16,10 +16,11 @@
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 #pragma once
 
-/* What framebuffers that are read as palette textures are drawn with: the palettes as textures, and the shaders */
+/* The palettes as textures, for framebuffers that are read as palette textures */
+
+#define DEPAL_TEXTURE_OLD_AGE 120
 
 #include "Common/GPU/thin3d.h"
-#include "GPU/Common/Draw2D.h"
 #include "GPU/ge_constants.h"
 
 #ifdef __cplusplus
@@ -51,25 +52,6 @@ void clut_cache_decimate(clut_cache_t *cache);
 /* draw is NULL when the device is lost: everything goes. */
 void clut_cache_set_device(clut_cache_t *cache, DrawContext *draw);
 void clut_cache_clear(clut_cache_t *cache);
-
-typedef struct depal_shader {
-	u64 id;
-	Draw2DPipeline *pipeline;
-} depal_shader_t;
-
-typedef struct depal_shaders {
-	draw2d_t *draw2d;
-	DrawSampler *nearest;
-	DrawSampler *linear;
-	depal_shader_t *shaders;
-	int count;
-	int capacity;
-} depal_shaders_t;
-
-/* NULL if it can't be made. The rest that it depends on is the CLUT mode of gstate, which clutMode is of. */
-const Draw2DPipeline *depal_shaders_get(depal_shaders_t *cache, u32 clutMode, GETextureFormat textureFormat, GEBufferFormat bufferFormat, bool smoothed, u32 depthUpperBits);
-DrawSampler *depal_shaders_sampler(depal_shaders_t *cache, bool linear);
-void depal_shaders_clear(depal_shaders_t *cache);
 
 #ifdef __cplusplus
 }

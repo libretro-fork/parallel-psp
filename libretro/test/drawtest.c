@@ -199,18 +199,18 @@ static void test_draw2d(void)
    draw2d_set_device(&d2d, &context);
    draw2d_make_pipelines(&d2d);
    /* Without depth writes only those for color can be. */
-   CHECK(made_pipelines == 2 + 12);
+   CHECK(made_pipelines == 2 + 12 + DEPAL_SHADERS);
    CHECK(!draw2d_pipeline(&d2d, DRAW2D_COPY_DEPTH));
    context.caps.fragmentShaderDepthWriteSupported = true;
    draw2d_make_pipelines(&d2d);
    draw2d_make_pipelines(&d2d);
-   CHECK(made_pipelines == DRAW2D_SHADERS + 12);
+   CHECK(made_pipelines == DRAW2D_SHADERS + 12 + DEPAL_SHADERS);
 
    CHECK(draw2d_reinterpret_pipeline(&d2d, GE_FORMAT_565, GE_FORMAT_565, &scale) == draw2d_pipeline(&d2d, DRAW2D_COPY_COLOR) && scale == 1.0f);
    CHECK(draw2d_reinterpret_pipeline(&d2d, GE_FORMAT_565, GE_FORMAT_8888, &scale) && scale == 0.5f);
    CHECK(draw2d_reinterpret_pipeline(&d2d, GE_FORMAT_8888, GE_FORMAT_4444, &scale) && scale == 2.0f);
    CHECK(draw2d_reinterpret_pipeline(&d2d, GE_FORMAT_8888, GE_FORMAT_4444, &scale) && scale == 2.0f);
-   CHECK(made_pipelines == DRAW2D_SHADERS + 12);
+   CHECK(made_pipelines == DRAW2D_SHADERS + 12 + DEPAL_SHADERS);
 
    /* One that fails isn't tried at every draw. */
    draw_drop(d2d.reinterpret[GE_FORMAT_4444][GE_FORMAT_5551].pipeline);
@@ -218,7 +218,7 @@ static void test_draw2d(void)
    CHECK(!draw2d_reinterpret_pipeline(&d2d, GE_FORMAT_4444, GE_FORMAT_5551, &scale));
    refuse_pipelines = false;
    CHECK(!draw2d_reinterpret_pipeline(&d2d, GE_FORMAT_4444, GE_FORMAT_5551, &scale));
-   CHECK(made_pipelines == DRAW2D_SHADERS + 13);
+   CHECK(made_pipelines == DRAW2D_SHADERS + 13 + DEPAL_SHADERS);
 
    draws = 0;
    draw2d_blit(&d2d, draw2d_pipeline(&d2d, DRAW2D_COPY_COLOR), 0, 0, 480, 272, 0, 0, 240, 272, 480, 272, 480, 272, true, 1);
@@ -234,10 +234,7 @@ static void test_draw2d(void)
 static void test_cluts(void)
 {
    static clut_cache_t cache;
-   static depal_shaders_t shaders;
-   static draw2d_t d2d;
    const ClutTexture *tex;
-   const Draw2DPipeline *pipeline;
    u32 clut[256];
    int i;
 
@@ -265,17 +262,93 @@ static void test_cluts(void)
    CHECK(alive == 1);
    clut_cache_set_device(&cache, NULL);
    CHECK(alive == 0);
+}
 
+static u32 look_up(DepalShader shader, const DepalUniforms *u, const float *color, u32 pixel)
+{
+   const float *v = u->values;
+   float c = 0.0f;
+   int i;
+
+   if (shader < DEPAL_DEPTH_565)
+      return ((pixel >> (u32)v[0]) & (u32)v[1]) | (u32)v[2];
+   for (i = 0; i < 4; i++)
+      c += color[i] * u->channel[i];
+   if (shader == DEPAL_UPPER_5551)
+      c = (float)floor(floor(color[3]) * 128.0f + color[2] * 64.0f) * v[2] + v[3];
+   else if (shader == DEPAL_MODULO)
+      c = (float)fmod(c * v[0], v[1]) * v[2] + v[3];
+   else
+      c = c * v[0] * v[2] + v[3];
+   return (u32)(c * 512.0f);
+}
+
+/* What a palette is looked up by: the same with whole numbers and without, where the index is part of a channel. */
+static void test_palettes(void)
+{
+   static const u8 bits[4][4] = { { 5, 6, 5, 0 }, { 5, 5, 5, 1 }, { 4, 4, 4, 4 }, { 8, 8, 8, 8 } };
+   static draw2d_t d2d;
+   DepalConfig config;
+   DepalUniforms whole, parts;
+   int format, channel, i, before;
+
+   memset(&config, 0, sizeof(config));
+   config.textureFormat = GE_TFMT_CLUT32;
+   for (format = 0; format < 4; format++)
+      for (channel = 0, config.shift = 0; channel < 4; config.shift += bits[format][channel++])
+      {
+         const u32 mask = (1u << bits[format][channel]) - 1;
+
+         if (!mask)
+            continue;
+         config.bufferFormat = (GEBufferFormat)format;
+         config.mask = mask;
+         config.startPos = 256;
+         for (i = 0; i <= (int)mask; i++)
+         {
+            const DepalShader with = depal_shader_choose(GLSL_VULKAN, &config, &whole);
+            const DepalShader without = depal_shader_choose(GLSL_1xx, &config, &parts);
+            float color[4] = { 0.7f, 0.7f, 0.7f, 0.7f };
+
+            color[channel] = (float)i / mask;
+            CHECK(with == (DepalShader)format && depal_shader_exists(GLSL_1xx, without));
+            CHECK(look_up(with, &whole, color, (u32)i << config.shift | (config.shift ? 1 : 0)) == (u32)i + 256);
+            CHECK(look_up(without, &parts, color, 0) == (u32)i + 256);
+         }
+      }
+
+   /* SOCOM's, depth, and the ones between two colors */
+   memset(&config, 0, sizeof(config));
+   config.mask = 0xFF;
+   config.bufferFormat = GE_FORMAT_5551;
+   config.textureFormat = GE_TFMT_CLUT8;
+   CHECK(depal_shader_choose(GLSL_VULKAN, &config, &whole) == DEPAL_UPPER_5551 && depal_shader_choose(D3D9_TOKENS, &config, &parts) == DEPAL_UPPER_5551);
+   CHECK(!memcmp(&whole, &parts, sizeof(whole)));
+   config.bufferFormat = GE_FORMAT_DEPTH16;
+   config.depthUpperBits = 2;
+   CHECK(depal_shader_choose(GLSL_3xx, &config, &whole) == DEPAL_DEPTH16_SWIZZLED);
+   config.textureFormat = GE_TFMT_5650;
+   CHECK(depal_shader_choose(GLSL_3xx, &config, &whole) == DEPAL_DEPTH_565_SWIZZLED);
+   CHECK(depal_shader_choose(GLSL_1xx, &config, &whole) == DEPAL_DEPTH_565);
+   config.bufferFormat = GE_FORMAT_565;
+   config.shift = 5;
+   config.smoothedDepal = true;
+   CHECK(depal_shader_choose(GLSL_3xx, &config, &whole) == DEPAL_SMOOTHED && whole.channel[1] == 1.0f && whole.values[0] == 63.0f);
+   CHECK(depal_shader_choose(D3D9_TOKENS, &config, &whole) == DEPAL_LINEAR);
+
+   /* All are made ahead: a palette that wasn't seen before makes none. */
    draw2d_set_device(&d2d, &context);
-   shaders.draw2d = &d2d;
-   made_pipelines = 0;
-   pipeline = depal_shaders_get(&shaders, 0xFF, GE_TFMT_CLUT8, GE_FORMAT_8888, false, 0);
-   CHECK(pipeline && made_pipelines == 1);
-   for (i = 1; i < 40; i++)
-      CHECK(depal_shaders_get(&shaders, 0xFF, GE_TFMT_CLUT8, GE_FORMAT_8888, false, i) != NULL);
-   CHECK(depal_shaders_get(&shaders, 0xFF, GE_TFMT_CLUT8, GE_FORMAT_8888, false, 0) == pipeline && made_pipelines == 40);
-   CHECK(depal_shaders_sampler(&shaders, true) != depal_shaders_sampler(&shaders, false));
-   depal_shaders_clear(&shaders);
+   draw2d_make_pipelines(&d2d);
+   before = made_pipelines;
+   for (i = 0; i < 6 * 2 * 2 * 8; i++)
+   {
+      config.bufferFormat = (GEBufferFormat)(i % 6);
+      config.textureFormat = i / 6 % 2 ? GE_TFMT_CLUT8 : GE_TFMT_CLUT32;
+      config.smoothedDepal = i % 6 < 2 && i / 12 % 2;
+      config.shift = i / 24 * 5;
+      CHECK(draw2d_palette_pipeline(&d2d, &config) != NULL);
+   }
+   CHECK(made_pipelines == before);
    draw2d_set_device(&d2d, NULL);
    CHECK(alive == 0);
 }
@@ -436,6 +509,7 @@ int main(void)
 
    test_draw2d();
    test_cluts();
+   test_palettes();
    CHECK(draw_create_presets(&context));
    test_presentation();
    g_MemorySize = 0x02000000;

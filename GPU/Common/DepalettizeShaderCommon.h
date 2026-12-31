@@ -17,15 +17,38 @@
 
 #pragma once
 
+#include <boolean.h>
+
 #include "Common/CommonTypes.h"
 #include "Common/GPU/ShaderWriter.h"
 #include "GPU/ge_constants.h"
 
-#define DEPAL_TEXTURE_OLD_AGE 120
-
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* The shaders that look a framebuffer's pixels up in a palette. How the game takes the index out of a pixel is in
+ * uniforms, so these are all there are, and they can be made before anything is drawn. */
+typedef enum DepalShader {
+	/* In whole numbers, one for each GEBufferFormat */
+	DEPAL_565,
+	DEPAL_5551,
+	DEPAL_4444,
+	DEPAL_8888,
+	DEPAL_DEPTH16,
+	DEPAL_CLUT8,
+	DEPAL_DEPTH16_SWIZZLED,
+	/* Depth as a color, without a palette */
+	DEPAL_DEPTH_565,
+	DEPAL_DEPTH_565_SWIZZLED,
+	/* Between the palette's colors */
+	DEPAL_SMOOTHED,
+	/* Without whole numbers, for the old languages: a channel, some of its bits, and what SOCOM wants of 5551 */
+	DEPAL_LINEAR,
+	DEPAL_MODULO,
+	DEPAL_UPPER_5551,
+	DEPAL_SHADERS
+} DepalShader;
 
 typedef struct DepalConfig {
 	u32 startPos;
@@ -33,12 +56,21 @@ typedef struct DepalConfig {
 	u8 shift;
 	bool smoothedDepal;
 	u8 depthUpperBits;
-	GEPaletteFormat clutFormat;
 	GETextureFormat textureFormat;
 	GEBufferFormat bufferFormat;
 } DepalConfig;
 
-void GenerateDepalFs(shader_writer_t *writer, const DepalConfig *config);
+/* The uniforms u_channel and u_values */
+typedef struct DepalUniforms {
+	float channel[4];   /* 1 for the one that is read */
+	float values[4];
+} DepalUniforms;
+
+/* Whether the language has a use for it */
+bool depal_shader_exists(ShaderLanguage language, DepalShader shader);
+DepalShader depal_shader_choose(ShaderLanguage language, const DepalConfig *config, DepalUniforms *uniforms);
+/* Vulkan's is one for all, with the shader as a constant that is set later. */
+void GenerateDepalFs(shader_writer_t *writer, DepalShader shader);
 
 #ifdef __cplusplus
 }

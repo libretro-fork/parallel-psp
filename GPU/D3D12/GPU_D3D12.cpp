@@ -22,7 +22,6 @@
 #include "GPU/D3D12/GPU_D3D12.h"
 #include "GPU/D3D12/ShaderManagerD3D12.h"
 #include "GPU/D3D12/PipelineManagerD3D12.h"
-#include "GPU/D3D12/FramebufferManagerD3D12.h"
 #include "GPU/D3D12/TextureCacheD3D12.h"
 
 GPU_D3D12::GPU_D3D12(GraphicsContext *gfxCtx, DrawContext *draw)
@@ -32,24 +31,23 @@ GPU_D3D12::GPU_D3D12(GraphicsContext *gfxCtx, DrawContext *draw)
 	pd3d12_t *device = (pd3d12_t *)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 	shaderManagerD3D12_ = new ShaderManagerD3D12(draw);
 	pipelineManager_ = new PipelineManagerD3D12(device);
-	framebufferManagerD3D12_ = new FramebufferManagerD3D12(draw);
-	framebufferManager_ = framebufferManagerD3D12_;
+	framebufferManager_ = &framebuffers_;
+	fbm_init(framebufferManager_, draw);
 	drawEngineCommon_ = &drawEngine_;
-	textureCacheD3D12_ = new TextureCacheD3D12(draw, framebufferManager_->GetDraw2D());
+	textureCacheD3D12_ = new TextureCacheD3D12(draw, &framebufferManager_->draw2D);
 	textureCache_ = textureCacheD3D12_;
 	shaderManager_ = shaderManagerD3D12_;
 
 	drawEngine_.SetGPUCommon(this);
 	drawEngine_.SetTextureCache(textureCacheD3D12_);
-	drawEngine_.SetFramebufferManager(framebufferManagerD3D12_);
+	drawEngine_.SetFramebufferManager(framebufferManager_);
 	drawEngine_.SetShaderManager(shaderManagerD3D12_);
 	drawEngine_.SetPipelineManager(pipelineManager_);
 	drawEngine_.Init();
-	framebufferManagerD3D12_->SetTextureCache(textureCacheD3D12_);
-	framebufferManagerD3D12_->SetDrawEngine(&drawEngine_);
-	framebufferManagerD3D12_->SetShaderManager(shaderManagerD3D12_);
-	framebufferManagerD3D12_->Init(msaaLevel_);
-	textureCacheD3D12_->SetFramebufferManager(framebufferManagerD3D12_);
+	framebufferManager_->textureCache = textureCacheD3D12_;
+	framebufferManager_->drawEngine = &drawEngine_;
+	fbm_start(framebufferManager_, msaaLevel_);
+	textureCacheD3D12_->SetFramebufferManager(framebufferManager_);
 	textureCacheD3D12_->SetShaderManager(shaderManagerD3D12_);
 	textureCacheD3D12_->SetDrawEngine(&drawEngine_);
 
@@ -128,7 +126,7 @@ void GPU_D3D12::BeginHostFrame() {
 
 	drawEngine_.BeginFrame();
 	textureCache_->StartFrame();
-	framebufferManager_->BeginFrame();
+	fbm_begin_frame(framebufferManager_);
 
 	gstate_c_dirty(DIRTY_ALL);
 
@@ -136,7 +134,7 @@ void GPU_D3D12::BeginHostFrame() {
 		WARN_LOG(Log::G3D, "Shader use flags changed, clearing all shaders and depth buffers");
 		pipelineManager_->Clear();
 		shaderManager_->ClearShaders();
-		framebufferManager_->ClearAllDepthBuffers();
+		fbm_clear_all_depth(framebufferManager_);
 		drawEngine_.DirtyPipeline();
 		gstate_c.useFlagsChanged = false;
 	}

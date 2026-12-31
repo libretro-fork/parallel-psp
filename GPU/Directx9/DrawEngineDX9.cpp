@@ -32,7 +32,7 @@
 #include "GPU/Directx9/TextureCacheDX9.h"
 #include "GPU/Directx9/DrawEngineDX9.h"
 #include "GPU/Directx9/ShaderManagerDX9.h"
-#include "GPU/Directx9/FramebufferManagerDX9.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -309,7 +309,7 @@ void DrawEngineDX9::Flush() {
 		// Need to ApplyDrawState after ApplyTexture because depal can launch a render pass and that wrecks the state.
 		ApplyDrawState(prim);
 		ApplyDrawStateLate(false, 0);
-		VSShader *vshader = shaderManager_->ApplyShader(true, dec_->fmt_, pipelineState_, clipInfoFlags_, false, framebufferManager_->UseBufferedRendering());
+		VSShader *vshader = shaderManager_->ApplyShader(true, dec_->fmt_, pipelineState_, clipInfoFlags_, false, framebufferManager_->useBufferedRendering);
 		if (!vshader) {
 			goto bail;
 		}
@@ -386,7 +386,7 @@ void DrawEngineDX9::Flush() {
 		ApplyDrawStateLate(result.setStencil, result.stencilValue);
 
 		if (action == SW_DRAW_INDEXED) {
-			VSShader *vshader = shaderManager_->ApplyShader(false, dec_->fmt_, pipelineState_, clipInfoFlags_, result.pixelMapped, framebufferManager_->UseBufferedRendering());
+			VSShader *vshader = shaderManager_->ApplyShader(false, dec_->fmt_, pipelineState_, clipInfoFlags_, result.pixelMapped, framebufferManager_->useBufferedRendering);
 			if (!vshader) {
 				goto bail;
 			}
@@ -411,14 +411,14 @@ void DrawEngineDX9::Flush() {
 				int scissorY1 = gstate_scissor_y1();
 				int scissorX2 = gstate_scissor_x2() + 1;
 				int scissorY2 = gstate_scissor_y2() + 1;
-				framebufferManager_->ApplyClearToMemory(scissorX1, scissorY1, scissorX2, scissorY2, clearColor);
+				fbm_clear_memory(framebufferManager_, scissorX1, scissorY1, scissorX2, scissorY2, clearColor);
 			}
 		}
 	}
 
 bail:
 	ResetAfterDrawInline();
-	framebufferManager_->SetColorUpdated(gstate_c.skipDrawReason);
+	fbm_color_updated(framebufferManager_, gstate_c.skipDrawReason);
 }
 
 void DrawEngineDX9::DeviceLost() {

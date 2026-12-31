@@ -179,16 +179,6 @@ const Draw2DPipeline *draw2d_pipeline(draw2d_t *d2d, Draw2DShader shader)
 	return pipeline;
 }
 
-void draw2d_make_pipelines(draw2d_t *d2d)
-{
-	int i;
-
-	if (!d2d->draw)
-		return;
-	for (i = 0; i < DRAW2D_SHADERS; i++)
-		draw2d_pipeline(d2d, (Draw2DShader)i);
-}
-
 static void generate_reinterpret(const void *user, shader_writer_t *writer, Draw2DPipelineInfo *info)
 {
 	const GEBufferFormat *formats = (const GEBufferFormat *)user;
@@ -214,6 +204,19 @@ const Draw2DPipeline *draw2d_reinterpret_pipeline(draw2d_t *d2d, GEBufferFormat 
 	if (!pipeline->pipeline && (pipeline->failed || !draw2d_create_pipeline(d2d, pipeline, generate_reinterpret, formats)))
 		return NULL;
 	return pipeline;
+}
+
+void draw2d_make_pipelines(draw2d_t *d2d)
+{
+	float scale;
+	int i;
+
+	if (!d2d->draw)
+		return;
+	for (i = 0; i < DRAW2D_SHADERS; i++)
+		draw2d_pipeline(d2d, (Draw2DShader)i);
+	for (i = 0; i < 16; i++)
+		draw2d_reinterpret_pipeline(d2d, (GEBufferFormat)(i >> 2), (GEBufferFormat)(i & 3), &scale);
 }
 
 static void set_vertex(Draw2DVertex *vertex, float x, float y, float u, float v)

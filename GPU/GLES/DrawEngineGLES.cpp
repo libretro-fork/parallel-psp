@@ -29,7 +29,7 @@
 #include "GPU/GLES/DrawEngineGLES.h"
 #include "GPU/GLES/ShaderManagerGLES.h"
 #include "GPU/GLES/GPU_GLES.h"
-#include "GPU/GLES/FramebufferManagerGLES.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 
 static const GLuint glprim[8] = {
 	// Points, which are expanded to triangles.
@@ -447,7 +447,7 @@ void DrawEngineGLES::Flush() {
 				int scissorY1 = gstate_scissor_y1();
 				int scissorX2 = gstate_scissor_x2() + 1;
 				int scissorY2 = gstate_scissor_y2() + 1;
-				framebufferManager_->ApplyClearToMemory(scissorX1, scissorY1, scissorX2, scissorY2, clearColor);
+				fbm_clear_memory(framebufferManager_, scissorX1, scissorY1, scissorX2, scissorY2, clearColor);
 			}
 			gstate_c_dirty(DIRTY_BLEND_STATE);  // Make sure the color mask gets re-applied.
 		}
@@ -455,5 +455,5 @@ void DrawEngineGLES::Flush() {
 
 bail:
 	ResetAfterDrawInline();
-	framebufferManager_->SetColorUpdated(gstate_c.skipDrawReason);
+	fbm_color_updated(framebufferManager_, gstate_c.skipDrawReason);
 }

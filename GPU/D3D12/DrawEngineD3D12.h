@@ -11,7 +11,7 @@
 class ShaderManagerD3D12;
 class PipelineManagerD3D12;
 class TextureCacheD3D12;
-class FramebufferManagerD3D12;
+struct framebuffer_manager;
 struct D3D12GamePipeline;
 
 // What a pipeline state does not fix: set on the command list with a draw.
@@ -37,7 +37,7 @@ public:
 	void SetShaderManager(ShaderManagerD3D12 *shaderManager) { shaderManager_ = shaderManager; }
 	void SetPipelineManager(PipelineManagerD3D12 *pipelineManager) { pipelineManager_ = pipelineManager; }
 	void SetTextureCache(TextureCacheD3D12 *textureCache) { textureCache_ = textureCache; }
-	void SetFramebufferManager(FramebufferManagerD3D12 *fbManager) { framebufferManager_ = fbManager; }
+	void SetFramebufferManager(struct framebuffer_manager *fbManager) { framebufferManager_ = fbManager; }
 
 	void DeviceLost() override;
 	void DeviceRestore(DrawContext *draw) override;
@@ -85,7 +85,7 @@ private:
 	ShaderManagerD3D12 *shaderManager_ = nullptr;
 	PipelineManagerD3D12 *pipelineManager_ = nullptr;
 	TextureCacheD3D12 *textureCache_ = nullptr;
-	FramebufferManagerD3D12 *framebufferManager_ = nullptr;
+	struct framebuffer_manager *framebufferManager_ = nullptr;
 
 	D3D12GamePipeline *lastPipeline_ = nullptr;
 	GEPrimitiveType lastPrim_ = GE_PRIM_INVALID;

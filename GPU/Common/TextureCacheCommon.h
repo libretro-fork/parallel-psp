@@ -27,8 +27,11 @@
 #include "Common/MemoryUtil.h"
 #include "Core/CompatFlags.h"
 #include "Core/System.h"
+#include "Common/Log.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUCommon.h"
+#include "GPU/Common/ShaderBindings.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/TextureDecoder.h"
 #include "GPU/Common/TextureScaler.h"
 #include "GPU/Common/TextureShaderCommon.h"
@@ -36,12 +39,6 @@
 #include "GPU/Common/ImageCommon.h"
 #include "GPU/GPUDefinitions.h"
 
-
-enum FramebufferNotification {
-	NOTIFY_FB_CREATED,
-	NOTIFY_FB_UPDATED,
-	NOTIFY_FB_DESTROYED,
-};
 
 // Changes more frequent than this will be considered "frequent" and prevent texture scaling.
 #define TEXCACHE_FRAME_CHANGE_FREQUENT 6
@@ -262,7 +259,6 @@ struct CLUTProperties {
 	u16 clutAlphaLinearColor;
 };
 
-class FramebufferManagerCommon;
 
 struct BuildTexturePlan {
 	// Inputs
@@ -344,8 +340,7 @@ struct TextureApplyResult {
 // Of one that is active.
 DataFormat ReplacedDataFormat(const replaced_texture_t *texture);
 
-class TextureCacheCommon {
-public:
+struct TextureCacheCommon {
 	TextureCacheCommon(const TextureCacheCommon &) = delete;
 	TextureCacheCommon &operator=(const TextureCacheCommon &) = delete;
 	TextureCacheCommon(DrawContext *draw, draw2d_t *draw2D);
@@ -353,6 +348,9 @@ public:
 
 	void LoadClut(u32 clutAddr, u32 loadBytes);
 
+	void SetFramebufferManager(struct framebuffer_manager *fbManager) {
+		framebufferManager_ = fbManager;
+	}
 	void SetShaderManager(ShaderManagerCommon *sm) {
 		shaderManager_ = sm;
 	}
@@ -450,7 +448,7 @@ protected:
 
 	texture_replacer_t *replacer_;
 	texture_scaler_t scaler_{};
-	FramebufferManagerCommon *framebufferManager_;
+	struct framebuffer_manager *framebufferManager_;
 	depal_shaders_t depalShaders_{};
 	clut_cache_t clutTextureCache_{};
 	ShaderManagerCommon *shaderManager_;

@@ -27,7 +27,6 @@
 #include "GPU/D3D11/DrawEngineD3D11.h"
 #include "GPU/Common/VertexDecoderCommon.h"
 
-class FramebufferManagerD3D11;
 class ShaderManagerD3D11;
 class TextureCacheD3D11;
 class StringWriter;
@@ -49,7 +48,6 @@ private:
 	ID3D11Device *device_;
 	ID3D11DeviceContext *context_;
 
-	FramebufferManagerD3D11 *framebufferManagerD3D11_;
 	TextureCacheD3D11 *textureCacheD3D11_;
 	DrawEngineD3D11 drawEngine_;
 	ShaderManagerD3D11 *shaderManagerD3D11_;

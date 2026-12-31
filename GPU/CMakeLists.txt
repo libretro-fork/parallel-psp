@@ -10,13 +10,10 @@ list(APPEND GPUArch
 )
 
 set(GPU_GLES
-	GLES/StencilBufferGLES.cpp
 	GLES/GPU_GLES.cpp
 	GLES/GPU_GLES.h
 	GLES/FragmentTestCacheGLES.cpp
 	GLES/FragmentTestCacheGLES.h
-	GLES/FramebufferManagerGLES.cpp
-	GLES/FramebufferManagerGLES.h
 	GLES/ShaderManagerGLES.cpp
 	GLES/ShaderManagerGLES.h
 	GLES/StateMappingGLES.cpp
@@ -33,8 +30,6 @@ set(GPU_VULKAN
 	Vulkan/MotionPassShaders.h
 	Vulkan/MotionPassVulkan.cpp
 	Vulkan/MotionPassVulkan.h
-	Vulkan/FramebufferManagerVulkan.cpp
-	Vulkan/FramebufferManagerVulkan.h
 	Vulkan/GPU_Vulkan.cpp
 	Vulkan/GPU_Vulkan.h
 	Vulkan/PipelineManagerVulkan.cpp
@@ -52,8 +47,6 @@ set(GPU_VULKAN
 set(GPU_D3D11
 	D3D11/DrawEngineD3D11.cpp
 	D3D11/DrawEngineD3D11.h
-	D3D11/FramebufferManagerD3D11.cpp
-	D3D11/FramebufferManagerD3D11.h
 	D3D11/GPU_D3D11.cpp
 	D3D11/GPU_D3D11.h
 	D3D11/D3D11Util.cpp
@@ -69,7 +62,6 @@ set(GPU_D3D11
 set(GPU_D3D12
 	D3D12/DrawEngineD3D12.cpp
 	D3D12/DrawEngineD3D12.h
-	D3D12/FramebufferManagerD3D12.h
 	D3D12/GPU_D3D12.cpp
 	D3D12/GPU_D3D12.h
 	D3D12/PipelineManagerD3D12.cpp
@@ -90,7 +82,6 @@ set(GPU_IMPLS ${GPU_GLES} ${GPU_VULKAN})
 if(WIN32)
 	list(APPEND GPU_IMPLS ${GPU_D3D11} ${GPU_D3D12}
 		Directx9/DrawEngineDX9.cpp
-		Directx9/FramebufferManagerDX9.cpp
 		Directx9/GPU_DX9.cpp
 		Directx9/ShaderManagerDX9.cpp
 		Directx9/StateMappingDX9.cpp
@@ -103,7 +94,7 @@ set(GPU_SOURCES
 	${GPU_NEON}
 	Common/Draw2D.c
 	Common/Draw2D.h
-	Common/DepthBufferCommon.cpp
+	Common/DepthBufferCommon.c
 	Common/BoundingBox.c
 	Common/BoundingBox.h
 	Common/DisplayRect.c
@@ -125,7 +116,7 @@ set(GPU_SOURCES
 	Common/FragmentShaderGenerator.h
 	Common/VertexShaderGenerator.c
 	Common/VertexShaderGenerator.h
-	Common/FramebufferManagerCommon.cpp
+	Common/FramebufferManagerCommon.c
 	Common/FramebufferManagerCommon.h
 	Common/GPUStateUtils.c
 	Common/GPUStateUtils.h
@@ -142,7 +133,7 @@ set(GPU_SOURCES
 	Common/ShaderCommon.h
 	Common/SplineCommon.c
 	Common/SplineCommon.h
-	Common/StencilCommon.cpp
+	Common/StencilCommon.c
 	Common/SoftwareTransformCommon.c
 	Common/SoftwareTransformCommon.h
 	Common/VertexDecoderCommon.c

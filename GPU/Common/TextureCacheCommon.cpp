@@ -65,7 +65,7 @@
 #define TEXCACHE_SECOND_MIN_PRESSURE 4 * 1024 * 1024
 
 static bool MatchFramebuffer(const TextureDefinition &entry, VirtualFramebuffer *framebuffer, u32 texaddrOffset, RasterChannel channel, bool useBufferedRendering, FramebufferMatchInfo *matchInfo);
-static bool GetBestFramebufferCandidate(FramebufferManagerCommon *fbManager, const TextureDefinition &entry, u32 texAddrOffset, AttachCandidate *bestCandidate, const char *context);
+static bool GetBestFramebufferCandidate(framebuffer_manager_t *fbManager, const TextureDefinition &entry, u32 texAddrOffset, AttachCandidate *bestCandidate, const char *context);
 
 // Just for reference
 
@@ -987,16 +987,15 @@ TextureApplyResult TextureCacheCommon::ApplyTextureFinish(TexCacheEntry *entry, 
 	return TextureApplyResult{entry, nullptr};
 }
 
-static bool GetBestFramebufferCandidate(FramebufferManagerCommon *fbManager, const TextureDefinition &entry, u32 texAddrOffset, AttachCandidate *bestCandidate, const char *context) {
+static bool GetBestFramebufferCandidate(framebuffer_manager_t *fbManager, const TextureDefinition &entry, u32 texAddrOffset, AttachCandidate *bestCandidate, const char *context) {
 	gpuStats.perFrame.numFramebufferEvaluations++;
 
 	TinySet<AttachCandidate, 6> candidates;
 
-	const std::vector<VirtualFramebuffer *> &framebuffers = fbManager->Framebuffers();
+	const bool useBufferedRendering = fbManager->useBufferedRendering;
 
-	const bool useBufferedRendering = fbManager->UseBufferedRendering();
-
-	for (VirtualFramebuffer *framebuffer : framebuffers) {
+	for (size_t i = 0; i < RBUF_LEN(fbManager->vfbs); i++) {
+		VirtualFramebuffer *framebuffer = fbManager->vfbs[i];
 		FramebufferMatchInfo match{};
 		if (MatchFramebuffer(entry, framebuffer, texAddrOffset, RASTER_COLOR, useBufferedRendering, &match)) {
 			candidates.push_back(AttachCandidate{ framebuffer, match, RASTER_COLOR });
@@ -1048,7 +1047,7 @@ static bool GetBestFramebufferCandidate(FramebufferManagerCommon *fbManager, con
 		// Avoid binding as texture the framebuffer we're rendering to.
 		// In Killzone, we split the framebuffer but the matching algorithm can still pick the wrong one,
 		// which this avoids completely.
-		if (kzCompat && candidate.fb == fbManager->GetCurrentRenderVFB()) {
+		if (kzCompat && candidate.fb == fbManager->currentRenderVfb) {
 			continue;
 		}
 
@@ -1332,7 +1331,7 @@ static bool MatchFramebuffer(const TextureDefinition &entry,
 		// Do the computation in bytes so that it's valid even in case of weird reinterpret scenarios.
 		const int xOffsetInBytes = matchInfo->xOffset * 8 / texBitsPerPixel;
 		const int texWidthInBytes = texWidth * 8 / texBitsPerPixel;
-		if (xOffsetInBytes >= framebuffer->BufferWidthInBytes() && xOffsetInBytes + texWidthInBytes <= (int)fb_stride_in_bytes) {
+		if (xOffsetInBytes >= (int)(framebuffer->bufferWidth * BufferFormatBytesPerPixel(framebuffer->fb_format)) && xOffsetInBytes + texWidthInBytes <= (int)fb_stride_in_bytes) {
 			// This happens in Brave Story, see #10045 - the texture is in the space between strides, with matching stride.
 			return false;
 		}
@@ -1401,7 +1400,7 @@ VirtualFramebuffer *TextureCacheCommon::SetTextureFramebuffer(const AttachCandid
 	RasterChannel channel = candidate.channel;
 
 	if (candidate.match.reinterpret) {
-		framebuffer = framebufferManager_->ResolveFramebufferColorToFormat(candidate.fb, candidate.match.reinterpretTo);
+		framebuffer = fbm_resolve_to_format(framebufferManager_, candidate.fb, candidate.match.reinterpretTo);
 	}
 
 	_dbg_assert_msg_(framebuffer != nullptr, "Framebuffer must not be null.");
@@ -1411,7 +1410,7 @@ VirtualFramebuffer *TextureCacheCommon::SetTextureFramebuffer(const AttachCandid
 	framebuffer->last_frame_used = gpuStats.totals.numFlips;
 	*framebufferTextureChannel = RASTER_COLOR;
 
-	if (framebufferManager_->UseBufferedRendering()) {
+	if (framebufferManager_->useBufferedRendering) {
 		FramebufferMatchInfo fbInfo = candidate.match;
 		// Detect when we need to apply the horizontal texture swizzle.
 		u64 depthUpperBits = (channel == RASTER_DEPTH && framebuffer->fb_format == GE_FORMAT_8888) ? ((gstate_texture_address(0) & 0x600000) >> 20) : 0;
@@ -1508,12 +1507,12 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes) {
 		static const u32 MAX_CLUT_OFFSET = 4096;
 
 		clutRenderOffset_ = MAX_CLUT_OFFSET;
-		const std::vector<VirtualFramebuffer *> &framebuffers = framebufferManager_->Framebuffers();
 
 		u32 bestClutAddress = 0xFFFFFFFF;
 
 		VirtualFramebuffer *chosenFramebuffer = nullptr;
-		for (VirtualFramebuffer *framebuffer : framebuffers) {
+		for (size_t i = 0; i < RBUF_LEN(framebufferManager_->vfbs); i++) {
+			VirtualFramebuffer *framebuffer = framebufferManager_->vfbs[i];
 			// Let's not deal with divide by zero.
 			if (framebuffer->fb_stride == 0)
 				continue;
@@ -1588,12 +1587,12 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes) {
 			const int scale = chosenFramebuffer->renderScaleFactor;
 
 			// Copy the pixels to our temp clut, scaling down if needed and wrapping.
-			framebufferManager_->BlitUsingRaster(
+			fbm_blit_raster(framebufferManager_,
 				chosenFramebuffer->fbo, clutXOffset * scale, clutYOffset * scale, (clutXOffset + 512.0f) * scale, (clutYOffset + 1.0f) * scale,
 				dynamicClutTemp_, 0.0f, 0.0f, 512.0f, 1.0f, 
 				false, scale, draw2d_pipeline(draw2D_, DRAW2D_COPY_COLOR_RECT2LIN), "copy_clut_to_temp");
 
-			framebufferManager_->RebindFramebuffer("after_copy_clut_to_temp");
+			fbm_rebind(framebufferManager_, "after_copy_clut_to_temp");
 			clutRenderFormat_ = chosenFramebuffer->fb_format;
 		}
 	}
@@ -1602,7 +1601,7 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes) {
 	u32 bytes = ClampValidSizeAt(clutAddr, loadBytes);
 	const bool performDownload = psp_compat_flags()->AllowDownloadCLUT;
 	if (clutRenderAddress_ != 0xFFFFFFFF && performDownload) {
-		framebufferManager_->DownloadFramebufferForClut(clutRenderAddress_, clutRenderOffset_ + bytes);
+		fbm_download_for_clut(framebufferManager_, clutRenderAddress_, clutRenderOffset_ + bytes);
 		MemcpyFromGuestUnchecked(clutBufRaw_, clutAddr, bytes);
 		if (bytes < loadBytes) {
 			memset((u8 *)clutBufRaw_ + bytes, 0x00, loadBytes - bytes);
@@ -2327,7 +2326,7 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 	const bool depth = channel == RASTER_DEPTH;
 	const GEBufferFormat fbFormat = depth ? GE_FORMAT_DEPTH16 : framebuffer->fb_format;
 	const bool need_depalettize = CanDepalettizeBufferAs(texFormat, fbFormat);
-	const bool selfRender = framebufferManager_->GetCurrentRenderVFB() == framebuffer;
+	const bool selfRender = framebufferManager_->currentRenderVfb == framebuffer;
 
 	// Shader depal is not supported during 3D texturing or depth texturing, and requires 32-bit integer instructions in the shader.
 	bool useShaderDepal = !selfRender && !depth && clutRenderAddress_ == 0xFFFFFFFF &&
@@ -2364,8 +2363,8 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 			// OK, figure out what format we want our framebuffer in, so it can be reinterpreted if needed.
 			// If no reinterpretation is needed, we'll automatically just get a copy shader.
 			float scaleFactorX = 1.0f;
-			const Draw2DPipeline *reinterpret = framebufferManager_->GetReinterpretPipeline(clutRenderFormat_, expectedCLUTBufferFormat, &scaleFactorX);
-			framebufferManager_->BlitUsingRaster(dynamicClutTemp_, 0.0f, 0.0f, 512.0f, 1.0f, dynamicClutFbo_, 0.0f, 0.0f, scaleFactorX * 512.0f, 1.0f, false, 1.0f, reinterpret, "reinterpret_clut");
+			const Draw2DPipeline *reinterpret = draw2d_reinterpret_pipeline(&framebufferManager_->draw2D, clutRenderFormat_, expectedCLUTBufferFormat, &scaleFactorX);
+			fbm_blit_raster(framebufferManager_, dynamicClutTemp_, 0.0f, 0.0f, 512.0f, 1.0f, dynamicClutFbo_, 0.0f, 0.0f, scaleFactorX * 512.0f, 1.0f, false, 1.0f, reinterpret, "reinterpret_clut");
 		}
 
 		if (useShaderDepal) {
@@ -2374,7 +2373,7 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 			// Very icky conflation here of native and thin3d rendering. This will need careful work per backend in BindAsClutTexture.
 			BindAsClutTexture(clutTexture ? clutTexture->texture : nullptr, smoothedDepal);
 
-			framebufferManager_->BindFramebufferAsColorTexture(0, framebuffer, BINDFBCOLOR_MAY_COPY_WITH_UV | BINDFBCOLOR_APPLY_TEX_OFFSET, DRAW_ALL_LAYERS);
+			fbm_bind_as_texture(framebufferManager_, 0, framebuffer, BINDFBCOLOR_MAY_COPY_WITH_UV | BINDFBCOLOR_APPLY_TEX_OFFSET, DRAW_ALL_LAYERS);
 			// Vulkan needs to do some extra work here to pick out the native handle from Draw.
 			BoundFramebufferTexture();
 
@@ -2436,7 +2435,7 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 			gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 		}
 
-		DrawFramebuffer *depalFBO = framebufferManager_->GetTempFBO(TempFBO::DEPAL, depalWidth, framebuffer->renderHeight);
+		DrawFramebuffer *depalFBO = fbm_temp_fbo(framebufferManager_, TEMP_FBO_DEPAL, depalWidth, framebuffer->renderHeight);
 		draw_bind_texture(draw_, 0, nullptr);
 		draw_bind_texture(draw_, 1, nullptr);
 		draw_bind_target(draw_, depalFBO, DRAW_LOAD_DONT_CARE, DRAW_LOAD_DONT_CARE, DRAW_LOAD_DONT_CARE, "Depal");
@@ -2464,7 +2463,7 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 		gstate_c_dirty(DIRTY_UVSCALEOFFSET);
 
 		draw_bind_texture(draw_, 0, nullptr);
-		framebufferManager_->RebindFramebuffer("ApplyTextureFramebuffer");
+		fbm_rebind(framebufferManager_, "ApplyTextureFramebuffer");
 
 		draw_bind_framebuffer_texture(draw_, depalFBO, 0, DRAW_ASPECT_COLOR, DRAW_ALL_LAYERS);
 		BoundFramebufferTexture();
@@ -2477,8 +2476,8 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 
 		draw_invalidate(draw_);
 	} else {
-		framebufferManager_->RebindFramebuffer("ApplyTextureFramebuffer");
-		framebufferManager_->BindFramebufferAsColorTexture(0, framebuffer, BINDFBCOLOR_MAY_COPY_WITH_UV | BINDFBCOLOR_APPLY_TEX_OFFSET, DRAW_ALL_LAYERS);
+		fbm_rebind(framebufferManager_, "ApplyTextureFramebuffer");
+		fbm_bind_as_texture(framebufferManager_, 0, framebuffer, BINDFBCOLOR_MAY_COPY_WITH_UV | BINDFBCOLOR_APPLY_TEX_OFFSET, DRAW_ALL_LAYERS);
 		BoundFramebufferTexture();
 
 		gstate_c_set_shader_depal(SHADER_DEPAL_OFF, GE_FORMAT_565);
@@ -2514,8 +2513,8 @@ void TextureCacheCommon::ApplyTextureDepalFramebufferCLUT(const TexCacheEntry *c
 	// OK, figure out what format we want our framebuffer in, so it can be reinterpreted if needed.
 	// If no reinterpretation is needed, we'll automatically just get a copy shader.
 	float scaleFactorX = 1.0f;
-	const Draw2DPipeline *reinterpret = framebufferManager_->GetReinterpretPipeline(clutRenderFormat_, expectedCLUTBufferFormat, &scaleFactorX);
-	framebufferManager_->BlitUsingRaster(
+	const Draw2DPipeline *reinterpret = draw2d_reinterpret_pipeline(&framebufferManager_->draw2D, clutRenderFormat_, expectedCLUTBufferFormat, &scaleFactorX);
+	fbm_blit_raster(framebufferManager_,
 		dynamicClutTemp_, 0.0f, 0.0f, 512.0f, 1.0f, dynamicClutFbo_, 0.0f, 0.0f, scaleFactorX * 512.0f, 1.0f, false, 1.0f, reinterpret, "reinterpret_clut");
 
 	const Draw2DPipeline *textureShader = depal_shaders_get(&depalShaders_, clutMode, GE_TFMT_CLUT8, GE_FORMAT_CLUT8, false, 0);
@@ -2548,7 +2547,7 @@ void TextureCacheCommon::ApplyTextureDepalFramebufferCLUT(const TexCacheEntry *c
 		v1 = 0;
 	}
 
-	DrawFramebuffer *depalFBO = framebufferManager_->GetTempFBO(TempFBO::DEPAL, texWidth, texHeight);
+	DrawFramebuffer *depalFBO = fbm_temp_fbo(framebufferManager_, TEMP_FBO_DEPAL, texWidth, texHeight);
 	draw_bind_texture(draw_, 0, nullptr);
 	draw_bind_texture(draw_, 1, nullptr);
 	draw_bind_target(draw_, depalFBO, DRAW_LOAD_DONT_CARE, DRAW_LOAD_DONT_CARE, DRAW_LOAD_DONT_CARE, "Depal");
@@ -2572,7 +2571,7 @@ void TextureCacheCommon::ApplyTextureDepalFramebufferCLUT(const TexCacheEntry *c
 	gstate_c_dirty(DIRTY_UVSCALEOFFSET);
 
 	draw_bind_texture(draw_, 0, nullptr);
-	framebufferManager_->RebindFramebuffer("ApplyTextureFramebuffer");
+	fbm_rebind(framebufferManager_, "ApplyTextureFramebuffer");
 
 	draw_bind_framebuffer_texture(draw_, depalFBO, 0, DRAW_ASPECT_COLOR, 0);
 	BoundFramebufferTexture();
@@ -2964,3 +2963,10 @@ TextureAlpha TextureCacheCommon::CheckCLUTAlpha(const uint8_t *pixelData, GEPale
 	}
 }
 
+void texture_cache_forget_last(TextureCacheCommon *cache) {
+	cache->ForgetLastTexture();
+}
+
+void texture_cache_framebuffer(TextureCacheCommon *cache, VirtualFramebuffer *framebuffer, FramebufferNotification msg) {
+	cache->NotifyFramebuffer(framebuffer, msg);
+}

@@ -30,7 +30,7 @@
 #include "GPU/Common/TransformCommon.h"
 #include "GPU/Common/VertexDecoderCommon.h"
 #include "GPU/Common/SoftwareTransformCommon.h"
-#include "GPU/D3D11/FramebufferManagerD3D11.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/D3D11/TextureCacheD3D11.h"
 #include "GPU/D3D11/DrawEngineD3D11.h"
 #include "GPU/D3D11/ShaderManagerD3D11.h"
@@ -352,7 +352,7 @@ void DrawEngineD3D11::Flush() {
 		}
 		context_->PSSetShader(fshader->GetShader(), nullptr, 0);
 		context_->VSSetShader(vshader->GetShader(), nullptr, 0);
-		shaderManager_->UpdateUniforms(framebufferManager_->UseBufferedRendering(), false);
+		shaderManager_->UpdateUniforms(framebufferManager_->useBufferedRendering, false);
 		shaderManager_->BindUniforms();
 
 		context_->IASetInputLayout(inputLayout);
@@ -470,7 +470,7 @@ void DrawEngineD3D11::Flush() {
 			}
 			context_->PSSetShader(fshader->GetShader(), nullptr, 0);
 			context_->VSSetShader(vshader->GetShader(), nullptr, 0);
-			shaderManager_->UpdateUniforms(framebufferManager_->UseBufferedRendering(), result.pixelMapped);
+			shaderManager_->UpdateUniforms(framebufferManager_->useBufferedRendering, result.pixelMapped);
 			shaderManager_->BindUniforms();
 
 			// We really do need a vertex layout for each vertex shader (or at least check its ID bits for what inputs it uses)!
@@ -524,12 +524,12 @@ void DrawEngineD3D11::Flush() {
 				int scissorY1 = gstate_scissor_y1();
 				int scissorX2 = gstate_scissor_x2() + 1;
 				int scissorY2 = gstate_scissor_y2() + 1;
-				framebufferManager_->ApplyClearToMemory(scissorX1, scissorY1, scissorX2, scissorY2, clearColor);
+				fbm_clear_memory(framebufferManager_, scissorX1, scissorY1, scissorX2, scissorY2, clearColor);
 			}
 		}
 	}
 
 bail:
 	ResetAfterDrawInline();
-	framebufferManager_->SetColorUpdated(gstate_c.skipDrawReason);
+	fbm_color_updated(framebufferManager_, gstate_c.skipDrawReason);
 }

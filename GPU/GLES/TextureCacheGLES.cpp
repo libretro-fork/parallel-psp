@@ -30,7 +30,7 @@
 #include "GPU/GPUState.h"
 #include "GPU/GPUDefinitions.h"
 #include "GPU/GLES/TextureCacheGLES.h"
-#include "GPU/GLES/FramebufferManagerGLES.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/TextureShaderCommon.h"
 #include "GPU/Common/DrawEngineCommon.h"
 
@@ -44,11 +44,6 @@ TextureCacheGLES::~TextureCacheGLES() {
 	// Clear() left the single-level ones in the holder.
 	if (render_)
 		recycled_.DropAll([this](GLRTexture *gone) { render_->DeleteTexture(gone); });
-}
-
-void TextureCacheGLES::SetFramebufferManager(FramebufferManagerGLES *fbManager) {
-	framebufferManagerGL_ = fbManager;
-	framebufferManager_ = fbManager;
 }
 
 void TextureCacheGLES::ReleaseTexture(TexCacheEntry *entry, bool delete_them) {

@@ -24,8 +24,10 @@
 #include "Common/CommonTypes.h"
 #include "Common/Data/Collections/Hashmaps.h"
 
+#include "Common/Log.h"
 #include "GPU/GPUState.h"
 #include "GPU/GPUDefinitions.h"
+#include "GPU/Common/ShaderBindings.h"
 #include "GPU/Common/GPUStateUtils.h"
 #include "GPU/Common/BoundingBox.h"
 #include "GPU/Common/DepthRaster.h"
@@ -44,13 +46,6 @@ enum {
 	DECODED_INDEX_BUFFER_SIZE = VERTEX_BUFFER_MAX * 6 * 6 * 2,   // * 6 for spline tessellation, then * 6 again for converting into points/lines, and * 2 for 2 bytes per index
 };
 
-enum {
-	TEX_SLOT_PSP_TEXTURE = 0,
-	TEX_SLOT_SHADERBLEND_SRC = 1,
-	TEX_SLOT_ALPHATEST = 2,
-	TEX_SLOT_CLUT = 3,
-};
-
 enum FBOTexState {
 	FBO_TEX_NONE,
 	FBO_TEX_COPY_BIND_TEX,
@@ -58,7 +53,7 @@ enum FBOTexState {
 };
 
 
-class DrawEngineCommon {
+struct DrawEngineCommon {
 public:
 	DrawEngineCommon(const DrawEngineCommon &) = delete;
 	DrawEngineCommon &operator=(const DrawEngineCommon &) = delete;

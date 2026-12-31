@@ -29,7 +29,7 @@
 #include "GPU/Common/GPUStateUtils.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/D3D11/TextureCacheD3D11.h"
-#include "GPU/D3D11/FramebufferManagerD3D11.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/D3D11/D3D11Util.h"
 #include "Core/Config.h"
 
@@ -188,10 +188,6 @@ void TextureCacheD3D11::DeviceRestore(DrawContext *draw) {
 	context_ = (ID3D11DeviceContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
 	TextureCacheCommon::DeviceRestore(draw);
 	InitDeviceObjects();
-}
-
-void TextureCacheD3D11::SetFramebufferManager(FramebufferManagerD3D11 *fbManager) {
-	framebufferManager_ = fbManager;
 }
 
 void TextureCacheD3D11::ReleaseTexture(TexCacheEntry *entry, bool delete_them) {

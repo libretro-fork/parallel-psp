@@ -32,9 +32,8 @@
 class LinkedShader;
 class ShaderManagerGLES;
 class TextureCacheGLES;
-class FramebufferManagerGLES;
-class FramebufferManagerCommon;
-class TextureCacheCommon;
+struct framebuffer_manager;
+struct TextureCacheCommon;
 class FragmentTestCacheGLES;
 struct TransformedVertex;
 
@@ -52,7 +51,7 @@ public:
 	void SetTextureCache(TextureCacheGLES *textureCache) {
 		textureCache_ = textureCache;
 	}
-	void SetFramebufferManager(FramebufferManagerGLES *fbManager) {
+	void SetFramebufferManager(struct framebuffer_manager *fbManager) {
 		framebufferManager_ = fbManager;
 	}
 	void SetFragmentTestCache(FragmentTestCacheGLES *testCache) {
@@ -98,7 +97,7 @@ private:
 	// Other
 	ShaderManagerGLES *shaderManager_ = nullptr;
 	TextureCacheGLES *textureCache_ = nullptr;
-	FramebufferManagerGLES *framebufferManager_ = nullptr;
+	struct framebuffer_manager *framebufferManager_ = nullptr;
 	FragmentTestCacheGLES *fragmentTestCache_ = nullptr;
 	DrawContext *draw_;
 

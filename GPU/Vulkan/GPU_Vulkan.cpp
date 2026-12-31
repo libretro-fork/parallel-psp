@@ -35,7 +35,6 @@
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Vulkan/ShaderManagerVulkan.h"
 #include "GPU/Vulkan/GPU_Vulkan.h"
-#include "GPU/Vulkan/FramebufferManagerVulkan.h"
 #include "GPU/Vulkan/DrawEngineVulkan.h"
 #include "GPU/Vulkan/TextureCacheVulkan.h"
 #include "Common/GPU/Vulkan/VulkanRenderManager.h"
@@ -50,23 +49,22 @@ GPU_Vulkan::GPU_Vulkan(GraphicsContext *gfxCtx, DrawContext *draw)
 
 	shaderManagerVulkan_ = new ShaderManagerVulkan(draw);
 	pipelineManager_ = new PipelineManagerVulkan(vulkan);
-	framebufferManagerVulkan_ = new FramebufferManagerVulkan(draw);
-	framebufferManager_ = framebufferManagerVulkan_;
+	framebufferManager_ = &framebuffers_;
+	fbm_init(framebufferManager_, draw);
 	drawEngineCommon_ = &drawEngine_;
-	textureCacheVulkan_ = new TextureCacheVulkan(draw, framebufferManager_->GetDraw2D(), vulkan);
+	textureCacheVulkan_ = new TextureCacheVulkan(draw, &framebufferManager_->draw2D, vulkan);
 	textureCache_ = textureCacheVulkan_;
 	shaderManager_ = shaderManagerVulkan_;
 
 	drawEngine_.SetGPUCommon(this);
 	drawEngine_.SetTextureCache(textureCacheVulkan_);
-	drawEngine_.SetFramebufferManager(framebufferManagerVulkan_);
+	drawEngine_.SetFramebufferManager(framebufferManager_);
 	drawEngine_.SetShaderManager(shaderManagerVulkan_);
 	drawEngine_.SetPipelineManager(pipelineManager_);
 	drawEngine_.Init();
-	framebufferManagerVulkan_->SetTextureCache(textureCacheVulkan_);
-	framebufferManagerVulkan_->SetDrawEngine(&drawEngine_);
-	framebufferManagerVulkan_->SetShaderManager(shaderManagerVulkan_);
-	textureCacheVulkan_->SetFramebufferManager(framebufferManagerVulkan_);
+	framebufferManager_->textureCache = textureCacheVulkan_;
+	framebufferManager_->drawEngine = &drawEngine_;
+	textureCacheVulkan_->SetFramebufferManager(framebufferManager_);
 	textureCacheVulkan_->SetShaderManager(shaderManagerVulkan_);
 	textureCacheVulkan_->SetDrawEngine(&drawEngine_);
 
@@ -89,7 +87,7 @@ GPU_Vulkan::GPU_Vulkan(GraphicsContext *gfxCtx, DrawContext *draw)
 
 void GPU_Vulkan::FinishInitOnMainThread() {
 	// This can end up stopping/starting the vulkan render manager.
-	framebufferManagerVulkan_->Init(msaaLevel_);
+	fbm_start(framebufferManager_, msaaLevel_);
 	// This is the load: what was asked of the compile thread so far is there before a frame draws.
 	((VulkanRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER))->WaitForPipelines();
 }
@@ -224,7 +222,7 @@ void GPU_Vulkan::BeginHostFrame() {
 	VulkanContext *vulkan = (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT);
 	int curFrame = vulkan->GetCurFrame();
 
-	framebufferManager_->BeginFrame();
+	fbm_begin_frame(framebufferManager_);
 
 	gstate_c_dirty(DIRTY_ALL);
 
@@ -238,7 +236,7 @@ void GPU_Vulkan::BeginHostFrame() {
 		// that the shaders' own (later) deletion callbacks free.
 		pipelineManager_->Clear();
 		shaderManager_->ClearShaders();
-		framebufferManager_->ClearAllDepthBuffers();
+		fbm_clear_all_depth(framebufferManager_);
 		gstate_c.useFlagsChanged = false;
 	}
 }
@@ -289,7 +287,8 @@ void GPU_Vulkan::CheckRenderResized() {
 	if (renderResized_) {
 		GPUCommonHW::CheckRenderResized();
 		pipelineManager_->InvalidateMSAAPipelines();
-		framebufferManager_->ReleasePipelines();
+		fbm_release_pipelines(framebufferManager_);
+		fbm_make_pipelines(framebufferManager_);
 	}
 }
 

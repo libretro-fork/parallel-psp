@@ -3,6 +3,7 @@
 #include <string>
 
 #include "GPUCommon.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/ShaderCommon.h"
 
 class StringWriter;
@@ -27,7 +28,7 @@ public:
 
 	u32 CheckGPUFeatures() const override;
 
-	FramebufferManagerCommon *GetFramebufferManagerCommon() override {
+	framebuffer_manager_t *GetFramebufferManagerCommon() override {
 		return framebufferManager_;
 	}
 	TextureCacheCommon *GetTextureCacheCommon() override {
@@ -82,6 +83,8 @@ private:
 	void CheckFlushOp(int cmd, u32 diff);
 
 protected:
+	framebuffer_manager_t framebuffers_{};
+
 	// Where the shaders of the running game are kept. Not Valid() if it has no ID. Makes the directory.
 	static std::string ShaderCachePath(const char *extension);
 

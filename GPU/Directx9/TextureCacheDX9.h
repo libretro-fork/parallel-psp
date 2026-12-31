@@ -26,7 +26,6 @@
 
 struct VirtualFramebuffer;
 
-class FramebufferManagerDX9;
 class ShaderManagerDX9;
 
 class TextureCacheDX9 : public TextureCacheCommon {
@@ -36,7 +35,6 @@ public:
 
 	void StartFrame() override;
 
-	void SetFramebufferManager(FramebufferManagerDX9 *fbManager);
 
 	void ForgetLastTexture() override;
 
@@ -73,7 +71,6 @@ private:
 	IDirect3DBaseTexture9 *lastBoundTexture = nullptr;
 	float maxAnisotropyLevel;
 
-	FramebufferManagerDX9 *framebufferManagerDX9_ = nullptr;
 };
 
 static D3DFORMAT getClutDestFormat(GEPaletteFormat format);

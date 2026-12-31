@@ -27,7 +27,6 @@
 
 struct VirtualFramebuffer;
 
-class FramebufferManagerD3D11;
 class ShaderManagerD3D11;
 
 class SamplerCacheD3D11 {
@@ -50,7 +49,6 @@ public:
 	TextureCacheD3D11(DrawContext *draw, draw2d_t *draw2D);
 	~TextureCacheD3D11();
 
-	void SetFramebufferManager(FramebufferManagerD3D11 *fbManager);
 
 	void ForgetLastTexture() override;
 

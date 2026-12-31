@@ -72,24 +72,6 @@ enum GPURunState {
 	GPUSTATE_ERROR = 4,
 };
 
-enum class WriteStencil {
-	NEEDS_CLEAR = 1,
-	STENCIL_IS_ZERO = 2,
-	IGNORE_ALPHA = 4,
-};
-ENUM_CLASS_BITOPS(WriteStencil);
-
-enum class GPUCopyFlag {
-	NONE = 0,
-	FORCE_SRC_MATCH_MEM = 1,
-	FORCE_DST_MATCH_MEM = 2,
-	// Note: implies src == dst and FORCE_SRC_MATCH_MEM.
-	MEMSET = 4,
-	DEPTH_REQUESTED = 8,
-	DISALLOW_CREATE_VFB = 32,
-};
-ENUM_CLASS_BITOPS(GPUCopyFlag);
-
 struct DrawContext;
 
 enum DrawType {

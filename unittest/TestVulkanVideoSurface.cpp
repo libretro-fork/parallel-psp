@@ -345,7 +345,7 @@ bool TestVulkanVideoSurface() {
 		gpu_context = &context;
 		EXPECT_TRUE(gpu_start(GPUCORE_VULKAN));
 		gpu->BeginHostFrame();
-		EXPECT_TRUE(gpu->GetFramebufferManagerCommon()->UseBufferedRendering());
+		EXPECT_TRUE(gpu->GetFramebufferManagerCommon()->useBufferedRendering);
 		const u32 address = 0x08810080, size = stride * height * 4;
 		memset(GetPointerWriteUnchecked(address), 0xA5, size);
 		gpuStats.perFrame = {};
@@ -366,9 +366,9 @@ bool TestVulkanVideoSurface() {
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 2);
 		auto *framebuffers = gpu->GetFramebufferManagerCommon();
 		const VirtualFramebuffer *video = nullptr;
-		for (auto *vfb : framebuffers->GetFramebufferList()) if (vfb->fb_address == address) video = vfb;
+		for (size_t i = 0; i < RBUF_LEN(framebuffers->vfbs); i++) if (framebuffers->vfbs[i]->fb_address == address) video = framebuffers->vfbs[i];
 		EXPECT_TRUE(video);
-		framebuffers->EnsureVideoCpuCurrent(const_cast<VirtualFramebuffer *>(video));
+		fbm_update_video(framebuffers, const_cast<VirtualFramebuffer *>(video));
 		std::vector<u32> changed(stride * height);
 		EXPECT_TRUE(draw_read_framebuffer(context.draw, video->fbo, DRAW_ASPECT_COLOR, 0, 0, video->width, height, DATA_FORMAT_R8G8B8A8_UNORM, changed.data(), stride, DRAW_READBACK_BLOCK, "Video CPU write test"));
 		EXPECT_EQ_HEX(changed[0], 0x00123456);

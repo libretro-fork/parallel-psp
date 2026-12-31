@@ -24,11 +24,10 @@
 
 #include "GPU/GPUState.h"
 #include "GPU/Directx9/TextureCacheDX9.h"
-#include "GPU/Directx9/FramebufferManagerDX9.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Directx9/ShaderManagerDX9.h"
 #include "Common/GPU/D3D9/D3D9StateCache.h"
 #include "GPU/Common/TextureShaderCommon.h"
-#include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/TextureDecoder.h"
 #include "Core/Config.h"
 
@@ -97,10 +96,6 @@ void TextureCacheDX9::InitDeviceObjects() {
 	}
 
 	device_->CreateVertexDeclaration(g_FramebufferVertexElements, &pFramebufferVertexDecl);
-}
-
-void TextureCacheDX9::SetFramebufferManager(FramebufferManagerDX9 *fbManager) {
-	framebufferManager_ = fbManager;
 }
 
 void TextureCacheDX9::ReleaseTexture(TexCacheEntry *entry, bool delete_them) {

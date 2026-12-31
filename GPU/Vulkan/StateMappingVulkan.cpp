@@ -23,7 +23,7 @@
 #include "GPU/ge_constants.h"
 #include "GPU/Common/GPUStateUtils.h"
 #include "Core/Config.h"
-#include "GPU/Vulkan/FramebufferManagerVulkan.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Vulkan/ShaderManagerVulkan.h"
 #include "GPU/Vulkan/DrawEngineVulkan.h"
 
@@ -117,10 +117,10 @@ static constexpr VkLogicOp logicOps[] = {
 
 // In Vulkan, we simply collect all the state together into a "pipeline key" - we don't actually set any state here
 // (the caller is responsible for setting the little dynamic state that is supported, dynState).
-void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManager, ShaderManagerVulkan *shaderManager, int prim, VulkanPipelineRasterStateKey &key, VulkanDynamicState &dynState) {
+void DrawEngineVulkan::ConvertStateToVulkanKey(ShaderManagerVulkan *shaderManager, int prim, VulkanPipelineRasterStateKey &key, VulkanDynamicState &dynState) {
 	key.topology = primToVulkan[prim];
 
-	bool useBufferedRendering = framebufferManager_->UseBufferedRendering();
+	bool useBufferedRendering = framebufferManager_->useBufferedRendering;
 
 	if (gstate_c_is_dirty(DIRTY_BLEND_STATE)) {
 		if (gstate_is_mode_clear()) {
@@ -328,8 +328,8 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 		ViewportAndScissor vpAndScissor;
 		ConvertViewportAndScissor(
 			useBufferedRendering,
-			fbManager.GetRenderWidth(), fbManager.GetRenderHeight(),
-			fbManager.GetTargetBufferWidth(), fbManager.GetTargetBufferHeight(),
+			fbm_render_width(framebufferManager_), fbm_render_height(framebufferManager_),
+			fbm_buffer_width(framebufferManager_), fbm_buffer_height(framebufferManager_),
 			&vpAndScissor);
 		VkViewport &vp = dynState.viewport;
 		vp.x = vpAndScissor.viewportX;
@@ -352,8 +352,8 @@ void DrawEngineVulkan::BindShaderBlendTex() {
 	// Set the nearest/linear here (since we correctly know if alpha/color tests are needed)?
 	if (!gstate_is_mode_clear()) {
 		if (fboTexBindState_ == FBO_TEX_COPY_BIND_TEX) {
-			VirtualFramebuffer *curRenderVfb = framebufferManager_->GetCurrentRenderVFB();
-			bool bindResult = framebufferManager_->BindFramebufferAsColorTexture(1, curRenderVfb, BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, DRAW_ALL_LAYERS);
+			VirtualFramebuffer *curRenderVfb = framebufferManager_->currentRenderVfb;
+			bool bindResult = fbm_bind_as_texture(framebufferManager_, 1, curRenderVfb, BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, DRAW_ALL_LAYERS);
 			_dbg_assert_(bindResult);
 			boundSecondary_ = (VkImageView)draw_native(draw_, DRAW_NATIVE_BOUND_TEXTURE1_IMAGEVIEW);
 			fboTexBound_ = true;

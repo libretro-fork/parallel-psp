@@ -9,12 +9,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "Common/GPU/OpenGL/GLFeatures.h"
 #include "Common/LogC.h"
+#include "Core/CompatFlags.h"
 #include "Core/Config.h"
+#include "Core/HW/VideoMemory.h"
 #include "Core/System.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/PresentationCommon.h"
 #include "GPU/Common/TextureShaderCommon.h"
+#include "GPU/Common/temporal_upscaler.h"
 #include "GPU/GPU.h"
+#include "GPU/GPUC.h"
 #include "GPU/GPUState.h"
 
 static int failures, alive, made_pipelines, made_textures, draws;
@@ -24,6 +30,8 @@ static u32 texels[512];
 static float vertices[24];
 static int bound_slot;
 static DrawTexture *bound_texture;
+static DrawFramebuffer *bound_target;
+static int read_backs, notified[3];
 
 #define CHECK(x) do { if (!(x)) { printf("drawtest:%d: %s\n", __LINE__, #x); failures++; } } while (0)
 
@@ -44,6 +52,36 @@ void CalculateDisplayOutputRect(FRect *rc, float w, float h)
    rc->w = w * 0.5f;
    rc->h = h;
 }
+
+/* What the framebuffer manager needs of the rest */
+static CompatFlags compat;
+uint64_t cpu_features_get(void) { return 0; }
+GLExtensions gl_extensions;
+u8 *g_memBase;
+u32 g_MemorySize;
+retro_atomic_int_t g_videoMemoryPending;
+
+const char *RasterChannelToString(RasterChannel channel) { return channel == RASTER_COLOR ? "color" : "depth"; }
+const u8 *GetPointerOrException(const u32 address) { return GetPointerUnchecked(address); }
+
+const CompatFlags *psp_compat_flags(void) { return &compat; }
+bool CanDeferVideoMemory(void) { return false; }
+bool TrackVideoMemory(u32 address, u32 size, void *owner, video_memory_fill_t fill) { return false; }
+bool ResolveVideoMemory(u32 address, u32 size) { return true; }
+bool ResolveAllVideoMemory(void) { return true; }
+bool ResolveVideoMemoryOwner(void *owner) { return true; }
+bool DiscardVideoMemoryOwner(void *owner) { return true; }
+bool PrepareVideoMemoryOverwrite(u32 address, u32 size) { return true; }
+bool HasVideoMemory(u32 address, u32 size) { return false; }
+void gpu_write_color(u32 address, int size) { }
+bool tu_active(void) { return false; }
+bool tu_resolve(uint32_t fb_address, int scale, int src_x, int src_y, int width, int height, tu_frame_t *out) { return false; }
+void texture_cache_forget_last(struct TextureCacheCommon *cache) { }
+void texture_cache_framebuffer(struct TextureCacheCommon *cache, VirtualFramebuffer *framebuffer, FramebufferNotification msg) { notified[msg]++; }
+void draw_engine_flush_depth(struct DrawEngineCommon *engine) { }
+bool draw_engine_pending(const struct DrawEngineCommon *engine) { return false; }
+void draw_engine_flush(struct DrawEngineCommon *engine) { }
+void draw_engine_motion_vectors(struct DrawEngineCommon *engine, DrawFramebuffer *fbo, const struct tu_frame *frame) { }
 
 typedef struct counted_pipeline
 {
@@ -103,9 +141,35 @@ static DrawTexture *create_texture(DrawContext *draw, const TextureDesc *desc)
    made_textures++;
    texture->width = desc->width;
    texture->height = desc->height;
+   texture->format = desc->format;
    if (desc->numInitData)
       memcpy(texels, desc->initData[0], sizeof(texels));
    return texture;
+}
+
+static DrawFramebuffer *create_framebuffer(DrawContext *draw, const FramebufferDesc *desc)
+{
+   DrawFramebuffer *fbo = (DrawFramebuffer *)make(sizeof(DrawFramebuffer));
+
+   fbo->width = desc->width;
+   fbo->height = desc->height;
+   fbo->layers = desc->numLayers;
+   return fbo;
+}
+
+static void update_texture(DrawContext *draw, DrawTexture *texture, const u8 *const *data, int levels, TextureCallback callback, void *user) { }
+static void bind_target(DrawContext *draw, DrawFramebuffer *fbo, const RenderPassInfo *info, const char *tag) { bound_target = fbo; }
+static void bind_framebuffer_texture(DrawContext *draw, DrawFramebuffer *fbo, int slot, int aspects, int layer) { CHECK(fbo && fbo != bound_target); }
+static void framebuffer_size(DrawContext *draw, DrawFramebuffer *fbo, int *w, int *h) { *w = fbo->width; *h = fbo->height; }
+static void invalidate_framebuffer(DrawContext *draw, FBInvalidationStage what, int aspects) { }
+static u32 format_support(DrawContext *draw, DataFormat format) { return FMT_TEXTURE; }
+static void set_stencil(DrawContext *draw, u8 write_mask, u8 reference, u8 compare_mask) { }
+
+static bool read_framebuffer(DrawContext *draw, DrawFramebuffer *fbo, int aspects, int x, int y, int w, int h, DataFormat format, void *pixels, int pixel_stride, DrawReadback mode, const char *tag)
+{
+   read_backs++;
+   *(u32 *)pixels = 0x12345678;
+   return true;
 }
 
 static void bind_texture(DrawContext *draw, int slot, DrawTexture *texture, bool array) { bound_slot = slot; bound_texture = texture; }
@@ -135,25 +199,26 @@ static void test_draw2d(void)
    draw2d_set_device(&d2d, &context);
    draw2d_make_pipelines(&d2d);
    /* Without depth writes only those for color can be. */
-   CHECK(made_pipelines == 2);
+   CHECK(made_pipelines == 2 + 12);
    CHECK(!draw2d_pipeline(&d2d, DRAW2D_COPY_DEPTH));
    context.caps.fragmentShaderDepthWriteSupported = true;
    draw2d_make_pipelines(&d2d);
    draw2d_make_pipelines(&d2d);
-   CHECK(made_pipelines == DRAW2D_SHADERS);
+   CHECK(made_pipelines == DRAW2D_SHADERS + 12);
 
    CHECK(draw2d_reinterpret_pipeline(&d2d, GE_FORMAT_565, GE_FORMAT_565, &scale) == draw2d_pipeline(&d2d, DRAW2D_COPY_COLOR) && scale == 1.0f);
    CHECK(draw2d_reinterpret_pipeline(&d2d, GE_FORMAT_565, GE_FORMAT_8888, &scale) && scale == 0.5f);
    CHECK(draw2d_reinterpret_pipeline(&d2d, GE_FORMAT_8888, GE_FORMAT_4444, &scale) && scale == 2.0f);
    CHECK(draw2d_reinterpret_pipeline(&d2d, GE_FORMAT_8888, GE_FORMAT_4444, &scale) && scale == 2.0f);
-   CHECK(made_pipelines == DRAW2D_SHADERS + 2);
+   CHECK(made_pipelines == DRAW2D_SHADERS + 12);
 
    /* One that fails isn't tried at every draw. */
+   draw_drop(d2d.reinterpret[GE_FORMAT_4444][GE_FORMAT_5551].pipeline);
    refuse_pipelines = true;
    CHECK(!draw2d_reinterpret_pipeline(&d2d, GE_FORMAT_4444, GE_FORMAT_5551, &scale));
    refuse_pipelines = false;
    CHECK(!draw2d_reinterpret_pipeline(&d2d, GE_FORMAT_4444, GE_FORMAT_5551, &scale));
-   CHECK(made_pipelines == DRAW2D_SHADERS + 3);
+   CHECK(made_pipelines == DRAW2D_SHADERS + 13);
 
    draws = 0;
    draw2d_blit(&d2d, draw2d_pipeline(&d2d, DRAW2D_COPY_COLOR), 0, 0, 480, 272, 0, 0, 240, 272, 480, 272, 480, 272, true, 1);
@@ -253,6 +318,96 @@ static void test_presentation(void)
    presentation_set_device(&p, NULL);
 }
 
+static VirtualFramebuffer *set_target(framebuffer_manager_t *m, u32 address, int fb_stride, GEBufferFormat format)
+{
+   bool changed;
+
+   gstate.fbptr = address & 0x1FFFF0;
+   gstate.fbwidth = fb_stride;
+   gstate_c.framebufFormat = format;
+   return fbm_set_render_target(m, true, 0, &changed);
+}
+
+static void test_framebuffers(void)
+{
+   static framebuffer_manager_t m;
+   static const LostFramebuffer lost = { 0x04000000, 512, GE_FORMAT_8888, true, 0 };
+   VirtualFramebuffer *front, *back, *other;
+   DrawFramebuffer *temp;
+   bool changed;
+   int made, i;
+
+   g_CoreParameter.renderWidth = 960;
+   g_CoreParameter.renderHeight = 544;
+   g_CoreParameter.renderScaleFactor = 2;
+   g_Config.iInternalResolution = 2;
+   gpuStats.totals.numFlips = 1;
+   gstate.region2 = 479 | (271 << 10);
+   gstate.scissor2 = 479 | (271 << 10);
+   gstate.viewportxscale = gstate.viewportyscale = 0;
+
+   fbm_init(&m, &context);
+   fbm_start(&m, 0);
+   made = made_pipelines;
+
+   front = set_target(&m, 0x04000000, 512, GE_FORMAT_8888);
+   CHECK(front && front->width == 480 && front->height == 272 && front->renderWidth == 960 && front->fbo && bound_target == front->fbo);
+   CHECK(fbm_set_render_target(&m, false, 0, &changed) == front && !changed);
+   back = set_target(&m, 0x04088000, 512, GE_FORMAT_8888);
+   CHECK(back && back != front && RBUF_LEN(m.vfbs) == 2 && m.currentRenderVfb == back);
+   CHECK(set_target(&m, 0x04000000, 512, GE_FORMAT_8888) == front && RBUF_LEN(m.vfbs) == 2);
+   CHECK(fbm_may_intersect(&m, 0x44088000) && !fbm_may_intersect(&m, 0x04110000) && !fbm_may_intersect(&m, 0x08800000));
+   CHECK(notified[NOTIFY_FB_CREATED] == 2);
+
+   /* Another format at the same address gets what the first has. */
+   draws = 0;
+   other = set_target(&m, 0x04000000, 512, GE_FORMAT_5551);
+   CHECK(other != front && RBUF_LEN(m.vfbs) == 3 && draws == 1);
+
+   /* From one to another, then out to memory, and from there */
+   draws = read_backs = 0;
+   CHECK(fbm_block_transfer_before(&m, 0x04088000, 512, 0, 0, 0x04000000, 512, 0, 0, 480, 272, 4, 0) && draws >= 1 && !read_backs);
+   CHECK(!fbm_block_transfer_before(&m, 0x08900000, 512, 0, 0, 0x04088000, 512, 0, 0, 480, 272, 4, 0) && read_backs == 1);
+   CHECK(*(const u32 *)GetPointerUnchecked(0x04088000) == 0x12345678 && back->memoryUpdated);
+   draws = 0;
+   CHECK(!fbm_block_transfer_before(&m, 0x04088000, 512, 0, 0, 0x08900000, 512, 0, 0, 480, 272, 4, 0));
+   fbm_block_transfer_after(&m, 0x04088000, 512, 0, 0, 0x08900000, 512, 0, 0, 480, 272, 4, 0);
+   CHECK(draws == 1 && !back->memoryUpdated);
+
+   /* One that it draws to is copied to be read. The copy is made once. */
+   CHECK(set_target(&m, 0x04000000, 512, GE_FORMAT_8888) == front);
+   draws = 0;
+   CHECK(fbm_bind_as_texture(&m, 0, front, BINDFBCOLOR_MAY_COPY, 0) && draws == 1);
+   CHECK(fbm_bind_as_texture(&m, 0, front, BINDFBCOLOR_MAY_COPY, 0) && draws == 1);
+   temp = fbm_temp_fbo(&m, TEMP_FBO_DEPAL, 64, 32);
+   CHECK(temp && fbm_temp_fbo(&m, TEMP_FBO_DEPAL, 64, 32) == temp && fbm_temp_fbo(&m, TEMP_FBO_BLIT, 64, 32) != temp);
+
+   /* Shown: what was drawn, and what a load lost for a while only */
+   fbm_set_display(&m, 0x04088000, 512, GE_FORMAT_8888);
+   fbm_prepare_display(&m, true);
+   CHECK(m.displayFramebuf == back && m.presentation.framebuffer == back->fbo && fbm_display_vfb(&m) == back);
+   fbm_destroy_all(&m);
+   CHECK(RBUF_LEN(m.vfbs) == 0 && notified[NOTIFY_FB_DESTROYED] == 4);
+   back = set_target(&m, 0x04088000, 512, GE_FORMAT_8888);
+   fbm_set_lost(&m, &lost, 1);
+   fbm_set_display(&m, 0x04000000, 512, GE_FORMAT_8888);
+   made_textures = 0;
+   for (i = 0; i < 12; i++)
+      fbm_prepare_display(&m, true);
+   CHECK(RBUF_LEN(m.lost) == 0 && made_textures == 1);
+
+   /* Those that nothing uses go. */
+   gpuStats.totals.numFlips = 20;
+   set_target(&m, 0x04000000, 512, GE_FORMAT_8888);
+   CHECK(RBUF_LEN(m.vfbs) == 2);
+   fbm_begin_frame(&m);
+   CHECK(RBUF_LEN(m.vfbs) == 1 && RBUF_LEN(m.tempFBOs) == 0);
+
+   /* All pipelines were there at the start. */
+   CHECK(made_pipelines == made);
+   fbm_destroy(&m);
+}
+
 int main(void)
 {
    ops.create_sampler = create_sampler;
@@ -267,6 +422,15 @@ int main(void)
    ops.set_viewport = set_viewport;
    ops.draw = draw_them;
    ops.invalidate = invalidate;
+   ops.create_framebuffer = create_framebuffer;
+   ops.update_texture = update_texture;
+   ops.bind_target = bind_target;
+   ops.bind_framebuffer_texture = bind_framebuffer_texture;
+   ops.framebuffer_size = framebuffer_size;
+   ops.invalidate_framebuffer = invalidate_framebuffer;
+   ops.format_support = format_support;
+   ops.set_stencil = set_stencil;
+   ops.read_framebuffer = read_framebuffer;
    context.ops = &ops;
    shader_language_init(&context.shaderLanguageDesc, GLSL_VULKAN);
 
@@ -274,6 +438,11 @@ int main(void)
    test_cluts();
    CHECK(draw_create_presets(&context));
    test_presentation();
+   g_MemorySize = 0x02000000;
+   g_memBase = (u8 *)calloc(1, 0x0A000000);
+   CHECK(g_memBase != NULL);
+   test_framebuffers();
+   free(g_memBase);
    draw_destroy_presets(&context);
    CHECK(alive == 0);
 

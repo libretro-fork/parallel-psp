@@ -26,7 +26,6 @@
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/D3D11/ShaderManagerD3D11.h"
 #include "GPU/D3D11/GPU_D3D11.h"
-#include "GPU/D3D11/FramebufferManagerD3D11.h"
 #include "GPU/D3D11/DrawEngineD3D11.h"
 #include "GPU/D3D11/TextureCacheD3D11.h"
 #include "GPU/D3D11/D3D11Util.h"
@@ -40,22 +39,21 @@ GPU_D3D11::GPU_D3D11(GraphicsContext *gfxCtx, DrawContext *draw)
 	D3D_FEATURE_LEVEL featureLevel = (D3D_FEATURE_LEVEL)draw_native(draw, DRAW_NATIVE_FEATURE_LEVEL);
 
 	shaderManagerD3D11_ = new ShaderManagerD3D11(draw, device_, context_, featureLevel);
-	framebufferManagerD3D11_ = new FramebufferManagerD3D11(draw);
-	framebufferManager_ = framebufferManagerD3D11_;
-	textureCacheD3D11_ = new TextureCacheD3D11(draw, framebufferManager_->GetDraw2D());
+	framebufferManager_ = &framebuffers_;
+	fbm_init(framebufferManager_, draw);
+	textureCacheD3D11_ = new TextureCacheD3D11(draw, &framebufferManager_->draw2D);
 	textureCache_ = textureCacheD3D11_;
 	drawEngineCommon_ = &drawEngine_;
 	shaderManager_ = shaderManagerD3D11_;
 	drawEngine_.SetGPUCommon(this);
 	drawEngine_.SetShaderManager(shaderManagerD3D11_);
 	drawEngine_.SetTextureCache(textureCacheD3D11_);
-	drawEngine_.SetFramebufferManager(framebufferManagerD3D11_);
+	drawEngine_.SetFramebufferManager(framebufferManager_);
 	drawEngine_.Init();
-	framebufferManagerD3D11_->SetTextureCache(textureCacheD3D11_);
-	framebufferManagerD3D11_->SetShaderManager(shaderManagerD3D11_);
-	framebufferManagerD3D11_->SetDrawEngine(&drawEngine_);
-	framebufferManagerD3D11_->Init(msaaLevel_);
-	textureCacheD3D11_->SetFramebufferManager(framebufferManagerD3D11_);
+	framebufferManager_->textureCache = textureCacheD3D11_;
+	framebufferManager_->drawEngine = &drawEngine_;
+	fbm_start(framebufferManager_, msaaLevel_);
+	textureCacheD3D11_->SetFramebufferManager(framebufferManager_);
 	textureCacheD3D11_->SetShaderManager(shaderManagerD3D11_);
 
 	// Sanity check gstate
@@ -99,14 +97,14 @@ void GPU_D3D11::BeginHostFrame() {
 	textureCache_->StartFrame();
 	drawEngine_.BeginFrame();
 
-	framebufferManager_->BeginFrame();
+	fbm_begin_frame(framebufferManager_);
 
 	if (gstate_c.useFlagsChanged) {
 		// TODO: It'd be better to recompile them in the background, probably?
 		// This most likely means that saw equal depth changed.
 		WARN_LOG(Log::G3D, "Shader use flags changed, clearing all shaders and depth buffers");
 		shaderManager_->ClearShaders();
-		framebufferManager_->ClearAllDepthBuffers();
+		fbm_clear_all_depth(framebufferManager_);
 		drawEngine_.ClearInputLayoutMap();
 		gstate_c.useFlagsChanged = false;
 	}

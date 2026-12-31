@@ -35,7 +35,7 @@ struct UVScale;
 class D3D11VertexShader;
 class ShaderManagerD3D11;
 class TextureCacheD3D11;
-class FramebufferManagerD3D11;
+struct framebuffer_manager;
 
 // Handles transform, lighting and drawing.
 class DrawEngineD3D11 : public DrawEngineCommon {
@@ -52,7 +52,7 @@ public:
 	void SetTextureCache(TextureCacheD3D11 *textureCache) {
 		textureCache_ = textureCache;
 	}
-	void SetFramebufferManager(FramebufferManagerD3D11 *fbManager) {
+	void SetFramebufferManager(struct framebuffer_manager *fbManager) {
 		framebufferManager_ = fbManager;
 	}
 	void InitDeviceObjects();
@@ -102,7 +102,7 @@ private:
 	// Other
 	ShaderManagerD3D11 *shaderManager_ = nullptr;
 	TextureCacheD3D11 *textureCache_ = nullptr;
-	FramebufferManagerD3D11 *framebufferManager_ = nullptr;
+	struct framebuffer_manager *framebufferManager_ = nullptr;
 
 	// Pushbuffers
 	PushBufferD3D11 *pushVerts_ = nullptr;

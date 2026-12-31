@@ -51,7 +51,7 @@ class ShaderManagerVulkan;
 class PipelineManagerVulkan;
 class TextureCacheVulkan;
 class MotionPassVulkan;
-class FramebufferManagerVulkan;
+struct framebuffer_manager;
 
 class VulkanContext;
 class VulkanPushPool;
@@ -82,7 +82,7 @@ public:
 	void SetTextureCache(TextureCacheVulkan *textureCache) {
 		textureCache_ = textureCache;
 	}
-	void SetFramebufferManager(FramebufferManagerVulkan *fbManager) {
+	void SetFramebufferManager(struct framebuffer_manager *fbManager) {
 		framebufferManager_ = fbManager;
 	}
 
@@ -127,7 +127,7 @@ private:
 	void Invalidate(int flags);
 
 	void ApplyDrawStateLate(VulkanRenderManager *renderManager, bool applyStencilRef, uint8_t stencilRef, bool useBlendConstant);
-	void ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManager, ShaderManagerVulkan *shaderManager, int prim, VulkanPipelineRasterStateKey &key, VulkanDynamicState &dynState);
+	void ConvertStateToVulkanKey(ShaderManagerVulkan *shaderManager, int prim, VulkanPipelineRasterStateKey &key, VulkanDynamicState &dynState);
 	void BindShaderBlendTex();
 
 	void DestroyDeviceObjects();
@@ -178,7 +178,7 @@ private:
 	ShaderManagerVulkan *shaderManager_ = nullptr;
 	PipelineManagerVulkan *pipelineManager_ = nullptr;
 	TextureCacheVulkan *textureCache_ = nullptr;
-	FramebufferManagerVulkan *framebufferManager_ = nullptr;
+	struct framebuffer_manager *framebufferManager_ = nullptr;
 
 	// State cache
 	uint64_t dirtyUniforms_ = 0;

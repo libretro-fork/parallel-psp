@@ -9,7 +9,7 @@
 #include "GPU/GPUState.h"
 #include "GPU/Common/GPUStateUtils.h"
 #include "GPU/D3D12/TextureCacheD3D12.h"
-#include "GPU/D3D12/FramebufferManagerD3D12.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/D3D12/DrawEngineD3D12.h"
 
 // DXGI_FORMAT
@@ -64,10 +64,6 @@ void TextureCacheD3D12::DeviceLost() {
 void TextureCacheD3D12::DeviceRestore(DrawContext *draw) {
 	device_ = (pd3d12_t *)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 	TextureCacheCommon::DeviceRestore(draw);
-}
-
-void TextureCacheD3D12::SetFramebufferManager(FramebufferManagerD3D12 *fbManager) {
-	framebufferManager_ = fbManager;
 }
 
 void TextureCacheD3D12::ReleaseTexture(TexCacheEntry *entry, bool delete_them) {

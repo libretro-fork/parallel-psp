@@ -63,7 +63,7 @@ typedef struct draw2d {
 
 /* draw is NULL when the device is lost: everything goes. */
 void draw2d_set_device(draw2d_t *d2d, DrawContext *draw);
-/* All of Draw2DShader: with the device, not at a frame's first copy */
+/* All of them: with the device, not at a frame's first copy */
 void draw2d_make_pipelines(draw2d_t *d2d);
 
 /* False, and no pipeline, if that failed */

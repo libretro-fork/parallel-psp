@@ -107,7 +107,7 @@ void GPUCommon::Reinitialize() {
 	if (textureCache_)
 		textureCache_->Clear(true);
 	if (framebufferManager_)
-		framebufferManager_->DestroyAllFBOs();
+		fbm_destroy_all(framebufferManager_);
 }
 
 int GPUCommon::EstimatePerVertexCost() {
@@ -1418,7 +1418,7 @@ void GPUCommon::FlushImm() {
 	VirtualFramebuffer *vfb = nullptr;
 	if (framebufferManager_) {
 		bool changed;
-		vfb = framebufferManager_->SetRenderFrameBuffer(gstate_c_is_dirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
+		vfb = fbm_set_render_target(framebufferManager_, gstate_c_is_dirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
 	}
 	if (vfb) {
 		CheckDepthUsage(vfb);
@@ -1774,7 +1774,7 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 	bool dstWraps = IsVRAMAddress(dstBasePtr) && !dstValid;
 
 	// Tell the framebuffer manager to take action if possible. If it does the entire thing, let's just return.
-	if (!framebufferManager_ || !framebufferManager_->NotifyBlockTransferBefore(dstBasePtr, dstStride, dstX, dstY, srcBasePtr, srcStride, srcX, srcY, width, height, bpp, skipDrawReason)) {
+	if (!framebufferManager_ || !fbm_block_transfer_before(framebufferManager_, dstBasePtr, dstStride, dstX, dstY, srcBasePtr, srcStride, srcX, srcY, width, height, bpp, skipDrawReason)) {
 		// Do the copy! (Hm, if we detect a drawn video frame (see below) then we could maybe skip this?)
 		// Can use GetPointerUnchecked because we checked the addresses above. We could also avoid them
 		// entirely by walking a couple of pointers...
@@ -1882,7 +1882,7 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 		if (framebufferManager_) {
 			// Fixes Gran Turismo's funky text issue, since it overwrites the current texture.
 			textureCache_->Invalidate(dstBasePtr + (dstY * dstStride + dstX) * bpp, height * dstStride * bpp, GPU_INVALIDATE_HINT);
-			framebufferManager_->NotifyBlockTransferAfter(dstBasePtr, dstStride, dstX, dstY, srcBasePtr, srcStride, srcX, srcY, width, height, bpp, skipDrawReason);
+			fbm_block_transfer_after(framebufferManager_, dstBasePtr, dstStride, dstX, dstY, srcBasePtr, srcStride, srcX, srcY, width, height, bpp, skipDrawReason);
 		}
 	}
 
@@ -1901,7 +1901,7 @@ void GPUCommon::NotifyVideoCopy(u32 dest, u32 src, int size) {
 	}
 }
 
-bool GPUCommon::PerformMemoryCopy(u32 dest, u32 src, int size, GPUCopyFlag flags) {
+bool GPUCommon::PerformMemoryCopy(u32 dest, u32 src, int size, int flags) {
 	if (size > 0 && (HasVideoMemory(src, size) || HasVideoMemory(dest, size))) {
 		ResolveVideoMemory(src, size);
 		ResolveVideoMemory(dest, size);
@@ -1926,16 +1926,12 @@ bool GPUCommon::PerformMemoryCopy(u32 dest, u32 src, int size, GPUCopyFlag flags
 	}
 
 	// Track stray copies of a framebuffer in RAM. MotoGP does this.
-	if (framebufferManager_->MayIntersectFramebufferColor(src) || framebufferManager_->MayIntersectFramebufferColor(dest)) {
-		if (!framebufferManager_->NotifyFramebufferCopy(src, dest, size, flags, gstate_c.skipDrawReason)) {
-			// We use matching values in PerformReadbackToMemory/PerformWriteColorFromMemory.
-			// Since they're identical we don't need to copy.
-			if (dest != src) {
-				if (IsValidRange(dest, size) && IsValidRange(src, size)) {
-					memcpy(GetPointerWriteUnchecked(dest), GetPointerUnchecked(src), size);
-				}
-			}
-		}
+	if (fbm_may_intersect(framebufferManager_, src) || fbm_may_intersect(framebufferManager_, dest)) {
+		fbm_memory_copy(framebufferManager_, src, dest, size, flags, gstate_c.skipDrawReason);
+		// We use matching values in PerformReadbackToMemory/PerformWriteColorFromMemory.
+		// Since they're identical we don't need to copy.
+		if (dest != src && IsValidRange(dest, size) && IsValidRange(src, size))
+			memcpy(GetPointerWriteUnchecked(dest), GetPointerUnchecked(src), size);
 		InvalidateCache(dest, size, GPU_INVALIDATE_HINT);
 		return true;
 	}
@@ -1963,11 +1959,10 @@ bool GPUCommon::PerformMemorySet(u32 dest, u8 v, int size) {
 	}
 
 	// This may indicate a memset, usually to 0, of a framebuffer.
-	if (framebufferManager_->MayIntersectFramebufferColor(dest)) {
+	if (fbm_may_intersect(framebufferManager_, dest)) {
 		MemsetGuest(dest, v, size);
-		if (!framebufferManager_->NotifyFramebufferCopy(dest, dest, size, GPUCopyFlag::MEMSET, gstate_c.skipDrawReason)) {
-			InvalidateCache(dest, size, GPU_INVALIDATE_HINT);
-		}
+		fbm_memory_copy(framebufferManager_, dest, dest, size, GPU_COPY_MEMSET, gstate_c.skipDrawReason);
+		InvalidateCache(dest, size, GPU_INVALIDATE_HINT);
 		return true;
 	}
 
@@ -1978,20 +1973,20 @@ bool GPUCommon::PerformMemorySet(u32 dest, u8 v, int size) {
 
 bool GPUCommon::PerformReadbackToMemory(u32 dest, int size) {
 	if (IsVRAMAddress(dest)) {
-		return PerformMemoryCopy(dest, dest, size, GPUCopyFlag::FORCE_DST_MATCH_MEM);
+		return PerformMemoryCopy(dest, dest, size, GPU_COPY_FORCE_DST_MATCH_MEM);
 	}
 	return false;
 }
 
 bool GPUCommon::PerformWriteColorFromMemory(u32 dest, int size) {
 	if (IsVRAMAddress(dest)) {
-		return PerformMemoryCopy(dest, dest, size, GPUCopyFlag::FORCE_SRC_MATCH_MEM);
+		return PerformMemoryCopy(dest, dest, size, GPU_COPY_FORCE_SRC_MATCH_MEM);
 	}
 	return false;
 }
 
 bool GPUCommon::WriteVideoTexture(u32 address, int stride, int width, int height, DrawTexture *texture) {
-	if (!framebufferManager_ || !framebufferManager_->WriteVideoTexture(address, stride, width, height, texture))
+	if (!framebufferManager_ || !fbm_write_video(framebufferManager_, address, stride, width, height, texture))
 		return false;
 	static bool reported = false;
 	if (!reported) {
@@ -2006,14 +2001,14 @@ bool GPUCommon::WriteVideoTexture(u32 address, int stride, int width, int height
 void GPUCommon::PerformWriteFormattedFromMemory(u32 addr, int size, int frameWidth, GEBufferFormat format) {
 	NoteVideoRange(addr, (u32)size);
 	if (IsVRAMAddress(addr)) {
-		framebufferManager_->PerformWriteFormattedFromMemory(addr, size, frameWidth, format);
+		fbm_wrote_pixels(framebufferManager_, addr, size, frameWidth, format);
 	}
 	InvalidateCache(addr, size, GPU_INVALIDATE_SAFE);
 }
 
-bool GPUCommon::PerformWriteStencilFromMemory(u32 dest, int size, WriteStencil flags) {
-	if (framebufferManager_->MayIntersectFramebufferColor(dest)) {
-		framebufferManager_->PerformWriteStencilFromMemory(dest, size, flags);
+bool GPUCommon::PerformWriteStencilFromMemory(u32 dest, int size, int flags) {
+	if (fbm_may_intersect(framebufferManager_, dest)) {
+		fbm_write_stencil(framebufferManager_, dest, flags);
 		return true;
 	}
 	return false;
@@ -2107,7 +2102,7 @@ void gpu_read_back(u32 address, int size) {
 }
 
 void gpu_copy_onto_itself(u32 address, int size, bool depth) {
-	gpu->PerformMemoryCopy(address, address, size, GPUCopyFlag::FORCE_DST_MATCH_MEM | (depth ? GPUCopyFlag::DEPTH_REQUESTED : GPUCopyFlag::DISALLOW_CREATE_VFB));
+	gpu->PerformMemoryCopy(address, address, size, GPU_COPY_FORCE_DST_MATCH_MEM | (depth ? GPU_COPY_DEPTH_REQUESTED : GPU_COPY_DISALLOW_CREATE_VFB));
 }
 
 void gpu_write_color(u32 address, int size) {
@@ -2115,7 +2110,7 @@ void gpu_write_color(u32 address, int size) {
 }
 
 void gpu_write_stencil(u32 address, int size) {
-	gpu->PerformWriteStencilFromMemory(address, size, WriteStencil::IGNORE_ALPHA);
+	gpu->PerformWriteStencilFromMemory(address, size, WRITE_STENCIL_IGNORE_ALPHA);
 }
 
 void gpu_flush() {
@@ -2312,9 +2307,9 @@ void gpu_skip_frame(bool skip) {
 	// NOTE!! It can happen that if we just toggled frameskip (especially auto), we are still in a state
 	// where we don't have a framebuffer bound, from the last frame. But framebuffermanager still might think
 	// that we're in non-buffered mode.
-	FramebufferManagerCommon *framebuffers = gpu->GetFramebufferManagerCommon();
-	if (framebuffers && !framebuffers->UseBufferedRendering() && !g_Config.bSkipBufferEffects) {
-		framebuffers->ForceUseBufferedRendering(true);
+	framebuffer_manager_t *framebuffers = gpu->GetFramebufferManagerCommon();
+	if (framebuffers && !framebuffers->useBufferedRendering && !g_Config.bSkipBufferEffects) {
+		framebuffers->useBufferedRendering = true;
 		gstate_c.skipDrawReason &= ~SKIPDRAW_NON_DISPLAYED_FB;
 	}
 }
@@ -2365,7 +2360,7 @@ bool gpu_video_read_planes(gpu_video_t *video, u8 *pixels, int stride) {
 	const bool temporaryFrame = draw_video_begin_access(draw);
 	const bool copied = draw_video_read_planes(draw, (DrawTexture *)video, pixels, stride);
 	draw_invalidate(draw);
-	gpu->GetFramebufferManagerCommon()->RebindFramebuffer("Tiled video CPU access");
+	fbm_rebind(gpu->GetFramebufferManagerCommon(), "Tiled video CPU access");
 	gstate_c_dirty(DIRTY_ALL_RENDER_STATE);
 	draw_video_end_access(draw, temporaryFrame);
 	if (copied)

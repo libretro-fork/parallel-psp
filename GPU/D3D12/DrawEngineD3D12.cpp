@@ -19,7 +19,7 @@
 #include "GPU/D3D12/TextureCacheD3D12.h"
 #include "GPU/D3D12/ShaderManagerD3D12.h"
 #include "GPU/D3D12/PipelineManagerD3D12.h"
-#include "GPU/D3D12/FramebufferManagerD3D12.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/D3D12/psp_d3d12_motion.h"
 
 // A constant buffer is read in blocks of 256 bytes.
@@ -177,7 +177,7 @@ void DrawEngineD3D12::ConvertStateToKey(int prim) {
 	// No fans and no points or lines here: lists, and strips as they come.
 	key.topology = prim == GE_PRIM_TRIANGLE_STRIP ? 5 : 4;
 
-	bool useBufferedRendering = framebufferManager_->UseBufferedRendering();
+	bool useBufferedRendering = framebufferManager_->useBufferedRendering;
 
 	if (gstate_c_is_dirty(DIRTY_BLEND_STATE)) {
 		if (gstate_is_mode_clear()) {
@@ -322,8 +322,8 @@ void DrawEngineD3D12::ConvertStateToKey(int prim) {
 		ViewportAndScissor vpAndScissor;
 		ConvertViewportAndScissor(
 			useBufferedRendering,
-			framebufferManager_->GetRenderWidth(), framebufferManager_->GetRenderHeight(),
-			framebufferManager_->GetTargetBufferWidth(), framebufferManager_->GetTargetBufferHeight(),
+			fbm_render_width(framebufferManager_), fbm_render_height(framebufferManager_),
+			fbm_buffer_width(framebufferManager_), fbm_buffer_height(framebufferManager_),
 			&vpAndScissor);
 		dynState.viewport[0] = vpAndScissor.viewportX;
 		dynState.viewport[1] = vpAndScissor.viewportY;
@@ -338,8 +338,8 @@ void DrawEngineD3D12::ConvertStateToKey(int prim) {
 
 void DrawEngineD3D12::BindShaderBlendTex() {
 	if (!gstate_is_mode_clear() && fboTexBindState_ == FBO_TEX_COPY_BIND_TEX) {
-		VirtualFramebuffer *curRenderVfb = framebufferManager_->GetCurrentRenderVFB();
-		framebufferManager_->BindFramebufferAsColorTexture(1, curRenderVfb, BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, DRAW_ALL_LAYERS);
+		VirtualFramebuffer *curRenderVfb = framebufferManager_->currentRenderVfb;
+		fbm_bind_as_texture(framebufferManager_, 1, curRenderVfb, BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, DRAW_ALL_LAYERS);
 		boundSecondary_ = (pd3d12_texture_t *)draw_native(draw_, DRAW_NATIVE_BOUND_TEXTURE1_IMAGEVIEW);
 		fboTexBound_ = true;
 		fboTexBindState_ = FBO_TEX_NONE;
@@ -396,7 +396,7 @@ bool DrawEngineD3D12::ApplyPipeline(GEPrimitiveType prim, bool useHWTransform, b
 }
 
 void DrawEngineD3D12::BindDraw(bool pixelMapped) {
-	dirtyUniforms_ |= shaderManager_->UpdateUniforms(framebufferManager_->UseBufferedRendering(), pixelMapped);
+	dirtyUniforms_ |= shaderManager_->UpdateUniforms(framebufferManager_->useBufferedRendering, pixelMapped);
 	unsigned serial = pd3d12_serial(device_);
 	if (serial != uboSerial_) {
 		// Another list: what was pushed for the last one is not this one's.
@@ -457,7 +457,7 @@ void DrawEngineD3D12::Flush() {
 	GEPrimitiveType prim = prevPrim_;
 
 	if (motionPass_) {
-		const VirtualFramebuffer *vfb = framebufferManager_->GetCurrentRenderVFB();
+		const VirtualFramebuffer *vfb = framebufferManager_->currentRenderVfb;
 		if (tu_begin_draw(vfb ? vfb->fb_address : 0, vfb && (vfb->usageFlags & FB_USAGE_DISPLAYED_FRAMEBUFFER) != 0, vfb ? vfb->renderScaleFactor : 0)) {
 			gstate_c_dirty(DIRTY_FRAMEBUFFER_DIM);
 		}
@@ -628,7 +628,7 @@ void DrawEngineD3D12::Flush() {
 		params.transformed = transformed_;
 		params.transformedExpanded = transformedExpanded_;
 		// (a clear takes no scissor: only with buffered rendering, as on Vulkan)
-		params.allowClear = framebufferManager_->UseBufferedRendering();
+		params.allowClear = framebufferManager_->useBufferedRendering;
 		params.allowSeparateAlphaClear = false;
 		params.everUsedEqualDepth = everUsedEqualDepth_;
 		params.clipInfoFlags = clipInfoFlags_;
@@ -676,13 +676,13 @@ void DrawEngineD3D12::Flush() {
 				int scissorY1 = gstate_scissor_y1();
 				int scissorX2 = gstate_scissor_x2() + 1;
 				int scissorY2 = gstate_scissor_y2() + 1;
-				framebufferManager_->ApplyClearToMemory(scissorX1, scissorY1, scissorX2, scissorY2, result.color);
+				fbm_clear_memory(framebufferManager_, scissorX1, scissorY1, scissorX2, scissorY2, result.color);
 			}
 		}
 	}
 
 	ResetAfterDrawInline();
-	framebufferManager_->SetColorUpdated(gstate_c.skipDrawReason);
+	fbm_color_updated(framebufferManager_, gstate_c.skipDrawReason);
 }
 
 // What the motion vector pass draws this draw with: GPU/Vulkan/DrawEngineVulkan.cpp's

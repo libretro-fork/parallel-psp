@@ -697,7 +697,8 @@ test/vertextest: test/vertextest.c $(addprefix ../GPU/Common/, VertexDecoderComm
 # What draws through thin3d.h, on a backend that only counts.
 test/drawtest: test/drawtest.c $(addprefix ../Common/, GPU/thin3d.c GPU/Shader.c GPU/ShaderWriter.c GPU/PresetShaders.c \
 	GPU/DataFormat.c Data/Convert/ColorConv.c LogOnce.c) $(addprefix ../GPU/Common/, Draw2D.c Draw2DShaders.c PresentationCommon.c \
-	TextureShaderCommon.c DepalettizeShaderCommon.c) ../GPU/GeConstants.c $(LIBRETROCOMMONDIR)/compat/compat_strl.c
+	TextureShaderCommon.c DepalettizeShaderCommon.c FramebufferManagerCommon.c StencilCommon.c DepthBufferCommon.c) ../GPU/GeConstants.c \
+	$(LIBRETROCOMMONDIR)/compat/compat_strl.c $(LIBRETROCOMMONDIR)/encodings/encoding_xxh3.c
 	$(CC) -O2 $(SOFTGPU_SANITIZE) -ffunction-sections -fdata-sections -I.. -I../Common -I../ext -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -Wl,--gc-sections -lm
 
 # What the emitters for ARM write, on any CPU.

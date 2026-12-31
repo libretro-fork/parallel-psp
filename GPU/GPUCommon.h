@@ -19,9 +19,9 @@
 #undef None
 #endif
 
-class FramebufferManagerCommon;
-class TextureCacheCommon;
-class DrawEngineCommon;
+struct framebuffer_manager;
+struct TextureCacheCommon;
+struct DrawEngineCommon;
 struct VertexDecoder;
 class GraphicsContext;
 struct PspGeListArgs;
@@ -146,14 +146,14 @@ public:
 	virtual void InvalidateCache(u32 addr, int size, GPUInvalidationType type) = 0;
 
 	// These return true if they handled the operation enough that the actual memory operation should be skipped. Not always a clear-cut case...
-	virtual bool PerformMemoryCopy(u32 dest, u32 src, int size, GPUCopyFlag flags = GPUCopyFlag::NONE);
+	virtual bool PerformMemoryCopy(u32 dest, u32 src, int size, int flags = GPU_COPY_NONE);
 	virtual bool PerformMemorySet(u32 dest, u8 v, int size);
 
 	virtual bool PerformReadbackToMemory(u32 dest, int size);
 	virtual bool PerformWriteColorFromMemory(u32 dest, int size);
 
 	virtual void PerformWriteFormattedFromMemory(u32 addr, int size, int width, GEBufferFormat format);
-	virtual bool PerformWriteStencilFromMemory(u32 dest, int size, WriteStencil flags);
+	virtual bool PerformWriteStencilFromMemory(u32 dest, int size, int flags);
 
 	// Tells the texture cache that a block copy moved pixels, so it can carry "this is video" from
 	// the source to the destination. Cheap and safe to call for any copy.
@@ -213,7 +213,7 @@ public:
 #define new DBG_NEW
 #endif
 
-	virtual FramebufferManagerCommon *GetFramebufferManagerCommon() { return nullptr; }
+	virtual struct framebuffer_manager *GetFramebufferManagerCommon() { return nullptr; }
 	virtual TextureCacheCommon *GetTextureCacheCommon() { return nullptr; }
 
 	DisplayList* getList(int listid) {
@@ -274,7 +274,7 @@ protected:
 	DrawEngineCommon *drawEngineCommon_ = nullptr;
 
 	// TODO: These should live in GPUCommonHW.
-	FramebufferManagerCommon *framebufferManager_ = nullptr;
+	struct framebuffer_manager *framebufferManager_ = nullptr;
 	TextureCacheCommon *textureCache_ = nullptr;
 
 	bool flushOnParams_ = true;

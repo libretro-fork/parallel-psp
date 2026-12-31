@@ -40,7 +40,7 @@
 #include "GPU/Vulkan/TextureCacheVulkan.h"
 #include "GPU/Vulkan/ShaderManagerVulkan.h"
 #include "GPU/Vulkan/PipelineManagerVulkan.h"
-#include "GPU/Vulkan/FramebufferManagerVulkan.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 
 enum {
 	TRANSFORMED_VERTEX_BUFFER_SIZE = VERTEX_BUFFER_MAX * sizeof(TransformedVertex)
@@ -220,7 +220,7 @@ void DrawEngineVulkan::Flush() {
 	GEPrimitiveType prim = prevPrim_;
 
 	if (motionPass_) {
-		const VirtualFramebuffer *vfb = framebufferManager_->GetCurrentRenderVFB();
+		const VirtualFramebuffer *vfb = framebufferManager_->currentRenderVfb;
 		if (tu_begin_draw(vfb ? vfb->fb_address : 0, vfb && (vfb->usageFlags & FB_USAGE_DISPLAYED_FRAMEBUFFER) != 0, vfb ? vfb->renderScaleFactor : 0)) {
 			gstate_c_dirty(DIRTY_FRAMEBUFFER_DIM);
 		}
@@ -322,7 +322,7 @@ void DrawEngineVulkan::Flush() {
 
 		if (!lastPipeline_ || gstate_c_is_dirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE) || prim != lastPrim_) {
 			if (prim != lastPrim_ || gstate_c_is_dirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
-				ConvertStateToVulkanKey(*framebufferManager_, shaderManager_, prim, pipelineKey_, dynState_);
+				ConvertStateToVulkanKey(shaderManager_, prim, pipelineKey_, dynState_);
 			}
 
 			VShaderID vshaderID = 0;
@@ -330,7 +330,7 @@ void DrawEngineVulkan::Flush() {
 
 			shaderManager_->GetShaderIDs(prim, dec_->fmt_, &vshaderID, &fshaderID, pipelineState_, true, clipInfoFlags_);
 			_dbg_assert_msg_(shader_id_bit(vshaderID, VS_BIT_USE_HW_TRANSFORM) == true, "Bad vshader ID");
-			VulkanPipeline *pipeline = pipelineManager_->GetOrCreatePipeline(renderManager, shaderManager_, pipelineLayout_, pipelineKey_, &dec_->decFmt, vshaderID, fshaderID, true, 0, framebufferManager_->GetMSAALevel(), false);
+			VulkanPipeline *pipeline = pipelineManager_->GetOrCreatePipeline(renderManager, shaderManager_, pipelineLayout_, pipelineKey_, &dec_->decFmt, vshaderID, fshaderID, true, 0, framebufferManager_->msaaLevel, false);
 			if (!pipeline || !pipeline->pipeline) {
 				// Already logged, let's bail out.
 				ResetAfterSkippedDraw();
@@ -357,7 +357,7 @@ void DrawEngineVulkan::Flush() {
 		}
 		lastPrim_ = prim;
 
-		dirtyUniforms_ |= shaderManager_->UpdateUniforms(framebufferManager_->UseBufferedRendering(), false);
+		dirtyUniforms_ |= shaderManager_->UpdateUniforms(framebufferManager_->useBufferedRendering, false);
 		UpdateUBOs();
 
 		int descCount = 5;
@@ -455,9 +455,9 @@ void DrawEngineVulkan::Flush() {
 		params.decoded = decoded_;
 		params.transformed = transformed_;
 		params.transformedExpanded = transformedExpanded_;
-		// In Vulkan, we have to force drawing of primitives if !framebufferManager_->UseBufferedRendering() because Vulkan clears
+		// In Vulkan, we have to force drawing of primitives if !framebufferManager_->useBufferedRendering because Vulkan clears
 		// do not respect scissor rects.
-		params.allowClear = framebufferManager_->UseBufferedRendering();
+		params.allowClear = framebufferManager_->useBufferedRendering;
 		params.allowSeparateAlphaClear = false;
 		params.everUsedEqualDepth = everUsedEqualDepth_;
 		params.clipInfoFlags = clipInfoFlags_;
@@ -481,7 +481,7 @@ void DrawEngineVulkan::Flush() {
 			}
 			if (!lastPipeline_ || gstate_c_is_dirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE) || prim != lastPrim_) {
 				if (prim != lastPrim_ || gstate_c_is_dirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
-					ConvertStateToVulkanKey(*framebufferManager_, shaderManager_, prim, pipelineKey_, dynState_);
+					ConvertStateToVulkanKey(shaderManager_, prim, pipelineKey_, dynState_);
 				}
 
 				VShaderID vshaderID = 0;
@@ -489,7 +489,7 @@ void DrawEngineVulkan::Flush() {
 
 				shaderManager_->GetShaderIDs(prim, dec_->fmt_, &vshaderID, &fshaderID, pipelineState_, false, clipInfoFlags_);
 				_dbg_assert_msg_(shader_id_bit(vshaderID, VS_BIT_USE_HW_TRANSFORM) == false, "Bad vshader ID");
-				VulkanPipeline *pipeline = pipelineManager_->GetOrCreatePipeline(renderManager, shaderManager_, pipelineLayout_, pipelineKey_, &dec_->decFmt, vshaderID, fshaderID, false, 0, framebufferManager_->GetMSAALevel(), false);
+				VulkanPipeline *pipeline = pipelineManager_->GetOrCreatePipeline(renderManager, shaderManager_, pipelineLayout_, pipelineKey_, &dec_->decFmt, vshaderID, fshaderID, false, 0, framebufferManager_->msaaLevel, false);
 				if (!pipeline || !pipeline->pipeline) {
 					// Already logged, let's bail out.
 					ResetAfterSkippedDraw();
@@ -517,7 +517,7 @@ void DrawEngineVulkan::Flush() {
 
 			lastPrim_ = prim;
 
-			dirtyUniforms_ |= shaderManager_->UpdateUniforms(framebufferManager_->UseBufferedRendering(), result.pixelMapped);
+			dirtyUniforms_ |= shaderManager_->UpdateUniforms(framebufferManager_->useBufferedRendering, result.pixelMapped);
 
 			// Even if the first draw is through-mode, make sure we at least have one copy of these uniforms buffered
 			UpdateUBOs();
@@ -568,14 +568,14 @@ void DrawEngineVulkan::Flush() {
 				int scissorY1 = gstate_scissor_y1();
 				int scissorX2 = gstate_scissor_x2() + 1;
 				int scissorY2 = gstate_scissor_y2() + 1;
-				framebufferManager_->ApplyClearToMemory(scissorX1, scissorY1, scissorX2, scissorY2, result.color);
+				fbm_clear_memory(framebufferManager_, scissorX1, scissorY1, scissorX2, scissorY2, result.color);
 			}
 		}
 	}
 
 	ResetAfterDrawInline();
 
-	framebufferManager_->SetColorUpdated(gstate_c.skipDrawReason);
+	fbm_color_updated(framebufferManager_, gstate_c.skipDrawReason);
 
 }
 

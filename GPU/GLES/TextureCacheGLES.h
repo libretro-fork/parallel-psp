@@ -26,7 +26,6 @@
 #include "GPU/Common/TextureCacheCommon.h"
 
 struct VirtualFramebuffer;
-class FramebufferManagerGLES;
 class ShaderManagerGLES;
 class DrawEngineGLES;
 class GLRTexture;
@@ -38,7 +37,6 @@ public:
 
 	void Clear(bool delete_them) override;
 
-	void SetFramebufferManager(FramebufferManagerGLES *fbManager);
 	void SetDrawEngine(DrawEngineGLES *td) {
 		drawEngine_ = td;
 	}
@@ -75,7 +73,6 @@ private:
 	// Single-level textures that were dropped, to upload into again: see TextureRecycler.h.
 	TextureRecycler<GLRTexture> recycled_;
 
-	FramebufferManagerGLES *framebufferManagerGL_;
 	DrawEngineGLES *drawEngine_;
 
 	enum { INVALID_TEX = -1 };

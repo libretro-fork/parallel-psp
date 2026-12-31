@@ -42,6 +42,14 @@ enum {
 	DRAW_BINDING_COUNT = 6
 };
 
+/* Of textures */
+enum {
+	TEX_SLOT_PSP_TEXTURE = 0,
+	TEX_SLOT_SHADERBLEND_SRC = 1,
+	TEX_SLOT_ALPHATEST = 2,
+	TEX_SLOT_CLUT = 3
+};
+
 /* What a vertex shader works out for a light */
 enum {
 	LIGHT_OFF,

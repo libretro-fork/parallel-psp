@@ -136,6 +136,22 @@ typedef struct GPUStatistics {
 	GPUStatsTotals totals;
 } GPUStatistics;
 
+/* Of fbm_write_stencil() */
+enum {
+	WRITE_STENCIL_IS_ZERO = 1,
+	WRITE_STENCIL_IGNORE_ALPHA = 2
+};
+
+/* Of copies in memory that may concern framebuffers */
+enum {
+	GPU_COPY_NONE = 0,
+	GPU_COPY_FORCE_SRC_MATCH_MEM = 1,
+	GPU_COPY_FORCE_DST_MATCH_MEM = 2,
+	GPU_COPY_MEMSET = 4,             /* The source is the destination, and GPU_COPY_FORCE_SRC_MATCH_MEM is implied. */
+	GPU_COPY_DEPTH_REQUESTED = 8,
+	GPU_COPY_DISALLOW_CREATE_VFB = 16
+};
+
 extern GPUStatistics gpuStats;
 const char *RasterChannelToString(RasterChannel channel);
 

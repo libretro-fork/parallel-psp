@@ -30,7 +30,6 @@
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Directx9/ShaderManagerDX9.h"
 #include "GPU/Directx9/GPU_DX9.h"
-#include "GPU/Directx9/FramebufferManagerDX9.h"
 #include "GPU/Directx9/DrawEngineDX9.h"
 #include "GPU/Directx9/TextureCacheDX9.h"
 
@@ -41,9 +40,9 @@ GPU_DX9::GPU_DX9(GraphicsContext *gfxCtx, DrawContext *draw)
 	deviceEx_ = (LPDIRECT3DDEVICE9EX)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 
 	shaderManagerDX9_ = new ShaderManagerDX9(draw, device_);
-	framebufferManagerDX9_ = new FramebufferManagerDX9(draw);
-	framebufferManager_ = framebufferManagerDX9_;
-	textureCacheDX9_ = new TextureCacheDX9(draw, framebufferManager_->GetDraw2D());
+	framebufferManager_ = &framebuffers_;
+	fbm_init(framebufferManager_, draw);
+	textureCacheDX9_ = new TextureCacheDX9(draw, &framebufferManager_->draw2D);
 	textureCache_ = textureCacheDX9_;
 	drawEngineCommon_ = &drawEngine_;
 	shaderManager_ = shaderManagerDX9_;
@@ -51,13 +50,12 @@ GPU_DX9::GPU_DX9(GraphicsContext *gfxCtx, DrawContext *draw)
 	drawEngine_.SetGPUCommon(this);
 	drawEngine_.SetShaderManager(shaderManagerDX9_);
 	drawEngine_.SetTextureCache(textureCacheDX9_);
-	drawEngine_.SetFramebufferManager(framebufferManagerDX9_);
+	drawEngine_.SetFramebufferManager(framebufferManager_);
 	drawEngine_.Init();
-	framebufferManagerDX9_->SetTextureCache(textureCacheDX9_);
-	framebufferManagerDX9_->SetShaderManager(shaderManagerDX9_);
-	framebufferManagerDX9_->SetDrawEngine(&drawEngine_);
-	framebufferManagerDX9_->Init(msaaLevel_);
-	textureCacheDX9_->SetFramebufferManager(framebufferManagerDX9_);
+	framebufferManager_->textureCache = textureCacheDX9_;
+	framebufferManager_->drawEngine = &drawEngine_;
+	fbm_start(framebufferManager_, msaaLevel_);
+	textureCacheDX9_->SetFramebufferManager(framebufferManager_);
 	textureCacheDX9_->SetShaderManager(shaderManagerDX9_);
 
 	// Sanity check gstate
@@ -117,14 +115,14 @@ void GPU_DX9::BeginHostFrame() {
 
 	shaderManagerDX9_->DirtyLastShader();
 
-	framebufferManager_->BeginFrame();
+	fbm_begin_frame(framebufferManager_);
 
 	if (gstate_c.useFlagsChanged) {
 		// TODO: It'd be better to recompile them in the background, probably?
 		// This most likely means that saw equal depth changed.
 		WARN_LOG(Log::G3D, "Shader use flags changed, clearing all shaders and depth buffers");
 		shaderManager_->ClearShaders();
-		framebufferManager_->ClearAllDepthBuffers();
+		fbm_clear_all_depth(framebufferManager_);
 		gstate_c.useFlagsChanged = false;
 	}
 }

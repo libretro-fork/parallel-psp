@@ -27,7 +27,7 @@
 #include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"
 #include "GPU/GLES/GPU_GLES.h"
-#include "GPU/GLES/FramebufferManagerGLES.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 
 static constexpr GLushort glBlendFactorLookup[BLENDFACTOR_COUNT] = {
 	GL_ZERO,
@@ -123,7 +123,7 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 
 	// Start profiling here to skip SetTexture which is already accounted for
 	uint64_t dirtyRequiresRecheck_ = 0;
-	bool useBufferedRendering = framebufferManager_->UseBufferedRendering();
+	bool useBufferedRendering = framebufferManager_->useBufferedRendering;
 
 	if (gstate_c_is_dirty(DIRTY_BLEND_STATE)) {
 		if (gstate_is_mode_clear()) {
@@ -147,12 +147,12 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 				// fboTexNeedsBind_ won't be set if we can read directly from the target.
 				if (fboTexBindState == FBO_TEX_COPY_BIND_TEX) {
 					// Note that this is positions, not UVs, that we need the copy from.
-					framebufferManager_->BindFramebufferAsColorTexture(1, framebufferManager_->GetCurrentRenderVFB(), BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, 0);
+					fbm_bind_as_texture(framebufferManager_, 1, framebufferManager_->currentRenderVfb, BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, 0);
 					// If we are rendering at a higher resolution, linear is probably best for the dest color.
 					renderManager->SetTextureSampler(1, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE, GL_LINEAR, GL_LINEAR, 0.0f);
 					fboTexBound_ = true;
 
-					framebufferManager_->RebindFramebuffer("RebindFramebuffer - ApplyDrawState");
+					fbm_rebind(framebufferManager_, "RebindFramebuffer - ApplyDrawState");
 					// Must dirty blend state here so we re-copy next time.  Example: Lunar's spell effects.
 					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE;
 					gstate_c_dirty(DIRTY_BLEND_STATE);
@@ -271,8 +271,8 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 	if (gstate_c_is_dirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
 		ConvertViewportAndScissor(
 			useBufferedRendering,
-			framebufferManager_->GetRenderWidth(), framebufferManager_->GetRenderHeight(),
-			framebufferManager_->GetTargetBufferWidth(), framebufferManager_->GetTargetBufferHeight(),
+			fbm_render_width(framebufferManager_), fbm_render_height(framebufferManager_),
+			fbm_buffer_width(framebufferManager_), fbm_buffer_height(framebufferManager_),
 			&vpAndScissor_);
 
 		renderManager->SetScissor(GLRect2D{ vpAndScissor_.scissorX, vpAndScissor_.scissorY, vpAndScissor_.scissorW, vpAndScissor_.scissorH });

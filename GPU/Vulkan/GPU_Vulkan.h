@@ -26,7 +26,6 @@
 #include "GPU/Vulkan/PipelineManagerVulkan.h"
 #include "GPU/Common/TextureShaderCommon.h"
 
-class FramebufferManagerVulkan;
 class ShaderManagerVulkan;
 class LinkedShader;
 class TextureCacheVulkan;
@@ -64,7 +63,6 @@ private:
 	void LoadCache(const std::string &filename, bool waitForPipelines);
 	void SaveCache(const std::string &filename);
 
-	FramebufferManagerVulkan *framebufferManagerVulkan_;
 	TextureCacheVulkan *textureCacheVulkan_;
 	DrawEngineVulkan drawEngine_;
 

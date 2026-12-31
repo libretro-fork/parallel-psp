@@ -27,7 +27,6 @@
 
 struct VirtualFramebuffer;
 #include "GPU/Common/TextureShaderInfo.h"
-class FramebufferManagerVulkan;
 class DepalShaderCacheVulkan;
 class ShaderManagerVulkan;
 class DrawEngineVulkan;
@@ -63,7 +62,6 @@ public:
 	void DeviceLost() override;
 	void DeviceRestore(DrawContext *draw) override;
 
-	void SetFramebufferManager(FramebufferManagerVulkan *fbManager);
 	void SetDrawEngine(DrawEngineVulkan *td) {
 		drawEngine_ = td;
 	}

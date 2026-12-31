@@ -31,7 +31,6 @@
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/D3D11/DrawEngineD3D11.h"
 #include "GPU/D3D11/StateMappingD3D11.h"
-#include "GPU/D3D11/FramebufferManagerD3D11.h"
 #include "GPU/D3D11/TextureCacheD3D11.h"
 
 using namespace Microsoft::WRL;
@@ -122,7 +121,6 @@ static const D3D11_LOGIC_OP logicOps[] = {
 	D3D11_LOGIC_OP_SET,
 };
 
-class FramebufferManagerD3D11;
 class ShaderManagerD3D11;
 
 void DrawEngineD3D11::ApplyDrawState(int prim) {
@@ -133,7 +131,7 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 		return;
 	}
 
-	bool useBufferedRendering = framebufferManager_->UseBufferedRendering();
+	bool useBufferedRendering = framebufferManager_->useBufferedRendering;
 	// Blend
 	if (gstate_c_is_dirty(DIRTY_BLEND_STATE)) {
 		if (gstate_is_mode_clear()) {
@@ -159,12 +157,12 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, &blendState);
 
 				if (fboTexBindState == FBO_TEX_COPY_BIND_TEX) {
-					framebufferManager_->BindFramebufferAsColorTexture(1, framebufferManager_->GetCurrentRenderVFB(), BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, 0);
+					fbm_bind_as_texture(framebufferManager_, 1, framebufferManager_->currentRenderVfb, BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, 0);
 					// No sampler required, we do a plain Load in the pixel shader.
 					fboTexBound_ = true;
 					fboTexBindState = FBO_TEX_NONE;
 
-					framebufferManager_->RebindFramebuffer("RebindFramebuffer - ApplyDrawState");
+					fbm_rebind(framebufferManager_, "RebindFramebuffer - ApplyDrawState");
 					// Must dirty blend state here so we re-copy next time.  Example: Lunar's spell effects.
 					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE;
 					gstate_c_dirty(DIRTY_BLEND_STATE);
@@ -330,8 +328,8 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 		ViewportAndScissor vpAndScissor;
 		ConvertViewportAndScissor(
 			useBufferedRendering,
-			framebufferManager_->GetRenderWidth(), framebufferManager_->GetRenderHeight(),
-			framebufferManager_->GetTargetBufferWidth(), framebufferManager_->GetTargetBufferHeight(),
+			fbm_render_width(framebufferManager_), fbm_render_height(framebufferManager_),
+			fbm_buffer_width(framebufferManager_), fbm_buffer_height(framebufferManager_),
 			&vpAndScissor);
 
 		DrawViewport &vp = dynState_.viewport;

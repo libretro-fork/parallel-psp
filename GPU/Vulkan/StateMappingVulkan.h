@@ -4,7 +4,7 @@
 
 #include <cstring>
 
-class FramebufferManagerVulkan;
+struct framebuffer_manager;
 
 struct ScissorRect {
 	int x, y;

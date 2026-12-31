@@ -39,7 +39,7 @@ class VulkanContext;
 class VulkanVertexShader;
 class VulkanFragmentShader;
 class ShaderManagerVulkan;
-class DrawEngineCommon;
+struct DrawEngineCommon;
 
 // Stored in the shader cache on disk: changing it requires bumping CACHE_VERSION in ShaderManagerVulkan.cpp.
 struct VulkanPipelineKey {

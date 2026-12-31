@@ -43,7 +43,7 @@
 #include "GPU/Common/TextureDecoder.h"
 #include "GPU/Vulkan/VulkanContext.h"
 #include "GPU/Vulkan/TextureCacheVulkan.h"
-#include "GPU/Vulkan/FramebufferManagerVulkan.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Vulkan/ShaderManagerVulkan.h"
 #include "GPU/Vulkan/DrawEngineVulkan.h"
 
@@ -209,10 +209,6 @@ TextureCacheVulkan::TextureCacheVulkan(DrawContext *draw, draw2d_t *draw2D, Vulk
 
 TextureCacheVulkan::~TextureCacheVulkan() {
 	DeviceLost();
-}
-
-void TextureCacheVulkan::SetFramebufferManager(FramebufferManagerVulkan *fbManager) {
-	framebufferManager_ = fbManager;
 }
 
 void TextureCacheVulkan::DeviceLost() {

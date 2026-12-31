@@ -33,7 +33,6 @@
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/GLES/ShaderManagerGLES.h"
 #include "GPU/GLES/GPU_GLES.h"
-#include "GPU/GLES/FramebufferManagerGLES.h"
 #include "GPU/GLES/DrawEngineGLES.h"
 #include "GPU/GLES/TextureCacheGLES.h"
 
@@ -43,9 +42,10 @@ GPU_GLES::GPU_GLES(GraphicsContext *gfxCtx, DrawContext *draw)
 	gstate_c_set_use_flags(CheckGPUFeatures());
 
 	shaderManagerGL_ = new ShaderManagerGLES(draw);
-	framebufferManagerGL_ = new FramebufferManagerGLES(draw);
-	framebufferManager_ = framebufferManagerGL_;
-	textureCacheGL_ = new TextureCacheGLES(draw, framebufferManager_->GetDraw2D());
+	framebufferManager_ = &framebuffers_;
+	fbm_init(framebufferManager_, draw);
+	framebufferManager_->gl = true;
+	textureCacheGL_ = new TextureCacheGLES(draw, &framebufferManager_->draw2D);
 	textureCache_ = textureCacheGL_;
 	drawEngineCommon_ = &drawEngine_;
 	shaderManager_ = shaderManagerGL_;
@@ -53,14 +53,13 @@ GPU_GLES::GPU_GLES(GraphicsContext *gfxCtx, DrawContext *draw)
 	drawEngine_.SetGPUCommon(this);
 	drawEngine_.SetShaderManager(shaderManagerGL_);
 	drawEngine_.SetTextureCache(textureCacheGL_);
-	drawEngine_.SetFramebufferManager(framebufferManagerGL_);
+	drawEngine_.SetFramebufferManager(framebufferManager_);
 	drawEngine_.SetFragmentTestCache(&fragmentTestCache_);
 	drawEngine_.Init();
-	framebufferManagerGL_->SetTextureCache(textureCacheGL_);
-	framebufferManagerGL_->SetShaderManager(shaderManagerGL_);
-	framebufferManagerGL_->SetDrawEngine(&drawEngine_);
-	framebufferManagerGL_->Init(msaaLevel_);
-	textureCacheGL_->SetFramebufferManager(framebufferManagerGL_);
+	framebufferManager_->textureCache = textureCacheGL_;
+	framebufferManager_->drawEngine = &drawEngine_;
+	fbm_start(framebufferManager_, msaaLevel_);
+	textureCacheGL_->SetFramebufferManager(framebufferManager_);
 	textureCacheGL_->SetShaderManager(shaderManagerGL_);
 	textureCacheGL_->SetDrawEngine(&drawEngine_);
 	fragmentTestCache_.SetTextureCache(textureCacheGL_);
@@ -180,7 +179,7 @@ void GPU_GLES::BeginHostFrame() {
 
 	gstate_c_dirty(DIRTY_ALL_UNIFORMS | DIRTY_FRAGMENTSHADER_STATE | DIRTY_VERTEXSHADER_STATE);
 
-	framebufferManager_->BeginFrame();
+	fbm_begin_frame(framebufferManager_);
 
 	fragmentTestCache_.Decimate();
 	if (gstate_c.useFlagsChanged) {
@@ -188,7 +187,7 @@ void GPU_GLES::BeginHostFrame() {
 		// This most likely means that saw equal depth changed.
 		WARN_LOG(Log::G3D, "Shader use flags changed, clearing all shaders and depth buffers");
 		shaderManager_->ClearShaders();
-		framebufferManager_->ClearAllDepthBuffers();
+		fbm_clear_all_depth(framebufferManager_);
 		gstate_c.useFlagsChanged = false;
 	}
 }

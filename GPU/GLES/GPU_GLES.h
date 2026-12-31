@@ -27,7 +27,6 @@
 
 class ShaderManagerGLES;
 class TextureCacheGLES;
-class FramebufferManagerGLES;
 class LinkedShader;
 
 class GPU_GLES : public GPUCommonHW {
@@ -50,7 +49,6 @@ protected:
 
 private:
 
-	FramebufferManagerGLES *framebufferManagerGL_;
 	TextureCacheGLES *textureCacheGL_;
 	DrawEngineGLES drawEngine_;
 	FragmentTestCacheGLES fragmentTestCache_;

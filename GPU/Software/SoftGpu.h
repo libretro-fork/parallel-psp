@@ -53,11 +53,11 @@ public:
 	void CopyDisplayToOutput() override;
 	void InvalidateCache(u32 addr, int size, GPUInvalidationType type) override;
 	void PerformWriteFormattedFromMemory(u32 addr, int size, int width, GEBufferFormat format) override;
-	bool PerformMemoryCopy(u32 dest, u32 src, int size, GPUCopyFlag flags = GPUCopyFlag::NONE) override;
+	bool PerformMemoryCopy(u32 dest, u32 src, int size, int flags = GPU_COPY_NONE) override;
 	bool PerformMemorySet(u32 dest, u8 v, int size) override;
 	bool PerformReadbackToMemory(u32 dest, int size) override;
 	bool PerformWriteColorFromMemory(u32 dest, int size) override;
-	bool PerformWriteStencilFromMemory(u32 dest, int size, WriteStencil flags) override;
+	bool PerformWriteStencilFromMemory(u32 dest, int size, int flags) override;
 
 	void DeviceLost() override;
 	void DeviceRestore(DrawContext *draw) override;

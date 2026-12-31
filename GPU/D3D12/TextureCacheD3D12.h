@@ -7,7 +7,6 @@
 #include "GPU/Common/TextureCacheCommon.h"
 #include "GPU/D3D12/psp_d3d12_game.h"
 
-class FramebufferManagerD3D12;
 class DrawEngineD3D12;
 
 // The PSP's textures as textures of the device core: decoded on the CPU into
@@ -18,7 +17,6 @@ public:
 	TextureCacheD3D12(DrawContext *draw, draw2d_t *draw2D);
 	~TextureCacheD3D12();
 
-	void SetFramebufferManager(FramebufferManagerD3D12 *fbManager);
 	void SetDrawEngine(DrawEngineD3D12 *drawEngine) { drawEngine_ = drawEngine; }
 
 	void ForgetLastTexture() override {}

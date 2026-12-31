@@ -8,7 +8,6 @@
 #include "GPU/GPUCommonHW.h"
 #include "GPU/D3D12/DrawEngineD3D12.h"
 
-class FramebufferManagerD3D12;
 class ShaderManagerD3D12;
 class PipelineManagerD3D12;
 class TextureCacheD3D12;
@@ -35,7 +34,6 @@ private:
 	void LoadCache(const std::string &filename);
 	void SaveCache(const std::string &filename);
 
-	FramebufferManagerD3D12 *framebufferManagerD3D12_;
 	TextureCacheD3D12 *textureCacheD3D12_;
 	DrawEngineD3D12 drawEngine_;
 	ShaderManagerD3D12 *shaderManagerD3D12_;

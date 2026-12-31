@@ -366,7 +366,10 @@ public:
 
 	uint64_t GetNativeObject(DrawNative obj, void *srcObject);
 
-	void HandleEvent(DrawEvent ev, int width, int height, void *param1, void *param2) {}
+	void HandleEvent(DrawEvent ev, int width, int height, void *param1, void *param2) {
+		if (ev == DRAW_EVENT_RESIZED)
+			renderManager_.Resize(width, height);
+	}
 
 	void Invalidate();
 

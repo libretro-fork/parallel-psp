@@ -28,7 +28,7 @@
 #include "GPU/Common/ShaderUniforms.h"
 #include "GPU/Directx9/ShaderManagerDX9.h"
 #include "GPU/Directx9/DrawEngineDX9.h"
-#include "GPU/Directx9/FramebufferManagerDX9.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 
 // Marks a vertex shader that tells the pixel shader where the target is under it. (IDs leave it free.)
 static constexpr uint64_t VS_KEY_SCREEN_VARYING = 1ULL << 63;

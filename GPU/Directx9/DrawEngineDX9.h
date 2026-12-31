@@ -31,7 +31,7 @@ struct UVScale;
 class VSShader;
 class ShaderManagerDX9;
 class TextureCacheDX9;
-class FramebufferManagerDX9;
+struct framebuffer_manager;
 
 // Handles transform, lighting and drawing.
 class DrawEngineDX9 : public DrawEngineCommon {
@@ -48,7 +48,7 @@ public:
 	void SetTextureCache(TextureCacheDX9 *textureCache) {
 		textureCache_ = textureCache;
 	}
-	void SetFramebufferManager(FramebufferManagerDX9 *fbManager) {
+	void SetFramebufferManager(struct framebuffer_manager *fbManager) {
 		framebufferManager_ = fbManager;
 	}
 	void InitDeviceObjects();
@@ -92,7 +92,7 @@ private:
 	// Other
 	ShaderManagerDX9 *shaderManager_ = nullptr;
 	TextureCacheDX9 *textureCache_ = nullptr;
-	FramebufferManagerDX9 *framebufferManager_ = nullptr;
+	struct framebuffer_manager *framebufferManager_ = nullptr;
 
 	ClipInfoFlags lastClipInfoFlags_ = (ClipInfoFlags)0;
 	bool lastUseHwTransform_ = false;

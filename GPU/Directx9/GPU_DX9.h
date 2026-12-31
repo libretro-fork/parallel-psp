@@ -29,7 +29,6 @@
 class ShaderManagerDX9;
 class LinkedShaderDX9;
 class TextureCacheDX9;
-class FramebufferManagerDX9;
 
 class GPU_DX9 : public GPUCommonHW {
 public:
@@ -52,7 +51,6 @@ private:
 	LPDIRECT3DDEVICE9 device_;
 	LPDIRECT3DDEVICE9EX deviceEx_;
 
-	FramebufferManagerDX9 *framebufferManagerDX9_;
 	TextureCacheDX9 *textureCacheDX9_;
 	DrawEngineDX9 drawEngine_;
 	ShaderManagerDX9 *shaderManagerDX9_;

@@ -398,8 +398,8 @@ GPUCommonHW::~GPUCommonHW() {
 	gstate_c_set_use_flags(0);
 
 	// Delete the various common managers.
-	framebufferManager_->DestroyAllFBOs();
-	delete framebufferManager_;
+	fbm_destroy_all(framebufferManager_);
+	fbm_destroy(framebufferManager_);
 	delete textureCache_;
 	if (shaderManager_) {
 		shaderManager_->ClearShaders();
@@ -421,21 +421,21 @@ void GPUCommonHW::CheckConfigChanged() {
 
 void GPUCommonHW::CheckDisplayResized() {
 	if (displayResized_) {
-		framebufferManager_->NotifyDisplayResized();
+		fbm_display_resized(framebufferManager_);
 		displayResized_ = false;
 	}
 }
 
 void GPUCommonHW::CheckRenderResized() {
 	if (renderResized_) {
-		framebufferManager_->NotifyRenderResized(msaaLevel_);
+		fbm_render_resized(framebufferManager_, msaaLevel_);
 		renderResized_ = false;
 	}
 }
 
 // Call at the END of the GPU implementation's DeviceLost
 void GPUCommonHW::DeviceLost() {
-	framebufferManager_->DeviceLost();
+	fbm_device_lost(framebufferManager_);
 	draw_ = nullptr;
 	textureCache_->Clear(false);
 	textureCache_->DeviceLost();
@@ -445,7 +445,7 @@ void GPUCommonHW::DeviceLost() {
 
 // Call at the start of the GPU implementation's DeviceRestore
 void GPUCommonHW::ContinueHostFrame() {
-	framebufferManager_->RebindFramebuffer("ContinueHostFrame");
+	fbm_rebind(framebufferManager_, "ContinueHostFrame");
 	gstate_c_dirty(DIRTY_ALL);
 }
 
@@ -453,7 +453,7 @@ void GPUCommonHW::DeviceRestore(DrawContext *draw) {
 	draw_ = draw;
 	displayResized_ = true;  // re-check display bounds.
 	renderResized_ = true;
-	framebufferManager_->DeviceRestore(draw_);
+	fbm_device_restore(framebufferManager_, draw_);
 	textureCache_->DeviceRestore(draw_);
 	shaderManager_->DeviceRestore(draw_);
 	drawEngineCommon_->DeviceRestore(draw_);
@@ -489,7 +489,7 @@ void GPUCommonHW::UpdateCmdInfo() {
 }
 
 void GPUCommonHW::SetDisplayFramebuffer(u32 framebuf, u32 stride, GEBufferFormat format) {
-	framebufferManager_->SetDisplayFramebuffer(framebuf, stride, format);
+	fbm_set_display(framebufferManager_, framebuf, stride, format);
 }
 
 void GPUCommonHW::CheckFlushOp(int cmd, u32 diff) {
@@ -509,16 +509,16 @@ void GPUCommonHW::PrepareCopyDisplayToOutput() {
 	drawEngineCommon_->Flush();
 
 	// after this, render pass is active.
-	framebufferManager_->PrepareCopyDisplayToOutput(curFramebufferDirty_);
+	fbm_prepare_display(framebufferManager_, curFramebufferDirty_);
 }
 
 void GPUCommonHW::CopyDisplayToOutput() {
-	framebufferManager_->CopyDisplayToOutput();
+	fbm_show_display(framebufferManager_);
 	curFramebufferDirty_ = false;
 }
 
 bool GPUCommonHW::PresentedThisFrame() const {
-	return framebufferManager_->PresentedThisFrame();
+	return framebufferManager_->presentation.presented;
 }
 
 void GPUCommonHW::DoState(PointerWrap *p) {
@@ -530,7 +530,7 @@ void GPUCommonHW::DoState(PointerWrap *p) {
 		textureCache_->Clear(true);
 
 		gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
-		framebufferManager_->DestroyAllFBOs();
+		fbm_destroy_all(framebufferManager_);
 	}
 }
 
@@ -538,10 +538,13 @@ std::vector<GPUCommon::DrawnFramebuffer> GPUCommonHW::GetDrawnFramebuffers() con
 	std::vector<DrawnFramebuffer> drawn;
 	if (!framebufferManager_)
 		return drawn;
-	for (const VirtualFramebuffer *vfb : framebufferManager_->Framebuffers())
+	for (size_t i = 0; i < RBUF_LEN(framebufferManager_->vfbs); i++) {
+		const VirtualFramebuffer *vfb = framebufferManager_->vfbs[i];
 		drawn.push_back({ vfb->fb_address, vfb->fb_stride, (s32)vfb->fb_format, (vfb->usageFlags & FB_USAGE_DISPLAYED_FRAMEBUFFER) != 0, 0 });
+	}
 	const size_t there = drawn.size();
-	for (const LostFramebuffer &lost : framebufferManager_->LostFramebuffers()) {
+	for (size_t j = 0; j < RBUF_LEN(framebufferManager_->lost); j++) {
+		const LostFramebuffer &lost = framebufferManager_->lost[j];
 		bool again = false;
 		for (size_t i = 0; i < there; i++) {
 			if (drawn[i].addr == lost.addr) {
@@ -558,10 +561,10 @@ std::vector<GPUCommon::DrawnFramebuffer> GPUCommonHW::GetDrawnFramebuffers() con
 void GPUCommonHW::SetLostFramebuffers(const std::vector<DrawnFramebuffer> &drawn) {
 	if (!framebufferManager_)
 		return;
-	std::vector<LostFramebuffer> &lost = framebufferManager_->LostFramebuffers();
-	lost.clear();
+	std::vector<LostFramebuffer> lost;
 	for (const DrawnFramebuffer &fb : drawn)
 		lost.push_back({ fb.addr, fb.stride, (GEBufferFormat)fb.format, fb.displayed != 0, fb.age });
+	fbm_set_lost(framebufferManager_, lost.data(), lost.size());
 }
 
 void GPUCommonHW::ClearCacheNextFrame() {
@@ -697,7 +700,7 @@ void GPUCommonHW::CheckDepthUsage(VirtualFramebuffer *vfb) {
 			if (isWritingDepth) {
 				vfb->last_frame_depth_updated = gpuStats.totals.numFlips;
 			}
-			framebufferManager_->SetDepthFrameBuffer(isClearingDepth);
+			fbm_set_depth_buffer(framebufferManager_, isClearingDepth);
 		}
 	}
 }
@@ -708,11 +711,11 @@ void GPUCommonHW::InvalidateCache(u32 addr, int size, GPUInvalidationType type) 
 	else
 		textureCache_->InvalidateAll(type);
 
-	if (type != GPU_INVALIDATE_ALL && framebufferManager_->MayIntersectFramebufferColor(addr)) {
+	if (type != GPU_INVALIDATE_ALL && fbm_may_intersect(framebufferManager_, addr)) {
 		// Vempire invalidates (with writeback) after drawing, but before blitting.
 		// TODO: Investigate whether we can get this to work some other way.
 		if (type == GPU_INVALIDATE_SAFE) {
-			framebufferManager_->UpdateFromMemory(addr, size);
+			fbm_update_from_memory(framebufferManager_, addr);
 		}
 	}
 }
@@ -720,7 +723,7 @@ void GPUCommonHW::InvalidateCache(u32 addr, int size, GPUInvalidationType type) 
 bool GPUCommonHW::FramebufferDirty() {
 	if (!framebufferManager_)
 		return true;
-	VirtualFramebuffer *vfb = framebufferManager_->GetDisplayVFB();
+	VirtualFramebuffer *vfb = fbm_display_vfb(framebufferManager_);
 	if (vfb) {
 		bool dirty = vfb->dirtyAfterDisplay;
 		vfb->dirtyAfterDisplay = false;
@@ -732,7 +735,7 @@ bool GPUCommonHW::FramebufferDirty() {
 bool GPUCommonHW::FramebufferReallyDirty() {
 	if (!framebufferManager_)
 		return true;
-	VirtualFramebuffer *vfb = framebufferManager_->GetDisplayVFB();
+	VirtualFramebuffer *vfb = fbm_display_vfb(framebufferManager_);
 	if (vfb) {
 		bool dirty = vfb->reallyDirtyAfterDisplay;
 		vfb->reallyDirtyAfterDisplay = false;
@@ -863,7 +866,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 
 	// This also makes skipping drawing very effective.
 	bool changed;
-	VirtualFramebuffer *const vfb = framebufferManager_->SetRenderFrameBuffer(gstate_c_is_dirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
+	VirtualFramebuffer *const vfb = fbm_set_render_target(framebufferManager_, gstate_c_is_dirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
 	if (blueToAlpha) {
 		vfb->usageFlags |= FB_USAGE_BLUE_TO_ALPHA;
 	}
@@ -921,7 +924,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 		int safeHeight;
 		// First-frame readback can happen before queued draws reach backend transform.
 		if (bbox_through_size(prim, verts, inds, count, decoder, vertexType, &safeWidth, &safeHeight)) {
-			framebufferManager_->SetSafeSize(safeWidth, safeHeight);
+			fbm_set_safe_size(framebufferManager_, safeWidth, safeHeight);
 		}
 	}
 
@@ -1216,7 +1219,7 @@ void GPUCommonHW::Execute_Bezier(u32 op, u32 diff) {
 
 	// This also make skipping drawing very effective.
 	bool changed;
-	VirtualFramebuffer *vfb = framebufferManager_->SetRenderFrameBuffer(gstate_c_is_dirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
+	VirtualFramebuffer *vfb = fbm_set_render_target(framebufferManager_, gstate_c_is_dirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
 	if (changed) {
 		drawEngineCommon_->FlushQueuedDepth();
 	}
@@ -1279,7 +1282,7 @@ void GPUCommonHW::Execute_Spline(u32 op, u32 diff) {
 
 	// This also make skipping drawing very effective.
 	bool changed;
-	VirtualFramebuffer *vfb = framebufferManager_->SetRenderFrameBuffer(gstate_c_is_dirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
+	VirtualFramebuffer *vfb = fbm_set_render_target(framebufferManager_, gstate_c_is_dirty(DIRTY_FRAMEBUF), gstate_c.skipDrawReason, &changed);
 	if (changed) {
 		drawEngineCommon_->FlushQueuedDepth();
 	}
@@ -1647,7 +1650,7 @@ void GPUCommonHW::Execute_TexFlush(u32 op, u32 diff) {
 	// Games call this when they need the effect of drawing to be visible to texturing.
 	// And for a bunch of other reasons, but either way, this is what we need to do.
 	// It's possible we could also use this as a hint for the texture cache somehow.
-	framebufferManager_->DiscardFramebufferCopy();
+	framebufferManager_->currentFramebufferCopy = nullptr;
 }
 
 u32 GPUCommonHW::DrawSync(int mode) {

@@ -25,7 +25,7 @@
 #include "GPU/Directx9/GPU_DX9.h"
 #include "GPU/Directx9/ShaderManagerDX9.h"
 #include "GPU/Directx9/TextureCacheDX9.h"
-#include "GPU/Directx9/FramebufferManagerDX9.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 
 static const D3DBLEND dxBlendFactorLookup[BLENDFACTOR_COUNT] = {
 	D3DBLEND_ZERO,
@@ -95,7 +95,7 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 
 		if (fboTexBindState_ == FBO_TEX_COPY_BIND_TEX) {
 			// Note that this is positions, not UVs, that we need the copy from.
-			framebufferManager_->BindFramebufferAsColorTexture(1, framebufferManager_->GetCurrentRenderVFB(), BINDFBCOLOR_MAY_COPY, 0);
+			fbm_bind_as_texture(framebufferManager_, 1, framebufferManager_->currentRenderVfb, BINDFBCOLOR_MAY_COPY, 0);
 			// If we are rendering at a higher resolution, linear is probably best for the dest color.
 			device_->SetSamplerState(1, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
 			device_->SetSamplerState(1, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
@@ -108,7 +108,7 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 		// TODO: Test texture?
 	}
 
-	bool useBufferedRendering = framebufferManager_->UseBufferedRendering();
+	bool useBufferedRendering = framebufferManager_->useBufferedRendering;
 
 	if (gstate_c_is_dirty(DIRTY_BLEND_STATE)) {
 		if (gstate_is_mode_clear()) {
@@ -135,7 +135,7 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 
 				if (fboTexBindState_ == FBO_TEX_COPY_BIND_TEX) {
 					// Note that this is positions, not UVs, that we need the copy from.
-					framebufferManager_->BindFramebufferAsColorTexture(1, framebufferManager_->GetCurrentRenderVFB(), BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, DRAW_ALL_LAYERS);
+					fbm_bind_as_texture(framebufferManager_, 1, framebufferManager_->currentRenderVfb, BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, DRAW_ALL_LAYERS);
 					// If we are rendering at a higher resolution, linear is probably best for the dest color.
 					device_->SetSamplerState(1, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
 					device_->SetSamplerState(1, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
@@ -276,8 +276,8 @@ void DrawEngineDX9::ApplyDrawState(int prim) {
 	if (gstate_c_is_dirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
 		ViewportAndScissor vpAndScissor;
 		ConvertViewportAndScissor(useBufferedRendering,
-			framebufferManager_->GetRenderWidth(), framebufferManager_->GetRenderHeight(),
-			framebufferManager_->GetTargetBufferWidth(), framebufferManager_->GetTargetBufferHeight(),
+			fbm_render_width(framebufferManager_), fbm_render_height(framebufferManager_),
+			fbm_buffer_width(framebufferManager_), fbm_buffer_height(framebufferManager_),
 			&vpAndScissor);
 
 		dxstate.scissorTest.enable();

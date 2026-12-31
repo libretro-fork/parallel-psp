@@ -1413,7 +1413,7 @@ void SoftGPU::PerformWriteFormattedFromMemory(u32 addr, int size, int width, GEB
 	NoteVideoRange(addr, (u32)size);
 }
 
-bool SoftGPU::PerformMemoryCopy(u32 dest, u32 src, int size, GPUCopyFlag flags) {
+bool SoftGPU::PerformMemoryCopy(u32 dest, u32 src, int size, int flags) {
 	// Drawing can still be queued after a list stalled (FinishDeferred).
 	transform_unit_flush_if_overlap(drawEngine_->transformUnit, false, src, size, size, 1);
 	transform_unit_flush_if_overlap(drawEngine_->transformUnit, true, dest, size, size, 1);
@@ -1446,7 +1446,7 @@ bool SoftGPU::PerformWriteColorFromMemory(u32 dest, int size)
 	return false;
 }
 
-bool SoftGPU::PerformWriteStencilFromMemory(u32 dest, int size, WriteStencil flags)
+bool SoftGPU::PerformWriteStencilFromMemory(u32 dest, int size, int flags)
 {
 	return false;
 }

@@ -26,6 +26,7 @@
 #include "Core/Config.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/Common/DrawEngineCommon.h"
+#include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/SplineCommon.h"
 #include "GPU/Common/DepthRaster.h"
 #include "GPU/Common/ShaderId.h"
@@ -530,4 +531,20 @@ void DrawEngineCommon::SubmitCurve(const void *control_points, const void *indic
 	if (flushOnParams_) {
 		Flush();
 	}
+}
+
+void draw_engine_flush_depth(DrawEngineCommon *engine) {
+	engine->FlushQueuedDepth();
+}
+
+bool draw_engine_pending(const DrawEngineCommon *engine) {
+	return engine->GetNumDrawCalls() > 0;
+}
+
+void draw_engine_flush(DrawEngineCommon *engine) {
+	engine->Flush();
+}
+
+void draw_engine_motion_vectors(DrawEngineCommon *engine, DrawFramebuffer *fbo, const struct tu_frame *frame) {
+	engine->DrawMotionVectors(fbo, *frame);
 }

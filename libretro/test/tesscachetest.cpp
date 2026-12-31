@@ -31,7 +31,7 @@ public:
 		flushOnParams_ = flushPerCurve;
 	}
 	void DeviceLost() override {}
-	void DeviceRestore(Draw::DrawContext *) override {}
+	void DeviceRestore(DrawContext *) override {}
 	void Flush() override {}
 	void DispatchSubmitPrim(const void *verts, const void *inds, GEPrimitiveType prim, int vertexCount, u32 vertTypeID, bool clockwise, int *bytesRead, ClipInfoFlags) override {
 		Drawn d;

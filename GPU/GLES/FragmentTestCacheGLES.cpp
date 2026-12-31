@@ -24,16 +24,16 @@
 static constexpr int FRAGTEST_TEXTURE_OLD_AGE = 307;
 static constexpr int FRAGTEST_DECIMATION_INTERVAL = 113;
 
-FragmentTestCacheGLES::FragmentTestCacheGLES(Draw::DrawContext *draw) {
-	render_ = (GLRenderManager *)draw->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+FragmentTestCacheGLES::FragmentTestCacheGLES(DrawContext *draw) {
+	render_ = (GLRenderManager *)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER);
 }
 
 FragmentTestCacheGLES::~FragmentTestCacheGLES() {
 	Clear();
 }
 
-void FragmentTestCacheGLES::DeviceRestore(Draw::DrawContext *draw) {
-	render_ = (GLRenderManager *)draw->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+void FragmentTestCacheGLES::DeviceRestore(DrawContext *draw) {
+	render_ = (GLRenderManager *)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER);
 }
 
 void FragmentTestCacheGLES::BindTestTexture(int slot) {

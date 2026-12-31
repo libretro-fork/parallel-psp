@@ -55,13 +55,13 @@ private:
 
 class TextureCacheVulkan : public TextureCacheCommon {
 public:
-	TextureCacheVulkan(Draw::DrawContext *draw, Draw2D *draw2D, VulkanContext *vulkan);
+	TextureCacheVulkan(DrawContext *draw, draw2d_t *draw2D, VulkanContext *vulkan);
 	~TextureCacheVulkan();
 
 	void StartFrame() override;
 
 	void DeviceLost() override;
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 
 	void SetFramebufferManager(FramebufferManagerVulkan *fbManager);
 	void SetDrawEngine(DrawEngineVulkan *td) {
@@ -85,7 +85,7 @@ protected:
 	void BindTexture(TexCacheEntry *entry) override;
 	void Unbind() override;
 	void ReleaseTexture(TexCacheEntry *entry, bool delete_them) override;
-	void BindAsClutTexture(Draw::Texture *tex, bool smooth) override;
+	void BindAsClutTexture(DrawTexture *tex, bool smooth) override;
 	void ApplySamplerByKey(const SamplerCacheKey &key) override;
 	void BoundFramebufferTexture() override;
 

@@ -90,13 +90,13 @@ static bool GetBestFramebufferCandidate(FramebufferManagerCommon *fbManager, con
 // GL_UNSIGNED_BYTE/RGBA:  AAAAAAAABBBBBBBBGGGGGGGGRRRRRRRR  (match)
 // These are Data::Format:: B4G4R4A4_PACK16, B5G6R6_PACK16, B5G5R5A1_PACK16, R8G8B8A8
 
-static unsigned ReplacementFormats(Draw::DrawContext *draw) {
+static unsigned ReplacementFormats(DrawContext *draw) {
 	if (!draw)  // in tests
 		return 0;
-	return (draw->GetDataFormatSupport(DATA_FORMAT_BC3_UNORM_BLOCK) ? REPLACED_HAS_BC123 : 0) |
-		(draw->GetDataFormatSupport(DATA_FORMAT_BC7_UNORM_BLOCK) ? REPLACED_HAS_BC7 : 0) |
-		(draw->GetDataFormatSupport(DATA_FORMAT_ETC2_R8G8B8_UNORM_BLOCK) ? REPLACED_HAS_ETC2 : 0) |
-		(draw->GetDataFormatSupport(DATA_FORMAT_ASTC_4x4_UNORM_BLOCK) ? REPLACED_HAS_ASTC : 0);
+	return (draw_format_support(draw, DATA_FORMAT_BC3_UNORM_BLOCK) ? REPLACED_HAS_BC123 : 0) |
+		(draw_format_support(draw, DATA_FORMAT_BC7_UNORM_BLOCK) ? REPLACED_HAS_BC7 : 0) |
+		(draw_format_support(draw, DATA_FORMAT_ETC2_R8G8B8_UNORM_BLOCK) ? REPLACED_HAS_ETC2 : 0) |
+		(draw_format_support(draw, DATA_FORMAT_ASTC_4x4_UNORM_BLOCK) ? REPLACED_HAS_ASTC : 0);
 }
 
 DataFormat ReplacedDataFormat(const replaced_texture_t *texture) {
@@ -111,8 +111,10 @@ DataFormat ReplacedDataFormat(const replaced_texture_t *texture) {
 	}
 }
 
-TextureCacheCommon::TextureCacheCommon(Draw::DrawContext *draw, Draw2D *draw2D)
-	: draw_(draw), draw2D_(draw2D), replacer_(texture_replacer_new(ReplacementFormats(draw))), textureShaderCache_(draw, draw2D_), clutTextureCache_(draw) {
+TextureCacheCommon::TextureCacheCommon(DrawContext *draw, draw2d_t *draw2D)
+	: draw_(draw), draw2D_(draw2D), replacer_(texture_replacer_new(ReplacementFormats(draw))) {
+	depalShaders_.draw2d = draw2D;
+	clutTextureCache_.draw = draw;
 	decimationCounter_ = TEXCACHE_DECIMATION_INTERVAL;
 
 	// It's only possible to have 1KB of palette entries, although we allow 2KB in a hack.
@@ -133,7 +135,8 @@ TextureCacheCommon::TextureCacheCommon(Draw::DrawContext *draw, Draw2D *draw2D)
 
 TextureCacheCommon::~TextureCacheCommon() {
 	// Only DeviceLost cleared these, which the GLES and D3D11 backends don't go through at shutdown.
-	clutTextureCache_.Clear();
+	clut_cache_clear(&clutTextureCache_);
+	depal_shaders_clear(&depalShaders_);
 	FreeAlignedMemory(clutBufConverted_);
 	FreeAlignedMemory(clutBufRaw_);
 	FreeAlignedMemory(expandClut_);
@@ -143,7 +146,7 @@ TextureCacheCommon::~TextureCacheCommon() {
 
 void TextureCacheCommon::StartFrame() {
 	ForgetLastTexture();
-	clutTextureCache_.Decimate();
+	clut_cache_decimate(&clutTextureCache_);
 	texture_replacer_new_frame(replacer_);
 	replacementBytesThisFrame_ = 0;
 
@@ -974,8 +977,8 @@ TextureApplyResult TextureCacheCommon::ApplyTextureFinish(TexCacheEntry *entry, 
 		if (entry->status & TexStatus::CLUT8_INDEXED) {
 			bool smoothedDepal = false;
 			u32 depthUpperBits = 0;
-			ClutTexture clutTexture = clutTextureCache_.GetClutTexture(gstate_clut_palette_format(), clutHash_, clutBuf_);
-			BindAsClutTexture(clutTexture.texture, false);
+			const ClutTexture *clutTexture = clut_cache_get(&clutTextureCache_, gstate_clut_palette_format(), clutHash_, clutBuf_);
+			BindAsClutTexture(clutTexture ? clutTexture->texture : nullptr, false);
 			gstate_c_set_shader_depal(SHADER_DEPAL_NORMAL, GE_FORMAT_CLUT8);
 		} else {
 			gstate_c_set_shader_depal(SHADER_DEPAL_OFF, GE_FORMAT_INVALID);
@@ -1439,7 +1442,7 @@ VirtualFramebuffer *TextureCacheCommon::SetTextureFramebuffer(const AttachCandid
 		gstate_c.curTextureYOffset = fbInfo.yOffset;
 		u32 texW = (u32)gstate_texture_width(0);
 		u32 texH = (u32)gstate_texture_height(0);
-		const bool repeatInShader = draw_->GetDeviceCaps().repeatNeedsPowerOfTwo &&
+		const bool repeatInShader = draw_->caps.repeatNeedsPowerOfTwo &&
 			((framebuffer->renderWidth & (framebuffer->renderWidth - 1)) != 0 || (framebuffer->renderHeight & (framebuffer->renderHeight - 1)) != 0);
 		const bool needShaderTexClamp = repeatInShader || gstate_c.curTextureWidth != texW || gstate_c.curTextureHeight != texH || gstate_c.curTextureXOffset != 0 || gstate_c.curTextureYOffset != 0;
 		gstate_c_set_need_shader_texclamp(needShaderTexClamp);
@@ -1457,7 +1460,7 @@ VirtualFramebuffer *TextureCacheCommon::SetTextureFramebuffer(const AttachCandid
 		}
 	} else {
 		if (framebuffer->fbo) {
-			framebuffer->fbo->Release();
+			draw_release(framebuffer->fbo);
 			framebuffer->fbo = nullptr;
 		}
 		Unbind();
@@ -1564,7 +1567,7 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes) {
 			clutRenderAddress_ = bestClutAddress;
 
 			if (!dynamicClutTemp_) {
-				Draw::FramebufferDesc desc{};
+				FramebufferDesc desc{};
 				desc.width = 512;
 				desc.height = 1;
 				desc.depth = 1;
@@ -1572,9 +1575,9 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes) {
 				desc.numLayers = 1;
 				desc.multiSampleLevel = 0;
 				desc.tag = "dynamic_clut";
-				dynamicClutFbo_ = draw_->CreateFramebuffer(desc);
+				dynamicClutFbo_ = draw_create_framebuffer(draw_, &desc);
 				desc.tag = "dynamic_clut_temp";
-				dynamicClutTemp_ = draw_->CreateFramebuffer(desc);
+				dynamicClutTemp_ = draw_create_framebuffer(draw_, &desc);
 			}
 
 			// We'll need to copy from the offset.
@@ -1588,7 +1591,7 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes) {
 			framebufferManager_->BlitUsingRaster(
 				chosenFramebuffer->fbo, clutXOffset * scale, clutYOffset * scale, (clutXOffset + 512.0f) * scale, (clutYOffset + 1.0f) * scale,
 				dynamicClutTemp_, 0.0f, 0.0f, 512.0f, 1.0f, 
-				false, scale, framebufferManager_->Get2DPipeline(DRAW2D_COPY_COLOR_RECT2LIN), "copy_clut_to_temp");
+				false, scale, draw2d_pipeline(draw2D_, DRAW2D_COPY_COLOR_RECT2LIN), "copy_clut_to_temp");
 
 			framebufferManager_->RebindFramebuffer("after_copy_clut_to_temp");
 			clutRenderFormat_ = chosenFramebuffer->fb_format;
@@ -2289,10 +2292,12 @@ static bool CanDepalettizeBufferAs(GETextureFormat texFormat, GEBufferFormat buf
 // But we only do it if the mask/shift exactly matches a color channel, else something different might be going
 // on and we definitely don't want to interpolate.
 // Great enhancement for Test Drive and Manhunt 2.
-static bool CanUseSmoothDepal(const GEState &gstate, GEBufferFormat framebufferFormat, const ClutTexture &clutTexture) {
-	for (int i = 0; i < ClutTexture::MAX_RAMPS; i++) {
-		if (gstate_clut_index_start_pos() == clutTexture.rampStarts[i] &&
-			gstate_clut_index_mask() < clutTexture.rampLengths[i]) {
+static bool CanUseSmoothDepal(const GEState &gstate, GEBufferFormat framebufferFormat, const ClutTexture *clutTexture) {
+	if (!clutTexture)
+		return false;
+	for (u32 i = 0; i < CLUT_MAX_RAMPS; i++) {
+		if (gstate_clut_index_start_pos() == clutTexture->rampStarts[i] &&
+			gstate_clut_index_mask() < clutTexture->rampLengths[i]) {
 			switch (framebufferFormat) {
 			case GE_FORMAT_565:
 				if (gstate_clut_index_shift() == 0 || gstate_clut_index_shift() == 11) {
@@ -2316,7 +2321,7 @@ static bool CanUseSmoothDepal(const GEState &gstate, GEBufferFormat framebufferF
 }
 
 void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer, GETextureFormat texFormat, RasterChannel channel) {
-	Draw2DPipeline *textureShader = nullptr;
+	const Draw2DPipeline *textureShader = nullptr;
 	const uint32_t clutMode = gstate.clutformat & 0xFFFFFF;
 
 	const bool depth = channel == RASTER_DEPTH;
@@ -2327,10 +2332,10 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 	// Shader depal is not supported during 3D texturing or depth texturing, and requires 32-bit integer instructions in the shader.
 	bool useShaderDepal = !selfRender && !depth && clutRenderAddress_ == 0xFFFFFFFF &&
 		!gstate_c.curTextureIs3D &&
-		draw_->GetShaderLanguageDesc().bitwiseOps &&
+		draw_->shaderLanguageDesc.bitwiseOps &&
 		!(texFormat == GE_TFMT_CLUT8 && fbFormat == GE_FORMAT_5551);  // socom
 
-	switch (draw_->GetShaderLanguageDesc().shaderLanguage) {
+	switch (draw_->shaderLanguageDesc.shaderLanguage) {
 	case ShaderLanguage::D3D9_TOKENS:
 		useShaderDepal = false;
 		break;
@@ -2343,13 +2348,13 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 	}
 
 	const GEPaletteFormat clutFormat = gstate_clut_palette_format();
-	ClutTexture clutTexture{};
+	const ClutTexture *clutTexture = nullptr;
 	bool smoothedDepal = false;
 	u32 depthUpperBits = 0;
 
 	if (need_depalettize) {
 		if (clutRenderAddress_ == 0xFFFFFFFF) {
-			clutTexture = clutTextureCache_.GetClutTexture(clutFormat, clutHash_, clutBufRaw_);
+			clutTexture = clut_cache_get(&clutTextureCache_, clutFormat, clutHash_, clutBufRaw_);
 			smoothedDepal = CanUseSmoothDepal(gstate, fbFormat, clutTexture);
 		} else {
 			// The CLUT texture is dynamic, it's the framebuffer pointed to by clutRenderAddress.
@@ -2359,7 +2364,7 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 			// OK, figure out what format we want our framebuffer in, so it can be reinterpreted if needed.
 			// If no reinterpretation is needed, we'll automatically just get a copy shader.
 			float scaleFactorX = 1.0f;
-			Draw2DPipeline *reinterpret = framebufferManager_->GetReinterpretPipeline(clutRenderFormat_, expectedCLUTBufferFormat, &scaleFactorX);
+			const Draw2DPipeline *reinterpret = framebufferManager_->GetReinterpretPipeline(clutRenderFormat_, expectedCLUTBufferFormat, &scaleFactorX);
 			framebufferManager_->BlitUsingRaster(dynamicClutTemp_, 0.0f, 0.0f, 512.0f, 1.0f, dynamicClutFbo_, 0.0f, 0.0f, scaleFactorX * 512.0f, 1.0f, false, 1.0f, reinterpret, "reinterpret_clut");
 		}
 
@@ -2367,9 +2372,9 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 			_dbg_assert_(!depth);
 
 			// Very icky conflation here of native and thin3d rendering. This will need careful work per backend in BindAsClutTexture.
-			BindAsClutTexture(clutTexture.texture, smoothedDepal);
+			BindAsClutTexture(clutTexture ? clutTexture->texture : nullptr, smoothedDepal);
 
-			framebufferManager_->BindFramebufferAsColorTexture(0, framebuffer, BINDFBCOLOR_MAY_COPY_WITH_UV | BINDFBCOLOR_APPLY_TEX_OFFSET, Draw::ALL_LAYERS);
+			framebufferManager_->BindFramebufferAsColorTexture(0, framebuffer, BINDFBCOLOR_MAY_COPY_WITH_UV | BINDFBCOLOR_APPLY_TEX_OFFSET, DRAW_ALL_LAYERS);
 			// Vulkan needs to do some extra work here to pick out the native handle from Draw.
 			BoundFramebufferTexture();
 
@@ -2395,13 +2400,13 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 			TextureAlpha alphaStatus = CheckCLUTAlpha((const uint8_t *)clutBufRaw_, clutFormat, clutTotalColors);
 			gstate_c_set_texture_solid_alpha(alphaStatus == TextureAlpha::Solid);
 
-			draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
+			draw_invalidate(draw_);
 			return;
 		}
 
 		depthUpperBits = (depth && framebuffer->fb_format == GE_FORMAT_8888) ? ((gstate_texture_address(0) & 0x600000) >> 20) : 0;
 
-		textureShader = textureShaderCache_.GetDepalettizeShader(clutMode, texFormat, fbFormat, smoothedDepal, depthUpperBits);
+		textureShader = depal_shaders_get(&depalShaders_, clutMode, texFormat, fbFormat, smoothedDepal, depthUpperBits);
 		gstate_c_set_shader_depal(SHADER_DEPAL_OFF, GE_FORMAT_565);
 	}
 
@@ -2431,37 +2436,37 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 			gstate_c_dirty(DIRTY_TEXTURE_PARAMS);
 		}
 
-		Draw::Framebuffer *depalFBO = framebufferManager_->GetTempFBO(TempFBO::DEPAL, depalWidth, framebuffer->renderHeight);
-		draw_->BindTexture(0, nullptr);
-		draw_->BindTexture(1, nullptr);
-		draw_->BindFramebufferAsRenderTarget(depalFBO, { Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE }, "Depal");
-		draw_->InvalidateFramebuffer(Draw::FB_INVALIDATION_STORE, Draw::Aspect::DEPTH_BIT | Draw::Aspect::STENCIL_BIT);
-		draw_->SetScissorRect(u1, v1, u2 - u1, v2 - v1);
-		Draw::Viewport viewport{ 0.0f, 0.0f, (float)depalWidth, (float)framebuffer->renderHeight, 0.0f, 1.0f };
-		draw_->SetViewport(viewport);
+		DrawFramebuffer *depalFBO = framebufferManager_->GetTempFBO(TempFBO::DEPAL, depalWidth, framebuffer->renderHeight);
+		draw_bind_texture(draw_, 0, nullptr);
+		draw_bind_texture(draw_, 1, nullptr);
+		draw_bind_target(draw_, depalFBO, DRAW_LOAD_DONT_CARE, DRAW_LOAD_DONT_CARE, DRAW_LOAD_DONT_CARE, "Depal");
+		draw_invalidate_framebuffer(draw_, FB_INVALIDATION_STORE, DRAW_ASPECT_DEPTH | DRAW_ASPECT_STENCIL);
+		draw_set_scissor(draw_, u1, v1, u2 - u1, v2 - v1);
+		DrawViewport viewport{ 0.0f, 0.0f, (float)depalWidth, (float)framebuffer->renderHeight, 0.0f, 1.0f };
+		draw_set_viewport(draw_, &viewport);
 
-		draw_->BindFramebufferAsTexture(framebuffer->fbo, 0, depth ? Draw::Aspect::DEPTH_BIT : Draw::Aspect::COLOR_BIT, Draw::ALL_LAYERS);
+		draw_bind_framebuffer_texture(draw_, framebuffer->fbo, 0, depth ? DRAW_ASPECT_DEPTH : DRAW_ASPECT_COLOR, DRAW_ALL_LAYERS);
 		if (clutRenderAddress_ == 0xFFFFFFFF) {
-			draw_->BindTexture(1, clutTexture.texture);
+			draw_bind_texture(draw_, 1, clutTexture ? clutTexture->texture : nullptr);
 		} else {
-			draw_->BindFramebufferAsTexture(dynamicClutFbo_, 1, Draw::Aspect::COLOR_BIT, 0);
+			draw_bind_framebuffer_texture(draw_, dynamicClutFbo_, 1, DRAW_ASPECT_COLOR, 0);
 		}
-		Draw::SamplerState *nearest = textureShaderCache_.GetSampler(false);
-		Draw::SamplerState *clutSampler = textureShaderCache_.GetSampler(smoothedDepal);
-		draw_->BindSamplerStates(0, 1, &nearest);
-		draw_->BindSamplerStates(1, 1, &clutSampler);
+		DrawSampler *nearest = depal_shaders_sampler(&depalShaders_, false);
+		DrawSampler *clutSampler = depal_shaders_sampler(&depalShaders_, smoothedDepal);
+		draw_bind_sampler(draw_, 0, nearest);
+		draw_bind_sampler(draw_, 1, clutSampler);
 
-		draw2D_->Blit(textureShader, u1, v1, u2, v2, u1, v1, u2, v2, framebuffer->renderWidth, framebuffer->renderHeight, depalWidth, framebuffer->renderHeight, false, framebuffer->renderScaleFactor);
+		draw2d_blit(draw2D_, textureShader, u1, v1, u2, v2, u1, v1, u2, v2, framebuffer->renderWidth, framebuffer->renderHeight, depalWidth, framebuffer->renderHeight, false, framebuffer->renderScaleFactor);
 
 		gpuStats.perFrame.numDepal++;
 
 		gstate_c.curTextureWidth = texWidth;
 		gstate_c_dirty(DIRTY_UVSCALEOFFSET);
 
-		draw_->BindTexture(0, nullptr);
+		draw_bind_texture(draw_, 0, nullptr);
 		framebufferManager_->RebindFramebuffer("ApplyTextureFramebuffer");
 
-		draw_->BindFramebufferAsTexture(depalFBO, 0, Draw::Aspect::COLOR_BIT, Draw::ALL_LAYERS);
+		draw_bind_framebuffer_texture(draw_, depalFBO, 0, DRAW_ASPECT_COLOR, DRAW_ALL_LAYERS);
 		BoundFramebufferTexture();
 
 		const u32 bytesPerColor = clutFormat == GE_CMODE_32BIT_ABGR8888 ? sizeof(u32) : sizeof(u16);
@@ -2470,10 +2475,10 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 		TextureAlpha alphaStatus = CheckCLUTAlpha((const uint8_t *)clutBufRaw_, clutFormat, clutTotalColors);
 		gstate_c_set_texture_solid_alpha(alphaStatus == TextureAlpha::Solid);
 
-		draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
+		draw_invalidate(draw_);
 	} else {
 		framebufferManager_->RebindFramebuffer("ApplyTextureFramebuffer");
-		framebufferManager_->BindFramebufferAsColorTexture(0, framebuffer, BINDFBCOLOR_MAY_COPY_WITH_UV | BINDFBCOLOR_APPLY_TEX_OFFSET, Draw::ALL_LAYERS);
+		framebufferManager_->BindFramebufferAsColorTexture(0, framebuffer, BINDFBCOLOR_MAY_COPY_WITH_UV | BINDFBCOLOR_APPLY_TEX_OFFSET, DRAW_ALL_LAYERS);
 		BoundFramebufferTexture();
 
 		gstate_c_set_shader_depal(SHADER_DEPAL_OFF, GE_FORMAT_565);
@@ -2509,11 +2514,11 @@ void TextureCacheCommon::ApplyTextureDepalFramebufferCLUT(const TexCacheEntry *c
 	// OK, figure out what format we want our framebuffer in, so it can be reinterpreted if needed.
 	// If no reinterpretation is needed, we'll automatically just get a copy shader.
 	float scaleFactorX = 1.0f;
-	Draw2DPipeline *reinterpret = framebufferManager_->GetReinterpretPipeline(clutRenderFormat_, expectedCLUTBufferFormat, &scaleFactorX);
+	const Draw2DPipeline *reinterpret = framebufferManager_->GetReinterpretPipeline(clutRenderFormat_, expectedCLUTBufferFormat, &scaleFactorX);
 	framebufferManager_->BlitUsingRaster(
 		dynamicClutTemp_, 0.0f, 0.0f, 512.0f, 1.0f, dynamicClutFbo_, 0.0f, 0.0f, scaleFactorX * 512.0f, 1.0f, false, 1.0f, reinterpret, "reinterpret_clut");
 
-	Draw2DPipeline *textureShader = textureShaderCache_.GetDepalettizeShader(clutMode, GE_TFMT_CLUT8, GE_FORMAT_CLUT8, false, 0);
+	const Draw2DPipeline *textureShader = depal_shaders_get(&depalShaders_, clutMode, GE_TFMT_CLUT8, GE_FORMAT_CLUT8, false, 0);
 	gstate_c_set_shader_depal(SHADER_DEPAL_OFF, GE_FORMAT_565);
 
 	int texWidth = gstate_texture_width(0);
@@ -2543,33 +2548,33 @@ void TextureCacheCommon::ApplyTextureDepalFramebufferCLUT(const TexCacheEntry *c
 		v1 = 0;
 	}
 
-	Draw::Framebuffer *depalFBO = framebufferManager_->GetTempFBO(TempFBO::DEPAL, texWidth, texHeight);
-	draw_->BindTexture(0, nullptr);
-	draw_->BindTexture(1, nullptr);
-	draw_->BindFramebufferAsRenderTarget(depalFBO, { Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE }, "Depal");
-	draw_->InvalidateFramebuffer(Draw::FB_INVALIDATION_STORE, Draw::Aspect::DEPTH_BIT | Draw::Aspect::STENCIL_BIT);
-	draw_->SetScissorRect(u1, v1, u2 - u1, v2 - v1);
-	Draw::Viewport viewport{ 0.0f, 0.0f, (float)texWidth, (float)texHeight, 0.0f, 1.0f };
-	draw_->SetViewport(viewport);
+	DrawFramebuffer *depalFBO = framebufferManager_->GetTempFBO(TempFBO::DEPAL, texWidth, texHeight);
+	draw_bind_texture(draw_, 0, nullptr);
+	draw_bind_texture(draw_, 1, nullptr);
+	draw_bind_target(draw_, depalFBO, DRAW_LOAD_DONT_CARE, DRAW_LOAD_DONT_CARE, DRAW_LOAD_DONT_CARE, "Depal");
+	draw_invalidate_framebuffer(draw_, FB_INVALIDATION_STORE, DRAW_ASPECT_DEPTH | DRAW_ASPECT_STENCIL);
+	draw_set_scissor(draw_, u1, v1, u2 - u1, v2 - v1);
+	DrawViewport viewport{ 0.0f, 0.0f, (float)texWidth, (float)texHeight, 0.0f, 1.0f };
+	draw_set_viewport(draw_, &viewport);
 
-	draw_->BindNativeTexture(0, GetNativeTextureView(entry, false));
-	draw_->BindFramebufferAsTexture(dynamicClutFbo_, 1, Draw::Aspect::COLOR_BIT, 0);
-	Draw::SamplerState *nearest = textureShaderCache_.GetSampler(false);
-	Draw::SamplerState *clutSampler = textureShaderCache_.GetSampler(false);
-	draw_->BindSamplerStates(0, 1, &nearest);
-	draw_->BindSamplerStates(1, 1, &clutSampler);
+	draw_bind_native_texture(draw_, 0, GetNativeTextureView(entry, false));
+	draw_bind_framebuffer_texture(draw_, dynamicClutFbo_, 1, DRAW_ASPECT_COLOR, 0);
+	DrawSampler *nearest = depal_shaders_sampler(&depalShaders_, false);
+	DrawSampler *clutSampler = depal_shaders_sampler(&depalShaders_, false);
+	draw_bind_sampler(draw_, 0, nearest);
+	draw_bind_sampler(draw_, 1, clutSampler);
 
-	draw2D_->Blit(textureShader, u1, v1, u2, v2, u1, v1, u2, v2, texWidth, texHeight, texWidth, texHeight, false, 1);
+	draw2d_blit(draw2D_, textureShader, u1, v1, u2, v2, u1, v1, u2, v2, texWidth, texHeight, texWidth, texHeight, false, 1);
 
 	gpuStats.perFrame.numDepal++;
 
 	gstate_c.curTextureWidth = texWidth;
 	gstate_c_dirty(DIRTY_UVSCALEOFFSET);
 
-	draw_->BindTexture(0, nullptr);
+	draw_bind_texture(draw_, 0, nullptr);
 	framebufferManager_->RebindFramebuffer("ApplyTextureFramebuffer");
 
-	draw_->BindFramebufferAsTexture(depalFBO, 0, Draw::Aspect::COLOR_BIT, 0);
+	draw_bind_framebuffer_texture(draw_, depalFBO, 0, DRAW_ASPECT_COLOR, 0);
 	BoundFramebufferTexture();
 
 	const u32 bytesPerColor = clutFormat == GE_CMODE_32BIT_ABGR8888 ? sizeof(u32) : sizeof(u16);
@@ -2577,26 +2582,24 @@ void TextureCacheCommon::ApplyTextureDepalFramebufferCLUT(const TexCacheEntry *c
 	// We don't know about alpha at all.
 	gstate_c_set_texture_solid_alpha(false);
 
-	draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
+	draw_invalidate(draw_);
 
 	// Since we've drawn using thin3d, might need these.
 	gstate_c_dirty(DIRTY_ALL_RENDER_STATE);
 }
 
 void TextureCacheCommon::DeviceLost() {
-	textureShaderCache_.DeviceLost();
-	clutTextureCache_.DeviceLost();
+	clut_cache_set_device(&clutTextureCache_, nullptr);
 	Clear(false);
 }
 
-void TextureCacheCommon::DeviceRestore(Draw::DrawContext *draw) {
+void TextureCacheCommon::DeviceRestore(DrawContext *draw) {
 	draw_ = draw;
-	textureShaderCache_.DeviceRestore(draw);
-	clutTextureCache_.DeviceRestore(draw);
+	clut_cache_set_device(&clutTextureCache_, draw);
 }
 
 void TextureCacheCommon::Clear(bool delete_them) {
-	textureShaderCache_.Clear();
+	depal_shaders_clear(&depalShaders_);
 	for (TexCache::iterator iter = cache_.begin(); iter != cache_.end(); ++iter) {
 		ReleaseTexture(iter->second.get(), delete_them);
 	}
@@ -2611,11 +2614,11 @@ void TextureCacheCommon::Clear(bool delete_them) {
 	}
 
 	if (dynamicClutFbo_) {
-		dynamicClutFbo_->Release();
+		draw_release(dynamicClutFbo_);
 		dynamicClutFbo_ = nullptr;
 	}
 	if (dynamicClutTemp_) {
-		dynamicClutTemp_->Release();
+		draw_release(dynamicClutTemp_);
 		dynamicClutTemp_ = nullptr;
 	}
 	// The dynamic CLUT lived in the framebuffers released above. Fall back to the RAM copy until the next LoadClut.
@@ -2756,7 +2759,7 @@ bool TextureCacheCommon::PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEnt
 			pure3D = false;
 		}
 
-		if (pure3D && draw_->GetDeviceCaps().texture3DSupported) {
+		if (pure3D && draw_->caps.texture3DSupported) {
 			plan.depth = plan.levelsToLoad;
 			plan.scaleFactor = 1;
 		}

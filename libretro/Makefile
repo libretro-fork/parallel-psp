@@ -694,6 +694,12 @@ test/vertextest: test/vertextest.c $(addprefix ../GPU/Common/, VertexDecoderComm
 	$(filter %/VertexDecoderX86.c %/VertexDecoderArm.c %/VertexDecoderArm64.c,$(SOURCES_C)) $(JIT_TEST_EMITTERS)
 	$(CC) -O2 $(SOFTGPU_SANITIZE) -ffunction-sections -fdata-sections -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -Wl,--gc-sections -lm
 
+# What draws through thin3d.h, on a backend that only counts.
+test/drawtest: test/drawtest.c $(addprefix ../Common/, GPU/thin3d.c GPU/Shader.c GPU/ShaderWriter.c GPU/PresetShaders.c \
+	GPU/DataFormat.c Data/Convert/ColorConv.c LogOnce.c) $(addprefix ../GPU/Common/, Draw2D.c Draw2DShaders.c PresentationCommon.c \
+	TextureShaderCommon.c DepalettizeShaderCommon.c) ../GPU/GeConstants.c $(LIBRETROCOMMONDIR)/compat/compat_strl.c
+	$(CC) -O2 $(SOFTGPU_SANITIZE) -ffunction-sections -fdata-sections -I.. -I../Common -I../ext -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -Wl,--gc-sections -lm
+
 # What the emitters for ARM write, on any CPU.
 test/armemittest: test/armemittest.c ../Common/ArmEmitter.c ../Common/CodeSpace.c ../Common/MemoryUtil.c
 	$(CC) -O2 $(SOFTGPU_SANITIZE) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lm
@@ -733,7 +739,7 @@ test/vkheaptest: test/vkheaptest.c ../Common/GPU/Vulkan/VulkanHeap.c ../Common/G
 test/vk_negotiate: test/vk_negotiate.c
 	$(CC) -O2 $(SANITIZE) -I$(LIBRETROCOMMONDIR)/include -I../ext -o $@ $< -ldl
 
-test-tools: $(TARGET) test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/simdtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/jittest test/vertextest test/armemittest test/arm64emittest test/settingstest test/updatertest test/coretest test/vk_negotiate
+test-tools: $(TARGET) test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/simdtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/jittest test/vertextest test/drawtest test/armemittest test/arm64emittest test/settingstest test/updatertest test/coretest test/vk_negotiate
 
 # Native Windows make cannot spawn one command containing every object and
 # dependency sidecar. Static pattern targets keep each deletion command short.
@@ -743,7 +749,7 @@ $(CLEAN_OBJECT_TARGETS): %.clean:
 	@rm -f $* $*.d $*.deps.json
 
 clean: $(CLEAN_OBJECT_TARGETS)
-	rm -f $(TARGET) ../unittest/TestVideoMemoryHost.o ../unittest/TestVulkanVideoSurface.o $(CURVE_ASAN_OBJECTS) $(addsuffix .d,$(CURVE_ASAN_OBJECTS)) ../unittest/*.o.d test/*.o test/*.o.d test/*.o.deps.json test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/simdtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/jittest test/jittest32 test/vertextest test/armemittest test/arm64emittest test/settingstest test/updatertest test/coretest test/vk_negotiate
+	rm -f $(TARGET) ../unittest/TestVideoMemoryHost.o ../unittest/TestVulkanVideoSurface.o $(CURVE_ASAN_OBJECTS) $(addsuffix .d,$(CURVE_ASAN_OBJECTS)) ../unittest/*.o.d test/*.o test/*.o.d test/*.o.deps.json test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/simdtest test/softjitabitest test/texdecodetest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/videomemtest test/vkvideotest test/vkheaptest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/jittest test/jittest32 test/vertextest test/drawtest test/armemittest test/arm64emittest test/settingstest test/updatertest test/coretest test/vk_negotiate
 
 .PHONY: clean test-tools
 

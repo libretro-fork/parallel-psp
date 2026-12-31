@@ -8,5 +8,5 @@
 // Everything a framebuffer needs goes through thin3d and the device core.
 class FramebufferManagerD3D12 : public FramebufferManagerCommon {
 public:
-	explicit FramebufferManagerD3D12(Draw::DrawContext *draw) : FramebufferManagerCommon(draw) {}
+	explicit FramebufferManagerD3D12(DrawContext *draw) : FramebufferManagerCommon(draw) {}
 };

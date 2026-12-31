@@ -22,6 +22,6 @@
 #include "GPU/Common/PresentationCommon.h"
 #include "GPU/D3D11/FramebufferManagerD3D11.h"
 
-FramebufferManagerD3D11::FramebufferManagerD3D11(Draw::DrawContext *draw)
+FramebufferManagerD3D11::FramebufferManagerD3D11(DrawContext *draw)
 	: FramebufferManagerCommon(draw) {
 }

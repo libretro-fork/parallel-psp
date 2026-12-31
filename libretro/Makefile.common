@@ -38,6 +38,7 @@ SOURCES_C += $(COMMONDIR)/GPU/Vulkan/VulkanHeap.c
 SOURCES_C += \
 	$(COMMONDIR)/Data/Color/RGBAUtil.c \
 	$(COMMONDIR)/GPU/PresetShaders.c \
+	$(COMMONDIR)/GPU/thin3d.c \
 	$(COMMONDIR)/GPU/Shader.c \
 	$(COMMONDIR)/GPU/ShaderWriter.c \
 	$(COMMONDIR)/Data/Convert/ColorConv.c \
@@ -64,7 +65,6 @@ SOURCES_CXX += \
 	$(COMMONDIR)/File/HostFile.c \
 	$(COMMONDIR)/File/PositionalFile.c \
 	$(COMMONDIR)/GPU/DataFormat.c \
-	$(COMMONDIR)/GPU/thin3d.cpp \
 	$(COMMONDIR)/GPU/Vulkan/BuiltinVulkanShaders.c \
 	$(COMMONDIR)/GPU/OpenGL/thin3d_gl.cpp \
 	$(COMMONDIR)/GPU/OpenGL/GLFeatures.c \
@@ -106,13 +106,13 @@ SOURCES_C += \
 	$(COMMONDIR)/GPU/OpenGL/gl3stub.c
 
 SOURCES_CXX += \
-	$(GPUCOMMONDIR)/Draw2D.cpp \
+	$(GPUCOMMONDIR)/Draw2D.c \
 	$(GPUCOMMONDIR)/DrawEngineCommon.cpp \
 	$(GPUCOMMONDIR)/SplineCommon.c \
 	$(GPUCOMMONDIR)/FramebufferManagerCommon.cpp \
-	$(GPUCOMMONDIR)/PresentationCommon.cpp \
+	$(GPUCOMMONDIR)/PresentationCommon.c \
 	$(GPUCOMMONDIR)/TextureShaderInfo.c \
-	$(GPUCOMMONDIR)/TextureShaderCommon.cpp \
+	$(GPUCOMMONDIR)/TextureShaderCommon.c \
 	$(GPUCOMMONDIR)/TransformCommon.c \
 	$(GPUCOMMONDIR)/IndexGenerator.c \
 	$(GPUCOMMONDIR)/TextureDecoder.c \

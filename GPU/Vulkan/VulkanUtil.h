@@ -49,8 +49,8 @@ public:
 	void DeviceLost() {
 		DestroyDeviceObjects();
 	}
-	void DeviceRestore(Draw::DrawContext *draw) {
-		vulkan_ = (VulkanContext *)draw->GetNativeObject(Draw::NativeObject::CONTEXT);
+	void DeviceRestore(DrawContext *draw) {
+		vulkan_ = (VulkanContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
 		InitDeviceObjects(draw);
 	}
 
@@ -65,7 +65,7 @@ public:
 	void BeginFrame();
 
 private:
-	void InitDeviceObjects(Draw::DrawContext *draw);
+	void InitDeviceObjects(DrawContext *draw);
 	void DestroyDeviceObjects();
 
 	VulkanContext *vulkan_ = nullptr;

@@ -147,7 +147,7 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 		} else {
 			keys_.blend.value = 0;
 
-			ConvertPipelineState(&pipelineState_, draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
+			ConvertPipelineState(&pipelineState_, draw_->shaderLanguageDesc.bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
 			GenericMaskState &maskState = pipelineState_.maskState;
 			GenericBlendState &blendState = pipelineState_.blendState;
 			// We ignore the logicState on D3D since there's no support, the emulation of it is blend-and-shader only.
@@ -334,7 +334,7 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 			framebufferManager_->GetTargetBufferWidth(), framebufferManager_->GetTargetBufferHeight(),
 			&vpAndScissor);
 
-		Draw::Viewport &vp = dynState_.viewport;
+		DrawViewport &vp = dynState_.viewport;
 		vp.TopLeftX = vpAndScissor.viewportX;
 		vp.TopLeftY = vpAndScissor.viewportY;
 		vp.Width = vpAndScissor.viewportW;
@@ -431,8 +431,8 @@ void DrawEngineD3D11::ApplyDrawState(int prim) {
 void DrawEngineD3D11::ApplyDrawStateLate(bool applyStencilRef, uint8_t stencilRef) {
 	// we go through Draw here because it automatically handles screen rotation, as needed in UWP on mobiles.
 	if (gstate_c_is_dirty(DIRTY_VIEWPORTSCISSOR_STATE)) {
-		draw_->SetViewport(dynState_.viewport);
-		draw_->SetScissorRect(dynState_.scissor.left, dynState_.scissor.top, dynState_.scissor.right - dynState_.scissor.left, dynState_.scissor.bottom - dynState_.scissor.top);
+		draw_set_viewport(draw_, &dynState_.viewport);
+		draw_set_scissor(draw_, dynState_.scissor.left, dynState_.scissor.top, dynState_.scissor.right - dynState_.scissor.left, dynState_.scissor.bottom - dynState_.scissor.top);
 	}
 	if (gstate_c_is_dirty(DIRTY_RASTER_STATE)) {
 		context_->RSSetState(rasterState_);

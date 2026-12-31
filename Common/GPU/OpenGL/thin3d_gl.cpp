@@ -10,7 +10,7 @@
 #include "Common/Math/math_util.h"
 #include "Common/System/System.h"
 #include "Common/Log.h"
-#include "Common/GPU/thin3d.h"
+#include "Common/GPU/thin3d_class.h"
 #include "Common/GPU/Shader.h"
 #include "Common/GPU/OpenGL/DataFormatGL.h"
 #include "Common/GPU/OpenGL/GLCommon.h"
@@ -20,7 +20,6 @@
 
 // #define DEBUG_READ_PIXELS 1
 
-namespace Draw {
 
 static const unsigned short compToGL[] = {
 	GL_NEVER,
@@ -138,10 +137,7 @@ static const unsigned short primToGL[] = {
 	GL_TRIANGLE_FAN,
 };
 
-class OpenGLBuffer;
-
-class OpenGLBlendState : public BlendState {
-public:
+struct OpenGLBlendState {
 	bool enabled;
 	GLuint eqCol, eqAlpha;
 	GLuint srcCol, srcAlpha, dstCol, dstAlpha;
@@ -153,8 +149,7 @@ public:
 	}
 };
 
-class OpenGLSamplerState : public SamplerState {
-public:
+struct OpenGLSamplerState : DrawClass<OpenGLSamplerState, DrawSampler> {
 	GLint wrapU;
 	GLint wrapV;
 	GLint wrapW;
@@ -163,8 +158,7 @@ public:
 	GLint mipMinFilt;
 };
 
-class OpenGLDepthStencilState : public DepthStencilState {
-public:
+struct OpenGLDepthStencilState {
 	bool depthTestEnabled;
 	bool depthWriteEnabled;
 	GLuint depthComp;
@@ -183,17 +177,6 @@ public:
 	}
 };
 
-class OpenGLRasterState : public RasterState {
-public:
-	void Apply(GLRenderManager *render) {
-		render->SetRaster(cullEnable, frontFace, cullMode, GL_FALSE, GL_FALSE);
-	}
-
-	GLboolean cullEnable;
-	GLenum cullMode;
-	GLenum frontFace;
-};
-
 GLuint ShaderStageToOpenGL(ShaderStage stage) {
 	switch (stage) {
 	case SHADER_STAGE_VERTEX: return GL_VERTEX_SHADER;
@@ -206,9 +189,9 @@ GLuint ShaderStageToOpenGL(ShaderStage stage) {
 	}
 }
 
-class OpenGLShaderModule : public ShaderModule {
-public:
-	OpenGLShaderModule(GLRenderManager *render, ShaderStage stage, const std::string &tag) : render_(render), stage_(stage), tag_(tag) {
+struct OpenGLShaderModule : DrawClass<OpenGLShaderModule, DrawShader> {
+	OpenGLShaderModule(GLRenderManager *render, ShaderStage stageIn, const std::string &tag) : render_(render), tag_(tag) {
+		stage = stageIn;
 		glstage_ = ShaderStageToOpenGL(stage);
 	}
 
@@ -222,13 +205,10 @@ public:
 		return shader_;
 	}
 
-	ShaderStage GetStage() const override {
-		return stage_;
-	}
+
 
 private:
 	GLRenderManager *render_;
-	ShaderStage stage_;
 	ShaderLanguage language_ = GLSL_1xx;
 	GLRShader *shader_ = nullptr;
 	GLuint glstage_ = 0;
@@ -259,40 +239,34 @@ struct PipelineLocData : GLRProgramLocData {
 	std::vector<GLint> dynamicUniformLocs_;
 };
 
-class OpenGLInputLayout : public InputLayout {
-public:
-	OpenGLInputLayout(GLRenderManager *render) : render_(render) {}
-	~OpenGLInputLayout();
-
-	void Compile(const InputLayoutDesc &desc);
+struct OpenGLInputLayout {
+	void Compile(GLRenderManager *render, const InputLayoutDesc &desc);
 
 	GLRInputLayout *inputLayout_ = nullptr;
 	int stride = 0;
-private:
-	GLRenderManager *render_;
 };
 
-class OpenGLPipeline : public Pipeline {
-public:
+struct OpenGLPipeline : DrawClass<OpenGLPipeline, DrawPipeline> {
 	OpenGLPipeline(GLRenderManager *render) : render_(render) {}
 	~OpenGLPipeline() {
-		for (auto &iter : shaders) {
-			iter->Release();
-		}
+		draw_drop(vs);
+		draw_drop(fs);
+		if (inputLayout.inputLayout_)
+			render_->DeleteInputLayout(inputLayout.inputLayout_);
 		if (program_) {
 			render_->DeleteProgram(program_);
 		}
 		// DO NOT delete locs_ here, it's deleted by the render manager.
 	}
 
-	bool LinkShaders(const PipelineDesc &desc);
+	bool LinkShaders();
 
 	GLuint prim = 0;
-	std::vector<OpenGLShaderModule *> shaders;
-	AutoRef<OpenGLInputLayout> inputLayout;
-	AutoRef<OpenGLDepthStencilState> depthStencil;
-	AutoRef<OpenGLBlendState> blend;
-	AutoRef<OpenGLRasterState> raster;
+	OpenGLShaderModule *vs = nullptr;
+	OpenGLShaderModule *fs = nullptr;
+	OpenGLInputLayout inputLayout;
+	OpenGLDepthStencilState depthStencil;
+	OpenGLBlendState blend;
 
 	// Not owned!
 	PipelineLocData *locs_ = nullptr;
@@ -303,7 +277,8 @@ public:
 
 	// Allow using other sampler names than sampler0, sampler1 etc in shaders.
 	// If not set, will default to those, though.
-	Slice<SamplerDef> samplers_;
+	const SamplerDef *samplers_ = nullptr;
+	int numSamplers_ = 0;
 
 private:
 	GLRenderManager *render_;
@@ -317,135 +292,93 @@ public:
 	OpenGLContext();
 	~OpenGLContext();
 
-	void SetTargetSize(int w, int h) override {
-		DrawContext::SetTargetSize(w, h);
-		renderManager_.Resize(w, h);
-	}
+	uint32_t GetDataFormatSupport(DataFormat fmt) const;
 
-	const DeviceCaps &GetDeviceCaps() const override {
-		return caps_;
-	}
-	uint32_t GetSupportedShaderLanguages() const override {
-		if (gl_extensions.GLES3) {
-			return (uint32_t)(ShaderLanguage::GLSL_3xx | ShaderLanguage::GLSL_1xx);
-		} else {
-			return (uint32_t)ShaderLanguage::GLSL_1xx;
-		}
-	}
+	DrawSampler *CreateSamplerState(const SamplerStateDesc &desc);
+	DrawPipeline *CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag);
+	DrawShader *CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag);
 
-	uint32_t GetDataFormatSupport(DataFormat fmt) const override;
+	DrawTexture *CreateTexture(const TextureDesc &desc);
+	DrawFramebuffer *CreateFramebuffer(const FramebufferDesc &desc);
 
-	DepthStencilState *CreateDepthStencilState(const DepthStencilStateDesc &desc) override;
-	BlendState *CreateBlendState(const BlendStateDesc &desc) override;
-	SamplerState *CreateSamplerState(const SamplerStateDesc &desc) override;
-	RasterState *CreateRasterState(const RasterStateDesc &desc) override;
-	Pipeline *CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag) override;
-	InputLayout *CreateInputLayout(const InputLayoutDesc &desc) override;
-	ShaderModule *CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag) override;
+	void BeginFrame();
+	void EndFrame();
+	void Present();
 
-	Texture *CreateTexture(const TextureDesc &desc) override;
-	Buffer *CreateBuffer(size_t size, uint32_t usageFlags) override;
-	Framebuffer *CreateFramebuffer(const FramebufferDesc &desc) override;
 
-	void BeginFrame(DebugFlags debugFlags) override;
-	void EndFrame() override;
-	void Present() override;
 
-	int GetFrameCount() override {
-		return frameCount_;
-	}
+	void UpdateTextureLevels(DrawTexture *texture, const uint8_t *const *data, TextureCallback initDataCallback, void *user, int numLevels);
 
-	void UpdateBuffer(Buffer *buffer, const uint8_t *data, size_t offset, size_t size, UpdateBufferFlags flags) override;
-	void UpdateTextureLevels(Texture *texture, const uint8_t **data, TextureCallback initDataCallback, int numLevels) override;
-	void UpdateTextureRegions(Texture *texture, int level, const TextureRegionUpdate *regions, int numRegions) override;
-
-	void CopyFramebufferImage(Framebuffer *src, int level, int x, int y, int z, Framebuffer *dst, int dstLevel, int dstX, int dstY, int dstZ, int width, int height, int depth, Aspect aspects, const char *tag) override;
-	bool BlitFramebuffer(Framebuffer *src, int srcX1, int srcY1, int srcX2, int srcY2, Framebuffer *dst, int dstX1, int dstY1, int dstX2, int dstY2, Aspect aspects, FBBlitFilter filter, const char *tag) override;
-	bool CopyFramebufferToMemory(Framebuffer *src, Aspect channelBits, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) override;
+	void CopyFramebufferImage(DrawFramebuffer *src, int x, int y, DrawFramebuffer *dst, int dstX, int dstY, int width, int height, int aspects, const char *tag);
+	bool BlitFramebuffer(DrawFramebuffer *src, int srcX1, int srcY1, int srcX2, int srcY2, DrawFramebuffer *dst, int dstX1, int dstY1, int dstX2, int dstY2, int aspects, FBBlitFilter filter, const char *tag);
+	bool CopyFramebufferToMemory(DrawFramebuffer *src, int channelBits, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, DrawReadback mode, const char *tag);
 
 	// These functions should be self explanatory.
-	void BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) override;
-	void BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect channelBit, int layer) override;
+	void BindFramebufferAsRenderTarget(DrawFramebuffer *fbo, const RenderPassInfo &rp, const char *tag);
+	void BindFramebufferAsTexture(DrawFramebuffer *fbo, int binding, int channelBit, int layer);
 
-	void GetFramebufferDimensions(Framebuffer *fbo, int *w, int *h) override;
+	void GetFramebufferDimensions(DrawFramebuffer *fbo, int *w, int *h);
 
-	void BindSamplerStates(int start, int count, SamplerState **states) override {
-		for (int i = 0; i < count; i++) {
-			int index = i + start;
-			boundSamplers_[index] = static_cast<OpenGLSamplerState *>(states[i]);
-		}
+	void BindSamplerState(int slot, DrawSampler *sampler) {
+		boundSamplers_[slot] = static_cast<OpenGLSamplerState *>(sampler);
 	}
 
-	void SetScissorRect(int left, int top, int width, int height) override {
+	void SetScissorRect(int left, int top, int width, int height) {
 		renderManager_.SetScissor({ left, top, width, height });
 	}
 
-	void SetViewport(const Viewport &viewport) override {
+	void SetViewport(const DrawViewport &viewport) {
 		// Same structure, different name.
 		renderManager_.SetViewport((GLRViewport &)viewport);
 	}
 
-	void SetBlendFactor(float color[4]) override {
-		renderManager_.SetBlendFactor(color);
-	}
 
-	void SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t compareMask) override {
+
+	void SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t compareMask) {
 		stencilRef_ = refValue;
 		stencilWriteMask_ = writeMask;
 		stencilCompareMask_ = compareMask;
 		// Do we need to update on the fly here?
 		renderManager_.SetStencil(
-			curPipeline_->depthStencil->stencilEnabled,
-			curPipeline_->depthStencil->stencilCompareOp,
+			curPipeline_->depthStencil.stencilEnabled,
+			curPipeline_->depthStencil.stencilCompareOp,
 			refValue,
 			compareMask,
 			writeMask,
-			curPipeline_->depthStencil->stencilFail,
-			curPipeline_->depthStencil->stencilZFail,
-			curPipeline_->depthStencil->stencilPass);
+			curPipeline_->depthStencil.stencilFail,
+			curPipeline_->depthStencil.stencilZFail,
+			curPipeline_->depthStencil.stencilPass);
 	}
 
-	void BindTextures(int start, int count, Texture **textures, TextureBindFlags flags) override;
-	void BindNativeTexture(int sampler, void *nativeTexture) override;
+	void BindTexture(int slot, DrawTexture *texture, bool array);
+	void BindNativeTexture(int sampler, void *nativeTexture);
 
-	void BindPipeline(Pipeline *pipeline) override;
-	void BindVertexBuffer(Buffer *buffer, int offset) override {
-		curVBuffer_ = (OpenGLBuffer *)buffer;
-		curVBufferOffset_ = offset;
-	}
-	void BindIndexBuffer(Buffer *indexBuffer, int offset) override {
-		curIBuffer_ = (OpenGLBuffer  *)indexBuffer;
-		curIBufferOffset_ = offset;
-	}
+	void BindPipeline(DrawPipeline *pipeline);
 
-	void UpdateDynamicUniformBuffer(const void *ub, size_t size) override;
+
+
+	void UpdateDynamicUniformBuffer(const void *ub, size_t size);
 
 	// TODO: Add more sophisticated draws.
-	void Draw(int vertexCount, int offset) override;
-	void DrawIndexed(int vertexCount, int offset) override;
-	void DrawUP(const void *vdata, int vertexCount) override;
-	void DrawIndexedUP(const void *vdata, int vertexCount, const void *idata, int indexCount) override;
-	void DrawIndexedClippedBatchUP(const void *vdata, int vertexCount, const void *idata, int indexCount, Slice<ClippedDraw> draws, const void *ub, size_t ubSize) override;
+	void DrawUP(const void *vdata, int vertexCount);
 
-	void Clear(Aspect mask, uint32_t colorval, float depthVal, int stencilVal) override;
+	void Clear(int mask, uint32_t colorval, float depthVal, int stencilVal);
 
-	uint64_t GetNativeObject(NativeObject obj, void *srcObject) override;
+	uint64_t GetNativeObject(DrawNative obj, void *srcObject);
 
-	void HandleEvent(Event ev, int width, int height, void *param1, void *param2) override {}
+	void HandleEvent(DrawEvent ev, int width, int height, void *param1, void *param2) {}
 
-	void Invalidate(InvalidationFlags flags) override;
+	void Invalidate();
 
-	void SetInvalidationCallback(InvalidationCallback callback) override {
-		renderManager_.SetInvalidationCallback(callback);
+	void SetInvalidationCallback(InvalidationCallback callback, void *user) {
+		renderManager_.SetInvalidationCallback(callback, user);
 	}
 
 private:
 	void ApplySamplers();
 
 	GLRenderManager renderManager_;
-	int frameCount_ = 0;
 
-	DeviceCaps caps_{};
 
 	// Bound state
 	AutoRef<OpenGLSamplerState> boundSamplers_[MAX_TEXTURE_SLOTS];
@@ -454,11 +387,7 @@ private:
 	const GLRTexture *boundTextures_[MAX_TEXTURE_SLOTS]{};
 
 	AutoRef<OpenGLPipeline> curPipeline_;
-	AutoRef<OpenGLBuffer> curVBuffer_;
-	AutoRef<OpenGLBuffer> curIBuffer_;
-	int curVBufferOffset_ = 0;
-	int curIBufferOffset_ = 0;
-	AutoRef<Framebuffer> curRenderTarget_;
+	AutoRef<DrawFramebuffer> curRenderTarget_;
 
 	uint8_t stencilRef_ = 0;
 	uint8_t stencilWriteMask_ = 0;
@@ -473,65 +402,62 @@ private:
 
 };
 
-OpenGLContext::OpenGLContext() : renderManager_() {
+static draw_ops_t gl_ops;
+
+OpenGLContext::OpenGLContext() : DrawContext(), renderManager_() {
+	DrawContextOps<OpenGLContext>::Fill(&gl_ops);
+	ops = &gl_ops;
 	if (gl_extensions.IsGLES) {
 		if (gl_extensions.OES_packed_depth_stencil || gl_extensions.OES_depth24) {
-			caps_.preferredDepthBufferFormat = DATA_FORMAT_D24_S8;
+			caps.preferredDepthBufferFormat = DATA_FORMAT_D24_S8;
 		} else {
-			caps_.preferredDepthBufferFormat = DATA_FORMAT_D16;
-		}
-		if (gl_extensions.range[1][5][0] >= 30 && gl_extensions.range[1][5][1] >= 30) {
-			caps_.fragmentShaderInt32Supported = true;
+			caps.preferredDepthBufferFormat = DATA_FORMAT_D16;
 		}
 		if (gl_extensions.GLES3) {
 			// 30 is an ok value for the max since it's 2^31-1, which is the max value for a signed int. NVIDIA also reports this.
-			caps_.samplerLodControl = true;
+			caps.samplerLodControl = true;
 		}
-		caps_.texture3DSupported = gl_extensions.GLES3 || gl_extensions.OES_texture_3D;
-		caps_.textureDepthSupported = gl_extensions.GLES3 || gl_extensions.OES_depth_texture;
+		caps.texture3DSupported = gl_extensions.GLES3 || gl_extensions.OES_texture_3D;
+		caps.textureDepthSupported = gl_extensions.GLES3 || gl_extensions.OES_depth_texture;
 	} else {
-		if (gl_version_at_least(3, 3)) {
-			caps_.fragmentShaderInt32Supported = true;
-		}
-		caps_.fragmentShaderFullPrecisionFloat = true;
-		caps_.preferredDepthBufferFormat = DATA_FORMAT_D24_S8;
-		caps_.texture3DSupported = true;
-		caps_.textureDepthSupported = true;
-		caps_.samplerLodControl = true;
+		caps.fragmentShaderFullPrecisionFloat = true;
+		caps.preferredDepthBufferFormat = DATA_FORMAT_D24_S8;
+		caps.texture3DSupported = true;
+		caps.textureDepthSupported = true;
+		caps.samplerLodControl = true;
 	}
 
 	if (gl_extensions.precision[1][2] >= 23 && !(gl_extensions.bugs & BUG_PVR_SHADER_PRECISION_TERRIBLE)) {
-		caps_.fragmentShaderFullPrecisionFloat = true;
+		caps.fragmentShaderFullPrecisionFloat = true;
 	}
 
-	caps_.maxTextureSize = gl_extensions.maxTextureSize;
-	caps_.coordConvention = CoordConvention::OpenGL;
-	caps_.dualSourceBlend = gl_extensions.ARB_blend_func_extended || gl_extensions.EXT_blend_func_extended;
-	caps_.anisoSupported = gl_extensions.EXT_texture_filter_anisotropic;
-	caps_.framebufferCopySupported = gl_extensions.OES_copy_image || gl_extensions.NV_copy_image || gl_extensions.EXT_copy_image || gl_extensions.ARB_copy_image;
-	caps_.framebufferBlitSupported = gl_extensions.NV_framebuffer_blit || gl_extensions.ARB_framebuffer_object || gl_extensions.GLES3;
-	caps_.framebufferDepthBlitSupported = caps_.framebufferBlitSupported;
-	caps_.framebufferStencilBlitSupported = caps_.framebufferBlitSupported;
-	caps_.depthClampSupported = gl_extensions.ARB_depth_clamp || gl_extensions.EXT_depth_clamp;
-	caps_.blendMinMaxSupported = gl_extensions.EXT_blend_minmax;
-	caps_.multiSampleLevelsMask = 1;  // More could be supported with some work.
+	caps.maxTextureSize = gl_extensions.maxTextureSize;
+	caps.dualSourceBlend = gl_extensions.ARB_blend_func_extended || gl_extensions.EXT_blend_func_extended;
+	caps.anisoSupported = gl_extensions.EXT_texture_filter_anisotropic;
+	caps.framebufferCopySupported = gl_extensions.OES_copy_image || gl_extensions.NV_copy_image || gl_extensions.EXT_copy_image || gl_extensions.ARB_copy_image;
+	caps.framebufferBlitSupported = gl_extensions.NV_framebuffer_blit || gl_extensions.ARB_framebuffer_object || gl_extensions.GLES3;
+	caps.framebufferDepthBlitSupported = caps.framebufferBlitSupported;
+	caps.framebufferStencilBlitSupported = caps.framebufferBlitSupported;
+	caps.depthClampSupported = gl_extensions.ARB_depth_clamp || gl_extensions.EXT_depth_clamp;
+	caps.blendMinMaxSupported = gl_extensions.EXT_blend_minmax;
+	caps.multiSampleLevelsMask = 1;  // More could be supported with some work.
 
-	caps_.maxClipDistances = gl_extensions.maxClipDistances;
-	caps_.maxCullDistances = gl_extensions.maxCullDistances;
+	caps.maxClipDistances = gl_extensions.maxClipDistances;
+	caps.maxCullDistances = gl_extensions.maxCullDistances;
 
 	if (gl_extensions.IsGLES) {
-		caps_.fragmentShaderDepthWriteSupported = gl_extensions.GLES3;
+		caps.fragmentShaderDepthWriteSupported = gl_extensions.GLES3;
 		// There's also GL_EXT_frag_depth but it's rare along with 2.0. Most chips that support it are simply 3.0 chips.
 	} else {
-		caps_.fragmentShaderDepthWriteSupported = true;
+		caps.fragmentShaderDepthWriteSupported = true;
 	}
-	caps_.fragmentShaderStencilWriteSupported = gl_extensions.ARB_shader_stencil_export;
+	caps.fragmentShaderStencilWriteSupported = gl_extensions.ARB_shader_stencil_export;
 
 	// GLES has no support for logic framebuffer operations. There doesn't even seem to exist any such extensions.
-	caps_.logicOpSupported = !gl_extensions.IsGLES;
+	caps.logicOpSupported = !gl_extensions.IsGLES;
 
 	// Always the case in GL (which is what we want for PSP flat shade).
-	caps_.provokingVertexLast = true;
+	caps.provokingVertexLast = true;
 
 	// Interesting potential hack for emulating GL_DEPTH_CLAMP (use a separate varying, force depth in fragment shader):
 	// This will induce a performance penalty on many architectures though so a blanket enable of this
@@ -539,24 +465,23 @@ OpenGLContext::OpenGLContext() : renderManager_() {
 	// https://stackoverflow.com/questions/5960757/how-to-emulate-gl-depth-clamp-nv
 
 	switch (gl_extensions.gpuVendor) {
-	case GPU_VENDOR_AMD: caps_.vendor = GPUVendor::VENDOR_AMD; break;
-	case GPU_VENDOR_NVIDIA: caps_.vendor = GPUVendor::VENDOR_NVIDIA; break;
-	case GPU_VENDOR_ARM: caps_.vendor = GPUVendor::VENDOR_ARM; break;
-	case GPU_VENDOR_QUALCOMM: caps_.vendor = GPUVendor::VENDOR_QUALCOMM; break;
-	case GPU_VENDOR_BROADCOM: caps_.vendor = GPUVendor::VENDOR_BROADCOM; break;
-	case GPU_VENDOR_INTEL: caps_.vendor = GPUVendor::VENDOR_INTEL; break;
-	case GPU_VENDOR_IMGTEC: caps_.vendor = GPUVendor::VENDOR_IMGTEC; break;
-	case GPU_VENDOR_VIVANTE: caps_.vendor = GPUVendor::VENDOR_VIVANTE; break;
-	case GPU_VENDOR_APPLE: caps_.vendor = GPUVendor::VENDOR_APPLE; break;
-	case GPU_VENDOR_MESA: caps_.vendor = GPUVendor::VENDOR_MESA; break;
+	case GPU_VENDOR_AMD: caps.vendor = DRAW_VENDOR_AMD; break;
+	case GPU_VENDOR_NVIDIA: caps.vendor = DRAW_VENDOR_NVIDIA; break;
+	case GPU_VENDOR_ARM: caps.vendor = DRAW_VENDOR_ARM; break;
+	case GPU_VENDOR_QUALCOMM: caps.vendor = DRAW_VENDOR_QUALCOMM; break;
+	case GPU_VENDOR_BROADCOM: caps.vendor = DRAW_VENDOR_BROADCOM; break;
+	case GPU_VENDOR_INTEL: caps.vendor = DRAW_VENDOR_INTEL; break;
+	case GPU_VENDOR_IMGTEC: caps.vendor = DRAW_VENDOR_IMGTEC; break;
+	case GPU_VENDOR_VIVANTE: caps.vendor = DRAW_VENDOR_VIVANTE; break;
+	case GPU_VENDOR_APPLE: caps.vendor = DRAW_VENDOR_APPLE; break;
+	case GPU_VENDOR_MESA: caps.vendor = DRAW_VENDOR_MESA; break;
 	case GPU_VENDOR_UNKNOWN:
 	default:
-		caps_.vendor = GPUVendor::VENDOR_UNKNOWN;
+		caps.vendor = DRAW_VENDOR_UNKNOWN;
 		break;
 	}
 
 	// Very rough heuristic!
-	caps_.isTilingGPU = gl_extensions.IsGLES && caps_.vendor != GPUVendor::VENDOR_NVIDIA && caps_.vendor != GPUVendor::VENDOR_INTEL;
 
 	for (int i = 0; i < GLRenderManager::MAX_INFLIGHT_FRAMES; i++) {
 		frameData_[i].push = renderManager_.CreatePushBuffer(i, GL_ARRAY_BUFFER, 64 * 1024, 32, "thin3d_vbuf");
@@ -564,142 +489,142 @@ OpenGLContext::OpenGLContext() : renderManager_() {
 
 	if (!gl_version_at_least(3, 0)) {
 		// Don't use this extension on sub 3.0 OpenGL versions as it does not seem reliable.
-		bugs_ |= GPU_BUG_DUAL_SOURCE_BLENDING_BROKEN;
+		bugs |= GPU_BUG_DUAL_SOURCE_BLENDING_BROKEN;
 	}
 
 #if PPSSPP_ARCH(ARMV7)
-	if (caps_.vendor == GPUVendor::VENDOR_BROADCOM) {
-		bugs_ |= GPU_BUG_RASPBERRY_SHADER_COMP_HANG;
+	if (caps.vendor == DRAW_VENDOR_BROADCOM) {
+		bugs |= GPU_BUG_RASPBERRY_SHADER_COMP_HANG;
 	}
 #endif
 
 	// Try to detect old Tegra chips by checking for sub 3.0 GL versions. Like Vivante and Broadcom,
 	// those can't handle NaN values in conditionals.
-	if (caps_.vendor == GPUVendor::VENDOR_VIVANTE ||
-		caps_.vendor == GPUVendor::VENDOR_BROADCOM ||
-		(caps_.vendor == GPUVendor::VENDOR_NVIDIA && !gl_version_at_least(3, 0))) {
-		bugs_ |= GPU_BUG_BROKEN_NAN_IN_CONDITIONAL;
+	if (caps.vendor == DRAW_VENDOR_VIVANTE ||
+		caps.vendor == DRAW_VENDOR_BROADCOM ||
+		(caps.vendor == DRAW_VENDOR_NVIDIA && !gl_version_at_least(3, 0))) {
+		bugs |= GPU_BUG_BROKEN_NAN_IN_CONDITIONAL;
 	}
 
 	// TODO: Make this check more lenient. Disabled for all right now
 	// because it murders performance on Mali.
-	if (caps_.vendor != GPUVendor::VENDOR_NVIDIA) {
-		bugs_ |= GPU_BUG_ANY_MAP_BUFFER_RANGE_SLOW;
+	if (caps.vendor != DRAW_VENDOR_NVIDIA) {
+		bugs |= GPU_BUG_ANY_MAP_BUFFER_RANGE_SLOW;
 	}
 
-	if (caps_.vendor == GPUVendor::VENDOR_IMGTEC) {
+	if (caps.vendor == DRAW_VENDOR_IMGTEC) {
 		// See https://github.com/hrydgard/ppsspp/commit/8974cd675e538f4445955e3eac572a9347d84232
 		// TODO: Should this workaround be removed for newer devices/drivers?
-		bugs_ |= GPU_BUG_PVR_GENMIPMAP_HEIGHT_GREATER;
+		bugs |= GPU_BUG_PVR_GENMIPMAP_HEIGHT_GREATER;
 	}
 
-	if (caps_.vendor == GPUVendor::VENDOR_QUALCOMM) {
+	if (caps.vendor == DRAW_VENDOR_QUALCOMM) {
 #if PPSSPP_PLATFORM(ANDROID)
 		// The bug seems to affect Adreno 3xx and 5xx, and appeared in Android 8.0 Oreo, so API 26.
 		// See https://github.com/hrydgard/ppsspp/issues/16015#issuecomment-1328316080.
 		if (gl_extensions.modelNumber < 600 && system_android_version() >= 26)
-			bugs_ |= GPU_BUG_ADRENO_RESOURCE_DEADLOCK;
+			bugs |= GPU_BUG_ADRENO_RESOURCE_DEADLOCK;
 #endif
 	}
 
 #if PPSSPP_PLATFORM(IOS)
 	// For some reason, this bug does not appear on M1.
-	if (caps_.vendor == GPUVendor::VENDOR_APPLE) {
-		bugs_ |= GPU_BUG_BROKEN_FLAT_IN_SHADER;
+	if (caps.vendor == DRAW_VENDOR_APPLE) {
+		bugs |= GPU_BUG_BROKEN_FLAT_IN_SHADER;
 	}
 #endif
 
-	shader_language_init(&shaderLanguageDesc_, GLSL_1xx);
+	shader_language_init(&shaderLanguageDesc, GLSL_1xx);
 
-	shaderLanguageDesc_.glslVersionNumber = gl_glsl_version();
+	shaderLanguageDesc.glslVersionNumber = gl_glsl_version();
 
-	snprintf(shaderLanguageDesc_.driverInfo, sizeof(shaderLanguageDesc_.driverInfo),
+	snprintf(shaderLanguageDesc.driverInfo, sizeof(shaderLanguageDesc.driverInfo),
 		"%s - GLSL %d", gl_extensions.model, gl_glsl_version());
 	// Detect shader language features.
 	if (gl_extensions.IsGLES) {
-		shaderLanguageDesc_.gles = true;
+		shaderLanguageDesc.gles = true;
 		if (gl_extensions.GLES3) {
-			shaderLanguageDesc_.shaderLanguage = ShaderLanguage::GLSL_3xx;
-			shaderLanguageDesc_.fragColor0 = "fragColor0";
-			shaderLanguageDesc_.texture = "texture";
-			shaderLanguageDesc_.texture3D = "texture";
-			shaderLanguageDesc_.glslES30 = true;
-			shaderLanguageDesc_.bitwiseOps = true;
-			shaderLanguageDesc_.texelFetch = "texelFetch";
-			shaderLanguageDesc_.varying_vs = "out";
-			shaderLanguageDesc_.varying_fs = "in";
-			shaderLanguageDesc_.attribute = "in";
+			shaderLanguageDesc.shaderLanguage = ShaderLanguage::GLSL_3xx;
+			shaderLanguageDesc.fragColor0 = "fragColor0";
+			shaderLanguageDesc.texture = "texture";
+			shaderLanguageDesc.texture3D = "texture";
+			shaderLanguageDesc.glslES30 = true;
+			shaderLanguageDesc.bitwiseOps = true;
+			shaderLanguageDesc.texelFetch = "texelFetch";
+			shaderLanguageDesc.varying_vs = "out";
+			shaderLanguageDesc.varying_fs = "in";
+			shaderLanguageDesc.attribute = "in";
 		} else {
-			shaderLanguageDesc_.shaderLanguage = ShaderLanguage::GLSL_1xx;
+			shaderLanguageDesc.shaderLanguage = ShaderLanguage::GLSL_1xx;
 			if (gl_extensions.EXT_gpu_shader4) {
-				shaderLanguageDesc_.bitwiseOps = true;
-				shaderLanguageDesc_.texelFetch = "texelFetch2D";
+				shaderLanguageDesc.bitwiseOps = true;
+				shaderLanguageDesc.texelFetch = "texelFetch2D";
 			}
 			if (gl_extensions.EXT_blend_func_extended) {
 				// Oldy moldy GLES, so use the fixed output name.
-				shaderLanguageDesc_.fragColor1 = "gl_SecondaryFragColorEXT";
+				shaderLanguageDesc.fragColor1 = "gl_SecondaryFragColorEXT";
 			}
 		}
 	} else {
 		// I don't know why we were checking for IsCoreContext here before.
 		if (gl_version_at_least(3, 3)) {
-			shaderLanguageDesc_.shaderLanguage = ShaderLanguage::GLSL_3xx;
-			shaderLanguageDesc_.fragColor0 = "fragColor0";
-			shaderLanguageDesc_.texture = "texture";
-			shaderLanguageDesc_.texture3D = "texture";
-			shaderLanguageDesc_.glslES30 = true;
-			shaderLanguageDesc_.bitwiseOps = true;
-			shaderLanguageDesc_.texelFetch = "texelFetch";
-			shaderLanguageDesc_.varying_vs = "out";
-			shaderLanguageDesc_.varying_fs = "in";
-			shaderLanguageDesc_.attribute = "in";
+			shaderLanguageDesc.shaderLanguage = ShaderLanguage::GLSL_3xx;
+			shaderLanguageDesc.fragColor0 = "fragColor0";
+			shaderLanguageDesc.texture = "texture";
+			shaderLanguageDesc.texture3D = "texture";
+			shaderLanguageDesc.glslES30 = true;
+			shaderLanguageDesc.bitwiseOps = true;
+			shaderLanguageDesc.texelFetch = "texelFetch";
+			shaderLanguageDesc.varying_vs = "out";
+			shaderLanguageDesc.varying_fs = "in";
+			shaderLanguageDesc.attribute = "in";
 		} else if (gl_version_at_least(3, 0)) {
-			shaderLanguageDesc_.shaderLanguage = ShaderLanguage::GLSL_1xx;
-			shaderLanguageDesc_.fragColor0 = "fragColor0";
-			shaderLanguageDesc_.texture = "texture";
-			shaderLanguageDesc_.texture3D = "texture";
-			shaderLanguageDesc_.bitwiseOps = true;
-			shaderLanguageDesc_.texelFetch = "texelFetch";
-			shaderLanguageDesc_.varying_vs = "out";
-			shaderLanguageDesc_.varying_fs = "in";
-			shaderLanguageDesc_.attribute = "in";
+			shaderLanguageDesc.shaderLanguage = ShaderLanguage::GLSL_1xx;
+			shaderLanguageDesc.fragColor0 = "fragColor0";
+			shaderLanguageDesc.texture = "texture";
+			shaderLanguageDesc.texture3D = "texture";
+			shaderLanguageDesc.bitwiseOps = true;
+			shaderLanguageDesc.texelFetch = "texelFetch";
+			shaderLanguageDesc.varying_vs = "out";
+			shaderLanguageDesc.varying_fs = "in";
+			shaderLanguageDesc.attribute = "in";
 		} else {
 			// This too...
-			shaderLanguageDesc_.shaderLanguage = ShaderLanguage::GLSL_1xx;
+			shaderLanguageDesc.shaderLanguage = ShaderLanguage::GLSL_1xx;
 			if (gl_extensions.EXT_gpu_shader4) {
 				// Older macOS devices seem to have problems defining uint uniforms.
 				// Let's just assume OpenGL 3.0+ is required.
-				shaderLanguageDesc_.bitwiseOps = gl_version_at_least(3, 0);
-				shaderLanguageDesc_.texelFetch = "texelFetch2D";
+				shaderLanguageDesc.bitwiseOps = gl_version_at_least(3, 0);
+				shaderLanguageDesc.texelFetch = "texelFetch2D";
 			}
 		}
 	}
 
 	// NOTE: We only support framebuffer fetch on ES3 due to past issues..
 	if (gl_extensions.IsGLES && gl_extensions.GLES3) {
-		caps_.framebufferFetchSupported = (gl_extensions.EXT_shader_framebuffer_fetch || gl_extensions.ARM_shader_framebuffer_fetch);
+		caps.framebufferFetchSupported = (gl_extensions.EXT_shader_framebuffer_fetch || gl_extensions.ARM_shader_framebuffer_fetch);
 
 		if (gl_extensions.EXT_shader_framebuffer_fetch) {
-			shaderLanguageDesc_.framebufferFetchExtension = "#extension GL_EXT_shader_framebuffer_fetch : require";
-			shaderLanguageDesc_.lastFragData = "fragColor0";
+			shaderLanguageDesc.framebufferFetchExtension = "#extension GL_EXT_shader_framebuffer_fetch : require";
+			shaderLanguageDesc.lastFragData = "fragColor0";
 		} else if (gl_extensions.ARM_shader_framebuffer_fetch) {
-			shaderLanguageDesc_.framebufferFetchExtension = "#extension GL_ARM_shader_framebuffer_fetch : require";
-			shaderLanguageDesc_.lastFragData = "gl_LastFragColorARM";
+			shaderLanguageDesc.framebufferFetchExtension = "#extension GL_ARM_shader_framebuffer_fetch : require";
+			shaderLanguageDesc.lastFragData = "gl_LastFragColorARM";
 		}
 	}
 
-	renderManager_.SetDeviceCaps(caps_);
+	renderManager_.SetDeviceCaps(caps);
 }
 
 OpenGLContext::~OpenGLContext() {
-	DestroyPresets();
+	draw_destroy_presets(this);
 
 	for (int i = 0; i < GLRenderManager::MAX_INFLIGHT_FRAMES; i++) {
 		renderManager_.DeletePushBuffer(frameData_[i].push);
 	}
 }
 
-void OpenGLContext::BeginFrame(DebugFlags debugFlags) {
+void OpenGLContext::BeginFrame() {
 	renderManager_.BeginFrame();
 	FrameData &frameData = frameData_[renderManager_.GetCurFrame()];
 	frameData.push->Begin();
@@ -709,57 +634,48 @@ void OpenGLContext::EndFrame() {
 	FrameData &frameData = frameData_[renderManager_.GetCurFrame()];
 	frameData.push->End();  // upload the data!
 	renderManager_.Finish();
-	Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
+	Invalidate();
 }
 
 void OpenGLContext::Present() {
 	renderManager_.Present();
-	frameCount_++;
+	frameCount++;
 }
 
-void OpenGLContext::Invalidate(InvalidationFlags flags) {
-	if (flags & InvalidationFlags::CACHED_RENDER_STATE) {
-		// Unbind stuff.
-		for (auto &texture : boundTextures_) {
-			texture = nullptr;
-		}
-		for (auto &sampler : boundSamplers_) {
-			sampler = nullptr;
-		}
-		curPipeline_ = nullptr;
+void OpenGLContext::Invalidate() {
+	// Unbind stuff.
+	for (auto &texture : boundTextures_) {
+		texture = nullptr;
 	}
+	for (auto &sampler : boundSamplers_) {
+		sampler = nullptr;
+	}
+	curPipeline_ = nullptr;
 }
 
-InputLayout *OpenGLContext::CreateInputLayout(const InputLayoutDesc &desc) {
-	OpenGLInputLayout *fmt = new OpenGLInputLayout(&renderManager_);
-	fmt->Compile(desc);
-	return fmt;
-}
-
-static GLuint TypeToTarget(TextureType type) {
+static GLuint TypeToTarget(DrawTextureType type) {
 	switch (type) {
 #ifndef USING_GLES2
-	case TextureType::LINEAR1D: return GL_TEXTURE_1D;
+	case DRAW_TEX_LINEAR1D: return GL_TEXTURE_1D;
 #endif
-	case TextureType::LINEAR2D: return GL_TEXTURE_2D;
-	case TextureType::LINEAR3D: return GL_TEXTURE_3D;
-	case TextureType::CUBE: return GL_TEXTURE_CUBE_MAP;
+	case DRAW_TEX_LINEAR2D: return GL_TEXTURE_2D;
+	case DRAW_TEX_LINEAR3D: return GL_TEXTURE_3D;
+	case DRAW_TEX_CUBE: return GL_TEXTURE_CUBE_MAP;
 #ifndef USING_GLES2
-	case TextureType::ARRAY1D: return GL_TEXTURE_1D_ARRAY;
+	case DRAW_TEX_ARRAY1D: return GL_TEXTURE_1D_ARRAY;
 #endif
-	case TextureType::ARRAY2D: return GL_TEXTURE_2D_ARRAY;
+	case DRAW_TEX_ARRAY2D: return GL_TEXTURE_2D_ARRAY;
 	default:
 		ERROR_LOG(Log::G3D,  "Bad texture type %d", (int)type);
 		return GL_NONE;
 	}
 }
 
-class OpenGLTexture : public Texture {
-public:
+struct OpenGLTexture : DrawClass<OpenGLTexture, DrawTexture> {
 	OpenGLTexture(GLRenderManager *render, const TextureDesc &desc);
 	~OpenGLTexture();
 
-	TextureType GetType() const { return type_; }
+	DrawTextureType GetType() const { return type_; }
 	void Bind(int stage) {
 		render_->BindTexture(stage, tex_);
 	}
@@ -767,16 +683,15 @@ public:
 		return tex_;
 	}
 
-	void UpdateTextureLevels(GLRenderManager *render, const uint8_t *const *data, int numLevels, TextureCallback initDataCallback);
-	void UpdateTextureRegions(GLRenderManager *render, int level, const TextureRegionUpdate *regions, int numRegions);
+	void UpdateTextureLevels(GLRenderManager *render, const uint8_t *const *data, int numLevels, TextureCallback initDataCallback, void *user);
 
 private:
-	void SetImageData(int x, int y, int z, int width, int height, int depth, int level, int stride, const uint8_t *data, TextureCallback initDataCallback);
+	void SetImageData(int x, int y, int z, int width, int height, int depth, int level, int stride, const uint8_t *data, TextureCallback initDataCallback, void *user);
 
 	GLRenderManager *render_;
 	GLRTexture *tex_;
 
-	TextureType type_;
+	DrawTextureType type_;
 	int mipLevels_;
 	bool generateMips_;  // Generate mips requested
 	bool generatedMips_;  // Has generated mips
@@ -786,33 +701,33 @@ OpenGLTexture::OpenGLTexture(GLRenderManager *render, const TextureDesc &desc) :
 	_dbg_assert_(desc.format != DATA_FORMAT_UNDEFINED);
 	_dbg_assert_msg_(desc.width > 0 && desc.height > 0 && desc.depth > 0, "w: %d h: %d d: %d fmt: %d", desc.width, desc.height, desc.depth, (int)desc.format);
 	_dbg_assert_(desc.width > 0 && desc.height > 0 && desc.depth > 0);
-	_dbg_assert_(desc.type != Draw::TextureType::UNKNOWN);
+	_dbg_assert_(desc.type != DRAW_TEX_UNKNOWN);
 
 	generatedMips_ = false;
 	generateMips_ = desc.generateMips;
-	width_ = desc.width;
-	height_ = desc.height;
-	depth_ = desc.depth;
-	format_ = desc.format;
+	width = desc.width;
+	height = desc.height;
+	depth = desc.depth;
+	format = desc.format;
 	type_ = desc.type;
 
 	GLenum target = TypeToTarget(desc.type);
 	tex_ = render->CreateTexture(target, desc.width, desc.height, 1, desc.mipLevels);
 
 	mipLevels_ = desc.mipLevels;
-	if (desc.initData.empty())
+	if (!desc.numInitData)
 		return;
 
-	UpdateTextureLevels(render, desc.initData.data(), (int)desc.initData.size(), desc.initDataCallback);
+	UpdateTextureLevels(render, desc.initData, desc.numInitData, desc.initDataCallback, desc.initDataUser);
 }
 
-void OpenGLTexture::UpdateTextureLevels(GLRenderManager *render, const uint8_t * const *data, int numLevels, TextureCallback initDataCallback) {
+void OpenGLTexture::UpdateTextureLevels(GLRenderManager *render, const uint8_t * const *data, int numLevels, TextureCallback initDataCallback, void *user) {
 	int level = 0;
-	int width = width_;
-	int height = height_;
-	int depth = depth_;
+	int width = this->width;
+	int height = this->height;
+	int depth = this->depth;
 	for (int i = 0; i < numLevels; i++) {
-		SetImageData(0, 0, 0, width, height, depth, level, 0, data[i], initDataCallback);
+		SetImageData(0, 0, 0, width, height, depth, level, 0, data[i], initDataCallback, user);
 		width = (width + 1) / 2;
 		height = (height + 1) / 2;
 		depth = (depth + 1) / 2;
@@ -829,29 +744,6 @@ void OpenGLTexture::UpdateTextureLevels(GLRenderManager *render, const uint8_t *
 	render->FinalizeTexture(tex_, mipLevels_, genMips);
 }
 
-void OpenGLTexture::UpdateTextureRegions(GLRenderManager *render, int level, const TextureRegionUpdate *regions, int numRegions) {
-	const int pixelSize = (int)DataFormatSizeInBytes(format_);
-	for (int i = 0; i < numRegions; i++) {
-		const TextureRegionUpdate &region = regions[i];
-		_dbg_assert_(region.w > 0 && region.h > 0);
-		const int srcStride = region.byteStride ? region.byteStride : region.w * pixelSize;
-		const int dstStride = region.w * pixelSize;
-		// glTexSubImage2D could take the stride through GL_UNPACK_ROW_LENGTH, but that's not in GLES2,
-		// and the queue runner owns the data anyway, so just pack it here.
-		const size_t texBytes = (size_t)dstStride * region.h;
-		GLRAllocType allocType = GLRAllocType::FRAME;
-		uint8_t *texData = render->AllocUploadData(texBytes);
-		if (!texData) {
-			texData = new uint8_t[texBytes];
-			allocType = GLRAllocType::NEW;
-		}
-		for (int y = 0; y < region.h; y++) {
-			memcpy(texData + (size_t)dstStride * y, region.data + (size_t)srcStride * y, dstStride);
-		}
-		render->TextureSubImageInit(tex_, level, region.x, region.y, region.w, region.h, format_, texData, allocType);
-	}
-}
-
 OpenGLTexture::~OpenGLTexture() {
 	if (tex_) {
 		render_->DeleteTexture(tex_);
@@ -860,11 +752,10 @@ OpenGLTexture::~OpenGLTexture() {
 	}
 }
 
-class OpenGLFramebuffer : public Framebuffer {
-public:
+struct OpenGLFramebuffer : DrawClass<OpenGLFramebuffer, DrawFramebuffer> {
 	OpenGLFramebuffer(GLRenderManager *render, GLRFramebuffer *framebuffer) : render_(render), framebuffer_(framebuffer) {
-		width_ = framebuffer->width;
-		height_ = framebuffer->height;
+		width = framebuffer->width;
+		height = framebuffer->height;
 	}
 	~OpenGLFramebuffer() {
 		render_->DeleteFramebuffer(framebuffer_);
@@ -874,18 +765,18 @@ public:
 	GLRFramebuffer *framebuffer_ = nullptr;
 };
 
-void OpenGLTexture::SetImageData(int x, int y, int z, int width, int height, int depth, int level, int stride, const uint8_t *data, TextureCallback initDataCallback) {
-	if ((width != width_ || height != height_ || depth != depth_) && level == 0) {
+void OpenGLTexture::SetImageData(int x, int y, int z, int width, int height, int depth, int level, int stride, const uint8_t *data, TextureCallback initDataCallback, void *user) {
+	if ((width != this->width || height != this->height || depth != this->depth) && level == 0) {
 		// When switching to texStorage we need to handle this correctly.
-		width_ = width;
-		height_ = height;
-		depth_ = depth;
+		this->width = width;
+		this->height = height;
+		this->depth = depth;
 	}
 
 	if (!stride)
 		stride = width;
 
-	size_t alignment = DataFormatSizeInBytes(format_);
+	size_t alignment = DataFormatSizeInBytes(format);
 	// Make a copy of data with stride eliminated.
 	const size_t texBytes = (size_t)width * height * depth * alignment;
 	GLRAllocType allocType = GLRAllocType::FRAME;
@@ -897,17 +788,17 @@ void OpenGLTexture::SetImageData(int x, int y, int z, int width, int height, int
 
 	bool texDataPopulated = false;
 	if (initDataCallback) {
-		texDataPopulated = initDataCallback(texData, data, width, height, depth, width * (int)alignment, height * width * (int)alignment);
+		texDataPopulated = initDataCallback(user, texData, data, width, height, depth, width * (int)alignment, height * width * (int)alignment);
 	}
 	if (texDataPopulated) {
-		if (format_ == DATA_FORMAT_A1R5G5B5_UNORM_PACK16) {
-			format_ = DATA_FORMAT_R5G5B5A1_UNORM_PACK16;
+		if (format == DATA_FORMAT_A1R5G5B5_UNORM_PACK16) {
+			format = DATA_FORMAT_R5G5B5A1_UNORM_PACK16;
 			ConvertBGRA5551ToABGR1555((u16 *)texData, (const u16 *)texData, width * height * depth);
 		}
 	} else {
 		// Emulate support for DATA_FORMAT_A1R5G5B5_UNORM_PACK16.
-		if (format_ == DATA_FORMAT_A1R5G5B5_UNORM_PACK16) {
-			format_ = DATA_FORMAT_R5G5B5A1_UNORM_PACK16;
+		if (format == DATA_FORMAT_A1R5G5B5_UNORM_PACK16) {
+			format = DATA_FORMAT_R5G5B5A1_UNORM_PACK16;
 			for (int y = 0; y < height; y++) {
 				ConvertBGRA5551ToABGR1555((u16 *)(texData + y * width * alignment), (const u16 *)(data + y * stride * alignment), width);
 			}
@@ -918,7 +809,7 @@ void OpenGLTexture::SetImageData(int x, int y, int z, int width, int height, int
 		}
 	}
 
-	render_->TextureImage(tex_, level, width, height, depth, format_, texData, allocType);
+	render_->TextureImage(tex_, level, width, height, depth, format, texData, allocType);
 }
 
 #ifdef DEBUG_READ_PIXELS
@@ -957,38 +848,32 @@ static void LogReadPixelsError(GLenum error) {
 }
 #endif
 
-bool OpenGLContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelBits, int x, int y, int w, int h, DataFormat dataFormat, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) {
-	if (gl_extensions.IsGLES && (channelBits & Aspect::COLOR_BIT) == 0) {
+bool OpenGLContext::CopyFramebufferToMemory(DrawFramebuffer *src, int channelBits, int x, int y, int w, int h, DataFormat dataFormat, void *pixels, int pixelStride, DrawReadback mode, const char *tag) {
+	if (gl_extensions.IsGLES && (channelBits & DRAW_ASPECT_COLOR) == 0) {
 		// Can't readback depth or stencil on GLES.
 		return false;
 	}
 	OpenGLFramebuffer *fb = (OpenGLFramebuffer *)src;
 	GLuint aspect = 0;
-	if (channelBits & Aspect::COLOR_BIT)
+	if (channelBits & DRAW_ASPECT_COLOR)
 		aspect |= GL_COLOR_BUFFER_BIT;
-	if (channelBits & Aspect::DEPTH_BIT)
+	if (channelBits & DRAW_ASPECT_DEPTH)
 		aspect |= GL_DEPTH_BUFFER_BIT;
-	if (channelBits & Aspect::STENCIL_BIT)
+	if (channelBits & DRAW_ASPECT_STENCIL)
 		aspect |= GL_STENCIL_BUFFER_BIT;
 	return renderManager_.CopyFramebufferToMemory(fb ? fb->framebuffer_ : nullptr, aspect, x, y, w, h, dataFormat, (uint8_t *)pixels, pixelStride, mode, tag);
 }
 
-Texture *OpenGLContext::CreateTexture(const TextureDesc &desc) {
+DrawTexture *OpenGLContext::CreateTexture(const TextureDesc &desc) {
 	return new OpenGLTexture(&renderManager_, desc);
 }
 
-void OpenGLContext::UpdateTextureLevels(Texture *texture, const uint8_t **data, TextureCallback initDataCallback, int numLevels) {
+void OpenGLContext::UpdateTextureLevels(DrawTexture *texture, const uint8_t *const *data, TextureCallback initDataCallback, void *user, int numLevels) {
 	OpenGLTexture *tex = (OpenGLTexture *)texture;
-	tex->UpdateTextureLevels(&renderManager_, data, numLevels, initDataCallback);
+	tex->UpdateTextureLevels(&renderManager_, data, numLevels, initDataCallback, user);
 }
 
-void OpenGLContext::UpdateTextureRegions(Texture *texture, int level, const TextureRegionUpdate *regions, int numRegions) {
-	OpenGLTexture *tex = (OpenGLTexture *)texture;
-	tex->UpdateTextureRegions(&renderManager_, level, regions, numRegions);
-}
-
-DepthStencilState *OpenGLContext::CreateDepthStencilState(const DepthStencilStateDesc &desc) {
-	OpenGLDepthStencilState *ds = new OpenGLDepthStencilState();
+static void MakeDepthStencilState(OpenGLDepthStencilState *ds, const DepthStencilStateDesc &desc) {
 	ds->depthTestEnabled = desc.depthTestEnabled;
 	ds->depthWriteEnabled = desc.depthWriteEnabled;
 	ds->depthComp = compToGL[(int)desc.depthCompare];
@@ -997,11 +882,9 @@ DepthStencilState *OpenGLContext::CreateDepthStencilState(const DepthStencilStat
 	ds->stencilPass = stencilOpToGL[(int)desc.stencil.passOp];
 	ds->stencilFail = stencilOpToGL[(int)desc.stencil.failOp];
 	ds->stencilZFail = stencilOpToGL[(int)desc.stencil.depthFailOp];
-	return ds;
 }
 
-BlendState *OpenGLContext::CreateBlendState(const BlendStateDesc &desc) {
-	OpenGLBlendState *bs = new OpenGLBlendState();
+static void MakeBlendState(OpenGLBlendState *bs, const BlendStateDesc &desc) {
 	bs->enabled = desc.enabled;
 	bs->eqCol = blendEqToGL[(int)desc.eqCol];
 	bs->srcCol = blendFactorToGL[(int)desc.srcCol];
@@ -1010,10 +893,9 @@ BlendState *OpenGLContext::CreateBlendState(const BlendStateDesc &desc) {
 	bs->srcAlpha = blendFactorToGL[(int)desc.srcAlpha];
 	bs->dstAlpha = blendFactorToGL[(int)desc.dstAlpha];
 	bs->colorMask = desc.colorMask;
-	return bs;
 }
 
-SamplerState *OpenGLContext::CreateSamplerState(const SamplerStateDesc &desc) {
+DrawSampler *OpenGLContext::CreateSamplerState(const SamplerStateDesc &desc) {
 	OpenGLSamplerState *samps = new OpenGLSamplerState();
 	samps->wrapU = texWrapToGL[(int)desc.wrapU];
 	samps->wrapV = texWrapToGL[(int)desc.wrapV];
@@ -1024,119 +906,33 @@ SamplerState *OpenGLContext::CreateSamplerState(const SamplerStateDesc &desc) {
 	return samps;
 }
 
-RasterState *OpenGLContext::CreateRasterState(const RasterStateDesc &desc) {
-	OpenGLRasterState *rs = new OpenGLRasterState();
-	if (desc.cull == CullMode::NONE) {
-		rs->cullEnable = GL_FALSE;
-		return rs;
-	}
-	rs->cullEnable = GL_TRUE;
-	switch (desc.frontFace) {
-	case Facing::CW:
-		rs->frontFace = GL_CW;
-		break;
-	case Facing::CCW:
-		rs->frontFace = GL_CCW;
-		break;
-	}
-	switch (desc.cull) {
-	case CullMode::FRONT:
-		rs->cullMode = GL_FRONT;
-		break;
-	case CullMode::BACK:
-		rs->cullMode = GL_BACK;
-		break;
-	case CullMode::FRONT_AND_BACK:
-		rs->cullMode = GL_FRONT_AND_BACK;
-		break;
-	case CullMode::NONE:
-		// Unsupported
-		break;
-	}
-	return rs;
-}
-
-class OpenGLBuffer : public Buffer {
-public:
-	OpenGLBuffer(GLRenderManager *render, size_t size, uint32_t flags) : render_(render) {
-		target_ = (flags & BufferUsageFlag::INDEXDATA) ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER;
-		usage_ = 0;
-		if (flags & BufferUsageFlag::DYNAMIC)
-			usage_ = GL_STREAM_DRAW;
-		else
-			usage_ = GL_STATIC_DRAW;
-		buffer_ = render->CreateBuffer(target_, size, usage_);
-		totalSize_ = size;
-	}
-	~OpenGLBuffer() {
-		render_->DeleteBuffer(buffer_);
-	}
-
-	GLRenderManager *render_;
-	GLRBuffer *buffer_;
-	GLuint target_;
-	GLuint usage_;
-
-	size_t totalSize_;
-};
-
-Buffer *OpenGLContext::CreateBuffer(size_t size, uint32_t usageFlags) {
-	return new OpenGLBuffer(&renderManager_, size, usageFlags);
-}
-
-void OpenGLContext::UpdateBuffer(Buffer *buffer, const uint8_t *data, size_t offset, size_t size, UpdateBufferFlags flags) {
-	OpenGLBuffer *buf = (OpenGLBuffer *)buffer;
-
-	if (size + offset > buf->totalSize_) {
-		ERROR_LOG(Log::G3D, "UpdateBuffer: %d bytes at %d do not fit in %d", (int)size, (int)offset, (int)buf->totalSize_);
-		return;
-	}
-
-	uint8_t *dataCopy = new uint8_t[size];
-	memcpy(dataCopy, data, size);
-	// if (flags & UPDATE_DISCARD) we could try to orphan the buffer using glBufferData.
-	// But we're much better off using separate buffers per FrameData...
-	renderManager_.BufferSubdata(buf->buffer_, offset, size, dataCopy);
-}
-
-Pipeline *OpenGLContext::CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag) {
-	if (!desc.shaders.size()) {
-		ERROR_LOG(Log::G3D,  "Pipeline requires at least one shader");
+DrawPipeline *OpenGLContext::CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag) {
+	if (!desc.vs || !desc.fs) {
+		ERROR_LOG(Log::G3D, "Pipeline %s lacks a shader", tag ? tag : "no tag");
 		return nullptr;
 	}
-	if ((uint32_t)desc.prim >= (uint32_t)Primitive::PRIMITIVE_TYPE_COUNT) {
+	if ((uint32_t)desc.prim >= (uint32_t)DRAW_PRIM_COUNT) {
 		ERROR_LOG(Log::G3D, "Invalid primitive type");
 		return nullptr;
 	}
-	if (!desc.depthStencil || !desc.blend || !desc.raster) {
-		ERROR_LOG(Log::G3D,  "Incomplete prim desciption");
-		return nullptr;
-	}
-
 	OpenGLPipeline *pipeline = new OpenGLPipeline(&renderManager_);
-	for (auto iter : desc.shaders) {
-		if (iter) {
-			iter->AddRef();
-			pipeline->shaders.push_back(static_cast<OpenGLShaderModule *>(iter));
-		} else {
-			ERROR_LOG(Log::G3D,  "ERROR: Tried to create graphics pipeline %s with a null shader module", tag ? tag : "no tag");
-			delete pipeline;
-			return nullptr;
-		}
-	}
+	pipeline->vs = static_cast<OpenGLShaderModule *>(desc.vs);
+	pipeline->fs = static_cast<OpenGLShaderModule *>(desc.fs);
+	pipeline->vs->AddRef();
+	pipeline->fs->AddRef();
 
 	if (desc.uniformDesc) {
 		pipeline->dynamicUniforms = *desc.uniformDesc;
 	}
 
 	pipeline->samplers_ = desc.samplers;
-	if (pipeline->LinkShaders(desc)) {
+	pipeline->numSamplers_ = desc.numSamplers;
+	if (pipeline->LinkShaders()) {
 		// Build the rest of the virtual pipeline object.
 		pipeline->prim = primToGL[(int)desc.prim];
-		pipeline->depthStencil = (OpenGLDepthStencilState *)desc.depthStencil;
-		pipeline->blend = (OpenGLBlendState *)desc.blend;
-		pipeline->raster = (OpenGLRasterState *)desc.raster;
-		pipeline->inputLayout = (OpenGLInputLayout *)desc.inputLayout;
+		MakeDepthStencilState(&pipeline->depthStencil, desc.depthStencil);
+		MakeBlendState(&pipeline->blend, desc.blend);
+		pipeline->inputLayout.Compile(&renderManager_, *desc.inputLayout);
 		return pipeline;
 	} else {
 		ERROR_LOG(Log::G3D,  "Failed to create pipeline %s - shaders failed to link", tag ? tag : "no tag");
@@ -1145,17 +941,8 @@ Pipeline *OpenGLContext::CreateGraphicsPipeline(const PipelineDesc &desc, const 
 	}
 }
 
-void OpenGLContext::BindTextures(int start, int count, Texture **textures, TextureBindFlags flags) {
-	for (int i = start; i < start + count; i++) {
-		OpenGLTexture *glTex = static_cast<OpenGLTexture *>(textures[i - start]);
-		if (!glTex) {
-			boundTextures_[i] = nullptr;
-			renderManager_.BindTexture(i, nullptr);
-			continue;
-		}
-		glTex->Bind(i);
-		boundTextures_[i] = glTex->GetTex();
-	}
+void OpenGLContext::BindTexture(int slot, DrawTexture *texture, bool) {
+	BindNativeTexture(slot, texture ? static_cast<OpenGLTexture *>(texture)->GetTex() : nullptr);
 }
 
 void OpenGLContext::BindNativeTexture(int index, void *nativeTexture) {
@@ -1181,7 +968,7 @@ void OpenGLContext::ApplySamplers() {
 	}
 }
 
-ShaderModule *OpenGLContext::CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag) {
+DrawShader *OpenGLContext::CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag) {
 	OpenGLShaderModule *shader = new OpenGLShaderModule(&renderManager_, stage, tag);
 	if (shader->Compile(&renderManager_, language, data, dataSize)) {
 		return shader;
@@ -1191,28 +978,12 @@ ShaderModule *OpenGLContext::CreateShaderModule(ShaderStage stage, ShaderLanguag
 	}
 }
 
-bool OpenGLPipeline::LinkShaders(const PipelineDesc &desc) {
-	std::vector<GLRShader *> linkShaders;
-	for (auto shaderModule : shaders) {
-		if (shaderModule) {
-			GLRShader *shader = shaderModule->GetShader();
-			if (shader) {
-				linkShaders.push_back(shader);
-			} else {
-				ERROR_LOG(Log::G3D,  "LinkShaders: Bad shader module");
-				return false;
-			}
-		} else {
-			ERROR_LOG(Log::G3D,  "LinkShaders: Bad shader in module");
-			return false;
-		}
-	}
-
-	if (linkShaders.empty()) {
-		// Can't proceed.
-		ERROR_LOG(Log::G3D, "LinkShaders: No valid shaders to link");
+bool OpenGLPipeline::LinkShaders() {
+	if (!vs->GetShader() || !fs->GetShader()) {
+		ERROR_LOG(Log::G3D,  "LinkShaders: Bad shader module");
 		return false;
 	}
+	std::vector<GLRShader *> linkShaders{ vs->GetShader(), fs->GetShader() };
 
 	std::vector<GLRProgram::Semantic> semantics;
 	semantics.reserve(8);
@@ -1233,8 +1004,8 @@ bool OpenGLPipeline::LinkShaders(const PipelineDesc &desc) {
 
 	std::vector<GLRProgram::UniformLocQuery> queries;
 	int samplersToCheck;
-	if (!samplers_.is_empty()) {
-		int size = std::min((const uint32_t)samplers_.size(), MAX_TEXTURE_SLOTS);
+	if (numSamplers_) {
+		int size = std::min(numSamplers_, MAX_TEXTURE_SLOTS);
 		queries.reserve(size);
 		for (int i = 0; i < size; i++) {
 			queries.push_back({ &locs_->samplerLocs_[i], samplers_[i].name, true });
@@ -1265,14 +1036,14 @@ bool OpenGLPipeline::LinkShaders(const PipelineDesc &desc) {
 	return true;
 }
 
-void OpenGLContext::BindPipeline(Pipeline *pipeline) {
+void OpenGLContext::BindPipeline(DrawPipeline *pipeline) {
 	curPipeline_ = (OpenGLPipeline *)pipeline;
 	if (!curPipeline_) {
 		return;
 	}
-	curPipeline_->blend->Apply(&renderManager_);
-	curPipeline_->depthStencil->Apply(&renderManager_, stencilRef_, stencilWriteMask_, stencilCompareMask_);
-	curPipeline_->raster->Apply(&renderManager_);
+	curPipeline_->blend.Apply(&renderManager_);
+	curPipeline_->depthStencil.Apply(&renderManager_, stencilRef_, stencilWriteMask_, stencilCompareMask_);
+	renderManager_.SetRaster(GL_FALSE, GL_CCW, GL_BACK, GL_FALSE, GL_FALSE);
 	renderManager_.BindProgram(curPipeline_->program_);
 }
 
@@ -1301,25 +1072,8 @@ void OpenGLContext::UpdateDynamicUniformBuffer(const void *ub, size_t size) {
 	}
 }
 
-void OpenGLContext::Draw(int vertexCount, int offset) {
-	_dbg_assert_msg_(curVBuffer_ != nullptr, "Can't call Draw without a vertex buffer");
-	ApplySamplers();
-	renderManager_.Draw(curPipeline_->inputLayout->inputLayout_, curVBuffer_->buffer_, curVBufferOffset_, curPipeline_->prim, offset, vertexCount);
-}
-
-void OpenGLContext::DrawIndexed(int vertexCount, int offset) {
-	_dbg_assert_msg_(curVBuffer_ != nullptr, "Can't call DrawIndexed without a vertex buffer");
-	_dbg_assert_msg_(curIBuffer_ != nullptr, "Can't call DrawIndexed without an index buffer");
-	ApplySamplers();
-	renderManager_.DrawIndexed(
-		curPipeline_->inputLayout->inputLayout_,
-		curVBuffer_->buffer_, curVBufferOffset_,
-		curIBuffer_->buffer_, curIBufferOffset_ + offset * sizeof(uint32_t),
-		curPipeline_->prim, vertexCount, GL_UNSIGNED_SHORT);
-}
-
 void OpenGLContext::DrawUP(const void *vdata, int vertexCount) {
-	int stride = curPipeline_->inputLayout->stride;
+	int stride = curPipeline_->inputLayout.stride;
 	uint32_t dataSize = stride * vertexCount;
 
 	FrameData &frameData = frameData_[renderManager_.GetCurFrame()];
@@ -1330,111 +1084,37 @@ void OpenGLContext::DrawUP(const void *vdata, int vertexCount) {
 	memcpy(dest, vdata, dataSize);
 
 	ApplySamplers();
-	renderManager_.Draw(curPipeline_->inputLayout->inputLayout_, buf, offset, curPipeline_->prim, 0, vertexCount);
+	renderManager_.Draw(curPipeline_->inputLayout.inputLayout_, buf, offset, curPipeline_->prim, 0, vertexCount);
 }
 
-void OpenGLContext::DrawIndexedUP(const void *vdata, int vertexCount, const void *idata, int indexCount) {
-	int stride = curPipeline_->inputLayout->stride;
-	uint32_t vdataSize = stride * vertexCount;
-	uint32_t idataSize = indexCount * sizeof(u16);
-
-	FrameData &frameData = frameData_[renderManager_.GetCurFrame()];
-
-	GLRBuffer *vbuf;
-	uint32_t voffset;
-	uint8_t *dest = frameData.push->Allocate(vdataSize, 4, &vbuf, &voffset);
-	memcpy(dest, vdata, vdataSize);
-
-	GLRBuffer *ibuf;
-	uint32_t ioffset;
-	dest = frameData.push->Allocate(idataSize, 4, &ibuf, &ioffset);
-	memcpy(dest, idata, idataSize);
-
-	ApplySamplers();
-	renderManager_.DrawIndexed(curPipeline_->inputLayout->inputLayout_, vbuf, voffset, ibuf, ioffset, curPipeline_->prim, indexCount, GL_UNSIGNED_SHORT, 1);
-}
-
-void OpenGLContext::DrawIndexedClippedBatchUP(const void *vdata, int vertexCount, const void *idata, int indexCount, Slice<ClippedDraw> draws, const void *ub, size_t ubSize) {
-	if (draws.is_empty() || !vertexCount || !indexCount) {
-		return;
-	}
-
-	BindPipeline(draws[0].pipeline);
-	UpdateDynamicUniformBuffer(ub, ubSize);
-
-	int stride = curPipeline_->inputLayout->stride;
-	uint32_t vdataSize = stride * vertexCount;
-	int indexSize = sizeof(u16);
-	uint32_t idataSize = indexCount * indexSize;
-
-	FrameData &frameData = frameData_[renderManager_.GetCurFrame()];
-
-	GLRBuffer *vbuf;
-	uint32_t voffset;
-	uint8_t *dest = frameData.push->Allocate(vdataSize, 4, &vbuf, &voffset);
-	memcpy(dest, vdata, vdataSize);
-
-	GLRBuffer *ibuf;
-	uint32_t ioffset;
-	dest = frameData.push->Allocate(idataSize, 4, &ibuf, &ioffset);
-	memcpy(dest, idata, idataSize);
-
-	ApplySamplers();
-	for (auto &draw : draws) {
-		if (draw.pipeline != curPipeline_) {
-			OpenGLPipeline *glPipeline = (OpenGLPipeline *)draw.pipeline;
-			_dbg_assert_(glPipeline->inputLayout->stride == stride);
-			BindPipeline(glPipeline);  // this updated curPipeline_.
-			UpdateDynamicUniformBuffer(ub, ubSize);
-		}
-		if (draw.bindTexture) {
-			renderManager_.BindTexture(0, ((OpenGLTexture *)draw.bindTexture)->GetTex());
-		} else if (draw.bindFramebufferAsTex) {
-			renderManager_.BindFramebufferAsTexture(((OpenGLFramebuffer*)draw.bindFramebufferAsTex)->framebuffer_, 0, GL_COLOR_BUFFER_BIT);
-		} else if (draw.bindNativeTexture) {
-			renderManager_.BindTexture(0, (GLRTexture *)draw.bindNativeTexture);
-		}
-		GLRect2D scissor;
-		scissor.x = draw.clipx;
-		scissor.y = draw.clipy;
-		scissor.w = draw.clipw;
-		scissor.h = draw.cliph;
-		renderManager_.SetScissor(scissor);
-		renderManager_.DrawIndexed(curPipeline_->inputLayout->inputLayout_, vbuf, voffset, ibuf, ioffset + draw.indexOffset * indexSize, curPipeline_->prim, draw.indexCount, GL_UNSIGNED_SHORT, 1);
-	}
-}
-
-void OpenGLContext::Clear(Aspect aspects, uint32_t colorval, float depthVal, int stencilVal) {
+void OpenGLContext::Clear(int aspects, uint32_t colorval, float depthVal, int stencilVal) {
 	float col[4];
 	Uint8x4ToFloat4(col, colorval);
 	GLuint glMask = 0;
-	if (aspects & Aspect::COLOR_BIT) {
+	if (aspects & DRAW_ASPECT_COLOR) {
 		glMask |= GL_COLOR_BUFFER_BIT;
 	}
-	if (aspects & Aspect::DEPTH_BIT) {
+	if (aspects & DRAW_ASPECT_DEPTH) {
 		glMask |= GL_DEPTH_BUFFER_BIT;
 	}
-	if (aspects & Aspect::STENCIL_BIT) {
+	if (aspects & DRAW_ASPECT_STENCIL) {
 		glMask |= GL_STENCIL_BUFFER_BIT;
 	}
-	renderManager_.Clear(colorval, depthVal, stencilVal, glMask, 0xF, 0, 0, targetWidth_, targetHeight_);
+	renderManager_.Clear(colorval, depthVal, stencilVal, glMask, 0xF, 0, 0, targetWidth, targetHeight);
 }
 
 DrawContext *T3DCreateGLContext() {
 	return new OpenGLContext();
 }
 
-OpenGLInputLayout::~OpenGLInputLayout() {
-	render_->DeleteInputLayout(inputLayout_);
-}
-
-void OpenGLInputLayout::Compile(const InputLayoutDesc &desc) {
+void OpenGLInputLayout::Compile(GLRenderManager *render, const InputLayoutDesc &desc) {
 	// TODO: This is only accurate if there's only one stream. But whatever, for now we
 	// never use multiple streams anyway.
 	stride = desc.stride;
 
 	std::vector<GLRInputLayout::Entry> entries;
-	for (auto &attr : desc.attributes) {
+	for (int i = 0; i < desc.numAttributes; i++) {
+		const AttributeDesc &attr = desc.attributes[i];
 		GLRInputLayout::Entry entry;
 		entry.location = attr.location;
 		entry.offset = attr.offset;
@@ -1468,13 +1148,13 @@ void OpenGLInputLayout::Compile(const InputLayoutDesc &desc) {
 		entries.push_back(entry);
 	}
 	if (!entries.empty()) {
-		inputLayout_ = render_->CreateInputLayout(entries, stride);
+		inputLayout_ = render->CreateInputLayout(entries, stride);
 	} else {
 		inputLayout_ = nullptr;
 	}
 }
 
-Framebuffer *OpenGLContext::CreateFramebuffer(const FramebufferDesc &desc) {
+DrawFramebuffer *OpenGLContext::CreateFramebuffer(const FramebufferDesc &desc) {
 	CheckGLExtensions();
 
 	// TODO: Support multiview later. (It's our only use case for multi layers).
@@ -1485,7 +1165,7 @@ Framebuffer *OpenGLContext::CreateFramebuffer(const FramebufferDesc &desc) {
 	return fbo;
 }
 
-void OpenGLContext::BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) {
+void OpenGLContext::BindFramebufferAsRenderTarget(DrawFramebuffer *fbo, const RenderPassInfo &rp, const char *tag) {
 	OpenGLFramebuffer *fb = (OpenGLFramebuffer *)fbo;
 	GLRRenderPassAction color = (GLRRenderPassAction)rp.color;
 	GLRRenderPassAction depth = (GLRRenderPassAction)rp.depth;
@@ -1495,72 +1175,72 @@ void OpenGLContext::BindFramebufferAsRenderTarget(Framebuffer *fbo, const Render
 	curRenderTarget_ = fb;
 }
 
-void OpenGLContext::CopyFramebufferImage(Framebuffer *fbsrc, int srcLevel, int srcX, int srcY, int srcZ, Framebuffer *fbdst, int dstLevel, int dstX, int dstY, int dstZ, int width, int height, int depth, Aspect aspects, const char *tag) {
+void OpenGLContext::CopyFramebufferImage(DrawFramebuffer *fbsrc, int srcX, int srcY, DrawFramebuffer *fbdst, int dstX, int dstY, int width, int height, int aspects, const char *tag) {
 	OpenGLFramebuffer *src = (OpenGLFramebuffer *)fbsrc;
 	OpenGLFramebuffer *dst = (OpenGLFramebuffer *)fbdst;
 
 	int glAspect = 0;
-	if (aspects & Aspect::COLOR_BIT) {
+	if (aspects & DRAW_ASPECT_COLOR) {
 		glAspect |= GL_COLOR_BUFFER_BIT;
-	} else if (aspects & (Aspect::STENCIL_BIT | Aspect::DEPTH_BIT)) {
-		if (aspects & Aspect::DEPTH_BIT)
+	} else if (aspects & (DRAW_ASPECT_STENCIL | DRAW_ASPECT_DEPTH)) {
+		if (aspects & DRAW_ASPECT_DEPTH)
 			glAspect |= GL_DEPTH_BUFFER_BIT;
-		if (aspects & Aspect::STENCIL_BIT)
+		if (aspects & DRAW_ASPECT_STENCIL)
 			glAspect |= GL_STENCIL_BUFFER_BIT;
 	}
 	renderManager_.CopyFramebuffer(src->framebuffer_, GLRect2D{ srcX, srcY, width, height }, dst->framebuffer_, GLOffset2D{ dstX, dstY }, glAspect, tag);
 }
 
-bool OpenGLContext::BlitFramebuffer(Framebuffer *fbsrc, int srcX1, int srcY1, int srcX2, int srcY2, Framebuffer *fbdst, int dstX1, int dstY1, int dstX2, int dstY2, Aspect aspects, FBBlitFilter linearFilter, const char *tag) {
+bool OpenGLContext::BlitFramebuffer(DrawFramebuffer *fbsrc, int srcX1, int srcY1, int srcX2, int srcY2, DrawFramebuffer *fbdst, int dstX1, int dstY1, int dstX2, int dstY2, int aspects, FBBlitFilter linearFilter, const char *tag) {
 	OpenGLFramebuffer *src = (OpenGLFramebuffer *)fbsrc;
 	OpenGLFramebuffer *dst = (OpenGLFramebuffer *)fbdst;
 	GLuint aspect = 0;
-	if (aspects & Aspect::COLOR_BIT)
+	if (aspects & DRAW_ASPECT_COLOR)
 		aspect |= GL_COLOR_BUFFER_BIT;
-	if (aspects & Aspect::DEPTH_BIT)
+	if (aspects & DRAW_ASPECT_DEPTH)
 		aspect |= GL_DEPTH_BUFFER_BIT;
-	if (aspects & Aspect::STENCIL_BIT)
+	if (aspects & DRAW_ASPECT_STENCIL)
 		aspect |= GL_STENCIL_BUFFER_BIT;
 
 	renderManager_.BlitFramebuffer(src->framebuffer_, GLRect2D{ srcX1, srcY1, srcX2 - srcX1, srcY2 - srcY1 }, dst->framebuffer_, GLRect2D{ dstX1, dstY1, dstX2 - dstX1, dstY2 - dstY1 }, aspect, linearFilter == FB_BLIT_LINEAR, tag);
 	return true;
 }
 
-void OpenGLContext::BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect aspects, int layer) {
+void OpenGLContext::BindFramebufferAsTexture(DrawFramebuffer *fbo, int binding, int aspects, int layer) {
 	OpenGLFramebuffer *fb = (OpenGLFramebuffer *)fbo;
 
 	GLuint glAspect = 0;
-	if (aspects & Aspect::COLOR_BIT) {
+	if (aspects & DRAW_ASPECT_COLOR) {
 		glAspect |= GL_COLOR_BUFFER_BIT;
 		boundTextures_[binding] = &fb->framebuffer_->color_texture;
 	}
-	if (aspects & Aspect::DEPTH_BIT) {
+	if (aspects & DRAW_ASPECT_DEPTH) {
 		glAspect |= GL_DEPTH_BUFFER_BIT;
 		boundTextures_[binding] = &fb->framebuffer_->z_stencil_texture;
 	}
-	if (aspects & Aspect::STENCIL_BIT) {
+	if (aspects & DRAW_ASPECT_STENCIL) {
 		glAspect |= GL_STENCIL_BUFFER_BIT;
 		boundTextures_[binding] = &fb->framebuffer_->z_stencil_texture;
 	}
 	renderManager_.BindFramebufferAsTexture(fb->framebuffer_, binding, glAspect);
 }
 
-void OpenGLContext::GetFramebufferDimensions(Framebuffer *fbo, int *w, int *h) {
+void OpenGLContext::GetFramebufferDimensions(DrawFramebuffer *fbo, int *w, int *h) {
 	OpenGLFramebuffer *fb = (OpenGLFramebuffer *)fbo;
 	if (fb) {
-		*w = fb->Width();
-		*h = fb->Height();
+		*w = fb->width;
+		*h = fb->height;
 	} else {
-		*w = targetWidth_;
-		*h = targetHeight_;
+		*w = targetWidth;
+		*h = targetHeight;
 	}
 }
 
-uint64_t OpenGLContext::GetNativeObject(NativeObject obj, void *srcObject) {
+uint64_t OpenGLContext::GetNativeObject(DrawNative obj, void *srcObject) {
 	switch (obj) {
-	case NativeObject::RENDER_MANAGER:
+	case DRAW_NATIVE_RENDER_MANAGER:
 		return (uint64_t)(uintptr_t)&renderManager_;
-	case NativeObject::TEXTURE_VIEW:  // Gets the GLRTexture *
+	case DRAW_NATIVE_TEXTURE_VIEW:  // Gets the GLRTexture *
 		return (uint64_t)(((OpenGLTexture *)srcObject)->GetTex());
 	default:
 		return 0;
@@ -1620,5 +1300,3 @@ uint32_t OpenGLContext::GetDataFormatSupport(DataFormat fmt) const {
 		return 0;
 	}
 }
-
-}  // namespace Draw

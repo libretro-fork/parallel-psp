@@ -183,7 +183,7 @@ void ShaderManagerDX9::VSUpdateUniforms(u64 dirtyUniforms) {
 	}
 }
 
-ShaderManagerDX9::ShaderManagerDX9(Draw::DrawContext *draw, LPDIRECT3DDEVICE9 device)
+ShaderManagerDX9::ShaderManagerDX9(DrawContext *draw, LPDIRECT3DDEVICE9 device)
 	: ShaderManagerCommon(draw), device_(device) {
 	InitDevice();
 }
@@ -200,9 +200,9 @@ void ShaderManagerDX9::InitDevice() {
 	shortNormals_ = !(caps.DeclTypes & D3DDTCAPS_SHORT4N);
 }
 
-void ShaderManagerDX9::DeviceRestore(Draw::DrawContext *draw) {
+void ShaderManagerDX9::DeviceRestore(DrawContext *draw) {
 	draw_ = draw;
-	device_ = (LPDIRECT3DDEVICE9)draw->GetNativeObject(Draw::NativeObject::DEVICE);
+	device_ = (LPDIRECT3DDEVICE9)draw_native(draw, DRAW_NATIVE_DEVICE);
 	InitDevice();
 	DirtyLastShader();
 }
@@ -275,7 +275,7 @@ VSShader *ShaderManagerDX9::ApplyShader(bool useHWTransform, u32 vertexType, con
 	FShaderID FSID = 0;
 	if (gstate_c_is_dirty(DIRTY_FRAGMENTSHADER_STATE)) {
 		gstate_c_clean(DIRTY_FRAGMENTSHADER_STATE);
-		FSID = ComputeFragmentShaderID(&pipelineState, draw_->GetBugs(), clipInfoFlags);
+		FSID = ComputeFragmentShaderID(&pipelineState, draw_->bugs, clipInfoFlags);
 	} else {
 		FSID = lastFSID_;
 	}

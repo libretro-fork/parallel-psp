@@ -36,11 +36,11 @@ class FramebufferManagerDX9;
 // Handles transform, lighting and drawing.
 class DrawEngineDX9 : public DrawEngineCommon {
 public:
-	DrawEngineDX9(Draw::DrawContext *draw);
+	DrawEngineDX9(DrawContext *draw);
 	~DrawEngineDX9();
 
 	void DeviceLost() override;
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 
 	void SetShaderManager(ShaderManagerDX9 *shaderManager) {
 		shaderManager_ = shaderManager;
@@ -64,7 +64,7 @@ public:
 	}
 
 private:
-	void Invalidate(InvalidationCallbackFlags flags);
+	void Invalidate(int flags);
 
 	bool Submit(D3DPRIMITIVETYPE prim, const void *vertices, int vertexCount, int stride, const u16 *indices, int indexCount);
 	void ApplyDrawState(int prim);
@@ -81,7 +81,7 @@ private:
 	unsigned vertexCapacity_ = 0;
 	unsigned indexCapacity_ = 0;
 	LPDIRECT3DDEVICE9 device_ = nullptr;
-	Draw::DrawContext *draw_;
+	DrawContext *draw_;
 	DWORD declTypes_ = 0;  // D3DDTCAPS_*
 
 	DenseHashMap<u32, Microsoft::WRL::ComPtr<IDirect3DVertexDeclaration9>> vertexDeclMap_;

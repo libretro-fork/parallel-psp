@@ -23,7 +23,7 @@
 #include "GPU/Common/PresentationCommon.h"
 #include "GPU/GLES/FramebufferManagerGLES.h"
 
-FramebufferManagerGLES::FramebufferManagerGLES(Draw::DrawContext *draw) :
+FramebufferManagerGLES::FramebufferManagerGLES(DrawContext *draw) :
 	FramebufferManagerCommon(draw)
 {
 	needBackBufferYSwap_ = true;
@@ -33,9 +33,9 @@ void FramebufferManagerGLES::UpdateDownloadTempBuffer(VirtualFramebuffer *nvfb) 
 
 	// Discard the previous contents of this buffer where possible.
 	if (gl_extensions.GLES3) {
-		draw_->BindFramebufferAsRenderTarget(nvfb->fbo, { Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE }, "UpdateDownloadTempBuffer");
+		draw_bind_target(draw_, nvfb->fbo, DRAW_LOAD_DONT_CARE, DRAW_LOAD_DONT_CARE, DRAW_LOAD_DONT_CARE, "UpdateDownloadTempBuffer");
 	} else if (gl_extensions.IsGLES) {
-		draw_->BindFramebufferAsRenderTarget(nvfb->fbo, { Draw::RPAction::CLEAR, Draw::RPAction::CLEAR, Draw::RPAction::CLEAR }, "UpdateDownloadTempBuffer");
+		draw_bind_target(draw_, nvfb->fbo, DRAW_LOAD_CLEAR, DRAW_LOAD_CLEAR, DRAW_LOAD_CLEAR, "UpdateDownloadTempBuffer");
 		gstate_c_dirty(DIRTY_BLEND_STATE);
 	}
 }
@@ -43,7 +43,7 @@ void FramebufferManagerGLES::UpdateDownloadTempBuffer(VirtualFramebuffer *nvfb) 
 void FramebufferManagerGLES::NotifyDisplayResized() {
 	FramebufferManagerCommon::NotifyDisplayResized();
 
-	GLRenderManager *render = (GLRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+	GLRenderManager *render = (GLRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
 	render->Resize(g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight);
 }
 

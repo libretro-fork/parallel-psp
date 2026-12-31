@@ -43,7 +43,7 @@ struct DecVtxFormat;
 // Handles transform, lighting and drawing.
 class DrawEngineGLES : public DrawEngineCommon {
 public:
-	DrawEngineGLES(Draw::DrawContext *draw);
+	DrawEngineGLES(DrawContext *draw);
 	~DrawEngineGLES();
 
 	void SetShaderManager(ShaderManagerGLES *shaderManager) {
@@ -60,7 +60,7 @@ public:
 	}
 
 	void DeviceLost() override;
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 
 	void BeginFrame() override;
 	void EndFrame();
@@ -74,7 +74,7 @@ public:
 	void ClearInputLayoutMap();
 
 private:
-	void Invalidate(InvalidationCallbackFlags flags);
+	void Invalidate(int flags);
 
 	void InitDeviceObjects();
 	void DestroyDeviceObjects();
@@ -100,7 +100,7 @@ private:
 	TextureCacheGLES *textureCache_ = nullptr;
 	FramebufferManagerGLES *framebufferManager_ = nullptr;
 	FragmentTestCacheGLES *fragmentTestCache_ = nullptr;
-	Draw::DrawContext *draw_;
+	DrawContext *draw_;
 
 	// Need to preserve the scissor for use when clearing.
 	ViewportAndScissor vpAndScissor_{};

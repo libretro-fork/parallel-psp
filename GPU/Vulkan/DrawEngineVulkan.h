@@ -67,7 +67,7 @@ class VulkanRenderManager;
 // Handles transform, lighting and drawing.
 class DrawEngineVulkan : public DrawEngineCommon {
 public:
-	DrawEngineVulkan(Draw::DrawContext *draw);
+	DrawEngineVulkan(DrawContext *draw);
 	~DrawEngineVulkan();
 
 	// We reference feature flags, so this is called after construction.
@@ -87,7 +87,7 @@ public:
 	}
 
 	void DeviceLost() override;
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 
 	void Flush() override;
 
@@ -124,7 +124,7 @@ public:
 	}
 
 private:
-	void Invalidate(InvalidationCallbackFlags flags);
+	void Invalidate(int flags);
 
 	void ApplyDrawStateLate(VulkanRenderManager *renderManager, bool applyStencilRef, uint8_t stencilRef, bool useBlendConstant);
 	void ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManager, ShaderManagerVulkan *shaderManager, int prim, VulkanPipelineRasterStateKey &key, VulkanDynamicState &dynState);
@@ -136,7 +136,7 @@ private:
 
 	NO_INLINE void ResetAfterSkippedDraw();
 
-	Draw::DrawContext *draw_;
+	DrawContext *draw_;
 
 	// We use a shared descriptor set layouts for all PSP draws.
 	VKRPipelineLayout *pipelineLayout_ = nullptr;
@@ -171,7 +171,7 @@ private:
 
 	// The temporal upscaler's pass: made with the device when the frontend has an upscaler.
 	MotionPassVulkan *motionPass_ = nullptr;
-	void DrawMotionVectors(Draw::Framebuffer *fbo, const struct tu_frame &frame) override;
+	void DrawMotionVectors(DrawFramebuffer *fbo, const struct tu_frame &frame) override;
 	void RecordMotion(bool hardware, const void *positions, u32 stride, u32 vertexCount, const u16 *inds, u32 indexCount);
 
 	// Other

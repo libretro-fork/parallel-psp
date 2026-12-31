@@ -20,22 +20,20 @@
 #include "GPU/Common/DirtyFlags.h"
 #include "GPU/Common/ShaderBindings.h"
 
-namespace Draw {
-	class DrawContext;
-}
+struct DrawContext;
 
 class ShaderManagerCommon {
 public:
 	ShaderManagerCommon(const ShaderManagerCommon &) = delete;
 	ShaderManagerCommon &operator=(const ShaderManagerCommon &) = delete;
-	ShaderManagerCommon(Draw::DrawContext *draw) : draw_(draw) {}
+	ShaderManagerCommon(DrawContext *draw) : draw_(draw) {}
 	virtual ~ShaderManagerCommon() {}
 
 	virtual void ClearShaders() = 0;
 
 	virtual void DeviceLost() = 0;
-	virtual void DeviceRestore(Draw::DrawContext *draw) = 0;   // must set draw_ to draw
+	virtual void DeviceRestore(DrawContext *draw) = 0;   // must set draw_ to draw
 
 protected:
-	Draw::DrawContext *draw_ = nullptr;
+	DrawContext *draw_ = nullptr;
 };

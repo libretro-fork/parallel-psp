@@ -15,7 +15,7 @@
 #define VLOG(...)
 #endif
 
-GLRTexture::GLRTexture(const Draw::DeviceCaps &caps, int width, int height, int depth, int numMips) {
+GLRTexture::GLRTexture(const DeviceCaps &caps, int width, int height, int depth, int numMips) {
 	w = width;
 	h = height;
 	d = depth;
@@ -87,7 +87,7 @@ GLRenderManager::~GLRenderManager() {
 	deleter_.Perform(this, skipGLCalls_);
 }
 
-void GLRenderManager::ThreadStart(Draw::DrawContext *draw) {
+void GLRenderManager::ThreadStart(DrawContext *draw) {
 	INFO_LOG(Log::G3D, "GLRenderManager::ThreadStart begin");
 
 	queueRunner_.CreateDeviceObjects();
@@ -103,7 +103,7 @@ void GLRenderManager::ThreadStart(Draw::DrawContext *draw) {
 	}
 
 	// Don't save draw, we don't want any thread safety confusion.
-	bool mapBuffers = (draw->GetBugs() & GPU_BUG_ANY_MAP_BUFFER_RANGE_SLOW);
+	bool mapBuffers = (draw->bugs & GPU_BUG_ANY_MAP_BUFFER_RANGE_SLOW);
 	bool hasBufferStorage = gl_extensions.ARB_buffer_storage || gl_extensions.EXT_buffer_storage;
 	if (!gl_version_at_least(3, 0) && gl_extensions.IsGLES && !hasBufferStorage) {
 		// Force disable if it wouldn't work anyway.
@@ -299,7 +299,7 @@ void GLRenderManager::BindFramebufferAsRenderTarget(GLRFramebuffer *fb, GLRRende
 	}
 
 	if (invalidationCallback_) {
-		invalidationCallback_(InvalidationCallbackFlags::RENDER_PASS_STATE);
+		invalidationCallback_(invalidationUser_, INVALIDATE_RENDER_PASS_STATE);
 	}
 }
 
@@ -346,14 +346,14 @@ void GLRenderManager::BlitFramebuffer(GLRFramebuffer *src, GLRect2D srcRect, GLR
 	steps_.push_back(step);
 }
 
-bool GLRenderManager::CopyFramebufferToMemory(GLRFramebuffer *src, int aspectBits, int x, int y, int w, int h, DataFormat destFormat, uint8_t *pixels, int pixelStride, Draw::ReadbackMode mode, const char *tag) {
+bool GLRenderManager::CopyFramebufferToMemory(GLRFramebuffer *src, int aspectBits, int x, int y, int w, int h, DataFormat destFormat, uint8_t *pixels, int pixelStride, DrawReadback mode, const char *tag) {
 
 	GLRStep *step = NewStep(GLRStepType::READBACK);
 	step->readback.src = src;
 	step->readback.srcRect = { x, y, w, h };
 	step->readback.aspectMask = aspectBits;
 	step->readback.dstFormat = destFormat;
-	const bool allowDelayed = mode == Draw::ReadbackMode::OLD_DATA_OK && src && aspectBits == GL_COLOR_BUFFER_BIT &&
+	const bool allowDelayed = mode == DRAW_READBACK_OLD_DATA_OK && src && aspectBits == GL_COLOR_BUFFER_BIT &&
 		(gl_extensions.GLES3 || (!gl_extensions.IsGLES && gl_version_at_least(3, 2)));
 	GLDelayedReadback *delayed = nullptr;
 	bool cached = false;

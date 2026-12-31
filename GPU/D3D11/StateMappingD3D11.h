@@ -68,6 +68,6 @@ struct D3D11DynamicState {
 	uint32_t blendColor;
 	bool useStencil;
 	uint8_t stencilRef;
-	Draw::Viewport viewport;
+	DrawViewport viewport;
 	D3D11_RECT scissor;
 };

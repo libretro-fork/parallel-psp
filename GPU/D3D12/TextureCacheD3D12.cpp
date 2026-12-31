@@ -43,9 +43,9 @@ static unsigned ToDXGI(DataFormat fmt) {
 	}
 }
 
-TextureCacheD3D12::TextureCacheD3D12(Draw::DrawContext *draw, Draw2D *draw2D)
+TextureCacheD3D12::TextureCacheD3D12(DrawContext *draw, draw2d_t *draw2D)
 	: TextureCacheCommon(draw, draw2D), samplers_(16) {
-	device_ = (pd3d12_t *)draw->GetNativeObject(Draw::NativeObject::DEVICE_EX);
+	device_ = (pd3d12_t *)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 }
 
 TextureCacheD3D12::~TextureCacheD3D12() {
@@ -61,8 +61,8 @@ void TextureCacheD3D12::DeviceLost() {
 	device_ = nullptr;
 }
 
-void TextureCacheD3D12::DeviceRestore(Draw::DrawContext *draw) {
-	device_ = (pd3d12_t *)draw->GetNativeObject(Draw::NativeObject::DEVICE_EX);
+void TextureCacheD3D12::DeviceRestore(DrawContext *draw) {
+	device_ = (pd3d12_t *)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 	TextureCacheCommon::DeviceRestore(draw);
 }
 
@@ -100,11 +100,11 @@ void TextureCacheD3D12::Unbind() {
 }
 
 void TextureCacheD3D12::BoundFramebufferTexture() {
-	texture_ = (pd3d12_texture_t *)draw_->GetNativeObject(Draw::NativeObject::BOUND_TEXTURE0_IMAGEVIEW);
+	texture_ = (pd3d12_texture_t *)draw_native(draw_, DRAW_NATIVE_BOUND_TEXTURE0_IMAGEVIEW);
 }
 
-void TextureCacheD3D12::BindAsClutTexture(Draw::Texture *tex, bool smooth) {
-	drawEngine_->SetDepalTexture((pd3d12_texture_t *)draw_->GetNativeObject(Draw::NativeObject::TEXTURE_VIEW, tex), smooth);
+void TextureCacheD3D12::BindAsClutTexture(DrawTexture *tex, bool smooth) {
+	drawEngine_->SetDepalTexture((pd3d12_texture_t *)draw_native_of(draw_, DRAW_NATIVE_TEXTURE_VIEW, tex), smooth);
 }
 
 void TextureCacheD3D12::ApplySamplerByKey(const SamplerCacheKey &key) {

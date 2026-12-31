@@ -63,7 +63,7 @@ public:
 	}
 
 	void DeviceLost() override {}
-	void DeviceRestore(Draw::DrawContext *draw) override {}
+	void DeviceRestore(DrawContext *draw) override {}
 
 	void Flush() override {
 		transform_unit_flush(transformUnit);
@@ -483,7 +483,7 @@ const SoftwareCommandTableEntry softgpuCommandTable[] = {
 	{ GE_CMD_NOP_FF },
 };
 
-SoftGPU::SoftGPU(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
+SoftGPU::SoftGPU(GraphicsContext *gfxCtx, DrawContext *draw)
 	: GPUCommon(gfxCtx, draw)
 {
 	fb.data = GetPointerWriteOrException(0x44000000); // TODO: correct default address?
@@ -534,9 +534,10 @@ SoftGPU::SoftGPU(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 	flushOnParams_ = false;
 
 	if (gfxCtx && draw) {
-		presentation_ = new PresentationCommon(draw_);
-		presentation_->UpdateDisplaySize(g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight);
-		presentation_->UpdateRenderSize(g_CoreParameter.renderWidth, g_CoreParameter.renderHeight);
+		presentation_ = (presentation_t *)calloc(1, sizeof(presentation_t));
+		presentation_set_device(presentation_, draw_);
+		presentation_->width = g_CoreParameter.pixelWidth;
+		presentation_->height = g_CoreParameter.pixelHeight;
 	}
 
 	NotifyConfigChanged();
@@ -546,27 +547,24 @@ SoftGPU::SoftGPU(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 
 void SoftGPU::DeviceLost() {
 	if (presentation_)
-		presentation_->DeviceLost();
+		presentation_set_device(presentation_, nullptr);
 	draw_ = nullptr;
-	if (fbTex) {
-		fbTex->Release();
-		fbTex = nullptr;
-	}
+	draw_drop(fbTex);
 }
 
-void SoftGPU::DeviceRestore(Draw::DrawContext *draw) {
+void SoftGPU::DeviceRestore(DrawContext *draw) {
 	draw_ = draw;
 	if (presentation_)
-		presentation_->DeviceRestore(draw_);
+		presentation_set_device(presentation_, draw_);
 }
 
 SoftGPU::~SoftGPU() {
-	if (fbTex) {
-		fbTex->Release();
-		fbTex = nullptr;
-	}
+	draw_drop(fbTex);
 
-	delete presentation_;
+	if (presentation_) {
+		presentation_set_device(presentation_, nullptr);
+		free(presentation_);
+	}
 	delete drawEngine_;
 
 	sampler_jit_free();
@@ -636,39 +634,34 @@ static void WriteDarkStalkersDisplay(u8 *out, size_t pitch, int firstRow, int ro
 	}
 }
 
-void SoftGPU::ConvertTextureDescFrom16(Draw::TextureDesc &desc, int srcwidth, int srcheight, const uint16_t *overrideData) {
-	// TODO: This should probably be converted in a shader instead..
-	fbTexBuffer_.resize(srcwidth * srcheight);
-	const uint16_t *displayBuffer = overrideData;
-	if (!displayBuffer)
-		displayBuffer = (const uint16_t *)GetPointerOrException(displayFramebuf_);
+struct DisplayPicture {
+	int stride;
+	GEBufferFormat format;
+};
 
-	for (int y = 0; y < srcheight; ++y) {
-		u32 *buf_line = &fbTexBuffer_[y * srcwidth];
-		const u16 *fb_line = &displayBuffer[y * displayStride_];
-
-		switch (displayFormat_) {
+// Right into where the texture goes.
+// TODO: This should probably be converted in a shader instead..
+static bool ConvertDisplayPicture(void *user, u8 *dest, const u8 *data, u32 w, u32 h, u32 d, u32 byteStride, u32 sliceByteStride) {
+	const DisplayPicture *picture = (const DisplayPicture *)user;
+	for (u32 y = 0; y < h; ++y) {
+		u32 *line = (u32 *)(dest + y * byteStride);
+		const u16 *source = (const u16 *)data + y * picture->stride;
+		switch (picture->format) {
 		case GE_FORMAT_565:
-			ConvertRGB565ToRGBA8888(buf_line, fb_line, srcwidth);
+			ConvertRGB565ToRGBA8888(line, source, w);
 			break;
-
 		case GE_FORMAT_5551:
-			ConvertRGBA5551ToRGBA8888(buf_line, fb_line, srcwidth);
+			ConvertRGBA5551ToRGBA8888(line, source, w);
 			break;
-
 		case GE_FORMAT_4444:
-			ConvertRGBA4444ToRGBA8888(buf_line, fb_line, srcwidth);
+			ConvertRGBA4444ToRGBA8888(line, source, w);
 			break;
-
 		default:
-			ERROR_LOG(Log::G3D, "Software: Unexpected framebuffer format: %d", displayFormat_);
+			memset(line, 0, w * 4);
 			break;
 		}
 	}
-
-	desc.width = srcwidth;
-	desc.height = srcheight;
-	desc.initData.push_back((uint8_t *)fbTexBuffer_.data());
+	return true;
 }
 
 // Copies RGBA8 data from RAM to the currently bound render target.
@@ -680,10 +673,7 @@ void SoftGPU::CopyToCurrentFboFromDisplayRam(int srcwidth, int srcheight) {
 	float v0 = 0.0f;
 	float v1 = 1.0f;
 
-	if (fbTex) {
-		fbTex->Release();
-		fbTex = nullptr;
-	}
+	draw_drop(fbTex);
 
 	// For accuracy, try to handle 0 stride - sometimes used.
 	if (displayStride_ == 0) {
@@ -693,89 +683,102 @@ void SoftGPU::CopyToCurrentFboFromDisplayRam(int srcwidth, int srcheight) {
 		u1 = (float)srcwidth / displayStride_;
 	}
 
-	Draw::TextureDesc desc{};
-	desc.type = Draw::TextureType::LINEAR2D;
+	TextureDesc desc{};
+	desc.type = DRAW_TEX_LINEAR2D;
 	desc.format = DATA_FORMAT_R8G8B8A8_UNORM;
 	desc.depth = 1;
 	desc.mipLevels = 1;
 	desc.tag = "SoftGPU";
 	bool hasImage = true;
+	const u8 *data = nullptr;
+	DisplayPicture picture = { (int)displayStride_, displayFormat_ };
 
-	OutputFlags outputFlags = OutputFlags::LINEAR;
+	int outputFlags = 0;
 
 	if (DarkStalkersStretchActive(displayFormat_)) {
-		const u8 *data = GetPointerWriteOrException(DS_SOURCE_ADDR);
+		data = GetPointerWriteOrException(DS_SOURCE_ADDR);
 		bool fillDesc = true;
-		if (draw_->GetDataFormatSupport(DATA_FORMAT_A1B5G5R5_UNORM_PACK16) & Draw::FMT_TEXTURE) {
+		if (draw_format_support(draw_, DATA_FORMAT_A1B5G5R5_UNORM_PACK16) & FMT_TEXTURE) {
 			// The perfect one.
 			desc.format = DATA_FORMAT_A1B5G5R5_UNORM_PACK16;
-		} else if ((draw_->GetDataFormatSupport(DATA_FORMAT_A1R5G5B5_UNORM_PACK16) & Draw::FMT_TEXTURE)) {
+		} else if ((draw_format_support(draw_, DATA_FORMAT_A1R5G5B5_UNORM_PACK16) & FMT_TEXTURE)) {
 			// RB swapped, compensate with a shader.
 			desc.format = DATA_FORMAT_A1R5G5B5_UNORM_PACK16;
-			outputFlags |= OutputFlags::RB_SWIZZLE;
+			outputFlags |= PRESENT_RB_SWIZZLE;
 		} else {
-			ConvertTextureDescFrom16(desc, srcwidth, srcheight, (const uint16_t *)data);
+			desc.width = srcwidth;
+			desc.height = srcheight;
+			desc.initDataCallback = ConvertDisplayPicture;
 			fillDesc = false;
 		}
 		if (fillDesc) {
 			desc.width = displayStride_ == 0 ? srcwidth : displayStride_;
 			desc.height = srcheight;
-			desc.initData.push_back(data);
 		}
 		u0 = 64.5f / (float)desc.width;
 		u1 = 447.5f / (float)desc.width;
 		v0 = 16.0f / (float)desc.height;
 		v1 = 240.0f / (float)desc.height;
 		if (g_DarkStalkerStretch == DS_STRETCH_NORMAL) {
-			outputFlags |= OutputFlags::PILLARBOX;
+			outputFlags |= PRESENT_PILLARBOX;
 		}
 	} else if (!IsValidAddress(displayFramebuf_) || srcwidth == 0 || srcheight == 0) {
 		hasImage = false;
 		u1 = 1.0f;
 	} else if (displayFormat_ == GE_FORMAT_8888) {
-		const u8 *data = GetPointerOrException(displayFramebuf_);
+		data = GetPointerOrException(displayFramebuf_);
 		desc.width = displayStride_ == 0 ? srcwidth : displayStride_;
 		desc.height = srcheight;
-		desc.initData.push_back(data);
 		desc.format = DATA_FORMAT_R8G8B8A8_UNORM;
 	} else if (displayFormat_ == GE_FORMAT_5551) {
-		const u8 *data = GetPointerOrException(displayFramebuf_);
+		data = GetPointerOrException(displayFramebuf_);
 		bool fillDesc = true;
-		if (draw_->GetDataFormatSupport(DATA_FORMAT_A1B5G5R5_UNORM_PACK16) & Draw::FMT_TEXTURE) {
+		if (draw_format_support(draw_, DATA_FORMAT_A1B5G5R5_UNORM_PACK16) & FMT_TEXTURE) {
 			// The perfect one.
 			desc.format = DATA_FORMAT_A1B5G5R5_UNORM_PACK16;
-		} else if ((draw_->GetDataFormatSupport(DATA_FORMAT_A1R5G5B5_UNORM_PACK16) & Draw::FMT_TEXTURE)) {
+		} else if ((draw_format_support(draw_, DATA_FORMAT_A1R5G5B5_UNORM_PACK16) & FMT_TEXTURE)) {
 			// RB swapped, compensate with a shader.
 			desc.format = DATA_FORMAT_A1R5G5B5_UNORM_PACK16;
-			outputFlags |= OutputFlags::RB_SWIZZLE;
+			outputFlags |= PRESENT_RB_SWIZZLE;
 		} else {
-			ConvertTextureDescFrom16(desc, srcwidth, srcheight);
+			desc.width = srcwidth;
+			desc.height = srcheight;
+			desc.initDataCallback = ConvertDisplayPicture;
 			u1 = 1.0f;
 			fillDesc = false;
 		}
 		if (fillDesc) {
 			desc.width = displayStride_ == 0 ? srcwidth : displayStride_;
 			desc.height = srcheight;
-			desc.initData.push_back(data);
 		}
 	} else {
-		ConvertTextureDescFrom16(desc, srcwidth, srcheight);
+		data = GetPointerOrException(displayFramebuf_);
+		desc.width = srcwidth;
+		desc.height = srcheight;
+		desc.initDataCallback = ConvertDisplayPicture;
 		u1 = 1.0f;
 	}
 	if (!hasImage) {
-		presentation_->SourceBlank();
-		presentation_->NotifyPresent();
+		presentation_source_blank(presentation_);
+		presentation_->presented = true;
 		return;
 	}
 
-	fbTex = draw_->CreateTexture(desc);
+	desc.initDataUser = &picture;
+	desc.initData = &data;
+	desc.numInitData = 1;
+	fbTex = draw_create_texture(draw_, &desc);
 
 	if (g_Config.iGPUBackend == GPU_BACKEND_OPENGL) {
-		outputFlags |= OutputFlags::BACKBUFFER_FLIPPED;
+		outputFlags |= PRESENT_FLIPPED;
 	}
 
-	presentation_->SourceTexture(fbTex, desc.width, desc.height);
-	presentation_->PrepareOutput(outputFlags, u0, v0, u1, v1);
+	if (!fbTex) {
+		presentation_source_blank(presentation_);
+		return;
+	}
+	presentation_source_texture(presentation_, fbTex);
+	presentation_prepare(presentation_, outputFlags, u0, v0, u1, v1);
 }
 
 void SoftGPU::PrepareCopyDisplayToOutput() {
@@ -785,19 +788,19 @@ void SoftGPU::PrepareCopyDisplayToOutput() {
 }
 
 void SoftGPU::CopyDisplayToOutput() {
-	presentation_->CopyToOutput();
+	presentation_copy_to_output(presentation_);
 	MarkDirty(displayFramebuf_, displayStride_, 272, displayFormat_, SoftGPUVRAMDirty::CLEAR);
 }
 
 void SoftGPU::BeginHostFrame() {
 	GPUCommon::BeginHostFrame();
 	if (presentation_) {
-		presentation_->BeginFrame();
+		presentation_->presented = false;
 	}
 }
 
 bool SoftGPU::PresentedThisFrame() const {
-	return presentation_ ? presentation_->PresentedThisFrame() : false;
+	return presentation_ ? presentation_->presented : false;
 }
 
 void SoftGPU::MarkDirty(uint32_t addr, uint32_t stride, uint32_t height, GEBufferFormat fmt, SoftGPUVRAMDirty value) {
@@ -869,8 +872,8 @@ void SoftGPU::NotifyDisplayResized() {
 
 void SoftGPU::CheckDisplayResized() {
 	if (displayResized_ && presentation_) {
-		presentation_->UpdateDisplaySize(g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight);
-		presentation_->UpdateRenderSize(g_CoreParameter.renderWidth, g_CoreParameter.renderHeight);
+		presentation_->width = g_CoreParameter.pixelWidth;
+		presentation_->height = g_CoreParameter.pixelHeight;
 		displayResized_ = false;
 	}
 }

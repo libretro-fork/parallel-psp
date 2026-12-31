@@ -19,10 +19,10 @@
 
 static constexpr size_t CODE_BUFFER_SIZE = 32768;
 
-ShaderManagerD3D12::ShaderManagerD3D12(Draw::DrawContext *draw)
+ShaderManagerD3D12::ShaderManagerD3D12(DrawContext *draw)
 	: ShaderManagerCommon(draw), fsCache_(16), vsCache_(16) {
 	shader_language_init(&compat_, GLSL_VULKAN);
-	device_ = (pd3d12 *)draw->GetNativeObject(Draw::NativeObject::DEVICE_EX);
+	device_ = (pd3d12 *)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 	codeBuffer_ = new char[CODE_BUFFER_SIZE];
 	base_ = (UB_VS_FS_Base *)AllocateAlignedMemory(sizeof(UB_VS_FS_Base), 16);
 	lights_ = (UB_VS_Lights *)AllocateAlignedMemory(sizeof(UB_VS_Lights), 16);
@@ -43,9 +43,9 @@ void ShaderManagerD3D12::DeviceLost() {
 	device_ = nullptr;
 }
 
-void ShaderManagerD3D12::DeviceRestore(Draw::DrawContext *draw) {
+void ShaderManagerD3D12::DeviceRestore(DrawContext *draw) {
 	draw_ = draw;
-	device_ = (pd3d12 *)draw->GetNativeObject(Draw::NativeObject::DEVICE_EX);
+	device_ = (pd3d12 *)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 }
 
 void ShaderManagerD3D12::Clear() {
@@ -126,7 +126,7 @@ const D3D12GameShader *ShaderManagerD3D12::GetVertexShaderFromID(VShaderID id) {
 	uint64_t uniformMask = 0;
 	uint32_t attributeMask = 0;
 	uint32_t flags = 0;
-	const char *error = GenerateVertexShader(id, codeBuffer_, &compat_, draw_->GetBugs(), &attributeMask, &uniformMask, &flags, true);
+	const char *error = GenerateVertexShader(id, codeBuffer_, &compat_, draw_->bugs, &attributeMask, &uniformMask, &flags, true);
 	if (!error) {
 		vs = Lookup(D3D12_BANK_STAGE_VERTEX, "vertex", id);
 	} else {
@@ -143,7 +143,7 @@ const D3D12GameShader *ShaderManagerD3D12::GetFragmentShaderFromID(FShaderID id)
 		return fs;
 	uint64_t uniformMask = 0;
 	uint32_t flags = 0;
-	const char *error = GenerateFragmentShader(id, codeBuffer_, &compat_, draw_->GetBugs(), &uniformMask, &flags, true);
+	const char *error = GenerateFragmentShader(id, codeBuffer_, &compat_, draw_->bugs, &uniformMask, &flags, true);
 	if (!error) {
 		fs = Lookup(D3D12_BANK_STAGE_PIXEL, "fragment", id);
 	} else {
@@ -162,7 +162,7 @@ void ShaderManagerD3D12::GetShaderIDs(int prim, u32 vertexType, VShaderID *vshad
 	*vshader = lastVSID_;
 	if (gstate_c_is_dirty(DIRTY_FRAGMENTSHADER_STATE)) {
 		gstate_c_clean(DIRTY_FRAGMENTSHADER_STATE);
-		lastFSID_ = ComputeFragmentShaderID(&pipelineState, draw_->GetBugs(), clipInfoFlags);
+		lastFSID_ = ComputeFragmentShaderID(&pipelineState, draw_->bugs, clipInfoFlags);
 	}
 	*fshader = lastFSID_;
 }

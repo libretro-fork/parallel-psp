@@ -38,7 +38,7 @@
 #include "GPU/GLES/TextureCacheGLES.h"
 
 
-GPU_GLES::GPU_GLES(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
+GPU_GLES::GPU_GLES(GraphicsContext *gfxCtx, DrawContext *draw)
 	: GPUCommonHW(gfxCtx, draw), drawEngine_(draw), fragmentTestCache_(draw) {
 	gstate_c_set_use_flags(CheckGPUFeatures());
 
@@ -115,7 +115,7 @@ u32 GPU_GLES::CheckGPUFeatures() const {
 
 	features |= GPU_USE_16BIT_FORMATS;
 
-	if (!draw_->GetShaderLanguageDesc().bitwiseOps) {
+	if (!draw_->shaderLanguageDesc.bitwiseOps) {
 		features |= GPU_USE_FRAGMENT_TEST_CACHE;
 	}
 
@@ -125,7 +125,7 @@ u32 GPU_GLES::CheckGPUFeatures() const {
 
 	features = CheckGPUFeaturesLate(features);
 
-	if ((draw_->GetBugs() & GPU_BUG_ADRENO_RESOURCE_DEADLOCK)) {
+	if ((draw_->bugs & GPU_BUG_ADRENO_RESOURCE_DEADLOCK)) {
 		if (psp_compat_flags()->OldAdrenoPixelDepthRoundingGL) {
 			features |= GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT;
 		}
@@ -159,7 +159,7 @@ void GPU_GLES::DeviceLost() {
 	GPUCommonHW::DeviceLost();
 }
 
-void GPU_GLES::DeviceRestore(Draw::DrawContext *draw) {
+void GPU_GLES::DeviceRestore(DrawContext *draw) {
 	GPUCommonHW::DeviceRestore(draw);
 
 	fragmentTestCache_.DeviceRestore(draw_);

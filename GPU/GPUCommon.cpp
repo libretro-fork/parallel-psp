@@ -34,7 +34,7 @@ void GPUCommon::Flush() {
 	drawEngineCommon_->Flush();
 }
 
-GPUCommon::GPUCommon(GraphicsContext *gfxCtx, Draw::DrawContext *draw) :
+GPUCommon::GPUCommon(GraphicsContext *gfxCtx, DrawContext *draw) :
 	gfxCtx_(gfxCtx),
 	draw_(draw)
 {
@@ -70,7 +70,7 @@ void GPUCommon::BeginHostFrame() {
 void GPUCommon::EndHostFrame() {
 	// Probably not necessary.
 	if (draw_) {
-		draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
+		draw_invalidate(draw_);
 	}
 }
 
@@ -1990,7 +1990,7 @@ bool GPUCommon::PerformWriteColorFromMemory(u32 dest, int size) {
 	return false;
 }
 
-bool GPUCommon::WriteVideoTexture(u32 address, int stride, int width, int height, Draw::Texture *texture) {
+bool GPUCommon::WriteVideoTexture(u32 address, int stride, int width, int height, DrawTexture *texture) {
 	if (!framebufferManager_ || !framebufferManager_->WriteVideoTexture(address, stride, width, height, texture))
 		return false;
 	static bool reported = false;
@@ -2337,49 +2337,49 @@ int gpu_flip_count() {
 }
 
 bool gpu_video_supported() {
-	Draw::DrawContext *draw = gpu ? gpu->GetVideoDrawContext() : nullptr;
-	return draw && draw->SupportsVideoImport();
+	DrawContext *draw = gpu ? gpu->GetVideoDrawContext() : nullptr;
+	return draw && draw_video_import_supported(draw);
 }
 
 gpu_video_t *gpu_video_import(const video_hw_frame *frame) {
-	return (gpu_video_t *)gpu->GetVideoDrawContext()->ImportVideoFrame(*frame);
+	return (gpu_video_t *)draw_video_import_frame(gpu->GetVideoDrawContext(), frame);
 }
 
 void gpu_video_add_ref(gpu_video_t *video) {
-	((Draw::Texture *)video)->AddRef();
+	draw_addref((DrawTexture *)video);
 }
 
 void gpu_video_release(gpu_video_t *video) {
-	((Draw::Texture *)video)->Release();
+	draw_release((DrawTexture *)video);
 }
 
 bool gpu_video_read(gpu_video_t *video, u8 *pixels, int stride) {
-	Draw::DrawContext *draw = gpu ? gpu->GetDrawContext() : nullptr;
-	return draw && draw->ReadVideoTexture((Draw::Texture *)video, pixels, stride);
+	DrawContext *draw = gpu ? gpu->GetDrawContext() : nullptr;
+	return draw && draw_video_read(draw, (DrawTexture *)video, pixels, stride);
 }
 
 bool gpu_video_read_planes(gpu_video_t *video, u8 *pixels, int stride) {
-	Draw::DrawContext *draw = gpu ? gpu->GetDrawContext() : nullptr;
+	DrawContext *draw = gpu ? gpu->GetDrawContext() : nullptr;
 	if (!draw)
 		return false;
-	const bool temporaryFrame = draw->BeginVideoMemoryAccess();
-	const bool copied = draw->ReadVideoPlanes((Draw::Texture *)video, pixels, stride);
-	draw->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
+	const bool temporaryFrame = draw_video_begin_access(draw);
+	const bool copied = draw_video_read_planes(draw, (DrawTexture *)video, pixels, stride);
+	draw_invalidate(draw);
 	gpu->GetFramebufferManagerCommon()->RebindFramebuffer("Tiled video CPU access");
 	gstate_c_dirty(DIRTY_ALL_RENDER_STATE);
-	draw->EndVideoMemoryAccess(temporaryFrame);
+	draw_video_end_access(draw, temporaryFrame);
 	if (copied)
 		++gpuStats.perFrame.numVideoReadbacks;
 	return copied;
 }
 
 bool gpu_video_write(gpu_video_t *video, u32 address, int stride, int width, int height) {
-	return gpu && gpu->WriteVideoTexture(address, stride, width, height, (Draw::Texture *)video);
+	return gpu && gpu->WriteVideoTexture(address, stride, width, height, (DrawTexture *)video);
 }
 
 bool gpu_video_close_decoder(void (*close)(void *), void *decoder) {
-	Draw::DrawContext *draw = gpu ? gpu->GetDrawContext() : nullptr;
-	return draw && draw->DeferVideoDecoderClose(close, decoder);
+	DrawContext *draw = gpu ? gpu->GetDrawContext() : nullptr;
+	return draw && draw_video_defer_close(draw, close, decoder);
 }
 
 void gpu_process_lists() {

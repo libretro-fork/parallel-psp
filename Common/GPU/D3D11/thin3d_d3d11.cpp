@@ -1,6 +1,6 @@
 #include "ppsspp_config.h"
 
-#include "Common/GPU/thin3d.h"
+#include "Common/GPU/thin3d_class.h"
 #if PPSSPP_PLATFORM(UWP)
 #define ptr_D3DCompile D3DCompile
 #else
@@ -27,44 +27,34 @@
 
 using namespace Microsoft::WRL;
 
-namespace Draw {
-
 static constexpr int MAX_BOUND_TEXTURES = 8;
 
 // A problem is that we can't get the D3Dcompiler.dll without using a later SDK than 7.1, which was the last that
 // supported XP. A possible solution might be here:
 // https://tedwvc.wordpress.com/2014/01/01/how-to-target-xp-with-vc2012-or-vc2013-and-continue-to-use-the-windows-8-x-sdk/
 
-class D3D11Pipeline;
-class D3D11BlendState;
-class D3D11DepthStencilState;
-class D3D11SamplerState;
-class D3D11Buffer;
-class D3D11RasterState;
+struct D3D11Pipeline;
+struct D3D11BlendState;
+struct D3D11DepthStencilState;
+struct D3D11InputLayout;
+struct D3D11SamplerState;
+struct D3D11RasterState;
 
-// This must stay POD for the memcmp to work reliably.
-struct D3D11DepthStencilKey {
-	DepthStencilStateDesc desc;
-	u8 writeMask;
-	u8 compareMask;
-
-	bool operator < (const D3D11DepthStencilKey &other) const {
-		return memcmp(this, &other, sizeof(D3D11DepthStencilKey)) < 0;
-	}
+// A state that a pipeline has
+struct StateObject {
+	DrawObject object;
 };
 
-class D3D11DepthStencilState : public DepthStencilState {
-public:
+struct D3D11DepthStencilState : DrawClass<D3D11DepthStencilState, StateObject> {
 	~D3D11DepthStencilState() = default;
 	DepthStencilStateDesc desc;
 };
 
 // A D3D11Framebuffer is a D3D11Framebuffer plus all the textures it owns.
-class D3D11Framebuffer : public Framebuffer {
-public:
-	D3D11Framebuffer(int width, int height) {
-		width_ = width;
-		height_ = height;
+struct D3D11Framebuffer : DrawClass<D3D11Framebuffer, DrawFramebuffer> {
+	D3D11Framebuffer(int w, int h) {
+		width = w;
+		height = h;
 	}
 	~D3D11Framebuffer() {
 	}
@@ -91,90 +81,69 @@ public:
 
 class D3D11DrawContext : public DrawContext {
 public:
-	D3D11DrawContext(ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> deviceContext, ComPtr<ID3D11Device1> device1, ComPtr<ID3D11DeviceContext1> deviceContext1, ComPtr<IDXGISwapChain> swapChain, D3D_FEATURE_LEVEL featureLevel, HWND hWnd, std::vector<std::string> deviceList);
+	D3D11DrawContext(ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> deviceContext, ComPtr<ID3D11Device1> device1, ComPtr<ID3D11DeviceContext1> deviceContext1, ComPtr<IDXGISwapChain> swapChain, D3D_FEATURE_LEVEL featureLevel, HWND hWnd);
 	~D3D11DrawContext();
 
-	const DeviceCaps &GetDeviceCaps() const override {
-		return caps_;
-	}
-	uint32_t GetSupportedShaderLanguages() const override {
-		return (uint32_t)ShaderLanguage::HLSL_D3D11;
-	}
-	uint32_t GetDataFormatSupport(DataFormat fmt) const override;
+	uint32_t GetDataFormatSupport(DataFormat fmt) const;
 
-	InputLayout *CreateInputLayout(const InputLayoutDesc &desc) override;
-	DepthStencilState *CreateDepthStencilState(const DepthStencilStateDesc &desc) override;
-	BlendState *CreateBlendState(const BlendStateDesc &desc) override;
-	SamplerState *CreateSamplerState(const SamplerStateDesc &desc) override;
-	RasterState *CreateRasterState(const RasterStateDesc &desc) override;
-	Buffer *CreateBuffer(size_t size, uint32_t usageFlags) override;
-	Pipeline *CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag) override;
-	Texture *CreateTexture(const TextureDesc &desc) override;
-	ShaderModule *CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag) override;
-	Framebuffer *CreateFramebuffer(const FramebufferDesc &desc) override;
+	D3D11InputLayout *CreateInputLayout(const InputLayoutDesc &desc);
+	D3D11DepthStencilState *CreateDepthStencilState(const DepthStencilStateDesc &desc);
+	D3D11BlendState *CreateBlendState(const BlendStateDesc &desc);
+	DrawSampler *CreateSamplerState(const SamplerStateDesc &desc);
+	D3D11RasterState *CreateRasterState();
+	DrawPipeline *CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag);
+	DrawTexture *CreateTexture(const TextureDesc &desc);
+	DrawShader *CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag);
+	DrawFramebuffer *CreateFramebuffer(const FramebufferDesc &desc);
 
-	void UpdateBuffer(Buffer *buffer, const uint8_t *data, size_t offset, size_t size, UpdateBufferFlags flags) override;
-	void UpdateTextureLevels(Texture *texture, const uint8_t **data, TextureCallback initDataCallback, int numLevels) override;
-	void UpdateTextureRegions(Texture *texture, int level, const TextureRegionUpdate *regions, int numRegions) override;
+	void UpdateTextureLevels(DrawTexture *texture, const uint8_t *const *data, TextureCallback initDataCallback, void *user, int numLevels);
 
-	void CopyFramebufferImage(Framebuffer *src, int level, int x, int y, int z, Framebuffer *dst, int dstLevel, int dstX, int dstY, int dstZ, int width, int height, int depth, Aspect aspects, const char *tag) override;
-	bool BlitFramebuffer(Framebuffer *src, int srcX1, int srcY1, int srcX2, int srcY2, Framebuffer *dst, int dstX1, int dstY1, int dstX2, int dstY2, Aspect aspects, FBBlitFilter filter, const char *tag) override;
-	bool CopyFramebufferToMemory(Framebuffer *src, Aspect channelBits, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) override;
+	void CopyFramebufferImage(DrawFramebuffer *src, int x, int y, DrawFramebuffer *dst, int dstX, int dstY, int width, int height, int aspects, const char *tag);
+	bool BlitFramebuffer(DrawFramebuffer *src, int srcX1, int srcY1, int srcX2, int srcY2, DrawFramebuffer *dst, int dstX1, int dstY1, int dstX2, int dstY2, int aspects, FBBlitFilter filter, const char *tag);
+	bool CopyFramebufferToMemory(DrawFramebuffer *src, int channelBits, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, DrawReadback mode, const char *tag);
 
 	// These functions should be self explanatory.
-	void BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) override;
-	void BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect channelBit, int layer) override;
+	void BindFramebufferAsRenderTarget(DrawFramebuffer *fbo, const RenderPassInfo &rp, const char *tag);
+	void BindFramebufferAsTexture(DrawFramebuffer *fbo, int binding, int channelBit, int layer);
 
-	void GetFramebufferDimensions(Framebuffer *fbo, int *w, int *h) override;
+	void GetFramebufferDimensions(DrawFramebuffer *fbo, int *w, int *h);
 
-	void Invalidate(InvalidationFlags flags) override;
+	void Invalidate();
 
-	void BindTextures(int start, int count, Texture **textures, TextureBindFlags flags) override;
-	void BindNativeTexture(int index, void *nativeTexture) override;
-	void BindSamplerStates(int start, int count, SamplerState **states) override;
-	void BindVertexBuffer(Buffer *buffers, int offset) override;
-	void BindIndexBuffer(Buffer *indexBuffer, int offset) override;
-	void BindPipeline(Pipeline *pipeline) override;
+	void BindTexture(int slot, DrawTexture *texture, bool array);
+	void BindNativeTexture(int index, void *nativeTexture);
+	void BindSamplerState(int slot, DrawSampler *sampler);
+	void BindPipeline(DrawPipeline *pipeline);
 
-	void UpdateDynamicUniformBuffer(const void *ub, size_t size) override;
+	void UpdateDynamicUniformBuffer(const void *ub, size_t size);
 
 	// Raster state
-	void SetScissorRect(int left, int top, int width, int height) override;
-	void SetViewport(const Viewport &viewport) override;
-	void SetBlendFactor(float color[4]) override {
-		if (0 != memcmp(blendFactor_, color, sizeof(float) * 4)) {
-			memcpy(blendFactor_, color, sizeof(float) * 4);
-			blendFactorDirty_ = true;
-		}
-	}
-	void SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t compareMask) override {
+	void SetScissorRect(int left, int top, int width, int height);
+	void SetViewport(const DrawViewport &viewport);
+
+	void SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t compareMask) {
 		stencilRef_ = refValue;
 		stencilWriteMask_ = writeMask;
 		stencilCompareMask_ = compareMask;
 		stencilDirty_ = true;
 	}
 
-	void Draw(int vertexCount, int offset) override;
-	void DrawIndexed(int indexCount, int offset) override;
-	void DrawUP(const void *vdata, int vertexCount) override;
-	void DrawIndexedUP(const void *vdata, int vertexCount, const void *idata, int indexCount) override;
-	void DrawIndexedClippedBatchUP(const void *vdata, int vertexCount, const void *idata, int indexCount, Slice<ClippedDraw> draws, const void *ub, size_t ubSize) override;
+	void DrawUP(const void *vdata, int vertexCount);
 
-	void Clear(Aspect mask, uint32_t colorval, float depthVal, int stencilVal) override;
+	void Clear(int mask, uint32_t colorval, float depthVal, int stencilVal);
 
-	void BeginFrame(DebugFlags debugFlags) override;
-	void EndFrame() override;
-	void Present() override;
+	void BeginFrame();
+	void EndFrame();
+	void Present();
 
-	int GetFrameCount() override { return frameCount_; }
+	uint64_t GetNativeObject(DrawNative obj, void *srcObject);
 
-	uint64_t GetNativeObject(NativeObject obj, void *srcObject) override;
-
-	void HandleEvent(Event ev, int width, int height, void *param1, void *param2) override;
+	void HandleEvent(DrawEvent ev, int width, int height, void *param1, void *param2);
 	void CreateBackbufferDepth(int width, int height);
 
-	void SetInvalidationCallback(InvalidationCallback callback) override {
+	void SetInvalidationCallback(InvalidationCallback callback, void *user) {
 		invalidationCallback_ = callback;
+		invalidationUser_ = user;
 	}
 
 private:
@@ -195,7 +164,7 @@ private:
 	ComPtr<ID3D11Texture2D> bbDepthStencilTex_;
 	ComPtr<ID3D11DepthStencilView> bbDepthStencilView_;
 
-	AutoRef<Framebuffer> curRenderTarget_;
+	AutoRef<DrawFramebuffer> curRenderTarget_;
 	ComPtr<ID3D11RenderTargetView> curRenderTargetView_;
 	ComPtr<ID3D11DepthStencilView> curDepthStencilView_;
 	// Needed to rotate stencil/viewport rectangles properly
@@ -205,13 +174,12 @@ private:
 	int curRTHeight_ = 0;
 
 	AutoRef<D3D11Pipeline> curPipeline_;
-	DeviceCaps caps_{};
 
 	AutoRef<D3D11BlendState> curBlend_;
 	AutoRef<D3D11DepthStencilState> curDepthStencil_;
 	AutoRef<D3D11RasterState> curRaster_;
 
-	std::map<D3D11DepthStencilKey, ComPtr<ID3D11DepthStencilState>> depthStencilCache_;
+	std::map<u64, ComPtr<ID3D11DepthStencilState>> depthStencilCache_;
 
 	ComPtr<ID3D11InputLayout> curInputLayout_;
 	ComPtr<ID3D11VertexShader> curVS_;
@@ -221,12 +189,8 @@ private:
 	ComPtr<ID3D11Buffer> nextVertexBuffer_;
 	UINT nextVertexBufferOffset_ = 0;
 
-	bool dirtyIndexBuffer_ = false;
-	ComPtr<ID3D11Buffer> nextIndexBuffer_;
-	UINT nextIndexBufferOffset_ = 0;
-
-	InvalidationCallback invalidationCallback_;
-	int frameCount_ = 0;
+	InvalidationCallback invalidationCallback_ = nullptr;
+	void *invalidationUser_ = nullptr;
 
 	// Dynamic state
 	float blendFactor_[4]{};
@@ -240,76 +204,73 @@ private:
 	// Temporaries
 	bool ReadColorDelayed(D3D11Framebuffer *fb, int x, int y, int w, int h, DataFormat format, void *pixels, int stride);
 	ComPtr<ID3D11Texture2D> packTexture_;
-	Buffer *upBuffer_ = nullptr;
-	Buffer *upIBuffer_ = nullptr;
+	ComPtr<ID3D11Buffer> upBuffer_;
 
 	// System info
 	D3D_FEATURE_LEVEL featureLevel_;
 	std::string adapterDesc_;
-	std::vector<std::string> deviceList_;
 
 };
 
-D3D11DrawContext::D3D11DrawContext(ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> deviceContext, ComPtr<ID3D11Device1> device1, ComPtr<ID3D11DeviceContext1> deviceContext1, ComPtr<IDXGISwapChain> swapChain, D3D_FEATURE_LEVEL featureLevel, HWND hWnd, std::vector<std::string> deviceList)
-	: hWnd_(hWnd),
+static draw_ops_t d3d11_ops;
+
+D3D11DrawContext::D3D11DrawContext(ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> deviceContext, ComPtr<ID3D11Device1> device1, ComPtr<ID3D11DeviceContext1> deviceContext1, ComPtr<IDXGISwapChain> swapChain, D3D_FEATURE_LEVEL featureLevel, HWND hWnd)
+	: DrawContext(), hWnd_(hWnd),
 		device_(device),
 		context_(deviceContext),
 		device1_(device1),
 		context1_(deviceContext1),
 		featureLevel_(featureLevel),
-		swapChain_(swapChain),
-		deviceList_(std::move(deviceList)) {
+		swapChain_(swapChain) {
+	DrawContextOps<D3D11DrawContext>::Fill(&d3d11_ops);
+	ops = &d3d11_ops;
 
-	caps_.coordConvention = CoordConvention::Direct3D11;
-	caps_.fragmentShaderFullPrecisionFloat = true;
+	caps.fragmentShaderFullPrecisionFloat = true;
 
 	switch (featureLevel_) {
 	case D3D_FEATURE_LEVEL_11_1:
 	case D3D_FEATURE_LEVEL_11_0:
-		caps_.maxTextureSize = 16384;
+		caps.maxTextureSize = 16384;
 		break;
 	case D3D_FEATURE_LEVEL_10_1:
 	case D3D_FEATURE_LEVEL_10_0:
-		caps_.maxTextureSize = 8192;
+		caps.maxTextureSize = 8192;
 		break;
 	case D3D_FEATURE_LEVEL_9_3:
-		caps_.maxTextureSize = 4096;
+		caps.maxTextureSize = 4096;
 		break;
 	case D3D_FEATURE_LEVEL_9_2:
 	case D3D_FEATURE_LEVEL_9_1:
 	default:
-		caps_.maxTextureSize = 2048;
+		caps.maxTextureSize = 2048;
 		break;
 	}
 
 	// Seems like a fair approximation...
-	caps_.dualSourceBlend = featureLevel_ >= D3D_FEATURE_LEVEL_10_0;
-	caps_.depthClampSupported = featureLevel_ >= D3D_FEATURE_LEVEL_10_0;
+	caps.dualSourceBlend = featureLevel_ >= D3D_FEATURE_LEVEL_10_0;
+	caps.depthClampSupported = featureLevel_ >= D3D_FEATURE_LEVEL_10_0;
 	// SV_ClipDistance# seems to be 10+.
 	if (featureLevel_ >= D3D_FEATURE_LEVEL_10_0) {
-		caps_.maxClipDistances = 8;
-		caps_.maxCullDistances = 8;
+		caps.maxClipDistances = 8;
+		caps.maxCullDistances = 8;
 	}
 
-	caps_.depthRangeMinusOneToOne = false;
-	caps_.framebufferBlitSupported = false;
-	caps_.framebufferCopySupported = true;
-	caps_.framebufferDepthBlitSupported = false;
-	caps_.framebufferStencilBlitSupported = false;
-	caps_.framebufferDepthCopySupported = true;
-	caps_.framebufferSeparateDepthCopySupported = false;  // Though could be emulated with a draw.
-	caps_.preferredDepthBufferFormat = DATA_FORMAT_D24_S8;
-	caps_.textureDepthSupported = true;
-	caps_.texture3DSupported = true;
-	caps_.fragmentShaderInt32Supported = true;
-	caps_.anisoSupported = true;
-	caps_.fragmentShaderDepthWriteSupported = true;
-	caps_.fragmentShaderStencilWriteSupported = false;
-	caps_.blendMinMaxSupported = true;
-	caps_.multiSampleLevelsMask = 1;   // More could be supported with some work.
-	caps_.samplerLodControl = true;
+	caps.framebufferBlitSupported = false;
+	caps.framebufferCopySupported = true;
+	caps.framebufferDepthBlitSupported = false;
+	caps.framebufferStencilBlitSupported = false;
+	caps.framebufferSeparateDepthCopySupported = false;  // Though could be emulated with a draw.
+	caps.preferredDepthBufferFormat = DATA_FORMAT_D24_S8;
+	caps.textureDepthSupported = true;
+	caps.texture3DSupported = true;
+	caps.anisoSupported = true;
+	caps.fragmentShaderDepthWriteSupported = true;
+	caps.fragmentShaderStencilWriteSupported = false;
+	caps.blendMinMaxSupported = true;
+	caps.multiSampleLevelsMask = 1;   // More could be supported with some work.
+	caps.samplerLodControl = true;
 
-	caps_.provokingVertexLast = false;  // D3D has it first, unfortunately. (and no way to change it).
+	caps.provokingVertexLast = false;  // D3D has it first, unfortunately. (and no way to change it).
 
 	D3D11_FEATURE_DATA_D3D11_OPTIONS options{};
 	HRESULT result = device_->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS, &options, sizeof(options));
@@ -317,7 +278,7 @@ D3D11DrawContext::D3D11DrawContext(ComPtr<ID3D11Device> device, ComPtr<ID3D11Dev
 		if (options.OutputMergerLogicOp) {
 			// Actually, need to check that the format supports logic ops as well.
 			// Which normal UNORM formats don't seem to do in D3D11. So meh. We can't enable logicOp support.
-			// caps_.logicOpSupported = true;
+			// caps.logicOpSupported = true;
 		}
 	}
 
@@ -335,22 +296,19 @@ D3D11DrawContext::D3D11DrawContext(ComPtr<ID3D11Device> device, ComPtr<ID3D11Dev
 			if (description != name)
 				free(description);
 			switch (desc.VendorId) {
-			case 0x10DE: caps_.vendor = GPUVendor::VENDOR_NVIDIA; break;
+			case 0x10DE: caps.vendor = DRAW_VENDOR_NVIDIA; break;
 			case 0x1002:
-			case 0x1022: caps_.vendor = GPUVendor::VENDOR_AMD; break;
+			case 0x1022: caps.vendor = DRAW_VENDOR_AMD; break;
 			case 0x163C:
 			case 0x8086:
-			case 0x8087: caps_.vendor = GPUVendor::VENDOR_INTEL; break;
+			case 0x8087: caps.vendor = DRAW_VENDOR_INTEL; break;
 			// TODO: There are Windows ARM devices that could have Qualcomm here too.
 			// Not sure where I'll find the vendor codes for those though...
 			default:
-				caps_.vendor = GPUVendor::VENDOR_UNKNOWN;
+				caps.vendor = DRAW_VENDOR_UNKNOWN;
 			}
-			caps_.deviceID = desc.DeviceId;
 		}
 	}
-
-	caps_.isTilingGPU = false;
 
 	// Temp texture for read-back of small images. Custom textures are created on demand for larger ones.
 	// TODO: Should really benchmark if this extra complexity has any benefit.
@@ -366,20 +324,21 @@ D3D11DrawContext::D3D11DrawContext(ComPtr<ID3D11Device> device, ComPtr<ID3D11Dev
 	packDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 	hr = device_->CreateTexture2D(&packDesc, nullptr, &packTexture_);
 
-	shader_language_init(&shaderLanguageDesc_, HLSL_D3D11);
+	shader_language_init(&shaderLanguageDesc, HLSL_D3D11);
 
 	const size_t UP_MAX_BYTES = 65536 * 24;
 
-	upBuffer_ = D3D11DrawContext::CreateBuffer(UP_MAX_BYTES, BufferUsageFlag::DYNAMIC | BufferUsageFlag::VERTEXDATA);
-	upIBuffer_ = D3D11DrawContext::CreateBuffer(UP_MAX_BYTES, BufferUsageFlag::DYNAMIC | BufferUsageFlag::INDEXDATA);
-
+	D3D11_BUFFER_DESC upDesc{};
+	upDesc.ByteWidth = (UINT)UP_MAX_BYTES;
+	upDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+	upDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+	upDesc.Usage = D3D11_USAGE_DYNAMIC;
+	device_->CreateBuffer(&upDesc, nullptr, &upBuffer_);
 }
 
 D3D11DrawContext::~D3D11DrawContext() {
-	DestroyPresets();
+	draw_destroy_presets(this);
 
-	upBuffer_->Release();
-	upIBuffer_->Release();
 
 	// Release references.
 	ID3D11RenderTargetView *view = nullptr;
@@ -388,9 +347,9 @@ D3D11DrawContext::~D3D11DrawContext() {
 	context_->PSSetShaderResources(0, 2, srv);
 }
 
-void D3D11DrawContext::HandleEvent(Event ev, int width, int height, void *param1, void *param2) {
+void D3D11DrawContext::HandleEvent(DrawEvent ev, int width, int height, void *param1, void *param2) {
 	switch (ev) {
-	case Event::LOST_BACKBUFFER: {
+	case DRAW_EVENT_LOST_BACKBUFFER: {
 		if (curRenderTargetView_.Get() == bbRenderTargetView_ || curDepthStencilView_ == bbDepthStencilView_) {
 			ID3D11RenderTargetView *view = nullptr;
 			context_->OMSetRenderTargets(1, &view, nullptr);
@@ -405,7 +364,7 @@ void D3D11DrawContext::HandleEvent(Event ev, int width, int height, void *param1
 		curRTHeight_ = 0;
 		break;
 	}
-	case Event::GOT_BACKBUFFER: {
+	case DRAW_EVENT_GOT_BACKBUFFER: {
 		// Bound only if the one it replaces was: the frame binds the backbuffer when it draws
 		// to it, and Present() leaves nothing bound. A backbuffer of the same size keeps the
 		// depth buffer, as libretro hands over a new one every frame when it rotates several.
@@ -428,10 +387,10 @@ void D3D11DrawContext::HandleEvent(Event ev, int width, int height, void *param1
 		}
 		break;
 	}
-	case Event::LOST_DEVICE:
-	case Event::GOT_DEVICE:
-	case Event::RESIZED:
-	case Event::PRESENTED:
+	case DRAW_EVENT_LOST_DEVICE:
+	case DRAW_EVENT_GOT_DEVICE:
+	case DRAW_EVENT_RESIZED:
+	case DRAW_EVENT_PRESENTED:
 		break;
 	}
 }
@@ -473,10 +432,10 @@ void D3D11DrawContext::Present() {
 		swapChain_->Present(0, 0);
 	curRenderTargetView_.Reset();
 	curDepthStencilView_.Reset();
-	frameCount_++;
+	frameCount++;
 }
 
-void D3D11DrawContext::SetViewport(const Viewport &viewport) {
+void D3D11DrawContext::SetViewport(const DrawViewport &viewport) {
 	D3D11_VIEWPORT vp;
 	vp.TopLeftX = viewport.TopLeftX;
 	vp.TopLeftY = viewport.TopLeftY;
@@ -598,8 +557,7 @@ static const D3D11_BLEND blendToD3D11[] = {
 	D3D11_BLEND_INV_SRC1_ALPHA,
 };
 
-class D3D11BlendState : public BlendState {
-public:
+struct D3D11BlendState : DrawClass<D3D11BlendState, StateObject> {
 	~D3D11BlendState() {
 	}
 	ComPtr<ID3D11BlendState> bs;
@@ -608,10 +566,10 @@ public:
 
 HRESULT D3D11DrawContext::GetCachedDepthStencilState(const D3D11DepthStencilState *state, uint8_t stencilWriteMask, uint8_t stencilCompareMask,
 ID3D11DepthStencilState **ppDepthStencilState) {
-	D3D11DepthStencilKey key;
-	key.desc = state->desc;
-	key.writeMask = stencilWriteMask;
-	key.compareMask = stencilCompareMask;
+	const DepthStencilStateDesc &d = state->desc;
+	const u64 key = (u64)d.depthTestEnabled | (u64)d.depthWriteEnabled << 1 | (u64)d.stencilEnabled << 2 | (u64)d.depthCompare << 3
+		| (u64)d.stencil.failOp << 6 | (u64)d.stencil.passOp << 9 | (u64)d.stencil.depthFailOp << 12 | (u64)d.stencil.compareOp << 15
+		| (u64)stencilWriteMask << 18 | (u64)stencilCompareMask << 26;
 
 	auto findResult = depthStencilCache_.find(key);
 
@@ -641,13 +599,13 @@ ID3D11DepthStencilState **ppDepthStencilState) {
 	return hr;
 }
 
-DepthStencilState *D3D11DrawContext::CreateDepthStencilState(const DepthStencilStateDesc &desc) {
+D3D11DepthStencilState *D3D11DrawContext::CreateDepthStencilState(const DepthStencilStateDesc &desc) {
 	D3D11DepthStencilState *dss = new D3D11DepthStencilState();
 	dss->desc = desc;
-	return static_cast<DepthStencilState *>(dss);
+	return dss;
 }
 
-BlendState *D3D11DrawContext::CreateBlendState(const BlendStateDesc &desc) {
+D3D11BlendState *D3D11DrawContext::CreateBlendState(const BlendStateDesc &desc) {
 	D3D11BlendState *bs = new D3D11BlendState();
 	D3D11_BLEND_DESC d3ddesc{};
 	d3ddesc.AlphaToCoverageEnable = FALSE;
@@ -666,24 +624,18 @@ BlendState *D3D11DrawContext::CreateBlendState(const BlendStateDesc &desc) {
 	return nullptr;
 }
 
-class D3D11RasterState : public RasterState {
-public:
+struct D3D11RasterState : DrawClass<D3D11RasterState, StateObject> {
 	~D3D11RasterState() {
 	}
 	ComPtr<ID3D11RasterizerState> rs;
 };
 
-RasterState *D3D11DrawContext::CreateRasterState(const RasterStateDesc &desc) {
+D3D11RasterState *D3D11DrawContext::CreateRasterState() {
 	D3D11RasterState *rs = new D3D11RasterState();
 	D3D11_RASTERIZER_DESC d3ddesc{};
 	d3ddesc.FillMode = D3D11_FILL_SOLID;
-	switch (desc.cull) {
-	case CullMode::BACK: d3ddesc.CullMode = D3D11_CULL_BACK; break;
-	case CullMode::FRONT: d3ddesc.CullMode = D3D11_CULL_FRONT; break;
-	default:
-	case CullMode::NONE: d3ddesc.CullMode = D3D11_CULL_NONE; break;
-	}
-	d3ddesc.FrontCounterClockwise = desc.frontFace == Facing::CCW;
+	d3ddesc.CullMode = D3D11_CULL_NONE;
+	d3ddesc.FrontCounterClockwise = TRUE;
 	d3ddesc.ScissorEnable = true;  // We always run with scissor enabled
 	d3ddesc.DepthClipEnable = true;
 	if (SUCCEEDED(device_->CreateRasterizerState(&d3ddesc, &rs->rs)))
@@ -692,8 +644,7 @@ RasterState *D3D11DrawContext::CreateRasterState(const RasterStateDesc &desc) {
 	return nullptr;
 }
 
-class D3D11SamplerState : public SamplerState {
-public:
+struct D3D11SamplerState : DrawClass<D3D11SamplerState, DrawSampler> {
 	~D3D11SamplerState() {
 	}
 	ComPtr<ID3D11SamplerState> ss;
@@ -706,14 +657,14 @@ static const D3D11_TEXTURE_ADDRESS_MODE taddrToD3D11[] = {
 	D3D11_TEXTURE_ADDRESS_BORDER,
 };
 
-SamplerState *D3D11DrawContext::CreateSamplerState(const SamplerStateDesc &desc) {
+DrawSampler *D3D11DrawContext::CreateSamplerState(const SamplerStateDesc &desc) {
 	D3D11SamplerState *ss = new D3D11SamplerState();
 	D3D11_SAMPLER_DESC d3ddesc{};
 	d3ddesc.AddressU = taddrToD3D11[(int)desc.wrapU];
 	d3ddesc.AddressV = taddrToD3D11[(int)desc.wrapV];
 	d3ddesc.AddressW = taddrToD3D11[(int)desc.wrapW];
 	// TODO: Needs improvement
-	d3ddesc.Filter = desc.magFilter == TextureFilter::LINEAR ? D3D11_FILTER_MIN_MAG_MIP_LINEAR : D3D11_FILTER_MIN_MAG_MIP_POINT;
+	d3ddesc.Filter = desc.magFilter == DRAW_FILTER_LINEAR ? D3D11_FILTER_MIN_MAG_MIP_LINEAR : D3D11_FILTER_MIN_MAG_MIP_POINT;
 	d3ddesc.MaxAnisotropy = 1.0f; // (UINT)desc.maxAniso;
 	d3ddesc.MinLOD = -FLT_MAX;
 	d3ddesc.MaxLOD = FLT_MAX;
@@ -728,10 +679,8 @@ SamplerState *D3D11DrawContext::CreateSamplerState(const SamplerStateDesc &desc)
 }
 
 // Input layout creation is delayed to pipeline creation, as we need the vertex shader bytecode.
-class D3D11InputLayout : public InputLayout {
-public:
+struct D3D11InputLayout : DrawClass<D3D11InputLayout, StateObject> {
 	D3D11InputLayout() {}
-	InputLayoutDesc desc;
 	std::vector<D3D11_INPUT_ELEMENT_DESC> elements;
 	UINT stride;  // type to match function parameter
 };
@@ -751,12 +700,11 @@ const char *semanticToD3D11(int semantic, UINT *index) {
 	}
 }
 
-InputLayout *D3D11DrawContext::CreateInputLayout(const InputLayoutDesc &desc) {
+D3D11InputLayout *D3D11DrawContext::CreateInputLayout(const InputLayoutDesc &desc) {
 	D3D11InputLayout *inputLayout = new D3D11InputLayout();
-	inputLayout->desc = desc;
 
 	// Translate to D3D11 elements;
-	for (size_t i = 0; i < desc.attributes.size(); i++) {
+	for (int i = 0; i < desc.numAttributes; i++) {
 		D3D11_INPUT_ELEMENT_DESC el;
 		el.AlignedByteOffset = desc.attributes[i].offset;
 		el.Format = dataFormatToD3D11(desc.attributes[i].format);
@@ -770,29 +718,19 @@ InputLayout *D3D11DrawContext::CreateInputLayout(const InputLayoutDesc &desc) {
 	return inputLayout;
 }
 
-class D3D11ShaderModule : public ShaderModule {
-public:
+struct D3D11ShaderModule : DrawClass<D3D11ShaderModule, DrawShader> {
 	D3D11ShaderModule(std::string_view tag) : tag_(tag) { }
 	~D3D11ShaderModule() {
 	}
-	ShaderStage GetStage() const override { return stage; }
 
 	std::vector<uint8_t> byteCode_;
-	ShaderStage stage;
 	std::string tag_;
 
 	ComPtr<ID3D11VertexShader> vs;
 	ComPtr<ID3D11PixelShader> ps;
 };
 
-class D3D11Pipeline : public Pipeline {
-public:
-	~D3D11Pipeline() {
-		for (D3D11ShaderModule *shaderModule : shaderModules) {
-			shaderModule->Release();
-		}
-	}
-
+struct D3D11Pipeline : DrawClass<D3D11Pipeline, DrawPipeline> {
 	AutoRef<D3D11InputLayout> input;
 	ComPtr<ID3D11InputLayout> il;
 	AutoRef<D3D11BlendState> blend;
@@ -805,19 +743,16 @@ public:
 	ComPtr<ID3D11PixelShader> ps;
 	D3D11_PRIMITIVE_TOPOLOGY topology = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
 
-	std::vector<D3D11ShaderModule *> shaderModules;
-
 	size_t dynamicUniformsSize = 0;
 	ComPtr<ID3D11Buffer> dynamicUniforms;
 };
 
-class D3D11Texture : public Texture {
-public:
+struct D3D11Texture : DrawClass<D3D11Texture, DrawTexture> {
 	D3D11Texture(const TextureDesc &desc) {
-		width_ = desc.width;
-		height_ = desc.height;
-		depth_ = desc.depth;
-		format_ = desc.format;
+		width = desc.width;
+		height = desc.height;
+		depth = desc.depth;
+		format = desc.format;
 		mipLevels_ = desc.mipLevels;
 	}
 	~D3D11Texture() {
@@ -826,13 +761,12 @@ public:
 	bool Create(ID3D11DeviceContext *context, ID3D11Device *device, const TextureDesc &desc, bool generateMips);
 
 	bool CreateStagingTexture(ID3D11Device *device);
-	void UpdateTextureLevels(ID3D11DeviceContext *context, ID3D11Device *device, Texture *texture, const uint8_t *const *data, TextureCallback initDataCallback, int numLevels);
-	void UpdateTextureRegions(ID3D11DeviceContext *context, int level, const TextureRegionUpdate *regions, int numRegions);
+	void UpdateTextureLevels(ID3D11DeviceContext *context, ID3D11Device *device, DrawTexture *texture, const uint8_t *const *data, TextureCallback initDataCallback, void *user, int numLevels);
 
 	ID3D11ShaderResourceView *View() { return view_.Get(); }
 
 private:
-	bool FillLevel(ID3D11DeviceContext *context, int level, int w, int h, int d, const uint8_t *const *data, TextureCallback initDataCallback);
+	bool FillLevel(ID3D11DeviceContext *context, int level, int w, int h, int d, const uint8_t *const *data, TextureCallback initDataCallback, void *user);
 
 	ComPtr<ID3D11Texture2D> tex_;
 	ComPtr<ID3D11Texture2D> stagingTex_;
@@ -840,7 +774,7 @@ private:
 	int mipLevels_ = 0;
 };
 
-bool D3D11Texture::FillLevel(ID3D11DeviceContext *context, int level, int w, int h, int d, const uint8_t *const *data, TextureCallback initDataCallback) {
+bool D3D11Texture::FillLevel(ID3D11DeviceContext *context, int level, int w, int h, int d, const uint8_t *const *data, TextureCallback initDataCallback, void *user) {
 	D3D11_MAPPED_SUBRESOURCE mapped;
 	HRESULT hr = context->Map(stagingTex_.Get(), level, D3D11_MAP_WRITE, 0, &mapped);
 	if (!SUCCEEDED(hr)) {
@@ -848,11 +782,11 @@ bool D3D11Texture::FillLevel(ID3D11DeviceContext *context, int level, int w, int
 		return false;
 	}
 
-	if (!initDataCallback((uint8_t *)mapped.pData, data[level], w, h, d, mapped.RowPitch, mapped.DepthPitch)) {
+	if (!initDataCallback || !initDataCallback(user, (uint8_t *)mapped.pData, data[level], w, h, d, mapped.RowPitch, mapped.DepthPitch)) {
 		for (int s = 0; s < d; ++s) {
 			for (int y = 0; y < h; ++y) {
 				void *dest = (uint8_t *)mapped.pData + mapped.DepthPitch * s + mapped.RowPitch * y;
-				uint32_t byteStride = w * (uint32_t)DataFormatSizeInBytes(format_);
+				uint32_t byteStride = w * (uint32_t)DataFormatSizeInBytes(format);
 				const void *src = data[level] + byteStride * (y + h * s);
 				memcpy(dest, src, byteStride);
 			}
@@ -866,11 +800,11 @@ bool D3D11Texture::CreateStagingTexture(ID3D11Device *device) {
 	if (stagingTex_)
 		return true;
 	D3D11_TEXTURE2D_DESC descColor{};
-	descColor.Width = width_;
-	descColor.Height = height_;
+	descColor.Width = width;
+	descColor.Height = height;
 	descColor.MipLevels = mipLevels_;
 	descColor.ArraySize = 1;
-	descColor.Format = dataFormatToD3D11(format_);
+	descColor.Format = dataFormatToD3D11(format);
 	descColor.SampleDesc.Count = 1;
 	descColor.SampleDesc.Quality = 0;
 	descColor.Usage = D3D11_USAGE_STAGING;
@@ -895,19 +829,13 @@ bool D3D11Texture::Create(ID3D11DeviceContext *context, ID3D11Device *device, co
 	descColor.MiscFlags = generateMips ? D3D11_RESOURCE_MISC_GENERATE_MIPS : 0;
 	descColor.CPUAccessFlags = 0;
 
-	// Make sure we have a staging texture if we'll need it.
-	if (desc.initDataCallback && !CreateStagingTexture(device)) {
-		return false;
-	}
-
 	D3D11_SUBRESOURCE_DATA *initDataParam = nullptr;
 	D3D11_SUBRESOURCE_DATA initData[12]{};
-	std::vector<uint8_t> initDataBuffer[12];
-	if (desc.initData.size() && !generateMips && !desc.initDataCallback) {
+	if (desc.numInitData && !generateMips && !desc.initDataCallback) {
 		int w = desc.width;
 		int h = desc.height;
 		int d = desc.depth;
-		for (int i = 0; i < (int)desc.initData.size(); i++) {
+		for (int i = 0; i < desc.numInitData; i++) {
 			uint32_t byteStride = w * (uint32_t)DataFormatSizeInBytes(desc.format);
 			initData[i].pSysMem = desc.initData[i];
 			initData[i].SysMemPitch = (UINT)byteStride;
@@ -929,54 +857,26 @@ bool D3D11Texture::Create(ID3D11DeviceContext *context, ID3D11Device *device, co
 		return false;
 	}
 
-	if (generateMips && desc.initData.size() >= 1) {
-		if (desc.initDataCallback) {
-			if (!FillLevel(context, 0, desc.width, desc.height, desc.depth, desc.initData.data(), desc.initDataCallback)) {
-				tex_.Reset();
-				return false;
-			}
-
-			context->CopyResource(tex_.Get(), stagingTex_.Get());
-			stagingTex_.Reset();
-		} else {
-			uint32_t byteStride = desc.width * (uint32_t)DataFormatSizeInBytes(desc.format);
-			context->UpdateSubresource(tex_.Get(), 0, nullptr, desc.initData[0], byteStride, 0);
-		}
+	if (desc.initDataCallback)
+		UpdateTextureLevels(context, device, this, desc.initData, desc.initDataCallback, desc.initDataUser, desc.numInitData);
+	if (generateMips && desc.numInitData >= 1) {
+		uint32_t byteStride = desc.width * (uint32_t)DataFormatSizeInBytes(desc.format);
+		context->UpdateSubresource(tex_.Get(), 0, nullptr, desc.initData[0], byteStride, 0);
 		context->GenerateMips(view_.Get());
-	} else if (desc.initDataCallback) {
-		int w = desc.width;
-		int h = desc.height;
-		int d = desc.depth;
-		for (int i = 0; i < (int)desc.initData.size(); i++) {
-			if (!FillLevel(context, i, w, h, d, desc.initData.data(), desc.initDataCallback)) {
-				if (i == 0) {
-					return false;
-				} else {
-					break;
-				}
-			}
-
-			w = (w + 1) / 2;
-			h = (h + 1) / 2;
-			d = (d + 1) / 2;
-		}
-
-		context->CopyResource(tex_.Get(), stagingTex_.Get());
-		stagingTex_.Reset();
 	}
 	return true;
 }
 
-void D3D11Texture::UpdateTextureLevels(ID3D11DeviceContext *context, ID3D11Device *device, Texture *texture, const uint8_t * const*data, TextureCallback initDataCallback, int numLevels) {
+void D3D11Texture::UpdateTextureLevels(ID3D11DeviceContext *context, ID3D11Device *device, DrawTexture *texture, const uint8_t * const*data, TextureCallback initDataCallback, void *user, int numLevels) {
 	if (!CreateStagingTexture(device)) {
 		return;
 	}
 
-	int w = width_;
-	int h = height_;
-	int d = depth_;
+	int w = width;
+	int h = height;
+	int d = depth;
 	for (int i = 0; i < numLevels; i++) {
-		if (!FillLevel(context, i, w, h, d, data, initDataCallback)) {
+		if (!FillLevel(context, i, w, h, d, data, initDataCallback, user)) {
 			break;
 		}
 
@@ -989,23 +889,7 @@ void D3D11Texture::UpdateTextureLevels(ID3D11DeviceContext *context, ID3D11Devic
 	stagingTex_.Reset();
 }
 
-void D3D11Texture::UpdateTextureRegions(ID3D11DeviceContext *context, int level, const TextureRegionUpdate *regions, int numRegions) {
-	const UINT pixelSize = (UINT)DataFormatSizeInBytes(format_);
-	for (int i = 0; i < numRegions; i++) {
-		const TextureRegionUpdate &region = regions[i];
-		D3D11_BOX box{};
-		box.left = region.x;
-		box.top = region.y;
-		box.front = 0;
-		box.right = region.x + region.w;
-		box.bottom = region.y + region.h;
-		box.back = 1;
-		const UINT srcStride = region.byteStride ? (UINT)region.byteStride : region.w * pixelSize;
-		context->UpdateSubresource(tex_.Get(), level, &box, region.data, srcStride, 0);
-	}
-}
-
-Texture *D3D11DrawContext::CreateTexture(const TextureDesc &desc) {
+DrawTexture *D3D11DrawContext::CreateTexture(const TextureDesc &desc) {
 	if (!(GetDataFormatSupport(desc.format) & FMT_TEXTURE)) {
 		// D3D11 does not support this format as a texture format.
 		return nullptr;
@@ -1025,17 +909,12 @@ Texture *D3D11DrawContext::CreateTexture(const TextureDesc &desc) {
 	return tex;
 }
 
-void D3D11DrawContext::UpdateTextureLevels(Texture *texture, const uint8_t **data, TextureCallback initDataCallback, int numLevels) {
+void D3D11DrawContext::UpdateTextureLevels(DrawTexture *texture, const uint8_t *const *data, TextureCallback initDataCallback, void *user, int numLevels) {
 	D3D11Texture *tex = (D3D11Texture *)texture;
-	tex->UpdateTextureLevels(context_.Get(), device_.Get(), texture, data, initDataCallback, numLevels);
+	tex->UpdateTextureLevels(context_.Get(), device_.Get(), texture, data, initDataCallback, user, numLevels);
 }
 
-void D3D11DrawContext::UpdateTextureRegions(Texture *texture, int level, const TextureRegionUpdate *regions, int numRegions) {
-	D3D11Texture *tex = (D3D11Texture *)texture;
-	tex->UpdateTextureRegions(context_.Get(), level, regions, numRegions);
-}
-
-ShaderModule *D3D11DrawContext::CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag) {
+DrawShader *D3D11DrawContext::CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag) {
 	if (language != ShaderLanguage::HLSL_D3D11) {
 		ERROR_LOG(Log::G3D, "Unsupported shader language");
 		return nullptr;
@@ -1108,12 +987,24 @@ ShaderModule *D3D11DrawContext::CreateShaderModule(ShaderStage stage, ShaderLang
 	return nullptr;
 }
 
-Pipeline *D3D11DrawContext::CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag) {
+DrawPipeline *D3D11DrawContext::CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag) {
 	D3D11Pipeline *dPipeline = new D3D11Pipeline();
-	dPipeline->blend = (D3D11BlendState *)desc.blend;
-	dPipeline->depthStencil = (D3D11DepthStencilState *)desc.depthStencil;
-	dPipeline->input = (D3D11InputLayout *)desc.inputLayout;
-	dPipeline->raster = (D3D11RasterState *)desc.raster;
+	D3D11BlendState *blend = CreateBlendState(desc.blend);
+	D3D11DepthStencilState *depthStencil = CreateDepthStencilState(desc.depthStencil);
+	D3D11InputLayout *input = CreateInputLayout(*desc.inputLayout);
+	D3D11RasterState *raster = CreateRasterState();
+	dPipeline->blend = blend;
+	dPipeline->depthStencil = depthStencil;
+	dPipeline->input = input;
+	dPipeline->raster = raster;
+	draw_drop(blend);
+	draw_drop(depthStencil);
+	draw_drop(input);
+	draw_drop(raster);
+	if (!desc.vs || !desc.fs || !dPipeline->blend || !dPipeline->raster) {
+		dPipeline->Release();
+		return nullptr;
+	}
 	dPipeline->topology = primToD3D11[(int)desc.prim];
 	if (desc.uniformDesc) {
 		dPipeline->dynamicUniformsSize = desc.uniformDesc->uniformBufferSize;
@@ -1131,44 +1022,17 @@ Pipeline *D3D11DrawContext::CreateGraphicsPipeline(const PipelineDesc &desc, con
 		}
 	}
 
-	std::vector<D3D11ShaderModule *> shaders;
-	D3D11ShaderModule *vshader = nullptr;
-	for (auto iter : desc.shaders) {
-		iter->AddRef();
-
-		D3D11ShaderModule *module = (D3D11ShaderModule *)iter;
-		shaders.push_back(module);
-		switch (module->GetStage()) {
-		case SHADER_STAGE_VERTEX:
-			vshader = module;
-			dPipeline->vs = module->vs;
-			break;
-		case SHADER_STAGE_FRAGMENT:
-			dPipeline->ps = module->ps;
-			break;
-		case SHADER_STAGE_COMPUTE:
-			break;
-		}
-	}
-	dPipeline->shaderModules = shaders;
-
-	if (!vshader) {
-		// No vertex shader - no graphics
-		dPipeline->Release();
-		return nullptr;
-	}
+	D3D11ShaderModule *vshader = (D3D11ShaderModule *)desc.vs;
+	dPipeline->vs = vshader->vs;
+	dPipeline->ps = ((D3D11ShaderModule *)desc.fs)->ps;
 
 	// Can finally create the input layout
-	if (dPipeline->input != nullptr) {
-		const std::vector<D3D11_INPUT_ELEMENT_DESC> &elements = dPipeline->input->elements;
-		HRESULT hr = device_->CreateInputLayout(elements.data(), (UINT)elements.size(), vshader->byteCode_.data(), vshader->byteCode_.size(), &dPipeline->il);
-		if (!SUCCEEDED(hr)) {
-			ERROR_LOG(Log::G3D, "Failed to create the input layout: %08x", (unsigned)hr);
-			dPipeline->Release();
-			return nullptr;
-		}
-	} else {
-		dPipeline->il.Reset();
+	const std::vector<D3D11_INPUT_ELEMENT_DESC> &elements = dPipeline->input->elements;
+	HRESULT hr = device_->CreateInputLayout(elements.data(), (UINT)elements.size(), vshader->byteCode_.data(), vshader->byteCode_.size(), &dPipeline->il);
+	if (!SUCCEEDED(hr)) {
+		ERROR_LOG(Log::G3D, "Failed to create the input layout: %08x", (unsigned)hr);
+		dPipeline->Release();
+		return nullptr;
 	}
 	return dPipeline;
 }
@@ -1184,21 +1048,19 @@ void D3D11DrawContext::UpdateDynamicUniformBuffer(const void *ub, size_t size) {
 	context_->Unmap(curPipeline_->dynamicUniforms.Get(), 0);
 }
 
-void D3D11DrawContext::Invalidate(InvalidationFlags flags) {
-	if (flags & InvalidationFlags::CACHED_RENDER_STATE) {
-		// This is a signal to forget all our state caching.
-		curBlend_ = nullptr;
-		curDepthStencil_ = nullptr;
-		curRaster_ = nullptr;
-		curPS_.Reset();
-		curVS_.Reset();
-		curInputLayout_.Reset();
-		curTopology_ = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
-		curPipeline_= nullptr;
-	}
+void D3D11DrawContext::Invalidate() {
+	// This is a signal to forget all our state caching.
+	curBlend_ = nullptr;
+	curDepthStencil_ = nullptr;
+	curRaster_ = nullptr;
+	curPS_.Reset();
+	curVS_.Reset();
+	curInputLayout_.Reset();
+	curTopology_ = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
+	curPipeline_= nullptr;
 }
 
-void D3D11DrawContext::BindPipeline(Pipeline *pipeline) {
+void D3D11DrawContext::BindPipeline(DrawPipeline *pipeline) {
 	D3D11Pipeline *dPipeline = (D3D11Pipeline *)pipeline;
 	if (curPipeline_ == dPipeline)
 		return;
@@ -1242,171 +1104,25 @@ void D3D11DrawContext::ApplyCurrentState() {
 	if (curPipeline_->input != nullptr) {
 		context_->IASetVertexBuffers(0, 1, nextVertexBuffer_.GetAddressOf(), &curPipeline_->input->stride, &nextVertexBufferOffset_);
 	}
-	if (dirtyIndexBuffer_) {
-		context_->IASetIndexBuffer(nextIndexBuffer_.Get(), DXGI_FORMAT_R16_UINT, nextIndexBufferOffset_);
-		dirtyIndexBuffer_ = false;
-	}
 	if (curPipeline_->dynamicUniforms) {
 		context_->VSSetConstantBuffers(0, 1, curPipeline_->dynamicUniforms.GetAddressOf());
 		context_->PSSetConstantBuffers(0, 1, curPipeline_->dynamicUniforms.GetAddressOf());
 	}
 }
 
-class D3D11Buffer : public Buffer {
-public:
-	~D3D11Buffer() {
-	}
-	ComPtr<ID3D11Buffer> buf;
-	ComPtr<ID3D11ShaderResourceView> srView;
-	size_t size;
-};
-
-Buffer *D3D11DrawContext::CreateBuffer(size_t size, uint32_t usageFlags) {
-	D3D11Buffer *b = new D3D11Buffer();
-	D3D11_BUFFER_DESC desc{};
-	desc.ByteWidth = (UINT)size;
-	desc.BindFlags = 0;
-	if (usageFlags & VERTEXDATA)
-		desc.BindFlags |= D3D11_BIND_VERTEX_BUFFER;
-	if (usageFlags & INDEXDATA)
-		desc.BindFlags |= D3D11_BIND_INDEX_BUFFER;
-	if (usageFlags & UNIFORM)
-		desc.BindFlags |= D3D11_BIND_CONSTANT_BUFFER;
-
-	desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-	desc.Usage = D3D11_USAGE_DYNAMIC;
-
-	b->size = size;
-	HRESULT hr = device_->CreateBuffer(&desc, nullptr, &b->buf);
-	if (FAILED(hr)) {
-		delete b;
-		return nullptr;
-	}
-	return b;
-}
-
-void D3D11DrawContext::UpdateBuffer(Buffer *buffer, const uint8_t *data, size_t offset, size_t size, UpdateBufferFlags flags) {
-	D3D11Buffer *buf = (D3D11Buffer *)buffer;
-	if ((flags & UPDATE_DISCARD) || (offset == 0 && size == buf->size)) {
-		// Can just discard the old contents. This is only allowed for DYNAMIC buffers.
-		D3D11_MAPPED_SUBRESOURCE map;
-		context_->Map(buf->buf.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &map);
-		memcpy(map.pData, data, size);
-		context_->Unmap(buf->buf.Get(), 0);
-		return;
-	}
-
-	// Should probably avoid this case.
-	D3D11_BOX box{};
-	box.left = (UINT)offset;
-	box.right = (UINT)(offset + size);
-	box.bottom = 1;
-	box.back = 1;
-	context_->UpdateSubresource(buf->buf.Get(), 0, &box, data, 0, 0);
-}
-
-void D3D11DrawContext::BindVertexBuffer(Buffer *buffer, int offset) {
-	// Lazy application
-	D3D11Buffer *buf = (D3D11Buffer *)buffer;
-	nextVertexBuffer_ = buf->buf;
-	nextVertexBufferOffset_ = offset;
-}
-
-void D3D11DrawContext::BindIndexBuffer(Buffer *indexBuffer, int offset) {
-	D3D11Buffer *buf = (D3D11Buffer *)indexBuffer;
-	// Lazy application
-	dirtyIndexBuffer_ = true;
-	nextIndexBuffer_ = buf ? buf->buf : nullptr;
-	nextIndexBufferOffset_ = buf ? offset : 0;
-}
-
-void D3D11DrawContext::Draw(int vertexCount, int offset) {
-	ApplyCurrentState();
-	context_->Draw(vertexCount, offset);
-}
-
-void D3D11DrawContext::DrawIndexed(int indexCount, int offset) {
-	ApplyCurrentState();
-	context_->DrawIndexed(indexCount, offset, 0);
-}
-
 void D3D11DrawContext::DrawUP(const void *vdata, int vertexCount) {
 	int byteSize = vertexCount * curPipeline_->input->stride;
 
-	UpdateBuffer(upBuffer_, (const uint8_t *)vdata, 0, byteSize, Draw::UPDATE_DISCARD);
-	BindVertexBuffer(upBuffer_, 0);
-	int offset = 0;
-	Draw(vertexCount, offset);
-}
-
-void D3D11DrawContext::DrawIndexedUP(const void *vdata, int vertexCount, const void *idata, int indexCount) {
-	int vbyteSize = vertexCount * curPipeline_->input->stride;
-	int ibyteSize = indexCount * sizeof(u16);
-
-	UpdateBuffer(upBuffer_, (const uint8_t *)vdata, 0, vbyteSize, Draw::UPDATE_DISCARD);
-	BindVertexBuffer(upBuffer_, 0);
-
-	UpdateBuffer(upIBuffer_, (const uint8_t *)idata, 0, ibyteSize, Draw::UPDATE_DISCARD);
-	BindIndexBuffer(upIBuffer_, 0);
-	DrawIndexed(indexCount, 0);
-}
-
-void D3D11DrawContext::DrawIndexedClippedBatchUP(const void *vdata, int vertexCount, const void *idata, int indexCount, Slice<ClippedDraw> draws, const void *ub, size_t ubSize) {
-	if (draws.is_empty() || !vertexCount || !indexCount) {
+	// The old contents go: that is what a dynamic buffer is for.
+	D3D11_MAPPED_SUBRESOURCE map;
+	if (FAILED(context_->Map(upBuffer_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &map)))
 		return;
-	}
-
-	curPipeline_ = (D3D11Pipeline *)draws[0].pipeline;
-
-	int vbyteSize = vertexCount * curPipeline_->input->stride;
-	int ibyteSize = indexCount * sizeof(u16);
-
-	UpdateBuffer(upBuffer_, (const uint8_t *)vdata, 0, vbyteSize, Draw::UPDATE_DISCARD);
-	BindVertexBuffer(upBuffer_, 0);
-
-	UpdateBuffer(upIBuffer_, (const uint8_t *)idata, 0, ibyteSize, Draw::UPDATE_DISCARD);
-	BindIndexBuffer(upIBuffer_, 0);
-
-	UpdateDynamicUniformBuffer(ub, ubSize);
+	memcpy(map.pData, vdata, byteSize);
+	context_->Unmap(upBuffer_.Get(), 0);
+	nextVertexBuffer_ = upBuffer_;
+	nextVertexBufferOffset_ = 0;
 	ApplyCurrentState();
-
-	for (int i = 0; i < draws.size(); i++) {
-		if (draws[i].pipeline != curPipeline_) {
-			curPipeline_ = (D3D11Pipeline *)draws[i].pipeline;
-			ApplyCurrentState();
-			UpdateDynamicUniformBuffer(ub, ubSize);
-		}
-
-		if (draws[i].bindTexture) {
-			ComPtr<ID3D11ShaderResourceView> view = ((D3D11Texture *)draws[i].bindTexture)->View();
-			context_->PSSetShaderResources(0, 1, view.GetAddressOf());
-		} else if (draws[i].bindFramebufferAsTex) {
-			ComPtr<ID3D11ShaderResourceView> view = ((D3D11Framebuffer *)draws[i].bindFramebufferAsTex)->colorSRView;
-			switch (draws[i].aspect) {
-			case Aspect::DEPTH_BIT:
-				view = ((D3D11Framebuffer *)draws[i].bindFramebufferAsTex)->depthSRView;
-				break;
-			case Aspect::STENCIL_BIT:
-				view = ((D3D11Framebuffer *)draws[i].bindFramebufferAsTex)->stencilSRView;
-				break;
-			default:
-				break;
-			}
-			context_->PSSetShaderResources(0, 1, view.GetAddressOf());
-		} else if (draws[i].bindNativeTexture) {
-			ID3D11ShaderResourceView *view = (ID3D11ShaderResourceView *)draws[i].bindNativeTexture;
-			context_->PSSetShaderResources(0, 1, &view);
-		}
-		ComPtr<ID3D11SamplerState> sstate = ((D3D11SamplerState *)draws[i].samplerState)->ss;
-		context_->PSSetSamplers(0, 1, sstate.GetAddressOf());
-		D3D11_RECT rc;
-		rc.left = draws[i].clipx;
-		rc.top = draws[i].clipy;
-		rc.right = draws[i].clipx + draws[i].clipw;
-		rc.bottom = draws[i].clipy + draws[i].cliph;
-		context_->RSSetScissorRects(1, &rc);
-		context_->DrawIndexed(draws[i].indexCount, draws[i].indexOffset, 0);
-	}
+	context_->Draw(vertexCount, 0);
 }
 
 uint32_t D3D11DrawContext::GetDataFormatSupport(DataFormat fmt) const {
@@ -1431,7 +1147,7 @@ uint32_t D3D11DrawContext::GetDataFormatSupport(DataFormat fmt) const {
 	return support;
 }
 
-Framebuffer *D3D11DrawContext::CreateFramebuffer(const FramebufferDesc &desc) {
+DrawFramebuffer *D3D11DrawContext::CreateFramebuffer(const FramebufferDesc &desc) {
 	HRESULT hr;
 	D3D11Framebuffer *fb = new D3D11Framebuffer(desc.width, desc.height);
 
@@ -1523,14 +1239,8 @@ Framebuffer *D3D11DrawContext::CreateFramebuffer(const FramebufferDesc &desc) {
 	return fb;
 }
 
-void D3D11DrawContext::BindTextures(int start, int count, Texture **textures, TextureBindFlags flags) {
-	// Collect the resource views from the textures.
-	ID3D11ShaderResourceView *views[MAX_BOUND_TEXTURES];
-	for (int i = 0; i < count; i++) {
-		D3D11Texture *tex = (D3D11Texture *)textures[i];
-		views[i] = tex ? tex->View() : nullptr;
-	}
-	context_->PSSetShaderResources(start, count, views);
+void D3D11DrawContext::BindTexture(int slot, DrawTexture *texture, bool array) {
+	BindNativeTexture(slot, texture ? ((D3D11Texture *)texture)->View() : nullptr);
 }
 
 void D3D11DrawContext::BindNativeTexture(int index, void *nativeTexture) {
@@ -1539,32 +1249,28 @@ void D3D11DrawContext::BindNativeTexture(int index, void *nativeTexture) {
 	context_->PSSetShaderResources(index, 1, &view);
 }
 
-void D3D11DrawContext::BindSamplerStates(int start, int count, SamplerState **states) {
-	ID3D11SamplerState *samplers[MAX_BOUND_TEXTURES];
-	for (int i = 0; i < count; i++) {
-		D3D11SamplerState *samp = (D3D11SamplerState *)states[i];
-		samplers[i] = samp ? samp->ss.Get() : nullptr;
-	}
-	context_->PSSetSamplers(start, count, samplers);
+void D3D11DrawContext::BindSamplerState(int slot, DrawSampler *sampler) {
+	ID3D11SamplerState *ss = sampler ? ((D3D11SamplerState *)sampler)->ss.Get() : nullptr;
+	context_->PSSetSamplers(slot, 1, &ss);
 }
 
-void D3D11DrawContext::Clear(Aspect mask, uint32_t colorval, float depthVal, int stencilVal) {
-	if ((mask & Aspect::COLOR_BIT) && curRenderTargetView_) {
+void D3D11DrawContext::Clear(int mask, uint32_t colorval, float depthVal, int stencilVal) {
+	if ((mask & DRAW_ASPECT_COLOR) && curRenderTargetView_) {
 		float colorRGBA[4];
 		Uint8x4ToFloat4(colorRGBA, colorval);
 		context_->ClearRenderTargetView(curRenderTargetView_.Get(), colorRGBA);
 	}
-	if ((mask & (Aspect::DEPTH_BIT | Aspect::STENCIL_BIT)) && curDepthStencilView_) {
+	if ((mask & (DRAW_ASPECT_DEPTH | DRAW_ASPECT_STENCIL)) && curDepthStencilView_) {
 		UINT clearFlag = 0;
-		if (mask & Aspect::DEPTH_BIT)
+		if (mask & DRAW_ASPECT_DEPTH)
 			clearFlag |= D3D11_CLEAR_DEPTH;
-		if (mask & Aspect::STENCIL_BIT)
+		if (mask & DRAW_ASPECT_STENCIL)
 			clearFlag |= D3D11_CLEAR_STENCIL;
 		context_->ClearDepthStencilView(curDepthStencilView_.Get(), clearFlag, depthVal, stencilVal);
 	}
 }
 
-void D3D11DrawContext::BeginFrame(DebugFlags debugFlags) {
+void D3D11DrawContext::BeginFrame() {
 
 	context_->OMSetRenderTargets(1, curRenderTargetView_.GetAddressOf(), curDepthStencilView_.Get());
 
@@ -1587,7 +1293,6 @@ void D3D11DrawContext::BeginFrame(DebugFlags debugFlags) {
 	}
 	if (curPipeline_ != nullptr) {
 		context_->IASetVertexBuffers(0, 1, nextVertexBuffer_.GetAddressOf(), &curPipeline_->input->stride, &nextVertexBufferOffset_);
-		context_->IASetIndexBuffer(nextIndexBuffer_.Get(), DXGI_FORMAT_R16_UINT, nextIndexBufferOffset_);
 		if (curPipeline_->dynamicUniforms) {
 			context_->VSSetConstantBuffers(0, 1, curPipeline_->dynamicUniforms.GetAddressOf());
 			context_->PSSetConstantBuffers(0, 1, curPipeline_->dynamicUniforms.GetAddressOf());
@@ -1595,36 +1300,32 @@ void D3D11DrawContext::BeginFrame(DebugFlags debugFlags) {
 	}
 }
 
-void D3D11DrawContext::CopyFramebufferImage(Framebuffer *srcfb, int level, int x, int y, int z, Framebuffer *dstfb, int dstLevel, int dstX, int dstY, int dstZ, int width, int height, int depth, Aspect aspect, const char *tag) {
+void D3D11DrawContext::CopyFramebufferImage(DrawFramebuffer *srcfb, int x, int y, DrawFramebuffer *dstfb, int dstX, int dstY, int width, int height, int aspect, const char *tag) {
 	D3D11Framebuffer *src = (D3D11Framebuffer *)srcfb;
 	D3D11Framebuffer *dst = (D3D11Framebuffer *)dstfb;
 
 	ComPtr<ID3D11Texture2D> srcTex;
 	ComPtr<ID3D11Texture2D> dstTex;
 	switch (aspect) {
-	case Aspect::COLOR_BIT:
+	case DRAW_ASPECT_COLOR:
 		srcTex = src->colorTex;
 		dstTex = dst->colorTex;
 		break;
-	case Aspect::DEPTH_BIT:
+	case DRAW_ASPECT_DEPTH:
 		srcTex = src->depthStencilTex;
 		dstTex = dst->depthStencilTex;
 		break;
-	case Aspect::NO_BIT:
-	case Aspect::STENCIL_BIT:
-	case Aspect::VIEW_BIT:
-	case Aspect::FORMAT_BIT:
+	default:
 		break;
 	}
 
-	// TODO: Check for level too!
-	if (width == src->Width() && width == dst->Width() && height == src->Height() && height == dst->Height() && x == 0 && y == 0 && z == 0 && dstX == 0 && dstY == 0 && dstZ == 0) {
+	if (width == src->width && width == dst->width && height == src->height && height == dst->height && x == 0 && y == 0 && dstX == 0 && dstY == 0) {
 		// Don't need to specify region. This might be faster, too.
 		context_->CopyResource(dstTex.Get(), srcTex.Get());
 		return;
 	}
 
-	if (aspect != Aspect::DEPTH_BIT) {
+	if (aspect != DRAW_ASPECT_DEPTH) {
 		// Non-full copies are not supported for the depth channel.
 		// Note that we need to clip the source box.
 		if (x < 0) {
@@ -1637,18 +1338,18 @@ void D3D11DrawContext::CopyFramebufferImage(Framebuffer *srcfb, int level, int x
 			dstY -= y;
 			y = 0;
 		}
-		if (x + width > src->Width()) {
-			width = src->Width() - x;
+		if (x + width > src->width) {
+			width = src->width - x;
 		}
-		if (y + height > src->Height()) {
-			height = src->Height() - y;
+		if (y + height > src->height) {
+			height = src->height - y;
 		}
-		D3D11_BOX srcBox{ (UINT)x, (UINT)y, (UINT)z, (UINT)(x + width), (UINT)(y + height), (UINT)(z + depth) };
-		context_->CopySubresourceRegion(dstTex.Get(), dstLevel, dstX, dstY, dstZ, srcTex.Get(), level, &srcBox);
+		D3D11_BOX srcBox{ (UINT)x, (UINT)y, 0, (UINT)(x + width), (UINT)(y + height), 1 };
+		context_->CopySubresourceRegion(dstTex.Get(), 0, dstX, dstY, 0, srcTex.Get(), 0, &srcBox);
 	}
 }
 
-bool D3D11DrawContext::BlitFramebuffer(Framebuffer *srcfb, int srcX1, int srcY1, int srcX2, int srcY2, Framebuffer *dstfb, int dstX1, int dstY1, int dstX2, int dstY2, Aspect aspects, FBBlitFilter filter, const char *tag) {
+bool D3D11DrawContext::BlitFramebuffer(DrawFramebuffer *srcfb, int srcX1, int srcY1, int srcX2, int srcY2, DrawFramebuffer *dstfb, int dstX1, int dstY1, int dstX2, int dstY2, int aspects, FBBlitFilter filter, const char *tag) {
 	// Unfortunately D3D11 has no equivalent to this, gotta render a quad. Well, in some cases we can issue a copy instead.
 	ERROR_LOG(Log::G3D, "BlitFramebuffer is not available on D3D11");
 	return false;
@@ -1732,47 +1433,47 @@ bool D3D11DrawContext::ReadColorDelayed(D3D11Framebuffer *fb, int x, int y, int 
 	return true;
 }
 
-bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelBits, int bx, int by, int bw, int bh, DataFormat destFormat, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) {
+bool D3D11DrawContext::CopyFramebufferToMemory(DrawFramebuffer *src, int channelBits, int bx, int by, int bw, int bh, DataFormat destFormat, void *pixels, int pixelStride, DrawReadback mode, const char *tag) {
 	D3D11Framebuffer *fb = (D3D11Framebuffer *)src;
 
 	if (fb) {
 
 		// TODO: Figure out where the badness really comes from.
-		if (bx + bw > fb->Width()) {
-			bw -= (bx + bw) - fb->Width();
+		if (bx + bw > fb->width) {
+			bw -= (bx + bw) - fb->width;
 		}
-		if (by + bh > fb->Height()) {
-			bh -= (by + bh) - fb->Height();
+		if (by + bh > fb->height) {
+			bh -= (by + bh) - fb->height;
 		}
 	}
 
 	if (bh <= 0 || bw <= 0)
 		return true;
 
-	if (mode == ReadbackMode::OLD_DATA_OK && fb && channelBits == Aspect::COLOR_BIT &&
+	if (mode == DRAW_READBACK_OLD_DATA_OK && fb && channelBits == DRAW_ASPECT_COLOR &&
 		ReadColorDelayed(fb, bx, by, bw, bh, destFormat, pixels, pixelStride)) {
 		return true;
 	}
 
-	bool useGlobalPacktex = (bx + bw <= 512 && by + bh <= 512) && channelBits == Aspect::COLOR_BIT;
+	bool useGlobalPacktex = (bx + bw <= 512 && by + bh <= 512) && channelBits == DRAW_ASPECT_COLOR;
 
 	ComPtr<ID3D11Texture2D> packTex;
 	if (!useGlobalPacktex) {
 		D3D11_TEXTURE2D_DESC packDesc{};
 		packDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
 		packDesc.BindFlags = 0;
-		packDesc.Width = channelBits == Aspect::COLOR_BIT ? bw : fb ? fb->Width() : bw;
-		packDesc.Height = channelBits == Aspect::COLOR_BIT ? bh : fb ? fb->Height() : bh;
+		packDesc.Width = channelBits == DRAW_ASPECT_COLOR ? bw : fb ? fb->width : bw;
+		packDesc.Height = channelBits == DRAW_ASPECT_COLOR ? bh : fb ? fb->height : bh;
 		packDesc.ArraySize = 1;
 		packDesc.MipLevels = 1;
 		packDesc.Usage = D3D11_USAGE_STAGING;
 		packDesc.SampleDesc.Count = 1;
 		switch (channelBits) {
-		case Aspect::COLOR_BIT:
+		case DRAW_ASPECT_COLOR:
 			packDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;  // TODO: fb->colorFormat;
 			break;
-		case Aspect::DEPTH_BIT:
-		case Aspect::STENCIL_BIT:
+		case DRAW_ASPECT_DEPTH:
+		case DRAW_ASPECT_STENCIL:
 			if (!fb) {
 				// Not supported.
 				return false;
@@ -1785,8 +1486,8 @@ bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelB
 		device_->CreateTexture2D(&packDesc, nullptr, &packTex);
 	} else {
 		switch (channelBits) {
-		case Aspect::DEPTH_BIT:
-		case Aspect::STENCIL_BIT:
+		case DRAW_ASPECT_DEPTH:
+		case DRAW_ASPECT_STENCIL:
 			if (!fb)
 				return false;
 			break;
@@ -1806,12 +1507,12 @@ bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelB
 	D3D11_BOX srcBox{ (UINT)bx, (UINT)by, 0, (UINT)(bx + bw), (UINT)(by + bh), 1 };
 	DataFormat srcFormat = DATA_FORMAT_UNDEFINED;
 	switch (channelBits) {
-	case Aspect::COLOR_BIT:
+	case DRAW_ASPECT_COLOR:
 		context_->CopySubresourceRegion(packTex.Get(), 0, useGlobalPacktex ? bx : 0, useGlobalPacktex ? by : 0, 0, fb ? fb->colorTex.Get() : bbRenderTargetTex_, 0, &srcBox);
 		srcFormat = DATA_FORMAT_R8G8B8A8_UNORM;
 		break;
-	case Aspect::DEPTH_BIT:
-	case Aspect::STENCIL_BIT:
+	case DRAW_ASPECT_DEPTH:
+	case DRAW_ASPECT_STENCIL:
 		// For depth/stencil buffers, we can't reliably copy subrectangles, so just copy the whole resource.
 		context_->CopyResource(packTex.Get(), fb->depthStencilTex.Get());
 		srcFormat = DATA_FORMAT_D24_S8;
@@ -1827,15 +1528,15 @@ bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelB
 		return false;
 	}
 
-	const bool offsetInStaging = useGlobalPacktex || channelBits != Aspect::COLOR_BIT;
+	const bool offsetInStaging = useGlobalPacktex || channelBits != DRAW_ASPECT_COLOR;
 	const size_t srcByteOffset = offsetInStaging ? by * map.RowPitch + bx * DataFormatSizeInBytes(srcFormat) : 0;
 	const uint8_t *srcWithOffset = (const uint8_t *)map.pData + srcByteOffset;
-	switch ((Aspect)channelBits) {
-	case Aspect::COLOR_BIT:
+	switch ((int)channelBits) {
+	case DRAW_ASPECT_COLOR:
 		// Pixel size always 4 here because we always request RGBA8888.
 		ConvertFromRGBA8888((uint8_t *)pixels, srcWithOffset, pixelStride, map.RowPitch / sizeof(uint32_t), bw, bh, destFormat);
 		break;
-	case Aspect::DEPTH_BIT:
+	case DRAW_ASPECT_DEPTH:
 		if (srcFormat == destFormat) {
 			// Can just memcpy when it matches no matter the format!
 			uint8_t *dst = (uint8_t *)pixels;
@@ -1852,7 +1553,7 @@ bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelB
 		} else {
 		}
 		break;
-	case Aspect::STENCIL_BIT:
+	case DRAW_ASPECT_STENCIL:
 		if (srcFormat == destFormat) {
 			// Can just memcpy when it matches no matter the format!
 			uint8_t *dst = (uint8_t *)pixels;
@@ -1873,9 +1574,6 @@ bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelB
 		} else {
 		}
 		break;
-	case Aspect::NO_BIT:
-	case Aspect::VIEW_BIT:
-	case Aspect::FORMAT_BIT:
 		break;
 	}
 
@@ -1884,7 +1582,7 @@ bool D3D11DrawContext::CopyFramebufferToMemory(Framebuffer *src, Aspect channelB
 	return true;
 }
 
-void D3D11DrawContext::BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) {
+void D3D11DrawContext::BindFramebufferAsRenderTarget(DrawFramebuffer *fbo, const RenderPassInfo &rp, const char *tag) {
 	// TODO: deviceContext1 can actually discard.
 	if (fbo) {
 		D3D11Framebuffer *fb = (D3D11Framebuffer *)fbo;
@@ -1898,8 +1596,8 @@ void D3D11DrawContext::BindFramebufferAsRenderTarget(Framebuffer *fbo, const Ren
 			context_->OMSetRenderTargets(1, fb->colorRTView.GetAddressOf(), fb->depthStencilRTView.Get());
 			curRenderTargetView_ = fb->colorRTView;
 			curDepthStencilView_ = fb->depthStencilRTView;
-			curRTWidth_ = fb->Width();
-			curRTHeight_ = fb->Height();
+			curRTWidth_ = fb->width;
+			curRTHeight_ = fb->height;
 		}
 		curRenderTarget_ = fb;
 	} else {
@@ -1914,17 +1612,17 @@ void D3D11DrawContext::BindFramebufferAsRenderTarget(Framebuffer *fbo, const Ren
 		}
 		curRenderTarget_ = nullptr;
 	}
-	if (rp.color == RPAction::CLEAR && curRenderTargetView_) {
+	if (rp.color == DRAW_LOAD_CLEAR && curRenderTargetView_) {
 		float cv[4]{};
 		if (rp.clearColor)
 			Uint8x4ToFloat4(cv, rp.clearColor);
 		context_->ClearRenderTargetView(curRenderTargetView_.Get(), cv);
 	}
 	int mask = 0;
-	if (rp.depth == RPAction::CLEAR) {
+	if (rp.depth == DRAW_LOAD_CLEAR) {
 		mask |= D3D11_CLEAR_DEPTH;
 	}
-	if (rp.stencil == RPAction::CLEAR) {
+	if (rp.stencil == DRAW_LOAD_CLEAR) {
 		mask |= D3D11_CLEAR_STENCIL;
 	}
 	if (mask && curDepthStencilView_) {
@@ -1932,19 +1630,19 @@ void D3D11DrawContext::BindFramebufferAsRenderTarget(Framebuffer *fbo, const Ren
 	}
 
 	if (invalidationCallback_) {
-		invalidationCallback_(InvalidationCallbackFlags::RENDER_PASS_STATE);
+		invalidationCallback_(invalidationUser_, INVALIDATE_RENDER_PASS_STATE);
 	}
 }
 
-void D3D11DrawContext::BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect channelBit, int layer) {
+void D3D11DrawContext::BindFramebufferAsTexture(DrawFramebuffer *fbo, int binding, int channelBit, int layer) {
 	_dbg_assert_(binding < MAX_BOUND_TEXTURES);
-	_dbg_assert_(layer == ALL_LAYERS || layer == 0);  // No multiple layer support on D3D
+	_dbg_assert_(layer == DRAW_ALL_LAYERS || layer == 0);  // No multiple layer support on D3D
 	D3D11Framebuffer *fb = (D3D11Framebuffer *)fbo;
 	switch (channelBit) {
-	case Aspect::COLOR_BIT:
+	case DRAW_ASPECT_COLOR:
 		context_->PSSetShaderResources(binding, 1, fb->colorSRView.GetAddressOf());
 		break;
-	case Aspect::DEPTH_BIT:
+	case DRAW_ASPECT_DEPTH:
 		if (fb->depthSRView) {
 			context_->PSSetShaderResources(binding, 1, fb->depthSRView.GetAddressOf());
 		}
@@ -1954,46 +1652,44 @@ void D3D11DrawContext::BindFramebufferAsTexture(Framebuffer *fbo, int binding, A
 	}
 }
 
-uint64_t D3D11DrawContext::GetNativeObject(NativeObject obj, void *srcObject) {
+uint64_t D3D11DrawContext::GetNativeObject(DrawNative obj, void *srcObject) {
 	switch (obj) {
-	case NativeObject::DEVICE:
+	case DRAW_NATIVE_DEVICE:
 		return (uint64_t)(uintptr_t)device_.Get();
-	case NativeObject::CONTEXT:
+	case DRAW_NATIVE_CONTEXT:
 		return (uint64_t)(uintptr_t)context_.Get();
-	case NativeObject::DEVICE_EX:
+	case DRAW_NATIVE_DEVICE_EX:
 		return (uint64_t)(uintptr_t)device1_.Get();
-	case NativeObject::CONTEXT_EX:
+	case DRAW_NATIVE_CONTEXT_EX:
 		return (uint64_t)(uintptr_t)context1_.Get();
-	case NativeObject::BACKBUFFER_COLOR_TEX:
+	case DRAW_NATIVE_BACKBUFFER_COLOR_TEX:
 		return (uint64_t)(uintptr_t)bbRenderTargetTex_;
-	case NativeObject::BACKBUFFER_DEPTH_TEX:
+	case DRAW_NATIVE_BACKBUFFER_DEPTH_TEX:
 		return (uint64_t)(uintptr_t)bbDepthStencilTex_.Get();
-	case NativeObject::BACKBUFFER_COLOR_VIEW:
+	case DRAW_NATIVE_BACKBUFFER_COLOR_VIEW:
 		return (uint64_t)(uintptr_t)bbRenderTargetView_;
-	case NativeObject::BACKBUFFER_DEPTH_VIEW:
+	case DRAW_NATIVE_BACKBUFFER_DEPTH_VIEW:
 		return (uint64_t)(uintptr_t)bbDepthStencilView_.Get();
-	case NativeObject::FEATURE_LEVEL:
+	case DRAW_NATIVE_FEATURE_LEVEL:
 		return (uint64_t)(uintptr_t)featureLevel_;
-	case NativeObject::TEXTURE_VIEW:
+	case DRAW_NATIVE_TEXTURE_VIEW:
 		return (uint64_t)(((D3D11Texture *)srcObject)->View());
 	default:
 		return 0;
 	}
 }
 
-void D3D11DrawContext::GetFramebufferDimensions(Framebuffer *fbo, int *w, int *h) {
+void D3D11DrawContext::GetFramebufferDimensions(DrawFramebuffer *fbo, int *w, int *h) {
 	D3D11Framebuffer *fb = (D3D11Framebuffer *)fbo;
 	if (fb) {
-		*w = fb->Width();
-		*h = fb->Height();
+		*w = fb->width;
+		*h = fb->height;
 	} else {
 		*w = bbWidth_;
 		*h = bbHeight_;
 	}
 }
 
-DrawContext *T3DCreateD3D11Context(ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, ComPtr<ID3D11Device1> device1, ComPtr<ID3D11DeviceContext1> context1, ComPtr<IDXGISwapChain> swapChain, D3D_FEATURE_LEVEL featureLevel, HWND hWnd, const std::vector<std::string> &adapterNames) {
-	return new D3D11DrawContext(device, context, device1, context1, swapChain, featureLevel, hWnd, adapterNames);
+DrawContext *T3DCreateD3D11Context(ComPtr<ID3D11Device> device, ComPtr<ID3D11DeviceContext> context, ComPtr<ID3D11Device1> device1, ComPtr<ID3D11DeviceContext1> context1, ComPtr<IDXGISwapChain> swapChain, D3D_FEATURE_LEVEL featureLevel, HWND hWnd) {
+	return new D3D11DrawContext(device, context, device1, context1, swapChain, featureLevel, hWnd);
 }
-
-}  // namespace Draw

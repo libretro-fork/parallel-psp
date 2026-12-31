@@ -18,6 +18,6 @@
 
 #include "GPU/Vulkan/FramebufferManagerVulkan.h"
 
-FramebufferManagerVulkan::FramebufferManagerVulkan(Draw::DrawContext *draw) :
+FramebufferManagerVulkan::FramebufferManagerVulkan(DrawContext *draw) :
 	FramebufferManagerCommon(draw) {
 }

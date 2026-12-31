@@ -34,11 +34,11 @@ class StringWriter;
 
 class GPU_D3D11 : public GPUCommonHW {
 public:
-	GPU_D3D11(GraphicsContext *gfxCtx, Draw::DrawContext *draw);
+	GPU_D3D11(GraphicsContext *gfxCtx, DrawContext *draw);
 	~GPU_D3D11();
 
 	void DeviceLost() override;  // Destroy all device objects.
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 
 protected:
 	void FinishDeferred() override;

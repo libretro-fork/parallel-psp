@@ -22,6 +22,6 @@
 
 class FramebufferManagerDX9 : public FramebufferManagerCommon {
 public:
-	FramebufferManagerDX9(Draw::DrawContext *draw);
+	FramebufferManagerDX9(DrawContext *draw);
 
 };

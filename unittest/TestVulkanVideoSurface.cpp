@@ -195,31 +195,31 @@ void Abandon(void *owner, uint64_t handle, uint64_t value) {
 struct Context : GraphicsContext {
 	VkInstance instance = VK_NULL_HANDLE;
 	VulkanContext vulkan;
-	Draw::DrawContext *draw = nullptr;
+	DrawContext *draw = nullptr;
 	VkSemaphore ready = VK_NULL_HANDLE, done = VK_NULL_HANDLE;
 	std::unique_ptr<VulkanTexture> y, uv;
-	Draw::Texture *converted = nullptr;
+	DrawTexture *converted = nullptr;
 	bool device = false, frame = false, ownsThreads = false;
 	Context() {
 		if (!workers_count()) { workers_start(2); ownsThreads = true; }
 	}
 	void Resize() override {}
 	void *GetAPIContext() override { return &vulkan; }
-	Draw::DrawContext *GetDrawContext() override { return draw; }
+	DrawContext *GetDrawContext() override { return draw; }
 	~Context() {
 		if (frame) {
 			ResolveAllVideoMemory();
 			if (gpu) gpu->EndHostFrame();
-			draw->EndFrame();
-			draw->Present();
-			auto *manager = (VulkanRenderManager *)draw->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+			draw_end_frame(draw);
+			draw_present(draw);
+			auto *manager = (VulkanRenderManager *)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER);
 			manager->StopThreads();
 		}
 		if (gpu) gpu_stop();
-		if (draw) draw->HandleEvent(Draw::Event::LOST_BACKBUFFER, 64, 32);
-		if (converted) converted->Release();
+		if (draw) draw_handle_event(draw, DRAW_EVENT_LOST_BACKBUFFER, 64, 32, NULL, NULL);
+		draw_drop(converted);
 		y.reset(); uv.reset();
-		delete draw;
+		draw_destroy(draw);
 		if (device) {
 			vulkan.WaitUntilQueueIdle();
 			if (ready) vkDestroySemaphore(vulkan.GetDevice(), ready, nullptr);
@@ -236,8 +236,8 @@ struct Context : GraphicsContext {
 
 bool Upload(Context &context, VulkanTexture *texture, int width, int height, VkFormat format,
 	const std::vector<u8> &pixels, int bytesPerPixel) {
-	auto *manager = (VulkanRenderManager *)context.draw->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
-	auto *push = (VulkanPushPool *)context.draw->GetNativeObject(Draw::NativeObject::PUSH_POOL);
+	auto *manager = (VulkanRenderManager *)draw_native(context.draw, DRAW_NATIVE_RENDER_MANAGER);
+	auto *push = (VulkanPushPool *)draw_native(context.draw, DRAW_NATIVE_PUSH_POOL);
 	EXPECT_TRUE(texture->CreateDirect(width, height, 1, 1, format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 		VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, &manager->PostInitBarrier()));
 	VkBuffer buffer;
@@ -268,10 +268,10 @@ bool TestVulkanVideoSurface() {
 	g_Config.iInflightFrames = 2;
 	g_CoreParameter.gpuCore = GPUCORE_VULKAN;
 	EXPECT_TRUE(CreateOffscreenPresentation(&context.vulkan, 64, 32));
-	context.draw = Draw::T3DCreateVulkanContext(&context.vulkan, true);
-	EXPECT_TRUE(context.draw && context.draw->CreatePresets());
-	context.draw->HandleEvent(Draw::Event::GOT_BACKBUFFER, 64, 32);
-	context.draw->BeginFrame(Draw::DebugFlags::NONE);
+	context.draw = T3DCreateVulkanContext(&context.vulkan, true);
+	EXPECT_TRUE(context.draw && draw_create_presets(context.draw));
+	draw_handle_event(context.draw, DRAW_EVENT_GOT_BACKBUFFER, 64, 32, NULL, NULL);
+	draw_begin_frame(context.draw);
 	context.frame = true;
 	const int width = 34, height = 18, stride = 40;
 	std::vector<u8> y(width * height), uv(width * height / 2);
@@ -281,7 +281,7 @@ bool TestVulkanVideoSurface() {
 	context.uv.reset(new VulkanTexture(&context.vulkan, "Video chroma test"));
 	EXPECT_TRUE(Upload(context, context.y.get(), width, height, VK_FORMAT_R8_UNORM, y, 1));
 	EXPECT_TRUE(Upload(context, context.uv.get(), width / 2, height / 2, VK_FORMAT_R8G8_UNORM, uv, 2));
-	auto *manager = (VulkanRenderManager *)context.draw->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+	auto *manager = (VulkanRenderManager *)draw_native(context.draw, DRAW_NATIVE_RENDER_MANAGER);
 	VkMemoryBarrier inputBarrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
 	inputBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 	inputBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
@@ -306,10 +306,10 @@ bool TestVulkanVideoSurface() {
 	frame.api = VIDEO_HW_API_VULKAN;
 	frame.pixfmt = IMAGE_PIXFMT_NV12;
 	frame.done_value = 1; frame.abandon = Abandon; frame.owner = &context.vulkan;
-	context.converted = context.draw->ImportVideoFrame(frame);
+	context.converted = draw_video_import_frame(context.draw, &frame);
 	EXPECT_TRUE(context.converted);
 	std::vector<u8> output(width * height * 4), expected(output.size());
-	EXPECT_TRUE(context.draw->ReadVideoTexture(context.converted, output.data(), width));
+	EXPECT_TRUE(draw_video_read(context.draw, context.converted, output.data(), width));
 	for (int row = 0; row < height; ++row) {
 		for (int x = 0; x < width; ++x) {
 			const int yy = y[row * width + x] - 16;
@@ -324,7 +324,7 @@ bool TestVulkanVideoSurface() {
 	}
 	EXPECT_EQ_MEM(output.data(), expected.data(), expected.size());
 	std::vector<u8> original(width * height * 4);
-	EXPECT_TRUE(context.draw->ReadVideoPlanes(context.converted, original.data(), width));
+	EXPECT_TRUE(draw_video_read_planes(context.draw, context.converted, original.data(), width));
 	for (int row = 0; row < height; ++row) for (int x = 0; x < width; ++x) {
 		EXPECT_EQ_HEX(original[(row * width + x) * 4], y[row * width + x]);
 		EXPECT_EQ_HEX(original[(row * width + x) * 4 + 1], uv[(row / 2) * width + (x / 2) * 2]);
@@ -370,8 +370,7 @@ bool TestVulkanVideoSurface() {
 		EXPECT_TRUE(video);
 		framebuffers->EnsureVideoCpuCurrent(const_cast<VirtualFramebuffer *>(video));
 		std::vector<u32> changed(stride * height);
-		EXPECT_TRUE(context.draw->CopyFramebufferToMemory(video->fbo, Draw::Aspect::COLOR_BIT, 0, 0, video->width, height,
-			DATA_FORMAT_R8G8B8A8_UNORM, changed.data(), stride, Draw::ReadbackMode::BLOCK, "Video CPU write test"));
+		EXPECT_TRUE(draw_read_framebuffer(context.draw, video->fbo, DRAW_ASPECT_COLOR, 0, 0, video->width, height, DATA_FORMAT_R8G8B8A8_UNORM, changed.data(), stride, DRAW_READBACK_BLOCK, "Video CPU write test"));
 		EXPECT_EQ_HEX(changed[0], 0x00123456);
 		EXPECT_TRUE(gpu->WriteVideoTexture(address, stride, width, height, context.converted));
 		EXPECT_TRUE(ResolveAllVideoMemory());
@@ -387,19 +386,19 @@ bool TestVulkanVideoSurface() {
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 4);
 		EXPECT_TRUE(gpu->WriteVideoTexture(vram, stride, width, height, context.converted));
 		gpu->EndHostFrame();
-		context.draw->EndFrame();
-		context.draw->Present();
+		draw_end_frame(context.draw);
+		draw_present(context.draw);
 		context.frame = false;
 		// Savestate serialization and CPU access can happen between frames.
 		EXPECT_TRUE(ResolveAllVideoMemory());
 		EXPECT_EQ_INT(gpuStats.perFrame.numVideoReadbacks, 5);
 		EXPECT_EQ_MEM(GetPointerUnchecked(vram), expected.data(), width * 4);
-		context.draw->BeginFrame(Draw::DebugFlags::NONE);
+		draw_begin_frame(context.draw);
 		context.frame = true;
 		gpu->BeginHostFrame();
 		gpuStats.perFrame = {};
 		frame.width = 32; frame.height = 16; frame.done_value = 2;
-		Draw::Texture *tiled = context.draw->ImportVideoFrame(frame);
+		DrawTexture *tiled = draw_video_import_frame(context.draw, &frame);
 		EXPECT_TRUE(tiled);
 		u32 offsets[8], buffers[8];
 		const u32 bytes = VideocodecFrameBufferLayout(32, 16, nullptr, offsets);
@@ -428,7 +427,7 @@ bool TestVulkanVideoSurface() {
 		EXPECT_EQ_HEX(ReadUnchecked_U8(buffers[7]), 0x69);
 		EXPECT_EQ_HEX(ReadUnchecked_U8(buffers[0]), y[0]);
 		tiled_video_clear();
-		tiled->Release();
+		draw_release(tiled);
 		printf("Video surfaces: GPU replacements avoid readback; RGB/YUV RAM aliases, CPU writes, padding and between-frame materialization pass\n");
 		EXPECT_TRUE(gpu->GetVideoDrawContext() == context.draw);
 		gpu->EndHostFrame();

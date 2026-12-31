@@ -140,7 +140,7 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 			bool alphaMask = gstate_is_clear_mode_alpha_mask();
 			key.colorWriteMask = (colorMask ? (VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT) : 0) | (alphaMask ? VK_COLOR_COMPONENT_A_BIT : 0);
 		} else {
-			ConvertPipelineState(&pipelineState_, draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
+			ConvertPipelineState(&pipelineState_, draw_->shaderLanguageDesc.bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
 			GenericMaskState &maskState = pipelineState_.maskState;
 			GenericBlendState &blendState = pipelineState_.blendState;
 			GenericLogicState &logicState = pipelineState_.logicState;
@@ -199,7 +199,7 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 			}
 
 			// Workaround proposed in #10421, for bug where the color write mask is not applied correctly on Adreno.
-			if ((gstate.pmskc & 0x00FFFFFF) == 0x00FFFFFF && (draw_->GetBugs() & GPU_BUG_COLORWRITEMASK_BROKEN_WITH_DEPTHTEST)) {
+			if ((gstate.pmskc & 0x00FFFFFF) == 0x00FFFFFF && (draw_->bugs & GPU_BUG_COLORWRITEMASK_BROKEN_WITH_DEPTHTEST)) {
 				key.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
 				if (!key.blendEnable) {
 					bool writeAlpha = maskState.channelMask & 8;
@@ -353,9 +353,9 @@ void DrawEngineVulkan::BindShaderBlendTex() {
 	if (!gstate_is_mode_clear()) {
 		if (fboTexBindState_ == FBO_TEX_COPY_BIND_TEX) {
 			VirtualFramebuffer *curRenderVfb = framebufferManager_->GetCurrentRenderVFB();
-			bool bindResult = framebufferManager_->BindFramebufferAsColorTexture(1, curRenderVfb, BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, Draw::ALL_LAYERS);
+			bool bindResult = framebufferManager_->BindFramebufferAsColorTexture(1, curRenderVfb, BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, DRAW_ALL_LAYERS);
 			_dbg_assert_(bindResult);
-			boundSecondary_ = (VkImageView)draw_->GetNativeObject(Draw::NativeObject::BOUND_TEXTURE1_IMAGEVIEW);
+			boundSecondary_ = (VkImageView)draw_native(draw_, DRAW_NATIVE_BOUND_TEXTURE1_IMAGEVIEW);
 			fboTexBound_ = true;
 			fboTexBindState_ = FBO_TEX_NONE;
 

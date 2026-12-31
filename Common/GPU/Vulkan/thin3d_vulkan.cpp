@@ -24,7 +24,7 @@
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
 #include "Common/Data/Convert/SmallDataConvert.h"
-#include "Common/GPU/thin3d.h"
+#include "Common/GPU/thin3d_class.h"
 #include "Common/GPU/Vulkan/VulkanRenderManager.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
 #include "Common/GPU/Vulkan/VulkanImage.h"
@@ -41,8 +41,6 @@
 // binding 3 - texture/sampler
 //
 // Vertex data lives in a separate namespace (location = 0, 1, etc).
-
-namespace Draw {
 
 // This can actually be replaced with a cast as the values are in the right order.
 static const VkCompareOp compToVK[] = {
@@ -132,41 +130,6 @@ static const VkStencilOp stencilOpToVK[8] = {
 	VK_STENCIL_OP_DECREMENT_AND_WRAP,
 };
 
-class VKBlendState : public BlendState {
-public:
-	VkPipelineColorBlendStateCreateInfo info{ VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
-	std::vector<VkPipelineColorBlendAttachmentState> attachments;
-};
-
-class VKDepthStencilState : public DepthStencilState {
-public:
-	VkPipelineDepthStencilStateCreateInfo info{ VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
-};
-
-class VKRasterState : public RasterState {
-public:
-	VKRasterState(const RasterStateDesc &desc) {
-		cullFace = desc.cull;
-		frontFace = desc.frontFace;
-	}
-	Facing frontFace;
-	CullMode cullFace;
-
-	void ToVulkan(VkPipelineRasterizationStateCreateInfo *info) const {
-		memset(info, 0, sizeof(*info));
-		info->sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-		info->frontFace = frontFace == Facing::CCW ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
-		switch (cullFace) {
-		case CullMode::BACK: info->cullMode = VK_CULL_MODE_BACK_BIT; break;
-		case CullMode::FRONT: info->cullMode = VK_CULL_MODE_FRONT_BIT; break;
-		case CullMode::FRONT_AND_BACK: info->cullMode = VK_CULL_MODE_FRONT_AND_BACK; break;
-		case CullMode::NONE: info->cullMode = VK_CULL_MODE_NONE; break;
-		}
-		info->polygonMode = VK_POLYGON_MODE_FILL;
-		info->lineWidth = 1.0f;
-	}
-};
-
 VkShaderStageFlagBits StageToVulkan(ShaderStage stage) {
 	switch (stage) {
 	case SHADER_STAGE_VERTEX: return VK_SHADER_STAGE_VERTEX_BIT;
@@ -178,9 +141,9 @@ VkShaderStageFlagBits StageToVulkan(ShaderStage stage) {
 
 // Not registering this as a resource holder, instead the pipeline is registered. It will
 // invoke Compile again to recreate the shader then link them together.
-class VKShaderModule : public ShaderModule {
-public:
-	VKShaderModule(ShaderStage stage, std::string_view tag) : stage_(stage), tag_(tag) {
+struct VKShaderModule : DrawClass<VKShaderModule, DrawShader> {
+	VKShaderModule(ShaderStage stageIn, std::string_view tag) : tag_(tag) {
+		stage = stageIn;
 		vkstage_ = StageToVulkan(stage);
 	}
 	bool Compile(VulkanContext *vulkan, const uint8_t *data, size_t size);
@@ -194,16 +157,12 @@ public:
 		}
 	}
 	Promise<VkShaderModule> *Get() const { return module_; }
-	ShaderStage GetStage() const override {
-		return stage_;
-	}
 
 private:
 	VulkanContext *vulkan_ = nullptr;
 	Promise<VkShaderModule> *module_ = nullptr;
 	VkShaderStageFlagBits vkstage_;
 	bool ok_ = false;
-	ShaderStage stage_;
 	std::string source_;  // So we can recompile in case of context loss.
 	std::string tag_;
 };
@@ -230,15 +189,7 @@ bool VKShaderModule::Compile(VulkanContext *vulkan, const uint8_t *data, size_t 
 	return ok_;
 }
 
-class VKInputLayout : public InputLayout {
-public:
-	VkVertexInputBindingDescription binding;
-	std::vector<VkVertexInputAttributeDescription> attributes;
-	VkPipelineVertexInputStateCreateInfo visc;
-};
-
-class VKPipeline : public Pipeline {
-public:
+struct VKPipeline : DrawClass<VKPipeline, DrawPipeline> {
 	VKPipeline(VulkanContext *vulkan, size_t size, PipelineFlags _flags, const char *tag) : vulkan_(vulkan), flags(_flags), tag_(tag) {
 		uboSize_ = (int)size;
 		ubo_ = new uint8_t[uboSize_];
@@ -248,9 +199,8 @@ public:
 		if (pipeline) {
 			pipeline->QueueForDeletion(vulkan_);
 		}
-		for (auto dep : deps) {
-			dep->Release();
-		}
+		draw_drop(vs);
+		draw_drop(fs);
 		delete[] ubo_;
 		vkrDesc->Release();
 	}
@@ -273,7 +223,8 @@ public:
 	VKRGraphicsPipelineDesc *vkrDesc = nullptr;
 	PipelineFlags flags;
 
-	std::vector<VKShaderModule *> deps;
+	VKShaderModule *vs = nullptr;
+	VKShaderModule *fs = nullptr;
 
 	int stride = 0;
 	int dynamicUniformSize = 0;
@@ -287,38 +238,19 @@ private:
 	std::string tag_;
 };
 
-class VKTexture;
-class VKBuffer;
-class VKSamplerState;
+struct VKSamplerState;
 
 enum {
 	MAX_BOUND_TEXTURES = MAX_TEXTURE_SLOTS,
 };
 
-struct DescriptorSetKey {
-	VkImageView imageViews_[MAX_BOUND_TEXTURES];
-	VKSamplerState *samplers_[MAX_BOUND_TEXTURES];
-	VkBuffer buffer_;
-
-	bool operator < (const DescriptorSetKey &other) const {
-		for (int i = 0; i < MAX_BOUND_TEXTURES; ++i) {
-			if (imageViews_[i] < other.imageViews_[i]) return true; else if (imageViews_[i] > other.imageViews_[i]) return false;
-			if (samplers_[i] < other.samplers_[i]) return true; else if (samplers_[i] > other.samplers_[i]) return false;
-		}
-		if (buffer_ < other.buffer_) return true; else if (buffer_ > other.buffer_) return false;
-		return false;
-	}
-};
-
-class VKTexture : public Texture {
-public:
+struct VKTexture : DrawClass<VKTexture, DrawTexture> {
 	VKTexture(VulkanContext *vulkan, const TextureDesc &desc)
 		: vulkan_(vulkan), mipLevels_(desc.mipLevels) {
-		format_ = desc.format;
+		format = desc.format;
 	}
 	bool Create(VkCommandBuffer cmd, VulkanBarrierBatch *postBarriers, VulkanPushPool *pushBuffer, const TextureDesc &desc);
-	void Update(VkCommandBuffer cmd, VulkanBarrierBatch *postBarriers, VulkanPushPool *pushBuffer, const uint8_t *const *data, TextureCallback callback, int numLevels);
-	void UpdateRegions(VkCommandBuffer cmd, VulkanBarrierBatch *postBarriers, VulkanPushPool *pushBuffer, int level, const TextureRegionUpdate *regions, int numRegions);
+	void Update(VkCommandBuffer cmd, VulkanBarrierBatch *postBarriers, VulkanPushPool *pushBuffer, const uint8_t *const *data, TextureCallback callback, void *user, int numLevels);
 
 	~VKTexture() {
 		Destroy();
@@ -341,7 +273,7 @@ public:
 	void AdoptVideoImage(VulkanTexture *image, VulkanTexture *original) {
 		videoPlanes_ = original;
 		vkTex_ = image;
-		width_ = image->GetWidth(); height_ = image->GetHeight(); depth_ = 1;
+		width = image->GetWidth(); height = image->GetHeight(); depth = 1;
 	}
 	VulkanTexture *VideoImage() const { return vkTex_; }
 	VulkanTexture *VideoPlanes() const { return videoPlanes_; }
@@ -351,7 +283,7 @@ public:
 	}
 
 private:
-	void UpdateInternal(VkCommandBuffer cmd, VulkanPushPool *pushBuffer, const uint8_t *const *data, TextureCallback callback, int numLevels);
+	void UpdateInternal(VkCommandBuffer cmd, VulkanPushPool *pushBuffer, const uint8_t *const *data, TextureCallback callback, void *user, int numLevels);
 
 	void Destroy() {
 		delete videoPlanes_;
@@ -370,157 +302,108 @@ private:
 	int mipLevels_ = 0;
 };
 
-class VKFramebuffer;
+struct VKFramebuffer;
 
 class VKContext : public DrawContext {
 public:
 	VKContext(VulkanContext *vulkan, bool useRenderThread);
 	~VKContext();
 
-	void Wait() override {
-		vkDeviceWaitIdle(vulkan_->GetDevice());
-	}
+	uint32_t GetDataFormatSupport(DataFormat fmt) const;
 
-	const DeviceCaps &GetDeviceCaps() const override {
-		return caps_;
-	}
+	DrawSampler *CreateSamplerState(const SamplerStateDesc &desc);
+	DrawPipeline *CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag);
+	DrawShader *CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag);
 
-	uint32_t GetSupportedShaderLanguages() const override {
-		return (uint32_t)ShaderLanguage::GLSL_VULKAN;
-	}
-	uint32_t GetDataFormatSupport(DataFormat fmt) const override;
-
-	DepthStencilState *CreateDepthStencilState(const DepthStencilStateDesc &desc) override;
-	BlendState *CreateBlendState(const BlendStateDesc &desc) override;
-	InputLayout *CreateInputLayout(const InputLayoutDesc &desc) override;
-	SamplerState *CreateSamplerState(const SamplerStateDesc &desc) override;
-	RasterState *CreateRasterState(const RasterStateDesc &desc) override;
-	Pipeline *CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag) override;
-	ShaderModule *CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag) override;
-
-	Texture *CreateTexture(const TextureDesc &desc) override;
-	bool BeginVideoMemoryAccess() override {
+	DrawTexture *CreateTexture(const TextureDesc &desc);
+	bool BeginVideoMemoryAccess() {
 		if (renderManager_.InsideFrame()) return false;
-		BeginFrame(DebugFlags::NONE);
+		BeginFrame();
 		return true;
 	}
-	void EndVideoMemoryAccess(bool temporaryFrame) override {
+	void EndVideoMemoryAccess(bool temporaryFrame) {
 		if (temporaryFrame) { EndFrame(); Present(); }
 	}
-	bool SupportsVideoImport() const override { return true; }
-	Texture *ImportVideoFrame(const video_hw_frame_t &frame) override;
-	bool ReadVideoTexture(Texture *texture, uint8_t *pixels, int stride) override;
-	bool ReadVideoPlanes(Texture *texture, uint8_t *pixels, int stride) override;
-	bool DeferVideoDecoderClose(void (*close)(void *), void *decoder) override;
-	Buffer *CreateBuffer(size_t size, uint32_t usageFlags) override;
-	Framebuffer *CreateFramebuffer(const FramebufferDesc &desc) override;
+	DrawTexture *ImportVideoFrame(const video_hw_frame_t &frame);
+	bool ReadVideoTexture(DrawTexture *texture, uint8_t *pixels, int stride);
+	bool ReadVideoPlanes(DrawTexture *texture, uint8_t *pixels, int stride);
+	bool DeferVideoDecoderClose(void (*close)(void *), void *decoder);
+	DrawFramebuffer *CreateFramebuffer(const FramebufferDesc &desc);
 
-	void UpdateBuffer(Buffer *buffer, const uint8_t *data, size_t offset, size_t size, UpdateBufferFlags flags) override;
-	void UpdateTextureLevels(Texture *texture, const uint8_t **data, TextureCallback initDataCallback, int numLevels) override;
-	void UpdateTextureRegions(Texture *texture, int level, const TextureRegionUpdate *regions, int numRegions) override;
+	void UpdateTextureLevels(DrawTexture *texture, const uint8_t *const *data, TextureCallback initDataCallback, void *user, int numLevels);
 
-	void CopyFramebufferImage(Framebuffer *src, int level, int x, int y, int z, Framebuffer *dst, int dstLevel, int dstX, int dstY, int dstZ, int width, int height, int depth, Aspect aspects, const char *tag) override;
-	bool BlitFramebuffer(Framebuffer *src, int srcX1, int srcY1, int srcX2, int srcY2, Framebuffer *dst, int dstX1, int dstY1, int dstX2, int dstY2, Aspect aspects, FBBlitFilter filter, const char *tag) override;
-	bool CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) override;
-	DataFormat PreferredFramebufferReadbackFormat(Framebuffer *src) override;
+	void CopyFramebufferImage(DrawFramebuffer *src, int x, int y, DrawFramebuffer *dst, int dstX, int dstY, int width, int height, int aspects, const char *tag);
+	bool BlitFramebuffer(DrawFramebuffer *src, int srcX1, int srcY1, int srcX2, int srcY2, DrawFramebuffer *dst, int dstX1, int dstY1, int dstX2, int dstY2, int aspects, FBBlitFilter filter, const char *tag);
+	bool CopyFramebufferToMemory(DrawFramebuffer *src, int aspects, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, DrawReadback mode, const char *tag);
 
 	// These functions should be self explanatory.
-	void BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) override;
-	void BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect channelBit, int layer) override;
+	void BindFramebufferAsRenderTarget(DrawFramebuffer *fbo, const RenderPassInfo &rp, const char *tag);
+	void BindFramebufferAsTexture(DrawFramebuffer *fbo, int binding, int channelBit, int layer);
 
-	void GetFramebufferDimensions(Framebuffer *fbo, int *w, int *h) override;
+	void GetFramebufferDimensions(DrawFramebuffer *fbo, int *w, int *h);
 
-	void SetScissorRect(int left, int top, int width, int height) override;
-	void SetViewport(const Viewport &viewport) override;
-	void SetBlendFactor(float color[4]) override;
-	void SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t compareMask) override;
+	void SetScissorRect(int left, int top, int width, int height);
+	void SetViewport(const DrawViewport &viewport);
+	void SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t compareMask);
 
-	void BindSamplerStates(int start, int count, SamplerState **state) override;
-	void BindTextures(int start, int count, Texture **textures, TextureBindFlags flags) override;
-	void BindNativeTexture(int sampler, void *nativeTexture) override;
+	void BindSamplerState(int slot, DrawSampler *sampler);
+	void BindTexture(int slot, DrawTexture *texture, bool array);
+	void BindNativeTexture(int sampler, void *nativeTexture);
 
-	void BindPipeline(Pipeline *pipeline) override {
+	void BindPipeline(DrawPipeline *pipeline) {
 		curPipeline_ = (VKPipeline *)pipeline;
 		_dbg_assert_(curPipeline_->pipeline);
 	}
 
-	void BindVertexBuffer(Buffer *vertexBuffer, int offset) override {
-		curVBuffer_ = (VKBuffer *)vertexBuffer;
-		curVBufferOffset_ = offset;
-	}
-	void BindIndexBuffer(Buffer *indexBuffer, int offset) override {
-		curIBuffer_ = (VKBuffer *)indexBuffer;
-		curIBufferOffset_ = offset;
-	}
-
-	void UpdateDynamicUniformBuffer(const void *ub, size_t size) override;
+	void UpdateDynamicUniformBuffer(const void *ub, size_t size);
 
 	// TODO: Add more sophisticated draws.
-	void Draw(int vertexCount, int offset) override;
-	void DrawIndexed(int vertexCount, int offset) override;
-	void DrawUP(const void *vdata, int vertexCount) override;
-	void DrawIndexedUP(const void *vdata, int vertexCount, const void *idata, int indexCount) override;
-	// Specialized for quick IMGUI drawing.
-	void DrawIndexedClippedBatchUP(const void *vdata, int vertexCount, const void *idata, int indexCount, Slice<ClippedDraw>, const void *dynUniforms, size_t size) override;
+	void DrawUP(const void *vdata, int vertexCount);
 
 	void BindCurrentPipeline();
 	void ApplyDynamicState();
 
-	void Clear(Aspect aspects, uint32_t colorval, float depthVal, int stencilVal) override;
+	void Clear(int aspects, uint32_t colorval, float depthVal, int stencilVal);
 
-	void BeginFrame(DebugFlags debugFlags) override;
-	void EndFrame() override;
+	void BeginFrame();
+	void EndFrame();
 
-	void Present() override;
-	bool DrawsHeld() const override { return renderManager_.CompileBusy(); }
-	bool PipelinesPending() override { return renderManager_.PipelinesPending(); }
+	void Present();
+	bool DrawsHeld() const { return renderManager_.CompileBusy(); }
+	bool PipelinesPending() { return renderManager_.PipelinesPending(); }
 
-	int GetFrameCount() override {
-		return frameCount_;
-	}
-
-	void FlushState() override {}
-
-	void ResetStats() override {
-		renderManager_.ResetStats();
-	}
-	void StopThreads() override {
+	void StopThreads() {
 		renderManager_.StopThreads();
 	}
 
-	void StartThreads() override {
+	void StartThreads() {
 		renderManager_.StartThreads();
 	}
 
 	void BindDescriptors(VkBuffer buffer, PackedDescriptor descriptors[4]);
 
-	uint64_t GetNativeObject(NativeObject obj, void *srcObject) override;
+	uint64_t GetNativeObject(DrawNative obj, void *srcObject);
 
-	void HandleEvent(Event ev, int width, int height, void *param1, void *param2) override;
+	void HandleEvent(DrawEvent ev, int width, int height, void *param1, void *param2);
 
-	void Invalidate(InvalidationFlags flags) override;
+	void Invalidate();
 
-	void InvalidateFramebuffer(FBInvalidationStage stage, Aspect aspects) override;
+	void InvalidateFramebuffer(FBInvalidationStage stage, int aspects);
 
-	void SetInvalidationCallback(InvalidationCallback callback) override {
-		renderManager_.SetInvalidationCallback(callback);
+	void SetInvalidationCallback(InvalidationCallback callback, void *user) {
+		renderManager_.SetInvalidationCallback(callback, user);
 	}
 
 private:
 	VulkanTexture *GetNullTexture();
 	VulkanContext *vulkan_ = nullptr;
 
-	int frameCount_ = 0;
 	std::unique_ptr<VulkanVideoSurface> videoSurface_;
 	VulkanRenderManager renderManager_;
 
 	VulkanTexture *nullTexture_ = nullptr;
 
 	AutoRef<VKPipeline> curPipeline_;
-	AutoRef<VKBuffer> curVBuffer_;
-	int curVBufferOffset_ = 0;
-	AutoRef<VKBuffer> curIBuffer_;
-	int curIBufferOffset_ = 0;
 
 	VKRPipelineLayout *pipelineLayout_ = nullptr;
 	VkPipelineCache pipelineCache_ = VK_NULL_HANDLE;
@@ -534,13 +417,11 @@ private:
 	AutoRef<VKTexture> boundTextures_[MAX_BOUND_TEXTURES];
 	AutoRef<VKSamplerState> boundSamplers_[MAX_BOUND_TEXTURES];
 	VkImageView boundImageView_[MAX_BOUND_TEXTURES]{};
-	TextureBindFlags boundTextureFlags_[MAX_BOUND_TEXTURES]{};
+	bool boundTextureArray_[MAX_BOUND_TEXTURES]{};
 
 	mutable std::unordered_map<DataFormat, uint32_t> dataFormatSupportCache_;
 
 	VulkanPushPool *push_ = nullptr;
-
-	DeviceCaps caps_{};
 
 	uint8_t stencilRef_ = 0;
 	uint8_t stencilWriteMask_ = 0xFF;
@@ -646,13 +527,13 @@ static VkFormat DataFormatToVulkan(DataFormat format) {
 	}
 }
 
-static inline VkSamplerAddressMode AddressModeToVulkan(Draw::TextureAddressMode mode) {
+static inline VkSamplerAddressMode AddressModeToVulkan(DrawWrap mode) {
 	switch (mode) {
-	case TextureAddressMode::CLAMP_TO_BORDER: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
-	case TextureAddressMode::CLAMP_TO_EDGE: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-	case TextureAddressMode::REPEAT_MIRROR: return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+	case DRAW_WRAP_CLAMP_TO_BORDER: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+	case DRAW_WRAP_CLAMP_TO_EDGE: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	case DRAW_WRAP_REPEAT_MIRROR: return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
 	default:
-	case TextureAddressMode::REPEAT: return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+	case DRAW_WRAP_REPEAT: return VK_SAMPLER_ADDRESS_MODE_REPEAT;
 	}
 }
 
@@ -683,8 +564,7 @@ VulkanTexture *VKContext::GetNullTexture() {
 	return nullTexture_;
 }
 
-class VKSamplerState : public SamplerState {
-public:
+struct VKSamplerState : DrawClass<VKSamplerState, DrawSampler> {
 	VKSamplerState(VulkanContext *vulkan, const SamplerStateDesc &desc) : vulkan_(vulkan) {
 		VkSamplerCreateInfo s = { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
 		s.addressModeU = AddressModeToVulkan(desc.wrapU);
@@ -692,9 +572,9 @@ public:
 		s.addressModeW = AddressModeToVulkan(desc.wrapW);
 		s.anisotropyEnable = desc.maxAniso > 1.0f;
 		s.maxAnisotropy = desc.maxAniso;
-		s.magFilter = desc.magFilter == TextureFilter::LINEAR ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
-		s.minFilter = desc.minFilter == TextureFilter::LINEAR ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
-		s.mipmapMode = desc.mipFilter == TextureFilter::LINEAR ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+		s.magFilter = desc.magFilter == DRAW_FILTER_LINEAR ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+		s.minFilter = desc.minFilter == DRAW_FILTER_LINEAR ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+		s.mipmapMode = desc.mipFilter == DRAW_FILTER_LINEAR ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
 		s.maxLod = VK_LOD_CLAMP_NONE;
 		VkResult res = vkCreateSampler(vulkan_->GetDevice(), &s, nullptr, &sampler_);
 	}
@@ -709,18 +589,12 @@ private:
 	VkSampler sampler_;
 };
 
-SamplerState *VKContext::CreateSamplerState(const SamplerStateDesc &desc) {
+DrawSampler *VKContext::CreateSamplerState(const SamplerStateDesc &desc) {
 	return new VKSamplerState(vulkan_, desc);
 }
 
-RasterState *VKContext::CreateRasterState(const RasterStateDesc &desc) {
-	return new VKRasterState(desc);
-}
-
-void VKContext::BindSamplerStates(int start, int count, SamplerState **state) {
-	for (int i = start; i < start + count; i++) {
-		boundSamplers_[i] = (VKSamplerState *)state[i - start];
-	}
+void VKContext::BindSamplerState(int slot, DrawSampler *sampler) {
+	boundSamplers_[slot] = (VKSamplerState *)sampler;
 }
 
 enum class TextureState {
@@ -740,16 +614,16 @@ bool VKTexture::Create(VkCommandBuffer cmd, VulkanBarrierBatch *postBarriers, Vu
 	_dbg_assert_(desc.tag != nullptr);
 	_dbg_assert_(desc.mipLevels > 0);
 	_dbg_assert_(desc.format != DATA_FORMAT_UNDEFINED);
-	// _dbg_assert_(desc.type == TextureType::LINEAR2D);
-	format_ = desc.format;
+	// _dbg_assert_(desc.type == DRAW_TEX_LINEAR2D);
+	this->format = desc.format;
 	mipLevels_ = desc.mipLevels;
-	width_ = desc.width;
-	height_ = desc.height;
-	depth_ = desc.depth;
+	this->width = desc.width;
+	this->height = desc.height;
+	this->depth = desc.depth;
 	vkTex_ = new VulkanTexture(vulkan_, desc.tag);
-	VkFormat vulkanFormat = DataFormatToVulkan(format_);
+	VkFormat vulkanFormat = DataFormatToVulkan(this->format);
 	int usageBits = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-	if (mipLevels_ > (int)desc.initData.size()) {
+	if (mipLevels_ > desc.numInitData) {
 		// Gonna have to generate some, which requires TRANSFER_SRC
 		usageBits |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 	}
@@ -760,24 +634,24 @@ bool VKTexture::Create(VkCommandBuffer cmd, VulkanBarrierBatch *postBarriers, Vu
 
 	const VkComponentMapping *swizzle = nullptr;
 	switch (desc.swizzle) {
-	case TextureSwizzle::R8_AS_ALPHA: swizzle = r8AsAlpha; break;
-	case TextureSwizzle::R8_AS_GRAYSCALE: swizzle = r8AsColor; break;
-	case TextureSwizzle::R8_AS_PREMUL_ALPHA: swizzle = r8AsPremulAlpha; break;
-	case TextureSwizzle::DEFAULT:
+	case DRAW_SWIZZLE_R8_AS_ALPHA: swizzle = r8AsAlpha; break;
+	case DRAW_SWIZZLE_R8_AS_GRAYSCALE: swizzle = r8AsColor; break;
+	case DRAW_SWIZZLE_R8_AS_PREMUL_ALPHA: swizzle = r8AsPremulAlpha; break;
+	case DRAW_SWIZZLE_DEFAULT:
 		break;
 	}
 	VulkanBarrierBatch barrier;
-	if (!vkTex_->CreateDirect(width_, height_, 1, mipLevels_, vulkanFormat, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, usageBits, &barrier, swizzle)) {
-		ERROR_LOG(Log::G3D,  "Failed to create VKTexture: %dx%dx%d fmt %s, %d levels, tag '%s'", width_, height_, depth_, VulkanFormatToString(vulkanFormat), mipLevels_, desc.tag);
+	if (!vkTex_->CreateDirect(this->width, this->height, 1, mipLevels_, vulkanFormat, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, usageBits, &barrier, swizzle)) {
+		ERROR_LOG(Log::G3D,  "Failed to create VKTexture: %dx%dx%d fmt %s, %d levels, tag '%s'", this->width, this->height, this->depth, VulkanFormatToString(vulkanFormat), mipLevels_, desc.tag);
 		return false;
 	}
 	barrier.Flush(cmd);
 	VkImageLayout layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-	if (desc.initData.size()) {
-		UpdateInternal(cmd, pushBuffer, desc.initData.data(), desc.initDataCallback, (int)desc.initData.size());
+	if (desc.numInitData) {
+		UpdateInternal(cmd, pushBuffer, desc.initData, desc.initDataCallback, desc.initDataUser, desc.numInitData);
 		// Generate the rest of the mips automatically.
-		if ((int)desc.initData.size() < mipLevels_) {
-			vkTex_->GenerateMips(cmd, (int)desc.initData.size(), false);
+		if (desc.numInitData < mipLevels_) {
+			vkTex_->GenerateMips(cmd, desc.numInitData, false);
 			layout = VK_IMAGE_LAYOUT_GENERAL;
 		}
 	}
@@ -785,49 +659,19 @@ bool VKTexture::Create(VkCommandBuffer cmd, VulkanBarrierBatch *postBarriers, Vu
 	return true;
 }
 
-void VKTexture::Update(VkCommandBuffer cmd, VulkanBarrierBatch *postBarriers, VulkanPushPool *pushBuffer, const uint8_t * const *data, TextureCallback initDataCallback, int numLevels) {
+void VKTexture::Update(VkCommandBuffer cmd, VulkanBarrierBatch *postBarriers, VulkanPushPool *pushBuffer, const uint8_t * const *data, TextureCallback initDataCallback, void *user, int numLevels) {
 	// Before we can use UpdateInternal, we need to transition the image to the same state as after CreateDirect,
 	// making it ready for writing.
 	vkTex_->PrepareForTransferDst(cmd, numLevels);
-	UpdateInternal(cmd, pushBuffer, data, initDataCallback, numLevels);
+	UpdateInternal(cmd, pushBuffer, data, initDataCallback, user, numLevels);
 	vkTex_->RestoreAfterTransferDst(numLevels, postBarriers);
 }
 
-void VKTexture::UpdateRegions(VkCommandBuffer cmd, VulkanBarrierBatch *postBarriers, VulkanPushPool *pushBuffer, int level, const TextureRegionUpdate *regions, int numRegions) {
-	VkFormat vulkanFormat = DataFormatToVulkan(format_);
-	int bpp = GetBpp(vulkanFormat);
-	_dbg_assert_(bpp != 0);
-	const int bytesPerPixel = bpp / 8;
-
-	// Only the level we're writing needs to change layout, the others stay sampleable.
-	vkTex_->PrepareForTransferDst(cmd, level + 1);
-
-	TextureCopyBatch batch;
-	batch.reserve(numRegions);
-	for (int i = 0; i < numRegions; i++) {
-		const TextureRegionUpdate &region = regions[i];
-		_dbg_assert_(region.w > 0 && region.h > 0);
-		const int srcStride = region.byteStride ? region.byteStride : region.w * bytesPerPixel;
-		const int dstStride = region.w * bytesPerPixel;
-
-		uint32_t offset;
-		VkBuffer buf;
-		uint8_t *dest = (uint8_t *)pushBuffer->Allocate((size_t)dstStride * region.h, 16, &buf, &offset);
-		for (int y = 0; y < region.h; y++) {
-			memcpy(dest + (size_t)dstStride * y, region.data + (size_t)srcStride * y, dstStride);
-		}
-		vkTex_->CopyBufferToMipLevelRegion(cmd, &batch, level, region.x, region.y, region.w, region.h, 0, buf, offset, region.w);
-	}
-	vkTex_->FinishCopyBatch(cmd, &batch);
-
-	vkTex_->RestoreAfterTransferDst(level + 1, postBarriers);
-}
-
-void VKTexture::UpdateInternal(VkCommandBuffer cmd, VulkanPushPool *pushBuffer, const uint8_t * const *data, TextureCallback initDataCallback, int numLevels) {
-	int w = width_;
-	int h = height_;
-	int d = depth_;
-	VkFormat vulkanFormat = DataFormatToVulkan(format_);
+void VKTexture::UpdateInternal(VkCommandBuffer cmd, VulkanPushPool *pushBuffer, const uint8_t * const *data, TextureCallback initDataCallback, void *user, int numLevels) {
+	int w = this->width;
+	int h = this->height;
+	int d = this->depth;
+	VkFormat vulkanFormat = DataFormatToVulkan(this->format);
 	int bpp = GetBpp(vulkanFormat);
 	_dbg_assert_(bpp != 0);
 	int bytesPerPixel = bpp / 8;
@@ -839,7 +683,7 @@ void VKTexture::UpdateInternal(VkCommandBuffer cmd, VulkanPushPool *pushBuffer, 
 		size_t size = w * h * d * bytesPerPixel;
 		uint8_t *dest = (uint8_t *)pushBuffer->Allocate(size, 16, &buf, &offset);
 		if (initDataCallback) {
-			if (!initDataCallback(dest, data[i], w, h, d, w * bytesPerPixel, h * w * bytesPerPixel)) {
+			if (!initDataCallback(user, dest, data[i], w, h, d, w * bytesPerPixel, h * w * bytesPerPixel)) {
 				memcpy(dest, data[i], size);
 			}
 		} else {
@@ -872,81 +716,85 @@ static DataFormat DataFormatFromVulkanDepth(VkFormat fmt) {
 	return DATA_FORMAT_UNDEFINED;
 }
 
+static draw_ops_t vk_ops;
+
+static inline VKContext *VKSelf(DrawContext *draw) { return static_cast<VKContext *>(draw); }
+
+static void FillOps() {
+	DrawContextOps<VKContext>::Fill(&vk_ops);
+	vk_ops.invalidate_framebuffer = [](DrawContext *draw, FBInvalidationStage stage, int aspects) { VKSelf(draw)->InvalidateFramebuffer(stage, aspects); };
+	vk_ops.draws_held = [](DrawContext *draw) { return VKSelf(draw)->DrawsHeld(); };
+	vk_ops.pipelines_pending = [](DrawContext *draw) { return VKSelf(draw)->PipelinesPending(); };
+	vk_ops.stop_threads = [](DrawContext *draw) { VKSelf(draw)->StopThreads(); };
+	vk_ops.start_threads = [](DrawContext *draw) { VKSelf(draw)->StartThreads(); };
+	vk_ops.video_import = [](DrawContext *) { return true; };
+	vk_ops.video_begin_access = [](DrawContext *draw) { return VKSelf(draw)->BeginVideoMemoryAccess(); };
+	vk_ops.video_end_access = [](DrawContext *draw, bool temporaryFrame) { VKSelf(draw)->EndVideoMemoryAccess(temporaryFrame); };
+	vk_ops.video_import_frame = [](DrawContext *draw, const video_hw_frame *frame) { return VKSelf(draw)->ImportVideoFrame(*frame); };
+	vk_ops.video_read = [](DrawContext *draw, DrawTexture *texture, u8 *pixels, int stride) { return VKSelf(draw)->ReadVideoTexture(texture, pixels, stride); };
+	vk_ops.video_read_planes = [](DrawContext *draw, DrawTexture *texture, u8 *pixels, int stride) { return VKSelf(draw)->ReadVideoPlanes(texture, pixels, stride); };
+	vk_ops.video_defer_close = [](DrawContext *draw, void (*close)(void *), void *decoder) { return VKSelf(draw)->DeferVideoDecoderClose(close, decoder); };
+}
+
 VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
-	: vulkan_(vulkan), renderManager_(vulkan, useRenderThread) {
-	shader_language_init(&shaderLanguageDesc_, GLSL_VULKAN);
+	: DrawContext(), vulkan_(vulkan), renderManager_(vulkan, useRenderThread) {
+	FillOps();
+	ops = &vk_ops;
+	shader_language_init(&shaderLanguageDesc, GLSL_VULKAN);
 
-	caps_.fragmentShaderFullPrecisionFloat = true;
-	caps_.coordConvention = CoordConvention::Vulkan;
-	caps_.anisoSupported = vulkan->GetDeviceFeatures().enabled.standard.samplerAnisotropy != 0;
-	caps_.tesselationShaderSupported = vulkan->GetDeviceFeatures().enabled.standard.tessellationShader != 0;
-	caps_.dualSourceBlend = vulkan->GetDeviceFeatures().enabled.standard.dualSrcBlend != 0;
-	caps_.depthClampSupported = vulkan->GetDeviceFeatures().enabled.standard.depthClamp != 0;
+	caps.fragmentShaderFullPrecisionFloat = true;
+	caps.anisoSupported = vulkan->GetDeviceFeatures().enabled.standard.samplerAnisotropy != 0;
+	caps.dualSourceBlend = vulkan->GetDeviceFeatures().enabled.standard.dualSrcBlend != 0;
+	caps.depthClampSupported = vulkan->GetDeviceFeatures().enabled.standard.depthClamp != 0;
 
-	caps_.maxTextureSize = vulkan->GetPhysicalDeviceProperties().properties.limits.maxImageDimension2D;
+	caps.maxTextureSize = vulkan->GetPhysicalDeviceProperties().properties.limits.maxImageDimension2D;
 	if (vulkan->GetDeviceFeatures().enabled.standard.shaderClipDistance) {
-		caps_.maxClipDistances = vulkan->GetPhysicalDeviceProperties().properties.limits.maxClipDistances;
+		caps.maxClipDistances = vulkan->GetPhysicalDeviceProperties().properties.limits.maxClipDistances;
 	}
 	if (vulkan->GetDeviceFeatures().enabled.standard.shaderCullDistance) {
-		caps_.maxCullDistances = vulkan->GetPhysicalDeviceProperties().properties.limits.maxCullDistances;
+		caps.maxCullDistances = vulkan->GetPhysicalDeviceProperties().properties.limits.maxCullDistances;
 	}
 
-	caps_.framebufferBlitSupported = true;
-	caps_.framebufferCopySupported = true;
-	caps_.framebufferDepthBlitSupported = vulkan->GetDeviceInfo().canBlitToPreferredDepthStencilFormat;
-	caps_.framebufferStencilBlitSupported = caps_.framebufferDepthBlitSupported;
-	caps_.framebufferDepthCopySupported = true;   // Will pretty much always be the case.
-	caps_.framebufferSeparateDepthCopySupported = true;   // Will pretty much always be the case.
+	caps.framebufferBlitSupported = true;
+	caps.framebufferCopySupported = true;
+	caps.framebufferDepthBlitSupported = vulkan->GetDeviceInfo().canBlitToPreferredDepthStencilFormat;
+	caps.framebufferStencilBlitSupported = caps.framebufferDepthBlitSupported;
+	caps.framebufferSeparateDepthCopySupported = true;   // Will pretty much always be the case.
 	// This doesn't affect what depth/stencil format is actually used, see VulkanQueueRunner.
-	caps_.preferredDepthBufferFormat = DataFormatFromVulkanDepth(vulkan->GetDeviceInfo().preferredDepthStencilFormat);
-	caps_.texture3DSupported = true;
-	caps_.textureDepthSupported = true;
-	caps_.fragmentShaderInt32Supported = true;
-	caps_.fragmentShaderDepthWriteSupported = true;
-	caps_.fragmentShaderStencilWriteSupported = vulkan->Extensions().EXT_shader_stencil_export;
-	caps_.blendMinMaxSupported = true;
-	caps_.logicOpSupported = vulkan->GetDeviceFeatures().enabled.standard.logicOp != 0;
-	caps_.multiViewSupported = vulkan->GetDeviceFeatures().enabled.multiview.multiview != 0;
-	caps_.sampleRateShadingSupported = vulkan->GetDeviceFeatures().enabled.standard.sampleRateShading != 0;
-	caps_.textureSwizzleSupported = true;
-	caps_.samplerLodControl = true;
+	caps.preferredDepthBufferFormat = DataFormatFromVulkanDepth(vulkan->GetDeviceInfo().preferredDepthStencilFormat);
+	caps.texture3DSupported = true;
+	caps.textureDepthSupported = true;
+	caps.fragmentShaderDepthWriteSupported = true;
+	caps.fragmentShaderStencilWriteSupported = vulkan->Extensions().EXT_shader_stencil_export;
+	caps.blendMinMaxSupported = true;
+	caps.logicOpSupported = vulkan->GetDeviceFeatures().enabled.standard.logicOp != 0;
+	caps.samplerLodControl = true;
 
 	// Note that it must also be enabled on the pipelines (which we do).
-	caps_.provokingVertexLast = vulkan->GetDeviceFeatures().enabled.provokingVertex.provokingVertexLast;
+	caps.provokingVertexLast = vulkan->GetDeviceFeatures().enabled.provokingVertex.provokingVertexLast;
 
 	const auto &limits = vulkan->GetPhysicalDeviceProperties().properties.limits;
 
 	auto deviceProps = vulkan->GetPhysicalDeviceProperties(vulkan_->GetCurrentPhysicalDeviceIndex()).properties;
 
 	switch (deviceProps.vendorID) {
-	case VULKAN_VENDOR_AMD: caps_.vendor = GPUVendor::VENDOR_AMD; break;
-	case VULKAN_VENDOR_ARM: caps_.vendor = GPUVendor::VENDOR_ARM; break;
-	case VULKAN_VENDOR_IMGTEC: caps_.vendor = GPUVendor::VENDOR_IMGTEC; break;
-	case VULKAN_VENDOR_NVIDIA: caps_.vendor = GPUVendor::VENDOR_NVIDIA; break;
-	case VULKAN_VENDOR_QUALCOMM: caps_.vendor = GPUVendor::VENDOR_QUALCOMM; break;
-	case VULKAN_VENDOR_INTEL: caps_.vendor = GPUVendor::VENDOR_INTEL; break;
-	case VULKAN_VENDOR_APPLE: caps_.vendor = GPUVendor::VENDOR_APPLE; break;
-	case VULKAN_VENDOR_MESA: caps_.vendor = GPUVendor::VENDOR_MESA; break;
+	case VULKAN_VENDOR_AMD: caps.vendor = DRAW_VENDOR_AMD; break;
+	case VULKAN_VENDOR_ARM: caps.vendor = DRAW_VENDOR_ARM; break;
+	case VULKAN_VENDOR_IMGTEC: caps.vendor = DRAW_VENDOR_IMGTEC; break;
+	case VULKAN_VENDOR_NVIDIA: caps.vendor = DRAW_VENDOR_NVIDIA; break;
+	case VULKAN_VENDOR_QUALCOMM: caps.vendor = DRAW_VENDOR_QUALCOMM; break;
+	case VULKAN_VENDOR_INTEL: caps.vendor = DRAW_VENDOR_INTEL; break;
+	case VULKAN_VENDOR_APPLE: caps.vendor = DRAW_VENDOR_APPLE; break;
+	case VULKAN_VENDOR_MESA: caps.vendor = DRAW_VENDOR_MESA; break;
 	default:
 		WARN_LOG(Log::G3D, "Unknown vendor ID %08x", deviceProps.vendorID);
-		caps_.vendor = GPUVendor::VENDOR_UNKNOWN;
+		caps.vendor = DRAW_VENDOR_UNKNOWN;
 		break;
 	}
 
-	switch (caps_.vendor) {
-	case GPUVendor::VENDOR_ARM:
-	case GPUVendor::VENDOR_IMGTEC:
-	case GPUVendor::VENDOR_QUALCOMM:
-		caps_.isTilingGPU = true;
-		break;
-	default:
-		caps_.isTilingGPU = false;
-		break;
-	}
-
-	if (caps_.vendor == GPUVendor::VENDOR_IMGTEC) {
+	if (caps.vendor == DRAW_VENDOR_IMGTEC) {
 		// Enable some things that cut down pipeline counts but may have other costs.
-		caps_.verySlowShaderCompiler = true;
+		caps.verySlowShaderCompiler = true;
 	}
 
 	// VkSampleCountFlagBits is arranged correctly for our purposes.
@@ -955,12 +803,11 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 	bool multisampleAllowed = true;
 	bool turnip = false;
 
-    caps_.deviceID = deviceProps.deviceID;
 
-    if (caps_.vendor == GPUVendor::VENDOR_QUALCOMM) {
+    if (caps.vendor == DRAW_VENDOR_QUALCOMM) {
 		turnip = containsNoCase(deviceProps.deviceName, "turnip");
 
-		if (caps_.deviceID < 0x6000000) { // On sub 6xx series GPUs, disallow multisample.
+		if (deviceProps.deviceID < 0x6000000) { // On sub 6xx series GPUs, disallow multisample.
 			INFO_LOG(Log::G3D, "Multisampling was disabled due to old driver version (Adreno)");
 			multisampleAllowed = false;
 		}
@@ -969,28 +816,28 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		// See: https://github.com/hrydgard/ppsspp/pull/11684
 		if (deviceProps.deviceID >= 0x05000000 && deviceProps.deviceID < 0x06000000) {
 			if (deviceProps.driverVersion < 0x80180000) {
-				bugs_ |= GPU_BUG_NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO;
+				bugs |= GPU_BUG_NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO;
 			}
 		}
 		// Color write mask not masking write in certain scenarios with a depth test, see #10421.
 		// Known still present on driver 0x80180000 and Adreno 5xx (possibly more.)
 		// Known working on driver 0x801EA000 and Adreno 620.
 		if (!turnip && (deviceProps.driverVersion < 0x801EA000 || deviceProps.deviceID < 0x06000000))
-			bugs_ |= GPU_BUG_COLORWRITEMASK_BROKEN_WITH_DEPTHTEST;
+			bugs |= GPU_BUG_COLORWRITEMASK_BROKEN_WITH_DEPTHTEST;
 
 		// Trying to follow all the rules in https://registry.khronos.org/vulkan/specs/1.3/html/vkspec.html#synchronization-pipeline-barriers-subpass-self-dependencies
 		// and https://registry.khronos.org/vulkan/specs/1.3/html/vkspec.html#renderpass-feedbackloop, but still it doesn't
 		// quite work - artifacts on triangle boundaries on Adreno.
-		bugs_ |= GPU_BUG_SUBPASS_FEEDBACK_BROKEN;
-	} else if (caps_.vendor == GPUVendor::VENDOR_AMD) {
+		bugs |= GPU_BUG_SUBPASS_FEEDBACK_BROKEN;
+	} else if (caps.vendor == DRAW_VENDOR_AMD) {
 		// See issue #10074, and also #10065 (AMD) and #10109 for the choice of the driver version to check for.
 		if (deviceProps.driverVersion < 0x00407000) {
-			bugs_ |= GPU_BUG_DUAL_SOURCE_BLENDING_BROKEN;
+			bugs |= GPU_BUG_DUAL_SOURCE_BLENDING_BROKEN;
 		}
-	} else if (caps_.vendor == GPUVendor::VENDOR_INTEL) {
+	} else if (caps.vendor == DRAW_VENDOR_INTEL) {
 		// Workaround for Intel driver bug. TODO: Re-enable after some driver version
-		bugs_ |= GPU_BUG_DUAL_SOURCE_BLENDING_BROKEN;
-	} else if (caps_.vendor == GPUVendor::VENDOR_ARM) {
+		bugs |= GPU_BUG_DUAL_SOURCE_BLENDING_BROKEN;
+	} else if (caps.vendor == DRAW_VENDOR_ARM) {
 		// Really old Vulkan drivers for Mali didn't have proper versions. We try to detect that (can't be 100% but pretty good).
 		bool isOldVersion = IsHashMaliDriverVersion(deviceProps);
 
@@ -999,20 +846,20 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		// These GPUs (up to some certain hardware version?) have a bug where draws where gl_Position.w == .z
 		// corrupt the depth buffer. This is easily worked around by simply scaling Z down a tiny bit when this case
 		// is detected. See: https://github.com/hrydgard/ppsspp/issues/11937
-		bugs_ |= GPU_BUG_EQUAL_WZ_CORRUPTS_DEPTH;
+		bugs |= GPU_BUG_EQUAL_WZ_CORRUPTS_DEPTH;
 
 		// Nearly identical to the the Adreno bug, see #13833 (Midnight Club map broken) and other issues.
 		// It has the additional caveat that combining depth writes with NEVER depth tests crashes the driver.
 		// Reported fixed in major version 40 - let's add a check once confirmed.
-		bugs_ |= GPU_BUG_NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI;
+		bugs |= GPU_BUG_NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI;
 
 		// This started in driver 31 or 32, fixed in 40 - let's add a check once confirmed.
 		if (majorVersion >= 32) {
-			bugs_ |= GPU_BUG_MALI_CONSTANT_LOAD_BUG;  // See issue #15661
+			bugs |= GPU_BUG_MALI_CONSTANT_LOAD_BUG;  // See issue #15661
 		}
 
 		if (deviceProps.driverVersion == 0xaa9c4b29) {
-			bugs_ |= GPU_BUG_EMPTY_RENDERPASS_BROKEN_MALI;
+			bugs |= GPU_BUG_EMPTY_RENDERPASS_BROKEN_MALI;
 		}
 
 		// Attempt to workaround #17386
@@ -1020,7 +867,7 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 			if (!strcmp(deviceProps.deviceName, "Mali-T880") ||
 				!strcmp(deviceProps.deviceName, "Mali-T860") ||
 				!strcmp(deviceProps.deviceName, "Mali-T830")) {
-				bugs_ |= GPU_BUG_UNIFORM_INDEXING_BROKEN;
+				bugs |= GPU_BUG_UNIFORM_INDEXING_BROKEN;
 			}
 		}
 
@@ -1028,9 +875,9 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 			// Very rough heuristic.
 			multisampleAllowed = false;
 		}
-	} else if (caps_.vendor == GPUVendor::VENDOR_IMGTEC) {
+	} else if (caps.vendor == DRAW_VENDOR_IMGTEC) {
 		// Not sure about driver versions, so let's just ban, impact is tiny.
-		bugs_ |= GPU_BUG_PVR_BAD_16BIT_TEXFORMATS;
+		bugs |= GPU_BUG_PVR_BAD_16BIT_TEXFORMATS;
 	}
 
 	if (!vulkan->Extensions().KHR_depth_stencil_resolve) {
@@ -1053,20 +900,20 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		// There are potential workarounds for devices that don't support it, but those are nearly non-existent now.
 		const auto &resolveProperties = vulkan->GetPhysicalDeviceProperties().depthStencilResolve;
 		if (((resolveProperties.supportedDepthResolveModes & resolveProperties.supportedStencilResolveModes) & VK_RESOLVE_MODE_SAMPLE_ZERO_BIT) != 0) {
-			caps_.multiSampleLevelsMask = (limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts & limits.framebufferStencilSampleCounts);
-			INFO_LOG(Log::G3D, "Multisample levels mask: %d", caps_.multiSampleLevelsMask);
+			caps.multiSampleLevelsMask = (limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts & limits.framebufferStencilSampleCounts);
+			INFO_LOG(Log::G3D, "Multisample levels mask: %d", caps.multiSampleLevelsMask);
 		} else {
 			INFO_LOG(Log::G3D, "Not enough depth/stencil resolve modes supported, disabling multisampling. Color: %d Depth: %d Stencil: %d",
 				limits.framebufferColorSampleCounts, limits.framebufferDepthSampleCounts, limits.framebufferStencilSampleCounts);
-			caps_.multiSampleLevelsMask = 1;
+			caps.multiSampleLevelsMask = 1;
 		}
 	} else {
-		caps_.multiSampleLevelsMask = 1;
+		caps.multiSampleLevelsMask = 1;
 	}
 
 	// Vulkan can support this through input attachments and various extensions, but not worth
 	// the trouble.
-	caps_.framebufferFetchSupported = false;
+	caps.framebufferFetchSupported = false;
 
 	device_ = vulkan->GetDevice();
 
@@ -1089,7 +936,7 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 }
 
 VKContext::~VKContext() {
-	DestroyPresets();
+	draw_destroy_presets(this);
 
 	delete nullTexture_;
 	push_->Destroy();
@@ -1098,7 +945,7 @@ VKContext::~VKContext() {
 	vulkan_->Delete().QueueDeletePipelineCache(pipelineCache_);
 }
 
-void VKContext::BeginFrame(DebugFlags debugFlags) {
+void VKContext::BeginFrame() {
 	renderManager_.BeginFrame();
 	push_->BeginFrame();
 }
@@ -1107,27 +954,25 @@ void VKContext::EndFrame() {
 	// Do all the work to submit the command buffers etc.
 	renderManager_.Finish();
 	// Unbind stuff, to avoid accidentally relying on it across frames (and provide some protection against forgotten unbinds of deleted things).
-	Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
+	Invalidate();
 }
 
 void VKContext::Present() {
 	renderManager_.Present();
-	frameCount_++;
+	frameCount++;
 }
 
-void VKContext::Invalidate(InvalidationFlags flags) {
-	if (flags & InvalidationFlags::CACHED_RENDER_STATE) {
-		curPipeline_ = nullptr;
+void VKContext::Invalidate() {
+	curPipeline_ = nullptr;
 
-		for (auto &view : boundImageView_) {
-			view = VK_NULL_HANDLE;
-		}
-		for (auto &sampler : boundSamplers_) {
-			sampler = nullptr;
-		}
-		for (auto &texture : boundTextures_) {
-			texture = nullptr;
-		}
+	for (auto &view : boundImageView_) {
+		view = VK_NULL_HANDLE;
+	}
+	for (auto &sampler : boundSamplers_) {
+		sampler = nullptr;
+	}
+	for (auto &texture : boundTextures_) {
+		texture = nullptr;
 	}
 }
 
@@ -1140,7 +985,7 @@ void VKContext::BindDescriptors(VkBuffer buf, PackedDescriptor descriptors[4]) {
 		VkImageView view;
 		VkSampler sampler;
 		if (boundTextures_[i]) {
-			view = (boundTextureFlags_[i] & TextureBindFlags::VULKAN_BIND_ARRAY) ? boundTextures_[i]->GetImageArrayView() : boundTextures_[i]->GetImageView();
+			view = boundTextureArray_[i] ? boundTextures_[i]->GetImageArrayView() : boundTextures_[i]->GetImageView();
 		} else {
 			view = boundImageView_[i];
 		}
@@ -1156,14 +1001,20 @@ void VKContext::BindDescriptors(VkBuffer buf, PackedDescriptor descriptors[4]) {
 	}
 }
 
-Pipeline *VKContext::CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag) {
-	VKInputLayout *input = (VKInputLayout *)desc.inputLayout;
-	VKBlendState *blend = (VKBlendState *)desc.blend;
-	VKDepthStencilState *depth = (VKDepthStencilState *)desc.depthStencil;
-	VKRasterState *raster = (VKRasterState *)desc.raster;
+static inline void CopySide(VkStencilOpState &dest, const StencilSetup &src) {
+	dest.compareOp = compToVK[(int)src.compareOp];
+	dest.failOp = stencilOpToVK[(int)src.failOp];
+	dest.passOp = stencilOpToVK[(int)src.passOp];
+	dest.depthFailOp = stencilOpToVK[(int)src.depthFailOp];
+}
 
+DrawPipeline *VKContext::CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag) {
 	PipelineFlags pipelineFlags = (PipelineFlags)0;
-	if (depth->info.depthTestEnable || depth->info.stencilTestEnable) {
+	if (!desc.vs || !desc.fs) {
+		ERROR_LOG(Log::G3D, "Null shader in pipeline creation");
+		return nullptr;
+	}
+	if (desc.depthStencil.depthTestEnabled || desc.depthStencil.stencilEnabled) {
 		pipelineFlags |= PipelineFlags::USES_DEPTH_STENCIL;
 	}
 	// TODO: We need code to set USES_BLEND_CONSTANT here too, if we're ever gonna use those in thin3d code.
@@ -1172,56 +1023,58 @@ Pipeline *VKContext::CreateGraphicsPipeline(const PipelineDesc &desc, const char
 
 	VKRGraphicsPipelineDesc &gDesc = *pipeline->vkrDesc;
 
-	std::vector<VkPipelineShaderStageCreateInfo> stages;
-	stages.resize(desc.shaders.size());
+	pipeline->vs = (VKShaderModule *)desc.vs;
+	pipeline->fs = (VKShaderModule *)desc.fs;
+	pipeline->vs->AddRef();
+	pipeline->fs->AddRef();
+	gDesc.vertexShader = pipeline->vs->Get();
+	gDesc.fragmentShader = pipeline->fs->Get();
 
-	for (auto &iter : desc.shaders) {
-		VKShaderModule *vkshader = (VKShaderModule *)iter;
-		if (!iter) {
-			ERROR_LOG(Log::G3D, "Null shader in pipeline creation");
-			delete pipeline;
-			return nullptr;
-		}
-		vkshader->AddRef();
-		pipeline->deps.push_back(vkshader);
-		if (vkshader->GetStage() == SHADER_STAGE_VERTEX) {
-			_dbg_assert_(!gDesc.vertexShader);  // can't have two
-			gDesc.vertexShader = vkshader->Get();
-		} else if (vkshader->GetStage() == SHADER_STAGE_FRAGMENT) {
-			_dbg_assert_(!gDesc.fragmentShader);  // can't have two
-			gDesc.fragmentShader = vkshader->Get();
-		} else {
-			ERROR_LOG(Log::G3D, "Bad stage");
-			delete pipeline;
-			return nullptr;
-		}
+	const InputLayoutDesc &input = *desc.inputLayout;
+	pipeline->stride = input.stride;
+	gDesc.ibd.binding = 0;
+	gDesc.ibd.stride = input.stride;
+	gDesc.ibd.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+	for (int i = 0; i < input.numAttributes; i++) {
+		gDesc.attrs[i].binding = 0;
+		gDesc.attrs[i].format = DataFormatToVulkan(input.attributes[i].format);
+		gDesc.attrs[i].location = input.attributes[i].location;
+		gDesc.attrs[i].offset = input.attributes[i].offset;
 	}
-
-	_dbg_assert_(input);
-	_dbg_assert_((int)input->attributes.size() == (int)input->visc.vertexAttributeDescriptionCount);
-
-	pipeline->stride = input->binding.stride;
-	gDesc.ibd = input->binding;
-	for (size_t i = 0; i < input->attributes.size(); i++) {
-		gDesc.attrs[i] = input->attributes[i];
-	}
-	gDesc.vis.vertexAttributeDescriptionCount = input->visc.vertexAttributeDescriptionCount;
-	gDesc.vis.vertexBindingDescriptionCount = input->visc.vertexBindingDescriptionCount;
+	gDesc.vis.vertexAttributeDescriptionCount = input.numAttributes;
+	gDesc.vis.vertexBindingDescriptionCount = 1;
 	gDesc.vis.pVertexBindingDescriptions = &gDesc.ibd;
 	gDesc.vis.pVertexAttributeDescriptions = gDesc.attrs;
 
-	gDesc.blend0 = blend->attachments[0];
-	gDesc.cbs = blend->info;
+	const BlendStateDesc &blend = desc.blend;
+	gDesc.blend0.blendEnable = blend.enabled;
+	gDesc.blend0.colorBlendOp = blendEqToVk[(int)blend.eqCol];
+	gDesc.blend0.alphaBlendOp = blendEqToVk[(int)blend.eqAlpha];
+	gDesc.blend0.colorWriteMask = blend.colorMask;
+	gDesc.blend0.dstAlphaBlendFactor = blendFactorToVk[(int)blend.dstAlpha];
+	gDesc.blend0.dstColorBlendFactor = blendFactorToVk[(int)blend.dstCol];
+	gDesc.blend0.srcAlphaBlendFactor = blendFactorToVk[(int)blend.srcAlpha];
+	gDesc.blend0.srcColorBlendFactor = blendFactorToVk[(int)blend.srcCol];
+	gDesc.cbs.attachmentCount = 1;
+	gDesc.cbs.logicOp = logicOpToVK[(int)blend.logicOp];
+	gDesc.cbs.logicOpEnable = blend.logicEnabled;
 	gDesc.cbs.pAttachments = &gDesc.blend0;
 
-	gDesc.dss = depth->info;
+	gDesc.dss.depthCompareOp = compToVK[(int)desc.depthStencil.depthCompare];
+	gDesc.dss.depthTestEnable = desc.depthStencil.depthTestEnabled;
+	gDesc.dss.depthWriteEnable = desc.depthStencil.depthWriteEnabled;
+	gDesc.dss.stencilTestEnable = desc.depthStencil.stencilEnabled;
+	gDesc.dss.depthBoundsTestEnable = false;
+	if (desc.depthStencil.stencilEnabled) {
+		CopySide(gDesc.dss.front, desc.depthStencil.stencil);
+		CopySide(gDesc.dss.back, desc.depthStencil.stencil);
+	}
 
-	// Copy bindings from input layout.
 	gDesc.topology = primToVK[(int)desc.prim];
 
 	// We treat the three stencil states as a unit in other places, so let's do that here too.
 	const VkDynamicState dynamics[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK, VK_DYNAMIC_STATE_STENCIL_REFERENCE, VK_DYNAMIC_STATE_STENCIL_WRITE_MASK };
-	gDesc.ds.dynamicStateCount = depth->info.stencilTestEnable ? ARRAY_SIZE(dynamics) : 2;
+	gDesc.ds.dynamicStateCount = desc.depthStencil.stencilEnabled ? ARRAY_SIZE(dynamics) : 2;
 	for (size_t i = 0; i < gDesc.ds.dynamicStateCount; i++) {
 		gDesc.dynamicStates[i] = dynamics[i];
 	}
@@ -1234,7 +1087,10 @@ Pipeline *VKContext::CreateGraphicsPipeline(const PipelineDesc &desc, const char
 
 	gDesc.pipelineLayout = pipelineLayout_;
 
-	raster->ToVulkan(&gDesc.rs);
+	gDesc.rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+	gDesc.rs.cullMode = VK_CULL_MODE_NONE;
+	gDesc.rs.polygonMode = VK_POLYGON_MODE_FILL;
+	gDesc.rs.lineWidth = 1.0f;
 
 	if (renderManager_.GetVulkanContext()->GetDeviceFeatures().enabled.provokingVertex.provokingVertexLast) {
 		ChainStruct(gDesc.rs, &gDesc.rs_provoking);
@@ -1250,7 +1106,7 @@ Pipeline *VKContext::CreateGraphicsPipeline(const PipelineDesc &desc, const char
 	if (desc.uniformDesc) {
 		pipeline->dynamicUniformSize = (int)desc.uniformDesc->uniformBufferSize;
 	}
-	if (depth->info.stencilTestEnable) {
+	if (desc.depthStencil.stencilEnabled) {
 		pipeline->usesStencil = true;
 	}
 	return pipeline;
@@ -1260,7 +1116,7 @@ void VKContext::SetScissorRect(int left, int top, int width, int height) {
 	renderManager_.SetScissor(left, top, width, height);
 }
 
-void VKContext::SetViewport(const Viewport &viewport) {
+void VKContext::SetViewport(const DrawViewport &viewport) {
 	// Ignore viewports more than the first.
 	VkViewport vkViewport;
 	vkViewport.x = viewport.TopLeftX;
@@ -1272,11 +1128,6 @@ void VKContext::SetViewport(const Viewport &viewport) {
 	renderManager_.SetViewport(vkViewport);
 }
 
-void VKContext::SetBlendFactor(float color[4]) {
-	uint32_t col = Float4ToUint8x4(color);
-	renderManager_.SetBlendFactor(col);
-}
-
 void VKContext::SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t compareMask) {
 	if (curPipeline_->usesStencil)
 		renderManager_.SetStencilParams(writeMask, compareMask, refValue);
@@ -1285,28 +1136,7 @@ void VKContext::SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t co
 	stencilCompareMask_ = compareMask;
 }
 
-InputLayout *VKContext::CreateInputLayout(const InputLayoutDesc &desc) {
-	VKInputLayout *vl = new VKInputLayout();
-	vl->visc = { VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
-	vl->visc.flags = 0;
-	vl->visc.vertexBindingDescriptionCount = 1;
-	vl->visc.vertexAttributeDescriptionCount = (uint32_t)desc.attributes.size();
-	vl->attributes.resize(vl->visc.vertexAttributeDescriptionCount);
-	vl->visc.pVertexBindingDescriptions = &vl->binding;
-	vl->visc.pVertexAttributeDescriptions = vl->attributes.data();
-	for (size_t i = 0; i < desc.attributes.size(); i++) {
-		vl->attributes[i].binding = 0;
-		vl->attributes[i].format = DataFormatToVulkan(desc.attributes[i].format);
-		vl->attributes[i].location = desc.attributes[i].location;
-		vl->attributes[i].offset = desc.attributes[i].offset;
-	}
-	vl->binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-	vl->binding.binding = 0;
-	vl->binding.stride = desc.stride;
-	return vl;
-}
-
-Texture *VKContext::CreateTexture(const TextureDesc &desc) {
+DrawTexture *VKContext::CreateTexture(const TextureDesc &desc) {
 	VkCommandBuffer initCmd = renderManager_.GetInitCmd();
 	if (!push_ || !initCmd) {
 		// Too early! Fail.
@@ -1323,7 +1153,7 @@ Texture *VKContext::CreateTexture(const TextureDesc &desc) {
 	}
 }
 
-Texture *VKContext::ImportVideoFrame(const video_hw_frame_t &frame) {
+DrawTexture *VKContext::ImportVideoFrame(const video_hw_frame_t &frame) {
 	if (frame.api != VIDEO_HW_API_VULKAN || !frame.width || !frame.height
 		|| frame.width > 2048 || frame.height > 2048)
 		return nullptr;
@@ -1352,7 +1182,7 @@ Texture *VKContext::ImportVideoFrame(const video_hw_frame_t &frame) {
 	return texture;
 }
 
-bool VKContext::ReadVideoTexture(Texture *texture, uint8_t *pixels, int stride) {
+bool VKContext::ReadVideoTexture(DrawTexture *texture, uint8_t *pixels, int stride) {
 	if (!texture || !pixels) return false;
 	auto *image = ((VKTexture *)texture)->VideoImage();
 	if (!image || stride < image->GetWidth()) return false;
@@ -1363,7 +1193,7 @@ bool VKContext::ReadVideoTexture(Texture *texture, uint8_t *pixels, int stride) 
 	return true;
 }
 
-bool VKContext::ReadVideoPlanes(Texture *texture, uint8_t *pixels, int stride) {
+bool VKContext::ReadVideoPlanes(DrawTexture *texture, uint8_t *pixels, int stride) {
 	if (!texture || !pixels) return false;
 	auto *image = ((VKTexture *)texture)->VideoPlanes();
 	if (!image || stride < image->GetWidth()) return false;
@@ -1380,7 +1210,7 @@ bool VKContext::DeferVideoDecoderClose(void (*close)(void *), void *decoder) {
 	return true;
 }
 
-void VKContext::UpdateTextureLevels(Texture *texture, const uint8_t **data, TextureCallback initDataCallback, int numLevels) {
+void VKContext::UpdateTextureLevels(DrawTexture *texture, const uint8_t *const *data, TextureCallback initDataCallback, void *user, int numLevels) {
 	VkCommandBuffer initCmd = renderManager_.GetInitCmd();
 	if (!push_ || !initCmd) {
 		// Too early! Fail.
@@ -1391,114 +1221,20 @@ void VKContext::UpdateTextureLevels(Texture *texture, const uint8_t **data, Text
 	VKTexture *tex = (VKTexture *)texture;
 
 	_dbg_assert_(numLevels <= tex->NumLevels());
-	tex->Update(initCmd, &renderManager_.PostInitBarrier(), push_, data, initDataCallback, numLevels);
+	tex->Update(initCmd, &renderManager_.PostInitBarrier(), push_, data, initDataCallback, user, numLevels);
 }
 
-void VKContext::UpdateTextureRegions(Texture *texture, int level, const TextureRegionUpdate *regions, int numRegions) {
-	if (numRegions <= 0) {
-		return;
-	}
-	VkCommandBuffer initCmd = renderManager_.GetInitCmd();
-	if (!push_ || !initCmd) {
-		// Too early! Fail.
-		ERROR_LOG(Log::G3D, "Can't update textures before the first frame has started.");
-		return;
-	}
-
-	VKTexture *tex = (VKTexture *)texture;
-
-	_dbg_assert_(level < tex->NumLevels());
-	tex->UpdateRegions(initCmd, &renderManager_.PostInitBarrier(), push_, level, regions, numRegions);
-}
-
-static inline void CopySide(VkStencilOpState &dest, const StencilSetup &src) {
-	dest.compareOp = compToVK[(int)src.compareOp];
-	dest.failOp = stencilOpToVK[(int)src.failOp];
-	dest.passOp = stencilOpToVK[(int)src.passOp];
-	dest.depthFailOp = stencilOpToVK[(int)src.depthFailOp];
-}
-
-DepthStencilState *VKContext::CreateDepthStencilState(const DepthStencilStateDesc &desc) {
-	VKDepthStencilState *ds = new VKDepthStencilState();
-	ds->info.depthCompareOp = compToVK[(int)desc.depthCompare];
-	ds->info.depthTestEnable = desc.depthTestEnabled;
-	ds->info.depthWriteEnable = desc.depthWriteEnabled;
-	ds->info.stencilTestEnable = desc.stencilEnabled;
-	ds->info.depthBoundsTestEnable = false;
-	if (ds->info.stencilTestEnable) {
-		CopySide(ds->info.front, desc.stencil);
-		CopySide(ds->info.back, desc.stencil);
-	}
-	return ds;
-}
-
-BlendState *VKContext::CreateBlendState(const BlendStateDesc &desc) {
-	VKBlendState *bs = new VKBlendState();
-	bs->info.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-	bs->info.attachmentCount = 1;
-	bs->info.logicOp = logicOpToVK[(int)desc.logicOp];
-	bs->info.logicOpEnable = desc.logicEnabled;
-	bs->attachments.resize(1);
-	bs->attachments[0].blendEnable = desc.enabled;
-	bs->attachments[0].colorBlendOp = blendEqToVk[(int)desc.eqCol];
-	bs->attachments[0].alphaBlendOp = blendEqToVk[(int)desc.eqAlpha];
-	bs->attachments[0].colorWriteMask = desc.colorMask;
-	bs->attachments[0].dstAlphaBlendFactor = blendFactorToVk[(int)desc.dstAlpha];
-	bs->attachments[0].dstColorBlendFactor = blendFactorToVk[(int)desc.dstCol];
-	bs->attachments[0].srcAlphaBlendFactor = blendFactorToVk[(int)desc.srcAlpha];
-	bs->attachments[0].srcColorBlendFactor = blendFactorToVk[(int)desc.srcCol];
-	bs->info.pAttachments = bs->attachments.data();
-	return bs;
-}
-
-// Very simplistic buffer that will simply copy its contents into our "pushbuffer" when it's time to draw,
-// to avoid synchronization issues.
-class VKBuffer : public Buffer {
-public:
-	VKBuffer(size_t size) : dataSize_(size) {
-		data_ = new uint8_t[size];
-	}
-	~VKBuffer() {
-		delete[] data_;
-	}
-
-	size_t GetSize() const { return dataSize_; }
-	const uint8_t *GetData() const { return data_; }
-
-	uint8_t *data_;
-	size_t dataSize_;
-};
-
-Buffer *VKContext::CreateBuffer(size_t size, uint32_t usageFlags) {
-	return new VKBuffer(size);
-}
-
-void VKContext::UpdateBuffer(Buffer *buffer, const uint8_t *data, size_t offset, size_t size, UpdateBufferFlags flags) {
-	VKBuffer *buf = (VKBuffer *)buffer;
-	memcpy(buf->data_ + offset, data, size);
-}
-
-void VKContext::BindTextures(int start, int count, Texture **textures, TextureBindFlags flags) {
-	for (int i = start; i < start + count; i++) {
-		_dbg_assert_(i >= 0 && i < MAX_BOUND_TEXTURES);
-		boundTextures_[i] = static_cast<VKTexture *>(textures[i - start]);
-		boundTextureFlags_[i] = flags;
-		if (boundTextures_[i]) {
-			// If a texture is bound, we set these up in BindDescriptors too.
-			// But we might need to set the view here anyway so it can be queried using GetNativeObject.
-			if (flags & TextureBindFlags::VULKAN_BIND_ARRAY) {
-				boundImageView_[i] = boundTextures_[i]->GetImageArrayView();
-			} else {
-				boundImageView_[i] = boundTextures_[i]->GetImageView();
-			}
-		} else {
-			if (flags & TextureBindFlags::VULKAN_BIND_ARRAY) {
-				boundImageView_[i] = GetNullTexture()->GetImageArrayView();
-			} else {
-				boundImageView_[i] = GetNullTexture()->GetImageView();
-			}
-		}
-	}
+void VKContext::BindTexture(int slot, DrawTexture *texture, bool array) {
+	_dbg_assert_(slot >= 0 && slot < MAX_BOUND_TEXTURES);
+	VKTexture *tex = static_cast<VKTexture *>(texture);
+	boundTextures_[slot] = tex;
+	boundTextureArray_[slot] = array;
+	// If a texture is bound, we set these up in BindDescriptors too.
+	// But we might need to set the view here anyway so it can be queried using GetNativeObject.
+	if (tex)
+		boundImageView_[slot] = array ? tex->GetImageArrayView() : tex->GetImageView();
+	else
+		boundImageView_[slot] = array ? GetNullTexture()->GetImageArrayView() : GetNullTexture()->GetImageView();
 }
 
 void VKContext::BindNativeTexture(int sampler, void *nativeTexture) {
@@ -1507,7 +1243,7 @@ void VKContext::BindNativeTexture(int sampler, void *nativeTexture) {
 	boundImageView_[sampler] = (VkImageView)nativeTexture;
 }
 
-ShaderModule *VKContext::CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t size, const char *tag) {
+DrawShader *VKContext::CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t size, const char *tag) {
 	VKShaderModule *shader = new VKShaderModule(stage, tag);
 	if (shader->Compile(vulkan_, data, size)) {
 		return shader;
@@ -1527,39 +1263,6 @@ void VKContext::ApplyDynamicState() {
 	if (curPipeline_->usesStencil) {
 		renderManager_.SetStencilParams(stencilWriteMask_, stencilCompareMask_, stencilRef_);
 	}
-}
-
-void VKContext::Draw(int vertexCount, int offset) {
-	VKBuffer *vbuf = curVBuffer_;
-
-	VkBuffer vulkanVbuf;
-	VkBuffer vulkanUBObuf;
-	uint32_t ubo_offset = (uint32_t)curPipeline_->PushUBO(push_, vulkan_, &vulkanUBObuf);
-	size_t vbBindOffset = push_->Push(vbuf->GetData(), vbuf->GetSize(), 4, &vulkanVbuf);
-
-	BindCurrentPipeline();
-	ApplyDynamicState();
-	int descSetIndex;
-	PackedDescriptor *descriptors = renderManager_.PushDescriptorSet(4, &descSetIndex);
-	BindDescriptors(vulkanUBObuf, descriptors);
-	renderManager_.Draw(descSetIndex, 1, &ubo_offset, vulkanVbuf, (int)vbBindOffset + curVBufferOffset_, vertexCount, offset);
-}
-
-void VKContext::DrawIndexed(int vertexCount, int offset) {
-	VKBuffer *ibuf = curIBuffer_;
-	VKBuffer *vbuf = curVBuffer_;
-
-	VkBuffer vulkanVbuf, vulkanIbuf, vulkanUBObuf;
-	uint32_t ubo_offset = (uint32_t)curPipeline_->PushUBO(push_, vulkan_, &vulkanUBObuf);
-	size_t vbBindOffset = push_->Push(vbuf->GetData(), vbuf->GetSize(), 4, &vulkanVbuf);
-	size_t ibBindOffset = push_->Push(ibuf->GetData(), ibuf->GetSize(), 4, &vulkanIbuf);
-
-	BindCurrentPipeline();
-	ApplyDynamicState();
-	int descSetIndex;
-	PackedDescriptor *descriptors = renderManager_.PushDescriptorSet(4, &descSetIndex);
-	BindDescriptors(vulkanUBObuf, descriptors);
-	renderManager_.DrawIndexed(descSetIndex, 1, &ubo_offset, vulkanVbuf, (int)vbBindOffset + curVBufferOffset_, vulkanIbuf, (int)ibBindOffset + offset * sizeof(uint32_t), vertexCount, 1);
 }
 
 void VKContext::DrawUP(const void *vdata, int vertexCount) {
@@ -1584,100 +1287,17 @@ void VKContext::DrawUP(const void *vdata, int vertexCount) {
 	renderManager_.Draw(descSetIndex, 1, &ubo_offset, vulkanVbuf, (int)vbBindOffset, vertexCount);
 }
 
-void VKContext::DrawIndexedUP(const void *vdata, int vertexCount, const void *idata, int indexCount) {
-	_dbg_assert_(vertexCount >= 0);
-	_dbg_assert_(indexCount >= 0);
-	if (vertexCount <= 0 || indexCount <= 0) {
-		return;
-	}
-
-	VkBuffer vulkanVbuf, vulkanIbuf, vulkanUBObuf;
-	size_t vdataSize = vertexCount * curPipeline_->stride;
-	uint32_t vbBindOffset;
-	uint8_t *vdataPtr = push_->Allocate(vdataSize, 4, &vulkanVbuf, &vbBindOffset);
-	memcpy(vdataPtr, vdata, vdataSize);
-
-	size_t idataSize = indexCount * sizeof(u16);
-	uint32_t ibBindOffset;
-	uint8_t *idataPtr = push_->Allocate(idataSize, 4, &vulkanIbuf, &ibBindOffset);
-	memcpy(idataPtr, idata, idataSize);
-
-	uint32_t ubo_offset = (uint32_t)curPipeline_->PushUBO(push_, vulkan_, &vulkanUBObuf);
-
-	BindCurrentPipeline();
-	ApplyDynamicState();
-	int descSetIndex;
-	PackedDescriptor *descriptors = renderManager_.PushDescriptorSet(4, &descSetIndex);
-	BindDescriptors(vulkanUBObuf, descriptors);
-	renderManager_.DrawIndexed(descSetIndex, 1, &ubo_offset, vulkanVbuf, (int)vbBindOffset, vulkanIbuf, (int)ibBindOffset, indexCount, 1);
-}
-
-void VKContext::DrawIndexedClippedBatchUP(const void *vdata, int vertexCount, const void *idata, int indexCount, Slice<ClippedDraw> draws, const void *ub, size_t ubSize) {
-	_dbg_assert_(vertexCount >= 0);
-	_dbg_assert_(indexCount >= 0);
-	if (vertexCount <= 0 || indexCount <= 0 || draws.is_empty()) {
-		return;
-	}
-
-	curPipeline_ = (VKPipeline *)draws[0].pipeline;
-
-	VkBuffer vulkanVbuf, vulkanIbuf, vulkanUBObuf;
-	size_t vdataSize = vertexCount * curPipeline_->stride;
-	uint32_t vbBindOffset;
-	uint8_t *vdataPtr = push_->Allocate(vdataSize, 4, &vulkanVbuf, &vbBindOffset);
-	memcpy(vdataPtr, vdata, vdataSize);
-
-	constexpr int indexSize = sizeof(u16);
-
-	size_t idataSize = indexCount * indexSize;
-	uint32_t ibBindOffset;
-	uint8_t *idataPtr = push_->Allocate(idataSize, 4, &vulkanIbuf, &ibBindOffset);
-	memcpy(idataPtr, idata, idataSize);
-
-	curPipeline_->SetDynamicUniformData(ub, ubSize);
-
-	uint32_t ubo_offset = (uint32_t)curPipeline_->PushUBO(push_, vulkan_, &vulkanUBObuf);
-
-	BindCurrentPipeline();
-	ApplyDynamicState();
-
-	for (auto &draw : draws) {
-		if (draw.pipeline != curPipeline_) {
-			VKPipeline *vkPipe = (VKPipeline *)draw.pipeline;
-			renderManager_.BindPipeline(vkPipe->pipeline, vkPipe->flags, pipelineLayout_);
-			curPipeline_ = (VKPipeline *)draw.pipeline;
-			curPipeline_->SetDynamicUniformData(ub, ubSize);
-		}
-		// TODO: Dirty-check these.
-		if (draw.bindTexture) {
-			BindTexture(0, draw.bindTexture);
-		} else if (draw.bindFramebufferAsTex) {
-			BindFramebufferAsTexture(draw.bindFramebufferAsTex, 0, draw.aspect, 0);
-		} else if (draw.bindNativeTexture) {
-			BindNativeTexture(0, draw.bindNativeTexture);
-		}
-		Draw::SamplerState *sstate = draw.samplerState;
-		BindSamplerStates(0, 1, &sstate);
-		int descSetIndex;
-		PackedDescriptor *descriptors = renderManager_.PushDescriptorSet(4, &descSetIndex);
-		BindDescriptors(vulkanUBObuf, descriptors);
-		renderManager_.SetScissor(draw.clipx, draw.clipy, draw.clipw, draw.cliph);
-		renderManager_.DrawIndexed(descSetIndex, 1, &ubo_offset, vulkanVbuf, (int)vbBindOffset, vulkanIbuf,
-			(int)ibBindOffset + draw.indexOffset * indexSize, draw.indexCount, 1);
-	}
-}
-
 void VKContext::BindCurrentPipeline() {
 	renderManager_.BindPipeline(curPipeline_->pipeline, curPipeline_->flags, pipelineLayout_);
 }
 
-void VKContext::Clear(Aspect aspects, uint32_t colorval, float depthVal, int stencilVal) {
+void VKContext::Clear(int aspects, uint32_t colorval, float depthVal, int stencilVal) {
 	int mask = 0;
-	if (aspects & Aspect::COLOR_BIT)
+	if (aspects & DRAW_ASPECT_COLOR)
 		mask |= VK_IMAGE_ASPECT_COLOR_BIT;
-	if (aspects & Aspect::DEPTH_BIT)
+	if (aspects & DRAW_ASPECT_DEPTH)
 		mask |= VK_IMAGE_ASPECT_DEPTH_BIT;
-	if (aspects & Aspect::STENCIL_BIT)
+	if (aspects & DRAW_ASPECT_STENCIL)
 		mask |= VK_IMAGE_ASPECT_STENCIL_BIT;
 	renderManager_.Clear(colorval, depthVal, stencilVal, mask);
 }
@@ -1722,13 +1342,12 @@ uint32_t VKContext::GetDataFormatSupport(DataFormat fmt) const {
 // It also has a reference to the command buffer that it was last rendered to with.
 // If it needs to be transitioned, and the frame number matches, use it, otherwise
 // use this frame's init command buffer.
-class VKFramebuffer : public Framebuffer {
-public:
+struct VKFramebuffer : DrawClass<VKFramebuffer, DrawFramebuffer> {
 	VKFramebuffer(VKRFramebuffer *fb, int multiSampleLevel) : buf_(fb) {
-		width_ = fb->width;
-		height_ = fb->height;
-		layers_ = fb->numLayers;
-		multiSampleLevel_ = multiSampleLevel;
+		this->width = fb->width;
+		this->height = fb->height;
+		this->layers = fb->numLayers;
+		this->multiSampleLevel = multiSampleLevel;
 	}
 	~VKFramebuffer() {
 		buf_->Vulkan()->Delete().QueueCallback([buf = buf_](VulkanContext *vulkan) {
@@ -1741,38 +1360,38 @@ private:
 	VKRFramebuffer *buf_;
 };
 
-Framebuffer *VKContext::CreateFramebuffer(const FramebufferDesc &desc) {
+DrawFramebuffer *VKContext::CreateFramebuffer(const FramebufferDesc &desc) {
 
 	VKRFramebuffer *vkrfb = new VKRFramebuffer(vulkan_, &renderManager_.PostInitBarrier(), desc.width, desc.height, desc.numLayers, desc.multiSampleLevel, desc.z_stencil, desc.tag);
 	return new VKFramebuffer(vkrfb, desc.multiSampleLevel);
 }
 
-void VKContext::CopyFramebufferImage(Framebuffer *srcfb, int level, int x, int y, int z, Framebuffer *dstfb, int dstLevel, int dstX, int dstY, int dstZ, int width, int height, int depth, Aspect aspects, const char *tag) {
+void VKContext::CopyFramebufferImage(DrawFramebuffer *srcfb, int x, int y, DrawFramebuffer *dstfb, int dstX, int dstY, int width, int height, int aspects, const char *tag) {
 	VKFramebuffer *src = (VKFramebuffer *)srcfb;
 	VKFramebuffer *dst = (VKFramebuffer *)dstfb;
 
 	int aspectMask = 0;
-	if (aspects & Aspect::COLOR_BIT) aspectMask |= VK_IMAGE_ASPECT_COLOR_BIT;
-	if (aspects & Aspect::DEPTH_BIT) aspectMask |= VK_IMAGE_ASPECT_DEPTH_BIT;
-	if (aspects & Aspect::STENCIL_BIT) aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
+	if (aspects & DRAW_ASPECT_COLOR) aspectMask |= VK_IMAGE_ASPECT_COLOR_BIT;
+	if (aspects & DRAW_ASPECT_DEPTH) aspectMask |= VK_IMAGE_ASPECT_DEPTH_BIT;
+	if (aspects & DRAW_ASPECT_STENCIL) aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
 
 	renderManager_.CopyFramebuffer(src->GetFB(), VkRect2D{ {x, y}, {(uint32_t)width, (uint32_t)height } }, dst->GetFB(), VkOffset2D{ dstX, dstY }, aspectMask, tag);
 }
 
-bool VKContext::BlitFramebuffer(Framebuffer *srcfb, int srcX1, int srcY1, int srcX2, int srcY2, Framebuffer *dstfb, int dstX1, int dstY1, int dstX2, int dstY2, Aspect aspects, FBBlitFilter filter, const char *tag) {
+bool VKContext::BlitFramebuffer(DrawFramebuffer *srcfb, int srcX1, int srcY1, int srcX2, int srcY2, DrawFramebuffer *dstfb, int dstX1, int dstY1, int dstX2, int dstY2, int aspects, FBBlitFilter filter, const char *tag) {
 	VKFramebuffer *src = (VKFramebuffer *)srcfb;
 	VKFramebuffer *dst = (VKFramebuffer *)dstfb;
 
 	int aspectMask = 0;
-	if (aspects & Aspect::COLOR_BIT) aspectMask |= VK_IMAGE_ASPECT_COLOR_BIT;
-	if (aspects & Aspect::DEPTH_BIT) aspectMask |= VK_IMAGE_ASPECT_DEPTH_BIT;
-	if (aspects & Aspect::STENCIL_BIT) aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
+	if (aspects & DRAW_ASPECT_COLOR) aspectMask |= VK_IMAGE_ASPECT_COLOR_BIT;
+	if (aspects & DRAW_ASPECT_DEPTH) aspectMask |= VK_IMAGE_ASPECT_DEPTH_BIT;
+	if (aspects & DRAW_ASPECT_STENCIL) aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
 
 	renderManager_.BlitFramebuffer(src->GetFB(), VkRect2D{ {srcX1, srcY1}, {(uint32_t)(srcX2 - srcX1), (uint32_t)(srcY2 - srcY1) } }, dst->GetFB(), VkRect2D{ {dstX1, dstY1}, {(uint32_t)(dstX2 - dstX1), (uint32_t)(dstY2 - dstY1) } }, aspectMask, filter == FB_BLIT_LINEAR ? VK_FILTER_LINEAR : VK_FILTER_NEAREST, tag);
 	return true;
 }
 
-bool VKContext::CopyFramebufferToMemory(Framebuffer *srcfb, Aspect aspects, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) {
+bool VKContext::CopyFramebufferToMemory(DrawFramebuffer *srcfb, int aspects, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, DrawReadback mode, const char *tag) {
 	VKFramebuffer *src = (VKFramebuffer *)srcfb;
 	if (!src) {
 		// There is no backbuffer to read.
@@ -1780,25 +1399,14 @@ bool VKContext::CopyFramebufferToMemory(Framebuffer *srcfb, Aspect aspects, int 
 	}
 
 	int aspectMask = 0;
-	if (aspects & Aspect::COLOR_BIT) aspectMask |= VK_IMAGE_ASPECT_COLOR_BIT;
-	if (aspects & Aspect::DEPTH_BIT) aspectMask |= VK_IMAGE_ASPECT_DEPTH_BIT;
-	if (aspects & Aspect::STENCIL_BIT) aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
+	if (aspects & DRAW_ASPECT_COLOR) aspectMask |= VK_IMAGE_ASPECT_COLOR_BIT;
+	if (aspects & DRAW_ASPECT_DEPTH) aspectMask |= VK_IMAGE_ASPECT_DEPTH_BIT;
+	if (aspects & DRAW_ASPECT_STENCIL) aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
 
 	return renderManager_.CopyFramebufferToMemory(src->GetFB(), aspectMask, x, y, w, h, format, (uint8_t *)pixels, pixelStride, mode, tag);
 }
 
-DataFormat VKContext::PreferredFramebufferReadbackFormat(Framebuffer *src) {
-	if (src) {
-		return DrawContext::PreferredFramebufferReadbackFormat(src);
-	}
-
-	if (vulkan_->GetSwapchainFormat() == VK_FORMAT_B8G8R8A8_UNORM) {
-		return DATA_FORMAT_B8G8R8A8_UNORM;
-	}
-	return DrawContext::PreferredFramebufferReadbackFormat(src);
-}
-
-void VKContext::BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) {
+void VKContext::BindFramebufferAsRenderTarget(DrawFramebuffer *fbo, const RenderPassInfo &rp, const char *tag) {
 	_dbg_assert_(fbo != nullptr || equals(tag, "BackBuffer"))
 
 	VKFramebuffer *fb = (VKFramebuffer *)fbo;
@@ -1810,7 +1418,7 @@ void VKContext::BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPass
 	curFramebuffer_ = fb;
 }
 
-void VKContext::BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect channelBit, int layer) {
+void VKContext::BindFramebufferAsTexture(DrawFramebuffer *fbo, int binding, int channelBit, int layer) {
 	VKFramebuffer *fb = (VKFramebuffer *)fbo;
 
 	// TODO: There are cases where this is okay, actually. But requires layout transitions and stuff -
@@ -1818,10 +1426,10 @@ void VKContext::BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect c
 
 	int aspect = 0;
 	switch (channelBit) {
-	case Aspect::COLOR_BIT:
+	case DRAW_ASPECT_COLOR:
 		aspect = VK_IMAGE_ASPECT_COLOR_BIT;
 		break;
-	case Aspect::DEPTH_BIT:
+	case DRAW_ASPECT_DEPTH:
 		aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
 		break;
 	default:
@@ -1829,11 +1437,11 @@ void VKContext::BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect c
 		break;
 	}
 
-	boundTextures_[binding].reset(nullptr);
+	boundTextures_[binding] = nullptr;
 	boundImageView_[binding] = renderManager_.BindFramebufferAsTexture(fb->GetFB(), binding, aspect, layer);
 }
 
-void VKContext::GetFramebufferDimensions(Framebuffer *fbo, int *w, int *h) {
+void VKContext::GetFramebufferDimensions(DrawFramebuffer *fbo, int *w, int *h) {
 	VKFramebuffer *fb = (VKFramebuffer *)fbo;
 	if (fb) {
 		*w = fb->GetFB()->width;
@@ -1844,12 +1452,12 @@ void VKContext::GetFramebufferDimensions(Framebuffer *fbo, int *w, int *h) {
 	}
 }
 
-void VKContext::HandleEvent(Event ev, int width, int height, void *param1, void *param2) {
+void VKContext::HandleEvent(DrawEvent ev, int width, int height, void *param1, void *param2) {
 	switch (ev) {
-	case Event::LOST_BACKBUFFER:
+	case DRAW_EVENT_LOST_BACKBUFFER:
 		renderManager_.DestroyBackbuffers();
 		break;
-	case Event::GOT_BACKBUFFER:
+	case DRAW_EVENT_GOT_BACKBUFFER:
 		renderManager_.CreateBackbuffers();
 		break;
 	default:
@@ -1857,13 +1465,13 @@ void VKContext::HandleEvent(Event ev, int width, int height, void *param1, void 
 	}
 }
 
-void VKContext::InvalidateFramebuffer(FBInvalidationStage stage, Aspect aspects) {
+void VKContext::InvalidateFramebuffer(FBInvalidationStage stage, int aspects) {
 	VkImageAspectFlags flags = 0;
-	if (aspects & Aspect::COLOR_BIT)
+	if (aspects & DRAW_ASPECT_COLOR)
 		flags |= VK_IMAGE_ASPECT_COLOR_BIT;
-	if (aspects & Aspect::DEPTH_BIT)
+	if (aspects & DRAW_ASPECT_DEPTH)
 		flags |= VK_IMAGE_ASPECT_DEPTH_BIT;
-	if (aspects & Aspect::STENCIL_BIT)
+	if (aspects & DRAW_ASPECT_STENCIL)
 		flags |= VK_IMAGE_ASPECT_STENCIL_BIT;
 	if (stage == FB_INVALIDATION_LOAD) {
 		renderManager_.SetLoadDontCare(flags);
@@ -1872,38 +1480,36 @@ void VKContext::InvalidateFramebuffer(FBInvalidationStage stage, Aspect aspects)
 	}
 }
 
-uint64_t VKContext::GetNativeObject(NativeObject obj, void *srcObject) {
+uint64_t VKContext::GetNativeObject(DrawNative obj, void *srcObject) {
 	switch (obj) {
-	case NativeObject::CONTEXT:
+	case DRAW_NATIVE_CONTEXT:
 		return (uint64_t)vulkan_;
-	case NativeObject::INIT_COMMANDBUFFER:
+	case DRAW_NATIVE_INIT_COMMANDBUFFER:
 		return (uint64_t)renderManager_.GetInitCmd();
-	case NativeObject::BOUND_TEXTURE0_IMAGEVIEW:
+	case DRAW_NATIVE_BOUND_TEXTURE0_IMAGEVIEW:
 		return (uint64_t)boundImageView_[0];
-	case NativeObject::BOUND_TEXTURE1_IMAGEVIEW:
+	case DRAW_NATIVE_BOUND_TEXTURE1_IMAGEVIEW:
 		return (uint64_t)boundImageView_[1];
-	case NativeObject::RENDER_MANAGER:
+	case DRAW_NATIVE_RENDER_MANAGER:
 		return (uint64_t)(uintptr_t)&renderManager_;
-	case NativeObject::NULL_IMAGEVIEW:
+	case DRAW_NATIVE_NULL_IMAGEVIEW:
 		return (uint64_t)GetNullTexture()->GetImageView();
-	case NativeObject::NULL_IMAGEVIEW_ARRAY:
+	case DRAW_NATIVE_NULL_IMAGEVIEW_ARRAY:
 		return (uint64_t)GetNullTexture()->GetImageArrayView();
-	case NativeObject::TEXTURE_VIEW:
+	case DRAW_NATIVE_TEXTURE_VIEW:
 		return (uint64_t)(((VKTexture *)srcObject)->GetImageView());
-	case NativeObject::BOUND_FRAMEBUFFER_COLOR_IMAGEVIEW_ALL_LAYERS:
+	case DRAW_NATIVE_BOUND_FRAMEBUFFER_COLOR_IMAGEVIEW_ALL_LAYERS:
 		return (uint64_t)curFramebuffer_->GetFB()->color.texAllLayersView;
-	case NativeObject::BOUND_FRAMEBUFFER_COLOR_IMAGEVIEW_RT:
+	case DRAW_NATIVE_BOUND_FRAMEBUFFER_COLOR_IMAGEVIEW_RT:
 		return (uint64_t)curFramebuffer_->GetFB()->GetRTView();
-	case NativeObject::THIN3D_PIPELINE_LAYOUT:
+	case DRAW_NATIVE_THIN3D_PIPELINE_LAYOUT:
 		return (uint64_t)pipelineLayout_;
-	case NativeObject::FRAMEBUFFER_NATIVE:
+	case DRAW_NATIVE_FRAMEBUFFER:
 		return srcObject ? (uint64_t)((VKFramebuffer *)srcObject)->GetFB() : 0;
-	case NativeObject::PUSH_POOL:
+	case DRAW_NATIVE_PUSH_POOL:
 		return (uint64_t)push_;
 	default:
 		ERROR_LOG(Log::G3D, "GetNativeObject: unknown object %d", (int)obj);
 		return 0;
 	}
 }
-
-}  // namespace Draw

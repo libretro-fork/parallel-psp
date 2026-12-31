@@ -76,8 +76,8 @@ static const D3DVERTEXELEMENT9 TransformedVertexElements[] = {
 	D3DDECL_END()
 };
 
-DrawEngineDX9::DrawEngineDX9(Draw::DrawContext *draw) : draw_(draw), vertexDeclMap_(64) {
-	device_ = (LPDIRECT3DDEVICE9)draw->GetNativeObject(Draw::NativeObject::DEVICE);
+DrawEngineDX9::DrawEngineDX9(DrawContext *draw) : draw_(draw), vertexDeclMap_(64) {
+	device_ = (LPDIRECT3DDEVICE9)draw_native(draw, DRAW_NATIVE_DEVICE);
 	decOptions_.expand8BitNormalsToFloat = true;
 
 	InitDeviceObjects();
@@ -101,7 +101,7 @@ void DrawEngineDX9::InitDeviceObjects() {
 		element.Type = SupportedDeclType(element.Type);
 	}
 	device_->CreateVertexDeclaration(elements, &transformedVertexDecl_);
-	draw_->SetInvalidationCallback(std::bind(&DrawEngineDX9::Invalidate, this, std::placeholders::_1));
+	draw_set_invalidation_callback(draw_, [](void *user, int flags) { ((DrawEngineDX9 *)user)->Invalidate(flags); }, this);
 }
 
 void DrawEngineDX9::DestroyDeviceObjects() {
@@ -111,7 +111,7 @@ void DrawEngineDX9::DestroyDeviceObjects() {
 	transformedVertexDecl_.Reset();
 	vertexDeclMap_.Clear();
 	if (draw_) {
-		draw_->SetInvalidationCallback(InvalidationCallback());
+		draw_set_invalidation_callback(draw_, nullptr, nullptr);
 	}
 }
 
@@ -237,13 +237,13 @@ void DrawEngineDX9::BeginFrame() {
 }
 
 // In D3D, we're synchronous and state carries over so all we reset here on a new step is the viewport/scissor.
-void DrawEngineDX9::Invalidate(InvalidationCallbackFlags flags) {
-	if (flags & InvalidationCallbackFlags::COMMAND_BUFFER_STATE) {
+void DrawEngineDX9::Invalidate(int flags) {
+	if (flags & INVALIDATE_COMMAND_BUFFER_STATE) {
 		// D3D9 constant registers and render state are shared with thin3d draws.
 		gstate_c_dirty(DIRTY_ALL_UNIFORMS | DIRTY_ALL_RENDER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE);
 		if (textureCache_) textureCache_->ForgetLastTexture();
 	}
-	if (flags & InvalidationCallbackFlags::RENDER_PASS_STATE) {
+	if (flags & INVALIDATE_RENDER_PASS_STATE) {
 		gstate_c_dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 	}
 }
@@ -397,14 +397,14 @@ void DrawEngineDX9::Flush() {
 			u32 clearColor = result.color;
 			float clearDepth = result.depth;
 
-			Draw::Aspect clearFlag = Draw::Aspect::NO_BIT;
+			int clearFlag = 0;
 
-			if (gstate_is_clear_mode_color_mask()) clearFlag |= Draw::Aspect::COLOR_BIT;
-			if (gstate_is_clear_mode_alpha_mask()) clearFlag |= Draw::Aspect::STENCIL_BIT;
-			if (gstate_is_clear_mode_depth_mask()) clearFlag |= Draw::Aspect::DEPTH_BIT;
+			if (gstate_is_clear_mode_color_mask()) clearFlag |= DRAW_ASPECT_COLOR;
+			if (gstate_is_clear_mode_alpha_mask()) clearFlag |= DRAW_ASPECT_STENCIL;
+			if (gstate_is_clear_mode_depth_mask()) clearFlag |= DRAW_ASPECT_DEPTH;
 
 			uint8_t clearStencil = clearColor >> 24;
-			draw_->Clear(clearFlag, clearColor, clearDepth, clearStencil);
+			draw_clear(draw_, clearFlag, clearColor, clearDepth, clearStencil);
 
 			if (gstate_c_use(GPU_USE_CLEAR_RAM_HACK) && gstate_is_clear_mode_color_mask() && (gstate_is_clear_mode_alpha_mask() || gstate_c.framebufFormat == GE_FORMAT_565)) {
 				int scissorX1 = gstate_scissor_x1();
@@ -427,9 +427,9 @@ void DrawEngineDX9::DeviceLost() {
 	device_ = nullptr;
 }
 
-void DrawEngineDX9::DeviceRestore(Draw::DrawContext *draw) {
+void DrawEngineDX9::DeviceRestore(DrawContext *draw) {
 	draw_ = draw;
-	device_ = (LPDIRECT3DDEVICE9)draw->GetNativeObject(Draw::NativeObject::DEVICE);
+	device_ = (LPDIRECT3DDEVICE9)draw_native(draw, DRAW_NATIVE_DEVICE);
 	InitDeviceObjects();
 }
 

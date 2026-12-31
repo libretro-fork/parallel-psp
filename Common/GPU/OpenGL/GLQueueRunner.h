@@ -97,7 +97,6 @@ enum class GLRRenderCommand : uint8_t {
 	BIND_VERTEX_BUFFER,
 	GENMIPS,
 	DRAW,
-	TEXTURE_SUBIMAGE,
 };
 
 // TODO: Bloated since the biggest struct decides the size. Will need something more efficient (separate structs with shared
@@ -179,18 +178,6 @@ struct GLRRenderData {
 			GLRTexture *texture;
 		} texture;
 		struct {
-			GLRTexture *texture;
-			DataFormat format;
-			uint8_t slot;
-			uint8_t level;
-			uint16_t width;
-			uint16_t height;
-			uint16_t x;
-			uint16_t y;
-			GLRAllocType allocType;
-			uint8_t *data;  // owned, delete[]-d
-		} texture_subimage;
-		struct {
 			GLRFramebuffer* framebuffer;
 			int slot;
 			int aspect;
@@ -244,7 +231,6 @@ enum class GLRInitStepType : uint8_t {
 	CREATE_FRAMEBUFFER,
 
 	TEXTURE_IMAGE,
-	TEXTURE_SUBIMAGE,
 	TEXTURE_FINALIZE,
 	BUFFER_SUBDATA,
 };
@@ -297,17 +283,6 @@ struct GLRInitStep {
 			bool linearFilter;
 			uint8_t *data;  // owned, delete[]-d
 		} texture_image;
-		struct {
-			GLRTexture *texture;
-			DataFormat format;
-			int level;
-			uint16_t x;
-			uint16_t y;
-			uint16_t width;
-			uint16_t height;
-			GLRAllocType allocType;
-			uint8_t *data;  // owned, delete[]-d
-		} texture_subimage;
 		struct {
 			GLRTexture *texture;
 			int loadedLevels;
@@ -396,7 +371,7 @@ class GLQueueRunner {
 public:
 	GLQueueRunner() {}
 
-	void SetDeviceCaps(const Draw::DeviceCaps &caps) {
+	void SetDeviceCaps(const DeviceCaps &caps) {
 		caps_ = caps;
 	}
 
@@ -434,7 +409,7 @@ private:
 
 	GLuint globalVAO_ = 0;
 
-	Draw::DeviceCaps caps_{};  // For sanity checks.
+	DeviceCaps caps_{};  // For sanity checks.
 
 	int curFBWidth_ = 0;
 	int curFBHeight_ = 0;

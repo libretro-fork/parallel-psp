@@ -117,7 +117,7 @@ inline bool RenderPassTypeHasMultisample(RenderPassType type) {
 
 VkSampleCountFlagBits MultiSampleLevelToFlagBits(int count);
 
-// Must be the same order as Draw::RPAction
+// Must be the same order as DrawLoad
 enum class VKRRenderPassLoadAction : uint8_t {
 	KEEP,  // default. avoid when possible.
 	CLEAR,

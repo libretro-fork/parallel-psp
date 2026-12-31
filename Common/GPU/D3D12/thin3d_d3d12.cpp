@@ -1,6 +1,6 @@
 // Copyright (c) 2026- PPSSPP Project. SPDX-License-Identifier: GPL-2.0-or-later
 
-// thin3d on Direct3D 12: only what subclasses Draw::DrawContext and its
+// thin3d on Direct3D 12: only what subclasses DrawContext and its
 // objects. The device work is Common/GPU/D3D12/psp_d3d12.c; the shaders come
 // from the Direct3D 12 shader bank, matched by their Vulkan GLSL source.
 
@@ -19,13 +19,11 @@
 #endif
 
 #include "Common/Log.h"
-#include "Common/GPU/thin3d.h"
+#include "Common/GPU/thin3d_class.h"
 #include "Common/GPU/thin3d_create.h"
 #include "Common/GPU/Vulkan/BuiltinVulkanShaders.h"
 #include "Common/GPU/D3D12/D3D12ShaderBank.h"
 #include "Common/GPU/D3D12/psp_d3d12.h"
-
-namespace Draw {
 
 // The layout every thin3d pipeline uses, as Vulkan's (thin3d_vulkan.cpp): the
 // uniform block at binding 0, combined image samplers at 1 to 3 of set 0, and the
@@ -69,7 +67,7 @@ static DXGI_FORMAT DataFormatToDXGI(DataFormat format) {
 	}
 }
 
-static uint8_t BlendFactorToD3D12(BlendFactor factor) {
+static uint8_t BlendFactorToD3D12(DrawBlendFactor factor) {
 	static const uint8_t table[] = {
 		D3D12_BLEND_ZERO, D3D12_BLEND_ONE,
 		D3D12_BLEND_SRC_COLOR, D3D12_BLEND_INV_SRC_COLOR,
@@ -84,11 +82,11 @@ static uint8_t BlendFactorToD3D12(BlendFactor factor) {
 	return (size_t)factor < sizeof(table) ? table[(size_t)factor] : (uint8_t)D3D12_BLEND_ONE;
 }
 
-static uint8_t AddressModeToD3D12(TextureAddressMode mode) {
+static uint8_t AddressModeToD3D12(DrawWrap mode) {
 	switch (mode) {
-	case TextureAddressMode::REPEAT: return D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-	case TextureAddressMode::REPEAT_MIRROR: return D3D12_TEXTURE_ADDRESS_MODE_MIRROR;
-	case TextureAddressMode::CLAMP_TO_BORDER: return D3D12_TEXTURE_ADDRESS_MODE_BORDER;
+	case DRAW_WRAP_REPEAT: return D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+	case DRAW_WRAP_REPEAT_MIRROR: return D3D12_TEXTURE_ADDRESS_MODE_MIRROR;
+	case DRAW_WRAP_CLAMP_TO_BORDER: return D3D12_TEXTURE_ADDRESS_MODE_BORDER;
 	default: return D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
 	}
 }
@@ -100,54 +98,18 @@ static void ColorToFloats(uint32_t color, float rgba[4]) {
 	rgba[3] = (float)(color >> 24) * (1.0f / 255.0f);
 }
 
-class D3D12BlendState : public BlendState {
-public:
-	BlendStateDesc desc;
-};
-
-class D3D12DepthStencilState : public DepthStencilState {
-public:
-	DepthStencilStateDesc desc;
-};
-
-class D3D12RasterState : public RasterState {
-public:
-	RasterStateDesc desc;
-};
-
-class D3D12SamplerState : public SamplerState {
-public:
+struct D3D12SamplerState : DrawClass<D3D12SamplerState, DrawSampler> {
 	unsigned id = 0;
 };
 
-class D3D12InputLayout : public InputLayout {
-public:
-	std::vector<pd3d12_attribute_t> attributes;
-	unsigned stride = 0;
-};
-
 // A module of the bank and what its source set the specialization constants to.
-class D3D12ShaderModule : public ShaderModule {
-public:
-	D3D12ShaderModule(ShaderStage stage, unsigned index) : stage_(stage), index_(index) {}
-	ShaderStage GetStage() const override { return stage_; }
+struct D3D12ShaderModule : DrawClass<D3D12ShaderModule, DrawShader> {
+	D3D12ShaderModule(ShaderStage stageIn, unsigned index) : index_(index) { stage = stageIn; }
 	unsigned Index() const { return index_; }
 	std::vector<builtin_spec_t> specializations;
 
 private:
-	ShaderStage stage_;
 	unsigned index_;
-};
-
-class D3D12Buffer : public Buffer {
-public:
-	D3D12Buffer(pd3d12_t *device, pd3d12_buffer_t *buffer) : device_(device), buffer_(buffer) {}
-	~D3D12Buffer() { pd3d12_buffer_release(device_, buffer_); }
-	pd3d12_buffer_t *Get() const { return buffer_; }
-
-private:
-	pd3d12_t *device_;
-	pd3d12_buffer_t *buffer_;
 };
 
 // The software renderer makes a texture a frame: the objects are kept for the
@@ -156,13 +118,12 @@ static const int TEXTURE_POOL_MAX = 8;
 static void *g_texturePool[TEXTURE_POOL_MAX];
 static int g_texturePoolCount;
 
-class D3D12Texture : public Texture {
-public:
+struct D3D12Texture : DrawClass<D3D12Texture, DrawTexture> {
 	D3D12Texture(pd3d12_t *device, pd3d12_texture_t *texture, const TextureDesc &desc) : device_(device), texture_(texture) {
-		width_ = desc.width;
-		height_ = desc.height;
-		depth_ = desc.depth;
-		format_ = desc.format;
+		this->width = desc.width;
+		this->height = desc.height;
+		this->depth = desc.depth;
+		this->format = desc.format;
 	}
 	~D3D12Texture() { pd3d12_texture_release(device_, texture_); }
 	pd3d12_texture_t *Get() const { return texture_; }
@@ -184,12 +145,11 @@ private:
 	pd3d12_texture_t *texture_;
 };
 
-class D3D12Framebuffer : public Framebuffer {
-public:
+struct D3D12Framebuffer : DrawClass<D3D12Framebuffer, DrawFramebuffer> {
 	D3D12Framebuffer(pd3d12_t *device, const FramebufferDesc &desc) : device_(device) {
-		width_ = desc.width;
-		height_ = desc.height;
-		layers_ = 1;
+		this->width = desc.width;
+		this->height = desc.height;
+		this->layers = 1;
 	}
 	~D3D12Framebuffer() {
 		pd3d12_texture_release(device_, color);
@@ -205,8 +165,7 @@ private:
 // Direct3D 12 keeps the stencil masks in the pipeline state: a pipeline that
 // tests stencil has a state per pair of masks it is drawn with. The pairs the
 // stencil upload uses (a bit at a time) are made with the pipeline.
-class D3D12Pipeline : public Pipeline {
-public:
+struct D3D12Pipeline : DrawClass<D3D12Pipeline, DrawPipeline> {
 	D3D12Pipeline(pd3d12_t *device) : device_(device) {}
 	~D3D12Pipeline() {
 		for (const Variant &variant : variants)
@@ -247,41 +206,31 @@ private:
 class D3D12Context : public DrawContext {
 public:
 	D3D12Context(pd3d12_t *device, pd3d12_layout_t *layout);
-	~D3D12Context() override;
+	~D3D12Context();
 
-	const DeviceCaps &GetDeviceCaps() const override { return caps_; }
-	uint32_t GetSupportedShaderLanguages() const override { return (uint32_t)ShaderLanguage::GLSL_VULKAN; }
-	uint32_t GetDataFormatSupport(DataFormat fmt) const override;
+	uint32_t GetDataFormatSupport(DataFormat fmt) const;
 
-	DepthStencilState *CreateDepthStencilState(const DepthStencilStateDesc &desc) override;
-	BlendState *CreateBlendState(const BlendStateDesc &desc) override;
-	SamplerState *CreateSamplerState(const SamplerStateDesc &desc) override;
-	RasterState *CreateRasterState(const RasterStateDesc &desc) override;
-	InputLayout *CreateInputLayout(const InputLayoutDesc &desc) override;
-	ShaderModule *CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag) override;
-	Pipeline *CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag) override;
-	Buffer *CreateBuffer(size_t size, uint32_t usageFlags) override;
-	Texture *CreateTexture(const TextureDesc &desc) override;
-	Framebuffer *CreateFramebuffer(const FramebufferDesc &desc) override;
+	DrawSampler *CreateSamplerState(const SamplerStateDesc &desc);
+	DrawShader *CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag);
+	DrawPipeline *CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag);
+	DrawTexture *CreateTexture(const TextureDesc &desc);
+	DrawFramebuffer *CreateFramebuffer(const FramebufferDesc &desc);
 
-	void UpdateBuffer(Buffer *buffer, const uint8_t *data, size_t offset, size_t size, UpdateBufferFlags flags) override;
-	void UpdateTextureLevels(Texture *texture, const uint8_t **data, TextureCallback initDataCallback, int numLevels) override;
-	void UpdateTextureRegions(Texture *texture, int level, const TextureRegionUpdate *regions, int numRegions) override;
+	void UpdateTextureLevels(DrawTexture *texture, const uint8_t *const *data, TextureCallback initDataCallback, void *user, int numLevels);
 
-	void CopyFramebufferImage(Framebuffer *src, int level, int x, int y, int z, Framebuffer *dst, int dstLevel, int dstX, int dstY, int dstZ, int width, int height, int depth, Aspect aspects, const char *tag) override;
-	bool BlitFramebuffer(Framebuffer *src, int srcX1, int srcY1, int srcX2, int srcY2, Framebuffer *dst, int dstX1, int dstY1, int dstX2, int dstY2, Aspect aspects, FBBlitFilter filter, const char *tag) override { return false; }
-	bool CopyFramebufferToMemory(Framebuffer *src, Aspect aspect, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) override;
+	void CopyFramebufferImage(DrawFramebuffer *src, int x, int y, DrawFramebuffer *dst, int dstX, int dstY, int width, int height, int aspects, const char *tag);
+	bool BlitFramebuffer(DrawFramebuffer *src, int srcX1, int srcY1, int srcX2, int srcY2, DrawFramebuffer *dst, int dstX1, int dstY1, int dstX2, int dstY2, int aspects, FBBlitFilter filter, const char *tag) { return false; }
+	bool CopyFramebufferToMemory(DrawFramebuffer *src, int aspect, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, DrawReadback mode, const char *tag);
 
-	void BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) override;
-	void BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect aspect, int layer) override;
-	void GetFramebufferDimensions(Framebuffer *fbo, int *w, int *h) override;
+	void BindFramebufferAsRenderTarget(DrawFramebuffer *fbo, const RenderPassInfo &rp, const char *tag);
+	void BindFramebufferAsTexture(DrawFramebuffer *fbo, int binding, int aspect, int layer);
+	void GetFramebufferDimensions(DrawFramebuffer *fbo, int *w, int *h);
 
-	void SetScissorRect(int left, int top, int width, int height) override { pd3d12_set_scissor(device_, left, top, width, height); }
-	void SetViewport(const Viewport &viewport) override {
+	void SetScissorRect(int left, int top, int width, int height) { pd3d12_set_scissor(device_, left, top, width, height); }
+	void SetViewport(const DrawViewport &viewport) {
 		pd3d12_set_viewport(device_, viewport.TopLeftX, viewport.TopLeftY, viewport.Width, viewport.Height, viewport.MinDepth, viewport.MaxDepth);
 	}
-	void SetBlendFactor(float color[4]) override { pd3d12_set_blend_factor(device_, color); }
-	void SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t compareMask) override {
+	void SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t compareMask) {
 		pd3d12_set_stencil_ref(device_, refValue);
 		if (writeMask != stencilWriteMask_ || compareMask != stencilCompareMask_) {
 			stencilWriteMask_ = writeMask;
@@ -291,90 +240,81 @@ public:
 		}
 	}
 
-	void BindSamplerStates(int start, int count, SamplerState **state) override;
-	void BindTextures(int start, int count, Texture **textures, TextureBindFlags flags) override;
-	void BindNativeTexture(int sampler, void *nativeTexture) override;
-	void BindVertexBuffer(Buffer *vertexBuffer, int offset) override {
-		pd3d12_bind_vertex_buffer(device_, vertexBuffer ? ((D3D12Buffer *)vertexBuffer)->Get() : nullptr, offset);
-	}
-	void BindIndexBuffer(Buffer *indexBuffer, int offset) override {
-		pd3d12_bind_index_buffer(device_, indexBuffer ? ((D3D12Buffer *)indexBuffer)->Get() : nullptr, offset);
-	}
-	void UpdateDynamicUniformBuffer(const void *ub, size_t size) override;
-	void Invalidate(InvalidationFlags flags) override;
-	void BindPipeline(Pipeline *pipeline) override;
+	void BindSamplerState(int slot, DrawSampler *sampler);
+	void BindTexture(int slot, DrawTexture *texture, bool array);
+	void BindNativeTexture(int sampler, void *nativeTexture);
 
-	void Draw(int vertexCount, int offset) override { pd3d12_draw(device_, vertexCount, offset); }
-	void DrawIndexed(int vertexCount, int offset) override { pd3d12_draw_indexed(device_, vertexCount, offset, 0); }
-	void DrawUP(const void *vdata, int vertexCount) override;
-	void DrawIndexedUP(const void *vdata, int vertexCount, const void *idata, int indexCount) override;
-	void DrawIndexedClippedBatchUP(const void *vdata, int vertexCount, const void *idata, int indexCount, Slice<ClippedDraw> draws, const void *dynUniforms, size_t size) override;
+	void UpdateDynamicUniformBuffer(const void *ub, size_t size);
+	void Invalidate();
+	void BindPipeline(DrawPipeline *pipeline);
 
-	void BeginFrame(DebugFlags debugFlags) override {
+	void DrawUP(const void *vdata, int vertexCount);
+
+	void BeginFrame() {
 		pd3d12_frame_begin(device_);
-		frameCount_++;
+		frameCount++;
 	}
-	void EndFrame() override {}
-	void Present() override { pd3d12_frame_end(device_); }
-	bool DrawsHeld() const override { return pd3d12_held(device_); }
-	bool QueueBehind() override { return pd3d12_queue_behind(device_); }
-	void Clear(Aspect aspects, uint32_t colorval, float depthVal, int stencilVal) override;
+	void EndFrame() {}
+	void Present() { pd3d12_frame_end(device_); }
+	bool DrawsHeld() const { return pd3d12_held(device_); }
+	bool QueueBehind() { return pd3d12_queue_behind(device_); }
+	void Clear(int aspects, uint32_t colorval, float depthVal, int stencilVal);
 
-	uint64_t GetNativeObject(NativeObject obj, void *srcObject) override;
-	void HandleEvent(Event ev, int width, int height, void *param1, void *param2) override;
-	void SetInvalidationCallback(InvalidationCallback callback) override { invalidationCallback_ = callback; }
-	int GetFrameCount() override { return frameCount_; }
+	uint64_t GetNativeObject(DrawNative obj, void *srcObject);
+	void HandleEvent(DrawEvent ev, int width, int height, void *param1, void *param2);
+	void SetInvalidationCallback(InvalidationCallback callback, void *user) { invalidationCallback_ = callback; invalidationUser_ = user; }
 
 private:
 	bool PushVertices(const void *vdata, int vertexCount);
 
 	pd3d12_t *device_;
 	pd3d12_layout_t *layout_;
-	DeviceCaps caps_{};
-	InvalidationCallback invalidationCallback_;
+	InvalidationCallback invalidationCallback_ = nullptr;
+	void *invalidationUser_ = nullptr;
 	D3D12Pipeline *pipeline_ = nullptr;
 	uint8_t stencilWriteMask_ = 0xff;
 	uint8_t stencilCompareMask_ = 0xff;
 	int backbufferWidth_ = 0;
 	int backbufferHeight_ = 0;
-	int frameCount_ = 0;
 	bool warnedShader_ = false;
 };
 
-D3D12Context::D3D12Context(pd3d12_t *device, pd3d12_layout_t *layout) : device_(device), layout_(layout) {
-	caps_.coordConvention = CoordConvention::Vulkan;
-	caps_.maxTextureSize = 16384;
-	caps_.maxClipDistances = 8;
-	caps_.maxCullDistances = 8;
-	caps_.clipPlanesSupported = 8;
-	caps_.preferredDepthBufferFormat = DATA_FORMAT_D24_S8;
-	caps_.anisoSupported = true;
-	caps_.depthRangeMinusOneToOne = false;
-	caps_.dualSourceBlend = true;
-	caps_.depthClampSupported = true;
-	caps_.framebufferCopySupported = true;
-	caps_.framebufferBlitSupported = false;
-	caps_.framebufferDepthCopySupported = true;
-	caps_.framebufferSeparateDepthCopySupported = false;
-	caps_.framebufferDepthBlitSupported = false;
-	caps_.framebufferStencilBlitSupported = false;
-	caps_.texture3DSupported = true;
-	caps_.fragmentShaderFullPrecisionFloat = true;
-	caps_.fragmentShaderInt32Supported = true;
-	caps_.fragmentShaderDepthWriteSupported = true;
-	caps_.fragmentShaderStencilWriteSupported = false;
-	caps_.textureDepthSupported = true;
-	caps_.blendMinMaxSupported = true;
-	caps_.samplerLodControl = true;
-	caps_.provokingVertexLast = PD3D12_PROVOKING_LAST != 0;
-	caps_.multiSampleLevelsMask = 1;
-	caps_.vendor = GPUVendor::VENDOR_UNKNOWN;
+static draw_ops_t d3d12_ops;
+
+D3D12Context::D3D12Context(pd3d12_t *device, pd3d12_layout_t *layout) : DrawContext(), device_(device), layout_(layout) {
+	DrawContextOps<D3D12Context>::Fill(&d3d12_ops);
+	d3d12_ops.draws_held = [](DrawContext *draw) { return static_cast<D3D12Context *>(draw)->DrawsHeld(); };
+	d3d12_ops.queue_behind = [](DrawContext *draw) { return static_cast<D3D12Context *>(draw)->QueueBehind(); };
+	ops = &d3d12_ops;
+	caps.maxTextureSize = 16384;
+	caps.maxClipDistances = 8;
+	caps.maxCullDistances = 8;
+	caps.clipPlanesSupported = 8;
+	caps.preferredDepthBufferFormat = DATA_FORMAT_D24_S8;
+	caps.anisoSupported = true;
+	caps.dualSourceBlend = true;
+	caps.depthClampSupported = true;
+	caps.framebufferCopySupported = true;
+	caps.framebufferBlitSupported = false;
+	caps.framebufferSeparateDepthCopySupported = false;
+	caps.framebufferDepthBlitSupported = false;
+	caps.framebufferStencilBlitSupported = false;
+	caps.texture3DSupported = true;
+	caps.fragmentShaderFullPrecisionFloat = true;
+	caps.fragmentShaderDepthWriteSupported = true;
+	caps.fragmentShaderStencilWriteSupported = false;
+	caps.textureDepthSupported = true;
+	caps.blendMinMaxSupported = true;
+	caps.samplerLodControl = true;
+	caps.provokingVertexLast = PD3D12_PROVOKING_LAST != 0;
+	caps.multiSampleLevelsMask = 1;
+	caps.vendor = DRAW_VENDOR_UNKNOWN;
 	// The generators emit what the Vulkan bank, and so the Direct3D 12 one, matches.
-	shader_language_init(&shaderLanguageDesc_, GLSL_VULKAN);
+	shader_language_init(&shaderLanguageDesc, GLSL_VULKAN);
 }
 
 D3D12Context::~D3D12Context() {
-	DestroyPresets();
+	draw_destroy_presets(this);
 	pd3d12_layout_release(device_, layout_);
 	pd3d12_destroy(device_);
 	d3d12_bank_close();
@@ -399,33 +339,15 @@ uint32_t D3D12Context::GetDataFormatSupport(DataFormat fmt) const {
 	return support;
 }
 
-DepthStencilState *D3D12Context::CreateDepthStencilState(const DepthStencilStateDesc &desc) {
-	D3D12DepthStencilState *state = new D3D12DepthStencilState();
-	state->desc = desc;
-	return state;
-}
-
-BlendState *D3D12Context::CreateBlendState(const BlendStateDesc &desc) {
-	D3D12BlendState *state = new D3D12BlendState();
-	state->desc = desc;
-	return state;
-}
-
-RasterState *D3D12Context::CreateRasterState(const RasterStateDesc &desc) {
-	D3D12RasterState *state = new D3D12RasterState();
-	state->desc = desc;
-	return state;
-}
-
-SamplerState *D3D12Context::CreateSamplerState(const SamplerStateDesc &desc) {
+DrawSampler *D3D12Context::CreateSamplerState(const SamplerStateDesc &desc) {
 	D3D12SamplerState *state = new D3D12SamplerState();
 	pd3d12_sampler_desc_t sd{};
 	if (desc.maxAniso > 1.0f) {
 		sd.filter = D3D12_FILTER_ANISOTROPIC;
 		sd.aniso = (uint8_t)(desc.maxAniso > 16.0f ? 16.0f : desc.maxAniso);
 	} else {
-		sd.filter = (uint8_t)((desc.minFilter == TextureFilter::LINEAR ? 0x10 : 0) | (desc.magFilter == TextureFilter::LINEAR ? 0x4 : 0)
-			| (desc.mipFilter == TextureFilter::LINEAR ? 0x1 : 0));
+		sd.filter = (uint8_t)((desc.minFilter == DRAW_FILTER_LINEAR ? 0x10 : 0) | (desc.magFilter == DRAW_FILTER_LINEAR ? 0x4 : 0)
+			| (desc.mipFilter == DRAW_FILTER_LINEAR ? 0x1 : 0));
 	}
 	if (desc.shadowCompareEnabled) {
 		sd.filter |= 0x80;
@@ -434,31 +356,18 @@ SamplerState *D3D12Context::CreateSamplerState(const SamplerStateDesc &desc) {
 	sd.address[0] = AddressModeToD3D12(desc.wrapU);
 	sd.address[1] = AddressModeToD3D12(desc.wrapV);
 	sd.address[2] = AddressModeToD3D12(desc.wrapW);
-	sd.border = desc.borderColor == BorderColor::OPAQUE_BLACK ? 1 : desc.borderColor == BorderColor::OPAQUE_WHITE ? 2 : 0;
+	sd.border = desc.borderColor == DRAW_BORDER_OPAQUE_BLACK ? 1 : desc.borderColor == DRAW_BORDER_OPAQUE_WHITE ? 2 : 0;
 	sd.max_lod = 1000.0f;
 	state->id = pd3d12_sampler(device_, &sd);
 	return state;
 }
 
-InputLayout *D3D12Context::CreateInputLayout(const InputLayoutDesc &desc) {
-	D3D12InputLayout *layout = new D3D12InputLayout();
-	layout->stride = desc.stride;
-	for (const AttributeDesc &attribute : desc.attributes) {
-		pd3d12_attribute_t a{};
-		a.location = (uint8_t)attribute.location;
-		a.offset = (uint16_t)attribute.offset;
-		a.format = DataFormatToDXGI(attribute.format);
-		layout->attributes.push_back(a);
-	}
-	return layout;
-}
-
-ShaderModule *D3D12Context::CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag) {
+DrawShader *D3D12Context::CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag) {
 	// (the Vulkan bank's stage bits)
 	uint32_t bankStage = stage == SHADER_STAGE_VERTEX ? D3D12_BANK_STAGE_VERTEX : D3D12_BANK_STAGE_PIXEL;
 	builtin_shader_match_t match;
 	const d3d12_bank_entry_t *entry = nullptr;
-	if (language == ShaderLanguage::GLSL_VULKAN && (stage == SHADER_STAGE_VERTEX || stage == SHADER_STAGE_FRAGMENT)
+	if (language == GLSL_VULKAN && (stage == SHADER_STAGE_VERTEX || stage == SHADER_STAGE_FRAGMENT)
 		&& builtin_shader_find(bankStage, (const char *)data, &match))
 		entry = d3d12_bank_entry(match.index);
 	if (!entry || entry->count == 0) {
@@ -486,30 +395,28 @@ static int SpecializationWord(uint32_t id) {
 	return -1;
 }
 
-Pipeline *D3D12Context::CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag) {
-	D3D12ShaderModule *vs = nullptr, *fs = nullptr;
-	for (ShaderModule *module : desc.shaders) {
-		if (!module)
-			continue;
-		if (module->GetStage() == SHADER_STAGE_VERTEX)
-			vs = (D3D12ShaderModule *)module;
-		else if (module->GetStage() == SHADER_STAGE_FRAGMENT)
-			fs = (D3D12ShaderModule *)module;
-	}
-	if (!vs || !fs || !desc.inputLayout || !desc.blend || !desc.depthStencil || !desc.raster) {
-		ERROR_LOG(Log::G3D, PD3D12_NAME ": pipeline '%s' lacks a shader or a state", tag ? tag : "");
+DrawPipeline *D3D12Context::CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag) {
+	const D3D12ShaderModule *vs = (const D3D12ShaderModule *)desc.vs;
+	const D3D12ShaderModule *fs = (const D3D12ShaderModule *)desc.fs;
+	if (!vs || !fs) {
+		ERROR_LOG(Log::G3D, PD3D12_NAME ": pipeline '%s' lacks a shader", tag ? tag : "");
 		return nullptr;
 	}
-	const D3D12InputLayout *input = (const D3D12InputLayout *)desc.inputLayout;
-	const BlendStateDesc &blend = ((const D3D12BlendState *)desc.blend)->desc;
-	const DepthStencilStateDesc &depth = ((const D3D12DepthStencilState *)desc.depthStencil)->desc;
-	const RasterStateDesc &raster = ((const D3D12RasterState *)desc.raster)->desc;
+	const InputLayoutDesc &input = *desc.inputLayout;
+	const BlendStateDesc &blend = desc.blend;
+	const DepthStencilStateDesc &depth = desc.depthStencil;
 
 	D3D12Pipeline *pipeline = new D3D12Pipeline(device_);
 	pd3d12_pipeline_desc_t &pd = pipeline->desc;
 	uint32_t *words = pipeline->words;
 	bool &specialized = pipeline->specialized;
-	pipeline->attributes = input->attributes;
+	for (int i = 0; i < input.numAttributes; i++) {
+		pd3d12_attribute_t a{};
+		a.location = (uint8_t)input.attributes[i].location;
+		a.offset = (uint16_t)input.attributes[i].offset;
+		a.format = DataFormatToDXGI(input.attributes[i].format);
+		pipeline->attributes.push_back(a);
+	}
 	for (const D3D12ShaderModule *module : { vs, fs }) {
 		for (const auto &spec : module->specializations) {
 			int word = SpecializationWord(spec.id);
@@ -532,14 +439,14 @@ Pipeline *D3D12Context::CreateGraphicsPipeline(const PipelineDesc &desc, const c
 	pd.vs_id = D3D12_BANK_VS_ID(vs->Index(), d3d12_bank_entry(fs->Index())->mask[0]);
 	pd.ps_id = D3D12_BANK_PS_ID(fs->Index());
 	pd.layout_id = D3D12_LAYOUT_ID_THIN3D;
-	pd.attributes = input->attributes.data();
-	pd.attribute_count = (unsigned)input->attributes.size();
-	pd.stride = input->stride;
+	pd.attributes = pipeline->attributes.data();
+	pd.attribute_count = (unsigned)pipeline->attributes.size();
+	pd.stride = input.stride;
 	switch (desc.prim) {
-	case Primitive::POINT_LIST: pd.topology = D3D_PRIMITIVE_TOPOLOGY_POINTLIST; break;
-	case Primitive::LINE_LIST: pd.topology = D3D_PRIMITIVE_TOPOLOGY_LINELIST; break;
-	case Primitive::LINE_STRIP: pd.topology = D3D_PRIMITIVE_TOPOLOGY_LINESTRIP; break;
-	case Primitive::TRIANGLE_STRIP: pd.topology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP; break;
+	case DRAW_PRIM_POINT_LIST: pd.topology = D3D_PRIMITIVE_TOPOLOGY_POINTLIST; break;
+	case DRAW_PRIM_LINE_LIST: pd.topology = D3D_PRIMITIVE_TOPOLOGY_LINELIST; break;
+	case DRAW_PRIM_LINE_STRIP: pd.topology = D3D_PRIMITIVE_TOPOLOGY_LINESTRIP; break;
+	case DRAW_PRIM_TRIANGLE_STRIP: pd.topology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP; break;
 	default: pd.topology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST; break;
 	}
 	pd.color_format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -554,7 +461,7 @@ Pipeline *D3D12Context::CreateGraphicsPipeline(const PipelineDesc &desc, const c
 	pd.blend_dst_alpha = BlendFactorToD3D12(blend.dstAlpha);
 	pd.blend_op_alpha = (uint8_t)blend.eqAlpha + 1;
 	pd.write_mask = (uint8_t)(blend.colorMask & 0xf);
-	pd.logic_enable = blend.logicEnabled && caps_.logicOpSupported;
+	pd.logic_enable = blend.logicEnabled && caps.logicOpSupported;
 	pd.logic_op = (uint8_t)blend.logicOp;
 	pd.depth_test = depth.depthTestEnabled;
 	pd.depth_write = depth.depthWriteEnabled;
@@ -566,8 +473,8 @@ Pipeline *D3D12Context::CreateGraphicsPipeline(const PipelineDesc &desc, const c
 	pd.stencil_func = (uint8_t)depth.stencil.compareOp + 1;
 	pd.stencil_read_mask = 0xff;
 	pd.stencil_write_mask = 0xff;
-	pd.cull = raster.cull == CullMode::FRONT ? D3D12_CULL_MODE_FRONT : raster.cull == CullMode::BACK ? D3D12_CULL_MODE_BACK : D3D12_CULL_MODE_NONE;
-	pd.front_ccw = raster.frontFace == Facing::CCW;
+	pd.cull = D3D12_CULL_MODE_NONE;
+	pd.front_ccw = true;
 	pd.depth_clip = true;
 
 	// The pipeline states are made here, ahead of every draw that uses them.
@@ -580,35 +487,26 @@ Pipeline *D3D12Context::CreateGraphicsPipeline(const PipelineDesc &desc, const c
 		for (int bit = 0; bit < 8; bit++)
 			pipeline->Get((uint8_t)(1 << bit), 0xff);
 	}
-	pipeline->stride = input->stride;
+	pipeline->stride = input.stride;
 	pipeline->uniformSize = desc.uniformDesc ? desc.uniformDesc->uniformBufferSize : 0;
 	return pipeline;
 }
 
-Buffer *D3D12Context::CreateBuffer(size_t size, uint32_t usageFlags) {
-	pd3d12_buffer_t *buffer = pd3d12_buffer_create(device_, size, (usageFlags & BufferUsageFlag::DYNAMIC) ? PD3D12_BUF_DYNAMIC : 0);
-	return buffer ? new D3D12Buffer(device_, buffer) : nullptr;
-}
-
-void D3D12Context::UpdateBuffer(Buffer *buffer, const uint8_t *data, size_t offset, size_t size, UpdateBufferFlags flags) {
-	pd3d12_buffer_update(device_, ((D3D12Buffer *)buffer)->Get(), offset, data, size);
-}
-
-Texture *D3D12Context::CreateTexture(const TextureDesc &desc) {
+DrawTexture *D3D12Context::CreateTexture(const TextureDesc &desc) {
 	pd3d12_texture_desc_t td{};
 	td.width = desc.width;
 	td.height = desc.height;
-	td.depth = desc.type == TextureType::LINEAR3D ? desc.depth : 1;
+	td.depth = desc.type == DRAW_TEX_LINEAR3D ? desc.depth : 1;
 	// (nothing makes mip levels here: the texture has the levels it is given)
 	td.mips = desc.mipLevels > 0 ? desc.mipLevels : 1;
-	if (!desc.initData.empty() && (int)desc.initData.size() < (int)td.mips)
-		td.mips = (unsigned)desc.initData.size();
+	if (desc.numInitData && desc.numInitData < (int)td.mips)
+		td.mips = (unsigned)desc.numInitData;
 	td.format = DataFormatToDXGI(desc.format);
-	td.flags = desc.type == TextureType::LINEAR3D ? PD3D12_TEX_3D : PD3D12_TEX_RECYCLE;
+	td.flags = desc.type == DRAW_TEX_LINEAR3D ? PD3D12_TEX_3D : PD3D12_TEX_RECYCLE;
 	switch (desc.swizzle) {
-	case TextureSwizzle::R8_AS_ALPHA: td.mapping = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(5, 5, 5, 0); break;
-	case TextureSwizzle::R8_AS_GRAYSCALE: td.mapping = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(0, 0, 0, 5); break;
-	case TextureSwizzle::R8_AS_PREMUL_ALPHA: td.mapping = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(0, 0, 0, 0); break;
+	case DRAW_SWIZZLE_R8_AS_ALPHA: td.mapping = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(5, 5, 5, 0); break;
+	case DRAW_SWIZZLE_R8_AS_GRAYSCALE: td.mapping = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(0, 0, 0, 5); break;
+	case DRAW_SWIZZLE_R8_AS_PREMUL_ALPHA: td.mapping = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(0, 0, 0, 0); break;
 	default: break;
 	}
 	if (td.format == DXGI_FORMAT_UNKNOWN || desc.width <= 0 || desc.height <= 0) {
@@ -619,24 +517,24 @@ Texture *D3D12Context::CreateTexture(const TextureDesc &desc) {
 	if (!texture)
 		return nullptr;
 	D3D12Texture *tex = new D3D12Texture(device_, texture, desc);
-	if (!desc.initData.empty())
-		UpdateTextureLevels(tex, (const uint8_t **)desc.initData.data(), desc.initDataCallback, (int)td.mips);
+	if (desc.numInitData)
+		UpdateTextureLevels(tex, desc.initData, desc.initDataCallback, desc.initDataUser, (int)td.mips);
 	return tex;
 }
 
-void D3D12Context::UpdateTextureLevels(Texture *texture, const uint8_t **data, TextureCallback initDataCallback, int numLevels) {
+void D3D12Context::UpdateTextureLevels(DrawTexture *texture, const uint8_t *const *data, TextureCallback initDataCallback, void *user, int numLevels) {
 	D3D12Texture *tex = (D3D12Texture *)texture;
-	unsigned w = tex->Width(), h = tex->Height(), d = tex->Depth() > 0 ? tex->Depth() : 1;
-	unsigned bytes = pd3d12_format_bytes(DataFormatToDXGI(tex->Format()));
+	unsigned w = tex->width, h = tex->height, d = tex->depth > 0 ? tex->depth : 1;
+	unsigned bytes = pd3d12_format_bytes(DataFormatToDXGI(tex->format));
 	for (int i = 0; i < numLevels; i++) {
 		if (initDataCallback || d > 1 || bytes == 0) {
 			unsigned rowPitch = 0, slicePitch = 0;
 			uint8_t *dest = (uint8_t *)pd3d12_texture_write(device_, tex->Get(), i, 0, 0, 0, w, h, d, &rowPitch, &slicePitch);
 			if (!dest)
 				return;
-			if (!initDataCallback || !initDataCallback(dest, data[i], w, h, d, rowPitch, slicePitch)) {
+			if (!initDataCallback || !initDataCallback(user, dest, data[i], w, h, d, rowPitch, slicePitch)) {
 				// (rows of 4x4 blocks for the compressed formats)
-				unsigned block = (tex->Format() == DATA_FORMAT_BC1_RGBA_UNORM_BLOCK || tex->Format() == DATA_FORMAT_BC4_UNORM_BLOCK) ? 8 : 16;
+				unsigned block = (tex->format == DATA_FORMAT_BC1_RGBA_UNORM_BLOCK || tex->format == DATA_FORMAT_BC4_UNORM_BLOCK) ? 8 : 16;
 				unsigned rows = bytes ? h : (h + 3) / 4;
 				unsigned row = bytes ? w * bytes : ((w + 3) / 4) * block;
 				for (unsigned z = 0; z < d; z++)
@@ -652,13 +550,7 @@ void D3D12Context::UpdateTextureLevels(Texture *texture, const uint8_t **data, T
 	}
 }
 
-void D3D12Context::UpdateTextureRegions(Texture *texture, int level, const TextureRegionUpdate *regions, int numRegions) {
-	D3D12Texture *tex = (D3D12Texture *)texture;
-	for (int i = 0; i < numRegions; i++)
-		pd3d12_texture_upload(device_, tex->Get(), level, regions[i].x, regions[i].y, regions[i].w, regions[i].h, regions[i].data, regions[i].byteStride);
-}
-
-Framebuffer *D3D12Context::CreateFramebuffer(const FramebufferDesc &desc) {
+DrawFramebuffer *D3D12Context::CreateFramebuffer(const FramebufferDesc &desc) {
 	D3D12Framebuffer *fb = new D3D12Framebuffer(device_, desc);
 	pd3d12_texture_desc_t td{};
 	td.width = desc.width;
@@ -679,21 +571,21 @@ Framebuffer *D3D12Context::CreateFramebuffer(const FramebufferDesc &desc) {
 	return fb;
 }
 
-void D3D12Context::CopyFramebufferImage(Framebuffer *srcfb, int level, int x, int y, int z, Framebuffer *dstfb, int dstLevel, int dstX, int dstY, int dstZ, int width, int height, int depth, Aspect aspects, const char *tag) {
+void D3D12Context::CopyFramebufferImage(DrawFramebuffer *srcfb, int x, int y, DrawFramebuffer *dstfb, int dstX, int dstY, int width, int height, int aspects, const char *tag) {
 	D3D12Framebuffer *src = (D3D12Framebuffer *)srcfb;
 	D3D12Framebuffer *dst = (D3D12Framebuffer *)dstfb;
-	if (aspects & Aspect::COLOR_BIT)
+	if (aspects & DRAW_ASPECT_COLOR)
 		pd3d12_texture_copy(device_, dst->color, dstX, dstY, src->color, x, y, width, height);
 	// Depth and stencil go together and whole, as on Direct3D 11.
-	if ((aspects & (Aspect::DEPTH_BIT | Aspect::STENCIL_BIT)) && src->depth && dst->depth)
+	if ((aspects & (DRAW_ASPECT_DEPTH | DRAW_ASPECT_STENCIL)) && src->depth && dst->depth)
 		pd3d12_texture_copy(device_, dst->depth, 0, 0, src->depth, 0, 0, 0, 0);
 }
 
-bool D3D12Context::CopyFramebufferToMemory(Framebuffer *srcfb, Aspect aspect, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) {
+bool D3D12Context::CopyFramebufferToMemory(DrawFramebuffer *srcfb, int aspect, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, DrawReadback mode, const char *tag) {
 	D3D12Framebuffer *src = (D3D12Framebuffer *)srcfb;
 	if (w <= 0 || h <= 0)
 		return false;
-	if (aspect == Aspect::COLOR_BIT) {
+	if (aspect == DRAW_ASPECT_COLOR) {
 		if (format == DATA_FORMAT_R8G8B8A8_UNORM)
 			return pd3d12_texture_read(device_, src ? src->color : nullptr, 0, x, y, w, h, pixels, pixelStride * 4);
 		// Converted from where the queue left the rows: no copy of the picture in between.
@@ -706,7 +598,7 @@ bool D3D12Context::CopyFramebufferToMemory(Framebuffer *srcfb, Aspect aspect, in
 	}
 	if (!src || !src->depth)
 		return false;
-	if (aspect == Aspect::DEPTH_BIT) {
+	if (aspect == DRAW_ASPECT_DEPTH) {
 		// 24 bits of depth in the low bits of a word: D24_S8's own layout.
 		if (format != DATA_FORMAT_D32F && format != DATA_FORMAT_D16 && format != DATA_FORMAT_D24_S8)
 			return false;
@@ -726,57 +618,56 @@ bool D3D12Context::CopyFramebufferToMemory(Framebuffer *srcfb, Aspect aspect, in
 		}
 		return true;
 	}
-	if (aspect == Aspect::STENCIL_BIT && format == DATA_FORMAT_S8)
+	if (aspect == DRAW_ASPECT_STENCIL && format == DATA_FORMAT_S8)
 		return pd3d12_texture_read(device_, src->depth, 1, x, y, w, h, pixels, pixelStride);
 	return false;
 }
 
-void D3D12Context::BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) {
+void D3D12Context::BindFramebufferAsRenderTarget(DrawFramebuffer *fbo, const RenderPassInfo &rp, const char *tag) {
 	D3D12Framebuffer *fb = (D3D12Framebuffer *)fbo;
 	float color[4];
-	unsigned clear = (rp.color == RPAction::CLEAR ? PD3D12_CLEAR_COLOR : 0) | (rp.depth == RPAction::CLEAR ? PD3D12_CLEAR_DEPTH : 0)
-		| (rp.stencil == RPAction::CLEAR ? PD3D12_CLEAR_STENCIL : 0);
+	unsigned clear = (rp.color == DRAW_LOAD_CLEAR ? PD3D12_CLEAR_COLOR : 0) | (rp.depth == DRAW_LOAD_CLEAR ? PD3D12_CLEAR_DEPTH : 0)
+		| (rp.stencil == DRAW_LOAD_CLEAR ? PD3D12_CLEAR_STENCIL : 0);
 	ColorToFloats(rp.clearColor, color);
 	pd3d12_bind_target(device_, fb ? fb->color : nullptr, fb ? fb->depth : nullptr, clear, color, rp.clearDepth, rp.clearStencil);
 	// The viewport and scissor are the target's now: whoever draws with its own sets them again.
 	if (invalidationCallback_)
-		invalidationCallback_(InvalidationCallbackFlags::RENDER_PASS_STATE);
+		invalidationCallback_(invalidationUser_, INVALIDATE_RENDER_PASS_STATE);
 }
 
-void D3D12Context::Clear(Aspect aspects, uint32_t colorval, float depthVal, int stencilVal) {
+void D3D12Context::Clear(int aspects, uint32_t colorval, float depthVal, int stencilVal) {
 	float color[4];
-	unsigned clear = ((aspects & Aspect::COLOR_BIT) ? PD3D12_CLEAR_COLOR : 0) | ((aspects & Aspect::DEPTH_BIT) ? PD3D12_CLEAR_DEPTH : 0)
-		| ((aspects & Aspect::STENCIL_BIT) ? PD3D12_CLEAR_STENCIL : 0);
+	unsigned clear = ((aspects & DRAW_ASPECT_COLOR) ? PD3D12_CLEAR_COLOR : 0) | ((aspects & DRAW_ASPECT_DEPTH) ? PD3D12_CLEAR_DEPTH : 0)
+		| ((aspects & DRAW_ASPECT_STENCIL) ? PD3D12_CLEAR_STENCIL : 0);
 	ColorToFloats(colorval, color);
 	pd3d12_clear(device_, clear, color, depthVal, stencilVal);
 }
 
-void D3D12Context::BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect aspect, int layer) {
+void D3D12Context::BindFramebufferAsTexture(DrawFramebuffer *fbo, int binding, int aspect, int layer) {
 	D3D12Framebuffer *fb = (D3D12Framebuffer *)fbo;
 	if (binding < 0 || binding >= (int)MAX_TEXTURE_SLOTS)
 		return;
 	// (stencil is not sampled: nothing is bound for it)
-	pd3d12_bind_texture(device_, PARAM_TEXTURE0 + binding, aspect == Aspect::COLOR_BIT ? fb->color : aspect == Aspect::DEPTH_BIT ? fb->depth : nullptr);
+	pd3d12_bind_texture(device_, PARAM_TEXTURE0 + binding, aspect == DRAW_ASPECT_COLOR ? fb->color : aspect == DRAW_ASPECT_DEPTH ? fb->depth : nullptr);
 }
 
-void D3D12Context::GetFramebufferDimensions(Framebuffer *fbo, int *w, int *h) {
+void D3D12Context::GetFramebufferDimensions(DrawFramebuffer *fbo, int *w, int *h) {
 	if (fbo) {
-		*w = fbo->Width();
-		*h = fbo->Height();
+		*w = fbo->width;
+		*h = fbo->height;
 	} else {
 		*w = backbufferWidth_;
 		*h = backbufferHeight_;
 	}
 }
 
-void D3D12Context::BindSamplerStates(int start, int count, SamplerState **state) {
-	for (int i = 0; i < count && start + i < (int)MAX_TEXTURE_SLOTS; i++)
-		pd3d12_bind_sampler(device_, PARAM_SAMPLER0 + start + i, state[i] ? ((D3D12SamplerState *)state[i])->id : 0);
+void D3D12Context::BindSamplerState(int slot, DrawSampler *sampler) {
+	if (slot < MAX_TEXTURE_SLOTS)
+		pd3d12_bind_sampler(device_, PARAM_SAMPLER0 + slot, sampler ? ((D3D12SamplerState *)sampler)->id : 0);
 }
 
-void D3D12Context::BindTextures(int start, int count, Texture **textures, TextureBindFlags flags) {
-	for (int i = 0; i < count && start + i < (int)MAX_TEXTURE_SLOTS; i++)
-		pd3d12_bind_texture(device_, PARAM_TEXTURE0 + start + i, textures[i] ? ((D3D12Texture *)textures[i])->Get() : nullptr);
+void D3D12Context::BindTexture(int slot, DrawTexture *texture, bool array) {
+	BindNativeTexture(slot, texture ? ((D3D12Texture *)texture)->Get() : nullptr);
 }
 
 void D3D12Context::BindNativeTexture(int sampler, void *nativeTexture) {
@@ -794,16 +685,14 @@ void D3D12Context::UpdateDynamicUniformBuffer(const void *ub, size_t size) {
 	pd3d12_bind_constants(device_, PARAM_UNIFORMS, address);
 }
 
-void D3D12Context::Invalidate(InvalidationFlags flags) {
+void D3D12Context::Invalidate() {
 	// Nothing else records into the list, so what is bound is what this bound;
 	// callers also mean "let go of the textures" by it.
-	if (flags & InvalidationFlags::CACHED_RENDER_STATE) {
-		for (unsigned i = 0; i < MAX_TEXTURE_SLOTS; i++)
-			pd3d12_bind_texture(device_, PARAM_TEXTURE0 + i, nullptr);
-	}
+	for (unsigned i = 0; i < MAX_TEXTURE_SLOTS; i++)
+		pd3d12_bind_texture(device_, PARAM_TEXTURE0 + i, nullptr);
 }
 
-void D3D12Context::BindPipeline(Pipeline *pipeline) {
+void D3D12Context::BindPipeline(DrawPipeline *pipeline) {
 	pipeline_ = (D3D12Pipeline *)pipeline;
 	pd3d12_bind_pipeline(device_, pipeline_ ? pipeline_->Get(stencilWriteMask_, stencilCompareMask_) : nullptr);
 }
@@ -826,72 +715,26 @@ void D3D12Context::DrawUP(const void *vdata, int vertexCount) {
 		pd3d12_draw(device_, vertexCount, 0);
 }
 
-void D3D12Context::DrawIndexedUP(const void *vdata, int vertexCount, const void *idata, int indexCount) {
-	uint64_t address = 0;
-	void *memory = indexCount > 0 ? pd3d12_push(device_, (size_t)indexCount * 2, 16, &address) : nullptr;
-	if (!memory || !PushVertices(vdata, vertexCount))
-		return;
-	memcpy(memory, idata, (size_t)indexCount * 2);
-	pd3d12_bind_indices(device_, address, (size_t)indexCount * 2);
-	pd3d12_draw_indexed(device_, indexCount, 0, 0);
-}
-
-void D3D12Context::DrawIndexedClippedBatchUP(const void *vdata, int vertexCount, const void *idata, int indexCount, Slice<ClippedDraw> draws, const void *dynUniforms, size_t size) {
-	if (draws.is_empty() || vertexCount <= 0 || indexCount <= 0)
-		return;
-	BindPipeline(draws[0].pipeline);
-	uint64_t address = 0;
-	void *memory = pd3d12_push(device_, (size_t)indexCount * 2, 16, &address);
-	if (!memory || !PushVertices(vdata, vertexCount))
-		return;
-	memcpy(memory, idata, (size_t)indexCount * 2);
-	pd3d12_bind_indices(device_, address, (size_t)indexCount * 2);
-	UpdateDynamicUniformBuffer(dynUniforms, size);
-	unsigned targetW, targetH;
-	pd3d12_target_size(device_, &targetW, &targetH);
-	for (int i = 0; i < (int)draws.size(); i++) {
-		const ClippedDraw &draw = draws[i];
-		if (draw.pipeline != pipeline_)
-			BindPipeline(draw.pipeline);
-		if (draw.bindTexture)
-			pd3d12_bind_texture(device_, PARAM_TEXTURE0, ((D3D12Texture *)draw.bindTexture)->Get());
-		else if (draw.bindFramebufferAsTex)
-			BindFramebufferAsTexture(draw.bindFramebufferAsTex, 0, draw.aspect, 0);
-		else if (draw.bindNativeTexture)
-			BindNativeTexture(0, draw.bindNativeTexture);
-		if (draw.samplerState)
-			pd3d12_bind_sampler(device_, PARAM_SAMPLER0, ((D3D12SamplerState *)draw.samplerState)->id);
-		int left = draw.clipx < 0 ? 0 : draw.clipx;
-		int top = draw.clipy < 0 ? 0 : draw.clipy;
-		int right = draw.clipx + draw.clipw > (int)targetW ? (int)targetW : draw.clipx + draw.clipw;
-		int bottom = draw.clipy + draw.cliph > (int)targetH ? (int)targetH : draw.clipy + draw.cliph;
-		if (right <= left || bottom <= top)
-			continue;
-		pd3d12_set_scissor(device_, left, top, right - left, bottom - top);
-		pd3d12_draw_indexed(device_, draw.indexCount, draw.indexOffset, 0);
-	}
-}
-
-uint64_t D3D12Context::GetNativeObject(NativeObject obj, void *srcObject) {
+uint64_t D3D12Context::GetNativeObject(DrawNative obj, void *srcObject) {
 	switch (obj) {
 	// The device core: what the Direct3D 12 renderer records with.
-	case NativeObject::DEVICE_EX: return (uint64_t)(uintptr_t)device_;
-	case NativeObject::THIN3D_PIPELINE_LAYOUT: return (uint64_t)(uintptr_t)layout_;
-	case NativeObject::TEXTURE_VIEW: return (uint64_t)(uintptr_t)((D3D12Texture *)srcObject)->Get();
+	case DRAW_NATIVE_DEVICE_EX: return (uint64_t)(uintptr_t)device_;
+	case DRAW_NATIVE_THIN3D_PIPELINE_LAYOUT: return (uint64_t)(uintptr_t)layout_;
+	case DRAW_NATIVE_TEXTURE_VIEW: return (uint64_t)(uintptr_t)((D3D12Texture *)srcObject)->Get();
 	// What is bound to a slot, a framebuffer's colour included: a pd3d12_texture_t.
-	case NativeObject::BOUND_TEXTURE0_IMAGEVIEW: return (uint64_t)(uintptr_t)pd3d12_bound_texture(device_, PARAM_TEXTURE0);
-	case NativeObject::BOUND_TEXTURE1_IMAGEVIEW: return (uint64_t)(uintptr_t)pd3d12_bound_texture(device_, PARAM_TEXTURE0 + 1);
+	case DRAW_NATIVE_BOUND_TEXTURE0_IMAGEVIEW: return (uint64_t)(uintptr_t)pd3d12_bound_texture(device_, PARAM_TEXTURE0);
+	case DRAW_NATIVE_BOUND_TEXTURE1_IMAGEVIEW: return (uint64_t)(uintptr_t)pd3d12_bound_texture(device_, PARAM_TEXTURE0 + 1);
 	// A framebuffer's textures: colour, and depth with DEPTH_VIEW.
-	case NativeObject::FRAMEBUFFER_NATIVE: return (uint64_t)(uintptr_t)((D3D12Framebuffer *)srcObject)->color;
-	case NativeObject::BACKBUFFER_DEPTH_TEX: return srcObject ? (uint64_t)(uintptr_t)((D3D12Framebuffer *)srcObject)->depth : 0;
+	case DRAW_NATIVE_FRAMEBUFFER: return (uint64_t)(uintptr_t)((D3D12Framebuffer *)srcObject)->color;
+	case DRAW_NATIVE_BACKBUFFER_DEPTH_TEX: return srcObject ? (uint64_t)(uintptr_t)((D3D12Framebuffer *)srcObject)->depth : 0;
 	default: return 0;
 	}
 }
 
-void D3D12Context::HandleEvent(Event ev, int width, int height, void *param1, void *param2) {
+void D3D12Context::HandleEvent(DrawEvent ev, int width, int height, void *param1, void *param2) {
 	switch (ev) {
-	case Event::GOT_BACKBUFFER:
-	case Event::RESIZED:
+	case DRAW_EVENT_GOT_BACKBUFFER:
+	case DRAW_EVENT_RESIZED:
 		backbufferWidth_ = width;
 		backbufferHeight_ = height;
 		if (!pd3d12_backbuffer_size(device_, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, PD3D12_BACKBUFFER_DEPTH))
@@ -935,5 +778,3 @@ DrawContext *T3DCreateD3D12Context(const PD3D12_INTERFACE *iface) {
 	}
 	return new D3D12Context(device, layout);
 }
-
-}  // namespace Draw

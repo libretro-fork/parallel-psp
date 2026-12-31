@@ -113,11 +113,11 @@ VulkanVertexShader::~VulkanVertexShader() {
 
 static constexpr size_t CODE_BUFFER_SIZE = 32768;
 
-ShaderManagerVulkan::ShaderManagerVulkan(Draw::DrawContext *draw)
+ShaderManagerVulkan::ShaderManagerVulkan(DrawContext *draw)
 	: ShaderManagerCommon(draw), fsCache_(16), vsCache_(16) {
 	shader_language_init(&compat_, GLSL_VULKAN);
 	codeBuffer_ = new char[CODE_BUFFER_SIZE];
-	VulkanContext *vulkan = (VulkanContext *)draw->GetNativeObject(Draw::NativeObject::CONTEXT);
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
 	uboAlignment_ = vulkan->GetPhysicalDeviceProperties().properties.limits.minUniformBufferOffsetAlignment;
 
 	uniforms_ = (Uniforms *)AllocateAlignedMemory(sizeof(Uniforms), 16);
@@ -137,8 +137,8 @@ void ShaderManagerVulkan::DeviceLost() {
 	draw_ = nullptr;
 }
 
-void ShaderManagerVulkan::DeviceRestore(Draw::DrawContext *draw) {
-	VulkanContext *vulkan = (VulkanContext *)draw->GetNativeObject(Draw::NativeObject::CONTEXT);
+void ShaderManagerVulkan::DeviceRestore(DrawContext *draw) {
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
 	draw_ = draw;
 	uboAlignment_ = vulkan->GetPhysicalDeviceProperties().properties.limits.minUniformBufferOffsetAlignment;
 }
@@ -181,12 +181,12 @@ const VulkanVertexShader *ShaderManagerVulkan::GetVertexShaderFromID(VShaderID V
 	if (vs) {
 		return vs;
 	}
-	VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT);
 	// Vertex shader not in cache. Let's compile it.
 	uint64_t uniformMask = 0;  // Not used
 	uint32_t attributeMask = 0;  // Not used
 	uint32_t flags = 0;
-	const char *error = GenerateVertexShader(VSID, codeBuffer_, &compat_, draw_->GetBugs(), &attributeMask, &uniformMask, &flags, true);
+	const char *error = GenerateVertexShader(VSID, codeBuffer_, &compat_, draw_->bugs, &attributeMask, &uniformMask, &flags, true);
 	if (error)
 		ERROR_LOG(Log::G3D, "Vertex shader generation failed: %s", error);
 
@@ -201,11 +201,11 @@ const VulkanFragmentShader *ShaderManagerVulkan::GetFragmentShaderFromID(FShader
 	if (fs) {
 		return fs;
 	}
-	VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT);
 	// Fragment shader not in cache. Let's compile it.
 	uint64_t uniformMask = 0;  // Not used
 	uint32_t flags = 0;
-	const char *error = GenerateFragmentShader(FSID, codeBuffer_, &compat_, draw_->GetBugs(), &uniformMask, &flags, true);
+	const char *error = GenerateFragmentShader(FSID, codeBuffer_, &compat_, draw_->bugs, &uniformMask, &flags, true);
 	if (error)
 		ERROR_LOG(Log::G3D, "Fragment shader generation failed: %s", error);
 
@@ -215,7 +215,7 @@ const VulkanFragmentShader *ShaderManagerVulkan::GetFragmentShaderFromID(FShader
 }
 
 void ShaderManagerVulkan::GetShaderIDs(int prim, u32 vertexType, VShaderID *vshader, FShaderID *fshader, const ComputedPipelineState &pipelineState, bool useHWTransform, ClipInfoFlags clipInfoFlags) {
-	VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT);
 
 	bool recomputedVS = false;
 	VShaderID VSID = 0;
@@ -235,7 +235,7 @@ void ShaderManagerVulkan::GetShaderIDs(int prim, u32 vertexType, VShaderID *vsha
 	bool recomputedFS = false;
 	if (gstate_c_is_dirty(DIRTY_FRAGMENTSHADER_STATE)) {
 		gstate_c_clean(DIRTY_FRAGMENTSHADER_STATE);
-		FSID = ComputeFragmentShaderID(&pipelineState, draw_->GetBugs(), clipInfoFlags);
+		FSID = ComputeFragmentShaderID(&pipelineState, draw_->bugs, clipInfoFlags);
 		lastFSID_ = FSID;
 		*fshader = FSID;
 		recomputedFS = true;
@@ -319,7 +319,7 @@ bool ShaderManagerVulkan::LoadCache(FILE *f) {
 
 	int failCount = 0;
 
-	VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT);
 	for (int i = 0; i < header.numVertexShaders; i++) {
 		VShaderID id = 0;
 		if (fread(&id, sizeof(id), 1, f) != 1) {
@@ -330,7 +330,7 @@ bool ShaderManagerVulkan::LoadCache(FILE *f) {
 			uint32_t attributeMask = 0;
 		uint64_t uniformMask = 0;
 		uint32_t flags;
-		if (GenerateVertexShader(id, codeBuffer_, &compat_, draw_->GetBugs(), &attributeMask, &uniformMask, &flags, true)) {
+		if (GenerateVertexShader(id, codeBuffer_, &compat_, draw_->bugs, &attributeMask, &uniformMask, &flags, true)) {
 			ERROR_LOG(Log::G3D, "Failed to generate vertex shader during cache load");
 			// We just ignore this one and carry on.
 			failCount++;
@@ -352,7 +352,7 @@ bool ShaderManagerVulkan::LoadCache(FILE *f) {
 		}
 			uint64_t uniformMask = 0;
 		uint32_t flags;
-		if (GenerateFragmentShader(id, codeBuffer_, &compat_, draw_->GetBugs(), &uniformMask, &flags, true)) {
+		if (GenerateFragmentShader(id, codeBuffer_, &compat_, draw_->bugs, &uniformMask, &flags, true)) {
 			ERROR_LOG(Log::G3D, "Failed to generate fragment shader during cache load");
 			// We just ignore this one and carry on.
 			failCount++;

@@ -24,9 +24,7 @@
 class GLRInputLayout;
 class GLPushBuffer;
 
-namespace Draw {
-class DrawContext;
-}
+struct DrawContext;
 
 constexpr int MAX_GL_TEXTURE_SLOTS = 8;
 
@@ -34,7 +32,7 @@ class GLRTexture {
 public:
 	GLRTexture(const GLRTexture &) = delete;
 	GLRTexture &operator=(const GLRTexture &) = delete;
-	GLRTexture(const Draw::DeviceCaps &caps, int width, int height, int depth, int numMips);
+	GLRTexture(const DeviceCaps &caps, int width, int height, int depth, int numMips);
 	~GLRTexture();
 
 	GLuint texture = 0;
@@ -59,7 +57,7 @@ class GLRFramebuffer {
 public:
 	GLRFramebuffer(const GLRFramebuffer &) = delete;
 	GLRFramebuffer &operator=(const GLRFramebuffer &) = delete;
-	GLRFramebuffer(const Draw::DeviceCaps &caps, int _width, int _height, bool z_stencil, const char *tag)
+	GLRFramebuffer(const DeviceCaps &caps, int _width, int _height, bool z_stencil, const char *tag)
 		: color_texture(caps, _width, _height, 1, 1), z_stencil_texture(caps, _width, _height, 1, 1),
 		width(_width), height(_height), z_stencil_(z_stencil) {
 	}
@@ -250,11 +248,12 @@ public:
 	GLRenderManager(GLRenderManager &) = delete;
 	GLRenderManager &operator=(GLRenderManager &) = delete;
 
-	void SetInvalidationCallback(InvalidationCallback callback) {
+	void SetInvalidationCallback(InvalidationCallback callback, void *user) {
 		invalidationCallback_ = callback;
+		invalidationUser_ = user;
 	}
 
-	void ThreadStart(Draw::DrawContext *draw);
+	void ThreadStart(DrawContext *draw);
 	void ThreadEnd();
 	bool ThreadFrame();  // False means it's time to exit.
 	// Runs queued work up to the marker NotifyEmuThreadPaused() queues. False means exit.
@@ -264,7 +263,7 @@ public:
 	// Called by the emu thread once it has parked, after its last frame's work is queued.
 	void NotifyEmuThreadPaused();
 
-	void SetDeviceCaps(const Draw::DeviceCaps &caps) {
+	void SetDeviceCaps(const DeviceCaps &caps) {
 		queueRunner_.SetDeviceCaps(caps);
 		caps_ = caps;
 	}
@@ -417,7 +416,7 @@ public:
 	// Binds a framebuffer as a texture, for the following draws.
 	void BindFramebufferAsTexture(GLRFramebuffer *fb, int binding, int aspectBit);
 
-	bool CopyFramebufferToMemory(GLRFramebuffer *src, int aspectBits, int x, int y, int w, int h, DataFormat destFormat, uint8_t *pixels, int pixelStride, Draw::ReadbackMode mode, const char *tag);
+	bool CopyFramebufferToMemory(GLRFramebuffer *src, int aspectBits, int x, int y, int w, int h, DataFormat destFormat, uint8_t *pixels, int pixelStride, DrawReadback mode, const char *tag);
 
 	void CopyFramebuffer(GLRFramebuffer *src, GLRect2D srcRect, GLRFramebuffer *dst, GLOffset2D dstPos, int aspectMask, const char *tag);
 	void BlitFramebuffer(GLRFramebuffer *src, GLRect2D srcRect, GLRFramebuffer *dst, GLRect2D dstRect, int aspectMask, bool filter, const char *tag);
@@ -455,22 +454,6 @@ public:
 		step.texture_image.depth = depth;
 		step.texture_image.allocType = allocType;
 		step.texture_image.linearFilter = linearFilter;
-	}
-
-	// Takes ownership over the data pointer and delete[]-s it. Runs as an init step, so unlike
-	// TextureSubImage below, it doesn't have to happen inside a render pass.
-	void TextureSubImageInit(GLRTexture *texture, int level, int x, int y, int width, int height, DataFormat format, uint8_t *data, GLRAllocType allocType = GLRAllocType::NEW) {
-		GLRInitStep &step = initSteps_.push_uninitialized();
-		step.stepType = GLRInitStepType::TEXTURE_SUBIMAGE;
-		step.texture_subimage.texture = texture;
-		step.texture_subimage.data = data;
-		step.texture_subimage.format = format;
-		step.texture_subimage.level = level;
-		step.texture_subimage.x = x;
-		step.texture_subimage.y = y;
-		step.texture_subimage.width = width;
-		step.texture_subimage.height = height;
-		step.texture_subimage.allocType = allocType;
 	}
 
 	void FinalizeTexture(GLRTexture *texture, int loadedLevels, bool genMips) {
@@ -879,9 +862,10 @@ private:
 #ifdef _DEBUG
 	GLRProgram *curProgram_ = nullptr;
 #endif
-	Draw::DeviceCaps caps_{};
+	DeviceCaps caps_{};
 
-	InvalidationCallback invalidationCallback_;
+	InvalidationCallback invalidationCallback_ = nullptr;
+	void *invalidationUser_ = nullptr;
 
 	uint64_t frameIdGen_ = 0;
 };

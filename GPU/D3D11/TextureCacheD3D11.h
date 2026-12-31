@@ -28,7 +28,6 @@
 struct VirtualFramebuffer;
 
 class FramebufferManagerD3D11;
-class TextureShaderCache;
 class ShaderManagerD3D11;
 
 class SamplerCacheD3D11 {
@@ -48,7 +47,7 @@ private:
 
 class TextureCacheD3D11 : public TextureCacheCommon {
 public:
-	TextureCacheD3D11(Draw::DrawContext *draw, Draw2D *draw2D);
+	TextureCacheD3D11(DrawContext *draw, draw2d_t *draw2D);
 	~TextureCacheD3D11();
 
 	void SetFramebufferManager(FramebufferManagerD3D11 *fbManager);
@@ -57,7 +56,7 @@ public:
 
 
 	void DeviceLost() override;
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 
 	void InitDeviceObjects();
 	void DestroyDeviceObjects();
@@ -66,7 +65,7 @@ protected:
 	void BindTexture(TexCacheEntry *entry) override;
 	void Unbind() override;
 	void ReleaseTexture(TexCacheEntry *entry, bool delete_them) override;
-	void BindAsClutTexture(Draw::Texture *tex, bool smooth) override;
+	void BindAsClutTexture(DrawTexture *tex, bool smooth) override;
 	void ApplySamplerByKey(const SamplerCacheKey &key) override;
 	void *GetNativeTextureView(const TexCacheEntry *entry, bool flat) const override;
 

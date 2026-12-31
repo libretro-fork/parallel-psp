@@ -49,7 +49,7 @@ GPUStatistics gpuStats;
 GPUCommon *gpu;
 GraphicsContext *gpu_context;
 
-static GPUCommon *CreateGPUCore(int gpuCore, GraphicsContext *ctx, Draw::DrawContext *draw) {
+static GPUCommon *CreateGPUCore(int gpuCore, GraphicsContext *ctx, DrawContext *draw) {
 	switch (gpuCore) {
 	case GPUCORE_GLES:
 		// Disable GLES on ARM Windows (but leave it enabled on other ARM platforms).
@@ -94,7 +94,7 @@ static GPUCommon *CreateGPUCore(int gpuCore, GraphicsContext *ctx, Draw::DrawCon
 
 bool gpu_start(int core) {
 	GraphicsContext *ctx = gpu_context;
-	Draw::DrawContext *draw = ctx ? ctx->GetDrawContext() : nullptr;
+	DrawContext *draw = ctx ? ctx->GetDrawContext() : nullptr;
 	u32 topaddr;
 	int linesize, format;
 

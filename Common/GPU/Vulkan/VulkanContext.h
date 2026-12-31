@@ -12,6 +12,7 @@
 
 #include "Common/Common.h"
 #include "Common/Log.h"
+#include <wchar.h>  /* before FILE is another name */
 #include <streams/file_stream_transforms.h>
 #include "Common/GPU/MiscTypes.h"
 #include "Common/GPU/Vulkan/VulkanLoader.h"

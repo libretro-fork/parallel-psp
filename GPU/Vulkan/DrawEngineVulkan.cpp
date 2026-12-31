@@ -46,7 +46,7 @@ enum {
 	TRANSFORMED_VERTEX_BUFFER_SIZE = VERTEX_BUFFER_MAX * sizeof(TransformedVertex)
 };
 
-DrawEngineVulkan::DrawEngineVulkan(Draw::DrawContext *draw)
+DrawEngineVulkan::DrawEngineVulkan(DrawContext *draw)
 	: draw_(draw) {
 	decOptions_.expand8BitNormalsToFloat = false;
 }
@@ -62,13 +62,13 @@ void DrawEngineVulkan::InitDeviceObjects() {
 		BindingType::UNIFORM_BUFFER_DYNAMIC_VERTEX,  // lights
 	};
 
-	VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT);
 	VkDevice device = vulkan->GetDevice();
 
-	VulkanRenderManager *renderManager = (VulkanRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+	VulkanRenderManager *renderManager = (VulkanRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
 	pipelineLayout_ = renderManager->CreatePipelineLayout(bindingTypes, ARRAY_SIZE(bindingTypes), "drawengine_layout");
 
-	pushUBO_ = (VulkanPushPool *)draw_->GetNativeObject(Draw::NativeObject::PUSH_POOL);
+	pushUBO_ = (VulkanPushPool *)draw_native(draw_, DRAW_NATIVE_PUSH_POOL);
 	pushVertex_ = new VulkanPushPool(vulkan, "pushVertex", 4 * 1024 * 1024, 256, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
 	pushIndex_ = new VulkanPushPool(vulkan, "pushIndex", 512 * 1024, 64, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
 
@@ -107,10 +107,10 @@ void DrawEngineVulkan::DestroyDeviceObjects() {
 		return;
 	}
 
-	VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
-	VulkanRenderManager *renderManager = (VulkanRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT);
+	VulkanRenderManager *renderManager = (VulkanRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
 
-	draw_->SetInvalidationCallback(InvalidationCallback());
+	draw_set_invalidation_callback(draw_, nullptr, nullptr);
 	invalidationCallbackInstalled_ = false;
 
 	pushUBO_ = nullptr;
@@ -146,7 +146,7 @@ void DrawEngineVulkan::DeviceLost() {
 	draw_ = nullptr;
 }
 
-void DrawEngineVulkan::DeviceRestore(Draw::DrawContext *draw) {
+void DrawEngineVulkan::DeviceRestore(DrawContext *draw) {
 	draw_ = draw;
 	InitDeviceObjects();
 }
@@ -154,7 +154,7 @@ void DrawEngineVulkan::DeviceRestore(Draw::DrawContext *draw) {
 void DrawEngineVulkan::BeginFrame() {
 	DrawEngineCommon::BeginFrame();
 	if (!invalidationCallbackInstalled_) {
-		draw_->SetInvalidationCallback(std::bind(&DrawEngineVulkan::Invalidate, this, std::placeholders::_1));
+		draw_set_invalidation_callback(draw_, [](void *user, int flags) { ((DrawEngineVulkan *)user)->Invalidate(flags); }, this);
 		invalidationCallbackInstalled_ = true;
 	}
 
@@ -193,12 +193,12 @@ void DrawEngineVulkan::DirtyAllUBOs() {
 	gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 }
 
-void DrawEngineVulkan::Invalidate(InvalidationCallbackFlags flags) {
-	if (flags & InvalidationCallbackFlags::COMMAND_BUFFER_STATE) {
+void DrawEngineVulkan::Invalidate(int flags) {
+	if (flags & INVALIDATE_COMMAND_BUFFER_STATE) {
 		// Nothing here anymore (removed the "frame descriptor set"
 		// If we add back "seldomly-changing" descriptors, we might use this again.
 	}
-	if (flags & InvalidationCallbackFlags::RENDER_PASS_STATE) {
+	if (flags & INVALIDATE_RENDER_PASS_STATE) {
 		// If have a new render pass, dirty our dynamic state so it gets re-set.
 		//
 		// Dirty everything that has dynamic state that will need re-recording.
@@ -213,7 +213,7 @@ void DrawEngineVulkan::Flush() {
 		return;
 	}
 
-	VulkanRenderManager *renderManager = (VulkanRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+	VulkanRenderManager *renderManager = (VulkanRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
 
 	renderManager->AssertInRenderPass();
 
@@ -262,7 +262,7 @@ void DrawEngineVulkan::Flush() {
 
 	// The optimization to avoid indexing isn't really worth it on Vulkan since it means creating more pipelines.
 	// This could be avoided with the new dynamic state extensions, but not available enough on mobile.
-	const bool forceIndexed = draw_->GetDeviceCaps().verySlowShaderCompiler;
+	const bool forceIndexed = draw_->caps.verySlowShaderCompiler;
 
 	if (useHWTransform) {
 		uint32_t vbOffset;
@@ -312,7 +312,7 @@ void DrawEngineVulkan::Flush() {
 			textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, false);
 			textureCache_->GetVulkanHandles(imageView, sampler);
 			if (imageView == VK_NULL_HANDLE)
-				imageView = (VkImageView)draw_->GetNativeObject(gstate_c.textureIsArray ? Draw::NativeObject::NULL_IMAGEVIEW_ARRAY : Draw::NativeObject::NULL_IMAGEVIEW);
+				imageView = (VkImageView)draw_native(draw_, gstate_c.textureIsArray ? DRAW_NATIVE_NULL_IMAGEVIEW_ARRAY : DRAW_NATIVE_NULL_IMAGEVIEW);
 			if (sampler == VK_NULL_HANDLE)
 				sampler = nullSampler_;
 		} else if (gstate_texture_address(0) == (gstate_frame_buf_raw_address() | 0x04000000)) {
@@ -472,7 +472,7 @@ void DrawEngineVulkan::Flush() {
 				textureCache_->ApplySampler(textureResult, clipInfoFlags_ & CLIP_INFO_FLAT_Z, result.pixelMapped);
 				textureCache_->GetVulkanHandles(imageView, sampler);
 				if (imageView == VK_NULL_HANDLE)
-					imageView = (VkImageView)draw_->GetNativeObject(gstate_c.textureIsArray ? Draw::NativeObject::NULL_IMAGEVIEW_ARRAY : Draw::NativeObject::NULL_IMAGEVIEW);
+					imageView = (VkImageView)draw_native(draw_, gstate_c.textureIsArray ? DRAW_NATIVE_NULL_IMAGEVIEW_ARRAY : DRAW_NATIVE_NULL_IMAGEVIEW);
 				if (sampler == VK_NULL_HANDLE)
 					sampler = nullSampler_;
 				if (gstate_c.dstSquared) {
@@ -554,15 +554,15 @@ void DrawEngineVulkan::Flush() {
 			bool clearColor = gstate_is_clear_mode_color_mask();
 			bool clearAlpha = gstate_is_clear_mode_alpha_mask();  // and stencil
 			bool clearDepth = gstate_is_clear_mode_depth_mask();
-			Draw::Aspect mask = Draw::Aspect::NO_BIT;
+			int mask = 0;
 			// The Clear detection takes care of doing a regular draw instead if separate masking
 			// of color and alpha is needed, so we can just treat them as the same.
-			if (clearColor || clearAlpha) mask |= Draw::Aspect::COLOR_BIT;
-			if (clearDepth) mask |= Draw::Aspect::DEPTH_BIT;
-			if (clearAlpha) mask |= Draw::Aspect::STENCIL_BIT;
+			if (clearColor || clearAlpha) mask |= DRAW_ASPECT_COLOR;
+			if (clearDepth) mask |= DRAW_ASPECT_DEPTH;
+			if (clearAlpha) mask |= DRAW_ASPECT_STENCIL;
 			// Note that since the alpha channel and the stencil channel are shared on the PSP,
 			// when we clear alpha, we also clear stencil to the same value.
-			draw_->Clear(mask, result.color, result.depth, result.color >> 24);
+			draw_clear(draw_, mask, result.color, result.depth, result.color >> 24);
 			if (gstate_c_use(GPU_USE_CLEAR_RAM_HACK) && gstate_is_clear_mode_color_mask() && (gstate_is_clear_mode_alpha_mask() || gstate_frame_buf_format() == GE_FORMAT_565)) {
 				int scissorX1 = gstate_scissor_x1();
 				int scissorY1 = gstate_scissor_y1();
@@ -671,11 +671,11 @@ void DrawEngineVulkan::RecordMotion(bool hardware, const void *positions, u32 st
 	tu_record(&desc);
 }
 
-void DrawEngineVulkan::DrawMotionVectors(Draw::Framebuffer *fbo, const tu_frame_t &frame) {
+void DrawEngineVulkan::DrawMotionVectors(DrawFramebuffer *fbo, const tu_frame_t &frame) {
 	if (!motionPass_ || !fbo) {
 		return;
 	}
-	VulkanRenderManager *renderManager = (VulkanRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
-	VKRFramebuffer *source = (VKRFramebuffer *)draw_->GetNativeObject(Draw::NativeObject::FRAMEBUFFER_NATIVE, fbo);
+	VulkanRenderManager *renderManager = (VulkanRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
+	VKRFramebuffer *source = (VKRFramebuffer *)draw_native_of(draw_, DRAW_NATIVE_FRAMEBUFFER, fbo);
 	motionPass_->Queue(renderManager, source, frame, pushVertex_, pushIndex_);
 }

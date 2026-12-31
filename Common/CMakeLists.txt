@@ -83,7 +83,7 @@ add_library(Common STATIC
 	GPU/DataFormat.c
 	GPU/DataFormat.h
 	GPU/MiscTypes.h
-	GPU/thin3d.cpp
+	GPU/thin3d.c
 	GPU/thin3d.h
 	GPU/thin3d_create.h
 	GPU/Shader.c

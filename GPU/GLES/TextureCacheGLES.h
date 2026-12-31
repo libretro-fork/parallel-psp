@@ -27,14 +27,13 @@
 
 struct VirtualFramebuffer;
 class FramebufferManagerGLES;
-class TextureShaderCache;
 class ShaderManagerGLES;
 class DrawEngineGLES;
 class GLRTexture;
 
 class TextureCacheGLES : public TextureCacheCommon {
 public:
-	TextureCacheGLES(Draw::DrawContext *draw, Draw2D *draw2D);
+	TextureCacheGLES(DrawContext *draw, draw2d_t *draw2D);
 	~TextureCacheGLES();
 
 	void Clear(bool delete_them) override;
@@ -51,7 +50,7 @@ public:
 
 	void StartFrame() override;
 	void DeviceLost() override;
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 
 protected:
 	void BindTexture(TexCacheEntry *entry) override;
@@ -59,7 +58,7 @@ protected:
 	void Unbind() override;
 	void ReleaseTexture(TexCacheEntry *entry, bool delete_them) override;
 
-	void BindAsClutTexture(Draw::Texture *tex, bool smooth) override;
+	void BindAsClutTexture(DrawTexture *tex, bool smooth) override;
 	void *GetNativeTextureView(const TexCacheEntry *entry, bool flat) const override;
 
 private:

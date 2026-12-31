@@ -24,5 +24,5 @@
 
 class FramebufferManagerVulkan : public FramebufferManagerCommon {
 public:
-	explicit FramebufferManagerVulkan(Draw::DrawContext *draw);
+	explicit FramebufferManagerVulkan(DrawContext *draw);
 };

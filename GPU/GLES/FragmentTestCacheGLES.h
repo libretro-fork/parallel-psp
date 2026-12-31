@@ -58,7 +58,7 @@ struct FragmentTestTexture {
 
 class FragmentTestCacheGLES {
 public:
-	FragmentTestCacheGLES(Draw::DrawContext *draw);
+	FragmentTestCacheGLES(DrawContext *draw);
 	~FragmentTestCacheGLES();
 
 	void SetTextureCache(TextureCacheGLES *tc) {
@@ -72,7 +72,7 @@ public:
 		Clear(true);
 		render_ = nullptr;
 	}
-	void DeviceRestore(Draw::DrawContext *draw);
+	void DeviceRestore(DrawContext *draw);
 	void Clear(bool deleteThem = true);
 	void Decimate();
 

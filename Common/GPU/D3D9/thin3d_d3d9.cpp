@@ -13,7 +13,7 @@
 #undef new
 #endif
 
-#include "Common/GPU/thin3d.h"
+#include "Common/GPU/thin3d_class.h"
 #include "Common/GPU/D3D9/D3D9ShaderCode.h"
 #include "Common/GPU/D3D9/D3D9StateCache.h"
 #include "Common/StringUtils.h"
@@ -22,8 +22,6 @@
 #include <wrl/client.h>
 
 using namespace Microsoft::WRL;
-
-namespace Draw {
 
 static constexpr int MAX_BOUND_TEXTURES = 8;
 
@@ -140,8 +138,12 @@ static int FormatToD3DDeclType(DataFormat type, bool bgraColors) {
 
 class D3D9Buffer;
 
-class D3D9DepthStencilState : public DepthStencilState {
-public:
+// A state that a pipeline has
+struct StateObject {
+	DrawObject object;
+};
+
+struct D3D9DepthStencilState : DrawClass<D3D9DepthStencilState, StateObject> {
 	BOOL depthTestEnabled;
 	BOOL depthWriteEnabled;
 	D3DCMPFUNC depthCompare;
@@ -168,20 +170,7 @@ public:
 	}
 };
 
-class D3D9RasterState : public RasterState {
-public:
-	DWORD cullMode;   // D3DCULL_*
-
-	void Apply(LPDIRECT3DDEVICE9 device) {
-		dxstate.cullMode.set(cullMode);
-		dxstate.scissorTest.enable();
-		// Force user clipping off.
-		dxstate.clipPlaneEnable.set(0);
-	}
-};
-
-class D3D9BlendState : public BlendState {
-public:
+struct D3D9BlendState : DrawClass<D3D9BlendState, StateObject> {
 	bool enabled;
 	D3DBLENDOP eqCol, eqAlpha;
 	D3DBLEND srcCol, srcAlpha, dstCol, dstAlpha;
@@ -195,8 +184,7 @@ public:
 	}
 };
 
-class D3D9SamplerState : public SamplerState {
-public:
+struct D3D9SamplerState : DrawClass<D3D9SamplerState, DrawSampler> {
 	D3DTEXTUREADDRESS wrapS, wrapT;
 	D3DTEXTUREFILTERTYPE magFilt, minFilt, mipFilt;
 
@@ -217,8 +205,7 @@ public:
 	}
 };
 
-class D3D9InputLayout : public InputLayout {
-public:
+struct D3D9InputLayout : DrawClass<D3D9InputLayout, StateObject> {
 	D3D9InputLayout(LPDIRECT3DDEVICE9 device, const InputLayoutDesc &desc, bool bgraColors);
 	~D3D9InputLayout() {
 	}
@@ -232,32 +219,30 @@ private:
 	int stride_;
 };
 
-class D3D9ShaderModule : public ShaderModule {
-public:
-	D3D9ShaderModule(ShaderStage stage, const std::string &tag) : stage_(stage), tag_(tag) {}
+struct D3D9ShaderModule : DrawClass<D3D9ShaderModule, DrawShader> {
+	D3D9ShaderModule(ShaderStage stageIn, const std::string &tag) : tag_(tag) { stage = stageIn; }
 	~D3D9ShaderModule() {
 	}
 	bool Create(LPDIRECT3DDEVICE9 device, enum d3d9sc_model model, bool bgraColors, const char *line);
 	void Apply(LPDIRECT3DDEVICE9 device) {
-		if (stage_ == SHADER_STAGE_FRAGMENT) {
+		if (stage == SHADER_STAGE_FRAGMENT) {
 			device->SetPixelShader(pshader_.Get());
 		} else {
 			device->SetVertexShader(vshader_.Get());
 		}
 	}
-	ShaderStage GetStage() const override { return stage_; }
 
 private:
-	ShaderStage stage_;
 	ComPtr<IDirect3DVertexShader9> vshader_;
 	ComPtr<IDirect3DPixelShader9> pshader_;
 	std::string tag_;
 };
 
-class D3D9Pipeline : public Pipeline {
-public:
+struct D3D9Pipeline : DrawClass<D3D9Pipeline, DrawPipeline> {
 	D3D9Pipeline() {}
 	~D3D9Pipeline() {
+		draw_drop(vshader);
+		draw_drop(pshader);
 	}
 
 	D3D9ShaderModule *vshader = nullptr;
@@ -267,14 +252,12 @@ public:
 	AutoRef<D3D9InputLayout> inputLayout;
 	AutoRef<D3D9DepthStencilState> depthStencil;
 	AutoRef<D3D9BlendState> blend;
-	AutoRef<D3D9RasterState> raster;
 	UniformBufferDesc dynamicUniforms{};
 
 	void Apply(LPDIRECT3DDEVICE9 device, uint8_t stencilRef, uint8_t stencilWriteMask, uint8_t stencilCompareMask);
 };
 
-class D3D9Texture : public Texture {
-public:
+struct D3D9Texture : DrawClass<D3D9Texture, DrawTexture> {
 	D3D9Texture(LPDIRECT3DDEVICE9 device, LPDIRECT3DDEVICE9EX deviceEx, const TextureDesc &desc);
 	~D3D9Texture();
 	void SetToSampler(LPDIRECT3DDEVICE9 device, int sampler);
@@ -290,14 +273,14 @@ public:
 			return nullptr;
 		}
 	}
-	void UpdateTextureLevels(const uint8_t * const *data, int numLevels, TextureCallback initDataCallback);
+	void UpdateTextureLevels(const uint8_t * const *data, int numLevels, TextureCallback initDataCallback, void *user);
 
 public:
-	void SetImageData(int x, int y, int z, int width, int height, int depth, int level, int stride, const uint8_t *data, TextureCallback initDataCallback);
+	void SetImageData(int x, int y, int z, int width, int height, int depth, int level, int stride, const uint8_t *data, TextureCallback initDataCallback, void *user);
 	bool Create(const TextureDesc &desc);
 	ComPtr<IDirect3DDevice9> device_;
 	ComPtr<IDirect3DDevice9Ex> deviceEx_;
-	TextureType type_;
+	DrawTextureType type_;
 	D3DFORMAT d3dfmt_;
 	ComPtr<IDirect3DTexture9> tex_;
 	ComPtr<IDirect3DVolumeTexture9> volTex_;
@@ -313,11 +296,11 @@ D3D9Texture::~D3D9Texture() {
 }
 
 bool D3D9Texture::Create(const TextureDesc &desc) {
-	width_ = desc.width;
-	height_ = desc.height;
-	depth_ = desc.depth;
+	this->width = desc.width;
+	this->height = desc.height;
+	this->depth = desc.depth;
 	type_ = desc.type;
-	format_ = desc.format;
+	this->format = desc.format;
 	tex_ = nullptr;
 	d3dfmt_ = FormatToD3DFMT(desc.format);
 
@@ -335,19 +318,19 @@ bool D3D9Texture::Create(const TextureDesc &desc) {
 	if (desc.generateMips)
 		usage |= D3DUSAGE_AUTOGENMIPMAP;
 	switch (type_) {
-	case TextureType::LINEAR1D:
-	case TextureType::LINEAR2D:
+	case DRAW_TEX_LINEAR1D:
+	case DRAW_TEX_LINEAR2D:
 		hr = device_->CreateTexture(desc.width, desc.height, desc.generateMips ? 0 : desc.mipLevels, usage, d3dfmt_, pool, &tex_, NULL);
 		break;
-	case TextureType::LINEAR3D:
+	case DRAW_TEX_LINEAR3D:
 		hr = device_->CreateVolumeTexture(desc.width, desc.height, desc.depth, desc.mipLevels, usage, d3dfmt_, pool, &volTex_, NULL);
 		break;
-	case TextureType::CUBE:
+	case DRAW_TEX_CUBE:
 		hr = device_->CreateCubeTexture(desc.width, desc.mipLevels, usage, d3dfmt_, pool, &cubeTex_, NULL);
 		break;
-	case TextureType::ARRAY1D:
-	case TextureType::ARRAY2D:
-	case TextureType::UNKNOWN:
+	case DRAW_TEX_ARRAY1D:
+	case DRAW_TEX_ARRAY2D:
+	case DRAW_TEX_UNKNOWN:
 		break;
 	}
 	if (FAILED(hr)) {
@@ -355,21 +338,21 @@ bool D3D9Texture::Create(const TextureDesc &desc) {
 		return false;
 	}
 
-	if (desc.initData.size()) {
+	if (desc.numInitData) {
 		// In D3D9, after setting D3DUSAGE_AUTOGENMIPS, we can only access the top layer. The rest will be
 		// automatically generated.
-		int numLevels = desc.generateMips ? 1 : (int)desc.initData.size();
-		UpdateTextureLevels(desc.initData.data(), numLevels, desc.initDataCallback);
+		int numLevels = desc.generateMips ? 1 : desc.numInitData;
+		UpdateTextureLevels(desc.initData, numLevels, desc.initDataCallback, desc.initDataUser);
 	}
 	return true;
 }
 
-void D3D9Texture::UpdateTextureLevels(const uint8_t * const *data, int numLevels, TextureCallback initDataCallback) {
-	int w = width_;
-	int h = height_;
-	int d = depth_;
+void D3D9Texture::UpdateTextureLevels(const uint8_t * const *data, int numLevels, TextureCallback initDataCallback, void *user) {
+	int w = this->width;
+	int h = this->height;
+	int d = this->depth;
 	for (int i = 0; i < numLevels; i++) {
-		SetImageData(0, 0, 0, w, h, d, i, 0, data[i], initDataCallback);
+		SetImageData(0, 0, 0, w, h, d, i, 0, data[i], initDataCallback, user);
 		w = (w + 1) / 2;
 		h = (h + 1) / 2;
 		d = (d + 1) / 2;
@@ -381,16 +364,16 @@ inline uint32_t Shuffle8888(uint32_t x) {
 	return (x & 0xFF00FF00) | ((x >> 16) & 0xFF) | ((x << 16) & 0xFF0000);
 }
 
-void D3D9Texture::SetImageData(int x, int y, int z, int width, int height, int depth, int level, int stride, const uint8_t *data, TextureCallback callback) {
+void D3D9Texture::SetImageData(int x, int y, int z, int width, int height, int depth, int level, int stride, const uint8_t *data, TextureCallback callback, void *user) {
 	if (!tex_)
 		return;
 
 	if (!stride) {
-		stride = width * (int)DataFormatSizeInBytes(format_);
+		stride = width * (int)DataFormatSizeInBytes(this->format);
 	}
 
 	switch (type_) {
-	case TextureType::LINEAR2D:
+	case DRAW_TEX_LINEAR2D:
 	{
 		D3DLOCKED_RECT rect;
 		{
@@ -401,7 +384,7 @@ void D3D9Texture::SetImageData(int x, int y, int z, int width, int height, int d
 			}
 
 			if (callback) {
-				if (callback((uint8_t *)rect.pBits, data, width, height, depth, rect.Pitch, height * rect.Pitch)) {
+				if (callback(user, (uint8_t *)rect.pBits, data, width, height, depth, rect.Pitch, height * rect.Pitch)) {
 					// Now this is the source.  All conversions below support in-place.
 					data = (const uint8_t *)rect.pBits;
 					stride = rect.Pitch;
@@ -412,7 +395,7 @@ void D3D9Texture::SetImageData(int x, int y, int z, int width, int height, int d
 				uint8_t *dest = (uint8_t *)rect.pBits + rect.Pitch * i;
 				const uint8_t *source = data + stride * i;
 				int j;
-				switch (format_) {
+				switch (this->format) {
 				case DATA_FORMAT_B4G4R4A4_UNORM_PACK16:  // We emulate support for this format.
 					for (j = 0; j < width; j++) {
 						uint16_t color = ((const uint16_t *)source)[j];
@@ -449,7 +432,7 @@ void D3D9Texture::SetImageData(int x, int y, int z, int width, int height, int d
 					break;
 
 				default:
-					ERROR_LOG(Log::G3D, "Unhandled data format %d in a texture copy", (int)format_);
+					ERROR_LOG(Log::G3D, "Unhandled data format %d in a texture copy", (int)this->format);
 					break;
 				}
 			}
@@ -466,21 +449,21 @@ void D3D9Texture::SetImageData(int x, int y, int z, int width, int height, int d
 
 void D3D9Texture::SetToSampler(LPDIRECT3DDEVICE9 device, int sampler) {
 	switch (type_) {
-	case TextureType::LINEAR1D:
-	case TextureType::LINEAR2D:
+	case DRAW_TEX_LINEAR1D:
+	case DRAW_TEX_LINEAR2D:
 		device->SetTexture(sampler, tex_.Get());
 		break;
 
-	case TextureType::LINEAR3D:
+	case DRAW_TEX_LINEAR3D:
 		device->SetTexture(sampler, volTex_.Get());
 		break;
 
-	case TextureType::CUBE:
+	case DRAW_TEX_CUBE:
 		device->SetTexture(sampler, cubeTex_.Get());
 		break;
-	case TextureType::ARRAY1D:
-	case TextureType::ARRAY2D:
-	case TextureType::UNKNOWN:
+	case DRAW_TEX_ARRAY1D:
+	case DRAW_TEX_ARRAY2D:
+	case DRAW_TEX_UNKNOWN:
 		break;
 	}
 }
@@ -490,109 +473,82 @@ public:
 	D3D9Context(IDirect3D9 *d3d, IDirect3D9Ex *d3dEx, int adapterId, IDirect3DDevice9 *device, IDirect3DDevice9Ex *deviceEx);
 	~D3D9Context();
 
-	const DeviceCaps &GetDeviceCaps() const override {
-		return caps_;
-	}
-	uint32_t GetSupportedShaderLanguages() const override {
-		return (uint32_t)ShaderLanguage::D3D9_TOKENS;
-	}
-	uint32_t GetDataFormatSupport(DataFormat fmt) const override;
+	uint32_t GetDataFormatSupport(DataFormat fmt) const;
 
-	ShaderModule *CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag) override;
-	DepthStencilState *CreateDepthStencilState(const DepthStencilStateDesc &desc) override;
-	BlendState *CreateBlendState(const BlendStateDesc &desc) override;
-	SamplerState *CreateSamplerState(const SamplerStateDesc &desc) override;
-	RasterState *CreateRasterState(const RasterStateDesc &desc) override;
-	Buffer *CreateBuffer(size_t size, uint32_t usageFlags) override;
-	Pipeline *CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag) override;
-	InputLayout *CreateInputLayout(const InputLayoutDesc &desc) override;
-	Texture *CreateTexture(const TextureDesc &desc) override;
+	DrawShader *CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t dataSize, const char *tag);
+	D3D9DepthStencilState *CreateDepthStencilState(const DepthStencilStateDesc &desc);
+	D3D9BlendState *CreateBlendState(const BlendStateDesc &desc);
+	DrawSampler *CreateSamplerState(const SamplerStateDesc &desc);
+	DrawPipeline *CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag);
+	D3D9InputLayout *CreateInputLayout(const InputLayoutDesc &desc);
+	DrawTexture *CreateTexture(const TextureDesc &desc);
 
-	Framebuffer *CreateFramebuffer(const FramebufferDesc &desc) override;
+	DrawFramebuffer *CreateFramebuffer(const FramebufferDesc &desc);
 
-	void UpdateBuffer(Buffer *buffer, const uint8_t *data, size_t offset, size_t size, UpdateBufferFlags flags) override;
-	void UpdateTextureLevels(Texture *texture, const uint8_t **data, TextureCallback initDataCallback, int numLevels) override;
-	void UpdateTextureRegions(Texture *texture, int level, const TextureRegionUpdate *regions, int numRegions) override;
+	void UpdateTextureLevels(DrawTexture *texture, const uint8_t *const *data, TextureCallback initDataCallback, void *user, int numLevels);
 
-	void CopyFramebufferImage(Framebuffer *src, int level, int x, int y, int z, Framebuffer *dst, int dstLevel, int dstX, int dstY, int dstZ, int width, int height, int depth, Aspect aspect, const char *tag) override {
+	void CopyFramebufferImage(DrawFramebuffer *src, int x, int y, DrawFramebuffer *dst, int dstX, int dstY, int width, int height, int aspects, const char *tag) {
 		// Not implemented
 	}
-	bool BlitFramebuffer(Framebuffer *src, int srcX1, int srcY1, int srcX2, int srcY2, Framebuffer *dst, int dstX1, int dstY1, int dstX2, int dstY2, Aspect aspects, FBBlitFilter filter, const char *tag) override;
-	bool CopyFramebufferToMemory(Framebuffer *src, Aspect channelBits, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) override;
+	bool BlitFramebuffer(DrawFramebuffer *src, int srcX1, int srcY1, int srcX2, int srcY2, DrawFramebuffer *dst, int dstX1, int dstY1, int dstX2, int dstY2, int aspects, FBBlitFilter filter, const char *tag);
+	bool CopyFramebufferToMemory(DrawFramebuffer *src, int channelBits, int x, int y, int w, int h, DataFormat format, void *pixels, int pixelStride, DrawReadback mode, const char *tag);
 
 	// These functions should be self explanatory.
-	void BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) override;
-	void BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect channelBit, int layer) override;
+	void BindFramebufferAsRenderTarget(DrawFramebuffer *fbo, const RenderPassInfo &rp, const char *tag);
+	void BindFramebufferAsTexture(DrawFramebuffer *fbo, int binding, int channelBit, int layer);
 
-	void GetFramebufferDimensions(Framebuffer *fbo, int *w, int *h) override;
+	void GetFramebufferDimensions(DrawFramebuffer *fbo, int *w, int *h);
 
-	void BindTextures(int start, int count, Texture **textures, TextureBindFlags flags) override;
-	void BindNativeTexture(int index, void *nativeTexture) override;
+	void BindTexture(int slot, DrawTexture *texture, bool array);
+	void BindNativeTexture(int index, void *nativeTexture);
 
-	void BindSamplerStates(int start, int count, SamplerState **states) override {
-		for (int i = 0; i < count; ++i) {
-			D3D9SamplerState *s = static_cast<D3D9SamplerState *>(states[i]);
-			if (s)
-				s->Apply(device_, start + i);
-		}
-	}
-	void BindVertexBuffer(Buffer *vertexBuffer, int offset) override {
-		curVBuffer_ = (D3D9Buffer *)vertexBuffer;
-		curVBufferOffset_ = offset;
-	}
-	void BindIndexBuffer(Buffer *indexBuffer, int offset) override {
-		curIBuffer_ = (D3D9Buffer *)indexBuffer;
-		curIBufferOffset_ = offset;
+	void BindSamplerState(int slot, DrawSampler *sampler) {
+		if (sampler)
+			static_cast<D3D9SamplerState *>(sampler)->Apply(device_, slot);
 	}
 
-	void BindPipeline(Pipeline *pipeline) override {
+	void BindPipeline(DrawPipeline *pipeline) {
 		curPipeline_ = (D3D9Pipeline *)pipeline;
 	}
 
-	void BeginFrame(Draw::DebugFlags debugFlags) override;
-	void EndFrame() override;
-	void Present() override;
+	void BeginFrame();
+	void EndFrame();
+	void Present();
 
-	int GetFrameCount() override { return frameCount_; }
-
-	void UpdateDynamicUniformBuffer(const void *ub, size_t size) override;
+	void UpdateDynamicUniformBuffer(const void *ub, size_t size);
 
 	// Raster state
-	void SetScissorRect(int left, int top, int width, int height) override;
-	void SetViewport(const Viewport &viewport) override;
-	void SetBlendFactor(float color[4]) override;
-	void SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t compareMask) override;
+	void SetScissorRect(int left, int top, int width, int height);
+	void SetViewport(const DrawViewport &viewport);
+	void SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t compareMask);
 
 	void ApplyDynamicState();
-	void Draw(int vertexCount, int offset) override;
-	void DrawIndexed(int vertexCount, int offset) override;
-	void DrawUP(const void *vdata, int vertexCount) override;
-	void DrawIndexedUP(const void *vdata, int vertexCount, const void *idata, int indexCount) override;
-	void DrawIndexedClippedBatchUP(const void *vdata, int vertexCount, const void *idata, int indexCount, Slice<ClippedDraw> draws, const void *ub, size_t ubSize) override;
+	void DrawUP(const void *vdata, int vertexCount);
 
-	void Clear(Aspect aspects, uint32_t colorval, float depthVal, int stencilVal) override;
+	void Clear(int aspects, uint32_t colorval, float depthVal, int stencilVal);
 
-	uint64_t GetNativeObject(NativeObject obj, void *srcObject) override {
+	uint64_t GetNativeObject(DrawNative obj, void *srcObject) {
 		switch (obj) {
-		case NativeObject::CONTEXT:
+		case DRAW_NATIVE_CONTEXT:
 			return (uint64_t)(uintptr_t)d3d_;
-		case NativeObject::DEVICE:
+		case DRAW_NATIVE_DEVICE:
 			return (uint64_t)(uintptr_t)device_;
-		case NativeObject::DEVICE_EX:
+		case DRAW_NATIVE_DEVICE_EX:
 			return (uint64_t)(uintptr_t)deviceEx_;
-		case NativeObject::TEXTURE_VIEW:
+		case DRAW_NATIVE_TEXTURE_VIEW:
 			return (uint64_t)(((D3D9Texture *)srcObject)->TexturePtr());
 		default:
 			return 0;
 		}
 	}
 
-	void HandleEvent(Event ev, int width, int height, void *param1, void *param2) override;
+	void HandleEvent(DrawEvent ev, int width, int height, void *param1, void *param2);
 
-	void Invalidate(InvalidationFlags flags) override;
+	void Invalidate();
 
-	void SetInvalidationCallback(InvalidationCallback callback) override {
+	void SetInvalidationCallback(InvalidationCallback callback, void *user) {
 		invalidationCallback_ = callback;
+		invalidationUser_ = user;
 	}
 
 private:
@@ -604,16 +560,10 @@ private:
 	D3DADAPTER_IDENTIFIER9 identifier_{};
 	D3DCAPS9 d3dCaps_{};
 	char shadeLangVersion_[64]{};
-	DeviceCaps caps_{};
-	int frameCount_ = 0;
 
 	// Bound state
 	AutoRef<D3D9Pipeline> curPipeline_;
-	AutoRef<D3D9Buffer> curVBuffer_;
-	int curVBufferOffset_ = 0;
-	AutoRef<D3D9Buffer> curIBuffer_;
-	int curIBufferOffset_ = 0;
-	AutoRef<Framebuffer> curRenderTarget_;
+	AutoRef<DrawFramebuffer> curRenderTarget_;
 
 	u8 stencilRefValue_ = 0;
 	u8 stencilCompareMask_ = 0xFF;
@@ -634,13 +584,12 @@ private:
 	// Dynamic state
 	uint8_t stencilRef_ = 0;
 
-	InvalidationCallback invalidationCallback_;
+	InvalidationCallback invalidationCallback_ = nullptr;
+	void *invalidationUser_ = nullptr;
 };
 
-void D3D9Context::Invalidate(InvalidationFlags flags) {
-	if (flags & InvalidationFlags::CACHED_RENDER_STATE) {
-		curPipeline_ = nullptr;
-	}
+void D3D9Context::Invalidate() {
+	curPipeline_ = nullptr;
 }
 
 // TODO: Move this detection elsewhere when it's needed elsewhere, not before. It's ugly.
@@ -703,106 +652,98 @@ static NVIDIAGeneration NVIDIAGetDeviceGeneration(int deviceID) {
 #define FB_DIV 1
 #define FOURCC_INTZ ((D3DFORMAT)(MAKEFOURCC('I', 'N', 'T', 'Z')))
 
+static draw_ops_t d3d9_ops;
+
 D3D9Context::D3D9Context(IDirect3D9 *d3d, IDirect3D9Ex *d3dEx, int adapterId, IDirect3DDevice9 *device, IDirect3DDevice9Ex *deviceEx)
-	: d3d_(d3d), d3dEx_(d3dEx), device_(device), deviceEx_(deviceEx), adapterId_(adapterId), caps_{} {
+	: DrawContext(), d3d_(d3d), d3dEx_(d3dEx), device_(device), deviceEx_(deviceEx), adapterId_(adapterId) {
+	DrawContextOps<D3D9Context>::Fill(&d3d9_ops);
+	ops = &d3d9_ops;
 	if (FAILED(d3d->GetAdapterIdentifier(adapterId, 0, &identifier_))) {
 		ERROR_LOG(Log::G3D,  "Failed to get adapter identifier: %d", adapterId);
 	}
 
-	caps_.coordConvention = CoordConvention::Direct3D9;
-
 	switch (identifier_.VendorId) {
-	case 0x10DE: caps_.vendor = GPUVendor::VENDOR_NVIDIA; break;
+	case 0x10DE: caps.vendor = DRAW_VENDOR_NVIDIA; break;
 	case 0x1002:
-	case 0x1022: caps_.vendor = GPUVendor::VENDOR_AMD; break;
+	case 0x1022: caps.vendor = DRAW_VENDOR_AMD; break;
 	case 0x163C:
 	case 0x8086:
-	case 0x8087: caps_.vendor = GPUVendor::VENDOR_INTEL; break;
+	case 0x8087: caps.vendor = DRAW_VENDOR_INTEL; break;
 	default:
-		caps_.vendor = GPUVendor::VENDOR_UNKNOWN;
+		caps.vendor = DRAW_VENDOR_UNKNOWN;
 	}
 
-	D3DCAPS9 caps;
-	ZeroMemory(&caps, sizeof(caps));
+	D3DCAPS9 d3dcaps;
+	ZeroMemory(&d3dcaps, sizeof(d3dcaps));
 	HRESULT result = 0;
 	if (deviceEx_) {
-		result = deviceEx_->GetDeviceCaps(&caps);
+		result = deviceEx_->GetDeviceCaps(&d3dcaps);
 	} else {
-		result = device_->GetDeviceCaps(&caps);
+		result = device_->GetDeviceCaps(&d3dcaps);
 	}
 
 	if (SUCCEEDED(result)) {
-		snprintf(shadeLangVersion_, sizeof(shadeLangVersion_), "PS: %04lx VS: %04lx", caps.PixelShaderVersion & 0xFFFF, caps.VertexShaderVersion & 0xFFFF);
+		snprintf(shadeLangVersion_, sizeof(shadeLangVersion_), "PS: %04lx VS: %04lx", d3dcaps.PixelShaderVersion & 0xFFFF, d3dcaps.VertexShaderVersion & 0xFFFF);
 	} else {
 		WARN_LOG(Log::G3D, "Direct3D9: Failed to get the device caps!");
 		truncate_cpy(shadeLangVersion_, "N/A");
 	}
 
-	caps_.deviceID = identifier_.DeviceId;
-	caps_.depthRangeMinusOneToOne = false;
-	caps_.preferredDepthBufferFormat = DATA_FORMAT_D24_S8;
-	caps_.dualSourceBlend = false;
-	caps_.tesselationShaderSupported = false;
+	caps.preferredDepthBufferFormat = DATA_FORMAT_D24_S8;
+	caps.dualSourceBlend = false;
 	// (StretchRect from a render target that is a texture)
-	caps_.framebufferBlitSupported = (caps.DevCaps2 & D3DDEVCAPS2_CAN_STRETCHRECT_FROM_TEXTURES) != 0;
-	caps_.framebufferCopySupported = false;
-	caps_.framebufferDepthBlitSupported = false;
-	caps_.framebufferStencilBlitSupported = false;
-	caps_.framebufferDepthCopySupported = false;
-	caps_.framebufferSeparateDepthCopySupported = false;
-	caps_.texture3DSupported = (caps.TextureCaps & D3DPTEXTURECAPS_VOLUMEMAP) != 0;
-	caps_.repeatNeedsPowerOfTwo = (caps.TextureCaps & D3DPTEXTURECAPS_POW2) != 0;
-	caps_.fragmentShaderDepthWriteSupported = true;
-	caps_.fragmentShaderFullPrecisionFloat = true;
-	caps_.requiresHalfPixelOffset = true;
-	caps_.fragmentShaderStencilWriteSupported = false;
-	caps_.blendMinMaxSupported = (caps.PrimitiveMiscCaps & D3DPMISCCAPS_BLENDOP) != 0;
-	caps_.isTilingGPU = false;
-	caps_.multiSampleLevelsMask = 1;  // More could be supported with some work.
+	caps.framebufferBlitSupported = (d3dcaps.DevCaps2 & D3DDEVCAPS2_CAN_STRETCHRECT_FROM_TEXTURES) != 0;
+	caps.framebufferCopySupported = false;
+	caps.framebufferDepthBlitSupported = false;
+	caps.framebufferStencilBlitSupported = false;
+	caps.framebufferSeparateDepthCopySupported = false;
+	caps.texture3DSupported = (d3dcaps.TextureCaps & D3DPTEXTURECAPS_VOLUMEMAP) != 0;
+	caps.repeatNeedsPowerOfTwo = (d3dcaps.TextureCaps & D3DPTEXTURECAPS_POW2) != 0;
+	caps.fragmentShaderDepthWriteSupported = true;
+	caps.fragmentShaderFullPrecisionFloat = true;
+	caps.requiresHalfPixelOffset = true;
+	caps.fragmentShaderStencilWriteSupported = false;
+	caps.blendMinMaxSupported = (d3dcaps.PrimitiveMiscCaps & D3DPMISCCAPS_BLENDOP) != 0;
+	caps.multiSampleLevelsMask = 1;  // More could be supported with some work.
 
-	caps_.clipPlanesSupported = 0;
-	caps_.maxTextureSize = std::min(caps.MaxTextureWidth, caps.MaxTextureHeight);
-	d3dCaps_ = caps;
-	model_ = d3d9sc_pick_model(caps.VertexShaderVersion, caps.PixelShaderVersion);
-	bgraColors_ = !(caps.DeclTypes & D3DDTCAPS_UBYTE4N);
+	caps.clipPlanesSupported = 0;
+	caps.maxTextureSize = std::min(d3dcaps.MaxTextureWidth, d3dcaps.MaxTextureHeight);
+	d3dCaps_ = d3dcaps;
+	model_ = d3d9sc_pick_model(d3dcaps.VertexShaderVersion, d3dcaps.PixelShaderVersion);
+	bgraColors_ = !(d3dcaps.DeclTypes & D3DDTCAPS_UBYTE4N);
 	INFO_LOG(Log::G3D, "Direct3D 9 (%s): shader model %d", shadeLangVersion_, (int)model_);
 
-	caps_.provokingVertexLast = false;  // D3D has it first, unfortunately (and no way to change it).
+	caps.provokingVertexLast = false;  // D3D has it first, unfortunately (and no way to change it).
 
-	if ((caps.RasterCaps & D3DPRASTERCAPS_ANISOTROPY) != 0 && caps.MaxAnisotropy > 1) {
-		caps_.anisoSupported = true;
-	}
-
-	caps_.supportsD3D9 = true;
-	if (!strcmp(identifier_.Description, "Intel(R) Iris(R) Xe Graphics")) {
-		caps_.supportsD3D9 = false;
+	if ((d3dcaps.RasterCaps & D3DPRASTERCAPS_ANISOTROPY) != 0 && d3dcaps.MaxAnisotropy > 1) {
+		caps.anisoSupported = true;
 	}
 
 	// VS range culling (killing triangles in the vertex shader using NaN) causes problems on Intel.
 	// Also causes problems on old NVIDIA. Shader model 2 promises no NaN, nor a branch to write one in.
 	if (model_ != D3D9SC_MODEL_3) {
-		bugs_ |= GPU_BUG_BROKEN_NAN_IN_CONDITIONAL;
+		bugs |= GPU_BUG_BROKEN_NAN_IN_CONDITIONAL;
 	}
-	switch (caps_.vendor) {
-	case Draw::GPUVendor::VENDOR_INTEL:
-		bugs_ |= GPU_BUG_BROKEN_NAN_IN_CONDITIONAL;
+	switch (caps.vendor) {
+	case DRAW_VENDOR_INTEL:
+		bugs |= GPU_BUG_BROKEN_NAN_IN_CONDITIONAL;
 		break;
-	case Draw::GPUVendor::VENDOR_NVIDIA:
+	case DRAW_VENDOR_NVIDIA:
 		// Older NVIDIAs don't seem to like NaNs in their DX9 vertex shaders.
 		// No idea if KEPLER is the right cutoff, but let's go with it.
-		if (NVIDIAGetDeviceGeneration(caps_.deviceID) < NV_KEPLER) {
-			bugs_ |= GPU_BUG_BROKEN_NAN_IN_CONDITIONAL;
+		if (NVIDIAGetDeviceGeneration(identifier_.DeviceId) < NV_KEPLER) {
+			bugs |= GPU_BUG_BROKEN_NAN_IN_CONDITIONAL;
 		}
 		break;
-	case Draw::GPUVendor::VENDOR_AMD:
-	case Draw::GPUVendor::VENDOR_APPLE:
-	case Draw::GPUVendor::VENDOR_ARM:
-	case Draw::GPUVendor::VENDOR_BROADCOM:
-	case Draw::GPUVendor::VENDOR_IMGTEC:
-	case Draw::GPUVendor::VENDOR_MESA:
-	case Draw::GPUVendor::VENDOR_QUALCOMM:
-	case Draw::GPUVendor::VENDOR_UNKNOWN:
-	case Draw::GPUVendor::VENDOR_VIVANTE:
+	case DRAW_VENDOR_AMD:
+	case DRAW_VENDOR_APPLE:
+	case DRAW_VENDOR_ARM:
+	case DRAW_VENDOR_BROADCOM:
+	case DRAW_VENDOR_IMGTEC:
+	case DRAW_VENDOR_MESA:
+	case DRAW_VENDOR_QUALCOMM:
+	case DRAW_VENDOR_UNKNOWN:
+	case DRAW_VENDOR_VIVANTE:
 		break;
 	}
 
@@ -818,18 +759,18 @@ D3D9Context::D3D9Context(IDirect3D9 *d3d, IDirect3D9Ex *d3dEx, int adapterId, ID
 		const DWORDLONG notOlder = VerSetConditionMask(VerSetConditionMask(0, VER_MAJORVERSION, VER_GREATER_EQUAL), VER_MINORVERSION, VER_GREATER_EQUAL);
 		supportsINTZ = SUCCEEDED(displayINTZ) && !SUCCEEDED(displayINTY) && VerifyVersionInfoA(&windows7, VER_MAJORVERSION | VER_MINORVERSION, notOlder);
 	}
-	caps_.textureDepthSupported = supportsINTZ;
+	caps.textureDepthSupported = supportsINTZ;
 
-	shader_language_init(&shaderLanguageDesc_, D3D9_TOKENS);
+	shader_language_init(&shaderLanguageDesc, D3D9_TOKENS);
 
 	dxstate.Restore();
 }
 
 D3D9Context::~D3D9Context() {
-	DestroyPresets();
+	draw_destroy_presets(this);
 }
 
-ShaderModule *D3D9Context::CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t size, const char *tag) {
+DrawShader *D3D9Context::CreateShaderModule(ShaderStage stage, ShaderLanguage language, const uint8_t *data, size_t size, const char *tag) {
 	D3D9ShaderModule *shader = new D3D9ShaderModule(stage, tag);
 	if (shader->Create(device_, model_, bgraColors_, (const char *)data)) {
 		return shader;
@@ -839,38 +780,32 @@ ShaderModule *D3D9Context::CreateShaderModule(ShaderStage stage, ShaderLanguage 
 	}
 }
 
-Pipeline *D3D9Context::CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag) {
-	if (!desc.shaders.size()) {
-		ERROR_LOG(Log::G3D,  "Pipeline %s requires at least one shader", tag);
-		return NULL;
+DrawPipeline *D3D9Context::CreateGraphicsPipeline(const PipelineDesc &desc, const char *tag) {
+	if (!desc.vs || !desc.fs) {
+		ERROR_LOG(Log::G3D, "Pipeline %s lacks a shader", tag);
+		return nullptr;
 	}
 	D3D9Pipeline *pipeline = new D3D9Pipeline();
-	for (auto iter : desc.shaders) {
-		if (!iter) {
-			ERROR_LOG(Log::G3D,  "NULL shader passed to CreateGraphicsPipeline(%s)", tag);
-			delete pipeline;
-			return NULL;
-		}
-		if (iter->GetStage() == SHADER_STAGE_FRAGMENT) {
-			pipeline->pshader = static_cast<D3D9ShaderModule *>(iter);
-			pipeline->pshader->AddRef();
-		}
-		else if (iter->GetStage() == SHADER_STAGE_VERTEX) {
-			pipeline->vshader = static_cast<D3D9ShaderModule *>(iter);
-			pipeline->vshader->AddRef();
-		}
-	}
+	pipeline->vshader = static_cast<D3D9ShaderModule *>(desc.vs);
+	pipeline->vshader->AddRef();
+	pipeline->pshader = static_cast<D3D9ShaderModule *>(desc.fs);
+	pipeline->pshader->AddRef();
 	pipeline->prim = primToD3D9[(int)desc.prim];
-	pipeline->depthStencil = (D3D9DepthStencilState *)desc.depthStencil;
-	pipeline->blend = (D3D9BlendState *)desc.blend;
-	pipeline->raster = (D3D9RasterState *)desc.raster;
-	pipeline->inputLayout = (D3D9InputLayout *)desc.inputLayout;
+	D3D9DepthStencilState *depthStencil = CreateDepthStencilState(desc.depthStencil);
+	D3D9BlendState *blend = CreateBlendState(desc.blend);
+	D3D9InputLayout *inputLayout = CreateInputLayout(*desc.inputLayout);
+	pipeline->depthStencil = depthStencil;
+	pipeline->blend = blend;
+	pipeline->inputLayout = inputLayout;
+	draw_drop(depthStencil);
+	draw_drop(blend);
+	draw_drop(inputLayout);
 	if (desc.uniformDesc)
 		pipeline->dynamicUniforms = *desc.uniformDesc;
 	return pipeline;
 }
 
-DepthStencilState *D3D9Context::CreateDepthStencilState(const DepthStencilStateDesc &desc) {
+D3D9DepthStencilState *D3D9Context::CreateDepthStencilState(const DepthStencilStateDesc &desc) {
 	D3D9DepthStencilState *ds = new D3D9DepthStencilState();
 	ds->depthTestEnabled = desc.depthTestEnabled;
 	ds->depthWriteEnabled = desc.depthWriteEnabled;
@@ -883,12 +818,12 @@ DepthStencilState *D3D9Context::CreateDepthStencilState(const DepthStencilStateD
 	return ds;
 }
 
-InputLayout *D3D9Context::CreateInputLayout(const InputLayoutDesc &desc) {
+D3D9InputLayout *D3D9Context::CreateInputLayout(const InputLayoutDesc &desc) {
 	D3D9InputLayout *fmt = new D3D9InputLayout(device_, desc, bgraColors_);
 	return fmt;
 }
 
-BlendState *D3D9Context::CreateBlendState(const BlendStateDesc &desc) {
+D3D9BlendState *D3D9Context::CreateBlendState(const BlendStateDesc &desc) {
 	D3D9BlendState *bs = new D3D9BlendState();
 	bs->enabled = desc.enabled;
 	bs->eqCol = blendEqToD3D9[(int)desc.eqCol];
@@ -902,7 +837,7 @@ BlendState *D3D9Context::CreateBlendState(const BlendStateDesc &desc) {
 	return bs;
 }
 
-SamplerState *D3D9Context::CreateSamplerState(const SamplerStateDesc &desc) {
+DrawSampler *D3D9Context::CreateSamplerState(const SamplerStateDesc &desc) {
 	D3D9SamplerState *samps = new D3D9SamplerState();
 	samps->wrapS = texWrapToD3D9[(int)desc.wrapU];
 	samps->wrapT = texWrapToD3D9[(int)desc.wrapV];
@@ -912,60 +847,21 @@ SamplerState *D3D9Context::CreateSamplerState(const SamplerStateDesc &desc) {
 	return samps;
 }
 
-RasterState *D3D9Context::CreateRasterState(const RasterStateDesc &desc) {
-	D3D9RasterState *rs = new D3D9RasterState();
-	rs->cullMode = D3DCULL_NONE;
-	if (desc.cull == CullMode::NONE) {
-		return rs;
-	}
-	switch (desc.frontFace) {
-	case Facing::CW:
-		switch (desc.cull) {
-		case CullMode::FRONT: rs->cullMode = D3DCULL_CCW; break;
-		case CullMode::BACK: rs->cullMode = D3DCULL_CW; break;
-		case CullMode::FRONT_AND_BACK:
-		case CullMode::NONE:
-			break;
-		}
-	case Facing::CCW:
-		switch (desc.cull) {
-		case CullMode::FRONT: rs->cullMode = D3DCULL_CW; break;
-		case CullMode::BACK: rs->cullMode = D3DCULL_CCW; break;
-		case CullMode::FRONT_AND_BACK:
-		case CullMode::NONE:
-			break;
-		}
-	}
-	return rs;
-}
-
-Texture *D3D9Context::CreateTexture(const TextureDesc &desc) {
+DrawTexture *D3D9Context::CreateTexture(const TextureDesc &desc) {
 	D3D9Texture *tex = new D3D9Texture(device_, deviceEx_, desc);
 	return tex;
 }
 
-void D3D9Context::UpdateTextureRegions(Texture *texture, int level, const TextureRegionUpdate *regions, int numRegions) {
-	auto *tex = static_cast<D3D9Texture *>(texture);
-	for (int i = 0; i < numRegions; i++) {
-		const auto &r = regions[i];
-		tex->SetImageData(r.x, r.y, 0, r.w, r.h, 1, level, r.byteStride, r.data, nullptr);
-	}
-}
-
-void D3D9Context::UpdateTextureLevels(Texture *texture, const uint8_t **data, TextureCallback initDataCallback, int numLevels) {
+void D3D9Context::UpdateTextureLevels(DrawTexture *texture, const uint8_t *const *data, TextureCallback initDataCallback, void *user, int numLevels) {
 	D3D9Texture *tex = (D3D9Texture *)texture;
-	tex->UpdateTextureLevels(data, numLevels, initDataCallback);
+	tex->UpdateTextureLevels(data, numLevels, initDataCallback, user);
 }
 
-void D3D9Context::BindTextures(int start, int count, Texture **textures, TextureBindFlags flags) {
-	for (int i = start; i < start + count; i++) {
-		D3D9Texture *tex = static_cast<D3D9Texture *>(textures[i - start]);
-		if (tex) {
-			tex->SetToSampler(device_, i);
-		} else {
-			device_->SetTexture(i, nullptr);
-		}
-	}
+void D3D9Context::BindTexture(int slot, DrawTexture *texture, bool array) {
+	if (texture)
+		static_cast<D3D9Texture *>(texture)->SetToSampler(device_, slot);
+	else
+		device_->SetTexture(slot, nullptr);
 }
 
 void D3D9Context::BindNativeTexture(int index, void *nativeTexture) {
@@ -973,7 +869,7 @@ void D3D9Context::BindNativeTexture(int index, void *nativeTexture) {
 	device_->SetTexture(index, texture);
 }
 
-void D3D9Context::BeginFrame(Draw::DebugFlags debugFlags) {
+void D3D9Context::BeginFrame() {
 }
 
 void D3D9Context::EndFrame() {
@@ -981,7 +877,7 @@ void D3D9Context::EndFrame() {
 }
 
 void D3D9Context::Present() {
-	frameCount_++;
+	frameCount++;
 }
 
 static void SemanticToD3D9UsageAndIndex(int semantic, BYTE *usage, BYTE *index) {
@@ -1016,11 +912,10 @@ static void SemanticToD3D9UsageAndIndex(int semantic, BYTE *usage, BYTE *index) 
 	}
 }
 
-class D3D9Framebuffer : public Framebuffer {
-public:
+struct D3D9Framebuffer : DrawClass<D3D9Framebuffer, DrawFramebuffer> {
 	D3D9Framebuffer(int width, int height) {
-		width_ = width;
-		height_ = height;
+		this->width = width;
+		this->height = height;
 	}
 	~D3D9Framebuffer();
 
@@ -1032,9 +927,9 @@ public:
 };
 
 D3D9InputLayout::D3D9InputLayout(LPDIRECT3DDEVICE9 device, const InputLayoutDesc &desc, bool bgraColors) : decl_(NULL) {
-	D3DVERTEXELEMENT9 *elements = new D3DVERTEXELEMENT9[desc.attributes.size() + 1];
-	size_t i;
-	for (i = 0; i < desc.attributes.size(); i++) {
+	D3DVERTEXELEMENT9 *elements = new D3DVERTEXELEMENT9[desc.numAttributes + 1];
+	int i;
+	for (i = 0; i < desc.numAttributes; i++) {
 		elements[i].Stream = 0;
 		elements[i].Offset = desc.attributes[i].offset;
 		elements[i].Method = D3DDECLMETHOD_DEFAULT;
@@ -1055,29 +950,6 @@ D3D9InputLayout::D3D9InputLayout(LPDIRECT3DDEVICE9 device, const InputLayoutDesc
 }
 
 // Simulate a simple buffer type like the other backends have, use the usage flags to create the right internal type.
-class D3D9Buffer : public Buffer {
-public:
-	D3D9Buffer(LPDIRECT3DDEVICE9 device, size_t size, uint32_t flags) : vbuffer_(nullptr), ibuffer_(nullptr), maxSize_(size) {
-		if (flags & BufferUsageFlag::INDEXDATA) {
-			DWORD usage = D3DUSAGE_DYNAMIC;
-			device->CreateIndexBuffer((UINT)size, usage, D3DFMT_INDEX16, D3DPOOL_DEFAULT, &ibuffer_, NULL);
-		} else {
-			DWORD usage = D3DUSAGE_DYNAMIC;
-			device->CreateVertexBuffer((UINT)size, usage, 0, D3DPOOL_DEFAULT, &vbuffer_, NULL);
-		}
-	}
-	~D3D9Buffer() {
-	}
-
-	ComPtr<IDirect3DVertexBuffer9> vbuffer_;
-	ComPtr<IDirect3DIndexBuffer9> ibuffer_;
-	size_t maxSize_;
-};
-
-Buffer *D3D9Context::CreateBuffer(size_t size, uint32_t usageFlags) {
-	return new D3D9Buffer(device_, size, usageFlags);
-}
-
 inline void Transpose4x4(float out[16], const float in[16]) {
 	for (int i = 0; i < 4; i++) {
 		for (int j = 0; j < 4; j++) {
@@ -1088,7 +960,7 @@ inline void Transpose4x4(float out[16], const float in[16]) {
 
 void D3D9Context::UpdateDynamicUniformBuffer(const void *ub, size_t size) {
 	if (invalidationCallback_) {
-		invalidationCallback_(InvalidationCallbackFlags::COMMAND_BUFFER_STATE);
+		invalidationCallback_(invalidationUser_, INVALIDATE_COMMAND_BUFFER_STATE);
 	}
 	for (int i = 0; i < curPipeline_->dynamicUniforms.numUniforms; i++) {
 		const UniformDesc &uniform = curPipeline_->dynamicUniforms.uniforms[i];
@@ -1123,37 +995,15 @@ void D3D9Context::UpdateDynamicUniformBuffer(const void *ub, size_t size) {
 	}
 }
 
-void D3D9Context::UpdateBuffer(Buffer *buffer, const uint8_t *data, size_t offset, size_t size, UpdateBufferFlags flags) {
-	D3D9Buffer *buf = (D3D9Buffer *)buffer;
-	if (!size)
-		return;
-	if (offset + size > buf->maxSize_) {
-		ERROR_LOG(Log::G3D,  "Can't SubData with bigger size than buffer was created with");
-		return;
-	}
-	if (buf->vbuffer_) {
-		void *ptr = nullptr;
-		HRESULT res = buf->vbuffer_->Lock((UINT)offset, (UINT)size, &ptr, (flags & UPDATE_DISCARD) ? D3DLOCK_DISCARD : 0);
-		if (!FAILED(res) && ptr) {
-			memcpy(ptr, data, size);
-			buf->vbuffer_->Unlock();
-		}
-	} else if (buf->ibuffer_) {
-		void *ptr = nullptr;
-		HRESULT res = buf->ibuffer_->Lock((UINT)offset, (UINT)size, &ptr, (flags & UPDATE_DISCARD) ? D3DLOCK_DISCARD : 0);
-		if (!FAILED(res) && ptr) {
-			memcpy(ptr, data, size);
-			buf->ibuffer_->Unlock();
-		}
-	}
-}
-
 void D3D9Pipeline::Apply(LPDIRECT3DDEVICE9 device, uint8_t stencilRef, uint8_t stencilWriteMask, uint8_t stencilCompareMask) {
 	vshader->Apply(device);
 	pshader->Apply(device);
 	blend->Apply(device);
 	depthStencil->Apply(device, stencilRef, stencilWriteMask, stencilCompareMask);
-	raster->Apply(device);
+	dxstate.cullMode.set(D3DCULL_NONE);
+	dxstate.scissorTest.enable();
+	// Force user clipping off.
+	dxstate.clipPlaneEnable.set(0);
 }
 
 void D3D9Context::ApplyDynamicState() {
@@ -1179,33 +1029,9 @@ inline int D3DPrimCount(D3DPRIMITIVETYPE prim, int size) {
 	return (size / D3DPRIMITIVEVERTEXCOUNT[prim][0]) - D3DPRIMITIVEVERTEXCOUNT[prim][1];
 }
 
-void D3D9Context::Draw(int vertexCount, int offset) {
-	if (invalidationCallback_) {
-		invalidationCallback_(InvalidationCallbackFlags::COMMAND_BUFFER_STATE);
-	}
-	device_->SetStreamSource(0, curVBuffer_->vbuffer_.Get(), curVBufferOffset_, curPipeline_->inputLayout->GetStride());
-	curPipeline_->inputLayout->Apply(device_);
-	curPipeline_->Apply(device_, stencilRef_, stencilWriteMask_, stencilCompareMask_);
-	ApplyDynamicState();
-	device_->DrawPrimitive(curPipeline_->prim, offset, D3DPrimCount(curPipeline_->prim, vertexCount));
-}
-
-void D3D9Context::DrawIndexed(int vertexCount, int offset) {
-	if (invalidationCallback_) {
-		invalidationCallback_(InvalidationCallbackFlags::COMMAND_BUFFER_STATE);
-	}
-	curPipeline_->inputLayout->Apply(device_);
-	curPipeline_->Apply(device_, stencilRef_, stencilWriteMask_, stencilCompareMask_);
-	ApplyDynamicState();
-	device_->SetStreamSource(0, curVBuffer_->vbuffer_.Get(), curVBufferOffset_, curPipeline_->inputLayout->GetStride());
-	device_->SetIndices(curIBuffer_->ibuffer_.Get());
-	const UINT availableVertices = (UINT)((curVBuffer_->maxSize_ - curVBufferOffset_) / curPipeline_->inputLayout->GetStride());
-	device_->DrawIndexedPrimitive(curPipeline_->prim, 0, 0, availableVertices, offset, D3DPrimCount(curPipeline_->prim, vertexCount));
-}
-
 void D3D9Context::DrawUP(const void *vdata, int vertexCount) {
 	if (invalidationCallback_) {
-		invalidationCallback_(InvalidationCallbackFlags::COMMAND_BUFFER_STATE);
+		invalidationCallback_(invalidationUser_, INVALIDATE_COMMAND_BUFFER_STATE);
 	}
 	curPipeline_->inputLayout->Apply(device_);
 	curPipeline_->Apply(device_, stencilRef_, stencilWriteMask_, stencilCompareMask_);
@@ -1214,70 +1040,15 @@ void D3D9Context::DrawUP(const void *vdata, int vertexCount) {
 	device_->DrawPrimitiveUP(curPipeline_->prim, D3DPrimCount(curPipeline_->prim, vertexCount), vdata, curPipeline_->inputLayout->GetStride());
 }
 
-void D3D9Context::DrawIndexedUP(const void *vdata, int vertexCount, const void *idata, int indexCount) {
-	if (invalidationCallback_) {
-		invalidationCallback_(InvalidationCallbackFlags::COMMAND_BUFFER_STATE);
-	}
-	curPipeline_->inputLayout->Apply(device_);
-	curPipeline_->Apply(device_, stencilRef_, stencilWriteMask_, stencilCompareMask_);
-	ApplyDynamicState();
-
-	device_->DrawIndexedPrimitiveUP(curPipeline_->prim, 0, vertexCount, D3DPrimCount(curPipeline_->prim, indexCount),
-		idata, D3DFMT_INDEX16,
-		vdata, curPipeline_->inputLayout->GetStride());
-}
-
-void D3D9Context::DrawIndexedClippedBatchUP(const void *vdata, int vertexCount, const void *idata, int indexCount, Slice<ClippedDraw> draws, const void *ub, size_t ubSize) {
-	if (invalidationCallback_) {
-		invalidationCallback_(InvalidationCallbackFlags::COMMAND_BUFFER_STATE);
-	}
-	if (draws.is_empty() || !vertexCount || !indexCount) {
-		return;
-	}
-
-	BindPipeline(draws[0].pipeline);
-	curPipeline_->inputLayout->Apply(device_);
-	curPipeline_->Apply(device_, stencilRef_, stencilWriteMask_, stencilCompareMask_);
-	ApplyDynamicState();
-	UpdateDynamicUniformBuffer(ub, ubSize);
-
-	// Suboptimal! Should dirty-track textures.
-	for (int i = 0; i < draws.size(); i++) {
-		if (draws[i].pipeline != curPipeline_) {
-			D3D9Pipeline *d3d9Pipeline = (D3D9Pipeline *)draws[i].pipeline;
-			d3d9Pipeline->Apply(device_, stencilRef_, stencilWriteMask_, stencilCompareMask_);
-			curPipeline_ = d3d9Pipeline;
-		}
-
-		if (draws[i].bindTexture) {
-			device_->SetTexture(0, ((D3D9Texture *)draws[i].bindTexture)->TexturePtr());
-		} else if (draws[i].bindFramebufferAsTex) {
-			// We ignore aspect in D3D9 :(
-			device_->SetTexture(0, ((D3D9Framebuffer *)draws[i].bindFramebufferAsTex)->tex.Get());
-		}
-
-		RECT rc;
-		rc.left = draws[i].clipx;
-		rc.top = draws[i].clipy;
-		rc.right = draws[i].clipx + draws[i].clipw;
-		rc.bottom = draws[i].clipy + draws[i].cliph;
-
-		device_->SetScissorRect(&rc);
-		device_->DrawIndexedPrimitiveUP(curPipeline_->prim, 0, vertexCount, D3DPrimCount(curPipeline_->prim, draws[i].indexCount),
-			(uint16_t *)idata + draws[i].indexOffset, D3DFMT_INDEX16,
-			vdata, curPipeline_->inputLayout->GetStride());
-	}
-}
-
 static uint32_t SwapRB(uint32_t c) {
 	return (c & 0xFF00FF00) | ((c >> 16) & 0xFF) | ((c << 16) & 0xFF0000);
 }
 
-void D3D9Context::Clear(Aspect aspects, uint32_t colorval, float depthVal, int stencilVal) {
+void D3D9Context::Clear(int aspects, uint32_t colorval, float depthVal, int stencilVal) {
 	UINT d3dMask = 0;
-	if (aspects & Aspect::COLOR_BIT) d3dMask |= D3DCLEAR_TARGET;
-	if (aspects & Aspect::DEPTH_BIT) d3dMask |= D3DCLEAR_ZBUFFER;
-	if (aspects & Aspect::STENCIL_BIT) d3dMask |= D3DCLEAR_STENCIL;
+	if (aspects & DRAW_ASPECT_COLOR) d3dMask |= D3DCLEAR_TARGET;
+	if (aspects & DRAW_ASPECT_DEPTH) d3dMask |= D3DCLEAR_ZBUFFER;
+	if (aspects & DRAW_ASPECT_STENCIL) d3dMask |= D3DCLEAR_STENCIL;
 	if (d3dMask) {
 		device_->Clear(0, NULL, d3dMask, (D3DCOLOR)SwapRB(colorval), depthVal, stencilVal);
 	}
@@ -1288,7 +1059,7 @@ void D3D9Context::SetScissorRect(int left, int top, int width, int height) {
 	dxstate.scissorTest.set(true);
 }
 
-void D3D9Context::SetViewport(const Viewport &viewport) {
+void D3D9Context::SetViewport(const DrawViewport &viewport) {
 	int x = (int)viewport.TopLeftX;
 	int y = (int)viewport.TopLeftY;
 	int w = (int)viewport.Width;
@@ -1296,14 +1067,6 @@ void D3D9Context::SetViewport(const Viewport &viewport) {
 	dxstate.viewport.set(x, y, w, h, viewport.MinDepth, viewport.MaxDepth);
 	const float screen[4] = { -1.0f - 1.0f / (float)w, -1.0f - 1.0f / (float)h, 0.0f, 0.0f };
 	device_->SetVertexShaderConstantF(D3D9SC_VS_SCREEN, screen, 1);
-}
-
-void D3D9Context::SetBlendFactor(float color[4]) {
-	uint32_t r = (uint32_t)(color[0] * 255.0f);
-	uint32_t g = (uint32_t)(color[1] * 255.0f);
-	uint32_t b = (uint32_t)(color[2] * 255.0f);
-	uint32_t a = (uint32_t)(color[3] * 255.0f);
-	dxstate.blendColor.set(color);
 }
 
 void D3D9Context::SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t compareMask) {
@@ -1315,7 +1078,7 @@ void D3D9Context::SetStencilParams(uint8_t refValue, uint8_t writeMask, uint8_t 
 // The "source" is a line that names the shader: see D3D9ShaderCode.h.
 bool D3D9ShaderModule::Create(LPDIRECT3DDEVICE9 device, enum d3d9sc_model model, bool bgraColors, const char *line) {
 	d3d9sc_code_t code;
-	const bool pixel = stage_ == SHADER_STAGE_FRAGMENT;
+	const bool pixel = stage == SHADER_STAGE_FRAGMENT;
 	HRESULT hr = E_FAIL;
 	if (d3d9sc_utility(&code, model, pixel, bgraColors, line)) {
 		hr = pixel ? device->CreatePixelShader((const DWORD *)code.words, &pshader_) : device->CreateVertexShader((const DWORD *)code.words, &vshader_);
@@ -1327,7 +1090,7 @@ bool D3D9ShaderModule::Create(LPDIRECT3DDEVICE9 device, enum d3d9sc_model model,
 	return true;
 }
 
-Framebuffer *D3D9Context::CreateFramebuffer(const FramebufferDesc &desc) {
+DrawFramebuffer *D3D9Context::CreateFramebuffer(const FramebufferDesc &desc) {
 	// Don't think D3D9 does array layers.
 	_dbg_assert_(desc.numLayers == 1);
 
@@ -1368,7 +1131,7 @@ Framebuffer *D3D9Context::CreateFramebuffer(const FramebufferDesc &desc) {
 D3D9Framebuffer::~D3D9Framebuffer() {
 }
 
-void D3D9Context::BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPassInfo &rp, const char *tag) {
+void D3D9Context::BindFramebufferAsRenderTarget(DrawFramebuffer *fbo, const RenderPassInfo &rp, const char *tag) {
 	if (fbo) {
 		D3D9Framebuffer *fb = (D3D9Framebuffer *)fbo;
 		device_->SetRenderTarget(0, fb->surf.Get());
@@ -1381,13 +1144,13 @@ void D3D9Context::BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPa
 	}
 
 	int clearFlags = 0;
-	if (rp.color == RPAction::CLEAR) {
+	if (rp.color == DRAW_LOAD_CLEAR) {
 		clearFlags |= D3DCLEAR_TARGET;
 	}
-	if (rp.depth == RPAction::CLEAR) {
+	if (rp.depth == DRAW_LOAD_CLEAR) {
 		clearFlags |= D3DCLEAR_ZBUFFER;
 	}
-	if (rp.stencil == RPAction::CLEAR) {
+	if (rp.stencil == DRAW_LOAD_CLEAR) {
 		clearFlags |= D3DCLEAR_STENCIL;
 	}
 	if (clearFlags) {
@@ -1401,20 +1164,20 @@ void D3D9Context::BindFramebufferAsRenderTarget(Framebuffer *fbo, const RenderPa
 	dxstate.viewport.restore();
 
 	if (invalidationCallback_) {
-		invalidationCallback_(InvalidationCallbackFlags::RENDER_PASS_STATE);
+		invalidationCallback_(invalidationUser_, INVALIDATE_RENDER_PASS_STATE);
 	}
 }
 
-void D3D9Context::BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect channelBit, int layer) {
+void D3D9Context::BindFramebufferAsTexture(DrawFramebuffer *fbo, int binding, int channelBit, int layer) {
 	_dbg_assert_(binding < MAX_BOUND_TEXTURES);
-	_dbg_assert_(layer == ALL_LAYERS || layer == 0);  // No stereo support
+	_dbg_assert_(layer == DRAW_ALL_LAYERS || layer == 0);  // No stereo support
 	D3D9Framebuffer *fb = (D3D9Framebuffer *)fbo;
 	switch (channelBit) {
-	case Aspect::DEPTH_BIT:
+	case DRAW_ASPECT_DEPTH:
 		// (none where it is no texture, rather than what was there before)
 		device_->SetTexture(binding, fb->depthstenciltex.Get());
 		break;
-	case Aspect::COLOR_BIT:
+	case DRAW_ASPECT_COLOR:
 	default:
 		if (fb->tex) {
 			device_->SetTexture(binding, fb->tex.Get());
@@ -1423,18 +1186,18 @@ void D3D9Context::BindFramebufferAsTexture(Framebuffer *fbo, int binding, Aspect
 	}
 }
 
-void D3D9Context::GetFramebufferDimensions(Framebuffer *fbo, int *w, int *h) {
+void D3D9Context::GetFramebufferDimensions(DrawFramebuffer *fbo, int *w, int *h) {
 	D3D9Framebuffer *fb = (D3D9Framebuffer *)fbo;
 	if (fb) {
-		*w = fb->Width();
-		*h = fb->Height();
+		*w = fb->width;
+		*h = fb->height;
 	} else {
-		*w = targetWidth_;
-		*h = targetHeight_;
+		*w = targetWidth;
+		*h = targetHeight;
 	}
 }
 
-bool D3D9Context::BlitFramebuffer(Framebuffer *srcfb, int srcX1, int srcY1, int srcX2, int srcY2, Framebuffer *dstfb, int dstX1, int dstY1, int dstX2, int dstY2, Aspect aspects, FBBlitFilter filter, const char *tag) {
+bool D3D9Context::BlitFramebuffer(DrawFramebuffer *srcfb, int srcX1, int srcY1, int srcX2, int srcY2, DrawFramebuffer *dstfb, int dstX1, int dstY1, int dstX2, int dstY2, int aspects, FBBlitFilter filter, const char *tag) {
 	D3D9Framebuffer *src = (D3D9Framebuffer *)srcfb;
 	D3D9Framebuffer *dst = (D3D9Framebuffer *)dstfb;
 
@@ -1442,10 +1205,10 @@ bool D3D9Context::BlitFramebuffer(Framebuffer *srcfb, int srcX1, int srcY1, int 
 	ComPtr<IDirect3DSurface9> dstSurf;
 	RECT srcRect{ (LONG)srcX1, (LONG)srcY1, (LONG)srcX2, (LONG)srcY2 };
 	RECT dstRect{ (LONG)dstX1, (LONG)dstY1, (LONG)dstX2, (LONG)dstY2 };
-	if (aspects == Aspect::COLOR_BIT) {
+	if (aspects == DRAW_ASPECT_COLOR) {
 		srcSurf = src ? src->surf : deviceRTsurf;
 		dstSurf = dst ? dst->surf : deviceRTsurf;
-	} else if (aspects & Aspect::DEPTH_BIT) {
+	} else if (aspects & DRAW_ASPECT_DEPTH) {
 		if (!src || !dst) {
 			// Might have implications for non-buffered rendering.
 			return false;
@@ -1455,18 +1218,18 @@ bool D3D9Context::BlitFramebuffer(Framebuffer *srcfb, int srcX1, int srcY1, int 
 	} else {
 		return false;
 	}
-	return SUCCEEDED(device_->StretchRect(srcSurf.Get(), &srcRect, dstSurf.Get(), &dstRect, (filter == FB_BLIT_LINEAR && aspects == Aspect::COLOR_BIT) ? D3DTEXF_LINEAR : D3DTEXF_POINT));
+	return SUCCEEDED(device_->StretchRect(srcSurf.Get(), &srcRect, dstSurf.Get(), &dstRect, (filter == FB_BLIT_LINEAR && aspects == DRAW_ASPECT_COLOR) ? D3DTEXF_LINEAR : D3DTEXF_POINT));
 }
 
-bool D3D9Context::CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int bx, int by, int bw, int bh, DataFormat destFormat, void *pixels, int pixelStride, ReadbackMode mode, const char *tag) {
+bool D3D9Context::CopyFramebufferToMemory(DrawFramebuffer *src, int aspects, int bx, int by, int bw, int bh, DataFormat destFormat, void *pixels, int pixelStride, DrawReadback mode, const char *tag) {
 	D3D9Framebuffer *fb = (D3D9Framebuffer *)src;
 
 	if (fb) {
-		if (bx + bw > fb->Width()) {
-			bw -= (bx + bw) - fb->Width();
+		if (bx + bw > fb->width) {
+			bw -= (bx + bw) - fb->width;
 		}
-		if (by + bh > fb->Height()) {
-			bh -= (by + bh) - fb->Height();
+		if (by + bh > fb->height) {
+			bh -= (by + bh) - fb->height;
 		}
 	}
 
@@ -1474,7 +1237,7 @@ bool D3D9Context::CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int 
 		return true;
 
 	DataFormat srcFormat = DATA_FORMAT_R8G8B8A8_UNORM;
-	if (aspects != Aspect::COLOR_BIT) {
+	if (aspects != DRAW_ASPECT_COLOR) {
 		srcFormat = DATA_FORMAT_D24_S8;
 		if (!supportsINTZ)
 			return false;
@@ -1486,7 +1249,7 @@ bool D3D9Context::CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int 
 
 	ComPtr<IDirect3DSurface9> offscreen;
 	HRESULT hr = E_UNEXPECTED;
-	if (aspects == Aspect::COLOR_BIT) {
+	if (aspects == DRAW_ASPECT_COLOR) {
 		if (fb)
 			fb->tex->GetLevelDesc(0, &desc);
 		else
@@ -1545,11 +1308,11 @@ bool D3D9Context::CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int 
 
 	if (SUCCEEDED(hr)) {
 		switch (aspects) {
-		case Aspect::COLOR_BIT:
+		case DRAW_ASPECT_COLOR:
 			// Pixel size always 4 here because we always request BGRA8888.
 			ConvertFromBGRA8888((uint8_t *)pixels, (const uint8_t *)locked.pBits, pixelStride, locked.Pitch / sizeof(uint32_t), bw, bh, destFormat);
 			break;
-		case Aspect::DEPTH_BIT:
+		case DRAW_ASPECT_DEPTH:
 			if (srcFormat == destFormat) {
 				// Can just memcpy when it matches no matter the format!
 				uint8_t *dst = (uint8_t *)pixels;
@@ -1566,7 +1329,7 @@ bool D3D9Context::CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int 
 			} else {
 			}
 			break;
-		case Aspect::STENCIL_BIT:
+		case DRAW_ASPECT_STENCIL:
 			if (srcFormat == destFormat) {
 				uint8_t *dst = (uint8_t *)pixels;
 				const uint8_t *src = (const uint8_t *)locked.pBits;
@@ -1586,15 +1349,11 @@ bool D3D9Context::CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int 
 			} else {
 			}
 			break;
-			case Aspect::NO_BIT:
-			case Aspect::SURFACE_BIT:
-			case Aspect::VIEW_BIT:
-			case Aspect::FORMAT_BIT:
 				break;
 			}
 	}
 
-	if (aspects != Aspect::COLOR_BIT) {
+	if (aspects != DRAW_ASPECT_COLOR) {
 		fb->depthstenciltex->UnlockRect(0);
 	}
 	if (offscreen) {
@@ -1604,29 +1363,29 @@ bool D3D9Context::CopyFramebufferToMemory(Framebuffer *src, Aspect aspects, int 
 	return SUCCEEDED(hr);
 }
 
-void D3D9Context::HandleEvent(Event ev, int width, int height, void *param1, void *param2) {
+void D3D9Context::HandleEvent(DrawEvent ev, int width, int height, void *param1, void *param2) {
 	switch (ev) {
-	case Event::LOST_BACKBUFFER:
+	case DRAW_EVENT_LOST_BACKBUFFER:
 		readbackSurface_ = nullptr;
 		readbackCrop_ = nullptr;
 		readbackCropStaging_ = nullptr;
 		deviceRTsurf = nullptr;
 		deviceDSsurf = nullptr;
 		break;
-	case Event::GOT_BACKBUFFER:
-		targetWidth_ = width;
-		targetHeight_ = height;
+	case DRAW_EVENT_GOT_BACKBUFFER:
+		targetWidth = width;
+		targetHeight = height;
 		deviceRTsurf = static_cast<IDirect3DSurface9 *>(param1);
 		deviceDSsurf = static_cast<IDirect3DSurface9 *>(param2);
 		break;
-	case Event::PRESENTED:
-	case Event::GOT_DEVICE:
-	case Event::LOST_DEVICE:
+	case DRAW_EVENT_PRESENTED:
+	case DRAW_EVENT_GOT_DEVICE:
+	case DRAW_EVENT_LOST_DEVICE:
 		readbackSurface_ = nullptr;
 		readbackCrop_ = nullptr;
 		readbackCropStaging_ = nullptr;
 		break;
-	case Event::RESIZED:
+	case DRAW_EVENT_RESIZED:
 		break;
 	}
 }
@@ -1680,5 +1439,3 @@ uint32_t D3D9Context::GetDataFormatSupport(DataFormat fmt) const {
 		return 0;
 	}
 }
-
-}  // namespace Draw

@@ -230,9 +230,9 @@ void LibretroVulkanContext::CreateDrawContext() {
    presentation = libretroPresentation.get();
    vk->SetPresentation(std::move(libretroPresentation));
 
-   draw_ = Draw::T3DCreateVulkanContext(vk, g_Config.iInflightFrames != 1);
+   draw_ = T3DCreateVulkanContext(vk, g_Config.iInflightFrames != 1);
 
-   ((VulkanRenderManager*)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER))->SetInflightFrames(g_Config.iInflightFrames);
+   ((VulkanRenderManager*)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER))->SetInflightFrames(g_Config.iInflightFrames);
 }
 
 void LibretroVulkanContext::ShutdownAPI() {
@@ -241,7 +241,7 @@ void LibretroVulkanContext::ShutdownAPI() {
    }
 
    if (draw_)
-      draw_->HandleEvent(Draw::Event::LOST_BACKBUFFER, vk->GetBackbufferWidth(), vk->GetBackbufferHeight());
+      draw_handle_event(draw_, DRAW_EVENT_LOST_BACKBUFFER, vk->GetBackbufferWidth(), vk->GetBackbufferHeight(), NULL, NULL);
 
    LibretroHWRenderContext::ShutdownAPI();
 

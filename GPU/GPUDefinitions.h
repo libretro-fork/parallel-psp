@@ -90,9 +90,7 @@ enum class GPUCopyFlag {
 };
 ENUM_CLASS_BITOPS(GPUCopyFlag);
 
-namespace Draw {
-class DrawContext;
-}
+struct DrawContext;
 
 enum DrawType {
 	DRAW_UNKNOWN,

@@ -29,10 +29,8 @@ struct GEState;
 struct PointerWrap;
 struct VirtualFramebuffer;
 
-namespace Draw {
-class DrawContext;
-class Texture;
-}
+struct DrawContext;
+struct DrawTexture;
 
 class StringWriter;
 
@@ -53,24 +51,24 @@ public:
 	GPUCommon(const GPUCommon &) = delete;
 	GPUCommon &operator=(const GPUCommon &) = delete;
 	// The constructor might run on the loader thread.
-	GPUCommon(GraphicsContext *gfxCtx, Draw::DrawContext *draw);
+	GPUCommon(GraphicsContext *gfxCtx, DrawContext *draw);
 	virtual ~GPUCommon() = default;
 
 	// FinishInitOnMainThread runs on the main thread, of course.
 	virtual void FinishInitOnMainThread() {}
 
-	Draw::DrawContext *GetDrawContext() {
+	DrawContext *GetDrawContext() {
 		return draw_;
 	}
 	// The draw context decoded video may stay on as a texture: a hardware renderer's only. The
 	// software renderer reads every texel from RAM, on its worker threads too, where a page left
 	// to the GPU can't be filled.
-	Draw::DrawContext *GetVideoDrawContext() {
+	DrawContext *GetVideoDrawContext() {
 		return GetFramebufferManagerCommon() ? draw_ : nullptr;
 	}
 
 	virtual void DeviceLost() = 0;
-	virtual void DeviceRestore(Draw::DrawContext *draw) = 0;
+	virtual void DeviceRestore(DrawContext *draw) = 0;
 
 	virtual u32 CheckGPUFeatures() const = 0;
 
@@ -160,7 +158,7 @@ public:
 	// Tells the texture cache that a block copy moved pixels, so it can carry "this is video" from
 	// the source to the destination. Cheap and safe to call for any copy.
 	void NotifyVideoCopy(u32 dest, u32 src, int size);
-	bool WriteVideoTexture(u32 address, int stride, int width, int height, Draw::Texture *texture);
+	bool WriteVideoTexture(u32 address, int stride, int width, int height, DrawTexture *texture);
 
 	virtual void ExecuteOp(u32 op, u32 diff) = 0;
 
@@ -267,7 +265,7 @@ protected:
 	virtual void FinishDeferred() {}
 
 
-	virtual void UpdateMSAALevel(Draw::DrawContext *draw) {}
+	virtual void UpdateMSAALevel(DrawContext *draw) {}
 
 	enum {
 		DisplayListMaxCount = 64
@@ -282,7 +280,7 @@ protected:
 	bool flushOnParams_ = true;
 
 	GraphicsContext *gfxCtx_;
-	Draw::DrawContext *draw_ = nullptr;
+	DrawContext *draw_ = nullptr;
 
 	// Pushed to on every list the game enqueues: its nodes are pooled.
 	struct DisplayListQueueTag {};

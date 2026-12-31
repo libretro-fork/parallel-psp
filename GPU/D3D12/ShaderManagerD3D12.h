@@ -26,11 +26,11 @@ struct D3D12GameShader {
 
 class ShaderManagerD3D12 : public ShaderManagerCommon {
 public:
-	explicit ShaderManagerD3D12(Draw::DrawContext *draw);
+	explicit ShaderManagerD3D12(DrawContext *draw);
 	~ShaderManagerD3D12();
 
 	void DeviceLost() override;
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 	void ClearShaders() override;
 
 	void GetShaderIDs(int prim, u32 vertexType, VShaderID *vshader, FShaderID *fshader, const ComputedPipelineState &pipelineState, bool useHWTransform, ClipInfoFlags clipInfoFlags);

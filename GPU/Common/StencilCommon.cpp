@@ -93,7 +93,6 @@ static const UniformDesc stencilUniforms[] = {
 static const UniformBufferDesc stencilUBDesc = { sizeof(StencilUB), stencilUniforms, 1 };
 
 bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size, WriteStencil flags) {
-	using namespace Draw;
 
 	addr &= 0x3FFFFFFF;
 	if (!MayIntersectFramebufferColor(addr)) {
@@ -114,7 +113,7 @@ bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size,
 
 	int values = 0;
 	u8 usedBits = 0;
-	bool useExportShader = draw_->GetDeviceCaps().fragmentShaderStencilWriteSupported;
+	bool useExportShader = draw_->caps.fragmentShaderStencilWriteSupported;
 
 	const u8 *src = GetPointerOrException(addr);
 	if (!src)
@@ -134,7 +133,7 @@ bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size,
 		// Otherwise, we can skip alpha in many cases, in which case we don't even use a shader.
 		if (flags & WriteStencil::IGNORE_ALPHA) {
 			if (dstBuffer->fbo) {
-				draw_->BindFramebufferAsRenderTarget(dstBuffer->fbo, { Draw::RPAction::KEEP, Draw::RPAction::KEEP, Draw::RPAction::CLEAR }, "WriteStencilFromMemory_Clear");
+				draw_bind_target(draw_, dstBuffer->fbo, DRAW_LOAD_KEEP, DRAW_LOAD_KEEP, DRAW_LOAD_CLEAR, "WriteStencilFromMemory_Clear");
 			}
 			return true;
 		}
@@ -143,64 +142,26 @@ bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size,
 	textureCache_->ForgetLastTexture();
 
 	if (!stencilWritePipeline_) {
-		const ShaderLanguageDesc &shaderLanguageDesc = draw_->GetShaderLanguageDesc();
+		const ShaderLanguageDesc &shaderLanguageDesc = draw_->shaderLanguageDesc;
 
 		char fsCode[READBACK_SHADER_SIZE];
 		char vsCode[READBACK_SHADER_SIZE];
-		GenerateStencilFs(fsCode, &shaderLanguageDesc, draw_->GetBugs(), useExportShader);
+		GenerateStencilFs(fsCode, &shaderLanguageDesc, draw_->bugs, useExportShader);
 		GenerateStencilVs(vsCode, &shaderLanguageDesc);
 
-		ShaderModule *stencilUploadFs = draw_->CreateShaderModule(SHADER_STAGE_FRAGMENT, shaderLanguageDesc.shaderLanguage, (const uint8_t *)fsCode, strlen(fsCode), "stencil_fs");
-		ShaderModule *stencilUploadVs = draw_->CreateShaderModule(SHADER_STAGE_VERTEX, shaderLanguageDesc.shaderLanguage, (const uint8_t *)vsCode, strlen(vsCode), "stencil_vs");
-
-		InputLayoutDesc desc = {
-			8,
-			{
-				{ SEM_POSITION, DATA_FORMAT_R32G32_FLOAT, 0 },
-			},
-		};
-		InputLayout *inputLayout = draw_->CreateInputLayout(desc);
-
-		BlendState *blendOff = draw_->CreateBlendState({ false, 0x8 });
 		DepthStencilStateDesc dsDesc{};
 		dsDesc.stencilEnabled = true;
-		dsDesc.stencil.compareOp = Comparison::ALWAYS;
-		dsDesc.stencil.depthFailOp = StencilOp::REPLACE;
-		dsDesc.stencil.failOp = StencilOp::REPLACE;
-		dsDesc.stencil.passOp = StencilOp::REPLACE;
-		DepthStencilState *stencilWrite = draw_->CreateDepthStencilState(dsDesc);
-		RasterState *rasterNoCull = draw_->CreateRasterState({});
+		dsDesc.stencil.compareOp = DRAW_CMP_ALWAYS;
+		dsDesc.stencil.depthFailOp = DRAW_STENCIL_REPLACE;
+		dsDesc.stencil.failOp = DRAW_STENCIL_REPLACE;
+		dsDesc.stencil.passOp = DRAW_STENCIL_REPLACE;
+		stencilWritePipeline_ = draw_create_fullscreen_pipeline(draw_, "stencil_upload", vsCode, fsCode, &stencilUBDesc, &dsDesc, 0x8);
 
-		PipelineDesc stencilWriteDesc{
-			Primitive::TRIANGLE_LIST,
-			{ stencilUploadVs, stencilUploadFs },
-			inputLayout, stencilWrite, blendOff, rasterNoCull, &stencilUBDesc,
-		};
-		stencilWritePipeline_ = draw_->CreateGraphicsPipeline(stencilWriteDesc, "stencil_upload");
-
-		rasterNoCull->Release();
-		blendOff->Release();
-		stencilWrite->Release();
-		inputLayout->Release();
-
-		stencilUploadFs->Release();
-		stencilUploadVs->Release();
-
-		SamplerStateDesc descNearest{};
-		descNearest.wrapU = TextureAddressMode::CLAMP_TO_EDGE;
-		descNearest.wrapV = TextureAddressMode::CLAMP_TO_EDGE;
-		descNearest.wrapW = TextureAddressMode::CLAMP_TO_EDGE;
-		stencilWriteSampler_ = draw_->CreateSamplerState(descNearest);
+		stencilWriteSampler_ = draw_create_simple_sampler(draw_, DRAW_FILTER_NEAREST);
 	}
 
 	// Fullscreen triangle coordinates.
-	static const float positions[6] = {
-		0.0, 0.0,
-		1.0, 0.0,
-		0.0, 1.0,
-	};
-
-	bool useBlit = draw_->GetDeviceCaps().framebufferStencilBlitSupported;
+	bool useBlit = draw_->caps.framebufferStencilBlitSupported;
 
 	// Our fragment shader (and discard) is slow.  Since the source is 1x, we can stencil to 1x.
 	// Then after we're done, we'll just blit it across and stretch it there. Not worth doing
@@ -214,44 +175,44 @@ bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size,
 	}
 
 	// Blitting to (or from) multisampled images is not allowed.
-	if (dstBuffer->fbo && dstBuffer->fbo->MultiSampleLevel() != 0) {
+	if (dstBuffer->fbo && dstBuffer->fbo->multiSampleLevel != 0) {
 		useBlit = false;
 	}
 
 	u16 w = useBlit ? dstBuffer->width : dstBuffer->renderWidth;
 	u16 h = useBlit ? dstBuffer->height : dstBuffer->renderHeight;
 
-	Draw::Framebuffer *blitFBO = nullptr;
+	DrawFramebuffer *blitFBO = nullptr;
 	if (useBlit) {
 		blitFBO = GetTempFBO(TempFBO::STENCIL, w, h);
-		draw_->BindFramebufferAsRenderTarget(blitFBO, { Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE, Draw::RPAction::CLEAR }, "WriteStencilFromMemory_Blit");
+		draw_bind_target(draw_, blitFBO, DRAW_LOAD_DONT_CARE, DRAW_LOAD_DONT_CARE, DRAW_LOAD_CLEAR, "WriteStencilFromMemory_Blit");
 	} else if (dstBuffer->fbo) {
-		draw_->BindFramebufferAsRenderTarget(dstBuffer->fbo, { Draw::RPAction::KEEP, Draw::RPAction::KEEP, Draw::RPAction::CLEAR }, "WriteStencilFromMemory_NoBlit");
+		draw_bind_target(draw_, dstBuffer->fbo, DRAW_LOAD_KEEP, DRAW_LOAD_KEEP, DRAW_LOAD_CLEAR, "WriteStencilFromMemory_NoBlit");
 	}
 
-	Draw::Viewport viewport = { 0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f };
-	draw_->SetViewport(viewport);
+	DrawViewport viewport = { 0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f };
+	draw_set_viewport(draw_, &viewport);
 
 	// TODO: Switch the format to a single channel format?
-	Draw::Texture *tex = MakePixelTexture(src, dstBuffer->fb_format, dstBuffer->fb_stride, dstBuffer->width, dstBuffer->height);
+	DrawTexture *tex = MakePixelTexture(src, dstBuffer->fb_format, dstBuffer->fb_stride, dstBuffer->width, dstBuffer->height);
 	if (!tex) {
 		// Bad!
 		return false;
 	}
 
-	draw_->BindTextures(TEX_SLOT_PSP_TEXTURE, 1, &tex);
-	draw_->BindSamplerStates(TEX_SLOT_PSP_TEXTURE, 1, &stencilWriteSampler_);
+	draw_bind_texture(draw_, TEX_SLOT_PSP_TEXTURE, tex);
+	draw_bind_sampler(draw_, TEX_SLOT_PSP_TEXTURE, stencilWriteSampler_);
 
 	// We must bind the program after starting the render pass, and set the color mask after clearing.
-	draw_->SetScissorRect(0, 0, w, h);
-	draw_->BindPipeline(stencilWritePipeline_);
+	draw_set_scissor(draw_, 0, 0, w, h);
+	draw_bind_pipeline(draw_, stencilWritePipeline_);
 
 	if (useExportShader) {
 		// We only need to do one pass if using an export shader.
 		StencilUB ub{};
-		draw_->SetStencilParams(0xFF, 0xFF, 0xFF);
-		draw_->UpdateDynamicUniformBuffer(&ub, sizeof(ub));
-		draw_->DrawUP(positions, 3);
+		draw_set_stencil(draw_, 0xFF, 0xFF, 0xFF);
+		draw_set_uniforms(draw_, &ub, sizeof(ub));
+		draw_fullscreen(draw_);
 	} else {
 		for (int i = 1; i < values; i += i) {
 			if (!(usedBits & i)) {
@@ -260,28 +221,28 @@ bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size,
 			}
 			StencilUB ub{};
 			if (dstBuffer->fb_format == GE_FORMAT_4444) {
-				draw_->SetStencilParams(0xFF, (i << 4) | i, 0xFF);
+				draw_set_stencil(draw_, 0xFF, (i << 4) | i, 0xFF);
 				ub.stencilValue = i * (16.0f / 255.0f);
 			} else if (dstBuffer->fb_format == GE_FORMAT_5551) {
-				draw_->SetStencilParams(0xFF, 0xFF, 0xFF);
+				draw_set_stencil(draw_, 0xFF, 0xFF, 0xFF);
 				ub.stencilValue = i * (128.0f / 255.0f);
 			} else {
-				draw_->SetStencilParams(0xFF, i, 0xFF);
+				draw_set_stencil(draw_, 0xFF, i, 0xFF);
 				ub.stencilValue = i * (1.0f / 255.0f);
 			}
-			draw_->UpdateDynamicUniformBuffer(&ub, sizeof(ub));
-			draw_->DrawUP(positions, 3);
+			draw_set_uniforms(draw_, &ub, sizeof(ub));
+			draw_fullscreen(draw_);
 		}
 	}
 
 	if (useBlit) {
 		// Note that scissors don't affect blits on other APIs than OpenGL, so might want to try to get rid of this.
-		draw_->SetScissorRect(0, 0, dstBuffer->renderWidth, dstBuffer->renderHeight);
-		draw_->BlitFramebuffer(blitFBO, 0, 0, w, h, dstBuffer->fbo, 0, 0, dstBuffer->renderWidth, dstBuffer->renderHeight, Draw::Aspect::STENCIL_BIT, Draw::FB_BLIT_NEAREST, "WriteStencilFromMemory_Blit");
+		draw_set_scissor(draw_, 0, 0, dstBuffer->renderWidth, dstBuffer->renderHeight);
+		draw_blit_framebuffer(draw_, blitFBO, 0, 0, w, h, dstBuffer->fbo, 0, 0, dstBuffer->renderWidth, dstBuffer->renderHeight, DRAW_ASPECT_STENCIL, FB_BLIT_NEAREST, "WriteStencilFromMemory_Blit");
 		RebindFramebuffer("RebindFramebuffer - Stencil");
 	}
 
-	draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
+	draw_invalidate(draw_);
 	gstate_c_dirty(DIRTY_ALL_RENDER_STATE);
 	return true;
 }

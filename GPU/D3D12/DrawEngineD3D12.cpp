@@ -25,7 +25,7 @@
 // A constant buffer is read in blocks of 256 bytes.
 static constexpr size_t UBO_ALIGN = 256;
 
-DrawEngineD3D12::DrawEngineD3D12(Draw::DrawContext *draw) : draw_(draw) {
+DrawEngineD3D12::DrawEngineD3D12(DrawContext *draw) : draw_(draw) {
 	decOptions_.expand8BitNormalsToFloat = false;
 }
 
@@ -34,7 +34,7 @@ DrawEngineD3D12::~DrawEngineD3D12() {
 }
 
 void DrawEngineD3D12::InitDeviceObjects() {
-	device_ = (pd3d12_t *)draw_->GetNativeObject(Draw::NativeObject::DEVICE_EX);
+	device_ = (pd3d12_t *)draw_native(draw_, DRAW_NATIVE_DEVICE_EX);
 	layout_ = pd3d12_game_layout(device_);
 	if (!layout_)
 		ERROR_LOG(Log::G3D, PD3D12_NAME ": no root signature for the draws");
@@ -62,7 +62,7 @@ void DrawEngineD3D12::InitDeviceObjects() {
 void DrawEngineD3D12::DestroyDeviceObjects() {
 	if (!draw_)
 		return;
-	draw_->SetInvalidationCallback(InvalidationCallback());
+	draw_set_invalidation_callback(draw_, nullptr, nullptr);
 	invalidationCallbackInstalled_ = false;
 	tu_set_supported(false);
 #ifndef HAVE_DEKO3D
@@ -85,7 +85,7 @@ void DrawEngineD3D12::DeviceLost() {
 	device_ = nullptr;
 }
 
-void DrawEngineD3D12::DeviceRestore(Draw::DrawContext *draw) {
+void DrawEngineD3D12::DeviceRestore(DrawContext *draw) {
 	draw_ = draw;
 	InitDeviceObjects();
 }
@@ -93,7 +93,7 @@ void DrawEngineD3D12::DeviceRestore(Draw::DrawContext *draw) {
 void DrawEngineD3D12::BeginFrame() {
 	DrawEngineCommon::BeginFrame();
 	if (!invalidationCallbackInstalled_) {
-		draw_->SetInvalidationCallback(std::bind(&DrawEngineD3D12::Invalidate, this, std::placeholders::_1));
+		draw_set_invalidation_callback(draw_, [](void *user, int flags) { ((DrawEngineD3D12 *)user)->Invalidate(flags); }, this);
 		invalidationCallbackInstalled_ = true;
 	}
 	lastPipeline_ = nullptr;
@@ -117,8 +117,8 @@ void DrawEngineD3D12::DirtyAllUBOs() {
 	gstate_c_dirty(DIRTY_TEXTURE_IMAGE);
 }
 
-void DrawEngineD3D12::Invalidate(InvalidationCallbackFlags flags) {
-	if (flags & InvalidationCallbackFlags::RENDER_PASS_STATE) {
+void DrawEngineD3D12::Invalidate(int flags) {
+	if (flags & INVALIDATE_RENDER_PASS_STATE) {
 		// Another target: its viewport and scissor are on the list, and thin3d may have drawn.
 		gstate_c_dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_BLEND_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 		lastPipeline_ = nullptr;
@@ -190,7 +190,7 @@ void DrawEngineD3D12::ConvertStateToKey(int prim) {
 			bool alphaMask = gstate_is_clear_mode_alpha_mask();
 			key.write_mask = (colorMask ? 7 : 0) | (alphaMask ? 8 : 0);
 		} else {
-			ConvertPipelineState(&pipelineState_, draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
+			ConvertPipelineState(&pipelineState_, draw_->shaderLanguageDesc.bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
 			GenericMaskState &maskState = pipelineState_.maskState;
 			GenericBlendState &blendState = pipelineState_.blendState;
 
@@ -339,8 +339,8 @@ void DrawEngineD3D12::ConvertStateToKey(int prim) {
 void DrawEngineD3D12::BindShaderBlendTex() {
 	if (!gstate_is_mode_clear() && fboTexBindState_ == FBO_TEX_COPY_BIND_TEX) {
 		VirtualFramebuffer *curRenderVfb = framebufferManager_->GetCurrentRenderVFB();
-		framebufferManager_->BindFramebufferAsColorTexture(1, curRenderVfb, BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, Draw::ALL_LAYERS);
-		boundSecondary_ = (pd3d12_texture_t *)draw_->GetNativeObject(Draw::NativeObject::BOUND_TEXTURE1_IMAGEVIEW);
+		framebufferManager_->BindFramebufferAsColorTexture(1, curRenderVfb, BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, DRAW_ALL_LAYERS);
+		boundSecondary_ = (pd3d12_texture_t *)draw_native(draw_, DRAW_NATIVE_BOUND_TEXTURE1_IMAGEVIEW);
 		fboTexBound_ = true;
 		fboTexBindState_ = FBO_TEX_NONE;
 		// Dirty, so that the copy is made again next time.
@@ -665,12 +665,12 @@ void DrawEngineD3D12::Flush() {
 			bool clearColor = gstate_is_clear_mode_color_mask();
 			bool clearAlpha = gstate_is_clear_mode_alpha_mask();  // and stencil
 			bool clearDepth = gstate_is_clear_mode_depth_mask();
-			Draw::Aspect mask = Draw::Aspect::NO_BIT;
-			if (clearColor || clearAlpha) mask |= Draw::Aspect::COLOR_BIT;
-			if (clearDepth) mask |= Draw::Aspect::DEPTH_BIT;
-			if (clearAlpha) mask |= Draw::Aspect::STENCIL_BIT;
+			int mask = 0;
+			if (clearColor || clearAlpha) mask |= DRAW_ASPECT_COLOR;
+			if (clearDepth) mask |= DRAW_ASPECT_DEPTH;
+			if (clearAlpha) mask |= DRAW_ASPECT_STENCIL;
 			// Alpha and stencil are one on the PSP: cleared to the same value.
-			draw_->Clear(mask, result.color, result.depth, result.color >> 24);
+			draw_clear(draw_, mask, result.color, result.depth, result.color >> 24);
 			if (gstate_c_use(GPU_USE_CLEAR_RAM_HACK) && gstate_is_clear_mode_color_mask() && (gstate_is_clear_mode_alpha_mask() || gstate_frame_buf_format() == GE_FORMAT_565)) {
 				int scissorX1 = gstate_scissor_x1();
 				int scissorY1 = gstate_scissor_y1();
@@ -744,10 +744,10 @@ void DrawEngineD3D12::RecordMotion(bool hardware, const void *positions, u32 str
 	tu_record(&desc);
 }
 
-void DrawEngineD3D12::DrawMotionVectors(Draw::Framebuffer *fbo, const tu_frame_t &frame) {
+void DrawEngineD3D12::DrawMotionVectors(DrawFramebuffer *fbo, const tu_frame_t &frame) {
 	if (!motionPass_ || !fbo)
 		return;
-	pd3d12_texture_t *depth = (pd3d12_texture_t *)(uintptr_t)draw_->GetNativeObject(Draw::NativeObject::BACKBUFFER_DEPTH_TEX, fbo);
+	pd3d12_texture_t *depth = (pd3d12_texture_t *)(uintptr_t)draw_native_of(draw_, DRAW_NATIVE_BACKBUFFER_DEPTH_TEX, fbo);
 #ifndef HAVE_DEKO3D
 	pd3d12_motion_draw(device_, motionPass_, depth, &frame);
 #endif

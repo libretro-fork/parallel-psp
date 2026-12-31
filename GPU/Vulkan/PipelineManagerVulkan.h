@@ -30,6 +30,7 @@
 #include "GPU/Vulkan/VulkanQueueRunner.h"
 #include "GPU/Vulkan/VulkanRenderManager.h"
 
+#include <wchar.h>  /* before FILE is another name */
 #include <streams/file_stream_transforms.h>
 
 struct VKRGraphicsPipeline;
@@ -93,8 +94,8 @@ public:
 
 
 	// Saves data for faster creation next time.
-	void SavePipelineCache(FILE *file, bool saveRawPipelineCache, ShaderManagerVulkan *shaderManager, Draw::DrawContext *drawContext);
-	bool LoadPipelineCache(FILE *file, bool loadRawPipelineCache, ShaderManagerVulkan *shaderManager, Draw::DrawContext *drawContext, VKRPipelineLayout *layout, int multiSampleLevel);
+	void SavePipelineCache(FILE *file, bool saveRawPipelineCache, ShaderManagerVulkan *shaderManager, DrawContext *drawContext);
+	bool LoadPipelineCache(FILE *file, bool loadRawPipelineCache, ShaderManagerVulkan *shaderManager, DrawContext *drawContext, VKRPipelineLayout *layout, int multiSampleLevel);
 
 private:
 	DenseHashMap<VulkanPipelineKey, VulkanPipeline *> pipelines_;

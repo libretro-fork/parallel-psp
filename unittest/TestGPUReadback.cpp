@@ -84,7 +84,6 @@ static rglgen_func_t WGLProcAddress(const char *name) {
 #include <vector>
 
 bool TestD3D11Readback() {
-	using namespace Draw;
 	using Microsoft::WRL::ComPtr;
 	ComPtr<ID3D11Device> device;
 	ComPtr<ID3D11DeviceContext> context;
@@ -94,21 +93,21 @@ bool TestD3D11Readback() {
 		printf("SKIP: D3D11 WARP device unavailable.\n");
 		return true;
 	}
-	std::unique_ptr<DrawContext> draw(T3DCreateD3D11Context(device, context, {}, {}, {}, level, nullptr, {}));
-	draw->BeginFrame(DebugFlags::NONE);
+	std::unique_ptr<DrawContext, void (*)(DrawContext *)> drawOwner(T3DCreateD3D11Context(device, context, {}, {}, {}, level, nullptr), draw_destroy);
+	DrawContext *draw = drawOwner.get();
+	draw_begin_frame(draw);
 	FramebufferDesc desc{640, 32, 1, 1, 0, true, "ReadbackTest"};
-	AutoRef<Framebuffer> fb(draw->CreateFramebuffer(desc));
+	DrawFramebuffer *fb = draw_create_framebuffer(draw, &desc);
 	EXPECT_TRUE(fb);
 	auto clear = [&](uint32_t color) {
-		RenderPassInfo rp{RPAction::CLEAR, RPAction::CLEAR, RPAction::CLEAR, color, 1.0f, 0, "ReadbackTest"};
-		draw->BindFramebufferAsRenderTarget(fb, rp, "ReadbackTest");
+		RenderPassInfo rp{DRAW_LOAD_CLEAR, DRAW_LOAD_CLEAR, DRAW_LOAD_CLEAR, color, 1.0f, 0};
+		draw_bind_target_info(draw, fb, &rp, "ReadbackTest");
 	};
 	constexpr uint32_t a = 0xff332211, b = 0xff665544, c = 0xff998877;
 	constexpr int stride = 11, width = 7, height = 3;
 	std::vector<uint32_t> pixels(stride * height, 0xdeadbeef);
-	auto read = [&](ReadbackMode mode, int x = 2, int y = 1) {
-		return draw->CopyFramebufferToMemory(fb, Aspect::COLOR_BIT, x, y, width, height, DATA_FORMAT_R8G8B8A8_UNORM,
-											 pixels.data(), stride, mode, "ReadbackTest");
+	auto read = [&](DrawReadback mode, int x = 2, int y = 1) {
+		return draw_read_framebuffer(draw, fb, DRAW_ASPECT_COLOR, x, y, width, height, DATA_FORMAT_R8G8B8A8_UNORM, pixels.data(), stride, mode, "ReadbackTest");
 	};
 	auto check = [&](uint32_t color) {
 		for (int y = 0; y < height; ++y) {
@@ -121,61 +120,55 @@ bool TestD3D11Readback() {
 		return true;
 	};
 	clear(a);
-	EXPECT_TRUE(read(ReadbackMode::OLD_DATA_OK));
+	EXPECT_TRUE(read(DRAW_READBACK_OLD_DATA_OK));
 	EXPECT_TRUE(check(a));
 	clear(b);
-	EXPECT_TRUE(read(ReadbackMode::OLD_DATA_OK));
+	EXPECT_TRUE(read(DRAW_READBACK_OLD_DATA_OK));
 	EXPECT_TRUE(check(a)); // A fresh submission must not overwrite the cached result.
-	EXPECT_TRUE(read(ReadbackMode::BLOCK));
+	EXPECT_TRUE(read(DRAW_READBACK_BLOCK));
 	EXPECT_TRUE(check(b)); // Blocking reads must return the current image.
 	clear(c);
-	EXPECT_TRUE(read(ReadbackMode::OLD_DATA_OK));
+	EXPECT_TRUE(read(DRAW_READBACK_OLD_DATA_OK));
 	EXPECT_TRUE(check(b)); // The blocking read also completed the previous staging copy.
-	EXPECT_TRUE(read(ReadbackMode::BLOCK));
+	EXPECT_TRUE(read(DRAW_READBACK_BLOCK));
 	EXPECT_TRUE(check(c));
-	EXPECT_TRUE(read(ReadbackMode::OLD_DATA_OK, 600, 2)); // Shape/key change bootstraps.
+	EXPECT_TRUE(read(DRAW_READBACK_OLD_DATA_OK, 600, 2)); // Shape/key change bootstraps.
 	EXPECT_TRUE(check(c));
 	clear(a);
-	EXPECT_TRUE(read(ReadbackMode::BLOCK, 600, 2)); // Beyond the 512x512 shared staging area.
+	EXPECT_TRUE(read(DRAW_READBACK_BLOCK, 600, 2)); // Beyond the 512x512 shared staging area.
 	EXPECT_TRUE(check(a));
 	uint16_t packed[width * height]{};
-	EXPECT_TRUE(draw->CopyFramebufferToMemory(fb, Aspect::COLOR_BIT, 600, 2, width, height,
-											  DATA_FORMAT_R5G6B5_UNORM_PACK16, packed, width, ReadbackMode::OLD_DATA_OK,
-											  "ReadbackTest"));
+	EXPECT_TRUE(draw_read_framebuffer(draw, fb, DRAW_ASPECT_COLOR, 600, 2, width, height, DATA_FORMAT_R5G6B5_UNORM_PACK16, packed, width, DRAW_READBACK_OLD_DATA_OK, "ReadbackTest"));
 	const uint16_t expected565 = ((a & 0xff) >> 3) | (((a >> 8) & 0xff) >> 2 << 5) | (((a >> 16) & 0xff) >> 3 << 11);
 	// The delayed cache still contains c at this rectangle; its earlier submission is allowed.
 	const uint16_t cached565 = ((c & 0xff) >> 3) | (((c >> 8) & 0xff) >> 2 << 5) | (((c >> 16) & 0xff) >> 3 << 11);
 	for (uint16_t pixel : packed) {
 		EXPECT_EQ_INT(pixel, cached565);
 	}
-	EXPECT_TRUE(draw->CopyFramebufferToMemory(fb, Aspect::COLOR_BIT, 600, 2, width, height,
-		DATA_FORMAT_R5G6B5_UNORM_PACK16, packed, width, ReadbackMode::BLOCK, "ReadbackTest"));
+	EXPECT_TRUE(draw_read_framebuffer(draw, fb, DRAW_ASPECT_COLOR, 600, 2, width, height, DATA_FORMAT_R5G6B5_UNORM_PACK16, packed, width, DRAW_READBACK_BLOCK, "ReadbackTest"));
 	for (uint16_t pixel : packed) {
 		EXPECT_EQ_INT(pixel, expected565);
 	}
-	RenderPassInfo depthPass{RPAction::KEEP, RPAction::CLEAR, RPAction::CLEAR, 0, 0.25f, 0x5a, "DepthReadbackTest"};
-	draw->BindFramebufferAsRenderTarget(fb, depthPass, "DepthReadbackTest");
+	RenderPassInfo depthPass{DRAW_LOAD_KEEP, DRAW_LOAD_CLEAR, DRAW_LOAD_CLEAR, 0, 0.25f, 0x5a};
+	draw_bind_target_info(draw, fb, &depthPass, "DepthReadbackTest");
 	float depth[stride * height];
 	std::fill(std::begin(depth), std::end(depth), -1.0f);
-	EXPECT_TRUE(draw->CopyFramebufferToMemory(fb, Aspect::DEPTH_BIT, 600, 2, width, height, DATA_FORMAT_D32F, depth,
-											  stride, ReadbackMode::BLOCK, "DepthReadbackTest"));
+	EXPECT_TRUE(draw_read_framebuffer(draw, fb, DRAW_ASPECT_DEPTH, 600, 2, width, height, DATA_FORMAT_D32F, depth, stride, DRAW_READBACK_BLOCK, "DepthReadbackTest"));
 	uint8_t stencil[stride * height];
 	memset(stencil, 0xcc, sizeof(stencil));
-	EXPECT_TRUE(draw->CopyFramebufferToMemory(fb, Aspect::STENCIL_BIT, 600, 2, width, height, DATA_FORMAT_S8, stencil,
-											  stride, ReadbackMode::BLOCK, "StencilReadbackTest"));
+	EXPECT_TRUE(draw_read_framebuffer(draw, fb, DRAW_ASPECT_STENCIL, 600, 2, width, height, DATA_FORMAT_S8, stencil, stride, DRAW_READBACK_BLOCK, "StencilReadbackTest"));
 	for (int y = 0; y < height; ++y) {
 		for (int x = 0; x < stride; ++x) {
 			EXPECT_TRUE(std::abs(depth[y * stride + x] - (x < width ? 0.25f : -1.0f)) < 0.000001f);
 			EXPECT_EQ_INT(stencil[y * stride + x], x < width ? 0x5a : 0xcc);
 		}
 	}
-	draw->EndFrame();
-	draw->BindFramebufferAsRenderTarget(nullptr, {RPAction::KEEP, RPAction::KEEP, RPAction::KEEP}, "Unbind");
-	fb = nullptr;
+	draw_end_frame(draw);
+	draw_bind_target(draw, nullptr, DRAW_LOAD_KEEP, DRAW_LOAD_KEEP, DRAW_LOAD_KEEP, "Unbind");
+	draw_drop(fb);
 	return true;
 }
 bool TestD3D9Readback() {
-	using namespace Draw;
 	using Microsoft::WRL::ComPtr;
 	HWND window = CreateWindowExW(0, L"STATIC", L"ReadbackTest", WS_POPUP, 0, 0, 32, 32, nullptr, nullptr,
 								  GetModuleHandleW(nullptr), nullptr);
@@ -199,15 +192,16 @@ bool TestD3D9Readback() {
 	}
 	pD3Ddevice9 = device;
 	{
-		std::unique_ptr<DrawContext> draw(T3DCreateDX9Context(d3d.Get(), nullptr, 0, device.Get(), nullptr));
+		std::unique_ptr<DrawContext, void (*)(DrawContext *)> drawOwner(T3DCreateDX9Context(d3d.Get(), nullptr, 0, device.Get(), nullptr), draw_destroy);
+	DrawContext *draw = drawOwner.get();
 		EXPECT_TRUE(draw);
 		for (int width : {16, 32, 16}) {
 			FramebufferDesc desc{width, 16, 1, 1, 0, false, "ReadbackTest"};
-			AutoRef<Framebuffer> fb(draw->CreateFramebuffer(desc));
+			DrawFramebuffer *fb = draw_create_framebuffer(draw, &desc);
 			EXPECT_TRUE(fb);
 			for (uint32_t color : {0xff332211u, 0xff665544u}) {
-				RenderPassInfo rp{RPAction::CLEAR, RPAction::KEEP, RPAction::KEEP, color, 1.0f, 0, "ReadbackTest"};
-				draw->BindFramebufferAsRenderTarget(fb, rp, "ReadbackTest");
+				RenderPassInfo rp{DRAW_LOAD_CLEAR, DRAW_LOAD_KEEP, DRAW_LOAD_KEEP, color, 1.0f, 0};
+				draw_bind_target_info(draw, fb, &rp, "ReadbackTest");
 				// A distinct rectangle catches wrong crop origins, not just pitch.
 				D3DVIEWPORT9 viewport{0, 0, (DWORD)width, 16, 0.0f, 1.0f};
 				EXPECT_TRUE(SUCCEEDED(device->SetViewport(&viewport)));
@@ -216,10 +210,8 @@ bool TestD3D9Readback() {
 				EXPECT_TRUE(SUCCEEDED(device->Clear(1, &patch, D3DCLEAR_TARGET, 0xff112233, 1.0f, 0)));
 				EXPECT_TRUE(SUCCEEDED(device->BeginScene()));
 				std::vector<uint32_t> pixels(11 * 3, 0xdeadbeef);
-				for (ReadbackMode mode : {ReadbackMode::BLOCK, ReadbackMode::OLD_DATA_OK}) {
-					EXPECT_TRUE(draw->CopyFramebufferToMemory(fb, Aspect::COLOR_BIT, 2, 3, 7, 3,
-															  DATA_FORMAT_R8G8B8A8_UNORM, pixels.data(), 11, mode,
-															  "ReadbackTest"));
+				for (DrawReadback mode : {DRAW_READBACK_BLOCK, DRAW_READBACK_OLD_DATA_OK}) {
+					EXPECT_TRUE(draw_read_framebuffer(draw, fb, DRAW_ASPECT_COLOR, 2, 3, 7, 3, DATA_FORMAT_R8G8B8A8_UNORM, pixels.data(), 11, mode, "ReadbackTest"));
 					for (int y = 0; y < 3; ++y) {
 						for (int x = 0; x < 11; ++x) {
 							EXPECT_EQ_HEX(pixels[y * 11 + x], x < 7 ? 0xff332211u : 0xdeadbeefu);
@@ -229,12 +221,12 @@ bool TestD3D9Readback() {
 				EXPECT_TRUE(SUCCEEDED(device->EndScene()));
 				// A full-target read exercises the uncropped path after cached crops.
 				std::vector<uint32_t> full(width * 16);
-				EXPECT_TRUE(draw->CopyFramebufferToMemory(fb, Aspect::COLOR_BIT, 0, 0, width, 16,
-					DATA_FORMAT_R8G8B8A8_UNORM, full.data(), width, ReadbackMode::BLOCK, "ReadbackFullTest"));
+				EXPECT_TRUE(draw_read_framebuffer(draw, fb, DRAW_ASPECT_COLOR, 0, 0, width, 16, DATA_FORMAT_R8G8B8A8_UNORM, full.data(), width, DRAW_READBACK_BLOCK, "ReadbackFullTest"));
 				EXPECT_EQ_HEX(full[0], color);
 				EXPECT_EQ_HEX(full[3 * width + 2], 0xff332211u);
 			}
-			draw->HandleEvent(Event::LOST_BACKBUFFER, 0, 0);
+			draw_drop(fb);
+			draw_handle_event(draw, DRAW_EVENT_LOST_BACKBUFFER, 0, 0, NULL, NULL);
 		}
 	}
 	pD3Ddevice9 = nullptr;
@@ -277,7 +269,7 @@ bool TestGLReadback() {
 	{
 		GLQueueRunner runner;
 		runner.CreateDeviceObjects();
-		Draw::DeviceCaps caps{};
+		DeviceCaps caps{};
 		GLRFramebuffer fb(caps, 16, 16, false, "ReadbackTest");
 		fb.delayedReadback = std::make_unique<GLDelayedReadback>();
 		glGenTextures(1, &fb.color_texture.texture);

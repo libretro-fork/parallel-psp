@@ -8,6 +8,7 @@
  * state keys a game's states are made from at its next load. C89. */
 
 /* (the core's files are libretro-common's streams: FILE, fread and fwrite are theirs) */
+#include <wchar.h>  /* before FILE is another name */
 #include <streams/file_stream_transforms.h>
 #include "Common/GPU/D3D12/psp_d3d12.h"
 

@@ -64,7 +64,7 @@ void LibretroHWRenderContext::ContextReset() {
 
 	if (!draw_) {
 		CreateDrawContext();
-		bool success = draw_->CreatePresets();
+		bool success = draw_create_presets(draw_);
 	} else {
 		// A context that was kept (Vulkan asks for cache_context): the backbuffers it has go
 		// before the new ones come, and what runs for them stops until then.
@@ -102,9 +102,9 @@ void LibretroHWRenderContext::ContextDestroy() {
 	}
 }
 
-void LibretroGraphicsContext::GotBackbuffer() { draw_->HandleEvent(Draw::Event::GOT_BACKBUFFER, g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight); }
+void LibretroGraphicsContext::GotBackbuffer() { draw_handle_event(draw_, DRAW_EVENT_GOT_BACKBUFFER, g_CoreParameter.pixelWidth, g_CoreParameter.pixelHeight, NULL, NULL); }
 
-void LibretroGraphicsContext::LostBackbuffer() { draw_->HandleEvent(Draw::Event::LOST_BACKBUFFER, -1, -1); }
+void LibretroGraphicsContext::LostBackbuffer() { draw_handle_event(draw_, DRAW_EVENT_LOST_BACKBUFFER, -1, -1, NULL, NULL); }
 
 LibretroGraphicsContext *LibretroGraphicsContext::CreateGraphicsContext() {
 	LibretroGraphicsContext *ctx;

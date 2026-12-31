@@ -363,7 +363,7 @@ const CommonCommandTableEntry commonCommandTable[] = {
 	{ GE_CMD_NOP_FF, 0 },
 };
 
-GPUCommonHW::GPUCommonHW(GraphicsContext *gfxCtx, Draw::DrawContext *draw) : GPUCommon(gfxCtx, draw) {
+GPUCommonHW::GPUCommonHW(GraphicsContext *gfxCtx, DrawContext *draw) : GPUCommon(gfxCtx, draw) {
 	memset(cmdInfo_, 0, sizeof(cmdInfo_));
 
 	// Convert the command table to a faster format, and check for dupes.
@@ -449,7 +449,7 @@ void GPUCommonHW::ContinueHostFrame() {
 	gstate_c_dirty(DIRTY_ALL);
 }
 
-void GPUCommonHW::DeviceRestore(Draw::DrawContext *draw) {
+void GPUCommonHW::DeviceRestore(DrawContext *draw) {
 	draw_ = draw;
 	displayResized_ = true;  // re-check display bounds.
 	renderResized_ = true;
@@ -581,48 +581,48 @@ std::string GPUCommonHW::ShaderCachePath(const char *extension) {
 
 u32 GPUCommonHW::CheckGPUFeatures() const {
 	u32 features = 0;
-	if (draw_->GetDeviceCaps().logicOpSupported) {
+	if (draw_->caps.logicOpSupported) {
 		features |= GPU_USE_LOGIC_OP;
 	}
-	if (draw_->GetDeviceCaps().anisoSupported && g_Config.iAnisotropyLevel > 0) {
+	if (draw_->caps.anisoSupported && g_Config.iAnisotropyLevel > 0) {
 		features |= GPU_USE_ANISOTROPY;
 	}
-	if (draw_->GetDeviceCaps().dualSourceBlend) {
-		if (!(draw_->GetBugs() & GPU_BUG_DUAL_SOURCE_BLENDING_BROKEN)) {
+	if (draw_->caps.dualSourceBlend) {
+		if (!(draw_->bugs & GPU_BUG_DUAL_SOURCE_BLENDING_BROKEN)) {
 			features |= GPU_USE_DUALSOURCE_BLEND;
 		}
 	}
-	if (draw_->GetDeviceCaps().blendMinMaxSupported) {
+	if (draw_->caps.blendMinMaxSupported) {
 		features |= GPU_USE_BLEND_MINMAX;
 	}
 
 	// The next three (clipDistance, cullDistance, depthClamp) are the critical features that let us correctly emulate PSP behavior without fallbacks.
 	// This is except for the case of clipped polygons still reaching outside the guardband, where we still need to software-clip if detected.
-	if (draw_->GetDeviceCaps().maxClipDistances >= 3) {
+	if (draw_->caps.maxClipDistances >= 3) {
 		features |= GPU_USE_CLIP_DISTANCE;
 	}
 
-	if (draw_->GetDeviceCaps().maxCullDistances >= 1) {
+	if (draw_->caps.maxCullDistances >= 1) {
 		features |= GPU_USE_CULL_DISTANCE;
 	}
 
-	if (draw_->GetDeviceCaps().fragmentShaderFullPrecisionFloat) {
+	if (draw_->caps.fragmentShaderFullPrecisionFloat) {
 		features |= GPU_USE_FULL_PRECISION_IN_FRAGMENT;
 	}
 
-	if (draw_->GetDeviceCaps().depthClampSupported) {
+	if (draw_->caps.depthClampSupported) {
 		features |= GPU_USE_DEPTH_CLAMP;
 	}
 
-	if (draw_->GetDeviceCaps().textureDepthSupported) {
+	if (draw_->caps.textureDepthSupported) {
 		features |= GPU_USE_DEPTH_TEXTURE;
 	}
 
-	if (draw_->GetDeviceCaps().samplerLodControl) {
+	if (draw_->caps.samplerLodControl) {
 		features |= GPU_USE_SAMPLER_LOD_CONTROL;
 	}
 
-	if (draw_->GetDeviceCaps().framebufferFetchSupported) {
+	if (draw_->caps.framebufferFetchSupported) {
 		features |= GPU_USE_FRAMEBUFFER_FETCH;
 		features |= GPU_USE_SHADER_BLENDING;   // doesn't matter if we are buffered or not here.
 	} else {
@@ -631,7 +631,7 @@ u32 GPUCommonHW::CheckGPUFeatures() const {
 		}
 	}
 
-	if (draw_->GetShaderLanguageDesc().bitwiseOps) {
+	if (draw_->shaderLanguageDesc.bitwiseOps) {
 		features |= GPU_USE_LIGHT_UBERSHADER;
 	}
 
@@ -639,7 +639,7 @@ u32 GPUCommonHW::CheckGPUFeatures() const {
 		features |= GPU_USE_CLEAR_RAM_HACK;
 	}
 
-	if (!psp_compat_flags()->DisableRangeCulling && !(draw_->GetBugs() & GPU_BUG_BROKEN_NAN_IN_CONDITIONAL)) {
+	if (!psp_compat_flags()->DisableRangeCulling && !(draw_->bugs & GPU_BUG_BROKEN_NAN_IN_CONDITIONAL)) {
 		features |= GPU_USE_VS_RANGE_CULLING;
 	}
 
@@ -655,7 +655,7 @@ u32 GPUCommonHW::CheckGPUFeatures() const {
 
 u32 GPUCommonHW::CheckGPUFeaturesLate(u32 features) const {
 	// If we already have a 16-bit depth buffer, we don't need to round.
-	bool prefer16 = draw_->GetDeviceCaps().preferredDepthBufferFormat == DATA_FORMAT_D16;
+	bool prefer16 = draw_->caps.preferredDepthBufferFormat == DATA_FORMAT_D16;
 	if (!prefer16) {
 		if (psp_compat_flags()->PixelDepthRounding) {
 			// Use fragment rounding on where available otherwise.
@@ -667,9 +667,9 @@ u32 GPUCommonHW::CheckGPUFeaturesLate(u32 features) const {
 	return features;
 }
 
-void GPUCommonHW::UpdateMSAALevel(Draw::DrawContext *draw) {
+void GPUCommonHW::UpdateMSAALevel(DrawContext *draw) {
 	int level = g_Config.iMultiSampleLevel;
-	if (draw && draw->GetDeviceCaps().multiSampleLevelsMask & (1 << level)) {
+	if (draw && draw->caps.multiSampleLevelsMask & (1 << level)) {
 		msaaLevel_ = level;
 	} else {
 		// Didn't support the configured level, so revert to 0.

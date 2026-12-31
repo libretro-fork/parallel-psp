@@ -32,7 +32,7 @@ class LinkedShader;
 
 class GPU_GLES : public GPUCommonHW {
 public:
-	GPU_GLES(GraphicsContext *gfxCtx, Draw::DrawContext *draw);
+	GPU_GLES(GraphicsContext *gfxCtx, DrawContext *draw);
 	~GPU_GLES();
 
 	// This gets called on startup and when we get back from settings.
@@ -40,7 +40,7 @@ public:
 
 
 	void DeviceLost() override;  // Only happens on Android. Drop all textures and shaders.
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 
 	void BeginHostFrame() override;
 	void EndHostFrame() override;

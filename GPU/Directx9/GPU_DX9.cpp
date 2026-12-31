@@ -34,11 +34,11 @@
 #include "GPU/Directx9/DrawEngineDX9.h"
 #include "GPU/Directx9/TextureCacheDX9.h"
 
-GPU_DX9::GPU_DX9(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
+GPU_DX9::GPU_DX9(GraphicsContext *gfxCtx, DrawContext *draw)
 	: GPUCommonHW(gfxCtx, draw),
 	  drawEngine_(draw) {
-	device_ = (LPDIRECT3DDEVICE9)draw->GetNativeObject(Draw::NativeObject::DEVICE);
-	deviceEx_ = (LPDIRECT3DDEVICE9EX)draw->GetNativeObject(Draw::NativeObject::DEVICE_EX);
+	device_ = (LPDIRECT3DDEVICE9)draw_native(draw, DRAW_NATIVE_DEVICE);
+	deviceEx_ = (LPDIRECT3DDEVICE9EX)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 
 	shaderManagerDX9_ = new ShaderManagerDX9(draw, device_);
 	framebufferManagerDX9_ = new FramebufferManagerDX9(draw);
@@ -98,9 +98,9 @@ void GPU_DX9::DeviceLost() {
 	GPUCommonHW::DeviceLost();
 }
 
-void GPU_DX9::DeviceRestore(Draw::DrawContext *draw) {
-	device_ = (LPDIRECT3DDEVICE9)draw->GetNativeObject(Draw::NativeObject::DEVICE);
-	deviceEx_ = (LPDIRECT3DDEVICE9EX)draw->GetNativeObject(Draw::NativeObject::DEVICE_EX);
+void GPU_DX9::DeviceRestore(DrawContext *draw) {
+	device_ = (LPDIRECT3DDEVICE9)draw_native(draw, DRAW_NATIVE_DEVICE);
+	deviceEx_ = (LPDIRECT3DDEVICE9EX)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 	GPUCommonHW::DeviceRestore(draw);
 }
 

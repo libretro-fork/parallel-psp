@@ -55,10 +55,10 @@ public:
 		if (!draw_) {
 			return;
 		}
-		delete draw_;
+		draw_destroy(draw_);
 		draw_ = nullptr;
 	}
-	Draw::DrawContext *GetDrawContext() override { return draw_; }
+	DrawContext *GetDrawContext() override { return draw_; }
 
 	static LibretroGraphicsContext *CreateGraphicsContext();
 
@@ -68,7 +68,7 @@ public:
 	static retro_video_refresh_t video_cb;
 
 protected:
-	Draw::DrawContext *draw_ = nullptr;
+	DrawContext *draw_ = nullptr;
 };
 
 class LibretroHWRenderContext : public LibretroGraphicsContext {

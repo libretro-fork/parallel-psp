@@ -46,7 +46,7 @@ static constexpr BindingType g_bindingTypes[] = {
 VulkanComputeShaderManager::VulkanComputeShaderManager(VulkanContext *vulkan) : vulkan_(vulkan), pipelines_(8) {}
 VulkanComputeShaderManager::~VulkanComputeShaderManager() {}
 
-void VulkanComputeShaderManager::InitDeviceObjects(Draw::DrawContext *draw) {
+void VulkanComputeShaderManager::InitDeviceObjects(DrawContext *draw) {
 	VkPipelineCacheCreateInfo pc{ VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
 	VkResult res = vkCreatePipelineCache(vulkan_->GetDevice(), &pc, nullptr, &pipelineCache_);
 

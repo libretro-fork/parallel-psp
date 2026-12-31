@@ -22,6 +22,6 @@
 #include "GPU/Common/PresentationCommon.h"
 #include "GPU/Directx9/FramebufferManagerDX9.h"
 
-FramebufferManagerDX9::FramebufferManagerDX9(Draw::DrawContext *draw)
+FramebufferManagerDX9::FramebufferManagerDX9(DrawContext *draw)
 	: FramebufferManagerCommon(draw) {
 }

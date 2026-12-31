@@ -19,6 +19,7 @@
 
 #include <vector>
 
+#include <wchar.h>  /* before FILE is another name */
 #include <streams/file_stream_transforms.h>
 
 #include "Common/Data/Collections/Hashmaps.h"
@@ -152,7 +153,7 @@ struct VertexDecoder;
 
 class ShaderManagerGLES : public ShaderManagerCommon {
 public:
-	ShaderManagerGLES(Draw::DrawContext *draw);
+	ShaderManagerGLES(DrawContext *draw);
 	~ShaderManagerGLES();
 
 	void ClearShaders() override;
@@ -163,7 +164,7 @@ public:
 	LinkedShader *ApplyFragmentShader(VShaderID VSID, Shader *vs, const ComputedPipelineState &pipelineState, ClipInfoFlags clipInfoFlags, bool pixelMapped);
 
 	void DeviceLost() override;
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 
 	int GetNumVertexShaders() const { return (int)vsCache_.size(); }
 	int GetNumFragmentShaders() const { return (int)fsCache_.size(); }

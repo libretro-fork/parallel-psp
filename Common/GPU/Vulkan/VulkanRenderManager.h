@@ -19,7 +19,7 @@
 #include "Common/GPU/Vulkan/VulkanQueueRunner.h"
 #include "Common/GPU/Vulkan/VulkanFramebuffer.h"
 #include "Common/GPU/Vulkan/VulkanDescSet.h"
-#include "Common/GPU/thin3d.h"
+#include "Common/GPU/thin3d_class.h"
 #include "Common/Thread/Thread.h"
 #include "Common/Thread/MpscQueue.h"
 #include "Common/Thread/ParkingLot.h"
@@ -73,9 +73,11 @@ struct BoundingRect {
 
 // All the data needed to create a graphics pipeline.
 // TODO: Compress this down greatly.
-class VKRGraphicsPipelineDesc : public Draw::RefCountedObject {
-public:
-	VKRGraphicsPipelineDesc() : Draw::RefCountedObject("VKRGraphicsPipelineDesc") {}
+struct VKRPipelineDescObject {
+	DrawObject object;
+};
+
+struct VKRGraphicsPipelineDesc : DrawClass<VKRGraphicsPipelineDesc, VKRPipelineDescObject> {
 
 	VkPipelineCache pipelineCache = VK_NULL_HANDLE;
 	VkPipelineColorBlendStateCreateInfo cbs{ VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
@@ -250,8 +252,9 @@ public:
 	void Present();
 	void CheckNothingPending();
 
-	void SetInvalidationCallback(InvalidationCallback callback) {
+	void SetInvalidationCallback(InvalidationCallback callback, void *user) {
 		invalidationCallback_ = callback;
+		invalidationUser_ = user;
 	}
 
 	// This starts a new step containing a render pass (unless it can be trivially merged into the previous one, which is pretty common).
@@ -277,7 +280,7 @@ public:
 	// get an array texture view.
 	VkImageView BindFramebufferAsTexture(VKRFramebuffer *fb, int binding, VkImageAspectFlags aspectBits, int layer);
 
-	bool CopyFramebufferToMemory(VKRFramebuffer *src, VkImageAspectFlags aspectBits, int x, int y, int w, int h, DataFormat destFormat, uint8_t *pixels, int pixelStride, Draw::ReadbackMode mode, const char *tag);
+	bool CopyFramebufferToMemory(VKRFramebuffer *src, VkImageAspectFlags aspectBits, int x, int y, int w, int h, DataFormat destFormat, uint8_t *pixels, int pixelStride, DrawReadback mode, const char *tag);
 	void CopyImageToMemorySync(VkImage image, int mipLevel, int x, int y, int w, int h, DataFormat destFormat, uint8_t *pixels, int pixelStride, const char *tag);
 
 	void CopyFramebuffer(VKRFramebuffer *src, VkRect2D srcRect, VKRFramebuffer *dst, VkOffset2D dstPos, VkImageAspectFlags aspectMask, const char *tag);
@@ -623,7 +626,8 @@ private:
 
 	VulkanBarrierBatch postInitBarrier_;
 
-	std::function<void(InvalidationCallbackFlags)> invalidationCallback_;
+	InvalidationCallback invalidationCallback_ = nullptr;
+	void *invalidationUser_ = nullptr;
 
 	uint64_t frameIdGen_ = 0;
 

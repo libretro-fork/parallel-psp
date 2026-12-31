@@ -15,7 +15,7 @@ class DrawEngineD3D12;
 // common plan; scaling in compute shaders is not carried over from Vulkan.
 class TextureCacheD3D12 : public TextureCacheCommon {
 public:
-	TextureCacheD3D12(Draw::DrawContext *draw, Draw2D *draw2D);
+	TextureCacheD3D12(DrawContext *draw, draw2d_t *draw2D);
 	~TextureCacheD3D12();
 
 	void SetFramebufferManager(FramebufferManagerD3D12 *fbManager);
@@ -23,7 +23,7 @@ public:
 
 	void ForgetLastTexture() override {}
 	void DeviceLost() override;
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 
 	// What the draw binds: the texture of the last apply, a framebuffer's included.
 	void GetHandles(pd3d12_texture_t **texture, unsigned *sampler) const {
@@ -36,7 +36,7 @@ protected:
 	void BindTexture(TexCacheEntry *entry) override;
 	void Unbind() override;
 	void ReleaseTexture(TexCacheEntry *entry, bool delete_them) override;
-	void BindAsClutTexture(Draw::Texture *tex, bool smooth) override;
+	void BindAsClutTexture(DrawTexture *tex, bool smooth) override;
 	void ApplySamplerByKey(const SamplerCacheKey &key) override;
 	void BoundFramebufferTexture() override;
 	void BuildTexture(TexCacheEntry *const entry) override;

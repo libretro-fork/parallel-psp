@@ -33,5 +33,5 @@ public:
 	virtual void NotifyEmuThreadExit() {}
 
 	// TODO: Store in a protected variable?
-	virtual Draw::DrawContext *GetDrawContext() = 0;
+	virtual DrawContext *GetDrawContext() = 0;
 };

@@ -1,125 +1,82 @@
-// Copyright (c) 2012- PPSSPP Project.
-
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
-
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 #pragma once
 
-#include <vector>
+/* Draws the picture into what goes to the frontend */
 
+#include "Common/GPU/thin3d.h"
 #include "GPU/Common/DisplayRect.h"
-#include "Common/Common.h"
-#include "Common/GPU/Shader.h"
 
-namespace Draw {
-class Buffer;
-class DrawContext;
-class Framebuffer;
-class Pipeline;
-class SamplerState;
-class ShaderModule;
-class Texture;
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Of presentation_prepare(), as bits. It filters without PRESENT_NEAREST. */
+enum {
+	PRESENT_NEAREST = 1,
+	PRESENT_RB_SWIZZLE = 2,
+	PRESENT_FLIPPED = 4,   /* Y goes up in the backbuffer. */
+	PRESENT_PILLARBOX = 8  /* narrower, for the stretch of Darkstalkers */
+};
+
+typedef struct presentation_vertex {
+	float x;
+	float y;
+	float z;
+	float u;
+	float v;
+	u32 rgba;
+} presentation_vertex_t;
+
+typedef struct presentation {
+	DrawContext *draw;
+	DrawPipeline *pipeline;
+	DrawPipeline *pipeline_rb;
+	DrawSampler *nearest;
+	DrawSampler *linear;
+
+	/* One of them, or none: then it is blank. */
+	DrawTexture *texture;
+	DrawFramebuffer *framebuffer;
+
+	presentation_vertex_t vertices[4];
+	int flags;
+	int width;   /* of the output */
+	int height;
+	bool presented;  /* in this frame */
+} presentation_t;
+
+/* draw is NULL when the device is lost: everything goes. */
+void presentation_set_device(presentation_t *p, DrawContext *draw);
+
+/* One of these is to be called for each frame. */
+void presentation_source_blank(presentation_t *p);
+void presentation_source_texture(presentation_t *p, DrawTexture *texture);
+void presentation_source_framebuffer(presentation_t *p, DrawFramebuffer *framebuffer);
+
+/* The part of the source that is shown */
+void presentation_prepare(presentation_t *p, int flags, float u0, float v0, float u1, float v1);
+/* To the target that is bound */
+void presentation_copy_to_output(presentation_t *p);
+
+/* What the settings ask for */
+void presentation_render_size(int *width, int *height, int *scale);
+
+#ifdef __cplusplus
 }
-
-class TextureCacheCommon;
-
-enum class OutputFlags {
-	DEFAULT = 0,
-	LINEAR = 0x0000,
-	NEAREST = 0x0001,
-	RB_SWIZZLE = 0x0002,
-	BACKBUFFER_FLIPPED = 0x0004,  // Viewport/scissor coordinates are y-flipped.
-	PILLARBOX = 0x0010,           // Squeeze the image horizontally. Used for the DarkStalkers hack.
-};
-ENUM_CLASS_BITOPS(OutputFlags);
-
-class PresentationCommon {
-public:
-	PresentationCommon(const PresentationCommon &) = delete;
-	PresentationCommon &operator=(const PresentationCommon &) = delete;
-	PresentationCommon(Draw::DrawContext *draw);
-	~PresentationCommon();
-
-	void UpdateDisplaySize(int w, int h) {
-		pixelWidth_ = w;
-		pixelHeight_ = h;
-	}
-
-	// NOTE: Should be un-rotated width/height.
-	void UpdateRenderSize(int rw, int rh) {
-		renderWidth_ = rw;
-		renderHeight_ = rh;
-	}
-	void BeginFrame() {
-		presentedThisFrame_ = false;
-	}
-	bool PresentedThisFrame() const {
-		return presentedThisFrame_;
-	}
-	void NotifyPresent() {
-		// Something else did the present, skipping PresentationCommon.
-		// If you haven't called BindFramebufferAsRenderTarget, you must not set this.
-		presentedThisFrame_ = true;
-	}
-
-	void DeviceLost();
-	void DeviceRestore(Draw::DrawContext *draw);
-
-	// One of these must be called every frame.
-	void SourceBlank();
-	bool HasSource() const {
-		return srcTexture_ || srcFramebuffer_;
-	}
-	void SourceTexture(Draw::Texture *texture, int bufferWidth, int bufferHeight);
-	void SourceFramebuffer(Draw::Framebuffer *fb, int bufferWidth, int bufferHeight);
-
-	void PrepareOutput(OutputFlags flags, float u0, float v0, float u1, float v1);
-	void CopyToOutput();
-
-	void CalculateRenderResolution(int *width, int *height, int *scaleFactor) const;
-
-protected:
-	void CreateDeviceObjects();
-	void DestroyDeviceObjects();
-
-	void BindSource(int binding);
-
-	Draw::Pipeline *CreatePipeline(std::vector<Draw::ShaderModule *> shaders, const UniformBufferDesc *uniformDesc) const;
-
-	Draw::DrawContext *draw_;
-	Draw::Pipeline *texColor_ = nullptr;
-	Draw::Pipeline *texColorRBSwizzle_ = nullptr;
-	Draw::SamplerState *samplerNearest_ = nullptr;
-	Draw::SamplerState *samplerLinear_ = nullptr;
-	Draw::Buffer *vdata_ = nullptr;
-	// What vdata_ holds, so an unchanged layout is not uploaded again.
-	uint8_t vdataContents_[96];
-	bool vdataValid_ = false;
-
-	Draw::Texture *srcTexture_ = nullptr;
-	Draw::Framebuffer *srcFramebuffer_ = nullptr;
-	int srcWidth_ = 0;
-	int srcHeight_ = 0;
-
-	int pixelWidth_ = 0;
-	int pixelHeight_ = 0;
-	int renderWidth_ = 0;
-	int renderHeight_ = 0;
-
-	bool presentedThisFrame_ = false;
-
-	FRect rc_;
-	OutputFlags outputFlags_ = OutputFlags::DEFAULT;
-};
+#endif

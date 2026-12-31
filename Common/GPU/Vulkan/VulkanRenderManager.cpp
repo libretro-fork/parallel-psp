@@ -1024,11 +1024,11 @@ void VulkanRenderManager::BindFramebufferAsRenderTarget(VKRFramebuffer *fb, VKRR
 	}
 
 	if (invalidationCallback_) {
-		invalidationCallback_(InvalidationCallbackFlags::RENDER_PASS_STATE);
+		invalidationCallback_(invalidationUser_, INVALIDATE_RENDER_PASS_STATE);
 	}
 }
 
-bool VulkanRenderManager::CopyFramebufferToMemory(VKRFramebuffer *src, VkImageAspectFlags aspectBits, int x, int y, int w, int h, DataFormat destFormat, uint8_t *pixels, int pixelStride, Draw::ReadbackMode mode, const char *tag) {
+bool VulkanRenderManager::CopyFramebufferToMemory(VKRFramebuffer *src, VkImageAspectFlags aspectBits, int x, int y, int w, int h, DataFormat destFormat, uint8_t *pixels, int pixelStride, DrawReadback mode, const char *tag) {
 	_dbg_assert_(insideFrame_);
 
 	for (int i = (int)steps_.size() - 1; i >= 0; i--) {
@@ -1045,7 +1045,7 @@ bool VulkanRenderManager::CopyFramebufferToMemory(VKRFramebuffer *src, VkImageAs
 	step->readback.src = src;
 	step->readback.srcRect.offset = { x, y };
 	step->readback.srcRect.extent = { (uint32_t)w, (uint32_t)h };
-	const bool delayed = mode == Draw::ReadbackMode::OLD_DATA_OK;
+	const bool delayed = mode == DRAW_READBACK_OLD_DATA_OK;
 	step->readback.delayed = delayed;
 	ReadbackKey key{src, w, h, x, y, aspectBits, 0};
 	CachedReadback *readback = queueRunner_.PrepareReadback(frameData_[vulkan_->GetCurFrame()], key, delayed);
@@ -1529,7 +1529,7 @@ void VulkanRenderManager::FlushSync() {
 	_dbg_assert_(!curRenderStep_);
 
 	if (invalidationCallback_) {
-		invalidationCallback_(InvalidationCallbackFlags::COMMAND_BUFFER_STATE);
+		invalidationCallback_(invalidationUser_, INVALIDATE_COMMAND_BUFFER_STATE);
 	}
 
 	int curFrame = vulkan_->GetCurFrame();

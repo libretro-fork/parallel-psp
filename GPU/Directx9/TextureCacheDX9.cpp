@@ -69,11 +69,11 @@ static const D3DVERTEXELEMENT9 g_FramebufferVertexElements[] = {
 	D3DDECL_END()
 };
 
-TextureCacheDX9::TextureCacheDX9(Draw::DrawContext *draw, Draw2D *draw2D)
+TextureCacheDX9::TextureCacheDX9(DrawContext *draw, draw2d_t *draw2D)
 	: TextureCacheCommon(draw, draw2D) {
 	lastBoundTexture = INVALID_TEX;
-	device_ = (LPDIRECT3DDEVICE9)draw->GetNativeObject(Draw::NativeObject::DEVICE);
-	deviceEx_ = (LPDIRECT3DDEVICE9EX)draw->GetNativeObject(Draw::NativeObject::DEVICE_EX);
+	device_ = (LPDIRECT3DDEVICE9)draw_native(draw, DRAW_NATIVE_DEVICE);
+	deviceEx_ = (LPDIRECT3DDEVICE9EX)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 }
 
 TextureCacheDX9::~TextureCacheDX9() {
@@ -148,7 +148,7 @@ void TextureCacheDX9::ApplySamplerByKey(const SamplerCacheKey &key) {
 		dxstate.texMaxMipLevel.set(key.minLevel / 256);
 	}
 
-	const bool clamp = draw_->GetDeviceCaps().repeatNeedsPowerOfTwo && gstate_c.textureIsFramebuffer && gstate_c.needShaderTexClamp;  // the shader repeats it
+	const bool clamp = draw_->caps.repeatNeedsPowerOfTwo && gstate_c.textureIsFramebuffer && gstate_c.needShaderTexClamp;  // the shader repeats it
 	dxstate.texAddressU.set(key.sClamp || clamp ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
 	dxstate.texAddressV.set(key.tClamp || clamp ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
 }
@@ -183,8 +183,8 @@ void TextureCacheDX9::Unbind() {
 	ForgetLastTexture();
 }
 
-void TextureCacheDX9::BindAsClutTexture(Draw::Texture *tex, bool smooth) {
-	LPDIRECT3DBASETEXTURE9 clutTexture = (LPDIRECT3DBASETEXTURE9)draw_->GetNativeObject(Draw::NativeObject::TEXTURE_VIEW, tex);
+void TextureCacheDX9::BindAsClutTexture(DrawTexture *tex, bool smooth) {
+	LPDIRECT3DBASETEXTURE9 clutTexture = (LPDIRECT3DBASETEXTURE9)draw_native_of(draw_, DRAW_NATIVE_TEXTURE_VIEW, tex);
 	device_->SetTexture(1, clutTexture);
 	device_->SetSamplerState(1, D3DSAMP_MINFILTER, smooth ? D3DTEXF_LINEAR : D3DTEXF_POINT);
 	device_->SetSamplerState(1, D3DSAMP_MAGFILTER, smooth ? D3DTEXF_LINEAR : D3DTEXF_POINT);
@@ -330,10 +330,10 @@ void TextureCacheDX9::DeviceLost() {
 	draw_ = nullptr;
 }
 
-void TextureCacheDX9::DeviceRestore(Draw::DrawContext *draw) {
+void TextureCacheDX9::DeviceRestore(DrawContext *draw) {
 	draw_ = draw;
-	device_ = (LPDIRECT3DDEVICE9)draw->GetNativeObject(Draw::NativeObject::DEVICE);
-	deviceEx_ = (LPDIRECT3DDEVICE9EX)draw->GetNativeObject(Draw::NativeObject::DEVICE_EX);
+	device_ = (LPDIRECT3DDEVICE9)draw_native(draw, DRAW_NATIVE_DEVICE);
+	deviceEx_ = (LPDIRECT3DDEVICE9EX)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 	InitDeviceObjects();
 	ForgetLastTexture();
 }

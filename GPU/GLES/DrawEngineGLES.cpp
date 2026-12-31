@@ -48,8 +48,8 @@ enum {
 	TRANSFORMED_VERTEX_BUFFER_SIZE = VERTEX_BUFFER_MAX * sizeof(TransformedVertex)
 };
 
-DrawEngineGLES::DrawEngineGLES(Draw::DrawContext *draw) : inputLayoutMap_(16), draw_(draw) {
-	render_ = (GLRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+DrawEngineGLES::DrawEngineGLES(DrawContext *draw) : inputLayoutMap_(16), draw_(draw) {
+	render_ = (GLRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
 
 	decOptions_.expand8BitNormalsToFloat = false;
 
@@ -66,9 +66,9 @@ void DrawEngineGLES::DeviceLost() {
 	render_ = nullptr;
 }
 
-void DrawEngineGLES::DeviceRestore(Draw::DrawContext *draw) {
+void DrawEngineGLES::DeviceRestore(DrawContext *draw) {
 	draw_ = draw;
-	render_ = (GLRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+	render_ = (GLRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
 	InitDeviceObjects();
 }
 
@@ -94,7 +94,7 @@ void DrawEngineGLES::DestroyDeviceObjects() {
 	if (!draw_) {
 		return;
 	}
-	draw_->SetInvalidationCallback(InvalidationCallback());
+	draw_set_invalidation_callback(draw_, nullptr, nullptr);
 	invalidationCallbackInstalled_ = false;
 
 	// Beware: this could be called twice in a row, sometimes.
@@ -127,7 +127,7 @@ void DrawEngineGLES::ClearInputLayoutMap() {
 void DrawEngineGLES::BeginFrame() {
 	DrawEngineCommon::BeginFrame();
 	if (!invalidationCallbackInstalled_) {
-		draw_->SetInvalidationCallback(std::bind(&DrawEngineGLES::Invalidate, this, std::placeholders::_1));
+		draw_set_invalidation_callback(draw_, [](void *user, int flags) { ((DrawEngineGLES *)user)->Invalidate(flags); }, this);
 		invalidationCallbackInstalled_ = true;
 	}
 
@@ -206,8 +206,8 @@ GLRInputLayout *DrawEngineGLES::SetupDecFmtForDraw(const DecVtxFormat &decFmt) {
 
 // A new render step means we need to flush any dynamic state. Really, any state that is reset in
 // GLQueueRunner::PerformRenderPass.
-void DrawEngineGLES::Invalidate(InvalidationCallbackFlags flags) {
-	if (flags & InvalidationCallbackFlags::RENDER_PASS_STATE) {
+void DrawEngineGLES::Invalidate(int flags) {
+	if (flags & INVALIDATE_RENDER_PASS_STATE) {
 		// Dirty everything that has dynamic state that will need re-recording.
 		gstate_c_dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_BLEND_STATE | DIRTY_RASTER_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 	}

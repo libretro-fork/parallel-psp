@@ -34,12 +34,12 @@ void LibretroD3D9Context::CreateDrawContext() {
 	iface_.device->GetCreationParameters(&params);
 	pD3Ddevice9 = iface_.device;
 	pD3DdeviceEx9 = deviceEx_;
-	draw_ = Draw::T3DCreateDX9Context(d3d_, d3dEx_, params.AdapterOrdinal, iface_.device, deviceEx_);
+	draw_ = T3DCreateDX9Context(d3d_, d3dEx_, params.AdapterOrdinal, iface_.device, deviceEx_);
 }
 
 void LibretroD3D9Context::LockGPU() {
 	if (live_ && iface_.lock_context(iface_.handle) && draw_) {
-		draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
+		draw_invalidate(draw_);
 		dxstate.Restore();
 	}
 }
@@ -68,7 +68,7 @@ void LibretroD3D9Context::ContextReset() {
 	live_ = true;
 	LockGPU();
 	CreateDrawContext();
-	if (!draw_ || !draw_->CreatePresets()) {
+	if (!draw_ || !draw_create_presets(draw_)) {
 		ERROR_LOG(Log::G3D, "Unable to create D3D9 drawing context");
 		UnlockGPU();
 		ContextDestroy();
@@ -107,7 +107,7 @@ bool LibretroD3D9Context::MakeSlot(Slot &slot, unsigned width, unsigned height) 
 
 void LibretroD3D9Context::LostBackbuffer() {
 	if (draw_ && boundSlot_ >= 0) {
-		draw_->HandleEvent(Draw::Event::LOST_BACKBUFFER, -1, -1);
+		draw_handle_event(draw_, DRAW_EVENT_LOST_BACKBUFFER, -1, -1, NULL, NULL);
 	}
 	boundSlot_ = -1;
 }
@@ -172,7 +172,7 @@ void LibretroD3D9Context::FrameBegin() {
 		return;
 	}
 	if (boundSlot_ != (int)index) {
-		draw_->HandleEvent(Draw::Event::GOT_BACKBUFFER, width, height, slot.color, slot.depth);
+		draw_handle_event(draw_, DRAW_EVENT_GOT_BACKBUFFER, width, height, slot.color, slot.depth);
 		boundSlot_ = (int)index;
 	}
 	scene_ = SUCCEEDED(iface_.device->BeginScene());
@@ -186,7 +186,7 @@ void LibretroD3D9Context::SwapBuffers() {
 			scene_ = false;
 			if (boundSlot_ == frameSlot_) {
 				iface_.set_texture(iface_.handle, slots_[frameSlot_].texture);
-				draw_->HandleEvent(Draw::Event::PRESENTED, 0, 0);
+				draw_handle_event(draw_, DRAW_EVENT_PRESENTED, 0, 0, NULL, NULL);
 				presented = true;
 			}
 		}

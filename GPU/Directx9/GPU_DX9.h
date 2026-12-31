@@ -33,13 +33,13 @@ class FramebufferManagerDX9;
 
 class GPU_DX9 : public GPUCommonHW {
 public:
-	GPU_DX9(GraphicsContext *gfxCtx, Draw::DrawContext *draw);
+	GPU_DX9(GraphicsContext *gfxCtx, DrawContext *draw);
 	void FinishInitOnMainThread() override;
 
 	u32 CheckGPUFeatures() const override;
 
 	void DeviceLost() override;
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 
 	void ReapplyGfxState() override;
 

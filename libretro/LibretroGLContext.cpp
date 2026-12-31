@@ -23,8 +23,8 @@ void LibretroGLContext::CreateDrawContext() {
 #endif
 
     CheckGLExtensions();
-    draw_ = Draw::T3DCreateGLContext();
-    renderManager_ = (GLRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+    draw_ = T3DCreateGLContext();
+    renderManager_ = (GLRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
     renderManager_->SetInflightFrames(g_Config.iInflightFrames);
 }
 

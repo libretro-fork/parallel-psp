@@ -101,7 +101,7 @@ set(GPU_SOURCES
 	${GPUArch}
 	${GPU_IMPLS}
 	${GPU_NEON}
-	Common/Draw2D.cpp
+	Common/Draw2D.c
 	Common/Draw2D.h
 	Common/DepthBufferCommon.cpp
 	Common/BoundingBox.c
@@ -117,7 +117,7 @@ set(GPU_SOURCES
 	Common/DepthRaster.h
 	Common/TextureShaderInfo.c
 	Common/TextureShaderInfo.h
-	Common/TextureShaderCommon.cpp
+	Common/TextureShaderCommon.c
 	Common/TextureShaderCommon.h
 	Common/DepalettizeShaderCommon.c
 	Common/DepalettizeShaderCommon.h
@@ -131,7 +131,7 @@ set(GPU_SOURCES
 	Common/GPUStateUtils.h
 	Common/DrawEngineCommon.cpp
 	Common/DrawEngineCommon.h
-	Common/PresentationCommon.cpp
+	Common/PresentationCommon.c
 	Common/PresentationCommon.h
 	Common/ShaderId.c
 	Common/ShaderId.h

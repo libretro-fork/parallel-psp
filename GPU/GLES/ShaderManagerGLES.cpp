@@ -450,9 +450,9 @@ void LinkedShader::UpdateUniforms(VShaderID vsid, const ShaderLanguageDesc &shad
 
 static constexpr size_t CODE_BUFFER_SIZE = 32768;
 
-ShaderManagerGLES::ShaderManagerGLES(Draw::DrawContext *draw)
+ShaderManagerGLES::ShaderManagerGLES(DrawContext *draw)
 	  : ShaderManagerCommon(draw), fsCache_(16), vsCache_(16) {
-	render_ = (GLRenderManager *)draw->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+	render_ = (GLRenderManager *)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER);
 	codeBuffer_ = new char[CODE_BUFFER_SIZE];
 	lastFSID_ = SHADER_ID_INVALID;
 	lastVSID_ = SHADER_ID_INVALID;
@@ -492,8 +492,8 @@ void ShaderManagerGLES::DeviceLost() {
 	draw_ = nullptr;
 }
 
-void ShaderManagerGLES::DeviceRestore(Draw::DrawContext *draw) {
-	render_ = (GLRenderManager *)draw->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+void ShaderManagerGLES::DeviceRestore(DrawContext *draw) {
+	render_ = (GLRenderManager *)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER);
 	draw_ = draw;
 }
 
@@ -502,7 +502,7 @@ void ShaderManagerGLES::DeviceRestore(Draw::DrawContext *draw) {
 Shader *ShaderManagerGLES::CompileFragmentShader(FShaderID FSID) {
 	uint64_t uniformMask;
 	uint32_t flags;
-	const char *error = GenerateFragmentShader(FSID, codeBuffer_, &draw_->GetShaderLanguageDesc(), draw_->GetBugs(), &uniformMask, &flags, false);
+	const char *error = GenerateFragmentShader(FSID, codeBuffer_, &draw_->shaderLanguageDesc, draw_->bugs, &uniformMask, &flags, false);
 	if (error) {
 		ERROR_LOG(Log::G3D, "FS shader gen error: %s (GLES: %016llx)", error, (unsigned long long)FSID);
 		return nullptr;
@@ -520,7 +520,7 @@ Shader *ShaderManagerGLES::CompileVertexShader(VShaderID VSID) {
 	uint32_t attrMask;
 	uint64_t uniformMask;
 	uint32_t flags;
-	const char *error = GenerateVertexShader(VSID, codeBuffer_, &draw_->GetShaderLanguageDesc(), draw_->GetBugs(), &attrMask, &uniformMask, &flags, false);
+	const char *error = GenerateVertexShader(VSID, codeBuffer_, &draw_->shaderLanguageDesc, draw_->bugs, &attrMask, &uniformMask, &flags, false);
 	if (error) {
 		ERROR_LOG(Log::G3D, "VS shader gen error: %s (GLES: %016llx)", error, (unsigned long long)VSID);
 		return nullptr;
@@ -587,13 +587,13 @@ LinkedShader *ShaderManagerGLES::ApplyFragmentShader(VShaderID VSID, Shader *vs,
 	if (gstate_c_is_dirty(DIRTY_FRAGMENTSHADER_STATE)) {
 		lastShader_ = nullptr;
 		gstate_c_clean(DIRTY_FRAGMENTSHADER_STATE);
-		FSID = ComputeFragmentShaderID(&pipelineState, draw_->GetBugs(), clipInfoFlags);
+		FSID = ComputeFragmentShaderID(&pipelineState, draw_->bugs, clipInfoFlags);
 	} else {
 		FSID = lastFSID_;
 	}
 
 	if (lastShader_ && lastVShaderSame_ && FSID == lastFSID_) {
-		lastShader_->UpdateUniforms(VSID, draw_->GetShaderLanguageDesc(), pixelMapped);
+		lastShader_->UpdateUniforms(VSID, draw_->shaderLanguageDesc, pixelMapped);
 		return lastShader_;
 	}
 
@@ -645,7 +645,7 @@ LinkedShader *ShaderManagerGLES::ApplyFragmentShader(VShaderID VSID, Shader *vs,
 	} else {
 		ls->use(VSID);
 	}
-	ls->UpdateUniforms(VSID, draw_->GetShaderLanguageDesc(), pixelMapped);
+	ls->UpdateUniforms(VSID, draw_->shaderLanguageDesc, pixelMapped);
 
 	lastShader_ = ls;
 	return ls;

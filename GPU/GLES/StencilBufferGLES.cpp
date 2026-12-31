@@ -62,11 +62,8 @@ void main() {
 }
 )";
 
-Draw::Pipeline *CreateReadbackPipeline(Draw::DrawContext *draw, const char *tag, const UniformBufferDesc *ubDesc, const char *fs, const char *fsTag, const char *vs, const char *vsTag);
-
 // Well, this is not depth, but it's depth/stencil related.
-bool FramebufferManagerGLES::ReadbackStencilbuffer(Draw::Framebuffer *fbo, int x, int y, int w, int h, uint8_t *pixels, int pixelsStride, Draw::ReadbackMode mode) {
-	using namespace Draw;
+bool FramebufferManagerGLES::ReadbackStencilbuffer(DrawFramebuffer *fbo, int x, int y, int w, int h, uint8_t *pixels, int pixelsStride, DrawReadback mode) {
 
 	if (!fbo) {
 		ERROR_LOG_ONCE(vfbfbozero, Log::sceGe, "ReadbackStencilbufferSync: bad fbo");
@@ -75,7 +72,7 @@ bool FramebufferManagerGLES::ReadbackStencilbuffer(Draw::Framebuffer *fbo, int x
 
 	const bool useColorPath = gl_extensions.IsGLES;
 	if (!useColorPath) {
-		return draw_->CopyFramebufferToMemory(fbo, Aspect::STENCIL_BIT, x, y, w, h, DATA_FORMAT_S8, pixels, pixelsStride, ReadbackMode::BLOCK, "ReadbackStencilbufferSync");
+		return draw_read_framebuffer(draw_, fbo, DRAW_ASPECT_STENCIL, x, y, w, h, DATA_FORMAT_S8, pixels, pixelsStride, DRAW_READBACK_BLOCK, "ReadbackStencilbufferSync");
 	}
 
 	// Unsupported below GLES 3.1 or without ARB_stencil_texturing.
@@ -92,31 +89,25 @@ bool FramebufferManagerGLES::ReadbackStencilbuffer(Draw::Framebuffer *fbo, int x
 	}
 
 	if (!stencilReadbackPipeline_) {
-		stencilReadbackPipeline_ = CreateReadbackPipeline(draw_, "stencil_dl", nullptr, stencil_dl_fs, "stencil_dl_fs", stencil_vs, "stencil_vs");
-		stencilReadbackSampler_ = draw_->CreateSamplerState({});
+		stencilReadbackPipeline_ = draw_create_fullscreen_pipeline(draw_, "stencil_dl", stencil_vs, stencil_dl_fs, nullptr, nullptr, 0xF);
+		stencilReadbackSampler_ = draw_create_simple_sampler(draw_, DRAW_FILTER_NEAREST);
 	}
 
-	auto *blitFBO = GetTempFBO(TempFBO::Z_COPY, fbo->Width(), fbo->Height());
-	draw_->BindFramebufferAsRenderTarget(blitFBO, { RPAction::DONT_CARE, RPAction::DONT_CARE, RPAction::DONT_CARE }, "ReadbackStencilbufferSync");
-	Draw::Viewport viewport = { 0.0f, 0.0f, (float)fbo->Width(), (float)fbo->Height(), 0.0f, 1.0f };
-	draw_->SetViewport(viewport);
+	auto *blitFBO = GetTempFBO(TempFBO::Z_COPY, fbo->width, fbo->height);
+	draw_bind_target(draw_, blitFBO, DRAW_LOAD_DONT_CARE, DRAW_LOAD_DONT_CARE, DRAW_LOAD_DONT_CARE, "ReadbackStencilbufferSync");
+	DrawViewport viewport = { 0.0f, 0.0f, (float)fbo->width, (float)fbo->height, 0.0f, 1.0f };
+	draw_set_viewport(draw_, &viewport);
 
-	draw_->BindFramebufferAsTexture(fbo, TEX_SLOT_PSP_TEXTURE, Aspect::STENCIL_BIT, 0);
-	draw_->BindSamplerStates(TEX_SLOT_PSP_TEXTURE, 1, &stencilReadbackSampler_);
+	draw_bind_framebuffer_texture(draw_, fbo, TEX_SLOT_PSP_TEXTURE, DRAW_ASPECT_STENCIL, 0);
+	draw_bind_sampler(draw_, TEX_SLOT_PSP_TEXTURE, stencilReadbackSampler_);
 
 	// We must bind the program after starting the render pass.
-	draw_->SetScissorRect(x, y, w, h);
-	draw_->BindPipeline(stencilReadbackPipeline_);
+	draw_set_scissor(draw_, x, y, w, h);
+	draw_bind_pipeline(draw_, stencilReadbackPipeline_);
 
-	// Fullscreen triangle coordinates.
-	static constexpr float positions[6] = {
-		0.0, 0.0,
-		1.0, 0.0,
-		0.0, 1.0,
-	};
-	draw_->DrawUP(positions, 3);
+	draw_fullscreen(draw_);
 
-	draw_->CopyFramebufferToMemory(blitFBO, Aspect::COLOR_BIT, x, y, w, h, DATA_FORMAT_R8G8B8A8_UNORM, convBuf_, w, mode, "ReadbackStencilbufferSync");
+	draw_read_framebuffer(draw_, blitFBO, DRAW_ASPECT_COLOR, x, y, w, h, DATA_FORMAT_R8G8B8A8_UNORM, convBuf_, w, mode, "ReadbackStencilbufferSync");
 
 	textureCache_->ForgetLastTexture();
 

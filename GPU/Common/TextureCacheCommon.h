@@ -18,8 +18,9 @@
 #pragma once
 
 #include <map>
-#include <vector>
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "Common/CommonTypes.h"
 #include "Common/Data/Collections/NodePool.h"
@@ -35,7 +36,6 @@
 #include "GPU/Common/ImageCommon.h"
 #include "GPU/GPUDefinitions.h"
 
-class Draw2D;
 
 enum FramebufferNotification {
 	NOTIFY_FB_CREATED,
@@ -60,10 +60,8 @@ enum class TexDecodeFlags {
 };
 ENUM_CLASS_BITOPS(TexDecodeFlags);
 
-namespace Draw {
-class DrawContext;
-class Texture;
-}
+struct DrawContext;
+struct DrawTexture;
 
 // Used by D3D11 and Vulkan, could be used by modern GL
 struct SamplerCacheKey {
@@ -350,7 +348,7 @@ class TextureCacheCommon {
 public:
 	TextureCacheCommon(const TextureCacheCommon &) = delete;
 	TextureCacheCommon &operator=(const TextureCacheCommon &) = delete;
-	TextureCacheCommon(Draw::DrawContext *draw, Draw2D *draw2D);
+	TextureCacheCommon(DrawContext *draw, draw2d_t *draw2D);
 	virtual ~TextureCacheCommon();
 
 	void LoadClut(u32 clutAddr, u32 loadBytes);
@@ -381,7 +379,7 @@ public:
 	virtual void StartFrame();
 
 	virtual void DeviceLost();
-	virtual void DeviceRestore(Draw::DrawContext *draw);
+	virtual void DeviceRestore(DrawContext *draw);
 
 	// Accessors for the debugger.
 	virtual void *GetNativeTextureView(const TexCacheEntry *entry, bool flat) const = 0;
@@ -411,7 +409,7 @@ protected:
 
 	virtual void UpdateCurrentClut(GEPaletteFormat clutFormat, u32 clutBase, bool clutIndexIsSimple);  // only overridden in GLES
 
-	virtual void BindAsClutTexture(Draw::Texture *tex, bool smooth) {}
+	virtual void BindAsClutTexture(DrawTexture *tex, bool smooth) {}
 
 	TextureAlpha DecodeTextureLevel(u8 *out, int outPitch, GETextureFormat format, GEPaletteFormat clutformat, uint32_t texaddr, int level, int bufw, TexDecodeFlags flags);
 	static void UnswizzleFromMem(u32 *dest, u32 destPitch, const u8 *texptr, u32 bufw, u32 height, u32 bytesPerPixel);
@@ -447,14 +445,14 @@ protected:
 
 	static TextureAlpha CheckCLUTAlpha(const uint8_t *pixelData, GEPaletteFormat clutFmt, int w);
 
-	Draw::DrawContext *draw_;
-	Draw2D *draw2D_;
+	DrawContext *draw_;
+	draw2d_t *draw2D_;
 
 	texture_replacer_t *replacer_;
 	texture_scaler_t scaler_{};
 	FramebufferManagerCommon *framebufferManager_;
-	TextureShaderCache textureShaderCache_;
-	ClutTextureCache clutTextureCache_;
+	depal_shaders_t depalShaders_{};
+	clut_cache_t clutTextureCache_{};
 	ShaderManagerCommon *shaderManager_;
 
 	bool clearCacheNextFrame_ = false;
@@ -491,8 +489,8 @@ protected:
 	CLUTProperties clutProperties_;
 
 	// Facilities for GPU depal of static textures.
-	Draw::Framebuffer *dynamicClutTemp_ = nullptr;
-	Draw::Framebuffer *dynamicClutFbo_ = nullptr;
+	DrawFramebuffer *dynamicClutTemp_ = nullptr;
+	DrawFramebuffer *dynamicClutFbo_ = nullptr;
 
 	int standardScaleFactor_ = 0;
 	int shaderScaleFactor_ = 0;

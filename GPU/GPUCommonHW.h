@@ -11,7 +11,7 @@ class StringWriter;
 // Things that are irrelevant for SoftGPU should live here.
 class GPUCommonHW : public GPUCommon {
 public:
-	GPUCommonHW(GraphicsContext *gfxCtx, Draw::DrawContext *draw);
+	GPUCommonHW(GraphicsContext *gfxCtx, DrawContext *draw);
 	~GPUCommonHW() override;
 
 	// This can fail, and if so no render pass is active.
@@ -22,7 +22,7 @@ public:
 	std::vector<DrawnFramebuffer> GetDrawnFramebuffers() const override;
 	void SetLostFramebuffers(const std::vector<DrawnFramebuffer> &lost) override;
 	void DeviceLost() override;
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 	void ContinueHostFrame() override;
 
 	u32 CheckGPUFeatures() const override;
@@ -91,7 +91,7 @@ protected:
 	void ClearCacheNextFrame() override;
 
 	// Needs to be called on GPU thread, not reporting thread.
-	void UpdateMSAALevel(Draw::DrawContext *draw) override;
+	void UpdateMSAALevel(DrawContext *draw) override;
 
 	void CheckDisplayResized() override;
 	void CheckRenderResized() override;

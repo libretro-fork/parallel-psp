@@ -137,15 +137,6 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 				}
 				break;
 			}
-			case GLRInitStepType::TEXTURE_SUBIMAGE:
-			{
-				if (step.texture_subimage.allocType == GLRAllocType::ALIGNED) {
-					FreeAlignedMemory(step.texture_subimage.data);
-				} else if (step.texture_subimage.allocType == GLRAllocType::NEW) {
-					delete[] step.texture_subimage.data;
-				}
-				break;
-			}
 			case GLRInitStepType::CREATE_PROGRAM:
 			{
 				WARN_LOG(Log::G3D, "CREATE_PROGRAM found with skipGLCalls, not good");
@@ -383,25 +374,6 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool skipGLC
 			}
 			break;
 		}
-		case GLRInitStepType::TEXTURE_SUBIMAGE:
-		{
-			GLRTexture *tex = step.texture_subimage.texture;
-			if (boundTexture != tex->texture) {
-				glBindTexture(tex->target, tex->texture);
-				boundTexture = tex->texture;
-			}
-			const gl_format_t gl = gl_format_of(step.texture_subimage.format);
-			glTexSubImage2D(tex->target, step.texture_subimage.level,
-				step.texture_subimage.x, step.texture_subimage.y,
-				step.texture_subimage.width, step.texture_subimage.height,
-				gl.format, gl.type, step.texture_subimage.data);
-			if (step.texture_subimage.allocType == GLRAllocType::ALIGNED) {
-				FreeAlignedMemory(step.texture_subimage.data);
-			} else if (step.texture_subimage.allocType == GLRAllocType::NEW) {
-				delete[] step.texture_subimage.data;
-			}
-			break;
-		}
 		case GLRInitStepType::TEXTURE_FINALIZE:
 		{
 			GLRTexture *tex = step.texture_finalize.texture;
@@ -611,15 +583,6 @@ void GLQueueRunner::RunSteps(const std::vector<GLRStep *> &steps, GLFrameData &f
 			case GLRStepType::RENDER:
 				for (const auto &c : step.commands) {
 					switch (c.cmd) {
-					case GLRRenderCommand::TEXTURE_SUBIMAGE:
-						if (c.texture_subimage.data) {
-							if (c.texture_subimage.allocType == GLRAllocType::ALIGNED) {
-								FreeAlignedMemory(c.texture_subimage.data);
-							} else if (c.texture_subimage.allocType == GLRAllocType::NEW) {
-								delete[] c.texture_subimage.data;
-							}
-						}
-						break;
 					default:
 						break;
 					}
@@ -1211,29 +1174,6 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 			}
 			break;
 		}
-		case GLRRenderCommand::TEXTURE_SUBIMAGE:
-		{
-			GLint slot = c.texture_subimage.slot;
-			if (slot != activeSlot) {
-				glActiveTexture(GL_TEXTURE0 + slot);
-				activeSlot = slot;
-			}
-			// TODO: Need bind?
-			GLRTexture *tex = c.texture_subimage.texture;
-			if (!c.texture_subimage.data) {
-				ERROR_LOG(Log::G3D, "Texture subimage without data");
-				break;
-			}
-			// For things to show in RenderDoc, need to split into glTexImage2D(..., nullptr) and glTexSubImage.
-			const gl_format_t gl = gl_format_of(c.texture_subimage.format);
-			glTexSubImage2D(tex->target, c.texture_subimage.level, c.texture_subimage.x, c.texture_subimage.y, c.texture_subimage.width, c.texture_subimage.height, gl.format, gl.type, c.texture_subimage.data);
-			if (c.texture_subimage.allocType == GLRAllocType::ALIGNED) {
-				FreeAlignedMemory(c.texture_subimage.data);
-			} else if (c.texture_subimage.allocType == GLRAllocType::NEW) {
-				delete[] c.texture_subimage.data;
-			}
-			break;
-		}
 		case GLRRenderCommand::RASTER:
 			if (c.raster.cullEnable) {
 				if (!cullEnabled) {
@@ -1381,7 +1321,6 @@ void GLQueueRunner::PerformCopy(const GLRStep &step) {
 }
 
 void GLQueueRunner::PerformReadback(const GLRStep &pass) {
-	using namespace Draw;
 
 	GLRFramebuffer *fb = pass.readback.src;
 

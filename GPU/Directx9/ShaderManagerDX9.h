@@ -43,7 +43,7 @@ struct VSShader {
 
 class ShaderManagerDX9 : public ShaderManagerCommon {
 public:
-	ShaderManagerDX9(Draw::DrawContext *draw, LPDIRECT3DDEVICE9 device);
+	ShaderManagerDX9(DrawContext *draw, LPDIRECT3DDEVICE9 device);
 	~ShaderManagerDX9();
 
 	void ClearShaders() override;
@@ -54,7 +54,7 @@ public:
 	int GetNumFragmentShaders() const { return (int)fsCache_.size(); }
 
 	void DeviceLost() override { Clear(); draw_ = nullptr; device_ = nullptr; }
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 
 private:
 	void PSUpdateUniforms(u64 dirtyUniforms);

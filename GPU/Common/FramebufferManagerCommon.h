@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <string>
 #include <vector>
 #include <unordered_map>
 
@@ -58,9 +59,7 @@ enum {
 	FB_BUFFERED_MODE = 1,
 };
 
-namespace Draw {
-	class Framebuffer;
-}
+struct DrawFramebuffer;
 
 class VulkanFBO;
 
@@ -95,7 +94,7 @@ struct VirtualFramebuffer {
 	// NOTE: CANNOT be changed after creation anymore!
 	GEBufferFormat fb_format;
 
-	Draw::Framebuffer *fbo;
+	DrawFramebuffer *fbo;
 
 	// width/height: The detected size of the current framebuffer, in original PSP pixels.
 	u16 width;
@@ -282,18 +281,16 @@ struct BlockTransferRect {
 	}
 };
 
-namespace Draw {
-class DrawContext;
-}
+struct DrawContext;
 
 struct DrawPixelsEntry {
-	Draw::Texture *tex;
+	DrawTexture *tex;
 	uint64_t contentsHash;
 	int frameNumber;
 };
 
 class DrawEngineCommon;
-class PresentationCommon;
+struct presentation;
 class ShaderManagerCommon;
 class TextureCacheCommon;
 
@@ -301,7 +298,7 @@ class FramebufferManagerCommon {
 public:
 	FramebufferManagerCommon(const FramebufferManagerCommon &) = delete;
 	FramebufferManagerCommon &operator=(const FramebufferManagerCommon &) = delete;
-	FramebufferManagerCommon(Draw::DrawContext *draw);
+	FramebufferManagerCommon(DrawContext *draw);
 	virtual ~FramebufferManagerCommon();
 
 	void SetTextureCache(TextureCacheCommon *tc) {
@@ -356,7 +353,7 @@ public:
 	bool NotifyFramebufferCopy(u32 src, u32 dest, int size, GPUCopyFlag flags, u32 skipDrawReason);
 	void PerformWriteFormattedFromMemory(u32 addr, int size, int width, GEBufferFormat fmt);
 	void UpdateFromMemory(u32 addr, int size);
-	bool WriteVideoTexture(u32 address, int stride, int width, int height, Draw::Texture *texture);
+	bool WriteVideoTexture(u32 address, int stride, int width, int height, DrawTexture *texture);
 	void EnsureVideoCpuCurrent(VirtualFramebuffer *vfb);
 	static bool MaterializeVideo(void *owner);
 	void ApplyClearToMemory(int x1, int y1, int x2, int y2, u32 clearColor);
@@ -377,7 +374,7 @@ public:
 	void NotifyBlockTransferAfter(u32 dstBasePtr, int dstStride, int dstX, int dstY, u32 srcBasePtr, int srcStride, int srcX, int srcY, int w, int h, int bpp, u32 skipDrawReason);
 
 	bool BindFramebufferAsColorTexture(int stage, VirtualFramebuffer *framebuffer, int flags, int layer);
-	void ReadFramebufferToMemory(VirtualFramebuffer *vfb, int x, int y, int w, int h, RasterChannel channel, Draw::ReadbackMode mode, const char *tag = "FramebufferMemoryRead");
+	void ReadFramebufferToMemory(VirtualFramebuffer *vfb, int x, int y, int w, int h, RasterChannel channel, DrawReadback mode, const char *tag = "FramebufferMemoryRead");
 
 	void DownloadFramebufferForClut(u32 fb_address, u32 loadBytes);
 	bool DrawFramebufferToOutput(const u8 *srcPixels, int srcStride, GEBufferFormat srcPixelFormat);
@@ -452,9 +449,9 @@ public:
 	virtual void DestroyAllFBOs();
 
 	virtual void DeviceLost();
-	virtual void DeviceRestore(Draw::DrawContext *draw);
+	virtual void DeviceRestore(DrawContext *draw);
 
-	Draw::Framebuffer *GetTempFBO(TempFBO reason, u16 w, u16 h);
+	DrawFramebuffer *GetTempFBO(TempFBO reason, u16 w, u16 h);
 
 	// Debug features
 
@@ -462,7 +459,7 @@ public:
 		return vfbs_;
 	}
 
-	Draw2D *GetDraw2D() {
+	draw2d_t *GetDraw2D() {
 		return &draw2D_;
 	}
 
@@ -471,19 +468,17 @@ public:
 	// Returns the resolved framebuffer.
 	VirtualFramebuffer *ResolveFramebufferColorToFormat(VirtualFramebuffer *vfb, GEBufferFormat newFormat);
 
-	Draw2DPipeline *Get2DPipeline(Draw2DShader shader);
-	void Make2DPipelines();
 
 	// If from==to, returns a copy pipeline.
-	Draw2DPipeline *GetReinterpretPipeline(GEBufferFormat from, GEBufferFormat to, float *scaleFactorX);
+	const Draw2DPipeline *GetReinterpretPipeline(GEBufferFormat from, GEBufferFormat to, float *scaleFactorX) { return draw2d_reinterpret_pipeline(&draw2D_, from, to, scaleFactorX); }
 
 	// Public to be used from the texture cache's depal shenanigans.
 	void BlitUsingRaster(
-		Draw::Framebuffer *src, float srcX1, float srcY1, float srcX2, float srcY2,
-		Draw::Framebuffer *dest, float destX1, float destY1, float destX2, float destY2,
+		DrawFramebuffer *src, float srcX1, float srcY1, float srcX2, float srcY2,
+		DrawFramebuffer *dest, float destX1, float destY1, float destX2, float destY2,
 		bool linearFilter,
 		int scaleFactor,  // usually unused, except for swizzle...
-		Draw2DPipeline *pipeline, const char *tag);
+		const Draw2DPipeline *pipeline, const char *tag);
 
 	void ReleasePipelines();
 
@@ -498,12 +493,12 @@ public:
 	bool PresentedThisFrame() const;
 
 protected:
-	virtual void ReadbackFramebuffer(VirtualFramebuffer *vfb, int x, int y, int w, int h, RasterChannel channel, Draw::ReadbackMode mode, const char *tag = "FramebufferMemoryRead");
+	virtual void ReadbackFramebuffer(VirtualFramebuffer *vfb, int x, int y, int w, int h, RasterChannel channel, DrawReadback mode, const char *tag = "FramebufferMemoryRead");
 	// Used for when a shader is required, such as GLES.
-	virtual bool ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x, int y, int w, int h, uint16_t *pixels, int pixelsStride, int destW, int destH, Draw::ReadbackMode mode);
-	virtual bool ReadbackStencilbuffer(Draw::Framebuffer *fbo, int x, int y, int w, int h, uint8_t *pixels, int pixelsStride, Draw::ReadbackMode mode);
+	virtual bool ReadbackDepthbuffer(DrawFramebuffer *fbo, int x, int y, int w, int h, uint16_t *pixels, int pixelsStride, int destW, int destH, DrawReadback mode);
+	virtual bool ReadbackStencilbuffer(DrawFramebuffer *fbo, int x, int y, int w, int h, uint8_t *pixels, int pixelsStride, DrawReadback mode);
 	void SetViewport2D(int x, int y, int w, int h);
-	Draw::Texture *MakePixelTexture(const u8 *srcPixels, GEBufferFormat srcPixelFormat, int srcStride, int width, int height);
+	DrawTexture *MakePixelTexture(const u8 *srcPixels, GEBufferFormat srcPixelFormat, int srcStride, int width, int height);
 	void DrawActiveTexture(float x, float y, float w, float h, float destW, float destH, float u0, float v0, float u1, float v1, int flags);
 
 	void CopyToColorFromOverlappingFramebuffers(VirtualFramebuffer *dest);
@@ -560,9 +555,9 @@ protected:
 
 	static int GetSkipGPUReadbackMode();
 
-	PresentationCommon *presentation_ = nullptr;
+	struct presentation *presentation_ = nullptr;
 
-	Draw::DrawContext *draw_ = nullptr;
+	DrawContext *draw_ = nullptr;
 
 	TextureCacheCommon *textureCache_ = nullptr;
 	ShaderManagerCommon *shaderManager_ = nullptr;
@@ -586,7 +581,7 @@ protected:
 
 	VirtualFramebuffer *currentRenderVfb_ = nullptr;
 
-	Draw::Framebuffer *currentFramebufferCopy_ = nullptr;
+	DrawFramebuffer *currentFramebufferCopy_ = nullptr;
 
 	// The range of PSP memory that may contain FBOs.  So we can skip iterating.
 	u32 framebufColorRangeEnd_ = 0;
@@ -611,13 +606,13 @@ protected:
 	int bloomHack_ = 0;
 
 	struct TempFBOInfo {
-		Draw::Framebuffer *fbo;
+		DrawFramebuffer *fbo;
 		int last_frame_used;
 	};
 
 	std::unordered_map<u64, TempFBOInfo> tempFBOs_;
 
-	std::vector<Draw::Framebuffer *> fbosToDelete_;
+	std::vector<DrawFramebuffer *> fbosToDelete_;
 
 	// Aggressively delete unused FBOs to save gpu memory.
 	enum {
@@ -628,28 +623,21 @@ protected:
 	// Thin3D stuff for reinterpreting image data between the various 16-bit color formats.
 	// Safe, not optimal - there might be input attachment tricks, etc, but we can't use them
 	// since we don't want N different implementations.
-	Draw2DPipeline *reinterpretFromTo_[4][4]{};
 
 	// Common implementation of stencil buffer upload. Also not 100% optimal, but not performance
 	// critical either.
-	Draw::Pipeline *stencilWritePipeline_ = nullptr;
-	Draw::SamplerState *stencilWriteSampler_ = nullptr;
+	DrawPipeline *stencilWritePipeline_ = nullptr;
+	DrawSampler *stencilWriteSampler_ = nullptr;
 
 	// Used on GLES where we can't directly readback depth or stencil, but here for simplicity.
-	Draw::Pipeline *stencilReadbackPipeline_ = nullptr;
-	Draw::SamplerState *stencilReadbackSampler_ = nullptr;
-	Draw::Pipeline *depthReadbackPipeline_ = nullptr;
-	Draw::SamplerState *depthReadbackSampler_ = nullptr;
+	DrawPipeline *stencilReadbackPipeline_ = nullptr;
+	DrawSampler *stencilReadbackSampler_ = nullptr;
+	DrawPipeline *depthReadbackPipeline_ = nullptr;
+	DrawSampler *depthReadbackSampler_ = nullptr;
 
 	// Draw2D pipelines
-	Draw2DPipeline *draw2DPipelineCopyColor_ = nullptr;
-	Draw2DPipeline *draw2DPipelineColorRect2Lin_ = nullptr;
-	Draw2DPipeline *draw2DPipelineCopyDepth_ = nullptr;
-	Draw2DPipeline *draw2DPipelineEncodeDepth_ = nullptr;
-	Draw2DPipeline *draw2DPipeline565ToDepth_ = nullptr;
-	Draw2DPipeline *draw2DPipeline565ToDepthDeswizzle_ = nullptr;
 
-	Draw2D draw2D_;
+	draw2d_t draw2D_{};
 	// The fragment shaders are "owned" by the pipelines since they're 1:1.
 
 	// Depth readback helper state

@@ -25,11 +25,11 @@
 #include "GPU/D3D12/FramebufferManagerD3D12.h"
 #include "GPU/D3D12/TextureCacheD3D12.h"
 
-GPU_D3D12::GPU_D3D12(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
+GPU_D3D12::GPU_D3D12(GraphicsContext *gfxCtx, DrawContext *draw)
 	: GPUCommonHW(gfxCtx, draw), drawEngine_(draw) {
 	gstate_c_set_use_flags(CheckGPUFeatures());
 
-	pd3d12_t *device = (pd3d12_t *)draw->GetNativeObject(Draw::NativeObject::DEVICE_EX);
+	pd3d12_t *device = (pd3d12_t *)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 	shaderManagerD3D12_ = new ShaderManagerD3D12(draw);
 	pipelineManager_ = new PipelineManagerD3D12(device);
 	framebufferManagerD3D12_ = new FramebufferManagerD3D12(draw);
@@ -85,10 +85,10 @@ void GPU_D3D12::LoadCache(const std::string &filename) {
 	FILE *f = fopen(filename.c_str(), "rb");
 	if (!f)
 		return;
-	pd3d12_t *device = (pd3d12_t *)draw_->GetNativeObject(Draw::NativeObject::DEVICE_EX);
+	pd3d12_t *device = (pd3d12_t *)draw_native(draw_, DRAW_NATIVE_DEVICE_EX);
 	// In the order of D3D12ShaderBank.h's layout names.
 	pd3d12_layout_t *layouts[2] = {
-		(pd3d12_layout_t *)draw_->GetNativeObject(Draw::NativeObject::THIN3D_PIPELINE_LAYOUT),
+		(pd3d12_layout_t *)draw_native(draw_, DRAW_NATIVE_THIN3D_PIPELINE_LAYOUT),
 		drawEngine_.GetLayout(),
 	};
 	int made = pd3d12_game_cache_load(device, f, layouts, 2);
@@ -107,7 +107,7 @@ void GPU_D3D12::SaveCache(const std::string &filename) {
 	FILE *f = fopen(filename.c_str(), "wb");
 	if (!f)
 		return;
-	pd3d12_t *device = (pd3d12_t *)draw_->GetNativeObject(Draw::NativeObject::DEVICE_EX);
+	pd3d12_t *device = (pd3d12_t *)draw_native(draw_, DRAW_NATIVE_DEVICE_EX);
 	if (!pd3d12_game_cache_save(device, f))
 		ERROR_LOG(Log::G3D, PD3D12_NAME ": the pipeline cache could not be written");
 	fclose(f);
@@ -115,10 +115,10 @@ void GPU_D3D12::SaveCache(const std::string &filename) {
 
 u32 GPU_D3D12::CheckGPUFeatures() const {
 	uint32_t features = GPUCommonHW::CheckGPUFeatures();
-	uint32_t fmt4444 = draw_->GetDataFormatSupport(DATA_FORMAT_A4R4G4B4_UNORM_PACK16);
-	uint32_t fmt1555 = draw_->GetDataFormatSupport(DATA_FORMAT_A1R5G5B5_UNORM_PACK16);
-	uint32_t fmt565 = draw_->GetDataFormatSupport(DATA_FORMAT_R5G6B5_UNORM_PACK16);
-	if ((fmt4444 & Draw::FMT_TEXTURE) && (fmt565 & Draw::FMT_TEXTURE) && (fmt1555 & Draw::FMT_TEXTURE))
+	uint32_t fmt4444 = draw_format_support(draw_, DATA_FORMAT_A4R4G4B4_UNORM_PACK16);
+	uint32_t fmt1555 = draw_format_support(draw_, DATA_FORMAT_A1R5G5B5_UNORM_PACK16);
+	uint32_t fmt565 = draw_format_support(draw_, DATA_FORMAT_R5G6B5_UNORM_PACK16);
+	if ((fmt4444 & FMT_TEXTURE) && (fmt565 & FMT_TEXTURE) && (fmt1555 & FMT_TEXTURE))
 		features |= GPU_USE_16BIT_FORMATS;
 	return CheckGPUFeaturesLate(features);
 }
@@ -161,9 +161,9 @@ void GPU_D3D12::DeviceLost() {
 	GPUCommonHW::DeviceLost();
 }
 
-void GPU_D3D12::DeviceRestore(Draw::DrawContext *draw) {
+void GPU_D3D12::DeviceRestore(DrawContext *draw) {
 	GPUCommonHW::DeviceRestore(draw);
-	pipelineManager_->DeviceRestore((pd3d12_t *)draw->GetNativeObject(Draw::NativeObject::DEVICE_EX));
+	pipelineManager_->DeviceRestore((pd3d12_t *)draw_native(draw, DRAW_NATIVE_DEVICE_EX));
 	if (!shaderCachePath_.empty())
 		LoadCache(shaderCachePath_);
 }

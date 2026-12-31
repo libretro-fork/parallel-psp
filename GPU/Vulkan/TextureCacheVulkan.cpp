@@ -200,7 +200,7 @@ static void DestroyVulkanTexture(VulkanTexture *tex) {
 	delete tex;
 }
 
-TextureCacheVulkan::TextureCacheVulkan(Draw::DrawContext *draw, Draw2D *draw2D, VulkanContext *vulkan)
+TextureCacheVulkan::TextureCacheVulkan(DrawContext *draw, draw2d_t *draw2D, VulkanContext *vulkan)
 	: TextureCacheCommon(draw, draw2D),
 		computeShaderManager_(vulkan),
 		samplerCache_(vulkan) {
@@ -218,7 +218,7 @@ void TextureCacheVulkan::SetFramebufferManager(FramebufferManagerVulkan *fbManag
 void TextureCacheVulkan::DeviceLost() {
 	TextureCacheCommon::DeviceLost();
 	
-	VulkanContext *vulkan = draw_ ? (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT) : nullptr;
+	VulkanContext *vulkan = draw_ ? (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT) : nullptr;
 
 	if (recycled_.Asked() > 0)
 		INFO_LOG(Log::G3D, "%d textures built, %d of them into the image of a dropped one", recycled_.Asked(), recycled_.Taken());
@@ -237,10 +237,10 @@ void TextureCacheVulkan::DeviceLost() {
 	Unbind();
 }
 
-void TextureCacheVulkan::DeviceRestore(Draw::DrawContext *draw) {
+void TextureCacheVulkan::DeviceRestore(DrawContext *draw) {
 	TextureCacheCommon::DeviceRestore(draw);
 
-	VulkanContext *vulkan = (VulkanContext *)draw->GetNativeObject(Draw::NativeObject::CONTEXT);
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
 	samplerCache_.DeviceRestore(vulkan);
 
 	VkSamplerCreateInfo samp{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
@@ -361,7 +361,7 @@ void TextureCacheVulkan::CompileScalingShader() {
 		return;
 	}
 
-	VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT);
 
 	if (!g_Config.bTexHardwareScaling || g_Config.sTextureShaderName != textureShader_) {
 		const bool hadScalingShaders = HasScalingShader();
@@ -621,8 +621,8 @@ void TextureCacheVulkan::Unbind() {
 	curSampler_ = VK_NULL_HANDLE;
 }
 
-void TextureCacheVulkan::BindAsClutTexture(Draw::Texture *tex, bool smooth) {
-	VkImageView clutTexture = (VkImageView)draw_->GetNativeObject(Draw::NativeObject::TEXTURE_VIEW, tex);
+void TextureCacheVulkan::BindAsClutTexture(DrawTexture *tex, bool smooth) {
+	VkImageView clutTexture = (VkImageView)draw_native_of(draw_, DRAW_NATIVE_TEXTURE_VIEW, tex);
 	drawEngine_->SetDepalTexture(clutTexture, smooth);
 }
 
@@ -651,7 +651,7 @@ static VkFormat ToVulkanFormat(DataFormat fmt) {
 }
 
 void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
-	VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
+	VulkanContext *vulkan = (VulkanContext *)draw_native(draw_, DRAW_NATIVE_CONTEXT);
 
 	BuildTexturePlan plan;
 	plan.hardwareScaling = g_Config.bTexHardwareScaling && HasScalingShader();
@@ -702,7 +702,7 @@ void TextureCacheVulkan::BuildTexture(TexCacheEntry *const entry) {
 	}
 
 	bool computeUpload = false;
-	VkCommandBuffer cmdInit = (VkCommandBuffer)draw_->GetNativeObject(Draw::NativeObject::INIT_COMMANDBUFFER);
+	VkCommandBuffer cmdInit = (VkCommandBuffer)draw_native(draw_, DRAW_NATIVE_INIT_COMMANDBUFFER);
 
 	RecycleTexture(entry->vkTex);
 	entry->vkTex = nullptr;
@@ -987,7 +987,7 @@ void TextureCacheVulkan::LoadVulkanTextureLevel(TexCacheEntry &entry, uint8_t *w
 }
 
 void TextureCacheVulkan::BoundFramebufferTexture() {
-	imageView_ = (VkImageView)draw_->GetNativeObject(Draw::NativeObject::BOUND_TEXTURE0_IMAGEVIEW);
+	imageView_ = (VkImageView)draw_native(draw_, DRAW_NATIVE_BOUND_TEXTURE0_IMAGEVIEW);
 }
 
 void *TextureCacheVulkan::GetNativeTextureView(const TexCacheEntry *entry, bool flat) const {

@@ -31,13 +31,13 @@
 #include "GPU/D3D11/TextureCacheD3D11.h"
 #include "GPU/D3D11/D3D11Util.h"
 
-GPU_D3D11::GPU_D3D11(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
+GPU_D3D11::GPU_D3D11(GraphicsContext *gfxCtx, DrawContext *draw)
 	: GPUCommonHW(gfxCtx, draw), drawEngine_(draw,
-	(ID3D11Device *)draw->GetNativeObject(Draw::NativeObject::DEVICE),
-	(ID3D11DeviceContext *)draw->GetNativeObject(Draw::NativeObject::CONTEXT)) {
-	device_ = (ID3D11Device *)draw->GetNativeObject(Draw::NativeObject::DEVICE);
-	context_ = (ID3D11DeviceContext *)draw->GetNativeObject(Draw::NativeObject::CONTEXT);
-	D3D_FEATURE_LEVEL featureLevel = (D3D_FEATURE_LEVEL)draw->GetNativeObject(Draw::NativeObject::FEATURE_LEVEL);
+	(ID3D11Device *)draw_native(draw, DRAW_NATIVE_DEVICE),
+	(ID3D11DeviceContext *)draw_native(draw, DRAW_NATIVE_CONTEXT)) {
+	device_ = (ID3D11Device *)draw_native(draw, DRAW_NATIVE_DEVICE);
+	context_ = (ID3D11DeviceContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
+	D3D_FEATURE_LEVEL featureLevel = (D3D_FEATURE_LEVEL)draw_native(draw, DRAW_NATIVE_FEATURE_LEVEL);
 
 	shaderManagerD3D11_ = new ShaderManagerD3D11(draw, device_, context_, featureLevel);
 	framebufferManagerD3D11_ = new FramebufferManagerD3D11(draw);
@@ -77,7 +77,7 @@ GPU_D3D11::GPU_D3D11(GraphicsContext *gfxCtx, Draw::DrawContext *draw)
 GPU_D3D11::~GPU_D3D11() {}
 
 void GPU_D3D11::DeviceLost() {
-	draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
+	draw_invalidate(draw_);
 	// Simply drop all caches and textures.
 	// FBOs appear to survive? Or no?
 	shaderManager_->ClearShaders();
@@ -86,10 +86,10 @@ void GPU_D3D11::DeviceLost() {
 	GPUCommonHW::DeviceLost();
 }
 
-void GPU_D3D11::DeviceRestore(Draw::DrawContext *draw) {
+void GPU_D3D11::DeviceRestore(DrawContext *draw) {
 	// The restored context can be a new device, so don't keep the old pointers.
-	device_ = (ID3D11Device *)draw->GetNativeObject(Draw::NativeObject::DEVICE);
-	context_ = (ID3D11DeviceContext *)draw->GetNativeObject(Draw::NativeObject::CONTEXT);
+	device_ = (ID3D11Device *)draw_native(draw, DRAW_NATIVE_DEVICE);
+	context_ = (ID3D11DeviceContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
 	GPUCommonHW::DeviceRestore(draw);
 }
 

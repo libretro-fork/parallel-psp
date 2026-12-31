@@ -34,9 +34,9 @@
 #include "GPU/Common/TextureShaderCommon.h"
 #include "GPU/Common/DrawEngineCommon.h"
 
-TextureCacheGLES::TextureCacheGLES(Draw::DrawContext *draw, Draw2D *draw2D)
+TextureCacheGLES::TextureCacheGLES(DrawContext *draw, draw2d_t *draw2D)
 	: TextureCacheCommon(draw, draw2D) {
-	render_ = (GLRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+	render_ = (GLRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
 }
 
 TextureCacheGLES::~TextureCacheGLES() {
@@ -204,8 +204,8 @@ void TextureCacheGLES::Unbind() {
 	ForgetLastTexture();
 }
 
-void TextureCacheGLES::BindAsClutTexture(Draw::Texture *tex, bool smooth) {
-	GLRTexture *glrTex = (GLRTexture *)draw_->GetNativeObject(Draw::NativeObject::TEXTURE_VIEW, tex);
+void TextureCacheGLES::BindAsClutTexture(DrawTexture *tex, bool smooth) {
+	GLRTexture *glrTex = (GLRTexture *)draw_native_of(draw_, DRAW_NATIVE_TEXTURE_VIEW, tex);
 	render_->BindTexture(TEX_SLOT_CLUT, glrTex);
 	render_->SetTextureSampler(TEX_SLOT_CLUT, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE, smooth ? GL_LINEAR : GL_NEAREST, smooth ? GL_LINEAR : GL_NEAREST, 0.0f);
 }
@@ -244,7 +244,7 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 		}
 		entry->textureName = kept ? kept : render_->CreateTexture(GL_TEXTURE_2D, tw, th, 1, plan.levelsToCreate);
 	} else {
-		_dbg_assert_(draw_->GetDeviceCaps().texture3DSupported);
+		_dbg_assert_(draw_->caps.texture3DSupported);
 		entry->textureName = render_->CreateTexture(GL_TEXTURE_3D, tw, th, plan.depth, 1);
 		// Set this together with creating the texture - it has to match the target of the object we
 		// just created even if we bail out below, or the shader gets generated with a 2D sampler
@@ -255,7 +255,7 @@ void TextureCacheGLES::BuildTexture(TexCacheEntry *const entry) {
 	// Apply some additional compatibility checks.
 	if (plan.levelsToLoad > 1) {
 		// Avoid PowerVR driver bug
-		if (plan.w > 1 && plan.h > 1 && !(plan.h > plan.w && (draw_->GetBugs() & GPU_BUG_PVR_GENMIPMAP_HEIGHT_GREATER))) {  // Really! only seems to fail if height > width
+		if (plan.w > 1 && plan.h > 1 && !(plan.h > plan.w && (draw_->bugs & GPU_BUG_PVR_GENMIPMAP_HEIGHT_GREATER))) {  // Really! only seems to fail if height > width
 			// It's ok to generate mipmaps beyond the loaded levels.
 		} else {
 			plan.levelsToCreate = plan.levelsToLoad;
@@ -403,9 +403,9 @@ void TextureCacheGLES::DeviceLost() {
 	render_ = nullptr;
 }
 
-void TextureCacheGLES::DeviceRestore(Draw::DrawContext *draw) {
+void TextureCacheGLES::DeviceRestore(DrawContext *draw) {
 	TextureCacheCommon::DeviceRestore(draw);
-	render_ = (GLRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+	render_ = (GLRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
 }
 
 void *TextureCacheGLES::GetNativeTextureView(const TexCacheEntry *entry, bool flat) const {

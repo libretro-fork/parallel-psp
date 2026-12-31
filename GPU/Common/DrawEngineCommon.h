@@ -36,9 +36,7 @@
 
 struct VertexDecoder;
 struct tu_frame;
-namespace Draw {
-class Framebuffer;
-}
+struct DrawFramebuffer;
 
 enum {
 	VERTEX_BUFFER_MAX = 65536,
@@ -76,7 +74,7 @@ public:
 	}
 
 	virtual void DeviceLost() = 0;
-	virtual void DeviceRestore(Draw::DrawContext *draw) = 0;
+	virtual void DeviceRestore(DrawContext *draw) = 0;
 
 	// Dispatches the queued-up draws.
 	virtual void Flush() = 0;
@@ -118,7 +116,7 @@ public:
 	virtual void NotifyConfigChanged();
 
 	// The temporal upscaler's motion vector pass, for the frame displayed from fbo.
-	virtual void DrawMotionVectors(Draw::Framebuffer *fbo, const struct tu_frame &frame) {}
+	virtual void DrawMotionVectors(DrawFramebuffer *fbo, const struct tu_frame &frame) {}
 
 	int GetNumDrawCalls() const {
 		return numDrawVerts_;

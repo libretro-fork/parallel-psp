@@ -18,14 +18,14 @@ class TextureCacheD3D12;
 // 2D passes and presentation through thin3d on the same core.
 class GPU_D3D12 : public GPUCommonHW {
 public:
-	GPU_D3D12(GraphicsContext *gfxCtx, Draw::DrawContext *draw);
+	GPU_D3D12(GraphicsContext *gfxCtx, DrawContext *draw);
 	~GPU_D3D12();
 
 	u32 CheckGPUFeatures() const override;
 	void BeginHostFrame() override;
 	void EndHostFrame() override;
 	void DeviceLost() override;
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 
 protected:
 	void FinishDeferred() override;

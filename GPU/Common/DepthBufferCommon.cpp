@@ -44,46 +44,7 @@ static bool SupportsDepthTexturing() {
 	return gl_extensions.ARB_texture_float;
 }
 
-Draw::Pipeline *CreateReadbackPipeline(Draw::DrawContext *draw, const char *tag, const UniformBufferDesc *ubDesc, const char *fs, const char *fsTag, const char *vs, const char *vsTag) {
-	using namespace Draw;
-
-	const ShaderLanguageDesc &shaderLanguageDesc = draw->GetShaderLanguageDesc();
-
-	ShaderModule *readbackFs = draw->CreateShaderModule(SHADER_STAGE_FRAGMENT, shaderLanguageDesc.shaderLanguage, (const uint8_t *)fs, strlen(fs), fsTag);
-	ShaderModule *readbackVs = draw->CreateShaderModule(SHADER_STAGE_VERTEX, shaderLanguageDesc.shaderLanguage, (const uint8_t *)vs, strlen(vs), vsTag);
-
-	static const InputLayoutDesc desc = {
-		8,
-		{
-			{ SEM_POSITION, DATA_FORMAT_R32G32_FLOAT, 0 },
-		},
-	};
-	InputLayout *inputLayout = draw->CreateInputLayout(desc);
-
-	BlendState *blendOff = draw->CreateBlendState({ false, 0xF });
-	DepthStencilState *stencilIgnore = draw->CreateDepthStencilState({});
-	RasterState *rasterNoCull = draw->CreateRasterState({});
-
-	PipelineDesc readbackDesc{
-		Primitive::TRIANGLE_LIST,
-		{ readbackVs, readbackFs },
-		inputLayout, stencilIgnore, blendOff, rasterNoCull, ubDesc,
-	};
-	Draw::Pipeline *pipeline = draw->CreateGraphicsPipeline(readbackDesc, tag);
-
-	rasterNoCull->Release();
-	blendOff->Release();
-	stencilIgnore->Release();
-	inputLayout->Release();
-
-	readbackFs->Release();
-	readbackVs->Release();
-
-	return pipeline;
-}
-
-bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x, int y, int w, int h, uint16_t *pixels, int pixelsStride, int destW, int destH, Draw::ReadbackMode mode) {
-	using namespace Draw;
+bool FramebufferManagerCommon::ReadbackDepthbuffer(DrawFramebuffer *fbo, int x, int y, int w, int h, uint16_t *pixels, int pixelsStride, int destW, int destH, DrawReadback mode) {
 
 	if (!fbo) {
 		ERROR_LOG_ONCE(vfbfbozero, Log::sceGe, "ReadbackDepthbufferSync: bad fbo");
@@ -95,7 +56,7 @@ bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x
 	}
 
 	// Nor can Direct3D 9 where a depth buffer is no texture: the game's own depth in memory stays.
-	if (!gl_extensions.IsGLES && !draw_->GetDeviceCaps().textureDepthSupported) {
+	if (!gl_extensions.IsGLES && !draw_->caps.textureDepthSupported) {
 		return false;
 	}
 
@@ -115,7 +76,7 @@ bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x
 
 	if (useColorPath) {
 		if (!depthReadbackPipeline_) {
-			const ShaderLanguageDesc &shaderLanguageDesc = draw_->GetShaderLanguageDesc();
+			const ShaderLanguageDesc &shaderLanguageDesc = draw_->shaderLanguageDesc;
 			char depth_dl_fs[READBACK_SHADER_SIZE];
 			char depth_dl_vs[READBACK_SHADER_SIZE];
 			shader_writer_t writer;
@@ -123,23 +84,23 @@ bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x
 			GenerateDepthDownloadFs(&writer);
 			shader_writer_init(&writer, depth_dl_vs, &shaderLanguageDesc, SHADER_STAGE_VERTEX, nullptr, 0, 0);
 			GenerateDepthDownloadVs(&writer);
-			depthReadbackPipeline_ = CreateReadbackPipeline(draw_, "depth_dl", &depthUBDesc, depth_dl_fs, "depth_dl_fs", depth_dl_vs, "depth_dl_vs");
-			depthReadbackSampler_ = draw_->CreateSamplerState({ TextureFilter::NEAREST, TextureFilter::NEAREST, TextureFilter::NEAREST, 0.0f, TextureAddressMode::CLAMP_TO_EDGE, TextureAddressMode::CLAMP_TO_EDGE, TextureAddressMode::CLAMP_TO_EDGE });
+			depthReadbackPipeline_ = draw_create_fullscreen_pipeline(draw_, "depth_dl", depth_dl_vs, depth_dl_fs, &depthUBDesc, nullptr, 0xF);
+			depthReadbackSampler_ = draw_create_simple_sampler(draw_, DRAW_FILTER_NEAREST);
 		}
 
-		auto *blitFBO = GetTempFBO(TempFBO::Z_COPY, fbo->Width() * scaleX, fbo->Height() * scaleY);
-		draw_->BindFramebufferAsRenderTarget(blitFBO, { RPAction::DONT_CARE, RPAction::DONT_CARE, RPAction::DONT_CARE }, "ReadbackDepthbufferSync");
+		auto *blitFBO = GetTempFBO(TempFBO::Z_COPY, fbo->width * scaleX, fbo->height * scaleY);
+		draw_bind_target(draw_, blitFBO, DRAW_LOAD_DONT_CARE, DRAW_LOAD_DONT_CARE, DRAW_LOAD_DONT_CARE, "ReadbackDepthbufferSync");
 		// The whole fbo is drawn, so the viewport has to cover all of it at the destination scale. Not just
 		// destW x destH, which would squeeze it whenever the read rectangle is smaller than the fbo.
-		Draw::Viewport viewport = { 0.0f, 0.0f, fbo->Width() * scaleX, fbo->Height() * scaleY, 0.0f, 1.0f };
-		draw_->SetViewport(viewport);
-		draw_->SetScissorRect(0, 0, fbo->Width() * scaleX, fbo->Height() * scaleY);
+		DrawViewport viewport = { 0.0f, 0.0f, fbo->width * scaleX, fbo->height * scaleY, 0.0f, 1.0f };
+		draw_set_viewport(draw_, &viewport);
+		draw_set_scissor(draw_, 0, 0, fbo->width * scaleX, fbo->height * scaleY);
 
-		draw_->BindFramebufferAsTexture(fbo, TEX_SLOT_PSP_TEXTURE, Aspect::DEPTH_BIT, 0);
-		draw_->BindSamplerStates(TEX_SLOT_PSP_TEXTURE, 1, &depthReadbackSampler_);
+		draw_bind_framebuffer_texture(draw_, fbo, TEX_SLOT_PSP_TEXTURE, DRAW_ASPECT_DEPTH, 0);
+		draw_bind_sampler(draw_, TEX_SLOT_PSP_TEXTURE, depthReadbackSampler_);
 
 		// We must bind the program after starting the render pass.
-		draw_->BindPipeline(depthReadbackPipeline_);
+		draw_bind_pipeline(draw_, depthReadbackPipeline_);
 
 		DepthUB ub{};
 
@@ -149,25 +110,17 @@ bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x
 		static constexpr float to8[] = { 1.0f / 255.0f, 1.0f / 255.0f, 1.0f / 255.0f, 1.0f / 255.0f };
 		memcpy(ub.u_depthTo8, to8, sizeof(to8));
 
-		draw_->UpdateDynamicUniformBuffer(&ub, sizeof(ub));
+		draw_set_uniforms(draw_, &ub, sizeof(ub));
 
-		// Fullscreen triangle coordinates.
-		static const float positions[6] = {
-			0.0f, 0.0f,
-			1.0f, 0.0f,
-			0.0f, 1.0f,
-		};
-		draw_->DrawUP(positions, 3);
+		draw_fullscreen(draw_);
 
-		draw_->CopyFramebufferToMemory(blitFBO, Aspect::COLOR_BIT,
-			x * scaleX, y * scaleY, w * scaleX, h * scaleY,
-			DATA_FORMAT_R8G8B8A8_UNORM, convBuf_, destW, mode, "ReadbackDepthbufferSync");
+		draw_read_framebuffer(draw_, blitFBO, DRAW_ASPECT_COLOR, x * scaleX, y * scaleY, w * scaleX, h * scaleY, DATA_FORMAT_R8G8B8A8_UNORM, convBuf_, destW, mode, "ReadbackDepthbufferSync");
 
 		textureCache_->ForgetLastTexture();
 		// TODO: Use 4444 (or better, R16_UNORM) so we can copy lines directly (instead of 32 -> 16 on CPU)?
 		format16Bit = true;
 	} else {
-		draw_->CopyFramebufferToMemory(fbo, Aspect::DEPTH_BIT, x, y, w, h, DATA_FORMAT_D32F, convBuf_, w, mode, "ReadbackDepthbufferSync");
+		draw_read_framebuffer(draw_, fbo, DRAW_ASPECT_DEPTH, x, y, w, h, DATA_FORMAT_D32F, convBuf_, w, mode, "ReadbackDepthbufferSync");
 		format16Bit = false;
 	}
 

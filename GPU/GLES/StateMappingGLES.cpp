@@ -114,7 +114,7 @@ static constexpr GLushort logicOps[] = {
 #endif
 
 void DrawEngineGLES::ApplyDrawState(int prim) {
-	GLRenderManager *renderManager = (GLRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+	GLRenderManager *renderManager = (GLRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
 
 	if (!gstate_c_is_dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE)) {
 		// Nothing to do, let's early-out
@@ -132,7 +132,7 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 			bool alphaMask = gstate_is_clear_mode_alpha_mask();
 			renderManager->SetNoBlendAndMask((colorMask ? 7 : 0) | (alphaMask ? 8 : 0));
 		} else {
-			ConvertPipelineState(&pipelineState_, draw_->GetShaderLanguageDesc().bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
+			ConvertPipelineState(&pipelineState_, draw_->shaderLanguageDesc.bitwiseOps, gstate_c_use(GPU_USE_SHADER_BLENDING));
 			GenericMaskState &maskState = pipelineState_.maskState;
 			GenericBlendState &blendState = pipelineState_.blendState;
 			GenericLogicState &logicState = pipelineState_.logicState;
@@ -164,7 +164,7 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 				gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 			} else {
 				if (fboTexBound_) {
-					GLRenderManager *renderManager = (GLRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+					GLRenderManager *renderManager = (GLRenderManager *)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER);
 					renderManager->BindTexture(TEX_SLOT_SHADERBLEND_SRC, nullptr);
 					fboTexBound_ = false;
 					dirtyRequiresRecheck_ |= DIRTY_FRAGMENTSHADER_STATE;

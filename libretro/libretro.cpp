@@ -397,8 +397,8 @@ static void NameLinkedConsole() {
 // (yet: there is no device before the context's reset).
 static int max_internal_resolution()
 {
-   Draw::DrawContext *draw = ctx && backend != RETRO_HW_CONTEXT_NONE ? ctx->GetDrawContext() : nullptr;
-   const int size = draw ? (int)draw->GetDeviceCaps().maxTextureSize : 0;
+   DrawContext *draw = ctx && backend != RETRO_HW_CONTEXT_NONE ? ctx->GetDrawContext() : nullptr;
+   const int size = draw ? (int)draw->caps.maxTextureSize : 0;
    return size > 0 ? std::max(1, size / NATIVEWIDTH) : 0;
 }
 
@@ -1228,7 +1228,7 @@ namespace Libretro {
    static int queueRuns = 0;
    unsigned long runsBehind = 0;
 
-   static void EndHostFrameAndPresent(Draw::DrawContext *draw) {
+   static void EndHostFrameAndPresent(DrawContext *draw) {
       if (gpu) {
          gpu->EndHostFrame();
          if (draw) {
@@ -1237,9 +1237,8 @@ namespace Libretro {
       }
 
       // gotta do the backbuffer bind somewhere.
-      using namespace Draw;
       if (draw) {
-         draw->BindFramebufferAsRenderTarget(nullptr, {RPAction::CLEAR, RPAction::CLEAR, RPAction::CLEAR}, "BackBuffer");
+         draw_bind_target(draw, nullptr, DRAW_LOAD_CLEAR, DRAW_LOAD_CLEAR, DRAW_LOAD_CLEAR, "BackBuffer");
       }
 
       if (gpu && draw) {
@@ -1247,8 +1246,8 @@ namespace Libretro {
       }
 
       if (draw) {
-         draw->EndFrame();
-         draw->Present();
+         draw_end_frame(draw);
+         draw_present(draw);
       }
       frameOpen = false;
       heldRuns = 0;
@@ -1280,7 +1279,7 @@ namespace Libretro {
             cheats_set(change.index, change.enabled, change.code.c_str());
       });
       ctx->SetRenderTarget();
-      Draw::DrawContext *draw = ctx->GetDrawContext();
+      DrawContext *draw = ctx->GetDrawContext();
       if (frameOpen && gpu && draw) {
          gpu->ContinueHostFrame();
       } else {
@@ -1288,7 +1287,7 @@ namespace Libretro {
          // returns instead and the frontend shows the last picture: the wait is the frontend's
          // to pace, a run at a time, until the queue has caught up or QUEUE_RUNS_MAX went by.
          // Not with other consoles in the air: there every run is a frame of the link's time too.
-         if (gpu && draw && !useEmuThread && !psplink_others() && queueRuns < QUEUE_RUNS_MAX && draw->QueueBehind()) {
+         if (gpu && draw && !useEmuThread && !psplink_others() && queueRuns < QUEUE_RUNS_MAX && draw_queue_behind(draw)) {
             queueRuns++;
             runsBehind++;
             frameHeld = true;
@@ -1296,7 +1295,7 @@ namespace Libretro {
          }
          queueRuns = 0;
          if (draw) {
-            draw->BeginFrame(Draw::DebugFlags::NONE);
+            draw_begin_frame(draw);
          }
          if (gpu) {
             gpu->BeginHostFrame();
@@ -1318,7 +1317,7 @@ namespace Libretro {
          break;
       }
 
-      if (gpu && draw && !useEmuThread && heldRuns < HELD_RUNS_MAX && draw->PipelinesPending()) {
+      if (gpu && draw && !useEmuThread && heldRuns < HELD_RUNS_MAX && draw_pipelines_pending(draw)) {
          heldRuns++;
          framesHeld++;
          frameHeld = true;

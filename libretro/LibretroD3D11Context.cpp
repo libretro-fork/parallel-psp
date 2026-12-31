@@ -76,13 +76,11 @@ bool LibretroD3D11Context::InitAPI(void *wnd, std::string *deviceName, std::stri
 }
 
 void LibretroD3D11Context::CreateDrawContext() {
-   std::vector<std::string> adapterNames;
-
    ptr_D3DCompile = hwInterface_.D3DCompile;
    hwInterface_.device->QueryInterface(__uuidof(ID3D11Device1), (void **)&device1_);
    hwInterface_.context->QueryInterface(__uuidof(ID3D11DeviceContext1), (void **)&context1_);
 
-   draw_ = Draw::T3DCreateD3D11Context(hwInterface_.device, hwInterface_.context, device1_, context1_, nullptr, hwInterface_.featureLevel, nullptr, adapterNames);
+   draw_ = T3DCreateD3D11Context(hwInterface_.device, hwInterface_.context, device1_, context1_, nullptr, hwInterface_.featureLevel, nullptr);
 }
 
 void LibretroD3D11Context::DestroyDrawContext() {
@@ -126,7 +124,7 @@ void LibretroD3D11Context::LockGPU() {
    // Outside a frame nothing binds the cached state again.
    if (hwInterface_.lock_context(hwInterface_.handle) && draw_ && frameSlot_ < 0) {
       hwInterface_.context->ClearState();
-      draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
+      draw_invalidate(draw_);
    }
 }
 
@@ -172,7 +170,7 @@ void LibretroD3D11Context::ContextReset() {
    if (!draw_) {
       bool success;
       CreateDrawContext();
-      success = draw_->CreatePresets();
+      success = draw_create_presets(draw_);
    }
 
    GotBackbuffer();
@@ -232,7 +230,7 @@ void LibretroD3D11Context::GotBackbuffer() {
    if (SUCCEEDED(hwInterface_.device->CreateTexture2D(&desc, nullptr, &texture_))) {
       if (SUCCEEDED(hwInterface_.device->CreateRenderTargetView(texture_, nullptr, &texture_rt_view_))) {
          if (SUCCEEDED(hwInterface_.device->CreateShaderResourceView(texture_, nullptr, &texture_sr_view_))) {
-            draw_->HandleEvent(Draw::Event::GOT_BACKBUFFER, desc.Width, desc.Height, texture_rt_view_, texture_);
+            draw_handle_event(draw_, DRAW_EVENT_GOT_BACKBUFFER, desc.Width, desc.Height, texture_rt_view_, texture_);
             return;
          }
          texture_rt_view_->Release();
@@ -245,7 +243,7 @@ void LibretroD3D11Context::GotBackbuffer() {
 
 void LibretroD3D11Context::LostBackbuffer() {
    if (draw_ && (texture_ || boundSlot_ >= 0)) {
-      draw_->HandleEvent(Draw::Event::LOST_BACKBUFFER, -1, -1);
+      draw_handle_event(draw_, DRAW_EVENT_LOST_BACKBUFFER, -1, -1, NULL, NULL);
    }
    boundSlot_ = -1;
    if (texture_sr_view_) {
@@ -326,7 +324,7 @@ void LibretroD3D11Context::FrameBegin() {
    }
 
    if (boundSlot_ != (int)idx) {
-      draw_->HandleEvent(Draw::Event::GOT_BACKBUFFER, (int)w, (int)h, s->rtv, s->tex);
+      draw_handle_event(draw_, DRAW_EVENT_GOT_BACKBUFFER, (int)w, (int)h, s->rtv, s->tex);
       boundSlot_ = (int)idx;
    }
 }
@@ -350,7 +348,7 @@ void LibretroD3D11Context::SwapBuffers() {
       }
       hwInterface_.context->OMSetRenderTargets(1, &nullView, nullptr);
       hwInterface_.set_texture(hwInterface_.handle, slots_[idx].tex);
-      draw_->HandleEvent(Draw::Event::PRESENTED, 0, 0, nullptr, nullptr);
+      draw_handle_event(draw_, DRAW_EVENT_PRESENTED, 0, 0, nullptr, nullptr);
       hwInterface_.unlock_context(hwInterface_.handle);
       LibretroHWRenderContext::SwapBuffers();
       return;
@@ -366,5 +364,5 @@ void LibretroD3D11Context::SwapBuffers() {
    ID3D11ShaderResourceView *nullSRV = nullptr;
    hwInterface_.context->PSSetShaderResources(0, 1, &nullSRV);
 
-   draw_->HandleEvent(Draw::Event::PRESENTED, 0, 0, nullptr, nullptr);
+   draw_handle_event(draw_, DRAW_EVENT_PRESENTED, 0, 0, nullptr, nullptr);
 }

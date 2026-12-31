@@ -23,12 +23,12 @@
 
 class FramebufferManagerGLES : public FramebufferManagerCommon {
 public:
-	FramebufferManagerGLES(Draw::DrawContext *draw);
+	FramebufferManagerGLES(DrawContext *draw);
 
 	void NotifyDisplayResized() override;
 
 
 protected:
 	void UpdateDownloadTempBuffer(VirtualFramebuffer *nvfb) override;
-	bool ReadbackStencilbuffer(Draw::Framebuffer *fbo, int x, int y, int w, int h, uint8_t *pixels, int pixelsStride, Draw::ReadbackMode mode) override;
+	bool ReadbackStencilbuffer(DrawFramebuffer *fbo, int x, int y, int w, int h, uint8_t *pixels, int pixelsStride, DrawReadback mode) override;
 };

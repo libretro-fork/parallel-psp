@@ -23,7 +23,7 @@
 #include "Common/GPU/thin3d.h"
 #include "GPU/Software/SoftDirty.h"
 
-class PresentationCommon;
+struct presentation;
 class SoftwareDrawEngine;
 
 enum class SoftGPUVRAMDirty : uint8_t {
@@ -36,7 +36,7 @@ ENUM_CLASS_BITOPS(SoftGPUVRAMDirty);
 
 class SoftGPU : public GPUCommon {
 public:
-	SoftGPU(GraphicsContext *gfxCtx, Draw::DrawContext *draw);
+	SoftGPU(GraphicsContext *gfxCtx, DrawContext *draw);
 	~SoftGPU();
 
 	u32 CheckGPUFeatures() const override { return 0; }
@@ -60,7 +60,7 @@ public:
 	bool PerformWriteStencilFromMemory(u32 dest, int size, WriteStencil flags) override;
 
 	void DeviceLost() override;
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 
 	void NotifyRenderResized() override;
 	void NotifyDisplayResized() override;
@@ -114,7 +114,6 @@ public:
 protected:
 	void FastRunLoop(DisplayList &list) override;
 	void CopyToCurrentFboFromDisplayRam(int srcwidth, int srcheight);
-	void ConvertTextureDescFrom16(Draw::TextureDesc &desc, int srcwidth, int srcheight, const uint16_t *overrideData = nullptr);
 
 private:
 	void MarkDirty(uint32_t addr, uint32_t stride, uint32_t height, GEBufferFormat fmt, SoftGPUVRAMDirty value);
@@ -132,11 +131,10 @@ private:
 	GEBufferFormat displayFormat_;
 	SoftDirty dirtyFlags_ = SOFT_DIRTY_EVERYTHING;
 
-	PresentationCommon *presentation_ = nullptr;
+	struct presentation *presentation_ = nullptr;
 	SoftwareDrawEngine *drawEngine_ = nullptr;
 
-	Draw::Texture *fbTex = nullptr;
-	std::vector<u32> fbTexBuffer_;
+	DrawTexture *fbTex = nullptr;
 };
 
 // TODO: These shouldn't be global.

@@ -29,7 +29,7 @@ struct D3D12DynamicState {
 // device core's command list, and the draws straight onto that list.
 class DrawEngineD3D12 : public DrawEngineCommon {
 public:
-	explicit DrawEngineD3D12(Draw::DrawContext *draw);
+	explicit DrawEngineD3D12(DrawContext *draw);
 	~DrawEngineD3D12();
 
 	void InitDeviceObjects();
@@ -40,7 +40,7 @@ public:
 	void SetFramebufferManager(FramebufferManagerD3D12 *fbManager) { framebufferManager_ = fbManager; }
 
 	void DeviceLost() override;
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 
 	void Flush() override;
 	void FinishDeferred() { Flush(); }
@@ -51,7 +51,7 @@ public:
 	void DirtyPipeline() { lastPipeline_ = nullptr; }
 
 	// The temporal upscaler's motion vectors (GPU/D3D12/psp_d3d12_motion.h).
-	void DrawMotionVectors(Draw::Framebuffer *fbo, const struct tu_frame &frame) override;
+	void DrawMotionVectors(DrawFramebuffer *fbo, const struct tu_frame &frame) override;
 	void RecordMotion(bool hardware, const void *positions, u32 stride, u32 vertexCount, const u16 *inds, u32 indexCount);
 
 	pd3d12_layout_t *GetLayout() const { return layout_; }
@@ -65,7 +65,7 @@ public:
 	}
 
 private:
-	void Invalidate(InvalidationCallbackFlags flags);
+	void Invalidate(int flags);
 	void DestroyDeviceObjects();
 	void ConvertStateToKey(int prim);
 	void BindShaderBlendTex();
@@ -77,7 +77,7 @@ private:
 	void ApplyTextureHandles();
 	NO_INLINE void ResetAfterSkippedDraw();
 
-	Draw::DrawContext *draw_;
+	DrawContext *draw_;
 	pd3d12_t *device_ = nullptr;
 	pd3d12_layout_t *layout_ = nullptr;
 	struct pd3d12_motion *motionPass_ = nullptr;

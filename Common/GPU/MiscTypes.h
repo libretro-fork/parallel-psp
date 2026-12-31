@@ -1,29 +1,9 @@
 #pragma once
 
-#include "Common/Common.h"
+/* What the draw contexts tell the draw engines */
 
-#include <functional>
-#include <cstdint>
+/* The state of the last pass, or of the last command buffer, is gone. */
+#define INVALIDATE_RENDER_PASS_STATE    1
+#define INVALIDATE_COMMAND_BUFFER_STATE 2
 
-// Flags and structs shared between backends that haven't found a good home.
-
-enum class InvalidationFlags {
-	CACHED_RENDER_STATE = 1,
-};
-ENUM_CLASS_BITOPS(InvalidationFlags);
-
-enum class InvalidationCallbackFlags {
-	RENDER_PASS_STATE = 1,
-	COMMAND_BUFFER_STATE = 2,
-};
-ENUM_CLASS_BITOPS(InvalidationCallbackFlags);
-
-typedef std::function<void(InvalidationCallbackFlags)> InvalidationCallback;
-
-// Different APIs use different coordinate conventions
-enum class CoordConvention {
-	Direct3D11,
-	Vulkan,
-	OpenGL,
-	Direct3D9,
-};
+typedef void (*InvalidationCallback)(void *user, int flags);

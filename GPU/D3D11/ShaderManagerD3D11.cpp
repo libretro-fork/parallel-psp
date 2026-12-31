@@ -51,7 +51,7 @@ D3D11VertexShader::~D3D11VertexShader() {
 
 static constexpr size_t CODE_BUFFER_SIZE = 32768;
 
-ShaderManagerD3D11::ShaderManagerD3D11(Draw::DrawContext *draw, ID3D11Device *device, ID3D11DeviceContext *context, D3D_FEATURE_LEVEL featureLevel)
+ShaderManagerD3D11::ShaderManagerD3D11(DrawContext *draw, ID3D11Device *device, ID3D11DeviceContext *context, D3D_FEATURE_LEVEL featureLevel)
 	: ShaderManagerCommon(draw), device_(device), context_(context), featureLevel_(featureLevel) {
 	codeBuffer_ = new char[CODE_BUFFER_SIZE];
 	memset(&ub_base, 0, sizeof(ub_base));
@@ -89,12 +89,12 @@ void ShaderManagerD3D11::DeviceLost() {
 	context_ = nullptr;
 }
 
-void ShaderManagerD3D11::DeviceRestore(Draw::DrawContext *draw) {
+void ShaderManagerD3D11::DeviceRestore(DrawContext *draw) {
 	// The restored context can be a new device, so don't keep the old pointers.
 	draw_ = draw;
-	device_ = (ID3D11Device *)draw->GetNativeObject(Draw::NativeObject::DEVICE);
-	context_ = (ID3D11DeviceContext *)draw->GetNativeObject(Draw::NativeObject::CONTEXT);
-	featureLevel_ = (D3D_FEATURE_LEVEL)draw->GetNativeObject(Draw::NativeObject::FEATURE_LEVEL);
+	device_ = (ID3D11Device *)draw_native(draw, DRAW_NATIVE_DEVICE);
+	context_ = (ID3D11DeviceContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
+	featureLevel_ = (D3D_FEATURE_LEVEL)draw_native(draw, DRAW_NATIVE_FEATURE_LEVEL);
 	InitDeviceObjects();
 }
 
@@ -165,7 +165,7 @@ void ShaderManagerD3D11::GetShaders(int prim, u32 vertexType, D3D11VertexShader 
 
 	if (gstate_c_is_dirty(DIRTY_FRAGMENTSHADER_STATE)) {
 		gstate_c_clean(DIRTY_FRAGMENTSHADER_STATE);
-		FSID = ComputeFragmentShaderID(&pipelineState, draw_->GetBugs(), clipInfoFlags);
+		FSID = ComputeFragmentShaderID(&pipelineState, draw_->bugs, clipInfoFlags);
 	} else {
 		FSID = lastFSID_;
 	}
@@ -185,7 +185,7 @@ void ShaderManagerD3D11::GetShaders(int prim, u32 vertexType, D3D11VertexShader 
 		uint32_t attrMask;
 		uint64_t uniformMask;
 		uint32_t flags;
-		GenerateVertexShader(VSID, codeBuffer_, &draw_->GetShaderLanguageDesc(), draw_->GetBugs(), &attrMask, &uniformMask, &flags, false);
+		GenerateVertexShader(VSID, codeBuffer_, &draw_->shaderLanguageDesc, draw_->bugs, &attrMask, &uniformMask, &flags, false);
 		// OutputDebugStringA(codeBuffer_);
 		vs = new D3D11VertexShader(device_, featureLevel_, VSID, codeBuffer_, useHWTransform);
 		vsCache_[VSID] = vs;
@@ -200,7 +200,7 @@ void ShaderManagerD3D11::GetShaders(int prim, u32 vertexType, D3D11VertexShader 
 		// Fragment shader not in cache. Let's compile it.
 		uint64_t uniformMask;
 		uint32_t flags;
-		GenerateFragmentShader(FSID, codeBuffer_, &draw_->GetShaderLanguageDesc(), draw_->GetBugs(), &uniformMask, &flags, false);
+		GenerateFragmentShader(FSID, codeBuffer_, &draw_->shaderLanguageDesc, draw_->bugs, &uniformMask, &flags, false);
 		// OutputDebugStringA(codeBuffer_);
 		fs = new D3D11FragmentShader(device_, featureLevel_, FSID, codeBuffer_, useHWTransform);
 		fsCache_[FSID] = fs;

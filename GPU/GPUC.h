@@ -119,7 +119,7 @@ void gpu_run_own_list(u32 list, u32 end, u32 args);
 /* The frames there were. */
 int gpu_flip_count(void);
 
-/* A decoded picture that stays on the GPU: a Draw::Texture. */
+/* A decoded picture that stays on the GPU: a DrawTexture. */
 typedef struct gpu_video gpu_video_t;
 struct video_hw_frame;
 

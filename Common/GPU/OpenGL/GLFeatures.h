@@ -22,7 +22,7 @@ enum {
 	GPU_VENDOR_UNKNOWN = 0
 };
 
-/* TODO: Move to Draw::Bugs */
+/* TODO: Move to GPUBugs.h */
 enum {
 	BUG_FBO_UNUSABLE = 1,
 	BUG_PVR_SHADER_PRECISION_BAD = 2,

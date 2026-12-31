@@ -60,7 +60,7 @@ static const D3D11_INPUT_ELEMENT_DESC TransformedVertexElements[] = {
 	{ "NORMAL", 0, DXGI_FORMAT_R32_FLOAT, 0, offsetof(TransformedVertex, fog), D3D11_INPUT_PER_VERTEX_DATA, 0 },
 };
 
-DrawEngineD3D11::DrawEngineD3D11(Draw::DrawContext *draw, ID3D11Device *device, ID3D11DeviceContext *context)
+DrawEngineD3D11::DrawEngineD3D11(DrawContext *draw, ID3D11Device *device, ID3D11DeviceContext *context)
 	: draw_(draw),
 		device_(device),
 		context_(context),
@@ -69,7 +69,7 @@ DrawEngineD3D11::DrawEngineD3D11(Draw::DrawContext *draw, ID3D11Device *device, 
 		blendCache1_(32),
 		depthStencilCache_(64),
 		rasterCache_(4) {
-	device1_ = (ID3D11Device1 *)draw->GetNativeObject(Draw::NativeObject::DEVICE_EX);
+	device1_ = (ID3D11Device1 *)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 	decOptions_.expand8BitNormalsToFloat = true;
 
 	InitDeviceObjects();
@@ -86,7 +86,7 @@ void DrawEngineD3D11::InitDeviceObjects() {
 
 void DrawEngineD3D11::DestroyDeviceObjects() {
 	if (draw_) {
-		draw_->SetInvalidationCallback(InvalidationCallback());
+		draw_set_invalidation_callback(draw_, nullptr, nullptr);
 		invalidationCallbackInstalled_ = false;
 	}
 
@@ -132,12 +132,12 @@ void DrawEngineD3D11::DeviceLost() {
 	device1_ = nullptr;
 }
 
-void DrawEngineD3D11::DeviceRestore(Draw::DrawContext *draw) {
+void DrawEngineD3D11::DeviceRestore(DrawContext *draw) {
 	// The restored context can be a new device, so don't keep the old pointers.
 	draw_ = draw;
-	device_ = (ID3D11Device *)draw->GetNativeObject(Draw::NativeObject::DEVICE);
-	context_ = (ID3D11DeviceContext *)draw->GetNativeObject(Draw::NativeObject::CONTEXT);
-	device1_ = (ID3D11Device1 *)draw->GetNativeObject(Draw::NativeObject::DEVICE_EX);
+	device_ = (ID3D11Device *)draw_native(draw, DRAW_NATIVE_DEVICE);
+	context_ = (ID3D11DeviceContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
+	device1_ = (ID3D11Device1 *)draw_native(draw, DRAW_NATIVE_DEVICE_EX);
 	InitDeviceObjects();
 }
 
@@ -257,7 +257,7 @@ HRESULT DrawEngineD3D11::SetupDecFmtForDraw(D3D11VertexShader *vshader, const De
 void DrawEngineD3D11::BeginFrame() {
 	DrawEngineCommon::BeginFrame();
 	if (!invalidationCallbackInstalled_) {
-		draw_->SetInvalidationCallback(std::bind(&DrawEngineD3D11::Invalidate, this, std::placeholders::_1));
+		draw_set_invalidation_callback(draw_, [](void *user, int flags) { ((DrawEngineD3D11 *)user)->Invalidate(flags); }, this);
 		invalidationCallbackInstalled_ = true;
 	}
 
@@ -268,8 +268,8 @@ void DrawEngineD3D11::BeginFrame() {
 }
 
 // In D3D, we're synchronous and state carries over so all we reset here on a new step is the viewport/scissor.
-void DrawEngineD3D11::Invalidate(InvalidationCallbackFlags flags) {
-	if (flags & InvalidationCallbackFlags::RENDER_PASS_STATE) {
+void DrawEngineD3D11::Invalidate(int flags) {
+	if (flags & INVALIDATE_RENDER_PASS_STATE) {
 		gstate_c_dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_TEXTURE_IMAGE | DIRTY_TEXTURE_PARAMS);
 	}
 }
@@ -510,14 +510,14 @@ void DrawEngineD3D11::Flush() {
 			u32 clearColor = result.color;
 			float clearDepth = result.depth;
 
-			Draw::Aspect clearFlag = Draw::Aspect::NO_BIT;
+			int clearFlag = 0;
 
-			if (gstate_is_clear_mode_color_mask()) clearFlag |= Draw::Aspect::COLOR_BIT;
-			if (gstate_is_clear_mode_alpha_mask()) clearFlag |= Draw::Aspect::STENCIL_BIT;
-			if (gstate_is_clear_mode_depth_mask()) clearFlag |= Draw::Aspect::DEPTH_BIT;
+			if (gstate_is_clear_mode_color_mask()) clearFlag |= DRAW_ASPECT_COLOR;
+			if (gstate_is_clear_mode_alpha_mask()) clearFlag |= DRAW_ASPECT_STENCIL;
+			if (gstate_is_clear_mode_depth_mask()) clearFlag |= DRAW_ASPECT_DEPTH;
 
 			uint8_t clearStencil = clearColor >> 24;
-			draw_->Clear(clearFlag, clearColor, clearDepth, clearStencil);
+			draw_clear(draw_, clearFlag, clearColor, clearDepth, clearStencil);
 
 			if (gstate_c_use(GPU_USE_CLEAR_RAM_HACK) && gstate_is_clear_mode_color_mask() && (gstate_is_clear_mode_alpha_mask() || gstate_c.framebufFormat == GE_FORMAT_565)) {
 				int scissorX1 = gstate_scissor_x1();

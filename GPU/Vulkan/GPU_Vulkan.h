@@ -34,7 +34,7 @@ class StringWriter;
 
 class GPU_Vulkan : public GPUCommonHW {
 public:
-	GPU_Vulkan(GraphicsContext *gfxCtx, Draw::DrawContext *draw);
+	GPU_Vulkan(GraphicsContext *gfxCtx, DrawContext *draw);
 	~GPU_Vulkan();
 
 	void FinishInitOnMainThread() override;
@@ -47,7 +47,7 @@ public:
 	void EndHostFrame() override;
 
 	void DeviceLost() override;  // Only happens on Android. Drop all textures and shaders.
-	void DeviceRestore(Draw::DrawContext *draw) override;
+	void DeviceRestore(DrawContext *draw) override;
 
 	// Using string because it's generic - makes no assumptions on the size of the shader IDs of this backend.
 

@@ -63,7 +63,7 @@ void LibretroD3D12Context::CreateDrawContext() {
       ERROR_LOG(Log::G3D, "HW render interface is not " PD3D12_NAME " (type %d, version %u)!\n", (int)iface->interface_type, iface->interface_version);
       return;
    }
-   draw_ = Draw::T3DCreateD3D12Context(iface);
+   draw_ = T3DCreateD3D12Context(iface);
    framesShown_ = 0;
 }
 
@@ -84,7 +84,7 @@ void LibretroD3D12Context::ContextReset() {
    }
    tu_set_interface(upscaler);
    CreateDrawContext();
-   if (!draw_ || !draw_->CreatePresets()) {
+   if (!draw_ || !draw_create_presets(draw_)) {
       ERROR_LOG(Log::G3D, "The " PD3D12_NAME " draw context could not be made\n");
       DestroyDrawContext();
       return;
@@ -119,7 +119,7 @@ void LibretroD3D12Context::SetOutputSize(int width, int height) {
    if (draw_ && (width != width_ || height != height_)) {
       width_  = width;
       height_ = height;
-      draw_->HandleEvent(Draw::Event::RESIZED, width, height);
+      draw_handle_event(draw_, DRAW_EVENT_RESIZED, width, height, NULL, NULL);
    }
 }
 
@@ -129,14 +129,14 @@ void LibretroD3D12Context::FrameBegin() {
    if (draw_ && (w != width_ || h != height_)) {
       width_  = w;
       height_ = h;
-      draw_->HandleEvent(Draw::Event::RESIZED, w, h);
+      draw_handle_event(draw_, DRAW_EVENT_RESIZED, w, h, NULL, NULL);
    }
 }
 
 void LibretroD3D12Context::SwapBuffers() {
    unsigned frames = framesShown_;
    if (draw_) {
-      pd3d12_t *device = (pd3d12_t *)(uintptr_t)draw_->GetNativeObject(Draw::NativeObject::DEVICE_EX);
+      pd3d12_t *device = (pd3d12_t *)(uintptr_t)draw_native(draw_, DRAW_NATIVE_DEVICE_EX);
       frames = pd3d12_stats(device)->frames;
    }
    if (frames == framesShown_) {

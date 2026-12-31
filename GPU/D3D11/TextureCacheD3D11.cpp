@@ -129,10 +129,10 @@ HRESULT SamplerCacheD3D11::GetOrCreateSampler(ID3D11Device *device, const Sample
 	return S_OK;
 }
 
-TextureCacheD3D11::TextureCacheD3D11(Draw::DrawContext *draw, Draw2D *draw2D)
+TextureCacheD3D11::TextureCacheD3D11(DrawContext *draw, draw2d_t *draw2D)
 	: TextureCacheCommon(draw, draw2D) {
-	device_ = (ID3D11Device *)draw->GetNativeObject(Draw::NativeObject::DEVICE);
-	context_ = (ID3D11DeviceContext *)draw->GetNativeObject(Draw::NativeObject::CONTEXT);
+	device_ = (ID3D11Device *)draw_native(draw, DRAW_NATIVE_DEVICE);
+	context_ = (ID3D11DeviceContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
 
 	lastBoundTexture_ = D3D11_INVALID_TEX;
 
@@ -182,10 +182,10 @@ void TextureCacheD3D11::DeviceLost() {
 	context_ = nullptr;
 }
 
-void TextureCacheD3D11::DeviceRestore(Draw::DrawContext *draw) {
+void TextureCacheD3D11::DeviceRestore(DrawContext *draw) {
 	// The restored context can be a new device, so don't keep the old pointers.
-	device_ = (ID3D11Device *)draw->GetNativeObject(Draw::NativeObject::DEVICE);
-	context_ = (ID3D11DeviceContext *)draw->GetNativeObject(Draw::NativeObject::CONTEXT);
+	device_ = (ID3D11Device *)draw_native(draw, DRAW_NATIVE_DEVICE);
+	context_ = (ID3D11DeviceContext *)draw_native(draw, DRAW_NATIVE_CONTEXT);
 	TextureCacheCommon::DeviceRestore(draw);
 	InitDeviceObjects();
 }
@@ -237,8 +237,8 @@ void TextureCacheD3D11::Unbind() {
 	ForgetLastTexture();
 }
 
-void TextureCacheD3D11::BindAsClutTexture(Draw::Texture *tex, bool smooth) {
-	ID3D11ShaderResourceView *clutTexture = (ID3D11ShaderResourceView *)draw_->GetNativeObject(Draw::NativeObject::TEXTURE_VIEW, tex);
+void TextureCacheD3D11::BindAsClutTexture(DrawTexture *tex, bool smooth) {
+	ID3D11ShaderResourceView *clutTexture = (ID3D11ShaderResourceView *)draw_native_of(draw_, DRAW_NATIVE_TEXTURE_VIEW, tex);
 	context_->PSSetShaderResources(TEX_SLOT_CLUT, 1, &clutTexture);
 	context_->PSSetSamplers(3, 1, smooth ? samplerLinear2DClamp_.GetAddressOf() : samplerPoint2DClamp_.GetAddressOf());
 }

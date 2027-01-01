@@ -1,4 +1,4 @@
-set(GIT_VERSION_FILE "${OUTPUT_DIR}/git-version.cpp")
+set(GIT_VERSION_FILE "${OUTPUT_DIR}/git-version.c")
 set(GIT_VERSION "unknown")
 set(GIT_VERSION_UPDATE "1")
 
@@ -33,9 +33,9 @@ if(EXISTS ${GIT_VERSION_FILE})
 	endif()
 endif()
 
-set(code_string "// This is a generated file.\n\n"
+set(code_string "/* This is a generated file. */\n\n"
 	"const char *PPSSPP_GIT_VERSION = \"${GIT_VERSION}\"\;\n\n"
-	"// If you don't want this file to update/recompile, change to 1.\n"
+	"/* If you don't want this file to update/recompile, change to 1. */\n"
 	"#define PPSSPP_GIT_VERSION_NO_UPDATE 0\n")
 
 if ("${GIT_VERSION_UPDATE}" EQUAL "1")

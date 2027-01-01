@@ -31,10 +31,6 @@
 #include "GPU/Common/TextureRecycler.h"
 #include "GPU/GPUCommonHW.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* ---- Shaders ---- */
 
 typedef struct gl_stage
@@ -154,7 +150,3 @@ void gl_draw_engine_begin_frame(gl_draw_engine_t *e);
 /* StateMappingGLES.c: The first can start a render pass, so it comes before all else that is bound. */
 void gl_apply_state(gl_draw_engine_t *e, int prim);
 void gl_apply_state_late(gl_draw_engine_t *e, bool setStencil, u8 stencilValue);
-
-#ifdef __cplusplus
-}
-#endif

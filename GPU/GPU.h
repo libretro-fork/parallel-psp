@@ -23,10 +23,6 @@
 
 #include "GPU/ge_constants.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* PSP rasterization has two outputs, color and depth. Stencil is packed
  * into the alpha channel of color (if exists), so possibly RASTER_COLOR
  * should be named RASTER_COLOR_STENCIL but it gets kinda hard to read. */
@@ -161,7 +157,3 @@ enum {
 
 extern GPUStatistics gpuStats;
 const char *RasterChannelToString(RasterChannel channel);
-
-#ifdef __cplusplus
-}
-#endif

@@ -7,10 +7,6 @@
 #include "Common/CommonTypes.h"
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceNpDrm(void);
 void __NpDrmInit(void);
 void __NpDrmDoState(PointerWrap *p);
@@ -24,7 +20,3 @@ void __NpDrmDoState(PointerWrap *p);
  * header asks for something we can't build, notably a licensee key the game never set.
  * See docs/pkg_notes.md for the layout and where this came from. */
 bool NpDrmDeriveModuleKey(const u8 *header, u8 *key);
-
-#ifdef __cplusplus
-}
-#endif

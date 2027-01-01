@@ -22,10 +22,6 @@
 
 #include "GPU/GPUCommon.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* After gpu_common_init() */
 void gpu_hw_init(gpu_common_t *g);
 /* The framebuffers and the texture cache go. Before gpu_common_free() */
@@ -66,7 +62,3 @@ bool gpu_hw_memory_copy(gpu_common_t *g, u32 dest, u32 src, int size, int flags)
 bool gpu_hw_memory_set(gpu_common_t *g, u32 dest, u8 value, int size);
 void gpu_hw_read_back(gpu_common_t *g, u32 address, int size);
 void gpu_hw_write_color(gpu_common_t *g, u32 address, int size);
-
-#ifdef __cplusplus
-}
-#endif

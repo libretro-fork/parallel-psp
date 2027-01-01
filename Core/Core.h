@@ -15,8 +15,7 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-/* The run state of the emulated machine and what stops it, for C and C++ alike. Core/Core.h has
- * the C++ names. All of it belongs to the thread that runs the CPU. */
+/* The run state of the emulated machine and what stops it. All of it belongs to the thread that runs the CPU. */
 
 #pragma once
 
@@ -62,10 +61,6 @@ enum {
 	EXEC_EXCEPTION_ILLEGAL
 };
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Written on the CPU thread, read anywhere. The jit reads it in place. */
 extern retro_atomic_int_t coreState;
 
@@ -93,7 +88,3 @@ bool Core_IsStopped(void);
 void Core_ReenterDispatcher(void);
 /* Runs until the end of the frame, or whatever else hands back to the frontend. */
 void Core_RunLoopUntil(u64 globalticks);
-
-#ifdef __cplusplus
-}
-#endif

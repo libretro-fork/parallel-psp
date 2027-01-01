@@ -27,10 +27,6 @@
 /* worked well for games published by Falcom (ie. Ys vs Sora Kiseki, Vantage Master Portable) */
 #define defaultLastRecvDelta 10000u
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern u32 dummyThreadHackAddr;
 extern u32 dummyThreadCode[3];
 extern u32 matchingThreadHackAddr;
@@ -44,7 +40,3 @@ extern bool g_adhocServerConnected;
 /* Set by the friend finder when its attempt to connect and log in for the latest login request
  * failed, so a caller waiting on that login can stop waiting. */
 extern bool g_adhocServerLoginFailed;
-
-#ifdef __cplusplus
-}
-#endif

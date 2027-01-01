@@ -40,10 +40,6 @@ typedef struct
 	void (*do_state)(PointerWrap *p, u32 *data);
 } mips_action_type_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The number of the type, which states have. NULL only takes one. */
 int mips_action_register(const mips_action_type_t *type);
 /* The same for a number out of a state. */
@@ -59,7 +55,3 @@ void hle_calls_do_state(PointerWrap *p);
 void hle_calls_shutdown(void);
 /* The system call behind each of the functions. */
 void HLEReturnFromMipsCall(void);
-
-#ifdef __cplusplus
-}
-#endif

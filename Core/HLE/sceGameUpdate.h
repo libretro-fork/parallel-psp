@@ -17,12 +17,4 @@
 
 #pragma once
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceGameUpdate(void);
-
-#ifdef __cplusplus
-}
-#endif

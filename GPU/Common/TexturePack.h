@@ -24,10 +24,6 @@
 
 #include "Common/CommonTypes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct texture_pack texture_pack_t;
 
 /* NULL without memory for it. That there is nothing in it isn't noticed here. */
@@ -41,7 +37,3 @@ u8 *texture_pack_read(const texture_pack_t *pack, const char *name, size_t *size
 
 /* The names of the files that aren't in a directory, in no order. */
 void texture_pack_list(const texture_pack_t *pack, void (*found)(void *arg, const char *name), void *arg);
-
-#ifdef __cplusplus
-}
-#endif

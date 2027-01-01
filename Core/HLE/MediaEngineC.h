@@ -15,15 +15,11 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-/* What the Media Engine does for other modules, for C and C++ alike. */
+/* What the Media Engine does for other modules. */
 
 #pragma once
 
 #include "Common/CommonTypes.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 /* Runs a job of the given length on the Media Engine, after whatever it's already busy with -
  * video decode, audio decode and SAS mixing all share it. Returns how long the caller waits for it
@@ -35,7 +31,3 @@ u32 AtracSasAddStreamData(int atracID, u32 bufPtr, u32 bytesToAdd);
 /* A frame, of at most 0x1000 samples. finish is set at the end, and left alone otherwise. */
 void AtracSasDecodeData(int atracID, u8 *outbuf, int *SamplesNum, int *finish);
 int AtracSasBindContextAndGetID(u32 contextAddr);
-
-#ifdef __cplusplus
-}
-#endif

@@ -50,10 +50,6 @@ typedef struct ir_native
 	void (*clear)(void);
 } ir_native_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* native is NULL for the interpreter. Those of an IR jit call the rest of these. */
 void ir_jit_init(const ir_native_t *native);
 void ir_jit_shutdown(void);
@@ -72,7 +68,3 @@ IRBlock *ir_block_get(int block);
 const IRInst *ir_block_instructions(const IRBlock *block);
 /* The valid one that starts there, -1 if there is none */
 int ir_block_at(u32 address);
-
-#ifdef __cplusplus
-}
-#endif

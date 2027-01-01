@@ -34,9 +34,6 @@
 #include <netdb.h>
 #include "Common/SwitchHeader.h"
 /* Missing include, *shrugs* */
-#ifdef __cplusplus
-extern "C"
-#endif
 struct hostent *gethostbyname(const char *name);
 #endif /* defined(HAVE_LIBNX) || PPSSPP_PLATFORM(SWITCH) */
 

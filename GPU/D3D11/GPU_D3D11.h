@@ -36,10 +36,6 @@
 #include "GPU/Common/TextureCacheCommon.h"
 #include "GPU/GPUCommonHW.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define D3D11_CHECK(x) \
 	do \
 	{ \
@@ -210,7 +206,3 @@ void d3d11_draw_engine_clear_layouts(d3d11_draw_engine_t *e);
 /* StateMappingD3D11.c: The first only works the state out. */
 void d3d11_convert_state(d3d11_draw_engine_t *e, int prim);
 void d3d11_set_state(d3d11_draw_engine_t *e, bool setStencil, uint8_t stencilValue);
-
-#ifdef __cplusplus
-}
-#endif

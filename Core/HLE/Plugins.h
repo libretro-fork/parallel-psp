@@ -30,10 +30,6 @@ typedef struct plugin
 	char path[384];  /* the guest's */
 } plugin_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Finds those for the game. Before the memory is there: they can ask for more of it. */
 void plugins_init(void);
 void plugins_shutdown(void);
@@ -41,7 +37,3 @@ void plugins_do_state(PointerWrap *p);
 
 /* The next one that is to run, or the first after NULL. */
 const plugin_t *plugins_next(const plugin_t *plugin);
-
-#ifdef __cplusplus
-}
-#endif

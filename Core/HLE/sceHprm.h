@@ -17,13 +17,5 @@
 
 #pragma once
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceHprm(void);
 void Register_sceHprm_driver(void);
-
-#ifdef __cplusplus
-}
-#endif

@@ -23,15 +23,7 @@
 
 /* Two things that every reader of libretro-common's rjson does. */
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* What the value that rjson_next() just gave the type of has in it goes by. */
 void json_skip(rjson_t *json, enum rjson_type type);
 /* The next value, if it is a string. out stays as it is if not. */
 void json_text(rjson_t *json, char *out, size_t size);
-
-#ifdef __cplusplus
-}
-#endif

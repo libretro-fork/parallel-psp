@@ -56,10 +56,6 @@ enum
 /* X-Men Legends 2, and some homebrew, may have up to 10 of these. We have one, that is made up. */
 #define PSP_NETPARAM_MAX_NUMBER_DUMMY_ENTRIES 1
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Whether a dialog has been started, and not shut down yet */
 extern bool currentDialogActive;
 
@@ -68,7 +64,3 @@ void __UtilityDoState(PointerWrap *p);
 void __UtilityShutdown(void);
 
 void Register_sceUtility(void);
-
-#ifdef __cplusplus
-}
-#endif

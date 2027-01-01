@@ -25,10 +25,6 @@
 #include "Common/Serialize/Serializer.h"
 #include "Core/HLE/sceRtc.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void __IoInit(void);
 void __IoDoState(PointerWrap *p);
 void __IoShutdown(void);
@@ -48,7 +44,3 @@ void Register_IoFileMgrForKernel(void);
 void Register_IoFileMgrForUser(void);
 void Register_StdioForKernel(void);
 void Register_StdioForUser(void);
-
-#ifdef __cplusplus
-}
-#endif

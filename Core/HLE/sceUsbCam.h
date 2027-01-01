@@ -19,15 +19,7 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceUsbCam(void);
 
 void __UsbCamInit(void);
 void __UsbCamDoState(PointerWrap *p);
-
-#ifdef __cplusplus
-}
-#endif

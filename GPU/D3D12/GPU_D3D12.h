@@ -15,10 +15,6 @@
 #include "GPU/D3D12/psp_d3d12_game.h"
 #include "GPU/GPUCommonHW.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct d3d12_draw_engine;
 
 /* ---- Shaders ---- */
@@ -156,7 +152,3 @@ void d3d12_draw_engine_begin_frame(d3d12_draw_engine_t *e);
 /* What is bound isn't any more. */
 void d3d12_draw_engine_dirty(d3d12_draw_engine_t *e);
 void d3d12_draw_engine_set_depal(d3d12_draw_engine_t *e, pd3d12_texture_t *depal, bool smooth);
-
-#ifdef __cplusplus
-}
-#endif

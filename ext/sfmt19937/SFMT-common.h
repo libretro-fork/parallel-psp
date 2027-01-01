@@ -21,10 +21,6 @@
 #ifndef SFMT_COMMON_H
 #define SFMT_COMMON_H
 
-#if defined(__cplusplus)
-extern "C" {
-#endif
-
 #include "SFMT.h"
 
 inline static void do_recursion(w128_t * r, w128_t * a, w128_t * b,
@@ -157,8 +153,4 @@ inline static void do_recursion(w128_t *r, w128_t *a, w128_t *b,
 	^ y.u[3] ^ (d->u[3] << SFMT_SL1);
 }
 #endif
-#endif
-
-#if defined(__cplusplus)
-}
 #endif

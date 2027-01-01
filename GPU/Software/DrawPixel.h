@@ -25,10 +25,6 @@
 #include "GPU/Software/FuncId.h"
 #include "GPU/Software/SoftJit.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Where to draw */
 typedef union soft_buffer_t
 {
@@ -73,7 +69,3 @@ void compute_pixel_blend_state(PixelBlendState *state, const PixelFuncID *id);
 const u8 *pixel_compile(code_space_t *space, const PixelFuncID *id);
 /* When the space is cleared */
 void pixel_compile_reset(void);
-
-#ifdef __cplusplus
-}
-#endif

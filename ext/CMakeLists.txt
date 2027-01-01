@@ -1,6 +1,5 @@
 
 
-add_subdirectory(basis_universal)
 add_subdirectory(libkirk)
 add_subdirectory(sfmt19937)
 add_subdirectory(xbrz)

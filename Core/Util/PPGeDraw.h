@@ -68,10 +68,6 @@ typedef struct ppge_image
 	bool load_failed;
 } ppge_image_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Takes the guest's kernel memory for the display list, and loads the atlas with the font. */
 void __PPGeInit(void);
 void __PPGeDoState(PointerWrap *p);
@@ -116,7 +112,3 @@ void ppge_image_forget(ppge_image_t *image);
 bool ppge_image_valid(ppge_image_t *image);
 void ppge_image_set_texture(ppge_image_t *image);
 void ppge_image_do_state(PointerWrap *p, ppge_image_t *image);
-
-#ifdef __cplusplus
-}
-#endif

@@ -28,4 +28,4 @@ small examples to copy from). A module is a `const HLEFunction <name>[]` table o
   savestate could reference indices into a table that didn't exist yet - only *existing* tables need this care.
 - Remember to add any new `.cpp`/`.c` file to both `Core/CMakeLists.txt` and `libretro/Makefile.common`, and
   new `.h` files to `Core/CMakeLists.txt`. Double check each against how an existing neighboring file (e.g.
-  `sceVaudio.cpp`) is listed, and build both the CMake and the Makefile build.
+  `sceVaudio.c`) is listed, and build both the CMake and the Makefile build.

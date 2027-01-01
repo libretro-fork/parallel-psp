@@ -11,10 +11,6 @@
 
 #include "libretro/test/testutil.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* These leave the test that they are in, which has failed. */
 #define EXPECT_TRUE(a) do { if (!(a)) { printf("%s:%i: Test Fail\n", __FILE__, __LINE__); return false; } } while (0)
 #define EXPECT_FALSE(a) EXPECT_TRUE(!(a))
@@ -29,7 +25,6 @@ extern "C" {
 /* How often a second it can be called, from as many calls at a time as in batch for that long. */
 double calls_per_second(void (*fn)(void *arg), void *arg, double seconds, int batch);
 
-bool TestBasisVectorAllocFails(void);
 bool TestBuiltinDepalShaders(void);
 bool TestBuiltinGameFragmentShaders(void);
 bool TestBuiltinGameVertexShaders(void);
@@ -55,7 +50,3 @@ bool TestVideoMemoryHost(void);
 bool TestVulkanVideoSurface(void);
 bool TestX64Emitter(void);
 bool TestZipSlip(void);
-
-#ifdef __cplusplus
-}
-#endif

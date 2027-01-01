@@ -19,16 +19,8 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void JpegNotifyLoadStatus(int state);
 
 void Register_sceJpeg(void);
 void __JpegInit(void);
 void __JpegDoState(PointerWrap *p);
-
-#ifdef __cplusplus
-}
-#endif

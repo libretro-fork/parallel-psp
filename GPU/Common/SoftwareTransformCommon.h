@@ -59,10 +59,6 @@ typedef struct SoftwareTransformParams
 	bool everUsedEqualDepth;
 } SoftwareTransformParams;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Converts an index buffer to make the provoking vertex the last.
  * In-place. So, better not be doing this on GPU memory!
  * TODO: We could do this already during index decode. */
@@ -78,7 +74,3 @@ SoftwareTransformAction software_transform(const SoftwareTransformParams *params
  * The rest of the transform pipeline like lighting will go as normal, either hardware or software.
  * They are decoded into buf first. Returns the new vertex type. */
 u32 normalize_vertices(SimpleVertex *sverts, u8 *buf, const u8 *src, int lowerBound, int upperBound, const UVScale *uvScale, const VertexDecoder *dec, u32 vertType);
-
-#ifdef __cplusplus
-}
-#endif

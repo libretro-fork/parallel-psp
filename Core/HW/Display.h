@@ -24,10 +24,6 @@
 #include "Common/CommonTypes.h"
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Since the start, not in save states. */
 int __DisplayGetNumVblanks(void);
 int __DisplayGetVCount(void);
@@ -43,7 +39,3 @@ void DisplayFireVblankEnd(void);
 void DisplayHWInit(void);
 /* old is for states that have the lines as a double. */
 void DisplayHWDoState(PointerWrap *p, bool old);
-
-#ifdef __cplusplus
-}
-#endif

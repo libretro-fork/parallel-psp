@@ -22,13 +22,5 @@
 #include "Core/FileLoaders/FileLoader.h"
 #include "Core/FileSystems/FileSystem.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The loader isn't owned. name isn't copied. NULL without memory. */
 file_system_t *blob_file_system(file_loader_t *loader, const char *name);
-
-#ifdef __cplusplus
-}
-#endif

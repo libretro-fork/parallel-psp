@@ -26,10 +26,6 @@
 #include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Keep this in 4 bits. */
 enum {
 	DEC_NONE = 0,
@@ -233,7 +229,3 @@ void vertex_jit_clear(void);
 size_t vertex_jit_space_left(void);
 bool vertex_jit_has(const u8 *ptr);
 JittedVertexDecoder vertex_jit_compile(const VertexDecoder *dec, s32 *jittedSize);
-
-#ifdef __cplusplus
-}
-#endif

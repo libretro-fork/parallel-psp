@@ -20,10 +20,6 @@
 #include <pspiofilemgr.h>
 #include <string.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum PPSSPPEmulatorDevctlCmd {
 	PPSSPP_DEVCTL__GET_HAS_DISPLAY     = 1,
 	PPSSPP_DEVCTL__SEND_OUTPUT         = 2,
@@ -118,7 +114,3 @@ static inline unsigned char ppsspp_get_vkey(int keyCode) {
 	sceIoDevctl(PPSSPP_EMULATOR_DEVICE, PPSSPP_DEVCTL__GET_VKEY, (void *)(long)keyCode, 0, &value, sizeof(value));
 	return value;
 }
-
-#ifdef __cplusplus
-}  // extern "C"
-#endif

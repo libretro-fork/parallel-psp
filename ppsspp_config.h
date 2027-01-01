@@ -1,6 +1,6 @@
 #pragma once
 
-/* This file is included by C, C++ and ASM files */
+/* This file is included by C and ASM files */
 /* So do not output any token! */
 
 #define PPSSPP_ARCH(PPSSPP_FEATURE) (PPSSPP_ARCH_##PPSSPP_FEATURE)

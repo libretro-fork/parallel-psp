@@ -23,18 +23,10 @@
 #include "Core/MIPS/JitCommon/JitState.h"
 #include "Core/MIPS/MIPSTables.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void ir_frontend_init(bool default_prefix, const IROptions *opts);
 void ir_frontend_free(void);
 /* The block at that address, and how many bytes of the guest's code are in it. It lasts until the next one. */
 const ir_code_t *ir_compile(u32 address, u32 *guest_bytes);
-
-#ifdef __cplusplus
-}
-#endif
 
 /* The rest is for the functions of the guest's instructions, in the files IRComp*.c. */
 

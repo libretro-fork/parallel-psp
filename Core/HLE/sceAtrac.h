@@ -19,10 +19,6 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceAtrac3plus(void);
 void __AtracInit(void);
 void __AtracDoState(PointerWrap *p);
@@ -31,7 +27,3 @@ void __AtracShutdown(void);
 /* bss is the library's own memory, or 0 if it has none. */
 void __AtracNotifyLoadModule(int version, u32 crc, u32 bss, int bss_size);
 void __AtracNotifyUnloadModule(void);
-
-#ifdef __cplusplus
-}
-#endif

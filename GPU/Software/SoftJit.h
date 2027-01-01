@@ -27,10 +27,6 @@
 #include "Common/CodeSpace.h"
 #include "Common/Math/simd.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The only one there is */
 #if PPSSPP_ARCH(AMD64) && !PPSSPP_PLATFORM(UWP)
 #define HAVE_SOFT_JIT
@@ -207,8 +203,4 @@ const u8 *soft_epilog(code_space_t *space);
 void soft_const_8x16(const u8 **ptr, u16 value);
 void soft_const_4x32(const u8 **ptr, u32 value);
 
-#endif
-
-#ifdef __cplusplus
-}
 #endif

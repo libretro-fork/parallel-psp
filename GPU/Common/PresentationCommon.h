@@ -22,10 +22,6 @@
 #include "Common/GPU/thin3d.h"
 #include "GPU/Common/DisplayRect.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Of presentation_prepare(), as bits. It filters without PRESENT_NEAREST. */
 enum {
 	PRESENT_NEAREST = 1,
@@ -76,7 +72,3 @@ void presentation_copy_to_output(presentation_t *p);
 
 /* What the settings ask for */
 void presentation_render_size(int *width, int *height, int *scale);
-
-#ifdef __cplusplus
-}
-#endif

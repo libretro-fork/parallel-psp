@@ -100,10 +100,6 @@ typedef struct
 	void (*done)(int subintr);
 } intr_ops_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void __DisableInterrupts(void);
 void __EnableInterrupts(void);
 bool __InterruptsEnabled(void);
@@ -136,7 +132,3 @@ void Register_InterruptManager(void);
 
 void Register_SysclibForKernel(void);
 void Register_InterruptManagerForKernel(void);
-
-#ifdef __cplusplus
-}
-#endif

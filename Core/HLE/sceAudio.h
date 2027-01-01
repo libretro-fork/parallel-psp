@@ -92,10 +92,6 @@ typedef struct
 	uid_list_t waitingThreads;
 } audio_src_channel_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern audio_channel_t g_audioChans[PSP_AUDIO_CHANNEL_MAX];
 extern audio_src_channel_t g_audioSRC;
 
@@ -113,7 +109,3 @@ void audio_src_reserve(u32 sampleCount, int freq, u32 format);
 bool SRCFrequencyAllowed(int freq);
 
 void Register_sceAudio(void);
-
-#ifdef __cplusplus
-}
-#endif

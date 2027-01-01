@@ -23,13 +23,5 @@
 #include "Common/CommonTypes.h"
 #include "GPU/GPUState.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void VtxDec_Tu16_C8888_Pfloat(const u8 *srcp, u8 *dstp, int count, const UVScale *uvScaleOffset);
 void VtxDec_Tu8_C5551_Ps16(const u8 *srcp, u8 *dstp, int count, const UVScale *uvScaleOffset);
-
-#ifdef __cplusplus
-}
-#endif

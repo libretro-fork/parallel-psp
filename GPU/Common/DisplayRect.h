@@ -17,10 +17,6 @@
 
 #pragma once
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct FRect {
 	float x;
 	float y;
@@ -30,7 +26,3 @@ typedef struct FRect {
 
 /* Where the game's picture goes in one of that size: centered, with a PSP's proportions. */
 void CalculateDisplayOutputRect(FRect *rc, float pixelWidth, float pixelHeight);
-
-#ifdef __cplusplus
-}
-#endif

@@ -16,8 +16,8 @@
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 
-/* What the core is set to: by the frontend's options, and by what it says about its user. C++ and the front read
- * and write it as it is, C has the getters of ConfigC.h. */
+/* What the core is set to: by the frontend's options, and by what it says about its user. The front reads
+ * and writes it as it is, the rest has the getters of ConfigC.h. */
 
 #pragma once
 
@@ -121,17 +121,9 @@ typedef struct Config
 	char memStickDirectory[2048];
 } Config;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern Config g_Config;
 extern const char *PPSSPP_GIT_VERSION;
 
 void config_defaults(void);
 /* As in sMACAddress. The first two bits are 0: some games (ie. Gran Turismo) have an issue otherwise. */
 void config_random_mac(char out[18]);
-
-#ifdef __cplusplus
-}
-#endif

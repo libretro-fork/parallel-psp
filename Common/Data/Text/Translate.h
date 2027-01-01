@@ -2,10 +2,6 @@
 
 #pragma once
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* "en_US": the assets have a file for each. The texts of before stay good until translate_unload(). If there is no
  * file for it they stay in use too. */
 void translate_load(const char *language);
@@ -23,7 +19,3 @@ const char *translate_system(const char *text);
 /* The two of these have a name, and text may be NULL as well. */
 const char *translate_graphics(const char *name, const char *text);
 const char *translate_screen(const char *name, const char *text);
-
-#ifdef __cplusplus
-}
-#endif

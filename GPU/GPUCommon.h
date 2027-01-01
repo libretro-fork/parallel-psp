@@ -35,10 +35,6 @@
 #include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct texture_cache;
 
 enum {
@@ -274,7 +270,3 @@ static INLINE void gpu_update_pc(gpu_common_t *g, u32 currentPC, u32 newPC)
 	else
 		g->downcount = 0;
 }
-
-#ifdef __cplusplus
-}
-#endif

@@ -15,7 +15,7 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-/* KTX2 files with textures of Basis Universal, which is C++. */
+/* KTX2 files with textures of Basis Universal. */
 
 #pragma once
 
@@ -24,10 +24,6 @@
 
 #include "Common/CommonTypes.h"
 #include "GPU/Common/ReplacedTexture.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef struct ktx2 ktx2_t;
 
@@ -41,7 +37,3 @@ bool ktx2_is_etc1s(const ktx2_t *ktx);
 /* What it takes in that format, 0 if there is no such level. */
 size_t ktx2_level_size(ktx2_t *ktx, int level, replaced_format_t format, int *width, int *height);
 bool ktx2_decode(ktx2_t *ktx, int level, replaced_format_t format, u8 *out, size_t size);
-
-#ifdef __cplusplus
-}
-#endif

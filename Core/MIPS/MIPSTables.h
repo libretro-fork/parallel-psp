@@ -45,10 +45,6 @@ enum {
 
 typedef void (*mips_op_function_t)(MIPSState *mips, u32 op);
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* TODO: Do something that makes sense here. */
 int mips_op_cycles(u32 op);
 /* COMPILE_*, or -1 if there is no such instruction. */
@@ -64,7 +60,3 @@ void mips_interpret_current(u32 op);
 int mips_interpreter_step(MIPSState *mips);
 /* Until that tick, or until the core state changes */
 void mips_interpreter_run(MIPSState *mips, u64 ticks);
-
-#ifdef __cplusplus
-}
-#endif

@@ -19,10 +19,6 @@
 
 #include "Core/MIPS/IR/IRInst.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Block optimizer passes of varying usefulness. Those with an out write there, over what it had; the others
  * change the code where it is. */
 void ir_remove_load_store_left_right(const ir_code_t *in, ir_code_t *out, const IROptions *opts);
@@ -38,7 +34,3 @@ void ir_optimize_for_interpreter(ir_code_t *code);
 ir_code_t *ir_optimize(ir_code_t *code, ir_code_t *other, const IROptions *opts);
 /* The memory that they keep */
 void ir_optimize_free(void);
-
-#ifdef __cplusplus
-}
-#endif

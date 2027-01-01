@@ -27,10 +27,6 @@
 
 struct PointerWrap;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 bool jit_exists(void);
 /* For one of CPU_CORE_*, which may be the interpreter */
 void jit_create(int core);
@@ -64,7 +60,3 @@ void jit_put_back_blocks(void);
 bool jit_load_begin(const int *replaced, int count);
 /* And after it, with those replaced now. All go if it wasn't good. */
 void jit_load_end(bool good, const int *replaced, int count);
-
-#ifdef __cplusplus
-}
-#endif

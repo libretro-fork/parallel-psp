@@ -56,10 +56,6 @@ typedef struct
 	osk_syllable_t syllable;
 } osk_edit_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 int osk_columns(osk_keyboard_t keyboard);
 int osk_rows(osk_keyboard_t keyboard);
 /* In UCS-2, 0 where there is no key */
@@ -71,7 +67,3 @@ void osk_type(osk_edit_t *edit, osk_keyboard_t keyboard, u16 key, u16 last, size
 u16 osk_remove_part(osk_syllable_t *syllable);
 /* One out of a state: none if it can't be. */
 void osk_check_syllable(osk_syllable_t *syllable);
-
-#ifdef __cplusplus
-}
-#endif

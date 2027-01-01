@@ -22,10 +22,6 @@
 #include "Common/CommonTypes.h"
 #include "Common/Net/NetWait.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The address of a game's host, by the rules for infrastructure mode. */
 typedef struct
 {
@@ -50,7 +46,3 @@ void infra_dns_rules(const char *host, char *name, size_t name_size, char *serve
 void __NetResolverShutdown(void);
 
 void Register_sceNetResolver(void);
-
-#ifdef __cplusplus
-}
-#endif

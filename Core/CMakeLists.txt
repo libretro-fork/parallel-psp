@@ -440,7 +440,7 @@ add_library(Core STATIC
 	Util/KL4E.h
 	Util/Updater.c
 	Util/Updater.h
-	${CMAKE_BINARY_DIR}/git-version.cpp
+	${CMAKE_BINARY_DIR}/git-version.c
 )
 
 
@@ -460,8 +460,6 @@ if(WIN32)
 	target_link_libraries(Core ws2_32)
 endif()
 
-target_compile_features(Core PUBLIC cxx_std_17)
-
 setup_target_project(Core Core)
 
 # Generate git-version at build time.
@@ -472,7 +470,7 @@ add_custom_command(OUTPUT something_that_never_exists
 		-DOUTPUT_DIR=${CMAKE_BINARY_DIR}
 		-P ${CMAKE_SOURCE_DIR}/git-version.cmake)
 
-set_source_files_properties(${CMAKE_BINARY_DIR}/git-version.cpp
+set_source_files_properties(${CMAKE_BINARY_DIR}/git-version.c
 	PROPERTIES GENERATED TRUE
 	SKIP_AUTOMOC ON)
 add_dependencies(Core GitVersion)

@@ -24,10 +24,6 @@
 
 #include "Common/CommonTypes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* iTexScalingType */
 enum {
 	TEXTURE_SCALER_XBRZ = 0,
@@ -48,7 +44,3 @@ void texture_scaler_free(texture_scaler_t *scaler);
  * in a pixel matters little, so red and blue may be the other way around. out is only ever written, as that may be
  * memory that is slow to read. */
 void texture_scaler_scale(texture_scaler_t *scaler, u8 *out, size_t pitch, const u32 *src, int width, int height, int factor);
-
-#ifdef __cplusplus
-}
-#endif

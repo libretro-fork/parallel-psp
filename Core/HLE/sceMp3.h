@@ -19,16 +19,8 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceMp3(void);
 
 void __Mp3Init(void);
 void __Mp3Shutdown(void);
 void __Mp3DoState(PointerWrap *p);
-
-#ifdef __cplusplus
-}
-#endif

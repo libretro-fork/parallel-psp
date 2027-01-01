@@ -19,11 +19,11 @@ end_of_line = lf
 indent_style = space
 indent_size = 4
 
-[Core/Dialog/PSPOskDialog.cpp]
+[Core/Dialog/PSPOskDialog.c]
 charset = utf-8-bom
 
 
-[libretro/**.{cpp,h}]
+[libretro/**.{c,h}]
 indent_style = space
 indent_size = 3
 

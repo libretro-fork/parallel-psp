@@ -17,12 +17,4 @@
 
 #pragma once
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceUsbAcc(void);
-
-#ifdef __cplusplus
-}
-#endif

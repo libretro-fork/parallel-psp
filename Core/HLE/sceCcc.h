@@ -19,15 +19,7 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void __CccInit(void);
 void __CccDoState(PointerWrap *p);
 
 void Register_sceCcc(void);
-
-#ifdef __cplusplus
-}
-#endif

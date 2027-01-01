@@ -23,10 +23,6 @@
 
 #include "Common/CommonTypes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct gpu_common;
 
 /* Settles drawing to the display and writes rows of its picture from firstRow on, 480 XRGB8888
@@ -35,7 +31,3 @@ void gpu_soft_write_display(struct gpu_common *g, u8 *dst, size_t pitch, int fir
 
 /* The palette, for the sampler */
 extern u8 clut[1024];
-
-#ifdef __cplusplus
-}
-#endif

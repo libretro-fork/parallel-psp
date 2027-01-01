@@ -19,10 +19,6 @@
 
 #include "Core/HLE/KernelC.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void __KernelInit(void);
 void __KernelShutdown(void);
 void __KernelDoState(PointerWrap *p);
@@ -48,7 +44,3 @@ void Register_UtilsForKernel(void);
 
 /* NULL if it isn't known. */
 const char *KernelErrorToString(u32 err);
-
-#ifdef __cplusplus
-}
-#endif

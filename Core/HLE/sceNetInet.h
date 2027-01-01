@@ -21,10 +21,6 @@
 
 #include "Common/CommonTypes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern bool netInetInited;
 
 void __NetInetShutdown(void);
@@ -38,7 +34,3 @@ bool adhoc_server_enabled(void);
 bool adhoc_local_ip(u32 *ip);
 /* Where the others are, for a broadcast. */
 int adhoc_peers(u32 *ips, int most);
-
-#ifdef __cplusplus
-}
-#endif

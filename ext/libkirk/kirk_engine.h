@@ -33,10 +33,6 @@
 
 #include "Common/CommonTypes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Kirk return values */
 #define KIRK_OPERATION_SUCCESS   0
 #define KIRK_NOT_ENABLED         1
@@ -134,7 +130,3 @@ bool ecdsa_verify(const kirk_curve_t *curve, const u8 *public_key, const u8 *has
 void ecdsa_sign(const kirk_curve_t *curve, const u8 *private_key, const u8 *random, const u8 *hash, u8 *r, u8 *s);
 void ec_make_keys(const kirk_curve_t *curve, const u8 *random, u8 *private_key, u8 *public_key);
 void ec_multiply(const u8 *factor, const u8 *point, u8 *out);
-
-#ifdef __cplusplus
-}
-#endif

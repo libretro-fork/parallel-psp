@@ -35,13 +35,5 @@ typedef struct
 	char constants[1024];
 } texture_shader_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* False if there is none with that section. */
 bool texture_shader_find(const char *section, texture_shader_t *shader);
-
-#ifdef __cplusplus
-}
-#endif

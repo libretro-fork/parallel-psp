@@ -158,20 +158,12 @@ typedef struct IROptions
 	bool fastMemory;
 } IROptions;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* By IROP_* */
 extern const IRMeta ir_meta[IROP_COUNT];
 
 /* Makes room for that many. False without memory for it. */
 bool ir_code_reserve(ir_code_t *code, int count);
 void ir_code_free(ir_code_t *code);
-
-#ifdef __cplusplus
-}
-#endif
 
 static INLINE void ir_write_inst(ir_code_t *code, IRInst inst)
 {

@@ -20,16 +20,8 @@
 #include <stdint.h>
 #include <boolean.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void MemFault_Init(void);
 
 /* Called by exception handlers. We simply filter out accesses to PSP RAM and otherwise
  * just leave it as-is. */
 bool HandleFault(uintptr_t host_address, void *context);
-
-#ifdef __cplusplus
-}
-#endif

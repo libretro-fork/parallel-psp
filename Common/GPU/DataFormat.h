@@ -8,13 +8,9 @@
 
 #include "Common/CommonTypes.h"
 
-/* This takes a byte. In C only its type does. */
-#ifdef __cplusplus
-enum DataFormat : u8 {
-#else
+/* A byte where one is kept */
 typedef u8 DataFormat;
 enum {
-#endif
 	DATA_FORMAT_UNDEFINED,
 
 	DATA_FORMAT_R8_UNORM,
@@ -77,10 +73,6 @@ enum {
 	DATA_FORMAT_D32F_S8
 };
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Of a pixel, 0 for blocks */
 size_t DataFormatSizeInBytes(DataFormat fmt);
 /* block_size gets the bytes of a block of 4x4 pixels, or 0, unless it is NULL. */
@@ -91,7 +83,3 @@ void ConvertFromRGBA8888(u8 *dst, const u8 *src, u32 dst_stride, u32 src_stride,
 void ConvertFromBGRA8888(u8 *dst, const u8 *src, u32 dst_stride, u32 src_stride, u32 width, u32 height, DataFormat format);
 void ConvertToD32F(u8 *dst, const u8 *src, u32 dst_stride, u32 src_stride, u32 width, u32 height, DataFormat format);
 void ConvertToD16(u8 *dst, const u8 *src, u32 dst_stride, u32 src_stride, u32 width, u32 height, DataFormat format);
-
-#ifdef __cplusplus
-}
-#endif

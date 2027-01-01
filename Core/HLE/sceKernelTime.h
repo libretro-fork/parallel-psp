@@ -20,10 +20,6 @@
 #include "Common/CommonTypes.h"
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 u32 sceKernelLibcGettimeofday(u32 timeAddr, u32 tzAddr);
 u32 sceKernelLibcTime(u32 outPtr);
 int sceKernelUSec2SysClock(u32 microsec, u32 clockPtr);
@@ -37,7 +33,3 @@ u32 sceKernelLibcClock(void);
 
 void __KernelTimeInit(void);
 void __KernelTimeDoState(PointerWrap *p);
-
-#ifdef __cplusplus
-}
-#endif

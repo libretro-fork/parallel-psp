@@ -39,10 +39,6 @@ enum {
 	VSHELL_PARTITION_ID = 5
 };
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void __KernelMemoryInit(void);
 void __KernelMemoryDoState(PointerWrap *p);
 void __KernelMemoryShutdown(void);
@@ -78,7 +74,3 @@ int sceKernelFreeTlspl(SceUID uid);
 int sceKernelReferTlsplStatus(SceUID uid, u32 infoPtr);
 
 void Register_SysMemUserForUser(void);
-
-#ifdef __cplusplus
-}
-#endif

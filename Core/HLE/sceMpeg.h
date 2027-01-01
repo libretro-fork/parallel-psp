@@ -52,10 +52,6 @@ typedef struct
 	s32 iSize;
 } SceMpegLLI;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void __MpegInit(void);
 void __MpegDoState(PointerWrap *p);
 void __MpegShutdown(void);
@@ -71,7 +67,3 @@ void __VideoPmpDoState(PointerWrap *p);
 /* These numbers are big endian in a PSMF. */
 u32 psmf_u32(const u8 *p);
 s64 psmf_time_stamp(const u8 *p);
-
-#ifdef __cplusplus
-}
-#endif

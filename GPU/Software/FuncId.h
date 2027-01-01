@@ -24,10 +24,6 @@
 #include "Common/CommonTypes.h"
 #include "GPU/ge_constants.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* 0 to 10 are those of GEBlendSrcFactor and GEBlendDstFactor. */
 typedef enum PixelBlendFactor {
 	PIXEL_BLEND_OTHERCOLOR,
@@ -154,7 +150,3 @@ void compute_sampler_id(SamplerID *id);
 #define SOFT_DESC_SIZE 256
 void describe_pixel_func_id(const PixelFuncID *id, char *desc, size_t size);
 void describe_sampler_id(const SamplerID *id, char *desc, size_t size);
-
-#ifdef __cplusplus
-}
-#endif

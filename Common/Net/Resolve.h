@@ -27,10 +27,6 @@
 
 struct addrinfo;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The host's own way. family is an AF_ of the host's, 0 for any, and service can be NULL. error, if not
  * NULL, is why there is none. */
 struct addrinfo *net_resolve(const char *host, const char *service, int family, const char **error);
@@ -44,7 +40,3 @@ bool net_is_ipv4(const char *host, u32 *address);
 
 /* Asks a DNS server itself, for the games that need another one than the host's. */
 bool net_ask_dns(const char *server, const char *host, u32 *address, const cancel_token_t *cancel);
-
-#ifdef __cplusplus
-}
-#endif

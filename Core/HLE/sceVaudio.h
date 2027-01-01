@@ -19,15 +19,7 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void __VaudioInit(void);
 void __VaudioDoState(PointerWrap *p);
 
 void Register_sceVaudio(void);
-
-#ifdef __cplusplus
-}
-#endif

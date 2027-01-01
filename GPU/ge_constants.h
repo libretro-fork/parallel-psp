@@ -21,12 +21,8 @@
 #include <boolean.h>
 #include <retro_inline.h>
 
-/* An enumeration that takes no more than it has to. In C only its type is that small. */
-#ifdef __cplusplus
-#define GE_ENUM(name, type) enum name : type
-#else
+/* An enumeration that takes no more than it has to. Only its type is that small. */
 #define GE_ENUM(name, type) typedef type name; enum
-#endif
 
 GE_ENUM(GECommand, uint8_t) {
 	GE_CMD_NOP = 0,
@@ -441,16 +437,10 @@ GE_ENUM(GEPaletteFormat, uint8_t) {
 	GE_CMODE_32BIT_ABGR8888
 };
 
-#ifdef __cplusplus
-extern "C" {
-#endif
 const char *GeTextureFormatToString(GETextureFormat tfmt);
 /* With the palette's format, if it has one */
 const char *GeClutFormatToString(GETextureFormat tfmt, GEPaletteFormat pfmt);
 const char *GeBufferFormatToString(GEBufferFormat fmt);
-#ifdef __cplusplus
-}
-#endif
 
 static INLINE bool IsClutFormat(GETextureFormat tfmt) {
 	return tfmt == GE_TFMT_CLUT4 || tfmt == GE_TFMT_CLUT8 || tfmt == GE_TFMT_CLUT16 || tfmt == GE_TFMT_CLUT32;

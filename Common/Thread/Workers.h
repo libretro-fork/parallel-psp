@@ -4,10 +4,6 @@
 
 #include <boolean.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The threads that work is handed to, on libretro-common's tpool. Some are for computing, as many as
  * the CPU has, and some for work that waits for files, so that neither holds up the other.
  * Without them, or without memory, work is done right here. */
@@ -32,7 +28,3 @@ void workers_run_alone(work_t work, void *arg);
 void parallel_range(range_work_t work, void *arg, int lower, int upper, int min_size);
 /* The two must not overlap. */
 void parallel_memcpy(void *dst, const void *src, size_t size);
-
-#ifdef __cplusplus
-}
-#endif

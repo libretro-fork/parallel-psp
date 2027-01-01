@@ -21,10 +21,6 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct
 {
 	u32 at;
@@ -61,7 +57,3 @@ int buffer_queue_peek(const buffer_queue_t *q, u8 *data, int size);
  * until the next push. */
 const u8 *buffer_queue_front(const buffer_queue_t *q, u8 *spare, int size, int *got);
 void buffer_queue_state(PointerWrap *p, buffer_queue_t *q);
-
-#ifdef __cplusplus
-}
-#endif

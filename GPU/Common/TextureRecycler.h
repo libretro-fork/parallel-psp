@@ -13,10 +13,6 @@
 
 #include <boolean.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum
 {
 	TEXTURE_RECYCLER_COUNT = 512,
@@ -50,7 +46,3 @@ void texture_recycler_put(texture_recycler_t *r, void *texture, int bytes);
 /* The first held object that matches and was not dropped in this frame, or NULL */
 void *texture_recycler_take(texture_recycler_t *r, bool (*matches)(const void *wanted, const void *texture), const void *wanted);
 void texture_recycler_drop_all(texture_recycler_t *r);
-
-#ifdef __cplusplus
-}
-#endif

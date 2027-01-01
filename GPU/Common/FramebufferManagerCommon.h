@@ -35,10 +35,6 @@
 #include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum {
 	FB_USAGE_DISPLAYED_FRAMEBUFFER = 1,
 	FB_USAGE_RENDER_COLOR = 2,
@@ -364,7 +360,3 @@ static INLINE int fbm_render_width(const framebuffer_manager_t *m) { return m->c
 static INLINE int fbm_render_height(const framebuffer_manager_t *m) { return m->currentRenderVfb ? m->currentRenderVfb->renderHeight : 272; }
 static INLINE int fbm_buffer_width(const framebuffer_manager_t *m) { return m->currentRenderVfb ? m->currentRenderVfb->bufferWidth : 480; }
 static INLINE int fbm_buffer_height(const framebuffer_manager_t *m) { return m->currentRenderVfb ? m->currentRenderVfb->bufferHeight : 272; }
-
-#ifdef __cplusplus
-}
-#endif

@@ -23,10 +23,6 @@
 
 /* Ad hoc matching: a host and its guests, or two equals, find each other and exchange small data. */
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceNetAdhocMatching(void);
 void __NetAdhocMatchingInit(void);
 /* The code its threads run and its callbacks */
@@ -50,7 +46,3 @@ void matching_state_link(PointerWrap *p);
 void matching_forget(void);
 /* After a load that ends in nothing */
 void matching_state_undo(void);
-
-#ifdef __cplusplus
-}
-#endif

@@ -22,10 +22,6 @@
 #include "Common/CommonTypes.h"
 #include "Core/FileLoaders/FileLoader.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum {
 	PBP_PARAM_SFO = 0,
 	PBP_ICON0_PNG,
@@ -49,7 +45,3 @@ bool pbp_reader_open(pbp_reader_t *pbp, file_loader_t *loader);
 u32 pbp_file_size(const pbp_reader_t *pbp, int file);
 /* All of it to out. Returns what was read of it. */
 u32 pbp_read_file(const pbp_reader_t *pbp, int file, void *out);
-
-#ifdef __cplusplus
-}
-#endif

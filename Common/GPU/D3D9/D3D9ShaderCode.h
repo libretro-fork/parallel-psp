@@ -92,7 +92,7 @@ enum d3d9sc_model d3d9sc_pick_model(uint32_t vertex_version, uint32_t pixel_vers
 void d3d9sc_color_mask(float constants[D3D9SC_PS_ALPHAMASK_COUNT][4], uint32_t mask);
 
 /* The depth range as the pixel shader tests it, for the rule in
- * GPU/Common/VertexShaderGenerator.cpp: depth in steps of two, rounded up against
+ * GPU/Common/VertexShaderGenerator.c: depth in steps of two, rounded up against
  * the least and down against the most. */
 void d3d9sc_depth_range(float constant[4], int least, int most);
 

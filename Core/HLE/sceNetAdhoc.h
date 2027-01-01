@@ -23,10 +23,6 @@
 
 /* Ad hoc mode: PDP and PTP sockets, adhocctl with its groups, and game mode. */
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceNetAdhoc(void);
 void Register_sceNetAdhocctl(void);
 void Register_sceNetAdhocDiscover(void);
@@ -47,7 +43,3 @@ int sceNetAdhocctlJoin(u32 scan_info_addr);
 int sceNetAdhocctlScan(void);
 int sceNetAdhocctlGetScanInfo(u32 size_addr, u32 addr);
 int sceNetAdhocctlDisconnect(void);
-
-#ifdef __cplusplus
-}
-#endif

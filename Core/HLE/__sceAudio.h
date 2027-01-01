@@ -21,10 +21,6 @@
 #include "Common/Serialize/Serializer.h"
 #include "Core/HLE/sceAudio.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Easy interface for sceAudio to write to, to keep the complexity in check. */
 
 void __AudioInit(void);
@@ -55,7 +51,3 @@ int __AudioSRCCallCycles(const audio_src_channel_t *chan);
 void __AudioSRCSignal(audio_src_channel_t *chan);
 /* Ends the waits on it with that result. */
 void __AudioWakeThreads(audio_src_channel_t *chan, int result);
-
-#ifdef __cplusplus
-}
-#endif

@@ -23,12 +23,4 @@
 
 #pragma once
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceAdler(void);
-
-#ifdef __cplusplus
-}
-#endif

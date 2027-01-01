@@ -20,10 +20,6 @@
 #include "Core/HLE/MediaEngineC.h"
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void __VideocodecInit(void);
 void __VideocodecShutdown(void);
 void __VideocodecDoState(PointerWrap *p);
@@ -40,7 +36,3 @@ u8 *MEGetPointerRange(u32 addr, u32 size);
  * offsets is each buffer's start within a single allocation, 64-byte aligned; either array may
  * be NULL. Returns the size of that allocation. */
 u32 VideocodecFrameBufferLayout(int width, int height, int sizes[8], u32 offsets[8]);
-
-#ifdef __cplusplus
-}
-#endif

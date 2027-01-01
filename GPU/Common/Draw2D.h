@@ -23,10 +23,6 @@
 #include "GPU/Common/DepalettizeShaderCommon.h"
 #include "GPU/Common/Draw2DShaders.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct Draw2DVertex {
 	float x;
 	float y;
@@ -88,7 +84,3 @@ void draw2d_blit(draw2d_t *d2d, const Draw2DPipeline *pipeline, float srcX1, flo
  * The shaders are in the language of the context. */
 DrawPipeline *draw_create_fullscreen_pipeline(DrawContext *draw, const char *tag, const char *vs, const char *fs, const UniformBufferDesc *uniforms, const DepthStencilStateDesc *depthStencil, int colorMask);
 void draw_fullscreen(DrawContext *draw);
-
-#ifdef __cplusplus
-}
-#endif

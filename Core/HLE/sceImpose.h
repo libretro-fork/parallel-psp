@@ -19,15 +19,7 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceImpose(void);
 void Register_sceImpose_driver(void);
 void __ImposeInit(void);
 void __ImposeDoState(PointerWrap *p);
-
-#ifdef __cplusplus
-}
-#endif

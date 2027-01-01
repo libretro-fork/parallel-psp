@@ -36,7 +36,7 @@ typedef struct reg_key
 #define REG_ZEROES(name, size) { name, REG_TYPE_BIN, size, NULL, NULL }
 #define REG_DIR(name, keys)    { name, REG_TYPE_DIR, ARRAY_SIZE(keys), NULL, keys }
 
-/* TODO: /DATA/FONT/PROPERTY could just be generated from our fontRegistry in sceFont.cpp.
+/* TODO: /DATA/FONT/PROPERTY could just be generated from our fontRegistry in sceFont.c.
  *
  * Partial dump of the PSP registry using tests/misc/reg.prx in pspautotests
  * TODO: We will need something more dynamic if we want to support writes, too.

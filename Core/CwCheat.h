@@ -22,15 +22,7 @@
 
 #include <boolean.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* None of the file's. */
 void cheats_reset(void);
 /* One of the file's, by where it is there. code is the numbers, with spaces or '+' between them. */
 void cheats_set(unsigned index, bool enabled, const char *code);
-
-#ifdef __cplusplus
-}
-#endif

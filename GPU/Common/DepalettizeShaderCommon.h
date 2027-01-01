@@ -23,10 +23,6 @@
 #include "Common/GPU/ShaderWriter.h"
 #include "GPU/ge_constants.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The shaders that look a framebuffer's pixels up in a palette. How the game takes the index out of a pixel is in
  * uniforms, so these are all there are, and they can be made before anything is drawn. */
 typedef enum DepalShader {
@@ -71,7 +67,3 @@ bool depal_shader_exists(ShaderLanguage language, DepalShader shader);
 DepalShader depal_shader_choose(ShaderLanguage language, const DepalConfig *config, DepalUniforms *uniforms);
 /* Vulkan's is one for all, with the shader as a constant that is set later. */
 void GenerateDepalFs(shader_writer_t *writer, DepalShader shader);
-
-#ifdef __cplusplus
-}
-#endif

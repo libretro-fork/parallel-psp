@@ -35,10 +35,6 @@
 #include "Common/GPU/OpenGL/GLCommon.h"
 #include "Common/GPU/thin3d.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum
 {
 	GLR_TEXTURE_SLOTS = 8,
@@ -703,7 +699,3 @@ void glr_draw(gl_render_manager_t *m, const glr_input_layout_t *layout, const gl
  * unfortunately. maxIndex is passed on to the driver through glDrawRangeElements, which saves drivers that need the index
  * range (like Panfrost) from scanning the index data on the CPU for every draw. */
 void glr_draw_indexed(gl_render_manager_t *m, const glr_input_layout_t *layout, const glr_buffer_t *vertices, u32 vertexOffset, const glr_buffer_t *indices, u32 indexOffset, GLenum mode, int count, int maxIndex);
-
-#ifdef __cplusplus
-}
-#endif

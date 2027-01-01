@@ -1,4 +1,4 @@
-/* What system calls ask of the GPU, for C and C++ alike. */
+/* What system calls ask of the GPU. */
 
 #pragma once
 
@@ -8,10 +8,6 @@
 #include "Common/Serialize/Serializer.h"
 #include "GPU/DisplayList.h"
 #include "GPU/ge_constants.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 /* Runs the display lists that are ready. */
 void gpu_process_lists(void);
@@ -162,7 +158,3 @@ bool gpu_video_read_planes(gpu_video_t *video, u8 *pixels, int stride);
 bool gpu_video_write(gpu_video_t *video, u32 address, int stride, int width, int height);
 /* Closes a decoder once the GPU has done with its pictures. False if nothing does that. */
 bool gpu_video_close_decoder(void (*close)(void *), void *decoder);
-
-#ifdef __cplusplus
-}
-#endif

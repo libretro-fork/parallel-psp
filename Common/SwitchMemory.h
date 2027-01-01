@@ -13,10 +13,6 @@
 #if defined(__SWITCH__) || defined(SWITCH_MEMORY_TEST)
 #define HAVE_SWITCH_CODE 1
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Code is written at one address and run at another. What was written there is
  * not what runs until it has been published. */
 
@@ -41,10 +37,6 @@ void switch_arena_free(void);
 
 /* Everything, before the core goes */
 void switch_memory_release(void);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif
 #endif

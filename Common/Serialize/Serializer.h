@@ -55,10 +55,6 @@ typedef struct PointerWrap
 	const char *section;  /* the last one that was begun, which is where it failed */
 } PointerWrap;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* These begin one. Writing more than size bytes makes it fail. */
 void state_read(PointerWrap *p, const void *data, size_t size);
 void state_write(PointerWrap *p, void *data, size_t size);
@@ -96,7 +92,3 @@ bool state_failed(const PointerWrap *p);
 bool state_loading(const PointerWrap *p);
 /* True while one is written, and not when it is only measured. */
 bool state_writing(const PointerWrap *p);
-
-#ifdef __cplusplus
-}
-#endif

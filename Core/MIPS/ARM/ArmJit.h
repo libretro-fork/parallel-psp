@@ -26,10 +26,6 @@
 #include "Core/MIPS/JitCommon/JitState.h"
 #include "Core/MIPS/MIPSTables.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern JitState arm_js;
 
 /* The guest's instructions, by COMPILE_* */
@@ -83,10 +79,6 @@ enum
 };
 /* True if that had to be changed: SCRATCH2 has the FPSCR from before then, for VMSR. */
 bool arm_set_rounding(int mode);
-
-#ifdef __cplusplus
-}
-#endif
 
 /* ISO C has no cast of a function to a pointer. */
 #define FN(func) ((const void *)(uintptr_t)(func))

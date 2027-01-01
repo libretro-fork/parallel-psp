@@ -51,7 +51,7 @@ every failure has to be 0 or callers checking for null see success.
   `Get` writes `outError` on both paths, 0 on success.
 - **Kernel object name copies.** Every `strncpy(x.name, name, KERNELOBJECT_MAX_NAME_LENGTH)` writes
   into a `char[KERNELOBJECT_MAX_NAME_LENGTH + 1]` and follows with an explicit NUL. Correct.
-- **`strncpy(moduleName, modinfo->name, ARRAY_SIZE(module->nm.name))`** in `sceKernelModule.cpp`
+- **`strncpy(moduleName, modinfo->name, ARRAY_SIZE(module->nm.name))`** in `sceKernelModule.c`
   mixes two buffers' sizes but is safe: 28 into a zero-initialised 29.
 - **VPL and FPL allocation failure handling.** Both check for `(u32)-1` properly; the heap was the
   outlier.
@@ -89,7 +89,7 @@ call sites away from the loop that depends on it.
 ## Coverage
 
 Read closely: `Heap`, `Semaphore`, `Alarm` in full; `Module`'s import path; `Interrupt`'s sysclib
-block; `Memory`'s pool creation and `PartitionMemoryBlock`; `sceKernel.cpp`'s object pool and
+block; `Memory`'s pool creation and `PartitionMemoryBlock`; `sceKernel.c`'s object pool and
 savestate loop; `Thread`'s start/refer paths and the callback machinery; `Mbx`'s message list;
 `VTimer`'s scheduling.
 

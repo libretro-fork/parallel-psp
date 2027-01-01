@@ -19,13 +19,5 @@
 
 #pragma once
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The size of what it was, or -1. Nothing is written past out_len. */
 int lzrc_decompress(void *out, int out_len, const void *in, int in_len);
-
-#ifdef __cplusplus
-}
-#endif

@@ -20,10 +20,6 @@
 #include "Common/Serialize/Serializer.h"
 #include "Core/HLE/KernelObject.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 int sceKernelCancelMutex(SceUID uid, int count, u32 numWaitThreadsPtr);
 int sceKernelCreateMutex(const char *name, u32 attr, int initialCount, u32 optionsPtr);
 int sceKernelDeleteMutex(SceUID id);
@@ -46,7 +42,3 @@ int sceKernelReferLwMutexStatus(u32 workareaPtr, u32 infoPtr);
 void __KernelMutexInit(void);
 void __KernelMutexDoState(PointerWrap *p);
 void __KernelMutexShutdown(void);
-
-#ifdef __cplusplus
-}
-#endif

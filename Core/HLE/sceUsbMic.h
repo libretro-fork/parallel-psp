@@ -29,10 +29,6 @@ typedef enum
 	MIC_CAMERA
 } mic_type_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void __UsbMicInit(void);
 void __UsbMicShutdown(void);
 void __UsbMicDoState(PointerWrap *p);
@@ -44,7 +40,3 @@ u32 __MicInput(u32 maxSamples, u32 sampleRate, u32 bufAddr, mic_type_t type, boo
 int __MicReadDataLength(void);
 
 void Register_sceUsbMic(void);
-
-#ifdef __cplusplus
-}
-#endif

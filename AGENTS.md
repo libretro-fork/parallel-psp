@@ -148,7 +148,7 @@ for it:
    image. Direct3D 12 takes its shaders from the DXIL bank only
    (no HLSL, no compiler at run time), and its device core is C89. After touching a renderer run
    its host: `libretro/test/run.sh` covers OpenGL and Vulkan, `sh Tools/d3d12/check.sh` Direct3D 12,
-   `sh Tools/deko3d/check.sh` deko3d (the Direct3D 12 renderer's C++ on a device core of its own),
+   `sh Tools/deko3d/check.sh` deko3d (the Direct3D 12 renderer on a device core of its own),
    `sh libretro/test/lrd3d9test.sh` Direct3D 9 (its shaders are written as bytecode, with no
    compiler either: [docs/d3d9.md](docs/d3d9.md)).
    All draw the pictures of `Tools/MakeTestDumps.py`, whose pixels are known: a change to how some
@@ -165,9 +165,8 @@ for it:
    and fails on a single allocation in the second half of each; file I/O the game asks for is
    the exception.
 10. **C89.** The core and its tests are the C89 that MSVC takes
-   (`-std=c89 -pedantic`, declarations first, `/* */` comments). Only Basis Universal is C++, with the
-   file that calls it (`GPU/Common/Ktx2.cpp`) and a test of its containers: `Tools/CheckSource.py`, run by
-   `libretro/test/run.sh`, fails on any C++ file that isn't in `Tools/cxx_left.txt`, and on C that isn't C89.
+   (`-std=c89 -pedantic`, declarations first, `/* */` comments). There is no C++, and builds need no compiler
+   for it: `Tools/CheckSource.py`, run by `libretro/test/run.sh`, fails on a C++ file, on `__cplusplus`, and on C that isn't C89.
    What nothing calls is removed. A file
    keeps the copyright notice of the one it was. The C version gives what the C++ gave,
    is not slower, and allocates less: `libretro/test/leaftest.c` holds digests made with both,

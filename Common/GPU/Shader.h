@@ -7,10 +7,6 @@
 #include <boolean.h>
 #include <retro_inline.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* GLSL_1xx and GLSL_3xx each cover a lot of sub variants. All the little quirks
  * that differ are covered in ShaderLanguageDesc.
  * Bits, so that several can be told in one. */
@@ -112,7 +108,3 @@ typedef struct SamplerDef {
 /* For passing error messages from shader compilation (and other critical issues) back to the host.
  * This can run on any thread - be aware! */
 typedef void (*ErrorCallbackFn)(const char *shortDesc, const char *details, void *userdata);
-
-#ifdef __cplusplus
-}
-#endif

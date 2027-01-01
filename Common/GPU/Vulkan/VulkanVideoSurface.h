@@ -24,10 +24,6 @@
 
 #include "Common/GPU/Vulkan/VulkanRenderManager.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct vk_video
 {
 	VulkanContext *vulkan;
@@ -44,7 +40,3 @@ void vk_video_free(vk_video_t *v);
 /* On the thread that records: the step that converts a picture to RGBA, and has its planes as they are too. The picture is
  * given back after that. False if it can't be: then it stays the caller's. */
 bool vk_video_convert(vk_video_t *v, const video_hw_frame_t *frame, const VulkanTexture *to, const VulkanTexture *planes, vkr_callback_t *step);
-
-#ifdef __cplusplus
-}
-#endif

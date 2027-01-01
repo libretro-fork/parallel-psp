@@ -7,10 +7,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct positional_file positional_file_t;
 
 /* NULL if it can't be opened. */
@@ -21,7 +17,3 @@ void positional_file_close(positional_file_t *file);
 int64_t positional_file_size(const positional_file_t *file);
 /* The bytes read, 0 at the end or on error. */
 size_t positional_file_read(positional_file_t *file, uint64_t offset, void *dst, size_t len);
-
-#ifdef __cplusplus
-}
-#endif

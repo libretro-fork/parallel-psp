@@ -22,10 +22,6 @@
 #include "Core/FileLoaders/FileLoader.h"
 #include "Core/FileSystems/BlockDevices.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum {
 	CONTENT_ERROR,
 
@@ -72,7 +68,3 @@ typedef struct {
 
 /* Finds the file to run, by way of a directory or a zip, and what it is. */
 void content_open(content_t *content, const char *path);
-
-#ifdef __cplusplus
-}
-#endif

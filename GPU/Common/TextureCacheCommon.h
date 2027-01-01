@@ -35,10 +35,6 @@
 #include "GPU/GPU.h"
 #include "GPU/ge_constants.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Of texture_cache_decode() */
 enum {
 	TEX_DECODE_EXPAND32 = 1,
@@ -269,7 +265,3 @@ static INLINE void tex_entry_set_solid(TexCacheEntry *entry, bool solid)
 	else
 		entry->status &= ~TEX_STATUS_ALPHA_SOLID;
 }
-
-#ifdef __cplusplus
-}
-#endif

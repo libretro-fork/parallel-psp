@@ -14,10 +14,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define ADHOCLINK_MAC_LEN      6
 #define ADHOCLINK_PRODUCT_LEN  9
 #define ADHOCLINK_GROUP_LEN    8
@@ -98,9 +94,5 @@ struct adhoclink_event
 };
 
 int adhoclink_next_event(struct adhoclink_event *event);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

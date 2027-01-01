@@ -23,10 +23,6 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct media_engine media_engine_t;
 
 media_engine_t *media_engine_new(void);
@@ -84,7 +80,3 @@ s64 media_engine_audio_time(const media_engine_t *e);
 s64 media_engine_duration(const media_engine_t *e);
 bool media_engine_video_ended(const media_engine_t *e);
 bool media_engine_audio_ended(media_engine_t *e);
-
-#ifdef __cplusplus
-}
-#endif

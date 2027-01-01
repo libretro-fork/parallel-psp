@@ -26,10 +26,6 @@
 
 #include "Common/CommonTypes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define VIDEO_MEMORY_ENTRIES 64
 
 /* Writes the pixels to guest memory. False if it can't. */
@@ -89,7 +85,3 @@ void ResetVideoMemory(void);
 /* Core/MemMap.c, which knows the views of it. */
 bool ProtectVideoPages(u32 address, u32 size, bool protect);
 bool VideoGuestAddress(uintptr_t host_address, u32 *guest_address);
-
-#ifdef __cplusplus
-}
-#endif

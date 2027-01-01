@@ -67,10 +67,6 @@ enum {
 	MEMVIEW32_MASK  = 0x3FFFFFFF
 };
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The guest's address 0. In 64-bit, this might point above the 32-bit limit. In 32-bit, offsets
  * are masked with MEMVIEW32_MASK. */
 extern u8 *g_memBase;
@@ -115,10 +111,6 @@ const u8 *GetPointerRangeOrException(u32 address, u32 size);
 bool IsRAMAddress(u32 address);
 bool IsScratchpadAddress(u32 address);
 
-#ifdef __cplusplus
-}
-#endif
-
 static INLINE bool IsPPGEAtlasFakeAddress(u32 addr, u32 *offset) {
 	if (addr >= PPGE_ATLAS_FAKE_ADDRESS && addr < PPGE_ATLAS_FAKE_ADDRESS + g_ppgeAtlasFakeSize) {
 		if (offset)
@@ -128,7 +120,7 @@ static INLINE bool IsPPGEAtlasFakeAddress(u32 addr, u32 *offset) {
 	return false;
 }
 
-/* Native accesses must make GPU side effects visible to the C++ compiler too.
+/* Native accesses must make GPU side effects visible to the compiler too.
  * Generated JIT accesses use the protected memory mappings instead. */
 static INLINE void PrepareVideoMemoryAccess(u32 address, u32 size) {
 #if PPSSPP_VIDEO_MEMORY_FAULTS

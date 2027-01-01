@@ -15,7 +15,7 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-/* The emulated machine's clock, for C and C++ alike, and the events that are to come. Time is measured
+/* The emulated machine's clock, and the events that are to come. Time is measured
  * in main CPU clock cycles.
  *
  * A callback gets how many cycles late it is, so it goes on with:
@@ -32,10 +32,6 @@
 
 /* Far more than there are. */
 #define CORETIMING_MAX_TYPES 4096
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 extern int CPU_HZ;
 
@@ -75,7 +71,3 @@ void coretiming_idle(void);
 bool coretiming_is_scheduled(int event);
 /* All there are of that event. */
 void coretiming_remove(int event);
-
-#ifdef __cplusplus
-}
-#endif

@@ -17,7 +17,7 @@
 
 #pragma once
 
-/* The GE's own arithmetic, as measured on a PSP (gpu/probe experiments; see unittest/TestGEMath.cpp).
+/* The GE's own arithmetic, as measured on a PSP (gpu/probe experiments; see unittest/TestGEMath.c).
  * float24s are floats with the low 8 mantissa bits clear. */
 
 #include <limits.h>
@@ -28,10 +28,6 @@
 
 #include "Common/CommonTypes.h"
 #include "Common/Math/simd.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 static INLINE float TruncateToFloat24(float f)
 {
@@ -315,7 +311,3 @@ static INLINE bool GEIsNegative(float f)
 	memcpy(&bits, &f, sizeof(bits));
 	return bits >> 31;
 }
-
-#ifdef __cplusplus
-}
-#endif

@@ -55,10 +55,6 @@ typedef struct SceNetApctlInfoInternal
 /* The name of a profile is this and its number. */
 #define NET_CONFIG_NAME "NetConf"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern bool g_netInited;
 extern bool g_netApctlInited;
 extern u32 netApctlState;      /* PSP_NET_APCTL_STATE_* */
@@ -80,7 +76,3 @@ u32 net_make_loop(u32 *code, const char *module, const char *func, const char *t
 /* NOTE: use hleCall for these! */
 int sceNetApctlConnect(int config);
 int sceNetApctlDisconnect(void);
-
-#ifdef __cplusplus
-}
-#endif

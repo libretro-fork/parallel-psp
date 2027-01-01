@@ -12,10 +12,6 @@
 
 #include "Common/CommonTypes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct key_map
 {
 	void **values;          /* capacity of each, in one piece of memory */
@@ -48,7 +44,3 @@ void *key_map_next(const key_map_t *map, u32 *at);
 /* Keeps the memory */
 void key_map_clear(key_map_t *map);
 void key_map_free(key_map_t *map);
-
-#ifdef __cplusplus
-}
-#endif

@@ -28,10 +28,6 @@
  * - 1.0: First commit
 */
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /*
  ********************************
  * Core Option Definitions
@@ -83,9 +79,5 @@ extern "C" {
 /* RETRO_LANGUAGE_ASTURIAN */
 
 /* RETRO_LANGUAGE_FINNISH */
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

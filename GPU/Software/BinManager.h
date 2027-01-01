@@ -24,10 +24,6 @@
 
 typedef struct BinManager BinManager;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 BinManager *binner_create(void);
 void binner_free(BinManager *binner);
 
@@ -56,7 +52,3 @@ void binner_flush(BinManager *binner);
 bool binner_has_pending_write(const BinManager *binner, u32 start, u32 stride, u32 w, u32 h);
 /* Assumes you've also checked for a write (writes are partial so are automatically reads.) */
 bool binner_has_pending_read(const BinManager *binner, u32 start, u32 stride, u32 w, u32 h);
-
-#ifdef __cplusplus
-}
-#endif

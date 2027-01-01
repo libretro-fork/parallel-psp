@@ -138,7 +138,13 @@ set(GPU_SOURCES
 	Common/ReplacedTexture.c
 	Common/TexturePack.c
 	Common/TexturePack.h
-	Common/Ktx2.cpp
+	Common/BasisEtc1s.c
+	Common/BasisEtc1s.h
+	Common/BasisEtc1sTables.h
+	Common/BasisUastc.c
+	Common/BasisUastc.h
+	Common/BasisUastcTables.h
+	Common/Ktx2.c
 	Common/Ktx2.h
 	Common/TextureDecoder.h
 	Common/ReplacedTexture.h
@@ -186,7 +192,6 @@ set(GPU_SOURCES
 # from an archive, which sidesteps the GNU ld single-pass archive-ordering problem a normal
 # two-way STATIC dependency would hit. Core links this PUBLICLY so consumers of Core get it.
 add_library(GPU OBJECT ${GPU_SOURCES})
-target_compile_features(GPU PUBLIC cxx_std_17)
 
 setup_target_project(GPU GPU)
 

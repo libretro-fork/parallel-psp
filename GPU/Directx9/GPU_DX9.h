@@ -35,10 +35,6 @@
 #include "GPU/Common/TextureCacheCommon.h"
 #include "GPU/GPUCommonHW.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* ---- Shaders ---- */
 
 /* What an ID asks of Common/GPU/D3D9/D3D9ShaderCode.c. (The rest of a description is of the device and of
@@ -133,7 +129,3 @@ void d3d9_draw_engine_free(d3d9_draw_engine_t *e);
 
 /* StateMappingDX9.c */
 void d3d9_apply_state(d3d9_draw_engine_t *e, int prim);
-
-#ifdef __cplusplus
-}
-#endif

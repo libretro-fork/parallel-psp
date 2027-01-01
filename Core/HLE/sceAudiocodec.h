@@ -123,10 +123,6 @@ typedef struct
 	u8 unk[0x14];  /* 0x6c */
 } SceAudiocodecCodec;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void __AudioCodecInit(void);
 void __AudioCodecShutdown(void);
 void Register_sceAudiocodec(void);
@@ -140,7 +136,3 @@ bool Atrac3DecoderChannels(int bytes, bool joint_stereo, int *channels);
  * and decoding one frame. AudioCodecDecodeUs takes Atrac3 and Atrac3+ only. */
 int AudioCodecInitUs(int codec, bool mono_at3plus);
 int AudioCodecDecodeUs(int codec, int channels, int frame_bytes);
-
-#ifdef __cplusplus
-}
-#endif

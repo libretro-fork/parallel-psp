@@ -42,10 +42,6 @@
 /* The integer registers, hi and lo, the FPU's condition and those of the VFPU */
 #define NUM_MIPS_GPRS 36
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* At the start of a block */
 void gpr_start(void);
 /* The instruction that is compiled */
@@ -86,9 +82,5 @@ void gpr_flush_before_call(void);
 
 /* Where it is in the state */
 int gpr_offset(int preg);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

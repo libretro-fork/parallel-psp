@@ -1225,10 +1225,6 @@ DK_CONSTEXPR void dkSwapchainMakerDefaults(DkSwapchainMaker* maker, DkDevice dev
 	maker->numImages = numImages;
 }
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 DkDevice dkDeviceCreate(DkDeviceMaker const* maker);
 void dkDeviceDestroy(DkDevice obj);
 uint64_t dkDeviceGetCurrentTimestamp(DkDevice obj);
@@ -1432,7 +1428,3 @@ static inline DkImageLayout const* dkImageGetLayout(DkImage const* obj)
 {
 	return (DkImageLayout const*)obj;
 }
-
-#ifdef __cplusplus
-}
-#endif

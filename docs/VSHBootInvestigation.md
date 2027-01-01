@@ -274,7 +274,7 @@ the `release:` of an already-plaintext one). `sceResmgr_9DC14891` is what decryp
 import unresolved the call trapped, the index stayed encrypted, and the job thread quit - hence a
 shell that has loaded every resource successfully and still has nothing to show.
 
-**Fixed.** `Core/HLE/sceResmgr.cpp` implements the call, the three tags it needs
+**Fixed.** `Core/HLE/sceResmgr.c` implements the call, the three tags it needs
 (`0x0B2B90F0/91F0/92F0`, keys and code `0x5C` from JPCSP) are in `Core/ELF/PrxDecrypter.c`, and
 `pspDecryptType9()` there decrypts it - 496 bytes in, 159 out, starting `release:`, which is the
 check `sceResmgr` logs on every call.
@@ -313,7 +313,7 @@ had been missed on two earlier passes because it logs as `: error 8002012e` rath
 ## Solved along the way
 
 - **Real kernel driver modules running as genuine MIPS code** needed scratchpad RAM kernel-mode
-  address mirrors (`Core/MemMap.cpp`), dummy COP0 instructions (`Core/MIPS/Interpreter.cpp`), and
+  address mirrors (`Core/MemMap.c`), dummy COP0 instructions (`Core/MIPS/Interpreter.c`), and
   a GPIO + Syscon serial MMIO model (`Core/HW/GpioMMIO.{h,cpp}`) so `kd/syscon.prx`'s real
   handshake completes instead of spinning.
 - **`vsh_module` alarm-task SIGSEGV**: a targeted data patch zeroing an "alarm category count"
@@ -363,7 +363,7 @@ and the boot continues. All three are commented in the source at the point where
 73 unresolved import hits over 37 distinct module/NID pairs remain in a boot. Most of the rest are
 `sceSysEventForKernel`, `sceSuspendForKernel` and `*_driver` modules that would need real hardware
 behind them. Note the *runtime* ones log as `Unknown syscall (run) at ...: unresolved import ...`
-(`HLE.cpp:905`) - a different string from the load-time `Unknown syscall from known HLE module`,
+(`HLE.c:905`) - a different string from the load-time `Unknown syscall from known HLE module`,
 so grep for both or you will undercount badly.
 
 ## How this boot path works
@@ -371,7 +371,7 @@ so grep for both or you will undercount badly.
 Real hardware boots VSH through the kernel's own module bootstrap, launched from
 `flash0:/reboot.bin`. PPSSPP doesn't emulate that chain. `--vsh` loads
 `flash0:/vsh/module/vshmain.prx` through the normal PRX loader, and
-`LoadAndStartVshKernelModules()` (`Core/HLE/sceKernelModule.cpp`) approximates the missing
+`LoadAndStartVshKernelModules()` (`Core/HLE/sceKernelModule.c`) approximates the missing
 bootstrap by loading and starting `vshbridge.prx`, `paf.prx`, `common_gui.prx`, `common_util.prx`
 and 11 real `kd/` drivers first, in the order JPCSP's own `--vsh` shortcut uses.
 

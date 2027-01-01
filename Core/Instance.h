@@ -19,17 +19,9 @@
 
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Which of the copies on this host it is, from 1 */
 extern uint8_t PPSSPP_ID;
 
 void InitInstanceCounter(void);
 void ShutdownInstanceCounter(void);
-
-#ifdef __cplusplus
-}
-#endif
 

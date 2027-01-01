@@ -42,10 +42,6 @@
 #include "ext/vulkan/vulkan.h"
 #endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct vk_heap_fns
 {
    PFN_vkAllocateMemory               allocate_memory;
@@ -167,9 +163,5 @@ int  vk_heap_is_coherent(const vk_heap_t *heap, const vk_heap_alloc_t *alloc);
  * the CPU. Nothing to do on coherent memory. */
 VkResult vk_heap_invalidate(vk_heap_t *heap, const vk_heap_alloc_t *alloc,
       VkDeviceSize offset, VkDeviceSize size);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

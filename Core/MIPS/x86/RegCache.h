@@ -67,10 +67,6 @@ typedef struct GPRRegCache
 	X64CachedReg xregs[NUM_X_REGS];
 } GPRRegCache;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Save and restore it by assignment. */
 extern GPRRegCache gpr;
 
@@ -94,10 +90,6 @@ void gpr_set_imm(int preg, u32 value);
 void gpr_lock(int p1, int p2, int p3);
 void gpr_unlock_all(void);
 void gpr_unlock_all_x(void);
-
-#ifdef __cplusplus
-}
-#endif
 
 /* Where it is */
 static INLINE OpArg gpr_R(int preg) { return gpr.regs[preg].location; }

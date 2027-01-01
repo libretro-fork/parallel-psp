@@ -21,10 +21,6 @@ typedef struct
 	u8 color_type;             /* 0 = grayscale, 2 = rgb, 3 = palette index, 4 = gray+alpha, 6 = rgba */
 } png_header_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* False if it is none, or too large. */
 bool png_header_size(const png_header_t *header, int *width, int *height);
 
@@ -33,7 +29,3 @@ bool pngLoadPtr(const u8 *file, size_t size, int *width, int *height, u8 **pixel
 /* The whole file, to be freed, or NULL. Pixels are RGBA with 4 bytes each, or RGB with 3. */
 u8 *pngEncode(const void *pixels, int width, int height, int bytes_per_pixel, size_t *size);
 bool pngSave(const char *path, const void *pixels, int width, int height, int bytes_per_pixel);
-
-#ifdef __cplusplus
-}
-#endif

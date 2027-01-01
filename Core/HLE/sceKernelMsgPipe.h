@@ -20,10 +20,6 @@
 #include "Common/Serialize/Serializer.h"
 #include "Core/HLE/KernelObject.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 int sceKernelCreateMsgPipe(const char *name, int partition, u32 attr, u32 size, u32 optionsPtr);
 int sceKernelDeleteMsgPipe(SceUID uid);
 int sceKernelSendMsgPipe(SceUID uid, u32 sendBufAddr, u32 sendSize, u32 waitMode, u32 resultAddr, u32 timeoutPtr);
@@ -37,7 +33,3 @@ int sceKernelReferMsgPipeStatus(SceUID uid, u32 statusPtr);
 
 void __KernelMsgPipeInit(void);
 void __KernelMsgPipeDoState(PointerWrap *p);
-
-#ifdef __cplusplus
-}
-#endif

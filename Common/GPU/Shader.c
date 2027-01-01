@@ -11,7 +11,7 @@ void shader_language_init(ShaderLanguageDesc *desc, ShaderLanguage lang)
 
 	switch (lang)
 	{
-	case GLSL_1xx:  /* Just used in the shader test, and as a basis for the others in DetectShaderLanguage. */  /* The real OpenGL initialization happens in thin3d_gl.cpp. */
+	case GLSL_1xx:  /* Just used in the shader test, and as a basis for the others in DetectShaderLanguage. */  /* The real OpenGL initialization happens in thin3d_gl.c. */
 		desc->glslVersionNumber = 110;
 		desc->attribute = "attribute";
 		desc->varying_vs = "varying";

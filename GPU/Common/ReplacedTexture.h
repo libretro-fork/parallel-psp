@@ -97,10 +97,6 @@ typedef struct replaced_texture
 	char files[1];  /* of the levels, with a '|' after each. As long as it has to be. */
 } replaced_texture_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Bytes of a block, 0 without them */
 int replaced_block_size(replaced_format_t format);
 
@@ -119,7 +115,3 @@ void replaced_texture_purge(replaced_texture_t *t);
 void replaced_texture_unload(replaced_texture_t *t);
 /* The same, but the loader stops as soon as it can. */
 void replaced_texture_free(replaced_texture_t *t);
-
-#ifdef __cplusplus
-}
-#endif

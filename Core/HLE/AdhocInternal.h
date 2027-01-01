@@ -82,10 +82,6 @@ typedef struct
 	SceNetAdhocctlGroupName group;
 } adhocctl_request_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern adhoc_call_t adhoc_calls[ADHOC_CALLS];
 /* An entry that is free, or NULL. key must not be there yet. */
 adhoc_call_t *adhoc_call_new(u64 key);
@@ -135,7 +131,3 @@ int sceNetAdhocGameModeDeleteReplica(int id);
 /* --- sceNetAdhocDiscover.c --- */
 
 void adhoc_discover_init(void);
-
-#ifdef __cplusplus
-}
-#endif

@@ -19,15 +19,7 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceSsl(void);
 
 void __SslInit(void);
 void __SslDoState(PointerWrap *p);
-
-#ifdef __cplusplus
-}
-#endif

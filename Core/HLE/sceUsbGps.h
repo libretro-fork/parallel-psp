@@ -20,10 +20,6 @@
 #include "Common/CommonTypes.h"
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceUsbGps(void);
 
 void __UsbGpsInit(void);
@@ -66,7 +62,3 @@ typedef struct {
 } SatData;
 
 #pragma pack(pop)
-
-#ifdef __cplusplus
-}
-#endif

@@ -1486,7 +1486,6 @@ static const struct test_item {
 #endif
 	TEST_ITEM(VFPUSinCos),
 	TEST_ITEM(VFPUDot),
-	TEST_ITEM(BasisVectorAllocFails),
 	TEST_ITEM(TextureRecycler),
 	TEST_ITEM(BlockAllocator),
 	TEST_ITEM(OldMemBlockInfoSkipped),

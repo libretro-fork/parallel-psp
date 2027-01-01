@@ -126,10 +126,6 @@ struct psp_dialog
 	int down_held;
 };
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* All of them, NULL for UTILITY_DIALOG_NONE */
 extern psp_dialog_t *const psp_dialogs[UTILITY_DIALOG_COUNT];
 extern psp_dialog_t save_dialog;
@@ -239,7 +235,3 @@ typedef struct
 void dialog_draw_message(psp_dialog_t *dialog, const dialog_message_t *message);
 /* Only text */
 void dialog_draw_text(psp_dialog_t *dialog, const char *text);
-
-#ifdef __cplusplus
-}
-#endif

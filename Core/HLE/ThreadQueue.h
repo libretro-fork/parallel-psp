@@ -45,10 +45,6 @@ typedef struct
 	SceUID room[THREAD_QUEUE_LEVELS][THREAD_QUEUE_ROOM];
 } thread_queue_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void thread_queue_clear(thread_queue_t *q);
 /* For a priority that a thread has now. States have which ones there were. */
 void thread_queue_prepare(thread_queue_t *q, u32 priority);
@@ -64,7 +60,3 @@ void thread_queue_remove(thread_queue_t *q, u32 priority, SceUID thread);
 void thread_queue_rotate(thread_queue_t *q, u32 priority);
 bool thread_queue_is_empty(const thread_queue_t *q, u32 priority);
 void thread_queue_do_state(PointerWrap *p, thread_queue_t *q);
-
-#ifdef __cplusplus
-}
-#endif

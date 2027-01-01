@@ -42,10 +42,6 @@ typedef struct
 	SceNetEtherAddr mac;
 } adhoc_target_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Over which of them, as the settings have it */
 void adhoc_sockets_init(void);
 void adhoc_sockets_start(void);
@@ -84,7 +80,3 @@ void adhoc_ptp_update(int id);
 int adhoc_poll(SceNetAdhocPollSd *sockets, int count);
 bool adhoc_can_send(int id);
 bool adhoc_can_recv(int id);
-
-#ifdef __cplusplus
-}
-#endif

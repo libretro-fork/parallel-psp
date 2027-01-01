@@ -34,10 +34,6 @@
 
 #ifndef SFMTST_H
 #define SFMTST_H
-#if defined(__cplusplus)
-extern "C" {
-#endif
-
 #include <stdio.h>
 #include <assert.h>
 
@@ -46,9 +42,7 @@ extern "C" {
 #elif defined(_MSC_VER) || defined(__BORLANDC__)
   typedef unsigned int uint32_t;
   typedef unsigned __int64 uint64_t;
-#if !defined(__cplusplus)
-	#define inline __inline
-#endif
+  #define inline __inline
 #else
   #include <inttypes.h>
   #if defined(__GNUC__)
@@ -289,9 +283,5 @@ inline static double sfmt_genrand_res53_mix(sfmt_t * sfmt)
     y = sfmt_genrand_uint32(sfmt);
     return sfmt_to_res53_mix(x, y);
 }
-
-#if defined(__cplusplus)
-}
-#endif
 
 #endif

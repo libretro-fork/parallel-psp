@@ -27,10 +27,6 @@
 
 #include <libretro_vulkan.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct lrvk_image
 {
 	VkImage image;
@@ -62,7 +58,3 @@ void lrvk_free(lrvk_presentation_t *p, VulkanContext *context);
 void lrvk_resize(lrvk_presentation_t *p, u32 width, u32 height);
 /* Until the last frame is handed over */
 void lrvk_wait(lrvk_presentation_t *p);
-
-#ifdef __cplusplus
-}
-#endif

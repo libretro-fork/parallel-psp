@@ -37,10 +37,6 @@ typedef struct ScePspDateTime {
 	u32 microsecond;
 } ScePspDateTime;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void __RtcInit(void);
 void __RtcDoState(PointerWrap *p);
 
@@ -51,7 +47,3 @@ s64 RtcStartTime(void);
 
 void Register_sceRtc(void);
 void Register_sceRtc_driver(void);
-
-#ifdef __cplusplus
-}
-#endif

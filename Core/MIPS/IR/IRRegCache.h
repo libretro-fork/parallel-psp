@@ -98,10 +98,6 @@ typedef struct static_reg
 	s8 native;
 } static_reg_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern ir_regs_t ir_regs;
 
 /* ---- What a CPU has (<CPU>Jit.c) ---- */
@@ -180,9 +176,5 @@ void regs_flush_all(void);
 /* As functions */
 void regs_write_load_statics(void);
 void regs_write_save_statics(void);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

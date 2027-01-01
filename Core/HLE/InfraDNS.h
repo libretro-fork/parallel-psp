@@ -25,10 +25,6 @@
 /* infra-dns.json has the DNS server that is best for each game in infrastructure mode, mostly those of the teams
  * that keep them alive. */
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Of the game that runs. Empty as long as nothing is known. */
 const char *infra_dns_server(void);
 /* It wants the ad hoc server's grouping. */
@@ -44,7 +40,3 @@ void infra_dns_shutdown(void);
 
 /* What the text says about a game. False if it is none of these. */
 bool infra_dns_load(const char *json, size_t size, const char *game);
-
-#ifdef __cplusplus
-}
-#endif

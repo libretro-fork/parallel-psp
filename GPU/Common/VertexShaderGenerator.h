@@ -20,10 +20,6 @@
 #include "Common/GPU/Shader.h"
 #include "GPU/Common/ShaderId.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Can technically be deduced from the vertex shader ID, but this is safer. */
 enum {
 	VERTEX_SHADER_MULTI_VIEW = 1
@@ -33,7 +29,3 @@ enum {
  * precompiledVulkan: for Vulkan, write the shader whose SPIR-V comes with the core (SpecializedShaders.h). */
 const char *GenerateVertexShader(VShaderID id, char *buffer, const ShaderLanguageDesc *compat, uint32_t bugs,
 	uint32_t *attrMask, uint64_t *uniformMask, uint32_t *vertexShaderFlags, bool precompiledVulkan);
-
-#ifdef __cplusplus
-}
-#endif

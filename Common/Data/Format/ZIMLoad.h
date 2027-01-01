@@ -22,16 +22,8 @@ enum
 /* 4096x4096 at most */
 #define ZIM_MAX_MIP_LEVELS 12
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Returns the number of levels, 0 if it can't be read. width, height and image have ZIM_MAX_MIP_LEVELS entries, of which
  * those of the levels are written. All of the levels are in image[0], which is to be freed. */
 int LoadZIMPtr(const u8 *zim, size_t size, int *width, int *height, int *flags, u8 **image);
 /* The same for one of the core's own files */
 int LoadZIM(const char *name, int *width, int *height, int *flags, u8 **image);
-
-#ifdef __cplusplus
-}
-#endif

@@ -102,10 +102,6 @@ static INLINE ARM64Reg EncodeRegTo64(ARM64Reg reg) { return reg | 0x20; }
 static INLINE ARM64Reg EncodeRegToDouble(ARM64Reg reg) { return (reg & ~0xC0) | 0x80; }
 static INLINE ARM64Reg EncodeRegToQuad(ARM64Reg reg) { return reg | 0xC0; }
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Whether it fits into AND, ORR and EOR, and into ADD and SUB, and how. width: 32 or 64 */
 bool IsImmLogical(u64 value, int width, u32 *n, u32 *imm_s, u32 *imm_r);
 bool IsImmArithmetic(u64 input, u32 *val, bool *shift);
@@ -314,9 +310,5 @@ void DUP(int size, ARM64Reg Rd, ARM64Reg Rn);
 /* imm8 << shift, of 32 bits, and its bits the other way round */
 void MOVI(ARM64Reg Rd, u32 imm8, int shift);
 void MVNI(ARM64Reg Rd, u32 imm8, int shift);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

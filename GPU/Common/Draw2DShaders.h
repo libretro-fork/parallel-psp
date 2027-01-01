@@ -23,10 +23,6 @@
 #include "GPU/GPU.h"
 #include "GPU/ge_constants.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct Draw2DPipelineInfo {
 	const char *tag;
 	RasterChannel readChannel;
@@ -58,7 +54,3 @@ void GenerateDepthDownloadFs(shader_writer_t *writer);
 /* bugs is of GPU_BUG_x. useExport: the shader writes the stencil itself, instead of a draw for each bit. */
 void GenerateStencilVs(char *buffer, const ShaderLanguageDesc *lang);
 void GenerateStencilFs(char *buffer, const ShaderLanguageDesc *lang, uint32_t bugs, bool useExport);
-
-#ifdef __cplusplus
-}
-#endif

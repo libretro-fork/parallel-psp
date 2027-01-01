@@ -13,10 +13,6 @@
 #endif
 #include <glsym/glsym.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #ifndef GL_MAX_CLIP_DISTANCES_EXT
 #define GL_MAX_CLIP_DISTANCES_EXT 0x0D32
 #endif
@@ -93,7 +89,3 @@ extern GLEXTRACOPYIMAGESUBDATAPROC glextra_CopyImageSubDataNV;
 /* Every entry point past GL 1.1, from the context's own loader: call it with the context
  * current before any other GL call. What the context lacks stays null. */
 void GLResolveSymbols(rglgen_proc_address_t proc);
-
-#ifdef __cplusplus
-}
-#endif

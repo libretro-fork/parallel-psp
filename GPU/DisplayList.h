@@ -15,7 +15,7 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-/* A display list that the game gave to the GE, for C and C++ alike. */
+/* A display list that the game gave to the GE. */
 
 #pragma once
 

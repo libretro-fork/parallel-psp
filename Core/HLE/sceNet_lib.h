@@ -18,12 +18,4 @@
 
 #pragma once
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceNet_lib(void);
-
-#ifdef __cplusplus
-}
-#endif

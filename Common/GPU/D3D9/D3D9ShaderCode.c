@@ -6,21 +6,8 @@
 #include <retro_miscellaneous.h>
 
 #include "Common/GPU/D3D9/D3D9ShaderCode.h"
-
-/* GPU/ge_constants.h and GPU/Common/GPUStateUtils.h are C++. */
-enum { SC_COMP_NEVER, SC_COMP_ALWAYS, SC_COMP_EQUAL, SC_COMP_NOTEQUAL, SC_COMP_LESS, SC_COMP_LEQUAL, SC_COMP_GREATER, SC_COMP_GEQUAL };
-enum { SC_TEXFUNC_MODULATE, SC_TEXFUNC_DECAL, SC_TEXFUNC_BLEND, SC_TEXFUNC_REPLACE, SC_TEXFUNC_ADD };
-enum { SC_BLEND_NO, SC_BLEND_STANDARD, SC_BLEND_PRE_SRC, SC_BLEND_PRE_SRC_2X_ALPHA, SC_BLEND_2X_ALPHA, SC_BLEND_2X_SRC,
-	SC_BLEND_READ_FRAMEBUFFER, SC_BLEND_BLUE_TO_ALPHA };
-enum { SC_BLENDEQ_ADD, SC_BLENDEQ_SUBTRACT, SC_BLENDEQ_REVERSE_SUBTRACT, SC_BLENDEQ_MIN, SC_BLENDEQ_MAX, SC_BLENDEQ_ABSDIFF };
-enum { SC_STENCIL_UNIFORM, SC_STENCIL_ZERO, SC_STENCIL_ONE, SC_STENCIL_KEEP, SC_STENCIL_INVERT, SC_STENCIL_INCR_4BIT,
-	SC_STENCIL_INCR_8BIT, SC_STENCIL_DECR_4BIT, SC_STENCIL_DECR_8BIT };
-enum { SC_LOGIC_NORMAL, SC_LOGIC_ONE, SC_LOGIC_INVERT };
-enum { SC_LIGHT_DIRECTIONAL, SC_LIGHT_POINT };
-enum { SC_LIGHT_ONLYDIFFUSE, SC_LIGHT_BOTH, SC_LIGHT_ONLYPOWDIFFUSE };
-enum { SC_UV_COORDS, SC_UV_MATRIX, SC_UV_ENVIRONMENT };
-enum { SC_UVSOURCE_POSITION, SC_UVSOURCE_UV, SC_UVSOURCE_NORMALIZED_NORMAL, SC_UVSOURCE_NORMAL };
-enum { SC_FORMAT_565, SC_FORMAT_5551, SC_FORMAT_4444, SC_FORMAT_8888 };
+#include "GPU/Common/GPUStateUtils.h"
+#include "GPU/ge_constants.h"
 
 /* ---- tokens ---- */
 
@@ -457,22 +444,22 @@ static void sc_pixel_function(sc_writer_t *w, const d3d9sc_pixel_desc_t *d, uint
 	const uint32_t t = SC_R(0), full = SC_X(SC_C(D3D9SC_PS_TEXNOALPHAMUL));
 	const unsigned rgb = SC_MXYZ;
 	/* the texture's alpha, or 1 where the function leaves it out */
-	if (d->function != SC_TEXFUNC_REPLACE)
+	if (d->function != GE_TEXFUNC_REPLACE)
 		sc_op2(w, SC_MAX, SC_RD(0, SC_MW), SC_W(t), full);
 	switch (d->function)
 	{
-		case SC_TEXFUNC_MODULATE:
+		case GE_TEXFUNC_MODULATE:
 			sc_op2(w, SC_MUL, SC_RD(1, SC_MXYZW), t, color);
 			break;
-		case SC_TEXFUNC_DECAL:
+		case GE_TEXFUNC_DECAL:
 			sc_op3(w, SC_LRP, SC_RD(1, rgb), SC_W(t), t, color);
 			sc_op1(w, SC_MOV, SC_RD(1, SC_MW), SC_W(color));
 			break;
-		case SC_TEXFUNC_BLEND:
+		case GE_TEXFUNC_BLEND:
 			sc_op3(w, SC_LRP, SC_RD(1, rgb), t, SC_C(D3D9SC_PS_TEXENV), color);
 			sc_op2(w, SC_MUL, SC_RD(1, SC_MW), SC_W(t), SC_W(color));
 			break;
-		case SC_TEXFUNC_REPLACE:
+		case GE_TEXFUNC_REPLACE:
 			sc_op1(w, SC_MOV, SC_RD(1, rgb), t);
 			sc_op3(w, SC_LRP, SC_RD(1, SC_MW), full, SC_W(color), SC_W(t));
 			break;
@@ -497,30 +484,30 @@ static void sc_pixel_compare(sc_writer_t *w, unsigned func, bool to_zero, unsign
 	const uint32_t half = sc_lit(w, 0.5f), kill = SC_RD(6, mask), squared = SC_X(SC_R(4));
 	switch (func)
 	{
-		case SC_COMP_EQUAL:
-		case SC_COMP_NOTEQUAL:
+		case GE_COMP_EQUAL:
+		case GE_COMP_NOTEQUAL:
 			if (to_zero)
 			{
 				sc_op2(w, SC_MUL, SC_RD(4, SC_MX), d, d);
-				sc_pixel_to_zero(w, SC_NEG(squared), func == SC_COMP_NOTEQUAL);
+				sc_pixel_to_zero(w, SC_NEG(squared), func == GE_COMP_NOTEQUAL);
 			}
-			else if (func == SC_COMP_EQUAL)
+			else if (func == GE_COMP_EQUAL)
 				sc_op3(w, SC_MAD, kill, SC_NEG(d), d, half);
 			else
 				sc_op3(w, SC_MAD, kill, d, d, SC_NEG(half));
 			break;
-		case SC_COMP_LESS:
-		case SC_COMP_GEQUAL:
+		case GE_COMP_LESS:
+		case GE_COMP_GEQUAL:
 			if (to_zero)
-				sc_pixel_to_zero(w, d, func == SC_COMP_LESS);
+				sc_pixel_to_zero(w, d, func == GE_COMP_LESS);
 			else
-				sc_op2(w, SC_ADD, kill, func == SC_COMP_LESS ? SC_NEG(d) : d, func == SC_COMP_LESS ? SC_NEG(half) : half);
+				sc_op2(w, SC_ADD, kill, func == GE_COMP_LESS ? SC_NEG(d) : d, func == GE_COMP_LESS ? SC_NEG(half) : half);
 			break;
 		default:
 			if (to_zero)
-				sc_pixel_to_zero(w, SC_NEG(d), func == SC_COMP_GREATER);
+				sc_pixel_to_zero(w, SC_NEG(d), func == GE_COMP_GREATER);
 			else
-				sc_op2(w, SC_ADD, kill, func == SC_COMP_LEQUAL ? SC_NEG(d) : d, func == SC_COMP_LEQUAL ? half : SC_NEG(half));
+				sc_op2(w, SC_ADD, kill, func == GE_COMP_LEQUAL ? SC_NEG(d) : d, func == GE_COMP_LEQUAL ? half : SC_NEG(half));
 			break;
 	}
 }
@@ -568,7 +555,7 @@ static void sc_pixel_mask(sc_writer_t *w, bool all, bool over)
 	sc_op3(w, SC_MAD, SC_RD(5, SC_MXYZW), r3, SC_C(D3D9SC_PS_ALPHAMASK + 9), SC_R(5));
 }
 
-static bool sc_compares(unsigned func) { return func >= SC_COMP_EQUAL; }
+static bool sc_compares(unsigned func) { return func >= GE_COMP_EQUAL; }
 
 /* What fails the alpha or the color test: r6.x and r6.y. Returns which of them the
  * pixel is killed by. */
@@ -578,7 +565,7 @@ static unsigned sc_pixel_tests(sc_writer_t *w, const d3d9sc_pixel_desc_t *d)
 	/* about half of 1 / 255 */
 	const float least    = 0.002f;
 	const bool alpha_ref = d->alpha_test && !d->alpha_zero && sc_compares(d->alpha_func);
-	const bool color_ref = d->color_test && !d->color_zero && (d->color_func == SC_COMP_EQUAL || d->color_func == SC_COMP_NOTEQUAL);
+	const bool color_ref = d->color_test && !d->color_zero && (d->color_func == GE_COMP_EQUAL || d->color_func == GE_COMP_NOTEQUAL);
 	unsigned kills = 0;
 	if (alpha_ref || color_ref)
 	{
@@ -591,9 +578,9 @@ static unsigned sc_pixel_tests(sc_writer_t *w, const d3d9sc_pixel_desc_t *d)
 			sc_pixel_compare(w, d->alpha_func, d->fail_to_zero != 0, SC_MX, SC_W(SC_R(3)));
 		else
 		{
-			if (!d->alpha_zero || d->alpha_func == SC_COMP_NEVER)
+			if (!d->alpha_zero || d->alpha_func == GE_COMP_NEVER)
 				sc_op1(w, SC_MOV, SC_RD(6, SC_MX), sc_lit(w, -1.0f));
-			else if (d->alpha_func == SC_COMP_NOTEQUAL || d->alpha_func == SC_COMP_GREATER)
+			else if (d->alpha_func == GE_COMP_NOTEQUAL || d->alpha_func == GE_COMP_GREATER)
 				sc_op2(w, SC_ADD, SC_RD(6, SC_MX), SC_W(v), SC_NEG(sc_lit(w, least)));
 			else
 				sc_op2(w, SC_ADD, SC_RD(6, SC_MX), sc_lit(w, least), SC_NEG(SC_W(v)));
@@ -610,21 +597,21 @@ static unsigned sc_pixel_tests(sc_writer_t *w, const d3d9sc_pixel_desc_t *d)
 			/* the distance squared: at least 1 where any of the three differs */
 			sc_op2(w, SC_DP3, SC_RD(3, SC_MX), r3, r3);
 			if (d->fail_to_zero)
-				sc_pixel_to_zero(w, SC_NEG(SC_X(r3)), d->color_func == SC_COMP_NOTEQUAL);
-			else if (d->color_func == SC_COMP_EQUAL)
+				sc_pixel_to_zero(w, SC_NEG(SC_X(r3)), d->color_func == GE_COMP_NOTEQUAL);
+			else if (d->color_func == GE_COMP_EQUAL)
 				sc_op2(w, SC_ADD, SC_RD(6, SC_MY), sc_lit(w, 0.5f), SC_NEG(SC_X(r3)));
 			else
 				sc_op2(w, SC_ADD, SC_RD(6, SC_MY), SC_X(r3), SC_NEG(sc_lit(w, 0.5f)));
 		}
 		else
 		{
-			if (!d->color_zero || d->color_func == SC_COMP_NEVER)
+			if (!d->color_zero || d->color_func == GE_COMP_NEVER)
 				sc_op1(w, SC_MOV, SC_RD(6, SC_MY), sc_lit(w, -1.0f));
 			else
 			{
 				sc_op2(w, SC_MAX, SC_RD(3, SC_MX), SC_X(v), SC_Y(v));
 				sc_op2(w, SC_MAX, SC_RD(3, SC_MX), SC_X(r3), SC_Z(v));
-				if (d->color_func == SC_COMP_NOTEQUAL)
+				if (d->color_func == GE_COMP_NOTEQUAL)
 					sc_op2(w, SC_ADD, SC_RD(6, SC_MY), SC_X(r3), SC_NEG(sc_lit(w, least)));
 				else
 					sc_op2(w, SC_ADD, SC_RD(6, SC_MY), sc_lit(w, least), SC_NEG(SC_X(r3)));
@@ -665,12 +652,12 @@ static void sc_pixel_blend(sc_writer_t *w, const d3d9sc_pixel_desc_t *d)
 	const uint32_t v = SC_R(1), dest = SC_R(2), rgb = SC_RD(1, SC_MXYZ);
 	switch (d->blend)
 	{
-		case SC_BLEND_2X_SRC:
+		case REPLACE_BLEND_2X_SRC:
 			sc_op2(w, SC_ADD, rgb, v, v);
 			break;
-		case SC_BLEND_PRE_SRC:
-		case SC_BLEND_PRE_SRC_2X_ALPHA:
-		case SC_BLEND_BLUE_TO_ALPHA:
+		case REPLACE_BLEND_PRE_SRC:
+		case REPLACE_BLEND_PRE_SRC_2X_ALPHA:
+		case REPLACE_BLEND_BLUE_TO_ALPHA:
 			/* The source's part of the blending. 8 stands for twice the source here, and what
 			 * would be of the target is no factor at all. */
 			if (d->blend_a == 8)
@@ -678,20 +665,20 @@ static void sc_pixel_blend(sc_writer_t *w, const d3d9sc_pixel_desc_t *d)
 			else if (d->blend_a == 2 || d->blend_a == 3 || d->blend_a == 6 || d->blend_a == 7 || d->blend_a >= 10)
 				sc_pixel_factor(w, 1, v, d->blend_a, v, SC_C(D3D9SC_PS_BLENDFIXA));
 			break;
-		case SC_BLEND_READ_FRAMEBUFFER:
+		case REPLACE_BLEND_READ_FRAMEBUFFER:
 			switch (d->blend_eq)
 			{
-				case SC_BLENDEQ_MIN: sc_op2(w, SC_MIN, rgb, v, dest); break;
-				case SC_BLENDEQ_MAX: sc_op2(w, SC_MAX, rgb, v, dest); break;
-				case SC_BLENDEQ_ABSDIFF:
+				case GE_BLENDMODE_MIN: sc_op2(w, SC_MIN, rgb, v, dest); break;
+				case GE_BLENDMODE_MAX: sc_op2(w, SC_MAX, rgb, v, dest); break;
+				case GE_BLENDMODE_ABSDIFF:
 					sc_op2(w, SC_ADD, rgb, v, SC_NEG(dest));
 					sc_op2(w, SC_MAX, rgb, v, SC_NEG(v));
 					break;
 				default:
 					sc_pixel_factor(w, 3, v, d->blend_a, dest, SC_C(D3D9SC_PS_BLENDFIXA));
 					sc_pixel_factor(w, 4, dest, d->blend_b, v, SC_C(D3D9SC_PS_BLENDFIXB));
-					sc_op2(w, SC_ADD, rgb, d->blend_eq == SC_BLENDEQ_REVERSE_SUBTRACT ? SC_NEG(SC_R(3)) : SC_R(3),
-						d->blend_eq == SC_BLENDEQ_SUBTRACT ? SC_NEG(SC_R(4)) : SC_R(4));
+					sc_op2(w, SC_ADD, rgb, d->blend_eq == GE_BLENDMODE_MUL_AND_SUBTRACT_REVERSE ? SC_NEG(SC_R(3)) : SC_R(3),
+						d->blend_eq == GE_BLENDMODE_MUL_AND_SUBTRACT ? SC_NEG(SC_R(4)) : SC_R(4));
 					break;
 			}
 			break;
@@ -705,13 +692,13 @@ static uint32_t sc_pixel_stencil(sc_writer_t *w, unsigned value)
 {
 	switch (value)
 	{
-		case SC_STENCIL_UNIFORM:   return SC_X(SC_C(D3D9SC_PS_STENCILREPLACE));
-		case SC_STENCIL_ONE:
-		case SC_STENCIL_INVERT:    return sc_lit(w, 1.0f);
-		case SC_STENCIL_INCR_4BIT:
-		case SC_STENCIL_DECR_4BIT: return sc_lit(w, 0.066667f);
-		case SC_STENCIL_INCR_8BIT:
-		case SC_STENCIL_DECR_8BIT: return sc_lit(w, 0.003922f);
+		case STENCIL_VALUE_UNIFORM:   return SC_X(SC_C(D3D9SC_PS_STENCILREPLACE));
+		case STENCIL_VALUE_ONE:
+		case STENCIL_VALUE_INVERT:    return sc_lit(w, 1.0f);
+		case STENCIL_VALUE_INCR_4BIT:
+		case STENCIL_VALUE_DECR_4BIT: return sc_lit(w, 0.066667f);
+		case STENCIL_VALUE_INCR_8BIT:
+		case STENCIL_VALUE_DECR_8BIT: return sc_lit(w, 0.003922f);
 		default:                   return sc_lit(w, 0.0f);
 	}
 }
@@ -720,7 +707,7 @@ bool d3d9sc_pixel(d3d9sc_code_t *code, enum d3d9sc_model model, const d3d9sc_pix
 {
 	sc_writer_t writer, *w = &writer;
 	const uint32_t v = SC_R(1);
-	const bool reads  = !d->clear && d->blend == SC_BLEND_READ_FRAMEBUFFER;
+	const bool reads  = !d->clear && d->blend == REPLACE_BLEND_READ_FRAMEBUFFER;
 	const bool depth  = d->depth_test || d->depth_clamp || d->round_depth;
 	uint32_t color;
 	unsigned kills = 0;
@@ -749,7 +736,7 @@ bool d3d9sc_pixel(d3d9sc_code_t *code, enum d3d9sc_model model, const d3d9sc_pix
 		if (d->texture)
 		{
 			/* (what comes after may want it no more than 1, as the target would have it) */
-			const bool more = d->fog || d->color_test || d->blend != SC_BLEND_NO || d->logic != SC_LOGIC_NORMAL;
+			const bool more = d->fog || d->color_test || d->blend != REPLACE_BLEND_NO || d->logic != LOGICOPTYPE_NORMAL;
 			sc_pixel_texture(w, d);
 			sc_pixel_function(w, d, color);
 			if (d->secondary)
@@ -775,18 +762,18 @@ bool d3d9sc_pixel(d3d9sc_code_t *code, enum d3d9sc_model model, const d3d9sc_pix
 		}
 		if (d->alpha_test || d->color_test)
 			kills = sc_pixel_tests(w, d);
-		if (d->logic != SC_LOGIC_ONE || d->blend == SC_BLEND_BLUE_TO_ALPHA)
+		if (d->logic != LOGICOPTYPE_ONE || d->blend == REPLACE_BLEND_BLUE_TO_ALPHA)
 			sc_pixel_blend(w, d);
-		if ((d->blend == SC_BLEND_2X_ALPHA || d->blend == SC_BLEND_PRE_SRC_2X_ALPHA) && !d->replace_alpha)
+		if ((d->blend == REPLACE_BLEND_2X_ALPHA || d->blend == REPLACE_BLEND_PRE_SRC_2X_ALPHA) && !d->replace_alpha)
 			sc_op2(w, SC_ADD, SC_RD(1, SC_MW), SC_W(v), SC_W(v));
 	}
 	if (d->replace_alpha)
 		sc_op1(w, SC_MOV, SC_RD(1, SC_MW), sc_pixel_stencil(w, d->stencil_value));
-	if (d->logic == SC_LOGIC_ONE)
+	if (d->logic == LOGICOPTYPE_ONE)
 		sc_op1(w, SC_MOV, SC_RD(1, SC_MXYZ), sc_lit(w, 1.0f));
-	else if (d->logic == SC_LOGIC_INVERT)
+	else if (d->logic == LOGICOPTYPE_INVERT)
 		sc_op2(w, SC_ADD, SC_RD(1, SC_MXYZ), sc_lit(w, 1.0f), SC_NEG(v));
-	if (!d->clear && d->blend == SC_BLEND_BLUE_TO_ALPHA)
+	if (!d->clear && d->blend == REPLACE_BLEND_BLUE_TO_ALPHA)
 	{
 		sc_op1(w, SC_MOV, SC_RD(1, SC_MW), SC_Z(v));
 		sc_op1(w, SC_MOV, SC_RD(1, SC_MXYZ), sc_lit(w, 0.0f));
@@ -878,7 +865,7 @@ static void sc_vertex_light(sc_writer_t *w, const d3d9sc_vertex_desc_t *d, unsig
 	const uint32_t spot   = SC_C(D3D9SC_VS_LIGHTANGLE + i);
 	const unsigned type   = d->light[i].type;
 	/* r8.x: how much of the light is here. r10.x: how much it is faced. */
-	if (type == SC_LIGHT_DIRECTIONAL)
+	if (type == GE_LIGHTTYPE_DIRECTIONAL)
 		sc_op1(w, SC_MOV, SC_RD(7, SC_MXYZ), SC_C(D3D9SC_VS_LIGHTPOS + i));
 	else
 	{
@@ -893,7 +880,7 @@ static void sc_vertex_light(sc_writer_t *w, const d3d9sc_vertex_desc_t *d, unsig
 		sc_op1(w, SC_RCP, SC_RD(8, SC_MX), SC_X(r8));
 		sc_op2(w, SC_MAX, SC_RD(8, SC_MX), SC_X(r8), sc_lit(w, 0.0f));
 		sc_op2(w, SC_MIN, SC_RD(8, SC_MX), SC_X(r8), sc_lit(w, 1.0f));
-		if (type != SC_LIGHT_POINT)
+		if (type != GE_LIGHTTYPE_POINT)
 		{
 			/* a spot: nothing outside its angle */
 			sc_op2(w, SC_DP3, SC_RD(8, SC_MY), SC_C(D3D9SC_VS_LIGHTDIR + i), to);
@@ -904,9 +891,9 @@ static void sc_vertex_light(sc_writer_t *w, const d3d9sc_vertex_desc_t *d, unsig
 		}
 	}
 	sc_op2(w, SC_DP3, SC_RD(10, SC_MX), to, normal);
-	if (d->light[i].computation == SC_LIGHT_ONLYPOWDIFFUSE)
+	if (d->light[i].computation == GE_LIGHTCOMP_ONLYPOWDIFFUSE)
 		sc_power(w, 10, SC_MX, SC_X(r10), shine, no_shine);
-	if (d->light[i].computation == SC_LIGHT_BOTH)
+	if (d->light[i].computation == GE_LIGHTCOMP_BOTH)
 	{
 		/* halfway between the light and the viewer, where the light is faced at all */
 		sc_op2(w, SC_ADD, SC_RD(7, SC_MXYZ), to, SC_R(3));
@@ -917,12 +904,12 @@ static void sc_vertex_light(sc_writer_t *w, const d3d9sc_vertex_desc_t *d, unsig
 		sc_power(w, 10, SC_MY, SC_Y(r10), shine, no_shine);
 		sc_op2(w, SC_SGE, SC_RD(10, SC_MZ), SC_X(r10), sc_lit(w, 0.0f));
 		sc_op2(w, SC_MUL, SC_RD(10, SC_MY), SC_Y(r10), SC_Z(r10));
-		if (type != SC_LIGHT_DIRECTIONAL)
+		if (type != GE_LIGHTTYPE_DIRECTIONAL)
 			sc_op2(w, SC_MUL, SC_RD(10, SC_MY), SC_Y(r10), SC_X(r8));
 		sc_op3(w, SC_MAD, SC_RD(6, SC_MXYZ), SC_C(D3D9SC_VS_LIGHTSPECULAR + i), SC_Y(r10), SC_R(6));
 	}
 	sc_op2(w, SC_MAX, SC_RD(10, SC_MX), SC_X(r10), sc_lit(w, 0.0f));
-	if (type != SC_LIGHT_DIRECTIONAL)
+	if (type != GE_LIGHTTYPE_DIRECTIONAL)
 	{
 		sc_op2(w, SC_MUL, SC_RD(10, SC_MX), SC_X(r10), SC_X(r8));
 		sc_op3(w, SC_MAD, SC_RD(4, SC_MXYZ), SC_C(D3D9SC_VS_LIGHTAMBIENT + i), SC_X(r8), SC_R(4));
@@ -941,7 +928,7 @@ static void sc_vertex_lights(sc_writer_t *w, const d3d9sc_vertex_desc_t *d, uint
 	for (i = 0; i < 4; i++)
 	{
 		lights    = lights || d->light[i].enabled;
-		speculars = speculars || (d->light[i].enabled && d->light[i].computation == SC_LIGHT_BOTH);
+		speculars = speculars || (d->light[i].enabled && d->light[i].computation == GE_LIGHTCOMP_BOTH);
 	}
 	sc_op1(w, SC_MOV, SC_RD(4, SC_MXYZW), SC_C(D3D9SC_VS_AMBIENT));
 	if (lights)
@@ -972,14 +959,14 @@ static void sc_vertex_lights(sc_writer_t *w, const d3d9sc_vertex_desc_t *d, uint
 static void sc_vertex_shade(sc_writer_t *w, const d3d9sc_vertex_desc_t *d, unsigned i, uint32_t dst)
 {
 	const uint32_t to = SC_R(7);
-	if (d->light[i].type != SC_LIGHT_DIRECTIONAL)
+	if (d->light[i].type != GE_LIGHTTYPE_DIRECTIONAL)
 	{
 		sc_op2(w, SC_ADD, SC_RD(7, SC_MXYZ), SC_C(D3D9SC_VS_LIGHTPOS + i), SC_NEG(SC_R(1)));
 		sc_normalize(w, 7, false);
 	}
 	else
 		sc_op1(w, SC_MOV, SC_RD(7, SC_MXYZ), SC_C(D3D9SC_VS_LIGHTPOS + i));
-	if (d->light[i].computation == SC_LIGHT_BOTH)
+	if (d->light[i].computation == GE_LIGHTCOMP_BOTH)
 	{
 		sc_op2(w, SC_ADD, SC_RD(7, SC_MXYZ), to, SC_R(3));
 		sc_normalize(w, 7, false);
@@ -1084,7 +1071,7 @@ bool d3d9sc_vertex(d3d9sc_code_t *code, enum d3d9sc_model model, const d3d9sc_ve
 	if (!d->transform)
 	{
 		const uint32_t out = sc_vs_out(w, SC_USAGE_TEXCOORD, 0, SC_MXYZ);
-		if (d->uv_mode == SC_UV_MATRIX && !d->through)
+		if (d->uv_mode == GE_TEXMAP_TEXTURE_MATRIX && !d->through)
 			sc_op1(w, SC_MOV, out, texcoord);
 		else
 		{
@@ -1104,7 +1091,7 @@ bool d3d9sc_vertex(d3d9sc_code_t *code, enum d3d9sc_model model, const d3d9sc_ve
 	{
 		const uint32_t p = SC_R(0), world = SC_R(1), n = SC_R(2), view = SC_R(4), r9 = SC_R(9);
 		const uint32_t uvscale = SC_C(D3D9SC_VS_UVSCALEOFFSET), fog = SC_C(D3D9SC_VS_FOGCOEF);
-		const bool shade = d->uv_mode == SC_UV_ENVIRONMENT;
+		const bool shade = d->uv_mode == GE_TEXMAP_ENVIRONMENT_MAP;
 		uint32_t ambient, diffuse, specular, out;
 
 		/* the world (a position's w is 1) */
@@ -1143,14 +1130,14 @@ bool d3d9sc_vertex(d3d9sc_code_t *code, enum d3d9sc_model model, const d3d9sc_ve
 
 		/* texture coordinates */
 		out = sc_vs_out(w, SC_USAGE_TEXCOORD, 0, SC_MXYZ);
-		if (d->uv_mode == SC_UV_MATRIX)
+		if (d->uv_mode == GE_TEXMAP_TEXTURE_MATRIX)
 		{
 			switch (d->uv_source)
 			{
-				case SC_UVSOURCE_POSITION:
+				case GE_PROJMAP_POSITION:
 					sc_op1(w, SC_MOV, SC_RD(9, SC_MXYZ), position);
 					break;
-				case SC_UVSOURCE_UV:
+				case GE_PROJMAP_UV:
 					if (d->texcoord)
 						sc_op1(w, SC_MOV, SC_RD(9, SC_MXY), texcoord);
 					else
@@ -1163,7 +1150,7 @@ bool d3d9sc_vertex(d3d9sc_code_t *code, enum d3d9sc_model model, const d3d9sc_ve
 					else
 					{
 						const uint32_t from = d->flip_normal ? SC_NEG(normal) : normal;
-						if (d->uv_source == SC_UVSOURCE_NORMALIZED_NORMAL)
+						if (d->uv_source == GE_PROJMAP_NORMALIZED_NORMAL)
 						{
 							sc_op1(w, SC_MOV, SC_RD(9, SC_MXYZ), from);
 							sc_normalize(w, 9, false);
@@ -1340,16 +1327,16 @@ static void sc_pack16(sc_writer_t *w, unsigned reg, uint32_t color, unsigned for
 	uint32_t weights;
 	switch (format)
 	{
-		case SC_FORMAT_4444:
+		case GE_FORMAT_4444:
 			sc_op2(w, SC_MUL, SC_RD(reg, SC_MXYZW), color, sc_lit(w, 15.99f));
 			weights = sc_lit4(w, 1.0f, 16.0f, 256.0f, 4096.0f);
 			break;
-		case SC_FORMAT_5551:
+		case GE_FORMAT_5551:
 			sc_op2(w, SC_MUL, SC_RD(reg, SC_MXYZ), color, sc_lit(w, 31.99f));
 			sc_op2(w, SC_ADD, SC_RD(reg, SC_MW), SC_W(color), sc_lit(w, 0.5f));
 			weights = sc_lit4(w, 1.0f, 32.0f, 1024.0f, 32768.0f);
 			break;
-		case SC_FORMAT_565:
+		case GE_FORMAT_565:
 			sc_op2(w, SC_MUL, SC_RD(reg, SC_MXYZW), color, sc_lit4(w, 31.99f, 63.99f, 31.99f, 0.0f));
 			weights = sc_lit4(w, 1.0f, 32.0f, 2048.0f, 0.0f);
 			break;
@@ -1369,17 +1356,17 @@ static void sc_unpack16(sc_writer_t *w, unsigned format)
 	uint32_t down, part, up;
 	switch (format)
 	{
-		case SC_FORMAT_4444:
+		case GE_FORMAT_4444:
 			down = sc_lit4(w, 1.0f, 1.0f / 16.0f, 1.0f / 256.0f, 1.0f / 4096.0f);
 			part = sc_lit(w, 1.0f / 16.0f);
 			up   = sc_lit(w, 16.0f / 15.0f);
 			break;
-		case SC_FORMAT_5551:
+		case GE_FORMAT_5551:
 			down = sc_lit4(w, 1.0f, 1.0f / 32.0f, 1.0f / 1024.0f, 1.0f / 32768.0f);
 			part = sc_lit4(w, 1.0f / 32.0f, 1.0f / 32.0f, 1.0f / 32.0f, 0.5f);
 			up   = sc_lit4(w, 32.0f / 31.0f, 32.0f / 31.0f, 32.0f / 31.0f, 2.0f);
 			break;
-		case SC_FORMAT_565:
+		case GE_FORMAT_565:
 			down = sc_lit4(w, 1.0f, 1.0f / 32.0f, 1.0f / 2048.0f, 0.0f);
 			part = sc_lit4(w, 1.0f / 32.0f, 1.0f / 64.0f, 1.0f / 32.0f, 0.0f);
 			up   = sc_lit4(w, 32.0f / 31.0f, 64.0f / 63.0f, 32.0f / 31.0f, 0.0f);
@@ -1395,7 +1382,7 @@ static void sc_unpack16(sc_writer_t *w, unsigned format)
 	sc_op2(w, SC_MUL, SC_RD(0, SC_MXYZW), r0, part);
 	sc_op1(w, SC_FRC, SC_RD(0, SC_MXYZW), r0);
 	sc_op2(w, SC_MUL, SC_RD(0, SC_MXYZW), r0, up);
-	if (format == SC_FORMAT_565)
+	if (format == GE_FORMAT_565)
 		sc_op1(w, SC_MOV, SC_RD(0, SC_MW), sc_lit(w, 1.0f));
 }
 
@@ -1403,7 +1390,7 @@ static void sc_unpack16(sc_writer_t *w, unsigned format)
 static void sc_reinterpret(sc_writer_t *w, uint32_t at, unsigned from, unsigned to)
 {
 	const uint32_t r0 = SC_R(0), r1 = SC_R(1), r2 = SC_R(2);
-	if (from != SC_FORMAT_8888 && to == SC_FORMAT_8888)
+	if (from != GE_FORMAT_8888 && to == GE_FORMAT_8888)
 	{
 		/* two of its pixels make one */
 		sc_op1(w, SC_RCP, SC_RD(2, SC_MX), SC_X(SC_C(0)));
@@ -1418,7 +1405,7 @@ static void sc_reinterpret(sc_writer_t *w, uint32_t at, unsigned from, unsigned 
 		sc_op1(w, SC_MOV, SC_RD(0, SC_MY), SC_X(r0));
 		sc_op1(w, SC_MOV, SC_RD(0, SC_MZ | SC_MW), SC_X(r1));
 	}
-	else if (from == SC_FORMAT_8888 && to != SC_FORMAT_8888)
+	else if (from == GE_FORMAT_8888 && to != GE_FORMAT_8888)
 	{
 		/* one of its pixels makes two: its first half where this one is even */
 		sc_sample(w, 0, at, 0, false);
@@ -1436,7 +1423,7 @@ static void sc_reinterpret(sc_writer_t *w, uint32_t at, unsigned from, unsigned 
 	else
 	{
 		sc_sample(w, 0, at, 0, false);
-		if (from == SC_FORMAT_8888 && to == SC_FORMAT_8888)
+		if (from == GE_FORMAT_8888 && to == GE_FORMAT_8888)
 			return;
 		sc_pack16(w, 0, r0, from);
 		sc_op1(w, SC_MOV, SC_RD(0, SC_MXYZW), SC_X(r0));
@@ -1447,7 +1434,7 @@ static void sc_reinterpret(sc_writer_t *w, uint32_t at, unsigned from, unsigned 
 /* r0.x = the depth that r0's 565 color is */
 static void sc_depth_of_565(sc_writer_t *w)
 {
-	sc_pack16(w, 0, SC_R(0), SC_FORMAT_565);
+	sc_pack16(w, 0, SC_R(0), GE_FORMAT_565);
 	sc_op2(w, SC_MUL, SC_RD(0, SC_MX), SC_X(SC_R(0)), sc_lit(w, 1.0f / 65535.0f));
 }
 
@@ -1566,7 +1553,7 @@ static void sc_utility_pixel(sc_writer_t *w, const sc_line_t *l)
 		sc_sample(w, 0, at, 0, false);
 		sc_op1(w, SC_MOV, SC_RD(0, SC_MX) | SC_SATURATE, SC_X(r0));
 		sc_op2(w, SC_MUL, SC_RD(0, SC_MXYZW), SC_X(r0), sc_lit(w, 65535.0f));
-		sc_unpack16(w, SC_FORMAT_565);
+		sc_unpack16(w, GE_FORMAT_565);
 	}
 	else if (!strcmp(word, "depal") || !strcmp(word, "depal_modulo"))
 	{

@@ -61,10 +61,6 @@ enum
 	adhocEventDelay     = 2000000  /* on real PSP ? */
 };
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void adhoc_init(void);
 /* The code its threads run and its callbacks */
 void adhoc_init_callbacks(void);
@@ -96,7 +92,3 @@ int sceNetAdhocPdpRecv(int id, void *mac, void *port, void *buf, void *size, u32
 /* And what others stand on */
 int NetAdhoc_SetSocketAlert(int id, s32 flag);
 int NetAdhocPdp_Delete(int id, int unknown);
-
-#ifdef __cplusplus
-}
-#endif

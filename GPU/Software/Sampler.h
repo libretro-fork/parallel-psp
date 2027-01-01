@@ -25,10 +25,6 @@
 #include "GPU/Software/FuncId.h"
 #include "GPU/Software/SoftJit.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* One texel as it is */
 typedef v4s (SOFTRAST_CALL *fetch_func_t)(int u, int v, const u8 *tptr, int bufw, int level, const SamplerID *id);
 /* Of the level and, unless level_frac (in 1/16) is 0, the next, both of which tptr and bufw point to */
@@ -51,7 +47,3 @@ const u8 *sampler_compile_nearest(code_space_t *space, const SamplerID *id);
 const u8 *sampler_compile_linear(code_space_t *space, const SamplerID *id);
 /* When the space is cleared */
 void sampler_compile_reset(void);
-
-#ifdef __cplusplus
-}
-#endif

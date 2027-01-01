@@ -4,10 +4,6 @@
 
 #include "Common/GPU/ShaderWriter.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Enough for one, in any language */
 #define PRESET_SHADER_SIZE 3072
 
@@ -28,7 +24,3 @@ typedef enum FragmentShaderPreset {
 
 void GeneratePresetVs(char *code, const ShaderLanguageDesc *lang, VertexShaderPreset preset, bool tintSupported);
 void GeneratePresetFs(char *code, const ShaderLanguageDesc *lang, FragmentShaderPreset preset);
-
-#ifdef __cplusplus
-}
-#endif

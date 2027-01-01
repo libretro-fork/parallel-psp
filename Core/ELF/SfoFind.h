@@ -23,13 +23,5 @@
 
 #include "Common/CommonTypes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Where in sfo the data of key starts, which is within size. Negative if it isn't there. */
 int sfo_find(const u8 *sfo, size_t size, const char *key);
-
-#ifdef __cplusplus
-}
-#endif

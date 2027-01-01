@@ -27,10 +27,6 @@
 
 struct addrinfo;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* A loopback UDP socket connected to itself: another thread makes it readable, which wakes the
  * wait it is in. fd is -1 if there is none, and waiting for it then fails. */
 typedef struct
@@ -76,7 +72,3 @@ int net_wait(const uintptr_t *socks, u8 *ready, int count, bool for_write, int t
 
 /* Tries all addresses at once: the socket of the first that answers, not blocking, or -1. */
 intptr_t net_connect(const struct addrinfo *addresses, int timeout_ms, const cancel_token_t *cancel);
-
-#ifdef __cplusplus
-}
-#endif

@@ -32,10 +32,6 @@
 #define NP_SIGNIN_STATUS_CANCELED 2
 #define NP_SIGNIN_STATUS_FAILED   3 /* ERROR/ABORTED/SIGNEDOUT? */
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern int npSigninState;      /* NP_SIGNIN_STATUS_* */
 
 void __NpInit(void);
@@ -48,7 +44,3 @@ void Register_sceNp(void);
 void Register_sceNpService(void);
 void Register_sceNpAuth(void);
 void Register_sceNpCommerce2(void);
-
-#ifdef __cplusplus
-}
-#endif

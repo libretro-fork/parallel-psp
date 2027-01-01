@@ -72,10 +72,6 @@ typedef void (*ThreadCallback)(SceUID threadID);
  * threads/semaphores/wait and threads/fpl/cancel pin it between about 10 and 15us. */
 #define WAIT_TIMEOUT_DEADLINE_US 12
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* timeoutFunc runs when a wait of this type, started with __KernelWaitCurThreadWithTimeout(), times
  * out. Any of them can be NULL. */
 void __KernelRegisterWaitTypeFuncs(WaitType type, WaitBeginCallbackFunc beginFunc, WaitEndCallbackFunc endFunc, WaitTimeoutFunc timeoutFunc);
@@ -135,7 +131,3 @@ u32 HLEMipsCallReturnAddress(void);
 
 /* The callback runs when its thread next waits for callbacks. */
 void __KernelNotifyCallback(SceUID cbId, int notifyArg);
-
-#ifdef __cplusplus
-}
-#endif

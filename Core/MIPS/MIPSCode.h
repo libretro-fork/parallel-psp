@@ -166,10 +166,6 @@ enum VCondition {
 #define FCR31_ENABLE_DIV_BY_ZERO (1 << 10)
 #define FCR31_CAUSE_DIV_BY_ZERO  (1 << 15)
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* What it does. BAD_INSTRUCTION if it isn't one. */
 u64 mips_op_flags(u32 op);
 
@@ -177,7 +173,3 @@ u64 mips_op_flags(u32 op);
 u32 mips_jump_target(u32 address);
 /* Only of a branch that is always taken, or never. */
 u32 mips_sure_branch_target(u32 address);
-
-#ifdef __cplusplus
-}
-#endif

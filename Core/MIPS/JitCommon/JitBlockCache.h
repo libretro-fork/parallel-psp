@@ -61,10 +61,6 @@ typedef struct JitBlock
 typedef void (*jit_link_t)(void *jit, u8 *exit, const u8 *entry);
 typedef void (*jit_unlink_t)(void *jit, const u8 *entry, u32 address);
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* With the start of the jit's code. False without memory for it. */
 bool jit_blocks_init(void *jit, const u8 *code, jit_link_t link, jit_unlink_t unlink);
 void jit_blocks_shutdown(void);
@@ -96,7 +92,3 @@ void jit_blocks_put_back(void);
  * cover a replaced address, and puts back the others. */
 void jit_blocks_load_begin(const int *replaced, int count);
 void jit_blocks_load_end(const int *replaced, int count);
-
-#ifdef __cplusplus
-}
-#endif

@@ -32,24 +32,6 @@
 #include <unistd.h>
 #include <errno.h>
 
-#if (PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)) && !defined(__EMSCRIPTEN__)
-#define Crash() {__asm__ ("int $3");}
-#elif PPSSPP_PLATFORM(SWITCH)
-/* TODO: Implement Crash() for Switch, lets not use breakpoint for the time being */
-#define Crash() {*((volatile u32 *)0x0) = 0xDEADC0DE;}
-#elif PPSSPP_ARCH(ARM)
-#define Crash() {__asm__ ("bkpt #0");}
-#elif PPSSPP_ARCH(ARM64)
-#define Crash() {__asm__ ("brk #0");}
-#elif PPSSPP_ARCH(RISCV64)
-#define Crash() {__asm__ ("ebreak");}
-#elif PPSSPP_ARCH(LOONGARCH64)
-#define Crash() {__asm__ ("break 0");}
-#else
-#include <signal.h>
-#define Crash() {kill(getpid(), SIGINT);}
-#endif
-
 #else /* WIN32 */
 
 /* Function Cross-Compatibility */
@@ -68,7 +50,6 @@
 	#define ftello _ftelli64
 	#define atoll _atoi64
 #endif
-	#define Crash() {__debugbreak();}
 #endif /* WIN32 ndef */
 
 #if defined(_MSC_VER)
@@ -77,16 +58,12 @@
 #include <x86intrin.h>
 #endif
 
-#ifdef _DEBUG
-#define UNREACHABLE() Crash()
-#else
 #if defined(_MSC_VER)
 #define UNREACHABLE() __assume(0)
 #elif defined(__GNUC__) || defined(__clang__)
 #define UNREACHABLE() __builtin_unreachable()
 #else
 #define UNREACHABLE() ((void)0)
-#endif
 #endif
 
 static INLINE u32 __rotr(u32 x, int shift)

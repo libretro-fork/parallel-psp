@@ -27,10 +27,6 @@
 #include "Common/CommonTypes.h"
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct
 {
 	u32 start;
@@ -80,7 +76,3 @@ u32 block_largest_free(const BlockAllocator *a);
 u32 block_total_free(const BlockAllocator *a);
 
 void block_alloc_do_state(PointerWrap *p, BlockAllocator *a);
-
-#ifdef __cplusplus
-}
-#endif

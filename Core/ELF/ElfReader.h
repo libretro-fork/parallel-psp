@@ -43,10 +43,6 @@ typedef struct elf_reader
 	                               * developers and bug reports, not translated */
 } elf_reader_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* SCE_KERNEL_ERROR_*, 0 if it was loaded. At address, or with 0 where there is room. */
 int elf_load(elf_reader_t *elf, const void *data, size_t size, u32 address, bool from_top);
 
@@ -66,7 +62,3 @@ u32 elf_text_size_of_segments(const elf_reader_t *elf);
 u32 elf_data_size(const elf_reader_t *elf);
 /* Of all sections whose name starts like that. */
 u32 elf_size_by_prefix(const elf_reader_t *elf, const char *prefix);
-
-#ifdef __cplusplus
-}
-#endif

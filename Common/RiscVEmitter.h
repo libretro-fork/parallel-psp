@@ -62,10 +62,6 @@ typedef struct FixupBranch
 	u8 *ptr;
 } FixupBranch;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Up to there with breakpoints. The result is where it is then. */
 const u8 *AlignCode16(void);
 const u8 *AlignCodePage(void);
@@ -203,9 +199,5 @@ void FMV_X_D(RiscVReg rd, RiscVReg fs);
 void FMV_W_X(RiscVReg fd, RiscVReg rs);
 void FSRM(RiscVReg rs);
 void FSRMI(RiscVRound rm);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

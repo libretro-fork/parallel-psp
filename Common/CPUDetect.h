@@ -21,10 +21,6 @@
 
 #include <boolean.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct CPUInfo
 {
 	/* x86 */
@@ -59,7 +55,3 @@ extern CPUInfo cpu_info;
 
 /* Fills in cpu_info. Before anything that emits code. */
 void cpu_info_detect(void);
-
-#ifdef __cplusplus
-}
-#endif

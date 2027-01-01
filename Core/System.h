@@ -59,10 +59,6 @@ typedef enum BootState
 	BOOT_FAILED
 } BootState;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern CoreParameter g_CoreParameter;
 
 BootState psp_boot_state(void);
@@ -79,7 +75,3 @@ void psp_shutdown(void);
 
 /* Runs it until the end of the frame. */
 void psp_run_frame(void);
-
-#ifdef __cplusplus
-}
-#endif

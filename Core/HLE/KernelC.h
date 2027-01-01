@@ -15,7 +15,7 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-/* What modules have for each other, and those that are still C++ for the ones in C. */
+/* What modules have for each other */
 
 #pragma once
 
@@ -25,10 +25,6 @@
 #include "Common/CommonTypes.h"
 #include "Common/Serialize/Serializer.h"
 #include "Core/Util/BlockAllocator.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 /* sceKernel, sceKernelModule */
 void sceKernelExitGame(void);
@@ -87,7 +83,3 @@ void Register_sceGe_user(void);
 void __CheatInit(void);
 void __CheatDoState(PointerWrap *p);
 void __CheatShutdown(void);
-
-#ifdef __cplusplus
-}
-#endif

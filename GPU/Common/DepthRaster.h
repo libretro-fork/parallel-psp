@@ -30,10 +30,6 @@
 
 typedef struct depth_raster_t depth_raster_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* NULL if the game doesn't need it, or if this CPU is too slow for it. */
 depth_raster_t *depth_raster_create(void);
 void depth_raster_free(depth_raster_t *raster);
@@ -49,7 +45,3 @@ void depth_raster_decoded(depth_raster_t *raster, GEPrimitiveType prim, const u8
 
 /* Draws what is queued. */
 void depth_raster_flush(depth_raster_t *raster);
-
-#ifdef __cplusplus
-}
-#endif

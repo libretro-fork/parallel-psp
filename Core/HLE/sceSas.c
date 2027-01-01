@@ -18,7 +18,7 @@
  * SAS is a software mixing engine that runs on the Media Engine CPU. We just HLE it.
  * This is a very rough implementation that needs lots of work.
  *
- * This file just contains the API, the real stuff is in HW/SasAudio.cpp/h.
+ * This file just contains the API, the real stuff is in HW/SasAudio.c.
  *
  * JPCSP is, as it often is, a pretty good reference although I didn't actually use it much yet:
  * http://code.google.com/p/jpcsp/source/browse/trunk/src/jpcsp/HLE/modules150/sceSasCore.java
@@ -27,7 +27,7 @@
  * https://github.com/hrydgard/ppsspp/issues/1078 */
 
 /* SAS is a software mixing engine that runs on the Media Engine CPU. We just HLE it.
- * This file just contains the API, the real stuff is in HW/SasAudio.c/h.
+ * This file just contains the API, the real stuff is in HW/SasAudio.c.
  *
  * JPCSP is, as it often is, a pretty good reference although I didn't actually use it much yet:
  * http://code.google.com/p/jpcsp/source/browse/trunk/src/jpcsp/HLE/modules150/sceSasCore.java */

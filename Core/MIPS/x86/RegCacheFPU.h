@@ -67,10 +67,6 @@ enum
 	MAP_NOLOCK = 4
 };
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Save and restore it by assignment, and flush it next. */
 extern FPURegCache fpr;
 
@@ -113,10 +109,6 @@ void fpr_release_all(void);
 
 /* Registers of the CPU that nothing is in, INVALID_REG where there is none. Returns how many there are. */
 int fpr_free_x_regs(X64Reg *regs, int n, bool spill);
-
-#ifdef __cplusplus
-}
-#endif
 
 /* Where they are */
 static INLINE OpArg fpr_R(int preg) { return fpr.regs[preg].location; }

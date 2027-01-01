@@ -41,10 +41,6 @@ typedef enum MemStickDriverState {
 
 #define MEMORY_STICK_SECTOR_SIZE (32 * 1024)
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void MemoryStick_Init(void);
 void MemoryStick_Shutdown(void);
 void MemoryStick_DoState(PointerWrap *p);
@@ -59,7 +55,3 @@ void MemoryStick_NotifyGameName(const char *game);
 u64 MemoryStick_FreeSpace(const char *game);
 /* Something on it changed. */
 void MemoryStick_NotifyWrite(void);
-
-#ifdef __cplusplus
-}
-#endif

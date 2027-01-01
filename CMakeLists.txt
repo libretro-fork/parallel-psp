@@ -1,24 +1,18 @@
 # vim:noexpandtab:
 cmake_minimum_required(VERSION 3.16)
-project(PPSSPP)
+project(PPSSPP C)
 enable_testing()
-
-#This is supposed to work but doesn't!
-if(NOT ANDROID)
-	set(CMAKE_CXX_STANDARD 17)
-	set(CMAKE_CXX_STANDARD_REQUIRED ON)
-endif()
 
 enable_language(ASM)
 
 add_compile_definitions(__STDC_CONSTANT_MACROS)
 
 # Include AppleClang and Clang.
-if(${CMAKE_CXX_COMPILER_ID} STREQUAL "Clang" OR ${CMAKE_CXX_COMPILER_ID} STREQUAL "AppleClang")
+if(${CMAKE_C_COMPILER_ID} STREQUAL "Clang" OR ${CMAKE_C_COMPILER_ID} STREQUAL "AppleClang")
 	set(CLANG ON)
 	message("Clang enabled")
 else()
-	message("Non-Clang compiler detected: ${CMAKE_CXX_COMPILER_ID}")
+	message("Non-Clang compiler detected: ${CMAKE_C_COMPILER_ID}")
 endif()
 
 if(FORCED_CPU)
@@ -106,8 +100,8 @@ if(ANDROID OR WIN32 OR (UNIX AND NOT ARM_NO_VULKAN))
 endif()
 
 
-if(CMAKE_CXX_COMPILER MATCHES "webos" OR
-   CMAKE_CXX_COMPILER MATCHES "starfish")
+if(CMAKE_C_COMPILER MATCHES "webos" OR
+   CMAKE_C_COMPILER MATCHES "starfish")
 	set(WEBOS ON)
 endif()
 
@@ -116,7 +110,6 @@ if(NOT IOS)
 	list(APPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake/sdl)
 endif()
 
-include(CheckCXXSourceCompiles)
 include(GNUInstallDirs)
 
 add_compile_definitions(ASSETS_DIR="${CMAKE_INSTALL_FULL_DATADIR}/ppsspp/assets/")
@@ -154,7 +147,7 @@ endif()
 
 if(WEBOS)
 	set(USING_GLES2 ON)
-	if(CMAKE_CXX_COMPILER MATCHES "arm")
+	if(CMAKE_C_COMPILER MATCHES "arm")
         set(ARMV7 ON)
 	endif()
 endif()
@@ -270,29 +263,23 @@ if(ARM64)
 endif()
 
 if(NOT MSVC)
-	include(CheckCXXCompilerFlag)
+	include(CheckCCompilerFlag)
 	# Adds -Wno-<name> only if the compiler knows the warning: older clang (Xcode) rejects new
 	# names with a warning on every file. GCC accepts any -Wno-, so test the positive form.
 	function(add_no_warning name)
 		string(MAKE_C_IDENTIFIER "HAVE_W_${name}" var)
-		check_cxx_compiler_flag("-W${name}" ${var})
+		check_c_compiler_flag("-W${name}" ${var})
 		if(${var})
 			add_compile_options(-Wno-${name})
 		endif()
 	endfunction()
 
-	add_compile_options(-Wall -Werror=return-type -Wno-unused-function -Wno-sign-compare "$<$<COMPILE_LANGUAGE:CXX>:-Wno-reorder>" -Wno-unknown-pragmas -Wno-unused-value -Wno-unused-variable -Wno-error=incompatible-pointer-types)
+	add_compile_options(-Wall -Werror=return-type -Wno-unused-function -Wno-sign-compare -Wno-unknown-pragmas -Wno-unused-value -Wno-unused-variable -Wno-error=incompatible-pointer-types)
 	add_no_warning(unused-but-set-variable)
-	if(NOT CLANG)
-		# This one is very useful but has many false positives.
-		add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Wno-class-memaccess>")
-	else()
+	if(CLANG)
 		add_compile_options(-Wno-deprecated-declarations -Wno-missing-braces)
 	endif()
 
-	if(ANDROID)
-		add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-std=c++17>")
-	endif()
 	if(CLANG)
 		add_compile_options(
 			-Wno-nullability-completeness
@@ -301,10 +288,6 @@ if(NOT MSVC)
 			-Wno-sign-conversion
 			-Wno-shorten-64-to-32
 		)
-		if(MACOSX OR IOS)
-			# Hack around a bad check for __GNUC__ in basis_universal that makes it use old stuff on iOS
-			add_no_warning(deprecated-builtins)
-		endif()
 	endif()
 
 	if(USE_ASAN)
@@ -352,13 +335,11 @@ if(NOT MSVC)
 	if(IOS)
 		set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0")
 	elseif(APPLE AND NOT CMAKE_CROSSCOMPILING)
-		# The oldest libc++ in current Xcode supports ("The selected platform is no longer supported" below).
 		set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0")
-		add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-stdlib=libc++>" -U__STRICT_ANSI__)
-		set(CMAKE_XCODE_ATTRIBUTE_CLANG_CXX_LIBRARY "libc++")
+		add_compile_options(-U__STRICT_ANSI__)
 	elseif(NOT ANDROID)
 		# TODO: See if we can get rid of no-psabi
-		if(NOT ${CMAKE_C_COMPILER_ID} STREQUAL "Intel" AND NOT ${CMAKE_CXX_COMPILER_ID} MATCHES "Clang")
+		if(NOT ${CMAKE_C_COMPILER_ID} STREQUAL "Intel" AND NOT ${CMAKE_C_COMPILER_ID} MATCHES "Clang")
 			add_compile_options(-Wno-psabi)
 		endif()
 		add_compile_definitions(_XOPEN_SOURCE=700)
@@ -524,7 +505,6 @@ set(NativeAssets
 
 if(UNITTEST)
 	add_executable(PPSSPPUnitTest
-		unittest/TestBasisVector.cpp
 		unittest/TestBuiltinVulkanShaders.c
 		unittest/TestD3D12ShaderBank.c
 		unittest/TestGEMath.c

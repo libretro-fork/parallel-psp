@@ -26,10 +26,6 @@
 #include "Core/MIPS/JitCommon/JitState.h"
 #include "Core/MIPS/MIPSTables.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern JitState x86_js;
 extern JitOptions x86_jo;
 
@@ -68,10 +64,6 @@ void x86_call_leaf(const void *func);
 
 /* For the operands the other way round */
 CCFlags x86_swap_cc(CCFlags cc);
-
-#ifdef __cplusplus
-}
-#endif
 
 /* For what SSE instructions read from memory */
 #define ALIGNED16_CONST(type, name) MEM_ALIGNED16(const type, name)

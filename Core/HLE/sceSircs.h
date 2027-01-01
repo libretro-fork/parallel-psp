@@ -19,10 +19,6 @@
 
 #include "Common/CommonTypes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceSircs(void);
 
 typedef struct {
@@ -30,7 +26,3 @@ typedef struct {
 	u8 command;
 	u16 address;
 } SircsData;
-
-#ifdef __cplusplus
-}
-#endif

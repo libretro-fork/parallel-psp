@@ -28,10 +28,6 @@
 
 typedef struct texture_replacer texture_replacer_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* With the REPLACED_HAS_* of the GPU */
 texture_replacer_t *texture_replacer_new(unsigned gpu_formats);
 void texture_replacer_free(texture_replacer_t *r);
@@ -56,7 +52,3 @@ void texture_replacer_new_frame(texture_replacer_t *r);
 u32 texture_replacer_frame(const texture_replacer_t *r);
 /* pressure is that the GPU has too little memory. */
 void texture_replacer_decimate(texture_replacer_t *r, bool pressure);
-
-#ifdef __cplusplus
-}
-#endif

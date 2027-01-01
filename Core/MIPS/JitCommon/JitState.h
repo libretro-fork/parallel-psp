@@ -98,10 +98,6 @@ typedef struct JitOptions
 	bool enableBlocklink;
 } JitOptions;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void jit_options_init(JitOptions *jo);
 
 /* Before the first block. Whether blocks may start with other prefixes than the default ones. */
@@ -115,10 +111,6 @@ bool js_wrong_assumptions(JitState *js, u32 address);
 bool js_prefixes_in_memory(JitState *js);
 /* What is assumed, in save states */
 void js_do_state(JitState *js, struct PointerWrap *p);
-
-#ifdef __cplusplus
-}
-#endif
 
 static INLINE bool js_has_s_prefix(const JitState *js)
 {

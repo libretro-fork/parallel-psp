@@ -40,10 +40,6 @@
 #include "Common/GPU/Vulkan/VulkanObjects.h"
 #include "Common/GPU/thin3d.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct vk_render_manager vk_render_manager_t;
 typedef struct vkr_frame vkr_frame_t;
 typedef struct vkr_pipeline vkr_pipeline_t;
@@ -605,7 +601,3 @@ VkPipeline vkr_pipeline_handle(vkr_pipeline_t *p, VkRenderPass pass, int type, V
 /* The render thread, and, before the frame is recorded again, the other one */
 void vkr_write_descriptors(vk_render_manager_t *m, int frame);
 void vkr_reset_descriptors(vk_render_manager_t *m, int frame);
-
-#ifdef __cplusplus
-}
-#endif

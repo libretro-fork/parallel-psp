@@ -20,10 +20,6 @@
 #include "Common/CommonTypes.h"
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void __PowerInit(void);
 void __PowerDoState(PointerWrap *p);
 void __PowerShutdown(void);
@@ -38,7 +34,3 @@ int KernelVolatileMemUnlock(int type);
 /* Scales a duration measured at the default 222MHz to the current clock. The whole system runs
  * from the one PLL - CPU, bus, the Media Engine and the GE - so hardware work speeds up with it. */
 int PowerScaleFromDefaultClock(int us);
-
-#ifdef __cplusplus
-}
-#endif

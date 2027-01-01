@@ -25,16 +25,8 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceHeap(void);
 
 void __HeapInit(void);
 void __HeapShutdown(void);
 void __HeapDoState(PointerWrap *p);
-
-#ifdef __cplusplus
-}
-#endif

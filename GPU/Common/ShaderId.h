@@ -24,10 +24,6 @@
 #include "GPU/Common/GPUStateUtils.h"
 #include "GPU/Common/TransformedVertex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* These IDs are stored in the OpenGL and Vulkan shader caches on disk. Changing the bit layout or meaning
  * requires bumping CACHE_VERSION in both ShaderManagerGLES.c and PipelineManagerVulkan.c. */
 
@@ -159,7 +155,3 @@ void DescribeFragmentShaderID(FShaderID id, char *buffer, size_t size);
 
 /* For sanity checking. */
 bool FragmentIdNeedsFramebufferRead(FShaderID id);
-
-#ifdef __cplusplus
-}
-#endif

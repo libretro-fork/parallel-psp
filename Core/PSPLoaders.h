@@ -25,10 +25,6 @@
 #include "Core/ELF/ParamSFO.h"
 #include "Core/FileSystems/BlockDevices.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Of the game that runs. */
 extern param_sfo_t game_sfo;
 /* "ULUS12345". Homebrew that has none gets one made from the name of its file. Good until game_sfo
@@ -47,7 +43,3 @@ void set_memory_size(void);
 bool load_disc(char *error, size_t size);
 bool load_file(const char *path, char *error, size_t size);
 void load_ge_dump(file_loader_t *loader);
-
-#ifdef __cplusplus
-}
-#endif

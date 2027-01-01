@@ -196,7 +196,7 @@ void mips_rounding_apply(const MIPSState *mips)
 	if (!mode && !ftz)
 		return;
 #if PPSSPP_ARCH(SSE2)
-	/* Translate the rounding mode bits to X86, the same way as in Asm.cpp. */
+	/* Translate the rounding mode bits to X86, the same way as in Asm.c. */
 	if (mode & 1)
 		mode ^= 2;
 	_mm_setcsr((_mm_getcsr() & ~0x6000) | (mode << 13) | (ftz ? 0x8000 : 0));

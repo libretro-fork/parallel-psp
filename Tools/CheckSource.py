@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """What new code in the core is held to.
 
-C89: every C file of the core compiles as the C89 that MSVC takes, and no C++
-file comes in: those that are left are in Tools/cxx_left.txt, which only gets
-shorter. A file that was converted or removed goes from the list
-(--update does that, and refuses to add one).
+C89: every C file of the core compiles as the C89 that MSVC takes, and there is
+no C++, nor anything for it in a header.
 
 Clocks: nothing reads the host's clock but what is listed below.
 """
@@ -17,13 +15,11 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LIST = "Tools/cxx_left.txt"
 DIRS = ("Common", "Core", "GPU", "ext", "libretro", "unittest")
 SKIP = ("libretro/libretro-common", "ext/vulkan", "ext/glext")
 
-# C from elsewhere, and what needs a platform's own headers to compile.
-NOT_C89 = ("ext/libkirk/", "ext/sfmt19937/", "ext/aemu_postoffice_client/",
-           "Common/GPU/OpenGL/gl3stub.c", "Common/GPU/D3D12/psp_d3d12.c", "libretro/test/psp/", "libretro/test/linktest.c")
+# C from elsewhere, and what is compiled for something else: a PSP, or with the headers of RetroArch.
+NOT_C89 = ("ext/aemu_postoffice_client/", "libretro/test/psp/", "libretro/test/linktest.c")
 
 # How long a socket on a real network has been silent, where the calendar starts
 # when the frontend has none, and the seed of the MAC address a new console gets. Nothing else asks the host what time it is.
@@ -49,7 +45,7 @@ CPU_FILES = ((re.compile(r"(Core/MIPS/ARM64/|GPU/Common/VertexDecoderArm64\.c)")
               "riscv64-linux-gnu-gcc", []),
              (re.compile(r"(Common/LoongArch64Emitter\.c|Core/MIPS/LoongArch64/|GPU/Common/VertexDecoderLoongArch64\.c)"),
               ("loongarch64-linux-gnu-gcc", "loongarch64-linux-gnu-gcc-14"), []),
-             (re.compile(r"(GPU/D3D11/|GPU/Directx9/|Common/GPU/D3D9/D3D(9StateCache|CompilerLoader)\.c|Common/GPU/D3D\d+/thin3d_|libretro/LibretroD3D\d+Context|libretro/test/(lrd3d|readback|dxstate|d3d9sm2))"), "x86_64-w64-mingw32-gcc", []))
+             (re.compile(r"(GPU/D3D11/|GPU/Directx9/|Common/GPU/D3D9/D3D(9StateCache|CompilerLoader)\.c|Common/GPU/D3D\d+/(thin3d_|psp_d3d12)|libretro/LibretroD3D\d+Context|libretro/test/(lrd3d|readback|dxstate|d3d9sm2))"), "x86_64-w64-mingw32-gcc", []))
 INCLUDES = ["-I.", "-ICommon", "-Iext", "-Ilibretro", "-Ilibretro/libretro-common/include"]
 
 
@@ -60,26 +56,18 @@ def sources():
                   and not any(f.startswith(s + "/") for s in SKIP))
 
 
-def check_cxx(files, update):
-    now = set(f for f in files if f.endswith((".cpp", ".cc", ".cxx", ".mm")))
-    if not os.path.exists(LIST):
-        left = now
-    else:
-        with open(LIST) as f:
-            left = set(l.strip() for l in f if l.strip() and not l.startswith("#"))
-    new, gone = sorted(now - left), sorted(left - now)
-    for f in new:
-        print("%s: new C++, write it in C89" % f)
-    if (gone or not os.path.exists(LIST)) and update and not new:
-        with open(LIST, "w") as f:
-            f.write("# C++ that is still to become C89. Tools/CheckSource.py --update takes files out.\n")
-            f.writelines(p + "\n" for p in sorted(now))
-        gone = []
-    for f in gone:
-        print("%s: is gone, take it out of %s (Tools/CheckSource.py --update)" % (f, LIST))
-    lines = sum(sum(1 for _ in open(f, "rb")) for f in now)
-    print("C++ left: %d files, %d lines" % (len(now), lines))
-    return bool(new or gone)
+def check_cxx(files):
+    bad = False
+    for f in files:
+        if f.endswith((".cpp", ".cc", ".cxx", ".hpp", ".mm")):
+            print("%s: C++, write it in C89" % f)
+            bad = True
+        elif f.endswith((".c", ".h", ".inc", ".inl")):
+            with open(f, encoding="utf-8", errors="replace") as h:
+                if "__cplusplus" in h.read():
+                    print("%s: nothing here is C++, so no __cplusplus" % f)
+                    bad = True
+    return bad
 
 
 def plain_vulkan(folder):
@@ -130,7 +118,7 @@ def check_c89_with(files, vulkan):
 def check_clocks(files):
     bad = False
     for f in files:
-        if not f.endswith((".c", ".cpp", ".h", ".mm", ".m", ".inc")) or f in CLOCKS_ALLOWED or f.startswith(TESTS):
+        if not f.endswith((".c", ".h", ".m", ".inc")) or f in CLOCKS_ALLOWED or f.startswith(TESTS):
             continue
         with open(f, encoding="utf-8", errors="replace") as h:
             text = BLANK.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), h.read())
@@ -143,7 +131,7 @@ def check_clocks(files):
 def main():
     os.chdir(ROOT)
     files = sources()
-    bad = check_cxx(files, "--update" in sys.argv[1:])
+    bad = check_cxx(files)
     bad = check_c89(files) or bad
     bad = check_clocks(files) or bad
     if bad:

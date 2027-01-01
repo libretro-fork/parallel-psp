@@ -22,10 +22,6 @@
 #include "GPU/Software/Sampler.h"
 #include "GPU/Software/SoftVertex.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* RasterizerState's flags: what the vertices and the palette have, and what it was optimized for */
 #define RAST_VERTEX_NON_FULL_WHITE 0x1
 #define RAST_VERTEX_ALPHA_NON_ZERO 0x2
@@ -107,7 +103,3 @@ void draw_rectangle(const VertexData *v0, const VertexData *v1, const BinCoords 
 void draw_point(const VertexData *v0, const RasterizerState *state);
 void draw_line(const VertexData *v0, const VertexData *v1, const BinCoords *range, const RasterizerState *state);
 void clear_rectangle(const VertexData *v0, const VertexData *v1, const BinCoords *range, const RasterizerState *state);
-
-#ifdef __cplusplus
-}
-#endif

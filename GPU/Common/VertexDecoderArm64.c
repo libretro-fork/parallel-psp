@@ -586,7 +586,7 @@ static void Jit_PosFloatSkin(void)
 }
 
 /* Morph. Each step sums its attribute over the morph frames exactly the way its step function
- * does, so the results match bit for bit. Where that step is plain C++, the compiler fuses its
+ * does, so the results match bit for bit. Where that step is plain C, the compiler fuses its
  * multiply-adds on arm64, so we use FMLA; where it's simd.h (separate multiply and add
  * intrinsics), we don't.
  *

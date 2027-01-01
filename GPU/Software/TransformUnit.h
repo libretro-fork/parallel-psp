@@ -26,10 +26,6 @@
 
 typedef struct TransformUnit TransformUnit;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* NULL without enough memory */
 TransformUnit *transform_unit_create(void);
 void transform_unit_free(TransformUnit *unit);
@@ -48,7 +44,3 @@ SoftDirty transform_unit_get_dirty(const TransformUnit *unit);
 
 /* The screen position of clip coordinates. Sets the flag if that's out of range, and leaves it otherwise. */
 ScreenCoords clip_to_screen(const float *clippos, bool *outside_range);
-
-#ifdef __cplusplus
-}
-#endif

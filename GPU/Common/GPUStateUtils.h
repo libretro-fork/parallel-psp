@@ -23,10 +23,6 @@
 #include "GPU/ge_constants.h"
 #include "GPU/GPUState.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum StencilValueType
 {
 	STENCIL_VALUE_UNIFORM,
@@ -232,7 +228,3 @@ static INLINE bool PipelineStateReadsFramebuffer(const ComputedPipelineState *st
 
 /* See issue #15898 */
 bool SpongebobDepthInverseConditions(const GenericStencilFuncState *stencilState);
-
-#ifdef __cplusplus
-}
-#endif

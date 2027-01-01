@@ -28,10 +28,6 @@
  * 
  * See docs/KL4E.md for the format. */
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Decompresses one KL4E/KL3E stream. `in` points at the five-byte stream header, i.e. *past* the
  * four-byte "KL4E"/"KL3E" magic. `inSize` bounds reads so a truncated file can't run off the end.
  * 
@@ -46,7 +42,3 @@ int kl4e_decompress(u8 *out, int outSize, const u8 *in, size_t inSize, const u8 
 
 /* True if the buffer starts with a "KL4E" or "KL3E" magic. Sets *isKL3E when it does. */
 bool kl4e_is_magic(const u8 *data, size_t size, bool *isKL3E);
-
-#ifdef __cplusplus
-}
-#endif

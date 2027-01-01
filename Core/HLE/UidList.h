@@ -14,10 +14,6 @@ typedef struct
 	int capacity;
 } uid_list_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void uid_list_free(uid_list_t *list);
 /* That many, and the new ones are 0. False if there is no memory for them. */
 bool uid_list_resize(uid_list_t *list, int count);
@@ -36,7 +32,3 @@ int uid_pairs_find(const uid_list_t *list, SceUID key);
 bool uid_pairs_is(const uid_list_t *list, int i, SceUID key);
 void uid_pairs_add(uid_list_t *list, SceUID key, SceUID id);
 void uid_pairs_remove_at(uid_list_t *list, int i);
-
-#ifdef __cplusplus
-}
-#endif

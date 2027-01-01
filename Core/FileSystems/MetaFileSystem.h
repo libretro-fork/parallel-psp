@@ -22,10 +22,6 @@
 
 #include "Core/FileSystems/FileSystem.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The devices share fs, which goes with the last of them. Another one of that name goes. The
  * order of the first mounts is what a save state has, see pspfs_do_state(). */
 void pspfs_mount(const char *device, file_system_t *fs);
@@ -75,7 +71,3 @@ u64 pspfs_free_space(const char *path);
 u8 *pspfs_read_file(const char *path, size_t *size, bool quiet);
 /* False if not all of it was written. */
 bool pspfs_write_file(const char *path, const void *data, size_t size);
-
-#ifdef __cplusplus
-}
-#endif

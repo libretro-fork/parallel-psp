@@ -46,10 +46,6 @@ typedef struct
 	SceNetEtherAddr macs[GAMEMODE_MEMBERS];
 } mac_list_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern gamemode_area_t gamemode_master;
 extern gamemode_area_t gamemode_replicas[GAMEMODE_MEMBERS];
 extern int gamemode_replica_count;
@@ -81,7 +77,3 @@ void gamemode_clear_ports(void);
 /* All but the ports */
 void gamemode_clear(void);
 void gamemode_do_state(PointerWrap *p);
-
-#ifdef __cplusplus
-}
-#endif

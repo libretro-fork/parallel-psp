@@ -87,6 +87,7 @@ Memstick
 /memstick*
 Cheats
 
+/git-version.c
 /git-version.cpp
 /git-version-*.tmp
 

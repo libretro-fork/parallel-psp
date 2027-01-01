@@ -32,10 +32,6 @@ typedef struct
 	u32 entry;      /* its code, 0 if there is no thread */
 } helper_thread_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The code is copied, and a return put after it. False if there is no memory for it. */
 bool helper_thread_create(helper_thread_t *t, const char *name, const u32 *code, int count, u32 prio, int stacksize);
 /* The same for a single system call. */
@@ -53,7 +49,3 @@ bool helper_thread_is_running(const helper_thread_t *t);
 void helper_thread_set_priority(const helper_thread_t *t, u32 prio);
 /* Ends its wait. */
 void helper_thread_resume(const helper_thread_t *t, WaitType type, SceUID object, int result);
-
-#ifdef __cplusplus
-}
-#endif

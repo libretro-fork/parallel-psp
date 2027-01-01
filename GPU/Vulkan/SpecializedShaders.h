@@ -19,10 +19,6 @@
 
 #include "Common/GPU/ShaderWriter.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Only interface changes need separate SPIR-V modules. The remaining state is
  * encoded in uint specialization defaults, resolved when creating the pipeline. */
 enum SoftwareVertexShaderFlag {
@@ -43,7 +39,3 @@ void WriteHardwareVulkanVertexShader(shader_writer_t *p,
 void WriteGameVulkanFragmentShader(shader_writer_t *p,
 	int textureKind, bool palette, bool framebuffer, bool flat, bool stereo, bool dualSource, int depth,
 	uint32_t idLow, uint32_t idHigh, uint32_t features);
-
-#ifdef __cplusplus
-}
-#endif

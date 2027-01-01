@@ -47,10 +47,6 @@ enum {
 	CPU_CORE_IR_INTERPRETER = 2
 };
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 int config_psp_model(void);
 /* In MHz, 0 for what the game sets. */
 int config_locked_cpu_speed(void);
@@ -98,7 +94,3 @@ const char *config_version(void);
 const char *psp_boot_path(void);
 /* The ID of the game that runs, "ULUS12345". */
 void psp_disc_id(char *out, size_t size);
-
-#ifdef __cplusplus
-}
-#endif

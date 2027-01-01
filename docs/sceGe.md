@@ -1,6 +1,6 @@
 # sceGe: how the PSP's display list queue behaves
 
-This describes the behavior `GPU/GPUCommon.c` (the queue) and `Core/HLE/sceGe.cpp` (the
+This describes the behavior `GPU/GPUCommon.c` (the queue) and `Core/HLE/sceGe.c` (the
 interrupt side) model. All of it is what a game can observe, and all of it is pinned down on a
 real PSP by the tests in `pspautotests/tests/gpu/ge` (`queue`, `queue2`, `break`, `breakwait`,
 `callbackstate`, `intrsuspend`, `enqueueparam`) and `pspautotests/tests/gpu/signals`.

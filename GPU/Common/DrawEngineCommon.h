@@ -36,10 +36,6 @@
 #include "GPU/Common/VertexDecoderCommon.h"
 #include "GPU/GPUState.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum {
 	VERTEX_BUFFER_MAX = 65536,
 	/* 36 is sizeof(SimpleVertex). */
@@ -209,7 +205,3 @@ static INLINE void draw_engine_note_depth_test(draw_engine_t *de, GEComparison c
 	if (comp == GE_COMP_EQUAL || comp == GE_COMP_NOTEQUAL || comp == GE_COMP_LEQUAL || comp == GE_COMP_GEQUAL)
 		de->everUsedEqualDepth = true;
 }
-
-#ifdef __cplusplus
-}
-#endif

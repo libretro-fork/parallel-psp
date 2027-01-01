@@ -73,10 +73,6 @@
  * - 1.0: First commit
 */
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /*
  ********************************
  * Core Option Definitions
@@ -1421,9 +1417,5 @@ error:
       }
    }
 }
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

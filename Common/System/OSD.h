@@ -2,10 +2,6 @@
 
 #pragma once
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* detail can be "". */
 void osd_message(const char *text, const char *detail);
 /* The text has %1 where that goes. */
@@ -13,7 +9,3 @@ void osd_message_about(const char *text, const char *what);
 void osd_message_n(const char *text, int len, const char *detail, int detail_len);
 /* One of those about the network, in the player's language. detail can be "". */
 void osd_message_translated(const char *text, const char *detail);
-
-#ifdef __cplusplus
-}
-#endif

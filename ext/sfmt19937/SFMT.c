@@ -17,10 +17,6 @@
  * LICENSE.txt
  */
 
-#if defined(__cplusplus)
-extern "C" {
-#endif
-
 #include <string.h>
 #include <assert.h>
 #include "SFMT.h"
@@ -428,6 +424,3 @@ void sfmt_init_by_array(sfmt_t * sfmt, uint32_t *init_key, int key_length) {
     sfmt->idx = SFMT_N32;
     period_certification(sfmt);
 }
-#if defined(__cplusplus)
-}
-#endif

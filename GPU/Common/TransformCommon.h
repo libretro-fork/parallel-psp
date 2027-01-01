@@ -60,10 +60,6 @@ typedef struct lighter_t
 	float color[3][4][3];
 } lighter_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 static INLINE float vec3_dot(const float *a, const float *b)
 {
 	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -95,7 +91,3 @@ void read_fog_coef(float *coef);
 
 /* A position to the PSP's screen, the drawing offset taken off, as 16 floats */
 void screen_matrix(float *out);
-
-#ifdef __cplusplus
-}
-#endif

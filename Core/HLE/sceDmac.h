@@ -19,15 +19,7 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void __DmacInit(void);
 void __DmacDoState(PointerWrap *p);
 
 void Register_sceDmac(void);
-
-#ifdef __cplusplus
-}
-#endif

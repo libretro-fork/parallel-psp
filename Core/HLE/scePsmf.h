@@ -24,10 +24,6 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_scePsmf(void);
 void Register_scePsmfPlayer(void);
 
@@ -36,7 +32,3 @@ void __PsmfPlayerLoadModule(int devkitVersion, u32 crc);
 void __PsmfDoState(PointerWrap *p);
 void __PsmfPlayerDoState(PointerWrap *p);
 void __PsmfShutdown(void);
-
-#ifdef __cplusplus
-}
-#endif

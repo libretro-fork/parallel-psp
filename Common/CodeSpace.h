@@ -43,10 +43,6 @@ typedef struct code_space_t
 	ptrdiff_t writable_before;
 } code_space_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Where the next instruction goes, which is where it will run. There is one thread that writes code. */
 extern u8 *code_ptr;
 /* It's written that far from there: 0 but on the Switch. */
@@ -62,10 +58,6 @@ void code_space_clear(code_space_t *space, size_t offset, u32 fill);
  * expected can't be written. */
 void code_space_begin(code_space_t *space, size_t expected);
 void code_space_end(code_space_t *space);
-
-#ifdef __cplusplus
-}
-#endif
 
 /* What isn't an instruction */
 static INLINE void code_write8(int value)

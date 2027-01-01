@@ -63,13 +63,5 @@ typedef struct
 #pragma pack(pop)
 #endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* seed is NULL for all but the modules that come with one. */
 int pspDecryptPRX(const u8 *inbuf, u8 *outbuf, u32 size, const u8 *seed);
-
-#ifdef __cplusplus
-}
-#endif

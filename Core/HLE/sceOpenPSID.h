@@ -17,10 +17,6 @@
 
 #pragma once
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define 	PSP_DNAS_USER_DATA_MAX_LEN   2048
 #define		PSP_OPENPSID_SIZE 16
 
@@ -34,7 +30,3 @@ void __OpenPSIDShutdown(void);
 void Register_sceOpenPSID(void);
 void Register_sceOpenPSID_driver(void);
 void Register_sceDdrdb(void);
-
-#ifdef __cplusplus
-}
-#endif

@@ -78,19 +78,12 @@ struct KernelObject
 {
 	const kernel_type_t *type;
 	SceUID uid;
-#ifdef __cplusplus
-	SceUID GetUID() const { return uid; }
-#endif
 };
 
 enum {
 	KERNEL_OBJECT_MAX    = 4096,
 	KERNEL_OBJECT_OFFSET = 0x100    /* the SceUID of the first */
 };
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 /* NULL where there is none. */
 extern KernelObject *kernel_object_pool[KERNEL_OBJECT_MAX];
@@ -136,7 +129,3 @@ extern const kernel_type_t kernel_memory_type;
 extern const kernel_type_t kernel_file_type;
 extern const kernel_type_t kernel_dir_listing_type;
 extern const kernel_type_t kernel_heap_type;
-
-#ifdef __cplusplus
-}
-#endif

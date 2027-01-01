@@ -27,13 +27,5 @@
 
 #define VIRTUAL_DISC_INDEX ".ppsspp-index.lst"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* NULL without memory. */
 file_system_t *virtual_disc_file_system(const char *base);
-
-#ifdef __cplusplus
-}
-#endif

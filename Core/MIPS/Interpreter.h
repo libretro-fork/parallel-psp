@@ -22,10 +22,6 @@
 #include "Common/CommonTypes.h"
 #include "Core/MIPS/MIPSC.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Runs an instruction. The cycles it took, or -1 if it isn't a recognized one, and nothing happened. */
 int ExecInstruction(MIPSState *mips, u32 op);
 
@@ -112,7 +108,3 @@ void Int_Vlgb(MIPSState *mips, u32 op);
 void Int_Vwbn(MIPSState *mips, u32 op);
 void Int_Vsbn(MIPSState *mips, u32 op);
 void Int_Vsbz(MIPSState *mips, u32 op);
-
-#ifdef __cplusplus
-}
-#endif

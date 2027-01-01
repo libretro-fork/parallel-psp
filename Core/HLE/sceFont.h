@@ -4,10 +4,6 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceFont(void);
 void Register_sceLibFttt(void);
 
@@ -20,7 +16,3 @@ bool NandFontsComplete(void);
 void __FontInit(void);
 void __FontShutdown(void);
 void __FontDoState(PointerWrap *p);
-
-#ifdef __cplusplus
-}
-#endif

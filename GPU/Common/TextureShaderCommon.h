@@ -23,10 +23,6 @@
 #include "Common/GPU/thin3d.h"
 #include "GPU/ge_constants.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define CLUT_MAX_RAMPS 3
 
 typedef struct ClutTexture {
@@ -52,7 +48,3 @@ void clut_cache_decimate(clut_cache_t *cache);
 /* draw is NULL when the device is lost: everything goes. */
 void clut_cache_set_device(clut_cache_t *cache, DrawContext *draw);
 void clut_cache_clear(clut_cache_t *cache);
-
-#ifdef __cplusplus
-}
-#endif

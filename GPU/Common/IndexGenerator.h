@@ -36,10 +36,6 @@ typedef struct index_gen_t
 	bool flat_shaded;
 } index_gen_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 static INLINE void index_gen_setup(index_gen_t *gen, u16 *indices)
 {
 	gen->base = indices;
@@ -77,7 +73,3 @@ static INLINE bool index_gen_compatible(GEPrimitiveType prim1, GEPrimitiveType p
 void index_gen_add(index_gen_t *gen, int prim, int count, int offset, bool clockwise);
 /* With: index_type is that of the vertex type, GE_VTYPE_IDX_8BIT and so on. */
 void index_gen_translate(index_gen_t *gen, int prim, int count, const void *indices, u32 index_type, int offset, bool clockwise);
-
-#ifdef __cplusplus
-}
-#endif

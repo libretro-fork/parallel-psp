@@ -6,7 +6,6 @@ GPUDIR			= $(CORE_DIR)/GPU
 EXTDIR			= $(CORE_DIR)/ext
 LIBRETROCOMMONDIR       = $(LIBRETRODIR)/libretro-common
 
-SOURCES_CXX   :=
 SOURCES_C     :=
 SOURCES_ASM   :=
 
@@ -50,10 +49,7 @@ SOURCES_C += $(COREDIR)/HW/SasReverb.c
 SOURCES_C += $(EXTDIR)/xbrz/xbrz.c
 SOURCES_C += $(EXTDIR)/sfmt19937/SFMT.c
 
-SOURCES_CXX += \
-	$(EXTDIR)/basis_universal/basisu_transcoder.cpp
-
-SOURCES_CXX += \
+SOURCES_C += \
 	$(COMMONDIR)/Data/Encoding/Inflate.c \
 	$(COMMONDIR)/Data/Random/MersenneTwister.c \
 	$(COMMONDIR)/Data/Encoding/Utf8Char.c \
@@ -99,7 +95,7 @@ SOURCES_CXX += \
 SOURCES_C += \
 	$(COMMONDIR)/GPU/OpenGL/gl3stub.c
 
-SOURCES_CXX += \
+SOURCES_C += \
 	$(GPUCOMMONDIR)/Draw2D.c \
 	$(GPUCOMMONDIR)/DrawEngineCommon.c \
 	$(GPUCOMMONDIR)/SplineCommon.c \
@@ -114,7 +110,9 @@ SOURCES_CXX += \
 	$(GPUCOMMONDIR)/TextureReplacer.c \
 	$(GPUCOMMONDIR)/ReplacedTexture.c \
 	$(GPUCOMMONDIR)/TexturePack.c \
-	$(GPUCOMMONDIR)/Ktx2.cpp \
+	$(GPUCOMMONDIR)/BasisEtc1s.c \
+	$(GPUCOMMONDIR)/BasisUastc.c \
+	$(GPUCOMMONDIR)/Ktx2.c \
 	$(GPUDIR)/Debugger/Playback.c \
 	$(GPUDIR)/Common/TextureCacheCommon.c \
 	$(GPUDIR)/Common/TextureScaler.c \
@@ -175,7 +173,7 @@ SOURCES_C += \
 	       $(EXTDIR)/aemu_postoffice_client/postoffice.c \
 	       $(EXTDIR)/aemu_postoffice_client/postoffice_mem_stdc.c
 
-SOURCES_CXX += \
+SOURCES_C += \
 	       $(EXTDIR)/aemu_postoffice_client/log_impl_ppsspp.c
 
 ifeq ($(PLATFORM_EXT), win32)
@@ -186,7 +184,7 @@ SOURCES_C += \
 	       $(EXTDIR)/aemu_postoffice_client/sock_impl_linux.c
 endif
 
-SOURCES_CXX += \
+SOURCES_C += \
 	       $(COREDIR)/Config.c \
 	       $(COREDIR)/Core.c \
 	       $(COREDIR)/FileLoaders/RamCachingFileLoader.c \
@@ -461,7 +459,7 @@ ifeq ($(WITH_DYNAREC),1)
 						$(COREDIR)/MIPS/x86/RegCacheFPU.c
    endif
 endif
-SOURCES_CXX += \
+SOURCES_C += \
 	$(GPUDIR)/Vulkan/DrawEngineVulkan.c \
 	$(GPUDIR)/Vulkan/MotionPassVulkan.c \
 	$(GPUDIR)/Vulkan/GPU_Vulkan.c \
@@ -475,7 +473,7 @@ SOURCES_CXX += \
 
 
 ifeq ($(PLATFORM_EXT), win32)
-SOURCES_CXX += \
+SOURCES_C += \
 	$(GPUDIR)/Directx9/DrawEngineDX9.c \
 	$(GPUDIR)/Directx9/GPU_DX9.c \
 	$(GPUDIR)/Directx9/ShaderManagerDX9.c \
@@ -493,10 +491,10 @@ SOURCES_CXX += \
 	$(GPUDIR)/D3D11/TextureCacheD3D11.c \
    $(LIBRETRODIR)/LibretroD3D11Context.c
 
-SOURCES_CXX += \
+SOURCES_C += \
 	$(COMMONDIR)/GPU/D3D11/thin3d_d3d11.c
 
-SOURCES_CXX += \
+SOURCES_C += \
 	$(COMMONDIR)/GPU/D3D12/thin3d_d3d12.c \
 	$(GPUDIR)/D3D12/DrawEngineD3D12.c \
 	$(GPUDIR)/D3D12/GPU_D3D12.c \
@@ -519,7 +517,7 @@ COREFLAGS += -DHAVE_DEKO3D
 ifneq ($(DEKO3D_INCLUDE),)
 COREFLAGS += -isystem $(DEKO3D_INCLUDE)
 endif
-SOURCES_CXX += \
+SOURCES_C += \
 	$(COMMONDIR)/GPU/D3D12/thin3d_d3d12.c \
 	$(GPUDIR)/D3D12/DrawEngineD3D12.c \
 	$(GPUDIR)/D3D12/GPU_D3D12.c \
@@ -533,7 +531,7 @@ SOURCES_C += \
 	$(GPUDIR)/D3D12/psp_d3d12_game.c
 endif
 
-SOURCES_CXX += \
+SOURCES_C += \
 		$(LIBRETRODIR)/libretro.c \
 		$(LIBRETRODIR)/LibretroGraphicsContext.c \
 		$(LIBRETRODIR)/LibretroGLContext.c
@@ -607,7 +605,7 @@ SOURCES_C += $(LIBRETROCOMMONDIR)/features/features_cpu.c \
 
 INCFLAGS += -I$(LIBRETROCOMMONDIR)/include
 
-GIT_VERSION_SRC = $(CORE_DIR)/git-version.cpp
+GIT_VERSION_SRC = $(CORE_DIR)/git-version.c
 GIT_VERSION := $(shell git describe --always || echo v-1.unknown)
 GIT_VERSION_NO_UPDATE = $(findstring 1,$(shell grep -s PPSSPP_GIT_VERSION_NO_UPDATE $(GIT_VERSION_SRC)))
 ifneq (,$(findstring $(GIT_VERSION),$(shell grep -s char $(GIT_VERSION_SRC))))
@@ -619,8 +617,4 @@ ifneq ($(GIT_VERSION_NO_UPDATE),1)
    $(shell echo '#define PPSSPP_GIT_VERSION_NO_UPDATE 0' >> $(GIT_VERSION_SRC))
 endif
 
-SOURCES_CXX += $(GIT_VERSION_SRC)
-
-# A module that became C89 keeps its place in the lists above.
-SOURCES_C   += $(filter %.c,$(SOURCES_CXX))
-SOURCES_CXX := $(filter-out %.c,$(SOURCES_CXX))
+SOURCES_C += $(GIT_VERSION_SRC)

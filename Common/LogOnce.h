@@ -33,14 +33,6 @@
 #define NOTICE_LOG_N_TIMES(s, n, t, ...) do { if (should_log_n_times(#s, n)) { NOTICE_LOG(t, __VA_ARGS__); } } while (0)
 #define INFO_LOG_N_TIMES(s, n, t, ...)   do { if (should_log_n_times(#s, n)) { INFO_LOG(t, __VA_ARGS__); } } while (0)
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Any thread. */
 bool should_log_n_times(const char *identifier, int n);
 void log_n_times_reset(void);
-
-#ifdef __cplusplus
-}
-#endif

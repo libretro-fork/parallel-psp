@@ -22,13 +22,5 @@
 #include "Core/FileSystems/BlockDevices.h"
 #include "Core/FileSystems/FileSystem.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Takes ownership of the device. One that has another format has no files. NULL without memory. */
 file_system_t *iso_file_system(block_device_t *device);
-
-#ifdef __cplusplus
-}
-#endif

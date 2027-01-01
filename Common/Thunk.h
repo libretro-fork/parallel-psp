@@ -24,18 +24,10 @@
 
 #include "Common/x64Emitter.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void thunks_init(void);
 void thunks_free(void);
 /* What to call instead of it. The parameters are those of the C function. */
 const void *thunk_of(const void *func, int num_params);
 bool thunks_have(const void *ptr);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -21,10 +21,6 @@
 
 #include "Core/FileSystems/BlockDevices.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct iso_entry iso_entry_t;
 
 struct iso_entry {
@@ -65,7 +61,3 @@ size_t iso_entry_path(const iso_entry_t *entry, char *out, size_t out_size);
 
 /* "/sce_lbn0x10_size0x100" and the like. False if it isn't one. */
 bool iso_parse_lbn(const char *filename, u32 *first_sector, u32 *read_size);
-
-#ifdef __cplusplus
-}
-#endif

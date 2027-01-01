@@ -17,10 +17,6 @@ enum
 	DS_STRETCH_WIDE
 };
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern int g_DarkStalkerStretch;
 
 /* Returns true if the normal path should be skipped. */
@@ -35,7 +31,3 @@ bool rectangle_from_pair(const RasterizerState *state, const ClipVertexData *dat
 /* Two rectangles that are one */
 bool rectangle_from_slices(const RasterizerState *state, const ClipVertexData *data);
 bool rectangle_matches_triangles(const RasterizerState *state, const VertexData *a, const VertexData *b);
-
-#ifdef __cplusplus
-}
-#endif

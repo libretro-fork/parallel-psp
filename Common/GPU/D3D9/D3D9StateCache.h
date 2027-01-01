@@ -15,10 +15,6 @@
 #include "Common/CommonWindows.h"
 #include <d3d9.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct dxstate
 {
 	IDirect3DDevice9 *device;
@@ -79,7 +75,3 @@ static INLINE void dxstate_stencil_op(D3DSTENCILOP fail, D3DSTENCILOP depthFail,
 	dxstate_render(D3DRS_STENCILZFAIL, depthFail);
 	dxstate_render(D3DRS_STENCILPASS, pass);
 }
-
-#ifdef __cplusplus
-}
-#endif

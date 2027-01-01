@@ -29,10 +29,6 @@
 #include "Common/GPU/Vulkan/VulkanHeap.h"
 #include "Common/GPU/Vulkan/VulkanLoader.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum
 {
 	VULKAN_VENDOR_NVIDIA = 0x10de,
@@ -186,7 +182,3 @@ void vulkan_delete_now(VulkanContext *vulkan);
 const char *vulkan_format_name(VkFormat format);
 /* ARM used to put a hash in place of the driver version. A simple heuristic */
 bool vulkan_version_is_hash(const VkPhysicalDeviceProperties *props);
-
-#ifdef __cplusplus
-}
-#endif

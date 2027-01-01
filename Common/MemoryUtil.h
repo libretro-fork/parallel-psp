@@ -33,10 +33,6 @@
 #define MEM_PROT_WRITE 2
 #define MEM_PROT_EXEC  4
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Whether memory can't be writable and executable at the same time (W^X). */
 bool PlatformIsWXExclusive(void);
 
@@ -53,57 +49,3 @@ int GetMemoryProtectPageSize(void);
 /* Not to be protected: other things can be on its pages. Not for free() either. */
 void *AllocateAlignedMemory(size_t size, size_t alignment);
 void FreeAlignedMemory(void *ptr);
-
-#ifdef __cplusplus
-}
-
-/* A buffer that uses aligned memory. Can be useful for image processing. */
-template <typename T, size_t A>
-class AlignedVector {
-public:
-	AlignedVector() : buf_(0), size_(0) {}
-
-	AlignedVector(size_t size) : buf_(0) {
-		resize(size);
-	}
-
-	AlignedVector(const AlignedVector &o) : buf_(o.buf_), size_(o.size_) {}
-
-	// Move constructor
-	AlignedVector(AlignedVector &&o) noexcept : buf_(o.buf_), size_(o.size_) { o.buf_ = nullptr; o.size_ = 0; }
-
-	~AlignedVector() {
-		if (buf_ != 0) {
-			FreeAlignedMemory(buf_);
-		}
-	}
-
-	inline T &operator[](size_t index) {
-		return buf_[index];
-	}
-
-	// Loses what is in it.
-	void resize(size_t size) {
-		if (size_ < size) {
-			if (buf_ != 0) {
-				FreeAlignedMemory(buf_);
-			}
-			buf_ = (T *)AllocateAlignedMemory(size * sizeof(T), A);
-			size_ = size;
-		}
-	}
-
-	T *data() {
-		return buf_;
-	}
-
-	size_t size() const {
-		return size_;
-	}
-
-private:
-	T *buf_;
-	size_t size_;
-};
-
-#endif

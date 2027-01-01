@@ -23,10 +23,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define SAS_REVERB_LINE_SIZE 0x20000
 
 typedef struct
@@ -63,9 +59,5 @@ void sas_reverb_process(sas_reverb_t *r, int16_t *out, const int16_t *in,
 /* The part of the delay lines that the preset uses, for a saved state. */
 int16_t *sas_reverb_history(sas_reverb_t *r, int *size);
 int sas_reverb_pos_valid(const sas_reverb_t *r, int pos);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

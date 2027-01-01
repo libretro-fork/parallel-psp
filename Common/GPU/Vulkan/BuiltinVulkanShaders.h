@@ -11,10 +11,6 @@
 
 #include "Common/CommonTypes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define BUILTIN_SHADER_MAX_SPECS 32
 
 /* A constant of a module */
@@ -40,7 +36,3 @@ bool builtin_shader_read(const builtin_shader_match_t *match, u32 *words);
 u32 builtin_shader_count(void);
 u32 builtin_shader_stage(u32 index);
 u32 builtin_shader_bank_crc(void);
-
-#ifdef __cplusplus
-}
-#endif

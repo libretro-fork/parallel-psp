@@ -9,10 +9,6 @@
 
 #include <libretro.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* retro_load_game: reads the frontend's clock, once. */
 void pspclock_load(retro_environment_t env);
 void pspclock_unload(void);
@@ -23,9 +19,5 @@ int pspclock_start(int64_t *sec, int32_t *utc_offset);
 
 /* A reset: the clock goes on from here, as on its battery. */
 void pspclock_go_on_from(int64_t sec);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

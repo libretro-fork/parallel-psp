@@ -29,10 +29,6 @@
 /* What bbox_visible() needs, for up to 1025 vertices */
 #define BBOX_SCRATCH_SIZE (256 * 1024)
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* It does the simplest and safest test possible: If all points of a bbox is outside a single of
  * our clipping planes, we reject the box. Tighter bounds would be desirable but would take more calculations.
  * The name is a slight misnomer, because any bounding shape will work, not just boxes. */
@@ -47,7 +43,3 @@ bool bbox_visible_through(GEPrimitiveType prim, const void *vdata, const void *i
 
 /* How far right and down a through mode draw reaches, within the scissor. False if that can't be told, or is nothing */
 bool bbox_through_size(GEPrimitiveType prim, const void *vdata, const void *inds, int count, const VertexDecoder *dec, u32 vertType, int *width, int *height);
-
-#ifdef __cplusplus
-}
-#endif

@@ -19,10 +19,6 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceMpegbase(void);
 
 /* Called per boot, from __KernelInit. */
@@ -45,7 +41,3 @@ void MpegCscPlanes(u8 *dest, int stride, int pixel_mode, const u8 *luma, int lum
 /* From the Media Engine's buffers. The frame is of whole macroblocks. */
 void MpegCscTiled(u8 *dest, int stride, int pixel_mode, const u8 *const src[8], int frame_width,
 	int frame_height, int x, int y, int width, int height);
-
-#ifdef __cplusplus
-}
-#endif

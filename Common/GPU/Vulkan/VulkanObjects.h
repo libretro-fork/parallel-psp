@@ -23,10 +23,6 @@
 
 #include "Common/GPU/Vulkan/VulkanContext.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* ---- Barriers ---- */
 
 /* Several for images, which go to the GPU as one */
@@ -184,7 +180,3 @@ void vk_desc_pool_reset(vk_desc_pool_t *p);
 void vk_desc_pool_free(vk_desc_pool_t *p);
 /* When the GPU is done with it */
 void vk_desc_pool_free_now(vk_desc_pool_t *p);
-
-#ifdef __cplusplus
-}
-#endif

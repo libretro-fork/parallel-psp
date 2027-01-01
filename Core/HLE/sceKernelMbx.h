@@ -20,10 +20,6 @@
 #include "Common/Serialize/Serializer.h"
 #include "Core/HLE/KernelObject.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 SceUID sceKernelCreateMbx(const char *name, u32 attr, u32 optAddr);
 int sceKernelDeleteMbx(SceUID id);
 int sceKernelSendMbx(SceUID id, u32 addPacketAddr);
@@ -35,7 +31,3 @@ int sceKernelReferMbxStatus(SceUID id, u32 infoAddr);
 
 void __KernelMbxInit(void);
 void __KernelMbxDoState(PointerWrap *p);
-
-#ifdef __cplusplus
-}
-#endif

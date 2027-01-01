@@ -6,10 +6,6 @@
 
 #include "Common/CommonTypes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define ATRAC3_MAX_SAMPLES     0x400
 #define ATRAC3PLUS_MAX_SAMPLES 0x800
 
@@ -79,7 +75,3 @@ typedef struct
 /* These return the codec, or an error. */
 int atrac_parse_riff(const u8 *data, u32 size, atrac_info_t *info);
 int atrac_parse_aa3(const u8 *data, u32 size, u32 file_size, atrac_info_t *info);
-
-#ifdef __cplusplus
-}
-#endif

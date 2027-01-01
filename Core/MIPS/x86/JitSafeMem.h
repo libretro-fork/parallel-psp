@@ -60,10 +60,6 @@ typedef struct safe_mem_funcs_t
 	const u8 *write_u8;
 } safe_mem_funcs_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern safe_mem_funcs_t safe_mem;
 
 void safe_mem_funcs_init(void);
@@ -88,9 +84,5 @@ bool safe_mem_slow_read(safe_mem_t *mem, const u8 *func);
 /* The next part. Only without a general purpose register as the destination */
 OpArg safe_mem_next(const safe_mem_t *mem, int suboffset);
 void safe_mem_next_slow_read(safe_mem_t *mem, const u8 *func, int suboffset);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

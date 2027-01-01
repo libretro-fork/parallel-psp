@@ -300,10 +300,6 @@
 #define SHUT_RDWR SD_BOTH	/* 0x02 */
 #endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* What the host calls it. Something it doesn't have stays as it is. */
 int convertMSGFlagsPSP2Host(int flags);
 int convertSocketDomainPSP2Host(int domain);
@@ -322,7 +318,3 @@ const char *inetSockoptName2str(int name, int level);
 int convertInetErrnoHost2PSP(int error);
 int convertInetErrno2PSPError(int error);
 const char *convertInetErrno2str(int error);
-
-#ifdef __cplusplus
-}
-#endif

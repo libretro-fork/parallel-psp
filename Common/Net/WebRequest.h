@@ -25,10 +25,6 @@
 
 /* HTTP on libretro-common's net_http, for threads that can wait. */
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define HTTP_HOST_SIZE 256
 
 typedef struct
@@ -94,7 +90,3 @@ bool download_done(const download_t *download);
 const char *download_data(const download_t *download, size_t *size);
 /* Cancels it if it isn't done. */
 void download_free(download_t *download);
-
-#ifdef __cplusplus
-}
-#endif

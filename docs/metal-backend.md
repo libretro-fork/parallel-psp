@@ -64,7 +64,7 @@ Option A is an optimisation that can be done later, or never.
 The strongest argument is one line of code:
 
 ```cpp
-// Common/GPU/Vulkan/thin3d_vulkan.cpp
+// Common/GPU/Vulkan/thin3d_vulkan.c
 caps_.framebufferFetchSupported = false;
 ```
 

@@ -48,10 +48,6 @@
 /* ISO C has no cast of a function to a pointer. */
 #define FN(func) ((const void *)(uintptr_t)(func))
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* They align the stack where that's needed, and clobber eax. The parameters are of 32 bits: C is a constant,
  * A an operand, and P a pointer. */
 void ABI_CallFunction(const void *func);
@@ -69,9 +65,5 @@ void ABI_PopAllCalleeSavedRegsAndAdjustStack(void);
 unsigned int ABI_GetAlignedFrameSize(unsigned int frameSize);
 void ABI_AlignStack(unsigned int frameSize);
 void ABI_RestoreStack(unsigned int frameSize);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

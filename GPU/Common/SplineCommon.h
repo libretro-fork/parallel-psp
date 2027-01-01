@@ -54,10 +54,6 @@ typedef struct curve_cache_t curve_cache_t;
 /* What curve_tessellate() takes of memory for as many control points */
 #define CURVE_SCRATCH_SIZE(points) ((points) * 3 * 16)
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* From the GE's state, and the BEZIER or SPLINE command */
 void curve_init(curve_t *curve, u32 op, bool spline);
 /* The division as it's set in the options, and less of it until there is room */
@@ -73,7 +69,3 @@ u32 curve_build(curve_output_t *output, curve_t *curve, curve_cache_t **cache, u
 void curve_cache_free(curve_cache_t *cache);
 /* What tessellating keeps between curves */
 void curve_free_shared(void);
-
-#ifdef __cplusplus
-}
-#endif

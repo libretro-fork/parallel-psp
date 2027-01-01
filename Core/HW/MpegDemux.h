@@ -5,10 +5,6 @@
 
 #include "Core/HW/BufferQueue.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct mpeg_demux mpeg_demux_t;
 
 /* For size bytes at a time, of which the first offset are no packets. NULL without memory. */
@@ -29,7 +25,3 @@ int mpeg_demux_next_frame(mpeg_demux_t *d, const u8 **frame, int *code1, int *co
 bool mpeg_demux_has_frame(mpeg_demux_t *d);
 
 void mpeg_demux_state(PointerWrap *p, mpeg_demux_t *d);
-
-#ifdef __cplusplus
-}
-#endif

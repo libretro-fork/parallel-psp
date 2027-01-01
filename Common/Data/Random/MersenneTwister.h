@@ -9,10 +9,6 @@
 
 #define MT_SIZE 624
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct MersenneTwister {
 	u32 index;
 	u32 mt[MT_SIZE];
@@ -20,7 +16,3 @@ typedef struct MersenneTwister {
 
 void mt_init(MersenneTwister *t, u32 seed);
 u32 mt_next(MersenneTwister *t);
-
-#ifdef __cplusplus
-}
-#endif

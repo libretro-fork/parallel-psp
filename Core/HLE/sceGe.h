@@ -32,10 +32,6 @@ typedef struct PspGeListArgs
 	u32 stackAddr;
 } PspGeListArgs;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* type is GPU_SYNC_*, and id of a list. Wakes those that wait for it once the ticks are there. */
 void __GeTriggerSync(int type, int id, u64 atTicks);
 void __GeTriggerInterrupt(int listid, u32 pc, u64 atTicks);
@@ -47,7 +43,3 @@ bool __GeTriggerWait(int type, int id);
 
 /* For the core's own drawing */
 u32 sceGeListEnQueue(u32 listAddress, u32 stallAddress, int callbackId, u32 optParamAddr);
-
-#ifdef __cplusplus
-}
-#endif

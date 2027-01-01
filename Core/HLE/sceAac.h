@@ -19,15 +19,7 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceAac(void);
 
 void __AACShutdown(void);
 void __AACDoState(PointerWrap *p);
-
-#ifdef __cplusplus
-}
-#endif

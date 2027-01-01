@@ -89,10 +89,6 @@ typedef struct FixupBranch
 	u8 *ptr;
 } FixupBranch;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Up to there with breakpoints. The result is where it is then. */
 const u8 *AlignCode16(void);
 const u8 *AlignCodePage(void);
@@ -260,9 +256,5 @@ void VSSRANI_BU_H(LoongArch64Reg vd, LoongArch64Reg vj, u8 ui4);
 void VEXTRINS_D(LoongArch64Reg vd, LoongArch64Reg vj, u8 ui8);
 void VEXTRINS_W(LoongArch64Reg vd, LoongArch64Reg vj, u8 ui8);
 void VSHUF4I_W(LoongArch64Reg vd, LoongArch64Reg vj, u8 ui8);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

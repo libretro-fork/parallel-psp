@@ -21,10 +21,6 @@
 
 #include "Core/HW/AudioDecoder.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct audio_stream audio_stream_t;
 
 struct audio_stream
@@ -85,7 +81,3 @@ void audio_stream_get_info(audio_stream_t *s, u32 buf_addr, u32 size_addr, u32 p
 void audio_stream_added(audio_stream_t *s, int size);
 void audio_stream_rewind(audio_stream_t *s);
 void audio_stream_seek(audio_stream_t *s, int frame);
-
-#ifdef __cplusplus
-}
-#endif

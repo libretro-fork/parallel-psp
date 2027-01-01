@@ -178,10 +178,6 @@ typedef struct
 	s16 temp[PSP_SAS_MAX_GRAIN * 4 + 2 + 16];  /* some extra margin for very high pitches. */
 } sas_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void vag_decoder_start(vag_decoder_t *vag, u32 data, u32 size, bool loop);
 
 void sas_atrac3_set_context(sas_atrac3_t *atrac3, u32 context_addr);
@@ -207,7 +203,3 @@ void sas_do_state(PointerWrap *p, sas_t *sas);
 
 /* The delay lines of the current preset. The preset and its parameters have to be set first. */
 void sas_reverb_do_state(PointerWrap *p, sas_reverb_t *reverb);
-
-#ifdef __cplusplus
-}
-#endif

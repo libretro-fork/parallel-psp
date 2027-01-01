@@ -10,10 +10,6 @@
 #include "Common/CommonFuncs.h"
 #include "Common/GPU/Shader.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct InputDef {
 	const char *type;
 	const char *name;
@@ -68,7 +64,3 @@ void shader_write_begin_fs(shader_writer_t *w, const UniformDef *uniforms, int n
 void shader_write_end_vs(shader_writer_t *w, const VaryingDef *varyings, int numVaryings);
 /* For simple shaders that output a single color, we can deal with this generically. */
 void shader_write_end_fs(shader_writer_t *w, const char *vec4ColorVariable);
-
-#ifdef __cplusplus
-}
-#endif

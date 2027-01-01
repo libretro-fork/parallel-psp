@@ -55,16 +55,8 @@
 #define IS_GPIO_MMIO(address)    ((u32)(address) - GPIO_MMIO_BASE < 0x100)
 #define IS_SYSCON_MMIO(address)  ((u32)(address) - SYSCON_MMIO_BASE < 0x100)
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The address has to be one of the block's. */
 u32 gpio_mmio_read(u32 address);
 void gpio_mmio_write(u32 address, u32 value);
 u32 syscon_mmio_read(u32 address);
 void syscon_mmio_write(u32 address, u32 value);
-
-#ifdef __cplusplus
-}
-#endif

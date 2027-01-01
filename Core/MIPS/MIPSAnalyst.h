@@ -23,10 +23,6 @@
 
 #include "Core/MIPS/MIPSC.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* This tells us if the reg is used within intrs of addr (also includes likely delay slots.) */
 bool mips_is_register_used(enum MIPSGPReg reg, u32 addr, int instrs);
 /* This tells us if the reg is clobbered within intrs of addr (e.g. it is surely not used.) */
@@ -39,7 +35,3 @@ bool mips_delay_slot_nice_reg(u32 branch, u32 op, enum MIPSGPReg reg1, enum MIPS
 bool mips_delay_slot_nice_vfpu(u32 op);
 bool mips_delay_slot_nice_fpu(u32 op);
 bool mips_is_syscall(u32 op);
-
-#ifdef __cplusplus
-}
-#endif

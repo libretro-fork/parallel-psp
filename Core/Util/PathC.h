@@ -22,10 +22,6 @@
 #include <stddef.h>
 #include <boolean.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Where the memory stick is. In the host's own form. */
 void memstick_set_directory(const char *path);
 
@@ -38,7 +34,3 @@ bool psp_directory(const char *name, char *path, size_t size);
 #define NAND_DIRECTORY  "NAND"
 /* What the core makes itself */
 #define CACHE_DIRECTORY "SYSTEM/CACHE"
-
-#ifdef __cplusplus
-}
-#endif

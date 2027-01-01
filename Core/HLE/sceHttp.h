@@ -17,10 +17,6 @@
 
 #pragma once
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Based on https://docs.vitasdk.org/group__SceHttpUser.html,
  * https://uofw.github.io/uofw/lib__http_8h_source.html, https://uofw.github.io/uofw/lib__https_8h_source.html and
  * https://github.com/vitasdk/vita-headers/blob/master/include/psp2/net/http.h
@@ -77,7 +73,3 @@ extern "C" {
 void __HttpShutdown(void);
 
 void Register_sceHttp(void);
-
-#ifdef __cplusplus
-}
-#endif

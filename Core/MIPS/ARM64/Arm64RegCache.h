@@ -46,10 +46,6 @@
 /* The integer registers, hi and lo, the FPU's condition and those of the VFPU */
 #define NUM_MIPS_GPRS 36
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The upper half of a register is that of the guest's memory if its lower half is an address in there. That's if the
  * guest's memory starts at a multiple of 4 GB. */
 extern bool arm64_pointerify;
@@ -102,9 +98,5 @@ int gpr_offset(int preg);
 /* Those that always are in registers, from and to the state */
 void gpr_write_load_statics(void);
 void gpr_write_save_statics(void);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

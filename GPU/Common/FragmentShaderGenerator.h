@@ -20,10 +20,6 @@
 #include "Common/GPU/Shader.h"
 #include "GPU/Common/ShaderId.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Can technically be deduced from the fragment shader ID, but this is safer. */
 enum {
 	FRAGMENT_SHADER_USES_DISCARD = 2,
@@ -34,7 +30,3 @@ enum {
  * precompiledVulkan: for Vulkan, write the shader whose SPIR-V comes with the core (SpecializedShaders.h). */
 const char *GenerateFragmentShader(FShaderID id, char *buffer, const ShaderLanguageDesc *compat, uint32_t bugs,
 	uint64_t *uniformMask, uint32_t *fragmentShaderFlags, bool precompiledVulkan);
-
-#ifdef __cplusplus
-}
-#endif

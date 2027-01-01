@@ -9,10 +9,6 @@
 #include <d3dcommon.h>
 #endif
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct VulkanContext;
 struct IDirect3DDevice9;
 struct ID3D11Device;
@@ -30,8 +26,4 @@ DrawContext *T3DCreateD3D12Context(const struct retro_hw_render_interface_d3d12 
 #elif defined(HAVE_DEKO3D)
 /* The same on the Nintendo Switch: docs/deko3d.md */
 DrawContext *T3DCreateD3D12Context(const struct retro_hw_render_interface_deko3d *iface);
-#endif
-
-#ifdef __cplusplus
-}
 #endif

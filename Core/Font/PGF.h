@@ -248,10 +248,6 @@ typedef struct
 	bool incomplete;
 } pgf_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Takes the file, which goes with the font, also if it can't be used: then false. */
 bool pgf_open(pgf_t *pgf, u8 *file, size_t size, void (*release)(u8 *file));
 void pgf_close(pgf_t *pgf);
@@ -265,7 +261,3 @@ void pgf_draw(const pgf_t *pgf, const GlyphImage *image, int clip_x, int clip_y,
 		int code, int alternative, bool shadow);
 
 void pgf_do_state(PointerWrap *p, pgf_t *pgf);
-
-#ifdef __cplusplus
-}
-#endif

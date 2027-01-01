@@ -27,10 +27,6 @@
 
 #include <vulkan/vulkan_symbol_wrapper.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Which of these can be used */
 typedef struct VulkanExtensions {
 	bool KHR_get_physical_device_properties2;  /* of the instance */
@@ -58,7 +54,3 @@ bool VulkanLoadInstanceFunctions(VkInstance instance, const VulkanExtensions *ex
 bool VulkanLoadDeviceFunctions(VkDevice device, const VulkanExtensions *extensions, uint32_t api_version);
 
 const char *VulkanResultToString(VkResult res);
-
-#ifdef __cplusplus
-}
-#endif

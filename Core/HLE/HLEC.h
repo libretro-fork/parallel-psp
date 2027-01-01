@@ -15,7 +15,7 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-/* What a system call module is made of, for C and C++ alike. */
+/* What a system call module is made of. */
 
 #pragma once
 
@@ -82,10 +82,6 @@ typedef struct HLEFunction {
 #define RETURN(n) currentMIPS->r[MIPS_REG_V0] = n;
 #define RETURN64(n) {u64 RETURN64_tmp = n; currentMIPS->r[MIPS_REG_V0] = RETURN64_tmp & 0xFFFFFFFF; currentMIPS->r[MIPS_REG_V1] = RETURN64_tmp >> 32;}
 #define RETURNF(fl) currentMIPS->f[0] = fl
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 /* The name is kept, not copied. */
 void RegisterHLEModule(const char *name, int numFunctions, const HLEFunction *funcTable);
@@ -177,12 +173,6 @@ u32 hle_delay_result(u32 result, const char *reason, int usec);
 /* Ends the call and says what it returns, in the log if that is on. */
 u32 hle_log(int type, int level, const char *file, int line, u32 res, const char *fmt, ...);
 
-#ifdef __cplusplus
-}
-#endif
-
-#ifndef __cplusplus
-
 #define hleReSchedule(reason) hle_reschedule(reason)
 #define hleDelayResult(result, reason, usec) hle_delay_result(result, reason, usec)
 
@@ -199,7 +189,6 @@ static INLINE u64 hleNoLog64(u64 res) { hleLeave(); return res; }
 #define hleLogVerbose(t, ...)      hle_log(t, VERBOSE_LEVEL, __FILE__, __LINE__, __VA_ARGS__, NULL)
 #define hleLogDebugOrWarn(t, ...)  hle_log(t, WARNING_LEVEL | HLE_LOG_IF_ERROR, __FILE__, __LINE__, __VA_ARGS__, NULL)
 #define hleLogDebugOrError(t, ...) hle_log(t, ERROR_LEVEL | HLE_LOG_IF_ERROR, __FILE__, __LINE__, __VA_ARGS__, NULL)
-#endif
 
 /* HLE_WRAPn(ret, func, kinds of the n arguments) makes Wrap_func for the module's table, which
  * takes the arguments out of the guest's registers and puts the result back.

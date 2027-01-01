@@ -31,10 +31,6 @@
 #include "GPU/Common/temporal_upscaler.h"
 #include "GPU/GPUCommonHW.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* ---- Shaders ---- */
 
 typedef struct vk_stage
@@ -272,7 +268,3 @@ void vk_draw_engine_set_palette(vk_draw_engine_t *e, VkImageView palette, bool s
 void vk_convert_state(vk_draw_engine_t *e, int prim);
 void vk_bind_blend_texture(vk_draw_engine_t *e);
 void vk_apply_state_late(vk_draw_engine_t *e, bool setStencil, u8 stencilValue);
-
-#ifdef __cplusplus
-}
-#endif

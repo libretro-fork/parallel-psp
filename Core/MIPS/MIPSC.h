@@ -15,7 +15,7 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-/* The guest CPU as system calls see it, for C and C++ alike. */
+/* The guest CPU as system calls see it. */
 
 #pragma once
 
@@ -178,10 +178,6 @@ typedef struct MIPSState {
 #endif
 } MIPSState;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern MIPSState mipsr4k;
 /* The one that is being compiled or run */
 extern MIPSState *currentMIPS;
@@ -244,7 +240,3 @@ bool mips_has_default_prefix(const MIPSState *mips);
  * Apply is cheap when the guest is in the default mode (by far the common case): it does nothing. */
 void mips_rounding_apply(const MIPSState *mips);
 void mips_rounding_restore(void);
-
-#ifdef __cplusplus
-}
-#endif

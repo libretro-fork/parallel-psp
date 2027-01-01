@@ -54,10 +54,6 @@ typedef struct
 	u32 pool_size;
 } param_sfo_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void sfo_clear(param_sfo_t *sfo);
 /* Adds what is in the file. False if it isn't one, or is damaged. */
 bool sfo_read(param_sfo_t *sfo, const u8 *file, size_t size);
@@ -79,7 +75,3 @@ const u8 *sfo_data(const param_sfo_t *sfo, const char *key, u32 *size);
 
 /* "2.60" gives 260, which sorts the way you'd want. 0 if it isn't a version. */
 int sfo_version_number(const char *version);
-
-#ifdef __cplusplus
-}
-#endif

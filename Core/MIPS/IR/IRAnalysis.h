@@ -36,10 +36,6 @@ typedef enum IRUsage
 	IR_USAGE_CLOBBERED
 } IRUsage;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Also true of an exit or a barrier, which may read anything: then directly is false. It may be NULL. */
 bool ir_reads_fpr(const IRInst *inst, int reg, bool *directly);
 bool ir_reads_gpr(const IRInst *inst, int reg, bool *directly);
@@ -54,7 +50,3 @@ int ir_read_fprs(const IRInst *inst, IRReg regs[16]);
 
 IRUsage ir_next_gpr_usage(int gpr, const IRSituation *info);
 IRUsage ir_next_fpr_usage(int fpr, const IRSituation *info);
-
-#ifdef __cplusplus
-}
-#endif

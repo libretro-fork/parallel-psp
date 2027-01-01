@@ -105,7 +105,7 @@ static bool bad_jump(SContext *context, uintptr_t host_address)
 	u32 target = currentMIPS->pc;  /* bad approximation. TODO: Do the other archs and platforms. */
 
 #if PPSSPP_ARCH(AMD64) && PPSSPP_PLATFORM(WINDOWS)
-	/* We know which register the address is in, look in Asm.cpp. */
+	/* We know which register the address is in, look in Asm.c. */
 	target = (u32)context->Rax;
 #endif
 	Core_ExecException(target, currentMIPS->pc, EXEC_EXCEPTION_JUMP);

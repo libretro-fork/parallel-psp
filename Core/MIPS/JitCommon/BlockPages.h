@@ -55,10 +55,6 @@ typedef struct block_finder
 	int next;
 } block_finder_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* In bytes. False without memory for it. */
 bool block_pages_add(block_pages_t *pages, int block, u32 address, u32 size);
 void block_pages_remove(block_pages_t *pages, int block);
@@ -70,7 +66,3 @@ int block_pages_at(const block_pages_t *pages, u32 address);
 void block_pages_find(const block_pages_t *pages, block_finder_t *finder, u32 address, u32 size);
 /* -1 after the last one */
 int block_pages_next(const block_pages_t *pages, block_finder_t *finder);
-
-#ifdef __cplusplus
-}
-#endif

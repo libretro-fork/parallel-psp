@@ -128,7 +128,6 @@ else ifneq (,$(findstring osx,$(platform)))
       MINVERSION += -mmacosx-version-min=10.5
 	endif
 	LDFLAGS += $(MINVERSION)
-   LDFLAGS += -stdlib=libc++
 	fpic = -fPIC
 
 	PLATCFLAGS += -D__MACOSX__
@@ -161,10 +160,8 @@ else ifneq (,$(findstring ios,$(platform)))
 
 ifeq ($(platform),ios-arm64)
 	CC = clang -arch arm64 -isysroot $(IOSSDK)
-	CXX = clang++ -arch arm64 -isysroot $(IOSSDK)
 else
 	CC = clang -arch armv7 -isysroot $(IOSSDK)
-	CXX = clang++ -arch armv7 -isysroot $(IOSSDK)
 endif
 	OSXVER = `sw_vers -productVersion | cut -c 4`
    ifneq ($(OSXVER),9)
@@ -193,7 +190,6 @@ else ifeq ($(platform), tvos-arm64)
 	endif
 
 	CC = clang -arch arm64 -isysroot $(IOSSDK)
-	CXX = clang++ -arch arm64 -isysroot $(IOSSDK)
 	OSXVER = `sw_vers -productVersion | cut -c 4`
 	PLATCFLAGS += $(MINVERSION)
 	PLATCFLAGS += -DHAVE_POSIX_MEMALIGN
@@ -209,7 +205,6 @@ else ifneq (,$(findstring android,$(platform)))
 	GL_LIB := -lGLESv2
 
 	CC = arm-linux-androideabi-gcc
-	CXX = arm-linux-androideabi-g++
 	TARGET_ARCH = arm
 	GLES = 1
 	PLATCFLAGS += -DANDROID
@@ -265,7 +260,6 @@ else ifeq ($(platform), qnx)
 
 	CC = qcc -Vgcc_ntoarmv7le
 	AS = qcc -Vgcc_ntoarmv7le
-	CXX = QCC -Vgcc_ntoarmv7le
 	AR = QCC -Vgcc_ntoarmv7le
 	TARGET_ARCH = arm
 	GLES = 1
@@ -338,12 +332,10 @@ else ifneq (,$(findstring windows_msvc2019,$(platform)))
 	endif
 
 	CFLAGS += $(MSVCCompileFlags) -nologo
-	CXXFLAGS += $(MSVCCompileFlags) -nologo -EHsc
 
 	TargetArchMoniker = $(subst $(WinPartition)_,,$(PlatformSuffix))
 
 	CC  = cl.exe
-	CXX = cl.exe
 
 	SPACE :=
 	SPACE := $(SPACE) $(SPACE)
@@ -412,13 +404,11 @@ else ifneq (,$(findstring windows_msvc2019,$(platform)))
 else ifneq (,$(findstring win,$(platform)))
 	TARGET := $(TARGET_NAME)_libretro.dll
 	CFLAGS += -D_UNICODE -DUNICODE
-	CXXFLAGS += -fpermissive -Wno-multichar -D_UNICODE -DUNICODE
-	LDFLAGS += -shared -Wl,--no-undefined -static-libgcc -static-libstdc++ -Wl,--version-script=link.T -lwinmm -lgdi32 -lwsock32 -lws2_32 -lversion -liphlpapi
+	LDFLAGS += -shared -Wl,--no-undefined -static-libgcc -Wl,--version-script=link.T -lwinmm -lgdi32 -lwsock32 -lws2_32 -lversion -liphlpapi
 	GL_LIB := -lopengl32
 	PLATFORM_EXT = win32
    fpic = -fPIC
 	CC = gcc
-	CXX = g++
 endif
 
 include Makefile.common
@@ -426,7 +416,6 @@ include Makefile.common
 # The Switch has deko3d and the software renderer: no OpenGL, no Vulkan. (The Vulkan
 # renderer's shader bank stays: it is what a deko3d shader is looked up by.)
 ifeq ($(PLATFORM_EXT), libnx)
-SOURCES_CXX := $(filter-out $(addprefix $(CORE_DIR)/, Common/GPU/OpenGL/% Common/GPU/Vulkan/% GPU/GLES/% GPU/Vulkan/% libretro/LibretroGL% libretro/LibretroVulkan%), $(SOURCES_CXX))
 SOURCES_C := $(filter-out $(addprefix $(CORE_DIR)/, Common/GPU/OpenGL/% Common/GPU/Vulkan/% libretro/libretro-common/glsym/% libretro/libretro-common/vulkan/%), $(SOURCES_C))
 SOURCES_C += $(COMMONDIR)/GPU/OpenGL/GLFeatures.c $(COMMONDIR)/GPU/Vulkan/BuiltinVulkanShaders.c
 endif
@@ -453,25 +442,17 @@ else
 	CPUOPTS += -O2 -DNDEBUG
 endif
 
-ifeq (,$(findstring msvc,$(platform)))
-   CXXFLAGS += -std=c++17
-else
-   CXXFLAGS += -std:c++17
-endif
-
 ### Finalize ###
-OBJECTS		+= $(SOURCES_CXX:.cpp=.o) $(SOURCES_C:.c=.o) $(ASMFILES:.S=.o)
+OBJECTS		+= $(SOURCES_C:.c=.o) $(ASMFILES:.S=.o)
 
 # Sanitizer flags for the software renderer alone (GPU/Software), as the softgpu UBSan check builds it.
 # The whole core and the hosts that load it under one sanitizer: SANITIZE="-fsanitize=thread -g1".
 ifneq ($(SANITIZE),)
 CFLAGS += $(SANITIZE) -fno-omit-frame-pointer
-CXXFLAGS += $(SANITIZE) -fno-omit-frame-pointer
 LDFLAGS += $(SANITIZE)
 endif
 
 ifneq ($(SOFTGPU_SANITIZE),)
-$(filter ../GPU/Software/%.o,$(OBJECTS)): CXXFLAGS += $(SOFTGPU_SANITIZE)
 $(filter ../GPU/Software/%.o,$(OBJECTS)): CFLAGS += $(SOFTGPU_SANITIZE)
 LDFLAGS += $(SOFTGPU_SANITIZE)
 endif
@@ -479,10 +460,8 @@ endif
 ifeq (,$(findstring msvc,$(platform)))
 # No fused multiply-adds in CPU emulation unless written explicitly, so its float results are the
 # same on every CPU. Elsewhere (the vertex decoder, say) they're fine.
-$(filter $(COREDIR)/MIPS/%,$(SOURCES_CXX:.cpp=.o)): CXXFLAGS += -ffp-contract=off
 $(filter $(COREDIR)/MIPS/%,$(SOURCES_C:.c=.o)): CFLAGS += -ffp-contract=off
 endif
-CXXFLAGS    += $(CPUOPTS) $(COREFLAGS) $(INCFLAGS) $(INCFLAGS_PLATFORM) $(PLATCFLAGS) $(fpic) $(PLATCFLAGS) $(CPUFLAGS) $(GLFLAGS) $(DYNAFLAGS)
 CFLAGS		+= $(CPUOPTS) $(COREFLAGS) $(INCFLAGS) $(INCFLAGS_PLATFORM) $(PLATCFLAGS) $(fpic) $(PLATCFLAGS) $(CPUFLAGS) $(GLFLAGS) $(DYNAFLAGS)
 
 LDFLAGS		+= $(fpic)
@@ -498,11 +477,11 @@ ifneq (,$(findstring msvc,$(platform)))
 	LINKOUT = -out:
 	LD = link.exe
 else ifneq (,$(findstring osx,$(platform)))
-	LD = $(CXX)
+	LD = $(CC)
 else
-	LD = $(CXX)
+	LD = $(CC)
+   LDFLAGS += -lm
    CFLAGS += -ffunction-sections -fdata-sections
-   CXXFLAGS += -ffunction-sections -fdata-sections
    LDFLAGS += -Wl,--gc-sections
 endif
 
@@ -522,10 +501,6 @@ endif
 
 %.o: %.c
 	$(CC) $(CFLAGS) $(DEPFLAGS) -c $(OBJOUT)$@ $<
-	$(DEPPOST)
-
-%.o: %.cpp
-	$(CXX) $(CXXFLAGS) $(DEPFLAGS) -c $(OBJOUT)$@ $<
 	$(DEPPOST)
 
 $(TARGET): $(OBJECTS)
@@ -562,10 +537,6 @@ test/vkvideotest: test/vkvideotest.o ../unittest/TestVulkanVideoSurface.o $(TEST
 CURVE_ASAN_SOURCES = ../GPU/Common/SplineCommon.c ../GPU/Common/VertexDecoderCommon.c ../GPU/Common/DrawEngineCommon.c
 CURVE_ASAN_FLAGS = -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 CURVE_ASAN_OBJECTS = $(addsuffix .asan.o,$(basename $(CURVE_ASAN_SOURCES))) test/tesscachetest.asan.o
-
-%.asan.o: %.cpp
-	$(CXX) $(CXXFLAGS) $(CURVE_ASAN_FLAGS) $(DEPFLAGS) -c $(OBJOUT)$@ $<
-	$(DEPPOST)
 
 %.asan.o: %.c
 	$(CC) $(CFLAGS) $(CURVE_ASAN_FLAGS) $(DEPFLAGS) -c $(OBJOUT)$@ $<

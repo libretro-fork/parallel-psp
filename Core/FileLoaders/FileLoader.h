@@ -24,10 +24,6 @@
 #include <stdint.h>
 #include <boolean.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct file_loader file_loader_t;
 
 struct file_loader {
@@ -55,7 +51,3 @@ file_loader_t *ram_file_loader_open(file_loader_t *backend);
 
 /* The extension of path into out, in lower case and with its dot. Cut to what fits. */
 void path_lower_extension(const char *path, char *out, size_t out_size);
-
-#ifdef __cplusplus
-}
-#endif

@@ -24,10 +24,6 @@
 
 #include "Common/CommonTypes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The value of a key in a section, "" for what comes before the first one. text ends in a NUL. False, and
  * out is empty, if it isn't there. The case doesn't matter. */
 bool ini_get(const char *text, const char *section, const char *key, char *out, size_t size);
@@ -51,7 +47,3 @@ typedef struct
 
 void ini_start(ini_reader_t *ini, const char *text);
 bool ini_next(ini_reader_t *ini);
-
-#ifdef __cplusplus
-}
-#endif

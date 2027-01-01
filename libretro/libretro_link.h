@@ -9,10 +9,6 @@
 
 #include <libretro.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Ticks of the port's clock a second and a frame: 60 a microsecond, and a
  * frame of 1001/60000 s a whole number of them. */
 #define PSPLINK_CLOCK_RATE   60000000u
@@ -98,9 +94,5 @@ unsigned psplink_stations(struct psplink_station *out, unsigned max);
 int psplink_present(const uint8_t *mac);
 /* This console's address, as of this frame */
 const uint8_t *psplink_own_mac(void);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

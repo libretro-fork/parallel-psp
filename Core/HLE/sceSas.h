@@ -19,10 +19,6 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void __SasInit(void);
 void __SasDoState(PointerWrap *p);
 void __SasShutdown(void);
@@ -30,7 +26,3 @@ void __SasShutdown(void);
 void __SasWaitForMix(void);
 
 void Register_sceSasCore(void);
-
-#ifdef __cplusplus
-}
-#endif

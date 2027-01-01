@@ -8,14 +8,7 @@ import sys
 
 DIRS = ("Common", "Core", "GPU", "libretro", "ext/libkirk", "ext/aemu_postoffice_client")
 SKIP = ("libretro/libretro-common", "libretro/test")
-EXTS = (".c", ".cpp", ".h", ".m", ".mm")
-
-# Debug builds only: the _dbg_assert_ family and the checks under _DEBUG.
-ALLOWED = {
-    "Common/Log.h": ("Crash",),
-    "Common/CommonFuncs.h": ("Crash", "__debugbreak"),
-    "Core/MIPS/IR/IRInterpreter.cpp": ("Crash",),
-}
+EXTS = (".c", ".h", ".m")
 
 CALLS = re.compile(
     r"(?<![\w.>:])(?:std::)?"
@@ -45,10 +38,8 @@ def main():
                 path = rel + "/" + name
                 with open(path, encoding="utf-8", errors="replace") as f:
                     text = BLANK.sub(blank, f.read())
-                allowed = ALLOWED.get(path, ())
                 for m in CALLS.finditer(text):
-                    if m.group(1) not in allowed:
-                        found.append((path, text.count("\n", 0, m.start()) + 1, m.group(1)))
+                    found.append((path, text.count("\n", 0, m.start()) + 1, m.group(1)))
                 for m in STREAMS.finditer(text):
                     found.append((path, text.count("\n", 0, m.start()) + 1, m.group(1)))
     for path, line, what in found:

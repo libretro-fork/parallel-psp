@@ -22,10 +22,6 @@
 #include "Core/HW/AvcDecoder.h"
 #include "GPU/GPUC.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The decoder's frame becomes what is in the buffers, in ME memory. */
 bool tiled_video_defer(avc_decoder_t *decoder, const u32 buffers[8], int width, int height);
 bool tiled_video_remember(gpu_video_t *video, const u32 buffers[8], int width, int height, bool me_memory);
@@ -36,7 +32,3 @@ bool tiled_video_resolve_all(void);
 /* Whole frames in ME memory that nobody wants anymore. */
 void tiled_video_discard(u32 address, u32 size);
 void tiled_video_clear(void);
-
-#ifdef __cplusplus
-}
-#endif

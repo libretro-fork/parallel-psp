@@ -19,10 +19,6 @@
 
 #include <boolean.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The server that ad hoc's consoles find each other with, on a thread of its own. This is a port of Coldbird's
  * code from http://code.google.com/p/aemu/: all credit goes to him! */
 
@@ -32,7 +28,3 @@ void adhoc_server_stop(void);
 
 /* Whether the server at host is known to have a relay for what the consoles send each other. */
 bool adhoc_server_has_relay(const char *host);
-
-#ifdef __cplusplus
-}
-#endif

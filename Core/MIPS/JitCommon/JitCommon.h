@@ -69,10 +69,6 @@ typedef struct BranchInfo
 	bool delaySlotIsBranch;
 } BranchInfo;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Has the instruction's function of the jit compile it, one of those by COMPILE_*. */
 void mips_compile_op(u32 op, const mips_compile_func_t *functions, void *jit, JitState *js);
 
@@ -91,7 +87,3 @@ void ir_jit_create(void);
 void jit_set(const jit_ops_t *ops, void *jit);
 /* The CPU's own, in its Jit.c or IR/IRNativeJit.c */
 void jit_create_native(void);
-
-#ifdef __cplusplus
-}
-#endif

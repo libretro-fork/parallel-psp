@@ -1,4 +1,4 @@
-/* The per-game switches of compat.ini, for C and C++ alike. */
+/* The per-game switches of compat.ini. */
 
 #pragma once
 
@@ -80,17 +80,9 @@ typedef struct CompatFlags {
 	bool DisableRangeCulling;
 } CompatFlags;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Those of the game that runs. */
 const CompatFlags *psp_compat_flags(void);
 /* Those of the game with that ID, out of compat.ini */
 void compat_flags_load(const char *game);
 /* What a file says on top of those there are. text ends in a NUL. */
 void compat_flags_read(const char *text, const char *game);
-
-#ifdef __cplusplus
-}
-#endif

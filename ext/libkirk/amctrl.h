@@ -2,10 +2,6 @@
 
 #include "kirk_engine.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* type 2 is for data that belongs to one PSP. Neither these nor the ciphers below can do that: it fails.
  * With type 3, the MAC itself is encrypted again. */
 typedef struct
@@ -68,7 +64,3 @@ int sceNpDrmGetFixedKey(u8 *key, const char *name, int type);
 PGD_DESC *pgd_open(u8 *header, int flags, const u8 *version_key);
 void pgd_decrypt_block(PGD_DESC *pgd, int block);
 void pgd_close(PGD_DESC *pgd);
-
-#ifdef __cplusplus
-}
-#endif

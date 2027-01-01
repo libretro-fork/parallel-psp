@@ -238,10 +238,6 @@ typedef struct
 	ppge_image_t *texture;  /* its icon, or NULL */
 } save_info_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Makes the directory for saves. */
 void savedata_init(void);
 /* PARAM.SFO of the last save that was used is kept until this, which goes after every system call: the
@@ -290,7 +286,3 @@ void savelist_select(int i);
 /* The name of the save, which is the request's for i below 0 and if there is no list */
 void savelist_name(char out[SAVE_NAME_SIZE], int i);
 void savelist_do_state(PointerWrap *p);
-
-#ifdef __cplusplus
-}
-#endif

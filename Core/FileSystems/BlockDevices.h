@@ -29,10 +29,6 @@
 /* A device that uses bigger blocks internally caches and virtualizes. */
 #define BLOCK_DEVICE_SECTOR 2048
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct block_device block_device_t;
 
 /* Reads come from one thread at a time. What can't be read is zeroes, and makes them false. */
@@ -61,7 +57,3 @@ void block_device_report_error(block_device_t *device);
 
 /* In Core/PSPLoaders.c. */
 void notify_disc_read_error(const char *path);
-
-#ifdef __cplusplus
-}
-#endif

@@ -23,10 +23,6 @@
 #include "Common/CommonTypes.h"
 #include "Core/MIPS/MIPSC.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define _VD (op & 0x7F)
 #define _VS ((op >> 8) & 0x7F)
 #define _VT ((op >> 16) & 0x7F)
@@ -274,7 +270,3 @@ u32 vfpu_h2f(u16 h);
 float vfpu_h2f_lower(float word);
 float vfpu_h2f_upper(float word);
 u16 vfpu_f2h(u32 f);
-
-#ifdef __cplusplus
-}
-#endif

@@ -290,10 +290,6 @@ typedef struct
 	u32 argument;
 } AdhocctlHandler;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* --- the library's state, which sceNetAdhoc has a part in --- */
 
 extern SceNetAdhocctlParameter parameter;
@@ -432,7 +428,3 @@ int setSockNoSIGPIPE(int fd, int on);
 int setSockReuseAddrPort(int fd);
 int setUDPConnReset(int fd, bool enabled);
 int setSockKeepAlive(int fd, bool on, int interval, int count);
-
-#ifdef __cplusplus
-}
-#endif

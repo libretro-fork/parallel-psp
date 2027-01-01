@@ -4,7 +4,7 @@
 # ARM built with it, what its recompiler does:
 #
 #    make -C libretro clean
-#    make -C libretro TARGET_ARCH=arm64 CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++ \
+#    make -C libretro TARGET_ARCH=arm64 CC=aarch64-linux-gnu-gcc \
 #       GL_LIB=-Wl,--unresolved-symbols=ignore-all SWITCH_MEMORY_TEST=1
 #    sh Tools/switchmem/run.sh [part of the names of the pspautotests programs]
 #

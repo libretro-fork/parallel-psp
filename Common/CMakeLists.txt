@@ -185,4 +185,7 @@ if(WIN32)
 	target_link_libraries(Common winmm dsound dxguid d2d1 dwrite d3d11 Version dbghelp)
 endif()
 
-target_link_libraries(Common basis_universal libretro-common ${RT_LIB} ${ATOMIC_LIB})
+target_link_libraries(Common libretro-common ${RT_LIB} ${ATOMIC_LIB})
+if(NOT MSVC)
+	target_link_libraries(Common m)
+endif()

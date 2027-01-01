@@ -26,10 +26,6 @@
 #include "Core/MIPS/ARM/ArmRegCache.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* At the start of a block */
 void fpr_start(void);
 
@@ -67,9 +63,5 @@ void fpr_flush_before_call(void);
 /* Where it is in the state */
 int fpr_offset(int preg);
 int fpr_offset_V(int vreg);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -25,10 +25,6 @@
 
 #include "Common/CommonTypes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceMd5(void);
 
 u32 sceKernelUtilsMt19937Init(u32 ctx, u32 seed);
@@ -43,7 +39,3 @@ int sceKernelUtilsSha1Digest(u32 dataAddr, int len, u32 digestAddr);
 int sceKernelUtilsSha1BlockInit(u32 ctxAddr);
 int sceKernelUtilsSha1BlockUpdate(u32 ctxAddr, u32 dataAddr, int len);
 int sceKernelUtilsSha1BlockResult(u32 ctxAddr, u32 digestAddr);
-
-#ifdef __cplusplus
-}
-#endif

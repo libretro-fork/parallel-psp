@@ -2030,7 +2030,7 @@ static bool decode_dxt(int n, uint8_t *out, int outPitch, uint32_t texaddr, cons
 
 	/* Blocks are laid out in rows of bufw/4, but a row decodes w/4 of them - and when w > bufw
 	 * that runs on into the next row's blocks, which is what the software sampler does too (see
-	 * the DXT cases in Sampler.cpp). So don't stop at bufw, just make sure the check covers it. */
+	 * the DXT cases in Sampler.c). So don't stop at bufw, just make sure the check covers it. */
 	const int blocksPerRow = MAX(bufw / 4, 1);
 	const int blockRows = (h + 3) / 4;
 	const int rowBlocks = (w + 3) / 4;

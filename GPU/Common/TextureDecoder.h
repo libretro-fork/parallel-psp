@@ -23,10 +23,6 @@
 #include "Common/CommonTypes.h"
 #include "GPU/ge_constants.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* These are the other way around than on a PC, where alpha comes before color and the ends before the
  * tile's indices. */
 
@@ -84,7 +80,3 @@ void deindex4_row16(u16 *dest, const u8 *indexed, int length, const u16 *clut, u
 void deindex4_row32(u32 *dest, const u8 *indexed, int length, const u32 *clut, u32 *mask);
 /* For one color, with the index for its alpha: in the high bits or the low ones. length is a multiple of 4. */
 void deindex4_row_ramp(u16 *dest, const u8 *indexed, int length, u16 color, bool alpha_high);
-
-#ifdef __cplusplus
-}
-#endif

@@ -105,10 +105,6 @@ typedef struct GLExtensions {
 	bool supportsASTC;
 } GLExtensions;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern GLExtensions gl_extensions;
 
 /* Fills it, once. On the thread that has the GL context. False if we're not gonna be able to use that. */
@@ -121,7 +117,3 @@ bool gl_version_at_least(int major, int minor);
 int gl_glsl_version(void);
 /* What a shader without a #version needs before it, no more than 128 characters */
 void gl_glsl_prelude(char *out, size_t size, bool fragment);
-
-#ifdef __cplusplus
-}
-#endif

@@ -23,10 +23,6 @@
 #include "Core/HLE/KernelC.h"
 #include "Core/HLE/KernelObject.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void __KernelModuleDoState(PointerWrap *p);
 void __KernelModuleShutdown(void);
 
@@ -53,7 +49,3 @@ void __KernelReturnFromModuleFunc(void);
 void Register_ModuleMgrForUser(void);
 void Register_ModuleMgrForKernel(void);
 void Register_SystemCtrlForKernel(void);
-
-#ifdef __cplusplus
-}
-#endif

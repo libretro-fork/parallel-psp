@@ -35,10 +35,6 @@
 #define PSP_THREAD_ATTR_USBWLAN      0xa0000000u
 #define PSP_THREAD_ATTR_VSH          0xc0000000u
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 SceUID sceKernelCreateThread(const char *threadName, u32 entry, u32 prio, int stacksize, u32 attr, u32 optionAddr);
 int sceKernelDeleteThread(SceUID threadID);
 int sceKernelStartThread(SceUID threadID, int argSize, u32 argBlockPtr);
@@ -145,7 +141,3 @@ void __KernelReturnFromThread(void);
 void __KernelReturnFromExtendStack(void);
 void __KernelReturnFromMipsCall(void);
 void __KernelIdle(void);
-
-#ifdef __cplusplus
-}
-#endif

@@ -27,15 +27,7 @@
 #define PSP_DISPLAY_SETBUF_IMMEDIATE 0
 #define PSP_DISPLAY_SETBUF_NEXTFRAME 1
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The current one. format is a GEBufferFormat. */
 void __DisplayGetFramebuf(u32 *topaddr, int *linesize, int *format);
 void __DisplaySetFramebuf(u32 topaddr, int linesize, int pixelformat, int sync);
 void __DisplayWaitForVblanks(const char *reason, int vblanks, bool callbacks);
-
-#ifdef __cplusplus
-}
-#endif

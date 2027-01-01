@@ -346,10 +346,6 @@ typedef void (*x64_shift_t)(int bits, OpArg dest, OpArg shift);
 typedef void (*x64_extend_t)(int dbits, int sbits, X64Reg dest, OpArg src);
 typedef void (*x64_sse_t)(X64Reg reg, OpArg arg);
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #ifdef CALL
 #undef CALL
 #endif
@@ -452,10 +448,6 @@ void PEXT(int bits, X64Reg dest, X64Reg reg, OpArg mask);
 void PDEP(int bits, X64Reg dest, X64Reg reg, OpArg mask);
 /* BMI1: ~reg & arg */
 void ANDN(int bits, X64Reg dest, X64Reg reg, OpArg arg);
-
-#ifdef __cplusplus
-}
-#endif
 
 static INLINE void CMPEQSS(X64Reg reg, OpArg arg) { CMPSS(reg, arg, CMP_EQ); }
 static INLINE void CMPLTSS(X64Reg reg, OpArg arg) { CMPSS(reg, arg, CMP_LT); }

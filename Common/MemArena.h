@@ -6,10 +6,6 @@
 
 #include "Common/CommonTypes.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The guest's memory and the window of addresses that it is seen in, at several places of it. There is one.
  * MemArenaDarwin.c and MemArenaHorizon.c have their own. */
 
@@ -24,7 +20,3 @@ bool mem_arena_map(size_t offset, size_t size, u8 *at);
 void mem_arena_unmap(size_t offset, size_t size, u8 *at);
 /* After everything is unmapped. */
 void mem_arena_close(void);
-
-#ifdef __cplusplus
-}
-#endif

@@ -21,13 +21,5 @@
 
 #include "Core/FileSystems/FileSystem.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* base is a directory, made if it isn't there. flags are FS_FLAG_*. NULL without memory. */
 file_system_t *directory_file_system(const char *base, u32 flags);
-
-#ifdef __cplusplus
-}
-#endif

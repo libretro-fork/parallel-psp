@@ -78,10 +78,6 @@ typedef struct PSPFileInfo {
 	bool isOnSectorSystem;
 } PSPFileInfo;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The name is on its own: to name, of size bytes, when it is read. */
 void psp_file_info_do_state(PointerWrap *p, PSPFileInfo *info, char *name, size_t size);
 
@@ -162,7 +158,3 @@ struct file_system {
 	int mounts;  /* how many devices it is */
 	open_files_t files;
 };
-
-#ifdef __cplusplus
-}
-#endif

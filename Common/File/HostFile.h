@@ -28,10 +28,6 @@
 /* Room for a path, with its NUL. What is longer isn't there. */
 #define HOST_PATH_SIZE 4096
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct host_file_info {
 	u64 size;
 	/* Unix time, and the microseconds on top of it where the host has them. */
@@ -88,7 +84,3 @@ typedef enum {
 } host_case_t;
 /* Gives the parts of path, below base, the case they have on the host. */
 bool host_fix_case(const char *base, char *path, host_case_t needed);
-
-#ifdef __cplusplus
-}
-#endif

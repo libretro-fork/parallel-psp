@@ -15,8 +15,7 @@
  * Official SVN repository and contact information can be found at
  * http://code.google.com/p/dolphin-emu/ */
 
-/* Logging, for C and C++ alike. C++ has the same types as enum classes in Common/Log.h, and
- * the same macros. */
+/* Logging */
 
 #pragma once
 
@@ -81,9 +80,6 @@
 	X(sceMisc) \
 	X(sceReg)
 
-#ifdef __cplusplus
-extern "C" {
-#endif
 /* Where the lines go: nowhere until it is set, or with NULL. channel is the name of a LogType, and text ends in a newline.
  * They can come from any thread. */
 typedef void (*log_output_t)(int level, const char *channel, const char *text);
@@ -94,10 +90,6 @@ void GenericLog(int type, int level, const char *file, int line, const char *fmt
 	__attribute__((format(printf, 5, 6)))
 #endif
 	;
-
-#ifdef __cplusplus
-}
-#endif
 
 #define LOG_TYPE_ENUM(name) LOG_##name,
 enum LogType {

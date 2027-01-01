@@ -15,10 +15,6 @@
 
 #if defined(USING_GLES2)
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /*
 ** Copyright (c) 2007-2013 The Khronos Group Inc.
 **
@@ -522,10 +518,6 @@ extern GL_APICALL void           (* GL_APIENTRY glBufferStorageEXT) (GLenum targ
 extern GL_APICALL void           (* GL_APIENTRY glCopyImageSubDataOES) (GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX, GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget, GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ, GLsizei width, GLsizei height, GLsizei depth);
 
 #endif /* PPSSPP_PLATFORM(IOS) */
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* USING_GLES2 */
 

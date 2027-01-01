@@ -28,10 +28,6 @@
 /* A guest thread waits for the network; the emulator doesn't. The network is looked at again and again
  * in emulated time, or a thread of the host's does what can only be done by blocking. */
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* The most a wait can keep */
 #define NET_CHECK_BYTES 160
 
@@ -62,7 +58,3 @@ void __NetWaitsInit(void);
 void __NetWaitsShutdown(void);
 /* present: the state has the event's id. */
 void __NetWaitsDoState(PointerWrap *p, bool present);
-
-#ifdef __cplusplus
-}
-#endif

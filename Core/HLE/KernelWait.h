@@ -69,10 +69,6 @@ typedef enum
 	WAIT_CB_TIMED_OUT = 2
 } wait_result_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void wait_list_free(wait_list_t *list);
 /* The threads that wait, and then the paused waits. */
 void wait_list_do_state(PointerWrap *p, const wait_kind_t *kind, wait_list_t *list);
@@ -118,7 +114,3 @@ void wait_resume(SceUID thread, int result);
 wait_result_t wait_begin_callback(const wait_kind_t *kind, SceUID thread, SceUID prev_callback);
 wait_result_t wait_end_callback(const wait_kind_t *kind, SceUID thread, SceUID prev_callback, wait_unlock_t unlock);
 void wait_timed_out(const wait_kind_t *kind, SceUID thread);
-
-#ifdef __cplusplus
-}
-#endif

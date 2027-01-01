@@ -1,6 +1,6 @@
 # sceAudio: how the PSP's audio output actually behaves
 
-This describes the behavior `Core/HLE/sceAudio.cpp` and `Core/HLE/__sceAudio.cpp` model, and
+This describes the behavior `Core/HLE/sceAudio.c` and `Core/HLE/__sceAudio.c` model, and
 where that behavior came from. Confirmed on a real PSP by `pspautotests/tests/audio/blocking`.
 
 The headline, because it is the thing most likely to be assumed wrong: **the blocking output

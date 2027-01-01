@@ -21,10 +21,6 @@
 #include "Common/GPU/ShaderWriter.h"
 #include "GPU/Common/DirtyFlags.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Used by the "modern" backends that use uniform buffers. They can share this without issue. */
 
 #define DIRTY_BASE_UNIFORMS \
@@ -110,7 +106,3 @@ uint32_t PackDepalBits(bool pixelMapped);
 void CalcTexClamp(float *texClamp, float *texClampOffset);
 
 void UpdateUVScaleOff(float *uvScaleOff);
-
-#ifdef __cplusplus
-}
-#endif

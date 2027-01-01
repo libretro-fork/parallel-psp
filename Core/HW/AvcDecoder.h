@@ -29,10 +29,6 @@
 
 #include "Common/Serialize/Serializer.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct avc_decoder avc_decoder_t;
 struct video_hw_frame;
 struct retro_video_decode_interface;
@@ -78,7 +74,3 @@ int avc_decoder_stride(const avc_decoder_t *d, int index);
  * saves 0; one that can't take what was saved (or was given none) starts over, as after a seek.
  * d is NULL to save 0 and to skip what a load has. */
 void avc_decoder_state(PointerWrap *p, avc_decoder_t *d);
-
-#ifdef __cplusplus
-}
-#endif

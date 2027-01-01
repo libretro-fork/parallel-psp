@@ -22,10 +22,6 @@
 #include "Common/Serialize/Serializer.h"
 #include "Core/HLE/sceAudiocodec.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* All zeroes is one that isn't open. */
 typedef struct
 {
@@ -61,7 +57,3 @@ void audio_decoder_state(PointerWrap *p, audio_decoder_t *d);
 
 const char *audio_codec_name(int codec);
 bool audio_codec_is_valid(int codec);
-
-#ifdef __cplusplus
-}
-#endif

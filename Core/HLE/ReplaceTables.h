@@ -50,10 +50,6 @@ typedef struct
 	s32 hookOffset;
 } ReplacementTableEntry;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* NULL if there is none with that index, which is what the instruction in its place has. */
 const ReplacementTableEntry *GetReplacementFunc(size_t index);
 
@@ -68,7 +64,3 @@ bool replaced_instruction(u32 address, u32 *op);
  * our instruction, until the next time. */
 const uid_list_t *replacements_take_out(void);
 void replacements_put_back(void);
-
-#ifdef __cplusplus
-}
-#endif

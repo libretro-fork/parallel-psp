@@ -63,10 +63,6 @@
 #define CTRL_MASK_TRIGGER (CTRL_LTRIGGER | CTRL_RTRIGGER)
 #define CTRL_MASK_USER    (CTRL_MASK_DPAD | CTRL_MASK_ACTION | CTRL_START | CTRL_SELECT | CTRL_MASK_TRIGGER | CTRL_HOME | CTRL_HOLD | CTRL_WLAN | CTRL_REMOTE_HOLD | CTRL_VOL_UP | CTRL_VOL_DOWN | CTRL_SCREEN | CTRL_NOTE | CTRL_L2 | CTRL_L3 | CTRL_R2 | CTRL_R3)
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void __CtrlInit(void);
 void __CtrlDoState(PointerWrap *p);
 void __CtrlShutdown(void);
@@ -90,7 +86,3 @@ int sceCtrlReadBufferPositive(u32 ctrlDataPtr, u32 nBufs);
 
 void Register_sceCtrl(void);
 void Register_sceCtrl_driver(void);
-
-#ifdef __cplusplus
-}
-#endif

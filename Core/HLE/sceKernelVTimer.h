@@ -20,10 +20,6 @@
 #include "Common/Serialize/Serializer.h"
 #include "Core/HLE/KernelObject.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 u32 sceKernelCreateVTimer(const char *name, u32 optParamAddr);
 u32 sceKernelDeleteVTimer(SceUID uid);
 u32 sceKernelStartVTimer(SceUID uid);
@@ -44,7 +40,3 @@ void _sceKernelReturnFromTimerHandler(void);
 void __KernelVTimerInit(void);
 void __KernelVTimerShutdown(void);
 void __KernelVTimerDoState(PointerWrap *p);
-
-#ifdef __cplusplus
-}
-#endif

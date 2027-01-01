@@ -17,13 +17,5 @@
 
 #pragma once
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void Register_sceMp4(void);
 void Register_mp4msv(void);
-
-#ifdef __cplusplus
-}
-#endif

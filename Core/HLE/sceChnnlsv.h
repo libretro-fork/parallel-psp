@@ -19,10 +19,6 @@
 
 #include "ext/libkirk/kirk_engine.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct _pspChnnlsvContext1 {
 	/** Cipher mode */
 	s32 mode;
@@ -51,7 +47,3 @@ int sceSdMacFinal(pspChnnlsvContext1 *ctx, u8* in_hash, const u8* in_key);
 /* deceptively named. */
 void Register_sceChnnlsv(void);
 void Register_semaphore(void);
-
-#ifdef __cplusplus
-}
-#endif

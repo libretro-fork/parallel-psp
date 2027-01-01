@@ -344,7 +344,7 @@ static const instruction_t cop2bc2_table[4] = { /* 010010 01000 ...xx ..........
 };
 
 static const instruction_t cop0_table[32] = { /* 010000 xxxxx ..... ................ */
-	/* Dummy interpreter-only implementations (Int_Cop0, Interpreter.cpp) - real hardware
+	/* Dummy interpreter-only implementations (Int_Cop0, Interpreter.c) - real hardware
 	 * semantics aren't modeled, just enough to not fault. Ordinary user-mode PSP code never
 	 * executes these; kernel-mode boot code (flash0:/reboot.bin) does. See
 	 * docs/VSHBootInvestigation.md. */

@@ -26,12 +26,4 @@
 #define NID_IDLE 0x1d7e1d7e
 #define NID_GPUREPLAY 0x9e45bd95
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 void RegisterAllModules(void);
-
-#ifdef __cplusplus
-}
-#endif

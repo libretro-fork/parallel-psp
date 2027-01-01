@@ -26,10 +26,6 @@
 #include "Core/MIPS/JitCommon/JitState.h"
 #include "Core/MIPS/MIPSTables.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 extern JitState arm64_js;
 
 /* The guest's instructions, by COMPILE_* */
@@ -74,10 +70,6 @@ int arm64_safe_address(int rs, s16 offset, ARM64Reg temp, FixupBranch *skips);
 /* Either of them, for what is loaded or stored after rs is mapped */
 int arm64_float_address(int rs, s16 offset, FixupBranch *skips);
 void arm64_skips_done(const FixupBranch *skips, int count);
-
-#ifdef __cplusplus
-}
-#endif
 
 /* ISO C has no cast of a function to a pointer. */
 #define FN(func) ((const void *)(uintptr_t)(func))

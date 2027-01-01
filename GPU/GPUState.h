@@ -28,10 +28,6 @@
 #include "GPU/ge_constants.h"
 #include "GPU/Common/DirtyFlags.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct GEState {
 	GE_UNNAMED union {
 		u32 cmdmem[256];
@@ -1026,7 +1022,7 @@ typedef struct UVScale {
  * location. Sometimes we need to take things into account in multiple places, it helps
  * to centralize into flags like this. They're also fast to check since the cache line
  * will be hot.
- * NOTE: Do not forget to update the string array at the end of GPUState.cpp! */
+ * NOTE: Do not forget to update the string array at the end of GPUState.c! */
 #define GPU_USE_DUALSOURCE_BLEND (1U << 0)
 #define GPU_USE_LIGHT_UBERSHADER (1U << 1)
 #define GPU_USE_FRAGMENT_TEST_CACHE (1U << 2)
@@ -1270,7 +1266,3 @@ static INLINE u32 gstate_c_relative_address(u32 data)
 bool gstate_c_set_use_flags(u32 newFlags);
 void gstate_c_reset(void);
 void gstate_c_do_state(PointerWrap *p);
-
-#ifdef __cplusplus
-}
-#endif

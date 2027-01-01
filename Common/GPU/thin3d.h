@@ -16,10 +16,6 @@
 #include "Common/GPU/PresetShaders.h"
 #include "Common/GPU/Shader.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 struct video_hw_frame;
 
 typedef enum DrawCompare {
@@ -610,7 +606,3 @@ typedef struct VsTexColUB {
 } VsTexColUB;
 
 extern const UniformBufferDesc vsTexColBufDesc;
-
-#ifdef __cplusplus
-}
-#endif

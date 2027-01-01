@@ -11,10 +11,6 @@
 
 #include "Common/GPU/thin3d.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define NATIVEWIDTH  480
 #define NATIVEHEIGHT 272
 
@@ -124,7 +120,3 @@ lr_emu_state_t lr_emu_state(void);
 void lr_emu_start(void);
 void lr_emu_stop(void);
 void lr_emu_pause(void);
-
-#ifdef __cplusplus
-}
-#endif

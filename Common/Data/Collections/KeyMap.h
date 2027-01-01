@@ -43,6 +43,8 @@ void **key_map_find(const key_map_t *map, const void *key);
 bool key_map_add(key_map_t *map, const void *key, void *value);
 /* The next value from *at on, which starts at 0. NULL after the last; values that are NULL are skipped. */
 void *key_map_next(const key_map_t *map, u32 *at);
+/* The key of the value it gave, with what *at is then */
+#define key_map_key(map, at) ((const void *)((map)->keys + (size_t)((at) - 1) * (map)->key_size))
 /* Keeps the memory */
 void key_map_clear(key_map_t *map);
 void key_map_free(key_map_t *map);

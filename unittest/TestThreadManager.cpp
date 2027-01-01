@@ -5,27 +5,11 @@
 #include "Common/Log.h"
 #include "Common/Thread/MpscQueue.h"
 #include "Common/Thread/ParkingLot.h"
-#include "Common/Thread/Channel.h"
-#include "Common/Thread/Promise.h"
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/Thread/Workers.h"
 
 #include "UnitTest.h"
 #include "Common/Thread/Thread.h"
-
-struct ResultObject {
-	bool ok;
-};
-
-static bool TestMailbox() {
-	Mailbox<ResultObject *> *mailbox = new Mailbox<ResultObject *>();
-	ResultObject object{ true };
-	EXPECT_TRUE(mailbox->Send(&object));
-	EXPECT_FALSE(mailbox->Send(nullptr));
-	EXPECT_TRUE(mailbox->Wait() == &object);
-	mailbox->Release();
-	return true;
-}
 
 struct RangeTest {
 	retro_atomic_int_t hits[1000];
@@ -212,21 +196,8 @@ bool TestMpscQueue() {
 bool TestThreadManager() {
 	workers_start(8);
 
-	retro_atomic_int_t gate{ 0 };
-	ResultObject object{ true };
-	// Held back until the loops are done, so that BlockUntilReady really waits.
-	Promise<ResultObject *> *promise = Promise<ResultObject *>::Spawn([&] {
-		ParkingLotWait(&gate, [&] { return retro_atomic_load_acquire_int(&gate) != 0; });
-		return &object;
-	});
 	const bool loopOk = TestParallelRange() && TestParallelMemcpy();
-	const bool pending = promise->Poll() == nullptr;
-	retro_atomic_store_release_int(&gate, 1);
-	ParkingLotNotify(&gate);
-	const bool resultOk = promise->BlockUntilReady() == &object;
-	delete promise;
-
 	const bool workOk = TestManyProducers();
 	workers_stop();
-	return loopOk && pending && resultOk && workOk && TestStop() && TestMailbox() && TestMpscQueue();
+	return loopOk && workOk && TestStop() && TestMpscQueue();
 }

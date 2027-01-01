@@ -29,7 +29,7 @@ extern "C" {
 #endif
 
 /* These IDs are stored in the OpenGL and Vulkan shader caches on disk. Changing the bit layout or meaning
- * requires bumping CACHE_VERSION in both ShaderManagerGLES.c and ShaderManagerVulkan.cpp. */
+ * requires bumping CACHE_VERSION in both ShaderManagerGLES.c and PipelineManagerVulkan.c. */
 
 /* VS_BIT_LIGHT_UBERSHADER indicates that some groups of these will be
  * sent to the shader and processed there. This cuts down the number of shaders ("ubershader approach"). */

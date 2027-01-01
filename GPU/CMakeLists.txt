@@ -20,23 +20,16 @@ set(GPU_GLES
 )
 
 set(GPU_VULKAN
-	Vulkan/DrawEngineVulkan.cpp
-	Vulkan/DrawEngineVulkan.h
+	Vulkan/DrawEngineVulkan.c
 	Vulkan/MotionPassShaders.h
-	Vulkan/MotionPassVulkan.cpp
-	Vulkan/MotionPassVulkan.h
-	Vulkan/GPU_Vulkan.cpp
+	Vulkan/MotionPassVulkan.c
+	Vulkan/GPU_Vulkan.c
 	Vulkan/GPU_Vulkan.h
-	Vulkan/PipelineManagerVulkan.cpp
-	Vulkan/PipelineManagerVulkan.h
-	Vulkan/ShaderManagerVulkan.cpp
-	Vulkan/ShaderManagerVulkan.h
-	Vulkan/StateMappingVulkan.cpp
-	Vulkan/StateMappingVulkan.h
-	Vulkan/TextureCacheVulkan.cpp
-	Vulkan/TextureCacheVulkan.h
-	Vulkan/VulkanUtil.cpp
-	Vulkan/VulkanUtil.h
+	Vulkan/PipelineManagerVulkan.c
+	Vulkan/ShaderManagerVulkan.c
+	Vulkan/StateMappingVulkan.c
+	Vulkan/TextureCacheVulkan.c
+	Vulkan/TextureScalerVulkan.c
 )
 
 set(GPU_D3D11
@@ -106,7 +99,6 @@ set(GPU_SOURCES
 	Common/GPUStateUtils.c
 	Common/GPUStateUtils.h
 	Common/DrawEngineCommon.c
-	Common/DrawEngineClass.h
 	Common/DrawEngineCommon.h
 	Common/PresentationCommon.c
 	Common/PresentationCommon.h
@@ -116,7 +108,6 @@ set(GPU_SOURCES
 	Common/ShaderUniforms.h
 	Common/temporal_upscaler.c
 	Common/temporal_upscaler.h
-	Common/ShaderCommon.h
 	Common/SplineCommon.c
 	Common/SplineCommon.h
 	Common/StencilCommon.c
@@ -133,7 +124,6 @@ set(GPU_SOURCES
 	Common/TransformCommon.h
 	Common/IndexGenerator.c
 	Common/IndexGenerator.h
-	Common/TextureCacheClass.h
 	Common/TextureDecoder.c
 	Common/TextureDecoder.h
 	Common/TextureCacheCommon.c
@@ -157,7 +147,6 @@ set(GPU_SOURCES
 	DisplayList.h
 	GPU.c
 	GPU.h
-	GPUClass.h
 	GPUCommon.c
 	GPUCommon.h
 	GPUCommonHW.c

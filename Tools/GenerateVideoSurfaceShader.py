@@ -23,12 +23,11 @@ def main():
         subprocess.run([args.compiler, "-V", str(source), "-o", str(binary)], check=True)
         data = binary.read_bytes()
     words = struct.unpack("<" + "I" * (len(data) // 4), data)
-    header = ("// Copyright (c) 2012- PPSSPP Project.\n"
-              "// SPDX-License-Identifier: GPL-2.0-or-later\n"
-              "// Generated from VideoSurface.comp with glslangValidator -V.\n"
-              "#pragma once\n#include <cstdint>\nstatic const uint32_t videoSurfaceSpv[] = {\n")
-    header += "".join("\t" + ", ".join("0x%08x" % w for w in words[i:i + 8]) + ",\n"
-                      for i in range(0, len(words), 8)) + "};\n"
+    header = ("/* Copyright (c) 2012- PPSSPP Project. SPDX-License-Identifier: GPL-2.0-or-later */\n"
+              "/* Generated from VideoSurface.comp by Tools/GenerateVideoSurfaceShader.py. */\n"
+              "#pragma once\n#include <stdint.h>\nstatic const uint32_t videoSurfaceSpv[] = {\n")
+    header += ",\n".join("\t" + ", ".join("0x%08x" % w for w in words[i:i + 8])
+                         for i in range(0, len(words), 8)) + "\n};\n"
     if args.check:
         assert output.read_bytes().replace(b"\r\n", b"\n") == header.encode(), "Shader header needs regeneration"
     else:

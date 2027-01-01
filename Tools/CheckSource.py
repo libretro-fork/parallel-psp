@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIST = "Tools/cxx_left.txt"
@@ -53,8 +54,7 @@ CPU_FILES = ((re.compile(r"(Core/MIPS/ARM64/|GPU/Common/VertexDecoderArm64\.c)")
              (re.compile(r"(Core/MIPS/ARM/|GPU/Common/VertexDecoderArm\.c)"), "arm-linux-gnueabihf-gcc",
               ["-march=armv7-a", "-mfpu=neon"]),
              (re.compile(r"(GPU/D3D11/|GPU/Directx9/|Common/GPU/D3D9/D3D(9StateCache|CompilerLoader)\.c)"), "x86_64-w64-mingw32-gcc", []))
-INCLUDES = ["-I.", "-ICommon", "-Iext", "-Ilibretro", "-Ilibretro/libretro-common/include",
-            "-isystem", "ext/vulkan"]
+INCLUDES = ["-I.", "-ICommon", "-Iext", "-Ilibretro", "-Ilibretro/libretro-common/include"]
 
 
 def sources():
@@ -86,16 +86,33 @@ def check_cxx(files, update):
     return bool(new or gone)
 
 
+def plain_vulkan(folder):
+    """Vulkan's headers without their comments, which are of a later C, so that what includes them can be checked."""
+    comment = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"', re.S)
+    for root, _, names in os.walk("ext/vulkan"):
+        for name in names:
+            with open(os.path.join(root, name), encoding="utf-8") as f:
+                text = comment.sub(lambda m: m.group(0) if m.group(0)[0] == '"' else " ", f.read())
+            for to in ("", "ext"):
+                target = os.path.join(folder, to, os.path.relpath(root, "ext"))
+                os.makedirs(target, exist_ok=True)
+                with open(os.path.join(target, name), "w", encoding="utf-8") as f:
+                    f.write(text)
+
+
 def check_c89(files):
+    with tempfile.TemporaryDirectory(prefix="c89-") as folder:
+        plain_vulkan(folder)
+        return check_c89_with(files, folder)
+
+
+def check_c89_with(files, vulkan):
     bad = False
     cc = os.environ.get("CC", "cc").split()
     for f in files:
         if not f.endswith(".c") or f.startswith(NOT_C89):
             continue
-        # Vulkan's headers are of a later C; as system headers they may be.
-        inc = INCLUDES
-        if f in ("Common/GPU/Vulkan/VulkanHeap.c", "Common/GPU/Vulkan/VulkanLoader.c"):
-            inc = ["-isystem", ".", "-isystem", "ext", "-isystem", "libretro/libretro-common/include"]
+        inc = ["-I" + vulkan, "-I" + vulkan + "/ext/vulkan"] + INCLUDES
         # The console's library, by the header the checks have of it.
         if f.startswith("Common/GPU/Deko3D/"):
             inc = ["-DHAVE_DEKO3D", "-Dinline=__inline__", "-isystem", "Tools/deko3d/include"] + INCLUDES

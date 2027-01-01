@@ -1,42 +1,50 @@
-// Copyright (c) 2012- PPSSPP Project.
-// SPDX-License-Identifier: GPL-2.0-or-later
+/* Copyright (c) 2012- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
-//
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-// GNU General Public License 2.0 for more details.
-//
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
+/* Decoded pictures of a Vulkan video decoder, as textures */
 
 #pragma once
 
-#include "Common/GPU/Vulkan/VulkanContext.h"
+#include <boolean.h>
 #include <formats/video_hw_frame.h>
 
-class VulkanTexture;
-struct FrameData;
+#include "Common/GPU/Vulkan/VulkanRenderManager.h"
 
-// Prepared on the GPU owner thread, recorded by VulkanRenderManager.
-class VulkanVideoSurface {
-public:
-	explicit VulkanVideoSurface(VulkanContext *context) : context_(context) {}
-	~VulkanVideoSurface();
-	bool Init();
-	struct Task;
-	Task *Prepare(const video_hw_frame_t &frame, VulkanTexture *destination, VulkanTexture *original);
-	static void Record(void *task, VkCommandBuffer commandBuffer, FrameData &frameData);
-	static void Dispose(void *task);
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-private:
-	bool tried_ = false;
-	VulkanContext *context_;
-	VkDescriptorSetLayout descriptorLayout_ = VK_NULL_HANDLE;
-	VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
-	VkPipeline pipeline_ = VK_NULL_HANDLE;
-	VkSampler sampler_ = VK_NULL_HANDLE;
-};
+typedef struct vk_video
+{
+	VulkanContext *vulkan;
+	bool tried;
+	VkDescriptorSetLayout set_layout;
+	VkPipelineLayout layout;
+	VkPipeline pipeline;
+	VkSampler sampler;
+} vk_video_t;
+
+/* From zeros, and only once. False if the device can't do it */
+bool vk_video_init(vk_video_t *v, VulkanContext *vulkan);
+void vk_video_free(vk_video_t *v);
+/* On the thread that records: the step that converts a picture to RGBA, and has its planes as they are too. The picture is
+ * given back after that. False if it can't be: then it stays the caller's. */
+bool vk_video_convert(vk_video_t *v, const video_hw_frame_t *frame, const VulkanTexture *to, const VulkanTexture *planes, vkr_callback_t *step);
+
+#ifdef __cplusplus
+}
+#endif

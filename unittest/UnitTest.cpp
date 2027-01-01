@@ -51,11 +51,8 @@
 #include <jni.h>
 #endif
 
-#include "Common/Data/Collections/FastVec.h"
 #include "GPU/Common/TextureRecycler.h"
 #include "ext/basis_universal/basisu_transcoder.h"
-#include "Common/Data/Collections/TinySet.h"
-#include "Common/Data/Collections/FastVec.h"
 #include "Common/Data/Convert/SmallDataConvert.h"
 #include "Common/Data/Encoding/Utf8Char.h"
 #include "Common/Math/SIMDHeaders.h"
@@ -63,7 +60,6 @@
 #if PPSSPP_ARCH(SSE2)
 #include <immintrin.h>
 #endif
-#include "Common/Math/math_util.h"
 #include "Common/System/AudioOutput.h"
 #include "Common/System/System.h"
 #include "Common/Thread/ThreadUtil.h"
@@ -82,7 +78,6 @@
 #include <map>
 #include <set>
 #include <list>
-#include "Common/Data/Collections/Hashmaps.h"
 #include "Core/Util/BlockAllocator.h"
 #include "Core/FileSystems/FileSystem.h"
 #include "Core/FileSystems/IsoImage.h"
@@ -125,30 +120,6 @@ jclass findClass(const char *name) {
 #ifndef M_PI_2
 #define M_PI_2     1.57079632679489661923
 #endif
-
-bool TestMathUtil() {
-	EXPECT_FALSE(my_isinf(1.0));
-	volatile float zero = 0.0f;
-	EXPECT_TRUE(my_isinf(1.0f/zero));
-	EXPECT_FALSE(my_isnan(1.0f/zero));
-	return true;
-}
-
-// A failed assertion is reported and the code after it runs: a core does not take its
-// frontend down, and puts no dialog in front of it.
-bool TestInlineVec() {
-	// Elements beyond the inline ones spill to the heap and come back whole.
-	InlineVec<int, 4> vec;
-	for (int i = 0; i < 50; i++)
-		vec.push_back(i);
-	EXPECT_EQ_INT((int)vec.size(), 50);
-	for (int i = 0; i < 50; i++)
-		EXPECT_EQ_INT(vec[i], i);
-	vec.clear();
-	vec.push_uninitialized() = 9;
-	EXPECT_EQ_INT(vec.data()[0], 9);
-	return true;
-}
 
 // What a texture cache keeps of dropped textures: nothing dropped in the current frame is handed
 // out, and the holder stays within its count, its bytes and its age.
@@ -754,280 +725,6 @@ bool TestBlockAllocator() {
 	return true;
 }
 
-// DenseHashMap/PrehashMap are open-addressed, linear-probing maps used in hot GPU paths - the
-// texture cache, the shader managers, the software renderer's sampler/drawpixel caches. They use
-// tombstones for removal, which is where the interesting failure modes live.
-static void *HashValue(int i) {
-	return (void *)(uintptr_t)(i + 1);  // never null, so GetOrNull can tell "missing" apart
-}
-
-bool TestHashmaps() {
-	// The basics: insert, find, miss, remove, size.
-	{
-		DenseHashMap<uint32_t, void *> m(16);
-		EXPECT_EQ_INT((int)m.size(), 0);
-		EXPECT_TRUE(m.Insert(100, HashValue(1)));
-		EXPECT_TRUE(m.Insert(200, HashValue(2)));
-		EXPECT_EQ_INT((int)m.size(), 2);
-
-		void *v = nullptr;
-		EXPECT_TRUE(m.Get(100, &v));
-		EXPECT_TRUE(v == HashValue(1));
-		EXPECT_TRUE(m.Get(200, &v));
-		EXPECT_TRUE(v == HashValue(2));
-		EXPECT_FALSE(m.Get(300, &v));
-		EXPECT_TRUE(m.ContainsKey(100));
-		EXPECT_FALSE(m.ContainsKey(300));
-		EXPECT_TRUE(m.GetOrNull(300) == nullptr);
-
-		EXPECT_TRUE(m.Remove(100));
-		EXPECT_EQ_INT((int)m.size(), 1);
-		EXPECT_FALSE(m.Get(100, &v));
-		// Removing what isn't there says so rather than corrupting the map.
-		EXPECT_FALSE(m.Remove(100));
-		EXPECT_FALSE(m.Remove(999));
-		// The other entry must still be reachable - a tombstone can't cut the probe chain.
-		EXPECT_TRUE(m.Get(200, &v));
-	}
-
-	// Iterate visits exactly the live entries, and Clear empties it.
-	{
-		DenseHashMap<uint32_t, void *> m(16);
-		for (int i = 0; i < 6; i++)
-			EXPECT_TRUE(m.Insert(i, HashValue(i)));
-		EXPECT_TRUE(m.Remove(2));
-		EXPECT_TRUE(m.Remove(4));
-
-		int seen = 0;
-		uint32_t keyMask = 0;
-		bool valuesOk = true;
-		m.Iterate([&](const uint32_t &key, void *value) {
-			seen++;
-			keyMask |= 1u << key;
-			// The value must still be the one that went in with this key.
-			if (value != HashValue((int)key))
-				valuesOk = false;
-		});
-		EXPECT_TRUE(valuesOk);
-		EXPECT_EQ_INT(seen, 4);
-		EXPECT_EQ_INT((int)keyMask, (int)((1u << 0) | (1u << 1) | (1u << 3) | (1u << 5)));
-
-		m.Clear();
-		EXPECT_EQ_INT((int)m.size(), 0);
-		void *v = nullptr;
-		EXPECT_FALSE(m.Get(0, &v));
-		// Still usable after Clear.
-		EXPECT_TRUE(m.Insert(0, HashValue(42)));
-		EXPECT_TRUE(m.Get(0, &v));
-	}
-
-	// Growing past the initial capacity must not lose or corrupt anything.
-	{
-		DenseHashMap<uint32_t, void *> m(8);
-		const int kCount = 500;
-		for (int i = 0; i < kCount; i++)
-			EXPECT_TRUE(m.Insert(i * 7 + 1, HashValue(i)));
-		EXPECT_EQ_INT((int)m.size(), kCount);
-		for (int i = 0; i < kCount; i++) {
-			void *v = nullptr;
-			EXPECT_TRUE(m.Get(i * 7 + 1, &v));
-			EXPECT_TRUE(v == HashValue(i));
-		}
-		// And nothing that was never inserted has appeared.
-		for (int i = 0; i < kCount; i++) {
-			void *v = nullptr;
-			EXPECT_FALSE(m.Get(i * 7 + 2, &v));
-		}
-	}
-
-	// Rebuild() compacts away tombstones without changing what's in the map.
-	{
-		DenseHashMap<uint32_t, void *> m(64);
-		for (int i = 0; i < 20; i++)
-			EXPECT_TRUE(m.Insert(i, HashValue(i)));
-		for (int i = 0; i < 20; i += 2)
-			EXPECT_TRUE(m.Remove(i));
-		m.Rebuild();
-		EXPECT_EQ_INT((int)m.size(), 10);
-		for (int i = 1; i < 20; i += 2) {
-			void *v = nullptr;
-			EXPECT_TRUE(m.Get(i, &v));
-			EXPECT_TRUE(v == HashValue(i));
-		}
-		for (int i = 0; i < 20; i += 2) {
-			void *v = nullptr;
-			EXPECT_FALSE(m.Get(i, &v));
-		}
-	}
-
-	// Differential test against std::unordered_map. Fixed seed so a failure reproduces.
-	{
-		DenseHashMap<uint32_t, void *> m(16);
-		std::unordered_map<uint32_t, void *> ref;
-		uint32_t rng = 24680;
-		auto next = [&rng]() { rng = rng * 1103515245u + 12345u; return (rng >> 16) & 0x7FFF; };
-
-		for (int i = 0; i < 20000; i++) {
-			const uint32_t key = next() % 500;
-			if ((next() % 100) < 55) {
-				if (ref.find(key) == ref.end()) {
-					void *value = HashValue((int)key);
-					EXPECT_TRUE(m.Insert(key, value));
-					ref[key] = value;
-				}
-			} else {
-				const bool had = ref.find(key) != ref.end();
-				EXPECT_EQ_INT((int)m.Remove(key), (int)had);
-				ref.erase(key);
-			}
-			if ((int)m.size() != (int)ref.size()) {
-				printf("Hashmap size diverged at iteration %d: %d vs %d\n", i, (int)m.size(), (int)ref.size());
-				return false;
-			}
-		}
-
-		// Every key the reference has, the map must have - with the same value - and nothing else.
-		for (const auto &pair : ref) {
-			void *v = nullptr;
-			if (!m.Get(pair.first, &v) || v != pair.second) {
-				printf("Hashmap lost key %u\n", pair.first);
-				return false;
-			}
-		}
-		int seen = 0;
-		m.Iterate([&](const uint32_t &key, void *value) {
-			seen++;
-			if (ref.find(key) == ref.end())
-				printf("Hashmap has phantom key %u\n", key);
-		});
-		EXPECT_EQ_INT(seen, (int)ref.size());
-	}
-
-	// Insert/remove churn with fresh keys every round leaves tombstones behind. They take up
-	// probe slots exactly like real entries do, so if they aren't counted towards the load factor
-	// the table fills up with them - and then a lookup for a missing key never finds a FREE bucket
-	// to stop at. The map stays small the whole time, so nothing here should be slow or fail.
-	{
-		DenseHashMap<uint32_t, void *> m(16);
-		for (int round = 0; round < 200; round++) {
-			for (int i = 0; i < 4; i++)
-				EXPECT_TRUE(m.Insert(round * 4 + i, HashValue(i)));
-			for (int i = 0; i < 4; i++)
-				EXPECT_TRUE(m.Remove(round * 4 + i));
-			EXPECT_EQ_INT((int)m.size(), 0);
-			// A miss has to terminate. If tombstones have eaten every bucket, this is where a
-			// linear-probing map spins forever.
-			void *v = nullptr;
-			EXPECT_FALSE(m.Get(0xD1A6, &v));
-		}
-	}
-
-	// PrehashMap is the same structure keyed directly on a precomputed hash.
-	{
-		PrehashMap<void *> m(16);
-		EXPECT_TRUE(m.Insert(0x1000, HashValue(1)));
-		EXPECT_TRUE(m.Insert(0x2000, HashValue(2)));
-		// It reports a duplicate rather than asserting, unlike DenseHashMap.
-		EXPECT_FALSE(m.Insert(0x1000, HashValue(3)));
-
-		void *v = nullptr;
-		EXPECT_TRUE(m.Get(0x1000, &v));
-		EXPECT_TRUE(v == HashValue(1));
-		EXPECT_FALSE(m.Get(0x3000, &v));
-		EXPECT_TRUE(m.Remove(0x1000));
-		EXPECT_FALSE(m.Get(0x1000, &v));
-		EXPECT_TRUE(m.Get(0x2000, &v));
-
-		// Same tombstone churn as above.
-		for (int round = 0; round < 200; round++) {
-			for (int i = 0; i < 4; i++)
-				EXPECT_TRUE(m.Insert(0x10000 + round * 4 + i, HashValue(i)));
-			for (int i = 0; i < 4; i++)
-				EXPECT_TRUE(m.Remove(0x10000 + round * 4 + i));
-			EXPECT_FALSE(m.Get(0xD1A6, &v));
-		}
-	}
-
-	return true;
-}
-
-bool TestTinySet() {
-	TinySet<int, 4> a;
-	EXPECT_EQ_INT((int)a.size(), 0);
-	a.push_back(1);
-	EXPECT_EQ_INT((int)a.size(), 1);
-	a.push_back(2);
-	EXPECT_EQ_INT((int)a.size(), 2);
-	TinySet<int, 4> b;
-	b.push_back(8);
-	b.push_back(9);
-	b.push_back(10);
-	EXPECT_EQ_INT((int)b.size(), 3);
-
-	a.append(b);
-	EXPECT_EQ_INT((int)a.size(), 5);
-	EXPECT_EQ_INT((int)b.size(), 3);
-
-	b.append(b);
-	EXPECT_EQ_INT((int)b.size(), 6);
-
-	EXPECT_EQ_INT(a[0], 1);
-	EXPECT_EQ_INT(a[1], 2);
-	EXPECT_EQ_INT(a[2], 8);
-	EXPECT_EQ_INT(a[3], 9);
-	EXPECT_EQ_INT(a[4], 10);
-	a.append(a);
-	EXPECT_EQ_INT(a.size(), 10);
-	EXPECT_EQ_INT(a[9], 10);
-
-	b.push_back(11);
-	EXPECT_EQ_INT((int)b.size(), 7);
-	b.push_back(12);
-	EXPECT_EQ_INT((int)b.size(), 8);
-	b.push_back(13);
-	EXPECT_EQ_INT(b.size(), 9);
-	return true;
-}
-
-bool TestFastVec() {
-	FastVec<int> a;
-	EXPECT_EQ_INT((int)a.size(), 0);
-	a.push_back(1);
-	EXPECT_EQ_INT((int)a.size(), 1);
-	a.push_back(2);
-	EXPECT_EQ_INT((int)a.size(), 2);
-	FastVec<int> b;
-	b.push_back(8);
-	b.push_back(9);
-	b.push_back(10);
-	EXPECT_EQ_INT((int)b.size(), 3);
-	for (int i = 0; i < 100; i++) {
-		b.push_back(33);
-	}
-	EXPECT_EQ_INT((int)b.size(), 103);
-
-	int items[4] = { 50, 60, 70, 80 };
-	b.insert(b.begin() + 1, items, items + 4);
-	EXPECT_EQ_INT(b[0], 8);
-	EXPECT_EQ_INT(b[1], 50);
-	EXPECT_EQ_INT(b[2], 60);
-	EXPECT_EQ_INT(b[3], 70);
-	EXPECT_EQ_INT(b[4], 80);
-	EXPECT_EQ_INT(b[5], 9);
-
-	b.resize(2);
-	b.insert(b.end(), items, items + 4);
-	EXPECT_EQ_INT(b[0], 8);
-	EXPECT_EQ_INT(b[1], 50);
-	EXPECT_EQ_INT(b[2], 50);
-	EXPECT_EQ_INT(b[3], 60);
-	EXPECT_EQ_INT(b[4], 70);
-	EXPECT_EQ_INT(b[5], 80);
-
-
-	return true;
-}
-
 // vfpu_dot's SIMD versions against the reference, on inputs chosen to make trouble: close
 // exponents, cancelling products, ties, zeroes and subnormals, the overflow and underflow edges,
 // inf and NaN, and sums whose rounding carries into the next power of two.
@@ -1591,7 +1288,6 @@ bool TestVulkanVideoSurface();
 bool TestVideoMemoryHost();
 bool TestVideoMemory();
 bool TestDeferredVideoDecode();
-bool TestVulkanReadbackPlan();
 bool TestD3D11Readback();
 bool TestD3D9Readback();
 bool TestGLReadback();
@@ -1791,13 +1487,10 @@ TestItem availableTests[] = {
 	TEST_ITEM(VertexJit),
 	TEST_ITEM(VFPUSinCos),
 	TEST_ITEM(VFPUDot),
-	TEST_ITEM(MathUtil),
 	TEST_ITEM(AssertCarriesOn),
 	TEST_ITEM(BasisVectorAllocFails),
 	TEST_ITEM(TextureRecycler),
-	TEST_ITEM(InlineVec),
 	TEST_ITEM(BlockAllocator),
-	TEST_ITEM(Hashmaps),
 	TEST_ITEM(OldMemBlockInfoSkipped),
 	TEST_ITEM(D3D12ShaderBank),
 	TEST_ITEM(TemporalUpscaler),
@@ -1818,15 +1511,12 @@ TestItem availableTests[] = {
 	TEST_ITEM(VideoMemoryHost),
 	TEST_ITEM(VideoMemory),
 	TEST_ITEM(DeferredVideoDecode),
-	TEST_ITEM(VulkanReadbackPlan),
 	TEST_ITEM(D3D11Readback),
 	TEST_ITEM(D3D9Readback),
 	TEST_ITEM(GLReadback),
 	TEST_ITEM(SoftwareGPUJit),
 	TEST_ITEM(ThreadManager),
 	TEST_ITEM(NetWait),
-	TEST_ITEM(TinySet),
-	TEST_ITEM(FastVec),
 	TEST_ITEM(SmallDataConvert),
 	TEST_ITEM(ColorConv),
 	TEST_ITEM(SIMD),

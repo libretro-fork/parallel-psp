@@ -18,14 +18,10 @@ import subprocess
 import tempfile
 import zlib
 
+from CompileTextureShader import upload_wrapper
+
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "Common/GPU/Vulkan/BuiltinShaders.inl"
-
-
-def between(text, start, end):
-    if text.count(start) != 1 or text.count(end) != 1:
-        raise RuntimeError("Shader generator layout changed; update this tool")
-    return text[text.index(start):text.index(end)]
 
 
 # What writes the shaders, as the core has it. A program that includes DUMP_PRELUDE is linked with it.
@@ -196,11 +192,7 @@ def texture_sources():
     directory = ROOT / "assets/shaders"
     config = configparser.ConfigParser(interpolation=None, strict=False)
     config.read(directory / "defaultshaders.ini", encoding="utf-8")
-    source = (ROOT / "GPU/Vulkan/TextureCacheVulkan.cpp").read_text(encoding="utf-8")
-    wrapper = between(source, 'const char *uploadShader = R"(', ')";\n\nstatic int VkFormatBytesPerPixel')
-    wrapper = wrapper[len('const char *uploadShader = R"('):]
-    if wrapper.count("%s") != 1:
-        raise RuntimeError("Texture upload shader wrapper changed")
+    before, after = upload_wrapper()
     for section in config.values():
         if section.get("Type", "").lower() != "texture":
             continue
@@ -210,7 +202,7 @@ def texture_sources():
             if path.resolve().parent != directory.resolve():
                 raise RuntimeError("Texture shader must be in assets/shaders")
             shader = path.read_text(encoding="utf-8")
-            yield wrapper.replace("%s", shader) if len(files) == 1 else shader
+            yield before + shader + after if len(files) == 1 else shader
 
 
 SPEC_DEFAULT = re.compile(r"layout\(constant_id = (\d+)\) const uint psp_spec_(\d+) = (\d+)u;\n")

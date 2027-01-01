@@ -26,6 +26,8 @@
  * reports fails the run. VKN_DIR is the system/save directory (default
  * "."). Exits 0 when the device was made as described, non-zero otherwise.
  *
+ * VKN_UPSCALER=w,h offers a temporal upscaler, and says how many frames had
+ * inputs for it. VKN_MINOR_VERSION is that of the instance's Vulkan 1.x.
  * VKN_FRAMES=N then goes on as a frontend: serves the HW render interface,
  * calls context_reset and runs N frames, reading back each picture the
  * core hands over and printing a digest of them ("vk_negotiate: frames=N
@@ -121,6 +123,33 @@ static void log_cb(enum retro_log_level level, const char *fmt, ...)
    va_end(ap);
 }
 
+/* VKN_UPSCALER=width,height: a temporal upscaler that wants pictures of that size, and only counts what it is given */
+static unsigned upscaler_frames;
+static bool upscaler_request(void *handle, struct retro_hw_upscaler_request *request)
+{
+   unsigned w = 0, h = 0;
+   sscanf(getenv("VKN_UPSCALER"), "%u,%u", &w, &h);
+   memset(request, 0, sizeof(*request));
+   request->render_width = request->min_render_width = request->max_render_width = w;
+   request->render_height = request->min_render_height = request->max_render_height = h;
+   request->output_width = w * 2;
+   request->output_height = h * 2;
+   return w && h;
+   (void)handle;
+}
+
+static void upscaler_inputs(void *handle, const struct retro_hw_upscaler_inputs *inputs)
+{
+   if (inputs->motion_vectors.image && inputs->motion_vectors.view && inputs->depth.image && inputs->depth.view
+         && inputs->motion_vectors.width == inputs->depth.width)
+      upscaler_frames++;
+   (void)handle;
+}
+
+static const struct retro_hw_render_upscaler_interface upscaler = {
+   RETRO_HW_RENDER_UPSCALER_INTERFACE_VERSION, NULL, upscaler_request, upscaler_inputs
+};
+
 static bool environ_cb(unsigned cmd, void *data)
 {
    const char *dir = getenv("VKN_DIR") ? getenv("VKN_DIR") : ".";
@@ -161,6 +190,11 @@ static bool environ_cb(unsigned cmd, void *data)
          if (!vk_if.device)
             return false;
          *(const struct retro_hw_render_interface **)data = (const struct retro_hw_render_interface *)&vk_if;
+         return true;
+      case RETRO_ENVIRONMENT_GET_HW_RENDER_UPSCALER_INTERFACE:
+         if (!getenv("VKN_UPSCALER"))
+            return false;
+         *(const struct retro_hw_render_upscaler_interface **)data = &upscaler;
          return true;
       case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
          *(unsigned*)data = RETRO_HW_CONTEXT_VULKAN;
@@ -608,6 +642,9 @@ int main(int argc, char **argv)
             && supported >= VK_API_VERSION_1_1)
          app.apiVersion = VK_API_VERSION_1_1;
    }
+   /* (a frontend may want more for itself) */
+   if (getenv("VKN_MINOR_VERSION"))
+      app.apiVersion = VK_MAKE_VERSION(1, atoi(getenv("VKN_MINOR_VERSION")), 0);
    memset(&dci, 0, sizeof(dci));
    dci.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
    dci.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
@@ -828,6 +865,8 @@ int main(int argc, char **argv)
       }
       printf("vk_negotiate: frames=%d shown=%lu digest=%016llx\n", frames, frames_shown,
             (unsigned long long)frames_digest);
+      if (getenv("VKN_UPSCALER"))
+         printf("vk_negotiate: %u frames came with motion vectors and depth\n", upscaler_frames);
    }
    return finish(0);
 }

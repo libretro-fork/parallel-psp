@@ -131,7 +131,7 @@ void d3d12_draw_engine_set_depal(d3d12_draw_engine_t *e, pd3d12_texture_t *depal
 	gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 }
 
-/* ---- State: GPU/Vulkan/StateMappingVulkan.cpp's part, in Direct3D 12's values ---- */
+/* ---- State: GPU/Vulkan/StateMappingVulkan.c's part, in Direct3D 12's values ---- */
 
 static const uint8_t blend_factors[BLENDFACTOR_COUNT] = {
 	1, /* ZERO */
@@ -531,7 +531,7 @@ static void drop_draw(draw_engine_t *de)
 	gstate_c.vertexFullAlpha = true;
 }
 
-/* What the motion vector pass draws this draw with: GPU/Vulkan/DrawEngineVulkan.cpp's
+/* What the motion vector pass draws this draw with: GPU/Vulkan/DrawEngineVulkan.c's
  * part, from Direct3D 12's values. */
 static void record_motion(const d3d12_draw_engine_t *e, bool hardware, const void *positions, u32 stride, u32 vertexCount, const u16 *inds, u32 indexCount)
 {

@@ -18,50 +18,6 @@
 #include "Common/GPU/thin3d.h"
 #include "ppsspp_config.h"
 #include "unittest/UnitTest.h"
-#include "Common/GPU/Vulkan/VulkanQueueRunner.h"
-
-bool TestVulkanReadbackPlan() {
-	CachedReadback first{}, second{};
-	std::vector<VKRStep *> steps;
-	auto add = [&](CachedReadback *dst, bool delayed) {
-		auto *step = new VKRStep(VKRStepType::READBACK);
-		step->readback.delayed = delayed;
-		step->readback.dst = dst;
-		steps.push_back(step);
-	};
-	add(&first, true);
-	steps.push_back(new VKRStep(VKRStepType::RENDER));
-	add(&second, true);
-	add(&first, true);
-	EXPECT_EQ_INT(CoalescePendingReadbacks(steps, &first), 2);
-	EXPECT_EQ_INT(steps.size(), 2);
-	EXPECT_TRUE(steps[0]->stepType == VKRStepType::RENDER);
-	EXPECT_TRUE(steps[1]->readback.dst == &second);
-	add(&first, false);
-	add(&first, true);
-	EXPECT_EQ_INT(CoalescePendingReadbacks(steps, &first), 1);
-	EXPECT_TRUE(!steps.back()->readback.delayed);
-	for (auto *step : steps) delete step;
-	steps.clear();
-	add(&first, true);
-	steps.push_back(new VKRStep(VKRStepType::READBACK_IMAGE));
-	EXPECT_EQ_INT(CoalescePendingReadbacks(steps, &first), 0);
-	for (auto *step : steps) delete step;
-	// Equal-size rectangles at distinct origins/aspects must not share staging.
-	DenseHashMap<ReadbackKey, int> cache(8);
-	ReadbackKey key{nullptr, 7, 3, 2, 1, VK_IMAGE_ASPECT_COLOR_BIT, 0};
-	cache.Insert(key, 1);
-	key.x = 3; cache.Insert(key, 2);
-	key.y = 4; cache.Insert(key, 3);
-	key.aspect = VK_IMAGE_ASPECT_DEPTH_BIT; cache.Insert(key, 4);
-	int found = 0;
-	EXPECT_TRUE(cache.Get(key, &found)); EXPECT_EQ_INT(found, 4);
-	key.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
-	EXPECT_TRUE(cache.Get(key, &found)); EXPECT_EQ_INT(found, 3);
-	key.y = 1; EXPECT_TRUE(cache.Get(key, &found)); EXPECT_EQ_INT(found, 2);
-	key.x = 2; EXPECT_TRUE(cache.Get(key, &found)); EXPECT_EQ_INT(found, 1);
-	return true;
-}
 
 #ifdef _WIN32
 #include "Common/GPU/D3D9/D3D9StateCache.h"

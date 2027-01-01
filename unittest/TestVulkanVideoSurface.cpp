@@ -17,11 +17,7 @@
 #include "unittest/UnitTest.h"
 #include "Common/GPU/thin3d_create.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
-#include "Common/GPU/Vulkan/VulkanPresentation.h"
-#include "Common/GPU/Vulkan/VulkanImage.h"
-#include "Common/GPU/Vulkan/VulkanMemory.h"
 #include "Common/GPU/Vulkan/VulkanRenderManager.h"
-#include "Core/Config.h"
 #include "Core/Config.h"
 #include "Core/System.h"
 #include "Core/HW/VideoMemory.h"
@@ -38,7 +34,6 @@
 
 #include "Common/Thread/Workers.h"
 #include <formats/image.h>
-#include <memory>
 #include <vector>
 
 #ifdef _WIN32
@@ -80,97 +75,62 @@ VkInstance CreateInstance() {
 // Stands in for the frontend: a few images that frames are rendered into and left
 // in. Acquiring and presenting only signal and wait on the frame's semaphores, with empty submits, so
 // the rest of the frame synchronization works as with the frontend.
-class VulkanOffscreenPresentation : public VulkanPresentation {
-public:
-	VulkanOffscreenPresentation(VkFormat format, VkExtent2D extent) : format_(format), extent_(extent) {}
-
-	bool Create(VulkanContext *vulkan) {
-		VkDevice device = vulkan->GetDevice();
-		for (Image &img : images_) {
-			VkImageCreateInfo info{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
-			info.imageType = VK_IMAGE_TYPE_2D;
-			info.format = format_;
-			info.extent = { extent_.width, extent_.height, 1 };
-			info.mipLevels = 1;
-			info.arrayLayers = 1;
-			info.samples = VK_SAMPLE_COUNT_1_BIT;
-			info.tiling = VK_IMAGE_TILING_OPTIMAL;
-			info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-			info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-			if (vkCreateImage(device, &info, nullptr, &img.image) != VK_SUCCESS)
-				return false;
-
-			VkMemoryRequirements memreq;
-			vkGetImageMemoryRequirements(device, img.image, &memreq);
-			VkMemoryAllocateInfo alloc{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
-			alloc.allocationSize = memreq.size;
-			if (!vulkan->MemoryTypeFromProperties(memreq.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &alloc.memoryTypeIndex))
-				return false;
-			if (vkAllocateMemory(device, &alloc, nullptr, &img.memory) != VK_SUCCESS)
-				return false;
-			if (vkBindImageMemory(device, img.image, img.memory, 0) != VK_SUCCESS)
-				return false;
-		}
-		return true;
-	}
-
-	void Destroy(VulkanContext *vulkan) override {
-		VkDevice device = vulkan->GetDevice();
-		for (Image &img : images_) {
-			if (img.image)
-				vkDestroyImage(device, img.image, nullptr);
-			if (img.memory)
-				vkFreeMemory(device, img.memory, nullptr);
-			img = {};
-		}
-	}
-
-	VkResult AcquireNextImage(VulkanContext *vulkan, VkSemaphore signalSemaphore, uint32_t *imageIndex) override {
-		// The queue runs in order, so an image is free again by the time later work reaches it.
-		*imageIndex = next_;
-		next_ = (next_ + 1) % IMAGE_COUNT;
-		VkSubmitInfo submit{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
-		submit.signalSemaphoreCount = 1;
-		submit.pSignalSemaphores = &signalSemaphore;
-		return vkQueueSubmit(vulkan->GetGraphicsQueue(), 1, &submit, VK_NULL_HANDLE);
-	}
-
-	VkResult QueuePresent(VulkanContext *vulkan, VkQueue queue, uint32_t imageIndex, VkSemaphore waitSemaphore) override {
-		// Nothing to show it on, so just consume the semaphore.
-		VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-		VkSubmitInfo submit{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
-		submit.waitSemaphoreCount = 1;
-		submit.pWaitSemaphores = &waitSemaphore;
-		submit.pWaitDstStageMask = &stage;
-		return vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE);
-	}
-
-	uint32_t GetImageCount() const override { return IMAGE_COUNT; }
-	VkImage GetImage(uint32_t index) const override { return images_[index].image; }
-	VkExtent2D GetExtent() const override { return extent_; }
-	VkFormat GetFormat() const override { return format_; }
-	VkImageLayout GetPresentLayout() const override { return VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; }
-
-private:
-	static constexpr int IMAGE_COUNT = 2;
-	struct Image {
-		VkImage image = VK_NULL_HANDLE;
-		VkDeviceMemory memory = VK_NULL_HANDLE;
-	};
-	Image images_[IMAGE_COUNT];
-	VkFormat format_;
-	VkExtent2D extent_;
-	uint32_t next_ = 0;
+struct OffscreenPresentation {
+	vulkan_presentation_t base;  // first
+	vk_heap_alloc_t memory[2];
+	u32 next;
 };
 
-bool CreateOffscreenPresentation(VulkanContext *context, int width, int height) {
-	auto presentation = std::make_unique<VulkanOffscreenPresentation>(VK_FORMAT_B8G8R8A8_UNORM,
-		VkExtent2D{(uint32_t)width, (uint32_t)height});
-	if (!presentation->Create(context)) {
-		presentation->Destroy(context);
-		return false;
+void DestroyImages(vulkan_presentation_t *p, VulkanContext *vulkan) {
+	for (u32 i = 0; i < p->count; i++)
+		vk_heap_destroy_image(&vulkan->heap, p->images[i], &((OffscreenPresentation *)p)->memory[i]);
+	p->count = 0;
+}
+
+bool NeverStale(vulkan_presentation_t *) { return false; }
+bool Recreate(vulkan_presentation_t *, VulkanContext *) { return true; }
+
+VkResult Acquire(vulkan_presentation_t *p, VulkanContext *vulkan, VkSemaphore signal, u32 *index) {
+	// The queue runs in order, so an image is free again by the time later work reaches it.
+	*index = ((OffscreenPresentation *)p)->next++ % p->count;
+	VkSubmitInfo submit{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
+	submit.signalSemaphoreCount = 1;
+	submit.pSignalSemaphores = &signal;
+	return vkQueueSubmit(vulkan->queue, 1, &submit, VK_NULL_HANDLE);
+}
+
+VkResult Present(vulkan_presentation_t *, VulkanContext *vulkan, u32, VkSemaphore wait) {
+	// Nothing to show it on, so just consume the semaphore.
+	VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+	VkSubmitInfo submit{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
+	submit.waitSemaphoreCount = 1;
+	submit.pWaitSemaphores = &wait;
+	submit.pWaitDstStageMask = &stage;
+	return vkQueueSubmit(vulkan->queue, 1, &submit, VK_NULL_HANDLE);
+}
+
+const vulkan_presentation_ops_t offscreenOps = { DestroyImages, NeverStale, Recreate, Acquire, Present, nullptr, nullptr, nullptr, nullptr };
+
+bool CreateOffscreenPresentation(OffscreenPresentation *p, VulkanContext *vulkan, u32 width, u32 height) {
+	p->base.ops = &offscreenOps;
+	p->base.format = VK_FORMAT_B8G8R8A8_UNORM;
+	p->base.extent = { width, height };
+	p->base.layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+	p->base.semaphores = true;
+	VkImageCreateInfo info{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
+	info.imageType = VK_IMAGE_TYPE_2D;
+	info.format = p->base.format;
+	info.extent = { width, height, 1 };
+	info.mipLevels = 1;
+	info.arrayLayers = 1;
+	info.samples = VK_SAMPLE_COUNT_1_BIT;
+	info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+	for (vk_heap_alloc_t &memory : p->memory) {
+		if (vk_heap_create_image(&vulkan->heap, &info, VK_HEAP_DEVICE, &p->base.images[p->base.count], &memory) != VK_SUCCESS)
+			return false;
+		p->base.count++;
 	}
-	context->SetPresentation(std::move(presentation));
+	vulkan->presentation = &p->base;
 	return true;
 }
 
@@ -185,22 +145,24 @@ VkDevice CreateDevice(VkPhysicalDevice gpu, void *, const VkDeviceCreateInfo *in
 }
 void Abandon(void *owner, uint64_t handle, uint64_t value) {
 	auto *vulkan = (VulkanContext *)owner;
-	auto signal = (PFN_vkSignalSemaphoreKHR)vkGetDeviceProcAddr(vulkan->GetDevice(), "vkSignalSemaphoreKHR");
+	auto signal = (PFN_vkSignalSemaphoreKHR)vkGetDeviceProcAddr(vulkan->device, "vkSignalSemaphoreKHR");
 	VkSemaphoreSignalInfo info{VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO};
 	memcpy(&info.semaphore, &handle, sizeof(VkSemaphore));
 	info.value = value;
-	signal(vulkan->GetDevice(), &info);
+	signal(vulkan->device, &info);
 }
 DrawContext *test_draw;
 DrawContext *frontend_draw() { return test_draw; }
 struct Context {
 	VkInstance instance = VK_NULL_HANDLE;
-	VulkanContext vulkan;
+	VulkanContext vulkan{};
+	OffscreenPresentation presentation{};
 	DrawContext *draw = nullptr;
 	VkSemaphore ready = VK_NULL_HANDLE, done = VK_NULL_HANDLE;
-	std::unique_ptr<VulkanTexture> y, uv;
+	VulkanTexture y{}, uv{};
 	DrawTexture *converted = nullptr;
 	bool device = false, frame = false, ownsThreads = false;
+	vk_render_manager_t *Render() const { return (vk_render_manager_t *)(uintptr_t)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER); }
 	Context() {
 		if (!workers_count()) { workers_start(2); ownsThreads = true; }
 	}
@@ -210,22 +172,22 @@ struct Context {
 			if (gpu) gpu_end_host_frame();
 			draw_end_frame(draw);
 			draw_present(draw);
-			auto *manager = (VulkanRenderManager *)draw_native(draw, DRAW_NATIVE_RENDER_MANAGER);
-			manager->StopThreads();
+			vkr_stop_thread(Render());
 		}
 		if (gpu) gpu_stop();
 		if (draw) draw_handle_event(draw, DRAW_EVENT_LOST_BACKBUFFER, 64, 32, NULL, NULL);
 		draw_drop(converted);
-		y.reset(); uv.reset();
+		vulkan_texture_free(&y);
+		vulkan_texture_free(&uv);
 		draw_destroy(draw);
 		if (device) {
-			vulkan.WaitUntilQueueIdle();
-			if (ready) vkDestroySemaphore(vulkan.GetDevice(), ready, nullptr);
-			if (done) vkDestroySemaphore(vulkan.GetDevice(), done, nullptr);
-			if (vulkan.GetPresentation()) { vulkan.GetPresentation()->Destroy(&vulkan); vulkan.SetPresentation(nullptr); }
-			vulkan.DestroyDevice();
+			vulkan_wait_idle(&vulkan);
+			if (ready) vkDestroySemaphore(vulkan.device, ready, nullptr);
+			if (done) vkDestroySemaphore(vulkan.device, done, nullptr);
+			DestroyImages(&presentation.base, &vulkan);
+			vulkan.presentation = nullptr;
 		}
-		vulkan.DestroyInstance();
+		vulkan_free(&vulkan);
 		if (instance) vkDestroyInstance(instance, nullptr);
 		if (mem_map_active()) mem_map_shutdown();
 		if (ownsThreads) workers_stop();
@@ -234,18 +196,16 @@ struct Context {
 
 bool Upload(Context &context, VulkanTexture *texture, int width, int height, VkFormat format,
 	const std::vector<u8> &pixels, int bytesPerPixel) {
-	auto *manager = (VulkanRenderManager *)draw_native(context.draw, DRAW_NATIVE_RENDER_MANAGER);
-	auto *push = (VulkanPushPool *)draw_native(context.draw, DRAW_NATIVE_PUSH_POOL);
-	EXPECT_TRUE(texture->CreateDirect(width, height, 1, 1, format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-		VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, &manager->PostInitBarrier()));
+	const VkCommandBuffer command = vkr_init_cmd(context.Render());
+	const vk_texture_desc_t desc{ width, height, 1, 1, format, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, nullptr };
+	EXPECT_TRUE(vulkan_texture_create(texture, &context.vulkan, &desc, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, command, "Video test"));
 	VkBuffer buffer;
-	const u32 offset = (u32)push->Push(pixels.data(), (size_t)width * height * bytesPerPixel, 4, &buffer);
-	const VkCommandBuffer command = manager->GetInitCmd();
-	manager->PostInitBarrier().Flush(command);
-	TextureCopyBatch copies;
-	texture->CopyBufferToMipLevel(command, &copies, 0, width, height, 0, buffer, offset, width);
-	texture->FinishCopyBatch(command, &copies);
-	texture->EndCreate(command, false, VK_PIPELINE_STAGE_TRANSFER_BIT);
+	const u32 offset = vk_push((vk_push_pool_t *)(uintptr_t)draw_native(context.draw, DRAW_NATIVE_PUSH_POOL), pixels.data(), width * height * bytesPerPixel, 4, &buffer);
+	EXPECT_TRUE(buffer != VK_NULL_HANDLE);
+	vk_copy_batch_t copies{};
+	vk_copy_add(&copies, command, texture, 0, width, height, 0, buffer, offset, width);
+	vk_copy_finish(&copies, command, texture);
+	vulkan_texture_finish(texture, command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 	return true;
 }
 }
@@ -257,15 +217,14 @@ bool TestVulkanVideoSurface() {
 	Context context;
 	context.instance = CreateInstance();
 	EXPECT_TRUE(context.instance != VK_NULL_HANDLE);
-	EXPECT_TRUE(context.vulkan.CreateInstanceExternal(context.instance) == VK_SUCCESS);
-	EXPECT_TRUE(context.vulkan.CreateDevice(context.vulkan.GetBestPhysicalDevice(),
-		{VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME}, nullptr, CreateDevice) == VK_SUCCESS);
+	EXPECT_TRUE(vulkan_init(&context.vulkan, context.instance));
+	const char *timeline = VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME;
+	EXPECT_TRUE(vulkan_create_device(&context.vulkan, VK_NULL_HANDLE, &timeline, 1, nullptr, CreateDevice, nullptr));
 	context.device = true;
-	EXPECT_TRUE(context.vulkan.ChooseGraphicsQueueWithoutSurface());
 	g_Config.iGPUBackend = GPU_BACKEND_VULKAN;
 	g_Config.iInflightFrames = 2;
 	g_CoreParameter.gpuCore = GPUCORE_VULKAN;
-	EXPECT_TRUE(CreateOffscreenPresentation(&context.vulkan, 64, 32));
+	EXPECT_TRUE(CreateOffscreenPresentation(&context.presentation, &context.vulkan, 64, 32));
 	context.draw = T3DCreateVulkanContext(&context.vulkan, true);
 	EXPECT_TRUE(context.draw && draw_create_presets(context.draw));
 	draw_handle_event(context.draw, DRAW_EVENT_GOT_BACKBUFFER, 64, 32, NULL, NULL);
@@ -275,25 +234,22 @@ bool TestVulkanVideoSurface() {
 	std::vector<u8> y(width * height), uv(width * height / 2);
 	for (size_t i = 0; i < y.size(); ++i) y[i] = (u8)(i * 13);
 	for (size_t i = 0; i < uv.size(); ++i) uv[i] = (u8)(i * 31);
-	context.y.reset(new VulkanTexture(&context.vulkan, "Video luma test"));
-	context.uv.reset(new VulkanTexture(&context.vulkan, "Video chroma test"));
-	EXPECT_TRUE(Upload(context, context.y.get(), width, height, VK_FORMAT_R8_UNORM, y, 1));
-	EXPECT_TRUE(Upload(context, context.uv.get(), width / 2, height / 2, VK_FORMAT_R8G8_UNORM, uv, 2));
-	auto *manager = (VulkanRenderManager *)draw_native(context.draw, DRAW_NATIVE_RENDER_MANAGER);
+	EXPECT_TRUE(Upload(context, &context.y, width, height, VK_FORMAT_R8_UNORM, y, 1));
+	EXPECT_TRUE(Upload(context, &context.uv, width / 2, height / 2, VK_FORMAT_R8G8_UNORM, uv, 2));
 	VkMemoryBarrier inputBarrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
 	inputBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 	inputBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-	vkCmdPipelineBarrier(manager->GetInitCmd(), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+	vkCmdPipelineBarrier(vkr_init_cmd(context.Render()), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
 		0, 1, &inputBarrier, 0, nullptr, 0, nullptr);
 	VkSemaphoreTypeCreateInfo type{VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO};
 	type.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
 	VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
 	semaphore.pNext = &type;
-	EXPECT_TRUE(vkCreateSemaphore(context.vulkan.GetDevice(), &semaphore, nullptr, &context.ready) == VK_SUCCESS);
-	EXPECT_TRUE(vkCreateSemaphore(context.vulkan.GetDevice(), &semaphore, nullptr, &context.done) == VK_SUCCESS);
+	EXPECT_TRUE(vkCreateSemaphore(context.vulkan.device, &semaphore, nullptr, &context.ready) == VK_SUCCESS);
+	EXPECT_TRUE(vkCreateSemaphore(context.vulkan.device, &semaphore, nullptr, &context.done) == VK_SUCCESS);
 	video_hw_frame_t frame{};
-	const VkImage image = context.y->GetImage();
-	const VkImageView yview = context.y->GetImageView(), uvview = context.uv->GetImageView();
+	const VkImage image = context.y.image;
+	const VkImageView yview = context.y.view, uvview = context.uv.view;
 	memcpy(&frame.image, &image, sizeof(image));
 	memcpy(&frame.plane_views[0], &yview, sizeof(yview));
 	memcpy(&frame.plane_views[1], &uvview, sizeof(uvview));
@@ -328,9 +284,9 @@ bool TestVulkanVideoSurface() {
 		EXPECT_EQ_HEX(original[(row * width + x) * 4 + 1], uv[(row / 2) * width + (x / 2) * 2]);
 		EXPECT_EQ_HEX(original[(row * width + x) * 4 + 2], uv[(row / 2) * width + (x / 2) * 2 + 1]);
 	}
-	auto counter = (PFN_vkGetSemaphoreCounterValueKHR)vkGetDeviceProcAddr(context.vulkan.GetDevice(), "vkGetSemaphoreCounterValueKHR");
+	auto counter = (PFN_vkGetSemaphoreCounterValueKHR)vkGetDeviceProcAddr(context.vulkan.device, "vkGetSemaphoreCounterValueKHR");
 	uint64_t done;
-	EXPECT_TRUE(counter && counter(context.vulkan.GetDevice(), context.done, &done) == VK_SUCCESS && done == 1);
+	EXPECT_TRUE(counter && counter(context.vulkan.device, context.done, &done) == VK_SUCCESS && done == 1);
 
 	g_MemorySize = RAM_NORMAL_SIZE;
 	EXPECT_TRUE(mem_map_init(false));

@@ -1,10 +1,9 @@
-#include <memory>
-#include <vector>
+#include <cstdlib>
 
 #include "Common/GPU/Vulkan/VulkanLoader.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
+#include "Common/GPU/Vulkan/VulkanRenderManager.h"
 #include "Common/Log.h"
-#include "Core/Config.h"
 #include "Core/Config.h"
 #include "Core/System.h"
 #include "GPU/GPUCommon.h"
@@ -13,103 +12,49 @@
 #include "libretro/LibretroVulkanContext.h"
 #include "libretro/LibretroVulkanPresentation.h"
 #include <libretro_vulkan.h>
-#include <GPU/Vulkan/VulkanRenderManager.h>
 
-#undef fflush
 
 static VulkanContext *vk;
-// Non-owning: lifetime is tied to vk (owns it via VulkanContext::presentation_).
-static LibretroVulkanPresentation *presentation;
-// Fetched in ContextReset(), consumed when CreateDrawContext() constructs the presentation backend.
+static lrvk_presentation_t *presentation;
+
+// Fetched in ContextReset(), consumed when CreateDrawContext() makes the presentation.
 static retro_hw_render_interface_vulkan *hwRenderInterface;
+
+static void FreeContext() {
+	vulkan_free(vk);
+	free(vk);
+	vk = nullptr;
+}
 
 LibretroVulkanContext::LibretroVulkanContext()
 	: LibretroHWRenderContext(RETRO_HW_CONTEXT_VULKAN, VK_MAKE_VERSION(1, 0, 18)) {}
 
 void LibretroVulkanContext::SwapBuffers() {
-	if (presentation) {
-		presentation->WaitForPresentation();
-	}
+	if (presentation)
+		lrvk_wait(presentation);
 	LibretroHWRenderContext::SwapBuffers();
 }
 
-static bool create_device_internal(retro_vulkan_context *context, VkInstance instance, VkPhysicalDevice gpu, VkSurfaceKHR surface, PFN_vkGetInstanceProcAddr get_instance_proc_addr, const char **required_device_extensions, unsigned num_required_device_extensions, const char **required_device_layers, unsigned num_required_device_layers, const VkPhysicalDeviceFeatures *required_features, retro_vulkan_create_device_wrapper_t wrapper = nullptr, void *opaque = nullptr) {
-
-	vk = new VulkanContext();
-
+// extensions, features and wrapper are the frontend's.
+static bool create_device_internal(retro_vulkan_context *context, VkInstance instance, VkPhysicalDevice gpu, PFN_vkGetInstanceProcAddr get_instance_proc_addr, const char **extensions, unsigned num_extensions, const VkPhysicalDeviceFeatures *features, retro_vulkan_create_device_wrapper_t wrapper, void *opaque) {
 	if (!VulkanLoadGlobalFunctions(get_instance_proc_addr)) {
 		ERROR_LOG(Log::G3D, "Failed to resolve Vulkan functions from libretro-provided get_instance_proc_addr");
-		delete vk;
-		vk = nullptr;
 		return false;
 	}
-
-	if (vk->CreateInstanceExternal(instance) != VK_SUCCESS) {
-		ERROR_LOG(Log::G3D, "Failed to adopt libretro-provided Vulkan instance: %s", vk->InitError().c_str());
-		delete vk;
-		vk = nullptr;
+	vk = (VulkanContext *)calloc(1, sizeof(*vk));
+	if (!vk)
+		return false;
+	if (!vulkan_init(vk, instance) || !vulkan_create_device(vk, gpu, extensions, num_extensions, features, wrapper, opaque)) {
+		FreeContext();
 		return false;
 	}
+	// The frontend gets the device below, and is the one that destroys it.
+	vk->keep_device = true;
 
-	int physical_device = -1;
-	if (gpu) {
-		for (int i = 0; i < vk->GetNumPhysicalDevices(); i++) {
-			if (vk->GetPhysicalDevice(i) == gpu) {
-				physical_device = i;
-				break;
-			}
-		}
-		if (physical_device < 0) {
-			WARN_LOG(Log::G3D, "libretro-provided VkPhysicalDevice %p not found among our own enumerated physical devices - falling back to best physical device", (void *)gpu);
-		}
-	}
-	if (physical_device < 0) {
-		physical_device = vk->GetBestPhysicalDevice();
-	}
-
-	std::vector<const char *> extraDeviceExtensions;
-	if (num_required_device_extensions)
-		extraDeviceExtensions.assign(required_device_extensions, required_device_extensions + num_required_device_extensions);
-	if (vk->CreateDevice(physical_device, extraDeviceExtensions, required_features, wrapper, opaque) != VK_SUCCESS) {
-		ERROR_LOG(Log::G3D, "Failed to create Vulkan device: %s", vk->InitError().c_str());
-		delete vk;
-		vk = nullptr;
-		return false;
-	}
-	// CreateDevice() enables whatever of extraDeviceExtensions is available and silently skips the rest -
-	// if RetroArch's own subsequent Vulkan calls depend on one of these, silently not enabling it could
-	// cause exactly the kind of driver-level crash that's hard to diagnose, so make sure we'd notice.
-	for (const char *extraExtension : extraDeviceExtensions) {
-		bool enabled = false;
-		for (const char *e : vk->GetDeviceExtensionsEnabled()) {
-			if (!strcmp(e, extraExtension)) {
-				enabled = true;
-				break;
-			}
-		}
-		if (!enabled) {
-			WARN_LOG(Log::G3D, "libretro required device extension '%s' was not enabled", extraExtension);
-		}
-	}
-
-	// Per the libretro create_device contract, the frontend takes over responsibility for eventually
-	// destroying the VkDevice we just created and handed back to it below.
-	vk->SetDeviceExternallyOwned();
-
-	// Normally the graphics queue is only resolved as a side effect of ReinitSurface()/ChooseQueue(),
-	// since that also needs to check presentation support against a real WSI surface - libretro has no
-	// such surface (RetroArch owns real presentation itself), so pick the queue directly instead.
-	if (!vk->ChooseGraphicsQueueWithoutSurface()) {
-		ERROR_LOG(Log::G3D, "Failed to choose a graphics queue");
-		delete vk;
-		vk = nullptr;
-		return false;
-	}
-
-	context->gpu = vk->GetPhysicalDevice(physical_device);
-	context->device = vk->GetDevice();
-	context->queue = vk->GetGraphicsQueue();
-	context->queue_family_index = vk->GetGraphicsQueueFamilyIndex();
+	context->gpu = vk->gpu;
+	context->device = vk->device;
+	context->queue = vk->queue;
+	context->queue_family_index = vk->queue_family;
 	context->presentation_queue = context->queue;
 	context->presentation_queue_family_index = context->queue_family_index;
 	INFO_LOG(Log::G3D, "libretro create_device: gpu=%p device=%p queue=%p queue_family_index=%u",
@@ -118,11 +63,11 @@ static bool create_device_internal(retro_vulkan_context *context, VkInstance ins
 }
 
 static bool create_device(retro_vulkan_context *context, VkInstance instance, VkPhysicalDevice gpu, VkSurfaceKHR surface, PFN_vkGetInstanceProcAddr get_instance_proc_addr, const char **extensions, unsigned num_extensions, const char **layers, unsigned num_layers, const VkPhysicalDeviceFeatures *features) {
-	return create_device_internal(context, instance, gpu, surface, get_instance_proc_addr, extensions, num_extensions, layers, num_layers, features);
+	return create_device_internal(context, instance, gpu, get_instance_proc_addr, extensions, num_extensions, features, nullptr, nullptr);
 }
 
 static bool create_device2(retro_vulkan_context *context, VkInstance instance, VkPhysicalDevice gpu, VkSurfaceKHR surface, PFN_vkGetInstanceProcAddr get_instance_proc_addr, retro_vulkan_create_device_wrapper_t wrapper, void *opaque) {
-	return create_device_internal(context, instance, gpu, surface, get_instance_proc_addr, nullptr, 0, nullptr, 0, nullptr, wrapper, opaque);
+	return create_device_internal(context, instance, gpu, get_instance_proc_addr, nullptr, 0, nullptr, wrapper, opaque);
 }
 
 static const VkApplicationInfo *GetApplicationInfo(void) {
@@ -202,7 +147,7 @@ void LibretroVulkanContext::ContextDestroy() {
    INFO_LOG(Log::G3D, "Vulkan: %lu runs kept their frame open for a pipeline that was being made", Libretro::framesHeld);
    Libretro::framesHeld = 0;
    if (vk) {
-      vk->WaitUntilQueueIdle();
+      vulkan_wait_idle(vk);
       LibretroHWRenderContext::ContextDestroy();
    }
    // The interface goes with the context.
@@ -210,9 +155,8 @@ void LibretroVulkanContext::ContextDestroy() {
 }
 
 void LibretroVulkanContext::SetOutputSize(int width, int height) {
-   if (presentation) {
-      presentation->SetExtent(VkExtent2D{ (uint32_t)width, (uint32_t)height });
-   }
+   if (presentation)
+      lrvk_resize(presentation, (uint32_t)width, (uint32_t)height);
 }
 
 void LibretroVulkanContext::CreateDrawContext() {
@@ -222,17 +166,17 @@ void LibretroVulkanContext::CreateDrawContext() {
       h -= g_Config.iInternalResolution * 2;
    }
 
-   auto libretroPresentation = std::make_unique<LibretroVulkanPresentation>(hwRenderInterface, VK_FORMAT_B8G8R8A8_UNORM, VkExtent2D{ (uint32_t)w, (uint32_t)h });
-   if (!libretroPresentation->Create(vk)) {
+   presentation = (lrvk_presentation_t *)calloc(1, sizeof(*presentation));
+   if (!presentation || !lrvk_init(presentation, vk, hwRenderInterface, VK_FORMAT_B8G8R8A8_UNORM, VkExtent2D{ (uint32_t)w, (uint32_t)h })) {
       ERROR_LOG(Log::G3D, "Failed to create libretro Vulkan presentation images");
+      free(presentation);
+      presentation = nullptr;
       return;
    }
-   presentation = libretroPresentation.get();
-   vk->SetPresentation(std::move(libretroPresentation));
-
+   vk->presentation = &presentation->base;
    draw_ = T3DCreateVulkanContext(vk, g_Config.iInflightFrames != 1);
-
-   ((VulkanRenderManager*)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER))->SetInflightFrames(g_Config.iInflightFrames);
+   if (draw_)
+      vkr_set_frames((vk_render_manager_t *)(uintptr_t)draw_native(draw_, DRAW_NATIVE_RENDER_MANAGER), g_Config.iInflightFrames);
 }
 
 void LibretroVulkanContext::ShutdownAPI() {
@@ -241,23 +185,19 @@ void LibretroVulkanContext::ShutdownAPI() {
    }
 
    if (draw_)
-      draw_handle_event(draw_, DRAW_EVENT_LOST_BACKBUFFER, vk->GetBackbufferWidth(), vk->GetBackbufferHeight(), NULL, NULL);
+      draw_handle_event(draw_, DRAW_EVENT_LOST_BACKBUFFER, vulkan_backbuffer_width(vk), vulkan_backbuffer_height(vk), NULL, NULL);
 
    LibretroHWRenderContext::ShutdownAPI();
 
-   vk->WaitUntilQueueIdle();
+   vulkan_wait_idle(vk);
 
    if (presentation) {
-      presentation->Destroy(vk);
-      vk->SetPresentation(nullptr);
+      vk->presentation = nullptr;
+      lrvk_free(presentation, vk);
+      free(presentation);
       presentation = nullptr;
    }
-
-   vk->DestroyDevice();
-   vk->DestroyInstance();
-
-   delete vk;
-   vk = nullptr;
+   FreeContext();
    hwRenderInterface = nullptr;
 
 }

@@ -1,6 +1,6 @@
 /* Copyright (c) 2026- PPSSPP Project. SPDX-License-Identifier: GPL-2.0-or-later */
 
-/* The shader manager of GPU/Vulkan/ShaderManagerVulkan.cpp, for the Direct3D 12
+/* The shader manager of GPU/Vulkan/ShaderManagerVulkan.c, for the Direct3D 12
  * shader bank: the same generators write the same Vulkan GLSL, and the source
  * names the bank's module and the values of its specialization constants. */
 

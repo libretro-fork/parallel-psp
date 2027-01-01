@@ -549,7 +549,7 @@ DrawFramebuffer *draw_new_framebuffer(DrawContext *draw, int width, int height, 
 #define draw_bind_texture(d, slot, tex)       ((d)->ops->bind_texture(d, slot, tex, false))
 /* For a shader that reads an array in Vulkan */
 #define draw_bind_texture_array(d, slot, tex) ((d)->ops->bind_texture(d, slot, tex, true))
-/* A VkImageView, ID3D11ShaderResourceView, pd3d12_texture_t, IDirect3DTexture9 or glr_texture_t */
+/* To a VkImageView, or an ID3D11ShaderResourceView, pd3d12_texture_t, IDirect3DTexture9 or glr_texture_t */
 #define draw_bind_native_texture(d, slot, tex) ((d)->ops->bind_native_texture(d, slot, tex))
 #define draw_bind_sampler(d, slot, sampler)   ((d)->ops->bind_sampler(d, slot, sampler))
 #define draw_bind_pipeline(d, pipeline)       ((d)->ops->bind_pipeline(d, pipeline))

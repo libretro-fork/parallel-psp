@@ -73,18 +73,14 @@ SOURCES_CXX += \
 	$(COMMONDIR)/GPU/OpenGL/GLMemory.c \
 	$(COMMONDIR)/GPU/OpenGL/GLQueueRunner.c \
 	$(COMMONDIR)/GPU/OpenGL/DataFormatGL.c \
-	$(COMMONDIR)/GPU/Vulkan/thin3d_vulkan.cpp \
-	$(COMMONDIR)/GPU/Vulkan/VulkanQueueRunner.cpp \
-	$(COMMONDIR)/GPU/Vulkan/VulkanRenderManager.cpp \
-	$(COMMONDIR)/GPU/Vulkan/VulkanFrameData.cpp \
+	$(COMMONDIR)/GPU/Vulkan/thin3d_vulkan.c \
+	$(COMMONDIR)/GPU/Vulkan/VulkanQueueRunner.c \
+	$(COMMONDIR)/GPU/Vulkan/VulkanRenderManager.c \
 	$(COMMONDIR)/GPU/Vulkan/VulkanLoader.c \
-	$(COMMONDIR)/GPU/Vulkan/VulkanContext.cpp \
-	$(COMMONDIR)/GPU/Vulkan/VulkanVideoSurface.cpp \
-	$(COMMONDIR)/GPU/Vulkan/VulkanImage.cpp \
-	$(COMMONDIR)/GPU/Vulkan/VulkanFramebuffer.cpp \
-	$(COMMONDIR)/GPU/Vulkan/VulkanMemory.cpp \
-	$(COMMONDIR)/GPU/Vulkan/VulkanDescSet.cpp \
-	$(COMMONDIR)/GPU/Vulkan/VulkanBarrier.cpp \
+	$(COMMONDIR)/GPU/Vulkan/VulkanContext.c \
+	$(COMMONDIR)/GPU/Vulkan/VulkanVideoSurface.c \
+	$(COMMONDIR)/GPU/Vulkan/VulkanObjects.c \
+	$(COMMONDIR)/GPU/Vulkan/VulkanPipeline.c \
 	$(COMMONDIR)/Serialize/Serializer.c \
 	$(COMMONDIR)/Thread/ThreadUtil.c \
 	$(COMMONDIR)/Thread/ParkingLot.cpp \
@@ -447,16 +443,16 @@ ifeq ($(WITH_DYNAREC),1)
    endif
 endif
 SOURCES_CXX += \
-	$(GPUDIR)/Vulkan/DrawEngineVulkan.cpp \
-	$(GPUDIR)/Vulkan/MotionPassVulkan.cpp \
-	$(GPUDIR)/Vulkan/GPU_Vulkan.cpp \
-	$(GPUDIR)/Vulkan/PipelineManagerVulkan.cpp \
-	$(GPUDIR)/Vulkan/ShaderManagerVulkan.cpp \
-	$(GPUDIR)/Vulkan/StateMappingVulkan.cpp \
-	$(GPUDIR)/Vulkan/TextureCacheVulkan.cpp \
-	$(GPUDIR)/Vulkan/VulkanUtil.cpp \
+	$(GPUDIR)/Vulkan/DrawEngineVulkan.c \
+	$(GPUDIR)/Vulkan/MotionPassVulkan.c \
+	$(GPUDIR)/Vulkan/GPU_Vulkan.c \
+	$(GPUDIR)/Vulkan/PipelineManagerVulkan.c \
+	$(GPUDIR)/Vulkan/ShaderManagerVulkan.c \
+	$(GPUDIR)/Vulkan/StateMappingVulkan.c \
+	$(GPUDIR)/Vulkan/TextureCacheVulkan.c \
+	$(GPUDIR)/Vulkan/TextureScalerVulkan.c \
 	$(LIBRETRODIR)/LibretroVulkanContext.cpp \
-	$(LIBRETRODIR)/LibretroVulkanPresentation.cpp
+	$(LIBRETRODIR)/LibretroVulkanPresentation.c
 
 
 ifeq ($(PLATFORM_EXT), win32)

@@ -1,7 +1,7 @@
 // Copyright (c) 2026- PPSSPP Project. SPDX-License-Identifier: GPL-2.0-or-later
 #include "Common/GPU/ShaderWriter.h"
 #include "Common/GPU/Vulkan/BuiltinVulkanShaders.h"
-#include "Common/GPU/Vulkan/VulkanContext.h"
+#include "GPU/Vulkan/GPU_Vulkan.h"
 #include "GPU/Common/Draw2D.h"
 #include "GPU/Common/DepalettizeShaderCommon.h"
 #include <map>
@@ -14,17 +14,22 @@
 #include "GPU/Common/VertexShaderGenerator.h"
 #include "GPU/Common/FragmentShaderGenerator.h"
 
+static bool LookupBuiltinVulkanShader(VkShaderStageFlagBits stage, const char *source, std::vector<uint32_t> &words) {
+	builtin_shader_match_t match;
+	if (!builtin_shader_find(stage, source, &match))
+		return false;
+	words.resize(match.words + 1);
+	const bool ok = builtin_shader_read(&match, words.data());
+	words.resize(match.words);
+	return ok;
+}
+
 static bool CheckBuiltin(VkShaderStageFlagBits stage, const char *source) {
 	std::vector<uint32_t> words;
 	EXPECT_TRUE(LookupBuiltinVulkanShader(stage, source, words));
 	EXPECT_TRUE(words.size() >= 5 && words[0] == 0x07230203);
-	std::string error = "stale diagnostic";
-	std::vector<uint32_t> routed;
-	EXPECT_TRUE(GLSLtoSPV(stage, source, GLSLVariant::VULKAN, routed, &error));
-	EXPECT_TRUE(error.empty() && words == routed);
-
 	// A different stage or edited source must never receive a binary compiled
-	// for the original. Unknown shaders continue through the existing compiler.
+	// for the original.
 	std::vector<uint32_t> sentinel{0x12345678};
 	auto wrongStage = stage == VK_SHADER_STAGE_VERTEX_BIT ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT;
 	EXPECT_FALSE(LookupBuiltinVulkanShader(wrongStage, source, sentinel));
@@ -58,7 +63,6 @@ bool TestBuiltinVulkanShaders() {
 
 // Keep this tied to the same manifest and upload wrapper as the core, so a
 // newly shipped scaler cannot silently regress to runtime compilation.
-extern const char *uploadShader;
 bool TestBuiltinTextureShaders() {
 	size_t manifestSize = 0;
 	asset_set_directory("assets");
@@ -85,7 +89,11 @@ bool TestBuiltinTextureShaders() {
 			std::unique_ptr<u8, void (*)(u8 *)> data(asset_read(("shaders/" + path).c_str(), &size), asset_free);
 			EXPECT_TRUE(data != nullptr);
 			std::string shader((const char *)data.get(), size);
-			std::string source = paths.size() == 1 ? StringFromFormat(uploadShader, shader.c_str()) : shader;
+			std::string source = shader;
+			if (paths.size() == 1) {
+				std::unique_ptr<char, void (*)(void *)> wrapped(vk_scaler_source(shader.c_str()), free);
+				source = wrapped.get();
+			}
 			RET(CheckBuiltin(VK_SHADER_STAGE_COMPUTE_BIT, source.c_str()));
 			// The exact same assets can arrive as Windows files or inside a pack.
 			std::string crlf;

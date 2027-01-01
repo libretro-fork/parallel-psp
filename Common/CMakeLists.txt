@@ -41,11 +41,8 @@ add_library(Common STATIC
 	${CommonNonLibretro}
 	Serialize/Serializer.c
 	Serialize/Serializer.h
-	Data/Collections/Hashmaps.h
 	Data/Collections/KeyMap.c
 	Data/Collections/KeyMap.h
-	Data/Collections/TinySet.h
-	Data/Collections/FastVec.h
 	Data/Color/RGBAUtil.c
 	Data/Color/RGBAUtil.h
 	Data/Convert/ColorConv.c
@@ -112,38 +109,26 @@ add_library(Common STATIC
 	GPU/OpenGL/GLQueueRunner.c
 	GPU/OpenGL/DataFormatGL.c
 	GPU/OpenGL/DataFormatGL.h
-	GPU/Vulkan/VulkanBarrier.cpp
-	GPU/Vulkan/VulkanBarrier.h
-	GPU/Vulkan/VulkanContext.cpp
+	GPU/Vulkan/VulkanContext.c
 	GPU/Vulkan/VulkanContext.h
-	GPU/Vulkan/VulkanDescSet.cpp
-	GPU/Vulkan/VulkanDescSet.h
-	GPU/Vulkan/VulkanFramebuffer.cpp
-	GPU/Vulkan/VulkanFramebuffer.h
-	GPU/Vulkan/VulkanVideoSurface.cpp
+	GPU/Vulkan/VulkanPipeline.c
+	GPU/Vulkan/VulkanVideoSurface.c
 	GPU/Vulkan/VulkanVideoSurface.h
 	GPU/Vulkan/VulkanVideoSurfaceSpv.h
-	GPU/Vulkan/VulkanImage.cpp
-	GPU/Vulkan/VulkanImage.h
+	GPU/Vulkan/VulkanObjects.c
+	GPU/Vulkan/VulkanObjects.h
 	GPU/Vulkan/VulkanLoader.c
 	GPU/Vulkan/VulkanLoader.h
-	GPU/Vulkan/VulkanMemory.cpp
-	GPU/Vulkan/VulkanMemory.h
 	GPU/Vulkan/VulkanHeap.c
 	GPU/Vulkan/VulkanHeap.h
-	GPU/Vulkan/thin3d_vulkan.cpp
-	GPU/Vulkan/VulkanRenderManager.cpp
+	GPU/Vulkan/thin3d_vulkan.c
+	GPU/Vulkan/VulkanRenderManager.c
 	GPU/Vulkan/VulkanRenderManager.h
-	GPU/Vulkan/VulkanQueueRunner.cpp
-	GPU/Vulkan/VulkanQueueRunner.h
-	GPU/Vulkan/VulkanFrameData.cpp
-	GPU/Vulkan/VulkanFrameData.h
-	GPU/Vulkan/VulkanPresentation.h
+	GPU/Vulkan/VulkanQueueRunner.c
 	Math/SIMDHeaders.h
 	Math/matrix.h
 	Math/simd.h
 	Math/float_util.h
-	Math/math_util.h
 	Net/WebRequest.c
 	Net/WebRequest.h
 	Net/NetWait.c
@@ -155,12 +140,10 @@ add_library(Common STATIC
 	System/System.h
 	System/OSD.c
 	System/OSD.h
-	Thread/Channel.h
 	Thread/ParkingLot.cpp
 	Thread/ParkingLot.h
 	Thread/Thread.cpp
 	Thread/Thread.h
-	Thread/Promise.h
 	Thread/ThreadUtil.c
 	Thread/ThreadUtil.h
 	Thread/Workers.c

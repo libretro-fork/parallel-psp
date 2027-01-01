@@ -17,11 +17,23 @@ Single-pass shaders need the core's upload wrapper (the default). Use
 Requires glslc and spirv-val on the development machine, not at runtime.
 """
 import argparse
+import ast
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def upload_wrapper():
+    """What the core puts before and after a scaler of a single pass."""
+    text = (ROOT / "GPU/Vulkan/TextureScalerVulkan.c").read_text(encoding="utf-8")
+    parts = []
+    for name in ("upload_before", "upload_after"):
+        strings = text.split("static const char *const %s[] = {\n" % name, 1)[1].split("};\n", 1)[0]
+        parts.append("".join(ast.literal_eval(s) for s in re.findall(r'"(?:[^"\\]|\\.)*"', strings)))
+    return parts
 
 
 def main():
@@ -33,11 +45,8 @@ def main():
     args = parser.parse_args()
     source = args.source.read_text(encoding="utf-8")
     if not args.multipass:
-        wrapper = (ROOT / "GPU/Vulkan/TextureCacheVulkan.cpp").read_text(encoding="utf-8")
-        wrapper = wrapper.split('const char *uploadShader = R"(', 1)[1].split(')";', 1)[0]
-        if wrapper.count("%s") != 1:
-            raise RuntimeError("Texture upload wrapper changed")
-        source = wrapper.replace("%s", source)
+        before, after = upload_wrapper()
+        source = before + source + after
     with tempfile.TemporaryDirectory(prefix="psp-texture-shader-") as directory:
         kernel = Path(directory) / "texture.comp"
         binary = Path(directory) / "texture.spv"

@@ -1,82 +1,68 @@
+/* Copyright (c) 2015- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
+
+/* Frames for a frontend that takes the images themselves. It has the real presentation surface: this renders into images of
+ * its own, one for each of its sync indices, and hands each that is finished over with set_image(). */
+
 #pragma once
 
-#include <vector>
-
+#include <boolean.h>
 #include <retro_atomic.h>
 
-#include "Common/GPU/Vulkan/VulkanPresentation.h"
+#include "Common/GPU/Vulkan/VulkanContext.h"
 
 #include <libretro_vulkan.h>
 
-// Implements VulkanContext's pluggable presentation backend (see VulkanPresentation.h) against
-// libretro's retro_hw_render_interface_vulkan: instead of a real VK_KHR_swapchain (which doesn't exist in
-// this model - RetroArch owns the real presentation surface itself), PPSSPP renders into its own rotating
-// set of VkImages, sized to match RetroArch's sync index mask, and hands each finished frame back via
-// set_image() rather than vkQueuePresentKHR.
-class LibretroVulkanPresentation : public VulkanPresentation {
-public:
-	// vulkan must remain valid for the lifetime of this object - it's owned by RetroArch, not us.
-	LibretroVulkanPresentation(retro_hw_render_interface_vulkan *vulkan, VkFormat format, VkExtent2D extent);
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-	bool Create(VulkanContext *context);
-	void Destroy(VulkanContext *context) override;
-	bool NeedsRecreate() const override;
-	bool Recreate(VulkanContext *context) override;
+typedef struct lrvk_image
+{
+	VkImage image;
+	VkDeviceMemory memory;
+	struct retro_vulkan_image view;     /* what the frontend gets */
+	int frames;                         /* that it is kept for, once it was given up */
+} lrvk_image_t;
 
-	VkResult AcquireNextImage(VulkanContext *vulkan, VkSemaphore signalSemaphore, uint32_t *imageIndex) override;
-	VkResult QueuePresent(VulkanContext *vulkan, VkQueue queue, uint32_t imageIndex, VkSemaphore waitSemaphore) override;
-	void BeginPresent() override;
-	void EndPresent() override;
+typedef struct lrvk_presentation
+{
+	vulkan_presentation_t base;         /* first */
+	const struct retro_hw_render_interface_vulkan *vulkan;
+	VkExtent2D wanted;
+	u32 mask;                           /* of sync indices */
+	lrvk_image_t images[VULKAN_IMAGES];
+	/* Of a size or number given up, until the frames that may still read them (the frontend's last one, and what was
+	 * recorded for them) have gone by. Of array/rbuf.h */
+	lrvk_image_t *retired;
+	/* While the render thread still has a frame to hand over */
+	retro_atomic_int_t pending;
+} lrvk_presentation_t;
 
-	uint32_t GetImageCount() const override { return (uint32_t)images_.size(); }
-	VkImage GetImage(uint32_t index) const override { return images_[index].image; }
-	VkExtent2D GetExtent() const override { return extent_; }
-	// The images are made anew at this size before the next frame is drawn.
-	void SetExtent(VkExtent2D extent) { wantedExtent_ = extent; }
-	VkFormat GetFormat() const override { return format_; }
+/* From zeros. vulkan is the frontend's, and has to stay. False if there are no images: then there is nothing to free. */
+bool lrvk_init(lrvk_presentation_t *p, VulkanContext *context, const struct retro_hw_render_interface_vulkan *vulkan, VkFormat format,
+	VkExtent2D extent);
+/* When the GPU is idle */
+void lrvk_free(lrvk_presentation_t *p, VulkanContext *context);
+/* The images are made anew at this size before the next frame is drawn. */
+void lrvk_resize(lrvk_presentation_t *p, u32 width, u32 height);
+/* Until the last frame is handed over */
+void lrvk_wait(lrvk_presentation_t *p);
 
-	VkImageLayout GetPresentLayout() const override { return VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; }
-
-	void LockQueue() override;
-	void UnlockQueue() override;
-	// RetroArch's shared VkQueue model doesn't let semaphores cross the frontend/core boundary
-	// meaningfully - strip them before the real vkQueueSubmit.
-	void PrepareSubmit(VkSubmitInfo &submitInfo) override;
-
-	// Called from LibretroVulkanContext::SwapBuffers(), mirroring the old free-function
-	// vk_libretro_wait_for_presentation().
-	void WaitForPresentation();
-
-private:
-	struct Image {
-		VkImage image = VK_NULL_HANDLE;
-		VkDeviceMemory memory = VK_NULL_HANDLE;
-		retro_vulkan_image retroImage{};
-	};
-
-	retro_hw_render_interface_vulkan *vulkan_;
-	VkFormat format_;
-	VkExtent2D extent_;
-	VkExtent2D wantedExtent_;
-	bool dedicatedAllocation_ = false;
-	uint32_t syncIndexMask_ = 0;
-
-	std::vector<Image> images_;
-	// Images of a size given up, kept until the frames that may still read them
-	// (the frontend's last one, and what was recorded for them) have gone by.
-	struct Retired {
-		Image image;
-		int frames;
-	};
-	std::vector<Retired> retired_;
-	void DestroyImage(VkDevice device, Image &img);
-	void AgeRetired(VulkanContext *context, bool all);
-
-	// Set by BeginPresent on the emu thread, cleared by EndPresent on the render thread once
-	// set_image has been called. WaitForPresentation parks on it.
-	retro_atomic_int_t presentPending_{ 0 };
-	void SetPresentPending(bool pending);
-
-	static uint32_t ImageCountFromMask(uint32_t mask);
-	bool IsValidImageIndex(uint32_t imageIndex) const;
-};
+#ifdef __cplusplus
+}
+#endif

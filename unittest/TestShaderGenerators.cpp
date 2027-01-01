@@ -17,7 +17,6 @@
 #include "GPU/Common/GPUStateUtils.h"
 #include "Common/Data/Random/Rng.h"
 
-#include "GPU/Vulkan/VulkanContext.h"
 
 #include "GPU/Common/FragmentShaderGenerator.h"
 #include "GPU/Common/VertexShaderGenerator.h"

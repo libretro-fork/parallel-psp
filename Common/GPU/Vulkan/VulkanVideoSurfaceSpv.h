@@ -1,8 +1,7 @@
-// Copyright (c) 2012- PPSSPP Project.
-// SPDX-License-Identifier: GPL-2.0-or-later
-// Generated from VideoSurface.comp with glslangValidator -V.
+/* Copyright (c) 2012- PPSSPP Project. SPDX-License-Identifier: GPL-2.0-or-later */
+/* Generated from VideoSurface.comp by Tools/GenerateVideoSurfaceShader.py. */
 #pragma once
-#include <cstdint>
+#include <stdint.h>
 static const uint32_t videoSurfaceSpv[] = {
 	0x07230203, 0x00010000, 0x0008000b, 0x0000008e, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
 	0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
@@ -104,5 +103,5 @@ static const uint32_t videoSurfaceSpv[] = {
 	0x00050051, 0x00000023, 0x00000088, 0x00000085, 0x00000002, 0x00070050, 0x0000002b, 0x00000089,
 	0x00000086, 0x00000087, 0x00000088, 0x00000052, 0x00070050, 0x0000002b, 0x0000008a, 0x0000002f,
 	0x0000002f, 0x0000002f, 0x0000002f, 0x00050088, 0x0000002b, 0x0000008b, 0x00000089, 0x0000008a,
-	0x00040063, 0x00000081, 0x00000082, 0x0000008b, 0x000100fd, 0x00010038,
+	0x00040063, 0x00000081, 0x00000082, 0x0000008b, 0x000100fd, 0x00010038
 };

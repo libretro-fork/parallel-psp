@@ -179,7 +179,7 @@ static void apply_sampler(texture_cache_t *tc, const SamplerCacheKey *key)
 		t->sampler = (unsigned)(uintptr_t)*found;
 		return;
 	}
-	/* As GPU/Vulkan/TextureCacheVulkan.cpp's SamplerCache makes them. */
+	/* As GPU/Vulkan/TextureCacheVulkan.c makes them. */
 	memset(&samp, 0, sizeof(samp));
 	if (key->flags & SAMPLER_ANISO)
 	{

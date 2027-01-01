@@ -4,7 +4,7 @@ set(LIBRETRO_SRCS
 	LibretroGraphicsContext.cpp
 	LibretroGLContext.cpp
 	LibretroVulkanContext.cpp
-	LibretroVulkanPresentation.cpp)
+	LibretroVulkanPresentation.c)
 
 if(WIN32)
 	set(LIBRETRO_SRCS ${LIBRETRO_SRCS}

@@ -47,7 +47,7 @@ static void attribute(pd3d12_attribute_t *attr, int fmt, size_t offset, int loca
 
 static const int needed[] = { ATTR_TEXCOORD, ATTR_NORMAL, ATTR_COLOR0 };
 
-/* As PipelineManagerVulkan's SetupVertexAttribs: an attribute the format has not
+/* As PipelineManagerVulkan.c's decoded_attributes(): an attribute the format has not
  * reads the position, so that every input of the shader has one. */
 static unsigned decoded_attributes(pd3d12_attribute_t *attrs, const DecVtxFormat *fmt)
 {

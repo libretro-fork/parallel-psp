@@ -3,7 +3,7 @@
 #define GPU_D3D12_PSP_D3D12_MOTION_H
 
 /* The temporal upscaler's motion vector pass (GPU/Common/temporal_upscaler.h)
- * on Direct3D 12: GPU/Vulkan/MotionPassVulkan.h's part. Once the displayed
+ * on Direct3D 12: GPU/Vulkan/MotionPassVulkan.c's part. Once the displayed
  * frame is drawn, its kept draws are drawn again into the vectors' texture,
  * tested against a copy of the depth the frame left. That copy and the
  * vectors are what the frontend's upscaler reads beside the picture.

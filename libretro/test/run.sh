@@ -34,6 +34,7 @@ ASAN_OPTIONS=detect_leaks=1 "$here/tesscachetest-asan"
 "$here/videomemtest"
 "$here/vkvideotest"
 "$here/vkheaptest"
+"$here/vkpushtest"
 "$here/kerneltest"
 "$here/nettest"
 "$here/osktest"
@@ -292,8 +293,26 @@ echo "gl palette demo: $line"
 kept=$(echo "$line" | sed -n 's/.* textures built, \([0-9][0-9]*\) of them.*/\1/p')
 [ -n "$kept" ] && [ "$kept" -ge 1 ] || { echo "FAIL: GL made a texture for each of the palette demo's textures"; exit 1; }
 
-# The pipelines a first run met are made at load on the next: no bind waits for the compile
-# thread then. The first run's count is what a first sight still costs the draw path.
+# Multisampling takes an extension that is a part of newer Vulkan than the frontend's instance:
+# its function was missing then, and the first pass with more than one sample crashed.
+out=$(VKN_FRAMES=20 VKN_DIR="$sys" timeout -k 5 600 "$here/vk_negotiate" \
+	"$root/libretro/parallel_psp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" ppsspp_backend=vulkan ppsspp_mulitsample_level=x4) \
+	|| { echo "FAIL: Vulkan with 4 samples"; exit 1; }
+echo "vulkan 4 samples: $(echo "$out" | grep 'frames=')"
+case "$out" in *"frames=20 shown=20 "*) ;; *) echo "FAIL: Vulkan with 4 samples"; exit 1;; esac
+
+# With a frontend that has a temporal upscaler: motion vectors and depth come with the pictures. This
+# scene leaves a depth image on its way to another layout when the pass for them begins.
+unzip -o -q "$root/frametests/dumps/Depth/19960 GTA clipping issue from issue ULET00417_0001.zip" -d "$data/gl"
+out=$(VKN_UPSCALER=960,544 VKN_FRAMES=25 VKN_DIR="$sys" timeout -k 5 600 "$here/vk_negotiate" \
+	"$root/libretro/parallel_psp_libretro.so" "$data/gl/19960 GTA clipping issue from issue ULET00417_0001.ppdmp" ppsspp_backend=vulkan) \
+	|| { echo "FAIL: Vulkan with a temporal upscaler"; exit 1; }
+line=$(echo "$out" | grep 'motion vectors')
+echo "vulkan temporal upscaler: $line"
+case "$line" in *" "[1-9]*" frames came with motion vectors"*) ;; *) echo "FAIL: no motion vectors from Vulkan"; exit 1;; esac
+
+# The pipelines a first run met are made at load on the next: no bind waits for it to be made
+# then. The first run's count is what a first sight still costs the draw path.
 vks=$(mktemp -d)
 mkdir -p "$vks/PPSSPP"
 ln -s "$root/assets" "$vks/PPSSPP/assets"
@@ -308,6 +327,23 @@ for pass in first second; do
 		case "$line" in "0 pipeline binds waited"*) ;; *) echo "FAIL: Vulkan pipeline binds waited on a second run"; exit 1;; esac
 	fi
 done
+# One that is cut off, or whose counts are nonsense, is no reason not to run.
+cache=$(find "$vks" -name '*.vkshadercache' | head -n 1)
+[ -n "$cache" ] || { echo "FAIL: no Vulkan shader cache"; exit 1; }
+cp "$cache" "$vks/whole"
+for damage in "cut 60" "cut 200" "counts"; do
+	if [ "$damage" = counts ]; then
+		cp "$vks/whole" "$cache"
+		printf '\377\377\377\377' | dd of="$cache" bs=1 seek=16 conv=notrunc 2>/dev/null
+	else
+		head -c "${damage#cut }" "$vks/whole" > "$cache"
+	fi
+	out=$(VKN_FRAMES=5 VKN_DIR="$vks" timeout -k 5 600 "$here/vk_negotiate" \
+		"$root/libretro/parallel_psp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" ppsspp_backend=vulkan) \
+		|| { echo "FAIL: Vulkan with a damaged shader cache ($damage)"; exit 1; }
+	case "$out" in *"frames=5 shown=5 "*) ;; *) echo "FAIL: Vulkan with a damaged shader cache ($damage)"; exit 1;; esac
+done
+echo "vulkan damaged shader cache: ok"
 rm -rf "$vks"
 # What a frontend does between two runs, while the core has a frame open for a pipeline that is
 # being made (a first run, so a fresh directory each): the frame is ended first, and the same

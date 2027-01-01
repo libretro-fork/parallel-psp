@@ -6,7 +6,10 @@
 extern "C" {
 #endif
 
+struct VulkanContext;
+
 DrawContext *T3DCreateGLContext(void);
+DrawContext *T3DCreateVulkanContext(struct VulkanContext *context, bool useRenderThread);
 
 #ifdef __cplusplus
 }
@@ -32,8 +35,6 @@ struct IDXGISwapChain;
 struct retro_hw_render_interface_d3d12;
 struct retro_hw_render_interface_deko3d;
 
-class VulkanContext;
-
 #ifdef _WIN32
 DrawContext *T3DCreateDX9Context(IDirect3D9 *d3d, IDirect3D9Ex *d3dEx, int adapterId, IDirect3DDevice9 *device, IDirect3DDevice9Ex *deviceEx);
 DrawContext *T3DCreateD3D11Context(Microsoft::WRL::ComPtr<ID3D11Device> device, Microsoft::WRL::ComPtr<ID3D11DeviceContext> context, Microsoft::WRL::ComPtr<ID3D11Device1> device1, Microsoft::WRL::ComPtr<ID3D11DeviceContext1> context1, Microsoft::WRL::ComPtr<IDXGISwapChain> swapChain, D3D_FEATURE_LEVEL featureLevel, HWND hWnd);
@@ -45,5 +46,4 @@ DrawContext *T3DCreateD3D12Context(const struct retro_hw_render_interface_d3d12 
 DrawContext *T3DCreateD3D12Context(const struct retro_hw_render_interface_deko3d *iface);
 #endif
 
-DrawContext *T3DCreateVulkanContext(VulkanContext *context, bool useRenderThread);
 #endif

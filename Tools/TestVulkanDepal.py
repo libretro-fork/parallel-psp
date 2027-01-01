@@ -4,7 +4,7 @@
 The copy has all that a palette is looked up by in constants. Since then only which of
 the shaders it is, is constant, and the rest are uniforms.
 
-Requires a host g++/clang++, glslc, spirv-val and Vulkan headers/loader.
+Requires a host C compiler, glslc, spirv-val and Vulkan headers/loader.
 Set VK_ICD_FILENAMES to the lavapipe ICD for a CPU-only, windowless check.
 The exact fragment shader bodies are wrapped in compute dispatches using only
 mip level zero; no derivatives or other fragment-only operations are involved.
@@ -265,7 +265,7 @@ void main() {
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as workers:
             list(workers.map(compile_kernel, sorted(tmp.glob("case_*.frag"))))
-        run(args.cxx, "-std=c++17", "-O2", ROOT / "libretro/test/vkdepaltest.cpp", "-lvulkan", "-o", tmp / "compare")
+        run(args.cc, "-O2", ROOT / "libretro/test/vkdepaltest.c", "-lvulkan", "-lm", "-o", tmp / "compare")
         count = len((tmp / "cases.tsv").read_text().splitlines())
         for linear in (0, 1):
             run(tmp / "compare", tmp, count, linear)
@@ -274,7 +274,6 @@ void main() {
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", default="cc")
-    parser.add_argument("--cxx", default="c++")
     parser.add_argument("--glslc", default="glslc")
     parser.add_argument("--spirv-val", default="spirv-val")
     main(parser.parse_args())

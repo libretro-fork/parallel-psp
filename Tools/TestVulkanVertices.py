@@ -22,6 +22,7 @@ import contextlib
 import importlib.util
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -169,6 +170,42 @@ void main() {
     return code
 
 
+def uniforms():
+    """What the shaders read at binding 0."""
+    u = bytearray(944)
+
+    def put(offset, *values):
+        struct.pack_into("<%df" % len(values), u, offset * 4, *values)
+
+    put(0, 1.1, 0.1, 0.0, 0.01, 0.0, 0.9, 0.1, 0.0, 0.1, 0.0, 0.8, 0.02, 0.0, 0.1, 0.3, 1.0)
+    put(16, 0.8, 0.1, 0.0, 0.2, 0.0, 1.1, 0.2, 0.1, 0.1, 0.0, 0.9, 0.4)
+    for offset in (28, 40):
+        put(offset, 1.1, 0.2, 0.0, 0.1, 0.0, 1.0, 0.1, 0.2, 0.1, 0.0, 1.2, 0.3)
+    put(52, 0.5, 0.25, 1.0 / 240.0, 1.0 / 136.0)
+    put(56, 120.0, -68.0, 32767.0, float("nan"))
+    put(60, 240.0, 136.0, 32767.0, 0.0)
+    put(64, 0.25, 0.5, 2000.0, 61000.0)
+    put(68, 0.75, 0.5, 0.125, 0.25)
+    put(72, 0.2, 0.3, 0.4, 0.75)
+    put(84, 0.1, 0.8)
+    put(107, 1.0)
+    put(108, 0.4, 0.3, 0.2, 0.9)
+    put(112, 0.8, 0.7, 0.6)
+    put(116, 0.6, 0.5, 0.4, 4.0)
+    put(120, 0.1, 0.02, 0.03)
+    struct.pack_into("<I", u, 123 * 4, 0x007a5a5f)
+    for i in range(4):
+        f = i + 1.0
+        put(124 + 4 * i, 0.2 * f, 0.3, 0.8 / f)
+        put(140 + 4 * i, 0.0, 0.0, 1.0)
+        put(156 + 4 * i, 0.1, 0.2, 0.3)
+        put(172 + 4 * i, -0.25, 0.0, 0.0, 0.0)
+        put(188 + 4 * i, 0.02 * f, 0.01, 0.02)
+        put(204 + 4 * i, 0.05, 0.02 * f, 0.03)
+        put(220 + 4 * i, 0.03, 0.04, 0.02 * f)
+    return bytes(u)
+
+
 def main(args):
     run = bank.run
     if args.work_dir:
@@ -197,55 +234,14 @@ def main(args):
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as workers:
             list(workers.map(compile_case, sources))
         # Reuse the bounded offscreen executor; unused image bindings are valid.
-        executor = (ROOT / "libretro/test/vkdepaltest.cpp").read_text()
-        executor = executor.replace("MakeBuffer(64, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)", "MakeBuffer(944, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)")
-        executor = executor.replace("bi0{ubo.handle, 0, 64}", "bi0{ubo.handle, 0, 944}")
-        executor = executor.replace("memcpy(ubo.mapped, uniforms, sizeof(uniforms));", r'''
-        float *u = (float *)ubo.mapped;
-        memset(u, 0, 944);
-        auto setUniform = [&](int offset, std::initializer_list<float> values) { std::copy(values.begin(), values.end(), u + offset); };
-        setUniform(0, {1.1f,0.1f,0.0f,0.01f, 0.0f,0.9f,0.1f,0.0f, 0.1f,0.0f,0.8f,0.02f, 0.0f,0.1f,0.3f,1.0f});
-        setUniform(16, {0.8f,0.1f,0.0f,0.2f, 0.0f,1.1f,0.2f,0.1f, 0.1f,0.0f,0.9f,0.4f});
-        setUniform(28, {1.1f,0.2f,0.0f,0.1f, 0.0f,1.0f,0.1f,0.2f, 0.1f,0.0f,1.2f,0.3f});
-        std::copy(u+28,u+40,u+40);
-        setUniform(52, {0.5f,0.25f,1.0f/240.0f,1.0f/136.0f});
-        setUniform(56, {120.0f,-68.0f,32767.0f,NAN});
-        setUniform(60, {240.0f,136.0f,32767.0f,0.0f});
-        setUniform(64, {0.25f,0.5f,2000.0f,61000.0f});
-        setUniform(68, {0.75f,0.5f,0.125f,0.25f});
-        setUniform(72, {0.2f,0.3f,0.4f,0.75f});
-        setUniform(84, {0.1f,0.8f}); u[107]=1.0f;
-        setUniform(108, {0.4f,0.3f,0.2f,0.9f}); setUniform(112, {0.8f,0.7f,0.6f});
-        setUniform(116, {0.6f,0.5f,0.4f,4.0f}); setUniform(120, {0.1f,0.02f,0.03f});
-        uint32_t control=0x007a5a5fu; memcpy(u+123,&control,4);
-        for(int i=0;i<4;++i) {
-            float f=float(i)+1.0f;
-            setUniform(124+4*i, {0.2f*f,0.3f,0.8f/f}); setUniform(140+4*i, {0.0f,0.0f,1.0f});
-            setUniform(156+4*i, {0.1f,0.2f,0.3f}); setUniform(172+4*i, {-0.25f,0.0f,0.0f,0.0f});
-            setUniform(188+4*i, {0.02f*f,0.01f,0.02f}); setUniform(204+4*i, {0.05f,0.02f*f,0.03f});
-            setUniform(220+4*i, {0.03f,0.04f,0.02f*f});
-        }
-''')
-        executor = executor.replace('if (!std::isfinite(ref[j]) || !std::isfinite(test[j])) {',
-            'if (std::isnan(ref[j]) && std::isnan(test[j])) continue;\n'
-            'if (ref[j] == test[j]) continue;\n'
-            'if (!std::isfinite(ref[j]) || !std::isfinite(test[j])) {')
-        executor = executor.replace("error > 2e-6f", "error > 2e-6f")
-        executor = executor.replace('printf("FAIL case %d max error %.9f\\n", i, error);', '''
-                size_t worst = 0;
-                for (size_t j = 0; j < ref.size(); ++j)
-                    if (std::fabs(ref[j]-test[j]) > std::fabs(ref[worst]-test[worst])) worst=j;
-                printf("FAIL case %d max error %.9f at %zu (x=%zu y=%zu c=%zu): %.9g != %.9g\\n", i, error,
-                    worst, (worst/4)%32, worst/128, worst%4, ref[worst], test[worst]);''')
-        (tmp / "compare.cpp").write_text(executor)
-        run(args.cxx, "-std=c++17", "-O2", tmp / "compare.cpp", "-lvulkan", "-o", tmp / "compare")
-        run(tmp / "compare", tmp, len(sources) // 2, 0)
+        (tmp / "uniforms.bin").write_bytes(uniforms())
+        run(args.cc, "-O2", ROOT / "libretro/test/vkdepaltest.c", "-lvulkan", "-lm", "-o", tmp / "compare")
+        run(tmp / "compare", tmp, len(sources) // 2, 0, "vertex")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", default="cc")
-    parser.add_argument("--cxx", default="c++")
     parser.add_argument("--glslc", default="glslc")
     parser.add_argument("--spirv-val", default="spirv-val")
     parser.add_argument("--work-dir", help="Keep generated cases for diagnosis")

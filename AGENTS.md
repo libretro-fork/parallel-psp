@@ -164,12 +164,11 @@ for it:
    line is formatted on the stack. `libretro/test/run.sh` runs three demos with `LRTEST_ALLOCS`
    and fails on a single allocation in the second half of each; file I/O the game asks for is
    the exception.
-10. **C89, and less C++ every time.** The core is on its way from C++ to the C89 that MSVC takes
-   (`-std=c89 -pedantic`, declarations first, `/* */` comments). New code is C89, and
-   `Tools/CheckSource.py`, run by `libretro/test/run.sh`, fails on a C++ file that isn't in
-   `Tools/cxx_left.txt`. From the leaves up: a module is converted once nothing it includes is
-   C++, its header works from both languages (`extern "C"`), and its callers are not wrapped but
-   changed. What nothing calls is removed, not converted. A file
+10. **C89.** The core and its tests are the C89 that MSVC takes
+   (`-std=c89 -pedantic`, declarations first, `/* */` comments). Only Basis Universal is C++, with the
+   file that calls it (`GPU/Common/Ktx2.cpp`) and a test of its containers: `Tools/CheckSource.py`, run by
+   `libretro/test/run.sh`, fails on any C++ file that isn't in `Tools/cxx_left.txt`, and on C that isn't C89.
+   What nothing calls is removed. A file
    keeps the copyright notice of the one it was. The C version gives what the C++ gave,
    is not slower, and allocates less: `libretro/test/leaftest.c` holds digests made with both,
    and `libretro/test/expected.sh` what the pspautotests programs print against what a PSP
@@ -185,13 +184,11 @@ for it:
    `libretro/test/fstest.c` the devices of the PSP on directories of the host, `libretro/test/iotest.c` sceIo
    on those, and `libretro/test/nettest.c` sceNetInet and sceHttp against sockets of the host. What blocks on a
    network makes the guest's thread wait (`Core/HLE/NetWaits.h`), never the emulator. A system call module in C includes `Core/HLE/HLEC.h`: the guest's memory
-   (`Core/MemMapC.h`), the log (`LOG_HLE` for `Log::HLE`), save states (`state_section`), the
+   (`Core/MemMapC.h`), the log (`LOG_HLE`), save states (`state_section`), the
    `hleLog*` macros and `HLE_WRAPn`, which take the arguments out of the guest's registers. What
    has a SceUID starts with a `KernelObject` (`Core/HLE/KernelObject.h`), and the threads that
    wait on it are in a `wait_list_t` (`Core/HLE/KernelWait.h`). A call back into the game is a
-   `hleEnqueueCall` (`Core/HLE/HLECalls.h`), with what is to be done after it as a few `u32`. What
-   it needs of a part that is still C++ is a function in a header for both (`Core/CoreTimingC.h`,
-   `Core/HLE/KernelC.h`, `GPU/GPUC.h`), not a copy.
+   `hleEnqueueCall` (`Core/HLE/HLECalls.h`), with what is to be done after it as a few `u32`.
 11. **No clocks.** Nothing asks the host what time it is: ages and budgets count frames or bytes,
    the console's calendar is the frontend's, and statistics count things rather than time them.
    `Common/HostClock.h` is for sockets on a real network only; `Tools/CheckSource.py` has the list
@@ -215,8 +212,8 @@ for it:
 
 After a chunk of work (not after every edit), run both suites:
 
-- C++ unit tests: configure with `-DUNITTEST=ON` and run `build/PPSSPPUnitTest all`. Tests are listed in
-  `availableTests` in `unittest/UnitTest.cpp`; pass names instead of `all` to run a subset.
+- Unit tests: configure with `-DUNITTEST=ON` and run `build/PPSSPPUnitTest all`. Tests are listed in
+  `tests` in `unittest/UnitTest.c`; pass names instead of `all` to run a subset.
 - pspautotests (HLE coverage) - run them **exactly the way CI does**:
 
 ```bash
@@ -252,7 +249,7 @@ took minutes with a Debug build, software rendering and a 300MB log, and about a
 check that a game renders, `--screenshot-save=FILE.png` beats grepping the log. (pspautotests through
 `test.py` are different: they have their own per-test timeouts and use `--graphics=software` like CI.)
 
-New unit tests are added to `availableTests`; large ones go in their own file in `unittest/`, listed in
+New unit tests are added to `tests` in `unittest/UnitTest.c`; large ones go in their own file in `unittest/`, listed in
 `CMakeLists.txt`.
 
 ## Multiplatform considerations
@@ -262,8 +259,7 @@ builds for many platforms through `libretro/Makefile` and `libretro/Makefile.com
 more than the one you're on, and let CI handle the rest.
 
 System_-prefixed wrapper functions implement a platform wrapper for some functionality, and are
-implemented in `libretro/libretro.c`, `headless/Headless.cpp` and `unittest/UnitTest.cpp`. If we
-change one, we need to change them all.
+implemented in `libretro/libretro.c` and `unittest/UnitTest.c`. If we change one, we need to change both.
 
 ## Reverse-engineering the firmware
 
@@ -296,8 +292,6 @@ codebase first - PPSSPP already has implementations of many formats (CSO, LZRC, 
 handlers, PBP, SevenZip, etc.), possibly in several places. Reuse or extend an existing one instead of
 writing a new one (e.g. there is an LZRC decompressor in Core/FileSystems/tlzrc.c).
 
-For string sanitation, we already have SanitizeString in StringUtils.cpp - add new modes if needed.
-
 ## Framedump rendering tests (frametests)
 
 `frametests.py` replays GE frame dumps (`.ppdmp`) through PPSSPPHeadless and compares the output against
@@ -308,12 +302,12 @@ writing BMPs (and when reading BMP references).
 
 ## Adding HLE modules
 
-HLE module implementations live in `Core/HLE/sce<ModuleName>.cpp` / `.h`, as a `const HLEFunction
+HLE module implementations live in `Core/HLE/sce<ModuleName>.c` / `.h`, as a `const HLEFunction
 <name>[]` table registered via `RegisterHLEModule()`. Both the function table and the `Register_*()`
 calls are append-only - see Core Safety Checks above, which is what breaks old savestates silently
 if ignored.
 
-Also: a new `.cpp`/`.c` file has to be added to both build files (the CMake lists and
+Also: a new `.c` file has to be added to both build files (the CMake lists and
 `libretro/Makefile.common`); headers to the CMake lists. Full details and the format-string legend are
 in [docs/HLEModules.md](docs/HLEModules.md).
 

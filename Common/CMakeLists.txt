@@ -69,10 +69,8 @@ add_library(Common STATIC
 	Data/Format/ZIMLoad.h
 	Data/Text/Translate.c
 	Data/Text/Translate.h
-	Data/Text/StringWriter.h
 	Data/Random/MersenneTwister.c
 	Data/Random/MersenneTwister.h
-	Data/Random/Rng.h
 	File/VFS/Asset.h
 	File/VFS/Asset.c
 	File/HostFile.c
@@ -145,14 +143,11 @@ add_library(Common STATIC
 	Thread/ThreadUtil.h
 	Thread/Workers.c
 	BitScan.h
-	BitSet.h
-	Common.h
 	CommonFuncs.h
 	CommonTypes.h
 	ExceptionHandler.c
 	ExceptionHandler.h
 	HostClock.h
-	Log.h
 	Log.c
 	LogOnce.c
 	LogOnce.h

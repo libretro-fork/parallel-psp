@@ -163,6 +163,9 @@ static bool environ_cb(unsigned cmd, void *data)
 static void video_cb(const void *data, unsigned width, unsigned height, size_t pitch)
 {
    static unsigned char pixels[4096 * 4096 * 4];
+   bool lit = false;
+   size_t i;
+
    (void)pitch;
    if (data != RETRO_HW_FRAME_BUFFER_VALID)
    {
@@ -178,8 +181,7 @@ static void video_cb(const void *data, unsigned width, unsigned height, size_t p
    p_glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
    if (glGetError() != GL_NO_ERROR)
       gl_errors++;
-   bool lit = false;
-   for (size_t i = 0; i < (size_t)width * height * 4; i += 4)
+   for (i = 0; i < (size_t)width * height * 4; i += 4)
    {
       if (pixels[i] || pixels[i + 1] || pixels[i + 2])
       {

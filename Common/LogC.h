@@ -95,28 +95,9 @@ void GenericLog(int type, int level, const char *file, int line, const char *fmt
 #endif
 	;
 
-/* An assertion that failed. True to carry on, which it always is. */
-bool HandleAssert(bool is_debug, const char *function, const char *file, int line, const char *expression, const char *format, ...)
-#ifdef __GNUC__
-	__attribute__((format(printf, 6, 7)))
-#endif
-	;
-bool HitAnyAsserts(void);
-void ResetHitAnyAsserts(void);
-
-/* What had happened by then is in its message: these count to 15. */
-enum
-{
-	DEBUG_COUNTER_GAME_BOOT = 1,
-	DEBUG_COUNTER_GAME_SHUTDOWN = 2,
-	DEBUG_COUNTER_CPUCORE_SWITCHES = 3
-};
-void IncrementDebugCounter(int counter);
 #ifdef __cplusplus
 }
 #endif
-
-#ifndef __cplusplus
 
 #define LOG_TYPE_ENUM(name) LOG_##name,
 enum LogType {
@@ -136,5 +117,3 @@ enum LogType {
 #define INFO_LOG(t, ...)    GENERIC_LOG(t, INFO_LEVEL,    __VA_ARGS__)
 #define DEBUG_LOG(t, ...)   GENERIC_LOG(t, DEBUG_LEVEL,   __VA_ARGS__)
 #define VERBOSE_LOG(t, ...) GENERIC_LOG(t, VERBOSE_LEVEL, __VA_ARGS__)
-
-#endif

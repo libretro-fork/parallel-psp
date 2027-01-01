@@ -638,18 +638,22 @@ static bool load_infra(const char *json, const char *game)
 
 static void test_infra(void)
 {
-	static const char json[] =
+	static const char first[] =
 		"{ \"comment\": [ { \"dns\": \"no\" }, 3, null ],"
 		"  \"default\": { \"dns\": \"1.1.1.1\", \"revival_credits\": { \"group\": \"x\", \"url\": \"y\" } },"
 		"  \"games\": ["
 		"    { \"name\": \"None\", \"dns\": \"9.9.9.9\" },"
 		"    { \"name\": \"One\", \"dns\": \"2.2.2.2\", \"score\": 4, \"domains\": { \"a.b\": \"3.3.3.3\", \"c.d\": \"4.4.4.4\" },"
-		"      \"comment\": { \"en_US\": \"dns\" }, \"connect_adhoc_for_grouping\": true, \"known_working_ids\": [ \"ULUS00000\", \"ULUS00001\" ] },"
+		"      \"comment\": { \"en_US\": \"dns\" }, \"connect_adhoc_for_grouping\": true, \"known_working_ids\": [ \"ULUS00000\", \"ULUS00001\" ] },";
+	static const char second[] =
 		"    { \"name\": \"Two\", \"other_ids\": [ \"ULUS00002\" ], \"dyn_dns\": \"localhost\", \"domains\": { \"a.b\": \"5.5.5.5\" } },"
 		"    { \"name\": \"Three\", \"not_working_ids\": [ \"ULUS00001\", \"ULUS00003\" ], \"dns\": \"6.6.6.6\" } ] }";
+	char json[sizeof(first) + sizeof(second)];
 	u64 before;
 	bool ready = false;
 
+	strcpy(json, first);
+	strcat(json, second);
 	CHECK(load_infra(json, "ULUS00001"));
 	CHECK(infra_gives("a.b", "3.3.3.3", "2.2.2.2") && infra_gives("c.d", "4.4.4.4", "2.2.2.2") && infra_gives("a", "a", "2.2.2.2"));
 	CHECK(infra_dns_grouping());
@@ -661,7 +665,7 @@ static void test_infra(void)
 	CHECK(load_infra(json, "ULUS0000"));
 	CHECK(infra_gives("a.b", "a.b", "1.1.1.1"));
 	/* Not all of it, or not what it has to be */
-	CHECK(!infra_dns_load(json, sizeof(json) - 20, "ULUS00001"));
+	CHECK(!infra_dns_load(json, strlen(json) - 19, "ULUS00001"));
 	CHECK(infra_gives("a.b", "a.b", FIRST_SERVER));
 	CHECK(!load_infra("", "ULUS00001"));
 	CHECK(!load_infra("[]", "ULUS00001"));

@@ -37,7 +37,6 @@ static int failures;
 
 void GenericLog(int type, int level, const char *file, int line, const char *fmt, ...) { (void)type; (void)level; (void)file; (void)line; (void)fmt; }
 bool should_log_n_times(const char *identifier, int n) { (void)identifier; (void)n; return false; }
-void IncrementDebugCounter(int counter) { (void)counter; }
 
 retro_atomic_int_t coreState;
 bool g_RemasterMode;

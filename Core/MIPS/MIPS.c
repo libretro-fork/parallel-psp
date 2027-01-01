@@ -298,7 +298,6 @@ void mips_set_core(int core)
 {
 	if (core == cpu_core)
 		return;
-	IncrementDebugCounter(DEBUG_COUNTER_CPUCORE_SWITCHES);
 	/* Get rid of the old JIT first, before switching. */
 	jit_destroy();
 	cpu_core = core;

@@ -19,11 +19,7 @@
 
 #include <boolean.h>
 
-#ifdef __cplusplus
-#include "Common/Log.h"
-#else
 #include "Common/LogC.h"
-#endif
 
 /* The name of a message, n, is only compared by address: one a place is enough. */
 #define DEBUG_LOG_ONCE(n, t, ...)  do { if (should_log_n_times(#n, 1)) { DEBUG_LOG(t, __VA_ARGS__); } } while (0)

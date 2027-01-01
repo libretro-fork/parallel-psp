@@ -18,33 +18,25 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIST = "Tools/cxx_left.txt"
-DIRS = ("Common", "Core", "GPU", "ext", "libretro")
-SKIP = ("libretro/libretro-common", "libretro/test", "ext/vulkan", "ext/glext")
+DIRS = ("Common", "Core", "GPU", "ext", "libretro", "unittest")
+SKIP = ("libretro/libretro-common", "ext/vulkan", "ext/glext")
 
 # C from elsewhere, and what needs a platform's own headers to compile.
 NOT_C89 = ("ext/libkirk/", "ext/sfmt19937/", "ext/aemu_postoffice_client/",
-           "Common/GPU/OpenGL/gl3stub.c", "Common/GPU/D3D12/psp_d3d12.c")
+           "Common/GPU/OpenGL/gl3stub.c", "Common/GPU/D3D12/psp_d3d12.c", "libretro/test/psp/", "libretro/test/linktest.c")
 
 # How long a socket on a real network has been silent, where the calendar starts
 # when the frontend has none, and the seed of the MAC address a new console gets. Nothing else asks the host what time it is.
 CLOCKS_ALLOWED = ("Common/HostClock.h", "Common/Net/NetWait.c", "Core/Config.c",
                   "Core/HLE/proAdhoc.c", "Core/HLE/AdhocServer.c",
                   "Core/HLE/AdhocSockets.c", "Core/HLE/sceRtc.c")
+# These wait for what they test, and say how long it took.
+TESTS = ("libretro/test/", "unittest/")
 CLOCKS = re.compile(r"\b(time\s*\(\s*(?:NULL|nullptr|0|&\w+)\s*\)|gettimeofday|clock_gettime|clock\s*\(\s*\)"
                     r"|QueryPerformanceCounter|GetTickCount(?:64)?|GetSystemTime\w*|GetLocalTime|timeGetTime"
                     r"|steady_clock|system_clock|high_resolution_clock|cpu_features_get_time_usec"
                     r"|HOST_CLOCK_\w+|mach_absolute_time|usleep|nanosleep|retro_sleep|Sleep\s*\(|sleep_for)")
 BLANK = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"', re.S)
-
-# What in std:: is in which header, as far as it has gone wrong or is likely to.
-STD = [(h, re.compile(r"\bstd::(?:%s)\b" % n)) for h, n in (
-    ("algorithm", r"find_if|find_if_not|sort|stable_sort|partial_sort|nth_element|any_of|all_of|none_of|count_if|remove_if"
-                  r"|remove|reverse|unique|copy_if|transform|lower_bound|upper_bound|binary_search|for_each|replace|rotate"
-                  r"|max_element|min_element|minmax|clamp|find(?=\s*\()"),
-    ("functional", r"function|bind|hash"), ("memory", r"unique_ptr|shared_ptr|weak_ptr|make_unique|make_shared"),
-    ("limits", r"numeric_limits"), ("vector", r"vector"), ("map", r"map|multimap"), ("set", r"set|multiset"),
-    ("unordered_map", r"unordered_map"), ("unordered_set", r"unordered_set"), ("deque", r"deque"), ("list", r"list"),
-    ("array", r"array"), ("atomic", r"atomic"), ("string", r"string|to_string"), ("string_view", r"string_view"))]
 
 FLAGS = ["-fsyntax-only", "-std=c89", "-ansi", "-pedantic", "-Werror=pedantic",
          "-Werror=declaration-after-statement", "-Wno-long-long", "-Wno-variadic-macros",
@@ -57,7 +49,7 @@ CPU_FILES = ((re.compile(r"(Core/MIPS/ARM64/|GPU/Common/VertexDecoderArm64\.c)")
               "riscv64-linux-gnu-gcc", []),
              (re.compile(r"(Common/LoongArch64Emitter\.c|Core/MIPS/LoongArch64/|GPU/Common/VertexDecoderLoongArch64\.c)"),
               ("loongarch64-linux-gnu-gcc", "loongarch64-linux-gnu-gcc-14"), []),
-             (re.compile(r"(GPU/D3D11/|GPU/Directx9/|Common/GPU/D3D9/D3D(9StateCache|CompilerLoader)\.c|Common/GPU/D3D\d+/thin3d_|libretro/LibretroD3D\d+Context)"), "x86_64-w64-mingw32-gcc", []))
+             (re.compile(r"(GPU/D3D11/|GPU/Directx9/|Common/GPU/D3D9/D3D(9StateCache|CompilerLoader)\.c|Common/GPU/D3D\d+/thin3d_|libretro/LibretroD3D\d+Context|libretro/test/(lrd3d|readback|dxstate|d3d9sm2))"), "x86_64-w64-mingw32-gcc", []))
 INCLUDES = ["-I.", "-ICommon", "-Iext", "-Ilibretro", "-Ilibretro/libretro-common/include"]
 
 
@@ -138,7 +130,7 @@ def check_c89_with(files, vulkan):
 def check_clocks(files):
     bad = False
     for f in files:
-        if not f.endswith((".c", ".cpp", ".h", ".mm", ".m", ".inc")) or f in CLOCKS_ALLOWED:
+        if not f.endswith((".c", ".cpp", ".h", ".mm", ".m", ".inc")) or f in CLOCKS_ALLOWED or f.startswith(TESTS):
             continue
         with open(f, encoding="utf-8", errors="replace") as h:
             text = BLANK.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), h.read())
@@ -148,49 +140,16 @@ def check_clocks(files):
     return bad
 
 
-def check_includes(files):
-    """Which standard headers bring in others differs from one compiler to the next: a file has the
-    ones it needs, itself or in one of this tree's headers."""
-    known = {}
-
-    def headers(f):
-        if f not in known:
-            known[f] = found = set()
-            with open(f, encoding="utf-8", errors="replace") as h:
-                text = h.read()
-            for kind, name in re.findall(r'^[ \t]*#[ \t]*include[ \t]*([<"])([^>"]+)[>"]', text, re.M):
-                paths = [os.path.normpath(os.path.join(d, name)) for d in (os.path.dirname(f), ".", "Common", "ext", "libretro")]
-                path = next((p for p in paths if os.path.isfile(p)), None) if kind == '"' else None
-                found.add(name)
-                if path:
-                    found |= headers(path)
-        return known[f]
-
-    bad = False
-    for f in files:
-        if not f.endswith((".cpp", ".h", ".mm")) or f.startswith("ext/"):
-            continue
-        with open(f, encoding="utf-8", errors="replace") as h:
-            text = BLANK.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), h.read())
-        for header, names in STD:
-            m = names.search(text)
-            if m and header not in headers(f):
-                print("%s:%d: %s needs #include <%s>" % (f, text.count("\n", 0, m.start()) + 1, m.group(0).strip(), header))
-                bad = True
-    return bad
-
-
 def main():
     os.chdir(ROOT)
     files = sources()
     bad = check_cxx(files, "--update" in sys.argv[1:])
     bad = check_c89(files) or bad
     bad = check_clocks(files) or bad
-    bad = check_includes(files) or bad
     if bad:
         print("FAIL: see above")
         return 1
-    print("New code is C89, nothing reads the host's clock but sockets, and all have their includes.")
+    print("The code is C89, and nothing reads the host's clock but sockets.")
     return 0
 
 

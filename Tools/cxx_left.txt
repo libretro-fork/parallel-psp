@@ -1,3 +1,4 @@
 # C++ that is still to become C89. Tools/CheckSource.py --update takes files out.
 GPU/Common/Ktx2.cpp
 ext/basis_universal/basisu_transcoder.cpp
+unittest/TestBasisVector.cpp

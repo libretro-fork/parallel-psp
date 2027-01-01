@@ -60,8 +60,7 @@ void main() {
             shader.write_text(program)
             run("glslc", "--target-env=vulkan1.0", "-O0", shader, "-o", shader.with_suffix(".spv"))
             run("spirv-val", "--target-env", "vulkan1.0", shader.with_suffix(".spv"))
-        (tmp / "compare.cpp").write_text((ROOT / "libretro/test/vkdepaltest.cpp").read_text())
-        run("c++", "-std=c++17", "-O2", tmp / "compare.cpp", "-lvulkan", "-o", tmp / "compare")
+        run("cc", "-O2", ROOT / "libretro/test/vkdepaltest.c", "-lvulkan", "-lm", "-o", tmp / "compare")
         run(tmp / "compare", tmp, 1, 0)
 
 

@@ -548,6 +548,9 @@ test/%: test/%.o $(TEST_OBJECTS)
 test/glrendertest: test/glrendertest.o $(TEST_OBJECTS)
 	$(LD) $(LINKOUT)$@ $< $(TEST_OBJECTS) $(TEST_LDFLAGS) $(GL_LIB) -lEGL
 
+test/readbacktest: test/readbacktest.o $(TEST_OBJECTS)
+	$(LD) $(LINKOUT)$@ $< $(TEST_OBJECTS) $(TEST_LDFLAGS) $(GL_LIB) -ld3d11 -ld3d9
+
 test/videomemtest: test/videomemtest.o ../unittest/TestVideoMemoryHost.o $(TEST_OBJECTS)
 	$(LD) $(LINKOUT)$@ $< ../unittest/TestVideoMemoryHost.o $(TEST_OBJECTS) $(TEST_LDFLAGS) $(GL_LIB)
 
@@ -619,7 +622,7 @@ DISC_SOURCES = ../Common/File/PositionalFile.c ../Common/Data/Encoding/Inflate.c
 	../Core/FileLoaders/RamCachingFileLoader.c ../Core/FileLoaders/ZipFileLoader.c \
 	../Core/FileSystems/BlockDevices.c ../Core/FileSystems/IsoImage.c ../Core/FileSystems/tlzrc.c \
 	../Core/Loaders.c $(wildcard ../ext/libkirk/*.c) \
-	$(filter-out %/glsym_gl.c %/glsym_es2.c %/rglgen.c,$(filter $(LIBRETROCOMMONDIR)/%.c,$(SOURCES_C)))
+	$(filter-out %/glsym_gl.c %/glsym_es2.c %/rglgen.c %/vulkan_symbol_wrapper.c,$(filter $(LIBRETROCOMMONDIR)/%.c,$(SOURCES_C)))
 test/disctest: test/disctest.c $(DISC_SOURCES)
 	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lpthread -lm -ldl
 
@@ -642,27 +645,27 @@ test/moduletest: test/moduletest.c test/statestub.h ../Core/HLE/sceKernelModule.
 	../Common/Data/Encoding/Inflate.c ../Common/Data/Format/IniRead.c ../Common/File/HostFile.c ../Core/ELF/ElfReader.c \
 	../Core/ELF/PrxDecrypter.c ../Core/HLE/KernelObject.c ../Core/HLE/Plugins.c ../Core/HLE/UidList.c \
 	../Core/Util/BlockAllocator.c ../Core/Util/KL4E.c $(wildcard ../ext/libkirk/*.c) \
-	$(filter-out %/glsym_gl.c %/glsym_es2.c %/rglgen.c,$(filter $(LIBRETROCOMMONDIR)/%.c,$(SOURCES_C)))
+	$(filter-out %/glsym_gl.c %/glsym_es2.c %/rglgen.c %/vulkan_symbol_wrapper.c,$(filter $(LIBRETROCOMMONDIR)/%.c,$(SOURCES_C)))
 	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -ffunction-sections -fdata-sections -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -Wl,--gc-sections -lpthread -lm -ldl
 
 # Events, cheats, fonts, functions that are replaced and the GE's system calls.
 test/coretest: test/coretest.c test/statestub.h ../Core/CoreTiming.c ../Core/CwCheat.c ../Core/Font/PGF.c \
 	../Core/HLE/ReplaceTables.c ../Core/HLE/UidList.c ../Core/HLE/sceGe.c ../Core/MIPS/MIPSAnalyst.c \
 	../Common/Data/Hash/CityHash64.c ../Common/File/HostFile.c \
-	$(filter-out %/glsym_gl.c %/glsym_es2.c %/rglgen.c,$(filter $(LIBRETROCOMMONDIR)/%.c,$(SOURCES_C)))
+	$(filter-out %/glsym_gl.c %/glsym_es2.c %/rglgen.c %/vulkan_symbol_wrapper.c,$(filter $(LIBRETROCOMMONDIR)/%.c,$(SOURCES_C)))
 	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -ffunction-sections -fdata-sections -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -Wl,--gc-sections -lpthread -lm -ldl
 
 # The options, compat.ini, the languages and the log.
 test/settingstest: test/settingstest.c ../Common/Data/Format/IniRead.c ../Common/Data/Text/Translate.c \
 	../Common/ExceptionHandler.c ../Common/File/HostFile.c ../Common/File/VFS/Asset.c ../Common/Log.c ../Common/System/OSD.c \
 	../Core/CompatFlags.c ../Core/Config.c ../Core/Util/Path.c ../GPU/Common/TextureShaderInfo.c \
-	$(filter-out %/glsym_gl.c %/glsym_es2.c %/rglgen.c,$(filter $(LIBRETROCOMMONDIR)/%.c,$(SOURCES_C)))
+	$(filter-out %/glsym_gl.c %/glsym_es2.c %/rglgen.c %/vulkan_symbol_wrapper.c,$(filter $(LIBRETROCOMMONDIR)/%.c,$(SOURCES_C)))
 	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -ffunction-sections -fdata-sections -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -Wl,--gc-sections -lpthread -lm -ldl
 
 # The firmware from a disc's updater.
 test/updatertest: test/updatertest.c ../Core/Util/Updater.c ../Common/Data/Encoding/Inflate.c ../Common/Data/Format/IniRead.c \
 	../Common/Data/Text/Translate.c ../Common/File/HostFile.c ../Common/File/VFS/Asset.c ../Common/Log.c ../Core/ELF/ParamSFO.c ../Core/Util/Path.c \
-	$(filter-out %/glsym_gl.c %/glsym_es2.c %/rglgen.c,$(filter $(LIBRETROCOMMONDIR)/%.c,$(SOURCES_C)))
+	$(filter-out %/glsym_gl.c %/glsym_es2.c %/rglgen.c %/vulkan_symbol_wrapper.c,$(filter $(LIBRETROCOMMONDIR)/%.c,$(SOURCES_C)))
 	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -ffunction-sections -fdata-sections -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter-out ../Core/Util/Updater.c,$(filter %.c,$^)) -Wl,--gc-sections -lpthread -lm -ldl
 
 # The interpreter, the CPU's part of save states and the guest's memory.
@@ -741,7 +744,7 @@ test/audiotest: test/audiotest.c test/statestub.h ../Core/HW/AudioDecoder.c ../C
 test/nettest: test/nettest.c ../Core/HLE/sceNetInet.c ../Core/HLE/sceHttp.c ../Core/HLE/sceNetResolver.c \
 	../Core/HLE/sceNet.c ../Core/HLE/sceNp.c ../Core/HLE/InfraDNS.c ../Core/HLE/GameMode.c ../Core/HLE/AdhocServer.c ../Core/HLE/proAdhoc.c ../Core/HLE/NetAdhocCommon.c ../Common/Data/Format/JsonRead.c ../Core/HLE/NetInetConstants.c ../Core/HLE/NetWaits.c ../Core/Util/BlockAllocator.c \
 	../Common/Net/WebRequest.c ../Common/Net/NetWait.c ../Common/Net/Resolve.c \
-	$(filter-out %/glsym_gl.c %/glsym_es2.c %/rglgen.c,$(filter $(LIBRETROCOMMONDIR)/%.c,$(SOURCES_C)))
+	$(filter-out %/glsym_gl.c %/glsym_es2.c %/rglgen.c %/vulkan_symbol_wrapper.c,$(filter $(LIBRETROCOMMONDIR)/%.c,$(SOURCES_C)))
 	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lpthread -lm $(if $(filter win%,$(platform)),-lws2_32,-ldl)
 
 # The guest's memory and its mirrors.
@@ -767,14 +770,14 @@ $(CLEAN_OBJECT_TARGETS): %.clean:
 	@rm -f $* $*.d $*.deps.json
 
 clean: $(CLEAN_OBJECT_TARGETS)
-	rm -f $(TARGET) test/dxstatetest test/dxstatetest.exe test/dxstatetest.o ../unittest/TestVideoMemoryHost.o ../unittest/TestVulkanVideoSurface.o $(CURVE_ASAN_OBJECTS) $(addsuffix .d,$(CURVE_ASAN_OBJECTS)) ../unittest/*.o.d test/*.o test/*.o.d test/*.o.deps.json test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/simdtest test/softjitabitest test/texdecodetest test/texcachetest test/drawenginetest test/gpulisttest test/keymaptest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/glrendertest test/videomemtest test/vkvideotest test/vkheaptest test/vkpushtest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/jittest test/jittest32 test/vertextest test/drawtest test/armemittest test/riscvemittest test/loongarch64emittest test/arm64emittest test/riscvemittest test/loongarch64emittest test/settingstest test/updatertest test/coretest test/vk_negotiate
+	rm -f $(TARGET) test/dxstatetest test/dxstatetest.exe test/dxstatetest.o test/readbacktest test/readbacktest.exe test/readbacktest.o ../unittest/TestVideoMemoryHost.o ../unittest/TestVulkanVideoSurface.o $(CURVE_ASAN_OBJECTS) $(addsuffix .d,$(CURVE_ASAN_OBJECTS)) ../unittest/*.o.d test/*.o test/*.o.d test/*.o.deps.json test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/simdtest test/softjitabitest test/texdecodetest test/texcachetest test/drawenginetest test/gpulisttest test/keymaptest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/glrendertest test/videomemtest test/vkvideotest test/vkheaptest test/vkpushtest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/jittest test/jittest32 test/vertextest test/drawtest test/armemittest test/riscvemittest test/loongarch64emittest test/arm64emittest test/riscvemittest test/loongarch64emittest test/settingstest test/updatertest test/coretest test/vk_negotiate
 
 .PHONY: clean test-tools
 
 # The tests' own objects outside the core's: unittest/ and the sanitized curve objects too, or a
 # header change leaves them built against the old layout.
 # An object made when its source was still C++ is made again from the C one.
-STALE_OBJECTS := $(patsubst %.d,%,$(shell grep -l '\.cpp:\{0,1\}\( \|$$\)' /dev/null $(wildcard $(patsubst %.c,%.o.d,$(SOURCES_C))) 2>/dev/null))
+STALE_OBJECTS := $(patsubst %.d,%,$(shell grep -l '\.cpp:\{0,1\}\( \|$$\)' /dev/null $(wildcard $(patsubst %.c,%.o.d,$(SOURCES_C)) test/*.o.d ../unittest/*.o.d) 2>/dev/null))
 ifneq ($(STALE_OBJECTS),)
 $(shell rm -f $(STALE_OBJECTS) $(addsuffix .d,$(STALE_OBJECTS)))
 endif

@@ -412,7 +412,6 @@ bool psp_boot_start(void)
 		return fail("There is a game already.");
 	}
 
-	IncrementDebugCounter(DEBUG_COUNTER_GAME_BOOT);
 	boot_error[0] = '\0';
 	set_boot_state(BOOT_BOOTING);
 	INFO_LOG(LOG_Loader, "Starting loader thread...");
@@ -479,7 +478,6 @@ void psp_shutdown(void)
 	sfo_clear(&game_sfo);
 	currentMIPS = NULL;
 	set_boot_state(BOOT_OFF);
-	IncrementDebugCounter(DEBUG_COUNTER_GAME_SHUTDOWN);
 }
 
 void psp_run_frame(void)

@@ -21,6 +21,7 @@ import concurrent.futures
 import importlib.util
 from pathlib import Path
 import re
+import struct
 import sys
 import tempfile
 
@@ -159,43 +160,28 @@ void main() {
 '''
 
 
-def executor_source():
-    code=(ROOT/"libretro/test/vkdepaltest.cpp").read_text()
-    code=code.replace("MakeBuffer(64, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)","MakeBuffer(432, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)")
-    code=code.replace("bi0{ubo.handle, 0, 64}","bi0{ubo.handle, 0, 432}")
-    code=code.replace("memcpy(ubo.mapped, uniforms, sizeof(uniforms));",r'''
-        float *u=(float *)ubo.mapped;
-        memset(u,0,432);
-        u[66]=2000.0f;u[67]=61000.0f;
-        u[80]=linear ? 1.0f : 0.0f;u[81]=linear ? 2.0f : 1.0f;
-        u[88]=0.1f;u[89]=0.2f;u[90]=0.3f;
-        u[92]=0.3f;u[93]=0.4f;u[94]=0.5f;
-        u[96]=1.0f;u[97]=1.0f;u[98]=0.5f/32.0f;u[99]=0.5f/32.0f;
-        u[100]=0.2f;u[101]=0.3f;u[102]=0.4f;u[103]=0.25f;
-        u[104]=0.6f;u[105]=0.5f;u[106]=0.4f;
-        uint32_t depal=255u|(linear ? 0x80000000u : 0u),mask=0xf0f0f0f0u,ref=0x60504030u,write=0xff0ff0ffu;
-        memcpy(u+77,&depal,4);memcpy(u+78,&write,4);memcpy(u+91,&ref,4);memcpy(u+95,&mask,4);
-''')
-    code=code.replace("Image source = MakeImage(32, 32, true)","Image source = MakeImage(32, 32, false)")
-    code=code.replace("begin();\n\t\tImage *images[]",r'''
-        VkImageView arrayView;
-        VkImageViewCreateInfo extra{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-        extra.image=source.handle;extra.viewType=VK_IMAGE_VIEW_TYPE_2D_ARRAY;extra.format=VK_FORMAT_R32G32B32A32_SFLOAT;
-        extra.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
-        VK(vkCreateImageView(device,&extra,nullptr,&arrayView));
-        begin();
-        Image *images[]''')
-    code=code.replace("bindings[4]", "bindings[5]").replace("lc.bindingCount = 4", "lc.bindingCount = 5")
-    code=code.replace("{3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}};",
-        "{3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},\n"
-        "{4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}};")
-    code=code.replace("VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2", "VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3")
-    code=code.replace("writes[4]", "writes[5]").replace("for (int i = 0; i < 4; i++) {\n\t\t\twrites", "for (int i = 0; i < 5; i++) {\n\t\t\twrites")
-    code=code.replace("vkUpdateDescriptorSets(device, 4, writes, 0, nullptr);",
-        "VkDescriptorImageInfo ii4{sampler,arrayView,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};\n"
-        "writes[4].pImageInfo=&ii4;\n vkUpdateDescriptorSets(device, 5, writes, 0, nullptr);")
-    code=code.replace("vkDestroySampler(device, sampler, nullptr);", "vkDestroyImageView(device,arrayView,nullptr);\n vkDestroySampler(device, sampler, nullptr);")
-    return code
+def write_uniforms(folder, linear, depal_shape, depal=255):
+    """What the shaders read at binding 0."""
+    u = bytearray(432)
+
+    def put(offset, *values):
+        struct.pack_into("<%df" % len(values), u, offset * 4, *values)
+
+    put(66, 2000.0, 61000.0)
+    put(80, *depal_shape)
+    put(88, 0.1, 0.2, 0.3)
+    put(92, 0.3, 0.4, 0.5)
+    put(96, 1.0, 1.0, 0.5 / 32.0, 0.5 / 32.0)
+    put(100, 0.2, 0.3, 0.4, 0.25)
+    put(104, 0.6, 0.5, 0.4)
+    for offset, value in ((77, depal | (0x80000000 if linear else 0)), (78, 0xff0ff0ff), (91, 0x60504030), (95, 0xf0f0f0f0)):
+        struct.pack_into("<I", u, offset * 4, value)
+    (folder/"uniforms.bin").write_bytes(u)
+
+
+def write_pixels(folder, values):
+    """The source, in bytes of a channel."""
+    (folder/"pixels.bin").write_bytes(struct.pack("<4096f", *(v/255.0 for v in values)))
 
 
 def main(args):
@@ -210,9 +196,10 @@ def main(args):
             run(args.spirv_val,"--target-env","vulkan1.0",source.with_suffix(".spv"))
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as workers:
             list(workers.map(compile_case,sources))
-        (tmp/"compare.cpp").write_text(executor_source())
-        run(args.cxx,"-std=c++17","-O2",tmp/"compare.cpp","-lvulkan","-o",tmp/"compare")
-        for linear in (0,1): run(tmp/"compare",tmp,len(sources)//2,linear)
+        run(args.cc,"-O2",ROOT/"libretro/test/vkdepaltest.c","-lvulkan","-lm","-o",tmp/"compare")
+        for linear in (0,1):
+            write_uniforms(tmp,linear,(1.0,2.0) if linear else (0.0,1.0))
+            run(tmp/"compare",tmp,len(sources)//2,linear,"fragment")
         # An independent byte oracle catches a shared generator mistake that
         # legacy/new comparisons alone cannot detect. Every byte must address
         # its own palette entry, including 1 and 255.
@@ -231,11 +218,9 @@ void main() {
 ''')
         for mode in ("ref","new"):
             run(args.glslc,"--target-env=vulkan1.0","-O0",oracle/("case_0_"+mode+".comp"),"-o",oracle/("case_0_"+mode+".spv"))
-        executor=executor_source().replace("pixels[i] = (random >> 16) / 65535.0f;", "pixels[i] = float(i & 255) / 255.0f;")
-        executor=re.sub(r"\s*if \(i % 4 == 3 && \(i / 4\) % 5 == 0\)\s*pixels\[i\] = 1.0f;", "",executor)
-        (oracle/"compare.cpp").write_text(executor)
-        run(args.cxx,"-std=c++17","-O2",oracle/"compare.cpp","-lvulkan","-o",oracle/"compare")
-        run(oracle/"compare",oracle,1,0)
+        write_uniforms(oracle,0,(0.0,1.0))
+        write_pixels(oracle,(i&255 for i in range(4096)))
+        run(tmp/"compare",oracle,1,0,"fragment")
 
 
         # A mapped first index can equal the three raw neighbor indices even
@@ -261,19 +246,14 @@ void main() {
                 path=oracle/("case_%d_%s.comp"%(index,label));path.write_text(source)
                 run(args.glslc,"--target-env=vulkan1.0","-O0",path,"-o",path.with_suffix(".spv"))
                 run(args.spirv_val,"--target-env","vulkan1.0",path.with_suffix(".spv"))
-        executor=executor_source().replace("pixels[i] = (random >> 16) / 65535.0f;", "pixels[i] = float(i / 4 == 0 ? 4 : 2) / 255.0f;")
-        executor=re.sub(r"\s*if \(i % 4 == 3 && \(i / 4\) % 5 == 0\)\s*pixels\[i\] = 1.0f;", "",executor)
-        executor=executor.replace("u[80]=linear ? 1.0f : 0.0f;u[81]=linear ? 2.0f : 1.0f;", "u[80]=0.0f;u[81]=1.0f;")
-        executor=executor.replace("255u|(linear ? 0x80000000u : 0u)", "255u|0x100u|0x80000000u")
-        (oracle/"compare.cpp").write_text(executor)
-        run(args.cxx,"-std=c++17","-O2",oracle/"compare.cpp","-lvulkan","-o",oracle/"compare")
-        run(oracle/"compare",oracle,2,0)
+        write_uniforms(oracle,1,(0.0,1.0),255|0x100)
+        write_pixels(oracle,(4 if i<4 else 2 for i in range(4096)))
+        run(tmp/"compare",oracle,2,0,"fragment")
 
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc",default="cc")
-    parser.add_argument("--cxx",default="c++")
     parser.add_argument("--glslc",default="glslc")
     parser.add_argument("--spirv-val",default="spirv-val")
     main(parser.parse_args())

@@ -506,6 +506,22 @@ static void *load_file(const char *path, size_t *size)
    return buf;
 }
 
+/* Where the address of the core's function is */
+static void *core_function(void *core, const char *name)
+{
+   static void *functions[16];
+   static int count;
+   void **function = &functions[count++ & 15];
+
+   *function = dlsym(core, name);
+   if (!*function)
+   {
+      fprintf(stderr, "no %s in the core\n", name);
+      exit(1);
+   }
+   return function;
+}
+
 typedef void (*set_env_t)(retro_environment_t);
 typedef void (*set_video_t)(retro_video_refresh_t);
 typedef void (*set_audio_t)(retro_audio_sample_t);
@@ -514,7 +530,7 @@ typedef void (*set_poll_t)(retro_input_poll_t);
 typedef void (*set_state_t)(retro_input_state_t);
 typedef void (*init_t)(void);
 typedef bool (*load_game_t)(const struct retro_game_info*);
-#define CORE_FN(type, name) type name = (type)dlsym(core, #name)
+#define CORE_FN(type, name) type name = *(type *)core_function(core, #name)
 
 int main(int argc, char **argv)
 {
@@ -607,7 +623,7 @@ int main(int argc, char **argv)
       fprintf(stderr, "vk_negotiate: no Vulkan loader\n");
       return finish(2);
    }
-   gipa = (PFN_vkGetInstanceProcAddr)dlsym(vk, "vkGetInstanceProcAddr");
+   gipa = *(PFN_vkGetInstanceProcAddr *)core_function(vk, "vkGetInstanceProcAddr");
    p_vkCreateInstance = (PFN_vkCreateInstance)gipa(VK_NULL_HANDLE, "vkCreateInstance");
    p_vkEnumerateInstanceLayerProperties = (PFN_vkEnumerateInstanceLayerProperties)
       gipa(VK_NULL_HANDLE, "vkEnumerateInstanceLayerProperties");
@@ -734,7 +750,7 @@ int main(int argc, char **argv)
    if (getenv("VKN_FRAMES"))
    {
       typedef void (*run_t)(void);
-      run_t run = (run_t)dlsym(core, "retro_run");
+      run_t run = *(run_t *)core_function(core, "retro_run");
       const int frames = atoi(getenv("VKN_FRAMES"));
       const char *on_held = getenv("VKN_ON_HELD");
       VkCommandPoolCreateInfo pci;
@@ -791,7 +807,7 @@ int main(int argc, char **argv)
          /* Asked before context_reset, as a frontend does: the core sizes
           * its output from it. */
          typedef void (*av_info_t)(struct retro_system_av_info *);
-         av_info_t av_info = (av_info_t)dlsym(core, "retro_get_system_av_info");
+         av_info_t av_info = *(av_info_t *)core_function(core, "retro_get_system_av_info");
          struct retro_system_av_info av;
          memset(&av, 0, sizeof(av));
          if (av_info)
@@ -831,9 +847,9 @@ int main(int argc, char **argv)
                typedef size_t (*size_t_fn)(void);
                typedef bool (*save_t)(void *, size_t);
                typedef bool (*load_t)(const void *, size_t);
-               size_t_fn state_size = (size_t_fn)dlsym(core, "retro_serialize_size");
-               save_t save = (save_t)dlsym(core, "retro_serialize");
-               load_t load = (load_t)dlsym(core, "retro_unserialize");
+               size_t_fn state_size = *(size_t_fn *)core_function(core, "retro_serialize_size");
+               save_t save = *(save_t *)core_function(core, "retro_serialize");
+               load_t load = *(load_t *)core_function(core, "retro_unserialize");
                size_t size = state_size();
                void *state = malloc(size);
                if (!state || !save(state, size) || !load(state, size))
@@ -846,7 +862,7 @@ int main(int argc, char **argv)
             else
             {
                typedef void (*reset_t)(void);
-               ((reset_t)dlsym(core, "retro_reset"))();
+               (*(reset_t *)core_function(core, "retro_reset"))();
             }
             printf("vk_negotiate: %s with a frame open\n", on_held);
             on_held = NULL;

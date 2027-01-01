@@ -524,37 +524,29 @@ set(NativeAssets
 
 if(UNITTEST)
 	add_executable(PPSSPPUnitTest
-		unittest/UnitTest.cpp
-		unittest/StringUtils.cpp
-		unittest/TestShaderGenerators.cpp
-		unittest/TestBuiltinVulkanShaders.cpp
-		unittest/TestGPUReadback.cpp
-		unittest/TestTemporalUpscaler.cpp
-		unittest/TestIndexGenerator.cpp
-		unittest/TestD3D12ShaderBank.cpp
+		unittest/TestBasisVector.cpp
+		unittest/TestBuiltinVulkanShaders.c
+		unittest/TestD3D12ShaderBank.c
+		unittest/TestGEMath.c
+		unittest/TestIndexGenerator.c
+		unittest/TestJit.c
+		unittest/TestKtx2Transcode.c
+		unittest/TestLzrc.c
+		unittest/TestMpegCsc.c
+		unittest/TestNetWait.c
+		unittest/TestShaderGenerators.c
+		unittest/TestSoftwareGPUJit.c
+		unittest/TestSplineTessellation.c
+		unittest/TestTemporalUpscaler.c
+		unittest/TestTextureReplacer.c
+		unittest/TestThreadManager.c
+		unittest/TestVideoDecode.c
+		unittest/TestVideoMemory.c
+		unittest/TestVideoMemoryHost.c
+		unittest/TestX64Emitter.c
+		unittest/TestZipSlip.c
+		unittest/UnitTest.c
 		Common/GPU/D3D12/D3D12ShaderBank.c
-		unittest/TestVideoMemoryHost.cpp
-		unittest/TestVideoMemory.cpp
-		unittest/TestVideoDecode.cpp
-		unittest/TestX64Emitter.cpp
-		unittest/TestVertexJit.cpp
-		unittest/TestZipSlip.cpp
-		unittest/TestLzrc.cpp
-		unittest/TestMpegCsc.cpp
-		unittest/TestSplineTessellation.cpp
-		unittest/TestGEMath.cpp
-		unittest/TestTextureReplacer.cpp
-		unittest/TestKtx2Transcode.cpp
-		unittest/TestSoftwareGPUJit.cpp
-		unittest/TestThreadManager.cpp
-		unittest/TestNetWait.cpp
-		unittest/JitHarness.cpp
-		unittest/X86Disasm.cpp
-		unittest/udis86/decode.c
-		unittest/udis86/itab.c
-		unittest/udis86/syn-intel.c
-		unittest/udis86/syn.c
-		unittest/udis86/udis86.c
 	)
 
 	target_link_libraries(PPSSPPUnitTest ${COCOA_LIBRARY} ${QUARTZ_CORE_LIBRARY} ${IOKIT_LIBRARY} ${CMAKE_THREAD_LIBS_INIT} Common Core)
@@ -571,12 +563,11 @@ if(UNITTEST)
 		target_link_libraries(PPSSPPUnitTest d2d1 dwrite d3d11 d3d9 opengl32)
 	endif()
 	if(VIDEO_SURFACE_GPU_TEST AND VULKAN)
-		target_sources(PPSSPPUnitTest PRIVATE unittest/TestVulkanVideoSurface.cpp)
+		target_sources(PPSSPPUnitTest PRIVATE unittest/TestVulkanVideoSurface.c)
 		target_compile_definitions(PPSSPPUnitTest PRIVATE PPSSPP_VIDEO_SURFACE_GPU_TEST)
 	endif()
 	setup_target_project(PPSSPPUnitTest unittest)
 	add_test(x64_emitter PPSSPPUnitTest X64Emitter)
-	add_test(vertex_jit PPSSPPUnitTest VertexJit)
 	add_test(vfpu_sincos PPSSPPUnitTest VFPUSinCos)
 	add_test(jit PPSSPPUnitTest Jit)
 	add_test(matrix_transpose PPSSPPUnitTest VFPUMatrixTranspose)
@@ -590,9 +581,6 @@ if(UNITTEST)
 	add_test(video_memory_host PPSSPPUnitTest VideoMemoryHost)
 	add_test(video_memory PPSSPPUnitTest VideoMemory)
 	add_test(deferred_video_decode PPSSPPUnitTest DeferredVideoDecode)
-	add_test(d3d11_readback PPSSPPUnitTest D3D11Readback)
-	add_test(d3d9_readback PPSSPPUnitTest D3D9Readback)
-	add_test(gl_readback PPSSPPUnitTest GLReadback)
 endif()
 
 	add_subdirectory(libretro)

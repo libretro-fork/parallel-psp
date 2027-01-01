@@ -14,14 +14,12 @@ core=${1:-$root/libretro/parallel_psp_libretro.dll}
 native=
 case "$(uname -s)" in MINGW*|MSYS*) native=1 ;; esac
 CC=${CC:-$([ -n "$native" ] && echo gcc || echo x86_64-w64-mingw32-gcc)}
-CXX=${CXX:-$([ -n "$native" ] && echo g++ || echo x86_64-w64-mingw32-g++)}
 
 work=$(mktemp -d)
 xpid=
 trap '[ -z "$xpid" ] || kill $xpid 2>/dev/null || true; rm -rf "$work"' EXIT
-"$CC" -std=c89 -pedantic -O1 -Wall -Wno-long-long -c "$here/d3d9sm2.c" -o "$work/d3d9sm2.o"
-"$CXX" -std=c++17 -O1 -Wall -I "$root/libretro/libretro-common/include" \
-	-o "$work/lrd3d9test.exe" "$here/lrd3d9test.cpp" "$work/d3d9sm2.o" -static -ld3d9
+"$CC" -std=c89 -pedantic -O1 -Wall -Wno-long-long -I "$root/libretro/libretro-common/include" \
+	-o "$work/lrd3d9test.exe" "$here/lrd3d9test.c" "$here/d3d9sm2.c" -static -ld3d9
 
 mkdir -p "$work/sys/PPSSPP"
 cp -r "$root/assets/." "$work/sys/PPSSPP/"

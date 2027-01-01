@@ -44,10 +44,6 @@ static const char *const channels[] =
 static log_output_t output;
 static retro_atomic_int_t has_output = RETRO_ATOMIC_INT_INITIALIZER(0);
 
-static bool hit_any_asserts;
-/* By DEBUG_COUNTER_*. They have a digit each. */
-static u8 debug_counters[8];
-
 void log_set_output(log_output_t function)
 {
 	if (function)
@@ -104,39 +100,4 @@ void GenericLog(int type, int level, const char *file, int line, const char *fmt
 #endif
 	if (text != buffer)
 		free(text);
-}
-
-void IncrementDebugCounter(int counter)
-{
-	debug_counters[counter] = (u8)MIN(debug_counters[counter] + 1, 15);
-}
-
-/* It is said through the frontend's log, and the core carries on: no message box, no stderr, no exit. What the assertion
- * guarded against may still go wrong after it. */
-bool HandleAssert(bool is_debug, const char *function, const char *file, int line, const char *expression, const char *format, ...)
-{
-	char text[2048];
-	u32 counters = 0;
-	va_list args;
-	int i;
-
-	(void)is_debug;
-	va_start(args, format);
-	vsnprintf(text, sizeof(text), format, args);
-	va_end(args);
-	for (i = 0; i < 8; i++)
-		counters |= (u32)debug_counters[7 - i] << (i * 4);
-	ERROR_LOG(LOG_System, "(%s:%s:%d:%08x): [%s] %s", file, function, line, counters, expression, text);
-	hit_any_asserts = true;
-	return true;
-}
-
-bool HitAnyAsserts(void)
-{
-	return hit_any_asserts;
-}
-
-void ResetHitAnyAsserts(void)
-{
-	hit_any_asserts = false;
 }

@@ -1,224 +1,188 @@
-// Copyright (c) 2023- PPSSPP Project.
+/* Copyright (c) 2023- PPSSPP Project.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 2.0 or later versions.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License 2.0 for more details.
+ *
+ * A copy of the GPL 2.0 should have been included with the program.
+ * If not, see http://www.gnu.org/licenses/
+ *
+ * Official git repository and contact information can be found at
+ * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-// This program is free software: you can redistribute it and/or modify
-// it under the terms of the GNU General Public License as published by
-// the Free Software Foundation, version 2.0 or later versions.
+/* Where the IR's registers are while a block is compiled, for the IR jits. There is one thread that compiles. */
 
-// This program is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-// GNU General Public License 2.0 for more details.
+#ifndef CORE_MIPS_IR_IR_REG_CACHE_H
+#define CORE_MIPS_IR_IR_REG_CACHE_H
 
-// A copy of the GPL 2.0 should have been included with the program.
-// If not, see http://www.gnu.org/licenses/
-
-// Official git repository and contact information can be found at
-// https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
-
-#pragma once
-
-// Where the IR's registers are, for the IR jits.
-
-#include <vector>
+#include <boolean.h>
 
 #include "Common/CommonTypes.h"
-#include "Core/MIPS/MIPS.h"
-#include "Core/MIPS/IR/IRAnalysis.h"
+#include "Core/MIPS/IR/IRInst.h"
 #include "Core/MIPS/IR/IRJit.h"
-#include "Core/MIPS/JitCommon/JitState.h"
-#include "Core/MIPS/MIPSVFPUUtils.h"
 
+/* All that are in MIPSState, as temporaries count too. The floating-point ones come after 32. */
+#define NUM_IR_REGS 256
+/* General ones and then those for floating point, which are the vector ones as well. A reg is its number in
+ * the emitter, and INVALID_REG there is none. */
+#define NUM_NATIVE_REGS 64
 
-// Have to account for all of them due to temps, etc.
-static const int TOTAL_MAPPABLE_IRREGS = 256;
-// Arbitrary - increase if your backend has more.
-static const int TOTAL_POSSIBLE_NATIVEREGS = 128;
+/* What a reg is mapped for. It is loaded unless it's MAP_NOINIT. */
+#define MAP_INIT 0
+#define MAP_DIRTY 1
+#define MAP_NOINIT (2 | MAP_DIRTY)
 
-typedef int8_t IRNativeReg;  // invalid value is -1
+/* Where an IR reg is */
+typedef enum reg_loc
+{
+	LOC_MEM,
+	/* Its value is known, and is in no reg. */
+	LOC_IMM,
+	LOC_REG,
+	/* As a pointer to PSP memory */
+	LOC_REG_AS_PTR,
+	/* Its value is known as well. */
+	LOC_REG_IMM,
+	LOC_FREG
+} reg_loc_t;
 
-// Initing is the default so the flag is reversed.
-// 8 bits - upper 4 are reserved for backend purposes.
-enum class MIPSMap : uint8_t {
-	INIT = 0,
-	DIRTY = 1,
-	NOINIT = 2 | DIRTY,
+typedef struct ir_reg
+{
+	/* reg_loc_t */
+	u8 loc;
+	/* -1 if none */
+	s8 native;
+	/* If the native reg has several, -1 if not */
+	s8 lane;
+	bool is_static;
+	u32 imm;
+	/* The instruction that needs it: it isn't spilled for that one. */
+	int locked_at;
+} ir_reg_t;
 
-	BACKEND_MASK = 0xF0,
-};
-static inline MIPSMap operator |(const MIPSMap &lhs, const MIPSMap &rhs) {
-	return MIPSMap((uint8_t)lhs | (uint8_t)rhs);
+typedef struct native_reg
+{
+	/* The first that it has, IRREG_INVALID if none */
+	IRReg ir;
+	bool dirty;
+	/* The upper half makes it a pointer, and the lower half is the value. */
+	bool pointerified;
+	/* It's sign-extended. */
+	bool normalized;
+	int locked_at;
+} native_reg_t;
+
+typedef struct ir_regs
+{
+	/* Four lanes can be in one native reg. */
+	bool simd;
+	/* PSP memory starts where the lower half of a pointer is 0. */
+	bool pointerify;
+	const IRBlock *block;
+	const IRInst *insts;
+	/* The one that is compiled */
+	int index;
+	ir_reg_t ir[NUM_IR_REGS];
+	native_reg_t native[NUM_NATIVE_REGS];
+} ir_regs_t;
+
+/* One that always is in the same native reg */
+typedef struct static_reg
+{
+	IRReg ir;
+	s8 native;
+} static_reg_t;
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+extern ir_regs_t ir_regs;
+
+/* ---- What a CPU has (<CPU>Jit.c) ---- */
+
+/* The first is the stack pointer, which is pointerified at the start of a block if anything is. */
+extern const static_reg_t native_statics[];
+extern const int native_num_statics;
+/* Those that can be mapped, the best first. loc is LOC_REG or LOC_FREG. */
+const s8 *native_order(reg_loc_t loc, int *count);
+void native_load(int reg, IRReg first, int lanes);
+void native_store(int reg, IRReg first, int lanes);
+/* To or from a pointer */
+void native_adjust_ptr(int reg, bool to_pointer);
+/* When what is in reg should be in dest and with that many lanes. False if it has to go through memory. */
+bool native_transfer(int reg, int dest, reg_loc_t loc, IRReg first, int lanes, int flags);
+void regs_flush_before_call(void);
+
+/* ---- For these ---- */
+
+int native_find_free(reg_loc_t loc);
+bool regs_is_read(reg_loc_t loc, IRReg reg);
+void native_discard(int reg);
+void native_flush(int reg);
+
+/* ---- For the instructions ---- */
+
+/* Before the first block */
+void regs_init(bool simd, bool pointerify);
+void regs_start(const IRBlock *block);
+int regs_offset(IRReg reg);
+
+/* All that an instruction uses, as it uses them */
+void regs_map(IRInst inst);
+/* And lanes general ones from extra on */
+void regs_map_with(IRInst inst, IRReg extra, int lanes, int flags);
+/* And a free one for floating point, which lasts until something else is mapped */
+int regs_map_with_fpr_temp(IRInst inst);
+int regs_map_gpr(IRReg reg, int flags);
+int regs_map_gpr_as_pointer(IRReg reg);
+int regs_map_fpr(IRReg reg, int flags);
+/* Four in one */
+int regs_map_vec4(IRReg first, int flags);
+/* A general one until the end of the instruction */
+int regs_lock_temp(void);
+
+/* IRREG_INVALID for less */
+void regs_lock_gpr(IRReg r1, IRReg r2, IRReg r3);
+void regs_lock_fpr(IRReg r1, IRReg r2, IRReg r3, IRReg r4);
+void regs_unlock_fpr(IRReg r1, IRReg r2, IRReg r3, IRReg r4);
+
+/* Where they are. They have to be mapped. */
+int regs_R(IRReg reg);
+int regs_RPtr(IRReg reg);
+/* All lanes of a vector are in the same one: code that writes them one by one isn't for those. */
+int regs_F(IRReg reg);
+
+bool regs_is_fpr_mapped(IRReg reg);
+int regs_fpr_lane(IRReg reg);
+int regs_fpr_lanes(IRReg reg);
+bool regs_is_pointer(IRReg reg);
+bool regs_is_imm(IRReg reg);
+u32 regs_get_imm(IRReg reg);
+void regs_set_imm(IRReg reg, u32 value);
+/* A reg that has the value of this one anyway, INVALID_REG if none has */
+int regs_try_map_temp_imm(IRReg reg);
+
+/* It was written. */
+void regs_mark_dirty(IRReg reg, bool normalized);
+void regs_mark_pointer_dirty(IRReg reg);
+bool regs_is_normalized(IRReg reg);
+/* Sign-extends it, into dest unless that is INVALID_REG. The result is where it is then. */
+int regs_normalize(IRReg reg, int dest);
+
+/* They stay where they are for the code that comes next, but don't count as mapped. */
+void regs_flush_all(void);
+/* As functions */
+void regs_write_load_statics(void);
+void regs_write_save_statics(void);
+
+#ifdef __cplusplus
 }
-static inline MIPSMap operator &(const MIPSMap &lhs, const MIPSMap &rhs) {
-	return MIPSMap((uint8_t)lhs & (uint8_t)rhs);
-}
+#endif
 
-class IRNativeRegCacheBase {
-protected:
-	enum class MIPSLoc {
-		// Known immediate value (only in regcache.)
-		IMM,
-		// In a general reg.
-		REG,
-		// In a general reg, but an adjusted pointer (not pointerified - unaligned.)
-		REG_AS_PTR,
-		// In a general reg, but also has a known immediate value.
-		REG_IMM,
-		// In a native floating-point reg.
-		FREG,
-		// In a native vector reg.  Note: if FREGs and VREGS overlap, just use FREG.
-		VREG,
-		// Away in memory (in the mips context struct.)
-		MEM,
-	};
-
-	struct RegStatusMIPS {
-		// Where is this IR/MIPS register?  Note: base reg if vector.
-		MIPSLoc loc = MIPSLoc::MEM;
-		// If in a register, what index (into nr array)?
-		IRNativeReg nReg = -1;
-		// If a known immediate value, what value?
-		uint32_t imm = 0;
-		// Locked from spilling (i.e. used by current instruction) as of what IR instruction?
-		int spillLockIRIndex = -1;
-		// If in a multipart reg (vector or HI/LO), which lane?
-		int lane = -1;
-		// Whether this reg is statically allocated.
-		bool isStatic = false;
-	};
-	struct RegStatusNative {
-		// Which IR/MIPS reg is this currently holding?
-		IRReg mipsReg = (IRReg)IRREG_INVALID;
-		// Locked either as temp or direct reg as of what IR instruction?
-		int tempLockIRIndex = -1;
-		// Should the register be written back?
-		bool isDirty = false;
-		// Upper part of the register is used for "pointerification".
-		// Depending on backend, this may not be used or some/all operations may work on the lower 32 bits.
-		bool pointerified = false;
-		// Upper part of the register has a normalized form (i.e. zero or sign extend.)
-		// Which this means or if it matters depends on the backend.
-		bool normalized32 = false;
-	};
-
-	struct StaticAllocation {
-		IRReg mr;
-		IRNativeReg nr;
-		// Register type.
-		MIPSLoc loc;
-		// Whether the reg should be marked pointerified by default.
-		bool pointerified = false;
-		// Whether the reg should be considered always normalized at the start of a block.
-		bool normalized32 = false;
-	};
-
-public:
-	IRNativeRegCacheBase(JitOptions *jo);
-	virtual ~IRNativeRegCacheBase() {}
-
-	virtual void Start(int blockNum);
-	void SetIRIndex(int index) {
-		irIndex_ = index;
-	}
-
-	bool IsGPRMapped(IRReg gpr);
-	bool IsFPRMapped(IRReg fpr);
-	bool IsGPRMappedAsPointer(IRReg gpr);
-	int GetFPRLane(IRReg fpr);
-	int GetFPRLaneCount(IRReg fpr);
-
-	bool IsGPRImm(IRReg gpr);
-	uint32_t GetGPRImm(IRReg gpr);
-	void SetGPRImm(IRReg gpr, uint32_t immval);
-
-	// Protect the native registers containing register froms spilling, to ensure that
-	// it's being kept allocated.
-	void SpillLockGPR(IRReg reg, IRReg reg2 = (IRReg)IRREG_INVALID, IRReg reg3 = (IRReg)IRREG_INVALID, IRReg reg4 = (IRReg)IRREG_INVALID);
-	void SpillLockFPR(IRReg reg, IRReg reg2 = (IRReg)IRREG_INVALID, IRReg reg3 = (IRReg)IRREG_INVALID, IRReg reg4 = (IRReg)IRREG_INVALID);
-	void ReleaseSpillLockFPR(IRReg reg, IRReg reg2 = (IRReg)IRREG_INVALID, IRReg reg3 = (IRReg)IRREG_INVALID, IRReg reg4 = (IRReg)IRREG_INVALID);
-
-	void MarkGPRDirty(IRReg gpr, bool andNormalized32 = false);
-	void MarkGPRAsPointerDirty(IRReg gpr);
-
-	bool IsGPRClobbered(IRReg gpr) const;
-
-	struct Mapping {
-		char type = '?';
-		IRReg reg = (IRReg)IRREG_INVALID;
-		uint8_t lanes = 1;
-		MIPSMap flags = MIPSMap::INIT;
-	};
-
-	void Map(const IRInst &inst);
-	void MapWithExtra(const IRInst &inst, std::vector<Mapping> extra);
-	virtual void FlushAll(bool gprs = true, bool fprs = true);
-
-protected:
-	virtual void SetupInitialRegs();
-	virtual const int *GetAllocationOrder(MIPSLoc type, MIPSMap flags, int &count, int &base) const = 0;
-	virtual const StaticAllocation *GetStaticAllocations(int &count) const {
-		count = 0;
-		return nullptr;
-	}
-
-	IRNativeReg AllocateReg(MIPSLoc type, MIPSMap flags);
-	IRNativeReg FindFreeReg(MIPSLoc type, MIPSMap flags) const;
-	IRNativeReg FindBestToSpill(MIPSLoc type, MIPSMap flags, bool unusedOnly, bool *clobbered) const;
-	virtual bool IsNativeRegCompatible(IRNativeReg nreg, MIPSLoc type, MIPSMap flags, int lanes);
-	virtual void DiscardNativeReg(IRNativeReg nreg);
-	virtual void FlushNativeReg(IRNativeReg nreg);
-	virtual void DiscardReg(IRReg mreg);
-	virtual void FlushReg(IRReg mreg);
-	virtual void AdjustNativeRegAsPtr(IRNativeReg nreg, bool state);
-	virtual void MapNativeReg(MIPSLoc type, IRNativeReg nreg, IRReg first, int lanes, MIPSMap flags);
-	virtual bool TransferNativeReg(IRNativeReg nreg, IRNativeReg dest, MIPSLoc type, IRReg first, int lanes, MIPSMap flags);
-	virtual IRNativeReg MapNativeReg(MIPSLoc type, IRReg first, int lanes, MIPSMap flags);
-	IRNativeReg MapNativeRegAsPointer(IRReg gpr);
-
-	IRNativeReg MapWithTemp(const IRInst &inst, MIPSLoc type);
-
-	void MappingFromInst(const IRInst &inst, Mapping mapping[3]);
-	void ApplyMapping(const Mapping *mapping, int count);
-	void CleanupMapping(const Mapping *mapping, int count);
-
-	// Load data from memory (possibly multiple lanes) into a native reg.
-	virtual void LoadNativeReg(IRNativeReg nreg, IRReg first, int lanes) = 0;
-	// Store data in a native reg back into memory.
-	virtual void StoreNativeReg(IRNativeReg nreg, IRReg first, int lanes) = 0;
-	// Set a native reg to a specific integer value.
-	virtual void SetNativeRegValue(IRNativeReg nreg, uint32_t imm) = 0;
-	// Store the imm value for a reg to memory (not currently in a native reg.)
-	virtual void StoreRegValue(IRReg mreg, uint32_t imm) = 0;
-
-	void SetSpillLockIRIndex(IRReg reg, IRReg reg2, IRReg reg3, IRReg reg4, int offset, int index);
-	void SetSpillLockIRIndex(IRReg reg, int index);
-	int GetMipsRegOffset(IRReg r);
-
-	bool IsRegClobbered(MIPSLoc type, IRReg r) const;
-	// At an exit, drops the temps nothing later in the block reads, so FlushAll doesn't store them.
-	void DiscardDeadTempsAtExit();
-	bool IsRegRead(MIPSLoc type, IRReg r) const;
-	IRUsage GetNextRegUsage(const IRSituation &info, MIPSLoc type, IRReg r) const;
-
-	bool IsValidGPR(IRReg r) const;
-	bool IsValidGPRNoZero(IRReg r) const;
-	bool IsValidFPR(IRReg r) const;
-
-	JitOptions *jo_;
-	int irBlockNum_ = 0;
-	const IRBlock *irBlock_ = nullptr;
-	const IRInst *irInstructions_ = nullptr;
-	int irIndex_ = 0;
-
-	struct {
-		int totalNativeRegs = 0;
-		bool mapFPUSIMD = false;
-		bool mapUseVRegs = false;
-	} config_;
-
-	RegStatusNative nr[TOTAL_POSSIBLE_NATIVEREGS];
-	RegStatusMIPS mr[TOTAL_MAPPABLE_IRREGS];
-	RegStatusNative nrInitial_[TOTAL_POSSIBLE_NATIVEREGS];
-	RegStatusMIPS mrInitial_[TOTAL_MAPPABLE_IRREGS];
-
-	bool initialReady_ = false;
-};
+#endif

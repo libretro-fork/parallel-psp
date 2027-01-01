@@ -32,10 +32,11 @@ add_library(Common STATIC
 	ArmEmitter.c
 	Arm64Emitter.h
 	Arm64Emitter.c
-	RiscVEmitter.cpp
+	RiscVEmitter.c
 	RiscVEmitter.h
-	LoongArch64Emitter.cpp
+	LoongArch64Emitter.c
 	LoongArch64Emitter.h
+	NativeEmitter.h
 	${CommonD3D}
 	${CommonD3D9}
 	${CommonNonLibretro}
@@ -145,7 +146,6 @@ add_library(Common STATIC
 	Thread/Workers.c
 	BitScan.h
 	BitSet.h
-	CodeBlock.h
 	Common.h
 	CommonFuncs.h
 	CommonTypes.h
@@ -165,8 +165,6 @@ add_library(Common STATIC
 	SwitchMemory.c
 	SwitchMemory.h
 	MemoryUtil.h
-	StringUtils.cpp
-	StringUtils.h
 	${CommonNonLibretro}
 )
 

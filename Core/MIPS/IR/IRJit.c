@@ -111,14 +111,14 @@ static bool compile_block(u32 address)
 	const ir_code_t *code = ir_compile(address, &size);
 	const int number = add_block(address, size, code);
 
-	if (number == -1 || (native.compile && !native.compile(native.self, number)) || !block_pages_add(&pages, number, address, size))
+	if (number == -1 || (native.compile && !native.compile(number)) || !block_pages_add(&pages, number, address, size))
 	{
 		WARN_LOG(LOG_JIT, "No room for a block at %08x (%d instructions)", address, code->count);
 		return false;
 	}
 	put_in_memory(&blocks[number]);
 	if (native.finalize)
-		native.finalize(native.self, number);
+		native.finalize(number);
 	return true;
 }
 
@@ -149,7 +149,7 @@ void ir_jit_clear(void)
 	arena.count = 0;
 	block_pages_clear(&pages);
 	if (native.clear)
-		native.clear(native.self);
+		native.clear();
 }
 
 void ir_jit_invalidate(u32 address, u32 length)
@@ -164,7 +164,7 @@ void ir_jit_invalidate(u32 address, u32 length)
 
 		block_pages_remove(&pages, number);
 		if (native.invalidate)
-			native.invalidate(native.self, number);
+			native.invalidate(number);
 		take_from_memory(block);
 		/* The IR stays as it is: when this is because of a system call, we go on in there. */
 		block->origAddr = 0;

@@ -36,7 +36,7 @@
 #include <iomanip>
 #include <cctype>
 
-#include "Common/StringUtils.h"
+#include "unittest/StringUtils.h"
 
 size_t truncate_cpy(char *dest, size_t destSize, const char *src) {
 	size_t len = strlen(src);

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "Common/CPUDetect.h"
 #include "Common/LogC.h"
 #include "GPU/Common/VertexDecoderCommon.h"
 #include "GPU/GPUState.h"
@@ -202,6 +203,7 @@ int main(void)
    static const u8 colors[] = { 0, 4, 5, 6, 7 };
    int kind, i, types = 0, compiled = 0;
 
+   cpu_info_detect();
    if (!vertex_jit_init())
    {
       printf("vertextest: ok, nothing to compile with\n");

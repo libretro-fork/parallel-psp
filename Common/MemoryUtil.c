@@ -32,7 +32,7 @@
 
 #define SWITCH_PAGE 0x1000
 
-/* Code goes into memory with two mappings, one to write it and one to run it: see CodeBlock.h. */
+/* Code goes into memory with two mappings, one to write it and one to run it: see CodeSpace.h. */
 void *AllocateExecutableMemory(size_t size)
 {
 	(void)size;

@@ -31,7 +31,7 @@
 #include "Common/Common.h"
 #include "Common/CommonTypes.h"
 #include "Common/MemoryUtil.h"
-#include "Common/StringUtils.h"
+#include "unittest/StringUtils.h"
 #include "Core/Config.h"
 #include "Core/Config.h"
 #include "Core/HDRemaster.h"

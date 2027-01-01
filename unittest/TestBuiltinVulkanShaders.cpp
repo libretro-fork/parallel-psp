@@ -8,7 +8,7 @@
 #include "unittest/UnitTest.h"
 #include "Common/Data/Format/IniRead.h"
 #include "Common/File/VFS/Asset.h"
-#include "Common/StringUtils.h"
+#include "unittest/StringUtils.h"
 #include <memory>
 #include "GPU/Common/ShaderId.h"
 #include "GPU/Common/VertexShaderGenerator.h"

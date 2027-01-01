@@ -95,7 +95,6 @@ SOURCES_CXX += \
 	$(COMMONDIR)/CodeSpace.c \
 	$(COMMONDIR)/MemoryUtil.c \
 	$(COMMONDIR)/LogOnce.c \
-	$(COMMONDIR)/StringUtils.cpp \
 
 SOURCES_C += \
 	$(COMMONDIR)/GPU/OpenGL/gl3stub.c
@@ -343,7 +342,6 @@ SOURCES_CXX += \
 	       $(COREDIR)/HW/SasAudio.c \
 	       $(COREDIR)/CompatFlags.c \
 	       $(COREDIR)/Loaders.c \
-	       $(COREDIR)/MIPS/JitCommon/JitNative.cpp \
 	       $(COREDIR)/MIPS/MIPSTables.c \
 	       $(COREDIR)/MIPS/JitCommon/BlockPages.c \
 	       $(COREDIR)/MIPS/JitCommon/JitBlockCache.c \
@@ -409,6 +407,28 @@ ifeq ($(WITH_DYNAREC),1)
 		     $(COREDIR)/MIPS/ARM64/Arm64RegCache.c \
 		     $(COREDIR)/MIPS/ARM64/Arm64RegCacheFPU.c \
 		     $(GPUCOMMONDIR)/VertexDecoderArm64.c
+	else ifeq ($(TARGET_ARCH),riscv64)
+      DYNAFLAGS += -D_ARCH_64
+      SOURCES_C += $(COMMONDIR)/RiscVEmitter.c \
+		     $(COREDIR)/MIPS/RiscV/RiscVComp.c \
+		     $(COREDIR)/MIPS/RiscV/RiscVJit.c \
+		     $(COREDIR)/MIPS/IR/IRNativeComp.c \
+		     $(COREDIR)/MIPS/IR/IRNativeFPU.c \
+		     $(COREDIR)/MIPS/IR/IRNativeJit.c \
+		     $(COREDIR)/MIPS/IR/IRRegCache.c \
+		     $(GPUCOMMONDIR)/VertexDecoderNative.c \
+		     $(GPUCOMMONDIR)/VertexDecoderRiscV.c
+	else ifeq ($(TARGET_ARCH),loongarch64)
+      DYNAFLAGS += -D_ARCH_64
+      SOURCES_C += $(COMMONDIR)/LoongArch64Emitter.c \
+		     $(COREDIR)/MIPS/LoongArch64/LoongArch64Comp.c \
+		     $(COREDIR)/MIPS/LoongArch64/LoongArch64Jit.c \
+		     $(COREDIR)/MIPS/IR/IRNativeComp.c \
+		     $(COREDIR)/MIPS/IR/IRNativeFPU.c \
+		     $(COREDIR)/MIPS/IR/IRNativeJit.c \
+		     $(COREDIR)/MIPS/IR/IRRegCache.c \
+		     $(GPUCOMMONDIR)/VertexDecoderNative.c \
+		     $(GPUCOMMONDIR)/VertexDecoderLoongArch64.c
    else
 	ifneq (,$(findstring msvc,$(platform)))
 	ifeq (,$(findstring x64,$(platform)))

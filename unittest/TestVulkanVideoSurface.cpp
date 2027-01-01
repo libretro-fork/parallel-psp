@@ -26,7 +26,7 @@
 #include "Core/HLE/sceMpegbase.h"
 #include "Core/HLE/MpegCscRow.h"
 #include "Core/MemMapC.h"
-#include "Core/MIPS/MIPS.h"
+#include "Core/MIPS/MIPSC.h"
 #include "Core/System.h"
 #include "GPU/GPUC.h"
 #include "GPU/GPUCommon.h"

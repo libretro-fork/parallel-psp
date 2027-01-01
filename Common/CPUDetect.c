@@ -26,6 +26,9 @@
 #if defined(__linux__) || defined(__FreeBSD__)
 #include <sys/auxv.h>
 #endif
+#if defined(__linux__) && defined(__riscv)
+#include <unistd.h>
+#endif
 
 #include "ppsspp_config.h"
 
@@ -157,12 +160,32 @@ static void detect_board(void)
 	{
 		cpu_info.RiscV_Zba = true;
 		cpu_info.RiscV_Zbb = true;
-		cpu_info.RiscV_Zbc = true;
 		cpu_info.RiscV_Zbs = true;
-		cpu_info.RiscV_Zfh = true;
-		cpu_info.RiscV_Zfhmin = true;
-		cpu_info.RiscV_Zicond = true;
 	}
+}
+
+/* Linux can say since 6.5 or later, one by one. */
+static void detect_extensions(void)
+{
+	/* As struct riscv_hwprobe. The key is RISCV_HWPROBE_KEY_IMA_EXT_0. */
+	struct
+	{
+		s64 key;
+		u64 value;
+	} probe;
+
+	probe.key   = 4;
+	probe.value = 0;
+	if (syscall(258, &probe, 1, 0, NULL, 0) != 0 || probe.key != 4)
+		return;
+	if (probe.value & 1 << 3)
+		cpu_info.RiscV_Zba = true;
+	if (probe.value & 1 << 4)
+		cpu_info.RiscV_Zbb = true;
+	if (probe.value & 1 << 5)
+		cpu_info.RiscV_Zbs = true;
+	if (probe.value & (u64)1 << 32)
+		cpu_info.RiscV_Zfa = true;
 }
 #endif
 
@@ -174,17 +197,12 @@ static void detect(void)
 #if defined(__linux__)
 	caps = getauxval(AT_HWCAP);
 	detect_board();
+	detect_extensions();
 #elif defined(__FreeBSD__)
 	elf_aux_info(AT_HWCAP, &caps, sizeof(caps));
 #endif
-	cpu_info.RiscV_M = ((caps >> ('M' - 'A')) & 1) != 0;
-	cpu_info.RiscV_A = ((caps >> ('A' - 'A')) & 1) != 0;
-	cpu_info.RiscV_F = ((caps >> ('F' - 'A')) & 1) != 0;
-	cpu_info.RiscV_D = ((caps >> ('D' - 'A')) & 1) != 0;
 	cpu_info.RiscV_C = ((caps >> ('C' - 'A')) & 1) != 0;
 	cpu_info.RiscV_V = ((caps >> ('V' - 'A')) & 1) != 0;
-	/* As in RVA20U64, F means that it is there. */
-	cpu_info.RiscV_Zicsr = cpu_info.RiscV_F;
 }
 
 #elif PPSSPP_ARCH(LOONGARCH64)
@@ -194,20 +212,7 @@ static void detect(void)
 	/* https://github.com/torvalds/linux/blob/master/arch/loongarch/include/uapi/asm/hwcap.h */
 	const unsigned long caps = getauxval(AT_HWCAP);
 
-	cpu_info.LOONGARCH_CPUCFG   = true;
-	cpu_info.LOONGARCH_LAM      = ((caps >> 1) & 1) != 0;
-	cpu_info.LOONGARCH_UAL      = ((caps >> 2) & 1) != 0;
-	cpu_info.LOONGARCH_FPU      = ((caps >> 3) & 1) != 0;
-	cpu_info.LOONGARCH_LSX      = ((caps >> 4) & 1) != 0;
-	cpu_info.LOONGARCH_LASX     = ((caps >> 5) & 1) != 0;
-	cpu_info.LOONGARCH_CRC32    = ((caps >> 6) & 1) != 0;
-	cpu_info.LOONGARCH_COMPLEX  = ((caps >> 7) & 1) != 0;
-	cpu_info.LOONGARCH_CRYPTO   = ((caps >> 8) & 1) != 0;
-	cpu_info.LOONGARCH_LVZ      = ((caps >> 9) & 1) != 0;
-	cpu_info.LOONGARCH_LBT_X86  = ((caps >> 10) & 1) != 0;
-	cpu_info.LOONGARCH_LBT_ARM  = ((caps >> 11) & 1) != 0;
-	cpu_info.LOONGARCH_LBT_MIPS = ((caps >> 12) & 1) != 0;
-	cpu_info.LOONGARCH_PTW      = ((caps >> 13) & 1) != 0;
+	cpu_info.LOONGARCH_LSX = ((caps >> 4) & 1) != 0;
 }
 
 #else

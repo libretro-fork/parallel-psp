@@ -20,7 +20,7 @@
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/scePsmf.h"
 #include "Core/HW/MediaEngine.h"
-#include "Core/MIPS/MIPS.h"
+#include "Core/MIPS/MIPSC.h"
 #include "Core/MemMapC.h"
 #include "Core/System.h"
 #include "GPU/ge_constants.h"

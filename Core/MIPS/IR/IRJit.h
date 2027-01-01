@@ -39,16 +39,15 @@ typedef struct IRBlock
 	bool takenOut;
 } IRBlock;
 
-/* An IR jit. All get its self, and the number of a block. */
+/* An IR jit. Most get the number of a block. */
 typedef struct ir_native
 {
-	void *self;
 	/* False if there is no space for it: all blocks go, and it is asked again. */
-	bool (*compile)(void *self, int block);
+	bool (*compile)(int block);
 	/* The block is in memory by now. */
-	void (*finalize)(void *self, int block);
-	void (*invalidate)(void *self, int block);
-	void (*clear)(void *self);
+	void (*finalize)(int block);
+	void (*invalidate)(int block);
+	void (*clear)(void);
 } ir_native_t;
 
 #ifdef __cplusplus

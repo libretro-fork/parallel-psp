@@ -163,7 +163,7 @@ jobs:
     - name: Dialogs with the software renderer
       run: libretro/test/dialog.sh
 
-  # The recompilers and vertex decoders for ARM, against the interpreter and the steps, in qemu.
+  # The recompilers and vertex decoders for the other CPUs, against the interpreter and the steps, in qemu.
   test-libretro-arm:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -179,13 +179,21 @@ jobs:
           cc: arm-linux-gnueabihf-gcc -march=armv7-a -mfpu=neon -static
           qemu: qemu-arm
           tests: jittest vertextest iotest
+        - arch: riscv64
+          cc: riscv64-linux-gnu-gcc -static
+          qemu: qemu-riscv64
+          tests: jittest vertextest irtest iotest
+        - arch: loongarch64
+          cc: loongarch64-linux-gnu-gcc -static
+          qemu: qemu-loongarch64
+          tests: jittest vertextest irtest iotest
     steps:
     - uses: actions/checkout@v7
 
     - name: Install dependencies
       run: |
         sudo apt-get update -y -qq
-        sudo apt-get install -y gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf gcc-mingw-w64-x86-64 qemu-user
+        sudo apt-get install -y gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf gcc-riscv64-linux-gnu gcc-loongarch64-linux-gnu gcc-mingw-w64-x86-64 qemu-user
 
     - name: Run the checks
       run: |

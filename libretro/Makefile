@@ -20,6 +20,8 @@ ifneq (,$(filter aarch64% arm64%,$(TARGET_ARCH)))
    TARGET_ARCH := arm64
 else ifneq (,$(filter armv%,$(TARGET_ARCH)))
    TARGET_ARCH := arm
+else ifneq (,$(filter riscv64% loongarch64%,$(TARGET_ARCH)))
+   TARGET_ARCH := $(firstword $(filter riscv64 loongarch64,$(TARGET_ARCH)))
 else ifneq (,$(findstring 64,$(TARGET_ARCH)))
    TARGET_ARCH := x86_64
 else ifneq (,$(findstring 86,$(TARGET_ARCH)))
@@ -671,7 +673,7 @@ test/cputest: test/cputest.c test/cpustub.h test/statestub.h $(addprefix ../Core
 
 # The IR, against the interpreter, and the blocks of the jits.
 test/irtest: test/irtest.c test/cpustub.h test/cpurandom.h test/statestub.h $(addprefix ../Core/MIPS/, Interpreter.c InterpreterDispatch.c \
-	InterpreterVFPU.c MIPS.c MIPSAnalyst.c MIPSTables.c MIPSVFPUUtils.c) $(filter ../Core/MIPS/IR/% ../Core/MIPS/JitCommon/%,$(SOURCES_C)) \
+	InterpreterVFPU.c MIPS.c MIPSAnalyst.c MIPSTables.c MIPSVFPUUtils.c) $(filter-out %/IRRegCache.c ../Core/MIPS/IR/IRNative%,$(filter ../Core/MIPS/IR/% ../Core/MIPS/JitCommon/%,$(SOURCES_C))) \
 	../Common/CPUDetect.c ../Common/MemArena.c ../Core/MemMap.c $(LIBRETROCOMMONDIR)/memmap/memmap.c \
 	$(LIBRETROCOMMONDIR)/encodings/encoding_xxh3.c $(LIBRETROCOMMONDIR)/features/features_cpu.c
 	$(CC) -O2 -ffp-contract=off $(SOFTGPU_SANITIZE) -ffunction-sections -fdata-sections -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -Wl,--gc-sections -lm
@@ -679,10 +681,12 @@ test/irtest: test/irtest.c test/cpustub.h test/cpurandom.h test/statestub.h $(ad
 # The recompiler of this CPU against the interpreter. For ARM on another CPU, with qemu:
 # make TARGET_ARCH=arm64 CC="aarch64-linux-gnu-gcc -static" test/jittest test/vertextest
 JIT_TEST_EMITTERS = $(filter %Emitter.c %/ABI.c %/Thunk.c,$(SOURCES_C)) ../Common/CodeSpace.c ../Common/MemoryUtil.c \
-	../Common/CPUDetect.c $(LIBRETROCOMMONDIR)/memmap/memmap.c $(LIBRETROCOMMONDIR)/features/features_cpu.c
+	../Common/CPUDetect.c $(LIBRETROCOMMONDIR)/memmap/memmap.c $(LIBRETROCOMMONDIR)/features/features_cpu.c \
+	$(filter $(addprefix $(LIBRETROCOMMONDIR)/, compat/% encodings/encoding_utf.c file/file_path%.c streams/file_stream.c string/% time/% vfs/%),$(SOURCES_C))
 JIT_TEST_SOURCES = test/jittest.c $(addprefix ../Core/MIPS/, Interpreter.c \
 	InterpreterDispatch.c InterpreterVFPU.c MIPS.c MIPSAnalyst.c MIPSTables.c MIPSVFPUUtils.c) \
-	$(filter ../Core/MIPS/x86/% ../Core/MIPS/ARM/% ../Core/MIPS/ARM64/% ../Core/MIPS/JitCommon/%,$(SOURCES_C)) $(JIT_TEST_EMITTERS) \
+	$(filter ../Core/MIPS/x86/% ../Core/MIPS/ARM/% ../Core/MIPS/ARM64/% ../Core/MIPS/RiscV/% ../Core/MIPS/LoongArch64/% ../Core/MIPS/JitCommon/%,$(SOURCES_C)) \
+	$(if $(filter riscv64 loongarch64,$(TARGET_ARCH)),$(filter ../Core/MIPS/IR/%,$(SOURCES_C))) $(JIT_TEST_EMITTERS) \
 	../Common/MemArena.c ../Core/MemMap.c ../Core/MemMapFunctions.c $(LIBRETROCOMMONDIR)/encodings/encoding_xxh3.c
 JIT_TEST_HEADERS = test/cpustub.h test/cpurandom.h test/statestub.h
 
@@ -695,7 +699,7 @@ test/jittest32: $(JIT_TEST_SOURCES) $(JIT_TEST_HEADERS)
 
 # The compiled vertex decoders of this CPU against the steps that they are made of.
 test/vertextest: test/vertextest.c $(addprefix ../GPU/Common/, VertexDecoderCommon.c VertexDecoderHandwritten.c) \
-	$(filter %/VertexDecoderX86.c %/VertexDecoderArm.c %/VertexDecoderArm64.c,$(SOURCES_C)) $(JIT_TEST_EMITTERS)
+	$(filter %/VertexDecoderX86.c %/VertexDecoderArm.c %/VertexDecoderArm64.c %/VertexDecoderNative.c %/VertexDecoderRiscV.c %/VertexDecoderLoongArch64.c,$(SOURCES_C)) $(JIT_TEST_EMITTERS)
 	$(CC) -O2 $(SOFTGPU_SANITIZE) -ffunction-sections -fdata-sections -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -Wl,--gc-sections -lm
 
 # What draws through thin3d.h, on a backend that only counts.
@@ -711,6 +715,15 @@ test/armemittest: test/armemittest.c ../Common/ArmEmitter.c ../Common/CodeSpace.
 
 test/arm64emittest: test/armemittest.c ../Common/Arm64Emitter.c ../Common/CodeSpace.c ../Common/MemoryUtil.c
 	$(CC) -DARM64_EMITTER -O2 $(SOFTGPU_SANITIZE) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lm
+
+# The same for RISC-V and LoongArch.
+NATIVE_EMIT_TEST_SOURCES = test/nativeemittest.c ../Common/CodeSpace.c ../Common/MemoryUtil.c
+
+test/riscvemittest: $(NATIVE_EMIT_TEST_SOURCES) ../Common/RiscVEmitter.c
+	$(CC) -DRISCV_EMITTER -O2 $(SOFTGPU_SANITIZE) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lm
+
+test/loongarch64emittest: $(NATIVE_EMIT_TEST_SOURCES) ../Common/LoongArch64Emitter.c
+	$(CC) -DLOONGARCH64_EMITTER -O2 $(SOFTGPU_SANITIZE) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lm
 
 # Save data, and the list of it that a dialog shows.
 test/savetest: test/savetest.c test/statestub.h $(FS_SOURCES) ../Core/Dialog/SavedataParam.c ../Core/ELF/ParamSFO.c \
@@ -744,7 +757,7 @@ test/vkheaptest: test/vkheaptest.c ../Common/GPU/Vulkan/VulkanHeap.c ../Common/G
 test/vk_negotiate: test/vk_negotiate.c
 	$(CC) -O2 $(SANITIZE) -I$(LIBRETROCOMMONDIR)/include -I../ext -o $@ $< -ldl
 
-test-tools: $(TARGET) test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/simdtest test/softjitabitest test/texdecodetest test/texcachetest test/drawenginetest test/gpulisttest test/keymaptest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/glrendertest test/videomemtest test/vkvideotest test/vkheaptest test/vkpushtest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/jittest test/vertextest test/drawtest test/armemittest test/arm64emittest test/settingstest test/updatertest test/coretest test/vk_negotiate
+test-tools: $(TARGET) test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/simdtest test/softjitabitest test/texdecodetest test/texcachetest test/drawenginetest test/gpulisttest test/keymaptest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/glrendertest test/videomemtest test/vkvideotest test/vkheaptest test/vkpushtest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/jittest test/vertextest test/drawtest test/armemittest test/arm64emittest test/riscvemittest test/loongarch64emittest test/settingstest test/updatertest test/coretest test/vk_negotiate
 
 # Native Windows make cannot spawn one command containing every object and
 # dependency sidecar. Static pattern targets keep each deletion command short.
@@ -754,7 +767,7 @@ $(CLEAN_OBJECT_TARGETS): %.clean:
 	@rm -f $* $*.d $*.deps.json
 
 clean: $(CLEAN_OBJECT_TARGETS)
-	rm -f $(TARGET) test/dxstatetest test/dxstatetest.exe test/dxstatetest.o ../unittest/TestVideoMemoryHost.o ../unittest/TestVulkanVideoSurface.o $(CURVE_ASAN_OBJECTS) $(addsuffix .d,$(CURVE_ASAN_OBJECTS)) ../unittest/*.o.d test/*.o test/*.o.d test/*.o.deps.json test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/simdtest test/softjitabitest test/texdecodetest test/texcachetest test/drawenginetest test/gpulisttest test/keymaptest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/glrendertest test/videomemtest test/vkvideotest test/vkheaptest test/vkpushtest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/jittest test/jittest32 test/vertextest test/drawtest test/armemittest test/arm64emittest test/settingstest test/updatertest test/coretest test/vk_negotiate
+	rm -f $(TARGET) test/dxstatetest test/dxstatetest.exe test/dxstatetest.o ../unittest/TestVideoMemoryHost.o ../unittest/TestVulkanVideoSurface.o $(CURVE_ASAN_OBJECTS) $(addsuffix .d,$(CURVE_ASAN_OBJECTS)) ../unittest/*.o.d test/*.o test/*.o.d test/*.o.deps.json test/codectest test/blocktest test/lrtest test/lrgltest test/atrac3ptest test/mediatest test/gldelayedtest test/sasreverbtest test/leaftest test/audiotest test/memarenatest test/metimetest test/swmathtest test/simdtest test/softjitabitest test/texdecodetest test/texcachetest test/drawenginetest test/gpulisttest test/keymaptest test/indexboundstest test/extlibtest test/tesscachetest test/tesscachetest-asan test/gpustatstest test/gluploadtest test/glrendertest test/videomemtest test/vkvideotest test/vkheaptest test/vkpushtest test/kerneltest test/disctest test/fstest test/iotest test/nettest test/osktest test/savetest test/moduletest test/cputest test/irtest test/jittest test/jittest32 test/vertextest test/drawtest test/armemittest test/riscvemittest test/loongarch64emittest test/arm64emittest test/riscvemittest test/loongarch64emittest test/settingstest test/updatertest test/coretest test/vk_negotiate
 
 .PHONY: clean test-tools
 

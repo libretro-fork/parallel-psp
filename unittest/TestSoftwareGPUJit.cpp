@@ -17,7 +17,7 @@
 
 #include "Common/Log.h"
 #include "Common/Data/Random/Rng.h"
-#include "Common/StringUtils.h"
+#include "unittest/StringUtils.h"
 #include "Core/Config.h"
 #include "GPU/Software/BinManager.h"
 #include "GPU/Software/DrawPixel.h"

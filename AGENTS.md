@@ -174,10 +174,13 @@ for it:
    is not slower, and allocates less: `libretro/test/leaftest.c` holds digests made with both,
    and `libretro/test/expected.sh` what the pspautotests programs print against what a PSP
    printed. `libretro/test/irtest.c` and
-   `libretro/test/jittest.c` run random code in the IR and in the recompilers for x86 and ARM and compare with the
+   `libretro/test/jittest.c` run random code in the IR and in the recompilers and compare with the
    interpreter: what a recompiler can't do exactly like it goes to it (`DISABLE`).
    `libretro/test/vertextest.c` does that with the compiled vertex decoders, and `libretro/test/armemittest.c`
-   has what GNU as makes of the instructions that the emitters for ARM write. `libretro/test/kerneltest.c` runs kernel modules against threads, a clock and
+   and `libretro/test/nativeemittest.c` have what GNU as makes of the instructions that the emitters for ARM,
+   RISC-V and LoongArch write. RISC-V and LoongArch share their recompiler (`Core/MIPS/IR/IRNative*.c`,
+   `GPU/Common/VertexDecoderNative.c`), written in RISC-V's instructions, which `Common/NativeEmitter.h`
+   makes LoongArch's: only what differs is in the folder of the CPU. `libretro/test/kerneltest.c` runs kernel modules against threads, a clock and
    interrupts of its own, for what no PSP program gets into, and
    `libretro/test/fstest.c` the devices of the PSP on directories of the host, `libretro/test/iotest.c` sceIo
    on those, and `libretro/test/nettest.c` sceNetInet and sceHttp against sockets of the host. What blocks on a

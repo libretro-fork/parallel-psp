@@ -82,3 +82,5 @@ void state_skip(PointerWrap *p, size_t size)
 		state_at += size;
 }
 size_t state_remaining(const PointerWrap *p) { (void)p; return state_size - state_at; }
+size_t state_offset(const PointerWrap *p) { (void)p; return state_at; }
+void state_write(PointerWrap *p, void *data, size_t size) { (void)p; (void)data; (void)size; loading = false; }

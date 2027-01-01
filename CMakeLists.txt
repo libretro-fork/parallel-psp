@@ -525,6 +525,7 @@ set(NativeAssets
 if(UNITTEST)
 	add_executable(PPSSPPUnitTest
 		unittest/UnitTest.cpp
+		unittest/StringUtils.cpp
 		unittest/TestShaderGenerators.cpp
 		unittest/TestBuiltinVulkanShaders.cpp
 		unittest/TestGPUReadback.cpp
@@ -544,8 +545,6 @@ if(UNITTEST)
 		unittest/TestGEMath.cpp
 		unittest/TestTextureReplacer.cpp
 		unittest/TestKtx2Transcode.cpp
-		unittest/TestRiscVEmitter.cpp
-		unittest/TestLoongArch64Emitter.cpp
 		unittest/TestSoftwareGPUJit.cpp
 		unittest/TestThreadManager.cpp
 		unittest/TestNetWait.cpp

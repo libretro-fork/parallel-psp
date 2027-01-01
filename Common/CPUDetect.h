@@ -44,40 +44,15 @@ typedef struct CPUInfo
 	bool bIDIVa;
 
 	/* RISC-V */
-	bool RiscV_M;
-	bool RiscV_A;
-	bool RiscV_F;
-	bool RiscV_D;
 	bool RiscV_C;
 	bool RiscV_V;
-	bool RiscV_Zicsr;
 	bool RiscV_Zba;
 	bool RiscV_Zbb;
-	bool RiscV_Zbc;
 	bool RiscV_Zbs;
-	bool RiscV_Zcb;
 	bool RiscV_Zfa;
-	bool RiscV_Zfh;
-	bool RiscV_Zfhmin;
-	bool RiscV_Zicond;
-	bool RiscV_Zvbb;
-	bool RiscV_Zvkb;
 
 	/* LoongArch */
-	bool LOONGARCH_CPUCFG;
-	bool LOONGARCH_LAM;
-	bool LOONGARCH_UAL;
-	bool LOONGARCH_FPU;
 	bool LOONGARCH_LSX;
-	bool LOONGARCH_LASX;
-	bool LOONGARCH_CRC32;
-	bool LOONGARCH_COMPLEX;
-	bool LOONGARCH_CRYPTO;
-	bool LOONGARCH_LVZ;
-	bool LOONGARCH_LBT_X86;
-	bool LOONGARCH_LBT_ARM;
-	bool LOONGARCH_LBT_MIPS;
-	bool LOONGARCH_PTW;
 } CPUInfo;
 
 extern CPUInfo cpu_info;

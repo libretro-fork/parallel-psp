@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "Common/StringUtils.h"
+#include "unittest/StringUtils.h"
 #include "unittest/X86Disasm.h"
 
 #if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)

@@ -17,11 +17,13 @@ list(APPEND CoreExtra
 	MIPS/IR/IROps.h
 	MIPS/IR/IRJit.c
 	MIPS/IR/IRJit.h
-	MIPS/IR/IRNativeCommon.cpp
-	MIPS/IR/IRNativeCommon.h
+	MIPS/IR/IRNative.h
+	MIPS/IR/IRNativeComp.c
+	MIPS/IR/IRNativeFPU.c
+	MIPS/IR/IRNativeJit.c
 	MIPS/IR/IRPassSimplify.c
 	MIPS/IR/IRPassSimplify.h
-	MIPS/IR/IRRegCache.cpp
+	MIPS/IR/IRRegCache.c
 	MIPS/IR/IRRegCache.h
 )
 
@@ -70,31 +72,13 @@ list(APPEND CoreExtra
 )
 
 list(APPEND CoreExtra
-	MIPS/RiscV/RiscVAsm.cpp
-	MIPS/RiscV/RiscVCompALU.cpp
-	MIPS/RiscV/RiscVCompBranch.cpp
-	MIPS/RiscV/RiscVCompFPU.cpp
-	MIPS/RiscV/RiscVCompLoadStore.cpp
-	MIPS/RiscV/RiscVCompSystem.cpp
-	MIPS/RiscV/RiscVCompVec.cpp
-	MIPS/RiscV/RiscVJit.cpp
-	MIPS/RiscV/RiscVJit.h
-	MIPS/RiscV/RiscVRegCache.cpp
-	MIPS/RiscV/RiscVRegCache.h
+	MIPS/RiscV/RiscVComp.c
+	MIPS/RiscV/RiscVJit.c
 )
 
 list(APPEND CoreExtra
-	MIPS/LoongArch64/LoongArch64Asm.cpp
-	MIPS/LoongArch64/LoongArch64CompALU.cpp
-	MIPS/LoongArch64/LoongArch64CompBranch.cpp
-	MIPS/LoongArch64/LoongArch64CompFPU.cpp
-	MIPS/LoongArch64/LoongArch64CompLoadStore.cpp
-	MIPS/LoongArch64/LoongArch64CompSystem.cpp
-	MIPS/LoongArch64/LoongArch64CompVec.cpp
-	MIPS/LoongArch64/LoongArch64Jit.cpp
-	MIPS/LoongArch64/LoongArch64Jit.h
-	MIPS/LoongArch64/LoongArch64RegCache.cpp
-	MIPS/LoongArch64/LoongArch64RegCache.h
+	MIPS/LoongArch64/LoongArch64Comp.c
+	MIPS/LoongArch64/LoongArch64Jit.c
 )
 
 if(NOT MOBILE_DEVICE)
@@ -409,7 +393,6 @@ add_library(Core STATIC
 	FileLoaders/RamCachingFileLoader.c
 	FileLoaders/ZipFileLoader.c
 	MIPS/MIPS.c
-	MIPS/MIPS.h
 	MIPS/MIPSAnalyst.c
 	MIPS/MIPSAnalyst.h
 	MIPS/MIPSCode.h
@@ -424,8 +407,6 @@ add_library(Core STATIC
 	MIPS/JitCommon/BlockPages.c
 	MIPS/JitCommon/BlockPages.h
 	MIPS/JitCommon/JitCommon.c
-	MIPS/JitCommon/JitNative.cpp
-	MIPS/JitCommon/JitNative.h
 	MIPS/JitCommon/JitC.h
 	MIPS/JitCommon/JitCommon.h
 	MIPS/JitCommon/JitBlockCache.c

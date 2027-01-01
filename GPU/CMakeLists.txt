@@ -5,8 +5,10 @@ list(APPEND GPUArch
 	Common/VertexDecoderX86.c
 	Software/DrawPixelX86.c
 	Software/SamplerX86.c
-	Common/VertexDecoderRiscV.cpp
-	Common/VertexDecoderLoongArch64.cpp
+	Common/VertexDecoderNative.c
+	Common/VertexDecoderNative.h
+	Common/VertexDecoderRiscV.c
+	Common/VertexDecoderLoongArch64.c
 )
 
 set(GPU_GLES
@@ -117,7 +119,6 @@ set(GPU_SOURCES
 	Common/VertexDecoderCommon.h
 	Common/VertexDecoderHandwritten.c
 	Common/VertexDecoderHandwritten.h
-	Common/VertexDecoderJitCache.h
 	Common/DirtyFlags.h
 	Common/TransformCommon.c
 	Common/TransformedVertex.h

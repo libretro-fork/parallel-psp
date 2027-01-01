@@ -1,9 +1,13 @@
-/* The jits for x86 and ARM against the interpreter */
+/* The jits against the interpreter */
 
 #include <retro_posix_source.h>
 
 #include "cpustub.h"
-#if PPSSPP_ARCH(ARM64)
+#if PPSSPP_ARCH(RISCV64) || PPSSPP_ARCH(LOONGARCH64)
+/* Those that start with the IR */
+#define IR_NATIVE
+#endif
+#if PPSSPP_ARCH(ARM64) || defined(IR_NATIVE)
 /* It multiplies and adds with one rounding. */
 #define FUSED_ADDS
 #elif !PPSSPP_ARCH(ARM)
@@ -31,7 +35,9 @@ const HLEFunction *GetSyscallFunctionData(u32 op, u32 pc)
 hle_call_t GetQuickSyscallFunc(const HLEFunction *info, u32 op) { (void)info; (void)op; return NULL; }
 void CallSyscall(u32 op) { (void)op; SET_CORE_STATE(CORE_POWERDOWN); }
 void CallSyscallUnresolvedAtPC(u32 pc) { (void)pc; SET_CORE_STATE(CORE_POWERDOWN); }
+#ifndef IR_NATIVE
 void ir_jit_create(void) {}
+#endif
 
 /* With and without fast memory, and the same with only what all of these CPUs have */
 #if PPSSPP_ARCH(ARM64)
@@ -42,9 +48,10 @@ void ir_jit_create(void) {}
 
 int main(void)
 {
-#if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(ARM) || PPSSPP_ARCH(ARM64)
+#if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(ARM) || PPSSPP_ARCH(ARM64) || defined(IR_NATIVE)
    int i, mode, bad = 0;
 
+   cpu_info_detect();
    g_MemorySize = RAM_NORMAL_SIZE;
    if (!mem_map_init(false) || !mem_map_active())
       return 1;
@@ -67,6 +74,19 @@ int main(void)
 #elif PPSSPP_ARCH(ARM)
       if (mode & 2)
          cpu_info.bIDIVa = false;
+#elif PPSSPP_ARCH(RISCV64)
+      if (mode & 2)
+      {
+         cpu_info.RiscV_C   = false;
+         cpu_info.RiscV_V   = false;
+         cpu_info.RiscV_Zba = false;
+         cpu_info.RiscV_Zbb = false;
+         cpu_info.RiscV_Zbs = false;
+         cpu_info.RiscV_Zfa = false;
+      }
+#elif PPSSPP_ARCH(LOONGARCH64)
+      if (mode & 2)
+         cpu_info.LOONGARCH_LSX = false;
 #endif
       jit_create(CPU_CORE_JIT);
       CHECK(jit_exists());

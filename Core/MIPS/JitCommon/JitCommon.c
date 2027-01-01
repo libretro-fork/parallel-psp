@@ -119,7 +119,14 @@ void jit_create(int core)
 	if (core == CPU_CORE_IR_INTERPRETER)
 		ir_jit_create();
 	else if (core == CPU_CORE_JIT)
+	{
+#if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(ARM) || PPSSPP_ARCH(ARM64) || PPSSPP_ARCH(RISCV64) || PPSSPP_ARCH(LOONGARCH64)
 		jit_create_native();
+#else
+		/* There is no recompiler for it. */
+		ir_jit_create();
+#endif
+	}
 }
 
 void jit_destroy(void)

@@ -18,7 +18,7 @@
 #include "Core/MemMapC.h"
 #include "Core/System.h"
 #include "Core/System.h"
-#include "Core/MIPS/MIPS.h"
+#include "Core/MIPS/MIPSC.h"
 #include "unittest/UnitTest.h"
 
 bool TestVideoMemoryHost() {

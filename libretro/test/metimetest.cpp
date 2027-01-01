@@ -6,7 +6,7 @@
 #include "Common/Serialize/Serializer.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/sceVideocodec.h"
-#include "Core/MIPS/MIPS.h"
+#include "Core/MIPS/MIPSC.h"
 
 static std::vector<u8> Save() {
 	PointerWrap p;

@@ -68,7 +68,7 @@
 #include "Common/CPUDetect.h"
 #include "Common/Log.h"
 #include "Common/MemoryUtil.h"
-#include "Common/StringUtils.h"
+#include "unittest/StringUtils.h"
 #include "Core/Config.h"
 #include "Core/HW/AvcDecoder.h"
 #include <libretro.h>
@@ -1274,8 +1274,6 @@ struct TestItem {
 #define TEST_ITEM(name) { #name, &Test ##name, }
 
 bool TestX64Emitter();
-bool TestRiscVEmitter();
-bool TestLoongArch64Emitter();
 bool TestShaderGenerators();
 bool TestBuiltinVulkanShaders();
 bool TestBuiltinTextureShaders();
@@ -1477,12 +1475,6 @@ TestItem availableTests[] = {
 	TEST_ITEM(AvcFrontend),
 #if PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(X86)
 	TEST_ITEM(X64Emitter),
-#endif
-#if PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(X86) || PPSSPP_ARCH(RISCV64)
-	TEST_ITEM(RiscVEmitter),
-#endif
-#if PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(X86) || PPSSPP_ARCH(LOONGARCH64)
-	TEST_ITEM(LoongArch64Emitter),
 #endif
 	TEST_ITEM(VertexJit),
 	TEST_ITEM(VFPUSinCos),

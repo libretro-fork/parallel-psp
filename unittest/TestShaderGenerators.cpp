@@ -11,7 +11,7 @@
 #include <encodings/utf.h>
 #include <streams/file_stream.h>
 
-#include "Common/StringUtils.h"
+#include "unittest/StringUtils.h"
 
 #include "GPU/Common/ShaderId.h"
 #include "GPU/Common/GPUStateUtils.h"

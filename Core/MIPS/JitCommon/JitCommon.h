@@ -89,7 +89,7 @@ void ir_jit_create(void);
 
 /* Makes this the jit. */
 void jit_set(const jit_ops_t *ops, void *jit);
-/* The CPU's own, in x86/Jit.c or JitNative.cpp */
+/* The CPU's own, in its Jit.c or IR/IRNativeJit.c */
 void jit_create_native(void);
 
 #ifdef __cplusplus

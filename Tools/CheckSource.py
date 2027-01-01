@@ -53,7 +53,7 @@ FLAGS = ["-fsyntax-only", "-std=c89", "-ansi", "-pedantic", "-Werror=pedantic",
 CPU_FILES = ((re.compile(r"(Core/MIPS/ARM64/|GPU/Common/VertexDecoderArm64\.c)"), "aarch64-linux-gnu-gcc", []),
              (re.compile(r"(Core/MIPS/ARM/|GPU/Common/VertexDecoderArm\.c)"), "arm-linux-gnueabihf-gcc",
               ["-march=armv7-a", "-mfpu=neon"]),
-             (re.compile(r"(GPU/D3D11/|GPU/Directx9/|Common/GPU/D3D9/D3D(9StateCache|CompilerLoader)\.c)"), "x86_64-w64-mingw32-gcc", []))
+             (re.compile(r"(GPU/D3D11/|GPU/Directx9/|Common/GPU/D3D9/D3D(9StateCache|CompilerLoader)\.c|Common/GPU/D3D\d+/thin3d_|libretro/LibretroD3D\d+Context)"), "x86_64-w64-mingw32-gcc", []))
 INCLUDES = ["-I.", "-ICommon", "-Iext", "-Ilibretro", "-Ilibretro/libretro-common/include"]
 
 

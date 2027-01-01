@@ -3896,6 +3896,8 @@ void fbm_rebind(framebuffer_manager_t *m, const char *tag)
 	{
 		draw_bind_target(m->draw, m->currentRenderVfb->fbo, DRAW_LOAD_KEEP, DRAW_LOAD_KEEP, DRAW_LOAD_KEEP, tag);
 	}
+	else if (m->currentRenderVfb && !m->useBufferedRendering)
+		draw_bind_target(m->draw, NULL, DRAW_LOAD_KEEP, DRAW_LOAD_KEEP, DRAW_LOAD_KEEP, tag);
 	else
 	{
 		/* This can happen (like it does in Parappa) when a frame starts with copies instead of rendering.

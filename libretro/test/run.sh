@@ -311,6 +311,27 @@ line=$(echo "$out" | grep 'motion vectors')
 echo "vulkan temporal upscaler: $line"
 case "$line" in *" "[1-9]*" frames came with motion vectors"*) ;; *) echo "FAIL: no motion vectors from Vulkan"; exit 1;; esac
 
+# Without buffer effects the game draws into the frontend's picture itself: it was cleared after
+# that, and all was black.
+for backend in opengl vulkan; do
+	save=$(mktemp -d)
+	if [ $backend = vulkan ]; then
+		for scene in shading renderstate; do
+			# (one of its blends reads what is there)
+			VKN_PIXELS=$(sed 's/;427,48,963264//' "$data/$scene.pixels") VKN_FRAMES=20 VKN_DIR="$save" timeout -k 5 600 "$here/vk_negotiate" \
+				"$root/libretro/parallel_psp_libretro.so" "$data/$scene.ppdmp" ppsspp_backend=vulkan ppsspp_cropto16x9=disabled \
+				ppsspp_skip_buffer_effects=enabled > "$save/log" 2>&1 && ! grep -q "validation:\|Failed to make shader" "$save/log" ||
+				{ grep -v "mac address" "$save/log" | tail -20; echo "FAIL: $scene without buffer effects on Vulkan"; exit 1; }
+		done
+	else
+		out=$(LRTEST_OPT=ppsspp_skip_buffer_effects=enabled LRGL_FRAMES=1 LRGL_PLAIN=1 LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 "$here/lrgltest" \
+			"$root/libretro/parallel_psp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" 20 | grep '^@@ frames') || { echo "FAIL: GL without buffer effects"; exit 1; }
+		case "$out" in *" lit=1"*) ;; *) echo "$out"; echo "FAIL: nothing without buffer effects on OpenGL"; exit 1;; esac
+	fi
+	rm -rf "$save"
+	echo "$backend without buffer effects: ok"
+done
+
 # The pipelines a first run met are made at load on the next: no bind waits for it to be made
 # then. The first run's count is what a first sight still costs the draw path.
 vks=$(mktemp -d)
@@ -403,6 +424,8 @@ done
 
 # The core reports through the log and carries on: no prints, traps, dialogs or exits in it.
 (cd "$root" && python3 Tools/CheckNoTraps.py) || exit 1
+# Each of the renderers' fixed shaders is in the bank, whose sources are what the core writes now.
+(cd "$root" && python3 Tools/BuildVulkanShaderBank.py --check) || exit 1
 # New code is C89, and nothing reads the host's clock.
 (cd "$root" && python3 Tools/CheckSource.py) || exit 1
 # The bundled libraries are held to it by what the built core imports.

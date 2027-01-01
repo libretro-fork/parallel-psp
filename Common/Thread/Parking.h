@@ -16,7 +16,7 @@
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 /* Waiting for something without owning what is waited on: whoever is woken may free it at once, as
- * the one who wakes doesn't look at it afterwards. ParkingLot.h is this for C++. */
+ * the one who wakes doesn't look at it afterwards. */
 
 #pragma once
 
@@ -26,6 +26,10 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* workers_start() and workers_stop() do this. */
+void parking_init(void);
+void parking_free(void);
 
 /* After what is at that address was changed */
 void parking_notify(const void *address);

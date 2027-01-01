@@ -2,7 +2,7 @@
 #ifndef COMMON_GPU_DEKO3D_D3D12_VALUES_H
 #define COMMON_GPU_DEKO3D_D3D12_VALUES_H
 
-/* The values of Direct3D 12's that Common/GPU/D3D12/thin3d_d3d12.cpp gives the
+/* The values of Direct3D 12's that Common/GPU/D3D12/thin3d_d3d12.c gives the
  * device core, for a build without its headers. C89. */
 
 typedef unsigned DXGI_FORMAT;

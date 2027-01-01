@@ -340,7 +340,11 @@ void vk_bind_blend_texture(vk_draw_engine_t *e)
 	 * know if alpha/color tests are needed)? */
 	if (gstate_is_mode_clear() || e->fbo_tex != FBO_TEX_COPY_BIND_TEX)
 	{
-		e->secondary = VK_NULL_HANDLE;
+		/* Without buffer effects there is nothing to copy, but the shader reads something. */
+		if (!e->framebuffers->useBufferedRendering && PipelineStateReadsFramebuffer(&e->base.pipelineState))
+			e->secondary = (VkImageView)draw_native(e->draw, DRAW_NATIVE_NULL_IMAGEVIEW_ARRAY);
+		else
+			e->secondary = VK_NULL_HANDLE;
 		return;
 	}
 	fbm_bind_as_texture(e->framebuffers, 1, e->framebuffers->currentRenderVfb, BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_UNCACHED, DRAW_ALL_LAYERS);

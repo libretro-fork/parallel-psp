@@ -448,6 +448,8 @@ static const char *option_value(const char *key)
    /* (the pixels known are a whole picture's) */
    if (known_pixels && !strcmp(key, "ppsspp_cropto16x9"))
       return "disabled";
+   if (!strcmp(key, "ppsspp_skip_buffer_effects"))
+      return getenv("LRTEST_SKIP_BUFFER_EFFECTS") ? "enabled" : "disabled";
    return NULL;
 }
 

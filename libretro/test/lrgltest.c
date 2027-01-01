@@ -66,8 +66,13 @@ static void core_log(enum retro_log_level level, const char *fmt, ...)
    va_end(ap);
 }
 
+/* LRTEST_OPT=key=value sets one of the core's options. */
 static const char *option_value(const char *key)
 {
+   const char *set = getenv("LRTEST_OPT");
+
+   if (set && !strncmp(set, key, strlen(key)) && set[strlen(key)] == '=')
+      return set + strlen(key) + 1;
    if (!strcmp(key, "ppsspp_backend"))
       return getenv("LRGL_BACKEND") ? getenv("LRGL_BACKEND") : "opengl";
    if (!strcmp(key, "ppsspp_internal_resolution"))

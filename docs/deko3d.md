@@ -10,7 +10,7 @@ shows its pictures (`libretro_deko3d.h`). Core option: Backend, `deko3d`.
 
 | Where | What |
 |---|---|
-| `GPU/D3D12/*.cpp`, `Common/GPU/D3D12/thin3d_d3d12.cpp`, `libretro/LibretroD3D12Context.cpp` | The Direct3D 12 renderer, shared as it is. `HAVE_DEKO3D` picks what it runs on |
+| `GPU/D3D12/*.c`, `Common/GPU/D3D12/thin3d_d3d12.c`, `libretro/LibretroD3D12Context.c` | The Direct3D 12 renderer, shared as it is. `HAVE_DEKO3D` picks what it runs on |
 | `Common/GPU/Deko3D/psp_deko3d.c` | The device core: `psp_d3d12.h` on deko3d. C89 |
 | `Common/GPU/Deko3D/dksh_bank.c`, `dksh1.inl`, `dksh2.inl` | The shader bank: `D3D12ShaderBank.h`, as DKSH |
 | `Tools/BuildDeko3DShaderBank.py` | Makes the banks |

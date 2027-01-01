@@ -47,9 +47,6 @@ extern "C" {
 			ERROR_LOG(LOG_G3D, "Failed: %s", #x); \
 	} while (0)
 
-/* HLSL to bytecode. NULL if it has errors, which are logged */
-ID3DBlob *d3d11_compile(const char *code, const char *target);
-
 /* ---- Shaders ---- */
 
 typedef struct d3d11_vertex_shader

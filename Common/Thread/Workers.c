@@ -8,6 +8,7 @@
 #include <rthreads/tpool.h>
 
 #include "Common/CommonTypes.h"
+#include "Common/Thread/Parking.h"
 #include "Common/Thread/Workers.h"
 
 #define MIN_FILE_THREADS 4
@@ -74,6 +75,7 @@ void workers_start(int threads)
 	int i;
 
 	workers_stop();
+	parking_init();
 	mpsc_stack_init(&alone);
 	if (threads < 1)
 		threads = 1;
@@ -107,6 +109,7 @@ void workers_stop(void)
 	}
 	join_alone(true);
 	count = 0;
+	parking_free();
 }
 
 int workers_count(void)

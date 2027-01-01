@@ -123,6 +123,12 @@ void gpu_show_framebuffer(u32 address, int stride, int format);
 bool gpu_framebuffer_dirty(void);
 bool gpu_framebuffer_really_dirty(void);
 void gpu_set_framebuffer_dirty(bool dirty);
+/* What is still to be drawn */
+void gpu_finish_drawing(void);
+/* Without framebuffers of its own (Skip Buffer Effects) */
+bool gpu_draws_to_output(void);
+/* The game shows one that the frontend hasn't had yet. */
+bool gpu_picture_done(void);
 void gpu_count_flip(void);
 /* Whether the next frame isn't drawn. */
 void gpu_skip_frame(bool skip);

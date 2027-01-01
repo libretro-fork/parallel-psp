@@ -88,6 +88,8 @@ for model in 3 2; do
 		[ "$scene$model$native" != flatshade3 ] || continue
 		check "$scene, model $model" $scene 12 $device LRTEST_PLAIN=1 LRTEST_OPTIONS=ppsspp_cropto16x9=disabled LRTEST_PIXELS="$(pixels $scene)"
 	done
+	check "shading without buffer effects, model $model" shading 12 $device LRTEST_PLAIN=1 \
+		LRTEST_OPTIONS="ppsspp_cropto16x9=disabled;ppsspp_skip_buffer_effects=enabled" LRTEST_PIXELS="$(pixels shading)"
 	check "depth for every pixel, model $model" depth 12 $device LRTEST_PLAIN=1 LRTEST_PIXELS="240,80,c50505;236,130,ff0505;200,50,bce5f9"
 	check "state, size and reset, model $model" shading 36 $device
 done

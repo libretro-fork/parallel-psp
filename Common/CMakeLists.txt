@@ -4,14 +4,14 @@ if(WIN32)
 		GPU/D3D9/D3D9ShaderCode.h
 		GPU/D3D9/D3D9StateCache.c
 		GPU/D3D9/D3DCompilerLoader.c
-		GPU/D3D9/thin3d_d3d9.cpp)
+		GPU/D3D9/thin3d_d3d9.c)
 	set(CommonD3D
-		GPU/D3D11/thin3d_d3d11.cpp
+		GPU/D3D11/thin3d_d3d11.c
 		GPU/D3D12/D3D12ShaderBank.c
 		GPU/D3D12/D3D12ShaderBank.h
 		GPU/D3D12/psp_d3d12.c
 		GPU/D3D12/psp_d3d12.h
-		GPU/D3D12/thin3d_d3d12.cpp
+		GPU/D3D12/thin3d_d3d12.c
 	)
 endif()
 
@@ -78,7 +78,6 @@ add_library(Common STATIC
 	File/HostFile.h
 	File/PositionalFile.c
 	File/PositionalFile.h
-	GPU/GraphicsContext.h
 	GPU/DataFormat.c
 	GPU/DataFormat.h
 	GPU/MiscTypes.h
@@ -140,10 +139,7 @@ add_library(Common STATIC
 	System/System.h
 	System/OSD.c
 	System/OSD.h
-	Thread/ParkingLot.cpp
-	Thread/ParkingLot.h
-	Thread/Thread.cpp
-	Thread/Thread.h
+	Thread/Parking.c
 	Thread/ThreadUtil.c
 	Thread/ThreadUtil.h
 	Thread/Workers.c

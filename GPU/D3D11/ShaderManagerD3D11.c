@@ -36,77 +36,6 @@ enum
 typedef char base_block_fits[sizeof(UB_VS_FS_Base) <= 512 ? 1 : -1];
 typedef char light_block_fits[sizeof(UB_VS_Lights) <= 512 ? 1 : -1];
 
-/* The end of a line, and how long it is without what is blank at its end */
-static const char *line_end(const char *line, const char *end, int *length)
-{
-	const char *next = line;
-
-	while (next < end && *next && *next != '\n')
-		next++;
-	*length = (int)(next - line);
-	while (*length > 0 && (unsigned char)line[*length - 1] <= ' ')
-		(*length)--;
-	return next;
-}
-
-static void log_warnings(const char *text, size_t size)
-{
-	const char *end;
-	static const char useless[] = "pow(f, e) will not work for negative f";
-	end = text + size;
-	while (text < end && *text)
-	{
-		const char *next;
-		bool skip;
-		int length, i;
-
-		next = line_end(text, end, &length);
-		skip = length <= 1; /* ignore single nulls, not sure how they appear. */
-		for (i = 0; !skip && i + (int)sizeof(useless) - 1 <= length; i++)
-			skip = !memcmp(text + i, useless, sizeof(useless) - 1);
-		if (!skip)
-			WARN_LOG(LOG_G3D, "%.*s", length, text);
-		text = next + 1;
-	}
-}
-
-static void log_errors(const char *text, size_t size, const char *code)
-{
-	const char *end = code + strlen(code);
-	int number = 1;
-
-	ERROR_LOG(LOG_G3D, "%.*s", (int)size, text);
-	OutputDebugStringA(text);
-	while (code < end)
-	{
-		int length;
-		const char *next = line_end(code, end, &length);
-
-		ERROR_LOG(LOG_G3D, "%4d: %.*s", number++, length, code);
-		code = next + 1;
-	}
-}
-
-ID3DBlob *d3d11_compile(const char *code, const char *target)
-{
-	ID3DBlob *compiled = NULL;
-	ID3DBlob *messages = NULL;
-	const HRESULT result = ptr_D3DCompile(code, strlen(code), NULL, NULL, NULL, "main", target, 0, 0, &compiled, &messages);
-
-	if (messages)
-	{
-		const char *text = (const char *)ID3D10Blob_GetBufferPointer(messages);
-		const size_t size = ID3D10Blob_GetBufferSize(messages);
-
-		if (SUCCEEDED(result))
-			log_warnings(text, size);
-		else
-			log_errors(text, size, code);
-		ID3D10Blob_Release(messages);
-	}
-	return compiled;
-}
-
 static void init_device_objects(d3d11_shaders_t *s)
 {
 	D3D11_BUFFER_DESC desc;
@@ -254,7 +183,7 @@ static const d3d11_vertex_shader_t *vertex_shader(d3d11_shaders_t *s, VShaderID 
 		return NULL;
 	}
 	GenerateVertexShader(id, s->code, &s->draw->shaderLanguageDesc, s->draw->bugs, &attrMask, &uniformMask, &flags, false);
-	vs->bytecode = d3d11_compile(s->code, s->featureLevel <= D3D_FEATURE_LEVEL_9_3 ? "vs_4_0_level_9_1" : "vs_4_0");
+	vs->bytecode = d3d_compile(s->code, s->featureLevel <= D3D_FEATURE_LEVEL_9_3 ? "vs_4_0_level_9_1" : "vs_4_0", 0);
 	if (vs->bytecode && FAILED(ID3D11Device_CreateVertexShader(s->device, ID3D10Blob_GetBufferPointer(vs->bytecode), ID3D10Blob_GetBufferSize(vs->bytecode), NULL, &vs->module)))
 		vs->module = NULL;
 	return vs;
@@ -272,7 +201,7 @@ static ID3D11PixelShader *fragment_shader(d3d11_shaders_t *s, FShaderID id)
 	if (found)
 		return (ID3D11PixelShader *)*found;
 	GenerateFragmentShader(id, s->code, &s->draw->shaderLanguageDesc, s->draw->bugs, &uniformMask, &flags, false);
-	bytecode = d3d11_compile(s->code, s->featureLevel <= D3D_FEATURE_LEVEL_9_3 ? "ps_4_0_level_9_1" : "ps_4_0");
+	bytecode = d3d_compile(s->code, s->featureLevel <= D3D_FEATURE_LEVEL_9_3 ? "ps_4_0_level_9_1" : "ps_4_0", 0);
 	if (bytecode)
 	{
 		if (FAILED(ID3D11Device_CreatePixelShader(s->device, ID3D10Blob_GetBufferPointer(bytecode), ID3D10Blob_GetBufferSize(bytecode), NULL, &fs)))

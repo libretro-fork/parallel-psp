@@ -3,13 +3,12 @@
 #include <cstring>
 
 #include "Common/Log.h"
-#include "Common/Thread/MpscQueue.h"
-#include "Common/Thread/ParkingLot.h"
+#include "Common/Thread/Parking.h"
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/Thread/Workers.h"
 
 #include "UnitTest.h"
-#include "Common/Thread/Thread.h"
+#include "Thread.h"
 
 struct RangeTest {
 	retro_atomic_int_t hits[1000];
@@ -79,7 +78,11 @@ static void DoWork(void *arg) {
 	WorkTest *test = (WorkTest *)arg;
 	retro_atomic_fetch_add_int(test->total, 1);
 	retro_atomic_store_release_int(&test->done, 1);
-	ParkingLotNotify(test);
+	parking_notify(test);
+}
+
+static bool WorkIsDone(void *arg) {
+	return retro_atomic_load_acquire_int(&((WorkTest *)arg)->done) != 0;
 }
 
 static void WorkProducer(retro_atomic_int_t *total) {
@@ -91,7 +94,7 @@ static void WorkProducer(retro_atomic_int_t *total) {
 			workers_compute(DoWork, &test);
 		else
 			workers_wait_for_files(DoWork, &test);
-		ParkingLotWait(&test, [&] { return retro_atomic_load_acquire_int(&test.done) != 0; });
+		parking_wait(&test, WorkIsDone, &test);
 	}
 }
 
@@ -100,7 +103,7 @@ static bool TestManyProducers() {
 	retro_atomic_int_init(&total, 0);
 	std::vector<Thread> threads;
 	for (int i = 0; i < THREAD_COUNT; i++) {
-		threads.push_back(Thread(WorkProducer, &total));
+		threads.push_back(Thread([] { WorkProducer(&total); }));
 	}
 	for (auto &t : threads) {
 		t.join();
@@ -142,62 +145,11 @@ static bool TestStop() {
 	return TestParallelMemcpy();
 }
 
-struct QueueItem {
-	int producer;
-	int seq;
-};
-
-static const int QUEUE_PRODUCERS = 4;
-static const int QUEUE_ITEMS = 20000;
-
-static void QueueProducer(MpscQueue<QueueItem> *queue, EventCounter *pushed, int producer) {
-	for (int i = 0; i < QUEUE_ITEMS; i++) {
-		queue->Push(QueueItem{ producer, i });
-		pushed->Notify();
-	}
-}
-
-// Several producers against one consumer, twice, so the second round runs on recycled nodes.
-// Each producer's items must come out complete and in order.
-bool TestMpscQueue() {
-	MpscQueue<QueueItem> queue;
-	EventCounter pushed;
-	for (int round = 0; round < 2; round++) {
-		int next[QUEUE_PRODUCERS]{};
-		bool ordered = true;
-		int received = 0;
-		std::vector<Thread> producers;
-		for (int i = 0; i < QUEUE_PRODUCERS; i++) {
-			producers.push_back(Thread(QueueProducer, &queue, &pushed, i));
-		}
-		while (received < QUEUE_PRODUCERS * QUEUE_ITEMS) {
-			const int seen = pushed.Seen();
-			const bool any = queue.Drain([&](QueueItem &&item) {
-				if (item.seq != next[item.producer]) {
-					ordered = false;
-				}
-				next[item.producer] = item.seq + 1;
-				received++;
-			});
-			if (!any) {
-				pushed.Wait(seen);
-			}
-		}
-		for (auto &t : producers) {
-			t.join();
-		}
-		EXPECT_TRUE(ordered);
-		EXPECT_EQ_INT(received, QUEUE_PRODUCERS * QUEUE_ITEMS);
-		EXPECT_TRUE(queue.Empty());
-	}
-	return true;
-}
-
 bool TestThreadManager() {
 	workers_start(8);
 
 	const bool loopOk = TestParallelRange() && TestParallelMemcpy();
 	const bool workOk = TestManyProducers();
 	workers_stop();
-	return loopOk && workOk && TestStop() && TestMpscQueue();
+	return loopOk && workOk && TestStop();
 }

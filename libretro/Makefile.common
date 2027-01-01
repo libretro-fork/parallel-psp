@@ -83,8 +83,7 @@ SOURCES_CXX += \
 	$(COMMONDIR)/GPU/Vulkan/VulkanPipeline.c \
 	$(COMMONDIR)/Serialize/Serializer.c \
 	$(COMMONDIR)/Thread/ThreadUtil.c \
-	$(COMMONDIR)/Thread/ParkingLot.cpp \
-	$(COMMONDIR)/Thread/Thread.cpp \
+	$(COMMONDIR)/Thread/Parking.c \
 	$(COMMONDIR)/Net/WebRequest.c \
 	$(COMMONDIR)/Net/NetWait.c \
 	$(COMMONDIR)/Net/Resolve.c \
@@ -451,7 +450,7 @@ SOURCES_CXX += \
 	$(GPUDIR)/Vulkan/StateMappingVulkan.c \
 	$(GPUDIR)/Vulkan/TextureCacheVulkan.c \
 	$(GPUDIR)/Vulkan/TextureScalerVulkan.c \
-	$(LIBRETRODIR)/LibretroVulkanContext.cpp \
+	$(LIBRETRODIR)/LibretroVulkanContext.c \
 	$(LIBRETRODIR)/LibretroVulkanPresentation.c
 
 
@@ -465,26 +464,26 @@ SOURCES_CXX += \
 	$(COMMONDIR)/GPU/D3D9/D3D9ShaderCode.c \
 	$(COMMONDIR)/GPU/D3D9/D3D9StateCache.c \
 	$(COMMONDIR)/GPU/D3D9/D3DCompilerLoader.c \
-	$(COMMONDIR)/GPU/D3D9/thin3d_d3d9.cpp \
-	$(LIBRETRODIR)/LibretroD3D9Context.cpp \
+	$(COMMONDIR)/GPU/D3D9/thin3d_d3d9.c \
+	$(LIBRETRODIR)/LibretroD3D9Context.c \
 	$(GPUDIR)/D3D11/DrawEngineD3D11.c \
 	$(GPUDIR)/D3D11/GPU_D3D11.c \
 	$(GPUDIR)/D3D11/ShaderManagerD3D11.c \
 	$(GPUDIR)/D3D11/StateMappingD3D11.c \
 	$(GPUDIR)/D3D11/TextureCacheD3D11.c \
-   $(LIBRETRODIR)/LibretroD3D11Context.cpp
+   $(LIBRETRODIR)/LibretroD3D11Context.c
 
 SOURCES_CXX += \
-	$(COMMONDIR)/GPU/D3D11/thin3d_d3d11.cpp
+	$(COMMONDIR)/GPU/D3D11/thin3d_d3d11.c
 
 SOURCES_CXX += \
-	$(COMMONDIR)/GPU/D3D12/thin3d_d3d12.cpp \
+	$(COMMONDIR)/GPU/D3D12/thin3d_d3d12.c \
 	$(GPUDIR)/D3D12/DrawEngineD3D12.c \
 	$(GPUDIR)/D3D12/GPU_D3D12.c \
 	$(GPUDIR)/D3D12/PipelineManagerD3D12.c \
 	$(GPUDIR)/D3D12/ShaderManagerD3D12.c \
 	$(GPUDIR)/D3D12/TextureCacheD3D12.c \
-	$(LIBRETRODIR)/LibretroD3D12Context.cpp
+	$(LIBRETRODIR)/LibretroD3D12Context.c
 SOURCES_C += \
 	$(COMMONDIR)/GPU/D3D12/D3D12ShaderBank.c \
 	$(COMMONDIR)/GPU/D3D12/psp_d3d12.c \
@@ -501,13 +500,13 @@ ifneq ($(DEKO3D_INCLUDE),)
 COREFLAGS += -isystem $(DEKO3D_INCLUDE)
 endif
 SOURCES_CXX += \
-	$(COMMONDIR)/GPU/D3D12/thin3d_d3d12.cpp \
+	$(COMMONDIR)/GPU/D3D12/thin3d_d3d12.c \
 	$(GPUDIR)/D3D12/DrawEngineD3D12.c \
 	$(GPUDIR)/D3D12/GPU_D3D12.c \
 	$(GPUDIR)/D3D12/PipelineManagerD3D12.c \
 	$(GPUDIR)/D3D12/ShaderManagerD3D12.c \
 	$(GPUDIR)/D3D12/TextureCacheD3D12.c \
-	$(LIBRETRODIR)/LibretroD3D12Context.cpp
+	$(LIBRETRODIR)/LibretroD3D12Context.c
 SOURCES_C += \
 	$(COMMONDIR)/GPU/Deko3D/dksh_bank.c \
 	$(COMMONDIR)/GPU/Deko3D/psp_deko3d.c \
@@ -515,9 +514,9 @@ SOURCES_C += \
 endif
 
 SOURCES_CXX += \
-		$(LIBRETRODIR)/libretro.cpp \
-		$(LIBRETRODIR)/LibretroGraphicsContext.cpp \
-		$(LIBRETRODIR)/LibretroGLContext.cpp
+		$(LIBRETRODIR)/libretro.c \
+		$(LIBRETRODIR)/LibretroGraphicsContext.c \
+		$(LIBRETRODIR)/LibretroGLContext.c
 SOURCES_C += $(LIBRETRODIR)/libretro_link.c $(LIBRETRODIR)/libretro_clock.c $(COREDIR)/HLE/adhoc_link.c
 
 COREFLAGS += -DHAVE_LIBRETRO_VFS

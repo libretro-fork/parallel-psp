@@ -2755,6 +2755,22 @@ bool gpu_framebuffer_really_dirty(void)
 	return gpu->ops->framebuffer_dirty(gpu, true);
 }
 
+void gpu_finish_drawing(void)
+{
+	if (gpu->ops->finish_deferred)
+		gpu->ops->finish_deferred(gpu);
+}
+
+bool gpu_draws_to_output(void)
+{
+	return gpu->framebuffers && !gpu->framebuffers->useBufferedRendering;
+}
+
+bool gpu_picture_done(void)
+{
+	return gpu->curFramebufferDirty;
+}
+
 void gpu_set_framebuffer_dirty(bool dirty)
 {
 	gpu->curFramebufferDirty = dirty;

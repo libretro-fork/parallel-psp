@@ -43,18 +43,32 @@ case "$(uname -s)" in
 		;;
 esac
 
-ref=
-for mode in v1 v2 v2-threaded; do
-	save=$(mktemp -d)
-	line=$(LRTEST_SYSTEM=$sys LRTEST_SAVE=$save run "$core" "$dump" "$frames" "$mode" | tr -d '\r' | tee /dev/stderr | grep '^@@') || true
-	rm -rf "$save"
-	case "$line" in *errors=0*) ;; *) echo "FAIL: $mode"; exit 1;; esac
-	case "$line" in *" lit=0 "*) echo "FAIL: $mode drew nothing"; exit 1;; esac
-	digest=${line##*last=}
-	[ -z "$ref" ] && ref=$digest
-	[ "$digest" = "$ref" ] || { echo "FAIL: $mode ends on another frame than v1"; exit 1; }
+# With and without buffer effects: without them the game draws into the frontend's picture itself.
+for skip in "" 1; do
+	ref=
+	[ -z "$skip" ] || export LRTEST_SKIP_BUFFER_EFFECTS=1
+	for mode in v1 v2 v2-threaded; do
+		save=$(mktemp -d)
+		line=$(LRTEST_SYSTEM=$sys LRTEST_SAVE=$save run "$core" "$dump" "$frames" "$mode" | tr -d '\r' | tee /dev/stderr | grep '^@@') || true
+		rm -rf "$save"
+		case "$line" in *errors=0*) ;; *) echo "FAIL: $mode${skip:+ without buffer effects}"; exit 1;; esac
+		case "$line" in *" lit=0 "*) echo "FAIL: $mode${skip:+ without buffer effects} drew nothing"; exit 1;; esac
+		digest=${line##*last=}
+		[ -z "$ref" ] && ref=$digest
+		[ "$digest" = "$ref" ] || { echo "FAIL: $mode${skip:+ without buffer effects} ends on another frame than v1"; exit 1; }
+	done
 done
+unset LRTEST_SKIP_BUFFER_EFFECTS
 echo "D3D11 v1, v2 and threaded v2 agree."
+
+# A game that draws to several targets, and the same picture each time: a target that differed from
+# the one before was taken for the same.
+unzip -o -q "$root/frametests/dumps/Depth/19960 GTA clipping issue from issue ULET00417_0001.zip" -d "$data/targets"
+save=$(mktemp -d)
+line=$(LRTEST_SYSTEM=$sys LRTEST_SAVE=$save run "$core" "$(ls "$data/targets/"*.ppdmp)" 30 v2 | tr -d '\r' | tee /dev/stderr | grep '^@@') || true
+rm -rf "$save"
+case "$line" in *" lit=0 "*|"") echo "FAIL: nothing of a game with several targets"; exit 1;; *errors=0*) ;; *) echo "FAIL: errors with several targets"; exit 1;; esac
+echo "D3D11 with several targets: ok"
 
 # Pictures whose pixels are known (Tools/MakeTestDumps.py). Wine's own HLSL compiler has no
 # SV_ClipDistance: there, D3DCOMPILER_47 is to name Microsoft's d3dcompiler_47.dll.

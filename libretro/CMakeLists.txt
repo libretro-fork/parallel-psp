@@ -1,16 +1,16 @@
 
 set(LIBRETRO_SRCS
-	libretro.cpp
-	LibretroGraphicsContext.cpp
-	LibretroGLContext.cpp
-	LibretroVulkanContext.cpp
+	libretro.c
+	LibretroGraphicsContext.c
+	LibretroGLContext.c
+	LibretroVulkanContext.c
 	LibretroVulkanPresentation.c)
 
 if(WIN32)
 	set(LIBRETRO_SRCS ${LIBRETRO_SRCS}
-		LibretroD3D11Context.cpp
-		LibretroD3D12Context.cpp
-		LibretroD3D9Context.cpp)
+		LibretroD3D11Context.c
+		LibretroD3D12Context.c
+		LibretroD3D9Context.c)
 endif()
 
 include_directories(libretro)

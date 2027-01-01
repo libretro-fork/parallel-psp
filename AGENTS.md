@@ -100,10 +100,8 @@ for it:
 6. **No locks, no sleeps.** Code built into the core and the headless tools uses no mutexes,
    condition variables, spinlocks, semaphores, `std::atomic`, `std::thread` or `volatile` for
    synchronization, and never sleeps or polls on a timer. Use `retro_atomic.h`, and in
-   `Common/Thread/`: `Workers.h` (thread pools and `parallel_range`), `Thread`, `MpscQueue` (any thread
-   pushes, one drains), `ParkingLotWait` /
-   `ParkingLotNotify` and `EventCounter` for blocking waits, `ReaderGate` for read-mostly data
-   (copy, swap, drain, free). Prefer giving state a single owning thread and sending it messages.
+   `Common/Thread/`: `Workers.h` (thread pools and `parallel_range`) and `Parking.h` for blocking waits.
+   What any thread pushes and one drains is an `mpsc_stack` (libretro-common). Prefer giving state a single owning thread and sending it messages.
    The PSP filesystem, sceIo and the utility dialogs belong to the emulation thread.
    Whatever lets a waiter go on (a count reaching zero, a notify) is the last thing a thread does
    with the object waited for: the waiter may free it at once. `libretro/test/tsan.sh` runs the
@@ -261,7 +259,7 @@ builds for many platforms through `libretro/Makefile` and `libretro/Makefile.com
 more than the one you're on, and let CI handle the rest.
 
 System_-prefixed wrapper functions implement a platform wrapper for some functionality, and are
-implemented in `libretro/libretro.cpp`, `headless/Headless.cpp` and `unittest/UnitTest.cpp`. If we
+implemented in `libretro/libretro.c`, `headless/Headless.cpp` and `unittest/UnitTest.cpp`. If we
 change one, we need to change them all.
 
 ## Reverse-engineering the firmware
@@ -303,8 +301,7 @@ For string sanitation, we already have SanitizeString in StringUtils.cpp - add n
 reference images, with a JSON config per test set. Consider running these when changing rendering code.
 
 Note: `headless/Compare.cpp` reads back framebuffers top-down; the flip to bottom-up is only applied when
-writing BMPs (and when reading BMP references). `TranslateDebugBufferToCompare` also exists as a copy in
-`libretro/LibretroGraphicsContext.cpp` - keep the two in sync.
+writing BMPs (and when reading BMP references).
 
 ## Adding HLE modules
 

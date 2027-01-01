@@ -12,7 +12,7 @@
 #include "Common/Net/Resolve.h"
 
 #include "UnitTest.h"
-#include "Common/Thread/Thread.h"
+#include "Thread.h"
 
 static uintptr_t LoopbackUDP(sockaddr_in *addr) {
 	uintptr_t s = (uintptr_t)socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);

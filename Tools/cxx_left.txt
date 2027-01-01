@@ -1,12 +1,7 @@
 # C++ that is still to become C89. Tools/CheckSource.py --update takes files out.
-Common/GPU/D3D11/thin3d_d3d11.cpp
-Common/GPU/D3D12/thin3d_d3d12.cpp
-Common/GPU/D3D9/thin3d_d3d9.cpp
 Common/LoongArch64Emitter.cpp
 Common/RiscVEmitter.cpp
 Common/StringUtils.cpp
-Common/Thread/ParkingLot.cpp
-Common/Thread/Thread.cpp
 Core/MIPS/IR/IRNativeCommon.cpp
 Core/MIPS/IR/IRRegCache.cpp
 Core/MIPS/JitCommon/JitNative.cpp
@@ -32,10 +27,3 @@ GPU/Common/Ktx2.cpp
 GPU/Common/VertexDecoderLoongArch64.cpp
 GPU/Common/VertexDecoderRiscV.cpp
 ext/basis_universal/basisu_transcoder.cpp
-libretro/LibretroD3D11Context.cpp
-libretro/LibretroD3D12Context.cpp
-libretro/LibretroD3D9Context.cpp
-libretro/LibretroGLContext.cpp
-libretro/LibretroGraphicsContext.cpp
-libretro/LibretroVulkanContext.cpp
-libretro/libretro.cpp

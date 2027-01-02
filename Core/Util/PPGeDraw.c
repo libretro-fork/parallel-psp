@@ -20,8 +20,10 @@
 #include <string.h>
 
 #include <encodings/rzstd.h>
+#include <encodings/xxh3.h>
 #include <retro_miscellaneous.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Common/Data/Color/RGBAUtil.h"
 #include "Common/Data/Encoding/Utf8Char.h"
 #include "Common/Data/Format/PNGLoad.h"
@@ -1133,7 +1135,7 @@ void PPGeDisableTexture(void)
 
 ppge_image_t *ppge_image_from_file(const char *path)
 {
-	ppge_image_t *image = (ppge_image_t *)calloc(1, sizeof(*image));
+	ppge_image_t *image = (ppge_image_t *)pool_alloc(sizeof(*image));
 
 	if (image)
 		strncpy(image->path, path, sizeof(image->path) - 1);
@@ -1142,7 +1144,7 @@ ppge_image_t *ppge_image_from_file(const char *path)
 
 ppge_image_t *ppge_image_from_memory(u32 png, size_t size)
 {
-	ppge_image_t *image = (ppge_image_t *)calloc(1, sizeof(*image));
+	ppge_image_t *image = (ppge_image_t *)pool_alloc(sizeof(*image));
 
 	if (!image)
 		return NULL;
@@ -1166,6 +1168,24 @@ void ppge_image_forget(ppge_image_t *image)
 	image->load_failed = false;
 }
 
+void ppge_image_resume(ppge_image_t *image, ppge_image_t *from)
+{
+	const u32 size = (u32)image->width * image->height * 4;
+
+	/* Another use of one that goes on already. */
+	if (from->texture != 0 && from->texture == image->texture)
+		from->texture = 0;
+	if (from->texture == 0 || image->texture != 0 || !image->hash || from->width != image->width || from->height != image->height
+			|| from->png != image->png || from->size != image->size || strcmp(from->path, image->path)
+			|| !IsValidRange(from->texture, size) || xxh3_64(GetPointerUnchecked(from->texture), size, 0) != image->hash)
+		return;
+	image->texture    = from->texture;
+	image->last_frame = from->last_frame;
+	image->next       = loaded_images;
+	loaded_images     = image;
+	from->texture     = 0;
+}
+
 static void unload_image(ppge_image_t *image)
 {
 	if (image->texture != 0)
@@ -1180,7 +1200,7 @@ void ppge_image_free(ppge_image_t *image)
 	if (!image)
 		return;
 	unload_image(image);
-	free(image);
+	pool_free(image);
 }
 
 static void decimate_images(int age)
@@ -1254,6 +1274,7 @@ static bool load_image(ppge_image_t *image)
 		return false;
 	}
 	MemcpyToGuest(image->texture, pixels, data_size);
+	image->hash = xxh3_64(pixels, data_size, 0);
 	MemsetGuest(image->texture + data_size, 0, line_size);
 	free(pixels);
 

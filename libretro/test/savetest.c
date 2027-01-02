@@ -44,7 +44,9 @@ const CompatFlags *psp_compat_flags(void) { return &compat; }
 bool config_encrypt_save(void) { return true; }
 static int sdk = 0x06060010;
 int sceKernelGetCompiledSdkVersion(void) { return sdk; }
-void MemoryStick_NotifyWrite(void) {}
+static u32 generation;
+void MemoryStick_NotifyWrite(void) { generation++; }
+u32 MemoryStick_WriteGeneration(void) { return generation; }
 void MemoryStick_NotifyGameName(const char *game) { (void)game; }
 u64 MemoryStick_FreeSpace(const char *game) { (void)game; return (u64)1 << 30; }
 void ConvertTmToPspDateTime(ScePspDateTime *out, const struct tm *in, int us) { (void)in; (void)us; memset(out, 0, sizeof(*out)); }
@@ -62,6 +64,8 @@ ppge_image_t *ppge_image_from_file(const char *path) { (void)path; icons++; retu
 ppge_image_t *ppge_image_from_memory(u32 png, size_t size) { (void)png; (void)size; return ppge_image_from_file(""); }
 void ppge_image_free(ppge_image_t *image) { icons -= image != NULL; free(image); }
 void ppge_image_forget(ppge_image_t *image) { image->texture = 0; }
+static int resumed;
+void ppge_image_resume(ppge_image_t *image, ppge_image_t *from) { if (from->texture && !image->texture) { image->texture = from->texture; from->texture = 0; resumed++; } }
 void ppge_image_do_state(PointerWrap *p, ppge_image_t *image) { state_do(p, &image->texture, sizeof(image->texture)); }
 
 /* What the encryption's own system calls need, which nothing here calls */
@@ -266,6 +270,7 @@ static void test_list(void)
          refused    = refused && state_bad == (i < size);
       }
       CHECK(refused);
+      savelist_loaded(&request);
       CHECK(savelist_count() == 5 && savelist_get(3)->size > 0 && !strcmp(savelist_get(2)->name, "B"));
       loading = false;
    }
@@ -285,6 +290,73 @@ static void test_list(void)
    CHECK(!state_bad);
    savelist_set_request(NULL);
    CHECK(icons == 0);
+}
+
+static void through_state(SceUtilitySavedataParam *param)
+{
+   loading   = false;
+   state_bad = false;
+   state_at  = 0;
+   savelist_do_state(NULL);
+   state_size = state_at;
+   loading    = true;
+   state_at   = 0;
+   savelist_do_state(NULL);
+   CHECK(!state_bad);
+   savelist_loaded(param);
+   loading = false;
+}
+
+/* Run-ahead loads a state every frame: the saves are only read again if something changed. */
+static void test_loaded(void)
+{
+   static const char *const names[] = { "NEW1", "A", "B", "NEW2" };
+   char here[HOST_PATH_SIZE + 8], away[HOST_PATH_SIZE + 8];
+   SceUtilitySavedataParam other;
+   ppge_image_t *icon;
+   int i;
+
+   put_names(names, 4);
+   start_request(SCE_UTILITY_SAVEDATA_TYPE_LISTSAVE, "B");
+   request.saveNameList = NAMES;
+   CHECK(savelist_set_request(&request) == 0);
+   icon          = savelist_get(1)->texture;
+   icon->texture = 0x08400000;
+   savelist_select(2);
+
+   /* They are gone from the host, which nobody knows. */
+   sprintf(here, "%s/PSP", root);
+   sprintf(away, "%s/AWAY", root);
+   CHECK(rename(here, away) == 0);
+   for (i = 0; i < 3; i++)
+      through_state(&request);
+   CHECK(savelist_count() == 4 && savelist_get(1)->size > 0 && !savelist_get(1)->broken);
+   CHECK(!strcmp(savelist_get(2)->title, "A title") && savelist_get(2)->dir[0] && savelist_selected() == 2);
+   CHECK(savelist_get(1)->texture == icon && icon->texture == 0x08400000 && resumed == 3);
+
+   /* Other names, another way to ask, or a file that was written */
+   *(char *)GetPointerWriteUnchecked(NAMES + 20) = 'X';
+   through_state(&request);
+   CHECK(savelist_count() == 4 && savelist_get(1)->size == 0 && savelist_get(2)->size == 0);
+   *(char *)GetPointerWriteUnchecked(NAMES + 20) = 'A';
+   CHECK(rename(away, here) == 0);
+   through_state(&request);
+   CHECK(savelist_get(1)->size > 0 && savelist_get(2)->size > 0);
+   request.mode = SCE_UTILITY_SAVEDATA_TYPE_LISTLOAD;
+   through_state(&request);
+   CHECK(savelist_count() == 2);
+   CHECK(rename(here, away) == 0);
+   through_state(&request);
+   CHECK(savelist_count() == 2);
+   MemoryStick_NotifyWrite();
+   through_state(&request);
+   CHECK(savelist_count() == 0);
+   CHECK(rename(away, here) == 0);
+   other = request;
+   through_state(&other);
+   CHECK(savelist_count() == 2 && savelist_request() == &other);
+   through_state(NULL);
+   CHECK(savelist_count() == 0 && !savelist_request() && icons == 0);
 }
 
 /* The icon of a save that isn't there yet goes with the dialog. */
@@ -320,6 +392,7 @@ int main(int argc, char **argv)
    test_encryption();
    test_short_list();
    test_list();
+   test_loaded();
    test_icons();
 
    savelist_reset();

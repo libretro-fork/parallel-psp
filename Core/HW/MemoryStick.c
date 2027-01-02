@@ -177,6 +177,11 @@ void MemoryStick_NotifyWrite(void)
 	write_generation++;
 }
 
+u32 MemoryStick_WriteGeneration(void)
+{
+	return write_generation;
+}
+
 void MemoryStick_SetFatState(MemStickFatState state)
 {
 	fat_state    = state;

@@ -931,8 +931,8 @@ static void save_do_state(PointerWrap *p)
 	savelist_do_state(p);
 	STATE_DO(p, dlg.request);
 	STATE_DO(p, has_request);
-	if (has_request && state_loading(p))
-		savelist_set_request(&dlg.request);
+	if (state_loading(p))
+		savelist_loaded(has_request ? &dlg.request : NULL);
 	STATE_DO(p, dlg.address);
 	STATE_DO(p, dlg.selected);
 	STATE_DO(p, save_dialog.yes_no_choice);

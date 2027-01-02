@@ -11,6 +11,7 @@
 
 #include "Common/File/PositionalFile.h"
 #include "Common/LogC.h"
+#include "Common/Thread/Workers.h"
 #include "Core/ELF/PBPReader.h"
 #include "Core/ELF/SfoFind.h"
 #include "Core/FileSystems/IsoImage.h"
@@ -779,13 +780,99 @@ static void test_lbn(void)
    CHECK(!iso_parse_lbn("/sce_lbn0x10", &first, &size));
 }
 
+/* The workers decompress what one thread does, and what is damaged comes out the same way. */
+static void test_workers(const char *name, const uint8_t *data, size_t size, int rounds)
+{
+   enum { MOST = 3 << 19 };
+   uint8_t *copy  = (uint8_t*)malloc(size);
+   uint8_t *one   = (uint8_t*)malloc(MOST);
+   uint8_t *other = (uint8_t*)malloc(MOST);
+   int      opened = 0;
+   int      round;
+
+   memcpy(copy, data, size);
+   for (round = 0; round < rounds; round++)
+   {
+      memory_loader_t alone_loader, shared_loader;
+      block_device_t *alone, *shared;
+      char            error[256];
+      size_t          where[6];
+      const int       damaged = round ? 1 + round % 6 : 0;
+      const size_t    left    = round % 8 == 7 ? size - next_random() % (size / 4) : size;
+      int             i;
+      for (i = 0; i < damaged; i++)
+      {
+         where[i]       = size / 16 + (next_random() % (size - size / 16));
+         copy[where[i]] = (uint8_t)next_random();
+      }
+      memory_loader(&alone_loader, copy, left);
+      memory_loader(&shared_loader, copy, left);
+      workers_stop();
+      alone = block_device_open(&alone_loader.base, error, sizeof(error));
+      workers_start(4);
+      shared = block_device_open(&shared_loader.base, error, sizeof(error));
+      CHECK(!alone == !shared && (round || alone));
+      for (i = 0; alone && shared && i < 6; i++)
+      {
+         const uint64_t at  = ((uint64_t)next_random() << 8) % alone->size;
+         const size_t   len = 1 + next_random() % (i & 1 ? MOST : 200000);
+         const uint32_t n   = 1 + next_random() % (MOST / SECTOR);
+         bool           a, b;
+         opened = 1;
+         a = block_device_read_bytes(alone, at, len, one);
+         b = block_device_read_bytes(shared, at, len, other);
+         if (a != b || memcmp(one, other, len))
+         {
+            printf("FAIL: disctest: %s, round %d: %lu bytes at %lu\n", name, round, (unsigned long)len, (unsigned long)at);
+            failures++;
+         }
+         a = block_device_read_blocks(alone, (uint32_t)(at / SECTOR), n, one);
+         b = block_device_read_blocks(shared, (uint32_t)(at / SECTOR), n, other);
+         if (a != b || memcmp(one, other, (size_t)n * SECTOR))
+         {
+            printf("FAIL: disctest: %s, round %d: %u blocks at %lu\n", name, round, (unsigned)n, (unsigned long)(at / SECTOR));
+            failures++;
+         }
+      }
+      block_device_close(alone);
+      block_device_close(shared);
+      for (i = 0; i < damaged; i++)
+         copy[where[i]] = data[where[i]];
+   }
+   workers_stop();
+   CHECK(opened);
+   free(copy);
+   free(one);
+   free(other);
+}
+
+static void test_image_file(const char *path)
+{
+   FILE    *file = fopen(path, "rb");
+   uint8_t *data;
+   long     size;
+
+   CHECK(file != NULL);
+   if (!file)
+      return;
+   fseek(file, 0, SEEK_END);
+   size = ftell(file);
+   rewind(file);
+   data = (uint8_t*)malloc(size);
+   CHECK(fread(data, 1, size, file) == (size_t)size);
+   fclose(file);
+   test_workers(path, data, size, 9);
+   free(data);
+}
+
 int main(int argc, char **argv)
 {
    size_t    size;
+   int       i;
 
    if (argc < 2)
    {
-      printf("usage: disctest directory\n");
+      printf("usage: disctest directory [image ...]\n");
       return 2;
    }
    dir = argv[1];
@@ -806,13 +893,17 @@ int main(int argc, char **argv)
    size = make_plain_cso();
    check_image("plain.cso", work, size, true);
    test_damage(work, size, 0x18 + 104 * 4, 3000);
+   test_workers("plain.cso", work, size, 40);
    size = make_np();
    check_image("np.iso", work, size, false);
    check_type("demo.pbp", work, size, CONTENT_PSP_ISO_NP);
    test_damage(work, size, 0x400 + 0x100 + 25 * 32, 150);
+   test_workers("demo.pbp", work, size, 20);
    test_damage(image, BYTES, 24 * SECTOR, 3000);
    test_files();
    test_types();
+   for (i = 2; i < argc; i++)
+      test_image_file(argv[i]);
    printf("disctest: %d failures\n", failures);
    return failures != 0;
 }

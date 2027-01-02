@@ -55,3 +55,5 @@ void MemoryStick_NotifyGameName(const char *game);
 u64 MemoryStick_FreeSpace(const char *game);
 /* Something on it changed. */
 void MemoryStick_NotifyWrite(void);
+/* The same for as long as nothing did. */
+u32 MemoryStick_WriteGeneration(void);

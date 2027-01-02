@@ -24,6 +24,7 @@
 #include <time.h>
 
 #include <compat/strl.h>
+#include <encodings/xxh3.h>
 #include <retro_miscellaneous.h>
 
 #include "ppsspp_config.h"
@@ -91,6 +92,14 @@ static struct
 	/* What saves that aren't there yet have as their icon, which may have failed to load */
 	bool has_new_icon;
 	ppge_image_t *new_icon;
+	/* What it was made of: what the request says, and what was on the memory stick. */
+	bool made;
+	u64 made_for;
+	u32 made_at;
+	/* The entries of a state, until savelist_loaded() */
+	save_info_t *loaded;
+	int loaded_capacity;
+	int loaded_count;
 } list;
 
 /* Names */
@@ -1375,23 +1384,31 @@ static void clear_list(void)
 	ppge_image_free(list.new_icon);
 	list.new_icon     = NULL;
 	list.has_new_icon = false;
+	list.made         = false;
 }
 
 /* Empty ones. The memory is kept for the next list. */
-static bool set_count(int count)
+static bool make_empty(save_info_t **entries, int *capacity, int count)
 {
-	if (count > list.capacity)
+	if (count > *capacity)
 	{
-		save_info_t *entries = (save_info_t *)malloc(count * sizeof(*entries));
+		save_info_t *more = (save_info_t *)malloc(count * sizeof(*more));
 
-		if (!entries)
+		if (!more)
 			return false;
-		free(list.entries);
-		list.entries  = entries;
-		list.capacity = count;
+		free(*entries);
+		*entries  = more;
+		*capacity = count;
 	}
 	if (count > 0)
-		memset(list.entries, 0, count * sizeof(*list.entries));
+		memset(*entries, 0, count * sizeof(**entries));
+	return true;
+}
+
+static bool set_count(int count)
+{
+	if (!make_empty(&list.entries, &list.capacity, count))
+		return false;
 	list.count = count;
 	return true;
 }
@@ -1590,7 +1607,59 @@ static void list_names(const SceUtilitySavedataParam *param, int count, bool wit
 	psp_dir_list_free(&saves);
 }
 
+/* A number for all that the list is made of but the files. */
+static u64 hash_request(const SceUtilitySavedataParam *param)
+{
+	struct
+	{
+		u64 names;
+		u32 new_data[2];
+		u32 icon[2];
+		s32 mode;
+		s32 count;
+		s32 no_icons;
+		char game[sizeof(param->gameName)];
+		SceUtilitySavedataSaveName save;
+	} key;
+	const PspUtilitySavedataFileData *new_data = GUEST_PTR(PspUtilitySavedataFileData, param->newData);
+
+	memset(&key, 0, sizeof(key));
+	key.mode     = (s32)param->mode;
+	key.no_icons = list.no_icons;
+	key.icon[0]  = param->icon0FileData.buf;
+	key.icon[1]  = param->icon0FileData.size;
+	memcpy(key.game, param->gameName, sizeof(key.game));
+	memcpy(key.save, param->saveName, sizeof(key.save));
+	if (new_data)
+	{
+		key.new_data[0] = new_data->buf;
+		key.new_data[1] = new_data->size;
+	}
+	if (savelist_is_multiple(param) && IsValidRange(param->saveNameList, sizeof(SceUtilitySavedataSaveName)))
+	{
+		key.count = count_names(param->saveNameList);
+		if (key.count > 0)
+			key.names = xxh3_64(GetPointerUnchecked(param->saveNameList), key.count * sizeof(SceUtilitySavedataSaveName), 0);
+	}
+	return xxh3_64(&key, sizeof(key), 0);
+}
+
+static int make_list(SceUtilitySavedataParam *param);
+
 int savelist_set_request(SceUtilitySavedataParam *param)
+{
+	const int result = make_list(param);
+
+	if (param)
+	{
+		list.made     = true;
+		list.made_for = hash_request(param);
+		list.made_at  = MemoryStick_WriteGeneration();
+	}
+	return result;
+}
+
+static int make_list(SceUtilitySavedataParam *param)
 {
 	char name[SAVE_NAME_SIZE];
 	char dir[SAVE_NAME_SIZE];
@@ -1803,6 +1872,7 @@ void savelist_reset(void)
 	forget_icons();
 	clear_list();
 	free(list.entries);
+	free(list.loaded);
 	memset(&list, 0, sizeof(list));
 }
 
@@ -1848,21 +1918,76 @@ static void entry_do_state(PointerWrap *p, save_info_t *save)
 	state_section_end(p, "SaveFileInfo");
 }
 
+static void drop_loaded(void)
+{
+	int i, j;
+
+	for (i = 0; i < list.loaded_count; i++)
+	{
+		ppge_image_t *image = list.loaded[i].texture;
+
+		if (!image)
+			continue;
+		/* Those of saves that aren't there yet have the same one. */
+		for (j = i + 1; j < list.loaded_count && image->texture; j++)
+			if (list.loaded[j].texture && list.loaded[j].texture->texture == image->texture)
+				list.loaded[j].texture->texture = 0;
+		ppge_image_free(image);
+	}
+	list.loaded_count = 0;
+}
+
+/* With the textures that the state has for them. */
+static void resume_icons(void)
+{
+	int i;
+
+	for (i = 0; i < list.count; i++)
+	{
+		ppge_image_t *image = list.entries[i].texture;
+		bool failed;
+
+		if (!image)
+			continue;
+		/* A file that is no picture still isn't one. */
+		failed = image->load_failed && image->path[0];
+		ppge_image_forget(image);
+		image->load_failed = failed;
+	}
+	for (i = 0; i < list.count && i < list.loaded_count; i++)
+		if (list.entries[i].texture && list.loaded[i].texture)
+			ppge_image_resume(list.entries[i].texture, list.loaded[i].texture);
+}
+
+void savelist_loaded(SceUtilitySavedataParam *param)
+{
+	if (param && list.made && list.request == param && list.made_at == MemoryStick_WriteGeneration() && list.made_for == hash_request(param))
+		resume_icons();
+	else
+	{
+		forget_icons();
+		clear_list();
+		if (param)
+			savelist_set_request(param);
+		else
+		{
+			list.request = NULL;
+			list.shown   = 0;
+		}
+	}
+	drop_loaded();
+}
+
 void savelist_do_state(PointerWrap *p)
 {
 	const int version = state_section(p, "SavedataParam", 1, 2);
+	const int shown   = list.shown;
 	int count, i;
 
 	if (!version)
 		return;
 
-	if (state_loading(p))
-	{
-		forget_icons();
-		clear_list();
-	}
-
-	/* The request is the dialog's. */
+	/* The request is the dialog's. Those there are stay until it is known, as they may be the same. */
 	count = list.count;
 	STATE_DO(p, list.selected);
 	STATE_DO(p, count);
@@ -1871,16 +1996,22 @@ void savelist_do_state(PointerWrap *p)
 	{
 		const size_t least = sizeof(list.entries[0].title) + sizeof(list.entries[0].saveTitle) + sizeof(list.entries[0].saveDetail);
 
-		if (count < 0 || (size_t)count > state_remaining(p) / least || !set_count(count))
+		/* What a load that failed left, whose textures were in another memory. */
+		for (i = 0; i < list.loaded_count; i++)
+			if (list.loaded[i].texture)
+				ppge_image_forget(list.loaded[i].texture);
+		drop_loaded();
+		if (count < 0 || (size_t)count > state_remaining(p) / least || !make_empty(&list.loaded, &list.loaded_capacity, count))
 		{
-			list.shown = 0;
+			list.shown = shown;
 			state_fail(p);
 			return;
 		}
-		list.shown = MAX(MIN(list.shown, count), 0);
+		list.loaded_count = count;
+		list.shown        = shown;
 	}
 	for (i = 0; i < count; i++)
-		entry_do_state(p, &list.entries[i]);
+		entry_do_state(p, state_loading(p) ? &list.loaded[i] : &list.entries[i]);
 
 	if (version >= 2)
 		STATE_DO(p, list.no_icons);

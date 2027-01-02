@@ -65,6 +65,7 @@ typedef struct ppge_image
 	int width;
 	int height;
 	int last_frame;
+	u64 hash;                 /* of the pixels it was loaded with last */
 	bool load_failed;
 } ppge_image_t;
 
@@ -108,6 +109,9 @@ ppge_image_t *ppge_image_from_memory(u32 png, size_t size);
 void ppge_image_free(ppge_image_t *image);
 /* Without giving back the texture's memory, which a state that was loaded has replaced. */
 void ppge_image_forget(ppge_image_t *image);
+/* After a state was loaded, for an image there was before that: goes on with the texture of from, which is the
+ * same one in the state, if that has the same pixels. */
+void ppge_image_resume(ppge_image_t *image, ppge_image_t *from);
 /* Loads it if it isn't. */
 bool ppge_image_valid(ppge_image_t *image);
 void ppge_image_set_texture(ppge_image_t *image);

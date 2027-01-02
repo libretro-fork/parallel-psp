@@ -269,6 +269,9 @@ bool savedata_get_size(const SceUtilitySavedataParam *param);
 /* Finds them. param is kept, and NULL for none. An error, or 0. Without icons if the dialog isn't one that
  * is seen. */
 int savelist_set_request(SceUtilitySavedataParam *param);
+/* Comes after savelist_do_state() for a state that is loaded: with the saves of this request, or NULL for none.
+ * They are looked for again only if something could have changed. */
+void savelist_loaded(SceUtilitySavedataParam *param);
 SceUtilitySavedataParam *savelist_request(void);
 void savelist_set_icons(bool icons);
 /* For a new game, whose memory doesn't have the icons. Frees all there is. */

@@ -15,16 +15,21 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
+#include <retro_posix_source.h>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <encodings/deflate.h>
 #include <formats/rchd.h>
+#include <retro_atomic.h>
 #include <retro_endianness.h>
+#include <retro_miscellaneous.h>
 
 #include "Common/Data/Encoding/Inflate.h"
 #include "Common/LogC.h"
+#include "Common/Thread/Workers.h"
 #include "Core/FileSystems/BlockDevices.h"
 #include "Core/FileSystems/IsoImage.h"
 #include "Core/FileSystems/tlzrc.h"
@@ -335,6 +340,40 @@ static bool iso_find_layers(file_loader_t *loader, extent_t *layers)
 	return i == 2 && layers[0].size + layers[1].size != 0;
 }
 
+/* Large reads of a compressed image: its bytes are read by who asks for them, in order, and then the
+ * workers decompress them along with it. Each piece of the work has a decoder of its own. */
+
+#define LANES          4
+#define PARALLEL_BYTES (32 * 1024)
+
+/* The smallest piece, for no more than that many of them. */
+static int lane_share(int count, int lanes)
+{
+	return (count + lanes - 1) / lanes;
+}
+
+static int take_lane(retro_atomic_int_t *taken)
+{
+	int i;
+
+	for (i = 0; !retro_atomic_cas_int(&taken[i], 0, 1); i = (i + 1) % LANES)
+		;
+	return i;
+}
+
+static void give_lane(retro_atomic_int_t *taken, int lane)
+{
+	retro_atomic_store_release_int(&taken[lane], 0);
+}
+
+static void init_lanes(retro_atomic_int_t *taken)
+{
+	int i;
+
+	for (i = 0; i < LANES; i++)
+		retro_atomic_int_init(&taken[i], 0);
+}
+
 /* CSO: an index of where each frame of the image is, compressed or not. */
 
 #define CSO_HEADER_SIZE 0x18  /* most tools do not write it in the header */
@@ -347,6 +386,8 @@ static bool iso_find_layers(file_loader_t *loader, extent_t *layers)
 typedef struct {
 	block_device_t base;
 	void *inflate;       /* one rinflate stream, reset per frame */
+	void *inflates[LANES];  /* of the workers, if they are used */
+	retro_atomic_int_t taken[LANES];
 	u32 *index;          /* these three are in one piece with the device */
 	u8 *read_buffer;
 	u8 *frame_buffer;
@@ -422,6 +463,52 @@ static bool cso_is_plain_frame(const cso_device_t *device, u32 frame)
 		&& cso_frame_pos(device, frame + 1) - cso_frame_pos(device, frame) == device->frame_size;
 }
 
+typedef struct {
+	cso_device_t *device;
+	const u8 *raw;       /* what is at raw_pos in the file */
+	u64 raw_pos;
+	u32 first;
+	u8 *out;
+	retro_atomic_int_t failed;
+} cso_frames_t;
+
+static void cso_inflate_frames(void *arg, int lower, int upper)
+{
+	cso_frames_t *f      = (cso_frames_t *)arg;
+	cso_device_t *device = f->device;
+	const u32 frame_size = device->frame_size;
+	const int lane       = take_lane(device->taken);
+	int i;
+
+	for (i = lower; i < upper; i++)
+	{
+		const u32 frame = f->first + i;
+		const u8 *raw   = f->raw + (size_t)(cso_frame_pos(device, frame) - f->raw_pos);
+		u8 *out         = f->out + (size_t)i * frame_size;
+
+		if (device->index[frame] & CSO_PLAIN)
+			memcpy(out, raw, frame_size);
+		else if (InflateWith(device->inflates[lane], -15, raw, cso_frame_stored_size(device, frame), out, frame_size, NULL) != (s64)frame_size)
+		{
+			ERROR_LOG(LOG_Loader, "Inflate frame %u: failed", (unsigned)frame);
+			memset(out, 0, frame_size);
+			retro_atomic_store_relaxed_int(&f->failed, 1);
+		}
+	}
+	give_lane(device->taken, lane);
+}
+
+/* How many whole frames from frame on, up to end, are in the file up to pos. */
+static u32 cso_frames_up_to(const cso_device_t *device, u32 frame, u32 end, u64 pos)
+{
+	u32 i = frame;
+
+	while (i < end && cso_frame_pos(device, i + 1) <= pos
+			&& (!(device->index[i] & CSO_PLAIN) || cso_is_plain_frame(device, i)))
+		i++;
+	return i - frame;
+}
+
 static bool cso_read_blocks(block_device_t *base, u32 first, u32 count, u8 *out)
 {
 	cso_device_t *device       = (cso_device_t *)base;
@@ -495,6 +582,30 @@ static bool cso_read_blocks(block_device_t *base, u32 first, u32 count, u8 *out)
 			buffer_end   = pos + got;
 		}
 
+		if (skip == 0 && device->inflates[0])
+		{
+			const u32 frames = cso_frames_up_to(device, frame, (last_block + 1) >> device->block_shift, buffer_end);
+
+			if ((u64)frames * device->frame_size >= PARALLEL_BYTES && frames > 1)
+			{
+				cso_frames_t job;
+
+				job.device  = device;
+				job.raw     = device->read_buffer;
+				job.raw_pos = buffer_start;
+				job.first   = frame;
+				job.out     = out;
+				retro_atomic_int_init(&job.failed, 0);
+				parallel_range(cso_inflate_frames, &job, 0, (int)frames, lane_share((int)frames, LANES));
+				if (retro_atomic_load_relaxed_int(&job.failed))
+					block_device_report_error(base);
+				block += frames * blocks_per_frame;
+				out   += (size_t)frames * device->frame_size;
+				frame += frames - 1;
+				continue;
+			}
+		}
+
 		raw = device->read_buffer + (size_t)(pos - buffer_start);
 		if (device->index[frame] & CSO_PLAIN)
 			memcpy(out, raw + (size_t)skip * SECTOR, bytes);
@@ -520,6 +631,11 @@ static bool cso_read_blocks(block_device_t *base, u32 first, u32 count, u8 *out)
 static void cso_close(block_device_t *base)
 {
 	cso_device_t *device = (cso_device_t *)base;
+	int i;
+
+	for (i = 0; i < LANES; i++)
+		if (device->inflates[i])
+			rinflate_free(device->inflates[i]);
 	if (device->inflate)
 		rinflate_free(device->inflate);
 	free(device);
@@ -597,6 +713,7 @@ static block_device_t *cso_open(file_loader_t *loader, char *error, size_t error
 	device->index_shift      = index_shift;
 	for (i = frame_size; i > SECTOR; i >>= 1)
 		device->block_shift++;
+	init_lanes(device->taken);
 
 	device->inflate = rinflate_new(-15);
 	if (!device->inflate)
@@ -629,6 +746,13 @@ static block_device_t *cso_open(file_loader_t *loader, char *error, size_t error
 			goto fail;
 		}
 	}
+	/* All of them or none. */
+	for (i = workers_count() > 1 ? LANES : 0; i > 0; i--)
+	{
+		device->inflates[i - 1] = rinflate_new(-15);
+		if (!device->inflates[i - 1])
+			break;
+	}
 	return &device->base;
 
 fail:
@@ -637,6 +761,8 @@ fail:
 }
 
 /* Encrypted images in PBP files */
+
+#define NP_BATCH 8
 
 typedef struct {
 	u8 mac[16];
@@ -650,7 +776,8 @@ typedef struct {
 	block_device_t base;
 	np_block_t *table;     /* in one piece with the device, with the two buffers */
 	u8 *block_buffer;
-	u8 *temp_buffer;
+	u8 *temp_buffer;       /* for as many blocks as batch */
+	int batch;
 	u32 psar_offset;
 	u32 block_sectors;
 	u32 num_blocks;        /* of block_sectors */
@@ -659,50 +786,112 @@ typedef struct {
 	u8 header_key[16];
 } np_device_t;
 
-/* A whole block to out. */
-static bool np_read_block(np_device_t *device, u32 index, u8 *out)
+/* A block on its way: read, and not decrypted or decompressed yet */
+typedef struct {
+	u32 index;
+	u8 *data;              /* out if it isn't compressed, NULL if it is done */
+	u8 *out;
+	bool ok;
+	bool bad;
+} np_work_t;
+
+/* Reads a whole block that is to go to out, by way of temp if it is compressed. */
+static void np_start_block(np_device_t *device, np_work_t *w, u32 index, u8 *temp, u8 *out)
 {
 	const np_block_t *block = &device->table[index];
 	const u32 block_size    = device->block_sectors * SECTOR;
 	const bool last         = index == device->num_blocks - 1;
-	u8 *data;
 
+	w->index = index;
+	w->out   = out;
+	w->data  = NULL;
+	w->bad   = false;
 	/* Demos made by fake_np stop short of the last block. */
+	w->ok    = last;
 	if (block->unk_1c != 0)
 	{
 		memset(out, 0, block_size);
-		return last;
+		return;
 	}
 	/* The table isn't otherwise validated. */
 	if (block->size > block_size)
 	{
 		memset(out, 0, block_size);
-		return false;
+		w->ok = false;
+		return;
 	}
-	data = block->size < block_size ? device->temp_buffer : out;
-	if (file_loader_read(device->base.loader, (u64)device->psar_offset + block->offset, data, block->size) != block->size)
+	w->data = block->size < block_size ? temp : out;
+	if (file_loader_read(device->base.loader, (u64)device->psar_offset + block->offset, w->data, block->size) != block->size)
 	{
 		memset(out, 0, block_size);
-		return last;
+		w->data = NULL;
+		return;
 	}
+	w->ok = true;
+}
+
+/* Any thread can do this. */
+static void np_finish_block(const np_device_t *device, np_work_t *w)
+{
+	const np_block_t *block = &device->table[w->index];
+	const int block_size    = (int)(device->block_sectors * SECTOR);
+
+	if (!w->data)
+		return;
 	if ((block->flag & 4) == 0)
 	{
 		CIPHER_KEY key;
 		sceDrmBBCipherInit(&key, 1, device->header_key, device->version_key, block->offset >> 4);
-		sceDrmBBCipherUpdate(&key, data, (int)block->size);
+		sceDrmBBCipherUpdate(&key, w->data, (int)block->size);
 	}
-	if (data != out)
+	if (w->data != w->out)
 	{
-		const int size = lzrc_decompress(out, (int)block_size, data, (int)block->size);
-		if (size != (int)block_size)
+		const int size = lzrc_decompress(w->out, block_size, w->data, (int)block->size);
+		if (size != block_size)
 		{
 			ERROR_LOG(LOG_Loader, "LZRC decompress error! lzsize=%d", size);
-			block_device_report_error(&device->base);
-			memset(out, 0, block_size);
-			return false;
+			memset(w->out, 0, block_size);
+			w->ok  = false;
+			w->bad = true;
 		}
 	}
-	return true;
+}
+
+typedef struct {
+	const np_device_t *device;
+	np_work_t *works;
+} np_batch_t;
+
+static void np_finish_blocks(void *arg, int lower, int upper)
+{
+	const np_batch_t *batch = (const np_batch_t *)arg;
+	int i;
+
+	for (i = lower; i < upper; i++)
+		np_finish_block(batch->device, &batch->works[i]);
+}
+
+/* Whole blocks to out, no more than batch of them. */
+static bool np_read_whole(np_device_t *device, u32 index, int count, u8 *out)
+{
+	const size_t block_size = (size_t)device->block_sectors * SECTOR;
+	np_work_t works[NP_BATCH];
+	np_batch_t batch;
+	bool ok = true;
+	int i;
+
+	for (i = 0; i < count; i++)
+		np_start_block(device, &works[i], index + i, device->temp_buffer + i * block_size, out + i * block_size);
+	batch.device = device;
+	batch.works  = works;
+	parallel_range(np_finish_blocks, &batch, 0, count, 1);
+	for (i = 0; i < count; i++)
+	{
+		ok = ok && works[i].ok;
+		if (works[i].bad)
+			block_device_report_error(&device->base);
+	}
+	return ok;
 }
 
 static bool np_read_blocks(block_device_t *base, u32 first, u32 count, u8 *out)
@@ -723,13 +912,22 @@ static bool np_read_blocks(block_device_t *base, u32 first, u32 count, u8 *out)
 		}
 		/* A whole one goes straight to where it is wanted. */
 		if (n == device->block_sectors && index != device->buffered_block)
-			ok = np_read_block(device, index, out) && ok;
+		{
+			u32 blocks = count / device->block_sectors;
+
+			blocks = MIN(blocks, device->num_blocks - index);
+			blocks = MIN(blocks, (u32)device->batch);
+			if (device->buffered_block > index && device->buffered_block < device->num_blocks)
+				blocks = MIN(blocks, device->buffered_block - index);
+			ok = np_read_whole(device, index, (int)blocks, out) && ok;
+			n  = blocks * device->block_sectors;
+		}
 		else
 		{
 			if (index != device->buffered_block)
 			{
 				device->buffered_block = index;
-				if (!np_read_block(device, index, device->block_buffer))
+				if (!np_read_whole(device, index, 1, device->block_buffer))
 				{
 					device->buffered_block = device->num_blocks;
 					ok = false;
@@ -759,6 +957,7 @@ static block_device_t *np_open(file_loader_t *loader, u32 psar_offset, char *err
 	np_device_t *device;
 	u32 start, end, sectors, block_sectors, num_blocks, table_offset, i;
 	size_t table_size, block_size;
+	int batch;
 
 	if (file_loader_read(loader, psar_offset, header, sizeof(header)) != sizeof(header))
 	{
@@ -810,7 +1009,10 @@ static block_device_t *np_open(file_loader_t *loader, u32 psar_offset, char *err
 	table_size = (size_t)num_blocks * sizeof(np_block_t);
 	block_size = (size_t)block_sectors * SECTOR;
 
-	device = (np_device_t *)malloc(sizeof(*device) + table_size + 2 * block_size);
+	/* They are 32 KB, but don't have to be. */
+	batch      = workers_count() > 1 && block_size <= 128 * 1024 ? NP_BATCH : 1;
+
+	device = (np_device_t *)malloc(sizeof(*device) + table_size + (1 + batch) * block_size);
 	if (!device)
 	{
 		snprintf(error, error_size, "Out of memory");
@@ -825,6 +1027,7 @@ static block_device_t *np_open(file_loader_t *loader, u32 psar_offset, char *err
 	device->table            = (np_block_t *)(device + 1);
 	device->block_buffer     = (u8 *)device->table + table_size;
 	device->temp_buffer      = device->block_buffer + block_size;
+	device->batch            = batch;
 	device->psar_offset      = psar_offset;
 	device->block_sectors    = block_sectors;
 	device->num_blocks       = num_blocks;
@@ -862,9 +1065,20 @@ typedef struct {
 	rchd_t *chd;
 	u8 *scratch;
 	size_t scratch_size;
+	/* Decoders for the workers, if they are used. The first is chd, and each has a map of the image. */
+	rchd_t *chds[LANES];
+	int lanes;
+	retro_atomic_int_t taken[LANES];
 } chd_device_t;
 
-static bool chd_serve(chd_device_t *device, const rchd_request_t *req, bool borrow)
+/* What is read at once for the workers, and how many hunks are decoded of it */
+#define CHD_WINDOW (1024 * 1024)
+#define CHD_BATCH  256
+/* For the maps of all but the first, of which the entries are about that large */
+#define CHD_MAPS   (32 * 1024 * 1024)
+#define CHD_ENTRY  24
+
+static bool chd_serve(chd_device_t *device, rchd_t *chd, const rchd_request_t *req, bool borrow)
 {
 	size_t got;
 	if (req->source != RCHD_SOURCE_SELF)
@@ -883,8 +1097,8 @@ static bool chd_serve(chd_device_t *device, const rchd_request_t *req, bool borr
 	if (got == 0)
 		return false;
 	if (borrow)
-		return rchd_feed_borrow(device->chd, req->offset, req->source, device->scratch, got) == RCHD_OK;
-	return rchd_feed(device->chd, device->scratch, got) == RCHD_OK;
+		return rchd_feed_borrow(chd, req->offset, req->source, device->scratch, got) == RCHD_OK;
+	return rchd_feed(chd, device->scratch, got) == RCHD_OK;
 }
 
 static const char *chd_error_string(int err)
@@ -902,12 +1116,158 @@ static const char *chd_error_string(int err)
 	}
 }
 
+/* An error of rchd's, or RCHD_OK. */
+static int chd_read_here(chd_device_t *device, u64 offset, size_t len, u8 *out)
+{
+	rchd_request_t req;
+	int err = rchd_read_begin(device->chd, offset, out, len);
+
+	if (err != RCHD_OK)
+		return err;
+	while ((err = rchd_read_step(device->chd, &req)) == RCHD_PENDING)
+		if (!chd_serve(device, device->chd, &req, true))
+			return RCHD_ERROR_DATA;
+	return err;
+}
+
+typedef struct {
+	chd_device_t *device;
+	u64 start;             /* of what of the file is in scratch */
+	size_t size;
+	u32 first;
+	u32 hunk_bytes;
+	u8 *out;
+	bool done[CHD_BATCH];
+} chd_hunks_t;
+
+static bool chd_read_hunk(const chd_hunks_t *h, rchd_t *chd, u32 hunk, u8 *out)
+{
+	rchd_request_t req;
+	int err;
+
+	if (rchd_read_hunk_begin(chd, hunk, out) != RCHD_OK)
+		return false;
+	while ((err = rchd_read_step(chd, &req)) == RCHD_PENDING)
+	{
+		if (req.source != RCHD_SOURCE_SELF || req.offset < h->start || req.offset - h->start > h->size
+				|| req.length > h->size - (size_t)(req.offset - h->start)
+				|| rchd_feed_borrow(chd, req.offset, req.source, h->device->scratch + (size_t)(req.offset - h->start), req.length) != RCHD_OK)
+			return false;
+	}
+	return err == RCHD_OK;
+}
+
+static void chd_read_hunks(void *arg, int lower, int upper)
+{
+	chd_hunks_t *h = (chd_hunks_t *)arg;
+	const int lane = take_lane(h->device->taken);
+	int i;
+
+	for (i = lower; i < upper; i++)
+		h->done[i] = chd_read_hunk(h, h->device->chds[lane], h->first + i, h->out + (size_t)i * h->hunk_bytes);
+	give_lane(h->device->taken, lane);
+}
+
+/* Reads the bytes of the hunks from first on, up to count. The number of them. */
+static int chd_read_window(chd_device_t *device, chd_hunks_t *h, u32 first, u32 count)
+{
+	u64 start = 0;
+	u64 end   = 0;
+	u64 used  = 0;
+	int i;
+
+	count = MIN(count, CHD_BATCH);
+	for (i = 0; i < (int)count; i++)
+	{
+		rchd_request_t at;
+		u64 from, to;
+
+		if (rchd_hunk_location(device->chd, first + i, &at) != RCHD_OK)
+			break;
+		/* One that isn't compressed, or is the same as another. */
+		if (at.length == 0 || at.source != RCHD_SOURCE_SELF)
+			continue;
+		from = end ? MIN(start, at.offset) : at.offset;
+		to   = MAX(end, at.offset + at.length);
+		used += at.length;
+		if (to - from > CHD_WINDOW || to - from > used * 2 + 65536)
+			break;
+		start = from;
+		end   = to;
+	}
+	h->start = start;
+	h->size  = end > start ? file_loader_read(device->base.loader, start, device->scratch, (size_t)(end - start)) : 0;
+	h->first = first;
+	return i;
+}
+
+/* Whole hunks. What the workers can't do with what was read for them is read here. */
+static int chd_read_parallel(chd_device_t *device, u32 first, u32 count, u32 hunk_bytes, u8 *out)
+{
+	while (count > 0)
+	{
+		chd_hunks_t h;
+		int hunks = chd_read_window(device, &h, first, count);
+		int i, next;
+
+		if (hunks < 1)
+			hunks = 1;
+		memset(h.done, 0, sizeof(h.done));
+		h.device     = device;
+		h.hunk_bytes = hunk_bytes;
+		h.out        = out;
+		if (h.size > 0 && hunks > 1)
+			parallel_range(chd_read_hunks, &h, 0, hunks, lane_share(hunks, device->lanes));
+		for (i = 0; i < hunks; i = next + 1)
+		{
+			int err;
+
+			for (next = i; next < hunks && !h.done[next]; next++)
+				;
+			if (next == i)
+				continue;
+			err = chd_read_here(device, (u64)(first + i) * hunk_bytes, (size_t)(next - i) * hunk_bytes, out + (size_t)i * hunk_bytes);
+			if (err != RCHD_OK)
+				return err;
+		}
+		first += hunks;
+		count -= hunks;
+		out   += (size_t)hunks * hunk_bytes;
+	}
+	return RCHD_OK;
+}
+
+static int chd_read_all(chd_device_t *device, u64 offset, size_t len, u8 *out)
+{
+	const u32 hunk_bytes = rchd_info(device->chd)->hunk_bytes;
+	const u32 into       = (u32)(offset % hunk_bytes);
+	const size_t head    = into ? hunk_bytes - into : 0;
+	u32 hunks;
+	int err = RCHD_OK;
+
+	if (device->lanes < 2 || len < head + PARALLEL_BYTES || len < head + 2 * (size_t)hunk_bytes)
+		return chd_read_here(device, offset, len, out);
+	hunks = (u32)((len - head) / hunk_bytes);
+	if (head)
+		err = chd_read_here(device, offset, head, out);
+	offset += head;
+	out    += head;
+	len    -= head;
+	if (err == RCHD_OK)
+		err = chd_read_parallel(device, (u32)(offset / hunk_bytes), hunks, hunk_bytes, out);
+	offset += (u64)hunks * hunk_bytes;
+	out    += (size_t)hunks * hunk_bytes;
+	len    -= (size_t)hunks * hunk_bytes;
+	if (err == RCHD_OK && len)
+		err = chd_read_here(device, offset, len, out);
+	return err;
+}
+
 /* rchd addresses bytes, so any read decodes straight into place. */
 static bool chd_read_bytes(block_device_t *base, u64 offset, size_t len, u8 *out)
 {
 	chd_device_t *device = (chd_device_t *)base;
 	size_t present       = len;
-	rchd_request_t req;
 	int err;
 
 	if (offset >= base->size)
@@ -919,18 +1279,7 @@ static bool chd_read_bytes(block_device_t *base, u64 offset, size_t len, u8 *out
 	if (present == 0)
 		return len == 0;
 
-	err = rchd_read_begin(device->chd, offset, out, present);
-	if (err == RCHD_OK)
-	{
-		while ((err = rchd_read_step(device->chd, &req)) == RCHD_PENDING)
-		{
-			if (!chd_serve(device, &req, true))
-			{
-				err = RCHD_ERROR_DATA;
-				break;
-			}
-		}
-	}
+	err = chd_read_all(device, offset, present, out);
 	if (err != RCHD_OK)
 	{
 		ERROR_LOG(LOG_Loader, "CHD read failed at %llu (%d bytes): %s", (unsigned long long)offset, (int)present, chd_error_string(err));
@@ -949,17 +1298,67 @@ static bool chd_read_blocks(block_device_t *base, u32 first, u32 count, u8 *out)
 static void chd_close(block_device_t *base)
 {
 	chd_device_t *device = (chd_device_t *)base;
+	int i;
+
+	for (i = 1; i < device->lanes; i++)
+		rchd_free(device->chds[i]);
 	if (device->chd)
 		rchd_free(device->chd);
 	free(device->scratch);
 	free(device);
 }
 
+/* RCHD_OK, or why it can't be opened. */
+static int chd_open_image(chd_device_t *device, rchd_t *chd)
+{
+	rchd_request_t req;
+	int err;
+
+	while ((err = rchd_open_step(chd, &req)) == RCHD_PENDING)
+		if (!chd_serve(device, chd, &req, false))
+			return req.source == RCHD_SOURCE_SELF ? RCHD_ERROR_DATA : RCHD_ERROR_NO_PARENT;
+	return err;
+}
+
+static void chd_open_lanes(chd_device_t *device, const rchd_info_t *info)
+{
+	const int most = (int)MIN(LANES, 1 + CHD_MAPS / ((u64)info->hunk_count * CHD_ENTRY + 1));
+	u8 *scratch;
+
+	init_lanes(device->taken);
+	if (workers_count() < 2 || info->compressors[0] == RCHD_CODEC_NONE || most < 2)
+		return;
+	/* So that none is needed as the game runs. */
+	scratch = (u8 *)malloc(CHD_WINDOW);
+	if (!scratch)
+		return;
+	if (device->scratch_size < CHD_WINDOW)
+	{
+		free(device->scratch);
+		device->scratch      = scratch;
+		device->scratch_size = CHD_WINDOW;
+	}
+	else
+		free(scratch);
+	device->chds[device->lanes++] = device->chd;
+	while (device->lanes < most)
+	{
+		rchd_t *chd = rchd_new();
+
+		if (!chd || chd_open_image(device, chd) != RCHD_OK)
+		{
+			if (chd)
+				rchd_free(chd);
+			break;
+		}
+		device->chds[device->lanes++] = chd;
+	}
+}
+
 static block_device_t *chd_open(file_loader_t *loader, char *error, size_t error_size)
 {
 	chd_device_t *device    = (chd_device_t *)calloc(1, sizeof(*device));
 	const rchd_info_t *info = NULL;
-	rchd_request_t req;
 	int err = RCHD_ERROR_MEM;
 
 	if (!device)
@@ -973,16 +1372,7 @@ static block_device_t *chd_open(file_loader_t *loader, char *error, size_t error
 	device->base.loader      = loader;
 	device->chd              = rchd_new();
 	if (device->chd)
-	{
-		while ((err = rchd_open_step(device->chd, &req)) == RCHD_PENDING)
-		{
-			if (!chd_serve(device, &req, false))
-			{
-				err = req.source == RCHD_SOURCE_SELF ? RCHD_ERROR_DATA : RCHD_ERROR_NO_PARENT;
-				break;
-			}
-		}
-	}
+		err = chd_open_image(device, device->chd);
 	if (err == RCHD_OK)
 	{
 		info = rchd_info(device->chd);
@@ -998,6 +1388,7 @@ static block_device_t *chd_open(file_loader_t *loader, char *error, size_t error
 		return NULL;
 	}
 	device_init(&device->base, loader, info->logical_bytes / SECTOR * SECTOR);
+	chd_open_lanes(device, info);
 	return &device->base;
 }
 

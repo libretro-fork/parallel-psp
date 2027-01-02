@@ -166,7 +166,10 @@ for it:
    the exception. What a game makes and drops as it goes (kernel objects and their lists, movies) is
    from `Common/Data/Collections/Pool.h`, and decoders that are closed are kept for the next sound.
    Loading a state is part of a running game too (run-ahead does it every frame): it takes nothing
-   from the heap, and a host file that is open stays open. `run.sh` counts that as well.
+   from the heap, a host file that is open stays open, and the save dialog's list is read again only if
+   something was written. `run.sh` counts that as well.
+   A large read of a compressed disc is decompressed by the workers along with the emulation thread
+   (`Core/FileSystems/BlockDevices.c`); only the thread that asks reads the file.
 10. **C89.** The core and its tests are the C89 that MSVC takes
    (`-std=c89 -pedantic`, declarations first, `/* */` comments). There is no C++, and builds need no compiler
    for it: `Tools/CheckSource.py`, run by `libretro/test/run.sh`, fails on a C++ file, on `__cplusplus`, and on C that isn't C89.

@@ -5,6 +5,10 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 sh "$here/fetch.sh"
+# All that is made goes with it.
+TMPDIR=$(mktemp -d)
+export TMPDIR
+trap 'rm -rf "$TMPDIR"' EXIT
 data=${1:-$(mktemp -d)}
 python3 "$here/make_vectors.py" "$data" "$root/pspautotests/tests/cpu/cpu_alu/cpu_alu.prx"
 
@@ -68,7 +72,8 @@ done
 "$here/iotest" "$data/io"
 "$here/savetest" "$data/save"
 mkdir -p "$data/disc"
-"$here/disctest" "$data/disc"
+"$here/disctest" "$data/disc" "$data/test.cso" "$data/test16k.cso" "$data/test_align.cso" "$data/test.chd" "$data/test_zstd.chd" \
+	"$data/test_zlib.chd" "$data/test_lzma.chd" "$data/test_huff.chd" "$data/test_big.chd"
 for img in wrap1.iso wrap2.iso udf8.iso udf16.iso plain.cso demo.pbp; do
 	"$here/blocktest" "$data/disc/ref.iso" "$data/disc/$img"
 done

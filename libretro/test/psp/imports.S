@@ -59,8 +59,15 @@ stub_\name:
 	lw $11, 28($sp)
 	.endm
 
-	library io, IoFileMgrForUser, 1
+	library io, IoFileMgrForUser, 8
 	import sceIoWrite, 0x42EC03AC
+	import sceIoOpen, 0x109F50BC
+	import sceIoClose, 0x810C4BC3
+	import sceIoLseek32, 0x68963324
+	import sceIoRead, 0x6A638D83
+	import sceIoReadAsync, 0xA0B5A7C2
+	import sceIoPollAsync, 0x3251EA56
+	import sceIoWaitAsync, 0xE23EEC33
 	library ge, sceGe_user, 2
 	import sceGeListEnQueue, 0xAB49E76A
 	import sceGeDrawSync, 0xB287BD61

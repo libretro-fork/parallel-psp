@@ -29,6 +29,7 @@
 #include "Common/CommonWindows.h"
 #endif
 
+#include "Core/HLE/sceIo.h"
 #include "Core/HLE/sceSas.h"
 #include "Core/HW/VideoMemory.h"
 #include "Core/MemMapC.h"
@@ -219,6 +220,7 @@ bool TrackVideoMemory(u32 address, u32 size, void *owner, video_memory_fill_t fi
 		return false;
 	/* A mix on the other thread may be using the pages that are about to be protected. */
 	__SasWaitForMix();
+	__IoFinishReadsAt(address, size);
 	return publish(video_memory_track(&pending, address, size, owner, fill));
 }
 

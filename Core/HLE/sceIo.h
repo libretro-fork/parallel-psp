@@ -29,6 +29,9 @@ void __IoInit(void);
 void __IoDoState(PointerWrap *p);
 void __IoShutdown(void);
 void __IoVblank(void);
+/* Reads that the game hasn't been told of yet may still go on. These wait for them, or for those to there. */
+void __IoFinishReads(void);
+void __IoFinishReadsAt(u32 address, u32 size);
 
 /* What sceIoIoctl does, but for the delay: that is added to usec. */
 int __IoIoctl(u32 id, u32 cmd, u32 in, u32 in_size, u32 out, u32 out_size, int *usec);

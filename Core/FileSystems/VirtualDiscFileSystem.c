@@ -645,7 +645,8 @@ static const file_system_ops_t virtual_disc_ops = {
 	destroy, do_state,
 	open_path, close_file, read_file, NULL, seek_file, dev_type, NULL,
 	path_info, list_dir,
-	NULL, NULL, NULL, NULL, NULL, NULL
+	NULL, NULL, NULL, NULL, NULL, NULL,
+	NULL
 };
 
 file_system_t *virtual_disc_file_system(const char *base)

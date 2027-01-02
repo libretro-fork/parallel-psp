@@ -149,6 +149,8 @@ typedef struct file_system_ops {
 	bool (*remove)(file_system_t *fs, char *path);
 	bool (*set_writable)(file_system_t *fs, char *path, bool writable);
 	u64 (*free_space)(file_system_t *fs, char *path);
+	/* read(), but the data is only there after disc_read_wait(), unless it sets it to 0. */
+	s64 (*start_read)(file_system_t *fs, void *file, u8 *data, s64 size, int *usec, u32 *read);
 } file_system_ops_t;
 
 /* What every one of them starts with. */

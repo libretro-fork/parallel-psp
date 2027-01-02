@@ -48,6 +48,8 @@ int pspfs_open(const char *path, int access);
 void pspfs_close(u32 handle);
 /* usec is how long it takes on a PSP, is left alone if that isn't known, and can be NULL. */
 s64 pspfs_read(u32 handle, void *data, s64 size, int *usec);
+/* The same, but the data is there after disc_read_wait(*read). */
+s64 pspfs_start_read(u32 handle, void *data, s64 size, int *usec, u32 *read);
 s64 pspfs_write(u32 handle, const void *data, s64 size);
 s64 pspfs_seek(u32 handle, s32 position, FileMove whence);
 #define pspfs_tell(handle) pspfs_seek((handle), 0, FILEMOVE_CURRENT)

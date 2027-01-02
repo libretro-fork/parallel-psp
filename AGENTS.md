@@ -172,6 +172,9 @@ for it:
    something was written. `run.sh` counts that as well.
    A large read of a compressed disc is decompressed by the workers along with the emulation thread
    (`Core/FileSystems/BlockDevices.c`); only the thread that asks reads the file.
+   What `sceIoRead` asks a disc for is read next to the emulation, into the game's memory, and waited
+   for when the game is told of it (`Core/FileSystems/DiscReads.c`). Whatever else needs it there, or
+   uses the disc, waits first: states, video memory (`__IoFinishReadsAt()`) and every other read.
 10. **C89.** The core and its tests are the C89 that MSVC takes
    (`-std=c89 -pedantic`, declarations first, `/* */` comments). There is no C++, and builds need no compiler
    for it: `Tools/CheckSource.py`, run by `libretro/test/run.sh`, fails on a C++ file, on `__cplusplus`, and on C that isn't C89.

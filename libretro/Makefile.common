@@ -202,6 +202,7 @@ SOURCES_C += \
 	       $(COREDIR)/ELF/ParamSFO.c \
 	       $(COREDIR)/FileSystems/tlzrc.c \
 	       $(COREDIR)/FileSystems/BlockDevices.c \
+	       $(COREDIR)/FileSystems/DiscReads.c \
 	       $(COREDIR)/FileSystems/IsoImage.c \
 	       $(COREDIR)/FileSystems/BlobFileSystem.c \
 	       $(COREDIR)/FileSystems/DirectoryFileSystem.c \

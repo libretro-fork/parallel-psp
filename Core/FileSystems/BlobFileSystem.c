@@ -110,7 +110,8 @@ static const file_system_ops_t blob_ops = {
 	destroy, do_state,
 	open_path, close_file, read_file, NULL, seek_file, dev_type, NULL,
 	path_info, list_dir,
-	NULL, NULL, NULL, NULL, NULL, NULL
+	NULL, NULL, NULL, NULL, NULL, NULL,
+	NULL
 };
 
 file_system_t *blob_file_system(file_loader_t *loader, const char *name)

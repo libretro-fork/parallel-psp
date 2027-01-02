@@ -740,7 +740,8 @@ static const file_system_ops_t directory_ops = {
 	close_all, do_state,
 	open_path, close_file, read_file, write_file, seek_file, dev_type, NULL,
 	path_info, list_dir,
-	make_dir, remove_dir, rename_path, remove_path, set_writable, free_space
+	make_dir, remove_dir, rename_path, remove_path, set_writable, free_space,
+	NULL
 };
 
 #ifndef _WIN32

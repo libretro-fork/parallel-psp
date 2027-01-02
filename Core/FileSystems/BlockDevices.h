@@ -42,18 +42,26 @@ struct block_device {
 	u32 num_blocks;
 	bool is_disc;
 	bool reported_error;
+	bool error_to_tell;     /* the user */
+	/* For DiscReads.h: whether it shares nothing with the rest of the core, and from how many bytes on */
+	bool any_thread;
+	u32 worth_a_thread;
 };
 
-#define block_device_read_blocks(device, first, count, out)  ((device)->read_blocks((device), (first), (count), (out)))
-#define block_device_read_bytes(device, offset, len, out)    ((device)->read_bytes((device), (offset), (len), (out)))
+/* After those of DiscReads.h */
+bool block_device_read_blocks(block_device_t *device, u32 first, u32 count, u8 *out);
+bool block_device_read_bytes(block_device_t *device, u64 offset, size_t len, u8 *out);
 /* NULL is fine. */
 void block_device_close(block_device_t *device);
 
 /* NULL if it can't be one, with the reason in error. */
 block_device_t *block_device_open(file_loader_t *loader, char *error, size_t error_size);
 
-/* Tells the user that the disc is bad, once. */
+/* Has the user told that the disc is bad, once: by the next block_device_tell_error(), on the emulation thread. */
 void block_device_report_error(block_device_t *device);
+void block_device_tell_error(block_device_t *device);
+/* Both */
+void block_device_show_error(block_device_t *device);
 
 /* In Core/PSPLoaders.c. */
 void notify_disc_read_error(const char *path);

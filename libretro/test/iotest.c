@@ -8,11 +8,13 @@
 
 #include "Common/LogC.h"
 #include "Common/File/HostFile.h"
+#include "Common/Thread/Parking.h"
 #include "Core/CompatFlags.h"
 #include "Core/ConfigC.h"
 #include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/FileSystems/DirectoryFileSystem.h"
+#include "Core/FileSystems/DiscReads.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLEC.h"
@@ -400,6 +402,95 @@ static void test_video_memory(void)
 	retro_atomic_store_release_int(&g_videoMemoryPending, 0);
 }
 
+/* A disc whose reads stop where they are until the gate opens. Each sector has its number in it. */
+typedef struct
+{
+	u32 handle;
+	u32 position;
+} disc_file_t;
+static retro_atomic_int_t gate;
+static block_device_t disc;
+static bool disc_blocks(block_device_t *device, u32 first, u32 count, u8 *out)
+{
+	u32 i;
+
+	(void)device;
+	parking_wait_for_zero(&gate);
+	for (i = 0; i < count; i++)
+		memset(out + i * BLOCK_DEVICE_SECTOR, (int)(first + i), BLOCK_DEVICE_SECTOR);
+	return true;
+}
+static int disc_open(file_system_t *fs, char *name, int access, const char *device)
+{
+	disc_file_t file;
+
+	(void)name;
+	(void)access;
+	(void)device;
+	file.handle   = pspfs_new_handle();
+	file.position = 1;
+	open_files_add(&fs->files, &file);
+	return (int)file.handle;
+}
+static void disc_close(file_system_t *fs, void *file) { (void)fs; (void)file; }
+static void disc_destroy(file_system_t *fs) { (void)fs; }
+static void disc_state(file_system_t *fs, PointerWrap *p) { (void)fs; (void)p; }
+static u32 disc_type(file_system_t *fs, void *file) { (void)fs; (void)file; return PSP_DEV_BLOCK; }
+static s64 disc_start_read(file_system_t *fs, void *item, u8 *data, s64 size, int *usec, u32 *read)
+{
+	disc_file_t *file = (disc_file_t *)item;
+
+	(void)fs;
+	(void)usec;
+	*read           = disc_read_start_blocks(&disc, file->position, (u32)size, data);
+	file->position += (u32)size;
+	return size;
+}
+
+/* The game goes on while the disc is read, and has it once it is told. What must have it earlier waits. */
+static void test_disc_reads(void)
+{
+	static const file_system_ops_t ops = {
+		disc_destroy, disc_state, disc_open, disc_close, NULL, NULL, NULL, disc_type, NULL, NULL, NULL,
+		NULL, NULL, NULL, NULL, NULL, NULL, disc_start_read
+	};
+	file_system_t *fs = (file_system_t *)calloc(1, sizeof(*fs));
+	const u8 *out     = GetPointerUnchecked(OUT);
+	const u32 end     = RAM + g_MemorySize;
+	int fd;
+
+	fs->ops             = &ops;
+	fs->files.item_size = sizeof(disc_file_t);
+	disc.read_blocks    = disc_blocks;
+	disc.any_thread     = true;
+	parking_init();
+	retro_atomic_int_init(&gate, 0);
+	disc_reads_open();
+	pspfs_mount("umd0:", fs);
+	fd = OPEN("umd0:/disc", RD);
+	CHECK(fd > 0);
+
+	memset(GetPointerWriteUnchecked(OUT), 0xEE, 0x10000);
+	retro_atomic_store_release_int(&gate, 1);
+	CHECK(CALL3("sceIoRead", fd, OUT, 3) == 0 && wait_type == WAITTYPE_IO && out[0] == 0xEE);
+	/* Elsewhere, this doesn't wait. */
+	__IoFinishReadsAt(OUT + 0x40000, 0x10000);
+	__IoFinishReadsAt(OUT - 0x40000, 0x10000);
+	retro_atomic_store_release_int(&gate, 0);
+	parking_notify(&gate);
+	__IoFinishReadsAt((OUT + 2 * BLOCK_DEVICE_SECTOR + 5) | 0x40000000, 1);
+	CHECK(out[0] == 1 && out[BLOCK_DEVICE_SECTOR * 3 - 1] == 3 && out[BLOCK_DEVICE_SECTOR * 3] == 0xEE);
+	run_events();
+	CHECK(wait_type == WAITTYPE_NONE && woken_with == 3);
+	CHECK(READ(fd, OUT, 2) == 2 && out[0] == 4 && out[BLOCK_DEVICE_SECTOR] == 5);
+
+	/* Nothing past the end of the memory, in sectors */
+	CHECK(READ(fd, end - BLOCK_DEVICE_SECTOR - 100, 5) == 1 && ReadUnchecked_U8(end - 101) == 6 && ReadUnchecked_U8(end - 100) == 0);
+	CHECK(CALL1("sceIoClose", fd) == 0);
+	disc_reads_close();
+	parking_free();
+}
+
 static void test_bad_pointers(void)
 {
 	static const char *const one_path[] = { "sceIoOpen", "sceIoOpenAsync", "sceIoDopen", "sceIoGetstat", "sceIoChstat", "sceIoRemove", "sceIoMkdir", "sceIoRmdir", "sceIoChdir", "sceIoRename", "sceIoDevctl" };
@@ -692,6 +783,7 @@ int main(int argc, char **argv)
 	__IoInit();
 
 	test_files();
+	test_disc_reads();
 	test_video_memory();
 	test_bad_pointers();
 	test_dirs();

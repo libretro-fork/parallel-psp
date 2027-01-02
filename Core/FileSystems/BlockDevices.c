@@ -31,6 +31,7 @@
 #include "Common/LogC.h"
 #include "Common/Thread/Workers.h"
 #include "Core/FileSystems/BlockDevices.h"
+#include "Core/FileSystems/DiscReads.h"
 #include "Core/FileSystems/IsoImage.h"
 #include "Core/FileSystems/tlzrc.h"
 #include "ext/libkirk/amctrl.h"
@@ -50,8 +51,10 @@ static u32 read_le32(const u8 *p)
 
 void block_device_close(block_device_t *device)
 {
-	if (device)
-		device->close(device);
+	if (!device)
+		return;
+	disc_reads_finish();
+	device->close(device);
 }
 
 void block_device_report_error(block_device_t *device)
@@ -59,7 +62,41 @@ void block_device_report_error(block_device_t *device)
 	if (device->reported_error)
 		return;
 	device->reported_error = true;
+	device->error_to_tell  = true;
+}
+
+void block_device_show_error(block_device_t *device)
+{
+	block_device_report_error(device);
+	block_device_tell_error(device);
+}
+
+void block_device_tell_error(block_device_t *device)
+{
+	if (!device->error_to_tell)
+		return;
+	device->error_to_tell = false;
 	notify_disc_read_error(device->loader->path);
+}
+
+bool block_device_read_blocks(block_device_t *device, u32 first, u32 count, u8 *out)
+{
+	bool good;
+
+	disc_reads_finish();
+	good = device->read_blocks(device, first, count, out);
+	block_device_tell_error(device);
+	return good;
+}
+
+bool block_device_read_bytes(block_device_t *device, u64 offset, size_t len, u8 *out)
+{
+	bool good;
+
+	disc_reads_finish();
+	good = device->read_bytes(device, offset, len, out);
+	block_device_tell_error(device);
+	return good;
 }
 
 static void device_init(block_device_t *device, file_loader_t *loader, u64 size)
@@ -80,7 +117,7 @@ static bool read_bytes_by_block(block_device_t *device, u64 offset, size_t len, 
 	if (skip != 0 && len > 0)
 	{
 		const size_t n = len < SECTOR - skip ? len : SECTOR - skip;
-		ok = block_device_read_blocks(device, block++, 1, sector);
+		ok = device->read_blocks(device, block++, 1, sector);
 		memcpy(out, sector + skip, n);
 		out += n;
 		len -= n;
@@ -88,14 +125,14 @@ static bool read_bytes_by_block(block_device_t *device, u64 offset, size_t len, 
 	if (len >= SECTOR)
 	{
 		const u32 count = (u32)(len / SECTOR);
-		ok     = block_device_read_blocks(device, block, count, out) && ok;
+		ok     = device->read_blocks(device, block, count, out) && ok;
 		block += count;
 		out   += (size_t)count * SECTOR;
 		len   -= (size_t)count * SECTOR;
 	}
 	if (len > 0)
 	{
-		ok = block_device_read_blocks(device, block, 1, sector) && ok;
+		ok = device->read_blocks(device, block, 1, sector) && ok;
 		memcpy(out, sector, len);
 	}
 	return ok;
@@ -176,6 +213,8 @@ static block_device_t *plain_open(file_loader_t *loader, const extent_t *layers)
 	device->base.read_bytes  = plain_read_bytes;
 	device->base.close       = plain_close;
 	device_init(&device->base, loader, layers[0].size + layers[1].size);
+	device->base.any_thread     = true;
+	device->base.worth_a_thread = 16 * 1024;
 	return &device->base;
 }
 
@@ -703,6 +742,8 @@ static block_device_t *cso_open(file_loader_t *loader, char *error, size_t error
 	device->base.read_bytes  = read_bytes_by_block;
 	device->base.close       = cso_close;
 	device_init(&device->base, loader, total_size / SECTOR * SECTOR);
+	device->base.any_thread     = true;
+	device->base.worth_a_thread = 4 * 1024;
 	device->index            = (u32 *)(device + 1);
 	device->read_buffer      = (u8 *)(device->index + num_frames + 1);
 	device->frame_buffer     = device->read_buffer + read_buffer_size;
@@ -1388,6 +1429,8 @@ static block_device_t *chd_open(file_loader_t *loader, char *error, size_t error
 		return NULL;
 	}
 	device_init(&device->base, loader, info->logical_bytes / SECTOR * SECTOR);
+	device->base.any_thread     = true;
+	device->base.worth_a_thread = 4 * 1024;
 	chd_open_lanes(device, info);
 	return &device->base;
 }

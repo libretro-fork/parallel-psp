@@ -11,9 +11,11 @@
 
 #include "Common/File/PositionalFile.h"
 #include "Common/LogC.h"
+#include "Common/Thread/Parking.h"
 #include "Common/Thread/Workers.h"
 #include "Core/ELF/PBPReader.h"
 #include "Core/ELF/SfoFind.h"
+#include "Core/FileSystems/DiscReads.h"
 #include "Core/FileSystems/IsoImage.h"
 #include "Core/Loaders.h"
 #include "ext/libkirk/amctrl.h"
@@ -781,6 +783,88 @@ static void test_lbn(void)
 }
 
 /* The workers decompress what one thread does, and what is damaged comes out the same way. */
+/* A disc whose reads stop where they are until the gate opens. They say in which order they came. */
+static retro_atomic_int_t gate;
+static uint32_t order[64];
+static int ordered;
+static bool slow_read_bytes(block_device_t *device, u64 offset, size_t len, uint8_t *out)
+{
+   parking_wait_for_zero(&gate);
+   order[ordered++ % 64] = (uint32_t)offset;
+   if (offset == 13)
+      block_device_report_error(device);
+   memcpy(out, image + offset, len);
+   return offset != 13;
+}
+static bool slow_read_blocks(block_device_t *device, uint32_t first, uint32_t count, uint8_t *out)
+{
+   return slow_read_bytes(device, (uint64_t)first * SECTOR, (size_t)count * SECTOR, out);
+}
+static void set_gate(int closed)
+{
+   retro_atomic_store_release_int(&gate, closed);
+   parking_notify(&gate);
+}
+
+static void test_reads_alongside(void)
+{
+   memory_loader_t loader;
+   block_device_t  device;
+   uint32_t        reads[40];
+   int             i;
+
+   memory_loader(&loader, image, BYTES);
+   memset(&device, 0, sizeof(device));
+   device.read_bytes     = slow_read_bytes;
+   device.read_blocks    = slow_read_blocks;
+   device.loader         = &loader.base;
+   device.any_thread     = true;
+   device.worth_a_thread = 1000;
+   parking_init();
+   retro_atomic_int_init(&gate, 0);
+   read_errors = 0;
+
+   /* Without the thread, at once */
+   CHECK(!disc_read_start(&device, 3, 2000, got) && !memcmp(got, image + 3, 2000));
+   disc_read_wait(0);
+   disc_reads_open();
+   disc_reads_open();
+   disc_reads_close();
+   /* As are small ones */
+   CHECK(!disc_read_start(&device, 5, 999, got) && !memcmp(got, image + 5, 999));
+   ordered = 0;
+
+   /* This goes on while the disc doesn't. */
+   set_gate(1);
+   memset(got, 0xEE, sizeof(got));
+   reads[0] = disc_read_start(&device, 7, 1000, got);
+   reads[1] = disc_read_start_blocks(&device, 2, 3, got + 1000);
+   reads[2] = disc_read_start(&device, 9, 10, got + 10000);
+   CHECK(reads[0] && reads[1] && reads[2] && got[0] == 0xEE && got[1000] == 0xEE && got[10000] == 0xEE);
+   set_gate(0);
+   disc_read_wait(reads[1]);
+   CHECK(!memcmp(got, image + 7, 1000) && !memcmp(got + 1000, image + 2 * SECTOR, 3 * SECTOR));
+   /* After all others, whatever asks for it */
+   CHECK(block_device_read_bytes(&device, 11, 20, got + 20000) && !memcmp(got + 10000, image + 9, 10) && !memcmp(got + 20000, image + 11, 20));
+   CHECK(ordered == 4 && order[0] == 7 && order[1] == 2 * SECTOR && order[2] == 9 && order[3] == 11);
+
+   /* More than there is room for, and a bad one, which the user is told of from here */
+   ordered = 0;
+   for (i = 0; i < 40; i++)
+      reads[i] = disc_read_start(&device, i, 1000, got + i * 1000);
+   disc_reads_finish();
+   for (i = 0; i < 40; i++)
+      CHECK(order[i] == (uint32_t)i && !memcmp(got + i * 1000, image + i, 1000));
+   for (i = 40; i--; )
+      disc_read_wait(reads[i]);
+   CHECK(read_errors == 1);
+   disc_read_start(&device, 13, 1000, got);
+   block_device_close(NULL);
+   disc_reads_close();
+   CHECK(read_errors == 1 && ordered == 41);
+   parking_free();
+}
+
 static void test_workers(const char *name, const uint8_t *data, size_t size, int rounds)
 {
    enum { MOST = 3 << 19 };
@@ -900,6 +984,7 @@ int main(int argc, char **argv)
    test_damage(work, size, 0x400 + 0x100 + 25 * 32, 150);
    test_workers("demo.pbp", work, size, 20);
    test_damage(image, BYTES, 24 * SECTOR, 3000);
+   test_reads_alongside();
    test_files();
    test_types();
    for (i = 2; i < argc; i++)

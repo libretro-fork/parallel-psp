@@ -134,6 +134,8 @@ add_library(Core STATIC
 	FileSystems/BlobFileSystem.h
 	FileSystems/BlockDevices.c
 	FileSystems/BlockDevices.h
+	FileSystems/DiscReads.c
+	FileSystems/DiscReads.h
 	FileSystems/IsoImage.c
 	FileSystems/IsoImage.h
 	FileSystems/DirectoryFileSystem.c

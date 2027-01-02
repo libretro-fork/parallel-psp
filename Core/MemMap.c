@@ -39,6 +39,7 @@
 #include "Common/Thread/Workers.h"
 #include "Core/HDRemaster.h"
 #include "Core/HLE/ReplaceTables.h"
+#include "Core/HLE/sceIo.h"
 #include "Core/HW/VideoMemory.h"
 #include "Core/MIPS/JitCommon/JitC.h"
 #include "Core/MIPS/MIPSCode.h"
@@ -388,6 +389,8 @@ void mem_map_do_state(PointerWrap *p)
 	const u32 old_size = g_MemorySize;
 	int ver;
 
+	if (state_loading(p) || state_writing(p))
+		__IoFinishReads();
 	if ((state_loading(p) || state_writing(p)) && !ResolveAllVideoMemory())
 	{
 		state_fail(p);

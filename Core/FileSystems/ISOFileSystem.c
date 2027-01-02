@@ -22,6 +22,7 @@
 
 #include "Common/LogC.h"
 #include "Common/File/HostFile.h"
+#include "Core/FileSystems/DiscReads.h"
 #include "Core/FileSystems/ISOFileSystem.h"
 #include "Core/FileSystems/IsoImage.h"
 #include "Core/FileSystems/MetaFileSystem.h"
@@ -111,7 +112,8 @@ static void account_seek(iso_image_t *iso, u32 sector, u32 next, int *usec)
 	iso->last_read_block = next;
 }
 
-static s64 read_file(file_system_t *fs, void *item, u8 *data, s64 size, int *usec)
+/* The result is known before the data is there. */
+static s64 start_read(file_system_t *fs, void *item, u8 *data, s64 size, int *usec, u32 *read)
 {
 	open_file_t *file = (open_file_t *)item;
 	const u32 at      = file->position;
@@ -122,7 +124,7 @@ static s64 read_file(file_system_t *fs, void *item, u8 *data, s64 size, int *use
 	/* Whole sectors! Shortcut to this simple code. */
 	if (file->block_mode)
 	{
-		block_device_read_blocks(DEVICE(fs), at, (u32)size, data);
+		*read = disc_read_start_blocks(DEVICE(fs), at, (u32)size, data);
 		file->position += (u32)size;
 		account_seek(ISO(fs), at, file->position, usec);
 		return (int)size;
@@ -141,12 +143,21 @@ static s64 read_file(file_system_t *fs, void *item, u8 *data, s64 size, int *use
 		DEBUG_LOG(LOG_FileSystem, "Reading beyond end of file from seekPos %d, clamping size %lld to %lld", at, (long long)size, (long long)(end - at));
 		size = end - at;
 	}
-	block_device_read_bytes(DEVICE(fs), on_disc, (size_t)size, data);
+	*read = disc_read_start(DEVICE(fs), on_disc, (size_t)size, data);
 	/* The sector after the last one touched, for the seek-time estimate. */
 	sector = (u32)((on_disc + size + (size > 0 ? BLOCK_DEVICE_SECTOR - 1 : 0)) / BLOCK_DEVICE_SECTOR);
 	account_seek(ISO(fs), sector, sector, usec);
 	file->position += (u32)size;
 	return size;
+}
+
+static s64 read_file(file_system_t *fs, void *item, u8 *data, s64 size, int *usec)
+{
+	u32 read         = 0;
+	const s64 result = start_read(fs, item, data, size, usec, &read);
+
+	disc_read_wait(read);
+	return result;
 }
 
 static s64 seek_file(file_system_t *fs, void *item, s32 position, FileMove whence)
@@ -349,13 +360,15 @@ static void destroy(file_system_t *fs)
 {
 	iso_image_close(ISO(fs));
 	block_device_close(DEVICE(fs));
+	disc_reads_close();
 }
 
 static const file_system_ops_t iso_ops = {
 	destroy, do_state,
 	open_path, close_file, read_file, NULL, seek_file, dev_type, ioctl_file,
 	path_info, list_dir,
-	NULL, NULL, NULL, NULL, NULL, NULL
+	NULL, NULL, NULL, NULL, NULL, NULL,
+	start_read
 };
 
 file_system_t *iso_file_system(block_device_t *device)
@@ -369,6 +382,7 @@ file_system_t *iso_file_system(block_device_t *device)
 		return NULL;
 	}
 	iso->device = device;
+	disc_reads_open();
 	iso->iso    = iso_image_open(device, &error);
 	if (!iso->iso)
 		ERROR_LOG(LOG_FileSystem, "%s", error);

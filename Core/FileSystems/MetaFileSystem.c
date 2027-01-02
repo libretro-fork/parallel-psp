@@ -445,6 +445,17 @@ void pspfs_close(u32 handle)
 	open_files_remove(&fs->files, file);
 }
 
+s64 pspfs_start_read(u32 handle, void *data, s64 size, int *usec, u32 *read)
+{
+	void *file;
+	file_system_t *fs = file_of(handle, &file);
+
+	*read = 0;
+	if (!fs || size < 0 || !fs->ops->start_read)
+		return pspfs_read(handle, data, size, usec);
+	return fs->ops->start_read(fs, file, (u8 *)data, size, usec, read);
+}
+
 s64 pspfs_read(u32 handle, void *data, s64 size, int *usec)
 {
 	void *file;

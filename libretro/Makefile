@@ -591,7 +591,7 @@ test/osktest: test/osktest.c ../Core/Dialog/OskText.c
 DISC_SOURCES = ../Common/Thread/Parking.c ../Common/Thread/Workers.c ../Common/File/PositionalFile.c ../Common/Data/Encoding/Inflate.c \
 	../Core/ELF/PBPReader.c ../Core/ELF/SfoFind.c ../Core/FileLoaders/LocalFileLoader.c \
 	../Core/FileLoaders/RamCachingFileLoader.c ../Core/FileLoaders/ZipFileLoader.c \
-	../Core/FileSystems/BlockDevices.c ../Core/FileSystems/IsoImage.c ../Core/FileSystems/tlzrc.c \
+	../Core/FileSystems/BlockDevices.c ../Core/FileSystems/DiscReads.c ../Core/FileSystems/IsoImage.c ../Core/FileSystems/tlzrc.c \
 	../Core/Loaders.c $(wildcard ../ext/libkirk/*.c) \
 	$(filter-out %/glsym_gl.c %/glsym_es2.c %/rglgen.c %/vulkan_symbol_wrapper.c,$(filter $(LIBRETROCOMMONDIR)/%.c,$(SOURCES_C)))
 test/disctest: test/disctest.c $(DISC_SOURCES)

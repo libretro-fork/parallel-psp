@@ -164,6 +164,9 @@ jobs:
     - name: Dialogs with the software renderer
       run: libretro/test/dialog.sh
 
+    - name: Reads of a disc next to the emulation
+      run: libretro/test/disc.sh
+
   # The recompilers and vertex decoders for the other CPUs, against the interpreter and the steps, in qemu.
   test-libretro-arm:
     runs-on: ubuntu-26.04

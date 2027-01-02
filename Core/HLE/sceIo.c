@@ -30,6 +30,7 @@
 #include "Core/ConfigC.h"
 #include "Core/Core.h"
 #include "Core/CoreTimingC.h"
+#include "Core/FileSystems/DiscReads.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLEC.h"
@@ -185,6 +186,8 @@ typedef struct
 	u32 invalidate;  /* what was read into, 0 for a write */
 	s64 result;
 	u64 finish;      /* the tick that it ends at on a PSP */
+	u32 read;        /* to be waited for, 0 if it is there */
+	u32 bytes;       /* of it */
 } io_result_t;
 
 typedef struct
@@ -251,7 +254,7 @@ static io_result_t *find_result(u32 handle)
 	return NULL;
 }
 
-static void add_result(u32 handle, s64 result, int usec, u32 invalidate)
+static io_result_t *add_result(u32 handle, s64 result, int usec, u32 invalidate)
 {
 	io_result_t *r;
 	int i = result_count;
@@ -265,6 +268,9 @@ static void add_result(u32 handle, s64 result, int usec, u32 invalidate)
 	r->invalidate = invalidate;
 	r->result     = result;
 	r->finish     = coretiming_ticks() + US_TO_CYCLES(usec);
+	r->read       = 0;
+	r->bytes      = 0;
+	return r;
 }
 
 /* Whether another can be added for the file. */
@@ -279,12 +285,42 @@ static bool take_result(u32 handle, s64 *result)
 
 	if (!r)
 		return false;
+	disc_read_wait(r->read);
 	*result = r->result;
 	if (r->invalidate && r->result > 0)
-		mips_invalidate_icache_now(r->invalidate, (u32)r->result);
+		mips_invalidate_icache_now(r->invalidate, r->bytes ? r->bytes : (u32)r->result);
 	result_count--;
 	memmove(r, r + 1, (results + result_count - r) * sizeof(*r));
 	return true;
+}
+
+void __IoFinishReads(void)
+{
+	disc_reads_finish();
+}
+
+/* Without the bits that only say which alias or mirror it is */
+static u32 plain_address(u32 address)
+{
+	address &= 0x3FFFFFFF;
+	return IsVRAMAddress(address) ? address & 0x041FFFFF : address;
+}
+
+void __IoFinishReadsAt(u32 address, u32 size)
+{
+	/* As much as is protected with it */
+	const u64 start = plain_address(address) & ~0xFFFFu;
+	const u64 end   = ((u64)plain_address(address) + size + 0xFFFF) & ~(u64)0xFFFF;
+	int i;
+
+	for (i = 0; i < result_count; i++)
+	{
+		const io_result_t *r = &results[i];
+		const u64 at         = plain_address(r->invalidate);
+
+		if (r->read && at < end && start < at + r->bytes)
+			disc_read_wait(r->read);
+	}
 }
 
 static void results_do_state(PointerWrap *p)
@@ -313,6 +349,9 @@ static void results_do_state(PointerWrap *p)
 	{
 		io_result_t *r = &results[i];
 
+		/* What was read is in memory before a state is made. */
+		if (state_loading(p))
+			r->read = r->bytes = 0;
 		STATE_DO(p, r->handle);
 		if (ver >= 2)
 		{
@@ -766,6 +805,7 @@ void __IoInit(void)
 
 void __IoShutdown(void)
 {
+	__IoFinishReads();
 	result_count = 0;
 	MemoryStick_Shutdown();
 	uid_list_free(&stickCallbacks);
@@ -1112,6 +1152,7 @@ static bool io_read(int *result, int id, u32 data_addr, int size, int *us)
 	FileNode *f;
 	u8 *data;
 	u32 valid;
+	u32 bytes;
 	u32 error;
 
 	/* Low estimate, may be improved later from the ReadFile result. */
@@ -1141,21 +1182,33 @@ static bool io_read(int *result, int id, u32 data_addr, int size, int *us)
 	{
 		data  = GetPointerWriteUnchecked(data_addr);
 		valid = ClampValidSizeAt(data_addr, size);
+		bytes = valid;
+		/* A whole disc is read by the sector. */
+		if (pspfs_dev_type(f->handle) & PSP_DEV_BLOCK)
+		{
+			const u32 room = ClampValidSizeAt(data_addr, 0x10000000) / BLOCK_DEVICE_SECTOR;
+
+			valid = (u32)size < room ? (u32)size : room;
+			bytes = valid * BLOCK_DEVICE_SECTOR;
+		}
 		/* The host doesn't read into pages that are protected, nor do the workers fill them. */
-		PrepareVideoMemoryAccess(data_addr, valid);
+		PrepareVideoMemoryAccess(data_addr, bytes);
 		if (f->npdrm)
 			*result = (int)npdrm_read(f, data, valid);
 		else if (__KernelIsDispatchEnabled() && size > 0 && can_defer(f->handle))
 		{
-			int usec         = 0;
-			const s64 length = pspfs_read(f->handle, data, valid, &usec);
+			int usec = 0;
+			u32 read;
+			const s64 length = pspfs_start_read(f->handle, data, valid, &usec, &read);
+			io_result_t *r   = add_result(f->handle, length, usec, data_addr);
 
-			add_result(f->handle, length, usec, data_addr);
+			r->read  = read;
+			r->bytes = bytes;
 			return false;
 		}
 		else
 			*result = (int)pspfs_read(f->handle, data, valid, io_timing() == IOTIMING_REALISTIC ? us : NULL);
-		mips_invalidate_icache(data_addr, valid);
+		mips_invalidate_icache(data_addr, bytes);
 	}
 	return true;
 }

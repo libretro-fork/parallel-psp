@@ -13,6 +13,7 @@
 #include "Core/HLE/PSPThreadContext.h"
 #include "Core/HLE/ReplaceTables.h"
 #include "Core/HLE/sceKernelInterrupt.h"
+#include "Core/HLE/sceIo.h"
 #include "Core/HW/VideoMemory.h"
 #include "Core/MIPS/Interpreter.h"
 #include "Core/MIPS/JitCommon/JitC.h"
@@ -44,6 +45,7 @@ u32 g_ppgeAtlasFakeSize;
 retro_atomic_int_t g_videoMemoryPending;
 bool ResolveVideoMemory(u32 address, u32 size) { (void)address; (void)size; return true; }
 bool ResolveAllVideoMemory(void) { return true; }
+void __IoFinishReads(void) {}
 void ResetVideoMemory(void) {}
 u32 video_memory_canonical(u32 address) { return address & 0x3FFFFFFF; }
 void MemFault_Init(void) {}

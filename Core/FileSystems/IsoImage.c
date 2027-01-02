@@ -100,7 +100,7 @@ iso_image_t *iso_image_open(block_device_t *device, const char **error)
 	if (!block_device_read_blocks(device, 16, 1, desc))
 	{
 		/* TODO: This is kinda wacky. */
-		block_device_report_error(device);
+		block_device_show_error(device);
 		*error = "ISO: error reading volume descriptor";
 		return NULL;
 	}
@@ -200,7 +200,7 @@ static iso_entry_t *add_entry(iso_image_t *iso, iso_entry_t *dir, const u8 *reco
 		/* Round down to avoid any false reports. */
 		if ((u64)entry->first_sector + entry->dir_size / SECTOR > iso->device->num_blocks)
 		{
-			block_device_report_error(iso->device);
+			block_device_show_error(iso->device);
 			ERROR_LOG(LOG_FileSystem, "File '%s' starts or ends outside ISO. first sector: %u len: %u", entry->name, (unsigned)entry->first_sector, (unsigned)entry->dir_size);
 		}
 		if (entry->size > available)
@@ -208,7 +208,7 @@ static iso_entry_t *add_entry(iso_image_t *iso, iso_entry_t *dir, const u8 *reco
 	}
 	else if (!relative && entry->first_sector == dir->first_sector)
 	{
-		block_device_report_error(iso->device);
+		block_device_show_error(iso->device);
 		ERROR_LOG(LOG_FileSystem, "WARNING: Appear to have a recursive file system, breaking recursion. Probably corrupt ISO.");
 	}
 	return entry;
@@ -230,7 +230,7 @@ static void read_directory(iso_image_t *iso, iso_entry_t *dir)
 		int offset = 0;
 		if (!block_device_read_blocks(iso->device, sector, 1, data))
 		{
-			block_device_report_error(iso->device);
+			block_device_show_error(iso->device);
 			ERROR_LOG(LOG_FileSystem, "Error reading block for directory '%s' in sector %u - skipping", dir->name, (unsigned)sector);
 			dir->valid = true;  /* Prevents re-reading */
 			return;
@@ -245,7 +245,7 @@ static void read_directory(iso_image_t *iso, iso_entry_t *dir)
 			iso_entry_t *entry;
 			if (offset + REC_NAME > SECTOR || offset + REC_NAME + record[REC_NAME_LEN] > SECTOR)
 			{
-				block_device_report_error(iso->device);
+				block_device_show_error(iso->device);
 				ERROR_LOG(LOG_FileSystem, "Directory entry crosses sectors, corrupt iso?");
 				return;
 			}
@@ -253,7 +253,7 @@ static void read_directory(iso_image_t *iso, iso_entry_t *dir)
 			 * sector could have the same bytes read as many entries. */
 			if (record[REC_SIZE] < REC_NAME + record[REC_NAME_LEN])
 			{
-				block_device_report_error(iso->device);
+				block_device_show_error(iso->device);
 				ERROR_LOG(LOG_FileSystem, "Directory entry size too small, corrupt iso?");
 				return;
 			}

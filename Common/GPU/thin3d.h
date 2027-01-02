@@ -494,6 +494,11 @@ typedef struct draw_ops {
 	bool (*video_read)(struct DrawContext *draw, DrawTexture *texture, u8 *pixels, int stride);
 	bool (*video_read_planes)(struct DrawContext *draw, DrawTexture *texture, u8 *pixels, int stride);
 	bool (*video_defer_close)(struct DrawContext *draw, void (*close)(void *decoder), void *decoder);
+
+	/* All or none */
+	int (*start_read)(struct DrawContext *draw, DrawFramebuffer *src, int x, int y, int w, int h, const char *tag);
+	bool (*read_done)(struct DrawContext *draw, int read);
+	bool (*finish_read)(struct DrawContext *draw, int read, DataFormat format, void *pixels, int pixelStride, bool *interrupted);
 } draw_ops_t;
 
 typedef struct DrawContext {
@@ -585,6 +590,15 @@ DrawFramebuffer *draw_new_framebuffer(DrawContext *draw, int width, int height, 
 /* Around changes that no draw may be in flight for */
 void draw_stop_threads(DrawContext *draw);
 void draw_start_threads(DrawContext *draw);
+
+/* The color of a framebuffer as it is now, which the GPU copies while the rest goes on. 0 if it can't.
+ * Each one has to be finished. */
+#define DRAW_READS_MAX 16
+int draw_start_read(DrawContext *draw, DrawFramebuffer *src, int x, int y, int w, int h, const char *tag);
+/* Whether finishing it takes no wait */
+bool draw_read_done(DrawContext *draw, int read);
+/* Without pixels, it is only given up. interrupted: the target has to be bound again. */
+bool draw_finish_read(DrawContext *draw, int read, DataFormat format, void *pixels, int pixelStride, bool *interrupted);
 
 /* Video that is decoded on the GPU */
 bool draw_video_import_supported(DrawContext *draw);

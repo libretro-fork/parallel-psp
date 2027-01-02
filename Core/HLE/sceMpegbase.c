@@ -27,7 +27,6 @@
 #include "Core/HLE/sceMpeg.h"
 #include "Core/HLE/sceMpegbase.h"
 #include "Core/HLE/scePower.h"
-#include "Core/HLE/sceSas.h"
 #include "Core/HLE/sceVideocodec.h"
 #include "Core/HW/TiledVideoSurface.h"
 #include "GPU/GPUC.h"
@@ -458,8 +457,6 @@ static int csc_range(u32 dest_address, u32 csc_address, int stride, int x, int y
 	{
 		gpu_video_t *video = tiled_video_find(buffers, width, height);
 
-		if (video)
-			__SasWaitForMix();
 		if (video && gpu_video_write(video, dest_address, stride, width, height))
 			return hleDelayResult(hleLogDebug(LOG_Mpeg, 0, "GPU %dx%d -> %08x", width, height, dest_address),
 				"mpegbase csc", csc_delay(width, height));

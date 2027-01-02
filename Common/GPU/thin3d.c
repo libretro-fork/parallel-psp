@@ -149,6 +149,22 @@ void draw_start_threads(DrawContext *draw)
 		draw->ops->start_threads(draw);
 }
 
+int draw_start_read(DrawContext *draw, DrawFramebuffer *src, int x, int y, int w, int h, const char *tag)
+{
+	return draw->ops->start_read && src ? draw->ops->start_read(draw, src, x, y, w, h, tag) : 0;
+}
+
+bool draw_read_done(DrawContext *draw, int read)
+{
+	return draw->ops->read_done(draw, read);
+}
+
+bool draw_finish_read(DrawContext *draw, int read, DataFormat format, void *pixels, int pixelStride, bool *interrupted)
+{
+	*interrupted = false;
+	return draw->ops->finish_read(draw, read, format, pixels, pixelStride, interrupted);
+}
+
 bool draw_video_import_supported(DrawContext *draw)
 {
 	return draw->ops->video_import && draw->ops->video_import(draw);

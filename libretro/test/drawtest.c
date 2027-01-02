@@ -72,7 +72,10 @@ bool ResolveAllVideoMemory(void) { return true; }
 bool ResolveVideoMemoryOwner(void *owner) { return true; }
 bool DiscardVideoMemoryOwner(void *owner) { return true; }
 bool PrepareVideoMemoryOverwrite(u32 address, u32 size) { return true; }
-bool HasVideoMemory(u32 address, u32 size) { return false; }
+bool HasVideoMemoryBut(u32 address, u32 size, video_memory_fill_t fill) { return false; }
+u32 video_memory_canonical(u32 address) { return address; }
+bool IsRAMAddress(u32 address) { return false; }
+void texture_cache_invalidate(struct texture_cache *cache, u32 address, int size, GPUInvalidationType type) { }
 void gpu_write_color(u32 address, int size) { }
 bool tu_active(void) { return false; }
 bool tu_resolve(uint32_t fb_address, int scale, int src_x, int src_y, int width, int height, tu_frame_t *out) { return false; }

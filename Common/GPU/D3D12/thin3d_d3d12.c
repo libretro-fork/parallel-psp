@@ -634,6 +634,34 @@ static bool read_framebuffer(DrawContext *draw, DrawFramebuffer *srcfb, int aspe
 	return true;
 }
 
+static int start_read(DrawContext *draw, DrawFramebuffer *src, int x, int y, int w, int h, const char *tag)
+{
+	(void)tag;
+	return w > 0 && h > 0 ? pd3d12_read_start(SELF->device, ((d3d12_framebuffer_t *)src)->color, x, y, w, h) : 0;
+}
+
+static bool read_done(DrawContext *draw, int read)
+{
+	return pd3d12_read_done(SELF->device, read);
+}
+
+static bool finish_read(DrawContext *draw, int read, DataFormat format, void *pixels, int pixelStride, bool *interrupted)
+{
+	unsigned pitch = 0, w = 0, h = 0;
+	const u8 *rows;
+
+	if (!pixels)
+	{
+		pd3d12_read_end(SELF->device, read);
+		return true;
+	}
+	rows = (const u8 *)pd3d12_read_lend(SELF->device, read, &pitch, &w, &h, interrupted);
+	if (rows)
+		ConvertFromRGBA8888((u8 *)pixels, rows, pixelStride, pitch / 4, w, h, format);
+	pd3d12_read_end(SELF->device, read);
+	return rows != NULL;
+}
+
 static void framebuffer_size(DrawContext *draw, DrawFramebuffer *fbo, int *w, int *h)
 {
 	*w = fbo ? fbo->width : SELF->backbufferWidth;
@@ -881,7 +909,10 @@ static const draw_ops_t ops =
 	NULL,
 	NULL,
 	NULL,
-	NULL
+	NULL,
+	start_read,
+	read_done,
+	finish_read
 };
 
 static void log_from_device(void *user, int level, const char *text)

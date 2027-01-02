@@ -434,6 +434,14 @@ static INLINE u32 GetAddressFromHostPointer(const void* host_ptr) {
 	return address;
 }
 
+/* PrepareVideoMemoryAccess() for a pointer that may also be to memory of ours */
+static INLINE void PrepareVideoMemoryPointer(const void *host_ptr, int size) {
+	const uintptr_t at = (uintptr_t)host_ptr - (uintptr_t)g_memBase;
+
+	if (host_ptr && size > 0 && at < 0x50000000 && IsValidRange((u32)at, (u32)size))
+		PrepareVideoMemoryAccess((u32)at, (u32)size);
+}
+
 /* Like GetPointer, but bad values don't result in a memory exception, instead NULL is returned. */
 static INLINE const u8* GetPointerOrNull(const u32 address) {
 	return IsValidAddress(address) ? GetPointerUnchecked(address) : NULL;

@@ -66,6 +66,7 @@ bool video_memory_discard_owner(video_memory_t *m, void *owner);
 bool video_memory_prepare_overwrite(video_memory_t *m, u32 address, u32 size);
 void video_memory_forget_all(video_memory_t *m);
 bool video_memory_contains(const video_memory_t *m, u32 address, u32 size);
+bool video_memory_contains_but(const video_memory_t *m, u32 address, u32 size, video_memory_fill_t fill);
 bool video_memory_contains_owner(const video_memory_t *m, const void *owner);
 /* Without the bits that only say which alias or mirror it is. */
 u32 video_memory_canonical(u32 address);
@@ -79,6 +80,8 @@ bool ResolveVideoMemoryOwner(void *owner);
 bool DiscardVideoMemoryOwner(void *owner);
 bool PrepareVideoMemoryOverwrite(u32 address, u32 size);
 bool HasVideoMemory(u32 address, u32 size);
+/* Not counting what fill would fill */
+bool HasVideoMemoryBut(u32 address, u32 size, video_memory_fill_t fill);
 bool HasVideoMemoryOwner(const void *owner);
 void ResetVideoMemory(void);
 

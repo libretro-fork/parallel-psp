@@ -685,6 +685,24 @@ static bool read_framebuffer(DrawContext *draw, DrawFramebuffer *src, int aspect
 	return vkr_read_framebuffer(&SELF->render, framebuffer_of(src), to_aspects(aspects), &rect, format, (u8 *)pixels, pixelStride, mode, tag);
 }
 
+static int start_read(DrawContext *draw, DrawFramebuffer *src, int x, int y, int w, int h, const char *tag)
+{
+	VkRect2D rect;
+
+	set_rect(&rect, x, y, w, h);
+	return vkr_start_read(&SELF->render, framebuffer_of(src), &rect, tag);
+}
+
+static bool read_done(DrawContext *draw, int read)
+{
+	return vkr_read_done(&SELF->render, read);
+}
+
+static bool finish_read(DrawContext *draw, int read, DataFormat format, void *pixels, int pixelStride, bool *interrupted)
+{
+	return vkr_finish_read(&SELF->render, read, format, (u8 *)pixels, pixelStride, interrupted);
+}
+
 static void framebuffer_size(DrawContext *draw, DrawFramebuffer *fbo, int *w, int *h)
 {
 	*w = fbo ? fbo->width : (int)vulkan_backbuffer_width(SELF->vulkan);
@@ -1266,7 +1284,8 @@ static const draw_ops_t ops = {
 	set_viewport, set_stencil, draw_now, clear, begin_frame, end_frame, present, invalidate,
 	set_invalidation_callback, native_object, handle_event,
 	invalidate_framebuffer, draws_held, pipelines_pending, NULL, stop_threads, start_threads,
-	video_import, video_begin_access, video_end_access, video_import_frame, video_read, video_read_planes, video_defer_close
+	video_import, video_begin_access, video_end_access, video_import_frame, video_read, video_read_planes, video_defer_close,
+	start_read, read_done, finish_read
 };
 
 DrawContext *T3DCreateVulkanContext(VulkanContext *vulkan, bool useRenderThread)

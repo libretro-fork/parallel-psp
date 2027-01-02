@@ -757,6 +757,20 @@ static void update_max_seen_v(texture_cache_t *tc, TexCacheEntry *entry, bool th
 	}
 }
 
+/* Not while the texture is being made */
+static void prepare_levels(int max_level, GETextureFormat format)
+{
+	int i;
+
+	for (i = 0; i <= max_level; i++)
+	{
+		const u32 address = gstate_texture_address(i);
+
+		if (IsValidTextureAddress(address))
+			PrepareVideoMemoryAccess(address, (textureBitsPerPixel[format] * GetTextureBufw(i, address, format) * ((gstate_texture_height(i) + 7) & ~7)) >> 3);
+	}
+}
+
 TextureApplyResult texture_cache_apply(texture_cache_t *tc, bool doBind)
 {
 	TextureApplyResult result;
@@ -852,7 +866,7 @@ TextureApplyResult texture_cache_apply(texture_cache_t *tc, bool doBind)
 	at = find(tc->cache, cachekey);
 	/* A GPU video write supersedes any cached RAM texture. Prefer the framebuffer
 	 * match below without hashing or dereferencing protected guest memory. */
-	if (at >= 0 && HasVideoMemory(texaddr, 1))
+	if (at >= 0 && fbm_has_video(texaddr, 1))
 	{
 		drop_entry(tc, tc->cache[at].entry, true);
 		RBUF_REMOVE(tc->cache, at);
@@ -1139,6 +1153,9 @@ TextureApplyResult texture_cache_apply(texture_cache_t *tc, bool doBind)
 			entry->status |= TEX_STATUS_MANY_CLUT_VARIANTS;
 		}
 	}
+
+	if (!isPPGE && IsVideoMemoryPending())
+		prepare_levels(maxLevel, texFormat);
 
 	/* We have to decode it, let's setup the cache entry first. */
 	entry->addr = texaddr;

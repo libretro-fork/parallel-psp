@@ -133,6 +133,51 @@ static void run(ID3D12Device *device, ID3D12CommandQueue *queue, unsigned versio
    check(pd3d12_texture_read(d, depth, 1, 4, 4, 8, 8, stencil, 8), "read of stencil");
    check(stencil[0] == 7 && stencil[63] == 7, "the stencil cleared to");
 
+   /* reads that the queue gets to in its turn: of what was there when they began */
+   {
+      static uint64_t pushed;
+      int reads[PD3D12_READS_MAX];
+      unsigned pitch, serial;
+      const uint8_t *rows;
+      bool sent = false;
+      void *memory;
+
+      reads[0] = pd3d12_read_start(d, plain, 8, 4, 16, 8);
+      check(reads[0] != 0 && !pd3d12_read_done(d, reads[0]), "a read that isn't sent isn't done");
+      check(pd3d12_texture_upload(d, plain, 0, 0, 0, W, H, result, W * 4), "upload after it");
+      serial = pd3d12_serial(d);
+      memory = pd3d12_push(d, 64, 16, &pushed);
+      if (memory != NULL)
+         memcpy(memory, bytes, sizeof(bytes));
+      rows = (const uint8_t *)pd3d12_read_lend(d, reads[0], &pitch, &w, &h, &sent);
+      check(rows != NULL && sent && w == 16 && h == 8, "its rows");
+      for (i = 0; rows != NULL && i < 8; i++)
+         check(!memcmp(rows + i * pitch, source + (4 + i) * W + 8, 16 * 4), "the box as it was");
+      check(pd3d12_read_done(d, reads[0]), "done");
+      pd3d12_read_end(d, reads[0]);
+      check(pd3d12_serial(d) == serial && memory != NULL && !memcmp(memory, bytes, sizeof(bytes)), "what was pushed for the next draw stays");
+
+      /* once it was sent, it doesn't interrupt */
+      reads[0] = pd3d12_read_start(d, target, 0, 0, W, H);
+      pd3d12_flush(d);
+      sent = false;
+      rows = (const uint8_t *)pd3d12_read_lend(d, reads[0], &pitch, &w, &h, &sent);
+      check(rows != NULL && !sent && rows[0] == 0xff && rows[1] == 0, "a read that was sent");
+      pd3d12_read_end(d, reads[0]);
+
+      for (i = 0; i < PD3D12_READS_MAX; i++)
+         reads[i] = pd3d12_read_start(d, target, 0, 0, W, H);
+      check(reads[PD3D12_READS_MAX - 1] != 0 && pd3d12_read_start(d, target, 0, 0, W, H) == 0, "no more than there is room for");
+      for (i = 0; i < PD3D12_READS_MAX; i++)
+         pd3d12_read_end(d, reads[i]);
+      check(pd3d12_read_start(d, target, 0, 0, W, H) == 0, "none in the place of one that is still written");
+      check(pd3d12_texture_read(d, target, 0, 0, 0, W, H, result, W * 4), "a wait for them");
+      reads[0] = pd3d12_read_start(d, target, 0, 0, W, H);
+      check(reads[0] != 0, "room again");
+      pd3d12_read_end(d, reads[0]);
+      check(pd3d12_read_start(d, target, W - 1, 0, 2, 1) == 0, "nothing beyond the texture");
+   }
+
    /* buffers take their bytes without a draw to show them */
    fixed = pd3d12_buffer_create(d, sizeof(bytes), 0);
    dynamic = pd3d12_buffer_create(d, sizeof(bytes), PD3D12_BUF_DYNAMIC);

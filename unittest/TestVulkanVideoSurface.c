@@ -294,6 +294,97 @@ static bool upload(context_t *c, VulkanTexture *texture, int width, int height, 
 
 static u8 clamp_u8(int v) { return (u8)(v < 0 ? 0 : v > 255 ? 255 : v); }
 
+static VirtualFramebuffer *framebuffer_at(u32 address)
+{
+	VirtualFramebuffer **vfbs = gpu->framebuffers->vfbs;
+	size_t i;
+
+	for (i = 0; i < RBUF_LEN(vfbs); i++)
+		if (vfbs[i]->fb_address == address)
+			return vfbs[i];
+	return NULL;
+}
+
+static bool rows_are(u32 address, const u8 *expected)
+{
+	int row;
+
+	for (row = 0; row < HEIGHT; ++row)
+		EXPECT_TRUE(!memcmp(GetPointerUnchecked(address + row * STRIDE * 4), expected + row * WIDTH * 4, WIDTH * 4));
+	return true;
+}
+
+static void next_frame(context_t *c)
+{
+	gpu_end_host_frame();
+	end_frame(c);
+	begin_frame(c);
+	gpu_begin_host_frame();
+}
+
+/* What a game copies out of a framebuffer is there when it looks, and only that waits. */
+static bool framebuffer_goes_to_memory(context_t *c, u32 vram, const u8 *expected)
+{
+	const u32 size = STRIDE * HEIGHT * 4;
+	const u32 ram = 0x08A00000;
+	framebuffer_manager_t *m = gpu->framebuffers;
+	VirtualFramebuffer *vfb = framebuffer_at(vram);
+	int put_off = 0;
+	int i;
+
+	EXPECT_TRUE(vfb && vfb->fbo);
+	vfb->memoryUpdated = false;
+	memset(&gpuStats.perFrame, 0, sizeof(gpuStats.perFrame));
+	EXPECT_TRUE(fbm_memory_copy(m, vram, ram, size, 0, 0));
+	EXPECT_TRUE(HasVideoMemory(vram, size) && HasVideoMemory(ram, size) && !fbm_has_video(vram, size));
+	EXPECT_EQ_INT(gpuStats.perFrame.numBlockingReadbacks, 0);
+	/* It is of before what is drawn next. */
+	draw_bind_target(c->draw, vfb->fbo, DRAW_LOAD_CLEAR, DRAW_LOAD_CLEAR, DRAW_LOAD_CLEAR, "After the copy");
+	EXPECT_TRUE(rows_are(ram, expected) && rows_are(vram, expected));
+	EXPECT_EQ_INT(gpuStats.perFrame.numBlockingReadbacks, 1);
+	EXPECT_TRUE(!HasVideoMemory(vram, size) && !HasVideoMemory(ram, size));
+
+	/* A write goes on top of it. */
+	memset(GetPointerWriteUnchecked(vram), 0xA5, size);
+	vfb->memoryUpdated = false;
+	EXPECT_TRUE(fbm_memory_copy(m, vram, ram, size, 0, 0));
+	WriteUnchecked_U32(0x12345678, vram + 4);
+	EXPECT_EQ_HEX(ReadUnchecked_U32(vram), 0);
+	EXPECT_EQ_HEX(ReadUnchecked_U32(vram + 4), 0x12345678);
+	EXPECT_EQ_HEX(ReadUnchecked_U32(ram + 4), 0);
+
+	/* Looked at right away every time, it is no longer put off, until it is tried again. */
+	for (i = 0; i < 200; i++)
+	{
+		vfb->memoryUpdated = false;
+		if (fbm_memory_copy(m, vram, ram, size, 0, 0))
+			put_off++;
+		EXPECT_EQ_HEX(ReadUnchecked_U32(vram), 0);
+	}
+	EXPECT_TRUE(put_off >= 4 && put_off <= 8);
+	memset(m->eager, 0, sizeof(m->eager));
+
+	/* A frame of each that nothing looks at: the newest replaces the others, and none waits. */
+	memset(GetPointerWriteUnchecked(vram), 0xA5, size);
+	memset(&gpuStats.perFrame, 0, sizeof(gpuStats.perFrame));
+	for (i = 0; i < 40; i++)
+	{
+		vfb->memoryUpdated = false;
+		EXPECT_TRUE(fbm_memory_copy(m, vram, ram, size, 0, 0));
+		next_frame(c);
+		vfb = framebuffer_at(vram);
+		EXPECT_TRUE(vfb);
+	}
+	for (i = 0; i < 8 && HasVideoMemory(vram, size); i++)
+		next_frame(c);
+	EXPECT_TRUE(!HasVideoMemory(vram, size) && !HasVideoMemory(ram, size));
+	EXPECT_EQ_INT(gpuStats.perFrame.numBlockingReadbacks, 0);
+	EXPECT_EQ_HEX(ReadUnchecked_U32(vram), 0);
+	EXPECT_EQ_HEX(ReadUnchecked_U32(ram), 0);
+	memset(&gpuStats.perFrame, 0, sizeof(gpuStats.perFrame));
+	return true;
+}
+
 static bool test_surfaces(context_t *c)
 {
 	static const char *const timeline = VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME;
@@ -468,6 +559,7 @@ static bool test_surfaces(context_t *c)
 		EXPECT_TRUE(!memcmp(GetPointerUnchecked(vram), expected, WIDTH * 4));
 		begin_frame(c);
 		gpu_begin_host_frame();
+		EXPECT_TRUE(framebuffer_goes_to_memory(c, vram, expected));
 		memset(&gpuStats.perFrame, 0, sizeof(gpuStats.perFrame));
 		frame.width = 32;
 		frame.height = 16;

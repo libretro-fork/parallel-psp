@@ -332,8 +332,9 @@ for backend in opengl vulkan; do
 		done
 	else
 		out=$(LRTEST_OPT=ppsspp_skip_buffer_effects=enabled LRGL_FRAMES=1 LRGL_PLAIN=1 LRTEST_SYSTEM=$sys LRTEST_SAVE=$save timeout -k 5 300 "$here/lrgltest" \
-			"$root/libretro/parallel_psp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" 20 | grep '^@@ frames') || { echo "FAIL: GL without buffer effects"; exit 1; }
-		case "$out" in *" lit=1"*) ;; *) echo "$out"; echo "FAIL: nothing without buffer effects on OpenGL"; exit 1;; esac
+			"$root/libretro/parallel_psp_libretro.so" "$data/gl/15826 hot pixel ULUS10298.ppdmp" 300 | grep '^@@ frames') || { echo "FAIL: GL without buffer effects"; exit 1; }
+		# (the first frames are black, as many as there are while it boots)
+		case "$out" in *" lit=0 "*) echo "$out"; echo "FAIL: nothing without buffer effects on OpenGL"; exit 1;; esac
 	fi
 	rm -rf "$save"
 	echo "$backend without buffer effects: ok"

@@ -29,6 +29,7 @@
 #include "Common/CommonWindows.h"
 #endif
 
+#include "Core/HLE/sceSas.h"
 #include "Core/HW/VideoMemory.h"
 #include "Core/MemMapC.h"
 
@@ -208,7 +209,11 @@ bool CanDeferVideoMemory(void)
 
 bool TrackVideoMemory(u32 address, u32 size, void *owner, video_memory_fill_t fill)
 {
-	return publish(CanDeferVideoMemory() && video_memory_track(&pending, address, size, owner, fill));
+	if (!CanDeferVideoMemory())
+		return false;
+	/* A mix on the other thread may be using the pages that are about to be protected. */
+	__SasWaitForMix();
+	return publish(video_memory_track(&pending, address, size, owner, fill));
 }
 
 bool ResolveVideoMemory(u32 address, u32 size)
@@ -239,6 +244,11 @@ bool PrepareVideoMemoryOverwrite(u32 address, u32 size)
 bool HasVideoMemory(u32 address, u32 size)
 {
 	return video_memory_contains(&pending, address, size);
+}
+
+bool HasVideoMemoryBut(u32 address, u32 size, video_memory_fill_t fill)
+{
+	return video_memory_contains_but(&pending, address, size, fill);
 }
 
 bool HasVideoMemoryOwner(const void *owner)

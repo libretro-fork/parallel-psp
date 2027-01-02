@@ -50,6 +50,32 @@ enum {
 	FB_USAGE_FIRST_FRAME_WAITS = 2048   /* Its first frame is saved once no draw is held back. */
 };
 
+/* A framebuffer on its way to guest memory. What isn't there yet is fetched when something touches it. */
+#define FBM_READS 8
+
+/* What is copied on from there, after it */
+typedef struct
+{
+	u32 from;
+	u32 to;
+	u32 from_stride;
+	u32 to_stride;
+	u32 row_bytes;
+	u32 rows;
+} fbm_copy_t;
+
+typedef struct
+{
+	struct framebuffer_manager *m;
+	int read;                       /* 0 if there is none */
+	u32 address;
+	int width;
+	int height;
+	int stride;
+	DataFormat format;
+	fbm_copy_t copy;                /* of 0 rows if nothing is */
+} fbm_read_t;
+
 /* Of fbm_bind_as_texture() */
 enum {
 	BINDFBCOLOR_SKIP_COPY = 0,
@@ -231,6 +257,12 @@ typedef struct framebuffer_manager {
 	DrawSampler *depthReadbackSampler;
 	u32 *depthReadback;             /* what is read before it is converted */
 	u32 depthReadbackPixels;
+
+	fbm_read_t reads[FBM_READS];
+	fbm_copy_t copy;                /* for the next of them */
+	int nextRead;                   /* the one that has been there for longest */
+	/* By address: how often in a row the pixels were looked at right away, which is cheaper without all this */
+	u8 eager[16];
 } framebuffer_manager_t;
 
 static INLINE int vfb_stride_in_bytes(const VirtualFramebuffer *vfb) { return vfb->fb_stride * BufferFormatBytesPerPixel(vfb->fb_format); }
@@ -271,7 +303,10 @@ void fbm_show_display(framebuffer_manager_t *m);
 void fbm_set_lost(framebuffer_manager_t *m, const LostFramebuffer *lost, size_t count);
 
 /* Copies and fills in memory. True, for the transfer: it is all done, and memory needn't be copied. */
-void fbm_memory_copy(framebuffer_manager_t *m, u32 src, u32 dst, int size, int flags, u32 skipDrawReason);
+/* Whether the memory is copied too, or will be */
+bool fbm_memory_copy(framebuffer_manager_t *m, u32 src, u32 dst, int size, int flags, u32 skipDrawReason);
+/* HasVideoMemory() for what isn't a framebuffer on its way there */
+bool fbm_has_video(u32 address, u32 size);
 bool fbm_block_transfer_before(framebuffer_manager_t *m, u32 dstBasePtr, int dstStride, int dstX, int dstY, u32 srcBasePtr, int srcStride, int srcX, int srcY, int w, int h, int bpp, u32 skipDrawReason);
 void fbm_block_transfer_after(framebuffer_manager_t *m, u32 dstBasePtr, int dstStride, int dstX, int dstY, u32 srcBasePtr, int srcStride, int srcX, int srcY, int w, int h, int bpp, u32 skipDrawReason);
 

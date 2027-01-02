@@ -220,6 +220,19 @@ typedef struct pd3d12_held
 
 typedef HRESULT (WINAPI *pd3d12_serialize_t)(const D3D12_ROOT_SIGNATURE_DESC *, D3D_ROOT_SIGNATURE_VERSION, ID3DBlob **, ID3DBlob **);
 
+/* Ended ones may still be written. */
+typedef struct
+{
+	ID3D12Resource *buffer;
+	UINT64 size;
+	UINT64 fence;
+	unsigned pitch;
+	unsigned w;
+	unsigned h;
+	bool used;
+	bool mapped;
+} pd3d12_read_t;
+
 struct pd3d12
 {
 	pd3d12_log_t log;
@@ -297,6 +310,7 @@ struct pd3d12
 	ID3D12Resource *readback;
 	UINT64 readback_size;
 	bool readback_mapped;   /* lent by pd3d12_texture_read_lend() until the next read */
+	pd3d12_read_t reads[PD3D12_READS_MAX];
 
 	pd3d12_texture_t *backbuffers[PD3D12_BACKBUFFERS_MAX];
 	pd3d12_texture_t *bb_depth;
@@ -1285,6 +1299,133 @@ bool pd3d12_texture_read(pd3d12_t *d, pd3d12_texture_t *t, unsigned plane, unsig
 	for (i = 0; i < h; i++)
 		memcpy((uint8_t *)pixels + (size_t)i * pitch, rows + (size_t)i * from_pitch, (size_t)w * bytes);
 	return true;
+}
+
+static void read_unmap(pd3d12_read_t *r)
+{
+	D3D12_RANGE none;
+	if (!r->mapped)
+		return;
+	none.Begin = 0;
+	none.End = 0;
+	ID3D12Resource_Unmap(r->buffer, 0, &none);
+	r->mapped = false;
+}
+
+/* One that is big enough if there is, and the queue is done with */
+static pd3d12_read_t *read_unused(pd3d12_t *d, UINT64 size)
+{
+	const UINT64 done = ID3D12Fence_GetCompletedValue(d->fence);
+	pd3d12_read_t *best = NULL;
+	unsigned i;
+	for (i = 0; i < PD3D12_READS_MAX; i++)
+	{
+		pd3d12_read_t *r = &d->reads[i];
+		if (r->used || r->fence > done)
+			continue;
+		if (r->size >= size)
+			return r;
+		if (best == NULL)
+			best = r;
+	}
+	if (best == NULL)
+		return NULL;
+	if (best->buffer != NULL)
+		ID3D12Resource_Release(best->buffer);
+	best->buffer = NULL;
+	best->size = 0;
+	if (!buffer_resource(d, D3D12_HEAP_TYPE_READBACK, size, D3D12_RESOURCE_STATE_COPY_DEST, &best->buffer))
+		return NULL;
+	best->size = size;
+	return best;
+}
+
+int pd3d12_read_start(pd3d12_t *d, pd3d12_texture_t *t, unsigned x, unsigned y, unsigned w, unsigned h)
+{
+	D3D12_RESOURCE_DESC rd;
+	D3D12_TEXTURE_COPY_LOCATION to, from;
+	D3D12_RESOURCE_STATES state;
+	D3D12_BOX box;
+	UINT64 size;
+	pd3d12_read_t *r;
+	const unsigned pitch = (w * 4 + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) & ~(unsigned)(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
+	if (t == NULL || w == 0 || h == 0 || x + w > t->desc.width || y + h > t->desc.height)
+		return 0;
+	/* (all of a screen, so that few are made again for a bigger one) */
+	size = (UINT64)pitch * h;
+	r = read_unused(d, size < 512 * 272 * 4 ? 512 * 272 * 4 : size);
+	if (r == NULL)
+		return 0;
+	memset(&to, 0, sizeof(to));
+	memset(&from, 0, sizeof(from));
+	texture_resource_desc(&t->desc, &rd);
+	ID3D12Device_GetCopyableFootprints(d->device, &rd, 0, 1, 0, &to.PlacedFootprint, NULL, NULL, NULL);
+	to.pResource = r->buffer;
+	to.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+	to.PlacedFootprint.Offset = 0;
+	to.PlacedFootprint.Footprint.Width = w;
+	to.PlacedFootprint.Footprint.Height = h;
+	to.PlacedFootprint.Footprint.RowPitch = pitch;
+	from.pResource = t->resource;
+	from.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	box.left = x;
+	box.top = y;
+	box.front = 0;
+	box.right = x + w;
+	box.bottom = y + h;
+	box.back = 1;
+	state = t->state;
+	barrier(d, t->resource, &t->state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+	barriers_flush(d);
+	d->list_used = true;
+	ID3D12GraphicsCommandList_CopyTextureRegion(d->list, &to, 0, 0, 0, &from, &box);
+	barrier(d, t->resource, &t->state, state);
+	/* (as for what is dead: sent after what is held) */
+	r->fence = d->submitted + d->held_count + 1;
+	r->pitch = pitch;
+	r->w = w;
+	r->h = h;
+	r->used = true;
+	return (int)(r - d->reads) + 1;
+}
+
+bool pd3d12_read_done(pd3d12_t *d, int read)
+{
+	return ID3D12Fence_GetCompletedValue(d->fence) >= d->reads[read - 1].fence;
+}
+
+const void *pd3d12_read_lend(pd3d12_t *d, int read, unsigned *pitch, unsigned *w, unsigned *h, bool *sent)
+{
+	pd3d12_read_t *r = &d->reads[read - 1];
+	D3D12_RANGE range;
+	void *map = NULL;
+	if (r->fence > d->submitted)
+	{
+		/* What was pushed for the next draw stays: the allocator goes on with another list. */
+		submit(d);
+		hold_drain(d, true);
+		list_open(d);
+		*sent = true;
+		wait_fence(d, d->submitted);
+		r->fence = d->submitted;
+	}
+	else
+		wait_fence(d, r->fence);
+	range.Begin = 0;
+	range.End = (SIZE_T)r->pitch * r->h;
+	if (FAILED(ID3D12Resource_Map(r->buffer, 0, &range, &map)) || map == NULL)
+		return NULL;
+	r->mapped = true;
+	*pitch = r->pitch;
+	*w = r->w;
+	*h = r->h;
+	return map;
+}
+
+void pd3d12_read_end(pd3d12_t *d, int read)
+{
+	read_unmap(&d->reads[read - 1]);
+	d->reads[read - 1].used = false;
 }
 
 /* ---- Buffers ---- */
@@ -2936,6 +3077,12 @@ void pd3d12_destroy(pd3d12_t *d)
 	readback_unmap(d);
 	if (d->readback != NULL)
 		ID3D12Resource_Release(d->readback);
+	for (i = 0; i < PD3D12_READS_MAX; i++)
+	{
+		read_unmap(&d->reads[i]);
+		if (d->reads[i].buffer != NULL)
+			ID3D12Resource_Release(d->reads[i].buffer);
+	}
 	if (d->spec != NULL)
 		ID3D12Resource_Release(d->spec);
 	heap_close(&d->srv);

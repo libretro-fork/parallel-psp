@@ -1183,6 +1183,42 @@ static pd3d12_texture_t *target_depth(const pd3d12_t *d)
 	return d->target_backbuffer ? d->bb_depth : d->target_depth;
 }
 
+/* Nothing tells when guest memory is looked at there, so no read can be put off. */
+int pd3d12_read_start(pd3d12_t *d, pd3d12_texture_t *t, unsigned x, unsigned y, unsigned w, unsigned h)
+{
+	(void)d;
+	(void)t;
+	(void)x;
+	(void)y;
+	(void)w;
+	(void)h;
+	return 0;
+}
+
+bool pd3d12_read_done(pd3d12_t *d, int read)
+{
+	(void)d;
+	(void)read;
+	return true;
+}
+
+const void *pd3d12_read_lend(pd3d12_t *d, int read, unsigned *pitch, unsigned *w, unsigned *h, bool *sent)
+{
+	(void)d;
+	(void)read;
+	(void)pitch;
+	(void)w;
+	(void)h;
+	(void)sent;
+	return NULL;
+}
+
+void pd3d12_read_end(pd3d12_t *d, int read)
+{
+	(void)d;
+	(void)read;
+}
+
 const void *pd3d12_texture_read_lend(pd3d12_t *d, pd3d12_texture_t *t, unsigned plane, unsigned x, unsigned y,
 		unsigned w, unsigned h, unsigned *pitch, unsigned *texel_bytes)
 {

@@ -333,6 +333,17 @@ typedef struct vkr_readback
 	u64 created;
 } vkr_readback_t;
 
+/* One that nothing has waited for yet */
+typedef struct vkr_read
+{
+	vkr_readback_t to;
+	u64 id;                             /* of the frame it was asked for in */
+	int frame;
+	u32 syncs;
+	bool used;
+	bool given_up;
+} vkr_read_t;
+
 typedef struct vkr_callback
 {
 	/* On the render thread, both */
@@ -482,6 +493,9 @@ struct vk_render_manager
 	vkr_variant_t **queued;
 	vk_barriers_t barriers;             /* for the end of the init commands */
 	vkr_readback_t sync_readback;
+	vkr_read_t reads[DRAW_READS_MAX];
+	u32 syncs;                          /* how often it waited for all there was */
+	bool recording;                     /* of a frame that isn't submitted */
 	InvalidationCallback invalidated;
 	void *invalidated_user;
 	vkr_command_t lost;                 /* where a command goes without memory for it, or a step */
@@ -556,6 +570,11 @@ void vkr_blit_framebuffer(vk_render_manager_t *m, vkr_framebuffer_t *src, const 
 /* False if there are no pixels yet, or it failed */
 bool vkr_read_framebuffer(vk_render_manager_t *m, vkr_framebuffer_t *src, VkImageAspectFlags aspects, const VkRect2D *rect, DataFormat format,
 	u8 *pixels, int stride, DrawReadback mode, const char *tag);
+/* Color, without a wait. 0 if it can't */
+int vkr_start_read(vk_render_manager_t *m, vkr_framebuffer_t *src, const VkRect2D *rect, const char *tag);
+bool vkr_read_done(vk_render_manager_t *m, int read);
+/* pixels may be NULL. interrupted is set if that ended the step. */
+bool vkr_finish_read(vk_render_manager_t *m, int read, DataFormat format, u8 *pixels, int stride, bool *interrupted);
 /* All of a texture that shaders can read, with a wait */
 void vkr_read_texture(vk_render_manager_t *m, const VulkanTexture *t, DataFormat format, u8 *pixels, int stride, const char *tag);
 void vkr_add_callback(vk_render_manager_t *m, const vkr_callback_t *callback, const char *tag);

@@ -1719,7 +1719,7 @@ static void exec_tex_flush(gpu_common_t *g, u32 op, u32 diff)
 
 bool gpu_hw_memory_copy(gpu_common_t *g, u32 dest, u32 src, int size, int flags)
 {
-	if (size > 0 && (HasVideoMemory(src, size) || HasVideoMemory(dest, size)))
+	if (size > 0 && (fbm_has_video(src, size) || fbm_has_video(dest, size)))
 	{
 		ResolveVideoMemory(src, size);
 		ResolveVideoMemory(dest, size);
@@ -1743,10 +1743,11 @@ bool gpu_hw_memory_copy(gpu_common_t *g, u32 dest, u32 src, int size, int flags)
 	/* Track stray copies of a framebuffer in RAM. MotoGP does this. */
 	if (fbm_may_intersect(g->framebuffers, src) || fbm_may_intersect(g->framebuffers, dest))
 	{
-		fbm_memory_copy(g->framebuffers, src, dest, size, flags, gstate_c.skipDrawReason);
+		const bool copied = fbm_memory_copy(g->framebuffers, src, dest, size, flags, gstate_c.skipDrawReason);
+
 		/* We use matching values in PerformReadbackToMemory/PerformWriteColorFromMemory.
 		 * Since they're identical we don't need to copy. */
-		if (dest != src && IsValidRange(dest, size) && IsValidRange(src, size))
+		if (!copied && dest != src && IsValidRange(dest, size) && IsValidRange(src, size))
 			memcpy(GetPointerWriteUnchecked(dest), GetPointerUnchecked(src), size);
 		gpu_hw_invalidate(g, dest, size, GPU_INVALIDATE_HINT);
 		return true;

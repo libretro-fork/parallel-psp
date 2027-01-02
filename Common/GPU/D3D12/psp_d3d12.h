@@ -155,6 +155,15 @@ bool pd3d12_texture_read(pd3d12_t *d, pd3d12_texture_t *t, unsigned plane, unsig
 const void *pd3d12_texture_read_lend(pd3d12_t *d, pd3d12_texture_t *t, unsigned plane, unsigned x, unsigned y,
 		unsigned w, unsigned h, unsigned *pitch, unsigned *texel_bytes);
 
+/* A read of colour that the queue gets to in its turn. 0 if there is none. */
+#define PD3D12_READS_MAX 16
+int pd3d12_read_start(pd3d12_t *d, pd3d12_texture_t *t, unsigned x, unsigned y, unsigned w, unsigned h);
+/* Whether its rows are there */
+bool pd3d12_read_done(pd3d12_t *d, int read);
+/* The rows, with a wait if they aren't there, until pd3d12_read_end(). *sent is set if what was recorded had to be sent. */
+const void *pd3d12_read_lend(pd3d12_t *d, int read, unsigned *pitch, unsigned *w, unsigned *h, bool *sent);
+void pd3d12_read_end(pd3d12_t *d, int read);
+
 /* ---- Buffers ---- */
 
 #define PD3D12_BUF_DYNAMIC 1 /* rewritten often: kept in memory and sent with the frames that use it */

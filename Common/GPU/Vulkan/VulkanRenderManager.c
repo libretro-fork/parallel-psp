@@ -416,6 +416,8 @@ void vkr_free(vk_render_manager_t *m)
 	for (i = 0; i < ARRAY_SIZE(m->frames); i++)
 		free_frame(m, &m->frames[i]);
 	free_readback(vulkan, &m->sync_readback);
+	for (i = 0; i < ARRAY_SIZE(m->reads); i++)
+		free_readback(vulkan, &m->reads[i].to);
 	vkDestroyFence(vulkan->device, m->sync_fence, NULL);
 	vk_barriers_free(&m->barriers);
 	vk_barriers_free(&m->runner.barriers);
@@ -638,6 +640,7 @@ void vkr_begin_frame(vk_render_manager_t *m)
 	vkResetFences(vulkan->device, 1, &f->fence);
 	vkr_reset_descriptors(m, vulkan->frame);
 	f->id = m->ids++;
+	m->recording = true;
 	m->inside_frame = true;
 	vulkan_begin_frame(vulkan);
 }
@@ -718,6 +721,7 @@ void vkr_finish(vk_render_manager_t *m)
 		if (m->steps[i]->type == VKR_STEP_RENDER)
 			clean_commands(m->steps[i]);
 	flush_barriers(m);
+	m->recording = false;
 	do_task(m, new_task(m, VKR_TASK_SUBMIT));
 }
 
@@ -746,6 +750,7 @@ static void sync_now(vk_render_manager_t *m)
 	retro_atomic_store_relaxed_int(&m->syncing, 1);
 	do_task(m, task);
 	parking_wait_for_zero(&m->syncing);
+	m->syncs++;
 }
 
 /* ---- Steps ---- */
@@ -1190,6 +1195,104 @@ bool vkr_read_framebuffer(vk_render_manager_t *m, vkr_framebuffer_t *src, VkImag
 	else if (r->created == m->frames[m->vulkan->frame].id)
 		return false;
 	return copy_pixels(m, r, rect->extent.width, rect->extent.height, readback_format(src, aspects), format, stride, pixels);
+}
+
+/* Whether the GPU has written it */
+static bool is_written(vk_render_manager_t *m, const vkr_read_t *r)
+{
+	vkr_frame_t *f = &m->frames[r->frame];
+
+	/* A frame that began anew had waited for the last one in its place. */
+	if (r->syncs != m->syncs || f->id != r->id)
+		return true;
+	return !retro_atomic_load_acquire_int(&f->busy) && vkGetFenceStatus(m->vulkan->device, f->fence) == VK_SUCCESS;
+}
+
+static vkr_read_t *unused_read(vk_render_manager_t *m, VkDeviceSize size)
+{
+	vkr_read_t *best = NULL;
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(m->reads); i++)
+	{
+		vkr_read_t *r = &m->reads[i];
+
+		if (r->used && r->given_up && is_written(m, r))
+			r->used = false;
+		if (r->used)
+			continue;
+		if (r->to.size >= size)
+			return r;
+		if (!best)
+			best = r;
+	}
+	return best;
+}
+
+int vkr_start_read(vk_render_manager_t *m, vkr_framebuffer_t *src, const VkRect2D *rect, const char *tag)
+{
+	/* At least all of a screen, so that few are made again for a bigger one */
+	const VkDeviceSize size = MAX(sizeof(u32) * (VkDeviceSize)rect->extent.width * rect->extent.height, 512 * 272 * 4);
+	vkr_step_t *step;
+	vkr_read_t *r;
+
+	if (!m->recording)
+		return 0;
+	r = unused_read(m, size);
+	if (!r || !readback_reserve(m, &r->to, size))
+		return 0;
+	step = last_render(m, src);
+	if (step)
+		step->u.render.reads++;
+	end_step(m);
+	step = new_step(m, VKR_STEP_READBACK, tag);
+	if (!step)
+		return 0;
+	step->u.readback.src = src;
+	step->u.readback.rect = *rect;
+	step->u.readback.aspects = VK_IMAGE_ASPECT_COLOR_BIT;
+	step->u.readback.to = &r->to;
+	add_read(step, src);
+	r->to.rect = *rect;
+	r->frame = m->vulkan->frame;
+	r->id = m->frames[r->frame].id;
+	r->syncs = m->syncs;
+	r->used = true;
+	r->given_up = false;
+	return (int)(r - m->reads) + 1;
+}
+
+bool vkr_read_done(vk_render_manager_t *m, int read)
+{
+	return is_written(m, &m->reads[read - 1]);
+}
+
+bool vkr_finish_read(vk_render_manager_t *m, int read, DataFormat format, u8 *pixels, int stride, bool *interrupted)
+{
+	vkr_read_t *r = &m->reads[read - 1];
+	vkr_frame_t *f = &m->frames[r->frame];
+
+	if (!pixels)
+	{
+		r->given_up = true;
+		return true;
+	}
+	if (!is_written(m, r))
+	{
+		if (m->recording && r->frame == m->vulkan->frame)
+		{
+			*interrupted = true;
+			end_step(m);
+			sync_now(m);
+		}
+		else
+		{
+			parking_wait_for_zero(&f->busy);
+			vkWaitForFences(m->vulkan->device, 1, &f->fence, VK_TRUE, ~(uint64_t)0);
+		}
+	}
+	r->used = false;
+	return copy_pixels(m, &r->to, r->to.rect.extent.width, r->to.rect.extent.height, DATA_FORMAT_R8G8B8A8_UNORM, format, stride, pixels);
 }
 
 void vkr_read_texture(vk_render_manager_t *m, const VulkanTexture *t, DataFormat format, u8 *pixels, int stride, const char *tag)

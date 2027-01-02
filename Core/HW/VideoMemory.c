@@ -230,11 +230,16 @@ void video_memory_forget_all(video_memory_t *m)
 
 bool video_memory_contains(const video_memory_t *m, u32 address, u32 size)
 {
+	return video_memory_contains_but(m, address, size, NULL);
+}
+
+bool video_memory_contains_but(const video_memory_t *m, u32 address, u32 size, video_memory_fill_t fill)
+{
 	int i;
 
 	address = video_memory_canonical(address);
 	for (i = 0; i < m->count; i++)
-		if (overlaps_entry(address, size, &m->entries[i]))
+		if (m->entries[i].fill != fill && overlaps_entry(address, size, &m->entries[i]))
 			return true;
 	return false;
 }

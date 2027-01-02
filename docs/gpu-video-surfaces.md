@@ -36,6 +36,20 @@ lossless rather than a reverse conversion from RGB. ME allocations resolve throu
 ME pointer access; ordinary guest RAM uses the protected-page owner mechanism.
 Native-size framebuffers contain visible pixels only, leaving row padding in RAM.
 
+## Framebuffers that the game reads back
+
+On Vulkan and Direct3D 12 the same mechanism holds what is read back of a
+framebuffer: its first frame, and what a game copies out of it
+(`start_read()` in `GPU/Common/FramebufferManagerCommon.c`). The GPU copies the
+pixels in its turn (`draw_start_read()`), and the range in video memory and the
+one the game copied it on to stay protected until that is done. Each frame
+begins by writing what has arrived. Only a game that looks earlier waits. One
+that always looks within the same frame is read with a wait at once, as
+protecting the pages would only add to it; that is tried again now and then.
+
+`HasVideoMemory()` counts these too. `fbm_has_video()` doesn't, for code that
+treats decoded video differently.
+
 ## Fallback and validation
 
 Other operating systems/renderers, 16-bit output, swizzled VRAM, wrapped output

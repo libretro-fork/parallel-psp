@@ -33,6 +33,7 @@
 #include "Core/HW/VideoMemory.h"
 #include "Core/System.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
+#include "GPU/Common/TextureCacheCommon.h"
 #include "GPU/Common/temporal_upscaler.h"
 #include "GPU/GPUC.h"
 
@@ -101,6 +102,8 @@ static void flush_before_copy(framebuffer_manager_t *m);
 static void draw_active_texture(framebuffer_manager_t *m, float x, float y, float w, float h, float destW, float destH, float u0, float v0, float u1, float v1, bool linear, bool depth);
 static void blit(framebuffer_manager_t *m, VirtualFramebuffer *dst, int dstX, int dstY, VirtualFramebuffer *src, int srcX, int srcY, int w, int h, int bpp, RasterChannel channel, const char *tag);
 static int layers(void);
+static void finish_reads(framebuffer_manager_t *m, bool wait);
+static bool read_and_copy(framebuffer_manager_t *m, const fbm_copy_t *copy, VirtualFramebuffer *vfb, int x, int y, int w, int h, RasterChannel channel, const char *tag);
 
 static VirtualFramebuffer *new_vfb(void)
 {
@@ -223,6 +226,7 @@ static bool update_render_size(framebuffer_manager_t *m, int msaaLevel)
 
 void fbm_begin_frame(framebuffer_manager_t *m)
 {
+	finish_reads(m, false);
 	decimate(m);
 	m->presentation.presented = false;
 	m->currentRenderVfb = NULL;
@@ -1568,6 +1572,13 @@ void fbm_update_from_memory(framebuffer_manager_t *m, u32 addr)
 	gstate_c_dirty(DIRTY_FRAGMENTSHADER_STATE);
 }
 
+/* Before the target is bound, and the texture made */
+static void prepare_pixels(const u8 *pixels, GEBufferFormat format, int stride, int width, int height)
+{
+	if (height > 0)
+		PrepareVideoMemoryPointer(pixels, ((height - 1) * stride + width) * BufferFormatBytesPerPixel(format));
+}
+
 static void draw_pixels(framebuffer_manager_t *m, VirtualFramebuffer *vfb, int dstX, int dstY, const u8 *srcPixels, GEBufferFormat srcPixelFormat, int srcStride, int width, int height, RasterChannel channel, const char *tag)
 {
 	float v0;
@@ -1575,6 +1586,7 @@ static void draw_pixels(framebuffer_manager_t *m, VirtualFramebuffer *vfb, int d
 	bool linear;
 	DrawTexture *pixelsTex;
 
+	prepare_pixels(srcPixels, srcPixelFormat, srcStride, width, height);
 	texture_cache_forget_last(m->textureCache);
 	v0 = 0.0f;
 	v1 = 1.0f;
@@ -1968,6 +1980,7 @@ static bool draw_memory_to_output(framebuffer_manager_t *m, const u8 *srcPixels,
 	DrawTexture *pixelsTex;
 	int flags;
 
+	prepare_pixels(srcPixels, srcPixelFormat, srcStride, 480, 272);
 	texture_cache_forget_last(m->textureCache);
 
 	/* Upload exactly the displayed 480x272, so that filtering clamp at the edge of the
@@ -2498,7 +2511,7 @@ static int ClampCopyRows(u32 srcAddr, int strideInBytes, int height, const char 
 	return MIN(rows, height);
 }
 
-void fbm_memory_copy(framebuffer_manager_t *m, u32 src, u32 dst, int size, int flags, u32 skipDrawReason)
+bool fbm_memory_copy(framebuffer_manager_t *m, u32 src, u32 dst, int size, int flags, u32 skipDrawReason)
 {
 	VirtualFramebuffer *dstBuffer;
 	VirtualFramebuffer *srcBuffer;
@@ -2516,7 +2529,7 @@ void fbm_memory_copy(framebuffer_manager_t *m, u32 src, u32 dst, int size, int f
 	size_t i;
 
 	if (size == 0)
-		return;
+		return false;
 
 	dst &= 0x3FFFFFFF;
 	src &= 0x3FFFFFFF;
@@ -2675,7 +2688,7 @@ void fbm_memory_copy(framebuffer_manager_t *m, u32 src, u32 dst, int size, int f
 	{
 		/* If we're copying into a recently used display buf, it's probably destined for the screen. */
 		if (channel == RASTER_DEPTH || srcBuffer || (dstBuffer != m->displayFramebuf && dstBuffer != m->prevDisplayFramebuf))
-			return;
+			return false;
 	}
 
 	if (!dstBuffer && srcBuffer && channel != RASTER_DEPTH)
@@ -2713,7 +2726,7 @@ void fbm_memory_copy(framebuffer_manager_t *m, u32 src, u32 dst, int size, int f
 			vfb_color_updated(dstBuffer, skipDrawReason);
 			fbm_rebind(m, "RebindFramebuffer - Inter-buffer memcpy");
 		}
-		return;
+		return false;
 	}
 	else if (dstBuffer)
 	{
@@ -2742,7 +2755,7 @@ void fbm_memory_copy(framebuffer_manager_t *m, u32 src, u32 dst, int size, int f
 		vfb_color_updated(dstBuffer, skipDrawReason);
 		fbm_rebind(m, "RebindFramebuffer - Memcpy fbo upload");
 		/* This is a memcpy, let's still copy just in case. */
-		return;
+		return false;
 	}
 	else if (srcBuffer)
 	{
@@ -2754,15 +2767,25 @@ void fbm_memory_copy(framebuffer_manager_t *m, u32 src, u32 dst, int size, int f
 		}
 		else if (readback_mode() == READBACK_ALL && (!srcBuffer->memoryUpdated || channel == RASTER_DEPTH))
 		{
-			read_to_memory(m, srcBuffer, 0, srcY, srcBuffer->width, srcH, channel, DRAW_READBACK_BLOCK, "BlockTransfer");
+			fbm_copy_t copy;
+			bool copied;
+
+			copy.from        = src;
+			copy.to          = dst;
+			copy.from_stride = size;
+			copy.to_stride   = size;
+			copy.row_bytes   = size;
+			copy.rows        = 1;
+			copied = read_and_copy(m, &copy, srcBuffer, 0, srcY, srcBuffer->width, srcH, channel, "BlockTransfer");
 			gstate_c.textureSyncTimeDomain++;
 			srcBuffer->usageFlags = (srcBuffer->usageFlags | FB_USAGE_DOWNLOAD) & ~FB_USAGE_DOWNLOAD_CLEAR;
+			return copied;
 		}
-		return;
+		return false;
 	}
 	else
 	{
-		return;
+		return false;
 	}
 }
 
@@ -3207,7 +3230,7 @@ bool fbm_block_transfer_before(framebuffer_manager_t *m, u32 dstBasePtr, int dst
 	bool srcBuffer;
 	bool dstBuffer;
 
-	if (HasVideoMemory(srcBasePtr, (srcY + height) * srcStride * bpp) || HasVideoMemory(dstBasePtr, (dstY + height) * dstStride * bpp))
+	if (fbm_has_video(srcBasePtr, (srcY + height) * srcStride * bpp) || fbm_has_video(dstBasePtr, (dstY + height) * dstStride * bpp))
 	{
 		ResolveAllVideoMemory();
 		return false;
@@ -3461,6 +3484,8 @@ bool fbm_block_transfer_before(framebuffer_manager_t *m, u32 dstBasePtr, int dst
 			const int srcBpp = BufferFormatBytesPerPixel(srcRect.vfb->fb_format);
 			const float srcXFactor = (float)bpp / srcBpp;
 			const bool tooTall = srcY + srcRect.h > srcRect.vfb->bufferHeight;
+			fbm_copy_t copy;
+			bool copied;
 
 			if (srcRect.h <= 0 || (tooTall && srcY != 0))
 			{
@@ -3470,9 +3495,20 @@ bool fbm_block_transfer_before(framebuffer_manager_t *m, u32 dstBasePtr, int dst
 			{
 				if (tooTall)
 					WARN_LOG_ONCE(btdheight, LOG_G3D, "Block transfer download %08x -> %08x dangerous, %d+%d is taller than %d", srcBasePtr, dstBasePtr, srcRect.y, srcRect.h, srcRect.vfb->bufferHeight);
-				read_to_memory(m, srcRect.vfb, (int)(srcX * srcXFactor), srcY, (int)(srcRect.w_bytes * srcXFactor), srcRect.h, RASTER_COLOR, DRAW_READBACK_BLOCK, "BlockTransferRect");
+				copy.from        = srcBasePtr + (srcY * srcStride + srcX) * bpp;
+				copy.to          = dstBasePtr + (dstY * dstStride + dstX) * bpp;
+				copy.from_stride = srcStride * bpp;
+				copy.to_stride   = dstStride * bpp;
+				copy.row_bytes   = width * bpp;
+				copy.rows        = height;
+				copied = read_and_copy(m, &copy, srcRect.vfb, (int)(srcX * srcXFactor), srcY, (int)(srcRect.w_bytes * srcXFactor), srcRect.h, RASTER_COLOR, "BlockTransferRect");
 				gstate_c.textureSyncTimeDomain++;
 				srcRect.vfb->usageFlags = (srcRect.vfb->usageFlags | FB_USAGE_DOWNLOAD) & ~FB_USAGE_DOWNLOAD_CLEAR;
+				if (copied)
+				{
+					texture_cache_invalidate(m->textureCache, copy.to, height * dstStride * bpp, GPU_INVALIDATE_HINT);
+					return true;
+				}
 			}
 		}
 		return false; /* Let the bit copy happen */
@@ -3604,6 +3640,7 @@ void fbm_render_resized(framebuffer_manager_t *m, int msaaLevel)
 
 	if (m->draw && update_render_size(m, msaaLevel))
 	{
+		finish_reads(m, true);
 		draw_stop_threads(m->draw);
 		fbm_destroy_all(m);
 		draw_start_threads(m->draw);
@@ -3614,6 +3651,7 @@ void fbm_destroy_all(framebuffer_manager_t *m)
 {
 	size_t i;
 
+	finish_reads(m, true);
 	m->currentFramebufferCopy = NULL;
 	m->currentRenderVfb = NULL;
 	m->displayFramebuf = NULL;
@@ -3709,6 +3747,161 @@ static DataFormat memory_format(GEBufferFormat format)
 	}
 }
 
+/* Of one frame, and then it is tried again after so many that were read with a wait */
+#define EAGER_MIN 4
+#define EAGER_MAX 64
+
+static u8 *eager(framebuffer_manager_t *m, u32 address)
+{
+	return &m->eager[(address >> 14) % ARRAY_SIZE(m->eager)];
+}
+
+static bool fill_read(void *owner)
+{
+	fbm_read_t *r = (fbm_read_t *)owner;
+	framebuffer_manager_t *m = r->m;
+	bool interrupted;
+	u8 *times;
+	u32 i;
+
+	if (!r->read)
+		return true;
+	if (!draw_read_done(m->draw, r->read))
+		gpuStats.perFrame.numBlockingReadbacks++;
+	if (!draw_finish_read(m->draw, r->read, r->format, GetPointerWriteUnchecked(r->address), r->stride, &interrupted))
+		ERROR_LOG(LOG_FrameBuf, "Reading back %08x failed", r->address);
+	times  = eager(m, r->address);
+	*times = interrupted ? *times + 1 : 0;
+	r->read = 0;
+	for (i = 0; i < r->copy.rows; i++)
+		memcpy(GetPointerWriteUnchecked(r->copy.to + i * r->copy.to_stride), GetPointerUnchecked(r->copy.from + i * r->copy.from_stride), r->copy.row_bytes);
+	if (interrupted)
+	{
+		draw_invalidate(m->draw);
+		texture_cache_forget_last(m->textureCache);
+		fbm_rebind(m, "Framebuffer CPU access");
+		gstate_c_dirty(DIRTY_ALL_RENDER_STATE);
+	}
+	return true;
+}
+
+static void finish_read(fbm_read_t *r)
+{
+	bool interrupted;
+
+	ResolveVideoMemoryOwner(r);
+	if (!r->read)
+		return;
+	/* It was forgotten, with the memory. */
+	draw_finish_read(r->m->draw, r->read, r->format, NULL, 0, &interrupted);
+	r->read = 0;
+}
+
+static void finish_reads(framebuffer_manager_t *m, bool wait)
+{
+	int i;
+
+	for (i = 0; i < FBM_READS; i++)
+		if (m->reads[i].read && (wait || draw_read_done(m->draw, m->reads[i].read)))
+			finish_read(&m->reads[i]);
+}
+
+bool fbm_has_video(u32 address, u32 size)
+{
+	return HasVideoMemoryBut(address, size, fill_read);
+}
+
+/* In one piece where the pages can be protected, which the mirrors of video memory aren't */
+static bool can_wait_for(u32 address, u32 size)
+{
+	return (IsRAMAddress(address) && IsValidRange(address, size))
+		|| (IsVRAMAddress(address) && (uint64_t)video_memory_canonical(address) + size <= 0x04200000);
+}
+
+static u32 rows_bytes(u32 rows, u32 stride, u32 row_bytes)
+{
+	return (rows - 1) * stride + row_bytes;
+}
+
+/* read_to_memory(), and a copy of that once the pixels are there. False if the copy is still to be made. */
+static bool read_and_copy(framebuffer_manager_t *m, const fbm_copy_t *copy, VirtualFramebuffer *vfb, int x, int y, int w, int h, RasterChannel channel, const char *tag)
+{
+	const u32 from       = video_memory_canonical(copy->from);
+	const u32 to         = video_memory_canonical(copy->to);
+	const u32 from_bytes = rows_bytes(copy->rows, copy->from_stride, copy->row_bytes);
+	const u32 to_bytes   = rows_bytes(copy->rows, copy->to_stride, copy->row_bytes);
+	bool taken;
+
+	if (copy->rows && can_wait_for(copy->from, from_bytes) && can_wait_for(copy->to, to_bytes)
+			&& (from >= to + to_bytes || to >= from + from_bytes))
+		m->copy = *copy;
+	taken = m->copy.rows != 0;
+	read_to_memory(m, vfb, x, y, w, h, channel, DRAW_READBACK_BLOCK, tag);
+	/* It is gone if something took it. */
+	taken = taken && !m->copy.rows;
+	memset(&m->copy, 0, sizeof(m->copy));
+	return taken;
+}
+
+static bool start_read(framebuffer_manager_t *m, DrawFramebuffer *fbo, int x, int y, int w, int h, u32 address, int stride, DataFormat format, const char *tag)
+{
+	const u32 bytes = ((h - 1) * stride + w) * (u32)DataFormatSizeInBytes(format);
+	fbm_read_t *r = NULL;
+	u32 from, from_bytes;
+	u8 *times;
+	int i;
+
+	if (!can_wait_for(address, bytes) || !CanDeferVideoMemory())
+		return false;
+	times = eager(m, address);
+	if (*times >= EAGER_MIN)
+	{
+		*times = *times < EAGER_MAX ? *times + 1 : EAGER_MIN - 1;
+		return false;
+	}
+	for (i = 0; i < FBM_READS; i++)
+	{
+		fbm_read_t *old = &m->reads[i];
+
+		/* Nothing has looked at the last one of the same pixels. */
+		if (old->read && !memcmp(&old->copy, &m->copy, sizeof(old->copy)) && old->address == address && old->width == w && old->height == h && old->stride == stride && old->format == format)
+		{
+			DiscardVideoMemoryOwner(old);
+			finish_read(old);
+		}
+		if (!old->read && !r)
+			r = old;
+	}
+	if (!r)
+	{
+		r           = &m->reads[m->nextRead];
+		m->nextRead = (m->nextRead + 1) % FBM_READS;
+	}
+	finish_read(r);
+	r->read = draw_start_read(m->draw, fbo, x, y, w, h, tag);
+	if (!r->read)
+		return false;
+	r->m       = m;
+	r->address = address;
+	r->width   = w;
+	r->height  = h;
+	r->stride  = stride;
+	r->format  = format;
+	r->copy    = m->copy;
+	memset(&m->copy, 0, sizeof(m->copy));
+	from       = video_memory_canonical(r->copy.from) - video_memory_canonical(address);
+	from_bytes = r->copy.rows ? rows_bytes(r->copy.rows, r->copy.from_stride, r->copy.row_bytes) : 0;
+	if (!TrackVideoMemory(address, bytes, r, fill_read)
+			|| (from_bytes && ((uint64_t)from + from_bytes > bytes && !TrackVideoMemory(r->copy.from, from_bytes, r, fill_read)))
+			|| (from_bytes && !TrackVideoMemory(r->copy.to, rows_bytes(r->copy.rows, r->copy.to_stride, r->copy.row_bytes), r, fill_read)))
+	{
+		/* Not all of it could be protected. */
+		ResolveVideoMemoryOwner(r);
+		fill_read(r);
+	}
+	return true;
+}
+
 /* This reads a channel of a framebuffer into emulated PSP VRAM, taking care of scaling down as needed.
  *
  * Color conversion is currently done on CPU but should theoretically be done on GPU.
@@ -3764,6 +3957,13 @@ static void read_back(framebuffer_manager_t *m, VirtualFramebuffer *vfb, int x, 
 		return;
 	}
 
+	if (mode == DRAW_READBACK_BLOCK && channel == RASTER_COLOR
+			&& start_read(m, vfb->fbo, x, y, w, h, fb_address + dstByteOffset, stride, destFormat, tag))
+	{
+		gpuStats.perFrame.numReadbacks++;
+		return;
+	}
+	PrepareVideoMemoryAccess(fb_address + dstByteOffset, dstSize);
 	destPtr = GetPointerWriteUnchecked(fb_address + dstByteOffset);
 
 	/* We always need to convert from the framebuffer native format.

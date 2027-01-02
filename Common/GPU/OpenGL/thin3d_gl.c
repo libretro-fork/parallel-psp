@@ -874,7 +874,8 @@ static const draw_ops_t ops = {
 	bind_framebuffer_texture, bind_texture, bind_native_texture, bind_sampler, bind_pipeline, set_uniforms, set_scissor,
 	set_viewport, set_stencil, draw_vertices_now, clear, begin_frame, end_frame, present, invalidate,
 	set_invalidation_callback, native_object, handle_event,
-	NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+	NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+	NULL, NULL, NULL
 };
 
 /* ---- What the driver can do ---- */

@@ -1327,6 +1327,9 @@ static const draw_ops_t ops =
 	NULL,
 	NULL,
 	NULL,
+	NULL,
+	NULL,
+	NULL,
 	NULL
 };
 

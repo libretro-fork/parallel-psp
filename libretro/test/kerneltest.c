@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <rthreads/rthreads.h>
+
 #include "Common/Data/Collections/Pool.h"
 #include "Core/Core.h"
 #include "Core/CoreTimingC.h"
@@ -97,7 +99,16 @@ u32 g_MemorySize = 0x02000000;
 u32 g_UserPartitionSize;
 u32 g_ppgeAtlasFakeSize;
 retro_atomic_int_t g_videoMemoryPending;
-bool ResolveVideoMemory(u32 address, u32 size) { (void)address; (void)size; return true; }
+static uintptr_t main_thread;
+static int resolved, resolved_elsewhere;
+bool ResolveVideoMemory(u32 address, u32 size)
+{
+	(void)address;
+	(void)size;
+	resolved++;
+	resolved_elsewhere += sthread_get_current_thread_id() != main_thread;
+	return true;
+}
 bool IsRAMAddress(u32 address) { return address >= 0x08000000 && address < 0x0A000000; }
 u32 ReadOrException_U32(u32 address) { return ReadUnchecked_U32(address); }
 void WriteOrException_U32(u32 data, u32 address) { WriteUnchecked_U32(data, address); }
@@ -526,6 +537,14 @@ static void test_mixer(void)
 
 	__SasInit();
 	Register_sceSasCore();
+	/* What is on the GPU can only be taken from it here, so the other thread doesn't mix then. */
+	main_thread = sthread_get_current_thread_id();
+	retro_atomic_store_release_int(&g_videoMemoryPending, 1);
+	resolved = 0;
+	call_mixer("__sceSasCore", out, 0, 0, 0, 0);
+	__SasWaitForMix();
+	CHECK(resolved > 0 && !resolved_elsewhere);
+	retro_atomic_store_release_int(&g_videoMemoryPending, 0);
 	CHECK(call_mixer("__sceSasInit", 256, 32, 0, 44100, 0) == 0);
 
 	/* The raw mode writes four channels, and none of it past the memory. */

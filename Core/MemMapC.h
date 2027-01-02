@@ -120,6 +120,15 @@ static INLINE bool IsPPGEAtlasFakeAddress(u32 addr, u32 *offset) {
 	return false;
 }
 
+/* Whether some of it is still on the GPU. Only the emulation thread can fill that. */
+static INLINE bool IsVideoMemoryPending(void) {
+#if PPSSPP_VIDEO_MEMORY_FAULTS
+	return retro_atomic_load_acquire_int(&g_videoMemoryPending) != 0;
+#else
+	return false;
+#endif
+}
+
 /* Native accesses must make GPU side effects visible to the compiler too.
  * Generated JIT accesses use the protected memory mappings instead. */
 static INLINE void PrepareVideoMemoryAccess(u32 address, u32 size) {

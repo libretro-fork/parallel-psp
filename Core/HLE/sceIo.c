@@ -1141,6 +1141,8 @@ static bool io_read(int *result, int id, u32 data_addr, int size, int *us)
 	{
 		data  = GetPointerWriteUnchecked(data_addr);
 		valid = ClampValidSizeAt(data_addr, size);
+		/* The host doesn't read into pages that are protected, nor do the workers fill them. */
+		PrepareVideoMemoryAccess(data_addr, valid);
 		if (f->npdrm)
 			*result = (int)npdrm_read(f, data, valid);
 		else if (__KernelIsDispatchEnabled() && size > 0 && can_defer(f->handle))
@@ -1238,6 +1240,7 @@ static bool io_write(int *result, int id, u32 data_addr, int size, int *us)
 	FileNode *f;
 	u32 error;
 
+	PrepareVideoMemoryAccess(data_addr, valid);
 	/* Low estimate. */
 	*us = size / 100;
 	if (*us < 100)

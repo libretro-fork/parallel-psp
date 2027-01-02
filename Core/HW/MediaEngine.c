@@ -32,6 +32,7 @@
 #include "Common/Data/Collections/Pool.h"
 #include "Common/LogC.h"
 #include "Core/HLE/sceMpeg.h"
+#include "Core/HLE/sceSas.h"
 #include "Core/HLE/sceMpegbase.h"
 #include "Core/HW/AudioDecoder.h"
 #include "Core/HW/AvcDecoder.h"
@@ -1124,6 +1125,9 @@ static void write_rect(media_engine_t *e, u32 address, int stride, int pixel_mod
 
 void media_engine_write(media_engine_t *e, u32 address, int stride, int pixel_mode)
 {
+	/* A mix may be using what is on the same pages, which are about to be protected. */
+	if (e->gpu_frame)
+		__SasWaitForMix();
 	if (e->gpu_frame && pixel_mode == GE_CMODE_32BIT_ABGR8888
 			&& gpu_video_write(e->gpu_frame, address, stride, e->width, e->height))
 		return;

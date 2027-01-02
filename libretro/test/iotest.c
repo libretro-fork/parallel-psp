@@ -79,7 +79,17 @@ u32 g_MemorySize = 0x02000000;
 u32 g_UserPartitionSize;
 u32 g_ppgeAtlasFakeSize;
 retro_atomic_int_t g_videoMemoryPending;
-bool ResolveVideoMemory(u32 address, u32 size) { (void)address; (void)size; return true; }
+/* The last that was asked for, as if it were on the GPU */
+static u32 video_address, video_size;
+bool ResolveVideoMemory(u32 address, u32 size)
+{
+	if (size > video_size)
+	{
+		video_address = address;
+		video_size    = size;
+	}
+	return true;
+}
 const u8 *GetPointerOrException(u32 address) { return IsValidAddress(address) ? GetPointerUnchecked(address) : NULL; }
 void WriteOrException_U32(u32 data, u32 address) { WriteUnchecked_U32(data, address); }
 void Core_MemoryException(u32 address, u32 size, u32 pc, int type, const char *info) { (void)address; (void)size; (void)pc; (void)type; (void)info; }
@@ -367,6 +377,27 @@ static void test_files(void)
 	CHECK(READ(fd, OUT, 3000) == 3000);
 	CALL1("sceIoClose", fd);
 	timing = IOTIMING_FAST;
+}
+
+/* All of what is read or written is taken from the GPU first, not only its first byte: the host and the
+ * threads that decompress can't do that. */
+static void test_video_memory(void)
+{
+	int fd;
+
+	memset(GetPointerWriteUnchecked(DATA), 7, 20000);
+	retro_atomic_store_release_int(&g_videoMemoryPending, 1);
+	fd = OPEN("ms0:/video.bin", WR | CREAT);
+	video_size = 0;
+	CHECK(WRITE(fd, DATA, 20000) == 20000);
+	CHECK(video_address == DATA && video_size == 20000);
+	CALL1("sceIoClose", fd);
+	fd = OPEN("ms0:/video.bin", RD);
+	video_size = 0;
+	CHECK(READ(fd, OUT, 20000) == 20000);
+	CHECK(video_address == OUT && video_size == 20000);
+	CALL1("sceIoClose", fd);
+	retro_atomic_store_release_int(&g_videoMemoryPending, 0);
 }
 
 static void test_bad_pointers(void)
@@ -661,6 +692,7 @@ int main(int argc, char **argv)
 	__IoInit();
 
 	test_files();
+	test_video_memory();
 	test_bad_pointers();
 	test_dirs();
 	test_output();

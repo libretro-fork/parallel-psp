@@ -47,6 +47,7 @@
 #include "Core/HLE/sceKernelInterrupt.h"
 #include "Core/HLE/sceSas.h"
 #include "Core/HW/SasAudio.h"
+#include "Core/MemMapC.h"
 
 /* TODO - allow more than one, associating each with one Core pointer (passed in to all the functions)
  * No known games use more than one instance of Sas though. */
@@ -267,7 +268,7 @@ static u32 run_mixer(u32 outAddr, u32 inAddr, int leftVol, int rightVol)
 	 * voices, and an estimate taken alongside would depend on how far it had got. */
 	__SasWaitForMix();
 	usec = sas_estimate_mix_us(&sas);
-	if (sas_thread)
+	if (sas_thread && !IsVideoMemoryPending())
 	{
 		/* No other thread queues, and the last mix is done: the params are free to write. */
 		mix_params = m;

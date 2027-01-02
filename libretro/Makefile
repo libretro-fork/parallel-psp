@@ -713,7 +713,7 @@ test/audiotest: test/audiotest.c test/statestub.h ../Common/Data/Collections/Poo
 
 # Games on the network, against this machine.
 test/nettest: test/nettest.c ../Common/Data/Collections/Pool.c ../Core/HLE/sceNetInet.c ../Core/HLE/sceHttp.c ../Core/HLE/sceNetResolver.c \
-	../Core/HLE/sceNet.c ../Core/HLE/sceNp.c ../Core/HLE/InfraDNS.c ../Core/HLE/GameMode.c ../Core/HLE/AdhocServer.c ../Core/HLE/proAdhoc.c ../ext/aemu_postoffice_client/postoffice.c ../Core/HLE/NetAdhocCommon.c ../Common/Data/Format/JsonRead.c ../Core/HLE/NetInetConstants.c ../Core/HLE/NetWaits.c ../Core/Util/BlockAllocator.c \
+	../Core/HLE/sceNet.c ../Core/HLE/sceNp.c ../Core/HLE/InfraDNS.c ../Core/HLE/GameMode.c ../Core/HLE/AdhocServer.c ../Core/HLE/AdhocSockets.c ../Core/HLE/adhoc_link.c ../Core/HLE/proAdhoc.c ../ext/aemu_postoffice_client/postoffice.c ../Core/HLE/NetAdhocCommon.c ../Common/Data/Format/JsonRead.c ../Core/HLE/NetInetConstants.c ../Core/HLE/NetWaits.c ../Core/Util/BlockAllocator.c \
 	../Common/Net/WebRequest.c ../Common/Net/NetWait.c ../Common/Net/Resolve.c \
 	$(filter-out %/glsym_gl.c %/glsym_es2.c %/rglgen.c %/vulkan_symbol_wrapper.c,$(filter $(LIBRETROCOMMONDIR)/%.c,$(SOURCES_C)))
 	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lpthread -lm $(if $(filter win%,$(platform)),-lws2_32,-ldl)

@@ -24,6 +24,7 @@
 #include "Core/ConfigC.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/AdhocServer.h"
+#include "Core/HLE/AdhocSockets.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/GameMode.h"
 #include "Core/HLE/HLEC.h"
@@ -49,6 +50,7 @@
 #include "Core/Util/BlockAllocator.h"
 #include "Core/Core.h"
 #include "Core/Instance.h"
+#include "libretro/libretro_link.h"
 #include "ext/aemu_postoffice_client/postoffice_client.h"
 
 #define DATA    0x08900000
@@ -121,7 +123,8 @@ void __RtcTimeOfDay(PSPTimeval *tv) { tv->tv_sec = 1766700000; tv->tv_usec = 123
 u8 *g_memBase;
 u32 g_MemorySize = 0x02000000;
 retro_atomic_int_t g_videoMemoryPending;
-bool ResolveVideoMemory(u32 address, u32 size) { (void)address; (void)size; return true; }
+static u32 taken_at, taken;
+bool ResolveVideoMemory(u32 address, u32 size) { taken_at = address; taken = size; return true; }
 u8 *GetPointerWriteRangeOrException(u32 address, u32 size) { return IsValidRange(address, size) ? GetPointerWriteUnchecked(address) : NULL; }
 
 const u8 *GetPointerRangeOrException(u32 address, u32 size) { return IsValidRange(address, size) ? GetPointerUnchecked(address) : NULL; }
@@ -199,27 +202,23 @@ retro_atomic_int_t coreState;
 bool netAdhocInited;
 bool netAdhocctlInited;
 bool netAdhocGameModeEntered;
-bool serverHasRelay;
-bool adhocOverLink;
 static u32 handler_flag;
 static int handler_calls;
 void __UpdateAdhocctlHandlers(u32 flag, u32 error) { (void)error; handler_flag = flag; handler_calls++; }
-void PdpDelete(void *pdp) { pdp_delete(pdp); }
-void PtpListenClose(void *listener) { ptp_listen_close(listener); }
-void PtpClose(void *ptp) { ptp_close(ptp); }
 bool __IsInInterrupt(void) { return false; }
-int adhoclink_next_event(struct adhoclink_event *news) { (void)news; return 0; }
-int adhoclink_ptp_connected(void *ptp) { (void)ptp; return 0; }
-void adhoclink_ptp_close(void *ptp) { (void)ptp; }
-void adhoclink_login(const uint8_t *product) { (void)product; }
-void adhoclink_join(const uint8_t *group) { (void)group; }
-void adhoclink_leave(void) {}
-void adhoclink_scan(void) {}
-void adhoclink_frame(void) {}
 
 static const char *asset;
 static const char *user = "Tester";
 static int messages;
+/* No link cable */
+int psplink_has_bus(void) { return 0; }
+int psplink_send(const uint8_t *dst, unsigned kind, const void *body, size_t len) { (void)dst; (void)kind; (void)body; (void)len; return 0; }
+int psplink_room(size_t len) { (void)len; return 0; }
+int psplink_next(struct psplink_msg *msg) { (void)msg; return 0; }
+unsigned psplink_stations(struct psplink_station *out, unsigned max) { (void)out; (void)max; return 0; }
+int psplink_present(const uint8_t *mac) { (void)mac; return 0; }
+const uint8_t *psplink_own_mac(void) { static const uint8_t mac[6]; return mac; }
+int config_adhoc_port_offset(void) { return 0; }
 bool config_wlan_enabled(void) { return true; }
 const char *config_version(void) { return "test"; }
 void psp_disc_id(char *out, size_t size) { strlcpy(out, "ULUS00002", size); }
@@ -1506,6 +1505,51 @@ static void test_relay_streams(void)
 	closesocket((SOCKET)s);
 }
 
+/* All of a buffer is taken from the GPU before the host's functions get it. They would fail, and a datagram be lost. */
+static void test_adhoc_buffers(void)
+{
+	void *buffer = GetPointerWriteUnchecked(0x08A00F00);
+	AdhocSocket sock;
+	adhoc_target_t to;
+	struct sockaddr_in any;
+	socklen_t length = sizeof(any);
+	char out[16];
+	int size;
+	SOCKET other;
+
+	adhoc_sockets_init();
+	memset(&sock, 0, sizeof(sock));
+	memset(&to, 0, sizeof(to));
+	memset(&any, 0, sizeof(any));
+	any.sin_family       = AF_INET;
+	any.sin_addr.s_addr  = htonl(INADDR_LOOPBACK);
+	to.ip                = any.sin_addr.s_addr;
+	sock.type            = SOCK_PDP;
+	sock.data.pdp.id     = (int)socket(AF_INET, SOCK_DGRAM, 0);
+	adhocSockets[0]      = &sock;
+	CHECK(!bind(sock.data.pdp.id, (struct sockaddr *)&any, sizeof(any)) && socket_nonblock(sock.data.pdp.id));
+	/* One that is there: Windows tells the sender if there is none. */
+	other = socket(AF_INET, SOCK_DGRAM, 0);
+	CHECK(!bind(other, (struct sockaddr *)&any, sizeof(any)) && !getsockname(other, (struct sockaddr *)&any, &length));
+	to.port = ntohs(any.sin_port);
+	retro_atomic_store_release_int(&g_videoMemoryPending, 1);
+	taken = 0;
+	adhoc_pdp_send(1, &to, buffer, 1400);
+	CHECK(taken_at == 0x08A00F00 && taken == 1400);
+	size  = 9000;
+	taken = 0;
+	CHECK(adhoc_pdp_recv(1, NULL, NULL, buffer, &size) == ADHOC_AGAIN && taken == 9000);
+	/* Ours isn't. */
+	size  = sizeof(out);
+	taken = 0;
+	CHECK(adhoc_pdp_recv(1, NULL, NULL, out, &size) == ADHOC_AGAIN && taken == 0);
+	retro_atomic_store_release_int(&g_videoMemoryPending, 0);
+	closesocket(other);
+	closesocket((SOCKET)sock.data.pdp.id);
+	adhocSockets[0] = NULL;
+	adhoc_sockets_free();
+}
+
 static void test_relay(void)
 {
 	CHECK(wake_socket_open(&nap));
@@ -1558,6 +1602,7 @@ int main(void)
 	test_gamemode();
 	test_friend_finder();
 	test_stuck_lookup();
+	test_adhoc_buffers();
 	test_relay();
 	/* Macs have only one loopback address. */
 #ifndef __APPLE__

@@ -178,6 +178,7 @@ static int read_volume_descriptor(file_system_t *fs, u32 out, u32 out_len)
 		return SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT;
 	}
 	INFO_LOG(LOG_sceIo, "sceIoIoctl: reading ISO9660 volume descriptor read");
+	PrepareVideoMemoryAccess(out, BLOCK_DEVICE_SECTOR);
 	block_device_read_blocks(DEVICE(fs), 16, 1, GetPointerWriteUnchecked(out));
 	return 0;
 }

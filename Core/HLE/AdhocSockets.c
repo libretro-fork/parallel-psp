@@ -37,6 +37,7 @@
 #include "Core/HLE/NetInetConstants.h"
 #include "Core/HLE/adhoc_link.h"
 #include "Core/HLE/proAdhoc.h"
+#include "Core/MemMapC.h"
 #include "ext/aemu_postoffice_client/postoffice_client.h"
 
 #define RELAY_PORT          27313
@@ -101,6 +102,15 @@ void adhoc_sockets_on_link(void)
 	relay_disabled = false;
 	relay_first    = false;
 	portOffset     = 0;
+}
+
+/* The guest's data for the host's functions, which don't take what is still on the GPU from it. */
+static void take_from_gpu(const void *data, int size)
+{
+	const uintptr_t at = (uintptr_t)data - (uintptr_t)g_memBase;
+
+	if (data && size > 0 && at < 0x50000000 && IsValidRange((u32)at, (u32)size))
+		PrepareVideoMemoryAccess((u32)at, (u32)size);
 }
 
 /* --- the relay, or the link --- */
@@ -444,6 +454,7 @@ int adhoc_pdp_send(int id, const adhoc_target_t *to, const void *data, int size)
 {
 	AdhocSocket *sock = adhocSockets[id - 1];
 
+	take_from_gpu(data, size);
 	if (serverHasRelay)
 	{
 		void *pdp           = relay_handle(sock);
@@ -540,6 +551,7 @@ int adhoc_pdp_recv(int id, SceNetEtherAddr *mac, u16 *port, void *data, int *siz
 	SceNetEtherAddr who;
 	int next, error;
 
+	take_from_gpu(data, room);
 	if (serverHasRelay)
 		return relay_recv(sock, mac, port, data, size);
 
@@ -1038,6 +1050,7 @@ int adhoc_ptp_send(int id, const void *data, int *size)
 	AdhocSocket *sock = adhocSockets[id - 1];
 	int result;
 
+	take_from_gpu(data, *size);
 	if (serverHasRelay)
 	{
 		void *ptp = sock->postofficeHandle;
@@ -1081,6 +1094,7 @@ int adhoc_ptp_recv(int id, void *data, int *size)
 	AdhocSocket *sock = adhocSockets[id - 1];
 	int got, error;
 
+	take_from_gpu(data, *size);
 	if (serverHasRelay)
 	{
 		void *ptp = sock->postofficeHandle;

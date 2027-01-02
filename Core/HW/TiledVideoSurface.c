@@ -21,6 +21,7 @@
 #include <formats/video_hw_frame.h>
 
 #include "Common/LogOnce.h"
+#include "Core/HLE/sceSas.h"
 #include "Core/HLE/sceVideocodec.h"
 #include "Core/HW/TiledVideoSurface.h"
 #include "Core/HW/VideoMemory.h"
@@ -209,6 +210,8 @@ bool tiled_video_remember(gpu_video_t *video, const u32 buffers[8], int width, i
 	if (!video || !CanDeferVideoMemory() || width <= 0 || height <= 0 || width > 1024 || height > 1024
 			|| (width & 15) || (height & 15))
 		return false;
+	/* A mix may be using what is on the same pages. */
+	__SasWaitForMix();
 	VideocodecFrameBufferLayout(width, height, sizes, NULL);
 	for (i = 0; i < 8; i++)
 	{

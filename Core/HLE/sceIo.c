@@ -25,6 +25,7 @@
 #include <compat/posix_string.h>
 #include <compat/strl.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/CompatFlags.h"
 #include "Core/ConfigC.h"
 #include "Core/Core.h"
@@ -345,7 +346,7 @@ static void results_do_state(PointerWrap *p)
 
 static KernelObject *file_create(void)
 {
-	FileNode *f = (FileNode *)calloc(1, sizeof(*f));
+	FileNode *f = (FileNode *)pool_alloc(sizeof(*f));
 
 	if (f)
 		f->info.type = FILETYPE_NORMAL;
@@ -356,12 +357,13 @@ static void file_destroy(KernelObject *o)
 {
 	FileNode *f = (FileNode *)o;
 
-	if (f->handle != (u32)-1)
+	/* A state that is loaded goes on with those that it has open too. */
+	if (f->handle != (u32)-1 && !kernel_object_is_loading())
 		pspfs_close(f->handle);
 	pgd_close(f->pgd);
 	wait_list_free(&f->waits);
 	uid_list_free(&f->syncWaits);
-	free(f);
+	pool_free(f);
 }
 
 static void pgd_do_state(PointerWrap *p, FileNode *f)
@@ -1215,7 +1217,7 @@ static void write_to_log(const char *text, u32 valid, int size, const char *name
 		i++;
 	if (i < length)
 	{
-		copy = (char *)malloc(length);
+		copy = (char *)pool_alloc(length);
 		if (!copy)
 			return;
 		memcpy(copy, text, length);
@@ -1225,7 +1227,7 @@ static void write_to_log(const char *text, u32 valid, int size, const char *name
 		text = copy;
 	}
 	INFO_LOG(LOG_Printf, "%s: %.*s", name, length, length > 0 ? text : "");
-	free(copy);
+	pool_free(copy);
 }
 
 /* False if the result comes later. */
@@ -2241,7 +2243,7 @@ static u32 sceIoPollAsync(int id, u32 address)
 
 static KernelObject *dir_create(void)
 {
-	return (KernelObject *)calloc(1, sizeof(DirListing));
+	return (KernelObject *)pool_alloc(sizeof(DirListing));
 }
 
 static void dir_destroy(KernelObject *o)
@@ -2249,8 +2251,8 @@ static void dir_destroy(KernelObject *o)
 	DirListing *dir = (DirListing *)o;
 
 	psp_dir_list_free(&dir->listing);
-	free(dir->short_names);
-	free(dir);
+	pool_free(dir->short_names);
+	pool_free(dir);
 }
 
 static void dir_do_state(PointerWrap *p, KernelObject *o)
@@ -2279,10 +2281,10 @@ static const char *short_name(DirListing *dir, int i)
 {
 	if (!dir->short_names)
 	{
-		dir->short_names = (fat_short_name_t *)malloc(dir->listing.count * sizeof(fat_short_name_t));
+		dir->short_names = (fat_short_name_t *)pool_alloc(dir->listing.count * sizeof(fat_short_name_t));
 		if (dir->short_names && !fat_short_names(dir->listing.entries, dir->listing.count, dir->short_names))
 		{
-			free(dir->short_names);
+			pool_free(dir->short_names);
 			dir->short_names = NULL;
 		}
 	}

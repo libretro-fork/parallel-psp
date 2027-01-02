@@ -27,6 +27,7 @@
 #include <rthreads/rthreads.h>
 #include <string/stdstring.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Common/Data/Text/Translate.h"
 #include "Common/ExceptionHandler.h"
 #include "Common/File/HostFile.h"
@@ -365,6 +366,7 @@ static void cpu_stop(void)
 	mips_shutdown();
 	mem_map_shutdown();
 	plugins_shutdown();
+	pool_release();
 
 	file_loader_close(loaded_file);
 	loaded_file = NULL;

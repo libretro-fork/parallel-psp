@@ -17,9 +17,9 @@
 
 /* This code is part shamelessly "inspired" from JPSCP. */
 
-#include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Common/LogOnce.h"
 #include "Core/CompatFlags.h"
 #include "Core/HLE/ErrorCodes.h"
@@ -270,7 +270,7 @@ static stream_t *get_stream(mpeg_t *ctx, u32 id)
 	if (ctx->stream_count == ctx->stream_capacity)
 	{
 		const int capacity = ctx->stream_capacity ? ctx->stream_capacity * 2 : 4;
-		stream_t *grown    = (stream_t *)realloc(ctx->streams, capacity * sizeof(*grown));
+		stream_t *grown    = (stream_t *)pool_resize(ctx->streams, capacity * sizeof(*grown));
 
 		if (!grown)
 			return NULL;
@@ -289,7 +289,7 @@ static stream_t *get_stream(mpeg_t *ctx, u32 id)
 
 static mpeg_t *mpeg_new(void)
 {
-	mpeg_t *ctx = (mpeg_t *)calloc(1, sizeof(*ctx));
+	mpeg_t *ctx = (mpeg_t *)pool_alloc(sizeof(*ctx));
 
 	if (!ctx)
 		return NULL;
@@ -297,7 +297,7 @@ static mpeg_t *mpeg_new(void)
 	ctx->engine = media_engine_new();
 	if (!ctx->engine)
 	{
-		free(ctx);
+		pool_free(ctx);
 		return NULL;
 	}
 	return ctx;
@@ -306,8 +306,8 @@ static mpeg_t *mpeg_new(void)
 static void mpeg_free(mpeg_t *ctx)
 {
 	media_engine_free(ctx->engine);
-	free(ctx->streams);
-	free(ctx);
+	pool_free(ctx->streams);
+	pool_free(ctx);
 }
 
 static int mpeg_index(u32 handle)
@@ -336,7 +336,7 @@ static bool mpeg_add(u32 handle, mpeg_t *ctx)
 	if (mpeg_count == mpeg_capacity)
 	{
 		const int capacity = mpeg_capacity ? mpeg_capacity * 2 : 4;
-		mpeg_t **grown     = (mpeg_t **)realloc(mpegs, capacity * sizeof(*grown));
+		mpeg_t **grown     = (mpeg_t **)pool_resize(mpegs, capacity * sizeof(*grown));
 
 		if (!grown)
 			return false;
@@ -354,7 +354,7 @@ static void mpeg_clear(void)
 {
 	while (mpeg_count > 0)
 		mpeg_free(mpegs[--mpeg_count]);
-	free(mpegs);
+	pool_free(mpegs);
 	mpegs         = NULL;
 	mpeg_capacity = 0;
 }
@@ -548,7 +548,7 @@ static void pmp_shutdown(void)
 
 	for (i = 0; i < mpeg_count; i++)
 		mpegs[i]->is_pmp = false;
-	free(pmp_frame);
+	pool_free(pmp_frame);
 	pmp_frame      = NULL;
 	pmp_frame_size = 0;
 }
@@ -1034,7 +1034,7 @@ static const u8 *pmp_access_unit(size_t *size)
 		if (total + lli->iSize > pmp_frame_size)
 		{
 			const size_t wanted = (total + lli->iSize) * 2;
-			u8 *grown           = (u8 *)realloc(pmp_frame, wanted);
+			u8 *grown           = (u8 *)pool_resize(pmp_frame, wanted);
 
 			if (!grown)
 				break;

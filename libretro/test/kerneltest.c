@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/ELF/ElfReader.h"
@@ -485,6 +486,7 @@ static void test_text_at_the_end(void)
 /* What the Media Engine has for the sound mixer: frames of 1000 samples that count up. */
 static int atrac_frames;
 static int atrac_length;
+void AtracSasResume(int id) { (void)id; }
 int AtracSasBindContextAndGetID(u32 address) { (void)address; atrac_frames = 0; return 0; }
 u32 AtracSasAddStreamData(int id, u32 address, u32 size) { (void)id; (void)address; (void)size; return 0; }
 void AtracSasDecodeData(int id, u8 *out, int *samples, int *finish)
@@ -714,6 +716,58 @@ static void test_modules(void)
 	block_alloc_shutdown(&userMemory);
 }
 
+/* What is freed is what the next of its size gets, zeroed. */
+static void test_pool(void)
+{
+	static u8 *held[2000];
+	static u32 sizes[2000];
+	u32 state = 1;
+	u8 *p, *q;
+	int i, round;
+	u32 k;
+
+	p = (u8 *)pool_alloc(100);
+	CHECK(p && ((uintptr_t)p & 7) == 0);
+	memset(p, 0xFF, 100);
+	q = (u8 *)pool_resize(p, 1000);
+	CHECK(q && q[99] == 0xFF && q[200] == 0 && q[999] == 0);
+	pool_free(q);
+	pool_free(NULL);
+	CHECK(pool_alloc((size_t)-8) == NULL);
+
+	/* None lies over another, in any order. */
+	for (round = 0; round < 40; round++)
+	{
+		for (i = 0; i < 2000; i++)
+		{
+			state = state * 1103515245 + 12345;
+			if (held[i])
+			{
+				for (k = 0; k < sizes[i] && held[i][k] == (u8)i; k++)
+					;
+				CHECK(k == sizes[i]);
+			}
+			if (held[i] && (state >> 16 & 1))
+			{
+				pool_free(held[i]);
+				held[i] = NULL;
+			}
+			else if (!held[i])
+			{
+				sizes[i] = (state >> 8) % (i % 100 ? 600 : 70000);
+				held[i]  = (u8 *)pool_alloc(sizes[i]);
+				for (k = 0; k < sizes[i] && !held[i][k]; k++)
+					;
+				CHECK(k == sizes[i]);
+				memset(held[i], i, sizes[i]);
+			}
+		}
+	}
+	for (i = 0; i < 2000; i++)
+		pool_free(held[i]);
+	pool_release();
+}
+
 int main(void)
 {
 	u8 *memory = (u8 *)calloc(1, g_MemorySize);
@@ -722,6 +776,7 @@ int main(void)
 		return 1;
 	g_memBase = memory - 0x08000000;
 
+	test_pool();
 	test_tls_of_ended_thread();
 	test_vpl();
 	test_cancelled_alarm();

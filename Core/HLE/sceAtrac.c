@@ -28,6 +28,7 @@
 #include "Core/HLE/sceAtrac.h"
 #include "Core/HLE/sceKernelInterrupt.h"
 #include "Core/HLE/scePower.h"
+#include "Core/HLE/sceSas.h"
 
 /* Notes about sceAtrac buffer management
  *
@@ -150,6 +151,8 @@ static bool release_atrac(int id)
 {
 	if (id < 0 || id >= MAX_IDS || !atracs[id])
 		return false;
+	if (atracs[id]->on_sas)
+		__SasWaitForMix();
 	atracs[id]->ops->free(atracs[id]);
 	atracs[id] = NULL;
 	return true;
@@ -250,6 +253,8 @@ void __AtracDoState(PointerWrap *p)
 
 	if (!ver)
 		return;
+	/* It may be decoding one. */
+	__SasWaitForMix();
 	STATE_DO(p, inited);
 	if (ver >= 4)
 	{
@@ -323,6 +328,8 @@ static atrac_t *get_atrac(int id, atrac_props_t *props)
 
 	if (a)
 	{
+		if (a->on_sas)
+			__SasWaitForMix();
 		a->ops->refresh(a);
 		a->ops->props(a, props);
 	}
@@ -1051,8 +1058,8 @@ u32 AtracSasAddStreamData(int atracID, u32 bufPtr, u32 bytesToAdd)
 
 void AtracSasDecodeData(int atracID, u8 *outbuf, int *SamplesNum, int *finish)
 {
-	atrac_props_t props;
-	atrac_t *a = get_atrac(atracID, &props);
+	/* Not get_atrac, which waits for the mix that this is part of. */
+	atrac_t *a = atracID >= 0 && atracID < MAX_IDS ? atracs[atracID] : NULL;
 
 	if (!a)
 	{
@@ -1066,6 +1073,7 @@ void AtracSasDecodeData(int atracID, u8 *outbuf, int *SamplesNum, int *finish)
 	 * out of data. It'll then expect __sceSasConcatenateATRAC3 to concatenate a new buffer, which cannot
 	 * be at the same address as the old one. I think you need to double buffer, and we in fact continouously
 	 * read out of these. */
+	a->ops->refresh(a);
 	a->ops->sas_decode(a, (s16 *)outbuf, SamplesNum, finish);
 }
 
@@ -1085,7 +1093,15 @@ int AtracSasBindContextAndGetID(u32 contextAddr)
 		return -1;
 	}
 	a->ops->sas_start(a);
+	a->on_sas = true;
+	audio_decoder_prepare(&a->decoder);
 	return id;
+}
+
+void AtracSasResume(int atracID)
+{
+	if (atracID >= 0 && atracID < MAX_IDS && atracs[atracID])
+		atracs[atracID]->on_sas = true;
 }
 
 HLE_WRAP2(HLE_RET, sceAtracAddStreamData, N, N)

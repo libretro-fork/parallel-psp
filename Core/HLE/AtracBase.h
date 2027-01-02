@@ -172,6 +172,7 @@ struct atrac
 	u32 context;         /* address of the SceAtracContext, 0 for none */
 	u16 out_channels;
 	int skipped_frames;  /* that the last set_data decoded and threw away, to get to the first sample */
+	bool on_sas;         /* a voice plays it, so the SAS thread may be decoding it */
 	audio_decoder_t decoder;
 };
 

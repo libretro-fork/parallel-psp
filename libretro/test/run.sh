@@ -424,6 +424,22 @@ for spec in "cubevfpu.prx 600 300" "splinesurface.pbp 40 20" "minifire.pbp 80 40
 	[ "$count" = 0 ] || { echo "FAIL: $1 took $count allocations from frame $3 on"; exit 1; }
 done
 
+# Nor do the states that run-ahead and rewind save and load as it runs, whatever there is to be made
+# again: threads, open files and directories, music, a video's parts (but what libretro-common's H.264
+# decoder takes for its pictures, a few for each load).
+for spec in "demos/cubevfpu.prx 200 0" "demos/fileiotest.pbp 200 0" "tests/audio/atrac/decode.prx 200 0" \
+		"tests/audio/mp3/getsumdecoded.prx 200 0" "tests/audio/timing/meshare.prx 200 0" "tests/video/mpeg/basic.prx 90 6"; do
+	set -- $spec
+	save=$(mktemp -d)
+	line=$(LRTEST_REWIND=4 LRTEST_ALLOCS=20 LRTEST_SYSTEM=$sys LRTEST_SAVE=$save "$here/lrtest" "$root/libretro/parallel_psp_libretro.so" \
+		"$root/pspautotests/$1" $2 | sed -n 's/^@@ rewinds=//p')
+	rm -rf "$save"
+	loads=${line%% *}
+	count=${line##*=}
+	echo "allocations by the states of $1: $count in $loads"
+	[ "${loads:-0}" -gt 0 ] && [ "$count" -le $((loads * $3)) ] || { echo "FAIL: the states of $1 took $count allocations"; exit 1; }
+done
+
 # The core reports through the log and carries on: no prints, traps, dialogs or exits in it.
 (cd "$root" && python3 Tools/CheckNoTraps.py) || exit 1
 # Each of the renderers' fixed shaders is in the bank, whose sources are what the core writes now.

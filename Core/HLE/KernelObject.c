@@ -47,6 +47,7 @@ static const kernel_type_t *const kernel_types[] = {
 
 KernelObject *kernel_object_pool[KERNEL_OBJECT_MAX];
 static int next_index = KERNEL_OBJECT_FIRST;
+static bool is_loading;
 
 KernelObject *kernel_object_any(SceUID uid)
 {
@@ -162,6 +163,11 @@ void kernel_object_clear(void)
 	next_index = KERNEL_OBJECT_FIRST;
 }
 
+bool kernel_object_is_loading(void)
+{
+	return is_loading;
+}
+
 static const kernel_type_t *kernel_type_find(int id)
 {
 	size_t i;
@@ -196,7 +202,9 @@ void kernel_object_do_state(PointerWrap *p)
 
 	if (loading)
 	{
+		is_loading = true;
 		kernel_object_clear();
+		is_loading = false;
 		memset(occupied, 0, sizeof(occupied));
 	}
 	else

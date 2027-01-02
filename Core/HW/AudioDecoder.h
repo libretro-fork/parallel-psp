@@ -31,6 +31,7 @@ typedef struct
 	int block_align;
 	void *lib;       /* the format's decoder. AAC and Atrac3+ make it of their first frame */
 	u16 aac_config;
+	bool joint_stereo;
 	bool failed;
 } audio_decoder_t;
 
@@ -38,6 +39,10 @@ typedef struct
  * and Atrac3+ by the channels and the bytes of a frame. */
 void audio_decoder_open(audio_decoder_t *d, int codec, int sample_rate, int channels, int block_align, bool joint_stereo);
 void audio_decoder_close(audio_decoder_t *d);
+/* Makes an Atrac3+ decoder now rather than at its first frame. */
+void audio_decoder_prepare(audio_decoder_t *d);
+/* What closing keeps for the next one. */
+void audio_decoder_free_spares(void);
 /* Forgets what is left of the frames before, as at a seek. */
 void audio_decoder_reset(audio_decoder_t *d);
 /* Can come late, but before the first frame. */
@@ -49,6 +54,8 @@ void audio_decoder_set_channels(audio_decoder_t *d, int channels);
  * there are at most that many for Atrac3 and Atrac3+. Both can be NULL.
  * After a frame that fails, out can hold silence. */
 bool audio_decoder_decode(audio_decoder_t *d, const u8 *in, int size, int *consumed, int out_channels, s16 *out, int *samples);
+/* The same, for the SAS thread. */
+bool audio_decoder_decode_sas(audio_decoder_t *d, const u8 *in, int size, int *consumed, int out_channels, s16 *out, int *samples);
 
 /* What it carries from frame to frame, so that it goes on after a load exactly as it would have. If
  * the state is none it can take (of an older or another decoder), it starts over as at a seek.

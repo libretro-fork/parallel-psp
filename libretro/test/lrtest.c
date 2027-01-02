@@ -364,6 +364,7 @@ int main(int argc, char **argv)
    bool ok;
    int reset_at = -1;
    int frames_after_exit = 5;
+   unsigned long state_heap = 0;
    const int allocs_from = getenv("LRTEST_ALLOCS") ? atoi(getenv("LRTEST_ALLOCS")) : -1;
    unsigned long heap_before = 0, heap_after = 0;
    int ran = 0;
@@ -542,16 +543,24 @@ int main(int argc, char **argv)
       {
          if (i % rewind_every == 0)
          {
+            unsigned long taken;
             size_t size = p_retro_serialize_size();
-            rewind_ok = state_buffer(&rewind_buf, &rewind_cap, size) && p_retro_serialize(rewind_buf, size);
+            rewind_ok = state_buffer(&rewind_buf, &rewind_cap, size);
+            taken     = heap_calls;
+            rewind_ok = rewind_ok && p_retro_serialize(rewind_buf, size);
+            if (allocs_from >= 0 && i >= allocs_from)
+               state_heap += heap_calls - taken;
             rewind_size = size;
          }
          else if (i % rewind_every == rewind_every / 2 && rewind_ok)
          {
+            const unsigned long taken = heap_calls;
             if (p_retro_unserialize(rewind_buf, rewind_size))
                rewinds++;
             else
                state_errors++;
+            if (allocs_from >= 0 && i >= allocs_from)
+               state_heap += heap_calls - taken;
          }
       }
       /* LRTEST_LOAD=frame:path loads a state file (from LRTEST_STATE_DIR) at that frame. */
@@ -587,7 +596,7 @@ int main(int argc, char **argv)
    if (allocs_from >= 0)
       printf("@@ allocs from=%d count=%lu\n", allocs_from, ran > allocs_from ? heap_after - heap_before : 0);
    if (rewind_every >= 2)
-      printf("@@ rewinds=%lu\n", rewinds);
+      printf("@@ rewinds=%lu allocs=%lu\n", rewinds, state_heap);
    if (getenv("LRTEST_TIME") && state_rounds)
       printf("@@ states=%lu save_us=%llu load_us=%llu\n", state_rounds,
             save_ns / state_rounds / 1000, load_ns / state_rounds / 1000);

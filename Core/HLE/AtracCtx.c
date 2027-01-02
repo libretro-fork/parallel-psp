@@ -16,9 +16,9 @@
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/CompatFlags.h"
 #include "Core/HLE/AtracBase.h"
 #include "Core/HLE/ErrorCodes.h"
@@ -207,7 +207,7 @@ static void show_context(atrac_t *base, int id)
 static void reset_data(atrac1_t *a)
 {
 	audio_decoder_close(&a->base.decoder);
-	free(a->data);
+	pool_free(a->data);
 	a->data   = NULL;
 	a->status = ATRAC_STATUS_NO_DATA;
 }
@@ -217,7 +217,7 @@ static void free_atrac(atrac_t *base)
 	reset_data((atrac1_t *)base);
 	if (IsValidAddress(base->context))
 		block_free(&kernelMemory, base->context);
-	free(base);
+	pool_free(base);
 }
 
 /* The frame at a place in the file. NULL if there isn't any. */
@@ -241,8 +241,8 @@ static void copy_data(atrac1_t *a, u32 offset, u32 address, u32 size)
 
 static bool alloc_data(atrac1_t *a)
 {
-	free(a->data);
-	a->data = a->track.file_size <= 0x7FFFFFFF - EXTRA_BYTES ? (u8 *)calloc(1, a->track.file_size + EXTRA_BYTES) : NULL;
+	pool_free(a->data);
+	a->data = a->track.file_size <= 0x7FFFFFFF - EXTRA_BYTES ? (u8 *)pool_alloc(a->track.file_size + EXTRA_BYTES) : NULL;
 	return a->data != NULL;
 }
 
@@ -344,7 +344,7 @@ static void do_state(PointerWrap *p, atrac_t *base)
 	}
 	if (loading && in_place)
 	{
-		free(a->data);
+		pool_free(a->data);
 		a->data = NULL;
 	}
 
@@ -785,7 +785,7 @@ static int decode(atrac_t *base, s16 *out, u32 out_addr, int *samples, int *fini
 		/* If we're at the end, clamp to samples we want.  It always returns a full chunk. */
 		count   = min_int(wanted, frame - skip);
 		decoded = count;
-		if (!audio_decoder_decode(&base->decoder, file_frame(a, offset), track->frame_bytes, &used, base->out_channels, out, &decoded))
+		if (!(base->on_sas ? audio_decoder_decode_sas : audio_decoder_decode)(&base->decoder, file_frame(a, offset), track->frame_bytes, &used, base->out_channels, out, &decoded))
 		{
 			*samples = 0;
 			*finish  = 1;
@@ -1041,7 +1041,7 @@ static const atrac_ops_t ops = {
 
 atrac_t *atrac1_new(int id, int codec)
 {
-	atrac1_t *a = (atrac1_t *)calloc(1, sizeof(*a));
+	atrac1_t *a = (atrac1_t *)pool_alloc(sizeof(*a));
 
 	if (!a)
 		return NULL;

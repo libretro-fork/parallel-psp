@@ -30,12 +30,118 @@
 #define AAC_SAMPLES 1024
 
 /* For the frames that can't go straight to where they should: ones with other channels, or not all
- * of them. Nothing in here is kept. The emulated CPU's thread is the only one that decodes. */
-static s16 scratch[RATRAC3P_SAMPLES * RATRAC3P_MAX_CHANNELS];
+ * of them. Nothing in here is kept. One is for the emulation thread, and one for the SAS thread. */
+#define SCRATCH_SAMPLES (RATRAC3P_SAMPLES * RATRAC3P_MAX_CHANNELS)
+static s16 scratches[2][SCRATCH_SAMPLES];
+
+/* Decoders that were closed, for the next of their kind: games open one for every sound, and making
+ * one computes its tables. For the emulation thread. */
+#define SPARES 8
+
+typedef struct
+{
+	void *lib;             /* NULL if there is none */
+	int codec;
+	int channels;
+	int block_align;
+	u16 aac_config;
+	bool joint_stereo;
+} spare_t;
+
+static spare_t spares[SPARES];
+static int oldest_spare;
 
 static int min_int(int a, int b)
 {
 	return a < b ? a : b;
+}
+
+static void free_lib(int codec, void *lib)
+{
+	switch (lib ? codec : 0)
+	{
+	case PSP_CODEC_AT3:
+		ratrac3_free((ratrac3_t *)lib);
+		break;
+	case PSP_CODEC_AT3PLUS:
+		ratrac3p_free((ratrac3p_t *)lib);
+		break;
+	case PSP_CODEC_MP3:
+		free(lib);
+		break;
+	case PSP_CODEC_AAC:
+		raac_close((raac_t *)lib);
+		break;
+	default:
+		break;
+	}
+}
+
+static bool same_kind(const spare_t *s, const audio_decoder_t *d)
+{
+	if (!s->lib || s->codec != d->codec)
+		return false;
+	switch (d->codec)
+	{
+	case PSP_CODEC_AT3:
+		return s->channels == d->channels && s->block_align == d->block_align && s->joint_stereo == d->joint_stereo;
+	case PSP_CODEC_AT3PLUS:
+		return s->channels == d->channels && s->block_align == d->block_align;
+	case PSP_CODEC_AAC:
+		return s->aac_config == d->aac_config;
+	default:
+		return true;
+	}
+}
+
+/* As good as new, or NULL. */
+static void *take_spare(audio_decoder_t *d)
+{
+	int i;
+
+	for (i = 0; i < SPARES && !same_kind(&spares[i], d); i++)
+		;
+	if (i == SPARES)
+		return NULL;
+	d->lib        = spares[i].lib;
+	spares[i].lib = NULL;
+	audio_decoder_reset(d);
+	return d->lib;
+}
+
+static void drop_lib(audio_decoder_t *d)
+{
+	spare_t *s = spares;
+	int i;
+
+	if (!d->lib)
+		return;
+	for (i = 0; i < SPARES && spares[i].lib; i++)
+		;
+	if (i == SPARES)
+	{
+		i            = oldest_spare;
+		oldest_spare = (oldest_spare + 1) % SPARES;
+		free_lib(spares[i].codec, spares[i].lib);
+	}
+	s              += i;
+	s->lib          = d->lib;
+	s->codec        = d->codec;
+	s->channels     = d->channels;
+	s->block_align  = d->block_align;
+	s->aac_config   = d->aac_config;
+	s->joint_stereo = d->joint_stereo;
+	d->lib          = NULL;
+}
+
+void audio_decoder_free_spares(void)
+{
+	int i;
+
+	for (i = 0; i < SPARES; i++)
+		free_lib(spares[i].codec, spares[i].lib);
+	memset(spares, 0, sizeof(spares));
+	oldest_spare = 0;
 }
 
 /* Two of the channels, or with one to come out the first of them. */
@@ -97,8 +203,10 @@ static bool aac_open(audio_decoder_t *d, u16 config)
 
 	if (d->lib && config == d->aac_config)
 		return true;
-	if (d->lib)
-		raac_close((raac_t *)d->lib);
+	drop_lib(d);
+	d->aac_config = config;
+	if (take_spare(d))
+		return true;
 
 	/* With a sync extension saying SBR runs at the core rate, so the decoder stays at the core
 	 * rate: the buffers are of the size of an AAC-LC frame. Left unsaid, a 16 to 24 kHz stream would
@@ -118,12 +226,11 @@ static bool aac_open(audio_decoder_t *d, u16 config)
 	}
 	if (!lib)
 		ERROR_LOG(LOG_ME, "AAC: configuration %04x not decodable", config);
-	d->aac_config = config;
-	d->lib        = lib;
+	d->lib = lib;
 	return lib != NULL;
 }
 
-static bool aac_decode(audio_decoder_t *d, const u8 *in, int size, int *consumed, int out_channels, s16 *out, int *samples)
+static bool aac_decode(audio_decoder_t *d, const u8 *in, int size, int *consumed, int out_channels, s16 *out, int *samples, s16 *scratch)
 {
 	const u8 *payload = in;
 	int payload_size  = size;
@@ -214,9 +321,7 @@ static bool aac_load(audio_decoder_t *d, const u8 *data, size_t size)
 	d->channels = header.channels;
 	if (!header.open)
 	{
-		if (d->lib)
-			raac_close((raac_t *)d->lib);
-		d->lib        = NULL;
+		drop_lib(d);
 		d->aac_config = header.config;
 		return size == sizeof(header);
 	}
@@ -230,7 +335,7 @@ static bool aac_load(audio_decoder_t *d, const u8 *data, size_t size)
 /* Everything but the scratch, which is dead between frames. */
 #define MP3_STATE_SIZE offsetof(rmp3dec, scratch)
 
-static bool mp3_decode(audio_decoder_t *d, const u8 *in, int size, int *consumed, int out_channels, s16 *out, int *samples)
+static bool mp3_decode(audio_decoder_t *d, const u8 *in, int size, int *consumed, int out_channels, s16 *out, int *samples, s16 *scratch)
 {
 	s16 *pcm = out && out_channels == 2 ? out : scratch;
 	rmp3dec_frame_info info;
@@ -280,7 +385,7 @@ typedef struct
 } at3plus_state_t;
 
 /* Where the decoder should put a frame of count samples: out, or scratch if not all of it goes there. */
-static s16 *atrac_target(const audio_decoder_t *d, int out_channels, s16 *out, int wanted, int count)
+static s16 *atrac_target(const audio_decoder_t *d, int out_channels, s16 *out, int wanted, int count, s16 *scratch)
 {
 	return out && d->channels <= out_channels && (wanted == 0 || wanted >= count) ? out : scratch;
 }
@@ -301,10 +406,10 @@ static bool atrac_put(const audio_decoder_t *d, const s16 *pcm, int out_channels
 	return true;
 }
 
-static bool at3_decode(audio_decoder_t *d, const u8 *in, int size, int *consumed, int out_channels, s16 *out, int wanted, int *samples)
+static bool at3_decode(audio_decoder_t *d, const u8 *in, int size, int *consumed, int out_channels, s16 *out, int wanted, int *samples, s16 *scratch)
 {
 	const float *planes[2];
-	s16 *pcm = atrac_target(d, out_channels, out, wanted, RATRAC3_SAMPLES);
+	s16 *pcm = atrac_target(d, out_channels, out, wanted, RATRAC3_SAMPLES, scratch);
 	int count;
 
 	if (!d->lib)
@@ -327,7 +432,7 @@ static bool at3_decode(audio_decoder_t *d, const u8 *in, int size, int *consumed
 	return count >= 0 && atrac_put(d, pcm, out_channels, out, wanted, count, samples);
 }
 
-static bool at3plus_decode(audio_decoder_t *d, const u8 *in, int size, int *consumed, int out_channels, s16 *out, int wanted, int *samples)
+static bool at3plus_decode(audio_decoder_t *d, const u8 *in, int size, int *consumed, int out_channels, s16 *out, int wanted, int *samples, s16 *scratch)
 {
 	const float *planes[RATRAC3P_MAX_CHANNELS];
 	s16 *pcm;
@@ -343,10 +448,15 @@ static bool at3plus_decode(audio_decoder_t *d, const u8 *in, int size, int *cons
 		{
 			WARN_LOG(LOG_ME, "Atrac3+ frame of %d bytes, expected %d", size, d->block_align);
 			ratrac3p_free((ratrac3p_t *)d->lib);
+			d->lib = NULL;
 		}
 		d->block_align = size;
-		d->lib         = ratrac3p_new(d->channels, size);
-		d->failed      = !d->lib;
+		/* The spare ones are not for the SAS thread. */
+		if (scratch == scratches[0])
+			take_spare(d);
+		if (!d->lib)
+			d->lib = ratrac3p_new(d->channels, size);
+		d->failed = !d->lib;
 		if (!d->lib)
 		{
 			ERROR_LOG(LOG_ME, "Failed to open atrac3+ context! (channels=%d blockAlign=%d)", d->channels, size);
@@ -354,7 +464,7 @@ static bool at3plus_decode(audio_decoder_t *d, const u8 *in, int size, int *cons
 		}
 	}
 
-	pcm = atrac_target(d, out_channels, out, wanted, RATRAC3P_SAMPLES);
+	pcm = atrac_target(d, out_channels, out, wanted, RATRAC3P_SAMPLES, scratch);
 	if (out)
 		count = ratrac3p_decode_s16((ratrac3p_t *)d->lib, in, size, pcm);
 	else
@@ -388,16 +498,13 @@ static bool at3plus_load(audio_decoder_t *d, const u8 *data, size_t size)
 	if (header.channels < 1 || header.channels > RATRAC3P_MAX_CHANNELS)
 		return false;
 	if (d->lib && (!header.open || header.channels != d->channels || header.block_align != d->block_align))
-	{
-		ratrac3p_free((ratrac3p_t *)d->lib);
-		d->lib = NULL;
-	}
+		drop_lib(d);
 	d->channels    = header.channels;
 	d->block_align = header.block_align;
 	d->failed      = header.failed != 0;
 	if (!header.open)
 		return size == sizeof(header);
-	if (!d->lib)
+	if (!d->lib && !take_spare(d))
 		d->lib = ratrac3p_new(d->channels, d->block_align);
 	return d->lib && ratrac3p_load_state((ratrac3p_t *)d->lib, data + sizeof(header), size - sizeof(header));
 }
@@ -407,23 +514,30 @@ static bool at3plus_load(audio_decoder_t *d, const u8 *data, size_t size)
 void audio_decoder_open(audio_decoder_t *d, int codec, int sample_rate, int channels, int block_align, bool joint_stereo)
 {
 	audio_decoder_close(d);
-	d->codec       = codec;
-	d->sample_rate = sample_rate;
-	d->channels    = channels;
-	d->block_align = block_align;
+	d->codec        = codec;
+	d->sample_rate  = sample_rate;
+	d->channels     = channels;
+	d->block_align  = block_align;
+	d->joint_stereo = joint_stereo;
 	switch (codec)
 	{
 	case PSP_CODEC_AT3:
-		d->lib = ratrac3_new(channels, block_align, joint_stereo);
+		if (!take_spare(d))
+			d->lib = ratrac3_new(channels, block_align, joint_stereo);
 		if (!d->lib)
 			ERROR_LOG(LOG_ME, "Failed to open atrac3 context! channels=%d blockAlign=%d joint=%d", channels, block_align, (int)joint_stereo);
 		break;
 	case PSP_CODEC_AT3PLUS:
 		break;
 	case PSP_CODEC_MP3:
-		d->lib = malloc(sizeof(rmp3dec));
+		if (!take_spare(d))
+			d->lib = calloc(1, sizeof(rmp3dec));
 		if (d->lib)
+		{
+			/* Starting over only forgets the header, and all of it is in states. */
+			memset(d->lib, 0, MP3_STATE_SIZE);
 			rmp3dec_init((rmp3dec *)d->lib);
+		}
 		break;
 	default:
 		d->codec = PSP_CODEC_AAC;
@@ -433,24 +547,14 @@ void audio_decoder_open(audio_decoder_t *d, int codec, int sample_rate, int chan
 
 void audio_decoder_close(audio_decoder_t *d)
 {
-	switch (d->lib ? d->codec : 0)
-	{
-	case PSP_CODEC_AT3:
-		ratrac3_free((ratrac3_t *)d->lib);
-		break;
-	case PSP_CODEC_AT3PLUS:
-		ratrac3p_free((ratrac3p_t *)d->lib);
-		break;
-	case PSP_CODEC_MP3:
-		free(d->lib);
-		break;
-	case PSP_CODEC_AAC:
-		raac_close((raac_t *)d->lib);
-		break;
-	default:
-		break;
-	}
+	drop_lib(d);
 	memset(d, 0, sizeof(*d));
+}
+
+void audio_decoder_prepare(audio_decoder_t *d)
+{
+	if (d->codec == PSP_CODEC_AT3PLUS && !d->lib && !take_spare(d))
+		d->lib = ratrac3p_new(d->channels, d->block_align);
 }
 
 void audio_decoder_reset(audio_decoder_t *d)
@@ -481,7 +585,7 @@ void audio_decoder_set_channels(audio_decoder_t *d, int channels)
 		d->channels = channels;
 }
 
-bool audio_decoder_decode(audio_decoder_t *d, const u8 *in, int size, int *consumed, int out_channels, s16 *out, int *samples)
+static bool decode(audio_decoder_t *d, const u8 *in, int size, int *consumed, int out_channels, s16 *out, int *samples, s16 *scratch)
 {
 	const int wanted = samples ? *samples : 0;
 	int used         = 0;
@@ -493,16 +597,16 @@ bool audio_decoder_decode(audio_decoder_t *d, const u8 *in, int size, int *consu
 		switch (d->codec)
 		{
 		case PSP_CODEC_AT3:
-			result = at3_decode(d, in, size, &used, out_channels, out, wanted, &count);
+			result = at3_decode(d, in, size, &used, out_channels, out, wanted, &count, scratch);
 			break;
 		case PSP_CODEC_AT3PLUS:
-			result = at3plus_decode(d, in, size, &used, out_channels, out, wanted, &count);
+			result = at3plus_decode(d, in, size, &used, out_channels, out, wanted, &count, scratch);
 			break;
 		case PSP_CODEC_MP3:
-			result = mp3_decode(d, in, size, &used, out_channels, out, &count);
+			result = mp3_decode(d, in, size, &used, out_channels, out, &count, scratch);
 			break;
 		case PSP_CODEC_AAC:
-			result = aac_decode(d, in, size, &used, out_channels, out, &count);
+			result = aac_decode(d, in, size, &used, out_channels, out, &count, scratch);
 			break;
 		default:
 			break;
@@ -513,6 +617,16 @@ bool audio_decoder_decode(audio_decoder_t *d, const u8 *in, int size, int *consu
 	if (samples)
 		*samples = count;
 	return result;
+}
+
+bool audio_decoder_decode(audio_decoder_t *d, const u8 *in, int size, int *consumed, int out_channels, s16 *out, int *samples)
+{
+	return decode(d, in, size, consumed, out_channels, out, samples, scratches[0]);
+}
+
+bool audio_decoder_decode_sas(audio_decoder_t *d, const u8 *in, int size, int *consumed, int out_channels, s16 *out, int *samples)
+{
+	return decode(d, in, size, consumed, out_channels, out, samples, scratches[1]);
 }
 
 static size_t decoder_state_size(const audio_decoder_t *d)

@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/Core.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLEC.h"
@@ -104,13 +105,13 @@ static int held_capacity;
 
 static KernelObject *mutex_create(void)
 {
-	return (KernelObject *)calloc(1, sizeof(PSPMutex));
+	return (KernelObject *)pool_alloc(sizeof(PSPMutex));
 }
 
 static void mutex_destroy(KernelObject *o)
 {
 	wait_list_free(&((PSPMutex *)o)->waits);
-	free(o);
+	pool_free(o);
 }
 
 static void mutex_do_state(PointerWrap *p, KernelObject *o)
@@ -130,13 +131,13 @@ const kernel_type_t kernel_mutex_type = {
 
 static KernelObject *lwmutex_create(void)
 {
-	return (KernelObject *)calloc(1, sizeof(LwMutex));
+	return (KernelObject *)pool_alloc(sizeof(LwMutex));
 }
 
 static void lwmutex_destroy(KernelObject *o)
 {
 	wait_list_free(&((LwMutex *)o)->waits);
-	free(o);
+	pool_free(o);
 }
 
 static void lwmutex_do_state(PointerWrap *p, KernelObject *o)

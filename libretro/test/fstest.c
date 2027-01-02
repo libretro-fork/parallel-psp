@@ -183,6 +183,9 @@ static void test_files(void)
 	psp_dir_list_t list;
 	char data[16];
 	int one, two, i, same = 0;
+#ifndef _WIN32
+	char here[HOST_PATH_SIZE], away[HOST_PATH_SIZE];
+#endif
 
 	/* One that has to be new. */
 	one = pspfs_open("ms0:/new.bin", create | FILEACCESS_EXCL);
@@ -228,6 +231,24 @@ static void test_files(void)
 	CHECK(size_of("ms0:/new.bin") == 3);
 	one = pspfs_open("ms0:/new.bin", FILEACCESS_WRITE | FILEACCESS_APPEND);
 	CHECK(pspfs_tell(one) == 3);
+	pspfs_close(one);
+
+	/* What is open when a state is loaded stays open, and isn't opened again: even one that is gone
+	 * from the host is still there. */
+	one = pspfs_open("ms0:/new.bin", FILEACCESS_READ);
+	CHECK(pspfs_read(one, data, 1, NULL) == 1 && save());
+	CHECK(pspfs_read(one, data, 1, NULL) == 1);
+#ifndef _WIN32
+	strcpy(here, at("/ms/new.bin"));
+	strcpy(away, at("/ms/away.bin"));
+	CHECK(rename(here, away) == 0);
+	CHECK(load() && pspfs_dev_type(one) == PSP_DEV_FILE && pspfs_tell(one) == 1);
+	CHECK(rename(away, here) == 0);
+#endif
+	CHECK(load() && pspfs_read(one, data, 16, NULL) == 2 && !memcmp(data, "bc", 2));
+	/* But not one that has another's name, or is open in another way. */
+	two = pspfs_open("ms0:/new.bin", FILEACCESS_READ);
+	CHECK(load() && pspfs_dev_type(one) == PSP_DEV_FILE && pspfs_dev_type(two) == 0);
 	pspfs_close(one);
 
 	/* A file that is gone when the state is loaded is closed. */

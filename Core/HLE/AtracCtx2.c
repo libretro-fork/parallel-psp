@@ -8,9 +8,9 @@
  * cmd3> stream.prx
  * cmd1> C:\dev\ppsspp\pspautotests\tests\audio\atrac>copy /Y ..\..\..\__testoutput.txt stream.expected */
 
-#include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Common/LogC.h"
 #include "Core/HLE/AtracBase.h"
 #include "Core/HLE/ErrorCodes.h"
@@ -1009,7 +1009,7 @@ static void sas_decode(atrac_t *base, s16 *out, int *samples, int *finish)
 
 	memset(joined, 0, sizeof(joined));
 	frame = next_sas_frame(a, joined, sizeof(joined), finish);
-	if (frame && !audio_decoder_decode(&base->decoder, frame, info->sampleSize, &used, 1, out, samples))
+	if (frame && !audio_decoder_decode_sas(&base->decoder, frame, info->sampleSize, &used, 1, out, samples))
 		ERROR_LOG(LOG_Atrac, "SAS failed to decode a packet");
 }
 
@@ -1017,7 +1017,7 @@ static void free_atrac(atrac_t *a)
 {
 	/* The context is freed by the HLE. */
 	audio_decoder_close(&a->decoder);
-	free(a);
+	pool_free(a);
 }
 
 static void do_state(PointerWrap *p, atrac_t *base)
@@ -1095,7 +1095,7 @@ static const atrac_ops_t ops = {
 
 atrac_t *atrac2_new(u32 context, int codec)
 {
-	atrac2_t *a = (atrac2_t *)calloc(1, sizeof(*a));
+	atrac2_t *a = (atrac2_t *)pool_alloc(sizeof(*a));
 
 	if (!a)
 		return NULL;

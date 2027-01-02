@@ -5,6 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <rthreads/rthreads.h>
+
+#include "Common/Data/Collections/Pool.h"
 #include "Common/LogC.h"
 #include "Core/CompatFlags.h"
 #include "Core/HLE/AtracBase.h"
@@ -261,6 +264,26 @@ static void test_decoder(const char *dir, const char *name, int codec)
 		CHECK(used >= 0 && used <= size && samples <= SAMPLES);
 	}
 	audio_decoder_close(&d);
+
+	/* A decoder that was closed is taken again, and is as good as new. */
+	{
+		const void *lib;
+
+		open_source(&d, &s);
+		at = 0;
+		next_frame(&d, &s, &at, 2, ref[FRAMES - 1], 0);
+		lib = d.lib;
+		audio_decoder_close(&d);
+		open_source(&d, &s);
+		for (k = 0, at = 0; k < frames && k < FRAMES - 1; k++)
+		{
+			out = (s16 *)malloc(count[k] * 4);
+			CHECK(next_frame(&d, &s, &at, 2, out, 0) == count[k] && !memcmp(out, ref[k], count[k] * 4));
+			free(out);
+		}
+		CHECK(lib && d.lib == lib);
+		audio_decoder_close(&d);
+	}
 	free(file);
 	printf("%s: %d frames%s\n", name, frames, failures == before ? "" : ", FAIL");
 }
@@ -733,6 +756,69 @@ static void test_atrac_voice(const char *dir)
 	free(file);
 }
 
+/* A voice that is decoded on the SAS thread, while the emulation thread decodes as well: neither is to
+ * hear the other. */
+
+typedef struct
+{
+	const source_t *s;
+	audio_decoder_t d;
+	bool sas;
+	u64 hash;
+} playing_t;
+
+static void play(void *arg)
+{
+	playing_t *play = (playing_t *)arg;
+	s16 out[SAMPLES];
+	int round, at, i;
+
+	play->hash = 0;
+	for (round = 0; round < 8; round++)
+	{
+		audio_decoder_reset(&play->d);
+		for (at = 0; at + play->s->block <= play->s->size; at += play->s->block)
+		{
+			int samples = 0;
+
+			(play->sas ? audio_decoder_decode_sas : audio_decoder_decode)(&play->d, play->s->data + at, play->s->block, NULL, 1, out, &samples);
+			for (i = 0; i < samples; i++)
+				play->hash = play->hash * 31 + (u16)out[i];
+		}
+	}
+}
+
+static void test_sas_thread(const char *dir)
+{
+	source_t s;
+	playing_t here, there;
+	sthread_t *thread;
+	u64 right;
+	u8 *file;
+
+	memset(&s, 0, sizeof(s));
+	file = read_file(dir, "atrac/sample.at3", &s.size);
+	if (!file)
+		return;
+	s.data = file;
+	CHECK(parse_riff(&s) && s.channels == 2);
+	here.s    = there.s = &s;
+	here.sas  = false;
+	there.sas = true;
+	/* Opened and closed here: what is kept of them is not for the other thread. */
+	open_source(&here.d, &s);
+	open_source(&there.d, &s);
+	play(&here);
+	right = here.hash;
+	thread = sthread_create(play, &there);
+	play(&here);
+	sthread_join(thread);
+	CHECK(right && here.hash == right && there.hash == right);
+	audio_decoder_close(&here.d);
+	audio_decoder_close(&there.d);
+	free(file);
+}
+
 int main(int argc, char **argv)
 {
 	const char *dir = argc > 1 ? argv[1] : "pspautotests/tests/audio";
@@ -757,6 +843,9 @@ int main(int argc, char **argv)
 	test_atrac(dir, "atrac/sample.at3");
 	test_atrac(dir, "atrac/test_mono.at3");
 	test_atrac_voice(dir);
+	test_sas_thread(dir);
+	audio_decoder_free_spares();
+	pool_release();
 	free(ram);
 	printf("audiotest: %d failures\n", failures);
 	return failures ? 1 : 0;

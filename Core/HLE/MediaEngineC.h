@@ -31,3 +31,5 @@ u32 AtracSasAddStreamData(int atracID, u32 bufPtr, u32 bytesToAdd);
 /* A frame, of at most 0x1000 samples. finish is set at the end, and left alone otherwise. */
 void AtracSasDecodeData(int atracID, u8 *outbuf, int *SamplesNum, int *finish);
 int AtracSasBindContextAndGetID(u32 contextAddr);
+/* For a voice of a state that plays one. */
+void AtracSasResume(int atracID);

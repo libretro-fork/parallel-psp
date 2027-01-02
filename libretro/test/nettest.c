@@ -226,7 +226,29 @@ void psp_disc_id(char *out, size_t size) { strlcpy(out, "ULUS00002", size); }
 u8 *asset_read(const char *name, size_t *size) { (void)name; *size = asset ? strlen(asset) : 0; return (u8 *)asset; }
 void asset_free(u8 *data) { (void)data; }
 void osd_message_translated(const char *text, const char *detail) { (void)text; (void)detail; messages++; }
-const char *config_adhoc_server(void) { return "127.0.0.1"; }
+static const char *adhoc_host = "127.0.0.1";
+const char *config_adhoc_server(void) { return adhoc_host; }
+
+/* The lookup of this name only ends once it is let go. */
+#define STUCK_NAME "stuck.invalid"
+#ifdef __linux__
+#include <dlfcn.h>
+static wake_socket_t stuck_entered, stuck_let_go;
+int getaddrinfo(const char *node, const char *service, const struct addrinfo *hints, struct addrinfo **out)
+{
+	static int (*real)(const char *, const char *, const struct addrinfo *, struct addrinfo **);
+
+	if (node && !strcmp(node, STUCK_NAME))
+	{
+		wake_socket_wake(&stuck_entered);
+		net_wait(NULL, NULL, 0, false, 20000, &stuck_let_go, NULL);
+		return EAI_NONAME;
+	}
+	if (!real)
+		*(void **)&real = dlsym(RTLD_NEXT, "getaddrinfo");
+	return real(node, service, hints, out);
+}
+#endif
 bool config_adhoc_server_enabled(void) { return false; }
 int config_adhoc_channel(void) { return 0; }
 const char *config_nickname(void) { return user; }
@@ -1032,6 +1054,32 @@ static bool finder_told(uintptr_t client, const char *packet, int size)
 	return send((SOCKET)client, packet, size, MSG_NOSIGNAL) == size;
 }
 
+/* A game that ends ad hoc mode while the host still looks the server up goes on at once. */
+static void test_stuck_lookup(void)
+{
+#ifdef __linux__
+	const u64 before = HOST_CLOCK_USEC();
+	int i;
+
+	CHECK(wake_socket_open(&stuck_entered) && wake_socket_open(&stuck_let_go));
+	adhoc_host = STUCK_NAME;
+	for (i = 0; i < 3; i++)
+	{
+		FriendFinderStart();
+		CHECK(net_wait(NULL, NULL, 0, false, 20000, &stuck_entered, NULL) == NET_WAIT_CANCELLED);
+		wake_socket_drain(&stuck_entered);
+		FriendFinderStop();
+		CHECK(!FriendFinderIsRunning());
+	}
+	CHECK(HOST_CLOCK_USEC() - before < 5000000);
+	wake_socket_wake(&stuck_let_go);
+	FriendFinderFree();
+	adhoc_host = "127.0.0.1";
+	wake_socket_close(&stuck_entered);
+	wake_socket_close(&stuck_let_go);
+#endif
+}
+
 static void test_friend_finder(void)
 {
 	static const SceNetEtherAddr one = { { 1, 1, 1, 1, 1, 1 } };
@@ -1509,6 +1557,7 @@ int main(void)
 	test_np();
 	test_gamemode();
 	test_friend_finder();
+	test_stuck_lookup();
 	test_relay();
 	/* Macs have only one loopback address. */
 #ifndef __APPLE__

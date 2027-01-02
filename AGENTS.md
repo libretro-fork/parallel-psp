@@ -163,7 +163,10 @@ for it:
    A list the emulated kernel pushes to every frame keeps its buffer (`array/rbuf.h`), scratch for a draw is kept between draws, and a log
    line is formatted on the stack. `libretro/test/run.sh` runs three demos with `LRTEST_ALLOCS`
    and fails on a single allocation in the second half of each; file I/O the game asks for is
-   the exception.
+   the exception. What a game makes and drops as it goes (kernel objects and their lists, movies) is
+   from `Common/Data/Collections/Pool.h`, and decoders that are closed are kept for the next sound.
+   Loading a state is part of a running game too (run-ahead does it every frame): it takes nothing
+   from the heap, and a host file that is open stays open. `run.sh` counts that as well.
 10. **C89.** The core and its tests are the C89 that MSVC takes
    (`-std=c89 -pedantic`, declarations first, `/* */` comments). There is no C++, and builds need no compiler
    for it: `Tools/CheckSource.py`, run by `libretro/test/run.sh`, fails on a C++ file, on `__cplusplus`, and on C that isn't C89.

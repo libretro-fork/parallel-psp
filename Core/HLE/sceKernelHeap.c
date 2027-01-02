@@ -2,10 +2,12 @@
  * This differs from code like sceKernelMutex, which is available for games.
  * This exists in PPSSPP mainly because certain game patches use these kernel modules. */
 
+#include <retro_posix_source.h>
+
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/KernelC.h"
@@ -30,7 +32,7 @@ typedef struct
 static KernelObject *heap_create(void)
 {
 	static const BlockAllocator empty = BLOCK_ALLOC_INIT(16);
-	KernelHeap *heap = (KernelHeap *)calloc(1, sizeof(*heap));
+	KernelHeap *heap = (KernelHeap *)pool_alloc(sizeof(*heap));
 
 	if (!heap)
 		return NULL;
@@ -43,7 +45,7 @@ static void heap_destroy(KernelObject *o)
 	KernelHeap *heap = (KernelHeap *)o;
 
 	block_alloc_shutdown(&heap->alloc);
-	free(heap);
+	pool_free(heap);
 }
 
 static void heap_do_state(PointerWrap *p, KernelObject *o)

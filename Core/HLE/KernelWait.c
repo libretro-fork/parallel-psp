@@ -15,9 +15,9 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-#include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/KernelWait.h"
@@ -50,7 +50,7 @@ static u8 *insert_at(u8 **items, int *count, int *capacity, size_t size, int i)
 	if (*count == *capacity)
 	{
 		const int more = *capacity ? *capacity * 2 : 4;
-		u8 *grown      = (u8 *)realloc(*items, more * size);
+		u8 *grown      = (u8 *)pool_resize(*items, more * size);
 
 		if (!grown)
 			return NULL;
@@ -71,8 +71,8 @@ static void remove_at(u8 *items, int *count, size_t size, int i)
 
 void wait_list_free(wait_list_t *list)
 {
-	free(list->waiting);
-	free(list->paused);
+	pool_free(list->waiting);
+	pool_free(list->paused);
 	memset(list, 0, sizeof(*list));
 }
 
@@ -200,13 +200,13 @@ static int do_count(PointerWrap *p, u8 **items, int *count, int *capacity, size_
 	if (!state_loading(p))
 		return state_count(p, *count, 1);
 
-	free(*items);
+	pool_free(*items);
 	*items    = NULL;
 	*capacity = 0;
 	*count    = state_count(p, 0, saved_size);
 	if (*count > 0)
 	{
-		*items = (u8 *)calloc(*count, size);
+		*items = (u8 *)pool_alloc((size_t)*count * size);
 		if (!*items)
 		{
 			*count = 0;

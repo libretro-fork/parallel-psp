@@ -108,6 +108,8 @@ KernelObject *kernel_object_next(const KernelObject *o, const kernel_type_t *typ
 int kernel_object_list(int id, SceUID *uids, int count);
 int kernel_object_count(void);
 void kernel_object_clear(void);
+/* While those there were are dropped for the ones of a state. */
+bool kernel_object_is_loading(void);
 void kernel_object_do_state(PointerWrap *p);
 
 extern const kernel_type_t kernel_thread_type;

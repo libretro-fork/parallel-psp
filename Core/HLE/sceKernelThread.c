@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/Core.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/ErrorCodes.h"
@@ -314,12 +315,12 @@ static void switch_context(PSPThread *target, const char *reason);
 
 static KernelObject *callback_create(void)
 {
-	return (KernelObject *)calloc(1, sizeof(PSPCallback));
+	return (KernelObject *)pool_alloc(sizeof(PSPCallback));
 }
 
 static void plain_destroy(KernelObject *o)
 {
-	free(o);
+	pool_free(o);
 }
 
 static void callback_do_state(PointerWrap *p, KernelObject *o)
@@ -341,7 +342,7 @@ const kernel_type_t kernel_callback_type = {
 
 static KernelObject *event_handler_create(void)
 {
-	return (KernelObject *)calloc(1, sizeof(ThreadEventHandler));
+	return (KernelObject *)pool_alloc(sizeof(ThreadEventHandler));
 }
 
 static void event_handler_do_state(PointerWrap *p, KernelObject *o)
@@ -358,7 +359,7 @@ const kernel_type_t kernel_thread_event_handler_type = {
 
 static KernelObject *thread_create(void)
 {
-	PSPThread *t = (PSPThread *)calloc(1, sizeof(PSPThread));
+	PSPThread *t = (PSPThread *)pool_alloc(sizeof(PSPThread));
 
 	if (t)
 	{
@@ -378,8 +379,8 @@ static void thread_destroy(KernelObject *o)
 	uid_list_free(&t->callbacks);
 	uid_list_free(&t->pendingMipsCalls);
 	wait_list_free(&t->waits);
-	free(t->pushedStacks);
-	free(t);
+	pool_free(t->pushedStacks);
+	pool_free(t);
 }
 
 static void thread_do_state(PointerWrap *p, KernelObject *o)
@@ -433,7 +434,7 @@ static void thread_do_state(PointerWrap *p, KernelObject *o)
 	count = state_count(p, t->pushedCount, sizeof(StackInfo));
 	if (state_loading(p) && count > 0)
 	{
-		t->pushedStacks = (StackInfo *)malloc(count * sizeof(StackInfo));
+		t->pushedStacks = (StackInfo *)pool_alloc(count * sizeof(StackInfo));
 		if (!t->pushedStacks)
 		{
 			state_fail(p);
@@ -606,7 +607,7 @@ static bool push_extended_stack(PSPThread *t, u32 size)
 	stack.start = alloc_stack(&userMemory, &size, true, "extended", t->nt.name);
 	if (stack.start == (u32)-1)
 		return false;
-	more = (StackInfo *)realloc(t->pushedStacks, (t->pushedCount + 1) * sizeof(StackInfo));
+	more = (StackInfo *)pool_resize(t->pushedStacks, (t->pushedCount + 1) * sizeof(StackInfo));
 	if (!more)
 	{
 		block_free(&userMemory, stack.start);

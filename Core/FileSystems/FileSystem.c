@@ -24,6 +24,7 @@
 #include <compat/posix_string.h>
 #include <compat/strl.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/FileSystems/FileSystem.h"
 
 /* An array of count elements that has room for another. NULL without memory, and items is as it
@@ -34,7 +35,7 @@ static void *grow(void *items, int *capacity, int count, size_t size)
 
 	if (count < *capacity)
 		return items;
-	items = realloc(items, wanted * size);
+	items = pool_resize(items, wanted * size);
 	if (items)
 		*capacity = wanted;
 	return items;
@@ -72,14 +73,14 @@ PSPFileInfo *psp_dir_list_add(psp_dir_list_t *list, const char *name)
 	if (list->names_used + size > list->names_size)
 	{
 		const size_t wanted = (list->names_used + size) * 2 + 256;
-		char *names = (char *)malloc(wanted);
+		char *names = (char *)pool_alloc(wanted);
 		if (!names)
 			return NULL;
 		if (list->names_used)
 			memcpy(names, list->names, list->names_used);
 		for (i = 0; i < list->count; i++)
 			list->entries[i].name = names + (list->entries[i].name - list->names);
-		free(list->names);
+		pool_free(list->names);
 		list->names      = names;
 		list->names_size = wanted;
 	}
@@ -146,8 +147,8 @@ void psp_dir_list_do_state(PointerWrap *p, psp_dir_list_t *list)
 
 void psp_dir_list_free(psp_dir_list_t *list)
 {
-	free(list->entries);
-	free(list->names);
+	pool_free(list->entries);
+	pool_free(list->names);
 	memset(list, 0, sizeof(*list));
 }
 
@@ -284,7 +285,7 @@ bool fat_short_names(const PSPFileInfo *entries, int count, fat_short_name_t *ou
 
 	while (size < (u32)count * 2)
 		size *= 2;
-	taken = (u32 *)calloc(size, sizeof(*taken));
+	taken = (u32 *)pool_alloc(size * sizeof(*taken));
 	if (!taken)
 		return false;
 
@@ -325,7 +326,7 @@ bool fat_short_names(const PSPFileInfo *entries, int count, fat_short_name_t *ou
 		} while (*slot);
 		*slot = (u32)i + 1;
 	}
-	free(taken);
+	pool_free(taken);
 	return true;
 }
 
@@ -367,7 +368,7 @@ void open_files_remove(open_files_t *files, void *item)
 
 void open_files_free(open_files_t *files)
 {
-	free(files->items);
+	pool_free(files->items);
 	files->items    = NULL;
 	files->count    = 0;
 	files->capacity = 0;

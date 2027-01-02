@@ -15,9 +15,9 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-#include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/HW/AudioStream.h"
 #include "Core/MemMapC.h"
 
@@ -32,7 +32,7 @@ audio_stream_t *audio_stream_find(audio_stream_t *list, u32 id)
 
 audio_stream_t *audio_stream_add(audio_stream_t **list, u32 id, int codec)
 {
-	audio_stream_t *s = (audio_stream_t *)calloc(1, sizeof(*s));
+	audio_stream_t *s = (audio_stream_t *)pool_alloc(sizeof(*s));
 
 	if (!s)
 		return NULL;
@@ -62,8 +62,8 @@ bool audio_stream_remove(audio_stream_t **list, u32 id)
 		return false;
 	*list = s->next;
 	audio_decoder_close(&s->decoder);
-	free(s->source);
-	free(s);
+	pool_free(s->source);
+	pool_free(s);
 	return true;
 }
 
@@ -93,7 +93,7 @@ static u8 *grow_source(audio_stream_t *s, int size)
 		if (wanted > s->source_capacity / 2)
 		{
 			const int capacity = wanted < 0x2000 ? 0x4000 : wanted * 2;
-			u8 *grown          = (u8 *)realloc(s->source, capacity);
+			u8 *grown          = (u8 *)pool_resize(s->source, capacity);
 
 			if (!grown)
 				return NULL;

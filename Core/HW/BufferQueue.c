@@ -15,24 +15,24 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-#include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/HW/BufferQueue.h"
 
 bool buffer_queue_init(buffer_queue_t *q, int size)
 {
 	memset(q, 0, sizeof(*q));
 	/* Zeroed: the whole buffer goes into save states, and they have to be the same every time. */
-	q->data = (u8 *)calloc(1, size);
+	q->data = (u8 *)pool_alloc(size);
 	q->size = q->data ? size : 0;
 	return q->data != NULL;
 }
 
 void buffer_queue_free(buffer_queue_t *q)
 {
-	free(q->data);
-	free(q->marks);
+	pool_free(q->data);
+	pool_free(q->marks);
 	memset(q, 0, sizeof(*q));
 }
 
@@ -62,7 +62,7 @@ static bool reserve_marks(buffer_queue_t *q, int count)
 		return true;
 	while (capacity < count)
 		capacity *= 2;
-	grown = (pts_mark_t *)realloc(q->marks, capacity * sizeof(*grown));
+	grown = (pts_mark_t *)pool_resize(q->marks, capacity * sizeof(*grown));
 	if (!grown)
 		return false;
 	q->marks         = grown;
@@ -225,7 +225,7 @@ void buffer_queue_state(PointerWrap *p, buffer_queue_t *q)
 	/* Normally the owner allocated the same size. */
 	else if (state_loading(p) && size != q->size)
 	{
-		u8 *data = (u8 *)realloc(q->data, size);
+		u8 *data = (u8 *)pool_resize(q->data, size);
 
 		if (data)
 		{

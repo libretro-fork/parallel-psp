@@ -1,11 +1,11 @@
-#include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/HLE/UidList.h"
 
 void uid_list_free(uid_list_t *list)
 {
-	free(list->ids);
+	pool_free(list->ids);
 	memset(list, 0, sizeof(*list));
 }
 
@@ -18,7 +18,7 @@ bool uid_list_resize(uid_list_t *list, int count)
 
 		while (capacity < count)
 			capacity *= 2;
-		ids = (SceUID *)realloc(list->ids, capacity * sizeof(*ids));
+		ids = (SceUID *)pool_resize(list->ids, capacity * sizeof(*ids));
 		if (!ids)
 			return false;
 		list->ids      = ids;

@@ -44,6 +44,8 @@ add_library(Common STATIC
 	Serialize/Serializer.h
 	Data/Collections/KeyMap.c
 	Data/Collections/KeyMap.h
+	Data/Collections/Pool.c
+	Data/Collections/Pool.h
 	Data/Color/RGBAUtil.c
 	Data/Color/RGBAUtil.h
 	Data/Convert/ColorConv.c

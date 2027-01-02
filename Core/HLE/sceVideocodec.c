@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLEC.h"
@@ -172,7 +173,7 @@ static context_t *get_context(u32 address)
 	if (context_count == context_capacity)
 	{
 		const int capacity = context_capacity ? context_capacity * 2 : 4;
-		context_t *grown   = (context_t *)realloc(contexts, capacity * sizeof(*contexts));
+		context_t *grown   = (context_t *)pool_resize(contexts, capacity * sizeof(*contexts));
 
 		if (!grown)
 			return NULL;
@@ -214,7 +215,7 @@ static void clear_contexts(bool with_memory)
 		else
 			avc_decoder_free(contexts[i].decoder);
 	}
-	free(contexts);
+	pool_free(contexts);
 	contexts         = NULL;
 	context_count    = 0;
 	context_capacity = 0;

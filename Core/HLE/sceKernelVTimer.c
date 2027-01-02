@@ -15,9 +15,9 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-#include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLEC.h"
@@ -52,12 +52,12 @@ static uid_list_t vtimers;
 
 static KernelObject *vtimer_create(void)
 {
-	return (KernelObject *)calloc(1, sizeof(VTimer));
+	return (KernelObject *)pool_alloc(sizeof(VTimer));
 }
 
 static void vtimer_destroy(KernelObject *o)
 {
-	free(o);
+	pool_free(o);
 }
 
 static void vtimer_do_state(PointerWrap *p, KernelObject *o)

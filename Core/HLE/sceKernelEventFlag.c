@@ -15,9 +15,9 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-#include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/KernelWait.h"
@@ -77,13 +77,13 @@ static const wait_kind_t flag_waits = {
 
 static KernelObject *flag_create(void)
 {
-	return (KernelObject *)calloc(1, sizeof(EventFlag));
+	return (KernelObject *)pool_alloc(sizeof(EventFlag));
 }
 
 static void flag_destroy(KernelObject *o)
 {
 	wait_list_free(&((EventFlag *)o)->waits);
-	free(o);
+	pool_free(o);
 }
 
 static void flag_do_state(PointerWrap *p, KernelObject *o)

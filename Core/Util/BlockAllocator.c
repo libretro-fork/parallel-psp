@@ -15,9 +15,9 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-#include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Common/LogC.h"
 #include "Core/Util/BlockAllocator.h"
 
@@ -48,7 +48,7 @@ static bool block_reserve(BlockAllocator *a, u32 count)
 	capacity = a->capacity ? a->capacity * 2 : BLOCKS_INITIAL;
 	while (capacity - a->capacity < count + 1)
 		capacity *= 2;
-	blocks = (mem_block_t *)realloc(a->blocks, capacity * sizeof(*blocks));
+	blocks = (mem_block_t *)pool_resize(a->blocks, capacity * sizeof(*blocks));
 	if (!blocks)
 		return false;
 	a->blocks = blocks;
@@ -175,7 +175,7 @@ void block_alloc_init(BlockAllocator *a, u32 range_start, u32 range_size)
 
 void block_alloc_shutdown(BlockAllocator *a)
 {
-	free(a->blocks);
+	pool_free(a->blocks);
 	a->blocks   = NULL;
 	a->capacity = 0;
 	a->spare    = BLOCK_NONE;
@@ -441,13 +441,13 @@ void block_alloc_do_state(PointerWrap *p, BlockAllocator *a)
 
 		block_alloc_shutdown(a);
 		count = state_count(p, 0, sizeof(u32) + sizeof(u32) + 1 + sizeof(((mem_block_t *)0)->tag));
+		if (!block_reserve(a, (u32)count))
+		{
+			state_fail(p);
+			count = 0;
+		}
 		for (n = 0; n < count; n++)
 		{
-			if (!block_reserve(a, 1))
-			{
-				state_fail(p);
-				break;
-			}
 			i = block_new(a, 0, 0, a->top, BLOCK_NONE);
 			if (ver >= 2)
 				block_do_state(p, &a->blocks[i]);

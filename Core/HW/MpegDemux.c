@@ -1,9 +1,9 @@
 /* This is a simple version MpegDemux that can get media's audio stream.
  * Thanks to JPCSP project. */
 
-#include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Common/LogOnce.h"
 #include "Core/HW/MpegDemux.h"
 
@@ -35,13 +35,13 @@ struct mpeg_demux
 
 mpeg_demux_t *mpeg_demux_new(int size, int offset)
 {
-	mpeg_demux_t *d = (mpeg_demux_t *)calloc(1, sizeof(*d) + size);
+	mpeg_demux_t *d = (mpeg_demux_t *)pool_alloc(sizeof(*d) + size);
 
 	if (!d)
 		return NULL;
 	if (!buffer_queue_init(&d->audio, size))
 	{
-		free(d);
+		pool_free(d);
 		return NULL;
 	}
 	d->data    = (u8 *)(d + 1);
@@ -57,7 +57,7 @@ void mpeg_demux_free(mpeg_demux_t *d)
 	if (!d)
 		return;
 	buffer_queue_free(&d->audio);
-	free(d);
+	pool_free(d);
 }
 
 void mpeg_demux_state(PointerWrap *p, mpeg_demux_t *d)

@@ -29,6 +29,8 @@ media_engine_t *media_engine_new(void);
 void media_engine_free(media_engine_t *e);
 /* Resolves device-owned frames before a graphics context is destroyed. */
 void media_engines_release_gpu(void);
+/* Around the loading of a state, which makes them again: their parts are kept for it. */
+void media_engines_hold(bool hold);
 void media_engine_state(PointerWrap *p, media_engine_t *e);
 
 /* A movie whose first size bytes, with its header, are at data. ring_size is how much of it is held. */

@@ -15,10 +15,12 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
+#include <retro_posix_source.h>
+
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/KernelWait.h"
@@ -221,7 +223,7 @@ static bool is_bad_pool_size(u32 blockSize, u32 count)
 
 static KernelObject *fpl_create(void)
 {
-	return (KernelObject *)calloc(1, sizeof(FPL));
+	return (KernelObject *)pool_alloc(sizeof(FPL));
 }
 
 static void fpl_destroy(KernelObject *o)
@@ -229,8 +231,8 @@ static void fpl_destroy(KernelObject *o)
 	FPL *fpl = (FPL *)o;
 
 	wait_list_free(&fpl->waits);
-	free(fpl->blocks);
-	free(fpl);
+	pool_free(fpl->blocks);
+	pool_free(fpl);
 }
 
 static void fpl_do_state(PointerWrap *p, KernelObject *o)
@@ -242,7 +244,7 @@ static void fpl_do_state(PointerWrap *p, KernelObject *o)
 	STATE_DO(p, fpl->nf);
 	if (state_loading(p))
 	{
-		fpl->blocks = fpl->nf.numBlocks > 0 && state_remaining(p) >= (size_t)fpl->nf.numBlocks ? (bool *)malloc(fpl->nf.numBlocks) : NULL;
+		fpl->blocks = fpl->nf.numBlocks > 0 && state_remaining(p) >= (size_t)fpl->nf.numBlocks ? (bool *)pool_alloc(fpl->nf.numBlocks) : NULL;
 		if (!fpl->blocks)
 		{
 			fpl->nf.numBlocks = 0;
@@ -386,10 +388,10 @@ int sceKernelCreateFpl(const char *name, u32 mpid, u32 attr, u32 blockSize, u32 
 
 	fpl = (FPL *)fpl_create();
 	if (fpl)
-		fpl->blocks = (bool *)calloc(numBlocks, sizeof(bool));
+		fpl->blocks = (bool *)pool_alloc(numBlocks * sizeof(bool));
 	if (!fpl || !fpl->blocks)
 	{
-		free(fpl);
+		pool_free(fpl);
 		block_free(allocator, address);
 		return hleLogError(LOG_sceKernel, SCE_KERNEL_ERROR_NO_MEMORY);
 	}
@@ -558,7 +560,7 @@ int sceKernelReferFplStatus(SceUID uid, u32 statusPtr)
 
 static KernelObject *vpl_create(void)
 {
-	VPL *vpl = (VPL *)calloc(1, sizeof(VPL));
+	VPL *vpl = (VPL *)pool_alloc(sizeof(VPL));
 
 	if (vpl)
 		vpl->alloc.grain = 8;
@@ -571,7 +573,7 @@ static void vpl_destroy(KernelObject *o)
 
 	wait_list_free(&vpl->waits);
 	block_alloc_shutdown(&vpl->alloc);
-	free(vpl);
+	pool_free(vpl);
 }
 
 static void vpl_do_state(PointerWrap *p, KernelObject *o)
@@ -1119,7 +1121,7 @@ BlockAllocator *BlockAllocatorFromAddr(u32 addr)
 /* For a savestate to be loaded into, which names the allocator if it is new enough. */
 static KernelObject *memory_create(void)
 {
-	PartitionMemoryBlock *block = (PartitionMemoryBlock *)calloc(1, sizeof(PartitionMemoryBlock));
+	PartitionMemoryBlock *block = (PartitionMemoryBlock *)pool_alloc(sizeof(PartitionMemoryBlock));
 
 	if (block)
 	{
@@ -1135,7 +1137,7 @@ static void memory_destroy(KernelObject *o)
 
 	if (block->address != (u32)-1 && block->alloc)
 		block_free(block->alloc, block->address);
-	free(block);
+	pool_free(block);
 }
 
 static void memory_do_state(PointerWrap *p, KernelObject *o)
@@ -1185,7 +1187,7 @@ static SceUID alloc_memory(BlockAllocator *allocator, const char *name, u32 size
 
 	if (block->address == (u32)-1)
 	{
-		free(block);
+		pool_free(block);
 		return 0;
 	}
 	return kernel_object_add(&block->base, &kernel_memory_type);
@@ -1554,7 +1556,7 @@ static u32 SysMemUserForUser_945E45DA(void)
 
 static KernelObject *tlspl_create(void)
 {
-	return (KernelObject *)calloc(1, sizeof(TLSPL));
+	return (KernelObject *)pool_alloc(sizeof(TLSPL));
 }
 
 static void tlspl_destroy(KernelObject *o)
@@ -1563,7 +1565,7 @@ static void tlspl_destroy(KernelObject *o)
 
 	wait_list_free(&tls->waits);
 	uid_list_free(&tls->usage);
-	free(tls);
+	pool_free(tls);
 }
 
 static void tlspl_do_state(PointerWrap *p, KernelObject *o)
@@ -1760,7 +1762,7 @@ SceUID sceKernelCreateTlspl(const char *name, u32 partition, u32 attr, u32 block
 	tls = (TLSPL *)tlspl_create();
 	if (!tls || !uid_list_resize(&tls->usage, count))
 	{
-		free(tls);
+		pool_free(tls);
 		block_free(allocator, blockPtr);
 		return hleLogError(LOG_sceKernel, SCE_KERNEL_ERROR_NO_MEMORY);
 	}

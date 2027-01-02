@@ -28,6 +28,7 @@
 #include <streams/file_stream.h>
 #include <string/stdstring.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Common/Data/Encoding/Inflate.h"
 #include "Common/Data/Text/Translate.h"
 #include "Common/File/HostFile.h"
@@ -335,7 +336,7 @@ static bool list_reserve(list_t *list, int more, size_t size)
 		void *items;
 		int capacity = MAX(needed, list->capacity * 2);
 
-		if (!(items = realloc(list->items, capacity * size)))
+		if (!(items = pool_resize(list->items, capacity * size)))
 			return false;
 		list->items    = items;
 		list->capacity = capacity;
@@ -345,7 +346,7 @@ static bool list_reserve(list_t *list, int more, size_t size)
 
 static void list_free(list_t *list)
 {
-	free(list->items);
+	pool_free(list->items);
 	memset(list, 0, sizeof(*list));
 }
 
@@ -401,11 +402,11 @@ static void remove_loaded(module_t *m)
 
 static module_t *new_module(void)
 {
-	module_t *m = (module_t *)calloc(1, sizeof(*m));
+	module_t *m = (module_t *)pool_alloc(sizeof(*m));
 
 	if (!m || !kernel_object_add(&m->o, &kernel_module_type))
 	{
-		free(m);
+		pool_free(m);
 		return NULL;
 	}
 	add_loaded(m);
@@ -436,7 +437,7 @@ static void module_make_native(module_t *m)
 
 static KernelObject *module_create(void)
 {
-	return (KernelObject *)calloc(1, sizeof(module_t));
+	return (KernelObject *)pool_alloc(sizeof(module_t));
 }
 
 static void module_destroy(KernelObject *o)
@@ -462,7 +463,7 @@ static void module_destroy(KernelObject *o)
 	list_free(&m->imported_funcs);
 	list_free(&m->exported_vars);
 	list_free(&m->imported_vars);
-	free(m);
+	pool_free(m);
 }
 
 static void do_list(PointerWrap *p, list_t *list, size_t size)

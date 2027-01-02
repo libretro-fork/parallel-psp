@@ -2309,7 +2309,8 @@ static void decimate(framebuffer_manager_t *m)
 
 	for (i = 0; i < RBUF_LEN(m->drawPixels); i++)
 	{
-		if (m->draw->frameCount - m->drawPixels[i].frameNumber > 10)
+		/* A few are kept for a picture that only changes now and then. */
+		if (m->draw->frameCount - m->drawPixels[i].frameNumber > (RBUF_LEN(m->drawPixels) > 4 ? 10 : 600))
 		{
 			draw_release(m->drawPixels[i].tex);
 			RBUF_REMOVE(m->drawPixels, i);

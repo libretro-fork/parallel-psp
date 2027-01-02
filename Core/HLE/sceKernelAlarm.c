@@ -15,8 +15,8 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-#include <stdlib.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/CoreTimingC.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLEC.h"
@@ -47,12 +47,12 @@ static uid_list_t triggeredAlarm;
 
 static KernelObject *alarm_create(void)
 {
-	return (KernelObject *)calloc(1, sizeof(PSPAlarm));
+	return (KernelObject *)pool_alloc(sizeof(PSPAlarm));
 }
 
 static void alarm_destroy(KernelObject *o)
 {
-	free(o);
+	pool_free(o);
 }
 
 static void alarm_do_state(PointerWrap *p, KernelObject *o)

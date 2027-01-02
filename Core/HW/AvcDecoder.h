@@ -46,6 +46,9 @@ enum
 /* For decoders made from then on. NULL for none. */
 void avc_set_frontend_decoder(const struct retro_video_decode_interface *iface);
 
+/* While a state is loaded, those that are freed are kept for the new ones, which take their state from it. */
+void avc_hold_decoders(bool hold);
+
 avc_decoder_t *avc_decoder_new(void);
 void avc_decoder_free(avc_decoder_t *d);
 

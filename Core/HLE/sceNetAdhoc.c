@@ -1019,6 +1019,7 @@ void __NetAdhocShutdown(void)
 {
 	adhoc_server_stop();
 	adhoc_library_term();
+	FriendFinderFree();
 	if (dummyThreadHackAddr)
 		block_free(&kernelMemory, dummyThreadHackAddr);
 	if (matchingThreadHackAddr)

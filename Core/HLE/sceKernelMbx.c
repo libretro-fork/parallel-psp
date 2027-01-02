@@ -15,9 +15,9 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
-#include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/KernelWait.h"
@@ -67,13 +67,13 @@ static const wait_kind_t mbx_waits = {
 
 static KernelObject *mbx_create(void)
 {
-	return (KernelObject *)calloc(1, sizeof(Mbx));
+	return (KernelObject *)pool_alloc(sizeof(Mbx));
 }
 
 static void mbx_destroy(KernelObject *o)
 {
 	wait_list_free(&((Mbx *)o)->waits);
-	free(o);
+	pool_free(o);
 }
 
 static void mbx_do_state(PointerWrap *p, KernelObject *o)

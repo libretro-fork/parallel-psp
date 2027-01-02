@@ -29,6 +29,7 @@
 #include <arm_neon.h>
 #endif
 
+#include "Common/Data/Collections/Pool.h"
 #include "Common/LogC.h"
 #include "Core/HLE/sceMpeg.h"
 #include "Core/HLE/sceMpegbase.h"
@@ -131,6 +132,18 @@ struct media_engine
 /* Media engines and graphics context transitions share the emulation thread. */
 static media_engine_t *engines;
 
+static rpsmf_t *held_psmf;
+static bool holding;
+
+void media_engines_hold(bool hold)
+{
+	holding = hold;
+	avc_hold_decoders(hold);
+	if (held_psmf)
+		rpsmf_free(held_psmf);
+	held_psmf = NULL;
+}
+
 /* Room for that many more elements. False without memory, and then nothing changed. */
 static bool array_reserve(array_t *a, size_t more, size_t size)
 {
@@ -142,7 +155,7 @@ static bool array_reserve(array_t *a, size_t more, size_t size)
 		return true;
 	while (capacity < wanted)
 		capacity *= 2;
-	grown = realloc(a->data, capacity * size);
+	grown = pool_resize(a->data, capacity * size);
 	if (!grown)
 		return false;
 	a->data     = grown;
@@ -173,7 +186,7 @@ static void array_remove(array_t *a, size_t at, size_t count, size_t size)
 
 static void array_free(array_t *a)
 {
-	free(a->data);
+	pool_free(a->data);
 	memset(a, 0, sizeof(*a));
 }
 
@@ -253,9 +266,11 @@ static void clear_units(media_engine_t *e)
 static void close_context(media_engine_t *e)
 {
 	release_gpu_frame(e);
-	free(e->frame);
+	pool_free(e->frame);
 	e->frame = NULL;
-	if (e->psmf)
+	if (e->psmf && holding && !held_psmf)
+		held_psmf = e->psmf;
+	else if (e->psmf)
 		rpsmf_free(e->psmf);
 	e->psmf = NULL;
 	avc_decoder_free(e->avc);
@@ -276,7 +291,7 @@ static void close_media(media_engine_t *e)
 
 media_engine_t *media_engine_new(void)
 {
-	media_engine_t *e = (media_engine_t *)calloc(1, sizeof(*e));
+	media_engine_t *e = (media_engine_t *)pool_alloc(sizeof(*e));
 
 	if (!e)
 		return NULL;
@@ -308,7 +323,7 @@ void media_engine_free(media_engine_t *e)
 	array_free(&e->au_times);
 	array_free(&e->pending_pts);
 	array_free(&e->pack_ends);
-	free(e);
+	pool_free(e);
 }
 
 /* The current frame's memory. False without. */
@@ -317,10 +332,10 @@ static bool size_frame(media_engine_t *e, int width, int height)
 	if (e->frame && width == e->width && height == e->height)
 		return true;
 	release_gpu_frame(e);
-	free(e->frame);
+	pool_free(e->frame);
 	e->width  = width;
 	e->height = height;
-	e->frame  = (u8 *)calloc((size_t)width * height, 4);
+	e->frame  = (u8 *)pool_alloc((size_t)width * height * 4);
 	return e->frame != NULL;
 }
 
@@ -364,7 +379,10 @@ static bool open_context(media_engine_t *e, bool keep_read_pos)
 		e->header_read_pos = 0;
 	e->decoding_size = 0;
 
-	e->psmf = rpsmf_init();
+	e->psmf   = held_psmf ? held_psmf : rpsmf_init();
+	held_psmf = NULL;
+	if (e->psmf)
+		rpsmf_reset(e->psmf);
 	if (e->avc)
 		avc_decoder_flush(e->avc);
 	else
@@ -506,12 +524,12 @@ static void frame_state(PointerWrap *p, media_engine_t *e)
 			return;
 		/* It is always the size the dimensions say, or none. */
 		release_gpu_frame(e);
-		free(e->frame);
+		pool_free(e->frame);
 		e->frame = NULL;
 		if (e->width > 0 && e->height > 0 && e->width <= 4096 && e->height <= 4096
 				&& size == (u32)((size_t)e->width * e->height * 4))
 		{
-			e->frame = (u8 *)malloc(size);
+			e->frame = (u8 *)pool_get(size);
 			if (e->frame)
 				memcpy(e->frame, data, size);
 		}
@@ -615,6 +633,8 @@ void media_engine_state(PointerWrap *p, media_engine_t *e)
 	 * and the frame on show. States from before restart the decoder at the next key frame. */
 	if (version >= 9)
 		video_state(p, e, has_context != 0);
+	else if (state_loading(p) && e->avc)
+		avc_decoder_flush(e->avc);
 	state_section_end(p, "MediaEngine");
 }
 

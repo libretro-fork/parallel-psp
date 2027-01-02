@@ -113,6 +113,17 @@ typedef struct
 	int size;                  /* of what follows */
 } news_t;
 
+/* The address of the server. The host's lookups can take long and can't be stopped, so each has a thread
+ * that the friend finder doesn't wait for when it is to stop. */
+typedef struct lookup
+{
+	struct lookup *next;
+	sthread_t *thread;
+	retro_atomic_int_t done;
+	struct addrinfo *found;
+	char name[256];
+} lookup_t;
+
 /* There are always a few of those that are no packets on the way at most. */
 #define NEWS_BYTES     0x8000
 #define NEWS_RESERVED  0x400
@@ -126,6 +137,8 @@ typedef struct
 	/* The thread opens it. The emulation thread sends on it, and closes it once the thread has ended. */
 	retro_atomic_int_t sock;
 	char server[256];          /* empty for none */
+	lookup_t *lookup;          /* of the thread, and of the emulation thread once that has ended */
+	lookup_t *old_lookups;     /* not over yet when the finder was stopped */
 	/* The emulation thread fills it in and sets the flag, and the thread clears that. */
 	retro_atomic_int_t login_there;
 	u8 login[LOGIN_SIZE];
@@ -1114,6 +1127,78 @@ static void lose_connection(int error)
 	post_news(NEWS_DISCONNECTED, &error, sizeof(error));
 }
 
+static void run_lookup(void *arg)
+{
+	lookup_t *l = (lookup_t *)arg;
+
+	l->found = net_resolve(l->name, NULL, AF_UNSPEC, NULL);
+	retro_atomic_store_release_int(&l->done, 1);
+	FriendFinderWake();
+}
+
+/* NULL without memory or a thread. */
+static lookup_t *lookup_start(const char *name)
+{
+	lookup_t *l = (lookup_t *)calloc(1, sizeof(*l));
+
+	if (!l)
+		return NULL;
+	retro_atomic_int_init(&l->done, 0);
+	strlcpy(l->name, name, sizeof(l->name));
+	l->thread = sthread_create(run_lookup, l);
+	if (l->thread)
+		return l;
+	free(l);
+	return NULL;
+}
+
+static bool lookup_done(const lookup_t *l)
+{
+	return retro_atomic_load_acquire_int((retro_atomic_int_t *)&l->done) != 0;
+}
+
+/* Waits for those that aren't over only if all of them are to go. */
+static void free_old_lookups(bool all)
+{
+	lookup_t **at = &finder.old_lookups;
+
+	while (*at)
+	{
+		lookup_t *l = *at;
+
+		if (!all && !lookup_done(l))
+		{
+			at = &l->next;
+			continue;
+		}
+		*at = l->next;
+		sthread_join(l->thread);
+		net_resolve_free(l->found);
+		free(l);
+	}
+}
+
+/* What the host has for the name, or NULL. Ends early if the finder is to stop. */
+static struct addrinfo *look_up(const char *name)
+{
+	struct addrinfo *found;
+
+	finder.lookup = lookup_start(name);
+	if (!finder.lookup)
+		return net_resolve(name, NULL, AF_UNSPEC, NULL);
+	while (!lookup_done(finder.lookup))
+	{
+		if (!FriendFinderIsRunning())
+			return NULL;
+		if (net_wait(NULL, NULL, 0, false, NET_WAIT_FOREVER, &finder.wake, NULL) == NET_WAIT_FAILED)
+			return NULL;
+		wake_socket_drain(&finder.wake);
+	}
+	found                = finder.lookup->found;
+	finder.lookup->found = NULL;
+	return found;
+}
+
 static void resolve_server(struct sockaddr_in *server)
 {
 	struct addrinfo *found = NULL;
@@ -1122,7 +1207,7 @@ static void resolve_server(struct sockaddr_in *server)
 	memset(server, 0, sizeof(*server));
 	server->sin_family      = AF_INET;
 	server->sin_addr.s_addr = INADDR_NONE;
-	if (finder.server[0] && !(found = net_resolve(finder.server, NULL, AF_UNSPEC, NULL)))
+	if (finder.server[0] && !(found = look_up(finder.server)) && FriendFinderIsRunning())
 	{
 		ERROR_LOG(LOG_sceNet, "DNS Error Resolving %s", finder.server);
 		osd_message_translated("DNS Error Resolving", finder.server);
@@ -1263,6 +1348,13 @@ void FriendFinderStop(void)
 		finder.thread = NULL;
 		retro_spsc_clear(&finder.news);
 	}
+	if (finder.lookup)
+	{
+		finder.lookup->next = finder.old_lookups;
+		finder.old_lookups  = finder.lookup;
+		finder.lookup       = NULL;
+	}
+	free_old_lookups(false);
 	retro_atomic_store_release_int(&finder.login_there, 0);
 	finder.login_pending = false;
 	/* Prevent the games from having trouble to reInitiate Adhoc (the next NetInit -> PdpCreate after NetTerm) */
@@ -1272,6 +1364,7 @@ void FriendFinderStop(void)
 void FriendFinderFree(void)
 {
 	FriendFinderStop();
+	free_old_lookups(true);
 	if (finder.news.buffer)
 		retro_spsc_free(&finder.news);
 	if (finder.can_wake)

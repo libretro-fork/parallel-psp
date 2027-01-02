@@ -29,6 +29,7 @@
 #include <retro_miscellaneous.h>
 #include <streams/file_stream.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Common/LogC.h"
 #include "Common/File/HostFile.h"
 #include "Core/CompatFlags.h"
@@ -44,6 +45,7 @@ typedef struct {
 	RFILE *stream;
 	bool was_read; /* since the last seek: a write needs one in between */
 	u32 seen;      /* what was written when it was read last */
+	u32 moves;     /* what was removed or renamed when it was opened */
 	s64 trunc_at;  /* the size the file is to have when it is closed, or -1 */
 	char *path;    /* on the device, for save states */
 } open_file_t;
@@ -51,6 +53,7 @@ typedef struct {
 typedef struct {
 	file_system_t fs;
 	u32 writes;    /* counts them */
+	u32 moves;     /* and what was removed or renamed */
 	char base[1];  /* goes on past the end */
 } directory_t;
 
@@ -130,6 +133,7 @@ static bool open_file(file_system_t *fs, char *path, int access, open_file_t *fi
 
 	file->stream   = NULL;
 	file->was_read = false;
+	file->moves    = ((directory_t *)fs)->moves;
 	file->access   = access;
 	/* On the PSP, truncating doesn't lose data.  If you seek later, you'll recover it.
 	 * This is abnormal, so we deviate from the PSP's behavior and truncate on write/close.
@@ -241,7 +245,7 @@ static void close_file(file_system_t *fs, void *item)
 			ERROR_LOG(LOG_FileSystem, "Failed to truncate file to %d bytes", (int)file->trunc_at);
 		filestream_close(file->stream);
 	}
-	free(file->path);
+	pool_free(file->path);
 }
 
 static u32 dev_type(file_system_t *fs, void *file)
@@ -256,7 +260,7 @@ static bool keep_file(file_system_t *fs, open_file_t *file, const char *path)
 {
 	const size_t size = strlen(path) + 1;
 
-	file->path = (char *)malloc(size);
+	file->path = (char *)pool_alloc(size);
 	if (file->path)
 	{
 		memcpy(file->path, path, size);
@@ -423,7 +427,7 @@ static void find_long_name(file_system_t *fs, char *dir, char *name, size_t size
 
 	memset(&list, 0, sizeof(list));
 	if (list_long_names(fs, dir, &list) && list.count)
-		names = (fat_short_name_t *)malloc(list.count * sizeof(*names));
+		names = (fat_short_name_t *)pool_alloc(list.count * sizeof(*names));
 	if (names && fat_short_names(list.entries, list.count, names))
 	{
 		for (i = 0; i < list.count; i++)
@@ -435,7 +439,7 @@ static void find_long_name(file_system_t *fs, char *dir, char *name, size_t size
 			}
 		}
 	}
-	free(names);
+	pool_free(names);
 	psp_dir_list_free(&list);
 }
 
@@ -551,6 +555,7 @@ static bool remove_dir(file_system_t *fs, char *path)
 	const bool removed = (host_path(fs, path, host) && host_delete_dir(host, sizeof(host))) ||
 		(fixed_host_path(fs, path, HOST_CASE_ALL, host) && host_delete_dir(host, sizeof(host)));
 
+	((directory_t *)fs)->moves++;
 	MemoryStick_NotifyWrite();
 	return removed;
 }
@@ -589,6 +594,7 @@ static int rename_path(file_system_t *fs, char *from, const char *to)
 		renamed = host_rename(host_from, host_to);
 	}
 	/* TODO: Better error codes. */
+	((directory_t *)fs)->moves++;
 	MemoryStick_NotifyWrite();
 	return renamed ? 0 : (int)SCE_KERNEL_ERROR_ERRNO_FILE_ALREADY_EXISTS;
 }
@@ -601,6 +607,7 @@ static bool remove_path(file_system_t *fs, char *path)
 	resolve_short_names(fs, path);
 	/* One of another case would be left. */
 	removed = (fs->flags & FS_FLAG_CASE_SENSITIVE ? fixed_host_path(fs, path, HOST_CASE_ALL, host) : host_path(fs, path, host)) && host_delete_file(host);
+	((directory_t *)fs)->moves++;
 	MemoryStick_NotifyWrite();
 	return removed;
 }
@@ -636,11 +643,24 @@ static void close_all(file_system_t *fs)
 	fs->files.count = 0;
 }
 
+/* To file, the same one if it is open already: a state is loaded every frame for run-ahead. */
+static bool take_open_file(const open_files_t *before, u32 handle, const char *path, int access, u32 moves, open_file_t *file)
+{
+	open_file_t *old = (open_file_t *)open_files_find(before, handle);
+
+	if (!old || !old->stream || old->access != access || old->trunc_at != -1 || old->moves != moves || strcmp(old->path, path))
+		return false;
+	*file       = *old;
+	old->stream = NULL;
+	return true;
+}
+
 /* What is in a state: how many there are open, and for each its handle, its path on the device,
  * how it was opened, where in it the next read is, and since version 2 where it ends. */
 static void do_state(file_system_t *fs, PointerWrap *p)
 {
 	const int version = state_section(p, "DirectoryFileSystem", 0, 2);
+	open_files_t before;
 	u32 position;
 	int count, i;
 
@@ -663,7 +683,10 @@ static void do_state(file_system_t *fs, PointerWrap *p)
 		return;
 	}
 
-	close_all(fs);
+	before             = fs->files;
+	fs->files.items    = NULL;
+	fs->files.count    = 0;
+	fs->files.capacity = 0;
 	for (i = 0; i < count && !state_failed(p); i++)
 	{
 		open_file_t file;
@@ -671,18 +694,20 @@ static void do_state(file_system_t *fs, PointerWrap *p)
 		u32 handle = 0;
 		int access = 0;
 		s64 trunc_at;
-		bool opened;
+		bool opened, kept;
 
 		position = 0;
 		STATE_DO(p, handle);
 		state_string(p, path, sizeof(path));
 		STATE_DO(p, access);
 		STATE_DO(p, position);
+		kept = take_open_file(&before, handle, path, access, ((directory_t *)fs)->moves, &file);
 		/* The original open created the file, so an exclusive create would fail now. */
-		opened = open_file(fs, path, access & ~FILEACCESS_EXCL, &file);
+		opened = kept || open_file(fs, path, access & ~FILEACCESS_EXCL, &file);
 		if (!opened)
 			ERROR_LOG(LOG_FileSystem, "Failed to reopen file while loading state: %s", path);
-		else if ((u32)seek_file(fs, &file, position, FILEMOVE_BEGIN) != position)
+		/* Where it is needs no seek, which would drop what the stream has read ahead. */
+		else if ((!kept || (u32)filestream_tell(file.stream) != position) && (u32)seek_file(fs, &file, position, FILEMOVE_BEGIN) != position)
 		{
 			ERROR_LOG(LOG_FileSystem, "Failed to restore seek position while loading state: %s", path);
 			/* Don't truncate a file we couldn't restore. */
@@ -704,6 +729,10 @@ static void do_state(file_system_t *fs, PointerWrap *p)
 			keep_file(fs, &file, path);
 		}
 	}
+	/* What the state doesn't have. */
+	for (i = 0; i < before.count; i++)
+		close_file(fs, open_files_at(&before, i));
+	open_files_free(&before);
 	state_section_end(p, "DirectoryFileSystem");
 }
 

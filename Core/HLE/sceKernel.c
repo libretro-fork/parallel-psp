@@ -81,6 +81,8 @@
 #include "Core/HLE/sceUtility.h"
 #include "Core/HLE/sceVaudio.h"
 #include "Core/HLE/sceVideocodec.h"
+#include "Core/HW/AudioDecoder.h"
+#include "Core/HW/MediaEngine.h"
 #include "Core/Util/PPGeDraw.h"
 #include "Core/SaveState.h"
 #include "GPU/GPUC.h"
@@ -205,6 +207,7 @@ void __KernelShutdown(void)
 	__CheatShutdown();
 	__KernelModuleShutdown();
 
+	audio_decoder_free_spares();
 	coretiming_reset();
 
 	is_running = false;
@@ -254,6 +257,7 @@ static bool do_hle_modules(PointerWrap *p)
 {
 	if (!state_section(p, "HLE Modules", 1, 1))
 		return false;
+	media_engines_hold(state_loading(p));
 
 	__AtracDoState(p);
 	__AudioDoState(p);
@@ -298,6 +302,7 @@ static bool do_hle_modules(PointerWrap *p)
 
 	/* IMPORTANT! Add new sections last! */
 
+	media_engines_hold(false);
 	state_section_end(p, "HLE Modules");
 	return true;
 }

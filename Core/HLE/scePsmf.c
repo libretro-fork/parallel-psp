@@ -17,9 +17,9 @@
 
 /* NOTE: See note in header file. scePsmf/scePsmf are now unmaintained legacy. */
 
-#include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/CoreTimingC.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/HLE/ErrorCodes.h"
@@ -247,9 +247,9 @@ static void psmf_free(psmf_t *psmf)
 {
 	if (!psmf)
 		return;
-	free(psmf->ep);
-	free(psmf->streams);
-	free(psmf);
+	pool_free(psmf->ep);
+	pool_free(psmf->streams);
+	pool_free(psmf);
 }
 
 /* data is the whole header, of which size bytes can be read. */
@@ -270,8 +270,8 @@ static bool read_video_stream(psmf_t *psmf, psmf_stream_t *stream, const u8 *ent
 			ERROR_LOG(LOG_ME, "Invalid PSMF EP map entry count: %d", (int)psmf->ep_count);
 		psmf->ep_count = fits;
 	}
-	free(psmf->ep);
-	psmf->ep      = (ep_entry_t *)malloc((psmf->ep_count ? psmf->ep_count : 1) * sizeof(ep_entry_t));
+	pool_free(psmf->ep);
+	psmf->ep      = (ep_entry_t *)pool_alloc((psmf->ep_count ? psmf->ep_count : 1) * sizeof(ep_entry_t));
 	psmf->ep_size = 0;
 	if (!psmf->ep)
 		return false;
@@ -297,7 +297,7 @@ static psmf_t *psmf_new(const u8 *data, u32 size, u32 address)
 
 	if (size < PSMF_STREAMS_OFFSET)
 		return NULL;
-	psmf = (psmf_t *)calloc(1, sizeof(*psmf));
+	psmf = (psmf_t *)pool_alloc(sizeof(*psmf));
 	if (!psmf)
 		return NULL;
 	psmf->header_offset = address;
@@ -322,7 +322,7 @@ static psmf_t *psmf_new(const u8 *data, u32 size, u32 address)
 		ERROR_LOG(LOG_ME, "Invalid PSMF stream count: %d", psmf->num_streams);
 		psmf->num_streams = fits;
 	}
-	psmf->streams = (psmf_stream_t *)calloc(psmf->num_streams + 1, sizeof(psmf_stream_t));
+	psmf->streams = (psmf_stream_t *)pool_alloc((size_t)(psmf->num_streams + 1) * sizeof(psmf_stream_t));
 	if (!psmf->streams)
 	{
 		psmf_free(psmf);
@@ -456,7 +456,7 @@ static bool psmf_add(psmf_t *psmf)
 	if (psmf_count == psmf_capacity)
 	{
 		const int capacity = psmf_capacity ? psmf_capacity * 2 : 4;
-		psmf_t **grown     = (psmf_t **)realloc(psmfs, capacity * sizeof(*grown));
+		psmf_t **grown     = (psmf_t **)pool_resize(psmfs, capacity * sizeof(*grown));
 
 		if (!grown)
 			return false;
@@ -474,7 +474,7 @@ static void clear_psmfs(void)
 {
 	while (psmf_count > 0)
 		psmf_free(psmfs[--psmf_count]);
-	free(psmfs);
+	pool_free(psmfs);
 	psmfs         = NULL;
 	psmf_capacity = 0;
 }
@@ -502,19 +502,19 @@ static void player_free(player_t *player)
 	media_engine_free(player->engine);
 	if (player->file > 0)
 		pspfs_close(player->file);
-	free(player);
+	pool_free(player);
 }
 
 static player_t *player_new(u32 address)
 {
-	player_t *player = (player_t *)calloc(1, sizeof(*player));
+	player_t *player = (player_t *)pool_alloc(sizeof(*player));
 
 	if (!player)
 		return NULL;
 	player->engine = media_engine_new();
 	if (!player->engine)
 	{
-		free(player);
+		pool_free(player);
 		return NULL;
 	}
 	player->address      = address;
@@ -611,7 +611,7 @@ static void psmf_state(PointerWrap *p, psmf_t *psmf)
 		count = state_count(p, psmf->ep_size, sizeof(ep_entry_t));
 		if (state_loading(p))
 		{
-			psmf->ep      = (ep_entry_t *)malloc((count + 1) * sizeof(ep_entry_t));
+			psmf->ep      = (ep_entry_t *)pool_alloc((count + 1) * sizeof(ep_entry_t));
 			psmf->ep_size = psmf->ep ? count : 0;
 			if (!psmf->ep)
 				state_fail(p);
@@ -623,7 +623,7 @@ static void psmf_state(PointerWrap *p, psmf_t *psmf)
 	count = state_count(p, psmf->stream_count, 5);
 	if (state_loading(p))
 	{
-		psmf->streams      = (psmf_stream_t *)calloc(count + 1, sizeof(psmf_stream_t));
+		psmf->streams      = (psmf_stream_t *)pool_alloc((size_t)(count + 1) * sizeof(psmf_stream_t));
 		psmf->stream_count = psmf->streams ? count : 0;
 		if (!psmf->streams)
 			state_fail(p);
@@ -672,7 +672,7 @@ void __PsmfDoState(PointerWrap *p)
 			continue;
 		}
 		STATE_DO(p, key);
-		psmf = (psmf_t *)calloc(1, sizeof(*psmf));
+		psmf = (psmf_t *)pool_alloc(sizeof(*psmf));
 		if (!psmf)
 		{
 			state_fail(p);

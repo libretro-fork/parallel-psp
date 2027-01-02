@@ -499,8 +499,9 @@ static void close_all(file_system_t *fs)
 	fs->files.count = 0;
 }
 
-static void load_open_file(virtual_disc_t *disc, PointerWrap *p)
+static void load_open_file(virtual_disc_t *disc, const open_files_t *before, PointerWrap *p)
 {
+	open_file_t *old;
 	open_file_t file;
 
 	memset(&file, 0, sizeof(file));
@@ -510,6 +511,16 @@ static void load_open_file(virtual_disc_t *disc, PointerWrap *p)
 	STATE_DO(p, file.position);
 	STATE_DO(p, file.start);
 	STATE_DO(p, file.size);
+	/* The same stream if it is open already: a state is loaded every frame for run-ahead. */
+	old = (open_file_t *)open_files_find(before, file.handle);
+	if (old && (old->kind != file.kind || old->index != file.index))
+		old = NULL;
+	if (old)
+	{
+		file.stream       = old->stream;
+		file.stream_index = old->stream_index;
+		old->stream       = NULL;
+	}
 	if (file.kind != OPEN_WHOLE)
 	{
 		if (file.index >= (u32)disc->file_count)
@@ -518,7 +529,8 @@ static void load_open_file(virtual_disc_t *disc, PointerWrap *p)
 			state_fail(p);
 			return;
 		}
-		file.stream = open_stream(disc, file.index);
+		if (!file.stream)
+			file.stream = open_stream(disc, file.index);
 		if (!file.stream)
 		{
 			ERROR_LOG(LOG_FileSystem, "Failed to create file handle for %s.", file_name(disc, file.index));
@@ -530,24 +542,29 @@ static void load_open_file(virtual_disc_t *disc, PointerWrap *p)
 		filestream_close(file.stream);
 }
 
+/* The files from i on go, and with them all that is open. */
+static void forget_files(virtual_disc_t *disc, int i)
+{
+	close_all(&disc->fs);
+	if (i < disc->file_count)
+		disc->names_used = disc->files[i].name;
+	disc->file_count = i;
+}
+
 static void do_state(file_system_t *fs, PointerWrap *p)
 {
 	virtual_disc_t *disc = (virtual_disc_t *)fs;
 	const int version    = state_section(p, "VirtualDiscFileSystem", 1, 2);
 	const bool load      = state_loading(p);
+	open_files_t before;
 	int file_count, open_count, i;
+	bool same = true;
 
 	if (!version)
 		return;
 	file_count = state_count(p, disc->file_count, 13);
 	open_count = state_count(p, fs->files.count, 36);
 	STATE_DO(p, disc->next_sector);
-	if (load)
-	{
-		close_all(fs);
-		disc->file_count = 0;
-		disc->names_used = 0;
-	}
 
 	for (i = 0; i < file_count && !state_failed(p); i++)
 	{
@@ -563,15 +580,32 @@ static void do_state(file_system_t *fs, PointerWrap *p)
 		state_string(p, name, sizeof(name));
 		STATE_DO(p, first);
 		STATE_DO(p, size);
+		/* Most of them, if not all, are there already. */
+		same = same && i < disc->file_count && !strcmp(file_name(disc, i), without_slash(name))
+			&& disc->files[i].first_sector == first && disc->files[i].size == size;
+		if (same)
+			continue;
+		if (i < disc->file_count)
+			forget_files(disc, i);
 		if (add_file(disc, without_slash(name), first, size) == -1)
 			state_fail(p);
+	}
+	before = fs->files;
+	if (load)
+	{
+		if (same && file_count < disc->file_count)
+			forget_files(disc, file_count);
+		before             = fs->files;
+		fs->files.items    = NULL;
+		fs->files.count    = 0;
+		fs->files.capacity = 0;
 	}
 	for (i = 0; i < open_count && !state_failed(p); i++)
 	{
 		open_file_t file;
 		if (load)
 		{
-			load_open_file(disc, p);
+			load_open_file(disc, &before, p);
 			continue;
 		}
 		memcpy(&file, open_files_at(&fs->files, i), sizeof(file));
@@ -583,6 +617,13 @@ static void do_state(file_system_t *fs, PointerWrap *p)
 		STATE_DO(p, file.position);
 		STATE_DO(p, file.start);
 		STATE_DO(p, file.size);
+	}
+	if (load)
+	{
+		/* What the state doesn't have. */
+		for (i = 0; i < before.count; i++)
+			close_file(fs, open_files_at(&before, i));
+		open_files_free(&before);
 	}
 	if (version >= 2)
 		STATE_DO(p, disc->last_read_sector);

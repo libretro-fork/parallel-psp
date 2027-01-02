@@ -16,13 +16,13 @@
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
 #include <limits.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include <formats/rh264.h>
 #include <formats/video_hw_frame.h>
 #include <libretro.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Common/LogOnce.h"
 #include "Core/HW/AvcDecoder.h"
 #include "GPU/GPUC.h"
@@ -41,6 +41,7 @@ struct avc_decoder
 	bool deferred;                  /* its planes are still the frontend's */
 	bool exported;
 	bool reported;
+	bool held;                      /* lib still has what it had before the state */
 	/* For reporting runs of refused access units rather than one line each */
 	bool failing;
 	int failed_units;
@@ -49,12 +50,24 @@ struct avc_decoder
 
 static const struct retro_video_decode_interface *frontend_interface;
 
+#define HELD_MOST 2
+static rh264_video *held[HELD_MOST];
+static int held_count;
+static bool holding;
+
+void avc_hold_decoders(bool hold)
+{
+	holding = hold;
+	while (held_count > 0)
+		rh264_video_close(held[--held_count]);
+}
+
 void avc_set_frontend_decoder(const struct retro_video_decode_interface *iface)
 {
 	frontend_interface = iface;
 }
 
-static void open_decoder(avc_decoder_t *d)
+static void open_decoder(avc_decoder_t *d, bool may_be_held)
 {
 	d->frontend = frontend_interface;
 	if (d->frontend)
@@ -62,7 +75,8 @@ static void open_decoder(avc_decoder_t *d)
 	if (d->frontend_decoder)
 		return;
 	d->frontend = NULL;
-	d->lib      = rh264_video_open();
+	d->held     = may_be_held && held_count > 0;
+	d->lib      = d->held ? held[--held_count] : rh264_video_open();
 	if (!d->lib)
 		ERROR_LOG(LOG_ME, "AvcDecoder: couldn't allocate the H.264 decoder");
 }
@@ -77,17 +91,20 @@ static void close_decoder(avc_decoder_t *d)
 	}
 	d->exported         = false;
 	d->frontend_decoder = NULL;
-	if (d->lib)
+	if (d->lib && holding && !d->held && held_count < HELD_MOST)
+		held[held_count++] = d->lib;
+	else if (d->lib)
 		rh264_video_close(d->lib);
-	d->lib = NULL;
+	d->lib  = NULL;
+	d->held = false;
 }
 
 avc_decoder_t *avc_decoder_new(void)
 {
-	avc_decoder_t *d = (avc_decoder_t *)calloc(1, sizeof(*d));
+	avc_decoder_t *d = (avc_decoder_t *)pool_alloc(sizeof(*d));
 
 	if (d)
-		open_decoder(d);
+		open_decoder(d, true);
 	return d;
 }
 
@@ -96,7 +113,7 @@ void avc_decoder_free(avc_decoder_t *d)
 	if (!d)
 		return;
 	close_decoder(d);
-	free(d);
+	pool_free(d);
 }
 
 void avc_decoder_flush(avc_decoder_t *d)
@@ -105,7 +122,7 @@ void avc_decoder_flush(avc_decoder_t *d)
 	d->result    = AVC_NOTHING;
 	close_decoder(d);
 	d->reported = false;
-	open_decoder(d);
+	open_decoder(d, false);
 }
 
 static bool load_state(avc_decoder_t *d, const u8 *data, size_t size)
@@ -114,7 +131,10 @@ static bool load_state(avc_decoder_t *d, const u8 *data, size_t size)
 	d->has_frame = false;
 	d->deferred  = false;
 	d->result    = AVC_NOTHING;
-	return d->lib && rh264_video_load_state(d->lib, data, size) == 0;
+	if (!d->lib || rh264_video_load_state(d->lib, data, size) != 0)
+		return false;
+	d->held = false;
+	return true;
 }
 
 void avc_decoder_state(PointerWrap *p, avc_decoder_t *d)
@@ -128,7 +148,11 @@ void avc_decoder_state(PointerWrap *p, avc_decoder_t *d)
 	STATE_DO(p, size);
 	data = state_lend(p, size);
 	if (!data || state_failed(p))
+	{
+		if (d && d->held)
+			avc_decoder_flush(d);
 		return;
+	}
 	if (!loading)
 	{
 		if (size && rh264_video_save_state(d->lib, data, size) != size)

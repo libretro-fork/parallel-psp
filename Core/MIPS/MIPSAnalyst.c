@@ -17,6 +17,7 @@
 
 #include <stdlib.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Common/Data/Hash/CityHash64.h"
 #include "Core/ConfigC.h"
 #include "Core/HLE/ReplaceTables.h"
@@ -462,7 +463,7 @@ static void hash_functions(void)
 			continue;
 		if (count > capacity)
 		{
-			u32 *more = (u32 *)realloc(buffer, count * 2 * sizeof(u32));
+			u32 *more = (u32 *)pool_resize(buffer, count * 2 * sizeof(u32));
 
 			if (!more)
 				break;
@@ -487,7 +488,7 @@ static void hash_functions(void)
 		if (k == count)
 			f->hash = city_hash64(buffer, count * sizeof(u32));
 	}
-	free(buffer);
+	pool_free(buffer);
 }
 
 void mips_functions_replace(void)

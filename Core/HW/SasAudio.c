@@ -254,6 +254,8 @@ static void sas_atrac3_do_state(PointerWrap *p, sas_atrac3_t *atrac3)
 
 	STATE_DO(p, atrac3->context_addr);
 	STATE_DO(p, atrac3->atrac_id);
+	if (state_loading(p))
+		AtracSasResume(atrac3->atrac_id);
 	if (ver >= 2)
 		STATE_DO(p, atrac3->end);
 	/* Samples decoded and not yet mixed, or a load would play them twice or skip them. */

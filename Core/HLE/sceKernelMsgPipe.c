@@ -15,10 +15,12 @@
  * Official git repository and contact information can be found at
  * https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/. */
 
+#include <retro_posix_source.h>
+
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
+#include "Common/Data/Collections/Pool.h"
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/HLEC.h"
 #include "Core/HLE/KernelC.h"
@@ -93,7 +95,7 @@ static const wait_kind_t receive_waits = {
 
 static KernelObject *msg_pipe_create(void)
 {
-	return (KernelObject *)calloc(1, sizeof(MsgPipe));
+	return (KernelObject *)pool_alloc(sizeof(MsgPipe));
 }
 
 static void msg_pipe_destroy(KernelObject *o)
@@ -109,7 +111,7 @@ static void msg_pipe_destroy(KernelObject *o)
 	}
 	wait_list_free(&m->senders);
 	wait_list_free(&m->receivers);
-	free(m);
+	pool_free(m);
 }
 
 static void msg_pipe_do_state(PointerWrap *p, KernelObject *o)

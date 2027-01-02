@@ -573,7 +573,7 @@ clean-d3d9shadertest:
 clean: clean-d3d9shadertest
 
 # Kernel objects against threads, a clock and interrupts of the test's own.
-KERNEL_SOURCES = ../Core/ELF/ElfReader.c ../Core/HLE/HLECalls.c ../Core/HLE/KernelObject.c ../Core/HLE/KernelWait.c \
+KERNEL_SOURCES = ../Common/Data/Collections/Pool.c ../Core/ELF/ElfReader.c ../Core/HLE/HLECalls.c ../Core/HLE/KernelObject.c ../Core/HLE/KernelWait.c \
 	../Core/HLE/ThreadQueue.c ../Core/HLE/UidList.c \
 	../Core/HLE/sceCcc.c ../Core/HLE/sceKernelAlarm.c ../Core/HLE/sceKernelMemory.c \
 	../Core/HLE/sceKernelVTimer.c ../Core/HLE/sceUsbMic.c ../Core/Util/BlockAllocator.c \
@@ -598,7 +598,7 @@ test/disctest: test/disctest.c $(DISC_SOURCES)
 	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $^ -lpthread -lm -ldl
 
 # The PSP's devices, on directories of the host.
-FS_SOURCES = $(DISC_SOURCES) ../Common/File/HostFile.c ../Core/FileSystems/FileSystem.c \
+FS_SOURCES = $(DISC_SOURCES) ../Common/Data/Collections/Pool.c ../Common/File/HostFile.c ../Core/FileSystems/FileSystem.c \
 	../Core/FileSystems/MetaFileSystem.c ../Core/FileSystems/DirectoryFileSystem.c \
 	../Core/FileSystems/VirtualDiscFileSystem.c
 test/fstest: test/fstest.c test/statestub.h $(FS_SOURCES) ../Core/PSPLoaders.c ../Core/ELF/ParamSFO.c \
@@ -612,7 +612,7 @@ test/iotest: test/iotest.c test/statestub.h $(FS_SOURCES) ../Core/HLE/sceIo.c \
 	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -lpthread -lm -ldl
 
 # Modules that import from each other, and broken ones. And formats and INI files.
-test/moduletest: test/moduletest.c test/statestub.h ../Core/HLE/sceKernelModule.c ../Core/HLE/HLEFormat.c \
+test/moduletest: test/moduletest.c test/statestub.h ../Common/Data/Collections/Pool.c ../Core/HLE/sceKernelModule.c ../Core/HLE/HLEFormat.c \
 	../Common/Data/Encoding/Inflate.c ../Common/Data/Format/IniRead.c ../Common/File/HostFile.c ../Core/ELF/ElfReader.c \
 	../Core/ELF/PrxDecrypter.c ../Core/HLE/KernelObject.c ../Core/HLE/Plugins.c ../Core/HLE/UidList.c \
 	../Core/Util/BlockAllocator.c ../Core/Util/KL4E.c $(wildcard ../ext/libkirk/*.c) \
@@ -620,7 +620,7 @@ test/moduletest: test/moduletest.c test/statestub.h ../Core/HLE/sceKernelModule.
 	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -ffunction-sections -fdata-sections -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -Wl,--gc-sections -lpthread -lm -ldl
 
 # Events, cheats, fonts, functions that are replaced and the GE's system calls.
-test/coretest: test/coretest.c test/statestub.h ../Core/CoreTiming.c ../Core/CwCheat.c ../Core/Font/PGF.c \
+test/coretest: test/coretest.c test/statestub.h ../Common/Data/Collections/Pool.c ../Core/CoreTiming.c ../Core/CwCheat.c ../Core/Font/PGF.c \
 	../Core/HLE/ReplaceTables.c ../Core/HLE/UidList.c ../Core/HLE/sceGe.c ../Core/MIPS/MIPSAnalyst.c \
 	../Common/Data/Hash/CityHash64.c ../Common/File/HostFile.c \
 	$(filter-out %/glsym_gl.c %/glsym_es2.c %/rglgen.c %/vulkan_symbol_wrapper.c,$(filter $(LIBRETROCOMMONDIR)/%.c,$(SOURCES_C)))
@@ -646,7 +646,7 @@ test/cputest: test/cputest.c test/cpustub.h test/statestub.h $(addprefix ../Core
 	$(CC) -O2 -ffp-contract=off $(SOFTGPU_SANITIZE) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -lm
 
 # The IR, against the interpreter, and the blocks of the jits.
-test/irtest: test/irtest.c test/cpustub.h test/cpurandom.h test/statestub.h $(addprefix ../Core/MIPS/, Interpreter.c InterpreterDispatch.c \
+test/irtest: test/irtest.c test/cpustub.h test/cpurandom.h test/statestub.h ../Common/Data/Collections/Pool.c $(addprefix ../Core/MIPS/, Interpreter.c InterpreterDispatch.c \
 	InterpreterVFPU.c MIPS.c MIPSAnalyst.c MIPSTables.c MIPSVFPUUtils.c) $(filter-out %/IRRegCache.c ../Core/MIPS/IR/IRNative%,$(filter ../Core/MIPS/IR/% ../Core/MIPS/JitCommon/%,$(SOURCES_C))) \
 	../Common/CPUDetect.c ../Common/MemArena.c ../Core/MemMap.c $(LIBRETROCOMMONDIR)/memmap/memmap.c \
 	$(LIBRETROCOMMONDIR)/encodings/encoding_xxh3.c $(LIBRETROCOMMONDIR)/features/features_cpu.c
@@ -657,7 +657,7 @@ test/irtest: test/irtest.c test/cpustub.h test/cpurandom.h test/statestub.h $(ad
 JIT_TEST_EMITTERS = $(filter %Emitter.c %/ABI.c %/Thunk.c,$(SOURCES_C)) ../Common/CodeSpace.c ../Common/MemoryUtil.c \
 	../Common/CPUDetect.c $(LIBRETROCOMMONDIR)/memmap/memmap.c $(LIBRETROCOMMONDIR)/features/features_cpu.c \
 	$(filter $(addprefix $(LIBRETROCOMMONDIR)/, compat/% encodings/encoding_utf.c file/file_path%.c streams/file_stream.c string/% time/% vfs/%),$(SOURCES_C))
-JIT_TEST_SOURCES = test/jittest.c $(addprefix ../Core/MIPS/, Interpreter.c \
+JIT_TEST_SOURCES = test/jittest.c ../Common/Data/Collections/Pool.c $(addprefix ../Core/MIPS/, Interpreter.c \
 	InterpreterDispatch.c InterpreterVFPU.c MIPS.c MIPSAnalyst.c MIPSTables.c MIPSVFPUUtils.c) \
 	$(filter ../Core/MIPS/x86/% ../Core/MIPS/ARM/% ../Core/MIPS/ARM64/% ../Core/MIPS/RiscV/% ../Core/MIPS/LoongArch64/% ../Core/MIPS/JitCommon/%,$(SOURCES_C)) \
 	$(if $(filter riscv64 loongarch64,$(TARGET_ARCH)),$(filter ../Core/MIPS/IR/%,$(SOURCES_C))) $(JIT_TEST_EMITTERS) \
@@ -705,14 +705,14 @@ test/savetest: test/savetest.c test/statestub.h $(FS_SOURCES) ../Core/Dialog/Sav
 	$(CC) -O2 $(SOFTGPU_SANITIZE) $(filter -DHAVE_%,$(COREFLAGS)) -ffunction-sections -fdata-sections -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -Wl,--gc-sections -lpthread -lm -ldl
 
 # The audio decoders and what is in front of them, up to the contexts of sceAtrac.
-test/audiotest: test/audiotest.c test/statestub.h ../Core/HW/AudioDecoder.c ../Core/HW/AudioStream.c \
+test/audiotest: test/audiotest.c test/statestub.h ../Common/Data/Collections/Pool.c ../Core/HW/AudioDecoder.c ../Core/HW/AudioStream.c \
 	../Core/HW/BufferQueue.c ../Core/HW/MpegDemux.c ../Core/HLE/AtracCtx.c ../Core/HLE/AtracCtx2.c \
 	../Core/Util/AtracTrack.c $(addprefix $(LIBRETROCOMMONDIR)/formats/, \
-	aac/raac.c atrac3/ratrac3.c atrac3p/ratrac3p.c mp3/rmp3.c)
-	$(CC) -O2 $(SOFTGPU_SANITIZE) -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -lm
+	aac/raac.c atrac3/ratrac3.c atrac3p/ratrac3p.c mp3/rmp3.c) $(LIBRETROCOMMONDIR)/rthreads/rthreads.c
+	$(CC) -O2 $(SOFTGPU_SANITIZE) -DHAVE_THREADS -I.. -I../Common -I$(LIBRETROCOMMONDIR)/include -o $@ $(filter %.c,$^) -lpthread -lm
 
 # Games on the network, against this machine.
-test/nettest: test/nettest.c ../Core/HLE/sceNetInet.c ../Core/HLE/sceHttp.c ../Core/HLE/sceNetResolver.c \
+test/nettest: test/nettest.c ../Common/Data/Collections/Pool.c ../Core/HLE/sceNetInet.c ../Core/HLE/sceHttp.c ../Core/HLE/sceNetResolver.c \
 	../Core/HLE/sceNet.c ../Core/HLE/sceNp.c ../Core/HLE/InfraDNS.c ../Core/HLE/GameMode.c ../Core/HLE/AdhocServer.c ../Core/HLE/proAdhoc.c ../ext/aemu_postoffice_client/postoffice.c ../Core/HLE/NetAdhocCommon.c ../Common/Data/Format/JsonRead.c ../Core/HLE/NetInetConstants.c ../Core/HLE/NetWaits.c ../Core/Util/BlockAllocator.c \
 	../Common/Net/WebRequest.c ../Common/Net/NetWait.c ../Common/Net/Resolve.c \
 	$(filter-out %/glsym_gl.c %/glsym_es2.c %/rglgen.c %/vulkan_symbol_wrapper.c,$(filter $(LIBRETROCOMMONDIR)/%.c,$(SOURCES_C)))

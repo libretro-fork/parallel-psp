@@ -41,6 +41,7 @@ SOURCES_C += \
 	$(COMMONDIR)/GPU/Shader.c \
 	$(COMMONDIR)/GPU/ShaderWriter.c \
 	$(COMMONDIR)/Data/Collections/KeyMap.c \
+	$(COMMONDIR)/Data/Collections/Pool.c \
 	$(COMMONDIR)/Data/Convert/ColorConv.c \
 	$(COMMONDIR)/Data/Format/JPEG.c \
 	$(COMMONDIR)/Data/Format/SnappyDecode.c \

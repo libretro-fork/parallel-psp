@@ -3832,7 +3832,8 @@ static bool read_and_copy(framebuffer_manager_t *m, const fbm_copy_t *copy, Virt
 	const u32 to_bytes   = rows_bytes(copy->rows, copy->to_stride, copy->row_bytes);
 	bool taken;
 
-	if (copy->rows && can_wait_for(copy->from, from_bytes) && can_wait_for(copy->to, to_bytes)
+	/* With OpenGL the frontend looks at main memory from a thread that can't fetch it. */
+	if (copy->rows && !m->gl && can_wait_for(copy->from, from_bytes) && can_wait_for(copy->to, to_bytes)
 			&& (from >= to + to_bytes || to >= from + from_bytes))
 		m->copy = *copy;
 	taken = m->copy.rows != 0;
@@ -3851,7 +3852,7 @@ static bool start_read(framebuffer_manager_t *m, DrawFramebuffer *fbo, int x, in
 	u8 *times;
 	int i;
 
-	if (!can_wait_for(address, bytes) || !CanDeferVideoMemory())
+	if (!can_wait_for(address, bytes) || (m->gl && !IsVRAMAddress(address)) || !CanDeferVideoMemory())
 		return false;
 	times = eager(m, address);
 	if (*times >= EAGER_MIN)

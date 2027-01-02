@@ -160,21 +160,27 @@ static void log_messages(GLuint name, bool program)
 	free(text);
 }
 
-static void make_shader(glr_shader_t *s)
+static void begin_shader(glr_shader_t *s)
 {
 	const char *code = s->code;
-	GLint success = 0;
 
 	s->shader = glCreateShader(s->stage);
 	glShaderSource(s->shader, 1, &code, NULL);
 	glCompileShader(s->shader);
+}
+
+/* This waits for the driver. */
+static void finish_shader(glr_shader_t *s)
+{
+	GLint success = 0;
+
 	glGetShaderiv(s->shader, GL_COMPILE_STATUS, &success);
 	if (success)
 		return;
 	s->failed = true;
 	ERROR_LOG(LOG_G3D, "Error in shader compilation for: %s", s->desc);
 	log_messages(s->shader, false);
-	log_code(code);
+	log_code(s->code);
 }
 
 static void name_outputs(const glr_program_t *p)
@@ -198,10 +204,9 @@ static void name_outputs(const glr_program_t *p)
 #endif
 }
 
-static void make_program(glr_runner_t *r, glr_program_t *p)
+static void begin_program(glr_program_t *p)
 {
 	const glr_program_desc_t *desc = &p->desc;
-	GLint status = GL_FALSE;
 	int i;
 
 	p->program = glCreateProgram();
@@ -211,6 +216,13 @@ static void make_program(glr_runner_t *r, glr_program_t *p)
 		glBindAttribLocation(p->program, desc->semantics[i].location, desc->semantics[i].name);
 	name_outputs(p);
 	glLinkProgram(p->program);
+}
+
+static void finish_program(glr_runner_t *r, glr_program_t *p)
+{
+	const glr_program_desc_t *desc = &p->desc;
+	GLint status = GL_FALSE;
+	int i;
 
 	glGetProgramiv(p->program, GL_LINK_STATUS, &status);
 	r->linked++;
@@ -438,6 +450,41 @@ static void make_framebuffer(glr_runner_t *r, glr_framebuffer_t *fb)
 	r->readHandle = fb->handle;
 }
 
+void glr_runner_begin_programs(const glr_init_t *inits, size_t count)
+{
+	size_t i;
+
+	for (i = 0; i < count; i++)
+	{
+		if (inits[i].type == GLR_INIT_SHADER)
+			begin_shader(inits[i].u.shader);
+		else if (inits[i].type == GLR_INIT_PROGRAM)
+			begin_program(inits[i].u.program);
+	}
+}
+
+#ifndef GL_COMPLETION_STATUS_KHR
+#define GL_COMPLETION_STATUS_KHR 0x91B1
+#endif
+
+bool glr_runner_programs_done(const glr_init_t *inits, size_t count)
+{
+	size_t i;
+
+	if (!gl_extensions.KHR_parallel_shader_compile && !gl_extensions.ARB_parallel_shader_compile)
+		return true;
+	for (i = 0; i < count; i++)
+	{
+		GLint done = GL_TRUE;
+
+		if (inits[i].type == GLR_INIT_PROGRAM)
+			glGetProgramiv(inits[i].u.program->program, GL_COMPLETION_STATUS_KHR, &done);
+		if (!done)
+			return false;
+	}
+	return true;
+}
+
 void glr_runner_inits(glr_runner_t *r, const glr_init_t *inits, size_t count)
 {
 	const glr_texture_t *bound = NULL;
@@ -474,10 +521,10 @@ void glr_runner_inits(glr_runner_t *r, const glr_init_t *inits, size_t count)
 			make_framebuffer(r, init->u.framebuffer);
 			break;
 		case GLR_INIT_SHADER:
-			make_shader(init->u.shader);
+			finish_shader(init->u.shader);
 			break;
 		case GLR_INIT_PROGRAM:
-			make_program(r, init->u.program);
+			finish_program(r, init->u.program);
 			break;
 		case GLR_INIT_TEXTURE_IMAGE:
 			fill_texture(init);
@@ -1312,6 +1359,85 @@ static void read_back(glr_runner_t *r, const glr_step_t *step)
 	pack_row_length(0);
 }
 
+static void set_read(glr_read_t *read, glr_read_state_t state)
+{
+	retro_atomic_store_release_int(&read->state, state);
+}
+
+static void start_read(glr_runner_t *r, glr_read_t *read, const glr_framebuffer_t *fb)
+{
+	const glr_rect_t *rect = &read->rect;
+	const size_t size = MAX((size_t)rect->w * rect->h * 4, 512 * 272 * 4);
+
+	bind_framebuffer(r, true, fb->handle);
+	glReadBuffer(GL_COLOR_ATTACHMENT0);
+	if (!read->buffer)
+		glGenBuffers(1, &read->buffer);
+	glBindBuffer(GL_PIXEL_PACK_BUFFER, read->buffer);
+	if (read->size < size)
+		glBufferData(GL_PIXEL_PACK_BUFFER, size, NULL, GL_STREAM_READ);
+	read->size = MAX(read->size, size);
+	glPixelStorei(GL_PACK_ALIGNMENT, 4);
+	pack_row_length(rect->w);
+	glReadPixels(rect->x, rect->y, rect->w, rect->h, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+	pack_row_length(0);
+	glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+	read->fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+}
+
+/* With a wait if the GPU isn't done */
+static void map_read(glr_read_t *read)
+{
+	if (read->fence)
+		glDeleteSync(read->fence);
+	read->fence = NULL;
+	glBindBuffer(GL_PIXEL_PACK_BUFFER, read->buffer);
+	read->mapped = (const u8 *)glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (size_t)read->rect.w * read->rect.h * 4, GL_MAP_READ_BIT);
+	glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+	set_read(read, read->mapped ? GLR_READ_THERE : GLR_READ_FAILED);
+}
+
+static void unmap_read(glr_read_t *read)
+{
+	if (!read->mapped)
+		return;
+	glBindBuffer(GL_PIXEL_PACK_BUFFER, read->buffer);
+	glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+	glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+	read->mapped = NULL;
+}
+
+void glr_runner_reads(glr_read_t *reads, int count)
+{
+	int i;
+
+	for (i = 0; i < count; i++)
+	{
+		glr_read_t *read = &reads[i];
+		const int state  = retro_atomic_load_acquire_int(&read->state);
+
+		if (state == GLR_READ_RETURNED)
+		{
+			unmap_read(read);
+			set_read(read, GLR_READ_FREE);
+		}
+		/* Without a fence its step hasn't been run. */
+		else if (state == GLR_READ_ASKED && read->fence && glClientWaitSync(read->fence, 0, 0) != GL_TIMEOUT_EXPIRED)
+			map_read(read);
+	}
+}
+
+void glr_runner_drop_read(glr_read_t *read)
+{
+	unmap_read(read);
+	if (read->fence)
+		glDeleteSync(read->fence);
+	if (read->buffer)
+		glDeleteBuffers(1, &read->buffer);
+	memset(read, 0, sizeof(*read));
+	set_read(read, GLR_READ_FREE);
+}
+
 /* TODO: Maybe move data format conversion here, and always read back 8888. Drivers don't usually provide very optimized
  * conversion implementations, though some do. Just need to be careful about dithering, which may break Danganronpa. */
 void glr_runner_copy_readback(const glr_runner_t *r, int width, int height, DataFormat format, int stride, u8 *pixels)
@@ -1371,6 +1497,13 @@ void glr_runner_steps(glr_runner_t *r, const glr_step_t *steps)
 			break;
 		case GLR_STEP_READBACK:
 			read_back(r, step);
+			break;
+		case GLR_STEP_START_READ:
+			start_read(r, step->u.read.read, step->u.read.src);
+			break;
+		case GLR_STEP_FINISH_READ:
+			if (retro_atomic_load_acquire_int(&step->u.read.read->state) == GLR_READ_ASKED)
+				map_read(step->u.read.read);
 			break;
 		default:
 			break;

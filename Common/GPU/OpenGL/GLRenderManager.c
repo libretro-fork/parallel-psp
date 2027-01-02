@@ -35,7 +35,9 @@
 
 enum
 {
-	COMMANDS_FIRST = 16 * 1024
+	COMMANDS_FIRST = 16 * 1024,
+	/* Runs of the frontend that a frame waits for programs over, before it waits in one */
+	HOLDS_MAX = 16
 };
 
 /* ---- Tasks and steps, which go round ---- */
@@ -78,6 +80,7 @@ static glr_task_t *new_task(gl_render_manager_t *m, glr_task_type_t type)
 	if (task)
 	{
 		task->type = type;
+		task->begun = false;
 		task->frame = m->frame;
 	}
 	return task;
@@ -245,11 +248,20 @@ static void drop_inits(gl_render_manager_t *m, glr_init_t *inits)
 	RBUF_CLEAR(inits);
 }
 
+/* Once for each task */
+static void begin_programs(glr_task_t *task)
+{
+	if (!task->begun)
+		glr_runner_begin_programs(task->inits, RBUF_LEN(task->inits));
+	task->begun = true;
+}
+
 static void run_task(gl_render_manager_t *m, glr_task_t *task)
 {
 	glr_frame_t *frame = &m->frames[task->frame];
 	glr_push_buffer_t *p;
 
+	glr_runner_reads(m->reads, ARRAY_SIZE(m->reads));
 	if (task->type == GLR_TASK_SUBMIT)
 	{
 		forget_pushes(m, frame->garbage);
@@ -258,6 +270,7 @@ static void run_task(gl_render_manager_t *m, glr_task_t *task)
 		task->garbage = NULL;
 	}
 	add_pushes(m, task->inits, RBUF_LEN(task->inits));
+	begin_programs(task);
 	glr_runner_inits(&m->runner, task->inits, RBUF_LEN(task->inits));
 	for (p = frame->pushes; p; p = p->nextOfFrame)
 		glr_push_flush(p);
@@ -281,13 +294,35 @@ static void task_done(gl_render_manager_t *m, glr_task_t *task)
 	parking_notify(busy);
 }
 
-static bool run_until(gl_render_manager_t *m, glr_task_type_t until)
+static bool must_hold(gl_render_manager_t *m, glr_task_t *task)
+{
+	begin_programs(task);
+	if (m->holds >= HOLDS_MAX || glr_runner_programs_done(task->inits, RBUF_LEN(task->inits)))
+		return false;
+	m->holds++;
+	return true;
+}
+
+static bool run_until(gl_render_manager_t *m, glr_task_type_t until, bool may_hold)
 {
 	while (!m->exited)
 	{
 		glr_task_t *task = next_task(m);
 		const glr_task_type_t type = task->type;
 
+		if (type == GLR_TASK_SUBMIT && may_hold && must_hold(m, task))
+		{
+			task->node.next = m->waiting;
+			m->waiting      = &task->node;
+			m->framesHeld  += !m->held;
+			m->held         = true;
+			return true;
+		}
+		if (type == GLR_TASK_PRESENT)
+		{
+			m->held  = false;
+			m->holds = 0;
+		}
 		if (type == GLR_TASK_SUBMIT || type == GLR_TASK_SYNC)
 			run_task(m, task);
 		else if (type == GLR_TASK_EXIT)
@@ -299,14 +334,19 @@ static bool run_until(gl_render_manager_t *m, glr_task_type_t until)
 	return false;
 }
 
-bool glr_thread_frame(gl_render_manager_t *m)
+bool glr_thread_frame(gl_render_manager_t *m, bool may_hold)
 {
-	return run_until(m, GLR_TASK_PRESENT);
+	return run_until(m, GLR_TASK_PRESENT, may_hold);
+}
+
+bool glr_thread_held(const gl_render_manager_t *m)
+{
+	return m->held;
 }
 
 bool glr_thread_run_until_paused(gl_render_manager_t *m)
 {
-	return run_until(m, GLR_TASK_PAUSE);
+	return run_until(m, GLR_TASK_PAUSE, false);
 }
 
 void glr_thread_start(gl_render_manager_t *m)
@@ -354,9 +394,14 @@ static void drop_all(gl_render_manager_t *m)
 
 void glr_thread_end(gl_render_manager_t *m)
 {
-	INFO_LOG(LOG_G3D, "OpenGL: %d programs linked, %d of them for a draw inside a frame", m->runner.linked, m->runner.linkedInFrame);
+	int i;
+
+	INFO_LOG(LOG_G3D, "OpenGL: %d programs linked, %d of them for a draw inside a frame; %d frames waited for one", m->runner.linked, m->runner.linkedInFrame, m->framesHeld);
 	glr_runner_stop(&m->runner);
 	drop_all(m);
+	m->held = false;
+	for (i = 0; i < (int)ARRAY_SIZE(m->reads); i++)
+		glr_runner_drop_read(&m->reads[i]);
 }
 
 void glr_init(gl_render_manager_t *m, const DeviceCaps *caps)
@@ -370,6 +415,8 @@ void glr_init(gl_render_manager_t *m, const DeviceCaps *caps)
 	retro_atomic_int_init(&m->syncing, 0);
 	for (i = 0; i < GLR_FRAMES; i++)
 		retro_atomic_int_init(&m->frames[i].busy, 0);
+	for (i = 0; i < (int)ARRAY_SIZE(m->reads); i++)
+		retro_atomic_int_init(&m->reads[i].state, GLR_READ_FREE);
 }
 
 void glr_free(gl_render_manager_t *m)
@@ -759,6 +806,84 @@ static bool update_cached(glr_readback_t *d, const glr_rect_t *rect)
 	return cached && !d->disabled;
 }
 
+/* Buffers that are read into, and mapped, and fences */
+static bool can_read_later(void)
+{
+	return gl_extensions.GLES3 || (!gl_extensions.IsGLES && gl_version_at_least(3, 2));
+}
+
+static glr_step_t *read_step(gl_render_manager_t *m, glr_step_type_t type, glr_read_t *read, glr_framebuffer_t *src, const char *tag)
+{
+	glr_step_t *step = new_step(m, type, tag);
+
+	if (!step)
+		return NULL;
+	step->u.read.read = read;
+	step->u.read.src  = src;
+	return step;
+}
+
+int glr_start_read(gl_render_manager_t *m, glr_framebuffer_t *src, const glr_rect_t *rect, const char *tag)
+{
+	glr_read_t *read = NULL;
+	size_t i;
+
+	if (!m->insideFrame || !can_read_later())
+		return 0;
+	for (i = 0; i < ARRAY_SIZE(m->reads); i++)
+	{
+		glr_read_t *r   = &m->reads[i];
+		const int state = retro_atomic_load_acquire_int(&r->state);
+
+		if (r->given_up && (state == GLR_READ_THERE || state == GLR_READ_FAILED))
+		{
+			r->given_up = false;
+			retro_atomic_store_release_int(&r->state, GLR_READ_RETURNED);
+		}
+		else if (state == GLR_READ_FREE && !read)
+			read = r;
+	}
+	if (!read)
+		return 0;
+	read->rect     = *rect;
+	read->given_up = false;
+	if (!read_step(m, GLR_STEP_START_READ, read, src, tag))
+		return 0;
+	retro_atomic_store_release_int(&read->state, GLR_READ_ASKED);
+	return (int)(read - m->reads) + 1;
+}
+
+bool glr_read_done(gl_render_manager_t *m, int read)
+{
+	return retro_atomic_load_acquire_int(&m->reads[read - 1].state) != GLR_READ_ASKED;
+}
+
+bool glr_finish_read(gl_render_manager_t *m, int read, DataFormat format, u8 *pixels, int stride, bool *interrupted)
+{
+	glr_read_t *r = &m->reads[read - 1];
+	bool there;
+
+	if (!pixels)
+	{
+		r->given_up = true;
+		return true;
+	}
+	if (!glr_read_done(m, read))
+	{
+		*interrupted = true;
+		if (!read_step(m, GLR_STEP_FINISH_READ, r, NULL, "FinishRead") || !wait_for_all(m))
+		{
+			r->given_up = true;
+			return false;
+		}
+	}
+	there = retro_atomic_load_acquire_int(&r->state) == GLR_READ_THERE;
+	if (there)
+		ConvertFromRGBA8888(pixels, r->mapped, stride, r->rect.w, r->rect.w, r->rect.h, format);
+	retro_atomic_store_release_int(&r->state, GLR_READ_RETURNED);
+	return there;
+}
+
 bool glr_read_framebuffer(gl_render_manager_t *m, glr_framebuffer_t *src, int aspect, const glr_rect_t *rect, DataFormat format, u8 *pixels, int stride, DrawReadback mode, const char *tag)
 {
 	glr_readback_t *delayed = NULL;
@@ -766,7 +891,7 @@ bool glr_read_framebuffer(gl_render_manager_t *m, glr_framebuffer_t *src, int as
 	bool cached = false;
 	bool direct;
 
-	if (mode == DRAW_READBACK_OLD_DATA_OK && src && aspect == GL_COLOR_BUFFER_BIT && (gl_extensions.GLES3 || (!gl_extensions.IsGLES && gl_version_at_least(3, 2))))
+	if (mode == DRAW_READBACK_OLD_DATA_OK && src && aspect == GL_COLOR_BUFFER_BIT && can_read_later())
 	{
 		if (!src->readback)
 			src->readback = glr_readback_create();

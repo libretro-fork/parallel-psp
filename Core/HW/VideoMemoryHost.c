@@ -175,6 +175,9 @@ bool CanDeferVideoMemory(void)
 		owner_thread      = GetCurrentThreadId();
 		exception_handler = AddVectoredExceptionHandler(TRUE, video_access);
 	}
+	/* Another one may take over. */
+	if (!pending.count)
+		owner_thread = GetCurrentThreadId();
 	return exception_handler && owner_thread == GetCurrentThreadId();
 #elif PPSSPP_VIDEO_MEMORY_FAULTS
 	if (!g_memBase || !use_page_size((u32)sysconf(_SC_PAGESIZE)))
@@ -201,6 +204,9 @@ bool CanDeferVideoMemory(void)
 		owner_thread = pthread_self();
 		installed    = true;
 	}
+	/* Another one may take over. */
+	if (!pending.count)
+		owner_thread = pthread_self();
 	return pthread_equal(owner_thread, pthread_self()) != 0;
 #else
 	return false;

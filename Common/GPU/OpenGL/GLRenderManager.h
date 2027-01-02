@@ -126,6 +126,29 @@ typedef struct glr_readback
 	bool failed;
 } glr_readback_t;
 
+typedef enum glr_read_state
+{
+	GLR_READ_FREE,                  /* From here on it is the recording thread's, */
+	GLR_READ_ASKED,                 /* the render thread's, */
+	GLR_READ_THERE,                 /* the recording thread's, */
+	GLR_READ_FAILED,
+	GLR_READ_RETURNED               /* and the render thread's. */
+} glr_read_state_t;
+
+/* One that nothing has waited for yet. The pixels are lent as they are mapped. */
+typedef struct glr_read
+{
+	retro_atomic_int_t state;
+	glr_rect_t rect;
+	const u8 *mapped;
+	/* The recording thread's */
+	bool given_up;
+	/* The render thread's */
+	GLuint buffer;
+	GLsync fence;
+	size_t size;
+} glr_read_t;
+
 typedef struct glr_framebuffer
 {
 	glr_object_t object;
@@ -384,7 +407,9 @@ typedef enum glr_step_type
 	GLR_STEP_RENDER,
 	GLR_STEP_COPY,
 	GLR_STEP_BLIT,
-	GLR_STEP_READBACK
+	GLR_STEP_READBACK,
+	GLR_STEP_START_READ,
+	GLR_STEP_FINISH_READ
 } glr_step_type_t;
 
 typedef struct glr_step
@@ -421,6 +446,11 @@ typedef struct glr_step
 			u8 *dest;
 			int stride;
 		} readback;
+		struct
+		{
+			struct glr_read *read;
+			glr_framebuffer_t *src;
+		} read;
 	} u;
 } glr_step_t;
 
@@ -484,6 +514,7 @@ typedef struct glr_task
 	glr_step_t *lastStep;
 	glr_init_t *inits;              /* of array/rbuf.h */
 	glr_object_t *garbage;
+	bool begun;                     /* Its programs are being made. */
 } glr_task_t;
 
 /* ---- Running it ---- */
@@ -512,7 +543,14 @@ typedef struct glr_runner
 
 void glr_runner_start(glr_runner_t *r);
 void glr_runner_stop(glr_runner_t *r);
+/* Has the driver begin with the shaders and programs of them, before the rest. */
+void glr_runner_begin_programs(const glr_init_t *inits, size_t count);
+/* Whether glr_runner_inits() finds them made. True if the driver doesn't tell */
+bool glr_runner_programs_done(const glr_init_t *inits, size_t count);
 void glr_runner_inits(glr_runner_t *r, const glr_init_t *inits, size_t count);
+/* Those that the GPU is done with are mapped, and those that are returned can be used again. */
+void glr_runner_reads(glr_read_t *reads, int count);
+void glr_runner_drop_read(glr_read_t *read);
 void glr_runner_steps(glr_runner_t *r, const glr_step_t *steps);
 /* What was read back last. The recording thread does this while the other waits for work. */
 void glr_runner_copy_readback(const glr_runner_t *r, int width, int height, DataFormat format, int stride, u8 *pixels);
@@ -595,9 +633,13 @@ typedef struct gl_render_manager
 	/* The render thread's */
 	mpsc_stack_node_t *waiting;     /* tasks, the oldest first */
 	bool exited;
+	bool held;                      /* The frame that is next waits for programs, */
+	int holds;                      /* in so many calls, */
+	int framesHeld;                 /* as others did */
 	glr_runner_t runner;
 
 	glr_frame_t frames[GLR_FRAMES];
+	glr_read_t reads[DRAW_READS_MAX];
 } gl_render_manager_t;
 
 /* From zeros. Both on the thread with the context, the second once the other thread is gone */
@@ -607,8 +649,10 @@ void glr_free(gl_render_manager_t *m);
 /* The thread with the context. False from the later two means it's time to exit. */
 void glr_thread_start(gl_render_manager_t *m);
 void glr_thread_end(gl_render_manager_t *m);
-/* Until a frame is presented */
-bool glr_thread_frame(gl_render_manager_t *m);
+/* Until a frame is presented. With may_hold that can be later, when the driver is still making programs for it: then
+ * glr_thread_held(), and the next call goes on with it. */
+bool glr_thread_frame(gl_render_manager_t *m, bool may_hold);
+bool glr_thread_held(const gl_render_manager_t *m);
 /* Until what glr_notify_paused() queues */
 bool glr_thread_run_until_paused(gl_render_manager_t *m);
 
@@ -668,6 +712,11 @@ bool glr_in_render_pass(const gl_render_manager_t *m);
 /* aspect: GL_COLOR_BUFFER_BIT etc, here and below */
 void glr_copy_framebuffer(gl_render_manager_t *m, glr_framebuffer_t *src, const glr_rect_t *srcRect, glr_framebuffer_t *dst, int x, int y, int aspect, const char *tag);
 void glr_blit_framebuffer(gl_render_manager_t *m, glr_framebuffer_t *src, const glr_rect_t *srcRect, glr_framebuffer_t *dst, const glr_rect_t *dstRect, int aspect, bool filter, const char *tag);
+/* Color, without a wait. 0 if it can't */
+int glr_start_read(gl_render_manager_t *m, glr_framebuffer_t *src, const glr_rect_t *rect, const char *tag);
+bool glr_read_done(gl_render_manager_t *m, int read);
+/* pixels may be NULL. interrupted is set if that ended the step. */
+bool glr_finish_read(gl_render_manager_t *m, int read, DataFormat format, u8 *pixels, int stride, bool *interrupted);
 bool glr_read_framebuffer(gl_render_manager_t *m, glr_framebuffer_t *src, int aspect, const glr_rect_t *rect, DataFormat format, u8 *pixels, int stride, DrawReadback mode, const char *tag);
 
 /* The rest is for a step that renders. */

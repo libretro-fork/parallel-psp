@@ -112,10 +112,15 @@ static void gl_thread_end(lr_video_t *v)
 	glr_thread_end(RENDER);
 }
 
-static bool gl_thread_frame(lr_video_t *v)
+static bool gl_thread_held(lr_video_t *v)
+{
+	return glr_thread_held(RENDER);
+}
+
+static bool gl_thread_frame(lr_video_t *v, bool may_hold)
 {
 	g_defaultFBO = v->hw.get_current_framebuffer();
-	return glr_thread_frame(RENDER);
+	return glr_thread_frame(RENDER, may_hold);
 }
 
 static bool gl_thread_run_until_paused(lr_video_t *v)
@@ -142,6 +147,7 @@ lr_video_t *lr_gl_create(bool core)
 		gl_thread_start,
 		gl_thread_end,
 		gl_thread_frame,
+		gl_thread_held,
 		gl_thread_run_until_paused
 	};
 	lr_gl_t *gl = (lr_gl_t *)lr_video_alloc(sizeof(*gl), &ops, core ? RETRO_HW_CONTEXT_OPENGL_CORE : ANY_CONTEXT, core ? 3 : 0, core ? 1 : 0, false);

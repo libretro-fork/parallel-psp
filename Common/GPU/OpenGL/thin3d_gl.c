@@ -601,6 +601,27 @@ static bool read_framebuffer(DrawContext *draw, DrawFramebuffer *src, int aspect
 	return glr_read_framebuffer(&SELF->render, native(src), aspects_to_gl(aspects), &rect, format, (u8 *)pixels, pixelStride, mode, tag);
 }
 
+static int start_read(DrawContext *draw, DrawFramebuffer *src, int x, int y, int w, int h, const char *tag)
+{
+	glr_rect_t rect;
+
+	rect.x = x;
+	rect.y = y;
+	rect.w = w;
+	rect.h = h;
+	return glr_start_read(&SELF->render, native(src), &rect, tag);
+}
+
+static bool read_done(DrawContext *draw, int read)
+{
+	return glr_read_done(&SELF->render, read);
+}
+
+static bool finish_read(DrawContext *draw, int read, DataFormat format, void *pixels, int pixelStride, bool *interrupted)
+{
+	return glr_finish_read(&SELF->render, read, format, (u8 *)pixels, pixelStride, interrupted);
+}
+
 static void framebuffer_size(DrawContext *draw, DrawFramebuffer *fbo, int *w, int *h)
 {
 	*w = fbo ? fbo->width : draw->targetWidth;
@@ -875,7 +896,7 @@ static const draw_ops_t ops = {
 	set_viewport, set_stencil, draw_vertices_now, clear, begin_frame, end_frame, present, invalidate,
 	set_invalidation_callback, native_object, handle_event,
 	NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-	NULL, NULL, NULL
+	start_read, read_done, finish_read
 };
 
 /* ---- What the driver can do ---- */

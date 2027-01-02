@@ -69,6 +69,10 @@ typedef struct GLExtensions {
 	bool ARB_depth_clamp;
 	bool ARB_stencil_texturing;
 	bool ARB_shader_stencil_export;
+	bool ARB_parallel_shader_compile;
+
+	/* KHR */
+	bool KHR_parallel_shader_compile;
 
 	/* EXT */
 	bool EXT_shader_framebuffer_fetch;

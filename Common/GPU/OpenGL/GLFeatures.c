@@ -109,6 +109,8 @@ static const struct {
 	EXTENSION(ON_ANY, ARB_shader_stencil_export),
 	EXTENSION(ON_ANY, ARB_texture_float),
 	EXTENSION(ON_ANY, ARB_vertex_array_object),
+	EXTENSION(ON_ANY, ARB_parallel_shader_compile),
+	EXTENSION(ON_ANY, KHR_parallel_shader_compile),
 	EXTENSION(ON_ANY, EXT_copy_image),
 	EXTENSION(ON_ANY, EXT_framebuffer_object),
 	EXTENSION(ON_ANY, EXT_gpu_shader4),

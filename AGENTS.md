@@ -138,6 +138,8 @@ for it:
    core's workers; its draws are held in order and the frame is shown when they are drawn, so the
    draw path neither makes the state nor waits for it. On Vulkan a host frame whose end would wait
    for the compile thread stays open over the next runs (libretro's EmuFrame), up to 16 of them.
+   On OpenGL the run leaves a frame whose programs the driver is still making for the next ones, as
+   many (`KHR_parallel_shader_compile`, `glr_thread_frame()`).
    A run that would begin a frame only to wait for the queue (Direct3D 12: every command
    allocator still in use) returns instead and the frontend shows the last picture.
    Vertices, indices and texels are decoded or generated into the

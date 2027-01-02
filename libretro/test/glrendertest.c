@@ -295,6 +295,133 @@ static void test_delayed(test_t *t)
    CHECK(last == FRAMES);
 }
 
+/* Of what was there when it was asked for, whether it is waited for or there by itself */
+static void test_reads(test_t *t)
+{
+   int pixels[8 * 8];
+   u16 packed[8 * 8];
+   int reads[DRAW_READS_MAX];
+   glr_rect_t rect;
+   bool interrupted = false;
+   int i, n, read;
+
+   rect.x = SIDE / 2 - 4;
+   rect.y = 2;
+   rect.w = 7;
+   rect.h = 8;
+   begin(t);
+   clear_to(t, t->a, RED, 1.0f, 0);
+   set_state(t);
+   quad(t, 0.0f, 1.0f, 0.0f, GREEN);
+   read = glr_start_read(&t->m, t->a, &rect, "read");
+   CHECK(read && !glr_read_done(&t->m, read));
+   clear_to(t, t->a, BLUE, 1.0f, 0);
+   memset(pixels, 0x55, sizeof(pixels));
+   CHECK(glr_finish_read(&t->m, read, DATA_FORMAT_R8G8B8A8_UNORM, (u8 *)pixels, 8, &interrupted) && interrupted);
+   for (i = 0; i < 8 * 8; i++)
+      CHECK(pixels[i] == (i % 8 < 4 ? RED : (i % 8 < 7 ? GREEN : 0x55555555)));
+   CHECK(pixel(t, t->a, 1, 1) == BLUE);
+
+   /* By itself */
+   read = glr_start_read(&t->m, t->a, &rect, "read");
+   end(t);
+   for (i = 0; i < 1000 && !glr_read_done(&t->m, read); i++)
+   {
+      begin(t);
+      end(t);
+   }
+   interrupted = false;
+   CHECK(glr_read_done(&t->m, read) && glr_finish_read(&t->m, read, DATA_FORMAT_R5G6B5_UNORM_PACK16, (u8 *)packed, 7, &interrupted) && !interrupted);
+   for (i = 0; i < 7 * 8; i++)
+      CHECK(packed[i] == 0xF800);
+
+   /* As many as there is room for, and again once they are given up */
+   for (n = 0; n < 3; n++)
+   {
+      for (i = 0; i < 4; i++)
+      {
+         begin(t);
+         CHECK(pixel(t, t->a, 1, 1) == BLUE);
+         if (i == 3)
+         {
+            int k;
+
+            for (k = 0; k < DRAW_READS_MAX; k++)
+            {
+               reads[k] = glr_start_read(&t->m, t->a, &rect, "read");
+               CHECK(reads[k]);
+            }
+            CHECK(!glr_start_read(&t->m, t->a, &rect, "read"));
+            for (k = 0; k < DRAW_READS_MAX; k++)
+               glr_finish_read(&t->m, reads[k], DATA_FORMAT_R8G8B8A8_UNORM, NULL, 0, &interrupted);
+         }
+         end(t);
+      }
+      /* Once more, so that those that are there are noticed, and then returned */
+      for (i = 0; i < 1000 && !glr_read_done(&t->m, reads[DRAW_READS_MAX - 1]); i++)
+      {
+         begin(t);
+         end(t);
+      }
+      begin(t);
+      CHECK(!glr_start_read(&t->m, t->a, &rect, "read"));
+      end(t);
+   }
+}
+
+/* A frame whose programs the driver still makes is left for a later call, and then is as it would have been. */
+static void (*programiv)(GLuint program, GLenum what, GLint *value);
+static int unfinished;
+static void slow_programiv(GLuint program, GLenum what, GLint *value)
+{
+   if (what != 0x91B1)
+      programiv(program, what, value);
+   else
+   {
+      *value = !unfinished;
+      unfinished -= unfinished > 0;
+   }
+}
+
+static void test_slow_programs(test_t *t)
+{
+   glr_program_desc_t desc = t->program->desc;
+   glr_program_t *first = t->program;
+   GLint locations[2];
+   int i;
+
+   desc.locations = locations;
+   begin(t);
+   CHECK(pixel(t, t->a, 1, 1) == BLUE);
+   unfinished = 5;
+   t->program = glr_create_program(&t->m, &desc);
+   clear_to(t, t->a, BLACK, 1.0f, 0);
+   set_state(t);
+   quad(t, -1.0f, 1.0f, 0.0f, GREEN);
+   end(t);
+   begin(t);
+   CHECK(pixel(t, t->a, 1, 1) == GREEN);
+   CHECK(t->m.framesHeld == 1 && unfinished == 0);
+   glr_delete(&t->m, t->program);
+   /* Not for ever */
+   unfinished = 1000;
+   t->program = glr_create_program(&t->m, &desc);
+   set_state(t);
+   end(t);
+   begin(t);
+   CHECK(pixel(t, t->a, 1, 1) == GREEN);
+   CHECK(t->m.framesHeld == 2 && unfinished > 900);
+   unfinished = 0;
+   glr_delete(&t->m, t->program);
+   t->program = first;
+   end(t);
+   for (i = 0; i < GLR_FRAMES; i++)
+   {
+      begin(t);
+      end(t);
+   }
+}
+
 /* What a frame leaves on */
 static void test_dither(test_t *t)
 {
@@ -317,6 +444,8 @@ static void record(void *arg)
    test_clear_masks(t);
    test_blit(t);
    test_delayed(t);
+   test_reads(t);
+   test_slow_programs(t);
    test_dither(t);
    delete_all(t);
    /* These are never run. */
@@ -359,17 +488,20 @@ int main(void)
    }
    GLResolveSymbols((rglgen_proc_address_t)eglGetProcAddress);
    CheckGLExtensions();
+   programiv = glGetProgramiv;
+   glGetProgramiv = slow_programiv;
+   gl_extensions.KHR_parallel_shader_compile = true;
    memset(&caps, 0, sizeof(caps));
    glr_init(&t->m, &caps);
    glr_thread_start(&t->m);
    thread = sthread_create(record, t);
-   while (glr_thread_frame(&t->m))
-      frames++;
+   while (glr_thread_frame(&t->m, true))
+      frames += !glr_thread_held(&t->m);
    sthread_join(thread);
    for (i = 0; i < ARRAY_SIZE(off); i++)
       CHECK(!glIsEnabled(off[i]));
    CHECK(t->locations[0] >= 0 && t->locations[1] == -1);
-   CHECK(t->m.runner.linked == 1 && t->m.runner.linkedInFrame == 0);
+   CHECK(t->m.runner.linked == 3 && t->m.runner.linkedInFrame == 2);
    glr_thread_end(&t->m);
    glr_free(&t->m);
    CHECK(glGetError() == GL_NO_ERROR);

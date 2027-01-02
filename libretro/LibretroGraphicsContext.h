@@ -42,8 +42,9 @@ typedef struct lr_video_ops
 	void (*notify_exit)(struct lr_video *v);
 	void (*thread_start)(struct lr_video *v);
 	void (*thread_end)(struct lr_video *v);
-	/* False when there is no more to come */
-	bool (*thread_frame)(struct lr_video *v);
+	/* False when there is no more to come. With may_hold it can leave the frame for the next call: then thread_held(). */
+	bool (*thread_frame)(struct lr_video *v, bool may_hold);
+	bool (*thread_held)(struct lr_video *v);
 	/* Runs what is queued up to where the emu thread has parked. */
 	bool (*thread_run_until_paused)(struct lr_video *v);
 } lr_video_ops_t;

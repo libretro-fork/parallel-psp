@@ -45,6 +45,7 @@
 #include "Core/HW/AvcDecoder.h"
 #include "Core/HW/Display.h"
 #include "Core/HW/MemoryStick.h"
+#include "Core/HW/VideoMemory.h"
 #include "Core/Instance.h"
 #include "Core/MemMapC.h"
 #include "Core/SaveState.h"
@@ -1064,6 +1065,8 @@ static void emu_thread_main(void *arg)
 		case LR_EMU_PAUSE_REQUESTED:
 			/* Unless it is to quit by now. What is queued behind this frame's work tells the frontend that all of it is
 			 * through. */
+			/* The other thread can't fetch what is still on the GPU. */
+			ResolveAllVideoMemory();
 			if (retro_atomic_cas_int(&emu_state, LR_EMU_PAUSE_REQUESTED, LR_EMU_PAUSED))
 				lr_video->ops->notify_paused(lr_video);
 			break;
@@ -1071,6 +1074,7 @@ static void emu_thread_main(void *arg)
 			parking_wait(&emu_state, not_paused, NULL);
 			break;
 		default:
+			ResolveAllVideoMemory();
 			lr_video->ops->notify_exit(lr_video);
 			retro_atomic_store_release_int(&emu_state, LR_EMU_STOPPED);
 			return;
@@ -1100,7 +1104,7 @@ void lr_emu_stop(void)
 	if (lr_emu_state() != LR_EMU_STOPPED)
 		set_emu_state(LR_EMU_QUIT_REQUESTED);
 	/* The frames that are left */
-	while (lr_video->ops->thread_frame(lr_video))
+	while (lr_video->ops->thread_frame(lr_video, false))
 		;
 	sthread_join(emu_thread);
 	emu_thread = NULL;
@@ -1647,10 +1651,22 @@ void retro_run(void)
 	{
 		/* From a pause too: a retro_serialize_size() alone must not stop the game. */
 		lr_emu_start();
-		retro_atomic_store_release_int(&frame_requested, 1);
-		parking_notify(&emu_state);
-		if (!lr_video->ops->thread_frame(lr_video))
+		/* Unless the last one is still to be drawn */
+		if (!lr_video->ops->thread_held(lr_video))
 		{
+			retro_atomic_store_release_int(&frame_requested, 1);
+			parking_notify(&emu_state);
+		}
+		/* With other consoles in the air every run is a frame. */
+		if (!lr_video->ops->thread_frame(lr_video, !psplink_others()))
+		{
+			psplink_end_run();
+			return;
+		}
+		if (lr_video->ops->thread_held(lr_video))
+		{
+			lr_frames_held++;
+			lr_video_repeat();
 			psplink_end_run();
 			return;
 		}

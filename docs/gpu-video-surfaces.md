@@ -47,6 +47,11 @@ begins by writing what has arrived. Only a game that looks earlier waits. One
 that always looks within the same frame is read with a wait at once, as
 protecting the pages would only add to it; that is tried again now and then.
 
+OpenGL runs the emulation on a thread of its own, while the frontend may look at
+main memory from another one. So there only reads into video memory are put off,
+and all of them are finished before that thread is paused (`emu_thread_main()` in
+`libretro/libretro.c`), for states and what else the frontend does then.
+
 `HasVideoMemory()` counts these too. `fbm_has_video()` doesn't, for code that
 treats decoded video differently.
 

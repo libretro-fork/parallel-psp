@@ -12,6 +12,9 @@
  *   LINK_GL      on OpenGL, each console in a context of its own (EGL without
  *                a surface: Mesa's llvmpipe will do), its emulation on its own thread
  *   LINK_ALONE   the frontend has no link bus
+ *   LINK_RELAY   no link bus, but the ad hoc server and the relay on this machine
+ *                (relay.py), at 240 frames a second. It tells how long
+ *                the longest frame took.
  *   LINK_STATE   from:to: the session (each core and the bus) is saved before
  *                frame from, goes on to frame to, is loaded and goes there
  *                again: each frame's picture and sound have to be the same,
@@ -28,6 +31,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #include <EGL/egl.h>
@@ -107,10 +111,11 @@ static struct
    size_t   size;
    void    *data;
 } states[MAX_CONSOLES];
-static int           nconsoles, alone;
+static int           nconsoles, alone, relay;
 static link_bus_t   *bus;
 static link_sched_t *sched;
 static int           gl;
+static double        slowest;
 static EGLDisplay    dpy;
 
 #define FB_W 1024
@@ -134,6 +139,14 @@ static void fnv(uint64_t *h, const void *data, size_t len)
 
    for (i = 0; i < len; i++)
       *h = (*h ^ p[i]) * 1099511628211ULL;
+}
+
+static double now_ms(void)
+{
+   struct timespec t;
+
+   clock_gettime(CLOCK_MONOTONIC, &t);
+   return t.tv_sec * 1000.0 + t.tv_nsec / 1e6;
 }
 
 static void become(console_t *c)
@@ -225,7 +238,7 @@ static bool env_cb(unsigned cmd, void *data)
 
          var->value = NULL;
          if (!strcmp(var->key, "ppsspp_enable_wlan"))
-            var->value = c->wlan ? "enabled" : "disabled";
+            var->value = c->wlan || relay ? "enabled" : "disabled";
          else if (!strcmp(var->key, "ppsspp_software_rendering"))
             var->value = gl ? "disabled" : "enabled";
          else if (!strcmp(var->key, "ppsspp_backend"))
@@ -237,7 +250,13 @@ static bool env_cb(unsigned cmd, void *data)
          else if (!strcmp(var->key, "ppsspp_change_mac_address02"))
             var->value = "a";
          else if (!strcmp(var->key, "ppsspp_change_mac_address12"))
-            var->value = "1";
+         {
+            static const char *const last[MAX_CONSOLES] = { "1", "2", "3", "4" };
+
+            var->value = last[relay ? c->n : 0];
+         }
+         else if (relay && !strcmp(var->key, "ppsspp_change_pro_ad_hoc_server_address"))
+            var->value = "localhost";
          else if (!strncmp(var->key, "ppsspp_change_mac_address", 25))
             var->value = "0";
          return var->value != NULL;
@@ -339,6 +358,22 @@ static int copy_file(const char *from, const char *to)
    return fclose(out) != 0;
 }
 
+/* a folder for the assets, with a list that says this machine has a relay */
+static int write_server_list(const char *dir)
+{
+   char  path[4096];
+   FILE *f;
+
+   snprintf(path, sizeof(path), "%s/PPSSPP", dir);
+   mkdir(path, 0777);
+   snprintf(path, sizeof(path), "%s/PPSSPP/adhoc-servers.json", dir);
+   f = fopen(path, "w");
+   if (!f)
+      return 1;
+   fputs("{ \"servers\": [ { \"host\": \"localhost\", \"data_mode\": \"AemuPostoffice\" } ] }\n", f);
+   return fclose(f) != 0;
+}
+
 #define SYM(field, name) do { *(void **)&c->field = dlsym(lib, name); if (!c->field) return 1; } while (0)
 
 static int start(console_t *c, const char *core, const char *work, const char *content)
@@ -354,6 +389,8 @@ static int start(console_t *c, const char *core, const char *work, const char *c
    else
       snprintf(c->dir, sizeof(c->dir), "%s/saves", work);
    mkdir(c->dir, 0777);
+   if (relay && write_server_list(c->dir))
+      return 1;
    /* a copy of its own: a library opened twice is one */
    snprintf(path, sizeof(path), "%s/core%d.so", work, c->n);
    if (copy_file(core, path) || !(lib = dlopen(path, RTLD_NOW | RTLD_LOCAL)))
@@ -412,8 +449,15 @@ static void run_console(void *user)
 {
    console_t *c = (console_t *)user;
 
+   const double before = now_ms();
+   double       took;
+
    become(c);
    c->run();
+   took = now_ms() - before;
+   /* it boots in the first ones */
+   if (c->frame > 30 && took > slowest)
+      slowest = took;
    c->frame++;
 }
 
@@ -553,7 +597,8 @@ int main(int argc, char **argv)
    if (nconsoles < 1 || nconsoles > MAX_CONSOLES)
       return 2;
    frames = (unsigned)atoi(argv[3]);
-   alone  = getenv("LINK_ALONE") != NULL;
+   relay  = getenv("LINK_RELAY") != NULL;
+   alone  = relay || getenv("LINK_ALONE") != NULL;
    gl     = getenv("LINK_GL") != NULL;
    if (gl)
    {
@@ -619,6 +664,8 @@ int main(int argc, char **argv)
          consoles[off].wlan    = 0;
          consoles[off].updated = 1;
       }
+      if (relay)
+         usleep(4167);
       link_sched_targets_to(sched, 0, targets);
       targets[0] = link_sched_frames(sched, 0) + 1;
       for (i = 0; i < nconsoles; i++)
@@ -664,6 +711,8 @@ int main(int argc, char **argv)
       printf("console %d: %u frames, %u not black, picture %016llx sound %016llx\n", i, consoles[i].frame, consoles[i].lit,
             (unsigned long long)consoles[i].picture, (unsigned long long)consoles[i].sound);
    }
+   if (relay)
+      printf("the longest frame took %d ms\n", (int)slowest);
    stop_all();
    free(seen);
    printf("%d problems\n", fails);

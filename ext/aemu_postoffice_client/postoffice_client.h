@@ -1,16 +1,18 @@
-#ifndef __POSTOFFICE_CLIENT_H
-#define __POSTOFFICE_CLIENT_H
+/* The client of the ad hoc relay (aemu_postoffice). See README.md, and LICENSE.txt for the GPL 3.
+ *
+ * The emulation thread calls all of it. Nothing here waits. */
+
+#pragma once
 
 #include <boolean.h>
 #include <stdint.h>
 
-/* current limits on send/recv calls */
+/* The most that one datagram has */
 #define AEMU_POSTOFFICE_PDP_BLOCK_MAX (10 * 1024)
-#define AEMU_POSTOFFICE_PTP_BLOCK_MAX (50 * 1024)
 
-enum aemu_postoffice_client_errors {
+enum aemu_postoffice_client_errors
+{
 	AEMU_POSTOFFICE_CLIENT_OK = 0,
-	AEMU_POSTOFFICE_CLIENT_UNKNOWN = -1,
 	AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY = -2,
 	AEMU_POSTOFFICE_CLIENT_SESSION_DEAD = -3,
 	AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK = -4,
@@ -18,56 +20,46 @@ enum aemu_postoffice_client_errors {
 	AEMU_POSTOFFICE_CLIENT_SESSION_NETWORK = -6
 };
 
-struct aemu_post_office_sock_addr{
-	uint32_t addr; /* network order */
-	uint16_t port; /* network order */
+/* Both in network order */
+struct aemu_post_office_sock_addr
+{
+	uint32_t addr;
+	uint16_t port;
 };
 
-struct aemu_post_office_sock6_addr{
-	uint8_t addr[16]; /* network order */
-	uint16_t port; /* network order */
-};
+/* Closes all there are. */
+void aemu_post_office_reset(void);
+/* Once a frame: goes on with what is connecting, and with what hasn't been sent yet. */
+void aemu_post_office_frame(void);
+/* Of any of them: WOULD_BLOCK while it connects, NETWORK if that failed, and OK once it was there, even if it has ended since. */
+int aemu_post_office_state(void *session);
 
-int aemu_post_office_init();
+/* These return at once, with one that isn't connected yet. NULL, with the reason in error, if there can't be one. */
+void *pdp_create_v4(const struct aemu_post_office_sock_addr *relay, const char *mac, int port, int *error);
+void *ptp_listen_v4(const struct aemu_post_office_sock_addr *relay, const char *mac, int port, int *error);
+/* A stream is there once the other console has accepted it. */
+void *ptp_connect_v4(const struct aemu_post_office_sock_addr *relay, const char *mac, int port, const char *peer, int peer_port, int *error);
 
-/*
- * Thread safety:
- * multiple threads can perform create/listen/connect
- * only one thread at a time can accept on a created socket
- * only one thread at a time can send on a created socket
- * only one thread at a time can recv/peek on a created socket
- * only one thread at a time can close a created socket
- *
- * violating the above yields undefined results
- */
+/* What is on its way out still goes there. */
+void pdp_delete(void *pdp);
+void ptp_close(void *ptp);
+void ptp_listen_close(void *listener);
 
-void *pdp_create_v6(const struct aemu_post_office_sock6_addr *addr, const char *pdp_mac, int pdp_port, int *state);
-void *pdp_create_v4(const struct aemu_post_office_sock_addr *addr, const char *pdp_mac, int pdp_port, int *state);
-void pdp_delete(void *pdp_handle);
-int pdp_send(void *pdp_handle, const char *pdp_mac, int pdp_port, const char *buf, int len, bool non_block);
-int pdp_recv(void *pdp_handle, char *pdp_mac, int *pdp_port, char *buf, int *len, bool non_block);
-int pdp_peek_next_size(void *pdp_handle);
-int pdp_buffered_data_size(void *pdp_handle);
-int pdp_send_buf_not_full(void *pdp_handle);
-int pdp_is_dead(void *ptp_handle);
-void *ptp_listen_v6(const struct aemu_post_office_sock6_addr *addr, const char *ptp_mac, int ptp_port, int *state);
-void *ptp_listen_v4(const struct aemu_post_office_sock_addr *addr, const char *ptp_mac, int ptp_port, int *state);
-void *ptp_accept(void *ptp_listen_handle, char *ptp_mac, int *ptp_port, bool nonblock, int *state);
-/* cancel_fd: -1, or a socket that becomes readable to give the connect up. */
-void *ptp_connect_v6(const struct aemu_post_office_sock6_addr *addr, const char *src_ptp_mac, int ptp_sport, const char *dst_ptp_mac, int ptp_dport, int *state, int cancel_fd);
-void *ptp_connect_v4(const struct aemu_post_office_sock_addr *addr, const char *src_ptp_mac, int ptp_sport, const char *dst_ptp_mac, int ptp_dport, int *state, int cancel_fd);
-int ptp_send(void *ptp_handle, const char *buf, int len, bool non_block);
-int ptp_recv(void *ptp_handle, char *buf, int *len, bool non_block);
-void ptp_close(void *ptp_handle);
-void ptp_listen_close(void *ptp_listen_handle);
-int ptp_peek_next_size(void *ptp_handle);
-int ptp_send_buf_not_full(void *pdp_handle);
-int ptp_listen_has_request(void *pdp_listen_handler);
-int ptp_is_dead(void *ptp_handle);
+/* Datagrams. The first ones are taken before it is connected. */
+int pdp_send(void *pdp, const char *mac, int port, const char *data, int size);
+int pdp_recv(void *pdp, char *mac, int *port, char *data, int *size);
+/* 0 if none is there */
+int pdp_peek_next_size(void *pdp);
+/* Of all that are there */
+int pdp_buffered_data_size(void *pdp);
+bool pdp_can_send(void *pdp);
 
-int pdp_get_native_sock(void *pdp_handle);
-int ptp_get_native_sock(void *ptp_handle);
-int ptp_listen_get_native_sock(void *ptp_listen_handle);
-int ptp_listen_is_dead(void *ptp_listen_handle);
+/* size comes back as what was taken. */
+int ptp_send(void *ptp, const char *data, int *size);
+int ptp_recv(void *ptp, char *data, int *size);
+int ptp_peek_next_size(void *ptp);
+bool ptp_can_send(void *ptp);
 
-#endif
+/* 1 if ptp_accept has one to give. It answers NULL and WOULD_BLOCK if not. */
+int ptp_listen_has_request(void *listener);
+void *ptp_accept(void *listener, char *mac, int *port, int *state);

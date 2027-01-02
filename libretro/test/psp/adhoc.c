@@ -18,6 +18,7 @@ typedef unsigned int   u32;
 #define ROUNDS     120
 #define WOULD_BLOCK ((int)0x80410709)
 #define TIMED_OUT   ((int)0x80410715)
+#define BUSY        ((int)0x80410b10)
 
 int sceIoWrite(int fd, const void *data, u32 size);
 int sceDisplayWaitVblankStart(void);
@@ -199,10 +200,15 @@ static int peer_count(void)
 
 static void meet(void)
 {
-   int i, size, tries;
+   int i, size, tries, result = BUSY;
 
+   /* It is busy until it has logged in, where there is a server. */
    if (self[5] == 1)
-      say("create ", sceNetAdhocctlCreate("ROOM"));
+   {
+      for (tries = 0; tries < 1200 && (result = sceNetAdhocctlCreate("ROOM")) == BUSY; tries++)
+         sceDisplayWaitVblankStart();
+      say("create ", result);
+   }
    else
    {
       for (tries = 0; tries < 600; tries++)
@@ -222,7 +228,9 @@ static void meet(void)
             break;
          }
       }
-      say("connect ", sceNetAdhocctlConnect("ROOM"));
+      for (tries = 0; tries < 1200 && (result = sceNetAdhocctlConnect("ROOM")) == BUSY; tries++)
+         sceDisplayWaitVblankStart();
+      say("connect ", result);
    }
    for (tries = 0; tries < 600 && state() != CONNECTED; tries++)
       sceDisplayWaitVblankStart();

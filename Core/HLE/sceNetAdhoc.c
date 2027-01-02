@@ -43,6 +43,7 @@
 #include "Core/HLE/NetAdhocCommon.h"
 #include "Core/HLE/adhoc_link.h"
 #include "Core/HLE/proAdhoc.h"
+#include "ext/aemu_postoffice_client/postoffice_client.h"
 #include "Core/HLE/sceNet.h"
 #include "Core/HLE/sceNetAdhoc.h"
 #include "Core/HLE/sceNetAdhocMatching.h"
@@ -979,6 +980,7 @@ void adhoc_library_term(void)
 		return;
 	deleteAllGMB();
 	deleteAllAdhocSockets();
+	aemu_post_office_reset();
 	netAdhocInited = false;
 }
 

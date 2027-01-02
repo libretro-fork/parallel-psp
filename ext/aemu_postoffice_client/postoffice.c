@@ -1,1111 +1,709 @@
+/* The client of the ad hoc relay (aemu_postoffice). See README.md, and LICENSE.txt for the GPL 3. */
+
+#include <retro_posix_source.h>
+
+#include "ppsspp_config.h"
+
+#include <stddef.h>
 #include <string.h>
-#include <stdint.h>
-#include <stdbool.h>
+#include <net/net_socket.h>
+#include <retro_endianness.h>
+#include <retro_miscellaneous.h>
 
-#include "postoffice_client.h"
+#include "Common/CommonTypes.h"
+#include "Common/HostClock.h"
+#include "Common/LogC.h"
+#include "Common/Net/SocketCompat.h"
+#include "ext/aemu_postoffice_client/postoffice_client.h"
 
-#include "log_impl.h"
-#include "sock_impl.h"
-#include "postoffice_mem.h"
+/* What goes over the wire, little endian. An address has 6 bytes and 2 of padding. */
+enum
+{
+	HELLO_SIZE = 24,      /* Kind, address, port, the other's address, its port */
+	DATAGRAM_HEADER = 14, /* Address, port, size */
+	STREAM_HEADER = 4,    /* Size */
+	GREETING_SIZE = 10,   /* Address, port */
+	STREAM_BLOCK_MAX = 50 * 1024
+};
 
-#include "aemu_postoffice_packets.h"
+enum
+{
+	HELLO_PDP = 0,
+	HELLO_LISTEN = 1,
+	HELLO_CONNECT = 2,
+	HELLO_ACCEPT = 3
+};
 
-#include <retro_atomic.h>
-#include <rthreads/retro_eventcount.h>
+enum
+{
+	PER_KIND = 32,
+	OUT_SIZE = HELLO_SIZE + DATAGRAM_HEADER + AEMU_POSTOFFICE_PDP_BLOCK_MAX,
+	PDP_RING = DATAGRAM_HEADER + AEMU_POSTOFFICE_PDP_BLOCK_MAX,
+	PTP_RING = STREAM_BLOCK_MAX,
+	/* What a stream sends isn't cut into smaller ones than this. */
+	STREAM_PIECE = 1024,
+	SOCKET_BUFFER = 2626560,
+	CONNECT_SECONDS = 5
+};
 
-/* A close parks here until the operations in flight on its session are done. */
-static retro_eventcount_t close_ec;
+typedef enum
+{
+	KIND_PDP,
+	KIND_LISTENER,
+	KIND_STREAM,
+	KIND_COUNT
+} kind_t;
 
-#define ABORTING(session) (retro_atomic_load_acquire_int(&(session)->abort) != 0)
+typedef enum
+{
+	STATE_FREE,
+	STATE_CONNECTING,
+	STATE_GREETING,       /* A stream waits for the relay to tell that the other end is there. */
+	STATE_OPEN,
+	STATE_ENDED
+} state_t;
 
-static void op_end(retro_atomic_int_t *inflight, retro_atomic_int_t *abort){
-	if (retro_atomic_fetch_sub_int(inflight, 1) == 1){
-		/* Paired with the fence in session_close: either it sees us gone, or we see it waiting. */
-		retro_atomic_thread_fence_seq_cst();
-		if (retro_atomic_load_acquire_int(abort)){
-			retro_eventcount_notify(&close_ec);
+typedef struct session
+{
+	kind_t kind;
+	state_t state;
+	int fd;
+	bool was_open;
+	bool has_data;        /* The game sent something. */
+	bool closing;         /* The game is done with it, and not all of that is out yet. */
+	bool hurry;           /* The greeting has to come as soon as the connection. */
+	int64_t started;
+	struct sockaddr_in address;
+	struct addrinfo target;
+	u8 mac[6];
+	u16 port;
+	/* A stream's greeting, or a listener's next request */
+	u8 greeting[GREETING_SIZE];
+	unsigned greeting_size;
+	struct session *accepting; /* A listener's, until the game takes it */
+	/* As it came, headers and all. Only what is before scanned has been looked at. */
+	u8 *ring;
+	unsigned ring_size;
+	unsigned first;
+	unsigned used;
+	unsigned scanned;
+	unsigned block;       /* The size of the one that scanned is in, and what is left of it */
+	unsigned block_left;
+	unsigned read_left;   /* Of the one that a stream is read from */
+	unsigned there;       /* Bytes for the game: of whole datagrams, or of a stream */
+	unsigned out_first;
+	unsigned out_used;
+	u8 out[OUT_SIZE];
+} session_t;
+
+static session_t sessions[KIND_COUNT][PER_KIND];
+static u8 pdp_rings[PER_KIND][PDP_RING];
+static u8 ptp_rings[PER_KIND][PTP_RING];
+
+/* ---- the connection ---- */
+
+static void end_session(session_t *s, const char *why)
+{
+	if (s->was_open)
+		INFO_LOG(LOG_sceNet, "Relay: %s", why);
+	else
+		ERROR_LOG(LOG_sceNet, "Relay, before it was connected: %s", why);
+	socket_close(s->fd);
+	s->state    = STATE_ENDED;
+	s->out_used = 0;
+}
+
+/* 0 if nothing is there. The session may have ended then. */
+static unsigned receive(session_t *s, void *to, unsigned size)
+{
+	const int got = (int)recv(s->fd, (char *)to, size, 0);
+
+	if (got > 0)
+		return (unsigned)got;
+	if (got == 0)
+		end_session(s, "the other end has closed it");
+	else if (!isagain(got) && socket_errno != EINTR)
+		end_session(s, "receiving failed");
+	return 0;
+}
+
+static void flush(session_t *s)
+{
+	if (s->state != STATE_GREETING && s->state != STATE_OPEN)
+		return;
+	while (s->out_used)
+	{
+		const int sent = (int)send(s->fd, (const char *)s->out + s->out_first, s->out_used, MSG_NOSIGNAL);
+
+		if (sent <= 0)
+		{
+			if (sent < 0 && !isagain(sent) && socket_errno != EINTR)
+				end_session(s, "sending failed");
+			return;
 		}
+		s->out_first += sent;
+		s->out_used  -= sent;
 	}
 }
 
-/* False if the session is closing; the operation must not touch it then. */
-static bool op_begin(retro_atomic_int_t *inflight, retro_atomic_int_t *abort){
-	retro_atomic_fetch_add_int(inflight, 1);
-	retro_atomic_thread_fence_seq_cst();
-	if (retro_atomic_load_acquire_int(abort)){
-		op_end(inflight, abort);
-		return false;
+/* NULL if there is no room. */
+static u8 *out_room(session_t *s, unsigned size)
+{
+	u8 *to;
+
+	if (s->out_used + size > OUT_SIZE)
+		return NULL;
+	if (s->out_first + s->out_used + size > OUT_SIZE)
+	{
+		memmove(s->out, s->out + s->out_first, s->out_used);
+		s->out_first = 0;
+	}
+	to = s->out + s->out_first + s->out_used;
+	s->out_used += size;
+	return to;
+}
+
+static bool collect_greeting(session_t *s)
+{
+	if (s->greeting_size < GREETING_SIZE)
+		s->greeting_size += receive(s, s->greeting + s->greeting_size, GREETING_SIZE - s->greeting_size);
+	return s->greeting_size == GREETING_SIZE;
+}
+
+/* Goes on with what there is to do. */
+static void advance(session_t *s)
+{
+	if (s->state == STATE_CONNECTING)
+	{
+		switch (socket_connect_step(s->fd, &s->target))
+		{
+			case SOCKET_CONNECT_READY:
+				s->state    = s->kind == KIND_STREAM ? STATE_GREETING : STATE_OPEN;
+				s->was_open = s->state == STATE_OPEN;
+				break;
+			case SOCKET_CONNECT_PENDING:
+				break;
+			default:
+				end_session(s, "no connection");
+				return;
+		}
+	}
+	flush(s);
+	if (s->state == STATE_GREETING && collect_greeting(s))
+	{
+		s->state    = STATE_OPEN;
+		s->was_open = true;
+	}
+	if ((s->state == STATE_CONNECTING || (s->state == STATE_GREETING && s->hurry)) && HOST_CLOCK_SECONDS() - s->started > CONNECT_SECONDS)
+		end_session(s, "no answer");
+}
+
+static void free_session(session_t *s)
+{
+	if (s->state != STATE_FREE && s->state != STATE_ENDED)
+		socket_close(s->fd);
+	s->state   = STATE_FREE;
+	s->closing = false;
+}
+
+static void close_session(session_t *s)
+{
+	if (!s)
+		return;
+	if (s->accepting)
+		free_session(s->accepting);
+	s->accepting = NULL;
+	flush(s);
+	s->closing = s->out_used && s->has_data;
+	if (!s->closing)
+		free_session(s);
+}
+
+/* If all are taken, one goes that the game has closed. */
+static session_t *free_place(kind_t kind)
+{
+	session_t *last = NULL;
+	unsigned i;
+
+	for (i = 0; i < PER_KIND; i++)
+	{
+		session_t *s = &sessions[kind][i];
+
+		if (s->state == STATE_FREE)
+			return s;
+		if (s->closing)
+			last = s;
+	}
+	if (last)
+		free_session(last);
+	return last;
+}
+
+static void put_address(u8 *to, const void *mac, int port)
+{
+	memcpy(to, mac, 6);
+	to[6] = 0;
+	to[7] = 0;
+	retro_set_unaligned_16le(to + 8, (u16)port);
+}
+
+static void set_option(int fd, int level, int name, int value)
+{
+	setsockopt(fd, level, name, (const char *)&value, sizeof(value));
+}
+
+static session_t *open_session(kind_t kind, unsigned hello, const struct sockaddr_in *address, const void *mac, int port, const void *peer, int peer_port, int *error)
+{
+	static const u8 nobody[6] = { 0, 0, 0, 0, 0, 0 };
+	session_t *s = free_place(kind);
+	size_t place;
+	u8 *out;
+
+	*error = AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY;
+	if (!s)
+	{
+		ERROR_LOG(LOG_sceNet, "Relay: too many sockets");
+		return NULL;
+	}
+	place = (size_t)(s - sessions[kind]);
+	memset(s, 0, offsetof(session_t, out));
+	s->kind      = kind;
+	s->address   = *address;
+	s->port      = (u16)port;
+	s->started   = HOST_CLOCK_SECONDS();
+	s->hurry     = hello == HELLO_ACCEPT;
+	s->ring      = kind == KIND_PDP ? pdp_rings[place] : ptp_rings[place];
+	s->ring_size = kind == KIND_PDP ? PDP_RING : PTP_RING;
+	memcpy(s->mac, mac, 6);
+	s->target.ai_family   = AF_INET;
+	s->target.ai_socktype = SOCK_STREAM;
+	s->target.ai_addr     = (struct sockaddr *)&s->address;
+	s->target.ai_addrlen  = sizeof(s->address);
+
+	out = out_room(s, HELLO_SIZE);
+	retro_set_unaligned_32le(out, hello);
+	put_address(out + 4, mac, port);
+	put_address(out + 14, peer ? peer : nobody, peer_port);
+
+	*error = AEMU_POSTOFFICE_CLIENT_SESSION_NETWORK;
+	network_init();
+	s->fd = (int)socket(AF_INET, SOCK_STREAM, 0);
+	if (s->fd == (int)INVALID_SOCKET)
+	{
+		ERROR_LOG(LOG_sceNet, "Relay: no socket, %d", socket_errno);
+		return NULL;
+	}
+	set_option(s->fd, IPPROTO_TCP, TCP_NODELAY, 1);
+	set_option(s->fd, SOL_SOCKET, SO_SNDBUF, SOCKET_BUFFER);
+	set_option(s->fd, SOL_SOCKET, SO_RCVBUF, SOCKET_BUFFER);
+#if defined(SO_NOSIGPIPE) && !PPSSPP_PLATFORM(LINUX)
+	set_option(s->fd, SOL_SOCKET, SO_NOSIGPIPE, 1);
+#endif
+	s->state = STATE_CONNECTING;
+	if (socket_connect_begin(s->fd, &s->target) == SOCKET_CONNECT_ERROR)
+	{
+		ERROR_LOG(LOG_sceNet, "Relay: can't connect, %d", socket_errno);
+		free_session(s);
+		return NULL;
+	}
+	*error = AEMU_POSTOFFICE_CLIENT_OK;
+	return s;
+}
+
+static session_t *open_v4(kind_t kind, unsigned hello, const struct aemu_post_office_sock_addr *relay, const void *mac, int port, const void *peer, int peer_port, int *error)
+{
+	struct sockaddr_in address;
+
+	memset(&address, 0, sizeof(address));
+	address.sin_family      = AF_INET;
+	address.sin_addr.s_addr = relay->addr;
+	address.sin_port        = relay->port;
+	return open_session(kind, hello, &address, mac, port, peer, peer_port, error);
+}
+
+/* ---- what came ---- */
+
+static void ring_peek(const session_t *s, unsigned at, void *to, unsigned size)
+{
+	const unsigned from = (s->first + at) % s->ring_size;
+	const unsigned part = MIN(size, s->ring_size - from);
+
+	memcpy(to, s->ring + from, part);
+	memcpy((u8 *)to + part, s->ring, size - part);
+}
+
+static u32 ring_u32(const session_t *s, unsigned at)
+{
+	u8 v[4];
+
+	ring_peek(s, at, v, 4);
+	return retro_get_unaligned_32le(v);
+}
+
+static void ring_drop(session_t *s, unsigned size)
+{
+	s->first    = (s->first + size) % s->ring_size;
+	s->used    -= size;
+	s->scanned -= size;
+}
+
+/* Counts what is there. False if it makes no sense. */
+static bool scan(session_t *s)
+{
+	const unsigned header = s->kind == KIND_PDP ? DATAGRAM_HEADER : STREAM_HEADER;
+	const unsigned most   = s->kind == KIND_PDP ? AEMU_POSTOFFICE_PDP_BLOCK_MAX : STREAM_BLOCK_MAX;
+
+	while (s->scanned < s->used)
+	{
+		const unsigned left = s->used - s->scanned;
+
+		if (s->block_left)
+		{
+			const unsigned part = MIN(left, s->block_left);
+
+			s->scanned    += part;
+			s->block_left -= part;
+			if (s->kind == KIND_STREAM)
+				s->there += part;
+			else if (!s->block_left)
+				s->there += s->block;
+			continue;
+		}
+		if (left < header)
+			break;
+		/* The size comes last. */
+		s->block      = ring_u32(s, s->scanned + header - 4);
+		s->block_left = s->block;
+		s->scanned   += header;
+		if (s->block > most)
+			return false;
 	}
 	return true;
 }
 
-/* Stops new operations, wakes any that are blocked, and waits for those in flight. */
-static void session_close(retro_atomic_int_t *inflight, retro_atomic_int_t *abort, int sock, bool dead){
-	retro_atomic_store_release_int(abort, 1);
-	retro_atomic_thread_fence_seq_cst();
-	if (retro_atomic_load_acquire_int(inflight) == 0){
-		return;
+/* A header that isn't followed by anything for the game: it can't be told from there being nothing. */
+static void drop_empty(session_t *s)
+{
+	if (s->kind == KIND_PDP)
+	{
+		while (s->scanned >= DATAGRAM_HEADER && !ring_u32(s, DATAGRAM_HEADER - 4))
+			ring_drop(s, DATAGRAM_HEADER);
 	}
-	if (!dead){
-		native_shutdown_tcp_sock(sock);
-	}
-	for (;;){
-		int key = retro_eventcount_prepare_wait(&close_ec);
-		if (retro_atomic_load_acquire_int(inflight) == 0){
-			retro_eventcount_cancel_wait(&close_ec);
-			return;
+	else
+	{
+		while (!s->read_left && s->scanned >= STREAM_HEADER)
+		{
+			s->read_left = ring_u32(s, 0);
+			ring_drop(s, STREAM_HEADER);
 		}
-		retro_eventcount_commit_wait(&close_ec, key);
 	}
 }
 
-static void session_init_flags(retro_atomic_int_t *inflight, retro_atomic_int_t *abort){
-	retro_atomic_int_init(inflight, 0);
-	retro_atomic_int_init(abort, 0);
-}
+/* Takes what the host has. */
+static void fill(session_t *s)
+{
+	advance(s);
+	while (s->state == STATE_OPEN)
+	{
+		const unsigned end  = (s->first + s->used) % s->ring_size;
+		const unsigned room = MIN(s->ring_size - s->used, s->ring_size - end);
+		const unsigned got  = room ? receive(s, s->ring + end, room) : 0;
 
-/* A blocking receive waiting for data. False if the session is closing or broke. */
-static bool session_wait_readable(retro_atomic_int_t *inflight, retro_atomic_int_t *abort, int sock){
-	if (!op_begin(inflight, abort)){
-		return false;
-	}
-	int wait = native_wait(sock, false, -1, -1);
-	op_end(inflight, abort);
-	return wait > 0 && !retro_atomic_load_acquire_int(abort);
-}
-
-int aemu_post_office_init(){
-	static bool first_run = true;
-	if (first_run){
-		first_run = false;
-		init_postoffice_mem();
-
-		for (int i = 0;i < NUM_PDP_SESSIONS;i++){
-			pdp_sessions[i].sock = -1;
-			retro_atomic_int_init(&pdp_sessions[i].claimed, 0);
-		}
-		for (int i = 0;i < NUM_PTP_LISTEN_SESSIONS;i++){
-			ptp_listen_sessions[i].sock = -1;
-			retro_atomic_int_init(&ptp_listen_sessions[i].claimed, 0);
-		}
-		for (int i = 0;i < NUM_PTP_SESSIONS;i++){
-			ptp_sessions[i].sock = -1;
-			retro_atomic_int_init(&ptp_sessions[i].claimed, 0);
-		}
-
-		retro_eventcount_init(&close_ec);
-	}else{
-		// re-run, close all opened sessions
-		for (int i = 0;i < NUM_PDP_SESSIONS;i++){
-			if(pdp_sessions[i].sock != -1){
-				pdp_delete(&pdp_sessions[i]);
-			}
-		}
-		for (int i = 0;i < NUM_PTP_LISTEN_SESSIONS;i++){
-			if(ptp_listen_sessions[i].sock != -1){
-				ptp_listen_close(&ptp_listen_sessions[i]);
-			}
-		}
-		for (int i = 0;i < NUM_PTP_SESSIONS;i++){
-			if(ptp_sessions[i].sock != -1){
-				ptp_close(&ptp_sessions[i]);
-			}
-		}
-	}
-	return 0;
-}
-
-static int create_and_init_socket(void *addr, int addrlen, const char *init_packet, int init_packet_len, const char *caller_name, int cancel_fd){
-	int sock = native_connect_tcp_sock(addr, addrlen, cancel_fd);
-	if (sock < 0){
-		LOG("%s: tcp connection failed\n", caller_name);
-		return sock;
-	}
-
-	retro_atomic_int_t abort;
-	retro_atomic_int_init(&abort, 0);
-	int write_status = native_send_till_done(sock, (char *)init_packet, init_packet_len, false, &abort, cancel_fd);
-	if (write_status == -1){
-		LOG("%s: failed sending init packet\n", caller_name);
-		native_close_tcp_sock(sock);
-		return AEMU_POSTOFFICE_CLIENT_SESSION_NETWORK;
-	}
-
-	return sock;
-}
-
-static void *pdp_create(void *addr, int addrlen, const char *pdp_mac, int pdp_port, int *state){
-	struct pdp_session* session = NULL;
-	for(int i = 0;i < NUM_PDP_SESSIONS;i++){
-		if (retro_atomic_cas_int(&pdp_sessions[i].claimed, 0, 1)){
-			session = &pdp_sessions[i];
-			session->sock = 0;
+		if (!got)
+			break;
+		s->used += got;
+		if (!scan(s))
+		{
+			s->used  = 0;
+			s->there = 0;
+			end_session(s, "it sent something else than blocks");
 			break;
 		}
+		drop_empty(s);
 	}
-	if (session == NULL){
-		LOG("%s: failed allocating memory for pdp session\n", __func__);
-		*state = AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY;
-		return NULL;
-	}
-
-	// Prepare init packet
-	struct aemu_postoffice_init init_packet = {0};
-	init_packet.init_type = AEMU_POSTOFFICE_INIT_PDP;
-	memcpy(init_packet.src_addr, pdp_mac, 6);
-	init_packet.sport = pdp_port;
-
-	int sock = create_and_init_socket(addr, addrlen, (char *)&init_packet, sizeof(init_packet), __func__, -1);
-
-	if (sock < 0){
-		*state = sock;
-		session->sock = -1;
-		retro_atomic_store_release_int(&session->claimed, 0);
-		return NULL;
-	}
-
-	memcpy(session->pdp_mac, pdp_mac, 6);
-	session->pdp_port = pdp_port;
-	session->sock = sock;
-	session->dead = false;
-	session_init_flags(&session->inflight, &session->abort);
-	session->recv_ring_buf_start = 0;
-	session->recv_ring_buf_used = 0;
-	session->buffered_data = 0;
-	session->bytes_till_next_header = 0;
-	session->last_block_size = 0;
-
-	*state = AEMU_POSTOFFICE_CLIENT_OK;
-	return session;
 }
 
-void *pdp_create_v6(const struct aemu_post_office_sock6_addr *addr, const char *pdp_mac, int pdp_port, int *state){
-	native_sock6_addr native_addr;
-	to_native_sock6_addr(&native_addr, addr);
-
-	return pdp_create(&native_addr, sizeof(native_addr), pdp_mac, pdp_port, state);
+/* Once all has been read */
+static bool is_dead(const session_t *s)
+{
+	return s->state == STATE_ENDED && !s->there;
 }
 
-void *pdp_create_v4(const struct aemu_post_office_sock_addr *addr, const char *pdp_mac, int pdp_port, int *state){
-	native_sock_addr native_addr;
-	to_native_sock_addr(&native_addr, addr);
+/* ---- all of them ---- */
 
-	return pdp_create(&native_addr, sizeof(native_addr), pdp_mac, pdp_port, state);
+void aemu_post_office_reset(void)
+{
+	unsigned kind, i;
+
+	for (kind = 0; kind < KIND_COUNT; kind++)
+	{
+		for (i = 0; i < PER_KIND; i++)
+			free_session(&sessions[kind][i]);
+	}
 }
 
-int pdp_send(void *pdp_handle, const char *pdp_mac, int pdp_port, const char *buf, int len, bool non_block){
-	if (pdp_handle == NULL){
-		return -1;
-	}
-	struct pdp_session *session = (struct pdp_session *)pdp_handle;
-	if (session->dead || ABORTING(session)){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
+void aemu_post_office_frame(void)
+{
+	unsigned kind, i;
 
-	if (len > AEMU_POSTOFFICE_PDP_BLOCK_MAX){
-		LOG("%s: failed sending data, data too big, %d\n", __func__, len);
+	for (kind = 0; kind < KIND_COUNT; kind++)
+	{
+		for (i = 0; i < PER_KIND; i++)
+		{
+			session_t *s = &sessions[kind][i];
+
+			if (s->state == STATE_FREE)
+				continue;
+			advance(s);
+			if (s->closing && !s->out_used)
+				free_session(s);
+		}
+	}
+}
+
+int aemu_post_office_state(void *session)
+{
+	session_t *s = (session_t *)session;
+
+	if (!s->was_open)
+		advance(s);
+	if (s->was_open)
+		return AEMU_POSTOFFICE_CLIENT_OK;
+	return s->state == STATE_ENDED ? AEMU_POSTOFFICE_CLIENT_SESSION_NETWORK : AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
+}
+
+/* ---- datagrams ---- */
+
+void *pdp_create_v4(const struct aemu_post_office_sock_addr *relay, const char *mac, int port, int *error)
+{
+	return open_v4(KIND_PDP, HELLO_PDP, relay, mac, port, NULL, 0, error);
+}
+
+void pdp_delete(void *pdp)
+{
+	close_session((session_t *)pdp);
+}
+
+int pdp_send(void *pdp, const char *mac, int port, const char *data, int size)
+{
+	session_t *s = (session_t *)pdp;
+	u8 *out;
+
+	if (size < 0 || size > AEMU_POSTOFFICE_PDP_BLOCK_MAX)
 		return AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY;
-	}
-
-	// Write header
-	struct aemu_postoffice_pdp pdp_header = {
-		.port = pdp_port,
-		.size = len
-	};
-	memcpy(pdp_header.addr, pdp_mac, 6);
-
-	if (!op_begin(&session->inflight, &session->abort)){
+	advance(s);
+	if (s->state == STATE_ENDED)
 		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-	int send_status = native_send_till_done(session->sock, (char *)&pdp_header, sizeof(pdp_header), non_block, &session->abort, -1);
-	op_end(&session->inflight, &session->abort);
-	if (send_status == AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK){
+	out = out_room(s, DATAGRAM_HEADER + size);
+	if (!out)
 		return AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
-	}
-	if (send_status == NATIVE_SOCK_ABORTED){
-		// getting aborted
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	if (send_status < 0){
-		// Error
-		LOG("%s: failed sending header\n", __func__);
-		session->dead = true;
-		native_close_tcp_sock(session->sock);
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	if (!op_begin(&session->inflight, &session->abort)){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-	send_status = native_send_till_done(session->sock, buf, len, false, &session->abort, -1);
-	op_end(&session->inflight, &session->abort);
-	if (send_status == NATIVE_SOCK_ABORTED){
-		// getting aborted
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	if (send_status < 0){
-		// Error
-		LOG("%s: failed sending data\n", __func__);
-		session->dead = true;
-		native_close_tcp_sock(session->sock);
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	return AEMU_POSTOFFICE_CLIENT_OK;
+	put_address(out, mac, port);
+	retro_set_unaligned_32le(out + 10, (u32)size);
+	memcpy(out + DATAGRAM_HEADER, data, size);
+	s->has_data = true;
+	flush(s);
+	return s->state == STATE_ENDED ? AEMU_POSTOFFICE_CLIENT_SESSION_DEAD : AEMU_POSTOFFICE_CLIENT_OK;
 }
 
-static int peek_ring_buf(uint8_t *dst, int dst_size, const uint8_t *ring_buf, int ring_buf_size, int ring_buf_begin, int ring_buf_used){
-	int to_peek = dst_size > ring_buf_used ? ring_buf_used : dst_size;
-	for (int i = 0;i < to_peek;i++){
-		int ring_buf_offset = (ring_buf_begin + i) % ring_buf_size;
-		dst[i] = ring_buf[ring_buf_offset];
-	}
-	return to_peek;
+static unsigned next_datagram(const session_t *s)
+{
+	unsigned size;
+
+	if (!s->there)
+		return 0;
+	size = ring_u32(s, DATAGRAM_HEADER - 4);
+	return s->scanned >= DATAGRAM_HEADER + size ? size : 0;
 }
 
-static int consume_ring_buf(uint8_t *dst, int dst_size, const uint8_t *ring_buf, int ring_buf_size, int *ring_buf_begin, int *ring_buf_used){
-	int peeked = peek_ring_buf(dst, dst_size, ring_buf, ring_buf_size, *ring_buf_begin, *ring_buf_used);
-	*ring_buf_begin = (*ring_buf_begin + peeked) % ring_buf_size;
-	*ring_buf_used = *ring_buf_used - peeked;
-	return peeked;
+int pdp_peek_next_size(void *pdp)
+{
+	session_t *s = (session_t *)pdp;
+
+	fill(s);
+	return is_dead(s) ? AEMU_POSTOFFICE_CLIENT_SESSION_DEAD : (int)next_datagram(s);
 }
 
-static int pdp_drain_blocks_to_ring_buf(struct pdp_session *session){
-	while (true){
-		int ring_buf_free = sizeof(session->recv_ring_buf) - session->recv_ring_buf_used;
-		if (session->bytes_till_next_header == 0){
-			if (session->last_block_size != 0){
-				session->buffered_data = session->buffered_data + session->last_block_size;
-				session->last_block_size = 0;
-			}
-			if (ring_buf_free < sizeof(aemu_postoffice_pdp)){
-				return AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
-			}
+int pdp_buffered_data_size(void *pdp)
+{
+	session_t *s = (session_t *)pdp;
 
-			aemu_postoffice_pdp header;
-			int peek_len = native_peek(session->sock, (char *)&header, sizeof(header));
-			if (peek_len == 0){
-				LOG("%s: remote closed the socket\n", __func__);
-				native_close_tcp_sock(session->sock);
-				session->dead = true;
-				return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-			}
-			if (peek_len == -1){
-				LOG("%s: failed peeking header\n", __func__);
-				native_close_tcp_sock(session->sock);
-				session->dead = true;
-				return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-			}
-			if (peek_len != sizeof(header)){
-				return AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
-			}
-
-			int recv_status = native_recv(session->sock, (char *)&header, sizeof(header));
-			if (recv_status == 0){
-				LOG("%s: remote closed the socket\n", __func__);
-				native_close_tcp_sock(session->sock);
-				session->dead = true;
-				return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-			}
-			if (recv_status == -1){
-				LOG("%s: failed receiving header\n", __func__);
-				native_close_tcp_sock(session->sock);
-				session->dead = true;
-				return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-			}
-			if (header.size > AEMU_POSTOFFICE_PDP_BLOCK_MAX){
-				LOG("%s: remote sent unexpected amount of data\n", __func__);
-				native_close_tcp_sock(session->sock);
-				session->dead = true;
-				return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-			}
-
-			session->bytes_till_next_header = header.size;
-			session->last_block_size = header.size;
-			uint8_t *header_bytes = (uint8_t *)&header;
-			int ring_buf_end = (session->recv_ring_buf_start + session->recv_ring_buf_used) % sizeof(session->recv_ring_buf);
-			for (int i = 0;i < sizeof(header);i++){
-				int ring_buf_offset = (ring_buf_end + i) % sizeof(session->recv_ring_buf);
-				session->recv_ring_buf[ring_buf_offset] = header_bytes[i];
-			}
-			session->recv_ring_buf_used = session->recv_ring_buf_used + sizeof(header);
-			continue;
-		}
-
-		int ring_buf_end = (session->recv_ring_buf_start + session->recv_ring_buf_used) % sizeof(session->recv_ring_buf);
-		int linear_size_from_end = sizeof(session->recv_ring_buf) - ring_buf_end;
-		int to_consume = ring_buf_free;
-		if (to_consume > linear_size_from_end){
-			to_consume = linear_size_from_end;
-		}
-		if (to_consume > session->bytes_till_next_header){
-			to_consume = session->bytes_till_next_header;
-		}
-
-		if (to_consume == 0){
-			return AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
-		}
-
-		int recv_status = native_recv(session->sock, &session->recv_ring_buf[ring_buf_end], to_consume);
-		if (recv_status == AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK){
-			return AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
-		}
-		if (recv_status == 0){
-			LOG("%s: remote closed the socket\n", __func__);
-			native_close_tcp_sock(session->sock);
-			session->dead = true;
-			return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-		}
-		if (recv_status == -1){
-			LOG("%s: failed receiving data\n", __func__);
-			native_close_tcp_sock(session->sock);
-			session->dead = true;
-			return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-		}
-		session->recv_ring_buf_used = session->recv_ring_buf_used + recv_status;
-		session->bytes_till_next_header = session->bytes_till_next_header - recv_status;
-	}
+	fill(s);
+	return is_dead(s) ? AEMU_POSTOFFICE_CLIENT_SESSION_DEAD : (int)s->there;
 }
 
-/* A pdp session is used by one thread at a time (the emulator's), so draining needs no lock. */
-static int pdp_drain_blocks_to_ring_buf_guarded(struct pdp_session *session){
-	if (!op_begin(&session->inflight, &session->abort)){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-	int result = pdp_drain_blocks_to_ring_buf(session);
-	op_end(&session->inflight, &session->abort);
-	return result;
-}
+int pdp_recv(void *pdp, char *mac, int *port, char *data, int *size)
+{
+	session_t *s    = (session_t *)pdp;
+	const int there = pdp_peek_next_size(pdp);
+	u8 header[DATAGRAM_HEADER];
 
-int pdp_recv(void *pdp_handle, char *pdp_mac, int *pdp_port, char *buf, int *len, bool non_block){
-	if (pdp_handle == NULL){
-		return -1;
-	}
-	struct pdp_session *session = (struct pdp_session *)pdp_handle;
-	if (session->dead || ABORTING(session)){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	while (true){
-		if (ABORTING(session)){
-			return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-		}
-		int drain_result = pdp_drain_blocks_to_ring_buf_guarded(session);
-		if (drain_result == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD){
-			return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-		}
-		// AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK
-
-		aemu_postoffice_pdp header;
-		int peeked = peek_ring_buf((uint8_t *)&header, sizeof(header), (uint8_t *)session->recv_ring_buf, sizeof(session->recv_ring_buf), session->recv_ring_buf_start, session->recv_ring_buf_used);
-		if (peeked != sizeof(header)){
-			if (non_block){
-				return AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
-			}else{
-				/* Block until more arrives, or a close wakes us. */
-				if (!session_wait_readable(&session->inflight, &session->abort, session->sock)){
-					return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-				}
-				continue;
-			}
-		}
-
-		int total_size = sizeof(header) + header.size;
-		if (total_size > session->recv_ring_buf_used){
-			if (non_block){
-				return AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
-			}else{
-				/* Block until more arrives, or a close wakes us. */
-				if (!session_wait_readable(&session->inflight, &session->abort, session->sock)){
-					return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-				}
-				continue;
-			}
-		}
-
-		break;
-	}
-
-	aemu_postoffice_pdp header;
-	peek_ring_buf((uint8_t *)&header, sizeof(header), (uint8_t *)session->recv_ring_buf, sizeof(session->recv_ring_buf), session->recv_ring_buf_start, session->recv_ring_buf_used);
-	*pdp_port = header.port;
-	memcpy(pdp_mac, header.addr, 6);
-	if (header.size > *len){
-		*len = header.size;
+	if (there <= 0)
+		return there ? there : AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
+	ring_peek(s, 0, header, DATAGRAM_HEADER);
+	memcpy(mac, header, 6);
+	*port = retro_get_unaligned_16le(header + 8);
+	if (there > *size)
+	{
+		*size = there;
 		return AEMU_POSTOFFICE_CLIENT_SESSION_DATA_TRUNC;
 	}
-	consume_ring_buf((uint8_t *)&header, sizeof(header), (uint8_t *)session->recv_ring_buf, sizeof(session->recv_ring_buf), &session->recv_ring_buf_start, &session->recv_ring_buf_used);
-	consume_ring_buf((uint8_t *)buf, header.size, (uint8_t *)session->recv_ring_buf, sizeof(session->recv_ring_buf), &session->recv_ring_buf_start, &session->recv_ring_buf_used);
-	session->buffered_data = session->buffered_data - header.size;
-	*len = header.size;
-
+	ring_peek(s, DATAGRAM_HEADER, data, there);
+	ring_drop(s, DATAGRAM_HEADER + there);
+	s->there -= there;
+	drop_empty(s);
+	*size = there;
 	return AEMU_POSTOFFICE_CLIENT_OK;
 }
 
-void pdp_delete(void *pdp_handle){
-	if (pdp_handle == NULL){
-		return;
-	}
-	struct pdp_session *session = (struct pdp_session *)pdp_handle;
-
-	/* abort on-going ops, and wait for the ones in flight */
-	session_close(&session->inflight, &session->abort, session->sock, session->dead);
-
-	if (!session->dead)
-		native_close_tcp_sock(session->sock);
-	session->sock = -1;
-	retro_atomic_store_release_int(&session->claimed, 0);
+/* Something may be out of the buffer but the hello. */
+static bool can_send(session_t *s)
+{
+	advance(s);
+	return s->state != STATE_ENDED && s->out_used <= HELLO_SIZE;
 }
 
-int pdp_peek_next_size(void *pdp_handle){
-	struct pdp_session *session = pdp_handle;
-
-	if (session->dead || ABORTING(session)){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	int drain_result = pdp_drain_blocks_to_ring_buf_guarded(session);
-	if (drain_result == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	if (session->recv_ring_buf_used < sizeof(aemu_postoffice_pdp)){
-		return 0;
-	}
-
-	aemu_postoffice_pdp header;
-	peek_ring_buf((uint8_t *)&header, sizeof(header), (uint8_t *)session->recv_ring_buf, sizeof(session->recv_ring_buf), session->recv_ring_buf_start, session->recv_ring_buf_used);
-	if (session->buffered_data >= header.size){
-		return header.size;
-	}
-	return 0;
+bool pdp_can_send(void *pdp)
+{
+	return can_send((session_t *)pdp);
 }
 
-int pdp_buffered_data_size(void *pdp_handle){
-	struct pdp_session *session = pdp_handle;
+/* ---- streams ---- */
 
-	if (session->dead || ABORTING(session)){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	int drain_result = pdp_drain_blocks_to_ring_buf_guarded(session);
-	if (drain_result == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	return session->buffered_data;
+void *ptp_connect_v4(const struct aemu_post_office_sock_addr *relay, const char *mac, int port, const char *peer, int peer_port, int *error)
+{
+	return open_v4(KIND_STREAM, HELLO_CONNECT, relay, mac, port, peer, peer_port, error);
 }
 
-int pdp_is_dead(void *pdp_handle){
-	if (pdp_handle == NULL){
-		return 1;
-	}
-
-	struct pdp_session *session = (struct pdp_session *)pdp_handle;
-	if (session->dead || ABORTING(session)){
-		return 1;
-	}
-
-	if (native_hung_up(session->sock)){
-		LOG("%s: the other side closed the listen socket\n", __func__);
-		session->dead = true;
-		native_close_tcp_sock(session->sock);
-		return 1;
-	}
-
-	return 0;
+void ptp_close(void *ptp)
+{
+	close_session((session_t *)ptp);
 }
 
-int pdp_send_buf_not_full(void *pdp_handle){
-	if (pdp_is_dead(pdp_handle)){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
+int ptp_send(void *ptp, const char *data, int *size)
+{
+	session_t *s = (session_t *)ptp;
+	int done = 0;
 
-	struct pdp_session *session = pdp_handle;
+	advance(s);
+	while (s->state != STATE_ENDED && done < *size)
+	{
+		const int left = *size - done;
+		const int room = OUT_SIZE - STREAM_HEADER - (int)s->out_used;
+		const int part = MIN(left, room);
+		u8 *out;
 
-	return native_send_buf_not_full(session->sock);
-}
-
-static void *ptp_listen(void *addr, int addrlen, const char *ptp_mac, int ptp_port, int *state){
-	struct ptp_listen_session* session = NULL;
-	for(int i = 0;i < NUM_PTP_LISTEN_SESSIONS;i++){
-		if (retro_atomic_cas_int(&ptp_listen_sessions[i].claimed, 0, 1)){
-			session = &ptp_listen_sessions[i];
-			session->sock = 0;
+		if (part < MIN(left, STREAM_PIECE))
 			break;
-		}
+		out = out_room(s, STREAM_HEADER + part);
+		retro_set_unaligned_32le(out, (u32)part);
+		memcpy(out + STREAM_HEADER, data + done, part);
+		s->has_data = true;
+		done += part;
+		flush(s);
 	}
-	if (session == NULL){
-		LOG("%s: failed allocating memory for ptp listen session\n", __func__);
-		*state = AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY;
-		return NULL;
-	}
-
-	// Prepare init packet
-	struct aemu_postoffice_init init_packet = {0};
-	init_packet.init_type = AEMU_POSTOFFICE_INIT_PTP_LISTEN;
-	memcpy(init_packet.src_addr, ptp_mac, 6);
-	init_packet.sport = ptp_port;
-
-	int sock = create_and_init_socket(addr, addrlen, (char *)&init_packet, sizeof(init_packet), __func__, -1);
-
-	if (sock < 0){
-		*state = sock;
-		session->sock = -1;
-		retro_atomic_store_release_int(&session->claimed, 0);
-		return NULL;
-	}
-
-	memcpy(session->ptp_mac, ptp_mac, 6);
-	session->ptp_port = ptp_port;
-	session->sock = sock;
-	memcpy(session->addr, addr, addrlen);
-	session->addrlen = addrlen;
-	session->dead = false;
-	session_init_flags(&session->inflight, &session->abort);
-
-	*state = AEMU_POSTOFFICE_CLIENT_OK;
-	return session;
-}
-
-void *ptp_listen_v6(const struct aemu_post_office_sock6_addr *addr, const char *ptp_mac, int ptp_port, int *state){
-	native_sock6_addr native_addr;
-	to_native_sock6_addr(&native_addr, addr);
-
-	return ptp_listen(&native_addr, sizeof(native_addr), ptp_mac, ptp_port, state);
-}
-
-void *ptp_listen_v4(const struct aemu_post_office_sock_addr *addr, const char *ptp_mac, int ptp_port, int *state){
-	native_sock_addr native_addr;
-	to_native_sock_addr(&native_addr, addr);
-
-	return ptp_listen(&native_addr, sizeof(native_addr), ptp_mac, ptp_port, state);
-}
-
-void *ptp_accept(void *ptp_listen_handle, char *ptp_mac, int *ptp_port, bool nonblock, int *state){
-	if (ptp_listen_handle == NULL){
-		*state = AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-		return NULL;
-	}
-
-	struct ptp_listen_session *session = (struct ptp_listen_session *)ptp_listen_handle;
-	if (session->dead){
-		*state = AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-		return NULL;
-	}
-
-	struct aemu_postoffice_ptp_connect connect_packet;
-	if (!op_begin(&session->inflight, &session->abort)){
-		*state = AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-		return NULL;
-	}
-	int recv_status = native_recv_till_done(session->sock, (char *)&connect_packet, sizeof(connect_packet), nonblock, &session->abort, -1);
-	op_end(&session->inflight, &session->abort);
-	if (recv_status == NATIVE_SOCK_ABORTED){
-		// getting aborted
-		*state = AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-		return NULL;
-	}
-	if (recv_status == AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK){
-		*state = AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
-		return NULL;
-	}
-	if (recv_status == 0){
-		LOG("%s: the other side closed the listen socket\n", __func__);
-		session->dead = true;
-		native_close_tcp_sock(session->sock);
-		*state = AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-		return NULL;
-	}
-	if (recv_status <= 0){
-		LOG("%s: socket error, %d\n", __func__, recv_status);
-		session->dead = true;
-		native_close_tcp_sock(session->sock);
-		*state = AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-		return NULL;
-	}
-
-	// Allocate memory
-	struct ptp_session *new_session = NULL;
-	for(int i = 0;i < NUM_PTP_SESSIONS;i++){
-		if (retro_atomic_cas_int(&ptp_sessions[i].claimed, 0, 1)){
-			new_session = &ptp_sessions[i];
-			new_session->sock = 0;
-			break;
-		}
-	}
-	if (new_session == NULL){
-		*state = AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY;
-		return NULL;
-	}
-
-	// Prepare init packet
-	struct aemu_postoffice_init init_packet;
-	init_packet.init_type = AEMU_POSTOFFICE_INIT_PTP_ACCEPT;
-	memcpy(init_packet.src_addr, session->ptp_mac, 6);
-	init_packet.sport = session->ptp_port;
-	memcpy(init_packet.dst_addr, connect_packet.addr, 6);
-	init_packet.dport = connect_packet.port;
-
-	int sock = create_and_init_socket(session->addr, session->addrlen, (char *)&init_packet, sizeof(init_packet), __func__, -1);
-
-	if (sock < 0){
-		*state = sock;
-		new_session->sock = -1;
-		retro_atomic_store_release_int(&new_session->claimed, 0);
-		return NULL;
-	}
-
-	// Consume the ack packet
-	retro_atomic_int_t abort;
-	retro_atomic_int_init(&abort, 0);
-	int read_status = native_recv_till_done(sock, (char *)&connect_packet, sizeof(connect_packet), false, &abort, -1);
-	if (read_status == 0){
-		LOG("%s: remote closed the socket during initial recv\n", __func__);
-		*state = AEMU_POSTOFFICE_CLIENT_SESSION_NETWORK;
-		native_close_tcp_sock(sock);
-		new_session->sock = -1;
-		retro_atomic_store_release_int(&new_session->claimed, 0);
-		return NULL;
-	}
-	if (read_status == -1){
-		LOG("%s: socket error receiving initial packet\n", __func__);
-		*state = AEMU_POSTOFFICE_CLIENT_SESSION_NETWORK;
-		native_close_tcp_sock(sock);
-		new_session->sock = -1;
-		retro_atomic_store_release_int(&new_session->claimed, 0);
-		return NULL;
-	}
-
-	// Now the session is ready
-	new_session->sock = sock;
-	new_session->dead = false;
-	session_init_flags(&new_session->inflight, &new_session->abort);
-	new_session->recv_ring_buf_start = 0;
-	new_session->recv_ring_buf_used = 0;
-	new_session->bytes_till_next_header = 0;
-	*state = AEMU_POSTOFFICE_CLIENT_OK;
-	*ptp_port = connect_packet.port;
-	memcpy(ptp_mac, connect_packet.addr, 6);
-	return new_session;
-}
-
-static void *ptp_connect(void *addr, int addrlen, const char *src_ptp_mac, int ptp_sport, const char *dst_ptp_mac, int ptp_dport, int *state, int cancel_fd){
-	// Allocate memory
-	struct ptp_session *new_session = NULL;
-	for(int i = 0;i < NUM_PTP_SESSIONS;i++){
-		if (retro_atomic_cas_int(&ptp_sessions[i].claimed, 0, 1)){
-			new_session = &ptp_sessions[i];
-			new_session->sock = 0;
-			break;
-		}
-	}
-	if (new_session == NULL){
-		*state = AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY;
-		return NULL;
-	}
-
-	// Prepare init packet
-	struct aemu_postoffice_init init_packet;
-	init_packet.init_type = AEMU_POSTOFFICE_INIT_PTP_CONNECT;
-	memcpy(init_packet.src_addr, src_ptp_mac, 6);
-	init_packet.sport = ptp_sport;
-	memcpy(init_packet.dst_addr, dst_ptp_mac, 6);
-	init_packet.dport = ptp_dport;
-
-	int sock = create_and_init_socket(addr, addrlen, (char *)&init_packet, sizeof(init_packet), __func__, cancel_fd);
-
-	if (sock < 0){
-		*state = sock;
-		new_session->sock = -1;
-		retro_atomic_store_release_int(&new_session->claimed, 0);
-		return NULL;
-	}
-
-	// Consume the ack packet
-	struct aemu_postoffice_ptp_connect connect_packet;
-	retro_atomic_int_t abort;
-	retro_atomic_int_init(&abort, 0);
-	int read_status = native_recv_till_done(sock, (char *)&connect_packet, sizeof(connect_packet), false, &abort, cancel_fd);
-	if (read_status == 0){
-		LOG("%s: remote closed the socket during initial recv\n", __func__);
-		*state = AEMU_POSTOFFICE_CLIENT_SESSION_NETWORK;
-		native_close_tcp_sock(sock);
-		new_session->sock = -1;
-		retro_atomic_store_release_int(&new_session->claimed, 0);
-		return NULL;
-	}
-	if (read_status == -1){
-		LOG("%s: socket error receiving initial packet\n", __func__);
-		*state = AEMU_POSTOFFICE_CLIENT_SESSION_NETWORK;
-		native_close_tcp_sock(sock);
-		new_session->sock = -1;
-		retro_atomic_store_release_int(&new_session->claimed, 0);
-		return NULL;
-	}
-
-	// Now the session is ready
-	new_session->sock = sock;
-	new_session->dead = false;
-	session_init_flags(&new_session->inflight, &new_session->abort);
-	new_session->recv_ring_buf_start = 0;
-	new_session->recv_ring_buf_used = 0;
-	new_session->bytes_till_next_header = 0;
-	*state = AEMU_POSTOFFICE_CLIENT_OK;
-	return new_session;
-}
-
-void *ptp_connect_v6(const struct aemu_post_office_sock6_addr *addr, const char *src_ptp_mac, int ptp_sport, const char *dst_ptp_mac, int ptp_dport, int *state, int cancel_fd){
-	native_sock6_addr native_addr;
-	to_native_sock6_addr(&native_addr, addr);
-
-	return ptp_connect(&native_addr, sizeof(native_addr), src_ptp_mac, ptp_sport, dst_ptp_mac, ptp_dport, state, cancel_fd);
-}
-
-void *ptp_connect_v4(const struct aemu_post_office_sock_addr *addr, const char *src_ptp_mac, int ptp_sport, const char *dst_ptp_mac, int ptp_dport, int *state, int cancel_fd){
-	native_sock_addr native_addr;
-	to_native_sock_addr(&native_addr, addr);
-
-	return ptp_connect(&native_addr, sizeof(native_addr), src_ptp_mac, ptp_sport, dst_ptp_mac, ptp_dport, state, cancel_fd);
-}
-
-int ptp_send(void *ptp_handle, const char *buf, int len, bool non_block){
-	if (ptp_handle == NULL){
+	if (s->state == STATE_ENDED)
 		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	struct ptp_session *session = (struct ptp_session *)ptp_handle;
-	if (session->dead || ABORTING(session)){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	if (len > AEMU_POSTOFFICE_PTP_BLOCK_MAX){
-		LOG("%s: failed sending data, data too big, %d\n", __func__, len);
-		return AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY;
-	}
-
-	struct aemu_postoffice_ptp_data header = {
-		.size = len
-	};
-
-	if (!op_begin(&session->inflight, &session->abort)){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-	int send_status = native_send_till_done(session->sock, (char *)&header, sizeof(header), non_block, &session->abort, -1);
-	op_end(&session->inflight, &session->abort);
-	if (send_status == NATIVE_SOCK_ABORTED){
-		// getting aborted
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-	if (send_status == AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK){
+	if (!done && *size > 0)
 		return AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
-	}
-
-	if (send_status < 0){
-		LOG("%s: failed sending header\n", __func__);
-		native_close_tcp_sock(session->sock);
-		session->dead = true;
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	if (!op_begin(&session->inflight, &session->abort)){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-	send_status = native_send_till_done(session->sock, buf, len, false, &session->abort, -1);
-	op_end(&session->inflight, &session->abort);
-	if (send_status == NATIVE_SOCK_ABORTED){
-		// getting aborted
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-	if (send_status < 0){
-		LOG("%s: failed sending data\n", __func__);
-		native_close_tcp_sock(session->sock);
-		session->dead = true;
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
+	*size = done;
 	return AEMU_POSTOFFICE_CLIENT_OK;
 }
 
-static int ptp_drain_blocks_to_ring_buf(struct ptp_session *session){
-	while(true){
-		if (session->bytes_till_next_header == 0){
-			struct aemu_postoffice_ptp_data header = {0};
-			int peek_result = native_peek(session->sock, (char *)&header, sizeof(header));
-			if (peek_result == AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK){
-				return AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
-			}
-			if (peek_result == 0){
-				LOG("%s: remote closed the socket\n", __func__);
-				native_close_tcp_sock(session->sock);
-				session->dead = true;
-				return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-			}
-			if (peek_result == -1){
-				LOG("%s: failed peeking header\n", __func__);
-				native_close_tcp_sock(session->sock);
-				session->dead = true;
-				return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-			}
-			if (peek_result != sizeof(header)){
-				return AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
-			}
-			int recv_status = native_recv(session->sock, (char *)&header, sizeof(header));
-			if (recv_status == 0){
-				LOG("%s: remote closed the socket\n", __func__);
-				native_close_tcp_sock(session->sock);
-				session->dead = true;
-				return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-			}
-			if (recv_status == -1){
-				LOG("%s: failed reading header\n", __func__);
-				native_close_tcp_sock(session->sock);
-				session->dead = true;
-				return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-			}
+int ptp_peek_next_size(void *ptp)
+{
+	session_t *s = (session_t *)ptp;
 
-			if (header.size > AEMU_POSTOFFICE_PTP_BLOCK_MAX){
-				LOG("%s: remote sent unexpected amount of data\n", __func__);
-				native_close_tcp_sock(session->sock);
-				session->dead = true;
-				return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-			}
-
-			session->bytes_till_next_header = header.size;
-		}
-
-		int ring_buf_free = sizeof(session->recv_ring_buf) - session->recv_ring_buf_used;
-		int ring_buf_end = (session->recv_ring_buf_start + session->recv_ring_buf_used) % sizeof(session->recv_ring_buf);
-		int linear_size_from_end = sizeof(session->recv_ring_buf) - ring_buf_end;
-		int to_append = ring_buf_free;
-		if (to_append > session->bytes_till_next_header){
-			to_append = session->bytes_till_next_header;
-		}
-		if (to_append > linear_size_from_end){
-			to_append = linear_size_from_end;
-		}
-		if (to_append == 0){
-			return AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
-		}
-
-		int recv_status = native_recv(session->sock, &session->recv_ring_buf[ring_buf_end], to_append);
-		if (recv_status == AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK){
-			return AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
-		}
-		if (recv_status == 0){
-			LOG("%s: remote closed the socket\n", __func__);
-			native_close_tcp_sock(session->sock);
-			session->dead = true;
-			return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-		}
-		if (recv_status == -1){
-			LOG("%s: failed reading data\n", __func__);
-			native_close_tcp_sock(session->sock);
-			session->dead = true;
-			return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-		}
-		session->recv_ring_buf_used = session->recv_ring_buf_used + recv_status;
-		session->bytes_till_next_header = session->bytes_till_next_header - recv_status;
-	}
+	fill(s);
+	return is_dead(s) ? AEMU_POSTOFFICE_CLIENT_SESSION_DEAD : (int)s->there;
 }
 
-/* Like pdp sessions, a ptp session is used by one thread at a time once it's connected. */
-static int ptp_drain_blocks_to_ring_buf_guarded(struct ptp_session *session){
-	if (!op_begin(&session->inflight, &session->abort)){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
+int ptp_recv(void *ptp, char *data, int *size)
+{
+	session_t *s    = (session_t *)ptp;
+	const int there = ptp_peek_next_size(ptp);
+	int done = 0;
+
+	if (there <= 0)
+		return there ? there : AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
+	while (s->there && done < *size)
+	{
+		const unsigned part = MIN(MIN(s->there, s->read_left), (unsigned)(*size - done));
+
+		ring_peek(s, 0, data + done, part);
+		ring_drop(s, part);
+		s->read_left -= part;
+		s->there     -= part;
+		done         += part;
+		drop_empty(s);
 	}
-	int result = ptp_drain_blocks_to_ring_buf(session);
-	op_end(&session->inflight, &session->abort);
-	return result;
-}
-
-int ptp_recv(void *ptp_handle, char *buf, int *len, bool non_block){
-	if (ptp_handle == NULL){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	struct ptp_session *session = (struct ptp_session *)ptp_handle;
-	if (session->dead || ABORTING(session)){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	while(true){
-		if (ABORTING(session)){
-			return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-		}
-		int drain_result = ptp_drain_blocks_to_ring_buf_guarded(session);
-		if (drain_result == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD){
-			return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-		}
-		if (drain_result == AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK){
-			if (non_block){
-				break;
-			}
-			if (session->recv_ring_buf_used != 0){
-				break;
-			}
-		}
-		/* Block until more arrives, or a close wakes us. */
-		if (!session_wait_readable(&session->inflight, &session->abort, session->sock)){
-			return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-		}
-	}
-
-	if (session->recv_ring_buf_used == 0){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
-	}
-
-	int ring_buffer_consumed = consume_ring_buf((uint8_t *)buf, *len, (uint8_t *)session->recv_ring_buf, sizeof(session->recv_ring_buf), &session->recv_ring_buf_start, &session->recv_ring_buf_used);
-	*len = ring_buffer_consumed;
-
+	*size = done;
 	return AEMU_POSTOFFICE_CLIENT_OK;
 }
 
-void ptp_close(void *ptp_handle){
-	if (ptp_handle == NULL){
-		return;
+bool ptp_can_send(void *ptp)
+{
+	return can_send((session_t *)ptp);
+}
+
+/* ---- listeners ---- */
+
+void *ptp_listen_v4(const struct aemu_post_office_sock_addr *relay, const char *mac, int port, int *error)
+{
+	return open_v4(KIND_LISTENER, HELLO_LISTEN, relay, mac, port, NULL, 0, error);
+}
+
+void ptp_listen_close(void *listener)
+{
+	close_session((session_t *)listener);
+}
+
+/* Each request is answered with a connection of its own. Whether that is there */
+static bool accept_next(session_t *s)
+{
+	int error;
+
+	advance(s);
+	if (!s->accepting && s->state == STATE_OPEN && collect_greeting(s))
+	{
+		s->accepting = open_session(KIND_STREAM, HELLO_ACCEPT, &s->address, s->mac, s->port, s->greeting, retro_get_unaligned_16le(s->greeting + 8), &error);
+		/* Without a place for it, the request stays. */
+		if (s->accepting || error != AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY)
+			s->greeting_size = 0;
 	}
-
-	struct ptp_session *session = (struct ptp_session *)ptp_handle;
-
-	/* abort on-going ops, and wait for the ones in flight */
-	session_close(&session->inflight, &session->abort, session->sock, session->dead);
-
-	if (!session->dead)
-		native_close_tcp_sock(session->sock);
-	session->sock = -1;
-	retro_atomic_store_release_int(&session->claimed, 0);
-}
-
-void ptp_listen_close(void *ptp_listen_handle){
-	if (ptp_listen_handle == NULL){
-		return;
+	if (!s->accepting)
+		return false;
+	if (aemu_post_office_state(s->accepting) == AEMU_POSTOFFICE_CLIENT_SESSION_NETWORK)
+	{
+		free_session(s->accepting);
+		s->accepting = NULL;
+		return false;
 	}
-
-	struct ptp_listen_session *session = (struct ptp_listen_session *)ptp_listen_handle;
-
-	/* abort on-going ops, and wait for the ones in flight */
-	session_close(&session->inflight, &session->abort, session->sock, session->dead);
-
-	if (!session->dead)
-		native_close_tcp_sock(session->sock);
-	session->sock = -1;
-	retro_atomic_store_release_int(&session->claimed, 0);
+	return s->accepting->was_open;
 }
 
-int pdp_get_native_sock(void *pdp_handle){
-	struct pdp_session *session = pdp_handle;
-	return session->sock;
-}
+int ptp_listen_has_request(void *listener)
+{
+	session_t *s = (session_t *)listener;
 
-int ptp_get_native_sock(void *ptp_handle){
-	struct ptp_session *session = ptp_handle;
-	return session->sock;
-}
-
-int ptp_listen_get_native_sock(void *ptp_listen_handle){
-	struct ptp_listen_session *session = ptp_listen_handle;
-	return session->sock;
-}
-
-int ptp_peek_next_size(void *ptp_handle){
-	struct ptp_session *session = ptp_handle;
-
-	if (session->dead || ABORTING(session)){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	int drain_result = ptp_drain_blocks_to_ring_buf_guarded(session);
-	if (drain_result == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-	// AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK
-
-	return session->recv_ring_buf_used;
-}
-
-int ptp_is_dead(void *ptp_handle){
-	if (ptp_handle == NULL){
+	if (accept_next(s))
 		return 1;
-	}
-
-	struct ptp_session *session = (struct ptp_session *)ptp_handle;
-	if (session->dead || ABORTING(session)){
-		return 1;
-	}
-
-	if (native_hung_up(session->sock)){
-		LOG("%s: the other side closed the listen socket\n", __func__);
-		session->dead = true;
-		native_close_tcp_sock(session->sock);
-		return 1;
-	}
-
-	return 0;
+	return s->state == STATE_ENDED && !s->accepting ? AEMU_POSTOFFICE_CLIENT_SESSION_DEAD : 0;
 }
 
-int ptp_send_buf_not_full(void *ptp_handle){
-	if (ptp_is_dead(ptp_handle)){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
+void *ptp_accept(void *listener, char *mac, int *port, int *state)
+{
+	session_t *s      = (session_t *)listener;
+	const int there   = ptp_listen_has_request(listener);
+	session_t *stream = s->accepting;
 
-	struct ptp_session *session = ptp_handle;
-
-	return native_send_buf_not_full(session->sock);
-}
-
-int ptp_listen_is_dead(void *ptp_listen_handle){
-	if (ptp_listen_handle == NULL){
-		return 1;
+	if (there <= 0)
+	{
+		*state = there ? there : AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
+		return NULL;
 	}
-
-	struct ptp_listen_session *session = (struct ptp_listen_session *)ptp_listen_handle;
-	if (session->dead){
-		return 1;
-	}
-
-	if (native_hung_up(session->sock)){
-		LOG("%s: the other side closed the listen socket\n", __func__);
-		session->dead = true;
-		native_close_tcp_sock(session->sock);
-		return 1;
-	}
-
-	return 0;
-}
-
-int ptp_listen_has_request(void *ptp_listen_handle){
-	if (ptp_listen_handle == NULL){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	if (ptp_listen_is_dead(ptp_listen_handle)){
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-
-	struct ptp_listen_session *session = (struct ptp_listen_session *)ptp_listen_handle;
-
-	struct aemu_postoffice_ptp_connect connect_packet;
-	int peek_result = native_peek(session->sock, (char *)&connect_packet, sizeof(connect_packet));
-	if (peek_result == AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK){
-		return 0;
-	}
-	if (peek_result == 0){
-		LOG("%s: the other side closed the listen socket\n", __func__);
-		session->dead = true;
-		native_close_tcp_sock(session->sock);
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-	if (peek_result <= 0){
-		LOG("%s: socket error\n", __func__);
-		session->dead = true;
-		native_close_tcp_sock(session->sock);
-		return AEMU_POSTOFFICE_CLIENT_SESSION_DEAD;
-	}
-	if (peek_result != sizeof(connect_packet)){
-		return 0;
-	}
-	return 1;
+	s->accepting = NULL;
+	memcpy(mac, stream->greeting, 6);
+	*port  = retro_get_unaligned_16le(stream->greeting + 8);
+	*state = AEMU_POSTOFFICE_CLIENT_OK;
+	return stream;
 }

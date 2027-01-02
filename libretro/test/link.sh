@@ -9,6 +9,8 @@
 #   off, is gone for the others. A PSP program (psp/adhoc.c) uses all of the
 #   ad hoc libraries, and the session is saved and loaded in each part of it.
 #   On OpenGL, where the game runs on a thread of its own, it is all the same.
+#   Over an ad hoc server and a relay (relay.py), it goes the same way, and no frame
+#   waits for the relay. Needs python3.
 # With SANITIZE as the core was built with (tsan.sh, asan.sh): the few sessions
 # that go through everything, and any report fails.
 set -e
@@ -16,7 +18,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 sh "$here/fetch.sh"
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+relay=
+trap '[ -z "$relay" ] || kill $relay; rm -rf "$work"' EXIT
 rev=95fb93e6542fa29def75c1b1879ffec0621409f8
 if [ -n "$1" ]; then
 	common=$1/libretro-common
@@ -46,6 +49,18 @@ room() {
 	while [ "$4" -lt "$2" ]; do set -- "$1" "$2" "$3" $(($4 + 1)) "$5 $demo"; done
 	"$work/linktest" "$core" "$work/$1" "$3" $5 > "$work/$1.log" 2>&1 || { tail -8 "$work/$1.log"; fail "$1"; }
 }
+# The same program with no bus, over an ad hoc server and a relay that greets streams after two seconds (relay.py).
+over_relay() {
+	python3 "$here/relay.py" --slow 2 > "$work/relay.out" 2>&1 &
+	relay=$!
+	until grep -q ready "$work/relay.out"; do
+		kill -0 $relay 2> /dev/null || { cat "$work/relay.out"; relay=; fail "no relay"; }
+		sleep 0.1
+	done
+	LINK_RELAY=1 room "$1" 3 "$2"
+	kill $relay
+	relay=
+}
 nick() { [ "$1" = 0 ] && echo Console || echo "Console $(($1 + 1))"; }
 said() { grep -q "$2" "$work/$1.log" || { cat "$work/$1.log"; fail "$1: nobody said \"$2\""; }; }
 not_said() { ! grep -q "$2" "$work/$1.log" || { cat "$work/$1.log"; fail "$1: \"$2\""; }; }
@@ -64,6 +79,10 @@ if [ -n "$SANITIZE" ]; then
 	# what the OpenGL driver leaks is not ours
 	export ASAN_OPTIONS=$ASAN_OPTIONS:detect_leaks=0 LINK_GL=1
 	LINK_STATE=366:380 room gl 3 900; clean gl
+	unset LINK_GL
+	over_relay relay 5000; clean relay
+	for c in 0 1 2; do said relay "console $c says done"; done
+	export LINK_GL=1
 	demo=$cube
 	LINK_STATE=40:60 room gl_cube 3 80; clean gl_cube
 	exit 0
@@ -139,6 +158,16 @@ for c in 0 1 2; do
 done
 not_said adhoc "wrong"
 echo "three consoles meet, get each other's datagrams and streams whole, match up, and share memory in GameMode"
+
+# What they say over a relay is the same but for their names and how late GameMode is, and no
+# console stands still for it.
+over_relay relay 5000
+for log in adhoc relay; do
+	grep says "$work/$log.log" | grep -v "seen" | sed 's/Console [0-9] at/Console at/' | sort > "$work/$log.says"
+done
+cmp -s "$work/adhoc.says" "$work/relay.says" || { diff "$work/adhoc.says" "$work/relay.says" | head; fail "over a relay the game goes another way"; }
+[ "$(sed -n 's/the longest frame took \([0-9]*\) ms/\1/p' "$work/relay.log")" -lt 1000 ] || fail "a console waited for the relay"
+echo "the same over a relay, and nobody waits for it"
 
 # The same to the byte and the pixel, whichever runs first
 LINK_PICK=1 room adhoc_reversed 3 2000

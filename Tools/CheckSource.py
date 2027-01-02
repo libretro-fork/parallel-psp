@@ -19,13 +19,14 @@ DIRS = ("Common", "Core", "GPU", "ext", "libretro", "unittest")
 SKIP = ("libretro/libretro-common", "ext/vulkan", "ext/glext")
 
 # C from elsewhere, and what is compiled for something else: a PSP, or with the headers of RetroArch.
-NOT_C89 = ("ext/aemu_postoffice_client/", "libretro/test/psp/", "libretro/test/linktest.c")
+NOT_C89 = ("libretro/test/psp/", "libretro/test/linktest.c")
 
 # How long a socket on a real network has been silent, where the calendar starts
 # when the frontend has none, and the seed of the MAC address a new console gets. Nothing else asks the host what time it is.
 CLOCKS_ALLOWED = ("Common/HostClock.h", "Common/Net/NetWait.c", "Core/Config.c",
                   "Core/HLE/proAdhoc.c", "Core/HLE/AdhocServer.c",
-                  "Core/HLE/AdhocSockets.c", "Core/HLE/sceRtc.c")
+                  "Core/HLE/AdhocSockets.c", "Core/HLE/sceRtc.c",
+                  "ext/aemu_postoffice_client/postoffice.c")
 # These wait for what they test, and say how long it took.
 TESTS = ("libretro/test/", "unittest/")
 CLOCKS = re.compile(r"\b(time\s*\(\s*(?:NULL|nullptr|0|&\w+)\s*\)|gettimeofday|clock_gettime|clock\s*\(\s*\)"

@@ -170,19 +170,7 @@ endif
 
 
 SOURCES_C += \
-	       $(EXTDIR)/aemu_postoffice_client/postoffice.c \
-	       $(EXTDIR)/aemu_postoffice_client/postoffice_mem_stdc.c
-
-SOURCES_C += \
-	       $(EXTDIR)/aemu_postoffice_client/log_impl_ppsspp.c
-
-ifeq ($(PLATFORM_EXT), win32)
-SOURCES_C += \
-	       $(EXTDIR)/aemu_postoffice_client/sock_impl_windows.c
-else
-SOURCES_C += \
-	       $(EXTDIR)/aemu_postoffice_client/sock_impl_linux.c
-endif
+	       $(EXTDIR)/aemu_postoffice_client/postoffice.c
 
 SOURCES_C += \
 	       $(COREDIR)/Config.c \

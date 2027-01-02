@@ -13,6 +13,7 @@
 #endif
 
 #include <compat/strl.h>
+#include <net/net_socket.h>
 #include <retro_miscellaneous.h>
 #include <rthreads/rthreads.h>
 
@@ -203,26 +204,10 @@ bool adhocOverLink;
 static u32 handler_flag;
 static int handler_calls;
 void __UpdateAdhocctlHandlers(u32 flag, u32 error) { (void)error; handler_flag = flag; handler_calls++; }
-static int relay_streams;
-void PdpDelete(void *pdp) { (void)pdp; }
-void PtpListenClose(void *listener) { (void)listener; }
-void PtpClose(void *ptp) { (void)ptp; relay_streams--; }
+void PdpDelete(void *pdp) { pdp_delete(pdp); }
+void PtpListenClose(void *listener) { ptp_listen_close(listener); }
+void PtpClose(void *ptp) { ptp_close(ptp); }
 bool __IsInInterrupt(void) { return false; }
-/* A peer port of 1 answers at once, and no other does. */
-void *ptp_connect_v4(const struct aemu_post_office_sock_addr *relay, const char *mac, int port, const char *peer, int peer_port, int *error, int cancel_fd)
-{
-	const uintptr_t cancel = (uintptr_t)(intptr_t)cancel_fd;
-
-	(void)relay; (void)mac; (void)port; (void)peer;
-	if (peer_port != 1)
-	{
-		net_wait(&cancel, NULL, 1, false, 30000, NULL, NULL);
-		*error = -1;
-		return NULL;
-	}
-	relay_streams++;
-	return &relay_streams;
-}
 int adhoclink_next_event(struct adhoclink_event *news) { (void)news; return 0; }
 int adhoclink_ptp_connected(void *ptp) { (void)ptp; return 0; }
 void adhoclink_ptp_close(void *ptp) { (void)ptp; }
@@ -1051,14 +1036,12 @@ static void test_friend_finder(void)
 {
 	static const SceNetEtherAddr one = { { 1, 1, 1, 1, 1, 1 } };
 	static const SceNetEtherAddr changed = { { 0, 1, 1, 1, 1, 1 } };
-	struct aemu_post_office_sock_addr relay;
 	struct sockaddr_in address;
-	AdhocSocket stream;
 	SceNetEtherAddr mac;
 	const int on = 1;
 	char packet[193];
 	uintptr_t s, client;
-	int error, i;
+	int i;
 	u32 ip = 0;
 	u64 before;
 
@@ -1137,21 +1120,354 @@ static void test_friend_finder(void)
 	FriendFinderFree();
 	CHECK(!FriendFinderIsRunning() && HOST_CLOCK_USEC() - before < 2000000);
 	friends_free();
+	netAdhocctlInited = false;
+	wake_socket_close(&nap);
+}
 
-	/* A stream over a relay */
-	memset(&relay, 0, sizeof(relay));
+/* The client of the relay, with this as the relay. All is on one thread: whatever waited would do so forever. */
+
+#define RELAY_TEST_PORT (SERVER_PORT + 1)
+#define NOBODY_PORT     (SERVER_PORT + 2)
+
+/* Goes on with frames until ready is so. */
+#define RELAY_UNTIL(ready) \
+	do \
+	{ \
+		const u64 start = HOST_CLOCK_USEC(); \
+		while (!(ready) && HOST_CLOCK_USEC() - start < MOST_US) \
+		{ \
+			net_wait(NULL, NULL, 0, false, 1, &nap, NULL); \
+			adhoc_frame(); \
+		} \
+		CHECK(ready); \
+	} while (0)
+
+static uintptr_t relay_listener;
+static struct aemu_post_office_sock_addr relay_at;
+
+static void relay_opens(void)
+{
+	struct sockaddr_in address;
+	const int on    = 1;
+	const int small = 4096;
+
+	memset(&address, 0, sizeof(address));
+	address.sin_family      = AF_INET;
+	address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	address.sin_port        = htons(RELAY_TEST_PORT);
+	relay_listener = (uintptr_t)socket(AF_INET, SOCK_STREAM, 0);
+	setsockopt((SOCKET)relay_listener, SOL_SOCKET, SO_REUSEADDR, (const char *)&on, sizeof(on));
+	/* So that a relay that doesn't read is full soon */
+	setsockopt((SOCKET)relay_listener, SOL_SOCKET, SO_RCVBUF, (const char *)&small, sizeof(small));
+	CHECK(bind((SOCKET)relay_listener, (struct sockaddr *)&address, sizeof(address)) == 0 && listen((SOCKET)relay_listener, 8) == 0);
+	relay_at.addr = address.sin_addr.s_addr;
+	relay_at.port = address.sin_port;
+}
+
+/* The other end of one that the client has just opened, which said hello like that */
+static uintptr_t relay_takes(const char *hello)
+{
+	char in[24];
+	uintptr_t s;
+
+	CHECK(net_wait(&relay_listener, NULL, 1, false, 20000, NULL, NULL) == NET_WAIT_READY);
+	s = (uintptr_t)accept((SOCKET)relay_listener, NULL, NULL);
+	RELAY_UNTIL(net_wait(&s, NULL, 1, false, 0, NULL, NULL) == NET_WAIT_READY);
+	CHECK(client_gets(s, in, sizeof(in)) && !memcmp(in, hello, sizeof(in)));
+	return s;
+}
+
+static bool relay_says(uintptr_t s, const void *data, int size)
+{
+	return send((SOCKET)s, (const char *)data, size, MSG_NOSIGNAL) == size;
+}
+
+static void put_u32(char *to, u32 v)
+{
+	to[0] = (char)v;
+	to[1] = (char)(v >> 8);
+	to[2] = (char)(v >> 16);
+	to[3] = (char)(v >> 24);
+}
+
+static u32 get_u32(const char *from)
+{
+	const u8 *b = (const u8 *)from;
+
+	return b[0] | b[1] << 8 | b[2] << 16 | (u32)b[3] << 24;
+}
+
+static const char mac_one[6] = { 1, 1, 1, 1, 1, 1 };
+static const char mac_two[6] = { 2, 2, 2, 2, 2, 2 };
+
+static void test_relay_datagrams(void)
+{
+	/* One of three bytes, one of none, and one of two */
+	static const char news[47] = "\2\2\2\2\2\2\0\0\7\1\3\0\0\0abc" "\2\2\2\2\2\2\0\0\7\1\0\0\0\0" "\2\2\2\2\2\2\0\0\11\1\2\0\0\0de";
+	static char out[AEMU_POSTOFFICE_PDP_BLOCK_MAX];
+	char in[64], mac[6];
+	void *pdp;
+	uintptr_t s;
+	int error, port, size, i, sent, got;
+
+	/* It is there at once, and takes datagrams already. */
+	pdp = pdp_create_v4(&relay_at, mac_one, 0x105, &error);
+	CHECK(pdp && error == AEMU_POSTOFFICE_CLIENT_OK);
+	CHECK(pdp_can_send(pdp) && pdp_send(pdp, mac_two, 0x107, "hi", 2) == AEMU_POSTOFFICE_CLIENT_OK);
+	CHECK(pdp_send(pdp, mac_two, 0x108, "you", 3) == AEMU_POSTOFFICE_CLIENT_OK);
+	CHECK(pdp_send(pdp, mac_two, 0x108, out, sizeof(out) + 1) == AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY);
+	s = relay_takes("\0\0\0\0\1\1\1\1\1\1\0\0\5\1\0\0\0\0\0\0\0\0\0\0");
+	CHECK(client_gets(s, in, 33) && !memcmp(in, "\2\2\2\2\2\2\0\0\7\1\2\0\0\0hi\2\2\2\2\2\2\0\0\10\1\3\0\0\0you", 33));
+	CHECK(aemu_post_office_state(pdp) == AEMU_POSTOFFICE_CLIENT_OK);
+
+	/* A byte at a time: only whole ones are there. */
+	size = sizeof(in);
+	CHECK(pdp_recv(pdp, mac, &port, in, &size) == AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK && pdp_peek_next_size(pdp) == 0);
+	for (i = 0; i < 16; i++)
+		CHECK(relay_says(s, news + i, 1) && pdp_peek_next_size(pdp) == 0);
+	CHECK(relay_says(s, news + 16, 1));
+	RELAY_UNTIL(pdp_peek_next_size(pdp) == 3);
+	CHECK(relay_says(s, news + 17, (int)sizeof(news) - 17));
+	RELAY_UNTIL(pdp_buffered_data_size(pdp) == 5);
+	size = 2;
+	CHECK(pdp_recv(pdp, mac, &port, in, &size) == AEMU_POSTOFFICE_CLIENT_SESSION_DATA_TRUNC && size == 3);
+	size = sizeof(in);
+	CHECK(pdp_recv(pdp, mac, &port, in, &size) == AEMU_POSTOFFICE_CLIENT_OK && size == 3 && port == 0x107 && !memcmp(in, "abc", 3) && !memcmp(mac, mac_two, 6));
+	/* The relay goes. What it sent is there still, and the empty one doesn't stand in front of it. */
+	closesocket((SOCKET)s);
+	CHECK(pdp_peek_next_size(pdp) == 2);
+	RELAY_UNTIL(!pdp_can_send(pdp));
+	size = sizeof(in);
+	CHECK(pdp_recv(pdp, mac, &port, in, &size) == AEMU_POSTOFFICE_CLIENT_OK && size == 2 && port == 0x109 && !memcmp(in, "de", 2));
+	CHECK(pdp_peek_next_size(pdp) == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD && pdp_send(pdp, mac_two, 1, "a", 1) == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD);
+	CHECK(aemu_post_office_state(pdp) == AEMU_POSTOFFICE_CLIENT_OK);
+	pdp_delete(pdp);
+
+	/* A relay that doesn't read: the game goes on. What was taken arrives once it reads, even if the socket was closed. */
+	pdp = pdp_create_v4(&relay_at, mac_one, 5, &error);
+	s   = relay_takes("\0\0\0\0\1\1\1\1\1\1\0\0\5\0\0\0\0\0\0\0\0\0\0\0");
+	for (sent = 0; sent < 100000; sent++)
+	{
+		memset(out, sent, sizeof(out));
+		put_u32(out, sent);
+		if (pdp_send(pdp, mac_two, 7, out, sizeof(out)) != AEMU_POSTOFFICE_CLIENT_OK)
+			break;
+	}
+	CHECK(sent > 1 && sent < 100000 && !pdp_can_send(pdp));
+	CHECK(pdp_send(pdp, mac_two, 7, out, sizeof(out)) == AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK);
+	pdp_delete(pdp);
+	for (got = 0; got < sent; got++)
+	{
+		for (i = 0; i < 14 + (int)sizeof(out); )
+		{
+			char part[2048];
+			const int most = MIN((int)sizeof(part), 14 + (int)sizeof(out) - i);
+			int n;
+
+			RELAY_UNTIL(net_wait(&s, NULL, 1, false, 0, NULL, NULL) == NET_WAIT_READY);
+			n = (int)recv((SOCKET)s, part, most, 0);
+			CHECK(n > 0);
+			if (i == 0 && n >= 18)
+				CHECK(get_u32(part + 10) == sizeof(out) && get_u32(part + 14) == (u32)got);
+			CHECK(i + n <= 18 || part[n - 1] == (char)got);
+			i += n;
+		}
+		adhoc_frame();
+	}
+	/* And that is the end of it. */
+	RELAY_UNTIL(net_wait(&s, NULL, 1, false, 0, NULL, NULL) == NET_WAIT_READY);
+	CHECK(recv((SOCKET)s, in, 1, 0) == 0);
+	closesocket((SOCKET)s);
+
+	/* Something else than a relay */
+	pdp = pdp_create_v4(&relay_at, mac_one, 5, &error);
+	s   = relay_takes("\0\0\0\0\1\1\1\1\1\1\0\0\5\0\0\0\0\0\0\0\0\0\0\0");
+	CHECK(relay_says(s, "HTTP/1.1 400 Bad Request", 24));
+	RELAY_UNTIL(pdp_peek_next_size(pdp) == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD);
+	pdp_delete(pdp);
+	closesocket((SOCKET)s);
+}
+
+static void test_relay_failing(void)
+{
+	struct aemu_post_office_sock_addr nobody = relay_at;
+	void *pdps[33];
+	void *pdp;
+	int error, i;
+
+	nobody.port = htons(NOBODY_PORT);
+	pdp = pdp_create_v4(&nobody, mac_one, 5, &error);
+	if (pdp)
+	{
+		RELAY_UNTIL(aemu_post_office_state(pdp) == AEMU_POSTOFFICE_CLIENT_SESSION_NETWORK);
+		CHECK(pdp_peek_next_size(pdp) == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD && !pdp_can_send(pdp));
+		pdp_delete(pdp);
+	}
+	else
+		CHECK(error == AEMU_POSTOFFICE_CLIENT_SESSION_NETWORK);
+
+	for (i = 0; i < 33; i++)
+		pdps[i] = pdp_create_v4(&nobody, mac_one, 5, &error);
+	CHECK(!pdps[32]);
+	aemu_post_office_reset();
+}
+
+/* All of it, in blocks of the relay's */
+static void stream_goes_through(void *ptp, uintptr_t s)
+{
+	enum { WHOLE = 300000 };
+	static char data[WHOLE], in[WHOLE];
+	static char block[4 + 50 * 1024];
+	int sent = 0, got = 0, left = 0, size, n, i;
+
+	for (i = 0; i < WHOLE; i++)
+		data[i] = (char)(i * 7 + i / 251);
+	/* From the game */
+	while (got < WHOLE)
+	{
+		char part[3000];
+
+		size = WHOLE - sent;
+		if (size && ptp_send(ptp, data + sent, &size) == AEMU_POSTOFFICE_CLIENT_OK)
+			sent += size;
+		adhoc_frame();
+		if (net_wait(&s, NULL, 1, false, 20000, NULL, NULL) != NET_WAIT_READY)
+			break;
+		if (!left)
+		{
+			if (!client_gets(s, part, 4))
+				break;
+			left = (int)get_u32(part);
+			CHECK(left > 0 && left <= 50 * 1024);
+			continue;
+		}
+		n = (int)recv((SOCKET)s, part, MIN((int)sizeof(part), left), 0);
+		if (n <= 0)
+			break;
+		memcpy(in + got, part, n);
+		got  += n;
+		left -= n;
+	}
+	CHECK(sent == WHOLE && got == WHOLE && !left && !memcmp(in, data, WHOLE));
+
+	/* To the game, in blocks of all sizes up to the largest */
+	memset(in, 0, sizeof(in));
+	socket_nonblock((int)s);
+	sent = got = left = 0;
+	n    = 0;
+	i    = 1;
+	while (got < WHOLE)
+	{
+		if (left == n && sent < WHOLE)
+		{
+			size = MIN(MIN(i, 50 * 1024), WHOLE - sent);
+			i    = i * 5 + 1;
+			put_u32(block, size);
+			memcpy(block + 4, data + sent, size);
+			sent += size;
+			left  = 4 + size;
+			n     = 0;
+		}
+		if (n < left)
+		{
+			const int out = (int)send((SOCKET)s, block + n, left - n, MSG_NOSIGNAL);
+
+			if (out > 0)
+				n += out;
+		}
+		size = MIN(7001, WHOLE - got);
+		RELAY_UNTIL(ptp_peek_next_size(ptp) > 0 || n < left || sent < WHOLE);
+		if (ptp_recv(ptp, in + got, &size) == AEMU_POSTOFFICE_CLIENT_OK)
+			got += size;
+	}
+	CHECK(got == WHOLE && !memcmp(in, data, WHOLE) && ptp_peek_next_size(ptp) == 0);
+}
+
+static void test_relay_streams(void)
+{
+	AdhocSocket stream;
+	char mac[6];
+	void *listener, *ptp;
+	uintptr_t s, accepted;
+	int error, port, state;
+
+	listener = ptp_listen_v4(&relay_at, mac_one, 0x105, &error);
+	CHECK(listener && error == AEMU_POSTOFFICE_CLIENT_OK && ptp_listen_has_request(listener) == 0);
+	s = relay_takes("\1\0\0\0\1\1\1\1\1\1\0\0\5\1\0\0\0\0\0\0\0\0\0\0");
+	/* Two ask, and the first one is answered with a connection. Nothing is there until the relay has greeted that. */
+	CHECK(relay_says(s, "\2\2\2\2\2\2\0\0\7\1" "\3\3\3\3\3\3\0\0\10", 19));
+	RELAY_UNTIL(ptp_listen_has_request(listener) == 0 && net_wait(&relay_listener, NULL, 1, false, 0, NULL, NULL) == NET_WAIT_READY);
+	accepted = relay_takes("\3\0\0\0\1\1\1\1\1\1\0\0\5\1\2\2\2\2\2\2\0\0\7\1");
+	CHECK(!ptp_accept(listener, mac, &port, &state) && state == AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK);
+	CHECK(relay_says(accepted, "\2\2\2\2\2\2\0\0\7\1", 10));
+	RELAY_UNTIL(ptp_listen_has_request(listener) == 1);
+	ptp = ptp_accept(listener, mac, &port, &state);
+	CHECK(ptp && state == AEMU_POSTOFFICE_CLIENT_OK && port == 0x107 && !memcmp(mac, mac_two, 6));
+	stream_goes_through(ptp, accepted);
+	/* The last word is heard. */
+	CHECK(relay_says(accepted, "\3\0\0\0bye", 7));
+	closesocket((SOCKET)accepted);
+	RELAY_UNTIL(!ptp_can_send(ptp) || ptp_peek_next_size(ptp) == 3);
+	CHECK(ptp_peek_next_size(ptp) == 3);
+	port = 24;
+	{
+		char in[24];
+
+		CHECK(ptp_recv(ptp, in, &port) == AEMU_POSTOFFICE_CLIENT_OK && port == 3 && !memcmp(in, "bye", 3));
+	}
+	RELAY_UNTIL(ptp_peek_next_size(ptp) == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD);
+	ptp_close(ptp);
+
+	/* The second one is refused, which the listener survives. */
+	CHECK(relay_says(s, "\1", 1));
+	RELAY_UNTIL(ptp_listen_has_request(listener) == 0 && net_wait(&relay_listener, NULL, 1, false, 0, NULL, NULL) == NET_WAIT_READY);
+	accepted = relay_takes("\3\0\0\0\1\1\1\1\1\1\0\0\5\1\3\3\3\3\3\3\0\0\10\1");
+	closesocket((SOCKET)accepted);
+	CHECK(!ptp_accept(listener, mac, &port, &state) && relay_says(s, "\2\2\2\2\2\2\0\0\7\1", 10));
+	RELAY_UNTIL(ptp_listen_has_request(listener) == 0 && net_wait(&relay_listener, NULL, 1, false, 0, NULL, NULL) == NET_WAIT_READY);
+	accepted = relay_takes("\3\0\0\0\1\1\1\1\1\1\0\0\5\1\2\2\2\2\2\2\0\0\7\1");
+	closesocket((SOCKET)accepted);
+	closesocket((SOCKET)s);
+	RELAY_UNTIL(ptp_listen_has_request(listener) == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD);
+	ptp_listen_close(listener);
+
+	/* Connecting, as the ad hoc sockets do it */
 	memset(&stream, 0, sizeof(stream));
 	stream.type = SOCK_PTP;
-	CHECK(PostofficeConnectFinished(&stream, NULL) && !stream.postofficeHandle);
-	CHECK(postoffice_connect(&stream, &relay, 5, 1));
-	JoinPostofficeConnect(&stream, false);
-	CHECK(stream.postofficeHandle && !stream.connecting && relay_streams == 1);
+	CHECK(!adhoc_stream_connected(&stream));
+	stream.connecting = ptp_connect_v4(&relay_at, mac_one, 0x105, mac_two, 0x107, &error);
+	CHECK(stream.connecting && !adhoc_stream_connected(&stream));
+	s = relay_takes("\2\0\0\0\1\1\1\1\1\1\0\0\5\1\2\2\2\2\2\2\0\0\7\1");
+	CHECK(!adhoc_stream_connected(&stream) && relay_says(s, "\2\2\2\2\2\2\0\0\7\1", 10));
+	RELAY_UNTIL(adhoc_stream_connected(&stream));
+	CHECK(stream.postofficeHandle && !stream.connecting);
+	PtpClose(stream.postofficeHandle);
+	CHECK(!client_gets(s, mac, 1));
+	closesocket((SOCKET)s);
+	/* Nobody takes it. */
 	stream.postofficeHandle = NULL;
-	CHECK(postoffice_connect(&stream, &relay, 5, 2) && !PostofficeConnectFinished(&stream, &error));
-	before = HOST_CLOCK_USEC();
-	JoinPostofficeConnect(&stream, true);
-	CHECK(!stream.postofficeHandle && !stream.connecting && HOST_CLOCK_USEC() - before < 5000000);
-	netAdhocctlInited = false;
+	stream.connecting = ptp_connect_v4(&relay_at, mac_one, 0x105, mac_two, 0x107, &error);
+	s = relay_takes("\2\0\0\0\1\1\1\1\1\1\0\0\5\1\2\2\2\2\2\2\0\0\7\1");
+	closesocket((SOCKET)s);
+	RELAY_UNTIL(!adhoc_stream_connected(&stream) && !stream.connecting);
+	/* Or the game gives up. */
+	stream.connecting = ptp_connect_v4(&relay_at, mac_one, 0x105, mac_two, 0x107, &error);
+	s = relay_takes("\2\0\0\0\1\1\1\1\1\1\0\0\5\1\2\2\2\2\2\2\0\0\7\1");
+	adhoc_stream_give_up(&stream);
+	CHECK(!stream.connecting && !client_gets(s, mac, 1));
+	closesocket((SOCKET)s);
+}
+
+static void test_relay(void)
+{
+	CHECK(wake_socket_open(&nap));
+	serverHasRelay = true;
+	relay_opens();
+	test_relay_datagrams();
+	test_relay_failing();
+	test_relay_streams();
+	closesocket((SOCKET)relay_listener);
+	serverHasRelay = false;
 	wake_socket_close(&nap);
 }
 
@@ -1193,6 +1509,7 @@ int main(void)
 	test_np();
 	test_gamemode();
 	test_friend_finder();
+	test_relay();
 	/* Macs have only one loopback address. */
 #ifndef __APPLE__
 	test_adhoc_server();

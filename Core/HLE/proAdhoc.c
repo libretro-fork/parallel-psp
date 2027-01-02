@@ -117,20 +117,6 @@ typedef struct
 #define NEWS_BYTES     0x8000
 #define NEWS_RESERVED  0x400
 
-struct postoffice_connect
-{
-	sthread_t *thread;
-	cancel_token_t cancel;
-	retro_atomic_int_t done;   /* The thread sets it last. */
-	int result;
-	void *handle;
-	struct aemu_post_office_sock_addr relay;
-	SceNetEtherAddr local;
-	SceNetEtherAddr peer;
-	u16 port;
-	u16 peer_port;
-};
-
 typedef struct
 {
 	sthread_t *thread;
@@ -139,7 +125,7 @@ typedef struct
 	bool can_wake;             /* Made once before the first start and kept, so a wake never races a free. */
 	/* The thread opens it. The emulation thread sends on it, and closes it once the thread has ended. */
 	retro_atomic_int_t sock;
-	char server[256];
+	char server[256];          /* empty for none */
 	/* The emulation thread fills it in and sets the flag, and the thread clears that. */
 	retro_atomic_int_t login_there;
 	u8 login[LOGIN_SIZE];
@@ -620,7 +606,7 @@ void deleteAllAdhocSockets(void)
 		if (serverHasRelay)
 		{
 			if (sock->type == SOCK_PTP)
-				JoinPostofficeConnect(sock, true);
+				adhoc_stream_give_up(sock);
 			if (sock->postofficeHandle)
 			{
 				if (sock->type != SOCK_PTP)
@@ -657,91 +643,37 @@ void deleteAllGMB(void)
 	gamemode_clear();
 }
 
-static void run_connect(void *arg)
+bool adhoc_stream_connected(AdhocSocket *sock)
 {
-	struct postoffice_connect *c = (struct postoffice_connect *)arg;
-	int state = 0;
-
-	c->handle = ptp_connect_v4(&c->relay, (const char *)c->local.data, c->port, (const char *)c->peer.data, c->peer_port, &state, (int)c->cancel.wake.fd);
-	/* It says nothing of the relay: it could be the other console that doesn't take it. */
-	if (!c->handle)
+	if (!sock->connecting)
+		return sock->postofficeHandle != NULL;
+	if (adhocOverLink)
 	{
-		ERROR_LOG(LOG_sceNet, "Failed connecting to ptp socket, %d", state);
-		c->result = (int)SCE_NET_ADHOC_ERROR_CONNECTION_REFUSED;
-	}
-	retro_atomic_store_release_int(&c->done, 1);
-}
-
-bool postoffice_connect(AdhocSocket *sock, const struct aemu_post_office_sock_addr *relay, u16 port, u16 peer_port)
-{
-	struct postoffice_connect *c = (struct postoffice_connect *)calloc(1, sizeof(*c));
-
-	if (!c)
-		return false;
-	c->relay     = *relay;
-	c->local     = sock->data.ptp.laddr;
-	c->peer      = sock->data.ptp.paddr;
-	c->port      = port;
-	c->peer_port = peer_port;
-	fixGameMac(&c->peer);
-	cancel_token_init(&c->cancel);
-	c->thread = sthread_create(run_connect, c);
-	if (!c->thread)
-	{
-		cancel_token_free(&c->cancel);
-		free(c);
-		return false;
-	}
-	sock->connecting = c;
-	return true;
-}
-
-bool PostofficeConnectFinished(AdhocSocket *sock, int *error)
-{
-	struct postoffice_connect *c = sock->connecting;
-
-	if (error)
-		*error = 0;
-	if (sock->linkConnect)
-	{
-		if (!adhoclink_ptp_connected(sock->linkConnect))
+		if (!adhoclink_ptp_connected(sock->connecting))
 			return false;
-		sock->postofficeHandle = sock->linkConnect;
-		sock->linkConnect      = NULL;
-		return true;
 	}
-	if (!c)
-		return true;
-	if (!retro_atomic_load_acquire_int(&c->done))
-		return false;
-	if (c->handle)
+	else
 	{
-		sock->postofficeHandle = c->handle;
-		c->handle              = NULL;
+		const int state = aemu_post_office_state(sock->connecting);
+
+		if (state == AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK)
+			return false;
+		/* It says nothing of the relay: it could be the other console that doesn't take it. */
+		if (state != AEMU_POSTOFFICE_CLIENT_OK)
+		{
+			adhoc_stream_give_up(sock);
+			return false;
+		}
 	}
-	if (error)
-		*error = c->result;
+	sock->postofficeHandle = sock->connecting;
+	sock->connecting       = NULL;
 	return true;
 }
 
-void JoinPostofficeConnect(AdhocSocket *sock, bool cancel)
+void adhoc_stream_give_up(AdhocSocket *sock)
 {
-	struct postoffice_connect *c = sock->connecting;
-
-	if (cancel && sock->linkConnect)
-	{
-		adhoclink_ptp_close(sock->linkConnect);
-		sock->linkConnect = NULL;
-	}
-	if (!c)
-		return;
-	if (cancel)
-		cancel_token_cancel(&c->cancel);
-	sthread_join(c->thread);
-	/* A connect that finished just before the cancel still made a handle; adopt it so it's closed. */
-	PostofficeConnectFinished(sock, NULL);
-	cancel_token_free(&c->cancel);
-	free(c);
+	if (sock->connecting)
+		PtpClose(sock->connecting);
 	sock->connecting = NULL;
 }
 
@@ -1190,7 +1122,7 @@ static void resolve_server(struct sockaddr_in *server)
 	memset(server, 0, sizeof(*server));
 	server->sin_family      = AF_INET;
 	server->sin_addr.s_addr = INADDR_NONE;
-	if (config_wlan_enabled() && !(found = net_resolve(finder.server, NULL, AF_UNSPEC, NULL)))
+	if (finder.server[0] && !(found = net_resolve(finder.server, NULL, AF_UNSPEC, NULL)))
 	{
 		ERROR_LOG(LOG_sceNet, "DNS Error Resolving %s", finder.server);
 		osd_message_translated("DNS Error Resolving", finder.server);
@@ -1316,7 +1248,8 @@ void FriendFinderStart(void)
 		return;
 	if (!finder.news.buffer && !retro_spsc_init(&finder.news, NEWS_BYTES))
 		return;
-	strlcpy(finder.server, config_adhoc_server(), sizeof(finder.server));
+	/* The options belong to the emulation thread. None without the WLAN switch. */
+	strlcpy(finder.server, config_wlan_enabled() ? config_adhoc_server() : "", sizeof(finder.server));
 	finder.thread = sthread_create(run_finder, NULL);
 }
 
@@ -1670,8 +1603,10 @@ int SendToRoom(const u8 *packet, int len)
 	return len;
 }
 
-void AdhocLinkFrame(void)
+void adhoc_frame(void)
 {
 	if (adhocOverLink)
 		adhoclink_frame();
+	else if (serverHasRelay)
+		aemu_post_office_frame();
 }

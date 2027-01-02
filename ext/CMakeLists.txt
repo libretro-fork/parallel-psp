@@ -4,28 +4,10 @@ add_subdirectory(libkirk)
 add_subdirectory(sfmt19937)
 add_subdirectory(xbrz)
 
-set(aemu_postoffice_client_obj
-	aemu_postoffice_client/postoffice.c
-	aemu_postoffice_client/postoffice_mem_stdc.c
-	aemu_postoffice_client/log_impl_ppsspp.c
-)
-
-if(WIN32)
-	list(APPEND aemu_postoffice_client_obj
-		aemu_postoffice_client/sock_impl_windows.c
-	)
-endif()
-
-if(LINUX OR ANDROID OR MACOSX OR IOS OR BSD)
-	list(APPEND aemu_postoffice_client_obj
-		aemu_postoffice_client/sock_impl_linux.c
-	)
-endif()
-
 add_library(aemu_postoffice_client STATIC
-	${aemu_postoffice_client_obj}
+	aemu_postoffice_client/postoffice.c
+	aemu_postoffice_client/postoffice_client.h
 )
-# Its close handshake parks on libretro-common's eventcount.
 target_link_libraries(aemu_postoffice_client libretro-common)
 
 set(FT_REQUIRE_ZLIB OFF CACHE BOOL "" FORCE)

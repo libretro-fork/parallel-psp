@@ -25,7 +25,6 @@
  * groups it tells of, and the host's sockets. All of it belongs to the emulation thread. */
 
 struct sockaddr_in;
-struct aemu_post_office_sock_addr;
 
 /* Server Listening Port */
 #define SERVER_PORT 27312
@@ -270,8 +269,7 @@ typedef struct AdhocSocket
 		SceNetAdhocPtpStat ptp;
 	} data;
 	void *postofficeHandle; /* aemu_postoffice mode handle */
-	struct postoffice_connect *connecting; /* on a thread, or not taken over yet */
-	void *linkConnect; /* a stream over the link that isn't there yet */
+	void *connecting; /* a stream over the relay or the link that isn't there yet */
 } AdhocSocket;
 
 /* Adhoc ID (Game Product Key) */
@@ -353,7 +351,7 @@ u64 AdhocNowUs(void);
 /* What the game tells the ad hoc server, for the consoles in the room instead */
 int SendToRoom(const u8 *packet, int len);
 /* Once a frame, before the game runs */
-void AdhocLinkFrame(void);
+void adhoc_frame(void);
 
 /* --- other consoles and groups --- */
 
@@ -403,18 +401,14 @@ void deleteAllAdhocSockets(void);
 /* And the areas */
 void deleteAllGMB(void);
 
-/* Connects a stream with a relay, on a thread. False if there is no memory. */
-bool postoffice_connect(AdhocSocket *sock, const struct aemu_post_office_sock_addr *relay, u16 port, u16 peer_port);
-/* Whether the last attempt is over, if there was one: then postofficeHandle has what came of it. error, if not NULL, is
- * its error. */
-bool PostofficeConnectFinished(AdhocSocket *sock, int *error);
-/* Waits for it, and ends it first if cancel is set. */
-void JoinPostofficeConnect(AdhocSocket *sock, bool cancel);
+/* Whether a stream over a relay or the link is there. One that was connecting is handed over, or dropped if it failed. */
+bool adhoc_stream_connected(AdhocSocket *sock);
+/* Drops what is connecting. */
+void adhoc_stream_give_up(AdhocSocket *sock);
 
 /* Above 0 if it is, 0 after the timeout, -1 for an error, which error, if not NULL, gets: of the wait, not of the
  * socket */
 int IsSocketReady(int fd, bool for_read, bool for_write, int *error, int timeout_us);
-void changeBlockingMode(int fd, bool nonblocking);
 int getLocalPort(int fd);
 /* In bytes */
 int getAvailToRecv(int fd);

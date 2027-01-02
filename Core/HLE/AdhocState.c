@@ -156,14 +156,14 @@ static void sockets_state(PointerWrap *p)
 			return;
 		}
 		state_do(p, sock, offsetof(AdhocSocket, postofficeHandle));
-		handle     = adhoclink_socket_number(sock->postofficeHandle);
-		connecting = adhoclink_socket_number(sock->linkConnect);
+		handle     = adhocOverLink ? adhoclink_socket_number(sock->postofficeHandle) : 0;
+		connecting = adhocOverLink ? adhoclink_socket_number(sock->connecting) : 0;
 		STATE_DO(p, handle);
 		STATE_DO(p, connecting);
 		if (state_loading(p))
 		{
 			sock->postofficeHandle = adhoclink_socket(handle);
-			sock->linkConnect      = adhoclink_socket(connecting);
+			sock->connecting      = adhoclink_socket(connecting);
 		}
 	}
 }

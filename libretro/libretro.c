@@ -997,7 +997,7 @@ static void emulate_frame(void)
 	begin_frame(draw);
 	begin_picture(draw);
 	frame_held = false;
-	AdhocLinkFrame();
+	adhoc_frame();
 
 	psp_run_frame();
 	if (CORE_STATE() == CORE_NEXTFRAME || CORE_STATE() == CORE_POWERDOWN)

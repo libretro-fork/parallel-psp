@@ -91,7 +91,7 @@ void adhoc_sockets_start(void)
 		adhoc_sockets_on_link();
 	}
 	else if (serverHasRelay)
-		aemu_post_office_init();
+		aemu_post_office_reset();
 	INFO_LOG(LOG_sceNet, "Ad hoc over %s", adhocOverLink ? "the link" : serverHasRelay ? "a relay" : "the host's sockets");
 }
 
@@ -191,14 +191,31 @@ static void drop_handle(AdhocSocket *sock)
 		PtpClose(handle);
 }
 
-/* That of a PDP socket or a listener, connected with the relay again if that was lost. NULL if it can't be. */
+/* That of a PDP socket or a listener, connected with the relay again if that was lost. It may not be connected yet, and is
+ * NULL if it can't be. */
 static void *relay_handle(AdhocSocket *sock)
 {
 	struct aemu_post_office_sock_addr relay;
 	int error = AEMU_POSTOFFICE_CLIENT_OUT_OF_MEMORY;
 
-	if (relay_disabled || sock->postofficeHandle)
-		return relay_disabled ? NULL : sock->postofficeHandle;
+	if (relay_disabled)
+		return NULL;
+	if (sock->postofficeHandle)
+	{
+		switch (adhocOverLink ? AEMU_POSTOFFICE_CLIENT_OK : aemu_post_office_state(sock->postofficeHandle))
+		{
+			case AEMU_POSTOFFICE_CLIENT_OK:
+				relay_works();
+				break;
+			case AEMU_POSTOFFICE_CLIENT_SESSION_NETWORK:
+				relay_failed();
+				drop_handle(sock);
+				break;
+			default:
+				break;
+		}
+		return sock->postofficeHandle;
+	}
 	relay_address(&relay);
 	if (adhocOverLink)
 	{
@@ -215,9 +232,8 @@ static void *relay_handle(AdhocSocket *sock)
 	}
 	else
 		sock->postofficeHandle = ptp_listen_v4(&relay, (const char *)sock->data.ptp.laddr.data, sock->data.ptp.lport + portOffset, &error);
-	if (error == AEMU_POSTOFFICE_CLIENT_OK)
-		relay_works();
-	else
+	/* Whether the relay is there shows later. */
+	if (error != AEMU_POSTOFFICE_CLIENT_OK)
 	{
 		ERROR_LOG(LOG_sceNet, "Failed making a socket on the relay, %d", error);
 		relay_failed();
@@ -260,7 +276,7 @@ void adhoc_socket_close(int id)
 	if (serverHasRelay)
 	{
 		if (sock->type == SOCK_PTP)
-			JoinPostofficeConnect(sock, true);
+			adhoc_stream_give_up(sock);
 		drop_handle(sock);
 	}
 	else
@@ -438,7 +454,7 @@ int adhoc_pdp_send(int id, const adhoc_target_t *to, const void *data, int size)
 			return ADHOC_AGAIN;
 		fixGameMac(&mac);
 		result = adhocOverLink ? adhoclink_pdp_send(pdp, mac.data, to->port, data, size)
-			: pdp_send(pdp, (const char *)mac.data, relay_port(to->port), (const char *)data, size, true);
+			: pdp_send(pdp, (const char *)mac.data, relay_port(to->port), (const char *)data, size);
 		if (result == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD)
 		{
 			relay_failed();
@@ -485,7 +501,7 @@ static int relay_recv(AdhocSocket *sock, SceNetEtherAddr *mac, u16 *port, void *
 		return ADHOC_TOO_SMALL;
 	}
 	memset(&from, 0, sizeof(from));
-	result = adhocOverLink ? adhoclink_pdp_recv(pdp, from.data, &from_port, data, &got) : pdp_recv(pdp, (char *)from.data, &from_port, (char *)data, &got, true);
+	result = adhocOverLink ? adhoclink_pdp_recv(pdp, from.data, &from_port, data, &got) : pdp_recv(pdp, (char *)from.data, &from_port, (char *)data, &got);
 	if (result == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD)
 	{
 		relay_failed();
@@ -588,7 +604,11 @@ void adhoc_pdp_update(int id)
 		void *pdp = relay_handle(sock);
 
 		if (pdp)
-			sock->data.pdp.rcv_sb_cc = adhocOverLink ? adhoclink_pdp_buffered(pdp) : pdp_buffered_data_size(pdp);
+		{
+			const int there = adhocOverLink ? adhoclink_pdp_buffered(pdp) : pdp_buffered_data_size(pdp);
+
+			sock->data.pdp.rcv_sb_cc = MAX(there, 0);
+		}
 		return;
 	}
 	sock->data.pdp.rcv_sb_cc = getAvailToRecv(sock->data.pdp.id);
@@ -768,7 +788,7 @@ static int relay_accept(AdhocSocket *listener)
 	if (!handle)
 		return 0;
 	memset(&sock, 0, sizeof(sock));
-	stream = adhocOverLink ? adhoclink_ptp_accept(handle, sock.data.ptp.paddr.data, &port) : ptp_accept(handle, (char *)sock.data.ptp.paddr.data, &port, true, &state);
+	stream = adhocOverLink ? adhoclink_ptp_accept(handle, sock.data.ptp.paddr.data, &port) : ptp_accept(handle, (char *)sock.data.ptp.paddr.data, &port, &state);
 	if (!stream)
 	{
 		if (state == AEMU_POSTOFFICE_CLIENT_SESSION_DEAD)
@@ -866,28 +886,23 @@ static void renew_stream(AdhocSocket *sock)
 /* True once it is there. Over the link the stream asks again by itself until somebody listens. */
 static bool relay_connect(AdhocSocket *sock)
 {
-	const bool finished = PostofficeConnectFinished(sock, NULL);
+	SceNetEtherAddr mac = sock->data.ptp.paddr;
 
-	if (sock->postofficeHandle || relay_disabled)
+	if (adhoc_stream_connected(sock) || relay_disabled)
 		return !relay_disabled;
+	if (sock->connecting)
+		return false;
+	fixGameMac(&mac);
 	if (adhocOverLink)
-	{
-		if (!sock->linkConnect)
-		{
-			SceNetEtherAddr mac = sock->data.ptp.paddr;
-
-			fixGameMac(&mac);
-			sock->linkConnect = adhoclink_ptp_connect(sock->data.ptp.lport, mac.data, sock->data.ptp.pport);
-		}
-	}
-	else if (finished)
+		sock->connecting = adhoclink_ptp_connect(sock->data.ptp.lport, mac.data, sock->data.ptp.pport);
+	else
 	{
 		struct aemu_post_office_sock_addr relay;
+		int error;
 
-		/* The last attempt is over, so this join returns at once. */
-		JoinPostofficeConnect(sock, false);
 		relay_address(&relay);
-		postoffice_connect(sock, &relay, relay_port(sock->data.ptp.lport), relay_port(sock->data.ptp.pport));
+		sock->connecting = ptp_connect_v4(&relay, (const char *)sock->data.ptp.laddr.data, relay_port(sock->data.ptp.lport),
+			(const char *)mac.data, relay_port(sock->data.ptp.pport), &error);
 	}
 	return false;
 }
@@ -956,8 +971,7 @@ int adhoc_ptp_connect_again(int id, const adhoc_target_t *to)
 			connected = relay_connect(sock);
 		else
 		{
-			PostofficeConnectFinished(sock, NULL);
-			connected = sock->postofficeHandle != NULL;
+			connected = adhoc_stream_connected(sock);
 		}
 		sock->data.ptp.state = connected ? ADHOC_PTP_STATE_ESTABLISHED : ADHOC_PTP_STATE_SYN_SENT;
 		return connected ? ADHOC_DONE : ADHOC_AGAIN;
@@ -1034,10 +1048,8 @@ int adhoc_ptp_send(int id, const void *data, int *size)
 			result = AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
 		else
 		{
-			/* The rest is up to the game. */
-			if (*size > AEMU_POSTOFFICE_PTP_BLOCK_MAX)
-				*size = AEMU_POSTOFFICE_PTP_BLOCK_MAX;
-			result = adhocOverLink ? adhoclink_ptp_send(ptp, data, size) : ptp_send(ptp, (const char *)data, *size, true);
+			/* What isn't taken is up to the game. */
+			result = adhocOverLink ? adhoclink_ptp_send(ptp, data, size) : ptp_send(ptp, (const char *)data, size);
 		}
 		result = relay_stream_result(sock, result);
 	}
@@ -1079,7 +1091,7 @@ int adhoc_ptp_recv(int id, void *data, int *size)
 		else if (!ptp)
 			result = AEMU_POSTOFFICE_CLIENT_SESSION_WOULD_BLOCK;
 		else
-			result = adhocOverLink ? adhoclink_ptp_recv(ptp, data, &room) : ptp_recv(ptp, (char *)data, &room, true);
+			result = adhocOverLink ? adhoclink_ptp_recv(ptp, data, &room) : ptp_recv(ptp, (char *)data, &room);
 		result = relay_stream_result(sock, result);
 		if (result == ADHOC_DONE)
 			*size = room;
@@ -1142,9 +1154,10 @@ void adhoc_ptp_update(int id)
 
 	if (serverHasRelay)
 	{
-		void *ptp = sock->postofficeHandle;
+		void *ptp       = sock->postofficeHandle;
+		const int there = !ptp ? 0 : adhocOverLink ? adhoclink_ptp_buffered(ptp) : ptp_peek_next_size(ptp);
 
-		sock->data.ptp.rcv_sb_cc = !ptp ? 0 : adhocOverLink ? adhoclink_ptp_buffered(ptp) : ptp_peek_next_size(ptp);
+		sock->data.ptp.rcv_sb_cc = MAX(there, 0);
 		return;
 	}
 	/* It seems real PSP respecting the socket buffer size arg, so we may need to cap the value to the buffer size arg since we
@@ -1198,17 +1211,12 @@ bool adhoc_can_send(int id)
 			return false;
 		if (adhocOverLink)
 			return !adhoclink_ptp_is_dead(handle) && adhoclink_ptp_can_send(handle);
-		return !ptp_is_dead(handle) && ptp_send_buf_not_full(handle);
+		return ptp_can_send(handle);
 	}
 	handle = relay_handle(sock);
 	if (!handle || adhocOverLink)
 		return handle != NULL;
-	if (pdp_is_dead(handle))
-	{
-		drop_handle(sock);
-		return false;
-	}
-	return pdp_send_buf_not_full(handle) != 0;
+	return pdp_can_send(handle);
 }
 
 int adhoc_poll(SceNetAdhocPollSd *sockets, int count)

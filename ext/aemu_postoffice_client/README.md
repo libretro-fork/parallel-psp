@@ -1,14 +1,13 @@
 # aemu_postoffice client
 
 The client half of https://github.com/Kethen/aemu_postoffice (branch `ppsspp`,
-commit 9e53363), as the core builds it. GPLv3, see LICENSE.txt.
+commit 9e53363), written anew for the core. GPLv3, see LICENSE.txt.
 
-Changed from upstream:
+It speaks the same protocol. What differs:
 
-- Nothing sleeps or yields. Connects wait for the socket once with their
-  timeout, blocked sends and receives wait for the socket, and a close stops
-  new operations, wakes blocked ones with `shutdown()`, and parks on a
-  libretro-common eventcount until those in flight are done.
-- `ptp_connect_v4`/`_v6` take a `cancel_fd`: a socket that becomes readable
-  to give the connect up, so a close doesn't wait one out.
-- The PSP, stdc and test builds, and the server, are left out.
+- One thread, the emulation's, calls all of it, and nothing in it waits: not for
+  a connection, nor for the relay's greeting, nor for room to send. So there are
+  no threads, no atomics and nothing to cancel.
+- What the host doesn't take at once goes out with a later call, or once a frame.
+- What came before the other end closed can still be read.
+- It is C89, and has IPv4 only, as the core does.
